@@ -339,4 +339,63 @@ public sealed class GradingTests(GradingFixture f) : IClassFixture<GradingFixtur
         Assert.Equal("grading.rule_set_locked", await Br15Fixture.ErrorCode(await admin.PutAsJsonAsync($"/api/admin/grade-rule-sets/{id}/rules",
             new { rules = new[] { Rule("M", 170, 200), Rule("L", 200, 300), Rule("XL", 300, null) } })));
     }
+
+    [Fact]
+    public async Task Qc_assesses_roe_levels_on_roe_crab_batch_and_enforces_scientific_grade_caps()
+    {
+        await f.CreateUserAsync("Kiểm phẩm Gạch", Roles.QcInspector);
+        var set = await Br15Scenario.CrabsAsync(f, 3);
+        await using (var db = f.OpenDb())
+        {
+            await db.Batches.Where(b => b.BatchId == set.Batch.BatchId)
+                .ExecuteUpdateAsync(u => u.SetProperty(b => b.CrabType, "RoeCrab").SetProperty(b => b.GradeRuleSetId, (long?)null));
+        }
+        using var farmer = set.Batch.Farmer.Client(f);
+        await Br15Fixture.Body(await farmer.PostAsync($"/api/batches/{set.Batch.Code}/start-harvest", null));
+
+        // 3 con cua gạch size XL (380 g), không có AI đo dải viền → Hold (SensoryPending), chờ QC phán quyết gạch.
+        var s1 = await MeasureManuallyAsync(farmer, set.CrabCodes[0], 380m, null);
+        var s2 = await MeasureManuallyAsync(farmer, set.CrabCodes[1], 380m, null);
+        var s3 = await MeasureManuallyAsync(farmer, set.CrabCodes[2], 380m, null);
+        var d1 = (await DecisionOfAsync(farmer, s1)).GetProperty("decisionNo").GetString()!;
+        var d2 = (await DecisionOfAsync(farmer, s2)).GetProperty("decisionNo").GetString()!;
+        var d3 = (await DecisionOfAsync(farmer, s3)).GetProperty("decisionNo").GetString()!;
+        using var qc = Qc(await AssignedQcAsync(set.Batch.BatchId));
+
+        // Bắt buộc chọn phán quyết gạch với lô Cua gạch.
+        Assert.Equal("grading.roe_assessment_required",
+            await Br15Fixture.ErrorCode(await Br15Fixture.PostJson(qc, $"/api/grade-decisions/{d1}/approve", new { finalGrade = "SPECIAL" })));
+
+        // Con 1: Không có gạch (Gđ I–II) không thể duyệt G1/SPECIAL; duyệt BELOW đạt và lưu roeAssessment = None.
+        Assert.Equal("grading.roe_grade_mismatch",
+            await Br15Fixture.ErrorCode(await Br15Fixture.PostJson(qc, $"/api/grade-decisions/{d1}/approve", new { finalGrade = "G1", roeAssessment = "None" })));
+        var noneApproved = await Br15Fixture.Body(await Br15Fixture.PostJson(qc, $"/api/grade-decisions/{d1}/approve",
+            new { finalGrade = "BELOW", roeAssessment = "None", sensoryNote = "Soi đèn trong suốt" }));
+        Assert.Equal("None", noneApproved.GetProperty("roeAssessment").GetString());
+        Assert.True(noneApproved.GetProperty("isSubstandard").GetBoolean());
+
+        // Con 2: Gạch ít (Gđ III–IV, chưa thành thục) tối đa G1, không cho duyệt SPECIAL.
+        Assert.Equal("grading.roe_grade_mismatch",
+            await Br15Fixture.ErrorCode(await Br15Fixture.PostJson(qc, $"/api/grade-decisions/{d2}/approve", new { finalGrade = "SPECIAL", roeAssessment = "Low" })));
+        var lowApproved = await Br15Fixture.Body(await Br15Fixture.PostJson(qc, $"/api/grade-decisions/{d2}/approve",
+            new { finalGrade = "G1", roeAssessment = "Low" }));
+        Assert.Equal("Low", lowApproved.GetProperty("roeAssessment").GetString());
+        Assert.Equal("ROE-XL-G1", lowApproved.GetProperty("specCode").GetString());
+
+        // Con 3: Gạch nhiều (Gđ V, thành thục) duyệt được SPECIAL; sau đó sửa xuống Low + G1 tạo phiên bản 2.
+        var highApproved = await Br15Fixture.Body(await Br15Fixture.PostJson(qc, $"/api/grade-decisions/{d3}/approve",
+            new { finalGrade = "SPECIAL", roeAssessment = "High" }));
+        Assert.Equal("High", highApproved.GetProperty("roeAssessment").GetString());
+        Assert.Equal("ROE-XL-SPECIAL", highApproved.GetProperty("specCode").GetString());
+
+        var badRevise = await qc.PostAsync($"/api/grade-decisions/{d3}/revise",
+            PhotoForm(("FinalSize", "XL"), ("FinalGrade", "SPECIAL"), ("RoeAssessment", "Low"), ("Reason", "Kiểm lại thấy gạch ít")));
+        Assert.Equal("grading.roe_grade_mismatch", await Br15Fixture.ErrorCode(badRevise));
+
+        var revised = await Br15Fixture.Body(await qc.PostAsync($"/api/grade-decisions/{d3}/revise",
+            PhotoForm(("FinalSize", "XL"), ("FinalGrade", "G1"), ("RoeAssessment", "Low"), ("Reason", "Kiểm lại thấy gạch mới phát triển"))));
+        Assert.Equal(2, revised.GetProperty("versionNo").GetInt32());
+        Assert.Equal("Low", revised.GetProperty("roeAssessment").GetString());
+        Assert.Equal("ROE-XL-G1", revised.GetProperty("specCode").GetString());
+    }
 }

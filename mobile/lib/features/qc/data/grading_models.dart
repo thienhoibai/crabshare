@@ -28,6 +28,7 @@ class GradeDecision {
     this.specCode,
     this.liveStatus,
     this.foodSafety,
+    this.roeAssessment,
     this.sensoryNote,
     this.reason,
     this.decidedAt,
@@ -57,6 +58,7 @@ class GradeDecision {
   final bool isSubstandard;
   final String? liveStatus;
   final String? foodSafety;
+  final String? roeAssessment;
   final String? sensoryNote;
   final String? reason;
   final bool hasPhoto;
@@ -97,6 +99,7 @@ class GradeDecision {
     isSubstandard: boolOf(j, 'isSubstandard'),
     liveStatus: strOrNull(j, 'liveStatus'),
     foodSafety: strOrNull(j, 'foodSafety'),
+    roeAssessment: strOrNull(j, 'roeAssessment'),
     sensoryNote: strOrNull(j, 'sensoryNote'),
     reason: strOrNull(j, 'reason'),
     hasPhoto: boolOf(j, 'hasPhoto'),
@@ -322,6 +325,38 @@ List<String> gradesUpTo(String? proposed) => [
   for (final g in const ['SPECIAL', 'G1', 'BELOW'])
     if (proposed == null || _gradeRank[g]! <= (_gradeRank[proposed] ?? 0)) g,
 ];
+
+/// Thang phán quyết gạch của QC dựa trên giai đoạn buồng trứng Scylla paramamosain (Fishes 2026 & Animals 2026).
+const roeAssessmentOptions = [
+  ('None', 'Không có gạch', 'Gđ I–II · Chưa phát triển, không thấy vùng gạch'),
+  ('Low', 'Gạch ít', 'Gđ III–IV · Đang phát triển, vùng gạch hẹp/mờ'),
+  ('High', 'Gạch nhiều (Đầy)', 'Gđ V · Thành thục, mảng gạch rộng và đặc'),
+];
+
+/// Cua gạch và cua gạch dầu bắt buộc QC phán quyết gạch trước khi duyệt (BR-038, BR-227).
+bool requiresRoeAssessment(String? crabType) => crabType == 'RoeCrab' || crabType == 'OilRoeCrab';
+
+/// Cua cái/cua gạch hiển thị sẵn ô phán quyết gạch; cua thịt đực để trong mục tuỳ chọn.
+bool showsRoeAssessment(String? crabType) => crabType == 'RoeCrab' || crabType == 'OilRoeCrab' || crabType == 'YoungFemaleCrab';
+
+/// Hạng tối đa khớp với mức gạch QC phán quyết (khớp RoeAssessments.MaxAllowedGrade ở backend).
+String? maxGradeForRoe(String? crabType, String? roe) => switch ((crabType, roe)) {
+  ('RoeCrab', 'None') => 'BELOW',
+  ('RoeCrab', 'Low') => 'G1',
+  ('RoeCrab', 'High') => 'SPECIAL',
+  ('OilRoeCrab', 'None') => 'BELOW',
+  ('OilRoeCrab', 'Low' || 'High') => 'SPECIAL',
+  _ => null,
+};
+
+/// Danh sách hạng cuối hợp lệ khi kết hợp hạng đề xuất từ số đo và mức gạch QC chọn.
+List<String> gradesAllowed(String? proposed, String? crabType, String? roe) {
+  final cap = maxGradeForRoe(crabType, roe);
+  return [
+    for (final g in gradesUpTo(proposed))
+      if (cap == null || _gradeRank[g]! <= (_gradeRank[cap] ?? 0)) g,
+  ];
+}
 
 /// Size cuối không lớn hơn size theo khối lượng cân.
 List<String> sizesUpTo(String? proposed) => [

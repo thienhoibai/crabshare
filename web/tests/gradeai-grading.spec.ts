@@ -9,7 +9,7 @@ for (const mode of ['draft', 'held', 'approved', 'mismatch', 'no-decision'] as c
     const open = sessionOf({ sessionNo: 'NEXT', crabCode: 'C-000102', gradeAiTag: 'LA-002' })
     const decision = decisionOf({ sessionNo: session.sessionNo, proposedSize: 'OUT', proposedCLevel: 'G1', cIndex: 0.5442,
       ...(mode === 'held' ? { status: 'Hold', holdReasons: ['ImageQuality', 'CaliperRequired'], proposedCLevel: null, cIndex: null } : {}),
-      ...(mode === 'approved' ? { status: 'Approved', finalGrade: 'SPECIAL', finalSize: 'XL' } : {}),
+      ...(mode === 'approved' ? { status: 'Approved', finalGrade: 'SPECIAL', finalSize: 'XL', roeAssessment: 'High' } : {}),
       ...(mode === 'mismatch' ? { crabCode: 'OTHER-CRAB' } : {}),
     })
     api.get('/api/operators/me/devices', [deviceOf()])
@@ -39,6 +39,7 @@ for (const mode of ['draft', 'held', 'approved', 'mismatch', 'no-decision'] as c
       await expect(assessment).toContainText('QC đã duyệt')
       await expect(assessment).toContainText('Đặc cấp')
       await expect(assessment).toContainText('Cỡ XL')
+      await expect(assessment).toContainText('Phán quyết gạch (QC): Gạch nhiều (Gđ V)')
     } else {
       await expect(assessment).toContainText('Chưa có đề xuất')
       await expect(assessment).not.toContainText('Cấp 1')

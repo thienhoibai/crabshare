@@ -142,6 +142,8 @@ public sealed class GradeDecision
     [Column("live_status"), MaxLength(10), Unicode(false)] public string? LiveStatus { get; set; }
     /// <summary>Pass, Fail.</summary>
     [Column("food_safety"), MaxLength(10), Unicode(false)] public string? FoodSafety { get; set; }
+    /// <summary>Phán quyết gạch của QC (Fishes/Animals 2026): None (Gđ I–II), Low (Gđ III–IV), High (Gđ V).</summary>
+    [Column("roe_assessment"), MaxLength(20), Unicode(false)] public string? RoeAssessment { get; set; }
     [Column("sensory_note"), MaxLength(300)] public string? SensoryNote { get; set; }
     [Column("reason"), MaxLength(300)] public string? Reason { get; set; }
     [Column("photo_uri"), MaxLength(500)] public string? PhotoUri { get; set; }

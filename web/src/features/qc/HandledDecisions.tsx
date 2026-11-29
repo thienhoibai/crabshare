@@ -5,7 +5,7 @@ import { useState } from 'react'
 import { ArrowLeft, Pencil, Trash2 } from 'lucide-react'
 import type { GradeDecisionResponse, SpecCount } from '../../shared/api/api.gen'
 import {
-  AuthImage, OpBadge, OpBtn, OpEmpty, OpKv, OpMore, OpPanel, QueryView, StatusBadge, formatDateTime, specName, useGet,
+  AuthImage, OpBadge, OpBtn, OpEmpty, OpKv, OpMore, OpPanel, QueryView, StatusBadge, formatDateTime, label, specName, useGet,
 } from '../../shared/ui/console'
 import { DecisionDialog } from './DecisionDialogs'
 import { FOOD_SAFETY, LIVE_STATUS, num } from './qc'
@@ -16,6 +16,7 @@ function FinalBadges({ d }: { d: GradeDecisionResponse }) {
     <>
       <StatusBadge kind="sizeCode" value={d.finalSize} />
       <StatusBadge kind="gradeCode" value={d.finalGrade} />
+      {d.roeAssessment && <StatusBadge kind="roeAssessment" value={d.roeAssessment} />}
       {/* Hạng BELOW đã mang nhãn "Dưới chuẩn"; chỉ thêm nhãn khi dưới chuẩn vì ngoài cỡ. */}
       {d.isSubstandard && d.finalGrade !== 'BELOW' && <OpBadge tone="warn">Dưới chuẩn</OpBadge>}
     </>
@@ -39,6 +40,7 @@ function Version({ d }: { d: GradeDecisionResponse }) {
       <OpMore label="Chi tiết">
         <OpKv items={[
           { label: 'Đề xuất', value: specName(null, d.proposedSize, d.proposedGrade) },
+          { label: 'Phán quyết gạch (QC)', value: d.roeAssessment ? label('roeAssessment', d.roeAssessment) : null },
           { label: 'Quy cách', value: d.specCode ? <span className="op-mono">{d.specCode}</span> : null },
           { label: 'Khối lượng', value: d.weightG === null ? null : `${num(d.weightG, 1)} g` },
           { label: 'Chỉ số C', value: d.cIndex === null ? null : num(d.cIndex, 4) },
@@ -52,7 +54,7 @@ function Version({ d }: { d: GradeDecisionResponse }) {
   )
 }
 
-function CrabHistory({ crabCode, onBack }: { crabCode: string; onBack: () => void }) {
+function CrabHistory({ crabCode, crabType, onBack }: { crabCode: string; crabType?: string; onBack: () => void }) {
   const history = useGet<GradeDecisionResponse[]>(`/api/crab-units/${encodeURIComponent(crabCode)}/grade-decisions`)
   const [dialog, setDialog] = useState<'revise' | 'reject' | null>(null)
   return (
@@ -75,7 +77,7 @@ function CrabHistory({ crabCode, onBack }: { crabCode: string; onBack: () => voi
                   {older.map((d) => <Version key={d.decisionNo} d={d} />)}
                 </OpMore>
               )}
-              {dialog && <DecisionDialog kind={dialog} decision={current} onClose={() => setDialog(null)} />}
+              {dialog && <DecisionDialog kind={dialog} decision={current} crabType={crabType} onClose={() => setDialog(null)} />}
             </>
           )
         }}
@@ -84,9 +86,9 @@ function CrabHistory({ crabCode, onBack }: { crabCode: string; onBack: () => voi
   )
 }
 
-export function HandledDecisions({ decisions, bySpec }: { decisions: GradeDecisionResponse[]; bySpec: SpecCount[] }) {
+export function HandledDecisions({ decisions, bySpec, crabType }: { decisions: GradeDecisionResponse[]; bySpec: SpecCount[]; crabType?: string }) {
   const [crab, setCrab] = useState<string | null>(null)
-  if (crab) return <CrabHistory crabCode={crab} onBack={() => setCrab(null)} />
+  if (crab) return <CrabHistory crabCode={crab} crabType={crabType} onBack={() => setCrab(null)} />
   if (decisions.length === 0) return <OpEmpty title="Chưa có con nào được duyệt hoặc loại" />
   return (
     <OpPanel>

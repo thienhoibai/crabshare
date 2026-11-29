@@ -31,11 +31,27 @@ Backend đọc `networkSsid` cùng thông tin kết nối trong heartbeat và m�
 qua API `POST /api/measurement-sessions/{sessionNo}/remeasure`. Các thay đổi này
 dùng dữ liệu phiên đo và trạng thái thiết bị hiện có.
 
+## Cập nhật tự bắt đèn soi màu Vàng 2 nhịp (Dual-Exposure)
+
+Thư mục `yellow-dual-exposure/` chứa bản nâng cấp đã nghiệm thu trên Raspberry Pi cho cây đèn soi 3 chế độ (vòng màu cố định `white → yellow → purple`):
+
+- **`camera_capture.py`**: hỗ trợ `awbgains_override` (`--awbgains 1.6,1.5`) trong khi vẫn giữ Auto Exposure cho nhịp dò màu.
+- **`soi_colour.py`**: phân loại màu trên 2 thanh trắng tham chiếu (`top`, `right`) bằng tỷ số tuyến tính bất biến AWB (`R_lin / B_lin`, khử `ColourGains`), hỗ trợ fallback 1 thanh khi càng cua che thanh phụ và từ chối nếu 2 thanh mâu thuẫn.
+- **`station.py`**: nâng cấp `capture_verified_yellow` sang chế độ 2 nhịp (`camera_rails_awb_locked_dual_exposure`):
+  1. **Nhịp 1 (dò màu)**: Auto Exposure + khóa AWB `[1.6, 1.5]`; khi gặp đèn Tím, tự nháy 1 xung `0,35s` để bỏ qua Trắng (`skipped_white = true`) nhằm rút ngắn thời gian chu kỳ (~10 giây).
+  2. **Nhịp 2 (chụp ảnh soi)**: giữ nguyên đèn Vàng đang sáng, chụp `red.jpg` ở phơi sáng cao (`150000 µs`, `gain 3.0`, `awb [1.6, 1.5]`) phục vụ Nhân viên kiểm phẩm (QC) đánh giá gạch cua.
+
+Cài đặt khi trạm đang rảnh (script tự kiểm tra `PIL`, trạng thái rảnh, sao lưu trước khi ghi đè, biên dịch kiểm tra và tự rollback nếu lỗi):
+
+```sh
+bash /path/to/deploy/gradeai/yellow-dual-exposure/deploy-yellow-dual-exposure.sh --dir /home/gradeai/gradeai-demo --enable-verify
+```
+
 ## Kiểm tra
 
 ```sh
 # tại deploy/gradeai
-python3 -m unittest discover -s tests -p test_network_status.py
+python3 -m unittest discover -s tests -p "test_*.py" -v
 
 # tại web
 npm run build

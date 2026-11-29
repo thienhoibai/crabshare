@@ -24,7 +24,11 @@ class _FinalPills extends StatelessWidget {
     runSpacing: 6,
     alignment: WrapAlignment.end,
     children: d.isApproved
-        ? [StatusPill(kind: 'sizeCode', value: d.finalSize), StatusPill(kind: 'gradeCode', value: d.finalGrade)]
+        ? [
+            StatusPill(kind: 'sizeCode', value: d.finalSize),
+            StatusPill(kind: 'gradeCode', value: d.finalGrade),
+            if (d.roeAssessment != null) StatusPill(kind: 'roeAssessment', value: d.roeAssessment),
+          ]
         : [StatusPill(kind: 'grade', value: d.status)],
   );
 }
@@ -32,14 +36,15 @@ class _FinalPills extends StatelessWidget {
 /// Tab "Đã xử lý": các con đã duyệt hoặc đã loại của Lô. Bấm một con để xem quyết định hiện hành, đổi size, hạng
 /// hoặc loại bỏ. Người không đủ quyền bấm thì lỗi của máy chủ hiện trong hộp thao tác.
 class HandledTab extends StatelessWidget {
-  const HandledTab({super.key, required this.decisions, required this.bySpec});
+  const HandledTab({super.key, required this.decisions, required this.bySpec, this.crabType});
   final List<GradeDecision> decisions;
   final List<SpecCount> bySpec;
+  final String? crabType;
 
   Future<void> _open(BuildContext context, GradeDecision d) async {
     final action = await showQcSheet<String>(context, _HandledSheet(decision: d));
     if (action == null || !context.mounted) return;
-    await showQcSheet<GradeDecision>(context, action == 'revise' ? ReviseSheet(decision: d) : RejectSheet(decision: d));
+    await showQcSheet<GradeDecision>(context, action == 'revise' ? ReviseSheet(decision: d, crabType: crabType) : RejectSheet(decision: d));
   }
 
   @override
@@ -111,6 +116,7 @@ class _HandledSheet extends ConsumerWidget {
                     ? [
                         ProposalPill(kind: 'sizeCode', value: d.finalSize),
                         ProposalPill(kind: 'gradeCode', value: d.finalGrade),
+                        if (d.roeAssessment != null) ProposalPill(kind: 'roeAssessment', value: d.roeAssessment),
                       ]
                     : [ProposalPill(kind: 'grade', value: d.status)],
               ),
@@ -128,6 +134,7 @@ class _HandledSheet extends ConsumerWidget {
                   KeyValueList(
                     rows: [
                       ('Đề xuất', specName(null, d.proposedSize, d.proposedGrade)),
+                      ('Phán quyết gạch', d.roeAssessment == null ? null : statusLabel('roeAssessment', d.roeAssessment)),
                       ('Quy cách', d.specCode),
                       ('Khối lượng', d.weightG == null ? null : '${formatNum(d.weightG, 1)} g'),
                       ('Chỉ số C', d.cIndex == null ? null : formatNum(d.cIndex, 4)),

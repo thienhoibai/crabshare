@@ -114,4 +114,24 @@ public sealed class GradeEngineTests
         Assert.Equal(code, GradeLabels.SpecCode(type, size, grade));
         Assert.Equal(size == "OUT" || grade == "BELOW", GradeLabels.IsSubstandard(size, grade));
     }
+
+    [Theory]
+    [InlineData("RoeCrab", true)]
+    [InlineData("OilRoeCrab", true)]
+    [InlineData("YoungFemaleCrab", false)]
+    [InlineData("FatteningMudCrab", false)]
+    public void Roe_assessment_is_required_only_for_roe_and_oil_roe_crabs(string crabType, bool required)
+        => Assert.Equal(required, RoeAssessments.IsRequiredFor(crabType));
+
+    [Theory]
+    [InlineData("RoeCrab", "None", "BELOW")]
+    [InlineData("RoeCrab", "Low", "G1")]
+    [InlineData("RoeCrab", "High", "SPECIAL")]
+    [InlineData("OilRoeCrab", "None", "BELOW")]
+    [InlineData("OilRoeCrab", "Low", "SPECIAL")]
+    [InlineData("OilRoeCrab", "High", "SPECIAL")]
+    [InlineData("YoungFemaleCrab", "None", null)]
+    [InlineData("FatteningMudCrab", "High", null)]
+    public void Roe_assessment_caps_maximum_grade_according_to_fishes_and_animals_2026(string crabType, string roe, string? maxGrade)
+        => Assert.Equal(maxGrade, RoeAssessments.MaxAllowedGrade(crabType, roe));
 }

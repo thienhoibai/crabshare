@@ -338,6 +338,12 @@ const MAPS = {
     REJECT: ['Loại', 'danger'],
   },
   sizeCode: { M: ['Size M', 'mute'], L: ['Size L', 'mute'], XL: ['Size XL', 'mute'], OUT: ['Ngoài cỡ', 'warn'] },
+  /** Phán quyết gạch cua của QC theo thang giai đoạn buồng trứng (Huang et al., Fishes 2026 & Animals 2026). */
+  roeAssessment: {
+    None: ['Không có gạch (Gđ I–II)', 'mute'],
+    Low: ['Gạch ít (Gđ III–IV)', 'warn'],
+    High: ['Gạch nhiều (Gđ V)', 'gold'],
+  },
   ruleKind: {
     Size: ['Phân size theo khối lượng', 'mute'],
     PhysicalFactor: ['Chỉ số độ chắc', 'mute'],
