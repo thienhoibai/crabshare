@@ -1,5 +1,4 @@
 using System.Globalization;
-using System.Net;
 using CrabShare.Api.Infrastructure.Email;
 using CrabShare.Api.Infrastructure.Persistence;
 using Microsoft.EntityFrameworkCore;
@@ -42,28 +41,33 @@ public sealed class PaymentEmailNotifier(
             if (recipient is null) return;
 
             var money = FormatVnd(plannedAmount);
+            var code = EmailTemplateRenderer.MaskCode(batchCode);
             var link = $"{BaseUrl()}/operator/disbursements";
-            var (subject, heading, detail) = newStatus switch
+            var (tone, badge, subject, heading, detail) = newStatus switch
             {
                 "Released" => (
-                    $"[CrabShare] Đã duyệt giải ngân đợt {trancheNo} — Lô {batchCode}",
-                    $"Đợt giải ngân #{trancheNo} của Lô {batchCode} đã được duyệt",
+                    EmailTone.Success, "Đã duyệt giải ngân",
+                    $"[CrabShare] Đã duyệt giải ngân đợt {trancheNo} — Lô {code}",
+                    $"Đợt giải ngân #{trancheNo} của Lô {code} đã được duyệt",
                     $"Số tiền dự kiến: {money}. Quản trị viên sẽ sớm thực hiện lệnh chuyển tiền về tài khoản nhận tiền của hộ nuôi."),
                 "NeedsExplanation" => (
-                    $"[CrabShare] Yêu cầu giải trình giải ngân đợt {trancheNo} — Lô {batchCode}",
-                    $"Cần bổ sung giải trình cho đợt giải ngân #{trancheNo} (Lô {batchCode})",
+                    EmailTone.Warning, "Cần bổ sung giải trình",
+                    $"[CrabShare] Yêu cầu giải trình giải ngân đợt {trancheNo} — Lô {code}",
+                    $"Cần bổ sung giải trình cho đợt giải ngân #{trancheNo} (Lô {code})",
                     $"Số tiền: {money}. Lý do: {reason ?? "Chưa ghi"}. Hạn giải trình: {(explanationDeadline is { } dl ? FormatVnTime(dl) : "trong 72 giờ")}."),
                 "Blocked" => (
-                    $"[CrabShare] Đã dừng chi giải ngân đợt {trancheNo} — Lô {batchCode}",
-                    $"Đợt giải ngân #{trancheNo} của Lô {batchCode} đã bị dừng chi",
+                    EmailTone.Danger, "Đã dừng chi giải ngân",
+                    $"[CrabShare] Đã dừng chi giải ngân đợt {trancheNo} — Lô {code}",
+                    $"Đợt giải ngân #{trancheNo} của Lô {code} đã bị dừng chi",
                     $"Số tiền: {money}. Lý do: {reason ?? "Chưa ghi"}."),
                 _ => (
-                    $"[CrabShare] Cập nhật giải ngân đợt {trancheNo} — Lô {batchCode}",
-                    $"Trạng thái đợt giải ngân #{trancheNo} (Lô {batchCode}): {newStatus}",
+                    EmailTone.Brand, EmailTemplateRenderer.TranslateStatus(newStatus),
+                    $"[CrabShare] Cập nhật giải ngân đợt {trancheNo} — Lô {code}",
+                    $"Trạng thái đợt giải ngân #{trancheNo} (Lô {code}): {EmailTemplateRenderer.TranslateStatus(newStatus)}",
                     $"Số tiền: {money}."),
             };
 
-            await SendTemplateAsync(recipient.Email, recipient.FullName, subject, heading, detail, "Xem trạng thái giải ngân", link, ct);
+            await SendTemplateAsync(recipient.Email, recipient.FullName, "Giải ngân hộ nuôi", tone, badge, subject, heading, detail, "Xem trạng thái giải ngân", link, ct);
         }
         catch (Exception ex)
         {
@@ -85,6 +89,8 @@ public sealed class PaymentEmailNotifier(
             if (recipient is null) return;
 
             var money = FormatVnd(amount);
+            var code = EmailTemplateRenderer.MaskCode(batchCode);
+            var refDisplay = EmailTemplateRenderer.MaskCode(reference);
             var (label, link) = instructionType switch
             {
                 "Disbursement" => ("Giải ngân theo mốc", $"{BaseUrl()}/operator/disbursements"),
@@ -92,10 +98,11 @@ public sealed class PaymentEmailNotifier(
                 "Refund" => ("Hoàn tiền", $"{BaseUrl()}/investor/portfolio"),
                 _ => ("Chi trả", BaseUrl()),
             };
-            var subject = $"[CrabShare] {label} thành công {money} — Lô {batchCode}";
+            var subject = $"[CrabShare] {label} thành công {money} — Lô {code}";
             var heading = $"{label} đã được chuyển thành công";
-            var detail = $"Số tiền: {money} · Mã lệnh chi: {reference} (#{instructionId}) · Lô: {batchCode}.";
-            await SendTemplateAsync(recipient.Email, recipient.FullName, subject, heading, detail, "Mở CrabShare Web", link, ct);
+            var detail = $"Số tiền: {money} · Mã lệnh chi: {refDisplay} (#{instructionId}) · Lô: {code}.";
+            await SendTemplateAsync(recipient.Email, recipient.FullName, "Giao dịch chi trả", EmailTone.Success, "Chuyển tiền thành công",
+                subject, heading, detail, "Mở CrabShare Web", link, ct);
         }
         catch (Exception ex)
         {
@@ -119,6 +126,8 @@ public sealed class PaymentEmailNotifier(
             if (recipient is null) return;
 
             var money = FormatVnd(amount);
+            var code = EmailTemplateRenderer.MaskCode(batchCode);
+            var refDisplay = EmailTemplateRenderer.MaskCode(referenceCode);
             var (purposeVi, link) = purpose switch
             {
                 PaymentPurposes.Contribution => ("Góp vốn", $"{BaseUrl()}/investor/portfolio"),
@@ -127,10 +136,11 @@ public sealed class PaymentEmailNotifier(
                 PaymentPurposes.OrderPayment => ("Thanh toán đơn hàng", $"{BaseUrl()}/orders"),
                 _ => ("Thanh toán", BaseUrl()),
             };
-            var subject = $"[CrabShare] Đã nhận {money} ({purposeVi}) — Mã {referenceCode}";
+            var subject = $"[CrabShare] Đã nhận {money} ({purposeVi}) — Mã {refDisplay}";
             var heading = $"Hệ thống đã xác nhận khoản {purposeVi.ToLower(Vi)} của bạn";
-            var detail = $"Số tiền: {money} · Mã đối chiếu: {referenceCode} · Lô: {batchCode}.";
-            await SendTemplateAsync(recipient.Email, recipient.FullName, subject, heading, detail, "Xem trên CrabShare Web", link, ct);
+            var detail = $"Số tiền: {money} · Mã đối chiếu: {refDisplay} · Lô: {code}.";
+            await SendTemplateAsync(recipient.Email, recipient.FullName, "Xác nhận giao dịch", EmailTone.Success, "Thanh toán thành công",
+                subject, heading, detail, "Xem trên CrabShare Web", link, ct);
         }
         catch (Exception ex)
         {
@@ -157,22 +167,10 @@ public sealed class PaymentEmailNotifier(
     private static string FormatVnd(decimal amount) => $"{amount.ToString("N0", Vi)} đ";
     private static string FormatVnTime(DateTimeOffset at) => at.ToOffset(VietnamOffset).ToString("dd/MM/yyyy HH:mm", Vi) + " (UTC+7)";
 
-    private Task SendTemplateAsync(string to, string fullName, string subject, string heading, string detail, string ctaLabel, string ctaUrl, CancellationToken ct)
+    private Task SendTemplateAsync(string to, string fullName, string category, EmailTone tone, string statusBadge,
+        string subject, string heading, string detail, string ctaLabel, string ctaUrl, CancellationToken ct)
     {
-        var text = $"Xin chào {fullName},\n\n{heading}\n{detail}\n\n{ctaLabel}: {ctaUrl}\n\n— Hệ thống CrabShare";
-        var html =
-            $"""
-            <div style="font-family:Arial,sans-serif;max-width:560px;margin:0 auto;padding:20px;color:#1b1915;border:1px solid #e6e0d4;border-radius:12px">
-              <p style="margin:0 0 8px;font-size:13px;color:#6b655a">CrabShare · Thông báo giao dịch</p>
-              <h2 style="margin:0 0 12px;font-size:18px">{WebUtility.HtmlEncode(heading)}</h2>
-              <p style="margin:0 0 8px">Xin chào <b>{WebUtility.HtmlEncode(fullName)}</b>,</p>
-              <p style="margin:0 0 16px;line-height:1.5">{WebUtility.HtmlEncode(detail)}</p>
-              <p style="margin:0 0 16px">
-                <a href="{WebUtility.HtmlEncode(ctaUrl)}" style="display:inline-block;padding:10px 16px;background:#1b1915;color:#fff;text-decoration:none;border-radius:8px;font-weight:600">{WebUtility.HtmlEncode(ctaLabel)}</a>
-              </p>
-              <p style="margin:0;font-size:12px;color:#6b655a">Đây là email tự động từ hệ thống CrabShare. Vui lòng không trả lời trực tiếp email này.</p>
-            </div>
-            """;
+        var (html, text) = EmailTemplateRenderer.Render(category, tone, statusBadge, fullName, heading, detail, ctaLabel, ctaUrl);
         return email.SendAsync(new EmailMessage(to, subject, html, text), ct);
     }
 }

@@ -9,15 +9,25 @@ namespace CrabShare.Api.Tests;
 public sealed class EmailOverrideRecipientTests
 {
     [Fact]
+    public void Masks_long_codes_and_test_emails_cleanly()
+    {
+        Assert.Equal("B-5DCA…019D", EmailTemplateRenderer.MaskCode("B-5dcae6f02d744b019d"));
+        Assert.Equal("CS-2611-P1", EmailTemplateRenderer.MaskCode("CS-2611-P1"));
+        Assert.Equal("u12***feb@test.local", EmailTemplateRenderer.MaskEmail("u12-530b3a29fdeb4f7989ff8453892c6feb@test.local"));
+        Assert.Equal("Đang gọi vốn", EmailTemplateRenderer.TranslateStatus("Funding"));
+    }
+
+    [Fact]
     public void Redirects_local_test_addresses_when_override_configured_and_preserves_real_addresses()
     {
         var opt = new EmailOptions { OverrideRecipient = "demo.crabshare@gmail.com" };
 
         var (localTarget, localHtml, localText) = SmtpEmailSender.ResolveRecipient(
-            new EmailMessage("operator@crabshare.local", "Test", "<p>Nội dung</p>", "Nội dung"), opt);
+            new EmailMessage("operator@crabshare.local", "Test", $"<p>Nội dung</p>{EmailTemplateRenderer.SandboxNoteMarker}", "Nội dung"), opt);
         Assert.Equal("demo.crabshare@gmail.com", localTarget);
-        Assert.Contains("operator@crabshare.local", localText);
-        Assert.Contains("operator@crabshare.local", localHtml);
+        Assert.Contains("ope***tor@crabshare.local", localText);
+        Assert.Contains("ope***tor@crabshare.local", localHtml);
+        Assert.DoesNotContain("operator@crabshare.local", localHtml);
 
         var (realTarget, realHtml, realText) = SmtpEmailSender.ResolveRecipient(
             new EmailMessage("investor@gmail.com", "Test", "<p>Nội dung</p>", "Nội dung"), opt);
