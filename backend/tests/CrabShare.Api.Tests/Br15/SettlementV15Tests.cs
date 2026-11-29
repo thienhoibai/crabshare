@@ -124,6 +124,14 @@ public sealed class SettlementV15Tests(Br15Fixture f) : IClassFixture<Br15Fixtur
     [Fact]
     public async Task P_batch_settles_with_fee_on_revenue_standard_cost_survival_tier_then_balance_checked_payouts_close_the_batch()
     {
+        var fundingBatch = await Br15Scenario.FundingBatchAsync(f);
+        using (var earlyFarmer = fundingBatch.Farmer.Client(f))
+        {
+            var duringFunding = await Br15Fixture.Body(await earlyFarmer.GetAsync($"/api/batches/{fundingBatch.Code}/settlement-readiness"));
+            Assert.False(duringFunding.GetProperty("ready").GetBoolean());
+            Assert.False(duringFunding.GetProperty("conditions")[0].GetProperty("met").GetBoolean());
+        }
+
         await f.CreateUserAsync("Kiểm phẩm", Roles.QcInspector);
         var set = await Br15Scenario.CrabsAsync(f, 2);
         using var farmer = set.Batch.Farmer.Client(f);

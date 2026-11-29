@@ -476,7 +476,7 @@ export const INVESTOR_PAGES: PageUnderTest[] = [
   { role: 'Investor', path: lot(RUN, 'nhat-trinh'), ready: 'Kiểm tra nước buổi sáng' },
   { role: 'Investor', path: lot(RUN, 'thiet-bi'), ready: /6 lượt đo/ },
   { role: 'Investor', path: lot(RUN, 'bieu-quyet'), ready: decisionOpen.proposal },
-  { role: 'Investor', path: lot(RUN, 'quyet-toan'), ready: 'Còn 2 điều kiện' },
+  { role: 'Investor', path: lot(RUN, 'quyet-toan'), ready: /^Chưa tới kỳ quyết toán$/ },
   { role: 'Investor', path: lot(OPEN), ready: 'Khoản góp của tôi' },
   { role: 'Investor', path: lot(DONE, 'quyet-toan'), ready: 'Mở bảng quyết toán' },
   { role: 'Investor', path: '/nha-dau-tu/bieu-quyet', ready: decisionOpen.proposal },

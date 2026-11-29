@@ -403,4 +403,13 @@ test.describe('trang xét duyệt một Lô', () => {
     await expect(page.getByRole('alert')).toContainText('Không tìm thấy Lô.')
     await expect(page.getByRole('button', { name: 'Duyệt', exact: true })).toHaveCount(0)
   })
+
+  test('Lô mới mở gọi vốn ở tab Tiến độ hiện Chưa tới kỳ quyết toán và tiến trình thay vì báo đủ điều kiện', async ({ page }) => {
+    await page.goto(`/admin/batches/${fundingDetail.batch.batchCode}`)
+    const panel = page.locator('section', { has: page.getByRole('heading', { name: 'Điều kiện quyết toán' }) })
+    await expect(panel).toContainText('Chưa tới kỳ quyết toán')
+    await expect(panel).toContainText('Gọi vốn & nhận đặt cọc')
+    await expect(panel).toContainText('Đang ở bước này')
+    await expect(panel).not.toContainText('Đủ điều kiện')
+  })
 })

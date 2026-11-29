@@ -4,6 +4,7 @@
 import axios from 'axios'
 import { Receipt } from 'lucide-react'
 import type { PortfolioDetail, SettlementReadinessResponse, SettlementSummary } from '../../../shared/api/api.gen'
+import { BatchLifecycleFlow, isSettlementStage } from '../../../shared/batch/BatchLifecycleFlow'
 import { OpBadge, OpDl, OpError, OpFlow, OpLoading, OpPanel, StatusBadge, formatDateTime, formatVnd, useGet } from '../../../shared/ui/console'
 import { batchApi } from '../investorShared'
 
@@ -24,25 +25,31 @@ export function SettlementTab({ detail }: { detail: PortfolioDetail }) {
   const statement = statements.data?.find((s) => s.batchCode === batch.code)
   const missing = readiness.data?.conditions.filter((c) => !c.met).length ?? 0
   const refused = axios.isAxiosError(readiness.error) && readiness.error.response?.status === 403
+  const inSettlement = isSettlementStage(batch.status)
 
   return (
     <div className="op-grid">
       <OpPanel
         className={statement || approved ? 'op-span-7' : ''}
         title="Điều kiện quyết toán"
-        action={readiness.data
-          ? <OpBadge tone={readiness.data.ready ? 'ok' : 'warn'}>{readiness.data.ready ? 'Đủ 6 điều kiện' : `Còn ${missing} điều kiện`}</OpBadge>
-          : refused ? <OpBadge>Chưa xem được trạng thái</OpBadge> : undefined}
+        action={refused
+          ? <OpBadge>Chưa xem được trạng thái</OpBadge>
+          : !inSettlement
+            ? <OpBadge>Chưa tới kỳ quyết toán</OpBadge>
+            : readiness.data
+              ? <OpBadge tone={readiness.data.ready ? 'ok' : 'warn'}>{readiness.data.ready ? 'Đủ 6 điều kiện' : `Còn ${missing} điều kiện`}</OpBadge>
+              : undefined}
       >
-        {readiness.isPending ? <OpLoading />
-          : readiness.data ? (
-            <OpFlow steps={readiness.data.conditions.map((c) => ({
-              title: c.description,
-              sub: c.met ? undefined : `Còn ${c.pending} mục`,
-              state: c.met ? 'done' : 'now',
-            }))} />
-          ) : refused ? <OpFlow steps={CONDITIONS.map((title) => ({ title }))} />
-            : <OpError error={readiness.error} onRetry={() => void readiness.refetch()} />}
+        {refused ? <OpFlow steps={CONDITIONS.map((title) => ({ title }))} />
+          : !inSettlement ? <BatchLifecycleFlow status={batch.status} batchMode="P" />
+            : readiness.isPending ? <OpLoading />
+              : readiness.data ? (
+                <OpFlow steps={readiness.data.conditions.map((c) => ({
+                  title: c.description,
+                  sub: c.met ? undefined : `Còn ${c.pending} mục`,
+                  state: c.met ? 'done' : 'now',
+                }))} />
+              ) : <OpError error={readiness.error} onRetry={() => void readiness.refetch()} />}
         {!statement && !approved && !statements.isPending && <p className="rd-muted">Bảng quyết toán chưa được công bố.</p>}
       </OpPanel>
 

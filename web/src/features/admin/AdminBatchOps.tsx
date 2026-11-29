@@ -1,14 +1,22 @@
 /* Tab "Tiến độ" của trang chi tiết Lô (Lô đã được duyệt):
    GET /api/batches/{code}/progress (BR-143), GET /api/batches/{code}/money-summary (BR-232),
    GET /api/batches/{code}/settlement-readiness (BR-183). Chỉ đọc; việc quyết toán làm ở /admin/settlements. */
-import type { BatchProgressResponse, MoneySummaryResponse, SettlementReadinessResponse } from '../../shared/api/api.gen'
+import type { BatchProgressResponse, BatchResponse, MoneySummaryResponse, SettlementReadinessResponse } from '../../shared/api/api.gen'
+import { BatchLifecycleFlow, isSettlementStage } from '../../shared/batch/BatchLifecycleFlow'
 import { OpBadge, OpFacts, OpFlow, OpKv, OpMore, OpPanel, QueryView, formatVnd, useGet, type FlowStep } from '../../shared/ui/console'
 
-export default function AdminBatchOps({ code }: { code: string }) {
+export default function AdminBatchOps({
+  code,
+  batch,
+}: {
+  code: string
+  batch: Pick<BatchResponse, 'status' | 'batchMode' | 'hasHolding'>
+}) {
   const path = `/api/batches/${encodeURIComponent(code)}`
   const progress = useGet<BatchProgressResponse>(`${path}/progress`, undefined, { retry: false })
   const money = useGet<MoneySummaryResponse>(`${path}/money-summary`)
-  const readiness = useGet<SettlementReadinessResponse>(`${path}/settlement-readiness`)
+  const inSettlement = isSettlementStage(batch.status)
+  const readiness = useGet<SettlementReadinessResponse>(inSettlement ? `${path}/settlement-readiness` : null)
 
   return (
     <>
@@ -51,25 +59,33 @@ export default function AdminBatchOps({ code }: { code: string }) {
 
       <OpPanel
         title="Điều kiện quyết toán"
-        action={readiness.data ? <OpBadge tone={readiness.data.ready ? 'ok' : 'warn'}>{readiness.data.ready ? 'Đủ điều kiện' : 'Còn thiếu'}</OpBadge> : undefined}
+        action={!inSettlement
+          ? <OpBadge>Chưa tới kỳ quyết toán</OpBadge>
+          : readiness.data
+            ? <OpBadge tone={readiness.data.ready ? 'ok' : 'warn'}>{readiness.data.ready ? 'Đủ điều kiện' : 'Còn thiếu'}</OpBadge>
+            : undefined}
       >
-        <QueryView query={readiness}>
-          {(r) => {
-            const step = (c: SettlementReadinessResponse['conditions'][number]): FlowStep => ({
-              title: c.description,
-              sub: c.met ? undefined : `Còn ${c.pending} mục`,
-              state: c.met ? 'done' : 'bad',
-            })
-            const unmet = r.conditions.filter((c) => !c.met)
-            const met = r.conditions.filter((c) => c.met)
-            return (
-              <>
-                {unmet.length > 0 && <OpFlow steps={unmet.map(step)} />}
-                {met.length > 0 && <OpMore label="Điều kiện đã đạt" count={met.length}><OpFlow steps={met.map(step)} /></OpMore>}
-              </>
-            )
-          }}
-        </QueryView>
+        {!inSettlement ? (
+          <BatchLifecycleFlow status={batch.status} batchMode={batch.batchMode} hasHolding={batch.hasHolding} />
+        ) : (
+          <QueryView query={readiness}>
+            {(r) => {
+              const step = (c: SettlementReadinessResponse['conditions'][number]): FlowStep => ({
+                title: c.description,
+                sub: c.met ? undefined : `Còn ${c.pending} mục`,
+                state: c.met ? 'done' : 'bad',
+              })
+              const unmet = r.conditions.filter((c) => !c.met)
+              const met = r.conditions.filter((c) => c.met)
+              return (
+                <>
+                  {unmet.length > 0 && <OpFlow steps={unmet.map(step)} />}
+                  {met.length > 0 && <OpMore label="Điều kiện đã đạt" count={met.length}><OpFlow steps={met.map(step)} /></OpMore>}
+                </>
+              )
+            }}
+          </QueryView>
+        )}
       </OpPanel>
     </>
   )
