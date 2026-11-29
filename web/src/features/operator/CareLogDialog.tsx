@@ -3,7 +3,7 @@
    (GET /api/batches/{code}/water-readings) để người nuôi chỉ cần nhập lượng thức ăn; vẫn sửa tay được. */
 import { useState } from 'react'
 import type { ProductionLogRequest, ProductionLogResponse, WaterReadingResponse } from '../../shared/api/api.gen'
-import { DecimalInput, Field, OpConfirm, OpMore, TextArea, formatDateTime, useGet, useSend } from '../../shared/ui/console'
+import { DecimalInput, Field, OpConfirm, TextArea, formatDateTime, useGet, useSend } from '../../shared/ui/console'
 
 type Typed = number | null | undefined
 const one = (value: number | null | undefined) => (value === null || value === undefined ? null : Math.round(value * 10) / 10)
@@ -50,9 +50,9 @@ export default function CareLogDialog({ batchCode, batchTitle, onClose }: { batc
         </Field>
       </div>
       {fromSensor && <small className="rd-muted">Chỉ số nước lấy từ cảm biến, đo lúc {formatDateTime(latest.measuredAt)}.</small>}
-      <OpMore label="Ghi chú">
+      <Field label="Ghi chú">
         <TextArea rows={2} value={note} maxLength={500} onChange={(e) => setNote(e.target.value)} placeholder="Thay nước, vệ sinh hộp, cua bỏ ăn…" aria-label="Ghi chú chăm sóc" />
-      </OpMore>
+      </Field>
     </OpConfirm>
   )
 }

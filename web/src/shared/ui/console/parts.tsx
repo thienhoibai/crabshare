@@ -400,11 +400,12 @@ export function AuthImage({ path, alt, square = false, zoom = true }: { path: st
  * <OpConfirm title="Từ chối Lô" confirmLabel="Từ chối" variant="danger" pending={m.isPending} error={m.error}
  *   disabled={!reason.trim()} onConfirm={() => m.mutate({ reason })} onClose={close}>…</OpConfirm>
  */
-export function OpConfirm({ title, sub, children, confirmLabel = 'Xác nhận', variant = 'primary', pending, error, disabled, onConfirm, onClose, wide }: {
+export function OpConfirm({ title, sub, children, confirmLabel = 'Xác nhận', cancelLabel = 'Đóng', variant = 'primary', pending, error, disabled, onConfirm, onClose, wide }: {
   title: string
   sub?: string
   children?: ReactNode
   confirmLabel?: string
+  cancelLabel?: string
   variant?: 'primary' | 'ink' | 'danger'
   pending?: boolean
   error?: unknown
@@ -419,7 +420,7 @@ export function OpConfirm({ title, sub, children, confirmLabel = 'Xác nhận', 
         {children}
         {error ? <OpNote tone="danger">{errorMessage(error)}</OpNote> : null}
         <div className="op-modal__foot">
-          <OpBtn type="button" variant="ghost" onClick={onClose}>Đóng</OpBtn>
+          <OpBtn type="button" variant="ghost" onClick={onClose}>{cancelLabel}</OpBtn>
           <OpBtn type="submit" variant={variant} disabled={pending || disabled}>{pending ? 'Đang gửi…' : confirmLabel}</OpBtn>
         </div>
       </form>

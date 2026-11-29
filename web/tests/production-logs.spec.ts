@@ -62,7 +62,6 @@ test('ghi đủ bốn số một lần trong lúc chờ máy chủ, xong thì d�
   await dialog.getByLabel('pH').fill('7,4')
   await dialog.getByLabel('Nhiệt độ').fill('28,5')
   await dialog.getByLabel('Độ mặn').fill('15')
-  await more(dialog, 'Ghi chú').click()
   await dialog.getByLabel('Ghi chú chăm sóc').fill('Kiểm tra nước buổi sáng')
   await dialog.getByRole('button', { name: 'Ghi nhật ký' }).click()
 
@@ -94,7 +93,6 @@ test('Lô đã có nhật ký hôm nay: máy chủ báo trùng, hộp thoại gi
   const dialog = careDialog(page)
   await dialog.getByLabel('Thức ăn đã cho').fill('1,234')
   await dialog.getByLabel('pH').fill('7,4')
-  await more(dialog, 'Ghi chú').click()
   await dialog.getByLabel('Ghi chú chăm sóc').fill('Kiểm tra nước buổi sáng')
   await dialog.getByRole('button', { name: 'Ghi nhật ký' }).click()
 

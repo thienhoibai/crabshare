@@ -34,7 +34,7 @@ export default function BatchWorkspace() {
               }
             />
             {tabs.length > 0 && (
-              <nav className="op-tabs" aria-label="Các mục của Lô">
+              <nav className="op-tabs op-tabs--wrap" aria-label="Các mục của Lô">
                 {tabs.map((t) => (
                   <a key={t.key} href={`${base}/${t.key}`} className={t === current ? 'is-on' : ''} aria-current={t === current ? 'page' : undefined}>{t.label}</a>
                 ))}
