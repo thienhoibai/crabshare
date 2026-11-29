@@ -63,7 +63,7 @@ export default function AdminBatchDetail() {
                 {editable && <AdminBatchCostEditor key={b.costPlan?.versionNo ?? 0} batch={b} />}
               </>
             )}
-            {tab === 'ops' && <AdminBatchOps code={b.batchCode} />}
+            {tab === 'ops' && <AdminBatchOps code={b.batchCode} batch={b} />}
             {tab === 'qc' && <AdminBatchQc batch={b} />}
             {tab === 'contracts' && <AdminBatchContracts code={b.batchCode} />}
           </>

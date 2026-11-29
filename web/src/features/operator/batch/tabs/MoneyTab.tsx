@@ -5,8 +5,9 @@ import { Vote } from 'lucide-react'
 import type {
   DecisionResponse, MoneySummaryResponse, ProposeDecisionRequest, SettlementReadinessResponse, SettlementSummary, SiteVisitReportResponse,
 } from '../../../../shared/api/api.gen'
+import { BatchLifecycleFlow, isSettlementStage } from '../../../../shared/batch/BatchLifecycleFlow'
 import {
-  Field, NumberInput, OpBtn, OpConfirm, OpError, OpFacts, OpFlow, OpLoading, OpMeter, OpMore, OpPanel, OpTable, RadioCards, StatusBadge, TextArea,
+  Field, NumberInput, OpBadge, OpBtn, OpConfirm, OpError, OpFacts, OpFlow, OpLoading, OpMeter, OpMore, OpPanel, OpTable, RadioCards, StatusBadge, TextArea,
   formatDateTime, formatVnd, useGet, useSend,
 } from '../../../../shared/ui/console'
 import { MilestoneFlow } from '../../sales/MilestoneFlow'
@@ -26,7 +27,8 @@ export default function MoneyTab({ code, batch }: BatchTabProps) {
   const tranches = useGet<MilestoneTranche[]>(isP ? '/api/operator/tranches' : null)
   const visits = useGet<SiteVisitReportResponse[]>(isP ? `${base}/site-visits` : null)
   const decisions = useGet<DecisionResponse[]>(isP ? `${base}/decisions` : null)
-  const readiness = useGet<SettlementReadinessResponse>(`${base}/settlement-readiness`)
+  const inSettlement = isSettlementStage(batch.status)
+  const readiness = useGet<SettlementReadinessResponse>(inSettlement ? `${base}/settlement-readiness` : null)
   const settlements = useGet<SettlementSummary[]>('/api/operator/settlements')
   const [propose, setPropose] = useState(false)
 
@@ -110,11 +112,15 @@ export default function MoneyTab({ code, batch }: BatchTabProps) {
         </OpMore>
       )}
 
-      {!closing && conditions.length > 0 && (
+      {!inSettlement ? (
+        <OpPanel title="Tiến trình tới quyết toán" action={<OpBadge>Chưa tới kỳ quyết toán</OpBadge>}>
+          <BatchLifecycleFlow status={batch.status} batchMode={batch.batchMode} hasHolding={batch.hasHolding} />
+        </OpPanel>
+      ) : !closing && conditions.length > 0 ? (
         <OpMore label="Sáu điều kiện chờ quyết toán" count={unmet.length}>
           <OpFlow steps={conditionSteps(conditions)} />
         </OpMore>
-      )}
+      ) : null}
 
       {propose && <ProposeDialog code={code} status={batch.status} onClose={() => setPropose(false)} />}
     </>

@@ -20,6 +20,7 @@ public sealed record SettlementReadinessResponse(string BatchCode, string BatchS
 public sealed class SettlementReadinessService(AppDbContext db, TimeProvider clock, IAuditLog audit, BatchAccess access)
 {
     private static readonly string[] Watching = ["Selling", "Liquidating"];
+    public static readonly string[] SettlementStages = ["Selling", "Liquidating", "AwaitingSettlement", "Settling", "Settlement", "Closed"];
 
     /// <param name="investorId">Người đang xem, nếu là nhà đầu tư: nhà đầu tư có vốn đã chốt ở Lô được xem sáu điều kiện (BR-183, BR-232).</param>
     public async Task<SettlementReadinessResponse> CheckAsync(string batchCode, CancellationToken ct, long? investorId = null)
@@ -29,15 +30,20 @@ public sealed class SettlementReadinessService(AppDbContext db, TimeProvider clo
         var isInvestorOfBatch = investorId is { } uid && await db.CapitalShares.AnyAsync(c => c.BatchId == batch.BatchId && c.InvestorId == uid, ct);
         if (!isInvestorOfBatch) await access.RequireOperatorOrAdminReadAsync(batch, ct);
         var conditions = await ConditionsAsync(batch, ct);
-        return new SettlementReadinessResponse(batch.BatchCode, batch.Status, conditions.All(c => c.Met), conditions);
+        var ready = SettlementStages.Contains(batch.Status) && conditions.All(c => c.Met);
+        return new SettlementReadinessResponse(batch.BatchCode, batch.Status, ready, conditions);
     }
 
     public async Task<IReadOnlyList<ReadinessCondition>> ConditionsAsync(Batch batch, CancellationToken ct)
     {
         var id = batch.BatchId;
         var now = clock.GetUtcNow();
-        var crabs = await db.CrabUnits.CountAsync(c => c.BatchId == id && !(c.InventoryStatus == "Delivered" || c.InventoryStatus == "Sold"
+        var inSettlementStage = SettlementStages.Contains(batch.Status);
+        var totalCrabs = await db.CrabUnits.CountAsync(c => c.BatchId == id, ct);
+        var openCrabs = await db.CrabUnits.CountAsync(c => c.BatchId == id && !(c.InventoryStatus == "Delivered" || c.InventoryStatus == "Sold"
             || c.InventoryStatus == "Dead" || c.InventoryStatus == "Destroyed"), ct);
+        var crabsMet = inSettlementStage && (totalCrabs > 0 || batch.Status is "Liquidating" or "Closed") && openCrabs == 0;
+        var crabsPending = openCrabs > 0 ? openCrabs : (crabsMet ? 0 : Math.Max(1, batch.FundedQuantity ?? batch.SeedQuantity));
         var preorders = await db.SalesOrders.CountAsync(o => o.BatchId == id && o.OrderType == "PreOrder"
             && !(o.Status == "Completed" || o.Status == "Forfeited" || o.Status == "Refunded" || o.Status == "Cancelled" || o.Status == "Returned"), ct);
         var unpaid = await db.SalesOrders.CountAsync(o => o.BatchId == id && (o.OrderType == "InvoicedSale" || o.OrderType == "FinalOrder") && o.Status == "PendingPayment", ct);
@@ -49,7 +55,7 @@ public sealed class SettlementReadinessService(AppDbContext db, TimeProvider clo
         var unmatched = await db.ProviderTransactions.CountAsync(t => t.BatchAccountId == account && t.Direction == "In" && t.MatchStatus == "Unmatched", ct);
         return
         [
-            new(1, "crabs_closed", "Mọi con cua đã nhận đã được giao, bán, ghi chết hoặc huỷ", crabs == 0, crabs),
+            new(1, "crabs_closed", "Mọi con cua đã nhận đã được giao, bán, ghi chết hoặc huỷ", crabsMet, crabsPending),
             new(2, "preorders_final", "Mọi đơn đặt trước ở trạng thái cuối: hoàn tất, mất cọc, đã hoàn hoặc đã trả hàng", preorders == 0, preorders),
             new(3, "direct_sales_paid", "Đơn có hoá đơn và đơn hàng cuối đã thu đủ tiền", unpaid == 0, unpaid),
             new(4, "refunds_done", "Mọi lệnh hoàn tiền cho khách đã thành công", refunds == 0, refunds),
