@@ -147,8 +147,8 @@ test('hộp đang có cua chỉ xem được: Lô đang dùng, ảnh gần nhấ
   await expect(dialog.getByText('Đang có cua')).toBeVisible()
   await expect(dialog.getByRole('link', { name: CODE })).toHaveAttribute('href', `/operator/batches/${CODE}/luu-nuoi`)
   await expect(dialog.getByText(/· Gắn cờ$/)).toBeVisible()
-  // Chỉ còn nút đóng ở góc hộp thoại.
-  await expect(dialog.getByRole('button')).toHaveCount(1)
+  // Không có nút đổi trạng thái (chỉ còn nút đóng và ảnh xem thêm nếu có).
+  await expect(dialog.getByRole('button', { name: /Chuyển sang bảo trì|Dùng lại hộp/ })).toHaveCount(0)
   await dialog.getByRole('button', { name: 'Đóng' }).click()
   await expect(dialog).toHaveCount(0)
   expect(api.writes()).toEqual([])
