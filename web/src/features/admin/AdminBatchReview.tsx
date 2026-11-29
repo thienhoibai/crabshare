@@ -90,6 +90,7 @@ export default function AdminBatchReview({ detail }: { detail: AdminBatch }) {
           title="Duyệt Lô"
           sub={`${b.batchCode} · ${b.title}`}
           confirmLabel="Duyệt"
+          wide
           pending={approve.isPending}
           error={approve.error}
           disabled={!approveReady}

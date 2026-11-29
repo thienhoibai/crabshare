@@ -6,7 +6,7 @@ import SiteShell from '../../shared/layout/SiteShell'
 import {
   OpBadge, OpCard, OpEmpty, OpHeading, OpMeter, OpTabs, QueryView, Select, StatusBadge, crabImg, formatDate, formatVnd, label, options, useGet,
 } from '../../shared/ui/console'
-import { isFunding, priceRange, takesPreorders } from './batchView'
+import { isAwaitingFundingForPreorder, isFunding, isTemporarilyFullPreorder, priceRange, takesPreorders } from './batchView'
 
 type Filter = 'all' | 'preorder' | 'funding'
 
@@ -16,6 +16,8 @@ function BatchCard({ b, customer }: { b: ExploreBatchResponse; customer: boolean
   const deadline = customer && b.batchMode === 'P' ? b.fundingDeadline : b.preorderDeadline
   const range = priceRange(b.offers)
   const remaining = Math.max(0, b.sellableCrabs - b.depositedPreorderCrabs)
+  const awaitingCapital = preorder && isAwaitingFundingForPreorder(b, b.sellableCrabs)
+  const tempFull = preorder && isTemporarilyFullPreorder(b, b.sellableCrabs, remaining)
   return (
     <OpCard
       href={`${customer ? '/khach/lo' : '/lo'}/${encodeURIComponent(b.batchCode)}`}
@@ -27,7 +29,12 @@ function BatchCard({ b, customer }: { b: ExploreBatchResponse; customer: boolean
         <>
           {!customer && <span className="op-inline">
             <OpBadge tone={b.batchMode === 'P' ? 'gold' : 'info'}>Lô {b.batchMode}</OpBadge>
-            {preorder && <OpBadge tone="ok">Nhận đặt trước</OpBadge>}
+            {preorder && (
+              awaitingCapital ? <OpBadge>Sắp mở đặt cọc</OpBadge>
+                : tempFull ? <OpBadge tone="warn">Tạm kín suất</OpBadge>
+                  : remaining > 0 ? <OpBadge tone="ok">Nhận đặt trước</OpBadge>
+                    : <OpBadge>Hết cua đặt trước</OpBadge>
+            )}
           </span>}
           <span className="op-inline rd-muted"><CalendarClock size={14} />
             {funding && b.fundingDeadline ? `Hết hạn góp ${formatDate(b.fundingDeadline)}` : deadline ? `Đặt trước tới ${formatDate(deadline)}` : `${b.plannedQuantity} con`}
@@ -41,7 +48,18 @@ function BatchCard({ b, customer }: { b: ExploreBatchResponse; customer: boolean
           display={`${formatVnd(b.confirmedCapital)} / ${formatVnd(b.targetCapital)}`} />
       )}
       {range && <p><b className={customer ? 'rd-num customer-catalogue__price' : 'rd-num'}>{range}</b> {!customer && <span className="rd-muted">theo quy cách</span>}</p>}
-      {preorder && <p className="op-inline rd-muted"><Users size={14} /> Còn đặt được khoảng {remaining} con</p>}
+      {preorder && (
+        <p className="op-inline rd-muted">
+          <Users size={14} />{' '}
+          {awaitingCapital
+            ? 'Đang gom vốn — sắp mở đặt cọc'
+            : tempFull
+              ? 'Tạm kín suất — mở thêm khi có vốn mới'
+              : remaining > 0
+                ? `Còn đặt được khoảng ${remaining} con`
+                : 'Hết cua đặt trước'}
+        </p>
+      )}
     </OpCard>
   )
 }

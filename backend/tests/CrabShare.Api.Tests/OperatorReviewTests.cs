@@ -123,6 +123,8 @@ public class OperatorReviewTests(OperatorDatabaseFixture fixture) : IClassFixtur
     [InlineData("reject", "Suspended")]
     [InlineData("suspend", "Submitted")]
     [InlineData("suspend", "Suspended")]
+    [InlineData("reinstate", "Submitted")]
+    [InlineData("reinstate", "Approved")]
     public async Task Invalid_transitions_do_not_write_audit(string action, string status)
     {
         var (owner, _) = await UserAsync();
@@ -255,6 +257,48 @@ public class OperatorReviewTests(OperatorDatabaseFixture fixture) : IClassFixtur
 
         public Task<AuditChainResult> VerifyChainAsync(long? fromAuditId, long? toAuditId, CancellationToken ct)
             => inner.VerifyChainAsync(fromAuditId, toAuditId, ct);
+    }
+
+    [Fact]
+    public async Task Suspended_operator_can_appeal_and_admin_can_reinstate()
+    {
+        var (owner, _) = await UserAsync();
+        var id = await OperatorAsync(owner);
+        var (admin, _) = await UserAsync(Roles.PlatformAdmin);
+        (await admin.PostAsJsonAsync($"/api/admin/operators/{id}/approve", new { approvedSlotCapacity = 1000 })).EnsureSuccessStatusCode();
+        (await admin.PostAsJsonAsync($"/api/admin/operators/{id}/suspend", new { reason = "Thiếu nhật ký 3 ngày" })).EnsureSuccessStatusCode();
+
+        var meSuspended = await owner.GetFromJsonAsync<JsonElement>("/api/operators/me");
+        Assert.Equal("Suspended", meSuspended.GetProperty("status").GetString());
+        Assert.Equal("Thiếu nhật ký 3 ngày", meSuspended.GetProperty("suspensionReason").GetString());
+        Assert.Equal(JsonValueKind.Null, meSuspended.GetProperty("appealReason").ValueKind);
+
+        var appealRes = await owner.PostAsJsonAsync("/api/operators/me/appeal", new { reason = "Đã khắc phục cảm biến và ghi bù" });
+        Assert.Equal(HttpStatusCode.OK, appealRes.StatusCode);
+        var appealBody = await appealRes.Content.ReadFromJsonAsync<JsonElement>();
+        Assert.Equal("Đã khắc phục cảm biến và ghi bù", appealBody.GetProperty("appealReason").GetString());
+        Assert.Equal("Thiếu nhật ký 3 ngày", appealBody.GetProperty("suspensionReason").GetString());
+
+        var adminPage = await admin.GetFromJsonAsync<JsonElement>("/api/admin/operators?status=Suspended&page=1&pageSize=100");
+        var row = adminPage.GetProperty("items").EnumerateArray().Single(x => x.GetProperty("operatorId").GetInt64() == id);
+        Assert.Equal("Thiếu nhật ký 3 ngày", row.GetProperty("suspensionReason").GetString());
+        Assert.Equal("Đã khắc phục cảm biến và ghi bù", row.GetProperty("appealReason").GetString());
+
+        var reinstateRes = await admin.PostAsJsonAsync($"/api/admin/operators/{id}/reinstate", new { reason = "Đã kiểm tra khắc phục" });
+        Assert.Equal(HttpStatusCode.OK, reinstateRes.StatusCode);
+        Assert.Equal("Approved", (await reinstateRes.Content.ReadFromJsonAsync<JsonElement>()).GetProperty("status").GetString());
+
+        Assert.Equal(HttpStatusCode.UnprocessableEntity,
+            (await owner.PostAsJsonAsync("/api/operators/me/appeal", new { reason = "Kháng nghị lại" })).StatusCode);
+
+        await using var db = fixture.OpenDb();
+        var op = await db.Operators.SingleAsync(o => o.OperatorId == id);
+        Assert.Equal("Approved", op.Status);
+        var farmerRole = await db.PartnerRoles.SingleAsync(r => r.PartyId == op.PartyId && r.RoleType == "Farmer" && r.ValidTo == null);
+        Assert.Equal("Active", farmerRole.Status);
+        await using var scope = fixture.Factory.Services.CreateAsyncScope();
+        var auditResult = await scope.ServiceProvider.GetRequiredService<IAuditLog>().VerifyChainAsync(null, null, CancellationToken.None);
+        Assert.True(auditResult.IsValid);
     }
 
 }

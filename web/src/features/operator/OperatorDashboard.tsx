@@ -10,6 +10,7 @@ import {
   OpBadge, OpEmpty, OpFacts, OpHeading, OpLoading, OpMore, OpNote, OpPanel, OpRow, OpTodo, QueryView, StatusBadge, crabImg, errorMessage, http, label, tone, useGet, type Todo,
 } from '../../shared/ui/console'
 import { dayMonth, isEnded, num, type OperatorTrancheBrief } from './opA'
+import SuspendedOperatorBanner from './SuspendedOperatorBanner'
 import TrendChart from './TrendChart'
 
 const round = (value: number | null) => (value === null ? null : Math.round(value * 100) / 100)
@@ -80,11 +81,13 @@ export default function OperatorDashboard() {
         title={d ? `Chào ${d.farmName}` : 'Tổng quan hộ nuôi'}
         action={
           <>
-            <a className="rd-btn rd-btn--ghost" href="/operator/batches/new"><Plus size={16} /> Tạo Lô P</a>
+            {operator.data?.status !== 'Suspended' && <a className="rd-btn rd-btn--ghost" href="/operator/batches/new"><Plus size={16} /> Tạo Lô P</a>}
             <a className="rd-btn rd-btn--primary" href="/operator/log"><NotebookPen size={16} /> Ghi nhật ký</a>
           </>
         }
       />
+
+      {operator.data?.status === 'Suspended' && <SuspendedOperatorBanner operator={operator.data} />}
 
       {dash.isError && <OpNote tone="danger">{errorMessage(dash.error)} <a className="op-link" href="/operator/register">Xem hồ sơ</a></OpNote>}
 
@@ -100,7 +103,9 @@ export default function OperatorDashboard() {
 
       <QueryView query={batches}>
         {() => active.length === 0 ? (
-          <OpEmpty title="Chưa có Lô nào đang chạy"><a className="op-link" href="/operator/batches/new">Tạo Lô P đầu tiên</a></OpEmpty>
+          <OpEmpty title="Chưa có Lô nào đang chạy">
+            {operator.data?.status !== 'Suspended' && <a className="op-link" href="/operator/batches/new">Tạo Lô P đầu tiên</a>}
+          </OpEmpty>
         ) : (
           <OpPanel className="op-list" title="Lô đang chạy" action={<a className="op-link" href="/operator/batches">Tất cả Lô</a>}>
             {active.slice(0, 8).map((b) => {

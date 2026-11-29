@@ -1,3 +1,4 @@
+using CrabShare.Api.Common.Auditing;
 using CrabShare.Api.Common.Auth;
 using CrabShare.Api.Common.Errors;
 using CrabShare.Api.Infrastructure.Persistence;
@@ -7,7 +8,8 @@ using Microsoft.EntityFrameworkCore.Storage;
 
 namespace CrabShare.Api.Features.Operators;
 
-public sealed class OperatorService(AppDbContext db, ICurrentUser me, TimeProvider clock, CrabShare.Api.Features.Parties.PartyDirectory parties)
+public sealed class OperatorService(AppDbContext db, ICurrentUser me, TimeProvider clock, IAuditLog audit,
+    CrabShare.Api.Features.Parties.PartyDirectory parties)
 {
     public async Task<OperatorResponse> CreateAsync(OperatorProfileRequest req, CancellationToken ct)
     {
@@ -56,7 +58,11 @@ public sealed class OperatorService(AppDbContext db, ICurrentUser me, TimeProvid
     public async Task<OperatorResponse> GetMeAsync(CancellationToken ct)
     {
         var member = await RequireMembershipAsync(false, ct);
-        return ToResponse(member.Operator, member.MemberRole);
+        if (member.Operator.Status != "Suspended")
+            return ToResponse(member.Operator, member.MemberRole);
+        var meta = await OperatorReviewService.LoadSuspensionMetaAsync(db, [member.OperatorId], ct);
+        meta.TryGetValue(member.OperatorId, out var info);
+        return ToResponse(member.Operator, member.MemberRole, info.SuspensionReason, info.AppealReason, info.AppealedAt);
     }
 
     public async Task<OperatorResponse> UpdateAsync(OperatorProfileRequest req, CancellationToken ct)
@@ -101,6 +107,35 @@ public sealed class OperatorService(AppDbContext db, ICurrentUser me, TimeProvid
         return await GetMeAsync(ct);
     }
 
+    public async Task<OperatorResponse> AppealAsync(OperatorDecisionRequest req, CancellationToken ct)
+    {
+        var member = await RequireMembershipAsync(true, ct);
+        if (member.MemberRole != "Owner")
+            throw new ForbiddenException("operator.owner_required", "Chỉ chủ hộ nuôi được gửi kháng nghị.");
+        if (string.IsNullOrWhiteSpace(req.Reason))
+            throw new BusinessRuleException("operator.reason_required", "Vui lòng nhập nội dung kháng nghị.");
+        var trimmed = req.Reason.Trim();
+        if (trimmed.Length > 500)
+            throw new BusinessRuleException("operator.reason_too_long", "Nội dung kháng nghị tối đa 500 ký tự.");
+
+        return await db.InTransactionAsync(async () =>
+        {
+            await audit.LockAsync(ct);
+            var op = await db.Operators.SingleOrDefaultAsync(o => o.OperatorId == member.OperatorId, ct)
+                ?? throw new NotFoundException("operator.not_found", "Không tìm thấy hộ nuôi.");
+            if (op.Status != "Suspended")
+                throw new BusinessRuleException("operator.invalid_transition", "Chỉ được gửi kháng nghị khi hộ nuôi đang tạm dừng.");
+            var oldValue = OperatorReviewService.Snapshot(op, null);
+            var now = AuditChain.Timestamp(clock.GetUtcNow());
+            op.UpdatedAt = now;
+            await db.SaveChangesAsync(ct);
+            await audit.WriteAsync("operator", op.OperatorId, "appeal", oldValue, OperatorReviewService.Snapshot(op, trimmed), now, ct);
+            var meta = await OperatorReviewService.LoadSuspensionMetaAsync(db, [op.OperatorId], ct);
+            meta.TryGetValue(op.OperatorId, out var info);
+            return ToResponse(op, member.MemberRole, info.SuspensionReason, trimmed, now);
+        }, ct);
+    }
+
     private async Task<OperatorMember> RequireMembershipAsync(bool forWrite, CancellationToken ct)
     {
         var userId = me.UserId;
@@ -138,7 +173,9 @@ public sealed class OperatorService(AppDbContext db, ICurrentUser me, TimeProvid
     private Task<bool> HasOperatorRoleAsync(long userId, CancellationToken ct)
         => db.AppUserRoles.AnyAsync(r => r.UserId == userId && r.RoleCode == Roles.OperatorMember, ct);
 
-    private static OperatorResponse ToResponse(Operator op, string memberRole)
+    private static OperatorResponse ToResponse(Operator op, string memberRole,
+        string? suspensionReason = null, string? appealReason = null, DateTimeOffset? appealedAt = null)
         => new(op.OperatorId, op.LegalName, op.TaxCode, op.BusinessRegNo, op.FarmAddress, op.Status,
-            op.SubmittedAt, memberRole, op.Status is "Draft" or "Rejected", memberRole == "Owner" && op.Status == "Draft");
+            op.SubmittedAt, memberRole, op.Status is "Draft" or "Rejected", memberRole == "Owner" && op.Status == "Draft",
+            suspensionReason, appealReason, appealedAt);
 }

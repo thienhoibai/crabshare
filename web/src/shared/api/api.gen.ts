@@ -134,6 +134,9 @@ export interface AdminOperatorResponse {
   submittedAt: string | null
   approvedAt: string | null
   approvedBy: number | null
+  suspensionReason?: string | null
+  appealReason?: string | null
+  appealedAt?: string | null
 }
 
 export interface AdminSettlementSummary {
@@ -1419,6 +1422,9 @@ export interface OperatorResponse {
   memberRole: string
   canEdit: boolean
   canSubmit: boolean
+  suspensionReason?: string | null
+  appealReason?: string | null
+  appealedAt?: string | null
 }
 
 export interface OrderDeliveriesResponse {

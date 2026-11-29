@@ -3,7 +3,7 @@
 import { useState } from 'react'
 import { CheckCircle2, NotebookPen } from 'lucide-react'
 import type { PagedResultOfProductionLogResponse, ProductionThresholdState } from '../../../../shared/api/api.gen'
-import { Input, OpBadge, OpBtn, OpEmpty, OpMore, OpPanel, OpTable, OpTabs, QueryView, formatDate, useGet } from '../../../../shared/ui/console'
+import { Field, Input, OpBadge, OpBtn, OpEmpty, OpMore, OpPanel, OpTable, OpTabs, QueryView, formatDate, useGet } from '../../../../shared/ui/console'
 import CareLogDialog from '../../CareLogDialog'
 import { logSourceLabel, num, plausibilityLabel } from '../../opA'
 import Pager from '../../Pager'
@@ -62,9 +62,13 @@ export default function LogTab({ code, batch: b }: BatchTabProps) {
             )}
           </QueryView>
           <OpMore label="Lọc theo ngày">
-            <div className="op-toolbar">
-              <Input type="date" value={from} max={to || undefined} onChange={(e) => { setFrom(e.target.value); setPage(1) }} aria-label="Từ ngày" />
-              <Input type="date" value={to} min={from || undefined} onChange={(e) => { setTo(e.target.value); setPage(1) }} aria-label="Đến ngày" />
+            <div className="op-toolbar" style={{ alignItems: 'flex-end' }}>
+              <Field label="Từ ngày">
+                <Input type="date" value={from} max={to || undefined} onChange={(e) => { setFrom(e.target.value); setPage(1) }} />
+              </Field>
+              <Field label="Đến ngày">
+                <Input type="date" value={to} min={from || undefined} onChange={(e) => { setTo(e.target.value); setPage(1) }} />
+              </Field>
               {(from || to) && <OpBtn variant="ghost" sm onClick={() => { setFrom(''); setTo(''); setPage(1) }}>Bỏ lọc</OpBtn>}
             </div>
           </OpMore>

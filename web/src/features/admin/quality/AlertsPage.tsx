@@ -26,6 +26,7 @@ function ResolveDialog({ alert, onClose }: { alert: AlertResponse; onClose: () =
       title={`Đóng cảnh báo #${alert.id}`}
       sub={`${alert.batchCode} · ${label('alertType', alert.type)}`}
       confirmLabel="Đóng cảnh báo"
+      cancelLabel="Huỷ"
       pending={resolve.isPending}
       error={resolve.error}
       disabled={!note.trim()}
@@ -97,7 +98,7 @@ export default function AlertsPage() {
                     />
                   ),
                 },
-                { key: 'batch', header: 'Lô', cell: (a) => <Cell main={a.batchCode} sub={a.farmName} /> },
+                { key: 'batch', header: 'Lô', cell: (a) => <Cell main={<span style={{ whiteSpace: 'nowrap' }}>{a.batchCode}</span>} sub={a.farmName} /> },
                 {
                   key: 'time', header: 'Phát sinh',
                   cell: (a) => <Cell main={formatDateTime(a.raisedAt)} sub={a.escalatedAt ? `Chuyển cấp ${formatDateTime(a.escalatedAt)}` : `Hạn ${formatDateTime(a.ackDeadline)}`} />,

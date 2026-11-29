@@ -137,8 +137,8 @@ public sealed class EvidenceService(AppDbContext db, ICurrentUser me, EvidenceAc
                 .Include(t => t.CrabItem).ThenInclude(c => c.SlotAllocation).ThenInclude(a => a.Slot)
                 .SingleOrDefaultAsync(t => t.TagCode == request.TagCode.Trim() && t.CrabItem.Batch.OperatorId == operatorId, ct)
                 ?? throw new NotFoundException("evidence.tag_not_found", "Không tìm thấy tem của hộ nuôi.");
-            if (tag.Status != "Printed" || tag.CrabItem.Batch.Operator.Status != "Approved")
-                throw new BusinessRuleException("evidence.tag_inactive", "Chỉ chụp xác nhận cho tem đã in thuộc hộ nuôi đang được duyệt.");
+            if (tag.Status != "Printed" || tag.CrabItem.Batch.Operator.Status is not ("Approved" or "Suspended"))
+                throw new BusinessRuleException("evidence.tag_inactive", "Chỉ chụp xác nhận cho tem đã in thuộc hộ nuôi đã được duyệt.");
             return new(tag.CrabItem.BatchId, tag.CrabItem.SlotAllocation.SlotId, tag.CrabItem.Batch.BatchCode,
                 tag.CrabItem.SlotAllocation.Slot.SlotCode, tag.CrabItemId);
         }
@@ -148,10 +148,11 @@ public sealed class EvidenceService(AppDbContext db, ICurrentUser me, EvidenceAc
             .SingleOrDefaultAsync(b => b.BatchCode == request.BatchCode.Trim() && b.OperatorId == operatorId, ct)
             ?? throw new NotFoundException("evidence.batch_not_found", "Không tìm thấy lô của hộ nuôi.");
         // BR v1.5: ảnh hộp chụp ngay trước khi xếp cua (thả lần đầu khi Lô đang nhận cua, hoặc thả bù khi đang nuôi).
+        // BR-006: hộ nuôi Suspended vẫn hoàn tất Lô đang chạy.
         var boxing = request.SlotEventType == "Boxed";
-        if (boxing && (!batch.HasHolding || batch.Status is not ("Sourcing" or "InProduction") || batch.Operator.Status != "Approved"))
+        if (boxing && (!batch.HasHolding || batch.Status is not ("Sourcing" or "InProduction") || batch.Operator.Status is not ("Approved" or "Suspended")))
             throw new BusinessRuleException("evidence.batch_not_boxing", "Chỉ chụp ảnh xếp hộp khi Lô có lưu nuôi đang nhận cua hoặc đang nuôi.");
-        if (!boxing && (batch.Status is not ("Stocked" or "InProduction" or "Harvesting") || batch.Operator.Status != "Approved"))
+        if (!boxing && (batch.Status is not ("Stocked" or "InProduction" or "Harvesting") || batch.Operator.Status is not ("Approved" or "Suspended")))
             throw new BusinessRuleException("evidence.batch_inactive", "Chỉ gửi bằng chứng cho lô đang nuôi của hộ nuôi đã được duyệt.");
         var slot = await db.PhysicalSlots.AsNoTracking().SingleOrDefaultAsync(s => s.OperatorId == operatorId && s.SlotCode == request.SlotCode.Trim(), ct)
             ?? throw new NotFoundException("evidence.slot_not_found", "Không tìm thấy hộp nuôi của bạn.");

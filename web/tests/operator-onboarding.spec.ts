@@ -150,3 +150,75 @@ test('admin duyệt hộ nuôi xác nhận pháp lý thay vì nhập số hộp 
   const expectedBody: ApproveOperatorRequest = { approvedSlotCapacity: 1_000_000 }
   expect(api.sent('POST', '/api/admin/operators/21/approve').map((c) => c.body)).toEqual([expectedBody])
 })
+
+test('hộ nuôi tạm dừng gửi kháng nghị và Admin khôi phục trên /admin/operators', async ({ page, api }) => {
+  let me: OperatorResponse = {
+    operatorId: 21,
+    legalName: 'Trại Cua Hộp Năm Căn Mới',
+    taxCode: '2008889991',
+    businessRegNo: '61A8009991',
+    farmAddress: 'Ấp Kinh Tắc, Xã Năm Căn, Tỉnh Cà Mau',
+    status: 'Suspended',
+    submittedAt: '2026-11-28T06:00:00Z',
+    memberRole: 'Owner',
+    canEdit: false,
+    canSubmit: false,
+    suspensionReason: 'Thiếu nhật ký 3 ngày',
+    appealReason: null,
+    appealedAt: null,
+  }
+  api.get('/api/operators/me', () => me)
+  api.get('/api/operators/me/dashboard', {
+    from: '2026-11-01', to: '2026-11-29', asOf: '2026-11-29T00:00:00Z', farmName: me.legalName, selectedBatchCode: null,
+    batches: [], aliveCount: 0, openAlerts: 0, pendingCaptureRequests: 0, logsDueToday: 0, ordersToPack: 0, ordersToShip: 0,
+    environmentByDay: [], recentLogs: [],
+  })
+  api.get('/api/operators/me/batches', paged([], 100))
+  api.get('/api/operators/me/alerts', [])
+  api.get('/api/operators/me/evidence', paged([], 50))
+  api.get('/api/operator/tranches', [])
+  api.post('/api/operators/me/appeal', (call) => {
+    me = { ...me, appealReason: (call.body as { reason: string }).reason, appealedAt: '2026-11-29T05:00:00Z' }
+    return me
+  })
+
+  await signIn(page, 'OperatorMember')
+  await page.goto('/operator')
+  await expect(page.getByText('Hộ nuôi đang tạm dừng tạo Lô mới')).toBeVisible()
+  await expect(page.getByText('Thiếu nhật ký 3 ngày')).toBeVisible()
+  await expect(page.getByRole('link', { name: /Tạo Lô P/ })).toHaveCount(0)
+
+  await page.getByRole('button', { name: 'Gửi kháng nghị' }).click()
+  const appealDialog = page.getByRole('dialog', { name: 'Kháng nghị tạm dừng hộ nuôi' })
+  await appealDialog.getByLabel('Nội dung giải trình / kháng nghị').fill('Đã bổ sung nhật ký và kiểm tra cảm biến.')
+  await appealDialog.getByRole('button', { name: 'Gửi kháng nghị' }).click()
+  await expect(appealDialog).toHaveCount(0)
+  await expect(page.getByRole('status').filter({ hasText: 'Đã gửi kháng nghị tới quản trị viên.' })).toBeVisible()
+  await expect(page.getByText(/đang chờ Admin xem xét\./)).toBeVisible()
+
+  mockAdmin(api)
+  const suspendedRow: AdminOperatorResponse = {
+    operatorId: 21, legalName: me.legalName, taxCode: me.taxCode, businessRegNo: me.businessRegNo, farmAddress: me.farmAddress,
+    status: 'Suspended', approvedSlotCapacity: 1_000_000, submittedAt: me.submittedAt, approvedAt: '2026-11-28T06:10:00Z', approvedBy: 1,
+    suspensionReason: me.suspensionReason, appealReason: 'Đã bổ sung nhật ký và kiểm tra cảm biến.', appealedAt: '2026-11-29T05:00:00Z',
+  }
+  let rows: AdminOperatorResponse[] = [suspendedRow]
+  api.get('/api/admin/operators', () => paged(rows, 20))
+  api.post('/api/admin/operators/21/reinstate', () => {
+    rows = []
+    return { ...suspendedRow, status: 'Approved', suspensionReason: null, appealReason: null, appealedAt: null }
+  })
+
+  await signIn(page, 'PlatformAdmin')
+  await page.goto('/admin/operators?status=Suspended')
+  const row = page.getByRole('row').filter({ hasText: me.legalName })
+  await expect(row).toContainText('Có kháng nghị')
+  await expect(row).toContainText('Đã bổ sung nhật ký và kiểm tra cảm biến.')
+  await row.getByRole('button', { name: 'Khôi phục' }).click()
+
+  const reinstateDialog = page.getByRole('dialog', { name: 'Khôi phục hộ nuôi' })
+  await reinstateDialog.getByLabel(/Lý do khôi phục/).fill('Đã kiểm tra hồ sơ khắc phục.')
+  await reinstateDialog.getByRole('button', { name: 'Khôi phục' }).click()
+  await expect(reinstateDialog).toHaveCount(0)
+  expect(api.sent('POST', '/api/admin/operators/21/reinstate').map((c) => c.body)).toEqual([{ reason: 'Đã kiểm tra hồ sơ khắc phục.' }])
+})

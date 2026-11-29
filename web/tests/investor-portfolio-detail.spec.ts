@@ -243,7 +243,22 @@ test('mục Biểu quyết khi Lô chưa có cuộc nào', async ({ page }) => {
   await expect(page.getByText('Lô này chưa có cuộc biểu quyết nào')).toBeVisible()
 })
 
-test('mục Quyết toán của Lô đang nuôi: điều kiện nào còn thiếu, bảng chưa công bố', async ({ page }) => {
+test('mục Quyết toán của Lô đang nuôi: hiện Chưa tới kỳ quyết toán và tiến trình thay vì 6 điều kiện', async ({ page }) => {
+  await page.goto(lot(RUN, 'quyet-toan'))
+  const conditions = panel(page, 'Điều kiện quyết toán')
+  await expect(conditions.getByText('Chưa tới kỳ quyết toán', { exact: true })).toBeVisible()
+  await expect(conditions.getByText('Lưu nuôi tại trại')).toBeVisible()
+  await expect(conditions.getByText('Đang ở bước này')).toBeVisible()
+  await expect(conditions.getByText('Bảng quyết toán chưa được công bố.')).toBeVisible()
+  await expect(page.getByRole('heading', { name: 'Bảng quyết toán', exact: true })).toHaveCount(0)
+})
+
+test('mục Quyết toán của Lô đang bán: điều kiện nào còn thiếu, bảng chưa công bố', async ({ page, api }) => {
+  const sellingDetail: PortfolioDetail = {
+    ...detailRunning,
+    position: { ...detailRunning.position, batch: { ...detailRunning.position.batch, status: 'Selling' } },
+  }
+  api.get(`/api/investor/portfolio/${RUN}`, sellingDetail)
   await page.goto(lot(RUN, 'quyet-toan'))
   const conditions = panel(page, 'Điều kiện quyết toán')
   await expect(conditions.getByText('Còn 2 điều kiện')).toBeVisible()

@@ -282,6 +282,46 @@ public sealed class DeviceIngestService(AppDbContext db, IFileStorage files, ICr
                 DetectionConfidence = detection.Confidence is { } conf ? (decimal)conf : null, DetectionModel = detection.ModelVersion, CreatedAt = now,
             };
             db.DeviceImages.Add(row);
+            if (allocation is { } evidenceBatchId)
+            {
+                var evidenceRisk = detection.CrabDetected == false ? Math.Round((detection.Confidence ?? 0) * 15m, 2) : 0m;
+                var evidenceStatus = evidenceRisk >= 70 ? "Flagged" : evidenceRisk >= 20 ? "Watch" : "Accepted";
+                var openCapture = detection.CrabDetected == false
+                    ? null
+                    : await db.CaptureRequests
+                        .Where(r => r.BatchId == evidenceBatchId && r.SlotId == slot.SlotId && r.Status == "Open" && r.DueAt >= now)
+                        .OrderBy(r => r.DueAt)
+                        .FirstOrDefaultAsync(ct);
+                var evidence = new Infrastructure.Persistence.Entities.Evidence
+                {
+                    BatchId = evidenceBatchId,
+                    SlotId = slot.SlotId,
+                    CrabUnitId = crab,
+                    CaptureRequestId = openCapture?.EvidenceRecordId,
+                    MediaType = "Photo",
+                    Source = "FarmApi",
+                    FileUri = stored.Uri,
+                    Sha256 = stored.Sha256,
+                    CapturedAt = meta.CapturedAt.Value,
+                    ReceivedAt = now,
+                    RiskScore = evidenceRisk,
+                    ReviewStatus = evidenceStatus,
+                    CreatedAt = now,
+                };
+                evidence.EvidenceDetections.Add(new EvidenceDetection
+                {
+                    CrabDetected = detection.CrabDetected,
+                    Confidence = detection.Confidence,
+                    ModelVersion = detection.ModelVersion,
+                    DetectedAt = now,
+                });
+                if (openCapture is not null)
+                {
+                    openCapture.Status = "Fulfilled";
+                    openCapture.FulfilledAt = now;
+                }
+                db.Evidences.Add(evidence);
+            }
             await db.SaveChangesAsync(ct);
             if (detection.CrabDetected == false && crab is not null && allocation is { } batchId)
             {

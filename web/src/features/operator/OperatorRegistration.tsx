@@ -13,6 +13,7 @@ import { refreshSession } from '../auth/authApi'
 import FarmSites from './FarmSites'
 import { httpStatus } from './opA'
 import RelatedParties from './RelatedParties'
+import SuspendedOperatorBanner from './SuspendedOperatorBanner'
 
 function ApplicationForm({ app }: { app: OperatorResponse | null }) {
   const [f, setF] = useState<OperatorProfileRequest>({
@@ -161,7 +162,7 @@ export default function OperatorRegistration() {
             ) : app?.status === 'Rejected' ? (
               <OpNote tone="danger">Hồ sơ bị từ chối. Liên hệ Admin để xét lại.</OpNote>
             ) : app?.status === 'Suspended' ? (
-              <OpNote tone="danger">Hộ nuôi đang tạm dừng. Liên hệ Admin.</OpNote>
+              <SuspendedOperatorBanner operator={app} />
             ) : null}
             <ApplicationForm key={app ? `${app.operatorId}-${app.status}` : 'new'} app={app} />
           </>

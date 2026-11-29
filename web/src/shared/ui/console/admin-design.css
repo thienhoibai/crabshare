@@ -580,7 +580,7 @@ html, body { overflow-x: clip; }
 .o2--admin .op-toolbar > .op-select {
   min-height: 40px;
   border-radius: 8px;
-  background: var(--input);
+  background-color: var(--input);
   border-color: var(--line);
 }
 

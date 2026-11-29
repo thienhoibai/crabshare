@@ -5,8 +5,8 @@ import { useEffect, useState } from 'react'
 import { ListPlus, Plus } from 'lucide-react'
 import type { BoxRangeRequest, CreateBoxRequest, PagedResultOfBatchResponse, UpdateBoxRequest } from '../../shared/api/api.gen'
 import {
-  Field, Input, NumberInput, OpBtn, OpConfirm, OpEmpty, OpFacts, OpHeading, OpKv, OpModal, OpMore, OpPanel, QueryView, Select, StatusBadge, formatDateTime,
-  label, options, useGet, useSend,
+  AuthImage, Field, Input, NumberInput, OpBtn, OpConfirm, OpEmpty, OpFacts, OpHeading, OpKv, OpModal, OpMore, OpPanel, QueryView, Select, StatusBadge,
+  formatDateTime, label, options, useGet, useSend,
 } from '../../shared/ui/console'
 import { boxPlace, isEnded, num, type FarmBox, type FarmBoxPage } from './opA'
 import Pager from './Pager'
@@ -84,12 +84,21 @@ function BoxDialog({ box, onClose }: { box: FarmBox; onClose: () => void }) {
     success: next === 'Maintenance' ? `Hộp ${box.slotCode} chuyển sang bảo trì.` : `Hộp ${box.slotCode} dùng lại được.`, onSuccess: onClose, quietError: true,
   })
   const facts = (
-    <OpKv items={[
-      { label: 'Trạng thái', value: <StatusBadge kind="box" value={box.status} /> },
-      { label: 'Vị trí', value: [boxPlace(box), box.rowCode ? `dãy ${box.rowCode}` : ''].filter(Boolean).join(' · ') },
-      { label: 'Lô đang dùng', value: box.batchCode ? <a className="op-link" href={`/operator/batches/${encodeURIComponent(box.batchCode)}/luu-nuoi`}>{box.batchCode}</a> : null },
-      { label: 'Ảnh gần nhất', value: box.latestEvidence ? <>{formatDateTime(box.latestEvidence.receivedAt)} · {label('evidence', box.latestEvidence.reviewStatus)}</> : null },
-    ]} />
+    <>
+      <OpKv items={[
+        { label: 'Trạng thái', value: <StatusBadge kind="box" value={box.status} /> },
+        { label: 'Vị trí', value: [boxPlace(box), box.rowCode ? `dãy ${box.rowCode}` : ''].filter(Boolean).join(' · ') },
+        { label: 'Lô đang dùng', value: box.batchCode ? <a className="op-link" href={`/operator/batches/${encodeURIComponent(box.batchCode)}/luu-nuoi`}>{box.batchCode}</a> : null },
+        { label: 'Ảnh gần nhất', value: box.latestEvidence ? <>{formatDateTime(box.latestEvidence.receivedAt)} · {label('evidence', box.latestEvidence.reviewStatus)}</> : null },
+      ]} />
+      {box.latestEvidence && (
+        <div className="op-thumbs" style={{ marginTop: 12 }}>
+          <figure style={{ margin: 0 }}>
+            <AuthImage path={`/api/operators/me/evidence/${box.latestEvidence.id}/image`} alt={`Ảnh hộp ${box.slotCode}`} />
+          </figure>
+        </div>
+      )}
+    </>
   )
   // Hộp đang thuộc một Lô thì API không cho đổi trạng thái.
   if (box.status === 'Occupied' || box.batchCode) return <OpModal title={`Hộp ${box.slotCode}`} onClose={onClose}>{facts}</OpModal>

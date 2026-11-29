@@ -318,6 +318,7 @@ test('nhãn hết quy cách cần tồn đã xác nhận bằng không; tồn ch
     const card = page.locator(`#gia-si [data-batch-code="${first.batchCode}"]`), spec = card.locator('[data-spec-code="RC-L-A"]')
     await expect(spec).toBeVisible()
     if (remaining === 0) {
+      await expect(card).toContainText('Tạm kín suất — mở thêm khi có vốn mới')
       await expect(spec).toContainText('Hết quy cách này')
       await expect(card.getByRole('link', { name: /^Đặt mua/ })).toHaveCount(0)
     } else {
@@ -325,6 +326,24 @@ test('nhãn hết quy cách cần tồn đã xác nhận bằng không; tồn ch
       await expect(card.getByRole('link', { name: /^Đặt mua/ })).toHaveCount(1)
     }
   }
+})
+
+test('Lô P mới mở chưa có vốn góp hiện Đang gom vốn — sắp mở đặt cọc thay vì Hết cua đặt trước', async ({ page, api }) => {
+  const zeroFunded = openBatch('P-ZERO-01', { confirmedCapital: 0, remainingCapital: 200_000_000, sellableCrabs: 0 })
+  mockLanding(api, [zeroFunded])
+  api.get(`/api/batches/${zeroFunded.batchCode}/availability`, {
+    ...availability(zeroFunded),
+    sellableCrabs: 0,
+    committedCrabs: 0,
+    remainingCrabs: 0,
+    specs: availability(zeroFunded).specs.map((spec) => ({ ...spec, committed: 0, remaining: 0 })),
+  })
+  await page.goto('/')
+  const card = page.locator(`#gia-si [data-batch-code="${zeroFunded.batchCode}"]`)
+  await expect(card).toContainText('Đang gom vốn — sắp mở đặt cọc')
+  await expect(card).not.toContainText('Hết cua đặt trước')
+  await expect(card.locator('[data-spec-code="RC-L-A"]')).toContainText('Mở khi có vốn góp')
+  await expect(card.locator('[data-spec-code="RC-L-A"]')).not.toContainText('Hết quy cách này')
 })
 
 test('mã truy xuất được trim rồi mở đúng đơn hàng; không dùng QR mẫu', async ({ page, api }) => {

@@ -11,7 +11,7 @@ import {
   Money, OpAside, OpBack, OpBadge, OpDl, OpError, OpFacts, OpKv, OpLoading, OpMeter, OpMore, OpNote, OpPanel, OpTable, StatusBadge, crabImg, formatDate,
   formatVnd, label, useGet,
 } from '../../shared/ui/console'
-import { MODE_NOTE, isFunding, preorderRemaining, preorderUnavailable } from './batchView'
+import { MODE_NOTE, isAwaitingFundingForPreorder, isFunding, preorderRemaining, preorderUnavailable } from './batchView'
 
 /** Người nuôi và Admin nhận BatchResponse (không có executorName) từ cùng đường dẫn. */
 const isExplore = (data: unknown): data is ExploreBatchResponse => !!data && typeof data === 'object' && 'executorName' in data
@@ -35,7 +35,8 @@ export default function BatchPublicPage({ customer = false }: { customer?: boole
 
   const funding = !customer && isFunding(batch)
   const stock = availability.isSuccess ? availability.data : undefined
-  const preorderProblem = stock ? preorderUnavailable(stock) : null
+  const preorderProblem = stock ? preorderUnavailable(stock, batch) : null
+  const awaitingCapital = !!stock && isAwaitingFundingForPreorder(batch, stock.sellableCrabs)
   const specs = stock?.specs
   const isInvestor = !!user?.roles.includes('Investor')
   const isCustomer = !!user?.roles.includes('Customer')
@@ -53,7 +54,7 @@ export default function BatchPublicPage({ customer = false }: { customer?: boole
           {priceRows.map((row) => (
             <div key={row.specCode}>
               <dt><b>{row.specName}</b><small>Khoảng {row.conversionWeightG} g/con</small></dt>
-              <dd><b><Money value={row.pricePerKg} /> / kg</b><small>{row.remaining > 0 ? `Còn ${row.remaining} con` : 'Đã hết'}</small></dd>
+              <dd><b><Money value={row.pricePerKg} /> / kg</b><small>{awaitingCapital ? 'Mở theo vốn góp' : row.remaining > 0 ? `Còn ${row.remaining} con` : 'Đã hết'}</small></dd>
             </div>
           ))}
         </dl>
@@ -65,7 +66,7 @@ export default function BatchPublicPage({ customer = false }: { customer?: boole
             { key: 'spec', header: 'Quy cách', cell: (r) => <><b>{r.specName}</b><br /><small className="op-mono rd-muted">{r.specCode}</small></> },
             { key: 'price', header: 'Giá mỗi kg', num: true, cell: (r) => <Money value={r.pricePerKg} /> },
             { key: 'weight', header: 'Mỗi con khoảng', num: true, cell: (r) => `${r.conversionWeightG} g` },
-            { key: 'remaining', header: 'Còn đặt được', num: true, cell: (r) => <b>{r.remaining} con</b> },
+            { key: 'remaining', header: 'Còn đặt được', num: true, cell: (r) => awaitingCapital ? <span className="rd-muted">Mở theo vốn góp</span> : <b>{r.remaining} con</b> },
           ]}
         />
       )}
@@ -83,6 +84,15 @@ export default function BatchPublicPage({ customer = false }: { customer?: boole
         <>
           <OpMeter label="Vốn đã xác nhận" value={batch.confirmedCapital} max={batch.targetCapital}
             display={`${formatVnd(batch.confirmedCapital)} / ${formatVnd(batch.targetCapital)}`} />
+          {batch.offers.length > 0 && (() => {
+            const committed = stock ? stock.committedCrabs : batch.depositedPreorderCrabs
+            const fundedCap = stock ? stock.sellableCrabs : batch.sellableCrabs
+            const max = fundedCap > 0 ? fundedCap : batch.plannedQuantity
+            const display = fundedCap > 0
+              ? `${committed} / ${fundedCap} con đã có vốn`
+              : `${committed} / ${batch.plannedQuantity} con dự kiến`
+            return <OpMeter label="Khách đã đặt cọc" value={committed} max={max} display={display} />
+          })()}
           <OpDl items={[
             { label: 'Còn nhận', value: formatVnd(batch.remainingCapital) },
             { label: 'Góp tối thiểu', value: formatVnd(batch.minContribution) },

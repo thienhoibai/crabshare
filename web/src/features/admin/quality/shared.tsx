@@ -31,8 +31,12 @@ export const formatNumber = (value: number | null | undefined) => (value === nul
 
 export const formatKg = (value: number | null | undefined) => (value === null || value === undefined ? '—' : `${decimal.format(value)} kg`)
 
-/** Điểm rủi ro của bằng chứng: máy chủ trả 0…1, hiện theo thang 100. */
-export const riskText = (score: number | null) => (score === null ? 'Chưa chấm' : `${Math.round(score * 100)} / 100`)
+/** Điểm rủi ro của bằng chứng: chuẩn hoá cả thang 0…1 (seed/cũ) và 0…100 (EvidenceService) về thang 100. */
+export const riskText = (score: number | null) => {
+  if (score === null) return 'Chưa chấm'
+  const normalized = score > 0 && score <= 1 ? score * 100 : score
+  return `${Math.round(normalized)} / 100`
+}
 
 /** Đã quá một mốc thời gian (so với giờ của máy đang xem). */
 export const isPast = (iso: string | null | undefined) => !!iso && Date.parse(iso) <= Date.now()
