@@ -29,6 +29,48 @@ public static class GradeLabels
     }
 }
 
+/// <summary>
+/// Phán quyết gạch cua của Nhân viên kiểm phẩm theo thang giai đoạn buồng trứng cua bùn cái Scylla paramamosain
+/// (Huang et al., Fishes 2026 DOI 10.3390/fishes11070388 &amp; Animals 2026 DOI 10.3390/ani16223674):
+/// None = Giai đoạn I–II (không có gạch / chưa phát triển),
+/// Low  = Giai đoạn III–IV (gạch ít / đang phát triển, chưa thành thục thương mại),
+/// High = Giai đoạn V (gạch nhiều / đầy gạch, thành thục thương mại).
+/// </summary>
+public static class RoeAssessments
+{
+    public const string None = "None";
+    public const string Low = "Low";
+    public const string High = "High";
+
+    public static bool IsValid(string? value) => value is None or Low or High;
+
+    /// <summary>Cua gạch và cua gạch dầu phân hạng theo gạch và cảm quan nên bắt buộc QC phán quyết gạch (BR-038, BR-227).</summary>
+    public static bool IsRequiredFor(string crabType) => crabType is "RoeCrab" or "OilRoeCrab";
+
+    /// <summary>
+    /// Hạng cuối tối đa được phép theo mức gạch QC phán quyết (chỉ áp dụng cho lô Cua gạch và Cua gạch dầu):
+    /// - RoeCrab: None (Gđ I–II) → BELOW; Low (Gđ III–IV, chưa thành thục) → G1; High (Gđ V, thành thục) → SPECIAL.
+    /// - OilRoeCrab: None (Gđ I–II, không có gạch) → BELOW; Low/High → SPECIAL (QC quyết định theo cảm quan gạch dầu).
+    /// </summary>
+    public static string? MaxAllowedGrade(string crabType, string? roeAssessment) => (crabType, roeAssessment) switch
+    {
+        ("RoeCrab", None) => GradeLabels.Below,
+        ("RoeCrab", Low) => GradeLabels.Grade1,
+        ("RoeCrab", High) => GradeLabels.Special,
+        ("OilRoeCrab", None) => GradeLabels.Below,
+        ("OilRoeCrab", Low or High) => GradeLabels.Special,
+        _ => null,
+    };
+
+    public static string? DescribeVi(string? roeAssessment) => roeAssessment switch
+    {
+        None => "Không có gạch (Gđ I–II)",
+        Low => "Gạch ít · Đang phát triển (Gđ III–IV)",
+        High => "Gạch nhiều · Thành thục (Gđ V)",
+        _ => null,
+    };
+}
+
 public static class HoldReasons
 {
     public const string NearThreshold = "NearThreshold";

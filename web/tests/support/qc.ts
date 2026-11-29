@@ -158,7 +158,7 @@ export const decision = (over: Pick<GradeDecisionResponse, 'decisionNo' | 'crabC
   batchCode: batchGrading.batchCode, ruleSetVersion: 1, versionNo: 1, status: 'Draft', isCurrent: true,
   weightG: 372.4, carapaceLengthCm: 8.2, cIndex: 0.6754, edgeBandMm: null,
   proposedSize: 'XL', proposedCLevel: 'SPECIAL', proposedSensory: null, proposedGrade: 'SPECIAL', holdReasons: [],
-  finalSize: null, finalGrade: null, specCode: null, isSubstandard: false, liveStatus: null, foodSafety: null, sensoryNote: null, reason: null, hasPhoto: false,
+  finalSize: null, finalGrade: null, specCode: null, isSubstandard: false, liveStatus: null, foodSafety: null, roeAssessment: null, sensoryNote: null, reason: null, hasPhoto: false,
   decidedBy: null, decidedAt: null, heldBy: null, secondQcId: null, secondConfirmedAt: null, createdAt: hoursAgo(0.5),
   ...over,
 })

@@ -126,7 +126,7 @@ public sealed partial class GradingService
         return list.Select(d => new GradeDecisionResponse(d.DecisionNo, batches[d.BatchId], crabs[d.CrabUnitId], sessions[d.MeasurementSessionId],
             rules[d.RuleSetId], d.VersionNo, d.Status, d.IsCurrent, d.WeightG, d.CarapaceLengthCm, d.CIndex, d.EdgeBandMm, d.ProposedSize,
             d.ProposedCLevel, d.ProposedSensory, d.ProposedGrade, HoldReasons.Parse(d.HoldReasons), d.FinalSize, d.FinalGrade,
-            d.SpecId is { } sid ? specs[sid] : null, d.IsSubstandard, d.LiveStatus, d.FoodSafety, d.SensoryNote, d.Reason, d.PhotoUri is not null,
+            d.SpecId is { } sid ? specs[sid] : null, d.IsSubstandard, d.LiveStatus, d.FoodSafety, d.RoeAssessment, d.SensoryNote, d.Reason, d.PhotoUri is not null,
             d.DecidedBy, d.DecidedAt, d.HeldBy, d.SecondQcId, d.SecondConfirmedAt, d.CreatedAt)).ToList();
     }
 }

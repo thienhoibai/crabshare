@@ -43,9 +43,10 @@ class CaliperButton extends StatelessWidget {
 /// Nút thao tác trên một con đang chờ, theo vai của tôi. Buổi đo: Duyệt, Giữ lại, Loại bỏ (nút chính thành
 /// "Nhập thước kẹp" khi quyết định bắt buộc đo thước kẹp). Người kiểm thứ hai: Xác nhận giữ rồi Duyệt hoặc Loại bỏ.
 class DecisionActions extends ConsumerWidget {
-  const DecisionActions({super.key, required this.decision, required this.role, required this.checking, required this.onRemeasured});
+  const DecisionActions({super.key, required this.decision, required this.role, required this.checking, required this.onRemeasured, this.crabType});
   final GradeDecision decision;
   final DecisionRole role;
+  final String? crabType;
 
   /// Chưa biết tôi có được phân việc của Lô này hay không.
   final bool checking;
@@ -93,7 +94,7 @@ class DecisionActions extends ConsumerWidget {
           CaliperButton(decision: d, onRemeasured: onRemeasured, primary: true)
         else
           FilledButton.icon(
-            onPressed: d.needsCaliper ? null : () => showQcSheet<GradeDecision>(context, ApproveSheet(decision: d)),
+            onPressed: d.needsCaliper ? null : () => showQcSheet<GradeDecision>(context, ApproveSheet(decision: d, crabType: crabType)),
             icon: const Icon(Icons.check_rounded),
             label: const Text('Duyệt'),
           ),

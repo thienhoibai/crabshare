@@ -260,6 +260,12 @@ const Map<String, Map<String, (String, Tone)>> _maps = {
     'Failed': ('Không đạt', Tone.danger),
     'ExceptionApproved': ('Duyệt ngoại lệ', Tone.info),
   },
+  'partyDocument': {
+    'BusinessRegistration': ('Giấy chứng nhận đăng ký', Tone.info),
+    'License': ('Giấy phép kinh doanh', Tone.info),
+    'Authorization': ('Giấy uỷ quyền', Tone.info),
+    'Other': ('Giấy tờ khác', Tone.mute),
+  },
   'procurement': {
     'Ordered': ('Đã đặt mua', Tone.info),
     'PartiallyReceived': ('Nhận một phần', Tone.warn),
@@ -367,6 +373,11 @@ const Map<String, Map<String, (String, Tone)>> _maps = {
     'L': ('Size L', Tone.mute),
     'XL': ('Size XL', Tone.mute),
     'OUT': ('Ngoài cỡ', Tone.warn),
+  },
+  'roeAssessment': {
+    'None': ('Không có gạch (Gđ I–II)', Tone.mute),
+    'Low': ('Gạch ít (Gđ III–IV)', Tone.warn),
+    'High': ('Gạch nhiều (Gđ V)', Tone.gold),
   },
   'ruleKind': {
     'Size': ('Phân size theo khối lượng', Tone.mute),

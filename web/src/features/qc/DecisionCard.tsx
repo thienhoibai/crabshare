@@ -57,8 +57,8 @@ export function DecisionCard({ decision: d, ruleSet, children, extra }: {
             <figcaption>Đèn trắng</figcaption>
           </figure>
           <figure>
-            <AuthImage path={s.hasRedImage ? `${sessionPath}/images/red` : null} alt={`Ảnh soi đỏ của ${d.crabCode}`} />
-            <figcaption>Soi đỏ</figcaption>
+            <AuthImage path={s.hasRedImage ? `${sessionPath}/images/red` : null} alt={`Ảnh soi gạch của ${d.crabCode}`} />
+            <figcaption>Ảnh soi gạch (QC đánh giá)</figcaption>
           </figure>
         </div>
       )}
@@ -116,6 +116,7 @@ export function DecisionCard({ decision: d, ruleSet, children, extra }: {
         )}
         <OpKv items={[
           { label: 'Theo chỉ số C', value: d.proposedCLevel ? label('gradeCode', d.proposedCLevel) : null },
+          { label: 'Phán quyết gạch (QC)', value: d.roeAssessment ? label('roeAssessment', d.roeAssessment) : null },
           { label: 'Theo soi đỏ', value: d.proposedSensory ? label('gradeCode', d.proposedSensory) : null },
           { label: 'Cách đo', value: s ? (s.procedure === 'Manual' ? 'Đo tay' : `Trạm ${s.stationCode ?? ''}`) : null },
           { label: 'Đo lúc', value: formatDateTime(s?.capturedAt ?? s?.receivedAt) },

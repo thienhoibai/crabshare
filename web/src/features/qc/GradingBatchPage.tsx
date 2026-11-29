@@ -20,8 +20,9 @@ type Role = 'session' | 'second' | 'holder' | 'none'
 const ROLE_ORDER: Record<Role, number> = { session: 0, second: 0, holder: 1, none: 2 }
 
 /** Thẻ một con đang chờ kèm nút thao tác theo vai của tôi. checking: chưa biết tôi có được phân hay không. */
-function WaitingCard({ decision: d, role, ruleSet, checking, onRemeasured }: {
+function WaitingCard({ decision: d, crabType, role, ruleSet, checking, onRemeasured }: {
   decision: GradeDecisionResponse
+  crabType?: string
   role: Role
   ruleSet: GradeRuleSetResponse | undefined
   checking: boolean
@@ -58,7 +59,7 @@ function WaitingCard({ decision: d, role, ruleSet, checking, onRemeasured }: {
           </>
         )}
       </DecisionCard>
-      {dialog && <DecisionDialog kind={dialog} decision={d} onClose={() => setDialog(null)} onRemeasured={onRemeasured} />}
+      {dialog && <DecisionDialog kind={dialog} decision={d} crabType={crabType} onClose={() => setDialog(null)} onRemeasured={onRemeasured} />}
     </>
   )
 }
@@ -119,7 +120,7 @@ export default function GradingBatchPage() {
                 value={tab}
                 onChange={setTab}
               />
-              {tab === 'handled' && <HandledDecisions decisions={handled} bySpec={s?.bySpec ?? []} />}
+              {tab === 'handled' && <HandledDecisions decisions={handled} bySpec={s?.bySpec ?? []} crabType={s?.crabType} />}
               {tab === 'waiting' && !current && (
                 <OpEmpty title="Không có con nào chờ duyệt">{s && s.notMeasured > 0 ? `Còn ${s.notMeasured} con chưa đo ở trạm.` : null}</OpEmpty>
               )}
@@ -135,6 +136,7 @@ export default function GradingBatchPage() {
                   <WaitingCard
                     key={current.decisionNo}
                     decision={current}
+                    crabType={s?.crabType}
                     role={roleOf(current)}
                     ruleSet={ruleSetOf(standards.data, s?.crabType, current.ruleSetVersion)}
                     checking={tasks.isPending}

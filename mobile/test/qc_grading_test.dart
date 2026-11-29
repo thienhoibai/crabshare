@@ -43,12 +43,12 @@ void main() {
     final set = (await repo.ruleSets()).single;
     expect((set.crabType, set.versionNo, set.nearThresholdPct, set.rules.length), ('RoeCrab', 1, 2.0, 3));
 
-    final approved = await repo.approve('GD0000000001', finalGrade: 'G1', reason: 'Mai mềm');
+    final approved = await repo.approve('GD0000000001', finalGrade: 'G1', roeAssessment: 'Low', reason: 'Mai mềm');
     expect((approved.isApproved, approved.finalGrade), (true, 'G1'));
     await repo.hold('GD0000000001', 'Nghi yếu');
     await repo.confirmHold('GD0000000001');
     await repo.reject('GD0000000001', liveStatus: 'Dead', foodSafety: 'Fail', reason: 'Chết khi cân', photo: qcPhoto());
-    await repo.revise('GD0000000001', finalSize: 'L', finalGrade: 'G1', reason: 'Mai có vết nứt', photo: qcPhoto());
+    await repo.revise('GD0000000001', finalSize: 'L', finalGrade: 'G1', roeAssessment: 'Low', reason: 'Mai có vết nứt', photo: qcPhoto());
     final remeasured = await repo.caliper('MS-CU00000001', lengthCm: 8.4);
     expect(remeasured.decision?.decisionNo, 'GD-CAL');
 
@@ -61,11 +61,11 @@ void main() {
       'POST /api/grade-decisions/GD0000000001/revise',
       'POST /api/measurement-sessions/MS-CU00000001/values',
     ]);
-    expect(sent[0].data, {'finalGrade': 'G1', 'sensoryNote': null, 'reason': 'Mai mềm'});
+    expect(sent[0].data, {'finalGrade': 'G1', 'roeAssessment': 'Low', 'sensoryNote': null, 'reason': 'Mai mềm'});
     expect(sent[1].data, {'reason': 'Nghi yếu'});
     expect(formFields(sent[3]), {'LiveStatus': 'Dead', 'FoodSafety': 'Fail', 'Reason': 'Chết khi cân'});
     expect(formFiles(sent[3]), ['Photo']);
-    expect(formFields(sent[4]), {'FinalSize': 'L', 'FinalGrade': 'G1', 'Reason': 'Mai có vết nứt'});
+    expect(formFields(sent[4]), {'FinalSize': 'L', 'FinalGrade': 'G1', 'RoeAssessment': 'Low', 'Reason': 'Mai có vết nứt'});
     expect(formFiles(sent[4]), ['Photo']);
     expect(sent[5].data, {'carapaceLengthCm': 8.4, 'carapaceWidthCm': null, 'edgeBandMm': null});
   });
@@ -79,6 +79,17 @@ void main() {
 
     expect(gradesUpTo('G1'), ['G1', 'BELOW']);
     expect(gradesUpTo(null), ['SPECIAL', 'G1', 'BELOW']);
+    expect(requiresRoeAssessment('RoeCrab'), isTrue);
+    expect(requiresRoeAssessment('OilRoeCrab'), isTrue);
+    expect(requiresRoeAssessment('FatteningMudCrab'), isFalse);
+    expect(showsRoeAssessment('YoungFemaleCrab'), isTrue);
+    expect(maxGradeForRoe('RoeCrab', 'None'), 'BELOW');
+    expect(maxGradeForRoe('RoeCrab', 'Low'), 'G1');
+    expect(maxGradeForRoe('RoeCrab', 'High'), 'SPECIAL');
+    expect(maxGradeForRoe('OilRoeCrab', 'Low'), 'SPECIAL');
+    expect(gradesAllowed('SPECIAL', 'RoeCrab', 'None'), ['BELOW']);
+    expect(gradesAllowed('SPECIAL', 'RoeCrab', 'Low'), ['G1', 'BELOW']);
+    expect(gradesAllowed('SPECIAL', 'RoeCrab', 'High'), ['SPECIAL', 'G1', 'BELOW']);
     expect(sizesUpTo('L'), ['L', 'M', 'OUT']);
     expect(isSubstandardSpec('OUT', 'G1'), isTrue);
 
@@ -111,6 +122,10 @@ void main() {
     await tester.tap(find.text('Duyệt'));
     await tester.pumpAndSettle();
     expect(find.text('Duyệt CU00000001'), findsOneWidget);
+    // Lô Cua gạch bắt buộc chọn phán quyết gạch trước khi duyệt.
+    expect(tester.widget<FilledButton>(find.widgetWithText(FilledButton, 'Duyệt hạng')).onPressed, isNull);
+    await tester.tap(find.text('Gạch nhiều (Đầy)'));
+    await tester.pump();
     await tester.tap(find.text('Cấp 1'));
     await tester.pump();
     // Hạ hạng mà chưa ghi lý do thì chưa duyệt được.
@@ -121,7 +136,7 @@ void main() {
     await tester.pumpAndSettle();
 
     expect(repo.calls, ['approve GD1']);
-    expect((repo.approvedGrade, repo.approveReason), ('G1', 'Mai mềm'));
+    expect((repo.approvedGrade, repo.approvedRoe, repo.approveReason), ('G1', 'High', 'Mai mềm'));
     expect(find.text('Đã duyệt CU00000001: Size XL · Cấp 1.'), findsOneWidget);
     expect(find.text('CU00000002'), findsOneWidget);
     expect(find.text('CU00000001'), findsNothing);
@@ -268,6 +283,7 @@ void main() {
     await tapText('Đổi size/hạng');
 
     expect(find.text('Hiện tại: Size XL · Đặc cấp'), findsOneWidget);
+    await tapText('Gạch ít');
     await tapText('Cấp 1');
     await tester.enterText(find.widgetWithText(TextField, 'Lý do'), 'Mai có vết nứt');
     await tapText('Chụp ảnh căn cứ');
@@ -276,5 +292,40 @@ void main() {
     expect(repo.calls, ['revise GD1 XL G1']);
     expect(find.text('406 g · phiên bản 2'), findsOneWidget);
     expect(find.text('Cấp 1'), findsOneWidget);
+    expect(find.text('Gạch ít (Gđ III–IV)'), findsOneWidget);
+  });
+
+  testWidgets('roe assessment on RoeCrab caps allowed grades and saves selection', (tester) async {
+    final repo = FakeGradingRepository([_d(decisionJson(no: 'GD1', crab: 'CU00000001'))]);
+    await pumpQc(tester, _page, _overrides(repo));
+
+    await tester.tap(find.text('Duyệt'));
+    await tester.pumpAndSettle();
+
+    expect(find.text('Phán quyết gạch cua (bắt buộc)'), findsOneWidget);
+    expect(tester.widget<FilledButton>(find.widgetWithText(FilledButton, 'Duyệt hạng')).onPressed, isNull);
+
+    await tester.tap(find.text('Không có gạch'));
+    await tester.pump();
+    expect(find.text('Đặc cấp · đề xuất'), findsNothing);
+    expect(find.text('Cấp 1'), findsNothing);
+    expect(find.text('Dưới chuẩn'), findsOneWidget);
+
+    await tester.tap(find.text('Gạch ít'));
+    await tester.pump();
+    expect(find.text('Đặc cấp · đề xuất'), findsNothing);
+    expect(find.text('Cấp 1'), findsOneWidget);
+
+    await tester.tap(find.text('Gạch nhiều (Đầy)'));
+    await tester.pump();
+    expect(find.text('Đặc cấp · đề xuất'), findsOneWidget);
+    await tester.tap(find.text('Đặc cấp · đề xuất'));
+    await tester.pump();
+    await tester.ensureVisible(find.text('Duyệt hạng'));
+    await tester.tap(find.text('Duyệt hạng'));
+    await tester.pumpAndSettle();
+
+    expect(repo.calls, ['approve GD1']);
+    expect((repo.approvedGrade, repo.approvedRoe), ('SPECIAL', 'High'));
   });
 }

@@ -48,15 +48,48 @@ mixin _DecisionSend<T extends ConsumerStatefulWidget> on ConsumerState<T> {
 
 String? _clean(TextEditingController c) => c.text.trim().isEmpty ? null : c.text.trim();
 
+/// Ô chọn phán quyết gạch của QC kèm dòng gợi ý giai đoạn buồng trứng (Fishes/Animals 2026).
+class _RoeSection extends StatelessWidget {
+  const _RoeSection({required this.value, required this.required, required this.onChanged});
+  final String? value;
+  final bool required;
+  final ValueChanged<String> onChanged;
+
+  @override
+  Widget build(BuildContext context) {
+    String? hint;
+    for (final o in roeAssessmentOptions) {
+      if (o.$1 == value) hint = o.$3;
+    }
+    return Column(
+      crossAxisAlignment: CrossAxisAlignment.stretch,
+      children: [
+        QcLabel(required ? 'Phán quyết gạch cua (bắt buộc)' : 'Phán quyết gạch cua (tuỳ chọn)'),
+        QcChoice<String>(
+          options: [for (final o in roeAssessmentOptions) (o.$1, o.$2)],
+          value: value,
+          onChanged: onChanged,
+        ),
+        if (hint != null) ...[
+          const SizedBox(height: 6),
+          Text(hint, style: Theme.of(context).textTheme.bodySmall),
+        ],
+      ],
+    );
+  }
+}
+
 /// Duyệt: hạng cuối chỉ bằng hoặc thấp hơn đề xuất; hạ hạng phải có lý do. Size theo cân, không đổi ở bước này.
 class ApproveSheet extends ConsumerStatefulWidget {
-  const ApproveSheet({super.key, required this.decision});
+  const ApproveSheet({super.key, required this.decision, this.crabType});
   final GradeDecision decision;
+  final String? crabType;
   @override
   ConsumerState<ApproveSheet> createState() => _ApproveSheetState();
 }
 
 class _ApproveSheetState extends ConsumerState<ApproveSheet> with _DecisionSend {
+  String? _roe;
   late String? _grade = widget.decision.proposedGrade;
   final _sensory = TextEditingController();
   final _reason = TextEditingController();
@@ -68,11 +101,24 @@ class _ApproveSheetState extends ConsumerState<ApproveSheet> with _DecisionSend 
     super.dispose();
   }
 
+  void _onRoeChanged(String next) {
+    final allowed = gradesAllowed(widget.decision.proposedGrade, widget.crabType, next);
+    setState(() {
+      _roe = next;
+      if (_grade == null || !allowed.contains(_grade)) {
+        _grade = allowed.isNotEmpty ? allowed.first : null;
+      }
+    });
+  }
+
   @override
   Widget build(BuildContext context) {
     final d = widget.decision;
+    final roeRequired = requiresRoeAssessment(widget.crabType);
+    final roeProminent = showsRoeAssessment(widget.crabType);
+    final allowed = gradesAllowed(d.proposedGrade, widget.crabType, _roe);
     final lowered = d.proposedGrade != null && _grade != null && _grade != d.proposedGrade;
-    final ready = _grade != null && (!lowered || _reason.text.trim().isNotEmpty);
+    final ready = _grade != null && allowed.contains(_grade) && (!roeRequired || _roe != null) && (!lowered || _reason.text.trim().isNotEmpty);
     return QcSheet(
       title: 'Duyệt ${d.crabCode}',
       message: d.proposedSize == null ? null : statusLabel('sizeCode', d.proposedSize),
@@ -83,13 +129,14 @@ class _ApproveSheetState extends ConsumerState<ApproveSheet> with _DecisionSend 
           ? null
           : () => send(
               d,
-              (repo) => repo.approve(d.decisionNo, finalGrade: _grade, sensoryNote: _clean(_sensory), reason: _clean(_reason)),
+              (repo) => repo.approve(d.decisionNo, finalGrade: _grade, roeAssessment: _roe, sensoryNote: _clean(_sensory), reason: _clean(_reason)),
               (res) => 'Đã duyệt ${d.crabCode}: ${specName(null, res?.finalSize, res?.finalGrade)}.',
             ),
       children: [
+        if (roeProminent) _RoeSection(value: _roe, required: roeRequired, onChanged: _onRoeChanged),
         const QcLabel('Hạng cuối'),
         QcChoice<String>(
-          options: [for (final g in gradesUpTo(d.proposedGrade)) (g, '${statusLabel('gradeCode', g)}${g == d.proposedGrade ? ' · đề xuất' : ''}')],
+          options: [for (final g in allowed) (g, '${statusLabel('gradeCode', g)}${g == d.proposedGrade ? ' · đề xuất' : ''}')],
           value: _grade,
           onChanged: (g) => setState(() => _grade = g),
         ),
@@ -101,8 +148,19 @@ class _ApproveSheetState extends ConsumerState<ApproveSheet> with _DecisionSend 
           const SizedBox(height: 12),
           const QcNote('Cua dưới chuẩn, không vào quy cách đặt trước.', color: AppColors.accentText),
         ],
-        const SizedBox(height: 12),
-        QcTextField(controller: _sensory, label: 'Ghi chú cảm quan (nếu có)'),
+        if (!roeProminent)
+          MoreSection(
+            label: 'Cảm quan và gạch (tuỳ chọn)',
+            children: [
+              _RoeSection(value: _roe, required: false, onChanged: _onRoeChanged),
+              const SizedBox(height: 12),
+              QcTextField(controller: _sensory, label: 'Ghi chú cảm quan (nếu có)'),
+            ],
+          )
+        else ...[
+          const SizedBox(height: 12),
+          QcTextField(controller: _sensory, label: 'Ghi chú cảm quan (nếu có)'),
+        ],
       ],
     );
   }
@@ -274,14 +332,16 @@ class _RejectSheetState extends ConsumerState<RejectSheet> with _DecisionSend {
 
 /// Đổi size hoặc hạng của con đã duyệt: tạo phiên bản mới kèm ảnh và lý do; các ô chọn chỉ có giá trị được phép.
 class ReviseSheet extends ConsumerStatefulWidget {
-  const ReviseSheet({super.key, required this.decision});
+  const ReviseSheet({super.key, required this.decision, this.crabType});
   final GradeDecision decision;
+  final String? crabType;
   @override
   ConsumerState<ReviseSheet> createState() => _ReviseSheetState();
 }
 
 class _ReviseSheetState extends ConsumerState<ReviseSheet> with _DecisionSend {
   late String? _size = widget.decision.finalSize ?? widget.decision.proposedSize;
+  late String? _roe = widget.decision.roeAssessment;
   late String? _grade = widget.decision.finalGrade;
   final _reason = TextEditingController();
   CapturedPhoto? _photo;
@@ -292,15 +352,36 @@ class _ReviseSheetState extends ConsumerState<ReviseSheet> with _DecisionSend {
     super.dispose();
   }
 
+  void _onRoeChanged(String next) {
+    final allowed = gradesAllowed(widget.decision.proposedGrade, widget.crabType, next);
+    setState(() {
+      _roe = next;
+      if (_grade == null || !allowed.contains(_grade)) {
+        _grade = allowed.isNotEmpty ? allowed.first : null;
+      }
+    });
+  }
+
   @override
   Widget build(BuildContext context) {
     final d = widget.decision;
-    final same = _size == d.finalSize && _grade == d.finalGrade;
+    final roeRequired = requiresRoeAssessment(widget.crabType);
+    final roeProminent = showsRoeAssessment(widget.crabType) || d.roeAssessment != null;
+    final allowed = gradesAllowed(d.proposedGrade, widget.crabType, _roe);
+    final same = _size == d.finalSize && _grade == d.finalGrade && _roe == d.roeAssessment;
     final photo = _photo;
-    final ready = _size != null && _grade != null && !same && _reason.text.trim().length >= 3 && photo != null;
+    final ready =
+        _size != null &&
+        _grade != null &&
+        allowed.contains(_grade) &&
+        (!roeRequired || _roe != null) &&
+        !same &&
+        _reason.text.trim().length >= 3 &&
+        photo != null;
+    final currentRoe = d.roeAssessment == null ? '' : ' · ${statusLabel('roeAssessment', d.roeAssessment)}';
     return QcSheet(
       title: 'Đổi size, hạng ${d.crabCode}',
-      message: 'Hiện tại: ${specName(null, d.finalSize, d.finalGrade)}',
+      message: 'Hiện tại: ${specName(null, d.finalSize, d.finalGrade)}$currentRoe',
       confirmLabel: 'Lưu',
       busy: busy,
       error: error,
@@ -308,7 +389,7 @@ class _ReviseSheetState extends ConsumerState<ReviseSheet> with _DecisionSend {
           ? null
           : () => send(
               d,
-              (repo) => repo.revise(d.decisionNo, finalSize: _size!, finalGrade: _grade!, reason: _reason.text.trim(), photo: photo),
+              (repo) => repo.revise(d.decisionNo, finalSize: _size!, finalGrade: _grade!, roeAssessment: _roe, reason: _reason.text.trim(), photo: photo),
               (res) => 'Đã đổi ${d.crabCode} thành ${specName(null, res?.finalSize, res?.finalGrade)}.',
             ),
       children: [
@@ -318,9 +399,10 @@ class _ReviseSheetState extends ConsumerState<ReviseSheet> with _DecisionSend {
           value: _size,
           onChanged: (v) => setState(() => _size = v),
         ),
+        if (roeProminent) _RoeSection(value: _roe, required: roeRequired, onChanged: _onRoeChanged),
         const QcLabel('Hạng'),
         QcChoice<String>(
-          options: [for (final g in gradesUpTo(d.proposedGrade)) (g, statusLabel('gradeCode', g))],
+          options: [for (final g in allowed) (g, statusLabel('gradeCode', g))],
           value: _grade,
           onChanged: (v) => setState(() => _grade = v),
         ),
@@ -328,6 +410,11 @@ class _ReviseSheetState extends ConsumerState<ReviseSheet> with _DecisionSend {
           const SizedBox(height: 12),
           const QcNote('Cua dưới chuẩn, rời quy cách đặt trước.', color: AppColors.accentText),
         ],
+        if (!roeProminent)
+          MoreSection(
+            label: 'Phán quyết gạch (tuỳ chọn)',
+            children: [_RoeSection(value: _roe, required: false, onChanged: _onRoeChanged)],
+          ),
         const SizedBox(height: 12),
         QcTextField(controller: _reason, label: 'Lý do', onChanged: (_) => setState(() {})),
         const SizedBox(height: 12),

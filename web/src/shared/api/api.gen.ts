@@ -229,6 +229,7 @@ export interface ApproveBatchRequest {
 
 export interface ApproveDecisionRequest {
   finalGrade?: string | null
+  roeAssessment?: string | null
   sensoryNote?: string | null
   reason?: string | null
 }
@@ -1026,6 +1027,7 @@ export interface GradeDecisionResponse {
   isSubstandard: boolean
   liveStatus: string | null
   foodSafety: string | null
+  roeAssessment: string | null
   sensoryNote: string | null
   reason: string | null
   hasPhoto: boolean
