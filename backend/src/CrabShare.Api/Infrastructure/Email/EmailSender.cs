@@ -103,8 +103,12 @@ public sealed class SmtpEmailSender(IOptions<EmailOptions> options, ILogger<Smtp
             return (null, message.HtmlBody, message.TextBody);
 
         var redirect = opt.OverrideRecipient.Trim();
-        var noteText = $"[Chuyển hướng từ tài khoản mẫu: {originalTo}]\n\n";
-        var noteHtml = $"<p style=\"margin:0 0 12px;padding:8px 12px;background:#f7f3ea;border-radius:6px;font-size:12px;color:#6b655a\">[Chuyển hướng từ tài khoản mẫu: <b>{WebUtility.HtmlEncode(originalTo)}</b>]</p>";
-        return (redirect, noteHtml + message.HtmlBody, noteText + message.TextBody);
+        var masked = EmailTemplateRenderer.MaskEmail(originalTo);
+        var noteText = $"\n[Chế độ thử nghiệm · chuyển hướng từ tài khoản mẫu {masked}]";
+        var noteHtml = $"<br><span style=\"color:#9a9385\">Chế độ thử nghiệm · chuyển hướng từ tài khoản mẫu: <b>{WebUtility.HtmlEncode(masked)}</b></span>";
+        var html = message.HtmlBody.Contains(EmailTemplateRenderer.SandboxNoteMarker, StringComparison.Ordinal)
+            ? message.HtmlBody.Replace(EmailTemplateRenderer.SandboxNoteMarker, noteHtml, StringComparison.Ordinal)
+            : message.HtmlBody + $"<p style=\"margin:10px 0 0;font-size:12px;color:#8a8275\">{noteHtml[4..]}</p>";
+        return (redirect, html, message.TextBody + noteText);
     }
 }
