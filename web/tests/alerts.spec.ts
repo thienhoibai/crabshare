@@ -231,7 +231,7 @@ test.describe('Quản trị', () => {
     await expect(page.getByRole('status').filter({ hasText: 'Đã đóng cảnh báo.' })).toHaveCount(0)
 
     // Tìm không ra thì câu trống khác với câu "không có cảnh báo chuyển cấp".
-    await dialog.getByRole('button', { name: 'Đóng', exact: true }).last().click()
+    await dialog.getByRole('button', { name: 'Huỷ' }).click()
     await page.getByLabel('Tìm cảnh báo').fill('không có Lô này')
     await page.getByRole('button', { name: 'Tìm' }).click()
     await expect(page.getByText('Không có cảnh báo nào khớp')).toBeVisible()

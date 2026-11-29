@@ -5,15 +5,15 @@ import { useState } from 'react'
 import { CheckCircle2, NotebookPen } from 'lucide-react'
 import type { PagedResultOfProductionBatchResponse, PagedResultOfProductionLogResponse, ProductionBatchResponse } from '../../shared/api/api.gen'
 import {
-  Input, OpBadge, OpBtn, OpEmpty, OpHeading, OpMore, OpPanel, OpRow, OpTable, QueryView, crabImg, formatDate, useGet,
+  Field, Input, OpBadge, OpBtn, OpEmpty, OpHeading, OpMore, OpPanel, OpRow, OpTable, QueryView, crabImg, formatDate, useGet,
 } from '../../shared/ui/console'
 import CareLogDialog from './CareLogDialog'
 import { logSourceLabel, num, plausibilityLabel } from './opA'
 import Pager from './Pager'
 
 const PAGE_SIZE = 20
-/** API chỉ nhận nhật ký của Lô đang lưu nuôi hoặc đang thu hoạch. */
-const recordable = (b: ProductionBatchResponse) => b.status === 'InProduction' || b.status === 'Harvesting'
+/** API chỉ nhận nhật ký của Lô đang lưu nuôi hoặc đang thu hoạch (và đã đủ điều kiện ghi). */
+const recordable = (b: ProductionBatchResponse) => b.canRecord && (b.status === 'InProduction' || b.status === 'Harvesting')
 
 export default function OperatorDailyLog() {
   const [from, setFrom] = useState('')
@@ -49,9 +49,14 @@ export default function OperatorDailyLog() {
                 title={b.title}
                 sub={`${b.batchCode}${b.dayOfCycle ? ` · ngày nuôi ${b.dayOfCycle}/${b.cycleDays}` : ''}`}
                 mid={b.latestLog && (
-                  <small>
-                    {formatDate(b.latestLog.logDate)}: {num(b.latestLog.feedKg, ' kg')} thức ăn · pH {num(b.latestLog.ph)} · {num(b.latestLog.waterTempC, ' °C')} · {num(b.latestLog.salinityPpt, ' ‰')}
-                  </small>
+                  <>
+                    <small>
+                      {formatDate(b.latestLog.logDate)}: {num(b.latestLog.feedKg, ' kg')} thức ăn · pH {num(b.latestLog.ph)} · {num(b.latestLog.waterTempC, ' °C')} · {num(b.latestLog.salinityPpt, ' ‰')}
+                    </small>
+                    {b.latestLog.plausibilityFlag !== 'Ok' && (
+                      <span className="op-inline"><OpBadge tone="warn">{plausibilityLabel(b.latestLog.plausibilityFlag)}</OpBadge></span>
+                    )}
+                  </>
                 )}
                 end={
                   b.loggedToday ? <span className="op-inline op-ok"><CheckCircle2 size={16} /> Đã ghi</span>
@@ -66,9 +71,13 @@ export default function OperatorDailyLog() {
 
       <OpPanel>
         <OpMore label="Các bản đã ghi" count={logs.data?.total}>
-          <div className="op-toolbar">
-            <Input type="date" value={from} max={to || undefined} onChange={(e) => { setFrom(e.target.value); setPage(1) }} aria-label="Từ ngày" />
-            <Input type="date" value={to} min={from || undefined} onChange={(e) => { setTo(e.target.value); setPage(1) }} aria-label="Đến ngày" />
+          <div className="op-toolbar" style={{ alignItems: 'flex-end' }}>
+            <Field label="Từ ngày">
+              <Input type="date" value={from} max={to || undefined} onChange={(e) => { setFrom(e.target.value); setPage(1) }} />
+            </Field>
+            <Field label="Đến ngày">
+              <Input type="date" value={to} min={from || undefined} onChange={(e) => { setTo(e.target.value); setPage(1) }} />
+            </Field>
             {(from || to) && <OpBtn variant="ghost" sm onClick={() => { setFrom(''); setTo(''); setPage(1) }}>Bỏ lọc</OpBtn>}
           </div>
           <QueryView query={logs}>

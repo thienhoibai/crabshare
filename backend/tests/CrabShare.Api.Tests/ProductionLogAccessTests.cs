@@ -54,13 +54,25 @@ public partial class ProductionLogTests
     }
 
     [Fact]
-    public async Task Suspended_operator_cannot_configure_or_record()
+    public async Task Suspended_operator_can_finish_running_batch_logs_but_draft_or_rejected_cannot()
     {
         var farm = await Setup(); using var client = Client(farm.UserId);
         await Db(async db => { (await db.Operators.SingleAsync(o => o.OperatorId == farm.OperatorId)).Status = "Suspended"; await db.SaveChangesAsync(); return true; });
+        var config = await client.GetFromJsonAsync<JsonElement>(ThresholdPath(farm));
+        Assert.True(config.GetProperty("canConfigure").GetBoolean()); Assert.True(config.GetProperty("canRecord").GetBoolean());
+        Assert.Equal(HttpStatusCode.OK, (await client.PutAsJsonAsync(ThresholdPath(farm), ThresholdInput(1))).StatusCode);
+        Assert.Equal(HttpStatusCode.Created, (await client.PostAsJsonAsync(Path(farm), Input())).StatusCode);
+
+        var draft = await Setup(configure: false, status: "Draft");
+        using var draftClient = Client(draft.UserId);
+        await Db(async db => { (await db.Operators.SingleAsync(o => o.OperatorId == draft.OperatorId)).Status = "Suspended"; await db.SaveChangesAsync(); return true; });
+        await Error(await draftClient.PutAsJsonAsync(ThresholdPath(draft), ThresholdInput(0)), HttpStatusCode.UnprocessableEntity, "production.operator_not_approved");
+
+        await Db(async db => { (await db.Operators.SingleAsync(o => o.OperatorId == farm.OperatorId)).Status = "Rejected"; await db.SaveChangesAsync(); return true; });
         await Error(await client.PostAsJsonAsync(Path(farm), Input()), HttpStatusCode.UnprocessableEntity, "production.operator_not_approved");
-        await Error(await client.PutAsJsonAsync(ThresholdPath(farm), ThresholdInput(1)), HttpStatusCode.UnprocessableEntity, "production.operator_not_approved");
-        var config = await client.GetFromJsonAsync<JsonElement>(ThresholdPath(farm)); Assert.False(config.GetProperty("canConfigure").GetBoolean()); Assert.False(config.GetProperty("canRecord").GetBoolean());
+        await Error(await client.PutAsJsonAsync(ThresholdPath(farm), ThresholdInput(2)), HttpStatusCode.UnprocessableEntity, "production.operator_not_approved");
+        var blockedConfig = await client.GetFromJsonAsync<JsonElement>(ThresholdPath(farm));
+        Assert.False(blockedConfig.GetProperty("canConfigure").GetBoolean()); Assert.False(blockedConfig.GetProperty("canRecord").GetBoolean());
     }
 
     [Fact]

@@ -77,7 +77,6 @@ test('không có số đo cảm biến thì phải nhập đủ bốn số; ghi 
   await dialog.getByLabel('Nhiệt độ').fill('29')
   await expect(save).toBeDisabled()
   await dialog.getByLabel('Độ mặn').fill('18,5')
-  await more(dialog, 'Ghi chú').click()
   await dialog.getByLabel('Ghi chú chăm sóc').fill('  Vệ sinh hộp dàn 2  ')
   await save.click()
 
@@ -194,7 +193,9 @@ test.describe('khoảng chỉ số nước để đối chiếu', () => {
       return state.current
     })
     await page.goto(URL)
+    await expect(page.getByText('Khoảng chỉ số nước để đối chiếu · Phiên bản #2')).toBeVisible()
     await more(page, 'Khoảng chỉ số nước để đối chiếu').click()
+    await expect(page.getByText(/Đang áp dụng phiên bản #2/)).toBeVisible()
     await expect(page.getByLabel('pH từ')).toHaveValue('7,5')
     await expect(page.getByLabel('Nhiệt độ đến')).toHaveValue('31')
     await expect(page.getByLabel('Độ mặn từ')).toHaveValue('15')
@@ -208,6 +209,7 @@ test.describe('khoảng chỉ số nước để đối chiếu', () => {
     await page.getByRole('button', { name: 'Lưu khoảng' }).click()
     await expect(page.getByRole('status').filter({ hasText: 'Đã lưu khoảng chỉ số nước.' })).toBeVisible()
     expect(api.sent('PUT', THRESHOLDS).map((c) => c.body)).toEqual([body({ phMax: 8.8 })])
+    await expect(page.getByText('Khoảng chỉ số nước để đối chiếu · Phiên bản #3')).toBeVisible()
     await expect(page.getByLabel('pH đến')).toHaveValue('8,8')
   })
 

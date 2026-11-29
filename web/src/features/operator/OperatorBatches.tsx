@@ -2,12 +2,13 @@
    Mỗi dòng mở trang làm việc của Lô. Người nuôi tạo Lô P; Lô T và Lô A do Admin tạo rồi giao cho trại vận hành. */
 import { useState } from 'react'
 import { LayoutGrid, Plus } from 'lucide-react'
-import type { PagedResultOfBatchResponse } from '../../shared/api/api.gen'
+import type { OperatorResponse, PagedResultOfBatchResponse } from '../../shared/api/api.gen'
 import {
   OpBadge, OpEmpty, OpHeading, OpPanel, OpRow, QueryView, Select, StatusBadge, crabImg, formatDate, label, tone, useGet,
 } from '../../shared/ui/console'
 import { num } from './opA'
 import Pager from './Pager'
+import SuspendedOperatorBanner from './SuspendedOperatorBanner'
 
 /** Các trạng thái mà bộ lọc của API nhận (BatchListQuery). */
 const STATUSES = ['Draft', 'PendingApproval', 'NeedsRevision', 'Funding', 'Sourcing', 'InProduction', 'Harvesting', 'Selling', 'Settlement', 'Closed', 'Rejected', 'Cancelled']
@@ -17,16 +18,20 @@ export default function OperatorBatches() {
   const [status, setStatus] = useState('')
   const [batchMode, setBatchMode] = useState('')
   const [page, setPage] = useState(1)
+  const operator = useGet<OperatorResponse>('/api/operators/me', undefined, { retry: false })
   const batches = useGet<PagedResultOfBatchResponse>('/api/operators/me/batches', { status, batchMode, page, pageSize: PAGE_SIZE })
   const filtered = !!status || !!batchMode
+  const suspended = operator.data?.status === 'Suspended'
 
   return (
     <>
       <OpHeading
         eyebrow="Vận hành"
         title="Lô của tôi"
-        action={<a className="rd-btn rd-btn--primary" href="/operator/batches/new"><Plus size={16} /> Tạo Lô P</a>}
+        action={!suspended ? <a className="rd-btn rd-btn--primary" href="/operator/batches/new"><Plus size={16} /> Tạo Lô P</a> : undefined}
       />
+
+      {suspended && operator.data && <SuspendedOperatorBanner operator={operator.data} />}
 
       <div className="op-toolbar">
         <Select value={status} onChange={(e) => { setStatus(e.target.value); setPage(1) }} aria-label="Lọc theo trạng thái">
@@ -42,7 +47,7 @@ export default function OperatorBatches() {
       <QueryView query={batches}>
         {(data) => data.items.length === 0 ? (
           <OpEmpty title={filtered ? 'Không có Lô nào khớp bộ lọc' : 'Chưa có Lô nào'} icon={<LayoutGrid size={30} />}>
-            {!filtered && <a className="op-link" href="/operator/batches/new">Tạo Lô P đầu tiên</a>}
+            {!filtered && !suspended && <a className="op-link" href="/operator/batches/new">Tạo Lô P đầu tiên</a>}
           </OpEmpty>
         ) : (
           <OpPanel className="op-list">

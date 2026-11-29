@@ -34,7 +34,7 @@ public sealed class PayoutRecipientService(AppDbContext db)
             ?? throw new NotFoundException("payment.recipient_not_found", "Không tìm thấy người nhận tiền.");
         var party = await db.Parties.AsNoTracking().SingleOrDefaultAsync(p => p.PartyId == farm.PartyId, ct);
         return new(party?.LegalName ?? farm.LegalName,
-            farm.Status == "Approved" && (party is null || party.VerificationStatus == "Verified") &&
+            (farm.Status is "Approved" or "Suspended") && (party is null || party.VerificationStatus == "Verified") &&
             (party is null || LegalNames.Match(party.LegalName, farm.LegalName)), "OperatorDossier");
     }
 }

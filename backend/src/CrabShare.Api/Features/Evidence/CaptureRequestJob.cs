@@ -53,7 +53,7 @@ public sealed class CaptureRequestJob(AppDbContext db, AlertService alerts, IOpt
         var created = 0;
         if (settings.RandomDailyRequests && local.Hour >= settings.DailyRequestHour)
         {
-            var batchIds = await db.Batches.AsNoTracking().Where(b => b.Status == "InProduction" && b.Operator.Status == "Approved"
+            var batchIds = await db.Batches.AsNoTracking().Where(b => b.Status == "InProduction" && (b.Operator.Status == "Approved" || b.Operator.Status == "Suspended")
                 && (b.StockedAt == null || b.StockedAt <= now)
                 && !b.CaptureRequests.Any(r => r.Status == "Open" || (r.RequestedAt >= dayStart && r.RequestedAt < dayEnd)))
                 .OrderBy(b => b.BatchId).Select(b => b.BatchId).ToListAsync(ct);

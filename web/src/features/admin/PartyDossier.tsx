@@ -31,13 +31,13 @@ export function PartyDossier({ party, dossier }: { party: PartyResponse; dossier
               : <OpNote>Hãy đối chiếu thông tin hồ sơ trước khi xác minh đối tác này.</OpNote>)}
 
             {d.accounts.length === 0 ? <small className="rd-muted">Đối tác này không có tài khoản đăng nhập.</small> : d.accounts.map((a) => (
-              <div key={a.userId} className="op-acct">
+              <div key={a.userId} className="op-party-acct">
                 <div>
                   <b>{a.fullName}</b>
                   <br />
                   <small className="rd-muted">{[a.email, a.phone].filter(Boolean).join(' · ')}</small>
                 </div>
-                <div className="op-acct__end">
+                <div className="op-party-acct__end">
                   {a.investorVerification && <span><small className="rd-muted">{organization ? 'Danh tính người đại diện ' : 'Danh tính cá nhân '}</small><StatusBadge kind="verification" value={a.investorVerification} /></span>}
                   {a.ekycResult
                     ? <span><small className="rd-muted">eKYC {a.ekycCheckedAt ? formatDate(a.ekycCheckedAt) : ''} </small><StatusBadge kind="kyc" value={a.ekycResult} /></span>

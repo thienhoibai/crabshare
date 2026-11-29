@@ -22,6 +22,7 @@
 
 /* ---------- tab ---------- */
 .op-tabs { display: flex; gap: 4px; width: fit-content; max-width: 100%; overflow-x: auto; padding: 4px; border-radius: 999px; background: var(--surface); border: 1px solid var(--line); scrollbar-width: none; }
+.op-tabs--wrap { flex-wrap: wrap; border-radius: 20px; }
 .op-tabs::-webkit-scrollbar { display: none; }
 .op-tabs > button, .op-tabs > a { flex: none; display: inline-flex; align-items: center; gap: 8px; padding: 9px 16px; border-radius: 999px; font-size: 14px; font-weight: 600; color: var(--muted); white-space: nowrap; transition: background-color 0.2s, color 0.2s; }
 .op-tabs > button:hover, .op-tabs > a:hover { color: var(--fg); }
@@ -42,6 +43,7 @@
 .op-input:disabled, .op-select:disabled, .op-textarea:disabled { opacity: 0.6; cursor: not-allowed; }
 .op-input[type="number"] { font-variant-numeric: tabular-nums; }
 .op-input--sm, .op-select--sm { min-height: 40px; padding: 0 12px; border-radius: 12px; font-size: 14px; }
+.op-select--sm { padding-right: 34px; background-position: right 10px center; }
 .op-affix { position: relative; display: block; }
 .op-affix > .op-input { padding-right: 56px; }
 .op-affix > span { position: absolute; right: 16px; top: 50%; transform: translateY(-50%); font-size: 13px; color: var(--muted); pointer-events: none; }
@@ -166,7 +168,7 @@ a.op-card:hover, button.op-card:hover { transform: translateY(-3px); box-shadow:
 .op-gallery__item figcaption { display: grid; gap: 2px; font-size: 13px; }
 .op-gallery__item figcaption small { font-size: 12px; }
 .op-gallery__actions { display: flex; gap: 8px; }
-.op-acct { display: flex; flex-wrap: wrap; justify-content: space-between; gap: 8px 16px; padding: 12px 0; }
-.op-acct + .op-acct { border-top: 1px solid var(--line); }
-.op-acct__end { display: grid; gap: 4px; justify-items: end; text-align: right; }
-@media (max-width: 640px) { .op-acct__end { justify-items: start; text-align: left; } }
+.op-party-acct { display: flex; flex-wrap: wrap; justify-content: space-between; gap: 8px 16px; padding: 12px 0; }
+.op-party-acct + .op-party-acct { border-top: 1px solid var(--line); }
+.op-party-acct__end { display: grid; gap: 4px; justify-items: end; text-align: right; }
+@media (max-width: 640px) { .op-party-acct__end { justify-items: start; text-align: left; } }
