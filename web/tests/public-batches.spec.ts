@@ -96,6 +96,8 @@ test.describe('/lo/:code', () => {
     await expect(aside).toContainText('Lô P · góp vốn')
     await expect(aside).toContainText('Nhận đặt trước')
     await expect(aside).toContainText(`${vnd(120_000_000)} / ${vnd(200_000_000)}`)
+    await expect(aside).toContainText('Khách đã đặt cọc')
+    await expect(aside).toContainText('140 / 540 con đã có vốn')
     await expect(aside).toContainText(`Còn nhận${vnd(70_000_000)}`)
     await expect(aside).toContainText(`Góp tối thiểu${vnd(5_000_000)}`)
     await expect(aside).toContainText('Còn đặt được400 con')
@@ -165,12 +167,15 @@ test.describe('/lo/:code', () => {
     await expect(aside.getByRole('link', { name: 'Đặt trước' })).toHaveCount(0)
   })
 
-  for (const { name, stock, message } of [
-    { name: 'chưa có giá', stock: { remainingCrabs: 0, specs: [] }, message: 'Lô chưa có bảng chào giá' },
-    { name: 'đã hết cua', stock: { remainingCrabs: 0 }, message: 'Lô đã hết số lượng có thể đặt trước' },
+  for (const { name, batchPatch, stock, message } of [
+    { name: 'chưa có giá', batchPatch: {}, stock: { remainingCrabs: 0, specs: [] }, message: 'Lô chưa có bảng chào giá' },
+    { name: 'chưa có vốn góp xác nhận', batchPatch: { confirmedCapital: 0, sellableCrabs: 0 }, stock: { sellableCrabs: 0, committedCrabs: 0, remainingCrabs: 0, specs: availabilityP.specs.map((s) => ({ ...s, committed: 0, remaining: 0 })) }, message: 'Đang gom vốn — sắp mở đặt cọc' },
+    { name: 'tạm kín suất theo vốn hiện có', batchPatch: {}, stock: { remainingCrabs: 0 }, message: 'Tạm kín suất — mở thêm khi có vốn mới' },
+    { name: 'đã hết cua khi đủ vốn', batchPatch: { confirmedCapital: 200_000_000, remainingCapital: 0 }, stock: { sellableCrabs: 600, committedCrabs: 600, remainingCrabs: 0 }, message: 'Lô đã hết số lượng có thể đặt trước' },
   ]) {
     test(`không mời đặt trước khi lô ${name}`, async ({ page, api }) => {
       mockPublic(api)
+      api.get(`/api/batches/${batchP.batchCode}`, { ...batchP, ...batchPatch })
       api.get(`/api/batches/${batchP.batchCode}/availability`, { ...availabilityP, ...stock })
       await signIn(page, userOf('Customer', { roles: ['Customer', 'Investor'] }))
       await page.goto(`/lo/${batchP.batchCode}`)
