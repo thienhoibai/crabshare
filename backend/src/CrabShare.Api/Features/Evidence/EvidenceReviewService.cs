@@ -3,13 +3,15 @@ using CrabShare.Api.Common.Auditing;
 using CrabShare.Api.Common.Auth;
 using CrabShare.Api.Common.Errors;
 using CrabShare.Api.Common.Paging;
+using CrabShare.Api.Infrastructure.Email;
 using CrabShare.Api.Infrastructure.Persistence;
 using CrabShare.Api.Infrastructure.Persistence.Entities;
 using Microsoft.EntityFrameworkCore;
 
 namespace CrabShare.Api.Features.Evidence;
 
-public sealed class EvidenceReviewService(AppDbContext db, ICurrentUser me, EvidenceImageReader images, TimeProvider clock)
+public sealed class EvidenceReviewService(AppDbContext db, ICurrentUser me, EvidenceImageReader images, TimeProvider clock,
+    IWorkflowEmailNotifier? emailNotifier = null)
 {
     public async Task<PagedResult<ReviewEvidenceSummary>> ListAsync(EvidenceReviewQuery filter, PageQuery paging, CancellationToken ct)
     {
@@ -38,14 +40,14 @@ public sealed class EvidenceReviewService(AppDbContext db, ICurrentUser me, Evid
         var row = await db.Evidences.AsNoTracking().SingleAsync(e => e.EvidenceRecordId == id, ct);
         return await images.OpenAsync(row.FileUri, row.MediaType, ct);
     }
-    public Task<ReviewEvidenceDetail> DecideAsync(long id, EvidenceVerdictRequest request, CancellationToken ct)
+    public async Task<ReviewEvidenceDetail> DecideAsync(long id, EvidenceVerdictRequest request, CancellationToken ct)
     {
         if (request.Verdict is not ("Pass" or "Fail" or "NeedMoreEvidence") || string.IsNullOrWhiteSpace(request.Note) || request.Note.Length > 500)
             throw new AppException(400, "evidence.invalid_verdict", "Cần chọn phán quyết và nhập ghi chú từ 1 đến 500 ký tự.");
         var now = AuditChain.Timestamp(clock.GetUtcNow());
         var note = request.Note.Trim();
         long? writtenReviewId = null;
-        return db.Database.CreateExecutionStrategy().ExecuteAsync(async () =>
+        var decided = await db.Database.CreateExecutionStrategy().ExecuteAsync(async () =>
         {
             db.ChangeTracker.Clear();
             await using var tx = await db.Database.BeginTransactionAsync(IsolationLevel.Serializable, ct);
@@ -55,7 +57,8 @@ public sealed class EvidenceReviewService(AppDbContext db, ICurrentUser me, Evid
             var mine = evidence.EvidenceReviews.SingleOrDefault(r => r.ReviewerId == me.UserId);
             if (writtenReviewId is not null && mine?.EvidenceRecordId == writtenReviewId && mine.Verdict == request.Verdict && mine.Note == note && mine.ReviewedAt == now)
             {
-                var persisted = Detail(evidence); await tx.CommitAsync(ct); return persisted;
+                var persisted = Detail(evidence); await tx.CommitAsync(ct);
+                return (Detail: persisted, evidence.Batch.OperatorId, evidence.Batch.BatchCode, evidence.ReviewStatus);
             }
             if (!CanReview(evidence, mine))
                 throw new ConflictException("evidence.review_changed", "Bằng chứng đã được xử lý hoặc đang chờ giải trình mới. Vui lòng tải lại.");
@@ -73,10 +76,15 @@ public sealed class EvidenceReviewService(AppDbContext db, ICurrentUser me, Evid
                 NewValue = AuditChain.Snapshot(new { evidence.ReviewStatus, EvidenceReviewId = mine.EvidenceRecordId, mine.ReviewerId, mine.Verdict, mine.Note, mine.ReviewedAt }),
                 ActorUserId = me.UserId, OccurredAt = now, PrevHash = previous };
             audit.RowHash = AuditChain.Hash(audit); db.AuditLogs.Add(audit); await db.SaveChangesAsync(ct);
-            var result = Detail(await Load(id, ct));
+            var loaded = await Load(id, ct);
+            var result = Detail(loaded);
             await tx.CommitAsync(ct);
-            return result;
+            return (Detail: result, loaded.Batch.OperatorId, loaded.Batch.BatchCode, loaded.ReviewStatus);
         });
+
+        if (emailNotifier is not null && decided.ReviewStatus is "Flagged" or "Rejected")
+            await emailNotifier.NotifyEvidenceReviewedAsync(id, decided.OperatorId, decided.BatchCode, decided.ReviewStatus, note, ct);
+        return decided.Detail;
     }
     private Task<Infrastructure.Persistence.Entities.Evidence> Load(long id, CancellationToken ct) => db.Evidences
         .AsSplitQuery()

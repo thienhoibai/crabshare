@@ -5,6 +5,7 @@ using CrabShare.Api.Common.Errors;
 using CrabShare.Api.Features.Batches;
 using CrabShare.Api.Features.Parties;
 using CrabShare.Api.Features.Quality;
+using CrabShare.Api.Infrastructure.Email;
 using CrabShare.Api.Infrastructure.Persistence;
 using CrabShare.Api.Infrastructure.Persistence.Entities;
 using Microsoft.EntityFrameworkCore;
@@ -16,7 +17,7 @@ namespace CrabShare.Api.Features.Sourcing;
 /// kiểm từng con, con đạt được ghi là CrabUnit có mã cua nội bộ và sự kiện tồn Received.
 /// </summary>
 public sealed class SourcingService(AppDbContext db, ICurrentUser me, TimeProvider clock, IAuditLog audit, BatchAccess access,
-    PartyDirectory parties, QcAssignmentService qc)
+    PartyDirectory parties, QcAssignmentService qc, IWorkflowEmailNotifier? emailNotifier = null)
 {
     private static readonly string[] SourcingStatuses = ["Sourcing", "InProduction", "Harvesting", "Selling"];
 
@@ -71,7 +72,7 @@ public sealed class SourcingService(AppDbContext db, ICurrentUser me, TimeProvid
     public async Task<GoodsReceiptResponse> CreateReceiptAsync(string poNo, GoodsReceiptRequest req, CancellationToken ct)
     {
         BatchService.Validate(req);
-        var receiptNo = await db.InTransactionAsync(async () =>
+        var created = await db.InTransactionAsync(async () =>
         {
             await audit.LockAsync(ct);
             var po = await db.ProcurementOrders.SingleOrDefaultAsync(p => p.PoNo == poNo, ct)
@@ -107,14 +108,17 @@ public sealed class SourcingService(AppDbContext db, ICurrentUser me, TimeProvid
             db.GoodsReceipts.Add(receipt);
             await db.SaveChangesAsync(ct);
             // BR-017: phân ngẫu nhiên Nhân viên kiểm phẩm cho buổi kiểm đầu vào.
-            var assignment = await qc.AssignAsync(QcAssignmentKinds.IncomingInspection, batch.BatchId, "GoodsReceipt", receipt.SupplyRecordId, null, ct);
+            var (assignment, qcCreated) = await qc.AssignWithStatusAsync(QcAssignmentKinds.IncomingInspection, batch.BatchId, "GoodsReceipt", receipt.SupplyRecordId, null, ct);
             receipt.QcUserId = assignment.QcUserId;
             await db.SaveChangesAsync(ct);
             await audit.WriteAsync("goods_receipt", receipt.SupplyRecordId, "create", null,
                 new { receipt.ReceiptNo, po.PoNo, lot.LotCode, lot.DeclaredCount, lot.DeclaredWeightKg, receipt.QcUserId }, ct);
-            return receipt.ReceiptNo;
+            return (receipt.ReceiptNo, assignment.QcUserId, qcCreated, batch.BatchCode, lot.DeclaredCount);
         }, ct);
-        return await ReceiptAsync(receiptNo, ct);
+        if (emailNotifier is not null && created.qcCreated)
+            await emailNotifier.NotifyQcAssignedAsync(created.QcUserId, QcAssignmentKinds.IncomingInspection, created.BatchCode,
+                $"Phiếu nhận {created.ReceiptNo}", $"Số con khai báo: {created.DeclaredCount:N0} con", ct);
+        return await ReceiptAsync(created.ReceiptNo, ct);
     }
 
     /// <summary>BR-101: Nhân viên kiểm phẩm được phân kiểm từng con; con không đạt không vào tồn và ghi vào phiếu nhận.</summary>
@@ -191,7 +195,7 @@ public sealed class SourcingService(AppDbContext db, ICurrentUser me, TimeProvid
 
     public async Task<GoodsReceiptResponse> CompleteReceiptAsync(string receiptNo, CancellationToken ct)
     {
-        await db.InTransactionAsync(async () =>
+        var completed = await db.InTransactionAsync(async () =>
         {
             await audit.LockAsync(ct);
             var receipt = await db.GoodsReceipts.SingleOrDefaultAsync(r => r.ReceiptNo == receiptNo, ct)
@@ -214,7 +218,12 @@ public sealed class SourcingService(AppDbContext db, ICurrentUser me, TimeProvid
             await qc.CompleteAsync(QcAssignmentKinds.IncomingInspection, "GoodsReceipt", receipt.SupplyRecordId, ct);
             await audit.WriteAsync("goods_receipt", receipt.SupplyRecordId, "complete", new { status = "Inspecting" },
                 new { receipt.Status, receipt.AcceptedCount, receipt.RejectedCount, receipt.AcceptedWeightG, poStatus = po.Status }, ct);
+            var batch = await db.Batches.AsNoTracking().SingleAsync(b => b.BatchId == receipt.BatchId, ct);
+            return (batch.OperatorId, batch.BatchCode, receipt.AcceptedCount, receipt.RejectedCount, receipt.AcceptedWeightG);
         }, ct);
+        if (emailNotifier is not null)
+            await emailNotifier.NotifyIncomingInspectionCompletedAsync(completed.OperatorId, completed.BatchCode, receiptNo,
+                completed.AcceptedCount, completed.RejectedCount, completed.AcceptedWeightG, ct);
         return await ReceiptAsync(receiptNo, ct);
     }
 

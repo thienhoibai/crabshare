@@ -25,6 +25,7 @@ using CrabShare.Api.Features.Admin;
 using CrabShare.Api.Common.Parameters;
 using CrabShare.Api.Features.Parties;
 using CrabShare.Api.Features.Sales;
+using CrabShare.Api.Infrastructure.Email;
 
 namespace CrabShare.Api.Common;
 
@@ -61,6 +62,8 @@ public static class FeatureRegistry
         services.AddScoped<PaymentInstructionQueryService>(); // UC40 danh sách lệnh chi cho admin (TH-07, TH-10)
         services.AddScoped<DisbursementService>();    // TH-10 giải ngân theo mốc (UC18)
         services.AddScoped<PayoutSendService>();      // TH-10 gửi lệnh chi + đối soát (UC40)
+        services.AddScoped<IPaymentEmailNotifier, PaymentEmailNotifier>(); // gửi email thông báo giải ngân / chi trả / nộp tiền
+        services.AddScoped<IWorkflowEmailNotifier, WorkflowEmailNotifier>(); // gửi email thông báo nghiệp vụ toàn hệ thống
         services.AddScoped<IPaymentPurposeHandler, ContributionPaymentHandler>(); // tiền góp vốn về → Confirmed
         services.AddOptions<PaymentOptions>().BindConfiguration(PaymentOptions.Section);
         services.AddScoped<SettlementService>();      // Features/Settlement — TH-12 tính quyết toán

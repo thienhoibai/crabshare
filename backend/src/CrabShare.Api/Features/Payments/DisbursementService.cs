@@ -18,7 +18,8 @@ namespace CrabShare.Api.Features.Payments;
 /// - đợt 3 trở đi: thêm kế hoạch thu hoạch đã khai (expected_harvest_date);
 /// - mọi đợt: đã tới ngày dự kiến của đợt.
 /// </summary>
-public sealed class DisbursementService(AppDbContext db, ICurrentUser me, IAuditLog audit, TimeProvider clock)
+public sealed class DisbursementService(AppDbContext db, ICurrentUser me, IAuditLog audit, TimeProvider clock,
+    IPaymentEmailNotifier? emailNotifier = null)
 {
     public const int ExplanationHours = 72;
     private static readonly TimeSpan Vietnam = TimeSpan.FromHours(7);
@@ -71,48 +72,57 @@ public sealed class DisbursementService(AppDbContext db, ICurrentUser me, IAudit
     }
 
     /// <summary>Duyệt chi: đợt Requested → Released, lập lệnh chi Disbursement (Created) tới tài khoản nhận tiền đang dùng của hộ nuôi.</summary>
-    public Task<TrancheResponse> ReleaseAsync(long trancheId, CancellationToken ct) => db.InTransactionAsync(async () =>
+    public async Task<TrancheResponse> ReleaseAsync(long trancheId, CancellationToken ct)
     {
-        await audit.LockAsync(ct);
-        var (batch, tranche) = await LoadTrancheAsync(trancheId, ct);
-        if (tranche.Status != "Requested")
-            throw new BusinessRuleException("tranche.not_requested", "Chỉ duyệt được đợt người nuôi đang xin giải ngân.");
-        var now = Now();
-        // Điều kiện mốc có thể đã đổi từ lúc xin (ví dụ bằng chứng mới bị gắn cờ): kiểm tra lại, bỏ qua bước "đang Requested"
-        if (await GateAsync(batch, tranche, now, ct, ignoreStatus: true) is { } reason)
-            throw new BusinessRuleException("tranche.not_eligible", reason);
-        if (batch.BatchAccount is not { Status: "Open" } account)
-            throw new BusinessRuleException("payment.batch_account_unavailable", $"Tài khoản chuyên dùng của lô {batch.BatchCode} không ở trạng thái mở.");
-        var payout = await db.PayoutAccounts.AsNoTracking()
-            .Where(p => p.OwnerOperatorId == batch.OperatorId && p.Status == "Active")
-            .OrderByDescending(p => p.UserRecordId)
-            .FirstOrDefaultAsync(ct)
-            ?? throw new BusinessRuleException("payment.no_payout_account", "Hộ nuôi chưa có tài khoản nhận tiền đang dùng.");
-        // TH-15: không giải ngân vượt số vốn đã chốt (lô chốt ở mức vốn khả thi thấp hơn chi phí chuẩn thì đợt sau có thể không đủ tiền)
-        var disbursed = await db.PaymentInstructions
-            .Where(i => i.BatchAccountId == account.BatchRecordId && i.InstructionType == "Disbursement" && i.Status != "Failed")
-            .SumAsync(i => (decimal?)i.Amount, ct) ?? 0;
-        if (disbursed + tranche.PlannedAmount > (batch.TotalConfirmedCapital ?? 0))
-            throw new BusinessRuleException("payment.insufficient_capital",
-                $"Tổng giải ngân sẽ vượt số vốn đã chốt ({(batch.TotalConfirmedCapital ?? 0):N0} đ); cần xử lý theo luồng thanh lý hoặc điều chỉnh quy mô (TL-03, TL-17).");
-
-        var instruction = new PaymentInstruction
+        (long OperatorId, string BatchCode, byte TrancheNo, decimal PlannedAmount)? notify = null;
+        var response = await db.InTransactionAsync(async () =>
         {
-            BatchAccountId = account.BatchRecordId, InstructionType = "Disbursement", Amount = tranche.PlannedAmount,
-            PayoutAccountId = payout.UserRecordId, TrancheId = tranche.PaymentRecordId, Status = "Created",
-            BeneficiaryNote = $"Giải ngân đợt {tranche.TrancheNo} lô {batch.BatchCode}", CreatedAt = now, UpdatedAt = now,
-        };
-        db.PaymentInstructions.Add(instruction);
-        tranche.Status = "Released";
-        tranche.ReleasedAt = now;
-        tranche.UpdatedAt = now;
-        await db.SaveChangesAsync(ct);
-        await audit.WriteAsync("disbursement_tranche", tranche.PaymentRecordId, "release", new { status = "Requested" },
-            new { tranche.Status, batch.BatchCode, tranche.TrancheNo, releasedAt = now, InstructionId = instruction.PaymentRecordId }, now, ct);
-        await audit.WriteAsync("payment_instruction", instruction.PaymentRecordId, "create", null,
-            new { type = "Disbursement", amount = (long)instruction.Amount, TrancheId = tranche.PaymentRecordId, PayoutAccountId = payout.UserRecordId }, now, ct);
-        return (await DescribeAsync([batch], null, ct)).Single(t => t.TrancheId == tranche.PaymentRecordId);
-    }, ct);
+            await audit.LockAsync(ct);
+            var (batch, tranche) = await LoadTrancheAsync(trancheId, ct);
+            if (tranche.Status != "Requested")
+                throw new BusinessRuleException("tranche.not_requested", "Chỉ duyệt được đợt người nuôi đang xin giải ngân.");
+            var now = Now();
+            // Điều kiện mốc có thể đã đổi từ lúc xin (ví dụ bằng chứng mới bị gắn cờ): kiểm tra lại, bỏ qua bước "đang Requested"
+            if (await GateAsync(batch, tranche, now, ct, ignoreStatus: true) is { } reason)
+                throw new BusinessRuleException("tranche.not_eligible", reason);
+            if (batch.BatchAccount is not { Status: "Open" } account)
+                throw new BusinessRuleException("payment.batch_account_unavailable", $"Tài khoản chuyên dùng của lô {batch.BatchCode} không ở trạng thái mở.");
+            var payout = await db.PayoutAccounts.AsNoTracking()
+                .Where(p => p.OwnerOperatorId == batch.OperatorId && p.Status == "Active")
+                .OrderByDescending(p => p.UserRecordId)
+                .FirstOrDefaultAsync(ct)
+                ?? throw new BusinessRuleException("payment.no_payout_account", "Hộ nuôi chưa có tài khoản nhận tiền đang dùng.");
+            // TH-15: không giải ngân vượt số vốn đã chốt (lô chốt ở mức vốn khả thi thấp hơn chi phí chuẩn thì đợt sau có thể không đủ tiền)
+            var disbursed = await db.PaymentInstructions
+                .Where(i => i.BatchAccountId == account.BatchRecordId && i.InstructionType == "Disbursement" && i.Status != "Failed")
+                .SumAsync(i => (decimal?)i.Amount, ct) ?? 0;
+            if (disbursed + tranche.PlannedAmount > (batch.TotalConfirmedCapital ?? 0))
+                throw new BusinessRuleException("payment.insufficient_capital",
+                    $"Tổng giải ngân sẽ vượt số vốn đã chốt ({(batch.TotalConfirmedCapital ?? 0):N0} đ); cần xử lý theo luồng thanh lý hoặc điều chỉnh quy mô (TL-03, TL-17).");
+
+            var instruction = new PaymentInstruction
+            {
+                BatchAccountId = account.BatchRecordId, InstructionType = "Disbursement", Amount = tranche.PlannedAmount,
+                PayoutAccountId = payout.UserRecordId, TrancheId = tranche.PaymentRecordId, Status = "Created",
+                BeneficiaryNote = $"Giải ngân đợt {tranche.TrancheNo} lô {batch.BatchCode}", CreatedAt = now, UpdatedAt = now,
+            };
+            db.PaymentInstructions.Add(instruction);
+            tranche.Status = "Released";
+            tranche.ReleasedAt = now;
+            tranche.UpdatedAt = now;
+            await db.SaveChangesAsync(ct);
+            await audit.WriteAsync("disbursement_tranche", tranche.PaymentRecordId, "release", new { status = "Requested" },
+                new { tranche.Status, batch.BatchCode, tranche.TrancheNo, releasedAt = now, InstructionId = instruction.PaymentRecordId }, now, ct);
+            await audit.WriteAsync("payment_instruction", instruction.PaymentRecordId, "create", null,
+                new { type = "Disbursement", amount = (long)instruction.Amount, TrancheId = tranche.PaymentRecordId, PayoutAccountId = payout.UserRecordId }, now, ct);
+            notify = (batch.OperatorId, batch.BatchCode, tranche.TrancheNo, tranche.PlannedAmount);
+            return (await DescribeAsync([batch], null, ct)).Single(t => t.TrancheId == tranche.PaymentRecordId);
+        }, ct);
+
+        if (emailNotifier is not null && notify is { } n)
+            await emailNotifier.NotifyTrancheDecisionAsync(n.OperatorId, n.BatchCode, n.TrancheNo, n.PlannedAmount, "Released", null, null, ct);
+        return response;
+    }
 
     /// <summary>Yêu cầu giải trình (TL-03 §6.4): Requested → NeedsExplanation, hạn 72 giờ. Người nuôi xin lại sau khi bổ sung.</summary>
     public Task<TrancheResponse> RequestExplanationAsync(long trancheId, string reason, CancellationToken ct)
@@ -122,8 +132,10 @@ public sealed class DisbursementService(AppDbContext db, ICurrentUser me, IAudit
     public Task<TrancheResponse> BlockAsync(long trancheId, string reason, CancellationToken ct)
         => DecideAsync(trancheId, ["Requested", "NeedsExplanation"], "Blocked", "block", reason, ct);
 
-    private Task<TrancheResponse> DecideAsync(long trancheId, string[] from, string to, string action, string reason, CancellationToken ct)
-        => db.InTransactionAsync(async () =>
+    private async Task<TrancheResponse> DecideAsync(long trancheId, string[] from, string to, string action, string reason, CancellationToken ct)
+    {
+        (long OperatorId, string BatchCode, byte TrancheNo, decimal PlannedAmount, DateTimeOffset? Deadline)? notify = null;
+        var response = await db.InTransactionAsync(async () =>
         {
             await audit.LockAsync(ct);
             var (batch, tranche) = await LoadTrancheAsync(trancheId, ct);
@@ -137,8 +149,14 @@ public sealed class DisbursementService(AppDbContext db, ICurrentUser me, IAudit
             await db.SaveChangesAsync(ct);
             await audit.WriteAsync("disbursement_tranche", tranche.PaymentRecordId, action, before,
                 new { tranche.Status, batch.BatchCode, tranche.TrancheNo, reason = reason.Trim(), tranche.ExplanationDeadline }, now, ct);
+            notify = (batch.OperatorId, batch.BatchCode, tranche.TrancheNo, tranche.PlannedAmount, tranche.ExplanationDeadline);
             return (await DescribeAsync([batch], null, ct)).Single(t => t.TrancheId == tranche.PaymentRecordId);
         }, ct);
+
+        if (emailNotifier is not null && notify is { } n)
+            await emailNotifier.NotifyTrancheDecisionAsync(n.OperatorId, n.BatchCode, n.TrancheNo, n.PlannedAmount, to, reason.Trim(), n.Deadline, ct);
+        return response;
+    }
 
     // ---------- Điều kiện mốc ----------
 
