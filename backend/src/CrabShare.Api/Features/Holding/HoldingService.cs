@@ -355,8 +355,8 @@ public sealed class HoldingService(AppDbContext db, ICurrentUser me, TimeProvide
 
     private void RequireFreshInApp(Infrastructure.Persistence.Entities.Evidence e)
     {
-        if (e.Source != "InAppCapture")
-            throw new BusinessRuleException("holding.photo_not_in_app", "Chỉ nhận ảnh chụp bằng camera trong ứng dụng (BR-130).");
+        if (e.Source is not ("InAppCapture" or "FarmApi"))
+            throw new BusinessRuleException("holding.photo_not_in_app", "Chỉ nhận ảnh chụp bằng camera trong ứng dụng hoặc camera thiết bị của trại (BR-130).");
         if (e.ReviewStatus == "Rejected")
             throw new BusinessRuleException("holding.photo_rejected", "Ảnh đã bị Người thẩm định loại.");
         if (clock.GetUtcNow() - e.ReceivedAt > PhotoFreshness)
