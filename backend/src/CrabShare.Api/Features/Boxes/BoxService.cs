@@ -57,7 +57,7 @@ public sealed class BoxService(AppDbContext db, ICurrentUser me, TimeProvider cl
             b.Allocation == null ? null : b.Allocation.BatchCode,
             b.Allocation == null ? null : db.Evidences.Where(e => e.SlotId == b.Slot.SlotId
                 && e.BatchId == b.Allocation.BatchId && e.ReceivedAt >= b.Allocation.AllocatedAt
-                && e.MediaType == "Photo" && e.Source == "InAppCapture")
+                && e.MediaType == "Photo" && (e.Source == "InAppCapture" || e.Source == "FarmApi"))
                 .OrderByDescending(e => e.ReceivedAt).ThenByDescending(e => e.EvidenceRecordId)
                 .Select(e => new BoxEvidenceResponse(e.EvidenceRecordId, e.ReceivedAt, e.ReviewStatus)).FirstOrDefault())).ToPagedAsync(paging, ct);
     }
