@@ -18,10 +18,15 @@ public sealed class OperatorReviewService(AppDbContext db, ICurrentUser me, Time
         var query = db.Operators.AsNoTracking();
         if (filter.Status is not null)
             query = query.Where(o => o.Status == filter.Status);
-        return await query.OrderBy(o => o.SubmittedAt).ThenBy(o => o.OperatorId)
-            .Select(o => new AdminOperatorResponse(o.OperatorId, o.LegalName, o.TaxCode, o.BusinessRegNo,
-                o.FarmAddress, o.Status, o.ApprovedSlotCapacity, o.SubmittedAt, o.ApprovedAt, o.ApprovedBy))
+        var page = await query.OrderBy(o => o.SubmittedAt).ThenBy(o => o.OperatorId)
             .ToPagedAsync(paging, ct);
+        var suspendedIds = page.Items.Where(o => o.Status == "Suspended").Select(o => o.OperatorId).ToArray();
+        var meta = await LoadSuspensionMetaAsync(db, suspendedIds, ct);
+        return new(page.Items.Select(o =>
+        {
+            meta.TryGetValue(o.OperatorId, out var info);
+            return ToAdminResponse(o, info);
+        }).ToList(), page.Page, page.PageSize, page.Total);
     }
 
     public Task<AdminOperatorResponse> DecideAsync(long id, string action, int? capacity, string? reason, CancellationToken ct)
@@ -35,6 +40,7 @@ public sealed class OperatorReviewService(AppDbContext db, ICurrentUser me, Time
             "approve" => ("Submitted", "Approved"),
             "reject" => ("Submitted", "Rejected"),
             "suspend" => ("Approved", "Suspended"),
+            "reinstate" => ("Suspended", "Approved"),
             _ => throw new ArgumentOutOfRangeException(nameof(action)),
         };
         if (action == "approve" && (capacity is null || capacity < 0))
@@ -52,6 +58,7 @@ public sealed class OperatorReviewService(AppDbContext db, ICurrentUser me, Time
         var oldValue = Snapshot(op, null);
         // DATETIMEOFFSET(3): chuẩn hoá millisecond trước khi băm để đọc lại DB vẫn xác minh được.
         var now = AuditChain.Timestamp(clock.GetUtcNow());
+        var trimmedReason = reason?.Trim();
         op.Status = target;
         op.UpdatedAt = now;
         if (action == "approve")
@@ -62,12 +69,50 @@ public sealed class OperatorReviewService(AppDbContext db, ICurrentUser me, Time
         }
         await db.SaveChangesAsync(ct);
         await parties.SyncFarmDecisionAsync(op, action, reason, ct);
-        await audit.WriteAsync("operator", id, action, oldValue, Snapshot(op, reason?.Trim()), now, ct);
-        return new(op.OperatorId, op.LegalName, op.TaxCode, op.BusinessRegNo, op.FarmAddress,
-            op.Status, op.ApprovedSlotCapacity, op.SubmittedAt, op.ApprovedAt, op.ApprovedBy);
+        await audit.WriteAsync("operator", id, action, oldValue, Snapshot(op, trimmedReason), now, ct);
+        return ToAdminResponse(op, op.Status == "Suspended" ? (trimmedReason, null, null) : default);
     }
 
-    private static string Snapshot(Operator op, string? reason) => JsonSerializer.Serialize(new
+    internal static async Task<Dictionary<long, (string? SuspensionReason, string? AppealReason, DateTimeOffset? AppealedAt)>>
+        LoadSuspensionMetaAsync(AppDbContext db, IReadOnlyCollection<long> suspendedIds, CancellationToken ct)
+    {
+        if (suspendedIds.Count == 0) return [];
+        var rows = await db.AuditLogs.AsNoTracking()
+            .Where(a => a.EntityType == "operator" && suspendedIds.Contains(a.EntityId)
+                && (a.ActionType == "suspend" || a.ActionType == "appeal"))
+            .OrderByDescending(a => a.AuditId)
+            .ToListAsync(ct);
+        var result = new Dictionary<long, (string? SuspensionReason, string? AppealReason, DateTimeOffset? AppealedAt)>();
+        foreach (var group in rows.GroupBy(r => r.EntityId))
+        {
+            var latestSuspend = group.FirstOrDefault(r => r.ActionType == "suspend");
+            var latestAppeal = group.FirstOrDefault(r => r.ActionType == "appeal" && (latestSuspend is null || r.AuditId > latestSuspend.AuditId));
+            result[group.Key] = (ReadReason(latestSuspend?.NewValue), ReadReason(latestAppeal?.NewValue), latestAppeal?.OccurredAt);
+        }
+        return result;
+    }
+
+    private static string? ReadReason(string? json)
+    {
+        if (string.IsNullOrWhiteSpace(json)) return null;
+        try
+        {
+            using var doc = JsonDocument.Parse(json);
+            return doc.RootElement.TryGetProperty("reason", out var p) && p.ValueKind == JsonValueKind.String ? p.GetString() : null;
+        }
+        catch (JsonException)
+        {
+            return null;
+        }
+    }
+
+    private static AdminOperatorResponse ToAdminResponse(Operator op,
+        (string? SuspensionReason, string? AppealReason, DateTimeOffset? AppealedAt) info)
+        => new(op.OperatorId, op.LegalName, op.TaxCode, op.BusinessRegNo, op.FarmAddress, op.Status,
+            op.ApprovedSlotCapacity, op.SubmittedAt, op.ApprovedAt, op.ApprovedBy,
+            info.SuspensionReason, info.AppealReason, info.AppealedAt);
+
+    internal static string Snapshot(Operator op, string? reason) => JsonSerializer.Serialize(new
     {
         status = op.Status,
         approvedSlotCapacity = op.ApprovedSlotCapacity,

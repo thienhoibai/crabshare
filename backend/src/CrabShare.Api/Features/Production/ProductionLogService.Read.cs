@@ -45,9 +45,13 @@ public sealed partial class ProductionLogService
         if (await HasRoleAsync(Roles.OperatorMember, ct))
         {
             var member = await MemberAsync(false, ct);
-            var approved = member.OperatorId == batch.OperatorId && await db.Operators.AnyAsync(o => o.OperatorId == member.OperatorId && o.Status == "Approved", ct);
-            canConfigure = approved && member.MemberRole == "Owner" && IsConfigurationState(batch.Status);
-            canRecord = approved && IsRecordingState(batch.Status);
+            var farmStatus = member.OperatorId == batch.OperatorId
+                ? await db.Operators.Where(o => o.OperatorId == member.OperatorId).Select(o => o.Status).SingleOrDefaultAsync(ct)
+                : null;
+            var canOperate = farmStatus is "Approved" or "Suspended";
+            canConfigure = canOperate && member.MemberRole == "Owner" && IsConfigurationState(batch.Status)
+                && (farmStatus == "Approved" || batch.Status is not ("Draft" or "PendingApproval"));
+            canRecord = canOperate && IsRecordingState(batch.Status);
         }
         return new(Today(), canConfigure, canRecord, current is null ? null : ThresholdResponse(current));
     }
@@ -95,11 +99,11 @@ public sealed partial class ProductionLogService
         var logged = await db.ProductionLogs.Where(l => ids.Contains(l.BatchId) && l.LogDate == today && l.Source == "Manual").Select(l => l.BatchId).ToListAsync(ct);
         var configured = await db.ProductionThresholdVersions.Where(v => ids.Contains(v.BatchId)).Select(v => v.BatchId).Distinct().ToListAsync(ct);
         var alive = await db.CrabItems.Where(c => ids.Contains(c.BatchId) && c.Status == "Growing").GroupBy(c => c.BatchId).Select(g => new { BatchId = g.Key, Count = g.Count() }).ToDictionaryAsync(g => g.BatchId, g => g.Count, ct);
-        var approved = await db.Operators.AnyAsync(o => o.OperatorId == member.OperatorId && o.Status == "Approved", ct);
+        var canOperate = await db.Operators.AnyAsync(o => o.OperatorId == member.OperatorId && (o.Status == "Approved" || o.Status == "Suspended"), ct);
         var result = batches.Items.Select(b => new ProductionBatchResponse(b.BatchCode, b.Title, b.CrabType, b.Status, b.CycleDays, b.SeedQuantity,
             alive.GetValueOrDefault(b.BatchId), b.StockedAt is { } stocked ? today.DayNumber - DateOnly.FromDateTime(stocked.ToOffset(VietnamOffset).DateTime).DayNumber + 1 : null,
             latest.TryGetValue(b.BatchId, out var log) ? LogResponse(log) : null, logged.Contains(b.BatchId),
-            approved && IsRecordingState(b.Status) && configured.Contains(b.BatchId), today)).ToList();
+            canOperate && IsRecordingState(b.Status) && configured.Contains(b.BatchId), today)).ToList();
         return new(result, batches.Page, batches.PageSize, batches.Total);
     }
 }
