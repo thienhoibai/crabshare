@@ -46,13 +46,15 @@ public sealed partial class GradingService
             var now = clock.GetUtcNow();
             var previous = d.Status;
             var size = d.ProposedSize!;
-            var inspection = Inspection(batch, crab, d, "Accepted", req.SensoryNote, null, now);
+            var roe = ValidateRoeForGrade(batch.CrabType, Clean(req.RoeAssessment), final);
+            var inspection = Inspection(batch, crab, d, "Accepted", CombineSensory(roe, req.SensoryNote), null, now);
             db.QcInspections.Add(inspection);
             await db.SaveChangesAsync(ct);
             await ApplyFinalAsync(d, batch, size, final, ct);
             d.Status = "Approved";
             d.LiveStatus = "Alive";
             d.FoodSafety = "Pass";
+            d.RoeAssessment = roe;
             d.SensoryNote = Clean(req.SensoryNote);
             d.Reason = Clean(req.Reason);
             d.DecidedBy = me.UserId;
@@ -67,7 +69,7 @@ public sealed partial class GradingService
                 await qc.CompleteAsync(QcAssignmentKinds.SecondReview, "CrabUnit", crab.CrabUnitId, ct);
             await hooks.OnApprovedAsync(d, ct);
             await audit.WriteAsync("grade_decision", d.GradeDecisionId, "approve", new { status = previous, d.ProposedSize, d.ProposedGrade },
-                new { d.Status, d.FinalSize, d.FinalGrade, d.SpecId, d.IsSubstandard, d.Reason }, ct);
+                new { d.Status, d.FinalSize, d.FinalGrade, d.RoeAssessment, d.SpecId, d.IsSubstandard, d.Reason }, ct);
             await TryStartSellingAsync(batch, now, ct);
         }, ct, IsolationLevel.Serializable);
         return await DecisionAsync(decisionNo, ct);
@@ -217,10 +219,12 @@ public sealed partial class GradingService
                 throw new BusinessRuleException("grading.upsize_not_allowed", "Size không được lớn hơn size theo khối lượng cân.");
             if (d.ProposedGrade is { } proposed && GradeLabels.GradeRank(req.FinalGrade) > GradeLabels.GradeRank(proposed))
                 throw new BusinessRuleException("grading.upgrade_not_allowed", "Hạng cuối không được cao hơn hạng đề xuất từ số đo.");
-            if (req.FinalSize == d.FinalSize && req.FinalGrade == d.FinalGrade)
-                throw new BusinessRuleException("grading.no_change", "Size và hạng cuối không đổi.");
+            var roe = ValidateRoeForGrade(batch.CrabType, Clean(req.RoeAssessment) ?? d.RoeAssessment, req.FinalGrade);
+            if (req.FinalSize == d.FinalSize && req.FinalGrade == d.FinalGrade && roe == d.RoeAssessment)
+                throw new BusinessRuleException("grading.no_change", "Size, hạng cuối và phán quyết gạch không đổi.");
+
             var now = clock.GetUtcNow();
-            var inspection = Inspection(batch, crab, d, "Accepted", $"Sửa hạng: {req.Reason.Trim()}", null, now);
+            var inspection = Inspection(batch, crab, d, "Accepted", CombineSensory(roe, $"Sửa hạng: {req.Reason.Trim()}"), null, now);
             db.QcInspections.Add(inspection);
             await db.SaveChangesAsync(ct);
             var next = await NewVersionAsync(d, now, ct);
@@ -228,6 +232,7 @@ public sealed partial class GradingService
             next.Status = "Approved";
             next.LiveStatus = "Alive";
             next.FoodSafety = "Pass";
+            next.RoeAssessment = roe;
             next.Reason = req.Reason.Trim();
             next.PhotoUri = photo.Uri;
             next.PhotoSha256 = photo.Sha256;
@@ -239,8 +244,9 @@ public sealed partial class GradingService
             db.InventoryEvents.Add(Event(crab, lowered ? "Downgraded" : "Graded", now, $"{d.FinalSize} {d.FinalGrade} → {req.FinalSize} {req.FinalGrade}: {req.Reason.Trim()}"));
             await db.SaveChangesAsync(ct);
             await hooks.OnRevisedAsync(d, next, ct);
-            await audit.WriteAsync("grade_decision", next.GradeDecisionId, "revise", new { d.DecisionNo, d.FinalSize, d.FinalGrade, d.SpecId },
-                new { next.DecisionNo, next.FinalSize, next.FinalGrade, next.SpecId, next.IsSubstandard, next.Reason, photo.Sha256 }, ct);
+            await audit.WriteAsync("grade_decision", next.GradeDecisionId, "revise", new { d.DecisionNo, d.FinalSize, d.FinalGrade, d.RoeAssessment, d.SpecId },
+                new { next.DecisionNo, next.FinalSize, next.FinalGrade, next.RoeAssessment, next.SpecId, next.IsSubstandard, next.Reason, photo.Sha256 }, ct);
+
             resultNo = next.DecisionNo;
         }, ct, IsolationLevel.Serializable);
         return await DecisionAsync(resultNo, ct);
@@ -336,6 +342,33 @@ public sealed partial class GradingService
         var image = await images.ReadAsync(photo, ct);
         await using var stream = new MemoryStream(image.Bytes, writable: false);
         return await files.SaveAsync(stream, "grade" + image.Extension, image.ContentType, $"grading/{clock.GetUtcNow():yyyy/MM}", ct);
+    }
+
+    private static string? ValidateRoeForGrade(string crabType, string? roeAssessment, string finalGrade)
+    {
+        if (RoeAssessments.IsRequiredFor(crabType) && roeAssessment is null)
+            throw new BusinessRuleException("grading.roe_assessment_required",
+                "Cần chọn phán quyết gạch cua (Không có gạch / Gạch ít / Gạch nhiều) trước khi duyệt.");
+        if (roeAssessment is null) return null;
+        if (!RoeAssessments.IsValid(roeAssessment))
+            throw new BusinessRuleException("grading.roe_assessment_invalid", "Giá trị phán quyết gạch không hợp lệ.");
+        if (RoeAssessments.MaxAllowedGrade(crabType, roeAssessment) is { } maxGrade &&
+            GradeLabels.GradeRank(finalGrade) > GradeLabels.GradeRank(maxGrade))
+        {
+            var desc = RoeAssessments.DescribeVi(roeAssessment);
+            var limit = maxGrade == GradeLabels.Below ? "Dưới chuẩn (BELOW)" : "Cấp 1 (G1)";
+            throw new BusinessRuleException("grading.roe_grade_mismatch",
+                $"Phán quyết {desc} theo chuẩn Fishes/Animals 2026 chỉ cho phép duyệt tối đa {limit}.");
+        }
+        return roeAssessment;
+    }
+
+    private static string? CombineSensory(string? roeAssessment, string? note)
+    {
+        var parts = new[] { RoeAssessments.DescribeVi(roeAssessment), Clean(note) }.Where(s => s is not null).ToList();
+        if (parts.Count == 0) return null;
+        var combined = string.Join(" · ", parts);
+        return combined.Length <= 300 ? combined : combined[..300];
     }
 
     private static string? Clean(string? s) => string.IsNullOrWhiteSpace(s) ? null : s.Trim();

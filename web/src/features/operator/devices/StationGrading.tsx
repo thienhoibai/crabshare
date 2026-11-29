@@ -54,6 +54,10 @@ export function StationGrading({ session, activeOpen, data, error, onRetry, onDe
           {decision?.proposedSize === 'OUT' && <p className="ga-grading-notice">Khối lượng ngoài quy cách của lô. Chờ QC xác nhận.</p>}
           {decision && !decision.proposedCLevel && !blocked && <p className="ga-grading-notice">Chưa có mức độ đầy thịt từ bộ quy tắc của lô. Cần kiểm tra số đo và cấu hình quy tắc trước khi kết luận.</p>}
           {decision && decision.holdReasons.length > 0 && <div className="ga-grading-notice"><strong>Cần QC kiểm tra:</strong><ul>{decision.holdReasons.map(reason => <li key={reason}>{label('holdReason', reason)}</li>)}</ul></div>}
+          {decision?.roeAssessment
+            ? <p className="ga-grading-notice"><strong>Phán quyết gạch (QC):</strong> {label('roeAssessment', decision.roeAssessment)}</p>
+            : decision?.isCurrent && (decision.status === 'Draft' || decision.status === 'Hold') && saved.session.hasRedImage &&
+              <p className="ga-grading-notice">Đánh giá gạch do QC trực tiếp phán quyết từ ảnh soi khi duyệt hạng.</p>}
           {decision?.reason && <p>Ghi chú QC: {decision.reason}</p>}
         </>}
         {(session.weightG != null || session.hasWhiteImage || session.hasRedImage) &&

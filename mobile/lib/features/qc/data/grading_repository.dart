@@ -20,7 +20,7 @@ abstract interface class GradingRepository {
   Future<CrabUnit> crab(String crabCode);
   Future<List<GradeRuleSet>> ruleSets();
 
-  Future<GradeDecision> approve(String decisionNo, {String? finalGrade, String? sensoryNote, String? reason});
+  Future<GradeDecision> approve(String decisionNo, {String? finalGrade, String? roeAssessment, String? sensoryNote, String? reason});
   Future<GradeDecision> hold(String decisionNo, String reason);
   Future<GradeDecision> confirmHold(String decisionNo);
   Future<GradeDecision> reject(
@@ -34,6 +34,7 @@ abstract interface class GradingRepository {
     String decisionNo, {
     required String finalSize,
     required String finalGrade,
+    String? roeAssessment,
     required String reason,
     required CapturedPhoto photo,
   });
@@ -76,9 +77,18 @@ class ApiGradingRepository implements GradingRepository {
   ];
 
   @override
-  Future<GradeDecision> approve(String decisionNo, {String? finalGrade, String? sensoryNote, String? reason}) async => GradeDecision.fromJson(
-    await dio.postJson('${_decision(decisionNo)}/approve', data: {'finalGrade': finalGrade, 'sensoryNote': sensoryNote, 'reason': reason}),
-  );
+  Future<GradeDecision> approve(String decisionNo, {String? finalGrade, String? roeAssessment, String? sensoryNote, String? reason}) async =>
+      GradeDecision.fromJson(
+        await dio.postJson(
+          '${_decision(decisionNo)}/approve',
+          data: {
+            'finalGrade': finalGrade,
+            'roeAssessment': ?roeAssessment,
+            'sensoryNote': sensoryNote,
+            'reason': reason,
+          },
+        ),
+      );
 
   @override
   Future<GradeDecision> hold(String decisionNo, String reason) async =>
@@ -107,12 +117,19 @@ class ApiGradingRepository implements GradingRepository {
     String decisionNo, {
     required String finalSize,
     required String finalGrade,
+    String? roeAssessment,
     required String reason,
     required CapturedPhoto photo,
   }) async => GradeDecision.fromJson(
     await dio.postJson(
       '${_decision(decisionNo)}/revise',
-      data: FormData.fromMap({'FinalSize': finalSize, 'FinalGrade': finalGrade, 'Reason': reason, 'Photo': photoPart(photo)}),
+      data: FormData.fromMap({
+        'FinalSize': finalSize,
+        'FinalGrade': finalGrade,
+        'RoeAssessment': ?roeAssessment,
+        'Reason': reason,
+        'Photo': photoPart(photo),
+      }),
     ),
   );
 

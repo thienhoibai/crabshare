@@ -84,6 +84,7 @@ class _GradingBatchPageState extends ConsumerState<GradingBatchPage> {
       });
     final handled = [for (final d in all) if (d.isHandled) d]
       ..sort((a, b) => (b.decidedAt ?? b.createdAt).compareTo(a.decidedAt ?? a.createdAt));
+    final crabType = summary?.crabType ?? head?.crabType;
     final caption = [?head?.title, if (summary != null) statusLabel('crabType', summary.crabType)].join(' · ');
 
     return Scaffold(
@@ -114,7 +115,7 @@ class _GradingBatchPageState extends ConsumerState<GradingBatchPage> {
                 value: keepData(decisions),
                 onRefresh: _refresh,
                 data: (_) {
-                  if (_handledTab) return HandledTab(decisions: handled, bySpec: summary?.bySpec ?? const []);
+                  if (_handledTab) return HandledTab(decisions: handled, bySpec: summary?.bySpec ?? const [], crabType: crabType);
                   // Chỉ bám theo con vừa đo lại khi tôi còn việc phải làm với nó; còn lại giữ vị trí trong hàng chờ.
                   final pinned = _pinnedCrab == null ? -1 : queue.indexWhere((d) => d.crabCode == _pinnedCrab && role(d).order == 0);
                   final index = pinned >= 0 ? pinned : min(_pos, queue.length - 1);
@@ -130,7 +131,7 @@ class _GradingBatchPageState extends ConsumerState<GradingBatchPage> {
                         )
                       else ...[
                         if (queue.length > 1) _Pager(index: index, total: queue.length, onGo: _go),
-                        _waitingCard(queue[index], role(queue[index]), ruleSetOf(ruleSets, summary?.crabType, queue[index].ruleSetVersion), !tasks.hasValue),
+                        _waitingCard(queue[index], role(queue[index]), ruleSetOf(ruleSets, summary?.crabType, queue[index].ruleSetVersion), !tasks.hasValue, crabType),
                       ],
                     ],
                   );
@@ -143,13 +144,13 @@ class _GradingBatchPageState extends ConsumerState<GradingBatchPage> {
     );
   }
 
-  Widget _waitingCard(GradeDecision d, DecisionRole role, GradeRuleSet? ruleSet, bool checking) {
+  Widget _waitingCard(GradeDecision d, DecisionRole role, GradeRuleSet? ruleSet, bool checking, String? crabType) {
     void pin(String crabCode) => setState(() => _pinnedCrab = crabCode);
     return DecisionCard(
       key: ValueKey(d.decisionNo),
       decision: d,
       ruleSet: ruleSet,
-      actions: DecisionActions(decision: d, role: role, checking: checking, onRemeasured: pin),
+      actions: DecisionActions(decision: d, role: role, checking: checking, onRemeasured: pin, crabType: crabType),
       extra: role == DecisionRole.session && !d.needsCaliper
           ? Padding(padding: const EdgeInsets.only(top: 8), child: CaliperButton(decision: d, onRemeasured: pin))
           : null,
