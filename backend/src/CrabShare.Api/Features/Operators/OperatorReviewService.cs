@@ -3,6 +3,7 @@ using CrabShare.Api.Common.Auditing;
 using CrabShare.Api.Common.Auth;
 using CrabShare.Api.Common.Errors;
 using CrabShare.Api.Common.Paging;
+using CrabShare.Api.Infrastructure.Email;
 using CrabShare.Api.Infrastructure.Persistence;
 using CrabShare.Api.Infrastructure.Persistence.Entities;
 using Microsoft.EntityFrameworkCore;
@@ -10,7 +11,7 @@ using Microsoft.EntityFrameworkCore;
 namespace CrabShare.Api.Features.Operators;
 
 public sealed class OperatorReviewService(AppDbContext db, ICurrentUser me, TimeProvider clock, IAuditLog audit,
-    CrabShare.Api.Features.Parties.PartyDirectory parties)
+    CrabShare.Api.Features.Parties.PartyDirectory parties, IWorkflowEmailNotifier? emailNotifier = null)
 {
     public async Task<PagedResult<AdminOperatorResponse>> ListAsync(OperatorListQuery filter, PageQuery paging, CancellationToken ct)
     {
@@ -29,8 +30,13 @@ public sealed class OperatorReviewService(AppDbContext db, ICurrentUser me, Time
         }).ToList(), page.Page, page.PageSize, page.Total);
     }
 
-    public Task<AdminOperatorResponse> DecideAsync(long id, string action, int? capacity, string? reason, CancellationToken ct)
-        => db.InTransactionAsync(() => DecideInTransactionAsync(id, action, capacity, reason, ct), ct);
+    public async Task<AdminOperatorResponse> DecideAsync(long id, string action, int? capacity, string? reason, CancellationToken ct)
+    {
+        var response = await db.InTransactionAsync(() => DecideInTransactionAsync(id, action, capacity, reason, ct), ct);
+        if (emailNotifier is not null)
+            await emailNotifier.NotifyOperatorReviewedAsync(response.OperatorId, response.LegalName, action, capacity, reason?.Trim(), ct);
+        return response;
+    }
 
     private async Task<AdminOperatorResponse> DecideInTransactionAsync(long id, string action, int? capacity, string? reason, CancellationToken ct)
     {

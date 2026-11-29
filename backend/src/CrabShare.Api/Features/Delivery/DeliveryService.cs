@@ -6,6 +6,7 @@ using CrabShare.Api.Common.Parameters;
 using CrabShare.Api.Features.Batches;
 using CrabShare.Api.Features.Payments;
 using CrabShare.Api.Features.Sales;
+using CrabShare.Api.Infrastructure.Email;
 using CrabShare.Api.Infrastructure.Persistence;
 using CrabShare.Api.Infrastructure.Persistence.Entities;
 using Microsoft.EntityFrameworkCore;
@@ -18,7 +19,8 @@ namespace CrabShare.Api.Features.Delivery;
 /// Nền tảng ghi nhận và xác nhận kết quả, không quản lý xe và tuyến.
 /// </summary>
 public sealed class DeliveryService(AppDbContext db, ICurrentUser me, TimeProvider clock, IAuditLog audit, BatchAccess access,
-    AllocationService allocations, SalesLedger ledger, PaymentRequestService payments, PlatformParameters parameters)
+    AllocationService allocations, SalesLedger ledger, PaymentRequestService payments, PlatformParameters parameters,
+    IWorkflowEmailNotifier? emailNotifier = null)
 {
     // ---------- Người nuôi: đợt giao, chuyến giao ----------
 
@@ -127,7 +129,7 @@ public sealed class DeliveryService(AppDbContext db, ICurrentUser me, TimeProvid
     {
         BatchService.Validate(req);
         foreach (var l in req.Lines) BatchService.Validate(l);
-        await db.InTransactionAsync(async () =>
+        var dispatched = await db.InTransactionAsync(async () =>
         {
             await audit.LockAsync(ct);
             var (shipment, order, batch) = await LoadShipmentAsync(shipmentNo, ct);
@@ -174,9 +176,14 @@ public sealed class DeliveryService(AppDbContext db, ICurrentUser me, TimeProvid
             }
             order.UpdatedAt = now;
             await db.SaveChangesAsync(ct);
+            var totalKg = shipment.Lines.Sum(l => l.DispatchedKg ?? 0);
             await audit.WriteAsync("shipment", shipment.DeliveryRecordId, "dispatch", new { orderStatus = previous },
-                new { shipment.Status, crabs = allocated.Count, kg = shipment.Lines.Sum(l => l.DispatchedKg), orderStatus = order.Status }, ct);
+                new { shipment.Status, crabs = allocated.Count, kg = totalKg, orderStatus = order.Status }, ct);
+            return (order.CustomerId, order.OrderNo, shipment.ShipmentNo, batch.BatchCode, allocated.Count, totalKg);
         }, ct, IsolationLevel.Serializable);
+        if (emailNotifier is not null)
+            await emailNotifier.NotifyShipmentDispatchedAsync(dispatched.CustomerId, dispatched.OrderNo, dispatched.ShipmentNo,
+                dispatched.BatchCode, dispatched.Count, dispatched.totalKg, ct);
         return await ShipmentAsync(shipmentNo, ct);
     }
 
@@ -185,7 +192,7 @@ public sealed class DeliveryService(AppDbContext db, ICurrentUser me, TimeProvid
     {
         BatchService.Validate(req);
         foreach (var l in req.Lines) BatchService.Validate(l);
-        await db.InTransactionAsync(async () =>
+        var recorded = await db.InTransactionAsync(async () =>
         {
             await audit.LockAsync(ct);
             var (shipment, order, batch) = await LoadShipmentAsync(shipmentNo, ct);
@@ -256,7 +263,11 @@ public sealed class DeliveryService(AppDbContext db, ICurrentUser me, TimeProvid
             await db.SaveChangesAsync(ct);
             await audit.WriteAsync("shipment", shipment.DeliveryRecordId, "record_receipt", null,
                 new { acceptance.AcceptedCrabs, acceptance.AcceptedKg, acceptance.RejectedCrabs, rejected = rejectedCodes }, ct);
+            return (order.CustomerId, order.OrderNo, shipment.ShipmentNo, batch.BatchCode, acceptance.AcceptedCrabs, acceptance.AcceptedKg);
         }, ct, IsolationLevel.Serializable);
+        if (emailNotifier is not null)
+            await emailNotifier.NotifyReceiptRecordedForAcceptanceAsync(recorded.CustomerId, recorded.OrderNo, recorded.ShipmentNo,
+                recorded.BatchCode, recorded.AcceptedCrabs, recorded.AcceptedKg, ct);
         return await ShipmentAsync(shipmentNo, ct);
     }
 

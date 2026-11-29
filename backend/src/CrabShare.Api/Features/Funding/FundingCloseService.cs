@@ -2,6 +2,7 @@ using CrabShare.Api.Common.Auditing;
 using CrabShare.SettlementEngine;
 using CrabShare.Api.Features.Contracts;
 using CrabShare.Api.Features.Payments;
+using CrabShare.Api.Infrastructure.Email;
 using CrabShare.Api.Infrastructure.Persistence;
 using CrabShare.Api.Infrastructure.Persistence.Entities;
 using Microsoft.EntityFrameworkCore;
@@ -20,7 +21,7 @@ namespace CrabShare.Api.Features.Funding;
 /// </summary>
 public sealed class FundingCloseService(AppDbContext db, IAuditLog audit, TimeProvider clock, RefundService refunds,
     CrabShare.Api.Common.Parameters.PlatformParameters parameters, CrabShare.Api.Features.Batches.IBatchLifecycleHooks hooks,
-    CrabShare.Api.Features.Parties.PartyDirectory parties)
+    CrabShare.Api.Features.Parties.PartyDirectory parties, IWorkflowEmailNotifier? emailNotifier = null)
 {
     public const string OutcomeCapitalClosed = "CapitalClosed";
     public const string OutcomeCancelled = "Cancelled";
@@ -70,40 +71,62 @@ public sealed class FundingCloseService(AppDbContext db, IAuditLog audit, TimePr
             .ToListAsync(ct);
     }
 
+    private sealed record CloseBatchNotification(BatchCloseOutcome Outcome, long BatchId, long OperatorId, int FundedQuantity, string? CancelReason);
+
     /// <summary>Chốt vốn hoặc huỷ một lô. Trả null khi lô không còn cần xử lý (lượt khác đã làm, hoặc chưa tới hạn).</summary>
-    public Task<BatchCloseOutcome?> CloseBatchAsync(long batchId, CancellationToken ct) => db.InTransactionAsync<BatchCloseOutcome?>(async () =>
+    public async Task<BatchCloseOutcome?> CloseBatchAsync(long batchId, CancellationToken ct)
     {
-        // Giao thức chung: khoá chuỗi audit trước, rồi khoá dòng lô (giống FundingService.ReserveAsync)
-        await audit.LockAsync(ct);
-        var batch = await db.Batches
-            .FromSqlInterpolated($"SELECT * FROM dbo.batch WITH (UPDLOCK, HOLDLOCK) WHERE batch_id = {batchId}")
-            .Include(b => b.BatchAccount)
-            .SingleOrDefaultAsync(ct);
-        var now = Now();
-        if (batch is not { Status: "Funding", CapitalClosedAt: null, FundingDeadline: { } deadline }) return null;
+        var closed = await db.InTransactionAsync<CloseBatchNotification?>(async () =>
+        {
+            // Giao thức chung: khoá chuỗi audit trước, rồi khoá dòng lô (giống FundingService.ReserveAsync)
+            await audit.LockAsync(ct);
+            var batch = await db.Batches
+                .FromSqlInterpolated($"SELECT * FROM dbo.batch WITH (UPDLOCK, HOLDLOCK) WHERE batch_id = {batchId}")
+                .Include(b => b.BatchAccount)
+                .SingleOrDefaultAsync(ct);
+            var now = Now();
+            if (batch is not { Status: "Funding", CapitalClosedAt: null, FundingDeadline: { } deadline }) return null;
 
-        var contributions = await db.Contributions.Where(c => c.BatchId == batchId).ToListAsync(ct);
-        var confirmed = contributions.Where(c => c.Status == "Confirmed").ToList();
-        var confirmedTotal = confirmed.Sum(c => c.Amount);
-        if (deadline > now) return null;
+            var contributions = await db.Contributions.Where(c => c.BatchId == batchId).ToListAsync(ct);
+            var confirmed = contributions.Where(c => c.Status == "Confirmed").ToList();
+            var confirmedTotal = confirmed.Sum(c => c.Amount);
+            if (deadline > now) return null;
 
-        // Còn giữ chỗ lúc chốt thì ép hết hạn trước khi xét (TL-17 §8: không kéo dài cửa sổ đã công bố)
-        foreach (var reserved in contributions.Where(c => c.Status == "Reserved"))
-            await ExpireAsync(reserved, "Hết hạn gọi vốn", now, ct);
+            // Còn giữ chỗ lúc chốt thì ép hết hạn trước khi xét (TL-17 §8: không kéo dài cửa sổ đã công bố)
+            foreach (var reserved in contributions.Where(c => c.Status == "Reserved"))
+                await ExpireAsync(reserved, "Hết hạn gọi vốn", now, ct);
 
-        // BR-077, BR-080: Lô mở khi vốn đã xác nhận ≥ vốn tối thiểu khả thi và tỷ lệ đặt trước ≥ tỷ lệ tối thiểu.
-        var perCrab = (long)(batch.StandardCostPerCrab ?? 0);
-        var funded = perCrab > 0 ? (int)Math.Min(batch.SeedQuantity, (long)confirmedTotal / perCrab) : 0;
-        var deposited = await hooks.DepositedPreorderCrabsAsync(batch.BatchId, ct);
-        var ratio = funded > 0 ? deposited * 100m / funded : 0;
-        var minRatio = await parameters.GetAsync(CrabShare.Api.Common.Parameters.ParamKeys.MinPreorderRatioPct, batch.FundingOpenAt, ct);
-        if (confirmedTotal < batch.MinViableCapital || funded == 0)
-            return await CancelUnderfundedAsync(batch, confirmed, confirmedTotal, "Vốn đã xác nhận thấp hơn vốn tối thiểu khả thi", now, ct);
-        if (ratio < minRatio)
-            return await CancelUnderfundedAsync(batch, confirmed, confirmedTotal,
-                $"Tỷ lệ đặt trước {ratio:0.##}% thấp hơn mức tối thiểu {minRatio:0.##}%", now, ct);
-        return await OpenBatchAsync(batch, confirmed, confirmedTotal, funded, perCrab, deposited, now, ct);
-    }, ct);
+            // BR-077, BR-080: Lô mở khi vốn đã xác nhận ≥ vốn tối thiểu khả thi và tỷ lệ đặt trước ≥ tỷ lệ tối thiểu.
+            var perCrab = (long)(batch.StandardCostPerCrab ?? 0);
+            var funded = perCrab > 0 ? (int)Math.Min(batch.SeedQuantity, (long)confirmedTotal / perCrab) : 0;
+            var deposited = await hooks.DepositedPreorderCrabsAsync(batch.BatchId, ct);
+            var ratio = funded > 0 ? deposited * 100m / funded : 0;
+            var minRatio = await parameters.GetAsync(CrabShare.Api.Common.Parameters.ParamKeys.MinPreorderRatioPct, batch.FundingOpenAt, ct);
+            if (confirmedTotal < batch.MinViableCapital || funded == 0)
+            {
+                const string reason = "Vốn đã xác nhận thấp hơn vốn tối thiểu khả thi";
+                var outcome = await CancelUnderfundedAsync(batch, confirmed, confirmedTotal, reason, now, ct);
+                return new CloseBatchNotification(outcome, batch.BatchId, batch.OperatorId, 0, reason);
+            }
+            if (ratio < minRatio)
+            {
+                var reason = $"Tỷ lệ đặt trước {ratio:0.##}% thấp hơn mức tối thiểu {minRatio:0.##}%";
+                var outcome = await CancelUnderfundedAsync(batch, confirmed, confirmedTotal, reason, now, ct);
+                return new CloseBatchNotification(outcome, batch.BatchId, batch.OperatorId, 0, reason);
+            }
+            var openOutcome = await OpenBatchAsync(batch, confirmed, confirmedTotal, funded, perCrab, deposited, now, ct);
+            return new CloseBatchNotification(openOutcome, batch.BatchId, batch.OperatorId, funded, null);
+        }, ct);
+
+        if (emailNotifier is not null && closed is not null)
+        {
+            await emailNotifier.NotifyBatchFundingClosedAsync(
+                closed.BatchId, closed.Outcome.BatchCode, closed.OperatorId,
+                closed.Outcome.Outcome == OutcomeCapitalClosed, closed.Outcome.ConfirmedCapital,
+                closed.FundedQuantity, closed.CancelReason, ct);
+        }
+        return closed?.Outcome;
+    }
 
     /// <summary>
     /// Lô mở (BR-080…083): chỉ mua và nuôi số con được cấp vốn; phần vốn lẻ không đủ một con hoàn cho nhà đầu tư theo tỷ lệ vốn,

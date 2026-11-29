@@ -1,6 +1,7 @@
 using CrabShare.Api.Common.Auditing;
 using CrabShare.Api.Common.Auth;
 using CrabShare.Api.Common.Errors;
+using CrabShare.Api.Infrastructure.Email;
 using CrabShare.Api.Infrastructure.Persistence;
 using CrabShare.Api.Infrastructure.Persistence.Entities;
 using Microsoft.EntityFrameworkCore;
@@ -12,26 +13,36 @@ namespace CrabShare.Api.Features.Settlement;
 /// Nhà đầu tư của lô xem tổng và đúng dòng của mình; người nuôi và admin xem mọi dòng. Bản nháp chỉ admin thấy.
 /// Có góp ý đang mở → Disputed; trả lời hết → về Proposed. Góp ý sau hạn → 422 settlement.feedback_closed.
 /// </summary>
-public sealed class SettlementReviewService(AppDbContext db, ICurrentUser me, IAuditLog audit, TimeProvider clock, SettlementService settlements)
+public sealed class SettlementReviewService(AppDbContext db, ICurrentUser me, IAuditLog audit, TimeProvider clock, SettlementService settlements,
+    IWorkflowEmailNotifier? emailNotifier = null)
 {
     // ---------- Admin ----------
 
-    public Task<SettlementResponse> ProposeAsync(long settlementId, ProposeSettlementRequest req, CancellationToken ct) => db.InTransactionAsync(async () =>
+    public async Task<SettlementResponse> ProposeAsync(long settlementId, ProposeSettlementRequest req, CancellationToken ct)
     {
-        await audit.LockAsync(ct);
-        var s = await db.Settlements.SingleOrDefaultAsync(x => x.SettlementRecordId == settlementId, ct) ?? throw NotFound();
-        if (s.Status != "Draft")
-            throw new BusinessRuleException("settlement.not_draft", "Chỉ công bố được bảng nháp. Muốn đổi số liệu thì tính lại rồi công bố lại.");
-        var now = Now();
-        s.Status = "Proposed";
-        s.ProposedAt = now;
-        s.FeedbackDeadline = now.AddDays(req.FeedbackDays);
-        s.UpdatedAt = now;
-        await db.SaveChangesAsync(ct);
-        await audit.WriteAsync("settlement", s.SettlementRecordId, "propose", new { status = "Draft" },
-            new { s.Status, s.RevisionNo, proposedAt = now, s.FeedbackDeadline, req.FeedbackDays }, now, ct);
-        return await settlements.DescribeAsync(s.SettlementRecordId, SettlementService.Viewer.Admin, ct);
-    }, ct);
+        var result = await db.InTransactionAsync(async () =>
+        {
+            await audit.LockAsync(ct);
+            var s = await db.Settlements.Include(x => x.Batch).SingleOrDefaultAsync(x => x.SettlementRecordId == settlementId, ct) ?? throw NotFound();
+            if (s.Status != "Draft")
+                throw new BusinessRuleException("settlement.not_draft", "Chỉ công bố được bảng nháp. Muốn đổi số liệu thì tính lại rồi công bố lại.");
+            var now = Now();
+            s.Status = "Proposed";
+            s.ProposedAt = now;
+            s.FeedbackDeadline = now.AddDays(req.FeedbackDays);
+            s.UpdatedAt = now;
+            await db.SaveChangesAsync(ct);
+            await audit.WriteAsync("settlement", s.SettlementRecordId, "propose", new { status = "Draft" },
+                new { s.Status, s.RevisionNo, proposedAt = now, s.FeedbackDeadline, req.FeedbackDays }, now, ct);
+            var response = await settlements.DescribeAsync(s.SettlementRecordId, SettlementService.Viewer.Admin, ct);
+            return (Response: response, s.BatchId, s.Batch.BatchCode, s.Batch.OperatorId, s.RevenuePool, s.FeedbackDeadline);
+        }, ct);
+
+        if (emailNotifier is not null)
+            await emailNotifier.NotifySettlementProposedAsync(settlementId, result.BatchId, result.BatchCode, result.OperatorId,
+                result.RevenuePool, result.FeedbackDeadline, ct);
+        return result.Response;
+    }
 
     public Task<SettlementResponse> AnswerAsync(long feedbackId, AnswerFeedbackRequest req, CancellationToken ct) => db.InTransactionAsync(async () =>
     {

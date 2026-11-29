@@ -1,6 +1,7 @@
 using System.Text.RegularExpressions;
 using CrabShare.Api.Common.Auditing;
 using CrabShare.Api.Common.Errors;
+using CrabShare.Api.Infrastructure.Email;
 using CrabShare.Api.Infrastructure.Persistence;
 using CrabShare.Api.Infrastructure.Persistence.Entities;
 using Microsoft.Data.SqlClient;
@@ -16,15 +17,26 @@ namespace CrabShare.Api.Features.Payments;
 /// </summary>
 public sealed partial class PaymentWebhookService(
     AppDbContext db, IAuditLog audit, TimeProvider clock, RefundService refunds,
-    IEnumerable<IPaymentPurposeHandler> handlers, ILogger<PaymentWebhookService> log)
+    IEnumerable<IPaymentPurposeHandler> handlers, ILogger<PaymentWebhookService> log,
+    IPaymentEmailNotifier? emailNotifier = null, IWorkflowEmailNotifier? workflowEmail = null)
 {
     private const int ReferenceCodeMaxLength = 60;
+    private sealed record MatchedEmailInfo(string Purpose, long Amount, string ReferenceCode, string BatchCode, long? ContributionId, long? OrderId);
 
     public async Task<WebhookResult> ProcessAsync(ProviderPaymentNotification txn, CancellationToken ct)
     {
         try
         {
-            return await db.InTransactionAsync(() => ProcessInsideTransactionAsync(txn, ct), ct);
+            var (result, matched) = await db.InTransactionAsync(() => ProcessInsideTransactionAsync(txn, ct), ct);
+            if (matched is not null)
+            {
+                if (emailNotifier is not null)
+                    await emailNotifier.NotifyPaymentMatchedAsync(matched.Purpose, matched.Amount, matched.ReferenceCode,
+                        matched.BatchCode, matched.ContributionId, matched.OrderId, ct);
+                if (workflowEmail is not null && matched is { Purpose: PaymentPurposes.PreOrderDeposit, OrderId: { } oid })
+                    await workflowEmail.NotifyPreorderDepositedToOperatorAsync(oid, matched.BatchCode, matched.Amount, matched.ReferenceCode, ct);
+            }
+            return result;
         }
         catch (DbUpdateException ex) when (IsDuplicateProviderTxn(ex))
         {
@@ -37,7 +49,7 @@ public sealed partial class PaymentWebhookService(
         }
     }
 
-    private async Task<WebhookResult> ProcessInsideTransactionAsync(ProviderPaymentNotification txn, CancellationToken ct)
+    private async Task<(WebhookResult Result, MatchedEmailInfo? Matched)> ProcessInsideTransactionAsync(ProviderPaymentNotification txn, CancellationToken ct)
     {
         await audit.LockAsync(ct);
         var existing = await db.ProviderTransactions.AsNoTracking().Include(t => t.PaymentRequest)
@@ -45,10 +57,10 @@ public sealed partial class PaymentWebhookService(
         if (existing is not null)
         {
             log.LogInformation("Webhook gửi lại giao dịch {ProviderTxnId}, đã ghi ở transaction_id {TransactionId}", txn.ProviderTxnId, existing.PaymentRecordId);
-            return Duplicate(existing);
+            return (Duplicate(existing), null);
         }
 
-        var account = await db.BatchAccounts.AsNoTracking().SingleOrDefaultAsync(a => a.ProviderAccountNo == txn.AccountNo, ct)
+        var account = await db.BatchAccounts.AsNoTracking().Include(a => a.Batch).SingleOrDefaultAsync(a => a.ProviderAccountNo == txn.AccountNo, ct)
                       ?? throw new BusinessRuleException("payment.unknown_account", $"Không có tài khoản lô nào mang số {txn.AccountNo}.");
         var now = AuditChain.Timestamp(clock.GetUtcNow());
         var content = txn.Content?.Trim() ?? "";
@@ -134,8 +146,11 @@ public sealed partial class PaymentWebhookService(
             txn.ProviderTxnId, txn.AccountNo, amount = txn.Amount, content, txn.OccurredAt,
             transaction.MatchStatus, transaction.PaymentRequestId, refundInstructionId, reason,
         }, now, ct);
-        return new WebhookResult(transaction.MatchStatus, transaction.PaymentRecordId, request?.ReferenceCode,
-            transaction.PaymentRequestId, request?.Purpose, refundInstructionId);
+        var matchedInfo = transaction.MatchStatus == WebhookResult.Matched && request is not null
+            ? new MatchedEmailInfo(request.Purpose, txn.Amount, request.ReferenceCode, account.Batch.BatchCode, request.ContributionId, request.OrderId)
+            : null;
+        return (new WebhookResult(transaction.MatchStatus, transaction.PaymentRecordId, request?.ReferenceCode,
+            transaction.PaymentRequestId, request?.Purpose, refundInstructionId), matchedInfo);
     }
 
     /// <summary>

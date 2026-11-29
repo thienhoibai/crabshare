@@ -1,5 +1,6 @@
 using CrabShare.Api.Common.Auditing;
 using CrabShare.Api.Infrastructure.Detection;
+using CrabShare.Api.Infrastructure.Email;
 using CrabShare.Api.Infrastructure.Ekyc;
 using CrabShare.Api.Infrastructure.Payments;
 using CrabShare.Api.Infrastructure.Persistence;
@@ -66,6 +67,8 @@ public static class DependencyInjection
         services.AddSingleton<IEkycProvider, FakeEkycProvider>();
         services.AddSingleton<IBankNameMatcher, FakeBankNameMatcher>();
         services.AddSingleton<ICrabDetector, NoopCrabDetector>();
+        services.Configure<EmailOptions>(config.GetSection(EmailOptions.Section));
+        services.AddSingleton<IEmailSender, SmtpEmailSender>();
 
         return services;
     }

@@ -46,10 +46,15 @@ public sealed class QcAssignmentService(AppDbContext db, PartyDirectory parties,
     /// <summary>Phân một người kiểm cho một việc (buổi kiểm đầu vào, buổi đo, xác nhận lần hai, thăm trại). Gọi trong transaction của bên gọi.</summary>
     public async Task<QcAssignment> AssignAsync(string kind, long batchId, string targetType, long targetId, IReadOnlyCollection<long>? exclude,
         CancellationToken ct)
+        => (await AssignWithStatusAsync(kind, batchId, targetType, targetId, exclude, ct)).Assignment;
+
+    /// <summary>Phân công và trả thêm cờ Created để bên gọi biết phân công vừa tạo mới (tránh bắn trùng email).</summary>
+    public async Task<(QcAssignment Assignment, bool Created)> AssignWithStatusAsync(string kind, long batchId, string targetType, long targetId,
+        IReadOnlyCollection<long>? exclude, CancellationToken ct)
     {
         var existing = await db.QcAssignments.SingleOrDefaultAsync(a => a.AssignmentKind == kind && a.TargetType == targetType &&
             a.TargetId == targetId && a.Status == "Assigned", ct);
-        if (existing is not null) return existing;
+        if (existing is not null) return (existing, false);
         var eligible = await EligibleAsync(batchId, exclude, ct);
         if (eligible.Count == 0)
             throw new BusinessRuleException("qc.pool_empty", "Không còn Nhân viên kiểm phẩm nào không có quan hệ với Lô này; Admin cần bổ sung pool (BR-017).");
@@ -60,7 +65,7 @@ public sealed class QcAssignmentService(AppDbContext db, PartyDirectory parties,
         };
         db.QcAssignments.Add(assignment);
         await db.SaveChangesAsync(ct);
-        return assignment;
+        return (assignment, true);
     }
 
     /// <summary>Chỉ người được phân mới làm việc đó.</summary>

@@ -6,6 +6,7 @@ using CrabShare.Api.Common.Parameters;
 using CrabShare.Api.Features.Batches;
 using CrabShare.Api.Features.Evidence;
 using CrabShare.Api.Features.Payments;
+using CrabShare.Api.Infrastructure.Email;
 using CrabShare.Api.Infrastructure.Persistence;
 using CrabShare.Api.Infrastructure.Persistence.Entities;
 using CrabShare.Api.Infrastructure.Storage;
@@ -19,7 +20,7 @@ namespace CrabShare.Api.Features.Delivery;
 /// kg bị ảnh hưởng × giá mỗi kg của quy cách. Mỗi đơn đã giao một đánh giá.
 /// </summary>
 public sealed class ClaimService(AppDbContext db, ICurrentUser me, TimeProvider clock, IAuditLog audit, BatchAccess access, RefundService refunds,
-    PlatformParameters parameters, EvidenceImageProcessor images, IFileStorage files)
+    PlatformParameters parameters, EvidenceImageProcessor images, IFileStorage files, IWorkflowEmailNotifier? emailNotifier = null)
 {
     private static readonly string[] OpenStatuses = ["Open", "OperatorAccepted", "OperatorRejected", "Escalated"];
 
@@ -73,7 +74,7 @@ public sealed class ClaimService(AppDbContext db, ICurrentUser me, TimeProvider 
     public async Task<ClaimResponse> RespondAsync(string claimNo, RespondClaimRequest req, CancellationToken ct)
     {
         BatchService.Validate(req);
-        await db.InTransactionAsync(async () =>
+        var info = await db.InTransactionAsync(async () =>
         {
             await audit.LockAsync(ct);
             var (claim, order) = await LoadAsync(claimNo, ct);
@@ -90,7 +91,11 @@ public sealed class ClaimService(AppDbContext db, ICurrentUser me, TimeProvider 
             if (req.Accept) claim.RefundKg = req.RefundKg is { } kg ? decimal.Round(kg, 3) : null;
             await db.SaveChangesAsync(ct);
             await audit.WriteAsync("claim", claim.SalesRecordId, "respond", new { status = "Open" }, new { claim.Status, claim.OperatorResponse, claim.RefundKg }, ct);
+            return (order.CustomerId, order.OrderNo, claim.RefundKg);
         }, ct, IsolationLevel.Serializable);
+        if (emailNotifier is not null)
+            await emailNotifier.NotifyClaimUpdatedAsync(info.CustomerId, null, claimNo, info.OrderNo, "operator_responded",
+                req.Accept, info.RefundKg, req.Response.Trim(), ct);
         return await GetAsync(claimNo, ct);
     }
 
@@ -122,7 +127,7 @@ public sealed class ClaimService(AppDbContext db, ICurrentUser me, TimeProvider 
     public async Task<ClaimResponse> AdminDecideAsync(string claimNo, AdminClaimDecisionRequest req, CancellationToken ct)
     {
         BatchService.Validate(req);
-        await db.InTransactionAsync(async () =>
+        var info = await db.InTransactionAsync(async () =>
         {
             await audit.LockAsync(ct);
             var (claim, order) = await LoadAsync(claimNo, ct);
@@ -137,7 +142,12 @@ public sealed class ClaimService(AppDbContext db, ICurrentUser me, TimeProvider 
             else { claim.Status = "Rejected"; claim.DecidedAt = now; }
             await db.SaveChangesAsync(ct);
             await audit.WriteAsync("claim", claim.SalesRecordId, "admin_decide", new { status = previous }, new { claim.Status, claim.AdminDecision, claim.RefundAmount }, ct);
+            var operatorId = await db.Batches.AsNoTracking().Where(b => b.BatchId == order.BatchId).Select(b => b.OperatorId).SingleAsync(ct);
+            return (order.CustomerId, operatorId, order.OrderNo, claim.RefundAmount);
         }, ct, IsolationLevel.Serializable);
+        if (emailNotifier is not null)
+            await emailNotifier.NotifyClaimUpdatedAsync(info.CustomerId, info.operatorId, claimNo, info.OrderNo, "admin_decided",
+                req.Accept, info.RefundAmount, req.Decision.Trim(), ct);
         return await GetAsync(claimNo, ct);
     }
 
