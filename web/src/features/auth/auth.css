@@ -196,6 +196,8 @@
 }
 
 .auth-content .auth-submit {
+  width: min(100%, 400px);
+  justify-self: center;
   min-height: 50px;
   border-radius: 12px;
   background: var(--accent);
