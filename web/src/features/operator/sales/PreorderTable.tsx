@@ -15,7 +15,11 @@ export function PreorderTable({ rows, showBatch = false, empty = 'Chưa có đơ
           key: 'no', header: 'Đơn', cell: (o) => (
             <>
               <a className="op-link op-mono" href={batchHref(o.batchCode, 'giao-hang')}>{o.orderNo}</a>
-              <span className="os-sub">{formatDate(o.placedAt)}{showBatch ? ` · Lô ${o.batchCode}` : ''}</span>
+              <span className="os-sub">
+                {formatDate(o.placedAt)}
+                {showBatch ? ` · Lô ${o.batchCode}` : ''}
+                {o.outsideRadius ? ' · Ngoài bán kính (Đã cam kết CL)' : ''}
+              </span>
             </>
           ),
         },

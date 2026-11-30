@@ -115,6 +115,8 @@ export const ordersPage = (items: PreorderResponse[]): PagedResultOfPreorderResp
 export function mockCustomer(api: Api) {
   mockPublic(api)
   api.get('/api/me/sites', sites)
+  api.get(/\/api\/batches\/[^/]+\/delivery-area/, { distanceKm: 12.5, deliveryRadiusKm: 50, hasCoordinates: true, outsideRadius: false })
+  api.get('/api/preorders/delivery-quotes', [])
   api.get('/api/preorders', ordersPage([orderPending, orderDelivering]))
   api.get(`/api/preorders/${orderPending.orderNo}`, orderPending)
   api.get(`/api/preorders/${orderPending.orderNo}/deliveries`, noDeliveries(orderPending))

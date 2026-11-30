@@ -250,9 +250,11 @@ public sealed class DeliveryService(AppDbContext db, ICurrentUser me, TimeProvid
             {
                 ShipmentId = shipment.DeliveryRecordId, OrderId = order.OrderId, TrancheId = shipment.TrancheId, CreatedAt = now,
             }).Entity;
+            var tranche = await db.DeliveryTranches.AsNoTracking().SingleAsync(t => t.DeliveryRecordId == shipment.TrancheId, ct);
             acceptance.AcceptedCrabs = shipment.Lines.Sum(l => l.AcceptedCrabs ?? 0);
             acceptance.AcceptedKg = shipment.Lines.Sum(l => l.AcceptedKg ?? 0);
             acceptance.RejectedCrabs = shipment.Lines.Sum(l => l.RejectedCrabs ?? 0);
+            acceptance.DeliveryFee = acceptance.AcceptedCrabs > 0 && tranche.DeliveryFee is > 0 ? tranche.DeliveryFee : null;
             var note = req.DiscrepancyReason?.Trim();
             if (rejectedCodes.Count > 0) note = $"{note} (từ chối: {string.Join(", ", rejectedCodes)})".Trim();
             acceptance.DiscrepancyReason = string.IsNullOrEmpty(note) ? null : note.Length > 300 ? note[..300] : note;
@@ -290,18 +292,21 @@ public sealed class DeliveryService(AppDbContext db, ICurrentUser me, TimeProvid
                 throw new BusinessRuleException("delivery.acceptance_not_ready", "Chưa có biên bản nghiệm thu chờ xác nhận.");
             var now = clock.GetUtcNow();
             var goods = shipment.Lines.Sum(l => l.GoodsValue ?? 0);
+            var tranche = await db.DeliveryTranches.SingleAsync(t => t.DeliveryRecordId == shipment.TrancheId, ct);
+            var deliveryFee = acceptance.AcceptedCrabs > 0 ? tranche.DeliveryFee.GetValueOrDefault() : 0;
+            var totalPayable = goods + deliveryFee;
             var credit = await ledger.DepositCreditAsync(order, ct);
-            var applied = Math.Min(Math.Max(credit, 0), goods);
+            var applied = Math.Min(Math.Max(credit, 0), totalPayable);
             acceptance.Status = "Confirmed";
             acceptance.CustomerConfirmedBy = me.UserId;
             acceptance.CustomerConfirmedAt = acceptance.UpdatedAt = now;
             acceptance.GoodsValue = goods;
+            acceptance.DeliveryFee = deliveryFee > 0 ? deliveryFee : null;
             acceptance.DepositApplied = applied;
-            acceptance.BalanceDue = goods - applied;
+            acceptance.BalanceDue = totalPayable - applied;
             shipment.Status = "Accepted";
             shipment.DeliveredAt = shipment.UpdatedAt = now;
             shipment.ReturnWindowEndsAt = await ledger.ReturnWindowEndAsync(now, ct);
-            var tranche = await db.DeliveryTranches.SingleAsync(t => t.DeliveryRecordId == shipment.TrancheId, ct);
             tranche.UpdatedAt = now;
             await db.SaveChangesAsync(ct);
 
@@ -318,7 +323,7 @@ public sealed class DeliveryService(AppDbContext db, ICurrentUser me, TimeProvid
                     ActorId = me.UserId, Reason = shipment.ShipmentNo, CreatedAt = now,
                 });
             }
-            await ledger.IssueInvoiceAsync(order, batch, tranche.DeliveryRecordId, goods, order.CustomerPartyId, order.RecipientName, now, ct);
+            await ledger.IssueInvoiceAsync(order, batch, tranche.DeliveryRecordId, totalPayable, order.CustomerPartyId, order.RecipientName, now, ct, deliveryFee);
             if (acceptance.BalanceDue > 0)
             {
                 tranche.Status = "Accepted";
@@ -336,7 +341,7 @@ public sealed class DeliveryService(AppDbContext db, ICurrentUser me, TimeProvid
             }
             await db.SaveChangesAsync(ct);
             await audit.WriteAsync("delivery_acceptance", acceptance.DeliveryRecordId, "confirm", new { status = "Pending" },
-                new { goods = (long)goods, applied = (long)applied, balance = (long)acceptance.BalanceDue!.Value, tranche.Status }, ct);
+                new { goods = (long)goods, deliveryFee = (long)deliveryFee, applied = (long)applied, balance = (long)acceptance.BalanceDue!.Value, tranche.Status }, ct);
             await ledger.FinalizeIfDoneAsync(order, now, ct);
         }, ct, IsolationLevel.Serializable);
         return await ShipmentAsync(shipmentNo, ct);
@@ -387,7 +392,8 @@ public sealed class DeliveryService(AppDbContext db, ICurrentUser me, TimeProvid
         var applied = await db.DeliveryAcceptances.Where(a => a.OrderId == order.OrderId && a.Status == "Confirmed").SumAsync(a => (decimal?)a.DepositApplied, ct) ?? 0;
         _ = batch;
         return new OrderDeliveriesResponse(order.OrderNo, order.Status, (long)(order.DepositAmount ?? 0), (long)applied, order.TraceCode, list, invoices,
-            order.ReturnWindowEndsAt);
+            order.ReturnWindowEndsAt, order.OutsideRadius, order.DeliveryTerms,
+            order.DeliveryFeeTotal is { } dft ? (long)dft : null);
     }
 
     public async Task<IReadOnlyList<AllocationResponse>> AllocationsAsync(string batchCode, CancellationToken ct)
@@ -427,7 +433,7 @@ public sealed class DeliveryService(AppDbContext db, ICurrentUser me, TimeProvid
                 l.DispatchedKg is { } d && l.ReceivedKg is { } r ? d - r : null, l.GoodsValue is { } g ? (long)g : null)).ToList(),
             a is null ? null : new AcceptanceResponse(a.Status, a.AcceptedCrabs, a.AcceptedKg, a.RejectedCrabs, a.DiscrepancyReason, a.OperatorRecordedAt,
                 a.CustomerConfirmedAt, a.GoodsValue is { } gv ? (long)gv : null, a.DepositApplied is { } da ? (long)da : null,
-                a.BalanceDue is { } bd ? (long)bd : null, a.BalanceDueAt, a.BalancePaidAt),
+                a.BalanceDue is { } bd ? (long)bd : null, a.BalanceDueAt, a.BalancePaidAt, a.DeliveryFee is { } df ? (long)df : null),
             balance, order.TraceCode);
     }
 
@@ -445,7 +451,8 @@ public sealed class DeliveryService(AppDbContext db, ICurrentUser me, TimeProvid
         var partyIds = rows.Select(r => r.SellerPartyId).Distinct().ToList();
         var names = await db.Parties.Where(p => partyIds.Contains(p.PartyId)).ToDictionaryAsync(p => p.PartyId, p => p.LegalName, ct);
         return rows.Select(i => new InvoiceResponse(i.InvoiceNo, i.TrancheId is { } t ? seqs.GetValueOrDefault(t) : null, (long)i.Amount,
-            names.GetValueOrDefault(i.SellerPartyId, ""), i.BuyerName, i.Status, i.IssuedAt)).ToList();
+            names.GetValueOrDefault(i.SellerPartyId, ""), i.BuyerName, i.Status, i.IssuedAt,
+            i.DeliveryFee is { } df ? (long)df : null)).ToList();
     }
 
     /// <summary>Khách của đơn, người nuôi của Lô, Admin.</summary>

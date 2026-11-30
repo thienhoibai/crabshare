@@ -101,6 +101,7 @@ public sealed class DeliveryAcceptance : DeliveryRecord
     [Column("customer_confirmed_by")] public long? CustomerConfirmedBy { get; set; }
     [Column("customer_confirmed_at"), Precision(3)] public DateTimeOffset? CustomerConfirmedAt { get; set; }
     [Column("goods_value"), Precision(18, 0)] public decimal? GoodsValue { get; set; }
+    [Column("preorder_delivery_fee"), Precision(18, 0)] public decimal? DeliveryFee { get; set; }
     [Column("deposit_applied"), Precision(18, 0)] public decimal? DepositApplied { get; set; }
     [Column("balance_due"), Precision(18, 0)] public decimal? BalanceDue { get; set; }
     [Column("balance_due_at"), Precision(3)] public DateTimeOffset? BalanceDueAt { get; set; }
@@ -119,6 +120,7 @@ public sealed class Invoice : DeliveryRecord
     [Column("buyer_party_id")] public long? BuyerPartyId { get; set; }
     [Column("buyer_name"), MaxLength(200)] public string BuyerName { get; set; } = "";
     [Column("amount"), Precision(18, 0)] public decimal Amount { get; set; }
+    [Column("preorder_delivery_fee"), Precision(18, 0)] public decimal? DeliveryFee { get; set; }
     /// <summary>Active, Cancelled.</summary>
     [Column("status"), MaxLength(20), Unicode(false)] public string Status { get; set; } = "Active";
     [Column("issued_at"), Precision(3)] public DateTimeOffset IssuedAt { get; set; }

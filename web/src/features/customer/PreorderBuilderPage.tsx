@@ -5,7 +5,10 @@
 import { useMemo, useState } from 'react'
 import { useNavigate, useParams } from 'react-router'
 import { ArrowLeft, MapPinPlus, ShoppingBag } from 'lucide-react'
-import type { AvailabilityResponse, ExploreBatchResponse, PartySiteResponse, PreorderRequest, PreorderResponse, SpecAvailability } from '../../shared/api/api.gen'
+import type {
+  AvailabilityResponse, DeliveryAreaResponse, DeliveryQuoteResponse, ExploreBatchResponse, PartySiteResponse, PreorderLineRequest, PreorderRequest, PreorderResponse,
+  SpecAvailability, TrancheRequest,
+} from '../../shared/api/api.gen'
 import {
   DecimalInput, Field, options, Money, NumberInput, OpAside, OpBack, OpBtn, OpDl, OpEmpty, OpError, OpHeading, OpLoading, OpModal, OpNote, OpPanel, RadioCards, Select,
   errorMessage, formatDateTime, formatVnd, label, toast, useGet, useSend,
@@ -27,6 +30,39 @@ function calc(spec: SpecAvailability, d: Draft) {
   return { spec, mode: d.mode, qty: d.mode === 'ByKg' ? grams / 1000 : crabs, crabs, kg: grams / 1000, value: Math.round((grams * spec.pricePerKg) / 1000) }
 }
 
+function sameDraft(
+  q: DeliveryQuoteResponse,
+  site: PartySiteResponse,
+  reqLines: PreorderLineRequest[],
+  reqTranches: TrancheRequest[] | null,
+) {
+  if (q.deliverySiteId !== site.siteId || q.deliveryAddress !== site.addressLine || q.latitude !== site.latitude || q.longitude !== site.longitude) return false
+  const ql = [...q.lines].sort((a, b) => a.specCode.localeCompare(b.specCode))
+  const rl = [...reqLines].sort((a, b) => a.specCode.localeCompare(b.specCode))
+  if (ql.length !== rl.length) return false
+  for (let i = 0; i < ql.length; i++) {
+    if (ql[i].specCode !== rl[i].specCode || ql[i].mode !== rl[i].mode || (ql[i].qtyCrabs ?? null) !== (rl[i].qtyCrabs ?? null) || (ql[i].qtyKg ?? null) !== (rl[i].qtyKg ?? null) || (ql[i].minGrade ?? null) !== (rl[i].minGrade ?? null)) {
+      return false
+    }
+  }
+  if (!reqTranches) return q.tranches.length === 1
+  const qt = [...q.tranches].sort((a, b) => (a.seq ?? 0) - (b.seq ?? 0))
+  const rt = [...reqTranches].sort((a, b) => (a.seq ?? 0) - (b.seq ?? 0))
+  if (qt.length !== rt.length) return false
+  for (let i = 0; i < qt.length; i++) {
+    if (qt[i].seq !== rt[i].seq || qt[i].dueDate !== rt[i].dueDate) return false
+    const qtl = [...qt[i].lines].sort((a, b) => a.specCode.localeCompare(b.specCode))
+    const rtl = [...rt[i].lines].sort((a, b) => a.specCode.localeCompare(b.specCode))
+    if (qtl.length !== rtl.length) return false
+    for (let j = 0; j < qtl.length; j++) {
+      if (qtl[j].specCode !== rtl[j].specCode || (qtl[j].qtyCrabs ?? null) !== (rtl[j].qtyCrabs ?? null) || (qtl[j].qtyKg ?? null) !== (rtl[j].qtyKg ?? null)) {
+        return false
+      }
+    }
+  }
+  return true
+}
+
 export default function PreorderBuilderPage() {
   const { code = '' } = useParams()
   const navigate = useNavigate()
@@ -40,11 +76,23 @@ export default function PreorderBuilderPage() {
   const [siteId, setSiteId] = useState<number | null>(null)
   const [editingSite, setEditingSite] = useState<PartySiteResponse | 'new' | null>(null)
   const [split, setSplit] = useState<TrancheDraft[] | null>(null)
+  const [acceptedQuoteId, setAcceptedQuoteId] = useState<number | null>(null)
   const [created, setCreated] = useState<PreorderResponse | null>(null)
+
+  const addresses = sites.data ?? []
+  const chosen = siteId === null ? addresses.find((s) => s.isDefault) ?? addresses[0] : addresses.find((s) => s.siteId === siteId)
+  const missingCoordinates = !!chosen && (chosen.latitude == null || chosen.longitude == null)
+  const area = useGet<DeliveryAreaResponse>(chosen && !missingCoordinates ? `${path}/delivery-area` : null, chosen ? { siteId: chosen.siteId } : undefined)
+  const quotes = useGet<DeliveryQuoteResponse[]>('/api/preorders/delivery-quotes', { batchCode: code })
 
   const create = useSend<PreorderResponse, PreorderRequest>('post', '/api/preorders', {
     quietError: true,
     onSuccess: (order) => (order.deposit ? setCreated(order) : navigate(orderHref(order.orderNo))),
+  })
+  const requestQuote = useSend<DeliveryQuoteResponse, PreorderRequest>('post', '/api/preorders/delivery-quotes', {
+    success: 'Đã gửi yêu cầu điều kiện và phụ phí giao xa cho người nuôi.',
+    quietError: true,
+    onSuccess: () => { void quotes.refetch() },
   })
 
   const specs = availability.data?.specs
@@ -85,23 +133,46 @@ export default function PreorderBuilderPage() {
     )
   }
 
-  const totalCrabs = lines.reduce((sum, l) => sum + l.crabs, 0)
+  const splitLines: SplitLine[] = lines.map((l) => ({ specCode: l.spec.specCode, specName: l.spec.specName, mode: l.mode, qty: l.qty }))
+  const splitErr = split ? splitProblem(splitLines, split, b.expectedReceiptDate) : null
+  const effectiveLines = lines.map((line) => {
+    if (!split || line.mode !== 'ByKg') return line
+    const crabs = split.reduce((sum, tranche) => {
+      const qtyKg = tranche.qty[line.spec.specCode] ?? 0
+      return qtyKg > 0 ? sum + Math.ceil(Math.round(qtyKg * 1000) / line.spec.conversionWeightG) : sum
+    }, 0)
+    return crabs > 0 ? { ...line, crabs } : line
+  })
+  const totalCrabs = effectiveLines.reduce((sum, l) => sum + l.crabs, 0)
   const totalKg = lines.reduce((sum, l) => sum + l.kg, 0)
   const totalValue = lines.reduce((sum, l) => sum + l.value, 0)
   const deposit = Math.round((totalValue * a.depositRatePct) / 100)
-  const splitLines: SplitLine[] = lines.map((l) => ({ specCode: l.spec.specCode, specName: l.spec.specName, mode: l.mode, qty: l.qty }))
-  const addresses = sites.data ?? []
-  const chosen = siteId === null ? addresses.find((s) => s.isDefault) ?? addresses[0] : addresses.find((s) => s.siteId === siteId)
   // Gợi ý ngày của đợt đầu: ngày Lô dự kiến nhận cua nếu ngày đó chưa qua, không thì để khách tự chọn.
   const firstDate = b.expectedReceiptDate && b.expectedReceiptDate >= new Date().toISOString().slice(0, 10) ? b.expectedReceiptDate : ''
+  const reqLines: PreorderLineRequest[] = lines.map((l) => (l.mode === 'ByKg'
+    ? { specCode: l.spec.specCode, mode: l.mode, qtyKg: l.kg }
+    : { specCode: l.spec.specCode, mode: l.mode, qtyCrabs: l.crabs }))
+  const reqTranches = split ? toTrancheRequests(splitLines, split) : null
+  const outsideRadius = !!area.data?.outsideRadius
+  const matchingQuote = outsideRadius && chosen
+    ? (quotes.data ?? []).find((q) => sameDraft(q, chosen, reqLines, reqTranches))
+    : undefined
+  const offeredQuote = matchingQuote?.status === 'Offered' ? matchingQuote : undefined
+  const acceptTerms = offeredQuote != null && acceptedQuoteId === offeredQuote.quoteId
 
-  const over = lines.find((l) => l.crabs > l.spec.remaining)
-  const problem = lines.length === 0 ? 'Nhập số lượng cho ít nhất một quy cách.'
-    : over ? `${over.spec.specName} chỉ còn ${over.spec.remaining} con.`
-      : totalCrabs > a.remainingCrabs ? `Lô chỉ còn đặt được ${a.remainingCrabs} con.`
-        : totalCrabs < a.minOrderCrabs ? `Đơn tối thiểu ${a.minOrderCrabs} con, hiện có ${totalCrabs} con.`
-          : !chosen ? 'Chọn hoặc thêm nơi nhận hàng.'
-            : split ? splitProblem(splitLines, split, b.expectedReceiptDate) : null
+  const over = effectiveLines.find((l) => l.crabs > l.spec.remaining)
+  const baseProblem = lines.length === 0 ? 'Nhập số lượng cho ít nhất một quy cách.'
+    : splitErr ? splitErr
+      : over ? `${over.spec.specName} chỉ còn ${over.spec.remaining} con.`
+        : totalCrabs > a.remainingCrabs ? `Lô chỉ còn đặt được ${a.remainingCrabs} con.`
+          : totalCrabs < a.minOrderCrabs ? `Đơn tối thiểu ${a.minOrderCrabs} con, hiện có ${totalCrabs} con.`
+            : !chosen ? 'Chọn hoặc thêm nơi nhận hàng.'
+              : missingCoordinates ? 'Địa chỉ giao chưa có vị trí. Bổ sung vị trí trước khi đặt trước.'
+                : area.isPending ? 'Đang kiểm tra phạm vi giao hàng.'
+                  : area.isError ? 'Chưa kiểm tra được phạm vi giao hàng. Vui lòng thử lại.' : null
+  const problem = baseProblem
+    ?? (outsideRadius && !offeredQuote ? 'Địa chỉ ngoài bán kính giao: cần người nuôi báo điều kiện & phụ phí trước khi đặt.'
+      : outsideRadius && !acceptTerms ? 'Vui lòng đồng ý điều kiện giao và phụ phí từng đợt.' : null)
 
   const submit = () => {
     if (problem || !chosen) return
@@ -109,8 +180,23 @@ export default function PreorderBuilderPage() {
       batchCode: a.batchCode,
       customerType: customerType || undefined,
       deliverySiteId: chosen.siteId,
-      lines: lines.map((l) => (l.mode === 'ByKg' ? { specCode: l.spec.specCode, mode: l.mode, qtyKg: l.kg } : { specCode: l.spec.specCode, mode: l.mode, qtyCrabs: l.crabs })),
-      tranches: split ? toTrancheRequests(splitLines, split) : null,
+      lines: reqLines,
+      tranches: reqTranches,
+      ...(outsideRadius ? {
+        deliveryQuoteId: offeredQuote?.quoteId ?? null,
+        acceptDeliveryTerms: acceptTerms,
+      } : {}),
+    })
+  }
+
+  const askQuote = () => {
+    if (baseProblem || !chosen) return
+    requestQuote.mutate({
+      batchCode: a.batchCode,
+      customerType: customerType || undefined,
+      deliverySiteId: chosen.siteId,
+      lines: reqLines,
+      tranches: reqTranches,
     })
   }
 
@@ -118,6 +204,7 @@ export default function PreorderBuilderPage() {
   const setLine = (specCode: string, change: Partial<Draft>) => {
     setDraft((prev) => ({ ...prev, [specCode]: { ...(prev[specCode] ?? EMPTY), ...change } }))
     setSplit(null)
+    setAcceptedQuoteId(null)
   }
 
   const unavailable = preorderUnavailable(a)
@@ -183,13 +270,55 @@ export default function PreorderBuilderPage() {
 
           <OpPanel title="Giao tới" subtitle={b.deliveryRadiusKm ? `Lô giao trong bán kính ${fmtKm(b.deliveryRadiusKm)}.` : undefined}
             action={<OpBtn variant="ghost" sm onClick={() => setEditingSite('new')}><MapPinPlus size={15} /> Thêm địa chỉ</OpBtn>}>
+            <p className="rd-muted">Mỗi đơn giao tới một địa chỉ cho tất cả các đợt. Muốn nhận tại địa điểm khác, vui lòng tạo đơn riêng.</p>
             {sites.isPending ? <OpLoading /> : sites.isError ? <OpError error={sites.error} onRetry={() => void sites.refetch()} /> : addresses.length > 0 && (
               <RadioCards<string>
                 name="delivery-site"
                 value={chosen ? String(chosen.siteId) : null}
-                onChange={(v) => setSiteId(Number(v))}
+                onChange={(v) => { setSiteId(Number(v)); setAcceptedQuoteId(null) }}
                 options={addresses.map((s) => ({ value: String(s.siteId), label: s.name, hint: s.addressLine }))}
               />
+            )}
+            {area.isError && <OpError error={area.error} onRetry={() => void area.refetch()} />}
+            {outsideRadius && area.data && (
+              <div className="op-stack" style={{ gap: 10 }}>
+                <OpNote tone="info">
+                  Địa chỉ cách điểm xuất hàng {fmtKm(area.data.distanceKm ?? 0)}, vượt bán kính giao tiêu chuẩn {fmtKm(area.data.deliveryRadiusKm ?? 0)}.
+                  Bạn vẫn đặt được nếu người nuôi đồng ý giao và bạn chấp nhận điều kiện, phụ phí đã báo.
+                </OpNote>
+                {!matchingQuote || matchingQuote.status === 'Declined' || matchingQuote.status === 'Expired' ? (
+                  <div className="op-stack" style={{ gap: 8 }}>
+                    {matchingQuote?.status === 'Declined' && (
+                      <OpNote tone="danger">Người nuôi đã từ chối yêu cầu trước đó: {matchingQuote.terms}</OpNote>
+                    )}
+                    {matchingQuote?.status === 'Expired' && (
+                      <OpNote>Báo phí trước đó đã hết hạn. Bạn có thể gửi yêu cầu mới.</OpNote>
+                    )}
+                    {requestQuote.isError && <OpNote tone="danger">{errorMessage(requestQuote.error)}</OpNote>}
+                    <div>
+                      <OpBtn variant="ghost" sm onClick={askQuote} disabled={!!baseProblem || requestQuote.isPending}>
+                        {requestQuote.isPending ? 'Đang gửi yêu cầu…' : 'Xin điều kiện & phụ phí giao xa'}
+                      </OpBtn>
+                    </div>
+                  </div>
+                ) : matchingQuote.status === 'Requested' ? (
+                  <OpNote tone="info">Đã gửi yêu cầu giao ngoài bán kính. Đang chờ người nuôi phản hồi điều kiện và phụ phí.</OpNote>
+                ) : offeredQuote && (
+                  <div className="op-subform op-stack" style={{ gap: 10 }}>
+                    <b>Điều kiện & phụ phí giao ngoài bán kính từ người nuôi</b>
+                    <p>{offeredQuote.terms}</p>
+                    <OpDl items={[
+                      ...(offeredQuote.fees ?? []).map((f) => ({ label: `Phụ phí đợt ${f.seq}`, value: formatVnd(f.deliveryFee ?? 0) })),
+                      { label: 'Tổng phụ phí giao xa (trả khi nhận)', value: formatVnd(offeredQuote.totalDeliveryFee ?? 0), total: true },
+                    ]} />
+                    {offeredQuote.expiresAt && <small className="rd-muted">Báo phí có hiệu lực tới {formatDateTime(offeredQuote.expiresAt)}.</small>}
+                    <label className="op-inline" style={{ alignItems: 'flex-start', cursor: 'pointer' }}>
+                      <input type="checkbox" checked={acceptTerms} onChange={(e) => setAcceptedQuoteId(e.target.checked ? offeredQuote.quoteId : null)} />
+                      <span>Tôi đồng ý điều kiện giao và tổng phụ phí ngoài bán kính ({formatVnd(offeredQuote.totalDeliveryFee ?? 0)}) của người nuôi.</span>
+                    </label>
+                  </div>
+                )}
+              </div>
             )}
             {chosen && (chosen.latitude == null || chosen.longitude == null) && (
               <div className="op-inline">
@@ -216,6 +345,7 @@ export default function PreorderBuilderPage() {
           <OpDl items={[
             { label: 'Số lượng', value: `${totalCrabs} con · ${fmtKg(totalKg)}` },
             { label: 'Giá trị ước tính', value: formatVnd(totalValue) },
+            ...(offeredQuote ? [{ label: 'Phụ phí giao xa (trả khi nhận)', value: formatVnd(offeredQuote.totalDeliveryFee ?? 0) }] : []),
             { label: `Tiền cọc ${a.depositRatePct}%`, value: formatVnd(deposit), total: true },
           ]} />
           {create.isError ? <OpNote tone="danger">{errorMessage(create.error)}</OpNote>

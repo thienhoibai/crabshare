@@ -27,7 +27,8 @@ export function ShipmentCard({ s, credit, batchCode, specName }: { s: ShipmentRe
   const stage = shipmentStage(s)
   const a = s.acceptance
   const goods = s.lines.reduce((sum, l) => sum + (l.goodsValue ?? 0), 0)
-  const applied = Math.min(credit, goods)
+  const deliveryFee = a?.deliveryFee ?? 0
+  const applied = Math.min(credit, goods + deliveryFee)
   const sent = pair(s.lines.reduce((sum, l) => sum + (l.dispatchedCrabs ?? 0), 0), s.lines.reduce((sum, l) => sum + (l.dispatchedKg ?? 0), 0))
   const open = (kind: 'confirm' | 'refuse') => { confirm.reset(); refuse.reset(); setReason(''); setDialog(kind) }
   const weighed = s.lines.some((l) => l.dispatchedCrabs !== null)
@@ -39,6 +40,7 @@ export function ShipmentCard({ s, credit, batchCode, specName }: { s: ShipmentRe
   ] : stage === 'done' && a ? [
     { label: 'Nghiệm thu', value: pair(a.acceptedCrabs, a.acceptedKg), tone: 'ok' },
     { label: 'Tiền hàng', value: formatVnd(a.goodsValue ?? 0) },
+    ...((a.deliveryFee ?? 0) > 0 ? [{ label: 'Phụ phí giao xa', value: formatVnd(a.deliveryFee ?? 0) }] : []),
     { label: 'Cọc đã trừ', value: formatVnd(a.depositApplied ?? 0) },
     { label: 'Đã trả thêm', value: formatVnd(a.balanceDue ?? 0) },
   ] : stage === 'transit' ? [
@@ -59,6 +61,7 @@ export function ShipmentCard({ s, credit, batchCode, specName }: { s: ShipmentRe
           <>
             <OpDl items={[
               { label: `Tiền hàng (${fmtKg(a.acceptedKg)})`, value: formatVnd(a.goodsValue ?? 0) },
+              ...((a.deliveryFee ?? 0) > 0 ? [{ label: 'Phụ phí giao xa', value: formatVnd(a.deliveryFee ?? 0) }] : []),
               { label: 'Tiền cọc đã trừ', value: formatVnd(a.depositApplied ?? 0) },
               { label: 'Hạn trả', value: formatDateTime(a.balanceDueAt) },
               { label: 'Còn phải trả', value: formatVnd(a.balanceDue ?? 0), total: true },
@@ -111,8 +114,9 @@ export function ShipmentCard({ s, credit, batchCode, specName }: { s: ShipmentRe
           <OpDl items={[
             { label: 'Nghiệm thu', value: pair(a.acceptedCrabs, a.acceptedKg) },
             { label: 'Tiền hàng', value: formatVnd(goods) },
+            ...(deliveryFee > 0 ? [{ label: 'Phụ phí giao xa', value: formatVnd(deliveryFee) }] : []),
             { label: 'Trừ vào tiền cọc', value: formatVnd(applied) },
-            { label: 'Còn phải trả', value: formatVnd(goods - applied), total: true },
+            { label: 'Còn phải trả', value: formatVnd(goods + deliveryFee - applied), total: true },
           ]} />
         </OpConfirm>
       )}
