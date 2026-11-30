@@ -162,7 +162,7 @@ public class Br15Fixture : IAsyncLifetime
     }
 
     /// <summary>Hộ nuôi đã duyệt: đối tác hộ kinh doanh, vai trò người nuôi đang hoạt động, trại có toạ độ ở Cà Mau.</summary>
-    public async Task<Farmer> CreateFarmerAsync(int slots = 0)
+    public async Task<Farmer> CreateFarmerAsync(int slots = 250)
     {
         var n = Next();
         var userId = await CreateUserAsync("Chủ hộ", Roles.OperatorMember, Roles.Customer);

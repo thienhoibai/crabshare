@@ -50,6 +50,9 @@ function AddBoxDialog({ onClose }: { onClose: () => void }) {
 function RangeDialog({ onClose }: { onClose: () => void }) {
   const [from, setFrom] = useState<number | null>(null)
   const [to, setTo] = useState<number | null>(null)
+  const [rackNo, setRackNo] = useState<number | null>(null)
+  const [columnsPerTier, setColumnsPerTier] = useState<number | null>(10)
+  const [rowCode, setRowCode] = useState('')
   const [width, setWidth] = useState<number | null>(4)
   const create = useSend<{ created: number; from: string; to: string }, BoxRangeRequest>('post', '/api/boxes/range', {
     success: (r) => `Đã tạo ${r.created} hộp, từ ${r.from} tới ${r.to}.`, onSuccess: onClose, quietError: true,
@@ -59,20 +62,29 @@ function RangeDialog({ onClose }: { onClose: () => void }) {
   return (
     <OpConfirm
       title="Đánh số nhiều hộp"
-      sub={valid ? `Từ ${pad(from ?? 0)} tới ${pad(to ?? 0)}` : undefined}
+      sub={valid ? `Từ ${pad(from ?? 0)} tới ${pad(to ?? 0)}${rackNo ? ` · dàn R${String(rackNo).padStart(2, '0')}` : ''}` : undefined}
       confirmLabel={valid ? `Tạo ${num((to ?? 0) - (from ?? 0) + 1)} hộp` : 'Tạo hộp'}
       pending={create.isPending}
       error={create.error}
       disabled={!valid}
       onClose={onClose}
-      onConfirm={() => create.mutate({ from: from ?? 0, to: to ?? 0, width: width ?? 4 })}
+      onConfirm={() => create.mutate({
+        from: from ?? 0, to: to ?? 0, width: width ?? 4,
+        ...(rackNo ? { rackNo, ...(columnsPerTier ? { columnsPerTier } : {}) } : {}),
+        ...(rowCode.trim() ? { rowCode: rowCode.trim() } : {}),
+      })}
     >
       <div className="op-form__row">
         <Field label="Từ số" required><NumberInput value={from} onChange={setFrom} /></Field>
         <Field label="Đến số" required error={from && to && to < from ? 'Phải từ số đầu trở lên.' : undefined}><NumberInput value={to} onChange={setTo} /></Field>
+        <Field label="Dàn (tuỳ chọn)" hint="Ví dụ: 1 → dàn R01"><NumberInput value={rackNo} max={32767} onChange={setRackNo} /></Field>
       </div>
       <OpMore label="Tuỳ chọn thêm">
-        <Field label="Số chữ số" hint="Thêm số 0 ở đầu cho đủ"><NumberInput value={width} max={30} onChange={setWidth} /></Field>
+        <div className="op-form__row">
+          <Field label="Số chữ số" hint="Thêm số 0 ở đầu cho đủ"><NumberInput value={width} max={30} onChange={setWidth} /></Field>
+          <Field label="Số hộp mỗi tầng" hint="Tự chia tầng/cột khi có số dàn"><NumberInput value={columnsPerTier} max={100} onChange={setColumnsPerTier} disabled={!rackNo} /></Field>
+          <Field label="Dãy"><Input value={rowCode} maxLength={10} onChange={(e) => setRowCode(e.target.value)} /></Field>
+        </div>
       </OpMore>
     </OpConfirm>
   )

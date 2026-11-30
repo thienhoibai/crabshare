@@ -172,9 +172,10 @@ public sealed class BatchListQuery
     [RegularExpression("^(P|T|A)$")] public string? BatchMode { get; set; }
 }
 
-public sealed record SpecResponse(long SpecId, string SpecCode, string CrabType, string SizeCode, string GradeCode, string LiveCondition, string Name);
+public sealed record SpecResponse(long SpecId, string SpecCode, string CrabType, string SizeCode, string GradeCode, string LiveCondition, string Name,
+    long? RefMinPricePerKg = null, long? RefMaxPricePerKg = null, decimal? RefMapePct = null);
 public sealed record OfferResponse(long OfferId, string SpecCode, string SpecName, string SizeCode, string GradeCode, long PricePerKg,
-    int ConversionWeightG, int OfferedQuantity);
+    int ConversionWeightG, int OfferedQuantity, long? RefMinPricePerKg = null, long? RefMaxPricePerKg = null, decimal? RefMapePct = null);
 public sealed record RemunerationTierResponse(byte TierNo, decimal SurvivalFromPct, decimal SurvivalToPct, decimal RatePct);
 public sealed record CostItemResponse(long CostItemId, string Category, string Description, decimal Quantity, string Unit, long UnitPrice,
     long Amount, string? Basis, string? CostBearer, long ActualAmount);

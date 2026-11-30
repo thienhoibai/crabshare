@@ -87,6 +87,7 @@ public sealed class BatchService(AppDbContext db, ICurrentUser me, TimeProvider 
             if (!await parties.HasActiveRoleAsync(partyId, PartnerRoleTypes.Farmer, ct))
                 throw new BusinessRuleException("batch.farmer_role_inactive", "Vai trò người nuôi đang tạm dừng hoặc chưa có hiệu lực (BR-006).");
             var batch = NewBatch("P", operatorId, partyId);
+            batch.MinContribution = await parameters.GetVndAsync(ParamKeys.MinContributionVnd, batch.CreatedAt, ct);
             await ApplyTermsAsync(batch, req, ct);
             return await FinishCreateAsync(batch, ct);
         }, ct);
@@ -181,6 +182,8 @@ public sealed class BatchService(AppDbContext db, ICurrentUser me, TimeProvider 
         var now = clock.GetUtcNow();
         if (req.ExpectedReceiptDate <= DateOnly.FromDateTime(now.ToOffset(VnOffset).DateTime))
             throw new BusinessRuleException("batch.receipt_date_past", "Ngày nhận hàng dự kiến phải ở tương lai.");
+        if (req.HasHolding)
+            await EnsureFreeBoxesAsync(batch.OperatorId, batch.BatchId == 0 ? null : batch.BatchId, req.PlannedQuantity, ct);
 
         // Địa điểm xuất hàng thuộc đơn vị thực hiện (lô P, A) hoặc hộ nuôi vận hành (lô T), có toạ độ (BR-084).
         var ownerParties = new List<long> { batch.ExecutorPartyId!.Value, await parties.PartyIdOfOperatorAsync(batch.OperatorId, ct) };
@@ -252,7 +255,8 @@ public sealed class BatchService(AppDbContext db, ICurrentUser me, TimeProvider 
             offers.Add(new Offer
             {
                 SpecId = spec.OfferRecordId, Spec = spec, PricePerKg = o.PricePerKg, ConversionWeightG = o.ConversionWeightG,
-                OfferedQuantity = o.OfferedQuantity, CreatedAt = now,
+                OfferedQuantity = o.OfferedQuantity, RefMinPricePerKg = spec.RefMinPricePerKg, RefMaxPricePerKg = spec.RefMaxPricePerKg,
+                RefMapePct = spec.RefMapePct, CreatedAt = now,
             });
         }
         // BR-043: trong cùng size, hạng cao hơn không rẻ hơn; trong cùng hạng, size lớn hơn không rẻ hơn.
@@ -317,7 +321,8 @@ public sealed class BatchService(AppDbContext db, ICurrentUser me, TimeProvider 
             db.Offers.Add(new Offer
             {
                 BatchId = batch.BatchId, SpecId = o.SpecId, PricePerKg = o.PricePerKg, ConversionWeightG = o.ConversionWeightG,
-                OfferedQuantity = o.OfferedQuantity, CreatedAt = now,
+                OfferedQuantity = o.OfferedQuantity, RefMinPricePerKg = o.RefMinPricePerKg, RefMaxPricePerKg = o.RefMaxPricePerKg,
+                RefMapePct = o.RefMapePct, CreatedAt = now,
             });
         }
         foreach (var t in tiers)
@@ -494,6 +499,8 @@ public sealed class BatchService(AppDbContext db, ICurrentUser me, TimeProvider 
     {
         if (batch.CrabType == "SoftShellCrab")
             throw new BusinessRuleException("batch.crab_type_retired", "Cua lột không còn trong bảng phân loại (BR-028).");
+        if (batch.HasHolding)
+            await EnsureFreeBoxesAsync(batch.OperatorId, batch.BatchId, batch.SeedQuantity, ct);
         ValidateCostItems(cost.StandardCostItems.Select(i => new CostItemRequest
         {
             Category = i.Category, Description = i.Description, Quantity = i.Quantity, Unit = i.Unit, UnitPrice = (long)i.UnitPrice,
@@ -607,10 +614,21 @@ public sealed class BatchService(AppDbContext db, ICurrentUser me, TimeProvider 
         return new(items, page.Page, page.PageSize, page.Total);
     }
 
+    /// <summary>BR-026: Lô có lưu nuôi thì sản lượng kế hoạch không vượt số hộp trống của trại.</summary>
+    private async Task EnsureFreeBoxesAsync(long operatorId, long? currentBatchId, int plannedQuantity, CancellationToken ct)
+    {
+        var freeBoxes = await db.PhysicalSlots.CountAsync(s => s.OperatorId == operatorId && s.Status == "Available" &&
+            !db.SlotAllocations.Any(a => a.SlotId == s.SlotId && a.ReleasedAt == null && (currentBatchId == null || a.BatchId != currentBatchId)), ct);
+        if (plannedQuantity > freeBoxes)
+            throw new BusinessRuleException("batch.exceeds_free_boxes",
+                $"Sản lượng kế hoạch ({plannedQuantity} con) vượt số hộp trống của trại ({freeBoxes} hộp) (BR-026).");
+    }
+
     public async Task<IReadOnlyList<SpecResponse>> SpecsAsync(string? crabType, CancellationToken ct)
         => await db.ProductSpecifications.AsNoTracking().Where(s => s.Status == "Active" && (crabType == null || s.CrabType == crabType))
             .OrderBy(s => s.CrabType).ThenBy(s => s.SizeRank).ThenByDescending(s => s.GradeRank)
-            .Select(s => new SpecResponse(s.OfferRecordId, s.SpecCode, s.CrabType, s.SizeCode, s.GradeCode, s.LiveCondition, s.Name))
+            .Select(s => new SpecResponse(s.OfferRecordId, s.SpecCode, s.CrabType, s.SizeCode, s.GradeCode, s.LiveCondition, s.Name,
+                (long?)s.RefMinPricePerKg, (long?)s.RefMaxPricePerKg, s.RefMapePct))
             .ToListAsync(ct);
 
     internal Task<StandardCostVersion?> CostAsync(long batchId, CancellationToken ct)
@@ -622,7 +640,8 @@ public sealed class BatchService(AppDbContext db, ICurrentUser me, TimeProvider 
         var offers = await db.Offers.AsNoTracking().Where(o => o.BatchId == b.BatchId).Include(o => o.Spec)
             .OrderBy(o => o.Spec.SizeRank).ThenByDescending(o => o.Spec.GradeRank)
             .Select(o => new OfferResponse(o.OfferRecordId, o.Spec.SpecCode, o.Spec.Name, o.Spec.SizeCode, o.Spec.GradeCode, (long)o.PricePerKg,
-                o.ConversionWeightG, o.OfferedQuantity)).ToListAsync(ct);
+                o.ConversionWeightG, o.OfferedQuantity, (long?)(o.RefMinPricePerKg ?? o.Spec.RefMinPricePerKg),
+                (long?)(o.RefMaxPricePerKg ?? o.Spec.RefMaxPricePerKg), o.RefMapePct ?? o.Spec.RefMapePct)).ToListAsync(ct);
         var tiers = await db.RemunerationTiers.AsNoTracking().Where(t => t.BatchId == b.BatchId).OrderBy(t => t.TierNo)
             .Select(t => new RemunerationTierResponse(t.TierNo, t.SurvivalFromPct, t.SurvivalToPct, t.RatePct)).ToListAsync(ct);
         var refs = await db.Parties.AsNoTracking().Where(p => p.PartyId == b.ExecutorPartyId || p.PartyId == b.OfftakeBuyerPartyId)

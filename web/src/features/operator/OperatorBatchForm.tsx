@@ -124,11 +124,19 @@ export default function OperatorBatchForm() {
   )
 
   if (!code) {
-    const blocked = operator.data && (operator.data.status !== 'Approved' || operator.data.memberRole !== 'Owner')
+    const op = operator.data
+    const blocked = op && (op.status !== 'Approved' || op.memberRole !== 'Owner')
+    const blockedText = op?.status === 'Suspended'
+      ? 'Hộ nuôi đang bị tạm dừng nên không tạo được Lô mới (các Lô đang chạy vẫn tiếp tục tới quyết toán).'
+      : op?.status === 'Rejected'
+        ? `Hồ sơ hộ nuôi đã bị từ chối${op.rejectionReason ? ` (${op.rejectionReason})` : ''} nên không tạo được Lô.`
+        : op?.memberRole && op.memberRole !== 'Owner'
+          ? 'Chỉ chủ hộ nuôi mới được tạo Lô.'
+          : 'Hồ sơ hộ nuôi chưa được duyệt nên chưa tạo được Lô.'
     return (
       <>
         {heading}
-        {blocked && <OpNote tone="danger">Hồ sơ hộ nuôi chưa được duyệt nên chưa tạo được Lô. <a className="op-link" href="/operator/register">Xem hồ sơ</a></OpNote>}
+        {blocked && <OpNote tone="danger">{blockedText} <a className="op-link" href="/operator/register">Xem hồ sơ</a></OpNote>}
         <StepNav step={step} saved={false} onChange={go} />
         <BatchTermsForm batch={null} part={draftPart} onPart={setDraftPart}
           onSaved={(saved) => navigate(`/operator/batches/${encodeURIComponent(saved.batchCode)}/edit?buoc=chi-phi`, { replace: true })} />

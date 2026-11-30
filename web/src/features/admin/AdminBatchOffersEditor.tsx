@@ -2,7 +2,10 @@
    Một dòng được tính là có chào giá khi đã nhập giá; khi đó phải nhập đủ khối lượng quy đổi và số con chào bán.
    Nhập giá lần đầu thì khối lượng mỗi con tự lấy khối lượng trung bình dự kiến của Lô. */
 import type { OfferRequest, SpecResponse } from '../../shared/api/api.gen'
-import { MoneyInput, NumberInput, OpEmpty, QueryView, useGet } from '../../shared/ui/console'
+import { MoneyInput, NumberInput, OpEmpty, QueryView, formatVnd, useGet } from '../../shared/ui/console'
+
+const refRange = (s: { refMinPricePerKg?: number | null; refMaxPricePerKg?: number | null }) =>
+  s.refMinPricePerKg && s.refMaxPricePerKg ? `${formatVnd(s.refMinPricePerKg)} – ${formatVnd(s.refMaxPricePerKg)}` : '—'
 
 export interface OfferDraft { pricePerKg: number | null; conversionWeightG: number | null; offeredQuantity: number | null }
 export type OfferDrafts = Record<string, OfferDraft>
@@ -49,6 +52,7 @@ export default function AdminBatchOffersEditor({ crabType, defaultWeightG, value
               <thead>
                 <tr>
                   <th>Quy cách</th>
+                  <th>Tham khảo (/kg)</th>
                   <th>Giá mỗi kg</th>
                   <th>Mỗi con</th>
                   <th>Số con chào bán</th>
@@ -60,6 +64,7 @@ export default function AdminBatchOffersEditor({ crabType, defaultWeightG, value
                   return (
                     <tr key={s.specCode}>
                       <td><b>{s.name}</b></td>
+                      <td><small className="rd-muted rd-num">{refRange(s)}</small></td>
                       <td><MoneyInput sm aria-label={`Giá mỗi kg của ${s.name}`} value={d.pricePerKg} onChange={(v) => patch(s.specCode, { pricePerKg: v })} placeholder="Không chào" /></td>
                       <td><NumberInput sm unit="g" max={5000} aria-label={`Khối lượng mỗi con của ${s.name}`} value={d.conversionWeightG} onChange={(v) => patch(s.specCode, { conversionWeightG: v })} disabled={d.pricePerKg === null} /></td>
                       <td><NumberInput sm unit="con" max={100_000} aria-label={`Số con chào bán của ${s.name}`} value={d.offeredQuantity} onChange={(v) => patch(s.specCode, { offeredQuantity: v })} disabled={d.pricePerKg === null} /></td>

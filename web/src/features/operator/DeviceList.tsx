@@ -119,8 +119,11 @@ export default function DeviceList({ devices, boxCodes, empty = 'Trại chưa c�
                 <span className="op-inline">
                   <OpIcon tone={d.status === 'Active' ? 'ok' : d.status === 'Offline' ? 'danger' : 'mute'} round><Icon size={18} /></OpIcon>
                   <span>
-                    <b>{label('deviceType', d.deviceType)}</b><br />
-                    <small className="rd-muted">{d.deviceCode} · {scopeTypeLabel(d.scopeType)} {d.scope}{d.source === 'Simulated' ? ' · giả lập' : ''}</small>
+                    <span className="op-inline">
+                      <b>{label('deviceType', d.deviceType)}</b>
+                      <OpBadge tone={d.source === 'Real' ? 'info' : 'mute'}>{d.source === 'Real' ? 'Thiết bị thật' : 'Giả lập'}</OpBadge>
+                    </span>
+                    <small className="rd-muted">{d.deviceCode} · {scopeTypeLabel(d.scopeType)} {d.scope}</small>
                   </span>
                 </span>
               )

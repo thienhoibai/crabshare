@@ -114,6 +114,14 @@ public class OperatorReviewTests(OperatorDatabaseFixture fixture) : IClassFixtur
         Assert.Equal(target, value.GetProperty("status").GetString());
         Assert.Equal("Cần bổ sung hồ sơ", value.GetProperty("reason").GetString());
         Assert.Equal(source, JsonDocument.Parse(audit.OldValue!).RootElement.GetProperty("status").GetString());
+        if (action == "reject")
+        {
+            var meRejected = await owner.GetFromJsonAsync<JsonElement>("/api/operators/me");
+            Assert.Equal("Cần bổ sung hồ sơ", meRejected.GetProperty("rejectionReason").GetString());
+            var adminRejected = await admin.GetFromJsonAsync<JsonElement>("/api/admin/operators?status=Rejected&page=1&pageSize=100");
+            var rejectedRow = adminRejected.GetProperty("items").EnumerateArray().Single(x => x.GetProperty("operatorId").GetInt64() == id);
+            Assert.Equal("Cần bổ sung hồ sơ", rejectedRow.GetProperty("rejectionReason").GetString());
+        }
     }
 
     [Theory]

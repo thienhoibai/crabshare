@@ -234,4 +234,21 @@ public class BoxesTests(OperatorDatabaseFixture fixture, Xunit.Abstractions.ITes
         await db.OperatorMembers.Where(m => m.UserId == userId).ExecuteDeleteAsync();
         Assert.Equal(HttpStatusCode.Forbidden, (await client.GetAsync("/api/boxes")).StatusCode);
     }
+
+    [Fact]
+    public async Task Range_assigns_rack_tier_and_column_for_two_racks_of_twenty_boxes()
+    {
+        using var client = await Owner(40);
+        Assert.Equal(HttpStatusCode.Created, (await client.PostAsJsonAsync("/api/boxes/range", new { from = 1, to = 20, width = 4, rackNo = 1, columnsPerTier = 10 })).StatusCode);
+        Assert.Equal(HttpStatusCode.Created, (await client.PostAsJsonAsync("/api/boxes/range", new { from = 21, to = 40, width = 4, rackNo = 2, columnsPerTier = 10 })).StatusCode);
+        var page = await client.GetFromJsonAsync<JsonElement>("/api/boxes?pageSize=100");
+        Assert.Equal(40, page.GetProperty("total").GetInt32());
+        var items = page.GetProperty("items").EnumerateArray().ToList();
+        Assert.Equal(1, items[0].GetProperty("rackNo").GetInt32());
+        Assert.Equal(1, items[0].GetProperty("tierNo").GetInt32());
+        Assert.Equal(1, items[0].GetProperty("columnNo").GetInt32());
+        Assert.Equal(2, items[39].GetProperty("rackNo").GetInt32());
+        Assert.Equal(2, items[39].GetProperty("tierNo").GetInt32());
+        Assert.Equal(10, items[39].GetProperty("columnNo").GetInt32());
+    }
 }

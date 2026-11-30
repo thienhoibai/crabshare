@@ -78,13 +78,19 @@ export function BatchOffersPanel({ batch: b }: { batch: BatchResponse }) {
         empty="Lô chưa có chào giá nào"
         columns={[
           { key: 'spec', header: 'Quy cách', cell: (o) => <b>{o.specName}</b> },
+          {
+            key: 'ref', header: 'Tham khảo lúc đặt (/kg)',
+            cell: (o) => o.refMinPricePerKg && o.refMaxPricePerKg
+              ? <small className="rd-muted rd-num">{formatVnd(o.refMinPricePerKg)} – {formatVnd(o.refMaxPricePerKg)}</small>
+              : '—',
+          },
           { key: 'price', header: 'Giá mỗi kg', num: true, cell: (o) => <Money value={o.pricePerKg} /> },
           { key: 'weight', header: 'Mỗi con', num: true, cell: (o) => `${o.conversionWeightG} g` },
           { key: 'qty', header: 'Chào bán', num: true, cell: (o) => `${o.offeredQuantity} con` },
         ]}
         foot={b.offers.length > 1 ? (
           <tr>
-            <td colSpan={3}>Tổng</td>
+            <td colSpan={4}>Tổng</td>
             <td className="is-num"><b>{b.offers.reduce((n, o) => n + o.offeredQuantity, 0)} con</b></td>
           </tr>
         ) : undefined}
