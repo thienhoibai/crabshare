@@ -1,5 +1,5 @@
 import { useState, type ReactNode } from 'react'
-import { Link } from 'react-router'
+import { useNavigate } from 'react-router'
 import type { KycStatusResponse, PartyDocumentResponse, PartyResponse, UpdatePartyRequest } from '../../shared/api/api.gen'
 import { homePathFor, useAuthStore } from '../../shared/auth/authStore'
 import { PartyDocuments } from '../../shared/party/PartyDocuments'
@@ -17,6 +17,7 @@ function FieldHelp({ title, children }: { title: string; children: ReactNode }) 
 }
 
 function Steps({ party }: { party: PartyResponse }) {
+  const navigate = useNavigate()
   const user = useAuthStore((s) => s.user)!
   const [step, setStep] = useState(0)
   const [name, setName] = useState(party.legalName)
@@ -40,7 +41,7 @@ function Steps({ party }: { party: PartyResponse }) {
         useAuthStore.setState(({ user: current }) => current?.userId === user.userId
           ? { user: { ...current, customerProfileRequired: false } }
           : {})
-        setStep(next)
+        navigate(homePathFor(user), { replace: true })
       },
     })
   }
@@ -92,7 +93,6 @@ function Steps({ party }: { party: PartyResponse }) {
           {i === 2 && <OpBtn disabled={save.isPending} onClick={() => persist(3)}>Hoàn tất</OpBtn>}
         </div>
       </>}
-      {step === 3 && i === 2 && <Link to={homePathFor(user)}>Vào trang chính</Link>}
     </section>
     {i === 1 && step === i && <PartyVerificationGuide type={type} investor={investorKyc} />}
   </li>)}</ol>
