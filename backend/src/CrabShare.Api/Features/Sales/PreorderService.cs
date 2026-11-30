@@ -336,7 +336,7 @@ public sealed partial class PreorderService(AppDbContext db, ICurrentUser me, Ti
                     "Đơn giao ngoài bán kính đã chốt điều kiện và phụ phí theo từng đợt nên không tự chia lại đợt được.");
             if (order.Status is not (PreorderStatus.PendingDeposit or PreorderStatus.Deposited or PreorderStatus.Confirmed) ||
                 (order.Status == PreorderStatus.PendingDeposit && order.HoldExpiresAt <= now) ||
-                batch.Status is "Selling" or "Settlement" or "Closed")
+                batch.Status is "Selling" or "ClosingNoStock" or "Settlement" or "Closed")
                 throw new BusinessRuleException("preorder.tranche_locked", "Chỉ chia đợt khi đặt hoặc trước khi Lô chuyển Selling (BR-234).");
             if (await db.DeliveryTranches.AnyAsync(t => t.OrderId == order.OrderId && t.Status != "Planned", ct))
                 throw new BusinessRuleException("preorder.tranche_locked", "Đã có đợt giao được phân bổ hoặc xuất hàng.");
@@ -400,6 +400,8 @@ public sealed partial class PreorderService(AppDbContext db, ICurrentUser me, Ti
                     order.CancelRequestedAt = now;
                     break;
                 case PreorderStatus.Confirmed:
+                    if (await db.Batches.AnyAsync(b => b.BatchId == order.BatchId && b.Status == "ClosingNoStock", ct))
+                        throw new BusinessRuleException("preorder.farm_shortage", "Lô hết cua để giao. Trại xử lý huỷ đợt và hoàn phần cọc chưa dùng.");
                     // Đã cọc mà Lô đã mở: mất cọc, cọc thành doanh thu của Lô (BR-096).
                     order.Status = PreorderStatus.Forfeited;
                     order.CancelRequestedAt = order.ForfeitedAt = now;

@@ -4,6 +4,7 @@ import { OpFlow, type FlowStep } from '../ui/console'
 
 const SETTLEMENT_STAGES = new Set([
   'Selling',
+  'ClosingNoStock',
   'Liquidating',
   'AwaitingSettlement',
   'Settling',
@@ -35,7 +36,7 @@ export function BatchLifecycleFlow({
     { key: 'sourcing', title: 'Mua cua nguồn & kiểm đầu vào', matches: ['Sourcing'] },
     ...(hasHolding ? [{ key: 'holding', title: 'Lưu nuôi tại trại', matches: ['InProduction'] }] : []),
     { key: 'harvest', title: hasHolding ? 'Thu hoạch & phân hạng' : 'Đo & phân hạng', matches: ['Harvesting'] },
-    { key: 'selling', title: 'Giao đơn & bán hàng', matches: ['Selling', 'Liquidating'] },
+    { key: 'selling', title: status === 'ClosingNoStock' ? 'Xử lý đợt giao thiếu cua' : 'Giao đơn & bán hàng', matches: ['Selling', 'ClosingNoStock', 'Liquidating'] },
     { key: 'settlement', title: 'Chốt sổ & quyết toán', matches: ['AwaitingSettlement', 'Settling', 'Settlement', 'Closed'] },
   ]
 

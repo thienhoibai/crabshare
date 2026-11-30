@@ -268,7 +268,6 @@ test('minimum lấy cả trang sau nhưng thẻ nhận vốn vẫn tối đa ba'
   await expect(page.locator('#gop-von')).toContainText(vnd(500_000))
   await expect(page.getByTestId('landing-funding-card')).toHaveCount(3)
   expect(api.sent('GET', '/api/batches').map((call) => call.query.page)).toEqual(['1', '2'])
-  await page.locator('#hoi-dap').getByRole('button', { name: 'Cẩm nang đầu tư' }).click()
   await page.locator('#hoi-dap').getByRole('region', { name: 'Cẩm nang đầu tư' }).locator('summary').first().click()
   await expect(page.locator('#hoi-dap')).toContainText(vnd(500_000))
 })
@@ -398,17 +397,17 @@ test('điện thoại mở mô hình 3D ở trang riêng thay vì nhúng khung n
 })
 })
 
-test('cẩm nang chỉ là hai nút; bấm mới mở câu hỏi, ghi rõ trợ lý AI chưa có', async ({ page }) => {
-  await page.goto('/')
+test('cẩm nang đầu tư mở sẵn và vẫn có thể thu gọn hoặc đổi cẩm nang', async ({ page }) => {
+  await page.goto('/#hoi-dap')
   const books = page.locator('#hoi-dap')
   const farming = books.getByRole('button', { name: 'Cẩm nang nuôi cua' }), investing = books.getByRole('button', { name: 'Cẩm nang đầu tư' })
   await expect(books.getByRole('button')).toHaveCount(2)
-  await expect(books.locator('summary').filter({ visible: true })).toHaveCount(0)
-  await investing.click()
   await expect(investing).toHaveAttribute('aria-expanded', 'true')
   const panel = books.getByRole('region', { name: 'Cẩm nang đầu tư' })
   await expect(panel.locator('summary')).toHaveText(['Góp tối thiểu bao nhiêu?', 'Lô bị lỗ thì sao?'])
   await expect(panel).toContainText('Trợ lý AI cho cẩm nang này đang được làm.')
+  await investing.click()
+  await expect(panel).toBeHidden()
   await farming.click()
   await expect(investing).toHaveAttribute('aria-expanded', 'false')
   await expect(books.getByRole('region', { name: 'Cẩm nang nuôi cua' }).locator('summary')).toHaveCount(2)
@@ -466,7 +465,9 @@ test('bốn câu hỏi trong hai cẩm nang mở được bằng bàn phím', as
   await expect(page.locator('#hoi-dap summary')).toHaveCount(4)
   for (const name of ['Cẩm nang nuôi cua', 'Cẩm nang đầu tư']) {
     const button = page.locator('#hoi-dap').getByRole('button', { name })
-    await button.focus(); await page.keyboard.press('Enter')
+    if ((await button.getAttribute('aria-expanded')) !== 'true') {
+      await button.focus(); await page.keyboard.press('Enter')
+    }
     await expect(button).toHaveAttribute('aria-expanded', 'true')
     for (const summary of await page.locator('#hoi-dap').getByRole('region', { name }).locator('summary').all()) {
       await summary.focus(); await page.keyboard.press('Enter')

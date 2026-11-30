@@ -79,10 +79,12 @@ export default function OrderDetailPage() {
   const todo = shipments.filter((s) => ['accept', 'pay'].includes(shipmentStage(s)))
   const others = shipments.filter((s) => !todo.includes(s))
   const credit = d ? Math.max(0, d.depositAmount - d.depositApplied) : 0
+  const refundPending = d?.refundPending ?? 0
+  const refundPaid = d?.refundPaid ?? 0
   const specName = (code: string) => o.lines.find((l) => l.specCode === code)?.specName ?? code
   const minDate = batch.data?.expectedReceiptDate ?? null
   const splitLines: SplitLine[] = o.lines.map((l) => ({ specCode: l.specCode, specName: l.specName, mode: l.mode, qty: (l.mode === 'ByKg' ? l.qtyKg : l.qtyCrabs) ?? 0 }))
-  const canSplit = CANCELLABLE.includes(o.status) && !o.outsideRadius && o.tranches.every((t) => t.status === 'Planned')
+  const canSplit = !d?.batchHasNoStock && CANCELLABLE.includes(o.status) && !o.outsideRadius && o.tranches.every((t) => t.status === 'Planned')
   const consequence = cancelConsequence(o)
   const splitError = split ? splitProblem(splitLines, split, minDate) : null
   const traceUrl = d?.traceCode ? `${window.location.origin}/truy-xuat/${encodeURIComponent(d.traceCode)}` : null
@@ -100,6 +102,8 @@ export default function OrderDetailPage() {
     { label: 'Số lượng', value: `${o.convertedCrabs} con` },
     { label: 'Giá trị ước tính', value: formatVnd(o.estimatedValue) },
     { label: `Tiền cọc ${o.depositRatePct}%`, value: formatVnd(o.depositAmount) },
+    ...(refundPending > 0 ? [{ label: 'Tiền chờ hoàn', value: formatVnd(refundPending) }] : []),
+    ...(refundPaid > 0 ? [{ label: 'Tiền đã hoàn', value: formatVnd(refundPaid) }] : []),
     ...(o.status === 'PendingDeposit' ? [{ label: 'Giữ đơn tới', value: formatDateTime(o.holdExpiresAt), tone: 'warn' as const }]
       : d && ['Deposited', 'Confirmed', 'Delivering', 'Delivered', 'Completed'].includes(o.status) ? [{ label: 'Cọc chưa dùng', value: formatVnd(credit) }] : []),
   ]
@@ -115,13 +119,17 @@ export default function OrderDetailPage() {
         crumb={<OpBack href="/khach"><ArrowLeft size={16} /> Đơn của tôi</OpBack>}
         eyebrow={`Lô ${o.batchCode}${batch.data?.title ? ` · ${batch.data.title}` : ''}`}
         title={`Đơn ${o.orderNo}`}
-        action={depositHoldExpired(o) ? <OpBadge>Hết hạn đặt cọc</OpBadge> : <StatusBadge kind="order" value={o.status} />}
+        action={o.status === 'Refunded' && d?.refundPending ? <OpBadge tone="warn">Chờ hoàn tiền</OpBadge> :
+          depositHoldExpired(o) ? <OpBadge>Hết hạn đặt cọc</OpBadge> : <StatusBadge kind="order" value={o.status} />}
       />
 
       {o.status === 'Forfeited' ? <OpNote tone="danger">Đơn đã mất cọc.{o.cancelReason ? ` ${o.cancelReason}` : ''}</OpNote>
         : o.status === 'CancelRequested' ? <OpNote tone="info">Đã xin huỷ. Tiền cọc được giữ tới khi Lô đóng gọi vốn.</OpNote>
           : o.cancelReason ? <OpNote>Lý do đóng đơn: {o.cancelReason}</OpNote> : null}
 
+      {d?.batchHasNoStock && (o.status === 'Confirmed' || o.status === 'Delivering') && (
+        <OpNote tone="info">Trại hết cua để giao. Khi trại xử lý xong các đợt, phần cọc chưa dùng sẽ được hoàn lại.</OpNote>
+      )}
       {o.outsideRadius && (
         <OpNote tone="info">
           <b>Đơn giao ngoài bán kính ({o.deliveryDistanceKm !== null ? fmtKm(o.deliveryDistanceKm) : ''}):</b>{' '}
@@ -132,7 +140,7 @@ export default function OrderDetailPage() {
 
       <div className="op-split">
         <div>
-          {o.status === 'PendingDeposit' && o.deposit && (
+          {o.status === 'PendingDeposit' && o.deposit && !d?.batchHasNoStock && (
             <div id="coc" style={{ scrollMarginTop: 90 }}>
               <OpPanel accent title="Chuyển cọc để giữ đơn">
                 <PayBox start={{ ...o.deposit, accountNo: o.deposit.batchAccountNo, batchCode: o.batchCode }} />
@@ -206,7 +214,7 @@ export default function OrderDetailPage() {
             </a>
           )}
           <a className="op-link" href={`/khach/lo/${encodeURIComponent(o.batchCode)}`}>Xem Lô {o.batchCode}</a>
-          {CANCELLABLE.includes(o.status) && <OpBtn variant="ghost" sm onClick={() => { setReason(''); cancel.reset(); setCancelling(true) }}>Huỷ đơn</OpBtn>}
+          {CANCELLABLE.includes(o.status) && (!d?.batchHasNoStock || o.status === 'PendingDeposit') && <OpBtn variant="ghost" sm onClick={() => { setReason(''); cancel.reset(); setCancelling(true) }}>Huỷ đơn</OpBtn>}
         </OpAside>
       </div>
 

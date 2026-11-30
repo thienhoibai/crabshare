@@ -8,7 +8,7 @@ import { Checkbox, Field, Input, OpBtn, OpConfirm, OpMore, OpTable, StatusBadge,
 import { batchHref, enc, toLocalInput } from './common'
 import './sales.css'
 
-export type TrancheRow = TrancheStatusResponse & { batchCode: string }
+export type TrancheRow = TrancheStatusResponse & { batchCode: string; noStock?: boolean }
 
 const isOpen = (t: TrancheStatusResponse) => t.status === 'Planned' || t.status === 'Allocated'
 
@@ -55,8 +55,8 @@ export function TrancheTable({ rows, showBatch = false, empty = 'Chưa có đợ
             key: 'act', header: '', cell: (t) => (
               <div className="os-cellbtns">
                 {t.shipmentNo && <a className="rd-btn rd-btn--ghost rd-btn--sm" href={`/operator/deliveries/${enc(t.shipmentNo)}`}><Truck size={15} /> Mở chuyến</a>}
-                {needsShipment(t) && <OpBtn sm variant="ink" onClick={() => setShip(t)}><Truck size={15} /> Lập chuyến</OpBtn>}
-                {isOpen(t) && <OpBtn sm variant="ghost" onClick={() => setCancel(t)} aria-label="Huỷ đợt giao" title="Huỷ đợt giao"><Ban size={15} /></OpBtn>}
+                {!t.noStock && needsShipment(t) && <OpBtn sm variant="ink" onClick={() => setShip(t)}><Truck size={15} /> Lập chuyến</OpBtn>}
+                {isOpen(t) && <OpBtn sm variant="ghost" onClick={() => setCancel(t)} aria-label="Huỷ đợt giao" title="Huỷ đợt giao"><Ban size={15} />{t.noStock && ' Huỷ vì thiếu cua'}</OpBtn>}
               </div>
             ),
           },

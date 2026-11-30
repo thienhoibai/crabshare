@@ -21,7 +21,7 @@ public sealed partial class GradingService
         {
             await audit.LockAsync(ct);
             var (d, batch) = await LoadCurrentAsync(decisionNo, ct);
-            await RequireDeciderAsync(d, ct);
+            await RequireFinalDeciderAsync(d, ct);
             if (d.Status is not ("Draft" or "Hold"))
                 throw new BusinessRuleException("grading.not_pending", "Chỉ duyệt quyết định đang chờ (Draft hoặc Hold).");
             var reasons = HoldReasons.Parse(d.HoldReasons);
@@ -86,13 +86,12 @@ public sealed partial class GradingService
         BatchService.Validate(req);
         if (req.LiveStatus == "Alive" && req.FoodSafety == "Pass")
             throw new BusinessRuleException("grading.reject_reason_invalid", "Chỉ loại bỏ cua chết, yếu nặng hoặc không an toàn thực phẩm (BR-156).");
-        var photo = await StorePhotoAsync(req.Photo!, ct);
         string resultNo = decisionNo;
         var selling = await db.InTransactionAsync(async () =>
         {
             await audit.LockAsync(ct);
             var (d, batch) = await LoadCurrentAsync(decisionNo, ct);
-            if (d.Status is "Draft" or "Hold") await RequireDeciderAsync(d, ct);
+            if (d.Status is "Draft" or "Hold") await RequireFinalDeciderAsync(d, ct);
             else if (d.Status == "Approved")
             {
                 await RequireReviserAsync(d, ct);
@@ -103,6 +102,7 @@ public sealed partial class GradingService
             var crab = await db.CrabUnits.SingleAsync(c => c.CrabUnitId == d.CrabUnitId, ct);
             if (crab.InventoryStatus is "Shipped" or "Delivered" or "Sold" or "Destroyed" or "Dead" or "Returned")
                 throw new BusinessRuleException("grading.crab_closed", "Con cua đã ra khỏi tồn.");
+            var photo = await StorePhotoAsync(req.Photo!, ct);
             var now = clock.GetUtcNow();
             var inspection = Inspection(batch, crab, d, "Rejected", null, req.Reason.Trim(), now);
             inspection.Alive = req.LiveStatus != "Dead";
@@ -142,6 +142,7 @@ public sealed partial class GradingService
             await audit.WriteAsync("grade_decision", target.GradeDecisionId, "reject", previous is null ? null : new { previous.DecisionNo, previous.FinalSize, previous.FinalGrade },
                 new { target.Status, target.LiveStatus, target.FoodSafety, target.Reason, photo.Sha256 }, ct);
             resultNo = target.DecisionNo;
+            if (await noStock.TryCloseAsync(batch, now, ct)) return null;
             return await TryStartSellingAsync(batch, now, ct) ? (batch.OperatorId, batch.BatchCode) : ((long OperatorId, string BatchCode)?)null;
         }, ct, IsolationLevel.Serializable);
         if (emailNotifier is not null && selling is { } s)

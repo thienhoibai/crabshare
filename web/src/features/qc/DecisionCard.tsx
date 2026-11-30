@@ -7,6 +7,7 @@ import type { CrabUnitResponse, GradeDecisionResponse, GradeRuleSetResponse, Ses
 import {
   AuthImage, OpBadge, OpFacts, OpKv, OpMore, OpNote, OpPanel, StatusBadge, formatDateTime, label, useGet, type Fact,
 } from '../../shared/ui/console'
+import { GradingSource } from '../../shared/ui/GradingSource'
 import { nearHits, num } from './qc'
 
 const UNIT: Record<string, string> = { cm2: 'cm²', 'g/cm3': 'g/cm³' }
@@ -58,21 +59,27 @@ export function DecisionCard({ decision: d, ruleSet, children, extra }: {
           </figure>
           <figure>
             <AuthImage path={s.hasRedImage ? `${sessionPath}/images/red` : null} alt={`Ảnh soi gạch của ${d.crabCode}`} />
-            <figcaption>Ảnh soi gạch (QC đánh giá)</figcaption>
+            <figcaption>Ảnh soi gạch (QC đánh giá){s.hasRedImage && <GradingSource topic="roe" alignEnd />}</figcaption>
           </figure>
         </div>
       )}
 
       <div className="qc-proposal">
         <span className="rd-eyebrow">Đề xuất</span>
-        {d.proposedSize ? <StatusBadge kind="sizeCode" value={d.proposedSize} /> : <OpBadge tone="warn">Chưa có size</OpBadge>}
-        {d.proposedGrade ? <StatusBadge kind="gradeCode" value={d.proposedGrade} /> : <OpBadge tone="warn">Chưa có hạng</OpBadge>}
+        <span className="op-inline">
+          {d.proposedSize ? <StatusBadge kind="sizeCode" value={d.proposedSize} /> : <OpBadge tone="warn">Chưa có size</OpBadge>}
+          <GradingSource topic="size" />
+        </span>
+        <span className="op-inline">
+          {d.proposedGrade ? <StatusBadge kind="gradeCode" value={d.proposedGrade} /> : <OpBadge tone="warn">Chưa có hạng</OpBadge>}
+          <GradingSource topic="grade" />
+        </span>
         {s && !s.hasWhiteImage && !s.hasRedImage && <OpBadge>Đo tay, không có ảnh</OpBadge>}
       </div>
 
       <OpFacts items={[
         fact('WeightG', 'Khối lượng', d.weightG, 1, 'g'),
-        fact('CIndex', 'Chỉ số C', d.cIndex, 4, 'g/cm³'),
+        { ...fact('CIndex', 'Chỉ số C', d.cIndex, 4, 'g/cm³'), labelExtra: <GradingSource topic="condition" alignEnd /> },
         d.edgeBandMm === null ? fact('CarapaceLengthCm', 'Dài mai', d.carapaceLengthCm, 2, 'cm') : fact('EdgeBandMm', 'Dải mép soi đỏ', d.edgeBandMm, 2, 'mm'),
       ]} />
 

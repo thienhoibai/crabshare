@@ -390,10 +390,13 @@ public sealed class DeliveryService(AppDbContext db, ICurrentUser me, TimeProvid
         var batch = await db.Batches.AsNoTracking().SingleAsync(b => b.BatchId == order.BatchId, ct);
         var invoices = await InvoicesAsync(order.OrderId, seqs, ct);
         var applied = await db.DeliveryAcceptances.Where(a => a.OrderId == order.OrderId && a.Status == "Confirmed").SumAsync(a => (decimal?)a.DepositApplied, ct) ?? 0;
-        _ = batch;
+        var refunds = await db.PaymentInstructions.Where(i => i.OrderId == order.OrderId && i.InstructionType == "Refund")
+            .Select(i => new { i.Amount, i.Status }).ToListAsync(ct);
         return new OrderDeliveriesResponse(order.OrderNo, order.Status, (long)(order.DepositAmount ?? 0), (long)applied, order.TraceCode, list, invoices,
             order.ReturnWindowEndsAt, order.OutsideRadius, order.DeliveryTerms,
-            order.DeliveryFeeTotal is { } dft ? (long)dft : null);
+            order.DeliveryFeeTotal is { } dft ? (long)dft : null, batch.Status == "ClosingNoStock",
+            (long)refunds.Where(i => i.Status != "Succeeded").Sum(i => i.Amount),
+            (long)refunds.Where(i => i.Status == "Succeeded").Sum(i => i.Amount));
     }
 
     public async Task<IReadOnlyList<AllocationResponse>> AllocationsAsync(string batchCode, CancellationToken ct)

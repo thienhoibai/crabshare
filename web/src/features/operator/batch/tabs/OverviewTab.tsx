@@ -29,6 +29,7 @@ function nextStep(b: BatchResponse): Next {
     case 'Harvesting': return { title: 'Đo và phân hạng từng con', stage: 4, links: [{ tab: 'thu-hoach', text: 'Thu hoạch' }, { tab: 'giao-hang', text: 'Giao hàng' }] }
     case 'Selling':
     case 'Liquidating': return { title: 'Bán và giao hàng', stage: 4, links: [{ tab: 'giao-hang', text: 'Giao hàng' }, { tab: 'ban-hang', text: 'Bán có hoá đơn' }] }
+    case 'ClosingNoStock': return { title: 'Lô hết cua để giao sau kiểm phẩm', stage: 4, links: [{ tab: 'giao-hang', text: 'Xử lý đợt giao còn mở' }, { tab: 'tien', text: 'Theo dõi hoàn tiền và quyết toán' }] }
     case 'Closed': return { title: 'Lô đã đóng', stage: 5, links: [{ tab: 'tien', text: 'Quyết toán' }] }
     case 'Cancelled': return { title: 'Lô đã huỷ', stage: 0, links: [] }
     case 'Rejected': return { title: 'Lô bị Admin từ chối', stage: 0, links: [] }

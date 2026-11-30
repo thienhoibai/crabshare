@@ -7,7 +7,7 @@ export const isFunding = (b: Pick<ExploreBatchResponse, 'status' | 'batchMode'>)
 
 /** Lô có bảng chào giá và còn trong hạn đặt trước. */
 export const takesPreorders = (b: Pick<ExploreBatchResponse, 'offers' | 'preorderDeadline' | 'status'>) =>
-  b.offers.length > 0 && !['Closed', 'Cancelled', 'Settlement', 'Settling', 'AwaitingSettlement', 'Liquidating'].includes(b.status) &&
+  b.offers.length > 0 && !['Closed', 'Cancelled', 'Settlement', 'Settling', 'AwaitingSettlement', 'Liquidating', 'ClosingNoStock'].includes(b.status) &&
   (!b.preorderDeadline || Date.parse(b.preorderDeadline) > Date.now())
 
 /** Lô P đang gom vốn nhưng chưa có con cua nào được cấp vốn xác nhận để mở suất đặt cọc (BR-055). */

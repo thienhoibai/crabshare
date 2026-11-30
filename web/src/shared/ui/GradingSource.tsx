@@ -1,0 +1,76 @@
+import { useId, useState } from 'react'
+import './grading-source.css'
+
+const standard = 'https://file2.foodmate.net/wenku2024/TSCFA0014-2024.pdf'
+const code = 'https://github.com/thienhoibai/crabshare/blob/5e97bbc48c069a96caf591ef8d1e9d3d819ccd1a'
+const rules = code + '/database/migrations/V023__grading_standard_decisions.sql'
+const grading = code + '/backend/src/CrabShare.Api/Features/Grading/GradeEngine.cs'
+
+const topics = {
+  size: {
+    name: 'Phân cỡ',
+    description: 'Cỡ M, L hoặc XL dựa vào khối lượng và loại cua. Mỗi loại có ngưỡng riêng theo bộ quy tắc của lô.',
+    links: [
+      ['T/SCFA 0014-2024 · Bảng 1', standard + '#page=4'],
+      ['Ngưỡng cỡ trong CrabShare', rules + '#L241-L253'],
+    ],
+  },
+  condition: {
+    name: 'Chỉ số C',
+    description: 'C = khối lượng (g) ÷ chiều dài mai (cm)³. Đây là chỉ số độ đầy theo hình thái dùng để đề xuất hạng.',
+    links: [
+      ['T/SCFA 0014-2024 · Mục 7.5.3', standard + '#page=6'],
+      ['Ngưỡng C trong CrabShare', rules + '#L254-L260'],
+    ],
+  },
+  grade: {
+    name: 'Hạng cua',
+    description: 'Hệ thống đề xuất hạng theo số đo và bộ quy tắc của lô. QC kiểm cảm quan và duyệt hạng cuối.',
+    links: [
+      ['T/SCFA 0014-2024 · Yêu cầu phân hạng', standard + '#page=4'],
+      ['Quy trình phân hạng CrabShare', code + '/backend/src/CrabShare.Api/Features/Grading/README.md'],
+    ],
+  },
+  roe: {
+    name: 'Đánh giá gạch',
+    description: 'QC dùng ảnh soi và kiểm cảm quan. Hai nghiên cứu tham chiếu đánh giá độ thành thục buồng trứng. Ba mức gạch là quy tắc của CrabShare.',
+    links: [
+      ['Huang và cộng sự · Fishes 2026', 'https://www.mdpi.com/2410-3888/11/7/388'],
+      ['Huang và cộng sự · Animals 2026', 'https://www.mdpi.com/2076-2615/16/22/3674'],
+      ['T/SCFA 0014-2024 · Bảng 3 về soi gạch', standard + '#page=4'],
+      ['Quy tắc đánh giá gạch trong CrabShare', grading + '#L32-L62'],
+    ],
+  },
+}
+
+export function GradingSource({ topic, alignEnd = false }: { topic: keyof typeof topics; alignEnd?: boolean }) {
+  const { name, description, links } = topics[topic]
+  const id = useId()
+  const [open, setOpen] = useState(false)
+  const [pinned, setPinned] = useState(false)
+  const close = () => { setPinned(false); setOpen(false) }
+
+  return <span className={`grading-source${alignEnd ? ' grading-source--end' : ''}`}
+    onPointerEnter={event => { if (event.pointerType === 'mouse') setOpen(true) }}
+    onPointerLeave={event => {
+      if (!pinned && !event.currentTarget.contains(document.activeElement)) setOpen(false)
+    }}
+    onBlur={event => { if (!event.currentTarget.contains(event.relatedTarget)) close() }}
+    onKeyDown={event => {
+      if (event.key === 'Escape' && open) {
+        event.stopPropagation()
+        event.currentTarget.querySelector('button')?.focus()
+        close()
+      }
+    }}>
+    <button type="button" aria-label={`Nguồn · ${name}`} aria-expanded={open} aria-controls={id}
+      onFocus={() => setOpen(true)}
+      onClick={() => { if (pinned) close(); else { setOpen(true); setPinned(true) } }}>?</button>
+    <span id={id} className="grading-source__panel" hidden={!open}>
+      <span className="grading-source__body">
+        <span>{description}</span>
+        {links.map(([label, href]) => <a key={href} href={href} target="_blank" rel="noopener noreferrer">{label}</a>)}
+      </span>
+    </span>
+  </span>
+}

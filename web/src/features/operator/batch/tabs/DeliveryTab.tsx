@@ -10,7 +10,8 @@ import type { BatchTabProps } from '../types'
 
 const MAX_ROWS = 200
 
-export default function DeliveryTab({ code }: BatchTabProps) {
+export default function DeliveryTab({ code, batch }: BatchTabProps) {
+  const noStock = batch.status === 'ClosingNoStock'
   const base = `/api/batches/${enc(code)}`
   const preorders = useGet<PagedResultOfPreorderResponse>('/api/operators/me/preorders', { batchCode: code, pageSize: 100 })
   const tranches = useGet<TrancheStatusResponse[]>(`${base}/delivery-tranches`)
@@ -25,22 +26,24 @@ export default function DeliveryTab({ code }: BatchTabProps) {
   return (
     <QueryView query={tranches}>
       {(list) => {
-        const rows = list.map((t) => ({ ...t, batchCode: code }))
-        const todo = rows.filter(needsShipment)
-        const running = rows.filter(inTransit)
-        const rest = rows.filter((t) => !needsShipment(t) && !inTransit(t))
+        const rows = list.map((t) => ({ ...t, batchCode: code, noStock }))
+        const todo = rows.filter((t) => noStock ? t.status === 'Planned' || t.status === 'Allocated' : needsShipment(t))
+        const running = rows.filter((t) => inTransit(t) && !todo.includes(t))
+        const rest = rows.filter((t) => !todo.includes(t) && !inTransit(t))
         if (rows.length === 0 && orders.length === 0 && !preorders.isPending) return <OpEmpty title="Lô chưa có đơn đặt trước nào" />
         return (
           <>
             <OpFacts items={[
-              { label: 'Cần lập chuyến', value: todo.length, tone: todo.length ? 'warn' : undefined },
+              { label: noStock ? 'Đợt cần huỷ vì thiếu cua' : 'Cần lập chuyến', value: todo.length, tone: todo.length ? 'warn' : undefined },
               { label: 'Chuyến đang chạy', value: running.length, tone: running.length ? 'info' : undefined },
               { label: 'Đợt đã xong', value: rest.length },
               { label: 'Đơn đặt trước', value: preorders.data?.total ?? orders.length },
             ]} />
 
             {todo.length > 0 && (
-              <OpPanel accent title="Cần lập chuyến giao" subtitle="Lập chuyến thì dòng còn thiếu được bù từ cua đã duyệt hạng còn trong tồn.">
+              <OpPanel accent title={noStock ? 'Đợt cần huỷ vì thiếu cua' : 'Cần lập chuyến giao'} subtitle={noStock
+                ? 'Huỷ từng đợt chưa xuất. Khi đợt cuối cùng của đơn được xử lý, hệ thống lập lệnh hoàn phần cọc chưa dùng.'
+                : 'Lập chuyến thì dòng còn thiếu được bù từ cua đã duyệt hạng còn trong tồn.'}>
                 <TrancheTable rows={todo} />
               </OpPanel>
             )}

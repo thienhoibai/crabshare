@@ -24,11 +24,10 @@ export const hoursAgo = (hours: number) => daysFromNow(-hours / 24)
  */
 export const noDevReload = (page: Page) => page.routeWebSocket(() => true, () => {})
 
-const exactly = (text: string) => new RegExp(`^${text.replace(/[.*+?^${}()|[\]\\]/g, '\\$&')}$`)
 
 /** Giá trị đứng sau một nhãn trong ô số liệu (OpFacts) hoặc bảng thông tin (OpKv): <dt>nhãn</dt><dd>giá trị</dd>. */
 export const valueOf = (scope: Locator, label: string) =>
-  scope.getByRole('term').filter({ hasText: exactly(label) }).locator('xpath=following-sibling::dd[1]')
+  scope.getByText(label, { exact: true }).locator('xpath=ancestor-or-self::dt[1]/following-sibling::dd[1]')
 
 /** Bấm một lựa chọn trong nhóm thẻ chọn (RadioCards): ô radio thật bị ẩn nên bấm vào chữ của thẻ như người dùng. */
 export const pick = (scope: Locator, group: string, option: string) =>
@@ -155,6 +154,7 @@ export const standards: GradingStandardResponse[] = [{
 
 /** Một quyết định phân hạng; mặc định là đề xuất XL, Đặc cấp của Lô cua thịt, chưa ai duyệt. */
 export const decision = (over: Pick<GradeDecisionResponse, 'decisionNo' | 'crabCode' | 'sessionNo'> & Partial<GradeDecisionResponse>): GradeDecisionResponse => ({
+  crabUnitId: 100,
   batchCode: batchGrading.batchCode, ruleSetVersion: 1, versionNo: 1, status: 'Draft', isCurrent: true,
   weightG: 372.4, carapaceLengthCm: 8.2, cIndex: 0.6754, edgeBandMm: null,
   proposedSize: 'XL', proposedCLevel: 'SPECIAL', proposedSensory: null, proposedGrade: 'SPECIAL', holdReasons: [],
@@ -224,13 +224,14 @@ export const summary: BatchGradingSummary = {
 
 /** Hai con cua gạch của Lô A bị người kiểm khác giữ lại; con đầu tôi chưa xác nhận giữ, con sau tôi đã xác nhận. */
 export const heldA = decision({
+  crabUnitId: taskSecondA.targetId,
   decisionNo: 'GD2J5W0X7ZFJ', crabCode: 'CU5W0X7Z', sessionNo: 'MS2J5W0X7ZFJ', batchCode: batchSecond.batchCode, status: 'Hold', holdReasons: ['QcHold'],
   weightG: 362, carapaceLengthCm: 8.4, cIndex: null, edgeBandMm: 1.6, proposedCLevel: null, proposedSensory: 'SPECIAL',
   heldBy: OTHER_QC, reason: 'Mai mềm bất thường, cần người thứ hai xem', createdAt: hoursAgo(6),
 })
 export const heldB = decision({
   ...heldA, decisionNo: 'GD3K6X1Y8AGK', crabCode: 'CU6X1Y8A', sessionNo: 'MS3K6X1Y8AGK', weightG: 298, proposedSize: 'L', edgeBandMm: 2.6,
-  proposedSensory: 'G1', proposedGrade: 'G1', reason: 'Nghi gạch chưa đầy', secondQcId: ME, secondConfirmedAt: hoursAgo(1), createdAt: hoursAgo(5.5),
+  crabUnitId: taskSecondB.targetId, proposedSensory: 'G1', proposedGrade: 'G1', reason: 'Nghi gạch chưa đầy', secondQcId: ME, secondConfirmedAt: hoursAgo(1), createdAt: hoursAgo(5.5),
 })
 
 export const summarySecond: BatchGradingSummary = {
