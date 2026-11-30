@@ -137,7 +137,7 @@ export default function BatchTermsForm({ batch, part, onPart, onSaved }: {
                 label="Số con"
                 required
                 hint={f.hasHolding && freeBoxes !== null ? `Trại còn ${freeBoxes} hộp trống` : undefined}
-                error={overBoxes ? `Tối đa ${freeBoxes} hộp trống khi có lưu nuôi (BR-026).` : undefined}
+                error={overBoxes ? `Tối đa ${freeBoxes} hộp trống khi có lưu nuôi.` : undefined}
               >
                 <NumberInput unit="con" max={100000} value={f.plannedQuantity} onChange={(v) => set('plannedQuantity', v)} />
               </Field>

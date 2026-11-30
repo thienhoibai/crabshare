@@ -70,7 +70,8 @@ function RangeDialog({ onClose }: { onClose: () => void }) {
       onClose={onClose}
       onConfirm={() => create.mutate({
         from: from ?? 0, to: to ?? 0, width: width ?? 4,
-        rackNo, columnsPerTier: rackNo ? columnsPerTier : null, rowCode: rowCode.trim() || null,
+        ...(rackNo ? { rackNo, ...(columnsPerTier ? { columnsPerTier } : {}) } : {}),
+        ...(rowCode.trim() ? { rowCode: rowCode.trim() } : {}),
       })}
     >
       <div className="op-form__row">

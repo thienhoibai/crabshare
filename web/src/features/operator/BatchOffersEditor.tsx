@@ -40,7 +40,7 @@ export default function BatchOffersEditor({ crabType, value, onChange, expectedW
     <QueryView query={specs}>
       {(rows) => rows.length === 0 ? <OpEmpty title="Loại cua này chưa có quy cách nào" /> : (
         <>
-          <OpNote tone="info">Khoảng giá tham khảo theo mùa vụ từ dữ liệu giá lịch sử (kèm sai số MAPE), chỉ để đối chiếu và lưu vết cùng chào giá; không phải cam kết hay lợi suất kỳ vọng.</OpNote>
+          <OpNote tone="info">Khoảng giá tham khảo theo mùa vụ từ dữ liệu giá lịch sử (kèm sai số MAPE), chỉ để đối chiếu và lưu vết cùng chào giá; không phải cam kết giá bán hay kết quả tài chính.</OpNote>
           <div className="op-tablewrap">
             <table className="op-table">
               <thead>

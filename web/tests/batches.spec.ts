@@ -11,6 +11,8 @@ const SPEC_L = 'Cua gạch · Size L · Cấp 1'
 
 test.beforeEach(async ({ page, api }) => {
   mockOperator(api)
+  // Form Lô P kiểm tra số hộp trống của trại: giả lập trại có 1.000 hộp trống để tạo Lô 600 con.
+  api.get('/api/boxes', { items: [], page: 1, pageSize: 1, total: 1000 })
   await noDevReload(page)
   await signIn(page, 'OperatorMember')
 })
