@@ -64,7 +64,7 @@ public static class Br15Scenario
     public sealed record BatchHandle(string Code, long BatchId, Br15Fixture.Farmer Farmer, long BuyerPartyId);
 
     /// <summary>Lô P đã duyệt, đang gọi vốn; tỷ lệ đặt trước tối thiểu có thể hạ về 0 cho test không có đơn.</summary>
-    public static async Task<BatchHandle> FundingBatchAsync(Br15Fixture f, bool zeroPreorderRatio = false, int slots = 0)
+    public static async Task<BatchHandle> FundingBatchAsync(Br15Fixture f, bool zeroPreorderRatio = false, int slots = 250)
     {
         var farmer = await f.CreateFarmerAsync(slots);
         var buyer = await OfftakeBuyerAsync(f);
@@ -175,7 +175,7 @@ public static class Br15Scenario
     /// Lô P đã mở với 200 con được cấp vốn, trại có <paramref name="slots"/> hộp; ghi thẳng <paramref name="count"/> con đã nhận
     /// (bỏ qua bước kiểm đầu vào), và nếu <paramref name="boxed"/> thì xếp mỗi con vào hộp 0001, 0002… và Lô chuyển InProduction.
     /// </summary>
-    public static async Task<CrabSet> CrabsAsync(Br15Fixture f, int count, bool boxed = true, int slots = 20)
+    public static async Task<CrabSet> CrabsAsync(Br15Fixture f, int count, bool boxed = true, int slots = 250)
     {
         var batch = await FundingBatchAsync(f, zeroPreorderRatio: true, slots: slots);
         await ConfirmedContributionAsync(f, batch.BatchId, 200 * CostPerCrab);

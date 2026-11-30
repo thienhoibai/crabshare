@@ -51,6 +51,7 @@ Kiểu dữ liệu ở `api.gen.ts`. `[form]` là multipart/form-data.
 |---|---|---|---|---|---|
 | GET | `/api/admin/operators` | Status, Page, PageSize |  | PagedResultOfAdminOperatorResponse | Liệt kê hồ sơ hộ nuôi |
 | POST | `/api/admin/operators/{id}/approve` |  | ApproveOperatorRequest | AdminOperatorResponse | Phê duyệt hồ sơ hộ nuôi |
+| POST | `/api/admin/operators/{id}/reinstate` |  | OperatorDecisionRequest | AdminOperatorResponse | Khôi phục hộ nuôi đang tạm dừng |
 | POST | `/api/admin/operators/{id}/reject` |  | OperatorDecisionRequest | AdminOperatorResponse | Từ chối hồ sơ hộ nuôi |
 | POST | `/api/admin/operators/{id}/suspend` |  | OperatorDecisionRequest | AdminOperatorResponse | Đình chỉ hộ nuôi |
 
@@ -115,6 +116,7 @@ Kiểu dữ liệu ở `api.gen.ts`. `[form]` là multipart/form-data.
 | GET | `/api/auth/me` |  |  | MeResponse | Thông tin người đang đăng nhập |
 | POST | `/api/auth/google` |  | GoogleLoginRequest | AuthResponse | UC01 — Đăng nhập hoặc đăng ký bằng Google ID Token |
 | POST | `/api/auth/login` |  | LoginRequest | AuthResponse | Đăng nhập, nhận JWT |
+| POST | `/api/auth/refresh` |  |  | AuthResponse | Cấp lại JWT mới theo quyền hiện tại trong CSDL |
 | POST | `/api/auth/register` |  | RegisterRequest | AuthResponse | UC01 — Đăng ký tài khoản khách hàng hoặc nhà đầu tư |
 
 ## BatchProgress
@@ -328,7 +330,7 @@ Kiểu dữ liệu ở `api.gen.ts`. `[form]` là multipart/form-data.
 | POST | `/api/grade-decisions/{decisionNo}/confirm-hold` |  |  | GradeDecisionResponse | Xác nhận kết quả kiểm tra lại đối với cua tạm giữ |
 | POST | `/api/grade-decisions/{decisionNo}/hold` |  | HoldDecisionRequest | GradeDecisionResponse | Giữ lại để kiểm thêm; cần Nhân viên kiểm phẩm thứ hai xác nhận (BR-017) |
 | POST | `/api/grade-decisions/{decisionNo}/reject` |  | { LiveStatus?: string FoodSafety?: string Reason?: string Photo?: IFormFile } [form] | GradeDecisionResponse | Loại bỏ cua chết, yếu nặng hoặc không an toàn, kèm ảnh chụp trong app (BR-156) |
-| POST | `/api/grade-decisions/{decisionNo}/revise` |  | { FinalSize?: string FinalGrade?: string Reason?: string Photo?: IFormFile } [form] | GradeDecisionResponse | Đổi size hoặc hạng cuối: tạo phiên bản quyết định mới kèm ảnh và lý do (BR-157) |
+| POST | `/api/grade-decisions/{decisionNo}/revise` |  | { FinalSize?: string FinalGrade?: string RoeAssessment?: string Reason?: string Photo?: IFormFile } [form] | GradeDecisionResponse | Đổi size hoặc hạng cuối: tạo phiên bản quyết định mới kèm ảnh và lý do (BR-157) |
 | POST | `/api/measurement-sessions/{sessionNo}/process` |  |  | SessionMeasurementsResponse | Chạy lại xử lý lượt đo đã nhận bản tin của trạm mà chưa có số đo |
 | POST | `/api/measurement-sessions/{sessionNo}/values` |  | MeasurementValuesRequest | SessionMeasurementsResponse | Nhập số đo tay: cân tay và thước kẹp (lượt đo Manual) hoặc thước kẹp khi ảnh lỗi, AI không chắc (BR-226) |
 
@@ -419,6 +421,7 @@ Kiểu dữ liệu ở `api.gen.ts`. `[form]` là multipart/form-data.
 |---|---|---|---|---|---|
 | GET | `/api/operators/me/members` |  |  | OperatorMemberResponse[] | Liệt kê thành viên hộ nuôi |
 | GET | `/api/operators/me` |  |  | OperatorResponse | Xem hồ sơ hộ nuôi của tôi |
+| POST | `/api/operators/me/appeal` |  | OperatorDecisionRequest | OperatorResponse | Gửi kháng nghị khi hộ nuôi bị tạm dừng |
 | POST | `/api/operators/me/submit` |  |  | OperatorResponse | UC04 — Gửi hồ sơ hộ nuôi xét duyệt |
 | POST | `/api/operators` |  | OperatorProfileRequest | OperatorResponse | UC04 — Tạo hồ sơ hộ nuôi nháp |
 | PUT | `/api/operators/me` |  | OperatorProfileRequest | OperatorResponse | Cập nhật hồ sơ hộ nuôi |

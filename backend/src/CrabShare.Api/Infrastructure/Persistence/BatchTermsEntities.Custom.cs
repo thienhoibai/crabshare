@@ -74,6 +74,9 @@ public sealed class RemunerationTier : BatchRecord
 public abstract class OfferRecord
 {
     [Key, Column("offer_record_id")] public long OfferRecordId { get; set; }
+    [Column("ref_min_price_per_kg"), Precision(18, 0)] public decimal? RefMinPricePerKg { get; set; }
+    [Column("ref_max_price_per_kg"), Precision(18, 0)] public decimal? RefMaxPricePerKg { get; set; }
+    [Column("ref_mape_pct"), Precision(5, 2)] public decimal? RefMapePct { get; set; }
 }
 
 public sealed class ProductSpecification : OfferRecord

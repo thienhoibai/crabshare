@@ -115,6 +115,12 @@ export default function OverviewTab({ code, batch: b }: BatchTabProps) {
                 rowKey={(o) => o.offerId}
                 columns={[
                   { key: 'spec', header: 'Quy cách', cell: (o) => <b>{o.specName}</b> },
+                  {
+                    key: 'ref', header: 'Tham khảo lúc đặt (/kg)',
+                    cell: (o) => o.refMinPricePerKg && o.refMaxPricePerKg
+                      ? <small className="rd-muted rd-num">{formatVnd(o.refMinPricePerKg)} – {formatVnd(o.refMaxPricePerKg)}</small>
+                      : '—',
+                  },
                   { key: 'price', header: 'Giá mỗi kg', num: true, cell: (o) => <Money value={o.pricePerKg} /> },
                   { key: 'weight', header: 'Mỗi con', num: true, cell: (o) => `${o.conversionWeightG} g` },
                   { key: 'qty', header: 'Chào bán', num: true, cell: (o) => `${o.offeredQuantity} con` },

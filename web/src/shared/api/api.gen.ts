@@ -137,6 +137,7 @@ export interface AdminOperatorResponse {
   suspensionReason?: string | null
   appealReason?: string | null
   appealedAt?: string | null
+  rejectionReason?: string | null
 }
 
 export interface AdminSettlementSummary {
@@ -420,6 +421,9 @@ export interface BoxRangeRequest {
   from?: number
   to?: number
   width?: number
+  rowCode?: string | null
+  rackNo?: number | null
+  columnsPerTier?: number | null
 }
 
 export interface BoxRequest {
@@ -1333,6 +1337,9 @@ export interface OfferResponse {
   pricePerKg: number
   conversionWeightG: number
   offeredQuantity: number
+  refMinPricePerKg?: number | null
+  refMaxPricePerKg?: number | null
+  refMapePct?: number | null
 }
 
 export interface OpenSessionRequest {
@@ -1425,6 +1432,7 @@ export interface OperatorResponse {
   suspensionReason?: string | null
   appealReason?: string | null
   appealedAt?: string | null
+  rejectionReason?: string | null
 }
 
 export interface OrderDeliveriesResponse {
@@ -2421,6 +2429,9 @@ export interface SpecResponse {
   gradeCode: string
   liveCondition: string
   name: string
+  refMinPricePerKg?: number | null
+  refMaxPricePerKg?: number | null
+  refMapePct?: number | null
 }
 
 export interface SplitTranchesRequest {

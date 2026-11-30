@@ -18,7 +18,7 @@ public sealed class SourcingHoldingTests(Br15Fixture f) : IClassFixture<Br15Fixt
     /// <summary>Lô P đã mở với 200 con được cấp vốn, trại có 20 hộp, một nhà cung cấp đã xác minh, pool có ít nhất một QC.</summary>
     private async Task<(Opened Opened, long SupplierId)> OpenBatchAsync()
     {
-        var batch = await Br15Scenario.FundingBatchAsync(f, zeroPreorderRatio: true, slots: 20);
+        var batch = await Br15Scenario.FundingBatchAsync(f, zeroPreorderRatio: true, slots: 250);
         await Br15Scenario.ConfirmedContributionAsync(f, batch.BatchId, 200 * Br15Scenario.CostPerCrab);
         Assert.Equal("CapitalClosed", await Br15Scenario.CloseFundingAsync(f, batch.BatchId));
         await f.CreateUserAsync("Nhân viên kiểm phẩm", Roles.QcInspector);
