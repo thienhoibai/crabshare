@@ -70,23 +70,54 @@ public static class DependencyInjection
         services.Configure<CrabDetectionOptions>(config.GetSection(CrabDetectionOptions.Section));
         services.AddSingleton<ICrabDetector>(sp =>
         {
-            var opts = sp.GetRequiredService<IOptions<CrabDetectionOptions>>();
-            var path = opts.Value.ModelPath?.Trim();
-            if (string.IsNullOrEmpty(path)) return new NoopCrabDetector();
+            var opts = sp.GetRequiredService<IOptions<CrabDetectionOptions>>().Value;
+            if (!opts.Enabled) return new NoopCrabDetector();
 
             var env = sp.GetRequiredService<IHostEnvironment>();
-            var resolved = Path.IsPathRooted(path) ? path : Path.Combine(env.ContentRootPath, path);
-            if (!File.Exists(resolved))
-            {
-                var fallback = Path.Combine(AppContext.BaseDirectory, path);
-                if (File.Exists(fallback)) resolved = fallback;
-            }
-            if (File.Exists(resolved))
-                return new OnnxCrabDetector(resolved, opts, sp.GetRequiredService<ILogger<OnnxCrabDetector>>());
+            var loggerFactory = sp.GetRequiredService<ILoggerFactory>();
+            var specs = opts.Models.Count > 0
+                ? opts.Models
+                : !string.IsNullOrWhiteSpace(opts.ModelPath)
+                    ? [new CrabDetectionModelOptions { ModelPath = opts.ModelPath, ModelVersion = opts.ModelVersion, ConfidenceThreshold = opts.ConfidenceThreshold }]
+                    : [];
 
-            sp.GetRequiredService<ILoggerFactory>().CreateLogger("CrabShare.Detection")
-                .LogWarning("Detection:ModelPath '{ModelPath}' was not found; falling back to NoopCrabDetector.", path);
-            return new NoopCrabDetector();
+            var loaded = new List<(OnnxCrabDetector Detector, float Weight)>();
+            foreach (var spec in specs)
+            {
+                var path = spec.ModelPath?.Trim();
+                if (string.IsNullOrEmpty(path)) continue;
+
+                var resolved = Path.IsPathRooted(path) ? path : Path.Combine(env.ContentRootPath, path);
+                if (!File.Exists(resolved))
+                {
+                    var fallback = Path.Combine(AppContext.BaseDirectory, path);
+                    if (File.Exists(fallback)) resolved = fallback;
+                }
+                if (!File.Exists(resolved))
+                {
+                    loggerFactory.CreateLogger("CrabShare.Detection")
+                        .LogWarning("Detection model '{ModelPath}' was not found; skipping.", path);
+                    continue;
+                }
+
+                var modelVersion = string.IsNullOrWhiteSpace(spec.ModelVersion)
+                    ? (specs.Count == 1 ? opts.ModelVersion : Path.GetFileNameWithoutExtension(resolved))
+                    : spec.ModelVersion;
+                var threshold = spec.ConfidenceThreshold ?? opts.ConfidenceThreshold;
+                var detector = new OnnxCrabDetector(resolved, threshold, modelVersion, loggerFactory.CreateLogger<OnnxCrabDetector>());
+                loaded.Add((detector, spec.Weight > 0f ? spec.Weight : 1.0f));
+            }
+
+            if (loaded.Count == 0) return new NoopCrabDetector();
+            if (loaded.Count == 1) return loaded[0].Detector;
+
+            var version = string.IsNullOrWhiteSpace(opts.ModelVersion)
+                ? string.Join("+", loaded.Select(m => m.Detector.ModelVersion))
+                : opts.ModelVersion.Trim();
+            if (version.Length > 50) version = version[..50];
+
+            return new EnsembleCrabDetector(loaded, opts.CombineStrategy, opts.ConfidenceThreshold, version,
+                loggerFactory.CreateLogger<EnsembleCrabDetector>());
         });
         services.Configure<EmailOptions>(config.GetSection(EmailOptions.Section));
         services.AddSingleton<IEmailSender, SmtpEmailSender>();

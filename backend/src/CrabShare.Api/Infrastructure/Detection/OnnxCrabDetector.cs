@@ -6,12 +6,23 @@ using SkiaSharp;
 
 namespace CrabShare.Api.Infrastructure.Detection;
 
+public sealed class CrabDetectionModelOptions
+{
+    public string ModelPath { get; set; } = "";
+    public float? ConfidenceThreshold { get; set; }
+    public string ModelVersion { get; set; } = "";
+    public float Weight { get; set; } = 1.0f;
+}
+
 public sealed class CrabDetectionOptions
 {
     public const string Section = "Detection";
+    public bool Enabled { get; set; } = true;
     public string ModelPath { get; set; } = "";
     public float ConfidenceThreshold { get; set; } = 0.45f;
     public string ModelVersion { get; set; } = "crab-detector-v1";
+    public string CombineStrategy { get; set; } = "Average";
+    public List<CrabDetectionModelOptions> Models { get; set; } = [];
 }
 
 /// <summary>
@@ -21,16 +32,22 @@ public sealed class OnnxCrabDetector : ICrabDetector, IDisposable
 {
     private readonly InferenceSession _session;
     private readonly string _inputName;
-    private readonly int _inputHeight;
-    private readonly int _inputWidth;
-    private readonly float _threshold;
-    private readonly string _modelVersion;
+
+    internal int InputHeight { get; }
+    internal int InputWidth { get; }
+    internal float Threshold { get; }
+    internal string ModelVersion { get; }
 
     public OnnxCrabDetector(string resolvedModelPath, IOptions<CrabDetectionOptions> options, ILogger<OnnxCrabDetector> logger)
+        : this(resolvedModelPath, options.Value.ConfidenceThreshold, options.Value.ModelVersion, logger)
     {
-        var cfg = options.Value;
-        _threshold = Math.Clamp(cfg.ConfidenceThreshold, 0.05f, 0.99f);
-        _modelVersion = string.IsNullOrWhiteSpace(cfg.ModelVersion) ? "crab-detector-v1" : cfg.ModelVersion.Trim();
+    }
+
+    public OnnxCrabDetector(string resolvedModelPath, float confidenceThreshold, string? modelVersion, ILogger<OnnxCrabDetector> logger)
+    {
+        Threshold = Math.Clamp(confidenceThreshold, 0.05f, 0.99f);
+        var trimmedVersion = string.IsNullOrWhiteSpace(modelVersion) ? "crab-detector-v1" : modelVersion.Trim();
+        ModelVersion = trimmedVersion.Length > 50 ? trimmedVersion[..50] : trimmedVersion;
 
         using var sessionOptions = new Microsoft.ML.OnnxRuntime.SessionOptions();
         _session = new InferenceSession(resolvedModelPath, sessionOptions);
@@ -38,42 +55,62 @@ public sealed class OnnxCrabDetector : ICrabDetector, IDisposable
         var inputMeta = _session.InputMetadata.First();
         _inputName = inputMeta.Key;
         var dims = inputMeta.Value.Dimensions;
-        _inputHeight = dims.Length >= 4 && dims[2] > 0 ? dims[2] : 640;
-        _inputWidth = dims.Length >= 4 && dims[3] > 0 ? dims[3] : 640;
+        InputHeight = dims.Length >= 4 && dims[2] > 0 ? dims[2] : 640;
+        InputWidth = dims.Length >= 4 && dims[3] > 0 ? dims[3] : 640;
 
         var outputMeta = _session.OutputMetadata.First();
         logger.LogInformation(
             "Loaded ONNX crab detector {ModelVersion} from {Path} (input {InputName}: [{Dims}], output {OutputName}: [{OutDims}], threshold={Threshold})",
-            _modelVersion, resolvedModelPath, _inputName, string.Join(',', dims), outputMeta.Key, string.Join(',', outputMeta.Value.Dimensions), _threshold);
+            ModelVersion, resolvedModelPath, _inputName, string.Join(',', dims), outputMeta.Key, string.Join(',', outputMeta.Value.Dimensions), Threshold);
     }
 
     public Task<CrabDetectionResult> DetectAsync(Stream image, CancellationToken ct)
     {
         ct.ThrowIfCancellationRequested();
-        var tensor = Preprocess(image, _inputWidth, _inputHeight);
+        using var decoded = DecodeBitmap(image);
         ct.ThrowIfCancellationRequested();
+        var maxScore = DetectMaxScore(decoded, ct);
 
-        var inputs = new[] { NamedOnnxValue.CreateFromTensor(_inputName, tensor) };
-        using var results = _session.Run(inputs);
-        var output = results.First().AsTensor<float>();
-        var maxScore = ExtractMaxConfidence(output);
+        return Task.FromResult(ToResult(maxScore, Threshold, ModelVersion));
+    }
 
-        if (maxScore >= _threshold)
+    internal static CrabDetectionResult ToResult(float maxScore, float threshold, string modelVersion)
+    {
+        if (maxScore >= threshold)
         {
             var conf = Math.Clamp(Math.Round((decimal)maxScore, 4), 0.0001m, 1m);
-            return Task.FromResult(new CrabDetectionResult(true, conf, _modelVersion));
+            return new CrabDetectionResult(true, conf, modelVersion);
         }
 
         var missingConf = Math.Clamp(Math.Round((decimal)(1f - maxScore), 4), 0.0001m, 1m);
-        return Task.FromResult(new CrabDetectionResult(false, missingConf, _modelVersion));
+        return new CrabDetectionResult(false, missingConf, modelVersion);
     }
 
-    private static DenseTensor<float> Preprocess(Stream stream, int targetW, int targetH)
+    internal float DetectMaxScore(SKBitmap decoded, CancellationToken ct = default)
+    {
+        ct.ThrowIfCancellationRequested();
+        var tensor = PreprocessBitmap(decoded, InputWidth, InputHeight);
+        ct.ThrowIfCancellationRequested();
+        return RunInference(tensor);
+    }
+
+    internal float RunInference(DenseTensor<float> tensor)
+    {
+        var inputs = new[] { NamedOnnxValue.CreateFromTensor(_inputName, tensor) };
+        using var results = _session.Run(inputs);
+        var output = results.First().AsTensor<float>();
+        return ExtractMaxConfidence(output);
+    }
+
+    internal static SKBitmap DecodeBitmap(Stream stream)
     {
         if (stream.CanSeek) stream.Position = 0;
         using var skData = SKData.Create(stream) ?? throw new InvalidOperationException("Không đọc được luồng ảnh.");
-        using var decoded = SKBitmap.Decode(skData) ?? throw new InvalidOperationException("Không giải mã được ảnh.");
+        return SKBitmap.Decode(skData) ?? throw new InvalidOperationException("Không giải mã được ảnh.");
+    }
 
+    internal static DenseTensor<float> PreprocessBitmap(SKBitmap decoded, int targetW, int targetH)
+    {
         var scale = Math.Min((float)targetW / decoded.Width, (float)targetH / decoded.Height);
         var newW = Math.Max(1, (int)Math.Round(decoded.Width * scale));
         var newH = Math.Max(1, (int)Math.Round(decoded.Height * scale));
@@ -88,7 +125,7 @@ public sealed class OnnxCrabDetector : ICrabDetector, IDisposable
         using (var resizedImage = SKImage.FromBitmap(resized))
         {
             canvas.Clear(new SKColor(114, 114, 114));
-            canvas.DrawImage(resizedImage, padX, padY);
+            canvas.DrawImage(resizedImage, padX, padY, new SKSamplingOptions(SKFilterMode.Linear));
             canvas.Flush();
         }
 
@@ -165,4 +202,121 @@ public sealed class OnnxCrabDetector : ICrabDetector, IDisposable
     }
 
     public void Dispose() => _session.Dispose();
+}
+
+/// <summary>
+/// Kết hợp nhiều mô hình ONNX trên cùng một ảnh (chia sẻ bước decode và tiền xử lý theo kích thước input).
+/// </summary>
+public sealed class EnsembleCrabDetector : ICrabDetector, IDisposable
+{
+    private readonly IReadOnlyList<(OnnxCrabDetector Detector, float Weight)> _models;
+    private readonly string _strategy;
+    private readonly float _threshold;
+    private readonly string _modelVersion;
+    private readonly ILogger<EnsembleCrabDetector> _logger;
+
+    public EnsembleCrabDetector(
+        IReadOnlyList<(OnnxCrabDetector Detector, float Weight)> models,
+        string? combineStrategy,
+        float ensembleThreshold,
+        string? modelVersion,
+        ILogger<EnsembleCrabDetector> logger)
+    {
+        if (models.Count == 0)
+            throw new ArgumentException("At least one ONNX model is required.", nameof(models));
+
+        _models = models;
+        _strategy = string.IsNullOrWhiteSpace(combineStrategy) ? "Average" : combineStrategy.Trim();
+        _threshold = Math.Clamp(ensembleThreshold, 0.05f, 0.99f);
+        var trimmedVersion = string.IsNullOrWhiteSpace(modelVersion)
+            ? string.Join("+", models.Select(m => m.Detector.ModelVersion))
+            : modelVersion.Trim();
+        _modelVersion = trimmedVersion.Length > 50 ? trimmedVersion[..50] : trimmedVersion;
+        _logger = logger;
+
+        _logger.LogInformation(
+            "Initialized EnsembleCrabDetector {ModelVersion} with {Count} models [{Models}] (strategy={Strategy}, threshold={Threshold})",
+            _modelVersion,
+            _models.Count,
+            string.Join(", ", _models.Select(m => $"{m.Detector.ModelVersion}(w={m.Weight:0.##})")),
+            _strategy,
+            _threshold);
+    }
+
+    internal string ModelVersion => _modelVersion;
+
+    public Task<CrabDetectionResult> DetectAsync(Stream image, CancellationToken ct)
+    {
+        ct.ThrowIfCancellationRequested();
+        using var decoded = OnnxCrabDetector.DecodeBitmap(image);
+        ct.ThrowIfCancellationRequested();
+
+        var tensorCache = new Dictionary<(int Width, int Height), DenseTensor<float>>();
+        var scores = new List<(float Score, float Threshold, float Weight)>(_models.Count);
+
+        foreach (var (detector, weight) in _models)
+        {
+            ct.ThrowIfCancellationRequested();
+            var key = (detector.InputWidth, detector.InputHeight);
+            if (!tensorCache.TryGetValue(key, out var tensor))
+            {
+                tensor = OnnxCrabDetector.PreprocessBitmap(decoded, detector.InputWidth, detector.InputHeight);
+                tensorCache[key] = tensor;
+            }
+            var score = detector.RunInference(tensor);
+            scores.Add((score, detector.Threshold, weight));
+            _logger.LogDebug("Ensemble model {Model} scored {Score:0.4f} (threshold={Threshold:0.2f}, weight={Weight:0.##})",
+                detector.ModelVersion, score, detector.Threshold, weight);
+        }
+
+        return Task.FromResult(CombineScores(scores, _strategy, _threshold, _modelVersion));
+    }
+
+    internal static CrabDetectionResult CombineScores(
+        IReadOnlyList<(float Score, float Threshold, float Weight)> scores,
+        string? strategy,
+        float ensembleThreshold,
+        string modelVersion)
+    {
+        if (scores.Count == 0)
+            return new CrabDetectionResult(null, null, modelVersion);
+
+        var clampedThreshold = Math.Clamp(ensembleThreshold, 0.05f, 0.99f);
+        var trimmedVersion = string.IsNullOrWhiteSpace(modelVersion) ? "ensemble" : modelVersion.Trim();
+        if (trimmedVersion.Length > 50) trimmedVersion = trimmedVersion[..50];
+
+        var mode = (strategy ?? "Average").Trim();
+        if (mode.Equals("Any", StringComparison.OrdinalIgnoreCase) || mode.Equals("Max", StringComparison.OrdinalIgnoreCase))
+        {
+            var detected = scores.Any(s => s.Score >= s.Threshold);
+            var maxScore = scores.Max(s => s.Score);
+            var conf = Math.Clamp(Math.Round((decimal)(detected ? maxScore : 1f - maxScore), 4), 0.0001m, 1m);
+            return new CrabDetectionResult(detected, conf, trimmedVersion);
+        }
+
+        if (mode.Equals("All", StringComparison.OrdinalIgnoreCase))
+        {
+            var detected = scores.All(s => s.Score >= s.Threshold);
+            var minScore = scores.Min(s => s.Score);
+            var conf = Math.Clamp(Math.Round((decimal)(detected ? minScore : 1f - minScore), 4), 0.0001m, 1m);
+            return new CrabDetectionResult(detected, conf, trimmedVersion);
+        }
+
+        var totalWeight = 0f;
+        var weightedSum = 0f;
+        foreach (var (score, _, weight) in scores)
+        {
+            var w = weight > 0f && float.IsFinite(weight) ? weight : 1f;
+            weightedSum += score * w;
+            totalWeight += w;
+        }
+        var avg = totalWeight > 0f ? weightedSum / totalWeight : scores[0].Score;
+        return OnnxCrabDetector.ToResult(avg, clampedThreshold, trimmedVersion);
+    }
+
+    public void Dispose()
+    {
+        foreach (var (detector, _) in _models)
+            detector.Dispose();
+    }
 }
