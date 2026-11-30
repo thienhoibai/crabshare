@@ -500,6 +500,7 @@ export function mockOperator(api: Api): void {
 
   // Đặt trước, đợt giao, chuyến giao.
   api.get('/api/operators/me/preorders', (call) => paged(preorders.filter((o) => !call.query.batchCode || o.batchCode === call.query.batchCode), 100))
+  api.get('/api/operators/me/preorder-delivery-quotes', [])
   api.get(/^\/api\/batches\/[^/]+\/delivery-tranches$/, (call) => (codeIn(call) === CODE ? tranches : []))
   api.get(/^\/api\/batches\/[^/]+\/allocations$/, (call) => (codeIn(call) === CODE ? allocations : []))
   api.get(`/api/shipments/${SHIPMENT_NO}`, shipment)

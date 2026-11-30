@@ -69,6 +69,9 @@ public static class DependencyInjection
         services.AddSingleton<ICrabDetector, NoopCrabDetector>();
         services.Configure<EmailOptions>(config.GetSection(EmailOptions.Section));
         services.AddSingleton<IEmailSender, SmtpEmailSender>();
+        services.AddScoped<DeliveryQuoteEmails>();
+        services.AddScoped<DeliveryQuoteEmailDispatcher>();
+        services.AddHostedService<DeliveryQuoteEmailJob>();
 
         return services;
     }

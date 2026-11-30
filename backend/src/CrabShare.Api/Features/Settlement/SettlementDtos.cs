@@ -44,7 +44,7 @@ public sealed record SettlementResponse(
 public sealed record SettlementBreakdown(string Mode, string Basis, long PreOrderRevenue, long InvoicedSaleRevenue, long ForfeitedDeposits,
     long FinalOrderRevenue, decimal PlatformFeeRatePct, long PlatformFee, long StandardCostDeductible, long ActualCostTotal, long ExcludedFaultCost,
     long DisbursedTotal, long UndisbursedCost, long CustomerRefunds, int ReceivedCount, int DeadCount, decimal? SurvivalRatePct,
-    decimal? CommissionPct, long CommissionAmount, long SupplierPayout, bool IsLiquidation);
+    decimal? CommissionPct, long CommissionAmount, long SupplierPayout, bool IsLiquidation, long CollectedDeliveryFees = 0);
 
 /// <summary>
 /// Mã neo nhật ký kiểm toán tại một mốc bắt buộc (TL-08 §6.4: chốt vốn, duyệt quyết toán, đóng lô): <c>row_hash</c> của dòng audit ghi mốc đó,

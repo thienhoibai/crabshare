@@ -170,16 +170,16 @@ test('đơn dưới mức tối thiểu hoặc vượt số còn đặt được
   expect(api.writes()).toEqual([])
 })
 
-test('thêm địa chỉ nhập tay ngay trong lúc đặt trước và tiếp tục tới bước cọc', async ({ page, api }) => {
+test('thêm địa chỉ mới có vị trí ngay trong lúc đặt trước và tiếp tục tới bước cọc', async ({ page, api }) => {
   mockCustomer(api)
-  const address = sites[2]
+  const address = { ...sites[2], addressLine: '8 Võ Văn Ngân, Phường Thủ Đức', province: 'Thành phố Hồ Chí Minh', latitude: 10.776889, longitude: 106.700897 }
   let saved = false
   api.get('/api/me/sites', () => saved ? [sites[0], address] : [])
   api.post('/api/me/sites', () => {
     saved = true
     return reply(201, address)
   })
-  api.post('/api/preorders', () => reply(201, { ...orderPending, deliveryAddress: address.addressLine, deliveryDistanceKm: null }))
+  api.post('/api/preorders', () => reply(201, { ...orderPending, deliveryAddress: address.addressLine, deliveryDistanceKm: 12.4 }))
   await signIn(page, 'Customer')
   await page.goto(URL)
   const count = page.getByLabel('Số con Cua gạch L hạng A', { exact: true })
@@ -207,7 +207,7 @@ test('thêm địa chỉ nhập tay ngay trong lúc đặt trước và tiếp t
   expect(api.sent('POST', '/api/preorders')[0].body).toMatchObject({ deliverySiteId: address.siteId })
 })
 
-test('bổ sung vị trí nhận hàng trong form đặt trước và giữ số lượng đã nhập', async ({ page, api }) => {
+test('địa chỉ thiếu vị trí bị chặn đặt trước cho tới khi bổ sung vị trí và vẫn giữ số lượng đã nhập', async ({ page, api }) => {
   mockCustomer(api)
   let dropOff = sites[2]
   api.get('/api/me/sites', () => [dropOff])
@@ -219,7 +219,8 @@ test('bổ sung vị trí nhận hàng trong form đặt trước và giữ số
   await page.goto(URL)
   const count = page.getByLabel('Số con Cua gạch L hạng A', { exact: true })
   await count.fill('30')
-  await expect(submit(page)).toBeEnabled()
+  await expect(aside(page)).toContainText('Địa chỉ giao chưa có vị trí. Bổ sung vị trí trước khi đặt trước.')
+  await expect(submit(page)).toBeDisabled()
   await page.getByRole('button', { name: 'Bổ sung vị trí cho Kho Thủ Đức' }).click()
   const dialog = page.getByRole('dialog', { name: 'Sửa Kho Thủ Đức' })
   await expect(dialog.getByLabel('Tỉnh / Thành phố')).toHaveValue('Thành phố Hồ Chí Minh')
@@ -270,6 +271,36 @@ test('chia hai đợt giao thì gửi kèm ngày và số lượng từng đợt
   expect(api.sent('POST', '/api/preorders').map((c) => c.body)).toEqual([body])
 })
 
+test('chia đợt theo kg ở sát hạn mức làm tăng số con quy đổi vượt tồn thì chặn gửi', async ({ page, api }) => {
+  mockCustomer(api)
+  api.get(`/api/batches/${batchP.batchCode}/availability`, {
+    ...availabilityP,
+    remainingCrabs: 20,
+    minOrderCrabs: 10,
+    specs: availabilityP.specs.map((s) => (s.specCode === 'RC-M-A' ? { ...s, remaining: 20 } : s)),
+  })
+  await signIn(page, 'Customer')
+  await page.goto(URL)
+  await expect(page.getByRole('heading', { name: 'Đặt trước', level: 1 })).toBeVisible()
+
+  await page.getByLabel('Đơn vị đặt Cua gạch M hạng A', { exact: true }).selectOption('ByKg')
+  await page.getByLabel('Số kg Cua gạch M hạng A', { exact: true }).fill('7.6')
+  // 7,6 kg / 380 g = đúng 20 con: vừa đủ hạn mức 20 con.
+  await expect(aside(page)).toContainText('Số lượng20 con · 7,6 kg')
+  await expect(submit(page)).toBeEnabled()
+
+  await page.getByRole('button', { name: 'Chia nhiều đợt giao' }).click()
+  const split = page.locator('section', { has: page.getByRole('heading', { name: 'Đợt giao' }) })
+  await split.getByLabel('Ngày đến hạn giao').nth(1).fill(dateFromNow(27))
+  // Chia 3,9 kg (11 con) + 3,7 kg (10 con) = 21 con > 20 con còn lại.
+  await split.getByLabel('Cua gạch M hạng A').nth(0).fill('3.9')
+  await split.getByLabel('Cua gạch M hạng A').nth(1).fill('3.7')
+  await expect(aside(page)).toContainText('Số lượng21 con · 7,6 kg')
+  await expect(aside(page)).toContainText('Cua gạch M hạng A chỉ còn 20 con.')
+  await expect(submit(page)).toBeDisabled()
+  expect(api.writes()).toEqual([])
+})
+
 test('máy chủ từ chối thì hiện lý do, không kèm số quy tắc, và vẫn ở lại trang', async ({ page, api }) => {
   await open(page, api)
   api.post('/api/preorders', () => reply(422, { status: 422, code: 'preorder.spec_sold_out', detail: 'Cua gạch L hạng A vừa hết lượt đặt trước (BR-089).' }))
@@ -289,4 +320,63 @@ test('Lô không còn nhận đặt trước thì không có form, chỉ dẫn v
   await expect(page.getByText('Lô này hiện không nhận đặt trước')).toBeVisible()
   await expect(page.getByRole('link', { name: 'Xem Lô nhận đặt trước' })).toHaveAttribute('href', '/khach/lo')
   await expect(page.getByRole('button', { name: 'Đặt trước' })).toHaveCount(0)
+})
+
+test('địa chỉ ngoài bán kính phải xin báo phí và đồng ý điều kiện mới đặt được', async ({ page, api }) => {
+  mockCustomer(api)
+  let quotes: unknown[] = []
+  api.get(`/api/batches/${batchP.batchCode}/delivery-area`, {
+    distanceKm: 185.4,
+    deliveryRadiusKm: 30,
+    hasCoordinates: true,
+    outsideRadius: true,
+  })
+  api.get('/api/preorders/delivery-quotes', () => quotes)
+  api.post('/api/preorders/delivery-quotes', () => {
+    const offered = {
+      quoteId: 501,
+      batchCode: batchP.batchCode,
+      deliveryAddress: sites[0].addressLine,
+      deliverySiteId: sites[0].siteId,
+      latitude: sites[0].latitude,
+      longitude: sites[0].longitude,
+      distanceKm: 185.4,
+      status: 'Offered',
+      expiresAt: dateFromNow(2),
+      terms: 'Giao xe lạnh đóng thùng xốp giữ ẩm trong ngày',
+      fees: [{ seq: 1, deliveryFee: 250_000 }],
+      totalDeliveryFee: 250_000,
+      orderId: null,
+      lines: [{ specCode: 'RC-L-A', mode: 'ByCount', qtyCrabs: 30 }],
+      tranches: [{ seq: 1, dueDate: batchP.expectedReceiptDate!, lines: [{ specCode: 'RC-L-A', qtyCrabs: 30 }] }],
+    }
+    quotes = [offered]
+    return reply(201, offered)
+  })
+  api.post('/api/preorders', () => reply(201, { ...orderPending, outsideRadius: true, deliveryFeeTotal: 250_000 }))
+
+  await signIn(page, 'Customer')
+  await page.goto(URL)
+  await expect(page.getByRole('heading', { name: 'Đặt trước', level: 1 })).toBeVisible()
+  await page.getByLabel('Số con Cua gạch L hạng A', { exact: true }).fill('30')
+
+  await expect(page.getByText(/vượt bán kính giao tiêu chuẩn/)).toBeVisible()
+  await expect(submit(page)).toBeDisabled()
+
+  await page.getByRole('button', { name: 'Xin điều kiện & phụ phí giao xa' }).click()
+  await expect(page.getByText('Giao xe lạnh đóng thùng xốp giữ ẩm trong ngày')).toBeVisible()
+  await expect(aside(page)).toContainText('Phụ phí giao xa (trả khi nhận)250.000')
+  await expect(submit(page)).toBeDisabled()
+
+  const checkboxes = page.getByRole('checkbox')
+  await expect(checkboxes).toHaveCount(1)
+  await checkboxes.nth(0).check()
+  await expect(submit(page)).toBeEnabled()
+
+  await submit(page).click()
+  await expect(page.getByRole('heading', { name: 'Chuyển cọc để giữ đơn' })).toBeVisible()
+  expect(api.sent('POST', '/api/preorders')[0].body).toMatchObject({
+    deliveryQuoteId: 501,
+    acceptDeliveryTerms: true,
+  })
 })

@@ -262,7 +262,9 @@ public sealed class SettlementService(AppDbContext db, ICurrentUser me, IAuditLo
             byType.GetValueOrDefault("InvoicedSale"), byType.GetValueOrDefault("ForfeitedDeposit"), byType.GetValueOrDefault("FinalOrder"),
             s.PlatformFeeRatePct, (long)s.PlatformFee, (long)s.StandardCostDeductible, (long)s.ActualCostTotal, (long)s.ExcludedFaultCost,
             (long)s.DisbursedTotal, (long)s.UndisbursedCost, (long)s.CustomerRefunds, s.ReceivedCount, s.DeadCount, s.SurvivalRatePct,
-            s.CommissionPct, (long)s.CommissionAmount, (long)s.SupplierPayout, s.IsLiquidation);
+            s.CommissionPct, (long)s.CommissionAmount, (long)s.SupplierPayout, s.IsLiquidation,
+            (long)(await db.Invoices.AsNoTracking().Where(i => i.BatchId == s.BatchId && i.Status == "Active" && i.DeliveryFee != null)
+                .SumAsync(i => (decimal?)i.DeliveryFee, ct) ?? 0));
         return new SettlementResponse(
             s.SettlementRecordId, s.Batch.BatchCode, s.Batch.Title, s.Batch.Operator.LegalName, s.Batch.Status, s.Status, s.RevisionNo,
             byType.GetValueOrDefault("PreOrderDelivered") + byType.GetValueOrDefault("InvoicedSale") + byType.GetValueOrDefault("FinalOrder"),

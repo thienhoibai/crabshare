@@ -121,8 +121,10 @@ public sealed class SettlementV15Tests(Br15Fixture f) : IClassFixture<Br15Fixtur
         return codes;
     }
 
-    [Fact]
-    public async Task P_batch_settles_with_fee_on_revenue_standard_cost_survival_tier_then_balance_checked_payouts_close_the_batch()
+    [Theory]
+    [InlineData(0L)]
+    [InlineData(200_000L)]
+    public async Task P_batch_settles_with_fee_on_revenue_standard_cost_survival_tier_then_balance_checked_payouts_close_the_batch(long deliveryFee)
     {
         var fundingBatch = await Br15Scenario.FundingBatchAsync(f);
         using (var earlyFarmer = fundingBatch.Farmer.Client(f))
@@ -143,6 +145,22 @@ public sealed class SettlementV15Tests(Br15Fixture f) : IClassFixture<Br15Fixtur
         Assert.False(notYet.GetProperty("conditions")[0].GetProperty("met").GetBoolean()); // 2 con chưa bán
         var revenue = await SellRemainingAsync(farmer, set.Batch.Code, set.Batch.BatchId, 0.82m, 320_000);
         Assert.Equal(262_400, revenue);
+        if (deliveryFee > 0)
+        {
+            // Isolate settlement handling of a collected transport charge from goods revenue.
+            await using var db = f.OpenDb();
+            var invoice = await db.Invoices.SingleAsync(i => i.BatchId == set.Batch.BatchId && i.Status == "Active");
+            invoice.Amount += deliveryFee;
+            invoice.DeliveryFee = deliveryFee;
+            var account = await db.BatchAccounts.SingleAsync(a => a.BatchId == set.Batch.BatchId);
+            db.ProviderTransactions.Add(new ProviderTransaction
+            {
+                ProviderTxnId = $"SHIP-{Guid.NewGuid():N}", BatchAccountId = account.BatchRecordId,
+                Direction = "In", Amount = deliveryFee, ReferenceCode = "SHIP-TEST", MatchStatus = "Matched",
+                OccurredAt = DateTimeOffset.UtcNow, ReceivedAt = DateTimeOffset.UtcNow,
+            });
+            await db.SaveChangesAsync();
+        }
         var ready = await Br15Fixture.Body(await farmer.GetAsync($"/api/batches/{set.Batch.Code}/settlement-readiness"));
         Assert.True(ready.GetProperty("ready").GetBoolean());
         await AdvanceAsync();
@@ -153,6 +171,7 @@ public sealed class SettlementV15Tests(Br15Fixture f) : IClassFixture<Br15Fixtur
         var b = calc.GetProperty("breakdown");
         // Phí 2 % × 262.400 = 5.248; Chi phí chuẩn trừ = 500.001 × 200 con = 100.000.200; Pool = 262.400 − 5.248 − 100.000.200.
         Assert.Equal("P", b.GetProperty("mode").GetString());
+        Assert.Equal(deliveryFee, b.GetProperty("collectedDeliveryFees").GetInt64());
         Assert.Equal(5_248, b.GetProperty("platformFee").GetInt64());
         Assert.Equal(100_000_200, calc.GetProperty("lockedStandardCost").GetInt64());
         Assert.Equal(-99_743_048, calc.GetProperty("revenuePool").GetInt64());
@@ -182,7 +201,7 @@ public sealed class SettlementV15Tests(Br15Fixture f) : IClassFixture<Br15Fixtur
             var account = await db.BatchAccounts.Where(a => a.BatchId == set.Batch.BatchId).Select(a => a.BatchRecordId).SingleAsync();
             var instructions = await db.PaymentInstructions.Where(i => i.BatchAccountId == account).Select(i => new { i.InstructionType, i.Amount }).ToListAsync();
             Assert.Contains(instructions, i => i.InstructionType == "PlatformFee" && i.Amount == 5_248);
-            Assert.Contains(instructions, i => i.InstructionType == "Payout" && i.Amount == 100_000_200);
+            Assert.Contains(instructions, i => i.InstructionType == "Payout" && i.Amount == 100_000_200 + deliveryFee);
             Assert.Contains(instructions, i => i.InstructionType == "Payout" && i.Amount == 257_152);
         }
         var paid = await Br15Fixture.Body(await admin.PostAsync($"/api/admin/settlements/{id}/send-payouts", null));

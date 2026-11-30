@@ -62,19 +62,21 @@ public sealed record ShipmentLineResponse(long LineId, string SpecCode, decimal 
 
 public sealed record AcceptanceResponse(string Status, int AcceptedCrabs, decimal AcceptedKg, int RejectedCrabs, string? DiscrepancyReason,
     DateTimeOffset OperatorRecordedAt, DateTimeOffset? CustomerConfirmedAt, long? GoodsValue, long? DepositApplied, long? BalanceDue,
-    DateTimeOffset? BalanceDueAt, DateTimeOffset? BalancePaidAt);
+    DateTimeOffset? BalanceDueAt, DateTimeOffset? BalancePaidAt, long? DeliveryFee = null);
 
 public sealed record BalancePaymentResponse(long PaymentRequestId, string ReferenceCode, long Amount, string QrContent, DateTimeOffset ExpiresAt,
     string AccountNo, string Status);
 
-public sealed record InvoiceResponse(string InvoiceNo, int? TrancheSeq, long Amount, string SellerName, string BuyerName, string Status, DateTimeOffset IssuedAt);
+public sealed record InvoiceResponse(string InvoiceNo, int? TrancheSeq, long Amount, string SellerName, string BuyerName, string Status, DateTimeOffset IssuedAt,
+    long? DeliveryFee = null);
 
 public sealed record ShipmentResponse(string ShipmentNo, string OrderNo, int TrancheSeq, string Status, DateTimeOffset ScheduledAt, DateTimeOffset? DispatchedAt,
     DateTimeOffset? DeliveredAt, DateTimeOffset? ReturnWindowEndsAt, string? TransportCondition, IReadOnlyList<ShipmentLineResponse> Lines,
     AcceptanceResponse? Acceptance, BalancePaymentResponse? Balance, string? TraceCode);
 
 public sealed record OrderDeliveriesResponse(string OrderNo, string Status, long DepositAmount, long DepositApplied, string? TraceCode,
-    IReadOnlyList<ShipmentResponse> Shipments, IReadOnlyList<InvoiceResponse> Invoices, DateTimeOffset? ReturnWindowEndsAt);
+    IReadOnlyList<ShipmentResponse> Shipments, IReadOnlyList<InvoiceResponse> Invoices, DateTimeOffset? ReturnWindowEndsAt,
+    bool OutsideRadius = false, string? DeliveryTerms = null, long? DeliveryFeeTotal = null);
 
 public sealed record AllocationResponse(string CrabCode, string OrderNo, string OrderType, int? TrancheSeq, string? LineSpecCode, string? CrabSpecCode,
     bool IsSubstitution, string Status, DateTimeOffset AllocatedAt, DateTimeOffset? ReleasedAt, string? ReleaseReason);

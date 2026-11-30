@@ -47,10 +47,15 @@ public sealed class SettlementPayoutService(
         if (s.Batch.BatchAccount is not { Status: "Open" } account)
             throw new BusinessRuleException("payment.batch_account_unavailable", "Tài khoản chuyên dùng của lô không ở trạng thái mở.");
 
-        // BR-196: lỗ vượt tổng vốn do người nuôi chịu, trừ vào phần Chi phí chuẩn chưa giải ngân.
-        var operatorAmount = isP ? s.OperatorRemuneration + Math.Max(0, s.UndisbursedCost - s.UncoveredLoss) : 0;
+        var collectedDeliveryFees = (long)(await db.Invoices.AsNoTracking()
+            .Where(i => i.BatchId == s.BatchId && i.Status == "Active" && i.DeliveryFee != null)
+            .SumAsync(i => (decimal?)i.DeliveryFee, ct) ?? 0);
+
+        // BR-196: lỗ vượt tổng vốn do người nuôi chịu, trừ vào phần Chi phí chuẩn chưa giải ngân. Phụ phí giao xa hoàn trả riêng cho đơn vị thực hiện.
+        var operatorAmount = isP ? s.OperatorRemuneration + Math.Max(0, s.UndisbursedCost - s.UncoveredLoss) + collectedDeliveryFees : 0;
+        var supplierAmount = s.SettlementMode == "A" ? s.SupplierPayout + collectedDeliveryFees : 0;
         var required = isP ? s.SettlementLines.Sum(l => l.NetPayout) + operatorAmount + s.PlatformFee
-            : s.SettlementMode == "A" ? s.CommissionAmount + s.SupplierPayout : 0;
+            : s.SettlementMode == "A" ? s.CommissionAmount + supplierAmount : 0;
         // BR-199, BR-205: chỉ duyệt khi số dư tài khoản của Lô theo đối soát (sau mọi lệnh chi khác) khớp tổng cần chi.
         var balance = await LedgerBalanceAsync(account.BatchRecordId, ct);
         if (s.SettlementMode != "T" && balance != required)
@@ -83,13 +88,18 @@ public sealed class SettlementPayoutService(
         if (s.PlatformFee > 0 && isP)
             Add("PlatformFee", s.PlatformFee, null, null, $"Phí nền tảng {s.PlatformFeeRatePct}% doanh thu thực thu lô {s.Batch.BatchCode}");
         if (operatorAmount > 0)
+        {
+            var feePart = collectedDeliveryFees > 0 ? $" + phụ phí giao xa {collectedDeliveryFees:N0} đ" : "";
             Add("Payout", operatorAmount, await OperatorAccountAsync(), null,
-                $"Chi phí chuẩn chưa giải ngân {Math.Max(0, s.UndisbursedCost - s.UncoveredLoss):N0} đ + thù lao {s.OperatorRemuneration:N0} đ lô {s.Batch.BatchCode}");
-        // Lô A (BR-201): hoa hồng cho nền tảng, phần còn lại cho nhà cung cấp.
+                $"Chi phí chuẩn chưa giải ngân {Math.Max(0, s.UndisbursedCost - s.UncoveredLoss):N0} đ + thù lao {s.OperatorRemuneration:N0} đ{feePart} lô {s.Batch.BatchCode}");
+        }
+        // Lô A (BR-201): hoa hồng cho nền tảng, phần còn lại (kèm phụ phí giao xa nếu có) cho nhà cung cấp.
         if (s.SettlementMode == "A")
         {
             if (s.CommissionAmount > 0) Add("Commission", s.CommissionAmount, null, null, $"Hoa hồng {s.CommissionPct}% lô {s.Batch.BatchCode}");
-            if (s.SupplierPayout > 0) Add("SupplierPayout", s.SupplierPayout, await OperatorAccountAsync(), null, $"Tiền hàng trả nhà cung cấp lô {s.Batch.BatchCode}");
+            if (supplierAmount > 0) Add("SupplierPayout", supplierAmount, await OperatorAccountAsync(), null,
+                collectedDeliveryFees > 0 ? $"Tiền hàng và phụ phí giao xa {collectedDeliveryFees:N0} đ trả nhà cung cấp lô {s.Batch.BatchCode}"
+                    : $"Tiền hàng trả nhà cung cấp lô {s.Batch.BatchCode}");
         }
         // Từng nhà đầu tư; tài khoản nhận tiền chọn lúc gửi nếu bây giờ chưa có
         var investorIds = s.SettlementLines.Select(l => l.InvestorId).ToList();

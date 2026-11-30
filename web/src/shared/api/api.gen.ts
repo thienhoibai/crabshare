@@ -15,6 +15,7 @@ export interface AcceptanceResponse {
   balanceDue: number | null
   balanceDueAt: string | null
   balancePaidAt: string | null
+  deliveryFee?: number | null
 }
 
 export interface AcknowledgeAlertRequest {
@@ -708,6 +709,42 @@ export interface DecisionResponse {
   decidedAt: string | null
 }
 
+export interface DeliveryAreaResponse {
+  distanceKm: number | null
+  deliveryRadiusKm: number | null
+  hasCoordinates: boolean
+  outsideRadius: boolean
+}
+
+export interface DeliveryQuoteDecisionRequest {
+  accept?: boolean
+  terms: string
+  fees?: DeliveryQuoteFee[] | null
+}
+
+export interface DeliveryQuoteFee {
+  seq?: number
+  deliveryFee?: number
+}
+
+export interface DeliveryQuoteResponse {
+  quoteId: number
+  batchCode: string
+  deliveryAddress: string
+  distanceKm: number
+  status: string
+  expiresAt: string | null
+  terms: string | null
+  fees: DeliveryQuoteFee[] | null
+  totalDeliveryFee: number | null
+  orderId: number | null
+  lines: PreorderLineRequest[]
+  tranches: TrancheRequest[]
+  deliverySiteId: number
+  latitude: number
+  longitude: number
+}
+
 export interface DepositPaymentResponse {
   paymentRequestId: number
   referenceCode: string
@@ -1196,6 +1233,7 @@ export interface InvoiceResponse {
   buyerName: string
   status: string
   issuedAt: string
+  deliveryFee?: number | null
 }
 
 export type JsonElement = unknown
@@ -1436,6 +1474,9 @@ export interface OrderDeliveriesResponse {
   shipments: ShipmentResponse[]
   invoices: InvoiceResponse[]
   returnWindowEndsAt: string | null
+  outsideRadius?: boolean
+  deliveryTerms?: string | null
+  deliveryFeeTotal?: number | null
 }
 
 export interface OrderRatingResponse {
@@ -1839,6 +1880,8 @@ export interface PreorderRequest {
   deliverySiteId?: number
   lines: PreorderLineRequest[]
   tranches?: TrancheRequest[] | null
+  deliveryQuoteId?: number | null
+  acceptDeliveryTerms?: boolean
 }
 
 export interface PreorderResponse {
@@ -1860,6 +1903,9 @@ export interface PreorderResponse {
   tranches: TrancheResponse[]
   deposit: DepositPaymentResponse | null
   cancelReason: string | null
+  outsideRadius?: boolean
+  deliveryTerms?: string | null
+  deliveryFeeTotal?: number | null
 }
 
 export interface ProcurementOrderRequest {
@@ -2240,6 +2286,7 @@ export interface SettlementBreakdown {
   commissionAmount: number
   supplierPayout: number
   isLiquidation: boolean
+  collectedDeliveryFees?: number
 }
 
 export interface SettlementFeedbackRequest {
@@ -2610,6 +2657,7 @@ export interface TrancheResponse {
   dueDate: string
   status: string
   lines: TrancheLineResponse[]
+  deliveryFee?: number | null
 }
 
 export interface TrancheStatusResponse {

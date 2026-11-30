@@ -55,7 +55,8 @@ public sealed class DeliveryJobService(AppDbContext db, TimeProvider clock, IAud
                 var order = await db.SalesOrders.SingleAsync(o => o.OrderId == id, ct);
                 if (order.Status != OrderStatus.Delivered) return;
                 var at = clock.GetUtcNow();
-                var invoiced = await db.Invoices.Where(i => i.OrderId == id && i.Status == "Active").SumAsync(i => (decimal?)i.Amount, ct) ?? 0;
+                var invoiced = await db.Invoices.Where(i => i.OrderId == id && i.Status == "Active")
+                    .SumAsync(i => (decimal?)(i.Amount - (i.DeliveryFee ?? 0)), ct) ?? 0;
                 var refunded = await db.CustomerClaims.Where(c => c.OrderId == id && c.Status == "Accepted").SumAsync(c => (decimal?)c.RefundAmount, ct) ?? 0;
                 order.Status = OrderStatus.Completed;
                 order.CompletedAt = order.UpdatedAt = at;

@@ -82,7 +82,7 @@ export default function OrderDetailPage() {
   const specName = (code: string) => o.lines.find((l) => l.specCode === code)?.specName ?? code
   const minDate = batch.data?.expectedReceiptDate ?? null
   const splitLines: SplitLine[] = o.lines.map((l) => ({ specCode: l.specCode, specName: l.specName, mode: l.mode, qty: (l.mode === 'ByKg' ? l.qtyKg : l.qtyCrabs) ?? 0 }))
-  const canSplit = CANCELLABLE.includes(o.status) && o.tranches.every((t) => t.status === 'Planned')
+  const canSplit = CANCELLABLE.includes(o.status) && !o.outsideRadius && o.tranches.every((t) => t.status === 'Planned')
   const consequence = cancelConsequence(o)
   const splitError = split ? splitProblem(splitLines, split, minDate) : null
   const traceUrl = d?.traceCode ? `${window.location.origin}/truy-xuat/${encodeURIComponent(d.traceCode)}` : null
@@ -121,6 +121,14 @@ export default function OrderDetailPage() {
       {o.status === 'Forfeited' ? <OpNote tone="danger">Đơn đã mất cọc.{o.cancelReason ? ` ${o.cancelReason}` : ''}</OpNote>
         : o.status === 'CancelRequested' ? <OpNote tone="info">Đã xin huỷ. Tiền cọc được giữ tới khi Lô đóng gọi vốn.</OpNote>
           : o.cancelReason ? <OpNote>Lý do đóng đơn: {o.cancelReason}</OpNote> : null}
+
+      {o.outsideRadius && (
+        <OpNote tone="info">
+          <b>Đơn giao ngoài bán kính ({o.deliveryDistanceKm !== null ? fmtKm(o.deliveryDistanceKm) : ''}):</b>{' '}
+          {o.deliveryTerms ? `${o.deliveryTerms}. ` : ''}
+          {o.deliveryFeeTotal != null ? `Tổng phụ phí giao xa: ${formatVnd(o.deliveryFeeTotal)}. ` : ''}
+        </OpNote>
+      )}
 
       <div className="op-split">
         <div>
@@ -164,6 +172,7 @@ export default function OrderDetailPage() {
                         key: 'lines', header: 'Số lượng',
                         cell: (t) => t.lines.map((l) => <div key={l.specCode}>{specName(l.specCode)}: <b>{l.qtyKg !== null ? fmtKg(l.qtyKg) : `${l.qtyCrabs ?? 0} con`}</b></div>),
                       },
+                      ...(o.outsideRadius ? [{ key: 'fee', header: 'Phụ phí giao xa', num: true, cell: (t: typeof o.tranches[number]) => <Money value={t.deliveryFee ?? 0} /> }] : []),
                       { key: 'status', header: 'Trạng thái', cell: (t) => <StatusBadge kind="deliveryTranche" value={t.status} /> },
                     ]}
                   />
