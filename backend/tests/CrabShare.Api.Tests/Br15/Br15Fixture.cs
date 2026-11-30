@@ -77,6 +77,8 @@ public class Br15Fixture : IAsyncLifetime
         {
             b.UseSetting("Security:AuthIpPermitLimit", "10000")
                 .UseSetting("Seed:Enabled", "false")
+                .UseSetting("Detection:Enabled", "false")
+                .UseSetting("Detection:ModelPath", "")
                 .UseSetting("Storage:Provider", "Local")
                 .UseSetting("Storage:RootPath", storageRoot)
                 .UseSetting("ConnectionStrings:Default", ConnectionString)
@@ -162,7 +164,7 @@ public class Br15Fixture : IAsyncLifetime
     }
 
     /// <summary>Hộ nuôi đã duyệt: đối tác hộ kinh doanh, vai trò người nuôi đang hoạt động, trại có toạ độ ở Cà Mau.</summary>
-    public async Task<Farmer> CreateFarmerAsync(int slots = 0)
+    public async Task<Farmer> CreateFarmerAsync(int slots = 250)
     {
         var n = Next();
         var userId = await CreateUserAsync("Chủ hộ", Roles.OperatorMember, Roles.Customer);
@@ -197,7 +199,7 @@ public class Br15Fixture : IAsyncLifetime
                 ColumnNo = (short)((i - 1) % 10 + 1), Status = "Available", CreatedAt = now, UpdatedAt = now,
             });
         await db.SaveChangesAsync();
-        return new Farmer(userId, farm.OperatorId, party.PartyId, site.SiteId);
+        return new Farmer(userId, farm.OperatorId, party.PartyId, site.PartyRecordId);
     }
 
     public static async Task<string?> ErrorCode(HttpResponseMessage response)

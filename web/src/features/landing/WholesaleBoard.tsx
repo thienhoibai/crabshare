@@ -24,6 +24,7 @@ interface SaleLot {
   batch: LandingBatch
   rows: LandingWholesaleRow[]
   accepting: boolean
+  sellableCrabs: number | null
   /** Còn nhận đặt và chưa hết mọi quy cách. */
   orderable: boolean
   depositRatePct: number | null
@@ -32,6 +33,14 @@ interface SaleLot {
 }
 /** Khoảng nuôi trên trục thời gian: từ lúc thả nuôi (thật hoặc dự kiến) tới ngày có cua. */
 interface Span { start: number; end: number; raised: number | null }
+
+function isAwaitingCapital(lot: SaleLot) {
+  return lot.batch.status === 'Funding' && (lot.sellableCrabs === 0 || (lot.sellableCrabs === null && lot.batch.confirmedCapital === 0))
+}
+
+function isTemporarilyFull(lot: SaleLot) {
+  return !lot.orderable && !isAwaitingCapital(lot) && lot.batch.status === 'Funding' && (lot.batch.remainingCapital ?? 0) > 0
+}
 
 function toLots(rows: LandingWholesaleRow[]): SaleLot[] {
   const byLot = new Map<string, LandingWholesaleRow[]>()
@@ -42,9 +51,9 @@ function toLots(rows: LandingWholesaleRow[]): SaleLot[] {
   }
   return [...byLot.values()]
     .map((lotRows): SaleLot => {
-      const [{ batch, acceptingPreorders, depositRatePct, daysRaised, readyDate }] = lotRows
+      const [{ batch, acceptingPreorders, sellableCrabs, depositRatePct, daysRaised, readyDate }] = lotRows
       return {
-        batch, rows: lotRows, accepting: acceptingPreorders, depositRatePct, daysRaised, readyDate,
+        batch, rows: lotRows, accepting: acceptingPreorders, sellableCrabs: sellableCrabs ?? null, depositRatePct, daysRaised, readyDate,
         orderable: acceptingPreorders && lotRows.some((r) => r.remaining !== 0),
       }
     })
@@ -82,7 +91,15 @@ function Who({ lot }: { lot: SaleLot }) {
   const farm = batch.publicFarm
   const farmName = farm?.name ?? batch.publicOperatorName
   const type = batch.crabType ? TYPES[batch.crabType] : undefined
-  const state = !accepting ? 'Đã đóng đặt trước' : orderable ? 'Nhận đặt trước' : 'Hết cua đặt trước'
+  const state = !accepting
+    ? 'Đã đóng đặt trước'
+    : orderable
+      ? 'Nhận đặt trước'
+      : isAwaitingCapital(lot)
+        ? 'Đang gom vốn — sắp mở đặt cọc'
+        : isTemporarilyFull(lot)
+          ? 'Tạm kín suất — mở thêm khi có vốn mới'
+          : 'Hết cua đặt trước'
   const rated = farm?.ratingAverage !== undefined && !!farm.ratingCount
   return <div className="wb-who">
     <Avatar name={farm?.ownerName} photo={farm?.ownerPhotoUrl} size="sm" />
@@ -99,6 +116,7 @@ function Who({ lot }: { lot: SaleLot }) {
 
 function LotRow({ lot, span, pos, now, ticks }: { lot: SaleLot; span: Span | null; pos: ((t: number) => number) | null; now: number; ticks: number[] }) {
   const { batch, rows, accepting, orderable, depositRatePct } = lot
+  const awaitingCapital = isAwaitingCapital(lot)
   const action = orderable ? 'Đặt mua' : 'Xem lô'
   const left = span && pos ? pos(span.start) : 0
   const right = span && pos ? pos(span.end) : 0
@@ -122,8 +140,8 @@ function LotRow({ lot, span, pos, now, ticks }: { lot: SaleLot; span: Span | nul
           {offer.sizeCode && <span className="wb-size" aria-label={`Cỡ ${offer.sizeCode}`}>{offer.sizeCode}</span>}
           <span className="wb-spec">
             <b>{offer.specName}</b>
-            {accepting && <small className={remaining === 0 ? 'is-out' : undefined}>
-              {remaining === 0 ? 'Hết quy cách này' : remaining !== null ? `Còn ${number(remaining)} con` : 'Chưa công bố số còn'}
+            {accepting && <small className={!awaitingCapital && remaining === 0 ? 'is-out' : undefined}>
+              {remaining === 0 ? (awaitingCapital ? 'Mở khi có vốn góp' : 'Hết quy cách này') : remaining !== null ? `Còn ${number(remaining)} con` : 'Chưa công bố số còn'}
             </small>}
           </span>
           <span className="wb-price"><b>{formatVnd(offer.pricePerKg)}</b><small>/ kg</small></span>

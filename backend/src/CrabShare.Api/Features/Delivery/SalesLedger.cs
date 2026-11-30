@@ -24,17 +24,18 @@ public sealed class SalesLedger(AppDbContext db, TimeProvider clock, IAuditLog a
         => batch.ExecutorPartyId ?? await parties.PartyIdOfOperatorAsync(batch.OperatorId, ct);
 
     public async Task<Invoice> IssueInvoiceAsync(SalesOrder order, Batch batch, long? trancheId, decimal amount, long? buyerPartyId, string buyerName,
-        DateTimeOffset now, CancellationToken ct)
+        DateTimeOffset now, CancellationToken ct, decimal? deliveryFee = null)
     {
         var invoice = new Invoice
         {
             InvoiceNo = Codes.New("HD", 12), OrderId = order.OrderId, TrancheId = trancheId, BatchId = batch.BatchId,
             SellerPartyId = await SellerPartyAsync(batch, ct), BuyerPartyId = buyerPartyId, BuyerName = buyerName.Length > 200 ? buyerName[..200] : buyerName,
-            Amount = Money(amount), Status = "Active", IssuedAt = now,
+            Amount = Money(amount), DeliveryFee = deliveryFee is > 0 ? Money(deliveryFee.Value) : null, Status = "Active", IssuedAt = now,
         };
         db.Invoices.Add(invoice);
         await db.SaveChangesAsync(ct);
-        await audit.WriteAsync("invoice", invoice.InvoiceId, "issue", null, new { invoice.InvoiceNo, order.OrderNo, trancheId, amount = (long)invoice.Amount }, now, ct);
+        await audit.WriteAsync("invoice", invoice.DeliveryRecordId, "issue", null,
+            new { invoice.InvoiceNo, order.OrderNo, trancheId, amount = (long)invoice.Amount, deliveryFee = invoice.DeliveryFee is { } df ? (long)df : 0 }, now, ct);
         return invoice;
     }
 
@@ -84,7 +85,7 @@ public sealed class SalesLedger(AppDbContext db, TimeProvider clock, IAuditLog a
             a.Status = "Refused";
             a.UpdatedAt = now;
             await CancelInvoicesAsync(order.OrderId, a.TrancheId, "Khách không trả phần còn lại (BR-168)", now, ct);
-            var tranche = await db.DeliveryTranches.SingleAsync(t => t.TrancheId == a.TrancheId, ct);
+            var tranche = await db.DeliveryTranches.SingleAsync(t => t.DeliveryRecordId == a.TrancheId, ct);
             tranche.Status = "Cancelled";
             tranche.UpdatedAt = now;
         }
@@ -105,8 +106,9 @@ public sealed class SalesLedger(AppDbContext db, TimeProvider clock, IAuditLog a
         order.CancelReason = reason.Length > 300 ? reason[..300] : reason;
         await db.SaveChangesAsync(ct);
         await RecognizeAsync(order.BatchId, "ForfeitedDeposit", order.OrderId, credit, $"Mất cọc đơn {order.OrderNo}", now, ct);
-        // Đợt đã giao và đã trả đủ vẫn là doanh thu của đơn đã giao.
-        var delivered = await db.Invoices.Where(i => i.OrderId == order.OrderId && i.Status == "Active").SumAsync(i => (decimal?)i.Amount, ct) ?? 0;
+        // Đợt đã giao và đã trả đủ vẫn là doanh thu của đơn đã giao (tách phụ phí giao xa khỏi doanh thu Lô).
+        var delivered = await db.Invoices.Where(i => i.OrderId == order.OrderId && i.Status == "Active")
+            .SumAsync(i => (decimal?)(i.Amount - (i.DeliveryFee ?? 0)), ct) ?? 0;
         await RecognizeAsync(order.BatchId, "PreOrderDelivered", order.OrderId, delivered, $"Đợt đã giao của đơn {order.OrderNo} trước khi mất cọc", now, ct);
         await audit.WriteAsync("sales_order", order.OrderId, "forfeit", new { status = previous }, new { order.Status, forfeited = Money(credit), reason }, now, ct);
     }
@@ -123,7 +125,7 @@ public sealed class SalesLedger(AppDbContext db, TimeProvider clock, IAuditLog a
         var account = await db.BatchAccounts.SingleAsync(a => a.BatchId == order.BatchId, ct);
         var credit = await DepositCreditAsync(order, ct);
         if (credit > 0)
-            await refunds.CreateRefundAsync(account.BatchAccountId, Money(credit), null, order.OrderId,
+            await refunds.CreateRefundAsync(account.BatchRecordId, Money(credit), null, order.OrderId,
                 $"Hoàn phần cọc chưa trừ vào tiền hàng của đơn {order.OrderNo} (BR-160, BR-167)", now, ct);
         var previous = order.Status;
         if (tranches.Any(t => t.Status == "Completed"))

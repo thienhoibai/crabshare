@@ -1,6 +1,7 @@
-/* Đăng nhập (/dang-nhap) và chuyển hướng theo vai trò; chặn trang theo vai trò (RequireRole). */
+﻿/* Đăng nhập (/dang-nhap) và chuyển hướng theo vai trò; chặn trang theo vai trò (RequireRole). */
 import { kycUnverified, party } from './support/investor'
 import type { AuthResponse, LoginRequest, PartyDocumentResponse } from '../src/shared/api/api.gen'
+import type { Page } from '@playwright/test'
 import { expect, file, photo, reply, signIn, test, TOKEN, userOf, type Api, type Role } from './support/app'
 
 const session = (role: Role): AuthResponse => ({ accessToken: `token-${role}`, expiresAt: '2099-01-01T00:00:00Z', user: userOf(role) })
@@ -8,6 +9,14 @@ const session = (role: Role): AuthResponse => ({ accessToken: `token-${role}`, e
 /** Trang đích sau đăng nhập gọi nhiều API riêng; ở đây chỉ kiểm tra chuyển hướng và khung cổng nên cho mọi GET trả 404. */
 const noData = (api: Api) => api.get(/^\/api\//, () => reply(404, { status: 404, detail: 'Không có dữ liệu.' }))
 
+
+/** Mở cửa sổ điều khoản, cuộn hết rồi xác nhận đã đọc; ô tick được bật sẵn. */
+async function acceptTerms(page: Page) {
+  await page.getByRole('button', { name: 'điều khoản sử dụng' }).click()
+  await page.locator('.terms-dialog__body').evaluate((el) => { el.scrollTop = el.scrollHeight })
+  await page.getByRole('button', { name: 'Tôi đã đọc xong' }).click()
+  await expect(page.getByRole('checkbox', { name: 'Tôi đồng ý điều khoản sử dụng' })).toBeChecked()
+}
 test('chuyển qua lại giữa đăng ký và đăng nhập trên màn hình nhỏ bằng bàn phím', async ({ page }) => {
   await page.setViewportSize({ width: 320, height: 700 })
   await page.goto('/dang-ky')
@@ -61,7 +70,7 @@ test('đăng ký báo lỗi tại ô nhập, hiện mật khẩu và gửi đún
   await expect(password).toHaveAttribute('type', 'text')
   await page.getByRole('button', { name: 'Ẩn mật khẩu' }).click()
   await expect(password).toHaveAttribute('type', 'password')
-  await page.getByRole('checkbox', { name: 'Tôi đồng ý điều khoản sử dụng' }).check()
+  await acceptTerms(page)
   await submit.click()
 
   await expect(page).toHaveURL(/\/hoan-thien-ho-so$/)
@@ -88,10 +97,7 @@ test('đăng ký báo lỗi tại ô nhập, hiện mật khẩu và gửi đún
   await page.getByText('Doanh nghiệp', { exact: true }).first().click()
   await expect(page.getByRole('complementary').getByRole('heading', { name: 'Giấy chứng nhận đăng ký doanh nghiệp' })).toBeVisible()
   await expect(page.getByRole('img', { name: 'Giấy chứng nhận đăng ký doanh nghiệp, ảnh mẫu' })).toHaveAttribute('src', '/profile-samples/company.jpg')
-  await page.getByText('Hợp tác xã', { exact: true }).first().click()
-  await expect(page.getByRole('complementary').getByRole('heading', { name: 'Giấy chứng nhận đăng ký hợp tác xã' })).toBeVisible()
-  await expect(page.getByRole('img', { name: 'Giấy chứng nhận đăng ký hợp tác xã, ảnh mẫu' })).toHaveAttribute('src', '/profile-samples/cooperative.jpg')
-  await expect(page.getByText(/Nhiều hộ nuôi cùng bán cua/)).toBeVisible()
+  await expect(page.getByText('Hợp tác xã')).toHaveCount(0)
   expect(api.sent('POST', '/api/auth/register').map((c) => c.body)).toEqual([{
     email: 'nhadautu@test.local', password: 'mat-khau-thu', fullName: 'Người dùng thử', role: 'Investor', partyType: 'Individual',
   }])
@@ -103,7 +109,7 @@ test('chọn giấy tờ trước khi lưu, gửi lại ảnh nếu tải lên l
   let documents: typeof document[] = []
   let attempts = 0
   api.get('/api/me/party', () => profile)
-  api.put('/api/me/party', () => (profile = { ...profile, partyType: 'Cooperative', legalName: 'HTX Mẫu', representative: 'Đại diện' }))
+  api.put('/api/me/party', () => (profile = { ...profile, partyType: 'Company', legalName: 'HTX Mẫu', representative: 'Đại diện' }))
   api.get('/api/me/party/documents', () => documents)
   api.get('/api/me/party/documents/500/file', () => reply(404))
   api.post('/api/me/party/documents', () => {
@@ -116,8 +122,8 @@ test('chọn giấy tờ trước khi lưu, gửi lại ảnh nếu tải lên l
   await signIn(page, 'Customer')
   await page.goto('/hoan-thien-ho-so')
   await page.getByRole('button', { name: 'Tiếp tục' }).click()
-  await page.getByText('Hợp tác xã', { exact: true }).first().click()
-  const documentPicker = page.getByLabel('Chọn ảnh hoặc PDF: Giấy chứng nhận đăng ký hợp tác xã')
+  await page.getByText('Doanh nghiệp', { exact: true }).first().click()
+  const documentPicker = page.getByLabel('Chọn ảnh hoặc PDF: Giấy chứng nhận đăng ký doanh nghiệp')
   await expect(page.locator('input[type="file"]')).toHaveCount(1)
   await expect(documentPicker).toHaveAttribute('accept', /image\/png/)
   await expect(documentPicker).toHaveAttribute('accept', /application\/pdf/)
@@ -194,7 +200,7 @@ test('đăng ký với số điện thoại đã dùng báo lỗi ngay tại ô 
   await page.getByLabel(/^Mật khẩu/).fill('mat-khau-thu')
   const phone = page.getByLabel('Số điện thoại (không bắt buộc)', { exact: true })
   await phone.fill('0901234567')
-  await page.getByRole('checkbox', { name: 'Tôi đồng ý điều khoản sử dụng' }).check()
+  await acceptTerms(page)
   await page.getByRole('button', { name: 'Tạo tài khoản' }).click()
   await expect(phone).toHaveAccessibleDescription('Số điện thoại này đã được dùng cho một tài khoản khác.')
   await expect(phone).toBeFocused()
@@ -335,3 +341,95 @@ for (const { role, path } of FOREIGN) {
     expect(api.calls).toEqual([])
   })
 }
+
+async function mockGoogleButton(page: import('@playwright/test').Page, credential = 'mock-google-id-token') {
+  await page.addInitScript((token) => {
+    let onCredential: ((res: { credential?: string }) => void) | null = null
+    const w = window as unknown as {
+      __googleClientId?: string
+      google?: {
+        accounts: {
+          id: {
+            initialize: (cfg: { callback: (res: { credential?: string }) => void }) => void
+            renderButton: (parent: HTMLElement, opts: { text?: string }) => void
+          }
+        }
+      }
+    }
+    w.__googleClientId = 'test-client.apps.googleusercontent.com'
+    w.google = {
+      accounts: {
+        id: {
+          initialize: (cfg) => { onCredential = cfg.callback },
+          renderButton: (parent, opts) => {
+            const btn = document.createElement('button')
+            btn.type = 'button'
+            btn.textContent = opts.text === 'signup_with' ? 'Đăng ký bằng Google' : 'Tiếp tục với Google'
+            btn.onclick = () => onCredential?.({ credential: token })
+            parent.appendChild(btn)
+          },
+        },
+      },
+    }
+  }, credential)
+}
+
+test('đăng nhập bằng Google chuyển khách mới về hoàn thiện hồ sơ và báo lỗi khi bị từ chối', async ({ page, api }) => {
+  await mockGoogleButton(page, 'google-jwt-login')
+  api.get('/api/me/party', party)
+  let allow = false
+  api.post('/api/auth/google', () => allow
+    ? ({ ...session('Customer'), user: { ...userOf('Customer'), customerProfileRequired: true } })
+    : reply(401, { status: 401, code: 'auth.invalid_google_token', detail: 'Phiên đăng nhập Google không hợp lệ hoặc đã hết hạn.' }))
+
+  await page.goto('/dang-nhap')
+  await page.getByRole('button', { name: 'Tiếp tục với Google' }).click()
+  await expect(page.getByText('Phiên đăng nhập Google không hợp lệ hoặc đã hết hạn.')).toBeVisible()
+  await expect(page).toHaveURL(/\/dang-nhap$/)
+
+  allow = true
+  await page.getByRole('button', { name: 'Tiếp tục với Google' }).click()
+  await expect(page).toHaveURL(/\/hoan-thien-ho-so$/)
+  expect(api.sent('POST', '/api/auth/google').map((c) => c.body)).toEqual([
+    { idToken: 'google-jwt-login' },
+    { idToken: 'google-jwt-login' },
+  ])
+})
+
+test('đăng ký bằng Google gửi đúng vai trò Nhà đầu tư đang chọn', async ({ page, api }) => {
+  await mockGoogleButton(page, 'google-jwt-investor')
+  api.get('/api/me/kyc', kycUnverified)
+  api.get('/api/me/party', party)
+  api.post('/api/auth/google', session('Investor'))
+
+  await page.goto('/dang-ky')
+  await page.getByText('Nhà đầu tư', { exact: true }).click()
+  await page.getByRole('button', { name: 'Đăng ký bằng Google' }).click()
+
+  await expect(page).toHaveURL(/\/hoan-thien-ho-so$/)
+  expect(api.sent('POST', '/api/auth/google').map((c) => c.body)).toEqual([
+    { idToken: 'google-jwt-investor', role: 'Investor' },
+  ])
+})
+
+test('chọn Người nuôi khi đăng ký chuyển thẳng tới /dang-ky-ho-nuoi', async ({ page, api }) => {
+  api.get('/api/operators/me', () => reply(404, { status: 404, detail: 'Chưa có hồ sơ hộ nuôi.' }))
+  api.get('/api/me/party', party)
+  api.get('/api/me/sites', [])
+  api.post('/api/auth/register', session('Customer'))
+
+  await page.goto('/dang-ky')
+  await page.getByText('Người nuôi', { exact: true }).click()
+  await expect(page.getByText('Tạo tài khoản xong điền hồ sơ hộ nuôi ngay.')).toBeVisible()
+  await page.getByRole('textbox', { name: 'Họ và tên', exact: true }).fill('Chủ trại Năm Căn')
+  await page.getByRole('textbox', { name: 'Email', exact: true }).fill('chutrai@test.local')
+  await page.getByLabel(/^Mật khẩu/).fill('mat-khau-thu')
+  await acceptTerms(page)
+  await page.getByRole('button', { name: 'Tạo tài khoản' }).click()
+
+  await expect(page).toHaveURL(/\/dang-ky-ho-nuoi$/)
+  expect(api.sent('POST', '/api/auth/register').map((c) => c.body)).toEqual([{
+    email: 'chutrai@test.local', password: 'mat-khau-thu', fullName: 'Chủ trại Năm Căn', role: 'Customer', partyType: 'Individual',
+  }])
+})
+

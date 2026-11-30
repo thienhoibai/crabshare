@@ -19,6 +19,14 @@ public class AuthControllerTests(WebApplicationFactory<Program> factory) : IClas
     }
 
     [Fact]
+    public async Task Refresh_khi_chua_dang_nhap_tra_ve_401()
+    {
+        var response = await Client().PostAsync("/api/auth/refresh", null);
+
+        Assert.Equal(HttpStatusCode.Unauthorized, response.StatusCode);
+    }
+
+    [Fact]
     public async Task Dang_ky_sai_du_lieu_tra_ve_400_kem_loi_tung_truong()
     {
         // role gửi dạng chữ như web đang gửi; lỗi phải nằm ở Email và Password chứ không phải ở role
@@ -39,5 +47,25 @@ public class AuthControllerTests(WebApplicationFactory<Program> factory) : IClas
             new { email = "a@b.vn", password = "12345678", fullName = "A", role = "PlatformAdmin" });
 
         Assert.Equal(HttpStatusCode.BadRequest, response.StatusCode);
+    }
+
+    [Fact]
+    public async Task Google_login_thieu_token_hoac_sai_vai_tro_tra_ve_400()
+    {
+        var emptyToken = await Client().PostAsJsonAsync("/api/auth/google", new { idToken = "" });
+        Assert.Equal(HttpStatusCode.BadRequest, emptyToken.StatusCode);
+
+        var badRole = await Client().PostAsJsonAsync("/api/auth/google", new { idToken = "abc", role = "PlatformAdmin" });
+        Assert.Equal(HttpStatusCode.BadRequest, badRole.StatusCode);
+    }
+
+    [Fact]
+    public async Task Google_login_chua_cau_hinh_client_id_tra_ve_503()
+    {
+        var response = await Client().PostAsJsonAsync("/api/auth/google", new { idToken = "any-token" });
+
+        Assert.Equal(HttpStatusCode.ServiceUnavailable, response.StatusCode);
+        var problem = await response.Content.ReadFromJsonAsync<JsonElement>();
+        Assert.Equal("auth.google_unconfigured", problem.GetProperty("code").GetString());
     }
 }

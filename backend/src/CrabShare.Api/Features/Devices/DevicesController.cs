@@ -125,6 +125,12 @@ public sealed class DeviceManagementController(DeviceAdminService devices, Devic
     public async Task<ActionResult<IReadOnlyList<DeviceImageResponse>>> Images(string code, [FromQuery] string? slotCode, CancellationToken ct)
         => Ok(await data.BoxImagesAsync(code, slotCode, ct));
 
+    [EndpointSummary("Phân trang ảnh thiết bị theo lô")]
+    [HttpGet("api/batches/{code}/device-images/paged")]
+    public async Task<ActionResult<PagedResult<DeviceImageResponse>>> ImagesPaged(
+        string code, [FromQuery] string? slotCode, [FromQuery] PageQuery paging, CancellationToken ct)
+        => Ok(await data.BoxImagesPagedAsync(code, slotCode, paging, ct));
+
     [EndpointSummary("Tải tệp ảnh do thiết bị gửi")]
     [HttpGet("api/device-images/{id:long}/file")]
     public async Task<IActionResult> ImageFile(long id, CancellationToken ct)
@@ -156,6 +162,11 @@ public sealed class MeasurementSessionsController(MeasurementSessionService sess
     [EndpointSummary("Mở lượt đo với mã cua trước khi đặt cua vào trạm (BR-224)")]
     public async Task<ActionResult<SessionResponse>> Open(OpenSessionRequest req, CancellationToken ct)
         => StatusCode(StatusCodes.Status201Created, await sessions.OpenAsync(req, ct));
+
+    [HttpPost("api/measurement-sessions/{sessionNo}/remeasure")]
+    [EndpointSummary("Mở lượt cân lại cùng mã cua, giữ nguyên kết quả và ảnh của lượt cũ")]
+    public async Task<ActionResult<SessionResponse>> Remeasure(string sessionNo, RemeasureSessionRequest req, CancellationToken ct)
+        => StatusCode(StatusCodes.Status201Created, await sessions.RemeasureAsync(sessionNo, req, ct));
 
     [EndpointSummary("Xem phiên đo theo mã")]
     [HttpGet("api/measurement-sessions/{sessionNo}")]

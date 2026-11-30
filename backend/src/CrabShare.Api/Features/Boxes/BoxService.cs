@@ -57,9 +57,9 @@ public sealed class BoxService(AppDbContext db, ICurrentUser me, TimeProvider cl
             b.Allocation == null ? null : b.Allocation.BatchCode,
             b.Allocation == null ? null : db.Evidences.Where(e => e.SlotId == b.Slot.SlotId
                 && e.BatchId == b.Allocation.BatchId && e.ReceivedAt >= b.Allocation.AllocatedAt
-                && e.MediaType == "Photo" && e.Source == "InAppCapture")
-                .OrderByDescending(e => e.ReceivedAt).ThenByDescending(e => e.EvidenceId)
-                .Select(e => new BoxEvidenceResponse(e.EvidenceId, e.ReceivedAt, e.ReviewStatus)).FirstOrDefault())).ToPagedAsync(paging, ct);
+                && e.MediaType == "Photo" && (e.Source == "InAppCapture" || e.Source == "FarmApi"))
+                .OrderByDescending(e => e.ReceivedAt).ThenByDescending(e => e.EvidenceRecordId)
+                .Select(e => new BoxEvidenceResponse(e.EvidenceRecordId, e.ReceivedAt, e.ReviewStatus)).FirstOrDefault())).ToPagedAsync(paging, ct);
     }
 
     // Khóa hộ nuôi trước khi đếm sức chứa để hai yêu cầu tạo hộp không cùng vượt hạn mức.
@@ -92,9 +92,15 @@ public sealed class BoxService(AppDbContext db, ICurrentUser me, TimeProvider cl
             var existing = await db.PhysicalSlots.Where(b => b.OperatorId == farm.OperatorId).Select(b => b.SlotCode).ToListAsync(ct);
             var codes = new HashSet<string>(existing, StringComparer.OrdinalIgnoreCase);
             var now = clock.GetUtcNow();
+            var rowCode = string.IsNullOrWhiteSpace(request.RowCode) ? (object)DBNull.Value : request.RowCode.Trim();
+            var rackNo = request.RackNo is { } rack ? (object)rack : DBNull.Value;
             using var table = new DataTable();
             table.Columns.Add("operator_id", typeof(long));
             table.Columns.Add("slot_code", typeof(string));
+            table.Columns.Add("row_code", typeof(string));
+            table.Columns.Add("rack_no", typeof(short));
+            table.Columns.Add("tier_no", typeof(short));
+            table.Columns.Add("column_no", typeof(short));
             table.Columns.Add("status", typeof(string));
             table.Columns.Add("created_at", typeof(DateTimeOffset));
             table.Columns.Add("updated_at", typeof(DateTimeOffset));
@@ -104,7 +110,10 @@ public sealed class BoxService(AppDbContext db, ICurrentUser me, TimeProvider cl
                 var code = Code(value);
                 if (!codes.Add(code))
                     throw new ConflictException("box.duplicate", $"Hộp {code} đã tồn tại.");
-                table.Rows.Add(farm.OperatorId, code, "Available", now, now);
+                var index = value - request.From;
+                object tierNo = request.ColumnsPerTier is { } cols && cols > 0 ? (short)Math.Min(short.MaxValue, index / cols + 1) : DBNull.Value;
+                object colNo = request.ColumnsPerTier is { } cols2 && cols2 > 0 ? (short)(index % cols2 + 1) : DBNull.Value;
+                table.Rows.Add(farm.OperatorId, code, rowCode, rackNo, tierNo, colNo, "Available", now, now);
             }
             // Gửi cả bảng một lần để tạo nhiều hộp nhanh; DB vẫn kiểm tra các ràng buộc dữ liệu.
             using var bulk = new SqlBulkCopy((SqlConnection)db.Database.GetDbConnection(), SqlBulkCopyOptions.CheckConstraints,

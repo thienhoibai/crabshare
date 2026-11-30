@@ -1,7 +1,9 @@
 using System.Data;
+using CrabShare.Api.Common.Alerts;
 using CrabShare.Api.Common.Auditing;
 using CrabShare.Api.Common.Auth;
 using CrabShare.Api.Common.Errors;
+using CrabShare.Api.Features.Alerts;
 using CrabShare.Api.Infrastructure.Detection;
 using CrabShare.Api.Infrastructure.Persistence;
 using CrabShare.Api.Infrastructure.Persistence.Entities;
@@ -13,7 +15,7 @@ namespace CrabShare.Api.Features.Evidence;
 
 public sealed class EvidenceService(AppDbContext db, ICurrentUser me, EvidenceAccess access,
     EvidenceImageProcessor images, IFileStorage storage, ICrabDetector detector, IOptions<EvidenceOptions> options,
-    TimeProvider clock, ILogger<EvidenceService> logger)
+    TimeProvider clock, ILogger<EvidenceService> logger, IAlertRaiser? alerts = null)
 {
     private sealed record CaptureContext(long BatchId, long SlotId, string BatchCode, string SlotCode, long? CrabItemId = null);
 
@@ -35,7 +37,8 @@ public sealed class EvidenceService(AppDbContext db, ICurrentUser me, EvidenceAc
         {
             if (stored.Sha256 != image.Sha256 || stored.SizeBytes != image.Bytes.Length)
                 throw new IOException("Storage content does not match the uploaded evidence.");
-            return await db.Database.CreateExecutionStrategy().ExecuteAsync(async () =>
+            var isNewUpload = false;
+            var response = await db.Database.CreateExecutionStrategy().ExecuteAsync(async () =>
             {
                 db.ChangeTracker.Clear();
                 await using var transaction = await db.Database.BeginTransactionAsync(IsolationLevel.Serializable, ct);
@@ -49,7 +52,7 @@ public sealed class EvidenceService(AppDbContext db, ICurrentUser me, EvidenceAc
                 {
                     var actualDetection = committed.EvidenceDetections.Single();
                     var persistedDetection = new CrabDetectionResult(actualDetection.CrabDetected, actualDetection.Confidence, actualDetection.ModelVersion);
-                    var originalAudit = await db.AuditLogs.AsNoTracking().Where(a => a.EntityType == "Evidence" && a.EntityId == committed.EvidenceId && a.ActionType == "UploadEvidence")
+                    var originalAudit = await db.AuditLogs.AsNoTracking().Where(a => a.EntityType == "Evidence" && a.EntityId == committed.EvidenceRecordId && a.ActionType == "UploadEvidence")
                         .Select(a => a.NewValue).FirstAsync(ct);
                     using var content = System.Text.Json.JsonDocument.Parse(originalAudit!);
                     await transaction.CommitAsync(ct);
@@ -82,16 +85,16 @@ public sealed class EvidenceService(AppDbContext db, ICurrentUser me, EvidenceAc
                 string? requestOld = null;
                 if (request.CaptureRequestId is { } requestId)
                 {
-                    var capture = await db.CaptureRequests.SingleAsync(r => r.CaptureRequestId == requestId, ct);
+                    var capture = await db.CaptureRequests.SingleAsync(r => r.EvidenceRecordId == requestId, ct);
                     evidence.CaptureRequest = capture;
-                    if (status != "Flagged")
+                    if (status != "Flagged" && detection.CrabDetected != false)
                     {
                         requestOld = AuditChain.Snapshot(new { capture.Status, capture.FulfilledAt });
                         capture.Status = "Fulfilled"; capture.FulfilledAt = receivedAt;
                     }
                 }
                 await db.SaveChangesAsync(ct);
-                AppendAudit("Evidence", evidence.EvidenceId, "UploadEvidence", null,
+                AppendAudit("Evidence", evidence.EvidenceRecordId, "UploadEvidence", null,
                     AuditChain.Snapshot(new { evidence.BatchId, evidence.SlotId, evidence.CrabItemId, evidence.CaptureRequestId, evidence.Source,
                         evidence.Sha256, evidence.PerceptualHash, evidence.CapturedAt, evidence.ReceivedAt,
                         evidence.Latitude, evidence.Longitude, evidence.RiskScore, evidence.ReviewStatus,
@@ -101,13 +104,23 @@ public sealed class EvidenceService(AppDbContext db, ICurrentUser me, EvidenceAc
                 {
                     previous = await AuditChain.LockAndReadTailAsync(db, ct);
                     var capture = evidence.CaptureRequest!;
-                    AppendAudit("CaptureRequest", capture.CaptureRequestId, "FulfillCaptureRequest", requestOld,
-                        AuditChain.Snapshot(new { capture.Status, capture.FulfilledAt, evidence.EvidenceId }), previous, receivedAt);
+                    AppendAudit("CaptureRequest", capture.EvidenceRecordId, "FulfillCaptureRequest", requestOld,
+                        AuditChain.Snapshot(new { capture.Status, capture.FulfilledAt, EvidenceId = evidence.EvidenceRecordId }), previous, receivedAt);
                     await db.SaveChangesAsync(ct);
                 }
                 await transaction.CommitAsync(ct);
+                isNewUpload = true;
                 return Response(evidence, context, detection, match);
             });
+            // BR-119, BR-134: ảnh không thấy cua ở hộp đang nuôi -> phát cảnh báo và tạo yêu cầu chụp bổ sung.
+            if (isNewUpload && detection.CrabDetected == false && request.SlotEventType is not ("Boxed" or "Restocked") && alerts is not null)
+            {
+                await alerts.RaiseAsync(initialContext.BatchId, AlertType.NoCrabDetected, AlertSeverity.High,
+                    $"Ảnh bằng chứng hộp {initialContext.SlotCode} không thấy cua trong khi hộp đang nuôi; hãy tới kiểm tra.",
+                    TimeSpan.FromHours(4), ct);
+                await EnsureCaptureRequestAsync(initialContext.BatchId, initialContext.SlotId, receivedAt, ct);
+            }
+            return response;
         }
         catch
         {
@@ -137,8 +150,8 @@ public sealed class EvidenceService(AppDbContext db, ICurrentUser me, EvidenceAc
                 .Include(t => t.CrabItem).ThenInclude(c => c.SlotAllocation).ThenInclude(a => a.Slot)
                 .SingleOrDefaultAsync(t => t.TagCode == request.TagCode.Trim() && t.CrabItem.Batch.OperatorId == operatorId, ct)
                 ?? throw new NotFoundException("evidence.tag_not_found", "Không tìm thấy tem của hộ nuôi.");
-            if (tag.Status != "Printed" || tag.CrabItem.Batch.Operator.Status != "Approved")
-                throw new BusinessRuleException("evidence.tag_inactive", "Chỉ chụp xác nhận cho tem đã in thuộc hộ nuôi đang được duyệt.");
+            if (tag.Status != "Printed" || tag.CrabItem.Batch.Operator.Status is not ("Approved" or "Suspended"))
+                throw new BusinessRuleException("evidence.tag_inactive", "Chỉ chụp xác nhận cho tem đã in thuộc hộ nuôi đã được duyệt.");
             return new(tag.CrabItem.BatchId, tag.CrabItem.SlotAllocation.SlotId, tag.CrabItem.Batch.BatchCode,
                 tag.CrabItem.SlotAllocation.Slot.SlotCode, tag.CrabItemId);
         }
@@ -148,10 +161,11 @@ public sealed class EvidenceService(AppDbContext db, ICurrentUser me, EvidenceAc
             .SingleOrDefaultAsync(b => b.BatchCode == request.BatchCode.Trim() && b.OperatorId == operatorId, ct)
             ?? throw new NotFoundException("evidence.batch_not_found", "Không tìm thấy lô của hộ nuôi.");
         // BR v1.5: ảnh hộp chụp ngay trước khi xếp cua (thả lần đầu khi Lô đang nhận cua, hoặc thả bù khi đang nuôi).
+        // BR-006: hộ nuôi Suspended vẫn hoàn tất Lô đang chạy.
         var boxing = request.SlotEventType == "Boxed";
-        if (boxing && (!batch.HasHolding || batch.Status is not ("Sourcing" or "InProduction") || batch.Operator.Status != "Approved"))
+        if (boxing && (!batch.HasHolding || batch.Status is not ("Sourcing" or "InProduction") || batch.Operator.Status is not ("Approved" or "Suspended")))
             throw new BusinessRuleException("evidence.batch_not_boxing", "Chỉ chụp ảnh xếp hộp khi Lô có lưu nuôi đang nhận cua hoặc đang nuôi.");
-        if (!boxing && (batch.Status is not ("Stocked" or "InProduction" or "Harvesting") || batch.Operator.Status != "Approved"))
+        if (!boxing && (batch.Status is not ("Stocked" or "InProduction" or "Harvesting") || batch.Operator.Status is not ("Approved" or "Suspended")))
             throw new BusinessRuleException("evidence.batch_inactive", "Chỉ gửi bằng chứng cho lô đang nuôi của hộ nuôi đã được duyệt.");
         var slot = await db.PhysicalSlots.AsNoTracking().SingleOrDefaultAsync(s => s.OperatorId == operatorId && s.SlotCode == request.SlotCode.Trim(), ct)
             ?? throw new NotFoundException("evidence.slot_not_found", "Không tìm thấy hộp nuôi của bạn.");
@@ -178,7 +192,7 @@ public sealed class EvidenceService(AppDbContext db, ICurrentUser me, EvidenceAc
             throw new BusinessRuleException("evidence.slot_not_allocated", "Hộp không còn được gán cho lô này. Vui lòng tải lại danh sách hộp.");
         if (request.CaptureRequestId is { } id)
         {
-            var capture = await db.CaptureRequests.AsNoTracking().SingleOrDefaultAsync(r => r.CaptureRequestId == id && r.BatchId == batch.BatchId && r.SlotId == slot.SlotId, ct)
+            var capture = await db.CaptureRequests.AsNoTracking().SingleOrDefaultAsync(r => r.EvidenceRecordId == id && r.BatchId == batch.BatchId && r.SlotId == slot.SlotId, ct)
                 ?? throw new NotFoundException("evidence.capture_request_not_found", "Yêu cầu chụp không thuộc hộp và lô đã chọn.");
             if (capture.Status != "Open" || capture.DueAt < receivedAt || request.CapturedAt < capture.RequestedAt || request.CapturedAt > capture.DueAt)
                 throw new BusinessRuleException("evidence.capture_request_invalid", "Yêu cầu đã hết hạn, hoàn thành hoặc ảnh được chụp ngoài thời hạn yêu cầu.");
@@ -213,6 +227,33 @@ public sealed class EvidenceService(AppDbContext db, ICurrentUser me, EvidenceAc
         }
     }
 
+    private async Task EnsureCaptureRequestAsync(long batchId, long slotId, DateTimeOffset now, CancellationToken ct)
+    {
+        await db.Database.CreateExecutionStrategy().ExecuteAsync(async () =>
+        {
+            db.ChangeTracker.Clear();
+            await using var transaction = await db.Database.BeginTransactionAsync(IsolationLevel.Serializable, ct);
+            var previous = await AuditChain.LockAndReadTailAsync(db, ct);
+            if (await db.CaptureRequests.AnyAsync(r => r.SlotId == slotId && r.Status == "Open", ct))
+            {
+                await transaction.CommitAsync(ct);
+                return;
+            }
+            var capture = new CaptureRequest
+            {
+                BatchId = batchId, SlotId = slotId, RequestedAt = now,
+                DueAt = now.AddHours(4), Status = "Open", CreatedAt = now,
+            };
+            db.CaptureRequests.Add(capture);
+            await db.SaveChangesAsync(ct);
+            AppendAudit("CaptureRequest", capture.EvidenceRecordId, "CreateCaptureRequest", null,
+                AuditChain.Snapshot(new { capture.BatchId, capture.SlotId, capture.RequestedAt, capture.DueAt, capture.Status, capture.FulfilledAt }),
+                previous, now);
+            await db.SaveChangesAsync(ct);
+            await transaction.CommitAsync(ct);
+        });
+    }
+
     private void AppendAudit(string type, long id, string action, string? old, string next, string? previous, DateTimeOffset now)
     {
         var audit = new AuditLog { EntityType = type, EntityId = id, ActionType = action, OldValue = old, NewValue = next,
@@ -221,7 +262,7 @@ public sealed class EvidenceService(AppDbContext db, ICurrentUser me, EvidenceAc
     }
     private DateTimeOffset Now() => AuditChain.Timestamp(clock.GetUtcNow());
     private static EvidenceResponse Response(Infrastructure.Persistence.Entities.Evidence e, CaptureContext context, CrabDetectionResult detection, string match)
-        => new(e.EvidenceId, context.BatchCode, context.SlotCode, e.CapturedAt!.Value, e.ReceivedAt, e.Latitude!.Value, e.Longitude!.Value,
+        => new(e.EvidenceRecordId, context.BatchCode, context.SlotCode, e.CapturedAt!.Value, e.ReceivedAt, e.Latitude!.Value, e.Longitude!.Value,
             e.Sha256, e.PerceptualHash!, e.RiskScore!.Value, e.ReviewStatus, match,
             new(detection.CrabDetected, detection.Confidence, detection.ModelVersion), e.CaptureRequestId, e.CaptureRequest?.Status);
     private static void Validate(UploadEvidenceRequest request)

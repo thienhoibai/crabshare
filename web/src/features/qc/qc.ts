@@ -60,6 +60,35 @@ const GRADE_RANK: Record<string, number> = { BELOW: 0, G1: 1, SPECIAL: 2 }
 export const gradesUpTo = (proposed: string | null) =>
   ['SPECIAL', 'G1', 'BELOW'].filter((g) => proposed === null || GRADE_RANK[g] <= (GRADE_RANK[proposed] ?? 0))
 
+export type RoeAssessmentCode = 'None' | 'Low' | 'High'
+
+/** Thang phán quyết gạch của QC dựa trên giai đoạn buồng trứng Scylla paramamosain (Huang et al., Fishes 2026 & Animals 2026). */
+export const ROE_ASSESSMENTS: readonly { value: RoeAssessmentCode; label: string; hint: string }[] = [
+  { value: 'None', label: 'Không có gạch', hint: 'Gđ I–II · Chưa phát triển, không thấy vùng gạch' },
+  { value: 'Low', label: 'Gạch ít', hint: 'Gđ III–IV · Đang phát triển, vùng gạch hẹp/mờ' },
+  { value: 'High', label: 'Gạch nhiều (Đầy)', hint: 'Gđ V · Thành thục, mảng gạch rộng và đặc' },
+]
+
+/** Cua gạch và cua gạch dầu bắt buộc QC phán quyết gạch trước khi duyệt (BR-038, BR-227). */
+export const requiresRoeAssessment = (crabType?: string | null) => crabType === 'RoeCrab' || crabType === 'OilRoeCrab'
+
+/** Cua cái/cua gạch hiển thị sẵn ô phán quyết gạch; cua thịt đực để trong mục tuỳ chọn. */
+export const showsRoeAssessment = (crabType?: string | null) =>
+  crabType === 'RoeCrab' || crabType === 'OilRoeCrab' || crabType === 'YoungFemaleCrab'
+
+/** Hạng tối đa khớp với mức gạch QC phán quyết (khớp RoeAssessments.MaxAllowedGrade ở backend). */
+export const maxGradeForRoe = (crabType: string | null | undefined, roe: string | null): string | null => {
+  if (crabType === 'RoeCrab') return roe === 'None' ? 'BELOW' : roe === 'Low' ? 'G1' : roe === 'High' ? 'SPECIAL' : null
+  if (crabType === 'OilRoeCrab') return roe === 'None' ? 'BELOW' : roe === 'Low' || roe === 'High' ? 'SPECIAL' : null
+  return null
+}
+
+/** Danh sách hạng cuối hợp lệ khi kết hợp cả hạng đề xuất từ số đo lẫn mức gạch QC chọn. */
+export const gradesAllowed = (proposed: string | null, crabType: string | null | undefined, roe: string | null) => {
+  const cap = maxGradeForRoe(crabType, roe)
+  return gradesUpTo(proposed).filter((g) => cap === null || GRADE_RANK[g] <= (GRADE_RANK[cap] ?? 0))
+}
+
 /** Size cuối không lớn hơn size theo khối lượng cân (BR-157). */
 export const sizesUpTo = (proposed: string | null) => ['XL', 'L', 'M', 'OUT'].filter((s) => SIZE_RANK[s] <= (SIZE_RANK[proposed ?? 'OUT'] ?? 0))
 

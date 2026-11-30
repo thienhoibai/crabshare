@@ -27,7 +27,9 @@ public sealed partial class ProductionLogService(AppDbContext db, ICurrentUser m
         return WriteAsync(async () =>
         {
             var member = await MemberAsync(true, ct);
-            var batch = await LockBatchAsync(code, member.OperatorId, ct);
+            var (batch, farm) = await LockBatchAsync(code, member.OperatorId, ct);
+            if (farm.Status != "Approved" && batch.Status is "Draft" or "PendingApproval")
+                throw new BusinessRuleException("production.operator_not_approved", "Operator cần ở trạng thái Approved để cấu hình ngưỡng cho lô chưa mở.");
             if (!IsConfigurationState(batch.Status))
                 throw new BusinessRuleException("production.invalid_state", "Trạng thái lô hiện tại không cho phép thay đổi ngưỡng.");
             var current = await CurrentThresholdAsync(batch.BatchId, ct);
@@ -53,7 +55,7 @@ public sealed partial class ProductionLogService(AppDbContext db, ICurrentUser m
             db.ProductionThresholdVersions.Add(version);
             await db.SaveChangesAsync(ct);
             var result = ThresholdResponse(version);
-            await audit.WriteAsync("production_threshold", version.ThresholdVersionId, "configure",
+            await audit.WriteAsync("production_threshold", version.BatchRecordId, "configure",
                 current is null ? null : ThresholdResponse(current), result, version.CreatedAt, ct);
             return result;
         }, ct);
@@ -67,7 +69,7 @@ public sealed partial class ProductionLogService(AppDbContext db, ICurrentUser m
             return await WriteAsync(async () =>
             {
                 var member = await MemberAsync(false, ct);
-                var batch = await LockBatchAsync(code, member.OperatorId, ct);
+                var (batch, _) = await LockBatchAsync(code, member.OperatorId, ct);
                 if (!IsRecordingState(batch.Status))
                     throw new BusinessRuleException("production.invalid_state", "Chỉ ghi nhật ký cho lô đang nuôi hoặc đang thu hoạch.");
                 var now = clock.GetUtcNow();
@@ -91,7 +93,7 @@ public sealed partial class ProductionLogService(AppDbContext db, ICurrentUser m
                     Note = string.IsNullOrWhiteSpace(request.Note) ? null : request.Note.Trim(),
                     PlausibilityFlag = violations.Count == 0 ? "Ok" : "OutOfRange",
                     ThresholdVersion = threshold,
-                    ThresholdVersionId = threshold?.ThresholdVersionId,
+                    ThresholdVersionId = threshold?.BatchRecordId,
                     RecordedBy = me.UserId,
                     ReceivedAt = now,
                     CreatedAt = now,
@@ -100,7 +102,7 @@ public sealed partial class ProductionLogService(AppDbContext db, ICurrentUser m
                 // DB chặn nhật ký trùng ngày; chỉ tạo cảnh báo sau khi lưu nhật ký thành công.
                 await db.SaveChangesAsync(ct);
                 var result = LogResponse(log);
-                await audit.WriteAsync("production_log", log.ProductionLogId, "record", null, result, now, ct);
+                await audit.WriteAsync("production_log", log.CareRecordId, "record", null, result, now, ct);
                 return result;
             }, ct);
         }
@@ -139,17 +141,18 @@ public sealed partial class ProductionLogService(AppDbContext db, ICurrentUser m
         return member;
     }
 
-    private async Task<Batch> LockBatchAsync(string code, long operatorId, CancellationToken ct)
+    private async Task<(Batch Batch, Operator Farm)> LockBatchAsync(string code, long operatorId, CancellationToken ct)
     {
         var farm = await db.Operators.FromSqlInterpolated($"SELECT * FROM dbo.operator WITH (UPDLOCK, HOLDLOCK) WHERE operator_id = {operatorId}")
             .AsNoTracking().SingleAsync(ct);
-        if (farm.Status != "Approved")
+        // BR-006: hộ nuôi bị Suspended chỉ bị chặn tạo Lô mới; Lô đang chạy vẫn ghi dữ liệu tới quyết toán.
+        if (farm.Status is not ("Approved" or "Suspended"))
             throw new BusinessRuleException("production.operator_not_approved", "Operator cần ở trạng thái Approved để ghi dữ liệu nuôi.");
         var batch = await db.Batches.FromSqlInterpolated($"SELECT * FROM dbo.batch WITH (UPDLOCK, HOLDLOCK) WHERE batch_code = {code}").SingleOrDefaultAsync(ct)
             ?? throw new NotFoundException("batch.not_found", "Không tìm thấy lô.");
         if (batch.OperatorId != operatorId)
             throw Denied();
-        return batch;
+        return (batch, farm);
     }
 
     private Task<ProductionThresholdVersion?> CurrentThresholdAsync(long batchId, CancellationToken ct)
@@ -173,9 +176,9 @@ public sealed partial class ProductionLogService(AppDbContext db, ICurrentUser m
     }
 
     private static ProductionThresholdResponse ThresholdResponse(ProductionThresholdVersion v)
-        => new(v.ThresholdVersionId, v.VersionNo, v.PhMin, v.PhMax, v.WaterTempMinC, v.WaterTempMaxC, v.SalinityMinPpt, v.SalinityMaxPpt, v.CreatedBy, v.CreatedAt);
+        => new(v.BatchRecordId, v.VersionNo, v.PhMin, v.PhMax, v.WaterTempMinC, v.WaterTempMaxC, v.SalinityMinPpt, v.SalinityMaxPpt, v.CreatedBy, v.CreatedAt);
     private static ProductionLogResponse LogResponse(ProductionLog l)
-        => new(l.ProductionLogId, l.Batch.BatchCode, l.LogDate, l.Ph, l.WaterTempC, l.SalinityPpt, l.FeedKg, l.Note, l.Source,
+        => new(l.CareRecordId, l.Batch.BatchCode, l.LogDate, l.Ph, l.WaterTempC, l.SalinityPpt, l.FeedKg, l.Note, l.Source,
             l.PlausibilityFlag, l.RecordedBy, l.CreatedAt, l.ThresholdVersion?.VersionNo,
             l.ThresholdVersion is null ? null : ThresholdResponse(l.ThresholdVersion));
 }

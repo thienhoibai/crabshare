@@ -18,6 +18,8 @@ public sealed class ApproveDecisionRequest
 {
     /// <summary>Hạng cuối; bỏ trống thì lấy hạng đề xuất. Chỉ được bằng hoặc thấp hơn hạng đề xuất từ số đo.</summary>
     [RegularExpression("^(SPECIAL|G1|BELOW)$")] public string? FinalGrade { get; set; }
+    /// <summary>Phán quyết gạch của QC (Fishes/Animals 2026): None (Gđ I–II), Low (Gđ III–IV), High (Gđ V). Bắt buộc với Cua gạch và Cua gạch dầu.</summary>
+    [RegularExpression("^(None|Low|High)$")] public string? RoeAssessment { get; set; }
     [StringLength(300)] public string? SensoryNote { get; set; }
     /// <summary>Bắt buộc khi hạng cuối thấp hơn hạng đề xuất.</summary>
     [StringLength(300)] public string? Reason { get; set; }
@@ -41,6 +43,8 @@ public sealed class ReviseDecisionRequest
 {
     [Required, RegularExpression("^(M|L|XL|OUT)$")] public string FinalSize { get; set; } = "";
     [Required, RegularExpression("^(SPECIAL|G1|BELOW)$")] public string FinalGrade { get; set; } = "";
+    /// <summary>Phán quyết gạch của QC (None, Low, High); bỏ trống thì giữ nguyên giá trị của phiên bản trước.</summary>
+    [RegularExpression("^(None|Low|High)$")] public string? RoeAssessment { get; set; }
     [Required, StringLength(300, MinimumLength = 3)] public string Reason { get; set; } = "";
     /// <summary>Ảnh chụp trong app (BR-157).</summary>
     [Required] public IFormFile? Photo { get; set; }
@@ -56,7 +60,7 @@ public sealed record AiInferenceResponse(string ImageKind, string ModelName, str
 public sealed record GradeDecisionResponse(string DecisionNo, string BatchCode, string CrabCode, string SessionNo, int RuleSetVersion, int VersionNo,
     string Status, bool IsCurrent, decimal? WeightG, decimal? CarapaceLengthCm, decimal? CIndex, decimal? EdgeBandMm, string? ProposedSize,
     string? ProposedCLevel, string? ProposedSensory, string? ProposedGrade, IReadOnlyList<string> HoldReasons, string? FinalSize, string? FinalGrade,
-    string? SpecCode, bool IsSubstandard, string? LiveStatus, string? FoodSafety, string? SensoryNote, string? Reason, bool HasPhoto,
+    string? SpecCode, bool IsSubstandard, string? LiveStatus, string? FoodSafety, string? RoeAssessment, string? SensoryNote, string? Reason, bool HasPhoto,
     long? DecidedBy, DateTimeOffset? DecidedAt, long? HeldBy, long? SecondQcId, DateTimeOffset? SecondConfirmedAt, DateTimeOffset CreatedAt);
 
 public sealed record SessionMeasurementsResponse(SessionResponse Session, IReadOnlyList<MeasurementValueResponse> Values,

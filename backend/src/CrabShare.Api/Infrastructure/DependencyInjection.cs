@@ -1,5 +1,6 @@
 using CrabShare.Api.Common.Auditing;
 using CrabShare.Api.Infrastructure.Detection;
+using CrabShare.Api.Infrastructure.Email;
 using CrabShare.Api.Infrastructure.Ekyc;
 using CrabShare.Api.Infrastructure.Payments;
 using CrabShare.Api.Infrastructure.Persistence;
@@ -8,6 +9,7 @@ using CrabShare.Api.Infrastructure.Storage;
 using CrabShare.Api.Features.Alerts;
 using CrabShare.Api.Features.Evidence;
 using Microsoft.EntityFrameworkCore;
+using Microsoft.Extensions.Options;
 
 namespace CrabShare.Api.Infrastructure;
 
@@ -65,7 +67,63 @@ public static class DependencyInjection
         services.AddSingleton<IDigitalSigningService, FakeSigningService>();
         services.AddSingleton<IEkycProvider, FakeEkycProvider>();
         services.AddSingleton<IBankNameMatcher, FakeBankNameMatcher>();
-        services.AddSingleton<ICrabDetector, NoopCrabDetector>();
+        services.Configure<CrabDetectionOptions>(config.GetSection(CrabDetectionOptions.Section));
+        services.AddSingleton<ICrabDetector>(sp =>
+        {
+            var opts = sp.GetRequiredService<IOptions<CrabDetectionOptions>>().Value;
+            if (!opts.Enabled) return new NoopCrabDetector();
+
+            var env = sp.GetRequiredService<IHostEnvironment>();
+            var loggerFactory = sp.GetRequiredService<ILoggerFactory>();
+            var specs = opts.Models.Count > 0
+                ? opts.Models
+                : !string.IsNullOrWhiteSpace(opts.ModelPath)
+                    ? [new CrabDetectionModelOptions { ModelPath = opts.ModelPath, ModelVersion = opts.ModelVersion, ConfidenceThreshold = opts.ConfidenceThreshold }]
+                    : [];
+
+            var loaded = new List<(OnnxCrabDetector Detector, float Weight)>();
+            foreach (var spec in specs)
+            {
+                var path = spec.ModelPath?.Trim();
+                if (string.IsNullOrEmpty(path)) continue;
+
+                var resolved = Path.IsPathRooted(path) ? path : Path.Combine(env.ContentRootPath, path);
+                if (!File.Exists(resolved))
+                {
+                    var fallback = Path.Combine(AppContext.BaseDirectory, path);
+                    if (File.Exists(fallback)) resolved = fallback;
+                }
+                if (!File.Exists(resolved))
+                {
+                    loggerFactory.CreateLogger("CrabShare.Detection")
+                        .LogWarning("Detection model '{ModelPath}' was not found; skipping.", path);
+                    continue;
+                }
+
+                var modelVersion = string.IsNullOrWhiteSpace(spec.ModelVersion)
+                    ? (specs.Count == 1 ? opts.ModelVersion : Path.GetFileNameWithoutExtension(resolved))
+                    : spec.ModelVersion;
+                var threshold = spec.ConfidenceThreshold ?? opts.ConfidenceThreshold;
+                var detector = new OnnxCrabDetector(resolved, threshold, modelVersion, loggerFactory.CreateLogger<OnnxCrabDetector>());
+                loaded.Add((detector, spec.Weight > 0f ? spec.Weight : 1.0f));
+            }
+
+            if (loaded.Count == 0) return new NoopCrabDetector();
+            if (loaded.Count == 1) return loaded[0].Detector;
+
+            var version = string.IsNullOrWhiteSpace(opts.ModelVersion)
+                ? string.Join("+", loaded.Select(m => m.Detector.ModelVersion))
+                : opts.ModelVersion.Trim();
+            if (version.Length > 50) version = version[..50];
+
+            return new EnsembleCrabDetector(loaded, opts.CombineStrategy, opts.ConfidenceThreshold, version,
+                loggerFactory.CreateLogger<EnsembleCrabDetector>());
+        });
+        services.Configure<EmailOptions>(config.GetSection(EmailOptions.Section));
+        services.AddSingleton<IEmailSender, SmtpEmailSender>();
+        services.AddScoped<DeliveryQuoteEmails>();
+        services.AddScoped<DeliveryQuoteEmailDispatcher>();
+        services.AddHostedService<DeliveryQuoteEmailJob>();
 
         return services;
     }

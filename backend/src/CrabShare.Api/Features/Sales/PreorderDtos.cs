@@ -1,4 +1,5 @@
 using System.ComponentModel.DataAnnotations;
+using System.Text.Json.Serialization;
 
 namespace CrabShare.Api.Features.Sales;
 
@@ -8,11 +9,15 @@ public sealed class PreorderRequest : IValidatableObject
     [RegularExpression("^(Restaurant|Trader|Wholesaler|Agent|CentralKitchen|Other)$")]
     public string? CustomerType { get; set; }
     [Required, StringLength(20)] public string BatchCode { get; set; } = "";
-    /// <summary>Địa chỉ giao của khách (loại DeliveryAddress). Dùng toạ độ, nếu có, để kiểm tra bán kính giao.</summary>
+    /// <summary>Một địa chỉ giao của khách dùng chung cho mọi đợt trong đơn. Bắt buộc có tọa độ để kiểm tra bán kính.</summary>
     [Range(1, long.MaxValue)] public long DeliverySiteId { get; set; }
     [Required] public List<PreorderLineRequest> Lines { get; set; } = [];
     /// <summary>Chia đơn thành các đợt giao (BR-234). Bỏ trống thì một đợt duy nhất.</summary>
     public List<TrancheRequest>? Tranches { get; set; }
+    /// <summary>Mã báo phí giao ngoài bán kính đã được người nuôi chấp thuận.</summary>
+    public long? DeliveryQuoteId { get; set; }
+    /// <summary>Khách đồng ý điều kiện và phụ phí giao ngoài bán kính của người nuôi.</summary>
+    public bool AcceptDeliveryTerms { get; set; }
 
     public IEnumerable<ValidationResult> Validate(ValidationContext context)
     {
@@ -44,6 +49,7 @@ public sealed class PreorderLineRequest : IValidatableObject
     }
 }
 
+[JsonUnmappedMemberHandling(JsonUnmappedMemberHandling.Disallow)]
 public sealed class TrancheRequest
 {
     [Range(1, 50)] public byte Seq { get; set; }
@@ -71,13 +77,34 @@ public sealed class CancelPreorderRequest
 public sealed record PreorderLineResponse(long LineId, string SpecCode, string SpecName, string Mode, int? QtyCrabs, decimal? QtyKg,
     int ConvertedCrabs, long PricePerKg, int ConversionWeightG, string? MinGrade, decimal EstimatedKg, long EstimatedValue);
 public sealed record TrancheLineResponse(string SpecCode, int? QtyCrabs, decimal? QtyKg, int ConvertedCrabs);
-public sealed record TrancheResponse(long TrancheId, byte Seq, DateOnly DueDate, string Status, IReadOnlyList<TrancheLineResponse> Lines);
+public sealed record TrancheResponse(long TrancheId, byte Seq, DateOnly DueDate, string Status, IReadOnlyList<TrancheLineResponse> Lines,
+    long? DeliveryFee = null);
 public sealed record DepositPaymentResponse(long PaymentRequestId, string ReferenceCode, long Amount, string QrContent, DateTimeOffset ExpiresAt,
     string BatchAccountNo, string Status);
 public sealed record PreorderResponse(string OrderNo, string BatchCode, string BatchMode, string Status, long EstimatedValue, decimal DepositRatePct,
     long DepositAmount, int ConvertedCrabs, DateTimeOffset PlacedAt, DateTimeOffset? HoldExpiresAt, DateTimeOffset? DepositedAt,
     DateTimeOffset? ConfirmedAt, string DeliveryAddress, decimal? DeliveryDistanceKm, IReadOnlyList<PreorderLineResponse> Lines,
-    IReadOnlyList<TrancheResponse> Tranches, DepositPaymentResponse? Deposit, string? CancelReason);
+    IReadOnlyList<TrancheResponse> Tranches, DepositPaymentResponse? Deposit, string? CancelReason,
+    bool OutsideRadius = false, string? DeliveryTerms = null, long? DeliveryFeeTotal = null);
+
+public sealed record DeliveryAreaResponse(decimal? DistanceKm, decimal? DeliveryRadiusKm, bool HasCoordinates, bool OutsideRadius);
+
+public sealed class DeliveryQuoteFee
+{
+    [Range(1, 50)] public byte Seq { get; set; }
+    [Range(0, 100_000_000)] public long DeliveryFee { get; set; }
+}
+
+public sealed class DeliveryQuoteDecisionRequest
+{
+    public bool Accept { get; set; }
+    [Required, StringLength(500, MinimumLength = 3)] public string Terms { get; set; } = "";
+    public List<DeliveryQuoteFee>? Fees { get; set; }
+}
+
+public sealed record DeliveryQuoteResponse(long QuoteId, string BatchCode, string DeliveryAddress, decimal DistanceKm, string Status,
+    DateTimeOffset? ExpiresAt, string? Terms, IReadOnlyList<DeliveryQuoteFee>? Fees, long? TotalDeliveryFee, long? OrderId,
+    IReadOnlyList<PreorderLineRequest> Lines, IReadOnlyList<TrancheRequest> Tranches, long DeliverySiteId, decimal Latitude, decimal Longitude);
 
 public sealed record SpecAvailability(string SpecCode, string SpecName, long PricePerKg, int ConversionWeightG, int OfferedQuantity, int Committed, int Remaining);
 public sealed record AvailabilityResponse(string BatchCode, bool AcceptingPreorders, int SellableCrabs, int CommittedCrabs, int RemainingCrabs,

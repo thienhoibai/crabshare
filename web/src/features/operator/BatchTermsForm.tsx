@@ -8,7 +8,7 @@ import {
   DecimalInput, Field, Input, MoneyInput, NumberInput, OpBtn, OpMore, OpNote, OpPanel, RadioCards, Select, TextArea, errorMessage, formatVnd, label, useGet, useSend,
 } from '../../shared/ui/console'
 import BatchOffersEditor, { offersToRequest, type OfferDrafts } from './BatchOffersEditor'
-import { todayIso } from './opA'
+import { todayIso, type FarmBoxPage } from './opA'
 
 export type TermsPart = 'lo' | 'gia'
 const CRAB_TYPES = ['FatteningMudCrab', 'RoeCrab', 'YoungFemaleCrab', 'OilRoeCrab']
@@ -65,6 +65,7 @@ export default function BatchTermsForm({ batch, part, onPart, onSaved }: {
   const [tiers, setTiers] = useState<Tier[]>(() => (batch?.remunerationTiers ?? []).map((t) => ({ id: tierId++, from: t.survivalFromPct, to: t.survivalToPct, rate: t.ratePct })))
   const sites = useGet<PartySiteResponse[]>('/api/me/sites')
   const buyers = useGet<PartySummaryResponse[]>('/api/parties/directory', { roleType: 'OfftakeBuyer' })
+  const availableBoxes = useGet<FarmBoxPage>('/api/boxes', { status: 'Available', pageSize: 1 }, { retry: false })
   const save = useSend<BatchResponse, BatchRequest>(batch ? 'put' : 'post', batch ? `/api/batches/${encodeURIComponent(batch.batchCode)}` : '/api/batches', {
     success: batch ? 'Đã lưu Lô.' : 'Đã tạo Lô nháp.', onSuccess: onSaved, quietError: true,
   })
@@ -72,6 +73,8 @@ export default function BatchTermsForm({ batch, part, onPart, onSaved }: {
   const patchTier = (id: number, change: Partial<Tier>) => setTiers((old) => old.map((x) => (x.id === id ? { ...x, ...change } : x)))
 
   const dispatchSites = (sites.data ?? []).filter((s) => s.status === 'Active' && (s.siteType === 'Farm' || s.siteType === 'Warehouse'))
+  const freeBoxes = availableBoxes.data?.total ?? null
+  const overBoxes = f.hasHolding && freeBoxes !== null && f.plannedQuantity !== null && f.plannedQuantity > freeBoxes
   const offers = offersToRequest(f.offers)
   const minOffer = offers && offers.length ? Math.min(...offers.map((o) => o.pricePerKg ?? 0)) : null
   const base = f.baseRemunerationPct
@@ -80,6 +83,7 @@ export default function BatchTermsForm({ batch, part, onPart, onSaved }: {
   const missingLot = [
     !f.title.trim() && 'Nhập tên Lô',
     !f.plannedQuantity && 'Nhập số con',
+    overBoxes && `Sản lượng (${f.plannedQuantity} con) vượt số hộp trống của trại (${freeBoxes} hộp)`,
     (!f.expectedAvgWeightG || f.expectedAvgWeightG < 50) && 'Khối lượng trung bình từ 50 g',
     (!f.expectedReceiptDate || f.expectedReceiptDate <= todayIso()) && 'Ngày nhận cua phải sau hôm nay',
     f.hasHolding && !f.holdingDays && 'Nhập số ngày nuôi',
@@ -129,7 +133,12 @@ export default function BatchTermsForm({ batch, part, onPart, onSaved }: {
                   {CRAB_TYPES.map((c) => <option key={c} value={c}>{label('crabType', c)}</option>)}
                 </Select>
               </Field>
-              <Field label="Số con" required>
+              <Field
+                label="Số con"
+                required
+                hint={f.hasHolding && freeBoxes !== null ? `Trại còn ${freeBoxes} hộp trống` : undefined}
+                error={overBoxes ? `Tối đa ${freeBoxes} hộp trống khi có lưu nuôi.` : undefined}
+              >
                 <NumberInput unit="con" max={100000} value={f.plannedQuantity} onChange={(v) => set('plannedQuantity', v)} />
               </Field>
               <Field label="Khối lượng trung bình" required>

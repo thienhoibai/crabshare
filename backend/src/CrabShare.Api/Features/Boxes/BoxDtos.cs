@@ -7,6 +7,9 @@ public sealed class BoxRangeRequest : IValidatableObject
     [Range(1, int.MaxValue)] public int From { get; set; }
     [Range(1, int.MaxValue)] public int To { get; set; }
     [Range(1, 30)] public int Width { get; set; } = 4;
+    [MaxLength(10), RegularExpression(@"^[A-Za-z0-9 _-]+$")] public string? RowCode { get; set; }
+    [Range(1, short.MaxValue)] public short? RackNo { get; set; }
+    [Range(1, 100)] public short? ColumnsPerTier { get; set; }
     public IEnumerable<ValidationResult> Validate(ValidationContext context)
     {
         if (To < From) yield return new ValidationResult("Số cuối phải lớn hơn hoặc bằng số đầu.", [nameof(To)]);

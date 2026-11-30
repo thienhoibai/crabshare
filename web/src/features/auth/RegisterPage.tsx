@@ -1,14 +1,17 @@
-import { useState, type FormEvent } from 'react'
+﻿import { useState, type FormEvent } from 'react'
 import { isAxiosError } from 'axios'
 import { ArrowRight } from 'lucide-react'
 import { useNavigate } from 'react-router'
 import { errorMessage, type ApiProblem } from '../../shared/api/http'
+import { homePathFor, PROFILE_SETUP_PATH } from '../../shared/auth/authStore'
 import { Checkbox, Field, Input, OpBtn, OpNote, RadioCards } from '../../shared/ui/console'
 import AuthLayout from './AuthLayout'
+import GoogleSignInButton from './GoogleSignInButton'
 import PasswordInput from './PasswordInput'
-import { useRegister } from './authApi'
+import TermsDialog from './TermsDialog'
+import { useGoogleLogin, useRegister } from './authApi'
 
-type RoleChoice = 'Customer' | 'Investor'
+type RoleChoice = 'Customer' | 'Investor' | 'Operator'
 const PHONE_TAKEN = 'Số điện thoại này đã được dùng cho một tài khoản khác.'
 
 function isPhoneConflict(error: unknown) {
@@ -25,6 +28,8 @@ function isPhoneConflict(error: unknown) {
 export default function RegisterPage() {
   const navigate = useNavigate()
   const register = useRegister()
+  const googleLogin = useGoogleLogin()
+  const busy = register.isPending || googleLogin.isPending
   const [role, setRole] = useState<RoleChoice>('Customer')
   const [fullName, setFullName] = useState('')
   const [email, setEmail] = useState('')
@@ -32,6 +37,7 @@ export default function RegisterPage() {
   const [rejectedPhone, setRejectedPhone] = useState<string | null>(null)
   const [password, setPassword] = useState('')
   const [terms, setTerms] = useState(false)
+  const [termsOpen, setTermsOpen] = useState(false)
   const [message, setMessage] = useState('')
   const [attempted, setAttempted] = useState(false)
 
@@ -70,17 +76,18 @@ export default function RegisterPage() {
 
     const submittedPhone = phone.trim()
     const phoneField = event.currentTarget.elements.namedItem('phone')
+    const apiRole = role === 'Investor' ? 'Investor' : 'Customer'
     register.mutate(
       {
         email: email.trim(),
         password,
         fullName: fullName.trim(),
         phone: submittedPhone || undefined,
-        role,
+        role: apiRole,
         partyType: 'Individual',
       },
       {
-        onSuccess: () => navigate('/hoan-thien-ho-so', { replace: true }),
+        onSuccess: () => navigate(role === 'Operator' ? '/dang-ky-ho-nuoi' : '/hoan-thien-ho-so', { replace: true }),
         onError: (e) => {
           if (!isPhoneConflict(e)) return setMessage(errorMessage(e))
           setRejectedPhone(submittedPhone)
@@ -103,10 +110,15 @@ export default function RegisterPage() {
             options={[
               { value: 'Customer', label: 'Khách hàng' },
               { value: 'Investor', label: 'Nhà đầu tư' },
+              { value: 'Operator', label: 'Người nuôi' },
             ]}
           />
           <p className="auth-role-hint" aria-live="polite">
-            {role === 'Customer' ? 'Đặt trước cua và tra cứu nguồn gốc.' : 'Xác minh danh tính sau khi tạo tài khoản.'}
+            {role === 'Customer'
+              ? 'Đặt trước cua và tra cứu nguồn gốc.'
+              : role === 'Investor'
+                ? 'Xác minh danh tính sau khi tạo tài khoản.'
+                : 'Tạo tài khoản xong điền hồ sơ hộ nuôi ngay.'}
           </p>
         </fieldset>
 
@@ -134,17 +146,40 @@ export default function RegisterPage() {
         <div className="auth-consent">
           <Checkbox name="terms" checked={terms} onChange={setTerms} required
             aria-invalid={termsError ? true : undefined} aria-describedby={termsError ? 'register-terms-description' : undefined}>
-            Tôi đồng ý điều khoản sử dụng
+            Tôi đồng ý <button type="button" className="auth-consent__link" onClick={(e) => { e.preventDefault(); setTermsOpen(true) }}>điều khoản sử dụng</button>
           </Checkbox>
           {termsError && <p id="register-terms-description" className="op-field__error">{termsError}</p>}
         </div>
 
         {message && <div role="alert"><OpNote tone="danger">{message}</OpNote></div>}
-        <OpBtn className="auth-submit" type="submit" full disabled={register.isPending}>
+        <OpBtn className="auth-submit" type="submit" full disabled={busy}>
           {register.isPending ? 'Đang tạo tài khoản…' : 'Tạo tài khoản'}
           <ArrowRight size={18} aria-hidden="true" />
         </OpBtn>
       </form>
+      <TermsDialog open={termsOpen} onClose={() => setTermsOpen(false)} onRead={() => { setTerms(true); setTermsOpen(false) }} />
+
+      <GoogleSignInButton
+        mode="register"
+        disabled={busy}
+        onCredential={(idToken) => {
+          setMessage('')
+          const apiRole = role === 'Investor' ? 'Investor' : 'Customer'
+          googleLogin.mutate(
+            { idToken, role: apiRole },
+            {
+              onSuccess: (res) => navigate(
+                role === 'Operator'
+                  ? '/dang-ky-ho-nuoi'
+                  : res.user.customerProfileRequired || role === 'Investor' ? PROFILE_SETUP_PATH : homePathFor(res.user),
+                { replace: true },
+              ),
+              onError: (e) => setMessage(errorMessage(e)),
+            },
+          )
+        }}
+      />
     </AuthLayout>
   )
 }
+

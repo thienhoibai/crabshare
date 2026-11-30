@@ -5,8 +5,8 @@ import { useEffect, useState } from 'react'
 import { ListPlus, Plus } from 'lucide-react'
 import type { BoxRangeRequest, CreateBoxRequest, PagedResultOfBatchResponse, UpdateBoxRequest } from '../../shared/api/api.gen'
 import {
-  Field, Input, NumberInput, OpBtn, OpConfirm, OpEmpty, OpFacts, OpHeading, OpKv, OpModal, OpMore, OpPanel, QueryView, Select, StatusBadge, formatDateTime,
-  label, options, useGet, useSend,
+  AuthImage, Field, Input, NumberInput, OpBtn, OpConfirm, OpEmpty, OpFacts, OpHeading, OpKv, OpModal, OpMore, OpPanel, QueryView, Select, StatusBadge,
+  formatDateTime, label, options, useGet, useSend,
 } from '../../shared/ui/console'
 import { boxPlace, isEnded, num, type FarmBox, type FarmBoxPage } from './opA'
 import Pager from './Pager'
@@ -50,6 +50,9 @@ function AddBoxDialog({ onClose }: { onClose: () => void }) {
 function RangeDialog({ onClose }: { onClose: () => void }) {
   const [from, setFrom] = useState<number | null>(null)
   const [to, setTo] = useState<number | null>(null)
+  const [rackNo, setRackNo] = useState<number | null>(null)
+  const [columnsPerTier, setColumnsPerTier] = useState<number | null>(10)
+  const [rowCode, setRowCode] = useState('')
   const [width, setWidth] = useState<number | null>(4)
   const create = useSend<{ created: number; from: string; to: string }, BoxRangeRequest>('post', '/api/boxes/range', {
     success: (r) => `Đã tạo ${r.created} hộp, từ ${r.from} tới ${r.to}.`, onSuccess: onClose, quietError: true,
@@ -59,20 +62,29 @@ function RangeDialog({ onClose }: { onClose: () => void }) {
   return (
     <OpConfirm
       title="Đánh số nhiều hộp"
-      sub={valid ? `Từ ${pad(from ?? 0)} tới ${pad(to ?? 0)}` : undefined}
+      sub={valid ? `Từ ${pad(from ?? 0)} tới ${pad(to ?? 0)}${rackNo ? ` · dàn R${String(rackNo).padStart(2, '0')}` : ''}` : undefined}
       confirmLabel={valid ? `Tạo ${num((to ?? 0) - (from ?? 0) + 1)} hộp` : 'Tạo hộp'}
       pending={create.isPending}
       error={create.error}
       disabled={!valid}
       onClose={onClose}
-      onConfirm={() => create.mutate({ from: from ?? 0, to: to ?? 0, width: width ?? 4 })}
+      onConfirm={() => create.mutate({
+        from: from ?? 0, to: to ?? 0, width: width ?? 4,
+        ...(rackNo ? { rackNo, ...(columnsPerTier ? { columnsPerTier } : {}) } : {}),
+        ...(rowCode.trim() ? { rowCode: rowCode.trim() } : {}),
+      })}
     >
       <div className="op-form__row">
         <Field label="Từ số" required><NumberInput value={from} onChange={setFrom} /></Field>
         <Field label="Đến số" required error={from && to && to < from ? 'Phải từ số đầu trở lên.' : undefined}><NumberInput value={to} onChange={setTo} /></Field>
+        <Field label="Dàn (tuỳ chọn)" hint="Ví dụ: 1 → dàn R01"><NumberInput value={rackNo} max={32767} onChange={setRackNo} /></Field>
       </div>
       <OpMore label="Tuỳ chọn thêm">
-        <Field label="Số chữ số" hint="Thêm số 0 ở đầu cho đủ"><NumberInput value={width} max={30} onChange={setWidth} /></Field>
+        <div className="op-form__row">
+          <Field label="Số chữ số" hint="Thêm số 0 ở đầu cho đủ"><NumberInput value={width} max={30} onChange={setWidth} /></Field>
+          <Field label="Số hộp mỗi tầng" hint="Tự chia tầng/cột khi có số dàn"><NumberInput value={columnsPerTier} max={100} onChange={setColumnsPerTier} disabled={!rackNo} /></Field>
+          <Field label="Dãy"><Input value={rowCode} maxLength={10} onChange={(e) => setRowCode(e.target.value)} /></Field>
+        </div>
       </OpMore>
     </OpConfirm>
   )
@@ -84,12 +96,21 @@ function BoxDialog({ box, onClose }: { box: FarmBox; onClose: () => void }) {
     success: next === 'Maintenance' ? `Hộp ${box.slotCode} chuyển sang bảo trì.` : `Hộp ${box.slotCode} dùng lại được.`, onSuccess: onClose, quietError: true,
   })
   const facts = (
-    <OpKv items={[
-      { label: 'Trạng thái', value: <StatusBadge kind="box" value={box.status} /> },
-      { label: 'Vị trí', value: [boxPlace(box), box.rowCode ? `dãy ${box.rowCode}` : ''].filter(Boolean).join(' · ') },
-      { label: 'Lô đang dùng', value: box.batchCode ? <a className="op-link" href={`/operator/batches/${encodeURIComponent(box.batchCode)}/luu-nuoi`}>{box.batchCode}</a> : null },
-      { label: 'Ảnh gần nhất', value: box.latestEvidence ? <>{formatDateTime(box.latestEvidence.receivedAt)} · {label('evidence', box.latestEvidence.reviewStatus)}</> : null },
-    ]} />
+    <>
+      <OpKv items={[
+        { label: 'Trạng thái', value: <StatusBadge kind="box" value={box.status} /> },
+        { label: 'Vị trí', value: [boxPlace(box), box.rowCode ? `dãy ${box.rowCode}` : ''].filter(Boolean).join(' · ') },
+        { label: 'Lô đang dùng', value: box.batchCode ? <a className="op-link" href={`/operator/batches/${encodeURIComponent(box.batchCode)}/luu-nuoi`}>{box.batchCode}</a> : null },
+        { label: 'Ảnh gần nhất', value: box.latestEvidence ? <>{formatDateTime(box.latestEvidence.receivedAt)} · {label('evidence', box.latestEvidence.reviewStatus)}</> : null },
+      ]} />
+      {box.latestEvidence && (
+        <div className="op-thumbs" style={{ marginTop: 12 }}>
+          <figure style={{ margin: 0 }}>
+            <AuthImage path={`/api/operators/me/evidence/${box.latestEvidence.id}/image`} alt={`Ảnh hộp ${box.slotCode}`} />
+          </figure>
+        </div>
+      )}
+    </>
   )
   // Hộp đang thuộc một Lô thì API không cho đổi trạng thái.
   if (box.status === 'Occupied' || box.batchCode) return <OpModal title={`Hộp ${box.slotCode}`} onClose={onClose}>{facts}</OpModal>

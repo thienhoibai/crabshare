@@ -64,7 +64,7 @@ public static class Br15Scenario
     public sealed record BatchHandle(string Code, long BatchId, Br15Fixture.Farmer Farmer, long BuyerPartyId);
 
     /// <summary>Lô P đã duyệt, đang gọi vốn; tỷ lệ đặt trước tối thiểu có thể hạ về 0 cho test không có đơn.</summary>
-    public static async Task<BatchHandle> FundingBatchAsync(Br15Fixture f, bool zeroPreorderRatio = false, int slots = 0)
+    public static async Task<BatchHandle> FundingBatchAsync(Br15Fixture f, bool zeroPreorderRatio = false, int slots = 250)
     {
         var farmer = await f.CreateFarmerAsync(slots);
         var buyer = await OfftakeBuyerAsync(f);
@@ -123,7 +123,7 @@ public static class Br15Scenario
         db.Contributions.Add(contribution);
         await db.SaveChangesAsync();
         // Tiền góp vào tài khoản của Lô như giao dịch đã đối soát (BR-232: số dư dẫn xuất từ giao dịch tiền).
-        if (await db.BatchAccounts.Where(a => a.BatchId == batchId).Select(a => (long?)a.BatchAccountId).SingleOrDefaultAsync() is { } account)
+        if (await db.BatchAccounts.Where(a => a.BatchId == batchId).Select(a => (long?)a.BatchRecordId).SingleOrDefaultAsync() is { } account)
         {
             db.ProviderTransactions.Add(new ProviderTransaction
             {
@@ -166,7 +166,7 @@ public static class Br15Scenario
         };
         db.PartySites.Add(site);
         await db.SaveChangesAsync();
-        return new Customer(userId, partyId, site.SiteId);
+        return new Customer(userId, partyId, site.PartyRecordId);
     }
 
     public sealed record CrabSet(BatchHandle Batch, IReadOnlyList<string> CrabCodes, long SupplierPartyId);
@@ -175,7 +175,7 @@ public static class Br15Scenario
     /// Lô P đã mở với 200 con được cấp vốn, trại có <paramref name="slots"/> hộp; ghi thẳng <paramref name="count"/> con đã nhận
     /// (bỏ qua bước kiểm đầu vào), và nếu <paramref name="boxed"/> thì xếp mỗi con vào hộp 0001, 0002… và Lô chuyển InProduction.
     /// </summary>
-    public static async Task<CrabSet> CrabsAsync(Br15Fixture f, int count, bool boxed = true, int slots = 20)
+    public static async Task<CrabSet> CrabsAsync(Br15Fixture f, int count, bool boxed = true, int slots = 250)
     {
         var batch = await FundingBatchAsync(f, zeroPreorderRatio: true, slots: slots);
         await ConfirmedContributionAsync(f, batch.BatchId, 200 * CostPerCrab);
@@ -198,7 +198,7 @@ public static class Br15Scenario
         await db.SaveChangesAsync();
         var lot = new SupplyLot
         {
-            LotCode = $"LN{Guid.NewGuid():N}"[..12], ProcurementOrderId = po.ProcurementOrderId, BatchId = batch.BatchId, OriginRegion = "Năm Căn, Cà Mau",
+            LotCode = $"LN{Guid.NewGuid():N}"[..12], ProcurementOrderId = po.SupplyRecordId, BatchId = batch.BatchId, OriginRegion = "Năm Căn, Cà Mau",
             HarvestedOn = DateOnly.FromDateTime(now.UtcDateTime.AddDays(-1)), DeclaredSpecies = "Scylla paramamosain", DeclaredCount = count,
             DeclaredWeightKg = count * 0.4m, CreatedAt = now,
         };
@@ -206,7 +206,7 @@ public static class Br15Scenario
         await db.SaveChangesAsync();
         var receipt = new GoodsReceipt
         {
-            ReceiptNo = $"GR{Guid.NewGuid():N}"[..12], SupplyLotId = lot.SupplyLotId, BatchId = batch.BatchId, ReceivedAt = now, ReceivedBy = batch.Farmer.UserId,
+            ReceiptNo = $"GR{Guid.NewGuid():N}"[..12], SupplyLotId = lot.SupplyRecordId, BatchId = batch.BatchId, ReceivedAt = now, ReceivedBy = batch.Farmer.UserId,
             AcceptedCount = count, AcceptedWeightG = count * 400, Status = "Completed", CompletedAt = now, CreatedAt = now,
         };
         db.GoodsReceipts.Add(receipt);
@@ -217,7 +217,7 @@ public static class Br15Scenario
         {
             var crab = new CrabUnit
             {
-                CrabCode = $"CU{Guid.NewGuid():N}"[..10].ToUpperInvariant(), BatchId = batch.BatchId, SupplyLotId = lot.SupplyLotId, GoodsReceiptId = receipt.GoodsReceiptId,
+                CrabCode = $"CU{Guid.NewGuid():N}"[..10].ToUpperInvariant(), BatchId = batch.BatchId, SupplyLotId = lot.SupplyRecordId, GoodsReceiptId = receipt.SupplyRecordId,
                 Species = "Scylla paramamosain", Sex = "Male", Maturity = "Mature", ReceivedWeightG = 400, InventoryStatus = boxed ? "Holding" : "Received",
                 ReceivedAt = now, CreatedAt = now, UpdatedAt = now,
             };

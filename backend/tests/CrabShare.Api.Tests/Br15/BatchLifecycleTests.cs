@@ -362,4 +362,29 @@ public sealed class BatchLifecycleTests(Br15Fixture f) : IClassFixture<Br15Fixtu
         Assert.DoesNotContain("roi", text.Replace("receipt", ""));
         Assert.DoesNotContain("yield", text);
     }
+
+    [Fact]
+    public async Task Holding_batch_enforces_free_box_capacity_and_snapshots_reference_price_range()
+    {
+        var farmer = await f.CreateFarmerAsync(slots: 40);
+        var buyer = await OfftakeBuyerAsync();
+        using var client = farmer.Client(f);
+
+        var specs = await Br15Fixture.Body(await client.GetAsync("/api/specs?crabType=FatteningMudCrab"));
+        var lG1 = specs.EnumerateArray().Single(s => s.GetProperty("specCode").GetString() == "FAT-L-G1");
+        Assert.True(lG1.GetProperty("refMinPricePerKg").GetInt64() > 0);
+        Assert.True(lG1.GetProperty("refMaxPricePerKg").GetInt64() > lG1.GetProperty("refMinPricePerKg").GetInt64());
+
+        var overBoxes = await Br15Fixture.PostJson(client, "/api/batches", Br15Scenario.Terms(buyer, planned: 41, holding: true));
+        Assert.Equal("batch.exceeds_free_boxes", await Br15Fixture.ErrorCode(overBoxes));
+
+        var noHolding = await Br15Fixture.PostJson(client, "/api/batches", Br15Scenario.Terms(buyer, planned: 100, holding: false));
+        Assert.Equal(HttpStatusCode.Created, noHolding.StatusCode);
+
+        var withinBoxes = await Br15Fixture.Body(await Br15Fixture.PostJson(client, "/api/batches", Br15Scenario.Terms(buyer, planned: 40, holding: true)));
+        Assert.Equal(1_000_000, withinBoxes.GetProperty("minContribution").GetInt64());
+        var snapOffer = withinBoxes.GetProperty("offers").EnumerateArray().Single(o => o.GetProperty("specCode").GetString() == "FAT-L-G1");
+        Assert.Equal(lG1.GetProperty("refMinPricePerKg").GetInt64(), snapOffer.GetProperty("refMinPricePerKg").GetInt64());
+        Assert.Equal(lG1.GetProperty("refMaxPricePerKg").GetInt64(), snapOffer.GetProperty("refMaxPricePerKg").GetInt64());
+    }
 }

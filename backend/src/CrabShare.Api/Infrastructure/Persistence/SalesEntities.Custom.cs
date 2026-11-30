@@ -19,12 +19,13 @@ public partial class SalesOrder
     [Column("cancel_requested_at"), Precision(3)] public DateTimeOffset? CancelRequestedAt { get; set; }
     [Column("forfeited_at"), Precision(3)] public DateTimeOffset? ForfeitedAt { get; set; }
     [Column("refunded_at"), Precision(3)] public DateTimeOffset? RefundedAt { get; set; }
+    [Column("outside_radius")] public bool OutsideRadius { get; set; }
+    [Column("delivery_terms"), MaxLength(500)] public string? DeliveryTerms { get; set; }
+    [Column("delivery_fee_total"), Precision(18, 0)] public decimal? DeliveryFeeTotal { get; set; }
 }
 
-[Table("sales_order_line")]
-public sealed class SalesOrderLine
+public sealed class SalesOrderLine : SalesRecord
 {
-    [Key, Column("line_id")] public long LineId { get; set; }
     [Column("order_id")] public long OrderId { get; set; }
     [Column("batch_id")] public long BatchId { get; set; }
     [Column("offer_id")] public long OfferId { get; set; }
@@ -43,22 +44,40 @@ public sealed class SalesOrderLine
     public ProductSpecification Spec { get; set; } = null!;
 }
 
-[Table("delivery_tranche")]
-public sealed class DeliveryTranche
+public sealed class DeliveryTranche : DeliveryRecord
 {
-    [Key, Column("tranche_id")] public long TrancheId { get; set; }
     [Column("order_id")] public long OrderId { get; set; }
     [Column("seq")] public byte Seq { get; set; }
     [Column("due_date")] public DateOnly DueDate { get; set; }
     /// <summary>Planned, Allocated, Dispatched, Accepted, Completed, Cancelled.</summary>
     [Column("status"), MaxLength(20), Unicode(false)] public string Status { get; set; } = "Planned";
+    [Column("preorder_delivery_fee"), Precision(18, 0)] public decimal? DeliveryFee { get; set; }
     [Column("created_at"), Precision(3)] public DateTimeOffset CreatedAt { get; set; }
     [Column("updated_at"), Precision(3)] public DateTimeOffset UpdatedAt { get; set; }
     public List<DeliveryTrancheLine> Lines { get; set; } = [];
 }
 
-[Table("delivery_tranche_line")]
-public sealed class DeliveryTrancheLine
+public sealed class PreorderDeliveryQuote : SalesRecord
+{
+    [Column("batch_id")] public long BatchId { get; set; }
+    [Column("quote_customer_id")] public long CustomerId { get; set; }
+    [Column("delivery_site_id")] public long DeliverySiteId { get; set; }
+    [Column("delivery_address"), MaxLength(500)] public string DeliveryAddress { get; set; } = "";
+    [Column("latitude"), Precision(10, 7)] public decimal Latitude { get; set; }
+    [Column("longitude"), Precision(10, 7)] public decimal Longitude { get; set; }
+    [Column("distance_km"), Precision(7, 1)] public decimal DistanceKm { get; set; }
+    [Column("order_json")] public string OrderJson { get; set; } = "";
+    /// <summary>Requested, Offered, Declined, Used.</summary>
+    [Column("status"), MaxLength(20), Unicode(false)] public string Status { get; set; } = "Requested";
+    [Column("terms"), MaxLength(500)] public string? Terms { get; set; }
+    [Column("fees_json")] public string? FeesJson { get; set; }
+    [Column("expires_at"), Precision(3)] public DateTimeOffset? ExpiresAt { get; set; }
+    [Column("order_id")] public long? OrderId { get; set; }
+    [Column("created_at"), Precision(3)] public DateTimeOffset CreatedAt { get; set; }
+    public Batch Batch { get; set; } = null!;
+}
+
+public sealed class DeliveryTrancheLine : DeliveryRecord
 {
     [Column("tranche_id")] public long TrancheId { get; set; }
     [Column("line_id")] public long LineId { get; set; }

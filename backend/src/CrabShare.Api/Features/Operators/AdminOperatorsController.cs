@@ -30,4 +30,9 @@ public sealed class AdminOperatorsController(OperatorReviewService operators) : 
     [HttpPost("{id:long}/suspend")]
     public async Task<ActionResult<AdminOperatorResponse>> Suspend(long id, OperatorDecisionRequest req, CancellationToken ct)
         => Ok(await operators.DecideAsync(id, "suspend", null, req.Reason, ct));
+
+    [EndpointSummary("Khôi phục hộ nuôi đang tạm dừng")]
+    [HttpPost("{id:long}/reinstate")]
+    public async Task<ActionResult<AdminOperatorResponse>> Reinstate(long id, OperatorDecisionRequest req, CancellationToken ct)
+        => Ok(await operators.DecideAsync(id, "reinstate", null, req.Reason, ct));
 }

@@ -7,6 +7,7 @@ using CrabShare.Api.Features.Batches;
 using CrabShare.Api.Features.Devices;
 using CrabShare.Api.Features.Evidence;
 using CrabShare.Api.Features.Quality;
+using CrabShare.Api.Infrastructure.Email;
 using CrabShare.Api.Infrastructure.Persistence;
 using CrabShare.Api.Infrastructure.Persistence.Entities;
 using CrabShare.Api.Infrastructure.Storage;
@@ -46,25 +47,27 @@ public sealed class GradingStationProcessor(GradingService grading) : IStationMe
 /// </summary>
 public sealed partial class GradingService(AppDbContext db, ICurrentUser me, TimeProvider clock, IAuditLog audit, BatchAccess access,
     QcAssignmentService qc, PlatformParameters parameters, IFileStorage files, ICarapaceAi ai, EvidenceImageProcessor images,
-    IGradingHooks hooks)
+    IGradingHooks hooks, IWorkflowEmailNotifier? emailNotifier = null)
 {
+    private sealed record AssignedQcNotice(long QcUserId, string BatchCode, bool Created);
+
     // ---------- Số đo và đề xuất ----------
 
     /// <summary>Lượt đo bằng trạm vừa nhận bản tin (Received): ghi khối lượng từ cân, chạy AI trên hai ảnh, đề xuất hạng.</summary>
     public async Task ProcessStationAsync(long sessionId, CancellationToken ct)
     {
-        var s = await db.MeasurementSessions.AsNoTracking().SingleOrDefaultAsync(x => x.MeasurementSessionId == sessionId, ct);
+        var s = await db.MeasurementSessions.AsNoTracking().SingleOrDefaultAsync(x => x.MeasurementRecordId == sessionId, ct);
         if (s is not { Status: "Received", WeightG: not null, WhiteImageUri: not null }) return;
         var crabType = await db.Batches.Where(b => b.BatchId == s.BatchId).Select(b => b.CrabType).SingleAsync(ct);
         var white = await ReadAllAsync(s.WhiteImageUri, ct);
         var red = s.RedImageUri is null ? null : await ReadAllAsync(s.RedImageUri, ct);
         var result = await ai.InferAsync(new CarapaceAiRequest(s.SessionNo, crabType, s.WeightG.Value, s.CameraHeightMm, white, red), ct);
 
-        await db.InTransactionAsync(async () =>
+        var notice = await db.InTransactionAsync<AssignedQcNotice?>(async () =>
         {
             await audit.LockAsync(ct);
-            var session = await db.MeasurementSessions.SingleAsync(x => x.MeasurementSessionId == sessionId, ct);
-            if (session.Status != "Received") return; // lần xử lý khác đã làm xong
+            var session = await db.MeasurementSessions.SingleAsync(x => x.MeasurementRecordId == sessionId, ct);
+            if (session.Status != "Received") return null; // lần xử lý khác đã làm xong
             var now = clock.GetUtcNow();
             db.MeasurementValues.Add(new MeasurementValue
             {
@@ -76,10 +79,15 @@ public sealed partial class GradingService(AppDbContext db, ICurrentUser me, Tim
             session.Status = "Measured";
             session.UpdatedAt = now;
             await db.SaveChangesAsync(ct);
-            var decision = await ProposeAsync(session, now, ct);
+            var (decision, assignedQc) = await ProposeAsync(session, now, ct);
             await audit.WriteAsync("measurement_session", sessionId, "measure", new { status = "Received" },
                 new { session.Status, decision.DecisionNo, decisionStatus = decision.Status, decision.HoldReasons, ai = result.ModelName, result.Simulated }, ct);
+            return assignedQc;
         }, ct, IsolationLevel.Serializable);
+
+        if (emailNotifier is not null && notice is { Created: true })
+            await emailNotifier.NotifyQcAssignedAsync(notice.QcUserId, QcAssignmentKinds.GradingSession, notice.BatchCode,
+                $"Buổi phân hạng Lô {notice.BatchCode}", null, ct);
     }
 
     /// <summary>Chạy lại xử lý cho lượt đo đã nhận bản tin nhưng chưa xử lý xong (ví dụ pool kiểm phẩm trống lúc nhận).</summary>
@@ -90,7 +98,7 @@ public sealed partial class GradingService(AppDbContext db, ICurrentUser me, Tim
         await access.RequireOperatorAsync(await db.Batches.SingleAsync(b => b.BatchId == session.BatchId, ct), ct);
         if (session.Status != "Received")
             throw new BusinessRuleException("grading.session_not_received", "Chỉ xử lý lại lượt đo đã nhận bản tin mà chưa có số đo.");
-        await ProcessStationAsync(session.MeasurementSessionId, ct);
+        await ProcessStationAsync(session.MeasurementRecordId, ct);
         return await MeasurementsAsync(sessionNo, ct);
     }
 
@@ -103,11 +111,11 @@ public sealed partial class GradingService(AppDbContext db, ICurrentUser me, Tim
         BatchService.Validate(req);
         if (req is { WeightG: null, CarapaceLengthCm: null, CarapaceWidthCm: null, EdgeBandMm: null })
             throw new BusinessRuleException("grading.values_required", "Nhập ít nhất một số đo.");
-        await db.InTransactionAsync(async () =>
+        var notice = await db.InTransactionAsync(async () =>
         {
             await audit.LockAsync(ct);
             var session = await db.MeasurementSessions.FromSqlInterpolated(
-                    $"SELECT * FROM dbo.measurement_session WITH (UPDLOCK, HOLDLOCK) WHERE session_no = {sessionNo}").SingleOrDefaultAsync(ct)
+                    $"SELECT * FROM dbo.measurement_record WITH (UPDLOCK, HOLDLOCK) WHERE record_type = 'Session' AND session_no = {sessionNo}").SingleOrDefaultAsync(ct)
                           ?? throw new NotFoundException("grading.session_not_found", "Không tìm thấy lượt đo.");
             var batch = await db.Batches.SingleAsync(b => b.BatchId == session.BatchId, ct);
             await RequireMeasurerAsync(batch, ct);
@@ -129,7 +137,7 @@ public sealed partial class GradingService(AppDbContext db, ICurrentUser me, Tim
                 if (value is { } v)
                     db.MeasurementValues.Add(new MeasurementValue
                     {
-                        MeasurementSessionId = session.MeasurementSessionId, Metric = metric, Value = decimal.Round(v, 2), Unit = unit, Method = method,
+                        MeasurementSessionId = session.MeasurementRecordId, Metric = metric, Value = decimal.Round(v, 2), Unit = unit, Method = method,
                         RecordedBy = me.UserId, RecordedAt = now,
                     });
             }
@@ -148,10 +156,14 @@ public sealed partial class GradingService(AppDbContext db, ICurrentUser me, Tim
             }
             session.UpdatedAt = now;
             await db.SaveChangesAsync(ct);
-            var decision = await ProposeAsync(session, now, ct);
-            await audit.WriteAsync("measurement_session", session.MeasurementSessionId, "record_values", null,
+            var (decision, assignedQc) = await ProposeAsync(session, now, ct);
+            await audit.WriteAsync("measurement_session", session.MeasurementRecordId, "record_values", null,
                 new { req.WeightG, req.CarapaceLengthCm, req.CarapaceWidthCm, req.EdgeBandMm, decision.DecisionNo, decision.Status, decision.HoldReasons }, ct);
+            return assignedQc;
         }, ct, IsolationLevel.Serializable);
+        if (emailNotifier is not null && notice is { Created: true })
+            await emailNotifier.NotifyQcAssignedAsync(notice.QcUserId, QcAssignmentKinds.GradingSession, notice.BatchCode,
+                $"Buổi phân hạng Lô {notice.BatchCode}", null, ct);
         return await MeasurementsAsync(sessionNo, ct);
     }
 
@@ -174,7 +186,7 @@ public sealed partial class GradingService(AppDbContext db, ICurrentUser me, Tim
                 db.MeasurementValues.Add(new MeasurementValue
                 {
                     MeasurementSessionId = sessionId, Metric = metric, Value = v, Unit = unit, Method = "AI", Confidence = image.Confidence,
-                    AiInferenceId = inference.AiInferenceId, RecordedAt = now,
+                    AiInferenceId = inference.MeasurementRecordId, RecordedAt = now,
                 });
         }
         Add("CarapaceLengthCm", image.CarapaceLengthCm, "cm");
@@ -184,19 +196,19 @@ public sealed partial class GradingService(AppDbContext db, ICurrentUser me, Tim
     }
 
     /// <summary>Đề xuất từ số đo mới nhất của lượt đo; thay phiên bản đề xuất còn chờ (Draft, Hold) của con cua bằng phiên bản mới.</summary>
-    private async Task<GradeDecision> ProposeAsync(MeasurementSession session, DateTimeOffset now, CancellationToken ct)
+    private async Task<(GradeDecision Decision, AssignedQcNotice? AssignedQc)> ProposeAsync(MeasurementSession session, DateTimeOffset now, CancellationToken ct)
     {
         var batch = await db.Batches.SingleAsync(b => b.BatchId == session.BatchId, ct);
         var ruleSet = await RuleSetForAsync(batch, ct);
-        var values = await db.MeasurementValues.AsNoTracking().Where(v => v.MeasurementSessionId == session.MeasurementSessionId)
-            .OrderBy(v => v.RecordedAt).ThenBy(v => v.MeasurementValueId).ToListAsync(ct);
+        var values = await db.MeasurementValues.AsNoTracking().Where(v => v.MeasurementSessionId == session.MeasurementRecordId)
+            .OrderBy(v => v.RecordedAt).ThenBy(v => v.MeasurementRecordId).ToListAsync(ct);
         var weight = values.LastOrDefault(v => v.Metric == "WeightG")?.Value
                      ?? throw new BusinessRuleException("grading.weight_required", "Lượt đo chưa có khối lượng từ cân (BR-153).");
         var caliper = values.LastOrDefault(v => v.Metric == "CarapaceLengthCm" && v.Method == "Caliper");
         var aiLength = values.LastOrDefault(v => v.Metric == "CarapaceLengthCm" && v.Method == "AI");
         var edge = values.LastOrDefault(v => v.Metric == "EdgeBandMm");
-        var white = await db.AiInferences.AsNoTracking().Where(i => i.MeasurementSessionId == session.MeasurementSessionId && i.ImageKind == "White")
-            .OrderByDescending(i => i.AiInferenceId).FirstOrDefaultAsync(ct);
+        var white = await db.AiInferences.AsNoTracking().Where(i => i.MeasurementSessionId == session.MeasurementRecordId && i.ImageKind == "White")
+            .OrderByDescending(i => i.MeasurementRecordId).FirstOrDefaultAsync(ct);
         var threshold = await parameters.GetAsync(ParamKeys.AiConfidenceThreshold, now, ct);
         var length = caliper ?? aiLength;
         var input = new GradeInput(weight, length?.Value, edge?.Value, caliper is null ? white?.Confidence : null,
@@ -221,7 +233,7 @@ public sealed partial class GradingService(AppDbContext db, ICurrentUser me, Tim
         var decision = new GradeDecision
         {
             DecisionNo = Codes.New("GD", 10), CrabUnitId = session.CrabUnitId, BatchId = batch.BatchId,
-            MeasurementSessionId = session.MeasurementSessionId, RuleSetId = ruleSet.RuleSetId, VersionNo = version + 1,
+            MeasurementSessionId = session.MeasurementRecordId, RuleSetId = ruleSet.GradingRuleId, VersionNo = version + 1,
             Status = holds.Count == 0 ? "Draft" : "Hold", WeightG = decimal.Round(weight, 1),
             CarapaceLengthCm = usedLength is { } l ? decimal.Round(l, 2) : null, CIndex = proposal.CIndex,
             EdgeBandMm = proposal.Sensory is null ? null : edge?.Value is { } e ? decimal.Round(e, 2) : null,
@@ -233,40 +245,44 @@ public sealed partial class GradingService(AppDbContext db, ICurrentUser me, Tim
         };
         db.GradeDecisions.Add(decision);
         await db.SaveChangesAsync(ct);
-        await EnsureGradingQcAsync(batch.BatchId, ct);
-        return decision;
+        var assignedQc = await EnsureGradingQcAsync(batch, ct);
+        return (decision, assignedQc);
     }
 
     /// <summary>
     /// BR-017: phân ngẫu nhiên một Nhân viên kiểm phẩm cho buổi đo của Lô. Pool trống thì vẫn giữ số đo và đề xuất;
     /// Admin bổ sung pool rồi gọi phân công lại.
     /// </summary>
-    private async Task<bool> EnsureGradingQcAsync(long batchId, CancellationToken ct)
+    private async Task<AssignedQcNotice?> EnsureGradingQcAsync(Batch batch, CancellationToken ct)
     {
         try
         {
-            await qc.AssignAsync(QcAssignmentKinds.GradingSession, batchId, "Batch", batchId, null, ct);
-            return true;
+            var (assignment, created) = await qc.AssignWithStatusAsync(QcAssignmentKinds.GradingSession, batch.BatchId, "Batch", batch.BatchId, null, ct);
+            return created ? new AssignedQcNotice(assignment.QcUserId, batch.BatchCode, true) : null;
         }
         catch (BusinessRuleException e) when (e.Code == "qc.pool_empty")
         {
-            return false;
+            return null;
         }
     }
 
     /// <summary>Admin phân công (lại) Nhân viên kiểm phẩm cho buổi đo của Lô khi lúc đo pool còn trống.</summary>
     public async Task<BatchGradingSummary> AssignGradingQcAsync(string batchCode, CancellationToken ct)
     {
-        await db.InTransactionAsync(async () =>
+        var notice = await db.InTransactionAsync(async () =>
         {
             await audit.LockAsync(ct);
             var batch = await db.Batches.SingleOrDefaultAsync(b => b.BatchCode == batchCode, ct)
                         ?? throw new NotFoundException("batch.not_found", "Không tìm thấy Lô.");
             if (!await db.GradeDecisions.AnyAsync(d => d.BatchId == batch.BatchId && d.IsCurrent && (d.Status == "Draft" || d.Status == "Hold"), ct))
                 throw new BusinessRuleException("grading.nothing_to_review", "Lô không có quyết định phân hạng nào đang chờ duyệt.");
-            var assignment = await qc.AssignAsync(QcAssignmentKinds.GradingSession, batch.BatchId, "Batch", batch.BatchId, null, ct);
-            await audit.WriteAsync("qc_assignment", assignment.QcAssignmentId, "assign_grading", null, new { batch.BatchCode, assignment.QcUserId }, ct);
+            var (assignment, created) = await qc.AssignWithStatusAsync(QcAssignmentKinds.GradingSession, batch.BatchId, "Batch", batch.BatchId, null, ct);
+            await audit.WriteAsync("qc_assignment", assignment.QcRecordId, "assign_grading", null, new { batch.BatchCode, assignment.QcUserId }, ct);
+            return new AssignedQcNotice(assignment.QcUserId, batch.BatchCode, created);
         }, ct);
+        if (emailNotifier is not null && notice.Created)
+            await emailNotifier.NotifyQcAssignedAsync(notice.QcUserId, QcAssignmentKinds.GradingSession, notice.BatchCode,
+                $"Buổi phân hạng Lô {notice.BatchCode}", null, ct);
         return await BatchSummaryAsync(batchCode, ct);
     }
 
@@ -274,10 +290,10 @@ public sealed partial class GradingService(AppDbContext db, ICurrentUser me, Tim
     private async Task<GradeRuleSet> RuleSetForAsync(Batch batch, CancellationToken ct)
     {
         if (batch.GradeRuleSetId is { } id)
-            return await db.GradeRuleSets.AsNoTracking().Include(s => s.Rules).SingleAsync(s => s.RuleSetId == id, ct);
+            return await db.GradeRuleSets.AsNoTracking().Include(s => s.Rules).SingleAsync(s => s.GradingRuleId == id, ct);
         var active = await db.GradeRuleSets.AsNoTracking().Include(s => s.Rules).SingleOrDefaultAsync(s => s.CrabType == batch.CrabType && s.Status == "Active", ct)
                      ?? throw new BusinessRuleException("grading.no_rule_set", "Chưa có bộ quy tắc phân hạng áp dụng cho loại cua này (BR-038).");
-        await db.Batches.Where(b => b.BatchId == batch.BatchId).ExecuteUpdateAsync(u => u.SetProperty(b => b.GradeRuleSetId, active.RuleSetId), ct);
+        await db.Batches.Where(b => b.BatchId == batch.BatchId).ExecuteUpdateAsync(u => u.SetProperty(b => b.GradeRuleSetId, active.GradingRuleId), ct);
         return active;
     }
 

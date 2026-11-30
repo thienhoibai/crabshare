@@ -247,6 +247,7 @@ export interface LandingWholesaleRow {
   batch: LandingBatch
   offer: LandingOffer
   acceptingPreorders: boolean
+  sellableCrabs?: number | null
   remaining: number | null
   depositRatePct: number | null
   /** Số ngày đã nuôi lấy từ tiến độ công khai; null khi chưa biết. */
@@ -266,6 +267,7 @@ function readyDateOf(batch: LandingBatch, daysRaised: number | null, now: number
 
 interface LandingAvailability {
   acceptingPreorders: boolean
+  sellableCrabs: number | null
   depositRatePct: number | null
   specs: { specCode: string; pricePerKg: number; remaining: number | null }[]
 }
@@ -277,6 +279,7 @@ export function parseLandingAvailability(value: unknown, batchCode: string): Lan
   const rate = nonnegative(a.depositRatePct)
   return {
     acceptingPreorders: a.acceptingPreorders,
+    sellableCrabs: count(a.sellableCrabs),
     depositRatePct: rate !== null && rate <= 100 ? rate : null,
     specs: a.specs.flatMap((value) => {
       const s = row(value)
@@ -350,6 +353,7 @@ export function deriveLandingBatches(
                 batch,
                 offer: { ...offer, pricePerKg: spec.pricePerKg },
                 acceptingPreorders: current.acceptingPreorders,
+                sellableCrabs: current.sellableCrabs,
                 remaining: current.acceptingPreorders ? spec.remaining : null,
                 depositRatePct: current.depositRatePct,
                 daysRaised,

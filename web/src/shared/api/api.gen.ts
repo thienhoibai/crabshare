@@ -15,6 +15,7 @@ export interface AcceptanceResponse {
   balanceDue: number | null
   balanceDueAt: string | null
   balancePaidAt: string | null
+  deliveryFee?: number | null
 }
 
 export interface AcknowledgeAlertRequest {
@@ -134,6 +135,10 @@ export interface AdminOperatorResponse {
   submittedAt: string | null
   approvedAt: string | null
   approvedBy: number | null
+  suspensionReason?: string | null
+  appealReason?: string | null
+  appealedAt?: string | null
+  rejectionReason?: string | null
 }
 
 export interface AdminSettlementSummary {
@@ -229,6 +234,7 @@ export interface ApproveBatchRequest {
 
 export interface ApproveDecisionRequest {
   finalGrade?: string | null
+  roeAssessment?: string | null
   sensoryNote?: string | null
   reason?: string | null
 }
@@ -416,6 +422,9 @@ export interface BoxRangeRequest {
   from?: number
   to?: number
   width?: number
+  rowCode?: string | null
+  rackNo?: number | null
+  columnsPerTier?: number | null
 }
 
 export interface BoxRequest {
@@ -704,6 +713,42 @@ export interface DecisionResponse {
   decidedAt: string | null
 }
 
+export interface DeliveryAreaResponse {
+  distanceKm: number | null
+  deliveryRadiusKm: number | null
+  hasCoordinates: boolean
+  outsideRadius: boolean
+}
+
+export interface DeliveryQuoteDecisionRequest {
+  accept?: boolean
+  terms: string
+  fees?: DeliveryQuoteFee[] | null
+}
+
+export interface DeliveryQuoteFee {
+  seq?: number
+  deliveryFee?: number
+}
+
+export interface DeliveryQuoteResponse {
+  quoteId: number
+  batchCode: string
+  deliveryAddress: string
+  distanceKm: number
+  status: string
+  expiresAt: string | null
+  terms: string | null
+  fees: DeliveryQuoteFee[] | null
+  totalDeliveryFee: number | null
+  orderId: number | null
+  lines: PreorderLineRequest[]
+  tranches: TrancheRequest[]
+  deliverySiteId: number
+  latitude: number
+  longitude: number
+}
+
 export interface DepositPaymentResponse {
   paymentRequestId: number
   referenceCode: string
@@ -864,6 +909,7 @@ export interface ExploreBatchResponse {
   fundingDeadline: string | null
   preorderDeadline: string | null
   costByCategory: ExploreCostCategory[] | null
+  publicFarm?: PublicFarmProfile | null
 }
 
 export interface ExploreCostCategory {
@@ -981,6 +1027,26 @@ export interface GoodsReceiptResponse {
   completedAt: string | null
 }
 
+export interface GoogleLoginRequest {
+  idToken: string
+  role?: SelfRegisterRole
+}
+
+export interface GradeAiLabel {
+  crabCode: string
+  crabNumber: number
+}
+
+export interface GradeAiLabelsRequest {
+  prefix: string
+  labels: GradeAiLabel[]
+}
+
+export interface GradeAiLabelsResponse {
+  prefix: string
+  assigned: number
+}
+
 export interface GradeDecisionResponse {
   decisionNo: string
   batchCode: string
@@ -1005,6 +1071,7 @@ export interface GradeDecisionResponse {
   isSubstandard: boolean
   liveStatus: string | null
   foodSafety: string | null
+  roeAssessment: string | null
   sensoryNote: string | null
   reason: string | null
   hasPhoto: boolean
@@ -1170,6 +1237,7 @@ export interface InvoiceResponse {
   buyerName: string
   status: string
   issuedAt: string
+  deliveryFee?: number | null
 }
 
 export type JsonElement = unknown
@@ -1182,6 +1250,23 @@ export interface KycCheckResponse {
   consentAt: string | null
   checkedAt: string
   failureReason: string | null
+}
+
+export interface KycHandoffClaimRequest {
+  token: string
+}
+
+export interface KycHandoffCreatedResponse {
+  id: number
+  token: string
+  expiresAt: string
+}
+
+export interface KycHandoffStatusResponse {
+  id: number
+  status: string
+  expiresAt: string
+  claimedAt: string | null
 }
 
 export interface KycStatusResponse {
@@ -1220,7 +1305,6 @@ export interface MeasurementValuesRequest {
 }
 
 export interface MeResponse {
-  customerProfileRequired?: boolean
   userId: number
   email: string
   fullName: string
@@ -1228,6 +1312,7 @@ export interface MeResponse {
   status: string
   roles: string[]
   operatorId: number | null
+  customerProfileRequired?: boolean
 }
 
 export interface MilestoneRequest {
@@ -1290,6 +1375,9 @@ export interface OfferResponse {
   pricePerKg: number
   conversionWeightG: number
   offeredQuantity: number
+  refMinPricePerKg?: number | null
+  refMaxPricePerKg?: number | null
+  refMapePct?: number | null
 }
 
 export interface OpenSessionRequest {
@@ -1301,22 +1389,12 @@ export interface OpenSessionRequest {
   procedure?: string
 }
 
-export interface GradeAiLabelsRequest {
-  prefix: string
-  labels: { crabCode: string; crabNumber: number }[]
-}
-
-export interface GradeAiLabelsResponse {
-  prefix: string
-  assigned: number
-}
-
 export interface OpenSessionResponse {
   sessionNo: string
   crabTag: string
   openedAt: string
   batchCode: string
-  bindingVersion: number
+  bindingVersion?: number
 }
 
 export interface OperatorDashboardResponse {
@@ -1389,6 +1467,10 @@ export interface OperatorResponse {
   memberRole: string
   canEdit: boolean
   canSubmit: boolean
+  suspensionReason?: string | null
+  appealReason?: string | null
+  appealedAt?: string | null
+  rejectionReason?: string | null
 }
 
 export interface OrderDeliveriesResponse {
@@ -1400,6 +1482,9 @@ export interface OrderDeliveriesResponse {
   shipments: ShipmentResponse[]
   invoices: InvoiceResponse[]
   returnWindowEndsAt: string | null
+  outsideRadius?: boolean
+  deliveryTerms?: string | null
+  deliveryFeeTotal?: number | null
 }
 
 export interface OrderRatingResponse {
@@ -1514,6 +1599,13 @@ export interface PagedResultOfProductionLogResponse {
 
 export interface PagedResultOfReviewEvidenceSummary {
   items: ReviewEvidenceSummary[]
+  page: number
+  pageSize: number
+  total: number
+}
+
+export interface PagedResultOfSessionResponse {
+  items: SessionResponse[]
   page: number
   pageSize: number
   total: number
@@ -1796,6 +1888,8 @@ export interface PreorderRequest {
   deliverySiteId?: number
   lines: PreorderLineRequest[]
   tranches?: TrancheRequest[] | null
+  deliveryQuoteId?: number | null
+  acceptDeliveryTerms?: boolean
 }
 
 export interface PreorderResponse {
@@ -1817,6 +1911,9 @@ export interface PreorderResponse {
   tranches: TrancheResponse[]
   deposit: DepositPaymentResponse | null
   cancelReason: string | null
+  outsideRadius?: boolean
+  deliveryTerms?: string | null
+  deliveryFeeTotal?: number | null
 }
 
 export interface ProcurementOrderRequest {
@@ -1920,6 +2017,26 @@ export interface ProposeSettlementRequest {
   feedbackDays?: number
 }
 
+export interface PublicFarmProfile {
+  id: string
+  name: string
+  commune: string | null
+  district: string | null
+  province: string | null
+  latitude: number | null
+  longitude: number | null
+  photoUrl: string | null
+  rackCount: number | null
+  boxCount: number | null
+  liveCrabCount: number | null
+  completedBatchCount: number | null
+  ratingAverage: number | null
+  ratingCount: number | null
+  ownerName?: string | null
+  deliveredKg?: number | null
+  ownerPhotoUrl?: string | null
+}
+
 export interface QcInspectorResponse {
   userId: number
   fullName: string
@@ -2012,6 +2129,10 @@ export interface RelatedPartyResponse {
   relation: string
   idNumberLast4: string
   linkedPartyCode: string | null
+}
+
+export interface RemeasureSessionRequest {
+  stationCode: string
 }
 
 export interface RemunerationTierRequest {
@@ -2173,6 +2294,7 @@ export interface SettlementBreakdown {
   commissionAmount: number
   supplierPayout: number
   isLiquidation: boolean
+  collectedDeliveryFees?: number
 }
 
 export interface SettlementFeedbackRequest {
@@ -2354,10 +2476,71 @@ export interface SpecResponse {
   gradeCode: string
   liveCondition: string
   name: string
+  refMinPricePerKg?: number | null
+  refMaxPricePerKg?: number | null
+  refMapePct?: number | null
 }
 
 export interface SplitTranchesRequest {
   tranches: TrancheRequest[]
+}
+
+export interface StationRuntimeResponse {
+  receivedAt: string | null
+  state: StationRuntimeState | null
+  fresh: boolean
+}
+
+export interface StationRuntimeState {
+  hardwareOnline?: boolean
+  connectionType?: string | null
+  networkInterface?: string | null
+  networkIp?: string | null
+  networkSsid?: string | null
+  busy?: boolean
+  doorClosed?: boolean | null
+  buttonPressed?: boolean | null
+  calibrationValid?: boolean
+  crabTag?: string | null
+  sessionNo?: string | null
+  phase: string
+  note?: string | null
+  rgb?: string | null
+  blinking?: boolean
+  whiteOn?: boolean
+  redOn?: boolean
+  weightG?: number | null
+  instantG?: number | null
+  rawSpreadG?: number | null
+  filteredSpreadG?: number | null
+  sampleCount?: number | null
+  outlierCount?: number | null
+  scaleStable?: boolean | null
+  scaleReason?: string | null
+  tofMm?: number | null
+  cameraStatus?: string | null
+  runId?: string | null
+  runStatus?: string | null
+  step?: string | null
+  completed: string[]
+  sensorError?: string | null
+  webStartReady?: boolean
+  startOutcome?: StationStartOutcome | null
+  wifiConfigReady?: boolean
+  wifiOutcome?: WifiOutcome | null
+}
+
+export interface StationStartOutcome {
+  id: number
+  accepted: boolean
+  message: string | null
+}
+
+export interface StationStartStatus {
+  id: number
+  status: string
+  expiresAt: string
+  message: string | null
 }
 
 export interface StatusCount {
@@ -2485,6 +2668,7 @@ export interface TrancheResponse {
   dueDate: string
   status: string
   lines: TrancheLineResponse[]
+  deliveryFee?: number | null
 }
 
 export interface TrancheStatusResponse {
@@ -2521,12 +2705,12 @@ export interface UpdateBoxRequest {
 }
 
 export interface UpdatePartyRequest {
-  completeCustomerProfile?: boolean
   legalName: string
   partyType: string
   registrationNo?: string | null
   representative?: string | null
   phone?: string | null
+  completeCustomerProfile?: boolean
 }
 
 export interface WaterReadingMessage {
@@ -2556,5 +2740,22 @@ export interface WebhookResult {
   paymentRequestId: number | null
   purpose: string | null
   refundInstructionId: number | null
+}
+
+export interface WifiOutcome {
+  id: number
+  connected: boolean
+  message: string | null
+}
+
+export interface WifiRequest {
+  ssid: string
+  password: string
+}
+
+export interface WifiStatus {
+  id: number
+  status: string
+  message: string | null
 }
 

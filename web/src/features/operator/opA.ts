@@ -3,7 +3,7 @@
 import { useRef } from 'react'
 import { useMutation, useQueryClient } from '@tanstack/react-query'
 import axios from 'axios'
-import type { EvidenceResponse } from '../../shared/api/api.gen'
+import type { EvidenceResponse, PartySiteResponse } from '../../shared/api/api.gen'
 import { errorMessage, http, toFormData, toast, type Tone } from '../../shared/ui/console'
 
 /* ---------- nhãn bổ sung ---------- */
@@ -119,15 +119,61 @@ export class LocalError extends Error {}
 /** Câu báo lỗi cho cả lỗi của API và lỗi ở trình duyệt. */
 export const actionError = (error: unknown) => (error instanceof LocalError ? error.message : errorMessage(error))
 
-function currentPosition(): Promise<{ latitude: number; longitude: number }> {
+function getBrowserPosition(options: PositionOptions): Promise<{ latitude: number; longitude: number }> {
   return new Promise((resolve, reject) => {
-    if (!('geolocation' in navigator)) return reject(new LocalError('Trình duyệt này không có định vị nên không gửi được ảnh chụp tại hộp.'))
     navigator.geolocation.getCurrentPosition(
       (p) => resolve({ latitude: p.coords.latitude, longitude: p.coords.longitude }),
-      () => reject(new LocalError('Cần cho phép định vị. Ảnh chụp tại hộp phải kèm vị trí lúc chụp.')),
-      { enableHighAccuracy: true, timeout: 15_000, maximumAge: 60_000 },
+      (err) => reject(err),
+      options,
     )
   })
+}
+
+async function farmSitePosition(): Promise<{ latitude: number; longitude: number } | null> {
+  try {
+    const sites = (await http.get<PartySiteResponse[]>('/api/me/sites')).data
+    const site =
+      sites.find((s) => s.siteType === 'Farm' && s.latitude !== null && s.longitude !== null)
+      ?? sites.find((s) => s.latitude !== null && s.longitude !== null)
+    if (site && site.latitude !== null && site.longitude !== null) {
+      return { latitude: site.latitude, longitude: site.longitude }
+    }
+  } catch {
+    // Bỏ qua nếu không đọc được toạ độ trại.
+  }
+  return null
+}
+
+function isPermissionDenied(err: unknown): boolean {
+  return typeof err === 'object' && err !== null && 'code' in err && (err as GeolocationPositionError).code === 1
+}
+
+async function currentPosition(): Promise<{ latitude: number; longitude: number }> {
+  const hasGeo = 'geolocation' in navigator
+  let lastErr: unknown = null
+  if (hasGeo) {
+    try {
+      return await getBrowserPosition({ enableHighAccuracy: true, timeout: 6_000, maximumAge: 60_000 })
+    } catch (err) {
+      lastErr = err
+      if (!isPermissionDenied(err)) {
+        try {
+          return await getBrowserPosition({ enableHighAccuracy: false, timeout: 8_000, maximumAge: 300_000 })
+        } catch (retryErr) {
+          lastErr = retryErr
+        }
+      }
+    }
+  }
+  const fallback = await farmSitePosition()
+  if (fallback) return fallback
+  if (!hasGeo) {
+    throw new LocalError('Trình duyệt này không có định vị nên không gửi được ảnh chụp tại hộp.')
+  }
+  if (isPermissionDenied(lastErr)) {
+    throw new LocalError('Cần cho phép định vị. Ảnh chụp tại hộp phải kèm vị trí lúc chụp.')
+  }
+  throw new LocalError('Không lấy được toạ độ từ trình duyệt (mất tín hiệu định vị hoặc quá thời gian). Hãy thử lại hoặc thiết lập toạ độ trại.')
 }
 
 /**

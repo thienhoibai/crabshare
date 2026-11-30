@@ -98,6 +98,7 @@ Map<String, dynamic> decisionJson({
   double? lengthCm = 8.5,
   int? heldBy,
   String? secondConfirmedAt,
+  String? roeAssessment,
   String? reason,
   int version = 1,
   String createdAt = '2026-11-12T03:00:00Z',
@@ -125,6 +126,7 @@ Map<String, dynamic> decisionJson({
   'isSubstandard': false,
   'liveStatus': null,
   'foodSafety': null,
+  'roeAssessment': roeAssessment,
   'sensoryNote': null,
   'reason': reason,
   'hasPhoto': false,
@@ -319,6 +321,7 @@ class FakeGradingRepository implements GradingRepository {
   final bool withImages;
   final calls = <String>[];
   String? approvedGrade;
+  String? approvedRoe;
   String? approveReason;
 
   GradeDecision _find(String no) => list.firstWhere((d) => d.decisionNo == no);
@@ -346,12 +349,17 @@ class FakeGradingRepository implements GradingRepository {
   ];
 
   @override
-  Future<GradeDecision> approve(String decisionNo, {String? finalGrade, String? sensoryNote, String? reason}) async {
+  Future<GradeDecision> approve(String decisionNo, {String? finalGrade, String? roeAssessment, String? sensoryNote, String? reason}) async {
     calls.add('approve $decisionNo');
     approvedGrade = finalGrade;
+    approvedRoe = roeAssessment;
     approveReason = reason;
     final d = _find(decisionNo);
-    return _store(GradeDecision.fromJson(decisionJson(no: decisionNo, crab: d.crabCode, status: 'Approved', finalSize: 'XL', finalGrade: finalGrade ?? d.proposedGrade)));
+    return _store(
+      GradeDecision.fromJson(
+        decisionJson(no: decisionNo, crab: d.crabCode, status: 'Approved', finalSize: 'XL', finalGrade: finalGrade ?? d.proposedGrade, roeAssessment: roeAssessment),
+      ),
+    );
   }
 
   @override
@@ -379,10 +387,13 @@ class FakeGradingRepository implements GradingRepository {
   }
 
   @override
-  Future<GradeDecision> revise(String decisionNo, {required String finalSize, required String finalGrade, required String reason, required CapturedPhoto photo}) async {
+  Future<GradeDecision> revise(String decisionNo, {required String finalSize, required String finalGrade, String? roeAssessment, required String reason, required CapturedPhoto photo}) async {
     calls.add('revise $decisionNo $finalSize $finalGrade');
+    final d = _find(decisionNo);
     return _store(
-      GradeDecision.fromJson(decisionJson(no: 'GD-NEW', crab: _find(decisionNo).crabCode, status: 'Approved', finalSize: finalSize, finalGrade: finalGrade, version: 2)),
+      GradeDecision.fromJson(
+        decisionJson(no: 'GD-NEW', crab: d.crabCode, status: 'Approved', finalSize: finalSize, finalGrade: finalGrade, roeAssessment: roeAssessment ?? d.roeAssessment, version: 2),
+      ),
     );
   }
 

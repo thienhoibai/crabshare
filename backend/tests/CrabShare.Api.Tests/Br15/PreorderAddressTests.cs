@@ -1,0 +1,66 @@
+using System.Net;
+using CrabShare.Api.Features.Sales;
+using Microsoft.EntityFrameworkCore;
+
+namespace CrabShare.Api.Tests.Br15;
+
+[Trait("Category", "Database")]
+public sealed class PreorderAddressTests(DeliveryQuoteEmailFixture f) : IClassFixture<DeliveryQuoteEmailFixture>
+{
+    [Fact]
+    public async Task Two_delivery_addresses_create_independent_orders_deposits_and_tranches_with_address_snapshots()
+    {
+        var batch = await Br15Scenario.FundingBatchAsync(f, zeroPreorderRatio: true);
+        await Br15Scenario.ConfirmedContributionAsync(f, batch.BatchId, 100 * Br15Scenario.CostPerCrab);
+        var buyer = await Br15Scenario.CustomerAsync(f);
+        using var client = buyer.Client(f);
+        var siteB = await Br15Fixture.Body(await Br15Fixture.PostJson(client, "/api/me/sites", new
+        {
+            siteType = "DeliveryAddress", name = "Chi nhánh B", addressLine = "Chi nhánh B, Cần Thơ", latitude = 10.0452m, longitude = 105.7469m,
+        }));
+        async Task<System.Text.Json.JsonElement> Place(long siteId) => await Br15Fixture.Body(await Br15Fixture.PostJson(client, "/api/preorders", new
+        {
+            batchCode = batch.Code, deliverySiteId = siteId,
+            lines = new[] { new { specCode = "FAT-L-SPECIAL", mode = "ByCount", qtyCrabs = 20 } },
+            tranches = new[] {
+                new { seq = 1, dueDate = DateOnly.FromDateTime(DateTime.UtcNow.AddDays(76)), lines = new[] { new { specCode = "FAT-L-SPECIAL", qtyCrabs = 10 } } },
+                new { seq = 2, dueDate = DateOnly.FromDateTime(DateTime.UtcNow.AddDays(83)), lines = new[] { new { specCode = "FAT-L-SPECIAL", qtyCrabs = 10 } } },
+            },
+        }));
+        var first = await Place(buyer.SiteId);
+        var second = await Place(siteB.GetProperty("siteId").GetInt64());
+        Assert.NotEqual(first.GetProperty("orderNo").GetString(), second.GetProperty("orderNo").GetString());
+        Assert.NotEqual(first.GetProperty("deposit").GetProperty("referenceCode").GetString(), second.GetProperty("deposit").GetProperty("referenceCode").GetString());
+        Assert.Equal(810_000L, first.GetProperty("depositAmount").GetInt64());
+        Assert.Equal(810_000L, second.GetProperty("depositAmount").GetInt64());
+        await using var db = f.OpenDb();
+        var orders = await db.SalesOrders.Where(o => o.BatchId == batch.BatchId).ToListAsync();
+        Assert.Equal(2, orders.Count);
+        Assert.Equal(2, orders.Select(o => o.DeliverySiteId).Distinct().Count());
+        Assert.All(orders, o => Assert.Equal(PreorderStatus.PendingDeposit, o.Status));
+        foreach (var order in orders)
+            Assert.Equal(2, await db.DeliveryTranches.CountAsync(t => t.OrderId == order.OrderId));
+        await db.PartySites.Where(s => s.PartyRecordId == buyer.SiteId).ExecuteUpdateAsync(x => x.SetProperty(s => s.AddressLine, "Địa chỉ đã đổi sau đặt"));
+        var snapshot = await db.SalesOrders.AsNoTracking().SingleAsync(o => o.OrderNo == first.GetProperty("orderNo").GetString());
+        Assert.Equal("Quận 1, TP.HCM", snapshot.ShippingAddress);
+    }
+
+    [Fact]
+    public async Task A_tranche_cannot_silently_override_the_order_delivery_address()
+    {
+        var batch = await Br15Scenario.FundingBatchAsync(f, zeroPreorderRatio: true);
+        var buyer = await Br15Scenario.CustomerAsync(f);
+        using var client = buyer.Client(f);
+        var response = await Br15Fixture.PostJson(client, "/api/preorders", new
+        {
+            batchCode = batch.Code, deliverySiteId = buyer.SiteId,
+            lines = new[] { new { specCode = "FAT-L-SPECIAL", mode = "ByCount", qtyCrabs = 20 } },
+            tranches = new[] {
+                new { seq = 1, deliverySiteId = 999999, dueDate = DateOnly.FromDateTime(DateTime.UtcNow.AddDays(76)), lines = new[] { new { specCode = "FAT-L-SPECIAL", qtyCrabs = 20 } } },
+            },
+        });
+        Assert.Equal(HttpStatusCode.BadRequest, response.StatusCode);
+        await using var db = f.OpenDb();
+        Assert.False(await db.SalesOrders.AnyAsync(o => o.BatchId == batch.BatchId));
+    }
+}

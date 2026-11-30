@@ -18,7 +18,7 @@ public sealed class SourcingHoldingTests(Br15Fixture f) : IClassFixture<Br15Fixt
     /// <summary>Lô P đã mở với 200 con được cấp vốn, trại có 20 hộp, một nhà cung cấp đã xác minh, pool có ít nhất một QC.</summary>
     private async Task<(Opened Opened, long SupplierId)> OpenBatchAsync()
     {
-        var batch = await Br15Scenario.FundingBatchAsync(f, zeroPreorderRatio: true, slots: 20);
+        var batch = await Br15Scenario.FundingBatchAsync(f, zeroPreorderRatio: true, slots: 250);
         await Br15Scenario.ConfirmedContributionAsync(f, batch.BatchId, 200 * Br15Scenario.CostPerCrab);
         Assert.Equal("CapitalClosed", await Br15Scenario.CloseFundingAsync(f, batch.BatchId));
         await f.CreateUserAsync("Nhân viên kiểm phẩm", Roles.QcInspector);
@@ -54,7 +54,7 @@ public sealed class SourcingHoldingTests(Br15Fixture f) : IClassFixture<Br15Fixt
         };
         db.Evidences.Add(evidence);
         await db.SaveChangesAsync();
-        return evidence.EvidenceId;
+        return evidence.EvidenceRecordId;
     }
 
     /// <summary>Nhận 3 con: 2 đạt, 1 thiếu càng. Trả về mã hai con đạt.</summary>
@@ -118,6 +118,19 @@ public sealed class SourcingHoldingTests(Br15Fixture f) : IClassFixture<Br15Fixt
         Assert.Equal("Received", crab.GetProperty("inventoryStatus").GetString());
         Assert.Equal("Năm Căn, Cà Mau", crab.GetProperty("originRegion").GetString());
         Assert.Equal("Received", crab.GetProperty("events")[0].GetProperty("eventType").GetString());
+
+        var rows = await Br15Fixture.Body(await o.Farmer.GetAsync($"/api/goods-receipts/{receiptNo}/inspections"));
+        Assert.Equal(3, rows.GetArrayLength());
+        Assert.Equal("Accepted", rows[0].GetProperty("conclusion").GetString());
+        Assert.Equal(codes[0], rows[0].GetProperty("crabCode").GetString());
+        Assert.Equal("Rejected", rows[2].GetProperty("conclusion").GetString());
+        Assert.Equal(JsonValueKind.Null, rows[2].GetProperty("crabCode").ValueKind);
+        Assert.Contains("thiếu càng", rows[2].GetProperty("rejectReason").GetString());
+
+        var stranger = await f.CreateUserAsync("Nhà đầu tư ngoài", Roles.Investor);
+        using var strangerClient = f.Client(stranger, Roles.Investor);
+        var strangerResp = await strangerClient.GetAsync($"/api/goods-receipts/{receiptNo}/inspections");
+        Assert.Equal(HttpStatusCode.Forbidden, strangerResp.StatusCode);
     }
 
     [Fact]
@@ -184,7 +197,7 @@ public sealed class SourcingHoldingTests(Br15Fixture f) : IClassFixture<Br15Fixt
         Assert.Equal(40, holding.GetProperty("maxRestock").GetInt32());
         await using var db = f.OpenDb();
         Assert.Equal("InProduction", await db.Batches.Where(b => b.BatchId == o.Batch.BatchId).Select(b => b.Status).SingleAsync());
-        var evidence = await db.Evidences.SingleAsync(e => e.EvidenceId == photo);
+        var evidence = await db.Evidences.SingleAsync(e => e.EvidenceRecordId == photo);
         Assert.Equal("Stocking", evidence.EvidenceKind);
     }
 
@@ -220,7 +233,7 @@ public sealed class SourcingHoldingTests(Br15Fixture f) : IClassFixture<Br15Fixt
 
         // Sự kiện tồn không sửa, không xoá được (BR-102).
         await using var db = f.OpenDb();
-        var sql = () => db.Database.ExecuteSqlRawAsync("DELETE FROM dbo.inventory_event");
+        var sql = () => db.Database.ExecuteSqlRawAsync("DELETE FROM dbo.inventory_record WHERE record_type = 'Event'");
         await Assert.ThrowsAnyAsync<Exception>(sql);
     }
 

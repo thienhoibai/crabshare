@@ -29,6 +29,11 @@ public sealed class OperatorsController(OperatorService operators) : ControllerB
     public async Task<ActionResult<OperatorResponse>> Submit(CancellationToken ct)
         => Ok(await operators.SubmitAsync(ct));
 
+    [HttpPost("me/appeal")]
+    [EndpointSummary("Gửi kháng nghị khi hộ nuôi bị tạm dừng")]
+    public async Task<ActionResult<OperatorResponse>> Appeal(OperatorDecisionRequest req, CancellationToken ct)
+        => Ok(await operators.AppealAsync(req, ct));
+
     // BR-007: mỗi hộ nuôi một tài khoản do người đại diện đứng tên, không khai nhân viên. Chỉ còn xem danh sách (dữ liệu cũ).
     [EndpointSummary("Liệt kê thành viên hộ nuôi")]
     [HttpGet("me/members")]

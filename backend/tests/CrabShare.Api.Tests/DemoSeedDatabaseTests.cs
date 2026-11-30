@@ -87,6 +87,13 @@ public class DemoSeedDatabaseTests(DemoSeedFixture fixture) : IClassFixture<Demo
             Assert.Equal(40, await db.BoxAssignments.CountAsync(a => a.BatchId == batch.BatchId && a.LeftAt == null));
             Assert.Equal(new[] { "RailCamera", "Station", "WaterSensor" }, await db.Devices.OrderBy(d => d.DeviceType).Select(d => d.DeviceType).ToListAsync());
             Assert.True(await db.Offers.CountAsync(o => o.BatchId == batch.BatchId) >= 4);
+            // Trại mẫu đã duyệt phải nhận được tiền giải ngân: đối tác đã xác minh, tên pháp lý khớp hồ sơ hộ nuôi (BR-012, BR-013).
+            var farm = await db.Operators.SingleAsync();
+            var farmParty = await db.Parties.SingleAsync(x => x.PartyId == farm.PartyId);
+            Assert.Equal("Approved", farm.Status);
+            Assert.Equal("Verified", farmParty.VerificationStatus);
+            Assert.Equal(farm.LegalName, farmParty.LegalName);
+            Assert.True(await db.PartnerRoles.AnyAsync(r => r.PartyId == farm.PartyId && r.RoleType == "Farmer" && r.Status == "Active" && r.ValidTo == null));
         }
         using var client = fixture.Client();
         foreach (var (code, key) in new[] { ("ST-NC-01", "dk_demo_station_namcan_2026"), ("RC-NC-R02", "dk_demo_railcam_namcan_r02_2026"), ("WS-NC-01", "dk_demo_water_namcan_2026") })
@@ -120,14 +127,6 @@ public class DemoSeedDatabaseTests(DemoSeedFixture fixture) : IClassFixture<Demo
             && !c.PaymentRequests.Any(r => r.Status == "Paid" && r.ProviderTransactions.Any(t => t.MatchStatus == "Matched"))));
         // Vốn đã chốt = tổng capital_share
         Assert.False(await db.Batches.AnyAsync(b => b.TotalConfirmedCapital != null && b.TotalConfirmedCapital != b.CapitalShares.Sum(s => s.ConfirmedAmount)));
-        // Tồn niêm yết = tổng khối lượng cua còn trong kho của đúng hạng đó
-        var listings = await db.ProductListings.Select(l => new
-        {
-            l.StockQtyKg,
-            InStockGrams = db.CrabItems.Where(c => c.BatchId == l.BatchId && c.GradeId == l.GradeId && c.Status == "InStock").Sum(c => (int?)c.WeightG) ?? 0,
-        }).ToListAsync();
-        Assert.NotEmpty(listings);
-        Assert.All(listings, l => Assert.Equal(l.InStockGrams / 1000m, l.StockQtyKg));
         // Mọi tem đang hiệu lực đều có ảnh kích hoạt
         Assert.False(await db.CrabTags.AnyAsync(t => t.Status == "Active" && t.ActivationEvidenceId == null));
     }

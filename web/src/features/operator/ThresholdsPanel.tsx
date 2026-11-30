@@ -4,7 +4,7 @@
 import { useState } from 'react'
 import { Save } from 'lucide-react'
 import type { ProductionThresholdRequest, ProductionThresholdResponse, ProductionThresholdState } from '../../shared/api/api.gen'
-import { DecimalInput, Field, OpBtn, OpMore, OpNote, errorMessage, useGet, useSend } from '../../shared/ui/console'
+import { DecimalInput, Field, OpBtn, OpMore, OpNote, errorMessage, formatDateTime, useGet, useSend } from '../../shared/ui/console'
 
 type Draft = Omit<ProductionThresholdRequest, 'expectedVersionNo'>
 
@@ -24,6 +24,7 @@ function ThresholdForm({ code, state }: { code: string; state: ProductionThresho
 
   return (
     <form className="op-form" onSubmit={(e) => { e.preventDefault(); if (complete && ordered) save.mutate({ expectedVersionNo: c?.versionNo ?? 0, ...f }) }}>
+      {c && <small className="rd-muted">Đang áp dụng phiên bản #{c.versionNo} · cập nhật {formatDateTime(c.createdAt)}</small>}
       <div className="op-form__row">
         <Field label="pH từ"><DecimalInput sm value={f.phMin} disabled={disabled} onChange={set('phMin')} /></Field>
         <Field label="pH đến"><DecimalInput sm value={f.phMax} disabled={disabled} onChange={set('phMax')} /></Field>
@@ -47,7 +48,7 @@ export default function ThresholdsPanel({ code }: { code: string }) {
   const state = useGet<ProductionThresholdState>(`/api/batches/${encodeURIComponent(code)}/production-thresholds`)
   if (!state.data) return null
   return (
-    <OpMore label={state.data.current ? 'Khoảng chỉ số nước để đối chiếu' : 'Đặt khoảng chỉ số nước để đối chiếu'}>
+    <OpMore label={state.data.current ? `Khoảng chỉ số nước để đối chiếu · Phiên bản #${state.data.current.versionNo}` : 'Đặt khoảng chỉ số nước để đối chiếu'}>
       <ThresholdForm key={state.data.current?.versionNo ?? 0} code={code} state={state.data} />
     </OpMore>
   )

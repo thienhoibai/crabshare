@@ -205,7 +205,7 @@ export const grading: BatchGradingSummary = {
 export const decisionOf = (extra: Partial<GradeDecisionResponse> = {}): GradeDecisionResponse => ({
   decisionNo: 'GD-2611-0101', batchCode: CODE, crabCode: 'C-000101', sessionNo: 'MS-2611-0101', ruleSetVersion: 2, versionNo: 1, status: 'Draft', isCurrent: true,
   weightG: 452, carapaceLengthCm: 9.4, cIndex: 1.12, edgeBandMm: 3.2, proposedSize: 'L', proposedCLevel: 'C1', proposedSensory: null, proposedGrade: 'G1', holdReasons: [],
-  finalSize: null, finalGrade: null, specCode: null, isSubstandard: false, liveStatus: null, foodSafety: null, sensoryNote: null, reason: null, hasPhoto: false,
+  finalSize: null, finalGrade: null, specCode: null, isSubstandard: false, liveStatus: null, foodSafety: null, roeAssessment: null, sensoryNote: null, reason: null, hasPhoto: false,
   decidedBy: null, decidedAt: null, heldBy: null, secondQcId: null, secondConfirmedAt: null, createdAt: daysFromNow(-0.1), ...extra,
 })
 
@@ -500,6 +500,7 @@ export function mockOperator(api: Api): void {
 
   // Đặt trước, đợt giao, chuyến giao.
   api.get('/api/operators/me/preorders', (call) => paged(preorders.filter((o) => !call.query.batchCode || o.batchCode === call.query.batchCode), 100))
+  api.get('/api/operators/me/preorder-delivery-quotes', [])
   api.get(/^\/api\/batches\/[^/]+\/delivery-tranches$/, (call) => (codeIn(call) === CODE ? tranches : []))
   api.get(/^\/api\/batches\/[^/]+\/allocations$/, (call) => (codeIn(call) === CODE ? allocations : []))
   api.get(`/api/shipments/${SHIPMENT_NO}`, shipment)
@@ -518,6 +519,9 @@ export function mockOperator(api: Api): void {
   api.get('/api/operators/me/alerts', alerts)
   api.get('/api/operator/tranches', disbursementTranches)
   api.get(/^\/api\/batches\/[^/]+\/goods-receipts$/, (call) => (codeIn(call) === batchRaising.batchCode ? goodsReceipts : []))
+  api.get(/^\/api\/batches\/[^/]+\/device-images$/, [])
+  api.get(/^\/api\/batches\/[^/]+\/device-images\/paged$/, (call) => paged([], Number(call.query.pageSize ?? 12)))
+  api.get(/^\/api\/goods-receipts\/[^/]+\/inspections$/, [])
 
   // Form soạn Lô P.
   api.get('/api/me/sites', sites)

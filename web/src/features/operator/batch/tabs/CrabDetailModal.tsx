@@ -3,7 +3,7 @@
    Lô nguồn và các hộp đã ở nằm trong khối gấp. Mã cua là mã nội bộ trong sổ theo dõi, không in thành tem hay QR. */
 import { useState } from 'react'
 import { ArrowRightLeft, NotebookPen, Undo2 } from 'lucide-react'
-import type { BoxStateResponse, CrabEventRequest, CrabUnitResponse, MoveRequest } from '../../../../shared/api/api.gen'
+import type { BoxStateResponse, CrabEventRequest, CrabUnitResponse, DeviceImageResponse, MoveRequest } from '../../../../shared/api/api.gen'
 import {
   AuthImage, Field, Input, OpBadge, OpBtn, OpKv, OpModal, OpMore, OpNote, OpPhoto, OpTable, QueryView, RadioCards, Select, StatusBadge, formatDate,
   formatDateTime, http, label, useGet, useSend,
@@ -13,6 +13,7 @@ import {
   usePhotoUpload, type FarmBoxPage, type RecordableEvent,
 } from '../../opA'
 
+type DeviceImagePage = { items: DeviceImageResponse[]; page: number; pageSize: number; total: number }
 const CLOSED = ['Dead', 'Destroyed', 'Shipped', 'Delivered', 'Sold']
 const evidenceImage = (id: number) => `/api/operators/me/evidence/${id}/image`
 
@@ -90,6 +91,15 @@ export default function CrabDetailModal({ crabCode, boxes, replaced, canRestock,
   onClose: () => void
 }) {
   const crab = useGet<CrabUnitResponse>(`/api/crab-units/${encodeURIComponent(crabCode)}`)
+  const batchCode = crab.data?.batchCode
+  const slotCode = crab.data?.currentSlotCode
+  const images = useGet<DeviceImagePage>(
+    batchCode && slotCode ? `/api/batches/${encodeURIComponent(batchCode)}/device-images/paged` : null,
+    slotCode ? { slotCode, page: 1, pageSize: 6 } : undefined,
+    { retry: false },
+  )
+  const shots = images.data?.items ?? []
+  const totalShots = images.data?.total ?? shots.length
   const [mode, setMode] = useState<'view' | 'event' | 'move'>('view')
   const title = mode === 'event' ? 'Ghi sự kiện' : mode === 'move' ? 'Chuyển hộp' : `Con cua ${crabCode}`
 
@@ -122,6 +132,22 @@ export default function CrabDetailModal({ crabCode, boxes, replaced, canRestock,
                 { key: 'photo', header: 'Ảnh', width: 96, cell: (e) => (e.evidenceId ? <AuthImage path={evidenceImage(e.evidenceId)} alt={`Ảnh kèm sự kiện ${crabEventLabel(e.eventType)}`} square /> : '—') },
               ]}
             />
+
+            {shots.length > 0 && (
+              <OpMore label="Ảnh giám sát hộp từ thiết bị" count={totalShots} defaultOpen>
+                <div className="op-thumbs">
+                  {shots.map((img) => (
+                    <figure key={img.deviceImageId} style={{ margin: 0 }}>
+                      <AuthImage path={`/api/device-images/${img.deviceImageId}/file`} alt={`Ảnh thiết bị hộp ${img.slotCode} · ${formatDateTime(img.capturedAt)}`} />
+                      <figcaption>
+                        <b>{img.deviceCode}</b> · {formatDateTime(img.capturedAt)}
+                        {img.crabDetected !== null && <><br />{img.crabDetected ? <span className="op-ok">Thấy cua</span> : <span className="op-danger">Không thấy cua</span>}</>}
+                      </figcaption>
+                    </figure>
+                  ))}
+                </div>
+              </OpMore>
+            )}
 
             {c.boxes.length > 0 && (
               <OpMore label="Các hộp đã ở" count={c.boxes.length}>

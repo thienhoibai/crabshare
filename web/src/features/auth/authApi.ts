@@ -10,13 +10,14 @@ export interface AuthResponse {
 }
 
 export interface LoginInput { email: string; password: string }
+export interface GoogleLoginInput { idToken: string; role?: 'Customer' | 'Investor' }
 export interface RegisterInput {
   email: string
   password: string
   fullName: string
   phone?: string
   role: 'Customer' | 'Investor'
-  /** Individual, Household, Company, Cooperative. */
+  /** Individual, Household, Company. */
   partyType?: string
   /** Tên pháp lý của tổ chức; cá nhân để trống thì lấy họ tên. */
   legalName?: string
@@ -28,8 +29,17 @@ export interface RegisterInput {
 
 export const authApi = {
   login: (body: LoginInput) => http.post<AuthResponse>('/api/auth/login', body).then((r) => r.data),
+  googleLogin: (body: GoogleLoginInput) => http.post<AuthResponse>('/api/auth/google', body).then((r) => r.data),
   register: (body: RegisterInput) => http.post<AuthResponse>('/api/auth/register', body).then((r) => r.data),
+  refresh: () => http.post<AuthResponse>('/api/auth/refresh').then((r) => r.data),
   me: () => http.get<Me>('/api/auth/me').then((r) => r.data),
+}
+
+/** Làm mới JWT từ quyền mới nhất trong CSDL (không cần đăng xuất rồi đăng nhập lại). */
+export async function refreshSession(): Promise<AuthResponse> {
+  const res = await authApi.refresh()
+  useAuthStore.getState().setSession(res.accessToken, res.expiresAt, res.user)
+  return res
 }
 
 /** Đăng nhập xong thì lưu phiên vào authStore. */
@@ -37,6 +47,14 @@ export function useLogin() {
   const setSession = useAuthStore((s) => s.setSession)
   return useMutation({
     mutationFn: authApi.login,
+    onSuccess: (res) => setSession(res.accessToken, res.expiresAt, res.user),
+  })
+}
+
+export function useGoogleLogin() {
+  const setSession = useAuthStore((s) => s.setSession)
+  return useMutation({
+    mutationFn: authApi.googleLogin,
     onSuccess: (res) => setSession(res.accessToken, res.expiresAt, res.user),
   })
 }

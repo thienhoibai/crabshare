@@ -69,7 +69,7 @@
 .rd-btn--ghost { border: 1px solid var(--line); background: var(--input); }
 .rd-btn--ghost:hover { border-color: var(--fg); }
 .rd-btn--dark { background: var(--fg); color: var(--bg); }
-.rd-btn:disabled { opacity: 0.4; cursor: not-allowed; box-shadow: none; }
+.rd-btn:disabled { opacity: 0.42; filter: grayscale(0.7); pointer-events: none; cursor: not-allowed; box-shadow: none; }
 .rd-iconbtn { width: 40px; height: 40px; border-radius: 50%; display: inline-grid; place-items: center; border: 1px solid var(--line); background: var(--input); transition: border-color 0.25s, background-color 0.25s; flex: none; }
 .rd-iconbtn:hover { border-color: var(--fg); }
 .rd-round {
