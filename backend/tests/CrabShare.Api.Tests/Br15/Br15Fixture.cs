@@ -77,6 +77,7 @@ public class Br15Fixture : IAsyncLifetime
         {
             b.UseSetting("Security:AuthIpPermitLimit", "10000")
                 .UseSetting("Seed:Enabled", "false")
+                .UseSetting("Detection:Enabled", "false")
                 .UseSetting("Detection:ModelPath", "")
                 .UseSetting("Storage:Provider", "Local")
                 .UseSetting("Storage:RootPath", storageRoot)
