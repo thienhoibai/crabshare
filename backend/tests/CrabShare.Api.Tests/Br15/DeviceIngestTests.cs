@@ -396,6 +396,12 @@ public sealed class DeviceIngestTests(DeviceFixture f) : IClassFixture<DeviceFix
         using var investor = f.Client(await db.CapitalShares.Where(s => s.BatchId == set.Batch.BatchId).Select(s => s.InvestorId).FirstAsync(), Roles.Investor);
         var images = await Br15Fixture.Body(await investor.GetAsync($"/api/batches/{set.Batch.Code}/device-images?slotCode=0001"));
         Assert.Single(images.EnumerateArray());
+
+        var paged = await Br15Fixture.Body(await investor.GetAsync($"/api/batches/{set.Batch.Code}/device-images/paged?slotCode=0001&page=1&pageSize=1"));
+        Assert.Single(paged.GetProperty("items").EnumerateArray());
+        Assert.Equal(1, paged.GetProperty("total").GetInt32());
+        Assert.Equal(1, paged.GetProperty("page").GetInt32());
+        Assert.Equal(1, paged.GetProperty("pageSize").GetInt32());
     }
 
     [Fact]

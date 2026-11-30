@@ -118,6 +118,19 @@ public sealed class SourcingHoldingTests(Br15Fixture f) : IClassFixture<Br15Fixt
         Assert.Equal("Received", crab.GetProperty("inventoryStatus").GetString());
         Assert.Equal("Năm Căn, Cà Mau", crab.GetProperty("originRegion").GetString());
         Assert.Equal("Received", crab.GetProperty("events")[0].GetProperty("eventType").GetString());
+
+        var rows = await Br15Fixture.Body(await o.Farmer.GetAsync($"/api/goods-receipts/{receiptNo}/inspections"));
+        Assert.Equal(3, rows.GetArrayLength());
+        Assert.Equal("Accepted", rows[0].GetProperty("conclusion").GetString());
+        Assert.Equal(codes[0], rows[0].GetProperty("crabCode").GetString());
+        Assert.Equal("Rejected", rows[2].GetProperty("conclusion").GetString());
+        Assert.Equal(JsonValueKind.Null, rows[2].GetProperty("crabCode").ValueKind);
+        Assert.Contains("thiếu càng", rows[2].GetProperty("rejectReason").GetString());
+
+        var stranger = await f.CreateUserAsync("Nhà đầu tư ngoài", Roles.Investor);
+        using var strangerClient = f.Client(stranger, Roles.Investor);
+        var strangerResp = await strangerClient.GetAsync($"/api/goods-receipts/{receiptNo}/inspections");
+        Assert.Equal(HttpStatusCode.Forbidden, strangerResp.StatusCode);
     }
 
     [Fact]

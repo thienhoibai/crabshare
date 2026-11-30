@@ -213,7 +213,12 @@ public class EvidenceDatabaseTests(KycDatabaseFixture fixture) : IClassFixture<K
         var response = await client.PostAsync("/api/evidence", form); Assert.Equal(HttpStatusCode.Created, response.StatusCode);
         var result = (await response.Content.ReadFromJsonAsync<EvidenceResponse>())!;
         Assert.Equal("Accepted", result.ReviewStatus);
-        if (mode == "negative") { Assert.False(result.Detection.CrabDetected); Assert.Equal(0.9876m, result.Detection.Confidence); Assert.Equal("test-v1", result.Detection.ModelVersion); Assert.InRange(result.RiskScore, 0.01m, 15m); }
+        if (mode == "negative")
+        {
+            Assert.False(result.Detection.CrabDetected); Assert.Equal(0.9876m, result.Detection.Confidence); Assert.Equal("test-v1", result.Detection.ModelVersion); Assert.InRange(result.RiskScore, 0.01m, 15m);
+            Assert.True(await Db(db => db.Alerts.AnyAsync(a => a.BatchId == farm.BatchId && a.AlertType == "NoCrabDetected")));
+            Assert.True(await Db(db => db.CaptureRequests.AnyAsync(r => r.BatchId == farm.BatchId && r.SlotId == farm.SlotId && r.Status == "Open")));
+        }
         else { Assert.Null(result.Detection.CrabDetected); Assert.Null(result.Detection.Confidence); Assert.Equal("unavailable", result.Detection.ModelVersion); }
         var saved = await Db(db => db.EvidenceDetections.AsNoTracking().SingleAsync(d => d.EvidenceId == result.Id));
         Assert.Equal(result.Detection.CrabDetected, saved.CrabDetected); Assert.Equal(result.Detection.Confidence, saved.Confidence); Assert.Equal(result.Detection.ModelVersion, saved.ModelVersion);

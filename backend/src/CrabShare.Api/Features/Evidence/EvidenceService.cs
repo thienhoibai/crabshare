@@ -1,7 +1,9 @@
 using System.Data;
+using CrabShare.Api.Common.Alerts;
 using CrabShare.Api.Common.Auditing;
 using CrabShare.Api.Common.Auth;
 using CrabShare.Api.Common.Errors;
+using CrabShare.Api.Features.Alerts;
 using CrabShare.Api.Infrastructure.Detection;
 using CrabShare.Api.Infrastructure.Persistence;
 using CrabShare.Api.Infrastructure.Persistence.Entities;
@@ -13,7 +15,7 @@ namespace CrabShare.Api.Features.Evidence;
 
 public sealed class EvidenceService(AppDbContext db, ICurrentUser me, EvidenceAccess access,
     EvidenceImageProcessor images, IFileStorage storage, ICrabDetector detector, IOptions<EvidenceOptions> options,
-    TimeProvider clock, ILogger<EvidenceService> logger)
+    TimeProvider clock, ILogger<EvidenceService> logger, IAlertRaiser? alerts = null)
 {
     private sealed record CaptureContext(long BatchId, long SlotId, string BatchCode, string SlotCode, long? CrabItemId = null);
 
@@ -35,7 +37,8 @@ public sealed class EvidenceService(AppDbContext db, ICurrentUser me, EvidenceAc
         {
             if (stored.Sha256 != image.Sha256 || stored.SizeBytes != image.Bytes.Length)
                 throw new IOException("Storage content does not match the uploaded evidence.");
-            return await db.Database.CreateExecutionStrategy().ExecuteAsync(async () =>
+            var isNewUpload = false;
+            var response = await db.Database.CreateExecutionStrategy().ExecuteAsync(async () =>
             {
                 db.ChangeTracker.Clear();
                 await using var transaction = await db.Database.BeginTransactionAsync(IsolationLevel.Serializable, ct);
@@ -84,7 +87,7 @@ public sealed class EvidenceService(AppDbContext db, ICurrentUser me, EvidenceAc
                 {
                     var capture = await db.CaptureRequests.SingleAsync(r => r.EvidenceRecordId == requestId, ct);
                     evidence.CaptureRequest = capture;
-                    if (status != "Flagged")
+                    if (status != "Flagged" && detection.CrabDetected != false)
                     {
                         requestOld = AuditChain.Snapshot(new { capture.Status, capture.FulfilledAt });
                         capture.Status = "Fulfilled"; capture.FulfilledAt = receivedAt;
@@ -106,8 +109,18 @@ public sealed class EvidenceService(AppDbContext db, ICurrentUser me, EvidenceAc
                     await db.SaveChangesAsync(ct);
                 }
                 await transaction.CommitAsync(ct);
+                isNewUpload = true;
                 return Response(evidence, context, detection, match);
             });
+            // BR-119, BR-134: ảnh không thấy cua ở hộp đang nuôi -> phát cảnh báo và tạo yêu cầu chụp bổ sung.
+            if (isNewUpload && detection.CrabDetected == false && request.SlotEventType is not ("Boxed" or "Restocked") && alerts is not null)
+            {
+                await alerts.RaiseAsync(initialContext.BatchId, AlertType.NoCrabDetected, AlertSeverity.High,
+                    $"Ảnh bằng chứng hộp {initialContext.SlotCode} không thấy cua trong khi hộp đang nuôi; hãy tới kiểm tra.",
+                    TimeSpan.FromHours(4), ct);
+                await EnsureCaptureRequestAsync(initialContext.BatchId, initialContext.SlotId, receivedAt, ct);
+            }
+            return response;
         }
         catch
         {
@@ -212,6 +225,33 @@ public sealed class EvidenceService(AppDbContext db, ICurrentUser me, EvidenceAc
             logger.LogWarning("Crab detection unavailable: {ErrorType}", error.GetType().Name);
             return new(null, null, "unavailable");
         }
+    }
+
+    private async Task EnsureCaptureRequestAsync(long batchId, long slotId, DateTimeOffset now, CancellationToken ct)
+    {
+        await db.Database.CreateExecutionStrategy().ExecuteAsync(async () =>
+        {
+            db.ChangeTracker.Clear();
+            await using var transaction = await db.Database.BeginTransactionAsync(IsolationLevel.Serializable, ct);
+            var previous = await AuditChain.LockAndReadTailAsync(db, ct);
+            if (await db.CaptureRequests.AnyAsync(r => r.SlotId == slotId && r.Status == "Open", ct))
+            {
+                await transaction.CommitAsync(ct);
+                return;
+            }
+            var capture = new CaptureRequest
+            {
+                BatchId = batchId, SlotId = slotId, RequestedAt = now,
+                DueAt = now.AddHours(4), Status = "Open", CreatedAt = now,
+            };
+            db.CaptureRequests.Add(capture);
+            await db.SaveChangesAsync(ct);
+            AppendAudit("CaptureRequest", capture.EvidenceRecordId, "CreateCaptureRequest", null,
+                AuditChain.Snapshot(new { capture.BatchId, capture.SlotId, capture.RequestedAt, capture.DueAt, capture.Status, capture.FulfilledAt }),
+                previous, now);
+            await db.SaveChangesAsync(ct);
+            await transaction.CommitAsync(ct);
+        });
     }
 
     private void AppendAudit(string type, long id, string action, string? old, string next, string? previous, DateTimeOffset now)

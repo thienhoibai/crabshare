@@ -3,6 +3,7 @@ using CrabShare.Api.Common.Auditing;
 using CrabShare.Api.Common.Auth;
 using CrabShare.Api.Common.Errors;
 using CrabShare.Api.Common.Jobs;
+using CrabShare.Api.Common.Paging;
 using CrabShare.Api.Common.Parameters;
 using CrabShare.Api.Features.Alerts;
 using CrabShare.Api.Features.Batches;
@@ -261,13 +262,27 @@ public sealed class DeviceDataService(AppDbContext db, ICurrentUser me, IFileSto
     public async Task<IReadOnlyList<DeviceImageResponse>> BoxImagesAsync(string code, string? slotCode, CancellationToken ct)
     {
         var batch = await ViewableBatchAsync(code, ct);
-        var query = db.DeviceImages.AsNoTracking().Where(i => i.BatchId == batch.BatchId);
-        if (slotCode is not null) query = query.Where(i => db.PhysicalSlots.Any(s => s.SlotId == i.SlotId && s.SlotCode == slotCode));
-        return await query.OrderByDescending(i => i.CapturedAt).Take(200)
+        return await BoxImagesQuery(batch.BatchId, slotCode).Take(200).ToListAsync(ct);
+    }
+
+    public async Task<PagedResult<DeviceImageResponse>> BoxImagesPagedAsync(string code, string? slotCode, PageQuery paging, CancellationToken ct)
+    {
+        var batch = await ViewableBatchAsync(code, ct);
+        return await BoxImagesQuery(batch.BatchId, slotCode).ToPagedAsync(paging, ct);
+    }
+
+    private IQueryable<DeviceImageResponse> BoxImagesQuery(long batchId, string? slotCode)
+    {
+        var query = db.DeviceImages.AsNoTracking().Where(i => i.BatchId == batchId);
+        if (!string.IsNullOrWhiteSpace(slotCode))
+        {
+            var trimmed = slotCode.Trim();
+            query = query.Where(i => db.PhysicalSlots.Any(s => s.SlotId == i.SlotId && s.SlotCode == trimmed));
+        }
+        return query.OrderByDescending(i => i.CapturedAt).ThenByDescending(i => i.DeviceRecordId)
             .Select(i => new DeviceImageResponse(i.DeviceRecordId, db.PhysicalSlots.Where(s => s.SlotId == i.SlotId).Select(s => s.SlotCode).First(),
                 db.CrabUnits.Where(c => c.CrabUnitId == i.CrabUnitId).Select(c => c.CrabCode).FirstOrDefault(), i.CapturedAt, i.ReceivedAt, i.CrabDetected,
-                i.DetectionConfidence, db.Devices.Where(d => d.DeviceId == i.DeviceId).Select(d => d.DeviceCode).First(), i.RunId))
-            .ToListAsync(ct);
+                i.DetectionConfidence, db.Devices.Where(d => d.DeviceId == i.DeviceId).Select(d => d.DeviceCode).First(), i.RunId));
     }
 
     public async Task<(Stream Content, string ContentType)> BoxImageFileAsync(long imageId, CancellationToken ct)

@@ -519,6 +519,9 @@ export function mockOperator(api: Api): void {
   api.get('/api/operators/me/alerts', alerts)
   api.get('/api/operator/tranches', disbursementTranches)
   api.get(/^\/api\/batches\/[^/]+\/goods-receipts$/, (call) => (codeIn(call) === batchRaising.batchCode ? goodsReceipts : []))
+  api.get(/^\/api\/batches\/[^/]+\/device-images$/, [])
+  api.get(/^\/api\/batches\/[^/]+\/device-images\/paged$/, (call) => paged([], Number(call.query.pageSize ?? 12)))
+  api.get(/^\/api\/goods-receipts\/[^/]+\/inspections$/, [])
 
   // Form soạn Lô P.
   api.get('/api/me/sites', sites)
