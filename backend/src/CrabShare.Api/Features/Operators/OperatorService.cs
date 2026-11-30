@@ -58,11 +58,11 @@ public sealed class OperatorService(AppDbContext db, ICurrentUser me, TimeProvid
     public async Task<OperatorResponse> GetMeAsync(CancellationToken ct)
     {
         var member = await RequireMembershipAsync(false, ct);
-        if (member.Operator.Status != "Suspended")
+        if (member.Operator.Status is not ("Suspended" or "Rejected"))
             return ToResponse(member.Operator, member.MemberRole);
-        var meta = await OperatorReviewService.LoadSuspensionMetaAsync(db, [member.OperatorId], ct);
+        var meta = await OperatorReviewService.LoadDecisionMetaAsync(db, [member.OperatorId], ct);
         meta.TryGetValue(member.OperatorId, out var info);
-        return ToResponse(member.Operator, member.MemberRole, info.SuspensionReason, info.AppealReason, info.AppealedAt);
+        return ToResponse(member.Operator, member.MemberRole, info.SuspensionReason, info.AppealReason, info.AppealedAt, info.RejectionReason);
     }
 
     public async Task<OperatorResponse> UpdateAsync(OperatorProfileRequest req, CancellationToken ct)
@@ -130,9 +130,9 @@ public sealed class OperatorService(AppDbContext db, ICurrentUser me, TimeProvid
             op.UpdatedAt = now;
             await db.SaveChangesAsync(ct);
             await audit.WriteAsync("operator", op.OperatorId, "appeal", oldValue, OperatorReviewService.Snapshot(op, trimmed), now, ct);
-            var meta = await OperatorReviewService.LoadSuspensionMetaAsync(db, [op.OperatorId], ct);
+            var meta = await OperatorReviewService.LoadDecisionMetaAsync(db, [op.OperatorId], ct);
             meta.TryGetValue(op.OperatorId, out var info);
-            return ToResponse(op, member.MemberRole, info.SuspensionReason, trimmed, now);
+            return ToResponse(op, member.MemberRole, info.SuspensionReason, trimmed, now, info.RejectionReason);
         }, ct);
     }
 
@@ -174,8 +174,9 @@ public sealed class OperatorService(AppDbContext db, ICurrentUser me, TimeProvid
         => db.AppUserRoles.AnyAsync(r => r.UserId == userId && r.RoleCode == Roles.OperatorMember, ct);
 
     private static OperatorResponse ToResponse(Operator op, string memberRole,
-        string? suspensionReason = null, string? appealReason = null, DateTimeOffset? appealedAt = null)
+        string? suspensionReason = null, string? appealReason = null, DateTimeOffset? appealedAt = null,
+        string? rejectionReason = null)
         => new(op.OperatorId, op.LegalName, op.TaxCode, op.BusinessRegNo, op.FarmAddress, op.Status,
             op.SubmittedAt, memberRole, op.Status is "Draft" or "Rejected", memberRole == "Owner" && op.Status == "Draft",
-            suspensionReason, appealReason, appealedAt);
+            suspensionReason, appealReason, appealedAt, rejectionReason);
 }

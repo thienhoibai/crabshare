@@ -20,7 +20,8 @@ public sealed class OperatorProfileRequest
 public sealed record OperatorResponse(long OperatorId, string LegalName, string TaxCode,
     string BusinessRegNo, string FarmAddress, string Status, DateTimeOffset? SubmittedAt,
     string MemberRole, bool CanEdit, bool CanSubmit,
-    string? SuspensionReason = null, string? AppealReason = null, DateTimeOffset? AppealedAt = null);
+    string? SuspensionReason = null, string? AppealReason = null, DateTimeOffset? AppealedAt = null,
+    string? RejectionReason = null);
 
 public sealed class OperatorListQuery
 {
@@ -50,7 +51,8 @@ public sealed class AddOperatorMemberRequest
 public sealed record AdminOperatorResponse(long OperatorId, string LegalName, string TaxCode,
     string BusinessRegNo, string FarmAddress, string Status, int ApprovedSlotCapacity,
     DateTimeOffset? SubmittedAt, DateTimeOffset? ApprovedAt, long? ApprovedBy,
-    string? SuspensionReason = null, string? AppealReason = null, DateTimeOffset? AppealedAt = null);
+    string? SuspensionReason = null, string? AppealReason = null, DateTimeOffset? AppealedAt = null,
+    string? RejectionReason = null);
 
 public sealed record OperatorMemberResponse(long UserId, string FullName, string Email,
     string MemberRole, DateTimeOffset JoinedAt);

@@ -76,6 +76,9 @@ export default function AdminOperators() {
                         <b>{f.legalName}</b>
                         <br />
                         <small className="rd-muted">{f.farmAddress} · MST {f.taxCode} · ĐKKD {f.businessRegNo}</small>
+                        {f.status === 'Rejected' && f.rejectionReason && (
+                          <><br /><small className="op-danger">Lý do từ chối: {f.rejectionReason}</small></>
+                        )}
                         {f.status === 'Suspended' && f.suspensionReason && (
                           <><br /><small className="op-danger">Lý do tạm dừng: {f.suspensionReason}</small></>
                         )}

@@ -21,8 +21,8 @@ public sealed class OperatorReviewService(AppDbContext db, ICurrentUser me, Time
             query = query.Where(o => o.Status == filter.Status);
         var page = await query.OrderBy(o => o.SubmittedAt).ThenBy(o => o.OperatorId)
             .ToPagedAsync(paging, ct);
-        var suspendedIds = page.Items.Where(o => o.Status == "Suspended").Select(o => o.OperatorId).ToArray();
-        var meta = await LoadSuspensionMetaAsync(db, suspendedIds, ct);
+        var metaIds = page.Items.Where(o => o.Status is "Suspended" or "Rejected").Select(o => o.OperatorId).ToArray();
+        var meta = await LoadDecisionMetaAsync(db, metaIds, ct);
         return new(page.Items.Select(o =>
         {
             meta.TryGetValue(o.OperatorId, out var info);
@@ -76,24 +76,30 @@ public sealed class OperatorReviewService(AppDbContext db, ICurrentUser me, Time
         await db.SaveChangesAsync(ct);
         await parties.SyncFarmDecisionAsync(op, action, reason, ct);
         await audit.WriteAsync("operator", id, action, oldValue, Snapshot(op, trimmedReason), now, ct);
-        return ToAdminResponse(op, op.Status == "Suspended" ? (trimmedReason, null, null) : default);
+        return ToAdminResponse(op, op.Status switch
+        {
+            "Suspended" => (trimmedReason, null, null, null),
+            "Rejected" => (null, null, null, trimmedReason),
+            _ => default,
+        });
     }
 
-    internal static async Task<Dictionary<long, (string? SuspensionReason, string? AppealReason, DateTimeOffset? AppealedAt)>>
-        LoadSuspensionMetaAsync(AppDbContext db, IReadOnlyCollection<long> suspendedIds, CancellationToken ct)
+    internal static async Task<Dictionary<long, (string? SuspensionReason, string? AppealReason, DateTimeOffset? AppealedAt, string? RejectionReason)>>
+        LoadDecisionMetaAsync(AppDbContext db, IReadOnlyCollection<long> operatorIds, CancellationToken ct)
     {
-        if (suspendedIds.Count == 0) return [];
+        if (operatorIds.Count == 0) return [];
         var rows = await db.AuditLogs.AsNoTracking()
-            .Where(a => a.EntityType == "operator" && suspendedIds.Contains(a.EntityId)
-                && (a.ActionType == "suspend" || a.ActionType == "appeal"))
+            .Where(a => a.EntityType == "operator" && operatorIds.Contains(a.EntityId)
+                && (a.ActionType == "suspend" || a.ActionType == "appeal" || a.ActionType == "reject"))
             .OrderByDescending(a => a.AuditId)
             .ToListAsync(ct);
-        var result = new Dictionary<long, (string? SuspensionReason, string? AppealReason, DateTimeOffset? AppealedAt)>();
+        var result = new Dictionary<long, (string? SuspensionReason, string? AppealReason, DateTimeOffset? AppealedAt, string? RejectionReason)>();
         foreach (var group in rows.GroupBy(r => r.EntityId))
         {
             var latestSuspend = group.FirstOrDefault(r => r.ActionType == "suspend");
             var latestAppeal = group.FirstOrDefault(r => r.ActionType == "appeal" && (latestSuspend is null || r.AuditId > latestSuspend.AuditId));
-            result[group.Key] = (ReadReason(latestSuspend?.NewValue), ReadReason(latestAppeal?.NewValue), latestAppeal?.OccurredAt);
+            var latestReject = group.FirstOrDefault(r => r.ActionType == "reject");
+            result[group.Key] = (ReadReason(latestSuspend?.NewValue), ReadReason(latestAppeal?.NewValue), latestAppeal?.OccurredAt, ReadReason(latestReject?.NewValue));
         }
         return result;
     }
@@ -113,10 +119,10 @@ public sealed class OperatorReviewService(AppDbContext db, ICurrentUser me, Time
     }
 
     private static AdminOperatorResponse ToAdminResponse(Operator op,
-        (string? SuspensionReason, string? AppealReason, DateTimeOffset? AppealedAt) info)
+        (string? SuspensionReason, string? AppealReason, DateTimeOffset? AppealedAt, string? RejectionReason) info)
         => new(op.OperatorId, op.LegalName, op.TaxCode, op.BusinessRegNo, op.FarmAddress, op.Status,
             op.ApprovedSlotCapacity, op.SubmittedAt, op.ApprovedAt, op.ApprovedBy,
-            info.SuspensionReason, info.AppealReason, info.AppealedAt);
+            info.SuspensionReason, info.AppealReason, info.AppealedAt, info.RejectionReason);
 
     internal static string Snapshot(Operator op, string? reason) => JsonSerializer.Serialize(new
     {

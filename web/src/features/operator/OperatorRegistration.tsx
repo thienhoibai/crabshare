@@ -160,7 +160,9 @@ export default function OperatorRegistration() {
                   : <button type="button" className="op-link" onClick={() => void refreshSession()}>Mở cổng người nuôi</button>}
               </OpNote>
             ) : app?.status === 'Rejected' ? (
-              <OpNote tone="danger">Hồ sơ bị từ chối. Liên hệ Admin để xét lại.</OpNote>
+              <OpNote tone="danger">
+                <b>Hồ sơ bị từ chối:</b> {app.rejectionReason ?? party.data?.rejectReason ?? 'Vui lòng đối chiếu lại thông tin pháp lý và liên hệ Admin.'}
+              </OpNote>
             ) : app?.status === 'Suspended' ? (
               <SuspendedOperatorBanner operator={app} />
             ) : null}
