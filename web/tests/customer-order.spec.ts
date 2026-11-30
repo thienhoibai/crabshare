@@ -7,6 +7,23 @@ import {
 import { trace } from './support/public'
 
 const SHIP = shipmentToAccept.shipmentNo
+
+test('hết cua để giao: khách thấy tiền chờ hoàn rồi tiền đã hoàn', async ({ page, api }) => {
+  mockCustomer(api)
+  const order = { ...orderDelivering, status: 'Refunded' }
+  const path = `/api/preorders/${order.orderNo}`
+  const details = { ...deliveriesToAccept, status: order.status, batchHasNoStock: true, shipments: [] }
+  api.get(path, order)
+  api.get(`${path}/deliveries`, { ...details, refundPending: order.depositAmount })
+  await signIn(page, 'Customer')
+  await page.goto(`/khach/don/${order.orderNo}`)
+  await expect(page.getByText('Chờ hoàn tiền', { exact: true })).toBeVisible()
+  await expect(page.getByText('Tiền chờ hoàn', { exact: true })).toBeVisible()
+  api.get(`${path}/deliveries`, { ...details, refundPaid: order.depositAmount })
+  await page.reload()
+  await expect(page.getByText('Tiền đã hoàn', { exact: true })).toBeVisible()
+  await expect(page.getByText('Tiền chờ hoàn', { exact: true })).toHaveCount(0)
+})
 const panel = (page: Page, title: string | RegExp) => page.locator('section', { has: page.getByRole('heading', { name: title }) })
 
 async function open(page: Page, api: Api, path: string) {

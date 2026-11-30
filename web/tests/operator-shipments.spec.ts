@@ -5,7 +5,7 @@ import type {
 } from '../src/shared/api/api.gen'
 import { daysFromNow, expect, paged, reply, signIn, test, vnd, type Page } from './support/app'
 import {
-  CODE, SHIPMENT_NO, fact, localInput, mockOperator, noDevReload, more, orderScheduled, orderToShip, panel, shipment, shipmentDispatched, shipmentOf, shippedAllocations,
+  CODE, SHIPMENT_NO, batchOf, fact, localInput, mockOperator, noDevReload, more, orderScheduled, orderToShip, panel, shipment, shipmentDispatched, shipmentOf, shippedAllocations,
   trancheDone, trancheScheduled, trancheToShip, tranches, vnDay,
 } from './support/operator'
 
@@ -40,6 +40,15 @@ test.beforeEach(async ({ page, api }) => {
 })
 
 test.describe('mục Đặt trước và giao hàng của Lô', () => {
+  test('hết cua để giao: trại thấy đợt cần huỷ và không lập chuyến', async ({ page, api }) => {
+    api.get(`/api/operators/me/batches/${CODE}`, batchOf({ status: 'ClosingNoStock' }))
+    api.get(`/api/batches/${CODE}/delivery-tranches`, [trancheToShip])
+    await page.goto(TAB)
+    const affected = panel(page, 'Đợt cần huỷ vì thiếu cua')
+    await expect(affected).toContainText(orderToShip.orderNo)
+    await expect(affected.getByRole('button', { name: 'Huỷ đợt giao' })).toBeVisible()
+    await expect(affected.getByRole('button', { name: 'Lập chuyến' })).toHaveCount(0)
+  })
   test('đợt cần lập chuyến đứng đầu, rồi chuyến đang chạy; phần còn lại gấp lại', async ({ page, api }) => {
     await page.goto(TAB)
     await expect(fact(page, 'Cần lập chuyến')).toHaveText('1')

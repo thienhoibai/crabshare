@@ -12,7 +12,7 @@ const LogTab = lazy(() => import('./tabs/LogTab'))
 const DevicesTab = lazy(() => import('./tabs/DevicesTab'))
 
 /** Từ lúc Lô mở để mua nguồn (lô P sau khi chốt vốn, lô T và A sau khi được duyệt) cho tới khi đóng. */
-const SOURCED = ['Sourcing', 'Stocked', 'InProduction', 'Harvesting', 'Selling', 'Liquidating', 'AwaitingSettlement', 'Settling', 'Settlement', 'Closed']
+const SOURCED = ['Sourcing', 'Stocked', 'InProduction', 'Harvesting', 'Selling', 'ClosingNoStock', 'Liquidating', 'AwaitingSettlement', 'Settling', 'Settlement', 'Closed']
 /** Từ lúc có đợt lưu nuôi (thả con đầu tiên) cho tới khi đóng. */
 const RAISED = SOURCED.filter((s) => s !== 'Sourcing')
 

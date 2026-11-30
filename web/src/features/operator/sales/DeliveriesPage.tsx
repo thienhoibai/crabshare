@@ -32,22 +32,22 @@ export default function DeliveriesPage() {
       <OpHeading eyebrow="Bán và giao" title="Giao hàng" />
       {known && !owner && <OpNote tone="info">Chỉ chủ hộ nuôi lập chuyến và xuất hàng.</OpNote>}
       <QueryView query={batches}>
-        {(page) => <Board codes={page.items.filter((b) => isOpened(b.status)).map((b) => b.batchCode)} />}
+        {(page) => <Board batches={page.items.filter((b) => isOpened(b.status))} />}
       </QueryView>
     </>
   )
 }
 
-function Board({ codes }: { codes: string[] }) {
+function Board({ batches }: { batches: { batchCode: string; status: string }[] }) {
   const [picked, setPicked] = useState<Tab | null>(null)
-  const results = useGetMany<TrancheStatusResponse[]>(codes.map((code) => `/api/batches/${enc(code)}/delivery-tranches`))
+  const results = useGetMany<TrancheStatusResponse[]>(batches.map((b) => `/api/batches/${enc(b.batchCode)}/delivery-tranches`))
 
   if (results.some((r) => r.isPending)) return <OpLoading />
   const failed = results.find((r) => r.isError)
   if (failed) return <OpError error={failed.error} onRetry={() => results.forEach((r) => void r.refetch())} />
 
   const rows: TrancheRow[] = results
-    .flatMap((r, i) => (r.data ?? []).map((t) => ({ ...t, batchCode: codes[i] })))
+    .flatMap((r, i) => (r.data ?? []).map((t) => ({ ...t, batchCode: batches[i].batchCode, noStock: batches[i].status === 'ClosingNoStock' })))
     .sort((a, b) => a.dueDate.localeCompare(b.dueDate) || a.seq - b.seq)
   if (rows.length === 0) return <OpEmpty title="Chưa có đợt giao nào">Đợt giao có khi Lô đã mở và đơn đặt trước được xác nhận.</OpEmpty>
 
@@ -59,7 +59,7 @@ function Board({ codes }: { codes: string[] }) {
     <>
       <OpTabs<Tab>
         items={[
-          { key: 'create', label: 'Cần lập chuyến', count: count('create') },
+          { key: 'create', label: rows.some((t) => t.noStock && needsShipment(t)) ? 'Đợt cần xử lý' : 'Cần lập chuyến', count: count('create') },
           { key: 'scheduled', label: 'Chờ xuất', count: count('scheduled') },
           { key: 'dispatched', label: 'Đang giao', count: count('dispatched') },
           { key: 'accepted', label: 'Đã nghiệm thu', count: count('accepted') },

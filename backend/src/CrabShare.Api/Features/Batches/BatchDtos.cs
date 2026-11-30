@@ -167,7 +167,7 @@ public sealed class CostActualRequest
 
 public sealed class BatchListQuery
 {
-    [RegularExpression("^(Draft|PendingApproval|NeedsRevision|Rejected|Funding|Cancelled|Sourcing|Stocked|InProduction|Harvesting|Selling|Settlement|Closed)$")]
+    [RegularExpression("^(Draft|PendingApproval|NeedsRevision|Rejected|Funding|Cancelled|Sourcing|Stocked|InProduction|Harvesting|Selling|ClosingNoStock|Liquidating|AwaitingSettlement|Settling|Settlement|Closed)$")]
     public string? Status { get; set; }
     [RegularExpression("^(P|T|A)$")] public string? BatchMode { get; set; }
 }

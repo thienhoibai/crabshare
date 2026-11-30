@@ -4,6 +4,7 @@ using System.Net.Http.Json;
 using System.Text.Json;
 using CrabShare.Api.Common.Auth;
 using CrabShare.Api.Features.Delivery;
+using CrabShare.Api.Features.Settlement;
 using CrabShare.Api.Infrastructure.Persistence.Entities;
 using Microsoft.EntityFrameworkCore;
 using Microsoft.Extensions.DependencyInjection;
@@ -116,6 +117,58 @@ public sealed class DeliveryTests(Br15Fixture f) : IClassFixture<Br15Fixture>
     private async Task<JsonElement> TrancheAsync(Setup s)
         => (await Br15Fixture.Body(await s.Farmer.GetAsync($"/api/batches/{s.Batch.Code}/delivery-tranches"))).EnumerateArray()
             .Single(t => t.GetProperty("orderNo").GetString() == s.OrderNo);
+
+    [Fact]
+    public async Task No_saleable_stock_closes_grading_but_settlement_waits_for_the_cancelled_tranche_and_refund()
+    {
+        var s = await OrderAsync(("FAT-L-SPECIAL", 10));
+        var path = $"/api/batches/{s.Batch.Code}";
+        var crabs = await ReceiveAsync(s.Batch, 2);
+        foreach (var crab in crabs)
+        {
+            var session = await Br15Fixture.Body(await Br15Fixture.PostJson(s.Farmer, "/api/measurement-sessions",
+                new { crabCode = crab, procedure = "Manual" }));
+            var measured = await Br15Fixture.Body(await Br15Fixture.PostJson(s.Farmer,
+                $"/api/measurement-sessions/{session.GetProperty("sessionNo").GetString()}/values", new { weightG = 500, carapaceLengthCm = 9 }));
+            using var qc = f.Client(await QcAsync(s.Batch.BatchId), Roles.QcInspector);
+            using var form = new MultipartFormDataContent { { new StringContent("Weak"), "LiveStatus" },
+                { new StringContent("Fail"), "FoodSafety" }, { new StringContent("Cua yếu nặng"), "Reason" } };
+            var photo = new ByteArrayContent(Br15Scenario.Jpeg(crab));
+            photo.Headers.ContentType = new MediaTypeHeaderValue("image/jpeg");
+            form.Add(photo, "Photo", "qc.jpg");
+            await Br15Fixture.Body(await qc.PostAsync($"/api/grade-decisions/{measured.GetProperty("decision").GetProperty("decisionNo").GetString()}/reject", form));
+            var grading = await Br15Fixture.Body(await s.Farmer.GetAsync(path + "/grading"));
+            Assert.Equal(crab == crabs[0] ? "Sourcing" : "ClosingNoStock", grading.GetProperty("batchStatus").GetString());
+        }
+        var trancheId = (await TrancheAsync(s)).GetProperty("trancheId").GetInt64();
+        await using var scope = f.Factory.Services.CreateAsyncScope();
+        var readiness = scope.ServiceProvider.GetRequiredService<SettlementReadinessService>();
+        await using var db = f.OpenDb();
+        async Task<string> Status() => await db.Batches.Where(b => b.BatchId == s.Batch.BatchId).Select(b => b.Status).SingleAsync();
+        // Simulate an older batch left stuck after its last rejection.
+        await db.Batches.Where(b => b.BatchId == s.Batch.BatchId).ExecuteUpdateAsync(u => u.SetProperty(b => b.Status, "Sourcing"));
+        await readiness.AdvanceAsync(default);
+        Assert.Equal("ClosingNoStock", await Status());
+        Assert.Equal("preorder.farm_shortage", await Br15Fixture.ErrorCode(await Br15Fixture.PostJson(s.Buyer,
+            $"/api/preorders/{s.OrderNo}/cancel", new { reason = "Trại hết cua" })));
+        await Br15Fixture.Body(await Br15Fixture.PostJson(s.Farmer, $"/api/delivery-tranches/{trancheId}/cancel", new { reason = "Cả lô bị loại khi kiểm phẩm" }));
+        var order = await db.SalesOrders.SingleAsync(o => o.OrderNo == s.OrderNo);
+        var refund = await db.PaymentInstructions.SingleAsync(i => i.OrderId == order.OrderId && i.InstructionType == "Refund");
+        Assert.Equal(order.DepositAmount, refund.Amount);
+        Assert.Equal("Created", refund.Status);
+        var refundView = $"/api/preorders/{s.OrderNo}/deliveries";
+        var waiting = await Br15Fixture.Body(await s.Buyer.GetAsync(refundView));
+        Assert.Equal(refund.Amount, waiting.GetProperty("refundPending").GetDecimal());
+        await readiness.AdvanceAsync(default);
+        Assert.Equal("ClosingNoStock", await Status());
+        using var admin = f.Admin();
+        await Br15Fixture.Body(await admin.PostAsync($"/api/admin/payment-instructions/{refund.PaymentRecordId}/send", null));
+        await readiness.AdvanceAsync(default);
+        Assert.Equal("AwaitingSettlement", await Status());
+        var paid = await Br15Fixture.Body(await s.Buyer.GetAsync(refundView));
+        Assert.Equal(refund.Amount, paid.GetProperty("refundPaid").GetDecimal());
+        Assert.Equal(0, paid.GetProperty("refundPending").GetInt64());
+    }
 
     /// <summary>Lập chuyến, xuất (cân lần một) và ghi cân lần hai với kg nhận bằng kg chấp nhận.</summary>
     private async Task<string> ShipAsync(Setup s, params decimal[] kgs)

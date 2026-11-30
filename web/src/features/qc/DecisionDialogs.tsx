@@ -9,6 +9,7 @@ import {
   DecimalInput, Field, OpConfirm, OpMore, OpNote, OpPhoto, RadioCards, Select, TextArea, label, specName, useSend,
 } from '../../shared/ui/console'
 import { Group } from './parts'
+import { GradingSource } from '../../shared/ui/GradingSource'
 import {
   FOOD_SAFETY, LIVE_STATUS, ROE_ASSESSMENTS, gradesAllowed, isSubstandard, requiresRoeAssessment, showsRoeAssessment, sizesUpTo,
 } from './qc'
@@ -70,7 +71,7 @@ function ApproveDialog({ decision: d, crabType, onClose }: DialogProps) {
   })
 
   const roeField = (
-    <Group title="Phán quyết gạch cua (QC)" required={roeRequired}>
+    <Group title="Phán quyết gạch cua (QC)" required={roeRequired} source={<GradingSource topic="roe" />}>
       <RadioCards<string>
         value={roe}
         onChange={onRoeChange}
@@ -96,7 +97,7 @@ function ApproveDialog({ decision: d, crabType, onClose }: DialogProps) {
       onClose={onClose}
     >
       {roeProminent && roeField}
-      <Group title="Hạng cuối">
+      <Group title="Hạng cuối" source={<GradingSource topic="grade" />}>
         <RadioCards<string>
           value={grade}
           onChange={setGrade}
@@ -252,13 +253,13 @@ function ReviseDialog({ decision: d, crabType, onClose }: DialogProps) {
       onClose={onClose}
     >
       {roeProminent && (
-        <Field label="Phán quyết gạch (QC)" required={roeRequired}>
-          <Select value={roe ?? ''} onChange={(e) => onRoeChange(e.target.value)}>
+        <Group title="Phán quyết gạch (QC)" required={roeRequired} source={<GradingSource topic="roe" />}>
+          <Select aria-label="Phán quyết gạch (QC)" value={roe ?? ''} onChange={(e) => onRoeChange(e.target.value)}>
             {!roeRequired && !initialRoe && <option value="">Không ghi nhận</option>}
             {roeRequired && !roe && <option value="">Chọn mức gạch…</option>}
             {ROE_ASSESSMENTS.map((o) => <option key={o.value} value={o.value}>{o.label} ({o.hint})</option>)}
           </Select>
-        </Field>
+        </Group>
       )}
       <div className="op-form__row">
         <Field label="Size">

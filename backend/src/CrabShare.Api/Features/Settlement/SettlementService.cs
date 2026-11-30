@@ -199,7 +199,7 @@ public sealed class SettlementService(AppDbContext db, ICurrentUser me, IAuditLo
 
     public async Task<IReadOnlyList<AdminSettlementSummary>> ListForAdminAsync(CancellationToken ct)
         => await db.Batches.AsNoTracking()
-            .Where(b => b.Status == "Selling" || b.Status == "Liquidating" || b.Status == "AwaitingSettlement" || b.Status == "Settling" || b.Status == "Closed")
+            .Where(b => b.Status == "Selling" || b.Status == "ClosingNoStock" || b.Status == "Liquidating" || b.Status == "AwaitingSettlement" || b.Status == "Settling" || b.Status == "Closed")
             .OrderBy(b => b.Status == "Settling" ? 0 : b.Status == "AwaitingSettlement" ? 1 : 2).ThenBy(b => b.BatchCode)
             .Select(b => new AdminSettlementSummary(
                 b.BatchCode, b.Title, b.Operator.LegalName, b.Status,

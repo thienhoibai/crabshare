@@ -17,7 +17,7 @@ import type { BatchTabProps } from '../types'
 
 const LIQUIDATION_STAGES = ['Sourcing', 'InProduction', 'Harvesting', 'Selling']
 /** Giai đoạn mà sáu điều kiện chờ quyết toán là việc cần theo dõi. */
-const CLOSING_STAGES = ['Selling', 'Liquidating']
+const CLOSING_STAGES = ['Selling', 'ClosingNoStock', 'Liquidating']
 
 export default function MoneyTab({ code, batch }: BatchTabProps) {
   const base = `/api/batches/${enc(code)}`

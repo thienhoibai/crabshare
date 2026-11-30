@@ -1081,6 +1081,7 @@ export interface GradeDecisionResponse {
   secondQcId: number | null
   secondConfirmedAt: string | null
   createdAt: string
+  crabUnitId: number
 }
 
 export interface GradeRuleRequest {
@@ -1474,6 +1475,9 @@ export interface OperatorResponse {
 }
 
 export interface OrderDeliveriesResponse {
+  batchHasNoStock?: boolean
+  refundPending?: number
+  refundPaid?: number
   orderNo: string
   status: string
   depositAmount: number

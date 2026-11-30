@@ -231,8 +231,10 @@ public sealed class GradingTests(GradingFixture f) : IClassFixture<GradingFixtur
         Assert.Equal(JsonValueKind.Null, substandard.GetProperty("specCode").ValueKind);
     }
 
-    [Fact]
-    public async Task Inspector_hold_needs_a_second_inspector_who_then_decides()
+    [Theory]
+    [InlineData(false)]
+    [InlineData(true)]
+    public async Task Inspector_hold_needs_a_second_inspector_who_then_decides(bool reject)
     {
         await f.CreateUserAsync("Kiểm phẩm C", Roles.QcInspector);
         await f.CreateUserAsync("Kiểm phẩm D", Roles.QcInspector);
@@ -251,11 +253,22 @@ public sealed class GradingTests(GradingFixture f) : IClassFixture<GradingFixtur
         Assert.NotEqual(firstQc, secondQc);
         Assert.Equal("qc.not_assigned", await Br15Fixture.ErrorCode(await Br15Fixture.PostJson(first, $"/api/grade-decisions/{no}/approve", new { })));
         using var second = Qc(secondQc);
+        var path = $"/api/grade-decisions/{no}";
+        Task<HttpResponseMessage> Reject() => second.PostAsync($"{path}/reject",
+            PhotoForm(("LiveStatus", "Weak"), ("FoodSafety", "Fail"), ("Reason", "Cua yếu nặng")));
+        Assert.Equal("grading.second_confirmation_required",
+            await Br15Fixture.ErrorCode(await Br15Fixture.PostJson(second, $"{path}/approve", new { })));
+        Assert.Equal("grading.second_confirmation_required", await Br15Fixture.ErrorCode(await Reject()));
+        var pending = await DecisionOfAsync(farmer, session);
+        Assert.Equal("Hold", pending.GetProperty("status").GetString());
+        Assert.Equal(JsonValueKind.Null, pending.GetProperty("secondConfirmedAt").ValueKind);
         var confirmed = await Br15Fixture.Body(await second.PostAsync($"/api/grade-decisions/{no}/confirm-hold", null));
         Assert.Equal(secondQc, confirmed.GetProperty("secondQcId").GetInt64());
-        var approved = await Br15Fixture.Body(await Br15Fixture.PostJson(second, $"/api/grade-decisions/{no}/approve", new { }));
-        Assert.Equal("Approved", approved.GetProperty("status").GetString());
-        Assert.Equal(secondQc, approved.GetProperty("decidedBy").GetInt64());
+        var outcome = await Br15Fixture.Body(reject ? await Reject() : await Br15Fixture.PostJson(second, $"{path}/approve", new { }));
+        Assert.Equal(reject ? "Rejected" : "Approved", outcome.GetProperty("status").GetString());
+        Assert.Equal(secondQc, outcome.GetProperty("decidedBy").GetInt64());
+        await using var db = f.OpenDb();
+        Assert.Equal(reject ? "ClosingNoStock" : "Selling", await db.Batches.Where(b => b.BatchId == set.Batch.BatchId).Select(b => b.Status).SingleAsync());
     }
 
     [Fact]
