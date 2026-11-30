@@ -5,7 +5,7 @@
 import { useState } from 'react'
 import { PackagePlus, Plus } from 'lucide-react'
 import type {
-  GoodsReceiptRequest, GoodsReceiptResponse, HoldingResponse, PartySiteResponse, PartySummaryResponse, ProcurementOrderRequest, ProcurementOrderResponse,
+  GoodsReceiptRequest, GoodsReceiptResponse, HoldingResponse, InspectionResponse, PartySiteResponse, PartySummaryResponse, ProcurementOrderRequest, ProcurementOrderResponse,
 } from '../../../../shared/api/api.gen'
 import {
   DecimalInput, Field, Input, MoneyInput, NumberInput, OpBtn, OpConfirm, OpEmpty, OpFacts, OpKv, OpMeter, OpModal, OpMore, OpNote, OpPanel, OpTable, QueryView,
@@ -131,7 +131,9 @@ function ReceiptDialog({ order, onClose }: { order: ProcurementOrderResponse; on
 }
 
 function ReceiptDetail({ receiptNo, onClose }: { receiptNo: string; onClose: () => void }) {
-  const receipt = useGet<GoodsReceiptResponse>(`/api/goods-receipts/${encodeURIComponent(receiptNo)}`, undefined, { refetchInterval: 15_000 })
+  const path = `/api/goods-receipts/${encodeURIComponent(receiptNo)}`
+  const receipt = useGet<GoodsReceiptResponse>(path, undefined, { refetchInterval: 15_000 })
+  const inspections = useGet<InspectionResponse[]>(`${path}/inspections`, undefined, { refetchInterval: 15_000 })
   return (
     <OpModal title="Phiếu nhận hàng" sub={receiptNo} onClose={onClose}>
       <QueryView query={receipt}>
@@ -147,6 +149,34 @@ function ReceiptDetail({ receiptNo, onClose }: { receiptNo: string; onClose: () 
                 { label: 'Khối lượng đạt', value: `${num(r.acceptedWeightG / 1000)} kg` },
               ]} />
               {r.status === 'Inspecting' && !r.qcUserId && <OpNote tone="danger">Phiếu chưa được phân Nhân viên kiểm phẩm. Báo Admin.</OpNote>}
+              <QueryView query={inspections}>
+                {(rows) => rows.length === 0 ? <OpNote>Chưa có con nào được kiểm.</OpNote> : (
+                  <div style={{ maxHeight: 280, overflowY: 'auto' }}>
+                    <OpTable
+                      rows={rows.map((item, idx) => ({ ...item, idx: idx + 1 }))}
+                      rowKey={(i) => i.inspectionNo}
+                      columns={[
+                        { key: 'stt', header: '#', num: true, cell: (i) => i.idx },
+                        {
+                          key: 'conclusion',
+                          header: 'Kết quả',
+                          cell: (i) => i.conclusion === 'Accepted'
+                            ? <b className="op-ok">Đạt</b>
+                            : <b className="op-danger">Loại</b>,
+                        },
+                        {
+                          key: 'detail',
+                          header: 'Mã cua / Lý do loại',
+                          cell: (i) => i.conclusion === 'Accepted'
+                            ? <span className="op-mono">{i.crabCode ?? '—'}</span>
+                            : <span className="rd-muted">{i.rejectReason || 'Không đạt'}</span>,
+                        },
+                        { key: 'weight', header: 'Khối lượng', num: true, cell: (i) => `${num(i.weightG)} g` },
+                      ]}
+                    />
+                  </div>
+                )}
+              </QueryView>
               <OpMore label="Chi tiết lô nguồn">
                 <OpKv items={[
                   { label: 'Mã lô nguồn', value: <span className="op-mono">{r.lotCode}</span> },

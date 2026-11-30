@@ -9,6 +9,7 @@ using CrabShare.Api.Infrastructure.Storage;
 using CrabShare.Api.Features.Alerts;
 using CrabShare.Api.Features.Evidence;
 using Microsoft.EntityFrameworkCore;
+using Microsoft.Extensions.Options;
 
 namespace CrabShare.Api.Infrastructure;
 
@@ -66,7 +67,27 @@ public static class DependencyInjection
         services.AddSingleton<IDigitalSigningService, FakeSigningService>();
         services.AddSingleton<IEkycProvider, FakeEkycProvider>();
         services.AddSingleton<IBankNameMatcher, FakeBankNameMatcher>();
-        services.AddSingleton<ICrabDetector, NoopCrabDetector>();
+        services.Configure<CrabDetectionOptions>(config.GetSection(CrabDetectionOptions.Section));
+        services.AddSingleton<ICrabDetector>(sp =>
+        {
+            var opts = sp.GetRequiredService<IOptions<CrabDetectionOptions>>();
+            var path = opts.Value.ModelPath?.Trim();
+            if (string.IsNullOrEmpty(path)) return new NoopCrabDetector();
+
+            var env = sp.GetRequiredService<IHostEnvironment>();
+            var resolved = Path.IsPathRooted(path) ? path : Path.Combine(env.ContentRootPath, path);
+            if (!File.Exists(resolved))
+            {
+                var fallback = Path.Combine(AppContext.BaseDirectory, path);
+                if (File.Exists(fallback)) resolved = fallback;
+            }
+            if (File.Exists(resolved))
+                return new OnnxCrabDetector(resolved, opts, sp.GetRequiredService<ILogger<OnnxCrabDetector>>());
+
+            sp.GetRequiredService<ILoggerFactory>().CreateLogger("CrabShare.Detection")
+                .LogWarning("Detection:ModelPath '{ModelPath}' was not found; falling back to NoopCrabDetector.", path);
+            return new NoopCrabDetector();
+        });
         services.Configure<EmailOptions>(config.GetSection(EmailOptions.Section));
         services.AddSingleton<IEmailSender, SmtpEmailSender>();
         services.AddScoped<DeliveryQuoteEmails>();

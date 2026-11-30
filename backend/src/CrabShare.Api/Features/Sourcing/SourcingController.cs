@@ -33,6 +33,11 @@ public sealed class SourcingController(SourcingService sourcing) : ControllerBas
     [HttpGet("api/goods-receipts/{receiptNo}")]
     public async Task<ActionResult<GoodsReceiptResponse>> Receipt(string receiptNo, CancellationToken ct) => Ok(await sourcing.ReceiptAsync(receiptNo, ct));
 
+    [EndpointSummary("Liệt kê từng con cua đã kiểm đầu vào của phiếu nhận hàng")]
+    [HttpGet("api/goods-receipts/{receiptNo}/inspections")]
+    public async Task<ActionResult<IReadOnlyList<InspectionResponse>>> Inspections(string receiptNo, CancellationToken ct)
+        => Ok(await sourcing.InspectionsAsync(receiptNo, ct));
+
     [HttpPost("api/goods-receipts/{receiptNo}/inspections"), Authorize(Policy = Policies.Qc)]
     [EndpointSummary("Nhân viên kiểm phẩm kiểm từng con; con đạt được gắn mã cua nội bộ (BR-100, BR-101)")]
     public async Task<ActionResult<InspectionResponse>> Inspect(string receiptNo, IncomingInspectionRequest req, CancellationToken ct)

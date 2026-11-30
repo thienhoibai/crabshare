@@ -269,6 +269,41 @@ public sealed class SourcingService(AppDbContext db, ICurrentUser me, TimeProvid
             r.ReceivedAt, r.Status, r.AcceptedCount, r.RejectedCount, r.AcceptedWeightG, r.QcUserId, r.CompletedAt);
     }
 
+    public async Task<IReadOnlyList<InspectionResponse>> InspectionsAsync(string receiptNo, CancellationToken ct)
+    {
+        var r = await db.GoodsReceipts.AsNoTracking().SingleOrDefaultAsync(x => x.ReceiptNo == receiptNo, ct)
+                ?? throw new NotFoundException("sourcing.receipt_not_found", "Không tìm thấy phiếu nhận hàng.");
+        var batch = await db.Batches.AsNoTracking().SingleAsync(b => b.BatchId == r.BatchId, ct);
+        await access.RequireOperatorOrAdminReadAsync(batch, ct);
+
+        var inspections = await db.QcInspections.AsNoTracking()
+            .Where(i => i.GoodsReceiptId == r.SupplyRecordId && i.InspectionKind == "Incoming")
+            .OrderBy(i => i.InspectedAt).ThenBy(i => i.QcRecordId)
+            .ToListAsync(ct);
+
+        if (inspections.Count == 0)
+        {
+            var seededUnits = await db.CrabUnits.AsNoTracking()
+                .Where(u => u.GoodsReceiptId == r.SupplyRecordId)
+                .OrderBy(u => u.CrabUnitId)
+                .ToListAsync(ct);
+            return seededUnits
+                .Select(u => new InspectionResponse(u.CrabCode, "Accepted", null, u.CrabCode, u.ReceivedWeightG))
+                .ToList();
+        }
+
+        var codes = await db.CrabUnits.AsNoTracking()
+            .Where(u => u.GoodsReceiptId == r.SupplyRecordId)
+            .ToDictionaryAsync(u => u.CrabUnitId, u => u.CrabCode, ct);
+
+        return inspections.Select(i => new InspectionResponse(
+            i.InspectionNo,
+            i.Conclusion,
+            i.RejectReason,
+            i.CrabUnitId is { } id && codes.TryGetValue(id, out var code) ? code : null,
+            i.WeightG ?? 0m)).ToList();
+    }
+
     private async Task<ProcurementOrderResponse> OrderResponseAsync(ProcurementOrder po, string batchCode, CancellationToken ct)
     {
         var supplier = await db.Parties.AsNoTracking().Where(p => p.PartyId == po.SupplierPartyId).Select(p => p.LegalName).SingleAsync(ct);

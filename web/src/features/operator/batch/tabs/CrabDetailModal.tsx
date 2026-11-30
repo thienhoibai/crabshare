@@ -13,6 +13,7 @@ import {
   usePhotoUpload, type FarmBoxPage, type RecordableEvent,
 } from '../../opA'
 
+type DeviceImagePage = { items: DeviceImageResponse[]; page: number; pageSize: number; total: number }
 const CLOSED = ['Dead', 'Destroyed', 'Shipped', 'Delivered', 'Sold']
 const evidenceImage = (id: number) => `/api/operators/me/evidence/${id}/image`
 
@@ -90,11 +91,15 @@ export default function CrabDetailModal({ crabCode, boxes, replaced, canRestock,
   onClose: () => void
 }) {
   const crab = useGet<CrabUnitResponse>(`/api/crab-units/${encodeURIComponent(crabCode)}`)
-  const slotForImages = crab.data?.currentSlotCode
-  const deviceImages = useGet<DeviceImageResponse[]>(
-    crab.data && slotForImages ? `/api/batches/${encodeURIComponent(crab.data.batchCode)}/device-images` : null,
-    slotForImages ? { slotCode: slotForImages } : undefined,
+  const batchCode = crab.data?.batchCode
+  const slotCode = crab.data?.currentSlotCode
+  const images = useGet<DeviceImagePage>(
+    batchCode && slotCode ? `/api/batches/${encodeURIComponent(batchCode)}/device-images/paged` : null,
+    slotCode ? { slotCode, page: 1, pageSize: 6 } : undefined,
+    { retry: false },
   )
+  const shots = images.data?.items ?? []
+  const totalShots = images.data?.total ?? shots.length
   const [mode, setMode] = useState<'view' | 'event' | 'move'>('view')
   const title = mode === 'event' ? 'Ghi sự kiện' : mode === 'move' ? 'Chuyển hộp' : `Con cua ${crabCode}`
 
@@ -128,10 +133,10 @@ export default function CrabDetailModal({ crabCode, boxes, replaced, canRestock,
               ]}
             />
 
-            {(deviceImages.data?.length ?? 0) > 0 && (
-              <OpMore label="Ảnh giám sát hộp từ thiết bị" count={deviceImages.data!.length} defaultOpen>
+            {shots.length > 0 && (
+              <OpMore label="Ảnh giám sát hộp từ thiết bị" count={totalShots} defaultOpen>
                 <div className="op-thumbs">
-                  {deviceImages.data!.map((img) => (
+                  {shots.map((img) => (
                     <figure key={img.deviceImageId} style={{ margin: 0 }}>
                       <AuthImage path={`/api/device-images/${img.deviceImageId}/file`} alt={`Ảnh thiết bị hộp ${img.slotCode} · ${formatDateTime(img.capturedAt)}`} />
                       <figcaption>

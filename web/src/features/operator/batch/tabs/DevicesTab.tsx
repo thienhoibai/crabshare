@@ -5,10 +5,13 @@ import { useState } from 'react'
 import type { BoxStateResponse, DeviceImageResponse, DeviceResponse, HoldingResponse, WaterReadingResponse } from '../../../../shared/api/api.gen'
 import { AuthImage, OpFacts, OpNote, OpPanel, OpTabs, QueryView, Select, formatDateTime, label, useGet } from '../../../../shared/ui/console'
 import DeviceList from '../../DeviceList'
+import Pager from '../../Pager'
 import { dayMonth, hourMinute, num } from '../../opA'
 import TrendChart from '../../TrendChart'
 import type { BatchTabProps } from '../types'
 
+type DeviceImagePage = { items: DeviceImageResponse[]; page: number; pageSize: number; total: number }
+const IMAGE_PAGE_SIZE = 12
 type Range = '1' | '7' | '30'
 const RANGES: { key: Range; label: string }[] = [{ key: '1', label: '24 giờ' }, { key: '7', label: '7 ngày' }, { key: '30', label: '30 ngày' }]
 
@@ -23,10 +26,15 @@ export default function DevicesTab({ code }: BatchTabProps) {
   const api = `/api/batches/${encodeURIComponent(code)}`
   const [range, setRange] = useState<Range>('7')
   const [slotCode, setSlotCode] = useState('')
+  const [page, setPage] = useState(1)
   const boxes = useGet<BoxStateResponse[]>(`${api}/boxes`)
   const holding = useGet<HoldingResponse>(`${api}/holding`, undefined, { retry: false })
   const devices = useGet<DeviceResponse[]>('/api/operators/me/devices')
-  const images = useGet<DeviceImageResponse[]>(`${api}/device-images`, { slotCode })
+  const images = useGet<DeviceImagePage>(`${api}/device-images/paged`, {
+    slotCode: slotCode || undefined,
+    page,
+    pageSize: IMAGE_PAGE_SIZE,
+  })
   const readings = useGet<WaterReadingResponse[]>(`${api}/water-readings`, { from: since(Number(range)) })
 
   const slotCodes = (boxes.data ?? []).map((b) => b.slotCode)
@@ -39,7 +47,7 @@ export default function DevicesTab({ code }: BatchTabProps) {
     || (d.scopeType === 'Slot' && slotCodes.includes(d.scope)))
   const rows = readings.data ?? []
   const last = rows.length ? rows[rows.length - 1] : null
-  const shots = images.data ?? []
+  const totalShots = images.data?.total ?? 0
 
   return (
     <>
@@ -70,29 +78,34 @@ export default function DevicesTab({ code }: BatchTabProps) {
         </QueryView>
       </OpPanel>
 
-      {(shots.length > 0 || slotCode) && (
+      {(totalShots > 0 || !!slotCode || page > 1) && (
         <OpPanel
           title="Ảnh hộp từ camera"
           action={
-            <Select sm value={slotCode} onChange={(e) => setSlotCode(e.target.value)} aria-label="Lọc theo hộp" style={{ width: 'auto' }}>
+            <Select sm value={slotCode} onChange={(e) => { setSlotCode(e.target.value); setPage(1) }} aria-label="Lọc theo hộp" style={{ width: 'auto' }}>
               <option value="">Mọi hộp</option>
               {slotCodes.map((c) => <option key={c} value={c}>Hộp {c}</option>)}
             </Select>
           }
         >
-          {shots.length === 0 ? <p className="rd-muted">Hộp {slotCode} chưa có ảnh.</p> : (
-            <div className="op-thumbs">
-              {shots.map((img) => (
-                <figure key={img.deviceImageId} style={{ margin: 0 }}>
-                  <AuthImage path={`/api/device-images/${img.deviceImageId}/file`} alt={`Hộp ${img.slotCode}${img.crabCode ? ` · ${img.crabCode}` : ''} · ${formatDateTime(img.capturedAt)} · ${img.deviceCode}`} />
-                  <figcaption>
-                    <b>Hộp {img.slotCode}</b> · {formatDateTime(img.capturedAt)}
-                    {img.crabDetected !== null && <><br />{img.crabDetected ? <span className="op-ok">Thấy cua</span> : <span className="op-danger">Không thấy cua</span>}</>}
-                  </figcaption>
-                </figure>
-              ))}
-            </div>
-          )}
+          <QueryView query={images}>
+            {(res) => res.items.length === 0 ? <p className="rd-muted">{slotCode ? `Hộp ${slotCode} chưa có ảnh.` : 'Chưa có ảnh hộp.'}</p> : (
+              <>
+                <div className="op-thumbs">
+                  {res.items.map((img) => (
+                    <figure key={img.deviceImageId} style={{ margin: 0 }}>
+                      <AuthImage path={`/api/device-images/${img.deviceImageId}/file`} alt={`Hộp ${img.slotCode}${img.crabCode ? ` · ${img.crabCode}` : ''} · ${formatDateTime(img.capturedAt)} · ${img.deviceCode}`} />
+                      <figcaption>
+                        <b>Hộp {img.slotCode}</b> · {formatDateTime(img.capturedAt)}
+                        {img.crabDetected !== null && <><br />{img.crabDetected ? <span className="op-ok">Thấy cua</span> : <span className="op-danger">Không thấy cua</span>}</>}
+                      </figcaption>
+                    </figure>
+                  ))}
+                </div>
+                <Pager page={res.page} pageSize={res.pageSize} total={res.total} unit="ảnh" onChange={setPage} />
+              </>
+            )}
+          </QueryView>
         </OpPanel>
       )}
 

@@ -125,6 +125,12 @@ public sealed class DeviceManagementController(DeviceAdminService devices, Devic
     public async Task<ActionResult<IReadOnlyList<DeviceImageResponse>>> Images(string code, [FromQuery] string? slotCode, CancellationToken ct)
         => Ok(await data.BoxImagesAsync(code, slotCode, ct));
 
+    [EndpointSummary("Phân trang ảnh thiết bị theo lô")]
+    [HttpGet("api/batches/{code}/device-images/paged")]
+    public async Task<ActionResult<PagedResult<DeviceImageResponse>>> ImagesPaged(
+        string code, [FromQuery] string? slotCode, [FromQuery] PageQuery paging, CancellationToken ct)
+        => Ok(await data.BoxImagesPagedAsync(code, slotCode, paging, ct));
+
     [EndpointSummary("Tải tệp ảnh do thiết bị gửi")]
     [HttpGet("api/device-images/{id:long}/file")]
     public async Task<IActionResult> ImageFile(long id, CancellationToken ct)
