@@ -20,6 +20,9 @@ function ConfirmLocation({ application, site, onClose }: {
   const [devicePosition, setDevicePosition] = useState<FarmPosition | null>(null)
   const [locating, setLocating] = useState(false)
   const [message, setMessage] = useState('')
+  const locationStatus = locating
+    ? 'Đang lấy vị trí thiết bị…'
+    : message || (position ? 'Kiểm tra ghim nằm đúng chỗ trước khi lưu.' : '')
   const save = useSend<PartySiteResponse, SiteRequest>(
     site ? 'put' : 'post', site ? `/api/me/sites/${site.siteId}` : '/api/me/sites',
     { success: 'Đã lưu vị trí trại chính.', onSuccess: onClose, quietError: true },
@@ -65,12 +68,10 @@ function ConfirmLocation({ application, site, onClose }: {
           Dùng vị trí hiện tại
         </OpBtn>
       )}
-      {locating && <p role="status">Đang lấy vị trí thiết bị…</p>}
-      {message && <p role="status">{message}</p>}
       <Suspense fallback={<p role="status">Đang tải bản đồ…</p>}>
         <FarmLocationMap center={center} initialZoom={province ? 10 : 6} devicePosition={devicePosition} position={position} onSelect={setPosition} />
       </Suspense>
-      {position && <p role="status">Kiểm tra ghim nằm đúng chỗ trước khi lưu.</p>}
+      {locationStatus && <p role="status">{locationStatus}</p>}
     </OpConfirm>
   )
 }
