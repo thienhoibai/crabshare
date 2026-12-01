@@ -100,7 +100,7 @@ export function composeVnAddress(streetLine: string, wardName: string): string {
   return normalize(s).endsWith(normalize(w)) ? s : `${s}, ${w}`
 }
 
-export async function geocodeNominatim(query: string): Promise<{ latitude: number; longitude: number } | null> {
+async function geocodeNominatim(query: string): Promise<{ latitude: number; longitude: number } | null> {
   const controller = new AbortController()
   const timer = window.setTimeout(() => controller.abort(), 2500)
   try {

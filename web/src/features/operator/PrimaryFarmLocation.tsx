@@ -1,15 +1,23 @@
-import { useState } from 'react'
+import { lazy, Suspense, useState } from 'react'
 import type { OperatorResponse, PartySiteResponse, SiteRequest } from '../../shared/api/api.gen'
 import { OpBtn, OpConfirm, OpPanel, QueryView, useGet, useSend } from '../../shared/ui/console'
-import { geocodeNominatim } from '../../shared/party/VnAddressPicker'
+import { findVnProvince, parseVnAddress, useVnProvinces } from '../../shared/party/VnAddressPicker'
 import { getBrowserPosition } from './opA'
+import type { FarmPosition } from './FarmLocationMap'
+
+const FarmLocationMap = lazy(() => import('./FarmLocationMap'))
 
 function ConfirmLocation({ application, site, onClose }: {
   application: OperatorResponse
   site?: PartySiteResponse
   onClose: () => void
 }) {
-  const [position, setPosition] = useState<{ latitude: number; longitude: number } | null>(null)
+  const provinces = useVnProvinces()
+  const address = parseVnAddress(provinces, application.farmAddress)
+  const province = findVnProvince(provinces, address.provinceName)
+  const center = province ? { latitude: province.lat, longitude: province.lng } : { latitude: 16.05, longitude: 108.2 }
+  const [position, setPosition] = useState<FarmPosition | null>(null)
+  const [devicePosition, setDevicePosition] = useState<FarmPosition | null>(null)
   const [locating, setLocating] = useState(false)
   const [message, setMessage] = useState('')
   const save = useSend<PartySiteResponse, SiteRequest>(
@@ -17,18 +25,15 @@ function ConfirmLocation({ application, site, onClose }: {
     { success: 'Đã lưu vị trí trại chính.', onSuccess: onClose, quietError: true },
   )
 
-  const locate = async (source: 'device' | 'address') => {
+  const locate = async () => {
     setLocating(true)
-    setPosition(null)
     setMessage('')
     try {
-      const result = source === 'device'
-        ? await getBrowserPosition({ enableHighAccuracy: true, timeout: 8_000, maximumAge: 0 })
-        : await geocodeNominatim(application.farmAddress)
-      if (result) setPosition(result)
-      else setMessage('Chưa tìm được địa chỉ trên bản đồ. Bạn có thể dùng vị trí hiện tại khi đang ở trại.')
+      const result = await getBrowserPosition({ enableHighAccuracy: true, timeout: 8_000, maximumAge: 0 })
+      setDevicePosition(result)
+      setPosition(result)
     } catch {
-      setMessage('Thiết bị chưa chia sẻ được vị trí. Bạn có thể tìm theo địa chỉ hoặc thử lại khi đang ở trại.')
+      setMessage('Thiết bị chưa chia sẻ được vị trí. Bạn vẫn có thể đặt ghim trên bản đồ.')
     } finally {
       setLocating(false)
     }
@@ -54,25 +59,18 @@ function ConfirmLocation({ application, site, onClose }: {
       }}
     >
       <p>{application.farmAddress}</p>
-      <p className="rd-muted">Nếu đang ở trại, dùng vị trí hiện tại. Bạn cũng có thể tìm trên bản đồ bằng địa chỉ đã khai.</p>
-      <div className="op-inline">
-        {'geolocation' in navigator && (
-          <OpBtn type="button" variant="ghost" disabled={locating || save.isPending} onClick={() => void locate('device')}>
-            Dùng vị trí hiện tại
-          </OpBtn>
-        )}
-        <OpBtn type="button" variant="ghost" disabled={locating || save.isPending} onClick={() => void locate('address')}>
-          Tìm theo địa chỉ
+      <p className="rd-muted">Chạm bản đồ để đặt hoặc chỉnh ghim. Nếu đang ở trại, bạn có thể dùng vị trí hiện tại.</p>
+      {'geolocation' in navigator && (
+        <OpBtn type="button" variant="ghost" disabled={locating || save.isPending} onClick={() => void locate()}>
+          Dùng vị trí hiện tại
         </OpBtn>
-      </div>
-      {locating && <p role="status">Đang tìm vị trí…</p>}
-      {message && <p role="status">{message}</p>}
-      {position && (
-        <p role="status">
-          <a className="op-link" href={`https://www.google.com/maps/search/?api=1&query=${encodeURIComponent([position.latitude, position.longitude].join(','))}`} target="_blank" rel="noreferrer">Kiểm tra trên bản đồ</a>
-          {' '}và chỉ lưu nếu điểm đánh dấu đúng vị trí trại.
-        </p>
       )}
+      {locating && <p role="status">Đang lấy vị trí thiết bị…</p>}
+      {message && <p role="status">{message}</p>}
+      <Suspense fallback={<p role="status">Đang tải bản đồ…</p>}>
+        <FarmLocationMap center={center} initialZoom={province ? 10 : 6} devicePosition={devicePosition} position={position} onSelect={setPosition} />
+      </Suspense>
+      {position && <p role="status">Kiểm tra ghim nằm đúng chỗ trước khi lưu.</p>}
     </OpConfirm>
   )
 }

@@ -145,6 +145,7 @@ test('đăng ký hộ nuôi: tạo nháp tự làm mới phiên, gửi xét duy�
     addressLine: draftApp.farmAddress, province: null, latitude: null, longitude: null,
     contactName: null, contactPhone: null, isDefault: true, status: 'Active',
   }]
+  await page.route('https://tile.openstreetmap.org/**', (route) => route.fulfill({ status: 204 }))
   await page.reload()
   await page.getByRole('button', { name: 'Xác nhận vị trí trại chính' }).click()
   const siteDialog = page.getByRole('dialog', { name: 'Xác nhận vị trí trại chính' })
@@ -152,21 +153,23 @@ test('đăng ký hộ nuôi: tạo nháp tự làm mới phiên, gửi xét duy�
   await expect(siteDialog.getByRole('textbox', { name: /Vĩ độ|Kinh độ/ })).toHaveCount(0)
   const saveLocation = siteDialog.getByRole('button', { name: 'Lưu vị trí' })
   await expect(saveLocation).toBeDisabled()
+  await siteDialog.getByRole('button', { name: 'Ghim tại tâm bản đồ' }).click()
+  await expect(saveLocation).toBeEnabled()
+  expect(api.sent('PUT', '/api/me/sites/91')).toHaveLength(0)
+
   await page.context().grantPermissions(['geolocation'])
   await page.context().setGeolocation({ latitude: 9.18, longitude: 105.16 })
   await siteDialog.getByRole('button', { name: 'Dùng vị trí hiện tại' }).click()
-  await expect(siteDialog.getByRole('link', { name: 'Kiểm tra trên bản đồ' })).toHaveAttribute('href', /query=9.18%2C105.16/)
-  expect(api.sent('PUT', '/api/me/sites/91')).toHaveLength(0)
-  await page.route('https://nominatim.openstreetmap.org/search?*', (route) => route.fulfill({
-    json: [{ lat: '9.176820', lon: '105.152420' }],
-  }))
-  await siteDialog.getByRole('button', { name: 'Tìm theo địa chỉ' }).click()
-  await expect(siteDialog.getByRole('link', { name: 'Kiểm tra trên bản đồ' })).toHaveAttribute('href', /query=9.17682%2C105.15242/)
+  await expect(siteDialog.getByRole('status')).toHaveText('Kiểm tra ghim nằm đúng chỗ trước khi lưu.')
+  await siteDialog.getByLabel('Bản đồ vị trí trại').click({ position: { x: 80, y: 100 } })
   await saveLocation.click()
+
   await expect(siteDialog).toHaveCount(0)
-  expect(api.sent('PUT', '/api/me/sites/91').map((c) => c.body)).toMatchObject([{
-    siteType: 'Farm', addressLine: draftApp.farmAddress, latitude: 9.17682, longitude: 105.15242,
-  }])
+  const savedLocation = api.sent('PUT', '/api/me/sites/91')[0].body as SiteRequest
+  expect(savedLocation).toMatchObject({ siteType: 'Farm', addressLine: draftApp.farmAddress })
+  expect(savedLocation.latitude).toBeCloseTo(9.18, 2)
+  expect(savedLocation.longitude).toBeCloseTo(105.16, 2)
+  expect(savedLocation.latitude).not.toBe(9.18)
 })
 
 test('admin duyệt hộ nuôi xác nhận pháp lý thay vì nhập số hộp tối đa', async ({ page, api }) => {
