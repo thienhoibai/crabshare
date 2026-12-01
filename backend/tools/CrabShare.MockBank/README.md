@@ -75,7 +75,23 @@ Tiền luôn là số nguyên VND. Mỗi giao dịch có một mã duy nhất n�
 
 - Bật tự chuyển thì mọi mã QR đang chờ đều được "trả" sau vài giây. Muốn diễn nhánh hết hạn giữ chỗ thì tắt ô "Tự chuyển tiền vào Lô" trước.
 - Lô có từ trước khi nối ngân hàng (dữ liệu mẫu) được CrabShare báo sang kèm số dư, hiện nhãn "có từ trước".
-- Chưa có bước triển khai lên Azure. Chạy trên máy là đủ để thử và ghi hình.
+
+## Đưa lên Azure
+
+Ngân hàng giả chạy thành một App Service riêng trong cùng gói `crabshare-plan` với API (gói B1 chạy nhiều app, không thêm chi phí; hai app chia nhau một máy). Làm bằng script, sau khi `az login`, đứng ở thư mục gốc của repo:
+
+| Lệnh | Việc |
+|---|---|
+| `.\backend\tools\CrabShare.MockBank\azure-deploy.ps1 -PackageOnly` | Chỉ build và đóng gói, không gọi Azure |
+| `.\backend\tools\CrabShare.MockBank\azure-deploy.ps1` | Tạo app `crabshare-mock-bank` (nếu chưa có), đặt cấu hình, deploy. Không đổi gì ở API |
+| `.\backend\tools\CrabShare.MockBank\azure-deploy.ps1 -ConnectApi` | Như trên, rồi đặt `Payments__Provider=MockBank` cho API. API khởi động lại |
+| `.\backend\tools\CrabShare.MockBank\azure-deploy.ps1 -DisconnectApi` | Trả API về cổng giả lập nằm trong API. API khởi động lại |
+
+- Thứ tự: nhánh này vào `develop` và workflow *Deploy backend* chạy xong, rồi mới `-ConnectApi`. Script tự kiểm: API chưa có bản mới thì trả cấu hình về như cũ.
+- Khoá ký dùng chung và mã vận hành của trang ngân hàng được sinh ngẫu nhiên ở lần chạy đầu, chỉ nằm trong cấu hình App Service, không in ra màn hình. Xem mã vận hành: Azure Portal, app `crabshare-mock-bank`, Environment variables, `Bank__OperatorKey`. Trang ngân hàng hỏi mã này một lần mỗi phiên trình duyệt.
+- Sổ của ngân hàng lưu ở `/home/data/bank.json` (deploy lại không mất).
+- Khi đã nối: mọi mã QR đang chờ trên máy chủ đều được ngân hàng tự "trả" sau vài giây, kể cả của người khác đang thử. Muốn bấm tay thì tắt ô tự động trên trang ngân hàng.
+- Web bản production (nhánh `main`) phải có thay đổi của nhánh này thì trang Lệnh chi mới báo đúng "đã gửi sang ngân hàng"; bản cũ báo nhầm là bị từ chối dù lệnh vẫn chạy.
 
 ## Test
 

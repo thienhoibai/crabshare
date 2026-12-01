@@ -1,0 +1,125 @@
+﻿<#
+.SYNOPSIS
+  Đưa ngân hàng giả lập lên Azure App Service, chung gói với API (không thêm chi phí), và nối hoặc ngắt API với nó.
+
+.DESCRIPTION
+  Chạy từ thư mục gốc của repo, sau khi `az login`. Script không in giá trị bí mật nào ra màn hình.
+
+    .\backend\tools\CrabShare.MockBank\azure-deploy.ps1 -PackageOnly    # chỉ build và đóng gói, không gọi Azure
+    .\backend\tools\CrabShare.MockBank\azure-deploy.ps1                 # tạo app (nếu chưa có) và deploy ngân hàng giả; KHÔNG đổi gì ở API
+    .\backend\tools\CrabShare.MockBank\azure-deploy.ps1 -ConnectApi     # như trên, rồi nối API với ngân hàng (API khởi động lại)
+    .\backend\tools\CrabShare.MockBank\azure-deploy.ps1 -DisconnectApi  # trả API về cổng giả lập nằm trong API (API khởi động lại)
+
+  Nối API chỉ có tác dụng khi API trên Azure đã chạy bản có MockBankPaymentGateway (nhánh này đã vào develop và deploy xong).
+  Khoá ký dùng chung và mã vận hành của trang ngân hàng được sinh ngẫu nhiên ở lần chạy đầu và chỉ nằm trong cấu hình App Service.
+  Xem mã vận hành: Azure Portal, App Service của ngân hàng, Environment variables, Bank__OperatorKey.
+#>
+param(
+    [string]$ResourceGroup = 'crabshare-rg',
+    [string]$Plan = 'crabshare-plan',
+    [string]$BankApp = 'crabshare-mock-bank',
+    [string]$ApiApp = 'crabshare-api',
+    [switch]$PackageOnly,
+    [switch]$ConnectApi,
+    [switch]$DisconnectApi
+)
+
+$ErrorActionPreference = 'Stop'
+$project = Join-Path $PSScriptRoot 'CrabShare.MockBank.csproj'
+$work = Join-Path ([IO.Path]::GetTempPath()) 'crabshare-mock-bank-deploy'
+$publish = Join-Path $work 'publish'
+$zip = Join-Path $work 'mock-bank.zip'
+$bankUrl = "https://$BankApp.azurewebsites.net"
+$apiUrl = "https://$ApiApp.azurewebsites.net"
+
+function Invoke-Az {
+    $output = & az @args
+    if ($LASTEXITCODE -ne 0) { throw "Lệnh az $($args[0]) $($args[1]) $($args[2]) lỗi (mã $LASTEXITCODE)." }
+    return $output
+}
+
+function New-Secret {
+    $bytes = New-Object byte[] 32
+    [Security.Cryptography.RandomNumberGenerator]::Create().GetBytes($bytes)
+    return -join ($bytes | ForEach-Object { $_.ToString('x2') })
+}
+
+function Get-Setting([string]$App, [string]$Name) {
+    return [string](Invoke-Az webapp config appsettings list -g $ResourceGroup -n $App --query "[?name=='$Name'].value" -o tsv)
+}
+
+function Wait-Http([string]$Url, [int[]]$Expected, [string]$What) {
+    for ($i = 0; $i -lt 40; $i++) {
+        $code = 0
+        try { $code = [int](Invoke-WebRequest -Uri $Url -UseBasicParsing -TimeoutSec 15).StatusCode }
+        catch { if ($_.Exception.Response) { $code = [int]$_.Exception.Response.StatusCode } }
+        if ($Expected -contains $code) { Write-Host "$What : $code"; return }
+        Start-Sleep -Seconds 8
+    }
+    throw "$What chưa sẵn sàng sau hơn 5 phút ($Url)."
+}
+
+if ($DisconnectApi) {
+    Invoke-Az webapp config appsettings delete -g $ResourceGroup -n $ApiApp --setting-names Payments__Provider Payments__MockBank__BaseUrl --output none
+    Wait-Http "$apiUrl/api/health/ready" @(200) 'API sau khi ngắt ngân hàng giả'
+    Write-Host 'API đã trở về cổng giả lập nằm trong API.'
+    return
+}
+
+# ---------- 1. Build và đóng gói ----------
+if (Test-Path $work) { Remove-Item -Recurse -Force $work }
+New-Item -ItemType Directory -Force $publish | Out-Null
+& dotnet publish $project -c Release -o $publish --nologo -v q
+if ($LASTEXITCODE -ne 0) { throw 'dotnet publish lỗi.' }
+Remove-Item -Force (Join-Path $publish 'appsettings.Development.json') -ErrorAction SilentlyContinue
+# tar.exe của Windows ghi đường dẫn kiểu Linux; ZipFile của PowerShell 5.1 ghi dấu \ nên không dùng.
+Push-Location $publish
+try {
+    $items = Get-ChildItem -Name
+    & "$env:SystemRoot\System32\tar.exe" -a -c -f $zip @items
+    if ($LASTEXITCODE -ne 0) { throw 'Đóng gói zip lỗi.' }
+}
+finally { Pop-Location }
+Write-Host "Đã đóng gói: $zip ($([math]::Round((Get-Item $zip).Length / 1KB)) KB)"
+if ($PackageOnly) { return }
+
+# ---------- 2. App Service của ngân hàng giả ----------
+$exists = [string](Invoke-Az webapp list -g $ResourceGroup --query "[?name=='$BankApp'].name" -o tsv)
+if (-not $exists) {
+    Write-Host "Tạo App Service $BankApp trong gói $Plan..."
+    Invoke-Az webapp create -g $ResourceGroup -p $Plan -n $BankApp --runtime 'DOTNETCORE:10.0' --output none
+}
+Invoke-Az webapp update -g $ResourceGroup -n $BankApp --https-only true --output none
+Invoke-Az webapp config set -g $ResourceGroup -n $BankApp --always-on true --ftps-state Disabled --min-tls-version 1.2 --startup-file 'dotnet CrabShare.MockBank.dll' --output none
+
+# Khoá ký và mã vận hành: giữ giá trị đang có, chỉ sinh mới khi chưa có.
+$secret = Get-Setting $BankApp 'Bank__WebhookSecret'
+if (-not $secret) { $secret = New-Secret }
+$operatorKey = Get-Setting $BankApp 'Bank__OperatorKey'
+if (-not $operatorKey) { $operatorKey = New-Secret }
+Invoke-Az webapp config appsettings set -g $ResourceGroup -n $BankApp --output none --settings `
+    ASPNETCORE_ENVIRONMENT=Production "Bank__CrabShareBaseUrl=$apiUrl" "Bank__WebhookSecret=$secret" "Bank__OperatorKey=$operatorKey" `
+    Bank__DataFile=/home/data/bank.json
+
+# ---------- 3. Deploy ----------
+Invoke-Az webapp deploy -g $ResourceGroup -n $BankApp --src-path $zip --type zip --async true --output none
+Wait-Http "$bankUrl/health" @(200) 'Ngân hàng giả'
+Wait-Http "$bankUrl/api/bank/state" @(401) 'Trang ngân hàng đòi mã vận hành'
+Write-Host "Ngân hàng giả đã chạy: $bankUrl"
+
+# ---------- 4. Nối API (tuỳ chọn) ----------
+if ($ConnectApi) {
+    Invoke-Az webapp config appsettings set -g $ResourceGroup -n $ApiApp --output none --settings `
+        Payments__Provider=MockBank "Payments__MockBank__BaseUrl=$bankUrl" "Payments__WebhookSecret=$secret"
+    Wait-Http "$apiUrl/api/health/ready" @(200) 'API sau khi nối ngân hàng giả'
+    # Bản API có cổng ngân hàng giả thì endpoint kết quả lệnh chi đòi chữ ký (401). Bản cũ không có endpoint này (404).
+    $code = 0
+    try { $code = [int](Invoke-WebRequest -Uri "$apiUrl/api/webhooks/payout-result" -Method Post -Body '{}' -ContentType 'application/json' -UseBasicParsing -TimeoutSec 15).StatusCode }
+    catch { if ($_.Exception.Response) { $code = [int]$_.Exception.Response.StatusCode } }
+    if ($code -ne 401) {
+        Write-Warning "API trả $code thay vì 401: bản API trên Azure chưa có cổng ngân hàng giả. Đang trả cấu hình về như cũ."
+        Invoke-Az webapp config appsettings delete -g $ResourceGroup -n $ApiApp --setting-names Payments__Provider Payments__MockBank__BaseUrl --output none
+        throw 'Chưa nối được API. Merge nhánh vào develop, chờ deploy xong rồi chạy lại với -ConnectApi.'
+    }
+    Write-Host 'API đã nối với ngân hàng giả.'
+}
