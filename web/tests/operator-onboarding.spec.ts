@@ -42,6 +42,7 @@ test('loại hình đối tác điều khiển số đăng ký kinh doanh', asyn
   await page.getByLabel('Loại đối tác').selectOption('Company')
   await page.getByLabel('Người đại diện').fill('Đại diện')
   await page.getByRole('button', { name: 'Lưu hồ sơ đối tác' }).click()
+  await expect(page.getByLabel('Mã số thuế doanh nghiệp')).toBeVisible()
   await page.getByLabel('Tên pháp lý').first().fill('Trại cua')
   await page.getByLabel('Mã số thuế doanh nghiệp').fill('2008889991')
   await page.getByLabel('Địa chỉ trại').fill('Năm Căn')
