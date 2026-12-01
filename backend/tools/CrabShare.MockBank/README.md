@@ -5,8 +5,10 @@ Một dịch vụ bên thứ ba chạy riêng, nằm ngoài CrabShare, đóng va
 | Việc ngoài đời ngân hàng làm | Ngân hàng giả làm |
 |---|---|
 | Mở tài khoản riêng của Lô | CrabShare gọi khi Admin duyệt Lô; ngân hàng mở và trả số tài khoản |
-| Báo có khi tiền vào Lô (góp vốn, cọc, tiền hàng) | Có mã QR thì ngân hàng tự "chuyển khoản" sau vài giây rồi báo có về CrabShare |
 | Thực hiện lệnh chi (giải ngân theo mốc, chi quyết toán, hoàn tiền, phí) | Nhận lệnh, tự chi sau vài giây rồi báo kết quả về CrabShare |
+| Ghi có khi tiền về tài khoản của Lô | Tiền vào Lô đi qua Cổng VNPAY (xem README của Features/Payments); CrabShare báo từng khoản để ngân hàng ghi có |
+
+Tiền VÀO Lô không do ngân hàng giả tự chuyển nữa. Chức năng "tự chuyển tiền vào Lô" chỉ còn là tuỳ chọn để diễn khi không có VNPAY: bật `Payments:MockBank:RegisterPaymentIntents = true` ở API thì các mục "Đang chờ chuyển tiền vào" bên dưới mới có việc.
 
 ## Chạy trên máy
 
@@ -47,7 +49,8 @@ CrabShare gọi ngân hàng (bắt buộc header `X-Signature` = HMAC-SHA256 c�
 |---|---|---|
 | POST | `/api/v1/accounts` | Mở tài khoản Lô `{ batchCode }`; gọi lại cùng mã Lô trả đúng tài khoản cũ |
 | POST | `/api/v1/accounts/sync` | CrabShare báo các Lô đã có từ trước kèm số dư theo đối soát |
-| POST | `/api/v1/payment-intents` | Đăng ký một mã thu tiền; chống trùng theo `referenceCode` |
+| POST | `/api/v1/credits` | Báo một khoản đã thu qua VNPAY về tài khoản Lô; chống trùng theo `providerTxnId`; ngân hàng chỉ ghi có, không báo ngược lại |
+| POST | `/api/v1/payment-intents` | Đăng ký một mã thu tiền (chỉ khi bật `RegisterPaymentIntents`); chống trùng theo `referenceCode` |
 | POST | `/api/v1/payment-intents/pay` | Chuyển khoản ngay cho một mã (nút giả lập trên web CrabShare đi qua đây) |
 | POST | `/api/v1/payouts` | Gửi lệnh chi; chống trùng theo `reference`; lệnh đã bị từ chối thì gửi lại được |
 

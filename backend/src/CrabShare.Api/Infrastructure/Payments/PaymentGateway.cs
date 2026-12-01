@@ -41,6 +41,15 @@ public interface IExternalPaymentSimulator
     Task<string> PayNowAsync(string batchAccountNo, string referenceCode, long amount, CancellationToken ct);
 }
 
+/// <summary>
+/// Cổng thanh toán nằm ngoài API và tự giữ sổ tài khoản của Lô (ngân hàng giả lập): khi tiền thu qua kênh khác (Cổng VNPAY) đã về
+/// tài khoản của Lô thì báo cho nó ghi có, để sổ của nó đủ tiền cho các lệnh chi sau này. Gọi lại với cùng mã giao dịch không ghi hai lần.
+/// </summary>
+public interface IIncomingCreditSink
+{
+    Task RecordCreditAsync(string batchAccountNo, long amount, string providerTxnId, string content, DateTimeOffset occurredAt, CancellationToken ct);
+}
+
 public interface IBatchAccountProvisioner
 {
     // Providers must be idempotent by batch code. The current sandbox has no external side effects.

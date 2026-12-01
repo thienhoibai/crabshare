@@ -87,6 +87,9 @@ public sealed class BankTransaction
     public string Counterparty { get; set; } = "";
     public DateTimeOffset OccurredAt { get; set; }
     public string? PayoutId { get; set; }
+
+    /// <summary>Mã giao dịch ở cổng thu bên ngoài (ví dụ VNP14226112) khi tiền về qua cổng đó; dùng chống ghi có hai lần.</summary>
+    public string? ExternalRef { get; set; }
 }
 
 /// <summary>Lệnh chi CrabShare gửi sang: giải ngân theo mốc, chi trả quyết toán, hoàn tiền, phí.</summary>

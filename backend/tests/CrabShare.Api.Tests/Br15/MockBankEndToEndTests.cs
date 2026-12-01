@@ -27,8 +27,17 @@ public sealed class BankClock : TimeProvider
 /// CrabShare (CSDL LocalDB riêng) nối với ngân hàng giả lập THẬT chạy cạnh nó trong bộ nhớ: hai ứng dụng riêng, sổ riêng, chỉ nói chuyện
 /// qua HTTP có chữ ký. Vòng chạy nền của ngân hàng tắt; test đẩy đồng hồ rồi gọi từng lượt để kết quả không phụ thuộc thời gian thật.
 /// </summary>
-public sealed class MockBankFixture : Br15Fixture, IAsyncLifetime
+public class MockBankFixture : Br15Fixture, IAsyncLifetime
 {
+    /// <summary>
+    /// Bật để ngân hàng giả tự "chuyển khoản" cho từng mã thu tiền (cách diễn không có VNPAY). Mặc định của hệ thống là tắt:
+    /// tiền vào Lô đi qua Cổng thanh toán VNPAY, ngân hàng giả chỉ lo tiền ra.
+    /// </summary>
+    protected virtual bool RegisterPaymentIntents => true;
+
+    /// <summary>Cấu hình thêm của fixture con.</summary>
+    protected virtual void ConfigureMore(IWebHostBuilder builder) { }
+
     public const string Secret = "e2e-secret-shared-by-crabshare-and-the-mock-bank";
 
     public WebApplication Bank { get; private set; } = null!;
@@ -66,7 +75,14 @@ public sealed class MockBankFixture : Br15Fixture, IAsyncLifetime
         await Bank.DisposeAsync();
     }
 
-    protected override void Configure(IWebHostBuilder builder) => builder
+    protected override void Configure(IWebHostBuilder builder)
+    {
+        ConfigureBank(builder);
+        ConfigureMore(builder);
+    }
+
+    private void ConfigureBank(IWebHostBuilder builder) => builder
+        .UseSetting("Payments:MockBank:RegisterPaymentIntents", RegisterPaymentIntents ? "true" : "false")
         .UseSetting("Payments:Provider", PaymentOptions.MockBankProvider)
         .UseSetting("Payments:MockBank:BaseUrl", "http://mockbank.test")
         .UseSetting("Payments:MockBank:SyncAccounts", "false") // test gọi job báo số dư trực tiếp

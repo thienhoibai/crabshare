@@ -14,7 +14,7 @@ namespace CrabShare.Api.Infrastructure.Payments;
 /// Mọi lệnh gửi sang đều ký HMAC-SHA256 bằng <c>Payments:WebhookSecret</c> ở header X-Signature, số tiền là số nguyên VND.
 /// </summary>
 public sealed class MockBankPaymentGateway(IHttpClientFactory http, IOptions<PaymentOptions> options, TimeProvider clock,
-    ILogger<MockBankPaymentGateway> log) : IPaymentGateway, IBatchAccountProvisioner, IExternalPaymentSimulator
+    ILogger<MockBankPaymentGateway> log) : IPaymentGateway, IBatchAccountProvisioner, IExternalPaymentSimulator, IIncomingCreditSink
 {
     public const string HttpClientName = "MockBank";
     private const string Unavailable = "payment.provider_unavailable";
@@ -41,14 +41,16 @@ public sealed class MockBankPaymentGateway(IHttpClientFactory http, IOptions<Pay
 
     /// <summary>
     /// Nội dung QR tính tại chỗ (cùng dạng với bản giả lập trong API) nên màn hình thanh toán không phụ thuộc ngân hàng.
-    /// Lần đầu thấy một mã đối chiếu thì đăng ký mã thu tiền với ngân hàng để ngân hàng tự chuyển khoản; đăng ký lỗi chỉ ghi log
-    /// (vẫn chuyển khoản tay được trên trang ngân hàng) và thử lại sau ít giây.
+    /// Mặc định KHÔNG đăng ký mã thu tiền với ngân hàng: tiền vào Lô đi qua Cổng thanh toán VNPAY. Khi bật
+    /// Payments:MockBank:RegisterPaymentIntents thì lần đầu thấy một mã đối chiếu sẽ đăng ký để ngân hàng tự chuyển khoản;
+    /// đăng ký lỗi chỉ ghi log (vẫn chuyển khoản tay được trên trang ngân hàng) và thử lại sau ít giây.
     /// </summary>
     public async Task<VietQrPayment> CreateVietQrAsync(VietQrRequest r, CancellationToken ct)
     {
         var content = $"VIETQR|SANDBOX|{r.BatchAccountNo}|{r.Amount:0}|{r.ReferenceCode}";
         var now = clock.GetUtcNow();
-        if (!registered.ContainsKey(r.ReferenceCode) && now.UtcTicks >= Interlocked.Read(ref retryRegisterAfterTicks))
+        if (options.Value.MockBank.RegisterPaymentIntents && !registered.ContainsKey(r.ReferenceCode)
+            && now.UtcTicks >= Interlocked.Read(ref retryRegisterAfterTicks))
         {
             try
             {
@@ -112,6 +114,10 @@ public sealed class MockBankPaymentGateway(IHttpClientFactory http, IOptions<Pay
             throw new BusinessRuleException(Unavailable, "Ngân hàng đã ghi nhận chuyển khoản nhưng chưa báo được về CrabShare. Ngân hàng sẽ tự báo lại.");
         return response;
     }
+
+    /// <summary>Tiền thu qua Cổng VNPAY đã về tài khoản của Lô: ngân hàng ghi có, không báo ngược lại. Lỗi thì ném ra cho nơi gọi ghi log.</summary>
+    public Task RecordCreditAsync(string batchAccountNo, long amount, string providerTxnId, string content, DateTimeOffset occurredAt, CancellationToken ct)
+        => PostAsync("/api/v1/credits", new { accountNo = batchAccountNo, amount, providerTxnId, content, occurredAt }, ct);
 
     /// <summary>Báo cho ngân hàng các tài khoản Lô đã có từ trước kèm số dư theo đối soát. Lỗi thì ném ra cho job tự thử lại.</summary>
     public Task SyncAccountsAsync(IReadOnlyList<MockBankAccountBalance> accounts, CancellationToken ct)

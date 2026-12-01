@@ -49,8 +49,12 @@ public class MockBankPaymentGatewayTests
         public override DateTimeOffset GetUtcNow() => Now;
     }
 
-    private static MockBankPaymentGateway Gateway(StubBank bank, TimeProvider? clock = null)
-        => new(bank, Options.Create(new PaymentOptions { WebhookSecret = Secret, Provider = PaymentOptions.MockBankProvider }),
+    private static MockBankPaymentGateway Gateway(StubBank bank, TimeProvider? clock = null, bool registerIntents = false)
+        => new(bank, Options.Create(new PaymentOptions
+            {
+                WebhookSecret = Secret, Provider = PaymentOptions.MockBankProvider,
+                MockBank = new MockBankOptions { RegisterPaymentIntents = registerIntents },
+            }),
             clock ?? TimeProvider.System, NullLogger<MockBankPaymentGateway>.Instance);
 
     private static JsonElement Json(string body) => JsonDocument.Parse(body).RootElement;
@@ -86,10 +90,40 @@ public class MockBankPaymentGatewayTests
     }
 
     [Fact]
+    public async Task By_default_money_in_is_not_the_bank_s_job_so_no_intent_is_registered()
+    {
+        var bank = new StubBank();
+        var request = new VietQrRequest("MBCS2612P1", 3_000_000m, "GV0123456789A", Expiry);
+
+        var qr = await Gateway(bank).CreateVietQrAsync(request, CancellationToken.None);
+
+        Assert.Equal((await new FakePaymentGateway().CreateVietQrAsync(request, CancellationToken.None)).QrContent, qr.QrContent);
+        Assert.Empty(bank.Requests);
+    }
+
+    [Fact]
+    public async Task A_credit_collected_by_vnpay_is_reported_to_the_bank_signed_and_in_whole_dong()
+    {
+        var bank = new StubBank { Answer = _ => (HttpStatusCode.OK, """{"txnId":"MBI-AAAA-000009","accountNo":"MBCS2612P1","amount":3000000}""") };
+        var paidAt = new DateTimeOffset(2026, 12, 1, 10, 15, 30, TimeSpan.FromHours(7));
+
+        await Gateway(bank).RecordCreditAsync("MBCS2612P1", 3_000_000, "VNP14226112", "GV0123456789A VNPAY NCB", paidAt, CancellationToken.None);
+
+        var sent = Assert.Single(bank.Requests);
+        Assert.Equal("/api/v1/credits", sent.Path);
+        Assert.Equal(WebhookSignature.Compute(Secret, sent.Body), sent.Signature);
+        var body = Json(sent.Body);
+        Assert.Equal(3_000_000, body.GetProperty("amount").GetInt64());
+        Assert.Equal("VNP14226112", body.GetProperty("providerTxnId").GetString());
+        Assert.Equal("MBCS2612P1", body.GetProperty("accountNo").GetString());
+        Assert.Equal(paidAt, body.GetProperty("occurredAt").GetDateTimeOffset());
+    }
+
+    [Fact]
     public async Task Qr_content_matches_the_in_process_sandbox_and_the_intent_is_registered_once()
     {
         var bank = new StubBank { Answer = _ => (HttpStatusCode.OK, """{"referenceCode":"GV0123456789A","status":"Pending"}""") };
-        var gateway = Gateway(bank);
+        var gateway = Gateway(bank, registerIntents: true);
         var request = new VietQrRequest("MBCS2612P1", 3_000_000m, "GV0123456789A", Expiry);
 
         var first = await gateway.CreateVietQrAsync(request, CancellationToken.None);
@@ -113,7 +147,7 @@ public class MockBankPaymentGatewayTests
     {
         var bank = new StubBank { Down = true };
         var clock = new ManualClock();
-        var gateway = Gateway(bank, clock);
+        var gateway = Gateway(bank, clock, registerIntents: true);
         var request = new VietQrRequest("MBCS2612P1", 3_000_000m, "GV0123456789A", Expiry);
 
         var qr = await gateway.CreateVietQrAsync(request, CancellationToken.None);
