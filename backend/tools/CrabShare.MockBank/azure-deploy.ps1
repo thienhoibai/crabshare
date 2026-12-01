@@ -135,13 +135,19 @@ Write-Host "Ngân hàng giả đã chạy: $bankUrl"
 if ($ConnectApi) {
     Invoke-Az webapp config appsettings set -g $ResourceGroup -n $ApiApp --output none --settings `
         Payments__Provider=MockBank "Payments__MockBank__BaseUrl=$bankUrl" "Payments__WebhookSecret=$secret"
-    Wait-Http "$apiUrl/api/health/ready" @(200) 'API sau khi nối ngân hàng giả'
-    # Bản API có cổng ngân hàng giả thì endpoint kết quả lệnh chi đòi chữ ký (401). Bản cũ không có endpoint này (404).
+    # Đổi cấu hình xong App Service còn mất vài phút mới khởi động lại; trong lúc đó tiến trình cũ vẫn trả lời.
+    # Bản API có cổng ngân hàng giả và đã nhận cấu hình mới thì endpoint kết quả lệnh chi đòi chữ ký (401).
+    # Tiến trình cũ, hoặc bản API chưa có cổng này, trả 404. Chờ tối đa khoảng 6 phút cho tới khi thấy 401.
     $code = 0
-    try { $code = [int](Invoke-WebRequest -Uri "$apiUrl/api/webhooks/payout-result" -Method Post -Body '{}' -ContentType 'application/json' -UseBasicParsing -TimeoutSec 15).StatusCode }
-    catch { if ($_.Exception.Response) { $code = [int]$_.Exception.Response.StatusCode } }
+    for ($i = 0; $i -lt 45 -and $code -ne 401; $i++) {
+        if ($i -gt 0) { Start-Sleep -Seconds 8 }
+        $code = 0
+        try { $code = [int](Invoke-WebRequest -Uri "$apiUrl/api/webhooks/payout-result" -Method Post -Body '{}' -ContentType 'application/json' -UseBasicParsing -TimeoutSec 15).StatusCode }
+        catch { if ($_.Exception.Response) { $code = [int]$_.Exception.Response.StatusCode } }
+    }
+    if ($code -eq 401) { Wait-Http "$apiUrl/api/health/ready" @(200) 'API sau khi nối ngân hàng giả' }
     if ($code -ne 401) {
-        Write-Warning "API trả $code thay vì 401: bản API trên Azure chưa có cổng ngân hàng giả. Đang trả cấu hình về như cũ."
+        Write-Warning "API trả $code thay vì 401 sau khi chờ: bản API trên Azure chưa có cổng ngân hàng giả. Đang trả cấu hình về như cũ."
         Invoke-Az webapp config appsettings delete -g $ResourceGroup -n $ApiApp --setting-names Payments__Provider Payments__MockBank__BaseUrl --output none
         throw 'Chưa nối được API. Merge nhánh vào develop, chờ deploy xong rồi chạy lại với -ConnectApi.'
     }
