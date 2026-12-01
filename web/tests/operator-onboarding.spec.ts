@@ -149,9 +149,20 @@ test('đăng ký hộ nuôi: tạo nháp tự làm mới phiên, gửi xét duy�
   await page.getByRole('button', { name: 'Xác nhận vị trí trại chính' }).click()
   const siteDialog = page.getByRole('dialog', { name: 'Xác nhận vị trí trại chính' })
   await expect(siteDialog.getByText(draftApp.farmAddress)).toBeVisible()
-  await siteDialog.getByRole('textbox', { name: 'Vĩ độ' }).fill('9.17682')
-  await siteDialog.getByRole('textbox', { name: 'Kinh độ' }).fill('105.15242')
-  await siteDialog.getByRole('button', { name: 'Lưu tọa độ' }).click()
+  await expect(siteDialog.getByRole('textbox', { name: /Vĩ độ|Kinh độ/ })).toHaveCount(0)
+  const saveLocation = siteDialog.getByRole('button', { name: 'Lưu vị trí' })
+  await expect(saveLocation).toBeDisabled()
+  await page.context().grantPermissions(['geolocation'])
+  await page.context().setGeolocation({ latitude: 9.18, longitude: 105.16 })
+  await siteDialog.getByRole('button', { name: 'Dùng vị trí hiện tại' }).click()
+  await expect(siteDialog.getByRole('link', { name: 'Kiểm tra trên bản đồ' })).toHaveAttribute('href', /query=9.18%2C105.16/)
+  expect(api.sent('PUT', '/api/me/sites/91')).toHaveLength(0)
+  await page.route('https://nominatim.openstreetmap.org/search?*', (route) => route.fulfill({
+    json: [{ lat: '9.176820', lon: '105.152420' }],
+  }))
+  await siteDialog.getByRole('button', { name: 'Tìm theo địa chỉ' }).click()
+  await expect(siteDialog.getByRole('link', { name: 'Kiểm tra trên bản đồ' })).toHaveAttribute('href', /query=9.17682%2C105.15242/)
+  await saveLocation.click()
   await expect(siteDialog).toHaveCount(0)
   expect(api.sent('PUT', '/api/me/sites/91').map((c) => c.body)).toMatchObject([{
     siteType: 'Farm', addressLine: draftApp.farmAddress, latitude: 9.17682, longitude: 105.15242,
