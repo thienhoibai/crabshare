@@ -18,8 +18,7 @@
   font-weight: 550;
 }
 .lb-heading h2 em {
-  font-family: 'Fraunces', Georgia, serif;
-  font-weight: 450;
+  font-style: normal;
   color: var(--forest-500, #4a6440);
 }
 .lb-text-link {

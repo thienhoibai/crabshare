@@ -2,7 +2,7 @@
 .lt { padding-block: clamp(64px, 8vw, 104px); background: var(--paper, #f6f2e9); color: var(--ink, #1b2418); }
 .lt-head { display: flex; justify-content: space-between; align-items: flex-end; gap: 20px 32px; flex-wrap: wrap; margin-bottom: 28px; }
 .lt-head h2 { margin-top: 12px; font-size: clamp(32px, 4.6vw, 60px); line-height: 1.05; font-weight: 500; letter-spacing: -.045em; }
-.lt-head h2 em { font-family: 'Fraunces', Georgia, serif; font-weight: 450; color: var(--forest-500, #4a6440); }
+.lt-head h2 em { font-style: normal; color: var(--forest-500, #4a6440); }
 .lt-sensors { display: flex; flex-wrap: wrap; gap: 8px; margin: 0; padding: 0; list-style: none; }
 .lt-sensors li { display: inline-flex; align-items: center; gap: 7px; padding: 8px 13px; border-radius: 999px; background: var(--card, #fffdf8); border: 1px solid var(--line); font-size: 13px; font-weight: 600; color: var(--forest-800, #22351f); }
 .lt-sensors svg { width: 15px; height: 15px; color: var(--forest-500, #4a6440); }
