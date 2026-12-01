@@ -118,16 +118,15 @@ public sealed class PartyDirectory(AppDbContext db, TimeProvider clock)
         switch (action)
         {
             case "approve":
-                var partyType = FarmPartyType(farm.LegalName);
-                var registrationNo = await db.Parties.AnyAsync(p => p.RegistrationNo == farm.TaxCode && p.PartyId != partyId, ct)
+                var registrationNo = farm.BusinessRegNo is not null && await db.Parties.AnyAsync(
+                    p => p.RegistrationNo == farm.BusinessRegNo && p.PartyId != partyId, ct)
                     ? party.RegistrationNo
-                    : farm.TaxCode;
+                    : farm.BusinessRegNo;
                 // Duyệt vai trò người nuôi không xác nhận bộ giấy tờ pháp lý của nhà đầu tư.
                 if (!party.LegalDossierVerified || party.LegalName != farm.LegalName ||
-                    party.PartyType != partyType || party.RegistrationNo != registrationNo)
+                    party.RegistrationNo != registrationNo)
                     party.VerifiedBy = null;
                 party.LegalName = farm.LegalName;
-                party.PartyType = partyType;
                 party.RegistrationNo = registrationNo;
                 party.VerificationStatus = "Verified";
                 party.RejectReason = null;

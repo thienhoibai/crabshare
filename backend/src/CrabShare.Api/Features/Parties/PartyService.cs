@@ -29,6 +29,9 @@ public sealed class PartyService(AppDbContext db, ICurrentUser me, PartyDirector
             await audit.LockAsync(ct);
             var partyId = await parties.PartyIdOfUserAsync(me.UserId, ct);
             var party = await db.Parties.SingleAsync(p => p.PartyId == partyId, ct);
+            if (party.PartyType != req.PartyType && await db.Operators.AnyAsync(o => o.PartyId == partyId &&
+                    (o.Status == "Submitted" || o.Status == "Approved" || o.Status == "Suspended"), ct))
+                throw new BusinessRuleException("party.operator_type_locked", "Không thể đổi loại hình khi hồ sơ người nuôi đã gửi duyệt hoặc đang hoạt động.");
             if (req.PartyType != "Individual" && string.IsNullOrWhiteSpace(req.Representative))
                 throw new BusinessRuleException("party.representative_required", "Đối tác tổ chức phải có người đại diện (BR-003).");
             var before = Snapshot(party);

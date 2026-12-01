@@ -14,7 +14,9 @@ public partial class Operator
 
     public string TaxCode { get; set; } = null!;
 
-    public string BusinessRegNo { get; set; } = null!;
+    public string? BusinessRegNo { get; set; }
+
+    public string? FarmPhotoUri { get; set; }
 
     public string FarmAddress { get; set; } = null!;
 

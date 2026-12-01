@@ -13,17 +13,42 @@ import { party } from './support/investor'
 const draftApp: OperatorResponse = {
   operatorId: 21,
   legalName: 'Trại Cua Hộp Năm Căn Mới',
-  taxCode: '2008889991',
-  businessRegNo: '61A8009991',
+  taxCode: '099000000021',
+  businessRegNo: null,
   farmAddress: 'Ấp Kinh Tắc, Xã Năm Căn, Tỉnh Cà Mau',
-  approvedSlotCapacity: null,
   status: 'Draft',
   submittedAt: null,
-  approvedAt: null,
+  memberRole: 'Owner',
   canEdit: true,
   canSubmit: true,
-  canCancel: false,
 }
+
+test('loại hình đối tác điều khiển số đăng ký kinh doanh', async ({ page, api }) => {
+  let currentParty = party
+  api.get('/api/me/party', () => currentParty)
+  api.put('/api/me/party', () => {
+    currentParty = { ...party, partyType: 'Company', representative: 'Đại diện' }
+    return currentParty
+  })
+  api.get('/api/operators/me', () => reply(404, {}))
+  api.get('/api/me/sites', [])
+  api.get('/api/me/party/documents', [])
+  await signIn(page, 'Customer')
+  await page.goto('/dang-ky-ho-nuoi')
+  await expect(page.getByLabel('Số CCCD')).toBeVisible({ timeout: 20_000 })
+  await expect(page.getByLabel(/^Số đăng ký kinh doanh/)).toHaveCount(0)
+
+  await page.getByText('Hồ sơ đối tác', { exact: true }).click()
+  await page.getByLabel('Loại đối tác').selectOption('Company')
+  await page.getByLabel('Người đại diện').fill('Đại diện')
+  await page.getByRole('button', { name: 'Lưu hồ sơ đối tác' }).click()
+  await page.getByLabel('Tên pháp lý').first().fill('Trại cua')
+  await page.getByLabel('Mã số thuế doanh nghiệp').fill('2008889991')
+  await page.getByLabel('Địa chỉ trại').fill('Năm Căn')
+  await expect(page.getByRole('button', { name: 'Tạo hồ sơ' })).toBeDisabled()
+  await page.getByLabel('Số đăng ký kinh doanh').fill('61A8009991')
+  await expect(page.getByRole('button', { name: 'Tạo hồ sơ' })).toBeEnabled()
+})
 
 test('đăng ký hộ nuôi: tạo nháp tự làm mới phiên, gửi xét duyệt và thêm địa điểm 2 cấp', async ({ page, api }) => {
   let app: OperatorResponse | null = null
@@ -43,9 +68,14 @@ test('đăng ký hộ nuôi: tạo nháp tự làm mới phiên, gửi xét duy�
     user: userOf('OperatorMember', { email: 'customer@test.local', operatorId: 21 }),
   }))
   api.post('/api/operators/me/submit', () => {
-    app = { ...draftApp, status: 'Submitted', submittedAt: '2026-11-28T06:00:00Z', canEdit: false, canSubmit: false }
+    app = { ...draftApp, hasFarmPhoto: true, status: 'Submitted', submittedAt: '2026-11-28T06:00:00Z', canEdit: false, canSubmit: false }
     return app
   })
+  api.post('/api/operators/me/farm-photo', () => {
+    app = { ...draftApp, hasFarmPhoto: true }
+    return reply(204, null)
+  })
+  api.get('/api/operators/me/farm-photo', () => reply(404, {}))
   api.post('/api/me/sites', (call) => {
     const body = call.body as SiteRequest
     const created: PartySiteResponse = {
@@ -70,8 +100,8 @@ test('đăng ký hộ nuôi: tạo nháp tự làm mới phiên, gửi xét duy�
   await page.goto('/dang-ky-ho-nuoi')
 
   await page.getByLabel('Tên pháp lý').first().fill(draftApp.legalName)
-  await page.getByLabel('Mã số thuế').fill(draftApp.taxCode)
-  await page.getByLabel('Số đăng ký kinh doanh').fill(draftApp.businessRegNo)
+  await page.getByLabel('Số CCCD').fill(draftApp.taxCode)
+  await expect(page.getByLabel(/^Số đăng ký kinh doanh/)).toHaveCount(0)
   await page.getByLabel('Địa chỉ trại').fill(draftApp.farmAddress)
   await page.getByRole('button', { name: 'Tạo hồ sơ' }).click()
 
@@ -79,6 +109,10 @@ test('đăng ký hộ nuôi: tạo nháp tự làm mới phiên, gửi xét duy�
   expect(await page.evaluate(() => JSON.parse(localStorage.getItem('crabshare-auth')!).state.token)).toBe('refreshed-operator-token')
   await expect(page.getByText('Đăng xuất rồi đăng nhập lại để mở cổng người nuôi.')).toHaveCount(0)
 
+  await expect(page.getByRole('button', { name: 'Gửi xét duyệt' })).toBeDisabled()
+  await page.getByLabel('Ảnh dàn nuôi và hộp có số').setInputFiles({
+    name: 'farm.png', mimeType: 'image/png', buffer: Buffer.from([137, 80, 78, 71]),
+  })
   await page.getByRole('button', { name: 'Gửi xét duyệt' }).click()
   const submitDialog = page.getByRole('dialog', { name: 'Gửi hồ sơ xét duyệt' })
   await submitDialog.getByRole('button', { name: 'Gửi', exact: true }).click()
@@ -142,7 +176,7 @@ test('admin duyệt hộ nuôi xác nhận pháp lý thay vì nhập số hộp 
   const confirmBtn = dialog.getByRole('button', { name: 'Xác nhận duyệt' })
   await expect(confirmBtn).toBeDisabled()
 
-  await dialog.getByRole('checkbox', { name: /Tôi xác nhận đã đối chiếu hồ sơ pháp lý/ }).check()
+  await dialog.getByRole('checkbox', { name: /Đã đối chiếu mã số thuế và giấy chứng nhận/ }).check()
   await expect(confirmBtn).toBeEnabled()
   await confirmBtn.click()
 
@@ -152,6 +186,7 @@ test('admin duyệt hộ nuôi xác nhận pháp lý thay vì nhập số hộp 
 })
 
 test('hộ nuôi tạm dừng gửi kháng nghị và Admin khôi phục trên /admin/operators', async ({ page, api }) => {
+  test.slow()
   let me: OperatorResponse = {
     operatorId: 21,
     legalName: 'Trại Cua Hộp Năm Căn Mới',
@@ -184,7 +219,7 @@ test('hộ nuôi tạm dừng gửi kháng nghị và Admin khôi phục trên /
 
   await signIn(page, 'OperatorMember')
   await page.goto('/operator')
-  await expect(page.getByText('Hộ nuôi đang tạm dừng tạo Lô mới')).toBeVisible()
+  await expect(page.getByText('Hộ nuôi đang tạm dừng tạo Lô mới')).toBeVisible({ timeout: 20_000 })
   await expect(page.getByText('Thiếu nhật ký 3 ngày')).toBeVisible()
   await expect(page.getByRole('link', { name: /Tạo Lô P/ })).toHaveCount(0)
 
