@@ -242,6 +242,32 @@ public sealed class BankLedger
         }
     }
 
+    /// <summary>
+    /// Tiền thu qua cổng thanh toán bên ngoài (VNPAY) đã về tài khoản của Lô: ghi có vào sổ, KHÔNG báo ngược về CrabShare
+    /// (CrabShare đã ghi nhận từ chính cổng thu). Gọi lại với cùng mã giao dịch của cổng thu thì trả lại giao dịch cũ.
+    /// </summary>
+    public BankTransaction RecordCredit(string accountNo, long amount, string externalRef, string? content, DateTimeOffset? occurredAt)
+    {
+        accountNo = (accountNo ?? "").Trim();
+        externalRef = (externalRef ?? "").Trim();
+        if (accountNo.Length is 0 or > 40 || amount <= 0 || externalRef.Length is 0 or > 60 || (content?.Length ?? 0) > 200)
+            throw new BankException(400, "bank.bad_payload", "Ghi có cần accountNo, amount nguyên đồng lớn hơn 0 và providerTxnId của cổng thu.");
+        lock (gate)
+        {
+            var existing = state.Transactions.FirstOrDefault(t => t.ExternalRef == externalRef);
+            if (existing is not null) return existing;
+            EnsureAccount(accountNo);
+            var txn = new BankTransaction
+            {
+                TxnId = NextId("MBI"), AccountNo = accountNo, Direction = "In", Amount = amount, Content = (content ?? "").Trim(),
+                Counterparty = "Cổng thanh toán VNPAY", OccurredAt = occurredAt ?? Now(), ExternalRef = externalRef,
+            };
+            state.Transactions.Add(txn);
+            Save();
+            return txn;
+        }
+    }
+
     private IncomingResult RecordIncoming(string accountNo, long amount, string content, string counterparty)
     {
         var txn = new BankTransaction

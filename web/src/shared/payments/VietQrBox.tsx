@@ -3,10 +3,11 @@
    thủ công" kèm cảnh báo, vì chuyển tay sai nội dung thì tiền không tự khớp được. Hết hạn thì ẩn mã để không ai quét mã cũ. */
 import { useEffect, useId, useRef, useState } from 'react'
 import { QRCodeSVG } from 'qrcode.react'
-import { Ban, Check, Clock, Copy, ScanLine, TriangleAlert } from 'lucide-react'
+import { Ban, Check, Clock, Copy, CreditCard, ScanLine, TriangleAlert } from 'lucide-react'
+import { errorMessage } from '../api/http'
 import { formatDateTime, formatVnd } from '../lib/format'
 import { useCountdown } from '../ui/kit/kit'
-import type { PaymentStatus } from './paymentsApi'
+import { usePaymentMethods, useVnPayCheckout, type PaymentStatus } from './paymentsApi'
 import './vietqr.css'
 
 /** Vừa với cả PaymentRequest (API thanh toán) lẫn OrderPayment của trang xác nhận đơn hàng. */
@@ -33,6 +34,7 @@ export function VietQrBox({ payment, status = 'Pending', onExpire, manualLabel }
   const timedOut = status === 'Pending' && cd.left <= 0
   const ended = timedOut || status === 'Expired'
   const notified = useRef(false)
+  const methods = usePaymentMethods()
 
   useEffect(() => {
     if (ended && !notified.current) {
@@ -69,6 +71,9 @@ export function VietQrBox({ payment, status = 'Pending', onExpire, manualLabel }
     )
   }
 
+  // Máy chủ đã bật cổng VNPay: trả tiền trên cổng VNPay (thẻ, tài khoản ngân hàng, VNPAY-QR) thay cho mã QR thử nghiệm
+  if (methods.data?.vnPay) return <VnPayPanel payment={payment} timer={cd.text} />
+
   // Nội dung QR của FakePaymentGateway: không phải mã ngân hàng thật
   const sandbox = payment.qrContent.startsWith('VIETQR|SANDBOX|')
   return (
@@ -87,6 +92,30 @@ export function VietQrBox({ payment, status = 'Pending', onExpire, manualLabel }
         <p className="rd-note"><ScanLine size={14} /> {sandbox ? 'Mã thử nghiệm, không chuyển tiền thật.' : 'Quét bằng app ngân hàng, số tiền và nội dung đã điền sẵn.'}</p>
       </div>
       <ManualTransfer payment={payment} label={manualLabel} />
+    </div>
+  )
+}
+
+/** Trả qua cổng VNPay: bấm nút thì trình duyệt sang VNPay; trả xong VNPay đưa khách về trang kết quả (/thanh-toan/vnpay). */
+function VnPayPanel({ payment, timer }: { payment: VietQrInfo; timer: string }) {
+  const checkout = useVnPayCheckout()
+  return (
+    <div className="vq vq--vnpay">
+      <div className="vq-info">
+        <p className="vq-info__label">Số tiền</p>
+        <p className="vq-info__amount">{formatVnd(payment.amount)}</p>
+        <p className="vq-info__label">Mã thanh toán</p>
+        <p className="vq-info__ref">{payment.referenceCode}</p>
+        <p className="vq-timer" role="timer" aria-live="off"><Clock size={14} /> Hết hạn sau <b>{timer}</b></p>
+      </div>
+      <div className="vq-pay">
+        <button type="button" className="rd-btn rd-btn--primary" disabled={checkout.isPending || checkout.isSuccess}
+          onClick={() => checkout.mutate(payment.referenceCode)}>
+          <CreditCard size={17} /> {checkout.isPending || checkout.isSuccess ? 'Đang chuyển sang VNPay…' : 'Thanh toán qua VNPay'}
+        </button>
+        <p className="rd-note">Trả bằng thẻ ATM, tài khoản ngân hàng hoặc quét VNPAY-QR trên cổng VNPay.</p>
+        {checkout.isError && <p className="vq-sim__error" role="alert">{errorMessage(checkout.error)}</p>}
+      </div>
     </div>
   )
 }

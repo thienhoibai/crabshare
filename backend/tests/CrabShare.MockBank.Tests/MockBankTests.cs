@@ -26,7 +26,7 @@ public class MockBankTests
     public async Task System_endpoints_refuse_a_missing_or_wrong_signature_and_change_nothing()
     {
         await using var bank = await BankHost.StartAsync();
-        foreach (var path in new[] { "/api/v1/accounts", "/api/v1/accounts/sync", "/api/v1/payment-intents", "/api/v1/payment-intents/pay", "/api/v1/payouts" })
+        foreach (var path in new[] { "/api/v1/accounts", "/api/v1/accounts/sync", "/api/v1/payment-intents", "/api/v1/payment-intents/pay", "/api/v1/credits", "/api/v1/payouts" })
         {
             var wrong = await bank.SignedAsync(path, new { batchCode = "CS-2612-P1" }, signature: new string('0', 64));
             Assert.Equal(HttpStatusCode.Unauthorized, wrong.StatusCode);
@@ -233,6 +233,46 @@ public class MockBankTests
         Assert.Equal(4_000_000, Body(Assert.Single(bank.CrabShare.Requests)).GetProperty("amount").GetInt64());
         var unknown = await bank.SignedAsync("/api/v1/payment-intents/pay", new { referenceCode = "GVKHONGCO" });
         Assert.Equal(HttpStatusCode.NotFound, unknown.StatusCode);
+    }
+
+    [Fact]
+    public async Task A_credit_collected_through_vnpay_is_booked_once_and_never_reported_back()
+    {
+        await using var bank = await BankHost.StartAsync();
+        await bank.SignedOkAsync("/api/v1/accounts", new { batchCode = "CS-2612-P1" });
+        var credit = new { accountNo = "MBCS2612P1", amount = 12_000_000, providerTxnId = "VNP14226112", content = "GV0123456789A VNPAY NCB", occurredAt = bank.Clock.GetUtcNow() };
+
+        var first = await bank.SignedOkAsync("/api/v1/credits", credit);
+        var again = await bank.SignedOkAsync("/api/v1/credits", credit); // CrabShare báo lại (IPN rồi tới trang trả về)
+        bank.Clock.Advance(600);
+        await bank.RunAsync();
+
+        Assert.Equal(first.GetProperty("txnId").GetString(), again.GetProperty("txnId").GetString());
+        Assert.Equal(12_000_000, bank.Ledger.BalanceOf("MBCS2612P1"));
+        var transaction = Assert.Single((await bank.StateAsync()).GetProperty("transactions").EnumerateArray());
+        Assert.Equal("In", transaction.GetProperty("direction").GetString());
+        Assert.Equal("Cổng thanh toán VNPAY", transaction.GetProperty("counterparty").GetString());
+        Assert.Equal("VNP14226112", transaction.GetProperty("externalRef").GetString());
+        Assert.Empty(bank.CrabShare.Requests); // CrabShare đã ghi nhận từ VNPAY, ngân hàng không báo có lần nữa
+        Assert.Equal(0, (await bank.StateAsync()).GetProperty("deliveries").GetArrayLength());
+
+        var bad = await bank.SignedAsync("/api/v1/credits", new { accountNo = "MBCS2612P1", amount = 0, providerTxnId = "VNP2" });
+        Assert.Equal(HttpStatusCode.BadRequest, bad.StatusCode);
+    }
+
+    [Fact]
+    public async Task Money_credited_through_vnpay_can_then_be_paid_out_by_the_bank()
+    {
+        await using var bank = await BankHost.StartAsync();
+        await bank.SignedOkAsync("/api/v1/accounts", new { batchCode = "CS-2612-P1" });
+        await bank.SignedOkAsync("/api/v1/credits", new { accountNo = "MBCS2612P1", amount = 6_000_000, providerTxnId = "VNP1" });
+
+        await bank.SignedOkAsync("/api/v1/payouts", Payout("CHI00000050", amount: 2_000_000));
+        bank.Clock.Advance(3);
+        await bank.RunAsync();
+
+        Assert.Equal(4_000_000, bank.Ledger.BalanceOf("MBCS2612P1"));
+        Assert.Equal(PayoutPath, Assert.Single(bank.CrabShare.Requests).Path);
     }
 
     // ---------- Báo về CrabShare ----------

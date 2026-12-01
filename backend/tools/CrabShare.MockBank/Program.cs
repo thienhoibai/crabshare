@@ -82,6 +82,14 @@ public static class MockBankApp
             return Results.Ok(Describe(result.Transaction, delivery));
         });
 
+        // Tiền thu qua Cổng VNPAY đã về tài khoản của Lô: ghi có vào sổ ngân hàng, không báo ngược về CrabShare.
+        api.MapPost("/credits", async (HttpContext http, BankLedger ledger, IOptions<BankOptions> options) =>
+        {
+            var req = await ReadSignedAsync<CreditRequest>(http, options.Value);
+            var txn = ledger.RecordCredit(req.AccountNo, req.Amount, req.ProviderTxnId, req.Content, req.OccurredAt);
+            return Results.Ok(new { txnId = txn.TxnId, accountNo = txn.AccountNo, amount = txn.Amount });
+        });
+
         api.MapPost("/payouts", async (HttpContext http, BankLedger ledger, IOptions<BankOptions> options) =>
         {
             var req = await ReadSignedAsync<PayoutCommand>(http, options.Value);
@@ -169,6 +177,7 @@ public sealed record OpenAccountRequest(string BatchCode);
 public sealed record SyncAccountsRequest(List<AccountSyncItem>? Accounts);
 public sealed record RegisterIntentRequest(string AccountNo, long Amount, string ReferenceCode, DateTimeOffset ExpiresAt);
 public sealed record PayIntentRequest(string ReferenceCode, long? Amount, string? AccountNo);
+public sealed record CreditRequest(string AccountNo, long Amount, string ProviderTxnId, string? Content, DateTimeOffset? OccurredAt);
 public sealed record SettingsRequest(bool? AutoPay, int? AutoPayDelaySeconds, bool? AutoPayout, int? AutoPayoutDelaySeconds, bool? RejectNextPayout);
 public sealed record TransferRequest(string? AccountNo, long? Amount, string? Content, string? Qr);
 public sealed record RejectRequest(string? Reason);

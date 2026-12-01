@@ -45,6 +45,55 @@ export function usePaymentRequest(id: number | null) {
   })
 }
 
+/** Các cách trả tiền máy chủ đang bật. VNPay có khi máy chủ đã cấu hình cổng VNPay (sandbox). */
+export interface PaymentMethods {
+  vnPay: boolean
+}
+
+/** Hỏi một lần rồi giữ 5 phút. Máy chủ không trả lời được thì coi như chưa bật VNPay và hiện mã QR như cũ. */
+export function usePaymentMethods() {
+  return useQuery({
+    queryKey: ['payments', 'methods'],
+    queryFn: async () => (await http.get<PaymentMethods>('/api/payments/methods')).data,
+    staleTime: 5 * 60_000,
+    retry: false,
+  })
+}
+
+export interface VnPayUrl {
+  paymentUrl: string
+  txnRef: string
+  expiresAt: string
+}
+
+/** Kết quả sau khi VNPay chuyển khách về web (GET /api/payments/vnpay/return). */
+export interface VnPayReturn {
+  signatureValid: boolean
+  /** Tiền đã được ghi nhận vào tài khoản của Lô. */
+  paid: boolean
+  outcome: 'Matched' | 'LatePayment' | 'Unmatched' | 'Duplicate' | null
+  referenceCode: string | null
+  paymentRequestId: number | null
+  purpose: string | null
+  amount: number | null
+  message: string
+}
+
+/** Trang đang đứng trước khi sang VNPay, để trang kết quả đưa khách quay lại đúng chỗ. */
+export const VNPAY_BACK_KEY = 'crabshare:vnpay-back'
+
+/** Lấy URL thanh toán VNPay cho một mã đối chiếu đang chờ trả rồi chuyển trình duyệt sang cổng VNPay. */
+export function useVnPayCheckout() {
+  return useMutation({
+    retry: false,
+    mutationFn: async (referenceCode: string) => (await http.post<VnPayUrl>('/api/payments/vnpay/url', { referenceCode })).data,
+    onSuccess: (res) => {
+      sessionStorage.setItem(VNPAY_BACK_KEY, window.location.pathname + window.location.search)
+      window.location.assign(res.paymentUrl)
+    },
+  })
+}
+
 /**
  * Giả lập "khách đã chuyển khoản" khi chạy dev (TH-06): backend đi đúng luồng webhook, không đi tắt đổi trạng thái.
  * Chỉ Development mới có endpoint này (ngoài dev trả 404).

@@ -66,6 +66,8 @@ public static class FeatureRegistry
         services.AddScoped<IWorkflowEmailNotifier, WorkflowEmailNotifier>(); // gửi email thông báo nghiệp vụ toàn hệ thống
         services.AddScoped<IPaymentPurposeHandler, ContributionPaymentHandler>(); // tiền góp vốn về → Confirmed
         services.AddOptions<PaymentOptions>().BindConfiguration(PaymentOptions.Section);
+        services.AddOptions<Features.Payments.VnPay.VnPayOptions>().BindConfiguration(Features.Payments.VnPay.VnPayOptions.Section);
+        services.AddScoped<Features.Payments.VnPay.VnPayService>(); // thu tiền vào tài khoản Lô qua Cổng thanh toán VNPAY (sandbox)
         services.AddScoped<SettlementService>();      // Features/Settlement — TH-12 tính quyết toán
         services.AddScoped<SettlementReviewService>(); // TH-13 công bố, sao kê, góp ý trong hạn
         services.AddScoped<SettlementPayoutService>(); // TH-14 duyệt, lệnh chi trả, đóng lô

@@ -37,4 +37,10 @@ public sealed class MockBankOptions
 
     /// <summary>Định kỳ báo cho ngân hàng các tài khoản Lô đã có từ trước kèm số dư theo đối soát.</summary>
     public bool SyncAccounts { get; set; } = true;
+
+    /// <summary>
+    /// Đăng ký từng mã thu tiền với ngân hàng giả để nó tự "chuyển khoản" thay người trả. Mặc định tắt: tiền vào Lô đi qua
+    /// Cổng thanh toán VNPAY như thật, ngân hàng giả chỉ lo tiền ra (lệnh chi, hoàn tiền, giải ngân). Chỉ bật khi cần diễn không có VNPAY.
+    /// </summary>
+    public bool RegisterPaymentIntents { get; set; }
 }
