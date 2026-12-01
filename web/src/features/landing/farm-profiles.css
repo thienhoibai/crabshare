@@ -36,7 +36,8 @@
 .lfp-farms__grid { display: grid; grid-template-columns: minmax(0, 1.45fr) minmax(0, 1fr); gap: 22px; align-items: stretch; }
 .lfp-farms__grid.is-list-only { grid-template-columns: minmax(0, 1fr); }
 
-.lfp-map { position: relative; z-index: 2; min-height: 440px; aspect-ratio: 4 / 3; border-radius: 26px; background: #20361f;
+/* width: 100% giữ bản đồ trong cột của nó khi danh sách trại dài kéo hàng cao lên (không thì tỷ lệ 4/3 làm bản đồ tràn sang cột danh sách). */
+.lfp-map { position: relative; z-index: 2; width: 100%; min-height: 440px; aspect-ratio: 4 / 3; border-radius: 26px; background: #20361f;
   box-shadow: inset 0 0 0 1px rgb(246 242 233 / 14%), 0 40px 80px -50px rgb(0 0 0 / 80%); }
 .lfp-map__tiles { position: absolute; inset: 0; overflow: hidden; border-radius: inherit; }
 .lfp-map__tile { position: absolute; width: 256px; height: 256px; background-size: cover; filter: saturate(1.05) brightness(0.92); }
@@ -76,6 +77,13 @@
 .lfp-pop a svg { width: 15px; height: 15px; }
 .lfp-map__hint { position: absolute; z-index: 1; left: 16px; top: 16px; padding: 6px 12px; border-radius: 999px; background: rgb(13 21 13 / 72%); font-size: 12px; font-weight: 600; }
 .lfp-map__credit { position: absolute; z-index: 1; right: 12px; bottom: 10px; font-size: 10px; color: rgb(246 242 233 / 70%); }
+/* Nút chọn vùng: chỉ hiện khi các trại nằm ở những vùng cách xa nhau. */
+.lfp-map__regions { position: absolute; z-index: 3; right: 16px; top: 16px; display: flex; gap: 4px; padding: 4px; border-radius: 999px; background: rgb(13 21 13 / 72%); }
+.lfp-map__regions button { display: inline-flex; align-items: center; gap: 6px; padding: 6px 12px; border: 0; border-radius: 999px; background: transparent;
+  color: rgb(246 242 233 / 86%); font: inherit; font-size: 12px; font-weight: 600; cursor: pointer; }
+.lfp-map__regions button small { font-size: 11px; opacity: 0.7; }
+.lfp-map__regions button.is-on { background: var(--sun, #f3cf96); color: #1c2a1b; }
+.lfp-map__regions button:focus-visible { outline: 2px solid var(--sun, #f3cf96); outline-offset: 2px; }
 
 .lfp-list { display: grid; align-content: start; gap: 10px; margin: 0; padding: 0; list-style: none; }
 .lfp-list li {
@@ -142,6 +150,8 @@
 @media (max-width: 560px) {
   .lfp-map { min-height: 0; aspect-ratio: 4 / 4.2; border-radius: 20px; }
   .lfp-map__hint { left: 10px; top: 10px; font-size: 11px; }
+  .lfp-map.has-regions .lfp-map__hint { display: none; }
+  .lfp-map__regions { right: 10px; top: 10px; }
   .lfp-pop { width: 260px; }
   .lfp-list li { grid-template-columns: 52px minmax(0, 1fr); }
   .lfp-list .lfp-avatar { width: 52px; height: 52px; font-size: 17px; }

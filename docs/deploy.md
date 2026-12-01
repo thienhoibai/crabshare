@@ -66,6 +66,44 @@ Dùng khi CSDL trên Azure đã có tài khoản nhưng chưa có Lô nào, và 
 
 Seeder dùng lại các tài khoản mẫu `...@crabshare.local` và hộ nuôi mẫu đang có (giữ nguyên mật khẩu và hồ sơ), tạo thêm phần còn thiếu, đổi mã hộp kiểu cũ 3 chữ số sang 4 chữ số và thêm hộp cho đủ 0001–1740. Tài khoản của người dùng khác không bị đụng tới. Toàn bộ nằm trong một giao dịch: lỗi ở đâu thì CSDL giữ nguyên như trước. Khi đã có Lô, seeder tự bỏ qua nên chạy lại không sinh trùng. Các tài khoản do seeder tạo mới dùng mật khẩu demo của nhóm.
 
+### Thêm trại mẫu và hiện bản đồ trại trên trang chủ
+
+Trang chủ chỉ vẽ bản đồ trại khi máy chủ khai báo trại nào được công khai (`PublicFarmProfiles`). Chưa khai báo thì mục trại nuôi tự ẩn.
+
+Thêm 9 trại mẫu, 5 trại ở Cà Mau và 4 trại ở miền Bắc (`DemoFarmsSeeder`), dùng khi CSDL đã có dữ liệu demo nền:
+
+1. Đặt `Seed__DemoFarms=true` cho App Service rồi khởi động lại API. Seeder chạy nền ngay trong API, cùng lý do như trên.
+2. Đợi log có dòng "Trại mẫu: thêm 9" rồi gỡ cấu hình `Seed__DemoFarms`.
+
+| Trại (tên công khai) | Mã số thuế | Toạ độ | Lô đang nuôi | Số con | Tài khoản chủ trại |
+|---|---|---|---|---|---|
+| Trại cua hộp Đất Mũi | 2001240101 | 8.609, 104.756 | CS-2611-P2 | 120 | `trai-datmui@crabshare.local` |
+| Trại cua hộp Đầm Dơi | 2001240102 | 8.9905, 105.1955 | CS-2611-P3 | 80 | `trai-damdoi@crabshare.local` |
+| Trại cua hộp Cái Đôi Vàm | 8301240103 | 8.8572, 104.8139 | CS-2611-P4 | 60 | `trai-caidoivam@crabshare.local` |
+| Trại cua hộp Gành Hào | 8301240104 | 9.03, 105.415 | CS-2611-P5 | 100 | `trai-ganhhao@crabshare.local` |
+| Trại cua hộp Cái Nước | 2001240105 | 8.9407, 105.0147 | CS-2611-P6 | 60 | `trai-cainuoc@crabshare.local` |
+| Trại cua hộp Quảng Yên (Quảng Ninh) | 5701240107 | 20.885, 106.825 | CS-2611-P7 | 100 | `trai-quangyen@crabshare.local` |
+| Trại cua hộp Tiên Yên (Quảng Ninh) | 8301240108 | 21.23, 107.395 | CS-2611-P8 | 60 | `trai-tienyen@crabshare.local` |
+| Trại cua hộp Tiên Lãng (Hải Phòng) | 0201240109 | 20.655, 106.665 | CS-2611-P9 | 80 | `trai-tienlang@crabshare.local` |
+| Trại cua hộp Kim Sơn (Ninh Bình) | 2701240110 | 19.978, 106.085 | CS-2611-P10 | 60 | `trai-kimson@crabshare.local` |
+
+Mỗi trại có hộ nuôi đã duyệt, đối tác đã xác minh, địa điểm trại có toạ độ, dàn hộp đánh số (40 hộp mỗi dàn), tài khoản nhận tiền và một lô P đang nuôi đã góp đủ vốn. Trại đã có (so theo mã số thuế) thì bỏ qua nên chạy lại không sinh trùng. Mỗi trại một giao dịch; seeder không sửa, không xoá dữ liệu đang có. Tài khoản chủ trại dùng mật khẩu demo của nhóm.
+
+Khai báo công khai, mỗi trại một nhóm cấu hình đánh số từ 0. Trại được nhận theo `OperatorId`, hoặc theo `TaxCode` khi không ghi `OperatorId` (tiện cho trại mẫu vì mã hộ nuôi khác nhau giữa các môi trường):
+
+```
+PublicFarmProfiles__Profiles__0__TaxCode=2001234567
+PublicFarmProfiles__Profiles__0__PublicName=Trại cua hộp Năm Căn
+PublicFarmProfiles__Profiles__0__Commune=Năm Căn
+PublicFarmProfiles__Profiles__0__Province=Cà Mau
+PublicFarmProfiles__Profiles__0__Latitude=8.7601
+PublicFarmProfiles__Profiles__0__Longitude=105.0503
+PublicFarmProfiles__Profiles__0__PublishProduction=true
+PublicFarmProfiles__Profiles__0__PublishRatings=true
+```
+
+Danh sách đầy đủ cho trại mẫu có sẵn và 9 trại trên lấy từ `DemoFarmsSeeder.PublicProfileSettings()`. Khi các trại nằm ở những vùng cách xa nhau (ví dụ Cà Mau và Quảng Ninh), bản đồ có nút chọn vùng và mỗi lần chỉ vẽ một vùng. Trại thật chỉ khai báo khi chủ trại đồng ý công khai tên và vị trí; `OwnerName`, `OwnerPhotoUrl` chỉ điền khi chủ trại đồng ý.
+
 ### Thu tiền qua VNPay sandbox
 
 Tiền vào tài khoản của Lô đi qua Cổng thanh toán VNPAY khi App Service có hai cấu hình sau (người quản hạ tầng tự đặt trong Azure Portal, mục Environment variables; không ghi vào repo, không dán vào chat):

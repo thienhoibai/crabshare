@@ -497,3 +497,33 @@ test('điện thoại không tràn ngang và các ảnh hiện có đều tải 
     }
   }
 })
+
+test('trại ở hai miền cách xa nhau: bản đồ có nút chọn vùng, mỗi vùng chỉ hiện ghim và danh sách trại của vùng đó', async ({ page, api }) => {
+  const farmAt = (id: string, name: string, latitude: number, longitude: number, province: string) => ({ id, name, latitude, longitude, province })
+  const southA = openBatch('P-SOUTH-A', { publicFarm: farmAt('farm-south-a', 'Trại miền Nam A', 8.78, 104.98, 'Cà Mau') })
+  const north = openBatch('P-NORTH-C', { publicFarm: farmAt('farm-north-c', 'Trại miền Bắc C', 20.89, 106.83, 'Quảng Ninh') })
+  const southB = openBatch('P-SOUTH-B', { publicFarm: farmAt('farm-south-b', 'Trại miền Nam B', 8.99, 105.2, 'Cà Mau') })
+  mockLanding(api, [southA, north, southB])
+  await page.goto('/')
+  const section = page.locator('#trai-nuoi')
+  const regions = section.getByRole('group', { name: 'Chọn vùng nuôi' })
+
+  // Mở sẵn vùng có nhiều trại nhất.
+  await expect(regions.getByRole('button', { name: /Miền Nam/ })).toHaveAttribute('aria-pressed', 'true')
+  await expect(regions.getByRole('button', { name: /Miền Bắc/ })).toHaveAttribute('aria-pressed', 'false')
+  await expect(section.locator('.lfp-pin')).toHaveCount(2)
+  await expect(section.locator('.lfp-list li')).toHaveText([/Trại miền Nam A/, /Trại miền Nam B/])
+
+  await regions.getByRole('button', { name: /Miền Bắc/ }).click()
+  await expect(regions.getByRole('button', { name: /Miền Bắc/ })).toHaveAttribute('aria-pressed', 'true')
+  await expect(section.locator('.lfp-pin')).toHaveCount(1)
+  await expect(section.getByRole('button', { name: /Trại miền Bắc C/ })).toBeVisible()
+  await expect(section.locator('.lfp-list li')).toHaveText([/Trại miền Bắc C/])
+})
+
+test('các trại cùng một vùng thì bản đồ không có nút chọn vùng', async ({ page }) => {
+  await page.goto('/')
+  const section = page.locator('#trai-nuoi')
+  await expect(section.locator('.lfp-pin')).toHaveCount(1)
+  await expect(section.getByRole('group', { name: 'Chọn vùng nuôi' })).toHaveCount(0)
+})

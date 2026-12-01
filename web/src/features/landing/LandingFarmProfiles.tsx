@@ -56,18 +56,36 @@ function project(lat: number, lng: number, z: number) {
   return { x: ((lng + 180) / 360) * size, y: ((1 - Math.log(Math.tan(rad) + 1 / Math.cos(rad)) / Math.PI) / 2) * size }
 }
 type Located = { farm: LandingPublicFarm & { latitude: number; longitude: number }; batches: LandingBatch[] }
+type Region = { key: string; label: string; farms: Located[] }
+
+/** Các trại cách nhau quá xa (hơn 3 độ vĩ) thì tách thành vùng, để mỗi vùng có bản đồ đủ gần mà nhìn rõ từng ghim. */
+function regionsOf(farms: Located[]): Region[] {
+  const groups: Located[][] = []
+  for (const f of [...farms].sort((a, b) => b.farm.latitude - a.farm.latitude)) {
+    const last = groups[groups.length - 1]
+    if (last && last[last.length - 1].farm.latitude - f.farm.latitude <= 3) last.push(f)
+    else groups.push([f])
+  }
+  return groups.map((group, i) => {
+    const mean = group.reduce((sum, f) => sum + f.farm.latitude, 0) / group.length
+    const label = mean >= 17 ? 'Miền Bắc' : mean <= 12.5 ? 'Miền Nam' : 'Miền Trung'
+    return { key: `${label}-${i}`, label, farms: group }
+  })
+}
 
 /** Chọn mức phóng to lớn nhất mà mọi ghim vẫn nằm gọn trong khung, rồi tính ô ảnh và vị trí ghim. */
 function useMapLayout(farms: Located[], width: number, height: number) {
   return useMemo(() => {
     if (!width || !height || !farms.length) return null
     const pad = 70
+    // Màn hình hẹp: lề ngang nhỏ hơn để phóng to thêm được một mức, các ghim gần nhau không chồng lên nhau.
+    const padX = width < 480 ? 40 : pad
     let zoom = 6
     for (let z = farms.length === 1 ? 11 : 13; z >= 6; z--) {
       const ps = farms.map((f) => project(f.farm.latitude, f.farm.longitude, z))
       const spanX = Math.max(...ps.map((p) => p.x)) - Math.min(...ps.map((p) => p.x))
       const spanY = Math.max(...ps.map((p) => p.y)) - Math.min(...ps.map((p) => p.y))
-      if (spanX <= width - pad * 2 && spanY <= height - pad * 2) { zoom = z; break }
+      if (spanX <= width - padX * 2 && spanY <= height - pad * 2) { zoom = z; break }
     }
     const ps = farms.map((f) => project(f.farm.latitude, f.farm.longitude, zoom))
     const cx = (Math.max(...ps.map((p) => p.x)) + Math.min(...ps.map((p) => p.x))) / 2
@@ -111,7 +129,10 @@ function FarmPopover({ item, x, y, width, height }: { item: Located; x: number; 
   )
 }
 
-function FarmMap({ farms, active, setActive }: { farms: Located[]; active: string | null; setActive: (id: string | null) => void }) {
+function FarmMap({ farms, active, setActive, regions, region, onRegion }: {
+  farms: Located[]; active: string | null; setActive: (id: string | null) => void
+  regions: Region[]; region: Region | undefined; onRegion: (key: string) => void
+}) {
   const box = useRef<HTMLDivElement>(null)
   const [size, setSize] = useState({ w: 0, h: 0 })
   useEffect(() => {
@@ -127,7 +148,7 @@ function FarmMap({ farms, active, setActive }: { farms: Located[]; active: strin
   const activePin = layout?.pins.find((p) => p.id === active)
   const activeFarm = farms.find((f) => f.farm.id === active)
   return (
-    <div className="lfp-map" ref={box} onMouseLeave={() => setActive(null)}>
+    <div className={`lfp-map${regions.length > 1 ? ' has-regions' : ''}`} ref={box} onMouseLeave={() => setActive(null)}>
       <span className="lfp-map__tiles" aria-hidden="true">
         {layout?.tiles.map((t) => (
           <span key={t.key} className="lfp-map__tile" style={{ left: t.x, top: t.y, backgroundImage: `url("${t.url}")` }} />
@@ -152,6 +173,15 @@ function FarmMap({ farms, active, setActive }: { farms: Located[]; active: strin
         )
       })}
       {activePin && activeFarm && <FarmPopover item={activeFarm} x={activePin.x} y={activePin.y} width={size.w} height={size.h} />}
+      {regions.length > 1 && (
+        <div className="lfp-map__regions" role="group" aria-label="Chọn vùng nuôi">
+          {regions.map((r) => (
+            <button key={r.key} type="button" className={r.key === region?.key ? 'is-on' : ''} aria-pressed={r.key === region?.key} onClick={() => onRegion(r.key)}>
+              {r.label} <small>{fmt(r.farms.length, 0)}</small>
+            </button>
+          ))}
+        </div>
+      )}
       <span className="lfp-map__hint" aria-hidden="true">Rê chuột hoặc chạm vào ghim để xem trại</span>
       <span className="lfp-map__credit">Ảnh vệ tinh: Esri, Maxar, Earthstar Geographics</span>
     </div>
@@ -165,7 +195,14 @@ function FarmsSection({ data }: { data: LandingBatchesData }) {
     () => data.farms.filter((f): f is Located => f.farm.latitude !== undefined && f.farm.longitude !== undefined),
     [data.farms],
   )
+  const regions = useMemo(() => regionsOf(located), [located])
+  const [regionKey, setRegionKey] = useState<string | null>(null)
   if (!data.farms.length) return null
+  // Chưa chọn vùng thì mở vùng có nhiều trại nhất. Chỉ có một vùng thì bản đồ và danh sách hiện mọi trại như trước.
+  const region = regions.find((r) => r.key === regionKey) ?? [...regions].sort((a, b) => b.farms.length - a.farms.length)[0]
+  const inRegion = regions.length > 1 && region ? new Set(region.farms.map((f) => f.farm.id)) : null
+  const mapFarms = inRegion && region ? region.farms : located
+  const listed = inRegion ? data.farms.filter(({ farm }) => inRegion.has(farm.id) || farm.latitude === undefined || farm.longitude === undefined) : data.farms
   return (
     <section className="lfp-farms" id="trai-nuoi" aria-labelledby="lfp-farms-title">
       <div className="ld-wrap">
@@ -174,9 +211,12 @@ function FarmsSection({ data }: { data: LandingBatchesData }) {
           <h2 id="lfp-farms-title">Những trại nuôi <em>đứng sau mỗi lô.</em></h2>
         </header>
         <div className={`lfp-farms__grid${located.length ? '' : ' is-list-only'}`}>
-          {located.length > 0 && <FarmMap farms={located} active={active} setActive={setActive} />}
+          {located.length > 0 && (
+            <FarmMap farms={mapFarms} active={active} setActive={setActive} regions={regions} region={region}
+              onRegion={(key) => { setActive(null); setRegionKey(key) }} />
+          )}
           <ul className="lfp-list">
-            {data.farms.map(({ farm }) => (
+            {listed.map(({ farm }) => (
               <li
                 key={farm.id}
                 className={active === farm.id ? 'is-active' : ''}
