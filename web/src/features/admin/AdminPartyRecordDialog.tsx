@@ -5,6 +5,7 @@ import { useState } from 'react'
 import { useNavigate } from 'react-router'
 import type { ExternalPartyRequest, PartyResponse } from '../../shared/api/api.gen'
 import { Checkbox, DecimalInput, Field, Input, OpConfirm, OpMore, RadioCards, Select, options, useSend } from '../../shared/ui/console'
+import { composeVnAddress, isVnAddressComplete, useVnProvinces, VnAddressPicker, type VnAddressValue } from '../../shared/party/VnAddressPicker'
 
 type ExternalRole = 'Supplier' | 'OfftakeBuyer'
 
@@ -19,8 +20,8 @@ export default function AdminPartyRecordDialog({ onClose }: { onClose: () => voi
   const [withSite, setWithSite] = useState(false)
   const [siteType, setSiteType] = useState('Warehouse')
   const [siteName, setSiteName] = useState('')
-  const [addressLine, setAddressLine] = useState('')
-  const [province, setProvince] = useState('')
+  const provinces = useVnProvinces()
+  const [address, setAddress] = useState<VnAddressValue>({ provinceName: '', wardName: '', streetLine: '' })
   const [latitude, setLatitude] = useState<number | null>(null)
   const [longitude, setLongitude] = useState<number | null>(null)
 
@@ -31,7 +32,7 @@ export default function AdminPartyRecordDialog({ onClose }: { onClose: () => voi
   })
 
   const coordinatesPaired = (latitude === null) === (longitude === null)
-  const siteReady = !withSite || (siteName.trim() !== '' && addressLine.trim() !== '' && coordinatesPaired)
+  const siteReady = !withSite || (siteName.trim() !== '' && isVnAddressComplete(provinces, address) && coordinatesPaired)
   const ready = legalName.trim() !== '' && phone.trim() !== '' && siteReady
 
   const submit = () => record.mutate({
@@ -44,8 +45,8 @@ export default function AdminPartyRecordDialog({ onClose }: { onClose: () => voi
     site: withSite ? {
       siteType,
       name: siteName.trim(),
-      addressLine: addressLine.trim(),
-      province: province.trim() || null,
+      addressLine: composeVnAddress(address.streetLine, address.wardName),
+      province: address.provinceName,
       latitude,
       longitude,
       isDefault: true,
@@ -105,12 +106,9 @@ export default function AdminPartyRecordDialog({ onClose }: { onClose: () => voi
             <Field label="Tên địa điểm" required>
               <Input value={siteName} maxLength={150} onChange={(e) => setSiteName(e.target.value)} />
             </Field>
-            <Field label="Tỉnh, thành">
-              <Input value={province} maxLength={100} onChange={(e) => setProvince(e.target.value)} />
-            </Field>
-            <Field label="Địa chỉ" required className="is-wide">
-              <Input value={addressLine} maxLength={300} onChange={(e) => setAddressLine(e.target.value)} />
-            </Field>
+            <div className="op-form is-wide">
+              <VnAddressPicker value={address} onChange={setAddress} provinces={provinces} />
+            </div>
             <Field label="Vĩ độ">
               <DecimalInput value={latitude} onChange={setLatitude} />
             </Field>

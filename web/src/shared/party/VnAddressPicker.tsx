@@ -1,7 +1,7 @@
 /* Bộ chọn địa chỉ 2 cấp Việt Nam sau sáp nhập (34 Tỉnh/Thành phố → Phường/Xã/Đặc khu + Số nhà/đường).
    Tự phân giải toạ độ (latitude, longitude) ở hậu trường để tính bán kính giao hàng (BR-084) mà người dùng không phải nhập tay. */
 import { useEffect, useState } from 'react'
-import { Field, Input, Select } from '../ui/console'
+import { Field, Input, OpNote, Select } from '../ui/console'
 
 export interface VnProvince {
   code: number
@@ -23,16 +23,20 @@ let loadingProvinces: Promise<VnProvince[]> | null = null
 export function loadVnProvinces(): Promise<VnProvince[]> {
   if (cachedProvinces) return Promise.resolve(cachedProvinces)
   if (!loadingProvinces) {
-    loadingProvinces = fetch('/vn-admin-2025.json')
+    // 19/2025/QĐ-TTg, cập nhật theo 30, 36, 39/2026/QH16 và 237, 388/NQ-UBTVQH16.
+    loadingProvinces = fetch('/vn-admin-2026-12-01.json')
       .then((res) => {
-        if (!res.ok) throw new Error('Failed to load vn-admin-2025.json')
+        if (!res.ok) throw new Error('Failed to load the Vietnamese administrative directory')
         return res.json() as Promise<VnProvince[]>
       })
       .then((list) => {
         cachedProvinces = list
         return list
       })
-      .catch(() => [])
+      .catch(() => {
+        loadingProvinces = null
+        return []
+      })
   }
   return loadingProvinces
 }
@@ -42,6 +46,10 @@ function normalize(text: string) {
 }
 
 const stripPrefix = (text: string) => text.replace(/^(?:tỉnh|thành phố|tp\.?)\s+/u, '')
+
+function normalizeSearch(text: string) {
+  return normalize(text).normalize('NFD').replace(/\p{Diacritic}/gu, '').replaceAll('đ', 'd')
+}
 
 export function findVnProvince(provinces: VnProvince[], rawProvince?: string | null): VnProvince | undefined {
   if (!rawProvince) return undefined
@@ -54,22 +62,33 @@ export function findVnProvince(provinces: VnProvince[], rawProvince?: string | n
 
 /** Tách địa chỉ cũ (addressLine + province) thành Tỉnh/Thành phố, Phường/Xã và số nhà/đường khi mở form sửa. */
 export function parseVnAddress(provinces: VnProvince[], addressLine?: string | null, province?: string | null): VnAddressValue {
+  let rawLine = (addressLine ?? '').trim()
+  if (province === undefined) {
+    const separator = rawLine.lastIndexOf(',')
+    const suffix = separator >= 0 ? findVnProvince(provinces, rawLine.slice(separator + 1)) : undefined
+    if (suffix) {
+      province = suffix.name
+      rawLine = rawLine.slice(0, separator).trim()
+    }
+  }
   const matched = findVnProvince(provinces, province)
-  const rawLine = (addressLine ?? '').trim()
   if (!matched) {
     return { provinceName: province?.trim() ?? '', wardName: '', streetLine: rawLine }
   }
-  for (const ward of matched.wards) {
-    const suffix = `, ${ward}`
-    if (normalize(rawLine).endsWith(normalize(suffix))) {
-      return {
-        provinceName: matched.name,
-        wardName: ward,
-        streetLine: rawLine.slice(0, rawLine.length - suffix.length).trim(),
-      }
-    }
+  const separator = rawLine.lastIndexOf(',')
+  const suffix = separator >= 0 ? normalize(rawLine.slice(separator + 1)) : ''
+  const ward = matched.wards.find((name) => normalize(name) === suffix)
+    ?? matched.wards.find((name) => suffix.startsWith('xã ') && name.startsWith('Phường ')
+      && normalizeSearch(suffix.slice(3)) === normalizeSearch(name.slice('Phường '.length)))
+  return {
+    provinceName: matched.name,
+    wardName: ward ?? '',
+    streetLine: ward ? rawLine.slice(0, separator).trim() : rawLine,
   }
-  return { provinceName: matched.name, wardName: '', streetLine: rawLine }
+}
+
+export function isVnAddressComplete(provinces: VnProvince[], value: VnAddressValue): boolean {
+  return !!value.streetLine.trim() && !!findVnProvince(provinces, value.provinceName)?.wards.includes(value.wardName)
 }
 
 /** Ghép phần số nhà/đường và Phường/Xã thành addressLine lưu trong DB. */
@@ -152,12 +171,13 @@ export function VnAddressPicker({
   const matchedProvince = findVnProvince(provinces, value.provinceName)
   const wards = matchedProvince?.wards ?? []
   const filteredWards = wardFilter.trim()
-    ? wards.filter((w) => normalize(w).includes(normalize(wardFilter)))
+    ? wards.filter((w) => normalizeSearch(w).includes(normalizeSearch(wardFilter)))
     : wards
   const legacyProvince = !!value.provinceName && !matchedProvince
 
   return (
     <>
+      {provinces.length === 0 && <OpNote>Đang tải danh mục địa chỉ. Nếu danh sách chưa hiện, hãy tải lại trang.</OpNote>}
       <div className="op-form__row">
         <Field label="Tỉnh / Thành phố" required>
           <Select

@@ -4,7 +4,7 @@ import { useEffect, useState } from 'react'
 import { Pencil, Plus, Trash2 } from 'lucide-react'
 import type { PartySiteResponse, SiteRequest } from '../../shared/api/api.gen'
 import {
-  composeVnAddress, parseVnAddress, resolveVnCoordinates, useVnProvinces, VnAddressPicker, type VnAddressValue,
+  composeVnAddress, isVnAddressComplete, parseVnAddress, resolveVnCoordinates, useVnProvinces, VnAddressPicker, type VnAddressValue,
 } from '../../shared/party/VnAddressPicker'
 import {
   Checkbox, Field, Input, OpBadge, OpBtn, OpConfirm, OpMore, OpNote, OpPanel, OpTable, QueryView, Select, StatusBadge, useGet, useSend,
@@ -45,13 +45,15 @@ function SiteDialog({ site, onClose }: { site: PartySiteResponse | null; onClose
     success: site ? 'Đã lưu địa điểm.' : 'Đã thêm địa điểm.', onSuccess: onClose, quietError: true,
   })
   const set = <K extends keyof Draft>(key: K, value: Draft[K]) => setF((old) => ({ ...old, [key]: value }))
-  const hasProvinceData = provinces.length > 0
-  const addressReady = !!f.address.streetLine.trim() && !!f.address.provinceName.trim() && (!hasProvinceData || !!f.address.wardName.trim() || !provinces.some((p) => p.name === f.address.provinceName))
+  const addressReady = site && !touchedAddress ? !!site.addressLine.trim() : isVnAddressComplete(provinces, f.address)
 
   const onSave = async () => {
     setHydrating(true)
     try {
-      const coords = await resolveVnCoordinates(
+      const savedAddress = !touchedAddress ? site : undefined
+      const coords = savedAddress?.latitude != null && savedAddress.longitude != null
+        ? { latitude: savedAddress.latitude, longitude: savedAddress.longitude }
+        : await resolveVnCoordinates(
         provinces,
         f.address,
         site ? { latitude: site.latitude, longitude: site.longitude, addressLine: site.addressLine, province: site.province } : undefined,
@@ -60,8 +62,8 @@ function SiteDialog({ site, onClose }: { site: PartySiteResponse | null; onClose
         siteCode: site?.siteCode,
         siteType: f.siteType,
         name: f.name.trim(),
-        addressLine: composeVnAddress(f.address.streetLine, f.address.wardName),
-        province: f.address.provinceName.trim() || null,
+        addressLine: savedAddress?.addressLine ?? composeVnAddress(f.address.streetLine, f.address.wardName),
+        province: savedAddress ? savedAddress.province : (f.address.provinceName.trim() || null),
         latitude: coords.latitude,
         longitude: coords.longitude,
         contactName: f.contactName.trim() || null,
