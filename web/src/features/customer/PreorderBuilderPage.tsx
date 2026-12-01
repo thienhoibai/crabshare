@@ -36,7 +36,7 @@ function sameDraft(
   reqLines: PreorderLineRequest[],
   reqTranches: TrancheRequest[] | null,
 ) {
-  if (q.deliverySiteId !== site.siteId || q.deliveryAddress !== site.addressLine || q.latitude !== site.latitude || q.longitude !== site.longitude) return false
+  if (q.deliverySiteId !== site.siteId || q.deliveryAddress !== site.fullAddress || q.latitude !== site.latitude || q.longitude !== site.longitude) return false
   const ql = [...q.lines].sort((a, b) => a.specCode.localeCompare(b.specCode))
   const rl = [...reqLines].sort((a, b) => a.specCode.localeCompare(b.specCode))
   if (ql.length !== rl.length) return false
@@ -81,9 +81,11 @@ export default function PreorderBuilderPage() {
 
   const addresses = sites.data ?? []
   const chosen = siteId === null ? addresses.find((s) => s.isDefault) ?? addresses[0] : addresses.find((s) => s.siteId === siteId)
-  const missingCoordinates = !!chosen && (chosen.latitude == null || chosen.longitude == null)
+  const missingCoordinates = !!chosen && (!chosen.deliveryPinConfirmed || chosen.latitude == null || chosen.longitude == null)
   const area = useGet<DeliveryAreaResponse>(chosen && !missingCoordinates ? `${path}/delivery-area` : null, chosen ? { siteId: chosen.siteId } : undefined)
-  const quotes = useGet<DeliveryQuoteResponse[]>('/api/preorders/delivery-quotes', { batchCode: code })
+  const quotes = useGet<DeliveryQuoteResponse[]>('/api/preorders/delivery-quotes', { batchCode: code }, {
+    refetchInterval: query => query.state.data?.some(q => q.status === 'Requested' || q.status === 'Offered') ? 10_000 : false,
+  })
 
   const create = useSend<PreorderResponse, PreorderRequest>('post', '/api/preorders', {
     quietError: true,
@@ -167,7 +169,7 @@ export default function PreorderBuilderPage() {
         : totalCrabs > a.remainingCrabs ? `Lô chỉ còn đặt được ${a.remainingCrabs} con.`
           : totalCrabs < a.minOrderCrabs ? `Đơn tối thiểu ${a.minOrderCrabs} con, hiện có ${totalCrabs} con.`
             : !chosen ? 'Chọn hoặc thêm nơi nhận hàng.'
-              : missingCoordinates ? 'Địa chỉ giao chưa có vị trí. Bổ sung vị trí trước khi đặt trước.'
+              : missingCoordinates ? 'Xác nhận ghim điểm nhận trước khi đặt trước.'
                 : area.isPending ? 'Đang kiểm tra phạm vi giao hàng.'
                   : area.isError ? 'Chưa kiểm tra được phạm vi giao hàng. Vui lòng thử lại.' : null
   const problem = baseProblem
@@ -276,7 +278,7 @@ export default function PreorderBuilderPage() {
                 name="delivery-site"
                 value={chosen ? String(chosen.siteId) : null}
                 onChange={(v) => { setSiteId(Number(v)); setAcceptedQuoteId(null) }}
-                options={addresses.map((s) => ({ value: String(s.siteId), label: s.name, hint: s.addressLine }))}
+                options={addresses.map((s) => ({ value: String(s.siteId), label: s.name, hint: s.fullAddress }))}
               />
             )}
             {area.isError && <OpError error={area.error} onRetry={() => void area.refetch()} />}
@@ -295,6 +297,10 @@ export default function PreorderBuilderPage() {
                       <OpNote>Báo phí trước đó đã hết hạn. Bạn có thể gửi yêu cầu mới.</OpNote>
                     )}
                     {requestQuote.isError && <OpNote tone="danger">{errorMessage(requestQuote.error)}</OpNote>}
+                    {chosen && quotes.data?.some(q => q.deliverySiteId === chosen.siteId && (q.deliveryAddress !== chosen.fullAddress ||
+                      q.latitude !== chosen.latitude || q.longitude !== chosen.longitude)) && (
+                      <p>Điểm nhận hiện tại khác báo phí trước. Hãy gửi yêu cầu cho địa chỉ đã xác nhận.</p>
+                    )}
                     <div>
                       <OpBtn variant="ghost" sm onClick={askQuote} disabled={!!baseProblem || requestQuote.isPending}>
                         {requestQuote.isPending ? 'Đang gửi yêu cầu…' : 'Xin điều kiện & phụ phí giao xa'}
@@ -320,7 +326,7 @@ export default function PreorderBuilderPage() {
                 )}
               </div>
             )}
-            {chosen && (chosen.latitude == null || chosen.longitude == null) && (
+            {chosen && missingCoordinates && (
               <div className="op-inline">
                 <small className="rd-muted">Khoảng cách giao chưa xác định.</small>
                 <OpBtn className="max-w-full" variant="ghost" sm onClick={() => setEditingSite(chosen)}>

@@ -37,7 +37,7 @@ internal static class Br15DemoSeeder
         PartySite Site(long partyId, string code, string type, string name, string address, decimal lat, decimal lng, string? contact = null, string? phone = null)
             => new()
             {
-                PartyId = partyId, SiteCode = code, SiteType = type, Name = name, AddressLine = address, Latitude = lat, Longitude = lng,
+                PartyId = partyId, SiteCode = code, SiteType = type, DeliveryPinConfirmed = type == "DeliveryAddress", Name = name, AddressLine = address, Latitude = lat, Longitude = lng,
                 ContactName = contact, ContactPhone = phone, IsDefault = true, Status = "Active", CreatedAt = now, UpdatedAt = now,
             };
         if (!await db.PartySites.AnyAsync(s => s.PartyId == farmParty && s.SiteType == "Farm", ct))

@@ -1703,6 +1703,8 @@ export interface PartySiteResponse {
   contactPhone: string | null
   isDefault: boolean
   status: string
+  fullAddress: string
+  deliveryPinConfirmed: boolean
 }
 
 export interface PartySummaryResponse {
@@ -2440,6 +2442,7 @@ export interface SiteRequest {
   contactName?: string | null
   contactPhone?: string | null
   isDefault?: boolean
+  deliveryPinConfirmed?: boolean | null
 }
 
 export interface SiteVisitReportResponse {

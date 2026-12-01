@@ -481,7 +481,7 @@ public sealed class DeliveryTests(Br15Fixture f) : IClassFixture<Br15Fixture>
         {
             siteType = "DeliveryAddress",
             name = "Vựa Cần Thơ",
-            addressLine = "Bến Ninh Kiều, Cần Thơ",
+            addressLine = "Bến Ninh Kiều, Cần Thơ", deliveryPinConfirmed = true,
             latitude = 10.0452m,
             longitude = 105.7469m,
         }));

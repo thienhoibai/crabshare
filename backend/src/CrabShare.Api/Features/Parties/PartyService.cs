@@ -104,6 +104,10 @@ public sealed class PartyService(AppDbContext db, ICurrentUser me, PartyDirector
             if (site.SiteType != req.SiteType)
                 throw new BusinessRuleException("party.site_type_fixed", "Không đổi loại địa điểm; hãy tạo địa điểm mới.");
             if (req.IsDefault && !site.IsDefault) await ClearDefaultAsync(partyId, site.SiteType, ct);
+            var sameLocation = site.AddressLine == req.AddressLine.Trim() && site.Province == Clean(req.Province) &&
+                site.Latitude == req.Latitude && site.Longitude == req.Longitude;
+            site.DeliveryPinConfirmed = site.SiteType == "DeliveryAddress" && req.Latitude.HasValue && req.Longitude.HasValue &&
+                (req.DeliveryPinConfirmed ?? (site.DeliveryPinConfirmed && sameLocation));
             site.Name = req.Name.Trim();
             site.AddressLine = req.AddressLine.Trim();
             site.Province = Clean(req.Province);
@@ -142,6 +146,7 @@ public sealed class PartyService(AppDbContext db, ICurrentUser me, PartyDirector
         {
             PartyId = partyId, SiteCode = code, SiteType = req.SiteType, Name = req.Name.Trim(), AddressLine = req.AddressLine.Trim(),
             Province = Clean(req.Province), Latitude = req.Latitude, Longitude = req.Longitude,
+            DeliveryPinConfirmed = req.SiteType == "DeliveryAddress" && req.DeliveryPinConfirmed == true && req.Latitude.HasValue && req.Longitude.HasValue,
             ContactName = Clean(req.ContactName), ContactPhone = Clean(req.ContactPhone),
             IsDefault = req.IsDefault || !hasDefault, Status = "Active", CreatedAt = now, UpdatedAt = now,
         };
@@ -407,7 +412,7 @@ public sealed class PartyService(AppDbContext db, ICurrentUser me, PartyDirector
     };
 
     private static PartySiteResponse ToSite(PartySite s) => new(s.PartyRecordId, s.SiteCode, s.SiteType, s.Name, s.AddressLine, s.Province,
-        s.Latitude, s.Longitude, s.ContactName, s.ContactPhone, s.IsDefault, s.Status);
+        s.Latitude, s.Longitude, s.ContactName, s.ContactPhone, s.IsDefault, s.Status, s.FullAddress, s.DeliveryPinConfirmed);
 }
 
 /// <summary>Thống kê uy tín của Nhân viên kiểm phẩm (BR-017): số con đã duyệt hạng và số khiếu nại được chấp nhận.</summary>

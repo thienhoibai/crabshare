@@ -1,3 +1,4 @@
+import { confirmDeliveryPin } from './support/deliveryPin'
 /* Cổng khách hàng: chuyến giao của mọi đơn (/khach/giao-hang) và địa điểm nhận hàng (/khach/dia-diem). */
 import type { PartySiteResponse, SiteRequest } from '../src/shared/api/api.gen'
 import { expect, reply, signIn, test, vnd, type Api, type Page } from './support/app'
@@ -74,12 +75,12 @@ test.describe('/khach/dia-diem', () => {
     await expect(cards).toHaveCount(3)
     await expect(cards.filter({ hasText: 'Nhà hàng Biển Xanh' })).toContainText('Mặc định')
     await expect(cards.filter({ hasText: 'Nhà hàng Biển Xanh' })).toContainText('12 Lê Lợi, Quận 1, TP. Hồ Chí Minh')
-    await expect(cards.filter({ hasText: 'Kho Thủ Đức' })).toContainText('Chưa có vị trí')
-    await expect(cards.filter({ hasText: 'Bếp trung tâm Quận 7' })).not.toContainText('Chưa có vị trí')
+    await expect(cards.filter({ hasText: 'Kho Thủ Đức' })).toContainText('Chưa xác nhận vị trí')
+    await expect(cards.filter({ hasText: 'Bếp trung tâm Quận 7' })).not.toContainText('Chưa xác nhận vị trí')
     expect(api.sent('GET', '/api/me/sites')[0].query).toEqual({ siteType: 'DeliveryAddress' })
   })
 
-  test('thêm địa điểm chọn Tỉnh/Phường/Xã không cần nhập toạ độ, hệ thống tự phân giải ngầm', async ({ page, api }) => {
+  test('thêm địa điểm chọn Tỉnh/Phường/Xã và xác nhận ghim trước khi lưu', async ({ page, api }) => {
     await open(page, api, '/khach/dia-diem')
     const created: PartySiteResponse = {
       ...sites[1],
@@ -106,13 +107,17 @@ test.describe('/khach/dia-diem', () => {
     await dialog.getByLabel('Số nhà, đường / ấp, khóm').fill('3 Trường Sa')
     await dialog.getByLabel('Số điện thoại người nhận').fill('0909123456')
     await save.click()
+    await expect(dialog.getByRole('alert')).toContainText('Hãy xác nhận ghim')
+    expect(api.writes()).toEqual([])
+    await confirmDeliveryPin(page, dialog)
+    await save.click()
 
     const body: SiteRequest = {
       siteType: 'DeliveryAddress',
       name: 'Quán Hải Sản Bờ Kè',
       addressLine: '3 Trường Sa, Phường Phú Nhuận',
       province: 'Thành phố Hồ Chí Minh',
-      latitude: 10.776889,
+      deliveryPinConfirmed: true, latitude: 10.776889,
       longitude: 106.700897,
       contactName: null,
       contactPhone: '0909123456',
@@ -135,7 +140,7 @@ test.describe('/khach/dia-diem', () => {
     await expect(page.getByRole('status').filter({ hasText: 'Đã lưu địa điểm.' })).toBeVisible()
     const body: SiteRequest = {
       siteType: 'DeliveryAddress', name: 'Bếp trung tâm Quận 7 (cổng sau)', addressLine: '45 Nguyễn Thị Thập, Quận 7', province: 'TP. Hồ Chí Minh',
-      latitude: 10.77, longitude: 106.7, contactName: null, contactPhone: null, isDefault: false,
+      deliveryPinConfirmed: true, latitude: 10.77, longitude: 106.7, contactName: null, contactPhone: null, isDefault: false,
     }
     expect(api.sent('PUT', '/api/me/sites/12').map((c) => c.body)).toEqual([body])
   })

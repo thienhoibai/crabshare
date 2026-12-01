@@ -64,8 +64,8 @@ public sealed partial class PreorderService(AppDbContext db, ICurrentUser me, Ti
             var dispatch = await db.PartySites.AsNoTracking().SingleOrDefaultAsync(s => s.PartyRecordId == batch.DispatchSiteId, ct);
             if (dispatch?.Latitude is null || dispatch.Longitude is null)
                 throw new BusinessRuleException("preorder.no_dispatch_site", "Lô chưa khai điểm xuất hàng có toạ độ nên chưa nhận đặt trước (BR-084).");
-            if (site.Latitude is null || site.Longitude is null)
-                throw new BusinessRuleException("preorder.missing_coordinates", "Địa chỉ giao chưa có toạ độ. Vui lòng bổ sung vị trí trước khi đặt trước (BR-084).");
+            if (!site.DeliveryPinConfirmed || site.Latitude is null || site.Longitude is null)
+                throw new BusinessRuleException("preorder.missing_coordinates", "Hãy xác nhận ghim điểm nhận trên bản đồ trước khi đặt trước (BR-084).");
             var distance = decimal.Round(BatchExploreService.DistanceKm(site.Latitude.Value, site.Longitude.Value, dispatch.Latitude.Value, dispatch.Longitude.Value), 1);
             var outsideRadius = batch.DeliveryRadiusKm is { } radius && distance > radius;
 
@@ -90,7 +90,7 @@ public sealed partial class PreorderService(AppDbContext db, ICurrentUser me, Ti
                     ?? throw new BusinessRuleException("preorder.quote_unavailable", "Không tìm thấy báo phí giao ngoài bán kính.");
                 if (quote.BatchId != batch.BatchId || quote.CustomerId != userId || quote.Status != "Offered" || quote.ExpiresAt is not { } quoteExpiry || quoteExpiry <= now)
                     throw new BusinessRuleException("preorder.quote_unavailable", "Báo phí giao ngoài bán kính chưa được duyệt, đã dùng hoặc đã hết hạn.");
-                if (quote.DeliverySiteId != site.PartyRecordId || quote.DeliveryAddress != site.AddressLine ||
+                if (quote.DeliverySiteId != site.PartyRecordId || quote.DeliveryAddress != site.FullAddress ||
                     quote.Latitude != site.Latitude || quote.Longitude != site.Longitude ||
                     !QuoteMatchesDraft(quote, req.Lines, tranches))
                     throw new BusinessRuleException("preorder.quote_changed", "Địa chỉ, dòng đơn hoặc đợt giao đã thay đổi so với báo phí đã duyệt.");
@@ -136,7 +136,7 @@ public sealed partial class PreorderService(AppDbContext db, ICurrentUser me, Ti
                 Status = PreorderStatus.PendingDeposit, TotalAmount = estimated, EstimatedValue = estimated, DepositAmount = deposit,
                 DepositRatePct = rate, HoldExpiresAt = hold, DeliverySiteId = site.PartyRecordId, DeliveryDistanceKm = distance,
                 RecipientName = site.ContactName ?? site.Name, RecipientPhone = site.ContactPhone ?? "0000000000",
-                ShippingAddress = site.AddressLine, OutsideRadius = outsideRadius,
+                ShippingAddress = site.FullAddress, OutsideRadius = outsideRadius,
                 DeliveryTerms = quote?.Terms, DeliveryFeeTotal = outsideRadius ? deliveryFeeTotal : null,
                 PlacedAt = now, CreatedAt = now, UpdatedAt = now,
             };

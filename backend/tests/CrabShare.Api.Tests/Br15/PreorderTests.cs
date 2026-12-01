@@ -355,7 +355,7 @@ public sealed class PreorderTests(Br15Fixture f) : IClassFixture<Br15Fixture>
         {
             siteType = "DeliveryAddress",
             name = "Vựa Cần Thơ",
-            addressLine = "Bến Ninh Kiều, Cần Thơ",
+            addressLine = "Bến Ninh Kiều", province = "Cần Thơ", deliveryPinConfirmed = true,
             latitude = 10.0452m,
             longitude = 105.7469m,
         }));
@@ -385,6 +385,7 @@ public sealed class PreorderTests(Br15Fixture f) : IClassFixture<Br15Fixture>
         {
             batchCode = batch.Code, deliverySiteId = farSiteId, lines = baseLines, tranches,
         }));
+        Assert.Equal("Bến Ninh Kiều, Cần Thơ", quote.GetProperty("deliveryAddress").GetString());
         var quoteId = quote.GetProperty("quoteId").GetInt64();
         Assert.Equal("Requested", quote.GetProperty("status").GetString());
 
@@ -397,6 +398,19 @@ public sealed class PreorderTests(Br15Fixture f) : IClassFixture<Br15Fixture>
         Assert.Equal("Offered", offered.GetProperty("status").GetString());
         Assert.Equal(250_000L, offered.GetProperty("totalDeliveryFee").GetInt64());
 
+        // Đổi riêng tỉnh/thành cũng làm báo phí cũ hết khớp, dù cổng nhận có cùng tọa độ.
+        await using (var db = f.OpenDb())
+        {
+            var site = db.PartySites.Where(s => s.PartyRecordId == farSiteId);
+            await site.ExecuteUpdateAsync(x => x.SetProperty(s => s.Province, "Vĩnh Long"));
+            var changed = await Br15Fixture.PostJson(client, "/api/preorders", new
+            {
+                batchCode = batch.Code, deliverySiteId = farSiteId, lines = baseLines, tranches,
+                deliveryQuoteId = quoteId, acceptDeliveryTerms = true,
+            });
+            Assert.Equal("preorder.quote_changed", await Br15Fixture.ErrorCode(changed));
+            await site.ExecuteUpdateAsync(x => x.SetProperty(s => s.Province, "Cần Thơ"));
+        }
         // 3) Chưa đồng ý điều kiện và phụ phí -> 422
         var missingTerms = await Br15Fixture.PostJson(client, "/api/preorders", new
         {
@@ -415,6 +429,7 @@ public sealed class PreorderTests(Br15Fixture f) : IClassFixture<Br15Fixture>
         Assert.True(created.GetProperty("outsideRadius").GetBoolean());
         Assert.Equal(250_000L, created.GetProperty("deliveryFeeTotal").GetInt64());
         // Tiền cua ước tính: 20 * 0.45 kg * 450,000 = 4,050,000; cọc 20% = 810,000 (không tính trên 250,000 phụ phí)
+        Assert.Equal("Bến Ninh Kiều, Cần Thơ", created.GetProperty("deliveryAddress").GetString());
         Assert.Equal(4_050_000L, created.GetProperty("estimatedValue").GetInt64());
         Assert.Equal(810_000L, created.GetProperty("depositAmount").GetInt64());
 

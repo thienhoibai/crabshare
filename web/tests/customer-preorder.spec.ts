@@ -1,3 +1,4 @@
+import { confirmDeliveryPin } from './support/deliveryPin'
 /* /khach/dat-truoc/:code — khách đặt trước theo quy cách ở một Lô, tới bước chuyển cọc qua VietQR. */
 import type { PreorderRequest, SimulatePaymentRequest, WebhookResult } from '../src/shared/api/api.gen'
 import { aside, dateFromNow, expect, reply, signIn, test, vnd, type Api, type Page } from './support/app'
@@ -172,7 +173,7 @@ test('đơn dưới mức tối thiểu hoặc vượt số còn đặt được
 
 test('thêm địa chỉ mới có vị trí ngay trong lúc đặt trước và tiếp tục tới bước cọc', async ({ page, api }) => {
   mockCustomer(api)
-  const address = { ...sites[2], addressLine: '8 Võ Văn Ngân, Phường Thủ Đức', province: 'Thành phố Hồ Chí Minh', latitude: 10.776889, longitude: 106.700897 }
+  const address = { ...sites[2], deliveryPinConfirmed: true, fullAddress: '8 Võ Văn Ngân, Phường Thủ Đức, Thành phố Hồ Chí Minh', addressLine: '8 Võ Văn Ngân, Phường Thủ Đức', province: 'Thành phố Hồ Chí Minh', latitude: 10.776889, longitude: 106.700897 }
   let saved = false
   api.get('/api/me/sites', () => saved ? [sites[0], address] : [])
   api.post('/api/me/sites', () => {
@@ -192,6 +193,7 @@ test('thêm địa chỉ mới có vị trí ngay trong lúc đặt trước và
   await dialog.getByLabel(/^Tỉnh \/ Thành phố/).selectOption('Thành phố Hồ Chí Minh')
   await dialog.getByLabel(/^Phường \/ Xã \/ Đặc khu/).selectOption('Phường Thủ Đức')
   await dialog.getByLabel('Số nhà, đường / ấp, khóm').fill('8 Võ Văn Ngân')
+  await confirmDeliveryPin(page, dialog)
   await dialog.getByRole('button', { name: 'Thêm địa điểm' }).click()
   await expect(dialog).toBeHidden()
   expect(api.sent('POST', '/api/me/sites')[0].body).toMatchObject({
@@ -207,24 +209,25 @@ test('thêm địa chỉ mới có vị trí ngay trong lúc đặt trước và
   expect(api.sent('POST', '/api/preorders')[0].body).toMatchObject({ deliverySiteId: address.siteId })
 })
 
-test('địa chỉ thiếu vị trí bị chặn đặt trước cho tới khi bổ sung vị trí và vẫn giữ số lượng đã nhập', async ({ page, api }) => {
+test('địa chỉ cũ chỉ có tọa độ ước lượng bị chặn đặt trước cho tới khi bổ sung vị trí và vẫn giữ số lượng đã nhập', async ({ page, api }) => {
   mockCustomer(api)
-  let dropOff = sites[2]
+  let dropOff = { ...sites[2], latitude: 10.776889, longitude: 106.700897, deliveryPinConfirmed: false }
   api.get('/api/me/sites', () => [dropOff])
   api.put('/api/me/sites/13', () => {
-    dropOff = { ...dropOff, province: 'Thành phố Hồ Chí Minh', addressLine: '8 Võ Văn Ngân, Thủ Đức, Phường Thủ Đức', latitude: 10.776889, longitude: 106.700897 }
+    dropOff = { ...dropOff, deliveryPinConfirmed: true, province: 'Thành phố Hồ Chí Minh', addressLine: '8 Võ Văn Ngân, Thủ Đức, Phường Thủ Đức', latitude: 10.776889, longitude: 106.700897 }
     return dropOff
   })
   await signIn(page, 'Customer')
   await page.goto(URL)
   const count = page.getByLabel('Số con Cua gạch L hạng A', { exact: true })
   await count.fill('30')
-  await expect(aside(page)).toContainText('Địa chỉ giao chưa có vị trí. Bổ sung vị trí trước khi đặt trước.')
+  await expect(aside(page)).toContainText('Xác nhận ghim điểm nhận trước khi đặt trước.')
   await expect(submit(page)).toBeDisabled()
   await page.getByRole('button', { name: 'Bổ sung vị trí cho Kho Thủ Đức' }).click()
   const dialog = page.getByRole('dialog', { name: 'Sửa Kho Thủ Đức' })
   await expect(dialog.getByLabel('Tỉnh / Thành phố')).toHaveValue('Thành phố Hồ Chí Minh')
   await dialog.getByLabel('Phường / Xã / Đặc khu').selectOption('Phường Thủ Đức')
+  await confirmDeliveryPin(page, dialog)
   await dialog.getByRole('button', { name: 'Lưu địa điểm' }).click()
   await expect(dialog).toBeHidden()
   expect(api.sent('PUT', '/api/me/sites/13')[0].body).toMatchObject({
@@ -324,19 +327,20 @@ test('Lô không còn nhận đặt trước thì không có form, chỉ dẫn v
 
 test('địa chỉ ngoài bán kính phải xin báo phí và đồng ý điều kiện mới đặt được', async ({ page, api }) => {
   mockCustomer(api)
-  let quotes: unknown[] = []
+  let quotes: { status: string }[] = []
+  let farmerOffered = false
   api.get(`/api/batches/${batchP.batchCode}/delivery-area`, {
     distanceKm: 185.4,
     deliveryRadiusKm: 30,
     hasCoordinates: true,
     outsideRadius: true,
   })
-  api.get('/api/preorders/delivery-quotes', () => quotes)
+  api.get('/api/preorders/delivery-quotes', () => quotes.map(q => ({ ...q, status: farmerOffered ? 'Offered' : 'Requested' })))
   api.post('/api/preorders/delivery-quotes', () => {
     const offered = {
       quoteId: 501,
       batchCode: batchP.batchCode,
-      deliveryAddress: sites[0].addressLine,
+      deliveryAddress: sites[0].fullAddress,
       deliverySiteId: sites[0].siteId,
       latitude: sites[0].latitude,
       longitude: sites[0].longitude,
@@ -351,7 +355,7 @@ test('địa chỉ ngoài bán kính phải xin báo phí và đồng ý điều
       tranches: [{ seq: 1, dueDate: batchP.expectedReceiptDate!, lines: [{ specCode: 'RC-L-A', qtyCrabs: 30 }] }],
     }
     quotes = [offered]
-    return reply(201, offered)
+    return reply(201, { ...offered, status: 'Requested' })
   })
   api.post('/api/preorders', () => reply(201, { ...orderPending, outsideRadius: true, deliveryFeeTotal: 250_000 }))
 
@@ -364,7 +368,9 @@ test('địa chỉ ngoài bán kính phải xin báo phí và đồng ý điều
   await expect(submit(page)).toBeDisabled()
 
   await page.getByRole('button', { name: 'Xin điều kiện & phụ phí giao xa' }).click()
-  await expect(page.getByText('Giao xe lạnh đóng thùng xốp giữ ẩm trong ngày')).toBeVisible()
+  await expect(page.getByText(/Đang chờ người nuôi phản hồi/)).toBeVisible()
+  farmerOffered = true
+  await expect(page.getByText('Giao xe lạnh đóng thùng xốp giữ ẩm trong ngày')).toBeVisible({ timeout: 20_000 })
   await expect(aside(page)).toContainText('Phụ phí giao xa (trả khi nhận)250.000')
   await expect(submit(page)).toBeDisabled()
 

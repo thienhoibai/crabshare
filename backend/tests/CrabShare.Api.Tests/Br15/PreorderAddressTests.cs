@@ -1,4 +1,5 @@
 using System.Net;
+using System.Net.Http.Json;
 using CrabShare.Api.Features.Sales;
 using Microsoft.EntityFrameworkCore;
 
@@ -16,7 +17,7 @@ public sealed class PreorderAddressTests(DeliveryQuoteEmailFixture f) : IClassFi
         using var client = buyer.Client(f);
         var siteB = await Br15Fixture.Body(await Br15Fixture.PostJson(client, "/api/me/sites", new
         {
-            siteType = "DeliveryAddress", name = "Chi nhánh B", addressLine = "Chi nhánh B, Cần Thơ", latitude = 10.0452m, longitude = 105.7469m,
+            siteType = "DeliveryAddress", name = "Chi nhánh B", addressLine = "Chi nhánh B, Phường Ninh Kiều", province = "Thành phố Cần Thơ", deliveryPinConfirmed = true, latitude = 10.0452m, longitude = 105.7469m,
         }));
         async Task<System.Text.Json.JsonElement> Place(long siteId) => await Br15Fixture.Body(await Br15Fixture.PostJson(client, "/api/preorders", new
         {
@@ -29,6 +30,7 @@ public sealed class PreorderAddressTests(DeliveryQuoteEmailFixture f) : IClassFi
         }));
         var first = await Place(buyer.SiteId);
         var second = await Place(siteB.GetProperty("siteId").GetInt64());
+        Assert.Equal("Chi nhánh B, Phường Ninh Kiều, Thành phố Cần Thơ", second.GetProperty("deliveryAddress").GetString());
         Assert.NotEqual(first.GetProperty("orderNo").GetString(), second.GetProperty("orderNo").GetString());
         Assert.NotEqual(first.GetProperty("deposit").GetProperty("referenceCode").GetString(), second.GetProperty("deposit").GetProperty("referenceCode").GetString());
         Assert.Equal(810_000L, first.GetProperty("depositAmount").GetInt64());
@@ -43,6 +45,34 @@ public sealed class PreorderAddressTests(DeliveryQuoteEmailFixture f) : IClassFi
         await db.PartySites.Where(s => s.PartyRecordId == buyer.SiteId).ExecuteUpdateAsync(x => x.SetProperty(s => s.AddressLine, "Địa chỉ đã đổi sau đặt"));
         var snapshot = await db.SalesOrders.AsNoTracking().SingleAsync(o => o.OrderNo == first.GetProperty("orderNo").GetString());
         Assert.Equal("Quận 1, TP.HCM", snapshot.ShippingAddress);
+    }
+
+    [Fact]
+    public async Task Legacy_estimates_require_a_pin_and_changing_the_site_invalidates_its_confirmation()
+    {
+        var batch = await Br15Scenario.FundingBatchAsync(f, zeroPreorderRatio: true);
+        var buyer = await Br15Scenario.CustomerAsync(f);
+        using var client = buyer.Client(f);
+        object Site(string line, bool? confirmed) => new { siteType = "DeliveryAddress", name = "Kho", addressLine = line,
+            province = "Thành phố Cần Thơ", latitude = 10.04m, longitude = 105.74m, deliveryPinConfirmed = confirmed };
+        var site = await Br15Fixture.Body(await Br15Fixture.PostJson(client, "/api/me/sites", Site("12 Trần Phú", null)));
+        var id = site.GetProperty("siteId").GetInt64();
+        var areaUrl = $"/api/batches/{batch.Code}/delivery-area?siteId={id}";
+        Assert.False((await Br15Fixture.Body(await client.GetAsync(areaUrl))).GetProperty("hasCoordinates").GetBoolean());
+        var request = new { batchCode = batch.Code, deliverySiteId = id,
+            lines = new[] { new { specCode = "FAT-L-SPECIAL", mode = "ByCount", qtyCrabs = 20 } } };
+        foreach (var path in new[] { "/api/preorders", "/api/preorders/delivery-quotes" })
+            Assert.Equal("preorder.missing_coordinates", await Br15Fixture.ErrorCode(await Br15Fixture.PostJson(client, path, request)));
+        var url = $"/api/me/sites/{id}";
+        async Task<bool> Update(string line, bool? confirmed)
+        {
+            var updated = await Br15Fixture.Body(await client.PutAsJsonAsync(url, Site(line, confirmed)));
+            return updated.GetProperty("deliveryPinConfirmed").GetBoolean();
+        }
+        Assert.True(await Update("12 Trần Phú", true));
+        Assert.True((await Br15Fixture.Body(await client.GetAsync(areaUrl))).GetProperty("hasCoordinates").GetBoolean());
+        Assert.True(await Update("12 Trần Phú", null));
+        Assert.False(await Update("14 Trần Phú", null));
     }
 
     [Fact]

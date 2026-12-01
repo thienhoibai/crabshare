@@ -161,7 +161,7 @@ public static class Br15Scenario
         var site = new PartySite
         {
             PartyId = partyId, SiteCode = $"DC-{f.Next()}", SiteType = "DeliveryAddress", Name = "Nhà hàng Hải Sản", AddressLine = "Quận 1, TP.HCM",
-            Province = "TP.HCM", Latitude = latitude, Longitude = longitude, ContactName = "Anh Bếp Trưởng", ContactPhone = "0909000111",
+            DeliveryPinConfirmed = true, Province = "TP.HCM", Latitude = latitude, Longitude = longitude, ContactName = "Anh Bếp Trưởng", ContactPhone = "0909000111",
             IsDefault = true, Status = "Active", CreatedAt = now, UpdatedAt = now,
         };
         db.PartySites.Add(site);

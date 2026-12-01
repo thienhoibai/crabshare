@@ -454,7 +454,7 @@ export const goodsReceipts: GoodsReceiptResponse[] = [{
 /* ---------- form soạn Lô P ---------- */
 
 export const sites: PartySiteResponse[] = [{
-  siteId: 3, siteCode: 'ST-0003', siteType: 'Farm', name: 'Trại Chà Là', addressLine: 'Ấp Chà Là, Năm Căn, Cà Mau', province: 'Cà Mau', latitude: 8.76, longitude: 104.99,
+  siteId: 3, siteCode: 'ST-0003', siteType: 'Farm', name: 'Trại Chà Là', fullAddress: 'Ấp Chà Là, Năm Căn, Cà Mau', deliveryPinConfirmed: false, addressLine: 'Ấp Chà Là, Năm Căn, Cà Mau', province: 'Cà Mau', latitude: 8.76, longitude: 104.99,
   contactName: 'Nguyễn Văn Năm', contactPhone: '0903 000 111', isDefault: true, status: 'Active',
 }]
 

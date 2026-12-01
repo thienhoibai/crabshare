@@ -41,7 +41,7 @@ public sealed partial class PreorderService
             var site = await DeliverySiteAsync(request.DeliverySiteId, partyId, ct);
             var area = await DeliveryAreaAsync(batch, site, ct);
             if (!area.HasCoordinates)
-                throw new BusinessRuleException("preorder.missing_coordinates", "Địa chỉ giao chưa có toạ độ. Vui lòng bổ sung vị trí trước khi đặt trước (BR-084).");
+                throw new BusinessRuleException("preorder.missing_coordinates", "Hãy xác nhận ghim điểm nhận trên bản đồ trước khi đặt trước (BR-084).");
             if (!area.OutsideRadius)
                 throw new BusinessRuleException("preorder.quote_not_needed", "Địa chỉ nằm trong bán kính giao của Lô, không cần xin báo phí giao xa.");
 
@@ -68,7 +68,7 @@ public sealed partial class PreorderService
                 .Where(q => q.BatchId == batch.BatchId && q.CustomerId == me.UserId && q.DeliverySiteId == site.PartyRecordId &&
                     (q.Status == "Requested" || (q.Status == "Offered" && q.ExpiresAt > now)))
                 .OrderByDescending(q => q.SalesRecordId).ToListAsync(ct);
-            var same = prior.FirstOrDefault(q => q.DeliveryAddress == site.AddressLine &&
+            var same = prior.FirstOrDefault(q => q.DeliveryAddress == site.FullAddress &&
                 q.Latitude == site.Latitude && q.Longitude == site.Longitude && q.DistanceKm == area.DistanceKm &&
                 QuoteMatchesDraft(q, request.Lines, tranches));
             if (same != null) return QuoteResponse(same, now);
@@ -76,7 +76,7 @@ public sealed partial class PreorderService
             var quote = new PreorderDeliveryQuote
             {
                 BatchId = batch.BatchId, Batch = batch, CustomerId = me.UserId, DeliverySiteId = site.PartyRecordId,
-                DeliveryAddress = site.AddressLine, DistanceKm = area.DistanceKm!.Value,
+                DeliveryAddress = site.FullAddress, DistanceKm = area.DistanceKm!.Value,
                 Latitude = site.Latitude!.Value, Longitude = site.Longitude!.Value,
                 OrderJson = draft, Status = "Requested", CreatedAt = now,
             };
@@ -206,7 +206,7 @@ public sealed partial class PreorderService
         var dispatch = await db.PartySites.AsNoTracking().SingleOrDefaultAsync(s => s.PartyRecordId == batch.DispatchSiteId, ct);
         if (dispatch?.Latitude is null || dispatch.Longitude is null)
             throw new BusinessRuleException("preorder.no_dispatch_site", "Lô chưa khai điểm xuất hàng có toạ độ nên chưa nhận đặt trước (BR-084).");
-        decimal? distance = site.Latitude is { } lat && site.Longitude is { } lng
+        decimal? distance = site.DeliveryPinConfirmed && site.Latitude is { } lat && site.Longitude is { } lng
             ? decimal.Round(BatchExploreService.DistanceKm(lat, lng, dispatch.Latitude.Value, dispatch.Longitude.Value), 1)
             : null;
         return new(distance, batch.DeliveryRadiusKm, distance.HasValue,

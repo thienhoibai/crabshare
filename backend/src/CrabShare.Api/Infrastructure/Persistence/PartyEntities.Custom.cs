@@ -98,6 +98,19 @@ public sealed class PartnerRole : PartyRecord
 
 public sealed class PartySite : PartyRecord
 {
+    [Column("delivery_pin_confirmed")] public bool DeliveryPinConfirmed { get; set; }
+    [NotMapped] public string FullAddress
+    {
+        get
+        {
+            var line = AddressLine.Trim();
+            var province = Province?.Trim();
+            var lastPart = line[(line.LastIndexOf(',') + 1)..].Trim();
+            return string.IsNullOrEmpty(province) || string.Equals(lastPart, province, StringComparison.OrdinalIgnoreCase)
+                ? line : $"{line}, {province}";
+        }
+    }
+
     [Column("party_id")] public long PartyId { get; set; }
     [Column("site_code"), MaxLength(30), Unicode(false)] public string SiteCode { get; set; } = "";
     [Column("site_type"), MaxLength(20), Unicode(false)] public string SiteType { get; set; } = "";

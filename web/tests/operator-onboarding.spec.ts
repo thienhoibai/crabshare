@@ -53,7 +53,7 @@ test('đăng ký hộ nuôi: tạo nháp tự làm mới phiên, gửi xét duy�
       siteCode: 'FARM-91',
       siteType: body.siteType,
       name: body.name,
-      addressLine: body.addressLine,
+      addressLine: body.addressLine, fullAddress: body.addressLine, deliveryPinConfirmed: false,
       province: body.province ?? null,
       latitude: body.latitude ?? null,
       longitude: body.longitude ?? null,
