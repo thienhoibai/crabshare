@@ -13,7 +13,7 @@ import { refreshSession } from '../auth/authApi'
 import { composeVnAddress, isVnAddressComplete, parseVnAddress, useVnProvinces, VnAddressPicker, type VnAddressValue } from '../../shared/party/VnAddressPicker'
 import { PartyDocuments } from '../../shared/party/PartyDocuments'
 import { AuthImage } from '../../shared/ui/console'
-import FarmSites from './FarmSites'
+import PrimaryFarmLocation from './PrimaryFarmLocation'
 import { httpStatus } from './opA'
 import RelatedParties from './RelatedParties'
 import SuspendedOperatorBanner from './SuspendedOperatorBanner'
@@ -74,10 +74,11 @@ function ApplicationForm({ app, party }: { app: OperatorResponse | null; party: 
           </Field>}
         </div>
         {canEdit ? (
-          <VnAddressPicker value={address} onChange={setEditedAddress} provinces={provinces} streetLabel="Địa chỉ trại" />
+          <VnAddressPicker value={address} onChange={setEditedAddress} provinces={provinces} streetLabel="Địa chỉ trại chính (Trại 1)" />
         ) : (
-          <Field label="Địa chỉ trại"><Input value={farmAddress} readOnly /></Field>
+          <Field label="Địa chỉ trại chính (Trại 1)"><Input value={farmAddress} readOnly /></Field>
         )}
+        <small className="rd-muted">Nếu có trại khác, bạn có thể thêm sau và gửi ảnh xác minh cho từng trại.</small>
         {farmAddress.length > 300 && <OpNote tone="danger">Địa chỉ trại tối đa 300 ký tự.</OpNote>}
         {save.isError && <OpNote tone="danger">{errorMessage(save.error)}</OpNote>}
         {app && (
@@ -208,7 +209,7 @@ export default function OperatorRegistration() {
         )}
       </OpPanel>
 
-      <FarmSites />
+      {app?.status === 'Approved' && app.memberRole === 'Owner' && <PrimaryFarmLocation application={app} />}
 
       {(party.data || app) && (
         <OpPanel title="Thông tin khác">

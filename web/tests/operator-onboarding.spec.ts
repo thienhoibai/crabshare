@@ -1,7 +1,7 @@
 /* Đăng ký hộ nuôi (/dang-ky-ho-nuoi) và duyệt hồ sơ hộ nuôi (/admin/operators):
    - Tạo hồ sơ nháp tự làm mới JWT (/api/auth/refresh) thay vì bắt đăng xuất/đăng nhập lại.
    - Hộp thoại Gửi hồ sơ xét duyệt hoạt động (không bị nested form).
-   - Địa điểm hộ nuôi chọn Tỉnh/Thành phố + Phường/Xã (không nhập tay toạ độ).
+   - Đăng ký chỉ khai địa chỉ trại chính, bổ sung tọa độ sau khi được duyệt.
    - Admin duyệt hộ nuôi xác nhận pháp lý thay vì nhập số hộp tối đa. */
 import type {
   AdminOperatorResponse, ApproveOperatorRequest, OperatorResponse, PartySiteResponse, SiteRequest,
@@ -47,13 +47,13 @@ test('loại hình đối tác điều khiển số đăng ký kinh doanh', asyn
   await page.getByLabel('Mã số thuế doanh nghiệp').fill('2008889991')
   await page.getByRole('combobox', { name: 'Tỉnh / Thành phố', exact: true }).selectOption('Tỉnh Cà Mau')
   await page.getByRole('combobox', { name: 'Phường / Xã / Đặc khu', exact: true }).selectOption('Xã Năm Căn')
-  await page.getByLabel('Địa chỉ trại').fill('Ấp Kinh Tắc')
+  await page.getByLabel('Địa chỉ trại chính (Trại 1)', { exact: false }).fill('Ấp Kinh Tắc')
   await expect(page.getByRole('button', { name: 'Tạo hồ sơ' })).toBeDisabled()
   await page.getByLabel('Số đăng ký kinh doanh').fill('61A8009991')
   await expect(page.getByRole('button', { name: 'Tạo hồ sơ' })).toBeEnabled()
 })
 
-test('đăng ký hộ nuôi: tạo nháp tự làm mới phiên, gửi xét duyệt và thêm địa điểm 2 cấp', async ({ page, api }) => {
+test('đăng ký hộ nuôi: tạo nháp tự làm mới phiên, gửi xét duyệt và bổ sung tọa độ trại chính sau duyệt', async ({ page, api }) => {
   let app: OperatorResponse | null = null
   let sites: PartySiteResponse[] = []
 
@@ -79,11 +79,11 @@ test('đăng ký hộ nuôi: tạo nháp tự làm mới phiên, gửi xét duy�
     return reply(204, null)
   })
   api.get('/api/operators/me/farm-photo', () => reply(404, {}))
-  api.post('/api/me/sites', (call) => {
+  api.put('/api/me/sites/91', (call) => {
     const body = call.body as SiteRequest
     const created: PartySiteResponse = {
       siteId: 91,
-      siteCode: 'FARM-91',
+      siteCode: 'TRAI-01',
       siteType: body.siteType,
       name: body.name,
       addressLine: body.addressLine,
@@ -113,7 +113,7 @@ test('đăng ký hộ nuôi: tạo nháp tự làm mới phiên, gửi xét duy�
   await ward.selectOption('Phường Yên Phong')
   await province.selectOption('Tỉnh Cà Mau')
   await expect(ward).toHaveValue('')
-  await page.getByLabel('Địa chỉ trại').fill('Ấp Kinh Tắc')
+  await page.getByLabel('Địa chỉ trại chính (Trại 1)', { exact: false }).fill('Ấp Kinh Tắc')
   await expect(page.getByRole('button', { name: 'Tạo hồ sơ' })).toBeDisabled()
   await ward.selectOption('Xã Năm Căn')
   await page.getByRole('button', { name: 'Tạo hồ sơ' }).click()
@@ -134,27 +134,42 @@ test('đăng ký hộ nuôi: tạo nháp tự làm mới phiên, gửi xét duy�
   expect(api.sent('POST', '/api/operators/me/submit')).toHaveLength(1)
   await expect(page.getByText('Hồ sơ đã gửi và đang chờ Admin xét duyệt.')).toBeVisible()
 
-  await page.getByRole('button', { name: 'Thêm' }).click()
-  const siteDialog = page.getByRole('dialog', { name: 'Thêm địa điểm' })
-  await expect(siteDialog.getByLabel(/Toạ độ|Vĩ độ|Kinh độ/)).toHaveCount(0)
-  await siteDialog.getByLabel(/^Tên/).fill('Trại Cua Năm Căn')
-  await siteDialog.getByLabel(/^Tỉnh \/ Thành phố/).selectOption('Tỉnh Cà Mau')
-  await siteDialog.getByLabel(/^Phường \/ Xã \/ Đặc khu/).selectOption('Xã Năm Căn')
-  await siteDialog.getByLabel('Số nhà, đường / ấp, khóm').fill('Ấp Kinh Tắc')
-  await siteDialog.getByRole('button', { name: 'Lưu' }).click()
+  await expect(page.getByText('Nếu có trại khác, bạn có thể thêm sau và gửi ảnh xác minh cho từng trại.')).toBeVisible()
+  await expect(page.getByRole('button', { name: 'Thêm', exact: true })).toHaveCount(0)
+  await expect(page.getByText(/chưa tạo được Lô/)).toHaveCount(0)
+  expect(api.sent('POST', '/api/me/sites')).toHaveLength(0)
+
+  app = { ...draftApp, status: 'Approved', canEdit: false, canSubmit: false, hasFarmPhoto: true }
+  sites = [{
+    siteId: 91, siteCode: 'TRAI-01', siteType: 'Farm', name: draftApp.legalName,
+    addressLine: draftApp.farmAddress, province: null, latitude: null, longitude: null,
+    contactName: null, contactPhone: null, isDefault: true, status: 'Active',
+  }]
+  await page.route('https://tile.openstreetmap.org/**', (route) => route.fulfill({ status: 204 }))
+  await page.reload()
+  await page.getByRole('button', { name: 'Xác nhận vị trí trại chính' }).click()
+  const siteDialog = page.getByRole('dialog', { name: 'Xác nhận vị trí trại chính' })
+  await expect(siteDialog.getByText(draftApp.farmAddress)).toBeVisible()
+  await expect(siteDialog.getByRole('textbox', { name: /Vĩ độ|Kinh độ/ })).toHaveCount(0)
+  const saveLocation = siteDialog.getByRole('button', { name: 'Lưu vị trí' })
+  await expect(saveLocation).toBeDisabled()
+  await siteDialog.getByRole('button', { name: 'Ghim tại tâm bản đồ' }).click()
+  await expect(saveLocation).toBeEnabled()
+  expect(api.sent('PUT', '/api/me/sites/91')).toHaveLength(0)
+
+  await page.context().grantPermissions(['geolocation'])
+  await page.context().setGeolocation({ latitude: 9.18, longitude: 105.16 })
+  await siteDialog.getByRole('button', { name: 'Dùng vị trí hiện tại' }).click()
+  await expect(siteDialog.getByRole('status')).toHaveText('Kiểm tra ghim nằm đúng chỗ trước khi lưu.')
+  await siteDialog.getByLabel('Bản đồ vị trí trại').click({ position: { x: 80, y: 100 } })
+  await saveLocation.click()
 
   await expect(siteDialog).toHaveCount(0)
-  expect(api.sent('POST', '/api/me/sites').map((c) => c.body)).toEqual([{
-    siteType: 'Farm',
-    name: 'Trại Cua Năm Căn',
-    addressLine: 'Ấp Kinh Tắc, Xã Năm Căn',
-    province: 'Tỉnh Cà Mau',
-    latitude: 9.17682,
-    longitude: 105.15242,
-    contactName: null,
-    contactPhone: null,
-    isDefault: false,
-  }])
+  const savedLocation = api.sent('PUT', '/api/me/sites/91')[0].body as SiteRequest
+  expect(savedLocation).toMatchObject({ siteType: 'Farm', addressLine: draftApp.farmAddress })
+  expect(savedLocation.latitude).toBeCloseTo(9.18, 2)
+  expect(savedLocation.longitude).toBeCloseTo(105.16, 2)
+  expect(savedLocation.latitude).not.toBe(9.18)
 })
 
 test('admin duyệt hộ nuôi xác nhận pháp lý thay vì nhập số hộp tối đa', async ({ page, api }) => {
