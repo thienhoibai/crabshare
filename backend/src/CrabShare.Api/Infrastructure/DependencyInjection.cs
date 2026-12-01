@@ -63,7 +63,28 @@ public static class DependencyInjection
 
         // Dịch vụ bên ngoài: hiện dùng bản giả lập (Fake*) để dev và demo.
         // Khi có tài khoản sandbox thật, viết class mới cài cùng interface rồi đổi dòng đăng ký ở đây.
-        services.AddSingleton<IPaymentGateway, FakePaymentGateway>();
+        // Cổng thanh toán: mặc định bản giả lập trong API (xác nhận ngay). Payments:Provider = MockBank thì nối ngân hàng giả lập
+        // chạy riêng bên ngoài (backend/tools/CrabShare.MockBank): tiền vào và kết quả lệnh chi báo về qua webhook.
+        var paymentProvider = config["Payments:Provider"] is { Length: > 0 } configured ? configured.Trim() : Features.Payments.PaymentOptions.FakeProvider;
+        if (paymentProvider.Equals(Features.Payments.PaymentOptions.MockBankProvider, StringComparison.OrdinalIgnoreCase))
+        {
+            if (!Uri.TryCreate(config["Payments:MockBank:BaseUrl"], UriKind.Absolute, out var bankUrl) || bankUrl.Scheme is not ("http" or "https"))
+                throw new InvalidOperationException("Payments:Provider = MockBank cần Payments:MockBank:BaseUrl là địa chỉ http(s) của ngân hàng giả lập.");
+            if (string.IsNullOrWhiteSpace(config["Payments:WebhookSecret"]))
+                throw new InvalidOperationException("Payments:Provider = MockBank cần Payments:WebhookSecret để ký lệnh gửi sang ngân hàng giả lập.");
+            var bankTimeout = TimeSpan.FromSeconds(Math.Clamp(config.GetValue("Payments:MockBank:TimeoutSeconds", 8), 1, 60));
+            services.AddHttpClient(MockBankPaymentGateway.HttpClientName, client =>
+            {
+                client.BaseAddress = bankUrl;
+                client.Timeout = bankTimeout;
+            }).RemoveAllLoggers();
+            services.AddSingleton<MockBankPaymentGateway>();
+            services.AddSingleton<IPaymentGateway>(sp => sp.GetRequiredService<MockBankPaymentGateway>());
+            services.AddHostedService<MockBankAccountSyncJob>();
+        }
+        else if (paymentProvider.Equals(Features.Payments.PaymentOptions.FakeProvider, StringComparison.OrdinalIgnoreCase))
+            services.AddSingleton<IPaymentGateway, FakePaymentGateway>();
+        else throw new InvalidOperationException("Payments:Provider phải là Fake hoặc MockBank.");
         services.AddSingleton<IDigitalSigningService, FakeSigningService>();
         services.AddSingleton<IEkycProvider, FakeEkycProvider>();
         services.AddSingleton<IBankNameMatcher, FakeBankNameMatcher>();

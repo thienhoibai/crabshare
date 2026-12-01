@@ -32,6 +32,45 @@ public sealed record WebhookResult(string Outcome, long? TransactionId, string? 
 }
 
 /// <summary>
+/// Kết quả một lệnh chi do trung gian thanh toán báo về (BR-207: trung gian thực hiện, kết quả được đối soát). Dùng với ngân hàng
+/// giả lập bên ngoài: lệnh gửi đi dừng ở Sent, tới khi webhook này báo Succeeded hoặc Failed.
+/// </summary>
+/// <param name="ProviderTxnId">Mã giao dịch chi phía ngân hàng (khi thành công), duy nhất, dùng chống trùng. Khi bị từ chối là mã lệnh phía ngân hàng.</param>
+/// <param name="Reference">Mã tham chiếu CrabShare đã gửi kèm lệnh chi (CHI + số lệnh).</param>
+/// <param name="AccountNo">Số tài khoản của Lô mà tiền rời đi.</param>
+/// <param name="Amount">Số tiền, nguyên đồng.</param>
+/// <param name="Status">Succeeded hoặc Failed.</param>
+/// <param name="Error">Lý do khi bị từ chối.</param>
+/// <param name="OccurredAt">Thời điểm ngân hàng thực hiện hoặc từ chối.</param>
+/// <param name="Attempt">Dấu lần gửi CrabShare đã đặt (sent_at dạng mili giây); kết quả từ chối của lần gửi cũ bị bỏ qua.</param>
+public sealed record PayoutResultNotification(
+    [Required, MaxLength(60)] string ProviderTxnId,
+    [Required, MaxLength(40)] string Reference,
+    [Required, MaxLength(40)] string AccountNo,
+    [Range(1, long.MaxValue)] long Amount,
+    [Required] string Status,
+    [MaxLength(300)] string? Error,
+    DateTimeOffset OccurredAt,
+    long? Attempt)
+{
+    public const string Succeeded = "Succeeded";
+    public const string Failed = "Failed";
+}
+
+/// <summary>
+/// Kết quả xử lý một lần báo kết quả lệnh chi. <paramref name="Outcome"/>:
+/// Confirmed (lệnh Succeeded, đã ghi giao dịch chiều Out) · Rejected (lệnh Failed, gửi lại được) ·
+/// Duplicate (giao dịch này đã ghi trước đó) · Ignored (lệnh không còn chờ kết quả này).
+/// </summary>
+public sealed record PayoutWebhookResult(string Outcome, long? InstructionId, string? InstructionStatus, long? TransactionId)
+{
+    public const string Confirmed = "Confirmed";
+    public const string Rejected = "Rejected";
+    public const string Duplicate = "Duplicate";
+    public const string Ignored = "Ignored";
+}
+
+/// <summary>
 /// Giả lập "khách đã chuyển khoản" (chỉ Development): tìm yêu cầu thu tiền theo mã đối chiếu rồi đi đúng luồng webhook.
 /// Để trống amount thì chuyển đúng số tiền yêu cầu.
 /// </summary>

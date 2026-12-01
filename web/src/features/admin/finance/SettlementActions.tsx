@@ -49,7 +49,7 @@ export default function SettlementActions({ s, onShowFeedback }: { s: Settlement
   const approve = useSend<SettlementResponse, void>('post', `${base}/approve`, { quietError: true, success: 'Đã duyệt bảng quyết toán.', onSuccess: close })
   const send = useSend<SettlementResponse, void>('post', `${base}/send-payouts`, {
     quietError: true,
-    success: (res) => (res.status === 'Closed' ? 'Đã chi xong mọi lệnh. Lô đã đóng.' : 'Đã gửi. Lệnh bị từ chối thì gửi lại ở mục Lệnh chi.'),
+    success: (res) => (res.status === 'Closed' ? 'Đã chi xong mọi lệnh. Lô đã đóng.' : 'Đã gửi lệnh chi. Lô đóng khi mọi lệnh thành công; lệnh bị từ chối thì gửi lại ở mục Lệnh chi.'),
     onSuccess: close,
   })
   const endWindow = useSend<SettlementResponse, void>('post', `/api/dev/settlements/${s.settlementId}/end-feedback-window`, { success: 'Đã kết thúc hạn góp ý.' })

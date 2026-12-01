@@ -66,12 +66,31 @@ Handler chạy **bên trong** transaction của webhook, sau khi `payment_reques
 
 **Giả lập `POST /api/dev/payments/simulate`** (`[Authorize]`, chỉ `Development`, ngoài dev trả 404): body `{ "referenceCode": "GV...", "amount": null }` → tìm khoản thu theo mã, dựng `ProviderPaymentNotification` với `providerTxnId = SIM-yyyyMMddHHmmss-<guid>` và gọi `ProcessAsync` — đi đúng luồng webhook, không đi tắt. Web: nút "Giả lập đã chuyển khoản" (`<SimulatePaymentButton>`, chỉ render khi `import.meta.env.DEV`) ở màn 4 và 5 luồng góp vốn; `usePaymentRequest` hỏi lại 3 giây/lần khi còn Pending.
 
+## Ngân hàng giả lập bên ngoài (tuỳ chọn)
+Mặc định cổng thanh toán là `FakePaymentGateway` nằm trong API: mở tài khoản Lô và gửi lệnh chi đều được xác nhận ngay. Đặt `Payments:Provider = MockBank` và `Payments:MockBank:BaseUrl` thì API dùng `Infrastructure/Payments/MockBankPaymentGateway`, nối với dịch vụ chạy riêng `backend/tools/CrabShare.MockBank` (cách chạy: README của project đó). Khi đó:
+- Duyệt Lô: tài khoản của Lô do ngân hàng mở (`POST /api/v1/accounts`), không còn là `SBX` + mã lô.
+- Mỗi mã VietQR được đăng ký với ngân hàng một lần; ngân hàng tự chuyển khoản rồi báo có về `POST /api/webhooks/payment-provider` như cũ. Nút "Giả lập đã chuyển khoản" (`/api/dev/payments/simulate`) cũng nhờ ngân hàng chuyển, để sổ hai bên khớp nhau.
+- Gửi lệnh chi: lệnh dừng ở `Sent`. Ngân hàng chi xong thì báo về `POST /api/webhooks/payout-result`; `PayoutSendService.ConfirmFromBankAsync` đưa lệnh sang `Succeeded` và ghi một dòng `provider_transaction` chiều `Out`, rồi làm các việc theo sau y như khi sandbox xác nhận ngay (khoản góp `Refunded`, đóng quyết toán và Lô, email). Ngân hàng từ chối thì lệnh về `Failed` và gửi lại được với cùng mã tham chiếu (BR-208).
+- Mọi lệnh gửi sang ngân hàng đều ký HMAC bằng `Payments:WebhookSecret`; số tiền là số nguyên đồng.
+- `MockBankAccountSyncJob` mỗi phút báo cho ngân hàng các Lô đã có từ trước kèm số dư theo đối soát (tắt bằng `Payments:MockBank:SyncAccounts = false`).
+
+**Endpoint `POST /api/webhooks/payout-result`** (`[AllowAnonymous]`, chữ ký `X-Signature` như webhook báo có). Chỉ có khi `Payments:Provider = MockBank`; với cổng mặc định trong API endpoint trả 404, vì không có bên nào báo kết quả về. Thân JSON: `{ "providerTxnId": "MBO-...", "reference": "CHI00000012", "accountNo": "MB...", "amount": 3000000, "status": "Succeeded" | "Failed", "error": null, "occurredAt": "...", "attempt": 1764558000123 }`. Luôn trả 200 kèm `PayoutWebhookResult(outcome, instructionId, instructionStatus, transactionId)`:
+| Outcome | Khi nào | Ghi gì |
+|---|---|---|
+| `Confirmed` | `Succeeded` cho lệnh đang `Sent` (hoặc `Failed`/`Created` do lần gửi bị đứt giữa chừng) | lệnh `Succeeded`, một giao dịch `Out`, audit `payment_instruction/provider_confirm` |
+| `Rejected` | `Failed` cho lệnh đang `Sent`, đúng lần gửi hiện tại (`attempt` = `sent_at` dạng mili giây) | lệnh `Failed`, audit `payment_instruction/provider_reject` kèm lý do |
+| `Duplicate` | đã có `provider_transaction` cùng `provider_txn_id` | không ghi gì |
+| `Ignored` | lệnh không còn chờ kết quả này (đã chi xong, hoặc kết quả từ chối của lần gửi cũ) | không ghi gì |
+
+Sai chữ ký → 401 `webhook.bad_signature`; thiếu trường hoặc số tiền không nguyên → 400 `webhook.bad_payload`; mã tham chiếu lạ → 422 `payout.unknown_reference`; sai tài khoản hoặc sai số tiền → 422 `payout.mismatch`. Test: `PayoutWebhookDatabaseTests`, `MockBankPaymentGatewayTests`, `Br15/MockBankEndToEndTests`.
+
 ## Endpoint
 | Method | Path | Ai gọi | Ghi chú |
 |---|---|---|---|
 | GET | `/api/payment-requests/{id}` | Chủ nghĩa vụ (người góp, người mua, người bao tiêu) | **Đã làm (TH-05).** Trạng thái + mã QR khi còn chờ; web hỏi lại 3 giây/lần để biết tiền đã về. Người khác → 403 `payment.not_owner` |
 | POST | `/api/contributions/{id}/payment-requests` | Investor | **Đã làm (TH-05)**, ở `Features/Funding` |
 | POST | `/api/webhooks/payment-provider` | Trung gian thanh toán | **Đã làm (TH-06).** Chữ ký HMAC `X-Signature`; **idempotent** theo `provider_txn_id`; khớp `reference_code` → `payment_request.Paid` → `IPaymentPurposeHandler` (contribution `Confirmed`; đơn `Paid` và cọc `Held` do NH-06/NH-14 cài); trả trễ → `LatePayment` + lệnh hoàn |
+| POST | `/api/webhooks/payout-result` | Trung gian thanh toán | Kết quả một lệnh chi đã gửi; chữ ký HMAC `X-Signature`; **idempotent** theo `provider_txn_id`. Chỉ có khi nối ngân hàng giả lập bên ngoài (mục trên), còn lại trả 404 |
 | POST | `/api/dev/payments/simulate` | Chỉ môi trường Development | **Đã làm (TH-06).** Giả lập "khách đã chuyển khoản" để demo (gọi lại đúng luồng webhook) |
 | GET | `/api/operator/tranches` | OperatorMember | **Đã làm (TH-10).** Các đợt của lô thuộc hộ nuôi tôi + `canRequest`, `blockedReason` (vì sao chưa xin được), trạng thái lệnh chi |
 | POST | `/api/batches/{code}/tranches/{no}/request` | Operator Owner | **Đã làm (TH-10).** UC18: xin giải ngân đợt `no` (`Planned`/`NeedsExplanation` → `Requested`). Điều kiện mốc (TL-03 §6.2, `DisbursementService.GateAsync`): đợt trước đã `Released`; đã tới `planned_date`; **đợt 1** lô đã chốt đủ vốn + mọi hợp đồng đủ chữ ký (`FundingReadiness`); **đợt 2+** đã thả giống, có bằng chứng `Accepted`/`Watch` kể từ đợt trước, không còn bằng chứng `Flagged`; **đợt 3+** thêm `expected_harvest_date`. Chưa đạt → 422 `tranche.not_eligible` kèm lý do; Staff → 403 `tranche.owner_only`. Audit `disbursement_tranche/request` |

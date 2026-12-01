@@ -34,9 +34,10 @@ public sealed class PayoutSendService(AppDbContext db, IAuditLog audit, TimeProv
 
     public async Task<PaymentInstructionResponse> SendAsync(long instructionId, CancellationToken ct)
     {
-        (long Id, string Type, decimal Amount, string Ref, long BatchId, string BatchCode, long? OwnerUserId, long? OwnerOperatorId, long? InvestorId, long? OrderCustomerId)? notify = null;
+        NotifyInfo? notify = null;
         var response = await db.InTransactionAsync(async () =>
         {
+            notify = null;
             await audit.LockAsync(ct);
             var instruction = await db.PaymentInstructions
                 .Include(i => i.BatchAccount).ThenInclude(a => a.Batch)
@@ -49,13 +50,7 @@ public sealed class PayoutSendService(AppDbContext db, IAuditLog audit, TimeProv
             if (instruction.BatchAccount.Status != "Open")
                 throw new BusinessRuleException("payment.batch_account_unavailable", "Tài khoản chuyên dùng của lô không ở trạng thái mở.");
 
-            var payout = instruction.PayoutAccount;
-            if (payout is null && instruction.InstructionType == "Refund" && instruction.Contribution is { } refunded)
-                payout = await ActivePayoutOfUserAsync(refunded.InvestorId, ct);
-            // Chi trả quyết toán (TH-14): nhà đầu tư thêm tài khoản nhận tiền sau lúc duyệt thì lấy tài khoản đang dùng lúc gửi
-            if (payout is null && instruction is { InstructionType: "Payout", SettlementLineId: { } lineId })
-                payout = await ActivePayoutOfUserAsync(
-                    await db.SettlementLines.Where(l => l.SettlementRecordId == lineId).Select(l => l.InvestorId).SingleAsync(ct), ct);
+            var payout = await ResolvePayoutAsync(instruction, ct);
             if (payout is null && instruction.InstructionType is not ("Refund" or "TaxPayment" or "PlatformFee" or "Commission"))
                 throw new BusinessRuleException("payment.no_payout_account", "Người nhận chưa có tài khoản nhận tiền đang dùng.");
             if (payout is not null)
@@ -81,10 +76,13 @@ public sealed class PayoutSendService(AppDbContext db, IAuditLog audit, TimeProv
             var now = Now();
             var before = new { instruction.Status };
             var result = await gateway.SendPayoutAsync(new PayoutRequest(instruction.BatchAccount.ProviderAccountNo, bank, accountNo, name,
-                instruction.Amount, reference), ct);
+                instruction.Amount, reference, now), ct);
             instruction.SentAt = now;
             instruction.UpdatedAt = now;
-            if (result.Accepted)
+            // Trung gian nhận lệnh nhưng chưa chi (ngân hàng giả lập bên ngoài): lệnh dừng ở Sent, kết quả về sau qua webhook
+            // /api/webhooks/payout-result (ConfirmFromBankAsync). Bản sandbox trong API xác nhận ngay nên đi thẳng Succeeded.
+            var paid = result is { Accepted: true, Pending: false };
+            if (paid)
             {
                 instruction.Status = "Succeeded";
                 instruction.CompletedAt = now;
@@ -96,54 +94,174 @@ public sealed class PayoutSendService(AppDbContext db, IAuditLog audit, TimeProv
                 });
             }
             else
-                instruction.Status = "Failed";
+                instruction.Status = result.Accepted ? "Sent" : "Failed";
             await db.SaveChangesAsync(ct);
-            await audit.WriteAsync("payment_instruction", instruction.PaymentRecordId, "send", before, new
-            {
-                instruction.Status, type = instruction.InstructionType, amount = (long)instruction.Amount, reference,
-                providerTransactionId = result.Accepted ? result.ProviderTransactionId : null, error = result.Error,
-                toOriginalSender = payout is null,
-            }, now, ct);
+            if (result is { Accepted: true, Pending: true })
+                await audit.WriteAsync("payment_instruction", instruction.PaymentRecordId, "send", before, new
+                {
+                    instruction.Status, type = instruction.InstructionType, amount = (long)instruction.Amount, reference,
+                    providerOrderId = result.ProviderTransactionId, awaitingProviderResult = true, toOriginalSender = payout is null,
+                }, now, ct);
+            else
+                await audit.WriteAsync("payment_instruction", instruction.PaymentRecordId, "send", before, new
+                {
+                    instruction.Status, type = instruction.InstructionType, amount = (long)instruction.Amount, reference,
+                    providerTransactionId = result.Accepted ? result.ProviderTransactionId : null, error = result.Error,
+                    toOriginalSender = payout is null,
+                }, now, ct);
 
-            // Hoàn 100% vốn của lô huỷ (TH-07) đã được trung gian xác nhận → khoản góp Refunded
-            if (result.Accepted && instruction is { InstructionType: "Refund", Contribution: { Status: "Confirmed" } contribution }
-                && instruction.BatchAccount.Batch.Status == "Cancelled" && instruction.Amount == contribution.Amount)
+            if (paid)
             {
-                contribution.Status = "Refunded";
-                contribution.RefundedAt = now;
-                contribution.UpdatedAt = now;
-                await db.SaveChangesAsync(ct);
-                await audit.WriteAsync("contribution", contribution.ContributionId, "refund", new { status = "Confirmed" },
-                    new { status = contribution.Status, refundedAt = now, InstructionId = instruction.PaymentRecordId }, now, ct);
-            }
-
-            // Lệnh chi quyết toán cuối cùng đã thành công → bảng quyết toán PaidOut, Lô Closed (BR-209)
-            if (result.Accepted && instruction.InstructionType is "Payout" or "PlatformFee" or "Commission" or "SupplierPayout")
-                await Settlement.SettlementClosing.CloseIfPaidAsync(db, audit, instruction.BatchAccount.BatchId, now, ct);
-
-            if (result.Accepted && instruction.InstructionType is "Disbursement" or "Payout" or "Refund")
-            {
-                long? orderCustomerId = instruction.OrderId is { } oid
-                    ? await db.SalesOrders.AsNoTracking().Where(o => o.OrderId == oid).Select(o => (long?)o.CustomerId).SingleOrDefaultAsync(ct)
-                    : null;
-                notify = (instruction.PaymentRecordId, instruction.InstructionType, instruction.Amount, reference,
-                    instruction.BatchAccount.BatchId, instruction.BatchAccount.Batch.BatchCode, payout?.OwnerUserId, payout?.OwnerOperatorId,
-                    instruction.Contribution?.InvestorId, orderCustomerId);
+                await AfterPaidAsync(instruction, now, ct);
+                notify = await NotifyInfoAsync(instruction, payout, reference, ct);
             }
 
             return await db.PaymentInstructions.AsNoTracking().Where(i => i.PaymentRecordId == instructionId)
                 .Select(PaymentInstructionQueryService.Projection).SingleAsync(ct);
         }, ct);
 
-        if (notify is { } n)
-        {
-            if (emailNotifier is not null)
-                await emailNotifier.NotifyPayoutSucceededAsync(n.Id, n.Type, n.Amount, n.Ref, n.BatchCode,
-                    n.OwnerUserId, n.OwnerOperatorId, n.InvestorId, n.OrderCustomerId, ct);
-            if (workflowEmail is not null && n.Type == "Disbursement")
-                await workflowEmail.NotifyDisbursementToInvestorsAsync(n.BatchId, n.BatchCode, n.Amount, n.Ref, ct);
-        }
+        await NotifyAsync(notify, ct);
         return response;
+    }
+
+    /// <summary>
+    /// Trung gian thanh toán báo kết quả một lệnh chi đã gửi (webhook <c>/api/webhooks/payout-result</c>, dùng với ngân hàng giả lập
+    /// bên ngoài). Chạy trong một transaction có khoá chuỗi audit. Chống trùng theo <c>provider_txn_id</c>: báo lặp lại không ghi gì.
+    /// - Succeeded: lệnh sang Succeeded, ghi đúng một giao dịch chiều Out, rồi làm các việc theo sau như khi sandbox xác nhận ngay
+    ///   (khoản góp Refunded, đóng quyết toán và Lô, email). Ngân hàng là nơi tiền thật sự đi, nên lệnh đang Failed hoặc Created
+    ///   (lần gửi bị đứt giữa chừng) mà ngân hàng báo đã chi thì vẫn ghi nhận.
+    /// - Failed: chỉ áp cho lệnh đang Sent và đúng lần gửi hiện tại (<c>attempt</c> = sent_at); lệnh sang Failed, gửi lại được (BR-208).
+    /// </summary>
+    public async Task<PayoutWebhookResult> ConfirmFromBankAsync(PayoutResultNotification n, CancellationToken ct)
+    {
+        NotifyInfo? notify = null;
+        var outcome = await db.InTransactionAsync(async () =>
+        {
+            notify = null;
+            await audit.LockAsync(ct);
+            var existing = await db.ProviderTransactions.AsNoTracking().Include(t => t.Instruction)
+                .SingleOrDefaultAsync(t => t.ProviderTxnId == n.ProviderTxnId, ct);
+            if (existing is not null)
+                return new PayoutWebhookResult(PayoutWebhookResult.Duplicate, existing.InstructionId, existing.Instruction?.Status, existing.PaymentRecordId);
+
+            var instructionId = InstructionIdOf(n.Reference)
+                                ?? throw new BusinessRuleException("payout.unknown_reference", $"Mã tham chiếu {n.Reference} không phải của lệnh chi nào.");
+            var instruction = await db.PaymentInstructions
+                .Include(i => i.BatchAccount).ThenInclude(a => a.Batch)
+                .Include(i => i.PayoutAccount)
+                .Include(i => i.Contribution)
+                .SingleOrDefaultAsync(i => i.PaymentRecordId == instructionId, ct)
+                ?? throw new BusinessRuleException("payout.unknown_reference", $"Mã tham chiếu {n.Reference} không phải của lệnh chi nào.");
+            if (instruction.BatchAccount.ProviderAccountNo != n.AccountNo || instruction.Amount != n.Amount)
+                throw new BusinessRuleException("payout.mismatch",
+                    $"Kết quả báo về ({n.AccountNo}, {n.Amount:N0} đ) không khớp lệnh chi {n.Reference}.");
+
+            var now = Now();
+            var before = new { instruction.Status };
+            if (n.Status == PayoutResultNotification.Failed)
+            {
+                // Kết quả từ chối của một lần gửi cũ (đã gửi lại rồi) hoặc lệnh không còn chờ: bỏ qua, không đổi gì
+                if (instruction.Status != "Sent" || (n.Attempt is { } attempt && attempt != instruction.SentAt?.ToUnixTimeMilliseconds()))
+                    return new PayoutWebhookResult(PayoutWebhookResult.Ignored, instruction.PaymentRecordId, instruction.Status, null);
+                instruction.Status = "Failed";
+                instruction.UpdatedAt = now;
+                await db.SaveChangesAsync(ct);
+                await audit.WriteAsync("payment_instruction", instruction.PaymentRecordId, "provider_reject", before, new
+                {
+                    instruction.Status, type = instruction.InstructionType, amount = (long)instruction.Amount, reference = n.Reference,
+                    providerOrderId = n.ProviderTxnId, error = n.Error, n.OccurredAt,
+                }, now, ct);
+                return new PayoutWebhookResult(PayoutWebhookResult.Rejected, instruction.PaymentRecordId, instruction.Status, null);
+            }
+
+            if (instruction.Status is not ("Sent" or "Failed" or "Created"))
+                return new PayoutWebhookResult(PayoutWebhookResult.Ignored, instruction.PaymentRecordId, instruction.Status, null);
+            instruction.Status = "Succeeded";
+            instruction.SentAt ??= now;
+            instruction.CompletedAt = now;
+            instruction.UpdatedAt = now;
+            var transaction = new ProviderTransaction
+            {
+                ProviderTxnId = n.ProviderTxnId, BatchAccountId = instruction.BatchAccountId, Direction = "Out",
+                Amount = instruction.Amount, ReferenceCode = n.Reference, InstructionId = instruction.PaymentRecordId,
+                MatchStatus = "Matched", OccurredAt = n.OccurredAt, ReceivedAt = now,
+            };
+            db.ProviderTransactions.Add(transaction);
+            await db.SaveChangesAsync(ct);
+            await audit.WriteAsync("payment_instruction", instruction.PaymentRecordId, "provider_confirm", before, new
+            {
+                instruction.Status, type = instruction.InstructionType, amount = (long)instruction.Amount, reference = n.Reference,
+                providerTransactionId = n.ProviderTxnId, n.OccurredAt,
+            }, now, ct);
+            await AfterPaidAsync(instruction, now, ct);
+            notify = await NotifyInfoAsync(instruction, await ResolvePayoutAsync(instruction, ct), n.Reference, ct);
+            return new PayoutWebhookResult(PayoutWebhookResult.Confirmed, instruction.PaymentRecordId, instruction.Status, transaction.PaymentRecordId);
+        }, ct);
+
+        await NotifyAsync(notify, ct);
+        return outcome;
+    }
+
+    /// <summary>Mã tham chiếu lệnh chi là CHI + số lệnh 8 chữ số (xem SendAsync).</summary>
+    internal static long? InstructionIdOf(string? reference)
+        => reference is { Length: > 3 and <= 22 } && reference.StartsWith("CHI", StringComparison.Ordinal)
+           && reference.AsSpan(3).IndexOfAnyExceptInRange('0', '9') < 0 && long.TryParse(reference.AsSpan(3), out var id) ? id : null;
+
+    /// <summary>Tài khoản nhận tiền của lệnh: tài khoản gắn trên lệnh, nếu không thì tài khoản đang dùng của người nhận lúc gửi.</summary>
+    private async Task<PayoutAccount?> ResolvePayoutAsync(PaymentInstruction instruction, CancellationToken ct)
+    {
+        var payout = instruction.PayoutAccount;
+        if (payout is null && instruction.InstructionType == "Refund" && instruction.Contribution is { } refunded)
+            payout = await ActivePayoutOfUserAsync(refunded.InvestorId, ct);
+        // Chi trả quyết toán (TH-14): nhà đầu tư thêm tài khoản nhận tiền sau lúc duyệt thì lấy tài khoản đang dùng lúc gửi
+        if (payout is null && instruction is { InstructionType: "Payout", SettlementLineId: { } lineId })
+            payout = await ActivePayoutOfUserAsync(
+                await db.SettlementLines.Where(l => l.SettlementRecordId == lineId).Select(l => l.InvestorId).SingleAsync(ct), ct);
+        return payout;
+    }
+
+    /// <summary>Việc theo sau khi trung gian xác nhận đã chi: khoản góp của lô huỷ sang Refunded, đóng quyết toán và Lô.</summary>
+    private async Task AfterPaidAsync(PaymentInstruction instruction, DateTimeOffset now, CancellationToken ct)
+    {
+        // Hoàn 100% vốn của lô huỷ (TH-07) đã được trung gian xác nhận → khoản góp Refunded
+        if (instruction is { InstructionType: "Refund", Contribution: { Status: "Confirmed" } contribution }
+            && instruction.BatchAccount.Batch.Status == "Cancelled" && instruction.Amount == contribution.Amount)
+        {
+            contribution.Status = "Refunded";
+            contribution.RefundedAt = now;
+            contribution.UpdatedAt = now;
+            await db.SaveChangesAsync(ct);
+            await audit.WriteAsync("contribution", contribution.ContributionId, "refund", new { status = "Confirmed" },
+                new { status = contribution.Status, refundedAt = now, InstructionId = instruction.PaymentRecordId }, now, ct);
+        }
+
+        // Lệnh chi quyết toán cuối cùng đã thành công → bảng quyết toán PaidOut, Lô Closed (BR-209)
+        if (instruction.InstructionType is "Payout" or "PlatformFee" or "Commission" or "SupplierPayout")
+            await Settlement.SettlementClosing.CloseIfPaidAsync(db, audit, instruction.BatchAccount.BatchId, now, ct);
+    }
+
+    private sealed record NotifyInfo(long Id, string Type, decimal Amount, string Ref, long BatchId, string BatchCode,
+        long? OwnerUserId, long? OwnerOperatorId, long? InvestorId, long? OrderCustomerId);
+
+    private async Task<NotifyInfo?> NotifyInfoAsync(PaymentInstruction instruction, PayoutAccount? payout, string reference, CancellationToken ct)
+    {
+        if (instruction.InstructionType is not ("Disbursement" or "Payout" or "Refund")) return null;
+        long? orderCustomerId = instruction.OrderId is { } oid
+            ? await db.SalesOrders.AsNoTracking().Where(o => o.OrderId == oid).Select(o => (long?)o.CustomerId).SingleOrDefaultAsync(ct)
+            : null;
+        return new NotifyInfo(instruction.PaymentRecordId, instruction.InstructionType, instruction.Amount, reference,
+            instruction.BatchAccount.BatchId, instruction.BatchAccount.Batch.BatchCode, payout?.OwnerUserId, payout?.OwnerOperatorId,
+            instruction.Contribution?.InvestorId, orderCustomerId);
+    }
+
+    private async Task NotifyAsync(NotifyInfo? notify, CancellationToken ct)
+    {
+        if (notify is not { } n) return;
+        if (emailNotifier is not null)
+            await emailNotifier.NotifyPayoutSucceededAsync(n.Id, n.Type, n.Amount, n.Ref, n.BatchCode,
+                n.OwnerUserId, n.OwnerOperatorId, n.InvestorId, n.OrderCustomerId, ct);
+        if (workflowEmail is not null && n.Type == "Disbursement")
+            await workflowEmail.NotifyDisbursementToInvestorsAsync(n.BatchId, n.BatchCode, n.Amount, n.Ref, ct);
     }
 
     /// <summary>Giao dịch tiền vào chưa khớp được khoản thu, hoặc đến trễ (đã lập lệnh hoàn), để admin đối soát tay.</summary>
