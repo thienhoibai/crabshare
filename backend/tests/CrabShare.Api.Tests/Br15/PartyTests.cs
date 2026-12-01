@@ -214,10 +214,13 @@ public sealed class PartyTests(Br15Fixture f) : IClassFixture<Br15Fixture>
         using var client = f.Client(userId, Roles.Customer);
         var created = await client.PostAsJsonAsync("/api/operators", new
         {
-            legalName = $"HTX Cua Đất Mũi {f.Next()}", taxCode = $"{Random.Shared.Next(100000000, 999999999)}",
-            businessRegNo = "KD-1", farmAddress = "Đất Mũi, Cà Mau",
+            legalName = $"Hộ nuôi Cua Đất Mũi {f.Next()}", taxCode = Random.Shared.NextInt64(100000000000, 999999999999).ToString(),
+            farmAddress = "Đất Mũi, Cà Mau",
         });
         Assert.Equal(HttpStatusCode.Created, created.StatusCode);
+        await using (var db = f.OpenDb())
+            await db.Operators.Where(o => o.OperatorMembers.Any(m => m.UserId == userId))
+                .ExecuteUpdateAsync(s => s.SetProperty(o => o.FarmPhotoUri, "test-image.jpg"));
         Assert.Equal(HttpStatusCode.OK, (await client.PostAsync("/api/operators/me/submit", null)).StatusCode);
 
         await using (var db = f.OpenDb())
@@ -239,7 +242,8 @@ public sealed class PartyTests(Br15Fixture f) : IClassFixture<Br15Fixture>
             var partyId = await db.Operators.Where(o => o.OperatorId == operatorId).Select(o => o.PartyId).SingleAsync();
             var party = await db.Parties.Include(p => p.Roles).SingleAsync(p => p.PartyId == partyId);
             Assert.Equal("Verified", party.VerificationStatus);
-            Assert.Equal("Household", party.PartyType);
+            Assert.Equal("Individual", party.PartyType);
+            Assert.Null(party.RegistrationNo);
             Assert.Contains(party.Roles, r => r.RoleType == "Farmer" && r.Status == "Active");
             Assert.True(await db.PartySites.AnyAsync(s => s.PartyId == partyId && s.SiteType == "Farm"));
         }

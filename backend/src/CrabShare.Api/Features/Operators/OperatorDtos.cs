@@ -10,18 +10,18 @@ public sealed class OperatorProfileRequest
     [Required, MaxLength(14)]
     public string TaxCode { get; set; } = "";
 
-    [Required, MaxLength(30)]
-    public string BusinessRegNo { get; set; } = "";
+    [MaxLength(30)]
+    public string? BusinessRegNo { get; set; }
 
     [Required, MaxLength(300)]
     public string FarmAddress { get; set; } = "";
 }
 
 public sealed record OperatorResponse(long OperatorId, string LegalName, string TaxCode,
-    string BusinessRegNo, string FarmAddress, string Status, DateTimeOffset? SubmittedAt,
+    string? BusinessRegNo, string FarmAddress, string Status, DateTimeOffset? SubmittedAt,
     string MemberRole, bool CanEdit, bool CanSubmit,
     string? SuspensionReason = null, string? AppealReason = null, DateTimeOffset? AppealedAt = null,
-    string? RejectionReason = null);
+    string? RejectionReason = null, bool HasFarmPhoto = false);
 
 public sealed class OperatorListQuery
 {
@@ -40,6 +40,7 @@ public sealed class OperatorDecisionRequest
 {
     [Required]
     public string Reason { get; set; } = "";
+    public bool TaxIdentifierMismatch { get; set; }
 }
 
 public sealed class AddOperatorMemberRequest
@@ -49,10 +50,10 @@ public sealed class AddOperatorMemberRequest
 }
 
 public sealed record AdminOperatorResponse(long OperatorId, string LegalName, string TaxCode,
-    string BusinessRegNo, string FarmAddress, string Status, int ApprovedSlotCapacity,
+    string? BusinessRegNo, string FarmAddress, string Status, int ApprovedSlotCapacity,
     DateTimeOffset? SubmittedAt, DateTimeOffset? ApprovedAt, long? ApprovedBy,
     string? SuspensionReason = null, string? AppealReason = null, DateTimeOffset? AppealedAt = null,
-    string? RejectionReason = null);
+    string? RejectionReason = null, string? PartyType = null, bool HasFarmPhoto = false, long? PartyId = null);
 
 public sealed record OperatorMemberResponse(long UserId, string FullName, string Email,
     string MemberRole, DateTimeOffset JoinedAt);

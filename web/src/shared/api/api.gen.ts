@@ -128,7 +128,7 @@ export interface AdminOperatorResponse {
   operatorId: number
   legalName: string
   taxCode: string
-  businessRegNo: string
+  businessRegNo: string | null
   farmAddress: string
   status: string
   approvedSlotCapacity: number
@@ -139,6 +139,9 @@ export interface AdminOperatorResponse {
   appealReason?: string | null
   appealedAt?: string | null
   rejectionReason?: string | null
+  partyType?: string | null
+  hasFarmPhoto?: boolean
+  partyId?: number | null
 }
 
 export interface AdminSettlementSummary {
@@ -1416,6 +1419,7 @@ export interface OperatorDashboardResponse {
 }
 
 export interface OperatorDecisionRequest {
+  taxIdentifierMismatch?: boolean
   reason: string
 }
 
@@ -1453,7 +1457,7 @@ export interface OperatorMemberResponse {
 export interface OperatorProfileRequest {
   legalName: string
   taxCode: string
-  businessRegNo: string
+  businessRegNo?: string | null
   farmAddress: string
 }
 
@@ -1461,7 +1465,7 @@ export interface OperatorResponse {
   operatorId: number
   legalName: string
   taxCode: string
-  businessRegNo: string
+  businessRegNo: string | null
   farmAddress: string
   status: string
   submittedAt: string | null
@@ -1472,6 +1476,7 @@ export interface OperatorResponse {
   appealReason?: string | null
   appealedAt?: string | null
   rejectionReason?: string | null
+  hasFarmPhoto?: boolean
 }
 
 export interface OrderDeliveriesResponse {

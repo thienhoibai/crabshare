@@ -129,6 +129,9 @@ public sealed class PartyDocumentService(AppDbContext db, ICurrentUser me, Party
             // Giấy tờ là căn cứ của lần xác minh đã xong nên không xoá được nữa.
             if (party.LegalDossierVerified)
                 throw new BusinessRuleException("party.document_locked", "Hồ sơ đã được xác minh nên không xoá giấy tờ được.");
+            if (doc.DocType == "BusinessRegistration" &&
+                await db.Operators.AnyAsync(o => o.PartyId == partyId && o.Status == "Submitted", ct))
+                throw new BusinessRuleException("party.document_locked", "Hồ sơ người nuôi đang chờ duyệt nên không xoá giấy chứng nhận được.");
             doc.RemovedAt = clock.GetUtcNow();
             await db.SaveChangesAsync(ct);
             await audit.WriteAsync("party_document", doc.PartyRecordId, "remove", new { doc.PartyId, doc.DocType }, null, ct);
