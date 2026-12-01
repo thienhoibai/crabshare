@@ -102,7 +102,7 @@ PublicFarmProfiles__Profiles__0__PublishProduction=true
 PublicFarmProfiles__Profiles__0__PublishRatings=true
 ```
 
-Danh sách đầy đủ cho trại mẫu có sẵn và 9 trại trên lấy từ `DemoFarmsSeeder.PublicProfileSettings()`. Khi các trại nằm ở những vùng cách xa nhau (ví dụ Cà Mau và Quảng Ninh), bản đồ có nút chọn vùng và mỗi lần chỉ vẽ một vùng. Trại thật chỉ khai báo khi chủ trại đồng ý công khai tên và vị trí; `OwnerName`, `OwnerPhotoUrl` chỉ điền khi chủ trại đồng ý.
+Danh sách đầy đủ cho trại mẫu có sẵn và 9 trại trên lấy từ `DemoFarmsSeeder.PublicProfileSettings()`. Khi các trại nằm ở những vùng cách xa nhau (ví dụ Cà Mau và Quảng Ninh), bản đồ có nút chọn vùng và mở sẵn ở vùng nhiều trại nhất; người xem kéo bản đồ hoặc bấm nút phóng to, thu nhỏ để xem nơi khác. Trại thật chỉ khai báo khi chủ trại đồng ý công khai tên và vị trí; `OwnerName`, `OwnerPhotoUrl` chỉ điền khi chủ trại đồng ý.
 
 ### Thu tiền qua VNPay sandbox
 
