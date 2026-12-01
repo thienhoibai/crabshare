@@ -2,7 +2,7 @@
 import { useEffect, useState, type FormEvent } from 'react'
 import type { PartySiteResponse, SiteRequest } from '../../shared/api/api.gen'
 import {
-  composeVnAddress, findVnProvince, parseVnAddress, resolveVnCoordinates, useVnProvinces, VnAddressPicker, type VnAddressValue,
+  composeVnAddress, isVnAddressComplete, parseVnAddress, resolveVnCoordinates, useVnProvinces, VnAddressPicker, type VnAddressValue,
 } from '../../shared/party/VnAddressPicker'
 import { Checkbox, Field, Input, OpBtn, OpMore, OpNote, errorMessage, useSend } from '../../shared/ui/console'
 
@@ -37,15 +37,17 @@ export function SiteForm({ site, onDone, onCancel }: {
   const submit = async (event: FormEvent<HTMLFormElement>) => {
     event.preventDefault()
     event.stopPropagation()
-    const matchedProvince = findVnProvince(provinces, address.provinceName)
-    const wardRequired = (!site || touchedAddress) && (matchedProvince?.wards.length ?? 0) > 0
-    if (!name.trim() || !address.provinceName.trim() || !address.streetLine.trim() || (wardRequired && !address.wardName.trim())) {
+    const addressReady = site && !touchedAddress ? !!site.addressLine.trim() : isVnAddressComplete(provinces, address)
+    if (!name.trim() || !addressReady) {
       return setMessage('Nhập tên địa điểm, chọn Tỉnh/Thành phố, Phường/Xã và điền số nhà, tên đường.')
     }
     setMessage('')
     setResolving(true)
     try {
-      const coords = await resolveVnCoordinates(
+      const savedAddress = !touchedAddress ? site : undefined
+      const coords = savedAddress?.latitude != null && savedAddress.longitude != null
+        ? { latitude: savedAddress.latitude, longitude: savedAddress.longitude }
+        : await resolveVnCoordinates(
         provinces,
         address,
         site ? { latitude: site.latitude, longitude: site.longitude, addressLine: site.addressLine, province: site.province } : undefined,
@@ -53,8 +55,8 @@ export function SiteForm({ site, onDone, onCancel }: {
       save.mutate({
         siteType: 'DeliveryAddress',
         name: name.trim(),
-        addressLine: composeVnAddress(address.streetLine, address.wardName),
-        province: (!touchedAddress && site?.province) ? site.province : (address.provinceName.trim() || null),
+        addressLine: savedAddress?.addressLine ?? composeVnAddress(address.streetLine, address.wardName),
+        province: savedAddress ? savedAddress.province : (address.provinceName.trim() || null),
         latitude: coords.latitude,
         longitude: coords.longitude,
         contactName: contactName.trim() || null,

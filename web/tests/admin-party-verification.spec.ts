@@ -1,5 +1,5 @@
 import type { PartyDocumentResponse, PartyDossierResponse, PartyResponse } from '../src/shared/api/api.gen'
-import { expect, file, PNG, signIn, test, TOKEN } from './support/app'
+import { expect, file, paged, PNG, signIn, test, TOKEN } from './support/app'
 import { mockAdmin } from './support/admin'
 
 test('admin chỉ có thể xác minh tổ chức có tài khoản sau khi tổ chức gửi giấy tờ', async ({ page, api }) => {
@@ -55,4 +55,28 @@ test('admin chỉ có thể xác minh tổ chức có tài khoản sau khi tổ 
   await page.getByRole('dialog', { name: 'Xác minh đối tác' }).getByRole('button', { name: 'Xác minh' }).click()
   await expect(verify).toHaveCount(0)
   expect(api.sent('POST', `${endpoint}/verify`)).toHaveLength(1)
+})
+
+test('admin ghi nhận địa chỉ kho bằng danh mục hai cấp', async ({ page, api }) => {
+  mockAdmin(api)
+  api.get('/api/admin/parties', paged([], 20))
+  api.post('/api/admin/parties', { partyId: 23 })
+  await signIn(page, 'PlatformAdmin')
+  await page.goto('/admin/parties')
+  await page.getByRole('button', { name: 'Ghi nhận đối tác' }).click()
+  const dialog = page.getByRole('dialog', { name: 'Ghi nhận đối tác' })
+  await dialog.getByRole('textbox', { name: 'Tên pháp lý' }).fill('Nhà cung cấp cua')
+  await dialog.getByRole('textbox', { name: 'Số điện thoại' }).fill('0909123456')
+  await dialog.getByText('Tuỳ chọn thêm', { exact: true }).click()
+  await dialog.getByText('Khai một địa điểm', { exact: false }).click()
+  await dialog.getByRole('textbox', { name: 'Tên địa điểm' }).fill('Kho Đồng Nai')
+  await dialog.getByRole('combobox', { name: 'Tỉnh / Thành phố', exact: true }).selectOption('Thành phố Đồng Nai')
+  await dialog.getByRole('textbox', { name: 'Số nhà, đường / ấp, khóm' }).fill('12 Quốc lộ 1')
+  const save = dialog.getByRole('button', { name: 'Ghi nhận', exact: true })
+  await expect(save).toBeDisabled()
+  await dialog.getByRole('combobox', { name: 'Phường / Xã / Đặc khu', exact: true }).selectOption('Phường Trảng Bom')
+  await save.click()
+  await expect.poll(() => api.sent('POST', '/api/admin/parties')[0]?.body).toMatchObject({
+    site: { province: 'Thành phố Đồng Nai', addressLine: '12 Quốc lộ 1, Phường Trảng Bom' },
+  })
 })

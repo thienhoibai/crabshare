@@ -10,6 +10,7 @@ import {
   useSend,
 } from '../../shared/ui/console'
 import { refreshSession } from '../auth/authApi'
+import { composeVnAddress, isVnAddressComplete, parseVnAddress, useVnProvinces, VnAddressPicker, type VnAddressValue } from '../../shared/party/VnAddressPicker'
 import { PartyDocuments } from '../../shared/party/PartyDocuments'
 import { AuthImage } from '../../shared/ui/console'
 import FarmSites from './FarmSites'
@@ -21,8 +22,15 @@ function ApplicationForm({ app, party }: { app: OperatorResponse | null; party: 
   const individual = party.partyType === 'Individual'
   const company = party.partyType === 'Company'
   const [f, setF] = useState({
-    legalName: app?.legalName ?? '', taxCode: app?.taxCode ?? '', businessRegNo: app?.businessRegNo ?? '', farmAddress: app?.farmAddress ?? '',
+    legalName: app?.legalName ?? '', taxCode: app?.taxCode ?? '', businessRegNo: app?.businessRegNo ?? '',
   })
+  const provinces = useVnProvinces()
+  const [editedAddress, setEditedAddress] = useState<VnAddressValue | null>(null)
+  const address = editedAddress ?? parseVnAddress(provinces, app?.farmAddress)
+  const farmAddress = editedAddress
+    ? [composeVnAddress(address.streetLine, address.wardName), address.provinceName].filter(Boolean).join(', ')
+    : app?.farmAddress ?? ''
+  const addressReady = editedAddress ? isVnAddressComplete(provinces, address) : !!farmAddress.trim()
   const [confirming, setConfirming] = useState(false)
   const save = useSend<OperatorResponse, OperatorProfileRequest>(app ? 'put' : 'post', app ? '/api/operators/me' : '/api/operators', {
     success: app ? 'Đã lưu hồ sơ.' : 'Đã tạo hồ sơ nháp.',
@@ -33,15 +41,15 @@ function ApplicationForm({ app, party }: { app: OperatorResponse | null; party: 
   const canEdit = !app || app.canEdit
   const upload = useSend<void, { File: File }>('post', '/api/operators/me/farm-photo', { form: true, quietError: true, success: 'Đã lưu ảnh trại.' })
   const registration = individual ? null : f.businessRegNo.trim()
-  const complete = f.legalName.trim() && f.farmAddress.trim() &&
+  const complete = f.legalName.trim() && addressReady && farmAddress.length <= 300 &&
     (company ? /^[0-9]{10}$/ : /^[0-9]{12}$/).test(f.taxCode.trim()) && (individual || registration)
   const dirty = !app || f.legalName !== app.legalName || f.taxCode !== app.taxCode ||
-    registration !== (app.businessRegNo ?? null) || f.farmAddress !== app.farmAddress
+    registration !== (app.businessRegNo ?? null) || farmAddress !== app.farmAddress
   const onSave = (e: FormEvent) => {
     e.preventDefault()
-    if (canEdit && complete) save.mutate({ legalName: f.legalName.trim(), taxCode: f.taxCode.trim(), businessRegNo: registration, farmAddress: f.farmAddress.trim() })
+    if (canEdit && complete) save.mutate({ legalName: f.legalName.trim(), taxCode: f.taxCode.trim(), businessRegNo: registration, farmAddress: farmAddress.trim() })
   }
-  const set = (key: keyof OperatorProfileRequest) => (e: { target: { value: string } }) => setF((old) => ({ ...old, [key]: e.target.value }))
+  const set = (key: keyof typeof f) => (e: { target: { value: string } }) => setF((old) => ({ ...old, [key]: e.target.value }))
   // Hồ sơ nháp đã lưu đủ thì nút chính là gửi duyệt; còn lại nút chính là lưu.
   const readyToSubmit = !!app?.canSubmit && !!app.hasFarmPhoto && !upload.isPending && !dirty && !!complete
 
@@ -64,10 +72,13 @@ function ApplicationForm({ app, party }: { app: OperatorResponse | null; party: 
           {!individual && <Field label="Số đăng ký kinh doanh" required>
             <Input value={f.businessRegNo} maxLength={30} disabled={!canEdit} onChange={set('businessRegNo')} />
           </Field>}
-          <Field label="Địa chỉ trại" required>
-            <Input value={f.farmAddress} maxLength={300} disabled={!canEdit} onChange={set('farmAddress')} />
-          </Field>
         </div>
+        {canEdit ? (
+          <VnAddressPicker value={address} onChange={setEditedAddress} provinces={provinces} streetLabel="Địa chỉ trại" />
+        ) : (
+          <Field label="Địa chỉ trại"><Input value={farmAddress} readOnly /></Field>
+        )}
+        {farmAddress.length > 300 && <OpNote tone="danger">Địa chỉ trại tối đa 300 ký tự.</OpNote>}
         {save.isError && <OpNote tone="danger">{errorMessage(save.error)}</OpNote>}
         {app && (
           <Field label="Ảnh dàn nuôi và hộp có số" hint="Chụp rõ dàn nuôi và số trên hộp. JPG, PNG hoặc WebP, tối đa 5 MB.">
