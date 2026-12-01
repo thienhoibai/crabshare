@@ -33,8 +33,17 @@ $bankUrl = "https://$BankApp.azurewebsites.net"
 $apiUrl = "https://$ApiApp.azurewebsites.net"
 
 function Invoke-Az {
-    $output = & az @args
-    if ($LASTEXITCODE -ne 0) { throw "Lệnh az $($args[0]) $($args[1]) $($args[2]) lỗi (mã $LASTEXITCODE)." }
+    # az ghi cảnh báo ra stderr. Khi stderr bị chuyển hướng, Windows PowerShell 5.1 coi mỗi dòng là một lỗi và dừng script
+    # nếu đang ở chế độ Stop, dù lệnh thành công. Vì vậy tạm hạ chế độ lỗi, gom stderr vào file và chỉ xét mã thoát.
+    $stderr = Join-Path ([IO.Path]::GetTempPath()) "crabshare-mock-bank-az-$PID.err"
+    $previous = $ErrorActionPreference
+    $ErrorActionPreference = 'Continue'
+    try { $output = & az @args 2> $stderr }
+    finally { $ErrorActionPreference = $previous }
+    if ($LASTEXITCODE -ne 0) {
+        $detail = if (Test-Path $stderr) { (Get-Content $stderr -Raw) } else { '' }
+        throw "Lệnh az $($args[0]) $($args[1]) $($args[2]) lỗi (mã $LASTEXITCODE). $detail"
+    }
     return $output
 }
 
@@ -102,7 +111,22 @@ Invoke-Az webapp config appsettings set -g $ResourceGroup -n $BankApp --output n
     Bank__DataFile=/home/data/bank.json
 
 # ---------- 3. Deploy ----------
-Invoke-Az webapp deploy -g $ResourceGroup -n $BankApp --src-path $zip --type zip --async true --output none
+# --track-status false: mặc định az ngồi theo dõi "Starting the site..." và có lúc treo hơn 10 phút dù gói đã lên xong.
+# Script tự chờ lần deploy mới báo hoàn tất rồi mới kiểm tra /health.
+$before = @(Invoke-Az webapp log deployment list -g $ResourceGroup -n $BankApp --query '[].id' -o tsv)
+Invoke-Az webapp deploy -g $ResourceGroup -n $BankApp --src-path $zip --type zip --async true --track-status false --output none
+$deployed = $false
+for ($i = 0; $i -lt 60 -and -not $deployed; $i++) {
+    Start-Sleep -Seconds 5
+    foreach ($line in @(Invoke-Az webapp log deployment list -g $ResourceGroup -n $BankApp --query '[].[id,complete,status]' -o tsv)) {
+        $id, $complete, $status = "$line" -split "`t"
+        if ($id -and ($before -notcontains $id) -and $complete -eq 'True') {
+            if ($status -ne '4') { throw "Lần deploy $id kết thúc với trạng thái $status (4 là thành công)." }
+            $deployed = $true
+        }
+    }
+}
+if (-not $deployed) { throw 'Chưa thấy lần deploy mới hoàn tất sau 5 phút.' }
 Wait-Http "$bankUrl/health" @(200) 'Ngân hàng giả'
 Wait-Http "$bankUrl/api/bank/state" @(401) 'Trang ngân hàng đòi mã vận hành'
 Write-Host "Ngân hàng giả đã chạy: $bankUrl"
