@@ -21,6 +21,7 @@
 
   <ItemGroup>
     <ProjectReference Include="..\..\src\CrabShare.Api\CrabShare.Api.csproj" />
+    <ProjectReference Include="..\..\tools\CrabShare.MockBank\CrabShare.MockBank.csproj" />
   </ItemGroup>
 
   <ItemGroup>

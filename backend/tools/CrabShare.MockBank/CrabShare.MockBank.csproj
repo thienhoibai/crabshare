@@ -1,0 +1,21 @@
+<Project Sdk="Microsoft.NET.Sdk.Web">
+
+  <PropertyGroup>
+    <TargetFramework>net10.0</TargetFramework>
+    <Nullable>enable</Nullable>
+    <ImplicitUsings>enable</ImplicitUsings>
+    <RootNamespace>CrabShare.MockBank</RootNamespace>
+    <AssemblyName>CrabShare.MockBank</AssemblyName>
+  </PropertyGroup>
+
+  <ItemGroup>
+    <InternalsVisibleTo Include="CrabShare.MockBank.Tests" />
+  </ItemGroup>
+
+  <ItemGroup>
+    <!-- Không chép file cấu hình sang thư mục build: project test tham chiếu cả API lẫn ngân hàng giả, hai file appsettings.json
+         cùng tên sẽ đè nhau. "dotnet run" đọc file ngay trong thư mục project; bản publish vẫn có đủ file. -->
+    <Content Update="appsettings*.json" CopyToOutputDirectory="Never" />
+  </ItemGroup>
+
+</Project>

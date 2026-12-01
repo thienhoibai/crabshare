@@ -13,7 +13,7 @@ import { Cell } from '../quality/shared'
 import SettlementActions from './SettlementActions'
 import SettlementFeedback from './SettlementFeedback'
 import { InvestorLines, SettlementSheet } from './SettlementSheet'
-import { SETTLEMENT_INSTRUCTION_TYPES, isLocked, operatorPayout } from './financeModel'
+import { BANK_POLL_MS, SETTLEMENT_INSTRUCTION_TYPES, awaitingBank, isLocked, operatorPayout } from './financeModel'
 
 type Tab = 'sheet' | 'investors' | 'feedback' | 'instructions'
 
@@ -46,7 +46,9 @@ function facts(s: SettlementResponse): Fact[] {
 
 /** Các lệnh chi mà việc duyệt bảng đã lập cho Lô này. */
 function SettlementInstructions({ s }: { s: SettlementResponse }) {
-  const instructions = useGet<PaymentInstructionResponse[]>('/api/admin/payment-instructions', { BatchCode: s.batchCode })
+  const instructions = useGet<PaymentInstructionResponse[]>('/api/admin/payment-instructions', { BatchCode: s.batchCode }, {
+    refetchInterval: (query) => (query.state.data?.some((i) => awaitingBank(i.status)) ? BANK_POLL_MS : false),
+  })
   return (
     <OpPanel action={<a className="op-link" href={`/admin/finance?batch=${encodeURIComponent(s.batchCode)}`}>Gửi lại từng lệnh</a>}>
       <QueryView query={instructions}>
@@ -71,7 +73,10 @@ function SettlementInstructions({ s }: { s: SettlementResponse }) {
 export default function SettlementDetailPage() {
   const { id = '' } = useParams()
   const valid = /^\d+$/.test(id)
-  const settlement = useGet<SettlementResponse>(valid ? `/api/admin/settlements/${id}` : null)
+  // Bảng đã duyệt và đang chi: tự tải lại để thấy Lô đóng ngay khi ngân hàng báo chi xong lệnh cuối.
+  const settlement = useGet<SettlementResponse>(valid ? `/api/admin/settlements/${id}` : null, undefined, {
+    refetchInterval: (query) => (query.state.data?.status === 'Approved' ? BANK_POLL_MS : false),
+  })
   const [picked, setPicked] = useState<Tab>('sheet')
 
   if (!valid) {

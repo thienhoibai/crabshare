@@ -8,7 +8,7 @@ import {
   formatDate, formatDateTime, formatVnd, label, useGet, useSend,
 } from '../../../shared/ui/console'
 import { Cell, isPast } from '../quality/shared'
-import { canSend, sum, type DisbursementTranche } from './financeModel'
+import { BANK_POLL_MS, awaitingBank, canSend, sum, type DisbursementTranche } from './financeModel'
 
 type Tab = 'pending' | 'Released' | 'Blocked' | 'Planned' | 'Stopped'
 type Action = 'release' | 'need-explanation' | 'block'
@@ -66,7 +66,9 @@ export default function TranchesPage() {
   const [tab, setTab] = useState<Tab>('pending')
   const [target, setTarget] = useState<{ tranche: DisbursementTranche; action: Action } | null>(null)
   // Không gửi status thì máy chủ trả các mốc đang chờ xử lý: đã xin giải ngân và cần giải trình.
-  const tranches = useGet<DisbursementTranche[]>('/api/admin/tranches', { status: tab === 'pending' ? undefined : tab })
+  const tranches = useGet<DisbursementTranche[]>('/api/admin/tranches', { status: tab === 'pending' ? undefined : tab }, {
+    refetchInterval: (query) => (query.state.data?.some((t) => awaitingBank(t.instructionStatus)) ? BANK_POLL_MS : false),
+  })
 
   return (
     <>
