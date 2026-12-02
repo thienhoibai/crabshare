@@ -196,6 +196,33 @@
   color: #575249;
 }
 
+.op-party-summary {
+  display: grid;
+  gap: 8px;
+}
+
+.op-reg__uploaded {
+  display: grid;
+  gap: 8px;
+  justify-items: start;
+}
+
+.op-reg__uploaded img {
+  max-width: 100%;
+  max-height: 260px;
+  border-radius: 14px;
+  border: 1px solid rgba(21, 19, 15, 0.14);
+  object-fit: cover;
+}
+
+.op-reg__file-preview {
+  display: grid;
+  justify-items: center;
+  gap: 6px;
+  padding: 16px;
+  text-align: center;
+}
+
 /* Nút không bị mờ mất chữ */
 .op-reg .op-formfoot {
   display: flex;
