@@ -15,7 +15,7 @@ import {
 } from '../../shared/ui/console'
 import { refreshSession } from '../auth/authApi'
 import {
-  composeVnAddress, findVnProvince, parseVnAddress, useVnProvinces, VnAddressPicker, type VnAddressValue,
+  composeVnAddress, findVnProvince, parseVnAddress, useVnProvinces, vnWardLabel, VnAddressPicker, type VnAddressValue,
 } from '../../shared/party/VnAddressPicker'
 import { PartyDocumentFile } from '../../shared/party/PartyDocuments'
 import PrimaryFarmLocation from './PrimaryFarmLocation'
@@ -285,7 +285,7 @@ function ApplicationForm({ app, party }: { app: OperatorResponse | null; party: 
       if (!matchedProvince) {
         next.province = 'Vui lòng chọn Tỉnh / Thành phố.'
       } else if (!matchedProvince.wards.includes(address.wardName)) {
-        next.ward = 'Vui lòng chọn Phường / Xã / Đặc khu.'
+        next.ward = `Vui lòng chọn ${vnWardLabel(matchedProvince)}.`
       }
       if (!address.streetLine.trim()) {
         next.street = 'Vui lòng nhập địa chỉ cơ sở nuôi chính.'
@@ -530,6 +530,7 @@ function ApplicationForm({ app, party }: { app: OperatorResponse | null; party: 
             }}
             provinces={provinces}
             streetLabel="Địa chỉ cơ sở nuôi chính (Cơ sở 1)"
+            streetHint="Chỉ nhập số nhà và tên đường, hoặc tên ấp, khóm nếu cơ sở không có số nhà và tên đường."
             streetPlaceholder="Ví dụ: Số 12 đường Hùng Vương hoặc Ấp Kinh Tắc"
             errors={{ province: errors.province, ward: errors.ward, street: errors.street }}
             ids={{ province: FIELD_IDS.province, ward: FIELD_IDS.ward, street: FIELD_IDS.street }}
