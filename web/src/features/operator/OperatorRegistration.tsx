@@ -77,32 +77,6 @@ function useObjectUrls(files: File[]) {
   return urls
 }
 
-function PreparationGuide() {
-  return (
-    <details className="op-prep">
-      <summary className="op-prep__title">Bạn cần chuẩn bị</summary>
-      <ul className="op-prep__grid">
-        <li className="op-prep__item">
-          <b>CCCD / Mã số thuế</b>
-          <span>12 chữ số CCCD (cá nhân, chủ hộ) hoặc MST 10 số kèm số &amp; giấy ĐKKD (hộ kinh doanh / doanh nghiệp).</span>
-        </li>
-        <li className="op-prep__item">
-          <b>Địa chỉ &amp; vị trí cơ sở nuôi</b>
-          <span>Tỉnh/Thành phố, Phường/Xã, địa chỉ chi tiết và ghim vị trí cơ sở nuôi chính (Cơ sở 1) trên bản đồ.</span>
-        </li>
-        <li className="op-prep__item">
-          <b>Ảnh cơ sở vật chất (1–5 ảnh)</b>
-          <span>Chụp rõ dàn nuôi và số trên hộp nuôi tại cơ sở (JPG, PNG hoặc WebP, tối đa 5 MB/ảnh).</span>
-        </li>
-        <li className="op-prep__item">
-          <b>Thời gian duyệt</b>
-          <span>Quản trị viên xét duyệt hồ sơ trong vòng 1–2 ngày làm việc.</span>
-        </li>
-      </ul>
-    </details>
-  )
-}
-
 function PartySummaryStrip({
   party,
   showPartyCode,
@@ -448,7 +422,6 @@ function ApplicationForm({ app, party }: { app: OperatorResponse | null; party: 
 
   return (
     <>
-      {canEdit && <PreparationGuide />}
       <form
         className="op-form"
         onSubmit={handleSubmit}
