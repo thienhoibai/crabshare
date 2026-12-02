@@ -30,17 +30,26 @@ public sealed class GoodsReceiptRequest
 public sealed class IncomingInspectionRequest
 {
     [Required, StringLength(60)] public string Species { get; set; } = "Scylla paramamosain";
-    [Required, RegularExpression("^(Male|Female)$")] public string Sex { get; set; } = "";
-    [Required, RegularExpression("^(Immature|Mature|Unknown)$")] public string Maturity { get; set; } = "";
+    [RegularExpression("^(Male|Female|Unknown)$")] public string? Sex { get; set; }
+    [RegularExpression("^(Immature|Mature|Unknown)$")] public string? Maturity { get; set; }
     public bool SpeciesOk { get; set; }
     public bool Alive { get; set; }
     public bool Healthy { get; set; }
     public bool TwoClaws { get; set; }
     public bool FoodSafe { get; set; }
     /// <summary>Khối lượng nhận, cân bằng cân điện tử (gram).</summary>
-    [Range(typeof(decimal), "1", "5000")] public decimal WeightG { get; set; }
+    [Range(typeof(decimal), "1", "5000")] public decimal? WeightG { get; set; }
+    [StringLength(2048)] public string? WeightReadingToken { get; set; }
+    [StringLength(64)] public string? AssessmentSessionNo { get; set; }
+    [RegularExpression("^(Approve|Regrade|Reject)$")] public string? AssessmentDecision { get; set; }
+    [RegularExpression("^(SPECIAL|G1|BELOW)$")] public string? ManualGrade { get; set; }
+    [RegularExpression("^(None|Low|High)$")] public string? RoeAssessment { get; set; }
+    [StringLength(300)] public string? AssessmentReason { get; set; }
     [StringLength(300)] public string? Note { get; set; }
 }
+
+public sealed record IncomingWeightResponse(decimal WeightG, string? StationCode, DateTimeOffset CapturedAt,
+    bool IsDemo, int CrabNumber, string WeightReadingToken);
 
 public sealed record ProcurementOrderResponse(string PoNo, string BatchCode, long SupplierPartyId, string SupplierName, DateOnly OrderedOn,
     string AgreedSpec, int Quantity, long UnitPrice, string Status, int ReceivedCount);

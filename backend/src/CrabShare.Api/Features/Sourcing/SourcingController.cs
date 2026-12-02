@@ -38,6 +38,11 @@ public sealed class SourcingController(SourcingService sourcing) : ControllerBas
     public async Task<ActionResult<IReadOnlyList<InspectionResponse>>> Inspections(string receiptNo, CancellationToken ct)
         => Ok(await sourcing.InspectionsAsync(receiptNo, ct));
 
+    [HttpPost("api/goods-receipts/{receiptNo}/capture-weight"), Authorize(Policy = Policies.Qc)]
+    [EndpointSummary("Lấy số cân ổn định của con cua đang kiểm đầu vào")]
+    public async Task<ActionResult<IncomingWeightResponse>> CaptureWeight(string receiptNo, CancellationToken ct)
+        => Ok(await sourcing.CaptureWeightAsync(receiptNo, ct));
+
     [HttpPost("api/goods-receipts/{receiptNo}/inspections"), Authorize(Policy = Policies.Qc)]
     [EndpointSummary("Nhân viên kiểm phẩm kiểm từng con; con đạt được gắn mã cua nội bộ (BR-100, BR-101)")]
     public async Task<ActionResult<InspectionResponse>> Inspect(string receiptNo, IncomingInspectionRequest req, CancellationToken ct)

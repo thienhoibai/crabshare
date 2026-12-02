@@ -1179,8 +1179,8 @@ export type IFormFile = File
 
 export interface IncomingInspectionRequest {
   species: string
-  sex: string
-  maturity: string
+  sex?: string | null
+  maturity?: string | null
   speciesOk?: boolean
   alive?: boolean
   healthy?: boolean

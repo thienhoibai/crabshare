@@ -12,6 +12,7 @@ public partial class AppDbContext
     public DbSet<DeviceCalibration> DeviceCalibrations => Set<DeviceCalibration>();
     public DbSet<DeviceCommand> DeviceCommands => Set<DeviceCommand>();
     public DbSet<MeasurementSession> MeasurementSessions => Set<MeasurementSession>();
+    public DbSet<IncomingGradeAiAssessment> IncomingGradeAiAssessments => Set<IncomingGradeAiAssessment>();
 
     private static void ConfigureDevices(ModelBuilder model)
     {
