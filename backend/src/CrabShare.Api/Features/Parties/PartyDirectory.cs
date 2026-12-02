@@ -132,12 +132,24 @@ public sealed class PartyDirectory(AppDbContext db, TimeProvider clock)
                 party.RejectReason = null;
                 party.VerifiedAt = now;
                 await SetRoleAsync(partyId, PartnerRoleTypes.Farmer, "Active", ct);
-                if (!await db.PartySites.AnyAsync(s => s.PartyId == partyId && s.SiteType == "Farm" && s.Status == "Active", ct))
+                var existingFarmSite = await db.PartySites
+                    .FirstOrDefaultAsync(s => s.PartyId == partyId && s.SiteType == "Farm" && s.Status == "Active", ct);
+                if (existingFarmSite is null)
+                {
                     db.PartySites.Add(new PartySite
                     {
                         PartyId = partyId, SiteCode = "TRAI-01", SiteType = "Farm", Name = farm.LegalName, AddressLine = farm.FarmAddress,
+                        Latitude = farm.FarmLatitude, Longitude = farm.FarmLongitude,
                         IsDefault = true, Status = "Active", CreatedAt = now, UpdatedAt = now,
                     });
+                }
+                else if (existingFarmSite.Latitude is null && existingFarmSite.Longitude is null &&
+                         farm.FarmLatitude.HasValue && farm.FarmLongitude.HasValue)
+                {
+                    existingFarmSite.Latitude = farm.FarmLatitude;
+                    existingFarmSite.Longitude = farm.FarmLongitude;
+                    existingFarmSite.UpdatedAt = now;
+                }
                 break;
             case "reject":
                 party.VerificationStatus = "Rejected";

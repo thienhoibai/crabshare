@@ -124,6 +124,11 @@ export interface AdminKycResponse {
   canApproveException: boolean
 }
 
+export interface OperatorFarmPhotoResponse {
+  photoId: number
+  createdAt: string
+}
+
 export interface AdminOperatorResponse {
   operatorId: number
   legalName: string
@@ -142,6 +147,9 @@ export interface AdminOperatorResponse {
   partyType?: string | null
   hasFarmPhoto?: boolean
   partyId?: number | null
+  farmLatitude?: number | null
+  farmLongitude?: number | null
+  farmPhotos?: OperatorFarmPhotoResponse[]
 }
 
 export interface AdminSettlementSummary {
@@ -1459,6 +1467,8 @@ export interface OperatorProfileRequest {
   taxCode: string
   businessRegNo?: string | null
   farmAddress: string
+  farmLatitude?: number | null
+  farmLongitude?: number | null
 }
 
 export interface OperatorResponse {
@@ -1477,6 +1487,9 @@ export interface OperatorResponse {
   appealedAt?: string | null
   rejectionReason?: string | null
   hasFarmPhoto?: boolean
+  farmLatitude?: number | null
+  farmLongitude?: number | null
+  farmPhotos?: OperatorFarmPhotoResponse[]
 }
 
 export interface OrderDeliveriesResponse {
@@ -2113,7 +2126,7 @@ export interface RegisterRequest {
   email: string
   password: string
   fullName: string
-  phone?: string | null
+  phone: string
   role?: SelfRegisterRole
   partyType?: string
   legalName?: string | null

@@ -29,7 +29,7 @@ public class PaymentWebhookDatabaseTests(FundingDatabaseFixture fixture) : IClas
     {
         var client = fixture.Factory.CreateClient();
         var register = await client.PostAsJsonAsync("/api/auth/register", new
-        { email = $"inv-{Guid.NewGuid():N}@test.local", password = "Test-password-123", fullName = "Nhà đầu tư webhook", role = "Investor" });
+        { email = $"inv-{Guid.NewGuid():N}@test.local", password = "Test-password-123", fullName = "Nhà đầu tư webhook", phone = $"09{Random.Shared.NextInt64(10000000, 99999999)}", role = "Investor" });
         register.EnsureSuccessStatusCode();
         var auth = (await register.Content.ReadFromJsonAsync<AuthResponse>())!;
         client.DefaultRequestHeaders.Authorization = new AuthenticationHeaderValue("Bearer", auth.AccessToken);

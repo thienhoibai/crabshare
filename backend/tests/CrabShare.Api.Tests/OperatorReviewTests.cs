@@ -24,7 +24,7 @@ public class OperatorReviewTests(OperatorDatabaseFixture fixture) : IClassFixtur
         var client = fixture.Factory.CreateClient();
         const string password = "Test-password-123";
         var response = await client.PostAsJsonAsync("/api/auth/register", new
-        { email = $"{Guid.NewGuid():N}@test.local", password, fullName = "VI02 test", role = "Customer" });
+        { email = $"{Guid.NewGuid():N}@test.local", password, fullName = "VI02 test", phone = $"09{Random.Shared.NextInt64(10000000, 99999999)}", role = "Customer" });
         response.EnsureSuccessStatusCode();
         var auth = (await response.Content.ReadFromJsonAsync<AuthResponse>())!;
         if (role is not null)
@@ -43,7 +43,7 @@ public class OperatorReviewTests(OperatorDatabaseFixture fixture) : IClassFixtur
     private async Task<long> OperatorAsync(HttpClient owner, bool submit = true)
     {
         var response = await owner.PostAsJsonAsync("/api/operators", new
-        { legalName = "Hộ nuôi VI02", taxCode = Random.Shared.NextInt64(100000000000, 999999999999).ToString(), farmAddress = "Cà Mau" });
+        { legalName = "Hộ nuôi VI02", taxCode = Random.Shared.NextInt64(100000000000, 999999999999).ToString(), farmAddress = "Cà Mau", farmLatitude = 8.758123m, farmLongitude = 104.996456m });
         response.EnsureSuccessStatusCode();
         var id = (await response.Content.ReadFromJsonAsync<JsonElement>()).GetProperty("operatorId").GetInt64();
         if (submit)

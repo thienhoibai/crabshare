@@ -34,13 +34,30 @@ public sealed class OperatorsController(OperatorService operators) : ControllerB
     [RequestSizeLimit(6 * 1024 * 1024)]
     public async Task<IActionResult> UploadFarmPhoto(IFormFile file, CancellationToken ct)
     {
-        await operators.SaveFarmPhotoAsync(file, ct);
+        await operators.AddFarmPhotoAsync(file, ct);
         return NoContent();
     }
 
     [HttpGet("me/farm-photo")]
     public async Task<IActionResult> FarmPhoto(CancellationToken ct)
-        => File(await operators.OpenMyFarmPhotoAsync(ct), "application/octet-stream");
+        => File(await operators.OpenMyFarmPhotoAsync(null, ct), "application/octet-stream");
+
+    [HttpPost("me/farm-photos")]
+    [Consumes("multipart/form-data")]
+    [RequestSizeLimit(6 * 1024 * 1024)]
+    public async Task<ActionResult<OperatorFarmPhotoResponse>> AddFarmPhoto(IFormFile file, CancellationToken ct)
+        => Ok(await operators.AddFarmPhotoAsync(file, ct));
+
+    [HttpGet("me/farm-photos/{photoId:long}")]
+    public async Task<IActionResult> FarmPhotoById(long photoId, CancellationToken ct)
+        => File(await operators.OpenMyFarmPhotoAsync(photoId, ct), "application/octet-stream");
+
+    [HttpDelete("me/farm-photos/{photoId:long}")]
+    public async Task<IActionResult> DeleteFarmPhoto(long photoId, CancellationToken ct)
+    {
+        await operators.DeleteFarmPhotoAsync(photoId, ct);
+        return NoContent();
+    }
 
     [HttpPost("me/appeal")]
     [EndpointSummary("Gửi kháng nghị khi hộ nuôi bị tạm dừng")]

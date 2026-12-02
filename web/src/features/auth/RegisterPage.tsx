@@ -42,8 +42,13 @@ export default function RegisterPage() {
   const [message, setMessage] = useState('')
   const [attempted, setAttempted] = useState(false)
 
+  const trimmedPhone = phone.trim()
+  const phoneDigits = trimmedPhone.replace(/\D/g, '')
+  const phoneValid = /^[\d\s+().-]{9,15}$/.test(trimmedPhone) && phoneDigits.length >= 9 && phoneDigits.length <= 15
+
   const errors = {
     fullName: fullName.trim() ? '' : 'Nhập họ và tên của bạn.',
+    phone: !trimmedPhone ? 'Nhập số điện thoại liên hệ.' : phoneValid ? '' : 'Nhập số điện thoại hợp lệ (9–15 chữ số).',
     email: /^[^\s@]+@[^\s@]+$/.test(email.trim()) ? '' : 'Nhập địa chỉ email hợp lệ.',
     password: password.length >= 8 ? '' : 'Mật khẩu cần ít nhất 8 ký tự.',
     terms: terms ? '' : 'Bạn cần đồng ý điều khoản sử dụng.',
@@ -62,7 +67,7 @@ export default function RegisterPage() {
   const emailInput = fieldDetails('email')
   const passwordInput = fieldDetails('password', 'Từ 8 ký tự')
   const termsError = attempted ? errors.terms : ''
-  const phoneError = phone.trim() === rejectedPhone ? PHONE_TAKEN : ''
+  const phoneError = trimmedPhone === rejectedPhone ? PHONE_TAKEN : (attempted ? errors.phone : '')
 
   const submit = (event: FormEvent<HTMLFormElement>) => {
     event.preventDefault()
@@ -83,7 +88,7 @@ export default function RegisterPage() {
         email: email.trim(),
         password,
         fullName: fullName.trim(),
-        phone: submittedPhone || undefined,
+        phone: submittedPhone,
         role: apiRole,
         partyType: 'Individual',
       },
@@ -127,8 +132,8 @@ export default function RegisterPage() {
           <Field {...nameInput.field} label="Họ và tên" required>
             <Input {...nameInput.input} autoComplete="name" required value={fullName} onChange={(e) => setFullName(e.target.value)} />
           </Field>
-          <Field label="Số điện thoại (không bắt buộc)" htmlFor="register-phone" error={phoneError} descriptionId="register-phone-error">
-            <Input id="register-phone" name="phone" type="tel" autoComplete="tel" value={phone}
+          <Field label="Số điện thoại" required htmlFor="register-phone" error={phoneError} descriptionId="register-phone-error">
+            <Input id="register-phone" name="phone" type="tel" autoComplete="tel" required maxLength={15} value={phone}
               aria-invalid={phoneError ? true : undefined} aria-describedby={phoneError ? 'register-phone-error' : undefined}
               onChange={(e) => { setPhone(e.target.value); setRejectedPhone(null) }} />
           </Field>

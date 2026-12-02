@@ -15,13 +15,23 @@ public sealed class OperatorProfileRequest
 
     [Required, MaxLength(300)]
     public string FarmAddress { get; set; } = "";
+
+    [Range(-90, 90)]
+    public decimal? FarmLatitude { get; set; }
+
+    [Range(-180, 180)]
+    public decimal? FarmLongitude { get; set; }
 }
+
+public sealed record OperatorFarmPhotoResponse(long PhotoId, DateTimeOffset CreatedAt);
 
 public sealed record OperatorResponse(long OperatorId, string LegalName, string TaxCode,
     string? BusinessRegNo, string FarmAddress, string Status, DateTimeOffset? SubmittedAt,
     string MemberRole, bool CanEdit, bool CanSubmit,
     string? SuspensionReason = null, string? AppealReason = null, DateTimeOffset? AppealedAt = null,
-    string? RejectionReason = null, bool HasFarmPhoto = false);
+    string? RejectionReason = null, bool HasFarmPhoto = false,
+    decimal? FarmLatitude = null, decimal? FarmLongitude = null,
+    IReadOnlyList<OperatorFarmPhotoResponse>? FarmPhotos = null);
 
 public sealed class OperatorListQuery
 {
@@ -53,7 +63,9 @@ public sealed record AdminOperatorResponse(long OperatorId, string LegalName, st
     string? BusinessRegNo, string FarmAddress, string Status, int ApprovedSlotCapacity,
     DateTimeOffset? SubmittedAt, DateTimeOffset? ApprovedAt, long? ApprovedBy,
     string? SuspensionReason = null, string? AppealReason = null, DateTimeOffset? AppealedAt = null,
-    string? RejectionReason = null, string? PartyType = null, bool HasFarmPhoto = false, long? PartyId = null);
+    string? RejectionReason = null, string? PartyType = null, bool HasFarmPhoto = false, long? PartyId = null,
+    decimal? FarmLatitude = null, decimal? FarmLongitude = null,
+    IReadOnlyList<OperatorFarmPhotoResponse>? FarmPhotos = null);
 
 public sealed record OperatorMemberResponse(long UserId, string FullName, string Email,
     string MemberRole, DateTimeOffset JoinedAt);

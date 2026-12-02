@@ -22,7 +22,7 @@ public class FundingCloseDatabaseTests(FundingDatabaseFixture fixture) : IClassF
     {
         var client = fixture.Factory.CreateClient();
         var email = $"th07-{Guid.NewGuid():N}@test.local";
-        (await client.PostAsJsonAsync("/api/auth/register", new { email, password = "Test-password-123", fullName = "Nhà đầu tư TH-07", role }))
+        (await client.PostAsJsonAsync("/api/auth/register", new { email, password = "Test-password-123", fullName = "Nhà đầu tư TH-07", phone = $"09{Random.Shared.NextInt64(10000000, 99999999)}", role }))
             .EnsureSuccessStatusCode();
         await using (var db = fixture.OpenDb())
         {

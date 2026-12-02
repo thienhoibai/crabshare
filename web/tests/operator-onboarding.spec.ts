@@ -131,7 +131,9 @@ test('loại hình đối tác, CCCD, combobox tìm kiếm và validate lỗi t�
 
   await expect(page.getByText('Thông tin khác', { exact: true })).toHaveCount(0)
   await expect(page.getByRole('button', { name: 'Lưu hồ sơ đối tác' })).toHaveCount(0)
-  await expect(page.getByLabel('Ảnh dàn nuôi và hộp có số')).toBeVisible()
+  await expect(page.getByLabel(/^Ảnh dàn nuôi và hộp có số/)).toBeVisible()
+  await expect(page.getByText('Chưa xác minh')).toHaveCount(0)
+  await expect(page.getByText(party.partyCode)).toHaveCount(0)
 })
 
 test('đăng ký hộ nuôi: tạo nháp tự làm mới phiên, gửi xét duyệt và bổ sung tọa độ trại chính sau duyệt', async ({ page, api }) => {
@@ -143,8 +145,14 @@ test('đăng ký hộ nuôi: tạo nháp tự làm mới phiên, gửi xét duy�
   api.put('/api/me/party', (call) => ({ ...party, ...(call.body as Record<string, unknown>) }))
   api.get('/api/me/sites', () => sites)
   api.get('/api/me/related-parties', [])
-  api.post('/api/operators', () => {
-    app = draftApp
+  api.post('/api/operators', (call) => {
+    const body = call.body as Partial<OperatorResponse>
+    app = { ...draftApp, ...body }
+    return app
+  })
+  api.put('/api/operators/me', (call) => {
+    const body = call.body as Partial<OperatorResponse>
+    app = { ...(app ?? draftApp), ...body }
     return app
   })
   api.post('/api/auth/refresh', () => ({
@@ -153,13 +161,15 @@ test('đăng ký hộ nuôi: tạo nháp tự làm mới phiên, gửi xét duy�
     user: userOf('OperatorMember', { email: 'customer@test.local', operatorId: 21 }),
   }))
   api.post('/api/operators/me/submit', () => {
-    app = { ...draftApp, hasFarmPhoto: true, status: 'Submitted', submittedAt: '2026-11-28T06:00:00Z', canEdit: false, canSubmit: false }
+    app = { ...(app ?? draftApp), hasFarmPhoto: true, status: 'Submitted', submittedAt: '2026-11-28T06:00:00Z', canEdit: false, canSubmit: false }
     return app
   })
-  api.post('/api/operators/me/farm-photo', () => {
-    app = { ...draftApp, hasFarmPhoto: true }
-    return reply(204, null)
+  api.post('/api/operators/me/farm-photos', () => {
+    const photos = [...(app?.farmPhotos ?? []), { photoId: (app?.farmPhotos?.length ?? 0) + 1, createdAt: '2026-12-02T09:00:00Z' }]
+    app = { ...(app ?? draftApp), hasFarmPhoto: true, farmPhotos: photos }
+    return photos[photos.length - 1]
   })
+  api.get(/^\/api\/operators\/me\/farm-photos\/\d+$/, () => reply(404, {}))
   api.get('/api/operators/me/farm-photo', () => reply(404, {}))
   api.put('/api/me/sites/91', (call) => {
     const body = call.body as SiteRequest
@@ -215,19 +225,29 @@ test('đăng ký hộ nuôi: tạo nháp tự làm mới phiên, gửi xét duy�
   await expect.poll(() => page.evaluate(() => JSON.parse(localStorage.getItem('crabshare-auth')!).state.token)).toBe('refreshed-operator-token')
   await expect(page.getByText('Đăng xuất rồi đăng nhập lại để mở cổng người nuôi.')).toHaveCount(0)
 
+  await page.route('https://tile.openstreetmap.org/**', (route) => route.fulfill({ status: 204 }))
   await page.getByRole('button', { name: 'Gửi hồ sơ xét duyệt' }).click()
-  await expect(page.getByText('Vui lòng tải ảnh dàn nuôi và hộp có số trước khi gửi xét duyệt.')).toBeVisible()
-  await page.getByLabel('Ảnh dàn nuôi và hộp có số').setInputFiles({
-    name: 'farm.png', mimeType: 'image/png', buffer: Buffer.from([137, 80, 78, 71]),
-  })
+  await expect(page.getByText('Vui lòng xác nhận ghim vị trí cơ sở nuôi trên bản đồ trước khi gửi xét duyệt.')).toBeVisible()
+  await expect(page.getByText('Vui lòng tải ít nhất 1 ảnh dàn nuôi và hộp có số trước khi gửi xét duyệt.')).toBeVisible()
+
+  await page.getByLabel('Bản đồ vị trí trại').click({ position: { x: 80, y: 100 } })
+  await page.getByRole('button', { name: 'Ghim tại tâm bản đồ' }).click()
+  await expect(page.getByText('Đã xác nhận ghim vị trí cơ sở nuôi.')).toBeVisible()
+
+  await page.getByLabel(/^Ảnh dàn nuôi và hộp có số/).setInputFiles([
+    { name: 'farm-1.png', mimeType: 'image/png', buffer: Buffer.from([137, 80, 78, 71]) },
+    { name: 'farm-2.png', mimeType: 'image/png', buffer: Buffer.from([137, 80, 78, 71]) },
+  ])
   await page.getByRole('button', { name: 'Gửi hồ sơ xét duyệt' }).click()
   const submitDialog = page.getByRole('dialog', { name: 'Gửi hồ sơ xét duyệt' })
   await submitDialog.getByRole('button', { name: 'Gửi', exact: true }).click()
   await expect(submitDialog).toHaveCount(0)
+  expect(api.sent('POST', '/api/operators/me/farm-photos')).toHaveLength(2)
   expect(api.sent('POST', '/api/operators/me/submit')).toHaveLength(1)
   await expect(page.getByText('Hồ sơ đã gửi và đang chờ Admin xét duyệt.')).toBeVisible()
+  await expect(page.getByText(party.partyCode)).toBeVisible()
 
-  await expect(page.getByText('Nếu có thêm cơ sở nuôi khác, bạn có thể thêm sau và gửi ảnh xác minh cho từng cơ sở.')).toBeVisible()
+  await expect(page.getByText(/Nếu có thêm cơ sở nuôi khác, bạn có thể thêm sau/)).toBeVisible()
   await expect(page.getByRole('button', { name: 'Thêm', exact: true })).toHaveCount(0)
   await expect(page.getByText(/chưa tạo được Lô/)).toHaveCount(0)
   expect(api.sent('POST', '/api/me/sites')).toHaveLength(0)

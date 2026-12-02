@@ -36,7 +36,7 @@ public class ContractDatabaseTests(FundingDatabaseFixture fixture) : IClassFixtu
     private async Task<string> RegisterAsync(string role, string fullName)
     {
         var email = $"th08-{Guid.NewGuid():N}@test.local";
-        (await fixture.Factory.CreateClient().PostAsJsonAsync("/api/auth/register", new { email, password = Password, fullName, role }))
+        (await fixture.Factory.CreateClient().PostAsJsonAsync("/api/auth/register", new { email, password = Password, fullName, phone = $"09{Random.Shared.NextInt64(10000000, 99999999)}", role }))
             .EnsureSuccessStatusCode();
         return email;
     }

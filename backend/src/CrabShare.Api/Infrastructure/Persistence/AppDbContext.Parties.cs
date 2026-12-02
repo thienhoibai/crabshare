@@ -12,6 +12,7 @@ public partial class AppDbContext
     public DbSet<BatchParticipant> BatchParticipants => Set<BatchParticipant>();
     public DbSet<PlatformParameter> PlatformParameters => Set<PlatformParameter>();
     public DbSet<PartyDocument> PartyDocuments => Set<PartyDocument>();
+    public DbSet<OperatorFarmPhoto> OperatorFarmPhotos => Set<OperatorFarmPhoto>();
 
     private static void ConfigureParties(ModelBuilder model)
     {
@@ -33,11 +34,12 @@ public partial class AppDbContext
         userRecord.HasDiscriminator<string>("record_type")
             .HasValue<AppUserRole>("Role").HasValue<CustomerAddress>("Address").HasValue<KycCheck>("KycCheck")
             .HasValue<KycHandoff>("KycHandoff").HasValue<PayoutAccount>("PayoutAccount");
-        // party_record gộp giấy tờ, vai trò, cơ sở và người liên quan của đối tác (V044).
+        // party_record gộp giấy tờ, ảnh cơ sở nuôi (V060), vai trò, cơ sở và người liên quan của đối tác (V044).
         var partyRecord = model.Entity<PartyRecord>();
         partyRecord.Property<string>("record_type").HasMaxLength(30).IsUnicode(false);
         partyRecord.HasDiscriminator<string>("record_type")
-            .HasValue<PartyDocument>("Document").HasValue<PartnerRole>("Role").HasValue<PartySite>("Site").HasValue<RelatedParty>("RelatedParty");
+            .HasValue<PartyDocument>("Document").HasValue<OperatorFarmPhoto>("FarmPhoto")
+            .HasValue<PartnerRole>("Role").HasValue<PartySite>("Site").HasValue<RelatedParty>("RelatedParty");
         model.Entity<Party>().HasMany(p => p.Roles).WithOne(r => r.Party).HasForeignKey(r => r.PartyId);
         model.Entity<Party>().HasMany(p => p.Sites).WithOne().HasForeignKey(s => s.PartyId);
         // Bảng có trigger chặn sửa/xoá: EF không được dùng OUTPUT khi chèn.
