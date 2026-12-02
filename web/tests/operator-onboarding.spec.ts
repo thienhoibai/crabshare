@@ -116,13 +116,16 @@ test('loại hình đối tác, CCCD, combobox tìm kiếm và validate lỗi t�
   await page.getByLabel('Địa chỉ cơ sở nuôi chính (Cơ sở 1)').fill('Ấp Kinh Tắc')
   await page.getByRole('button', { name: 'Lưu nháp' }).click()
 
-  await expect.poll(() => api.sent('PUT', '/api/me/party')[0]?.body).toMatchObject({ partyType: 'Company' })
+  await expect.poll(() => api.sent('PUT', '/api/me/party')[0]?.body).toMatchObject({
+    legalName: 'Trại cua',
+    partyType: 'Company',
+    registrationNo: '61A8009991',
+  })
   await expect.poll(() => api.sent('POST', '/api/operators')[0]?.body).toMatchObject({ taxCode: '2008889991', businessRegNo: '61A8009991' })
 
-  await page.getByText('Hồ sơ đối tác', { exact: true }).click()
-  const partyTypeReadonly = page.getByLabel('Loại đối tác')
-  await expect(partyTypeReadonly).toHaveAttribute('readonly', '')
-  await expect(partyTypeReadonly).toHaveValue('Doanh nghiệp')
+  await expect(page.getByText('Thông tin khác', { exact: true })).toHaveCount(0)
+  await expect(page.getByRole('button', { name: 'Lưu hồ sơ đối tác' })).toHaveCount(0)
+  await expect(page.getByLabel('Ảnh dàn nuôi và hộp có số')).toBeVisible()
 })
 
 test('đăng ký hộ nuôi: tạo nháp tự làm mới phiên, gửi xét duyệt và bổ sung tọa độ trại chính sau duyệt', async ({ page, api }) => {
@@ -131,6 +134,7 @@ test('đăng ký hộ nuôi: tạo nháp tự làm mới phiên, gửi xét duy�
 
   api.get('/api/operators/me', () => app ?? reply(404, { status: 404, detail: 'Chưa có hồ sơ hộ nuôi.' }))
   api.get('/api/me/party', party)
+  api.put('/api/me/party', (call) => ({ ...party, ...(call.body as Record<string, unknown>) }))
   api.get('/api/me/sites', () => sites)
   api.get('/api/me/related-parties', [])
   api.post('/api/operators', () => {
