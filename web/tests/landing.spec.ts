@@ -42,7 +42,7 @@ function mockLanding(api: Api, rows: PublicBatch[] = defaultRows) {
 }
 test.beforeEach(async ({ api }) => { mockLanding(api) })
 
-test('bố cục mới lấy danh sách công khai, giữ hai CTA và không gọi API ghi', async ({ page, api }) => {
+test('bố cục mới lấy danh sách công khai, giữ hai CTA và không gọi API ghi', { tag: '@smoke' }, async ({ page, api }) => {
   await page.goto('/')
   await expect(page.getByRole('heading', { level: 1 })).toHaveText('Góp vốn nuôi cua hộp. Thấy từng hộp, rõ từng đồng.')
   await expect(page.locator('#gop-von')).toContainText(first.title)

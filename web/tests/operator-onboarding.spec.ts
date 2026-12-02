@@ -136,7 +136,7 @@ test('loại hình đối tác, CCCD, combobox tìm kiếm và validate lỗi t�
   await expect(page.getByText(party.partyCode)).toHaveCount(0)
 })
 
-test('đăng ký hộ nuôi: tạo nháp tự làm mới phiên, gửi xét duyệt và bổ sung tọa độ trại chính sau duyệt', async ({ page, api }) => {
+test('đăng ký hộ nuôi: tạo nháp tự làm mới phiên, gửi xét duyệt và bổ sung tọa độ trại chính sau duyệt', { tag: '@smoke' }, async ({ page, api }) => {
   let app: OperatorResponse | null = null
   let sites: PartySiteResponse[] = []
 

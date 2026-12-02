@@ -2,7 +2,7 @@ import type { PartyDocumentResponse, PartyDossierResponse, PartyResponse } from 
 import { expect, file, paged, PNG, signIn, test, TOKEN } from './support/app'
 import { mockAdmin } from './support/admin'
 
-test('admin chỉ có thể xác minh tổ chức có tài khoản sau khi tổ chức gửi giấy tờ', async ({ page, api }) => {
+test('admin chỉ có thể xác minh tổ chức có tài khoản sau khi tổ chức gửi giấy tờ', { tag: '@smoke' }, async ({ page, api }) => {
   mockAdmin(api)
   await signIn(page, 'PlatformAdmin')
   const party: PartyResponse = {

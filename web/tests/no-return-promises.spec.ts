@@ -52,7 +52,7 @@ const AREAS: {
   },
 ]
 
-test('bộ soát chữ nhận ra đúng các cụm bị cấm', async ({ page }) => {
+test('bộ soát chữ nhận ra đúng các cụm bị cấm', { tag: '@smoke' }, async ({ page }) => {
   await page.setContent('<p>Lợi suất 12%/năm, ROI cao, lợi nhuận kỳ vọng 30 triệu (BR-219).</p><p>HEROIC trời ơi</p>')
   const found = await forbiddenWords(page)
   expect(found.map((f) => f.split(' trong ')[0])).toEqual(['ROI', 'Lợi suất', 'lợi nhuận kỳ vọng', 'BR-219'])

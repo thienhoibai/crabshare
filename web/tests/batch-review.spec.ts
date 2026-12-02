@@ -172,7 +172,7 @@ test.describe('trang xét duyệt một Lô', () => {
     expect(api.writes()).toEqual([])
   })
 
-  test('duyệt Lô P: gửi giờ mở và hạn gọi vốn, xong thì Lô sang gọi vốn và chi phí bị khoá', async ({ page, api }) => {
+  test('duyệt Lô P: gửi giờ mở và hạn gọi vốn, xong thì Lô sang gọi vốn và chi phí bị khoá', { tag: '@smoke' }, async ({ page, api }) => {
     const batch = serveBatch(api, pendingDetail)
     const hold = gate()
     api.post(`${detailApi}/approve`, async ({ body }) => {
@@ -267,7 +267,7 @@ test.describe('trang xét duyệt một Lô', () => {
     await expect(page.getByRole('tab', { name: 'Hợp đồng' })).toHaveCount(0)
   })
 
-  test('Lô thiếu điều kiện thì không duyệt được và nêu đúng điều kiện còn thiếu', async ({ page, api }) => {
+  test('Lô thiếu điều kiện thì không duyệt được và nêu đúng điều kiện còn thiếu', { tag: '@smoke' }, async ({ page, api }) => {
     serveBatch(api, { ...pendingDetail, operatorStatus: 'Submitted', batch: { ...pendingBatch, costPlan: null, offers: [], offtakeBuyer: null } })
     await page.goto(`/admin/batches/${code}`)
     await expect(page.getByText('Chưa duyệt được, còn thiếu: hộ nuôi chưa được duyệt, kế hoạch chi phí, chào giá, bên cam kết thu mua.')).toBeVisible()

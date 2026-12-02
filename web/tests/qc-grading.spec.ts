@@ -296,7 +296,7 @@ test('con cần thước kẹp: chưa duyệt được; nhập dài mai thì đ�
 
 /* ---------- duyệt, giữ lại, loại bỏ ---------- */
 
-test('duyệt đúng hạng đề xuất sau kiểm cảm quan: gửi hạng cuối, con rời hàng chờ sang Đã xử lý', async ({ page, api }) => {
+test('duyệt đúng hạng đề xuất sau kiểm cảm quan: gửi hạng cuối, con rời hàng chờ sang Đã xử lý', { tag: '@smoke' }, async ({ page, api }) => {
   const queue = liveDecisions(api)
   api.post(act(draft, 'approve'), () => queue.replace({ ...approvedFrom(draft), specCode: 'FAT-XL-SPECIAL', sensoryNote: 'Mai cứng, yếm chắc' }))
   await page.goto(PAGE)
