@@ -563,12 +563,14 @@ test('bản đồ trại kéo được, có nút phóng to thu nhỏ; kéo sang 
   await page.mouse.click(whole.x + whole.width / 2, whole.y + whole.height - 40)
   await expect(section.getByRole('group', { name: /^Thông tin/ })).toHaveCount(0)
 
-  // Kéo nền bản đồ: ghim đi theo đúng quãng đã kéo.
-  const before = (await pin.boundingBox())!
+  // Kéo nền bản đồ: ghim đi theo đúng quãng đã kéo. Đo điểm neo của ghim (left, top), không đo khung bao,
+  // vì ghim vừa được bấm còn đang thu nhỏ lại nên khung bao chưa đứng yên.
+  const anchor = () => pin.evaluate((el: HTMLElement) => ({ x: parseFloat(el.style.left), y: parseFloat(el.style.top) }))
+  const before = await anchor()
   await drag((await map.boundingBox())!.height - 40, 90, -50)
-  const after = (await pin.boundingBox())!
-  expect(Math.abs(after.x - before.x - 90)).toBeLessThanOrEqual(2)
-  expect(Math.abs(after.y - before.y + 50)).toBeLessThanOrEqual(2)
+  const after = await anchor()
+  expect(Math.abs(after.x - before.x - 90)).toBeLessThanOrEqual(1.5)
+  expect(Math.abs(after.y - before.y + 50)).toBeLessThanOrEqual(1.5)
   await expect(reset).toBeVisible()
 
   // Thu nhỏ hết cỡ rồi kéo bản đồ xuống để xem phía bắc: ghim của cả hai miền cùng hiện, nút vùng và danh sách chuyển sang Miền Bắc.
