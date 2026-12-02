@@ -72,7 +72,8 @@ export default function OperatorAlerts() {
                   <span className="rd-muted">{a.message}</span>
                   <small className={needsReply(a) && isLate(a) ? 'op-danger' : 'rd-muted'}>
                     <a className="op-link" href={`/operator/batches/${encodeURIComponent(a.batchCode)}`}>{a.batchCode}</a>
-                    {' · '}{needsReply(a) ? `hạn phản hồi ${formatDateTime(a.ackDeadline)}` : formatDateTime(a.raisedAt)}
+                    {` · phát lúc ${formatDateTime(a.raisedAt)}`}
+                    {needsReply(a) && ` · hạn phản hồi ${formatDateTime(a.ackDeadline)}`}
                   </small>
                   {a.responseNote && <span>Đã xử lý: {a.responseNote}</span>}
                   {a.resolutionNote && <span>Admin: {a.resolutionNote}</span>}

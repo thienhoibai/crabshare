@@ -15,25 +15,27 @@
 }
 .o2 {
   display: grid;
-  grid-template-columns: 250px minmax(0, 1fr);
+  grid-template-columns: 272px minmax(0, 1fr);
   min-height: 100vh;
 }
 @media (max-width: 900px) { .o2 { grid-template-columns: minmax(0, 1fr); } }
 
 /* ---------- menu trái ---------- */
-.o2-side { position: sticky; top: 0; height: 100vh; display: flex; flex-direction: column; gap: 22px; padding: 26px 18px 20px; border-right: 1px solid var(--line); background: var(--surface); overflow-y: auto; scrollbar-width: thin; }
+.o2-side { position: sticky; top: 0; height: 100vh; display: flex; flex-direction: column; gap: 22px; padding: 26px 18px 20px; border-right: 1px solid var(--line); background: var(--surface); overflow-x: hidden; overflow-y: auto; scrollbar-width: thin; }
 @media (max-width: 900px) { .o2-side { display: none; } }
 .o2-farm { display: grid; gap: 2px; padding: 14px 16px; border-radius: 18px; background: var(--dark); color: var(--on-dark); }
 .o2-farm small { font-size: 11px; letter-spacing: 0.12em; text-transform: uppercase; color: rgba(243, 239, 231, 0.55); }
 .o2-farm b { font-size: 15px; font-weight: 600; }
 .o2-farm span { font-size: 12px; color: rgba(243, 239, 231, 0.65); }
-.o2-nav { display: grid; gap: 2px; }
+.o2-nav { display: grid; grid-template-columns: minmax(0, 1fr); gap: 2px; }
 .o2-nav__label { margin: 12px 14px 6px; font-size: 11px; font-weight: 600; letter-spacing: 0.12em; text-transform: uppercase; color: var(--faint); }
 .o2-nav > div:first-child .o2-nav__label { margin-top: 0; }
-.o2-nav a { display: flex; align-items: center; gap: 12px; padding: 11px 14px; border-radius: 14px; font-size: 15px; color: var(--muted); white-space: nowrap; transition: background-color 0.2s, color 0.2s; }
+.o2-nav a { display: flex; align-items: center; gap: 12px; min-width: 0; max-width: 100%; padding: 11px 14px; border-radius: 14px; font-size: 15px; color: var(--muted); white-space: nowrap; transition: background-color 0.2s, color 0.2s; }
+.o2-nav a svg { flex: none; }
+.o2-nav__text { min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .o2-nav a:hover { color: var(--fg); background: var(--input); }
 .o2-nav a.is-on { background: var(--fg); color: var(--bg); }
-.o2-count { margin-left: auto; min-width: 22px; height: 22px; padding: 0 7px; border-radius: 999px; display: grid; place-items: center; font-size: 12px; font-weight: 700; background: var(--grad); color: var(--on-accent); }
+.o2-count { flex: none; margin-left: auto; min-width: 22px; height: 22px; padding: 0 7px; border-radius: 999px; display: grid; place-items: center; font-size: 12px; font-weight: 700; background: var(--grad); color: var(--on-accent); }
 .o2-side__foot { margin-top: auto; display: grid; gap: 12px; }
 .o2-me { display: flex; align-items: center; gap: 10px; }
 .o2-me > span:last-child { display: grid; min-width: 0; }

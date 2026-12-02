@@ -2,7 +2,7 @@
    Dùng làm layout route: { element: <ConsoleLayout area="operator" />, children: [...] }. Trang con chỉ trả về nội dung. */
 import { useEffect, useState, type ReactNode } from 'react'
 import { Outlet, useLocation } from 'react-router'
-import { ArrowLeftRight, Bell, LogOut, Menu, X } from 'lucide-react'
+import { ArrowLeftRight, LogOut, Menu, X } from 'lucide-react'
 import { useGet } from '../../api/hooks'
 import { useAuthStore } from '../../auth/authStore'
 import { Logo, Shell } from '../kit/kit'
@@ -26,7 +26,13 @@ function activeHref(items: NavItem[], path: string): string | null {
   return best
 }
 
-function NavLinks({ area, active, roles, onPick }: { area: Area; active: string | null; roles: readonly string[]; onPick?: () => void }) {
+function NavLinks({ area, active, roles, badges, onPick }: {
+  area: Area
+  active: string | null
+  roles: readonly string[]
+  badges?: Record<string, number>
+  onPick?: () => void
+}) {
   return (
     <nav className="o2-nav" aria-label={`Menu ${AREAS[area].title}`}>
       {AREAS[area].groups.map((group) => {
@@ -38,7 +44,8 @@ function NavLinks({ area, active, roles, onPick }: { area: Area; active: string 
             {items.map(({ href, icon: Icon, label }) => (
               <a key={href} href={href} className={active === href ? 'is-on' : ''} aria-current={active === href ? 'page' : undefined} onClick={onPick}>
                 <Icon size={18} />
-                {label}
+                <span className="o2-nav__text" title={label}>{label}</span>
+                {badges?.[href] ? <span className="o2-count">{badges[href] > 99 ? '99+' : badges[href]}</span> : null}
               </a>
             ))}
           </div>
@@ -46,6 +53,25 @@ function NavLinks({ area, active, roles, onPick }: { area: Area; active: string 
       })}
     </nav>
   )
+}
+
+/** Đếm số cảnh báo đang mở cho chuông và menu của cổng Người nuôi / Quản trị. */
+function useBellCount(area: Area, roles: readonly string[]): number {
+  const me = useGet<{ status?: string | null }>(area === 'operator' ? '/api/operators/me' : null, undefined, { retry: false })
+  const canOperate = area === 'operator' && (me.data?.status === 'Approved' || me.data?.status === 'Suspended')
+  const operatorAlerts = useGet<{ status: string }[]>(canOperate ? '/api/operators/me/alerts' : null, undefined, { refetchInterval: 30_000, retry: false })
+
+  const isAdmin = area === 'admin' && roles.includes('PlatformAdmin')
+  const escalated = useGet<{ totalCount: number }>(isAdmin ? '/api/admin/alerts?Status=Escalated' : null, { PageSize: 1 }, { refetchInterval: 30_000, retry: false })
+  const open = useGet<{ totalCount: number }>(isAdmin ? '/api/admin/alerts?Status=Open' : null, { PageSize: 1 }, { refetchInterval: 30_000, retry: false })
+
+  if (area === 'operator') {
+    return (operatorAlerts.data ?? []).filter((a) => a.status === 'Open' || a.status === 'Escalated').length
+  }
+  if (isAdmin) {
+    return (escalated.data?.totalCount ?? 0) + (open.data?.totalCount ?? 0)
+  }
+  return 0
 }
 
 /** Tên hộ nuôi ở thẻ đầu menu của cổng người nuôi. */
@@ -83,10 +109,9 @@ export default function ConsoleLayout({ area, children }: { area: Area; children
   const others = areasFor(roles).filter((a) => a !== area)
   const signOut = () => { logout(); window.location.href = '/' }
 
-  const bell = config.bell ? (
-    <a href={config.bell} className="rd-iconbtn o2-bell" aria-label="Cảnh báo và thông báo"
-      aria-current={location.pathname === config.bell ? 'page' : undefined}><Bell size={18} aria-hidden="true" /></a>
-  ) : null
+  const bellCount = useBellCount(area, roles)
+  const badges = config.bell && bellCount > 0 ? { [config.bell]: bellCount } : undefined
+
   const avatar = customer ? (
     <a className="rd-avatar o2-account-link" href={CUSTOMER_PROFILE} aria-label="Hồ sơ người dùng" title="Hồ sơ người dùng"
       aria-current={location.pathname === CUSTOMER_PROFILE ? 'page' : undefined}>{initials(name)}</a>
@@ -121,7 +146,7 @@ export default function ConsoleLayout({ area, children }: { area: Area; children
         <aside className="o2-side">
           <Logo href={config.home} />
           {!customer && card}
-          <NavLinks area={area} active={active} roles={roles} />
+          <NavLinks area={area} active={active} roles={roles} badges={badges} />
           <div className="o2-side__foot">
             {switcher}
             {!customer && identity}
@@ -131,14 +156,13 @@ export default function ConsoleLayout({ area, children }: { area: Area; children
 
         <header className="o2-mhead">
           <Logo href={config.home} />
-          <div className="o2-top__right">{bell}{customer && avatar}</div>
+          {customer && <div className="o2-top__right">{avatar}</div>}
         </header>
 
         <main className="o2-main">
           <div className="o2-top">
             <p className="o2-top__where">{config.title} · <b>{new Date().toLocaleDateString('vi-VN', { weekday: 'long', day: '2-digit', month: '2-digit' })}</b></p>
             <div className="o2-top__right">
-              {bell}
               {avatar}
             </div>
           </div>
@@ -160,7 +184,7 @@ export default function ConsoleLayout({ area, children }: { area: Area; children
                 {customer ? <b>Menu khách hàng</b> : identity}
                 <button type="button" className="rd-iconbtn" onClick={() => setMenuOpen(false)} aria-label="Đóng"><X size={18} /></button>
               </div>
-              <NavLinks area={area} active={active} roles={roles} onPick={() => setMenuOpen(false)} />
+              <NavLinks area={area} active={active} roles={roles} badges={badges} onPick={() => setMenuOpen(false)} />
               {switcher}
               <button type="button" className="o2-out" onClick={signOut}><LogOut size={16} /> Đăng xuất</button>
             </div>
