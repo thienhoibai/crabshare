@@ -106,7 +106,7 @@ export default function ProfileSetup() {
         <div className="setup-header-inner">
           <Logo />
           <h1>Hoàn thiện hồ sơ</h1>
-          <AccountMenu />
+          <AccountMenu tone="light" />
         </div>
       </header>
       <main className="profile-setup">
