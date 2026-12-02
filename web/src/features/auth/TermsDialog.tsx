@@ -2,7 +2,7 @@ import { useEffect, useRef } from 'react'
 import { TermsBody, TERMS_UPDATED } from '../public/TermsPage'
 
 /** Cửa sổ nổi đọc điều khoản. */
-export default function TermsDialog({ open, onClose, onRead }: { open: boolean; onClose: () => void; onRead: () => void }) {
+export default function TermsDialog({ open, onClose, onRead }: { open: boolean; onClose: () => void; onRead?: () => void }) {
   const ref = useRef<HTMLDialogElement>(null)
 
   useEffect(() => {
@@ -23,7 +23,9 @@ export default function TermsDialog({ open, onClose, onRead }: { open: boolean; 
       </div>
       <footer className="terms-dialog__foot">
         <button type="button" className="terms-dialog__btn" onClick={onClose}>Đóng</button>
-        <button type="button" className="terms-dialog__btn terms-dialog__btn--primary" onClick={onRead}>Tôi đã đọc xong</button>
+        {onRead && (
+          <button type="button" className="terms-dialog__btn terms-dialog__btn--primary" onClick={onRead}>Tôi đã đọc xong</button>
+        )}
       </footer>
     </dialog>
   )
