@@ -55,6 +55,8 @@ Dạng `<type>(<scope>): <mô tả ngắn bằng tiếng Anh>`, mỗi commit m�
 
 ## Một ngày làm việc
 
+Tùy chọn của chủ workspace từ 2026-12-01 dành cho các task CrabShare sau này. Sau khi triển khai, agent chạy kiểm tra nhanh liên quan đến thay đổi, tạo commit, đẩy nhánh và mở PR vào `develop` để CI chạy bộ kiểm thử đầy đủ. Theo dõi kết quả CI và xử lý lỗi do thay đổi. Yêu cầu cụ thể của từng task được ưu tiên.
+
 ```bash
 git checkout develop
 git pull
