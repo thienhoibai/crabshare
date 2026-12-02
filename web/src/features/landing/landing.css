@@ -90,6 +90,8 @@
 /* ---------- chân trang ---------- */
 .ld-foot { padding-block: 36px 28px; background: var(--forest-950); color: rgb(246 242 233 / 70%); font-size: 14px; }
 .ld-foot__row { display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: 16px 32px; padding-bottom: 24px; border-bottom: 1px solid rgb(246 242 233 / 12%); }
+/* Không có dòng liên hệ bên dưới thì bỏ đường kẻ, kẻo còn một vạch trơ trọi cuối trang. */
+.ld-foot__row:last-child { padding-bottom: 0; border-bottom: 0; }
 .ld-foot .ld-logo { color: var(--paper); }
 .ld-foot nav { display: flex; flex-wrap: wrap; gap: 6px 24px; }
 .ld-foot nav a { padding-block: 6px; transition: color 180ms; }
