@@ -264,7 +264,7 @@ internal static class Br15DemoSeeder
             pBatch.BatchCode, tBatch.BatchCode, StationCode, StationKey, RailCameraCode, RailCameraKey, WaterSensorCode, WaterSensorKey);
     }
 
-    private static Batch NewBatch(string code, string title, DemoLifecycleSeeder.People p, long executorParty, long offtakeParty, long? ruleSet, DateTimeOffset now) => new()
+    internal static Batch NewBatch(string code, string title, DemoLifecycleSeeder.People p, long executorParty, long offtakeParty, long? ruleSet, DateTimeOffset now) => new()
     {
         BatchCode = code, OperatorId = p.Farm.OperatorId, CrabType = "FatteningMudCrab", Title = title, ExpectedOutputKg = 100, CycleDays = 35, RestockCutoffDays = 15,
         MinContribution = 1_000_000, FrozenStockCapMonths = 4, OfftakePreorderCapPct = 60, OfftakeDepositPct = 15, CreatedAt = now.AddDays(-45), UpdatedAt = now,
@@ -275,7 +275,7 @@ internal static class Br15DemoSeeder
     };
 
     /// <summary>Kế hoạch chi phí đã khoá: tổng chia đúng cho sản lượng kế hoạch; lô P có ba mốc giải ngân mặc định (BR-145).</summary>
-    private static async Task CostPlanAsync(AppDbContext db, Batch b, DateTimeOffset now, bool withMilestones)
+    internal static async Task CostPlanAsync(AppDbContext db, Batch b, DateTimeOffset now, bool withMilestones)
     {
         var perCrab = b.StandardCostPerCrab!.Value;
         var seed = 250_000m;
@@ -310,7 +310,7 @@ internal static class Br15DemoSeeder
             .ExecuteUpdateAsync(s => s.SetProperty(v => v.Status, "Locked").SetProperty(v => v.LockedAt, now.AddDays(-41)).SetProperty(v => v.ApprovedAt, now.AddDays(-41)));
     }
 
-    private static void AddOffers(AppDbContext db, Batch b, IReadOnlyDictionary<string, long> specs, DateTimeOffset now)
+    internal static void AddOffers(AppDbContext db, Batch b, IReadOnlyDictionary<string, long> specs, DateTimeOffset now)
     {
         foreach (var (code, price, grams, qty) in new[]
                  {

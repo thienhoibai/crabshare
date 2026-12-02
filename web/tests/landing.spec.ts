@@ -508,3 +508,93 @@ test('điện thoại không tràn ngang và các ảnh hiện có đều tải 
     }
   }
 })
+
+test('trại ở hai miền cách xa nhau: bản đồ có nút chọn vùng, mỗi vùng chỉ hiện ghim và danh sách trại của vùng đó', async ({ page, api }) => {
+  const farmAt = (id: string, name: string, latitude: number, longitude: number, province: string) => ({ id, name, latitude, longitude, province })
+  const southA = openBatch('P-SOUTH-A', { publicFarm: farmAt('farm-south-a', 'Trại miền Nam A', 8.78, 104.98, 'Cà Mau') })
+  const north = openBatch('P-NORTH-C', { publicFarm: farmAt('farm-north-c', 'Trại miền Bắc C', 20.89, 106.83, 'Quảng Ninh') })
+  const southB = openBatch('P-SOUTH-B', { publicFarm: farmAt('farm-south-b', 'Trại miền Nam B', 8.99, 105.2, 'Cà Mau') })
+  mockLanding(api, [southA, north, southB])
+  await page.goto('/')
+  const section = page.locator('#trai-nuoi')
+  const regions = section.getByRole('group', { name: 'Chọn vùng nuôi' })
+
+  // Mở sẵn vùng có nhiều trại nhất.
+  await expect(regions.getByRole('button', { name: /Miền Nam/ })).toHaveAttribute('aria-pressed', 'true')
+  await expect(regions.getByRole('button', { name: /Miền Bắc/ })).toHaveAttribute('aria-pressed', 'false')
+  await expect(section.locator('.lfp-pin')).toHaveCount(2)
+  await expect(section.locator('.lfp-list li')).toHaveText([/Trại miền Nam A/, /Trại miền Nam B/])
+
+  await regions.getByRole('button', { name: /Miền Bắc/ }).click()
+  await expect(regions.getByRole('button', { name: /Miền Bắc/ })).toHaveAttribute('aria-pressed', 'true')
+  await expect(section.locator('.lfp-pin')).toHaveCount(1)
+  await expect(section.getByRole('button', { name: /Trại miền Bắc C/ })).toBeVisible()
+  await expect(section.locator('.lfp-list li')).toHaveText([/Trại miền Bắc C/])
+})
+
+test('các trại cùng một vùng thì bản đồ không có nút chọn vùng', async ({ page }) => {
+  await page.goto('/')
+  const section = page.locator('#trai-nuoi')
+  await expect(section.locator('.lfp-pin')).toHaveCount(1)
+  await expect(section.getByRole('group', { name: 'Chọn vùng nuôi' })).toHaveCount(0)
+})
+
+test('bản đồ trại kéo được, có nút phóng to thu nhỏ; kéo sang miền khác thì nút vùng và danh sách đổi theo', async ({ page, api }) => {
+  const farmAt = (id: string, name: string, latitude: number, longitude: number, province: string) => ({ id, name, latitude, longitude, province })
+  mockLanding(api, [
+    openBatch('P-SOUTH-A', { publicFarm: farmAt('farm-south-a', 'Trại miền Nam A', 8.78, 104.98, 'Cà Mau') }),
+    openBatch('P-NORTH-C', { publicFarm: farmAt('farm-north-c', 'Trại miền Bắc C', 20.89, 106.83, 'Quảng Ninh') }),
+    openBatch('P-SOUTH-B', { publicFarm: farmAt('farm-south-b', 'Trại miền Nam B', 8.99, 105.2, 'Cà Mau') }),
+  ])
+  await page.goto('/')
+  const section = page.locator('#trai-nuoi')
+  const map = section.locator('.lfp-map')
+  const regions = section.getByRole('group', { name: 'Chọn vùng nuôi' })
+  const zoom = section.getByRole('group', { name: 'Phóng to, thu nhỏ bản đồ' })
+  const reset = zoom.getByRole('button', { name: 'Về vị trí các trại' })
+  await expect(section.locator('.lfp-pin')).toHaveCount(2)
+  await expect(reset).toHaveCount(0)
+  await map.scrollIntoViewIfNeeded()
+  const drag = async (fromY: number, dx: number, dy: number) => {
+    const box = (await map.boundingBox())!
+    const x = box.x + box.width / 2
+    const y = box.y + fromY
+    await page.mouse.move(x, y)
+    await page.mouse.down()
+    await page.mouse.move(x + dx / 2, y + dy / 2, { steps: 3 })
+    await page.mouse.move(x + dx, y + dy, { steps: 3 })
+    await page.mouse.up()
+  }
+
+  // Bấm vào ghim mở thẻ thông tin của trại; bấm vào nền bản đồ thì thẻ đóng.
+  const pin = section.getByRole('button', { name: /Trại miền Nam A/ })
+  await pin.click()
+  await expect(section.getByRole('group', { name: 'Thông tin Trại miền Nam A' })).toBeVisible()
+  const whole = (await map.boundingBox())!
+  await page.mouse.click(whole.x + whole.width / 2, whole.y + whole.height - 40)
+  await expect(section.getByRole('group', { name: /^Thông tin/ })).toHaveCount(0)
+
+  // Kéo nền bản đồ: ghim đi theo đúng quãng đã kéo. Đo điểm neo của ghim (left, top), không đo khung bao,
+  // vì ghim vừa được bấm còn đang thu nhỏ lại nên khung bao chưa đứng yên.
+  const anchor = () => pin.evaluate((el: HTMLElement) => ({ x: parseFloat(el.style.left), y: parseFloat(el.style.top) }))
+  const before = await anchor()
+  await drag((await map.boundingBox())!.height - 40, 90, -50)
+  const after = await anchor()
+  expect(Math.abs(after.x - before.x - 90)).toBeLessThanOrEqual(1.5)
+  expect(Math.abs(after.y - before.y + 50)).toBeLessThanOrEqual(1.5)
+  await expect(reset).toBeVisible()
+
+  // Thu nhỏ hết cỡ rồi kéo bản đồ xuống để xem phía bắc: ghim của cả hai miền cùng hiện, nút vùng và danh sách chuyển sang Miền Bắc.
+  const out = zoom.getByRole('button', { name: 'Thu nhỏ' })
+  while (await out.isEnabled()) await out.click()
+  await drag(110, 0, 170)
+  await expect(section.locator('.lfp-pin')).toHaveCount(3)
+  await expect(regions.getByRole('button', { name: /Miền Bắc/ })).toHaveAttribute('aria-pressed', 'true')
+  await expect(section.locator('.lfp-list li')).toHaveText([/Trại miền Bắc C/])
+
+  // Nút "Về vị trí các trại" đưa bản đồ về khung mặc định của vùng đang xem.
+  await reset.click()
+  await expect(section.locator('.lfp-pin')).toHaveCount(1)
+  await expect(reset).toHaveCount(0)
+  await expect(zoom.getByRole('button', { name: 'Phóng to' })).toBeEnabled()
+})

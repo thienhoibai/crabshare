@@ -2,9 +2,10 @@
    và mục thành tích của từng trại. Chỉ dùng hồ sơ trại mà backend công bố (publicFarm, trại đã đồng ý công khai);
    tên pháp nhân không bao giờ bị biến thành tên hay vị trí trại. Thiếu số nào thì ẩn số đó.
    Bản đồ tự dựng từ ô ảnh vệ tinh (không thêm thư viện, không iframe); ô ảnh là ảnh nền nên lỗi mạng chỉ làm mất nền,
-   ghim và thông tin vẫn dùng được. */
-import { useEffect, useMemo, useRef, useState, type CSSProperties } from 'react'
-import { ArrowRight, MapPin, Sprout, Star } from 'lucide-react'
+   ghim và thông tin vẫn dùng được. Người xem kéo để di chuyển bản đồ, bấm nút hoặc bấm đúp để phóng to, thu nhỏ;
+   lăn chuột vẫn cuộn trang như thường. */
+import { useEffect, useMemo, useRef, useState, type CSSProperties, type MouseEvent as ReactMouseEvent, type PointerEvent as ReactPointerEvent } from 'react'
+import { ArrowRight, LocateFixed, MapPin, Minus, Plus, Sprout, Star } from 'lucide-react'
 import type { LandingBatch, LandingBatchesData, LandingProductionGroup, LandingPublicFarm } from './LandingBatches'
 import './farm-profiles.css'
 
@@ -48,40 +49,101 @@ function Stars({ average, count }: { average: number; count: number }) {
 
 /* ---------- bản đồ ---------- */
 const TILE = 256
+const MIN_ZOOM = 5
+const MAX_ZOOM = 16
 const TILE_URL = (z: number, x: number, y: number) =>
   `https://server.arcgisonline.com/ArcGIS/rest/services/World_Imagery/MapServer/tile/${z}/${y}/${x}`
-function project(lat: number, lng: number, z: number) {
-  const size = TILE * 2 ** z
+/** Toạ độ Mercator chuẩn hoá: mỗi chiều chạy từ 0 đến 1, không phụ thuộc mức phóng. */
+function mercator(lat: number, lng: number) {
   const rad = (lat * Math.PI) / 180
-  return { x: ((lng + 180) / 360) * size, y: ((1 - Math.log(Math.tan(rad) + 1 / Math.cos(rad)) / Math.PI) / 2) * size }
+  return { x: (lng + 180) / 360, y: (1 - Math.log(Math.tan(rad) + 1 / Math.cos(rad)) / Math.PI) / 2 }
 }
+const clamp = (value: number, low: number, high: number) => Math.min(high, Math.max(low, value))
+/** Khung nhìn của bản đồ: mức phóng và tâm (toạ độ chuẩn hoá). */
+type MapView = { z: number; x: number; y: number }
 type Located = { farm: LandingPublicFarm & { latitude: number; longitude: number }; batches: LandingBatch[] }
+type Region = { key: string; label: string; farms: Located[] }
+const pointOf = (f: Located) => mercator(f.farm.latitude, f.farm.longitude)
 
-/** Chọn mức phóng to lớn nhất mà mọi ghim vẫn nằm gọn trong khung, rồi tính ô ảnh và vị trí ghim. */
-function useMapLayout(farms: Located[], width: number, height: number) {
-  return useMemo(() => {
-    if (!width || !height || !farms.length) return null
-    const pad = 70
-    let zoom = 6
-    for (let z = farms.length === 1 ? 11 : 13; z >= 6; z--) {
-      const ps = farms.map((f) => project(f.farm.latitude, f.farm.longitude, z))
-      const spanX = Math.max(...ps.map((p) => p.x)) - Math.min(...ps.map((p) => p.x))
-      const spanY = Math.max(...ps.map((p) => p.y)) - Math.min(...ps.map((p) => p.y))
-      if (spanX <= width - pad * 2 && spanY <= height - pad * 2) { zoom = z; break }
-    }
-    const ps = farms.map((f) => project(f.farm.latitude, f.farm.longitude, zoom))
-    const cx = (Math.max(...ps.map((p) => p.x)) + Math.min(...ps.map((p) => p.x))) / 2
-    const cy = (Math.max(...ps.map((p) => p.y)) + Math.min(...ps.map((p) => p.y))) / 2
-    const left = cx - width / 2
-    const top = cy - height / 2
-    const tiles: { key: string; url: string; x: number; y: number }[] = []
-    const max = 2 ** zoom
-    for (let tx = Math.floor(left / TILE); tx <= Math.floor((left + width) / TILE); tx++)
-      for (let ty = Math.floor(top / TILE); ty <= Math.floor((top + height) / TILE); ty++)
-        if (ty >= 0 && ty < max) tiles.push({ key: `${zoom}/${tx}/${ty}`, url: TILE_URL(zoom, ((tx % max) + max) % max, ty), x: tx * TILE - left, y: ty * TILE - top })
-    const pins = farms.map((f, i) => ({ id: f.farm.id, x: ps[i].x - left, y: ps[i].y - top }))
-    return { tiles, pins }
-  }, [farms, width, height])
+/** Các trại cách nhau quá xa (hơn 3 độ vĩ) thì tách thành vùng, để mỗi vùng có bản đồ đủ gần mà nhìn rõ từng ghim. */
+function regionsOf(farms: Located[]): Region[] {
+  const groups: Located[][] = []
+  for (const f of [...farms].sort((a, b) => b.farm.latitude - a.farm.latitude)) {
+    const last = groups[groups.length - 1]
+    if (last && last[last.length - 1].farm.latitude - f.farm.latitude <= 3) last.push(f)
+    else groups.push([f])
+  }
+  return groups.map((group, i) => {
+    const mean = group.reduce((sum, f) => sum + f.farm.latitude, 0) / group.length
+    const label = mean >= 17 ? 'Miền Bắc' : mean <= 12.5 ? 'Miền Nam' : 'Miền Trung'
+    return { key: `${label}-${i}`, label, farms: group }
+  })
+}
+
+/** Vùng có tâm gần tâm khung nhìn nhất: người xem kéo bản đồ sang miền khác thì nút vùng và danh sách trại đổi theo. */
+function nearestRegion(regions: Region[], view: MapView) {
+  let best: Region | undefined
+  let bestDistance = Infinity
+  for (const region of regions) {
+    const ps = region.farms.map(pointOf)
+    const distance = Math.hypot(ps.reduce((s, p) => s + p.x, 0) / ps.length - view.x, ps.reduce((s, p) => s + p.y, 0) / ps.length - view.y)
+    if (distance < bestDistance) { best = region; bestDistance = distance }
+  }
+  return best
+}
+
+/** Khung nhìn mặc định: mức phóng to lớn nhất mà mọi ghim vẫn nằm gọn trong khung. */
+function fitView(farms: Located[], width: number, height: number): MapView | null {
+  if (!width || !height || !farms.length) return null
+  const pad = 70
+  // Màn hình hẹp: lề ngang nhỏ hơn để phóng to thêm được một mức, các ghim gần nhau không chồng lên nhau.
+  const padX = width < 480 ? 40 : pad
+  const ps = farms.map(pointOf)
+  const xs = ps.map((p) => p.x)
+  const ys = ps.map((p) => p.y)
+  const spanX = Math.max(...xs) - Math.min(...xs)
+  const spanY = Math.max(...ys) - Math.min(...ys)
+  let z = 6
+  for (let level = farms.length === 1 ? 11 : 13; level >= 6; level--) {
+    const world = TILE * 2 ** level
+    if (spanX * world <= width - padX * 2 && spanY * world <= height - pad * 2) { z = level; break }
+  }
+  return { z, x: (Math.max(...xs) + Math.min(...xs)) / 2, y: (Math.max(...ys) + Math.min(...ys)) / 2 }
+}
+
+/** Người xem chỉ kéo được trong vùng quanh Việt Nam (nới ra nếu có trại nằm ngoài), để không lạc khỏi các trại. */
+function boundsOf(farms: Located[]) {
+  const ps = [mercator(24.5, 100), mercator(6, 112), ...farms.map(pointOf)]
+  const xs = ps.map((p) => p.x)
+  const ys = ps.map((p) => p.y)
+  return { minX: Math.min(...xs), maxX: Math.max(...xs), minY: Math.min(...ys), maxY: Math.max(...ys) }
+}
+const keepInside = (v: MapView, b: ReturnType<typeof boundsOf>): MapView =>
+  ({ z: clamp(v.z, MIN_ZOOM, MAX_ZOOM), x: clamp(v.x, b.minX, b.maxX), y: clamp(v.y, b.minY, b.maxY) })
+
+/** Đổi mức phóng mà giữ nguyên điểm đang nằm cách tâm khung (ax, ay) pixel. */
+function zoomAt(v: MapView, delta: number, ax = 0, ay = 0): MapView {
+  const z = clamp(v.z + delta, MIN_ZOOM, MAX_ZOOM)
+  const before = TILE * 2 ** v.z
+  const after = TILE * 2 ** z
+  return { z, x: v.x + ax / before - ax / after, y: v.y + ay / before - ay / after }
+}
+
+/** Ô ảnh phủ kín khung và vị trí các ghim đang nằm trong khung (ghim ngoài khung không vẽ). */
+function layoutOf(view: MapView, farms: Located[], width: number, height: number) {
+  const world = TILE * 2 ** view.z
+  const left = Math.round(view.x * world - width / 2)
+  const top = Math.round(view.y * world - height / 2)
+  const tiles: { key: string; url: string; x: number; y: number }[] = []
+  const max = 2 ** view.z
+  for (let tx = Math.floor(left / TILE); tx <= Math.floor((left + width) / TILE); tx++)
+    for (let ty = Math.floor(top / TILE); ty <= Math.floor((top + height) / TILE); ty++)
+      if (ty >= 0 && ty < max) tiles.push({ key: `${view.z}/${tx}/${ty}`, url: TILE_URL(view.z, ((tx % max) + max) % max, ty), x: tx * TILE - left, y: ty * TILE - top })
+  // Hình ghim nhô lên trên và sang hai bên điểm neo, nên giữ cả ghim vừa ra khỏi mép; lớp ghim tự cắt phần thừa.
+  const pins = farms
+    .map((f) => { const p = pointOf(f); return { id: f.farm.id, x: p.x * world - left, y: p.y * world - top } })
+    .filter((p) => p.x > -36 && p.x < width + 36 && p.y > -18 && p.y < height + 54)
+  return { tiles, pins }
 }
 
 function FarmPopover({ item, x, y, width, height }: { item: Located; x: number; y: number; width: number; height: number }) {
@@ -111,7 +173,16 @@ function FarmPopover({ item, x, y, width, height }: { item: Located; x: number; 
   )
 }
 
-function FarmMap({ farms, active, setActive }: { farms: Located[]; active: string | null; setActive: (id: string | null) => void }) {
+function FarmMap({ farms, fitFarms, view, onView, active, setActive, regions, region, onRegion }: {
+  /** Mọi trại có toạ độ; ghim của trại nào đang nằm trong khung thì hiện. */
+  farms: Located[]
+  /** Các trại mà khung nhìn mặc định phải ôm trọn (trại của vùng đang chọn). */
+  fitFarms: Located[]
+  /** Khung nhìn sau khi người xem kéo hoặc phóng; null là khung mặc định. */
+  view: MapView | null; onView: (view: MapView | null) => void
+  active: string | null; setActive: (id: string | null) => void
+  regions: Region[]; region: Region | undefined; onRegion: (key: string) => void
+}) {
   const box = useRef<HTMLDivElement>(null)
   const [size, setSize] = useState({ w: 0, h: 0 })
   useEffect(() => {
@@ -123,36 +194,118 @@ function FarmMap({ farms, active, setActive }: { farms: Located[]; active: strin
     observer.observe(el)
     return () => observer.disconnect()
   }, [])
-  const layout = useMapLayout(farms, size.w, size.h)
-  const activePin = layout?.pins.find((p) => p.id === active)
+  const fit = useMemo(() => fitView(fitFarms, size.w, size.h), [fitFarms, size.w, size.h])
+  const bounds = useMemo(() => boundsOf(farms), [farms])
+  const current = view ?? fit
+  const layout = useMemo(() => (current ? layoutOf(current, farms, size.w, size.h) : null), [current, farms, size.w, size.h])
+  const activePin = layout?.pins.find((p) => p.id === active && p.x >= 0 && p.x <= size.w && p.y >= 0 && p.y <= size.h)
   const activeFarm = farms.find((f) => f.farm.id === active)
+
+  // Kéo để di chuyển (chuột hoặc một ngón tay), chụm hay xoè hai ngón để đổi mức phóng.
+  // `live` giữ khung nhìn mới nhất trong lúc kéo, vì nhiều lần di chuyển có thể tới trước một lần vẽ lại.
+  const live = useRef<MapView | null>(null)
+  const pointers = useRef(new Map<number, { x: number; y: number }>())
+  const grip = useRef({ x: 0, y: 0, spread: 0, moved: false })
+  const [dragging, setDragging] = useState(false)
+  const centre = () => {
+    const ps = [...pointers.current.values()]
+    return {
+      x: ps.reduce((s, p) => s + p.x, 0) / ps.length,
+      y: ps.reduce((s, p) => s + p.y, 0) / ps.length,
+      spread: ps.length > 1 ? Math.hypot(ps[0].x - ps[1].x, ps[0].y - ps[1].y) : 0,
+    }
+  }
+  const onPointerDown = (e: ReactPointerEvent<HTMLElement>) => {
+    if (!current || (e.pointerType === 'mouse' && e.button !== 0)) return
+    const first = pointers.current.size === 0
+    if (first) live.current = current
+    pointers.current.set(e.pointerId, { x: e.clientX, y: e.clientY })
+    // Giữ con trỏ để kéo ra ngoài khung vẫn nhận được; con trỏ đã nhả trước khi kịp giữ thì bỏ qua.
+    try { e.currentTarget.setPointerCapture(e.pointerId) } catch { /* không giữ được cũng không sao */ }
+    grip.current = { ...centre(), moved: first ? false : grip.current.moved }
+  }
+  const onPointerMove = (e: ReactPointerEvent<HTMLElement>) => {
+    const from = live.current
+    if (!from || !pointers.current.has(e.pointerId)) return
+    pointers.current.set(e.pointerId, { x: e.clientX, y: e.clientY })
+    const now = centre()
+    const dx = now.x - grip.current.x
+    const dy = now.y - grip.current.y
+    // Nhích dưới 4 px vẫn coi là một lần chạm, không phải kéo.
+    if (!grip.current.moved && pointers.current.size === 1 && Math.hypot(dx, dy) < 4) return
+    const world = TILE * 2 ** from.z
+    let next: MapView = { z: from.z, x: from.x - dx / world, y: from.y - dy / world }
+    let spread = grip.current.spread
+    if (spread > 0 && now.spread > 0 && (now.spread / spread >= 1.5 || now.spread / spread <= 1 / 1.5)) {
+      const rect = e.currentTarget.getBoundingClientRect()
+      next = zoomAt(next, now.spread > spread ? 1 : -1, now.x - rect.left - rect.width / 2, now.y - rect.top - rect.height / 2)
+      spread = now.spread
+    }
+    grip.current = { x: now.x, y: now.y, spread, moved: true }
+    live.current = keepInside(next, bounds)
+    setDragging(true)
+    onView(live.current)
+  }
+  const onPointerUp = (e: ReactPointerEvent<HTMLElement>) => {
+    if (!pointers.current.delete(e.pointerId)) return
+    if (pointers.current.size) { grip.current = { ...centre(), moved: true }; return }
+    setDragging(false)
+    // Chạm vào nền bản đồ mà không kéo: đóng thẻ thông tin đang mở.
+    if (!grip.current.moved) setActive(null)
+  }
+  const zoom = (delta: number, ax = 0, ay = 0) => { if (current) onView(keepInside(zoomAt(current, delta, ax, ay), bounds)) }
+  const onDoubleClick = (e: ReactMouseEvent<HTMLElement>) => {
+    const rect = e.currentTarget.getBoundingClientRect()
+    zoom(1, e.clientX - rect.left - rect.width / 2, e.clientY - rect.top - rect.height / 2)
+  }
+
   return (
-    <div className="lfp-map" ref={box} onMouseLeave={() => setActive(null)}>
-      <span className="lfp-map__tiles" aria-hidden="true">
+    <div className={`lfp-map${regions.length > 1 ? ' has-regions' : ''}${dragging ? ' is-dragging' : ''}`} ref={box} onMouseLeave={() => setActive(null)}>
+      <span className="lfp-map__tiles" aria-hidden="true"
+        onPointerDown={onPointerDown} onPointerMove={onPointerMove} onPointerUp={onPointerUp} onPointerCancel={onPointerUp} onDoubleClick={onDoubleClick}>
         {layout?.tiles.map((t) => (
           <span key={t.key} className="lfp-map__tile" style={{ left: t.x, top: t.y, backgroundImage: `url("${t.url}")` }} />
         ))}
       </span>
-      {layout?.pins.map((p) => {
-        const item = farms.find((f) => f.farm.id === p.id)!
-        return (
-          <button
-            key={p.id}
-            type="button"
-            className={`lfp-pin${active === p.id ? ' is-active' : ''}`}
-            style={{ left: p.x, top: p.y }}
-            aria-label={`${item.farm.name}${place(item.farm) ? `, ${place(item.farm)}` : ''}`}
-            aria-expanded={active === p.id}
-            onMouseEnter={() => setActive(p.id)}
-            onFocus={() => setActive(p.id)}
-            onClick={() => setActive(active === p.id ? null : p.id)}
-          >
-            <MapPin aria-hidden="true" />
-          </button>
-        )
-      })}
+      <div className="lfp-map__pins">
+        {layout?.pins.map((p) => {
+          const item = farms.find((f) => f.farm.id === p.id)!
+          return (
+            <button
+              key={p.id}
+              type="button"
+              className={`lfp-pin${active === p.id ? ' is-active' : ''}`}
+              style={{ left: p.x, top: p.y }}
+              aria-label={`${item.farm.name}${place(item.farm) ? `, ${place(item.farm)}` : ''}`}
+              aria-expanded={active === p.id}
+              onMouseEnter={() => setActive(p.id)}
+              onFocus={() => setActive(p.id)}
+              // Bấm hay chạm vào ghim luôn mở thẻ (trên điện thoại một lần chạm sinh cả rê chuột lẫn bấm); chạm vào nền bản đồ để đóng.
+              onClick={() => setActive(p.id)}
+            >
+              <MapPin aria-hidden="true" />
+            </button>
+          )
+        })}
+      </div>
       {activePin && activeFarm && <FarmPopover item={activeFarm} x={activePin.x} y={activePin.y} width={size.w} height={size.h} />}
-      <span className="lfp-map__hint" aria-hidden="true">Rê chuột hoặc chạm vào ghim để xem trại</span>
+      {current && (
+        <div className="lfp-map__zoom" role="group" aria-label="Phóng to, thu nhỏ bản đồ">
+          <button type="button" aria-label="Phóng to" disabled={current.z >= MAX_ZOOM} onClick={() => zoom(1)}><Plus aria-hidden="true" /></button>
+          <button type="button" aria-label="Thu nhỏ" disabled={current.z <= MIN_ZOOM} onClick={() => zoom(-1)}><Minus aria-hidden="true" /></button>
+          {view && <button type="button" aria-label="Về vị trí các trại" onClick={() => onView(null)}><LocateFixed aria-hidden="true" /></button>}
+        </div>
+      )}
+      {regions.length > 1 && (
+        <div className="lfp-map__regions" role="group" aria-label="Chọn vùng nuôi">
+          {regions.map((r) => (
+            <button key={r.key} type="button" className={r.key === region?.key ? 'is-on' : ''} aria-pressed={r.key === region?.key} onClick={() => onRegion(r.key)}>
+              {r.label} <small>{fmt(r.farms.length, 0)}</small>
+            </button>
+          ))}
+        </div>
+      )}
+      <span className="lfp-map__hint" aria-hidden="true">Kéo để di chuyển, chạm vào ghim để xem trại</span>
       <span className="lfp-map__credit">Ảnh vệ tinh: Esri, Maxar, Earthstar Geographics</span>
     </div>
   )
@@ -165,7 +318,21 @@ function FarmsSection({ data }: { data: LandingBatchesData }) {
     () => data.farms.filter((f): f is Located => f.farm.latitude !== undefined && f.farm.longitude !== undefined),
     [data.farms],
   )
+  const regions = useMemo(() => regionsOf(located), [located])
+  const [regionKey, setRegionKey] = useState<string | null>(null)
+  const [view, setView] = useState<MapView | null>(null)
   if (!data.farms.length) return null
+  // Chưa chọn vùng thì mở vùng có nhiều trại nhất. Chỉ có một vùng thì bản đồ và danh sách hiện mọi trại như trước.
+  const region = regions.find((r) => r.key === regionKey) ?? [...regions].sort((a, b) => b.farms.length - a.farms.length)[0]
+  const inRegion = regions.length > 1 && region ? new Set(region.farms.map((f) => f.farm.id)) : null
+  const mapFarms = inRegion && region ? region.farms : located
+  const listed = inRegion ? data.farms.filter(({ farm }) => inRegion.has(farm.id) || farm.latitude === undefined || farm.longitude === undefined) : data.farms
+  // Người xem kéo bản đồ sang miền khác thì nút vùng và danh sách trại đổi theo miền đang xem.
+  const moveView = (next: MapView | null) => {
+    setView(next)
+    const near = next && regions.length > 1 ? nearestRegion(regions, next) : undefined
+    if (near && near.key !== region?.key) setRegionKey(near.key)
+  }
   return (
     <section className="lfp-farms" id="trai-nuoi" aria-labelledby="lfp-farms-title">
       <div className="ld-wrap">
@@ -174,9 +341,12 @@ function FarmsSection({ data }: { data: LandingBatchesData }) {
           <h2 id="lfp-farms-title">Những trại nuôi <em>đứng sau mỗi lô.</em></h2>
         </header>
         <div className={`lfp-farms__grid${located.length ? '' : ' is-list-only'}`}>
-          {located.length > 0 && <FarmMap farms={located} active={active} setActive={setActive} />}
+          {located.length > 0 && (
+            <FarmMap farms={located} fitFarms={mapFarms} view={view} onView={moveView} active={active} setActive={setActive} regions={regions} region={region}
+              onRegion={(key) => { setActive(null); setView(null); setRegionKey(key) }} />
+          )}
           <ul className="lfp-list">
-            {data.farms.map(({ farm }) => (
+            {listed.map(({ farm }) => (
               <li
                 key={farm.id}
                 className={active === farm.id ? 'is-active' : ''}
