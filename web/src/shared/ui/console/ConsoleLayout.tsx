@@ -2,7 +2,7 @@
    Dùng làm layout route: { element: <ConsoleLayout area="operator" />, children: [...] }. Trang con chỉ trả về nội dung. */
 import { useEffect, useState, type ReactNode } from 'react'
 import { Outlet, useLocation } from 'react-router'
-import { ArrowLeftRight, LogOut, Menu, X } from 'lucide-react'
+import { ArrowLeftRight, Bell, LogOut, Menu, X } from 'lucide-react'
 import { useGet } from '../../api/hooks'
 import { useAuthStore } from '../../auth/authStore'
 import { Logo, Shell } from '../kit/kit'
@@ -56,12 +56,12 @@ function NavLinks({ area, active, roles, badges, onPick }: {
 }
 
 /** Đếm số cảnh báo đang mở cho chuông và menu của cổng Người nuôi / Quản trị. */
-function useBellCount(area: Area, roles: readonly string[]): number {
+function useBellCount(area: Area, roles: readonly string[], pathname: string): number {
   const me = useGet<{ status?: string | null }>(area === 'operator' ? '/api/operators/me' : null, undefined, { retry: false })
   const canOperate = area === 'operator' && (me.data?.status === 'Approved' || me.data?.status === 'Suspended')
   const operatorAlerts = useGet<{ status: string }[]>(canOperate ? '/api/operators/me/alerts' : null, undefined, { refetchInterval: 30_000, retry: false })
 
-  const isAdmin = area === 'admin' && roles.includes('PlatformAdmin')
+  const isAdmin = area === 'admin' && roles.includes('PlatformAdmin') && !(pathname === '/admin/evidence' || pathname.startsWith('/admin/evidence/'))
   const escalated = useGet<{ totalCount: number }>(isAdmin ? '/api/admin/alerts?Status=Escalated' : null, { PageSize: 1 }, { refetchInterval: 30_000, retry: false })
   const open = useGet<{ totalCount: number }>(isAdmin ? '/api/admin/alerts?Status=Open' : null, { PageSize: 1 }, { refetchInterval: 30_000, retry: false })
 
@@ -109,9 +109,13 @@ export default function ConsoleLayout({ area, children }: { area: Area; children
   const others = areasFor(roles).filter((a) => a !== area)
   const signOut = () => { logout(); window.location.href = '/' }
 
-  const bellCount = useBellCount(area, roles)
+  const bellCount = useBellCount(area, roles, location.pathname)
   const badges = config.bell && bellCount > 0 ? { [config.bell]: bellCount } : undefined
 
+  const bell = (area === 'customer' || area === 'investor') && config.bell ? (
+    <a href={config.bell} className="rd-iconbtn o2-bell" aria-label="Cảnh báo và thông báo"
+      aria-current={location.pathname === config.bell ? 'page' : undefined}><Bell size={18} aria-hidden="true" /></a>
+  ) : null
   const avatar = customer ? (
     <a className="rd-avatar o2-account-link" href={CUSTOMER_PROFILE} aria-label="Hồ sơ người dùng" title="Hồ sơ người dùng"
       aria-current={location.pathname === CUSTOMER_PROFILE ? 'page' : undefined}>{initials(name)}</a>
@@ -156,13 +160,14 @@ export default function ConsoleLayout({ area, children }: { area: Area; children
 
         <header className="o2-mhead">
           <Logo href={config.home} />
-          {customer && <div className="o2-top__right">{avatar}</div>}
+          <div className="o2-top__right">{bell}{customer && avatar}</div>
         </header>
 
         <main className="o2-main">
           <div className="o2-top">
             <p className="o2-top__where">{config.title} · <b>{new Date().toLocaleDateString('vi-VN', { weekday: 'long', day: '2-digit', month: '2-digit' })}</b></p>
             <div className="o2-top__right">
+              {bell}
               {avatar}
             </div>
           </div>
