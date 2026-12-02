@@ -80,9 +80,12 @@ export default function GradingBatchPage() {
 
   const mine = (tasks.data ?? []).filter((t) => t.batchCode === batchCode)
   const hasSession = mine.some((t) => t.kind === 'GradingSession')
-  const hasSecond = mine.some((t) => t.kind === 'SecondReview')
-  const roleOf = (d: GradeDecisionResponse): Role =>
-    d.holdReasons.includes('QcHold') ? (d.heldBy === me ? 'holder' : hasSecond ? 'second' : 'none') : hasSession ? 'session' : 'none'
+  const secondReviews = new Set(mine.filter((t) => t.kind === 'SecondReview' && t.targetType === 'CrabUnit').map((t) => t.targetId))
+  const roleOf = (d: GradeDecisionResponse): Role => {
+    if (!d.holdReasons.includes('QcHold')) return hasSession ? 'session' : 'none'
+    if (d.heldBy === me) return 'holder'
+    return secondReviews.has(d.crabUnitId) ? 'second' : 'none'
+  }
   const s = summary.data
 
   return (

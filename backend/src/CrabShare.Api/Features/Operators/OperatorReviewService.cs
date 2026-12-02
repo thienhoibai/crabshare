@@ -21,24 +21,35 @@ public sealed class OperatorReviewService(AppDbContext db, ICurrentUser me, Time
             query = query.Where(o => o.Status == filter.Status);
         var page = await query.OrderBy(o => o.SubmittedAt).ThenBy(o => o.OperatorId)
             .ToPagedAsync(paging, ct);
+        var partyIds = page.Items.Select(o => o.PartyId).OfType<long>().Distinct().ToArray();
+        var partyTypes = await db.Parties.Where(p => partyIds.Contains(p.PartyId))
+            .ToDictionaryAsync(p => p.PartyId, p => p.PartyType, ct);
         var metaIds = page.Items.Where(o => o.Status is "Suspended" or "Rejected").Select(o => o.OperatorId).ToArray();
         var meta = await LoadDecisionMetaAsync(db, metaIds, ct);
         return new(page.Items.Select(o =>
         {
             meta.TryGetValue(o.OperatorId, out var info);
-            return ToAdminResponse(o, info);
+            return ToAdminResponse(o, info, o.PartyId is long partyId ? partyTypes.GetValueOrDefault(partyId) : null);
         }).ToList(), page.Page, page.PageSize, page.Total);
     }
 
-    public async Task<AdminOperatorResponse> DecideAsync(long id, string action, int? capacity, string? reason, CancellationToken ct)
+    public async Task<string?> GetFarmPhotoUriAsync(long id, CancellationToken ct)
     {
-        var response = await db.InTransactionAsync(() => DecideInTransactionAsync(id, action, capacity, reason, ct), ct);
+        await RequireAdminAsync(ct);
+        return await db.Operators.Where(o => o.OperatorId == id).Select(o => o.FarmPhotoUri).SingleOrDefaultAsync(ct);
+    }
+
+    public async Task<AdminOperatorResponse> DecideAsync(long id, string action, int? capacity, string? reason, CancellationToken ct,
+        bool taxIdentifierMismatch = false)
+    {
+        var response = await db.InTransactionAsync(() => DecideInTransactionAsync(id, action, capacity, reason, taxIdentifierMismatch, ct), ct);
         if (emailNotifier is not null)
             await emailNotifier.NotifyOperatorReviewedAsync(response.OperatorId, response.LegalName, action, capacity, reason?.Trim(), ct);
         return response;
     }
 
-    private async Task<AdminOperatorResponse> DecideInTransactionAsync(long id, string action, int? capacity, string? reason, CancellationToken ct)
+    private async Task<AdminOperatorResponse> DecideInTransactionAsync(long id, string action, int? capacity, string? reason,
+        bool taxIdentifierMismatch, CancellationToken ct)
     {
         await RequireAdminAsync(ct);
         var (source, target) = action switch
@@ -76,6 +87,9 @@ public sealed class OperatorReviewService(AppDbContext db, ICurrentUser me, Time
         await db.SaveChangesAsync(ct);
         await parties.SyncFarmDecisionAsync(op, action, reason, ct);
         await audit.WriteAsync("operator", id, action, oldValue, Snapshot(op, trimmedReason), now, ct);
+        if (action == "approve" || (action == "reject" && taxIdentifierMismatch))
+            await audit.WriteAsync("operator", id, "verify_tax_identifier", null,
+                new { outcome = action == "approve" ? "matched" : "mismatch", method = "manual_review" }, now, ct);
         return ToAdminResponse(op, op.Status switch
         {
             "Suspended" => (trimmedReason, null, null, null),
@@ -119,10 +133,11 @@ public sealed class OperatorReviewService(AppDbContext db, ICurrentUser me, Time
     }
 
     private static AdminOperatorResponse ToAdminResponse(Operator op,
-        (string? SuspensionReason, string? AppealReason, DateTimeOffset? AppealedAt, string? RejectionReason) info)
+        (string? SuspensionReason, string? AppealReason, DateTimeOffset? AppealedAt, string? RejectionReason) info,
+        string? partyType = null)
         => new(op.OperatorId, op.LegalName, op.TaxCode, op.BusinessRegNo, op.FarmAddress, op.Status,
             op.ApprovedSlotCapacity, op.SubmittedAt, op.ApprovedAt, op.ApprovedBy,
-            info.SuspensionReason, info.AppealReason, info.AppealedAt, info.RejectionReason);
+            info.SuspensionReason, info.AppealReason, info.AppealedAt, info.RejectionReason, partyType, op.FarmPhotoUri is not null, op.PartyId);
 
     internal static string Snapshot(Operator op, string? reason) => JsonSerializer.Serialize(new
     {

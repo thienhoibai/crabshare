@@ -185,14 +185,14 @@ export function OpSplit({ parts }: { parts: { label: string; value: number; disp
   )
 }
 
-export type Fact = { label: string; value: ReactNode; tone?: 'ok' | 'danger' | 'warn' | 'info' }
+export type Fact = { label: string; value: ReactNode; labelExtra?: ReactNode; tone?: 'ok' | 'danger' | 'warn' | 'info' }
 
 export function OpFacts({ items }: { items: Fact[] }) {
   return (
     <dl className="op-facts">
       {items.map((f) => (
         <div key={f.label} className={f.tone ? `is-${f.tone}` : ''}>
-          <dt>{f.label}</dt>
+          <dt>{f.labelExtra ? <><span>{f.label}</span>{f.labelExtra}</> : f.label}</dt>
           <dd>{f.value}</dd>
         </div>
       ))}

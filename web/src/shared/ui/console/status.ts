@@ -20,6 +20,7 @@ const MAPS = {
     Harvesting: ['Đang thu hoạch', 'gold'],
     Selling: ['Đang bán và giao', 'gold'],
     Liquidating: ['Thanh lý sớm', 'danger'],
+    ClosingNoStock: ['Hết cua để giao', 'warn'],
     AwaitingSettlement: ['Chờ quyết toán', 'warn'],
     Settling: ['Đang quyết toán', 'info'],
     Settlement: ['Đang quyết toán', 'info'],

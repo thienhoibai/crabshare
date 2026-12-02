@@ -66,6 +66,8 @@ public static class FeatureRegistry
         services.AddScoped<IWorkflowEmailNotifier, WorkflowEmailNotifier>(); // gửi email thông báo nghiệp vụ toàn hệ thống
         services.AddScoped<IPaymentPurposeHandler, ContributionPaymentHandler>(); // tiền góp vốn về → Confirmed
         services.AddOptions<PaymentOptions>().BindConfiguration(PaymentOptions.Section);
+        services.AddOptions<Features.Payments.VnPay.VnPayOptions>().BindConfiguration(Features.Payments.VnPay.VnPayOptions.Section);
+        services.AddScoped<Features.Payments.VnPay.VnPayService>(); // thu tiền vào tài khoản Lô qua Cổng thanh toán VNPAY (sandbox)
         services.AddScoped<SettlementService>();      // Features/Settlement — TH-12 tính quyết toán
         services.AddScoped<SettlementReviewService>(); // TH-13 công bố, sao kê, góp ý trong hạn
         services.AddScoped<SettlementPayoutService>(); // TH-14 duyệt, lệnh chi trả, đóng lô
@@ -138,6 +140,7 @@ public static class FeatureRegistry
         // G5 phân hạng: chuẩn và bộ quy tắc (BR-038), số đo, AI đo mai (BR-226), quyết định phân hạng (BR-155 – BR-158)
         services.AddScoped<CrabShare.Api.Features.Grading.GradingStandardService>();
         services.AddScoped<CrabShare.Api.Features.Grading.GradingService>();
+        services.AddScoped<CrabShare.Api.Features.Grading.NoStockClosure>();
         // G6 phân bổ, giao hàng theo đợt, nghiệm thu, hoá đơn, khiếu nại, đơn có hoá đơn, đơn hàng cuối, QR đơn (BR-160 – BR-185, BR-234)
         services.AddScoped<CrabShare.Api.Features.Delivery.AllocationService>();
         services.AddScoped<CrabShare.Api.Features.Grading.IGradingHooks>(sp => sp.GetRequiredService<CrabShare.Api.Features.Delivery.AllocationService>());

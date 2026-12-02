@@ -47,7 +47,7 @@ public sealed class GradingStationProcessor(GradingService grading) : IStationMe
 /// </summary>
 public sealed partial class GradingService(AppDbContext db, ICurrentUser me, TimeProvider clock, IAuditLog audit, BatchAccess access,
     QcAssignmentService qc, PlatformParameters parameters, IFileStorage files, ICarapaceAi ai, EvidenceImageProcessor images,
-    IGradingHooks hooks, IWorkflowEmailNotifier? emailNotifier = null)
+    IGradingHooks hooks, NoStockClosure noStock, IWorkflowEmailNotifier? emailNotifier = null)
 {
     private sealed record AssignedQcNotice(long QcUserId, string BatchCode, bool Created);
 
@@ -306,6 +306,15 @@ public sealed partial class GradingService(AppDbContext db, ICurrentUser me, Tim
     }
 
     // ---------- Quyền ----------
+
+    private async Task RequireFinalDeciderAsync(GradeDecision decision, CancellationToken ct)
+    {
+        await RequireDeciderAsync(decision, ct);
+        if (HoldReasons.Parse(decision.HoldReasons).Contains(HoldReasons.QcHold) &&
+            (decision.SecondConfirmedAt is null || decision.SecondQcId != me.UserId))
+            throw new BusinessRuleException("grading.second_confirmation_required",
+                "Nhân viên kiểm phẩm thứ hai phải xác nhận giữ lại trước khi duyệt hoặc loại con cua này.");
+    }
 
     /// <summary>Người đo: chủ hộ nuôi vận hành Lô (hoặc Admin) hoặc Nhân viên kiểm phẩm được phân cho buổi đo của Lô.</summary>
     private async Task RequireMeasurerAsync(Batch batch, CancellationToken ct)

@@ -289,11 +289,9 @@ test('khách chưa hoàn tất quay lại hồ sơ khi đăng nhập và chỉ v
   await page.getByRole('button', { name: 'Tiếp tục' }).click()
   await page.getByRole('button', { name: 'Tiếp tục' }).click()
   await page.getByRole('button', { name: 'Hoàn tất' }).click()
-  await expect(page.getByRole('link', { name: 'Vào trang chính' })).toBeVisible()
+  await expect(page).toHaveURL(/\/khach$/)
   expect(api.sent('PUT', '/api/me/party')[0].body).toMatchObject({ completeCustomerProfile: true })
 
-  await page.getByRole('link', { name: 'Vào trang chính' }).click()
-  await expect(page).toHaveURL(/\/khach$/)
   await page.goto('/dang-nhap')
   await page.getByLabel('Email').fill('customer@test.local')
   await page.getByLabel('Mật khẩu', { exact: true }).fill('mat-khau-thu')
@@ -351,7 +349,7 @@ async function mockGoogleButton(page: import('@playwright/test').Page, credentia
         accounts: {
           id: {
             initialize: (cfg: { callback: (res: { credential?: string }) => void }) => void
-            renderButton: (parent: HTMLElement, opts: { text?: string }) => void
+            renderButton: (parent: HTMLElement, opts: { text?: string; width?: number }) => void
           }
         }
       }
@@ -365,6 +363,7 @@ async function mockGoogleButton(page: import('@playwright/test').Page, credentia
             const btn = document.createElement('button')
             btn.type = 'button'
             btn.textContent = opts.text === 'signup_with' ? 'Đăng ký bằng Google' : 'Tiếp tục với Google'
+            if (opts.width) btn.style.width = `${opts.width}px`
             btn.onclick = () => onCredential?.({ credential: token })
             parent.appendChild(btn)
           },
@@ -373,6 +372,14 @@ async function mockGoogleButton(page: import('@playwright/test').Page, credentia
     }
   }, credential)
 }
+
+test('nút Google rộng bằng nút đăng nhập', async ({ page }) => {
+  await mockGoogleButton(page)
+  await page.goto('/dang-nhap')
+
+  const google = page.getByRole('button', { name: 'Tiếp tục với Google' })
+  await expect(google).toHaveCSS('width', await page.getByRole('button', { name: 'Đăng nhập', exact: true }).evaluate((button) => getComputedStyle(button).width))
+})
 
 test('đăng nhập bằng Google chuyển khách mới về hoàn thiện hồ sơ và báo lỗi khi bị từ chối', async ({ page, api }) => {
   await mockGoogleButton(page, 'google-jwt-login')

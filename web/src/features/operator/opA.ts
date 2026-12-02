@@ -119,7 +119,7 @@ export class LocalError extends Error {}
 /** Câu báo lỗi cho cả lỗi của API và lỗi ở trình duyệt. */
 export const actionError = (error: unknown) => (error instanceof LocalError ? error.message : errorMessage(error))
 
-function getBrowserPosition(options: PositionOptions): Promise<{ latitude: number; longitude: number }> {
+export function getBrowserPosition(options: PositionOptions): Promise<{ latitude: number; longitude: number }> {
   return new Promise((resolve, reject) => {
     navigator.geolocation.getCurrentPosition(
       (p) => resolve({ latitude: p.coords.latitude, longitude: p.coords.longitude }),

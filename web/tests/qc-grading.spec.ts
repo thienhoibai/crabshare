@@ -123,6 +123,14 @@ test('hàng chờ của Lô: số liệu buổi đo và thẻ con đầu tiên v
   await expect(valueOf(main, 'Khối lượng')).toHaveText('372,4 g')
   await expect(valueOf(main, 'Chỉ số C')).toHaveText('0,6754 g/cm³')
   await expect(valueOf(main, 'Dài mai')).toHaveText('8,2 cm')
+  await expect(proposal.getByRole('button', { name: 'Nguồn · Phân cỡ' })).toBeVisible()
+  await expect(proposal.getByRole('button', { name: 'Nguồn · Hạng cua' })).toBeVisible()
+  await main.getByRole('button', { name: 'Nguồn · Đánh giá gạch' }).hover()
+  await expect(main.getByRole('link', { name: /Fishes 2026/ })).toBeVisible()
+  await expect(main.getByRole('link', { name: /Animals 2026/ })).toHaveAttribute('target', '_blank')
+  await main.getByRole('heading', { level: 1 }).hover()
+  await main.getByRole('button', { name: 'Nguồn · Chỉ số C' }).hover()
+  await expect(main.getByRole('link', { name: /Mục 7.5.3/ })).toBeVisible()
   for (const name of ['Duyệt', 'Giữ lại', 'Loại bỏ']) await expect(main.getByRole('button', { name, exact: true })).toBeEnabled()
 
   // Số đo thô, kết quả AI và thông tin lượt đo nằm trong phần gấp lại.
@@ -603,7 +611,7 @@ test('con không phân cho tôi thì chỉ xem: Lô không có việc của tôi
 
 test('được phân xác nhận lần hai ngay trong Lô mình đang đo thì thấy nút xác nhận giữ', async ({ page, api }) => {
   const heldByOther: GradeDecisionResponse = { ...nearHold, holdReasons: ['NearThreshold', 'QcHold'], heldBy: OTHER_QC, reason: 'Nghi cân lệch' }
-  api.get('/api/qc/tasks', [taskGrading, { ...taskSecondA, batchCode: batchGrading.batchCode }])
+  api.get('/api/qc/tasks', [taskGrading, { ...taskSecondA, batchCode: batchGrading.batchCode, targetId: heldByOther.crabUnitId }])
   api.get(`/api/batches/${batchGrading.batchCode}/grade-decisions`, [heldByOther])
   await page.goto(PAGE)
   const main = page.getByRole('main')

@@ -40,13 +40,18 @@ public class OperatorReviewTests(OperatorDatabaseFixture fixture) : IClassFixtur
         return (client, auth);
     }
 
-    private static async Task<long> OperatorAsync(HttpClient owner, bool submit = true)
+    private async Task<long> OperatorAsync(HttpClient owner, bool submit = true)
     {
         var response = await owner.PostAsJsonAsync("/api/operators", new
-        { legalName = "HTX VI02", taxCode = Random.Shared.NextInt64(1000000000, 9999999999).ToString(), businessRegNo = "VI02", farmAddress = "Cà Mau" });
+        { legalName = "Hộ nuôi VI02", taxCode = Random.Shared.NextInt64(100000000000, 999999999999).ToString(), farmAddress = "Cà Mau" });
         response.EnsureSuccessStatusCode();
         var id = (await response.Content.ReadFromJsonAsync<JsonElement>()).GetProperty("operatorId").GetInt64();
-        if (submit) (await owner.PostAsync("/api/operators/me/submit", null)).EnsureSuccessStatusCode();
+        if (submit)
+        {
+            await using var db = fixture.OpenDb();
+            await db.Operators.Where(o => o.OperatorId == id).ExecuteUpdateAsync(s => s.SetProperty(o => o.FarmPhotoUri, "test-image.jpg"));
+            (await owner.PostAsync("/api/operators/me/submit", null)).EnsureSuccessStatusCode();
+        }
         return id;
     }
 
@@ -84,7 +89,10 @@ public class OperatorReviewTests(OperatorDatabaseFixture fixture) : IClassFixtur
         Assert.Equal(capacity, op.ApprovedSlotCapacity);
         Assert.Equal(auth.User.UserId, op.ApprovedBy);
         Assert.NotNull(op.ApprovedAt);
-        var audit = await db.AuditLogs.SingleAsync(a => a.EntityType == "operator" && a.EntityId == id);
+        var audit = await db.AuditLogs.SingleAsync(a => a.EntityType == "operator" && a.EntityId == id && a.ActionType == "approve");
+        var verification = await db.AuditLogs.SingleAsync(a => a.EntityType == "operator" && a.EntityId == id && a.ActionType == "verify_tax_identifier");
+        Assert.Equal(auth.User.UserId, verification.ActorUserId);
+        Assert.Equal("matched", JsonDocument.Parse(verification.NewValue!).RootElement.GetProperty("outcome").GetString());
         Assert.Equal("approve", audit.ActionType);
         Assert.Equal(auth.User.UserId, audit.ActorUserId);
         Assert.Equal("Submitted", JsonDocument.Parse(audit.OldValue!).RootElement.GetProperty("status").GetString());
@@ -92,7 +100,7 @@ public class OperatorReviewTests(OperatorDatabaseFixture fixture) : IClassFixtur
         Assert.Equal(op.ApprovedAt, audit.OccurredAt);
         Assert.Matches("^[0-9a-f]{64}$", audit.RowHash);
         Assert.Equal(HttpStatusCode.UnprocessableEntity, (await admin.PostAsJsonAsync($"/api/admin/operators/{id}/approve", new { approvedSlotCapacity = 999 })).StatusCode);
-        Assert.Single(await db.AuditLogs.Where(a => a.EntityId == id && a.EntityType == "operator").ToListAsync());
+        Assert.Equal(2, await db.AuditLogs.CountAsync(a => a.EntityId == id && a.EntityType == "operator"));
     }
 
     [Theory]
@@ -181,7 +189,8 @@ public class OperatorReviewTests(OperatorDatabaseFixture fixture) : IClassFixtur
             admin.PostAsJsonAsync($"/api/admin/operators/{thirdId}/approve", new { approvedSlotCapacity = 2 }));
         Assert.All(concurrent, r => Assert.Equal(HttpStatusCode.OK, r.StatusCode));
         await using var db = fixture.OpenDb();
-        Assert.Single(await db.AuditLogs.Where(a => a.EntityId == id && a.EntityType == "operator").ToListAsync());
+        Assert.Single(await db.AuditLogs.Where(a => a.EntityId == id && a.EntityType == "operator" &&
+            (a.ActionType == "approve" || a.ActionType == "reject")).ToListAsync());
         var rows = await db.AuditLogs.OrderBy(a => a.AuditId).ToListAsync();
         string? previous = null;
         foreach (var row in rows)

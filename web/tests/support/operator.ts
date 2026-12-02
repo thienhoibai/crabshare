@@ -203,6 +203,7 @@ export const grading: BatchGradingSummary = {
 }
 
 export const decisionOf = (extra: Partial<GradeDecisionResponse> = {}): GradeDecisionResponse => ({
+  crabUnitId: 101,
   decisionNo: 'GD-2611-0101', batchCode: CODE, crabCode: 'C-000101', sessionNo: 'MS-2611-0101', ruleSetVersion: 2, versionNo: 1, status: 'Draft', isCurrent: true,
   weightG: 452, carapaceLengthCm: 9.4, cIndex: 1.12, edgeBandMm: 3.2, proposedSize: 'L', proposedCLevel: 'C1', proposedSensory: null, proposedGrade: 'G1', holdReasons: [],
   finalSize: null, finalGrade: null, specCode: null, isSubstandard: false, liveStatus: null, foodSafety: null, roeAssessment: null, sensoryNote: null, reason: null, hasPhoto: false,

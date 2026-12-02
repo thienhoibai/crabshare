@@ -9,7 +9,7 @@ import {
   formatDateTime, formatVnd, label, options, toast, useGet, useSend,
 } from '../../../shared/ui/console'
 import { Cell } from '../quality/shared'
-import { canSend, sum } from './financeModel'
+import { BANK_POLL_MS, awaitingBank, canSend, sum } from './financeModel'
 
 /** Người nhận khi máy chủ không gắn tên: phí và hoa hồng về nền tảng, khoản còn lại xem ở ghi chú của lệnh. */
 const beneficiary = (i: PaymentInstructionResponse) =>
@@ -20,6 +20,7 @@ function SendDialog({ instruction, onClose }: { instruction: PaymentInstructionR
     quietError: true,
     onSuccess: (res) => {
       if (res.status === 'Succeeded') toast(`Lệnh chi số ${res.instructionId} đã thành công.`)
+      else if (awaitingBank(res.status)) toast(`Đã gửi lệnh chi số ${res.instructionId} sang ngân hàng. Đang chờ ngân hàng báo kết quả.`)
       else toast(`Cổng thanh toán từ chối lệnh chi số ${res.instructionId}. Có thể gửi lại.`, 'danger')
       onClose()
     },
@@ -50,7 +51,9 @@ export default function InstructionsTab() {
   const batch = params.get('batch') ?? ''
   const [batchText, setBatchText] = useState(batch)
   const [sending, setSending] = useState<PaymentInstructionResponse | null>(null)
-  const instructions = useGet<PaymentInstructionResponse[]>('/api/admin/payment-instructions', { Type: type, Status: status, BatchCode: batch })
+  const instructions = useGet<PaymentInstructionResponse[]>('/api/admin/payment-instructions', { Type: type, Status: status, BatchCode: batch }, {
+    refetchInterval: (query) => (query.state.data?.some((i) => awaitingBank(i.status)) ? BANK_POLL_MS : false),
+  })
 
   const setFilter = (key: string, value: string) => setParams((prev) => {
     const next = new URLSearchParams(prev)

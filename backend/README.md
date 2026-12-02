@@ -11,8 +11,10 @@ backend/
 │   ├── CrabShare.Api/                ← API (Controller, lát cắt dọc theo Features/)
 │   └── CrabShare.SettlementEngine/   ← thư viện quyết toán thuần (không phụ thuộc DB)
 ├── tools/CrabShare.DbMigrator/       ← chạy database/migrations/V*.sql bằng DbUp
+├── tools/CrabShare.MockBank/         ← ngân hàng giả lập chạy riêng ngoài API (tuỳ chọn, xem README trong đó)
 └── tests/
     ├── CrabShare.Api.Tests/          ← test API (WebApplicationFactory)
+    ├── CrabShare.MockBank.Tests/     ← test ngân hàng giả lập (không cần CSDL)
     └── CrabShare.SettlementEngine.Tests/  ← xUnit + FsCheck (TSK-12)
 ```
 

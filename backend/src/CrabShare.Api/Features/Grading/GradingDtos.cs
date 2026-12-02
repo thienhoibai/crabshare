@@ -61,7 +61,7 @@ public sealed record GradeDecisionResponse(string DecisionNo, string BatchCode, 
     string Status, bool IsCurrent, decimal? WeightG, decimal? CarapaceLengthCm, decimal? CIndex, decimal? EdgeBandMm, string? ProposedSize,
     string? ProposedCLevel, string? ProposedSensory, string? ProposedGrade, IReadOnlyList<string> HoldReasons, string? FinalSize, string? FinalGrade,
     string? SpecCode, bool IsSubstandard, string? LiveStatus, string? FoodSafety, string? RoeAssessment, string? SensoryNote, string? Reason, bool HasPhoto,
-    long? DecidedBy, DateTimeOffset? DecidedAt, long? HeldBy, long? SecondQcId, DateTimeOffset? SecondConfirmedAt, DateTimeOffset CreatedAt);
+    long? DecidedBy, DateTimeOffset? DecidedAt, long? HeldBy, long? SecondQcId, DateTimeOffset? SecondConfirmedAt, DateTimeOffset CreatedAt, long CrabUnitId);
 
 public sealed record SessionMeasurementsResponse(SessionResponse Session, IReadOnlyList<MeasurementValueResponse> Values,
     IReadOnlyList<AiInferenceResponse> Inferences, GradeDecisionResponse? Decision);

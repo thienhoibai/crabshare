@@ -88,9 +88,13 @@ public class DemoSeedDatabaseTests(DemoSeedFixture fixture) : IClassFixture<Demo
             Assert.Equal(new[] { "RailCamera", "Station", "WaterSensor" }, await db.Devices.OrderBy(d => d.DeviceType).Select(d => d.DeviceType).ToListAsync());
             Assert.True(await db.Offers.CountAsync(o => o.BatchId == batch.BatchId) >= 4);
             // Trại mẫu đã duyệt phải nhận được tiền giải ngân: đối tác đã xác minh, tên pháp lý khớp hồ sơ hộ nuôi (BR-012, BR-013).
-            var farm = await db.Operators.SingleAsync();
+            var farm = await db.Operators.SingleAsync(o => o.TaxCode == "2001234567");
+            var individual = await db.Operators.SingleAsync(o => o.TaxCode == "099000000001");
+            Assert.Null(individual.BusinessRegNo);
+            Assert.True(await db.Parties.AnyAsync(p => p.PartyId == individual.PartyId && p.PartyType == "Individual"));
             var farmParty = await db.Parties.SingleAsync(x => x.PartyId == farm.PartyId);
             Assert.Equal("Approved", farm.Status);
+            Assert.Equal("Company", farmParty.PartyType);
             Assert.Equal("Verified", farmParty.VerificationStatus);
             Assert.Equal(farm.LegalName, farmParty.LegalName);
             Assert.True(await db.PartnerRoles.AnyAsync(r => r.PartyId == farm.PartyId && r.RoleType == "Farmer" && r.Status == "Active" && r.ValidTo == null));

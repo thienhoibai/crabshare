@@ -29,6 +29,19 @@ public sealed class OperatorsController(OperatorService operators) : ControllerB
     public async Task<ActionResult<OperatorResponse>> Submit(CancellationToken ct)
         => Ok(await operators.SubmitAsync(ct));
 
+    [HttpPost("me/farm-photo")]
+    [Consumes("multipart/form-data")]
+    [RequestSizeLimit(6 * 1024 * 1024)]
+    public async Task<IActionResult> UploadFarmPhoto(IFormFile file, CancellationToken ct)
+    {
+        await operators.SaveFarmPhotoAsync(file, ct);
+        return NoContent();
+    }
+
+    [HttpGet("me/farm-photo")]
+    public async Task<IActionResult> FarmPhoto(CancellationToken ct)
+        => File(await operators.OpenMyFarmPhotoAsync(ct), "application/octet-stream");
+
     [HttpPost("me/appeal")]
     [EndpointSummary("Gửi kháng nghị khi hộ nuôi bị tạm dừng")]
     public async Task<ActionResult<OperatorResponse>> Appeal(OperatorDecisionRequest req, CancellationToken ct)

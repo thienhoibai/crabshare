@@ -66,6 +66,17 @@ Dùng khi CSDL trên Azure đã có tài khoản nhưng chưa có Lô nào, và 
 
 Seeder dùng lại các tài khoản mẫu `...@crabshare.local` và hộ nuôi mẫu đang có (giữ nguyên mật khẩu và hồ sơ), tạo thêm phần còn thiếu, đổi mã hộp kiểu cũ 3 chữ số sang 4 chữ số và thêm hộp cho đủ 0001–1740. Tài khoản của người dùng khác không bị đụng tới. Toàn bộ nằm trong một giao dịch: lỗi ở đâu thì CSDL giữ nguyên như trước. Khi đã có Lô, seeder tự bỏ qua nên chạy lại không sinh trùng. Các tài khoản do seeder tạo mới dùng mật khẩu demo của nhóm.
 
+### Thu tiền qua VNPay sandbox
+
+Tiền vào tài khoản của Lô đi qua Cổng thanh toán VNPAY khi App Service có hai cấu hình sau (người quản hạ tầng tự đặt trong Azure Portal, mục Environment variables; không ghi vào repo, không dán vào chat):
+
+| Cấu hình | Giá trị |
+|---|---|
+| `Payments__VnPay__TmnCode` | Mã website VNPAY cấp khi đăng ký sandbox (https://pay.vnpaytest.vn/dev-registration) |
+| `Payments__VnPay__HashSecret` | Secret Key đi kèm mã đó |
+
+Sau đó khai IPN URL trong trang quản trị merchant sandbox của VNPAY: `https://crabshare-api.azurewebsites.net/api/webhooks/vnpay-ipn`. Gỡ hai cấu hình thì web trở về mã QR thử nghiệm. Chi tiết: `backend/src/CrabShare.Api/Features/Payments/README.md`.
+
 ### Công cụ demo trên môi trường kiểm thử (giả lập chuyển khoản, kết thúc hạn góp ý)
 
 Mã QR của hệ thống là mã thử nghiệm, không có ngân hàng thật báo có. Vì vậy ngoài Development, người kiểm thử không xác nhận được khoản cọc hay khoản góp vốn nếu không có công cụ demo. Hai công tắc phải bật cùng nhau:

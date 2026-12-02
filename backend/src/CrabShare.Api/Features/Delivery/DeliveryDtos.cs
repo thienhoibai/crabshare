@@ -76,7 +76,8 @@ public sealed record ShipmentResponse(string ShipmentNo, string OrderNo, int Tra
 
 public sealed record OrderDeliveriesResponse(string OrderNo, string Status, long DepositAmount, long DepositApplied, string? TraceCode,
     IReadOnlyList<ShipmentResponse> Shipments, IReadOnlyList<InvoiceResponse> Invoices, DateTimeOffset? ReturnWindowEndsAt,
-    bool OutsideRadius = false, string? DeliveryTerms = null, long? DeliveryFeeTotal = null);
+    bool OutsideRadius = false, string? DeliveryTerms = null, long? DeliveryFeeTotal = null,
+    bool BatchHasNoStock = false, long RefundPending = 0, long RefundPaid = 0);
 
 public sealed record AllocationResponse(string CrabCode, string OrderNo, string OrderType, int? TrancheSeq, string? LineSpecCode, string? CrabSpecCode,
     bool IsSubstitution, string Status, DateTimeOffset AllocatedAt, DateTimeOffset? ReleasedAt, string? ReleaseReason);

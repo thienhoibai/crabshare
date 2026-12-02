@@ -10,9 +10,9 @@ const SalesTab = lazy(() => import('./tabs/SalesTab'))
 const MoneyTab = lazy(() => import('./tabs/MoneyTab'))
 
 /** Lô đã được duyệt và mở (gọi vốn với lô P, mua nguồn với lô T và A) cho tới khi đóng. */
-const OPENED = ['Funding', 'Sourcing', 'Stocked', 'InProduction', 'Harvesting', 'Selling', 'Liquidating', 'AwaitingSettlement', 'Settling', 'Settlement', 'Closed']
+const OPENED = ['Funding', 'Sourcing', 'Stocked', 'InProduction', 'Harvesting', 'Selling', 'ClosingNoStock', 'Liquidating', 'AwaitingSettlement', 'Settling', 'Settlement', 'Closed']
 /** Từ lúc có cua để đo: Lô có lưu nuôi đo khi thu hoạch, Lô không lưu nuôi đo ngay sau khi nhận (BR-150, BR-151). */
-const GRADING = ['InProduction', 'Harvesting', 'Selling', 'Liquidating', 'AwaitingSettlement', 'Settling', 'Settlement', 'Closed']
+const GRADING = ['InProduction', 'Harvesting', 'Selling', 'ClosingNoStock', 'Liquidating', 'AwaitingSettlement', 'Settling', 'Settlement', 'Closed']
 /** Từ lúc có cua đã duyệt hạng để bán qua đơn có hoá đơn (BR-177, BR-210) cho tới khi đóng Lô. */
 const SELLING = ['Harvesting', 'Selling', 'Liquidating', 'AwaitingSettlement', 'Settling', 'Settlement', 'Closed']
 

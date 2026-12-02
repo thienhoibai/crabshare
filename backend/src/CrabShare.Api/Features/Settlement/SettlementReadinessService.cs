@@ -2,6 +2,7 @@ using CrabShare.Api.Common.Auditing;
 using CrabShare.Api.Common.Errors;
 using CrabShare.Api.Common.Jobs;
 using CrabShare.Api.Features.Batches;
+using CrabShare.Api.Features.Grading;
 using CrabShare.Api.Infrastructure.Persistence;
 using CrabShare.Api.Infrastructure.Persistence.Entities;
 using Microsoft.EntityFrameworkCore;
@@ -17,10 +18,10 @@ public sealed record SettlementReadinessResponse(string BatchCode, string BatchS
 /// (1) mọi con cua đã nhận đã giao, bán, chết hoặc huỷ; (2) mọi đơn đặt trước ở trạng thái cuối; (3) đơn có hoá đơn và đơn hàng cuối đã thu đủ;
 /// (4) mọi lệnh hoàn tiền cho khách đã thành công; (5) hết mọi hạn đổi trả và không còn khiếu nại mở; (6) không còn giao dịch tiền chưa khớp.
 /// </summary>
-public sealed class SettlementReadinessService(AppDbContext db, TimeProvider clock, IAuditLog audit, BatchAccess access)
+public sealed class SettlementReadinessService(AppDbContext db, TimeProvider clock, IAuditLog audit, BatchAccess access, NoStockClosure noStock)
 {
-    private static readonly string[] Watching = ["Selling", "Liquidating"];
-    public static readonly string[] SettlementStages = ["Selling", "Liquidating", "AwaitingSettlement", "Settling", "Settlement", "Closed"];
+    private static readonly string[] Watching = ["Selling", "Liquidating", NoStockClosure.Status];
+    public static readonly string[] SettlementStages = [.. Watching, "AwaitingSettlement", "Settling", "Settlement", "Closed"];
 
     /// <param name="investorId">Người đang xem, nếu là nhà đầu tư: nhà đầu tư có vốn đã chốt ở Lô được xem sáu điều kiện (BR-183, BR-232).</param>
     public async Task<SettlementReadinessResponse> CheckAsync(string batchCode, CancellationToken ct, long? investorId = null)
@@ -67,7 +68,9 @@ public sealed class SettlementReadinessService(AppDbContext db, TimeProvider clo
     /// <summary>Lô đang bán hoặc đang thanh lý đủ sáu điều kiện thì chuyển AwaitingSettlement.</summary>
     public async Task<int> AdvanceAsync(CancellationToken ct)
     {
-        var candidates = await db.Batches.AsNoTracking().Where(b => Watching.Contains(b.Status)).Select(b => b.BatchId).ToListAsync(ct);
+        // Also recover batches rejected before this transition existed or whose last receipt closed later.
+        var candidates = await db.Batches.Where(b => Watching.Contains(b.Status)).Select(b => b.BatchId)
+            .Union(noStock.Candidates().Select(b => b.BatchId)).ToListAsync(ct);
         var moved = 0;
         foreach (var id in candidates)
         {
@@ -75,6 +78,8 @@ public sealed class SettlementReadinessService(AppDbContext db, TimeProvider clo
             {
                 await audit.LockAsync(ct);
                 var batch = await db.Batches.SingleAsync(b => b.BatchId == id, ct);
+                if (!Watching.Contains(batch.Status) || batch.Status == "Selling")
+                    await noStock.TryCloseAsync(batch, clock.GetUtcNow(), ct);
                 if (!Watching.Contains(batch.Status)) return false;
                 // Lô chưa có giao dịch nào (không nhận cua) không tự chuyển.
                 if (!await db.CrabUnits.AnyAsync(c => c.BatchId == id, ct)) return false;

@@ -36,8 +36,8 @@ public class OperatorsControllerTests(OperatorDatabaseFixture fixture) : IClassF
 {
     private static object Profile(string? taxCode = null) => new
     {
-        legalName = "  HTX Cua Việt  ", taxCode = taxCode ?? Random.Shared.NextInt64(1000000000, 9999999999).ToString(),
-        businessRegNo = "DK-123", farmAddress = "  Năm Căn, Cà Mau  "
+        legalName = "  HTX Cua Việt  ", taxCode = taxCode ?? Random.Shared.NextInt64(100000000000, 999999999999).ToString(),
+        farmAddress = "  Năm Căn, Cà Mau  "
     };
 
     private async Task<(HttpClient Client, AuthResponse Auth, string Password)> UserAsync()
@@ -58,6 +58,23 @@ public class OperatorsControllerTests(OperatorDatabaseFixture fixture) : IClassF
         Assert.Equal(HttpStatusCode.Created, response.StatusCode);
         Assert.EndsWith("/api/operators/me", response.Headers.Location!.ToString());
         return await response.Content.ReadFromJsonAsync<JsonElement>();
+    }
+
+    [Theory]
+    [InlineData("Individual", "07900000001", null)]
+    [InlineData("Individual", "079000000001", "DK-123")]
+    [InlineData("Household", "079000000001", null)]
+    [InlineData("Household", "1234567890", "DK-123")]
+    [InlineData("Company", "1234567890-001", "DK-123")]
+    public async Task Create_rejects_invalid_legal_details(string partyType, string taxCode, string? businessRegNo)
+    {
+        var (client, _, _) = await UserAsync();
+        var party = await client.PutAsJsonAsync("/api/me/party", new
+        { partyType, legalName = "Trại thử", representative = "Chủ trại" });
+        party.EnsureSuccessStatusCode();
+        var response = await client.PostAsJsonAsync("/api/operators", new
+        { legalName = "Trại thử", taxCode, businessRegNo, farmAddress = "Cà Mau" });
+        Assert.Equal(HttpStatusCode.UnprocessableEntity, response.StatusCode);
     }
 
     [Fact]
@@ -88,6 +105,15 @@ public class OperatorsControllerTests(OperatorDatabaseFixture fixture) : IClassF
         Assert.Contains(Roles.OperatorMember, refreshed.User.Roles);
         Assert.Equal(id, refreshed.User.OperatorId);
         Assert.Equal(id.ToString(), new JwtSecurityTokenHandler().ReadJwtToken(refreshed.AccessToken).Claims.Single(c => c.Type == "operator_id").Value);
+        Assert.Equal(HttpStatusCode.UnprocessableEntity, (await client.PostAsync("/api/operators/me/submit", null)).StatusCode);
+        using var bitmap = new SkiaSharp.SKBitmap(12, 12);
+        using var png = bitmap.Encode(SkiaSharp.SKEncodedImageFormat.Png, 100);
+        using var content = new MultipartFormDataContent();
+        var image = new ByteArrayContent(png.ToArray());
+        image.Headers.ContentType = new MediaTypeHeaderValue("image/png");
+        content.Add(image, "file", "farm.png");
+        Assert.Equal(HttpStatusCode.NoContent, (await client.PostAsync("/api/operators/me/farm-photo", content)).StatusCode);
+        Assert.Equal(png.ToArray(), await client.GetByteArrayAsync("/api/operators/me/farm-photo"));
         var submitted = await client.PostAsync("/api/operators/me/submit", null);
         Assert.Equal(HttpStatusCode.OK, submitted.StatusCode);
         var result = await submitted.Content.ReadFromJsonAsync<JsonElement>();
@@ -110,6 +136,7 @@ public class OperatorsControllerTests(OperatorDatabaseFixture fixture) : IClassF
         await using var db = fixture.OpenDb();
         var op = await db.Operators.FindAsync(created.GetProperty("operatorId").GetInt64());
         op!.Status = status;
+        op.FarmPhotoUri = "test-image.jpg";
         await db.SaveChangesAsync();
         Assert.Equal(expected, (await client.PutAsJsonAsync("/api/operators/me", Profile())).StatusCode);
         var submit = await client.PostAsync("/api/operators/me/submit", null);
@@ -152,7 +179,7 @@ public class OperatorsControllerTests(OperatorDatabaseFixture fixture) : IClassF
     [Fact]
     public async Task Duplicate_tax_code_rolls_back_operator_membership_and_role()
     {
-        var taxCode = Random.Shared.NextInt64(1000000000, 9999999999).ToString();
+        var taxCode = Random.Shared.NextInt64(100000000000, 999999999999).ToString();
         var (first, _, _) = await UserAsync();
         await CreateAsync(first, Profile(taxCode));
         var (second, auth, _) = await UserAsync();
@@ -179,6 +206,8 @@ public class OperatorsControllerTests(OperatorDatabaseFixture fixture) : IClassF
         Assert.Equal(1, await db.OperatorMembers.CountAsync(m => m.UserId == auth.User.UserId));
         Assert.Equal(1, await db.AppUserRoles.CountAsync(r => r.UserId == auth.User.UserId && r.RoleCode == Roles.OperatorMember));
         var operatorCount = await db.Operators.CountAsync();
+        await db.Operators.Where(o => o.OperatorMembers.Any(m => m.UserId == auth.User.UserId))
+            .ExecuteUpdateAsync(s => s.SetProperty(o => o.FarmPhotoUri, "test-image.jpg"));
         var submissions = await Task.WhenAll(
             client.PostAsync("/api/operators/me/submit", null),
             client.PostAsync("/api/operators/me/submit", null));

@@ -457,3 +457,68 @@ test('nhận tiền nhưng chưa đủ chữ ký không tuyên bố khoản góp
   await expect(contract.getByRole('button', { name: 'Ký số hợp đồng' })).toBeVisible()
   expect(server.mine[0].status).toBe('Reserved')
 })
+
+/** Kết quả trang /thanh-toan/vnpay nhận từ máy chủ sau khi VNPay đưa khách về. */
+const vnPayReturn = (paid: boolean) => ({
+  signatureValid: true, paid, outcome: paid ? 'Matched' : null, referenceCode: REFERENCE, paymentRequestId: 6001, purpose: 'Contribution', amount: 10_000_000,
+  message: paid ? 'Thanh toán thành công.' : 'Bạn đã huỷ giao dịch trên VNPay. Chưa có khoản tiền nào bị trừ.',
+})
+
+test('máy chủ bật cổng VNPay: bước chuyển khoản có nút Thanh toán qua VNPay thay mã QR; khách huỷ trên VNPay thì quay lại trả tiếp được', async ({ page, api }) => {
+  serve(api, holdingSpot())
+  api.get('/api/payments/methods', { vnPay: true })
+  // URL giả lập trỏ về chính trang kết quả, như lúc VNPay đưa khách về (spec không ra ngoài máy chủ dev).
+  api.post('/api/payments/vnpay/url', { paymentUrl: '/thanh-toan/vnpay?vnp_ResponseCode=24&vnp_TxnRef=X', txnRef: `${REFERENCE}101530`, expiresAt: daysFromNow(1) })
+  api.get('/api/payments/vnpay/return', vnPayReturn(false))
+  await page.goto(URL)
+  await expect(step(page, 4)).toBeVisible()
+
+  const pay = page.getByRole('button', { name: 'Thanh toán qua VNPay' })
+  await expect(pay).toBeVisible()
+  await expect(page.getByRole('img', { name: /Mã VietQR chuyển/ })).toHaveCount(0)
+  await expect(page.getByText('Không quét được mã? Chuyển khoản thủ công')).toHaveCount(0)
+  await expect(page.getByText(vnd(10_000_000)).first()).toBeVisible()
+  await expect(page.getByText(REFERENCE, { exact: true })).toBeVisible()
+
+  await pay.click()
+  await expect(page).toHaveURL(/\/thanh-toan\/vnpay\?vnp_ResponseCode=24/)
+  await expect(page.getByText('Thanh toán chưa hoàn tất', { exact: true })).toBeVisible()
+  await expect(page.getByText('Bạn đã huỷ giao dịch trên VNPay.')).toBeVisible()
+  expect(api.sent('POST', '/api/payments/vnpay/url').map((c) => c.body)).toEqual([{ referenceCode: REFERENCE }])
+  expect(api.sent('GET', '/api/payments/vnpay/return').map((c) => c.query)).toEqual([{ vnp_ResponseCode: '24', vnp_TxnRef: 'X' }])
+
+  // Chưa trả: quay lại đúng bước chuyển khoản, nút VNPay vẫn còn.
+  const back = page.getByRole('link', { name: 'Quay lại trang đang làm' })
+  await expect(back).toHaveAttribute('href', URL)
+  await back.click()
+  await expect(step(page, 4)).toBeVisible()
+  await expect(page.getByRole('button', { name: 'Thanh toán qua VNPay' })).toBeVisible()
+})
+
+test('VNPay báo đã trả: trang kết quả báo thành công và đưa nhà đầu tư về bước hợp đồng', async ({ page, api }) => {
+  const server = serve(api, holdingSpot())
+  api.get('/api/payments/methods', { vnPay: true })
+  api.post('/api/payments/vnpay/url', { paymentUrl: '/thanh-toan/vnpay?vnp_ResponseCode=00&vnp_TxnRef=X', txnRef: `${REFERENCE}101530`, expiresAt: daysFromNow(1) })
+  api.get('/api/payments/vnpay/return', () => {
+    // Máy chủ đã ghi nhận tiền: khoản góp sang Confirmed, không còn giữ chỗ.
+    const paid = confirmed(server.funding.myActiveReservation!)
+    server.mine = server.mine.map((c) => (c.contributionId === paid.contributionId ? paid : c))
+    server.funding = { ...server.funding, myActiveReservation: null }
+    return vnPayReturn(true)
+  })
+  await page.goto(URL)
+  await page.getByRole('button', { name: 'Thanh toán qua VNPay' }).click()
+
+  await expect(page.getByText('Thanh toán thành công', { exact: true })).toBeVisible()
+  await expect(page.getByText(vnd(10_000_000))).toBeVisible()
+  const back = page.getByRole('link', { name: 'Quay lại trang đang làm' })
+  await expect(back).toHaveAttribute('href', `${URL}?buoc=hop-dong`)
+  await back.click()
+  await expect(step(page, 5)).toBeVisible()
+})
+
+test('trang kết quả VNPay mở không kèm tham số thì nói rõ và không gọi máy chủ', async ({ page, api }) => {
+  await page.goto('/thanh-toan/vnpay')
+  await expect(page.getByText('Không có kết quả thanh toán nào để hiển thị')).toBeVisible()
+  expect(api.calls).toEqual([])
+})

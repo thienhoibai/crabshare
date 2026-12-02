@@ -97,7 +97,7 @@ function Handbooks({ minimum }: { minimum: string | null }) {
     ] },
   ]
   // Liên kết "Cách chia tiền" (/#chia) ở các trang khác mở sẵn cẩm nang đầu tư.
-  const [open, setOpen] = useState<string | null>(() => (window.location.hash === '#chia' ? 'dau-tu' : null))
+  const [open, setOpen] = useState<string | null>('dau-tu')
   useEffect(() => {
     const onHash = () => { if (window.location.hash === '#chia') setOpen('dau-tu') }
     window.addEventListener('hashchange', onHash)
