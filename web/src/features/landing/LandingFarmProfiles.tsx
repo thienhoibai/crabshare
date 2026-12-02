@@ -34,8 +34,10 @@ const place = (f: LandingPublicFarm) => [f.commune, f.district, f.province].filt
 const ILLUSTRATIVE_PHOTOS = '/landing/chu-trai/'
 const isIllustrative = (f?: LandingPublicFarm | null) => !!f?.ownerPhotoUrl?.startsWith(ILLUSTRATIVE_PHOTOS)
 const ILLUSTRATIVE_NOTE = 'Ảnh chủ trại là ảnh minh hoạ.'
-/** Trang chủ chỉ hiện sẵn chừng này trại ở danh sách và ở mục thành tích; phần còn lại mở bằng nút "Xem thêm". */
+/** Danh sách trại cạnh bản đồ chỉ hiện sẵn chừng này trại; phần còn lại mở bằng nút "Xem thêm". */
 const HOME_FARMS = 3
+/** Mục thành tích chỉ để chừng này hộ có thành tích, sản lượng cao nhất. */
+const TOP_FARMS = 6
 /** Khối lượng: từ 1.000 kg trở lên ghi theo tấn. */
 const weight = (kg: number) => (kg >= 1000 ? `${fmt(kg / 1000)} tấn` : `${fmt(kg)} kg`)
 
@@ -437,13 +439,24 @@ function AchievementCard({ group }: { group: LandingProductionGroup }) {
   )
 }
 
+/**
+ * Thứ hạng của một hộ ở mục thành tích, so lần lượt: kg đã giao cho khách, số cua theo kế hoạch,
+ * sản lượng dự kiến (kg), số cua đang nuôi. Số nào chưa công bố thì tính là 0; bằng nhau hết thì giữ thứ tự cũ.
+ */
+function rankOf(g: LandingProductionGroup) {
+  return [g.farm?.deliveredKg ?? 0, g.plannedQuantity ?? 0, g.projectedKg ?? 0, g.liveCrabCount ?? g.farm?.liveCrabCount ?? 0]
+}
+function byRank(a: LandingProductionGroup, b: LandingProductionGroup) {
+  const x = rankOf(a), y = rankOf(b)
+  for (let i = 0; i < x.length; i++) if (x[i] !== y[i]) return y[i] - x[i]
+  return 0
+}
+
 function AchievementsSection({ data }: { data: LandingBatchesData }) {
   const groups = data.productionGroups
-  const [showAll, setShowAll] = useState(false)
+  // Mục này chỉ để những hộ cao nhất; các ô số tổng phía trên vẫn tính trên mọi trại.
+  const cards = useMemo(() => [...groups].sort(byRank).slice(0, TOP_FARMS), [groups])
   if (!groups.length) return null
-  // Chỉ hiện sẵn vài thẻ cho gọn; các ô số tổng phía trên vẫn tính trên mọi trại.
-  const cards = showAll ? groups : groups.slice(0, HOME_FARMS)
-  const unit = groups.every((g) => g.farm) ? 'trại' : 'mục'
   // Số tổng chỉ tính khi đủ dữ liệu: trại nào chưa công bố số kg đã giao hay điểm thì không cộng.
   const farms = data.farms.map((f) => f.farm)
   const delivered = farms.length && farms.every((f) => f.deliveredKg !== undefined) ? farms.reduce((s, f) => s + f.deliveredKg!, 0) : null
@@ -464,12 +477,7 @@ function AchievementsSection({ data }: { data: LandingBatchesData }) {
           {ratingAverage !== null && <div><dt>Khách mua đánh giá</dt><dd>{fmt(ratingAverage)}<small> sao · {fmt(ratingCount, 0)} lượt</small></dd></div>}
         </dl>
         <div className="lfp-cards">{cards.map((g) => <AchievementCard key={g.key} group={g} />)}</div>
-        {groups.length > HOME_FARMS && (
-          <button type="button" className="lfp-more lfp-more--light" aria-expanded={showAll} onClick={() => setShowAll((v) => !v)}>
-            {showAll ? 'Thu gọn' : `Xem thêm ${fmt(groups.length - HOME_FARMS, 0)} ${unit}`}
-          </button>
-        )}
-        <p className="lfp-note">Sản lượng dự kiến tính từ số con trong kế hoạch nhân khối lượng bình quân mỗi con. Điểm đánh giá lấy từ khách đã nhận hàng.{cards.some((g) => isIllustrative(g.farm)) && ` ${ILLUSTRATIVE_NOTE}`}</p>
+        <p className="lfp-note">{groups.length > TOP_FARMS && `Hiện ${TOP_FARMS} hộ cao nhất. `}Sản lượng dự kiến tính từ số con trong kế hoạch nhân khối lượng bình quân mỗi con. Điểm đánh giá lấy từ khách đã nhận hàng.{cards.some((g) => isIllustrative(g.farm)) && ` ${ILLUSTRATIVE_NOTE}`}</p>
       </div>
     </section>
   )
