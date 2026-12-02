@@ -143,6 +143,35 @@ test('trại công bố chủ trại kèm ảnh minh hoạ: hiện tên, ảnh t
   await expect(page.locator('#san-luong')).not.toContainText('ảnh minh hoạ')
 })
 
+test('trang chủ chỉ hiện sẵn ba trại ở danh sách và ba thẻ thành tích; nút Xem thêm mở phần còn lại, bản đồ vẫn đủ ghim', async ({ page, api }) => {
+  const farmNo = (i: number) => ({ id: `farm-many-${i}`, name: `Trại số ${i}`, latitude: 8.7 + i * 0.05, longitude: 104.9 + i * 0.05, province: 'Cà Mau' })
+  mockLanding(api, [1, 2, 3, 4, 5].map((i) => openBatch(`P-MANY-${i}`, { status: 'InProduction', publicFarm: farmNo(i), plannedQuantity: 100, expectedAvgWeightG: 400 })))
+  await page.goto('/#trai-nuoi')
+  const farms = page.locator('#trai-nuoi')
+  await expect(farms.locator('.lfp-list li')).toHaveCount(3)
+  await expect(farms.locator('.lfp-list')).toContainText('Trại số 3')
+  await expect(farms.locator('.lfp-list')).not.toContainText('Trại số 4')
+  await expect(farms.locator('.lfp-pin')).toHaveCount(5)
+  await farms.getByRole('button', { name: 'Xem thêm 2 trại' }).click()
+  await expect(farms.locator('.lfp-list li')).toHaveCount(5)
+  await farms.getByRole('button', { name: 'Thu gọn' }).click()
+  await expect(farms.locator('.lfp-list li')).toHaveCount(3)
+
+  const achieved = page.locator('#san-luong')
+  await expect(achieved.getByRole('article')).toHaveCount(3)
+  await achieved.getByRole('button', { name: 'Xem thêm 2 trại' }).click()
+  await expect(achieved.getByRole('article')).toHaveCount(5)
+  await achieved.getByRole('button', { name: 'Thu gọn' }).click()
+  await expect(achieved.getByRole('article')).toHaveCount(3)
+
+  // Từ ba trại trở xuống thì không có nút.
+  mockLanding(api, [1, 2, 3].map((i) => openBatch(`P-FEW-${i}`, { status: 'InProduction', publicFarm: farmNo(i), plannedQuantity: 100, expectedAvgWeightG: 400 })))
+  await page.goto('/')
+  await page.reload()
+  await expect(page.locator('#trai-nuoi .lfp-list li')).toHaveCount(3)
+  await expect(page.locator('#trai-nuoi, #san-luong').getByRole('button', { name: /Xem thêm|Thu gọn/ })).toHaveCount(0)
+})
+
 test('hợp tác xã đứng tên hai lô có tổng sản lượng đúng khi thiếu hồ sơ trại', async ({ page, api }) => {
   const operator = 'HTX Cua Biển'
   const lots = [40, 30].map((plannedQuantity, i) => openBatch(`P-COOP-${i}`, {
