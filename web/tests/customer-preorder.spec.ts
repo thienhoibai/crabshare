@@ -122,7 +122,7 @@ test('đặt theo số con và theo kg, chọn nơi nhận, gửi đơn, quét Q
   await receiver.selectOption('12')
   await expect(receiver).toHaveValue('12')
   await expect(aside(page).getByText(sites[1].fullAddress, { exact: true })).toBeVisible()
-  await expect(aside(page).getByText(/Trong bán kính/)).toBeVisible()
+  await expect(aside(page).getByText('Giao tiêu chuẩn', { exact: true })).toBeVisible()
 
   await submit(page).click()
   const body: PreorderRequest = {
@@ -341,7 +341,7 @@ test('giới hạn 200 km chặn cả đặt trước và xin báo phí trước
   api.get(`/api/batches/${batchP.batchCode}/delivery-area`, ({ query }) => ({
     dispatchSiteName: 'Kho xuất của lô', dispatchAddress: 'Ấp Hàng Vịnh, Cà Mau',
     dispatchLatitude: 8.7601, dispatchLongitude: 105.0503,
-    distanceKm: 200, deliveryRadiusKm: 200, hasCoordinates: true,
+    distanceKm: query.siteId === '11' ? 200 : 50, deliveryRadiusKm: 200, hasCoordinates: true, requiresDeliveryQuote: false,
     outsideRadius: query.siteId === '11', exceedsDeliveryLimit: query.siteId === '11',
   }))
   await signIn(page, 'Customer')
@@ -364,7 +364,7 @@ test('giới hạn 200 km chặn cả đặt trước và xin báo phí trước
   await expect(page.getByRole('button', { name: 'Xin điều kiện & phụ phí giao xa' })).toHaveCount(0)
   await receiver.selectOption('12')
   await expect(warning).toHaveCount(0)
-  await expect(summary.getByText('Trong bán kính 200 km')).toBeVisible()
+  await expect(summary.getByText('Cách trại dưới 50 km')).toBeVisible()
   await expect(submit(page)).toBeEnabled()
   await receiver.selectOption('11')
   await expect(submit(page)).toBeDisabled()
@@ -377,8 +377,9 @@ test('địa chỉ ngoài bán kính phải xin báo phí và đồng ý điều
   let quotes: { status: string }[] = []
   let farmerOffered = false
   api.get(`/api/batches/${batchP.batchCode}/delivery-area`, ({ query }) => ({
-    distanceKm: query.siteId === String(sites[0].siteId) ? 185.4 : 30,
-    deliveryRadiusKm: 30,
+    distanceKm: query.siteId === String(sites[0].siteId) ? 85.2 : 30,
+    deliveryRadiusKm: 200,
+    requiresDeliveryQuote: query.siteId === String(sites[0].siteId),
     hasCoordinates: true,
     outsideRadius: query.siteId === String(sites[0].siteId),
   }))
@@ -391,7 +392,7 @@ test('địa chỉ ngoài bán kính phải xin báo phí và đồng ý điều
       deliverySiteId: sites[0].siteId,
       latitude: sites[0].latitude,
       longitude: sites[0].longitude,
-      distanceKm: 185.4,
+      distanceKm: 85.2,
       status: 'Offered',
       expiresAt: dateFromNow(2),
       terms: 'Giao xe lạnh đóng thùng xốp giữ ẩm trong ngày',
@@ -411,14 +412,14 @@ test('địa chỉ ngoài bán kính phải xin báo phí và đồng ý điều
   await expect(page.getByRole('heading', { name: 'Đặt trước', level: 1 })).toBeVisible()
   const summary = aside(page)
   const receiver = summary.getByRole('combobox', { name: 'Địa chỉ nhận hàng' })
-  const warning = summary.getByText('Địa chỉ nhận ngoài bán kính giao', { exact: true })
+  const warning = summary.getByText('Giao xa có phụ phí', { exact: true })
   await expect(summary.locator('summary')).toHaveText(`Giao từ ${batchP.executorName}`)
-  await expect(summary.getByText('Cách trại 185,4 km')).toBeVisible()
+  await expect(summary.getByText('Cách trại 85,2 km')).toBeVisible()
   await expect(warning).toBeVisible()
-  await expect(summary.getByText(/Vượt vùng 30 km của trại thêm 155,4 km/)).toBeVisible()
+  await expect(summary.getByText(/Cua có thể yếu đi khi vận chuyển xa/)).toBeVisible()
   await receiver.selectOption(String(sites[1].siteId))
   await expect(summary.getByText('Cách trại 30 km')).toBeVisible()
-  await expect(summary.getByText('Trong bán kính 30 km')).toBeVisible()
+  await expect(summary.getByText('Giao tiêu chuẩn', { exact: true })).toBeVisible()
   await expect(warning).toHaveCount(0)
   await receiver.selectOption(String(sites[2].siteId))
   await expect(summary).toContainText('Cần ghim địa chỉ nhận')
@@ -439,7 +440,7 @@ test('địa chỉ ngoài bán kính phải xin báo phí và đồng ý điều
   await expect(aside(page)).toContainText('Phụ phí giao xa (trả khi nhận)250.000')
   await expect(submit(page)).toBeDisabled()
 
-  const checkboxes = page.getByRole('checkbox')
+  const checkboxes = page.getByRole('checkbox', { name: /Tôi đã hiểu cua có thể yếu đi/ })
   await expect(checkboxes).toHaveCount(1)
   await checkboxes.nth(0).check()
   await expect(submit(page)).toBeEnabled()
@@ -449,5 +450,6 @@ test('địa chỉ ngoài bán kính phải xin báo phí và đồng ý điều
   expect(api.sent('POST', '/api/preorders')[0].body).toMatchObject({
     deliveryQuoteId: 501,
     acceptDeliveryTerms: true,
+    acceptFreshnessRisk: true,
   })
 })

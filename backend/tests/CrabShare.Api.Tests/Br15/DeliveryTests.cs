@@ -503,7 +503,7 @@ public sealed class DeliveryTests(Br15Fixture f) : IClassFixture<Br15Fixture>
         var order = await Br15Fixture.Body(await Br15Fixture.PostJson(buyer, "/api/preorders", new
         {
             batchCode = batch.Code, deliverySiteId = farSiteId, lines = linesReq,
-            deliveryQuoteId = quoteId, acceptDeliveryTerms = true,
+            deliveryQuoteId = quoteId, acceptDeliveryTerms = true, acceptFreshnessRisk = true,
         }));
         var orderNo = order.GetProperty("orderNo").GetString()!;
         await Br15Scenario.PayAsync(f, order.GetProperty("deposit").GetProperty("referenceCode").GetString()!);
@@ -514,7 +514,7 @@ public sealed class DeliveryTests(Br15Fixture f) : IClassFixture<Br15Fixture>
         var summary = await TrancheAsync(s);
         Assert.Equal(order.GetProperty("placedAt").GetDateTimeOffset(), summary.GetProperty("placedAt").GetDateTimeOffset());
         Assert.Equal(order.GetProperty("deliveryDistanceKm").GetDecimal(), summary.GetProperty("deliveryDistanceKm").GetDecimal());
-        Assert.Equal(30m, summary.GetProperty("currentDeliveryRadiusKm").GetDecimal());
+        Assert.Equal(200m, summary.GetProperty("currentDeliveryRadiusKm").GetDecimal());
         Assert.True(summary.GetProperty("outsideRadius").GetBoolean());
         Assert.Equal(200_000L, summary.GetProperty("deliveryFee").GetInt64());
         Assert.Equal(200_000L, summary.GetProperty("orderDeliveryFeeTotal").GetInt64());

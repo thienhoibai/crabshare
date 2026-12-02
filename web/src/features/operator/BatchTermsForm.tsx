@@ -1,7 +1,7 @@
 /* Điều khoản của một Lô P nháp (BatchRequest, BR-018…055): POST /api/batches khi tạo, PUT /api/batches/{code} khi sửa.
    Form chia hai bước ngắn dùng chung một trạng thái: "Lô" (thông tin và lưu nuôi) rồi "Giá và vốn" (chào giá, giá sàn, vốn, thù lao).
    Ô ít dùng có sẵn giá trị mặc định và nằm trong khối gấp. Vốn mục tiêu do hệ thống tính ở bước chi phí; hạn gọi vốn do Admin đặt khi duyệt. */
-import { MAX_DELIVERY_KM } from '../../shared/lib/delivery'
+import { deliveryPolicy, MAX_DELIVERY_KM } from '../../shared/lib/delivery'
 import { useState, type FormEvent } from 'react'
 import { ArrowRight, Plus, Save, Trash2 } from 'lucide-react'
 import type { BatchRequest, BatchResponse, PartySiteResponse, PartySummaryResponse } from '../../shared/api/api.gen'
@@ -29,7 +29,6 @@ function initial(b: BatchResponse | null) {
     expectedAvgWeightG: b?.expectedAvgWeightG ?? null as number | null,
     expectedGrade: b?.expectedGrade ?? '',
     saleDays: b?.saleDays ?? 14 as number | null,
-    deliveryRadiusKm: b?.deliveryRadiusKm ?? 50 as number | null,
     dispatchSiteId: b?.dispatchSite ? String(b.dispatchSite.siteId) : '',
     expectedReceiptDate: b?.expectedReceiptDate ?? '',
     minViableCapital: b && b.minViableCapital > 1 ? b.minViableCapital : null as number | null,
@@ -89,7 +88,6 @@ export default function BatchTermsForm({ batch, part, onPart, onSaved }: {
     (!f.expectedReceiptDate || f.expectedReceiptDate <= todayIso()) && 'Ngày nhận cua phải sau hôm nay',
     f.hasHolding && !f.holdingDays && 'Nhập số ngày nuôi',
     !f.saleDays && 'Nhập số ngày bán',
-    (!f.deliveryRadiusKm || f.deliveryRadiusKm < 0.1 || f.deliveryRadiusKm > MAX_DELIVERY_KM) && `Bán kính giao phải từ 0,1 đến ${MAX_DELIVERY_KM} km.`,
   ].filter(Boolean) as string[]
   const missingPrice = [
     (!offers || offers.length === 0) && 'Chọn ít nhất một quy cách và điền đủ ba ô',
@@ -111,7 +109,7 @@ export default function BatchTermsForm({ batch, part, onPart, onSaved }: {
       title: f.title.trim(), crabType: f.crabType, plannedQuantity: f.plannedQuantity ?? 0, hasHolding: f.hasHolding,
       holdingDays: f.hasHolding ? f.holdingDays : null, restockCutoffDays: f.hasHolding ? f.restockCutoffDays : null,
       expectedAvgWeightG: f.expectedAvgWeightG ?? 0, expectedGrade: f.expectedGrade.trim() || null, saleDays: f.saleDays ?? 14,
-      deliveryRadiusKm: f.deliveryRadiusKm ?? 50, dispatchSiteId: f.dispatchSiteId ? Number(f.dispatchSiteId) : null,
+      deliveryRadiusKm: MAX_DELIVERY_KM, dispatchSiteId: f.dispatchSiteId ? Number(f.dispatchSiteId) : null,
       expectedReceiptDate: f.expectedReceiptDate, minViableCapital: f.minViableCapital, minViableBasis: f.minViableBasis.trim(),
       survivalThresholdPct: threshold, baseRemunerationPct: base,
       remunerationTiers: customTiers ? tiers.map((t) => ({ survivalFromPct: t.from ?? 0, survivalToPct: t.to ?? 0, ratePct: t.rate ?? 0 })) : [],
@@ -166,8 +164,8 @@ export default function BatchTermsForm({ batch, part, onPart, onSaved }: {
                 <Field label="Số ngày bán">
                   <NumberInput unit="ngày" max={180} value={f.saleDays} onChange={(v) => set('saleDays', v)} />
                 </Field>
-                <Field label={`Bán kính giao (tối đa ${MAX_DELIVERY_KM} km)`}>
-                  <DecimalInput unit="km" value={f.deliveryRadiusKm} onChange={(v) => set('deliveryRadiusKm', v)} />
+                <Field label="Bán kính giao tối đa" hint={deliveryPolicy}>
+                  <Input readOnly value={`${MAX_DELIVERY_KM} km`} />
                 </Field>
                 {f.hasHolding && (
                   <Field label="Hạn thả bù" hint="Tính từ ngày thả đầu tiên">

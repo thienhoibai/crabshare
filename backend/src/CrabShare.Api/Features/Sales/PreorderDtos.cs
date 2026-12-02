@@ -18,6 +18,7 @@ public sealed class PreorderRequest : IValidatableObject
     public long? DeliveryQuoteId { get; set; }
     /// <summary>Khách đồng ý điều kiện và phụ phí giao ngoài bán kính của người nuôi.</summary>
     public bool AcceptDeliveryTerms { get; set; }
+    public bool AcceptFreshnessRisk { get; set; }
 
     public IEnumerable<ValidationResult> Validate(ValidationContext context)
     {
@@ -87,8 +88,12 @@ public sealed record PreorderResponse(string OrderNo, string BatchCode, string B
     IReadOnlyList<TrancheResponse> Tranches, DepositPaymentResponse? Deposit, string? CancelReason,
     bool OutsideRadius = false, string? DeliveryTerms = null, long? DeliveryFeeTotal = null);
 
-public sealed record DeliveryAreaResponse(decimal? DistanceKm, decimal? DeliveryRadiusKm, bool HasCoordinates, bool OutsideRadius, bool ExceedsDeliveryLimit,
-    string DispatchSiteName, string DispatchAddress, decimal DispatchLatitude, decimal DispatchLongitude);
+public sealed record DeliveryAreaResponse(decimal? DistanceKm, decimal? DeliveryRadiusKm, bool HasCoordinates, bool RequiresDeliveryQuote, bool ExceedsDeliveryLimit,
+    string DispatchSiteName, string DispatchAddress, decimal DispatchLatitude, decimal DispatchLongitude)
+{
+    // Compatibility with clients that use this flag for the non-standard delivery flow.
+    public bool OutsideRadius => RequiresDeliveryQuote || ExceedsDeliveryLimit;
+}
 
 public sealed class DeliveryQuoteFee
 {

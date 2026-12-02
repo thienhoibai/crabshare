@@ -94,7 +94,7 @@ test.describe('Giao hàng ở mọi Lô', () => {
 
   test('mở từng đợt để xem giờ Việt Nam, điểm nhận và phụ phí đã chốt', async ({ page, api }) => {
     const order = { ...trancheToShip, placedAt: '2026-12-02T06:45:34Z', deliveryDistanceKm: 85.2 }
-    const quoted = { ...order, orderNo: 'OD-BAOPHI', outsideRadius: true, currentDeliveryRadiusKm: 50,
+    const quoted = { ...order, orderNo: 'OD-BAOPHI', outsideRadius: true, currentDeliveryRadiusKm: 200,
       orderDeliveryFeeTotal: 150000, deliveryTerms: 'Giao bằng xe lạnh' }
     api.get(`/api/batches/${CODE}/delivery-tranches`, [order,
       { ...quoted, trancheId: 9101, seq: 1, deliveryFee: 0 },

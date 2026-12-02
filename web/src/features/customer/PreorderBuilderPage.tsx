@@ -13,7 +13,7 @@ import {
   DecimalInput, Field, options, Money, NumberInput, OpAside, OpBack, OpBtn, OpDl, OpEmpty, OpError, OpHeading, OpLoading, OpModal, OpNote, OpPanel, Select,
   errorMessage, formatDateTime, formatVnd, label, toast, useGet, useSend,
 } from '../../shared/ui/console'
-import { MAX_DELIVERY_KM } from '../../shared/lib/delivery'
+import { deliveryPolicy, MAX_DELIVERY_KM, QUOTE_FROM_KM } from '../../shared/lib/delivery'
 import { preorderUnavailable } from '../public/batchView'
 import { fmtKg, fmtKm, orderHref } from './customerData'
 import { PayBox } from './PayBox'
@@ -158,10 +158,12 @@ export default function PreorderBuilderPage() {
   const reqTranches = split ? toTrancheRequests(splitLines, split) : null
   const distanceKm = area.data?.distanceKm
   const overLimit = area.data?.exceedsDeliveryLimit || (distanceKm != null && distanceKm > MAX_DELIVERY_KM)
-  const outsideRadius = !overLimit && !!area.data?.outsideRadius
-  const radiusKm = area.data ? area.data.deliveryRadiusKm : b.deliveryRadiusKm
+  const requiresQuote = !!area.data?.requiresDeliveryQuote
+  let distanceText = distanceKm == null ? '' : fmtKm(distanceKm)
+  if (overLimit && distanceKm === MAX_DELIVERY_KM) distanceText = `hơn ${fmtKm(MAX_DELIVERY_KM)}`
+  if (!requiresQuote && distanceKm === QUOTE_FROM_KM) distanceText = `dưới ${fmtKm(QUOTE_FROM_KM)}`
   const needsPin = missingCoordinates || (area.isSuccess && distanceKm == null)
-  const matchingQuote = outsideRadius && chosen
+  const matchingQuote = requiresQuote && chosen
     ? (quotes.data ?? []).find((q) => q.tranches.every(t => t.dueDate && t.dueDate >= minDate) && sameDraft(q, chosen, reqLines, reqTranches))
     : undefined
   const offeredQuote = matchingQuote?.status === 'Offered' ? matchingQuote : undefined
@@ -179,8 +181,8 @@ export default function PreorderBuilderPage() {
                 : area.isPending ? 'Đang kiểm tra phạm vi giao hàng.'
                   : area.isError ? 'Chưa kiểm tra được phạm vi giao hàng. Vui lòng thử lại.' : null
   const problem = baseProblem
-    ?? (outsideRadius && !offeredQuote ? 'Địa chỉ ngoài bán kính giao: cần người nuôi báo điều kiện & phụ phí trước khi đặt.'
-      : outsideRadius && !acceptTerms ? 'Vui lòng đồng ý điều kiện giao và phụ phí từng đợt.' : null)
+    ?? (requiresQuote && !offeredQuote ? 'Trại cần báo phí giao xa trước khi bạn đặt cọc.'
+      : requiresQuote && !acceptTerms ? 'Vui lòng xác nhận lưu ý về tình trạng cua và phụ phí giao xa.' : null)
 
   const submit = () => {
     if (problem || !chosen) return
@@ -190,9 +192,10 @@ export default function PreorderBuilderPage() {
       deliverySiteId: chosen.siteId,
       lines: reqLines,
       tranches: reqTranches,
-      ...(outsideRadius ? {
+      ...(requiresQuote ? {
         deliveryQuoteId: offeredQuote?.quoteId ?? null,
         acceptDeliveryTerms: acceptTerms,
+        acceptFreshnessRisk: acceptTerms,
       } : {}),
     })
   }
@@ -278,7 +281,7 @@ export default function PreorderBuilderPage() {
 
           <OpPanel title="Lịch và điều kiện giao">
             <p className="rd-muted">Mỗi đơn giao tới một địa chỉ cho tất cả các đợt. Muốn nhận tại địa điểm khác, vui lòng tạo đơn riêng.</p>
-            {outsideRadius && area.data && (
+            {requiresQuote && area.data && (
               <div id="dieu-kien-giao-xa" className="op-stack" tabIndex={-1} style={{ gap: 10 }}>
                 {!matchingQuote || matchingQuote.status === 'Declined' || matchingQuote.status === 'Expired' ? (
                   <div className="op-stack" style={{ gap: 8 }}>
@@ -300,10 +303,10 @@ export default function PreorderBuilderPage() {
                     </div>
                   </div>
                 ) : matchingQuote.status === 'Requested' ? (
-                  <OpNote tone="info">Đã gửi yêu cầu giao ngoài bán kính. Đang chờ người nuôi phản hồi điều kiện và phụ phí.</OpNote>
+                  <OpNote tone="info">Đã gửi yêu cầu giao xa. Đang chờ người nuôi phản hồi điều kiện và phụ phí.</OpNote>
                 ) : offeredQuote && (
                   <div className="op-subform op-stack" style={{ gap: 10 }}>
-                    <b>Điều kiện & phụ phí giao ngoài bán kính từ người nuôi</b>
+                    <b>Điều kiện và phụ phí giao xa từ trại</b>
                     <p>{offeredQuote.terms}</p>
                     <OpDl items={[
                       ...(offeredQuote.fees ?? []).map((f) => ({ label: `Phụ phí đợt ${f.seq}`, value: formatVnd(f.deliveryFee ?? 0) })),
@@ -312,7 +315,7 @@ export default function PreorderBuilderPage() {
                     {offeredQuote.expiresAt && <small className="rd-muted">Báo phí có hiệu lực tới {formatDateTime(offeredQuote.expiresAt)}.</small>}
                     <label className="op-inline" style={{ alignItems: 'flex-start', cursor: 'pointer' }}>
                       <input type="checkbox" checked={acceptTerms} onChange={(e) => setAcceptedQuoteId(e.target.checked ? offeredQuote.quoteId : null)} />
-                      <span>Tôi đồng ý điều kiện giao và tổng phụ phí ngoài bán kính ({formatVnd(offeredQuote.totalDeliveryFee ?? 0)}) của người nuôi.</span>
+                      <span>Tôi đã hiểu cua có thể yếu đi khi vận chuyển xa và đồng ý với điều kiện giao cùng tổng phụ phí {formatVnd(offeredQuote.totalDeliveryFee ?? 0)}.</span>
                     </label>
                   </div>
                 )}
@@ -361,7 +364,7 @@ export default function PreorderBuilderPage() {
                   <a href={`https://www.google.com/maps/search/?api=1&query=${area.data.dispatchLatitude}%2C${area.data.dispatchLongitude}`}
                     target="_blank" rel="noreferrer">Xem điểm xuất hàng trên bản đồ</a>
                 )}
-                <p>Bán kính giao tiêu chuẩn <b>{radiusKm != null ? fmtKm(radiusKm) : 'Chưa cấu hình'}</b>.{radiusKm !== MAX_DELIVERY_KM && <> Giới hạn đặt hàng <b>{fmtKm(MAX_DELIVERY_KM)}</b>.</>} Khoảng cách tính theo đường chim bay.</p>
+                <p>{deliveryPolicy} Khoảng cách tính theo đường chim bay.</p>
               </div>
             </details>
             {chosen && <div className="customer-delivery-area" aria-live="polite" aria-atomic="true">
@@ -372,16 +375,16 @@ export default function PreorderBuilderPage() {
                 : area.isPending ? <small>Đang tính khoảng cách đến điểm nhận…</small>
                 : distanceKm != null && <>
                   <p className="customer-delivery-distance">
-                    <span>Cách trại <b>{overLimit && distanceKm === MAX_DELIVERY_KM ? `hơn ${fmtKm(MAX_DELIVERY_KM)}` : fmtKm(distanceKm)}</b></span>
-                    {radiusKm != null && !outsideRadius && !overLimit &&
-                      <span className="customer-delivery-ok"><CheckCircle2 size={14} aria-hidden="true" /> Trong bán kính {fmtKm(radiusKm)}</span>}
+                    <span>Cách trại <b>{distanceText}</b></span>
+                    {!requiresQuote && !overLimit &&
+                      <span className="customer-delivery-ok"><CheckCircle2 size={14} aria-hidden="true" /> Giao tiêu chuẩn</span>}
                   </p>
                   {overLimit ? <OpNote tone="danger">
                     <strong>Vượt giới hạn giao {MAX_DELIVERY_KM} km</strong>
                     <p>Chọn điểm nhận gần hơn để đặt hàng hoặc xin báo phí.</p>
-                  </OpNote> : outsideRadius && radiusKm != null && <OpNote tone="danger">
-                    <strong>Địa chỉ nhận ngoài bán kính giao</strong>
-                    <p>Vượt vùng {fmtKm(radiusKm)} của trại thêm {fmtKm(distanceKm - radiusKm)}. Cần chốt phụ phí trước khi cọc.</p>
+                  </OpNote> : requiresQuote && <OpNote tone="danger">
+                    <strong>Giao xa có phụ phí</strong>
+                    <p>Cua có thể yếu đi khi vận chuyển xa. Bạn cần xác nhận điều kiện giao và phụ phí trước khi đặt cọc.</p>
                     <a href="#dieu-kien-giao-xa">Xem điều kiện và phụ phí giao xa</a>
                   </OpNote>}
                 </>}
@@ -390,7 +393,7 @@ export default function PreorderBuilderPage() {
           <OpDl items={[
             { label: 'Số lượng', value: `${totalCrabs} con · ${fmtKg(totalKg)}` },
             { label: 'Giá trị ước tính', value: formatVnd(totalValue) },
-            ...(chosen && area.isSuccess && distanceKm != null && !needsPin && !outsideRadius && !overLimit
+            ...(chosen && area.isSuccess && distanceKm != null && !needsPin && !requiresQuote && !overLimit
               ? [{ label: 'Phụ phí giao xa', value: formatVnd(0) }] : []),
             ...(offeredQuote ? [{ label: 'Phụ phí giao xa (trả khi nhận)', value: formatVnd(offeredQuote.totalDeliveryFee ?? 0) }] : []),
             { label: `Tiền cọc ${a.depositRatePct}%`, value: formatVnd(deposit), total: true },

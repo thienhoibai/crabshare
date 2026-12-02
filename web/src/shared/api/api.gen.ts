@@ -717,12 +717,13 @@ export interface DeliveryAreaResponse {
   distanceKm: number | null
   deliveryRadiusKm: number | null
   hasCoordinates: boolean
-  outsideRadius: boolean
+  requiresDeliveryQuote: boolean
   exceedsDeliveryLimit: boolean
   dispatchSiteName: string
   dispatchAddress: string
   dispatchLatitude: number
   dispatchLongitude: number
+  outsideRadius?: boolean
 }
 
 export interface DeliveryQuoteDecisionRequest {
@@ -1901,6 +1902,7 @@ export interface PreorderRequest {
   tranches?: TrancheRequest[] | null
   deliveryQuoteId?: number | null
   acceptDeliveryTerms?: boolean
+  acceptFreshnessRisk?: boolean
 }
 
 export interface PreorderResponse {

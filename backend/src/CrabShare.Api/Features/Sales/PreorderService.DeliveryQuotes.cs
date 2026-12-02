@@ -42,8 +42,8 @@ public sealed partial class PreorderService
             var site = await DeliverySiteAsync(request.DeliverySiteId, partyId, ct);
             var area = await DeliveryAreaAsync(batch, site, ct);
             ValidateDeliveryDestination(area);
-            if (!area.OutsideRadius)
-                throw new BusinessRuleException("preorder.quote_not_needed", "Địa chỉ nằm trong bán kính giao của Lô, không cần xin báo phí giao xa.");
+            if (!area.RequiresDeliveryQuote)
+                throw new BusinessRuleException("preorder.quote_not_needed", "Điểm nhận thuộc vùng giao tiêu chuẩn, không phát sinh phụ phí giao xa.");
 
             var offers = await db.Offers.Include(o => o.Spec).Where(o => o.BatchId == batch.BatchId).ToListAsync(ct);
             var lines = BuildLines(batch, offers, request.Lines, now);
@@ -133,6 +133,8 @@ public sealed partial class PreorderService
                 ValidateDeliveryDestination(area);
                 if (quote.DistanceKm > DeliveryRange.MaxKm)
                     throw OverDeliveryLimit();
+                if (!area.RequiresDeliveryQuote)
+                    throw new BusinessRuleException("preorder.quote_not_needed", "Điểm nhận hiện thuộc vùng giao tiêu chuẩn.");
                 var tranches = ReadQuoteOrder(quote).Tranches!;
                 if (tranches.Any(t => t.DueDate < DeliveryToday(now)))
                     throw new BusinessRuleException("preorder.tranche_date", "Ngày giao đã qua. Khách cần chọn lịch mới để xin báo phí.");
@@ -140,6 +142,8 @@ public sealed partial class PreorderService
                 if (request.Fees is null || !request.Fees.Select(f => f.Seq).Order().SequenceEqual(seqs))
                     throw new BusinessRuleException("preorder.quote_fees", "Mỗi đợt giao phải có một mức phụ phí.");
                 foreach (var fee in request.Fees) BatchService.Validate(fee);
+                if (!request.Fees.Any(f => f.DeliveryFee > 0))
+                    throw new BusinessRuleException("preorder.quote_fees", "Tổng phụ phí giao xa phải lớn hơn 0 đ.");
                 quote.FeesJson = JsonSerializer.Serialize(request.Fees.OrderBy(f => f.Seq).ToList());
                 var deadline = quote.Batch.BatchMode == "P" ? quote.Batch.FundingDeadline : quote.Batch.PreorderDeadline;
                 quote.ExpiresAt = deadline is { } end && end < now.AddHours(48) ? end : now.AddHours(48);
@@ -230,10 +234,9 @@ public sealed partial class PreorderService
         decimal? distance = latitude is { } lat && longitude is { } lng
             ? BatchExploreService.DistanceKm(lat, lng, dispatch.Latitude.Value, dispatch.Longitude.Value)
             : null;
-        var radius = DeliveryRange.StandardRadius(batch.DeliveryRadiusKm);
         decimal? displayKm = distance is { } km ? decimal.Round(km, 1) : null;
         var exceedsLimit = distance > DeliveryRange.MaxKm;
-        return new(displayKm, radius, distance.HasValue, exceedsLimit || displayKm > radius, exceedsLimit,
+        return new(displayKm, DeliveryRange.MaxKm, distance.HasValue, DeliveryRange.RequiresQuote(distance), exceedsLimit,
             dispatch.Name, dispatch.FullAddress, dispatch.Latitude.Value, dispatch.Longitude.Value);
     }
 }

@@ -6,8 +6,9 @@ public static class DeliveryRange
 {
     public const int MaxKm = 200;
 
-    public static decimal? StandardRadius(decimal? configured)
-        => configured is { } radius ? Math.Min(radius, MaxKm) : null;
+    public const int QuoteFromKm = 50;
+
+    public static bool RequiresQuote(decimal? distanceKm) => distanceKm is >= QuoteFromKm and <= MaxKm;
 }
 
 /// <summary>
@@ -37,7 +38,7 @@ public sealed class BatchRequest : IValidatableObject
     [Range(50, 5000)] public int ExpectedAvgWeightG { get; set; }
     [StringLength(50)] public string? ExpectedGrade { get; set; }
     [Range(1, 180)] public short SaleDays { get; set; } = 14;
-    [Range(0.1, DeliveryRange.MaxKm, ErrorMessage = "Bán kính giao phải từ 0,1 đến {2} km.")] public decimal DeliveryRadiusKm { get; set; } = 50;
+    [Range(0.1, DeliveryRange.MaxKm, ErrorMessage = "Bán kính giao phải từ 0,1 đến {2} km.")] public decimal DeliveryRadiusKm { get; set; } = DeliveryRange.MaxKm;
 
     /// <summary>Địa điểm xuất hàng của đơn vị thực hiện (trại hoặc kho). Bỏ trống thì dùng trại mặc định.</summary>
     public long? DispatchSiteId { get; set; }

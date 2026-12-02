@@ -62,7 +62,7 @@ public sealed partial class PreorderService(AppDbContext db, ICurrentUser me, Ti
             var area = await DeliveryAreaAsync(batch, site, ct);
             ValidateDeliveryDestination(area);
             var distance = area.DistanceKm!.Value;
-            var outsideRadius = area.OutsideRadius;
+            var outsideRadius = area.RequiresDeliveryQuote;
 
             var offers = await db.Offers.Include(o => o.Spec).Where(o => o.BatchId == batch.BatchId).ToListAsync(ct);
             var lines = BuildLines(batch, offers, req.Lines, now);
@@ -75,16 +75,18 @@ public sealed partial class PreorderService(AppDbContext db, ICurrentUser me, Ti
             {
                 if (req.DeliveryQuoteId is not { } quoteId)
                     throw new BusinessRuleException("preorder.out_of_radius",
-                        $"Địa chỉ cách điểm xuất hàng {distance} km, ngoài bán kính giao {area.DeliveryRadiusKm} km (BR-085). Cần gửi yêu cầu điều kiện và phụ phí giao xa từ người nuôi.");
+                        $"Địa chỉ cách điểm xuất hàng {distance} km, thuộc diện giao xa từ {DeliveryRange.QuoteFromKm} km (BR-085). Cần gửi yêu cầu điều kiện và phụ phí giao xa từ người nuôi.");
                 if (!req.AcceptDeliveryTerms)
                     throw new BusinessRuleException("preorder.terms_not_accepted",
-                        "Bạn cần xác nhận đồng ý điều kiện giao và phụ phí ngoài bán kính của người nuôi.");
+                        "Bạn cần xác nhận đồng ý điều kiện giao và phụ phí giao xa của người nuôi.");
+                if (!req.AcceptFreshnessRisk)
+                    throw new BusinessRuleException("preorder.freshness_risk_not_accepted", "Bạn cần xác nhận đã hiểu cua có thể yếu đi khi vận chuyển xa.");
                 quote = await db.PreorderDeliveryQuotes
                     .FromSqlInterpolated($"SELECT * FROM dbo.sales_record WITH (UPDLOCK, HOLDLOCK) WHERE record_type = 'DeliveryQuote' AND sales_record_id = {quoteId}")
                     .SingleOrDefaultAsync(ct)
-                    ?? throw new BusinessRuleException("preorder.quote_unavailable", "Không tìm thấy báo phí giao ngoài bán kính.");
+                    ?? throw new BusinessRuleException("preorder.quote_unavailable", "Không tìm thấy báo phí giao xa.");
                 if (quote.BatchId != batch.BatchId || quote.CustomerId != userId || quote.Status != "Offered" || quote.ExpiresAt is not { } quoteExpiry || quoteExpiry <= now)
-                    throw new BusinessRuleException("preorder.quote_unavailable", "Báo phí giao ngoài bán kính chưa được duyệt, đã dùng hoặc đã hết hạn.");
+                    throw new BusinessRuleException("preorder.quote_unavailable", "Báo phí giao xa chưa được duyệt, đã dùng hoặc đã hết hạn.");
                 if (quote.DistanceKm > DeliveryRange.MaxKm) throw OverDeliveryLimit();
                 if (quote.DeliverySiteId != site.PartyRecordId || quote.DeliveryAddress != site.FullAddress ||
                     quote.Latitude != site.Latitude || quote.Longitude != site.Longitude ||
@@ -159,7 +161,7 @@ public sealed partial class PreorderService(AppDbContext db, ICurrentUser me, Ti
             await audit.WriteAsync("sales_order", order.OrderId, "preorder", null, new
             {
                 order.OrderNo, batch.BatchCode, estimatedValue = estimated, deposit, rate, convertedCrabs = converted, hold,
-                outsideRadius, deliveryFeeTotal = outsideRadius ? deliveryFeeTotal : 0,
+                outsideRadius, acceptedFreshnessRisk = outsideRadius && req.AcceptFreshnessRisk, deliveryFeeTotal = outsideRadius ? deliveryFeeTotal : 0,
                 quoteId = quote?.SalesRecordId,
                 lines = lines.Select(l => new { l.SpecId, l.OrderMode, l.QtyCrabs, l.QtyKg, l.ConvertedCrabs, price = (long)l.PricePerKg }),
             }, ct);
@@ -334,7 +336,7 @@ public sealed partial class PreorderService(AppDbContext db, ICurrentUser me, Ti
             var now = clock.GetUtcNow();
             if (order.OutsideRadius)
                 throw new BusinessRuleException("preorder.tranche_locked_outside_radius",
-                    "Đơn giao ngoài bán kính đã chốt điều kiện và phụ phí theo từng đợt nên không tự chia lại đợt được.");
+                    "Đơn giao xa đã chốt điều kiện và phụ phí theo từng đợt nên không tự chia lại đợt được.");
             if (order.Status is not (PreorderStatus.PendingDeposit or PreorderStatus.Deposited or PreorderStatus.Confirmed) ||
                 (order.Status == PreorderStatus.PendingDeposit && order.HoldExpiresAt <= now) ||
                 batch.Status is "Selling" or "ClosingNoStock" or "Settlement" or "Closed")

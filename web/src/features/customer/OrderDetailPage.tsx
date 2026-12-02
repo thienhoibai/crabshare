@@ -132,7 +132,7 @@ export default function OrderDetailPage() {
       )}
       {o.outsideRadius && (
         <OpNote tone="info">
-          <b>Đơn giao ngoài bán kính ({o.deliveryDistanceKm !== null ? fmtKm(o.deliveryDistanceKm) : ''}):</b>{' '}
+          <b>Đơn giao xa ({o.deliveryDistanceKm !== null ? fmtKm(o.deliveryDistanceKm) : ''}):</b>{' '}
           {o.deliveryTerms ? `${o.deliveryTerms}. ` : ''}
           {o.deliveryFeeTotal != null ? `Tổng phụ phí giao xa: ${formatVnd(o.deliveryFeeTotal)}. ` : ''}
         </OpNote>

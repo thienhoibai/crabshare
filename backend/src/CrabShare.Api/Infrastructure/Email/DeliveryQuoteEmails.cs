@@ -43,6 +43,7 @@ public sealed class DeliveryQuoteEmails(AppDbContext db, IOptions<EmailOptions> 
         if (eventType is "Offered" or "Accepted")
             detail += $"\nTổng phí giao: {Money(fees.Sum(f => f.DeliveryFee))}. Phí giao thu khi nghiệm thu từng đợt; tiền cọc chỉ tính trên tiền cua.";
         if (eventType == "Requested") detail += "\nYêu cầu này chưa giữ cua và chưa phát sinh đặt cọc. Vui lòng vào web để báo phí hoặc từ chối.";
+        if (eventType == "Offered") detail += "\nCua có thể yếu đi khi vận chuyển xa. Hãy đọc và xác nhận điều kiện cùng phụ phí trên web.";
         if (eventType == "Offered" && quote.ExpiresAt is { } expiry)
             detail += $"\nBáo phí có hiệu lực đến {expiry.ToOffset(TimeSpan.FromHours(7)):dd/MM/yyyy HH:mm} (UTC+7). Khách phải chấp nhận trên web trước khi đặt cọc. Số lượng được kiểm tra lại lúc tạo đơn.";
         if (eventType == "Declined") detail += "\nYêu cầu đã kết thúc, chưa có đơn hoặc khoản cọc. Bạn có thể chọn địa chỉ khác hoặc gửi yêu cầu mới.";

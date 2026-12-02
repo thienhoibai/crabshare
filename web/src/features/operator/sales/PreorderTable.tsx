@@ -18,7 +18,7 @@ export function PreorderTable({ rows, showBatch = false, empty = 'Chưa có đơ
               <span className="os-sub">
                 {formatDate(o.placedAt)}
                 {showBatch ? ` · Lô ${o.batchCode}` : ''}
-                {o.outsideRadius ? ' · Ngoài bán kính (Đã cam kết CL)' : ''}
+                {o.outsideRadius ? ' · Giao xa · Đã chốt phụ phí' : ''}
               </span>
             </>
           ),
