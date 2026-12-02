@@ -100,7 +100,7 @@ export default function OverviewTab({ code, batch: b }: BatchTabProps) {
               { label: 'Khối lượng trung bình', value: b.expectedAvgWeightG ? `${b.expectedAvgWeightG} g` : null },
               { label: 'Hạng dự kiến', value: b.expectedGrade },
               { label: 'Ngày nhận cua', value: formatDate(b.expectedReceiptDate) },
-              { label: 'Bán kính giao', value: b.deliveryRadiusKm ? `${b.deliveryRadiusKm} km` : null },
+              { label: 'Bán kính giao tối đa', value: b.deliveryRadiusKm ? `${b.deliveryRadiusKm} km` : null },
               { label: 'Nơi xuất hàng', value: b.dispatchSite?.name },
               { label: 'Cơ sở quyết toán', value: settlementBasisLabel(b.settlementBasis) },
               { label: 'Bên cam kết thu mua', value: b.offtakeBuyer?.legalName },

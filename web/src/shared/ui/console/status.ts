@@ -289,7 +289,7 @@ const MAPS = {
     OilRoeCrab: ['Cua gạch dầu', 'mute'],
     SoftShellCrab: ['Cua lột', 'mute'],
   },
-  sex: { Male: ['Đực', 'mute'], Female: ['Cái', 'mute'] },
+  sex: { Male: ['Đực', 'mute'], Female: ['Cái', 'mute'], Unknown: ['Chưa xác định', 'mute'] },
   box: {
     Available: ['Trống', 'mute'],
     Occupied: ['Đang có cua', 'ok'],

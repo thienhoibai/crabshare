@@ -8,7 +8,7 @@ import { dateFromNow, daysFromNow, reply, type Api, type PageUnderTest } from '.
 export const batchP: ExploreBatchResponse = {
   batchCode: 'P-2611-01', batchMode: 'P', status: 'Funding', title: 'Cua gạch Năm Căn tháng 12', crabType: 'RoeCrab', executorName: 'HTX Năm Căn',
   plannedQuantity: 600, fundedQuantity: null, hasHolding: true, holdingDays: 30, saleDays: 14, expectedAvgWeightG: 420, expectedGrade: 'A',
-  expectedReceiptDate: dateFromNow(20), deliveryRadiusKm: 350, distanceKm: null, standardCostTotal: 180_000_000, standardCostPerCrab: 300_000,
+  expectedReceiptDate: dateFromNow(20), deliveryRadiusKm: 200, distanceKm: null, standardCostTotal: 180_000_000, standardCostPerCrab: 300_000,
   offers: [
     { specCode: 'RC-L-A', specName: 'Cua gạch L hạng A', sizeCode: 'L', gradeCode: 'A', pricePerKg: 520_000, conversionWeightG: 420, offeredQuantity: 300 },
     { specCode: 'RC-M-A', specName: 'Cua gạch M hạng A', sizeCode: 'M', gradeCode: 'A', pricePerKg: 480_000, conversionWeightG: 380, offeredQuantity: 240 },

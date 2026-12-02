@@ -117,12 +117,15 @@ test('hàng chờ của Lô: số liệu buổi đo và thẻ con đầu tiên v
   await expect(main).not.toContainText('QR')
   for (const kind of ['white', 'red']) expect(api.sent('GET', `/api/measurement-sessions/${draft.sessionNo}/images/${kind}`).map((c) => c.auth)).toEqual([`Bearer ${TOKEN}`])
 
-  const proposal = main.getByText('Đề xuất', { exact: true }).locator('..')
+  const proposal = main.getByText('Đề xuất phân hạng', { exact: true }).locator('..')
   await expect(proposal).toContainText('Size XL')
   await expect(proposal).toContainText('Đặc cấp')
   await expect(valueOf(main, 'Khối lượng')).toHaveText('372,4 g')
   await expect(valueOf(main, 'Chỉ số C')).toHaveText('0,6754 g/cm³')
   await expect(valueOf(main, 'Dài mai')).toHaveText('8,2 cm')
+  const formula = main.getByRole('link', { name: 'C = khối lượng (g) / chiều dài mai (cm)³' })
+  await expect(formula).toHaveAttribute('href', 'https://file2.foodmate.net/wenku2024/TSCFA0014-2024.pdf#page=6')
+  await expect(formula).toHaveAttribute('target', '_blank')
   await expect(proposal.getByRole('button', { name: 'Nguồn · Phân cỡ' })).toBeVisible()
   await expect(proposal.getByRole('button', { name: 'Nguồn · Hạng cua' })).toBeVisible()
   await main.getByRole('button', { name: 'Nguồn · Đánh giá gạch' }).hover()
@@ -172,7 +175,7 @@ test('số đo sát ngưỡng: thẻ chỉ ra số nào sát ngưỡng nào; h�
   // 303,5 g cách ngưỡng 300 g của size L chưa tới 2%; chỉ số C 0,6396 thì không sát ngưỡng nào.
   await expect(valueOf(main, 'Khối lượng · sát ngưỡng 300')).toHaveText('303,5 g')
   await expect(valueOf(main, 'Chỉ số C')).toHaveText('0,6396 g/cm³')
-  const proposal = main.getByText('Đề xuất', { exact: true }).locator('..')
+  const proposal = main.getByText('Đề xuất phân hạng', { exact: true }).locator('..')
   await expect(proposal).toContainText('Size L')
   await expect(proposal).toContainText('Cấp 1')
 
@@ -236,7 +239,7 @@ test('con cần thước kẹp: chưa duyệt được; nhập dài mai thì đ�
   await expect(main.getByText(first.crabCode, { exact: true })).toBeVisible()
   await expect(main.getByText('Ảnh chưa đạt')).toBeVisible()
   await expect(main.getByText('Cần đo thước kẹp')).toBeVisible()
-  const proposal = main.getByText('Đề xuất', { exact: true }).locator('..')
+  const proposal = main.getByText('Đề xuất phân hạng', { exact: true }).locator('..')
   await expect(proposal).toContainText('Size L')
   await expect(proposal).toContainText('Chưa có hạng')
   await expect(valueOf(main, 'Khối lượng')).toHaveText('331 g')
@@ -293,7 +296,7 @@ test('con cần thước kẹp: chưa duyệt được; nhập dài mai thì đ�
 
 /* ---------- duyệt, giữ lại, loại bỏ ---------- */
 
-test('duyệt đúng hạng đề xuất sau kiểm cảm quan: gửi hạng cuối, con rời hàng chờ sang Đã xử lý', async ({ page, api }) => {
+test('duyệt đúng hạng đề xuất sau kiểm cảm quan: gửi hạng cuối, con rời hàng chờ sang Đã xử lý', { tag: '@smoke' }, async ({ page, api }) => {
   const queue = liveDecisions(api)
   api.post(act(draft, 'approve'), () => queue.replace({ ...approvedFrom(draft), specCode: 'FAT-XL-SPECIAL', sensoryNote: 'Mai cứng, yếm chắc' }))
   await page.goto(PAGE)
@@ -374,7 +377,7 @@ test('chưa có hạng đề xuất (chờ kiểm cảm quan): người kiểm t
   const main = page.getByRole('main')
   await expect(main.getByText(pending.crabCode, { exact: true })).toBeVisible()
   await expect(main.getByText('Chờ kiểm cảm quan')).toBeVisible()
-  const proposal = main.getByText('Đề xuất', { exact: true }).locator('..')
+  const proposal = main.getByText('Đề xuất phân hạng', { exact: true }).locator('..')
   await expect(proposal).toContainText('Size XL')
   await expect(proposal).toContainText('Chưa có hạng')
 
@@ -725,6 +728,9 @@ test('đổi hạng con đã duyệt: chỉ chọn được size, hạng không 
   await dialog.getByLabel('Lý do').fill(' Khách soi lại thấy yếm mềm ')
   await dialog.getByLabel('Chụp ảnh').setInputFiles(photo('can-cu.png'))
   await expect(save).toBeDisabled()
+  await size.click()
+  await expect.poll(() => size.evaluate(el => el.matches(':open'))).toBe(true)
+  await page.keyboard.press('Enter')
   await size.selectOption({ label: 'Ngoài cỡ' })
   await expect(dialog.getByText('Cua dưới chuẩn, rời quy cách đặt trước.')).toBeVisible()
   await size.selectOption({ label: 'Size XL' })

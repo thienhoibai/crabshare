@@ -122,6 +122,9 @@ public static class FeatureRegistry
         services.AddScoped<PartyService>();
         services.AddScoped<PartyDocumentService>();
         services.AddScoped<IBatchLifecycleHooks, PreorderLedger>();     // G2 sổ đặt trước: tỷ lệ đặt trước, Lô mở, Lô huỷ
+        services.AddOptions<CrabShare.Api.Features.Sales.DeliveryTariff>().BindConfiguration("DeliveryTariff")
+            .Validate(t => !t.Enabled || t.Bands().Skip(1).All(b => b.FeePerTranche is > 0 and <= 100_000_000),
+                "Cần cấu hình đủ ba mức phụ phí giao xa cho mỗi đợt.").ValidateOnStart();
         services.AddScoped<CrabShare.Api.Features.Sales.PreorderService>(); // G2 đặt trước theo quy cách (BR-084…097, BR-234)
         services.AddScoped<IPaymentPurposeHandler, PreorderDepositHandler>();
         services.AddScoped<PreorderHoldExpiryService>();
@@ -129,6 +132,7 @@ public static class FeatureRegistry
         services.AddScoped<BatchAccess>();
         services.AddScoped<CrabShare.Api.Features.Quality.QcAssignmentService>(); // G3 phân ngẫu nhiên QC (BR-017)
         services.AddScoped<CrabShare.Api.Features.Sourcing.SourcingService>();     // G3 đơn mua nguồn, phiếu nhận, kiểm đầu vào
+        services.AddScoped<CrabShare.Api.Features.Sourcing.IncomingGradeAiService>();
         services.AddScoped<CrabShare.Api.Features.Holding.HoldingService>();       // G3 đợt lưu nuôi, xếp hộp, sự kiện tồn
         services.AddScoped<CrabShare.Api.Features.Devices.DeviceIngestService>();  // G4 API nhận dữ liệu thiết bị (mục 11 Hướng dẫn)
         services.AddScoped<CrabShare.Api.Features.Devices.IStationMeasurementProcessor, CrabShare.Api.Features.Grading.GradingStationProcessor>();

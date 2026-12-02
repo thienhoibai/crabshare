@@ -728,7 +728,21 @@ export interface DeliveryAreaResponse {
   distanceKm: number | null
   deliveryRadiusKm: number | null
   hasCoordinates: boolean
-  outsideRadius: boolean
+  requiresDeliveryQuote: boolean
+  exceedsDeliveryLimit: boolean
+  dispatchSiteName: string
+  dispatchAddress: string
+  dispatchLatitude: number
+  dispatchLongitude: number
+  feePerTranche: number | null
+  feeBands: DeliveryFeeBand[]
+  outsideRadius?: boolean
+}
+
+export interface DeliveryFeeBand {
+  fromKm: number
+  toKm: number
+  feePerTranche: number
 }
 
 export interface DeliveryQuoteDecisionRequest {
@@ -1184,8 +1198,8 @@ export type IFormFile = File
 
 export interface IncomingInspectionRequest {
   species: string
-  sex: string
-  maturity: string
+  sex?: string | null
+  maturity?: string | null
   speciesOk?: boolean
   alive?: boolean
   healthy?: boolean
@@ -1721,6 +1735,8 @@ export interface PartySiteResponse {
   contactPhone: string | null
   isDefault: boolean
   status: string
+  fullAddress: string
+  deliveryPinConfirmed: boolean
 }
 
 export interface PartySummaryResponse {
@@ -1911,7 +1927,9 @@ export interface PreorderRequest {
   lines: PreorderLineRequest[]
   tranches?: TrancheRequest[] | null
   deliveryQuoteId?: number | null
+  expectedDeliveryFeeTotal?: number | null
   acceptDeliveryTerms?: boolean
+  acceptFreshnessRisk?: boolean
 }
 
 export interface PreorderResponse {
@@ -2458,6 +2476,7 @@ export interface SiteRequest {
   contactName?: string | null
   contactPhone?: string | null
   isDefault?: boolean
+  deliveryPinConfirmed?: boolean | null
 }
 
 export interface SiteVisitReportResponse {
@@ -2706,6 +2725,15 @@ export interface TrancheStatusResponse {
   lines: TrancheLineStatus[]
   shipmentNo: string | null
   shipmentStatus: string | null
+  placedAt: string
+  deliveryDistanceKm: number | null
+  currentDeliveryRadiusKm: number | null
+  outsideRadius: boolean
+  deliveryTerms: string | null
+  deliveryFee: number | null
+  orderDeliveryFeeTotal: number | null
+  orderEstimatedValue: number
+  orderDepositAmount: number | null
 }
 
 export interface UnmatchedTransactionResponse {

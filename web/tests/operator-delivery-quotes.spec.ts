@@ -5,8 +5,8 @@ test('trại xem số lượng từng đợt và báo phí riêng cho một đ�
   mockOperator(api)
   await noDevReload(page)
   const quote = {
-    quoteId: 501, batchCode: CODE, deliverySiteId: 12, deliveryAddress: 'Chi nhánh A, Hà Nội',
-    latitude: 21.0278, longitude: 105.8342, distanceKm: 1200, status: 'Requested',
+    quoteId: 501, batchCode: CODE, deliverySiteId: 12, deliveryAddress: 'Chi nhánh A, Cà Mau',
+    latitude: 9.282, longitude: 105.625, distanceKm: 85, status: 'Requested',
     expiresAt: null, terms: null, fees: null, totalDeliveryFee: null, orderId: null,
     lines: [{ specCode: 'FAT-L-SPECIAL', mode: 'ByCount', qtyCrabs: 20 }],
     tranches: [
@@ -24,10 +24,11 @@ test('trại xem số lượng từng đợt và báo phí riêng cho một đ�
   await page.goto('/operator/preorders')
   await page.getByRole('button', { name: 'Báo phí', exact: true }).click()
   const dialog = page.getByRole('dialog')
-  await expect(dialog).toContainText('Chi nhánh A, Hà Nội')
+  await expect(dialog).toContainText('Chi nhánh A, Cà Mau')
   await expect(dialog).toContainText('FAT-L-SPECIAL: 12 con')
   await expect(dialog).toContainText('FAT-L-SPECIAL: 8 con')
-  await dialog.getByLabel('Điều kiện giao hàng ngoài bán kính').fill('Nhận tại bến, đóng thùng giữ ẩm')
+  await dialog.getByLabel('Điều kiện giao xa').fill('Nhận tại bến, đóng thùng giữ ẩm')
+  await expect(dialog.getByRole('button', { name: 'Gửi điều kiện & phụ phí' })).toBeDisabled()
   await dialog.locator('input').nth(0).fill('150000')
   await dialog.locator('input').nth(1).fill('100000')
   await dialog.getByRole('button', { name: 'Gửi điều kiện & phụ phí', exact: true }).click()

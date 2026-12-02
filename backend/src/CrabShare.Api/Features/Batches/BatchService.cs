@@ -221,7 +221,8 @@ public sealed class BatchService(AppDbContext db, ICurrentUser me, TimeProvider 
         batch.ExpectedOutputKg = decimal.Round(req.PlannedQuantity * (decimal)req.ExpectedAvgWeightG / 1000m, 3);
         batch.ExpectedGrade = req.ExpectedGrade?.Trim();
         batch.SaleDays = req.SaleDays;
-        batch.DeliveryRadiusKm = req.DeliveryRadiusKm;
+        // Older clients may still submit a per-batch radius. New preorders share the same delivery limits.
+        batch.DeliveryRadiusKm = DeliveryRange.MaxKm;
         batch.DispatchSiteId = site.PartyRecordId;
         batch.ExpectedReceiptDate = req.ExpectedReceiptDate;
         batch.MinViableBasis = req.MinViableBasis?.Trim();
@@ -669,7 +670,7 @@ public sealed class BatchService(AppDbContext db, ICurrentUser me, TimeProvider 
         var editable = canWrite && Editable.Contains(b.Status);
         return new BatchResponse(b.BatchCode, b.BatchMode, b.Status, b.Title, b.CrabType, b.OperatorId,
             refs.FirstOrDefault(r => r.PartyId == b.ExecutorPartyId), b.SeedQuantity, b.FundedQuantity, b.HasHolding,
-            b.HasHolding ? b.CycleDays : null, b.RestockCutoffDays, b.ExpectedAvgWeightG, b.ExpectedGrade, b.SaleDays, b.DeliveryRadiusKm, site,
+            b.HasHolding ? b.CycleDays : null, b.RestockCutoffDays, b.ExpectedAvgWeightG, b.ExpectedGrade, b.SaleDays, DeliveryRange.MaxKm, site,
             b.ExpectedReceiptDate, (long)b.TargetCapital, (long)b.MinViableCapital, b.MinViableBasis, (long)b.MinContribution,
             b.SurvivalThresholdPct, b.BaseRemunerationPct, tiers, b.FloorPricePerKg is { } floor ? (long)floor : null,
             refs.FirstOrDefault(r => r.PartyId == b.OfftakeBuyerPartyId), b.SettlementBasis, b.PlatformFeeRatePct, offers, plan,

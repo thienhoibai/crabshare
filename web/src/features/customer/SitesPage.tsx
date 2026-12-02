@@ -26,7 +26,7 @@ export default function SitesPage() {
         ) : (
           <div className="op-cards">
             {rows.map((s) => {
-              const located = s.latitude != null && s.longitude != null
+              const located = s.deliveryPinConfirmed && s.latitude != null && s.longitude != null
               return (
                 <div key={s.siteId} className="op-card">
                   <span className="op-card__body">
@@ -34,11 +34,11 @@ export default function SitesPage() {
                       <OpIcon tone="gold"><MapPin size={20} /></OpIcon>
                       <span className="op-inline">
                         {s.isDefault && <OpBadge tone="ok">Mặc định</OpBadge>}
-                        {!located && <OpBadge>Chưa có vị trí</OpBadge>}
+                        {!located && <OpBadge>Chưa xác nhận vị trí</OpBadge>}
                       </span>
                     </span>
                     <b className="op-card__title">{s.name}</b>
-                    <span className="op-card__sub">{s.addressLine}{s.province ? `, ${s.province}` : ''}</span>
+                    <span className="op-card__sub">{s.fullAddress}</span>
                     {(s.contactName || s.contactPhone) && <span className="op-card__sub">{[s.contactName, s.contactPhone].filter(Boolean).join(' · ')}</span>}
                     <span className="op-card__foot">
                       <OpBtn variant="ghost" sm onClick={() => setEditing(s)}><Pencil size={15} /> Sửa</OpBtn>

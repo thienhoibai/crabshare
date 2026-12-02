@@ -67,7 +67,7 @@ export const pendingBatch: BatchResponse = {
   batchCode: 'P-2612-07', batchMode: 'P', status: 'PendingApproval', title: 'Cua gạch Đầm Dơi tháng 1', crabType: 'RoeCrab', operatorId: 7,
   executor: { partyId: 21, partyCode: 'PT-0021', legalName: 'HTX Đầm Dơi' },
   plannedQuantity: 600, fundedQuantity: null, hasHolding: true, holdingDays: 30, restockCutoffDays: 7, expectedAvgWeightG: 420, expectedGrade: 'Cấp 1',
-  saleDays: 14, deliveryRadiusKm: 350,
+  saleDays: 14, deliveryRadiusKm: 100,
   dispatchSite: { siteId: 5, siteCode: 'ST-0005', name: 'Trại Đầm Dơi', addressLine: 'Ấp Tân Điền, Đầm Dơi, Cà Mau', latitude: null, longitude: null },
   expectedReceiptDate: dateFromNow(25),
   targetCapital: 200_000_000, minViableCapital: 150_000_000, minViableBasis: 'Đủ mua 450 con cua nguồn', minContribution: 5_000_000,

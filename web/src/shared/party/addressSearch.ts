@@ -1,4 +1,4 @@
-type MapPosition = { latitude: number; longitude: number }
+import type { MapPosition } from './LocationMap'
 
 type Hit = {
   lat: string
@@ -20,6 +20,15 @@ function point(hit: Hit): MapPosition | null {
   const latitude = Number(hit.lat), longitude = Number(hit.lon)
   return hit.lat && hit.lon && Number.isFinite(latitude) && Math.abs(latitude) <= 90 && Number.isFinite(longitude) && Math.abs(longitude) <= 180
     ? { latitude, longitude } : null
+}
+
+export async function geocodeNominatim(query: string) {
+  try {
+    const [first] = await lookup(query, AbortSignal.timeout(2500))
+    return first ? point(first) : null
+  } catch {
+    return null
+  }
 }
 
 const roadKey = (text: string) => text.toLocaleLowerCase('vi').normalize('NFD').replace(/\p{Diacritic}/gu, '')
@@ -61,4 +70,14 @@ export async function searchVnAddress(streetLine: string, locality: string, sign
     }
   }
   return null
+}
+
+export function getBrowserPosition(options: PositionOptions): Promise<MapPosition> {
+  return new Promise((resolve, reject) => {
+    navigator.geolocation.getCurrentPosition(
+      (p) => resolve({ latitude: p.coords.latitude, longitude: p.coords.longitude }),
+      (err) => reject(err),
+      options,
+    )
+  })
 }

@@ -1,9 +1,10 @@
 /* Kiểm đầu vào: /qc/kiem-dau-vao (phiếu nhận chờ tôi kiểm) và /qc/kiem-dau-vao/:receiptNo (kiểm từng con của một phiếu).
-   Mỗi con: nhập khối lượng rồi ghi (POST /api/goods-receipts/{no}/inspections). Máy chủ kết luận; con đạt được cấp mã cua nội bộ,
+   Mỗi con: lấy số cân hoặc nhập từ cân ngoài rồi ghi. Máy chủ kết luận; con đạt được cấp mã cua nội bộ,
    con không đạt hỏi lại một lần rồi mới ghi. Người kiểm được phân tự bấm hoàn tất phiếu (POST …/complete).
    Mã cua nội bộ chỉ là mã chữ để tra trong hệ thống, không có tem hay QR cho từng con. */
 import type { GoodsReceiptResponse, IncomingInspectionRequest, InspectionResponse } from '../src/shared/api/api.gen'
-import { expect, reply, signIn, test, type Api } from './support/app'
+import { expect, file, PNG, reply, signIn, test, type Api } from './support/app'
+import type { IncomingGradeAiAssessment, IncomingGradeAiReview } from '../src/features/qc/IncomingGradeAiPanel'
 import {
   OTHER_QC, batchGrading, batchIncoming, crab, mockQc, noDevReload, order, pick, receipt, receiptDone, stockedCrabs, taskGrading, valueOf, vnDate,
 } from './support/qc'
@@ -11,10 +12,11 @@ import {
 const PAGE = `/qc/kiem-dau-vao/${receipt.receiptNo}?lo=${batchIncoming.batchCode}`
 const RECEIPT = `/api/goods-receipts/${receipt.receiptNo}`
 const INSPECTIONS = `${RECEIPT}/inspections`
+const GRADEAI = `${RECEIPT}/gradeai`
 
 /** Bản ghi kiểm một con với mọi lựa chọn mặc định của trang cho Lô cua thịt. */
 const inspection = (weightG: number, over: Partial<IncomingInspectionRequest> = {}): IncomingInspectionRequest => ({
-  species: 'Scylla paramamosain', sex: 'Male', maturity: 'Mature', speciesOk: true, alive: true, healthy: true, twoClaws: true, foodSafe: true, weightG, note: null,
+  species: 'Scylla paramamosain', speciesOk: true, alive: true, healthy: true, twoClaws: true, foodSafe: true, weightG, note: null,
   ...over,
 })
 
@@ -28,13 +30,17 @@ function liveReceipt(api: Api, start: GoodsReceiptResponse = receipt, crabType =
   api.get(RECEIPT, () => state.receipt)
   api.get(`/api/batches/${batchIncoming.batchCode}/crab-units`, () => state.crabs)
   api.post(INSPECTIONS, (call): InspectionResponse => {
-    const req = call.body as IncomingInspectionRequest
-    const weightG = req.weightG ?? 0
+    const req = call.body as IncomingInspectionRequest & Partial<IncomingGradeAiReview>
+    const weightG = req.assessmentSessionNo ? 312.5 : req.weightG ?? 0
     const female = crabType === 'RoeCrab' || crabType === 'OilRoeCrab' || crabType === 'YoungFemaleCrab'
-    const rightType = !female || (req.sex === 'Female' && req.maturity === (crabType === 'YoungFemaleCrab' ? 'Immature' : 'Mature'))
+    const expectedMaturity = crabType === 'YoungFemaleCrab' ? 'Immature' : 'Mature'
+    const rightType = !female ||
+      ((req.sex == null || req.sex === 'Unknown' || req.sex === 'Female') &&
+        (req.maturity == null || req.maturity === 'Unknown' || req.maturity === expectedMaturity))
     const reasons = [
       !req.speciesOk && 'sai loài', !rightType && 'giới tính hoặc độ trưởng thành không đúng loại cua của Lô', !req.alive && 'chết', !req.healthy && 'yếu',
       !req.twoClaws && 'thiếu càng', !req.foodSafe && 'dấu hiệu mất an toàn thực phẩm',
+      req.assessmentDecision === 'Reject' && req.assessmentReason,
     ].filter(Boolean)
     const inspectionNo = `QC5T8W2K0${state.receipt.acceptedCount + state.receipt.rejectedCount + 1}`
     if (reasons.length > 0) {
@@ -42,7 +48,7 @@ function liveReceipt(api: Api, start: GoodsReceiptResponse = receipt, crabType =
       return { inspectionNo, conclusion: 'Rejected', rejectReason: `Không đạt: ${reasons.join(', ')}`, crabCode: null, weightG }
     }
     const crabCode = codes[state.crabs.length - stockedCrabs.length]
-    state.crabs = [...state.crabs, crab({ crabCode, sex: req.sex, maturity: req.maturity, receivedWeightG: weightG, receivedAt: new Date().toISOString() })]
+    state.crabs = [...state.crabs, crab({ crabCode, sex: req.sex ?? 'Unknown', maturity: req.maturity ?? 'Unknown', receivedWeightG: weightG, receivedAt: new Date().toISOString() })]
     state.receipt = { ...state.receipt, acceptedCount: state.receipt.acceptedCount + 1, acceptedWeightG: state.receipt.acceptedWeightG + Math.round(weightG) }
     return { inspectionNo, conclusion: 'Accepted', rejectReason: null, crabCode, weightG }
   })
@@ -56,6 +62,7 @@ test.beforeEach(async ({ page, api }) => {
   await noDevReload(page)
   await signIn(page, 'QcInspector')
   mockQc(api)
+  api.get(GRADEAI, { current: null, reviewed: [] })
 })
 
 /* ---------- danh sách phiếu chờ kiểm ---------- */
@@ -112,7 +119,7 @@ test('phiếu đang kiểm hiện tiến độ, lô nguồn và các con đã đ
   // Cua đã đạt của đúng lô nguồn này, con nhận sau đứng trước; cua của phiếu trước không lẫn vào.
   await main.getByText('Cua đã đạt').click()
   const accepted = main.getByRole('group').filter({ hasText: 'Cua đã đạt' }).getByRole('listitem')
-  await expect(accepted).toHaveText([/CU9H3W6P.*Đực · Trưởng thành.*323,5 g/, /CU4T7N2K.*Đực · Trưởng thành.*331,5 g/])
+  await expect(accepted).toHaveText([/CU9H3W6P.*323,5 g/, /CU4T7N2K.*331,5 g/])
   await expect(main.getByText('CU1D5F8G')).toHaveCount(0)
 
   // Mã cua là mã chữ nội bộ: trang không có hình mã QR hay tem cho từng con.
@@ -121,6 +128,55 @@ test('phiếu đang kiểm hiện tiến độ, lô nguồn và các con đã đ
   expect(api.writes()).toEqual([])
 })
 
+for (const action of ['Approve', 'Regrade', 'Reject'] as const) {
+  test(`GradeAI hiển thị số đo, ảnh và lưu đánh giá ${action} cho đúng con`, async ({ page, api }) => {
+    const state = liveReceipt(api)
+    const assessment: IncomingGradeAiAssessment = {
+      sessionNo: 'IQ004', crabNumber: 4, status: 'Ready', weightG: 312.5, carapaceLengthCm: 7.9, cIndex: 0.6338,
+      proposedSize: 'L', proposedGrade: 'G1', hasWhiteImage: true, hasRedImage: true, holdReasons: [], isDemo: true,
+      reviewAction: null, reviewedGrade: null, roeAssessment: null, reviewReason: null,
+    }
+    api.get(GRADEAI, () => state.receipt.acceptedCount + state.receipt.rejectedCount === 3
+      ? { current: assessment, reviewed: [] }
+      : { current: null, reviewed: [{ ...assessment, reviewAction: action, reviewedGrade: 'G1', roeAssessment: 'Low' }] })
+    for (const kind of ['white', 'red']) api.get(`${GRADEAI}/${assessment.sessionNo}/images/${kind}`, file(PNG, 'image/png'))
+    await page.goto(PAGE)
+    const card = page.getByRole('region', { name: 'Kết quả GradeAI' })
+    await expect(card.getByText('312,5 g', { exact: true })).toBeVisible()
+    await expect(card.getByText('7,9 cm', { exact: true })).toBeVisible()
+    await expect(card.getByText('Cấp 1', { exact: true })).toBeVisible()
+    await expect(card.getByRole('img', { name: 'Ảnh soi gạch con 4' })).toBeVisible()
+    await expect(page.getByLabel('Khối lượng', { exact: true })).toHaveCount(0)
+    const review: IncomingGradeAiReview = { assessmentSessionNo: 'IQ004', assessmentDecision: action }
+    if (action === 'Reject') {
+      await card.getByRole('button', { name: 'Từ chối' }).click()
+      const dialog = page.getByRole('dialog', { name: 'Từ chối con cua' })
+      await dialog.getByLabel('Lý do').fill('Mai nứt')
+      review.assessmentReason = 'Mai nứt'
+      await dialog.getByRole('button', { name: 'Ghi từ chối' }).click()
+    } else {
+      await card.getByRole('button', { name: action === 'Approve' ? 'Duyệt hạng và gạch' : 'Phân hạng lại', exact: true }).click()
+      const dialog = page.getByRole('dialog', { name: 'Duyệt hạng và gạch' })
+      await expect(dialog.getByText('Hạng cua', { exact: true })).toBeVisible()
+      await expect(dialog.getByRole('img', { name: 'Ảnh soi gạch con 4' })).toBeVisible()
+      await pick(dialog, 'Mức gạch', 'Gạch ít')
+      review.roeAssessment = 'Low'
+      if (action === 'Regrade') {
+        await pick(dialog, 'Hạng thủ công', 'Dưới chuẩn')
+        await dialog.getByLabel('Lý do đổi hạng').fill('QC kiểm lại cảm quan')
+        review.manualGrade = 'BELOW'
+        review.assessmentReason = 'QC kiểm lại cảm quan'
+      }
+      expect(api.writes()).toEqual([])
+      await dialog.getByRole('button', { name: 'Lưu duyệt' }).click()
+    }
+    await expect(page.getByRole('heading', { name: 'Con thứ 5' })).toBeVisible()
+    await expect(page.getByText('Kết quả GradeAI đã lưu')).toBeVisible()
+    const { weightG: _, ...details } = inspection(312.5)
+    expect(sentInspections(api)).toEqual([{ ...details, ...review }])
+  })
+}
+
 test('con đạt: nhập khối lượng rồi ghi, máy chủ cấp mã cua nội bộ và trang sang con kế tiếp', async ({ page, api }) => {
   liveReceipt(api)
   await page.goto(PAGE)
@@ -128,6 +184,7 @@ test('con đạt: nhập khối lượng rồi ghi, máy chủ cấp mã cua n�
   const weight = main.getByLabel('Khối lượng')
   const save = main.getByRole('button', { name: 'Ghi: đạt' })
   await expect(main.getByRole('heading', { name: 'Con thứ 4', level: 2 })).toBeVisible()
+  await main.getByRole('button', { name: 'Nhập tay từ cân ngoài' }).click()
   await expect(weight).toBeFocused()
   await expect(save).toBeDisabled()
 
@@ -142,19 +199,16 @@ test('con đạt: nhập khối lượng rồi ghi, máy chủ cấp mã cua n�
   await expect(weight).toHaveValue('')
   await expect(weight).toBeFocused()
 
-  // Con thứ hai là cua cái: chọn giới tính rồi bấm Enter ở ô khối lượng.
-  await pick(main, 'Giới tính', 'Cái')
+  await expect(main.getByRole('group', { name: 'Giới tính' })).toHaveCount(0)
   await weight.fill('298')
   await weight.press('Enter')
   await expect(main.getByText('Đạt · 298 g · CU3Y7C9N')).toBeVisible()
-  // Giới tính giữ nguyên cho con sau, không phải chọn lại.
-  await expect(main.getByRole('radio', { name: 'Cái' })).toBeChecked()
   await weight.fill('305')
   await weight.press('Enter')
   await expect(main.getByText('Đạt · 305 g · CU4Z8D0P')).toBeVisible()
   await expect(main.getByRole('heading', { name: 'Con thứ 7', level: 2 })).toBeVisible()
 
-  expect(sentInspections(api)).toEqual([inspection(312.5), inspection(298, { sex: 'Female' }), inspection(305, { sex: 'Female' })])
+  expect(sentInspections(api)).toEqual([inspection(312.5), inspection(298), inspection(305)])
   expect(api.writes()).toEqual(Array(3).fill(`POST ${INSPECTIONS}`))
 
   // Ba con vừa đạt vào danh sách cua đã đạt của phiếu với mã cua nội bộ; vẫn không có QR cho từng con.
@@ -162,7 +216,7 @@ test('con đạt: nhập khối lượng rồi ghi, máy chủ cấp mã cua n�
   const accepted = main.getByRole('group').filter({ hasText: 'Cua đã đạt' }).getByRole('listitem')
   await expect(accepted).toHaveCount(5)
   await expect(accepted.filter({ hasText: 'CU2X6B8M' })).toContainText('312,5 g')
-  await expect(accepted.filter({ hasText: 'CU3Y7C9N' })).toContainText('Cái · Trưởng thành')
+  await expect(accepted.filter({ hasText: 'CU3Y7C9N' })).toContainText('298 g')
   await expect(main.getByRole('img')).toHaveCount(0)
 })
 
@@ -170,6 +224,7 @@ test('tuỳ chọn thêm: loài, độ trưởng thành và ghi chú đi kèm b�
   liveReceipt(api)
   await page.goto(PAGE)
   const main = page.getByRole('main')
+  await main.getByRole('button', { name: 'Nhập tay từ cân ngoài' }).click()
   await main.getByText('Tuỳ chọn thêm').click()
   await pick(main, 'Độ trưởng thành', 'Chưa trưởng thành')
   await main.getByLabel('Loài', { exact: true }).fill('  Scylla olivacea ')
@@ -181,7 +236,7 @@ test('tuỳ chọn thêm: loài, độ trưởng thành và ghi chú đi kèm b�
 
   await expect(main.getByLabel('Ghi chú')).toHaveValue('')
   await expect(main.getByLabel('Loài', { exact: true })).toHaveValue('  Scylla olivacea ')
-  await expect(main.getByRole('radio', { name: 'Chưa trưởng thành' })).toBeChecked()
+  await expect(main.getByRole('radio', { name: 'Chưa trưởng thành' })).not.toBeChecked()
   // Thiếu tên loài thì không ghi được.
   await main.getByLabel('Khối lượng').fill('280')
   await main.getByLabel('Loài', { exact: true }).fill(' ')
@@ -200,6 +255,7 @@ test('con không đạt: bấm ô điều kiện thành không đạt, hỏi l�
   await checks.getByText('Đủ hai càng').click()
   await expect(checks.getByRole('checkbox', { name: 'Đã chết' })).not.toBeChecked()
   await expect(checks.getByRole('checkbox', { name: 'Thiếu càng' })).not.toBeChecked()
+  await main.getByRole('button', { name: 'Nhập tay từ cân ngoài' }).click()
   await main.getByLabel('Khối lượng').fill('289')
   await expect(main.getByRole('button', { name: 'Ghi: đạt' })).toHaveCount(0)
 
@@ -231,28 +287,29 @@ test('con không đạt: bấm ô điều kiện thành không đạt, hỏi l�
   await expect(justRejected).toHaveText([/289 g.*Không đạt: chết, thiếu càng/])
 })
 
-test('Lô cua gạch: mặc định cua cái trưởng thành; chọn cua đực thì trang báo loại vì không đúng loại cua của Lô', async ({ page, api }) => {
+test('Lô cua gạch: không yêu cầu giới tính, chọn độ trưởng thành không phù hợp thì báo loại', async ({ page, api }) => {
   api.get(`/api/batches/${batchIncoming.batchCode}`, { ...batchIncoming, crabType: 'RoeCrab' })
   liveReceipt(api, receipt, 'RoeCrab')
   await page.goto(PAGE)
   const main = page.getByRole('main')
   await expect(main.getByText(`Lô ${batchIncoming.batchCode} · Cua gạch`)).toBeVisible()
-  await expect(main.getByRole('radio', { name: 'Cái' })).toBeChecked()
+  await expect(main.getByRole('group', { name: 'Giới tính' })).toHaveCount(0)
+  await main.getByRole('button', { name: 'Nhập tay từ cân ngoài' }).click()
 
   await main.getByLabel('Khối lượng').fill('365')
   await main.getByRole('button', { name: 'Ghi: đạt' }).click()
   await expect(main.getByText('Đạt · 365 g · CU2X6B8M')).toBeVisible()
 
-  await pick(main, 'Giới tính', 'Đực')
+  await main.getByText('Tuỳ chọn thêm').click()
+  await pick(main, 'Độ trưởng thành', 'Chưa trưởng thành')
   await main.getByLabel('Khối lượng').fill('371')
   await main.getByRole('button', { name: 'Ghi: loại' }).click()
   const dialog = page.getByRole('dialog', { name: 'Loại con cua này' })
-  await expect(dialog).toContainText('Không đạt: không đúng loại cua của Lô. Ghi rồi không sửa được.')
+  await expect(dialog).toContainText('Không đạt: độ trưởng thành không đúng loại cua của Lô. Ghi rồi không sửa được.')
   await dialog.getByRole('button', { name: 'Ghi: loại' }).click()
   await expect(main.getByText('Loại · 371 g · Không đạt: giới tính hoặc độ trưởng thành không đúng loại cua của Lô')).toBeVisible()
 
-  // Năm điều kiện vẫn đạt; máy chủ loại vì giới tính không khớp loại cua của Lô.
-  expect(sentInspections(api)).toEqual([inspection(365, { sex: 'Female' }), inspection(371)])
+  expect(sentInspections(api)).toEqual([inspection(365), inspection(371, { maturity: 'Immature' })])
 })
 
 test('khối lượng phải từ 1 đến 5.000 g mới ghi được', async ({ page, api }) => {
@@ -260,6 +317,7 @@ test('khối lượng phải từ 1 đến 5.000 g mới ghi được', async ({
   const main = page.getByRole('main')
   const weight = main.getByLabel('Khối lượng')
   const save = main.getByRole('button', { name: 'Ghi: đạt' })
+  await main.getByRole('button', { name: 'Nhập tay từ cân ngoài' }).click()
   await expect(save).toBeDisabled()
   for (const typed of ['0', '0,5', '5001', 'abc']) {
     await weight.fill(typed)
@@ -280,6 +338,7 @@ test('máy chủ từ chối bản ghi thì hiện lý do, không dẫn số quy
   await page.goto(PAGE)
   const main = page.getByRole('main')
   const weight = main.getByLabel('Khối lượng')
+  await main.getByRole('button', { name: 'Nhập tay từ cân ngoài' }).click()
   await weight.fill('310')
   await main.getByRole('button', { name: 'Ghi: đạt' }).click()
   await expect(main.getByText('Bạn không được phân công kiểm phiếu nhận này.')).toBeVisible()
@@ -385,8 +444,10 @@ test('không tra được Lô của phiếu thì vẫn kiểm được, phần l
   await expect(main.getByText('Phiếu nhận hàng', { exact: true })).toBeVisible()
   await expect(valueOf(main.getByRole('complementary'), 'Nhà cung cấp')).toHaveText('—')
   await expect(valueOf(main.getByRole('complementary'), 'Vùng xuất xứ')).toHaveText(receipt.originRegion)
+  await expect(main.getByRole('button', { name: 'Mở lượt đo GradeAI' })).toBeVisible()
+  await main.getByRole('button', { name: 'Nhập tay từ cân ngoài' }).click()
   await expect(main.getByRole('button', { name: 'Ghi: đạt' })).toBeVisible()
-  expect(api.calls.map((c) => c.path).sort()).toEqual(['/api/qc/tasks', RECEIPT].sort())
+  expect(api.calls.map((c) => c.path).sort()).toEqual(['/api/qc/tasks', RECEIPT, GRADEAI].sort())
 })
 
 test('số phiếu không tồn tại thì báo lỗi của máy chủ', async ({ page, api }) => {

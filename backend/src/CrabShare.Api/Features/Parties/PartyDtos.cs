@@ -5,7 +5,7 @@ namespace CrabShare.Api.Features.Parties;
 public sealed record PartnerRoleResponse(string RoleType, string Status, DateTimeOffset ValidFrom, DateTimeOffset? ValidTo, string? Note);
 
 public sealed record PartySiteResponse(long SiteId, string SiteCode, string SiteType, string Name, string AddressLine, string? Province,
-    decimal? Latitude, decimal? Longitude, string? ContactName, string? ContactPhone, bool IsDefault, string Status);
+    decimal? Latitude, decimal? Longitude, string? ContactName, string? ContactPhone, bool IsDefault, string Status, string FullAddress, bool DeliveryPinConfirmed);
 
 public sealed record PartyResponse(long PartyId, string PartyCode, string LegalName, string PartyType, string? RegistrationNo,
     string? Representative, string? Phone, string VerificationStatus, string? RejectReason, bool IsPlatform,
@@ -35,6 +35,7 @@ public sealed class SiteRequest
     [MaxLength(150)] public string? ContactName { get; set; }
     [Phone, MaxLength(15)] public string? ContactPhone { get; set; }
     public bool IsDefault { get; set; }
+    public bool? DeliveryPinConfirmed { get; set; }
 }
 
 public sealed class RelatedPartyRequest

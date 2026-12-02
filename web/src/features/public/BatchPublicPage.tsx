@@ -5,6 +5,7 @@ import type { ReactNode } from 'react'
 import { useParams } from 'react-router'
 import { ArrowLeft, HandCoins, ShoppingBag } from 'lucide-react'
 import type { AvailabilityResponse, BatchProgressResponse, ExploreBatchResponse, PagedResultOfExploreBatchResponse } from '../../shared/api/api.gen'
+import { deliveryPolicy } from '../../shared/lib/delivery'
 import { useAuthStore } from '../../shared/auth/authStore'
 import SiteShell from '../../shared/layout/SiteShell'
 import {
@@ -110,6 +111,7 @@ export default function BatchPublicPage({ customer = false }: { customer?: boole
           <OpDl items={[
             { label: 'Còn đặt được', value: `${preorderRemaining(stock)} con` },
             { label: 'Đặt cọc', value: `${stock.depositRatePct}%` },
+            { label: 'Phạm vi giao hàng', value: deliveryPolicy },
             { label: 'Hạn đặt trước', value: deadline || '—' },
           ]} />
           {canOrder && (
@@ -163,7 +165,7 @@ export default function BatchPublicPage({ customer = false }: { customer?: boole
               { label: 'Khối lượng trung bình', value: batch.expectedAvgWeightG ? `${batch.expectedAvgWeightG} g` : null },
               { label: 'Hạng dự kiến', value: batch.expectedGrade },
               { label: 'Nhận cua dự kiến', value: formatDate(batch.expectedReceiptDate) },
-              { label: 'Bán kính giao', value: batch.deliveryRadiusKm ? `${batch.deliveryRadiusKm} km` : null },
+              { label: 'Bán kính giao tối đa', value: batch.deliveryRadiusKm ? `${batch.deliveryRadiusKm} km` : null },
             ].filter((i) => i.value)} />
             {(batch.offtakeBuyerName || batch.saleDays) && (
               <OpMore label="Điều khoản bán hàng">

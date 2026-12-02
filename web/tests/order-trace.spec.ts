@@ -3,7 +3,7 @@
 import { expect, reply, signIn, test } from './support/app'
 import { mockPublic, trace } from './support/public'
 
-test('ai quét QR cũng xem được Lô, trại, nguồn cua và quy cách của đơn', async ({ page, api }) => {
+test('ai quét QR cũng xem được Lô, trại, nguồn cua và quy cách của đơn', { tag: '@smoke' }, async ({ page, api }) => {
   mockPublic(api)
   await page.goto(`/truy-xuat/${trace.traceCode}`)
   await expect(page.getByRole('heading', { name: 'Đơn hàng này đến từ đâu' })).toBeVisible()

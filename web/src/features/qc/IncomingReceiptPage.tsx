@@ -1,5 +1,5 @@
 /* /qc/kiem-dau-vao/:receiptNo — Kiểm đầu vào một phiếu nhận hàng (BR-100, BR-101), làm bằng điện thoại ở trại.
-   Mỗi con: nhập khối lượng rồi bấm Ghi. Giới tính và độ trưởng thành lấy mặc định theo loại cua của Lô và giữ cho con sau;
+   Mỗi con: lấy khối lượng từ trạm hoặc nhập từ cân ngoài rồi bấm Ghi. Độ trưởng thành là thông tin tuỳ chọn;
    năm điều kiện mặc định đạt, bấm vào ô nào thì ô đó thành không đạt. Con bị loại hỏi lại một lần.
    GET /api/goods-receipts/{no}; POST …/inspections (kết luận do máy chủ tính, con đạt được cấp mã cua nội bộ);
    POST …/complete do chính Nhân viên kiểm phẩm được phân bấm. Mã Lô lấy từ ?lo= hoặc tra qua việc đang chờ của tôi. */
@@ -10,10 +10,11 @@ import type {
   CrabUnitResponse, GoodsReceiptResponse, IncomingInspectionRequest, InspectionResponse, ProcurementOrderResponse,
 } from '../../shared/api/api.gen'
 import {
-  DecimalInput, Field, Input, OpAside, OpBack, OpBtn, OpConfirm, OpFacts, OpHeading, OpKv, OpMeter, OpMore, OpNote, OpPanel, QueryView, RadioCards,
+  DecimalInput, Field, Input, OpAside, OpBack, OpBadge, OpBtn, OpConfirm, OpFacts, OpHeading, OpKv, OpMeter, OpMore, OpNote, OpPanel, QueryView, RadioCards,
   StatusBadge, errorMessage, formatDate, formatDateTime, label, options, useGet, useSend,
 } from '../../shared/ui/console'
 import { Group } from './parts'
+import { IncomingGradeAiHistory, IncomingGradeAiPanel, IntakeFacts, type IncomingAssessments, type IncomingGradeAiReview } from './IncomingGradeAiPanel'
 import { num, useBatchHead, useIncomingReceipts, useMyId, useQcTasks } from './qc'
 
 /** Năm điều kiện của DTO, mặc định đạt. ok: chữ khi đạt, bad: chữ khi không đạt. */
@@ -27,20 +28,27 @@ const CHECKS = [
 type CheckKey = (typeof CHECKS)[number]['key']
 const ALL_PASS: Record<CheckKey, boolean> = { speciesOk: true, alive: true, healthy: true, twoClaws: true, foodSafe: true }
 
-/** BR-028: cua gạch, cua gạch dầu là cua cái trưởng thành; cua cái non là cua cái chưa trưởng thành. Loại khác: thường là cua đực trưởng thành. */
-const expected = (crabType: string | undefined) =>
-  crabType === 'RoeCrab' || crabType === 'OilRoeCrab' ? { sex: 'Female', maturity: 'Mature', strict: true }
-    : crabType === 'YoungFemaleCrab' ? { sex: 'Female', maturity: 'Immature', strict: true }
-      : { sex: 'Male', maturity: 'Mature', strict: false }
-
 const WEIGHT_ID = 'qc-incoming-weight'
+
+type InspectionInput = Omit<IncomingInspectionRequest, 'weightG'> & (
+  { weightG: number } | IncomingGradeAiReview
+)
 
 export default function IncomingReceiptPage() {
   const { receiptNo = '' } = useParams()
+  return <IncomingReceipt key={receiptNo} receiptNo={receiptNo} />
+}
+
+function IncomingReceipt({ receiptNo }: { receiptNo: string }) {
   const [search] = useSearchParams()
   const me = useMyId()
   const base = `/api/goods-receipts/${encodeURIComponent(receiptNo)}`
   const receipt = useGet<GoodsReceiptResponse>(base)
+  const gradeAiPath = `${base}/gradeai`
+  const assessments = useGet<IncomingAssessments>(receipt.data?.qcUserId === me && !!receipt.data ? gradeAiPath : null, undefined, {
+    retry: false,
+    refetchInterval: query => ['Open', 'Received'].includes(query.state.data?.current?.status ?? '') ? 2000 : false,
+  })
   const tasks = useQcTasks()
   const index = useIncomingReceipts(search.get('lo') ? undefined : tasks.data)
   const batchCode = search.get('lo') ?? index.rows.find((r) => r.receipt?.receiptNo === receiptNo)?.task.batchCode ?? null
@@ -49,26 +57,24 @@ export default function IncomingReceiptPage() {
   const orders = useGet<ProcurementOrderResponse[]>(batchPath && `${batchPath}/procurement-orders`, undefined, { retry: false })
   const crabs = useGet<CrabUnitResponse[]>(batchPath && `${batchPath}/crab-units`, undefined, { retry: false })
 
-  const usual = expected(batch.data?.crabType)
-  const [pickedSex, setSex] = useState<string | null>(null)
   const [pickedMaturity, setMaturity] = useState<string | null>(null)
-  const sex = pickedSex ?? usual.sex
-  const maturity = pickedMaturity ?? usual.maturity
   const [species, setSpecies] = useState('Scylla paramamosain')
   const [checks, setChecks] = useState(ALL_PASS)
   const [weight, setWeight] = useState<number | null>(null)
+  const [manual, setManual] = useState(false)
   const [note, setNote] = useState('')
   const [log, setLog] = useState<InspectionResponse[]>([])
   const [completing, setCompleting] = useState(false)
   const [rejecting, setRejecting] = useState(false)
 
-  const inspect = useSend<InspectionResponse, IncomingInspectionRequest>('post', `${base}/inspections`, {
+  const inspect = useSend<InspectionResponse, InspectionInput>('post', `${base}/inspections`, {
     quietError: true,
     onSuccess: (res) => {
-      // Giữ loài, giới tính, độ trưởng thành cho con kế tiếp; xoá khối lượng và ghi chú, trả các ô về "đạt".
+      // Giữ loài cho con kế tiếp và đặt lại các kiểm tra riêng từng con.
       setLog((old) => [res, ...old])
       setRejecting(false)
       setWeight(null)
+      setMaturity(null)
       setNote('')
       setChecks(ALL_PASS)
       window.setTimeout(() => document.getElementById(WEIGHT_ID)?.focus(), 0)
@@ -92,14 +98,21 @@ export default function IncomingReceiptPage() {
         const rejectedNow = log.filter((i) => i.conclusion !== 'Accepted')
         const last = log[0]
 
+        const crabType = batch.data?.crabType
+        const expectedMaturity = crabType === 'YoungFemaleCrab' ? 'Immature'
+          : crabType === 'RoeCrab' || crabType === 'OilRoeCrab' ? 'Mature' : null
         const fails = [
           ...CHECKS.filter((c) => !checks[c.key]).map((c) => c.bad.toLowerCase()),
-          ...(usual.strict && (sex !== usual.sex || maturity !== usual.maturity) ? ['không đúng loại cua của Lô'] : []),
+          ...(expectedMaturity && pickedMaturity && pickedMaturity !== expectedMaturity ? ['độ trưởng thành không đúng loại cua của Lô'] : []),
         ]
-        const ready = !!species.trim() && weight !== null && weight >= 1 && weight <= 5000
+        const candidate = assessments.data?.current
+        const assessment = candidate?.crabNumber === inspected + 1 ? candidate : null
+        const manualWeight = weight !== null && weight >= 1 && weight <= 5000 ? weight : null
+        const ready = manual && !!species.trim() && manualWeight !== null
+        const details = { species: species.trim(), ...(pickedMaturity ? { maturity: pickedMaturity } : {}), ...checks, note: note.trim() || null }
         const send = () => {
-          if (!ready || weight === null || inspect.isPending) return
-          inspect.mutate({ species: species.trim(), sex, maturity, ...checks, weightG: weight, note: note.trim() || null })
+          if (!ready || inspect.isPending || manualWeight === null) return
+          inspect.mutate({ ...details, weightG: manualWeight })
         }
         // Con đạt ghi ngay để kiểm nhanh; con bị loại hỏi lại một lần vì không sửa được.
         const submit = (event: FormEvent<HTMLFormElement>) => {
@@ -112,13 +125,49 @@ export default function IncomingReceiptPage() {
           } else send()
         }
 
+        const inspectionChecks = (
+          <div className="qc-toggles" role="group" aria-label="Điều kiện kiểm">
+            {CHECKS.map((c) => (
+              <label key={c.key} className="qc-toggle">
+                <input type="checkbox" checked={checks[c.key]} onChange={(e) => setChecks((old) => ({ ...old, [c.key]: e.target.checked }))} />
+                {checks[c.key] ? <Check size={20} /> : <X size={20} />}
+                {checks[c.key] ? c.ok : c.bad}
+              </label>
+            ))}
+          </div>
+        )
+        const inspectionDetails = (
+          <OpMore label="Tuỳ chọn thêm">
+            <Group title="Độ trưởng thành">
+              <RadioCards<string> value={pickedMaturity} onChange={setMaturity} options={options('maturity')} />
+            </Group>
+            <Field label="Loài">
+              <Input value={species} maxLength={60} onChange={(e) => setSpecies(e.target.value)} />
+            </Field>
+            <Field label="Ghi chú">
+              <Input value={note} maxLength={300} onChange={(e) => setNote(e.target.value)} />
+            </Field>
+          </OpMore>
+        )
+
         return (
-          <>
+          <div className="op-stack qc-intake-page">
             <OpHeading
               crumb={<OpBack href="/qc/kiem-dau-vao"><ArrowLeft size={16} /> Kiểm đầu vào</OpBack>}
               eyebrow={[batchCode && `Lô ${batchCode}`, batch.data && label('crabType', batch.data.crabType)].filter(Boolean).join(' · ') || 'Phiếu nhận hàng'}
               title={r.receiptNo}
-              action={<StatusBadge kind="receipt" value={r.status} />}
+              action={<>
+                {open && mine && !inspect.isError && last && (
+                  <span className="qc-intake-last" role="status">
+                    <OpBadge tone={last.conclusion === 'Accepted' ? 'ok' : 'danger'}>
+                      {last.conclusion === 'Accepted'
+                        ? <>Đạt · {num(last.weightG, 1)} g · <b className="op-mono">{last.crabCode}</b></>
+                        : <>Loại · {num(last.weightG, 1)} g · {last.rejectReason}</>}
+                    </OpBadge>
+                  </span>
+                )}
+                <StatusBadge kind="receipt" value={r.status} />
+              </>}
             />
             <OpMeter
               label={`Đã kiểm ${inspected} / ${r.declaredCount} con`}
@@ -127,66 +176,43 @@ export default function IncomingReceiptPage() {
               display={<>Đạt {r.acceptedCount} · <span className={r.rejectedCount > 0 ? 'op-danger' : ''}>Loại {r.rejectedCount}</span></>}
             />
 
-            <div className="op-split">
+            <div className="op-split qc-intake-layout">
               <div>
                 {open && !mine && <OpNote tone="info">Phiếu này phân cho người kiểm khác.</OpNote>}
-                {open && mine && inspect.isError && !rejecting && <OpNote tone="danger">{errorMessage(inspect.error)}</OpNote>}
-                {open && mine && !inspect.isError && last && (
-                  <OpNote tone={last.conclusion === 'Accepted' ? 'ok' : 'danger'}>
-                    {last.conclusion === 'Accepted'
-                      ? <>Đạt · {num(last.weightG, 1)} g · <b className="op-mono">{last.crabCode}</b></>
-                      : <>Loại · {num(last.weightG, 1)} g · {last.rejectReason}</>}
-                  </OpNote>
-                )}
-
+                {open && mine && manual && inspect.isError && !rejecting && <OpNote tone="danger">{errorMessage(inspect.error)}</OpNote>}
                 {open && mine && left > 0 && (
-                  <OpPanel title={`Con thứ ${inspected + 1}`} accent>
-                    <form className="op-form" onSubmit={submit} noValidate>
-                      <Field label="Khối lượng" required>
-                        <DecimalInput id={WEIGHT_ID} value={weight} onChange={setWeight} unit="g" autoFocus enterKeyHint="done" />
-                      </Field>
-                      <Group title="Giới tính">
-                        <RadioCards<string> value={sex} onChange={setSex} options={options('sex')} />
-                      </Group>
-                      <div className="qc-toggles" role="group" aria-label="Điều kiện kiểm">
-                        {CHECKS.map((c) => (
-                          <label key={c.key} className="qc-toggle">
-                            <input type="checkbox" checked={checks[c.key]} onChange={(e) => setChecks((old) => ({ ...old, [c.key]: e.target.checked }))} />
-                            {checks[c.key] ? <Check size={20} /> : <X size={20} />}
-                            {checks[c.key] ? c.ok : c.bad}
-                          </label>
-                        ))}
-                      </div>
-                      <OpMore label="Tuỳ chọn thêm">
-                        <Group title="Độ trưởng thành">
-                          <RadioCards<string> value={maturity} onChange={setMaturity} options={options('maturity')} />
-                        </Group>
-                        <Field label="Loài">
-                          <Input value={species} maxLength={60} onChange={(e) => setSpecies(e.target.value)} />
+                  <OpPanel title={`Con thứ ${inspected + 1}`} accent className="qc-intake-panel" action={
+                    <OpBtn type="button" variant="ghost" sm disabled={inspect.isPending || assessment?.status === 'Open' || assessment?.status === 'Received'}
+                      onClick={() => { setManual(!manual); setWeight(null); inspect.reset() }}>
+                      {manual ? 'Dùng cân GradeAI' : 'Nhập tay từ cân ngoài'}
+                    </OpBtn>
+                  }>
+                    {manual
+                      ? <form className="op-form" onSubmit={submit} noValidate>
+                        <IntakeFacts assessment={assessment} />
+                        <Field label="Khối lượng" required>
+                          <DecimalInput id={WEIGHT_ID} value={weight} onChange={setWeight} unit="g" autoFocus enterKeyHint="done" />
                         </Field>
-                        <Field label="Ghi chú">
-                          <Input value={note} maxLength={300} onChange={(e) => setNote(e.target.value)} />
-                        </Field>
-                      </OpMore>
-                      <OpBtn type="submit" full className="rd-btn--lg" variant={fails.length > 0 ? 'danger' : 'primary'} disabled={!ready || inspect.isPending}>
-                        {inspect.isPending ? 'Đang ghi…' : fails.length > 0 ? 'Ghi: loại' : 'Ghi: đạt'}
-                      </OpBtn>
-                    </form>
+                        {inspectionChecks}
+                        <OpBtn type="submit" full className="rd-btn--lg" variant={fails.length > 0 ? 'danger' : 'primary'} disabled={!ready || inspect.isPending}>
+                          {inspect.isPending ? 'Đang ghi…' : fails.length > 0 ? 'Ghi: loại' : 'Ghi: đạt'}
+                        </OpBtn>
+                      </form>
+                      : <IncomingGradeAiPanel key={`${inspected}-${assessment?.sessionNo ?? ''}`}
+                        base={gradeAiPath} assessment={assessment} crabType={batch.data?.crabType}
+                        fails={fails} isSaving={inspect.isPending} error={inspect.error}
+                        onReview={review => inspect.mutate({ ...details, ...review })}
+                        onCloseReview={inspect.reset}>{inspectionChecks}</IncomingGradeAiPanel>}
                   </OpPanel>
                 )}
 
-                {open && mine && (
-                  <OpBtn variant={left === 0 ? 'primary' : 'ghost'} full className="rd-btn--lg" disabled={inspected === 0} onClick={() => setCompleting(true)}>
-                    <CheckCircle2 size={18} /> Hoàn tất phiếu
-                  </OpBtn>
-                )}
-
+                <IncomingGradeAiHistory base={gradeAiPath} reviewed={assessments.data?.reviewed ?? []} />
                 {accepted.length > 0 && (
                   <OpMore label="Cua đã đạt" count={accepted.length} defaultOpen={!open}>
                     <ul className="qc-lines">
                       {accepted.map((c) => (
                         <li key={c.crabCode}>
-                          <span><b className="op-mono">{c.crabCode}</b><small>{label('sex', c.sex)} · {label('maturity', c.maturity)}</small></span>
+                          <b className="op-mono">{c.crabCode}</b>
                           <span className="qc-lines__end"><b>{num(c.receivedWeightG, 1)} g</b></span>
                         </li>
                       ))}
@@ -220,6 +246,12 @@ export default function IncomingReceiptPage() {
                     { label: 'Khối lượng cua đạt', value: `${num(r.acceptedWeightG / 1000, 2)} kg` },
                   ]} />
                 </OpMore>
+                {open && mine && left > 0 && inspectionDetails}
+                {open && mine && (
+                  <OpBtn variant={left === 0 ? 'primary' : 'ghost'} full disabled={inspected === 0} onClick={() => setCompleting(true)}>
+                    <CheckCircle2 size={18} /> Hoàn tất phiếu
+                  </OpBtn>
+                )}
               </OpAside>
             </div>
 
@@ -254,7 +286,7 @@ export default function IncomingReceiptPage() {
                 {left > 0 && <OpNote tone="danger">Còn {left} con chưa kiểm. Hoàn tất rồi không kiểm thêm được.</OpNote>}
               </OpConfirm>
             )}
-          </>
+          </div>
         )
       }}
     </QueryView>

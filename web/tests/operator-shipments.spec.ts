@@ -75,7 +75,7 @@ test.describe('mục Đặt trước và giao hàng của Lô', () => {
     await expect(page.getByRole('row').filter({ hasText: trancheDone.recipientName })).toContainText('Đã nghiệm thu')
 
     await more(page, 'Đơn đặt trước').click()
-    const order = page.getByRole('row').filter({ has: page.getByRole('link', { name: orderToShip.orderNo }) })
+    const order = page.getByRole('row').filter({ has: page.getByRole('button', { name: orderToShip.orderNo, exact: true }) })
     await expect(order).toContainText(`${L}: 40 con`)
     await expect(order).toContainText(vnd(orderToShip.estimatedValue))
     await expect(order).toContainText(`${vnd(orderToShip.depositAmount)}Đã cọc`)
@@ -302,7 +302,7 @@ test.describe('trang một chuyến giao', () => {
     const goods = panel(page, 'Hàng trong chuyến')
     await expect(goods.getByText('Chờ khách xác nhận')).toBeVisible()
     await expect(goods.getByRole('row').filter({ hasText: L }).getByRole('cell')).toHaveText([/./, '30 con12,8 kg', '30 con12,6 kg · hao 0,2 kg', '30 con12,6 kg', vnd(6_552_000)])
-    await expect(goods.locator('dl.op-dl')).toHaveText(['Tiền hàng', vnd(10_768_000), 'Trừ cọc', vnd(orderScheduled.depositAmount), 'Khách còn phải trả', vnd(10_768_000 - orderScheduled.depositAmount)].join(''))
+    await expect(goods.locator('dl.op-dl')).toHaveText(['Tiền hàng', vnd(10_768_000), 'Phụ phí giao xa khi nghiệm thu', vnd(0), 'Trừ cọc', vnd(orderScheduled.depositAmount), 'Khách còn phải trả', vnd(10_768_000 - orderScheduled.depositAmount)].join(''))
     await expect(page.getByRole('heading', { name: 'Ghi lại cân lần hai' })).toBeVisible()
     await expect(panel(page, 'Ghi lại cân lần hai').getByLabel(`${L} · 30 con`)).toHaveValue('12,6')
   })

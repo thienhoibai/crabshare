@@ -34,7 +34,8 @@ public static class PreorderStatus
 /// nên 50 lượt đặt cọc đồng thời vẫn không bán vượt số con đặt trước được (BR-055) và số lượng chào của từng quy cách (BR-089).
 /// </summary>
 public sealed partial class PreorderService(AppDbContext db, ICurrentUser me, TimeProvider clock, IAuditLog audit, PartyDirectory parties,
-    PlatformParameters parameters, PaymentRequestService payments, DeliveryQuoteEmails deliveryQuoteEmails)
+    PlatformParameters parameters, PaymentRequestService payments, DeliveryQuoteEmails deliveryQuoteEmails,
+    Microsoft.Extensions.Options.IOptions<DeliveryTariff> tariffOptions)
 {
     // ---------- đặt trước ----------
     public async Task<PreorderResponse> CreateAsync(PreorderRequest req, CancellationToken ct)
@@ -58,44 +59,55 @@ public sealed partial class PreorderService(AppDbContext db, ICurrentUser me, Ti
             if (await parties.IsExecutorOrRelatedAsync(batch.BatchId, partyId, ct))
                 throw new ForbiddenException("preorder.related_party", "Người nuôi của Lô và bên liên quan không được đặt trước Lô của mình (BR-094).");
 
-            var site = await db.PartySites.SingleOrDefaultAsync(s => s.PartyRecordId == req.DeliverySiteId && s.PartyId == partyId &&
-                           s.SiteType == "DeliveryAddress" && s.Status == "Active", ct)
-                       ?? throw new NotFoundException("preorder.site_not_found", "Không tìm thấy địa chỉ giao của bạn.");
-            var dispatch = await db.PartySites.AsNoTracking().SingleOrDefaultAsync(s => s.PartyRecordId == batch.DispatchSiteId, ct);
-            if (dispatch?.Latitude is null || dispatch.Longitude is null)
-                throw new BusinessRuleException("preorder.no_dispatch_site", "Lô chưa khai điểm xuất hàng có toạ độ nên chưa nhận đặt trước (BR-084).");
-            if (site.Latitude is null || site.Longitude is null)
-                throw new BusinessRuleException("preorder.missing_coordinates", "Địa chỉ giao chưa có toạ độ. Vui lòng bổ sung vị trí trước khi đặt trước (BR-084).");
-            var distance = decimal.Round(BatchExploreService.DistanceKm(site.Latitude.Value, site.Longitude.Value, dispatch.Latitude.Value, dispatch.Longitude.Value), 1);
-            var outsideRadius = batch.DeliveryRadiusKm is { } radius && distance > radius;
+            var site = await DeliverySiteAsync(req.DeliverySiteId, partyId, ct);
+            var area = await DeliveryAreaAsync(batch, site, ct);
+            ValidateDeliveryDestination(area);
+            var distance = area.DistanceKm!.Value;
+            var outsideRadius = area.OutsideRadius;
 
             var offers = await db.Offers.Include(o => o.Spec).Where(o => o.BatchId == batch.BatchId).ToListAsync(ct);
             var lines = BuildLines(batch, offers, req.Lines, now);
-            var tranches = NormalizeTranches(batch, lines, req.Tranches);
-            ValidateTranches(tranches, lines, batch);
+            var tranches = NormalizeTranches(batch, lines, req.Tranches, now);
+            ValidateTranches(tranches, lines, batch, now);
 
             PreorderDeliveryQuote? quote = null;
             Dictionary<byte, long> feesBySeq = [];
             if (outsideRadius)
             {
-                if (req.DeliveryQuoteId is not { } quoteId)
+                if (area.RequiresDeliveryQuote && req.DeliveryQuoteId is null)
                     throw new BusinessRuleException("preorder.out_of_radius",
-                        $"Địa chỉ cách điểm xuất hàng {distance} km, ngoài bán kính giao {batch.DeliveryRadiusKm} km (BR-085). Cần gửi yêu cầu điều kiện và phụ phí giao xa từ người nuôi.");
+                        $"Địa chỉ cách điểm xuất hàng {distance} km, thuộc diện giao xa từ {DeliveryRange.QuoteFromKm} km (BR-085). Cần gửi yêu cầu điều kiện và phụ phí giao xa từ người nuôi.");
                 if (!req.AcceptDeliveryTerms)
                     throw new BusinessRuleException("preorder.terms_not_accepted",
-                        "Bạn cần xác nhận đồng ý điều kiện giao và phụ phí ngoài bán kính của người nuôi.");
-                quote = await db.PreorderDeliveryQuotes
-                    .FromSqlInterpolated($"SELECT * FROM dbo.sales_record WITH (UPDLOCK, HOLDLOCK) WHERE record_type = 'DeliveryQuote' AND sales_record_id = {quoteId}")
-                    .SingleOrDefaultAsync(ct)
-                    ?? throw new BusinessRuleException("preorder.quote_unavailable", "Không tìm thấy báo phí giao ngoài bán kính.");
-                if (quote.BatchId != batch.BatchId || quote.CustomerId != userId || quote.Status != "Offered" || quote.ExpiresAt is not { } quoteExpiry || quoteExpiry <= now)
-                    throw new BusinessRuleException("preorder.quote_unavailable", "Báo phí giao ngoài bán kính chưa được duyệt, đã dùng hoặc đã hết hạn.");
-                if (quote.DeliverySiteId != site.PartyRecordId || quote.DeliveryAddress != site.AddressLine ||
-                    quote.Latitude != site.Latitude || quote.Longitude != site.Longitude ||
-                    !QuoteMatchesDraft(quote, req.Lines, tranches))
-                    throw new BusinessRuleException("preorder.quote_changed", "Địa chỉ, dòng đơn hoặc đợt giao đã thay đổi so với báo phí đã duyệt.");
-                feesBySeq = ReadQuoteFees(quote).ToDictionary(f => f.Seq, f => f.DeliveryFee);
+                        "Bạn cần xác nhận đồng ý điều kiện giao và phụ phí giao xa của người nuôi.");
+                if (!req.AcceptFreshnessRisk)
+                    throw new BusinessRuleException("preorder.freshness_risk_not_accepted", "Bạn cần xác nhận đã hiểu cua có thể yếu đi khi vận chuyển xa.");
+                if (req.DeliveryQuoteId is { } quoteId)
+                {
+                    quote = await db.PreorderDeliveryQuotes
+                        .FromSqlInterpolated($"SELECT * FROM dbo.sales_record WITH (UPDLOCK, HOLDLOCK) WHERE record_type = 'DeliveryQuote' AND sales_record_id = {quoteId}")
+                        .SingleOrDefaultAsync(ct)
+                        ?? throw new BusinessRuleException("preorder.quote_unavailable", "Không tìm thấy báo phí giao xa.");
+                    if (quote.BatchId != batch.BatchId || quote.CustomerId != userId || quote.Status != "Offered" || quote.ExpiresAt is not { } quoteExpiry || quoteExpiry <= now)
+                        throw new BusinessRuleException("preorder.quote_unavailable", "Báo phí giao xa chưa được duyệt, đã dùng hoặc đã hết hạn.");
+                    if (quote.DistanceKm > DeliveryRange.MaxKm) throw OverDeliveryLimit();
+                    if (quote.DeliverySiteId != site.PartyRecordId || quote.DeliveryAddress != site.FullAddress ||
+                        quote.Latitude != site.Latitude || quote.Longitude != site.Longitude ||
+                        !QuoteMatchesDraft(quote, req.Lines, tranches))
+                        throw new BusinessRuleException("preorder.quote_changed", "Địa chỉ, dòng đơn hoặc đợt giao đã thay đổi so với báo phí đã duyệt.");
+                    feesBySeq = ReadQuoteFees(quote).ToDictionary(f => f.Seq, f => f.DeliveryFee);
+                }
+                else if (area.FeePerTranche is { } fee)
+                {
+                    feesBySeq = tranches.ToDictionary(t => t.Seq, _ => fee);
+                }
             }
+
+            // Recalculate server-side, including if the destination moved into another band since preview.
+            var deliveryFeeTotal = feesBySeq.Values.Sum();
+            if ((req.ExpectedDeliveryFeeTotal.HasValue || (outsideRadius && quote is null)) &&
+                req.ExpectedDeliveryFeeTotal != deliveryFeeTotal)
+                throw new BusinessRuleException("preorder.delivery_fee_changed", "Phụ phí giao hàng đã thay đổi. Hãy xem lại tổng phí trước khi đặt cọc.");
 
             var convertedByCode = ConvertedBySpecCode(tranches, lines);
             foreach (var line in lines) line.ConvertedCrabs = convertedByCode[line.Spec.SpecCode];
@@ -129,15 +141,14 @@ public sealed partial class PreorderService(AppDbContext db, ICurrentUser me, Ti
             var closesAt = batch.BatchMode == "P" ? batch.FundingDeadline : batch.PreorderDeadline;
             if (closesAt is { } close && close < hold) hold = close;
 
-            var deliveryFeeTotal = feesBySeq.Values.Sum();
             var order = new SalesOrder
             {
                 OrderNo = OrderNumber.New(), CustomerId = userId, CustomerPartyId = partyId, BatchId = batch.BatchId, OrderType = "PreOrder",
                 Status = PreorderStatus.PendingDeposit, TotalAmount = estimated, EstimatedValue = estimated, DepositAmount = deposit,
                 DepositRatePct = rate, HoldExpiresAt = hold, DeliverySiteId = site.PartyRecordId, DeliveryDistanceKm = distance,
                 RecipientName = site.ContactName ?? site.Name, RecipientPhone = site.ContactPhone ?? "0000000000",
-                ShippingAddress = site.AddressLine, OutsideRadius = outsideRadius,
-                DeliveryTerms = quote?.Terms, DeliveryFeeTotal = outsideRadius ? deliveryFeeTotal : null,
+                ShippingAddress = site.FullAddress, OutsideRadius = outsideRadius,
+                DeliveryTerms = quote?.Terms ?? (outsideRadius ? "Phụ phí theo khoảng cách cho từng đợt giao, thanh toán khi nhận." : null), DeliveryFeeTotal = outsideRadius ? deliveryFeeTotal : null,
                 PlacedAt = now, CreatedAt = now, UpdatedAt = now,
             };
             db.SalesOrders.Add(order);
@@ -146,7 +157,7 @@ public sealed partial class PreorderService(AppDbContext db, ICurrentUser me, Ti
             foreach (var line in lines) line.OrderId = order.OrderId;
             db.SalesOrderLines.AddRange(lines);
             await db.SaveChangesAsync(ct);
-            await SaveTranchesAsync(order, batch, lines, tranches, feesBySeq, now, ct);
+            await SaveTranchesAsync(order, lines, tranches, feesBySeq, now, ct);
             if (quote is not null)
             {
                 quote.Status = "Used";
@@ -163,7 +174,7 @@ public sealed partial class PreorderService(AppDbContext db, ICurrentUser me, Ti
             await audit.WriteAsync("sales_order", order.OrderId, "preorder", null, new
             {
                 order.OrderNo, batch.BatchCode, estimatedValue = estimated, deposit, rate, convertedCrabs = converted, hold,
-                outsideRadius, deliveryFeeTotal = outsideRadius ? deliveryFeeTotal : 0,
+                outsideRadius, acceptedFreshnessRisk = outsideRadius && req.AcceptFreshnessRisk, deliveryFeeTotal = outsideRadius ? deliveryFeeTotal : 0,
                 quoteId = quote?.SalesRecordId,
                 lines = lines.Select(l => new { l.SpecId, l.OrderMode, l.QtyCrabs, l.QtyKg, l.ConvertedCrabs, price = (long)l.PricePerKg }),
             }, ct);
@@ -223,12 +234,12 @@ public sealed partial class PreorderService(AppDbContext db, ICurrentUser me, Ti
         }
     }
 
-    private static List<TrancheRequest> NormalizeTranches(Batch batch, IReadOnlyList<SalesOrderLine> lines, List<TrancheRequest>? requested)
+    private static List<TrancheRequest> NormalizeTranches(Batch batch, IReadOnlyList<SalesOrderLine> lines, List<TrancheRequest>? requested, DateTimeOffset now)
         => requested is { Count: > 0 }
             ? requested
             : [new TrancheRequest
             {
-                Seq = 1, DueDate = DefaultDueDate(batch),
+                Seq = 1, DueDate = DefaultDueDate(batch, now),
                 Lines = lines.Select(l => new TrancheLineRequest { SpecCode = l.Spec.SpecCode, QtyCrabs = l.QtyCrabs, QtyKg = l.QtyKg }).ToList(),
             }];
 
@@ -264,11 +275,9 @@ public sealed partial class PreorderService(AppDbContext db, ICurrentUser me, Ti
         return lines;
     }
 
-    private async Task SaveTranchesAsync(SalesOrder order, Batch batch, IReadOnlyList<SalesOrderLine> lines, List<TrancheRequest>? requested,
+    private async Task SaveTranchesAsync(SalesOrder order, IReadOnlyList<SalesOrderLine> lines, IReadOnlyList<TrancheRequest> tranches,
         IReadOnlyDictionary<byte, long>? feesBySeq, DateTimeOffset now, CancellationToken ct)
     {
-        var tranches = NormalizeTranches(batch, lines, requested);
-        ValidateTranches(tranches, lines, batch);
         db.DeliveryTrancheLines.RemoveRange(await db.DeliveryTrancheLines.Where(l => db.DeliveryTranches.Any(t => t.DeliveryRecordId == l.TrancheId && t.OrderId == order.OrderId)).ToListAsync(ct));
         db.DeliveryTranches.RemoveRange(await db.DeliveryTranches.Where(t => t.OrderId == order.OrderId).ToListAsync(ct));
         await db.SaveChangesAsync(ct);
@@ -287,21 +296,28 @@ public sealed partial class PreorderService(AppDbContext db, ICurrentUser me, Ti
         await db.SaveChangesAsync(ct);
     }
 
-    internal static DateOnly DefaultDueDate(Batch batch)
+    private static DateOnly DeliveryToday(DateTimeOffset now) =>
+        DateOnly.FromDateTime(now.ToOffset(TimeSpan.FromHours(7)).DateTime);
+
+    private static DateOnly DefaultDueDate(Batch batch, DateTimeOffset now)
     {
-        var receipt = batch.ExpectedReceiptDate ?? DateOnly.FromDateTime(DateTime.UtcNow.AddDays(30));
-        return batch.HasHolding ? receipt.AddDays(batch.CycleDays) : receipt.AddDays(2);
+        var today = DeliveryToday(now);
+        var receipt = batch.ExpectedReceiptDate ?? today.AddDays(30);
+        var planned = receipt.AddDays(batch.HasHolding ? batch.CycleDays : 2);
+        return planned < today ? today : planned;
     }
 
     /// <summary>BR-234: tổng số lượng các đợt của một dòng bằng đúng số lượng của dòng; đơn vị của đợt theo hình thức đặt của dòng.</summary>
-    internal static void ValidateTranches(IReadOnlyList<TrancheRequest> tranches, IReadOnlyList<SalesOrderLine> lines, Batch batch)
+    private static void ValidateTranches(IReadOnlyList<TrancheRequest> tranches, IReadOnlyList<SalesOrderLine> lines, Batch batch, DateTimeOffset now)
     {
         if (tranches.Select(t => t.Seq).Distinct().Count() != tranches.Count)
             throw new BusinessRuleException("preorder.tranche_seq", "Thứ tự đợt giao bị trùng.");
-        var earliest = batch.ExpectedReceiptDate ?? DateOnly.MinValue;
+        var today = DeliveryToday(now);
         foreach (var t in tranches)
         {
-            if (t.DueDate < earliest)
+            if (t.DueDate < today)
+                throw new BusinessRuleException("preorder.tranche_date", "Ngày giao không được trước hôm nay (giờ Việt Nam).");
+            if (batch.ExpectedReceiptDate is { } receipt && t.DueDate < receipt)
                 throw new BusinessRuleException("preorder.tranche_date", "Ngày đến hạn của đợt giao không được trước ngày nhận hàng dự kiến của Lô.");
             if (t.Lines.Count == 0)
                 throw new BusinessRuleException("preorder.tranche_empty", "Mỗi đợt giao phải có ít nhất một dòng.");
@@ -333,7 +349,7 @@ public sealed partial class PreorderService(AppDbContext db, ICurrentUser me, Ti
             var now = clock.GetUtcNow();
             if (order.OutsideRadius)
                 throw new BusinessRuleException("preorder.tranche_locked_outside_radius",
-                    "Đơn giao ngoài bán kính đã chốt điều kiện và phụ phí theo từng đợt nên không tự chia lại đợt được.");
+                    "Đơn giao xa đã chốt điều kiện và phụ phí theo từng đợt nên không tự chia lại đợt được.");
             if (order.Status is not (PreorderStatus.PendingDeposit or PreorderStatus.Deposited or PreorderStatus.Confirmed) ||
                 (order.Status == PreorderStatus.PendingDeposit && order.HoldExpiresAt <= now) ||
                 batch.Status is "Selling" or "ClosingNoStock" or "Settlement" or "Closed")
@@ -341,7 +357,7 @@ public sealed partial class PreorderService(AppDbContext db, ICurrentUser me, Ti
             if (await db.DeliveryTranches.AnyAsync(t => t.OrderId == order.OrderId && t.Status != "Planned", ct))
                 throw new BusinessRuleException("preorder.tranche_locked", "Đã có đợt giao được phân bổ hoặc xuất hàng.");
             var lines = await db.SalesOrderLines.Include(l => l.Spec).Where(l => l.OrderId == order.OrderId).ToListAsync(ct);
-            ValidateTranches(req.Tranches, lines, batch);
+            ValidateTranches(req.Tranches, lines, batch, now);
             var newByCode = ConvertedBySpecCode(req.Tranches, lines);
             var newTotal = newByCode.Values.Sum();
             var moment = batch.FundingOpenAt ?? batch.ApprovedAt ?? now;
@@ -371,7 +387,7 @@ public sealed partial class PreorderService(AppDbContext db, ICurrentUser me, Ti
             var before = await TranchesAsync(order.OrderId, ct);
             foreach (var line in lines) line.ConvertedCrabs = newByCode[line.Spec.SpecCode];
             order.UpdatedAt = now;
-            await SaveTranchesAsync(order, batch, lines, req.Tranches, null, now, ct);
+            await SaveTranchesAsync(order, lines, req.Tranches, null, now, ct);
             await audit.WriteAsync("sales_order", order.OrderId, "split_tranches", before, req.Tranches, ct);
         }, ct, IsolationLevel.Serializable);
         return await GetAsync(orderNo, ct);

@@ -17,7 +17,7 @@ export default function AdminBatchTerms({ detail }: { detail: AdminBatch }) {
     { label: 'Số con được cấp vốn', value: b.fundedQuantity !== null ? `${b.fundedQuantity} con` : null },
     { label: 'Hạng dự kiến', value: b.expectedGrade },
     { label: 'Số ngày bán', value: b.saleDays ? `${b.saleDays} ngày` : null },
-    { label: 'Bán kính giao', value: b.deliveryRadiusKm ? `${formatNumber(b.deliveryRadiusKm)} km` : null },
+    { label: 'Bán kính giao tối đa', value: b.deliveryRadiusKm ? `${formatNumber(b.deliveryRadiusKm)} km` : null },
     { label: 'Địa điểm xuất hàng', value: b.dispatchSite ? `${b.dispatchSite.name}, ${b.dispatchSite.addressLine}` : null },
     { label: 'Cơ sở quyết toán', value: settlementBasisLabel(b.settlementBasis) },
     { label: 'Mở gọi vốn', value: formatDateTime(b.fundingOpenAt) },

@@ -23,6 +23,8 @@ for (const mode of ['draft', 'held', 'approved', 'mismatch', 'no-decision'] as c
     const assessment = page.getByRole('region', { name: 'Đánh giá phân hạng cua' })
     await expect(assessment).toContainText('Lượt SAVED')
     await expect(assessment).toContainText('Đây là kết quả lượt trước. Lượt đang mở: LA-002')
+    await expect(assessment.getByRole('link', { name: 'C = khối lượng (g) / chiều dài mai (cm)³' }))
+      .toHaveAttribute('href', 'https://file2.foodmate.net/wenku2024/TSCFA0014-2024.pdf#page=6')
     await expect(assessment).toContainText('chưa xác nhận độ chắc thịt hoặc phần trăm thịt')
     if (mode === 'draft') {
       await expect(assessment).toContainText('Đề xuất · Chờ QC')
@@ -31,7 +33,7 @@ for (const mode of ['draft', 'held', 'approved', 'mismatch', 'no-decision'] as c
       await expect(assessment).toContainText('Bộ quy tắc v2')
       await expect(assessment).toContainText('Khối lượng ngoài quy cách của lô')
       const source = assessment.getByRole('button', { name: 'Nguồn · Chỉ số C' })
-      const standard = assessment.getByRole('link', { name: 'T/SCFA 0014-2024 · Mục 7.5.3' })
+      const standard = assessment.getByRole('link', { name: /T\/SCFA 0014-2024 · Mục 7\.5\.3/ })
       await source.hover()
       await expect(standard).toBeVisible()
       await standard.hover()

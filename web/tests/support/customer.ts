@@ -6,14 +6,14 @@ import { dateFromNow, daysFromNow, type Api, type PageUnderTest } from './app'
 import { batchP, batchT, mockPublic, trace } from './public'
 
 const site = (siteId: number, name: string, addressLine: string, extra: Partial<PartySiteResponse> = {}): PartySiteResponse => ({
-  siteId, siteCode: `DA-${siteId}`, siteType: 'DeliveryAddress', name, addressLine, province: 'TP. Hồ Chí Minh', latitude: 10.77, longitude: 106.7,
+  siteId, siteCode: `DA-${siteId}`, siteType: 'DeliveryAddress', name, addressLine, province: 'TP. Hồ Chí Minh', fullAddress: addressLine + ', TP. Hồ Chí Minh', deliveryPinConfirmed: true, latitude: 10.77, longitude: 106.7,
   contactName: null, contactPhone: null, isDefault: false, status: 'Active', ...extra,
 })
 
 export const sites: PartySiteResponse[] = [
   site(11, 'Nhà hàng Biển Xanh', '12 Lê Lợi, Quận 1', { isDefault: true }),
   site(12, 'Bếp trung tâm Quận 7', '45 Nguyễn Thị Thập, Quận 7'),
-  site(13, 'Kho Thủ Đức', '8 Võ Văn Ngân, Thủ Đức', { latitude: null, longitude: null }),
+  site(13, 'Kho Thủ Đức', '8 Võ Văn Ngân, Thủ Đức', { latitude: null, longitude: null, deliveryPinConfirmed: false }),
 ]
 
 /* ---------- đơn vừa đặt ở Lô P, chờ chuyển cọc ---------- */
@@ -115,7 +115,7 @@ export const ordersPage = (items: PreorderResponse[]): PagedResultOfPreorderResp
 export function mockCustomer(api: Api) {
   mockPublic(api)
   api.get('/api/me/sites', sites)
-  api.get(/\/api\/batches\/[^/]+\/delivery-area/, { distanceKm: 12.5, deliveryRadiusKm: 50, hasCoordinates: true, outsideRadius: false })
+  api.get(/\/api\/batches\/[^/]+\/delivery-area/, { distanceKm: 12.5, deliveryRadiusKm: 200, hasCoordinates: true, requiresDeliveryQuote: false, outsideRadius: false })
   api.get('/api/preorders/delivery-quotes', [])
   api.get('/api/preorders', ordersPage([orderPending, orderDelivering]))
   api.get(`/api/preorders/${orderPending.orderNo}`, orderPending)

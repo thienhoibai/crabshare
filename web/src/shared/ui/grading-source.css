@@ -6,3 +6,5 @@
 .grading-source--end .grading-source__panel{inset-inline-start:auto;inset-inline-end:0}
 .grading-source .grading-source__body{display:grid;gap:7px;padding:10px 12px;border:1px solid #ded7c9;border-radius:10px;background:#fff;color:#3c352d;box-shadow:0 5px 20px #2a211426;font:400 12px/1.5 system-ui}
 .grading-source__body a{color:#833b13;text-decoration:underline;text-underline-offset:2px}
+.grading-formula-link{color:#833b13;text-decoration:underline;text-underline-offset:3px;font-weight:600}
+.grading-formula-link:focus-visible{outline:2px solid #95602e;outline-offset:3px}

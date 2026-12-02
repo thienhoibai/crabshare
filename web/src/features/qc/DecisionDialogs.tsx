@@ -6,7 +6,7 @@ import type {
   ApproveDecisionRequest, GradeDecisionResponse, HoldDecisionRequest, MeasurementValuesRequest, SessionMeasurementsResponse,
 } from '../../shared/api/api.gen'
 import {
-  DecimalInput, Field, OpConfirm, OpMore, OpNote, OpPhoto, RadioCards, Select, TextArea, label, specName, useSend,
+  AuthImage, DecimalInput, Field, OpConfirm, OpMore, OpNote, OpPhoto, RadioCards, Select, TextArea, label, specName, useGet, useSend,
 } from '../../shared/ui/console'
 import { Group } from './parts'
 import { GradingSource } from '../../shared/ui/GradingSource'
@@ -37,7 +37,7 @@ function RoeReferenceGuide() {
         <ul style={{ margin: 0, paddingLeft: 18 }}>
           <li><b>Không có gạch (Gđ I–II):</b> Buồng trứng chưa phát triển, không thấy vùng gạch rõ dưới đèn soi → lô Cua gạch / Gạch dầu xếp Dưới chuẩn.</li>
           <li><b>Gạch ít (Gđ III–IV):</b> Đang phát triển, vùng gạch hẹp/mờ (chưa thành thục thương mại) → lô Cua gạch tối đa Cấp 1.</li>
-          <li><b>Gạch nhiều / Đầy gạch (Gđ V):</b> Thành thục, mảng gạch rộng, đặc, tương phản cao (OCAR cao, dải viền hẹp theo BR-227) → đạt Đặc cấp / Cấp 1.</li>
+          <li><b>Gạch nhiều / Đầy gạch (Gđ V):</b> Thành thục, mảng gạch rộng, đặc, tương phản cao, dải viền hẹp → có thể đạt Đặc cấp hoặc Cấp 1.</li>
         </ul>
         <p className="rd-muted" style={{ margin: 0 }}>
           Lưu ý: Ảnh soi 1 bên là bằng chứng đối xứng tham khảo; với cua sát ngưỡng hoặc Đặc cấp cần kiểm kết hợp cảm quan yếm.
@@ -50,7 +50,10 @@ function RoeReferenceGuide() {
 /** Duyệt: hạng cuối chỉ bằng hoặc thấp hơn đề xuất; hạ hạng phải có lý do. Size theo cân, không đổi ở bước này. */
 function ApproveDialog({ decision: d, crabType, onClose }: DialogProps) {
   const roeRequired = requiresRoeAssessment(crabType)
-  const roeProminent = showsRoeAssessment(crabType)
+  const sessionPath = `/api/measurement-sessions/${encodeURIComponent(d.sessionNo)}`
+  const measured = useGet<SessionMeasurementsResponse>(`${sessionPath}/measurements`)
+  const hasRoeImage = measured.data?.session.hasRedImage
+  const roeProminent = showsRoeAssessment(crabType) || hasRoeImage
   const [roe, setRoe] = useState<string | null>(null)
   const [grade, setGrade] = useState<string | null>(d.proposedGrade)
   const [sensory, setSensory] = useState('')
@@ -72,6 +75,7 @@ function ApproveDialog({ decision: d, crabType, onClose }: DialogProps) {
 
   const roeField = (
     <Group title="Phán quyết gạch cua (QC)" required={roeRequired} source={<GradingSource topic="roe" />}>
+      {hasRoeImage && <AuthImage path={`${sessionPath}/images/red`} alt={`Ảnh soi gạch của ${d.crabCode}`} zoom={false} />}
       <RadioCards<string>
         value={roe}
         onChange={onRoeChange}

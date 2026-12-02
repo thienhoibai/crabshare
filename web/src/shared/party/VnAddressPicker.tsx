@@ -2,7 +2,9 @@
    Tự phân giải toạ độ (latitude, longitude) ở hậu trường để tính bán kính giao hàng (BR-084) mà người dùng không phải nhập tay. */
 import { useEffect, useId, useRef, useState, type KeyboardEvent, type ReactNode } from 'react'
 import { ChevronDown, Search } from 'lucide-react'
-import { Field, Input, OpNote, Select } from '../ui/console'
+import { useQuery } from '@tanstack/react-query'
+import { geocodeNominatim } from './addressSearch'
+import { Field, Input, OpBtn, OpNote, Select } from '../ui/console'
 import './vnAddressPicker.css'
 import './ward-picker.css'
 
@@ -20,28 +22,18 @@ export interface VnAddressValue {
   streetLine: string
 }
 
-let cachedProvinces: VnProvince[] | null = null
-let loadingProvinces: Promise<VnProvince[]> | null = null
+const emptyProvinces: VnProvince[] = []
 
-export function loadVnProvinces(): Promise<VnProvince[]> {
-  if (cachedProvinces) return Promise.resolve(cachedProvinces)
-  if (!loadingProvinces) {
-    // 19/2025/QĐ-TTg, cập nhật theo 30, 36, 39/2026/QH16 và 237, 388/NQ-UBTVQH16.
-    loadingProvinces = fetch('/vn-admin-2026-12-01.json')
-      .then((res) => {
-        if (!res.ok) throw new Error('Failed to load the Vietnamese administrative directory')
-        return res.json() as Promise<VnProvince[]>
-      })
-      .then((list) => {
-        cachedProvinces = list
-        return list
-      })
-      .catch(() => {
-        loadingProvinces = null
-        return []
-      })
-  }
-  return loadingProvinces
+export async function loadVnProvinces(): Promise<VnProvince[]> {
+  const response = await fetch('/vn-admin-2026-12-01.json')
+  if (!response.ok) throw new Error('Không tải được danh mục địa chỉ.')
+  const list = await response.json() as VnProvince[]
+  if (!Array.isArray(list) || !list.length) throw new Error('Danh mục địa chỉ trống.')
+  return list
+}
+
+function useProvinceDirectory() {
+  return useQuery({ queryKey: ['vn-admin-directory', '2026-12-01'], queryFn: loadVnProvinces, staleTime: Infinity, retry: false })
 }
 
 function normalize(text: string) {
@@ -169,27 +161,6 @@ export function composeVnAddress(streetLine: string, wardName: string): string {
   if (!w) return s
   if (!s) return w
   return normalize(s).endsWith(normalize(w)) ? s : `${s}, ${w}`
-}
-
-async function geocodeNominatim(query: string): Promise<{ latitude: number; longitude: number } | null> {
-  const controller = new AbortController()
-  const timer = window.setTimeout(() => controller.abort(), 2500)
-  try {
-    const url = `https://nominatim.openstreetmap.org/search?format=jsonv2&limit=1&countrycodes=vn&q=${encodeURIComponent(query)}`
-    const res = await fetch(url, { signal: controller.signal, headers: { Accept: 'application/json' } })
-    if (!res.ok) return null
-    const hits = (await res.json()) as Array<{ lat?: string; lon?: string }>
-    const first = hits[0]
-    if (!first?.lat || !first?.lon) return null
-    const latitude = Number(Number(first.lat).toFixed(6))
-    const longitude = Number(Number(first.lon).toFixed(6))
-    if (Number.isNaN(latitude) || Number.isNaN(longitude)) return null
-    return { latitude, longitude }
-  } catch {
-    return null
-  } finally {
-    window.clearTimeout(timer)
-  }
 }
 
 /** Tự phân giải toạ độ ở hậu trường: ưu tiên geocode theo phường/xã + tỉnh; offline dùng ngay toạ độ tỉnh/thành chuẩn. */
@@ -470,6 +441,7 @@ export function VnAddressPicker({
   streetLabel = 'Số nhà, đường / ấp, khóm',
   streetHint,
   searchable = false,
+  searchableWard = searchable,
   errors,
   ids,
   onFieldBlur,
@@ -480,11 +452,13 @@ export function VnAddressPicker({
   streetPlaceholder?: string
   streetLabel?: string
   streetHint?: string
+  searchableWard?: boolean
   searchable?: boolean
   errors?: { province?: string; ward?: string; street?: string }
   ids?: { province?: string; ward?: string; street?: string }
   onFieldBlur?: (field: 'province' | 'ward' | 'street') => void
 }) {
+  const directory = useProvinceDirectory()
   const autoProvinceId = useId()
   const autoWardId = useId()
   const autoStreetId = useId()
@@ -507,7 +481,9 @@ export function VnAddressPicker({
 
   return (
     <>
-      {provinces.length === 0 && <OpNote>Đang tải danh mục địa chỉ. Nếu danh sách chưa hiện, hãy tải lại trang.</OpNote>}
+      {provinces.length === 0 && (directory.isError ?
+        <OpNote tone="danger">Chưa tải được danh mục địa chỉ. <OpBtn type="button" variant="ghost" sm onClick={() => void directory.refetch()}>Tải lại danh mục</OpBtn></OpNote>
+        : <OpNote>Đang tải danh mục địa chỉ…</OpNote>)}
       <div className="op-form__row">
         <Field label="Tỉnh / Thành phố" required htmlFor={provinceId} error={errors?.province}>
           {searchable ? (
@@ -528,6 +504,7 @@ export function VnAddressPicker({
           ) : (
             <Select
               id={provinceId}
+              disabled={provinces.length === 0}
               value={matchedProvince?.name ?? value.provinceName}
               onChange={(e) => onChange({ ...value, provinceName: e.target.value, wardName: '' })}
             >
@@ -537,7 +514,7 @@ export function VnAddressPicker({
           )}
         </Field>
 
-        {searchable ? (
+        {searchableWard ? (
           <WardPicker
             key={matchedProvince?.code}
             id={wardId}
@@ -581,14 +558,5 @@ export function VnAddressPicker({
 }
 
 export function useVnProvinces() {
-  const [provinces, setProvinces] = useState<VnProvince[]>(cachedProvinces ?? [])
-  useEffect(() => {
-    if (cachedProvinces) return
-    let active = true
-    void loadVnProvinces().then((list) => {
-      if (active) setProvinces(list)
-    })
-    return () => { active = false }
-  }, [])
-  return provinces
+  return useProvinceDirectory().data ?? emptyProvinces
 }

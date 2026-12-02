@@ -4,7 +4,7 @@ import { expect, reply, signIn, test, userOf, vnd } from './support/app'
 import { availabilityP, batchP, batchPNoOffers, batchT, explorePage, mockPublic } from './support/public'
 
 test.describe('/lo', () => {
-  test('hiện các Lô đang mở kèm vốn đã góp, khoảng giá và số con còn đặt được', async ({ page, api }) => {
+  test('hiện các Lô đang mở kèm vốn đã góp, khoảng giá và số con còn đặt được', { tag: '@smoke' }, async ({ page, api }) => {
     mockPublic(api)
     await page.goto('/lo')
     await expect(page.getByRole('heading', { name: 'Chọn một Lô để đặt trước hoặc góp vốn' })).toBeVisible()
@@ -74,7 +74,7 @@ test.describe('/lo/:code', () => {
     await expect(info).toContainText('Số cua dự kiến600 con')
     await expect(info).toContainText('Lưu nuôi30 ngày')
     await expect(info).toContainText('Khối lượng trung bình420 g')
-    await expect(info).toContainText('Bán kính giao350 km')
+    await expect(info).toContainText('Bán kính giao tối đa200 km')
     // Điều khoản bán hàng gấp lại, mở ra mới thấy bên cam kết thu mua và giá sàn.
     await info.getByText('Điều khoản bán hàng').click()
     await expect(info).toContainText('Công ty Hải sản Đất Mũi')

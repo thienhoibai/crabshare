@@ -254,7 +254,12 @@ test.describe('/khach/don/:orderNo', () => {
     await panel(page, 'Đợt giao').getByRole('button', { name: 'Chia lại' }).click()
     const dialog = page.getByRole('dialog', { name: 'Chia lại đợt giao' })
     const save = dialog.getByRole('button', { name: 'Lưu các đợt giao' })
-    await expect(dialog.getByLabel('Ngày đến hạn giao')).toHaveValue(orderPending.tranches[0].dueDate)
+    const firstDate = dialog.getByLabel('Ngày đến hạn giao')
+    await expect(firstDate).toHaveValue(orderPending.tranches[0].dueDate)
+    await firstDate.fill(dateFromNow(-1))
+    await expect(save).toBeDisabled()
+    await expect(dialog).toContainText('hãy chọn ngày giao từ')
+    await firstDate.fill(orderPending.tranches[0].dueDate)
     await expect(dialog.getByLabel('Cua gạch L hạng A')).toHaveValue('30')
     await expect(dialog.getByLabel('Cua gạch M hạng A')).toHaveValue('5')
 

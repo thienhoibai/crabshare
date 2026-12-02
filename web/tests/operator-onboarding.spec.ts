@@ -1,7 +1,8 @@
 /* Đăng ký hộ nuôi (/dang-ky-ho-nuoi) và duyệt hồ sơ hộ nuôi (/admin/operators):
    - Tạo hồ sơ nháp tự làm mới JWT (/api/auth/refresh) thay vì bắt đăng xuất/đăng nhập lại.
    - Hộp thoại Gửi hồ sơ xét duyệt hoạt động (không bị nested form).
-   - Đăng ký chỉ khai địa chỉ trại chính, bổ sung tọa độ sau khi được duyệt.
+   - Nháp có thể thiếu ghim. Trước khi gửi xét duyệt phải xác nhận vị trí trại.
+   - Hồ sơ cũ đã duyệt có thể bổ sung ghim cho trại chính.
    - Admin duyệt hộ nuôi xác nhận pháp lý thay vì nhập số hộp tối đa. */
 import type {
   AdminOperatorResponse, ApproveOperatorRequest, OperatorResponse, PartySiteResponse, SiteRequest,
@@ -136,7 +137,7 @@ test('loại hình đối tác, CCCD, combobox tìm kiếm và validate lỗi t�
   await expect(page.getByText(party.partyCode)).toHaveCount(0)
 })
 
-test('đăng ký hộ nuôi: tạo nháp tự làm mới phiên, gửi xét duyệt và bổ sung tọa độ trại chính sau duyệt', async ({ page, api }) => {
+test('đăng ký hộ nuôi: tạo nháp tự làm mới phiên, gửi xét duyệt và bổ sung tọa độ trại chính sau duyệt', { tag: '@smoke' }, async ({ page, api }) => {
   let app: OperatorResponse | null = null
   let sites: PartySiteResponse[] = []
 
@@ -230,9 +231,33 @@ test('đăng ký hộ nuôi: tạo nháp tự làm mới phiên, gửi xét duy�
   await expect(page.getByText('Vui lòng xác nhận ghim vị trí cơ sở nuôi trên bản đồ trước khi gửi xét duyệt.')).toBeVisible()
   await expect(page.getByText('Vui lòng tải ít nhất 1 ảnh dàn nuôi và hộp có số trước khi gửi xét duyệt.')).toBeVisible()
 
-  await page.getByLabel('Bản đồ vị trí trại').click({ position: { x: 80, y: 100 } })
-  await page.getByRole('button', { name: 'Ghim tại tâm bản đồ' }).click()
+  const street = page.getByLabel('Địa chỉ cơ sở nuôi chính (Cơ sở 1)')
+  await page.route('https://nominatim.openstreetmap.org/search?**', route => {
+    const query = new URL(route.request().url()).searchParams.get('q')
+    return route.fulfill({ json: query?.startsWith('Xã Năm Căn,')
+      ? [{ lat: '8.76', lon: '105.00', category: 'boundary', name: 'Xã Năm Căn' }] : [] })
+  })
+  await street.press('Enter')
+  await expect(page.getByRole('status').filter({ hasText: 'Bản đồ đang hiển thị khu vực Xã Năm Căn' })).toBeVisible()
+  const pinAtCenter = page.getByRole('button', { name: 'Ghim tại tâm bản đồ' })
+  await expect(pinAtCenter).toBeDisabled()
+
+  await page.context().grantPermissions(['geolocation'])
+  await page.context().setGeolocation({ latitude: 9.18, longitude: 105.16 })
+  await page.getByRole('button', { name: 'Dùng vị trí hiện tại' }).click()
+  await expect(page.getByText('Chưa xác nhận ghim vị trí cơ sở nuôi.')).toBeVisible()
+  await pinAtCenter.click()
   await expect(page.getByText('Đã xác nhận ghim vị trí cơ sở nuôi.')).toBeVisible()
+  await page.getByRole('button', { name: 'Lưu nháp' }).click()
+  await expect.poll(() => api.sent('PUT', '/api/operators/me').at(-1)?.body).toMatchObject({ farmLatitude: 9.18, farmLongitude: 105.16 })
+  await page.reload()
+  await expect(page.getByText('Đã xác nhận ghim vị trí cơ sở nuôi.')).toBeVisible()
+
+  await street.fill('Ấp Kinh Tắc, cổng phụ')
+  await expect(page.getByText('Chưa xác nhận ghim vị trí cơ sở nuôi.')).toBeVisible()
+  await street.fill('Ấp Kinh Tắc')
+  await page.getByLabel('Bản đồ vị trí trại').click({ position: { x: 80, y: 100 } })
+  await pinAtCenter.click()
 
   await page.getByLabel(/^Ảnh dàn nuôi và hộp có số/).setInputFiles([
     { name: 'farm-1.png', mimeType: 'image/png', buffer: Buffer.from([137, 80, 78, 71]) },
@@ -283,7 +308,8 @@ test('đăng ký hộ nuôi: tạo nháp tự làm mới phiên, gửi xét duy�
   await page.context().grantPermissions(['geolocation'])
   await page.context().setGeolocation({ latitude: 9.18, longitude: 105.16 })
   await siteDialog.getByRole('button', { name: 'Dùng vị trí hiện tại' }).click()
-  await expect(siteDialog.getByRole('status')).toHaveText('Kiểm tra ghim nằm đúng chỗ trước khi lưu.')
+  await expect(siteDialog.getByRole('status')).toContainText('Kiểm tra vị trí')
+  await expect(saveLocation).toBeDisabled()
   await siteDialog.getByLabel('Bản đồ vị trí trại').click({ position: { x: 80, y: 100 } })
   await saveLocation.click()
 

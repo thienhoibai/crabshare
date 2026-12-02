@@ -1,6 +1,6 @@
 /* Chia một đơn đặt trước thành các đợt giao (BR-234). Dùng khi đặt (POST /api/preorders, trường tranches)
    và khi sửa trước lúc Lô chuyển sang bán và giao (PUT /api/preorders/{orderNo}/tranches).
-   Quy tắc của API: mỗi đợt một ngày đến hạn không trước ngày nhận cua dự kiến của Lô; mỗi đợt có ít nhất một dòng;
+   Quy tắc của API: mỗi đợt một ngày đến hạn từ hôm nay (giờ Việt Nam) và không trước ngày nhận cua dự kiến của Lô; mỗi đợt có ít nhất một dòng;
    tổng các đợt của một quy cách bằng đúng số lượng đã đặt, cùng đơn vị với dòng đơn (con hoặc kg). */
 import { Plus, Trash2 } from 'lucide-react'
 import type { TrancheRequest } from '../../shared/api/api.gen'
@@ -33,12 +33,19 @@ export function startSplit(lines: SplitLine[], firstDate: string): TrancheDraft[
   return [first, second]
 }
 
+const localDay = new Intl.DateTimeFormat('en-CA', { timeZone: 'Asia/Ho_Chi_Minh', year: 'numeric', month: '2-digit', day: '2-digit' })
+
+export function earliestDeliveryDate(receipt?: string | null) {
+  const today = localDay.format(new Date())
+  return receipt && receipt > today ? receipt : today
+}
+
 /** Câu báo lỗi đầu tiên của bản chia, hoặc null khi gửi được. */
-export function splitProblem(lines: SplitLine[], tranches: TrancheDraft[], minDate?: string | null): string | null {
+export function splitProblem(lines: SplitLine[], tranches: TrancheDraft[], minDate: string): string | null {
   if (tranches.length === 0) return 'Cần ít nhất một đợt giao.'
   for (const [i, t] of tranches.entries()) {
     if (!t.dueDate) return `Chọn ngày đến hạn cho đợt ${i + 1}.`
-    if (minDate && t.dueDate < minDate) return `Đợt ${i + 1} không được trước ngày nhận cua dự kiến của Lô (${formatDate(minDate)}).`
+    if (t.dueDate < minDate) return `Đợt ${i + 1}: hãy chọn ngày giao từ ${formatDate(minDate)} trở đi.`
     if (!lines.some((l) => (t.qty[l.specCode] ?? 0) > 0)) return `Đợt ${i + 1} chưa có quy cách nào. Nhập số lượng hoặc xoá đợt.`
   }
   for (const l of lines) {
@@ -67,7 +74,7 @@ export function TrancheEditor({ lines, value, onChange, minDate }: {
   lines: SplitLine[]
   value: TrancheDraft[]
   onChange: (next: TrancheDraft[]) => void
-  minDate?: string | null
+  minDate: string
 }) {
   const patch = (index: number, change: Partial<TrancheDraft>) => onChange(value.map((t, i) => (i === index ? { ...t, ...change } : t)))
   return (
@@ -81,7 +88,7 @@ export function TrancheEditor({ lines, value, onChange, minDate }: {
             )}
           </div>
           <Field label="Ngày đến hạn giao" required>
-            <Input type="date" sm value={t.dueDate} min={minDate ?? undefined} onChange={(e) => patch(i, { dueDate: e.target.value })} />
+            <Input type="date" sm value={t.dueDate} min={minDate} onChange={(e) => patch(i, { dueDate: e.target.value })} />
           </Field>
           {lines.map((l) => (
             <Field key={l.specCode} label={l.specName}>

@@ -74,7 +74,7 @@ test('Còn thiếu gì: mở các điều kiện chờ quyết toán của đún
   expect(api.writes()).toEqual([])
 })
 
-test('tính quyết toán: xác nhận rồi gửi lệnh tính bảng nháp và mở bảng vừa tính', async ({ page, api }) => {
+test('tính quyết toán: xác nhận rồi gửi lệnh tính bảng nháp và mở bảng vừa tính', { tag: '@smoke' }, async ({ page, api }) => {
   const calculate = `/api/admin/batches/${awaiting.batchCode}/settlements`
   api.post(calculate, draftSettlement)
   await page.goto('/admin/settlements')

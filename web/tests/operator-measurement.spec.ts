@@ -217,7 +217,12 @@ test('có trạm vẫn chọn được đo tay hoặc đổi sang trạm khác',
   await pickCrab(page, 'C-000104')
   await more(form, 'Tuỳ chọn thêm').click()
   await expect(form.getByLabel('Trạm đo').locator('option')).toHaveText(['ST-01 · Đang hoạt động', 'ST-02 · Mất kết nối'])
-  await form.getByLabel('Trạm đo').selectOption('ST-02')
+  const station = form.getByLabel('Trạm đo')
+  await station.click()
+  await expect.poll(() => station.evaluate(el => el.matches(':open'))).toBe(true)
+  await page.keyboard.press('End')
+  await page.keyboard.press('Enter')
+  await expect(station).toHaveValue('ST-02')
   await form.getByRole('button', { name: 'Mở lượt đo ở trạm ST-02' }).click()
   await expect(panel(page, 'Cua C-000103').getByText('Đặt cua lên trạm ST-02')).toBeVisible()
 

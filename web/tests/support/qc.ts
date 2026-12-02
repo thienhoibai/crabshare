@@ -42,7 +42,7 @@ export const vnDate = (iso: string) => new Intl.DateTimeFormat('vi-VN', { timeZo
 const batch = (over: Pick<ExploreBatchResponse, 'batchCode' | 'title'> & Partial<ExploreBatchResponse>): ExploreBatchResponse => ({
   batchMode: 'P', status: 'InProduction', crabType: 'FatteningMudCrab', executorName: 'Trại cua Tư Bền',
   plannedQuantity: 40, fundedQuantity: 40, hasHolding: true, holdingDays: 35, saleDays: 14, expectedAvgWeightG: 320, expectedGrade: 'G1',
-  expectedReceiptDate: null, deliveryRadiusKm: 400, distanceKm: null, standardCostTotal: 12_000_000, standardCostPerCrab: 300_000,
+  expectedReceiptDate: null, deliveryRadiusKm: 100, distanceKm: null, standardCostTotal: 12_000_000, standardCostPerCrab: 300_000,
   offers: [], floorPricePerKg: null, offtakeBuyerName: null, platformFeeRatePct: 3, settlementBasis: 'StandardCost',
   targetCapital: 0, confirmedCapital: 0, reservedCapital: 0, remainingCapital: 0, investorCount: 0, minContribution: 0,
   sellableCrabs: 0, depositedPreorderCrabs: 0, preorderRatioPct: 0, fundingOpenAt: null, fundingDeadline: null, preorderDeadline: null, costByCategory: null,
@@ -330,6 +330,7 @@ export function mockQc(api: Api): void {
   api.get(`${incoming}/procurement-orders`, [order])
   api.get(`${incoming}/crab-units`, stockedCrabs)
   api.get(`/api/goods-receipts/${receipt.receiptNo}`, receipt)
+  api.get(`/api/goods-receipts/${receipt.receiptNo}/gradeai`, { current: null, reviewed: [] })
 
   // Duyệt phân hạng.
   api.get('/api/grading/standards', standards)

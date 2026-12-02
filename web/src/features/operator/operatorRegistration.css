@@ -218,32 +218,6 @@
   color: var(--fg);
 }
 
-.op-farm-pin {
-  display: grid;
-  gap: 12px;
-  margin: 0;
-  padding: 16px;
-  border-radius: 16px;
-  border: 1.5px solid rgba(21, 19, 15, 0.18);
-  background: var(--surface, #ffffff);
-}
-
-.op-farm-pin.is-error {
-  border-color: #c2262c;
-}
-
-.op-farm-pin > legend {
-  padding: 0 6px;
-  font-size: 14px;
-  font-weight: 600;
-  color: var(--fg);
-}
-
-.op-farm-pin__status {
-  font-size: 13px;
-  color: #575249;
-}
-
 .op-photo-grid {
   display: grid;
   grid-template-columns: repeat(auto-fill, minmax(150px, 1fr));

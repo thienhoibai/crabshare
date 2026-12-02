@@ -23,7 +23,7 @@ test('an old request returning 401 preserves the replacement login session', asy
   expect(result).toEqual({ token: 'new-token', userId: 2 })
 })
 
-test('a 401 for the current authenticated request clears its session', async ({ page }) => {
+test('a 401 for the current authenticated request clears its session', { tag: '@smoke' }, async ({ page }) => {
   await page.goto('/dang-nhap')
   const token = await page.evaluate(async () => {
     const load = (path: string) => import(/* @vite-ignore */ path)
@@ -45,7 +45,7 @@ test('token hết hạn giữa chừng: trang trong cổng đưa về đăng nh�
   expect(await page.evaluate(() => JSON.parse(localStorage.getItem('crabshare-auth')!).state.token)).toBeNull()
 })
 
-test('đăng xuất xoá phiên, về trang chủ, và trang trong cổng lại đòi đăng nhập', async ({ page, api }) => {
+test('đăng xuất xoá phiên, về trang chủ, và trang trong cổng lại đòi đăng nhập', { tag: '@smoke' }, async ({ page, api }) => {
   api.get(/^\/api\//, () => reply(404, { status: 404, detail: 'Không có dữ liệu.' }))
   // Ghi phiên một lần (không dùng signIn, vì signIn ghi lại phiên ở mỗi lần tải trang).
   await page.goto('/dang-nhap')
