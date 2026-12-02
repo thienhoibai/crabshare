@@ -85,7 +85,7 @@ test('đường dẫn tới mục chưa dùng tới thì hiện Tổng quan và 
   expect(api.calls.filter((c) => c.path.includes('production-'))).toEqual([])
 })
 
-test('Tổng quan của Lô P đang thu hoạch: việc tiếp theo, bốn số tiến độ, ba số tiền', async ({ page }) => {
+test('Tổng quan của Lô P đang thu hoạch: việc tiếp theo, bốn số tiến độ, ba số tiền', { tag: '@smoke' }, async ({ page }) => {
   await page.goto(HOME)
   const next = panel(page, 'Đo và phân hạng từng con')
   await expect(next.getByText('Giai đoạn 4 trên 5')).toBeVisible()

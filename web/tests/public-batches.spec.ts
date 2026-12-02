@@ -4,7 +4,7 @@ import { expect, reply, signIn, test, userOf, vnd } from './support/app'
 import { availabilityP, batchP, batchPNoOffers, batchT, explorePage, mockPublic } from './support/public'
 
 test.describe('/lo', () => {
-  test('hiện các Lô đang mở kèm vốn đã góp, khoảng giá và số con còn đặt được', async ({ page, api }) => {
+  test('hiện các Lô đang mở kèm vốn đã góp, khoảng giá và số con còn đặt được', { tag: '@smoke' }, async ({ page, api }) => {
     mockPublic(api)
     await page.goto('/lo')
     await expect(page.getByRole('heading', { name: 'Chọn một Lô để đặt trước hoặc góp vốn' })).toBeVisible()

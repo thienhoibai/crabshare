@@ -134,7 +134,7 @@ test.beforeEach(async ({ page }) => {
   await signIn(page, 'Investor')
 })
 
-test('góp vốn trọn luồng: xác nhận rủi ro, giữ chỗ, chuyển khoản VietQR, lập hợp đồng và ký sau người nuôi', async ({ page, api }) => {
+test('góp vốn trọn luồng: xác nhận rủi ro, giữ chỗ, chuyển khoản VietQR, lập hợp đồng và ký sau người nuôi', { tag: '@smoke' }, async ({ page, api }) => {
   test.slow() // có một lần chờ trang tự hỏi lại hợp đồng (5 giây một lần)
   const server = serve(api)
   await page.goto(URL)
@@ -228,7 +228,7 @@ test('góp vốn trọn luồng: xác nhận rủi ro, giữ chỗ, chuyển kho
   ])
 })
 
-test('chưa xác minh danh tính thì dừng ở bước 1 và chỉ có lối sang hồ sơ', async ({ page, api }) => {
+test('chưa xác minh danh tính thì dừng ở bước 1 và chỉ có lối sang hồ sơ', { tag: '@smoke' }, async ({ page, api }) => {
   serve(api, { funding: { ...fundingNew, me: { kycVerified: false, riskAcknowledged: false } } })
   await page.goto(URL)
   await expect(step(page, 1)).toBeVisible()
@@ -241,7 +241,7 @@ test('chưa xác minh danh tính thì dừng ở bước 1 và chỉ có lối s
   expect(api.writes()).toEqual([])
 })
 
-test('eKYC đạt của đại diện chưa mở bước giữ chỗ khi hồ sơ tổ chức đang chờ duyệt', async ({ page, api }) => {
+test('eKYC đạt của đại diện chưa mở bước giữ chỗ khi hồ sơ tổ chức đang chờ duyệt', { tag: '@smoke' }, async ({ page, api }) => {
   serve(api, { funding: { ...fundingNew, me: { kycVerified: true, riskAcknowledged: true, legalDossierVerified: false } } })
   await page.goto(URL)
   await expect(step(page, 1)).toBeVisible()
@@ -250,7 +250,7 @@ test('eKYC đạt của đại diện chưa mở bước giữ chỗ khi hồ s�
   await expect(page.getByRole('textbox', { name: /^Số tiền/ })).toHaveCount(0)
 })
 
-test('số tiền dưới mức tối thiểu hoặc quá phần còn nhận thì không giữ chỗ được', async ({ page, api }) => {
+test('số tiền dưới mức tối thiểu hoặc quá phần còn nhận thì không giữ chỗ được', { tag: '@smoke' }, async ({ page, api }) => {
   serve(api, { funding: fundingNew, risk: riskDisclosure })
   await page.goto(URL)
   await expect(step(page, 3)).toBeVisible()

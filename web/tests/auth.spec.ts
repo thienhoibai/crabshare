@@ -44,7 +44,7 @@ test('các ô đăng ký thẳng hàng và cùng chiều cao khi có gợi ý m�
   expect(email!.x).toBeLessThan(password!.x)
 })
 
-test('đăng ký báo lỗi tại ô nhập, hiện mật khẩu và gửi đúng loại tài khoản', async ({ page, api }) => {
+test('đăng ký báo lỗi tại ô nhập, hiện mật khẩu và gửi đúng loại tài khoản', { tag: '@smoke' }, async ({ page, api }) => {
   api.get('/api/me/kyc', kycUnverified)
   api.get('/api/me/party', party)
   api.post('/api/auth/register', session('Investor'))
@@ -104,7 +104,7 @@ test('đăng ký báo lỗi tại ô nhập, hiện mật khẩu và gửi đún
   }])
 })
 
-test('chọn giấy tờ trước khi lưu, gửi lại ảnh nếu tải lên lỗi', async ({ page, api }) => {
+test('chọn giấy tờ trước khi lưu, gửi lại ảnh nếu tải lên lỗi', { tag: '@smoke' }, async ({ page, api }) => {
   let profile = { ...party, verificationStatus: 'Unverified' }
   const document = { documentId: 500, docType: 'BusinessRegistration', contentType: 'image/png', uploadedAt: '2026-11-23T07:00:00Z' }
   let documents: typeof document[] = []
@@ -140,7 +140,7 @@ test('chọn giấy tờ trước khi lưu, gửi lại ảnh nếu tải lên l
   expect(api.sent('POST', '/api/me/party/documents').every(({ multipart }) => multipart)).toBe(true)
 })
 
-test('hồ sơ tổ chức đã bị từ chối không mở bước liên hệ dù còn giấy tờ cũ', async ({ page, api }) => {
+test('hồ sơ tổ chức đã bị từ chối không mở bước liên hệ dù còn giấy tờ cũ', { tag: '@smoke' }, async ({ page, api }) => {
   api.get('/api/me/party', {
     ...party, partyType: 'Company', representative: 'Người đại diện', verificationStatus: 'Rejected',
     rejectReason: 'Ảnh bị mờ', legalDossierVerified: false,
@@ -263,7 +263,7 @@ test('thiếu email hoặc mật khẩu thì báo ngay, không gọi API', async
   expect(api.calls).toEqual([])
 })
 
-test('sai mật khẩu thì hiện lỗi của máy chủ và ở lại trang đăng nhập', async ({ page, api }) => {
+test('sai mật khẩu thì hiện lỗi của máy chủ và ở lại trang đăng nhập', { tag: '@smoke' }, async ({ page, api }) => {
   api.post('/api/auth/login', () => reply(401, { status: 401, detail: 'Email hoặc mật khẩu không đúng.' }))
   await page.goto('/dang-nhap')
   await page.getByLabel('Email').fill('khach@test.local')
@@ -291,7 +291,7 @@ test('bỏ ghi nhớ thì phiên chỉ lưu trong tab và vẫn dùng được s
   await expect(page.getByRole('navigation', { name: 'Menu Khách hàng' })).toBeVisible()
 })
 
-test('khách chưa hoàn tất quay lại hồ sơ khi đăng nhập và chỉ vào cổng sau khi lưu', async ({ page, api }) => {
+test('khách chưa hoàn tất quay lại hồ sơ khi đăng nhập và chỉ vào cổng sau khi lưu', { tag: '@smoke' }, async ({ page, api }) => {
   noData(api)
   const customer = session('Customer')
   let complete = false
@@ -333,7 +333,7 @@ test('nút hiện mật khẩu đổi kiểu ô nhập', async ({ page }) => {
   await expect(password).toHaveAttribute('type', 'password')
 })
 
-test('chưa đăng nhập mà mở trang của cổng thì về đăng nhập, đăng nhập xong quay lại đúng trang', async ({ page, api }) => {
+test('chưa đăng nhập mà mở trang của cổng thì về đăng nhập, đăng nhập xong quay lại đúng trang', { tag: '@smoke' }, async ({ page, api }) => {
   noData(api)
   api.post('/api/auth/login', session('Customer'))
   await page.goto('/khach/dia-diem')

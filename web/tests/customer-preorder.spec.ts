@@ -82,7 +82,7 @@ test('cổng khách hàng mở hồ sơ và thông báo ở góc phải', async 
   await expect(page.getByRole('heading', { name: 'Thông báo', level: 1 })).toBeVisible()
 })
 
-test('đặt theo số con và theo kg, chọn nơi nhận, gửi đơn, quét QR đặt cọc rồi sang trang đơn', async ({ page, api }) => {
+test('đặt theo số con và theo kg, chọn nơi nhận, gửi đơn, quét QR đặt cọc rồi sang trang đơn', { tag: '@smoke' }, async ({ page, api }) => {
   await open(page, api)
   let paid = false
   api.post('/api/preorders', () => reply(201, orderPending))
@@ -161,7 +161,7 @@ test('đặt theo số con và theo kg, chọn nơi nhận, gửi đơn, quét Q
   expect(api.writes()).toEqual(['POST /api/preorders', 'POST /api/dev/payments/simulate'])
 })
 
-test('đơn dưới mức tối thiểu hoặc vượt số còn đặt được thì không gửi được', async ({ page, api }) => {
+test('đơn dưới mức tối thiểu hoặc vượt số còn đặt được thì không gửi được', { tag: '@smoke' }, async ({ page, api }) => {
   await open(page, api)
   const count = page.getByLabel('Số con Cua gạch L hạng A', { exact: true })
   await count.fill('10')

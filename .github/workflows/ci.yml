@@ -4,6 +4,9 @@ on:
   pull_request:
   push:
     branches: [main, develop]
+  schedule:
+    # 19:00 UTC = 02:00 sáng giờ Việt Nam (UTC+7), chạy full hằng đêm trên nhánh mặc định (develop)
+    - cron: '0 19 * * *'
 
 concurrency:
   group: ci-${{ github.workflow }}-${{ github.ref }}
@@ -36,12 +39,12 @@ jobs:
       - run: dotnet test backend/CrabShare.sln -c Release --no-build --filter "Category!=Database"
 
   web:
-    name: Web (React, shard ${{ matrix.shard }}/4)
+    name: ${{ github.event_name == 'pull_request' && 'Web (React, smoke)' || format('Web (React, shard {0}/4)', matrix.shard) }}
     runs-on: ubuntu-latest
     strategy:
       fail-fast: false
       matrix:
-        shard: [1, 2, 3, 4]
+        shard: ${{ fromJson(github.event_name == 'pull_request' && '[1]' || '[1, 2, 3, 4]') }}
     defaults:
       run:
         working-directory: web
@@ -66,7 +69,12 @@ jobs:
       - name: Install Playwright OS dependencies
         if: steps.playwright-cache.outputs.cache-hit == 'true'
         run: npx playwright install-deps chromium
-      - run: npm run test:kyc -- --shard=${{ matrix.shard }}/4
+      - name: Run Playwright smoke tests
+        if: github.event_name == 'pull_request'
+        run: npm run test:kyc:smoke
+      - name: Run Playwright full suite
+        if: github.event_name != 'pull_request'
+        run: npm run test:kyc -- --shard=${{ matrix.shard }}/4
 
   mobile:
     name: Mobile (Flutter)

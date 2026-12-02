@@ -22,7 +22,7 @@ test.beforeEach(async ({ page, api }) => {
   await signIn(page, 'Investor')
 })
 
-test('tạo QR nối sang app, hiện đúng link và huỷ phiên đang chờ', async ({ page, api }) => {
+test('tạo QR nối sang app, hiện đúng link và huỷ phiên đang chờ', { tag: '@smoke' }, async ({ page, api }) => {
   const token = 'opaque-one-time-handoff-token'
   const expiresAt = daysFromNow(0)
   api.post('/api/me/kyc/handoffs', { id: 73, token, expiresAt })
@@ -47,7 +47,7 @@ test('tạo QR nối sang app, hiện đúng link và huỷ phiên đang chờ',
   ])
 })
 
-test('cần đủ ba ảnh và ô đồng ý; gửi dạng multipart; xác minh xong thì tổng quan hết nhắc', async ({ page, api }) => {
+test('cần đủ ba ảnh và ô đồng ý; gửi dạng multipart; xác minh xong thì tổng quan hết nhắc', { tag: '@smoke' }, async ({ page, api }) => {
   let kyc: KycStatusResponse = kycUnverified
   api.get('/api/me/kyc', () => kyc)
   api.post('/api/kyc/ekyc', () => (kyc = { ...kycVerified, verifiedAt: daysFromNow(0) }))
@@ -92,7 +92,7 @@ test('cần đủ ba ảnh và ô đồng ý; gửi dạng multipart; xác minh 
   expect(api.writes()).toEqual(['POST /api/kyc/ekyc'])
 })
 
-test('máy chủ từ chối yêu cầu: hiện lỗi, giữ ảnh đã chọn, không báo đã xác minh', async ({ page, api }) => {
+test('máy chủ từ chối yêu cầu: hiện lỗi, giữ ảnh đã chọn, không báo đã xác minh', { tag: '@smoke' }, async ({ page, api }) => {
   api.post('/api/kyc/ekyc', () => reply(400, { status: 400, errors: { Consent: ['Cần đồng ý gửi ảnh thì mới xác minh được.'] } }))
   await page.goto('/nha-dau-tu/ho-so?tab=xac-minh')
   await choosePhotos(page)
@@ -107,7 +107,7 @@ test('máy chủ từ chối yêu cầu: hiện lỗi, giữ ảnh đã chọn, 
   await expect(submit(page)).toBeEnabled()
 })
 
-test('eKYC không đạt: nêu lý do của nhà cung cấp và cho gửi lại ảnh mới', async ({ page, api }) => {
+test('eKYC không đạt: nêu lý do của nhà cung cấp và cho gửi lại ảnh mới', { tag: '@smoke' }, async ({ page, api }) => {
   let kyc: KycStatusResponse = kycUnverified
   api.get('/api/me/kyc', () => kyc)
   api.post('/api/kyc/ekyc', () => (kyc = {
@@ -131,7 +131,7 @@ test('eKYC không đạt: nêu lý do của nhà cung cấp và cho gửi lại 
   await expect(fact(last, 'Kết quả')).toContainText('Không đạt')
 })
 
-test('tệp không phải ảnh hoặc quá 5 MB bị từ chối ngay, không gửi đi', async ({ page, api }) => {
+test('tệp không phải ảnh hoặc quá 5 MB bị từ chối ngay, không gửi đi', { tag: '@smoke' }, async ({ page, api }) => {
   await page.goto('/nha-dau-tu/ho-so?tab=xac-minh')
   const front = page.getByLabel('CCCD mặt trước', { exact: true })
   const problem = page.getByText('Mỗi ảnh phải là JPEG, PNG hoặc WebP và không quá 5 MB.')
@@ -154,7 +154,7 @@ test('tệp không phải ảnh hoặc quá 5 MB bị từ chối ngay, không g
 
 /* Bộ nhớ đệm truy vấn có khoá [url, params], không gắn với người dùng; app/providers.tsx xoá bộ nhớ đệm mỗi khi phiên đổi
    (đăng nhập, đăng xuất, token hết hạn) để người đăng nhập sau trên cùng tab không thấy dữ liệu của người trước. */
-test('phiên hết hạn rồi người khác đăng nhập trên cùng tab thì thấy trạng thái xác minh của chính họ', async ({ page, api }) => {
+test('phiên hết hạn rồi người khác đăng nhập trên cùng tab thì thấy trạng thái xác minh của chính họ', { tag: '@smoke' }, async ({ page, api }) => {
   // Người thứ nhất đã xác minh.
   api.get('/api/me/kyc', (call) => (call.auth === 'Bearer token-b' ? kycUnverified : kycVerified))
   await page.goto('/nha-dau-tu/ho-so?tab=xac-minh')
