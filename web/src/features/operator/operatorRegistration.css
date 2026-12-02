@@ -44,7 +44,7 @@
 }
 
 .op-reg .op-field__hint {
-  font-size: 13px;
+  font-size: 14px;
   line-height: 1.45;
   color: #575249;
 }
@@ -89,19 +89,19 @@
 
 /* Khối "Bạn cần chuẩn bị" */
 .op-prep {
-  display: grid;
-  gap: 16px;
-  padding: 16px 20px;
+  padding: 0 16px;
   border-radius: 18px;
   background: var(--input, #f7f5f0);
   border: 1px solid rgba(21, 19, 15, 0.14);
 }
 
 .op-prep__title {
+  padding: 12px 0;
   font-size: 15px;
   font-weight: 600;
   line-height: 1.35;
   color: var(--fg);
+  cursor: pointer;
 }
 
 .op-prep__grid {
@@ -109,7 +109,7 @@
   grid-template-columns: repeat(2, minmax(0, 1fr));
   gap: 16px;
   margin: 0;
-  padding: 0;
+  padding: 0 0 16px;
   list-style: none;
 }
 
@@ -184,8 +184,14 @@
   pointer-events: none;
 }
 
+.op-party-types__card > span {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+}
+
 .op-reg__subnote {
-  font-size: 13px;
+  font-size: 14px;
   line-height: 1.45;
   color: #575249;
 }
