@@ -260,7 +260,7 @@ public sealed class DeliveryTests(Br15Fixture f) : IClassFixture<Br15Fixture>
         Assert.Equal(new[] { ("FAT-L-SPECIAL", 6), ("FAT-M-G1", 3) },
             trace.GetProperty("lines").EnumerateArray().Select(l => (l.GetProperty("specCode").GetString()!, l.GetProperty("crabs").GetInt32())));
         Assert.DoesNotContain("Anh Bếp Trưởng", raw);
-        Assert.DoesNotContain("Quận 1", raw);
+        Assert.DoesNotContain("Điểm nhận thử", raw);
 
         // Hết hạn đổi trả, không khiếu nại: đơn hoàn tất, tiền hàng thành dòng doanh thu (BR-175, BR-184).
         await using (var db = f.OpenDb())
@@ -480,10 +480,10 @@ public sealed class DeliveryTests(Br15Fixture f) : IClassFixture<Br15Fixture>
         var farSite = await Br15Fixture.Body(await Br15Fixture.PostJson(buyer, "/api/me/sites", new
         {
             siteType = "DeliveryAddress",
-            name = "Vựa Cần Thơ",
-            addressLine = "Bến Ninh Kiều, Cần Thơ", deliveryPinConfirmed = true,
-            latitude = 10.0452m,
-            longitude = 105.7469m,
+            name = "Vựa Hòa Bình",
+            addressLine = "Chợ Hòa Bình, Cà Mau", deliveryPinConfirmed = true,
+            latitude = 9.282m,
+            longitude = 105.625m,
         }));
         var farSiteId = farSite.GetProperty("siteId").GetInt64();
         var linesReq = new[] { new { specCode = "FAT-L-SPECIAL", mode = "ByCount", qtyCrabs = 10 } };

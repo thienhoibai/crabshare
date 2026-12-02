@@ -108,12 +108,13 @@ test('đặt theo số con và theo kg, chọn nơi nhận, gửi đơn, quét Q
   await expect(aside(page)).toContainText(`Tiền cọc 30%${vnd(2_685_600)}`)
   await expect(aside(page)).toContainText('Đơn được giữ 30 phút để bạn chuyển cọc.')
 
-  // Địa chỉ mặc định được chọn trước, địa chỉ nhập tay vẫn chọn được.
-  await expect(page.getByRole('radio', { name: /Nhà hàng Biển Xanh/ })).toBeChecked()
-  await expect(page.getByRole('radio', { name: /Kho Thủ Đức/ })).toBeEnabled()
-  // Mỗi địa chỉ là một thẻ bấm: ô radio nằm ẩn dưới nhãn, người dùng bấm vào thẻ.
-  await page.getByText('Bếp trung tâm Quận 7', { exact: true }).click()
-  await expect(page.getByRole('radio', { name: /Bếp trung tâm Quận 7/ })).toBeChecked()
+  const receiver = aside(page).getByRole('combobox', { name: 'Địa chỉ nhận hàng' })
+  await expect(receiver).toHaveValue('11')
+  await expect(receiver.locator('option')).toHaveCount(3)
+  await receiver.selectOption('12')
+  await expect(receiver).toHaveValue('12')
+  await expect(aside(page).getByText(sites[1].fullAddress, { exact: true })).toBeVisible()
+  await expect(aside(page)).toContainText('Trong bán kính giao')
 
   await submit(page).click()
   const body: PreorderRequest = {
@@ -191,7 +192,8 @@ test('thêm địa chỉ mới có vị trí ngay trong lúc đặt trước và
   const dialog = page.getByRole('dialog', { name: 'Thêm địa điểm nhận hàng' })
   await dialog.getByLabel('Tên địa điểm').fill(address.name)
   await dialog.getByLabel(/^Tỉnh \/ Thành phố/).selectOption('Thành phố Hồ Chí Minh')
-  await dialog.getByLabel(/^Phường \/ Xã \/ Đặc khu/).selectOption('Phường Thủ Đức')
+  await dialog.getByLabel(/^Phường \/ Xã \/ Đặc khu/).fill('Phường Thủ Đức')
+  await dialog.getByRole('option', { name: 'Phường Thủ Đức', exact: true }).click()
   await dialog.getByLabel('Số nhà, đường / ấp, khóm').fill('8 Võ Văn Ngân')
   await confirmDeliveryPin(page, dialog)
   await dialog.getByRole('button', { name: 'Thêm địa điểm' }).click()
@@ -202,7 +204,7 @@ test('thêm địa chỉ mới có vị trí ngay trong lúc đặt trước và
     latitude: 10.776889,
     longitude: 106.700897,
   })
-  await expect(page.getByRole('radio', { name: /Kho Thủ Đức/ })).toBeChecked()
+  await expect(aside(page).getByRole('combobox', { name: 'Địa chỉ nhận hàng' })).toHaveValue('13')
   await expect(count).toHaveValue('30')
   await submit(page).click()
   await expect(page.getByRole('heading', { name: 'Chuyển cọc để giữ đơn' })).toBeVisible()
@@ -226,7 +228,8 @@ test('địa chỉ cũ chỉ có tọa độ ước lượng bị chặn đặt 
   await page.getByRole('button', { name: 'Bổ sung vị trí cho Kho Thủ Đức' }).click()
   const dialog = page.getByRole('dialog', { name: 'Sửa Kho Thủ Đức' })
   await expect(dialog.getByLabel('Tỉnh / Thành phố')).toHaveValue('Thành phố Hồ Chí Minh')
-  await dialog.getByLabel('Phường / Xã / Đặc khu').selectOption('Phường Thủ Đức')
+  await dialog.getByLabel('Phường / Xã / Đặc khu').fill('Phường Thủ Đức')
+  await dialog.getByRole('option', { name: 'Phường Thủ Đức', exact: true }).click()
   await confirmDeliveryPin(page, dialog)
   await dialog.getByRole('button', { name: 'Lưu địa điểm' }).click()
   await expect(dialog).toBeHidden()
@@ -235,7 +238,7 @@ test('địa chỉ cũ chỉ có tọa độ ước lượng bị chặn đặt 
     latitude: 10.776889,
     longitude: 106.700897,
   })
-  await expect(page.getByRole('radio', { name: /Kho Thủ Đức/ })).toBeChecked()
+  await expect(aside(page).getByRole('combobox', { name: 'Địa chỉ nhận hàng' })).toHaveValue('13')
   await expect(count).toHaveValue('30')
   await expect(submit(page)).toBeEnabled()
   await expect(page).toHaveURL(new RegExp(`${URL}$`))
@@ -325,16 +328,46 @@ test('Lô không còn nhận đặt trước thì không có form, chỉ dẫn v
   await expect(page.getByRole('button', { name: 'Đặt trước' })).toHaveCount(0)
 })
 
+test('giới hạn 200 km chặn cả đặt trước và xin báo phí trước và sau khi đổi địa chỉ', async ({ page, api }) => {
+  mockCustomer(api)
+  api.get(`/api/batches/${batchP.batchCode}/delivery-area`, ({ query }) => ({
+    dispatchSiteName: 'Kho xuất của lô', dispatchAddress: 'Ấp Hàng Vịnh, Cà Mau',
+    dispatchLatitude: 8.7601, dispatchLongitude: 105.0503,
+    distanceKm: 200, deliveryRadiusKm: 200, hasCoordinates: true,
+    outsideRadius: query.siteId === '11', exceedsDeliveryLimit: query.siteId === '11',
+  }))
+  await signIn(page, 'Customer')
+  await page.goto(URL)
+  const summary = aside(page)
+  const receiver = summary.getByRole('combobox', { name: 'Địa chỉ nhận hàng' })
+  await expect(summary).toContainText('Kho xuất của lô')
+  await expect(summary).toContainText('Địa chỉ xuất hàng: Ấp Hàng Vịnh, Cà Mau')
+  await expect(summary.getByRole('link', { name: 'Xem điểm xuất hàng trên bản đồ' })).toHaveAttribute('href', /8\.7601%2C105\.0503$/)
+  const warning = summary.getByText('Vượt giới hạn giao 200 km', { exact: true })
+  await expect(warning).toBeVisible()
+  await page.getByLabel('Số con Cua gạch L hạng A', { exact: true }).fill('30')
+  await expect(submit(page)).toBeDisabled()
+  await expect(page.getByRole('button', { name: 'Xin điều kiện & phụ phí giao xa' })).toHaveCount(0)
+  await receiver.selectOption('12')
+  await expect(warning).toHaveCount(0)
+  await expect(summary).toContainText('Trong bán kính giao của trại')
+  await expect(submit(page)).toBeEnabled()
+  await receiver.selectOption('11')
+  await expect(submit(page)).toBeDisabled()
+  await expect(warning).toBeVisible()
+  expect(api.writes()).toEqual([])
+})
+
 test('địa chỉ ngoài bán kính phải xin báo phí và đồng ý điều kiện mới đặt được', async ({ page, api }) => {
   mockCustomer(api)
   let quotes: { status: string }[] = []
   let farmerOffered = false
-  api.get(`/api/batches/${batchP.batchCode}/delivery-area`, {
-    distanceKm: 185.4,
+  api.get(`/api/batches/${batchP.batchCode}/delivery-area`, ({ query }) => ({
+    distanceKm: query.siteId === String(sites[0].siteId) ? 185.4 : 30,
     deliveryRadiusKm: 30,
     hasCoordinates: true,
-    outsideRadius: true,
-  })
+    outsideRadius: query.siteId === String(sites[0].siteId),
+  }))
   api.get('/api/preorders/delivery-quotes', () => quotes.map(q => ({ ...q, status: farmerOffered ? 'Offered' : 'Requested' })))
   api.post('/api/preorders/delivery-quotes', () => {
     const offered = {
@@ -362,6 +395,25 @@ test('địa chỉ ngoài bán kính phải xin báo phí và đồng ý điều
   await signIn(page, 'Customer')
   await page.goto(URL)
   await expect(page.getByRole('heading', { name: 'Đặt trước', level: 1 })).toBeVisible()
+  const summary = aside(page)
+  const receiver = summary.getByRole('combobox', { name: 'Địa chỉ nhận hàng' })
+  const warning = summary.getByText('Địa chỉ nhận ngoài bán kính giao', { exact: true })
+  await expect(summary).toContainText(`Điểm xuất hàng của lô ${batchP.batchCode} · ${batchP.executorName}`)
+  await expect(summary).toContainText('Bán kính giao tiêu chuẩn 30 km')
+  await expect(summary).toContainText('đường chim bay đến điểm nhận 185,4 km')
+  await expect(warning).toBeVisible()
+  await expect(summary).toContainText('vượt bán kính giao tiêu chuẩn 155,4 km')
+  await receiver.selectOption(String(sites[1].siteId))
+  await expect(summary).toContainText('đường chim bay đến điểm nhận 30 km')
+  await expect(summary).toContainText('Trong bán kính giao của trại')
+  await expect(warning).toHaveCount(0)
+  await receiver.selectOption(String(sites[2].siteId))
+  await expect(summary).toContainText('Cần ghim địa chỉ nhận')
+  await expect(summary.getByText(/đường chim bay đến điểm nhận/)).toHaveCount(0)
+  await receiver.selectOption(String(sites[0].siteId))
+  await expect(warning).toBeVisible()
+  await summary.getByRole('link', { name: 'Xem điều kiện và phụ phí giao xa' }).click()
+  await expect(page.locator('#dieu-kien-giao-xa')).toBeInViewport()
   await page.getByLabel('Số con Cua gạch L hạng A', { exact: true }).fill('30')
 
   await expect(page.getByText(/vượt bán kính giao tiêu chuẩn/)).toBeVisible()

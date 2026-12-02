@@ -278,7 +278,7 @@ export const fundingList: FundingBatchSummary[] = [summaryOf(fundingNew), summar
 export const exploreNew: ExploreBatchResponse = {
   batchCode: NEW, batchMode: 'P', status: 'Funding', title: fundingNew.title, crabType: 'RoeCrab', executorName: fundingNew.operatorName,
   plannedQuantity: 500, fundedQuantity: null, hasHolding: true, holdingDays: 30, saleDays: 14, expectedAvgWeightG: 420, expectedGrade: 'G1',
-  expectedReceiptDate: dateFromNow(15), deliveryRadiusKm: 300, distanceKm: null, standardCostTotal: 100_000_000, standardCostPerCrab: 200_000,
+  expectedReceiptDate: dateFromNow(15), deliveryRadiusKm: 100, distanceKm: null, standardCostTotal: 100_000_000, standardCostPerCrab: 200_000,
   offers: [], floorPricePerKg: 380_000, offtakeBuyerName: 'Công ty Hải sản Đất Mũi', platformFeeRatePct: 3, settlementBasis: 'StandardCost',
   targetCapital: 120_000_000, confirmedCapital: 55_000_000, reservedCapital: 5_000_000, remainingCapital: 60_000_000, investorCount: 6, minContribution: 2_000_000,
   sellableCrabs: 450, depositedPreorderCrabs: 0, preorderRatioPct: 0, fundingOpenAt: fundingNew.fundingOpenAt, fundingDeadline: fundingNew.fundingDeadline,

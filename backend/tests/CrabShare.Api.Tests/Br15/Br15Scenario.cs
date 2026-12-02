@@ -30,7 +30,7 @@ public static class Br15Scenario
     public static object Terms(long buyerId, int planned = 200, string crabType = "FatteningMudCrab", long floor = 300_000, bool holding = true) => new
     {
         title = "Lô cua thịt thử nghiệm", crabType, plannedQuantity = planned, hasHolding = holding, holdingDays = holding ? 35 : (int?)null,
-        expectedAvgWeightG = 420, expectedGrade = "Cấp 1", saleDays = 14, deliveryRadiusKm = 300,
+        expectedAvgWeightG = 420, expectedGrade = "Cấp 1", saleDays = 14, deliveryRadiusKm = 100,
         expectedReceiptDate = DateOnly.FromDateTime(DateTime.UtcNow.AddDays(40)),
         minViableCapital = 30_000_000, minViableBasis = "Chi phí cố định 30 triệu",
         survivalThresholdPct = 85m, baseRemunerationPct = 10m,
@@ -151,8 +151,8 @@ public static class Br15Scenario
         public HttpClient Client(Br15Fixture f) => f.Client(UserId, Roles.Customer);
     }
 
-    /// <summary>Khách B2B có địa chỉ giao ở TP.HCM (cách trại Năm Căn khoảng 260 km).</summary>
-    public static async Task<Customer> CustomerAsync(Br15Fixture f, decimal latitude = 10.7769m, decimal longitude = 106.7009m)
+    /// <summary>Khách B2B mặc định có điểm nhận tại Cà Mau trong bán kính 100 km.</summary>
+    public static async Task<Customer> CustomerAsync(Br15Fixture f, decimal latitude = 9.1769m, decimal longitude = 105.1509m)
     {
         var userId = await f.CreateUserAsync("Khách sỉ", Roles.Customer);
         var partyId = await f.PartyIdOfUserAsync(userId);
@@ -160,8 +160,8 @@ public static class Br15Scenario
         var now = DateTimeOffset.UtcNow;
         var site = new PartySite
         {
-            PartyId = partyId, SiteCode = $"DC-{f.Next()}", SiteType = "DeliveryAddress", Name = "Nhà hàng Hải Sản", AddressLine = "Quận 1, TP.HCM",
-            DeliveryPinConfirmed = true, Province = "TP.HCM", Latitude = latitude, Longitude = longitude, ContactName = "Anh Bếp Trưởng", ContactPhone = "0909000111",
+            PartyId = partyId, SiteCode = $"DC-{f.Next()}", SiteType = "DeliveryAddress", Name = "Nhà hàng Hải Sản", AddressLine = "Điểm nhận thử",
+            DeliveryPinConfirmed = true, Province = "Cà Mau", Latitude = latitude, Longitude = longitude, ContactName = "Anh Bếp Trưởng", ContactPhone = "0909000111",
             IsDefault = true, Status = "Active", CreatedAt = now, UpdatedAt = now,
         };
         db.PartySites.Add(site);

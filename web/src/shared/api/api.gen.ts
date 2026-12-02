@@ -718,6 +718,11 @@ export interface DeliveryAreaResponse {
   deliveryRadiusKm: number | null
   hasCoordinates: boolean
   outsideRadius: boolean
+  exceedsDeliveryLimit: boolean
+  dispatchSiteName: string
+  dispatchAddress: string
+  dispatchLatitude: number
+  dispatchLongitude: number
 }
 
 export interface DeliveryQuoteDecisionRequest {

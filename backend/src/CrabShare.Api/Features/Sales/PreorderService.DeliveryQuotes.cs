@@ -12,11 +12,12 @@ namespace CrabShare.Api.Features.Sales;
 
 public sealed partial class PreorderService
 {
-    public async Task<DeliveryAreaResponse> CheckDeliveryAreaAsync(string batchCode, long siteId, CancellationToken ct)
+    public async Task<DeliveryAreaResponse> CheckDeliveryAreaAsync(string batchCode, long? siteId, CancellationToken ct)
     {
         var batch = await db.Batches.AsNoTracking().SingleOrDefaultAsync(b => b.BatchCode == batchCode && b.ApprovedAt != null, ct)
             ?? throw new NotFoundException("batch.not_found", "Không tìm thấy Lô.");
-        var site = await DeliverySiteAsync(siteId, await parties.PartyIdOfUserAsync(me.UserId, ct), ct);
+        if (siteId is not { } id) return await DeliveryAreaAsync(batch, null, null, ct);
+        var site = await DeliverySiteAsync(id, await parties.PartyIdOfUserAsync(me.UserId, ct), ct);
         return await DeliveryAreaAsync(batch, site, ct);
     }
 
@@ -40,15 +41,14 @@ public sealed partial class PreorderService
                 throw new ForbiddenException("preorder.related_party", "Người nuôi của Lô và bên liên quan không được đặt trước Lô của mình (BR-094).");
             var site = await DeliverySiteAsync(request.DeliverySiteId, partyId, ct);
             var area = await DeliveryAreaAsync(batch, site, ct);
-            if (!area.HasCoordinates)
-                throw new BusinessRuleException("preorder.missing_coordinates", "Hãy xác nhận ghim điểm nhận trên bản đồ trước khi đặt trước (BR-084).");
+            ValidateDeliveryDestination(area);
             if (!area.OutsideRadius)
                 throw new BusinessRuleException("preorder.quote_not_needed", "Địa chỉ nằm trong bán kính giao của Lô, không cần xin báo phí giao xa.");
 
             var offers = await db.Offers.Include(o => o.Spec).Where(o => o.BatchId == batch.BatchId).ToListAsync(ct);
             var lines = BuildLines(batch, offers, request.Lines, now);
-            var tranches = NormalizeTranches(batch, lines, request.Tranches);
-            ValidateTranches(tranches, lines, batch);
+            var tranches = NormalizeTranches(batch, lines, request.Tranches, now);
+            ValidateTranches(tranches, lines, batch, now);
             var converted = ConvertedBySpecCode(tranches, lines).Values.Sum();
             var moment = batch.FundingOpenAt ?? batch.ApprovedAt ?? now;
             var minCrabs = await parameters.GetIntAsync(ParamKeys.MinOrderCrabs, moment, ct);
@@ -103,7 +103,7 @@ public sealed partial class PreorderService
         var operatorId = me.RequireOperatorId();
         var now = clock.GetUtcNow();
         var quotes = await db.PreorderDeliveryQuotes.AsNoTracking().Include(q => q.Batch)
-            .Where(q => q.Batch.OperatorId == operatorId && (q.Status == "Requested" || q.Status == "Offered"))
+            .Where(q => q.Batch.OperatorId == operatorId && q.DistanceKm <= DeliveryRange.MaxKm && (q.Status == "Requested" || q.Status == "Offered"))
             .OrderByDescending(q => q.SalesRecordId).Take(100).ToListAsync(ct);
         return quotes.Where(q => q.Status == "Requested" ? AcceptsPreorders(q.Batch, now) : q.ExpiresAt > now)
             .Select(q => QuoteResponse(q, now)).ToList();
@@ -129,7 +129,14 @@ public sealed partial class PreorderService
             quote.Status = request.Accept ? "Offered" : "Declined";
             if (request.Accept)
             {
-                var seqs = ReadQuoteOrder(quote).Tranches!.Select(t => t.Seq).Order().ToList();
+                var area = await DeliveryAreaAsync(quote.Batch, quote.Latitude, quote.Longitude, ct);
+                ValidateDeliveryDestination(area);
+                if (quote.DistanceKm > DeliveryRange.MaxKm)
+                    throw OverDeliveryLimit();
+                var tranches = ReadQuoteOrder(quote).Tranches!;
+                if (tranches.Any(t => t.DueDate < DeliveryToday(now)))
+                    throw new BusinessRuleException("preorder.tranche_date", "Ngày giao đã qua. Khách cần chọn lịch mới để xin báo phí.");
+                var seqs = tranches.Select(t => t.Seq).Order().ToList();
                 if (request.Fees is null || !request.Fees.Select(f => f.Seq).Order().SequenceEqual(seqs))
                     throw new BusinessRuleException("preorder.quote_fees", "Mỗi đợt giao phải có một mức phụ phí.");
                 foreach (var fee in request.Fees) BatchService.Validate(fee);
@@ -191,7 +198,7 @@ public sealed partial class PreorderService
         var draft = ReadQuoteOrder(quote);
         var fees = quote.FeesJson is null ? null : ReadQuoteFees(quote);
         var status = quote.Status is "Requested" or "Offered" &&
-            (!AcceptsPreorders(quote.Batch, now) || (quote.ExpiresAt is { } exp && exp <= now)) ? "Expired" : quote.Status;
+            (quote.DistanceKm > DeliveryRange.MaxKm || !AcceptsPreorders(quote.Batch, now) || (quote.ExpiresAt is { } exp && exp <= now)) ? "Expired" : quote.Status;
         return new(quote.SalesRecordId, quote.Batch.BatchCode, quote.DeliveryAddress, quote.DistanceKm, status, quote.ExpiresAt, quote.Terms,
             fees, fees?.Sum(f => f.DeliveryFee), quote.OrderId, draft.Lines, draft.Tranches!, quote.DeliverySiteId, quote.Latitude, quote.Longitude);
     }
@@ -201,15 +208,32 @@ public sealed partial class PreorderService
                 s.SiteType == "DeliveryAddress" && s.Status == "Active", ct)
             ?? throw new NotFoundException("preorder.site_not_found", "Không tìm thấy địa chỉ giao của bạn.");
 
-    private async Task<DeliveryAreaResponse> DeliveryAreaAsync(Batch batch, PartySite site, CancellationToken ct)
+    private static BusinessRuleException OverDeliveryLimit()
+        => new("preorder.delivery_limit", $"Điểm nhận cách điểm xuất hàng hơn {DeliveryRange.MaxKm} km. Hãy chọn địa chỉ gần hơn để đặt hàng.");
+
+    private static void ValidateDeliveryDestination(DeliveryAreaResponse area)
+    {
+        if (!area.HasCoordinates)
+            throw new BusinessRuleException("preorder.missing_coordinates", "Hãy xác nhận ghim điểm nhận trên bản đồ trước khi đặt trước (BR-084).");
+        if (area.ExceedsDeliveryLimit)
+            throw OverDeliveryLimit();
+    }
+
+    private Task<DeliveryAreaResponse> DeliveryAreaAsync(Batch batch, PartySite site, CancellationToken ct)
+        => DeliveryAreaAsync(batch, site.DeliveryPinConfirmed ? site.Latitude : null, site.Longitude, ct);
+
+    private async Task<DeliveryAreaResponse> DeliveryAreaAsync(Batch batch, decimal? latitude, decimal? longitude, CancellationToken ct)
     {
         var dispatch = await db.PartySites.AsNoTracking().SingleOrDefaultAsync(s => s.PartyRecordId == batch.DispatchSiteId, ct);
         if (dispatch?.Latitude is null || dispatch.Longitude is null)
             throw new BusinessRuleException("preorder.no_dispatch_site", "Lô chưa khai điểm xuất hàng có toạ độ nên chưa nhận đặt trước (BR-084).");
-        decimal? distance = site.DeliveryPinConfirmed && site.Latitude is { } lat && site.Longitude is { } lng
-            ? decimal.Round(BatchExploreService.DistanceKm(lat, lng, dispatch.Latitude.Value, dispatch.Longitude.Value), 1)
+        decimal? distance = latitude is { } lat && longitude is { } lng
+            ? BatchExploreService.DistanceKm(lat, lng, dispatch.Latitude.Value, dispatch.Longitude.Value)
             : null;
-        return new(distance, batch.DeliveryRadiusKm, distance.HasValue,
-            batch.DeliveryRadiusKm is { } radius && distance is { } km && km > radius);
+        var radius = DeliveryRange.StandardRadius(batch.DeliveryRadiusKm);
+        decimal? displayKm = distance is { } km ? decimal.Round(km, 1) : null;
+        var exceedsLimit = distance > DeliveryRange.MaxKm;
+        return new(displayKm, radius, distance.HasValue, exceedsLimit || displayKm > radius, exceedsLimit,
+            dispatch.Name, dispatch.FullAddress, dispatch.Latitude.Value, dispatch.Longitude.Value);
     }
 }

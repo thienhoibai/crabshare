@@ -32,7 +32,7 @@ public sealed class BatchLifecycleTests(Br15Fixture f) : IClassFixture<Br15Fixtu
     private static object Terms(long buyerId, int planned = 200, string crabType = "FatteningMudCrab", long floor = 300_000) => new
     {
         title = "Lô vỗ béo cua thịt tháng 12", crabType, plannedQuantity = planned, hasHolding = true, holdingDays = 35,
-        expectedAvgWeightG = 420, expectedGrade = "Cấp 1", saleDays = 14, deliveryRadiusKm = 300,
+        expectedAvgWeightG = 420, expectedGrade = "Cấp 1", saleDays = 14, deliveryRadiusKm = 100,
         expectedReceiptDate = DateOnly.FromDateTime(DateTime.UtcNow.AddDays(40)),
         minViableCapital = 50_000_000, minViableBasis = "Chi phí cố định: điện, lọc nước, nhân công 50 triệu",
         survivalThresholdPct = 85m, baseRemunerationPct = 10m,
@@ -347,10 +347,10 @@ public sealed class BatchLifecycleTests(Br15Fixture f) : IClassFixture<Br15Fixtu
     {
         var code = await FundingBatchAsync();
         using var anon = f.Factory.CreateClient();
-        // Trại ở Năm Căn (8,76; 105,05). TP.HCM cách khoảng 260 km, trong bán kính 300 km; Hà Nội ngoài bán kính.
-        var hcm = await Br15Fixture.Body(await anon.GetAsync("/api/batches?latitude=10.7769&longitude=106.7009&pageSize=100"));
-        var item = hcm.GetProperty("items").EnumerateArray().Single(i => i.GetProperty("batchCode").GetString() == code);
-        Assert.InRange(item.GetProperty("distanceKm").GetDecimal(), 200m, 300m);
+        // Trại ở Năm Căn (8,76; 105,05). Điểm nhận tại Cà Mau nằm trong 100 km; Hà Nội ngoài giới hạn.
+        var nearby = await Br15Fixture.Body(await anon.GetAsync("/api/batches?latitude=9.1769&longitude=105.1509&pageSize=100"));
+        var item = nearby.GetProperty("items").EnumerateArray().Single(i => i.GetProperty("batchCode").GetString() == code);
+        Assert.InRange(item.GetProperty("distanceKm").GetDecimal(), 45m, 50m);
         Assert.Equal(450_000, item.GetProperty("offers").EnumerateArray()
             .Single(o => o.GetProperty("specCode").GetString() == "FAT-L-SPECIAL").GetProperty("pricePerKg").GetInt64());
         Assert.Equal(300_000, item.GetProperty("floorPricePerKg").GetInt64());

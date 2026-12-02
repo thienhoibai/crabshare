@@ -74,7 +74,7 @@ test.describe('/lo/:code', () => {
     await expect(info).toContainText('Số cua dự kiến600 con')
     await expect(info).toContainText('Lưu nuôi30 ngày')
     await expect(info).toContainText('Khối lượng trung bình420 g')
-    await expect(info).toContainText('Bán kính giao350 km')
+    await expect(info).toContainText('Bán kính giao100 km')
     // Điều khoản bán hàng gấp lại, mở ra mới thấy bên cam kết thu mua và giá sàn.
     await info.getByText('Điều khoản bán hàng').click()
     await expect(info).toContainText('Công ty Hải sản Đất Mũi')

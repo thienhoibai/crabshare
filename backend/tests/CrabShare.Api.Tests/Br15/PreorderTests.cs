@@ -31,6 +31,27 @@ public sealed class PreorderTests(Br15Fixture f) : IClassFixture<Br15Fixture>
     }
 
     [Fact]
+    public async Task Historical_receipt_does_not_allow_a_past_delivery_date()
+    {
+        var batch = await BatchWith100CrabsAsync();
+        var customer = await Br15Scenario.CustomerAsync(f);
+        using var client = customer.Client(f);
+        var today = DateOnly.FromDateTime(DateTimeOffset.UtcNow.ToOffset(TimeSpan.FromHours(7)).DateTime);
+        await using var db = f.OpenDb();
+        await db.Batches.Where(b => b.BatchId == batch.BatchId).ExecuteUpdateAsync(x =>
+            x.SetProperty(b => b.ExpectedReceiptDate, today.AddDays(-90)));
+        var past = new[] { new { seq = 1, dueDate = today.AddDays(-1), lines = new object[] {
+            new { specCode = "FAT-L-SPECIAL", qtyCrabs = 20 }, new { specCode = "FAT-M-G1", qtyKg = 7m } } } };
+        var rejected = await Br15Fixture.PostJson(client, "/api/preorders", Order(batch.Code, customer.SiteId, tranches: past));
+        Assert.Equal("preorder.tranche_date", await Br15Fixture.ErrorCode(rejected));
+
+        var order = await Br15Fixture.Body(await Br15Fixture.PostJson(client, "/api/preorders", Order(batch.Code, customer.SiteId)));
+        Assert.Equal(today.ToString("yyyy-MM-dd"), order.GetProperty("tranches")[0].GetProperty("dueDate").GetString());
+        var url = $"/api/preorders/{order.GetProperty("orderNo").GetString()}/tranches";
+        Assert.Equal("preorder.tranche_date", await Br15Fixture.ErrorCode(await client.PutAsJsonAsync(url, new { tranches = past })));
+    }
+
+    [Fact]
     public async Task Preorder_converts_kg_to_crabs_and_computes_deposit_on_estimated_value()
     {
         var batch = await BatchWith100CrabsAsync();
@@ -132,7 +153,7 @@ public sealed class PreorderTests(Br15Fixture f) : IClassFixture<Br15Fixture>
 
         var hanoi = await Br15Scenario.CustomerAsync(f, 21.0285m, 105.8542m);
         using var far = hanoi.Client(f);
-        Assert.Equal("preorder.out_of_radius", await Br15Fixture.ErrorCode(await Br15Fixture.PostJson(far, "/api/preorders", Order(batch.Code, hanoi.SiteId))));
+        Assert.Equal("preorder.delivery_limit", await Br15Fixture.ErrorCode(await Br15Fixture.PostJson(far, "/api/preorders", Order(batch.Code, hanoi.SiteId))));
     }
 
     [Fact]
@@ -340,6 +361,37 @@ public sealed class PreorderTests(Br15Fixture f) : IClassFixture<Br15Fixture>
         Assert.True(committed <= 100);
     }
 
+    [Theory]
+    [InlineData("10.55862", false)]
+    [InlineData("10.55866", true)]
+    public async Task Delivery_limit_uses_unrounded_distance_even_for_legacy_400_km_batches(string latitude, bool blocked)
+    {
+        var batch = await BatchWith100CrabsAsync();
+        await using (var db = f.OpenDb())
+            await db.Batches.Where(b => b.BatchId == batch.BatchId).ExecuteUpdateAsync(u => u.SetProperty(b => b.DeliveryRadiusKm, 400m));
+        var customer = await Br15Scenario.CustomerAsync(f, decimal.Parse(latitude, System.Globalization.CultureInfo.InvariantCulture), 105.0500m);
+        using var buyer = customer.Client(f);
+        var area = await Br15Fixture.Body(await buyer.GetAsync($"/api/batches/{batch.Code}/delivery-area?siteId={customer.SiteId}"));
+        Assert.Equal(200m, area.GetProperty("deliveryRadiusKm").GetDecimal());
+        Assert.Equal(200m, area.GetProperty("distanceKm").GetDecimal());
+        Assert.Equal(blocked, area.GetProperty("exceedsDeliveryLimit").GetBoolean());
+
+        var origin = await Br15Fixture.Body(await buyer.GetAsync($"/api/batches/{batch.Code}/delivery-area"));
+        Assert.False(origin.GetProperty("hasCoordinates").GetBoolean());
+        Assert.False(string.IsNullOrWhiteSpace(origin.GetProperty("dispatchAddress").GetString()));
+        Assert.Equal(origin.GetProperty("dispatchAddress").GetString(), area.GetProperty("dispatchAddress").GetString());
+        Assert.Equal(8.7600m, origin.GetProperty("dispatchLatitude").GetDecimal());
+        Assert.Equal(105.0500m, origin.GetProperty("dispatchLongitude").GetDecimal());
+        var request = Order(batch.Code, customer.SiteId);
+        var quote = await Br15Fixture.PostJson(buyer, "/api/preorders/delivery-quotes", request);
+        Assert.Equal(blocked ? "preorder.delivery_limit" : "preorder.quote_not_needed", await Br15Fixture.ErrorCode(quote));
+        var order = await Br15Fixture.PostJson(buyer, "/api/preorders", request);
+        if (blocked)
+            Assert.Equal("preorder.delivery_limit", await Br15Fixture.ErrorCode(order));
+        else
+            Assert.Equal(HttpStatusCode.Created, order.StatusCode);
+    }
+
     [Fact]
     public async Task Outside_radius_requires_operator_quote_and_terms_and_locks_tranche_resplit()
     {
@@ -350,14 +402,14 @@ public sealed class PreorderTests(Br15Fixture f) : IClassFixture<Br15Fixture>
         using var client = customer.Client(f);
         using var farmer = batch.Farmer.Client(f);
 
-        // Tạo địa chỉ giao xa (~170 km ở Cần Thơ, ngoài bán kính mặc định 50 km)
+        // Tạo địa chỉ giao xa (trong 200 km, ngoài bán kính của lô là 30 km)
         var farSite = await Br15Fixture.Body(await Br15Fixture.PostJson(client, "/api/me/sites", new
         {
             siteType = "DeliveryAddress",
-            name = "Vựa Cần Thơ",
-            addressLine = "Bến Ninh Kiều", province = "Cần Thơ", deliveryPinConfirmed = true,
-            latitude = 10.0452m,
-            longitude = 105.7469m,
+            name = "Vựa Hòa Bình",
+            addressLine = "Chợ Hòa Bình", province = "Cà Mau", deliveryPinConfirmed = true,
+            latitude = 9.282m,
+            longitude = 105.625m,
         }));
         var farSiteId = farSite.GetProperty("siteId").GetInt64();
 
@@ -385,16 +437,25 @@ public sealed class PreorderTests(Br15Fixture f) : IClassFixture<Br15Fixture>
         {
             batchCode = batch.Code, deliverySiteId = farSiteId, lines = baseLines, tranches,
         }));
-        Assert.Equal("Bến Ninh Kiều, Cần Thơ", quote.GetProperty("deliveryAddress").GetString());
+        Assert.Equal("Chợ Hòa Bình, Cà Mau", quote.GetProperty("deliveryAddress").GetString());
         var quoteId = quote.GetProperty("quoteId").GetInt64();
         Assert.Equal("Requested", quote.GetProperty("status").GetString());
 
-        var offered = await Br15Fixture.Body(await Br15Fixture.PostJson(farmer, $"/api/operators/me/preorder-delivery-quotes/{quoteId}/decision", new
+        var decisionUrl = $"/api/operators/me/preorder-delivery-quotes/{quoteId}/decision";
+        var decision = new
         {
             accept = true,
-            terms = "Giao xe tải lạnh, nhận tại bến Cần Thơ",
+            terms = "Giao xe tải lạnh, nhận tại chợ Hòa Bình",
             fees = new[] { new { seq = 1, deliveryFee = 150_000L }, new { seq = 2, deliveryFee = 100_000L } },
-        }));
+        };
+        await using (var db = f.OpenDb())
+        {
+            var saved = db.PreorderDeliveryQuotes.Where(q => q.SalesRecordId == quoteId);
+            await saved.ExecuteUpdateAsync(u => u.SetProperty(q => q.DistanceKm, 220m));
+            Assert.Equal("preorder.delivery_limit", await Br15Fixture.ErrorCode(await Br15Fixture.PostJson(farmer, decisionUrl, decision)));
+            await saved.ExecuteUpdateAsync(u => u.SetProperty(q => q.DistanceKm, area.GetProperty("distanceKm").GetDecimal()));
+        }
+        var offered = await Br15Fixture.Body(await Br15Fixture.PostJson(farmer, decisionUrl, decision));
         Assert.Equal("Offered", offered.GetProperty("status").GetString());
         Assert.Equal(250_000L, offered.GetProperty("totalDeliveryFee").GetInt64());
 
@@ -409,7 +470,7 @@ public sealed class PreorderTests(Br15Fixture f) : IClassFixture<Br15Fixture>
                 deliveryQuoteId = quoteId, acceptDeliveryTerms = true,
             });
             Assert.Equal("preorder.quote_changed", await Br15Fixture.ErrorCode(changed));
-            await site.ExecuteUpdateAsync(x => x.SetProperty(s => s.Province, "Cần Thơ"));
+            await site.ExecuteUpdateAsync(x => x.SetProperty(s => s.Province, "Cà Mau"));
         }
         // 3) Chưa đồng ý điều kiện và phụ phí -> 422
         var missingTerms = await Br15Fixture.PostJson(client, "/api/preorders", new
@@ -429,7 +490,7 @@ public sealed class PreorderTests(Br15Fixture f) : IClassFixture<Br15Fixture>
         Assert.True(created.GetProperty("outsideRadius").GetBoolean());
         Assert.Equal(250_000L, created.GetProperty("deliveryFeeTotal").GetInt64());
         // Tiền cua ước tính: 20 * 0.45 kg * 450,000 = 4,050,000; cọc 20% = 810,000 (không tính trên 250,000 phụ phí)
-        Assert.Equal("Bến Ninh Kiều, Cần Thơ", created.GetProperty("deliveryAddress").GetString());
+        Assert.Equal("Chợ Hòa Bình, Cà Mau", created.GetProperty("deliveryAddress").GetString());
         Assert.Equal(4_050_000L, created.GetProperty("estimatedValue").GetInt64());
         Assert.Equal(810_000L, created.GetProperty("depositAmount").GetInt64());
 

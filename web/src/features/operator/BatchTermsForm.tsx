@@ -1,6 +1,7 @@
 /* Điều khoản của một Lô P nháp (BatchRequest, BR-018…055): POST /api/batches khi tạo, PUT /api/batches/{code} khi sửa.
    Form chia hai bước ngắn dùng chung một trạng thái: "Lô" (thông tin và lưu nuôi) rồi "Giá và vốn" (chào giá, giá sàn, vốn, thù lao).
    Ô ít dùng có sẵn giá trị mặc định và nằm trong khối gấp. Vốn mục tiêu do hệ thống tính ở bước chi phí; hạn gọi vốn do Admin đặt khi duyệt. */
+import { MAX_DELIVERY_KM } from '../../shared/lib/delivery'
 import { useState, type FormEvent } from 'react'
 import { ArrowRight, Plus, Save, Trash2 } from 'lucide-react'
 import type { BatchRequest, BatchResponse, PartySiteResponse, PartySummaryResponse } from '../../shared/api/api.gen'
@@ -88,7 +89,7 @@ export default function BatchTermsForm({ batch, part, onPart, onSaved }: {
     (!f.expectedReceiptDate || f.expectedReceiptDate <= todayIso()) && 'Ngày nhận cua phải sau hôm nay',
     f.hasHolding && !f.holdingDays && 'Nhập số ngày nuôi',
     !f.saleDays && 'Nhập số ngày bán',
-    !f.deliveryRadiusKm && 'Nhập bán kính giao',
+    (!f.deliveryRadiusKm || f.deliveryRadiusKm < 0.1 || f.deliveryRadiusKm > MAX_DELIVERY_KM) && `Bán kính giao phải từ 0,1 đến ${MAX_DELIVERY_KM} km.`,
   ].filter(Boolean) as string[]
   const missingPrice = [
     (!offers || offers.length === 0) && 'Chọn ít nhất một quy cách và điền đủ ba ô',
@@ -165,7 +166,7 @@ export default function BatchTermsForm({ batch, part, onPart, onSaved }: {
                 <Field label="Số ngày bán">
                   <NumberInput unit="ngày" max={180} value={f.saleDays} onChange={(v) => set('saleDays', v)} />
                 </Field>
-                <Field label="Bán kính giao">
+                <Field label={`Bán kính giao (tối đa ${MAX_DELIVERY_KM} km)`}>
                   <DecimalInput unit="km" value={f.deliveryRadiusKm} onChange={(v) => set('deliveryRadiusKm', v)} />
                 </Field>
                 {f.hasHolding && (

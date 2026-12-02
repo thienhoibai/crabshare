@@ -16,7 +16,7 @@ import { CANCELLABLE, depositHoldExpired, fmtKg, fmtKm, lineQty, shipmentStage, 
 import { OrderClaims } from './OrderClaims'
 import { InvoiceTable, ShipmentCard } from './OrderShipments'
 import { PayBox } from './PayBox'
-import { TrancheEditor, splitProblem, toTrancheRequests, type SplitLine, type TrancheDraft } from './TrancheEditor'
+import { TrancheEditor, earliestDeliveryDate, splitProblem, toTrancheRequests, type SplitLine, type TrancheDraft } from './TrancheEditor'
 
 type Tab = 'order' | 'ship' | 'invoice' | 'after'
 
@@ -82,7 +82,7 @@ export default function OrderDetailPage() {
   const refundPending = d?.refundPending ?? 0
   const refundPaid = d?.refundPaid ?? 0
   const specName = (code: string) => o.lines.find((l) => l.specCode === code)?.specName ?? code
-  const minDate = batch.data?.expectedReceiptDate ?? null
+  const minDate = earliestDeliveryDate(batch.data?.expectedReceiptDate)
   const splitLines: SplitLine[] = o.lines.map((l) => ({ specCode: l.specCode, specName: l.specName, mode: l.mode, qty: (l.mode === 'ByKg' ? l.qtyKg : l.qtyCrabs) ?? 0 }))
   const canSplit = !d?.batchHasNoStock && CANCELLABLE.includes(o.status) && !o.outsideRadius && o.tranches.every((t) => t.status === 'Planned')
   const consequence = cancelConsequence(o)

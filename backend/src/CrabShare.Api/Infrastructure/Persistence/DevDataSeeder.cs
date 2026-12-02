@@ -126,8 +126,8 @@ public static class DevDataSeeder
             return address;
         }
 
-        var buyerAddress = await AddressAsync(buyer, "0901234567", "12 Nguyễn Huệ, phường Sài Gòn", "TP. Hồ Chí Minh");
-        var investorAddress = await AddressAsync(investors[0], "0912345678", "45 Trần Phú, phường Ninh Kiều", "Cần Thơ");
+        var buyerAddress = await AddressAsync(buyer, "0901234567", Br15DemoSeeder.BuyerAddressLine, Br15DemoSeeder.City);
+        var investorAddress = await AddressAsync(investors[0], "0912345678", "Điểm nhận mẫu đường Phước Thiện, Phường Long Bình", Br15DemoSeeder.City);
 
         // Tài khoản nhận tiền đã khớp tên (dùng khi chi trả quyết toán)
         string[] banks = ["VCB", "TCB", "MB", "ACB"];
@@ -154,10 +154,10 @@ public static class DevDataSeeder
         {
             farm = new Operator
             {
-                LegalName = "HTX Nuôi cua Năm Căn",
+                LegalName = "HTX Nuôi cua Long Bình",
                 TaxCode = "2001234567",
                 BusinessRegNo = "61-HTX-0001",
-                FarmAddress = "Ấp Hàng Vịnh, Năm Căn, Cà Mau",
+                FarmAddress = "Điểm xuất mẫu gần đường Nguyễn Xiển, Phường Long Bình, Thành phố Hồ Chí Minh",
                 ApprovedSlotCapacity = 2000,
                 Status = "Approved",
                 SubmittedAt = now.AddDays(-195),

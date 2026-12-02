@@ -2,6 +2,7 @@
    Lô T: CrabShare là đơn vị thực hiện. Lô A: nhà cung cấp đã xác minh là đơn vị thực hiện, CrabShare thu hoa hồng (BR-201).
    Lô tạo xong ở trạng thái nháp; trang chi tiết Lô có phần kế hoạch chi phí, gửi duyệt và duyệt.
    Địa điểm xuất hàng không chọn ở đây: backend lấy trại hoặc kho mặc định của đơn vị thực hiện hoặc hộ nuôi vận hành (BR-084). */
+import { MAX_DELIVERY_KM } from '../../shared/lib/delivery'
 import { useState, type FormEvent } from 'react'
 import { useNavigate } from 'react-router'
 import { ArrowLeft } from 'lucide-react'
@@ -78,7 +79,7 @@ export default function AdminBatchCreate() {
       if (!expectedReceiptDate || expectedReceiptDate <= vnDate()) return 'Ngày nhận cua phải ở tương lai.'
       if (hasHolding && !holdingDays) return 'Nhập số ngày lưu nuôi.'
       if (!saleDays || saleDays > 180) return 'Số ngày bán phải từ 1 đến 180.'
-      if (!deliveryRadiusKm || deliveryRadiusKm < 0.1 || deliveryRadiusKm > 2000) return 'Bán kính giao phải từ 0,1 đến 2.000 km.'
+      if (!deliveryRadiusKm || deliveryRadiusKm < 0.1 || deliveryRadiusKm > MAX_DELIVERY_KM) return `Bán kính giao phải từ 0,1 đến ${MAX_DELIVERY_KM} km.`
       return null
     },
     3: () => {
@@ -210,7 +211,7 @@ export default function AdminBatchCreate() {
                   <Field label="Số ngày bán">
                     <NumberInput value={saleDays} onChange={setSaleDays} unit="ngày" max={180} />
                   </Field>
-                  <Field label="Bán kính giao">
+                  <Field label={`Bán kính giao (tối đa ${MAX_DELIVERY_KM} km)`}>
                     <DecimalInput value={deliveryRadiusKm} onChange={setDeliveryRadiusKm} unit="km" />
                   </Field>
                   <Field label="Hạng dự kiến">

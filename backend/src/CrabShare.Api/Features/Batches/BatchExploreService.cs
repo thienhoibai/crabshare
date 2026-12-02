@@ -73,7 +73,7 @@ public sealed class BatchExploreService(AppDbContext db, TimeProvider clock, IBa
         if (query.Latitude is { } lat && query.Longitude is { } lng && site?.Latitude is { } sLat && site.Longitude is { } sLng)
         {
             distance = DistanceKm(lat, lng, sLat, sLng);
-            if (b.DeliveryRadiusKm is { } radius && distance > radius) return null;
+            if (distance > (DeliveryRange.StandardRadius(b.DeliveryRadiusKm) ?? DeliveryRange.MaxKm)) return null;
         }
         else if (query.Latitude is not null)
             return null;
@@ -104,7 +104,7 @@ public sealed class BatchExploreService(AppDbContext db, TimeProvider clock, IBa
         var target = (long)b.TargetCapital;
         return new ExploreBatchResponse(b.BatchCode, b.BatchMode, b.Status, b.Title, b.CrabType,
             b.ExecutorPartyId is { } e ? names.GetValueOrDefault(e, "") : "", b.SeedQuantity, b.FundedQuantity, b.HasHolding,
-            b.HasHolding ? b.CycleDays : null, b.SaleDays, b.ExpectedAvgWeightG, b.ExpectedGrade, b.ExpectedReceiptDate, b.DeliveryRadiusKm,
+            b.HasHolding ? b.CycleDays : null, b.SaleDays, b.ExpectedAvgWeightG, b.ExpectedGrade, b.ExpectedReceiptDate, DeliveryRange.StandardRadius(b.DeliveryRadiusKm),
             distance is null ? null : decimal.Round(distance.Value, 1), total, perCrab, offers,
             b.FloorPricePerKg is { } floor ? (long)floor : null,
             b.OfftakeBuyerPartyId is { } buyer ? names.GetValueOrDefault(buyer) : null, b.PlatformFeeRatePct, b.SettlementBasis,

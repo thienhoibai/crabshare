@@ -17,7 +17,7 @@ public sealed class PreorderAddressTests(DeliveryQuoteEmailFixture f) : IClassFi
         using var client = buyer.Client(f);
         var siteB = await Br15Fixture.Body(await Br15Fixture.PostJson(client, "/api/me/sites", new
         {
-            siteType = "DeliveryAddress", name = "Chi nhánh B", addressLine = "Chi nhánh B, Phường Ninh Kiều", province = "Thành phố Cần Thơ", deliveryPinConfirmed = true, latitude = 10.0452m, longitude = 105.7469m,
+            siteType = "DeliveryAddress", name = "Chi nhánh B", addressLine = "Chi nhánh B, Xã Hòa Bình", province = "Tỉnh Cà Mau", deliveryPinConfirmed = true, latitude = 9.282m, longitude = 105.625m,
         }));
         async Task<System.Text.Json.JsonElement> Place(long siteId) => await Br15Fixture.Body(await Br15Fixture.PostJson(client, "/api/preorders", new
         {
@@ -30,7 +30,7 @@ public sealed class PreorderAddressTests(DeliveryQuoteEmailFixture f) : IClassFi
         }));
         var first = await Place(buyer.SiteId);
         var second = await Place(siteB.GetProperty("siteId").GetInt64());
-        Assert.Equal("Chi nhánh B, Phường Ninh Kiều, Thành phố Cần Thơ", second.GetProperty("deliveryAddress").GetString());
+        Assert.Equal("Chi nhánh B, Xã Hòa Bình, Tỉnh Cà Mau", second.GetProperty("deliveryAddress").GetString());
         Assert.NotEqual(first.GetProperty("orderNo").GetString(), second.GetProperty("orderNo").GetString());
         Assert.NotEqual(first.GetProperty("deposit").GetProperty("referenceCode").GetString(), second.GetProperty("deposit").GetProperty("referenceCode").GetString());
         Assert.Equal(810_000L, first.GetProperty("depositAmount").GetInt64());
@@ -44,7 +44,7 @@ public sealed class PreorderAddressTests(DeliveryQuoteEmailFixture f) : IClassFi
             Assert.Equal(2, await db.DeliveryTranches.CountAsync(t => t.OrderId == order.OrderId));
         await db.PartySites.Where(s => s.PartyRecordId == buyer.SiteId).ExecuteUpdateAsync(x => x.SetProperty(s => s.AddressLine, "Địa chỉ đã đổi sau đặt"));
         var snapshot = await db.SalesOrders.AsNoTracking().SingleAsync(o => o.OrderNo == first.GetProperty("orderNo").GetString());
-        Assert.Equal("Quận 1, TP.HCM", snapshot.ShippingAddress);
+        Assert.Equal("Điểm nhận thử, Cà Mau", snapshot.ShippingAddress);
     }
 
     [Fact]
@@ -54,7 +54,7 @@ public sealed class PreorderAddressTests(DeliveryQuoteEmailFixture f) : IClassFi
         var buyer = await Br15Scenario.CustomerAsync(f);
         using var client = buyer.Client(f);
         object Site(string line, bool? confirmed) => new { siteType = "DeliveryAddress", name = "Kho", addressLine = line,
-            province = "Thành phố Cần Thơ", latitude = 10.04m, longitude = 105.74m, deliveryPinConfirmed = confirmed };
+            province = "Tỉnh Cà Mau", latitude = 9.282m, longitude = 105.625m, deliveryPinConfirmed = confirmed };
         var site = await Br15Fixture.Body(await Br15Fixture.PostJson(client, "/api/me/sites", Site("12 Trần Phú", null)));
         var id = site.GetProperty("siteId").GetInt64();
         var areaUrl = $"/api/batches/{batch.Code}/delivery-area?siteId={id}";

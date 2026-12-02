@@ -80,7 +80,7 @@ export const batch: BatchResponse = {
   batchCode: CODE, batchMode: 'P', status: 'Harvesting', title: 'Cua gạch Năm Căn vụ tháng 10', crabType: 'RoeCrab', operatorId: farm.operatorId,
   executor: { partyId: 21, partyCode: 'PT-0021', legalName: farm.legalName },
   plannedQuantity: 600, fundedQuantity: 560, hasHolding: true, holdingDays: 30, restockCutoffDays: 7,
-  expectedAvgWeightG: 420, expectedGrade: 'Cấp 1', saleDays: 14, deliveryRadiusKm: 350,
+  expectedAvgWeightG: 420, expectedGrade: 'Cấp 1', saleDays: 14, deliveryRadiusKm: 100,
   dispatchSite: { siteId: 3, siteCode: 'ST-0003', name: 'Trại Chà Là', addressLine: 'Ấp Chà Là, Năm Căn, Cà Mau', latitude: 8.76, longitude: 104.99 },
   expectedReceiptDate: dateFromNow(-32),
   targetCapital: 180_000_000, minViableCapital: 150_000_000, minViableBasis: 'Đủ nuôi 500 con', minContribution: 5_000_000,

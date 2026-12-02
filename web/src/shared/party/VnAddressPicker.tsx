@@ -1,6 +1,9 @@
 /* Bộ chọn địa chỉ 2 cấp Việt Nam sau sáp nhập (34 Tỉnh/Thành phố → Phường/Xã/Đặc khu + Số nhà/đường).
    Danh mục dùng chung cho hồ sơ trại và địa điểm nhận hàng. */
-import { useId, useState } from 'react'
+import { useEffect, useId, useRef, useState } from 'react'
+import { ChevronDown } from 'lucide-react'
+import './ward-picker.css'
+import { geocodeNominatim } from './addressSearch'
 import { useQuery } from '@tanstack/react-query'
 import { Field, Input, OpBtn, OpNote, Select } from '../ui/console'
 
@@ -91,27 +94,6 @@ export function composeVnAddress(streetLine: string, wardName: string): string {
   return normalize(s).endsWith(normalize(w)) ? s : `${s}, ${w}`
 }
 
-export async function geocodeNominatim(query: string): Promise<{ latitude: number; longitude: number } | null> {
-  const controller = new AbortController()
-  const timer = window.setTimeout(() => controller.abort(), 2500)
-  try {
-    const url = `https://nominatim.openstreetmap.org/search?format=jsonv2&limit=1&countrycodes=vn&q=${encodeURIComponent(query)}`
-    const res = await fetch(url, { signal: controller.signal, headers: { Accept: 'application/json' } })
-    if (!res.ok) return null
-    const hits = (await res.json()) as Array<{ lat?: string; lon?: string }>
-    const first = hits[0]
-    if (!first?.lat || !first?.lon) return null
-    const latitude = Number(Number(first.lat).toFixed(6))
-    const longitude = Number(Number(first.lon).toFixed(6))
-    if (Number.isNaN(latitude) || Number.isNaN(longitude)) return null
-    return { latitude, longitude }
-  } catch {
-    return null
-  } finally {
-    window.clearTimeout(timer)
-  }
-}
-
 /** Tự phân giải toạ độ ở hậu trường: ưu tiên geocode theo phường/xã + tỉnh; offline dùng ngay toạ độ tỉnh/thành chuẩn. */
 export async function resolveVnCoordinates(
   provinces: VnProvince[],
@@ -145,6 +127,74 @@ export async function resolveVnCoordinates(
   return existing ? { latitude: existing.latitude, longitude: existing.longitude } : { latitude: null, longitude: null }
 }
 
+function WardPicker({ wards, selected, onChange }: { wards: string[]; selected: string; onChange: (ward: string) => void }) {
+  const inputId = useId()
+  const listId = useId()
+  const input = useRef<HTMLInputElement>(null)
+  const [open, setOpen] = useState(false)
+  const [query, setQuery] = useState<string | null>(null)
+  const [active, setActive] = useState(-1)
+  const search = normalizeSearch(query ?? '')
+  const matches = search ? wards.filter(ward => normalizeSearch(ward).includes(search)) : wards
+  const optionId = (index: number) => `${listId}-${index}`
+
+  useEffect(() => {
+    if (open && active >= 0) document.getElementById(`${listId}-${active}`)?.scrollIntoView({ block: 'nearest' })
+  }, [open, active, listId])
+
+  function close() {
+    setOpen(false)
+    setQuery(null)
+    setActive(-1)
+  }
+  function choose(ward: string) {
+    onChange(ward)
+    close()
+  }
+  return <Field label="Phường / Xã / Đặc khu" htmlFor={inputId} required={wards.length > 0}>
+    <div className="ward-picker" onBlur={e => { if (!e.currentTarget.contains(e.relatedTarget)) close() }}>
+      <input ref={input} id={inputId} className="op-input" role="combobox" autoComplete="off"
+        aria-autocomplete="list" aria-expanded={open} aria-controls={open ? listId : undefined}
+        aria-activedescendant={open && active >= 0 ? optionId(active) : undefined}
+        disabled={!wards.length} value={query ?? selected}
+        placeholder={wards.length ? 'Gõ tên hoặc chọn phường/xã' : 'Chọn tỉnh/thành phố trước'}
+        onFocus={e => { e.target.select(); setOpen(true) }} onClick={() => setOpen(true)}
+        onChange={e => {
+          const text = e.target.value
+          setQuery(text)
+          setActive(-1)
+          setOpen(true)
+          if (selected) onChange('')
+        }}
+        onKeyDown={e => {
+          if (e.nativeEvent.isComposing) return
+          if (e.key === 'Escape' && open) { e.preventDefault(); e.stopPropagation(); close() }
+          if (e.key === 'ArrowDown' || e.key === 'ArrowUp') {
+            e.preventDefault()
+            setOpen(true)
+            setActive(i => !matches.length ? -1 : e.key === 'ArrowDown' ? Math.min(i + 1, matches.length - 1) : i < 0 ? matches.length - 1 : Math.max(0, i - 1))
+          }
+          if (e.key === 'Enter' && open) {
+            e.preventDefault()
+            const ward = matches[active] ?? (matches.length === 1 ? matches[0] : undefined)
+            if (ward) choose(ward)
+          }
+        }} />
+      <button type="button" className="ward-picker__toggle" tabIndex={-1} disabled={!wards.length} aria-label="Mở danh sách phường/xã"
+        onMouseDown={e => e.preventDefault()} onClick={() => { if (open) close(); else { input.current?.focus(); setOpen(true) } }}>
+        <ChevronDown size={18} aria-hidden="true" />
+      </button>
+      {open && <div className="ward-picker__popup">
+        <ul id={listId} role="listbox" aria-label="Phường/xã trong tỉnh">
+          {matches.map((ward, i) => <li key={ward} id={optionId(i)} role="option" aria-selected={ward === selected}
+            className={active === i ? 'is-active' : ''} onMouseDown={e => e.preventDefault()} onClick={() => choose(ward)}>{ward}</li>)}
+        </ul>
+        {!matches.length && <p role="status">Không tìm thấy phường/xã phù hợp.</p>}
+      </div>}
+    </div>
+  </Field>
+}
+
 export function VnAddressPicker({
   value,
   onChange,
@@ -160,13 +210,7 @@ export function VnAddressPicker({
 }) {
   const directory = useProvinceDirectory()
   const provinceId = useId()
-  const wardId = useId()
-  const [wardFilter, setWardFilter] = useState('')
   const matchedProvince = findVnProvince(provinces, value.provinceName)
-  const wards = matchedProvince?.wards ?? []
-  const filteredWards = wardFilter.trim()
-    ? wards.filter((w) => normalizeSearch(w).includes(normalizeSearch(wardFilter)))
-    : wards
   const legacyProvince = !!value.provinceName && !matchedProvince
 
   return (
@@ -180,7 +224,6 @@ export function VnAddressPicker({
             disabled={provinces.length === 0}
             value={matchedProvince?.name ?? value.provinceName}
             onChange={(e) => {
-              setWardFilter('')
               onChange({ ...value, provinceName: e.target.value, wardName: '' })
             }}
           >
@@ -190,32 +233,9 @@ export function VnAddressPicker({
           </Select>
         </Field>
 
-        <Field label="Phường / Xã / Đặc khu" htmlFor={wardId} required={wards.length > 0}>
-          <Select id={wardId}
-            value={value.wardName}
-            disabled={!matchedProvince}
-            onChange={(e) => onChange({ ...value, wardName: e.target.value })}
-          >
-            <option value="">{matchedProvince ? 'Chọn Phường / Xã' : 'Chọn Tỉnh / Thành phố trước'}</option>
-            {value.wardName && !filteredWards.includes(value.wardName) && (
-              <option value={value.wardName}>{value.wardName}</option>
-            )}
-            {filteredWards.map((w) => <option key={w} value={w}>{w}</option>)}
-          </Select>
-        </Field>
+        <WardPicker key={value.provinceName} wards={matchedProvince?.wards ?? []} selected={value.wardName}
+          onChange={wardName => onChange({ ...value, wardName })} />
       </div>
-
-      {matchedProvince && wards.length > 20 && (
-        <Field label="Tìm nhanh Phường / Xã" hint="Gõ tên xã, phường hoặc đặc khu để thu gọn danh sách phía trên.">
-          <Input
-            sm
-            type="search"
-            value={wardFilter}
-            onChange={(e) => setWardFilter(e.target.value)}
-            placeholder="Ví dụ: Hàng Vịnh, Bạc Liêu, Sài Gòn…"
-          />
-        </Field>
-      )}
 
       <Field label={streetLabel} required>
         <Input

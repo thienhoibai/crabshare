@@ -91,7 +91,8 @@ test('đăng ký hộ nuôi: tạo nháp tự làm mới phiên, gửi xét duy�
   await expect(siteDialog.getByLabel(/Toạ độ|Vĩ độ|Kinh độ/)).toHaveCount(0)
   await siteDialog.getByLabel(/^Tên/).fill('Trại Cua Năm Căn')
   await siteDialog.getByLabel(/^Tỉnh \/ Thành phố/).selectOption('Tỉnh Cà Mau')
-  await siteDialog.getByLabel(/^Phường \/ Xã \/ Đặc khu/).selectOption('Xã Năm Căn')
+  await siteDialog.getByLabel(/^Phường \/ Xã \/ Đặc khu/).fill('Xã Năm Căn')
+  await siteDialog.getByRole('option', { name: 'Xã Năm Căn', exact: true }).click()
   await siteDialog.getByLabel('Số nhà, đường / ấp, khóm').fill('Ấp Kinh Tắc')
   await siteDialog.getByRole('button', { name: 'Lưu' }).click()
 

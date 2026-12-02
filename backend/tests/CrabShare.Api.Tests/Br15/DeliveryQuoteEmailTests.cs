@@ -24,7 +24,9 @@ public sealed class DeliveryQuoteEmailTests(DeliveryQuoteEmailFixture f) : IClas
     {
         var batch = await Br15Scenario.FundingBatchAsync(f, zeroPreorderRatio: true);
         await Br15Scenario.ConfirmedContributionAsync(f, batch.BatchId, 100 * Br15Scenario.CostPerCrab);
-        var buyer = await Br15Scenario.CustomerAsync(f, 21.0278m, 105.8342m);
+        await using (var db = f.OpenDb())
+            await db.Batches.Where(b => b.BatchId == batch.BatchId).ExecuteUpdateAsync(u => u.SetProperty(b => b.DeliveryRadiusKm, 50m));
+        var buyer = await Br15Scenario.CustomerAsync(f, 9.282m, 105.625m);
         var draft = new PreorderRequest
         {
             BatchCode = batch.Code, DeliverySiteId = buyer.SiteId,

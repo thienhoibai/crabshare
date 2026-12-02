@@ -103,7 +103,8 @@ test.describe('/khach/dia-diem', () => {
 
     await dialog.getByLabel('Tên địa điểm').fill('  Quán Hải Sản Bờ Kè ')
     await dialog.getByLabel(/^Tỉnh \/ Thành phố/).selectOption('Thành phố Hồ Chí Minh')
-    await dialog.getByLabel(/^Phường \/ Xã \/ Đặc khu/).selectOption('Phường Phú Nhuận')
+    await dialog.getByLabel(/^Phường \/ Xã \/ Đặc khu/).fill('Phường Phú Nhuận')
+    await dialog.getByRole('option', { name: 'Phường Phú Nhuận', exact: true }).click()
     await dialog.getByLabel('Số nhà, đường / ấp, khóm').fill('3 Trường Sa')
     await dialog.getByLabel('Số điện thoại người nhận').fill('0909123456')
     await save.click()

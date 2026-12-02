@@ -61,7 +61,13 @@ export function SiteForm({ site, onDone, onCancel }: {
 
   const message = submitted ? validation : ''
   return (
-    <form className="op-form" onSubmit={submit} noValidate>
+    <form className="op-form" onSubmit={submit} noValidate onKeyDown={event => {
+      if (event.key !== 'Enter' || event.nativeEvent.isComposing || !(event.target instanceof HTMLInputElement)
+        || event.target.autocomplete !== 'street-address') return
+      event.preventDefault()
+      const search = event.currentTarget.elements.namedItem('searchDeliveryAddress')
+      if (search instanceof HTMLButtonElement) search.click()
+    }}>
       <div className="op-form__row">
         <Field label="Tên địa điểm" required>
           <Input value={name} maxLength={150} placeholder="Nhà hàng, kho…" onChange={(e) => setName(e.target.value)} />
@@ -76,7 +82,7 @@ export function SiteForm({ site, onDone, onCancel }: {
         onChange={(next) => { setTouchedAddress(true); setAddress(next); setPin(null) }}
       />
       {addressReady && <DeliveryPin key={JSON.stringify([addressLine, provinceName])}
-        address={savedAddress?.fullAddress ?? [addressLine, provinceName].filter(Boolean).join(', ')}
+        streetLine={address.streetLine} locality={[address.wardName, provinceName].filter(Boolean).join(', ')}
         center={center} initialZoom={savedAddress && previousPoint ? 16 : province ? 10 : 6}
         position={pin} onSelect={setPin} />}
       <OpMore label="Tuỳ chọn thêm">

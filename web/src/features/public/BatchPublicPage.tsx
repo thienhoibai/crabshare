@@ -110,6 +110,7 @@ export default function BatchPublicPage({ customer = false }: { customer?: boole
           <OpDl items={[
             { label: 'Còn đặt được', value: `${preorderRemaining(stock)} con` },
             { label: 'Đặt cọc', value: `${stock.depositRatePct}%` },
+            { label: 'Bán kính giao', value: batch.deliveryRadiusKm != null ? `${batch.deliveryRadiusKm} km` : 'Chưa cấu hình' },
             { label: 'Hạn đặt trước', value: deadline || '—' },
           ]} />
           {canOrder && (

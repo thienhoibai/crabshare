@@ -5,10 +5,11 @@ import { OpBtn } from '../ui/console'
 
 export type MapPosition = { latitude: number; longitude: number }
 
-export default function LocationMap({ center, initialZoom, focusPoint, position, onSelect }: {
+export default function LocationMap({ center, initialZoom, focusPoint, wardView, position, onSelect }: {
   center: MapPosition
   initialZoom: number
   focusPoint: MapPosition | null
+  wardView: boolean
   position: MapPosition | null
   onSelect: (position: MapPosition) => void
 }) {
@@ -40,15 +41,17 @@ export default function LocationMap({ center, initialZoom, focusPoint, position,
   }, [latitude, longitude, initialZoom, onSelect])
 
   useEffect(() => {
-    if (focusPoint) instance.current?.setView([focusPoint.latitude, focusPoint.longitude], 17)
-  }, [focusPoint, latitude, longitude, initialZoom])
+    if (focusPoint) instance.current?.setView([focusPoint.latitude, focusPoint.longitude], wardView ? 14 : 17)
+  }, [focusPoint, wardView, latitude, longitude, initialZoom])
 
   useEffect(() => {
     const leaflet = instance.current
-    if (!position || !leaflet) return
-    const marker = circleMarker([position.latitude, position.longitude], { radius: 9, interactive: false }).addTo(leaflet)
+    const point = position ?? (wardView ? null : focusPoint)
+    if (!point || !leaflet) return
+    const marker = circleMarker([point.latitude, point.longitude], { radius: 9, interactive: false,
+      dashArray: position ? undefined : '4 4', fillOpacity: position ? 0.6 : 0.12 }).addTo(leaflet)
     return () => { marker.remove() }
-  }, [position, latitude, longitude, initialZoom])
+  }, [position, focusPoint, wardView, latitude, longitude, initialZoom])
 
   return (
     <>

@@ -10,14 +10,15 @@ import type {
   SpecAvailability, TrancheRequest,
 } from '../../shared/api/api.gen'
 import {
-  DecimalInput, Field, options, Money, NumberInput, OpAside, OpBack, OpBtn, OpDl, OpEmpty, OpError, OpHeading, OpLoading, OpModal, OpNote, OpPanel, RadioCards, Select,
+  DecimalInput, Field, options, Money, NumberInput, OpAside, OpBack, OpBtn, OpDl, OpEmpty, OpError, OpHeading, OpLoading, OpModal, OpNote, OpPanel, Select,
   errorMessage, formatDateTime, formatVnd, label, toast, useGet, useSend,
 } from '../../shared/ui/console'
+import { MAX_DELIVERY_KM } from '../../shared/lib/delivery'
 import { preorderUnavailable } from '../public/batchView'
 import { fmtKg, fmtKm, orderHref } from './customerData'
 import { PayBox } from './PayBox'
 import { SiteForm } from './SiteForm'
-import { TrancheEditor, splitProblem, startSplit, toTrancheRequests, type SplitLine, type TrancheDraft } from './TrancheEditor'
+import { TrancheEditor, earliestDeliveryDate, splitProblem, startSplit, toTrancheRequests, type SplitLine, type TrancheDraft } from './TrancheEditor'
 
 type Mode = 'ByCount' | 'ByKg'
 type Draft = { mode: Mode; crabs: number | null; kg: number | null }
@@ -82,7 +83,7 @@ export default function PreorderBuilderPage() {
   const addresses = sites.data ?? []
   const chosen = siteId === null ? addresses.find((s) => s.isDefault) ?? addresses[0] : addresses.find((s) => s.siteId === siteId)
   const missingCoordinates = !!chosen && (!chosen.deliveryPinConfirmed || chosen.latitude == null || chosen.longitude == null)
-  const area = useGet<DeliveryAreaResponse>(chosen && !missingCoordinates ? `${path}/delivery-area` : null, chosen ? { siteId: chosen.siteId } : undefined)
+  const area = useGet<DeliveryAreaResponse>(`${path}/delivery-area`, chosen ? { siteId: chosen.siteId } : undefined)
   const quotes = useGet<DeliveryQuoteResponse[]>('/api/preorders/delivery-quotes', { batchCode: code }, {
     refetchInterval: query => query.state.data?.some(q => q.status === 'Requested' || q.status === 'Offered') ? 10_000 : false,
   })
@@ -124,6 +125,7 @@ export default function PreorderBuilderPage() {
           </div>
           <OpAside>
             <OpDl items={[
+              { label: 'Giao tới', value: created.deliveryAddress },
               { label: 'Số lượng', value: `${created.convertedCrabs} con` },
               { label: 'Giá trị ước tính', value: formatVnd(created.estimatedValue) },
               { label: `Tiền cọc ${created.depositRatePct}%`, value: formatVnd(created.depositAmount), total: true },
@@ -136,7 +138,8 @@ export default function PreorderBuilderPage() {
   }
 
   const splitLines: SplitLine[] = lines.map((l) => ({ specCode: l.spec.specCode, specName: l.spec.specName, mode: l.mode, qty: l.qty }))
-  const splitErr = split ? splitProblem(splitLines, split, b.expectedReceiptDate) : null
+  const minDate = earliestDeliveryDate(b.expectedReceiptDate)
+  const splitErr = split ? splitProblem(splitLines, split, minDate) : null
   const effectiveLines = lines.map((line) => {
     if (!split || line.mode !== 'ByKg') return line
     const crabs = split.reduce((sum, tranche) => {
@@ -149,15 +152,17 @@ export default function PreorderBuilderPage() {
   const totalKg = lines.reduce((sum, l) => sum + l.kg, 0)
   const totalValue = lines.reduce((sum, l) => sum + l.value, 0)
   const deposit = Math.round((totalValue * a.depositRatePct) / 100)
-  // Gợi ý ngày của đợt đầu: ngày Lô dự kiến nhận cua nếu ngày đó chưa qua, không thì để khách tự chọn.
-  const firstDate = b.expectedReceiptDate && b.expectedReceiptDate >= new Date().toISOString().slice(0, 10) ? b.expectedReceiptDate : ''
   const reqLines: PreorderLineRequest[] = lines.map((l) => (l.mode === 'ByKg'
     ? { specCode: l.spec.specCode, mode: l.mode, qtyKg: l.kg }
     : { specCode: l.spec.specCode, mode: l.mode, qtyCrabs: l.crabs }))
   const reqTranches = split ? toTrancheRequests(splitLines, split) : null
-  const outsideRadius = !!area.data?.outsideRadius
+  const distanceKm = area.data?.distanceKm
+  const overLimit = area.data?.exceedsDeliveryLimit || (distanceKm != null && distanceKm > MAX_DELIVERY_KM)
+  const outsideRadius = !overLimit && !!area.data?.outsideRadius
+  const radiusKm = area.data ? area.data.deliveryRadiusKm : b.deliveryRadiusKm
+  const needsPin = missingCoordinates || (area.isSuccess && distanceKm == null)
   const matchingQuote = outsideRadius && chosen
-    ? (quotes.data ?? []).find((q) => sameDraft(q, chosen, reqLines, reqTranches))
+    ? (quotes.data ?? []).find((q) => q.tranches.every(t => t.dueDate && t.dueDate >= minDate) && sameDraft(q, chosen, reqLines, reqTranches))
     : undefined
   const offeredQuote = matchingQuote?.status === 'Offered' ? matchingQuote : undefined
   const acceptTerms = offeredQuote != null && acceptedQuoteId === offeredQuote.quoteId
@@ -169,7 +174,8 @@ export default function PreorderBuilderPage() {
         : totalCrabs > a.remainingCrabs ? `Lô chỉ còn đặt được ${a.remainingCrabs} con.`
           : totalCrabs < a.minOrderCrabs ? `Đơn tối thiểu ${a.minOrderCrabs} con, hiện có ${totalCrabs} con.`
             : !chosen ? 'Chọn hoặc thêm nơi nhận hàng.'
-              : missingCoordinates ? 'Xác nhận ghim điểm nhận trước khi đặt trước.'
+              : overLimit ? `Hãy chọn địa chỉ nhận trong phạm vi ${MAX_DELIVERY_KM} km.`
+              : needsPin ? 'Xác nhận ghim điểm nhận trước khi đặt trước.'
                 : area.isPending ? 'Đang kiểm tra phạm vi giao hàng.'
                   : area.isError ? 'Chưa kiểm tra được phạm vi giao hàng. Vui lòng thử lại.' : null
   const problem = baseProblem
@@ -227,7 +233,7 @@ export default function PreorderBuilderPage() {
     <>
       <OpHeading crumb={back} eyebrow={`${b.batchCode} · ${label('crabType', b.crabType)}`} title="Đặt trước" description={b.title} />
 
-      <div className="op-split">
+      <div className="op-split customer-checkout">
         <div>
           <OpPanel title="Quy cách và số lượng" lead={`Đơn tối thiểu ${a.minOrderCrabs} con quy đổi. Tiền hàng tính theo kg khi nhận cua.`}>
             <div className="customer-order-lines">
@@ -270,24 +276,10 @@ export default function PreorderBuilderPage() {
             </div>
           </OpPanel>
 
-          <OpPanel title="Giao tới" subtitle={b.deliveryRadiusKm ? `Lô giao trong bán kính ${fmtKm(b.deliveryRadiusKm)}.` : undefined}
-            action={<OpBtn variant="ghost" sm onClick={() => setEditingSite('new')}><MapPinPlus size={15} /> Thêm địa chỉ</OpBtn>}>
+          <OpPanel title="Lịch và điều kiện giao">
             <p className="rd-muted">Mỗi đơn giao tới một địa chỉ cho tất cả các đợt. Muốn nhận tại địa điểm khác, vui lòng tạo đơn riêng.</p>
-            {sites.isPending ? <OpLoading /> : sites.isError ? <OpError error={sites.error} onRetry={() => void sites.refetch()} /> : addresses.length > 0 && (
-              <RadioCards<string>
-                name="delivery-site"
-                value={chosen ? String(chosen.siteId) : null}
-                onChange={(v) => { setSiteId(Number(v)); setAcceptedQuoteId(null) }}
-                options={addresses.map((s) => ({ value: String(s.siteId), label: s.name, hint: s.fullAddress }))}
-              />
-            )}
-            {area.isError && <OpError error={area.error} onRetry={() => void area.refetch()} />}
             {outsideRadius && area.data && (
-              <div className="op-stack" style={{ gap: 10 }}>
-                <OpNote tone="info">
-                  Địa chỉ cách điểm xuất hàng {fmtKm(area.data.distanceKm ?? 0)}, vượt bán kính giao tiêu chuẩn {fmtKm(area.data.deliveryRadiusKm ?? 0)}.
-                  Bạn vẫn đặt được nếu người nuôi đồng ý giao và bạn chấp nhận điều kiện, phụ phí đã báo.
-                </OpNote>
+              <div id="dieu-kien-giao-xa" className="op-stack" tabIndex={-1} style={{ gap: 10 }}>
                 {!matchingQuote || matchingQuote.status === 'Declined' || matchingQuote.status === 'Expired' ? (
                   <div className="op-stack" style={{ gap: 8 }}>
                     {matchingQuote?.status === 'Declined' && (
@@ -326,28 +318,66 @@ export default function PreorderBuilderPage() {
                 )}
               </div>
             )}
-            {chosen && missingCoordinates && (
-              <div className="op-inline">
-                <small className="rd-muted">Khoảng cách giao chưa xác định.</small>
-                <OpBtn className="max-w-full" variant="ghost" sm onClick={() => setEditingSite(chosen)}>
-                  <span className="truncate">Bổ sung vị trí cho {chosen.name}</span>
-                </OpBtn>
-              </div>
-            )}
             {!split && lines.length > 0 && (
-              <div><OpBtn variant="ghost" sm onClick={() => setSplit(startSplit(splitLines, firstDate))}>Chia nhiều đợt giao</OpBtn></div>
+              <div><OpBtn variant="ghost" sm onClick={() => setSplit(startSplit(splitLines, minDate))}>Chia nhiều đợt giao</OpBtn></div>
             )}
           </OpPanel>
 
           {split && (
             <OpPanel title="Đợt giao" action={<OpBtn variant="ghost" sm onClick={() => setSplit(null)}>Giao một đợt</OpBtn>}>
-              <TrancheEditor lines={splitLines} value={split} onChange={setSplit} minDate={b.expectedReceiptDate} />
+              <TrancheEditor lines={splitLines} value={split} onChange={setSplit} minDate={minDate} />
             </OpPanel>
           )}
         </div>
 
         <OpAside>
           <b className="rd-h3">Đơn của bạn</b>
+          <div className="customer-checkout-address">
+            {sites.isPending ? <OpLoading /> : sites.isError ? <OpError error={sites.error} onRetry={() => void sites.refetch()} /> :
+              addresses.length > 0 ? (
+                <>
+                  <Field label="Địa chỉ nhận hàng" htmlFor="checkout-delivery-site">
+                    <Select id="checkout-delivery-site" value={chosen?.siteId ?? ''} onChange={e => {
+                      setSiteId(Number(e.target.value))
+                      setAcceptedQuoteId(null)
+                    }}>
+                      {!chosen && <option value="">Chọn địa chỉ nhận hàng</option>}
+                      {addresses.map(s => <option key={s.siteId} value={s.siteId}>{s.name}{s.isDefault ? ' (mặc định)' : ''} — {s.fullAddress}</option>)}
+                    </Select>
+                  </Field>
+                  {chosen && <p>{chosen.fullAddress}</p>}
+                </>
+              ) : <p>Chưa có địa chỉ nhận hàng.</p>}
+            <OpBtn variant="ghost" sm onClick={() => setEditingSite('new')}><MapPinPlus size={15} /> Thêm địa chỉ</OpBtn>
+            <div className="customer-delivery-area" aria-live="polite" aria-atomic="true">
+              <p>Điểm xuất hàng của lô {b.batchCode} · <b>{area.data?.dispatchSiteName || b.publicFarm?.name || b.executorName}</b></p>
+              {area.data?.dispatchAddress && <p>Địa chỉ xuất hàng: <b>{area.data.dispatchAddress}</b></p>}
+              {area.data?.dispatchLatitude != null && area.data.dispatchLongitude != null && (
+                <a href={`https://www.google.com/maps/search/?api=1&query=${area.data.dispatchLatitude}%2C${area.data.dispatchLongitude}`}
+                  target="_blank" rel="noreferrer">Xem điểm xuất hàng trên bản đồ</a>
+              )}
+              <p>Bán kính giao tiêu chuẩn <b>{radiusKm != null ? fmtKm(radiusKm) : 'Chưa cấu hình'}</b></p>
+              {radiusKm !== MAX_DELIVERY_KM && <p>Khoảng cách giao tối đa <b>{fmtKm(MAX_DELIVERY_KM)}</b></p>}
+              {chosen && (needsPin
+                ? <><p>Cần ghim địa chỉ nhận trên bản đồ để đo khoảng cách.</p>
+                  <OpBtn variant="ghost" sm onClick={() => setEditingSite(chosen)}>Bổ sung vị trí cho {chosen.name}</OpBtn></>
+                : area.isError ? <OpError error={area.error} onRetry={() => void area.refetch()} />
+                : area.isPending ? <small>Đang tính khoảng cách đến điểm nhận…</small>
+                : distanceKm != null && <>
+                  <p>Khoảng cách đường chim bay đến điểm nhận <b>{overLimit && distanceKm === MAX_DELIVERY_KM ? `hơn ${fmtKm(MAX_DELIVERY_KM)}` : fmtKm(distanceKm)}</b></p>
+                  {overLimit ? <OpNote tone="danger">
+                    <strong>Vượt giới hạn giao {MAX_DELIVERY_KM} km</strong>
+                    <p>Địa chỉ này quá xa để đặt hàng hoặc xin giao thêm phí. Hãy chọn điểm nhận gần hơn.</p>
+                  </OpNote> : radiusKm != null && (outsideRadius
+                    ? <OpNote tone="danger">
+                      <strong>Địa chỉ nhận ngoài bán kính giao</strong>
+                      <p>Điểm nhận vượt bán kính giao tiêu chuẩn {fmtKm(distanceKm - radiusKm)}. Trại cần xác nhận giao xa và báo phụ phí trước khi bạn đặt cọc.</p>
+                      <a href="#dieu-kien-giao-xa">Xem điều kiện và phụ phí giao xa</a>
+                    </OpNote>
+                    : <OpNote tone="ok">Trong bán kính giao của trại.</OpNote>)}
+                </>)}
+            </div>
+          </div>
           <OpDl items={[
             { label: 'Số lượng', value: `${totalCrabs} con · ${fmtKg(totalKg)}` },
             { label: 'Giá trị ước tính', value: formatVnd(totalValue) },
@@ -363,7 +393,7 @@ export default function PreorderBuilderPage() {
             </Select>
           </Field>
           <OpBtn full onClick={submit} disabled={!!problem || create.isPending}><ShoppingBag size={17} /> {create.isPending ? 'Đang gửi…' : 'Đặt trước'}</OpBtn>
-          <small className="rd-muted">Đơn được giữ {a.holdMinutes} phút để bạn chuyển cọc.</small>
+          {!overLimit && <small className="rd-muted">Đơn được giữ {a.holdMinutes} phút để bạn chuyển cọc.</small>}
         </OpAside>
       </div>
 

@@ -87,7 +87,8 @@ public sealed record PreorderResponse(string OrderNo, string BatchCode, string B
     IReadOnlyList<TrancheResponse> Tranches, DepositPaymentResponse? Deposit, string? CancelReason,
     bool OutsideRadius = false, string? DeliveryTerms = null, long? DeliveryFeeTotal = null);
 
-public sealed record DeliveryAreaResponse(decimal? DistanceKm, decimal? DeliveryRadiusKm, bool HasCoordinates, bool OutsideRadius);
+public sealed record DeliveryAreaResponse(decimal? DistanceKm, decimal? DeliveryRadiusKm, bool HasCoordinates, bool OutsideRadius, bool ExceedsDeliveryLimit,
+    string DispatchSiteName, string DispatchAddress, decimal DispatchLatitude, decimal DispatchLongitude);
 
 public sealed class DeliveryQuoteFee
 {
