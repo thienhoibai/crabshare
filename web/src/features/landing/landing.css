@@ -1,6 +1,5 @@
 /* Trang chủ (landing). Tiền tố .ld, không phụ thuộc bộ kit .rd.
    Tông xanh rừng đước trên nền kem. Logo, phông và nút chính lấy đúng theo trang đăng nhập (features/auth). */
-@import url('https://fonts.googleapis.com/css2?family=Bricolage+Grotesque:opsz,wdth,wght@12..96,75..100,200..800&display=swap');
 
 .ld {
   --forest-950: #101810;
