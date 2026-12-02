@@ -71,3 +71,13 @@ export async function searchVnAddress(streetLine: string, locality: string, sign
   }
   return null
 }
+
+export function getBrowserPosition(options: PositionOptions): Promise<MapPosition> {
+  return new Promise((resolve, reject) => {
+    navigator.geolocation.getCurrentPosition(
+      (p) => resolve({ latitude: p.coords.latitude, longitude: p.coords.longitude }),
+      (err) => reject(err),
+      options,
+    )
+  })
+}
