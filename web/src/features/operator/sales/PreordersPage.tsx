@@ -90,7 +90,7 @@ export default function PreordersPage() {
 
   return (
     <>
-      <OpHeading eyebrow="Bán và giao" title="Đơn đặt trước" description="Bấm mã đơn để mở mục giao hàng của Lô." />
+      <OpHeading eyebrow="Bán và giao" title="Đơn đặt trước" description="Chọn đơn để xem địa chỉ nhận, khoảng cách và lịch giao." />
 
       {pendingQuotes.length > 0 && (
         <OpPanel title="Yêu cầu giao xa" subtitle="Khách ở xa cần bạn báo điều kiện vận chuyển & phụ phí theo từng đợt (hiệu lực tối đa 48 giờ).">

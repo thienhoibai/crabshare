@@ -75,7 +75,7 @@ test.describe('mục Đặt trước và giao hàng của Lô', () => {
     await expect(page.getByRole('row').filter({ hasText: trancheDone.recipientName })).toContainText('Đã nghiệm thu')
 
     await more(page, 'Đơn đặt trước').click()
-    const order = page.getByRole('row').filter({ has: page.getByRole('link', { name: orderToShip.orderNo }) })
+    const order = page.getByRole('row').filter({ has: page.getByRole('button', { name: orderToShip.orderNo, exact: true }) })
     await expect(order).toContainText(`${L}: 40 con`)
     await expect(order).toContainText(vnd(orderToShip.estimatedValue))
     await expect(order).toContainText(`${vnd(orderToShip.depositAmount)}Đã cọc`)

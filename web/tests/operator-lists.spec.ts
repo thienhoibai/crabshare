@@ -1,6 +1,6 @@
 /* Hai danh sách của cổng người nuôi: Lô của tôi (/operator/batches) và Giao hàng ở mọi Lô (/operator/deliveries). */
 import type { OperatorResponse } from '../src/shared/api/api.gen'
-import { expect, reply, signIn, test } from './support/app'
+import { expect, paged, reply, signIn, test } from './support/app'
 import {
   CODE, SHIPMENT_NO, batch, batchDraft, batchFunding, batchOf, batchRaising, batches, farm, mockOperator, noDevReload, orderDone, orderScheduled, orderToShip, trancheScheduled,
   trancheToShip, vnDay,
@@ -10,6 +10,41 @@ test.beforeEach(async ({ page, api }) => {
   mockOperator(api)
   await noDevReload(page)
   await signIn(page, 'OperatorMember')
+})
+
+test('danh sách đơn đặt trước mở đúng đơn và giữ nguyên bộ lọc khi đóng', async ({ page, api }) => {
+  const first = { ...orderToShip, placedAt: '2026-12-02T06:45:00Z', deliveryDistanceKm: 85.2, outsideRadius: true,
+    deliveryFeeTotal: 80000, deliveryTerms: 'Giao xe lạnh', tranches: [
+      { ...orderToShip.tranches[0], deliveryFee: 30000 },
+      { ...orderToShip.tranches[0], trancheId: 9100, seq: 2, deliveryFee: 50000 },
+    ] }
+  const other = { ...orderScheduled, deliveryDistanceKm: null, deliveryAddress: 'Điểm nhận B', status: 'Cancelled', cancelReason: 'Hết thời gian giữ đơn' }
+  api.get('/api/operators/me/preorders', paged([first, other], 50))
+  await page.goto('/operator/preorders')
+  const row = page.getByRole('row').filter({ hasText: first.orderNo })
+  await expect(row).toContainText('13:45')
+  await expect(row).toContainText('Cách trại ≈ 85,2 km')
+  await row.getByText('Cách trại', { exact: false }).click()
+  const detail = page.getByRole('dialog', { name: `Đơn ${first.orderNo}` })
+  await expect(detail).toContainText(first.deliveryAddress)
+  await expect(detail).toContainText('85,2 km đường chim bay')
+  await expect(detail).toContainText('Tổng phụ phí giao xa đã chốt80.000 đ')
+  await expect(detail).toContainText('Giao xe lạnh')
+  await expect(detail.getByRole('row').filter({ hasText: 'Đợt 2' })).toContainText('50.000 đ')
+  await expect(detail.getByRole('link', { name: /Mở mục giao hàng/ })).toHaveAttribute('href', `/operator/batches/${CODE}/giao-hang`)
+  await page.keyboard.press('Escape')
+  const filter = page.getByRole('combobox', { name: 'Lọc theo trạng thái đơn' })
+  await filter.selectOption('Cancelled')
+  const cancelled = page.getByRole('button', { name: other.orderNo, exact: true })
+  await cancelled.press('Enter')
+  const second = page.getByRole('dialog', { name: `Đơn ${other.orderNo}` })
+  await expect(second).toContainText(other.deliveryAddress)
+  await expect(second).toContainText('Khoảng cách ước tính khi đặtChưa ghi nhận')
+  await expect(second).toContainText(other.cancelReason)
+  await second.getByRole('button', { name: 'Đóng' }).click()
+  await expect(filter).toHaveValue('Cancelled')
+  await expect(page).toHaveURL(/\/operator\/preorders$/)
+  expect(api.writes()).toEqual([])
 })
 
 test.describe('Lô của tôi', () => {
