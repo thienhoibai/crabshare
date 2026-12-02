@@ -1,5 +1,5 @@
-/* Thẻ của một quyết định phân hạng đang chờ, cho điện thoại ở trại: mã cua, hai ảnh của trạm, size và hạng đề xuất,
-   ba số chính (ô vàng khi sát ngưỡng), rồi tới nút thao tác (children). Số đo thô, kết quả AI và thông tin lượt đo
+/* Thẻ của một quyết định phân hạng đang chờ: mã cua, số đo, đề xuất, ảnh của trạm và nút thao tác.
+   Số đo thô, kết quả AI và thông tin lượt đo
    nằm trong phần gấp lại; extra là phần thêm ở cuối phần gấp đó.
    GET /api/measurement-sessions/{no}/measurements, …/images/white|red, GET /api/crab-units/{crabCode}. */
 import type { ReactNode } from 'react'
@@ -7,7 +7,7 @@ import type { CrabUnitResponse, GradeDecisionResponse, GradeRuleSetResponse, Ses
 import {
   AuthImage, OpBadge, OpFacts, OpKv, OpMore, OpNote, OpPanel, StatusBadge, formatDateTime, label, useGet, type Fact,
 } from '../../shared/ui/console'
-import { GradingSource } from '../../shared/ui/GradingSource'
+import { ConditionFormulaLink, GradingSource } from '../../shared/ui/GradingSource'
 import { nearHits, num } from './qc'
 
 const UNIT: Record<string, string> = { cm2: 'cm²', 'g/cm3': 'g/cm³' }
@@ -26,6 +26,8 @@ export function DecisionCard({ decision: d, ruleSet, children, extra }: {
   const crab = useGet<CrabUnitResponse>(`/api/crab-units/${encodeURIComponent(d.crabCode)}`, undefined, { retry: false })
   const near = nearHits(d, ruleSet)
   const s = measured.data?.session
+  const width = measured.data?.values.filter(v => v.metric === 'CarapaceWidthCm').at(-1)?.value
+  const showCondition = d.cIndex != null || d.holdReasons.includes('CaliperRequired') || ruleSet?.rules.some(rule => rule.metric === 'CIndex')
 
   /** Một ô số: nhãn kèm ngưỡng đang sát, ô vàng khi sát ngưỡng, ô đỏ khi chưa có số. */
   const fact = (metric: string, name: string, value: number | null, digits: number, suffix: string): Fact => {
@@ -42,6 +44,7 @@ export function DecisionCard({ decision: d, ruleSet, children, extra }: {
       <div className="qc-head">
         <div>
           <b className="qc-code">{d.crabCode}</b>
+          {s?.gradeAiTag && s.gradeAiTag !== d.crabCode && <small className="rd-muted">GradeAI · {s.gradeAiTag}</small>}
           {crab.data?.currentSlotCode && <small className="rd-muted">Hộp {crab.data.currentSlotCode}</small>}
         </div>
         <span className="op-inline">
@@ -51,21 +54,8 @@ export function DecisionCard({ decision: d, ruleSet, children, extra }: {
         </span>
       </div>
 
-      {s && (s.hasWhiteImage || s.hasRedImage) && (
-        <div className="qc-shots">
-          <figure>
-            <AuthImage path={s.hasWhiteImage ? `${sessionPath}/images/white` : null} alt={`Ảnh đèn trắng của ${d.crabCode}`} />
-            <figcaption>Đèn trắng</figcaption>
-          </figure>
-          <figure>
-            <AuthImage path={s.hasRedImage ? `${sessionPath}/images/red` : null} alt={`Ảnh soi gạch của ${d.crabCode}`} />
-            <figcaption>Ảnh soi gạch (QC đánh giá){s.hasRedImage && <GradingSource topic="roe" alignEnd />}</figcaption>
-          </figure>
-        </div>
-      )}
-
       <div className="qc-proposal">
-        <span className="rd-eyebrow">Đề xuất</span>
+        <span className="rd-eyebrow">Đề xuất phân hạng</span>
         <span className="op-inline">
           {d.proposedSize ? <StatusBadge kind="sizeCode" value={d.proposedSize} /> : <OpBadge tone="warn">Chưa có size</OpBadge>}
           <GradingSource topic="size" />
@@ -74,14 +64,35 @@ export function DecisionCard({ decision: d, ruleSet, children, extra }: {
           {d.proposedGrade ? <StatusBadge kind="gradeCode" value={d.proposedGrade} /> : <OpBadge tone="warn">Chưa có hạng</OpBadge>}
           <GradingSource topic="grade" />
         </span>
-        {s && !s.hasWhiteImage && !s.hasRedImage && <OpBadge>Đo tay, không có ảnh</OpBadge>}
+        {s?.stationCode && <OpBadge>Trạm {s.stationCode}</OpBadge>}
+        {s?.procedure === 'Manual' && <OpBadge>Đo tay</OpBadge>}
+        {measured.data?.inferences.some(inf => inf.isSimulated) && <OpBadge tone="info">AI giả lập</OpBadge>}
       </div>
 
       <OpFacts items={[
         fact('WeightG', 'Khối lượng', d.weightG, 1, 'g'),
-        { ...fact('CIndex', 'Chỉ số C', d.cIndex, 4, 'g/cm³'), labelExtra: <GradingSource topic="condition" alignEnd /> },
-        d.edgeBandMm === null ? fact('CarapaceLengthCm', 'Dài mai', d.carapaceLengthCm, 2, 'cm') : fact('EdgeBandMm', 'Dải mép soi đỏ', d.edgeBandMm, 2, 'mm'),
+        fact('CarapaceLengthCm', 'Dài mai', d.carapaceLengthCm, 2, 'cm'),
+        ...(width == null ? [] : [fact('CarapaceWidthCm', 'Rộng mai', width, 2, 'cm')]),
+        ...(s?.tofMm == null ? [] : [fact('TofMm', 'Khoảng cách cảm biến', s.tofMm, 0, 'mm')]),
+        ...(d.edgeBandMm == null ? [] : [fact('EdgeBandMm', 'Dải mép soi đỏ', d.edgeBandMm, 2, 'mm')]),
+        ...(showCondition ? [
+          { ...fact('CIndex', 'Chỉ số C', d.cIndex, 4, 'g/cm³'), labelExtra: <GradingSource topic="condition" alignEnd /> },
+        ] : []),
       ]} />
+      {showCondition && <p className="qc-formula"><ConditionFormulaLink /></p>}
+
+      {s && (s.hasWhiteImage || s.hasRedImage) && (
+        <div className="qc-shots">
+          {s.hasWhiteImage && <figure>
+            <AuthImage path={`${sessionPath}/images/white`} alt={`Ảnh đèn trắng của ${d.crabCode}`} />
+            <figcaption>Đèn trắng · Đo kích thước mai</figcaption>
+          </figure>}
+          {s.hasRedImage && <figure>
+            <AuthImage path={`${sessionPath}/images/red`} alt={`Ảnh soi gạch của ${d.crabCode}`} />
+            <figcaption>Ảnh soi gạch · QC đánh giá<GradingSource topic="roe" alignEnd /></figcaption>
+          </figure>}
+        </div>
+      )}
 
       {d.holdReasons.includes('QcHold') && d.reason && <OpNote>Lý do giữ lại: {d.reason}</OpNote>}
 

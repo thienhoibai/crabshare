@@ -5,6 +5,8 @@ const standard = 'https://file2.foodmate.net/wenku2024/TSCFA0014-2024.pdf'
 const code = 'https://github.com/thienhoibai/crabshare/blob/5e97bbc48c069a96caf591ef8d1e9d3d819ccd1a'
 const rules = code + '/database/migrations/V023__grading_standard_decisions.sql'
 const grading = code + '/backend/src/CrabShare.Api/Features/Grading/GradeEngine.cs'
+const conditionStandard = standard + '#page=6'
+const conditionFormula = 'C = khối lượng (g) / chiều dài mai (cm)³'
 
 const topics = {
   size: {
@@ -17,9 +19,10 @@ const topics = {
   },
   condition: {
     name: 'Chỉ số C',
-    description: 'C = khối lượng (g) ÷ chiều dài mai (cm)³. Đây là chỉ số độ đầy theo hình thái dùng để đề xuất hạng.',
+    description: conditionFormula + '. Đây là chỉ số độ đầy theo hình thái dùng để đề xuất hạng.',
     links: [
-      ['T/SCFA 0014-2024 · Mục 7.5.3', standard + '#page=6'],
+      ['T/SCFA 0014-2024 · Mục 7.5.3, công thức (3)', conditionStandard],
+      ['Foods 2025 · Nghiên cứu tham khảo về đo hình thái cua', 'https://www.mdpi.com/2304-8158/14/11/1989'],
       ['Ngưỡng C trong CrabShare', rules + '#L254-L260'],
     ],
   },
@@ -41,6 +44,11 @@ const topics = {
       ['Quy tắc đánh giá gạch trong CrabShare', grading + '#L32-L62'],
     ],
   },
+}
+
+export function ConditionFormulaLink() {
+  return <a className="grading-formula-link" href={conditionStandard} target="_blank" rel="noopener noreferrer"
+    title="Mở công thức (3) trong T/SCFA 0014-2024, mục 7.5.3">{conditionFormula}</a>
 }
 
 export function GradingSource({ topic, alignEnd = false }: { topic: keyof typeof topics; alignEnd?: boolean }) {
