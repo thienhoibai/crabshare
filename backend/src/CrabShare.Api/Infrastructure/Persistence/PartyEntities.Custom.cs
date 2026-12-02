@@ -83,6 +83,19 @@ public sealed class PartyDocument : PartyRecord
     [Column("removed_at"), Precision(3)] public DateTimeOffset? RemovedAt { get; set; }
 }
 
+/// <summary>V060 — Ảnh cơ sở nuôi (1–5 ảnh) khi đăng ký hộ nuôi, lưu chung trong party_record với record_type = 'FarmPhoto'.</summary>
+public sealed class OperatorFarmPhoto : PartyRecord
+{
+    [Column("party_id")] public long PartyId { get; set; }
+    [Column("legacy_id")] public long OperatorId { get; set; }
+    [Column("file_uri"), MaxLength(500)] public string FileUri { get; set; } = "";
+    [Column("content_type"), MaxLength(50), Unicode(false)] public string? ContentType { get; set; }
+    [Column("sha256"), MaxLength(64), Unicode(false)] public string? Sha256 { get; set; }
+    [Column("uploaded_by")] public long? UploadedBy { get; set; }
+    [Column("uploaded_at"), Precision(3)] public DateTimeOffset UploadedAt { get; set; }
+    [Column("removed_at"), Precision(3)] public DateTimeOffset? RemovedAt { get; set; }
+}
+
 public sealed class PartnerRole : PartyRecord
 {
     [Column("party_id")] public long PartyId { get; set; }

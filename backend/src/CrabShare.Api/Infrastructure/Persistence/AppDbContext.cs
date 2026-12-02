@@ -1379,6 +1379,12 @@ public partial class AppDbContext : DbContext
             entity.Property(e => e.FarmAddress)
                 .HasMaxLength(300)
                 .HasColumnName("farm_address");
+            entity.Property(e => e.FarmLatitude)
+                .HasColumnType("decimal(9, 6)")
+                .HasColumnName("farm_latitude");
+            entity.Property(e => e.FarmLongitude)
+                .HasColumnType("decimal(9, 6)")
+                .HasColumnName("farm_longitude");
             entity.Property(e => e.LegalName)
                 .HasMaxLength(200)
                 .HasColumnName("legal_name");

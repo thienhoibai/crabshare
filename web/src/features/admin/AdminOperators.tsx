@@ -139,9 +139,24 @@ export default function AdminOperators() {
                 { label: target.farm.partyType === 'Individual' ? 'Số CCCD' : 'Mã số thuế', value: target.farm.taxCode },
                 { label: 'Số ĐKKD', value: target.farm.partyType === 'Individual' ? 'Không có (cá nhân)' : target.farm.businessRegNo ?? '—' },
                 { label: 'Địa chỉ trại', value: target.farm.farmAddress },
+                ...(target.farm.farmLatitude != null && target.farm.farmLongitude != null
+                  ? [{ label: 'Tọa độ trại', value: `${target.farm.farmLatitude.toFixed(6)}, ${target.farm.farmLongitude.toFixed(6)}` }]
+                  : []),
                 { label: 'Quản trị viên xét duyệt', value: admin ? `${admin.fullName} (${admin.email})` : 'Quản trị viên' },
               ]} />
-              {target.farm.hasFarmPhoto && <AuthImage path={`/api/admin/operators/${target.farm.operatorId}/farm-photo`} alt="Ảnh dàn nuôi và hộp có số" />}
+              {target.farm.farmPhotos && target.farm.farmPhotos.length > 0 ? (
+                <div style={{ display: 'grid', gridTemplateColumns: 'repeat(auto-fill, minmax(140px, 1fr))', gap: 10 }}>
+                  {target.farm.farmPhotos.map((photo, index) => (
+                    <AuthImage
+                      key={photo.photoId}
+                      path={`/api/admin/operators/${target.farm.operatorId}/farm-photos/${photo.photoId}`}
+                      alt={`Ảnh dàn nuôi và hộp có số ${index + 1}`}
+                    />
+                  ))}
+                </div>
+              ) : target.farm.hasFarmPhoto ? (
+                <AuthImage path={`/api/admin/operators/${target.farm.operatorId}/farm-photo`} alt="Ảnh dàn nuôi và hộp có số" />
+              ) : null}
               {target.farm.partyType === 'Individual' && <OpNote>Đối chiếu CCCD trực tiếp trước khi xác nhận.</OpNote>}
               {target.farm.partyType !== 'Individual' && target.farm.partyId &&
                 <a href={`/admin/parties/${target.farm.partyId}`} target="_blank" rel="noreferrer">Xem giấy chứng nhận trong hồ sơ đối tác</a>}

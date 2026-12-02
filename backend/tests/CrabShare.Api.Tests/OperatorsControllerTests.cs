@@ -37,7 +37,9 @@ public class OperatorsControllerTests(OperatorDatabaseFixture fixture) : IClassF
     private static object Profile(string? taxCode = null) => new
     {
         legalName = "  HTX Cua Việt  ", taxCode = taxCode ?? Random.Shared.NextInt64(100000000000, 999999999999).ToString(),
-        farmAddress = "  Năm Căn, Cà Mau  "
+        farmAddress = "  Năm Căn, Cà Mau  ",
+        farmLatitude = 8.758123m,
+        farmLongitude = 104.996456m,
     };
 
     private async Task<(HttpClient Client, AuthResponse Auth, string Password)> UserAsync()
@@ -45,7 +47,7 @@ public class OperatorsControllerTests(OperatorDatabaseFixture fixture) : IClassF
         var client = fixture.Factory.CreateClient();
         const string password = "Test-password-123";
         var response = await client.PostAsJsonAsync("/api/auth/register", new
-        { email = $"{Guid.NewGuid():N}@test.local", password, fullName = "Người đăng ký", role = "Customer" });
+        { email = $"{Guid.NewGuid():N}@test.local", password, fullName = "Người đăng ký", phone = $"09{Random.Shared.NextInt64(10000000, 99999999)}", role = "Customer" });
         response.EnsureSuccessStatusCode();
         var auth = (await response.Content.ReadFromJsonAsync<AuthResponse>())!;
         client.DefaultRequestHeaders.Authorization = new AuthenticationHeaderValue("Bearer", auth.AccessToken);
@@ -230,5 +232,65 @@ public class OperatorsControllerTests(OperatorDatabaseFixture fixture) : IClassF
         op!.FarmAddress = " ";
         await db.SaveChangesAsync();
         Assert.Equal(HttpStatusCode.UnprocessableEntity, (await client.PostAsync("/api/operators/me/submit", null)).StatusCode);
+    }
+
+    [Fact]
+    public async Task Submit_requires_coordinates_and_supports_up_to_five_farm_photos()
+    {
+        var (client, _, _) = await UserAsync();
+        var taxCode = Random.Shared.NextInt64(100000000000, 999999999999).ToString();
+        await CreateAsync(client, new { legalName = "Trại ảnh nhiều", taxCode, farmAddress = "Năm Căn, Cà Mau" });
+
+        using var bitmap = new SkiaSharp.SKBitmap(12, 12);
+        using var png = bitmap.Encode(SkiaSharp.SKEncodedImageFormat.Png, 100);
+        var bytes = png.ToArray();
+
+        HttpContent PhotoForm()
+        {
+            var form = new MultipartFormDataContent();
+            var file = new ByteArrayContent(bytes);
+            file.Headers.ContentType = new MediaTypeHeaderValue("image/png");
+            form.Add(file, "file", "farm.png");
+            return form;
+        }
+
+        var photoIds = new List<long>();
+        for (var i = 0; i < 5; i++)
+        {
+            using var form = PhotoForm();
+            var res = await client.PostAsync("/api/operators/me/farm-photos", form);
+            Assert.Equal(HttpStatusCode.OK, res.StatusCode);
+            var body = await res.Content.ReadFromJsonAsync<JsonElement>();
+            photoIds.Add(body.GetProperty("photoId").GetInt64());
+        }
+
+        // Ảnh thứ 6 bị từ chối.
+        using (var sixth = PhotoForm())
+            Assert.Equal(HttpStatusCode.UnprocessableEntity, (await client.PostAsync("/api/operators/me/farm-photos", sixth)).StatusCode);
+
+        // Chưa có tọa độ → không cho submit.
+        Assert.Equal(HttpStatusCode.UnprocessableEntity, (await client.PostAsync("/api/operators/me/submit", null)).StatusCode);
+
+        // Xóa 1 ảnh và xem ảnh còn lại theo photoId.
+        Assert.Equal(HttpStatusCode.NoContent, (await client.DeleteAsync($"/api/operators/me/farm-photos/{photoIds[0]}")).StatusCode);
+        Assert.Equal(bytes, await client.GetByteArrayAsync($"/api/operators/me/farm-photos/{photoIds[1]}"));
+
+        var me = await client.GetFromJsonAsync<JsonElement>("/api/operators/me");
+        Assert.Equal(4, me.GetProperty("farmPhotos").GetArrayLength());
+
+        // Ảnh cơ sở nuôi (record_type = 'FarmPhoto') không được lẫn vào danh sách giấy tờ pháp lý (record_type = 'Document').
+        var partyDocs = await client.GetFromJsonAsync<JsonElement>("/api/me/party/documents");
+        Assert.Equal(0, partyDocs.GetArrayLength());
+
+        // Bổ sung tọa độ → submit thành công.
+        Assert.Equal(HttpStatusCode.OK, (await client.PutAsJsonAsync("/api/operators/me", new
+        {
+            legalName = "Trại ảnh nhiều",
+            taxCode,
+            farmAddress = "Năm Căn, Cà Mau",
+            farmLatitude = 8.758123m,
+            farmLongitude = 104.996456m,
+        })).StatusCode);
+        Assert.Equal(HttpStatusCode.OK, (await client.PostAsync("/api/operators/me/submit", null)).StatusCode);
     }
 }

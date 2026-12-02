@@ -23,7 +23,7 @@ public class DisbursementDatabaseTests(FundingDatabaseFixture fixture) : IClassF
     {
         var email = $"th10-{Guid.NewGuid():N}@test.local";
         var anon = fixture.Factory.CreateClient();
-        (await anon.PostAsJsonAsync("/api/auth/register", new { email, password = Password, fullName, role = "Customer" })).EnsureSuccessStatusCode();
+        (await anon.PostAsJsonAsync("/api/auth/register", new { email, password = Password, fullName, phone = $"09{Random.Shared.NextInt64(10000000, 99999999)}", role = "Customer" })).EnsureSuccessStatusCode();
         await using (var db = fixture.OpenDb())
         {
             var userId = await db.AppUsers.Where(u => u.Email == email).Select(u => u.UserId).SingleAsync();

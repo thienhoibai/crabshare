@@ -18,7 +18,11 @@ public sealed class AdminOperatorsController(OperatorReviewService operators, Op
 
     [HttpGet("{id:long}/farm-photo")]
     public async Task<IActionResult> FarmPhoto(long id, CancellationToken ct)
-        => File(await profiles.OpenFarmPhotoAsync(await operators.GetFarmPhotoUriAsync(id, ct), ct), "application/octet-stream");
+        => File(await profiles.OpenFarmPhotoAsync(await operators.GetFarmPhotoUriAsync(id, null, ct), ct), "application/octet-stream");
+
+    [HttpGet("{id:long}/farm-photos/{photoId:long}")]
+    public async Task<IActionResult> FarmPhotoById(long id, long photoId, CancellationToken ct)
+        => File(await profiles.OpenFarmPhotoAsync(await operators.GetFarmPhotoUriAsync(id, photoId, ct), ct), "application/octet-stream");
 
     [EndpointSummary("Phê duyệt hồ sơ hộ nuôi")]
     [HttpPost("{id:long}/approve")]

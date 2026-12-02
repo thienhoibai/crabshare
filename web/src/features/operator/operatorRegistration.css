@@ -191,14 +191,111 @@
 }
 
 .op-reg__subnote {
-  font-size: 14px;
-  line-height: 1.45;
+  margin: 0;
+  padding: 12px 14px;
+  border-radius: 12px;
+  background: var(--input, #f7f5f0);
+  border: 1px solid rgba(21, 19, 15, 0.12);
+  font-size: 13px;
+  line-height: 1.5;
   color: #575249;
 }
 
 .op-party-summary {
   display: grid;
   gap: 8px;
+}
+
+.op-reg__party-code {
+  margin: 0;
+  font-size: 13px;
+  color: #575249;
+}
+
+.op-reg__party-code span {
+  font-family: ui-monospace, SFMono-Regular, Menlo, Consolas, monospace;
+  font-weight: 600;
+  color: var(--fg);
+}
+
+.op-farm-pin {
+  display: grid;
+  gap: 12px;
+  margin: 0;
+  padding: 16px;
+  border-radius: 16px;
+  border: 1.5px solid rgba(21, 19, 15, 0.18);
+  background: var(--surface, #ffffff);
+}
+
+.op-farm-pin.is-error {
+  border-color: #c2262c;
+}
+
+.op-farm-pin > legend {
+  padding: 0 6px;
+  font-size: 14px;
+  font-weight: 600;
+  color: var(--fg);
+}
+
+.op-farm-pin__status {
+  font-size: 13px;
+  color: #575249;
+}
+
+.op-photo-grid {
+  display: grid;
+  grid-template-columns: repeat(auto-fill, minmax(150px, 1fr));
+  gap: 12px;
+}
+
+.op-photo-grid__item {
+  position: relative;
+  aspect-ratio: 4 / 3;
+  border-radius: 14px;
+  overflow: hidden;
+  border: 1px solid rgba(21, 19, 15, 0.14);
+  background: var(--input, #f7f5f0);
+}
+
+.op-photo-grid__item img {
+  width: 100%;
+  height: 100%;
+  object-fit: cover;
+  display: block;
+}
+
+.op-photo-grid__tag {
+  position: absolute;
+  left: 8px;
+  bottom: 8px;
+  padding: 2px 8px;
+  border-radius: 999px;
+  background: rgba(21, 19, 15, 0.72);
+  color: #ffffff;
+  font-size: 11px;
+  font-weight: 600;
+}
+
+.op-photo-grid__remove {
+  position: absolute;
+  top: 6px;
+  right: 6px;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  width: 28px;
+  height: 28px;
+  border: 0;
+  border-radius: 999px;
+  background: rgba(21, 19, 15, 0.72);
+  color: #ffffff;
+  cursor: pointer;
+}
+
+.op-photo-grid__remove:hover:not(:disabled) {
+  background: #b42318;
 }
 
 .op-reg__uploaded {

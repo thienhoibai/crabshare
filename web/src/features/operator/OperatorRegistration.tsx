@@ -1,31 +1,35 @@
 /* /dang-ky-ho-nuoi, /operator/register — Hồ sơ hộ nuôi (UC04):
-   Gộp hồ sơ xét duyệt, thông tin đối tác dùng chung (BR-001/003/005/013), giấy tờ ĐKKD và ảnh cơ sở vật chất vào một luồng duy nhất.
-   GET/PUT /api/operators/me, POST /api/operators, POST /api/operators/me/submit, POST /api/operators/me/farm-photo,
-   GET/PUT /api/me/party, GET/POST /api/me/party/documents. */
-import { useEffect, useState, type FormEvent } from 'react'
+   Gộp hồ sơ xét duyệt, thông tin đối tác dùng chung (BR-001/003/005/013), giấy tờ ĐKKD, vị trí bản đồ và nhiều ảnh cơ sở vật chất (1–5 ảnh) vào một luồng duy nhất.
+   GET/PUT /api/operators/me, POST /api/operators, POST /api/operators/me/submit,
+   POST/DELETE /api/operators/me/farm-photos, GET/PUT /api/me/party, GET/POST /api/me/party/documents. */
+import { useEffect, useMemo, useState, type FormEvent } from 'react'
 import { useMutation, useQueryClient } from '@tanstack/react-query'
-import { Camera, Check, FileText, FileUp, Send } from 'lucide-react'
+import { Camera, Check, FileText, FileUp, Send, X } from 'lucide-react'
 import type {
-  OperatorProfileRequest, OperatorResponse, PartyDocumentResponse, PartyResponse, UpdatePartyRequest,
+  OperatorFarmPhotoResponse, OperatorProfileRequest, OperatorResponse, PartyDocumentResponse, PartyResponse, UpdatePartyRequest,
 } from '../../shared/api/api.gen'
 import { useAuthStore } from '../../shared/auth/authStore'
 import {
   AuthImage, Field, Input, OpBadge, OpBtn, OpConfirm, OpError, OpHeading, OpLoading, OpNote, OpPanel, StatusBadge,
-  errorMessage, http, label, toFormData, toast, useGet, useSend,
+  errorMessage, http, toFormData, toast, useGet, useSend,
 } from '../../shared/ui/console'
 import { refreshSession } from '../auth/authApi'
 import {
-  composeVnAddress, findVnProvince, parseVnAddress, useVnProvinces, vnWardLabel, VnAddressPicker, type VnAddressValue,
+  composeVnAddress, findVnProvince, isVnAddressComplete, parseVnAddress, useVnProvinces, vnWardLabel, VnAddressPicker, type VnAddressValue,
 } from '../../shared/party/VnAddressPicker'
 import { PartyDocumentFile } from '../../shared/party/PartyDocuments'
+import type { FarmPosition } from './FarmLocationMap'
+import FarmLocationPin from './FarmLocationPin'
 import PrimaryFarmLocation from './PrimaryFarmLocation'
 import { httpStatus } from './opA'
 import RelatedParties from './RelatedParties'
 import SuspendedOperatorBanner from './SuspendedOperatorBanner'
 import './operatorRegistration.css'
 
+const MAX_FARM_PHOTOS = 5
+
 type FormErrors = Partial<Record<
-  'legalName' | 'taxCode' | 'businessRegNo' | 'representative' | 'province' | 'ward' | 'street' | 'businessCert' | 'farmPhoto',
+  'legalName' | 'taxCode' | 'businessRegNo' | 'representative' | 'phone' | 'province' | 'ward' | 'street' | 'location' | 'businessCert' | 'farmPhoto',
   string
 >>
 
@@ -38,6 +42,7 @@ const FIELD_IDS = {
   province: 'op-reg-province',
   ward: 'op-reg-ward',
   street: 'op-reg-street',
+  location: 'op-reg-farm-location',
   businessCert: 'op-reg-business-cert',
   farmPhoto: 'op-reg-farm-photo',
 } as const
@@ -66,6 +71,12 @@ function useObjectUrl(file: File | null) {
   return url
 }
 
+function useObjectUrls(files: File[]) {
+  const urls = useMemo(() => files.map((file) => URL.createObjectURL(file)), [files])
+  useEffect(() => () => { urls.forEach((u) => URL.revokeObjectURL(u)) }, [urls])
+  return urls
+}
+
 function PreparationGuide() {
   return (
     <details className="op-prep">
@@ -76,12 +87,12 @@ function PreparationGuide() {
           <span>12 chữ số CCCD (cá nhân, chủ hộ) hoặc MST 10 số kèm số &amp; giấy ĐKKD (hộ kinh doanh / doanh nghiệp).</span>
         </li>
         <li className="op-prep__item">
-          <b>Địa chỉ cơ sở nuôi</b>
-          <span>Tỉnh/Thành phố, Phường/Xã và địa chỉ chi tiết của cơ sở nuôi chính (Cơ sở 1).</span>
+          <b>Địa chỉ &amp; vị trí cơ sở nuôi</b>
+          <span>Tỉnh/Thành phố, Phường/Xã, địa chỉ chi tiết và ghim vị trí cơ sở nuôi chính (Cơ sở 1) trên bản đồ.</span>
         </li>
         <li className="op-prep__item">
-          <b>Ảnh cơ sở vật chất</b>
-          <span>Ảnh chụp rõ dàn nuôi và hộp nuôi có đánh số (JPG, PNG hoặc WebP, tối đa 5 MB).</span>
+          <b>Ảnh cơ sở vật chất (1–5 ảnh)</b>
+          <span>Chụp rõ dàn nuôi và số trên hộp nuôi tại cơ sở (JPG, PNG hoặc WebP, tối đa 5 MB/ảnh).</span>
         </li>
         <li className="op-prep__item">
           <b>Thời gian duyệt</b>
@@ -92,18 +103,23 @@ function PreparationGuide() {
   )
 }
 
-function PartySummaryStrip({ party, showRejectReason }: { party: PartyResponse; showRejectReason: boolean }) {
+function PartySummaryStrip({
+  party,
+  showPartyCode,
+  showRejectReason,
+}: {
+  party: PartyResponse
+  showPartyCode: boolean
+  showRejectReason: boolean
+}) {
+  if (!showPartyCode && !(showRejectReason && party.rejectReason)) return null
   return (
     <div className="op-party-summary">
-      <div className="op-inline">
-        <OpBadge>{party.partyCode}</OpBadge>
-        <StatusBadge kind="verification" value={party.verificationStatus} />
-        {party.roles.map((r) => (
-          <OpBadge key={r.roleType} tone={r.status === 'Active' ? 'ok' : r.status === 'Pending' ? 'warn' : 'mute'}>
-            {label('roleType', r.roleType)} · {label('partyRole', r.status)}
-          </OpBadge>
-        ))}
-      </div>
+      {showPartyCode && (
+        <p className="op-reg__party-code">
+          Mã đối tác: <span>{party.partyCode}</span>
+        </p>
+      )}
       {showRejectReason && party.rejectReason && (
         <OpNote tone="danger">Bị từ chối xác minh đối tác: {party.rejectReason}</OpNote>
       )}
@@ -131,20 +147,48 @@ function ApplicationForm({ app, party }: { app: OperatorResponse | null; party: 
   const farmAddress = editedAddress
     ? [composeVnAddress(address.streetLine, address.wardName), address.provinceName].filter(Boolean).join(', ')
     : app?.farmAddress ?? ''
-  const [farmPhotoFile, setFarmPhotoFile] = useState<File | null>(null)
+  const initialPin: FarmPosition | null =
+    app?.farmLatitude != null && app?.farmLongitude != null
+      ? { latitude: app.farmLatitude, longitude: app.farmLongitude }
+      : null
+  const [farmPin, setFarmPin] = useState<FarmPosition | null>(initialPin)
+  const [pendingPhotos, setPendingPhotos] = useState<File[]>([])
   const [businessCertFile, setBusinessCertFile] = useState<File | null>(null)
-  const [photoVersion, setPhotoVersion] = useState(0)
   const [confirming, setConfirming] = useState(false)
   const canEdit = !app || app.canEdit
   const canUploadFarmPhoto = canEdit && (!app || app.memberRole === 'Owner')
+
+  const existingPhotos: OperatorFarmPhotoResponse[] = app?.farmPhotos ?? []
+  const legacyOnlyPhoto = Boolean(app?.hasFarmPhoto && existingPhotos.length === 0)
+  const totalPhotoCount = existingPhotos.length + (legacyOnlyPhoto ? 1 : 0) + pendingPhotos.length
 
   const documents = useGet<PartyDocumentResponse[]>('/api/me/party/documents', undefined, {
     enabled: !individual,
     retry: false,
   })
   const existingCert = documents.data?.find((d) => d.docType === 'BusinessRegistration') ?? null
-  const farmPhotoPreview = useObjectUrl(farmPhotoFile)
+  const pendingPhotoUrls = useObjectUrls(pendingPhotos)
   const businessCertPreview = useObjectUrl(businessCertFile)
+
+  const province = findVnProvince(provinces, address.provinceName)
+  const addressReady = editedAddress
+    ? isVnAddressComplete(provinces, address)
+    : Boolean(app?.farmAddress?.trim())
+  const mapCenter: FarmPosition =
+    !editedAddress && initialPin
+      ? initialPin
+      : { latitude: province?.lat ?? 16.05, longitude: province?.lng ?? 108.2 }
+
+  const deletePhoto = useMutation({
+    mutationFn: async (photoId: number) => {
+      await http.delete(`/api/operators/me/farm-photos/${photoId}`)
+    },
+    onSuccess: () => {
+      toast('Đã xóa ảnh cơ sở nuôi.')
+      void queryClient.invalidateQueries({ queryKey: ['/api/operators/me'] })
+    },
+    onError: (err) => toast(errorMessage(err)),
+  })
 
   const save = useMutation<
     { saved: OperatorResponse; hasPhoto: boolean },
@@ -154,13 +198,13 @@ function ApplicationForm({ app, party }: { app: OperatorResponse | null; party: 
       profile: OperatorProfileRequest
       representative: string
       phone: string
-      farmPhoto: File | null
+      farmPhotos: File[]
       businessCert: File | null
       intent: 'draft' | 'submit'
     }
   >({
     retry: false,
-    mutationFn: async ({ partyType: nextType, profile, representative, phone, farmPhoto, businessCert }) => {
+    mutationFn: async ({ partyType: nextType, profile, representative, phone, farmPhotos, businessCert }) => {
       const org = nextType !== 'Individual'
       const nextRegNo = org ? profile.businessRegNo || null : null
       const nextRep = org ? representative.trim() || userFullName?.trim() || profile.legalName : representative.trim() || null
@@ -188,7 +232,9 @@ function ApplicationForm({ app, party }: { app: OperatorResponse | null; party: 
         profile.legalName !== app.legalName ||
         profile.taxCode !== app.taxCode ||
         (profile.businessRegNo ?? null) !== (app.businessRegNo ?? null) ||
-        profile.farmAddress !== app.farmAddress
+        profile.farmAddress !== app.farmAddress ||
+        (profile.farmLatitude ?? null) !== (app.farmLatitude ?? null) ||
+        (profile.farmLongitude ?? null) !== (app.farmLongitude ?? null)
 
       const saved = !app
         ? (await http.post<OperatorResponse>('/api/operators', profile)).data
@@ -207,24 +253,23 @@ function ApplicationForm({ app, party }: { app: OperatorResponse | null; party: 
         )
       }
 
-      if (farmPhoto) {
-        await http.post('/api/operators/me/farm-photo', toFormData({ File: farmPhoto }))
+      for (const file of farmPhotos) {
+        await http.post('/api/operators/me/farm-photos', toFormData({ File: file }))
       }
 
-      return { saved, hasPhoto: saved.hasFarmPhoto || Boolean(farmPhoto) }
+      return { saved, hasPhoto: saved.hasFarmPhoto || farmPhotos.length > 0 }
     },
-    onSuccess: ({ saved, hasPhoto }, { intent, farmPhoto, businessCert }) => {
-      if (farmPhoto) {
-        setFarmPhotoFile(null)
-        setPhotoVersion((v) => v + 1)
+    onSuccess: ({ saved, hasPhoto }, { intent, farmPhotos, businessCert }) => {
+      if (farmPhotos.length > 0) {
+        setPendingPhotos([])
       }
       if (businessCert) {
         setBusinessCertFile(null)
       }
-      if (intent === 'submit' && saved.canSubmit && hasPhoto) {
+      if (intent === 'submit' && saved.canSubmit && hasPhoto && saved.farmLatitude != null && saved.farmLongitude != null) {
         setConfirming(true)
       } else {
-        toast(app ? 'Đã lưu hồ sơ nháp.' : 'Đã lưu hồ sơ nháp.')
+        toast('Đã lưu hồ sơ nháp.')
       }
     },
     onSettled: () => { void queryClient.invalidateQueries() },
@@ -249,15 +294,27 @@ function ApplicationForm({ app, party }: { app: OperatorResponse | null; party: 
     f.legalName.trim() !== app.legalName ||
     f.taxCode.trim() !== app.taxCode ||
     registration !== (app.businessRegNo ?? null) ||
-    farmAddress.trim() !== app.farmAddress
+    farmAddress.trim() !== app.farmAddress ||
+    (farmPin?.latitude ?? null) !== (app.farmLatitude ?? null) ||
+    (farmPin?.longitude ?? null) !== (app.farmLongitude ?? null)
 
-  const dirty = partyDirty || operatorDirty || Boolean(farmPhotoFile) || Boolean(businessCertFile)
+  const dirty = partyDirty || operatorDirty || pendingPhotos.length > 0 || Boolean(businessCertFile)
 
   const taxCodeError = (val: string) => {
     const clean = val.trim()
     if (company) return /^[0-9]{10}$/.test(clean) ? undefined : 'Mã số thuế doanh nghiệp phải gồm đúng 10 chữ số.'
     if (individual) return /^[0-9]{12}$/.test(clean) ? undefined : 'Số CCCD phải gồm đúng 12 chữ số.'
     return /^[0-9]{12}$/.test(clean) ? undefined : 'Số định danh của chủ hộ phải gồm đúng 12 chữ số.'
+  }
+
+  const phoneError = (val: string) => {
+    const clean = val.trim()
+    if (!clean) return 'Vui lòng nhập số điện thoại liên hệ.'
+    const digits = clean.replace(/\D/g, '')
+    if (!/^[\d\s+().-]{9,15}$/.test(clean) || digits.length < 9 || digits.length > 15) {
+      return 'Nhập số điện thoại hợp lệ (9–15 chữ số).'
+    }
+    return undefined
   }
 
   const scrollToField = (id: string) => {
@@ -280,6 +337,9 @@ function ApplicationForm({ app, party }: { app: OperatorResponse | null; party: 
     if (!individual && !f.representative.trim()) {
       next.representative = 'Vui lòng nhập họ tên người đại diện.'
     }
+    const pErr = phoneError(f.phone)
+    if (pErr) next.phone = pErr
+
     const matchedProvince = findVnProvince(provinces, address.provinceName)
     if (editedAddress || !farmAddress.trim()) {
       if (!matchedProvince) {
@@ -295,17 +355,20 @@ function ApplicationForm({ app, party }: { app: OperatorResponse | null; party: 
       next.street = 'Địa chỉ cơ sở nuôi tối đa 300 ký tự.'
     }
     if (intent === 'submit') {
+      if (!farmPin) {
+        next.location = 'Vui lòng xác nhận ghim vị trí cơ sở nuôi trên bản đồ trước khi gửi xét duyệt.'
+      }
       if (!individual && !existingCert && !businessCertFile) {
         next.businessCert = 'Vui lòng tải giấy chứng nhận đăng ký kinh doanh trước khi gửi xét duyệt.'
       }
-      if (!app?.hasFarmPhoto && !farmPhotoFile) {
-        next.farmPhoto = 'Vui lòng tải ảnh dàn nuôi và hộp có số trước khi gửi xét duyệt.'
+      if (totalPhotoCount === 0) {
+        next.farmPhoto = 'Vui lòng tải ít nhất 1 ảnh dàn nuôi và hộp có số trước khi gửi xét duyệt.'
       }
     }
 
     setErrors(next)
     const order: (keyof FormErrors)[] = [
-      'legalName', 'taxCode', 'businessRegNo', 'representative', 'province', 'ward', 'street', 'businessCert', 'farmPhoto',
+      'legalName', 'taxCode', 'businessRegNo', 'representative', 'phone', 'province', 'ward', 'street', 'location', 'businessCert', 'farmPhoto',
     ]
     const firstKey = order.find((k) => next[k])
     return { valid: !firstKey, firstErrorId: firstKey ? FIELD_IDS[firstKey] : undefined }
@@ -316,6 +379,8 @@ function ApplicationForm({ app, party }: { app: OperatorResponse | null; party: 
     taxCode: f.taxCode.trim(),
     businessRegNo: registration,
     farmAddress: farmAddress.trim(),
+    farmLatitude: farmPin ? Number(farmPin.latitude.toFixed(6)) : null,
+    farmLongitude: farmPin ? Number(farmPin.longitude.toFixed(6)) : null,
   })
 
   const handleSaveDraft = () => {
@@ -330,7 +395,7 @@ function ApplicationForm({ app, party }: { app: OperatorResponse | null; party: 
       profile: buildProfile(),
       representative: f.representative,
       phone: f.phone,
-      farmPhoto: farmPhotoFile,
+      farmPhotos: pendingPhotos,
       businessCert: businessCertFile,
       intent: 'draft',
     })
@@ -350,7 +415,7 @@ function ApplicationForm({ app, party }: { app: OperatorResponse | null; party: 
         profile: buildProfile(),
         representative: f.representative,
         phone: f.phone,
-        farmPhoto: farmPhotoFile,
+        farmPhotos: pendingPhotos,
         businessCert: businessCertFile,
         intent: 'submit',
       })
@@ -359,12 +424,43 @@ function ApplicationForm({ app, party }: { app: OperatorResponse | null; party: 
     if (app?.canSubmit) setConfirming(true)
   }
 
-  const busy = save.isPending || submit.isPending
+  const handleSelectFarmPhotos = (files: FileList | null) => {
+    if (!files || files.length === 0) return
+    const remaining = MAX_FARM_PHOTOS - totalPhotoCount
+    if (remaining <= 0) {
+      setErrors((prev) => ({ ...prev, farmPhoto: `Chỉ được tải tối đa ${MAX_FARM_PHOTOS} ảnh cơ sở nuôi.` }))
+      return
+    }
+    const chosen = Array.from(files).slice(0, remaining)
+    const oversized = chosen.find((file) => file.size > 5 * 1024 * 1024)
+    if (oversized) {
+      setErrors((prev) => ({ ...prev, farmPhoto: `Ảnh "${oversized.name}" vượt quá 5 MB.` }))
+      return
+    }
+    if (files.length > remaining) {
+      toast(`Chỉ thêm được tối đa ${MAX_FARM_PHOTOS} ảnh cơ sở nuôi.`)
+    }
+    setPendingPhotos((prev) => [...prev, ...chosen])
+    setErrors((prev) => ({ ...prev, farmPhoto: undefined }))
+  }
+
+  const busy = save.isPending || submit.isPending || deletePhoto.isPending
 
   return (
     <>
       {canEdit && <PreparationGuide />}
-      <form className="op-form" onSubmit={handleSubmit} noValidate>
+      <form
+        className="op-form"
+        onSubmit={handleSubmit}
+        noValidate
+        onKeyDown={(event) => {
+          if (event.key !== 'Enter' || event.nativeEvent.isComposing || !(event.target instanceof HTMLInputElement)
+            || event.target.autocomplete !== 'street-address') return
+          event.preventDefault()
+          const search = event.currentTarget.elements.namedItem('searchFarmAddress')
+          if (search instanceof HTMLButtonElement) search.click()
+        }}
+      >
         <div className="op-field">
           <span className="op-label" id="op-reg-party-type-label">Loại hình đối tác</span>
           <div className="op-party-types" role="radiogroup" aria-labelledby="op-reg-party-type-label">
@@ -502,44 +598,73 @@ function ApplicationForm({ app, party }: { app: OperatorResponse | null; party: 
         )}
 
         <div className="op-form__row">
-          <Field label="Số điện thoại liên hệ" htmlFor={FIELD_IDS.phone} hint="Dùng để Admin và hệ thống liên hệ khi xét duyệt hồ sơ.">
+          <Field
+            label="Số điện thoại liên hệ"
+            required
+            htmlFor={FIELD_IDS.phone}
+            error={errors.phone}
+            hint="Dùng để Admin và hệ thống liên hệ khi xét duyệt hồ sơ."
+          >
             <Input
               id={FIELD_IDS.phone}
               type="tel"
               inputMode="tel"
+              required
               value={f.phone}
               maxLength={15}
               disabled={!canEdit}
-              onChange={(e) => setF((old) => ({ ...old, phone: e.target.value }))}
+              onChange={(e) => {
+                const val = e.target.value
+                setF((old) => ({ ...old, phone: val }))
+                if (errors.phone && !phoneError(val)) setErrors((prev) => ({ ...prev, phone: undefined }))
+              }}
             />
           </Field>
         </div>
 
         {canEdit ? (
-          <VnAddressPicker
-            searchable
-            value={address}
-            onChange={(next) => {
-              setEditedAddress(next)
-              setErrors((prev) => ({
-                ...prev,
-                province: next.provinceName ? undefined : prev.province,
-                ward: next.wardName ? undefined : prev.ward,
-                street: next.streetLine.trim() ? undefined : prev.street,
-              }))
-            }}
-            provinces={provinces}
-            streetLabel="Địa chỉ cơ sở nuôi chính (Cơ sở 1)"
-            streetHint="Chỉ nhập số nhà và tên đường, hoặc tên ấp, khóm nếu cơ sở không có số nhà và tên đường."
-            streetPlaceholder="Ví dụ: Số 12 đường Hùng Vương hoặc Ấp Kinh Tắc"
-            errors={{ province: errors.province, ward: errors.ward, street: errors.street }}
-            ids={{ province: FIELD_IDS.province, ward: FIELD_IDS.ward, street: FIELD_IDS.street }}
-          />
+          <>
+            <VnAddressPicker
+              searchable
+              value={address}
+              onChange={(next) => {
+                setEditedAddress(next)
+                setFarmPin(null)
+                setErrors((prev) => ({
+                  ...prev,
+                  province: next.provinceName ? undefined : prev.province,
+                  ward: next.wardName ? undefined : prev.ward,
+                  street: next.streetLine.trim() ? undefined : prev.street,
+                  location: undefined,
+                }))
+              }}
+              provinces={provinces}
+              streetLabel="Địa chỉ cơ sở nuôi chính (Cơ sở 1)"
+              streetPlaceholder="Ví dụ: Số 12 đường Hùng Vương hoặc Ấp Kinh Tắc"
+              errors={{ province: errors.province, ward: errors.ward, street: errors.street }}
+              ids={{ province: FIELD_IDS.province, ward: FIELD_IDS.ward, street: FIELD_IDS.street }}
+            />
+            {addressReady && (
+              <FarmLocationPin
+                key={farmAddress}
+                id={FIELD_IDS.location}
+                streetLine={address.streetLine}
+                locality={[address.wardName, address.provinceName].filter(Boolean).join(', ')}
+                center={mapCenter}
+                initialZoom={!editedAddress && initialPin ? 16 : province ? 10 : 6}
+                position={farmPin}
+                disabled={busy}
+                error={errors.location}
+                onSelect={(pt) => {
+                  setFarmPin(pt)
+                  if (pt) setErrors((prev) => ({ ...prev, location: undefined }))
+                }}
+              />
+            )}
+          </>
         ) : (
           <Field label="Địa chỉ cơ sở nuôi chính (Cơ sở 1)"><Input value={farmAddress} readOnly /></Field>
         )}
-
-        <p className="op-reg__subnote">Nếu có thêm cơ sở nuôi khác, bạn có thể thêm sau và gửi ảnh xác minh cho từng cơ sở.</p>
 
         {!individual && (
           <Field
@@ -598,49 +723,78 @@ function ApplicationForm({ app, party }: { app: OperatorResponse | null; party: 
         )}
 
         <Field
-          label="Ảnh dàn nuôi và hộp có số"
+          label={`Ảnh dàn nuôi và hộp có số (${totalPhotoCount}/${MAX_FARM_PHOTOS})`}
           required
           htmlFor={FIELD_IDS.farmPhoto}
           error={errors.farmPhoto}
-          hint="Chụp rõ dàn nuôi và số trên hộp nuôi tại cơ sở. JPG, PNG hoặc WebP, tối đa 5 MB."
+          hint={`Tối thiểu 1 ảnh, tối đa ${MAX_FARM_PHOTOS} ảnh (nên có ảnh toàn cảnh dàn nuôi và ảnh cận cảnh số trên hộp). JPG, PNG hoặc WebP, tối đa 5 MB/ảnh.`}
         >
-          {app?.hasFarmPhoto && !farmPhotoFile && (
-            <div className="op-reg__uploaded">
-              <AuthImage key={photoVersion} path="/api/operators/me/farm-photo" alt="Ảnh cơ sở nuôi đã gửi" />
+          {totalPhotoCount > 0 && (
+            <div className="op-photo-grid">
+              {legacyOnlyPhoto && (
+                <div className="op-photo-grid__item">
+                  <AuthImage path="/api/operators/me/farm-photo" alt="Ảnh cơ sở nuôi đã gửi" />
+                </div>
+              )}
+              {existingPhotos.map((photo, index) => (
+                <div key={photo.photoId} className="op-photo-grid__item">
+                  <AuthImage path={`/api/operators/me/farm-photos/${photo.photoId}`} alt={`Ảnh cơ sở nuôi ${index + 1}`} />
+                  {canUploadFarmPhoto && (
+                    <button
+                      type="button"
+                      className="op-photo-grid__remove"
+                      aria-label={`Xóa ảnh ${index + 1}`}
+                      disabled={busy}
+                      onClick={() => deletePhoto.mutate(photo.photoId)}
+                    >
+                      <X size={16} aria-hidden="true" />
+                    </button>
+                  )}
+                </div>
+              ))}
+              {pendingPhotos.map((file, index) => (
+                <div key={`${file.name}-${file.size}-${index}`} className="op-photo-grid__item is-pending">
+                  <img src={pendingPhotoUrls[index]} alt={`Ảnh cơ sở nuôi chờ lưu ${index + 1}`} />
+                  <span className="op-photo-grid__tag">Chờ lưu</span>
+                  {canUploadFarmPhoto && (
+                    <button
+                      type="button"
+                      className="op-photo-grid__remove"
+                      aria-label={`Bỏ ảnh ${file.name}`}
+                      disabled={busy}
+                      onClick={() => setPendingPhotos((prev) => prev.filter((_, i) => i !== index))}
+                    >
+                      <X size={16} aria-hidden="true" />
+                    </button>
+                  )}
+                </div>
+              ))}
             </div>
           )}
-          {canUploadFarmPhoto && (
-            <label className={`op-photo ${farmPhotoFile ? 'has-file' : ''}`}>
+
+          {canUploadFarmPhoto && totalPhotoCount < MAX_FARM_PHOTOS && (
+            <label className="op-photo">
               <input
                 id={FIELD_IDS.farmPhoto}
                 type="file"
+                multiple
                 accept="image/jpeg,image/png,image/webp"
-                capture="environment"
                 disabled={busy}
                 onChange={(event) => {
-                  const file = event.currentTarget.files?.[0] ?? null
-                  if (file) {
-                    setFarmPhotoFile(file)
-                    setErrors((prev) => ({ ...prev, farmPhoto: undefined }))
-                  }
+                  handleSelectFarmPhotos(event.currentTarget.files)
                   event.currentTarget.value = ''
                 }}
               />
-              {farmPhotoPreview && farmPhotoFile ? (
-                <>
-                  <img src={farmPhotoPreview} alt="Ảnh cơ sở nuôi đã chọn" />
-                  <span className="op-photo__bar"><span>{farmPhotoFile.name}</span><span>Bấm để thay ảnh</span></span>
-                </>
-              ) : (
-                <>
-                  <Camera size={24} aria-hidden="true" />
-                  <b>{app?.hasFarmPhoto ? 'Chọn ảnh mới để thay thế' : 'Chụp hoặc chọn ảnh dàn nuôi và hộp có số'}</b>
-                  <small>JPG, PNG hoặc WebP · tối đa 5 MB</small>
-                </>
-              )}
+              <Camera size={24} aria-hidden="true" />
+              <b>{totalPhotoCount > 0 ? 'Thêm ảnh dàn nuôi và hộp có số' : 'Chụp hoặc chọn ảnh dàn nuôi và hộp có số'}</b>
+              <small>Chọn nhiều ảnh cùng lúc · tối đa {MAX_FARM_PHOTOS} ảnh · mỗi ảnh tối đa 5 MB</small>
             </label>
           )}
         </Field>
+
+        <p className="op-reg__subnote">
+          Lưu ý: Nếu có thêm cơ sở nuôi khác, bạn có thể thêm sau khi được duyệt và gửi ảnh xác minh cho từng cơ sở.
+        </p>
 
         {save.isError && <OpNote tone="danger">{errorMessage(save.error)}</OpNote>}
 
@@ -694,7 +848,13 @@ export default function OperatorRegistration() {
       >
         {application.isPending ? <OpLoading /> : application.isError && !none ? <OpError error={application.error} onRetry={() => void application.refetch()} /> : (
           <>
-            {party.data && <PartySummaryStrip party={party.data} showRejectReason={app?.status !== 'Rejected'} />}
+            {party.data && (
+              <PartySummaryStrip
+                party={party.data}
+                showPartyCode={Boolean(app && app.status !== 'Draft')}
+                showRejectReason={app?.status !== 'Rejected'}
+              />
+            )}
             {app?.status === 'Submitted' ? (
               <OpNote tone="info">Hồ sơ đã gửi và đang chờ Admin xét duyệt. Sau khi được duyệt bạn có thể đánh số hộp và tạo Lô.</OpNote>
             ) : app?.status === 'Approved' ? (
