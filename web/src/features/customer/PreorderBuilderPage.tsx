@@ -77,7 +77,8 @@ export default function PreorderBuilderPage() {
   const [siteId, setSiteId] = useState<number | null>(null)
   const [editingSite, setEditingSite] = useState<PartySiteResponse | 'new' | null>(null)
   const [split, setSplit] = useState<TrancheDraft[] | null>(null)
-  const [acceptedQuoteId, setAcceptedQuoteId] = useState<number | null>(null)
+  const [editingSplit, setEditingSplit] = useState<TrancheDraft[] | null>(null)
+  const [acknowledgedDestination, setAcknowledgedDestination] = useState<string | null>(null)
   const [created, setCreated] = useState<PreorderResponse | null>(null)
 
   const addresses = sites.data ?? []
@@ -85,6 +86,7 @@ export default function PreorderBuilderPage() {
   const missingCoordinates = !!chosen && (!chosen.deliveryPinConfirmed || chosen.latitude == null || chosen.longitude == null)
   const area = useGet<DeliveryAreaResponse>(`${path}/delivery-area`, chosen ? { siteId: chosen.siteId } : undefined)
   const quotes = useGet<DeliveryQuoteResponse[]>('/api/preorders/delivery-quotes', { batchCode: code }, {
+    enabled: area.data?.requiresDeliveryQuote === true,
     refetchInterval: query => query.state.data?.some(q => q.status === 'Requested' || q.status === 'Offered') ? 10_000 : false,
   })
 
@@ -139,6 +141,7 @@ export default function PreorderBuilderPage() {
 
   const splitLines: SplitLine[] = lines.map((l) => ({ specCode: l.spec.specCode, specName: l.spec.specName, mode: l.mode, qty: l.qty }))
   const minDate = earliestDeliveryDate(b.expectedReceiptDate)
+  const editingSplitError = editingSplit ? splitProblem(splitLines, editingSplit, minDate) : null
   const splitErr = split ? splitProblem(splitLines, split, minDate) : null
   const effectiveLines = lines.map((line) => {
     if (!split || line.mode !== 'ByKg') return line
@@ -159,15 +162,20 @@ export default function PreorderBuilderPage() {
   const distanceKm = area.data?.distanceKm
   const overLimit = area.data?.exceedsDeliveryLimit || (distanceKm != null && distanceKm > MAX_DELIVERY_KM)
   const requiresQuote = !!area.data?.requiresDeliveryQuote
+  const feePerTranche = area.data?.feePerTranche
+  const trancheCount = split?.length ?? 1
+  const automaticFee = feePerTranche == null ? null : feePerTranche * trancheCount
+  const isLongDistance = requiresQuote || (feePerTranche != null && feePerTranche > 0)
   let distanceText = distanceKm == null ? '' : fmtKm(distanceKm)
   if (overLimit && distanceKm === MAX_DELIVERY_KM) distanceText = `hơn ${fmtKm(MAX_DELIVERY_KM)}`
-  if (!requiresQuote && distanceKm === QUOTE_FROM_KM) distanceText = `dưới ${fmtKm(QUOTE_FROM_KM)}`
+  if (!isLongDistance && distanceKm === QUOTE_FROM_KM) distanceText = `dưới ${fmtKm(QUOTE_FROM_KM)}`
   const needsPin = missingCoordinates || (area.isSuccess && distanceKm == null)
   const matchingQuote = requiresQuote && chosen
     ? (quotes.data ?? []).find((q) => q.tranches.every(t => t.dueDate && t.dueDate >= minDate) && sameDraft(q, chosen, reqLines, reqTranches))
     : undefined
   const offeredQuote = matchingQuote?.status === 'Offered' ? matchingQuote : undefined
-  const acceptTerms = offeredQuote != null && acceptedQuoteId === offeredQuote.quoteId
+  const destinationKey = chosen ? JSON.stringify([code, chosen.siteId, chosen.fullAddress, chosen.latitude, chosen.longitude]) : null
+  const riskAccepted = destinationKey != null && acknowledgedDestination === destinationKey
 
   const over = effectiveLines.find((l) => l.crabs > l.spec.remaining)
   const baseProblem = lines.length === 0 ? 'Nhập số lượng cho ít nhất một quy cách.'
@@ -181,8 +189,8 @@ export default function PreorderBuilderPage() {
                 : area.isPending ? 'Đang kiểm tra phạm vi giao hàng.'
                   : area.isError ? 'Chưa kiểm tra được phạm vi giao hàng. Vui lòng thử lại.' : null
   const problem = baseProblem
-    ?? (requiresQuote && !offeredQuote ? 'Trại cần báo phí giao xa trước khi bạn đặt cọc.'
-      : requiresQuote && !acceptTerms ? 'Vui lòng xác nhận lưu ý về tình trạng cua và phụ phí giao xa.' : null)
+    ?? (requiresQuote && !offeredQuote ? 'Tuyến này chưa có biểu phí. Hãy yêu cầu trại báo phí.'
+      : isLongDistance && !riskAccepted ? 'Vui lòng xác nhận rủi ro khi giao xa.' : null)
 
   const submit = () => {
     if (problem || !chosen) return
@@ -192,12 +200,13 @@ export default function PreorderBuilderPage() {
       deliverySiteId: chosen.siteId,
       lines: reqLines,
       tranches: reqTranches,
-      ...(requiresQuote ? {
-        deliveryQuoteId: offeredQuote?.quoteId ?? null,
-        acceptDeliveryTerms: acceptTerms,
-        acceptFreshnessRisk: acceptTerms,
+      ...(automaticFee != null ? { expectedDeliveryFeeTotal: automaticFee } : {}),
+      ...(offeredQuote ? { deliveryQuoteId: offeredQuote.quoteId } : {}),
+      ...(isLongDistance ? {
+        acceptDeliveryTerms: true,
+        acceptFreshnessRisk: riskAccepted,
       } : {}),
-    })
+    }, { onError: () => { void area.refetch() } })
   }
 
   const askQuote = () => {
@@ -215,7 +224,6 @@ export default function PreorderBuilderPage() {
   const setLine = (specCode: string, change: Partial<Draft>) => {
     setDraft((prev) => ({ ...prev, [specCode]: { ...(prev[specCode] ?? EMPTY), ...change } }))
     setSplit(null)
-    setAcceptedQuoteId(null)
   }
 
   const unavailable = preorderUnavailable(a)
@@ -279,58 +287,6 @@ export default function PreorderBuilderPage() {
             </div>
           </OpPanel>
 
-          <OpPanel title="Lịch và điều kiện giao">
-            <p className="rd-muted">Mỗi đơn giao tới một địa chỉ cho tất cả các đợt. Muốn nhận tại địa điểm khác, vui lòng tạo đơn riêng.</p>
-            {requiresQuote && area.data && (
-              <div id="dieu-kien-giao-xa" className="op-stack" tabIndex={-1} style={{ gap: 10 }}>
-                {!matchingQuote || matchingQuote.status === 'Declined' || matchingQuote.status === 'Expired' ? (
-                  <div className="op-stack" style={{ gap: 8 }}>
-                    {matchingQuote?.status === 'Declined' && (
-                      <OpNote tone="danger">Người nuôi đã từ chối yêu cầu trước đó: {matchingQuote.terms}</OpNote>
-                    )}
-                    {matchingQuote?.status === 'Expired' && (
-                      <OpNote>Báo phí trước đó đã hết hạn. Bạn có thể gửi yêu cầu mới.</OpNote>
-                    )}
-                    {requestQuote.isError && <OpNote tone="danger">{errorMessage(requestQuote.error)}</OpNote>}
-                    {chosen && quotes.data?.some(q => q.deliverySiteId === chosen.siteId && (q.deliveryAddress !== chosen.fullAddress ||
-                      q.latitude !== chosen.latitude || q.longitude !== chosen.longitude)) && (
-                      <p>Điểm nhận hiện tại khác báo phí trước. Hãy gửi yêu cầu cho địa chỉ đã xác nhận.</p>
-                    )}
-                    <div>
-                      <OpBtn variant="ghost" sm onClick={askQuote} disabled={!!baseProblem || requestQuote.isPending}>
-                        {requestQuote.isPending ? 'Đang gửi yêu cầu…' : 'Xin điều kiện & phụ phí giao xa'}
-                      </OpBtn>
-                    </div>
-                  </div>
-                ) : matchingQuote.status === 'Requested' ? (
-                  <OpNote tone="info">Đã gửi yêu cầu giao xa. Đang chờ người nuôi phản hồi điều kiện và phụ phí.</OpNote>
-                ) : offeredQuote && (
-                  <div className="op-subform op-stack" style={{ gap: 10 }}>
-                    <b>Điều kiện và phụ phí giao xa từ trại</b>
-                    <p>{offeredQuote.terms}</p>
-                    <OpDl items={[
-                      ...(offeredQuote.fees ?? []).map((f) => ({ label: `Phụ phí đợt ${f.seq}`, value: formatVnd(f.deliveryFee ?? 0) })),
-                      { label: 'Tổng phụ phí giao xa (trả khi nhận)', value: formatVnd(offeredQuote.totalDeliveryFee ?? 0), total: true },
-                    ]} />
-                    {offeredQuote.expiresAt && <small className="rd-muted">Báo phí có hiệu lực tới {formatDateTime(offeredQuote.expiresAt)}.</small>}
-                    <label className="op-inline" style={{ alignItems: 'flex-start', cursor: 'pointer' }}>
-                      <input type="checkbox" checked={acceptTerms} onChange={(e) => setAcceptedQuoteId(e.target.checked ? offeredQuote.quoteId : null)} />
-                      <span>Tôi đã hiểu cua có thể yếu đi khi vận chuyển xa và đồng ý với điều kiện giao cùng tổng phụ phí {formatVnd(offeredQuote.totalDeliveryFee ?? 0)}.</span>
-                    </label>
-                  </div>
-                )}
-              </div>
-            )}
-            {!split && lines.length > 0 && (
-              <div><OpBtn variant="ghost" sm onClick={() => setSplit(startSplit(splitLines, minDate))}>Chia nhiều đợt giao</OpBtn></div>
-            )}
-          </OpPanel>
-
-          {split && (
-            <OpPanel title="Đợt giao" action={<OpBtn variant="ghost" sm onClick={() => setSplit(null)}>Giao một đợt</OpBtn>}>
-              <TrancheEditor lines={splitLines} value={split} onChange={setSplit} minDate={minDate} />
-            </OpPanel>
-          )}
         </div>
 
         <OpAside className="customer-order-summary">
@@ -346,7 +302,7 @@ export default function PreorderBuilderPage() {
                   <Select sm id="checkout-delivery-site" aria-describedby={chosen ? 'checkout-site-address' : undefined}
                     value={chosen?.siteId ?? ''} onChange={e => {
                       setSiteId(Number(e.target.value))
-                      setAcceptedQuoteId(null)
+                      setAcknowledgedDestination(null)
                     }}>
                     {!chosen && <option value="">Chọn địa chỉ nhận hàng</option>}
                     {addresses.map(s => <option key={s.siteId} value={s.siteId}>
@@ -376,25 +332,95 @@ export default function PreorderBuilderPage() {
                 : distanceKm != null && <>
                   <p className="customer-delivery-distance">
                     <span>Cách trại <b>{distanceText}</b></span>
-                    {!requiresQuote && !overLimit &&
+                    {!isLongDistance && !overLimit &&
                       <span className="customer-delivery-ok"><CheckCircle2 size={14} aria-hidden="true" /> Giao tiêu chuẩn</span>}
                   </p>
                   {overLimit ? <OpNote tone="danger">
                     <strong>Vượt giới hạn giao {MAX_DELIVERY_KM} km</strong>
-                    <p>Chọn điểm nhận gần hơn để đặt hàng hoặc xin báo phí.</p>
-                  </OpNote> : requiresQuote && <OpNote tone="danger">
+                    <p>Chọn điểm nhận trong giới hạn để đặt hàng.</p>
+                  </OpNote> : isLongDistance && <OpNote tone="danger">
                     <strong>Giao xa có phụ phí</strong>
-                    <p>Cua có thể yếu đi khi vận chuyển xa. Bạn cần xác nhận điều kiện giao và phụ phí trước khi đặt cọc.</p>
-                    <a href="#dieu-kien-giao-xa">Xem điều kiện và phụ phí giao xa</a>
+                    <p>Cua có thể yếu đi khi vận chuyển xa.</p>
+                    <button type="button" role="switch" aria-label="Tôi hiểu rủi ro khi giao xa"
+                      aria-checked={riskAccepted} className="customer-risk-switch"
+                      onClick={() => setAcknowledgedDestination(riskAccepted ? null : destinationKey)}>
+                      <span className="customer-risk-switch__track" aria-hidden="true" />
+                      {riskAccepted ? 'Đã xác nhận rủi ro' : 'Tôi hiểu rủi ro khi giao xa'}
+                    </button>
                   </OpNote>}
                 </>}
             </div>}
           </div>
+          <section className="customer-delivery-schedule" aria-labelledby="checkout-schedule-title">
+            <h2 id="checkout-schedule-title">Lịch và điều kiện giao</h2>
+            <p className="rd-muted">{split ? `${split.length} đợt cùng giao tới địa chỉ đã chọn.` : 'Giao một đợt tới địa chỉ đã chọn.'}</p>
+            {lines.length > 0 && (
+              <div className="op-inline">
+                <OpBtn variant="ghost" sm onClick={() => setEditingSplit(split ?? startSplit(splitLines, minDate))}>
+                  {split ? 'Sửa lịch giao' : 'Chia nhiều đợt giao'}
+                </OpBtn>
+                {split && <OpBtn variant="ghost" sm onClick={() => setSplit(null)}>Giao một đợt</OpBtn>}
+              </div>
+            )}
+            {!!area.data?.feeBands?.length && (
+              <details className="customer-shipping-tariff">
+                <summary>Bảng phụ phí giao hàng</summary>
+                <table>
+                  <thead><tr><th>Khoảng cách từ trại</th><th>Phí mỗi đợt</th></tr></thead>
+                  <tbody>{area.data.feeBands.map(band => (
+                    <tr key={band.fromKm}>
+                      <td>{band.fromKm === 0 ? `Dưới ${band.toKm} km` : `${band.fromKm} đến ${band.toKm === MAX_DELIVERY_KM ? '' : 'dưới '}${band.toKm} km`}</td>
+                      <td>{formatVnd(band.feePerTranche)}</td>
+                    </tr>
+                  ))}</tbody>
+                </table>
+                <small>Trên {MAX_DELIVERY_KM} km, trại không nhận giao.</small>
+              </details>
+            )}
+            {requiresQuote && area.data && (
+              <div className="op-stack" style={{ gap: 10 }}>
+                {!matchingQuote || matchingQuote.status === 'Declined' || matchingQuote.status === 'Expired' ? (
+                  <div className="op-stack" style={{ gap: 8 }}>
+                    {matchingQuote?.status === 'Declined' && (
+                      <OpNote tone="danger">Người nuôi đã từ chối yêu cầu trước đó: {matchingQuote.terms}</OpNote>
+                    )}
+                    {matchingQuote?.status === 'Expired' && (
+                      <OpNote>Báo phí trước đó đã hết hạn. Bạn có thể gửi yêu cầu mới.</OpNote>
+                    )}
+                    {requestQuote.isError && <OpNote tone="danger">{errorMessage(requestQuote.error)}</OpNote>}
+                    {chosen && quotes.data?.some(q => q.deliverySiteId === chosen.siteId && (q.deliveryAddress !== chosen.fullAddress ||
+                      q.latitude !== chosen.latitude || q.longitude !== chosen.longitude)) && (
+                      <p>Điểm nhận hiện tại khác báo phí trước. Hãy gửi yêu cầu cho địa chỉ đã xác nhận.</p>
+                    )}
+                    <div>
+                      <OpBtn variant="ghost" sm onClick={askQuote} disabled={!!baseProblem || requestQuote.isPending}>
+                        {requestQuote.isPending ? 'Đang gửi yêu cầu…' : 'Yêu cầu báo phí'}
+                      </OpBtn>
+                    </div>
+                  </div>
+                ) : matchingQuote.status === 'Requested' ? (
+                  <OpNote tone="info">Đã gửi yêu cầu giao xa. Đang chờ người nuôi phản hồi điều kiện và phụ phí.</OpNote>
+                ) : offeredQuote && (
+                  <div className="op-subform op-stack" style={{ gap: 10 }}>
+                    <b>Điều kiện và phụ phí giao xa từ trại</b>
+                    <p>{offeredQuote.terms}</p>
+                    <OpDl items={[
+                      ...(offeredQuote.fees ?? []).map((f) => ({ label: `Phụ phí đợt ${f.seq}`, value: formatVnd(f.deliveryFee ?? 0) })),
+                      { label: 'Tổng phụ phí giao xa (trả khi nhận)', value: formatVnd(offeredQuote.totalDeliveryFee ?? 0), total: true },
+                    ]} />
+                    {offeredQuote.expiresAt && <small className="rd-muted">Báo phí có hiệu lực tới {formatDateTime(offeredQuote.expiresAt)}.</small>}
+                  </div>
+                )}
+              </div>
+            )}
+          </section>
           <OpDl items={[
             { label: 'Số lượng', value: `${totalCrabs} con · ${fmtKg(totalKg)}` },
             { label: 'Giá trị ước tính', value: formatVnd(totalValue) },
-            ...(chosen && area.isSuccess && distanceKm != null && !needsPin && !requiresQuote && !overLimit
+            ...(chosen && area.isSuccess && distanceKm != null && !needsPin && !isLongDistance && !overLimit
               ? [{ label: 'Phụ phí giao xa', value: formatVnd(0) }] : []),
+            ...(isLongDistance && automaticFee != null
+              ? [{ label: `Phụ phí giao xa · ${trancheCount} đợt × ${formatVnd(feePerTranche!)} (trả khi nhận)`, value: formatVnd(automaticFee) }] : []),
             ...(offeredQuote ? [{ label: 'Phụ phí giao xa (trả khi nhận)', value: formatVnd(offeredQuote.totalDeliveryFee ?? 0) }] : []),
             { label: `Tiền cọc ${a.depositRatePct}%`, value: formatVnd(deposit), total: true },
           ]} />
@@ -406,15 +432,25 @@ export default function PreorderBuilderPage() {
               {options('customerType').map((option) => <option key={option.value} value={option.value}>{option.label}</option>)}
             </Select>
           </Field>
-          <OpBtn full onClick={submit} disabled={!!problem || create.isPending}><ShoppingBag size={17} /> {create.isPending ? 'Đang gửi…' : 'Đặt trước'}</OpBtn>
+          <OpBtn full onClick={submit} disabled={!!problem || create.isPending}><ShoppingBag size={17} /> {create.isPending ? 'Đang gửi…' : (offeredQuote || (isLongDistance && automaticFee != null)) ? 'Đồng ý điều kiện, phụ phí và đặt trước' : 'Đặt trước'}</OpBtn>
           {!overLimit && <small className="rd-muted">Đơn được giữ {a.holdMinutes} phút để bạn chuyển cọc.</small>}
         </OpAside>
       </div>
 
+      {editingSplit && (
+        <OpModal title="Chia đợt giao" onClose={() => setEditingSplit(null)} wide>
+          <TrancheEditor lines={splitLines} value={editingSplit} onChange={setEditingSplit} minDate={minDate} />
+          {editingSplitError && <p className="op-danger" role="status">{editingSplitError}</p>}
+          <div className="op-modal__foot">
+            <OpBtn variant="ghost" onClick={() => setEditingSplit(null)}>Huỷ</OpBtn>
+            <OpBtn disabled={!!editingSplitError} onClick={() => { setSplit(editingSplit); setEditingSplit(null) }}>Lưu lịch giao</OpBtn>
+          </div>
+        </OpModal>
+      )}
       {editingSite && (
         <OpModal title={editingSite === 'new' ? 'Thêm địa điểm nhận hàng' : `Sửa ${editingSite.name}`} onClose={() => setEditingSite(null)} wide>
           <SiteForm site={editingSite === 'new' ? undefined : editingSite} onCancel={() => setEditingSite(null)}
-            onDone={(site) => { setSiteId(site.siteId); setEditingSite(null) }} />
+            onDone={(site) => { setSiteId(site.siteId); setAcknowledgedDestination(null); setEditingSite(null) }} />
         </OpModal>
       )}
     </>

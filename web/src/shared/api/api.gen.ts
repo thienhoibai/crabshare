@@ -723,7 +723,15 @@ export interface DeliveryAreaResponse {
   dispatchAddress: string
   dispatchLatitude: number
   dispatchLongitude: number
+  feePerTranche: number | null
+  feeBands: DeliveryFeeBand[]
   outsideRadius?: boolean
+}
+
+export interface DeliveryFeeBand {
+  fromKm: number
+  toKm: number
+  feePerTranche: number
 }
 
 export interface DeliveryQuoteDecisionRequest {
@@ -1901,6 +1909,7 @@ export interface PreorderRequest {
   lines: PreorderLineRequest[]
   tranches?: TrancheRequest[] | null
   deliveryQuoteId?: number | null
+  expectedDeliveryFeeTotal?: number | null
   acceptDeliveryTerms?: boolean
   acceptFreshnessRisk?: boolean
 }

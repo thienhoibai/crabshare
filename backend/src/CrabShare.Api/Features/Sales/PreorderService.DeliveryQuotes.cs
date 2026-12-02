@@ -43,7 +43,7 @@ public sealed partial class PreorderService
             var area = await DeliveryAreaAsync(batch, site, ct);
             ValidateDeliveryDestination(area);
             if (!area.RequiresDeliveryQuote)
-                throw new BusinessRuleException("preorder.quote_not_needed", "Điểm nhận thuộc vùng giao tiêu chuẩn, không phát sinh phụ phí giao xa.");
+                throw new BusinessRuleException("preorder.quote_not_needed", area.FeePerTranche > 0 ? "Điểm nhận đã có biểu phí tự động. Bạn có thể đặt trước trực tiếp." : "Điểm nhận thuộc vùng giao tiêu chuẩn, không phát sinh phụ phí giao xa.");
 
             var offers = await db.Offers.Include(o => o.Spec).Where(o => o.BatchId == batch.BatchId).ToListAsync(ct);
             var lines = BuildLines(batch, offers, request.Lines, now);
@@ -133,7 +133,7 @@ public sealed partial class PreorderService
                 ValidateDeliveryDestination(area);
                 if (quote.DistanceKm > DeliveryRange.MaxKm)
                     throw OverDeliveryLimit();
-                if (!area.RequiresDeliveryQuote)
+                if (!area.OutsideRadius)
                     throw new BusinessRuleException("preorder.quote_not_needed", "Điểm nhận hiện thuộc vùng giao tiêu chuẩn.");
                 var tranches = ReadQuoteOrder(quote).Tranches!;
                 if (tranches.Any(t => t.DueDate < DeliveryToday(now)))
@@ -236,7 +236,10 @@ public sealed partial class PreorderService
             : null;
         decimal? displayKm = distance is { } km ? decimal.Round(km, 1) : null;
         var exceedsLimit = distance > DeliveryRange.MaxKm;
-        return new(displayKm, DeliveryRange.MaxKm, distance.HasValue, DeliveryRange.RequiresQuote(distance), exceedsLimit,
-            dispatch.Name, dispatch.FullAddress, dispatch.Latitude.Value, dispatch.Longitude.Value);
+        var tariff = tariffOptions.Value;
+        var fee = tariff.FeeFor(distance);
+        return new(displayKm, DeliveryRange.MaxKm, distance.HasValue, DeliveryRange.RequiresQuote(distance) && fee is null, exceedsLimit,
+            dispatch.Name, dispatch.FullAddress, dispatch.Latitude.Value, dispatch.Longitude.Value,
+            fee, tariff.Enabled ? tariff.Bands() : []);
     }
 }
