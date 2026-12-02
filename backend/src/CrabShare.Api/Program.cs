@@ -69,6 +69,11 @@ if (app.Environment.IsDevelopment())
 if (builder.Configuration.GetValue<bool>("Seed:DemoTopUp"))
     _ = Task.Run(() => DevDataSeeder.SeedAsync(app.Services, topUp: true));
 
+// Thêm các trại mẫu ở Cà Mau và miền Bắc (mỗi trại một lô đang nuôi) lên một môi trường đã có dữ liệu demo: đặt Seed__DemoFarms=true,
+// khởi động lại, đợi log báo xong rồi gỡ cấu hình. Trại đã có thì bỏ qua nên chạy lại không thêm gì (docs/deploy.md).
+if (builder.Configuration.GetValue<bool>("Seed:DemoFarms"))
+    _ = Task.Run(() => DemoFarmsSeeder.SeedAsync(app.Services));
+
 app.MapControllers();
 
 app.Run();

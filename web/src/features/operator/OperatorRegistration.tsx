@@ -3,7 +3,7 @@
    Trang chỉ trả nội dung vì còn được dùng cho tài khoản đã đăng nhập nhưng chưa thuộc hộ nuôi nào. */
 import { useEffect, useState, type FormEvent } from 'react'
 import { useMutation, useQueryClient } from '@tanstack/react-query'
-import { Send } from 'lucide-react'
+import { Check, Send } from 'lucide-react'
 import type { OperatorProfileRequest, OperatorResponse, PartyResponse, UpdatePartyRequest } from '../../shared/api/api.gen'
 import { useAuthStore } from '../../shared/auth/authStore'
 import {
@@ -12,7 +12,7 @@ import {
 } from '../../shared/ui/console'
 import { refreshSession } from '../auth/authApi'
 import {
-  composeVnAddress, findVnProvince, parseVnAddress, useVnProvinces, VnAddressPicker, type VnAddressValue,
+  composeVnAddress, findVnProvince, parseVnAddress, useVnProvinces, vnWardLabel, VnAddressPicker, type VnAddressValue,
 } from '../../shared/party/VnAddressPicker'
 import { PartyDocuments } from '../../shared/party/PartyDocuments'
 import PrimaryFarmLocation from './PrimaryFarmLocation'
@@ -33,16 +33,16 @@ const FIELD_IDS = {
   farmPhoto: 'op-reg-farm-photo',
 } as const
 
-const PARTY_TYPE_CHOICES: Array<{ value: 'Individual' | 'Household' | 'Company'; label: string }> = [
-  { value: 'Individual', label: 'Cá nhân' },
-  { value: 'Household', label: 'Hộ kinh doanh' },
-  { value: 'Company', label: 'Doanh nghiệp / HTX' },
+const PARTY_TYPE_CHOICES: Array<{ value: 'Individual' | 'Household' | 'Company'; label: string; description: string }> = [
+  { value: 'Individual', label: 'Cá nhân', description: 'Dùng CCCD, không cần số đăng ký kinh doanh.' },
+  { value: 'Household', label: 'Hộ kinh doanh', description: 'Dùng CCCD của chủ hộ và số đăng ký kinh doanh.' },
+  { value: 'Company', label: 'Doanh nghiệp / HTX', description: 'Dùng mã số thuế và số đăng ký kinh doanh.' },
 ]
 
 function PreparationGuide() {
   return (
-    <div className="op-prep" aria-label="Bạn cần chuẩn bị">
-      <p className="op-prep__title">Bạn cần chuẩn bị</p>
+    <details className="op-prep">
+      <summary className="op-prep__title">Bạn cần chuẩn bị</summary>
       <ul className="op-prep__grid">
         <li className="op-prep__item">
           <b>CCCD / Mã số thuế</b>
@@ -61,7 +61,7 @@ function PreparationGuide() {
           <span>Quản trị viên xét duyệt hồ sơ trong vòng 1–2 ngày làm việc.</span>
         </li>
       </ul>
-    </div>
+    </details>
   )
 }
 
@@ -160,7 +160,7 @@ function ApplicationForm({ app, party }: { app: OperatorResponse | null; party: 
       if (!matchedProvince) {
         next.province = 'Vui lòng chọn Tỉnh / Thành phố.'
       } else if (!matchedProvince.wards.includes(address.wardName)) {
-        next.ward = 'Vui lòng chọn Phường / Xã / Đặc khu.'
+        next.ward = `Vui lòng chọn ${vnWardLabel(matchedProvince)}.`
       }
       if (!address.streetLine.trim()) {
         next.street = 'Vui lòng nhập địa chỉ cơ sở nuôi chính.'
@@ -235,18 +235,22 @@ function ApplicationForm({ app, party }: { app: OperatorResponse | null; party: 
                     name="operator-party-type"
                     value={choice.value}
                     checked={selected}
+                    aria-labelledby={`op-reg-type-${choice.value}-label`}
                     disabled={disabled}
                     onChange={() => {
                       setPartyType(choice.value)
                       setErrors((prev) => ({ ...prev, taxCode: undefined, businessRegNo: undefined, legalName: undefined }))
                     }}
                   />
-                  <span>{choice.label}</span>
+                  <span id={`op-reg-type-${choice.value}-label`}>
+                    {selected && <Check size={16} aria-hidden="true" />}
+                    {choice.label}
+                  </span>
                 </label>
               )
             })}
           </div>
-          <span className="op-field__hint">Cá nhân không cần số đăng ký kinh doanh.</span>
+          <span className="op-field__hint">{PARTY_TYPE_CHOICES.find((choice) => choice.value === partyType)?.description}</span>
         </div>
 
         <div className="op-form__row">
@@ -255,10 +259,14 @@ function ApplicationForm({ app, party }: { app: OperatorResponse | null; party: 
             required
             htmlFor={FIELD_IDS.legalName}
             error={errors.legalName}
+            hint={individual && canEdit ? 'Nhập đúng như trên CCCD.' : undefined}
+            descriptionId="op-reg-legal-name-description"
           >
             <Input
               id={FIELD_IDS.legalName}
               value={f.legalName}
+              placeholder={individual ? 'Nguyễn Văn A' : undefined}
+              aria-describedby={errors.legalName || (individual && canEdit) ? 'op-reg-legal-name-description' : undefined}
               maxLength={200}
               disabled={!canEdit}
               onChange={(e) => {
@@ -285,6 +293,7 @@ function ApplicationForm({ app, party }: { app: OperatorResponse | null; party: 
             <Input
               id={FIELD_IDS.taxCode}
               value={f.taxCode}
+              placeholder={company ? undefined : 'Ví dụ 012345678901'}
               maxLength={company ? 10 : 12}
               inputMode="numeric"
               disabled={!canEdit}
@@ -337,6 +346,7 @@ function ApplicationForm({ app, party }: { app: OperatorResponse | null; party: 
             }}
             provinces={provinces}
             streetLabel="Địa chỉ cơ sở nuôi chính (Cơ sở 1)"
+            streetHint="Chỉ nhập số nhà và tên đường, hoặc tên ấp, khóm nếu cơ sở không có số nhà và tên đường."
             streetPlaceholder="Ví dụ: Số 12 đường Hùng Vương hoặc Ấp Kinh Tắc"
             errors={{ province: errors.province, ward: errors.ward, street: errors.street }}
             ids={{ province: FIELD_IDS.province, ward: FIELD_IDS.ward, street: FIELD_IDS.street }}
@@ -459,11 +469,11 @@ export default function OperatorRegistration() {
 
   return (
     <div className="op-reg">
-      <OpHeading eyebrow="Hồ sơ" title="Hồ sơ hộ nuôi" />
+      <OpHeading title="Hồ sơ hộ nuôi" />
 
       <OpPanel
         title="Hồ sơ xét duyệt"
-        action={app ? <StatusBadge kind="operator" value={app.status} /> : none ? <OpBadge>Chưa có hồ sơ</OpBadge> : undefined}
+        action={app ? <StatusBadge kind="operator" value={app.status} /> : none ? <OpBadge tone="info">Chưa tạo</OpBadge> : undefined}
       >
         {application.isPending ? <OpLoading /> : application.isError && !none ? <OpError error={application.error} onRetry={() => void application.refetch()} /> : (
           <>

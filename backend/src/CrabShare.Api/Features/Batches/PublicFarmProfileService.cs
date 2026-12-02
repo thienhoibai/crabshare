@@ -8,6 +8,8 @@ namespace CrabShare.Api.Features.Batches;
 public sealed class PublicFarmPublication
 {
     public long OperatorId { get; set; }
+    /// <summary>Mã số thuế của hộ nuôi, dùng thay OperatorId khi mã hộ nuôi khác nhau giữa các môi trường (ví dụ trại mẫu). Chỉ xét khi OperatorId để trống.</summary>
+    public string? TaxCode { get; set; }
     public string PublicName { get; set; } = "";
     public string? Commune { get; set; }
     public string? District { get; set; }
@@ -46,10 +48,15 @@ public sealed class PublicFarmProfileService(AppDbContext db, IOptions<PublicFar
     private static readonly string[] AtFarm = ["Received", "Holding", "Graded", "Allocated"];
     private readonly Dictionary<long, PublicFarmProfile?> cache = [];
 
-    public static PublicFarmPublication? PublicationFor(PublicFarmProfileOptions options, long operatorId)
+    /// <summary>Khai báo công khai của một hộ nuôi: khớp theo OperatorId, hoặc theo mã số thuế khi khai báo không ghi OperatorId. Phải khớp đúng một dòng.</summary>
+    public static PublicFarmPublication? PublicationFor(PublicFarmProfileOptions options, long operatorId, string? taxCode = null)
     {
-        var matches = options.Profiles.Where(p => p.OperatorId == operatorId).ToArray();
-        if (operatorId <= 0 || matches.Length != 1) return null;
+        if (operatorId <= 0) return null;
+        var tax = string.IsNullOrWhiteSpace(taxCode) ? null : taxCode.Trim();
+        var matches = options.Profiles.Where(p => p.OperatorId > 0
+            ? p.OperatorId == operatorId
+            : tax is not null && string.Equals(p.TaxCode?.Trim(), tax, StringComparison.Ordinal)).ToArray();
+        if (matches.Length != 1) return null;
         var p = matches[0];
         return !string.IsNullOrWhiteSpace(p.PublicName) ? p : null;
     }
@@ -57,9 +64,12 @@ public sealed class PublicFarmProfileService(AppDbContext db, IOptions<PublicFar
     public async Task<PublicFarmProfile?> GetAsync(long operatorId, CancellationToken ct)
     {
         if (cache.TryGetValue(operatorId, out var cached)) return cached;
-        var publication = PublicationFor(options.Value, operatorId);
-        if (publication is null || !await db.Operators.AsNoTracking().AnyAsync(o => o.OperatorId == operatorId && o.Status == "Approved", ct))
-            return cache[operatorId] = null;
+        // Chưa khai báo trại nào thì không truy vấn gì.
+        if (options.Value.Profiles.Count == 0) return cache[operatorId] = null;
+        var taxCode = await db.Operators.AsNoTracking().Where(o => o.OperatorId == operatorId && o.Status == "Approved")
+            .Select(o => o.TaxCode).SingleOrDefaultAsync(ct);
+        var publication = taxCode is null ? null : PublicationFor(options.Value, operatorId, taxCode);
+        if (publication is null) return cache[operatorId] = null;
 
         var batches = db.Batches.AsNoTracking().Where(b => b.OperatorId == operatorId && b.BatchMode == "P" &&
             b.ApprovedAt != null && Published.Contains(b.Status));
