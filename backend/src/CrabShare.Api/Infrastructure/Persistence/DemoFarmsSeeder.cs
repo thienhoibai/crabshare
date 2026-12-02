@@ -31,6 +31,8 @@ public static class DemoFarmsSeeder
 
     /// <summary>Trại mẫu có sẵn từ DevDataSeeder (HTX Nuôi cua Năm Căn): chỉ dùng để khai báo công khai, không tạo lại.</summary>
     public const string SampleFarmTaxCode = "2001234567";
+    /// <summary>Chủ trại mẫu có sẵn (tài khoản operator@crabshare.local của DevDataSeeder).</summary>
+    public const string SampleFarmOwnerName = "Trần Văn Nuôi";
 
     public static readonly IReadOnlyList<DemoFarm> Farms =
     [
@@ -94,7 +96,7 @@ public static class DemoFarmsSeeder
     {
         var settings = new List<KeyValuePair<string, string>>();
         var index = firstIndex;
-        void Add(string taxCode, string name, string commune, string province, decimal latitude, decimal longitude)
+        void Add(string taxCode, string name, string commune, string province, decimal latitude, decimal longitude, string ownerName)
         {
             var prefix = $"{Features.Batches.PublicFarmProfileOptions.Section}:Profiles:{index++}:";
             void Set(string key, string value) => settings.Add(new(prefix + key, value));
@@ -106,11 +108,25 @@ public static class DemoFarmsSeeder
             Set("Longitude", longitude.ToString(System.Globalization.CultureInfo.InvariantCulture));
             Set("PublishProduction", "true");
             Set("PublishRatings", "true");
+            Set("OwnerName", ownerName);
+            Set("OwnerPhotoUrl", OwnerPhotoUrl(commune));
         }
 
-        Add(SampleFarmTaxCode, "Trại cua hộp Năm Căn", "Năm Căn", "Cà Mau", Br15DemoSeeder.FarmLatitude, Br15DemoSeeder.FarmLongitude);
-        foreach (var f in Farms) Add(f.TaxCode, f.PublicName, f.Commune, f.Province, f.Latitude, f.Longitude);
+        Add(SampleFarmTaxCode, "Trại cua hộp Năm Căn", "Năm Căn", "Cà Mau", Br15DemoSeeder.FarmLatitude, Br15DemoSeeder.FarmLongitude, SampleFarmOwnerName);
+        foreach (var f in Farms) Add(f.TaxCode, f.PublicName, f.Commune, f.Province, f.Latitude, f.Longitude, f.OwnerName);
         return settings;
+    }
+
+    /// <summary>
+    /// Ảnh minh hoạ của chủ trại mẫu (ảnh Pexels, không phải ảnh thật của chủ trại): tệp trong web/public/landing/chu-trai,
+    /// tên tệp là tên xã viết không dấu, ví dụ "Đất Mũi" thành "/landing/chu-trai/dat-mui.jpg".
+    /// </summary>
+    public static string OwnerPhotoUrl(string commune)
+    {
+        var plain = commune.Normalize(System.Text.NormalizationForm.FormD)
+            .Where(c => System.Globalization.CharUnicodeInfo.GetUnicodeCategory(c) != System.Globalization.UnicodeCategory.NonSpacingMark);
+        var slug = new string(plain.ToArray()).ToLowerInvariant().Replace('đ', 'd').Replace(' ', '-');
+        return $"/landing/chu-trai/{slug}.jpg";
     }
 
     public static async Task SeedAsync(IServiceProvider services, CancellationToken ct = default)

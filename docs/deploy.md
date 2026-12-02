@@ -100,9 +100,13 @@ PublicFarmProfiles__Profiles__0__Latitude=8.7601
 PublicFarmProfiles__Profiles__0__Longitude=105.0503
 PublicFarmProfiles__Profiles__0__PublishProduction=true
 PublicFarmProfiles__Profiles__0__PublishRatings=true
+PublicFarmProfiles__Profiles__0__OwnerName=Trần Văn Nuôi
+PublicFarmProfiles__Profiles__0__OwnerPhotoUrl=/landing/chu-trai/nam-can.jpg
 ```
 
 Danh sách đầy đủ cho trại mẫu có sẵn và 9 trại trên lấy từ `DemoFarmsSeeder.PublicProfileSettings()`. Khi các trại nằm ở những vùng cách xa nhau (ví dụ Cà Mau và Quảng Ninh), bản đồ có nút chọn vùng và mở sẵn ở vùng nhiều trại nhất; người xem kéo bản đồ hoặc bấm nút phóng to, thu nhỏ để xem nơi khác. Trại thật chỉ khai báo khi chủ trại đồng ý công khai tên và vị trí; `OwnerName`, `OwnerPhotoUrl` chỉ điền khi chủ trại đồng ý.
+
+Mười trại mẫu công bố tên chủ trại mẫu kèm ảnh minh hoạ trong `web/public/landing/chu-trai/` (tên tệp là tên xã viết không dấu, xem `DemoFarmsSeeder.OwnerPhotoUrl`). Đây là ảnh chân dung miễn phí bản quyền lấy từ Pexels, không phải ảnh thật của chủ trại; khi ảnh nằm trong thư mục này, trang chủ tự ghi "Ảnh chủ trại là ảnh minh hoạ". Phải đưa ảnh lên web trước rồi mới đặt `OwnerPhotoUrl` trên máy chủ. Nguồn từng ảnh ghi ở `web/README.md`.
 
 ### Thu tiền qua VNPay sandbox
 
