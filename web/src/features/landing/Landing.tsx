@@ -1,7 +1,7 @@
 import { useEffect, useRef, useState, type FormEvent, type ReactNode } from 'react'
 import { useNavigate } from 'react-router'
 import { ArrowRight, BookOpen, ChevronDown, HandCoins, Search, Sprout, Store } from 'lucide-react'
-import { homePathFor, useAuthStore } from '../../shared/auth/authStore'
+import PublicHeader from '../../shared/layout/PublicHeader'
 import { LandingBatchSections, useLandingBatches } from './LandingBatches'
 import { HeroSection, TechnologySection } from './LandingMedia'
 import { TwinSection } from './LandingTwin'
@@ -20,68 +20,10 @@ const roles: { key: RoleKey; icon: ReactNode; name: string; description: string;
 ]
 
 function Logo() {
-  return <a className="ld-logo" href="#top" aria-label="CrabShare, về đầu trang">
-    <span className="ld-logo__mark" aria-hidden="true"><Sprout /></span>crabshare<span className="ld-logo__dot" aria-hidden="true">.</span>
+  return <a className="pub-logo" href="#top" aria-label="CrabShare, về đầu trang">
+    <img className="pub-logo__img" src="/crabshare-mark.png" width={36} height={30} alt="" />
+    <span>CrabShare</span>
   </a>
-}
-
-/** Mục nào đang hiện trên màn hình, để tô đậm đúng liên kết ở thanh trên. */
-function useActiveSection(ids: string[]) {
-  const [active, setActive] = useState<string | null>(null)
-  const key = ids.join('|')
-  useEffect(() => {
-    const ids = key.split('|')
-    let frame = 0
-    // Mục chứa đường ngang ở 40% chiều cao màn hình là mục đang xem; ở ảnh đầu trang thì không tô mục nào.
-    const update = () => {
-      frame = 0
-      const line = window.innerHeight * 0.4
-      const current = ids.find((id) => {
-        const box = document.getElementById(id)?.getBoundingClientRect()
-        return !!box && box.top <= line && box.bottom > line
-      })
-      setActive(current ?? null)
-    }
-    const schedule = () => { if (!frame) frame = window.requestAnimationFrame(update) }
-    update()
-    window.addEventListener('scroll', schedule, { passive: true })
-    window.addEventListener('resize', schedule)
-    return () => {
-      window.removeEventListener('scroll', schedule)
-      window.removeEventListener('resize', schedule)
-      if (frame) window.cancelAnimationFrame(frame)
-    }
-  }, [key])
-  return active
-}
-
-function Header({ links }: { links: { id: string; label: string }[] }) {
-  const user = useAuthStore((state) => state.user)
-  const active = useActiveSection(links.map((link) => link.id))
-  const [scrolled, setScrolled] = useState(false)
-  useEffect(() => {
-    const update = () => setScrolled(window.scrollY > 12)
-    update()
-    window.addEventListener('scroll', update, { passive: true })
-    return () => window.removeEventListener('scroll', update)
-  }, [])
-  return (
-    <header className={scrolled ? 'ld-nav is-scrolled' : 'ld-nav'}>
-      <div className="ld-nav__in">
-        <Logo />
-        <nav className="ld-nav__links" aria-label="Điều hướng chính">
-          {links.map((link) => <a key={link.id} href={`#${link.id}`} aria-current={active === link.id ? 'true' : undefined}>{link.label}</a>)}
-          <a href="/lo">Lô nuôi</a>
-        </nav>
-        <div className="ld-nav__acts">
-          {user ? <a className="ld-btn ld-btn--solid" href={homePathFor(user)}>Vào trang của tôi</a> : <>
-            <a className="ld-nav__login" href="/dang-nhap">Đăng nhập</a>
-            <a className="ld-btn ld-btn--solid" href="/dang-ky">Đăng ký</a>
-          </>}
-        </div>
-      </div>
-    </header>
-  )
 }
 
 /** Hai nút cẩm nang. Bấm mở vài câu hỏi; sau này trợ lý AI dạy nuôi cua và giải đáp góp vốn, hợp đồng sẽ gắn vào đây. */
@@ -218,18 +160,10 @@ export default function Landing() {
     }
   }, [data.loading, data.farms.length, data.production.length, data.wholesale.length])
 
-  // Chỉ đưa lên thanh trên những mục đang có trên trang; mục cần dữ liệu thì ẩn khi chưa có dữ liệu.
-  const links = [
-    { id: 'gop-von', label: 'Góp vốn' },
-    ...(data.farms.length ? [{ id: 'trai-nuoi', label: 'Hộ nuôi' }] : []),
-    ...(data.wholesale.length ? [{ id: 'gia-si', label: 'Chào giá' }] : []),
-    ...(SHOW_TWIN ? [{ id: 'cong-nghe', label: 'Công nghệ' }] : []),
-    { id: 'hoi-dap', label: 'Cẩm nang' },
-  ]
   return (
     <div className="ld">
       <a className="ld-skip" href="#noi-dung">Đến nội dung chính</a>
-      <Header links={links} />
+      <PublicHeader variant="overlay" />
       <main id="noi-dung">
         <HeroSection />
         <LandingBatchSections data={data} />

@@ -65,6 +65,7 @@ export default function GoogleSignInButton({
   useEffect(() => {
     if (!clientId) return
     let cancelled = false
+    let observer: ResizeObserver | undefined
     const forward = (token: string) => handlerRef.current(token)
     activeCredentialHandler = forward
 
@@ -80,17 +81,27 @@ export default function GoogleSignInButton({
           })
           initializedClientId = clientId
         }
-        hostRef.current.replaceChildren()
-        api.renderButton(hostRef.current, {
-          type: 'standard',
-          theme: 'outline',
-          size: 'large',
-          text: mode === 'register' ? 'signup_with' : 'continue_with',
-          shape: 'rectangular',
-          logo_alignment: 'left',
-          locale: 'vi',
-          width: Math.min(400, Math.max(200, Math.floor(hostRef.current.clientWidth || 320))),
-        })
+        const host = hostRef.current
+        let renderedWidth = 0
+        const render = () => {
+          const width = Math.min(400, Math.floor(host.getBoundingClientRect().width))
+          if (!width || renderedWidth === width) return
+          renderedWidth = width
+          host.replaceChildren()
+          api.renderButton(host, {
+            type: 'standard',
+            theme: 'outline',
+            size: 'large',
+            text: mode === 'register' ? 'signup_with' : 'continue_with',
+            shape: 'rectangular',
+            logo_alignment: 'left',
+            locale: 'vi',
+            width,
+          })
+        }
+        render()
+        observer = new ResizeObserver(render)
+        observer.observe(host)
       })
       .catch(() => {
         if (!cancelled) setFailed(true)
@@ -98,6 +109,7 @@ export default function GoogleSignInButton({
 
     return () => {
       cancelled = true
+      observer?.disconnect()
       if (activeCredentialHandler === forward) activeCredentialHandler = null
     }
   }, [clientId, mode])
@@ -107,7 +119,7 @@ export default function GoogleSignInButton({
   return (
     <div className="auth-social">
       <div className="auth-divider" aria-hidden="true">hoặc</div>
-      <div className="auth-google" ref={hostRef} aria-busy={disabled || undefined} data-disabled={disabled || undefined} />
+      <div className="auth-google" ref={hostRef} inert={disabled} aria-busy={disabled || undefined} data-disabled={disabled || undefined} />
     </div>
   )
 }

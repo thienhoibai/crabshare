@@ -223,7 +223,7 @@ for (const portal of PORTALS) {
     noData(api)
     api.post('/api/auth/login', session(portal.role))
     await page.goto('/dang-nhap')
-    await expect(page.getByRole('heading', { name: 'Đăng nhập', level: 1 })).toBeVisible()
+    await expect(page.getByRole('heading', { name: 'Chào mừng trở lại', level: 1 })).toBeVisible()
     await page.getByLabel('Email').fill(`${portal.role.toLowerCase()}@test.local`)
     await page.getByLabel('Mật khẩu', { exact: true }).fill('mat-khau-thu')
     await page.getByRole('button', { name: 'Đăng nhập', exact: true }).click()
@@ -253,7 +253,12 @@ test('Kiểm định bằng chứng chỉ thấy mục thẩm định, không th
 test('thiếu email hoặc mật khẩu thì báo ngay, không gọi API', async ({ page, api }) => {
   await page.goto('/dang-nhap')
   await page.getByRole('button', { name: 'Đăng nhập', exact: true }).click()
-  await expect(page.getByText('Vui lòng nhập email và mật khẩu.')).toBeVisible()
+  const email = page.getByLabel('Email', { exact: true })
+  const password = page.getByLabel('Mật khẩu', { exact: true })
+  await expect(email).toBeFocused()
+  await expect(email).toHaveAccessibleDescription('Nhập địa chỉ email của bạn.')
+  await expect(password).toHaveAccessibleDescription('Nhập mật khẩu của bạn.')
+  await expect(password).toHaveAttribute('placeholder', 'Nhập mật khẩu')
   expect(api.calls).toEqual([])
 })
 
@@ -266,6 +271,23 @@ test('sai mật khẩu thì hiện lỗi của máy chủ và ở lại trang đ
   await expect(page.getByText('Email hoặc mật khẩu không đúng.')).toBeVisible()
   await expect(page).toHaveURL(/\/dang-nhap$/)
   expect(await page.evaluate(() => JSON.parse(localStorage.getItem('crabshare-auth') ?? '{"state":{}}').state.token ?? null)).toBeNull()
+})
+
+test('bỏ ghi nhớ thì phiên chỉ lưu trong tab và vẫn dùng được sau khi tải lại', async ({ page, api }) => {
+  noData(api)
+  api.post('/api/auth/login', session('Customer'))
+  await page.goto('/dang-nhap')
+  await page.getByLabel('Email', { exact: true }).fill('khach@test.local')
+  await page.getByLabel('Mật khẩu', { exact: true }).fill('mat-khau-thu')
+  await page.getByRole('checkbox', { name: 'Ghi nhớ đăng nhập' }).uncheck()
+  await page.getByRole('button', { name: 'Đăng nhập', exact: true }).click()
+  await expect(page).toHaveURL(/\/khach$/)
+  expect(await page.evaluate(() => ({
+    remembered: localStorage.getItem('crabshare-auth') !== null,
+    inTab: sessionStorage.getItem('crabshare-auth') !== null,
+  }))).toEqual({ remembered: false, inTab: true })
+  await page.reload()
+  await expect(page.getByRole('navigation', { name: 'Menu Khách hàng' })).toBeVisible()
 })
 
 test('khách chưa hoàn tất quay lại hồ sơ khi đăng nhập và chỉ vào cổng sau khi lưu', async ({ page, api }) => {
@@ -378,7 +400,13 @@ test('nút Google rộng bằng nút đăng nhập', async ({ page }) => {
   await page.goto('/dang-nhap')
 
   const google = page.getByRole('button', { name: 'Tiếp tục với Google' })
-  await expect(google).toHaveCSS('width', await page.getByRole('button', { name: 'Đăng nhập', exact: true }).evaluate((button) => getComputedStyle(button).width))
+  for (const width of [1440, 320]) {
+    await page.setViewportSize({ width, height: 900 })
+    const email = page.getByLabel('Email', { exact: true })
+    await expect.poll(async () => (await google.boundingBox())?.width).toBe((await email.boundingBox())?.width)
+    const submit = page.getByRole('button', { name: 'Đăng nhập', exact: true })
+    expect((await submit.boundingBox())?.width).toBe((await email.boundingBox())?.width)
+  }
 })
 
 test('đăng nhập bằng Google chuyển khách mới về hoàn thiện hồ sơ và báo lỗi khi bị từ chối', async ({ page, api }) => {

@@ -421,12 +421,16 @@ test('liên kết "Cách chia tiền" (/#chia) mở sẵn cẩm nang đầu tư 
   await expect(page.locator('#chia')).toHaveAttribute('open', '')
 })
 
-test('thanh trên chỉ trỏ tới mục đang có trên trang', async ({ page, api }) => {
+test('thanh trên giữ bộ liên kết chung khi lô không có hồ sơ trại', async ({ page, api }) => {
   mockLanding(api, [second])
   await page.goto('/')
-  await expect(page.locator('#gia-si')).toBeVisible()
   const nav = page.getByRole('banner').getByRole('navigation', { name: 'Điều hướng chính' })
-  await expect(nav.getByRole('link', { name: 'Chào giá' })).toHaveAttribute('href', '#gia-si')
+  await expect(nav.getByRole('link')).toHaveText(['Lô đang mở', 'Chuẩn phân hạng', 'Cẩm nang'], { timeout: 20_000 })
+  await expect(nav.getByRole('link', { name: 'Lô đang mở' })).toHaveAttribute('href', '/lo')
+  await expect(nav.getByRole('link', { name: 'Chuẩn phân hạng' })).toHaveAttribute('href', '/chuan-phan-hang')
+  await nav.getByRole('link', { name: 'Cẩm nang' }).click()
+  await expect(page).toHaveURL(/\/#hoi-dap$/)
+  await expect(page.locator('#hoi-dap')).toBeInViewport()
   // Lô không có hồ sơ trại công khai: không có mục Hộ nuôi nên không có liên kết tới nó.
   await expect(page.locator('#trai-nuoi')).toHaveCount(0)
   await expect(nav.getByRole('link', { name: 'Hộ nuôi' })).toHaveCount(0)
@@ -437,7 +441,10 @@ test('liên kết và điều hướng tài khoản trỏ tới trang có thật
   await expect(page.locator('#gop-von')).toContainText(first.title)
   const hrefs = await page.locator('a[href]').evaluateAll((links) => [...new Set(links.map((a) => a.getAttribute('href')!))])
   for (const href of hrefs) {
-    if (href.startsWith('#')) await expect(page.locator(`[id="${href.slice(1)}"]`), `mục ${href}`).toHaveCount(1)
+    if (href === '/') continue
+    if (href.startsWith('#') || href.startsWith('/#')) {
+      await expect(page.locator(`[id="${href.split('#')[1]}"]`), `mục ${href}`).toHaveCount(1)
+    }
     else if (href.startsWith('https://crabshare-twin.vercel.app/')) expect(href).toMatch(/^https:\/\/crabshare-twin\.vercel\.app\/(?:\?view=[a-z-]+)?$/)
     else if (href.startsWith('https://www.google.com/maps/search/')) {
       const url = new URL(href)
@@ -453,11 +460,15 @@ test('liên kết và điều hướng tài khoản trỏ tới trang có thật
   await expect(page).toHaveURL(/\/dang-nhap$/)
 })
 
-test('người đã đăng nhập vẫn thấy nút về cổng của mình', async ({ page }) => {
+test('người đã đăng nhập vào cổng của mình qua menu tài khoản', async ({ page }) => {
   await signIn(page, 'Investor')
   await page.goto('/')
-  await expect(page.getByRole('banner').getByRole('link', { name: 'Vào trang của tôi' })).toHaveAttribute('href', '/nha-dau-tu')
-  await expect(page.getByRole('banner').getByRole('link', { name: 'Đăng nhập', exact: true })).toHaveCount(0)
+  const header = page.getByRole('banner')
+  await expect(header.getByRole('link', { name: 'Đăng nhập', exact: true })).toHaveCount(0)
+  const account = header.locator('button[aria-haspopup="menu"]')
+  await account.click()
+  await expect(account).toHaveAttribute('aria-expanded', 'true')
+  await expect(header.getByRole('menuitem', { name: 'Cổng nhà đầu tư' })).toHaveAttribute('href', '/nha-dau-tu')
 })
 
 test('bốn câu hỏi trong hai cẩm nang mở được bằng bàn phím', async ({ page }) => {
