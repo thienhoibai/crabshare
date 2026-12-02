@@ -33,6 +33,8 @@ Mục chào giá ghi mỗi lô một hàng: trại nuôi, số ngày đã nuôi 
 
 Đặt ảnh chụp, clip hoặc ảnh màn hình thiết bị thật trong `public/landing/`, rồi khai báo ở `src/features/landing/landingMediaContent.ts`. Hình chibi của ba vai (người nuôi, nhà đầu tư, khách mua sỉ) nằm trong `public/landing/vai/` và khai báo ở mục `roles` của cùng tệp. Mục Công nghệ có mô hình 3D (CrabShare Twin, địa chỉ trong `VITE_TWIN_URL`) đang tạm ẩn bằng `SHOW_TWIN` trong `Landing.tsx`. Email liên hệ công khai của nhóm đặt trong `VITE_TEAM_CONTACT_EMAIL` khi build.
 
+Ảnh chủ trại của 10 trại mẫu nằm trong `public/landing/chu-trai/` (256 × 256, cắt quanh khuôn mặt). Đây là ảnh minh hoạ lấy từ Pexels (miễn phí bản quyền), không phải ảnh thật của chủ trại; trang chủ tự ghi "Ảnh chủ trại là ảnh minh hoạ" khi `ownerPhotoUrl` trỏ vào thư mục này. Nguồn: `nam-can` 34081655, `dat-mui` 3024600, `dam-doi` 3555630, `cai-doi-vam` 15597897, `ganh-hao` 3024599, `cai-nuoc` 5272261, `quang-yen` 34987779, `tien-yen` 39270224, `tien-lang` 29211906, `kim-son` 8737360 (mã ảnh trên pexels.com).
+
 ## Cấu trúc
 
 ```

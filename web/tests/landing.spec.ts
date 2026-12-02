@@ -6,6 +6,7 @@ import { availabilityP, batchP, mockPublic, progressP, trace } from './support/p
 type PublicBatch = ExploreBatchResponse & { publicFarm?: {
   id: string; name: string; latitude: number; longitude: number; province: string
   ratingAverage?: number | null; ratingCount?: number | null
+  ownerName?: string; ownerPhotoUrl?: string
 } }
 const openBatch = (code: string, extra: Partial<PublicBatch> = {}): PublicBatch => ({
   ...batchP, batchCode: code, title: `Lô công khai ${code}`, batchMode: 'P', status: 'Funding',
@@ -110,6 +111,36 @@ test('hồ sơ trại hiển thị vị trí cùng điểm và số lượt đá
   await expect(section).toContainText(farm.province)
   await expect(section).toContainText(/4[,.]6/)
   await expect(section).toContainText(/17\s*(lượt|đánh giá)/)
+})
+
+test('trại công bố chủ trại kèm ảnh minh hoạ: hiện tên, ảnh tải được và ghi rõ là ảnh minh hoạ; trại không công bố thì không ghi', async ({ page, api }) => {
+  // Mười ảnh minh hoạ của trại mẫu nằm trong web/public/landing/chu-trai, tên tệp theo xã (DemoFarmsSeeder.OwnerPhotoUrl).
+  for (const file of ['nam-can', 'dat-mui', 'dam-doi', 'cai-doi-vam', 'ganh-hao', 'cai-nuoc', 'quang-yen', 'tien-yen', 'tien-lang', 'kim-son']) {
+    const res = await page.request.get(`/landing/chu-trai/${file}.jpg`)
+    expect(res.ok(), file).toBe(true)
+    expect(res.headers()['content-type'], file).toContain('image/jpeg')
+  }
+
+  const owned = { ...first.publicFarm!, ownerName: 'Lâm Văn Đước', ownerPhotoUrl: '/landing/chu-trai/dat-mui.jpg' }
+  mockLanding(api, [openBatch('P-FARM-OWNER', { status: 'InProduction', publicFarm: owned })])
+  await page.goto('/#trai-nuoi')
+  const farms = page.locator('#trai-nuoi')
+  await expect(farms).toContainText('Chủ trại Lâm Văn Đước')
+  const photo = farms.locator('.lfp-list img.lfp-avatar')
+  await expect(photo).toHaveAttribute('src', '/landing/chu-trai/dat-mui.jpg')
+  await photo.scrollIntoViewIfNeeded()
+  await expect.poll(() => photo.evaluate((el: HTMLImageElement) => el.complete && el.naturalWidth > 0)).toBe(true)
+  await expect(farms).toContainText('Ảnh chủ trại là ảnh minh hoạ.')
+  await expect(page.locator('#san-luong')).toContainText('Ảnh chủ trại là ảnh minh hoạ.')
+
+  // Trại không công bố chủ trại: không có ảnh người, không có dòng ghi chú.
+  mockLanding(api, [openBatch('P-FARM-PLAIN', { status: 'InProduction', publicFarm: first.publicFarm })])
+  await page.goto('/')
+  await page.reload()
+  await expect(page.locator('#trai-nuoi')).toContainText(first.publicFarm!.name)
+  await expect(page.locator('#trai-nuoi img.lfp-avatar')).toHaveCount(0)
+  await expect(page.locator('#trai-nuoi')).not.toContainText('ảnh minh hoạ')
+  await expect(page.locator('#san-luong')).not.toContainText('ảnh minh hoạ')
 })
 
 test('hợp tác xã đứng tên hai lô có tổng sản lượng đúng khi thiếu hồ sơ trại', async ({ page, api }) => {
