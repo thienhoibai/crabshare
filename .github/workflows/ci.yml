@@ -13,8 +13,42 @@ concurrency:
   cancel-in-progress: true
 
 jobs:
+  changes:
+    name: Detect changes
+    runs-on: ubuntu-latest
+    permissions:
+      pull-requests: read
+      contents: read
+    outputs:
+      backend: ${{ github.event_name != 'pull_request' || steps.filter.outputs.backend == 'true' }}
+      web: ${{ github.event_name != 'pull_request' || steps.filter.outputs.web == 'true' }}
+      mobile: ${{ github.event_name != 'pull_request' || steps.filter.outputs.mobile == 'true' }}
+      container: ${{ github.event_name != 'pull_request' || steps.filter.outputs.container == 'true' }}
+    steps:
+      - name: Check changed paths
+        id: filter
+        if: github.event_name == 'pull_request'
+        uses: dorny/paths-filter@v3
+        with:
+          filters: |
+            backend:
+              - 'backend/**'
+              - '.github/workflows/ci.yml'
+            web:
+              - 'web/**'
+              - '.github/workflows/ci.yml'
+            mobile:
+              - 'mobile/**'
+              - '.github/workflows/ci.yml'
+            container:
+              - 'backend/**'
+              - 'deploy/**'
+              - '.github/workflows/ci.yml'
+
   container:
     name: API container
+    needs: changes
+    if: needs.changes.outputs.container == 'true'
     runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@v4
@@ -29,6 +63,8 @@ jobs:
 
   backend:
     name: Backend (.NET)
+    needs: changes
+    if: needs.changes.outputs.backend == 'true'
     runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@v4
@@ -40,6 +76,8 @@ jobs:
 
   web:
     name: ${{ github.event_name == 'pull_request' && 'Web (React, smoke)' || format('Web (React, shard {0}/4)', matrix.shard) }}
+    needs: changes
+    if: needs.changes.outputs.web == 'true'
     runs-on: ubuntu-latest
     strategy:
       fail-fast: false
@@ -78,6 +116,8 @@ jobs:
 
   mobile:
     name: Mobile (Flutter)
+    needs: changes
+    if: needs.changes.outputs.mobile == 'true'
     runs-on: ubuntu-latest
     defaults:
       run:
@@ -92,3 +132,32 @@ jobs:
       - run: flutter pub get
       - run: flutter analyze
       - run: flutter test
+
+  ci-passed:
+    name: CI passed
+    runs-on: ubuntu-latest
+    needs: [changes, container, backend, web, mobile]
+    if: always()
+    steps:
+      - name: Verify all jobs succeeded or were skipped
+        env:
+          CHANGES_RESULT: ${{ needs.changes.result }}
+          CONTAINER_RESULT: ${{ needs.container.result }}
+          BACKEND_RESULT: ${{ needs.backend.result }}
+          WEB_RESULT: ${{ needs.web.result }}
+          MOBILE_RESULT: ${{ needs.mobile.result }}
+        run: |
+          for job_result in \
+            "changes:$CHANGES_RESULT" \
+            "container:$CONTAINER_RESULT" \
+            "backend:$BACKEND_RESULT" \
+            "web:$WEB_RESULT" \
+            "mobile:$MOBILE_RESULT"; do
+            name="${job_result%%:*}"
+            result="${job_result#*:}"
+            echo "$name: $result"
+            if [ "$result" != "success" ] && [ "$result" != "skipped" ]; then
+              echo "::error::Job '$name' finished with status '$result'"
+              exit 1
+            fi
+          done
