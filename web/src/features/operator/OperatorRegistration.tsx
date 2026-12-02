@@ -18,8 +18,8 @@ import {
   composeVnAddress, findVnProvince, isVnAddressComplete, parseVnAddress, useVnProvinces, vnWardLabel, VnAddressPicker, type VnAddressValue,
 } from '../../shared/party/VnAddressPicker'
 import { PartyDocumentFile } from '../../shared/party/PartyDocuments'
-import type { FarmPosition } from './FarmLocationMap'
-import FarmLocationPin from './FarmLocationPin'
+import type { MapPosition } from '../../shared/party/LocationMap'
+import { AddressPinPicker, searchAddressOnEnter } from '../../shared/party/AddressPinPicker'
 import PrimaryFarmLocation from './PrimaryFarmLocation'
 import { httpStatus } from './opA'
 import RelatedParties from './RelatedParties'
@@ -147,11 +147,11 @@ function ApplicationForm({ app, party }: { app: OperatorResponse | null; party: 
   const farmAddress = editedAddress
     ? [composeVnAddress(address.streetLine, address.wardName), address.provinceName].filter(Boolean).join(', ')
     : app?.farmAddress ?? ''
-  const initialPin: FarmPosition | null =
+  const initialPin: MapPosition | null =
     app?.farmLatitude != null && app?.farmLongitude != null
       ? { latitude: app.farmLatitude, longitude: app.farmLongitude }
       : null
-  const [farmPin, setFarmPin] = useState<FarmPosition | null>(initialPin)
+  const [farmPin, setFarmPin] = useState<MapPosition | null>(initialPin)
   const [pendingPhotos, setPendingPhotos] = useState<File[]>([])
   const [businessCertFile, setBusinessCertFile] = useState<File | null>(null)
   const [confirming, setConfirming] = useState(false)
@@ -174,7 +174,7 @@ function ApplicationForm({ app, party }: { app: OperatorResponse | null; party: 
   const addressReady = editedAddress
     ? isVnAddressComplete(provinces, address)
     : Boolean(app?.farmAddress?.trim())
-  const mapCenter: FarmPosition =
+  const mapCenter: MapPosition =
     !editedAddress && initialPin
       ? initialPin
       : { latitude: province?.lat ?? 16.05, longitude: province?.lng ?? 108.2 }
@@ -453,13 +453,7 @@ function ApplicationForm({ app, party }: { app: OperatorResponse | null; party: 
         className="op-form"
         onSubmit={handleSubmit}
         noValidate
-        onKeyDown={(event) => {
-          if (event.key !== 'Enter' || event.nativeEvent.isComposing || !(event.target instanceof HTMLInputElement)
-            || event.target.autocomplete !== 'street-address') return
-          event.preventDefault()
-          const search = event.currentTarget.elements.namedItem('searchFarmAddress')
-          if (search instanceof HTMLButtonElement) search.click()
-        }}
+        onKeyDown={searchAddressOnEnter}
       >
         <div className="op-field">
           <span className="op-label" id="op-reg-party-type-label">Loại hình đối tác</span>
@@ -645,7 +639,7 @@ function ApplicationForm({ app, party }: { app: OperatorResponse | null; party: 
               ids={{ province: FIELD_IDS.province, ward: FIELD_IDS.ward, street: FIELD_IDS.street }}
             />
             {addressReady && (
-              <FarmLocationPin
+              <AddressPinPicker kind="farm"
                 key={farmAddress}
                 id={FIELD_IDS.location}
                 streetLine={address.streetLine}

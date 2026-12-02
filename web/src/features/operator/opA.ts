@@ -1,3 +1,4 @@
+import { getBrowserPosition } from '../../shared/party/addressSearch'
 /* Phần dùng chung của nhóm trang A cổng người nuôi (hồ sơ, tạo Lô, nguồn cua, lưu nuôi, nhật ký, thiết bị):
    nhãn cho các mã chưa có trong status.ts, kiểu của endpoint chưa có trong api.gen.ts, gửi ảnh chụp tại hộp. */
 import { useRef } from 'react'
@@ -118,16 +119,6 @@ export class LocalError extends Error {}
 
 /** Câu báo lỗi cho cả lỗi của API và lỗi ở trình duyệt. */
 export const actionError = (error: unknown) => (error instanceof LocalError ? error.message : errorMessage(error))
-
-export function getBrowserPosition(options: PositionOptions): Promise<{ latitude: number; longitude: number }> {
-  return new Promise((resolve, reject) => {
-    navigator.geolocation.getCurrentPosition(
-      (p) => resolve({ latitude: p.coords.latitude, longitude: p.coords.longitude }),
-      (err) => reject(err),
-      options,
-    )
-  })
-}
 
 async function farmSitePosition(): Promise<{ latitude: number; longitude: number } | null> {
   try {
