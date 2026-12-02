@@ -34,6 +34,8 @@ const place = (f: LandingPublicFarm) => [f.commune, f.district, f.province].filt
 const ILLUSTRATIVE_PHOTOS = '/landing/chu-trai/'
 const isIllustrative = (f?: LandingPublicFarm | null) => !!f?.ownerPhotoUrl?.startsWith(ILLUSTRATIVE_PHOTOS)
 const ILLUSTRATIVE_NOTE = 'Ảnh chủ trại là ảnh minh hoạ.'
+/** Trang chủ chỉ hiện sẵn chừng này trại ở danh sách và ở mục thành tích; phần còn lại mở bằng nút "Xem thêm". */
+const HOME_FARMS = 3
 /** Khối lượng: từ 1.000 kg trở lên ghi theo tấn. */
 const weight = (kg: number) => (kg >= 1000 ? `${fmt(kg / 1000)} tấn` : `${fmt(kg)} kg`)
 
@@ -325,12 +327,15 @@ function FarmsSection({ data }: { data: LandingBatchesData }) {
   const regions = useMemo(() => regionsOf(located), [located])
   const [regionKey, setRegionKey] = useState<string | null>(null)
   const [view, setView] = useState<MapView | null>(null)
+  const [showAll, setShowAll] = useState(false)
   if (!data.farms.length) return null
   // Chưa chọn vùng thì mở vùng có nhiều trại nhất. Chỉ có một vùng thì bản đồ và danh sách hiện mọi trại như trước.
   const region = regions.find((r) => r.key === regionKey) ?? [...regions].sort((a, b) => b.farms.length - a.farms.length)[0]
   const inRegion = regions.length > 1 && region ? new Set(region.farms.map((f) => f.farm.id)) : null
   const mapFarms = inRegion && region ? region.farms : located
   const listed = inRegion ? data.farms.filter(({ farm }) => inRegion.has(farm.id) || farm.latitude === undefined || farm.longitude === undefined) : data.farms
+  // Danh sách chỉ hiện sẵn vài trại cho gọn; bản đồ vẫn có ghim của mọi trại.
+  const shown = showAll ? listed : listed.slice(0, HOME_FARMS)
   // Người xem kéo bản đồ sang miền khác thì nút vùng và danh sách trại đổi theo miền đang xem.
   const moveView = (next: MapView | null) => {
     setView(next)
@@ -349,29 +354,36 @@ function FarmsSection({ data }: { data: LandingBatchesData }) {
             <FarmMap farms={located} fitFarms={mapFarms} view={view} onView={moveView} active={active} setActive={setActive} regions={regions} region={region}
               onRegion={(key) => { setActive(null); setView(null); setRegionKey(key) }} />
           )}
-          <ul className="lfp-list">
-            {listed.map(({ farm }) => (
-              <li
-                key={farm.id}
-                className={active === farm.id ? 'is-active' : ''}
-                onMouseEnter={() => setActive(farm.id)}
-                onMouseLeave={() => setActive(null)}
-              >
-                <Avatar name={farm.ownerName} photo={farm.ownerPhotoUrl} />
-                <div>
-                  <b>{farm.name}</b>
-                  {farm.ownerName && <small>Chủ trại {farm.ownerName}</small>}
-                  {place(farm) && <small>{place(farm)}</small>}
-                  {farm.ratingAverage !== undefined && farm.ratingCount !== undefined && <Stars average={farm.ratingAverage} count={farm.ratingCount} />}
-                </div>
-                {farm.deliveredKg !== undefined && farm.deliveredKg > 0 && (
-                  <span className="lfp-list__kg"><b>{weight(farm.deliveredKg)}</b><small>đã giao</small></span>
-                )}
-              </li>
-            ))}
-          </ul>
+          <div className="lfp-side">
+            <ul className="lfp-list">
+              {shown.map(({ farm }) => (
+                <li
+                  key={farm.id}
+                  className={active === farm.id ? 'is-active' : ''}
+                  onMouseEnter={() => setActive(farm.id)}
+                  onMouseLeave={() => setActive(null)}
+                >
+                  <Avatar name={farm.ownerName} photo={farm.ownerPhotoUrl} />
+                  <div>
+                    <b>{farm.name}</b>
+                    {farm.ownerName && <small>Chủ trại {farm.ownerName}</small>}
+                    {place(farm) && <small>{place(farm)}</small>}
+                    {farm.ratingAverage !== undefined && farm.ratingCount !== undefined && <Stars average={farm.ratingAverage} count={farm.ratingCount} />}
+                  </div>
+                  {farm.deliveredKg !== undefined && farm.deliveredKg > 0 && (
+                    <span className="lfp-list__kg"><b>{weight(farm.deliveredKg)}</b><small>đã giao</small></span>
+                  )}
+                </li>
+              ))}
+            </ul>
+            {listed.length > HOME_FARMS && (
+              <button type="button" className="lfp-more" aria-expanded={showAll} onClick={() => setShowAll((v) => !v)}>
+                {showAll ? 'Thu gọn' : `Xem thêm ${fmt(listed.length - HOME_FARMS, 0)} trại`}
+              </button>
+            )}
+          </div>
         </div>
-        {listed.some(({ farm }) => isIllustrative(farm)) && <p className="lfp-note">{ILLUSTRATIVE_NOTE}</p>}
+        {shown.some(({ farm }) => isIllustrative(farm)) && <p className="lfp-note">{ILLUSTRATIVE_NOTE}</p>}
       </div>
     </section>
   )
@@ -427,7 +439,11 @@ function AchievementCard({ group }: { group: LandingProductionGroup }) {
 
 function AchievementsSection({ data }: { data: LandingBatchesData }) {
   const groups = data.productionGroups
+  const [showAll, setShowAll] = useState(false)
   if (!groups.length) return null
+  // Chỉ hiện sẵn vài thẻ cho gọn; các ô số tổng phía trên vẫn tính trên mọi trại.
+  const cards = showAll ? groups : groups.slice(0, HOME_FARMS)
+  const unit = groups.every((g) => g.farm) ? 'trại' : 'mục'
   // Số tổng chỉ tính khi đủ dữ liệu: trại nào chưa công bố số kg đã giao hay điểm thì không cộng.
   const farms = data.farms.map((f) => f.farm)
   const delivered = farms.length && farms.every((f) => f.deliveredKg !== undefined) ? farms.reduce((s, f) => s + f.deliveredKg!, 0) : null
@@ -447,8 +463,13 @@ function AchievementsSection({ data }: { data: LandingBatchesData }) {
           {data.productionLiveCount !== null && data.productionLiveCount > 0 && <div><dt>Cua đang nuôi</dt><dd>{fmt(data.productionLiveCount, 0)}<small> con</small></dd></div>}
           {ratingAverage !== null && <div><dt>Khách mua đánh giá</dt><dd>{fmt(ratingAverage)}<small> sao · {fmt(ratingCount, 0)} lượt</small></dd></div>}
         </dl>
-        <div className="lfp-cards">{groups.map((g) => <AchievementCard key={g.key} group={g} />)}</div>
-        <p className="lfp-note">Sản lượng dự kiến tính từ số con trong kế hoạch nhân khối lượng bình quân mỗi con. Điểm đánh giá lấy từ khách đã nhận hàng.{groups.some((g) => isIllustrative(g.farm)) && ` ${ILLUSTRATIVE_NOTE}`}</p>
+        <div className="lfp-cards">{cards.map((g) => <AchievementCard key={g.key} group={g} />)}</div>
+        {groups.length > HOME_FARMS && (
+          <button type="button" className="lfp-more lfp-more--light" aria-expanded={showAll} onClick={() => setShowAll((v) => !v)}>
+            {showAll ? 'Thu gọn' : `Xem thêm ${fmt(groups.length - HOME_FARMS, 0)} ${unit}`}
+          </button>
+        )}
+        <p className="lfp-note">Sản lượng dự kiến tính từ số con trong kế hoạch nhân khối lượng bình quân mỗi con. Điểm đánh giá lấy từ khách đã nhận hàng.{cards.some((g) => isIllustrative(g.farm)) && ` ${ILLUSTRATIVE_NOTE}`}</p>
       </div>
     </section>
   )
