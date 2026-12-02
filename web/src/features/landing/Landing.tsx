@@ -130,14 +130,12 @@ function Footer() {
       <div className="ld-foot__row">
         <div className="ld-foot__brand">
           <Logo />
-          <nav aria-label="Liên kết cuối trang"><a href="/lo">Danh sách lô</a><a href="/chuan-phan-hang">Chuẩn phân hạng</a><a href="#hoi-dap">Cẩm nang</a></nav>
+          <nav aria-label="Liên kết cuối trang"><a href="/lo">Danh sách lô</a><a href="/chuan-phan-hang">Chuẩn phân hạng</a><a href="#hoi-dap">Cẩm nang</a><a href="/dieu-khoan#nguon-anh">Nguồn ảnh</a></nav>
         </div>
         <TraceLookup />
       </div>
-      <div className="ld-foot__bar"><span>CrabShare · Đồ án tốt nghiệp FA26SE229</span>{contact && <a href={`mailto:${contact}`}>Liên hệ nhóm · {contact}</a>}</div>
-      <p className="ld-foot__credit">
-        Ảnh minh hoạ loại cua từ Wikimedia Commons: Wibowo Djatmiko (giấy phép CC BY-SA 4.0, đã cắt và thu nhỏ), Judgefloro (CC0).
-      </p>
+      {/* Dòng tên đồ án và dòng ghi nguồn ảnh không còn ở cuối trang chủ; nguồn ảnh (bắt buộc theo giấy phép CC BY-SA) nằm ở /dieu-khoan#nguon-anh. */}
+      {contact && <div className="ld-foot__bar"><a href={`mailto:${contact}`}>Liên hệ nhóm · {contact}</a></div>}
     </div></footer>
   )
 }
