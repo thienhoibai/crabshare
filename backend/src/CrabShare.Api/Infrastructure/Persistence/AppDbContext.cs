@@ -1971,7 +1971,7 @@ public partial class AppDbContext : DbContext
                 .HasPrecision(3)
                 .HasColumnName("shipped_at");
             entity.Property(e => e.ShippingAddress)
-                .HasMaxLength(300)
+                .HasMaxLength(500)
                 .HasColumnName("shipping_address");
             entity.Property(e => e.Status)
                 .HasMaxLength(20)

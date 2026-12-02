@@ -16,8 +16,11 @@ public sealed class PreorderRequest : IValidatableObject
     public List<TrancheRequest>? Tranches { get; set; }
     /// <summary>Mã báo phí giao ngoài bán kính đã được người nuôi chấp thuận.</summary>
     public long? DeliveryQuoteId { get; set; }
+    /// <summary>Tổng phụ phí khách vừa xem, dùng để đối chiếu với biểu phí hiện hành trước khi giữ đơn.</summary>
+    [Range(0, 5_000_000_000L)] public long? ExpectedDeliveryFeeTotal { get; set; }
     /// <summary>Khách đồng ý điều kiện và phụ phí giao ngoài bán kính của người nuôi.</summary>
     public bool AcceptDeliveryTerms { get; set; }
+    public bool AcceptFreshnessRisk { get; set; }
 
     public IEnumerable<ValidationResult> Validate(ValidationContext context)
     {
@@ -87,7 +90,13 @@ public sealed record PreorderResponse(string OrderNo, string BatchCode, string B
     IReadOnlyList<TrancheResponse> Tranches, DepositPaymentResponse? Deposit, string? CancelReason,
     bool OutsideRadius = false, string? DeliveryTerms = null, long? DeliveryFeeTotal = null);
 
-public sealed record DeliveryAreaResponse(decimal? DistanceKm, decimal? DeliveryRadiusKm, bool HasCoordinates, bool OutsideRadius);
+public sealed record DeliveryAreaResponse(decimal? DistanceKm, decimal? DeliveryRadiusKm, bool HasCoordinates, bool RequiresDeliveryQuote, bool ExceedsDeliveryLimit,
+    string DispatchSiteName, string DispatchAddress, decimal DispatchLatitude, decimal DispatchLongitude,
+    long? FeePerTranche, IReadOnlyList<DeliveryFeeBand> FeeBands)
+{
+    // Compatibility with clients that use this flag for the non-standard delivery flow.
+    public bool OutsideRadius => RequiresDeliveryQuote || ExceedsDeliveryLimit || FeePerTranche > 0;
+}
 
 public sealed class DeliveryQuoteFee
 {

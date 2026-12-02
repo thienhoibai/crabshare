@@ -4,8 +4,8 @@ import { useState } from 'react'
 import { useNavigate } from 'react-router'
 import { Ban, Truck } from 'lucide-react'
 import type { CreateShipmentRequest, OrderDeliveriesResponse, ShipmentResponse, TrancheStatusResponse } from '../../../shared/api/api.gen'
-import { Checkbox, Field, Input, OpBtn, OpConfirm, OpMore, OpTable, StatusBadge, TextArea, formatDate, useSend } from '../../../shared/ui/console'
-import { batchHref, enc, toLocalInput } from './common'
+import { Checkbox, Field, Input, Money, OpBtn, OpConfirm, OpKv, OpModal, OpMore, OpTable, StatusBadge, TextArea, formatDate, formatDateTime, useSend } from '../../../shared/ui/console'
+import { batchHref, enc, fmtNum, toLocalInput } from './common'
 import './sales.css'
 
 export type TrancheRow = TrancheStatusResponse & { batchCode: string; noStock?: boolean }
@@ -19,6 +19,8 @@ export const needsShipment = (t: TrancheStatusResponse) => isOpen(t) && !t.shipm
 export const inTransit = (t: TrancheStatusResponse) => t.shipmentStatus === 'Scheduled' || t.shipmentStatus === 'Dispatched'
 
 export function TrancheTable({ rows, showBatch = false, empty = 'Chưa có đợt giao nào' }: { rows: TrancheRow[]; showBatch?: boolean; empty?: string }) {
+  const [detailId, setDetailId] = useState<number | null>(null)
+  const detail = rows.find(t => t.trancheId === detailId)
   const [ship, setShip] = useState<TrancheRow | null>(null)
   const [cancel, setCancel] = useState<TrancheRow | null>(null)
 
@@ -27,13 +29,16 @@ export function TrancheTable({ rows, showBatch = false, empty = 'Chưa có đợ
       <OpTable
         rows={rows}
         rowKey={(t) => t.trancheId}
+        onRowClick={t => setDetailId(t.trancheId)}
         empty={empty}
         columns={[
           {
             key: 'order', header: 'Đợt giao', cell: (t) => (
               <>
                 <b>Hạn {formatDate(t.dueDate)}</b>
-                <span className="os-sub"><span className="op-mono">{t.orderNo}</span> · đợt {t.seq}{showBatch && <> · <a href={batchHref(t.batchCode, 'giao-hang')}>Lô {t.batchCode}</a></>}</span>
+                <span className="os-sub">Đặt lúc {formatDateTime(t.placedAt)}</span>
+                <span className="os-sub"><button type="button" className="os-order-link" aria-label={`Xem đơn ${t.orderNo}, đợt ${t.seq}`}
+                  onClick={e => { e.stopPropagation(); setDetailId(t.trancheId) }}>{t.orderNo}</button> · đợt {t.seq}{showBatch && <> · <a href={batchHref(t.batchCode, 'giao-hang')} onClick={e => e.stopPropagation()}>Lô {t.batchCode}</a></>}</span>
               </>
             ),
           },
@@ -53,7 +58,7 @@ export function TrancheTable({ rows, showBatch = false, empty = 'Chưa có đợ
           { key: 'status', header: 'Trạng thái', cell: (t) => (t.shipmentStatus ? <StatusBadge kind="shipment" value={t.shipmentStatus} /> : <StatusBadge kind="deliveryTranche" value={t.status} />) },
           {
             key: 'act', header: '', cell: (t) => (
-              <div className="os-cellbtns">
+              <div className="os-cellbtns" onClick={e => e.stopPropagation()}>
                 {t.shipmentNo && <a className="rd-btn rd-btn--ghost rd-btn--sm" href={`/operator/deliveries/${enc(t.shipmentNo)}`}><Truck size={15} /> Mở chuyến</a>}
                 {!t.noStock && needsShipment(t) && <OpBtn sm variant="ink" onClick={() => setShip(t)}><Truck size={15} /> Lập chuyến</OpBtn>}
                 {isOpen(t) && <OpBtn sm variant="ghost" onClick={() => setCancel(t)} aria-label="Huỷ đợt giao" title="Huỷ đợt giao"><Ban size={15} />{t.noStock && ' Huỷ vì thiếu cua'}</OpBtn>}
@@ -62,9 +67,37 @@ export function TrancheTable({ rows, showBatch = false, empty = 'Chưa có đợ
           },
         ]}
       />
+      {detail && <TrancheDetail tranche={detail} onClose={() => setDetailId(null)} />}
       {ship && <CreateShipmentDialog tranche={ship} onClose={() => setShip(null)} />}
       {cancel && <CancelTrancheDialog tranche={cancel} onClose={() => setCancel(null)} />}
     </>
+  )
+}
+
+function TrancheDetail({ tranche: t, onClose }: { tranche: TrancheRow; onClose: () => void }) {
+  return (
+    <OpModal title={`Đơn ${t.orderNo}`} sub={`Lô ${t.batchCode} · Đợt ${t.seq} · Hạn giao ${formatDate(t.dueDate)}`} onClose={onClose} wide>
+      <OpKv items={[
+        { label: 'Đặt lúc', value: formatDateTime(t.placedAt) },
+        { label: 'Trạng thái đơn', value: <StatusBadge kind="order" value={t.orderStatus} /> },
+        { label: 'Người nhận', value: [t.recipientName, t.recipientPhone].filter(Boolean).join(' · ') },
+        { label: 'Địa chỉ giao đã chốt', value: t.deliveryAddress },
+        { label: 'Khoảng cách khi đặt (đường chim bay)', value: t.deliveryDistanceKm == null ? 'Chưa ghi nhận' : fmtNum(t.deliveryDistanceKm, 'km') },
+        { label: 'Bán kính giao tối đa hiện tại', value: t.currentDeliveryRadiusKm == null ? 'Chưa cấu hình' : fmtNum(t.currentDeliveryRadiusKm, 'km') },
+        { label: 'Giá trị ước tính cả đơn', value: <Money value={t.orderEstimatedValue} /> },
+        { label: 'Tiền cọc cả đơn', value: <Money value={t.orderDepositAmount} /> },
+        { label: 'Phụ phí giao xa đợt này', value: t.deliveryFee != null ? <Money value={t.deliveryFee} /> : t.outsideRadius ? 'Chưa ghi nhận mức phí' : '0 đ · Không phát sinh' },
+        ...(t.outsideRadius ? [
+          { label: 'Tổng phụ phí đã chốt cả đơn', value: <Money value={t.orderDeliveryFeeTotal} /> },
+          { label: 'Điều kiện giao xa đã chốt', value: t.deliveryTerms },
+        ] : []),
+      ]} />
+      <OpTable rows={t.lines} rowKey={l => l.lineId} columns={[
+        { key: 'spec', header: 'Quy cách', cell: l => l.specCode },
+        { key: 'quantity', header: 'Phân bổ / đặt', cell: l => `${l.allocatedCrabs} / ${l.orderedCrabs} con` },
+        { key: 'price', header: 'Giá/kg', num: true, cell: l => <Money value={l.pricePerKg} /> },
+      ]} />
+    </OpModal>
   )
 }
 

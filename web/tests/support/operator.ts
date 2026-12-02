@@ -80,7 +80,7 @@ export const batch: BatchResponse = {
   batchCode: CODE, batchMode: 'P', status: 'Harvesting', title: 'Cua gạch Năm Căn vụ tháng 10', crabType: 'RoeCrab', operatorId: farm.operatorId,
   executor: { partyId: 21, partyCode: 'PT-0021', legalName: farm.legalName },
   plannedQuantity: 600, fundedQuantity: 560, hasHolding: true, holdingDays: 30, restockCutoffDays: 7,
-  expectedAvgWeightG: 420, expectedGrade: 'Cấp 1', saleDays: 14, deliveryRadiusKm: 350,
+  expectedAvgWeightG: 420, expectedGrade: 'Cấp 1', saleDays: 14, deliveryRadiusKm: 100,
   dispatchSite: { siteId: 3, siteCode: 'ST-0003', name: 'Trại Chà Là', addressLine: 'Ấp Chà Là, Năm Căn, Cà Mau', latitude: 8.76, longitude: 104.99 },
   expectedReceiptDate: dateFromNow(-32),
   targetCapital: 180_000_000, minViableCapital: 150_000_000, minViableBasis: 'Đủ nuôi 500 con', minContribution: 5_000_000,
@@ -297,6 +297,9 @@ export const preorders = [orderToShip, orderScheduled, orderDone]
 const trancheOf = (order: PreorderResponse, recipientName: string, recipientPhone: string, extra: Partial<TrancheStatusResponse> = {}): TrancheStatusResponse => ({
   trancheId: order.tranches[0].trancheId, orderNo: order.orderNo, orderStatus: order.status, seq: 1, dueDate: order.tranches[0].dueDate, status: 'Allocated',
   recipientName, recipientPhone, deliveryAddress: order.deliveryAddress,
+  placedAt: order.placedAt, deliveryDistanceKm: order.deliveryDistanceKm, currentDeliveryRadiusKm: 200, outsideRadius: order.outsideRadius ?? false,
+  deliveryTerms: order.deliveryTerms ?? null, deliveryFee: order.tranches[0].deliveryFee ?? null, orderDeliveryFeeTotal: order.deliveryFeeTotal ?? null,
+  orderEstimatedValue: order.estimatedValue, orderDepositAmount: order.depositAmount,
   lines: order.lines.map((l) => ({ lineId: l.lineId, specCode: l.specCode, orderedCrabs: l.convertedCrabs, allocatedCrabs: l.convertedCrabs, substitutedCrabs: 0, pricePerKg: l.pricePerKg })),
   shipmentNo: null, shipmentStatus: null, ...extra,
 })
@@ -454,7 +457,7 @@ export const goodsReceipts: GoodsReceiptResponse[] = [{
 /* ---------- form soạn Lô P ---------- */
 
 export const sites: PartySiteResponse[] = [{
-  siteId: 3, siteCode: 'ST-0003', siteType: 'Farm', name: 'Trại Chà Là', addressLine: 'Ấp Chà Là, Năm Căn, Cà Mau', province: 'Cà Mau', latitude: 8.76, longitude: 104.99,
+  siteId: 3, siteCode: 'ST-0003', siteType: 'Farm', name: 'Trại Chà Là', fullAddress: 'Ấp Chà Là, Năm Căn, Cà Mau', deliveryPinConfirmed: false, addressLine: 'Ấp Chà Là, Năm Căn, Cà Mau', province: 'Cà Mau', latitude: 8.76, longitude: 104.99,
   contactName: 'Nguyễn Văn Năm', contactPhone: '0903 000 111', isDefault: true, status: 'Active',
 }]
 

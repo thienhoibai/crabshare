@@ -27,7 +27,6 @@ internal sealed class DemoLifecycleSeeder
     private sealed record Cost(string Category, string Description, decimal Quantity, string Unit, decimal UnitPrice, byte? Tranche);
 
     private const string Crockford = "0123456789ABCDEFGHJKMNPQRSTVWXYZ";
-    private const decimal FarmLatitude = 8.7590m, FarmLongitude = 104.9910m;
     private static readonly TimeSpan Vietnam = TimeSpan.FromHours(7);
     private static readonly string[] UnlockConditions =
     [
@@ -96,7 +95,7 @@ internal sealed class DemoLifecycleSeeder
 
     private async Task SettlementBatchAsync()
     {
-        var b = NewBatch("CS-2605-01", "RoeCrab", "Cua gạch Năm Căn — vụ tháng 5", 200, 80m, 90,
+        var b = NewBatch("CS-2605-01", "RoeCrab", "Cua gạch Long Bình — vụ tháng 5", 200, 80m, 90,
             40_000_000, 48_000_000, 60_000_000, Day(-170));
         Approve(b, Day(-165), Day(-151));
         var costs = Costs(b, "Locked", Day(-167), Day(-165),
@@ -166,7 +165,7 @@ internal sealed class DemoLifecycleSeeder
 
     private async Task InProductionBatchAsync()
     {
-        var b = NewBatch("CS-2610-01", "FatteningMudCrab", "Cua thịt vỗ béo Năm Căn — 1.200 hộp", 1200, 480m, 90,
+        var b = NewBatch("CS-2610-01", "FatteningMudCrab", "Cua thịt vỗ béo Long Bình — 1.200 hộp", 1200, 480m, 90,
             150_000_000, 180_000_000, 220_000_000, Day(-70));
         Approve(b, Day(-65), Day(-51));
         var costs = Costs(b, "Locked", Day(-67), Day(-65),
@@ -198,7 +197,7 @@ internal sealed class DemoLifecycleSeeder
 
     private async Task FundingBatchAsync()
     {
-        var b = NewBatch("CS-2610-03", "SoftShellCrab", "Cua lột hộp nhựa Năm Căn — gọi vốn tháng 10", 600, 150m, 60,
+        var b = NewBatch("CS-2610-03", "SoftShellCrab", "Cua lột hộp nhựa Long Bình — gọi vốn tháng 10", 600, 150m, 60,
             90_000_000, 120_000_000, 150_000_000, Day(-8));
         Approve(b, Day(-3), Day(11));
         var costs = Costs(b, "Locked", Day(-6), Day(-3),
@@ -220,7 +219,7 @@ internal sealed class DemoLifecycleSeeder
 
     private async Task RoeFundingBatchAsync()
     {
-        var b = NewBatch("CS-2610-02", "RoeCrab", "Cua gạch Năm Căn — gọi vốn tháng 10", 250, 100m, 90,
+        var b = NewBatch("CS-2610-02", "RoeCrab", "Cua gạch Long Bình — gọi vốn tháng 10", 250, 100m, 90,
             45_000_000, 60_000_000, 75_000_000, Day(-6));
         Approve(b, Day(-4), Day(10));
         var costs = Costs(b, "Locked", Day(-5), Day(-4),
@@ -242,7 +241,7 @@ internal sealed class DemoLifecycleSeeder
 
     private async Task PendingApprovalBatchAsync()
     {
-        var b = NewBatch("CS-2611-01", "RoeCrab", "Cua gạch Năm Căn — đợt tháng 11", 250, 100m, 90,
+        var b = NewBatch("CS-2611-01", "RoeCrab", "Cua gạch Long Bình — đợt tháng 11", 250, 100m, 90,
             45_000_000, 60_000_000, 75_000_000, Day(-2));
         var costs = Costs(b, "Submitted", Day(-1), null,
             new("Seed", "Cua gạch giống 180–200 g/con", 250, "con", 56_000, 1),
@@ -513,7 +512,7 @@ internal sealed class DemoLifecycleSeeder
             {
                 Batch = b, Slot = box, MediaType = "Photo", FileUri = $"seed/evidence/{b.BatchCode}-{box.SlotCode}.jpg",
                 Sha256 = Sha($"{b.BatchCode}|{box.SlotCode}|{i}"), CapturedAt = at, ReceivedAt = at.AddSeconds(3),
-                Latitude = FarmLatitude, Longitude = FarmLongitude, Source = "InAppCapture",
+                Latitude = Br15DemoSeeder.FarmLatitude, Longitude = Br15DemoSeeder.FarmLongitude, Source = "InAppCapture",
                 RiskScore = flagged ? 0.82m : 0.08m, ReviewStatus = flagged ? "Flagged" : "Accepted", CreatedAt = at.AddSeconds(3),
             });
         }
@@ -547,7 +546,7 @@ internal sealed class DemoLifecycleSeeder
             var photo = new Evidence
             {
                 Batch = b, Slot = box, MediaType = "Photo", FileUri = $"seed/tags/{tagCode}.jpg", Sha256 = Sha(tagCode),
-                CapturedAt = t.AddSeconds(10), ReceivedAt = t.AddSeconds(11), Latitude = FarmLatitude, Longitude = FarmLongitude,
+                CapturedAt = t.AddSeconds(10), ReceivedAt = t.AddSeconds(11), Latitude = Br15DemoSeeder.FarmLatitude, Longitude = Br15DemoSeeder.FarmLongitude,
                 Source = "InAppCapture", RiskScore = 0.05m, ReviewStatus = "Accepted", CreatedAt = t.AddSeconds(11),
             };
             var tag = new CrabTag

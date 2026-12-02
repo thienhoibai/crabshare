@@ -7,7 +7,9 @@ namespace CrabShare.Api.Features.Delivery;
 public sealed record TrancheLineStatus(long LineId, string SpecCode, int OrderedCrabs, int AllocatedCrabs, int SubstitutedCrabs, decimal PricePerKg);
 
 public sealed record TrancheStatusResponse(long TrancheId, string OrderNo, string OrderStatus, int Seq, DateOnly DueDate, string Status,
-    string RecipientName, string RecipientPhone, string DeliveryAddress, IReadOnlyList<TrancheLineStatus> Lines, string? ShipmentNo, string? ShipmentStatus);
+    string RecipientName, string RecipientPhone, string DeliveryAddress, IReadOnlyList<TrancheLineStatus> Lines, string? ShipmentNo, string? ShipmentStatus,
+    DateTimeOffset PlacedAt, decimal? DeliveryDistanceKm, decimal? CurrentDeliveryRadiusKm, bool OutsideRadius, string? DeliveryTerms,
+    long? DeliveryFee, long? OrderDeliveryFeeTotal, long OrderEstimatedValue, long? OrderDepositAmount);
 
 public sealed class CreateShipmentRequest
 {

@@ -57,7 +57,7 @@ public sealed class PreorderQueriesController(PreorderService preorders) : Contr
 
     [HttpGet("api/batches/{code}/delivery-area"), Authorize(Policy = Policies.Customer)]
     [EndpointSummary("Kiểm tra địa chỉ giao có nằm trong hay ngoài bán kính giao của Lô")]
-    public async Task<ActionResult<DeliveryAreaResponse>> DeliveryArea(string code, [FromQuery] long siteId, CancellationToken ct)
+    public async Task<ActionResult<DeliveryAreaResponse>> DeliveryArea(string code, [FromQuery] long? siteId, CancellationToken ct)
         => Ok(await preorders.CheckDeliveryAreaAsync(code, siteId, ct));
 
     [EndpointSummary("Liệt kê đơn đặt trước của hộ nuôi")]

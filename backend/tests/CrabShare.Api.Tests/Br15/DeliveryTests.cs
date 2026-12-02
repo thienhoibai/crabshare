@@ -260,7 +260,7 @@ public sealed class DeliveryTests(Br15Fixture f) : IClassFixture<Br15Fixture>
         Assert.Equal(new[] { ("FAT-L-SPECIAL", 6), ("FAT-M-G1", 3) },
             trace.GetProperty("lines").EnumerateArray().Select(l => (l.GetProperty("specCode").GetString()!, l.GetProperty("crabs").GetInt32())));
         Assert.DoesNotContain("Anh Bếp Trưởng", raw);
-        Assert.DoesNotContain("Quận 1", raw);
+        Assert.DoesNotContain("Điểm nhận thử", raw);
 
         // Hết hạn đổi trả, không khiếu nại: đơn hoàn tất, tiền hàng thành dòng doanh thu (BR-175, BR-184).
         await using (var db = f.OpenDb())
@@ -480,10 +480,10 @@ public sealed class DeliveryTests(Br15Fixture f) : IClassFixture<Br15Fixture>
         var farSite = await Br15Fixture.Body(await Br15Fixture.PostJson(buyer, "/api/me/sites", new
         {
             siteType = "DeliveryAddress",
-            name = "Vựa Cần Thơ",
-            addressLine = "Bến Ninh Kiều, Cần Thơ",
-            latitude = 10.0452m,
-            longitude = 105.7469m,
+            name = "Vựa Hòa Bình",
+            addressLine = "Chợ Hòa Bình, Cà Mau", deliveryPinConfirmed = true,
+            latitude = 9.282m,
+            longitude = 105.625m,
         }));
         var farSiteId = farSite.GetProperty("siteId").GetInt64();
         var linesReq = new[] { new { specCode = "FAT-L-SPECIAL", mode = "ByCount", qtyCrabs = 10 } };
@@ -503,7 +503,7 @@ public sealed class DeliveryTests(Br15Fixture f) : IClassFixture<Br15Fixture>
         var order = await Br15Fixture.Body(await Br15Fixture.PostJson(buyer, "/api/preorders", new
         {
             batchCode = batch.Code, deliverySiteId = farSiteId, lines = linesReq,
-            deliveryQuoteId = quoteId, acceptDeliveryTerms = true,
+            deliveryQuoteId = quoteId, acceptDeliveryTerms = true, acceptFreshnessRisk = true,
         }));
         var orderNo = order.GetProperty("orderNo").GetString()!;
         await Br15Scenario.PayAsync(f, order.GetProperty("deposit").GetProperty("referenceCode").GetString()!);
@@ -511,6 +511,13 @@ public sealed class DeliveryTests(Br15Fixture f) : IClassFixture<Br15Fixture>
         var s = new Setup(batch, customer, orderNo, farmer, buyer);
         var codes = await ReceiveAsync(batch, 10);
         foreach (var c in codes) await GradeAsync(s, c, LSpecial);
+        var summary = await TrancheAsync(s);
+        Assert.Equal(order.GetProperty("placedAt").GetDateTimeOffset(), summary.GetProperty("placedAt").GetDateTimeOffset());
+        Assert.Equal(order.GetProperty("deliveryDistanceKm").GetDecimal(), summary.GetProperty("deliveryDistanceKm").GetDecimal());
+        Assert.Equal(200m, summary.GetProperty("currentDeliveryRadiusKm").GetDecimal());
+        Assert.True(summary.GetProperty("outsideRadius").GetBoolean());
+        Assert.Equal(200_000L, summary.GetProperty("deliveryFee").GetInt64());
+        Assert.Equal(200_000L, summary.GetProperty("orderDeliveryFeeTotal").GetInt64());
         var shipmentNo = await ShipAsync(s, 3.21m);
 
         var confirmed = await Br15Fixture.Body(await Br15Fixture.PostJson(buyer, $"/api/shipments/{shipmentNo}/acceptance/confirm", new { }));

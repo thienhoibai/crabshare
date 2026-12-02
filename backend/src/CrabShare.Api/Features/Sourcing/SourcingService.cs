@@ -3,11 +3,13 @@ using CrabShare.Api.Common.Auditing;
 using CrabShare.Api.Common.Auth;
 using CrabShare.Api.Common.Errors;
 using CrabShare.Api.Features.Batches;
+using CrabShare.Api.Features.Grading;
 using CrabShare.Api.Features.Parties;
 using CrabShare.Api.Features.Quality;
 using CrabShare.Api.Infrastructure.Email;
 using CrabShare.Api.Infrastructure.Persistence;
 using CrabShare.Api.Infrastructure.Persistence.Entities;
+using Microsoft.AspNetCore.DataProtection;
 using Microsoft.EntityFrameworkCore;
 
 namespace CrabShare.Api.Features.Sourcing;
@@ -16,8 +18,9 @@ namespace CrabShare.Api.Features.Sourcing;
 /// WF-05 nguồn hàng và kiểm đầu vào (BR-098…103): đơn mua nguồn, lô nguồn và phiếu nhận hàng, Nhân viên kiểm phẩm được phân ngẫu nhiên
 /// kiểm từng con, con đạt được ghi là CrabUnit có mã cua nội bộ và sự kiện tồn Received.
 /// </summary>
-public sealed class SourcingService(AppDbContext db, ICurrentUser me, TimeProvider clock, IAuditLog audit, BatchAccess access,
-    PartyDirectory parties, QcAssignmentService qc, IWorkflowEmailNotifier? emailNotifier = null)
+public sealed partial class SourcingService(AppDbContext db, ICurrentUser me, TimeProvider clock, IAuditLog audit, BatchAccess access,
+    PartyDirectory parties, QcAssignmentService qc, IDataProtectionProvider protection, IHostEnvironment environment,
+    IConfiguration config, IWorkflowEmailNotifier? emailNotifier = null)
 {
     private static readonly string[] SourcingStatuses = ["Sourcing", "InProduction", "Harvesting", "Selling"];
 
@@ -138,6 +141,19 @@ public sealed class SourcingService(AppDbContext db, ICurrentUser me, TimeProvid
             var batch = await db.Batches.SingleAsync(b => b.BatchId == receipt.BatchId, ct);
             if (receipt.AcceptedCount + receipt.RejectedCount >= lot.DeclaredCount)
                 throw new BusinessRuleException("sourcing.receipt_full", "Đã kiểm đủ số con khai báo của lô nguồn.");
+            var now = clock.GetUtcNow();
+            var assessment = await db.IncomingGradeAiAssessments.SingleOrDefaultAsync(a => a.ReceiptId == receipt.SupplyRecordId
+                && a.CrabNumber == receipt.AcceptedCount + receipt.RejectedCount + 1 && a.Status != "Cancelled", ct);
+            var useAssessment = !string.IsNullOrWhiteSpace(req.AssessmentSessionNo);
+            if (useAssessment && (assessment is not { Status: "Ready", InspectionId: null, WeightG: not null }
+                || assessment.SessionNo != req.AssessmentSessionNo))
+                throw new ConflictException("sourcing.gradeai_not_ready", "Lượt GradeAI này chưa sẵn sàng hoặc thuộc con khác.");
+            if (!useAssessment && assessment is { Status: "Open" or "Received" })
+                throw new ConflictException("sourcing.gradeai_in_progress", "Hủy lượt GradeAI đang chạy trước khi dùng cân ngoài.");
+            var reviewedGrade = useAssessment ? ReviewGrade(assessment!, req, batch.CrabType) : null;
+            var reading = req.WeightReadingToken is { Length: > 0 } token ? ReadWeightTicket(token, receipt, now) : null;
+            var weight = (useAssessment ? assessment!.WeightG : null) ?? reading?.WeightG ?? req.WeightG
+                ?? throw new BusinessRuleException("sourcing.weight_required", "Lấy số cân GradeAI hoặc nhập khối lượng từ cân ngoài.");
             var reasons = new List<string>();
             if (!req.SpeciesOk) reasons.Add("sai loài");
             if (!MatchesCrabType(batch.CrabType, req.Sex, req.Maturity)) reasons.Add("giới tính hoặc độ trưởng thành không đúng loại cua của Lô");
@@ -145,26 +161,29 @@ public sealed class SourcingService(AppDbContext db, ICurrentUser me, TimeProvid
             if (!req.Healthy) reasons.Add("yếu");
             if (!req.TwoClaws) reasons.Add("thiếu càng");
             if (!req.FoodSafe) reasons.Add("dấu hiệu mất an toàn thực phẩm");
+            if (useAssessment && req.AssessmentDecision == "Reject") reasons.Add(req.AssessmentReason!.Trim());
+            if (useAssessment && req.AssessmentDecision != "Reject" && reasons.Count > 0)
+                throw new BusinessRuleException("sourcing.gradeai_reject_required", "Có điều kiện không đạt. Chọn Từ chối để ghi kết quả.");
             var accepted = reasons.Count == 0;
-            var now = clock.GetUtcNow();
             CrabUnit? unit = null;
             if (accepted)
             {
                 unit = new CrabUnit
                 {
                     CrabCode = Codes.New("CU", 8), BatchId = batch.BatchId, SupplyLotId = lot.SupplyRecordId, GoodsReceiptId = receipt.SupplyRecordId,
-                    Species = req.Species.Trim(), Sex = req.Sex, Maturity = req.Maturity, ReceivedWeightG = req.WeightG, Condition = "Healthy",
+                    Species = req.Species.Trim(), Sex = req.Sex ?? "Unknown", Maturity = req.Maturity ?? "Unknown",
+                    ReceivedWeightG = weight, Condition = "Healthy",
                     InventoryStatus = "Received", ReceivedAt = now, CreatedAt = now, UpdatedAt = now,
                 };
                 db.CrabUnits.Add(unit);
                 await db.SaveChangesAsync(ct);
                 db.InventoryEvents.Add(new InventoryEvent
                 {
-                    CrabUnitId = unit.CrabUnitId, BatchId = batch.BatchId, EventType = "Received", OccurredAt = now, WeightG = req.WeightG,
+                    CrabUnitId = unit.CrabUnitId, BatchId = batch.BatchId, EventType = "Received", OccurredAt = now, WeightG = weight,
                     Reason = $"Phiếu nhận {receipt.ReceiptNo}", Source = "Qc", SiteId = receipt.SiteId, ActorId = me.UserId, CreatedAt = now,
                 });
                 receipt.AcceptedCount++;
-                receipt.AcceptedWeightG += (long)decimal.Round(req.WeightG);
+                receipt.AcceptedWeightG += (long)decimal.Round(weight);
             }
             else
             {
@@ -173,23 +192,64 @@ public sealed class SourcingService(AppDbContext db, ICurrentUser me, TimeProvid
             var inspection = new QcInspection
             {
                 InspectionNo = Codes.New("QC", 10), InspectionKind = "Incoming", BatchId = batch.BatchId, GoodsReceiptId = receipt.SupplyRecordId,
-                CrabUnitId = unit?.CrabUnitId, InspectorId = me.UserId, InspectedAt = now, Species = req.Species.Trim(), Sex = req.Sex,
-                Maturity = req.Maturity, SpeciesOk = req.SpeciesOk, Alive = req.Alive, Healthy = req.Healthy, TwoClaws = req.TwoClaws,
-                FoodSafe = req.FoodSafe, WeightG = req.WeightG, SensoryResult = req.Note?.Trim(),
+                CrabUnitId = unit?.CrabUnitId, InspectorId = me.UserId, InspectedAt = now, Species = req.Species.Trim(), Sex = req.Sex ?? "Unknown",
+                Maturity = req.Maturity ?? "Unknown", SpeciesOk = req.SpeciesOk, Alive = req.Alive, Healthy = req.Healthy, TwoClaws = req.TwoClaws,
+                FoodSafe = req.FoodSafe, WeightG = weight, SensoryResult = req.Note?.Trim(),
                 Conclusion = accepted ? "Accepted" : "Rejected", RejectReason = accepted ? null : "Không đạt: " + string.Join(", ", reasons),
                 CreatedAt = now,
             };
             db.QcInspections.Add(inspection);
             await db.SaveChangesAsync(ct);
-            return new InspectionResponse(inspection.InspectionNo, inspection.Conclusion, inspection.RejectReason, unit?.CrabCode, req.WeightG);
+            if (useAssessment)
+            {
+                assessment!.InspectionId = inspection.QcRecordId;
+                assessment.ReviewAction = req.AssessmentDecision;
+                assessment.ReviewedGrade = reviewedGrade;
+                assessment.RoeAssessment = req.RoeAssessment;
+                assessment.ReviewReason = req.AssessmentReason?.Trim();
+                await db.SaveChangesAsync(ct);
+            }
+            else if (assessment is not null && !assessment.IsDemo)
+            {
+                assessment.Status = "Cancelled";
+                await db.SaveChangesAsync(ct);
+            }
+            if (reading is not null)
+                await audit.WriteAsync("qc_inspection", inspection.QcRecordId, "capture_weight", null,
+                    new { receipt.ReceiptNo, reading.StationCode, reading.IsDemo, reading.CapturedAt, WeightG = weight }, ct);
+            return new InspectionResponse(inspection.InspectionNo, inspection.Conclusion, inspection.RejectReason, unit?.CrabCode, weight);
         }, ct, IsolationLevel.Serializable);
     }
 
-    /// <summary>BR-028: giới tính và độ trưởng thành khớp loại cua của Lô (cua gạch, cua gạch dầu, cua cái non là cua cái).</summary>
-    internal static bool MatchesCrabType(string crabType, string sex, string maturity) => crabType switch
+    private static string? ReviewGrade(IncomingGradeAiAssessment assessment, IncomingInspectionRequest req, string crabType)
     {
-        "RoeCrab" or "OilRoeCrab" => sex == "Female" && maturity == "Mature",
-        "YoungFemaleCrab" => sex == "Female" && maturity == "Immature",
+        if (req.AssessmentDecision is ("Reject" or "Regrade") && string.IsNullOrWhiteSpace(req.AssessmentReason))
+            throw new BusinessRuleException("sourcing.gradeai_reason_required", "Ghi lý do khi từ chối hoặc chọn hạng thủ công.");
+        if (req.AssessmentDecision == "Reject") return null;
+        var grade = req.AssessmentDecision switch
+        {
+            "Approve" => assessment.ProposedGrade,
+            "Regrade" => req.ManualGrade,
+            _ => null,
+        };
+        if (!GradeLabels.IsGrade(grade))
+            throw new BusinessRuleException("sourcing.gradeai_grade_required", "Chọn hạng cua trước khi duyệt.");
+        if (req.AssessmentDecision == "Approve" && HoldReasons.Parse(assessment.HoldReasons).Any(r =>
+            r is HoldReasons.CaliperRequired or HoldReasons.ImageQuality or HoldReasons.LowConfidence))
+            throw new BusinessRuleException("sourcing.gradeai_regrade_required", "Ảnh hoặc số đo cần kiểm lại. Hãy dùng Phân hạng lại.");
+        if (RoeAssessments.IsRequiredFor(crabType) && !RoeAssessments.IsValid(req.RoeAssessment))
+            throw new BusinessRuleException("sourcing.gradeai_roe_required", "Chọn mức gạch trước khi ghi kết quả.");
+        if (RoeAssessments.MaxAllowedGrade(crabType, req.RoeAssessment) is { } limit &&
+            GradeLabels.GradeRank(grade) > GradeLabels.GradeRank(limit))
+            throw new BusinessRuleException("sourcing.gradeai_roe_limit", "Mức gạch đã chọn yêu cầu hạng thấp hơn. Chọn Phân hạng lại.");
+        return grade;
+    }
+
+    /// <summary>BR-028: giới tính và độ trưởng thành khớp loại cua của Lô (cua gạch, cua gạch dầu, cua cái non là cua cái).</summary>
+    internal static bool MatchesCrabType(string crabType, string? sex, string? maturity) => crabType switch
+    {
+        "RoeCrab" or "OilRoeCrab" => (sex is null or "Unknown" or "Female") && (maturity is null or "Unknown" or "Mature"),
+        "YoungFemaleCrab" => (sex is null or "Unknown" or "Female") && (maturity is null or "Unknown" or "Immature"),
         _ => true,
     };
 
@@ -208,6 +268,8 @@ public sealed class SourcingService(AppDbContext db, ICurrentUser me, TimeProvid
             var now = clock.GetUtcNow();
             receipt.Status = "Completed";
             receipt.CompletedAt = now;
+            await db.IncomingGradeAiAssessments.Where(a => a.ReceiptId == receipt.SupplyRecordId && a.InspectionId == null
+                && a.Status != "Cancelled").ExecuteUpdateAsync(set => set.SetProperty(a => a.Status, "Cancelled"), ct);
             var lot = await db.SupplyLots.SingleAsync(l => l.SupplyRecordId == receipt.SupplyLotId, ct);
             var po = await db.ProcurementOrders.SingleAsync(p => p.SupplyRecordId == lot.ProcurementOrderId, ct);
             await db.SaveChangesAsync(ct);

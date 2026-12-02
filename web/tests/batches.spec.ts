@@ -70,7 +70,7 @@ test('tạo Lô P nháp qua hai bước ngắn rồi sang bước chi phí', asy
   await expect(page.getByRole('status').filter({ hasText: 'Đã tạo Lô nháp.' })).toBeVisible()
   const body: BatchRequest = {
     title: created.title, crabType: 'RoeCrab', plannedQuantity: 600, hasHolding: true, holdingDays: 30, restockCutoffDays: 15, expectedAvgWeightG: 420, expectedGrade: null,
-    saleDays: 14, deliveryRadiusKm: 50, dispatchSiteId: null, expectedReceiptDate: dateFromNow(30), minViableCapital: 150_000_000, minViableBasis: 'Đủ nuôi 500 con',
+    saleDays: 14, deliveryRadiusKm: 200, dispatchSiteId: null, expectedReceiptDate: dateFromNow(30), minViableCapital: 150_000_000, minViableBasis: 'Đủ nuôi 500 con',
     survivalThresholdPct: 85, baseRemunerationPct: 12, remunerationTiers: [], floorPricePerKg: 380_000, offtakeBuyerPartyId: 33, settlementBasis: 'StandardCost',
     offers: [{ specCode: 'RC-L-G1', pricePerKg: 520_000, conversionWeightG: 420, offeredQuantity: 360 }],
   }

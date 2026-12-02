@@ -22,8 +22,11 @@ internal static class Br15DemoSeeder
     public const string RailCameraKey = "dk_demo_railcam_namcan_r02_2026";
     public const string WaterSensorCode = "WS-NC-01";
     public const string WaterSensorKey = "dk_demo_water_namcan_2026";
-    public const decimal FarmLatitude = 8.760100m;
-    public const decimal FarmLongitude = 105.050300m;
+    // Ghim mô phỏng phục vụ demo giao nhận quanh Vinhomes Grand Park (Quận 9 cũ).
+    public const string City = "Thành phố Hồ Chí Minh";
+    public const string BuyerAddressLine = "Điểm nhận mẫu khu Vinhomes Grand Park, Phường Long Bình";
+    public const decimal FarmLatitude = 10.847900m;
+    public const decimal FarmLongitude = 106.827900m;
 
     public static async Task SeedAsync(AppDbContext db, PartyDirectory parties, DemoLifecycleSeeder.People p, AppUser buyer, DateTimeOffset now,
         ILogger log, CancellationToken ct = default)
@@ -37,16 +40,18 @@ internal static class Br15DemoSeeder
         PartySite Site(long partyId, string code, string type, string name, string address, decimal lat, decimal lng, string? contact = null, string? phone = null)
             => new()
             {
-                PartyId = partyId, SiteCode = code, SiteType = type, Name = name, AddressLine = address, Latitude = lat, Longitude = lng,
+                PartyId = partyId, SiteCode = code, SiteType = type, DeliveryPinConfirmed = type == "DeliveryAddress", Name = name, AddressLine = address, Latitude = lat, Longitude = lng,
                 ContactName = contact, ContactPhone = phone, IsDefault = true, Status = "Active", CreatedAt = now, UpdatedAt = now,
             };
         if (!await db.PartySites.AnyAsync(s => s.PartyId == farmParty && s.SiteType == "Farm", ct))
-            db.PartySites.Add(Site(farmParty, "TRAI-NC-01", "Farm", "Trại cua hộp Năm Căn", p.Farm.FarmAddress, FarmLatitude, FarmLongitude));
-        var qcSite = Site(farmParty, "TKP-NC-01", "QcStation", "Trạm kiểm phẩm tại trại Năm Căn", p.Farm.FarmAddress, FarmLatitude, FarmLongitude);
+            db.PartySites.Add(Site(farmParty, "TRAI-NC-01", "Farm", "Trại cua mẫu Long Bình", p.Farm.FarmAddress, FarmLatitude, FarmLongitude));
+        var qcSite = Site(farmParty, "TKP-NC-01", "QcStation", "Trạm kiểm phẩm Long Bình", p.Farm.FarmAddress, FarmLatitude, FarmLongitude);
         db.PartySites.Add(qcSite);
         var buyerParty = await parties.PartyIdOfUserAsync(buyer.UserId, ct);
-        db.PartySites.Add(Site(buyerParty, "GIAO-KH-01", "DeliveryAddress", "Nhà hàng hải sản Sài Gòn", "12 Nguyễn Huệ, phường Sài Gòn, TP. Hồ Chí Minh",
-            10.776900m, 106.700900m, buyer.FullName, buyer.Phone));
+        var deliverySite = Site(buyerParty, "GIAO-KH-01", "DeliveryAddress", "Nhà hàng mẫu Grand Park", BuyerAddressLine,
+            10.840900m, 106.836100m, buyer.FullName, buyer.Phone);
+        deliverySite.Province = City;
+        db.PartySites.Add(deliverySite);
         await db.SaveChangesAsync(ct);
         // Trại mẫu được tạo sẵn ở trạng thái Approved nên chưa qua bước Admin duyệt: đồng bộ đối tác như khi duyệt thật
         // (tên pháp lý theo hồ sơ hộ nuôi, đã xác minh, vai trò người nuôi). Thiếu bước này thì lệnh chi giải ngân cho trại
@@ -73,7 +78,7 @@ internal static class Br15DemoSeeder
             CreatedAt = now.AddDays(-95), UpdatedAt = now,
             Roles = { new PartnerRole { RoleType = role, Status = "Active", ValidFrom = now.AddDays(-90), CreatedAt = now.AddDays(-90), UpdatedAt = now } },
         };
-        var supplier = Org("Vựa cua Rạch Gốc", "Household", PartnerRoleTypes.Supplier);
+        var supplier = Org("Vựa cua mẫu Long Bình", "Household", PartnerRoleTypes.Supplier);
         var offtake = Org("Công ty TNHH Hải sản Phương Nam", "Company", PartnerRoleTypes.OfftakeBuyer);
         db.Parties.AddRange(supplier, offtake);
         await db.SaveChangesAsync(ct);
@@ -94,9 +99,9 @@ internal static class Br15DemoSeeder
 
         // 5. Lô P đang nuôi (WF-02 → WF-05): 40 con được cấp vốn, Chi phí chuẩn 425.000 đ mỗi con.
         var stocked = now.AddDays(-12);
-        // Điểm xuất hàng của hai Lô mẫu là trại Năm Căn: đặt trước cần nó để tính khoảng cách giao (BR-084, BR-085).
+        // Điểm xuất hàng của hai Lô mẫu là trại Long Bình: đặt trước cần nó để tính khoảng cách giao (BR-084, BR-085).
         var dispatchSite = await db.PartySites.Where(x => x.PartyId == farmParty && x.SiteType == "Farm").Select(x => x.PartyRecordId).FirstAsync(ct);
-        var pBatch = NewBatch("CS-2611-P1", "Cua thịt hộp RAS Năm Căn — đợt tháng 11", p, farmParty, offtake.PartyId, ruleSet, now);
+        var pBatch = NewBatch("CS-2611-P1", "Cua thịt hộp RAS Long Bình — đợt tháng 11", p, farmParty, offtake.PartyId, ruleSet, now);
         pBatch.DispatchSiteId = dispatchSite;
         pBatch.BatchMode = "P";
         pBatch.Status = "InProduction";
@@ -162,7 +167,7 @@ internal static class Br15DemoSeeder
         await db.SaveChangesAsync(ct);
         var lot = new SupplyLot
         {
-            LotCode = "LN-2611-P1-01", ProcurementOrderId = po.SupplyRecordId, BatchId = pBatch.BatchId, OriginRegion = "Rạch Gốc, Ngọc Hiển, Cà Mau",
+            LotCode = "LN-2611-P1-01", ProcurementOrderId = po.SupplyRecordId, BatchId = pBatch.BatchId, OriginRegion = "Long Bình, Thành phố Hồ Chí Minh",
             HarvestedOn = DateOnly.FromDateTime(stocked.AddDays(-1).UtcDateTime), DeclaredSpecies = "Scylla paramamosain", DeclaredCount = 40, DeclaredWeightKg = 12.0m,
             CreatedAt = stocked.AddHours(-6),
         };
@@ -240,7 +245,7 @@ internal static class Br15DemoSeeder
         await db.SaveChangesAsync(ct);
 
         // 7. Lô T đang nhận đặt trước theo quy cách, không lưu nuôi (WF-04, BR-085).
-        var tBatch = NewBatch("CS-2611-T1", "Cua thịt thu mua Năm Căn — giao cuối tháng 12", p, await parties.PlatformPartyIdAsync(ct), offtake.PartyId, ruleSet, now);
+        var tBatch = NewBatch("CS-2611-T1", "Cua thịt thu mua Long Bình — giao cuối tháng 12", p, await parties.PlatformPartyIdAsync(ct), offtake.PartyId, ruleSet, now);
         tBatch.DispatchSiteId = dispatchSite;
         tBatch.BatchMode = "T";
         tBatch.Status = "Sourcing";
@@ -269,7 +274,7 @@ internal static class Br15DemoSeeder
         BatchCode = code, OperatorId = p.Farm.OperatorId, CrabType = "FatteningMudCrab", Title = title, ExpectedOutputKg = 100, CycleDays = 35, RestockCutoffDays = 15,
         MinContribution = 1_000_000, FrozenStockCapMonths = 4, OfftakePreorderCapPct = 60, OfftakeDepositPct = 15, CreatedAt = now.AddDays(-45), UpdatedAt = now,
         ApprovedAt = now.AddDays(-41), ApprovedBy = p.Admin.UserId, ExecutorPartyId = executorParty, HasHolding = true, ExpectedAvgWeightG = 420, ExpectedGrade = "Đặc cấp, Cấp 1",
-        SaleDays = 14, DeliveryRadiusKm = 400, FloorPricePerKg = 300_000, OfftakeBuyerPartyId = offtakeParty, SettlementBasis = "StandardCost",
+        SaleDays = 14, DeliveryRadiusKm = 200, FloorPricePerKg = 300_000, OfftakeBuyerPartyId = offtakeParty, SettlementBasis = "StandardCost",
         ExpectedReceiptDate = DateOnly.FromDateTime(now.AddDays(-14).UtcDateTime), GradeRuleSetId = ruleSet,
         BatchAccount = new BatchAccount { ProviderName = "Sandbox", ProviderAccountNo = "SBX" + code.Replace("-", ""), Status = "Open", OpenedAt = now.AddDays(-41), CreatedAt = now.AddDays(-41), UpdatedAt = now },
     };

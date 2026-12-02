@@ -1,46 +1,89 @@
-/* Bảng đơn đặt trước mà người nuôi thấy: quy cách, giá trị ước tính, cọc, đợt giao. Mã đơn dẫn tới mục giao hàng của Lô. */
+import { useState } from 'react'
 import type { PreorderResponse } from '../../../shared/api/api.gen'
-import { Money, OpTable, StatusBadge, formatDate } from '../../../shared/ui/console'
-import { batchHref } from './common'
+import { Money, OpKv, OpModal, OpTable, StatusBadge, formatDate, formatDateTime } from '../../../shared/ui/console'
+import { batchHref, fmtKg, fmtNum } from './common'
 import './sales.css'
 
 export function PreorderTable({ rows, showBatch = false, empty = 'Chưa có đơn đặt trước nào' }: { rows: PreorderResponse[]; showBatch?: boolean; empty?: string }) {
+  const [orderNo, setOrderNo] = useState<string | null>(null)
+  const selected = rows.find(o => o.orderNo === orderNo)
   return (
-    <OpTable
-      rows={rows}
-      rowKey={(o) => o.orderNo}
-      empty={empty}
-      columns={[
-        {
-          key: 'no', header: 'Đơn', cell: (o) => (
-            <>
-              <a className="op-link op-mono" href={batchHref(o.batchCode, 'giao-hang')}>{o.orderNo}</a>
-              <span className="os-sub">
-                {formatDate(o.placedAt)}
-                {showBatch ? ` · Lô ${o.batchCode}` : ''}
-                {o.outsideRadius ? ' · Ngoài bán kính (Đã cam kết CL)' : ''}
-              </span>
-            </>
-          ),
-        },
-        {
-          key: 'lines', header: 'Quy cách', cell: (o) => (
-            <div className="os-lines">
-              {o.lines.map((l) => <span key={l.lineId}>{l.specName}: <b>{l.convertedCrabs} con</b></span>)}
-            </div>
-          ),
-        },
-        { key: 'value', header: 'Giá trị ước tính', num: true, cell: (o) => <Money value={o.estimatedValue} /> },
-        { key: 'deposit', header: 'Đặt cọc', num: true, cell: (o) => <><Money value={o.depositAmount} /><span className="os-sub">{o.depositedAt ? 'Đã cọc' : 'Chưa cọc'}</span></> },
-        {
-          key: 'tranches', header: 'Đợt giao', cell: (o) => o.tranches.length === 0 ? '—' : (
-            <div className="os-lines">
-              {o.tranches.map((t) => <span key={t.trancheId}>Đợt {t.seq} · {formatDate(t.dueDate)}</span>)}
-            </div>
-          ),
-        },
-        { key: 'status', header: 'Trạng thái', cell: (o) => <><StatusBadge kind="order" value={o.status} />{o.cancelReason && <span className="os-sub">{o.cancelReason}</span>}</> },
-      ]}
-    />
+    <>
+      <OpTable
+        rows={rows}
+        rowKey={(o) => o.orderNo}
+        empty={empty}
+        onRowClick={o => setOrderNo(o.orderNo)}
+        columns={[
+          {
+            key: 'no', header: 'Đơn', cell: (o) => (
+              <>
+                <button type="button" className="os-order-link op-mono" aria-haspopup="dialog" onClick={e => {
+                  e.stopPropagation()
+                  setOrderNo(o.orderNo)
+                }}>{o.orderNo}</button>
+                <span className="os-sub">Đặt lúc {formatDateTime(o.placedAt)}{showBatch && ` · Lô ${o.batchCode}`}</span>
+                <span className="os-sub">{o.deliveryDistanceKm == null ? 'Khoảng cách chưa ghi nhận' : `Cách trại ≈ ${fmtNum(o.deliveryDistanceKm, 'km')}`}{o.outsideRadius && ' · Giao xa'}</span>
+              </>
+            ),
+          },
+          {
+            key: 'lines', header: 'Quy cách', cell: (o) => (
+              <div className="os-lines">
+                {o.lines.map((l) => <span key={l.lineId}>{l.specName}: <b>{l.convertedCrabs} con</b></span>)}
+              </div>
+            ),
+          },
+          { key: 'value', header: 'Giá trị ước tính', num: true, cell: (o) => <Money value={o.estimatedValue} /> },
+          { key: 'deposit', header: 'Đặt cọc', num: true, cell: (o) => <><Money value={o.depositAmount} /><span className="os-sub">{o.depositedAt ? 'Đã cọc' : 'Chưa cọc'}</span></> },
+          {
+            key: 'tranches', header: 'Đợt giao', cell: (o) => o.tranches.length === 0 ? '—' : (
+              <div className="os-lines">
+                {o.tranches.map((t) => <span key={t.trancheId}>Đợt {t.seq} · {formatDate(t.dueDate)}</span>)}
+              </div>
+            ),
+          },
+          { key: 'status', header: 'Trạng thái', cell: (o) => <><StatusBadge kind="order" value={o.status} />{o.cancelReason && <span className="os-sub">{o.cancelReason}</span>}</> },
+        ]}
+      />
+      {selected && <PreorderDetails order={selected} showBatchLink={showBatch} onClose={() => setOrderNo(null)} />}
+    </>
+  )
+}
+
+function PreorderDetails({ order: o, showBatchLink, onClose }: { order: PreorderResponse; showBatchLink: boolean; onClose: () => void }) {
+  const specNames = new Map(o.lines.map(l => [l.specCode, l.specName]))
+  return (
+    <OpModal wide title={`Đơn ${o.orderNo}`} sub={`Lô ${o.batchCode} · Đặt lúc ${formatDateTime(o.placedAt)}`} onClose={onClose}>
+      <div className="op-stack">
+        <OpKv items={[
+          { label: 'Địa chỉ nhận đã chốt', value: o.deliveryAddress || 'Chưa ghi nhận' },
+          { label: 'Khoảng cách ước tính khi đặt', value: o.deliveryDistanceKm == null ? 'Chưa ghi nhận' : `${fmtNum(o.deliveryDistanceKm, 'km')} đường chim bay` },
+          { label: 'Trạng thái đơn', value: <StatusBadge kind="order" value={o.status} /> },
+          { label: 'Giá trị ước tính', value: <Money value={o.estimatedValue} /> },
+          { label: `Tiền cọc ${o.depositRatePct}%`, value: <><Money value={o.depositAmount} /><span className="os-sub">{o.depositedAt ? `Đã cọc lúc ${formatDateTime(o.depositedAt)}` : 'Chưa cọc'}</span></> },
+          { label: 'Tổng phụ phí giao xa đã chốt', value: <Money value={o.deliveryFeeTotal ?? (o.outsideRadius ? null : 0)} /> },
+          ...(o.deliveryTerms ? [{ label: 'Điều kiện giao đã chốt', value: o.deliveryTerms }] : []),
+          ...(o.cancelReason ? [{ label: 'Lý do huỷ', value: o.cancelReason }] : []),
+        ]} />
+        <section>
+          <h4 className="rd-h3">Quy cách đã đặt</h4>
+          <OpTable rows={o.lines} rowKey={l => l.lineId} columns={[
+            { key: 'spec', header: 'Quy cách', cell: l => l.specName },
+            { key: 'qty', header: 'Số lượng', cell: l => l.qtyKg != null ? fmtKg(l.qtyKg) : `${l.qtyCrabs ?? l.convertedCrabs} con` },
+            { key: 'price', header: 'Đơn giá/kg', num: true, cell: l => <Money value={l.pricePerKg} /> },
+          ]} />
+        </section>
+        <section>
+          <h4 className="rd-h3">Lịch giao</h4>
+          <OpTable rows={o.tranches} rowKey={t => t.trancheId} empty="Đơn chưa có đợt giao" columns={[
+            { key: 'seq', header: 'Đợt giao', cell: t => <>Đợt {t.seq}<span className="os-sub">{formatDate(t.dueDate)}</span></> },
+            { key: 'lines', header: 'Hàng cần giao', cell: t => t.lines.map(l => <div key={l.specCode}>{specNames.get(l.specCode) ?? l.specCode} · {l.qtyKg != null ? fmtKg(l.qtyKg) : `${l.qtyCrabs ?? l.convertedCrabs} con`}</div>) },
+            ...(o.outsideRadius ? [{ key: 'fee', header: 'Phụ phí', num: true, cell: (t: PreorderResponse['tranches'][number]) => <Money value={t.deliveryFee} /> }] : []),
+          ]} />
+        </section>
+        {showBatchLink && <a className="op-link" href={batchHref(o.batchCode, 'giao-hang')}>Mở mục giao hàng của lô {o.batchCode}</a>}
+      </div>
+    </OpModal>
   )
 }

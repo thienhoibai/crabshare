@@ -190,3 +190,85 @@
   .customer-catalogue a.op-card { transition: none; }
   .customer-catalogue a.op-card:hover { transform: none; }
 }
+
+.customer-order-summary { gap: 12px; }
+.customer-checkout-address { display: grid; gap: 5px; min-width: 0; border-bottom: 1px solid var(--line); padding-bottom: 12px; font-size: 14px; line-height: 1.45; }
+.customer-address-heading { display: flex; align-items: center; justify-content: space-between; gap: 8px; flex-wrap: wrap; }
+.customer-address-heading button {
+  display: inline-flex; align-items: center; gap: 4px; min-height: 32px; padding: 0 2px;
+  color: var(--fg); background: transparent; border: 0; font: inherit; font-size: 13px; font-weight: 600; cursor: pointer;
+}
+.customer-address-heading button:hover, .customer-dispatch summary:hover b { text-decoration: underline; }
+.customer-checkout-address p { margin: 0; overflow-wrap: anywhere; }
+.customer-checkout-address select { width: 100%; min-width: 0; text-overflow: ellipsis; }
+.customer-dispatch { margin-top: 4px; }
+.customer-dispatch summary { display: flex; align-items: center; gap: 6px; min-height: 32px; cursor: pointer; list-style: none; overflow-wrap: anywhere; }
+.customer-dispatch summary::-webkit-details-marker { display: none; }
+.customer-dispatch summary svg { flex: none; }
+.customer-dispatch summary svg:last-child { margin-left: auto; }
+.customer-dispatch[open] summary svg:last-child { transform: rotate(180deg); }
+.customer-dispatch > div { display: grid; gap: 5px; padding: 4px 0 8px 22px; color: var(--muted); }
+.customer-delivery-area { display: grid; gap: 6px; }
+.customer-delivery-area a, .customer-dispatch a { text-decoration: underline; }
+.customer-delivery-distance, .customer-delivery-ok { display: flex; align-items: center; flex-wrap: wrap; gap: 4px 12px; }
+.customer-delivery-ok { gap: 4px; color: var(--customer-positive-ink); }
+.customer-buyer-type { grid-template-columns: auto minmax(0, 1fr); align-items: center; gap: 12px; }
+.customer-buyer-type select { width: 100%; min-width: 0; }
+.op-subform.customer-delivery-pin { grid-template-columns: minmax(0, 1fr); min-width: 0; }
+.customer-delivery-pin [role="status"]:empty { display: none; }
+@media (max-width: 1100px) {
+  .customer-checkout > .op-aside { grid-row: 1; position: static; }
+}
+
+.customer-delivery-schedule {
+  display: grid;
+  gap: 8px;
+  padding-bottom: 12px;
+  border-bottom: 1px solid var(--line);
+  font-size: 14px;
+}
+.customer-delivery-schedule h2 { margin: 0; font-size: 16px; }
+.customer-delivery-schedule p { margin: 0; overflow-wrap: anywhere; }
+.customer-risk-switch {
+  display: inline-flex;
+  align-items: center;
+  gap: 8px;
+  min-height: 44px;
+  padding: 0;
+  border: 0;
+  background: transparent;
+  color: var(--fg);
+  font: inherit;
+  font-weight: 600;
+  text-align: start;
+  cursor: pointer;
+}
+.customer-risk-switch:focus-visible { outline: 2px solid var(--accent); outline-offset: 2px; }
+.customer-risk-switch__track {
+  display: inline-flex;
+  flex: none;
+  align-items: center;
+  width: 38px;
+  height: 22px;
+  padding: 3px;
+  box-sizing: border-box;
+  border-radius: 99px;
+  background-color: #666;
+}
+.customer-risk-switch__track::after {
+  content: '';
+  width: 16px;
+  height: 16px;
+  border-radius: 50%;
+  background: white;
+}
+.customer-risk-switch[aria-checked="true"] .customer-risk-switch__track { background-color: #14734b; }
+.customer-risk-switch[aria-checked="true"] .customer-risk-switch__track::after { transform: translateX(16px); }
+@media (prefers-reduced-motion: no-preference) {
+  .customer-risk-switch__track::after { transition: transform 140ms ease; }
+}
+
+.customer-shipping-tariff summary { font-weight: 600; cursor: pointer; padding-block: 5px; }
+.customer-shipping-tariff table { width: 100%; border-collapse: collapse; margin-block: 6px; font-variant-numeric: tabular-nums; }
+.customer-shipping-tariff th, .customer-shipping-tariff td { padding: 5px 0; text-align: start; border-bottom: 1px solid var(--line); }
+.customer-shipping-tariff th:last-child, .customer-shipping-tariff td:last-child { text-align: end; }

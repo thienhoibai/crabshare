@@ -21,19 +21,22 @@ function QuoteDecisionModal({ quote, accept, onClose, onDone }: {
   onDone: () => void
 }) {
   const [terms, setTerms] = useState(accept ? 'Giao xe lạnh đóng thùng xốp, nhận trong ngày' : '')
-  const [fees, setFees] = useState<Record<number, number>>(() => Object.fromEntries(quote.tranches.map((t, idx) => [t.seq ?? idx + 1, 0])))
+  const [fees, setFees] = useState<Record<number, number | null>>({})
+  const valid = terms.trim().length >= 3 && (!accept || (
+    quote.tranches.every((t, idx) => fees[t.seq ?? idx + 1] != null) && Object.values(fees).some(fee => fee != null && fee > 0)
+  ))
   const decide = useSend<DeliveryQuoteResponse, DeliveryQuoteDecisionRequest>(
     'post',
     `/api/operators/me/preorder-delivery-quotes/${quote.quoteId}/decision`,
     {
-      success: accept ? 'Đã gửi điều kiện và phụ phí giao xa cho khách.' : 'Đã từ chối yêu cầu giao ngoài bán kính.',
+      success: accept ? 'Đã gửi điều kiện và phụ phí giao xa cho khách.' : 'Đã từ chối yêu cầu giao xa.',
       quietError: true,
       onSuccess: () => { onDone(); onClose() },
     },
   )
 
   const submit = () => {
-    if (terms.trim().length < 3) return
+    if (!valid) return
     decide.mutate({
       accept,
       terms: terms.trim(),
@@ -49,21 +52,22 @@ function QuoteDecisionModal({ quote, accept, onClose, onDone }: {
           label: `Đợt ${tranche.seq} · ${formatDate(tranche.dueDate)}`,
           value: tranche.lines.map((line) => `${line.specCode}: ${line.qtyCrabs != null ? `${line.qtyCrabs} con` : `${line.qtyKg} kg`}`).join(', '),
         }))} />
-        <Field label={accept ? 'Điều kiện giao hàng ngoài bán kính' : 'Lý do từ chối'} required>
+        <Field label={accept ? 'Điều kiện giao xa' : 'Lý do từ chối'} required>
           <TextArea value={terms} maxLength={500} onChange={(e) => setTerms(e.target.value)} />
         </Field>
         {accept && quote.tranches.map((t, idx) => {
           const seq = t.seq ?? idx + 1
           return (
             <Field key={seq} label={`Phụ phí đợt ${seq} (giao ${formatDate(t.dueDate)})`}>
-              <NumberInput unit="đ" value={fees[seq] ?? 0} onChange={(v) => setFees((prev) => ({ ...prev, [seq]: v ?? 0 }))} />
+              <NumberInput unit="đ" max={100_000_000} value={fees[seq] ?? null} onChange={(v) => setFees((prev) => ({ ...prev, [seq]: v }))} />
             </Field>
           )
         })}
+        {accept && <small className="rd-muted">Nhập phí cho từng đợt. Tổng phụ phí giao xa phải lớn hơn 0 đ.</small>}
         {decide.isError && <OpNote tone="danger">{errorMessage(decide.error)}</OpNote>}
         <div className="op-modal__foot">
           <OpBtn type="button" variant="ghost" onClick={onClose}>Đóng</OpBtn>
-          <OpBtn type="button" variant={accept ? 'primary' : 'danger'} disabled={terms.trim().length < 3 || decide.isPending} onClick={submit}>
+          <OpBtn type="button" variant={accept ? 'primary' : 'danger'} disabled={!valid || decide.isPending} onClick={submit}>
             {decide.isPending ? 'Đang gửi…' : accept ? 'Gửi điều kiện & phụ phí' : 'Xác nhận từ chối'}
           </OpBtn>
         </div>
@@ -86,10 +90,10 @@ export default function PreordersPage() {
 
   return (
     <>
-      <OpHeading eyebrow="Bán và giao" title="Đơn đặt trước" description="Bấm mã đơn để mở mục giao hàng của Lô." />
+      <OpHeading eyebrow="Bán và giao" title="Đơn đặt trước" description="Chọn đơn để xem địa chỉ nhận, khoảng cách và lịch giao." />
 
       {pendingQuotes.length > 0 && (
-        <OpPanel title="Yêu cầu giao ngoài bán kính" subtitle="Khách ở xa cần bạn báo điều kiện vận chuyển & phụ phí theo từng đợt (hiệu lực tối đa 48 giờ).">
+        <OpPanel title="Yêu cầu giao xa" subtitle="Khách ở xa cần bạn báo điều kiện vận chuyển & phụ phí theo từng đợt (hiệu lực tối đa 48 giờ).">
           <OpTable
             rows={pendingQuotes}
             rowKey={(q) => q.quoteId}

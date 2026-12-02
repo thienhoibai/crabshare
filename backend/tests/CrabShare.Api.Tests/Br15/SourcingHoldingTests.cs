@@ -2,6 +2,7 @@ using System.Net;
 using System.Net.Http.Json;
 using System.Text.Json;
 using CrabShare.Api.Common.Auth;
+using CrabShare.Api.Features.Devices;
 using CrabShare.Api.Features.Quality;
 using CrabShare.Api.Infrastructure.Persistence.Entities;
 using Microsoft.EntityFrameworkCore;
@@ -60,15 +61,7 @@ public sealed class SourcingHoldingTests(Br15Fixture f) : IClassFixture<Br15Fixt
     /// <summary>Nhận 3 con: 2 đạt, 1 thiếu càng. Trả về mã hai con đạt.</summary>
     private async Task<(string Receipt, string[] Codes)> ReceiveAsync(Opened o, long supplierId)
     {
-        var po = await Br15Fixture.Body(await Br15Fixture.PostJson(o.Farmer, $"/api/batches/{o.Batch.Code}/procurement-orders", new
-        {
-            supplierPartyId = supplierId, orderedOn = DateOnly.FromDateTime(DateTime.UtcNow), agreedSpec = "Cua thịt 350–450 g", quantity = 100, unitPrice = 250_000,
-        }));
-        var receipt = await Br15Fixture.Body(await Br15Fixture.PostJson(o.Farmer, $"/api/procurement-orders/{po.GetProperty("poNo").GetString()}/receipts", new
-        {
-            originRegion = "Năm Căn, Cà Mau", harvestedOn = DateOnly.FromDateTime(DateTime.UtcNow.AddDays(-1)), declaredSpecies = "Scylla paramamosain",
-            declaredCount = 3, declaredWeightKg = 1.2m,
-        }));
+        var receipt = await OpenReceiptAsync(o, supplierId);
         var receiptNo = receipt.GetProperty("receiptNo").GetString()!;
         var qcId = receipt.GetProperty("qcUserId").GetInt64();
         using var qc = f.Client(qcId, Roles.QcInspector);
@@ -83,6 +76,114 @@ public sealed class SourcingHoldingTests(Br15Fixture f) : IClassFixture<Br15Fixt
         Assert.Equal(2, done.GetProperty("acceptedCount").GetInt32());
         Assert.Equal(1, done.GetProperty("rejectedCount").GetInt32());
         return (receiptNo, [a.GetProperty("crabCode").GetString()!, b.GetProperty("crabCode").GetString()!]);
+    }
+
+    private static async Task<JsonElement> OpenReceiptAsync(Opened o, long supplierId)
+    {
+        var po = await Br15Fixture.Body(await Br15Fixture.PostJson(o.Farmer, $"/api/batches/{o.Batch.Code}/procurement-orders", new
+        {
+            supplierPartyId = supplierId, orderedOn = DateOnly.FromDateTime(DateTime.UtcNow), agreedSpec = "Cua thịt 350–450 g", quantity = 100, unitPrice = 250_000,
+        }));
+        return await Br15Fixture.Body(await Br15Fixture.PostJson(o.Farmer, $"/api/procurement-orders/{po.GetProperty("poNo").GetString()}/receipts", new
+        {
+            originRegion = "Năm Căn, Cà Mau", harvestedOn = DateOnly.FromDateTime(DateTime.UtcNow.AddDays(-1)), declaredSpecies = "Scylla paramamosain",
+            declaredCount = 3, declaredWeightKg = 1.2m,
+        }));
+    }
+
+    [Fact]
+    public async Task Assigned_qc_captures_a_stable_station_weight_and_cannot_reuse_it_for_the_next_crab()
+    {
+        var (o, supplier) = await OpenBatchAsync();
+        var receipt = await OpenReceiptAsync(o, supplier);
+        using var qc = f.Client(receipt.GetProperty("qcUserId").GetInt64(), Roles.QcInspector);
+        var path = $"/api/goods-receipts/{receipt.GetProperty("receiptNo").GetString()}";
+        var code = $"ST-IN-{f.Next()}";
+        var key = DeviceKeys.New();
+        await using var db = f.OpenDb();
+        var site = await db.PartySites.Where(s => s.PartyId == db.Operators
+            .Where(op => op.OperatorId == o.Batch.Farmer.OperatorId).Select(op => op.PartyId).Single()
+            && s.SiteType == "Farm").FirstAsync();
+        var now = DateTimeOffset.UtcNow;
+        db.Devices.Add(new Device
+        {
+            DeviceCode = code, DeviceType = "Station", OperatorId = o.Batch.Farmer.OperatorId, ScopeType = "QcStation",
+            ScopeSiteId = site.PartyRecordId, Source = "Real", Status = "Offline", KeyHash = DeviceKeys.Hash(key),
+            KeyPrefix = key[..8], CreatedAt = now, UpdatedAt = now,
+        });
+        await db.SaveChangesAsync();
+
+        Assert.Equal("sourcing.weight_station_offline", await Br15Fixture.ErrorCode(await qc.PostAsync(path + "/capture-weight", null)));
+        using var device = f.Factory.CreateClient();
+        device.DefaultRequestHeaders.Add("X-Device-Key", key);
+        var runtimePath = $"/api/devices/{code}/station-state";
+        var reading = new { phase = "idle", hardwareOnline = true, calibrationValid = true, scaleStable = false, weightG = 312.5m };
+        await Br15Fixture.Body(await Br15Fixture.PostJson(device, runtimePath, reading));
+        Assert.Equal("sourcing.weight_unstable", await Br15Fixture.ErrorCode(await qc.PostAsync(path + "/capture-weight", null)));
+        await Br15Fixture.Body(await Br15Fixture.PostJson(device, runtimePath, reading with { scaleStable = true }));
+        var capture = await Br15Fixture.Body(await qc.PostAsync(path + "/capture-weight", null));
+        Assert.Equal(code, capture.GetProperty("stationCode").GetString());
+        Assert.Equal(312.5m, capture.GetProperty("weightG").GetDecimal());
+        var inspected = new
+        {
+            species = "Scylla paramamosain", sex = "Male", maturity = "Mature",
+            speciesOk = true, alive = true, healthy = true, twoClaws = true, foodSafe = true,
+            weightReadingToken = capture.GetProperty("weightReadingToken").GetString(),
+        };
+        var saved = await Br15Fixture.Body(await Br15Fixture.PostJson(qc, path + "/inspections", inspected));
+        Assert.Equal(312.5m, saved.GetProperty("weightG").GetDecimal());
+        Assert.Equal("sourcing.weight_reading_invalid",
+            await Br15Fixture.ErrorCode(await Br15Fixture.PostJson(qc, path + "/inspections", inspected)));
+
+        var intake = await Br15Fixture.Body(await qc.PostAsync(path + "/gradeai", null));
+        var sessionNo = intake.GetProperty("sessionNo").GetString()!;
+        Assert.Equal(2, intake.GetProperty("crabNumber").GetInt32());
+        var bound = await Br15Fixture.Body(await device.GetAsync($"/api/devices/{code}/open-session"));
+        Assert.Equal(sessionNo, bound.GetProperty("sessionNo").GetString());
+        var meta = new
+        {
+            deviceCode = code, messageId = Guid.NewGuid(), sessionNo, crabTag = bound.GetProperty("crabTag").GetString(),
+            capturedAt = DateTimeOffset.UtcNow, lastCalibratedAt = DateTimeOffset.UtcNow, weightG = 320m, doorClosed = true,
+        };
+        MultipartFormDataContent Images()
+        {
+            var form = new MultipartFormDataContent
+            {
+                { new StringContent(JsonSerializer.Serialize(meta, Br15Fixture.Json)), "meta" },
+            };
+            foreach (var kind in new[] { "white", "red" })
+            {
+                var bytes = new ByteArrayContent(Br15Scenario.Jpeg(kind));
+                bytes.Headers.ContentType = new("image/jpeg");
+                form.Add(bytes, kind, $"{kind}.jpg");
+            }
+            return form;
+        }
+        using (var first = Images())
+            Assert.Equal(HttpStatusCode.Accepted, (await device.PostAsync("/api/devices/ingest/measurements", first)).StatusCode);
+        using (var retry = Images())
+            Assert.Equal(HttpStatusCode.Accepted, (await device.PostAsync("/api/devices/ingest/measurements", retry)).StatusCode);
+        var ready = (await Br15Fixture.Body(await qc.GetAsync(path + "/gradeai"))).GetProperty("current");
+        Assert.Equal("Ready", ready.GetProperty("status").GetString());
+        Assert.True(ready.GetProperty("hasRedImage").GetBoolean());
+        Assert.Equal(HttpStatusCode.OK, (await qc.GetAsync($"{path}/gradeai/{sessionNo}/images/red")).StatusCode);
+        var judged = new
+        {
+            species = "Scylla paramamosain",
+            speciesOk = true, alive = true, healthy = true, twoClaws = true, foodSafe = true,
+            assessmentSessionNo = sessionNo, assessmentDecision = "Regrade", manualGrade = "G1",
+            assessmentReason = "Cảm quan đạt cấp 1", roeAssessment = "Low",
+        };
+        var savedGrade = await Br15Fixture.Body(await Br15Fixture.PostJson(qc, path + "/inspections", judged));
+        Assert.Equal("Accepted", savedGrade.GetProperty("conclusion").GetString());
+        Assert.Equal(320m, savedGrade.GetProperty("weightG").GetDecimal());
+        var savedCode = savedGrade.GetProperty("crabCode").GetString();
+        var savedCrab = await db.CrabUnits.SingleAsync(crab => crab.CrabCode == savedCode);
+        Assert.Equal("Unknown", savedCrab.Sex);
+        Assert.Equal("Unknown", savedCrab.Maturity);
+        var reviewed = (await Br15Fixture.Body(await qc.GetAsync(path + "/gradeai"))).GetProperty("reviewed")[0];
+        Assert.Equal("G1", reviewed.GetProperty("reviewedGrade").GetString());
+        Assert.Equal("Low", reviewed.GetProperty("roeAssessment").GetString());
     }
 
     [Fact]

@@ -24,7 +24,9 @@ public sealed class DeliveryQuoteEmailTests(DeliveryQuoteEmailFixture f) : IClas
     {
         var batch = await Br15Scenario.FundingBatchAsync(f, zeroPreorderRatio: true);
         await Br15Scenario.ConfirmedContributionAsync(f, batch.BatchId, 100 * Br15Scenario.CostPerCrab);
-        var buyer = await Br15Scenario.CustomerAsync(f, 21.0278m, 105.8342m);
+        await using (var db = f.OpenDb())
+            await db.Batches.Where(b => b.BatchId == batch.BatchId).ExecuteUpdateAsync(u => u.SetProperty(b => b.DeliveryRadiusKm, 50m));
+        var buyer = await Br15Scenario.CustomerAsync(f, 9.282m, 105.625m);
         var draft = new PreorderRequest
         {
             BatchCode = batch.Code, DeliverySiteId = buyer.SiteId,
@@ -60,6 +62,7 @@ public sealed class DeliveryQuoteEmailTests(DeliveryQuoteEmailFixture f) : IClas
         await DecideAsync(s);
         s.Draft.DeliveryQuoteId = s.QuoteId;
         s.Draft.AcceptDeliveryTerms = true;
+        s.Draft.AcceptFreshnessRisk = true;
         await using (var db = f.OpenDb())
         {
             if (change == "address")
@@ -94,6 +97,7 @@ public sealed class DeliveryQuoteEmailTests(DeliveryQuoteEmailFixture f) : IClas
         }));
         s.Draft.DeliveryQuoteId = s.QuoteId;
         s.Draft.AcceptDeliveryTerms = true;
+        s.Draft.AcceptFreshnessRisk = true;
         using var buyer = s.Buyer.Client(f);
         Assert.Equal("preorder.exceeds_sellable", await Br15Fixture.ErrorCode(await Br15Fixture.PostJson(buyer, "/api/preorders", s.Draft)));
         await using var db = f.OpenDb();
@@ -149,6 +153,7 @@ public sealed class DeliveryQuoteEmailTests(DeliveryQuoteEmailFixture f) : IClas
         await DecideAsync(s);
         s.Draft.DeliveryQuoteId = s.QuoteId;
         s.Draft.AcceptDeliveryTerms = true;
+        s.Draft.AcceptFreshnessRisk = true;
         using var buyer = s.Buyer.Client(f);
         var order = await Br15Fixture.Body(await Br15Fixture.PostJson(buyer, "/api/preorders", s.Draft));
         Assert.Equal("PendingDeposit", order.GetProperty("status").GetString());
@@ -176,6 +181,7 @@ public sealed class DeliveryQuoteEmailTests(DeliveryQuoteEmailFixture f) : IClas
             await db.BatchAccounts.Where(a => a.BatchId == s.Batch.BatchId).ExecuteUpdateAsync(x => x.SetProperty(a => a.Status, "Closed"));
         s.Draft.DeliveryQuoteId = s.QuoteId;
         s.Draft.AcceptDeliveryTerms = true;
+        s.Draft.AcceptFreshnessRisk = true;
         using var buyer = s.Buyer.Client(f);
         Assert.Equal("preorder.batch_account_unavailable", await Br15Fixture.ErrorCode(await Br15Fixture.PostJson(buyer, "/api/preorders", s.Draft)));
         await using var check = f.OpenDb();
