@@ -236,6 +236,9 @@ export const test = base.extend<{ api: Api; steadyPage: void }>({
     await api.start()
     // Khung thanh toán hỏi máy chủ có bật cổng VNPay không. Mặc định là chưa bật (hiện mã QR thử nghiệm); spec nào cần VNPay thì ghi đè.
     api.get('/api/payments/methods', { vnPay: false })
+    // Thanh menu hỏi số cảnh báo đang mở của cổng Người nuôi / Quản trị; spec nào kiểm cảnh báo sẽ ghi đè.
+    api.get('/api/operators/me/alerts', [])
+    api.get('/api/admin/alerts', { items: [], page: 1, pageSize: 1, totalCount: 0 })
     await use(api)
     expect(api.unmocked, 'Trang gọi API chưa được giả lập').toEqual([])
     // Màn hình cuối của mọi test cũng được soát chữ cấm.
