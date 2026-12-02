@@ -29,7 +29,7 @@ public class AuthControllerTests(WebApplicationFactory<Program> factory) : IClas
     [Fact]
     public async Task Dang_ky_sai_du_lieu_tra_ve_400_kem_loi_tung_truong()
     {
-        // role gửi dạng chữ như web đang gửi; lỗi phải nằm ở Email và Password chứ không phải ở role
+        // role gửi dạng chữ như web đang gửi; lỗi phải nằm ở Email, Password và Phone chứ không phải ở role
         var response = await Client().PostAsJsonAsync("/api/auth/register",
             new { email = "khong-phai-email", password = "ngan", fullName = "A", role = "Investor" });
 
@@ -37,14 +37,15 @@ public class AuthControllerTests(WebApplicationFactory<Program> factory) : IClas
         var errors = (await response.Content.ReadFromJsonAsync<JsonElement>()).GetProperty("errors");
         Assert.True(errors.TryGetProperty("Email", out _));
         Assert.True(errors.TryGetProperty("Password", out _));
-        Assert.Equal(2, errors.EnumerateObject().Count());
+        Assert.True(errors.TryGetProperty("Phone", out _));
+        Assert.Equal(3, errors.EnumerateObject().Count());
     }
 
     [Fact]
     public async Task Dang_ky_vai_tro_khong_hop_le_tra_ve_400()
     {
         var response = await Client().PostAsJsonAsync("/api/auth/register",
-            new { email = "a@b.vn", password = "12345678", fullName = "A", role = "PlatformAdmin" });
+            new { email = "a@b.vn", password = "12345678", fullName = "A", phone = "0901234567", role = "PlatformAdmin" });
 
         Assert.Equal(HttpStatusCode.BadRequest, response.StatusCode);
     }

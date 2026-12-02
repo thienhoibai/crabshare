@@ -65,9 +65,6 @@
 .lb-row-thumb { flex: none; width: 52px; height: 52px; border-radius: 14px; object-fit: cover; }
 .lb-offers tbody th { min-width: 250px; }
 
-/* ---------- vai và chân trang ---------- */
-.ld-foot__credit { margin-top: 14px; font-size: 12px; color: rgb(246 242 233 / 52%); }
-.ld-foot__credit a { text-decoration: underline; text-underline-offset: 0.2em; }
 
 @media (hover: hover) {
   .lb-funding-card:hover .lb-card-photo img { scale: 1.04; }

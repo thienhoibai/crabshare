@@ -21,22 +21,45 @@ public sealed class OperatorReviewService(AppDbContext db, ICurrentUser me, Time
             query = query.Where(o => o.Status == filter.Status);
         var page = await query.OrderBy(o => o.SubmittedAt).ThenBy(o => o.OperatorId)
             .ToPagedAsync(paging, ct);
+        var operatorIds = page.Items.Select(o => o.OperatorId).ToArray();
         var partyIds = page.Items.Select(o => o.PartyId).OfType<long>().Distinct().ToArray();
         var partyTypes = await db.Parties.Where(p => partyIds.Contains(p.PartyId))
             .ToDictionaryAsync(p => p.PartyId, p => p.PartyType, ct);
+        var photosByOperator = (await db.OperatorFarmPhotos.AsNoTracking()
+                .Where(p => operatorIds.Contains(p.OperatorId) && p.RemovedAt == null)
+                .OrderBy(p => p.PartyRecordId)
+                .Select(p => new { p.OperatorId, p.PartyRecordId, p.UploadedAt })
+                .ToListAsync(ct))
+            .GroupBy(p => p.OperatorId)
+            .ToDictionary(
+                g => g.Key,
+                g => (IReadOnlyList<OperatorFarmPhotoResponse>)g.Select(x => new OperatorFarmPhotoResponse(x.PartyRecordId, x.UploadedAt)).ToList());
         var metaIds = page.Items.Where(o => o.Status is "Suspended" or "Rejected").Select(o => o.OperatorId).ToArray();
         var meta = await LoadDecisionMetaAsync(db, metaIds, ct);
         return new(page.Items.Select(o =>
         {
             meta.TryGetValue(o.OperatorId, out var info);
-            return ToAdminResponse(o, info, o.PartyId is long partyId ? partyTypes.GetValueOrDefault(partyId) : null);
+            var photos = photosByOperator.GetValueOrDefault(o.OperatorId) ?? Array.Empty<OperatorFarmPhotoResponse>();
+            return ToAdminResponse(o, info, o.PartyId is long partyId ? partyTypes.GetValueOrDefault(partyId) : null, photos);
         }).ToList(), page.Page, page.PageSize, page.Total);
     }
 
-    public async Task<string?> GetFarmPhotoUriAsync(long id, CancellationToken ct)
+    public async Task<string?> GetFarmPhotoUriAsync(long id, long? photoId, CancellationToken ct)
     {
         await RequireAdminAsync(ct);
-        return await db.Operators.Where(o => o.OperatorId == id).Select(o => o.FarmPhotoUri).SingleOrDefaultAsync(ct);
+        if (photoId.HasValue)
+        {
+            return await db.OperatorFarmPhotos.AsNoTracking()
+                .Where(p => p.OperatorId == id && p.PartyRecordId == photoId.Value && p.RemovedAt == null)
+                .Select(p => p.FileUri)
+                .SingleOrDefaultAsync(ct);
+        }
+        return await db.OperatorFarmPhotos.AsNoTracking()
+            .Where(p => p.OperatorId == id && p.RemovedAt == null)
+            .OrderBy(p => p.PartyRecordId)
+            .Select(p => p.FileUri)
+            .FirstOrDefaultAsync(ct)
+            ?? await db.Operators.Where(o => o.OperatorId == id).Select(o => o.FarmPhotoUri).SingleOrDefaultAsync(ct);
     }
 
     public async Task<AdminOperatorResponse> DecideAsync(long id, string action, int? capacity, string? reason, CancellationToken ct,
@@ -134,10 +157,13 @@ public sealed class OperatorReviewService(AppDbContext db, ICurrentUser me, Time
 
     private static AdminOperatorResponse ToAdminResponse(Operator op,
         (string? SuspensionReason, string? AppealReason, DateTimeOffset? AppealedAt, string? RejectionReason) info,
-        string? partyType = null)
+        string? partyType = null,
+        IReadOnlyList<OperatorFarmPhotoResponse>? photos = null)
         => new(op.OperatorId, op.LegalName, op.TaxCode, op.BusinessRegNo, op.FarmAddress, op.Status,
             op.ApprovedSlotCapacity, op.SubmittedAt, op.ApprovedAt, op.ApprovedBy,
-            info.SuspensionReason, info.AppealReason, info.AppealedAt, info.RejectionReason, partyType, op.FarmPhotoUri is not null, op.PartyId);
+            info.SuspensionReason, info.AppealReason, info.AppealedAt, info.RejectionReason, partyType,
+            (photos?.Count ?? 0) > 0 || op.FarmPhotoUri is not null, op.PartyId,
+            op.FarmLatitude, op.FarmLongitude, photos ?? Array.Empty<OperatorFarmPhotoResponse>());
 
     internal static string Snapshot(Operator op, string? reason) => JsonSerializer.Serialize(new
     {

@@ -31,13 +31,12 @@ public sealed class AuthService(
             throw new ConflictException("auth.email_taken", "Email này đã được đăng ký.");
 
         // Mỗi số điện thoại chỉ gắn với một tài khoản; "0767…" và "+84767…" là cùng một số.
-        var phone = string.IsNullOrWhiteSpace(req.Phone) ? null : req.Phone.Trim();
-        if (phone is not null)
-        {
-            var variants = PhoneNumbers.Variants(phone);
-            if (await db.AppUsers.AnyAsync(u => u.Phone != null && variants.Contains(u.Phone), ct))
-                throw new ConflictException("auth.phone_taken", "Số điện thoại này đã được dùng cho một tài khoản khác.");
-        }
+        var phone = req.Phone.Trim();
+        if (string.IsNullOrWhiteSpace(phone))
+            throw new BusinessRuleException("auth.phone_required", "Vui lòng nhập số điện thoại.");
+        var variants = PhoneNumbers.Variants(phone);
+        if (await db.AppUsers.AnyAsync(u => u.Phone != null && variants.Contains(u.Phone), ct))
+            throw new ConflictException("auth.phone_taken", "Số điện thoại này đã được dùng cho một tài khoản khác.");
 
         var now = clock.GetUtcNow();
         var user = new AppUser

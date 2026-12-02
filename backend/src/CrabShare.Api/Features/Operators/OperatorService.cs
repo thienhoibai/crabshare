@@ -14,6 +14,8 @@ namespace CrabShare.Api.Features.Operators;
 public sealed class OperatorService(AppDbContext db, ICurrentUser me, TimeProvider clock, IAuditLog audit,
     CrabShare.Api.Features.Parties.PartyDirectory parties, IFileStorage storage, EvidenceImageProcessor images)
 {
+    public const int MaxFarmPhotos = 5;
+
     public async Task<OperatorResponse> CreateAsync(OperatorProfileRequest req, CancellationToken ct)
     {
         var userId = me.UserId;
@@ -24,6 +26,7 @@ public sealed class OperatorService(AppDbContext db, ICurrentUser me, TimeProvid
         var now = clock.GetUtcNow();
         var party = await parties.EnsureForUserAsync(userId, ct);
         ValidateLegalInfo(party.PartyType, req.TaxCode.Trim(), req.BusinessRegNo);
+        var (farmLat, farmLng) = NormalizeCoordinates(req.FarmLatitude, req.FarmLongitude);
         var op = new Operator
         {
             LegalName = req.LegalName.Trim(),
@@ -31,6 +34,8 @@ public sealed class OperatorService(AppDbContext db, ICurrentUser me, TimeProvid
             BusinessRegNo = req.BusinessRegNo?.Trim(),
             PartyId = party.PartyId,
             FarmAddress = req.FarmAddress.Trim(),
+            FarmLatitude = farmLat,
+            FarmLongitude = farmLng,
             Status = "Draft",
             CreatedAt = now,
             UpdatedAt = now,
@@ -55,23 +60,25 @@ public sealed class OperatorService(AppDbContext db, ICurrentUser me, TimeProvid
         // Một SaveChanges: EF Core bọc toàn bộ INSERT operator/member/role trong cùng transaction.
         // PK operator_member(user_id) chặn hai request tạo đồng thời; lỗi unique rollback cả ba bảng.
         await db.SaveChangesAsync(ct);
-        return ToResponse(op, "Owner");
+        return ToResponse(op, "Owner", Array.Empty<OperatorFarmPhotoResponse>());
     }
 
     public async Task<OperatorResponse> GetMeAsync(CancellationToken ct)
     {
         var member = await RequireMembershipAsync(false, ct);
+        var photos = await LoadFarmPhotosAsync(member.OperatorId, ct);
         if (member.Operator.Status is not ("Suspended" or "Rejected"))
-            return ToResponse(member.Operator, member.MemberRole);
+            return ToResponse(member.Operator, member.MemberRole, photos);
         var meta = await OperatorReviewService.LoadDecisionMetaAsync(db, [member.OperatorId], ct);
         meta.TryGetValue(member.OperatorId, out var info);
-        return ToResponse(member.Operator, member.MemberRole, info.SuspensionReason, info.AppealReason, info.AppealedAt, info.RejectionReason);
+        return ToResponse(member.Operator, member.MemberRole, photos, info.SuspensionReason, info.AppealReason, info.AppealedAt, info.RejectionReason);
     }
 
     public async Task<OperatorResponse> UpdateAsync(OperatorProfileRequest req, CancellationToken ct)
     {
         var member = await RequireMembershipAsync(true, ct);
         ValidateLegalInfo(await GetPartyTypeAsync(member.OperatorId, ct), req.TaxCode.Trim(), req.BusinessRegNo);
+        var (farmLat, farmLng) = NormalizeCoordinates(req.FarmLatitude, req.FarmLongitude);
         var now = clock.GetUtcNow();
         // Kiểm tra trạng thái ngay trong UPDATE để không sửa được hồ sơ vừa được request khác gửi.
         var changed = await db.Operators.Where(o => o.OperatorId == member.OperatorId &&
@@ -81,6 +88,8 @@ public sealed class OperatorService(AppDbContext db, ICurrentUser me, TimeProvid
                 .SetProperty(o => o.TaxCode, req.TaxCode.Trim())
                 .SetProperty(o => o.BusinessRegNo, req.BusinessRegNo == null ? null : req.BusinessRegNo.Trim())
                 .SetProperty(o => o.FarmAddress, req.FarmAddress.Trim())
+                .SetProperty(o => o.FarmLatitude, farmLat)
+                .SetProperty(o => o.FarmLongitude, farmLng)
                 .SetProperty(o => o.UpdatedAt, now), ct);
         if (changed == 0)
             throw new BusinessRuleException("operator.not_editable", "Chỉ được sửa hồ sơ ở trạng thái Draft hoặc Rejected.");
@@ -105,16 +114,22 @@ public sealed class OperatorService(AppDbContext db, ICurrentUser me, TimeProvid
         if (partyType != "Individual" && !await db.PartyDocuments.AnyAsync(d => d.PartyId == partyId &&
                 d.DocType == "BusinessRegistration" && d.RemovedAt == null, ct))
             throw new BusinessRuleException("operator.certificate_required", "Vui lòng tải giấy chứng nhận đăng ký trong Hồ sơ đối tác.");
-        if (member.Operator.FarmPhotoUri is null)
+        if (member.Operator.FarmLatitude is null || member.Operator.FarmLongitude is null)
+            throw new BusinessRuleException("operator.location_required", "Vui lòng xác nhận vị trí cơ sở nuôi trên bản đồ.");
+        var hasPhoto = member.Operator.FarmPhotoUri is not null
+            || await db.OperatorFarmPhotos.AnyAsync(p => p.OperatorId == member.OperatorId && p.RemovedAt == null, ct);
+        if (!hasPhoto)
             throw new BusinessRuleException("operator.photo_required", "Vui lòng gửi ảnh dàn nuôi và hộp có số.");
         var now = clock.GetUtcNow();
         // Điều kiện dữ liệu nằm trong cùng câu UPDATE, tránh gửi dữ liệu bị thay đổi giữa kiểm tra và lưu.
         var changed = await db.Operators.Where(o => o.OperatorId == member.OperatorId && o.Status == "Draft" &&
-                o.UpdatedAt == member.Operator.UpdatedAt && o.FarmPhotoUri != null)
+                o.UpdatedAt == member.Operator.UpdatedAt &&
+                o.FarmLatitude != null && o.FarmLongitude != null &&
+                (o.FarmPhotoUri != null || db.OperatorFarmPhotos.Any(p => p.OperatorId == o.OperatorId && p.RemovedAt == null)))
             .ExecuteUpdateAsync(s => s.SetProperty(o => o.Status, "Submitted")
                 .SetProperty(o => o.SubmittedAt, now).SetProperty(o => o.UpdatedAt, now), ct);
         if (changed == 0)
-            throw new BusinessRuleException("operator.cannot_submit", "Hồ sơ phải ở trạng thái Draft và có đủ tên pháp nhân, mã số thuế, số đăng ký kinh doanh, địa chỉ trại.");
+            throw new BusinessRuleException("operator.cannot_submit", "Hồ sơ phải ở trạng thái Draft và có đủ tên pháp nhân, mã số thuế, địa chỉ, vị trí trại và ảnh cơ sở nuôi.");
         // Vai trò người nuôi chờ Admin duyệt hồ sơ (BR-005, BR-006).
         await parties.SetRoleAsync(partyId, CrabShare.Api.Features.Parties.PartnerRoleTypes.Farmer, "Pending", ct);
         await db.Parties.Where(p => p.PartyId == partyId && p.VerificationStatus != "Verified")
@@ -147,7 +162,8 @@ public sealed class OperatorService(AppDbContext db, ICurrentUser me, TimeProvid
             await audit.WriteAsync("operator", op.OperatorId, "appeal", oldValue, OperatorReviewService.Snapshot(op, trimmed), now, ct);
             var meta = await OperatorReviewService.LoadDecisionMetaAsync(db, [op.OperatorId], ct);
             meta.TryGetValue(op.OperatorId, out var info);
-            return ToResponse(op, member.MemberRole, info.SuspensionReason, trimmed, now, info.RejectionReason);
+            var photos = await LoadFarmPhotosAsync(op.OperatorId, ct);
+            return ToResponse(op, member.MemberRole, photos, info.SuspensionReason, trimmed, now, info.RejectionReason);
         }, ct);
     }
 
@@ -197,10 +213,34 @@ public sealed class OperatorService(AppDbContext db, ICurrentUser me, TimeProvid
             throw new BusinessRuleException("operator.business_reg_required", "Vui lòng nhập số đăng ký kinh doanh.");
     }
 
-    public async Task<Stream> OpenMyFarmPhotoAsync(CancellationToken ct)
+    private static (decimal? Latitude, decimal? Longitude) NormalizeCoordinates(decimal? lat, decimal? lng)
+    {
+        if (lat.HasValue != lng.HasValue)
+            throw new BusinessRuleException("operator.coordinates_incomplete", "Tọa độ cơ sở nuôi không hợp lệ.");
+        if (!lat.HasValue) return (null, null);
+        return (Math.Round(lat.Value, 6, MidpointRounding.AwayFromZero), Math.Round(lng!.Value, 6, MidpointRounding.AwayFromZero));
+    }
+
+    public async Task<Stream> OpenMyFarmPhotoAsync(long? photoId, CancellationToken ct)
     {
         var member = await RequireMembershipAsync(false, ct);
-        return await OpenFarmPhotoAsync(member.Operator.FarmPhotoUri, ct);
+        string? uri;
+        if (photoId.HasValue)
+        {
+            uri = await db.OperatorFarmPhotos.AsNoTracking()
+                .Where(p => p.OperatorId == member.OperatorId && p.PartyRecordId == photoId.Value && p.RemovedAt == null)
+                .Select(p => p.FileUri)
+                .SingleOrDefaultAsync(ct);
+        }
+        else
+        {
+            uri = await db.OperatorFarmPhotos.AsNoTracking()
+                .Where(p => p.OperatorId == member.OperatorId && p.RemovedAt == null)
+                .OrderBy(p => p.PartyRecordId)
+                .Select(p => p.FileUri)
+                .FirstOrDefaultAsync(ct) ?? member.Operator.FarmPhotoUri;
+        }
+        return await OpenFarmPhotoAsync(uri, ct);
     }
 
     internal async Task<Stream> OpenFarmPhotoAsync(string? uri, CancellationToken ct)
@@ -210,7 +250,7 @@ public sealed class OperatorService(AppDbContext db, ICurrentUser me, TimeProvid
         return await storage.OpenReadAsync(uri, ct);
     }
 
-    public async Task SaveFarmPhotoAsync(IFormFile file, CancellationToken ct)
+    public async Task<OperatorFarmPhotoResponse> AddFarmPhotoAsync(IFormFile file, CancellationToken ct)
     {
         var member = await RequireMembershipAsync(true, ct);
         if (member.MemberRole != "Owner")
@@ -221,25 +261,93 @@ public sealed class OperatorService(AppDbContext db, ICurrentUser me, TimeProvid
         if (file.Length is <= 0 or > 5 * 1024 * 1024 || file.ContentType is not ("image/jpeg" or "image/png" or "image/webp"))
             throw new BusinessRuleException("operator.photo_invalid", "Ảnh trại phải là JPG, PNG hoặc WebP, tối đa 5 MB.");
 
+        var currentCount = await db.OperatorFarmPhotos.CountAsync(p => p.OperatorId == op.OperatorId && p.RemovedAt == null, ct);
+        if (currentCount >= MaxFarmPhotos)
+            throw new BusinessRuleException("operator.photo_limit", $"Chỉ được tải tối đa {MaxFarmPhotos} ảnh cơ sở nuôi.");
+
+        var partyId = await parties.PartyIdOfOperatorAsync(op.OperatorId, ct);
         var image = await images.ReadAsync(file, ct);
         await using var content = new MemoryStream(image.Bytes, writable: false);
         var stored = await storage.SaveAsync(content, "farm" + image.Extension, image.ContentType, $"operators/{op.OperatorId}/farm-photos", ct);
         try
         {
-            var changed = await db.Operators.Where(o => o.OperatorId == op.OperatorId && o.Status == op.Status && o.FarmPhotoUri == op.FarmPhotoUri)
-                .ExecuteUpdateAsync(s => s.SetProperty(o => o.FarmPhotoUri, stored.Uri)
-                    .SetProperty(o => o.UpdatedAt, clock.GetUtcNow()), ct);
-            if (changed == 0)
-                throw new ConflictException("operator.photo_changed", "Hồ sơ vừa thay đổi. Vui lòng thử lại.");
+            var now = clock.GetUtcNow();
+            var photo = new OperatorFarmPhoto
+            {
+                PartyId = partyId,
+                OperatorId = op.OperatorId,
+                FileUri = stored.Uri,
+                ContentType = image.ContentType,
+                Sha256 = image.Sha256,
+                UploadedBy = me.UserId,
+                UploadedAt = now,
+            };
+            await db.InTransactionAsync(async () =>
+            {
+                var tracked = await db.Operators.SingleOrDefaultAsync(o => o.OperatorId == op.OperatorId, ct)
+                    ?? throw new NotFoundException("operator.not_found", "Không tìm thấy hộ nuôi.");
+                if (tracked.Status is not ("Draft" or "Rejected"))
+                    throw new BusinessRuleException("operator.not_editable", "Hồ sơ đang khóa.");
+                var count = await db.OperatorFarmPhotos.CountAsync(p => p.OperatorId == op.OperatorId && p.RemovedAt == null, ct);
+                if (count >= MaxFarmPhotos)
+                    throw new BusinessRuleException("operator.photo_limit", $"Chỉ được tải tối đa {MaxFarmPhotos} ảnh cơ sở nuôi.");
+                db.OperatorFarmPhotos.Add(photo);
+                if (tracked.FarmPhotoUri is null)
+                    tracked.FarmPhotoUri = stored.Uri;
+                tracked.UpdatedAt = now;
+                await db.SaveChangesAsync(ct);
+            }, ct);
+            return new OperatorFarmPhotoResponse(photo.PartyRecordId, photo.UploadedAt);
         }
         catch
         {
             await storage.DeleteAsync(stored.Uri, CancellationToken.None);
             throw;
         }
-        if (op.FarmPhotoUri is not null)
-            await storage.DeleteAsync(op.FarmPhotoUri, CancellationToken.None);
     }
+
+    public async Task DeleteFarmPhotoAsync(long photoId, CancellationToken ct)
+    {
+        var member = await RequireMembershipAsync(true, ct);
+        if (member.MemberRole != "Owner")
+            throw new ForbiddenException("operator.owner_required", "Chỉ chủ hộ nuôi được xóa ảnh trại.");
+        if (member.Operator.Status is not ("Draft" or "Rejected"))
+            throw new BusinessRuleException("operator.not_editable", "Hồ sơ đang khóa.");
+
+        string? deletedUri = null;
+        await db.InTransactionAsync(async () =>
+        {
+            var tracked = await db.Operators.SingleOrDefaultAsync(o => o.OperatorId == member.OperatorId, ct)
+                ?? throw new NotFoundException("operator.not_found", "Không tìm thấy hộ nuôi.");
+            if (tracked.Status is not ("Draft" or "Rejected"))
+                throw new BusinessRuleException("operator.not_editable", "Hồ sơ đang khóa.");
+            var photo = await db.OperatorFarmPhotos
+                .SingleOrDefaultAsync(p => p.OperatorId == member.OperatorId && p.PartyRecordId == photoId && p.RemovedAt == null, ct)
+                ?? throw new NotFoundException("operator.photo_not_found", "Không tìm thấy ảnh cơ sở nuôi.");
+            var now = clock.GetUtcNow();
+            deletedUri = photo.FileUri;
+            photo.RemovedAt = now;
+            await db.SaveChangesAsync(ct);
+            var nextUri = await db.OperatorFarmPhotos.AsNoTracking()
+                .Where(p => p.OperatorId == member.OperatorId && p.RemovedAt == null)
+                .OrderBy(p => p.PartyRecordId)
+                .Select(p => p.FileUri)
+                .FirstOrDefaultAsync(ct);
+            tracked.FarmPhotoUri = nextUri;
+            tracked.UpdatedAt = now;
+            await db.SaveChangesAsync(ct);
+        }, ct);
+
+        if (deletedUri is not null)
+            await storage.DeleteAsync(deletedUri, CancellationToken.None);
+    }
+
+    private async Task<IReadOnlyList<OperatorFarmPhotoResponse>> LoadFarmPhotosAsync(long operatorId, CancellationToken ct)
+        => await db.OperatorFarmPhotos.AsNoTracking()
+            .Where(p => p.OperatorId == operatorId && p.RemovedAt == null)
+            .OrderBy(p => p.PartyRecordId)
+            .Select(p => new OperatorFarmPhotoResponse(p.PartyRecordId, p.UploadedAt))
+            .ToListAsync(ct);
 
     private async Task RequireActiveUserAsync(long userId, CancellationToken ct)
     {
@@ -251,9 +359,12 @@ public sealed class OperatorService(AppDbContext db, ICurrentUser me, TimeProvid
         => db.AppUserRoles.AnyAsync(r => r.UserId == userId && r.RoleCode == Roles.OperatorMember, ct);
 
     private static OperatorResponse ToResponse(Operator op, string memberRole,
+        IReadOnlyList<OperatorFarmPhotoResponse> photos,
         string? suspensionReason = null, string? appealReason = null, DateTimeOffset? appealedAt = null,
         string? rejectionReason = null)
         => new(op.OperatorId, op.LegalName, op.TaxCode, op.BusinessRegNo, op.FarmAddress, op.Status,
             op.SubmittedAt, memberRole, op.Status is "Draft" or "Rejected", memberRole == "Owner" && op.Status == "Draft",
-            suspensionReason, appealReason, appealedAt, rejectionReason, op.FarmPhotoUri is not null);
+            suspensionReason, appealReason, appealedAt, rejectionReason,
+            photos.Count > 0 || op.FarmPhotoUri is not null,
+            op.FarmLatitude, op.FarmLongitude, photos);
 }

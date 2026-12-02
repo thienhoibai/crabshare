@@ -64,6 +64,7 @@ test('đăng ký báo lỗi tại ô nhập, hiện mật khẩu và gửi đún
   await expect(page.getByText('Xác minh danh tính sau khi tạo tài khoản.')).toBeVisible()
   await expect(page.getByLabel('Bạn mua cho')).toHaveCount(0)
   await fullName.fill('Người dùng thử')
+  await page.getByRole('textbox', { name: 'Số điện thoại', exact: true }).fill('0901234567')
   await page.getByRole('textbox', { name: 'Email', exact: true }).fill('nhadautu@test.local')
   await password.fill('mat-khau-thu')
   await page.getByRole('button', { name: 'Hiện mật khẩu' }).click()
@@ -99,7 +100,7 @@ test('đăng ký báo lỗi tại ô nhập, hiện mật khẩu và gửi đún
   await expect(page.getByRole('img', { name: 'Giấy chứng nhận đăng ký doanh nghiệp, ảnh mẫu' })).toHaveAttribute('src', '/profile-samples/company.jpg')
   await expect(page.getByText('Hợp tác xã')).toHaveCount(0)
   expect(api.sent('POST', '/api/auth/register').map((c) => c.body)).toEqual([{
-    email: 'nhadautu@test.local', password: 'mat-khau-thu', fullName: 'Người dùng thử', role: 'Investor', partyType: 'Individual',
+    email: 'nhadautu@test.local', password: 'mat-khau-thu', fullName: 'Người dùng thử', phone: '0901234567', role: 'Investor', partyType: 'Individual',
   }])
 })
 
@@ -198,7 +199,7 @@ test('đăng ký với số điện thoại đã dùng báo lỗi ngay tại ô 
   await page.getByRole('textbox', { name: 'Họ và tên', exact: true }).fill('Người dùng thử')
   await page.getByRole('textbox', { name: 'Email', exact: true }).fill('khach@test.local')
   await page.getByLabel(/^Mật khẩu/).fill('mat-khau-thu')
-  const phone = page.getByLabel('Số điện thoại (không bắt buộc)', { exact: true })
+  const phone = page.getByRole('textbox', { name: 'Số điện thoại', exact: true })
   await phone.fill('0901234567')
   await acceptTerms(page)
   await page.getByRole('button', { name: 'Tạo tài khoản' }).click()
@@ -457,6 +458,7 @@ test('chọn Người nuôi khi đăng ký chuyển thẳng tới /dang-ky-ho-nu
   await page.getByText('Người nuôi', { exact: true }).click()
   await expect(page.getByText('Tạo tài khoản xong điền hồ sơ hộ nuôi ngay.')).toBeVisible()
   await page.getByRole('textbox', { name: 'Họ và tên', exact: true }).fill('Chủ trại Năm Căn')
+  await page.getByRole('textbox', { name: 'Số điện thoại', exact: true }).fill('0909888777')
   await page.getByRole('textbox', { name: 'Email', exact: true }).fill('chutrai@test.local')
   await page.getByLabel(/^Mật khẩu/).fill('mat-khau-thu')
   await acceptTerms(page)
@@ -464,7 +466,7 @@ test('chọn Người nuôi khi đăng ký chuyển thẳng tới /dang-ky-ho-nu
 
   await expect(page).toHaveURL(/\/dang-ky-ho-nuoi$/)
   expect(api.sent('POST', '/api/auth/register').map((c) => c.body)).toEqual([{
-    email: 'chutrai@test.local', password: 'mat-khau-thu', fullName: 'Chủ trại Năm Căn', role: 'Customer', partyType: 'Individual',
+    email: 'chutrai@test.local', password: 'mat-khau-thu', fullName: 'Chủ trại Năm Căn', phone: '0909888777', role: 'Customer', partyType: 'Individual',
   }])
 })
 

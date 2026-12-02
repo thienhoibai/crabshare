@@ -6,7 +6,7 @@ import { availabilityP, batchP, mockPublic, progressP, trace } from './support/p
 type PublicBatch = ExploreBatchResponse & { publicFarm?: {
   id: string; name: string; latitude: number; longitude: number; province: string
   ratingAverage?: number | null; ratingCount?: number | null
-  ownerName?: string; ownerPhotoUrl?: string
+  ownerName?: string; ownerPhotoUrl?: string; deliveredKg?: number
 } }
 const openBatch = (code: string, extra: Partial<PublicBatch> = {}): PublicBatch => ({
   ...batchP, batchCode: code, title: `Lô công khai ${code}`, batchMode: 'P', status: 'Funding',
@@ -143,7 +143,7 @@ test('trại công bố chủ trại kèm ảnh minh hoạ: hiện tên, ảnh t
   await expect(page.locator('#san-luong')).not.toContainText('ảnh minh hoạ')
 })
 
-test('trang chủ chỉ hiện sẵn ba trại ở danh sách và ba thẻ thành tích; nút Xem thêm mở phần còn lại, bản đồ vẫn đủ ghim', async ({ page, api }) => {
+test('trang chủ chỉ hiện sẵn ba trại ở danh sách cạnh bản đồ; nút Xem thêm mở phần còn lại, bản đồ vẫn đủ ghim', async ({ page, api }) => {
   const farmNo = (i: number) => ({ id: `farm-many-${i}`, name: `Trại số ${i}`, latitude: 8.7 + i * 0.05, longitude: 104.9 + i * 0.05, province: 'Cà Mau' })
   mockLanding(api, [1, 2, 3, 4, 5].map((i) => openBatch(`P-MANY-${i}`, { status: 'InProduction', publicFarm: farmNo(i), plannedQuantity: 100, expectedAvgWeightG: 400 })))
   await page.goto('/#trai-nuoi')
@@ -157,12 +157,11 @@ test('trang chủ chỉ hiện sẵn ba trại ở danh sách và ba thẻ thàn
   await farms.getByRole('button', { name: 'Thu gọn' }).click()
   await expect(farms.locator('.lfp-list li')).toHaveCount(3)
 
+  // Mục thành tích không dùng nút này: từ sáu hộ trở xuống thì hiện đủ.
   const achieved = page.locator('#san-luong')
-  await expect(achieved.getByRole('article')).toHaveCount(3)
-  await achieved.getByRole('button', { name: 'Xem thêm 2 trại' }).click()
   await expect(achieved.getByRole('article')).toHaveCount(5)
-  await achieved.getByRole('button', { name: 'Thu gọn' }).click()
-  await expect(achieved.getByRole('article')).toHaveCount(3)
+  await expect(achieved.getByRole('button', { name: /Xem thêm|Thu gọn/ })).toHaveCount(0)
+  await expect(achieved).not.toContainText('hộ cao nhất')
 
   // Từ ba trại trở xuống thì không có nút.
   mockLanding(api, [1, 2, 3].map((i) => openBatch(`P-FEW-${i}`, { status: 'InProduction', publicFarm: farmNo(i), plannedQuantity: 100, expectedAvgWeightG: 400 })))
@@ -170,6 +169,35 @@ test('trang chủ chỉ hiện sẵn ba trại ở danh sách và ba thẻ thàn
   await page.reload()
   await expect(page.locator('#trai-nuoi .lfp-list li')).toHaveCount(3)
   await expect(page.locator('#trai-nuoi, #san-luong').getByRole('button', { name: /Xem thêm|Thu gọn/ })).toHaveCount(0)
+})
+
+test('mục thành tích chỉ để sáu hộ cao nhất: xếp theo kg đã giao cho khách, rồi tới số cua theo kế hoạch', async ({ page, api }) => {
+  const farmNo = (i: number) => ({ id: `farm-rank-${i}`, name: `Trại hạng ${i}`, latitude: 8.7 + i * 0.03, longitude: 104.9 + i * 0.03, province: 'Cà Mau',
+    ...(i === 1 ? { deliveredKg: 120 } : {}) })
+  // Tám trại, số cua kế hoạch tăng dần theo số thứ tự; trại 1 ít cua nhất nhưng là trại duy nhất đã giao hàng cho khách.
+  mockLanding(api, [1, 2, 3, 4, 5, 6, 7, 8].map((i) => openBatch(`P-RANK-${i}`, { status: 'InProduction', publicFarm: farmNo(i), plannedQuantity: i * 50, expectedAvgWeightG: 400 })))
+  await page.goto('/#san-luong')
+  const achieved = page.locator('#san-luong')
+  await expect(achieved.getByRole('article')).toHaveCount(6)
+  await expect(achieved.getByRole('article').locator('h3')).toHaveText(['Trại hạng 1', 'Trại hạng 8', 'Trại hạng 7', 'Trại hạng 6', 'Trại hạng 5', 'Trại hạng 4'])
+  await expect(achieved).toContainText('Hiện 6 hộ cao nhất.')
+  await expect(achieved.getByRole('button', { name: /Xem thêm|Thu gọn/ })).toHaveCount(0)
+  // Danh sách cạnh bản đồ vẫn theo thứ tự cũ và vẫn có nút mở thêm.
+  await expect(page.locator('#trai-nuoi').getByRole('button', { name: 'Xem thêm 5 trại' })).toBeVisible()
+})
+
+test('chân trang chủ không còn dòng tên đồ án và dòng ghi nguồn ảnh; liên kết Nguồn ảnh dẫn tới mục ghi nguồn ở trang Điều khoản', async ({ page }) => {
+  await page.goto('/')
+  const footer = page.getByRole('contentinfo')
+  await expect(footer.getByRole('link', { name: 'Nguồn ảnh' })).toHaveAttribute('href', '/dieu-khoan#nguon-anh')
+  await expect(footer).not.toContainText('Đồ án tốt nghiệp')
+  await expect(footer).not.toContainText('Wikimedia')
+  await footer.getByRole('link', { name: 'Nguồn ảnh' }).click()
+  await expect(page).toHaveURL(/\/dieu-khoan#nguon-anh$/)
+  const credit = page.locator('#nguon-anh')
+  await expect(credit).toContainText('Wibowo Djatmiko (giấy phép CC BY-SA 4.0, đã cắt và thu nhỏ)')
+  await expect(credit).toContainText('Judgefloro (CC0)')
+  await expect(credit).toBeInViewport()
 })
 
 test('hợp tác xã đứng tên hai lô có tổng sản lượng đúng khi thiếu hồ sơ trại', async ({ page, api }) => {
@@ -510,7 +538,7 @@ test('liên kết và điều hướng tài khoản trỏ tới trang có thật
       const url = new URL(href)
       expect(url.searchParams.get('api')).toBe('1')
       expect(url.searchParams.get('query')).toBe(`${first.publicFarm!.latitude},${first.publicFarm!.longitude}`)
-    } else expect(href).toMatch(/^\/(?:lo(?:\/[^/?#]+)?|chuan-phan-hang|dang-nhap|dang-ky|dang-ky-ho-nuoi)(?:\?[^#]*)?$/)
+    } else expect(href).toMatch(/^\/(?:lo(?:\/[^/?#]+)?|chuan-phan-hang|dang-nhap|dang-ky|dang-ky-ho-nuoi|dieu-khoan#nguon-anh)(?:\?[^#]*)?$/)
   }
   await expect(page.locator('#chia')).toHaveCount(1)
   await page.getByRole('banner').getByRole('link', { name: 'Đăng ký', exact: true }).click()

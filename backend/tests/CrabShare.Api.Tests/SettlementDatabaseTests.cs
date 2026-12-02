@@ -23,7 +23,7 @@ public abstract class SettlementTestBase(FundingDatabaseFixture fixture)
         bool verified = false)
     {
         var email = $"st-{Guid.NewGuid():N}@test.local";
-        (await Fixture.Factory.CreateClient().PostAsJsonAsync("/api/auth/register", new { email, password = Password, fullName, role })).EnsureSuccessStatusCode();
+        (await Fixture.Factory.CreateClient().PostAsJsonAsync("/api/auth/register", new { email, password = Password, fullName, phone = $"09{Random.Shared.NextInt64(10000000, 99999999)}", role })).EnsureSuccessStatusCode();
         await using (var db = Fixture.OpenDb())
         {
             var userId = await db.AppUsers.Where(u => u.Email == email).Select(u => u.UserId).SingleAsync();

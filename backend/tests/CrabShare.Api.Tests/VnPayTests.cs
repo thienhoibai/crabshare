@@ -119,7 +119,7 @@ public class VnPayDatabaseTests(VnPayFixture fixture) : IClassFixture<VnPayFixtu
     {
         var client = (api ?? fixture.Factory).CreateClient();
         var register = await client.PostAsJsonAsync("/api/auth/register", new
-        { email = $"inv-vnpay-{Guid.NewGuid():N}@test.local", password = "Test-password-123", fullName = "Nhà đầu tư VNPay", role = "Investor" });
+        { email = $"inv-vnpay-{Guid.NewGuid():N}@test.local", password = "Test-password-123", fullName = "Nhà đầu tư VNPay", phone = $"09{Random.Shared.NextInt64(10000000, 99999999)}", role = "Investor" });
         register.EnsureSuccessStatusCode();
         var auth = (await register.Content.ReadFromJsonAsync<AuthResponse>())!;
         client.DefaultRequestHeaders.Authorization = new AuthenticationHeaderValue("Bearer", auth.AccessToken);

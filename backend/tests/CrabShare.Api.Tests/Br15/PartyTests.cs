@@ -17,7 +17,7 @@ public sealed class PartyTests(Br15Fixture f) : IClassFixture<Br15Fixture>
         var email = $"org-{Guid.NewGuid():N}@test.local";
         var response = await anon.PostAsJsonAsync("/api/auth/register", new
         {
-            email, password = "Test-password-123", fullName = "Trần Đại Diện", role = "Investor",
+            email, password = "Test-password-123", fullName = "Trần Đại Diện", phone = $"09{Random.Shared.NextInt64(10000000, 99999999)}", role = "Investor",
             partyType = "Company", legalName = "Công ty TNHH Hải Sản Test", registrationNo = $"03{Random.Shared.Next(10000000, 99999999)}",
             customerType = "Wholesaler",
         });
@@ -40,7 +40,7 @@ public sealed class PartyTests(Br15Fixture f) : IClassFixture<Br15Fixture>
         using var anon = f.Factory.CreateClient();
         var response = await anon.PostAsJsonAsync("/api/auth/register", new
         {
-            email = $"x-{Guid.NewGuid():N}@test.local", password = "Test-password-123", fullName = "A", partyType = "Household",
+            email = $"x-{Guid.NewGuid():N}@test.local", password = "Test-password-123", fullName = "A", phone = $"09{Random.Shared.NextInt64(10000000, 99999999)}", partyType = "Household",
         });
         Assert.Equal(HttpStatusCode.UnprocessableEntity, response.StatusCode);
         Assert.Equal("auth.legal_name_required", await Br15Fixture.ErrorCode(response));
@@ -216,6 +216,8 @@ public sealed class PartyTests(Br15Fixture f) : IClassFixture<Br15Fixture>
         {
             legalName = $"Hộ nuôi Cua Đất Mũi {f.Next()}", taxCode = Random.Shared.NextInt64(100000000000, 999999999999).ToString(),
             farmAddress = "Đất Mũi, Cà Mau",
+            farmLatitude = 8.609000m,
+            farmLongitude = 104.756000m,
         });
         Assert.Equal(HttpStatusCode.Created, created.StatusCode);
         await using (var db = f.OpenDb())

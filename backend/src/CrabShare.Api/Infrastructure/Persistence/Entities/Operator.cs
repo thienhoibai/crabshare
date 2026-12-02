@@ -20,6 +20,10 @@ public partial class Operator
 
     public string FarmAddress { get; set; } = null!;
 
+    public decimal? FarmLatitude { get; set; }
+
+    public decimal? FarmLongitude { get; set; }
+
     public int ApprovedSlotCapacity { get; set; }
 
     /// <summary>

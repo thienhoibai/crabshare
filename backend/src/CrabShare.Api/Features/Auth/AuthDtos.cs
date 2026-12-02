@@ -19,8 +19,8 @@ public sealed class RegisterRequest
     [Required, MaxLength(150)]
     public string FullName { get; set; } = "";
 
-    [Phone, MaxLength(15)]
-    public string? Phone { get; set; }
+    [Required, Phone, MaxLength(15)]
+    public string Phone { get; set; } = "";
 
     /// <summary>Gửi dạng chữ: "Customer" hoặc "Investor".</summary>
     public SelfRegisterRole Role { get; set; } = SelfRegisterRole.Customer;

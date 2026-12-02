@@ -112,7 +112,7 @@ public class GoogleAuthDatabaseTests(KycDatabaseFixture fixture) : IClassFixture
         using var client = app.CreateClient();
 
         var reg = await client.PostAsJsonAsync("/api/auth/register",
-            new { email, password = "password123", fullName = "Khách Cũ", role = "Customer" });
+            new { email, password = "password123", fullName = "Khách Cũ", phone = $"09{Random.Shared.NextInt64(10000000, 99999999)}", role = "Customer" });
         reg.EnsureSuccessStatusCode();
         var existingUser = (await reg.Content.ReadFromJsonAsync<AuthResponse>())!.User;
 

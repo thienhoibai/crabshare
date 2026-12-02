@@ -16,7 +16,7 @@ public class BoxesTests(OperatorDatabaseFixture fixture, Xunit.Abstractions.ITes
     {
         var client = fixture.Factory.CreateClient();
         var registered = await client.PostAsJsonAsync("/api/auth/register", new
-        { email = $"{Guid.NewGuid():N}@test.local", password = "Test-password-123", fullName = "Boxes test", role = "Customer" });
+        { email = $"{Guid.NewGuid():N}@test.local", password = "Test-password-123", fullName = "Boxes test", phone = $"09{Random.Shared.NextInt64(10000000, 99999999)}", role = "Customer" });
         registered.EnsureSuccessStatusCode();
         var auth = (await registered.Content.ReadFromJsonAsync<AuthResponse>())!;
         client.DefaultRequestHeaders.Authorization = new AuthenticationHeaderValue("Bearer", auth.AccessToken);

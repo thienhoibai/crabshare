@@ -115,10 +115,6 @@
   background: transparent; color: var(--paper, #f6f2e9); font: inherit; font-size: 14px; font-weight: 600; cursor: pointer; transition: background-color 180ms, border-color 180ms; }
 .lfp-more:hover { background: rgb(246 242 233 / 10%); border-color: var(--sun, #f3cf96); }
 .lfp-more:focus-visible { outline: 2px solid var(--sun, #f3cf96); outline-offset: 2px; }
-/* Cùng nút đó trên nền sáng của mục thành tích. */
-.lfp-more--light { margin-top: 18px; border-color: var(--line, #d8d2c2); color: var(--forest-800, #22351f); }
-.lfp-more--light:hover { background: rgb(34 53 31 / 6%); border-color: var(--forest-500, #4a6440); }
-.lfp-more--light:focus-visible { outline-color: var(--forest-500, #4a6440); }
 /* Ghi chú "ảnh minh hoạ" dưới danh sách trại: nền mục này tối nên chữ sáng. */
 .lfp-farms .lfp-note { margin-top: 14px; color: rgb(246 242 233 / 66%); }
 
