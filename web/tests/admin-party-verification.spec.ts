@@ -74,7 +74,7 @@ test('admin ghi nhận địa chỉ kho bằng danh mục hai cấp', async ({ p
   await dialog.getByRole('textbox', { name: 'Số nhà, đường / ấp, khóm' }).fill('12 Quốc lộ 1')
   const save = dialog.getByRole('button', { name: 'Ghi nhận', exact: true })
   await expect(save).toBeDisabled()
-  await dialog.getByRole('combobox', { name: 'Phường / Xã / Đặc khu', exact: true }).selectOption('Phường Trảng Bom')
+  await dialog.getByRole('combobox', { name: 'Phường / Xã', exact: true }).selectOption('Phường Trảng Bom')
   await save.click()
   await expect.poll(() => api.sent('POST', '/api/admin/parties')[0]?.body).toMatchObject({
     site: { province: 'Thành phố Đồng Nai', addressLine: '12 Quốc lộ 1, Phường Trảng Bom' },
