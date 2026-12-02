@@ -2,8 +2,9 @@
    (GET …/device-images, tệp ở /api/device-images/{id}/file) và thiết bị gắn với Lô kèm thao tác ra lệnh, ghi hiệu chuẩn.
    Ảnh thiết bị để theo dõi hộp, không phải ảnh bằng chứng do người nuôi chụp. */
 import { useState } from 'react'
-import type { BoxStateResponse, DeviceImageResponse, DeviceResponse, HoldingResponse, WaterReadingResponse } from '../../../../shared/api/api.gen'
-import { AuthImage, OpFacts, OpNote, OpPanel, OpTabs, QueryView, Select, formatDateTime, label, useGet } from '../../../../shared/ui/console'
+import { RefreshCw } from 'lucide-react'
+import type { BoxStateResponse, DeviceCommandResponse, DeviceImageResponse, DeviceResponse, HoldingResponse, WaterReadingResponse } from '../../../../shared/api/api.gen'
+import { AuthImage, OpBtn, OpFacts, OpNote, OpPanel, OpTabs, QueryView, Select, formatDateTime, label, useGet } from '../../../../shared/ui/console'
 import DeviceList from '../../DeviceList'
 import Pager from '../../Pager'
 import { dayMonth, hourMinute, num } from '../../opA'
@@ -29,13 +30,24 @@ export default function DevicesTab({ code }: BatchTabProps) {
   const [page, setPage] = useState(1)
   const boxes = useGet<BoxStateResponse[]>(`${api}/boxes`)
   const holding = useGet<HoldingResponse>(`${api}/holding`, undefined, { retry: false })
-  const devices = useGet<DeviceResponse[]>('/api/operators/me/devices')
+  const devices = useGet<DeviceResponse[]>('/api/operators/me/devices', undefined, { refetchInterval: 10_000 })
   const images = useGet<DeviceImagePage>(`${api}/device-images/paged`, {
     slotCode: slotCode || undefined,
     page,
     pageSize: IMAGE_PAGE_SIZE,
+  }, {
+    refetchInterval: page === 1 ? 3_000 : false,
+    staleTime: 0,
   })
   const readings = useGet<WaterReadingResponse[]>(`${api}/water-readings`, { from: since(Number(range)) })
+
+  const handleCommandSent = (cmd: DeviceCommandResponse) => {
+    if (page !== 1) setPage(1)
+    if (cmd.commandType === 'ScanBox' && cmd.boxCode && slotCode && slotCode !== cmd.boxCode) {
+      setSlotCode('')
+    }
+    void images.refetch()
+  }
 
   const slotCodes = (boxes.data ?? []).map((b) => b.slotCode)
   const racks = new Set((boxes.data ?? []).filter((b) => b.rackNo).map((b) => `R${String(b.rackNo).padStart(2, '0')}`))
@@ -82,10 +94,15 @@ export default function DevicesTab({ code }: BatchTabProps) {
         <OpPanel
           title="Ảnh hộp từ camera"
           action={
-            <Select sm value={slotCode} onChange={(e) => { setSlotCode(e.target.value); setPage(1) }} aria-label="Lọc theo hộp" style={{ width: 'auto' }}>
-              <option value="">Mọi hộp</option>
-              {slotCodes.map((c) => <option key={c} value={c}>Hộp {c}</option>)}
-            </Select>
+            <span className="op-inline">
+              <Select sm value={slotCode} onChange={(e) => { setSlotCode(e.target.value); setPage(1) }} aria-label="Lọc theo hộp" style={{ width: 'auto' }}>
+                <option value="">Mọi hộp</option>
+                {slotCodes.map((c) => <option key={c} value={c}>Hộp {c}</option>)}
+              </Select>
+              <OpBtn variant="ghost" sm onClick={() => void images.refetch()} disabled={images.isFetching} aria-label="Tải ảnh mới nhất">
+                <RefreshCw size={14} /> Làm mới
+              </OpBtn>
+            </span>
           }
         >
           <QueryView query={images}>
@@ -111,7 +128,7 @@ export default function DevicesTab({ code }: BatchTabProps) {
 
       <OpPanel title="Thiết bị của Lô" action={<a className="op-link" href="/operator/devices">Tất cả thiết bị</a>}>
         <QueryView query={devices}>
-          {() => <DeviceList devices={mine} boxCodes={slotCodes} empty="Chưa có thiết bị nào gắn với Lô này" />}
+          {() => <DeviceList devices={mine} boxCodes={slotCodes} empty="Chưa có thiết bị nào gắn với Lô này" onCommandSent={handleCommandSent} />}
         </QueryView>
       </OpPanel>
     </>

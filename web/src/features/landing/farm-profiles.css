@@ -3,7 +3,7 @@
 .lfp-kicker { display: inline-flex; align-items: center; gap: 8px; font-size: 12px; font-weight: 700; letter-spacing: 0.14em; text-transform: uppercase; color: var(--forest-500, #4a6440); }
 .lfp-kicker::before { content: ''; width: 22px; height: 2px; border-radius: 2px; background: var(--accent, #ff5b24); }
 .lfp-head h2 { margin-top: 14px; font-size: clamp(34px, 4.4vw, 58px); font-weight: 600; line-height: 1.05; letter-spacing: -0.045em; text-wrap: balance; }
-.lfp-head h2 em { font-family: 'Fraunces', Georgia, serif; font-weight: 420; letter-spacing: -0.03em; color: var(--forest-500, #4a6440); }
+.lfp-head h2 em { font-style: normal; color: var(--forest-500, #4a6440); }
 
 /* hình đại diện chủ trại */
 .lfp-avatar {
@@ -36,9 +36,15 @@
 .lfp-farms__grid { display: grid; grid-template-columns: minmax(0, 1.45fr) minmax(0, 1fr); gap: 22px; align-items: stretch; }
 .lfp-farms__grid.is-list-only { grid-template-columns: minmax(0, 1fr); }
 
-.lfp-map { position: relative; z-index: 2; min-height: 440px; aspect-ratio: 4 / 3; border-radius: 26px; background: #20361f;
+/* width: 100% giữ bản đồ trong cột của nó khi danh sách trại dài kéo hàng cao lên (không thì tỷ lệ 4/3 làm bản đồ tràn sang cột danh sách). */
+.lfp-map { position: relative; z-index: 2; width: 100%; min-height: 440px; aspect-ratio: 4 / 3; border-radius: 26px; background: #20361f;
   box-shadow: inset 0 0 0 1px rgb(246 242 233 / 14%), 0 40px 80px -50px rgb(0 0 0 / 80%); }
-.lfp-map__tiles { position: absolute; inset: 0; overflow: hidden; border-radius: inherit; }
+/* Nền bản đồ nhận thao tác kéo: tắt cuộn trang bằng ngón tay ngay trên bản đồ, lăn chuột vẫn cuộn trang. */
+.lfp-map__tiles { position: absolute; inset: 0; overflow: hidden; border-radius: inherit; cursor: grab; touch-action: none; user-select: none; -webkit-user-select: none; }
+.lfp-map.is-dragging .lfp-map__tiles { cursor: grabbing; }
+/* Lớp ghim cắt theo khung bản đồ để ghim bị kéo ra mép không tràn ra ngoài; lớp không nhận chuột, chỉ ghim nhận. */
+.lfp-map__pins { position: absolute; inset: 0; overflow: hidden; border-radius: inherit; pointer-events: none; }
+.lfp-map__pins .lfp-pin { pointer-events: auto; }
 .lfp-map__tile { position: absolute; width: 256px; height: 256px; background-size: cover; filter: saturate(1.05) brightness(0.92); }
 .lfp-map__tiles::after { content: ''; position: absolute; inset: 0; pointer-events: none; background: linear-gradient(180deg, transparent 60%, rgb(13 24 14 / 55%)); }
 .lfp-pin {
@@ -74,8 +80,22 @@
 .lfp-pop ul b { font-weight: 700; }
 .lfp-pop a { display: inline-flex; align-items: center; gap: 6px; margin-top: 6px; font-size: 13px; font-weight: 700; color: var(--accent-ink, #a43514); }
 .lfp-pop a svg { width: 15px; height: 15px; }
-.lfp-map__hint { position: absolute; z-index: 1; left: 16px; top: 16px; padding: 6px 12px; border-radius: 999px; background: rgb(13 21 13 / 72%); font-size: 12px; font-weight: 600; }
-.lfp-map__credit { position: absolute; z-index: 1; right: 12px; bottom: 10px; font-size: 10px; color: rgb(246 242 233 / 70%); }
+.lfp-map__hint { position: absolute; z-index: 1; left: 16px; top: 16px; pointer-events: none; padding: 6px 12px; border-radius: 999px; background: rgb(13 21 13 / 72%); font-size: 12px; font-weight: 600; }
+.lfp-map__credit { position: absolute; z-index: 1; right: 12px; bottom: 10px; pointer-events: none; font-size: 10px; color: rgb(246 242 233 / 70%); }
+/* Nút chọn vùng: chỉ hiện khi các trại nằm ở những vùng cách xa nhau. */
+.lfp-map__regions { position: absolute; z-index: 3; right: 16px; top: 16px; display: flex; gap: 4px; padding: 4px; border-radius: 999px; background: rgb(13 21 13 / 72%); }
+.lfp-map__regions button { display: inline-flex; align-items: center; gap: 6px; padding: 6px 12px; border: 0; border-radius: 999px; background: transparent;
+  color: rgb(246 242 233 / 86%); font: inherit; font-size: 12px; font-weight: 600; cursor: pointer; }
+.lfp-map__regions button small { font-size: 11px; opacity: 0.7; }
+.lfp-map__regions button.is-on { background: var(--sun, #f3cf96); color: #1c2a1b; }
+.lfp-map__regions button:focus-visible { outline: 2px solid var(--sun, #f3cf96); outline-offset: 2px; }
+/* Nút phóng to, thu nhỏ và nút về vị trí các trại. */
+.lfp-map__zoom { position: absolute; z-index: 3; left: 16px; bottom: 16px; display: grid; gap: 2px; padding: 4px; border-radius: 16px; background: rgb(13 21 13 / 72%); }
+.lfp-map__zoom button { display: grid; place-items: center; width: 34px; height: 34px; padding: 0; border: 0; border-radius: 12px; background: transparent;
+  color: rgb(246 242 233 / 90%); cursor: pointer; }
+.lfp-map__zoom button svg { width: 18px; height: 18px; }
+.lfp-map__zoom button:disabled { opacity: 0.35; cursor: default; }
+.lfp-map__zoom button:focus-visible { outline: 2px solid var(--sun, #f3cf96); outline-offset: 2px; }
 
 .lfp-list { display: grid; align-content: start; gap: 10px; margin: 0; padding: 0; list-style: none; }
 .lfp-list li {
@@ -89,6 +109,18 @@
 .lfp-list small { font-size: 13px; color: rgb(246 242 233 / 72%); }
 .lfp-list__kg { display: grid; justify-items: end; text-align: right; }
 .lfp-list__kg b { font-size: 20px; color: var(--sun, #f3cf96); white-space: nowrap; }
+/* Cột danh sách: vài trại hiện sẵn và nút mở phần còn lại. */
+.lfp-side { display: grid; align-content: start; gap: 12px; min-width: 0; }
+.lfp-more { justify-self: start; display: inline-flex; align-items: center; min-height: 40px; padding: 8px 18px; border: 1px solid rgb(246 242 233 / 28%); border-radius: 999px;
+  background: transparent; color: var(--paper, #f6f2e9); font: inherit; font-size: 14px; font-weight: 600; cursor: pointer; transition: background-color 180ms, border-color 180ms; }
+.lfp-more:hover { background: rgb(246 242 233 / 10%); border-color: var(--sun, #f3cf96); }
+.lfp-more:focus-visible { outline: 2px solid var(--sun, #f3cf96); outline-offset: 2px; }
+/* Cùng nút đó trên nền sáng của mục thành tích. */
+.lfp-more--light { margin-top: 18px; border-color: var(--line, #d8d2c2); color: var(--forest-800, #22351f); }
+.lfp-more--light:hover { background: rgb(34 53 31 / 6%); border-color: var(--forest-500, #4a6440); }
+.lfp-more--light:focus-visible { outline-color: var(--forest-500, #4a6440); }
+/* Ghi chú "ảnh minh hoạ" dưới danh sách trại: nền mục này tối nên chữ sáng. */
+.lfp-farms .lfp-note { margin-top: 14px; color: rgb(246 242 233 / 66%); }
 
 /* ---------- thành tích ---------- */
 .lfp-achieve { padding: clamp(66px, 8vw, 112px) 0; scroll-margin-top: 84px; background: var(--paper-2, #ece7d9); }
@@ -133,6 +165,7 @@
 @media (hover: hover) {
   .lfp-pin:hover { scale: 1.12; }
   .lfp-card__lots a:hover, .lfp-card__go:hover, .lfp-pop a:hover { color: var(--accent-ink, #a43514); }
+  .lfp-map__zoom button:not(:disabled):hover { background: rgb(246 242 233 / 16%); }
 }
 
 @media (max-width: 1020px) {
@@ -142,6 +175,9 @@
 @media (max-width: 560px) {
   .lfp-map { min-height: 0; aspect-ratio: 4 / 4.2; border-radius: 20px; }
   .lfp-map__hint { left: 10px; top: 10px; font-size: 11px; }
+  .lfp-map.has-regions .lfp-map__hint { display: none; }
+  .lfp-map__regions { right: 10px; top: 10px; }
+  .lfp-map__zoom { left: 10px; bottom: 10px; }
   .lfp-pop { width: 260px; }
   .lfp-list li { grid-template-columns: 52px minmax(0, 1fr); }
   .lfp-list .lfp-avatar { width: 52px; height: 52px; font-size: 17px; }
@@ -152,6 +188,6 @@
 }
 
 @media (prefers-reduced-motion: reduce) {
-  .lfp-pin, .lfp-list li { transition: none; }
+  .lfp-pin, .lfp-list li, .lfp-more { transition: none; }
   .lfp-pop { animation: none; }
 }

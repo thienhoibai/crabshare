@@ -236,7 +236,7 @@ test('địa chỉ cũ chỉ có tọa độ ước lượng bị chặn đặt 
   await page.getByRole('button', { name: 'Bổ sung vị trí cho Kho Thủ Đức' }).click()
   const dialog = page.getByRole('dialog', { name: 'Sửa Kho Thủ Đức' })
   await expect(dialog.getByLabel('Tỉnh / Thành phố')).toHaveValue('Thành phố Hồ Chí Minh')
-  await dialog.getByLabel('Phường / Xã / Đặc khu').fill('Phường Thủ Đức')
+  await dialog.getByLabel(/^Phường \/ Xã/).fill('Phường Thủ Đức')
   await dialog.getByRole('option', { name: 'Phường Thủ Đức', exact: true }).click()
   await confirmDeliveryPin(page, dialog)
   await dialog.getByRole('button', { name: 'Lưu địa điểm' }).click()

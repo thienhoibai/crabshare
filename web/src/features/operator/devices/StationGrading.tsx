@@ -69,7 +69,7 @@ export function StationGrading({ session, activeOpen, data, error, onRetry, onDe
           Bộ quy tắc v{decision.ruleSetVersion} · Quyết định {decision.decisionNo}, lần {decision.versionNo}.
         </p>}
       </> : <p>Hoàn thành một lượt cân và chụp ảnh để xem đánh giá. Có thể chọn lượt cũ trong lịch sử lô.</p>}
-      {session && <p className="ga-grading-footnote"><ConditionFormulaLink /> · Chỉ số độ đầy theo hình thái.</p>}
+      {session && <p className="ga-grading-footnote"><ConditionFormulaLink /> · Chỉ số hình thái thử nghiệm, chưa xác nhận độ chắc thịt hoặc phần trăm thịt.</p>}
       {session && <button type="button" className="ga-link-accent" onClick={onDetails}>Xem số đo và hồ sơ kiểm phẩm →</button>}
     </section>
   )

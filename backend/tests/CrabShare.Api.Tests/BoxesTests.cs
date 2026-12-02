@@ -21,7 +21,7 @@ public class BoxesTests(OperatorDatabaseFixture fixture, Xunit.Abstractions.ITes
         var auth = (await registered.Content.ReadFromJsonAsync<AuthResponse>())!;
         client.DefaultRequestHeaders.Authorization = new AuthenticationHeaderValue("Bearer", auth.AccessToken);
         var created = await client.PostAsJsonAsync("/api/operators", new
-        { legalName = "VI03", taxCode = Random.Shared.NextInt64(1000000000, 9999999999).ToString(), businessRegNo = "VI03", farmAddress = "Cà Mau" });
+        { legalName = "VI03", taxCode = Random.Shared.NextInt64(100000000000, 999999999999).ToString(), farmAddress = "Cà Mau" });
         created.EnsureSuccessStatusCode();
         var id = (await created.Content.ReadFromJsonAsync<JsonElement>()).GetProperty("operatorId").GetInt64();
         await using var db = fixture.OpenDb();

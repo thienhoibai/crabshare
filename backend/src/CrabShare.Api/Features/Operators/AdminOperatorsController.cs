@@ -8,13 +8,17 @@ namespace CrabShare.Api.Features.Operators;
 [ApiController]
 [Authorize(Policy = Policies.Admin)]
 [Route("api/admin/operators")]
-public sealed class AdminOperatorsController(OperatorReviewService operators) : ControllerBase
+public sealed class AdminOperatorsController(OperatorReviewService operators, OperatorService profiles) : ControllerBase
 {
     [EndpointSummary("Liệt kê hồ sơ hộ nuôi")]
     [HttpGet]
     public async Task<ActionResult<PagedResult<AdminOperatorResponse>>> List(
         [FromQuery] OperatorListQuery filter, [FromQuery] PageQuery paging, CancellationToken ct)
         => Ok(await operators.ListAsync(filter, paging, ct));
+
+    [HttpGet("{id:long}/farm-photo")]
+    public async Task<IActionResult> FarmPhoto(long id, CancellationToken ct)
+        => File(await profiles.OpenFarmPhotoAsync(await operators.GetFarmPhotoUriAsync(id, ct), ct), "application/octet-stream");
 
     [EndpointSummary("Phê duyệt hồ sơ hộ nuôi")]
     [HttpPost("{id:long}/approve")]
@@ -24,7 +28,7 @@ public sealed class AdminOperatorsController(OperatorReviewService operators) : 
     [EndpointSummary("Từ chối hồ sơ hộ nuôi")]
     [HttpPost("{id:long}/reject")]
     public async Task<ActionResult<AdminOperatorResponse>> Reject(long id, OperatorDecisionRequest req, CancellationToken ct)
-        => Ok(await operators.DecideAsync(id, "reject", null, req.Reason, ct));
+        => Ok(await operators.DecideAsync(id, "reject", null, req.Reason, ct, req.TaxIdentifierMismatch));
 
     [EndpointSummary("Đình chỉ hộ nuôi")]
     [HttpPost("{id:long}/suspend")]

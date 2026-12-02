@@ -96,7 +96,7 @@ export default function CrabDetailModal({ crabCode, boxes, replaced, canRestock,
   const images = useGet<DeviceImagePage>(
     batchCode && slotCode ? `/api/batches/${encodeURIComponent(batchCode)}/device-images/paged` : null,
     slotCode ? { slotCode, page: 1, pageSize: 6 } : undefined,
-    { retry: false },
+    { retry: false, refetchInterval: 5_000, staleTime: 0 },
   )
   const shots = images.data?.items ?? []
   const totalShots = images.data?.total ?? shots.length

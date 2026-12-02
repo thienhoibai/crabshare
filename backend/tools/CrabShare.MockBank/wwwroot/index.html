@@ -1,0 +1,230 @@
+<!doctype html>
+<html lang="vi">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Ngân hàng giả lập · CrabShare</title>
+<style>
+  :root { --ink:#12312b; --muted:#5b726c; --line:#dbe7e3; --bg:#f3f8f6; --card:#fff; --brand:#0f766e; --good:#15803d; --bad:#b91c1c; --warn:#b45309; }
+  * { box-sizing:border-box; }
+  body { margin:0; font:15px/1.45 system-ui,-apple-system,"Segoe UI",Roboto,sans-serif; color:var(--ink); background:var(--bg); }
+  header { background:var(--brand); color:#fff; padding:14px 20px; display:flex; flex-wrap:wrap; gap:12px 24px; align-items:center; }
+  header h1 { font-size:19px; margin:0; font-weight:650; }
+  header .sub { opacity:.85; font-size:13px; }
+  main { max-width:1180px; margin:0 auto; padding:16px 20px 48px; display:grid; gap:16px; }
+  .card { background:var(--card); border:1px solid var(--line); border-radius:12px; padding:14px 16px; overflow-x:auto; }
+  .card h2 { font-size:15px; margin:0 0 10px; display:flex; align-items:center; gap:8px; }
+  .count { font-weight:500; color:var(--muted); font-size:13px; }
+  table { border-collapse:collapse; width:100%; font-size:14px; }
+  th { text-align:left; font-weight:600; color:var(--muted); font-size:12.5px; padding:6px 8px; border-bottom:1px solid var(--line); white-space:nowrap; }
+  td { padding:7px 8px; border-bottom:1px solid #eef4f2; vertical-align:top; }
+  tr:last-child td { border-bottom:0; }
+  .num { text-align:right; font-variant-numeric:tabular-nums; white-space:nowrap; }
+  .mono { font-family:ui-monospace,Consolas,monospace; font-size:13px; }
+  .empty { color:var(--muted); padding:6px 0; }
+  .chip { display:inline-block; padding:1px 9px; border-radius:999px; font-size:12.5px; font-weight:600; background:#e6efec; color:var(--muted); white-space:nowrap; }
+  .chip.good { background:#dcfce7; color:var(--good); } .chip.bad { background:#fee2e2; color:var(--bad); } .chip.warn { background:#fef3c7; color:var(--warn); }
+  .in { color:var(--good); font-weight:600; } .out { color:var(--bad); font-weight:600; }
+  button { font:inherit; font-size:13.5px; border:1px solid var(--line); background:#fff; color:var(--ink); border-radius:8px; padding:5px 11px; cursor:pointer; }
+  button:hover { border-color:var(--brand); } button.primary { background:var(--brand); border-color:var(--brand); color:#fff; } button.danger { color:var(--bad); }
+  button:disabled { opacity:.5; cursor:default; }
+  .switches { display:flex; flex-wrap:wrap; gap:10px 28px; align-items:center; }
+  .switch { display:flex; align-items:center; gap:8px; }
+  .switch input[type=number] { width:58px; padding:4px 6px; border:1px solid var(--line); border-radius:6px; font:inherit; }
+  .switch input[type=checkbox] { width:18px; height:18px; accent-color:var(--brand); }
+  details summary { cursor:pointer; font-weight:600; }
+  .form { display:grid; gap:8px; grid-template-columns:repeat(auto-fit,minmax(190px,1fr)); margin-top:10px; align-items:end; }
+  .form label { display:grid; gap:3px; font-size:12.5px; color:var(--muted); }
+  .form input { padding:6px 8px; border:1px solid var(--line); border-radius:8px; font:inherit; color:var(--ink); }
+  .wide { grid-column:1/-1; }
+  #toast { position:fixed; right:18px; bottom:18px; background:var(--ink); color:#fff; padding:10px 14px; border-radius:10px; max-width:420px; display:none; font-size:14px; }
+  .small { font-size:12.5px; color:var(--muted); }
+</style>
+</head>
+<body>
+<header>
+  <div>
+    <h1>Ngân hàng giả lập</h1>
+    <div class="sub">Bên thứ ba, chạy riêng ngoài CrabShare. Không có tiền thật.</div>
+  </div>
+  <div class="sub" id="link">Đang nối…</div>
+</header>
+<main>
+  <section class="card">
+    <h2>Chế độ tự động</h2>
+    <div class="switches">
+      <label class="switch"><input type="checkbox" id="autoPay"> Tự chuyển tiền vào Lô sau <input type="number" id="autoPayDelay" min="0" max="600"> giây</label>
+      <label class="switch"><input type="checkbox" id="autoPayout"> Tự thực hiện lệnh chi sau <input type="number" id="autoPayoutDelay" min="0" max="600"> giây</label>
+      <label class="switch"><input type="checkbox" id="rejectNext"> Từ chối lệnh chi kế tiếp</label>
+    </div>
+  </section>
+
+  <section class="card">
+    <h2>Tài khoản của Lô <span class="count" id="accountCount"></span></h2>
+    <div id="accounts"></div>
+  </section>
+
+  <section class="card">
+    <h2>Đang chờ chuyển tiền vào <span class="count" id="intentCount"></span></h2>
+    <div id="intents"></div>
+    <details style="margin-top:10px">
+      <summary>Chuyển khoản tay</summary>
+      <div class="form">
+        <label class="wide">Dán nội dung mã QR (tự điền ba ô dưới)<input id="qr" placeholder="VIETQR|SANDBOX|tài khoản|số tiền|mã đối chiếu"></label>
+        <label>Số tài khoản Lô<input id="tAccount"></label>
+        <label>Số tiền (đ)<input id="tAmount" inputmode="numeric"></label>
+        <label>Nội dung chuyển khoản<input id="tContent" maxlength="200"></label>
+        <div><button class="primary" id="tSend">Chuyển tiền</button></div>
+      </div>
+    </details>
+  </section>
+
+  <section class="card">
+    <h2>Lệnh chi từ CrabShare <span class="count" id="payoutCount"></span></h2>
+    <div id="payouts"></div>
+  </section>
+
+  <section class="card">
+    <h2>Sổ giao dịch <span class="count" id="txnCount"></span></h2>
+    <div id="transactions"></div>
+  </section>
+
+  <section class="card">
+    <h2>Báo về CrabShare <span class="count" id="deliveryCount"></span></h2>
+    <div id="deliveries"></div>
+  </section>
+</main>
+<div id="toast"></div>
+<script>
+const $ = (id) => document.getElementById(id);
+const vnd = (n) => new Intl.NumberFormat('vi-VN').format(n) + ' đ';
+const time = (s) => s ? new Date(s).toLocaleTimeString('vi-VN') : '';
+const esc = (s) => String(s ?? '').replace(/[&<>"']/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));
+let key = sessionStorage.getItem('bankKey') || '';
+let editing = false;
+
+function toast(text) {
+  const t = $('toast'); t.textContent = text; t.style.display = 'block';
+  clearTimeout(toast.timer); toast.timer = setTimeout(() => { t.style.display = 'none'; }, 5000);
+}
+
+async function call(path, body) {
+  const res = await fetch('/api/bank' + path, {
+    method: body === undefined ? 'GET' : 'POST',
+    headers: { 'Content-Type': 'application/json', 'X-Operator-Key': key },
+    body: body === undefined ? undefined : JSON.stringify(body),
+  });
+  if (res.status === 401) {
+    key = prompt('Mã vận hành của ngân hàng giả') || '';
+    sessionStorage.setItem('bankKey', key);
+    throw new Error('Cần mã vận hành.');
+  }
+  const data = await res.json().catch(() => ({}));
+  if (!res.ok) throw new Error(data.message || 'Lỗi ' + res.status);
+  return data;
+}
+
+const table = (head, rows) => rows.length
+  ? `<table><thead><tr>${head.map((h) => `<th class="${h.startsWith('#') ? 'num' : ''}">${esc(h.replace('#', ''))}</th>`).join('')}</tr></thead><tbody>${rows.join('')}</tbody></table>`
+  : '<div class="empty">Chưa có gì.</div>';
+
+const statusChip = (s) => {
+  const map = { Pending: ['Đang chờ', 'warn'], Succeeded: ['Đã chi', 'good'], Failed: ['Bị từ chối', 'bad'], Delivered: ['Đã nhận', 'good'], Rejected: ['CrabShare từ chối', 'bad'], GaveUp: ['Thôi gửi', 'bad'] };
+  const [text, tone] = map[s] || [s, ''];
+  return `<span class="chip ${tone}">${esc(text)}</span>`;
+};
+
+const outcomeOf = (d) => {
+  if (d.lastError) return esc(d.lastError);
+  try { const r = JSON.parse(d.lastResponse || '{}'); return esc(r.outcome || r.message || r.code || ''); } catch { return ''; }
+};
+
+function render(s) {
+  $('link').textContent = s.crabShareBaseUrl ? 'Báo về: ' + s.crabShareBaseUrl : 'Chưa cấu hình địa chỉ CrabShare';
+  if (!editing) {
+    $('autoPay').checked = s.settings.autoPay; $('autoPayDelay').value = s.settings.autoPayDelaySeconds;
+    $('autoPayout').checked = s.settings.autoPayout; $('autoPayoutDelay').value = s.settings.autoPayoutDelaySeconds;
+    $('rejectNext').checked = s.settings.rejectNextPayout;
+  }
+  $('accountCount').textContent = s.accounts.length || '';
+  $('accounts').innerHTML = table(['Lô', 'Số tài khoản', '#Tiền vào', '#Tiền ra', '#Số dư'], s.accounts.map((a) => `<tr>
+    <td>${esc(a.batchCode || 'chưa rõ')}${a.adopted ? ' <span class="chip">có từ trước</span>' : ''}</td>
+    <td class="mono">${esc(a.accountNo)}</td><td class="num">${vnd(a.moneyIn)}</td><td class="num">${vnd(a.moneyOut)}</td>
+    <td class="num"><b>${a.openingKnown ? vnd(a.balance) : 'chưa rõ số đầu'}</b></td></tr>`));
+
+  $('intentCount').textContent = s.intents.length || '';
+  $('intents').innerHTML = table(['Mã đối chiếu', 'Tài khoản Lô', '#Số tiền', 'Tự chuyển lúc', ''], s.intents.map((i) => `<tr>
+    <td class="mono">${esc(i.referenceCode)}</td><td class="mono">${esc(i.accountNo)}</td><td class="num">${vnd(i.amount)}</td>
+    <td>${i.payAt ? time(i.payAt) : 'chờ bấm tay'}</td>
+    <td><button data-pay="${esc(i.referenceCode)}">Chuyển ngay</button></td></tr>`));
+
+  $('payoutCount').textContent = s.payouts.length || '';
+  $('payouts').innerHTML = table(['Mã lệnh', 'Từ tài khoản Lô', 'Người nhận', '#Số tiền', 'Trạng thái', ''], s.payouts.map((p) => `<tr>
+    <td class="mono">${esc(p.reference)}</td><td class="mono">${esc(p.fromAccountNo)}</td>
+    <td>${esc(p.toAccountName)}<div class="small mono">${esc(p.toBankCode)} ${esc(p.toAccountNo)}</div></td>
+    <td class="num">${vnd(p.amount)}</td>
+    <td>${statusChip(p.status)}${p.error ? `<div class="small">${esc(p.error)}</div>` : ''}${p.status === 'Pending' && p.executeAt ? `<div class="small">tự chi lúc ${time(p.executeAt)}</div>` : ''}</td>
+    <td>${p.status === 'Pending' ? `<button class="primary" data-exec="${esc(p.payoutId)}">Thực hiện</button> <button class="danger" data-reject="${esc(p.payoutId)}">Từ chối</button>` : ''}</td></tr>`));
+
+  $('txnCount').textContent = s.transactions.length || '';
+  $('transactions').innerHTML = table(['Giờ', 'Mã giao dịch', 'Tài khoản Lô', 'Chiều', '#Số tiền', 'Nội dung'], s.transactions.map((t) => `<tr>
+    <td>${time(t.occurredAt)}</td><td class="mono">${esc(t.txnId)}</td><td class="mono">${esc(t.accountNo)}</td>
+    <td class="${t.direction === 'In' ? 'in' : 'out'}">${t.direction === 'In' ? 'Vào' : 'Ra'}</td><td class="num">${vnd(t.amount)}</td>
+    <td>${esc(t.content)}<div class="small">${esc(t.counterparty)}</div></td></tr>`));
+
+  $('deliveryCount').textContent = s.deliveries.length || '';
+  $('deliveries').innerHTML = table(['Giờ', 'Nội dung báo', 'Trạng thái', 'Lần gửi', 'CrabShare trả lời', ''], s.deliveries.map((d) => `<tr>
+    <td>${time(d.createdAt)}</td><td>${esc(d.label)}</td><td>${statusChip(d.status)}</td><td>${d.attempts}</td>
+    <td>${d.lastStatusCode ? `<span class="mono">${d.lastStatusCode}</span> ` : ''}${outcomeOf(d)}</td>
+    <td><button data-replay="${d.id}">Phát lại</button></td></tr>`));
+}
+
+async function refresh() {
+  try { render(await call('/state')); } catch (e) { $('link').textContent = e.message; }
+}
+
+async function act(fn) {
+  try { const r = await fn(); await refresh(); return r; } catch (e) { toast(e.message); }
+}
+
+const reportTransfer = (r) => r && toast(r.delivered
+  ? `Đã chuyển ${vnd(r.amount)}. CrabShare trả lời: ${(() => { try { return JSON.parse(r.response).outcome; } catch { return r.statusCode; } })()}`
+  : `Đã ghi ${vnd(r.amount)} nhưng chưa báo được cho CrabShare (${r.error || r.statusCode || 'đang thử lại'}).`);
+
+document.addEventListener('click', async (e) => {
+  const b = e.target.closest('button'); if (!b) return;
+  if (b.dataset.pay) reportTransfer(await act(() => call(`/intents/${encodeURIComponent(b.dataset.pay)}/pay`, {})));
+  else if (b.dataset.exec) await act(() => call(`/payouts/${b.dataset.exec}/execute`, {}));
+  else if (b.dataset.reject) {
+    const reason = prompt('Lý do từ chối', 'Ngân hàng từ chối: không xác nhận được tài khoản nhận.');
+    if (reason !== null) await act(() => call(`/payouts/${b.dataset.reject}/reject`, { reason }));
+  } else if (b.dataset.replay) {
+    const d = await act(() => call(`/deliveries/${b.dataset.replay}/replay`, {}));
+    if (d) toast(`Đã phát lại. CrabShare trả lời: ${d.lastStatusCode || ''} ${outcomeOf(d)}`);
+  } else if (b.id === 'tSend') {
+    const amount = Number(String($('tAmount').value).replace(/\D/g, ''));
+    reportTransfer(await act(() => call('/transfers', { accountNo: $('tAccount').value.trim(), amount, content: $('tContent').value })));
+  }
+});
+
+$('qr').addEventListener('input', () => {
+  const p = $('qr').value.trim().split('|');
+  if (p.length === 5 && p[0] === 'VIETQR') { $('tAccount').value = p[2]; $('tAmount').value = p[3]; $('tContent').value = p[4] + ' chuyen khoan'; }
+});
+
+const saveSettings = () => act(() => call('/settings', {
+  autoPay: $('autoPay').checked, autoPayDelaySeconds: Number($('autoPayDelay').value) || 0,
+  autoPayout: $('autoPayout').checked, autoPayoutDelaySeconds: Number($('autoPayoutDelay').value) || 0,
+  rejectNextPayout: $('rejectNext').checked,
+}));
+for (const id of ['autoPay', 'autoPayout', 'rejectNext', 'autoPayDelay', 'autoPayoutDelay']) {
+  $(id).addEventListener('focus', () => { editing = true; });
+  $(id).addEventListener('change', async () => { await saveSettings(); editing = false; });
+  $(id).addEventListener('blur', () => { editing = false; });
+}
+
+refresh();
+setInterval(refresh, 1500);
+</script>
+</body>
+</html>

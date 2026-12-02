@@ -6,6 +6,7 @@ import { availabilityP, batchP, mockPublic, progressP, trace } from './support/p
 type PublicBatch = ExploreBatchResponse & { publicFarm?: {
   id: string; name: string; latitude: number; longitude: number; province: string
   ratingAverage?: number | null; ratingCount?: number | null
+  ownerName?: string; ownerPhotoUrl?: string
 } }
 const openBatch = (code: string, extra: Partial<PublicBatch> = {}): PublicBatch => ({
   ...batchP, batchCode: code, title: `Lô công khai ${code}`, batchMode: 'P', status: 'Funding',
@@ -110,6 +111,65 @@ test('hồ sơ trại hiển thị vị trí cùng điểm và số lượt đá
   await expect(section).toContainText(farm.province)
   await expect(section).toContainText(/4[,.]6/)
   await expect(section).toContainText(/17\s*(lượt|đánh giá)/)
+})
+
+test('trại công bố chủ trại kèm ảnh minh hoạ: hiện tên, ảnh tải được và ghi rõ là ảnh minh hoạ; trại không công bố thì không ghi', async ({ page, api }) => {
+  // Mười ảnh minh hoạ của trại mẫu nằm trong web/public/landing/chu-trai, tên tệp theo xã (DemoFarmsSeeder.OwnerPhotoUrl).
+  for (const file of ['nam-can', 'dat-mui', 'dam-doi', 'cai-doi-vam', 'ganh-hao', 'cai-nuoc', 'quang-yen', 'tien-yen', 'tien-lang', 'kim-son']) {
+    const res = await page.request.get(`/landing/chu-trai/${file}.jpg`)
+    expect(res.ok(), file).toBe(true)
+    expect(res.headers()['content-type'], file).toContain('image/jpeg')
+  }
+
+  const owned = { ...first.publicFarm!, ownerName: 'Lâm Văn Đước', ownerPhotoUrl: '/landing/chu-trai/dat-mui.jpg' }
+  mockLanding(api, [openBatch('P-FARM-OWNER', { status: 'InProduction', publicFarm: owned })])
+  await page.goto('/#trai-nuoi')
+  const farms = page.locator('#trai-nuoi')
+  await expect(farms).toContainText('Chủ trại Lâm Văn Đước')
+  const photo = farms.locator('.lfp-list img.lfp-avatar')
+  await expect(photo).toHaveAttribute('src', '/landing/chu-trai/dat-mui.jpg')
+  await photo.scrollIntoViewIfNeeded()
+  await expect.poll(() => photo.evaluate((el: HTMLImageElement) => el.complete && el.naturalWidth > 0)).toBe(true)
+  await expect(farms).toContainText('Ảnh chủ trại là ảnh minh hoạ.')
+  await expect(page.locator('#san-luong')).toContainText('Ảnh chủ trại là ảnh minh hoạ.')
+
+  // Trại không công bố chủ trại: không có ảnh người, không có dòng ghi chú.
+  mockLanding(api, [openBatch('P-FARM-PLAIN', { status: 'InProduction', publicFarm: first.publicFarm })])
+  await page.goto('/')
+  await page.reload()
+  await expect(page.locator('#trai-nuoi')).toContainText(first.publicFarm!.name)
+  await expect(page.locator('#trai-nuoi img.lfp-avatar')).toHaveCount(0)
+  await expect(page.locator('#trai-nuoi')).not.toContainText('ảnh minh hoạ')
+  await expect(page.locator('#san-luong')).not.toContainText('ảnh minh hoạ')
+})
+
+test('trang chủ chỉ hiện sẵn ba trại ở danh sách và ba thẻ thành tích; nút Xem thêm mở phần còn lại, bản đồ vẫn đủ ghim', async ({ page, api }) => {
+  const farmNo = (i: number) => ({ id: `farm-many-${i}`, name: `Trại số ${i}`, latitude: 8.7 + i * 0.05, longitude: 104.9 + i * 0.05, province: 'Cà Mau' })
+  mockLanding(api, [1, 2, 3, 4, 5].map((i) => openBatch(`P-MANY-${i}`, { status: 'InProduction', publicFarm: farmNo(i), plannedQuantity: 100, expectedAvgWeightG: 400 })))
+  await page.goto('/#trai-nuoi')
+  const farms = page.locator('#trai-nuoi')
+  await expect(farms.locator('.lfp-list li')).toHaveCount(3)
+  await expect(farms.locator('.lfp-list')).toContainText('Trại số 3')
+  await expect(farms.locator('.lfp-list')).not.toContainText('Trại số 4')
+  await expect(farms.locator('.lfp-pin')).toHaveCount(5)
+  await farms.getByRole('button', { name: 'Xem thêm 2 trại' }).click()
+  await expect(farms.locator('.lfp-list li')).toHaveCount(5)
+  await farms.getByRole('button', { name: 'Thu gọn' }).click()
+  await expect(farms.locator('.lfp-list li')).toHaveCount(3)
+
+  const achieved = page.locator('#san-luong')
+  await expect(achieved.getByRole('article')).toHaveCount(3)
+  await achieved.getByRole('button', { name: 'Xem thêm 2 trại' }).click()
+  await expect(achieved.getByRole('article')).toHaveCount(5)
+  await achieved.getByRole('button', { name: 'Thu gọn' }).click()
+  await expect(achieved.getByRole('article')).toHaveCount(3)
+
+  // Từ ba trại trở xuống thì không có nút.
+  mockLanding(api, [1, 2, 3].map((i) => openBatch(`P-FEW-${i}`, { status: 'InProduction', publicFarm: farmNo(i), plannedQuantity: 100, expectedAvgWeightG: 400 })))
+  await page.goto('/')
+  await page.reload()
+  await expect(page.locator('#trai-nuoi .lfp-list li')).toHaveCount(3)
+  await expect(page.locator('#trai-nuoi, #san-luong').getByRole('button', { name: /Xem thêm|Thu gọn/ })).toHaveCount(0)
 })
 
 test('hợp tác xã đứng tên hai lô có tổng sản lượng đúng khi thiếu hồ sơ trại', async ({ page, api }) => {
@@ -421,12 +481,16 @@ test('liên kết "Cách chia tiền" (/#chia) mở sẵn cẩm nang đầu tư 
   await expect(page.locator('#chia')).toHaveAttribute('open', '')
 })
 
-test('thanh trên chỉ trỏ tới mục đang có trên trang', async ({ page, api }) => {
+test('thanh trên giữ bộ liên kết chung khi lô không có hồ sơ trại', async ({ page, api }) => {
   mockLanding(api, [second])
   await page.goto('/')
-  await expect(page.locator('#gia-si')).toBeVisible()
   const nav = page.getByRole('banner').getByRole('navigation', { name: 'Điều hướng chính' })
-  await expect(nav.getByRole('link', { name: 'Chào giá' })).toHaveAttribute('href', '#gia-si')
+  await expect(nav.getByRole('link')).toHaveText(['Lô đang mở', 'Chuẩn phân hạng', 'Cẩm nang'], { timeout: 20_000 })
+  await expect(nav.getByRole('link', { name: 'Lô đang mở' })).toHaveAttribute('href', '/lo')
+  await expect(nav.getByRole('link', { name: 'Chuẩn phân hạng' })).toHaveAttribute('href', '/chuan-phan-hang')
+  await nav.getByRole('link', { name: 'Cẩm nang' }).click()
+  await expect(page).toHaveURL(/\/#hoi-dap$/)
+  await expect(page.locator('#hoi-dap')).toBeInViewport()
   // Lô không có hồ sơ trại công khai: không có mục Hộ nuôi nên không có liên kết tới nó.
   await expect(page.locator('#trai-nuoi')).toHaveCount(0)
   await expect(nav.getByRole('link', { name: 'Hộ nuôi' })).toHaveCount(0)
@@ -437,7 +501,10 @@ test('liên kết và điều hướng tài khoản trỏ tới trang có thật
   await expect(page.locator('#gop-von')).toContainText(first.title)
   const hrefs = await page.locator('a[href]').evaluateAll((links) => [...new Set(links.map((a) => a.getAttribute('href')!))])
   for (const href of hrefs) {
-    if (href.startsWith('#')) await expect(page.locator(`[id="${href.slice(1)}"]`), `mục ${href}`).toHaveCount(1)
+    if (href === '/') continue
+    if (href.startsWith('#') || href.startsWith('/#')) {
+      await expect(page.locator(`[id="${href.split('#')[1]}"]`), `mục ${href}`).toHaveCount(1)
+    }
     else if (href.startsWith('https://crabshare-twin.vercel.app/')) expect(href).toMatch(/^https:\/\/crabshare-twin\.vercel\.app\/(?:\?view=[a-z-]+)?$/)
     else if (href.startsWith('https://www.google.com/maps/search/')) {
       const url = new URL(href)
@@ -453,11 +520,15 @@ test('liên kết và điều hướng tài khoản trỏ tới trang có thật
   await expect(page).toHaveURL(/\/dang-nhap$/)
 })
 
-test('người đã đăng nhập vẫn thấy nút về cổng của mình', async ({ page }) => {
+test('người đã đăng nhập vào cổng của mình qua menu tài khoản', async ({ page }) => {
   await signIn(page, 'Investor')
   await page.goto('/')
-  await expect(page.getByRole('banner').getByRole('link', { name: 'Vào trang của tôi' })).toHaveAttribute('href', '/nha-dau-tu')
-  await expect(page.getByRole('banner').getByRole('link', { name: 'Đăng nhập', exact: true })).toHaveCount(0)
+  const header = page.getByRole('banner')
+  await expect(header.getByRole('link', { name: 'Đăng nhập', exact: true })).toHaveCount(0)
+  const account = header.locator('button[aria-haspopup="menu"]')
+  await account.click()
+  await expect(account).toHaveAttribute('aria-expanded', 'true')
+  await expect(header.getByRole('menuitem', { name: 'Cổng nhà đầu tư' })).toHaveAttribute('href', '/nha-dau-tu')
 })
 
 test('bốn câu hỏi trong hai cẩm nang mở được bằng bàn phím', async ({ page }) => {
@@ -496,4 +567,94 @@ test('điện thoại không tràn ngang và các ảnh hiện có đều tải 
       await expect.poll(() => img.evaluate((el: HTMLImageElement) => el.complete && el.naturalWidth > 0), { message: await img.getAttribute('src') ?? '' }).toBe(true)
     }
   }
+})
+
+test('trại ở hai miền cách xa nhau: bản đồ có nút chọn vùng, mỗi vùng chỉ hiện ghim và danh sách trại của vùng đó', async ({ page, api }) => {
+  const farmAt = (id: string, name: string, latitude: number, longitude: number, province: string) => ({ id, name, latitude, longitude, province })
+  const southA = openBatch('P-SOUTH-A', { publicFarm: farmAt('farm-south-a', 'Trại miền Nam A', 8.78, 104.98, 'Cà Mau') })
+  const north = openBatch('P-NORTH-C', { publicFarm: farmAt('farm-north-c', 'Trại miền Bắc C', 20.89, 106.83, 'Quảng Ninh') })
+  const southB = openBatch('P-SOUTH-B', { publicFarm: farmAt('farm-south-b', 'Trại miền Nam B', 8.99, 105.2, 'Cà Mau') })
+  mockLanding(api, [southA, north, southB])
+  await page.goto('/')
+  const section = page.locator('#trai-nuoi')
+  const regions = section.getByRole('group', { name: 'Chọn vùng nuôi' })
+
+  // Mở sẵn vùng có nhiều trại nhất.
+  await expect(regions.getByRole('button', { name: /Miền Nam/ })).toHaveAttribute('aria-pressed', 'true')
+  await expect(regions.getByRole('button', { name: /Miền Bắc/ })).toHaveAttribute('aria-pressed', 'false')
+  await expect(section.locator('.lfp-pin')).toHaveCount(2)
+  await expect(section.locator('.lfp-list li')).toHaveText([/Trại miền Nam A/, /Trại miền Nam B/])
+
+  await regions.getByRole('button', { name: /Miền Bắc/ }).click()
+  await expect(regions.getByRole('button', { name: /Miền Bắc/ })).toHaveAttribute('aria-pressed', 'true')
+  await expect(section.locator('.lfp-pin')).toHaveCount(1)
+  await expect(section.getByRole('button', { name: /Trại miền Bắc C/ })).toBeVisible()
+  await expect(section.locator('.lfp-list li')).toHaveText([/Trại miền Bắc C/])
+})
+
+test('các trại cùng một vùng thì bản đồ không có nút chọn vùng', async ({ page }) => {
+  await page.goto('/')
+  const section = page.locator('#trai-nuoi')
+  await expect(section.locator('.lfp-pin')).toHaveCount(1)
+  await expect(section.getByRole('group', { name: 'Chọn vùng nuôi' })).toHaveCount(0)
+})
+
+test('bản đồ trại kéo được, có nút phóng to thu nhỏ; kéo sang miền khác thì nút vùng và danh sách đổi theo', async ({ page, api }) => {
+  const farmAt = (id: string, name: string, latitude: number, longitude: number, province: string) => ({ id, name, latitude, longitude, province })
+  mockLanding(api, [
+    openBatch('P-SOUTH-A', { publicFarm: farmAt('farm-south-a', 'Trại miền Nam A', 8.78, 104.98, 'Cà Mau') }),
+    openBatch('P-NORTH-C', { publicFarm: farmAt('farm-north-c', 'Trại miền Bắc C', 20.89, 106.83, 'Quảng Ninh') }),
+    openBatch('P-SOUTH-B', { publicFarm: farmAt('farm-south-b', 'Trại miền Nam B', 8.99, 105.2, 'Cà Mau') }),
+  ])
+  await page.goto('/')
+  const section = page.locator('#trai-nuoi')
+  const map = section.locator('.lfp-map')
+  const regions = section.getByRole('group', { name: 'Chọn vùng nuôi' })
+  const zoom = section.getByRole('group', { name: 'Phóng to, thu nhỏ bản đồ' })
+  const reset = zoom.getByRole('button', { name: 'Về vị trí các trại' })
+  await expect(section.locator('.lfp-pin')).toHaveCount(2)
+  await expect(reset).toHaveCount(0)
+  await map.scrollIntoViewIfNeeded()
+  const drag = async (fromY: number, dx: number, dy: number) => {
+    const box = (await map.boundingBox())!
+    const x = box.x + box.width / 2
+    const y = box.y + fromY
+    await page.mouse.move(x, y)
+    await page.mouse.down()
+    await page.mouse.move(x + dx / 2, y + dy / 2, { steps: 3 })
+    await page.mouse.move(x + dx, y + dy, { steps: 3 })
+    await page.mouse.up()
+  }
+
+  // Bấm vào ghim mở thẻ thông tin của trại; bấm vào nền bản đồ thì thẻ đóng.
+  const pin = section.getByRole('button', { name: /Trại miền Nam A/ })
+  await pin.click()
+  await expect(section.getByRole('group', { name: 'Thông tin Trại miền Nam A' })).toBeVisible()
+  const whole = (await map.boundingBox())!
+  await page.mouse.click(whole.x + whole.width / 2, whole.y + whole.height - 40)
+  await expect(section.getByRole('group', { name: /^Thông tin/ })).toHaveCount(0)
+
+  // Kéo nền bản đồ: ghim đi theo đúng quãng đã kéo. Đo điểm neo của ghim (left, top), không đo khung bao,
+  // vì ghim vừa được bấm còn đang thu nhỏ lại nên khung bao chưa đứng yên.
+  const anchor = () => pin.evaluate((el: HTMLElement) => ({ x: parseFloat(el.style.left), y: parseFloat(el.style.top) }))
+  const before = await anchor()
+  await drag((await map.boundingBox())!.height - 40, 90, -50)
+  const after = await anchor()
+  expect(Math.abs(after.x - before.x - 90)).toBeLessThanOrEqual(1.5)
+  expect(Math.abs(after.y - before.y + 50)).toBeLessThanOrEqual(1.5)
+  await expect(reset).toBeVisible()
+
+  // Thu nhỏ hết cỡ rồi kéo bản đồ xuống để xem phía bắc: ghim của cả hai miền cùng hiện, nút vùng và danh sách chuyển sang Miền Bắc.
+  const out = zoom.getByRole('button', { name: 'Thu nhỏ' })
+  while (await out.isEnabled()) await out.click()
+  await drag(110, 0, 170)
+  await expect(section.locator('.lfp-pin')).toHaveCount(3)
+  await expect(regions.getByRole('button', { name: /Miền Bắc/ })).toHaveAttribute('aria-pressed', 'true')
+  await expect(section.locator('.lfp-list li')).toHaveText([/Trại miền Bắc C/])
+
+  // Nút "Về vị trí các trại" đưa bản đồ về khung mặc định của vùng đang xem.
+  await reset.click()
+  await expect(section.locator('.lfp-pin')).toHaveCount(1)
+  await expect(reset).toHaveCount(0)
+  await expect(zoom.getByRole('button', { name: 'Phóng to' })).toBeEnabled()
 })

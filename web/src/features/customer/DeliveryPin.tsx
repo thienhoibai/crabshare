@@ -1,5 +1,5 @@
 import { lazy, Suspense, useCallback, useEffect, useRef, useState } from 'react'
-import { searchDeliveryAddress } from '../../shared/party/addressSearch'
+import { searchVnAddress } from '../../shared/party/addressSearch'
 import type { MapPosition } from '../../shared/party/LocationMap'
 import { OpBtn } from '../../shared/ui/console'
 import { getBrowserPosition } from '../operator/opA'
@@ -35,7 +35,7 @@ export function DeliveryPin({ streetLine, locality, center, initialZoom, positio
     setBusy(true)
     setMessage('')
     try {
-      const hit = useGps ? null : await searchDeliveryAddress(streetLine, locality, request.signal)
+      const hit = useGps ? null : await searchVnAddress(streetLine, locality, request.signal)
       const point = useGps ? await getBrowserPosition({ enableHighAccuracy: true, maximumAge: 0, timeout: 8000 }) : hit?.location
       if (request.signal.aborted) return
       if (!point) {

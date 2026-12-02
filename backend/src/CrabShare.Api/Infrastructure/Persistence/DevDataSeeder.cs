@@ -89,6 +89,7 @@ public static class DevDataSeeder
 
         var owner = await UserAsync("operator@crabshare.local", "Trần Văn Nuôi", "0913000111", Roles.OperatorMember);
         var staff = await UserAsync("staff@crabshare.local", "Lê Thị Trại", "0913000222", Roles.OperatorMember);
+        var individualOwner = await UserAsync("operator-individual@crabshare.local", "Nguyễn Văn Nuôi", null, Roles.OperatorMember);
 
         var investors = new[]
         {
@@ -144,6 +145,22 @@ public static class DevDataSeeder
         }
 
         await db.SaveChangesAsync();
+
+        if (!await db.OperatorMembers.AnyAsync(m => m.UserId == individualOwner.UserId))
+        {
+            var individualParty = await services.GetRequiredService<CrabShare.Api.Features.Parties.PartyDirectory>()
+                .EnsureForUserAsync(individualOwner.UserId, CancellationToken.None);
+            var individualFarm = new Operator
+            {
+                LegalName = individualOwner.FullName, TaxCode = "099000000001", FarmAddress = "Năm Căn, Cà Mau",
+                PartyId = individualParty.PartyId, Status = "Draft", CreatedAt = now, UpdatedAt = now,
+            };
+            individualFarm.OperatorMembers.Add(new OperatorMember
+            {
+                UserId = individualOwner.UserId, MemberRole = "Owner", JoinedAt = now, CreatedAt = now,
+            });
+            db.Operators.Add(individualFarm);
+        }
 
         var farm = reused.Contains(owner)
             ? await db.Operators.Include(o => o.OperatorMembers).Include(o => o.PhysicalSlots)
@@ -211,9 +228,15 @@ public static class DevDataSeeder
         await DemoLifecycleSeeder.SeedAsync(db, people, now);
         // Business Rule v1.5: đối tác, Nhân viên kiểm phẩm, lô P đang nuôi có thiết bị IoT, lô T nhận đặt trước.
         await Br15DemoSeeder.SeedAsync(db, services.GetRequiredService<Features.Parties.PartyDirectory>(), people, buyer, now, logger);
+        if (!reused.Contains(owner))
+        {
+            var farmParty = await db.Parties.SingleAsync(p => p.PartyId == farm.PartyId);
+            farmParty.PartyType = "Company";
+            await db.SaveChangesAsync();
+        }
 
         logger.LogInformation(
-            "Đã seed dữ liệu demo sau {Seconds:N1} giây (dùng lại {Reused} tài khoản mẫu có sẵn): 1 người nuôi, 1.740 hộp, 8 lô (database/README.md).",
+            "Đã seed dữ liệu demo sau {Seconds:N1} giây (dùng lại {Reused} tài khoản mẫu có sẵn): 2 người nuôi, 1.740 hộp, 8 lô (database/README.md).",
             Stopwatch.GetElapsedTime(started).TotalSeconds, reused.Count);
     }
 }

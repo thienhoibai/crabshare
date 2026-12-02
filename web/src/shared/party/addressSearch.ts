@@ -35,7 +35,7 @@ const roadKey = (text: string) => text.toLocaleLowerCase('vi').normalize('NFD').
   .replaceAll('đ', 'd').replace(/^(?:duong\s+)?(?:so\s+)?/, '').replace(/[^a-z0-9]/g, '')
 const wardKey = (text: string) => roadKey(text.replace(/^(phường|xã|đặc khu)\s+/iu, ''))
 
-export async function searchDeliveryAddress(streetLine: string, locality: string, signal: AbortSignal) {
+export async function searchVnAddress(streetLine: string, locality: string, signal: AbortSignal) {
   // Tách “Số 40, đường 6A” hoặc “9/2, Đào Trinh Nhất”, giữ nguyên số hẻm.
   const street = streetLine.trim()
   const parts = /^(?:số\s+)?(\d+[a-z]?(?:[/-]\d+[a-z]?)*)(?:\s*,\s*|\s+)(.+)$/iu.exec(street)

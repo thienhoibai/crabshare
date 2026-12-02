@@ -190,6 +190,12 @@ export default function BatchTermsForm({ batch, part, onPart, onSaved }: {
                   </Select>
                 </Field>
               </div>
+              {sites.isSuccess && !dispatchSites.some((site) => site.latitude != null && site.longitude != null) && (
+                <OpNote tone="info">
+                  <a className="op-link" href="/dang-ky-ho-nuoi#vi-tri-trai-chinh">Xác nhận vị trí trại chính</a>
+                  {' '}để tính khoảng cách giao hàng cho lô.
+                </OpNote>
+              )}
             </OpMore>
           </div>
         </OpPanel>

@@ -5,7 +5,7 @@ import { Check, Pause, X } from 'lucide-react'
 import type { AdminOperatorResponse, ApproveOperatorRequest, OperatorDecisionRequest, PagedResultOfAdminOperatorResponse } from '../../shared/api/api.gen'
 import { useAuthStore } from '../../shared/auth/authStore'
 import {
-  Checkbox, OpBadge, OpBtn, OpConfirm, OpHeading, OpKv, OpNote, OpPanel, OpTable, OpTabs, QueryView, StatusBadge, formatDate, useGet, useSend,
+  AuthImage, Checkbox, OpBadge, OpBtn, OpConfirm, OpHeading, OpKv, OpNote, OpPanel, OpTable, OpTabs, QueryView, StatusBadge, formatDate, label, useGet, useSend,
 } from '../../shared/ui/console'
 import { Pager, ReasonField, useUrlFilters } from './adminPartA'
 
@@ -38,6 +38,7 @@ export default function AdminOperators() {
 
   const [target, setTarget] = useState<{ farm: AdminOperatorResponse; action: Action } | null>(null)
   const [confirmed, setConfirmed] = useState(false)
+  const [identifierMismatch, setIdentifierMismatch] = useState(false)
   const [reason, setReason] = useState('')
   const close = () => setTarget(null)
 
@@ -51,6 +52,7 @@ export default function AdminOperators() {
   const open = (farm: AdminOperatorResponse, action: Action) => {
     send.reset()
     setConfirmed(false)
+    setIdentifierMismatch(false)
     setReason('')
     setTarget({ farm, action })
   }
@@ -75,7 +77,7 @@ export default function AdminOperators() {
                       <>
                         <b>{f.legalName}</b>
                         <br />
-                        <small className="rd-muted">{f.farmAddress} · MST {f.taxCode} · ĐKKD {f.businessRegNo}</small>
+                        <small className="rd-muted">{f.farmAddress} · {f.partyType ? label('partyType', f.partyType) : 'Chưa rõ loại hình'}</small>
                         {f.status === 'Rejected' && f.rejectionReason && (
                           <><br /><small className="op-danger">Lý do từ chối: {f.rejectionReason}</small></>
                         )}
@@ -125,20 +127,26 @@ export default function AdminOperators() {
           pending={send.isPending}
           error={send.error}
           disabled={target.action === 'approve' ? !confirmed : !reason.trim()}
-          onConfirm={() => send.mutate(target.action === 'approve' ? { approvedSlotCapacity: UNBOUNDED_SLOT_CAPACITY } : { reason: reason.trim() })}
+          onConfirm={() => send.mutate(target.action === 'approve' ? { approvedSlotCapacity: UNBOUNDED_SLOT_CAPACITY } :
+            { reason: reason.trim(), ...(target.action === 'reject' && identifierMismatch ? { taxIdentifierMismatch: true } : {}) })}
           onClose={close}
         >
           {target.action === 'approve' ? (
             <>
               <OpKv items={[
+                { label: 'Loại hình', value: target.farm.partyType ? label('partyType', target.farm.partyType) : '—' },
                 { label: 'Tên pháp lý', value: target.farm.legalName },
-                { label: 'Mã số thuế', value: target.farm.taxCode },
-                { label: 'Số ĐKKD', value: target.farm.businessRegNo },
+                { label: target.farm.partyType === 'Individual' ? 'Số CCCD' : 'Mã số thuế', value: target.farm.taxCode },
+                { label: 'Số ĐKKD', value: target.farm.partyType === 'Individual' ? 'Không có (cá nhân)' : target.farm.businessRegNo ?? '—' },
                 { label: 'Địa chỉ trại', value: target.farm.farmAddress },
                 { label: 'Quản trị viên xét duyệt', value: admin ? `${admin.fullName} (${admin.email})` : 'Quản trị viên' },
               ]} />
+              {target.farm.hasFarmPhoto && <AuthImage path={`/api/admin/operators/${target.farm.operatorId}/farm-photo`} alt="Ảnh dàn nuôi và hộp có số" />}
+              {target.farm.partyType === 'Individual' && <OpNote>Đối chiếu CCCD trực tiếp trước khi xác nhận.</OpNote>}
+              {target.farm.partyType !== 'Individual' && target.farm.partyId &&
+                <a href={`/admin/parties/${target.farm.partyId}`} target="_blank" rel="noreferrer">Xem giấy chứng nhận trong hồ sơ đối tác</a>}
               <Checkbox checked={confirmed} onChange={setConfirmed}>
-                Tôi xác nhận đã đối chiếu hồ sơ pháp lý và đồng ý duyệt hộ nuôi này.
+                {target.farm.partyType === 'Individual' ? 'Đã đối chiếu CCCD với thông tin khai' : 'Đã đối chiếu mã số thuế và giấy chứng nhận'}
               </Checkbox>
             </>
           ) : (
@@ -154,6 +162,9 @@ export default function AdminOperators() {
                 value={reason}
                 onChange={setReason}
               />
+              {target.action === 'reject' && <Checkbox checked={identifierMismatch} onChange={setIdentifierMismatch}>
+                Số định danh hoặc mã số thuế không khớp
+              </Checkbox>}
             </>
           )}
           {target.action === 'suspend' && (

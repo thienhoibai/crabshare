@@ -77,6 +77,7 @@ export function SiteForm({ site, onDone, onCancel }: {
         </Field>
       </div>
       <VnAddressPicker
+        searchableWard
         provinces={provinces}
         value={address}
         onChange={(next) => { setTouchedAddress(true); setAddress(next); setPin(null) }}

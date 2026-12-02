@@ -31,6 +31,12 @@ export const SETTLEMENT_INSTRUCTION_TYPES = ['PlatformFee', 'Payout', 'Commissio
 /** Lệnh chi còn gửi được: mới lập hoặc lần gửi trước bị cổng thanh toán từ chối. */
 export const canSend = (status: string) => status === 'Created' || status === 'Failed'
 
+/** Lệnh chi đã gửi sang ngân hàng và đang chờ ngân hàng báo kết quả về. */
+export const awaitingBank = (status: string | null | undefined) => status === 'Sent'
+
+/** Chu kỳ tự tải lại (ms) khi còn lệnh chi đang chờ ngân hàng báo kết quả, để trạng thái tự đổi mà không phải tải lại trang. */
+export const BANK_POLL_MS = 3000
+
 export const sum = (values: number[]) => values.reduce((a, b) => a + b, 0)
 
 /** Tiền người nuôi nhận khi duyệt bảng của Lô P: thù lao cộng phần Chi phí chuẩn chưa giải ngân, trừ lỗ vượt tổng vốn (BR-196, BR-207). */

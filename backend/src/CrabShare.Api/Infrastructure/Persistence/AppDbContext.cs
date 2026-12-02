@@ -1367,6 +1367,7 @@ public partial class AppDbContext : DbContext
                 .HasColumnName("approved_at");
             entity.Property(e => e.ApprovedBy).HasColumnName("approved_by");
             entity.Property(e => e.ApprovedSlotCapacity).HasColumnName("approved_slot_capacity");
+            entity.Property(e => e.FarmPhotoUri).HasMaxLength(512).HasColumnName("farm_photo_uri");
             entity.Property(e => e.BusinessRegNo)
                 .HasMaxLength(30)
                 .IsUnicode(false)

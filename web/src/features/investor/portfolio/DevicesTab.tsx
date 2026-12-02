@@ -79,8 +79,8 @@ export function DevicesTab({ code }: { code: string }) {
   // Mốc bắt đầu tính một lần cho mỗi lựa chọn để khoá truy vấn không đổi theo từng lần vẽ.
   const from = useMemo(() => (range === '30' ? new Date(Date.now() - 30 * 86_400_000).toISOString() : undefined), [range])
   const water = useGet<WaterReadingResponse[]>(batchApi(code, 'water-readings'), { from }, { retry: false })
-  const images = useGet<DeviceImageResponse[]>(batchApi(code, 'device-images'), undefined, { retry: false })
-  const history = useGet<DeviceImageResponse[]>(slot ? batchApi(code, 'device-images') : null, { slotCode: slot }, { retry: false })
+  const images = useGet<DeviceImageResponse[]>(batchApi(code, 'device-images'), undefined, { retry: false, refetchInterval: 10_000, staleTime: 0 })
+  const history = useGet<DeviceImageResponse[]>(slot ? batchApi(code, 'device-images') : null, { slotCode: slot }, { retry: false, refetchInterval: 10_000, staleTime: 0 })
 
   return (
     <>

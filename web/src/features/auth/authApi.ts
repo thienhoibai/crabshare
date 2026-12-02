@@ -46,16 +46,16 @@ export async function refreshSession(): Promise<AuthResponse> {
 export function useLogin() {
   const setSession = useAuthStore((s) => s.setSession)
   return useMutation({
-    mutationFn: authApi.login,
-    onSuccess: (res) => setSession(res.accessToken, res.expiresAt, res.user),
+    mutationFn: ({ remember: _remember, ...body }: LoginInput & { remember?: boolean }) => authApi.login(body),
+    onSuccess: (res, input) => setSession(res.accessToken, res.expiresAt, res.user, input.remember ?? true),
   })
 }
 
 export function useGoogleLogin() {
   const setSession = useAuthStore((s) => s.setSession)
   return useMutation({
-    mutationFn: authApi.googleLogin,
-    onSuccess: (res) => setSession(res.accessToken, res.expiresAt, res.user),
+    mutationFn: ({ remember: _remember, ...body }: GoogleLoginInput & { remember?: boolean }) => authApi.googleLogin(body),
+    onSuccess: (res, input) => setSession(res.accessToken, res.expiresAt, res.user, input.remember ?? true),
   })
 }
 
@@ -63,6 +63,6 @@ export function useRegister() {
   const setSession = useAuthStore((s) => s.setSession)
   return useMutation({
     mutationFn: authApi.register,
-    onSuccess: (res) => setSession(res.accessToken, res.expiresAt, res.user),
+    onSuccess: (res) => setSession(res.accessToken, res.expiresAt, res.user, true),
   })
 }

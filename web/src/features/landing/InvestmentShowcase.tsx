@@ -106,10 +106,10 @@ function MiniLot({ batch: b }: { batch: LandingBatch }) {
 }
 
 const FLOW = [
-  { icon: <HandCoins />, title: 'Bạn góp vốn', text: 'Chuyển khoản bằng mã riêng của lô, ký hợp đồng số.' },
-  { icon: <Landmark />, title: 'Tài khoản riêng của lô', text: 'Tiền không đưa thẳng cho người nuôi.' },
-  { icon: <Milestone />, title: 'Giải ngân theo mốc', text: 'Mỗi mốc có bằng chứng mới được chi.', extra: 'segs' as const },
-  { icon: <Scale />, title: 'Quyết toán công khai', text: 'Chia theo tỷ lệ vốn, tới từng đồng.', extra: 'split' as const },
+  { icon: <HandCoins />, title: 'Bạn góp vốn' },
+  { icon: <Landmark />, title: 'Tài khoản riêng của lô' },
+  { icon: <Milestone />, title: 'Giải ngân theo mốc' },
+  { icon: <Scale />, title: 'Quyết toán công khai' },
 ]
 
 export function InvestmentShowcase({ data }: { data: LandingBatchesData }) {
@@ -160,9 +160,6 @@ export function InvestmentShowcase({ data }: { data: LandingBatchesData }) {
               <li key={step.title}>
                 <span className="lis2-node" aria-hidden="true">{step.icon}</span>
                 <h4>{step.title}</h4>
-                <p>{step.text}</p>
-                {step.extra === 'segs' && <span className="lis2-segs" aria-hidden="true"><span>Mốc 1</span><span>Mốc 2</span><span>Mốc 3</span></span>}
-                {step.extra === 'split' && <span className="lis2-split" aria-hidden="true"><i /><i /><i /></span>}
               </li>
             ))}
           </ol>
