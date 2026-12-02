@@ -54,7 +54,7 @@ html, body { overflow-x: clip; }
 
 /* ---------- Thanh bên quản trị ---------- */
 .o2--admin .o2-side {
-  width: 252px;
+  width: 100%;
   padding: 24px 16px 20px;
   background: var(--admin-side-bg);
   border-right: 0;

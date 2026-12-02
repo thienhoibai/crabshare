@@ -22,12 +22,19 @@ const ICONS: Record<string, typeof Cpu> = { Station: Cpu, RailCamera: Camera, Wa
 /** Loại hiệu chuẩn hợp với từng loại thiết bị, để gợi ý lựa chọn đầu tiên. */
 const DEFAULT_KIND: Record<string, string> = { Station: 'scale', RailCamera: 'position', WaterSensor: 'ph', Camera: 'camera' }
 
-function CommandDialog({ device, boxCodes, onClose }: { device: DeviceResponse; boxCodes?: string[]; onClose: () => void }) {
+function CommandDialog({ device, boxCodes, onCommandSent, onClose }: {
+  device: DeviceResponse
+  boxCodes?: string[]
+  onCommandSent?: (cmd: DeviceCommandResponse) => void
+  onClose: () => void
+}) {
   const [commandType, setCommandType] = useState<Command>('ScanRack')
   const [boxCode, setBoxCode] = useState('')
   const [reason, setReason] = useState('')
   const send = useSend<DeviceCommandResponse, DeviceCommandRequest>('post', `/api/devices/${encodeURIComponent(device.deviceCode)}/commands`, {
-    success: (c) => `Đã gửi lệnh “${label('commandType', c.commandType)}”.`, onSuccess: onClose, quietError: true,
+    success: (c) => `Đã gửi lệnh “${label('commandType', c.commandType)}”.`,
+    onSuccess: (c) => { onCommandSent?.(c); onClose() },
+    quietError: true,
   })
   return (
     <OpConfirm
@@ -102,7 +109,12 @@ function CalibrationDialog({ device, onClose }: { device: DeviceResponse; onClos
   )
 }
 
-export default function DeviceList({ devices, boxCodes, empty = 'Trại chưa có thiết bị nào' }: { devices: DeviceResponse[]; boxCodes?: string[]; empty?: string }) {
+export default function DeviceList({ devices, boxCodes, empty = 'Trại chưa có thiết bị nào', onCommandSent }: {
+  devices: DeviceResponse[]
+  boxCodes?: string[]
+  empty?: string
+  onCommandSent?: (cmd: DeviceCommandResponse) => void
+}) {
   const [commanding, setCommanding] = useState<DeviceResponse | null>(null)
   const [calibrating, setCalibrating] = useState<DeviceResponse | null>(null)
   return (
@@ -154,7 +166,7 @@ export default function DeviceList({ devices, boxCodes, empty = 'Trại chưa c�
           },
         ]}
       />
-      {commanding && <CommandDialog device={commanding} boxCodes={boxCodes} onClose={() => setCommanding(null)} />}
+      {commanding && <CommandDialog device={commanding} boxCodes={boxCodes} onCommandSent={onCommandSent} onClose={() => setCommanding(null)} />}
       {calibrating && <CalibrationDialog device={calibrating} onClose={() => setCalibrating(null)} />}
     </>
   )
