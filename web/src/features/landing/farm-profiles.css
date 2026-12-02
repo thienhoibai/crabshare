@@ -109,6 +109,8 @@
 .lfp-list small { font-size: 13px; color: rgb(246 242 233 / 72%); }
 .lfp-list__kg { display: grid; justify-items: end; text-align: right; }
 .lfp-list__kg b { font-size: 20px; color: var(--sun, #f3cf96); white-space: nowrap; }
+/* Ghi chú "ảnh minh hoạ" dưới danh sách trại: nền mục này tối nên chữ sáng. */
+.lfp-farms .lfp-note { margin-top: 14px; color: rgb(246 242 233 / 66%); }
 
 /* ---------- thành tích ---------- */
 .lfp-achieve { padding: clamp(66px, 8vw, 112px) 0; scroll-margin-top: 84px; background: var(--paper-2, #ece7d9); }

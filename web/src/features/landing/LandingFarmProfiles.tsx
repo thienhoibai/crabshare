@@ -30,6 +30,10 @@ export function Avatar({ name, photo, size = 'md' }: { name?: string; photo?: st
 const fmt = (value: number, digits = 1) => new Intl.NumberFormat('vi-VN', { maximumFractionDigits: digits }).format(value)
 const href = (code: string) => `/lo/${encodeURIComponent(code)}`
 const place = (f: LandingPublicFarm) => [f.commune, f.district, f.province].filter(Boolean).join(', ')
+/** Thư mục ảnh minh hoạ của chủ trại mẫu (web/public/landing/chu-trai): không phải ảnh thật của chủ trại, nên trang ghi rõ là ảnh minh hoạ. */
+const ILLUSTRATIVE_PHOTOS = '/landing/chu-trai/'
+const isIllustrative = (f?: LandingPublicFarm | null) => !!f?.ownerPhotoUrl?.startsWith(ILLUSTRATIVE_PHOTOS)
+const ILLUSTRATIVE_NOTE = 'Ảnh chủ trại là ảnh minh hoạ.'
 /** Khối lượng: từ 1.000 kg trở lên ghi theo tấn. */
 const weight = (kg: number) => (kg >= 1000 ? `${fmt(kg / 1000)} tấn` : `${fmt(kg)} kg`)
 
@@ -367,6 +371,7 @@ function FarmsSection({ data }: { data: LandingBatchesData }) {
             ))}
           </ul>
         </div>
+        {listed.some(({ farm }) => isIllustrative(farm)) && <p className="lfp-note">{ILLUSTRATIVE_NOTE}</p>}
       </div>
     </section>
   )
@@ -443,7 +448,7 @@ function AchievementsSection({ data }: { data: LandingBatchesData }) {
           {ratingAverage !== null && <div><dt>Khách mua đánh giá</dt><dd>{fmt(ratingAverage)}<small> sao · {fmt(ratingCount, 0)} lượt</small></dd></div>}
         </dl>
         <div className="lfp-cards">{groups.map((g) => <AchievementCard key={g.key} group={g} />)}</div>
-        <p className="lfp-note">Sản lượng dự kiến tính từ số con trong kế hoạch nhân khối lượng bình quân mỗi con. Điểm đánh giá lấy từ khách đã nhận hàng.</p>
+        <p className="lfp-note">Sản lượng dự kiến tính từ số con trong kế hoạch nhân khối lượng bình quân mỗi con. Điểm đánh giá lấy từ khách đã nhận hàng.{groups.some((g) => isIllustrative(g.farm)) && ` ${ILLUSTRATIVE_NOTE}`}</p>
       </div>
     </section>
   )
