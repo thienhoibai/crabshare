@@ -1,12 +1,13 @@
 import { useState, type FormEvent } from 'react'
 import { ArrowRight, LoaderCircle } from 'lucide-react'
-import { Link, useNavigate, useSearchParams } from 'react-router'
+import { useNavigate, useSearchParams } from 'react-router'
 import { errorMessage } from '../../shared/api/http'
 import { homePathFor, PROFILE_SETUP_PATH } from '../../shared/auth/authStore'
 import { Field, Input, OpBtn, OpNote } from '../../shared/ui/console'
 import AuthLayout from './AuthLayout'
 import GoogleSignInButton from './GoogleSignInButton'
 import PasswordInput from './PasswordInput'
+import TermsDialog from './TermsDialog'
 import { useGoogleLogin, useLogin, type AuthResponse } from './authApi'
 import { DEMO_ACCOUNTS } from './demoAccounts'
 
@@ -21,6 +22,7 @@ export default function LoginPage() {
   const [message, setMessage] = useState('')
   const [errors, setErrors] = useState<{ email?: string; password?: string }>({})
   const [remember, setRemember] = useState(true)
+  const [termsOpen, setTermsOpen] = useState(false)
   const busy = login.isPending || googleLogin.isPending
 
   const finishSignIn = (res: AuthResponse) =>
@@ -87,7 +89,13 @@ export default function LoginPage() {
           googleLogin.mutate({ idToken, remember }, { onSuccess: finishSignIn, onError: (e) => setMessage(errorMessage(e)) })
         }}
       />
-      <p className="auth-legal">Bằng việc tiếp tục, bạn đồng ý với <Link to="/dieu-khoan">Điều khoản sử dụng</Link>.</p>
+      <p className="auth-legal">
+        Bằng việc tiếp tục, bạn đồng ý với{' '}
+        <button type="button" className="auth-consent__link" onClick={() => setTermsOpen(true)}>
+          Điều khoản sử dụng
+        </button>.
+      </p>
+      <TermsDialog open={termsOpen} onClose={() => setTermsOpen(false)} />
 
       {import.meta.env.DEV && (
         <div className="op-form auth-demo">

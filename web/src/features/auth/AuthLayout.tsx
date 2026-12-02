@@ -3,6 +3,7 @@ import { ArrowLeft } from 'lucide-react'
 import { Link } from 'react-router'
 import { SiteFooter } from '../../shared/layout/SiteShell'
 import { Logo, Shell } from '../../shared/ui/kit/kit'
+import AuthMascot from './AuthMascot'
 import './auth.css'
 
 export default function AuthLayout({ mode, children }: { mode: 'register' | 'login'; children: ReactNode }) {
@@ -29,15 +30,18 @@ export default function AuthLayout({ mode, children }: { mode: 'register' | 'log
             <h1 className="auth-heading rd-h2" id={titleId}>{title}</h1>
             {children}
           </section>
-          <div className="auth-caption">
-            <strong>Nuôi cua trong hộp</strong>
-            <span>Hệ thống lọc nước tuần hoàn (RAS)</span>
-            {!registering && (
-              <ul>
-                <li>Theo dõi nhật ký nuôi theo từng lô</li>
-                <li>Xem chi phí và kết quả quyết toán của lô</li>
-              </ul>
-            )}
+          <div className="auth-aside">
+            <AuthMascot mode={mode} />
+            <div className="auth-caption">
+              <strong>Nuôi cua trong hộp</strong>
+              <span>Hệ thống lọc nước tuần hoàn (RAS)</span>
+              {!registering && (
+                <ul>
+                  <li>Theo dõi nhật ký nuôi theo từng lô</li>
+                  <li>Xem chi phí và kết quả quyết toán của lô</li>
+                </ul>
+              )}
+            </div>
           </div>
         </main>
       </div>
