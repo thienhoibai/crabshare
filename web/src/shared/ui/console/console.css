@@ -13,6 +13,7 @@
   --dark: #15130f;
   --on-dark: #f3efe7;
 }
+.rd.o2-shell { padding-bottom: 0; }
 .o2 {
   display: grid;
   grid-template-columns: 272px minmax(0, 1fr);

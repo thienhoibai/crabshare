@@ -145,7 +145,7 @@ export default function ConsoleLayout({ area, children }: { area: Area; children
   )
 
   return (
-    <Shell theme="light">
+    <Shell theme="light" className="o2-shell">
       <div className={`o2 o2--${area}`}>
         <aside className="o2-side">
           <Logo href={config.home} />
