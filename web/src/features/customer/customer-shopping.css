@@ -191,12 +191,29 @@
   .customer-catalogue a.op-card:hover { transform: none; }
 }
 
-.customer-checkout-address { display: grid; gap: 8px; min-width: 0; border-bottom: 1px solid var(--line); padding-bottom: 12px; }
-.customer-checkout-address > button { justify-self: start; }
+.customer-order-summary { gap: 12px; }
+.customer-checkout-address { display: grid; gap: 5px; min-width: 0; border-bottom: 1px solid var(--line); padding-bottom: 12px; font-size: 14px; line-height: 1.45; }
+.customer-address-heading { display: flex; align-items: center; justify-content: space-between; gap: 8px; flex-wrap: wrap; }
+.customer-address-heading button {
+  display: inline-flex; align-items: center; gap: 4px; min-height: 32px; padding: 0 2px;
+  color: var(--fg); background: transparent; border: 0; font: inherit; font-size: 13px; font-weight: 600; cursor: pointer;
+}
+.customer-address-heading button:hover, .customer-dispatch summary:hover b { text-decoration: underline; }
 .customer-checkout-address p { margin: 0; overflow-wrap: anywhere; }
 .customer-checkout-address select { width: 100%; min-width: 0; text-overflow: ellipsis; }
+.customer-dispatch { margin-top: 4px; }
+.customer-dispatch summary { display: flex; align-items: center; gap: 6px; min-height: 32px; cursor: pointer; list-style: none; overflow-wrap: anywhere; }
+.customer-dispatch summary::-webkit-details-marker { display: none; }
+.customer-dispatch summary svg { flex: none; }
+.customer-dispatch summary svg:last-child { margin-left: auto; }
+.customer-dispatch[open] summary svg:last-child { transform: rotate(180deg); }
+.customer-dispatch > div { display: grid; gap: 5px; padding: 4px 0 8px 22px; color: var(--muted); }
 .customer-delivery-area { display: grid; gap: 6px; }
-.customer-delivery-area a { text-decoration: underline; }
+.customer-delivery-area a, .customer-dispatch a { text-decoration: underline; }
+.customer-delivery-distance, .customer-delivery-ok { display: flex; align-items: center; flex-wrap: wrap; gap: 4px 12px; }
+.customer-delivery-ok { gap: 4px; color: var(--customer-positive-ink); }
+.customer-buyer-type { grid-template-columns: auto minmax(0, 1fr); align-items: center; gap: 12px; }
+.customer-buyer-type select { width: 100%; min-width: 0; }
 .op-subform.customer-delivery-pin { grid-template-columns: minmax(0, 1fr); min-width: 0; }
 .customer-delivery-pin [role="status"]:empty { display: none; }
 @media (max-width: 1100px) {

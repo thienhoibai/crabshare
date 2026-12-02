@@ -511,6 +511,13 @@ public sealed class DeliveryTests(Br15Fixture f) : IClassFixture<Br15Fixture>
         var s = new Setup(batch, customer, orderNo, farmer, buyer);
         var codes = await ReceiveAsync(batch, 10);
         foreach (var c in codes) await GradeAsync(s, c, LSpecial);
+        var summary = await TrancheAsync(s);
+        Assert.Equal(order.GetProperty("placedAt").GetDateTimeOffset(), summary.GetProperty("placedAt").GetDateTimeOffset());
+        Assert.Equal(order.GetProperty("deliveryDistanceKm").GetDecimal(), summary.GetProperty("deliveryDistanceKm").GetDecimal());
+        Assert.Equal(30m, summary.GetProperty("currentDeliveryRadiusKm").GetDecimal());
+        Assert.True(summary.GetProperty("outsideRadius").GetBoolean());
+        Assert.Equal(200_000L, summary.GetProperty("deliveryFee").GetInt64());
+        Assert.Equal(200_000L, summary.GetProperty("orderDeliveryFeeTotal").GetInt64());
         var shipmentNo = await ShipAsync(s, 3.21m);
 
         var confirmed = await Br15Fixture.Body(await Br15Fixture.PostJson(buyer, $"/api/shipments/{shipmentNo}/acceptance/confirm", new { }));

@@ -4,7 +4,7 @@
    Gửi xong, đơn được giữ trong thời gian giữ đơn để khách chuyển cọc qua VietQR; tiền về thì sang trang chi tiết đơn. */
 import { useMemo, useState } from 'react'
 import { useNavigate, useParams } from 'react-router'
-import { ArrowLeft, MapPinPlus, ShoppingBag } from 'lucide-react'
+import { ArrowLeft, CheckCircle2, ChevronDown, MapPin, Plus, ShoppingBag } from 'lucide-react'
 import type {
   AvailabilityResponse, DeliveryAreaResponse, DeliveryQuoteResponse, ExploreBatchResponse, PartySiteResponse, PreorderLineRequest, PreorderRequest, PreorderResponse,
   SpecAvailability, TrancheRequest,
@@ -330,65 +330,76 @@ export default function PreorderBuilderPage() {
           )}
         </div>
 
-        <OpAside>
+        <OpAside className="customer-order-summary">
           <b className="rd-h3">Đơn của bạn</b>
           <div className="customer-checkout-address">
+            <div className="customer-address-heading">
+              <label className="op-label" htmlFor="checkout-delivery-site">Địa chỉ nhận hàng</label>
+              <button type="button" onClick={() => setEditingSite('new')}><Plus size={14} aria-hidden="true" /> Thêm địa chỉ</button>
+            </div>
             {sites.isPending ? <OpLoading /> : sites.isError ? <OpError error={sites.error} onRetry={() => void sites.refetch()} /> :
               addresses.length > 0 ? (
                 <>
-                  <Field label="Địa chỉ nhận hàng" htmlFor="checkout-delivery-site">
-                    <Select id="checkout-delivery-site" value={chosen?.siteId ?? ''} onChange={e => {
+                  <Select sm id="checkout-delivery-site" aria-describedby={chosen ? 'checkout-site-address' : undefined}
+                    value={chosen?.siteId ?? ''} onChange={e => {
                       setSiteId(Number(e.target.value))
                       setAcceptedQuoteId(null)
                     }}>
-                      {!chosen && <option value="">Chọn địa chỉ nhận hàng</option>}
-                      {addresses.map(s => <option key={s.siteId} value={s.siteId}>{s.name}{s.isDefault ? ' (mặc định)' : ''} — {s.fullAddress}</option>)}
-                    </Select>
-                  </Field>
-                  {chosen && <p>{chosen.fullAddress}</p>}
+                    {!chosen && <option value="">Chọn địa chỉ nhận hàng</option>}
+                    {addresses.map(s => <option key={s.siteId} value={s.siteId}>
+                      {s.name}{s.isDefault ? ' (mặc định)' : ''}{addresses.some(other => other.siteId !== s.siteId && other.name === s.name) ? ` — ${s.fullAddress}` : ''}
+                    </option>)}
+                  </Select>
+                  {chosen && <p className="rd-muted" id="checkout-site-address">{chosen.fullAddress}</p>}
                 </>
               ) : <p>Chưa có địa chỉ nhận hàng.</p>}
-            <OpBtn variant="ghost" sm onClick={() => setEditingSite('new')}><MapPinPlus size={15} /> Thêm địa chỉ</OpBtn>
-            <div className="customer-delivery-area" aria-live="polite" aria-atomic="true">
-              <p>Điểm xuất hàng của lô {b.batchCode} · <b>{area.data?.dispatchSiteName || b.publicFarm?.name || b.executorName}</b></p>
-              {area.data?.dispatchAddress && <p>Địa chỉ xuất hàng: <b>{area.data.dispatchAddress}</b></p>}
-              {area.data?.dispatchLatitude != null && area.data.dispatchLongitude != null && (
-                <a href={`https://www.google.com/maps/search/?api=1&query=${area.data.dispatchLatitude}%2C${area.data.dispatchLongitude}`}
-                  target="_blank" rel="noreferrer">Xem điểm xuất hàng trên bản đồ</a>
-              )}
-              <p>Bán kính giao tiêu chuẩn <b>{radiusKm != null ? fmtKm(radiusKm) : 'Chưa cấu hình'}</b></p>
-              {radiusKm !== MAX_DELIVERY_KM && <p>Khoảng cách giao tối đa <b>{fmtKm(MAX_DELIVERY_KM)}</b></p>}
-              {chosen && (needsPin
+            <details className="customer-dispatch">
+              <summary><MapPin size={16} aria-hidden="true" /><span>Giao từ <b>{area.data?.dispatchSiteName || b.publicFarm?.name || b.executorName}</b></span><ChevronDown size={16} aria-hidden="true" /></summary>
+              <div>
+                <p>Lô {b.batchCode}{area.data?.dispatchAddress && <> · {area.data.dispatchAddress}</>}</p>
+                {area.data?.dispatchLatitude != null && area.data.dispatchLongitude != null && (
+                  <a href={`https://www.google.com/maps/search/?api=1&query=${area.data.dispatchLatitude}%2C${area.data.dispatchLongitude}`}
+                    target="_blank" rel="noreferrer">Xem điểm xuất hàng trên bản đồ</a>
+                )}
+                <p>Bán kính giao tiêu chuẩn <b>{radiusKm != null ? fmtKm(radiusKm) : 'Chưa cấu hình'}</b>.{radiusKm !== MAX_DELIVERY_KM && <> Giới hạn đặt hàng <b>{fmtKm(MAX_DELIVERY_KM)}</b>.</>} Khoảng cách tính theo đường chim bay.</p>
+              </div>
+            </details>
+            {chosen && <div className="customer-delivery-area" aria-live="polite" aria-atomic="true">
+              {needsPin
                 ? <><p>Cần ghim địa chỉ nhận trên bản đồ để đo khoảng cách.</p>
                   <OpBtn variant="ghost" sm onClick={() => setEditingSite(chosen)}>Bổ sung vị trí cho {chosen.name}</OpBtn></>
                 : area.isError ? <OpError error={area.error} onRetry={() => void area.refetch()} />
                 : area.isPending ? <small>Đang tính khoảng cách đến điểm nhận…</small>
                 : distanceKm != null && <>
-                  <p>Khoảng cách đường chim bay đến điểm nhận <b>{overLimit && distanceKm === MAX_DELIVERY_KM ? `hơn ${fmtKm(MAX_DELIVERY_KM)}` : fmtKm(distanceKm)}</b></p>
+                  <p className="customer-delivery-distance">
+                    <span>Cách trại <b>{overLimit && distanceKm === MAX_DELIVERY_KM ? `hơn ${fmtKm(MAX_DELIVERY_KM)}` : fmtKm(distanceKm)}</b></span>
+                    {radiusKm != null && !outsideRadius && !overLimit &&
+                      <span className="customer-delivery-ok"><CheckCircle2 size={14} aria-hidden="true" /> Trong bán kính {fmtKm(radiusKm)}</span>}
+                  </p>
                   {overLimit ? <OpNote tone="danger">
                     <strong>Vượt giới hạn giao {MAX_DELIVERY_KM} km</strong>
-                    <p>Địa chỉ này quá xa để đặt hàng hoặc xin giao thêm phí. Hãy chọn điểm nhận gần hơn.</p>
-                  </OpNote> : radiusKm != null && (outsideRadius
-                    ? <OpNote tone="danger">
-                      <strong>Địa chỉ nhận ngoài bán kính giao</strong>
-                      <p>Điểm nhận vượt bán kính giao tiêu chuẩn {fmtKm(distanceKm - radiusKm)}. Trại cần xác nhận giao xa và báo phụ phí trước khi bạn đặt cọc.</p>
-                      <a href="#dieu-kien-giao-xa">Xem điều kiện và phụ phí giao xa</a>
-                    </OpNote>
-                    : <OpNote tone="ok">Trong bán kính giao của trại.</OpNote>)}
-                </>)}
-            </div>
+                    <p>Chọn điểm nhận gần hơn để đặt hàng hoặc xin báo phí.</p>
+                  </OpNote> : outsideRadius && radiusKm != null && <OpNote tone="danger">
+                    <strong>Địa chỉ nhận ngoài bán kính giao</strong>
+                    <p>Vượt vùng {fmtKm(radiusKm)} của trại thêm {fmtKm(distanceKm - radiusKm)}. Cần chốt phụ phí trước khi cọc.</p>
+                    <a href="#dieu-kien-giao-xa">Xem điều kiện và phụ phí giao xa</a>
+                  </OpNote>}
+                </>}
+            </div>}
           </div>
           <OpDl items={[
             { label: 'Số lượng', value: `${totalCrabs} con · ${fmtKg(totalKg)}` },
             { label: 'Giá trị ước tính', value: formatVnd(totalValue) },
+            ...(chosen && area.isSuccess && distanceKm != null && !needsPin && !outsideRadius && !overLimit
+              ? [{ label: 'Phụ phí giao xa', value: formatVnd(0) }] : []),
             ...(offeredQuote ? [{ label: 'Phụ phí giao xa (trả khi nhận)', value: formatVnd(offeredQuote.totalDeliveryFee ?? 0) }] : []),
             { label: `Tiền cọc ${a.depositRatePct}%`, value: formatVnd(deposit), total: true },
           ]} />
           {create.isError ? <OpNote tone="danger">{errorMessage(create.error)}</OpNote>
             : problem && lines.length > 0 ? <p className="op-danger" style={{ fontSize: 14 }}>{problem}</p> : null}
-          <Field label="Bạn mua cho (không bắt buộc)">
-            <Select value={customerType} onChange={(event) => setCustomerType(event.target.value)}>
-              <option value="">Bỏ qua</option>
+          <Field className="customer-buyer-type" label="Bạn mua cho" htmlFor="checkout-buyer-type">
+            <Select sm id="checkout-buyer-type" value={customerType} onChange={(event) => setCustomerType(event.target.value)}>
+              <option value="">Không bắt buộc</option>
               {options('customerType').map((option) => <option key={option.value} value={option.value}>{option.label}</option>)}
             </Select>
           </Field>

@@ -17,6 +17,7 @@
 
 /* Dòng chữ nhỏ dưới một ô bảng. */
 .os-sub { display: block; font-size: 12px; color: var(--muted); }
+.os-order-link { padding: 2px 0; background: none; border: 0; color: var(--fg); font: inherit; text-decoration: underline; cursor: pointer; }
 .os-lines { display: grid; gap: 4px; font-size: 13px; }
 .os-cellbtns { display: flex; flex-wrap: wrap; gap: 6px; justify-content: flex-end; }
 

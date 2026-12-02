@@ -297,6 +297,9 @@ export const preorders = [orderToShip, orderScheduled, orderDone]
 const trancheOf = (order: PreorderResponse, recipientName: string, recipientPhone: string, extra: Partial<TrancheStatusResponse> = {}): TrancheStatusResponse => ({
   trancheId: order.tranches[0].trancheId, orderNo: order.orderNo, orderStatus: order.status, seq: 1, dueDate: order.tranches[0].dueDate, status: 'Allocated',
   recipientName, recipientPhone, deliveryAddress: order.deliveryAddress,
+  placedAt: order.placedAt, deliveryDistanceKm: order.deliveryDistanceKm, currentDeliveryRadiusKm: 200, outsideRadius: order.outsideRadius ?? false,
+  deliveryTerms: order.deliveryTerms ?? null, deliveryFee: order.tranches[0].deliveryFee ?? null, orderDeliveryFeeTotal: order.deliveryFeeTotal ?? null,
+  orderEstimatedValue: order.estimatedValue, orderDepositAmount: order.depositAmount,
   lines: order.lines.map((l) => ({ lineId: l.lineId, specCode: l.specCode, orderedCrabs: l.convertedCrabs, allocatedCrabs: l.convertedCrabs, substitutedCrabs: 0, pricePerKg: l.pricePerKg })),
   shipmentNo: null, shipmentStatus: null, ...extra,
 })

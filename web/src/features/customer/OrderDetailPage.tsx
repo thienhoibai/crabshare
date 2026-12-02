@@ -206,6 +206,7 @@ export default function OrderDetailPage() {
             { label: 'Giao tới', value: o.deliveryAddress },
             { label: 'Khoảng cách', value: o.deliveryDistanceKm !== null ? fmtKm(o.deliveryDistanceKm) : null },
             { label: 'Đặt lúc', value: formatDateTime(o.placedAt) },
+            { label: 'Tổng phụ phí giao xa', value: <Money value={o.deliveryFeeTotal ?? (o.outsideRadius ? null : 0)} /> },
           ]} />
           {traceUrl && (
             <a className="op-tile" href={`/truy-xuat/${encodeURIComponent(d?.traceCode ?? '')}`}>

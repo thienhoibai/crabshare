@@ -52,7 +52,8 @@ public sealed class DeliveryService(AppDbContext db, ICurrentUser me, TimeProvid
                 {
                     var c = counts.FirstOrDefault(x => x.TrancheId == t.DeliveryRecordId && x.LineId == l.LineId);
                     return new TrancheLineStatus(l.LineId, lines[l.LineId].Spec.SpecCode, l.ConvertedCrabs, c?.Count ?? 0, c?.Subs ?? 0, lines[l.LineId].PricePerKg);
-                }).ToList(), ship?.ShipmentNo, ship?.Status);
+                }).ToList(), ship?.ShipmentNo, ship?.Status, o.PlacedAt, o.DeliveryDistanceKm, DeliveryRange.StandardRadius(batch.DeliveryRadiusKm),
+                o.OutsideRadius, o.DeliveryTerms, (long?)t.DeliveryFee, (long?)o.DeliveryFeeTotal, (long)(o.EstimatedValue ?? o.TotalAmount), (long?)o.DepositAmount);
         }).ToList();
     }
 

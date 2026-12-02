@@ -302,7 +302,7 @@ test.describe('trang một chuyến giao', () => {
     const goods = panel(page, 'Hàng trong chuyến')
     await expect(goods.getByText('Chờ khách xác nhận')).toBeVisible()
     await expect(goods.getByRole('row').filter({ hasText: L }).getByRole('cell')).toHaveText([/./, '30 con12,8 kg', '30 con12,6 kg · hao 0,2 kg', '30 con12,6 kg', vnd(6_552_000)])
-    await expect(goods.locator('dl.op-dl')).toHaveText(['Tiền hàng', vnd(10_768_000), 'Trừ cọc', vnd(orderScheduled.depositAmount), 'Khách còn phải trả', vnd(10_768_000 - orderScheduled.depositAmount)].join(''))
+    await expect(goods.locator('dl.op-dl')).toHaveText(['Tiền hàng', vnd(10_768_000), 'Phụ phí giao xa khi nghiệm thu', vnd(0), 'Trừ cọc', vnd(orderScheduled.depositAmount), 'Khách còn phải trả', vnd(10_768_000 - orderScheduled.depositAmount)].join(''))
     await expect(page.getByRole('heading', { name: 'Ghi lại cân lần hai' })).toBeVisible()
     await expect(panel(page, 'Ghi lại cân lần hai').getByLabel(`${L} · 30 con`)).toHaveValue('12,6')
   })

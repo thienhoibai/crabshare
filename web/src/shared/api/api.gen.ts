@@ -2696,6 +2696,15 @@ export interface TrancheStatusResponse {
   lines: TrancheLineStatus[]
   shipmentNo: string | null
   shipmentStatus: string | null
+  placedAt: string
+  deliveryDistanceKm: number | null
+  currentDeliveryRadiusKm: number | null
+  outsideRadius: boolean
+  deliveryTerms: string | null
+  deliveryFee: number | null
+  orderDeliveryFeeTotal: number | null
+  orderEstimatedValue: number
+  orderDepositAmount: number | null
 }
 
 export interface UnmatchedTransactionResponse {

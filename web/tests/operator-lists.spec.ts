@@ -92,6 +92,33 @@ test.describe('Lô của tôi', () => {
 test.describe('Giao hàng ở mọi Lô', () => {
   const URL = '/operator/deliveries'
 
+  test('mở từng đợt để xem giờ Việt Nam, điểm nhận và phụ phí đã chốt', async ({ page, api }) => {
+    const order = { ...trancheToShip, placedAt: '2026-12-02T06:45:34Z', deliveryDistanceKm: 85.2 }
+    const quoted = { ...order, orderNo: 'OD-BAOPHI', outsideRadius: true, currentDeliveryRadiusKm: 50,
+      orderDeliveryFeeTotal: 150000, deliveryTerms: 'Giao bằng xe lạnh' }
+    api.get(`/api/batches/${CODE}/delivery-tranches`, [order,
+      { ...quoted, trancheId: 9101, seq: 1, deliveryFee: 0 },
+      { ...quoted, trancheId: 9102, seq: 2, deliveryFee: 150000 }])
+    await page.goto(URL)
+    const row = page.getByRole('row').filter({ hasText: order.orderNo })
+    await expect(row).toContainText('13:45')
+    await row.getByRole('cell').filter({ hasText: order.recipientName }).click()
+    const dialog = page.getByRole('dialog')
+    await expect(dialog).toContainText(order.deliveryAddress)
+    await expect(dialog).toContainText('85,2 km')
+    await expect(dialog).toContainText('200 km')
+    await expect(dialog).toContainText('0 đ · Không phát sinh')
+    await dialog.getByRole('button', { name: 'Đóng' }).click()
+    for (const [seq, fee] of [[1, '0 đ'], [2, '150.000 đ']] as const) {
+      await page.getByRole('button', { name: `Xem đơn OD-BAOPHI, đợt ${seq}` }).press('Enter')
+      await expect(dialog.locator('dt').filter({ hasText: 'Phụ phí giao xa đợt này' }).locator('+ dd')).toHaveText(fee)
+      await expect(dialog).toContainText('Tổng phụ phí đã chốt cả đơn150.000 đ')
+      await expect(dialog).toContainText(quoted.deliveryTerms)
+      await dialog.getByRole('button', { name: 'Đóng' }).click()
+    }
+    expect(api.writes()).toEqual([])
+  })
+
   test('gộp đợt giao của các Lô đã mở, mở sẵn mục đang có việc', async ({ page, api }) => {
     await page.goto(URL)
     await expect(page.getByRole('heading', { name: 'Giao hàng', level: 1 })).toBeVisible()
