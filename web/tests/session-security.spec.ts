@@ -41,7 +41,7 @@ test('token hết hạn giữa chừng: trang trong cổng đưa về đăng nh�
   await signIn(page, 'Customer')
   await page.goto('/khach')
   await expect(page).toHaveURL(/\/dang-nhap\?next=%2Fkhach$/)
-  await expect(page.getByRole('heading', { name: 'Đăng nhập', level: 1 })).toBeVisible()
+  await expect(page.getByRole('heading', { name: 'Chào mừng trở lại', level: 1 })).toBeVisible()
   expect(await page.evaluate(() => JSON.parse(localStorage.getItem('crabshare-auth')!).state.token)).toBeNull()
 })
 

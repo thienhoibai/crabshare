@@ -17,7 +17,7 @@ export function Shell({ theme, children, className = '' }: { theme: Theme; child
 }
 
 export function Logo({ href = '/' }: { href?: string }) {
-  return <a className="rd-logo" href={href}><span className="rd-logo__mark" aria-hidden="true" />crabshare</a>
+  return <a className="rd-logo" href={href} aria-label="CrabShare"><img className="rd-logo__image" src="/crabshare-mark.png" width={36} height={30} alt="" />CrabShare</a>
 }
 
 /* ---------- mảnh nhỏ ---------- */
