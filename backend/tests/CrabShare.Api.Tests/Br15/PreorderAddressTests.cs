@@ -19,17 +19,28 @@ public sealed class PreorderAddressTests(DeliveryQuoteEmailFixture f) : IClassFi
         {
             siteType = "DeliveryAddress", name = "Chi nhánh B", addressLine = "Chi nhánh B, Xã Hòa Bình", province = "Tỉnh Cà Mau", deliveryPinConfirmed = true, latitude = 9.282m, longitude = 105.625m,
         }));
-        async Task<System.Text.Json.JsonElement> Place(long siteId) => await Br15Fixture.Body(await Br15Fixture.PostJson(client, "/api/preorders", new
+        object Draft(long siteId, long? quoteId = null) => new
         {
-            batchCode = batch.Code, deliverySiteId = siteId,
+            batchCode = batch.Code, deliverySiteId = siteId, deliveryQuoteId = quoteId,
+            acceptDeliveryTerms = quoteId.HasValue, acceptFreshnessRisk = quoteId.HasValue,
             lines = new[] { new { specCode = "FAT-L-SPECIAL", mode = "ByCount", qtyCrabs = 20 } },
             tranches = new[] {
                 new { seq = 1, dueDate = DateOnly.FromDateTime(DateTime.UtcNow.AddDays(76)), lines = new[] { new { specCode = "FAT-L-SPECIAL", qtyCrabs = 10 } } },
                 new { seq = 2, dueDate = DateOnly.FromDateTime(DateTime.UtcNow.AddDays(83)), lines = new[] { new { specCode = "FAT-L-SPECIAL", qtyCrabs = 10 } } },
             },
+        };
+        var first = await Br15Fixture.Body(await Br15Fixture.PostJson(client, "/api/preorders", Draft(buyer.SiteId)));
+        var farSiteId = siteB.GetProperty("siteId").GetInt64();
+        var quote = await Br15Fixture.Body(await Br15Fixture.PostJson(client, "/api/preorders/delivery-quotes", Draft(farSiteId)));
+        var quoteId = quote.GetProperty("quoteId").GetInt64();
+        using var farmer = batch.Farmer.Client(f);
+        await Br15Fixture.Body(await Br15Fixture.PostJson(farmer, $"/api/operators/me/preorder-delivery-quotes/{quoteId}/decision", new
+        {
+            accept = true, terms = "Giao trong ngày", fees = new[] { new { seq = 1, deliveryFee = 60_000 }, new { seq = 2, deliveryFee = 40_000 } },
         }));
-        var first = await Place(buyer.SiteId);
-        var second = await Place(siteB.GetProperty("siteId").GetInt64());
+        var second = await Br15Fixture.Body(await Br15Fixture.PostJson(client, "/api/preorders", Draft(farSiteId, quoteId)));
+        Assert.False(first.GetProperty("outsideRadius").GetBoolean());
+        Assert.Equal(100_000L, second.GetProperty("deliveryFeeTotal").GetInt64());
         Assert.Equal("Chi nhánh B, Xã Hòa Bình, Tỉnh Cà Mau", second.GetProperty("deliveryAddress").GetString());
         Assert.NotEqual(first.GetProperty("orderNo").GetString(), second.GetProperty("orderNo").GetString());
         Assert.NotEqual(first.GetProperty("deposit").GetProperty("referenceCode").GetString(), second.GetProperty("deposit").GetProperty("referenceCode").GetString());
