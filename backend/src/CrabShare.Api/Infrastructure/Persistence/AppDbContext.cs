@@ -1677,6 +1677,10 @@ public partial class AppDbContext : DbContext
             entity.Property(e => e.RackNo)
                 .HasComment("Số kệ (tuỳ chọn)")
                 .HasColumnName("rack_no");
+            entity.Property(e => e.RackName)
+                .HasMaxLength(60)
+                .HasComment("Tên hiển thị của kệ do người nuôi đặt (tuỳ chọn)")
+                .HasColumnName("rack_name");
             entity.Property(e => e.RowCode)
                 .HasMaxLength(10)
                 .IsUnicode(false)
