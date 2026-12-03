@@ -22,7 +22,6 @@ import type { MapPosition } from '../../shared/party/LocationMap'
 import { AddressPinPicker, searchAddressOnEnter } from '../../shared/party/AddressPinPicker'
 import PrimaryFarmLocation from './PrimaryFarmLocation'
 import { httpStatus } from './opA'
-import RelatedParties from './RelatedParties'
 import SuspendedOperatorBanner from './SuspendedOperatorBanner'
 import './operatorRegistration.css'
 
@@ -851,12 +850,7 @@ export default function OperatorRegistration() {
       </OpPanel>
 
       {app?.status === 'Approved' && app.memberRole === 'Owner' && <PrimaryFarmLocation application={app} />}
-
-      {app && isMember && (
-        <OpPanel title="Bên liên quan">
-          <RelatedParties />
-        </OpPanel>
-      )}
+      {/* Tạm ẩn UI Bên liên quan (BR-008) theo chốt ngày 2026-12-03 vì dễ khai gian và khó kiểm soát; DB và logic chặn phía backend giữ nguyên. */}
     </div>
   )
 }
