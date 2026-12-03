@@ -1,5 +1,10 @@
 /* Giao diện sơ đồ kệ 2D + 3D cho /operator/boxes */
 
+/* Mở rộng khung trang /operator/boxes để cả 2D và 3D dùng trọn không gian, không bỏ trống cột phải */
+.op-page:has(.op-rack-workspace) {
+  width: min(calc(100% - 32px), 1440px);
+}
+
 .op-rack-workspace {
   display: grid;
   grid-template-columns: minmax(0, 1fr);
@@ -10,6 +15,10 @@
 @media (min-width: 980px) {
   .op-rack-workspace.has-panel {
     grid-template-columns: minmax(0, 1fr) 368px;
+  }
+  /* Ẩn lớp phủ mobile trên desktop để không chiếm cột 2 và đẩy bảng chi tiết xuống dưới */
+  .op-rack-sheet-scrim {
+    display: none;
   }
 }
 
@@ -208,7 +217,7 @@
   background: var(--cell-bg, var(--surface));
   color: var(--cell-ink, var(--fg));
   display: grid;
-  grid-template-rows: 8px 1fr auto;
+  grid-template-rows: 1fr auto;
   align-items: center;
   justify-items: center;
   gap: 2px;
@@ -368,12 +377,62 @@
 .op-legend-row {
   display: flex;
   flex-wrap: wrap;
-  gap: 10px 16px;
+  gap: 8px 14px;
   align-items: center;
   font-size: 12px;
-  color: var(--muted);
+  color: #475569;
   padding-top: 8px;
   border-top: 1px solid var(--line);
+}
+.op-undo-group {
+  display: inline-flex;
+  align-items: center;
+  border-radius: 999px;
+  border: 1px solid var(--line);
+  background: var(--surface);
+  padding: 2px;
+  gap: 2px;
+}
+.op-undo-group button {
+  min-height: 32px;
+  padding: 0 10px;
+  border-radius: 999px;
+  font-size: 12px;
+  font-weight: 600;
+  color: var(--fg);
+  display: inline-flex;
+  align-items: center;
+  gap: 5px;
+}
+.op-undo-group button:disabled {
+  opacity: 0.4;
+  cursor: not-allowed;
+}
+.op-undo-group button:not(:disabled):hover {
+  background: var(--input);
+}
+.op-3d-hint {
+  position: absolute;
+  left: 10px;
+  bottom: 10px;
+  z-index: 4;
+  padding: 4px 10px;
+  border-radius: 999px;
+  background: rgba(15, 23, 42, 0.72);
+  color: #f8fafc;
+  font-size: 11px;
+  font-weight: 500;
+  pointer-events: none;
+}
+.op-unpos-callout {
+  display: grid;
+  gap: 8px;
+  padding: 10px 12px;
+  border-radius: 12px;
+  border: 1px solid #f59e0b;
+  background: #fffbeb;
+  color: #78350f;
+  font-size: 13px;
 }
 .op-legend-item {
   display: inline-flex;

@@ -1,10 +1,10 @@
 import { useEffect, useMemo, useRef, useState, type FormEvent } from 'react'
-import { ArrowRightLeft, ExternalLink, NotebookPen, Pencil, RotateCcw, Sprout, Wrench, X } from 'lucide-react'
+import { ArrowRightLeft, ExternalLink, MapPin, NotebookPen, Pencil, RotateCcw, Sprout, Trash2, Wrench, X } from 'lucide-react'
 import type {
   BatchResponse, BoxRequest, CrabEventRequest, CrabUnitResponse, MoveRequest,
 } from '../../../shared/api/api.gen'
 import {
-  AuthImage, Field, Input, OpBtn, OpKv, OpMore, OpNote, OpPanel, OpPhoto, RadioCards, Select, StatusBadge,
+  AuthImage, Field, Input, NumberInput, OpBtn, OpKv, OpMore, OpNote, OpPanel, OpPhoto, RadioCards, Select, StatusBadge,
   formatDateTime, http, label, useGet, useSend,
 } from '../../../shared/ui/console'
 import {
@@ -22,6 +22,8 @@ interface Props {
   selectedBatchCode: string
   isMutatingBoxes: boolean
   onApplyBulk: (label: string, updates: BulkBoxItemPatch[], confirmOccupiedRename?: boolean) => Promise<boolean>
+  onRemoveSlots?: (slotIds: number[]) => Promise<boolean>
+  onAssignPosition?: (slotId: number, rowCode: string, rackNo: number, tierNo: number, columnNo: number) => Promise<boolean>
   onStockedAdvance: (currentSlotId: number) => void
   onClose: () => void
 }
@@ -33,6 +35,8 @@ export default function BoxDetailPanel({
   selectedBatchCode,
   isMutatingBoxes,
   onApplyBulk,
+  onRemoveSlots,
+  onAssignPosition,
   onStockedAdvance,
   onClose,
 }: Props) {
@@ -217,9 +221,56 @@ export default function BoxDetailPanel({
     })
   }
 
-  const placeText = box.rowCode
-    ? `Dãy ${box.rowCode} · Kệ ${box.rackNo ?? '?'} · Tầng ${box.tierNo ?? '?'} · Cột ${box.columnNo ?? '?'}`
-    : 'Chưa khai vị trí kệ'
+  const isUnpositioned = !box.rowCode || !box.rackNo || !box.tierNo || !box.columnNo
+  const existingRacks = useMemo(() => {
+    const map = new Map<string, { rowCode: string; rackNo: number; label: string; maxTier: number; maxCol: number }>()
+    for (const s of allFarmSlots) {
+      if (!s.rowCode || !s.rackNo) continue
+      const key = `${s.rowCode}|${s.rackNo}`
+      const cur = map.get(key) ?? {
+        rowCode: s.rowCode,
+        rackNo: s.rackNo,
+        label: s.rackName?.trim() || `Kệ ${s.rackNo}`,
+        maxTier: 1,
+        maxCol: 1,
+      }
+      if (s.tierNo) cur.maxTier = Math.max(cur.maxTier, s.tierNo)
+      if (s.columnNo) cur.maxCol = Math.max(cur.maxCol, s.columnNo)
+      map.set(key, cur)
+    }
+    return [...map.values()].sort((a, b) => a.rowCode.localeCompare(b.rowCode) || a.rackNo - b.rackNo)
+  }, [allFarmSlots])
+
+  const [assignOpen, setAssignOpen] = useState(false)
+  const [targetRackKey, setTargetRackKey] = useState(() => (existingRacks[0] ? `${existingRacks[0].rowCode}|${existingRacks[0].rackNo}` : 'A|1'))
+  const [targetTier, setTargetTier] = useState<number | null>(1)
+  const [targetCol, setTargetCol] = useState<number | null>(1)
+
+  useEffect(() => {
+    setAssignOpen(false)
+    const first = existingRacks[0]
+    const rk = first ? `${first.rowCode}|${first.rackNo}` : 'A|1'
+    setTargetRackKey(rk)
+    setTargetTier(1)
+    setTargetCol(first ? first.maxCol + 1 : 1)
+  }, [box.slotId, existingRacks])
+
+  const submitAssignPosition = async (e: FormEvent) => {
+    e.preventDefault()
+    if (!onAssignPosition || !targetTier || !targetCol) return
+    const [rowCode, rackStr] = targetRackKey.split('|')
+    const rackNo = Number(rackStr) || 1
+    const ok = await onAssignPosition(box.slotId, rowCode || 'A', rackNo, targetTier, targetCol)
+    if (ok) setAssignOpen(false)
+  }
+
+  const distinctRowCount = useMemo(
+    () => new Set(allFarmSlots.map((s) => s.rowCode).filter((r): r is string => Boolean(r))).size,
+    [allFarmSlots],
+  )
+  const placeText = !isUnpositioned
+    ? `${distinctRowCount > 1 ? `Dãy ${box.rowCode} · ` : ''}${box.rackName?.trim() || `Kệ ${box.rackNo}`} · Tầng ${box.tierNo} · Cột ${box.columnNo}`
+    : 'Chưa gán vị trí trên kệ'
 
   return (
     <aside role="region" aria-label={box.slotCode ? `Chi tiết hộp ${box.slotCode}` : 'Chi tiết ô kệ'}>
@@ -229,7 +280,7 @@ export default function BoxDetailPanel({
           <h2 className="rd-h3" style={{ margin: 0 }}>
             {box.slotCode ? `Hộp ${box.slotCode}` : 'Ô chưa gán số'}
           </h2>
-          <small className="rd-muted">{placeText}</small>
+          <small style={{ color: '#475569', fontWeight: 500 }}>{placeText}</small>
         </div>
         <div className="op-inline" style={{ gap: 6 }}>
           <span
@@ -243,6 +294,45 @@ export default function BoxDetailPanel({
           </button>
         </div>
       </div>
+
+      {/* Hộp lẻ chưa gán kệ: nút hành động nổi bật để xếp vào kệ */}
+      {isUnpositioned && onAssignPosition && (
+        <div className="op-unpos-callout">
+          <div className="op-inline" style={{ justifyContent: 'space-between', gap: 8 }}>
+            <span>Hộp này chưa xếp vào kệ nào.</span>
+            {!assignOpen && (
+              <OpBtn type="button" sm onClick={() => setAssignOpen(true)}>
+                <MapPin size={14} /> Gán vào kệ
+              </OpBtn>
+            )}
+          </div>
+          {assignOpen && (
+            <form className="op-stack" onSubmit={(e) => void submitAssignPosition(e)}>
+              <Field label="Chọn kệ">
+                <Select value={targetRackKey} onChange={(e) => setTargetRackKey(e.target.value)}>
+                  {existingRacks.length > 0 ? existingRacks.map((r) => (
+                    <option key={`${r.rowCode}|${r.rackNo}`} value={`${r.rowCode}|${r.rackNo}`}>
+                      {r.label} ({r.maxCol} ngang × {r.maxTier} tầng)
+                    </option>
+                  )) : <option value="A|1">Kệ 1</option>}
+                </Select>
+              </Field>
+              <div className="op-form__row">
+                <Field label="Tầng" required>
+                  <NumberInput value={targetTier} max={100} onChange={setTargetTier} />
+                </Field>
+                <Field label="Cột" required>
+                  <NumberInput value={targetCol} max={100} onChange={setTargetCol} />
+                </Field>
+              </div>
+              <div className="op-inline" style={{ gap: 6 }}>
+                <OpBtn type="submit" sm disabled={isMutatingBoxes || !targetTier || !targetCol}>Lưu vị trí</OpBtn>
+                <OpBtn type="button" sm variant="ghost" onClick={() => setAssignOpen(false)}>Huỷ</OpBtn>
+              </div>
+            </form>
+          )}
+        </div>
+      )}
 
       {/* Đổi số / gán số hộp */}
       {renaming ? (
@@ -284,6 +374,17 @@ export default function BoxDetailPanel({
               {box.status === 'Maintenance' ? <><RotateCcw size={14} /> Dùng lại hộp</> : <><Wrench size={14} /> Đặt bảo trì</>}
             </OpBtn>
           )}
+          {box.status !== 'Occupied' && onRemoveSlots && (
+            <OpBtn
+              type="button"
+              sm
+              variant="ghost"
+              disabled={isMutatingBoxes}
+              onClick={() => void onRemoveSlots([box.slotId])}
+            >
+              <Trash2 size={14} /> Xoá hộp
+            </OpBtn>
+          )}
         </div>
       )}
 
@@ -322,11 +423,20 @@ export default function BoxDetailPanel({
             <strong style={{ fontSize: 14, display: 'inline-flex', alignItems: 'center', gap: 6 }}>
               <Sprout size={16} /> {box.deadCrabCode ? 'Thả bù / Thả cua' : 'Thả cua vào hộp'}
             </strong>
-            <label className="op-check" style={{ fontSize: 12 }}>
+            <label
+              className="op-check"
+              style={{ fontSize: 12 }}
+              title="Tự chuyển sang ô trống kế tiếp sau mỗi lần thả cua thành công"
+            >
               <input type="checkbox" checked={continuousMode} onChange={(e) => setContinuousMode(e.target.checked)} />
               <span>Thả liên tục</span>
             </label>
           </div>
+          {continuousMode && (
+            <small style={{ color: '#475569', fontSize: 12 }}>
+              Gõ mã cua rồi nhấn <b>Enter</b> — hệ thống tự nhảy sang ô trống kế tiếp.
+            </small>
+          )}
 
           {eligibleBatches.length === 0 ? (
             <p className="rd-muted" style={{ fontSize: 13 }}>

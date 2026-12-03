@@ -291,6 +291,35 @@ export default function OperatorBoxes() {
     await handleRemoveSlots(slotIds)
   }, [items, handleRemoveSlots])
 
+  const handleAssignPosition = useCallback(async (
+    slotId: number,
+    rowCode: string,
+    rackNo: number,
+    tierNo: number,
+    columnNo: number,
+  ): Promise<boolean> => {
+    if (!layout) return false
+    setMutating(true)
+    setActionErr(null)
+    try {
+      await http.patch<BulkUpdateBoxesResponse>(`/api/boxes/${slotId}/position`, {
+        rowCode,
+        rackNo,
+        tierNo,
+        columnNo,
+        expectedLayoutVersion: layout.layoutVersion,
+      })
+      await refreshLayout()
+      toast(`Đã gán hộp vào Kệ ${rackNo} · Tầng ${tierNo} · Cột ${columnNo}.`)
+      return true
+    } catch (err) {
+      setActionErr(errorMessage(err))
+      return false
+    } finally {
+      setMutating(false)
+    }
+  }, [layout, refreshLayout])
+
   const handleUndo = useCallback(async () => {
     const entry = undoStack[undoStack.length - 1]
     if (!entry || mutating) return
@@ -361,14 +390,16 @@ export default function OperatorBoxes() {
                 <Box size={15} /> 3D
               </button>
             </div>
-            <OpBtn type="button" variant="ghost" sm disabled={undoStack.length === 0 || mutating} onClick={() => void handleUndo()} title="Hoàn tác (Ctrl+Z)">
-              <Undo2 size={15} /> Hoàn tác
-            </OpBtn>
-            <OpBtn type="button" variant="ghost" sm disabled={redoStack.length === 0 || mutating} onClick={() => void handleRedo()} title="Làm lại (Ctrl+Shift+Z)">
-              <Redo2 size={15} />
-            </OpBtn>
+            <div className="op-undo-group" role="group" aria-label="Lịch sử thao tác">
+              <button type="button" disabled={undoStack.length === 0 || mutating} onClick={() => void handleUndo()} title="Hoàn tác (Ctrl+Z)">
+                <Undo2 size={14} /> Hoàn tác
+              </button>
+              <button type="button" disabled={redoStack.length === 0 || mutating} onClick={() => void handleRedo()} title="Làm lại (Ctrl+Shift+Z)">
+                <Redo2 size={14} /> Làm lại
+              </button>
+            </div>
             <OpBtn type="button" variant="ghost" sm onClick={() => setShowAddSingle(true)}>
-              <Plus size={15} /> Thêm hộp lẻ
+              <Plus size={14} /> Thêm hộp lẻ
             </OpBtn>
             <OpBtn type="button" onClick={() => { setEditRack(null); setShowWizard(true) }}>
               <Layers size={16} /> {items.length > 0 ? 'Thêm kệ' : 'Dựng kệ'}
@@ -389,8 +420,7 @@ export default function OperatorBoxes() {
 
       {stats && stats.numbered > 0 && stats.available > 0 && activeHoldingBatches.length === 0 && (
         <OpNote tone="ok">
-          Trại đã sẵn sàng <b>{num(stats.available)} hộp trống</b> có số hộp.{' '}
-          <a className="op-link" href="/operator/batches/new">Tạo Lô P ngay →</a>
+          Bước tiếp theo: <a className="op-link" href="/operator/batches/new">Tạo Lô P mới từ các hộp trống hiện có →</a>
         </OpNote>
       )}
 
@@ -496,6 +526,8 @@ export default function OperatorBoxes() {
                     selectedBatchCode={batchCode}
                     isMutatingBoxes={mutating}
                     onApplyBulk={executeBulk}
+                    onRemoveSlots={handleRemoveSlots}
+                    onAssignPosition={handleAssignPosition}
                     onStockedAdvance={handleStockedAdvance}
                     onClose={() => setSelectedSlotId(null)}
                   />

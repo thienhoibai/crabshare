@@ -1,5 +1,5 @@
 import { useEffect, useMemo, useRef, useState } from 'react'
-import { Maximize2 } from 'lucide-react'
+import { Maximize2, RotateCcw } from 'lucide-react'
 import { OpBtn } from '../../../../shared/ui/console'
 import { PHASE_LEGEND, PHASE_STYLES } from '../boxPalette'
 import type { BoxLayoutItem } from '../boxTypes'
@@ -90,10 +90,18 @@ export default function Rack3DView({
               {tapped.slotCode ? `Hộp ${tapped.slotCode}` : 'Ô trống'} · T{tapped.tierNo}·C{tapped.columnNo}
             </span>
           )}
+          <OpBtn type="button" sm variant="ghost" onClick={() => sceneRef.current?.fitCamera()} title="Đặt lại góc nhìn ban đầu">
+            <RotateCcw size={14} /> Đặt lại góc nhìn
+          </OpBtn>
           <OpBtn type="button" sm variant="ghost" onClick={() => sceneRef.current?.fitCamera()}>
             <Maximize2 size={14} /> Toàn kệ
           </OpBtn>
         </div>
+        {!failed && (
+          <div className="op-3d-hint" aria-hidden="true">
+            Kéo để xoay · Cuộn để phóng to/nhỏ{readOnly ? '' : ' · Bấm vào hộp để xem, gán kệ hoặc xoá'}
+          </div>
+        )}
         {failed && (
           <div className="op-3d-fallback">
             Trình duyệt không mở được WebGL nên chưa dựng được mô hình 3D. Vui lòng chuyển sang chế độ 2D để thao tác.
