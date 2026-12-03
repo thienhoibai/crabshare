@@ -1,9 +1,9 @@
 /* Menu của từng cổng. Thêm trang mới: thêm một dòng ở đây và một route trong features/<cổng>/routes.tsx.
    Mục đang chọn được tính từ đường dẫn (href dài nhất khớp với đầu đường dẫn hiện tại). */
 import {
-  BadgeCheck, BellRing, Boxes, Building2, Camera, ClipboardCheck, ClipboardList, Coins, Cpu, FileSignature, Gavel, HandCoins, Handshake, Home,
-  LayoutGrid, MapPin, Package, Receipt, Ruler, Scale, ScanEye, ScrollText, Settings, ShieldCheck, ShoppingBag, Sprout, Truck,
-  UserRound, Users, Vote, Wallet, type LucideIcon,
+  BellRing, Boxes, Building2, Camera, ClipboardCheck, ClipboardList, FileSignature, HandCoins, Handshake, Home,
+  LayoutGrid, MapPin, Package, Receipt, Ruler, Scale, ScanEye, ScrollText, Settings, ShoppingBag, Sprout, Truck,
+  UserRound, Vote, type LucideIcon,
 } from 'lucide-react'
 import type { Role } from '../../auth/authStore'
 
@@ -96,48 +96,26 @@ export const AREAS: Record<Area, AreaConfig> = {
     bell: '/admin/alerts',
     groups: [
       {
-        label: 'Tổng quan',
-        items: [{ href: '/admin', icon: Home, label: 'Bảng điều khiển', short: 'Tổng quan', tab: true, roles: ['PlatformAdmin'] }],
-      },
-      {
-        label: 'Đối tác và tài khoản',
+        label: 'Điều hành & Xử lý',
         items: [
-          { href: '/admin/parties', icon: Handshake, label: 'Đối tác', roles: ['PlatformAdmin'] },
-          { href: '/admin/operators', icon: Building2, label: 'Hộ nuôi', roles: ['PlatformAdmin'] },
-          { href: '/admin/users', icon: Users, label: 'Người dùng và eKYC', roles: ['PlatformAdmin'] },
-          { href: '/admin/qc', icon: BadgeCheck, label: 'Nhân viên kiểm phẩm', roles: ['PlatformAdmin'] },
-        ],
-      },
-      {
-        label: 'Lô',
-        items: [
-          { href: '/admin/batches', icon: LayoutGrid, label: 'Duyệt và tạo Lô', short: 'Lô', tab: true, roles: ['PlatformAdmin'] },
-          { href: '/admin/funding', icon: Coins, label: 'Gọi vốn', roles: ['PlatformAdmin'] },
-        ],
-      },
-      {
-        label: 'Chất lượng',
-        items: [
-          { href: '/admin/grading', icon: Ruler, label: 'Bộ quy tắc phân hạng', roles: ['PlatformAdmin'] },
-          { href: '/admin/devices', icon: Cpu, label: 'Thiết bị', roles: ['PlatformAdmin'] },
+          { href: '/admin', icon: Home, label: 'Bảng điều khiển', short: 'Tổng quan', tab: true, roles: ['PlatformAdmin'] },
+          { href: '/admin/batches', icon: LayoutGrid, label: 'Duyệt và tạo Lô', short: 'Lô', tab: true, roles: ['PlatformAdmin'], matches: ['/admin/batches', '/admin/funding'] },
+          { href: '/admin/alerts', icon: BellRing, label: 'Cảnh báo & Khiếu nại', short: 'Xử lý', tab: true, roles: ['PlatformAdmin'], matches: ['/admin/alerts', '/admin/claims'] },
           { href: '/admin/evidence', icon: ScanEye, label: 'Thẩm định bằng chứng', roles: ['EvidenceReviewer'] },
-          { href: '/admin/alerts', icon: BellRing, label: 'Cảnh báo', roles: ['PlatformAdmin'] },
-          { href: '/admin/claims', icon: Gavel, label: 'Khiếu nại chờ quyết định', roles: ['PlatformAdmin'] },
         ],
       },
       {
-        label: 'Tiền',
+        label: 'Đối tác & Chất lượng',
         items: [
-          { href: '/admin/tranches', icon: HandCoins, label: 'Duyệt giải ngân', short: 'Giải ngân', tab: true, roles: ['PlatformAdmin'] },
-          { href: '/admin/finance', icon: Wallet, label: 'Lệnh chi và đối soát', roles: ['PlatformAdmin'] },
-          { href: '/admin/settlements', icon: Receipt, label: 'Quyết toán', tab: true, roles: ['PlatformAdmin'] },
+          { href: '/admin/parties', icon: Handshake, label: 'Đối tác & Tài khoản', roles: ['PlatformAdmin'], matches: ['/admin/parties', '/admin/operators', '/admin/users', '/admin/qc'] },
+          { href: '/admin/grading', icon: Ruler, label: 'Chất lượng & Thiết bị', roles: ['PlatformAdmin'], matches: ['/admin/grading', '/admin/devices'] },
         ],
       },
       {
-        label: 'Hệ thống',
+        label: 'Tiền & Hệ thống',
         items: [
-          { href: '/admin/parameters', icon: Settings, label: 'Tham số nền tảng', roles: ['PlatformAdmin'] },
-          { href: '/admin/audit-log', icon: ShieldCheck, label: 'Nhật ký kiểm toán', roles: ['PlatformAdmin'] },
+          { href: '/admin/tranches', icon: HandCoins, label: 'Tiền & Quyết toán', short: 'Tiền', tab: true, roles: ['PlatformAdmin'], matches: ['/admin/tranches', '/admin/finance', '/admin/settlements'] },
+          { href: '/admin/parameters', icon: Settings, label: 'Hệ thống', roles: ['PlatformAdmin'], matches: ['/admin/parameters', '/admin/audit-log'] },
         ],
       },
     ],

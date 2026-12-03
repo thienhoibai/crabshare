@@ -6,17 +6,9 @@ Ghi lại các điểm đã phát hiện khi rà soát giao diện & cấu trúc
 
 ## 1. Các cổng / trang lớn khác cần dọn (ngoài phạm vi hiện tại)
 
-### 1.1. Cổng Quản trị (`/admin`) — Ưu tiên cao
-- **File:** `web/src/shared/ui/console/nav.ts` (mục `AREAS.admin`, hiện 17 mục / 6 nhóm).
-- **Vấn đề:** Quá nhiều mục phẳng trên sidebar (trùng mô hình cũ của `/operator`), gây loãng điều hướng.
-- **Đề xuất:** Dùng lại pattern `matches` + thanh tab Hub (như `OperatorHub.tsx`) để rút xuống còn **7 mục**:
-  1. `Bảng điều khiển` (`/admin`)
-  2. `Đối tác & Tài khoản` (tab: Đối tác · Hộ nuôi · Người dùng & eKYC · Nhân viên kiểm phẩm)
-  3. `Lô & Gọi vốn` (tab: Duyệt và tạo Lô · Gọi vốn)
-  4. `Chất lượng & Thiết bị` (tab: Bộ quy tắc phân hạng · Thiết bị)
-  5. `Hàng đợi xử lý` (tab: Thẩm định bằng chứng · Cảnh báo · Khiếu nại chờ quyết định)
-  6. `Tiền & Quyết toán` (tab: Duyệt giải ngân · Lệnh chi và đối soát · Quyết toán)
-  7. `Hệ thống` (tab: Tham số nền tảng · Nhật ký kiểm toán)
+### 1.1. Cổng Quản trị (`/admin`) — Đã hoàn thành (2026-12-03)
+- **File:** `web/src/shared/ui/console/nav.ts`, `web/src/features/admin/AdminHub.tsx`, `routesA.tsx`, `routesB.tsx`.
+- **Đã làm:** Rút gọn sidebar `/admin` từ 17 mục / 6 nhóm xuống **7 mục cho `PlatformAdmin` + 1 mục riêng `Thẩm định bằng chứng` cho `EvidenceReviewer` (BR-140)**, bọc 6 Hub có tab chuyển nhanh (`Đối tác & Tài khoản`, `Lô & Gọi vốn`, `Chất lượng & Thiết bị`, `Cảnh báo & Khiếu nại`, `Tiền & Quyết toán`, `Hệ thống`), giữ nguyên 100% route cũ.
 
 ### 1.2. Đặt trước khách hàng (`PreorderBuilderPage.tsx`) — Ưu tiên thấp
 - **File:** `web/src/features/customer/PreorderBuilderPage.tsx` (458 dòng).
