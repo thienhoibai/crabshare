@@ -552,4 +552,34 @@ public class BoxesTests(OperatorDatabaseFixture fixture, Xunit.Abstractions.ITes
         Assert.Equal("box.rack_occupied_cannot_resize", err.GetProperty("code").GetString());
         Assert.Contains(occupiedCode, err.GetProperty("detail").GetString());
     }
+
+    [Fact]
+    public async Task Assign_position_places_unpositioned_box_on_rack_and_blocks_duplicate_coordinate()
+    {
+        using var client = await Owner(20);
+        await client.PostAsJsonAsync("/api/boxes", new { slotCode = "LE-01" });
+        await client.PostAsJsonAsync("/api/boxes/wizard", new
+        {
+            mode = "Append",
+            rows = new[] { new { rowCode = "A", rackCount = 1, startRackNo = 1, tiersPerRack = 1, columnsPerTier = 2, rackName = "Kệ 1" } },
+            autoNumber = new { startFrom = 1, width = 1, scope = "Farm", order = "RowFirst", horizontal = "LeftToRight", vertical = "TopToBottom" },
+        });
+        var layout = await client.GetFromJsonAsync<JsonElement>("/api/boxes/layout");
+        var unposId = layout.GetProperty("items").EnumerateArray().Single(x => x.GetProperty("slotCode").GetString() == "LE-01").GetProperty("slotId").GetInt64();
+
+        // Gán vào tọa độ đang có hộp -> 409 Conflict.
+        var clash = await client.PatchAsJsonAsync($"/api/boxes/{unposId}/position", new { rowCode = "A", rackNo = 1, tierNo = 1, columnNo = 1 });
+        Assert.Equal(HttpStatusCode.Conflict, clash.StatusCode);
+
+        // Gán vào cột kế tiếp trống -> 200 OK và kế thừa tên kệ.
+        var ok = await client.PatchAsJsonAsync($"/api/boxes/{unposId}/position", new { rowCode = "A", rackNo = 1, tierNo = 1, columnNo = 3 });
+        Assert.Equal(HttpStatusCode.OK, ok.StatusCode);
+
+        var updated = await client.GetFromJsonAsync<JsonElement>("/api/boxes/layout");
+        var placed = updated.GetProperty("items").EnumerateArray().Single(x => x.GetProperty("slotId").GetInt64() == unposId);
+        Assert.Equal("A", placed.GetProperty("rowCode").GetString());
+        Assert.Equal(1, placed.GetProperty("rackNo").GetInt32());
+        Assert.Equal(3, placed.GetProperty("columnNo").GetInt32());
+        Assert.Equal("Kệ 1", placed.GetProperty("rackName").GetString());
+    }
 }
