@@ -1,10 +1,13 @@
 import { expect, test } from '@playwright/test'
 import type { BoxLayoutItem } from '../src/features/operator/boxes/boxTypes'
 import {
+  findWizardDuplicates,
   formatSlotNumber,
+  generateWizardCells,
   nextCellInOrder,
   previewAutoNumbering,
   sortCellsForNumbering,
+  suggestNextRackNo,
   suggestNextSlotNumber,
 } from '../src/features/operator/boxes/numberingEngine'
 
@@ -130,4 +133,61 @@ test('nextCellInOrder nhảy đúng ô trống kế tiếp và suggestNextSlotNu
   )
   expect(nextWrap?.slotId).toBe(2)
   expect(suggestNextSlotNumber(all)).toBe(5)
+})
+
+test('generateWizardCells sinh đúng số hộp cho đủ tổ hợp hướng/thứ tự/tiền tố/đệm 0 và bỏ đánh số', () => {
+  const row = [{ rowCode: 'A', rackCount: 1, startRackNo: 1, tiersPerRack: 2, columnsPerTier: 3, rackName: 'Kệ 1' }]
+
+  // Mặc định: Trái->Phải, Trên->Xuống, Hết hàng ngang rồi đổi tầng
+  const ltrTop = generateWizardCells(row, {
+    startFrom: 1, width: 1, scope: 'Farm', order: 'RowFirst', horizontal: 'LeftToRight', vertical: 'TopToBottom',
+  })
+  expect(ltrTop.map((c) => `${c.tierNo}-${c.columnNo}:${c.slotCode}`)).toEqual([
+    '2-1:1', '2-2:2', '2-3:3',
+    '1-1:4', '1-2:5', '1-3:6',
+  ])
+
+  // Phải->Trái, Dưới->Lên, Hết cột dọc rồi sang cột kế, đệm 3 số + tiền tố P-
+  const rtlBotCol = generateWizardCells(row, {
+    startFrom: 51, width: 3, scope: 'Farm', order: 'ColFirst', horizontal: 'RightToLeft', vertical: 'BottomToTop', prefix: 'P-',
+  })
+  expect(rtlBotCol.map((c) => `${c.tierNo}-${c.columnNo}:${c.slotCode}`)).toEqual([
+    '1-3:P-051', '2-3:P-052',
+    '1-2:P-053', '2-2:P-054',
+    '1-1:P-055', '2-1:P-056',
+  ])
+
+  // Tắt đánh số tự động -> slotCode = null
+  const unnumbered = generateWizardCells(row, null)
+  expect(unnumbered).toHaveLength(6)
+  expect(unnumbered.every((c) => c.slotCode === null)).toBe(true)
+})
+
+test('suggestNextSlotNumber (có lỗ hổng và tiền tố), suggestNextRackNo và findWizardDuplicates', () => {
+  // Có lỗ hổng (1, 2, 10) -> vẫn lấy max + 1 = 11, không lấp lỗ hổng
+  const gapped = [
+    cell(1, 'A', 1, 1, 1, '1'),
+    cell(2, 'A', 1, 1, 2, '2'),
+    cell(3, 'A', 3, 1, 1, '10'),
+    cell(4, 'A', 3, 1, 2, 'P-025'),
+  ]
+  expect(suggestNextSlotNumber([])).toBe(1)
+  expect(suggestNextSlotNumber(gapped)).toBe(11)
+  expect(suggestNextSlotNumber(gapped, 'P-')).toBe(26)
+  expect(suggestNextRackNo([], 'A')).toBe(1)
+  expect(suggestNextRackNo(gapped, 'A')).toBe(4)
+
+  // Đặt số bắt đầu = 9 (nhỏ hơn 10) tạo 9, 10, 11 -> báo trùng đúng số 10
+  const planned = generateWizardCells(
+    [{ rowCode: 'A', rackCount: 1, startRackNo: 4, tiersPerRack: 1, columnsPerTier: 3 }],
+    { startFrom: 9, width: 1, scope: 'Farm', order: 'RowFirst', horizontal: 'LeftToRight', vertical: 'TopToBottom' },
+  )
+  expect(findWizardDuplicates(planned, gapped)).toEqual(['10'])
+
+  // Đặt số bắt đầu = 3 (vào lỗ hổng 3, 4, 5) -> không trùng, cho phép
+  const inGap = generateWizardCells(
+    [{ rowCode: 'A', rackCount: 1, startRackNo: 4, tiersPerRack: 1, columnsPerTier: 3 }],
+    { startFrom: 3, width: 1, scope: 'Farm', order: 'RowFirst', horizontal: 'LeftToRight', vertical: 'TopToBottom' },
+  )
+  expect(findWizardDuplicates(inGap, gapped)).toEqual([])
 })
