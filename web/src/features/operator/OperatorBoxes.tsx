@@ -82,6 +82,8 @@ export default function OperatorBoxes() {
   const [showWizard, setShowWizard] = useState(() => params.get('wizard') === '1')
   const [editRack, setEditRack] = useState<EditRackTarget | null>(null)
   const [showAddSingle, setShowAddSingle] = useState(false)
+  const [renameTarget, setRenameTarget] = useState<{ rowCode: string; rackNo: number; name: string } | null>(null)
+  const [removeTarget, setRemoveTarget] = useState<{ label: string; slotIds: number[] } | null>(null)
 
   const [undoStack, setUndoStack] = useState<BulkUndoEntry[]>([])
   const [redoStack, setRedoStack] = useState<BulkUndoEntry[]>([])
@@ -204,20 +206,8 @@ export default function OperatorBoxes() {
     }
   }, [layout, refreshLayout])
 
-  const handleRemoveSlots = useCallback(async (slotIds: number[]): Promise<boolean> => {
+  const executeRemoveSlots = useCallback(async (slotIds: number[]): Promise<boolean> => {
     if (!layout || slotIds.length === 0) return false
-    const hasBusy = slotIds.some((id) => layout.items.find((s) => s.slotId === id)?.status === 'Occupied')
-    if (hasBusy) {
-      const busyNames = slotIds
-        .map((id) => layout.items.find((s) => s.slotId === id))
-        .filter((s): s is BoxLayoutItem => !!s && s.status === 'Occupied')
-        .slice(0, 6)
-        .map((s) => s.slotCode ?? `T${s.tierNo}-C${s.columnNo}`)
-        .join(', ')
-      setActionErr(`Không thể xoá ô đang có cua: ${busyNames}.`)
-      return false
-    }
-    if (!window.confirm(`Xoá ${slotIds.length} ô kệ trống đã chọn?`)) return false
     setMutating(true)
     setActionErr(null)
     try {
@@ -230,7 +220,8 @@ export default function OperatorBoxes() {
       await refreshLayout()
       setUndoStack([])
       setRedoStack([])
-      toast(`Đã xoá ${res.removed} ô kệ.`)
+      setRemoveTarget(null)
+      toast(`Đã xoá ${res.removed} ô hộp.`)
       return true
     } catch (err) {
       setActionErr(errorMessage(err))
@@ -240,30 +231,54 @@ export default function OperatorBoxes() {
     }
   }, [layout, refreshLayout, selectedSlotId])
 
-  const handleRenameRack = useCallback(async (rowCode: string, rackNo: number, currentName: string) => {
-    if (!layout) return
-    const next = window.prompt('Nhập tên mới cho kệ:', currentName)
-    if (next === null) return
-    const trimmed = next.trim()
-    if (!trimmed || trimmed === currentName) return
+  const handleRemoveSlots = useCallback(async (slotIds: number[], label?: string): Promise<boolean> => {
+    if (!layout || slotIds.length === 0) return false
+    const hasBusy = slotIds.some((id) => layout.items.find((s) => s.slotId === id)?.status === 'Occupied')
+    if (hasBusy) {
+      const busyNames = slotIds
+        .map((id) => layout.items.find((s) => s.slotId === id))
+        .filter((s): s is BoxLayoutItem => !!s && s.status === 'Occupied')
+        .slice(0, 6)
+        .map((s) => s.slotCode ?? `T${s.tierNo}-C${s.columnNo}`)
+        .join(', ')
+      setActionErr(`Không thể xoá ô đang có cua: ${busyNames}.`)
+      return false
+    }
+    const targetLabel = label ?? (slotIds.length === 1
+      ? `hộp ${layout.items.find((s) => s.slotId === slotIds[0])?.slotCode ?? 'đang chọn'}`
+      : `${slotIds.length} ô kệ trống đã chọn`)
+    setRemoveTarget({ label: targetLabel, slotIds })
+    return true
+  }, [layout])
+
+  const handleRenameRack = useCallback((rowCode: string, rackNo: number, currentName: string) => {
+    setActionErr(null)
+    setRenameTarget({ rowCode, rackNo, name: currentName })
+  }, [])
+
+  const submitRenameRack = useCallback(async () => {
+    if (!layout || !renameTarget) return
+    const trimmed = renameTarget.name.trim()
+    if (!trimmed) return
     setMutating(true)
     setActionErr(null)
     try {
       const body: RenameRackRequest = {
-        rowCode,
-        rackNo,
+        rowCode: renameTarget.rowCode,
+        rackNo: renameTarget.rackNo,
         rackName: trimmed,
         expectedLayoutVersion: layout.layoutVersion,
       }
       await http.patch<BulkUpdateBoxesResponse>('/api/boxes/racks/rename', body)
       await refreshLayout()
+      setRenameTarget(null)
       toast(`Đã đổi tên thành "${trimmed}".`)
     } catch (err) {
       setActionErr(errorMessage(err))
     } finally {
       setMutating(false)
     }
-  }, [layout, refreshLayout])
+  }, [layout, renameTarget, refreshLayout])
 
   const handleOpenResizeRack = useCallback((rack: EditRackTarget) => {
     const busy = items.filter(
@@ -288,7 +303,7 @@ export default function OperatorBoxes() {
       setActionErr(`Không thể xoá ${rackName} vì đang có hộp nuôi cua: ${names}.`)
       return
     }
-    await handleRemoveSlots(slotIds)
+    await handleRemoveSlots(slotIds, `${rackName} (${slotIds.length} ô)`)
   }, [items, handleRemoveSlots])
 
   const handleAssignPosition = useCallback(async (
@@ -420,7 +435,7 @@ export default function OperatorBoxes() {
 
       {stats && stats.numbered > 0 && stats.available > 0 && activeHoldingBatches.length === 0 && (
         <OpNote tone="ok">
-          Bước tiếp theo: <a className="op-link" href="/operator/batches/new">Tạo Lô P mới từ các hộp trống hiện có →</a>
+          Bước tiếp theo: <a className="op-link" href="/operator/batches/new">Tạo Lô P mới từ các hộp trống hiện có</a>
         </OpNote>
       )}
 
@@ -556,6 +571,37 @@ export default function OperatorBoxes() {
         />
       )}
       {showAddSingle && <AddBoxDialog onClose={() => { setShowAddSingle(false); void refreshLayout() }} />}
+      {renameTarget && (
+        <OpConfirm
+          title="Đổi tên kệ"
+          confirmLabel="Lưu tên"
+          pending={mutating}
+          disabled={!renameTarget.name.trim()}
+          onClose={() => setRenameTarget(null)}
+          onConfirm={() => void submitRenameRack()}
+        >
+          <Field label="Tên kệ mới" required>
+            <Input
+              value={renameTarget.name}
+              maxLength={60}
+              onChange={(e) => setRenameTarget((t) => (t ? { ...t, name: e.target.value } : null))}
+              autoFocus
+            />
+          </Field>
+        </OpConfirm>
+      )}
+      {removeTarget && (
+        <OpConfirm
+          title="Xác nhận xoá hộp"
+          confirmLabel="Xoá"
+          variant="danger"
+          pending={mutating}
+          onClose={() => setRemoveTarget(null)}
+          onConfirm={() => void executeRemoveSlots(removeTarget.slotIds)}
+        >
+          <p>Bạn có chắc muốn xoá <b>{removeTarget.label}</b>? Thao tác này không thể hoàn tác.</p>
+        </OpConfirm>
+      )}
     </>
   )
 }

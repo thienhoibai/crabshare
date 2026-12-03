@@ -231,7 +231,7 @@ export default function WizardLivePreview({
                     <b className="op-wiz-dot is-last" /> Ô cuối: <b>{lastCell.slotCode}</b>
                   </span>
                 ) : (
-                  <span>Chưa gán số hộp — bạn có thể kéo chọn đánh số sau trên sơ đồ 2D.</span>
+                  <span>Chưa gán số hộp, bạn có thể kéo chọn đánh số sau trên sơ đồ 2D.</span>
                 )}
                 {inspected && (
                   <span className="op-wiz-inspected">

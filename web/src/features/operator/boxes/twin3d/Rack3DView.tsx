@@ -1,5 +1,5 @@
 import { useEffect, useMemo, useRef, useState } from 'react'
-import { Maximize2, RotateCcw } from 'lucide-react'
+import { RotateCcw } from 'lucide-react'
 import { OpBtn } from '../../../../shared/ui/console'
 import { PHASE_LEGEND, PHASE_STYLES } from '../boxPalette'
 import type { BoxLayoutItem } from '../boxTypes'
@@ -92,9 +92,6 @@ export default function Rack3DView({
           )}
           <OpBtn type="button" sm variant="ghost" onClick={() => sceneRef.current?.fitCamera()} title="Đặt lại góc nhìn ban đầu">
             <RotateCcw size={14} /> Đặt lại góc nhìn
-          </OpBtn>
-          <OpBtn type="button" sm variant="ghost" onClick={() => sceneRef.current?.fitCamera()}>
-            <Maximize2 size={14} /> Toàn kệ
           </OpBtn>
         </div>
         {!failed && (

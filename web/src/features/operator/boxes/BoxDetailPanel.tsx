@@ -280,7 +280,7 @@ export default function BoxDetailPanel({
           <h2 className="rd-h3" style={{ margin: 0 }}>
             {box.slotCode ? `Hộp ${box.slotCode}` : 'Ô chưa gán số'}
           </h2>
-          <small style={{ color: '#475569', fontWeight: 500 }}>{placeText}</small>
+          <small className="op-box-sub">{placeText}</small>
         </div>
         <div className="op-inline" style={{ gap: 6 }}>
           <span
@@ -433,8 +433,8 @@ export default function BoxDetailPanel({
             </label>
           </div>
           {continuousMode && (
-            <small style={{ color: '#475569', fontSize: 12 }}>
-              Gõ mã cua rồi nhấn <b>Enter</b> — hệ thống tự nhảy sang ô trống kế tiếp.
+            <small className="op-box-sub">
+              Gõ mã cua rồi nhấn <b>Enter</b>, hệ thống tự nhảy sang ô trống kế tiếp.
             </small>
           )}
 
