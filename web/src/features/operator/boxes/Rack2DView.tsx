@@ -407,7 +407,6 @@ export default function Rack2DView({
           className="op-cell is-selected"
           style={{ ['--cell-bg' as string]: style.bg, ['--cell-border' as string]: style.border, ['--cell-ink' as string]: style.ink }}
         >
-          <span className="op-cell__lid" aria-hidden="true" />
           <input
             ref={editInputRef}
             className="op-cell__input"
@@ -468,7 +467,6 @@ export default function Rack2DView({
         onDoubleClick={() => startManualEdit(cell)}
         onKeyDown={(e) => handleCellKeyDown(cell, e)}
       >
-        <span className="op-cell__lid" aria-hidden="true" />
         {previewCode ? (
           <span className={`op-cell__preview ${isDup ? 'is-dup' : ''}`}>→ {previewCode}</span>
         ) : (

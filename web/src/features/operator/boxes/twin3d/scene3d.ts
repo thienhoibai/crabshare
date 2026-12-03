@@ -53,6 +53,9 @@ export class FarmScene {
   private readonly hoverBox: THREE.LineSegments
   private boxes: THREE.InstancedMesh | null = null
   private layout: FarmLayout | null = null
+  private rackLabels: THREE.Sprite[] = []
+  private rowLabels: THREE.Sprite[] = []
+  private hasFitted = false
   private tween: { t: number; fromT: THREE.Vector3; toT: THREE.Vector3; fromC: THREE.Vector3; toC: THREE.Vector3 } | null = null
   private down: { x: number; y: number } | null = null
   private hoverIndex: number | null = null
@@ -191,19 +194,24 @@ export class FarmScene {
     pipes.instanceMatrix.needsUpdate = true
     this.farm.add(posts, shelves, pipes)
 
+    this.rackLabels = []
+    this.rowLabels = []
     for (const r of layout.racks) {
-      const label = textSprite(`Kệ ${r.label}`, 0.2, '#0f172a', 'rgba(255,255,255,0.88)')
-      label.position.set((r.x0 + r.x1) / 2, BASE_Y + r.tiers * TIER_PITCH + 0.32, r.z)
+      const label = textSprite(r.label, 0.14, '#0f172a', 'rgba(255,255,255,0.92)')
+      label.position.set((r.x0 + r.x1) / 2, BASE_Y + r.tiers * TIER_PITCH + 0.2, r.z)
+      this.rackLabels.push(label)
       this.farm.add(label)
     }
     for (const row of layout.rows) {
-      const label = textSprite(`Dãy ${row.rowCode}`, 0.34, '#ffffff', 'rgba(15,118,110,0.92)')
-      label.position.set(row.x - 0.2, 0.45, row.z)
+      const label = textSprite(`Dãy ${row.rowCode}`, 0.19, '#ffffff', 'rgba(15,118,110,0.92)')
+      label.position.set(row.x, 0.24, row.z)
+      this.rowLabels.push(label)
       this.farm.add(label)
     }
 
     this.selection.visible = false
     this.hoverBox.visible = false
+    this.hasFitted = false
     this.fitCamera()
   }
 
@@ -248,15 +256,18 @@ export class FarmScene {
     const { x, y, z } = this.layout.size
     const vfov = (this.camera.fov * Math.PI) / 180
     const hfov = 2 * Math.atan(Math.tan(vfov / 2) * this.camera.aspect)
-    const fitW = (x / 2 + 0.6) / Math.tan(hfov / 2)
-    const fitH = ((z + y) / 2 + 0.6) / Math.tan(vfov / 2)
-    const dist = Math.max(fitW * (this.camera.aspect < 1 ? 0.62 : 1), fitH, 3) * 1.02
-    const dir = new THREE.Vector3(0.12, 0.62, 0.78).normalize()
+    const fitW = (x / 2 + 0.5) / Math.tan(hfov / 2)
+    const fitH = ((z + y) / 2 + 0.5) / Math.tan(vfov / 2)
+    const dist = Math.max(fitW * (this.camera.aspect < 1 ? 0.7 : 1), fitH, 2.8) * 1.06
+    const dir = new THREE.Vector3(0, 0.52, 0.85).normalize()
     this.controls.target.set(0, Math.min(1, y / 2), 0)
     this.camera.position.copy(this.controls.target).addScaledVector(dir, dist)
     this.controls.maxDistance = dist * 2.5 + 8
     this.tween = null
     this.controls.update()
+    if (this.container.clientWidth > 20 && this.container.clientHeight > 20) {
+      this.hasFitted = true
+    }
   }
 
   private pick(e: PointerEvent): number | null {
@@ -309,6 +320,9 @@ export class FarmScene {
     this.renderer.setSize(w, h, false)
     this.camera.aspect = w / h
     this.camera.updateProjectionMatrix()
+    if (!this.hasFitted && this.layout && w > 20 && h > 20) {
+      this.fitCamera()
+    }
   }
 
   private loop = () => {
@@ -327,6 +341,13 @@ export class FarmScene {
       this.controls.target.lerpVectors(this.tween.fromT, this.tween.toT, k)
       this.camera.position.lerpVectors(this.tween.fromC, this.tween.toC, k)
       if (this.tween.t >= 1) this.tween = null
+    }
+    // Chống chồng nhãn theo khoảng cách zoom: xa hiện Dãy, gần hiện Kệ.
+    if (this.rowLabels.length > 0) {
+      const camDist = this.camera.position.distanceTo(this.controls.target)
+      const showRows = camDist > 8.5
+      for (const s of this.rowLabels) s.visible = showRows
+      for (const s of this.rackLabels) s.visible = !showRows
     }
     this.controls.update()
     this.renderer.render(this.scene, this.camera)
