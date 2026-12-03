@@ -44,8 +44,9 @@ public sealed class WizardRowRequest
     public string RowCode { get; set; } = "";
     [Range(1, 50)] public int RackCount { get; set; } = 1;
     [Range(1, short.MaxValue)] public short StartRackNo { get; set; } = 1;
-    [Range(1, 30)] public short TiersPerRack { get; set; } = 5;
-    [Range(1, 50)] public short ColumnsPerTier { get; set; } = 5;
+    [Range(1, 100)] public short TiersPerRack { get; set; } = 5;
+    [Range(1, 100)] public short ColumnsPerTier { get; set; } = 5;
+    [MaxLength(60)] public string? RackName { get; set; }
 }
 
 public sealed class WizardAutoNumberRequest
@@ -79,8 +80,33 @@ public sealed class WizardBoxesRequest : IValidatableObject
                 yield return new ValidationResult("Số kệ vượt giới hạn cho phép.", [nameof(Rows)]);
             total += (long)row.RackCount * row.TiersPerRack * row.ColumnsPerTier;
         }
-        if (total is < 1 or > 5000)
-            yield return new ValidationResult("Tổng số ô tạo mỗi lần phải từ 1 đến 5.000.", [nameof(Rows)]);
+        if (total is < 1 or > 2000)
+            yield return new ValidationResult("Tổng số ô tạo mỗi lần phải từ 1 đến 2.000.", [nameof(Rows)]);
+    }
+}
+
+public sealed class RenameRackRequest
+{
+    [Required, MaxLength(10), RegularExpression(@"^[A-Za-z0-9_-]+$")] public string RowCode { get; set; } = "A";
+    [Range(1, short.MaxValue)] public short RackNo { get; set; }
+    [MaxLength(60)] public string? RackName { get; set; }
+    [MaxLength(64)] public string? ExpectedLayoutVersion { get; set; }
+}
+
+public sealed class ResizeRackRequest : IValidatableObject
+{
+    [Required, MaxLength(10), RegularExpression(@"^[A-Za-z0-9_-]+$")] public string RowCode { get; set; } = "A";
+    [Range(1, short.MaxValue)] public short RackNo { get; set; }
+    [Range(1, 100)] public short TiersPerRack { get; set; } = 5;
+    [Range(1, 100)] public short ColumnsPerTier { get; set; } = 10;
+    [MaxLength(60)] public string? RackName { get; set; }
+    public WizardAutoNumberRequest? AutoNumber { get; set; }
+    [MaxLength(64)] public string? ExpectedLayoutVersion { get; set; }
+
+    public IEnumerable<ValidationResult> Validate(ValidationContext context)
+    {
+        if ((long)TiersPerRack * ColumnsPerTier is < 1 or > 2000)
+            yield return new ValidationResult("Tổng số ô của kệ phải từ 1 đến 2.000.", [nameof(TiersPerRack), nameof(ColumnsPerTier)]);
     }
 }
 
@@ -147,7 +173,8 @@ public sealed record BoxLayoutItemResponse(
     decimal? CrabWeightG,
     DateTimeOffset? AssignedAt,
     string? DeadCrabCode,
-    BoxEvidenceResponse? LatestEvidence);
+    BoxEvidenceResponse? LatestEvidence,
+    string? RackName = null);
 
 public sealed record BoxLayoutResponse(
     int ApprovedSlotCapacity,
