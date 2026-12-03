@@ -441,7 +441,7 @@ export interface BoxRangeRequest {
 export interface BoxRequest {
   crabCode: string
   slotCode: string
-  evidenceId?: number
+  evidenceId?: number | null
   replacesCrabCode?: string | null
 }
 

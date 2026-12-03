@@ -390,6 +390,52 @@ export const boxPage = (all: FarmBox[]) => (call: Call) => {
   return { items: found.slice((page - 1) * pageSize, page * pageSize), page, pageSize, total: found.length }
 }
 
+/** Trả lời GET /api/boxes/layout cho giao diện sơ đồ kệ 2D + 3D. */
+export const boxLayoutOf = (all: FarmBox[]) => {
+  const items = all.map((b, idx) => {
+    const numbered = !b.slotCode.startsWith('~')
+    const phase = b.status === 'Maintenance'
+      ? 'Maintenance'
+      : b.status === 'Occupied'
+        ? 'Growing'
+        : numbered
+          ? 'Empty'
+          : 'Unnumbered'
+    return {
+      slotId: idx + 1,
+      slotCode: numbered ? b.slotCode : null,
+      status: b.status,
+      phase,
+      rowCode: b.rowCode,
+      rackNo: b.rackNo,
+      tierNo: b.tierNo,
+      columnNo: b.columnNo,
+      batchCode: b.batchCode,
+      crabCode: b.status === 'Occupied' ? `CU${b.slotCode}` : null,
+      crabCondition: b.status === 'Occupied' ? 'Healthy' : null,
+      crabWeightG: b.status === 'Occupied' ? 380 : null,
+      assignedAt: b.status === 'Occupied' ? daysFromNow(-5) : null,
+      deadCrabCode: null,
+      latestEvidence: b.latestEvidence,
+    }
+  })
+  return {
+    approvedSlotCapacity: 1_000_000,
+    layoutVersion: `${items.length}:mock`,
+    stats: {
+      total: items.length,
+      numbered: items.filter((i) => i.slotCode !== null).length,
+      unnumbered: items.filter((i) => i.slotCode === null).length,
+      occupied: items.filter((i) => i.status === 'Occupied').length,
+      available: items.filter((i) => i.status === 'Available').length,
+      maintenance: items.filter((i) => i.status === 'Maintenance').length,
+      deadWaitingRestock: 0,
+      harvested: 0,
+    },
+    items,
+  }
+}
+
 /* ---------- ảnh bằng chứng ---------- */
 
 export const EVIDENCE_ID = 57
@@ -511,6 +557,7 @@ export function mockOperator(api: Api): void {
 
   // Hộp nuôi.
   api.get('/api/boxes', boxPage(boxes))
+  api.get('/api/boxes/layout', () => boxLayoutOf(boxes))
 
   // Ảnh bằng chứng và yêu cầu chụp.
   api.get('/api/operators/me/evidence', evidencePage(evidenceItems))

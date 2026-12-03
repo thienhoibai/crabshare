@@ -1,18 +1,28 @@
-/* /operator/boxes — Hộp nuôi của trại (UC44): GET /api/boxes?status=&search=&batchCode=, POST /api/boxes, POST /api/boxes/range,
-   PATCH /api/boxes/{slotCode}. Mỗi hộp nuôi một con; vị trí dàn, tầng, cột là tuỳ chọn (camera chạy dàn cần ba số này).
-   Tổng số hộp không vượt sức chứa Admin đã duyệt. Bấm một hộp để xem và đổi trạng thái bảo trì. */
-import { useEffect, useState } from 'react'
-import { ListPlus, Plus } from 'lucide-react'
-import type { BoxRangeRequest, CreateBoxRequest, PagedResultOfBatchResponse, UpdateBoxRequest } from '../../shared/api/api.gen'
+/* /operator/boxes — Sơ đồ kệ hộp nuôi trực quan 2D + 3D (UC44):
+   GET /api/boxes/layout, POST /api/boxes/wizard, PATCH /api/boxes/bulk, POST /api/boxes/remove, POST /api/boxes (thêm hộp lẻ). */
+import { Suspense, lazy, useCallback, useEffect, useMemo, useState } from 'react'
+import { useSearchParams } from 'react-router'
+import { Box, Grid3x3, Layers, Plus, Redo2, Undo2 } from 'lucide-react'
+import type { CreateBoxRequest, PagedResultOfBatchResponse } from '../../shared/api/api.gen'
 import {
-  AuthImage, Field, Input, NumberInput, OpBtn, OpConfirm, OpEmpty, OpFacts, OpHeading, OpKv, OpModal, OpMore, OpPanel, QueryView, Select, StatusBadge,
-  formatDateTime, label, options, useGet, useSend,
+  Field, Input, NumberInput, OpBtn, OpConfirm, OpEmpty, OpFacts, OpHeading, OpMore, OpNote, OpPanel, QueryView, Select,
+  errorMessage, http, toast, useGet, useSend,
 } from '../../shared/ui/console'
-import { boxPlace, isEnded, num, type FarmBox, type FarmBoxPage } from './opA'
-import Pager from './Pager'
+import { useQueryClient } from '@tanstack/react-query'
+import { isEnded, num, type FarmBox } from './opA'
+import BoxDetailPanel from './boxes/BoxDetailPanel'
+import Rack2DView from './boxes/Rack2DView'
+import RackWizardModal from './boxes/RackWizardModal'
+import { PHASE_LEGEND, PHASE_STYLES } from './boxes/boxPalette'
+import type {
+  BoxLayoutItem, BoxLayoutResponse, BulkBoxItemPatch, BulkUndoEntry, BulkUpdateBoxesRequest, BulkUpdateBoxesResponse,
+  RemoveBoxesRequest, RemoveBoxesResponse,
+} from './boxes/boxTypes'
+import './boxes/boxes.css'
 
-const PAGE_SIZE = 100
-const boxClass = (status: string) => (status === 'Occupied' ? 'is-occupied' : status === 'Maintenance' ? 'is-warn' : 'is-empty')
+const Rack3DView = lazy(() => import('./boxes/twin3d/Rack3DView'))
+
+const DRAFT_KEY = 'crabshare.boxes.sessionState'
 
 function AddBoxDialog({ onClose }: { onClose: () => void }) {
   const [slotCode, setSlotCode] = useState('')
@@ -20,191 +30,442 @@ function AddBoxDialog({ onClose }: { onClose: () => void }) {
   const [rackNo, setRackNo] = useState<number | null>(null)
   const [tierNo, setTierNo] = useState<number | null>(null)
   const [columnNo, setColumnNo] = useState<number | null>(null)
-  const create = useSend<FarmBox, CreateBoxRequest>('post', '/api/boxes', { success: (b) => `Đã thêm hộp ${b.slotCode}.`, onSuccess: onClose, quietError: true })
+  const create = useSend<FarmBox, CreateBoxRequest>('post', '/api/boxes', {
+    success: (b) => `Đã thêm hộp ${b.slotCode}.`,
+    onSuccess: onClose,
+    quietError: true,
+  })
   const codeOk = /^[A-Za-z0-9 _-]+$/.test(slotCode.trim())
   return (
     <OpConfirm
-      title="Thêm một hộp"
+      title="Thêm một hộp lẻ"
       confirmLabel="Thêm"
       pending={create.isPending}
       error={create.error}
       disabled={!codeOk}
       onClose={onClose}
-      onConfirm={() => create.mutate({ slotCode: slotCode.trim(), rowCode: rowCode.trim() || null, rackNo, tierNo, columnNo })}
+      onConfirm={() => create.mutate({
+        slotCode: slotCode.trim(),
+        rowCode: rowCode.trim() || null,
+        rackNo,
+        tierNo,
+        columnNo,
+      })}
     >
       <Field label="Số hộp" required error={slotCode && !codeOk ? 'Chỉ dùng chữ, số, gạch ngang.' : undefined}>
         <Input value={slotCode} maxLength={30} onChange={(e) => setSlotCode(e.target.value)} placeholder="1741" autoFocus />
       </Field>
-      <OpMore label="Vị trí trên dàn">
+      <OpMore label="Vị trí trên kệ (tuỳ chọn)">
         <div className="op-form__row">
-          <Field label="Dàn"><NumberInput value={rackNo} max={32767} onChange={setRackNo} /></Field>
+          <Field label="Dãy"><Input value={rowCode} maxLength={10} onChange={(e) => setRowCode(e.target.value)} placeholder="A" /></Field>
+          <Field label="Kệ"><NumberInput value={rackNo} max={32767} onChange={setRackNo} /></Field>
           <Field label="Tầng"><NumberInput value={tierNo} max={32767} onChange={setTierNo} /></Field>
           <Field label="Cột"><NumberInput value={columnNo} max={32767} onChange={setColumnNo} /></Field>
-          <Field label="Dãy"><Input value={rowCode} maxLength={10} onChange={(e) => setRowCode(e.target.value)} /></Field>
         </div>
       </OpMore>
-    </OpConfirm>
-  )
-}
-
-function RangeDialog({ onClose }: { onClose: () => void }) {
-  const [from, setFrom] = useState<number | null>(null)
-  const [to, setTo] = useState<number | null>(null)
-  const [rackNo, setRackNo] = useState<number | null>(null)
-  const [columnsPerTier, setColumnsPerTier] = useState<number | null>(10)
-  const [rowCode, setRowCode] = useState('')
-  const [width, setWidth] = useState<number | null>(4)
-  const create = useSend<{ created: number; from: string; to: string }, BoxRangeRequest>('post', '/api/boxes/range', {
-    success: (r) => `Đã tạo ${r.created} hộp, từ ${r.from} tới ${r.to}.`, onSuccess: onClose, quietError: true,
-  })
-  const valid = !!from && !!to && to >= from && !!width && width <= 30
-  const pad = (n: number) => String(n).padStart(width ?? 4, '0')
-  return (
-    <OpConfirm
-      title="Đánh số nhiều hộp"
-      sub={valid ? `Từ ${pad(from ?? 0)} tới ${pad(to ?? 0)}${rackNo ? ` · dàn R${String(rackNo).padStart(2, '0')}` : ''}` : undefined}
-      confirmLabel={valid ? `Tạo ${num((to ?? 0) - (from ?? 0) + 1)} hộp` : 'Tạo hộp'}
-      pending={create.isPending}
-      error={create.error}
-      disabled={!valid}
-      onClose={onClose}
-      onConfirm={() => create.mutate({
-        from: from ?? 0, to: to ?? 0, width: width ?? 4,
-        ...(rackNo ? { rackNo, ...(columnsPerTier ? { columnsPerTier } : {}) } : {}),
-        ...(rowCode.trim() ? { rowCode: rowCode.trim() } : {}),
-      })}
-    >
-      <div className="op-form__row">
-        <Field label="Từ số" required><NumberInput value={from} onChange={setFrom} /></Field>
-        <Field label="Đến số" required error={from && to && to < from ? 'Phải từ số đầu trở lên.' : undefined}><NumberInput value={to} onChange={setTo} /></Field>
-        <Field label="Dàn (tuỳ chọn)" hint="Ví dụ: 1 → dàn R01"><NumberInput value={rackNo} max={32767} onChange={setRackNo} /></Field>
-      </div>
-      <OpMore label="Tuỳ chọn thêm">
-        <div className="op-form__row">
-          <Field label="Số chữ số" hint="Thêm số 0 ở đầu cho đủ"><NumberInput value={width} max={30} onChange={setWidth} /></Field>
-          <Field label="Số hộp mỗi tầng" hint="Tự chia tầng/cột khi có số dàn"><NumberInput value={columnsPerTier} max={100} onChange={setColumnsPerTier} disabled={!rackNo} /></Field>
-          <Field label="Dãy"><Input value={rowCode} maxLength={10} onChange={(e) => setRowCode(e.target.value)} /></Field>
-        </div>
-      </OpMore>
-    </OpConfirm>
-  )
-}
-
-function BoxDialog({ box, onClose }: { box: FarmBox; onClose: () => void }) {
-  const next = box.status === 'Available' ? 'Maintenance' : 'Available'
-  const update = useSend<FarmBox, UpdateBoxRequest>('patch', `/api/boxes/${encodeURIComponent(box.slotCode)}`, {
-    success: next === 'Maintenance' ? `Hộp ${box.slotCode} chuyển sang bảo trì.` : `Hộp ${box.slotCode} dùng lại được.`, onSuccess: onClose, quietError: true,
-  })
-  const facts = (
-    <>
-      <OpKv items={[
-        { label: 'Trạng thái', value: <StatusBadge kind="box" value={box.status} /> },
-        { label: 'Vị trí', value: [boxPlace(box), box.rowCode ? `dãy ${box.rowCode}` : ''].filter(Boolean).join(' · ') },
-        { label: 'Lô đang dùng', value: box.batchCode ? <a className="op-link" href={`/operator/batches/${encodeURIComponent(box.batchCode)}/luu-nuoi`}>{box.batchCode}</a> : null },
-        { label: 'Ảnh gần nhất', value: box.latestEvidence ? <>{formatDateTime(box.latestEvidence.receivedAt)} · {label('evidence', box.latestEvidence.reviewStatus)}</> : null },
-      ]} />
-      {box.latestEvidence && (
-        <div className="op-thumbs" style={{ marginTop: 12 }}>
-          <figure style={{ margin: 0 }}>
-            <AuthImage path={`/api/operators/me/evidence/${box.latestEvidence.id}/image`} alt={`Ảnh hộp ${box.slotCode}`} />
-          </figure>
-        </div>
-      )}
-    </>
-  )
-  // Hộp đang thuộc một Lô thì API không cho đổi trạng thái.
-  if (box.status === 'Occupied' || box.batchCode) return <OpModal title={`Hộp ${box.slotCode}`} onClose={onClose}>{facts}</OpModal>
-  return (
-    <OpConfirm
-      title={`Hộp ${box.slotCode}`}
-      confirmLabel={next === 'Maintenance' ? 'Chuyển sang bảo trì' : 'Dùng lại hộp'}
-      variant={next === 'Maintenance' ? 'ink' : 'primary'}
-      pending={update.isPending}
-      error={update.error}
-      onClose={onClose}
-      onConfirm={() => update.mutate({ status: next })}
-    >
-      {facts}
     </OpConfirm>
   )
 }
 
 export default function OperatorBoxes() {
-  const [status, setStatus] = useState('')
+  const queryClient = useQueryClient()
+  const [params, setParams] = useSearchParams()
+  const [viewMode, setViewMode] = useState<'2d' | '3d'>('2d')
+  const [phaseFilter, setPhaseFilter] = useState('')
   const [batchCode, setBatchCode] = useState('')
   const [search, setSearch] = useState('')
-  const [page, setPage] = useState(1)
-  const [dialog, setDialog] = useState<'add' | 'range' | null>(null)
-  const [selected, setSelected] = useState<FarmBox | null>(null)
-  const boxes = useGet<FarmBoxPage>('/api/boxes', { status, batchCode, search: search.trim(), page, pageSize: PAGE_SIZE })
-  // Trang đang xem hết hộp (hộp cuối vừa đổi trạng thái nên rời bộ lọc): lùi về trang cuối còn hộp thay vì báo danh sách trống.
-  const shown = boxes.data
+
+  const [selectedSlotId, setSelectedSlotId] = useState<number | null>(null)
+  const [highlightedSlotId, setHighlightedSlotId] = useState<number | null>(null)
+  const [focusToken, setFocusToken] = useState(0)
+
+  const [showWizard, setShowWizard] = useState(() => params.get('wizard') === '1')
+  const [showAddSingle, setShowAddSingle] = useState(false)
+
+  const [undoStack, setUndoStack] = useState<BulkUndoEntry[]>([])
+  const [redoStack, setRedoStack] = useState<BulkUndoEntry[]>([])
+  const [mutating, setMutating] = useState(false)
+  const [actionErr, setActionErr] = useState<string | null>(null)
+  const [draftDirty, setDraftDirty] = useState(false)
+  const [restoredDraftBanner, setRestoredDraftBanner] = useState(false)
+
   useEffect(() => {
-    if (shown && page > 1 && shown.items.length === 0) setPage(Math.max(1, Math.ceil(shown.total / PAGE_SIZE)))
-  }, [shown, page])
-  const total = useGet<FarmBoxPage>('/api/boxes', { pageSize: 1 })
-  const available = useGet<FarmBoxPage>('/api/boxes', { status: 'Available', pageSize: 1 })
-  const occupied = useGet<FarmBoxPage>('/api/boxes', { status: 'Occupied', pageSize: 1 })
-  const maintenance = useGet<FarmBoxPage>('/api/boxes', { status: 'Maintenance', pageSize: 1 })
-  const batches = useGet<PagedResultOfBatchResponse>('/api/operators/me/batches', { pageSize: 100 })
-  const filtered = !!status || !!batchCode || !!search.trim()
-  const reset = <T,>(setter: (value: T) => void) => (value: T) => { setter(value); setPage(1) }
+    if (params.get('wizard') === '1') {
+      setShowWizard(true)
+      const next = new URLSearchParams(params)
+      next.delete('wizard')
+      setParams(next, { replace: true })
+    }
+  }, [params, setParams])
+
+  // Bảo vệ khi đang thao tác đánh số dở mà tải lại trang.
+  useEffect(() => {
+    if (sessionStorage.getItem(DRAFT_KEY)) {
+      setRestoredDraftBanner(true)
+    }
+  }, [])
+
+  useEffect(() => {
+    if (!draftDirty) {
+      sessionStorage.removeItem(DRAFT_KEY)
+      return
+    }
+    sessionStorage.setItem(DRAFT_KEY, 'dirty')
+    const onBeforeUnload = (e: BeforeUnloadEvent) => {
+      e.preventDefault()
+      e.returnValue = ''
+    }
+    window.addEventListener('beforeunload', onBeforeUnload)
+    return () => window.removeEventListener('beforeunload', onBeforeUnload)
+  }, [draftDirty])
+
+  const layoutQuery = useGet<BoxLayoutResponse>(
+    '/api/boxes/layout',
+    batchCode ? { batchCode } : undefined,
+  )
+  const batchesQuery = useGet<PagedResultOfBatchResponse>('/api/operators/me/batches', { pageSize: 100 })
+
+  const allBatches = batchesQuery.data?.items ?? []
+  const activeHoldingBatches = useMemo(
+    () => allBatches.filter((b) => b.hasHolding && !isEnded(b.status)),
+    [allBatches],
+  )
+  const layout = layoutQuery.data
+  const items = layout?.items ?? []
+  const stats = layout?.stats
+
+  const selectedBox = useMemo(
+    () => (selectedSlotId ? items.find((b) => b.slotId === selectedSlotId) ?? null : null),
+    [items, selectedSlotId],
+  )
+
+  // Tìm số hộp -> tự nhảy tới đúng Dãy/Kệ/3D và làm nổi bật ô.
+  const handleSearchChange = (value: string) => {
+    setSearch(value)
+    const term = value.trim().toLowerCase()
+    if (!term) {
+      setHighlightedSlotId(null)
+      return
+    }
+    const exact = items.find((b) => (b.slotCode ?? '').toLowerCase() === term)
+    const partial = exact ?? items.find((b) => (b.slotCode ?? '').toLowerCase().includes(term))
+    if (partial) {
+      setHighlightedSlotId(partial.slotId)
+      setSelectedSlotId(partial.slotId)
+      setFocusToken((t) => t + 1)
+    } else {
+      setHighlightedSlotId(null)
+    }
+  }
+
+  const refreshLayout = useCallback(async () => {
+    await queryClient.invalidateQueries({ queryKey: ['/api/boxes/layout'] })
+    await queryClient.invalidateQueries({ queryKey: ['/api/boxes'] })
+  }, [queryClient])
+
+  const executeBulk = useCallback(async (
+    label: string,
+    updates: BulkBoxItemPatch[],
+    confirmOccupiedRename = false,
+    pushHistory = true,
+  ): Promise<boolean> => {
+    if (!layout || updates.length === 0) return false
+    setMutating(true)
+    setActionErr(null)
+    try {
+      const before: BulkBoxItemPatch[] = updates.map((u) => {
+        const cur = layout.items.find((s) => s.slotId === u.slotId)
+        return {
+          slotId: u.slotId,
+          updateSlotCode: u.updateSlotCode,
+          slotCode: cur?.slotCode ?? null,
+          status: u.status ? (cur?.status === 'Maintenance' ? 'Maintenance' : 'Available') : undefined,
+        }
+      })
+      const body: BulkUpdateBoxesRequest = {
+        expectedLayoutVersion: layout.layoutVersion,
+        confirmOccupiedRename,
+        updates,
+      }
+      await http.patch<BulkUpdateBoxesResponse>('/api/boxes/bulk', body)
+      await refreshLayout()
+      if (pushHistory) {
+        setUndoStack((prev) => [...prev.slice(-29), { label, before, after: updates }])
+        setRedoStack([])
+      }
+      toast(label)
+      return true
+    } catch (err) {
+      setActionErr(errorMessage(err))
+      return false
+    } finally {
+      setMutating(false)
+    }
+  }, [layout, refreshLayout])
+
+  const handleRemoveSlots = useCallback(async (slotIds: number[]): Promise<boolean> => {
+    if (!layout || slotIds.length === 0) return false
+    const hasBusy = slotIds.some((id) => layout.items.find((s) => s.slotId === id)?.status === 'Occupied')
+    if (hasBusy) {
+      const busyNames = slotIds
+        .map((id) => layout.items.find((s) => s.slotId === id))
+        .filter((s): s is BoxLayoutItem => !!s && s.status === 'Occupied')
+        .slice(0, 6)
+        .map((s) => s.slotCode ?? `T${s.tierNo}-C${s.columnNo}`)
+        .join(', ')
+      setActionErr(`Không thể xoá ô đang có cua: ${busyNames}.`)
+      return false
+    }
+    if (!window.confirm(`Xoá ${slotIds.length} ô kệ trống đã chọn?`)) return false
+    setMutating(true)
+    setActionErr(null)
+    try {
+      const body: RemoveBoxesRequest = {
+        slotIds,
+        expectedLayoutVersion: layout.layoutVersion,
+      }
+      const res = (await http.post<RemoveBoxesResponse>('/api/boxes/remove', body)).data
+      if (selectedSlotId && slotIds.includes(selectedSlotId)) setSelectedSlotId(null)
+      await refreshLayout()
+      setUndoStack([])
+      setRedoStack([])
+      toast(`Đã xoá ${res.removed} ô kệ.`)
+      return true
+    } catch (err) {
+      setActionErr(errorMessage(err))
+      return false
+    } finally {
+      setMutating(false)
+    }
+  }, [layout, refreshLayout, selectedSlotId])
+
+  const handleUndo = useCallback(async () => {
+    const entry = undoStack[undoStack.length - 1]
+    if (!entry || mutating) return
+    const ok = await executeBulk(`Hoàn tác: ${entry.label}`, entry.before, true, false)
+    if (ok) {
+      setUndoStack((prev) => prev.slice(0, -1))
+      setRedoStack((prev) => [...prev, entry])
+    }
+  }, [undoStack, mutating, executeBulk])
+
+  const handleRedo = useCallback(async () => {
+    const entry = redoStack[redoStack.length - 1]
+    if (!entry || mutating) return
+    const ok = await executeBulk(`Làm lại: ${entry.label}`, entry.after, true, false)
+    if (ok) {
+      setRedoStack((prev) => prev.slice(0, -1))
+      setUndoStack((prev) => [...prev, entry])
+    }
+  }, [redoStack, mutating, executeBulk])
+
+  useEffect(() => {
+    const onKeyDown = (e: KeyboardEvent) => {
+      const tag = (e.target as HTMLElement | null)?.tagName
+      if (tag === 'INPUT' || tag === 'TEXTAREA' || tag === 'SELECT') return
+      if (!(e.ctrlKey || e.metaKey)) return
+      if (e.key.toLowerCase() === 'z' && !e.shiftKey) {
+        e.preventDefault()
+        void handleUndo()
+      } else if ((e.key.toLowerCase() === 'z' && e.shiftKey) || e.key.toLowerCase() === 'y') {
+        e.preventDefault()
+        void handleRedo()
+      }
+    }
+    window.addEventListener('keydown', onKeyDown)
+    return () => window.removeEventListener('keydown', onKeyDown)
+  }, [handleUndo, handleRedo])
+
+  // Thả cua liên tục: tự chọn ô trống đã gán số tiếp theo trên cùng kệ/dãy.
+  const handleStockedAdvance = useCallback((currentSlotId: number) => {
+    const idx = items.findIndex((s) => s.slotId === currentSlotId)
+    if (idx < 0) return
+    const isEmptyReady = (s: BoxLayoutItem) =>
+      s.slotId !== currentSlotId && s.status === 'Available' && s.slotCode !== null && !s.batchCode
+    const next = items.slice(idx + 1).find(isEmptyReady) ?? items.slice(0, idx).find(isEmptyReady)
+    if (next) {
+      setSelectedSlotId(next.slotId)
+      setFocusToken((t) => t + 1)
+    }
+  }, [items])
+
+  const switchView = (mode: '2d' | '3d') => {
+    setViewMode(mode)
+    if (selectedSlotId) setFocusToken((t) => t + 1)
+  }
 
   return (
     <>
       <OpHeading
         eyebrow="Vận hành"
-        title="Hộp nuôi"
+        title="Hộp nuôi & Sơ đồ kệ"
         action={
-          <>
-            <OpBtn variant="ghost" onClick={() => setDialog('add')}><Plus size={16} /> Thêm một hộp</OpBtn>
-            <OpBtn onClick={() => setDialog('range')}><ListPlus size={16} /> Đánh số nhiều hộp</OpBtn>
-          </>
+          <div className="op-inline" style={{ flexWrap: 'wrap', gap: 8 }}>
+            <div className="op-view-switch" role="group" aria-label="Chế độ xem sơ đồ">
+              <button type="button" className={viewMode === '2d' ? 'is-on' : ''} onClick={() => switchView('2d')}>
+                <Grid3x3 size={15} /> 2D
+              </button>
+              <button type="button" className={viewMode === '3d' ? 'is-on' : ''} onClick={() => switchView('3d')}>
+                <Box size={15} /> 3D
+              </button>
+            </div>
+            <OpBtn type="button" variant="ghost" sm disabled={undoStack.length === 0 || mutating} onClick={() => void handleUndo()} title="Hoàn tác (Ctrl+Z)">
+              <Undo2 size={15} /> Hoàn tác
+            </OpBtn>
+            <OpBtn type="button" variant="ghost" sm disabled={redoStack.length === 0 || mutating} onClick={() => void handleRedo()} title="Làm lại (Ctrl+Shift+Z)">
+              <Redo2 size={15} />
+            </OpBtn>
+            <OpBtn type="button" variant="ghost" sm onClick={() => setShowAddSingle(true)}>
+              <Plus size={15} /> Thêm hộp lẻ
+            </OpBtn>
+            <OpBtn type="button" onClick={() => setShowWizard(true)}>
+              <Layers size={16} /> Dựng kệ
+            </OpBtn>
+          </div>
         }
       />
 
       <OpFacts items={[
-        { label: 'Tổng số hộp', value: num(total.data?.total) },
-        { label: 'Đang có cua', value: num(occupied.data?.total), tone: 'ok' },
-        { label: 'Trống', value: num(available.data?.total) },
-        { label: 'Bảo trì', value: num(maintenance.data?.total), tone: maintenance.data?.total ? 'warn' : undefined },
+        { label: 'Tổng số hộp', value: num(stats?.total) },
+        { label: 'Đang có cua', value: num(stats?.occupied), tone: 'ok' },
+        {
+          label: 'Trống',
+          value: stats ? (stats.unnumbered > 0 ? `${num(stats.available)} (${stats.unnumbered} chưa số)` : num(stats.available)) : '—',
+        },
+        { label: 'Bảo trì', value: num(stats?.maintenance), tone: stats?.maintenance ? 'warn' : undefined },
       ]} />
 
+      {stats && stats.numbered > 0 && stats.available > 0 && activeHoldingBatches.length === 0 && (
+        <OpNote tone="ok">
+          Trại đã sẵn sàng <b>{num(stats.available)} hộp trống</b> có số hộp.{' '}
+          <a className="op-link" href="/operator/batches/new">Tạo Lô P ngay →</a>
+        </OpNote>
+      )}
+
+      {restoredDraftBanner && (
+        <OpNote tone="info">
+          Phiên làm việc trước có thao tác đánh số chưa hoàn tất.{' '}
+          <button
+            type="button"
+            className="op-link"
+            onClick={() => { sessionStorage.removeItem(DRAFT_KEY); setRestoredDraftBanner(false) }}
+          >
+            Đã hiểu, ẩn nhắc nhở
+          </button>
+        </OpNote>
+      )}
+
+      {actionErr && (
+        <OpNote tone="danger">
+          {actionErr}{' '}
+          <button
+            type="button"
+            className="op-link"
+            onClick={() => { setActionErr(null); void layoutQuery.refetch() }}
+          >
+            Tải lại sơ đồ
+          </button>
+        </OpNote>
+      )}
+
       <div className="op-toolbar">
-        <Select value={status} onChange={(e) => reset(setStatus)(e.target.value)} aria-label="Lọc theo trạng thái hộp">
+        <Select value={phaseFilter} onChange={(e) => setPhaseFilter(e.target.value)} aria-label="Lọc theo trạng thái hộp">
           <option value="">Mọi trạng thái</option>
-          {options('box').map((o) => <option key={o.value} value={o.value}>{o.label}</option>)}
+          {PHASE_LEGEND.map((p) => (
+            <option key={p} value={p}>{PHASE_STYLES[p].label}</option>
+          ))}
         </Select>
-        <Select value={batchCode} onChange={(e) => reset(setBatchCode)(e.target.value)} aria-label="Lọc theo Lô đang dùng">
+        <Select value={batchCode} onChange={(e) => setBatchCode(e.target.value)} aria-label="Lọc theo Lô đang dùng">
           <option value="">Mọi Lô</option>
-          {(batches.data?.items ?? []).filter((b) => b.hasHolding && !isEnded(b.status)).map((b) => <option key={b.batchCode} value={b.batchCode}>{b.batchCode}</option>)}
+          {activeHoldingBatches.map((b) => (
+            <option key={b.batchCode} value={b.batchCode}>{b.batchCode}</option>
+          ))}
         </Select>
-        <Input className="op-toolbar__grow" type="search" value={search} onChange={(e) => reset(setSearch)(e.target.value)} placeholder="Tìm số hộp" aria-label="Tìm hộp" />
+        <Input
+          className="op-toolbar__grow"
+          type="search"
+          value={search}
+          onChange={(e) => handleSearchChange(e.target.value)}
+          placeholder="Tìm số hộp (VD: 15 hoặc 0241)"
+          aria-label="Tìm hộp"
+        />
       </div>
 
-      <QueryView query={boxes}>
+      <QueryView query={layoutQuery}>
         {(data) => data.items.length === 0 ? (
-          <OpEmpty title={filtered ? 'Không có hộp nào khớp bộ lọc' : 'Trại chưa có hộp nào'}>
-            {!filtered && <OpBtn variant="ghost" sm onClick={() => setDialog('range')}><ListPlus size={15} /> Đánh số nhiều hộp</OpBtn>}
+          <OpEmpty title="Trại chưa dựng kệ hộp nuôi nào">
+            <p className="rd-muted">Hãy chạy trình dựng kệ để tạo toàn bộ Dãy · Kệ · Tầng · Cột theo đúng trại thật chỉ trong vài giây.</p>
+            <OpBtn onClick={() => setShowWizard(true)}><Layers size={16} /> Mở trình dựng kệ</OpBtn>
           </OpEmpty>
         ) : (
-          <OpPanel>
-            <div className="op-boxes">
-              {data.items.map((box) => (
-                <button key={box.slotCode} type="button" className={boxClass(box.status)} title={[label('box', box.status), boxPlace(box), box.batchCode ?? ''].filter(Boolean).join(' · ')} onClick={() => setSelected(box)}>
-                  {box.slotCode}
-                  <small>{box.status === 'Maintenance' ? 'Bảo trì' : box.batchCode ?? 'Trống'}</small>
-                </button>
-              ))}
+          <div className={`op-rack-workspace ${selectedBox ? 'has-panel' : ''}`}>
+            <div className="op-rack-main">
+              <OpPanel>
+                {viewMode === '2d' ? (
+                  <Rack2DView
+                    items={data.items}
+                    allFarmSlots={data.items}
+                    filterPhase={phaseFilter}
+                    searchTerm={search}
+                    selectedSlotId={selectedSlotId}
+                    highlightedSlotId={highlightedSlotId}
+                    focusToken={focusToken}
+                    isPending={mutating}
+                    onSelectSlot={setSelectedSlotId}
+                    onApplyBulk={executeBulk}
+                    onRemoveSlots={handleRemoveSlots}
+                    onDraftDirtyChange={setDraftDirty}
+                  />
+                ) : (
+                  <Suspense fallback={<p className="rd-muted" style={{ padding: 24 }}>Đang tải mô hình 3D…</p>}>
+                    <Rack3DView
+                      items={data.items}
+                      selectedSlotId={selectedSlotId}
+                      highlightedSlotId={highlightedSlotId}
+                      focusToken={focusToken}
+                      onSelectSlot={setSelectedSlotId}
+                    />
+                  </Suspense>
+                )}
+              </OpPanel>
             </div>
-            <Pager page={data.page} pageSize={PAGE_SIZE} total={data.total} unit="hộp" onChange={setPage} />
-          </OpPanel>
+
+            {selectedBox && (
+              <>
+                <div className="op-rack-sheet-scrim" onClick={() => setSelectedSlotId(null)} aria-hidden="true" />
+                <div className="op-rack-aside">
+                  <BoxDetailPanel
+                    box={selectedBox}
+                    allFarmSlots={data.items}
+                    batches={allBatches}
+                    selectedBatchCode={batchCode}
+                    isMutatingBoxes={mutating}
+                    onApplyBulk={executeBulk}
+                    onStockedAdvance={handleStockedAdvance}
+                    onClose={() => setSelectedSlotId(null)}
+                  />
+                </div>
+              </>
+            )}
+          </div>
         )}
       </QueryView>
 
-      {dialog === 'add' && <AddBoxDialog onClose={() => setDialog(null)} />}
-      {dialog === 'range' && <RangeDialog onClose={() => setDialog(null)} />}
-      {selected && <BoxDialog box={selected} onClose={() => setSelected(null)} />}
+      {showWizard && (
+        <RackWizardModal
+          existingSlots={items}
+          approvedCapacity={layout?.approvedSlotCapacity ?? 1_000_000}
+          layoutVersion={layout?.layoutVersion ?? ''}
+          onCreated={() => {
+            setUndoStack([])
+            setRedoStack([])
+            setSelectedSlotId(null)
+            void refreshLayout()
+          }}
+          onClose={() => setShowWizard(false)}
+        />
+      )}
+      {showAddSingle && <AddBoxDialog onClose={() => { setShowAddSingle(false); void refreshLayout() }} />}
     </>
   )
 }

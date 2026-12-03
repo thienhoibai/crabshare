@@ -135,8 +135,27 @@ export default function BatchTermsForm({ batch, part, onPart, onSaved }: {
               <Field
                 label="Số con"
                 required
-                hint={f.hasHolding && freeBoxes !== null ? `Trại còn ${freeBoxes} hộp trống` : undefined}
-                error={overBoxes ? `Tối đa ${freeBoxes} hộp trống khi có lưu nuôi.` : undefined}
+                hint={
+                  f.hasHolding && freeBoxes !== null ? (
+                    <>
+                      Trại còn {freeBoxes} hộp trống
+                      {freeBoxes === 0 && (
+                        <>
+                          {' · '}
+                          <a className="op-link" href="/operator/boxes?wizard=1">Dựng kệ / thêm hộp nuôi →</a>
+                        </>
+                      )}
+                    </>
+                  ) : undefined
+                }
+                error={
+                  overBoxes ? (
+                    <>
+                      Tối đa {freeBoxes} hộp trống khi có lưu nuôi.{' '}
+                      <a className="op-link" href="/operator/boxes?wizard=1">Dựng thêm kệ / hộp nuôi →</a>
+                    </>
+                  ) : undefined
+                }
               >
                 <NumberInput unit="con" max={100000} value={f.plannedQuantity} onChange={(v) => set('plannedQuantity', v)} />
               </Field>

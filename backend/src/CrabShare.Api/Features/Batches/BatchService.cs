@@ -615,10 +615,11 @@ public sealed class BatchService(AppDbContext db, ICurrentUser me, TimeProvider 
         return new(items, page.Page, page.PageSize, page.Total);
     }
 
-    /// <summary>BR-026: Lô có lưu nuôi thì sản lượng kế hoạch không vượt số hộp trống của trại.</summary>
+    /// <summary>BR-026: Lô có lưu nuôi thì sản lượng kế hoạch không vượt số hộp trống đã đánh số của trại.</summary>
     private async Task EnsureFreeBoxesAsync(long operatorId, long? currentBatchId, int plannedQuantity, CancellationToken ct)
     {
         var freeBoxes = await db.PhysicalSlots.CountAsync(s => s.OperatorId == operatorId && s.Status == "Available" &&
+            !s.SlotCode.StartsWith("~") &&
             !db.SlotAllocations.Any(a => a.SlotId == s.SlotId && a.ReleasedAt == null && (currentBatchId == null || a.BatchId != currentBatchId)), ct);
         if (plannedQuantity > freeBoxes)
             throw new BusinessRuleException("batch.exceeds_free_boxes",
