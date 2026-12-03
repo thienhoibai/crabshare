@@ -143,6 +143,15 @@ public sealed class RemoveBoxesRequest
     [MaxLength(64)] public string? ExpectedLayoutVersion { get; set; }
 }
 
+public sealed class AssignBoxPositionRequest
+{
+    [Required, MaxLength(10), RegularExpression(@"^[A-Za-z0-9_-]+$")] public string RowCode { get; set; } = "A";
+    [Range(1, short.MaxValue)] public short RackNo { get; set; }
+    [Range(1, 100)] public short TierNo { get; set; }
+    [Range(1, 100)] public short ColumnNo { get; set; }
+    [MaxLength(64)] public string? ExpectedLayoutVersion { get; set; }
+}
+
 public sealed record BoxEvidenceResponse(long Id, DateTimeOffset ReceivedAt, string ReviewStatus);
 public sealed record BoxResponse(string SlotCode, string Status, string? RowCode, short? RackNo, short? TierNo, short? ColumnNo,
     string? BatchCode = null, BoxEvidenceResponse? LatestEvidence = null);

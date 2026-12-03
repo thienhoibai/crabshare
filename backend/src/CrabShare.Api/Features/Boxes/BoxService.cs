@@ -725,6 +725,48 @@ public sealed partial class BoxService(AppDbContext db, ICurrentUser me, TimePro
             return new WizardBoxesResponse(toAdd.Count, updatedSlots.Count, ComputeLayoutVersion(updatedSlots));
         }, ct);
 
+    public Task<BulkUpdateBoxesResponse> AssignPositionAsync(long slotId, AssignBoxPositionRequest request, CancellationToken ct)
+        => WriteAsync(async farm =>
+        {
+            var allSlots = await db.PhysicalSlots.Where(s => s.OperatorId == farm.OperatorId).ToListAsync(ct);
+            CheckConcurrency(request.ExpectedLayoutVersion, allSlots);
+
+            var target = allSlots.SingleOrDefault(s => s.SlotId == slotId)
+                ?? throw new NotFoundException("box.not_found", $"Không tìm thấy hộp #{slotId} trong trại.");
+
+            var rowCode = request.RowCode.Trim();
+            var taken = allSlots.FirstOrDefault(s =>
+                s.SlotId != slotId &&
+                string.Equals(s.RowCode, rowCode, StringComparison.OrdinalIgnoreCase) &&
+                s.RackNo == request.RackNo &&
+                s.TierNo == request.TierNo &&
+                s.ColumnNo == request.ColumnNo);
+            if (taken is not null)
+                throw new ConflictException("box.coordinate_taken", $"Vị trí Kệ {request.RackNo} · Tầng {request.TierNo} · Cột {request.ColumnNo} đã có hộp {PublicSlotCode(taken.SlotCode) ?? "trống"}.");
+
+            var inheritedName = allSlots
+                .FirstOrDefault(s => string.Equals(s.RowCode, rowCode, StringComparison.OrdinalIgnoreCase) && s.RackNo == request.RackNo && !string.IsNullOrWhiteSpace(s.RackName))
+                ?.RackName;
+
+            var now = clock.GetUtcNow();
+            await db.PhysicalSlots
+                .Where(s => s.OperatorId == farm.OperatorId && s.SlotId == slotId)
+                .ExecuteUpdateAsync(u => u
+                    .SetProperty(s => s.RowCode, rowCode)
+                    .SetProperty(s => s.RackNo, request.RackNo)
+                    .SetProperty(s => s.RackName, inheritedName)
+                    .SetProperty(s => s.TierNo, request.TierNo)
+                    .SetProperty(s => s.ColumnNo, request.ColumnNo)
+                    .SetProperty(s => s.UpdatedAt, now), ct);
+
+            target.RowCode = rowCode;
+            target.RackNo = request.RackNo;
+            target.RackName = inheritedName;
+            target.TierNo = request.TierNo;
+            target.ColumnNo = request.ColumnNo;
+            return new BulkUpdateBoxesResponse(1, ComputeLayoutVersion(allSlots));
+        }, ct);
+
     public Task<BulkUpdateBoxesResponse> BulkUpdateAsync(BulkUpdateBoxesRequest request, CancellationToken ct)
         => WriteAsync(async farm =>
         {

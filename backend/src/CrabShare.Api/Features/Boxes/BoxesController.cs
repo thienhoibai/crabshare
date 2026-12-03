@@ -53,6 +53,11 @@ public sealed class BoxesController(BoxService boxes) : ControllerBase
     public async Task<ActionResult<WizardBoxesResponse>> ResizeRack(ResizeRackRequest request, CancellationToken ct)
         => Ok(await boxes.ResizeRackAsync(request, ct));
 
+    [EndpointSummary("Gán vị trí kệ (dãy/kệ/tầng/cột) cho một hộp nuôi")]
+    [HttpPatch("{slotId:long}/position")]
+    public async Task<ActionResult<BulkUpdateBoxesResponse>> AssignPosition(long slotId, AssignBoxPositionRequest request, CancellationToken ct)
+        => Ok(await boxes.AssignPositionAsync(slotId, request, ct));
+
     [EndpointSummary("Cập nhật hộp nuôi theo mã")]
     [HttpPatch("{slotCode}")]
     public async Task<IActionResult> Update(string slotCode, UpdateBoxRequest request, CancellationToken ct)
