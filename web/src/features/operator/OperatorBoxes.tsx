@@ -12,11 +12,11 @@ import { useQueryClient } from '@tanstack/react-query'
 import { isEnded, num, type FarmBox } from './opA'
 import BoxDetailPanel from './boxes/BoxDetailPanel'
 import Rack2DView from './boxes/Rack2DView'
-import RackWizardModal from './boxes/RackWizardModal'
+import RackWizardModal, { type EditRackTarget } from './boxes/RackWizardModal'
 import { PHASE_LEGEND, PHASE_STYLES } from './boxes/boxPalette'
 import type {
   BoxLayoutItem, BoxLayoutResponse, BulkBoxItemPatch, BulkUndoEntry, BulkUpdateBoxesRequest, BulkUpdateBoxesResponse,
-  RemoveBoxesRequest, RemoveBoxesResponse,
+  RemoveBoxesRequest, RemoveBoxesResponse, RenameRackRequest,
 } from './boxes/boxTypes'
 import './boxes/boxes.css'
 
@@ -80,6 +80,7 @@ export default function OperatorBoxes() {
   const [focusToken, setFocusToken] = useState(0)
 
   const [showWizard, setShowWizard] = useState(() => params.get('wizard') === '1')
+  const [editRack, setEditRack] = useState<EditRackTarget | null>(null)
   const [showAddSingle, setShowAddSingle] = useState(false)
 
   const [undoStack, setUndoStack] = useState<BulkUndoEntry[]>([])
@@ -239,6 +240,57 @@ export default function OperatorBoxes() {
     }
   }, [layout, refreshLayout, selectedSlotId])
 
+  const handleRenameRack = useCallback(async (rowCode: string, rackNo: number, currentName: string) => {
+    if (!layout) return
+    const next = window.prompt('Nhập tên mới cho kệ:', currentName)
+    if (next === null) return
+    const trimmed = next.trim()
+    if (!trimmed || trimmed === currentName) return
+    setMutating(true)
+    setActionErr(null)
+    try {
+      const body: RenameRackRequest = {
+        rowCode,
+        rackNo,
+        rackName: trimmed,
+        expectedLayoutVersion: layout.layoutVersion,
+      }
+      await http.patch<BulkUpdateBoxesResponse>('/api/boxes/racks/rename', body)
+      await refreshLayout()
+      toast(`Đã đổi tên thành "${trimmed}".`)
+    } catch (err) {
+      setActionErr(errorMessage(err))
+    } finally {
+      setMutating(false)
+    }
+  }, [layout, refreshLayout])
+
+  const handleOpenResizeRack = useCallback((rack: EditRackTarget) => {
+    const busy = items.filter(
+      (s) => s.rowCode === rack.rowCode && s.rackNo === rack.rackNo && s.status === 'Occupied',
+    )
+    if (busy.length > 0) {
+      const names = busy.slice(0, 8).map((s) => s.slotCode ?? `T${s.tierNo}·C${s.columnNo}`).join(', ')
+      setActionErr(`Không thể sửa kích thước ${rack.rackName} vì đang có hộp nuôi cua: ${names}.`)
+      return
+    }
+    setActionErr(null)
+    setEditRack(rack)
+    setShowWizard(true)
+  }, [items])
+
+  const handleDeleteRack = useCallback(async (rowCode: string, rackNo: number, rackName: string, slotIds: number[]) => {
+    const busy = items.filter(
+      (s) => s.rowCode === rowCode && s.rackNo === rackNo && s.status === 'Occupied',
+    )
+    if (busy.length > 0) {
+      const names = busy.slice(0, 8).map((s) => s.slotCode ?? `T${s.tierNo}·C${s.columnNo}`).join(', ')
+      setActionErr(`Không thể xoá ${rackName} vì đang có hộp nuôi cua: ${names}.`)
+      return
+    }
+    await handleRemoveSlots(slotIds)
+  }, [items, handleRemoveSlots])
+
   const handleUndo = useCallback(async () => {
     const entry = undoStack[undoStack.length - 1]
     if (!entry || mutating) return
@@ -318,8 +370,8 @@ export default function OperatorBoxes() {
             <OpBtn type="button" variant="ghost" sm onClick={() => setShowAddSingle(true)}>
               <Plus size={15} /> Thêm hộp lẻ
             </OpBtn>
-            <OpBtn type="button" onClick={() => setShowWizard(true)}>
-              <Layers size={16} /> Dựng kệ
+            <OpBtn type="button" onClick={() => { setEditRack(null); setShowWizard(true) }}>
+              <Layers size={16} /> {items.length > 0 ? 'Thêm kệ' : 'Dựng kệ'}
             </OpBtn>
           </div>
         }
@@ -394,8 +446,8 @@ export default function OperatorBoxes() {
       <QueryView query={layoutQuery}>
         {(data) => data.items.length === 0 ? (
           <OpEmpty title="Trại chưa dựng kệ hộp nuôi nào">
-            <p className="rd-muted">Hãy chạy trình dựng kệ để tạo toàn bộ Dãy · Kệ · Tầng · Cột theo đúng trại thật chỉ trong vài giây.</p>
-            <OpBtn onClick={() => setShowWizard(true)}><Layers size={16} /> Mở trình dựng kệ</OpBtn>
+            <p className="rd-muted">Chỉ cần nhập chiều ngang và số tầng của kệ đầu tiên để tạo toàn bộ hộp nuôi và xem trước ngay.</p>
+            <OpBtn onClick={() => { setEditRack(null); setShowWizard(true) }}><Layers size={16} /> Mở trình dựng kệ</OpBtn>
           </OpEmpty>
         ) : (
           <div className={`op-rack-workspace ${selectedBox ? 'has-panel' : ''}`}>
@@ -414,6 +466,9 @@ export default function OperatorBoxes() {
                     onSelectSlot={setSelectedSlotId}
                     onApplyBulk={executeBulk}
                     onRemoveSlots={handleRemoveSlots}
+                    onRenameRack={(r, no, name) => void handleRenameRack(r, no, name)}
+                    onResizeRack={handleOpenResizeRack}
+                    onDeleteRack={(r, no, name, ids) => void handleDeleteRack(r, no, name, ids)}
                     onDraftDirtyChange={setDraftDirty}
                   />
                 ) : (
@@ -456,13 +511,16 @@ export default function OperatorBoxes() {
           existingSlots={items}
           approvedCapacity={layout?.approvedSlotCapacity ?? 1_000_000}
           layoutVersion={layout?.layoutVersion ?? ''}
+          editRack={editRack}
           onCreated={() => {
             setUndoStack([])
             setRedoStack([])
             setSelectedSlotId(null)
+            setEditRack(null)
             void refreshLayout()
           }}
-          onClose={() => setShowWizard(false)}
+          onRefreshLayout={() => void refreshLayout()}
+          onClose={() => { setShowWizard(false); setEditRack(null) }}
         />
       )}
       {showAddSingle && <AddBoxDialog onClose={() => { setShowAddSingle(false); void refreshLayout() }} />}

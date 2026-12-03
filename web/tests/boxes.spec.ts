@@ -2,6 +2,7 @@
    chặn trùng, hoàn tác, tìm hộp & giữ chọn 2D <-> 3D, thả cua liên tục bằng bàn phím, và mobile 390px. */
 import type { CrabUnitResponse, CreateBoxRequest } from '../src/shared/api/api.gen'
 import type { BoxLayoutItem, BoxLayoutResponse, BulkUpdateBoxesRequest, WizardBoxesRequest } from '../src/features/operator/boxes/boxTypes'
+import { generateWizardCells } from '../src/features/operator/boxes/numberingEngine'
 import { expect, reply, signIn, test } from './support/app'
 import { CODE, batchRaising, boxLayoutOf, boxes, crabOf, fact, mockOperator, noDevReload } from './support/operator'
 
@@ -57,27 +58,21 @@ test.beforeEach(async ({ page, api }) => {
   await signIn(page, 'OperatorMember')
 })
 
-test('trại trống mở wizard dựng kệ 4x3x5x5 (300 ô) có xem trước và thống kê khớp', async ({ page, api }) => {
+test('wizard rút gọn 2 trường chính: tạo kệ 10x5 (1-50), thêm kệ 2 8x4 nối tiếp (51-82), chặn trùng và live preview 2D/3D', async ({ page, api }) => {
   let items: BoxLayoutItem[] = []
+  let nextId = 1
   let version = '0:empty'
   api.get(LAYOUT_API, () => ({ approvedSlotCapacity: 1_000_000, layoutVersion: version, stats: buildStats(items), items }))
   api.post('/api/boxes/wizard', (call) => {
     const req = call.body as WizardBoxesRequest
-    const created: BoxLayoutItem[] = []
-    let id = 1
-    let num = req.autoNumber?.startFrom ?? 1
-    for (const row of req.rows) {
-      for (let r = row.startRackNo; r < row.startRackNo + row.rackCount; r++) {
-        for (let t = row.tiersPerRack; t >= 1; t--) {
-          for (let c = 1; c <= row.columnsPerTier; c++) {
-            created.push(slotItem(id++, row.rowCode, r, t, c, req.autoNumber ? String(num++) : null))
-          }
-        }
-      }
-    }
-    items = created
-    version = `${items.length}:created`
-    return reply(201, { created: items.length, total: items.length, layoutVersion: version })
+    const planned = generateWizardCells(req.rows, req.autoNumber ?? null)
+    const created: BoxLayoutItem[] = planned.map((c) => ({
+      ...slotItem(nextId++, c.rowCode, c.rackNo, c.tierNo, c.columnNo, c.slotCode),
+      rackName: c.rackName ?? null,
+    }))
+    items = [...items, ...created]
+    version = `${items.length}:v${nextId}`
+    return reply(201, { created: created.length, total: items.length, layoutVersion: version })
   })
 
   await page.goto(URL)
@@ -85,18 +80,42 @@ test('trại trống mở wizard dựng kệ 4x3x5x5 (300 ô) có xem trước v
   await page.getByRole('button', { name: 'Mở trình dựng kệ' }).click()
 
   const dialog = page.getByRole('dialog', { name: 'Dựng sơ đồ kệ nuôi cua' })
-  await expect(dialog.getByText('Tổng số ô sẽ tạo: 300 hộp')).toBeVisible()
-  await dialog.getByRole('button', { name: 'Xem trước lưới' }).click()
+  await expect(dialog.getByText('10 × 5 = 50 hộp')).toBeVisible()
+  await expect(dialog.getByLabel('Xem trước sơ đồ kệ').getByText('Ô đầu: 1')).toBeVisible()
+  await expect(dialog.getByLabel('Xem trước sơ đồ kệ').getByText('Ô cuối: 50')).toBeVisible()
 
-  const preview = page.getByRole('dialog', { name: 'Xem trước sơ đồ kệ' })
-  await expect(preview.getByText('Kệ A1', { exact: true })).toBeVisible()
-  await preview.getByRole('button', { name: /Xác nhận tạo 300 ô/ }).click()
+  // Chuyển qua preview 3D rồi quay lại 2D không làm mất cấu hình 10x5.
+  await dialog.getByRole('tab', { name: '3D' }).click()
+  await dialog.getByRole('tab', { name: '2D' }).click()
+  await expect(dialog.getByLabel('Số hộp theo chiều ngang')).toHaveValue('10')
 
-  await expect(page.getByRole('status').filter({ hasText: 'Đã dựng xong 300 ô hộp nuôi' })).toBeVisible()
-  await expect(fact(page, 'Tổng số hộp')).toHaveText('300')
-  await expect(fact(page, 'Trống')).toHaveText('300')
-  await expect(page.getByRole('tab', { name: /Dãy A/ })).toBeVisible()
-  await expect(page.getByRole('tab', { name: /Dãy D/ })).toBeVisible()
+  await dialog.getByRole('button', { name: /Tạo kệ \(50 hộp\)/ }).click()
+  await expect(page.getByRole('status').filter({ hasText: 'Đã dựng xong 50 hộp' })).toBeVisible()
+  await expect(fact(page, 'Tổng số hộp')).toHaveText('50')
+
+  // Thêm kệ thứ hai 8x4 -> số bắt đầu tự nối tiếp từ 51 (ra 51-82).
+  await page.getByRole('button', { name: 'Thêm kệ' }).click()
+  const addDialog = page.getByRole('dialog', { name: 'Thêm kệ nuôi cua' })
+  await expect(addDialog.getByLabel('Bắt đầu từ số')).toHaveValue('51')
+  await addDialog.getByLabel('Số hộp theo chiều ngang').fill('8')
+  await addDialog.getByLabel('Số tầng (chiều cao)').fill('4')
+  await expect(addDialog.getByText('8 × 4 = 32 hộp')).toBeVisible()
+
+  // Cố tình đặt số bắt đầu trùng 49 -> bị chặn và nêu rõ số trùng.
+  await addDialog.getByLabel('Bắt đầu từ số').fill('49')
+  await expect(addDialog.getByText(/Dải số dự kiến bị trùng hộp đã có/)).toBeVisible()
+  await expect(addDialog.getByRole('button', { name: /Tạo kệ \(32 hộp\)/ })).toBeDisabled()
+
+  // Đặt lại 51, mở Tùy chọn nâng cao đổi hướng Phải -> Trái và kiểm tra preview khớp kết quả tạo thật.
+  await addDialog.getByLabel('Bắt đầu từ số').fill('51')
+  await addDialog.getByRole('button', { name: /Tùy chọn nâng cao/ }).click()
+  await addDialog.getByLabel('Hướng ngang').selectOption('RightToLeft')
+  await expect(addDialog.getByLabel('Xem trước sơ đồ kệ').getByText('← Điền hết hàng ngang')).toBeVisible()
+  await addDialog.getByRole('button', { name: /Tạo kệ \(32 hộp\)/ }).click()
+
+  await expect(fact(page, 'Tổng số hộp')).toHaveText('82')
+  await expect(page.getByRole('tab', { name: /Kệ 1/ })).toBeVisible()
+  await expect(page.getByRole('tab', { name: /Kệ 2/ })).toBeVisible()
 })
 
 test('chọn nhiều, đánh số tự động chặn trùng trong trại và hoàn tác bằng Ctrl+Z', async ({ page, api }) => {

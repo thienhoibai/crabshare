@@ -1,5 +1,5 @@
 import { useEffect, useMemo, useRef, useState, type KeyboardEvent } from 'react'
-import { CheckSquare, Eraser, Pencil, RotateCcw, Sparkles, Trash2, Wrench } from 'lucide-react'
+import { CheckSquare, Eraser, Maximize2, Pencil, RotateCcw, Sparkles, Trash2, Wrench } from 'lucide-react'
 import {
   Field, Input, NumberInput, OpBtn, OpNote, Select,
 } from '../../../shared/ui/console'
@@ -23,6 +23,9 @@ interface Props {
   onSelectSlot: (slotId: number | null) => void
   onApplyBulk: (label: string, updates: BulkBoxItemPatch[], confirmOccupiedRename?: boolean) => Promise<boolean>
   onRemoveSlots: (slotIds: number[]) => Promise<boolean>
+  onRenameRack?: (rowCode: string, rackNo: number, currentName: string) => void
+  onResizeRack?: (rack: { rowCode: string; rackNo: number; rackName: string; columns: number; tiers: number }) => void
+  onDeleteRack?: (rowCode: string, rackNo: number, rackName: string, slotIds: number[]) => void
   onDraftDirtyChange?: (dirty: boolean) => void
   onRequestDraftRestore?: {
     hasDraft: boolean
@@ -33,6 +36,7 @@ interface Props {
 
 interface RackGroup {
   rackNo: number
+  rackName: string
   tiers: number[]
   cols: number[]
   byCoord: Map<string, BoxLayoutItem>
@@ -50,6 +54,9 @@ export default function Rack2DView({
   onSelectSlot,
   onApplyBulk,
   onRemoveSlots,
+  onRenameRack,
+  onResizeRack,
+  onDeleteRack,
   onDraftDirtyChange,
 }: Props) {
   const positioned = useMemo(
@@ -105,14 +112,17 @@ export default function Rack2DView({
       const maxCol = cells.reduce((m, c) => Math.max(m, c.columnNo!), 1)
       const byCoord = new Map<string, BoxLayoutItem>()
       for (const c of cells) byCoord.set(`${c.tierNo}:${c.columnNo}`, c)
+      const storedName = cells.find((c) => c.rackName?.trim())?.rackName?.trim()
+      const defaultName = rowCodes.length > 1 ? `Kệ ${activeRow}${rackNo}` : `Kệ ${rackNo}`
       return {
         rackNo,
+        rackName: storedName || defaultName,
         tiers: Array.from({ length: maxTier }, (_, i) => maxTier - i), // Tầng cao trên, tầng 1 dưới đáy
         cols: Array.from({ length: maxCol }, (_, i) => i + 1),
         byCoord,
       }
     })
-  }, [positioned, activeRow])
+  }, [positioned, activeRow, rowCodes.length])
 
   const visibleRacks = useMemo(
     () => (activeRack === 'ALL' ? racksInRow : racksInRow.filter((r) => r.rackNo === activeRack)),
@@ -477,53 +487,61 @@ export default function Rack2DView({
     <div className="op-stack">
       {/* Thanh công cụ chế độ chọn & sửa số */}
       <div className="op-rack-nav">
-        <div className="op-rack-pills" role="tablist" aria-label="Chọn dãy kệ">
-          {rowCodes.map((row) => {
-            const count = positioned.filter((b) => b.rowCode === row).length
-            return (
+        {(rowCodes.length > 1 || unpositioned.length > 0) && (
+          <div className="op-rack-pills" role="tablist" aria-label="Chọn dãy kệ">
+            {rowCodes.map((row) => {
+              const count = positioned.filter((b) => b.rowCode === row).length
+              return (
+                <button
+                  key={row}
+                  type="button"
+                  role="tab"
+                  aria-selected={activeRow === row}
+                  className={`op-rack-pill ${activeRow === row ? 'is-on' : ''}`}
+                  onClick={() => { setActiveRow(row); setActiveRack('ALL'); setSelectedIds(new Set()) }}
+                >
+                  Dãy {row} <small>({count})</small>
+                </button>
+              )
+            })}
+            {unpositioned.length > 0 && (
               <button
-                key={row}
                 type="button"
                 role="tab"
-                aria-selected={activeRow === row}
-                className={`op-rack-pill ${activeRow === row ? 'is-on' : ''}`}
-                onClick={() => { setActiveRow(row); setActiveRack('ALL'); setSelectedIds(new Set()) }}
+                aria-selected={activeRow === '__unpositioned__'}
+                className={`op-rack-pill ${activeRow === '__unpositioned__' ? 'is-on' : ''}`}
+                onClick={() => { setActiveRow('__unpositioned__'); setSelectedIds(new Set()) }}
               >
-                Dãy {row} <small>({count})</small>
+                Hộp chưa xếp kệ <small>({unpositioned.length})</small>
               </button>
-            )
-          })}
-          {unpositioned.length > 0 && (
-            <button
-              type="button"
-              role="tab"
-              aria-selected={activeRow === '__unpositioned__'}
-              className={`op-rack-pill ${activeRow === '__unpositioned__' ? 'is-on' : ''}`}
-              onClick={() => { setActiveRow('__unpositioned__'); setSelectedIds(new Set()) }}
-            >
-              Hộp chưa xếp kệ <small>({unpositioned.length})</small>
-            </button>
-          )}
-        </div>
+            )}
+          </div>
+        )}
 
         <div className="op-inline" style={{ justifyContent: 'space-between', flexWrap: 'wrap', gap: 8 }}>
           {activeRow !== '__unpositioned__' && racksInRow.length > 0 ? (
-            <div className="op-rack-pills" role="tablist" aria-label="Chọn kệ trong dãy">
-              <button
-                type="button"
-                className={`op-rack-pill ${activeRack === 'ALL' ? 'is-on' : ''}`}
-                onClick={() => setActiveRack('ALL')}
-              >
-                Cả dãy {activeRow} ({racksInRow.length} kệ)
-              </button>
+            <div className="op-rack-pills" role="tablist" aria-label="Chọn kệ">
+              {racksInRow.length > 1 && (
+                <button
+                  type="button"
+                  role="tab"
+                  aria-selected={activeRack === 'ALL'}
+                  className={`op-rack-pill ${activeRack === 'ALL' ? 'is-on' : ''}`}
+                  onClick={() => setActiveRack('ALL')}
+                >
+                  {rowCodes.length > 1 ? `Cả dãy ${activeRow}` : 'Tất cả kệ'} ({racksInRow.length})
+                </button>
+              )}
               {racksInRow.map((r) => (
                 <button
                   key={r.rackNo}
                   type="button"
+                  role="tab"
+                  aria-selected={activeRack === r.rackNo}
                   className={`op-rack-pill ${activeRack === r.rackNo ? 'is-on' : ''}`}
                   onClick={() => setActiveRack(r.rackNo)}
                 >
-                  Kệ {activeRow}{r.rackNo}
+                  {r.rackName} <small>({r.byCoord.size})</small>
                 </button>
               ))}
             </div>
@@ -717,10 +735,55 @@ export default function Rack2DView({
             {visibleRacks.map((rack, rackIdx) => (
               <div key={rack.rackNo} style={{ display: 'contents' }}>
                 {rackIdx > 0 && <div className="op-rack-post" aria-hidden="true" title="Trụ kệ" />}
-                <div className="op-rack-frame" aria-label={`Kệ ${activeRow}${rack.rackNo}`}>
+                <div className="op-rack-frame" aria-label={rack.rackName}>
                   <div className="op-rack-frame__head">
-                    <span>Kệ {activeRow}{rack.rackNo}</span>
-                    <small>{rack.tiers.length} tầng × {rack.cols.length} cột</small>
+                    <span className="op-rack-frame__title">
+                      <b>{rack.rackName}</b>
+                      <small>{rack.cols.length} ngang × {rack.tiers.length} tầng</small>
+                    </span>
+                    {(onRenameRack || onResizeRack || onDeleteRack) && (
+                      <span className="op-rack-frame__actions">
+                        {onRenameRack && (
+                          <button
+                            type="button"
+                            className="op-rack-mini-btn"
+                            disabled={isPending}
+                            title={`Đổi tên ${rack.rackName}`}
+                            onClick={() => onRenameRack(activeRow, rack.rackNo, rack.rackName)}
+                          >
+                            <Pencil size={12} /> Đổi tên
+                          </button>
+                        )}
+                        {onResizeRack && (
+                          <button
+                            type="button"
+                            className="op-rack-mini-btn"
+                            disabled={isPending}
+                            title={`Sửa kích thước ${rack.rackName}`}
+                            onClick={() => onResizeRack({
+                              rowCode: activeRow,
+                              rackNo: rack.rackNo,
+                              rackName: rack.rackName,
+                              columns: rack.cols.length,
+                              tiers: rack.tiers.length,
+                            })}
+                          >
+                            <Maximize2 size={12} /> Sửa cỡ
+                          </button>
+                        )}
+                        {onDeleteRack && (
+                          <button
+                            type="button"
+                            className="op-rack-mini-btn is-danger"
+                            disabled={isPending}
+                            title={`Xoá ${rack.rackName}`}
+                            onClick={() => onDeleteRack(activeRow, rack.rackNo, rack.rackName, [...rack.byCoord.values()].map((c) => c.slotId))}
+                          >
+                            <Trash2 size={12} /> Xoá
+                          </button>
+                        )}
+                      </span>
+                    )}
                   </div>
                   <div className="op-rack-tiers">
                     {rack.tiers.map((tierNo) => (
