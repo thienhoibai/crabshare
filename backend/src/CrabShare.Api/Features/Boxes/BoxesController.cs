@@ -43,6 +43,16 @@ public sealed class BoxesController(BoxService boxes) : ControllerBase
     public async Task<ActionResult<RemoveBoxesResponse>> Remove(RemoveBoxesRequest request, CancellationToken ct)
         => Ok(await boxes.RemoveAsync(request, ct));
 
+    [EndpointSummary("Đổi tên hiển thị của một kệ")]
+    [HttpPatch("racks/rename")]
+    public async Task<ActionResult<BulkUpdateBoxesResponse>> RenameRack(RenameRackRequest request, CancellationToken ct)
+        => Ok(await boxes.RenameRackAsync(request, ct));
+
+    [EndpointSummary("Sửa kích thước một kệ trống chưa có cua")]
+    [HttpPost("racks/resize")]
+    public async Task<ActionResult<WizardBoxesResponse>> ResizeRack(ResizeRackRequest request, CancellationToken ct)
+        => Ok(await boxes.ResizeRackAsync(request, ct));
+
     [EndpointSummary("Cập nhật hộp nuôi theo mã")]
     [HttpPatch("{slotCode}")]
     public async Task<IActionResult> Update(string slotCode, UpdateBoxRequest request, CancellationToken ct)

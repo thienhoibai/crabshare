@@ -55,10 +55,30 @@ public sealed partial class BoxService(AppDbContext db, ICurrentUser me, TimePro
             Mix(s.Status);
             Mix(s.RowCode);
             MixNum(s.RackNo ?? -1);
+            Mix(s.RackName);
             MixNum(s.TierNo ?? -1);
             MixNum(s.ColumnNo ?? -1);
         }
         return $"{slots.Count}:{hash:x16}";
+    }
+
+    private static int SuggestNextNumericSlot(IReadOnlyList<PhysicalSlot> slots, string? prefix = null)
+    {
+        var p = prefix?.Trim() ?? "";
+        var max = 0;
+        foreach (var s in slots)
+        {
+            var code = PublicSlotCode(s.SlotCode);
+            if (code is null) continue;
+            if (!string.IsNullOrEmpty(p))
+            {
+                if (!code.StartsWith(p, StringComparison.OrdinalIgnoreCase)) continue;
+                code = code[p.Length..];
+            }
+            if (code.Length > 0 && code.All(char.IsAsciiDigit) && int.TryParse(code, CultureInfo.InvariantCulture, out var n) && n > max)
+                max = n;
+        }
+        return max + 1;
     }
 
     private async Task<OperatorMember> MemberAsync(bool write, CancellationToken ct)
@@ -290,7 +310,8 @@ public sealed partial class BoxService(AppDbContext db, ICurrentUser me, TimePro
                     crab?.ReceivedWeightG,
                     crab?.AssignedAt,
                     hasDead ? dead.CrabCode : null,
-                    evidenceMap.GetValueOrDefault(s.SlotId));
+                    evidenceMap.GetValueOrDefault(s.SlotId),
+                    s.RackName);
             })
             .ToList();
 
@@ -329,12 +350,15 @@ public sealed partial class BoxService(AppDbContext db, ICurrentUser me, TimePro
             throw new BusinessRuleException("box.over_capacity", "Tổng số hộp vượt sức chứa đã được duyệt.");
     }
 
-    private static void CheckConcurrency(string? expectedVersion, IReadOnlyList<PhysicalSlot> slots)
+    private static void CheckConcurrency(string? expectedVersion, IReadOnlyList<PhysicalSlot> slots, int? suggestedStart = null)
     {
         if (string.IsNullOrWhiteSpace(expectedVersion)) return;
         var current = ComputeLayoutVersion(slots);
         if (!string.Equals(expectedVersion.Trim(), current, StringComparison.Ordinal))
-            throw new ConflictException("box.concurrency_conflict", "Dữ liệu sơ đồ hộp đã thay đổi bởi thao tác khác. Vui lòng tải lại trang.");
+        {
+            var hint = suggestedStart is { } next ? $" Gợi ý bắt đầu từ số {next}." : "";
+            throw new ConflictException("box.concurrency_conflict", $"Dữ liệu sơ đồ hộp đã thay đổi bởi thao tác khác. Vui lòng tải lại trang.{hint}");
+        }
     }
 
     private async Task<HashSet<long>> SlotsWithHistoryAsync(long operatorId, IReadOnlyCollection<long> slotIds, CancellationToken ct)
@@ -355,7 +379,7 @@ public sealed partial class BoxService(AppDbContext db, ICurrentUser me, TimePro
         => WriteAsync(async farm =>
         {
             var existing = await db.PhysicalSlots.Where(s => s.OperatorId == farm.OperatorId).ToListAsync(ct);
-            CheckConcurrency(request.ExpectedLayoutVersion, existing);
+            CheckConcurrency(request.ExpectedLayoutVersion, existing, SuggestNextNumericSlot(existing, request.AutoNumber?.Prefix));
 
             if (existing.Count > 0 && request.Mode == "Create")
                 throw new ConflictException("box.layout_exists", "Trại đã có hộp nuôi. Vui lòng chọn Thêm kệ mới hoặc Thay thế sơ đồ.");
@@ -396,41 +420,69 @@ public sealed partial class BoxService(AppDbContext db, ICurrentUser me, TimePro
                     .Select(s => (s.RowCode!.ToUpperInvariant(), s.RackNo!.Value, s.TierNo!.Value, s.ColumnNo!.Value)));
             var existingCodes = new HashSet<string>(existing.Select(s => s.SlotCode), StringComparer.OrdinalIgnoreCase);
 
-            var now = clock.GetUtcNow();
-            using var table = new DataTable();
-            table.Columns.Add("operator_id", typeof(long));
-            table.Columns.Add("slot_code", typeof(string));
-            table.Columns.Add("row_code", typeof(string));
-            table.Columns.Add("rack_no", typeof(short));
-            table.Columns.Add("tier_no", typeof(short));
-            table.Columns.Add("column_no", typeof(short));
-            table.Columns.Add("status", typeof(string));
-            table.Columns.Add("created_at", typeof(DateTimeOffset));
-            table.Columns.Add("updated_at", typeof(DateTimeOffset));
-
+            var duplicateCodes = new List<string>();
             foreach (var cell in plannedCells)
             {
                 if (!existingCoords.Add((cell.RowCode.ToUpperInvariant(), cell.RackNo, cell.TierNo, cell.ColumnNo)))
                     throw new ConflictException("box.coordinate_taken", $"Vị trí Dãy {cell.RowCode} · Kệ {cell.RackNo} · Tầng {cell.TierNo} · Cột {cell.ColumnNo} đã tồn tại.");
                 if (!existingCodes.Add(cell.SlotCode))
-                    throw new ConflictException("box.duplicate", $"Số hộp {cell.SlotCode} bị trùng trong trại.");
-                table.Rows.Add(farm.OperatorId, cell.SlotCode, cell.RowCode, cell.RackNo, cell.TierNo, cell.ColumnNo, "Available", now, now);
+                    duplicateCodes.Add(cell.SlotCode);
+            }
+            if (duplicateCodes.Count > 0)
+            {
+                var sample = string.Join(", ", duplicateCodes.Take(10));
+                var extra = duplicateCodes.Count > 10 ? $" và {duplicateCodes.Count - 10} số khác" : "";
+                var suggested = SuggestNextNumericSlot(existing, request.AutoNumber?.Prefix);
+                throw new ConflictException("box.duplicate", $"Số hộp bị trùng: {sample}{extra}. Gợi ý bắt đầu từ số {suggested}.");
             }
 
-            using var bulk = new SqlBulkCopy((SqlConnection)db.Database.GetDbConnection(), SqlBulkCopyOptions.CheckConstraints,
-                (SqlTransaction)db.Database.CurrentTransaction!.GetDbTransaction())
-            {
-                DestinationTableName = "dbo.physical_slot"
-            };
-            foreach (DataColumn column in table.Columns)
-                bulk.ColumnMappings.Add(column.ColumnName, column.ColumnName);
-            await bulk.WriteToServerAsync(table, ct);
+            await BulkInsertSlotsAsync(farm.OperatorId, plannedCells, clock.GetUtcNow(), ct);
 
             var updatedSlots = await db.PhysicalSlots.AsNoTracking().Where(s => s.OperatorId == farm.OperatorId).ToListAsync(ct);
             return new WizardBoxesResponse(plannedCells.Count, updatedSlots.Count, ComputeLayoutVersion(updatedSlots));
         }, ct);
 
-    private sealed record PlannedCell(string RowCode, short RackNo, short TierNo, short ColumnNo, string SlotCode);
+    private async Task BulkInsertSlotsAsync(long operatorId, IReadOnlyList<PlannedCell> cells, DateTimeOffset now, CancellationToken ct)
+    {
+        if (cells.Count == 0) return;
+        using var table = new DataTable();
+        table.Columns.Add("operator_id", typeof(long));
+        table.Columns.Add("slot_code", typeof(string));
+        table.Columns.Add("row_code", typeof(string));
+        table.Columns.Add("rack_no", typeof(short));
+        table.Columns.Add("rack_name", typeof(string));
+        table.Columns.Add("tier_no", typeof(short));
+        table.Columns.Add("column_no", typeof(short));
+        table.Columns.Add("status", typeof(string));
+        table.Columns.Add("created_at", typeof(DateTimeOffset));
+        table.Columns.Add("updated_at", typeof(DateTimeOffset));
+
+        foreach (var cell in cells)
+        {
+            table.Rows.Add(
+                operatorId,
+                cell.SlotCode,
+                cell.RowCode,
+                cell.RackNo,
+                string.IsNullOrWhiteSpace(cell.RackName) ? DBNull.Value : cell.RackName.Trim(),
+                cell.TierNo,
+                cell.ColumnNo,
+                "Available",
+                now,
+                now);
+        }
+
+        using var bulk = new SqlBulkCopy((SqlConnection)db.Database.GetDbConnection(), SqlBulkCopyOptions.CheckConstraints,
+            (SqlTransaction)db.Database.CurrentTransaction!.GetDbTransaction())
+        {
+            DestinationTableName = "dbo.physical_slot"
+        };
+        foreach (DataColumn column in table.Columns)
+            bulk.ColumnMappings.Add(column.ColumnName, column.ColumnName);
+        await bulk.WriteToServerAsync(table, ct);
+    }
+
+    private sealed record PlannedCell(string RowCode, short RackNo, short TierNo, short ColumnNo, string SlotCode, string? RackName = null);
 
     private static List<PlannedCell> GenerateWizardCells(WizardBoxesRequest request)
     {
@@ -464,6 +516,7 @@ public sealed partial class BoxService(AppDbContext db, ICurrentUser me, TimePro
         foreach (var row in request.Rows)
         {
             var rowCode = row.RowCode.Trim();
+            var rackName = string.IsNullOrWhiteSpace(row.RackName) ? null : row.RackName.Trim();
             if (auto?.Scope == "Row") counter = auto.StartFrom;
 
             var racks = Enumerable.Range(row.StartRackNo, row.RackCount).Select(r => (short)r).ToList();
@@ -478,7 +531,7 @@ public sealed partial class BoxService(AppDbContext db, ICurrentUser me, TimePro
                 foreach (var rackNo in racks)
                 foreach (var tierNo in tiers)
                 foreach (var colNo in cols)
-                    result.Add(new PlannedCell(rowCode, rackNo, tierNo, colNo, UnnumberedCode(0, rowCode, rackNo, tierNo, colNo)));
+                    result.Add(new PlannedCell(rowCode, rackNo, tierNo, colNo, UnnumberedCode(0, rowCode, rackNo, tierNo, colNo), rackName));
                 continue;
             }
 
@@ -492,13 +545,13 @@ public sealed partial class BoxService(AppDbContext db, ICurrentUser me, TimePro
                     {
                         foreach (var colNo in orderedCols)
                         foreach (var tierNo in orderedTiers)
-                            result.Add(new PlannedCell(rowCode, rackNo, tierNo, colNo, FormatNumber(counter++, prefix)));
+                            result.Add(new PlannedCell(rowCode, rackNo, tierNo, colNo, FormatNumber(counter++, prefix), rackName));
                     }
                     else
                     {
                         foreach (var tierNo in orderedTiers)
                         foreach (var colNo in orderedCols)
-                            result.Add(new PlannedCell(rowCode, rackNo, tierNo, colNo, FormatNumber(counter++, prefix)));
+                            result.Add(new PlannedCell(rowCode, rackNo, tierNo, colNo, FormatNumber(counter++, prefix), rackName));
                     }
                 }
             }
@@ -510,7 +563,7 @@ public sealed partial class BoxService(AppDbContext db, ICurrentUser me, TimePro
                     foreach (var rackNo in orderedRacks)
                     foreach (var colNo in orderedCols)
                     foreach (var tierNo in orderedTiers)
-                        result.Add(new PlannedCell(rowCode, rackNo, tierNo, colNo, FormatNumber(counter++, prefix)));
+                        result.Add(new PlannedCell(rowCode, rackNo, tierNo, colNo, FormatNumber(counter++, prefix), rackName));
                 }
                 else
                 {
@@ -518,12 +571,159 @@ public sealed partial class BoxService(AppDbContext db, ICurrentUser me, TimePro
                     foreach (var tierNo in orderedTiers)
                     foreach (var rackNo in orderedRacks)
                     foreach (var colNo in orderedCols)
-                        result.Add(new PlannedCell(rowCode, rackNo, tierNo, colNo, FormatNumber(counter++, prefix)));
+                        result.Add(new PlannedCell(rowCode, rackNo, tierNo, colNo, FormatNumber(counter++, prefix), rackName));
                 }
             }
         }
         return result;
     }
+
+    public Task<BulkUpdateBoxesResponse> RenameRackAsync(RenameRackRequest request, CancellationToken ct)
+        => WriteAsync(async farm =>
+        {
+            var allSlots = await db.PhysicalSlots.Where(s => s.OperatorId == farm.OperatorId).ToListAsync(ct);
+            CheckConcurrency(request.ExpectedLayoutVersion, allSlots);
+
+            var rowCode = request.RowCode.Trim();
+            var targets = allSlots
+                .Where(s => string.Equals(s.RowCode, rowCode, StringComparison.OrdinalIgnoreCase) && s.RackNo == request.RackNo)
+                .ToList();
+            if (targets.Count == 0)
+                throw new NotFoundException("box.rack_not_found", $"Không tìm thấy kệ {rowCode}{request.RackNo}.");
+
+            var cleanName = string.IsNullOrWhiteSpace(request.RackName) ? null : request.RackName.Trim();
+            var now = clock.GetUtcNow();
+            var targetIds = targets.Select(t => t.SlotId).ToList();
+            await db.PhysicalSlots
+                .Where(s => s.OperatorId == farm.OperatorId && targetIds.Contains(s.SlotId))
+                .ExecuteUpdateAsync(u => u.SetProperty(s => s.RackName, cleanName).SetProperty(s => s.UpdatedAt, now), ct);
+
+            foreach (var t in targets) t.RackName = cleanName;
+            return new BulkUpdateBoxesResponse(targets.Count, ComputeLayoutVersion(allSlots));
+        }, ct);
+
+    public Task<WizardBoxesResponse> ResizeRackAsync(ResizeRackRequest request, CancellationToken ct)
+        => WriteAsync(async farm =>
+        {
+            var allSlots = await db.PhysicalSlots.Where(s => s.OperatorId == farm.OperatorId).ToListAsync(ct);
+            CheckConcurrency(request.ExpectedLayoutVersion, allSlots);
+
+            var rowCode = request.RowCode.Trim();
+            var rackSlots = allSlots
+                .Where(s => string.Equals(s.RowCode, rowCode, StringComparison.OrdinalIgnoreCase) && s.RackNo == request.RackNo)
+                .ToList();
+            if (rackSlots.Count == 0)
+                throw new NotFoundException("box.rack_not_found", $"Không tìm thấy kệ {rowCode}{request.RackNo}.");
+
+            var rackIds = rackSlots.Select(s => s.SlotId).ToList();
+            var openAllocSet = (await db.SlotAllocations
+                .Where(a => rackIds.Contains(a.SlotId) && a.ReleasedAt == null)
+                .Select(a => a.SlotId).ToListAsync(ct)).ToHashSet();
+            var openCrabSet = (await db.BoxAssignments
+                .Where(a => rackIds.Contains(a.SlotId) && a.LeftAt == null)
+                .Select(a => a.SlotId).ToListAsync(ct)).ToHashSet();
+
+            var occupied = rackSlots
+                .Where(s => s.Status == "Occupied" || openAllocSet.Contains(s.SlotId) || openCrabSet.Contains(s.SlotId))
+                .ToList();
+            if (occupied.Count > 0)
+            {
+                var names = string.Join(", ", occupied.Take(10).Select(s => PublicSlotCode(s.SlotCode) ?? $"T{s.TierNo}·C{s.ColumnNo}"));
+                throw new BusinessRuleException("box.rack_occupied_cannot_resize", $"Không thể sửa kích thước kệ vì đang có hộp nuôi cua hoặc thuộc Lô đang mở: {names}.");
+            }
+
+            var toRemove = rackSlots
+                .Where(s => (s.TierNo ?? 0) > request.TiersPerRack || (s.ColumnNo ?? 0) > request.ColumnsPerTier)
+                .ToList();
+            if (toRemove.Count > 0)
+            {
+                var removeIds = toRemove.Select(s => s.SlotId).ToList();
+                var history = await SlotsWithHistoryAsync(farm.OperatorId, removeIds, ct);
+                if (history.Count > 0)
+                {
+                    var names = string.Join(", ", toRemove.Where(s => history.Contains(s.SlotId)).Take(10).Select(s => PublicSlotCode(s.SlotCode) ?? s.SlotCode));
+                    throw new BusinessRuleException("box.has_history", $"Không thể thu nhỏ vì ô {names} đã có lịch sử nuôi hoặc gắn thiết bị.");
+                }
+                await db.PhysicalSlots.Where(s => s.OperatorId == farm.OperatorId && removeIds.Contains(s.SlotId)).ExecuteDeleteAsync(ct);
+            }
+
+            var remainingSlots = allSlots.Where(s => !toRemove.Any(r => r.SlotId == s.SlotId)).ToList();
+            var keptRackCoords = remainingSlots
+                .Where(s => string.Equals(s.RowCode, rowCode, StringComparison.OrdinalIgnoreCase) && s.RackNo == request.RackNo && s.TierNo != null && s.ColumnNo != null)
+                .Select(s => (s.TierNo!.Value, s.ColumnNo!.Value))
+                .ToHashSet();
+
+            var effectiveName = request.RackName is not null
+                ? (string.IsNullOrWhiteSpace(request.RackName) ? null : request.RackName.Trim())
+                : rackSlots.Select(s => s.RackName).FirstOrDefault(n => !string.IsNullOrWhiteSpace(n));
+
+            var auto = request.AutoNumber ?? new WizardAutoNumberRequest
+            {
+                StartFrom = SuggestNextNumericSlot(remainingSlots),
+                Width = 1,
+                Scope = "Farm",
+                Order = "RowFirst",
+                Horizontal = "LeftToRight",
+                Vertical = "TopToBottom",
+            };
+
+            var fullGrid = GenerateWizardCells(new WizardBoxesRequest
+            {
+                Mode = "Append",
+                Rows = [new WizardRowRequest
+                {
+                    RowCode = rowCode,
+                    RackCount = 1,
+                    StartRackNo = request.RackNo,
+                    TiersPerRack = request.TiersPerRack,
+                    ColumnsPerTier = request.ColumnsPerTier,
+                    RackName = effectiveName,
+                }],
+                AutoNumber = auto,
+            });
+            var addedCoords = fullGrid.Where(c => !keptRackCoords.Contains((c.TierNo, c.ColumnNo))).ToList();
+            // Đánh số nối tiếp liên tục chỉ cho các ô mới mở rộng (không tạo khoảng trống số).
+            var nextCounter = auto.StartFrom;
+            var customPrefix = auto.Prefix?.Trim() ?? "";
+            var toAdd = addedCoords.Select(c =>
+            {
+                var digits = auto.Width <= 1
+                    ? nextCounter.ToString(CultureInfo.InvariantCulture)
+                    : nextCounter.ToString($"D{auto.Width}", CultureInfo.InvariantCulture);
+                nextCounter++;
+                var code = $"{customPrefix}{digits}";
+                if (code.Length > 30)
+                    throw new BusinessRuleException("box.code_too_long", $"Mã hộp {code} vượt quá 30 ký tự.");
+                return c with { SlotCode = code };
+            }).ToList();
+            if (remainingSlots.Count + toAdd.Count > farm.ApprovedSlotCapacity)
+                throw new BusinessRuleException("box.over_capacity", "Tổng số hộp vượt sức chứa đã được duyệt.");
+
+            var existingCodes = new HashSet<string>(remainingSlots.Select(s => s.SlotCode), StringComparer.OrdinalIgnoreCase);
+            var dups = toAdd.Where(c => !existingCodes.Add(c.SlotCode)).Select(c => c.SlotCode).ToList();
+            if (dups.Count > 0)
+            {
+                var sample = string.Join(", ", dups.Take(10));
+                var suggested = SuggestNextNumericSlot(remainingSlots, auto.Prefix);
+                throw new ConflictException("box.duplicate", $"Số hộp bị trùng khi mở rộng kệ: {sample}. Gợi ý bắt đầu từ số {suggested}.");
+            }
+
+            var now = clock.GetUtcNow();
+            if (request.RackName is not null)
+            {
+                var keptIds = remainingSlots
+                    .Where(s => string.Equals(s.RowCode, rowCode, StringComparison.OrdinalIgnoreCase) && s.RackNo == request.RackNo)
+                    .Select(s => s.SlotId).ToList();
+                if (keptIds.Count > 0)
+                    await db.PhysicalSlots.Where(s => s.OperatorId == farm.OperatorId && keptIds.Contains(s.SlotId))
+                        .ExecuteUpdateAsync(u => u.SetProperty(s => s.RackName, effectiveName).SetProperty(s => s.UpdatedAt, now), ct);
+            }
+
+            await BulkInsertSlotsAsync(farm.OperatorId, toAdd, now, ct);
+
+            var updatedSlots = await db.PhysicalSlots.AsNoTracking().Where(s => s.OperatorId == farm.OperatorId).ToListAsync(ct);
+            return new WizardBoxesResponse(toAdd.Count, updatedSlots.Count, ComputeLayoutVersion(updatedSlots));
+        }, ct);
 
     public Task<BulkUpdateBoxesResponse> BulkUpdateAsync(BulkUpdateBoxesRequest request, CancellationToken ct)
         => WriteAsync(async farm =>
