@@ -13,6 +13,16 @@ public sealed class BoxesController(BoxService boxes) : ControllerBase
     public async Task<IActionResult> List([FromQuery] BoxListQuery query, [FromQuery] PageQuery paging, CancellationToken ct)
         => Ok(await boxes.ListAsync(query, paging, ct));
 
+    [EndpointSummary("Lấy toàn bộ sơ đồ kệ và trạng thái hộp của hộ nuôi")]
+    [HttpGet("layout"), Authorize(Policy = Policies.Operator)]
+    public async Task<ActionResult<BoxLayoutResponse>> Layout([FromQuery] string? batchCode, CancellationToken ct)
+        => Ok(await boxes.LayoutAsync(batchCode, ct));
+
+    [EndpointSummary("Dựng sơ đồ kệ hàng loạt bằng wizard")]
+    [HttpPost("wizard")]
+    public async Task<ActionResult<WizardBoxesResponse>> Wizard(WizardBoxesRequest request, CancellationToken ct)
+        => StatusCode(201, await boxes.WizardAsync(request, ct));
+
     [EndpointSummary("Đăng ký một dãy hộp nuôi")]
     [HttpPost("range")]
     public async Task<IActionResult> Range(BoxRangeRequest request, CancellationToken ct)
@@ -22,6 +32,16 @@ public sealed class BoxesController(BoxService boxes) : ControllerBase
     [HttpPost]
     public async Task<IActionResult> Create(CreateBoxRequest request, CancellationToken ct)
         => StatusCode(201, await boxes.CreateAsync(request, ct));
+
+    [EndpointSummary("Đánh số và đổi trạng thái hàng loạt trong một transaction")]
+    [HttpPatch("bulk")]
+    public async Task<ActionResult<BulkUpdateBoxesResponse>> BulkUpdate(BulkUpdateBoxesRequest request, CancellationToken ct)
+        => Ok(await boxes.BulkUpdateAsync(request, ct));
+
+    [EndpointSummary("Xoá các ô kệ trống chưa có lịch sử")]
+    [HttpPost("remove")]
+    public async Task<ActionResult<RemoveBoxesResponse>> Remove(RemoveBoxesRequest request, CancellationToken ct)
+        => Ok(await boxes.RemoveAsync(request, ct));
 
     [EndpointSummary("Cập nhật hộp nuôi theo mã")]
     [HttpPatch("{slotCode}")]
