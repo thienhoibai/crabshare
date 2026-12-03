@@ -25,6 +25,11 @@ function isWeighableBatch(b: BatchResponse): boolean {
   return b.hasHolding ? b.status === 'Harvesting' : ['Sourcing', 'Selling'].includes(b.status)
 }
 
+/** Lô có lưu nuôi đang ở giai đoạn mua nguồn: cân đo chất lượng đầu vào qua Phiếu nhận hàng (IncomingGradeAiAssessment). */
+function isIntakeWeighableBatch(b: BatchResponse): boolean {
+  return b.hasHolding && b.status === 'Sourcing'
+}
+
 function CameraIcon() {
   return (
     <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" aria-hidden="true">
@@ -37,11 +42,13 @@ function CameraIcon() {
 function BatchSelectionStep({
   station,
   weighableBatches,
+  intakeBatches,
   otherBatches,
   onSelectBatch,
 }: {
   station: DeviceResponse | undefined
   weighableBatches: BatchResponse[]
+  intakeBatches: BatchResponse[]
   otherBatches: BatchResponse[]
   onSelectBatch: (batchCode: string) => void
 }) {
@@ -55,7 +62,7 @@ function BatchSelectionStep({
           <div>
             <h2>Bước 1 · Chọn lô cua cần cân trước khi vào trạm</h2>
             <p style={{ margin: '6px 0 0', fontSize: 13, color: '#6b655a' }}>
-              Chỉ hiển thị các lô đang ở trạng thái đủ điều kiện đo tại trạm (Đang thu hoạch hoặc Đang nhận cua).
+              Trạm GradeAI dùng cho cả <b>đầu vào</b> (nhận lô nguồn) và <b>đầu ra</b> (thu hoạch, phân hạng). Chọn đúng lô theo giai đoạn hiện tại.
             </p>
           </div>
           <span className={`ga-tag ${station?.status === 'Active' ? 'ga-tag--good' : ''}`}>
@@ -86,12 +93,41 @@ function BatchSelectionStep({
               </div>
             ))}
           </div>
-        ) : (
+        ) : intakeBatches.length === 0 ? (
           <div style={{ marginTop: 16 }}>
             <OpNote>
-              Hiện chưa có lô nào ở trạng thái đủ điều kiện cân. Đối với lô có lưu nuôi, hãy bấm <b>Bắt đầu thu hoạch</b> tại
-              trang chi tiết lô trước khi đưa cua qua trạm cân.
+              Hiện chưa có lô nào ở trạng thái đủ điều kiện cân. Với lô có lưu nuôi, trạm cân dùng khi <b>Nhận cua đầu vào</b> (Sourcing) hoặc sau khi bấm <b>Bắt đầu thu hoạch</b> (Harvesting) tại trang chi tiết lô.
             </OpNote>
+          </div>
+        ) : null}
+
+        {intakeBatches.length > 0 && (
+          <div style={{ marginTop: weighableBatches.length > 0 ? 20 : 12 }}>
+            <p style={{ margin: '0 0 10px', fontSize: 13, color: '#6b655a' }}>
+              <b>Cân chất lượng đầu vào (Mua nguồn · Intake):</b> đặt từng con lên trạm GradeAI ngay trên Phiếu nhận hàng cùng Nhân viên kiểm phẩm.
+            </p>
+            <div className="ga-batch-grid">
+              {intakeBatches.map((b) => (
+                <div key={b.batchCode} className="ga-batch-item">
+                  <div>
+                    <div className="ga-batch-meta">
+                      <span className="ga-tag">Đầu vào · {label('batch', b.status)}</span>
+                      <small style={{ color: '#6b655a', fontSize: 11 }}>{label('crabType', b.crabType)}</small>
+                    </div>
+                    <h3>{b.batchCode}</h3>
+                    <p>{b.title}</p>
+                  </div>
+                  <div className="ga-batch-meta" style={{ paddingTop: 10, borderTop: '1px solid rgba(21,19,15,.08)' }}>
+                    <small style={{ color: '#6b655a', fontSize: 12 }}>
+                      Cấp vốn: <b>{b.fundedQuantity ?? b.plannedQuantity}</b> con
+                    </small>
+                    <a className="rd-btn rd-btn--ghost" href={`/operator/batches/${encodeURIComponent(b.batchCode)}/nguon-cua`}>
+                      <Scale size={14} /> Mở phiếu nhận (Đo đầu vào) →
+                    </a>
+                  </div>
+                </div>
+              ))}
+            </div>
           </div>
         )}
 
@@ -151,7 +187,8 @@ function DeviceWorkspace({ devices }: { devices: DeviceResponse[] }) {
   const batches = useGet<PagedResultOfBatchResponse>('/api/operators/me/batches', { page: 1, pageSize: 100 })
   const allBatches = batches.data?.items ?? []
   const weighableBatches = allBatches.filter(isWeighableBatch)
-  const otherBatches = allBatches.filter((b) => !isWeighableBatch(b))
+  const intakeBatches = allBatches.filter(isIntakeWeighableBatch)
+  const otherBatches = allBatches.filter((b) => !isWeighableBatch(b) && !isIntakeWeighableBatch(b))
 
   const stations = devices.filter((d) => d.deviceType === 'Station' && d.status !== 'Removed')
   const station = stations.find((d) => d.deviceCode === stationChoice) ?? stations[0]
@@ -199,6 +236,7 @@ function DeviceWorkspace({ devices }: { devices: DeviceResponse[] }) {
           <BatchSelectionStep
             station={station}
             weighableBatches={weighableBatches}
+            intakeBatches={intakeBatches}
             otherBatches={otherBatches}
             onSelectBatch={(code) => {
               setSessionNo('')
@@ -445,9 +483,9 @@ export default function OperatorDevices() {
   return (
     <>
       <OpHeading
-        eyebrow="OPERATOR / THIẾT BỊ GRADEAI"
-        title="Trạm cân & chụp ảnh"
-        description="Mỗi lượt đo gắn với một con cua. Kiểm tra số cân và ảnh trước khi chuyển sang kiểm phẩm."
+        eyebrow="OPERATOR / TRẠM ĐO GRADEAI"
+        title="Trạm cân & chụp ảnh GradeAI"
+        description="Dùng cho cả kiểm chất lượng đầu vào (nhận lô nguồn) và phân hạng đầu ra (thu hoạch). Mỗi lượt đo gắn với một con cua."
       />
       <QueryView query={devices}>{(rows) => <DeviceWorkspace devices={rows} />}</QueryView>
       <OpPanel title="Kiểm thử hệ thống" lead="Dùng tại trạm khi cần kiểm tra phần cứng hoặc xem dữ liệu đang lưu trên Pi.">

@@ -16,14 +16,21 @@ const initials = (name: string) =>
   name.split(/\s+/).filter(Boolean).slice(-2).map((w) => w[0]).join('').toUpperCase() || 'CS'
 const CUSTOMER_PROFILE = '/khach/ho-so'
 
-/** Mục menu khớp với đường dẫn hiện tại: href dài nhất là đầu của đường dẫn. */
+/** Mục menu khớp với đường dẫn hiện tại: tiền tố dài nhất (từ matches hoặc href) là đầu của đường dẫn. */
 function activeHref(items: NavItem[], path: string): string | null {
-  let best: string | null = null
-  for (const { href } of items) {
-    const match = path === href || path.startsWith(`${href}/`)
-    if (match && (!best || href.length > best.length)) best = href
+  let bestHref: string | null = null
+  let bestLen = -1
+  for (const item of items) {
+    const prefixes = item.matches ?? [item.href]
+    for (const prefix of prefixes) {
+      const match = path === prefix || path.startsWith(`${prefix}/`)
+      if (match && prefix.length > bestLen) {
+        bestLen = prefix.length
+        bestHref = item.href
+      }
+    }
   }
-  return best
+  return bestHref
 }
 
 function NavLinks({ area, active, roles, badges, onPick }: {
