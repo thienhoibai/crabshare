@@ -251,4 +251,182 @@ public class BoxesTests(OperatorDatabaseFixture fixture, Xunit.Abstractions.ITes
         Assert.Equal(2, items[39].GetProperty("tierNo").GetInt32());
         Assert.Equal(10, items[39].GetProperty("columnNo").GetInt32());
     }
+
+    [Fact]
+    public async Task Wizard_creates_300_boxes_with_coordinates_and_blocks_silent_overwrite_and_occupied_replace()
+    {
+        using var client = await Owner(1200);
+        var rows = new[] { "A", "B", "C", "D" }.Select(r => new
+        {
+            rowCode = r, rackCount = 3, startRackNo = 1, tiersPerRack = 5, columnsPerTier = 5
+        }).ToArray();
+
+        var created = await client.PostAsJsonAsync("/api/boxes/wizard", new
+        {
+            mode = "Create",
+            rows,
+            autoNumber = new { startFrom = 1, width = 4, scope = "Farm", order = "RowFirst", horizontal = "LeftToRight", vertical = "TopToBottom" },
+        });
+        Assert.Equal(HttpStatusCode.Created, created.StatusCode);
+        var createdBody = await created.Content.ReadFromJsonAsync<JsonElement>();
+        Assert.Equal(300, createdBody.GetProperty("created").GetInt32());
+        Assert.Equal(300, createdBody.GetProperty("total").GetInt32());
+
+        var layout = await client.GetFromJsonAsync<JsonElement>("/api/boxes/layout");
+        var stats = layout.GetProperty("stats");
+        Assert.Equal(300, stats.GetProperty("total").GetInt32());
+        Assert.Equal(300, stats.GetProperty("numbered").GetInt32());
+        Assert.Equal(0, stats.GetProperty("unnumbered").GetInt32());
+        Assert.Equal(300, stats.GetProperty("available").GetInt32());
+        var layoutVersion = layout.GetProperty("layoutVersion").GetString();
+
+        // Không được ghi đè âm thầm khi trại đã có hộp.
+        var silent = await client.PostAsJsonAsync("/api/boxes/wizard", new { mode = "Create", rows });
+        Assert.Equal(HttpStatusCode.Conflict, silent.StatusCode);
+        Assert.Equal("box.layout_exists", (await silent.Content.ReadFromJsonAsync<JsonElement>()).GetProperty("code").GetString());
+
+        // Khi có hộp đang nuôi cua, Replace phải chặn và nêu rõ hộp đang nuôi.
+        await using (var db = fixture.OpenDb())
+            await db.PhysicalSlots.Where(s => s.SlotCode == "0001").ExecuteUpdateAsync(s => s.SetProperty(b => b.Status, "Occupied"));
+
+        var blockedReplace = await client.PostAsJsonAsync("/api/boxes/wizard", new { mode = "Replace", rows });
+        Assert.Equal(HttpStatusCode.UnprocessableEntity, blockedReplace.StatusCode);
+        var err = await blockedReplace.Content.ReadFromJsonAsync<JsonElement>();
+        Assert.Equal("box.occupied_cannot_replace", err.GetProperty("code").GetString());
+        Assert.Contains("0001", err.GetProperty("detail").GetString());
+
+        // Giải phóng hộp rồi thay thế bằng ô chưa đánh số.
+        await using (var db = fixture.OpenDb())
+            await db.PhysicalSlots.Where(s => s.SlotCode == "0001").ExecuteUpdateAsync(s => s.SetProperty(b => b.Status, "Available"));
+
+        var replaced = await client.PostAsJsonAsync("/api/boxes/wizard", new
+        {
+            mode = "Replace",
+            rows = new[] { new { rowCode = "A", rackCount = 1, startRackNo = 1, tiersPerRack = 2, columnsPerTier = 3 } },
+            expectedLayoutVersion = layoutVersion,
+        });
+        Assert.Equal(HttpStatusCode.Created, replaced.StatusCode);
+        var afterReplace = await client.GetFromJsonAsync<JsonElement>("/api/boxes/layout");
+        Assert.Equal(6, afterReplace.GetProperty("stats").GetProperty("total").GetInt32());
+        Assert.Equal(6, afterReplace.GetProperty("stats").GetProperty("unnumbered").GetInt32());
+    }
+
+    [Fact]
+    public async Task Bulk_update_renumbers_shifts_without_unique_collision_blocks_duplicates_and_protects_occupied_boxes()
+    {
+        using var client = await Owner(20);
+        await client.PostAsJsonAsync("/api/boxes/wizard", new
+        {
+            mode = "Create",
+            rows = new[] { new { rowCode = "A", rackCount = 1, startRackNo = 1, tiersPerRack = 1, columnsPerTier = 5 } },
+            autoNumber = new { startFrom = 1, width = 1, scope = "Farm", order = "RowFirst", horizontal = "LeftToRight", vertical = "TopToBottom" },
+        });
+        var layout = await client.GetFromJsonAsync<JsonElement>("/api/boxes/layout");
+        var version = layout.GetProperty("layoutVersion").GetString();
+        var items = layout.GetProperty("items").EnumerateArray().ToList();
+        var ids = items.Select(x => x.GetProperty("slotId").GetInt64()).ToArray();
+
+        // Dịch toàn bộ dãy [1,2,3,4,5] -> [2,3,4,5,6] trong một request phải thành công mà không vướng ux_slot_code.
+        var shift = await client.PatchAsJsonAsync("/api/boxes/bulk", new
+        {
+            expectedLayoutVersion = version,
+            updates = ids.Select((id, i) => new { slotId = id, updateSlotCode = true, slotCode = (i + 2).ToString() }).ToArray(),
+        });
+        Assert.Equal(HttpStatusCode.OK, shift.StatusCode);
+        version = (await shift.Content.ReadFromJsonAsync<JsonElement>()).GetProperty("layoutVersion").GetString();
+
+        // Phiên bản cũ (stale) bị chặn bởi optimistic concurrency.
+        var stale = await client.PatchAsJsonAsync("/api/boxes/bulk", new
+        {
+            expectedLayoutVersion = "stale:0",
+            updates = new[] { new { slotId = ids[0], updateSlotCode = false, status = "Maintenance" } },
+        });
+        Assert.Equal(HttpStatusCode.Conflict, stale.StatusCode);
+        Assert.Equal("box.concurrency_conflict", (await stale.Content.ReadFromJsonAsync<JsonElement>()).GetProperty("code").GetString());
+
+        // Trùng số hộp trong cùng trại bị chặn (2 ô cùng nhận số "6").
+        var dup = await client.PatchAsJsonAsync("/api/boxes/bulk", new
+        {
+            expectedLayoutVersion = version,
+            updates = new[] { new { slotId = ids[0], updateSlotCode = true, slotCode = "6" } },
+        });
+        Assert.Equal(HttpStatusCode.Conflict, dup.StatusCode);
+        Assert.Equal("box.duplicate", (await dup.Content.ReadFromJsonAsync<JsonElement>()).GetProperty("code").GetString());
+
+        // Đổi số hộp đang nuôi cua phải có confirmOccupiedRename = true.
+        await using (var db = fixture.OpenDb())
+            await db.PhysicalSlots.Where(s => s.SlotId == ids[0]).ExecuteUpdateAsync(s => s.SetProperty(b => b.Status, "Occupied"));
+
+        var layout2 = await client.GetFromJsonAsync<JsonElement>("/api/boxes/layout");
+        version = layout2.GetProperty("layoutVersion").GetString();
+
+        var needConfirm = await client.PatchAsJsonAsync("/api/boxes/bulk", new
+        {
+            expectedLayoutVersion = version,
+            confirmOccupiedRename = false,
+            updates = new[] { new { slotId = ids[0], updateSlotCode = true, slotCode = "99" } },
+        });
+        Assert.Equal(HttpStatusCode.UnprocessableEntity, needConfirm.StatusCode);
+        Assert.Equal("box.occupied_rename_confirm", (await needConfirm.Content.ReadFromJsonAsync<JsonElement>()).GetProperty("code").GetString());
+
+        var confirmed = await client.PatchAsJsonAsync("/api/boxes/bulk", new
+        {
+            expectedLayoutVersion = version,
+            confirmOccupiedRename = true,
+            updates = new[] { new { slotId = ids[0], updateSlotCode = true, slotCode = "99" } },
+        });
+        Assert.Equal(HttpStatusCode.OK, confirmed.StatusCode);
+    }
+
+    [Fact]
+    public async Task Remove_boxes_blocks_occupied_slots_and_enforces_operator_isolation()
+    {
+        using var client = await Owner(20);
+        await client.PostAsJsonAsync("/api/boxes/wizard", new
+        {
+            mode = "Create",
+            rows = new[] { new { rowCode = "A", rackCount = 1, startRackNo = 1, tiersPerRack = 1, columnsPerTier = 3 } },
+            autoNumber = new { startFrom = 1, width = 1, scope = "Farm", order = "RowFirst", horizontal = "LeftToRight", vertical = "TopToBottom" },
+        });
+        var layout = await client.GetFromJsonAsync<JsonElement>("/api/boxes/layout");
+        var ids = layout.GetProperty("items").EnumerateArray().Select(x => x.GetProperty("slotId").GetInt64()).ToArray();
+
+        await using (var db = fixture.OpenDb())
+            await db.PhysicalSlots.Where(s => s.SlotId == ids[0]).ExecuteUpdateAsync(s => s.SetProperty(b => b.Status, "Occupied"));
+
+        var blocked = await client.PostAsJsonAsync("/api/boxes/remove", new { slotIds = ids });
+        Assert.Equal(HttpStatusCode.UnprocessableEntity, blocked.StatusCode);
+        Assert.Equal("box.in_use", (await blocked.Content.ReadFromJsonAsync<JsonElement>()).GetProperty("code").GetString());
+
+        // Operator khác không thao tác được trên ô của trại này.
+        using var other = await Owner(10);
+        var cross = await other.PostAsJsonAsync("/api/boxes/remove", new { slotIds = new[] { ids[1] } });
+        Assert.Equal(HttpStatusCode.NotFound, cross.StatusCode);
+        var crossPatch = await other.PatchAsJsonAsync("/api/boxes/bulk", new { updates = new[] { new { slotId = ids[1], updateSlotCode = false, status = "Maintenance" } } });
+        Assert.Equal(HttpStatusCode.NotFound, crossPatch.StatusCode);
+
+        // Xoá hai ô trống còn lại thành công.
+        var removed = await client.PostAsJsonAsync("/api/boxes/remove", new { slotIds = new[] { ids[1], ids[2] } });
+        Assert.Equal(HttpStatusCode.OK, removed.StatusCode);
+        Assert.Equal(2, (await removed.Content.ReadFromJsonAsync<JsonElement>()).GetProperty("removed").GetInt32());
+    }
+
+    [Fact]
+    public async Task Unnumbered_cells_do_not_leak_to_legacy_list()
+    {
+        using var client = await Owner(20);
+        await client.PostAsJsonAsync("/api/boxes/wizard", new
+        {
+            mode = "Create",
+            rows = new[] { new { rowCode = "A", rackCount = 1, startRackNo = 1, tiersPerRack = 1, columnsPerTier = 2 } },
+        });
+
+        var legacyPage = await client.GetFromJsonAsync<JsonElement>("/api/boxes");
+        Assert.Equal(0, legacyPage.GetProperty("total").GetInt32());
+
+        var layout = await client.GetFromJsonAsync<JsonElement>("/api/boxes/layout");
+        Assert.Equal(2, layout.GetProperty("stats").GetProperty("total").GetInt32());
+        Assert.Equal(2, layout.GetProperty("stats").GetProperty("unnumbered").GetInt32());
+        Assert.Equal(JsonValueKind.Null, layout.GetProperty("items")[0].GetProperty("slotCode").ValueKind);
+    }
 }

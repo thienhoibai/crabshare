@@ -366,4 +366,35 @@ public sealed class SourcingHoldingTests(Br15Fixture f) : IClassFixture<Br15Fixt
         Assert.True(CrabShare.Api.Features.Sourcing.SourcingService.MatchesCrabType("FatteningMudCrab", "Male", "Unknown"));
         await Task.CompletedTask;
     }
+
+    [Fact]
+    public async Task Rapid_keyboard_boxing_works_without_photo_and_rejects_unnumbered_cell()
+    {
+        var (o, supplier) = await OpenBatchAsync();
+        var (_, codes) = await ReceiveAsync(o, supplier);
+
+        await using (var db = f.OpenDb())
+        {
+            db.PhysicalSlots.Add(new PhysicalSlot
+            {
+                OperatorId = o.Batch.Farmer.OperatorId, SlotCode = "~Z-01-01-01",
+                RowCode = "Z", RackNo = 1, TierNo = 1, ColumnNo = 1, Status = "Available",
+                CreatedAt = DateTimeOffset.UtcNow, UpdatedAt = DateTimeOffset.UtcNow,
+            });
+            await db.SaveChangesAsync();
+        }
+
+        var unnumbered = await Br15Fixture.PostJson(o.Farmer, $"/api/batches/{o.Batch.Code}/box-assignments", new
+        {
+            crabCode = codes[0], slotCode = "~Z-01-01-01",
+        });
+        Assert.Equal("holding.slot_unnumbered", await Br15Fixture.ErrorCode(unnumbered));
+
+        var boxed = await Br15Fixture.Body(await Br15Fixture.PostJson(o.Farmer, $"/api/batches/{o.Batch.Code}/box-assignments", new
+        {
+            crabCode = codes[0], slotCode = "0001",
+        }));
+        Assert.Equal("Holding", boxed.GetProperty("inventoryStatus").GetString());
+        Assert.Equal("0001", boxed.GetProperty("currentSlotCode").GetString());
+    }
 }

@@ -18,8 +18,8 @@ public sealed class BoxRequest
 {
     [Required, StringLength(12)] public string CrabCode { get; set; } = "";
     [Required, StringLength(30)] public string SlotCode { get; set; } = "";
-    /// <summary>Ảnh hộp đã có cua, chụp trong ứng dụng (BR-108, BR-127).</summary>
-    [Range(1, long.MaxValue)] public long EvidenceId { get; set; }
+    /// <summary>Ảnh hộp đã có cua, chụp trong ứng dụng (BR-108, BR-127). Cho phép bỏ trống khi thả nhanh trên sơ đồ.</summary>
+    [Range(1, long.MaxValue)] public long? EvidenceId { get; set; }
     /// <summary>Thả bù: mã con đã chết trong hộp này (BR-107).</summary>
     [StringLength(12)] public string? ReplacesCrabCode { get; set; }
 }
@@ -48,7 +48,7 @@ public sealed record CrabUnitResponse(string CrabCode, string BatchCode, string 
     DateTimeOffset ReceivedAt, IReadOnlyList<BoxHistoryResponse> Boxes, IReadOnlyList<InventoryEventResponse> Events,
     string? GradeAiTag = null, string? GradeAiPrefix = null);
 public sealed record BoxStateResponse(string SlotCode, string SlotStatus, short? RackNo, short? TierNo, short? ColumnNo, string? CrabCode, string? CrabCondition,
-    DateTimeOffset? AssignedAt);
+    DateTimeOffset? AssignedAt, string? RowCode = null);
 public sealed record HoldingResponse(string HoldingCode, string BatchCode, string Method, DateTimeOffset StockedAt, DateOnly ExpectedEndDate,
     DateTimeOffset? ActualEndAt, string Status, int Boxed, int Dead, int Restocked, int MaxRestock, int Received);
 
@@ -76,7 +76,8 @@ public sealed class HoldingService(AppDbContext db, ICurrentUser me, TimeProvide
             if (crab.InventoryStatus != "Received")
                 throw new BusinessRuleException("holding.crab_not_received", "Chỉ xếp hộp con cua vừa nhận, chưa ở hộp nào (BR-106).");
             var slot = await SlotAsync(batch, req.SlotCode, ct);
-            await RequireBoxPhotoAsync(req.EvidenceId, batch.BatchId, slot.SlotId, ct);
+            if (req.EvidenceId is { } evidenceId)
+                await RequireBoxPhotoAsync(evidenceId, batch.BatchId, slot.SlotId, ct);
             var now = clock.GetUtcNow();
             string reason;
             CrabUnit? replaced = null;
@@ -112,8 +113,11 @@ public sealed class HoldingService(AppDbContext db, ICurrentUser me, TimeProvide
             });
             crab.InventoryStatus = "Holding";
             crab.UpdatedAt = now;
-            await db.Evidences.Where(e => e.EvidenceRecordId == req.EvidenceId)
-                .ExecuteUpdateAsync(s => s.SetProperty(e => e.CrabUnitId, crab.CrabUnitId).SetProperty(e => e.EvidenceKind, reason == "Stock" ? "Stocking" : "Restock"), ct);
+            if (req.EvidenceId is { } boxEvidenceId)
+            {
+                await db.Evidences.Where(e => e.EvidenceRecordId == boxEvidenceId)
+                    .ExecuteUpdateAsync(s => s.SetProperty(e => e.CrabUnitId, crab.CrabUnitId).SetProperty(e => e.EvidenceKind, reason == "Stock" ? "Stocking" : "Restock"), ct);
+            }
             db.InventoryEvents.Add(Event(crab, "Boxed", now, slot.SlotId, req.EvidenceId,
                 replaced is null ? $"Thả vào hộp {slot.SlotCode}" : $"Thả bù thay {replaced.CrabCode} ở hộp {slot.SlotCode}"));
             // BR-104, BR-105, BR-109: thả con đầu tiên mở đợt lưu nuôi, Lô chuyển InProduction, ngày thả là ngày đó.
@@ -279,11 +283,11 @@ public sealed class HoldingService(AppDbContext db, ICurrentUser me, TimeProvide
             .Join(db.CrabUnits, a => a.CrabUnitId, c => c.CrabUnitId, (a, c) => new { a.SlotId, c.CrabCode, c.Condition, a.AssignedAt })
             .ToDictionaryAsync(x => x.SlotId, ct);
         var slots = await db.PhysicalSlots.AsNoTracking().Where(s => slotIds.Contains(s.SlotId)).OrderBy(s => s.SlotCode)
-            .Select(s => new { s.SlotId, s.SlotCode, s.Status, s.RackNo, s.TierNo, s.ColumnNo }).ToListAsync(ct);
+            .Select(s => new { s.SlotId, s.SlotCode, s.Status, s.RowCode, s.RackNo, s.TierNo, s.ColumnNo }).ToListAsync(ct);
         return slots.Select(s =>
         {
             var crab = open.GetValueOrDefault(s.SlotId);
-            return new BoxStateResponse(s.SlotCode, s.Status, s.RackNo, s.TierNo, s.ColumnNo, crab?.CrabCode, crab?.Condition, crab?.AssignedAt);
+            return new BoxStateResponse(s.SlotCode, s.Status, s.RackNo, s.TierNo, s.ColumnNo, crab?.CrabCode, crab?.Condition, crab?.AssignedAt, s.RowCode);
         }).ToList();
     }
 
@@ -312,8 +316,11 @@ public sealed class HoldingService(AppDbContext db, ICurrentUser me, TimeProvide
 
     private async Task<PhysicalSlot> SlotAsync(Batch batch, string slotCode, CancellationToken ct)
     {
+        var trimmed = slotCode.Trim();
+        if (trimmed.StartsWith('~'))
+            throw new BusinessRuleException("holding.slot_unnumbered", "Ô kệ chưa được đánh số hộp nên chưa thể thả cua.");
         var slot = await db.PhysicalSlots.FromSqlInterpolated(
-                       $"SELECT * FROM dbo.physical_slot WITH (UPDLOCK, HOLDLOCK) WHERE operator_id = {batch.OperatorId} AND slot_code = {slotCode.Trim()}")
+                       $"SELECT * FROM dbo.physical_slot WITH (UPDLOCK, HOLDLOCK) WHERE operator_id = {batch.OperatorId} AND slot_code = {trimmed}")
                        .SingleOrDefaultAsync(ct)
                    ?? throw new NotFoundException("holding.slot_not_found", "Không tìm thấy hộp của hộ nuôi.");
         if (slot.Status == "Maintenance")
