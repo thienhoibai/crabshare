@@ -1,4 +1,4 @@
-import type { AutoNumberOptions, BoxLayoutItem } from './boxTypes'
+import type { AutoNumberOptions, BoxLayoutItem, WizardAutoNumberRequest, WizardRowRequest } from './boxTypes'
 
 const CODE_REGEX = /^[A-Za-z0-9 _-]{1,30}$/
 
@@ -152,13 +152,160 @@ export function findDuplicateSlotCode(
   return allFarmSlots.find((s) => s.slotId !== slotId && s.slotCode?.trim().toLowerCase() === key) ?? null
 }
 
-/** Gợi ý số hộp tiếp theo chưa dùng trong trại (dùng cho Wizard chế độ Thêm kệ mới). */
-export function suggestNextSlotNumber(allFarmSlots: readonly BoxLayoutItem[]): number {
+/** Gợi ý số hộp tiếp theo chưa dùng trong trại (luôn lấy max + 1, không lấp lỗ hổng). */
+export function suggestNextSlotNumber(allFarmSlots: readonly BoxLayoutItem[], prefix = ''): number {
+  const p = prefix.trim().toLowerCase()
   let max = 0
   for (const s of allFarmSlots) {
     if (!s.slotCode) continue
-    const m = /^(\d+)$/.exec(s.slotCode.trim())
+    let code = s.slotCode.trim()
+    if (p) {
+      if (!code.toLowerCase().startsWith(p)) continue
+      code = code.slice(p.length)
+    }
+    const m = /^(\d+)$/.exec(code)
     if (m) max = Math.max(max, Number(m[1]))
   }
   return max + 1
+}
+
+/** Gợi ý số thứ tự kệ tiếp theo trong dãy mặc định (luôn lấy max + 1, không tái sử dụng số kệ đã xoá ở giữa). */
+export function suggestNextRackNo(allFarmSlots: readonly BoxLayoutItem[], rowCode = 'A'): number {
+  const target = rowCode.trim().toUpperCase()
+  let max = 0
+  for (const s of allFarmSlots) {
+    if (s.rowCode?.trim().toUpperCase() === target && s.rackNo && s.rackNo > max) {
+      max = s.rackNo
+    }
+  }
+  return max + 1
+}
+
+export interface PlannedWizardCell {
+  rowCode: string
+  rackNo: number
+  tierNo: number
+  columnNo: number
+  slotCode: string | null
+  rackName?: string | null
+  sequenceIndex: number
+}
+
+/**
+ * Hàm thuần sinh danh sách ô + số hộp dự kiến — khớp 100% logic BoxService.GenerateWizardCells ở backend.
+ * Dùng chung cho cả Live Preview (2D/3D) và kiểm tra trùng trước khi bấm Xác nhận.
+ */
+export function generateWizardCells(
+  rows: readonly WizardRowRequest[],
+  auto: WizardAutoNumberRequest | null,
+): PlannedWizardCell[] {
+  const result: PlannedWizardCell[] = []
+  let counter = auto ? Math.max(1, Math.floor(auto.startFrom)) : 1
+  let seq = 0
+
+  const prefixFor = (rowCode: string, rackNo: number | null) => {
+    if (!auto) return ''
+    const custom = (auto.prefix ?? '').trim()
+    if (auto.scope === 'Row') return custom ? `${custom}${rowCode}-` : `${rowCode}-`
+    if (auto.scope === 'Rack') return custom ? `${custom}${rowCode}${rackNo}-` : `${rowCode}${rackNo}-`
+    return custom
+  }
+
+  for (const row of rows) {
+    const rowCode = row.rowCode.trim()
+    const rackName = row.rackName?.trim() || null
+    if (auto?.scope === 'Row') counter = Math.max(1, Math.floor(auto.startFrom))
+
+    const racks = Array.from({ length: Math.max(0, row.rackCount) }, (_, i) => row.startRackNo + i)
+    const orderedRacks = auto?.horizontal === 'RightToLeft' ? [...racks].reverse() : racks
+    const tiers = Array.from({ length: Math.max(0, row.tiersPerRack) }, (_, i) => i + 1)
+    const orderedTiers = auto?.vertical === 'BottomToTop' ? tiers : [...tiers].reverse()
+    const cols = Array.from({ length: Math.max(0, row.columnsPerTier) }, (_, i) => i + 1)
+    const orderedCols = auto?.horizontal === 'RightToLeft' ? [...cols].reverse() : cols
+
+    if (!auto) {
+      for (const rackNo of racks) {
+        for (const tierNo of tiers) {
+          for (const columnNo of cols) {
+            result.push({ rowCode, rackNo, tierNo, columnNo, slotCode: null, rackName, sequenceIndex: seq++ })
+          }
+        }
+      }
+      continue
+    }
+
+    if (auto.scope === 'Rack') {
+      for (const rackNo of orderedRacks) {
+        counter = Math.max(1, Math.floor(auto.startFrom))
+        const p = prefixFor(rowCode, rackNo)
+        if (auto.order === 'ColFirst') {
+          for (const columnNo of orderedCols)
+            for (const tierNo of orderedTiers)
+              result.push({ rowCode, rackNo, tierNo, columnNo, slotCode: formatSlotNumber(counter++, auto.width, p), rackName, sequenceIndex: seq++ })
+        } else {
+          for (const tierNo of orderedTiers)
+            for (const columnNo of orderedCols)
+              result.push({ rowCode, rackNo, tierNo, columnNo, slotCode: formatSlotNumber(counter++, auto.width, p), rackName, sequenceIndex: seq++ })
+        }
+      }
+    } else {
+      const p = prefixFor(rowCode, null)
+      if (auto.order === 'ColFirst') {
+        for (const rackNo of orderedRacks)
+          for (const columnNo of orderedCols)
+            for (const tierNo of orderedTiers)
+              result.push({ rowCode, rackNo, tierNo, columnNo, slotCode: formatSlotNumber(counter++, auto.width, p), rackName, sequenceIndex: seq++ })
+      } else {
+        for (const tierNo of orderedTiers)
+          for (const rackNo of orderedRacks)
+            for (const columnNo of orderedCols)
+              result.push({ rowCode, rackNo, tierNo, columnNo, slotCode: formatSlotNumber(counter++, auto.width, p), rackName, sequenceIndex: seq++ })
+      }
+    }
+  }
+  return result
+}
+
+/** Kiểm tra dải số dự kiến của wizard có bị trùng với các hộp đã tồn tại trong trại không. */
+export function findWizardDuplicates(
+  planned: readonly PlannedWizardCell[],
+  existingSlots: readonly BoxLayoutItem[],
+): string[] {
+  const existingSet = new Set<string>()
+  for (const s of existingSlots) {
+    if (s.slotCode) existingSet.add(s.slotCode.trim().toLowerCase())
+  }
+  const seen = new Set<string>()
+  const duplicates: string[] = []
+  for (const cell of planned) {
+    if (!cell.slotCode) continue
+    const key = cell.slotCode.trim().toLowerCase()
+    if (existingSet.has(key) || seen.has(key)) {
+      duplicates.push(cell.slotCode)
+    }
+    seen.add(key)
+  }
+  return duplicates
+}
+
+/** Chuyển kết quả generateWizardCells sang BoxLayoutItem[] để dùng chung với Rack3DView (Twin). */
+export function toPreviewLayoutItems(planned: readonly PlannedWizardCell[]): BoxLayoutItem[] {
+  return planned.map((cell, idx) => ({
+    slotId: -(idx + 1),
+    slotCode: cell.slotCode,
+    status: 'Available',
+    phase: cell.slotCode ? 'Empty' : 'Unnumbered',
+    rowCode: cell.rowCode,
+    rackNo: cell.rackNo,
+    rackName: cell.rackName ?? null,
+    tierNo: cell.tierNo,
+    columnNo: cell.columnNo,
+    batchCode: null,
+    crabCode: null,
+    crabCondition: null,
+    crabWeightG: null,
+    assignedAt: null,
+    deadCrabCode: null,
+    latestEvidence: null,
+  }))
 }

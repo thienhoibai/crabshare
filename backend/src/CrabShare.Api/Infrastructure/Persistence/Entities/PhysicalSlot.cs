@@ -28,6 +28,11 @@ public partial class PhysicalSlot
     public short? RackNo { get; set; }
 
     /// <summary>
+    /// Tên hiển thị của kệ do người nuôi đặt (tuỳ chọn)
+    /// </summary>
+    public string? RackName { get; set; }
+
+    /// <summary>
     /// Tầng trên kệ (tuỳ chọn)
     /// </summary>
     public short? TierNo { get; set; }

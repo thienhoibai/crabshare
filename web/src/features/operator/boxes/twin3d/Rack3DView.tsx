@@ -12,13 +12,26 @@ interface Props {
   highlightedSlotId: number | null
   focusToken: number
   onSelectSlot: (slotId: number | null) => void
+  readOnly?: boolean
+  showLegend?: boolean
+  height?: number | string
 }
 
-export default function Rack3DView({ items, selectedSlotId, highlightedSlotId, focusToken, onSelectSlot }: Props) {
+export default function Rack3DView({
+  items,
+  selectedSlotId,
+  highlightedSlotId,
+  focusToken,
+  onSelectSlot,
+  readOnly = false,
+  showLegend = true,
+  height,
+}: Props) {
   const hostRef = useRef<HTMLDivElement>(null)
   const sceneRef = useRef<FarmScene | null>(null)
   const [failed, setFailed] = useState(false)
   const [hover, setHover] = useState<{ item: BoxLayoutItem; x: number; y: number } | null>(null)
+  const [tapped, setTapped] = useState<BoxLayoutItem | null>(null)
 
   const layout = useMemo(() => computeLayout3d(items), [items])
   const colors = useMemo(() => items.map((b) => PHASE_STYLES[b.phase].color), [items])
@@ -29,8 +42,8 @@ export default function Rack3DView({ items, selectedSlotId, highlightedSlotId, f
     return idx >= 0 ? idx : null
   }, [items, selectedSlotId, highlightedSlotId])
 
-  const cbRef = useRef({ items, onSelectSlot })
-  cbRef.current = { items, onSelectSlot }
+  const cbRef = useRef({ items, onSelectSlot, readOnly })
+  cbRef.current = { items, onSelectSlot, readOnly }
 
   useEffect(() => {
     if (!hostRef.current) return
@@ -38,6 +51,10 @@ export default function Rack3DView({ items, selectedSlotId, highlightedSlotId, f
       sceneRef.current = new FarmScene(hostRef.current, {
         onPick: (idx) => {
           const picked = idx !== null ? cbRef.current.items[idx] : null
+          if (cbRef.current.readOnly) {
+            setTapped(picked)
+            return
+          }
           cbRef.current.onSelectSlot(picked ? picked.slotId : null)
         },
         onHover: (idx, x, y) => {
@@ -65,11 +82,16 @@ export default function Rack3DView({ items, selectedSlotId, highlightedSlotId, f
 
   return (
     <div className="op-stack">
-      <div className="op-3d-wrap">
+      <div className="op-3d-wrap" style={height ? { height } : undefined}>
         <div ref={hostRef} className="op-3d-host" />
         <div className="op-3d-hud">
+          {readOnly && tapped && (
+            <span className="op-3d-picked">
+              {tapped.slotCode ? `Hộp ${tapped.slotCode}` : 'Ô trống'} · T{tapped.tierNo}·C{tapped.columnNo}
+            </span>
+          )}
           <OpBtn type="button" sm variant="ghost" onClick={() => sceneRef.current?.fitCamera()}>
-            <Maximize2 size={14} /> Toàn trại
+            <Maximize2 size={14} /> Toàn kệ
           </OpBtn>
         </div>
         {failed && (
@@ -81,28 +103,31 @@ export default function Rack3DView({ items, selectedSlotId, highlightedSlotId, f
 
       {hover && (
         <div className="op-3d-tip" style={{ left: hover.x + 12, top: hover.y - 28 }}>
-          {hover.item.slotCode ? `Hộp ${hover.item.slotCode}` : 'Ô chưa gán số'} · {PHASE_STYLES[hover.item.phase].label}
-          {hover.item.rowCode ? ` · Dãy ${hover.item.rowCode} · Kệ ${hover.item.rackNo} · T${hover.item.tierNo} · C${hover.item.columnNo}` : ''}
+          {hover.item.slotCode ? `Hộp ${hover.item.slotCode}` : 'Ô chưa gán số'}
+          {!readOnly ? ` · ${PHASE_STYLES[hover.item.phase].label}` : ''}
+          {hover.item.rowCode ? ` · T${hover.item.tierNo} · C${hover.item.columnNo}` : ''}
         </div>
       )}
 
-      <div className="op-legend-row" aria-label="Chú giải trạng thái hộp">
-        {PHASE_LEGEND.map((phase) => {
-          const st = PHASE_STYLES[phase]
-          return (
-            <span key={phase} className="op-legend-item">
-              <span
-                className="op-legend-swatch"
-                style={{ backgroundColor: st.bg, borderColor: st.border, color: st.ink }}
-                aria-hidden="true"
-              >
-                {st.symbol}
+      {showLegend && (
+        <div className="op-legend-row" aria-label="Chú giải trạng thái hộp">
+          {PHASE_LEGEND.map((phase) => {
+            const st = PHASE_STYLES[phase]
+            return (
+              <span key={phase} className="op-legend-item">
+                <span
+                  className="op-legend-swatch"
+                  style={{ backgroundColor: st.bg, borderColor: st.border, color: st.ink }}
+                  aria-hidden="true"
+                >
+                  {st.symbol}
+                </span>
+                <span>{st.label}</span>
               </span>
-              <span>{st.label}</span>
-            </span>
-          )
-        })}
-      </div>
+            )
+          })}
+        </div>
+      )}
     </div>
   )
 }

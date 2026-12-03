@@ -30,6 +30,7 @@ export interface BoxLayoutItem {
   assignedAt: string | null
   deadCrabCode: string | null
   latestEvidence: BoxEvidenceResponse | null
+  rackName?: string | null
 }
 
 export interface BoxLayoutStats {
@@ -62,6 +63,24 @@ export interface WizardRowRequest {
   startRackNo: number
   tiersPerRack: number
   columnsPerTier: number
+  rackName?: string | null
+}
+
+export interface RenameRackRequest {
+  rowCode: string
+  rackNo: number
+  rackName?: string | null
+  expectedLayoutVersion?: string | null
+}
+
+export interface ResizeRackRequest {
+  rowCode: string
+  rackNo: number
+  tiersPerRack: number
+  columnsPerTier: number
+  rackName?: string | null
+  autoNumber?: WizardAutoNumberRequest | null
+  expectedLayoutVersion?: string | null
 }
 
 export interface WizardAutoNumberRequest {
