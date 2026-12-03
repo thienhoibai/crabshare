@@ -1,4 +1,4 @@
-import { useId, type ReactNode } from 'react'
+import { useId, useLayoutEffect, useRef, type ReactNode } from 'react'
 import { ArrowLeft } from 'lucide-react'
 import { Link } from 'react-router'
 import { SiteFooter } from '../../shared/layout/SiteShell'
@@ -8,11 +8,41 @@ import './auth.css'
 
 export default function AuthLayout({ mode, children }: { mode: 'register' | 'login'; children: ReactNode }) {
   const titleId = useId()
+  const captionTitleRef = useRef<HTMLElement>(null)
   const registering = mode === 'register'
   const title = registering ? 'Đăng ký' : 'Chào mừng trở lại'
 
+  useLayoutEffect(() => {
+    const heading = captionTitleRef.current
+    const track = heading?.parentElement
+    const page = heading?.closest('.auth-shell--login')
+    if (registering || !heading || !track || !page) return
+
+    const text = document.createRange()
+    text.selectNodeContents(heading)
+    const updateTrack = () => {
+      const firstLine = text.getClientRects().item(0)
+      if (firstLine) track.style.setProperty('--auth-crab-line-width', `${firstLine.width}px`)
+
+      const pageBounds = page.getBoundingClientRect()
+      const headingTop = heading.getBoundingClientRect().top
+      track.style.setProperty('--auth-crab-drop-entry', `${pageBounds.top - headingTop}px`)
+      track.style.setProperty('--auth-crab-drop-exit', `${pageBounds.bottom - headingTop}px`)
+    }
+
+    updateTrack()
+    const observer = new ResizeObserver(updateTrack)
+    observer.observe(track)
+    observer.observe(page)
+    document.fonts.addEventListener('loadingdone', updateTrack)
+    return () => {
+      observer.disconnect()
+      document.fonts.removeEventListener('loadingdone', updateTrack)
+    }
+  }, [registering])
+
   return (
-    <Shell theme="dark" className="auth-shell">
+    <Shell theme="dark" className={registering ? 'auth-shell' : 'auth-shell auth-shell--login'}>
       <div className="auth-stage">
         <div className="auth-backdrop" aria-hidden="true">
           <img src="/minhbach/crab-ras.webp" width={1122} height={1402} alt="" fetchPriority="high" />
@@ -30,10 +60,13 @@ export default function AuthLayout({ mode, children }: { mode: 'register' | 'log
             <h1 className="auth-heading rd-h2" id={titleId}>{title}</h1>
             {children}
           </section>
-          <div className="auth-aside">
-            <AuthMascot mode={mode} />
+          <div className="auth-aside" data-mode={mode}>
+            {registering && <AuthMascot mode={mode} />}
             <div className="auth-caption">
-              <strong>Nuôi cua trong hộp</strong>
+              <div className="auth-caption__title">
+                {!registering && <AuthMascot mode={mode} />}
+                <strong ref={captionTitleRef}>Nuôi cua trong hộp</strong>
+              </div>
               <span>Hệ thống lọc nước tuần hoàn (RAS)</span>
               {!registering && (
                 <ul>
