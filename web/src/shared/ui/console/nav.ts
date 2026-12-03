@@ -1,8 +1,8 @@
 /* Menu của từng cổng. Thêm trang mới: thêm một dòng ở đây và một route trong features/<cổng>/routes.tsx.
    Mục đang chọn được tính từ đường dẫn (href dài nhất khớp với đầu đường dẫn hiện tại). */
 import {
-  BadgeCheck, BellRing, Boxes, Building2, Camera, ClipboardCheck, ClipboardList, Coins, Cpu, FileSignature, Flag, Gavel, HandCoins, Handshake, Home,
-  LayoutGrid, MapPin, MessageSquareWarning, NotebookPen, Package, Receipt, Ruler, ScanEye, ScrollText, Settings, ShieldCheck, ShoppingBag, Sprout, Truck,
+  BadgeCheck, BellRing, Boxes, Building2, Camera, ClipboardCheck, ClipboardList, Coins, Cpu, FileSignature, Gavel, HandCoins, Handshake, Home,
+  LayoutGrid, MapPin, Package, Receipt, Ruler, Scale, ScanEye, ScrollText, Settings, ShieldCheck, ShoppingBag, Sprout, Truck,
   UserRound, Users, Vote, Wallet, type LucideIcon,
 } from 'lucide-react'
 import type { Role } from '../../auth/authStore'
@@ -19,6 +19,8 @@ export interface NavItem {
   short?: string
   /** Chỉ hiện với một trong các vai trò này. */
   roles?: Role[]
+  /** Các tiền tố đường dẫn khác cùng thuộc mục này (dùng cho trang hub có nhiều tab). */
+  matches?: string[]
 }
 
 export interface AreaConfig {
@@ -41,40 +43,26 @@ export const AREAS: Record<Area, AreaConfig> = {
     bell: '/operator/alerts',
     groups: [
       {
-        label: 'Vận hành',
+        label: 'Vận hành hằng ngày',
         items: [
           { href: '/operator', icon: Home, label: 'Tổng quan', tab: true },
-          { href: '/operator/batches', icon: LayoutGrid, label: 'Lô của tôi', short: 'Lô', tab: true },
+          { href: '/operator/batches', icon: LayoutGrid, label: 'Lô của tôi', short: 'Lô', tab: true, matches: ['/operator/batches', '/operator/log'] },
+          { href: '/operator/devices', icon: Scale, label: 'Trạm đo GradeAI', short: 'Trạm đo', tab: true },
+          { href: '/operator/alerts', icon: BellRing, label: 'Cần xử lý', short: 'Xử lý', tab: true, matches: ['/operator/alerts', '/operator/evidence', '/operator/claims'] },
+        ],
+      },
+      {
+        label: 'Giao nhận & Tài chính',
+        items: [
+          { href: '/operator/deliveries', icon: Truck, label: 'Giao hàng', matches: ['/operator/deliveries', '/operator/preorders'] },
+          { href: '/operator/disbursements', icon: HandCoins, label: 'Tài chính', matches: ['/operator/disbursements', '/operator/contract', '/operator/settlement'] },
+        ],
+      },
+      {
+        label: 'Cơ sở & Thiết lập',
+        items: [
           { href: '/operator/boxes', icon: Boxes, label: 'Hộp nuôi' },
-          { href: '/operator/log', icon: NotebookPen, label: 'Nhật ký chăm sóc', short: 'Nhật ký', tab: true },
-          { href: '/operator/devices', icon: Cpu, label: 'Thiết bị' },
-          { href: '/operator/alerts', icon: BellRing, label: 'Cảnh báo' },
-          { href: '/operator/evidence', icon: Flag, label: 'Bằng chứng cần giải trình' },
-        ],
-      },
-      {
-        label: 'Bán và giao',
-        items: [
-          { href: '/operator/preorders', icon: ShoppingBag, label: 'Đơn đặt trước' },
-          { href: '/operator/deliveries', icon: Truck, label: 'Giao hàng', tab: true },
-          { href: '/operator/claims', icon: MessageSquareWarning, label: 'Khiếu nại, trả hàng' },
-        ],
-      },
-      {
-        label: 'Tiền',
-        items: [
-          { href: '/operator/disbursements', icon: HandCoins, label: 'Giải ngân theo mốc' },
-          { href: '/operator/contract', icon: FileSignature, label: 'Hợp đồng góp vốn' },
-          { href: '/operator/settlement', icon: Receipt, label: 'Quyết toán' },
-          { href: '/operator/payout-account', icon: Wallet, label: 'Tài khoản nhận tiền' },
-        ],
-      },
-      {
-        label: 'Hồ sơ',
-        items: [
-          { href: '/operator/register', icon: Building2, label: 'Hồ sơ hộ nuôi' },
-          { href: '/operator/partners', icon: Handshake, label: 'Nhà cung cấp, bên thu mua' },
-          { href: '/operator/members', icon: Users, label: 'Nhân viên' },
+          { href: '/operator/register', icon: Building2, label: 'Hồ sơ & Cài đặt', matches: ['/operator/register', '/operator/payout-account', '/operator/partners'] },
         ],
       },
     ],
