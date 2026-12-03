@@ -1,4 +1,5 @@
 import { useEffect, useRef } from 'react'
+import AuthCrabArt, { CRAB_IMAGE } from './AuthCrabArt'
 
 type AuthMode = 'login' | 'register'
 
@@ -8,15 +9,14 @@ const GREETING: Record<AuthMode, string> = {
 }
 
 /**
- * Linh vật cua 2.5D ngồi trên mép thẻ biểu mẫu:
- * nghiêng 3D nhẹ theo con trỏ chuột, nổi nhịp nhàng và đổ bóng khớp mép thẻ.
+ * Cua đi trên dòng chữ ở trang đăng nhập và nghiêng theo con trỏ ở trang đăng ký.
  */
 export default function AuthMascot({ mode }: { mode: AuthMode }) {
   const rootRef = useRef<HTMLDivElement>(null)
 
   useEffect(() => {
     const el = rootRef.current
-    if (!el) return
+    if (!el || mode === 'login') return
     const reducedMotion = window.matchMedia('(prefers-reduced-motion: reduce)')
     const canHover = window.matchMedia('(hover: hover) and (pointer: fine)')
     if (reducedMotion.matches || !canHover.matches) return
@@ -73,23 +73,30 @@ export default function AuthMascot({ mode }: { mode: AuthMode }) {
       el.style.setProperty('--mx', '0')
       el.style.setProperty('--my', '0')
     }
-  }, [])
+  }, [mode])
 
   return (
     <div ref={rootRef} className="auth-mascot" aria-hidden="true">
-      <div className="auth-mascot__halo" />
-      <div className="auth-mascot__shadow" />
+      {mode === 'register' && (
+        <>
+          <div className="auth-mascot__halo" />
+          <div className="auth-mascot__shadow" />
+        </>
+      )}
       <div className="auth-mascot__stage">
         <div className="auth-mascot__figure">
-          <img
-            src="/auth/crab-mascot.png"
-            width={640}
-            height={498}
-            alt=""
-            decoding="async"
-            fetchPriority="high"
-            draggable={false}
-          />
+          {mode === 'login' ? <AuthCrabArt /> : (
+            <img
+              className="auth-mascot__art"
+              src={CRAB_IMAGE}
+              width={640}
+              height={498}
+              alt=""
+              decoding="async"
+              fetchPriority="high"
+              draggable={false}
+            />
+          )}
         </div>
         <div className="auth-mascot__bubble" key={mode}>
           <span>{GREETING[mode]}</span>

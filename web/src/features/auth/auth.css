@@ -104,7 +104,8 @@
   color: #f8f3eb;
   text-shadow: 0 2px 16px rgb(0 0 0 / 50%);
 }
-.auth-caption strong {
+.auth-caption__title strong {
+  display: block;
   font-size: clamp(26px, 5vw, 40px);
   font-weight: 650;
   line-height: 1.15;
@@ -198,7 +199,7 @@
   will-change: transform;
 }
 
-.auth-mascot__figure img {
+.auth-mascot__art {
   display: block;
   width: 100%;
   height: auto;
@@ -502,7 +503,7 @@
     border-radius: 2px;
     background: var(--accent);
   }
-  .auth-caption strong { max-width: 15ch; font-size: clamp(40px, 5vw, 68px); }
+  .auth-caption__title strong { max-width: 15ch; font-size: clamp(40px, 5vw, 68px); }
   .auth-caption span { font-size: 16px; }
   .auth-backdrop img {
     height: 100%;
@@ -516,6 +517,159 @@
       linear-gradient(0deg, rgb(var(--auth-scrim) / 78%), transparent 57%),
       linear-gradient(180deg, rgb(var(--auth-scrim) / 45%), transparent 25%);
   }
+}
+
+.auth-shell--login {
+  overflow: hidden;
+  overflow: clip;
+}
+
+.auth-shell--login .auth-top {
+  position: relative;
+  z-index: 2;
+}
+
+.auth-aside[data-mode="login"] {
+  --auth-crab-width: clamp(128px, 38vw, 180px);
+  --auth-crab-track-height: calc(var(--auth-crab-width) * 0.78 + 34px);
+  --auth-crab-loop: 15s;
+  --auth-crab-fall-drift: calc(var(--auth-crab-width) * 0.75);
+  z-index: 1;
+}
+
+.auth-aside[data-mode="login"] .auth-caption {
+  position: relative;
+}
+
+.auth-aside[data-mode="login"] .auth-caption__title {
+  display: grid;
+  min-width: 0;
+}
+
+.auth-aside[data-mode="login"] :is(.auth-caption__title strong, .auth-caption > span, .auth-caption > ul) {
+  position: relative;
+}
+
+.auth-aside[data-mode="login"] .auth-mascot {
+  display: block;
+  height: var(--auth-crab-track-height);
+  padding: 0;
+}
+
+.auth-aside[data-mode="login"] .auth-mascot__stage {
+  position: absolute;
+  inset-block-end: -6px;
+  inset-inline-start: 0;
+  /* Hết chiều dài đường đi thì mép ảnh gặp mép dòng chữ. */
+  width: max(24px, calc(var(--auth-crab-line-width, 100%) - var(--auth-crab-width)));
+  display: block;
+  perspective: none;
+  transform-style: flat;
+  transform-origin: calc(var(--auth-crab-width) / 2) 50%;
+  animation: auth-crab-walk var(--auth-crab-loop) linear infinite;
+}
+
+.auth-aside[data-mode="login"] .auth-mascot__figure {
+  width: var(--auth-crab-width);
+  transform: none;
+}
+
+.auth-aside[data-mode="login"] .auth-mascot__art {
+  animation: auth-crab-step var(--auth-crab-loop) ease-in-out infinite;
+}
+
+.auth-crab { overflow: visible; }
+
+.auth-crab__joint {
+  transform-box: view-box;
+  animation: auth-crab-joint var(--auth-crab-loop) ease-in-out infinite;
+}
+
+.auth-crab__knee { --auth-joint-angle: calc(10deg * var(--auth-leg-phase)); }
+.auth-crab__ankle { --auth-joint-angle: calc(-18deg * var(--auth-leg-phase)); }
+
+.auth-crab__gaze {
+  animation: auth-crab-look var(--auth-crab-loop) ease-in-out infinite;
+}
+
+.auth-aside[data-mode="login"] .auth-mascot__bubble {
+  inset-block-start: auto;
+  inset-block-end: calc(100% + 4px);
+  inset-inline-start: 12px;
+  width: max-content;
+  max-width: none;
+  white-space: nowrap;
+  animation: auth-crab-greeting var(--auth-crab-loop) linear infinite;
+}
+
+@media (min-width: 960px) {
+  .auth-aside[data-mode="login"] {
+    --auth-crab-width: clamp(156px, calc(21vw - 46px), 252px);
+    --auth-crab-fall-drift: calc(var(--auth-crab-width) * 0.45);
+  }
+
+  .auth-aside[data-mode="login"] .auth-mascot__stage { inset-block-end: -12px; }
+
+  .auth-aside[data-mode="login"] .auth-caption::before {
+    position: absolute;
+    inset-block-start: calc(var(--auth-crab-track-height) - 8px);
+    inset-inline-start: 0;
+    margin: 0;
+  }
+}
+
+@keyframes auth-crab-walk {
+  0% {
+    transform: translate3d(0, calc(var(--auth-crab-drop-entry, -100svh) - 40px), 0) rotate(-9deg);
+    animation-timing-function: ease-in;
+  }
+  6% { transform: translate3d(0, 0, 0) rotate(0); }
+  7.5% { transform: translate3d(0, -9px, 0) rotate(-4deg); }
+
+  9% { transform: translate3d(0, 0, 0); animation-timing-function: ease-in-out; }
+  19%, 24% { transform: translate3d(54%, 0, 0); animation-timing-function: ease-in-out; }
+  37%, 42% { transform: translate3d(100%, 0, 0); animation-timing-function: ease-in-out; }
+  59%, 64% { transform: translate3d(0, 0, 0); animation-timing-function: ease-in-out; }
+  84%, 88% { transform: translate3d(100%, 0, 0); animation-timing-function: ease-in-out; }
+
+  90% { transform: translate3d(calc(100% + 8px), 1px, 0) rotate(14deg); }
+  91% { transform: translate3d(calc(100% + 12px), -4px, 0) rotate(-9deg); animation-timing-function: ease-in; }
+  98%, 100% {
+    transform: translate3d(
+      calc(100% + var(--auth-crab-fall-drift)),
+      calc(var(--auth-crab-drop-exit, 100svh) + var(--auth-crab-width) + 32px),
+      0
+    ) rotate(76deg);
+  }
+}
+
+@keyframes auth-crab-step {
+  0%, 9%, 13%, 17%, 19%, 24%, 29%, 33%, 37%, 42%, 46%, 50%, 54%, 59%,
+  64%, 68%, 72%, 76%, 80%, 84%, 100% { transform: none; }
+  11%, 15%, 27%, 31%, 35%, 66%, 70%, 74%, 78%, 82% { transform: translateY(-3px) rotate(1.5deg); }
+  44%, 48%, 52%, 56% { transform: translateY(-3px) rotate(-1.5deg); }
+}
+
+@keyframes auth-crab-joint {
+  0%, 9%, 19%, 24%, 37%, 42%, 59%, 64%, 84%, 88%, 96%, 100% { transform: rotate(0); }
+  11%, 15%, 27%, 31%, 35%, 45%, 49%, 53%, 57%, 66%, 70%, 74%, 78%, 82%, 90%, 93% {
+    transform: rotate(var(--auth-joint-angle));
+  }
+  13%, 17%, 29%, 33%, 47%, 51%, 55%, 68%, 72%, 76%, 80%, 91.5% {
+    transform: rotate(calc(-0.75 * var(--auth-joint-angle)));
+  }
+}
+
+@keyframes auth-crab-look {
+  0%, 19%, 24%, 37%, 42%, 59%, 64%, 84%, 88%, 96%, 100% { transform: translate(0, 0); }
+  20.5%, 38.5%, 60.5%, 85% { transform: translate(-12px, 0); }
+  22.5%, 40.5%, 62.5%, 86.5% { transform: translate(12px, 0); }
+  90%, 93% { transform: translate(4px, 7px); }
+}
+
+@keyframes auth-crab-greeting {
+  0%, 7%, 31%, 100% { opacity: 0; }
+  10%, 24% { opacity: 1; }
 }
 
 @keyframes auth-rise {
@@ -552,6 +706,9 @@
   .auth-shell *,
   .auth-shell *::before,
   .auth-shell *::after { animation: none; transition: none; }
+  .auth-aside[data-mode="login"] :is(.auth-mascot__stage, .auth-mascot__art, .auth-mascot__bubble, .auth-crab__joint, .auth-crab__gaze) {
+    animation: none;
+  }
   .auth-mascot__halo,
   .auth-mascot__shadow,
   .auth-mascot__figure,

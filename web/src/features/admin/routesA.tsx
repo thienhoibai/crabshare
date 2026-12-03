@@ -3,6 +3,7 @@
 import { lazy, type ReactNode } from 'react'
 import type { RouteObject } from 'react-router'
 import { RequireRole } from '../../shared/auth/RequireRole'
+import { AdminHub } from './AdminHub'
 
 /** Khung /admin mở cho cả vai trò Kiểm định bằng chứng (chỉ dùng /admin/evidence), nên từng trang của Quản trị phải tự chặn theo vai trò. */
 export const adminOnly = (page: ReactNode) => <RequireRole roles={['PlatformAdmin']}>{page}</RequireRole>
@@ -23,16 +24,16 @@ const AdminAuditLog = lazy(() => import('./AdminAuditLog'))
 
 export const adminRoutesA: RouteObject[] = [
   { path: '/admin', element: adminOnly(<AdminDashboard />) },
-  { path: '/admin/parties', element: adminOnly(<AdminParties />) },
+  { path: '/admin/parties', element: adminOnly(<AdminHub hub="parties"><AdminParties /></AdminHub>) },
   { path: '/admin/parties/:partyId', element: adminOnly(<AdminPartyDetail />) },
-  { path: '/admin/operators', element: adminOnly(<AdminOperators />) },
-  { path: '/admin/users', element: adminOnly(<AdminUsers />) },
+  { path: '/admin/operators', element: adminOnly(<AdminHub hub="parties"><AdminOperators /></AdminHub>) },
+  { path: '/admin/users', element: adminOnly(<AdminHub hub="parties"><AdminUsers /></AdminHub>) },
   { path: '/admin/users/:id', element: adminOnly(<AdminUserDetail />) },
-  { path: '/admin/qc', element: adminOnly(<AdminQc />) },
-  { path: '/admin/batches', element: adminOnly(<AdminBatches />) },
+  { path: '/admin/qc', element: adminOnly(<AdminHub hub="parties"><AdminQc /></AdminHub>) },
+  { path: '/admin/batches', element: adminOnly(<AdminHub hub="batches"><AdminBatches /></AdminHub>) },
   { path: '/admin/batches/new', element: adminOnly(<AdminBatchCreate />) },
   { path: '/admin/batches/:code', element: adminOnly(<AdminBatchDetail />) },
-  { path: '/admin/funding', element: adminOnly(<AdminFunding />) },
-  { path: '/admin/parameters', element: adminOnly(<AdminParameters />) },
-  { path: '/admin/audit-log', element: adminOnly(<AdminAuditLog />) },
+  { path: '/admin/funding', element: adminOnly(<AdminHub hub="batches"><AdminFunding /></AdminHub>) },
+  { path: '/admin/parameters', element: adminOnly(<AdminHub hub="system"><AdminParameters /></AdminHub>) },
+  { path: '/admin/audit-log', element: adminOnly(<AdminHub hub="system"><AdminAuditLog /></AdminHub>) },
 ]
