@@ -1,29 +1,22 @@
 import { useEffect, useMemo, useRef, useState, type FormEvent } from 'react'
 import { ArrowRightLeft, ExternalLink, MapPin, NotebookPen, Pencil, RotateCcw, Sprout, Trash2, Wrench, X } from 'lucide-react'
 import type {
-  BatchResponse, BoxRequest, CaptureRequestResponse, CrabEventRequest, CrabUnitResponse, MoveRequest, PagedResultOfOperatorEvidenceItem,
+  BatchResponse, BoxRequest, CrabEventRequest, CrabUnitResponse, MoveRequest,
 } from '../../../shared/api/api.gen'
 import {
-  AuthImage, Field, Input, NumberInput, OpBtn, OpKv, OpMore, OpNote, OpPanel, OpPhoto, QueryView, RadioCards, Select, StatusBadge,
+  AuthImage, Field, Input, NumberInput, OpBtn, OpKv, OpMore, OpNote, OpPanel, OpPhoto, RadioCards, Select, StatusBadge,
   formatDateTime, http, label, useGet, useSend,
 } from '../../../shared/ui/console'
 import {
-  LocalError, RECORDABLE_EVENTS, actionError, crabEventLabel, useAction, usePhotoUpload, type RecordableEvent,
+  LocalError, RECORDABLE_EVENTS, actionError, useAction, usePhotoUpload, type RecordableEvent,
 } from '../opA'
-import { CaptureDialog } from '../OperatorEvidence'
 import CrabDetailModal from '../batch/tabs/CrabDetailModal'
-import { BOX_STYLES, PHASE_STYLES } from './boxPalette'
-import type { BoxVisualState } from './boxVisualState'
+import { PHASE_STYLES } from './boxPalette'
 import type { BoxLayoutItem, BulkBoxItemPatch } from './boxTypes'
 import { findDuplicateSlotCode, isValidSlotCode } from './numberingEngine'
 
 interface Props {
   box: BoxLayoutItem
-  arranging: boolean
-  visual?: BoxVisualState
-  feedKg?: number | null
-  continueStockBatch?: string
-  captureRequest?: CaptureRequestResponse
   allFarmSlots: readonly BoxLayoutItem[]
   batches: readonly BatchResponse[]
   selectedBatchCode: string
@@ -31,12 +24,12 @@ interface Props {
   onApplyBulk: (label: string, updates: BulkBoxItemPatch[], confirmOccupiedRename?: boolean) => Promise<boolean>
   onRemoveSlots?: (slotIds: number[]) => Promise<boolean>
   onAssignPosition?: (slotId: number, rowCode: string, rackNo: number, tierNo: number, columnNo: number) => Promise<boolean>
-  onStockedAdvance: (currentSlotId: number, batchCode: string) => void
+  onStockedAdvance: (currentSlotId: number) => void
   onClose: () => void
 }
 
 export default function BoxDetailPanel({
-  box, arranging, visual, feedKg, continueStockBatch, captureRequest,
+  box,
   allFarmSlots,
   batches,
   selectedBatchCode,
@@ -47,25 +40,16 @@ export default function BoxDetailPanel({
   onStockedAdvance,
   onClose,
 }: Props) {
-  const phaseStyle = visual ? BOX_STYLES[visual.status] : PHASE_STYLES[box.phase]
-  const historyCode = box.crabCode ?? box.deadCrabCode
-  const history = useGet<CrabUnitResponse>(historyCode ? '/api/crab-units/' + encodeURIComponent(historyCode) : null)
-  const [capturing, setCapturing] = useState<CaptureRequestResponse | null>(null)
-  const [showHistory, setShowHistory] = useState(false)
-  const events = [...(history.data?.events ?? [])].sort((a, b) => b.occurredAt.localeCompare(a.occurredAt))
-  const molt = events.find((event) => event.eventType === 'Molted')
-  const boxEvents = events.filter((event) => event.slotCode === box.slotCode)
-  const [stockOpen, setStockOpen] = useState(arranging || !!continueStockBatch || !!box.deadCrabCode)
+  const phaseStyle = PHASE_STYLES[box.phase]
   const eligibleBatches = useMemo(
     () => batches.filter((b) => b.hasHolding && (b.status === 'Sourcing' || b.status === 'InProduction')),
     [batches],
   )
   const defaultBatch = useMemo(() => {
-    if (continueStockBatch && eligibleBatches.some((b) => b.batchCode === continueStockBatch)) return continueStockBatch
     if (selectedBatchCode && eligibleBatches.some((b) => b.batchCode === selectedBatchCode)) return selectedBatchCode
     if (box.batchCode && eligibleBatches.some((b) => b.batchCode === box.batchCode)) return box.batchCode
     return eligibleBatches[0]?.batchCode ?? ''
-  }, [continueStockBatch, selectedBatchCode, box.batchCode, eligibleBatches])
+  }, [selectedBatchCode, box.batchCode, eligibleBatches])
 
   const [stockBatchCode, setStockBatchCode] = useState(defaultBatch)
   useEffect(() => {
@@ -96,12 +80,12 @@ export default function BoxDetailPanel({
     setRestockMode(box.deadCrabCode ? 'restock' : 'stock')
     setCrabInput('')
     setStockPhoto(null)
-    if (stockOpen && box.status === 'Available' && box.slotCode && continuousMode) {
+    if (box.status === 'Available' && box.slotCode && continuousMode) {
       setTimeout(() => crabInputRef.current?.focus(), 0)
     }
-  }, [box.slotId, box.deadCrabCode, box.status, box.slotCode, continuousMode, stockOpen])
+  }, [box.slotId, box.deadCrabCode, box.status, box.slotCode, continuousMode])
 
-  const canQueryCrabs = stockOpen && box.status === 'Available' && box.slotCode !== null && !!stockBatchCode
+  const canQueryCrabs = box.status === 'Available' && box.slotCode !== null && !!stockBatchCode
   const batchCrabs = useGet<CrabUnitResponse[]>(
     canQueryCrabs ? `/api/batches/${encodeURIComponent(stockBatchCode)}/crab-units` : null,
     undefined,
@@ -131,11 +115,11 @@ export default function BoxDetailPanel({
     return (await http.post<CrabUnitResponse>(`/api/batches/${encodeURIComponent(payload.batchCode)}/box-assignments`, body)).data
   }, {
     success: `Đã thả cua vào hộp ${box.slotCode ?? ''}.`,
-    onSuccess: (crab) => {
+    onSuccess: () => {
       setCrabInput('')
       setStockPhoto(null)
       if (continuousMode) {
-        onStockedAdvance(box.slotId, crab.batchCode)
+        onStockedAdvance(box.slotId)
       }
     },
   })
@@ -294,7 +278,7 @@ export default function BoxDetailPanel({
       <div className="op-inline" style={{ justifyContent: 'space-between', alignItems: 'flex-start' }}>
         <div>
           <h2 className="rd-h3" style={{ margin: 0 }}>
-            {box.slotCode ? `Hộp ${box.slotCode}` : 'Chưa gán số hộp'}
+            {box.slotCode ? `Hộp ${box.slotCode}` : 'Ô chưa gán số'}
           </h2>
           <small className="op-box-sub">{placeText}</small>
         </div>
@@ -310,17 +294,6 @@ export default function BoxDetailPanel({
           </button>
         </div>
       </div>
-
-      {!!visual?.reasons.length && <ul className="box-detail-reasons">
-        {visual.reasons.map((reason, index) => <li key={reason.label + index}>
-          <OpNote tone={reason.status === 'critical' ? 'danger' : 'warn'}>
-            {reason.label}{reason.href && <> · <a className="op-link" href={reason.href}>Xử lý</a></>}
-          </OpNote>
-        </li>)}
-      </ul>}
-      <BoxPhotos key={box.latestEvidence?.id ?? 0} box={box} stale={visual?.flags.stale}
-        onCapture={captureRequest ? () => setCapturing(captureRequest) : undefined} />
-      {capturing && <CaptureDialog request={capturing} onClose={() => setCapturing(null)} />}
 
       {/* Hộp lẻ chưa gán kệ: nút hành động nổi bật để xếp vào kệ */}
       {isUnpositioned && onAssignPosition && (
@@ -362,7 +335,7 @@ export default function BoxDetailPanel({
       )}
 
       {/* Đổi số / gán số hộp */}
-      {(arranging || !box.slotCode) && (renaming ? (
+      {renaming ? (
         <form className="op-stack" onSubmit={saveCode}>
           <Field label={box.slotCode ? 'Đổi số hộp' : 'Đặt số hộp'} required error={renameError ?? undefined}>
             <div className="op-inline" style={{ gap: 6 }}>
@@ -413,9 +386,10 @@ export default function BoxDetailPanel({
             </OpBtn>
           )}
         </div>
-      ))}
+      )}
 
       <OpKv items={[
+        { label: 'Trạng thái DB', value: <StatusBadge kind="box" value={box.status} /> },
         {
           label: 'Lô',
           value: box.batchCode
@@ -426,28 +400,24 @@ export default function BoxDetailPanel({
         { label: 'Cân lúc nhận', value: box.crabWeightG !== null ? `${box.crabWeightG} g` : null },
         { label: 'Thả vào hộp', value: box.assignedAt ? formatDateTime(box.assignedAt) : null },
         { label: 'Tình trạng cua', value: box.crabCondition ? <StatusBadge kind="crabCondition" value={box.crabCondition} /> : null },
-        { label: 'Số ngày nuôi', value: box.assignedAt ? Math.max(0, Math.floor((Date.now() - Date.parse(box.assignedAt)) / 86_400_000)) + ' ngày' : null },
-        { label: 'Lột vỏ gần nhất', value: molt ? formatDateTime(molt.occurredAt) : null },
-        { label: 'Thức ăn hôm nay (cả lô)', value: feedKg != null ? feedKg + ' kg' : null },
+        {
+          label: 'Ảnh gần nhất',
+          value: box.latestEvidence
+            ? <>{formatDateTime(box.latestEvidence.receivedAt)} · {label('evidence', box.latestEvidence.reviewStatus)}</>
+            : null,
+        },
       ]} />
 
-      {historyCode && <section className="box-history">
-        <h3>Lịch sử hộp</h3>
-        <QueryView query={history}>{() => <>
-          {boxEvents.length ? <ol>{boxEvents.slice(0, showHistory ? undefined : 4).map((event, index) =>
-            <li key={event.occurredAt + index}>
-              <b>{crabEventLabel(event.eventType)}</b><small>{formatDateTime(event.occurredAt)}</small>
-              {event.reason && <span>{event.reason}</span>}
-            </li>)}</ol> : <p>Chưa có sự kiện.</p>}
-          {boxEvents.length > 4 && <button type="button" className="op-link" onClick={() => setShowHistory(!showHistory)}>{showHistory ? 'Thu gọn' : 'Xem thêm'}</button>}
-        </>}</QueryView>
-      </section>}
-
-      {box.status === 'Available' && box.slotCode !== null && !stockOpen &&
-        <OpBtn type="button" full onClick={() => setStockOpen(true)}><Sprout size={16} /> Thả cua vào hộp</OpBtn>}
+      {box.latestEvidence && (
+        <div className="op-thumbs">
+          <figure style={{ margin: 0 }}>
+            <AuthImage path={`/api/operators/me/evidence/${box.latestEvidence.id}/image`} alt={`Ảnh hộp ${box.slotCode ?? ''}`} />
+          </figure>
+        </div>
+      )}
 
       {/* Hộp trống đã có số: Form Thả cua + Chế độ thả liên tục */}
-      {box.status === 'Available' && box.slotCode !== null && stockOpen && (
+      {box.status === 'Available' && box.slotCode !== null && (
         <div className="op-form__group">
           <div className="op-inline" style={{ justifyContent: 'space-between' }}>
             <strong style={{ fontSize: 14, display: 'inline-flex', alignItems: 'center', gap: 6 }}>
@@ -575,6 +545,9 @@ export default function BoxDetailPanel({
             <OpBtn type="button" sm variant={crabAction === 'event' ? 'primary' : 'ghost'} onClick={() => setCrabAction(crabAction === 'event' ? 'none' : 'event')}>
               <NotebookPen size={14} /> Ghi sự kiện
             </OpBtn>
+            <OpBtn type="button" sm variant={crabAction === 'move' ? 'primary' : 'ghost'} onClick={() => setCrabAction(crabAction === 'move' ? 'none' : 'move')}>
+              <ArrowRightLeft size={14} /> Chuyển hộp
+            </OpBtn>
             <a className="rd-btn rd-btn--ghost rd-btn--sm" href={`/operator/batches/${encodeURIComponent(box.batchCode)}/thu-hoach`}>
               <ExternalLink size={14} /> Thu hoạch / đo
             </a>
@@ -600,7 +573,7 @@ export default function BoxDetailPanel({
           {crabAction === 'move' && (
             <form className="op-form" onSubmit={(e) => { e.preventDefault(); if (moveTarget) moveCrab.mutate({ slotCode: moveTarget, reason: moveReason.trim() || null }) }}>
               <Field label="Chuyển sang hộp trống" required>
-                <Select autoFocus value={moveTarget} onChange={(e) => setMoveTarget(e.target.value)}>
+                <Select value={moveTarget} onChange={(e) => setMoveTarget(e.target.value)}>
                   <option value="">-- Chọn hộp trống --</option>
                   {emptyBoxesForMove.map((s) => (
                     <option key={s.slotId} value={s.slotCode!}>
@@ -621,17 +594,6 @@ export default function BoxDetailPanel({
         </div>
       )}
 
-      <div className="box-panel-actions">
-        <a className="rd-btn rd-btn--ghost" href="/operator/log"><NotebookPen size={16} /> Ghi nhật ký</a>
-        {box.crabCode && <OpBtn type="button" variant="ghost" aria-expanded={crabAction === 'move'}
-          onClick={() => setCrabAction(crabAction === 'move' ? 'none' : 'move')}><ArrowRightLeft size={16} /> Chuyển cua</OpBtn>}
-        {box.status === 'Available' && box.slotCode && <OpBtn type="button" variant="ghost" disabled={isMutatingBoxes}
-          onClick={() => {
-            if (window.confirm('Đặt hộp này vào trạng thái bảo trì?')) void onApplyBulk('Đã báo hỏng hộp', [
-              { slotId: box.slotId, updateSlotCode: false, status: 'Maintenance' },
-            ])
-          }}><Wrench size={16} /> Báo hỏng hộp</OpBtn>}
-      </div>
       {showCrabModal && box.crabCode && (
         <CrabDetailModal
           crabCode={box.crabCode}
@@ -645,56 +607,4 @@ export default function BoxDetailPanel({
     </OpPanel>
     </aside>
   )
-}
-
-function BoxPhotos({ box, stale, onCapture }: { box: BoxLayoutItem; stale?: boolean; onCapture?: () => void }) {
-  const latest = box.latestEvidence
-  const previous = useGet<PagedResultOfOperatorEvidenceItem>(
-    latest && box.slotCode ? '/api/operators/me/evidence?status=' : null,
-    { q: box.slotCode, pageSize: 20 }, { retry: false },
-  )
-  const images = latest ? [latest, ...(previous.data?.items ?? []).filter((item) =>
-    item.id !== latest.id && item.slotCode === box.slotCode && item.batchCode === box.batchCode &&
-    (item.mediaType.toLowerCase() === 'photo' || item.mediaType.toLowerCase().startsWith('image'))).slice(0, 3)] : []
-  const [index, setIndex] = useState(0)
-  const dialog = useRef<HTMLDialogElement>(null)
-  const src = (id: number) => '/api/operators/me/evidence/' + id + '/image'
-  const photoTime = (timestamp: string) => {
-    const days = Math.floor((Date.now() - Date.parse(timestamp)) / 86_400_000)
-    return formatDateTime(timestamp) + (days > 0 ? ' · ' + days + ' ngày trước' : '')
-  }
-  const status = (value: string) => value === 'Accepted' ? 'Đã duyệt' :
-    value === 'Rejected' ? 'Không đạt' : label('evidence', value)
-  return <section className="box-photos">
-    <h3>Ảnh cua gần nhất</h3>
-    {latest ? <>
-      <button className="box-photo-main" type="button" onClick={() => { setIndex(0); dialog.current?.showModal() }} aria-label="Mở ảnh cua gần nhất">
-        <AuthImage zoom={false} path={src(latest.id)} alt={'Ảnh hộp ' + (box.slotCode ?? '')} />
-        {stale && <span>Ảnh bằng chứng đã cũ</span>}
-      </button>
-      <p>{photoTime(latest.receivedAt)} <span className="op-badge" style={{
-        background: (latest.reviewStatus === 'Accepted' ? BOX_STYLES.harvested : BOX_STYLES.warning).bg,
-        color: (latest.reviewStatus === 'Accepted' ? BOX_STYLES.harvested : BOX_STYLES.warning).ink,
-      }}>{status(latest.reviewStatus)}</span></p>
-      {images.length > 1 && <div className="box-thumbnails">
-        {images.slice(1).map((image, i) => <button key={image.id} type="button" aria-label={'Mở ảnh ngày ' + formatDateTime(image.receivedAt)}
-          onClick={() => { setIndex(i + 1); dialog.current?.showModal() }}>
-          <AuthImage zoom={false} path={src(image.id)} alt="" />
-        </button>)}
-      </div>}
-      <dialog ref={dialog} className="box-photo-dialog" aria-label="Ảnh bằng chứng" onKeyDown={(event) => {
-        if (event.key === 'ArrowLeft') setIndex((current) => (current - 1 + images.length) % images.length)
-        if (event.key === 'ArrowRight') setIndex((current) => (current + 1) % images.length)
-      }}>
-        <button type="button" className="rd-iconbtn" aria-label="Đóng ảnh" onClick={() => dialog.current?.close()}><X size={20} /></button>
-        {images[index] && <><AuthImage zoom={false} path={src(images[index].id)} alt={'Ảnh hộp ' + (box.slotCode ?? '')} />
-          <p>{formatDateTime(images[index].receivedAt)} · {status(images[index].reviewStatus)}</p></>}
-        {images.length > 1 && <div className="box-controls">
-          <button type="button" onClick={() => setIndex((index - 1 + images.length) % images.length)}>Ảnh trước</button>
-          <button type="button" onClick={() => setIndex((index + 1) % images.length)}>Ảnh tiếp</button>
-        </div>}
-      </dialog>
-    </> : <div className="box-photo-empty"><p>Hộp chưa có ảnh bằng chứng.</p>{!onCapture && <a className="rd-btn rd-btn--ghost" href="/operator/evidence">Xem yêu cầu chụp ảnh</a>}</div>}
-    {onCapture && <OpBtn type="button" variant="ghost" onClick={onCapture}>Chụp ảnh</OpBtn>}
-  </section>
 }

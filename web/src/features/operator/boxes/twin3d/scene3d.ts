@@ -5,7 +5,6 @@ import { OrbitControls } from 'three/examples/jsm/controls/OrbitControls.js'
 import { BOX_SIZE, RACK_GEOMETRY, type FarmLayout } from './layout3d'
 
 export interface SceneCallbacks {
-  allowRackZoom?: boolean
   onPick(index: number | null): void
   onHover(index: number | null, clientX: number, clientY: number): void
 }
@@ -47,7 +46,7 @@ export class FarmScene {
   private readonly farm = new THREE.Group()
   private readonly raycaster = new THREE.Raycaster()
   private readonly pointer = new THREE.Vector2()
-  private lastFrameAt = performance.now()
+  private readonly clock = new THREE.Clock()
   private readonly colorCache = new Map<string, THREE.Color>()
   private readonly resizeObserver: ResizeObserver
   private readonly selection: THREE.Group
@@ -62,9 +61,6 @@ export class FarmScene {
   private hoverIndex: number | null = null
   private hoverQueued: PointerEvent | null = null
   private frame = 0
-  private readonly markers = new THREE.Group()
-  private criticalOutline: THREE.MeshBasicMaterial | null = null
-  private readonly reducedMotion = window.matchMedia('(prefers-reduced-motion: reduce)')
   private disposed = false
 
   constructor(container: HTMLElement, cb: SceneCallbacks) {
@@ -91,7 +87,7 @@ export class FarmScene {
     const grid = new THREE.GridHelper(400, 400, '#c3ced8', '#cdd7e0')
     grid.position.y = 0.002
     this.scene.add(grid)
-    this.scene.add(this.farm, this.markers)
+    this.scene.add(this.farm)
 
     const { w, h, d } = BOX_SIZE
     const glow = new THREE.Mesh(
@@ -154,9 +150,7 @@ export class FarmScene {
     this.boxes = boxes
     this.farm.add(boxes)
 
-    const boxEdges = new THREE.EdgesGeometry(boxGeo)
-    const unitEdges = boxEdges.getAttribute('position').array as Float32Array
-    boxEdges.dispose()
+    const unitEdges = new THREE.EdgesGeometry(boxGeo).getAttribute('position').array as Float32Array
     const edges = new Float32Array(unitEdges.length * n)
     for (let i = 0; i < n; i++) {
       for (let k = 0; k < unitEdges.length; k += 3) {
@@ -235,59 +229,9 @@ export class FarmScene {
     if (this.boxes.instanceColor) this.boxes.instanceColor.needsUpdate = true
   }
 
-  setMarkers(markers: { index: number; style: { symbol: string; color: string; ink: string; bg: string }; critical: boolean }[]) {
-    this.clearMarkers()
-    if (!this.layout) return
-    const size = BOX_SIZE
-    const mesh = markers.some((marker) => marker.critical) ? new THREE.InstancedMesh(
-      new THREE.BoxGeometry(size.w + 0.022, size.h + 0.022, size.d + 0.022),
-      new THREE.MeshBasicMaterial({ wireframe: true, transparent: true, color: '#fff', opacity: 0.7 }),
-      markers.filter((marker) => marker.critical).length,
-    ) : null
-    const matrix = new THREE.Matrix4()
-    const position = new THREE.Vector3()
-    for (const critical of [false, true]) {
-      const group = markers.filter((marker) => marker.critical === critical)
-      if (!group.length) continue
-      const { style } = group[0]
-      const sample = textSprite(style.symbol, 0.13, style.ink, style.bg)
-      const icons = new THREE.InstancedMesh(
-        new THREE.PlaneGeometry(sample.scale.x, sample.scale.y),
-        new THREE.MeshBasicMaterial({ map: sample.material.map, transparent: true, depthWrite: false, side: THREE.DoubleSide }),
-        group.length,
-      )
-      sample.material.dispose()
-      group.forEach(({ index }, iconIndex) => {
-        position.fromArray(this.layout!.positions, index * 3)
-        if (critical) mesh?.setMatrixAt(iconIndex, matrix.makeTranslation(position.x, position.y, position.z))
-        icons.setMatrixAt(iconIndex, matrix.makeTranslation(position.x, position.y + size.h * 0.27, position.z + size.d * 0.53))
-      })
-      this.markers.add(icons)
-    }
-    if (mesh) {
-      this.criticalOutline = mesh.material as THREE.MeshBasicMaterial
-      this.markers.add(mesh)
-    }
-  }
-
-  private clearMarkers() {
-    for (const child of this.markers.children) {
-      if (child instanceof THREE.InstancedMesh) {
-        child.geometry.dispose()
-        const material = child.material as THREE.MeshBasicMaterial
-        material.map?.dispose()
-        material.dispose()
-        child.dispose()
-      }
-    }
-    this.markers.clear()
-    this.criticalOutline = null
-  }
-
   setSelected(index: number | null, focus: boolean) {
     if (!this.layout || index === null || index < 0 || index * 3 >= this.layout.positions.length) {
       this.selection.visible = false
-      this.tween = null
       return
     }
     const pos = new THREE.Vector3().fromArray(this.layout.positions, index * 3)
@@ -297,33 +241,14 @@ export class FarmScene {
       const dir = this.camera.position.clone().sub(this.controls.target).normalize()
       if (dir.y < 0.35) dir.setY(0.35).normalize()
       const dist = Math.min(this.camera.position.distanceTo(this.controls.target), 3.6)
-      this.flyTo(pos, pos.clone().addScaledVector(dir, dist))
+      this.tween = {
+        t: 0,
+        fromT: this.controls.target.clone(),
+        toT: pos,
+        fromC: this.camera.position.clone(),
+        toC: pos.clone().addScaledVector(dir, dist),
+      }
     }
-  }
-
-  private flyTo(target: THREE.Vector3, camera: THREE.Vector3) {
-    if (this.reducedMotion.matches) {
-      this.tween = null
-      this.controls.target.copy(target)
-      this.camera.position.copy(camera)
-      this.controls.update()
-      return
-    }
-    this.tween = {
-      t: 0,
-      fromT: this.controls.target.clone(), toT: target,
-      fromC: this.camera.position.clone(), toC: camera,
-    }
-  }
-
-  focusRack(index: number) {
-    const rack = this.layout?.racks[index]
-    if (!rack) return
-    const height = RACK_GEOMETRY.BASE_Y + rack.tiers * RACK_GEOMETRY.TIER_PITCH
-    const center = new THREE.Vector3((rack.x0 + rack.x1) / 2, height / 2, rack.z)
-    const fov = Math.tan(THREE.MathUtils.degToRad(this.camera.fov / 2))
-    const distance = Math.max((rack.x1 - rack.x0 + 0.6) / (2 * fov * this.camera.aspect), height / fov, 1.8)
-    this.flyTo(center, center.clone().addScaledVector(new THREE.Vector3(0, 0.25, 1).normalize(), distance))
   }
 
   fitCamera() {
@@ -333,7 +258,7 @@ export class FarmScene {
     const hfov = 2 * Math.atan(Math.tan(vfov / 2) * this.camera.aspect)
     const fitW = (x / 2 + 0.5) / Math.tan(hfov / 2)
     const fitH = ((z + y) / 2 + 0.5) / Math.tan(vfov / 2)
-    const dist = Math.max(fitW, fitH, 2.8) * 1.06
+    const dist = Math.max(fitW * (this.camera.aspect < 1 ? 0.7 : 1), fitH, 2.8) * 1.06
     const dir = new THREE.Vector3(0, 0.52, 0.85).normalize()
     this.controls.target.set(0, Math.min(1, y / 2), 0)
     this.camera.position.copy(this.controls.target).addScaledVector(dir, dist)
@@ -364,15 +289,7 @@ export class FarmScene {
     const moved = Math.hypot(e.clientX - this.down.x, e.clientY - this.down.y)
     this.down = null
     if (moved > CLICK_SLOP_PX || e.button !== 0) return
-    const slot = this.pick(e)
-    if (slot === null && this.cb.allowRackZoom) {
-      const label = this.raycaster.intersectObjects(this.rackLabels.filter((sprite) => sprite.visible), false)[0]?.object
-      if (label) {
-        this.focusRack(this.rackLabels.indexOf(label as THREE.Sprite))
-        return
-      }
-    }
-    this.cb.onPick(slot)
+    this.cb.onPick(this.pick(e))
   }
 
   private onMove = (e: PointerEvent) => {
@@ -411,9 +328,7 @@ export class FarmScene {
   private loop = () => {
     if (this.disposed) return
     this.frame = requestAnimationFrame(this.loop)
-    const frameAt = performance.now()
-    const dt = Math.min((frameAt - this.lastFrameAt) / 1000, 0.1)
-    this.lastFrameAt = frameAt
+    const dt = Math.min(this.clock.getDelta(), 0.1)
 
     if (this.hoverQueued && !this.down) {
       const e = this.hoverQueued
@@ -432,19 +347,15 @@ export class FarmScene {
       const camDist = this.camera.position.distanceTo(this.controls.target)
       const showRows = camDist > 8.5
       for (const s of this.rowLabels) s.visible = showRows
-      for (const s of this.rackLabels) s.visible = this.cb.allowRackZoom || !showRows
+      for (const s of this.rackLabels) s.visible = !showRows
     }
     this.controls.update()
-    if (this.criticalOutline && !this.reducedMotion.matches) {
-      this.criticalOutline.opacity = 0.72 + 0.16 * Math.sin(frameAt / 450)
-    }
     this.renderer.render(this.scene, this.camera)
   }
 
   private clearFarm() {
     this.farm.traverse((o) => {
       const obj = o as THREE.Mesh
-      if (obj instanceof THREE.InstancedMesh) obj.dispose()
       if (obj.geometry) obj.geometry.dispose()
       const mat = obj.material as THREE.Material | THREE.Material[] | undefined
       if (mat) for (const mm of Array.isArray(mat) ? mat : [mat]) {
@@ -459,7 +370,6 @@ export class FarmScene {
 
   dispose() {
     this.disposed = true
-    this.clearMarkers()
     cancelAnimationFrame(this.frame)
     this.resizeObserver.disconnect()
     this.canvas.removeEventListener('pointerdown', this.onDown)
