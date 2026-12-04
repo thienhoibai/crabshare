@@ -28,6 +28,7 @@ const LIFECYCLE_STAGES = [
 export default function OperatorDashboard() {
   const [selectedAlert, setSelectedAlert] = useState<AlertResponse | null>(null)
   const [recording, setRecording] = useState<{ batchCode: string; title: string } | null>(null)
+  const [selectedStage, setSelectedStage] = useState<(typeof LIFECYCLE_STAGES)[number]['key'] | null>(null)
   const now = Date.now()
   const today = farmDay(now)
   const todayText = farmDayLabel(now)
@@ -185,6 +186,10 @@ export default function OperatorDashboard() {
     ...stage,
     count: active.filter((batch) => (stage.statuses as readonly string[]).includes(batch.status)).length,
   }))
+  const currentStage = LIFECYCLE_STAGES.find((stage) => stage.key === selectedStage) ?? null
+  const visibleBatches = currentStage
+    ? running.filter((batch) => (currentStage.statuses as readonly string[]).includes(batch.status))
+    : running.slice(0, 8)
 
   return (
     <div className="farm-dashboard">
@@ -248,13 +253,22 @@ export default function OperatorDashboard() {
             <ol className="farm-pipeline" aria-label="Phân bổ lô theo giai đoạn">
               {stageCounts.map((stage) => {
                 const isActive = stage.count > 0
+                const isSelected = selectedStage === stage.key
                 return (
-                  <li key={stage.key} className={`farm-stage${isActive ? ' farm-stage--active' : ''}`}>
-                    <a className="farm-stage__link" href="/operator/batches">
+                  <li
+                    key={stage.key}
+                    className={`farm-stage${isActive ? ' farm-stage--active' : ''}${isSelected ? ' farm-stage--selected' : ''}`}
+                  >
+                    <button
+                      type="button"
+                      className="farm-stage__link"
+                      aria-pressed={isSelected}
+                      onClick={() => setSelectedStage((prev) => (prev === stage.key ? null : stage.key))}
+                    >
                       <span className="farm-stage__bar" aria-hidden="true" />
                       <span className="farm-stage__name">{stage.label}</span>
                       <b className="farm-stage__count">{isActive ? num(stage.count) : '—'}</b>
-                    </a>
+                    </button>
                   </li>
                 )
               })}
@@ -269,23 +283,48 @@ export default function OperatorDashboard() {
             ) : (
               <section className="farm-batches-section" aria-label="Lô đang chạy">
                 <div className="farm-section-head">
-                  <h2 className="rd-h3">Lô đang chạy</h2>
+                  <div className="farm-section-head__title">
+                    <h2 className="rd-h3">
+                      {currentStage ? `Lô đang chạy · ${currentStage.label}` : 'Lô đang chạy'}
+                    </h2>
+                    {currentStage && (
+                      <button
+                        type="button"
+                        className="farm-filter-clear"
+                        onClick={() => setSelectedStage(null)}
+                      >
+                        Bỏ lọc
+                      </button>
+                    )}
+                  </div>
                   <a className="op-link" href="/operator/batches">Xem tất cả ({active.length}) <ChevronRight size={16} aria-hidden="true" /></a>
                 </div>
-                <div className="farm-batch-grid">
-                  {running.slice(0, 8).map((batch) => (
-                    <BatchCard
-                      key={batch.batchCode}
-                      batch={batch}
-                      today={today}
-                      devices={devices.data}
-                      needsAttention={attention.has(batch.batchCode)}
-                      hasAcknowledgedAlert={acknowledged.has(batch.batchCode)}
-                      hasOfflineAlert={openAlerts.some((alert) => alert.batchCode === batch.batchCode && alert.type === 'DeviceOffline')}
-                      onRecordLog={() => setRecording({ batchCode: batch.batchCode, title: batch.title })}
-                    />
-                  ))}
-                </div>
+                {visibleBatches.length === 0 && currentStage ? (
+                  <OpEmpty title={`Không có lô ở giai đoạn ${currentStage.label}`}>
+                    <button
+                      type="button"
+                      className="farm-filter-clear"
+                      onClick={() => setSelectedStage(null)}
+                    >
+                      Hiện tất cả lô đang chạy
+                    </button>
+                  </OpEmpty>
+                ) : (
+                  <div className="farm-batch-grid">
+                    {visibleBatches.map((batch) => (
+                      <BatchCard
+                        key={batch.batchCode}
+                        batch={batch}
+                        today={today}
+                        devices={devices.data}
+                        needsAttention={attention.has(batch.batchCode)}
+                        hasAcknowledgedAlert={acknowledged.has(batch.batchCode)}
+                        hasOfflineAlert={openAlerts.some((alert) => alert.batchCode === batch.batchCode && alert.type === 'DeviceOffline')}
+                        onRecordLog={() => setRecording({ batchCode: batch.batchCode, title: batch.title })}
+                      />
+                    ))}
+                  </div>
+                )}
               </section>
             )}
           </QueryView>
