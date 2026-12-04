@@ -109,8 +109,15 @@ public sealed class RegisterDeviceRequest
 
 public sealed record DeviceResponse(string DeviceCode, string DeviceType, long OperatorId, string ScopeType, string Scope, string Source, string Status,
     string? FirmwareVersion, DateTimeOffset? LastSeenAt, DateTimeOffset? LastCalibratedAt, short CalibrationPeriodDays, bool CalibrationDue,
-    int? QueueLength, string KeyPrefix);
+    int? QueueLength, string KeyPrefix, bool AutoScanEnabled = false, IReadOnlyList<string>? AutoScanTimes = null, DateTimeOffset? AutoScanLastTriggeredAt = null);
 public sealed record DeviceRegisteredResponse(DeviceResponse Device, string DeviceKey);
+
+public sealed class UpdateDeviceScheduleRequest
+{
+    public bool Enabled { get; set; }
+    /// <summary>Các khung giờ quét tự động hằng ngày theo giờ Việt Nam (HH:mm, tối đa 6 khung giờ/ngày).</summary>
+    public string[]? Times { get; set; }
+}
 
 public sealed class DeviceCommandRequest
 {

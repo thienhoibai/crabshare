@@ -829,6 +829,14 @@ export interface DeviceResponse {
   calibrationDue: boolean
   queueLength: number | null
   keyPrefix: string
+  autoScanEnabled?: boolean
+  autoScanTimes?: string[] | null
+  autoScanLastTriggeredAt?: string | null
+}
+
+export interface UpdateDeviceScheduleRequest {
+  enabled: boolean
+  times: string[]
 }
 
 export interface DirectSaleResponse {
