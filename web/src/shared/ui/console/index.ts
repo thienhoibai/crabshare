@@ -1,6 +1,7 @@
 /* Một điểm nhập cho bộ giao diện khu điều hành: import { OpPanel, Field, useGet … } from '../../shared/ui/console'. */
 export * from './ui'
 export * from './parts'
+export * from './DateInput'
 export * from './toast'
 export { label, tone, options, specName, type StatusKind } from './status'
 export { AREAS, areasFor, type Area } from './nav'

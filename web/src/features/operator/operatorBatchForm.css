@@ -1,0 +1,260 @@
+/* Giao diện tạo / sửa Lô P: cột form ~720px + cột phải Tóm tắt lô + thanh bước rõ nét + thanh hành động dính đáy. */
+
+.bf-page {
+  display: grid;
+  gap: 20px;
+}
+
+.bf-page .op-heading h1.rd-h2 {
+  letter-spacing: -0.01em;
+  font-variation-settings: 'wght' 650, 'wdth' 96, 'opsz' 96;
+  line-height: 1.12;
+}
+
+/* ---------- thanh các bước ---------- */
+.bf-stepper {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 12px 16px;
+}
+
+.bf-stepper__count {
+  font-size: 13px;
+  font-weight: 700;
+  color: var(--fg);
+  padding: 6px 12px;
+  border-radius: 999px;
+  background: var(--surface);
+  border: 1px solid var(--line);
+  white-space: nowrap;
+}
+
+.bf-steps {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 6px;
+  padding: 5px;
+  border-radius: 999px;
+  background: var(--surface);
+  border: 1px solid var(--line);
+}
+
+.bf-step {
+  display: inline-flex;
+  align-items: center;
+  gap: 8px;
+  padding: 8px 14px 8px 10px;
+  border-radius: 999px;
+  font-size: 14px;
+  font-weight: 600;
+  color: var(--fg);
+  white-space: nowrap;
+  transition: background-color 0.2s, color 0.2s, border-color 0.2s;
+}
+
+.bf-step:hover:not(:disabled) {
+  background: var(--input);
+}
+
+.bf-step__dot {
+  width: 22px;
+  height: 22px;
+  border-radius: 50%;
+  display: grid;
+  place-items: center;
+  font-size: 12px;
+  font-weight: 700;
+  background: var(--surface-2);
+  color: var(--fg);
+  flex: none;
+}
+
+.bf-step.is-on,
+.bf-step.is-on:hover {
+  background: var(--fg);
+  color: var(--bg);
+}
+
+.bf-step.is-on .bf-step__dot {
+  background: var(--accent);
+  color: #fff;
+}
+
+.bf-step.is-done {
+  color: var(--fg);
+}
+
+.bf-step.is-done .bf-step__dot {
+  background: var(--ok);
+  color: #06281a;
+}
+
+.bf-step.is-locked,
+.bf-step:disabled {
+  color: var(--muted);
+  cursor: not-allowed;
+}
+
+.bf-step.is-locked .bf-step__dot,
+.bf-step:disabled .bf-step__dot {
+  background: var(--input);
+  border: 1px solid var(--line);
+  color: var(--muted);
+}
+
+/* ---------- bố cục 2 cột: form ~720px + tóm tắt phải ---------- */
+.bf-layout {
+  display: grid;
+  grid-template-columns: minmax(0, 720px) minmax(270px, 340px);
+  gap: 24px;
+  align-items: start;
+}
+
+.bf-main {
+  display: grid;
+  gap: 16px;
+  min-width: 0;
+}
+
+@media (max-width: 1040px) {
+  .bf-layout {
+    grid-template-columns: minmax(0, 720px);
+  }
+}
+
+.bf-required-note {
+  font-size: 13px;
+  color: var(--muted);
+}
+
+/* ---------- cột phải Tóm tắt lô ---------- */
+.bf-summary {
+  gap: 16px;
+}
+
+.bf-summary__head {
+  display: grid;
+  gap: 4px;
+  padding-bottom: 12px;
+  border-bottom: 1px solid var(--line);
+}
+
+.bf-summary__eyebrow {
+  font-size: 11px;
+  font-weight: 700;
+  letter-spacing: 0.1em;
+  text-transform: uppercase;
+  color: var(--muted);
+}
+
+.bf-summary__title {
+  font-size: 16px;
+  font-weight: 700;
+  line-height: 1.3;
+  color: var(--fg);
+  overflow-wrap: anywhere;
+}
+
+.bf-summary__sub {
+  font-size: 13px;
+  color: var(--muted);
+}
+
+.bf-summary__divider {
+  height: 1px;
+  background: var(--line);
+  margin: 2px 0;
+}
+
+.bf-summary__val-danger {
+  color: var(--danger-ink);
+}
+
+.bf-summary__val-ok {
+  color: var(--ok-ink);
+}
+
+.bf-summary__val-muted {
+  color: var(--muted);
+  font-weight: 500;
+}
+
+/* ---------- thanh hành động dính đáy ---------- */
+.bf-sticky {
+  position: sticky;
+  bottom: 12px;
+  z-index: 30;
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: space-between;
+  gap: 12px 16px;
+  padding: 14px 18px;
+  border-radius: 20px;
+  background: color-mix(in srgb, var(--surface) 94%, transparent);
+  border: 1px solid color-mix(in srgb, var(--fg) 14%, transparent);
+  box-shadow: 0 18px 44px -20px rgba(21, 19, 15, 0.28);
+  -webkit-backdrop-filter: blur(14px);
+  backdrop-filter: blur(14px);
+}
+
+@media (max-width: 900px) {
+  .bf-sticky {
+    bottom: 78px;
+  }
+}
+
+.bf-sticky__meta {
+  display: grid;
+  gap: 2px;
+  min-width: 0;
+  flex: 1 1 220px;
+}
+
+.bf-sticky__missing {
+  font-size: 13px;
+  font-weight: 600;
+  color: var(--warn-ink);
+  line-height: 1.4;
+}
+
+.bf-sticky__missing.is-error {
+  color: var(--danger-ink);
+}
+
+.bf-sticky__saved {
+  display: inline-flex;
+  align-items: center;
+  gap: 5px;
+  font-size: 12px;
+  color: var(--muted);
+}
+
+.bf-sticky__actions {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 8px;
+  margin-left: auto;
+}
+
+/* Nút chính khi bị khoá vẫn đọc rõ, không mờ hồng khó thấy */
+.bf-sticky .rd-btn--primary:disabled {
+  background: var(--surface-2);
+  color: var(--muted);
+  border: 1px solid color-mix(in srgb, var(--fg) 14%, transparent);
+  opacity: 1;
+  filter: none;
+  box-shadow: none;
+}
+
+@media (max-width: 640px) {
+  .bf-steps {
+    border-radius: 18px;
+  }
+  .bf-sticky__actions {
+    width: 100%;
+    justify-content: flex-end;
+  }
+}

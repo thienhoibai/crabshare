@@ -2,7 +2,7 @@
    Lô → Giá và vốn (POST /api/batches hoặc PUT /api/batches/{code}) → Chi phí (PUT …/cost-plan) → Gửi duyệt (POST …/submit) hoặc huỷ (POST …/cancel). */
 import { useState } from 'react'
 import { useNavigate, useParams, useSearchParams } from 'react-router'
-import { ArrowLeft, Ban, Send } from 'lucide-react'
+import { ArrowLeft, Ban, Check, Send } from 'lucide-react'
 import type { BatchResponse, CancelBatchRequest, OperatorResponse } from '../../shared/api/api.gen'
 import {
   Field, OpAside, OpBack, OpBtn, OpConfirm, OpDl, OpError, OpFlow, OpHeading, OpLoading, OpNote, OpPanel, StatusBadge, TextArea, formatVnd, label, useGet, useSend,
@@ -10,30 +10,61 @@ import {
 } from '../../shared/ui/console'
 import BatchTermsForm, { type TermsPart } from './BatchTermsForm'
 import CostPlanEditor from './CostPlanEditor'
+import './operatorBatchForm.css'
 
 type Step = 'lo' | 'gia' | 'chi-phi' | 'gui-duyet'
-const STEPS: { key: Step; label: string }[] = [
-  { key: 'lo', label: '1. Lô' },
-  { key: 'gia', label: '2. Giá và vốn' },
-  { key: 'chi-phi', label: '3. Chi phí' },
-  { key: 'gui-duyet', label: '4. Gửi duyệt' },
+const STEPS: { key: Step; shortLabel: string }[] = [
+  { key: 'lo', shortLabel: 'Lô' },
+  { key: 'gia', shortLabel: 'Giá và vốn' },
+  { key: 'chi-phi', shortLabel: 'Chi phí' },
+  { key: 'gui-duyet', shortLabel: 'Gửi duyệt' },
 ]
 const isStep = (value: string | null): value is Step => STEPS.some((s) => s.key === value)
 
-function StepNav({ step, saved, onChange }: { step: Step; saved: boolean; onChange: (next: Step) => void }) {
+function StepNav({
+  step,
+  saved,
+  completedSteps,
+  onChange,
+}: {
+  step: Step
+  saved: boolean
+  completedSteps: Set<Step>
+  onChange: (next: Step) => void
+}) {
+  const currentIdx = STEPS.findIndex((s) => s.key === step)
   return (
-    <nav className="op-tabs" aria-label="Các bước soạn Lô">
-      {STEPS.map((s) => {
-        // Hai bước sau cần Lô đã được lưu.
-        const locked = !saved && (s.key === 'chi-phi' || s.key === 'gui-duyet')
-        return (
-          <button key={s.key} type="button" className={s.key === step ? 'is-on' : ''} aria-current={s.key === step ? 'step' : undefined} disabled={locked}
-            style={locked ? { opacity: 0.45, cursor: 'not-allowed' } : undefined} onClick={() => onChange(s.key)}>
-            {s.label}
-          </button>
-        )
-      })}
-    </nav>
+    <div className="bf-stepper">
+      <span className="bf-stepper__count">Bước {currentIdx + 1}/{STEPS.length}</span>
+      <nav className="bf-steps" aria-label="Các bước soạn Lô">
+        {STEPS.map((s, idx) => {
+          // Hai bước sau cần Lô đã được lưu trên hệ thống.
+          const locked = !saved && (s.key === 'chi-phi' || s.key === 'gui-duyet')
+          const isCurrent = s.key === step
+          const isDone = !isCurrent && (completedSteps.has(s.key) || idx < currentIdx)
+          return (
+            <button
+              key={s.key}
+              type="button"
+              className={[
+                'bf-step',
+                isCurrent ? 'is-on' : '',
+                isDone ? 'is-done' : '',
+                locked ? 'is-locked' : '',
+              ].filter(Boolean).join(' ')}
+              aria-current={isCurrent ? 'step' : undefined}
+              disabled={locked}
+              onClick={() => onChange(s.key)}
+            >
+              <span className="bf-step__dot" aria-hidden="true">
+                {isDone ? <Check size={13} strokeWidth={3} /> : idx + 1}
+              </span>
+              <span>{s.shortLabel}</span>
+            </button>
+          )
+        })}
+      </nav>
+    </div>
   )
 }
 
@@ -68,13 +99,18 @@ function SubmitStep({ batch }: { batch: BatchResponse }) {
   const ready = checks.every((c) => c.state === 'done')
 
   return (
-    <div className="op-split">
-      <div>
+    <div className="bf-layout">
+      <div className="bf-main">
         <OpPanel title="Kiểm tra trước khi gửi">
           <OpFlow steps={checks} />
         </OpPanel>
       </div>
-      <OpAside>
+      <OpAside className="bf-summary">
+        <div className="bf-summary__head">
+          <span className="bf-summary__eyebrow">Tóm tắt lô</span>
+          <b className="bf-summary__title">{batch.title}</b>
+          <span className="bf-summary__sub">{label('crabType', batch.crabType)} · {batch.plannedQuantity} con</span>
+        </div>
         <OpDl items={[
           { label: 'Chi phí chuẩn mỗi con', value: plan ? formatVnd(plan.costPerCrab) : '—' },
           { label: 'Vốn mục tiêu', value: plan ? formatVnd(batch.targetCapital) : '—' },
@@ -107,6 +143,7 @@ export default function OperatorBatchForm() {
   const navigate = useNavigate()
   const [params, setParams] = useSearchParams()
   const [draftPart, setDraftPart] = useState<TermsPart>('lo')
+  const [lotReady, setLotReady] = useState(false)
   const batch = useGet<BatchResponse>(code ? `/api/operators/me/batches/${encodeURIComponent(code)}` : null)
   const operator = useGet<OperatorResponse>(code ? null : '/api/operators/me', undefined, { retry: false })
   const wanted = params.get('buoc')
@@ -117,7 +154,7 @@ export default function OperatorBatchForm() {
   const heading = (
     <OpHeading
       crumb={<OpBack href={code ? `/operator/batches/${encodeURIComponent(code)}` : '/operator/batches'}><ArrowLeft size={16} /> {code ? 'Về trang của Lô' : 'Lô của tôi'}</OpBack>}
-      eyebrow={b ? `${b.batchCode} · ${label('crabType', b.crabType)}` : 'Lô P · góp vốn'}
+      eyebrow={b ? `${b.batchCode} · ${label('crabType', b.crabType)}` : 'Lô P · bạn nuôi, nhà đầu tư góp vốn'}
       title={b ? b.title : 'Tạo Lô P'}
       action={b ? <StatusBadge kind="batch" value={b.status} /> : undefined}
     />
@@ -133,14 +170,22 @@ export default function OperatorBatchForm() {
         : op?.memberRole && op.memberRole !== 'Owner'
           ? 'Chỉ chủ hộ nuôi mới được tạo Lô.'
           : 'Hồ sơ hộ nuôi chưa được duyệt nên chưa tạo được Lô.'
+    const completed = new Set<Step>()
+    if (lotReady) completed.add('lo')
+
     return (
-      <>
+      <div className="bf-page">
         {heading}
         {blocked && <OpNote tone="danger">{blockedText} <a className="op-link" href="/operator/register">Xem hồ sơ</a></OpNote>}
-        <StepNav step={step} saved={false} onChange={go} />
-        <BatchTermsForm batch={null} part={draftPart} onPart={setDraftPart}
-          onSaved={(saved) => navigate(`/operator/batches/${encodeURIComponent(saved.batchCode)}/edit?buoc=chi-phi`, { replace: true })} />
-      </>
+        <StepNav step={step} saved={false} completedSteps={completed} onChange={go} />
+        <BatchTermsForm
+          batch={null}
+          part={draftPart}
+          onPart={setDraftPart}
+          onLotReadyChange={setLotReady}
+          onSaved={(saved) => navigate(`/operator/batches/${encodeURIComponent(saved.batchCode)}/edit?buoc=chi-phi`, { replace: true })}
+        />
+      </div>
     )
   }
 
@@ -149,37 +194,56 @@ export default function OperatorBatchForm() {
 
   if (b.batchMode !== 'P' || !b.canEdit) {
     return (
-      <>
+      <div className="bf-page">
         {heading}
         <OpNote tone="info">
           {b.batchMode !== 'P' ? `Lô ${b.batchMode} do Admin soạn.` : `Lô ${label('batch', b.status).toLowerCase()} nên không sửa được.`}{' '}
           <a className="op-link" href={`/operator/batches/${encodeURIComponent(b.batchCode)}`}>Về trang của Lô</a>
         </OpNote>
-      </>
+      </div>
     )
   }
 
+  const completed = new Set<Step>(['lo'])
+  if (b.offers.length > 0 && b.offtakeBuyer) completed.add('gia')
+  if (b.costPlan && b.costPlan.status === 'Draft' && b.costPlan.items.length > 0) completed.add('chi-phi')
+
   const onTerms = step === 'lo' || step === 'gia'
   return (
-    <>
+    <div className="bf-page">
       {heading}
       {b.rejectionReason && <OpNote tone="danger"><b>Admin yêu cầu sửa:</b> {b.rejectionReason}</OpNote>}
-      <StepNav step={step} saved onChange={go} />
+      <StepNav step={step} saved completedSteps={completed} onChange={go} />
       {/* Giữ form điều khoản trong cây khi sang bước khác để số đang sửa dở không mất. */}
       <div hidden={!onTerms}>
         <BatchTermsForm key={b.batchCode} batch={b} part={step === 'gia' ? 'gia' : 'lo'} onPart={go} onSaved={() => go('chi-phi')} />
       </div>
       {step === 'chi-phi' && (
-        <>
-          <CostPlanEditor key={`${b.batchCode}-${b.costPlan?.versionNo ?? 0}`} batch={b} />
-          {b.costPlan?.status === 'Draft' && (
-            <div className="op-formfoot">
-              <OpBtn variant="ghost" onClick={() => go('gui-duyet')}>Sang bước gửi duyệt</OpBtn>
+        <div className="bf-layout">
+          <div className="bf-main">
+            <CostPlanEditor key={`${b.batchCode}-${b.costPlan?.versionNo ?? 0}`} batch={b} />
+            {b.costPlan?.status === 'Draft' && (
+              <div className="op-formfoot">
+                <OpBtn variant="ghost" onClick={() => go('gui-duyet')}>Sang bước gửi duyệt</OpBtn>
+              </div>
+            )}
+          </div>
+          <OpAside className="bf-summary">
+            <div className="bf-summary__head">
+              <span className="bf-summary__eyebrow">Tóm tắt lô</span>
+              <b className="bf-summary__title">{b.title}</b>
+              <span className="bf-summary__sub">{label('crabType', b.crabType)}</span>
             </div>
-          )}
-        </>
+            <OpDl items={[
+              { label: 'Hình thức', value: b.hasHolding ? `Có lưu nuôi (${b.holdingDays ?? 0} ngày)` : 'Không lưu nuôi' },
+              { label: 'Số con', value: `${b.plannedQuantity} con` },
+              { label: 'Chi phí chuẩn mỗi con', value: b.costPlan ? formatVnd(b.costPlan.costPerCrab) : 'Chưa lưu' },
+              { label: 'Vốn mục tiêu', value: b.costPlan ? formatVnd(b.targetCapital) : 'Chưa lưu', total: true },
+            ]} />
+          </OpAside>
+        </div>
       )}
       {step === 'gui-duyet' && <SubmitStep batch={b} />}
-    </>
+    </div>
   )
 }
