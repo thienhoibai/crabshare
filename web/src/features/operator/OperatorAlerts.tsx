@@ -3,6 +3,7 @@
 import { useState } from 'react'
 import { AlertTriangle, BellRing } from 'lucide-react'
 import type { AcknowledgeAlertRequest, AlertResponse } from '../../shared/api/api.gen'
+import CareLogDialog from './CareLogDialog'
 import {
   Field, OpBtn, OpConfirm, OpEmpty, OpHeading, OpIcon, OpPanel, OpTabs, QueryView, StatusBadge, TextArea, formatDateTime, label, tone, useGet, useSend,
 } from '../../shared/ui/console'
@@ -11,6 +12,9 @@ type Filter = 'todo' | 'Acknowledged' | 'Resolved' | 'all'
 const isOpen = (a: AlertResponse) => a.status === 'Open' || a.status === 'Escalated'
 const needsReply = (a: AlertResponse) => isOpen(a) && !a.acknowledgedAt
 const isLate = (a: AlertResponse) => new Date(a.ackDeadline).getTime() < Date.now()
+const vnDate = (iso: string | number) => new Date(new Date(iso).getTime() + 7 * 3600_000).toISOString().slice(0, 10)
+// Thiếu nhật ký của ngày đã qua, chưa đóng: ghi bù được. Ngày hôm nay thì ghi nhật ký bình thường.
+const canBackfill = (a: AlertResponse) => a.type === 'DataSilence' && isOpen(a) && vnDate(a.raisedAt) < vnDate(Date.now())
 
 export function AcknowledgeDialog({ alert, onClose }: { alert: AlertResponse; onClose: () => void }) {
   const [note, setNote] = useState('')
@@ -37,6 +41,7 @@ export function AcknowledgeDialog({ alert, onClose }: { alert: AlertResponse; on
 export default function OperatorAlerts() {
   const [filter, setFilter] = useState<Filter>('todo')
   const [selected, setSelected] = useState<AlertResponse | null>(null)
+  const [backfill, setBackfill] = useState<AlertResponse | null>(null)
   const alerts = useGet<AlertResponse[]>('/api/operators/me/alerts', undefined, { refetchInterval: 30_000 })
   const all = alerts.data ?? []
   const shown = all.filter((a) => (filter === 'all' ? true : filter === 'todo' ? isOpen(a) : a.status === filter))
@@ -78,7 +83,10 @@ export default function OperatorAlerts() {
                   {a.responseNote && <span>Đã xử lý: {a.responseNote}</span>}
                   {a.resolutionNote && <span>Admin: {a.resolutionNote}</span>}
                 </span>
-                <span>{needsReply(a) && <OpBtn sm variant={a.id === firstToReply ? 'primary' : 'ghost'} onClick={() => setSelected(a)}>Ghi cách xử lý</OpBtn>}</span>
+                <span className="op-inline">
+                  {canBackfill(a) && <OpBtn sm variant="primary" onClick={() => setBackfill(a)}>Ghi bù nhật ký</OpBtn>}
+                  {needsReply(a) && <OpBtn sm variant={a.id === firstToReply && !canBackfill(a) ? 'primary' : 'ghost'} onClick={() => setSelected(a)}>Ghi cách xử lý</OpBtn>}
+                </span>
               </article>
             ))}
           </OpPanel>
@@ -86,6 +94,7 @@ export default function OperatorAlerts() {
       </QueryView>
 
       {selected && <AcknowledgeDialog alert={selected} onClose={() => setSelected(null)} />}
+      {backfill && <CareLogDialog batchCode={backfill.batchCode} logDate={vnDate(backfill.raisedAt)} onClose={() => { setBackfill(null); void alerts.refetch() }} />}
     </>
   )
 }

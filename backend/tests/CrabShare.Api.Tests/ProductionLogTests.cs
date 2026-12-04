@@ -253,4 +253,41 @@ public partial class ProductionLogTests(KycDatabaseFixture fixture) : IClassFixt
         finally { await Db(async db => { await db.Database.ExecuteSqlRawAsync(failure == "alert" ? "ALTER TABLE dbo.care_record DROP CONSTRAINT ck_vi08_log_test_failure" : "DROP TRIGGER dbo.vi08_log_test_failure"); return true; }); }
         Assert.Equal(HttpStatusCode.Created, (await client.PostAsJsonAsync(Path(farm), Input())).StatusCode); await AssertChain();
     }
+
+    private static string VnDay(int offsetDays) => DateOnly.FromDateTime(DateTimeOffset.UtcNow.ToOffset(TimeSpan.FromHours(7)).DateTime).AddDays(offsetDays).ToString("yyyy-MM-dd", CultureInfo.InvariantCulture);
+    private Task<bool> SilenceAlert(Farm farm) => Db(async db =>
+    {
+        var raised = new DateTimeOffset(DateOnly.Parse(VnDay(-1), CultureInfo.InvariantCulture).ToDateTime(new TimeOnly(18, 30)), TimeSpan.FromHours(7));
+        db.Alerts.Add(new Alert { BatchId = farm.BatchId, AlertType = "DataSilence", Severity = "Medium", Message = "Chưa có nhật ký.", Status = "Escalated",
+            RaisedAt = raised, AckDeadline = raised.AddHours(2), EscalatedAt = raised.AddHours(2), CreatedAt = raised, UpdatedAt = raised });
+        await db.SaveChangesAsync(); return true;
+    });
+
+    [Fact]
+    public async Task Backfill_of_flagged_day_is_saved_and_auto_resolves_its_alert()
+    {
+        var farm = await Setup(); await SilenceAlert(farm); using var client = Client(farm.UserId);
+        var input = Input(); input["logDate"] = VnDay(-1);
+        using var response = await client.PostAsJsonAsync(Path(farm), input); Assert.Equal(HttpStatusCode.Created, response.StatusCode);
+        Assert.Equal(VnDay(-1), (await response.Content.ReadFromJsonAsync<JsonElement>()).GetProperty("logDate").GetString());
+        Assert.Equal("Resolved", await Db(db => db.Alerts.Where(a => a.BatchId == farm.BatchId).Select(a => a.Status).SingleAsync()));
+        Assert.True(await Db(db => db.AuditLogs.AnyAsync(a => a.EntityType == "Alert" && a.ActionType == "ResolveAlert" && a.ActorUserId == farm.UserId)));
+        await AssertChain();
+    }
+
+    [Fact]
+    public async Task Backfill_without_open_silence_alert_is_refused()
+    {
+        var farm = await Setup(); using var client = Client(farm.UserId);
+        var input = Input(); input["logDate"] = VnDay(-1);
+        await Error(await client.PostAsJsonAsync(Path(farm), input), HttpStatusCode.UnprocessableEntity, "production.backfill_not_allowed");
+    }
+
+    [Fact]
+    public async Task Future_log_date_is_refused()
+    {
+        var farm = await Setup(); using var client = Client(farm.UserId);
+        var input = Input(); input["logDate"] = VnDay(1);
+        await Error(await client.PostAsJsonAsync(Path(farm), input), HttpStatusCode.UnprocessableEntity, "production.invalid_log_date");
+    }
 }

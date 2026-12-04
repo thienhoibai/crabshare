@@ -13,6 +13,7 @@ import BatchTimeline from './BatchTimeline'
 
 type View = 'logs' | 'timeline'
 const PAGE_SIZE = 20
+const vnDate = (iso: string) => new Date(new Date(iso).getTime() + 7 * 3600_000).toISOString().slice(0, 10)
 
 export default function LogTab({ code, batch: b }: BatchTabProps) {
   const api = `/api/batches/${encodeURIComponent(code)}`
@@ -48,7 +49,7 @@ export default function LogTab({ code, batch: b }: BatchTabProps) {
                   columns={[
                     {
                       key: 'date', header: 'Ngày', cell: (l) => (
-                        <><b>{formatDate(l.logDate)}</b>{l.plausibilityFlag !== 'Ok' && <> <OpBadge tone="warn">{plausibilityLabel(l.plausibilityFlag)}</OpBadge></>}{l.source !== 'Manual' && <> <OpBadge>{logSourceLabel(l.source)}</OpBadge></>}{l.note && <><br /><small className="rd-muted">{l.note}</small></>}</>
+                        <><b>{formatDate(l.logDate)}</b>{l.source === 'Manual' && vnDate(l.createdAt) > l.logDate && <> <OpBadge tone="warn">Ghi bù</OpBadge></>}{l.plausibilityFlag !== 'Ok' && <> <OpBadge tone="warn">{plausibilityLabel(l.plausibilityFlag)}</OpBadge></>}{l.source !== 'Manual' && <> <OpBadge>{logSourceLabel(l.source)}</OpBadge></>}{l.note && <><br /><small className="rd-muted">{l.note}</small></>}</>
                       ),
                     },
                     { key: 'feed', header: 'Thức ăn', num: true, cell: (l) => num(l.feedKg, ' kg') },
