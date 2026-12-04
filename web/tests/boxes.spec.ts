@@ -114,6 +114,7 @@ test('wizard rút gọn 2 trường chính: tạo kệ 10x5 (1-50), thêm kệ 2
   await addDialog.getByRole('button', { name: /Tạo kệ \(32 hộp\)/ }).click()
 
   await expect(fact(page, 'Tổng số hộp')).toHaveText('82')
+  await page.getByRole('button', { name: '2D', exact: true }).click()
   await expect(page.getByRole('tab', { name: /Kệ 1/ })).toBeVisible()
   await expect(page.getByRole('tab', { name: /Kệ 2/ })).toBeVisible()
 })
@@ -137,6 +138,7 @@ test('chọn nhiều, đánh số tự động chặn trùng trong trại và ho
   })
 
   await page.goto(URL)
+  await page.getByRole('button', { name: '2D', exact: true }).click()
   await page.getByRole('button', { name: 'Chọn nhiều' }).click()
   await page.getByRole('button', { name: /^Hộp 1 ·/ }).click()
   await page.getByRole('button', { name: /^Hộp 2 ·/ }).click()
@@ -174,15 +176,16 @@ test('tìm số hộp chuyển đúng dãy/kệ và chuyển 2D <-> 3D giữ ngu
   api.get(LAYOUT_API, () => ({ approvedSlotCapacity: 1_000_000, layoutVersion: '2:v1', stats: buildStats(items), items }))
 
   await page.goto(URL)
+  await expect(page.locator('.op-3d-host canvas')).toBeVisible()
   await page.getByLabel('Tìm hộp').fill('0241')
 
   const panel = page.getByRole('region', { name: 'Chi tiết hộp 0241' })
   await expect(panel).toBeVisible()
   await expect(panel.getByText('Dãy B · Kệ 2 · Tầng 5 · Cột 1')).toBeVisible()
 
-  await page.getByRole('button', { name: '3D' }).click()
+  await page.getByRole('button', { name: '2D', exact: true }).click()
   await expect(panel).toBeVisible()
-  await page.getByRole('button', { name: '2D' }).click()
+  await page.getByRole('button', { name: '3D', exact: true }).click()
   await expect(panel).toBeVisible()
 })
 
@@ -215,6 +218,7 @@ test('thả cua liên tục bằng bàn phím nhảy ô kế và xử lý lỗi 
   })
 
   await page.goto(URL)
+  await page.getByRole('button', { name: '2D', exact: true }).click()
   await page.getByRole('button', { name: /^Hộp 0001 ·/ }).click()
 
   const panel1 = page.getByRole('region', { name: 'Chi tiết hộp 0001' })
@@ -266,6 +270,7 @@ test('dùng được trên màn hình điện thoại 390px và lối thoát th�
   await dialog.getByRole('button', { name: 'Thêm' }).click()
 
   await expect(fact(page, 'Tổng số hộp')).toHaveText('7')
+  await page.getByRole('button', { name: '2D', exact: true }).click()
   await page.getByRole('button', { name: /^Hộp 0101 ·/ }).click()
   await expect(page.getByRole('region', { name: 'Chi tiết hộp 0101' })).toBeVisible()
   await expect(page.getByRole('link', { name: CODE })).toBeVisible()
@@ -293,6 +298,7 @@ test('lọc theo Lô đang dùng chỉ hiển thị các hộp thuộc Lô đó 
   api.get(LAYOUT_API, () => ({ approvedSlotCapacity: 1_000_000, layoutVersion: '4:filter', stats: buildStats(items), items }))
 
   await page.goto(URL)
+  await page.getByRole('button', { name: '2D', exact: true }).click()
   await expect(fact(page, 'Tổng số hộp')).toHaveText('4')
   await expect(page.getByRole('button', { name: /^Hộp 0001 ·/ })).toBeVisible()
   await expect(page.getByRole('button', { name: /^Hộp 0004 ·/ })).toBeVisible()

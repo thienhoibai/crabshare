@@ -1,20 +1,25 @@
 /* Tab Lưu nuôi của một Lô (WF-05, BR-104…111, 120–128): sơ đồ hộp là chính, bấm một hộp để xem con cua hoặc xếp cua vào hộp trống.
    GET /api/batches/{code}/holding, /boxes, /crab-units. Xếp hộp và thả bù ở AssignBoxDialog; sự kiện và chuyển hộp ở CrabDetailModal.
    Danh sách từng con và thông tin đợt lưu nuôi nằm trong khối gấp. */
-import { useState } from 'react'
-import { PackagePlus } from 'lucide-react'
+import { lazy, Suspense, useMemo, useState } from 'react'
+import { Box, List, PackagePlus } from 'lucide-react'
 import type { BoxStateResponse, CrabUnitResponse, HoldingResponse } from '../../../../shared/api/api.gen'
 import {
   Input, OpBadge, OpBtn, OpEmpty, OpFacts, OpKv, OpMore, OpPanel, OpTable, QueryView, Select, StatusBadge, formatDate, formatDateTime, label, options, useGet,
 } from '../../../../shared/ui/console'
 import { boxPlace, holdingStatusLabel } from '../../opA'
 import Pager from '../../Pager'
+import type { BoxLayoutItem, BoxPhase } from '../../boxes/boxTypes'
+import '../../boxes/boxes.css'
 import type { BatchTabProps } from '../types'
 import AssignBoxDialog from './AssignBoxDialog'
 import CrabDetailModal from './CrabDetailModal'
 
 const CAN_BOX = ['Sourcing', 'InProduction']
 const PAGE_SIZE = 25
+const Rack3DView = lazy(() => import('../../boxes/twin3d/Rack3DView'))
+const HOLDING_PHASES: BoxPhase[] = ['Growing', 'Dead', 'Maintenance', 'Empty']
+type HoldingBox = BoxStateResponse & { rowCode?: string | null }
 
 const boxClass = (b: BoxStateResponse, needsRestock: boolean) =>
   needsRestock ? 'is-alert'
@@ -25,8 +30,9 @@ const boxClass = (b: BoxStateResponse, needsRestock: boolean) =>
 export default function HoldingTab({ code, batch: b }: BatchTabProps) {
   const api = `/api/batches/${encodeURIComponent(code)}`
   const holding = useGet<HoldingResponse>(`${api}/holding`, undefined, { retry: false })
-  const boxes = useGet<BoxStateResponse[]>(`${api}/boxes`)
+  const boxes = useGet<HoldingBox[]>(`${api}/boxes`)
   const crabs = useGet<CrabUnitResponse[]>(`${api}/crab-units`)
+  const [boxView, setBoxView] = useState<'3d' | 'list'>('3d')
   const [status, setStatus] = useState('')
   const [search, setSearch] = useState('')
   const [page, setPage] = useState(1)
@@ -34,16 +40,45 @@ export default function HoldingTab({ code, batch: b }: BatchTabProps) {
   const [assigning, setAssigning] = useState<{ slot?: string; replaces?: string } | null>(null)
 
   const canBox = CAN_BOX.includes(b.status)
-  const all = crabs.data ?? []
-  const replacedCodes = new Set(all.map((c) => c.replacesCrabCode).filter(Boolean) as string[])
-  // Hộp có con đã chết mà chưa thả bù: hộp cuối cùng của con đó.
-  const restockSlots = new Map(all
-    .filter((c) => c.inventoryStatus === 'Dead' && c.boxes.length > 0 && !replacedCodes.has(c.crabCode))
-    .map((c) => [c.boxes[c.boxes.length - 1].slotCode, c.crabCode]))
+  const all = useMemo(() => crabs.data ?? [], [crabs.data])
+  const { replacedCodes, restockSlots } = useMemo(() => {
+    const replacedCodes = new Set(all.map((c) => c.replacesCrabCode))
+    // Hộp có con đã chết mà chưa thả bù: hộp cuối cùng của con đó.
+    const restockSlots = new Map(all
+      .filter((c) => c.inventoryStatus === 'Dead' && c.boxes.length > 0 && !replacedCodes.has(c.crabCode))
+      .map((c) => [c.boxes[c.boxes.length - 1].slotCode, c.crabCode]))
+    return { replacedCodes, restockSlots }
+  }, [all])
+  const rackItems = useMemo(() => (boxes.data ?? []).map((box, index): BoxLayoutItem => {
+    const deadCrabCode = box.crabCode ? null : restockSlots.get(box.slotCode) ?? null
+    const status = box.slotStatus === 'Maintenance' ? 'Maintenance' : box.crabCode ? 'Occupied' : 'Available'
+    return {
+      slotId: index + 1,
+      slotCode: box.slotCode,
+      status,
+      phase: status === 'Maintenance' ? 'Maintenance' : box.crabCode ? 'Growing' : deadCrabCode ? 'Dead' : 'Empty',
+      rowCode: box.rowCode ?? null,
+      rackNo: box.rackNo,
+      tierNo: box.tierNo,
+      columnNo: box.columnNo,
+      batchCode: code,
+      crabCode: box.crabCode,
+      crabCondition: box.crabCondition,
+      crabWeightG: null,
+      assignedAt: box.assignedAt,
+      deadCrabCode,
+      latestEvidence: null,
+    }
+  }), [boxes.data, code, restockSlots])
   const waiting = all.filter((c) => c.inventoryStatus === 'Received').length
   const term = search.trim().toUpperCase()
   const shown = all.filter((c) => (!status || c.inventoryStatus === status) && (!term || c.crabCode.includes(term) || (c.currentSlotCode ?? '').includes(term)))
   const h = holding.data
+  const openBox = (box: BoxStateResponse) => {
+    const crabCode = box.crabCode ?? restockSlots.get(box.slotCode)
+    if (crabCode) setViewing(crabCode)
+    else if (canBox && box.slotStatus !== 'Maintenance') setAssigning({ slot: box.slotCode })
+  }
 
   return (
     <>
@@ -56,7 +91,7 @@ export default function HoldingTab({ code, batch: b }: BatchTabProps) {
 
       <OpPanel
         title="Hộp của Lô"
-        subtitle="Bấm hộp có cua để xem, ghi sự kiện hoặc chuyển hộp. Bấm hộp trống để xếp cua. Hộp đỏ có cua chết chưa thả bù."
+        subtitle="Chọn hộp để xem cua, ghi sự kiện, chuyển hộp hoặc xếp cua. Hộp đỏ có cua chết chưa thả bù."
         action={canBox && waiting > 0 && <OpBtn sm onClick={() => setAssigning({})}><PackagePlus size={15} /> Xếp cua vào hộp</OpBtn>}
       >
         <QueryView query={boxes}>
@@ -65,23 +100,49 @@ export default function HoldingTab({ code, batch: b }: BatchTabProps) {
               {canBox && waiting > 0 ? <OpBtn variant="ghost" sm onClick={() => setAssigning({})}>Xếp con cua đầu tiên</OpBtn> : 'Cua vào tồn sau khi kiểm đầu vào đạt.'}
             </OpEmpty>
           ) : (
-            <div className="op-boxes">
-              {rows.map((box) => {
-                const deadCrab = restockSlots.get(box.slotCode)
-                const needsRestock = !box.crabCode && !!deadCrab
-                return (
-                  <button
-                    key={box.slotCode}
-                    type="button"
-                    className={boxClass(box, needsRestock)}
-                    title={[boxPlace(box), box.crabCode ?? (needsRestock ? `Cua ${deadCrab} đã chết` : 'Trống')].filter(Boolean).join(' · ')}
-                    onClick={() => (box.crabCode ? setViewing(box.crabCode) : needsRestock && deadCrab ? setViewing(deadCrab) : canBox ? setAssigning({ slot: box.slotCode }) : undefined)}
-                  >
-                    {box.slotCode}
-                    <small>{box.crabCode ? label('crabCondition', box.crabCondition) : needsRestock ? 'Chết' : 'Trống'}</small>
-                  </button>
-                )
-              })}
+            <div className="op-stack">
+              <div className="op-toolbar" role="group" aria-label="Chế độ xem hộp">
+                <OpBtn type="button" sm variant={boxView === '3d' ? 'ink' : 'outline'} aria-pressed={boxView === '3d'} onClick={() => setBoxView('3d')}>
+                  <Box size={16} aria-hidden="true" /> Sơ đồ 3D
+                </OpBtn>
+                <OpBtn type="button" sm variant={boxView === 'list' ? 'ink' : 'outline'} aria-pressed={boxView === 'list'} onClick={() => setBoxView('list')}>
+                  <List size={16} aria-hidden="true" /> Danh sách hộp
+                </OpBtn>
+              </div>
+              {boxView === '3d' ? (
+                <Suspense fallback={<p role="status">Đang tải sơ đồ 3D…</p>}>
+                  <Rack3DView
+                    items={rackItems}
+                    selectedSlotId={null}
+                    highlightedSlotId={null}
+                    focusToken={0}
+                    onSelectSlot={(id) => { if (id !== null) openBox(rows[id - 1]) }}
+                    pickHint="Chọn hộp để thao tác"
+                    fallbackView="Danh sách hộp"
+                    legendPhases={HOLDING_PHASES}
+                  />
+                </Suspense>
+              ) : (
+                <div className="op-boxes">
+                  {rows.map((box) => {
+                    const deadCrab = restockSlots.get(box.slotCode)
+                    const needsRestock = !box.crabCode && !!deadCrab
+                    return (
+                      <button
+                        key={box.slotCode}
+                        type="button"
+                        className={boxClass(box, needsRestock)}
+                        title={[boxPlace(box), box.crabCode ?? (needsRestock ? `Cua ${deadCrab} đã chết` : 'Trống')].filter(Boolean).join(' · ')}
+                        disabled={!box.crabCode && !needsRestock && (!canBox || box.slotStatus === 'Maintenance')}
+                        onClick={() => openBox(box)}
+                      >
+                        {box.slotCode}
+                        <small>{box.crabCode ? label('crabCondition', box.crabCondition) : needsRestock ? 'Chờ thả bù' : box.slotStatus === 'Maintenance' ? 'Bảo trì' : 'Trống'}</small>
+                      </button>
+                    )
+                  })}
+                </div>
+              )}
             </div>
           )}
         </QueryView>
