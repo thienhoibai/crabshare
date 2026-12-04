@@ -2,7 +2,7 @@
    GET /api/boxes/layout, POST /api/boxes/wizard, PATCH /api/boxes/bulk, POST /api/boxes/remove, POST /api/boxes (thêm hộp lẻ). */
 import { Suspense, lazy, useCallback, useEffect, useMemo, useState } from 'react'
 import { useSearchParams } from 'react-router'
-import { Box, Grid3x3, Layers, Plus, Redo2, Undo2 } from 'lucide-react'
+import { Box, Grid3x3, Layers, Plus, Redo2, Trash2, Undo2 } from 'lucide-react'
 import type { CreateBoxRequest, PagedResultOfBatchResponse } from '../../shared/api/api.gen'
 import {
   Field, Input, NumberInput, OpBtn, OpConfirm, OpEmpty, OpFacts, OpHeading, OpMore, OpNote, OpPanel, QueryView, Select,
@@ -319,7 +319,7 @@ export default function OperatorBoxes() {
     )
     if (busy.length > 0) {
       const names = busy.slice(0, 8).map((s) => s.slotCode ?? `T${s.tierNo}·C${s.columnNo}`).join(', ')
-      setActionErr(`Không thể xoá ${rackName} vì đang có hộp nuôi cua: ${names}.`)
+      setActionErr(`Không thể xoá ${rackName} vì đang có Lô cua vận hành trên giàn (hộp: ${names}).`)
       return
     }
     await handleRemoveSlots(slotIds, `${rackName} (${slotIds.length} ô)`)
@@ -552,6 +552,21 @@ export default function OperatorBoxes() {
                     onDraftDirtyChange={setDraftDirty}
                   />
                 ) : (
+                  <>
+                  <div className="op-inline" style={{ gap: 8, padding: '8px 12px', justifyContent: 'flex-end' }}>
+                    {selectedBox?.rowCode && selectedBox.rackNo ? (() => {
+                      const { rowCode, rackNo } = selectedBox
+                      const rackName = selectedBox.rackName?.trim() || `Kệ ${rowCode}${rackNo}`
+                      const ids = data.items.filter((s) => s.rowCode === rowCode && s.rackNo === rackNo).map((s) => s.slotId)
+                      return (
+                        <OpBtn type="button" sm variant="danger" disabled={mutating} onClick={() => void handleDeleteRack(rowCode, rackNo, rackName, ids)}>
+                          <Trash2 size={14} /> Xoá giàn {rackName}
+                        </OpBtn>
+                      )
+                    })() : (
+                      <span className="rd-muted">Bấm vào một hộp để chọn giàn cần xoá.</span>
+                    )}
+                  </div>
                   <Suspense fallback={<p className="rd-muted" style={{ padding: 24 }}>Đang tải mô hình 3D…</p>}>
                     <Rack3DView
                       items={visibleItems}
@@ -561,6 +576,7 @@ export default function OperatorBoxes() {
                       onSelectSlot={setSelectedSlotId}
                     />
                   </Suspense>
+                  </>
                 )}
               </OpPanel>
             </div>

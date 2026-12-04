@@ -890,7 +890,7 @@ public sealed partial class BoxService(AppDbContext db, ICurrentUser me, TimePro
             if (busy.Count > 0)
             {
                 var names = string.Join(", ", busy.Take(10).Select(s => PublicSlotCode(s.SlotCode) ?? $"{s.RowCode}{s.RackNo}-T{s.TierNo}-C{s.ColumnNo}"));
-                throw new BusinessRuleException("box.in_use", $"Không thể xoá ô đang có cua hoặc thuộc Lô đang mở: {names}.");
+                throw new BusinessRuleException("box.in_use", $"Không thể xoá vì giàn/ô đang có Lô cua vận hành: {names}.");
             }
 
             var history = await SlotsWithHistoryAsync(farm.OperatorId, targetIds, ct);
