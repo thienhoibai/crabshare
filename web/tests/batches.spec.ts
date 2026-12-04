@@ -28,24 +28,26 @@ test('tạo Lô P nháp qua hai bước ngắn rồi sang bước chi phí', asy
   await expect(steps.getByRole('button', { name: '3. Chi phí' })).toBeDisabled()
   await expect(steps.getByRole('button', { name: '4. Gửi duyệt' })).toBeDisabled()
 
-  // Bước 1: mỗi lần chỉ nhắc một điều còn thiếu.
+  // Bước 1: Tên Lô được gợi ý sẵn; thanh hành động liệt kê các ô còn thiếu.
+  const actions = page.getByRole('region', { name: 'Thanh hành động' })
   const next = page.getByRole('button', { name: 'Tiếp tục' })
-  await expect(page.getByText('Nhập tên Lô')).toBeVisible()
+  await expect(actions).toContainText('Còn thiếu: Số con, Khối lượng trung bình, Ngày nhận cua')
   await expect(next).toBeDisabled()
   await page.getByLabel('Tên Lô').fill(created.title)
   await page.getByLabel('Loại cua').selectOption({ label: 'Cua gạch' })
   await page.getByLabel('Số con').fill('600')
-  await expect(page.getByText('Khối lượng trung bình từ 50 g')).toBeVisible()
+  await expect(actions).toContainText('Còn thiếu: Khối lượng trung bình')
   await page.getByLabel('Khối lượng trung bình').fill('420')
-  await expect(page.getByText('Ngày nhận cua phải sau hôm nay')).toBeVisible()
-  await page.getByLabel('Ngày nhận cua dự kiến').fill(dateFromNow(30))
+  await expect(actions).toContainText('Còn thiếu: Ngày nhận cua')
+  // Ô ngày nhập theo dd/mm/yyyy.
+  await page.getByLabel('Ngày nhận cua dự kiến').fill(dateFromNow(30).split('-').reverse().join('/'))
   await expect(page.getByLabel('Số ngày nuôi')).toHaveValue('30')
   await next.click()
 
   // Bước 2: chọn quy cách, giá sàn, bên thu mua, vốn tối thiểu và thù lao.
   await expect(steps.getByRole('button', { name: '2. Giá và vốn' })).toHaveAttribute('aria-current', 'step')
   const save = page.getByRole('button', { name: 'Tạo Lô nháp' })
-  await expect(page.getByText('Chọn ít nhất một quy cách và điền đủ ba ô')).toBeVisible()
+  await expect(actions).toContainText('Còn thiếu: Quy cách chào bán')
   await page.getByLabel(SPEC_L).check()
   // Khối lượng quy đổi mỗi con lấy sẵn từ khối lượng trung bình của Lô.
   await expect(page.getByLabel(`Khối lượng quy đổi mỗi con của ${SPEC_L}`)).toHaveValue('420')
@@ -59,7 +61,7 @@ test('tạo Lô P nháp qua hai bước ngắn rồi sang bước chi phí', asy
   await page.getByLabel('Bên cam kết thu mua').selectOption({ label: 'Công ty Hải sản Đất Mũi' })
   await page.getByLabel('Vốn tối thiểu khả thi').fill('150000000')
   await page.getByLabel('Căn cứ của vốn tối thiểu').fill('  Đủ nuôi 500 con  ')
-  await expect(page.getByText('Nhập ngưỡng tỷ lệ sống và thù lao')).toBeVisible()
+  await expect(actions).toContainText('Ngưỡng sống & thù lao')
   await page.getByLabel('Thù lao khi đạt ngưỡng').fill('12')
   // Bậc thù lao mặc định: dưới ngưỡng nhận một nửa.
   await expect(more(page, 'Bậc thù lao: dưới ngưỡng 6%, đạt ngưỡng 12%')).toBeVisible()

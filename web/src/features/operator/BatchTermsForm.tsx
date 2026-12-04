@@ -361,7 +361,7 @@ export default function BatchTermsForm({ batch, part, onPart, onSaved, onLotRead
                   error={
                     overBoxes ? (
                       <>
-                        Vượt quá {freeBoxes} hộp trống của trại (BR-026).{' '}
+                        Vượt quá {freeBoxes} hộp trống của trại.{' '}
                         <a className="op-link" href="/operator/boxes">Xem sơ đồ hộp →</a>
                       </>
                     ) : undefined

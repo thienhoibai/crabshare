@@ -53,6 +53,7 @@ function StepNav({
                 locked ? 'is-locked' : '',
               ].filter(Boolean).join(' ')}
               aria-current={isCurrent ? 'step' : undefined}
+              aria-label={`${idx + 1}. ${s.shortLabel}`}
               disabled={locked}
               onClick={() => onChange(s.key)}
             >
