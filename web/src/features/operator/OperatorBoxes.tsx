@@ -137,9 +137,28 @@ export default function OperatorBoxes() {
   const items = layout?.items ?? []
   const stats = layout?.stats
 
+  const visibleItems = useMemo(
+    () => (batchCode ? items.filter((b) => b.batchCode === batchCode) : items),
+    [items, batchCode],
+  )
+
+  const displayStats = useMemo(() => {
+    if (!batchCode || !stats) return stats
+    return {
+      total: visibleItems.length,
+      numbered: visibleItems.filter((i) => i.slotCode !== null).length,
+      unnumbered: visibleItems.filter((i) => i.slotCode === null).length,
+      occupied: visibleItems.filter((i) => i.status === 'Occupied').length,
+      available: visibleItems.filter((i) => i.status === 'Available').length,
+      maintenance: visibleItems.filter((i) => i.status === 'Maintenance').length,
+      deadWaitingRestock: visibleItems.filter((i) => i.phase === 'Dead').length,
+      harvested: visibleItems.filter((i) => i.phase === 'Harvested').length,
+    }
+  }, [batchCode, stats, visibleItems])
+
   const selectedBox = useMemo(
-    () => (selectedSlotId ? items.find((b) => b.slotId === selectedSlotId) ?? null : null),
-    [items, selectedSlotId],
+    () => (selectedSlotId ? visibleItems.find((b) => b.slotId === selectedSlotId) ?? null : null),
+    [visibleItems, selectedSlotId],
   )
 
   // Tìm số hộp -> tự nhảy tới đúng Dãy/Kệ/3D và làm nổi bật ô.
@@ -150,8 +169,8 @@ export default function OperatorBoxes() {
       setHighlightedSlotId(null)
       return
     }
-    const exact = items.find((b) => (b.slotCode ?? '').toLowerCase() === term)
-    const partial = exact ?? items.find((b) => (b.slotCode ?? '').toLowerCase().includes(term))
+    const exact = visibleItems.find((b) => (b.slotCode ?? '').toLowerCase() === term)
+    const partial = exact ?? visibleItems.find((b) => (b.slotCode ?? '').toLowerCase().includes(term))
     if (partial) {
       setHighlightedSlotId(partial.slotId)
       setSelectedSlotId(partial.slotId)
@@ -424,13 +443,13 @@ export default function OperatorBoxes() {
       />
 
       <OpFacts items={[
-        { label: 'Tổng số hộp', value: num(stats?.total) },
-        { label: 'Đang có cua', value: num(stats?.occupied), tone: 'ok' },
+        { label: 'Tổng số hộp', value: num(displayStats?.total) },
+        { label: 'Đang có cua', value: num(displayStats?.occupied), tone: 'ok' },
         {
           label: 'Trống',
-          value: stats ? (stats.unnumbered > 0 ? `${num(stats.available)} (${stats.unnumbered} chưa số)` : num(stats.available)) : '—',
+          value: displayStats ? (displayStats.unnumbered > 0 ? `${num(displayStats.available)} (${displayStats.unnumbered} chưa số)` : num(displayStats.available)) : '—',
         },
-        { label: 'Bảo trì', value: num(stats?.maintenance), tone: stats?.maintenance ? 'warn' : undefined },
+        { label: 'Bảo trì', value: num(displayStats?.maintenance), tone: displayStats?.maintenance ? 'warn' : undefined },
       ]} />
 
       {stats && stats.numbered > 0 && stats.available > 0 && activeHoldingBatches.length === 0 && (
@@ -472,7 +491,15 @@ export default function OperatorBoxes() {
             <option key={p} value={p}>{PHASE_STYLES[p].label}</option>
           ))}
         </Select>
-        <Select value={batchCode} onChange={(e) => setBatchCode(e.target.value)} aria-label="Lọc theo Lô đang dùng">
+        <Select
+          value={batchCode}
+          onChange={(e) => {
+            setBatchCode(e.target.value)
+            setSelectedSlotId(null)
+            setHighlightedSlotId(null)
+          }}
+          aria-label="Lọc theo Lô đang dùng"
+        >
           <option value="">Mọi Lô</option>
           {activeHoldingBatches.map((b) => (
             <option key={b.batchCode} value={b.batchCode}>{b.batchCode}</option>
@@ -494,13 +521,21 @@ export default function OperatorBoxes() {
             <p className="rd-muted">Chỉ cần nhập chiều ngang và số tầng của kệ đầu tiên để tạo toàn bộ hộp nuôi và xem trước ngay.</p>
             <OpBtn onClick={() => { setEditRack(null); setShowWizard(true) }}><Layers size={16} /> Mở trình dựng kệ</OpBtn>
           </OpEmpty>
+        ) : batchCode && visibleItems.length === 0 ? (
+          <OpEmpty title={`Lô ${batchCode} chưa có hộp nào đang sử dụng`}>
+            <p className="rd-muted">Bạn có thể chọn lại Mọi Lô để xem toàn bộ hộp của trại, hoặc mở tab Lưu nuôi để xếp cua vào hộp.</p>
+            <div className="op-inline" style={{ gap: 12, justifyContent: 'center', flexWrap: 'wrap' }}>
+              <OpBtn type="button" variant="ghost" onClick={() => setBatchCode('')}>Xem mọi Lô</OpBtn>
+              <a className="op-link" href={`/operator/batches/${encodeURIComponent(batchCode)}/luu-nuoi`}>Mở tab Lưu nuôi của Lô</a>
+            </div>
+          </OpEmpty>
         ) : (
           <div className={`op-rack-workspace ${selectedBox ? 'has-panel' : ''}`}>
             <div className="op-rack-main">
               <OpPanel>
                 {viewMode === '2d' ? (
                   <Rack2DView
-                    items={data.items}
+                    items={visibleItems}
                     allFarmSlots={data.items}
                     filterPhase={phaseFilter}
                     searchTerm={search}
@@ -519,7 +554,7 @@ export default function OperatorBoxes() {
                 ) : (
                   <Suspense fallback={<p className="rd-muted" style={{ padding: 24 }}>Đang tải mô hình 3D…</p>}>
                     <Rack3DView
-                      items={data.items}
+                      items={visibleItems}
                       selectedSlotId={selectedSlotId}
                       highlightedSlotId={highlightedSlotId}
                       focusToken={focusToken}

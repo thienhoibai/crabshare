@@ -271,3 +271,46 @@ test('dùng được trên màn hình điện thoại 390px và lối thoát th�
   await expect(page.getByRole('link', { name: CODE })).toBeVisible()
   expect(await page.evaluate(() => document.documentElement.scrollWidth <= window.innerWidth)).toBe(true)
 })
+
+test('lọc theo Lô đang dùng chỉ hiển thị các hộp thuộc Lô đó và cho phép xoá lọc', async ({ page, api }) => {
+  const items: BoxLayoutItem[] = [
+    slotItem(1, 'A', 1, 1, 1, '0001', 'Occupied', { batchCode: CODE, crabCode: 'CU-A1' }),
+    slotItem(2, 'A', 1, 1, 2, '0002', 'Occupied', { batchCode: batchRaising.batchCode, crabCode: 'CU-B1' }),
+    slotItem(3, 'A', 1, 1, 3, '0003', 'Occupied', { batchCode: batchRaising.batchCode, crabCode: 'CU-B2' }),
+    slotItem(4, 'A', 1, 1, 4, '0004', 'Available', { batchCode: null }),
+  ]
+  const emptyBatchCode = 'P-EMPTY-01'
+  api.get('/api/operators/me/batches', () => ({
+    items: [
+      { ...batchRaising, batchCode: CODE },
+      batchRaising,
+      { ...batchRaising, batchCode: emptyBatchCode, status: 'Sourcing' },
+    ],
+    page: 1,
+    pageSize: 100,
+    total: 3,
+  }))
+  api.get(LAYOUT_API, () => ({ approvedSlotCapacity: 1_000_000, layoutVersion: '4:filter', stats: buildStats(items), items }))
+
+  await page.goto(URL)
+  await expect(fact(page, 'Tổng số hộp')).toHaveText('4')
+  await expect(page.getByRole('button', { name: /^Hộp 0001 ·/ })).toBeVisible()
+  await expect(page.getByRole('button', { name: /^Hộp 0004 ·/ })).toBeVisible()
+
+  await page.getByLabel('Lọc theo Lô đang dùng').selectOption(batchRaising.batchCode)
+  await expect(fact(page, 'Tổng số hộp')).toHaveText('2')
+  await expect(fact(page, 'Đang có cua')).toHaveText('2')
+  await expect(fact(page, 'Trống')).toHaveText('0')
+  await expect(page.getByRole('button', { name: /^Hộp 0002 ·/ })).toBeVisible()
+  await expect(page.getByRole('button', { name: /^Hộp 0003 ·/ })).toBeVisible()
+  await expect(page.getByRole('button', { name: /^Hộp 0001 ·/ })).toHaveCount(0)
+  await expect(page.getByRole('button', { name: /^Hộp 0004 ·/ })).toHaveCount(0)
+
+  await page.getByLabel('Lọc theo Lô đang dùng').selectOption(emptyBatchCode)
+  await expect(page.getByText(`Lô ${emptyBatchCode} chưa có hộp nào đang sử dụng`)).toBeVisible()
+
+  await page.getByRole('button', { name: 'Xem mọi Lô' }).click()
+  await expect(fact(page, 'Tổng số hộp')).toHaveText('4')
+  await expect(page.getByRole('button', { name: /^Hộp 0001 ·/ })).toBeVisible()
+  await expect(page.getByRole('button', { name: /^Hộp 0004 ·/ })).toBeVisible()
+})
