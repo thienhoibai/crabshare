@@ -56,6 +56,7 @@ public static class DependencyInjection
         else if (storageProvider.Equals("Local", StringComparison.OrdinalIgnoreCase))
             services.AddSingleton<IFileStorage>(sp => sp.GetRequiredService<LocalFileStorage>());
         else throw new InvalidOperationException("Storage:Provider phải là Local hoặc Cloudinary.");
+        services.AddScoped<GradeAiImageStorage>();
 
         // Nhật ký kiểm toán dùng chung (TH-02) + job kiểm tra chuỗi băm mỗi 6 giờ
         services.AddScoped<IAuditLog, AuditLogService>();

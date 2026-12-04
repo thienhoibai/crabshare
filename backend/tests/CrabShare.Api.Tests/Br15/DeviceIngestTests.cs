@@ -5,6 +5,7 @@ using System.Text.Json;
 using CrabShare.Api.Common.Auth;
 using CrabShare.Api.Features.Devices;
 using CrabShare.Api.Infrastructure.Detection;
+using CrabShare.Api.Infrastructure.Storage;
 using Microsoft.AspNetCore.Hosting;
 using Microsoft.AspNetCore.TestHost;
 using Microsoft.EntityFrameworkCore;
@@ -125,9 +126,15 @@ public sealed class DeviceIngestTests(DeviceFixture f) : IClassFixture<DeviceFix
         var unstable = await device.PostAsync("/api/devices/ingest/measurements", Multipart(StationMeta(Guid.NewGuid(), code, range: 0.4m), ("white", Br15Scenario.Jpeg()), ("red", Br15Scenario.Jpeg("r"))));
         Assert.Equal("device.scale_unstable", await Br15Fixture.ErrorCode(unstable));
 
+        var white = Br15Scenario.Jpeg("w");
+        var red = Br15Scenario.Jpeg("rr");
+        var invalid = await device.PostAsync("/api/devices/ingest/measurements",
+            Multipart(StationMeta(Guid.NewGuid(), code), ("white", white), ("red", [1, 2, 3])));
+        Assert.Equal("device.image_not_jpeg", await Br15Fixture.ErrorCode(invalid));
+
         var messageId = Guid.NewGuid();
         var request = new HttpRequestMessage(HttpMethod.Post, "/api/devices/ingest/measurements")
-        { Content = Multipart(StationMeta(messageId, code), ("white", Br15Scenario.Jpeg("w")), ("red", Br15Scenario.Jpeg("rr"))) };
+        { Content = Multipart(StationMeta(messageId, code), ("white", white), ("red", red)) };
         request.Headers.Add("Idempotency-Key", messageId.ToString());
         var accepted = await device.SendAsync(request);
         Assert.Equal(HttpStatusCode.Accepted, accepted.StatusCode);
@@ -143,6 +150,15 @@ public sealed class DeviceIngestTests(DeviceFixture f) : IClassFixture<DeviceFix
         Assert.True(detail.GetProperty("hasWhiteImage").GetBoolean() && detail.GetProperty("hasRedImage").GetBoolean());
         await using var db = f.OpenDb();
         Assert.Equal(1, await db.DeviceMessages.CountAsync(m => m.MessageId == messageId && m.Status == "Accepted"));
+        var persisted = await db.MeasurementSessions.SingleAsync(s => s.MessageId == messageId);
+        var imagePrefix = $"stations/{code}/";
+        var blobs = await db.Set<GradeAiImageBlob>().AsNoTracking().Where(b => b.Uri.StartsWith(imagePrefix))
+            .ToDictionaryAsync(b => b.Uri, b => b.Bytes);
+        Assert.Equal(2, blobs.Count);
+        Assert.Equal(white, blobs[persisted.WhiteImageUri!]);
+        Assert.Equal(red, blobs[persisted.RedImageUri!]);
+        Assert.Equal(white, await farmer.GetByteArrayAsync($"/api/measurement-sessions/{persisted.SessionNo}/images/white"));
+        Assert.Equal(red, await farmer.GetByteArrayAsync($"/api/measurement-sessions/{persisted.SessionNo}/images/red"));
     }
 
     [Fact]

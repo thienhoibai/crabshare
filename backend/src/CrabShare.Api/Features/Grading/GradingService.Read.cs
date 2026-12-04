@@ -97,7 +97,7 @@ public sealed partial class GradingService
         await access.RequireOperatorOrAdminReadAsync(await db.Batches.AsNoTracking().SingleAsync(b => b.BatchId == session.BatchId, ct), ct);
         var uri = kind.ToLowerInvariant() switch { "white" => session.WhiteImageUri, "red" => session.RedImageUri, _ => null }
                   ?? throw new NotFoundException("grading.image_not_found", "Lượt đo không có ảnh này.");
-        return (await files.OpenReadAsync(uri, ct), "image/jpeg");
+        return (await stationImages.OpenReadAsync(uri, ct), "image/jpeg");
     }
 
     public async Task<(Stream Content, string ContentType)> DecisionPhotoAsync(string decisionNo, CancellationToken ct)
