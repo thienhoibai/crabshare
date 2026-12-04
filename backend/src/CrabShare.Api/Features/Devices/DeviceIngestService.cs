@@ -44,7 +44,7 @@ public static class DeviceKeys
 /// </summary>
 public sealed class DeviceIngestService(AppDbContext db, IFileStorage files, ICrabDetector detector, TimeProvider clock, IAuditLog audit,
     PlatformParameters parameters, IAlertRaiser alerts, IStationMeasurementProcessor processor, IServiceScopeFactory scopes,
-    IncomingGradeAiService incomingGradeAi, ILogger<DeviceIngestService> log)
+    IncomingGradeAiService incomingGradeAi, GradeAiImageStorage stationImages, ILogger<DeviceIngestService> log)
 {
     public static readonly JsonSerializerOptions Json = new(JsonSerializerDefaults.Web);
     private const long MaxImageBytes = 15 * 1024 * 1024;
@@ -201,8 +201,8 @@ public sealed class DeviceIngestService(AppDbContext db, IFileStorage files, ICr
                     throw new ConflictException("device.session_mismatch", "Bản tin không khớp mã cua đang kiểm đầu vào.");
                 if (meta.WeightG < 1)
                     throw new BusinessRuleException("sourcing.weight_unstable", "Cân đầu vào cần khối lượng tối thiểu 1 g.");
-                var whiteImage = await SaveImageAsync(white, $"stations/{device.DeviceCode}/{now:yyyy/MM}", ct);
-                var redImage = await SaveImageAsync(red, $"stations/{device.DeviceCode}/{now:yyyy/MM}", ct);
+                var whiteImage = await StageStationImageAsync(white, $"stations/{device.DeviceCode}/{now:yyyy/MM}", ct);
+                var redImage = await StageStationImageAsync(red, $"stations/{device.DeviceCode}/{now:yyyy/MM}", ct);
                 assessment.Status = "Received";
                 assessment.MessageId = meta.MessageId;
                 assessment.WeightG = decimal.Round(meta.WeightG.Value, 1, MidpointRounding.AwayFromZero);
@@ -223,8 +223,8 @@ public sealed class DeviceIngestService(AppDbContext db, IFileStorage files, ICr
             if ((crab.GradeAiTag is not null || meta.SessionNo is not null || meta.CrabTag is not null) &&
                 (meta.SessionNo != session.SessionNo || meta.CrabTag != (crab.GradeAiTag ?? crab.CrabCode)))
                 throw new ConflictException("device.session_mismatch", "Bản tin không khớp phiên và mã cua đang mở trên trạm.");
-            var whiteFile = await SaveImageAsync(white, $"stations/{device.DeviceCode}/{now:yyyy/MM}", ct);
-            var redFile = await SaveImageAsync(red, $"stations/{device.DeviceCode}/{now:yyyy/MM}", ct);
+            var whiteFile = await StageStationImageAsync(white, $"stations/{device.DeviceCode}/{now:yyyy/MM}", ct);
+            var redFile = await StageStationImageAsync(red, $"stations/{device.DeviceCode}/{now:yyyy/MM}", ct);
             session.Status = "Received";
             session.MessageId = meta.MessageId;
             session.CapturedAt = meta.CapturedAt;
@@ -549,19 +549,24 @@ public sealed class DeviceIngestService(AppDbContext db, IFileStorage files, ICr
 
     private static DateTimeOffset? Max(DateTimeOffset? a, DateTimeOffset? b) => a is null ? b : b is null ? a : a > b ? a : b;
 
-    private async Task<StoredFile> SaveImageAsync(IFormFile file, string folder, CancellationToken ct)
+    private async Task<StoredFile> StageStationImageAsync(IFormFile file, string folder, CancellationToken ct)
     {
+        RequireImageSize(file);
         await using var buffer = new MemoryStream();
         await file.CopyToAsync(buffer, ct);
         RequireJpeg(buffer, file);
-        buffer.Position = 0;
-        return await files.SaveAsync(buffer, $"{Guid.NewGuid():N}.jpg", "image/jpeg", folder, ct);
+        return stationImages.AddJpeg(buffer.ToArray(), folder);
+    }
+
+    private static void RequireImageSize(IFormFile file)
+    {
+        if (file.Length == 0 || file.Length > MaxImageBytes)
+            throw new BusinessRuleException("device.image_size", "Ảnh rỗng hoặc lớn hơn 15 MB.");
     }
 
     private static void RequireJpeg(MemoryStream buffer, IFormFile file)
     {
-        if (file.Length == 0 || file.Length > MaxImageBytes)
-            throw new BusinessRuleException("device.image_size", "Ảnh rỗng hoặc lớn hơn 15 MB.");
+        RequireImageSize(file);
         var bytes = buffer.GetBuffer();
         if (buffer.Length < 3 || bytes[0] != 0xFF || bytes[1] != 0xD8 || bytes[2] != 0xFF)
             throw new BusinessRuleException("device.image_not_jpeg", "Ảnh phải là JPEG.");
