@@ -70,7 +70,7 @@ function AddBoxDialog({ onClose }: { onClose: () => void }) {
 export default function OperatorBoxes() {
   const queryClient = useQueryClient()
   const [params, setParams] = useSearchParams()
-  const [viewMode, setViewMode] = useState<'2d' | '3d'>('2d')
+  const [viewMode, setViewMode] = useState<'2d' | '3d'>('3d')
   const [phaseFilter, setPhaseFilter] = useState('')
   const [batchCode, setBatchCode] = useState('')
   const [search, setSearch] = useState('')

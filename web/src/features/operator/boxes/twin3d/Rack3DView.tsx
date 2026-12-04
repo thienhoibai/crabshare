@@ -2,7 +2,7 @@ import { useEffect, useMemo, useRef, useState } from 'react'
 import { RotateCcw } from 'lucide-react'
 import { OpBtn } from '../../../../shared/ui/console'
 import { PHASE_LEGEND, PHASE_STYLES } from '../boxPalette'
-import type { BoxLayoutItem } from '../boxTypes'
+import type { BoxLayoutItem, BoxPhase } from '../boxTypes'
 import { computeLayout3d } from './layout3d'
 import { FarmScene } from './scene3d'
 
@@ -14,6 +14,9 @@ interface Props {
   onSelectSlot: (slotId: number | null) => void
   readOnly?: boolean
   showLegend?: boolean
+  legendPhases?: readonly BoxPhase[]
+  pickHint?: string
+  fallbackView?: string
   height?: number | string
 }
 
@@ -25,6 +28,9 @@ export default function Rack3DView({
   onSelectSlot,
   readOnly = false,
   showLegend = true,
+  legendPhases = PHASE_LEGEND,
+  pickHint = 'Bấm vào hộp để xem, gán kệ hoặc xoá',
+  fallbackView = 'chế độ 2D',
   height,
 }: Props) {
   const hostRef = useRef<HTMLDivElement>(null)
@@ -83,8 +89,8 @@ export default function Rack3DView({
   return (
     <div className="op-stack">
       <div className="op-3d-wrap" style={height ? { height } : undefined}>
-        <div ref={hostRef} className="op-3d-host" />
-        <div className="op-3d-hud">
+        <div ref={hostRef} className="op-3d-host" hidden={failed} />
+        {!failed && <div className="op-3d-hud">
           {readOnly && tapped && (
             <span className="op-3d-picked">
               {tapped.slotCode ? `Hộp ${tapped.slotCode}` : 'Ô trống'} · T{tapped.tierNo}·C{tapped.columnNo}
@@ -93,15 +99,15 @@ export default function Rack3DView({
           <OpBtn type="button" sm variant="ghost" onClick={() => sceneRef.current?.fitCamera()} title="Đặt lại góc nhìn ban đầu">
             <RotateCcw size={14} /> Đặt lại góc nhìn
           </OpBtn>
-        </div>
+        </div>}
         {!failed && (
           <div className="op-3d-hint" aria-hidden="true">
-            Kéo để xoay · Cuộn để phóng to/nhỏ{readOnly ? '' : ' · Bấm vào hộp để xem, gán kệ hoặc xoá'}
+            Kéo để xoay, cuộn để phóng to hoặc thu nhỏ. {readOnly ? '' : pickHint}
           </div>
         )}
         {failed && (
           <div className="op-3d-fallback">
-            Trình duyệt không mở được WebGL nên chưa dựng được mô hình 3D. Vui lòng chuyển sang chế độ 2D để thao tác.
+            Trình duyệt không mở được WebGL nên chưa dựng được mô hình 3D. Vui lòng chuyển sang {fallbackView} để thao tác.
           </div>
         )}
       </div>
@@ -116,7 +122,7 @@ export default function Rack3DView({
 
       {showLegend && (
         <div className="op-legend-row" aria-label="Chú giải trạng thái hộp">
-          {PHASE_LEGEND.map((phase) => {
+          {legendPhases.map((phase) => {
             const st = PHASE_STYLES[phase]
             return (
               <span key={phase} className="op-legend-item">
