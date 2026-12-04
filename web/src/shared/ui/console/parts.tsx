@@ -2,7 +2,7 @@
    Cùng lớp op-* với ui.tsx. Ví dụ dùng ở cuối README.md cùng thư mục. */
 import { useEffect, useId, useState, type InputHTMLAttributes, type ReactNode, type SelectHTMLAttributes, type TextareaHTMLAttributes } from 'react'
 import type { UseQueryResult } from '@tanstack/react-query'
-import { Camera, ImageOff, Inbox, RefreshCw } from 'lucide-react'
+import { Camera, Check, ImageOff, Inbox, RefreshCw } from 'lucide-react'
 import { errorMessage } from '../../api/http'
 import { useBlobUrl } from '../../api/hooks'
 import { formatVnd } from '../../lib/format'
@@ -120,13 +120,21 @@ export function RadioCards<T extends string>({ name, value, onChange, options }:
   const auto = useId()
   return (
     <div className="op-radio" role="radiogroup">
-      {options.map((o) => (
-        <label key={o.value}>
-          <input type="radio" name={name ?? auto} checked={value === o.value} disabled={o.disabled} onChange={() => onChange(o.value)} />
-          <b>{o.label}</b>
-          {o.hint && <small>{o.hint}</small>}
-        </label>
-      ))}
+      {options.map((o) => {
+        const checked = value === o.value
+        return (
+          <label key={o.value} className={checked ? 'is-checked' : undefined}>
+            <input type="radio" name={name ?? auto} checked={checked} disabled={o.disabled} onChange={() => onChange(o.value)} />
+            <span className="op-radio__mark" aria-hidden="true">
+              {checked && <Check size={13} strokeWidth={3} />}
+            </span>
+            <span className="op-radio__body">
+              <b>{o.label}</b>
+              {o.hint && <small>{o.hint}</small>}
+            </span>
+          </label>
+        )
+      })}
     </div>
   )
 }

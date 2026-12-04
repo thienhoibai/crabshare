@@ -18,6 +18,11 @@
   overflow-wrap: anywhere;
 }
 
+/* Đồng nhất tông cam-ấm trên toàn trang tổng quan, không dùng xanh lá */
+.farm-dashboard .op-badge--ok {
+  --tone: var(--accent);
+}
+
 /* ---------- Đầu trang ---------- */
 .farm-header {
   display: flex;
@@ -418,8 +423,14 @@
 
 .farm-batch-grid {
   display: grid;
-  grid-template-columns: minmax(0, 1fr);
+  grid-template-columns: repeat(2, minmax(0, 1fr));
   gap: 16px;
+}
+
+@media (max-width: 1220px) and (min-width: 1121px), (max-width: 720px) {
+  .farm-batch-grid {
+    grid-template-columns: minmax(0, 1fr);
+  }
 }
 
 .farm-batch {
@@ -467,12 +478,10 @@
 }
 
 .farm-batch__meta {
-  display: flex;
-  flex-wrap: wrap;
-  gap: 4px 12px;
+  margin: 0;
   color: var(--muted);
   font-size: 13px;
-  line-height: 1.4;
+  line-height: 1.45;
 }
 
 .farm-batch__pills {
@@ -496,8 +505,8 @@
 
 .farm-ring {
   position: relative;
-  width: 88px;
-  height: 88px;
+  width: 80px;
+  height: 80px;
   flex: none;
   display: grid;
   place-items: center;
@@ -517,10 +526,6 @@
   fill: none;
   stroke: var(--accent);
   transition: stroke-dashoffset 0.35s var(--ease);
-}
-
-.farm-ring--urgent .farm-ring__fill {
-  stroke: var(--danger);
 }
 
 .farm-ring__label {
@@ -651,6 +656,15 @@
   flex-wrap: wrap;
   padding-top: 14px;
   border-top: 1px solid var(--line);
+}
+
+.farm-batch__foot--stacked {
+  flex-direction: column;
+  align-items: flex-start;
+}
+
+.farm-batch__foot .rd-btn {
+  border-radius: 999px;
 }
 
 .farm-batch__foot-status {
