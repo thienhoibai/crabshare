@@ -4,7 +4,7 @@
 import { useState } from 'react'
 import { RefreshCw } from 'lucide-react'
 import type { BoxStateResponse, DeviceCommandResponse, DeviceImageResponse, DeviceResponse, HoldingResponse, WaterReadingResponse } from '../../../../shared/api/api.gen'
-import { AuthImage, OpBtn, OpFacts, OpNote, OpPanel, OpTabs, QueryView, Select, formatDateTime, label, useGet } from '../../../../shared/ui/console'
+import { AuthImage, OpBadge, OpBtn, OpFacts, OpNote, OpPanel, OpTabs, QueryView, Select, formatDateTime, label, useGet } from '../../../../shared/ui/console'
 import DeviceList from '../../DeviceList'
 import Pager from '../../Pager'
 import { dayMonth, hourMinute, num } from '../../opA'
@@ -59,19 +59,38 @@ export default function DevicesTab({ code }: BatchTabProps) {
     || (d.scopeType === 'Slot' && slotCodes.includes(d.scope)))
   const rows = readings.data ?? []
   const last = rows.length ? rows[rows.length - 1] : null
+  const hasSimulatedWater = rows.some((r) => r.source === 'Simulated') || mine.some((d) => d.deviceType === 'WaterSensor' && d.source === 'Simulated')
   const totalShots = images.data?.total ?? 0
 
   return (
     <>
       <OpPanel title="Chỉ số nước" action={<OpTabs<Range> value={range} onChange={setRange} items={RANGES} label="Khoảng thời gian" />}>
         <QueryView query={readings}>
-          {(data) => !last ? <p className="rd-muted">Chưa có số đo trong khoảng này.</p> : (
+          {(data) => !last ? (
             <>
+              {hasSimulatedWater && (
+                <OpNote>
+                  Chỉ số nước (pH, nhiệt độ, độ mặn) hiện là dữ liệu mô phỏng từ cảm biến giả lập — chưa gắn cảm biến nước vật lý. Chỉ số thực tế trong vụ được ghi tại tab Nhật ký.
+                </OpNote>
+              )}
+              <p className="rd-muted">Chưa có số đo trong khoảng này.</p>
+            </>
+          ) : (
+            <>
+              {hasSimulatedWater && (
+                <OpNote>
+                  Chỉ số nước (pH, nhiệt độ, độ mặn) hiện là dữ liệu mô phỏng từ cảm biến giả lập — chưa gắn cảm biến nước vật lý. Chỉ số thực tế trong vụ được ghi tại tab Nhật ký.
+                </OpNote>
+              )}
               <OpFacts items={[
                 { label: 'pH', value: num(last.ph) },
                 { label: 'Nhiệt độ', value: num(last.temperatureC, ' °C') },
                 { label: 'Độ mặn', value: num(last.salinityPpt, ' ‰') },
                 { label: 'Đo lúc', value: formatDateTime(last.measuredAt) },
+                {
+                  label: 'Nguồn dữ liệu',
+                  value: <OpBadge tone={last.source === 'Simulated' || hasSimulatedWater ? 'warn' : 'info'}>{last.source === 'Simulated' || hasSimulatedWater ? 'Giả lập' : 'Thiết bị thật'}</OpBadge>,
+                },
               ]} />
               {last.quality !== 'Calibrated' && <OpNote tone="danger">Số đo gần nhất: {label('readingQuality', last.quality).toLowerCase()}. Hiệu chuẩn lại cảm biến.</OpNote>}
               <TrendChart

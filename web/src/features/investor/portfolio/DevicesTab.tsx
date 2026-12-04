@@ -5,7 +5,7 @@ import { useMemo, useState } from 'react'
 import { CartesianGrid, Line, LineChart, ResponsiveContainer, Tooltip, XAxis, YAxis } from 'recharts'
 import type { DeviceImageResponse, WaterReadingResponse } from '../../../shared/api/api.gen'
 import {
-  AuthImage, OpBadge, OpBtn, OpEmpty, OpPanel, OpTabs, QueryView, Select, formatDateTime, useGet,
+  AuthImage, OpBadge, OpBtn, OpEmpty, OpNote, OpPanel, OpTabs, QueryView, Select, formatDateTime, useGet,
 } from '../../../shared/ui/console'
 import { batchApi } from '../investorShared'
 import '../investorPages.css'
@@ -25,8 +25,14 @@ const tick = (t: number) => new Date(t).toLocaleDateString('vi-VN', { day: '2-di
 function WaterCharts({ rows }: { rows: WaterReadingResponse[] }) {
   const points: Point[] = rows.map((r) => ({ t: Date.parse(r.measuredAt), temperatureC: r.temperatureC, salinityPpt: r.salinityPpt, ph: r.ph }))
   const doubtful = rows.filter((r) => r.quality !== 'Calibrated').length
+  const simulated = rows.some((r) => r.source === 'Simulated')
   return (
     <>
+      {simulated && (
+        <OpNote>
+          Chỉ số nước bên dưới là dữ liệu mô phỏng từ cảm biến giả lập (chưa gắn phần cứng cảm biến nước thật tại trại), chỉ phục vụ minh hoạ biểu đồ theo dõi.
+        </OpNote>
+      )}
       <div className="op-grid">
         {METRICS.map((m) => (
           <div key={m.key} className="op-span-4 op-stack">
@@ -50,6 +56,7 @@ function WaterCharts({ rows }: { rows: WaterReadingResponse[] }) {
         ))}
       </div>
       <div className="op-inline">
+        {simulated && <OpBadge tone="warn">Dữ liệu mô phỏng</OpBadge>}
         <OpBadge>{rows.length} lượt đo, gần nhất {formatDateTime(rows[rows.length - 1].measuredAt)}</OpBadge>
         {doubtful > 0 && <OpBadge tone="warn">{doubtful} lượt chưa hiệu chuẩn hoặc nghi sai</OpBadge>}
       </div>

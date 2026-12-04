@@ -49,7 +49,13 @@ export default function CareLogDialog({ batchCode, batchTitle, onClose }: { batc
           <DecimalInput unit="‰" value={salinityPpt} onChange={setSalinity} />
         </Field>
       </div>
-      {fromSensor && <small className="rd-muted">Chỉ số nước lấy từ cảm biến, đo lúc {formatDateTime(latest.measuredAt)}.</small>}
+      {fromSensor && (
+        <small className="rd-muted">
+          {latest.source === 'Simulated'
+            ? `Chỉ số nước điền sẵn từ cảm biến giả lập, đo lúc ${formatDateTime(latest.measuredAt)} — bạn có thể sửa tay theo đo thực tế.`
+            : `Chỉ số nước lấy từ cảm biến, đo lúc ${formatDateTime(latest.measuredAt)}.`}
+        </small>
+      )}
       <Field label="Ghi chú">
         <TextArea rows={2} value={note} maxLength={500} onChange={(e) => setNote(e.target.value)} placeholder="Thay nước, vệ sinh hộp, cua bỏ ăn…" aria-label="Ghi chú chăm sóc" />
       </Field>

@@ -2,7 +2,7 @@
    lọc theo ngày, nhật trình gộp và khoảng chỉ số nước để đối chiếu. Trang /operator/log nằm ở production-logs.spec.ts. */
 import type { ProductionLogRequest, ProductionLogResponse, ProductionThresholdRequest, ProductionThresholdState } from '../src/shared/api/api.gen'
 import { dateFromNow, daysFromNow, expect, paged, reply, signIn, test, type Page } from './support/app'
-import { BUSINESS_DATE, CODE, batch, careLog, careLogs, mockOperator, noDevReload, more, panel, thresholdState, thresholds, vnDay } from './support/operator'
+import { BUSINESS_DATE, CODE, batch, careLog, careLogs, mockOperator, noDevReload, more, panel, thresholdState, thresholds, vnDay, waterReadings } from './support/operator'
 
 const URL = `/operator/batches/${CODE}/nhat-ky`
 const LOGS = `/api/batches/${CODE}/production-logs`
@@ -98,6 +98,14 @@ test('sửa tay chỉ số nước thì gửi số đã gõ thay cho số cảm 
   await expect(dialog).toHaveCount(0)
   const body: ProductionLogRequest = { feedKg: 4, ph: 7.6, waterTempC: 28.6, salinityPpt: 20.3, note: null }
   expect(api.sent('POST', LOGS).map((c) => c.body)).toEqual([body])
+})
+
+test('ghi nhật ký hôm nay ghi rõ khi chỉ số nước đến từ cảm biến giả lập', async ({ page, api }) => {
+  api.get(`/api/batches/${CODE}/water-readings`, waterReadings.map((r) => ({ ...r, source: 'Simulated' })))
+  await page.goto(URL)
+  await page.getByRole('button', { name: 'Ghi nhật ký hôm nay' }).click()
+  const dialog = careDialog(page)
+  await expect(dialog.getByText(/^Chỉ số nước điền sẵn từ cảm biến giả lập, đo lúc /)).toBeVisible()
 })
 
 test('máy chủ báo đã có nhật ký hôm nay: lỗi hiện trong hộp thoại, số đã nhập còn nguyên', async ({ page, api }) => {
