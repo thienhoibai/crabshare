@@ -151,6 +151,10 @@ export default function OperatorBoxes() {
   const layout = layoutQuery.data
   const items = layout?.items ?? EMPTY_ITEMS
   const stats = layout?.stats
+  const visibleItems = useMemo(
+    () => batchCode ? items.filter((box) => box.batchCode === batchCode) : items,
+    [items, batchCode],
+  )
 
   const dashboard = useGet<OperatorDashboardResponse>('/api/operators/me/dashboard')
   const alertsQuery = useGet<AlertResponse[]>('/api/operators/me/alerts', undefined, { refetchInterval: 30_000 })
@@ -168,8 +172,8 @@ export default function OperatorBoxes() {
   ), [captures.data])
   const boxParam = params.get('box')
   const anchored = routeSelection && routeSelection.code === boxParam
-  const selectedBox = (anchored ? items.find((box) => box.slotId === routeSelection.id) :
-    boxParam ? items.find((box) => box.slotCode?.toLowerCase() === boxParam.toLowerCase()) : null) ?? null
+  const selectedBox = (anchored ? visibleItems.find((box) => box.slotId === routeSelection.id) :
+    boxParam ? visibleItems.find((box) => box.slotCode?.toLowerCase() === boxParam.toLowerCase()) : null) ?? null
   const selectedSlotId = selectedBox?.slotId ?? null
 
   const writeSelection = useCallback((picked: BoxLayoutItem | null) => {
@@ -218,7 +222,8 @@ export default function OperatorBoxes() {
     event.preventDefault()
     const term = search.trim().toLowerCase()
     if (!term) return
-    const match = items.find((box) => box.slotCode?.toLowerCase() === term && (!batchCode || box.batchCode === batchCode))
+    const match = visibleItems.find((box) => box.slotCode?.toLowerCase() === term)
+      ?? visibleItems.find((box) => box.slotCode?.toLowerCase().includes(term))
     setSearchMiss(!match)
     if (match) {
       setPhaseFilter('')
@@ -228,7 +233,7 @@ export default function OperatorBoxes() {
     }
   }
 
-  const entries = useMemo(() => items.map((box) => {
+  const entries = useMemo(() => visibleItems.map((box) => {
     const batch = box.batchCode ? batchesByCode.get(box.batchCode) : undefined
     const log = box.batchCode ? logsByBatch.get(box.batchCode) : undefined
     const limits = log?.thresholdsApplied
@@ -246,14 +251,13 @@ export default function OperatorBoxes() {
       })),
     })
     return { box, visual, key: lensKey(lens, box, visual) }
-  }), [items, alerts, batchesByCode, logsByBatch, captureByBox, today, lens])
-  const batchEntries = useMemo(() => batchCode ? entries.filter(({ box }) => box.batchCode === batchCode) : entries, [entries, batchCode])
-  const visible = useMemo(() => batchEntries.filter(({ visual, key }) =>
-    (!phaseFilter || visual.status === phaseFilter) && (!legendFilter || key === legendFilter)), [batchEntries, phaseFilter, legendFilter])
+  }), [visibleItems, alerts, batchesByCode, logsByBatch, captureByBox, today, lens])
+  const visible = useMemo(() => entries.filter(({ visual, key }) =>
+    (!phaseFilter || visual.status === phaseFilter) && (!legendFilter || key === legendFilter)), [entries, phaseFilter, legendFilter])
   const dimmed = useMemo(() => {
     const visibleIds = new Set(visible.map(({ box }) => box.slotId))
-    return new Set(items.filter((box) => !visibleIds.has(box.slotId)).map((box) => box.slotId))
-  }, [visible, items])
+    return new Set(visibleItems.filter((box) => !visibleIds.has(box.slotId)).map((box) => box.slotId))
+  }, [visible, visibleItems])
   const styles = useMemo(() => new Map(entries.map(({ box, key }) => [box.slotId, LENS_STYLES[lens][key]])), [entries, lens])
   const visuals = useMemo(() => new Map(entries.map(({ box, visual }) => [box.slotId, visual])), [entries])
   const queue = visible.filter(({ visual }) => visual.reasons.length)
@@ -472,17 +476,17 @@ export default function OperatorBoxes() {
 
   // Thả cua liên tục: tự chọn ô trống đã gán số tiếp theo trên cùng kệ/dãy.
   const handleStockedAdvance = useCallback((currentSlotId: number, stockBatchCode: string) => {
-    const idx = items.findIndex((s) => s.slotId === currentSlotId)
+    const idx = visibleItems.findIndex((s) => s.slotId === currentSlotId)
     if (idx < 0) return
     const isEmptyReady = (s: BoxLayoutItem) =>
-      s.slotId !== currentSlotId && s.status === 'Available' && s.slotCode !== null && !s.batchCode
-    const next = items.slice(idx + 1).find(isEmptyReady) ?? items.slice(0, idx).find(isEmptyReady)
+      s.slotId !== currentSlotId && s.status === 'Available' && s.slotCode !== null && (!s.batchCode || s.batchCode === stockBatchCode)
+    const next = visibleItems.slice(idx + 1).find(isEmptyReady) ?? visibleItems.slice(0, idx).find(isEmptyReady)
     if (next) {
       writeSelection(next)
       setHighlightedSlotId(null)
       setStockContinuation({ id: next.slotId, batchCode: stockBatchCode })
     }
-  }, [items, writeSelection])
+  }, [visibleItems, writeSelection])
 
   const switchView = (mode: '2d' | '3d') => {
     if (mode !== viewMode && draftDirty) {
@@ -536,7 +540,7 @@ export default function OperatorBoxes() {
 
       <div className="box-kpis" aria-label="Tổng quan hộp nuôi">
         {KPIS.map(([key, title]) => {
-          const count = key ? batchEntries.filter(({ visual }) => visual.status === key).length : batchEntries.length
+          const count = key ? entries.filter(({ visual }) => visual.status === key).length : entries.length
           const style = key && BOX_STYLES[key]
           return <button type="button" key={key} disabled={!layout} aria-pressed={phaseFilter === key && !legendFilter}
             style={style ? { color: style.ink, background: count && key === 'critical' ? style.bg : undefined } : undefined}
@@ -608,10 +612,18 @@ export default function OperatorBoxes() {
       </OpNote>}
 
       <QueryView query={layoutQuery}>
-        {(data) => data.items.length === 0 ? (
+        {(data) => data.items.length === 0 && !batchCode ? (
           <OpEmpty title="Trại chưa dựng kệ hộp nuôi nào">
             <p className="rd-muted">Chỉ cần nhập chiều ngang và số tầng của kệ đầu tiên để tạo toàn bộ hộp nuôi và xem trước ngay.</p>
             <OpBtn onClick={() => { setArranging(true); setEditRack(null); setShowWizard(true) }}><Layers size={16} /> Mở trình dựng kệ</OpBtn>
+          </OpEmpty>
+        ) : batchCode && visibleItems.length === 0 ? (
+          <OpEmpty title={`Lô ${batchCode} chưa có hộp nào đang sử dụng`}>
+            <p className="rd-muted">Chọn lại Mọi lô để xem toàn bộ hộp của trại hoặc mở tab Lưu nuôi để xếp cua vào hộp.</p>
+            <div className="op-inline">
+              <OpBtn type="button" variant="ghost" onClick={() => setBatchCode('')}>Xem mọi lô</OpBtn>
+              <a className="op-link" href={`/operator/batches/${encodeURIComponent(batchCode)}/luu-nuoi`}>Mở tab Lưu nuôi của lô</a>
+            </div>
           </OpEmpty>
         ) : (
           <div className={'op-rack-workspace box-operations ' + (arranging ? 'is-arranging' : '') + (selectedBox ? ' has-selection' : '')}>
@@ -629,9 +641,9 @@ export default function OperatorBoxes() {
                       </button>)}
                   </div>
                 </details>
-                {viewMode === '2d' && !arranging ? <OperationsGrid items={data.items} selected={selectedSlotId} select={setSelectedSlotId} styles={styles} dimmed={dimmed} /> : viewMode === '2d' ? (
+                {viewMode === '2d' && !arranging ? <OperationsGrid items={visibleItems} selected={selectedSlotId} select={setSelectedSlotId} styles={styles} dimmed={dimmed} /> : viewMode === '2d' ? (
                   <Rack2DView
-                    items={data.items}
+                    items={visibleItems}
                     allFarmSlots={data.items}
                     filterPhase=""
                     searchTerm={search}
@@ -650,7 +662,7 @@ export default function OperatorBoxes() {
                 ) : (
                   <Suspense fallback={<p className="rd-muted" style={{ padding: 24 }}>Đang tải mô hình 3D…</p>}>
                     <Rack3DView
-                      items={data.items}
+                      items={visibleItems}
                       styles={styles}
                       visuals={visuals}
                       dimmed={dimmed}
