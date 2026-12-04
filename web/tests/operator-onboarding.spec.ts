@@ -385,6 +385,7 @@ test('hộ nuôi tạm dừng gửi kháng nghị và Admin khôi phục trên /
   api.get('/api/operators/me/batches', paged([], 100))
   api.get('/api/operators/me/alerts', [])
   api.get('/api/operators/me/evidence', paged([], 50))
+  api.get('/api/operators/me/devices', [])
   api.get('/api/operator/tranches', [])
   api.post('/api/operators/me/appeal', (call) => {
     me = { ...me, appealReason: (call.body as { reason: string }).reason, appealedAt: '2026-11-29T05:00:00Z' }
