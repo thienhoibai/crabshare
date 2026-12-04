@@ -1,12 +1,12 @@
 /* Hai trang tổng quan: "Hôm nay làm gì" của người nuôi (/operator) và bảng điều khiển của Quản trị (/admin).
-   Cả hai chỉ hiện số có thật do API trả về, không có dữ liệu mẫu, không có con số dự phóng. */
+   Tổng quan người nuôi hiển thị số đo nước ghi tay từ nhật ký lô. */
 import { readFile } from 'node:fs/promises'
 import type {
   AdminDashboardResponse, AdminSettlementSummary, ClaimResponse, OperatorDashboardResponse, PagedResultOfAdminKycResponse, PagedResultOfAdminOperatorResponse,
   PagedResultOfPartySummaryResponse,
 } from '../src/shared/api/api.gen'
 import { TOKEN, dateFromNow, daysFromNow, expect, file, paged, reply, signIn, test, vnd, type Api, type Page } from './support/app'
-import { CODE, batch, batchRaising, dashboard, fact, farm, mockOperator, more, noDevReload, panel, vnDay } from './support/operator'
+import { CODE, alerts, batch, batchRaising, dashboard, fact, farm, mockOperator, more, noDevReload, panel, vnDay } from './support/operator'
 
 const fitsPhone = (page: Page) => page.evaluate(() => document.documentElement.scrollWidth <= window.innerWidth)
 
@@ -20,44 +20,49 @@ test.describe('tổng quan của người nuôi', () => {
     await signIn(page, 'OperatorMember')
   })
 
-  test('ba con số, việc hôm nay gom từ cảnh báo, nhật ký, ảnh, phiếu nhận và mốc giải ngân', async ({ page, api }) => {
+  test('cảnh báo khẩn có một chỗ phản hồi, số đo ghi tay nằm trong lô', async ({ page, api }) => {
+    api.get('/api/operators/me/alerts', [{ ...alerts[0], severity: 'Critical' }])
+    api.get(`/api/batches/${batchRaising.batchCode}/production-logs`, paged([
+      { logDate: dateFromNow(-1), waterTempC: 28, ph: 8.1, salinityPpt: 19, source: 'Manual' },
+    ], 7))
+    api.get(`/api/batches/${batchRaising.batchCode}/holding`, {
+      stockedAt: daysFromNow(-4), expectedEndDate: dateFromNow(16), actualEndAt: null,
+      received: 400, dead: 20, restocked: 0,
+    })
     await page.goto('/operator')
     await expect(page.getByRole('heading', { name: `Chào ${farm.legalName}`, level: 1 })).toBeVisible()
-    await expect(page.getByRole('link', { name: /^Lô đang chạy / }).locator('b')).toHaveText('4')
-    await expect(page.getByRole('link', { name: /^Cảnh báo đang mở / }).locator('b')).toHaveText('1')
-    await expect(page.getByRole('link', { name: /^Chưa ghi nhật ký hôm nay / }).locator('b')).toHaveText('1')
+    await expect(page.getByText(alerts[0].message)).toHaveCount(1)
+    await expect(panel(page, 'Cần xử lý').getByRole('button', { name: 'Phản hồi' })).toBeVisible()
+    await expect(page.locator('.o2-count')).toHaveCount(0)
+    await page.getByRole('button', { name: 'Ghi ngay' }).click()
+    await expect(page.getByRole('heading', { name: 'Nhật ký hôm nay' })).toBeVisible()
+    await page.getByRole('button', { name: 'Đóng', exact: true }).last().click()
+    await expect(panel(page, 'Cần xử lý').getByRole('link', { name: /Giải trình/ })).toHaveAttribute('href', '/operator/evidence')
+    await expect(page.getByRole('link', { name: 'Xem phiếu' })).toHaveAttribute('href', `/operator/batches/${batchRaising.batchCode}/nguon-cua`)
+    await expect(page.getByRole('link', { name: 'Xin giải ngân' })).toHaveAttribute('href', '/operator/disbursements')
+    await expect(page.getByText(/Số đo ghi tay gần nhất.*độ mặn 19‰/)).toBeVisible()
+    await expect(page.getByRole('list', { name: 'Nhật ký 7 ngày gần nhất' }).getByRole('listitem')).toHaveCount(7)
+    await expect(page.getByRole('heading', { name: 'Chỉ số nước', exact: true })).toHaveCount(0)
+    await expect(page.getByRole('progressbar')).toBeVisible()
+    await expect(page.getByText('95%', { exact: true })).toBeVisible()
 
-    const todo = (title: string) => panel(page, 'Việc hôm nay').getByRole('link').filter({ hasText: title })
-    await expect(panel(page, 'Việc hôm nay').getByRole('link')).toHaveCount(6)
-    await expect(todo('1 cảnh báo cần phản hồi')).toContainText('Hai con chết trong 24 giờ ở dàn 1')
-    await expect(todo('1 cảnh báo cần phản hồi')).toHaveAttribute('href', '/operator/alerts')
-    await expect(todo('1 lô chưa ghi nhật ký hôm nay')).toHaveAttribute('href', '/operator/log')
-    await expect(todo('2 hộp cần chụp ảnh')).toHaveAttribute('href', '/operator/evidence')
-    // Hai ảnh bị gắn cờ nhưng một ảnh đã giải trình rồi.
-    await expect(todo('1 ảnh cần giải trình')).toHaveAttribute('href', '/operator/evidence')
-    await expect(todo(`${batchRaising.batchCode}: 1 phiếu nhận chờ kiểm đầu vào`)).toHaveAttribute('href', `/operator/batches/${batchRaising.batchCode}/nguon-cua`)
-    await expect(todo('1 mốc giải ngân xin được')).toContainText(`${CODE} mốc 2`)
-    await expect(todo('1 mốc giải ngân xin được')).toHaveAttribute('href', '/operator/disbursements')
-
-    const running = panel(page, 'Lô đang chạy')
-    const row = (title: string) => running.getByRole('link').filter({ hasText: title })
-    await expect(row(batch.title)).toContainText(`${CODE} · Cua gạch · 560 con`)
-    await expect(row(batch.title)).toContainText('1 cảnh báo')
-    await expect(row(batch.title)).toContainText('Đang thu hoạch')
-    await expect(row(batch.title)).toHaveAttribute('href', `/operator/batches/${CODE}`)
-    await expect(row(batchRaising.title)).toContainText('Chưa ghi nhật ký')
-    await expect(running.getByRole('link', { name: 'Tất cả lô' })).toHaveAttribute('href', '/operator/batches')
-    await expect(page.getByRole('link', { name: 'Ghi nhật ký', exact: true })).toHaveAttribute('href', '/operator/log')
-
-    // Biểu đồ chỉ số nước nằm trong khối gấp.
-    await more(page, 'Chỉ số nước 30 ngày qua').click()
-    await expect(page.getByRole('img', { name: /^Biểu đồ pH và nhiệt độ nước theo ngày/ })).toBeVisible()
-
+    await page.getByRole('button', { name: 'Phản hồi' }).click()
+    await expect(page.getByRole('textbox', { name: 'Đã xử lý thế nào' })).toBeVisible()
     expect(api.sent('GET', '/api/operators/me/evidence').map((c) => c.query)).toEqual([{ status: 'Flagged', pageSize: '50' }])
-    // Chỉ hỏi phiếu nhận của Lô đang mua nguồn hoặc đang lưu nuôi.
-    expect(api.sent('GET', /\/goods-receipts$/).map((c) => c.path)).toEqual([`/api/batches/${batchRaising.batchCode}/goods-receipts`])
     expect(api.calls.every((c) => c.auth === `Bearer ${TOKEN}`)).toBe(true)
     expect(api.writes()).toEqual([])
+  })
+
+  test('hàng cần xử lý dùng giao diện chung và vừa mobile', async ({ page }) => {
+    await page.setViewportSize({ width: 390, height: 844 })
+    await page.emulateMedia({ colorScheme: 'dark' })
+    await page.goto('/operator')
+    const tasks = panel(page, 'Cần xử lý')
+    await expect(tasks.getByText(alerts[0].message)).toBeVisible()
+    await expect(tasks.getByRole('button', { name: 'Phản hồi', exact: true })).toBeVisible()
+    await expect(page.getByRole('heading', { name: 'Cảnh báo khẩn' })).toHaveCount(0)
+    await expect(page.locator('.o2-shell')).toHaveClass(/rd--light/)
+    expect(await fitsPhone(page)).toBe(true)
   })
 
   test('hộ nuôi mới chưa có Lô: không có việc chờ, gợi ý tạo Lô P đầu tiên, vừa màn hình điện thoại', async ({ page, api }) => {
@@ -72,9 +77,7 @@ test.describe('tổng quan của người nuôi', () => {
     await expect(page.getByText('Chưa có lô nào đang chạy')).toBeVisible()
     await expect(page.getByRole('link', { name: 'Tạo lô P đầu tiên' })).toHaveAttribute('href', '/operator/batches/new')
     await expect(page.getByText('Không có việc đang chờ.')).toBeVisible()
-    await expect(page.getByRole('link', { name: /^Lô đang chạy / }).locator('b')).toHaveText('0')
-    await expect(page.getByRole('link', { name: /^Chưa ghi nhật ký hôm nay / }).locator('b')).toHaveText('0')
-    await expect(page.getByText('Chỉ số nước 30 ngày qua')).toHaveCount(0)
+    await expect(page.getByRole('heading', { name: 'Chỉ số nước', exact: true })).toHaveCount(0)
     expect(await fitsPhone(page)).toBe(true)
   })
 
@@ -84,7 +87,6 @@ test.describe('tổng quan của người nuôi', () => {
     await expect(page.getByRole('heading', { name: 'Tổng quan hộ nuôi', level: 1 })).toBeVisible()
     await expect(page.getByText('Hồ sơ hộ nuôi chưa được duyệt.')).toBeVisible()
     await expect(page.getByRole('link', { name: 'Xem hồ sơ' })).toHaveAttribute('href', '/operator/register')
-    await expect(page.getByRole('link', { name: /^Chưa ghi nhật ký hôm nay / }).locator('b')).toHaveText('—')
     await expect(panel(page, 'Lô đang chạy').getByRole('link').filter({ hasText: batch.title })).toBeVisible()
   })
 

@@ -117,7 +117,8 @@ export default function ConsoleLayout({ area, children }: { area: Area; children
   const signOut = () => { logout(); window.location.href = '/' }
 
   const bellCount = useBellCount(area, roles, location.pathname)
-  const badges = config.bell && bellCount > 0 ? { [config.bell]: bellCount } : undefined
+  const operatorDashboard = area === 'operator' && location.pathname.replace(/\/+$/, '') === config.home
+  const badges = !operatorDashboard && config.bell && bellCount > 0 ? { [config.bell]: bellCount } : undefined
 
   const bell = (area === 'customer' || area === 'investor') && config.bell ? (
     <a href={config.bell} className="rd-iconbtn o2-bell" aria-label="Cảnh báo và thông báo"
