@@ -4,7 +4,7 @@ import type { DecisionResponse, PortfolioDetail, SettlementSummary } from '../sr
 import { daysFromNow, expect, reply, signIn, test, vnd } from './support/app'
 import {
   DONE, OPEN, RUN, closed, decisionOpen, decisionPassed, decisionsRunning, detailOpen, detailRunning, fact, lot, mockInvestor, more, open, panel, running,
-  settlementPaid, viDate, viDateTime,
+  settlementPaid, viDate, viDateTime, waterReadings,
 } from './support/investor'
 
 test.beforeEach(async ({ page, api }) => {
@@ -186,6 +186,14 @@ test('mục Thiết bị khi Lô chưa có dữ liệu từ thiết bị', async
   await expect(page.getByText('Chưa có lượt đo nào trong khoảng này.')).toBeVisible()
   await expect(page.getByText('Lô chưa có ảnh từ thiết bị')).toBeVisible()
   await expect(page.getByLabel('Chọn hộp')).toHaveCount(0)
+})
+
+test('mục Thiết bị gắn nhãn Dữ liệu mô phỏng khi nguồn cảm biến nước là Simulated', async ({ page, api }) => {
+  api.get(`/api/batches/${RUN}/water-readings`, waterReadings.map((r) => ({ ...r, source: 'Simulated' })))
+  await page.goto(lot(RUN, 'thiet-bi'))
+  const water = panel(page, 'Chỉ số nước')
+  await expect(water.getByText('Dữ liệu mô phỏng', { exact: true })).toBeVisible()
+  await expect(water.getByText(/dữ liệu mô phỏng từ cảm biến giả lập/i)).toBeVisible()
 })
 
 test('mục Biểu quyết: bỏ phiếu phải qua hộp xác nhận; lỗi hiện trong hộp; phiếu đã gửi thì hết nút', async ({ page, api }) => {

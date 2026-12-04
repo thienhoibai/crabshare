@@ -107,7 +107,7 @@ const SECTIONS: { title: string; body: (string | string[])[] }[] = [
   {
     title: '10. Trí tuệ nhân tạo và thiết bị đo',
     body: [
-      'Kết quả đo và đề xuất phân hạng từ trạm GradeAI chỉ mang tính đề xuất; nhân viên kiểm phẩm được phân công ngẫu nhiên là người xác nhận hoặc từ chối. Chỉ số C là chỉ số hình thái, không phải tỷ lệ thịt. Dữ liệu cảm biến nước chỉ để theo dõi, hệ thống không cam kết cảnh báo mọi biến động.',
+      'Kết quả đo và đề xuất phân hạng từ trạm GradeAI chỉ mang tính đề xuất; nhân viên kiểm phẩm được phân công ngẫu nhiên là người xác nhận hoặc từ chối. Chỉ số C là chỉ số hình thái, không phải tỷ lệ thịt. Dữ liệu cảm biến nước trong giai đoạn đồ án là dữ liệu mô phỏng chỉ để theo dõi, hệ thống không cam kết cảnh báo mọi biến động.',
     ],
   },
   {

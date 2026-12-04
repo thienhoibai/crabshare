@@ -4,14 +4,14 @@ import type {
   AdminOperatorResponse, DeviceRegisteredResponse, PagedResultOfAdminBatchResponse, PagedResultOfPartySummaryResponse, PartyResponse,
   RegisterDeviceRequest,
 } from '../../../shared/api/api.gen'
-import { Field, Input, NumberInput, OpConfirm, OpMore, RadioCards, Select, label, useGet, useSend } from '../../../shared/ui/console'
+import { Field, Input, NumberInput, OpConfirm, OpMore, OpNote, RadioCards, Select, label, useGet, useSend } from '../../../shared/ui/console'
 
 type DeviceType = 'Station' | 'RailCamera' | 'WaterSensor' | 'Camera'
 
 const TYPES: { value: DeviceType; label: string; hint: string }[] = [
   { value: 'Station', label: 'Trạm đo', hint: 'Gắn với trạm kiểm phẩm' },
   { value: 'RailCamera', label: 'Camera chạy dàn', hint: 'Gắn với một dàn' },
-  { value: 'WaterSensor', label: 'Cảm biến nước', hint: 'Gắn với một Lô' },
+  { value: 'WaterSensor', label: 'Cảm biến nước (giả lập)', hint: 'Gắn với một Lô · mô phỏng qua API' },
   { value: 'Camera', label: 'Camera hộp', hint: 'Gắn với một hộp' },
 ]
 
@@ -43,6 +43,10 @@ export default function DeviceRegisterDialog({ operators, onClose, onRegistered 
   const farmBatches = (batches.data?.items ?? []).filter((b) => String(b.batch.operatorId) === operatorId && b.batch.hasHolding)
   const sites = (party.data?.sites ?? []).filter((s) => (s.siteType === 'QcStation' || s.siteType === 'Farm') && s.status === 'Active')
   const rack = rackCode.trim().toUpperCase()
+  const handleTypeChange = (next: DeviceType) => {
+    setDeviceType(next)
+    setSource(next === 'WaterSensor' ? 'Simulated' : 'Real')
+  }
 
   const codeOk = CODE.test(deviceCode)
   const scopeOk = deviceType === 'Camera' ? slotCode.trim().length > 0
@@ -77,7 +81,7 @@ export default function DeviceRegisterDialog({ operators, onClose, onRegistered 
       onConfirm={submit}
     >
       <Field label="Loại thiết bị" required>
-        <RadioCards value={deviceType} onChange={setDeviceType} options={TYPES} />
+        <RadioCards value={deviceType} onChange={handleTypeChange} options={TYPES} />
       </Field>
       <div className="op-form__row">
         <Field label="Mã thiết bị" required hint="Chữ không dấu, số, gạch. Ví dụ ST-NC-02." error={deviceCode && !codeOk ? 'Từ 3 đến 40 ký tự, không dấu, không khoảng trắng.' : undefined}>
@@ -102,12 +106,15 @@ export default function DeviceRegisterDialog({ operators, onClose, onRegistered 
         </Field>
       )}
       {deviceType === 'WaterSensor' && (
-        <Field label="Lô đang lưu nuôi" required hint={!operatorId ? 'Chọn hộ nuôi trước.' : farmBatches.length === 0 ? 'Hộ nuôi này chưa có Lô lưu nuôi.' : undefined}>
-          <Select value={batchCode} disabled={!operatorId || farmBatches.length === 0} onChange={(e) => setBatchCode(e.target.value)}>
-            <option value="">Chọn Lô</option>
-            {farmBatches.map((b) => <option key={b.batch.batchCode} value={b.batch.batchCode}>{b.batch.batchCode} · {b.batch.title}</option>)}
-          </Select>
-        </Field>
+        <>
+          <OpNote>Hiện chưa có phần cứng cảm biến nước thật; nguồn dữ liệu được đặt mặc định là Giả lập (gửi qua DeviceSimulator để minh hoạ API).</OpNote>
+          <Field label="Lô đang lưu nuôi" required hint={!operatorId ? 'Chọn hộ nuôi trước.' : farmBatches.length === 0 ? 'Hộ nuôi này chưa có Lô lưu nuôi.' : undefined}>
+            <Select value={batchCode} disabled={!operatorId || farmBatches.length === 0} onChange={(e) => setBatchCode(e.target.value)}>
+              <option value="">Chọn Lô</option>
+              {farmBatches.map((b) => <option key={b.batch.batchCode} value={b.batch.batchCode}>{b.batch.batchCode} · {b.batch.title}</option>)}
+            </Select>
+          </Field>
+        </>
       )}
       {deviceType === 'Station' && (
         <div className="op-form__row">

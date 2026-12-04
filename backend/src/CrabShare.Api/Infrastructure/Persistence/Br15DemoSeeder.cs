@@ -216,7 +216,7 @@ internal static class Br15DemoSeeder
         }
         await db.SaveChangesAsync(ct);
 
-        // 6. Thiết bị IoT đã đăng ký (BR-116, BR-230): trạm đo tại trạm kiểm phẩm, camera chạy dàn R02, cụm cảm biến nước của đợt lưu nuôi.
+        // 6. Thiết bị IoT đã đăng ký (BR-116, BR-230): trạm đo tại trạm kiểm phẩm và camera chạy dàn R02 là thiết bị thật; cụm cảm biến nước được seed là Simulated (chưa có phần cứng vật lý).
         var holdingId = await db.HoldingOperations.Where(h => h.BatchId == pBatch.BatchId).Select(h => h.BatchRecordId).SingleAsync(ct);
         Device NewDevice(string code, string type, string key, string scope) => new()
         {
@@ -230,6 +230,7 @@ internal static class Br15DemoSeeder
         var railCamera = NewDevice(RailCameraCode, "RailCamera", RailCameraKey, "Rack");
         railCamera.ScopeRackCode = "R02";
         var water = NewDevice(WaterSensorCode, "WaterSensor", WaterSensorKey, "Holding");
+        water.Source = "Simulated";
         water.ScopeHoldingId = holdingId;
         db.Devices.AddRange(station, railCamera, water);
         await db.SaveChangesAsync(ct);

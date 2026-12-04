@@ -23,15 +23,15 @@ test.describe('tổng quan của người nuôi', () => {
   test('ba con số, việc hôm nay gom từ cảnh báo, nhật ký, ảnh, phiếu nhận và mốc giải ngân', async ({ page, api }) => {
     await page.goto('/operator')
     await expect(page.getByRole('heading', { name: `Chào ${farm.legalName}`, level: 1 })).toBeVisible()
-    await expect(fact(page, 'Lô đang chạy')).toHaveText('4')
-    await expect(fact(page, 'Cảnh báo đang mở')).toHaveText('1')
-    await expect(fact(page, 'Chưa ghi nhật ký hôm nay')).toHaveText('1 Lô')
+    await expect(page.getByRole('link', { name: /^Lô đang chạy / }).locator('b')).toHaveText('4')
+    await expect(page.getByRole('link', { name: /^Cảnh báo đang mở / }).locator('b')).toHaveText('1')
+    await expect(page.getByRole('link', { name: /^Chưa ghi nhật ký hôm nay / }).locator('b')).toHaveText('1')
 
     const todo = (title: string) => panel(page, 'Việc hôm nay').getByRole('link').filter({ hasText: title })
     await expect(panel(page, 'Việc hôm nay').getByRole('link')).toHaveCount(6)
     await expect(todo('1 cảnh báo cần phản hồi')).toContainText('Hai con chết trong 24 giờ ở dàn 1')
     await expect(todo('1 cảnh báo cần phản hồi')).toHaveAttribute('href', '/operator/alerts')
-    await expect(todo('1 Lô chưa ghi nhật ký hôm nay')).toHaveAttribute('href', '/operator/log')
+    await expect(todo('1 lô chưa ghi nhật ký hôm nay')).toHaveAttribute('href', '/operator/log')
     await expect(todo('2 hộp cần chụp ảnh')).toHaveAttribute('href', '/operator/evidence')
     // Hai ảnh bị gắn cờ nhưng một ảnh đã giải trình rồi.
     await expect(todo('1 ảnh cần giải trình')).toHaveAttribute('href', '/operator/evidence')
@@ -46,7 +46,7 @@ test.describe('tổng quan của người nuôi', () => {
     await expect(row(batch.title)).toContainText('Đang thu hoạch')
     await expect(row(batch.title)).toHaveAttribute('href', `/operator/batches/${CODE}`)
     await expect(row(batchRaising.title)).toContainText('Chưa ghi nhật ký')
-    await expect(running.getByRole('link', { name: 'Tất cả Lô' })).toHaveAttribute('href', '/operator/batches')
+    await expect(running.getByRole('link', { name: 'Tất cả lô' })).toHaveAttribute('href', '/operator/batches')
     await expect(page.getByRole('link', { name: 'Ghi nhật ký', exact: true })).toHaveAttribute('href', '/operator/log')
 
     // Biểu đồ chỉ số nước nằm trong khối gấp.
@@ -69,11 +69,11 @@ test.describe('tổng quan của người nuôi', () => {
     api.get('/api/operator/tranches', [])
     await page.setViewportSize({ width: 390, height: 844 })
     await page.goto('/operator')
-    await expect(page.getByText('Chưa có Lô nào đang chạy')).toBeVisible()
-    await expect(page.getByRole('link', { name: 'Tạo Lô P đầu tiên' })).toHaveAttribute('href', '/operator/batches/new')
+    await expect(page.getByText('Chưa có lô nào đang chạy')).toBeVisible()
+    await expect(page.getByRole('link', { name: 'Tạo lô P đầu tiên' })).toHaveAttribute('href', '/operator/batches/new')
     await expect(page.getByText('Không có việc đang chờ.')).toBeVisible()
-    await expect(fact(page, 'Lô đang chạy')).toHaveText('0')
-    await expect(fact(page, 'Chưa ghi nhật ký hôm nay')).toHaveText('0 Lô')
+    await expect(page.getByRole('link', { name: /^Lô đang chạy / }).locator('b')).toHaveText('0')
+    await expect(page.getByRole('link', { name: /^Chưa ghi nhật ký hôm nay / }).locator('b')).toHaveText('0')
     await expect(page.getByText('Chỉ số nước 30 ngày qua')).toHaveCount(0)
     expect(await fitsPhone(page)).toBe(true)
   })
@@ -84,7 +84,7 @@ test.describe('tổng quan của người nuôi', () => {
     await expect(page.getByRole('heading', { name: 'Tổng quan hộ nuôi', level: 1 })).toBeVisible()
     await expect(page.getByText('Hồ sơ hộ nuôi chưa được duyệt.')).toBeVisible()
     await expect(page.getByRole('link', { name: 'Xem hồ sơ' })).toHaveAttribute('href', '/operator/register')
-    await expect(fact(page, 'Chưa ghi nhật ký hôm nay')).toHaveText('—')
+    await expect(page.getByRole('link', { name: /^Chưa ghi nhật ký hôm nay / }).locator('b')).toHaveText('—')
     await expect(panel(page, 'Lô đang chạy').getByRole('link').filter({ hasText: batch.title })).toBeVisible()
   })
 

@@ -15,7 +15,7 @@ const VIEWS = [
 ]
 const SENSORS = [
   { icon: <Camera />, label: 'Ảnh từng hộp' },
-  { icon: <Droplets />, label: 'Nhiệt độ, độ mặn, pH' },
+  { icon: <Droplets />, label: 'Nhiệt độ, độ mặn, pH (mô phỏng)' },
   { icon: <Scale />, label: 'Cân và phân hạng' },
 ]
 const twinHref =(view: string) => `${TWIN_URL}/${view ? `?view=${view}` : ''}`
@@ -78,7 +78,7 @@ export function TwinSection() {
                 <small>Mô hình chạy mượt hơn khi mở toàn màn hình trên điện thoại.</small>
               </a>}
             </div>
-            <p className="lt-note">Mô hình mô phỏng theo thiết kế thiết bị của nhóm. Số liệu trong mô hình là dữ liệu mẫu.</p>
+            <p className="lt-note">Mô hình mô phỏng theo thiết kế thiết bị của nhóm. Số liệu môi trường nước (nhiệt độ, độ mặn, pH) là dữ liệu mẫu/mô phỏng.</p>
           </div>
         </div>
       </div>
