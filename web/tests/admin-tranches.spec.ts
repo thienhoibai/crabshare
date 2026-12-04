@@ -88,9 +88,9 @@ test('duyệt giải ngân: hộp xác nhận nêu điều kiện và số tiề
   await expect(fact(page, 'Tiền chờ duyệt')).toContainText(vnd(requestedTranche2.plannedAmount))
 
   await page.getByRole('tab', { name: 'Đã giải ngân' }).click()
-  expect(api.sent('GET', LIST).at(-1)!.query).toEqual({ status: 'Released' })
   const released = page.getByRole('row').filter({ hasText: 'Mốc 2' })
   await expect(released.getByText('Đã giải ngân')).toBeVisible()
+  expect(api.sent('GET', LIST).at(-1)!.query).toEqual({ status: 'Released' })
   await expect(released).toContainText('Lệnh chi chờ gửi')
   // Tiền chưa đi: bước kế tiếp là gửi lệnh chi của đúng Lô này.
   await expect(released.getByRole('link', { name: 'Gửi lệnh chi' })).toHaveAttribute('href', '/admin/finance?type=Disbursement&batch=P-2610-02')
@@ -153,9 +153,9 @@ test('dừng chi: bắt buộc lý do, gửi block, mốc sang mục bị dừng
   await expect(fact(page, 'Chờ giải trình')).toContainText('0')
 
   await page.getByRole('tab', { name: 'Bị dừng chi' }).click()
-  expect(api.sent('GET', LIST).at(-1)!.query).toEqual({ status: 'Blocked' })
   const blocked = row(page, overdueTranche)
   await expect(blocked.getByText('Bị dừng chi')).toBeVisible()
+  expect(api.sent('GET', LIST).at(-1)!.query).toEqual({ status: 'Blocked' })
   await expect(blocked.getByRole('button')).toHaveCount(0)
 })
 
