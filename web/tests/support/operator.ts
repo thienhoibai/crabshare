@@ -591,7 +591,7 @@ export const OPERATOR_PAGES: PageUnderTest[] = [
   { role: 'OperatorMember', path: `/operator/batches/${CODE}/thu-hoach`, ready: 'Kết quả từng con' },
   { role: 'OperatorMember', path: `/operator/batches/${CODE}/giao-hang`, ready: 'Cần lập chuyến giao' },
   { role: 'OperatorMember', path: '/operator/log', ready: 'Ghi hôm nay' },
-  { role: 'OperatorMember', path: '/operator/boxes', ready: '0101' },
+  { role: 'OperatorMember', path: '/operator/boxes', ready: 'Đặt lại góc nhìn' },
   { role: 'OperatorMember', path: '/operator/evidence', ready: 'Chờ giải trình' },
   { role: 'OperatorMember', path: `/operator/evidence/${EVIDENCE_ID}`, ready: 'Người thẩm định: Cần bổ sung' },
   { role: 'OperatorMember', path: '/operator/deliveries', ready: trancheToShip.recipientName },
