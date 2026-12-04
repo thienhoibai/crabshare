@@ -12,7 +12,7 @@ const isOpen = (a: AlertResponse) => a.status === 'Open' || a.status === 'Escala
 const needsReply = (a: AlertResponse) => isOpen(a) && !a.acknowledgedAt
 const isLate = (a: AlertResponse) => new Date(a.ackDeadline).getTime() < Date.now()
 
-function AcknowledgeDialog({ alert, onClose }: { alert: AlertResponse; onClose: () => void }) {
+export function AcknowledgeDialog({ alert, onClose }: { alert: AlertResponse; onClose: () => void }) {
   const [note, setNote] = useState('')
   const acknowledge = useSend<AlertResponse, AcknowledgeAlertRequest>('post', `/api/alerts/${alert.id}/acknowledge`, { success: 'Đã ghi cách xử lý.', onSuccess: onClose, quietError: true })
   return (

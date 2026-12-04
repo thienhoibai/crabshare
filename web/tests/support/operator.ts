@@ -567,6 +567,7 @@ export function mockOperator(api: Api): void {
 
   // Trang tổng quan.
   api.get('/api/operators/me/dashboard', dashboard)
+  api.get(/^\/api\/batches\/[^/]+\/holding$/, () => notFound('đợt lưu nuôi'))
   api.get('/api/operators/me/alerts', alerts)
   api.get('/api/operator/tranches', disbursementTranches)
   api.get(/^\/api\/batches\/[^/]+\/goods-receipts$/, (call) => (codeIn(call) === batchRaising.batchCode ? goodsReceipts : []))
