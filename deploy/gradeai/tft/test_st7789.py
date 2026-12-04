@@ -11,9 +11,10 @@ PINS = {7: 4, 12: 18, 18: 24, 21: 9, 22: 25, 23: 11, 24: 8,
 
 
 class Display:
-    def __init__(self, gpio, handle, pins):
+    def __init__(self, gpio, handle, pins, send_bytes=None):
         self.gpio = gpio
         self.handle = handle
+        self.send_bytes = send_bytes
         self.sda, self.scl, self.cs, self.dc, self.rst = pins
         for pin, initial in zip(pins, (0, 0, 1, 0, 1)):
             gpio.gpio_claim_output(handle, pin, initial)
@@ -22,6 +23,9 @@ class Display:
         self.gpio.gpio_write(self.handle, pin, value)
 
     def send(self, data):
+        if self.send_bytes is not None:
+            self.send_bytes(data)
+            return
         write = self.gpio.gpio_write
         handle, sda, scl = self.handle, self.sda, self.scl
         for byte in data:

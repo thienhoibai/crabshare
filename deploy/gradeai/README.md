@@ -100,3 +100,13 @@ systemctl status gradeai-tft.service
 
 Dịch vụ dùng `--rotate 270` để xoay giao diện 90° sang phải so với chiều gốc của màn.
 Chương trình monitor hỗ trợ `--rotate 0`, `--rotate 90`, `--rotate 180` và `--rotate 270`.
+
+Trên Pi 3B+ dùng sơ đồ chân ở trên, có thể biên dịch bộ truyền GPIO bằng C từ thư mục
+`deploy/gradeai/tft` để cập nhật ảnh nhanh hơn. Monitor sẽ dùng bản Python nếu thư viện
+chưa được cài hoặc không truy cập được `/dev/gpiomem`.
+
+```sh
+cc -std=c11 -O2 -Wall -Wextra -fPIC -shared st7789_fast.c -o /tmp/gradeai-st7789-fast.so
+sudo install -m 0644 /tmp/gradeai-st7789-fast.so /usr/local/lib/gradeai-tft/st7789-fast.so
+sudo systemctl restart gradeai-tft.service
+```
