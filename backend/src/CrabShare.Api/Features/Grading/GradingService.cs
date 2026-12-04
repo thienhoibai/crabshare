@@ -47,7 +47,7 @@ public sealed class GradingStationProcessor(GradingService grading) : IStationMe
 /// </summary>
 public sealed partial class GradingService(AppDbContext db, ICurrentUser me, TimeProvider clock, IAuditLog audit, BatchAccess access,
     QcAssignmentService qc, PlatformParameters parameters, IFileStorage files, ICarapaceAi ai, EvidenceImageProcessor images,
-    IGradingHooks hooks, NoStockClosure noStock, IWorkflowEmailNotifier? emailNotifier = null)
+    IGradingHooks hooks, NoStockClosure noStock, GradeAiImageStorage stationImages, IWorkflowEmailNotifier? emailNotifier = null)
 {
     private sealed record AssignedQcNotice(long QcUserId, string BatchCode, bool Created);
 
@@ -59,8 +59,8 @@ public sealed partial class GradingService(AppDbContext db, ICurrentUser me, Tim
         var s = await db.MeasurementSessions.AsNoTracking().SingleOrDefaultAsync(x => x.MeasurementRecordId == sessionId, ct);
         if (s is not { Status: "Received", WeightG: not null, WhiteImageUri: not null }) return;
         var crabType = await db.Batches.Where(b => b.BatchId == s.BatchId).Select(b => b.CrabType).SingleAsync(ct);
-        var white = await ReadAllAsync(s.WhiteImageUri, ct);
-        var red = s.RedImageUri is null ? null : await ReadAllAsync(s.RedImageUri, ct);
+        var white = await stationImages.ReadAllAsync(s.WhiteImageUri, ct);
+        var red = s.RedImageUri is null ? null : await stationImages.ReadAllAsync(s.RedImageUri, ct);
         var result = await ai.InferAsync(new CarapaceAiRequest(s.SessionNo, crabType, s.WeightG.Value, s.CameraHeightMm, white, red), ct);
 
         var notice = await db.InTransactionAsync<AssignedQcNotice?>(async () =>
@@ -295,14 +295,6 @@ public sealed partial class GradingService(AppDbContext db, ICurrentUser me, Tim
                      ?? throw new BusinessRuleException("grading.no_rule_set", "Chưa có bộ quy tắc phân hạng áp dụng cho loại cua này (BR-038).");
         await db.Batches.Where(b => b.BatchId == batch.BatchId).ExecuteUpdateAsync(u => u.SetProperty(b => b.GradeRuleSetId, active.GradingRuleId), ct);
         return active;
-    }
-
-    private async Task<byte[]> ReadAllAsync(string uri, CancellationToken ct)
-    {
-        await using var stream = await files.OpenReadAsync(uri, ct);
-        using var buffer = new MemoryStream();
-        await stream.CopyToAsync(buffer, ct);
-        return buffer.ToArray();
     }
 
     // ---------- Quyền ----------

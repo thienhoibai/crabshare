@@ -21,7 +21,7 @@ public sealed record IncomingAssessmentResponse(string SessionNo, string CrabTag
 public sealed record IncomingAssessmentsResponse(IncomingAssessmentResponse? Current, IReadOnlyList<IncomingAssessmentResponse> Reviewed);
 
 public sealed class IncomingGradeAiService(AppDbContext db, ICurrentUser me, QcAssignmentService qc, TimeProvider clock,
-    IAuditLog audit, IFileStorage files, ICarapaceAi ai, PlatformParameters parameters)
+    IAuditLog audit, GradeAiImageStorage stationImages, ICarapaceAi ai, PlatformParameters parameters)
 {
     internal const string SessionPrefix = "IQ";
     private static int NextCrab(GoodsReceipt receipt) => receipt.AcceptedCount + receipt.RejectedCount + 1;
@@ -108,7 +108,7 @@ public sealed class IncomingGradeAiService(AppDbContext db, ICurrentUser me, QcA
         var row = await FindAsync(receipt, sessionNo, ct);
         var uri = kind switch { "white" => row.WhiteImageUri, "red" => row.RedImageUri, _ => null };
         if (uri is null) throw new NotFoundException("sourcing.gradeai_image_missing", "Lượt đo chưa có ảnh này.");
-        return await files.OpenReadAsync(uri, ct);
+        return await stationImages.OpenReadAsync(uri, ct);
     }
 
     public async Task ProcessAsync(long id, CancellationToken ct)
@@ -117,8 +117,8 @@ public sealed class IncomingGradeAiService(AppDbContext db, ICurrentUser me, QcA
         if (row is not { Status: "Received", WeightG: { } weight, WhiteImageUri: { } whitePath }) return;
         var batch = await db.GoodsReceipts.Where(r => r.SupplyRecordId == row.ReceiptId).Join(db.Batches,
             r => r.BatchId, b => b.BatchId, (r, b) => b).AsNoTracking().SingleAsync(ct);
-        var white = await ReadImageAsync(whitePath, ct);
-        var red = row.RedImageUri is { } redPath ? await ReadImageAsync(redPath, ct) : null;
+        var white = await stationImages.ReadAllAsync(whitePath, ct);
+        var red = row.RedImageUri is { } redPath ? await stationImages.ReadAllAsync(redPath, ct) : null;
         var result = await ai.InferAsync(new(row.SessionNo, batch.CrabType, weight, row.CameraHeightMm, white, red), ct);
         var measured = result.Simulated ? null : result.White;
         var length = measured?.CarapaceLengthCm is >= 1 and <= 30 ? measured.CarapaceLengthCm : null;
@@ -138,14 +138,6 @@ public sealed class IncomingGradeAiService(AppDbContext db, ICurrentUser me, QcA
                 .SetProperty(a => a.ProposedSize, proposal == null ? null : proposal.Size)
                 .SetProperty(a => a.ProposedGrade, proposal == null ? null : proposal.Grade)
                 .SetProperty(a => a.HoldReasons, proposal == null ? null : HoldReasons.Join(proposal.HoldReasons)), ct);
-    }
-
-    private async Task<byte[]> ReadImageAsync(string path, CancellationToken ct)
-    {
-        await using var stream = await files.OpenReadAsync(path, ct);
-        using var bytes = new MemoryStream();
-        await stream.CopyToAsync(bytes, ct);
-        return bytes.ToArray();
     }
 
     private async Task<GoodsReceipt> ReadReceiptAsync(string receiptNo, CancellationToken ct)
