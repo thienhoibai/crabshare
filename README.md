@@ -1,330 +1,315 @@
+<a id="readme-top"></a>
+
 <div align="center">
 
-<img src="docs/assets/crabshare-banner.svg" alt="CrabShare — Từ vốn góp đến nguồn gốc từng con cua" width="100%">
+<picture>
+  <source media="(prefers-color-scheme: dark)" srcset="docs/assets/banner-dark.svg">
+  <img src="docs/assets/banner-light.svg" alt="CrabShare — Fund it. Farm it. Trace it. Settle it." width="100%">
+</picture>
 
-# CrabShare
+**English** · [Tiếng Việt](README.vi.md)
 
-**Nền tảng đầu tư chia sẻ doanh thu và thương mại B2B cho nuôi cua RAS — từ vốn góp đến nguồn gốc từng con cua.**
+**The operating system for transparent crab farming — capital, crabs and cash in one auditable flow.**
 
-<sub>Revenue-sharing investment and B2B commerce platform for RAS crab farming.</sub>
+[![CI](https://github.com/thienhoibai/crabshare/actions/workflows/ci.yml/badge.svg?branch=develop)](https://github.com/thienhoibai/crabshare/actions/workflows/ci.yml)
+[![Deploy web](https://github.com/thienhoibai/crabshare/actions/workflows/deploy-web.yml/badge.svg?branch=main)](https://github.com/thienhoibai/crabshare/actions/workflows/deploy-web.yml)
+[![Demo](https://img.shields.io/badge/demo-live-F58D54?style=flat-square)](https://crabshare.vercel.app)
 
-<p>
-  <a href="https://github.com/thienhoibai/crabshare/actions/workflows/ci.yml"><img src="https://github.com/thienhoibai/crabshare/actions/workflows/ci.yml/badge.svg?branch=develop" alt="CI"></a>
-  <a href="https://github.com/thienhoibai/crabshare/actions/workflows/deploy-web.yml"><img src="https://github.com/thienhoibai/crabshare/actions/workflows/deploy-web.yml/badge.svg?branch=main" alt="Deploy web"></a>
-  <a href="https://crabshare.vercel.app"><img src="https://img.shields.io/badge/demo-live-F58D54?style=flat-square" alt="Demo trực tiếp"></a>
-</p>
-
-<p>
-  <img src="https://img.shields.io/badge/.NET-10-512BD4?style=flat-square&logo=dotnet&logoColor=white" alt=".NET 10">
-  <img src="https://img.shields.io/badge/React-19-149ECA?style=flat-square&logo=react&logoColor=white" alt="React 19">
-  <img src="https://img.shields.io/badge/TypeScript-5.8-3178C6?style=flat-square&logo=typescript&logoColor=white" alt="TypeScript 5.8">
-  <img src="https://img.shields.io/badge/Flutter-3.47-02569B?style=flat-square&logo=flutter&logoColor=white" alt="Flutter 3.47">
-  <img src="https://img.shields.io/badge/SQL_Server-2022-CC2927?style=flat-square" alt="SQL Server 2022">
-</p>
-
-[Demo trực tiếp](https://crabshare.vercel.app) ·
-[CrabShare Twin](https://crabshare-twin.vercel.app/) ·
-[Tài liệu](docs/README.md) ·
-[Báo lỗi](https://github.com/thienhoibai/crabshare/issues)
+[**Live demo**](https://crabshare.vercel.app) ·
+[**Digital twin**](https://crabshare-twin.vercel.app/) ·
+[**Docs**](docs/README.md) ·
+[**Report a bug**](https://github.com/thienhoibai/crabshare/issues)
 
 </div>
 
----
+<br>
 
-## Giới thiệu
+Crab farming runs on trust that nobody can verify. CrabShare makes every cost, every crab and every đồng traceable. Everything is organised around a **CommercialBatch** that connects suppliers, farmers, investors and B2B buyers (restaurants, wholesalers, central kitchens). In the RAS model (*Recirculating Aquaculture System*) each crab lives in its own box and carries its own identity from intake to delivery.
 
-CrabShare tổ chức mọi giao dịch quanh **Lô thương mại (CommercialBatch)**, kết nối nhà cung cấp, người nuôi, nhà đầu tư và khách B2B (nhà hàng, vựa, đại lý, bếp trung tâm) trong cùng một vòng đời: duyệt chi phí, gọi vốn, ký hợp đồng, nuôi, thu hoạch, bán hàng và quyết toán.
+<img src="docs/assets/screenshots/landing.jpg" alt="CrabShare landing page" width="100%">
 
-Trong mô hình RAS (*Recirculating Aquaculture System*), nước được xử lý và tuần hoàn, mỗi con cua nuôi trong một hộp riêng. Mỗi con có mã định danh nội bộ để theo dõi, đo, phân hạng và truy xuất nguồn gốc.
+## The story of a batch
 
-| Vấn đề | Cách CrabShare giải quyết |
-|---|---|
-| Tranh chấp chi phí sau thu hoạch | Duyệt và khóa **Chi phí chuẩn** (gồm dự phòng hao hụt) trước khi mở gọi vốn |
-| Thiếu thông tin về quá trình nuôi | Nhật ký theo lô, sự kiện từng hộp, ảnh bằng chứng, cảnh báo và hàng đợi thẩm định |
-| Doanh thu do hộ nuôi tự khai | Tổng hợp doanh thu thực thu từ đơn hàng hoàn tất trong hệ thống |
-| Đầu tư, bao tiêu, mua hàng rời rạc | Liên kết góp vốn, hợp đồng, tồn kho, đơn hàng, mã cua và bảng quyết toán |
+*Follow one batch from an idea to the last payout.*
 
-<img src="docs/validation/assets/cs61-portfolio-web.png" alt="Danh mục nhà đầu tư: tổng vốn tham gia, khoản góp theo lô và trạng thái sản xuất" width="100%">
+### 1 · The plan
+*Operator · Admin*
 
-<sub>Danh mục nhà đầu tư. Số liệu trong ảnh là dữ liệu kiểm thử.</sub>
+A farmer proposes a batch: the crab source, a **Standard Cost** that includes a mortality reserve, a floor price, a fee tier tied to survival rate, and disbursement milestones. An admin reviews and locks it. **Costs are fixed before a single đồng is raised.**
 
-## Tính năng
+### 2 · The raise
+*Investors*
 
-- **Xác minh đối tác:** eKYC cho cá nhân, xác minh hồ sơ tổ chức, kiểm tra tài khoản ngân hàng đúng tên pháp lý.
-- **Gọi vốn và hợp đồng:** góp theo số tiền hoặc %, giữ chỗ 30 phút, thanh toán VietQR, ký tuần tự song song với thanh toán.
-- **Vận hành trại:** trại/dàn/hộp, nhật ký chăm sóc, sự kiện từng hộp, ảnh bằng chứng có băm, cảnh báo và leo thang.
-- **Đo và phân hạng GradeAI:** cân, chụp ảnh trắng/đỏ, đề xuất size và hạng, QC duyệt. Xem [`docs/iot.md`](docs/iot.md).
-- **Đặt trước B2B:** đặt theo quy cách và hạng tối thiểu, đặt cọc, chia nhiều đợt giao, kiểm nhận và khiếu nại.
-- **Quyết toán minh bạch:** tiền lưu bằng số nguyên VND, phân bổ theo phần dư lớn nhất, đối soát và phát lệnh chi.
-- **Truy xuất nguồn gốc:** trang công khai theo tem, không lộ dữ liệu cá nhân của khách hay nhà đầu tư.
-- **Ứng dụng di động:** camera, GPS và quét QR cho thao tác tại trại.
-
-### Chế độ Lô
-
-| Chế độ | Mô hình |
-|---|---|
-| **P** — Hợp tác lô | Operator thực hiện, nhà đầu tư góp vốn và chia kết quả |
-| **T** — CrabShare mua bán | CrabShare sở hữu hàng, chịu rủi ro tồn kho |
-| **A** — Kết nối đại lý | Nhà cung cấp bán trực tiếp, CrabShare nhận hoa hồng |
-
-### Vai trò
-
-| Vai trò | Trách nhiệm |
-|---|---|
-| Nhà đầu tư | Xác minh, góp vốn, ký, theo dõi Lô, phản hồi quyết toán |
-| Operator | Quản lý trại, hộp, lô P, chi phí; chăm sóc, đo và giao hàng |
-| Khách B2B | Đặt hàng, đặt cọc, kiểm nhận, khiếu nại |
-| QC Inspector | Kiểm từng con, duyệt hạng, thăm trại |
-| Admin | Duyệt đối tác và Lô, giải ngân, quyết toán, đối soát, xử lý tranh chấp |
-| Người thẩm định | Kết luận bằng chứng bị gắn cờ |
+Verified investors (eKYC or an organisation check) pledge an amount or a share. A slot is held for 30 minutes while they pay by VietQR and sign the contract in sequence. **Capital only counts when both the money and the signatures are in**; anything missing at the deadline is refunded.
 
 <details>
-<summary><strong>Công thức quyết toán lô P</strong></summary>
-
-```text
-Phí nền tảng = tỷ lệ phí đã chốt × doanh thu thực thu
-Revenue Pool = doanh thu thực thu − phí nền tảng − chi phí trừ
-Thù lao người nuôi = tỷ lệ theo bậc tỷ lệ sống × Pool, khi Pool > 0
-Khoản nhận nhà đầu tư = vốn góp + tỷ lệ vốn × (Pool − thù lao), khi Pool ≥ 0
-```
-
-Chi phí trừ dùng Chi phí chuẩn hoặc chi phí thực tế hợp lệ có chứng từ, theo cơ sở chọn trong hợp đồng. Pool âm chia lỗ theo vốn, tối đa bằng vốn góp của từng nhà đầu tư. Chi tiết: BR-188–BR-199 trong [`business-rules-v1.5.md`](docs/reference/business-rules-v1.5.md).
-
+<summary>See it — investor portfolio</summary>
+<br>
+<img src="docs/assets/screenshots/investor-portfolio.png" alt="Investor portfolio" width="100%">
 </details>
 
+### 3 · The arrival
+*Supplier · QC*
+
+Supply lots arrive with their origin and harvest date. A randomly assigned, conflict-free QC inspector checks every crab; each accepted crab gets an internal tag and its own box. **One crab, one box, one identity.**
+
+### 4 · The growing
+*Operator · Devices*
+
+Daily care logs, per-box events, timestamped and hashed evidence photos, rail-camera captures and water sensors (temperature, pH, salinity). Anomalies raise alerts, and mid-cycle disbursements need a QC farm-visit report. **Investors watch the batch, not a pitch deck.**
+
 <details>
-<summary><strong>Ảnh giao diện</strong></summary>
+<summary>See it — operator batch workspace</summary>
+<br>
+<img src="docs/assets/screenshots/operator-batch.png" alt="Operator batch workspace" width="100%">
+</details>
+
+### 5 · The grading
+*GradeAI · QC*
+
+At the measuring station a crab is weighed and photographed under white and red light. The model measures the carapace and proposes a size and grade; the QC inspector makes the final call. See [`docs/iot.md`](docs/iot.md). **Machines measure, humans decide.**
+
+### 6 · The sale
+*B2B buyers*
+
+Buyers pre-order by specification and minimum grade, pay a deposit and receive deliveries in tranches. Each tranche is weighed, accepted and invoiced, or disputed. **Revenue is what buyers actually paid; nothing is self-reported.**
+
+### 7 · The settlement
+*Admin · Everyone*
+
+Revenue pool = collected revenue − platform fee − deductible cost. The farmer earns by survival tier, investors share the rest pro rata, and losses are capped at each investor's capital. Investors get 7 days to review before payouts, and the batch closes when every payout succeeds ([BR-188–BR-199](docs/reference/business-rules-v1.5.md)). **Every split is reproducible to the đồng.**
+
+*And at any time, a public trace page shows where a crab came from, without exposing anyone's personal data.*
+
+```mermaid
+sequenceDiagram
+    autonumber
+    participant O as Operator
+    participant A as Admin
+    participant I as Investor
+    participant Q as QC
+    participant F as Farm devices
+    participant B as Buyer
+    participant P as Platform
+
+    Note over O,A: 1 · Plan
+    O->>A: Propose batch and Standard Cost
+    A-->>O: Approve and lock
+    Note over I,P: 2 · Raise
+    I->>P: Pledge, pay VietQR, sign
+    Note over Q,P: 3 · Arrival
+    Q->>P: Intake check, tag each crab
+    Note over F,P: 4 · Growing
+    F->>P: Logs, photos, sensor data
+    P->>A: Alerts
+    Note over Q,P: 5 · Grading
+    F->>P: Weight and photos
+    Q->>P: Confirm grade
+    Note over B,P: 6 · Sale
+    B->>P: Pre-order, deposit, accept tranche
+    Note over A,I: 7 · Settlement
+    P->>I: Settlement statement
+    A->>P: Approve payouts
+    P-->>I: Payout
+```
+
+Batches come in three modes: **P** (investor partnership, the full lifecycle above), **T** (CrabShare trades on its own account) and **A** (agent: the supplier sells directly and CrabShare earns a commission).
+
+## Principles
 
 <table>
   <tr>
-    <td><img src="docs/validation/assets/cs57-operator-detail.png" alt="Chi tiết hồ sơ Operator" width="100%"></td>
-    <td><img src="docs/validation/assets/cs40-admin-alerts.png" alt="Cảnh báo cho Admin" width="100%"></td>
-  </tr>
-  <tr>
-    <td><img src="docs/validation/assets/vi09-slot-events-desktop.png" alt="Sự kiện từng hộp nuôi" width="100%"></td>
-    <td><img src="docs/validation/assets/cs38-vietqr-phone.jpg" alt="Thanh toán VietQR trên điện thoại" width="100%"></td>
+    <td width="33%"><strong>Locked before funded</strong><br>Standard Cost, floor price and milestones are approved and frozen before any money is raised.</td>
+    <td width="33%"><strong>Real revenue only</strong><br>Settlement uses money collected from completed orders. Projected returns are never displayed.</td>
+    <td width="33%"><strong>Traceable by default</strong><br>Every crab has a tag, a box and an evidence trail from intake to the buyer's table.</td>
   </tr>
 </table>
 
-</details>
+## Try it
 
-## Kiến trúc
+Open the [live demo](https://crabshare.vercel.app) and sign in with any seeded account. Password for all of them: `CrabShare@2026` (demo data only; please don't change it on the shared demo). The same accounts are seeded locally when `Seed__Enabled` is on in Development.
 
-CrabShare là **monorepo** với một API dùng chung cho web và mobile. Backend theo hướng **modular monolith**, chia tính năng thành các lát cắt dọc trong `Features/`; CSDL được quản lý bằng script SQL và DbUp.
+| Role | Email |
+|---|---|
+| Admin | `admin@crabshare.local` |
+| Evidence reviewer | `reviewer@crabshare.local` |
+| Operator | `operator@crabshare.local`, `staff@crabshare.local` |
+| QC inspector | `qc1@crabshare.local`, `qc2@crabshare.local` |
+| Investor | `investor1@crabshare.local` … `investor4@crabshare.local` |
+| B2B customer | `customer@crabshare.local` |
+
+## Screenshots
+
+<table>
+  <tr>
+    <td width="50%"><img src="docs/assets/screenshots/investor-portfolio.png" alt="Investor portfolio"><br><sub><b>Investor</b> · portfolio of contributed batches</sub></td>
+    <td width="50%"><img src="docs/assets/screenshots/operator-dashboard.png" alt="Operator dashboard"><br><sub><b>Operator</b> · daily dashboard, alerts and stages</sub></td>
+  </tr>
+  <tr>
+    <td width="50%"><img src="docs/assets/screenshots/admin-console.png" alt="Admin console"><br><sub><b>Admin</b> · approvals, alerts and money overview</sub></td>
+    <td width="50%"><img src="docs/assets/screenshots/qc-grading.png" alt="QC grading review"><br><sub><b>QC inspector</b> · grade review with weight, carapace and C index</sub></td>
+  </tr>
+  <tr>
+    <td width="50%"><img src="docs/assets/screenshots/customer-orders.png" alt="Customer orders"><br><sub><b>B2B customer</b> · orders, deposits and delivery tranches</sub></td>
+    <td width="50%" align="center"><img src="docs/assets/screenshots/mobile-landing.png" alt="Mobile landing page" width="45%"><br><sub><b>Mobile</b> · responsive web</sub></td>
+  </tr>
+</table>
+
+## Under the hood
+
+CrabShare is a monorepo with a single REST API shared by the web and mobile apps. The backend is a **modular monolith** split into vertical feature slices, the database is SQL-first with DbUp migrations, and money is computed by a pure, dependency-free **Settlement Engine**.
 
 ```mermaid
 flowchart LR
-    WEB["Web<br/>React · TypeScript · Vite"]
-    APP["Mobile<br/>Flutter · Riverpod"]
+    WEB["Web<br/>React · TypeScript"] --> API
+    APP["Mobile<br/>Flutter"] --> API
+    DEV["GradeAI and IoT<br/>devices"] -.->|Ingest API| API
 
-    subgraph BACKEND["ASP.NET Core .NET 10"]
-        API["REST API<br/>JWT · Controllers · Features"]
-        ENGINE["Settlement Engine<br/>Phân bổ tiền và làm tròn"]
-        JOBS["Background jobs<br/>Hết hạn · cảnh báo · chụp ngẫu nhiên"]
-        API --> ENGINE
-        API --- JOBS
+    subgraph BACKEND["ASP.NET Core · .NET 10"]
+        API["REST API<br/>JWT · Features"] --> ENGINE["Settlement Engine"]
+        API --- JOBS["Background jobs"]
     end
 
-    DB[("SQL Server<br/>EF Core · DbUp")]
-    FILES["Lưu ảnh và hợp đồng<br/>Local / Cloudinary"]
-    EXT["Cổng tích hợp<br/>Thanh toán · ký số · eKYC"]
-    AI["GradeAI và IoT<br/>Đo mai · cân · giám sát"]
-
-    WEB -->|REST / JSON| API
-    APP -->|REST / JSON| API
-    API --> DB
-    API --> FILES
-    API --> EXT
-    AI -.->|Ingest API| API
+    API --> DB[("SQL Server")]
+    API --> FILES["Storage<br/>Local · Cloudinary"]
+    API --> GW["Payment · e-sign · eKYC<br/>gateways"]
 ```
 
-| Thành phần | Công nghệ chính | Tài liệu |
-|---|---|---|
-| **Backend** | .NET 10, ASP.NET Core, EF Core 10, JWT Bearer, OpenAPI + Scalar | [`backend/`](backend/README.md) |
-| **Web** | React 19, TypeScript 5.8, Vite 6, Tailwind CSS 4, TanStack Query, Zustand, React Router | [`web/`](web/README.md) |
-| **Mobile** | Flutter 3.47, Dart, Riverpod, go_router, Dio, secure storage | [`mobile/`](mobile/README.md) |
-| **Database** | SQL Server; SQL-first, DbUp, EF scaffold | [`database/`](database/README.md) |
-| **ML** | YOLO fine-tuning → ONNX, tích hợp qua `ICrabDetector` | [`ml/`](ml/README.md) |
-| **Kiểm thử** | xUnit, FsCheck, Stryker.NET, Playwright, Flutter Test | [Kiểm thử](#kiểm-thử) |
-| **CI/CD** | GitHub Actions, Vercel, Azure App Service + Azure SQL | [`docs/deploy.md`](docs/deploy.md) |
+![.NET 10](https://img.shields.io/badge/.NET-10-512BD4?style=flat-square&logo=dotnet&logoColor=white)
+![React 19](https://img.shields.io/badge/React-19-149ECA?style=flat-square&logo=react&logoColor=white)
+![TypeScript 5.8](https://img.shields.io/badge/TypeScript-5.8-3178C6?style=flat-square&logo=typescript&logoColor=white)
+![Vite 6](https://img.shields.io/badge/Vite-6-646CFF?style=flat-square&logo=vite&logoColor=white)
+![Tailwind 4](https://img.shields.io/badge/Tailwind-4-06B6D4?style=flat-square&logo=tailwindcss&logoColor=white)
+![Flutter 3.47](https://img.shields.io/badge/Flutter-3.47-02569B?style=flat-square&logo=flutter&logoColor=white)
+![SQL Server 2022](https://img.shields.io/badge/SQL_Server-2022-CC2927?style=flat-square)
+![Azure](https://img.shields.io/badge/Azure-App_Service-0078D4?style=flat-square)
+![Vercel](https://img.shields.io/badge/Vercel-web-000000?style=flat-square&logo=vercel&logoColor=white)
 
 > [!NOTE]
-> Ở môi trường phát triển, thanh toán, ký số và eKYC chạy qua adapter sandbox (`FakePaymentGateway`, `FakeSigningService`, `FakeEkycProvider`). Cấu hình VNPAY sandbox xem [`docs/deploy.md`](docs/deploy.md).
+> In development, payments, e-signing and eKYC run through sandbox adapters (`FakePaymentGateway`, `FakeSigningService`, `FakeEkycProvider`). VNPAY sandbox setup is in [`docs/deploy.md`](docs/deploy.md).
+
+## Quick start
+
+**Prerequisites:** .NET 10 SDK, Node.js 22, Flutter 3.47.7 (mobile only), and SQL Server (LocalDB on Windows, or Docker). Commands below use PowerShell.
+
+```powershell
+git clone https://github.com/thienhoibai/crabshare.git; cd crabshare
+dotnet tool restore --tool-manifest backend/dotnet-tools.json
+dotnet run --project backend/tools/CrabShare.DbMigrator                  # create DB + migrate
+dotnet run --project backend/src/CrabShare.Api --launch-profile http     # API → http://localhost:5233/scalar
+```
+
+In a second terminal:
+
+```powershell
+cd web
+npm ci
+if (!(Test-Path .env.local)) { Copy-Item .env.example .env.local }
+npm run dev                                                              # web → http://localhost:5173
+```
+
+In Development, with seeding on and an empty user table, the API creates demo data and the accounts listed in [Try it](#try-it). Health checks: `/api/health/live` and `/api/health/ready`.
 
 <details>
-<summary><strong>Cấu trúc repository</strong></summary>
+<summary><strong>Mobile</strong></summary>
 
-```text
-crabshare/
-├── backend/
-│   ├── src/CrabShare.Api/                 # REST API, Features, Infrastructure
-│   ├── src/CrabShare.SettlementEngine/    # Logic quyết toán thuần
-│   ├── tests/                             # API, database và engine tests
-│   └── tools/CrabShare.DbMigrator/        # Chạy SQL migrations
-├── web/                                   # Giao diện React
-├── mobile/                                # Ứng dụng Flutter
-├── database/                              # Migrations và tài liệu tham chiếu
-├── ml/                                    # Mô hình nhận diện cua
-├── docs/                                  # Kiến trúc, quy ước, nghiệp vụ, kiểm chứng
-├── deploy/                                # Container, Caddy, smoke checks
-├── tools/acceptance/                      # Công cụ kiểm tra hệ thống
-├── .github/workflows/                     # CI, deploy và phát hành mobile
-└── docker-compose.yml                     # SQL Server cho local
+```powershell
+cd mobile
+flutter pub get
+flutter run -d chrome --web-port 8080
+# Android emulator (10.0.2.2 is the host machine)
+flutter run -d emulator-5554 --dart-define=API_URL=http://10.0.2.2:5233 --dart-define=WEB_URL=http://10.0.2.2:5173
 ```
+
+Camera, GPS, QR scanning and APK builds: [`docs/demo-app.md`](docs/demo-app.md).
 
 </details>
 
-## Bắt đầu nhanh
-
-### Yêu cầu
-
-| Công cụ | Phiên bản |
-|---|---|
-| Git | Mới nhất |
-| .NET SDK | **10.x** |
-| Node.js | **22.x** (dùng npm và `package-lock.json`) |
-| SQL Server | **LocalDB** trên Windows, hoặc SQL Server có CSDL riêng (Docker local dùng SQL Server 2022) |
-| Flutter | **3.47.7** (khớp CI) |
-
-Các lệnh dưới dùng **PowerShell**.
-
-```powershell
-git clone https://github.com/thienhoibai/crabshare.git
-Set-Location crabshare
-dotnet tool restore --tool-manifest backend/dotnet-tools.json
-```
-
-### 1. CSDL và API
-
-```powershell
-dotnet run --project backend/tools/CrabShare.DbMigrator
-dotnet run --project backend/src/CrabShare.Api --launch-profile http
-```
-
-Migrator tạo CSDL LocalDB `CrabShareDev` và áp dụng các script `database/migrations/V*.sql` chưa chạy. Ở Development, khi bật seed và bảng người dùng còn trống, API tạo dữ liệu demo.
-
-| Địa chỉ | Mục đích |
-|---|---|
-| [localhost:5233/scalar](http://localhost:5233/scalar) | Xem và thử API (chỉ Development) |
-| [localhost:5233/openapi/v1.json](http://localhost:5233/openapi/v1.json) | OpenAPI (chỉ Development) |
-| [localhost:5233/api/health/live](http://localhost:5233/api/health/live) | Kiểm tra tiến trình API |
-| [localhost:5233/api/health/ready](http://localhost:5233/api/health/ready) | Kiểm tra API và kết nối CSDL |
-
 <details>
-<summary><strong>Dùng SQL Server qua Docker thay LocalDB</strong></summary>
+<summary><strong>SQL Server on Docker instead of LocalDB</strong></summary>
 
 ```powershell
-$env:MSSQL_SA_PASSWORD = '<mat-khau-local-du-manh>'
+$env:MSSQL_SA_PASSWORD = '<strong-local-password>'
 docker compose up -d sqlserver
-```
-
-Chờ SQL Server sẵn sàng, kết nối `localhost,1433` bằng tài khoản `sa`, rồi tạo CSDL nếu chưa có:
-
-```sql
-IF DB_ID(N'CrabShareDev') IS NULL
-    CREATE DATABASE [CrabShareDev];
-```
-
-Cấu hình chuỗi kết nối trong terminal chạy migrator/API:
-
-```powershell
+# create the database once: IF DB_ID(N'CrabShareDev') IS NULL CREATE DATABASE [CrabShareDev];
 $env:CRABSHARE_DB = "Server=localhost,1433;Database=CrabShareDev;User Id=sa;Password=$env:MSSQL_SA_PASSWORD;TrustServerCertificate=True"
 $env:ConnectionStrings__Default = $env:CRABSHARE_DB
 dotnet run --project backend/tools/CrabShare.DbMigrator
 dotnet run --project backend/src/CrabShare.Api --launch-profile http
 ```
 
-Migrator chỉ tự tạo database với **LocalDB**; SQL Server Docker/remote cần có database trước. Cấu hình trên chỉ dùng cho local.
+The migrator only creates the database automatically on LocalDB.
 
 </details>
 
-### 2. Web
+<details>
+<summary><strong>Configuration</strong></summary>
+
+| Scope | Key | Purpose |
+|---|---|---|
+| Migrator | `CRABSHARE_DB` | SQL connection string (overrides LocalDB) |
+| API | `ConnectionStrings__Default` | SQL connection string |
+| API | `Jwt__SigningKey` | JWT signing key, at least 32 characters |
+| API | `Payments__WebhookSecret` | Payment webhook verification |
+| API | `Cors__Origins__0` | Allowed client origin |
+| API | `Storage__Provider`, `Storage__RootPath` | `Local` or `Cloudinary`, and file root |
+| API | `Security__DataProtectionKeyPath` | Persistent data-protection keys |
+| API | `Seed__Enabled`, `Trace__PublicBaseUrl` | Development seed and public trace URL |
+| Web | `VITE_API_URL` | API base URL, read at build time |
+| Mobile | `API_URL`, `WEB_URL` | Dart defines |
+
+Keep secrets out of Git; `.env.example` is the template. Cloudinary: [`docs/cloudinary.md`](docs/cloudinary.md).
+
+</details>
+
+## Testing
 
 ```powershell
-Set-Location web
-npm ci
-if (!(Test-Path .env.local)) { Copy-Item .env.example .env.local }
-npm run dev
+dotnet build backend/CrabShare.sln -c Release
+dotnet test backend/CrabShare.sln -c Release --no-build --filter "Category!=Database"   # as on CI
+dotnet test backend/CrabShare.sln --filter "Category=Database"                          # Windows LocalDB, not on CI
+cd web; npm run build; npm run test:kyc                                                 # TypeScript build + full Playwright suite
+cd mobile; flutter analyze; flutter test
 ```
 
-Mở [localhost:5173](http://localhost:5173). `VITE_API_URL` mặc định là `http://localhost:5233`; chỉ sửa khi API chạy ở địa chỉ khác.
+CI ([`ci.yml`](.github/workflows/ci.yml)) runs on every pull request. The web app deploys to Vercel (`main` → production, `develop` → preview) and the API to Azure App Service; see [`docs/deploy.md`](docs/deploy.md).
 
-### 3. Mobile
+<details>
+<summary><strong>Repository layout</strong></summary>
 
-```powershell
-Set-Location mobile
-flutter pub get
-flutter run -d chrome --web-port 8080
+```text
+crabshare/
+├── backend/
+│   ├── src/CrabShare.Api/                 # REST API, feature slices, infrastructure
+│   ├── src/CrabShare.SettlementEngine/    # pure settlement logic
+│   ├── tests/                             # API, database and engine tests
+│   └── tools/CrabShare.DbMigrator/        # SQL migration runner
+├── web/                                   # React app
+├── mobile/                                # Flutter app
+├── database/                              # SQL migrations and references
+├── ml/                                    # crab detection model
+├── deploy/                                # containers, Caddy, smoke checks
+├── tools/acceptance/                      # acceptance tooling
+├── docs/                                  # architecture, conventions, business rules
+└── .github/workflows/                     # CI, deploy and mobile release
 ```
 
-Trên **Android Emulator** (`10.0.2.2` là địa chỉ máy host):
+</details>
 
-```powershell
-$deviceId = 'emulator-5554' # Thay bằng ID trong flutter devices
-flutter run -d $deviceId --dart-define=API_URL=http://10.0.2.2:5233 --dart-define=WEB_URL=http://10.0.2.2:5173
-```
+## Documentation
 
-Camera, vị trí, quét tem và bản APK: xem [`docs/demo-app.md`](docs/demo-app.md).
+- [Architecture](docs/architecture.md) · [Tech stack](docs/tech-stack.md) · [Feature map](docs/feature-map.md)
+- [Business context](docs/business-context.md) · [Business rules BR-001–234](docs/reference/business-rules-v1.5.md)
+- [IoT and GradeAI](docs/iot.md) · [Deployment](docs/deploy.md)
+- [Backend](backend/README.md) · [Web](web/README.md) · [Mobile](mobile/README.md) · [Database](database/README.md) · [ML](ml/README.md)
 
-### Cấu hình
+## Contributing
 
-| Thành phần | Biến / khóa | Ý nghĩa |
-|---|---|---|
-| Migrator | `CRABSHARE_DB` | Chuỗi kết nối SQL thay mặc định LocalDB |
-| API | `ConnectionStrings__Default` | Chuỗi kết nối SQL cho API |
-| API | `Jwt__SigningKey` | Khóa ký JWT, tối thiểu 32 ký tự |
-| API | `Payments__WebhookSecret` | Xác thực webhook thanh toán |
-| API | `Cors__Origins__0` | Origin client được phép gọi API |
-| API | `Storage__Provider`, `Storage__RootPath` | Chọn `Local`/`Cloudinary` và thư mục lưu tệp |
-| API | `Security__DataProtectionKeyPath` | Thư mục khóa bảo vệ dữ liệu, cần lưu bền vững khi triển khai |
-| API | `Seed__Enabled`, `Trace__PublicBaseUrl` | Bật seed Development và địa chỉ web truy xuất |
-| Web | `VITE_API_URL` | Địa chỉ API, đọc lúc build |
-| Mobile | `API_URL`, `WEB_URL` | Dart defines cho API và liên kết sang web |
+1. Read the [code conventions](docs/conventions.md) and [Git workflow](docs/git-workflow.md).
+2. Branch off `develop`: `feature/CS-<id>-<slug>`, `fix/*` or `docs/*`. Write [Conventional Commits](https://www.conventionalcommits.org) in English.
+3. Open a PR to `develop` using the [PR template](.github/pull_request_template.md); it needs one review and a green CI. `main` carries stable releases.
 
-Giá trị bí mật đặt ngoài Git; `.env.example` là mẫu. Cloudinary: [`docs/cloudinary.md`](docs/cloudinary.md).
-
-## Kiểm thử
-
-| Phạm vi | Thư mục chạy | Lệnh |
-|---|---|---|
-| Build backend | Gốc repo | `dotnet build backend/CrabShare.sln -c Release` |
-| Backend (như CI) | Gốc repo | `dotnet test backend/CrabShare.sln -c Release --no-build --filter "Category!=Database"` |
-| Database integration | Gốc repo | `dotnet test backend/CrabShare.sln --filter "Category=Database"` |
-| Web: TypeScript + build | `web/` | `npm run build` |
-| Web: giao diện (Playwright) | `web/` | `npm run test:kyc` |
-| Mobile | `mobile/` | `flutter analyze` rồi `flutter test` |
-| Smoke deploy | Gốc repo | `python -m unittest discover -s deploy -p test_smoke.py` |
-
-Build trước khi chạy lệnh backend có `--no-build`. Database tests dùng **Windows LocalDB** nên không chạy trên CI. Script `test:kyc` chạy toàn bộ bộ Playwright dù tên vẫn là `kyc`. Workflow: [`ci.yml`](.github/workflows/ci.yml).
-
-## Triển khai
-
-| Thành phần | Nền tảng | Kích hoạt |
-|---|---|---|
-| Web | Vercel | Push `main` → production; push `develop` → preview; PR đổi `web/` → link preview |
-| API + CSDL | Azure App Service + Azure SQL | Push `develop` có đổi `backend/` hoặc `database/` |
-| Mobile | APK | [`release-mobile.yml`](.github/workflows/release-mobile.yml) |
-
-Chi tiết: [`docs/deploy.md`](docs/deploy.md).
-
-## Tài liệu
-
-| Tài liệu | Nội dung |
-|---|---|
-| [Kiến trúc](docs/architecture.md) · [Công nghệ](docs/tech-stack.md) | Các khối hệ thống và lý do chọn công nghệ |
-| [Bối cảnh nghiệp vụ](docs/business-context.md) · [Quy tắc nghiệp vụ](docs/reference/business-rules-v1.5.md) | Miền nghiệp vụ và BR-001–BR-234 |
-| [Bản đồ tính năng](docs/feature-map.md) | Module và use case nằm ở đâu |
-| [IoT và GradeAI](docs/iot.md) | Trạm cân, camera chạy dàn, dữ liệu thiết bị |
-| [Backend](backend/README.md) · [Web](web/README.md) · [Mobile](mobile/README.md) · [Database](database/README.md) · [ML](ml/README.md) | Hướng dẫn từng phần |
-
-## Đóng góp
-
-1. Đọc [quy ước code](docs/conventions.md), [quy trình Git](docs/git-workflow.md) và [bản đồ tính năng](docs/feature-map.md).
-2. Tạo nhánh từ `develop`: `feature/CS-<số>-<mô-tả>`, `fix/*` hoặc `docs/*`.
-3. Commit theo [Conventional Commits](https://www.conventionalcommits.org): `<type>(<scope>): <mô tả ngắn bằng tiếng Anh>`. Chạy kiểm thử phù hợp trước khi mở PR.
-4. Mở PR vào `develop` theo [mẫu PR](.github/pull_request_template.md); cần một review và CI xanh. `main` nhận các bản phát hành ổn định từ `develop`.
-
-## Đội ngũ
+## Team
 
 <table align="center">
   <tr>
@@ -347,11 +332,11 @@ Chi tiết: [`docs/deploy.md`](docs/deploy.md).
   </tr>
 </table>
 
-## Bản quyền
+## License
 
-© 2026 CrabShare. Bảo lưu mọi quyền. Repository chưa phát hành theo giấy phép mã nguồn mở.
+© 2026 CrabShare. All rights reserved. This repository is not currently released under an open-source license.
 
 <div align="center">
-<sub>Made in Việt Nam 🦀</sub><br>
-<a href="#crabshare">↑ Lên đầu trang</a>
+<sub>Built in Việt Nam 🦀</sub><br>
+<a href="#readme-top">↑ Back to top</a>
 </div>
