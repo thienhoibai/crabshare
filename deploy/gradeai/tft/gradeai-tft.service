@@ -1,0 +1,21 @@
+[Unit]
+Description=GradeAI TFT display
+After=local-fs.target
+StartLimitIntervalSec=90
+StartLimitBurst=3
+
+[Service]
+Type=simple
+User=gradeai
+SupplementaryGroups=gpio
+RuntimeDirectory=gradeai-tft
+WorkingDirectory=/run/gradeai-tft
+Nice=10
+ExecStartPre=+/usr/local/lib/gradeai-tft/gradeai-tft-spi.sh prepare
+ExecStart=/usr/bin/python3 /usr/local/lib/gradeai-tft/gradeai_tft_monitor.py
+ExecStopPost=+/usr/local/lib/gradeai-tft/gradeai-tft-spi.sh restore
+Restart=on-failure
+RestartSec=10
+
+[Install]
+WantedBy=multi-user.target
