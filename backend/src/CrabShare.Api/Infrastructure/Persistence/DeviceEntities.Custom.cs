@@ -34,6 +34,9 @@ public sealed class Device
     [Column("calibration_period_days")] public short CalibrationPeriodDays { get; set; } = 30;
     [Column("queue_length")] public int? QueueLength { get; set; }
     [Column("camera_height_mm")] public int? CameraHeightMm { get; set; }
+    [Column("auto_scan_enabled")] public bool AutoScanEnabled { get; set; }
+    [Column("auto_scan_times"), MaxLength(120), Unicode(false)] public string? AutoScanTimes { get; set; }
+    [Column("auto_scan_last_triggered_at"), Precision(3)] public DateTimeOffset? AutoScanLastTriggeredAt { get; set; }
     [Column("registered_by")] public long RegisteredBy { get; set; }
     [Column("removed_at"), Precision(3)] public DateTimeOffset? RemovedAt { get; set; }
     [Column("created_at"), Precision(3)] public DateTimeOffset CreatedAt { get; set; }

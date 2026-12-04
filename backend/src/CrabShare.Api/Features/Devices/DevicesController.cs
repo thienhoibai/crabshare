@@ -115,6 +115,11 @@ public sealed class DeviceManagementController(DeviceAdminService devices, Devic
     public async Task<ActionResult<DeviceCommandResponse>> Command(string code, DeviceCommandRequest req, CancellationToken ct)
         => StatusCode(StatusCodes.Status201Created, await devices.CommandAsync(code, req, ct));
 
+    [HttpPut("api/devices/{code}/schedule")]
+    [EndpointSummary("Cập nhật lịch quét cả dàn tự động hằng ngày cho camera chạy dàn")]
+    public async Task<ActionResult<DeviceResponse>> UpdateSchedule(string code, UpdateDeviceScheduleRequest req, CancellationToken ct)
+        => Ok(await devices.UpdateScheduleAsync(code, req, ct));
+
     [HttpGet("api/batches/{code}/water-readings")]
     [EndpointSummary("Chỉ số nước của đợt lưu nuôi, chỉ để vẽ biểu đồ (BR-115)")]
     public async Task<ActionResult<IReadOnlyList<WaterReadingResponse>>> Water(string code, [FromQuery] DateTimeOffset? from, [FromQuery] DateTimeOffset? to, CancellationToken ct)

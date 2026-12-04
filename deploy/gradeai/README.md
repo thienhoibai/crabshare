@@ -61,3 +61,42 @@ npm run test:kyc -- tests/gradeai-connection.spec.ts tests/gradeai-batch-navigat
 Đã xác nhận trên Pi thật: Wi-Fi qua `wlan0`; web nhận trạng thái online và IP Pi.
 Kiểm thử LAN dùng route giả lập, không yêu cầu đổi dây/mạng của trạm đang chạy.
 Nhánh này chỉ chuẩn bị mã để xem xét; chưa triển khai production.
+
+## Màn hình trạng thái TFT ST7789
+
+Màn ST7789 240 × 240 trên GradeAI dùng Raspberry Pi 3B+. Dịch vụ đọc trạng thái cân
+từ `http://127.0.0.1:8088/api/state` và trạng thái mạng từ NetworkManager.
+Màn hình hiện mã cua, khối lượng và tiến trình. Khi lưu lượt đo thành công,
+màn hình hiển thị «Phân hạng» và chỉ dẫn xem kết quả trên CrabShare.
+
+| Chân TFT | Chân vật lý Pi |
+| --- | --- |
+| SDA | 38 |
+| SCL | 19 |
+| CS | 26 |
+| DC | 22 |
+| RST | 37 |
+| GND | 6 |
+| VCC, BL | Chung đường nguồn 3,3 V qua breadboard, từ chân 1 hoặc 17 |
+
+Trên Pi dùng tài khoản dịch vụ `gradeai`, cần có `python3-lgpio`, `python3-pil`,
+`fonts-dejavu-core`, `nmcli`, `ip` và `fuser`. Bộ điều khiển SPI0 phải đã
+được bật và không có thiết bị SPI0 khác đang sử dụng. Dịch vụ tạm nhả SPI0
+để điều khiển màn hình bằng GPIO và gắn lại bộ điều khiển khi dừng.
+
+Khi trạm rảnh, chạy tại thư mục gốc repo trên Pi để cài riêng dịch vụ TFT:
+
+```sh
+cd deploy/gradeai/tft
+sudo install -d -m 0755 /usr/local/lib/gradeai-tft
+sudo install -m 0644 gradeai_tft.py gradeai_tft_monitor.py test_st7789.py /usr/local/lib/gradeai-tft/
+sudo install -m 0755 gradeai-tft-spi.sh /usr/local/lib/gradeai-tft/
+sudo install -m 0644 gradeai-tft.service /etc/systemd/system/
+sudo systemctl daemon-reload
+sudo systemctl enable gradeai-tft.service
+sudo systemctl restart gradeai-tft.service
+systemctl status gradeai-tft.service
+```
+
+Dịch vụ dùng `--rotate 270` để xoay giao diện 90° sang phải so với chiều gốc của màn.
+Chương trình monitor hỗ trợ `--rotate 0`, `--rotate 90`, `--rotate 180` và `--rotate 270`.

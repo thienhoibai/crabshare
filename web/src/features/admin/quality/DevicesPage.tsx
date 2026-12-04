@@ -51,6 +51,10 @@ function ManageDialog({ device, farm, onClose, onRotate, onRemove }: {
       <OpKv items={[
         { label: 'Phạm vi', value: `${extraLabel('scopeType', device.scopeType)} ${device.scope}` },
         { label: 'Nguồn dữ liệu', value: extraLabel('deviceSource', device.source) },
+        ...(device.deviceType === 'RailCamera' ? [{
+          label: 'Lịch quét tự động',
+          value: device.autoScanEnabled && device.autoScanTimes?.length ? `Bật · ${device.autoScanTimes.join(', ')}` : 'Tắt',
+        }] : []),
         { label: 'Phần mềm', value: device.firmwareVersion },
         { label: 'Bản tin chờ gửi', value: device.queueLength },
         { label: 'Chu kỳ hiệu chuẩn', value: `${device.calibrationPeriodDays} ngày` },
