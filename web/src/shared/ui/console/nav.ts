@@ -1,7 +1,7 @@
 /* Menu của từng cổng. Thêm trang mới: thêm một dòng ở đây và một route trong features/<cổng>/routes.tsx.
    Mục đang chọn được tính từ đường dẫn (href dài nhất khớp với đầu đường dẫn hiện tại). */
 import {
-  BellRing, Boxes, Building2, Camera, ClipboardCheck, ClipboardList, FileSignature, HandCoins, Handshake, Home,
+  BellRing, Boxes, Camera, ClipboardCheck, ClipboardList, FileSignature, HandCoins, Handshake, Home,
   LayoutGrid, MapPin, Package, Receipt, Ruler, Scale, ScanEye, ScrollText, Settings, ShoppingBag, Sprout, Truck,
   UserRound, Vote, type LucideIcon,
 } from 'lucide-react'
@@ -62,7 +62,7 @@ export const AREAS: Record<Area, AreaConfig> = {
         label: 'Cơ sở & Thiết lập',
         items: [
           { href: '/operator/boxes', icon: Boxes, label: 'Hộp nuôi' },
-          { href: '/operator/register', icon: Building2, label: 'Hồ sơ & Cài đặt', matches: ['/operator/register', '/operator/payout-account', '/operator/partners'] },
+          { href: '/operator/register', icon: Settings, label: 'Hồ sơ & cài đặt', matches: ['/operator/register', '/operator/payout-account', '/operator/partners'] },
         ],
       },
     ],

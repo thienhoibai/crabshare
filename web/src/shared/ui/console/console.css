@@ -205,6 +205,7 @@
 .op-note > div { min-width: 0; flex: 1; }
 .op-note.danger { --tone: var(--danger); }
 .op-note.info { --tone: var(--info); }
+.op-note.warn { --tone: var(--warn); }
 .op-note.ok { --tone: var(--ok); }
 
 /* ---------- nút ---------- */
@@ -325,3 +326,46 @@ a.op-tile:hover, button.op-tile:hover { border-color: var(--fg); }
 .op-tile > span { display: grid; flex: 1; min-width: 0; }
 .op-tile small { font-size: 13px; color: var(--muted); }
 
+
+/* Cổng người nuôi */
+.o2--operator { --warn: #f59e0b; --danger: #dc2626; }
+.o2--operator h1 { letter-spacing: -0.02em; }
+.o2--operator .op-heading > div:first-child { gap: 12px; }
+.o2--operator .o2-farm { flex-shrink: 0; }
+.o2--operator .o2-farm small, .o2--operator .o2-farm span { font-size: 12px; color: var(--on-dark); }
+.o2--operator .o2-side { scrollbar-color: color-mix(in srgb, var(--fg) 26%, transparent) transparent; }
+.o2--operator .o2-nav__label { margin-block: 12px 4px; }
+.o2--operator .o2-nav__label { font-size: 12px; color: var(--muted); }
+.o2--operator .o2-nav .o2-count { background: var(--input); color: var(--fg); }
+.o2--operator .op-todo small { color: var(--muted); }
+.o2--operator .op-dashboard-log { background: var(--dark); color: var(--on-dark); box-shadow: none; }
+.o2--operator .op-dashboard-log:hover { background: var(--fg); }
+.op-dashboard-stats { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 8px; }
+.op-dashboard-stats > a {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  min-height: 72px;
+  gap: 8px;
+  padding: 12px 16px;
+  background: var(--surface);
+  border: 1px solid var(--line);
+  border-radius: 16px;
+  color: var(--muted);
+  font-size: 14px;
+}
+.op-dashboard-stats > a:hover { color: var(--fg); background: var(--input); }
+.op-dashboard-stats b { display: block; color: var(--fg); font-size: 20px; }
+.op-dashboard-batches .op-link { display: inline-flex; align-items: center; gap: 4px; text-decoration: underline; }
+.op-dashboard-batches .op-row { grid-template-columns: 56px minmax(0, 1fr) minmax(0, .8fr) max-content 16px; gap: 8px 12px; }
+.op-dashboard-batches .op-row__media { width: 56px; height: 56px; border-radius: 12px; }
+.op-dashboard-batches .op-row__name small { overflow-wrap: anywhere; }
+@media (max-width: 1100px) {
+  .op-dashboard-batches .op-row { grid-template-columns: 56px minmax(0, 1fr) 16px; }
+  .op-dashboard-batches .op-row__mid, .op-dashboard-batches .op-row__end { grid-column: 2; justify-items: start; text-align: left; }
+  .op-dashboard-batches .op-row > svg { display: block; grid-column: 3; grid-row: 1; }
+}
+@media (max-width: 600px) {
+  .op-dashboard-stats > a { display: grid; align-content: space-between; }
+  .op-dashboard-stats > a svg { display: none; }
+}

@@ -2,12 +2,12 @@
    GET /api/operators/me/dashboard (nhật ký còn thiếu, yêu cầu chụp, biểu đồ), /api/operators/me/batches, /api/operators/me/alerts,
    /api/operators/me/evidence, /api/operator/tranches, /api/batches/{code}/goods-receipts (phiếu chờ kiểm đầu vào). */
 import { useQueries } from '@tanstack/react-query'
-import { NotebookPen, Plus } from 'lucide-react'
+import { ChevronRight, NotebookPen, Plus } from 'lucide-react'
 import type {
   AlertResponse, GoodsReceiptResponse, OperatorDashboardResponse, OperatorResponse, PagedResultOfBatchResponse, PagedResultOfOperatorEvidenceItem,
 } from '../../shared/api/api.gen'
 import {
-  OpBadge, OpEmpty, OpFacts, OpHeading, OpLoading, OpMore, OpNote, OpPanel, OpRow, OpTodo, QueryView, StatusBadge, crabImg, errorMessage, http, label, tone, useGet, type Todo,
+  OpBadge, OpEmpty, OpHeading, OpLoading, OpMore, OpNote, OpPanel, OpRow, OpTodo, QueryView, StatusBadge, crabImg, errorMessage, http, label, tone, useGet, type Todo,
 } from '../../shared/ui/console'
 import { dayMonth, isEnded, num, type OperatorTrancheBrief } from './opA'
 import SuspendedOperatorBanner from './SuspendedOperatorBanner'
@@ -42,7 +42,7 @@ export default function OperatorDashboard() {
 
   const todos: Todo[] = []
   if (openAlerts.length) todos.push({ title: `${openAlerts.length} cảnh báo cần phản hồi`, sub: openAlerts[0].message, href: '/operator/alerts', tone: 'danger' })
-  if (logsDue) todos.push({ title: `${logsDue} Lô chưa ghi nhật ký hôm nay`, sub: 'Ghi lượng thức ăn và chỉ số nước', href: '/operator/log' })
+  if (logsDue) todos.push({ title: `${logsDue} lô chưa ghi nhật ký hôm nay`, sub: 'Ghi lượng thức ăn và chỉ số nước', href: '/operator/log' })
   if (d?.pendingCaptureRequests) todos.push({ title: `${d.pendingCaptureRequests} hộp cần chụp ảnh`, sub: 'Chụp tại hộp trước hạn', href: '/operator/evidence' })
   if (toExplain) todos.push({ title: `${toExplain} ảnh cần giải trình`, sub: 'Ảnh bị gắn cờ', href: '/operator/evidence', tone: 'warn' })
   receiving.forEach((b, i) => {
@@ -60,7 +60,7 @@ export default function OperatorDashboard() {
         <OpHeading eyebrow="Hôm nay" title={operator.data?.legalName ?? 'Hồ sơ hộ nuôi'} />
         <OpPanel title="Trạng thái hồ sơ hộ nuôi">
           {status === 'Submitted' ? (
-            <OpNote tone="info">Hồ sơ đang chờ Admin xét duyệt. Sau khi được duyệt bạn có thể tạo Lô và vận hành trại.</OpNote>
+            <OpNote tone="info">Hồ sơ đang chờ Admin xét duyệt. Sau khi được duyệt bạn có thể tạo lô và vận hành trại.</OpNote>
           ) : status === 'Rejected' ? (
             <OpNote tone="danger">Hồ sơ hộ nuôi bị từ chối. Vui lòng cập nhật lại hoặc liên hệ Admin.</OpNote>
           ) : (
@@ -81,8 +81,8 @@ export default function OperatorDashboard() {
         title={d ? `Chào ${d.farmName}` : 'Tổng quan hộ nuôi'}
         action={
           <>
-            {operator.data?.status !== 'Suspended' && <a className="rd-btn rd-btn--ghost" href="/operator/batches/new"><Plus size={16} /> Tạo Lô P</a>}
-            <a className="rd-btn rd-btn--primary" href="/operator/log"><NotebookPen size={16} /> Ghi nhật ký</a>
+            {operator.data?.status !== 'Suspended' && <a className="rd-btn rd-btn--ghost" href="/operator/batches/new"><Plus size={16} /> Tạo lô P</a>}
+            <a className="rd-btn rd-btn--primary op-dashboard-log" href="/operator/log"><NotebookPen size={16} /> Ghi nhật ký</a>
           </>
         }
       />
@@ -91,11 +91,15 @@ export default function OperatorDashboard() {
 
       {dash.isError && <OpNote tone="danger">{errorMessage(dash.error)} <a className="op-link" href="/operator/register">Xem hồ sơ</a></OpNote>}
 
-      <OpFacts items={[
-        { label: 'Lô đang chạy', value: batches.isPending ? '…' : active.length },
-        { label: 'Cảnh báo đang mở', value: openAlerts.length, tone: openAlerts.length ? 'danger' : 'ok' },
-        { label: 'Chưa ghi nhật ký hôm nay', value: d ? `${logsDue} Lô` : '—', tone: logsDue ? 'warn' : 'ok' },
-      ]} />
+      <div className="op-dashboard-stats">
+        {[
+          { label: 'Lô đang chạy', value: batches.isPending ? '…' : active.length, href: '/operator/batches' },
+          { label: 'Cảnh báo đang mở', value: alerts.isPending ? '…' : openAlerts.length, href: '/operator/alerts' },
+          { label: 'Chưa ghi nhật ký hôm nay', value: d ? logsDue : '—', href: '/operator/log' },
+        ].map((stat) => <a key={stat.href} href={stat.href}>
+          <span>{stat.label}<b>{stat.value}</b></span><ChevronRight size={16} aria-hidden="true" />
+        </a>)}
+      </div>
 
       <OpPanel title="Việc hôm nay">
         {todos.length ? <OpTodo items={todos} /> : <p className="rd-muted">Không có việc đang chờ.</p>}
@@ -103,11 +107,11 @@ export default function OperatorDashboard() {
 
       <QueryView query={batches}>
         {() => active.length === 0 ? (
-          <OpEmpty title="Chưa có Lô nào đang chạy">
-            {operator.data?.status !== 'Suspended' && <a className="op-link" href="/operator/batches/new">Tạo Lô P đầu tiên</a>}
+          <OpEmpty title="Chưa có lô nào đang chạy">
+            {operator.data?.status !== 'Suspended' && <a className="op-link" href="/operator/batches/new">Tạo lô P đầu tiên</a>}
           </OpEmpty>
         ) : (
-          <OpPanel className="op-list" title="Lô đang chạy" action={<a className="op-link" href="/operator/batches">Tất cả Lô</a>}>
+          <OpPanel className="op-dashboard-batches" title="Lô đang chạy" action={<a className="op-link" href="/operator/batches">Tất cả lô <ChevronRight size={16} aria-hidden="true" /></a>}>
             {active.slice(0, 8).map((b) => {
               const inFarm = d?.batches.find((x) => x.batchCode === b.batchCode)
               return (
@@ -116,12 +120,12 @@ export default function OperatorDashboard() {
                   href={`/operator/batches/${encodeURIComponent(b.batchCode)}`}
                   media={crabImg(b.crabType)}
                   title={b.title}
-                  sub={`${b.batchCode} · ${label('crabType', b.crabType)} · ${num(b.fundedQuantity ?? b.plannedQuantity, ' con')}`}
+                  sub={<><span title={b.batchCode}>{b.batchCode.length > 12 ? b.batchCode.slice(0, 8) + '…' : b.batchCode}</span>{` · ${label('crabType', b.crabType)} · ${num(b.fundedQuantity ?? b.plannedQuantity, ' con')}`}</>}
                   mid={
                     <span className="op-inline">
                       <OpBadge tone={tone('batchMode', b.batchMode)}>Lô {b.batchMode}</OpBadge>
-                      {inFarm && inFarm.openAlerts > 0 && <OpBadge tone="danger">{inFarm.openAlerts} cảnh báo</OpBadge>}
-                      {inFarm && b.status === 'InProduction' && !inFarm.loggedToday && <OpBadge tone="warn">Chưa ghi nhật ký</OpBadge>}
+                      {inFarm && inFarm.openAlerts > 0 && <OpBadge>{inFarm.openAlerts} cảnh báo</OpBadge>}
+                      {inFarm && b.status === 'InProduction' && !inFarm.loggedToday && <OpBadge>Chưa ghi nhật ký</OpBadge>}
                     </span>
                   }
                   end={<StatusBadge kind="batch" value={b.status} />}

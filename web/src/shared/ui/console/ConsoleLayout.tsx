@@ -136,7 +136,7 @@ export default function ConsoleLayout({ area, children }: { area: Area; children
   )
   const identity = (
     <div className="o2-me">
-      <span className="rd-avatar">{initials(name)}</span>
+      {area !== 'operator' && <span className="rd-avatar">{initials(name)}</span>}
       <span><b className="truncate">{name}</b><small>{config.title}</small></span>
     </div>
   )
@@ -172,7 +172,7 @@ export default function ConsoleLayout({ area, children }: { area: Area; children
 
         <main className="o2-main">
           <div className="o2-top">
-            <p className="o2-top__where">{config.title} · <b>{new Date().toLocaleDateString('vi-VN', { weekday: 'long', day: '2-digit', month: '2-digit' })}</b></p>
+            <p className="o2-top__where">{config.title} · <b>{new Date().toLocaleDateString('vi-VN', { weekday: 'long', day: '2-digit', month: '2-digit', year: area === 'operator' ? 'numeric' : undefined, timeZone: 'Asia/Ho_Chi_Minh' })}</b></p>
             <div className="o2-top__right">
               {bell}
               {avatar}
