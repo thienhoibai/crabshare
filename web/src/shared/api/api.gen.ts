@@ -2781,6 +2781,7 @@ export interface WaterReadingResponse {
   ph: number | null
   quality: string
   deviceCode: string
+  source?: string
 }
 
 export interface WebhookResult {

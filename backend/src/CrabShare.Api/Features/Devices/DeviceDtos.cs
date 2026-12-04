@@ -128,6 +128,6 @@ public sealed class ManualCalibrationRequest
     [StringLength(500)] public string? Note { get; set; }
 }
 
-public sealed record WaterReadingResponse(DateTimeOffset MeasuredAt, decimal? TemperatureC, decimal? SalinityPpt, decimal? Ph, string Quality, string DeviceCode);
+public sealed record WaterReadingResponse(DateTimeOffset MeasuredAt, decimal? TemperatureC, decimal? SalinityPpt, decimal? Ph, string Quality, string DeviceCode, string Source = "Real");
 public sealed record DeviceImageResponse(long DeviceImageId, string SlotCode, string? CrabCode, DateTimeOffset CapturedAt, DateTimeOffset ReceivedAt,
     bool? CrabDetected, decimal? DetectionConfidence, string DeviceCode, string? RunId);

@@ -255,7 +255,7 @@ public sealed class DeviceDataService(AppDbContext db, ICurrentUser me, IFileSto
         var end = to ?? DateTimeOffset.UtcNow.AddMinutes(5);
         return await db.WaterReadings.AsNoTracking().Where(w => w.BatchId == batch.BatchId && w.MeasuredAt >= start && w.MeasuredAt <= end)
             .OrderBy(w => w.MeasuredAt).Take(5000)
-            .Join(db.Devices, w => w.DeviceId, d => d.DeviceId, (w, d) => new WaterReadingResponse(w.MeasuredAt, w.TemperatureC, w.SalinityPpt, w.Ph, w.Quality, d.DeviceCode))
+            .Join(db.Devices, w => w.DeviceId, d => d.DeviceId, (w, d) => new WaterReadingResponse(w.MeasuredAt, w.TemperatureC, w.SalinityPpt, w.Ph, w.Quality, d.DeviceCode, d.Source))
             .ToListAsync(ct);
     }
 
