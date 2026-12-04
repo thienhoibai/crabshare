@@ -2,8 +2,8 @@
    và ghi hiệu chuẩn tay vào nhật ký kiểm toán (POST /api/devices/{code}/calibrations, BR-225: cân đạt khi sai số không quá 0,5 g).
    Dùng ở trang Thiết bị và tab Thiết bị của Lô. */
 import { useState } from 'react'
-import { Camera, Cpu, Droplets, Radio, Wrench } from 'lucide-react'
-import type { DeviceCommandRequest, DeviceCommandResponse, DeviceResponse, ManualCalibrationRequest } from '../../shared/api/api.gen'
+import { CalendarClock, Camera, Cpu, Droplets, Plus, Radio, Wrench, X } from 'lucide-react'
+import type { DeviceCommandRequest, DeviceCommandResponse, DeviceResponse, ManualCalibrationRequest, UpdateDeviceScheduleRequest } from '../../shared/api/api.gen'
 import {
   DecimalInput, Field, Input, OpBadge, OpBtn, OpConfirm, OpIcon, OpMore, OpNote, OpTable, RadioCards, Select, StatusBadge, TextArea, formatDateTime, label,
   useSend,
@@ -109,6 +109,85 @@ function CalibrationDialog({ device, onClose }: { device: DeviceResponse; onClos
   )
 }
 
+const SCHEDULE_MODES: { value: 'off' | 'on'; label: string; hint: string }[] = [
+  { value: 'off', label: 'Tắt', hint: 'Chỉ quét khi bấm Ra lệnh' },
+  { value: 'on', label: 'Bật theo lịch', hint: 'Tự động gửi lệnh Quét cả dàn mỗi ngày' },
+]
+
+function nextMinuteVn(): string {
+  const vn = new Date(Date.now() + 7 * 3_600_000 + 60_000)
+  return `${String(vn.getUTCHours()).padStart(2, '0')}:${String(vn.getUTCMinutes()).padStart(2, '0')}`
+}
+
+function ScheduleDialog({ device, onClose }: { device: DeviceResponse; onClose: () => void }) {
+  const [mode, setMode] = useState<'off' | 'on'>(device.autoScanEnabled ? 'on' : 'off')
+  const [times, setTimes] = useState<string[]>(() => [...(device.autoScanTimes ?? [])].sort())
+  const [draftTime, setDraftTime] = useState('07:00')
+  const save = useSend<DeviceResponse, UpdateDeviceScheduleRequest>('put', `/api/devices/${encodeURIComponent(device.deviceCode)}/schedule`, {
+    success: (_res, body) => (body.enabled ? `Đã bật lịch quét tự động (${body.times.join(', ')}).` : 'Đã tắt lịch quét tự động.'),
+    onSuccess: onClose,
+    quietError: true,
+  })
+
+  const addTime = (t: string) => {
+    const clean = t.trim()
+    if (!/^([01]\d|2[0-3]):[0-5]\d$/.test(clean) || times.includes(clean) || times.length >= 6) return
+    setTimes((prev) => [...prev, clean].sort())
+  }
+  const removeTime = (t: string) => setTimes((prev) => prev.filter((x) => x !== t))
+  const enabled = mode === 'on'
+
+  return (
+    <OpConfirm
+      title="Lịch quét tự động"
+      sub={`${device.deviceCode} · dàn ${device.scope}`}
+      confirmLabel="Lưu lịch"
+      pending={save.isPending}
+      error={save.error}
+      disabled={enabled && times.length === 0}
+      onClose={onClose}
+      onConfirm={() => save.mutate({ enabled, times })}
+    >
+      <RadioCards<'off' | 'on'> value={mode} onChange={setMode} options={SCHEDULE_MODES} />
+      {enabled && (
+        <>
+          <Field label="Khung giờ quét hằng ngày (tối đa 6 khung giờ)">
+            <span className="op-inline" style={{ flexWrap: 'wrap', gap: 6 }}>
+              {times.length === 0 ? (
+                <small className="rd-muted">Chưa chọn khung giờ nào.</small>
+              ) : times.map((t) => (
+                <OpBtn key={t} type="button" variant="ghost" sm onClick={() => removeTime(t)} aria-label={`Xoá khung giờ ${t}`}>
+                  <span className="op-mono">{t}</span> <X size={13} />
+                </OpBtn>
+              ))}
+            </span>
+          </Field>
+          <span className="op-inline" style={{ alignItems: 'flex-end', flexWrap: 'wrap' }}>
+            <Field label="Thêm khung giờ">
+              <Input type="time" aria-label="Khung giờ quét" value={draftTime} onChange={(e) => setDraftTime(e.target.value)} style={{ width: 132 }} />
+            </Field>
+            <OpBtn type="button" variant="ghost" sm disabled={times.length >= 6 || !draftTime || times.includes(draftTime)} onClick={() => addTime(draftTime)}>
+              <Plus size={14} /> Thêm giờ
+            </OpBtn>
+            <OpBtn type="button" variant="ghost" sm onClick={() => setTimes(['07:00', '19:00'])}>
+              Sáng &amp; tối (07:00, 19:00)
+            </OpBtn>
+            <OpBtn type="button" variant="ghost" sm disabled={times.length >= 6} onClick={() => addTime(nextMinuteVn())}>
+              + Sau 1 phút (thử ngay)
+            </OpBtn>
+          </span>
+          <OpNote>
+            Theo giờ Việt Nam (UTC+7). Hệ thống chỉ tự gửi lệnh “Quét cả dàn” khi camera đang hoạt động và chưa có lệnh chờ (tránh chạy dồn khi mất mạng).
+          </OpNote>
+          {device.autoScanLastTriggeredAt && (
+            <small className="rd-muted">Lần tự quét gần nhất: {formatDateTime(device.autoScanLastTriggeredAt)}</small>
+          )}
+        </>
+      )}
+    </OpConfirm>
+  )
+}
+
 export default function DeviceList({ devices, boxCodes, empty = 'Trại chưa có thiết bị nào', onCommandSent }: {
   devices: DeviceResponse[]
   boxCodes?: string[]
@@ -116,6 +195,7 @@ export default function DeviceList({ devices, boxCodes, empty = 'Trại chưa c�
   onCommandSent?: (cmd: DeviceCommandResponse) => void
 }) {
   const [commanding, setCommanding] = useState<DeviceResponse | null>(null)
+  const [scheduling, setScheduling] = useState<DeviceResponse | null>(null)
   const [calibrating, setCalibrating] = useState<DeviceResponse | null>(null)
   return (
     <>
@@ -134,6 +214,9 @@ export default function DeviceList({ devices, boxCodes, empty = 'Trại chưa c�
                     <span className="op-inline">
                       <b>{label('deviceType', d.deviceType)}</b>
                       <OpBadge tone={d.source === 'Real' ? 'info' : 'mute'}>{d.source === 'Real' ? 'Thiết bị thật' : 'Giả lập'}</OpBadge>
+                      {d.deviceType === 'RailCamera' && d.autoScanEnabled && !!d.autoScanTimes?.length && (
+                        <OpBadge tone="ok">Tự động · {d.autoScanTimes.join(', ')}</OpBadge>
+                      )}
                     </span>
                     <small className="rd-muted">{d.deviceCode} · {scopeTypeLabel(d.scopeType)} {d.scope}</small>
                   </span>
@@ -159,7 +242,12 @@ export default function DeviceList({ devices, boxCodes, empty = 'Trại chưa c�
           {
             key: 'act', header: '', cell: (d) => d.status === 'Removed' ? null : (
               <span className="op-inline">
-                {d.deviceType === 'RailCamera' && <OpBtn variant="ghost" sm onClick={() => setCommanding(d)}><Radio size={14} /> Ra lệnh</OpBtn>}
+                {d.deviceType === 'RailCamera' && (
+                  <>
+                    <OpBtn variant="ghost" sm onClick={() => setCommanding(d)}><Radio size={14} /> Ra lệnh</OpBtn>
+                    <OpBtn variant="ghost" sm onClick={() => setScheduling(d)}><CalendarClock size={14} /> Lịch quét</OpBtn>
+                  </>
+                )}
                 <OpBtn variant="ghost" sm onClick={() => setCalibrating(d)}><Wrench size={14} /> Hiệu chuẩn</OpBtn>
               </span>
             ),
@@ -167,6 +255,7 @@ export default function DeviceList({ devices, boxCodes, empty = 'Trại chưa c�
         ]}
       />
       {commanding && <CommandDialog device={commanding} boxCodes={boxCodes} onCommandSent={onCommandSent} onClose={() => setCommanding(null)} />}
+      {scheduling && <ScheduleDialog device={scheduling} onClose={() => setScheduling(null)} />}
       {calibrating && <CalibrationDialog device={calibrating} onClose={() => setCalibrating(null)} />}
     </>
   )

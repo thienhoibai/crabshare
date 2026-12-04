@@ -140,6 +140,8 @@ public static class FeatureRegistry
         services.AddScoped<CrabShare.Api.Features.Devices.DeviceDataService>();
         services.AddScoped<CrabShare.Api.Features.Devices.DeviceOfflineService>();
         services.AddHostedService<CrabShare.Api.Features.Devices.DeviceOfflineJob>(); // tắt bằng Devices:OfflineJob:Enabled = false
+        services.AddScoped<CrabShare.Api.Features.Devices.RailCameraScheduleService>();
+        services.AddHostedService<CrabShare.Api.Features.Devices.RailCameraScheduleJob>(); // tắt bằng Devices:ScanScheduleJob:Enabled = false
         services.AddScoped<CrabShare.Api.Features.Grading.MeasurementSessionService>(); // G4 lượt đo mở bằng mã cua (BR-224)
         // G5 phân hạng: chuẩn và bộ quy tắc (BR-038), số đo, AI đo mai (BR-226), quyết định phân hạng (BR-155 – BR-158)
         services.AddScoped<CrabShare.Api.Features.Grading.GradingStandardService>();

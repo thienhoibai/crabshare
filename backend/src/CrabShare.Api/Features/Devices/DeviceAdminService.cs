@@ -170,6 +170,37 @@ public sealed class DeviceAdminService(AppDbContext db, ICurrentUser me, TimePro
         return new DeviceCommandResponse(command.DeviceRecordId, command.CommandType, command.BoxCode, command.CreatedAt);
     }
 
+    public async Task<DeviceResponse> UpdateScheduleAsync(string code, UpdateDeviceScheduleRequest req, CancellationToken ct)
+    {
+        var times = RailCameraSchedule.NormalizeTimes(req.Times);
+        if (req.Enabled && times.Length == 0)
+            throw new BusinessRuleException("device.schedule_times_required", "Chọn ít nhất một khung giờ quét khi bật tự động.");
+
+        var device = await db.InTransactionAsync(async () =>
+        {
+            await audit.LockAsync(ct);
+            var d = await DeviceAsync(code, ct);
+            await RequireOwnerAsync(d, ct);
+            if (d.DeviceType != "RailCamera")
+                throw new BusinessRuleException("device.not_railcam", "Chỉ camera chạy dàn hỗ trợ lịch quét tự động.");
+            if (d.Status == "Removed")
+                throw new BusinessRuleException("device.removed", "Thiết bị đã gỡ không thể đặt lịch.");
+
+            var now = clock.GetUtcNow();
+            var oldState = new { enabled = d.AutoScanEnabled, times = d.AutoScanTimes };
+            d.AutoScanEnabled = req.Enabled;
+            d.AutoScanTimes = times.Length > 0 ? string.Join(',', times) : null;
+            if (req.Enabled)
+                d.AutoScanLastTriggeredAt = now;
+            d.UpdatedAt = now;
+            await db.SaveChangesAsync(ct);
+            await audit.WriteAsync("device", d.DeviceId, "update_schedule", oldState, new { enabled = d.AutoScanEnabled, times = d.AutoScanTimes }, ct);
+            return d;
+        }, ct);
+
+        return await ResponseAsync(device, ct);
+    }
+
     private async Task<Device> DeviceAsync(string code, CancellationToken ct)
         => await db.Devices.SingleOrDefaultAsync(d => d.DeviceCode == code, ct)
            ?? throw new NotFoundException("device.not_found", "Không tìm thấy thiết bị.");
@@ -193,7 +224,8 @@ public sealed class DeviceAdminService(AppDbContext db, ICurrentUser me, TimePro
         var period = Math.Min(d.CalibrationPeriodDays, await parameters.GetIntAsync(ParamKeys.CalibrationPeriodDays, null, ct));
         var due = d.LastCalibratedAt is not { } at || clock.GetUtcNow() - at > TimeSpan.FromDays(period);
         return new DeviceResponse(d.DeviceCode, d.DeviceType, d.OperatorId, d.ScopeType, scope, d.Source, d.Status, d.FirmwareVersion, d.LastSeenAt,
-            d.LastCalibratedAt, d.CalibrationPeriodDays, due, d.QueueLength, d.KeyPrefix);
+            d.LastCalibratedAt, d.CalibrationPeriodDays, due, d.QueueLength, d.KeyPrefix, d.AutoScanEnabled, RailCameraSchedule.ParseTimes(d.AutoScanTimes),
+            d.AutoScanLastTriggeredAt);
     }
 }
 
