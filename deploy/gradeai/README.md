@@ -98,4 +98,5 @@ sudo systemctl restart gradeai-tft.service
 systemctl status gradeai-tft.service
 ```
 
-Chương trình monitor hỗ trợ `--rotate 90`, `--rotate 180` và `--rotate 270`.
+Dịch vụ dùng `--rotate 270` để xoay giao diện 90° sang phải so với chiều gốc của màn.
+Chương trình monitor hỗ trợ `--rotate 0`, `--rotate 90`, `--rotate 180` và `--rotate 270`.
