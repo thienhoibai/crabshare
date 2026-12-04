@@ -14,7 +14,7 @@ import Pager from './Pager'
 type Status = 'Flagged' | 'Watch' | 'Accepted' | 'Rejected' | 'all'
 const PAGE_SIZE = 20
 
-export function CaptureDialog({ request, onClose }: { request: CaptureRequestResponse; onClose: () => void }) {
+function CaptureDialog({ request, onClose }: { request: CaptureRequestResponse; onClose: () => void }) {
   const [photo, setPhoto] = useState<File | null>(null)
   const [result, setResult] = useState<EvidenceResponse | null>(null)
   const capture = useAction(() => uploadBoxPhoto({ batchCode: request.batchCode, slotCode: request.slotCode, image: photo, captureRequestId: request.id }), { onSuccess: setResult })

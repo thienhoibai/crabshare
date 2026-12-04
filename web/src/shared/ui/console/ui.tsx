@@ -122,8 +122,8 @@ export function OpBack({ href, children }: { href: string; children: ReactNode }
   return <a className="op-back" href={href}>{children}</a>
 }
 
-export function OpNote({ children, tone = '', className = '' }: { children: ReactNode; tone?: '' | 'danger' | 'info' | 'ok' | 'warn'; className?: string }) {
-  const Icon = tone === 'danger' || tone === 'warn' ? AlertTriangle : tone === 'ok' ? CheckCircle2 : Info
+export function OpNote({ children, tone = '', className = '' }: { children: ReactNode; tone?: '' | 'danger' | 'info' | 'ok'; className?: string }) {
+  const Icon = tone === 'danger' ? AlertTriangle : tone === 'ok' ? CheckCircle2 : Info
   return (
     <div className={`op-note ${tone} ${className}`}>
       <Icon size={18} />
