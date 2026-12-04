@@ -40,11 +40,11 @@ test.describe('tổng quan của người nuôi', () => {
     await expect(panel(page, 'Cần xử lý').getByRole('link', { name: /Giải trình/ })).toHaveAttribute('href', '/operator/evidence')
     await expect(page.getByRole('link', { name: 'Xem phiếu' })).toHaveAttribute('href', `/operator/batches/${batchRaising.batchCode}/nguon-cua`)
     await expect(page.getByRole('link', { name: 'Xin giải ngân' })).toHaveAttribute('href', '/operator/disbursements')
-    await expect(page.getByText(/Số đo ghi tay gần nhất.*độ mặn 19‰/)).toBeVisible()
+    await expect(page.getByText('19‰ · pH 8,1 · 28 °C')).toBeVisible()
     await expect(page.getByRole('list', { name: 'Nhật ký 7 ngày gần nhất' }).getByRole('listitem')).toHaveCount(7)
     await expect(page.getByRole('heading', { name: 'Chỉ số nước', exact: true })).toHaveCount(0)
     await expect(page.getByRole('progressbar')).toBeVisible()
-    await expect(page.getByText('95%', { exact: true })).toBeVisible()
+    await expect(page.getByText('20 con', { exact: true })).toBeVisible()
 
     await page.getByRole('button', { name: 'Phản hồi' }).click()
     await expect(page.getByRole('textbox', { name: 'Đã xử lý thế nào' })).toBeVisible()

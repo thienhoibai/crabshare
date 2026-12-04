@@ -4,18 +4,18 @@ import { crabImg, formatDate, label, OpBadge, StatusBadge, useGet } from '../../
 import { dayMonth, num } from '../opA'
 import { dayMs, dayStart, farmDay } from './dates'
 
-const RING_SIZE = 88
-const RING_STROKE = 8
+const RING_SIZE = 80
+const RING_STROKE = 7
 const RING_RADIUS = (RING_SIZE - RING_STROKE) / 2
 const RING_CIRCUMFERENCE = 2 * Math.PI * RING_RADIUS
 
-function ProgressRing({ elapsed, total, urgent }: { elapsed: number; total: number; urgent?: boolean }) {
+function ProgressRing({ elapsed, total }: { elapsed: number; total: number }) {
   const ratio = total > 0 ? Math.min(1, Math.max(0, elapsed / total)) : 0
   const dashOffset = RING_CIRCUMFERENCE * (1 - ratio)
 
   return (
     <div
-      className={`farm-ring${urgent ? ' farm-ring--urgent' : ''}`}
+      className="farm-ring"
       role="progressbar"
       aria-label={`Tiến độ ngày nuôi ${elapsed}/${total}`}
       aria-valuemin={0}
@@ -87,10 +87,10 @@ export default function BatchCard({
   const recorded = new Set(logs.data?.items.map((log) => log.logDate))
   const latestManual = logs.data?.items.find((log) => log.source === 'Manual' && [log.salinityPpt, log.ph, log.waterTempC].some((value) => value !== null))
   const water = latestManual ? [
-    latestManual.salinityPpt == null ? null : `độ mặn ${num(latestManual.salinityPpt, '‰')}`,
+    latestManual.salinityPpt == null ? null : num(latestManual.salinityPpt, '‰'),
     latestManual.ph == null ? null : `pH ${num(latestManual.ph)}`,
-    latestManual.waterTempC == null ? null : `nhiệt độ ${num(latestManual.waterTempC, ' °C')}`,
-  ].filter(Boolean).join(', ') : ''
+    latestManual.waterTempC == null ? null : num(latestManual.waterTempC, ' °C'),
+  ].filter(Boolean).join(' · ') : ''
 
   const start = period ? dayStart(farmDay(period.stockedAt)) : 0
   const total = batch.holdingDays ?? (period ? Math.round((dayStart(period.expectedEndDate) - start) / dayMs) : 0)
@@ -98,25 +98,23 @@ export default function BatchCard({
   const elapsed = period ? Math.max(1, Math.floor((dayStart(end) - start) / dayMs) + 1) : 0
   const remaining = total > 0 ? Math.max(0, total - elapsed) : null
 
-  const original = period ? Math.min(batch.fundedQuantity ?? Infinity, period.received - period.restocked) : 0
-  // TODO: Dùng tỷ lệ sống BR-191 từ API vận hành khi có. Số chết ở /holding là trạng thái tồn kho hiện tại.
-  const survival = period && original > 0 && period.dead <= original ? (1 - period.dead / original) * 100 : null
   const nearHarvest = batch.status === 'InProduction' && remaining !== null && remaining <= 3
+  const metaText = [
+    batch.batchCode,
+    `Lô ${batch.batchMode}`,
+    label('crabType', batch.crabType),
+    num(batch.fundedQuantity ?? batch.plannedQuantity, ' con'),
+  ].join(' · ')
 
   return (
     <article className={`farm-batch${needsAttention ? ' farm-batch--attention' : ''}`}>
       <div className="farm-batch__head">
         <div className="farm-batch__ident">
           <h3><a href={href}>{batch.title}</a></h3>
-          <div className="farm-batch__meta">
-            <span className="op-mono">{batch.batchCode}</span>
-            <span>Lô {batch.batchMode}</span>
-            <span>{label('crabType', batch.crabType)}</span>
-            <span>{num(batch.fundedQuantity ?? batch.plannedQuantity, ' con')}</span>
-          </div>
+          <p className="farm-batch__meta">{metaText}</p>
         </div>
         <div className="farm-batch__pills">
-          {isOffline ? <OpBadge tone="danger">Mất kết nối</OpBadge> : <StatusBadge kind="batch" value={batch.status} />}
+          {isOffline ? <OpBadge tone="danger">Thiết bị mất kết nối</OpBadge> : <StatusBadge kind="batch" value={batch.status} />}
           {hasAcknowledgedAlert && <a href="/operator/alerts"><OpBadge tone="warn">Đã ghi nhận</OpBadge></a>}
         </div>
       </div>
@@ -124,7 +122,7 @@ export default function BatchCard({
       {period ? (
         <div className="farm-batch__prog">
           {total > 0 ? (
-            <ProgressRing elapsed={elapsed} total={total} urgent={isOffline} />
+            <ProgressRing elapsed={elapsed} total={total} />
           ) : (
             <img className="farm-batch__thumb" src={crabImg(batch.crabType)} alt="" loading="lazy" />
           )}
@@ -142,8 +140,8 @@ export default function BatchCard({
               <b>{num(period.dead, ' con')}</b>
             </div>
             <div>
-              <span>Tỷ lệ sống ước tính</span>
-              <b>{survival === null ? '—' : num(survival, '%')}</b>
+              <span>{latestManual && water ? `Đo ghi tay ${dayMonth(latestManual.logDate)}` : 'Số đo ghi tay'}</span>
+              <b>{water || 'Chưa có'}</b>
             </div>
           </div>
         </div>
@@ -156,10 +154,6 @@ export default function BatchCard({
             {!hasStarted && <p className="farm-note">Lô chưa bắt đầu lưu nuôi. Mở chi tiết lô để theo dõi các bước chuẩn bị.</p>}
           </div>
         </div>
-      )}
-
-      {water && latestManual && (
-        <p className="farm-note">Số đo ghi tay gần nhất ({dayMonth(latestManual.logDate)}): {water}</p>
       )}
 
       {logs.isSuccess && period && (
@@ -182,16 +176,16 @@ export default function BatchCard({
         </ul>
       )}
 
-      <div className="farm-batch__foot">
+      <div className={`farm-batch__foot${nearHarvest ? ' farm-batch__foot--stacked' : ''}`}>
         <div className="farm-batch__foot-status">
-          {isOffline ? (
+          {nearHarvest ? (
+            <span className="farm-batch__dev farm-batch__dev--danger">
+              Sắp thu hoạch · chuẩn bị đo GradeAI
+            </span>
+          ) : isOffline ? (
             <span className="farm-batch__dev farm-batch__dev--danger">
               <AlertTriangle size={15} aria-hidden="true" />
               {deviceStatus}
-            </span>
-          ) : nearHarvest ? (
-            <span className="farm-batch__dev farm-batch__dev--warn">
-              Sắp thu hoạch, chuẩn bị đo GradeAI
             </span>
           ) : deviceStatus ? (
             <span className="farm-batch__dev">{deviceStatus}</span>
@@ -200,8 +194,11 @@ export default function BatchCard({
           )}
         </div>
         <div className="farm-actions">
-          <a className="rd-btn rd-btn--sm rd-btn--ghost" href={batch.hasHolding ? '/operator/boxes' : href}>
-            {batch.hasHolding ? 'Xem hộp' : 'Chi tiết lô'}
+          <a
+            className="rd-btn rd-btn--sm rd-btn--ghost"
+            href={nearHarvest ? `${href}/thu-hoach` : batch.hasHolding ? '/operator/boxes' : href}
+          >
+            {nearHarvest ? 'Mở lượt đo' : batch.hasHolding ? 'Xem hộp' : 'Chi tiết lô'}
           </a>
           {batch.status === 'InProduction' && onRecordLog ? (
             <button className="rd-btn rd-btn--sm rd-btn--primary" type="button" onClick={onRecordLog}>
