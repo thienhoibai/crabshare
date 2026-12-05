@@ -62,8 +62,8 @@ function NavLinks({ area, active, roles, badges, onPick }: {
   )
 }
 
-/** Đếm số cảnh báo đang mở cho chuông và menu của cổng Người nuôi / Quản trị. */
-function useBellCount(area: Area, roles: readonly string[], pathname: string): number {
+/** Đếm số việc chờ cho chuông và menu của cổng Người nuôi / Quản trị. */
+function useNavBadges(area: Area, roles: readonly string[], pathname: string, home: string, bellHref?: string): Record<string, number> | undefined {
   const me = useGet<{ status?: string | null }>(area === 'operator' ? '/api/operators/me' : null, undefined, { retry: false })
   const canOperate = area === 'operator' && (me.data?.status === 'Approved' || me.data?.status === 'Suspended')
   const operatorAlerts = useGet<{ status: string }[]>(canOperate ? '/api/operators/me/alerts' : null, undefined, { refetchInterval: 30_000, retry: false })
@@ -71,14 +71,23 @@ function useBellCount(area: Area, roles: readonly string[], pathname: string): n
   const isAdmin = area === 'admin' && roles.includes('PlatformAdmin') && !(pathname === '/admin/evidence' || pathname.startsWith('/admin/evidence/'))
   const escalated = useGet<{ totalCount: number }>(isAdmin ? '/api/admin/alerts?Status=Escalated' : null, { PageSize: 1 }, { refetchInterval: 30_000, retry: false })
   const open = useGet<{ totalCount: number }>(isAdmin ? '/api/admin/alerts?Status=Open' : null, { PageSize: 1 }, { refetchInterval: 30_000, retry: false })
+  const submittedFarms = useGet<{ total: number }>(isAdmin ? '/api/admin/operators' : null, { status: 'Submitted', pageSize: 1 }, { refetchInterval: 30_000, retry: false })
+  const pendingParties = useGet<{ total: number }>(isAdmin ? '/api/admin/parties' : null, { verificationStatus: 'Pending', pageSize: 1 }, { refetchInterval: 30_000, retry: false })
 
   if (area === 'operator') {
-    return (operatorAlerts.data ?? []).filter((a) => a.status === 'Open' || a.status === 'Escalated').length
+    const operatorDashboard = pathname.replace(/\/+$/, '') === home
+    const count = (operatorAlerts.data ?? []).filter((a) => a.status === 'Open' || a.status === 'Escalated').length
+    return !operatorDashboard && bellHref && count > 0 ? { [bellHref]: count } : undefined
   }
   if (isAdmin) {
-    return (escalated.data?.totalCount ?? 0) + (open.data?.totalCount ?? 0)
+    const map: Record<string, number> = {}
+    const alerts = (escalated.data?.totalCount ?? 0) + (open.data?.totalCount ?? 0)
+    if (bellHref && alerts > 0) map[bellHref] = alerts
+    if ((submittedFarms.data?.total ?? 0) > 0) map['/admin/operators'] = submittedFarms.data!.total
+    if ((pendingParties.data?.total ?? 0) > 0) map['/admin/parties'] = pendingParties.data!.total
+    return Object.keys(map).length > 0 ? map : undefined
   }
-  return 0
+  return undefined
 }
 
 /** Tên hộ nuôi ở thẻ đầu menu của cổng người nuôi. */
@@ -116,9 +125,7 @@ export default function ConsoleLayout({ area, children }: { area: Area; children
   const others = areasFor(roles).filter((a) => a !== area)
   const signOut = () => { logout(); window.location.href = '/' }
 
-  const bellCount = useBellCount(area, roles, location.pathname)
-  const operatorDashboard = area === 'operator' && location.pathname.replace(/\/+$/, '') === config.home
-  const badges = !operatorDashboard && config.bell && bellCount > 0 ? { [config.bell]: bellCount } : undefined
+  const badges = useNavBadges(area, roles, location.pathname, config.home, config.bell)
 
   const bell = (area === 'customer' || area === 'investor') && config.bell ? (
     <a href={config.bell} className="rd-iconbtn o2-bell" aria-label="Cảnh báo và thông báo"

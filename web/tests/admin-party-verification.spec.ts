@@ -33,7 +33,7 @@ test('admin chỉ có thể xác minh tổ chức có tài khoản sau khi tổ 
   })
 
   await page.goto('/admin/parties/23')
-  const verify = page.getByRole('button', { name: 'Xác minh', exact: true })
+  const verify = page.getByRole('button', { name: 'Xác minh đối tác' })
   await expect(page.getByText(/Đối tác chưa gửi giấy tờ pháp lý/)).toBeVisible()
   await expect(verify).toBeDisabled()
 
@@ -51,8 +51,11 @@ test('admin chỉ có thể xác minh tổ chức có tài khoản sau khi tổ 
   expect(download.suggestedFilename()).toMatch(/\.pdf$/)
   expect(api.sent('GET', `${endpoint}/documents/6/file`)).toMatchObject([{ auth: `Bearer ${TOKEN}` }])
 
+  await expect(verify).toBeDisabled()
+  await page.getByRole('checkbox', { name: /Thông tin pháp lý, người đại diện và liên hệ/ }).click()
+  await page.getByRole('checkbox', { name: /Giấy chứng nhận ĐKKD khớp tên pháp lý và mã số/ }).click()
+  await expect(verify).toBeEnabled()
   await verify.click()
-  await page.getByRole('dialog', { name: 'Xác minh đối tác' }).getByRole('button', { name: 'Xác minh' }).click()
   await expect(verify).toHaveCount(0)
   expect(api.sent('POST', `${endpoint}/verify`)).toHaveLength(1)
 })
@@ -135,22 +138,30 @@ test('admin xem đầy đủ thông tin pháp lý, ĐKKD, ảnh trại và duy�
     return farm
   })
 
-  // 1. Trên /admin/parties/61 thấy đầy đủ mã định danh, số ĐKKD, ảnh trại, tọa độ và nút Duyệt hồ sơ hộ nuôi
+  // 1. Trên /admin/parties/61 thấy đầy đủ mã định danh, số ĐKKD, ảnh trại, không hiện tọa độ thô và không có nút Cho hoạt động trên vai trò Chờ duyệt
   await page.goto('/admin/parties/61')
   await expect(page.getByText('012345678921')).toBeVisible()
   await expect(page.getByText('61A8001234')).toBeVisible()
-  await expect(page.getByText('8.758123, 104.996456')).toBeVisible()
+  await expect(page.getByText('8.758123, 104.996456')).toHaveCount(0)
+  await expect(page.getByText('Đã ghim vị trí trại', { exact: true })).toBeVisible()
   await expect(page.getByRole('button', { name: 'Xem lớn: Ảnh dàn nuôi và hộp có số 1' })).toBeVisible()
-  await expect(page.getByRole('button', { name: 'Duyệt hồ sơ hộ nuôi' })).toBeVisible()
+  await expect(page.getByRole('button', { name: 'Cho hoạt động' })).toHaveCount(0)
+  await expect(page.getByText('Mở khi duyệt hồ sơ hộ nuôi')).toBeVisible()
+  await expect(page.getByRole('button', { name: 'Duyệt hồ sơ hộ nuôi' })).toBeDisabled()
 
-  // 2. Trên /admin/operators/61 thấy đầy đủ giấy ĐKKD, ảnh trại và duyệt trực tiếp
+  // 2. Trên /admin/operators/61 tick kiểm tra từng mục bên trái -> mở khóa và duyệt trực tiếp
   await page.goto('/admin/operators/61')
   await expect(page.getByText('012345678921')).toBeVisible()
   await expect(page.getByRole('button', { name: 'Xem lớn: Giấy chứng nhận đăng ký' })).toBeVisible()
   await expect(page.getByRole('button', { name: 'Xem lớn: Ảnh dàn nuôi và hộp có số 1' })).toBeVisible()
   const approveBtn = page.getByRole('button', { name: 'Duyệt hồ sơ hộ nuôi' })
   await expect(approveBtn).toBeDisabled()
-  await page.getByRole('checkbox', { name: /Đã đối chiếu mã số thuế, giấy chứng nhận ĐKKD và ảnh cơ sở nuôi/ }).check()
+  await expect(page.getByText('0/4 đã kiểm')).toBeVisible()
+  await page.getByRole('checkbox', { name: /Thông tin pháp lý, mã định danh và người đại diện/ }).click()
+  await page.getByRole('checkbox', { name: /Giấy chứng nhận ĐKKD khớp tên pháp lý và mã số/ }).click()
+  await page.getByRole('checkbox', { name: /Địa chỉ và vị trí ghim cơ sở nuôi trên bản đồ/ }).click()
+  await page.getByRole('checkbox', { name: /Ảnh thực tế dàn nuôi và hộp có đánh số/ }).click()
+  await expect(page.getByText('4/4 đã kiểm')).toBeVisible()
   await expect(approveBtn).toBeEnabled()
   await approveBtn.click()
   await expect.poll(() => api.sent('POST', '/api/admin/operators/61/approve')).toHaveLength(1)

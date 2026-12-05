@@ -7,7 +7,7 @@
 import type {
   AdminOperatorResponse, ApproveOperatorRequest, OperatorResponse, PartySiteResponse, SiteRequest,
 } from '../src/shared/api/api.gen'
-import { expect, paged, reply, signIn, test, userOf } from './support/app'
+import { expect, file, paged, PNG, reply, signIn, test, userOf } from './support/app'
 import { mockAdmin } from './support/admin'
 import { party } from './support/investor'
 
@@ -320,20 +320,27 @@ test('đăng ký hộ nuôi: tạo nháp tự làm mới phiên, gửi xét duy�
 
 test('admin duyệt hộ nuôi xác nhận pháp lý thay vì nhập số hộp tối đa', async ({ page, api }) => {
   mockAdmin(api)
+  await page.route('https://tile.openstreetmap.org/**', (route) => route.fulfill({ status: 204 }))
   const pendingFarm: AdminOperatorResponse = {
     operatorId: 21,
     legalName: 'Trại Cua Hộp Năm Căn Mới',
-    taxCode: '2008889991',
-    businessRegNo: '61A8009991',
+    taxCode: '012345678921',
+    businessRegNo: null,
     farmAddress: 'Ấp Kinh Tắc, Xã Năm Căn, Tỉnh Cà Mau',
     status: 'Submitted',
     approvedSlotCapacity: null,
     submittedAt: '2026-11-28T06:00:00Z',
     approvedAt: null,
     rejectionReason: null,
+    partyType: 'Individual',
+    hasFarmPhoto: true,
+    farmLatitude: 8.758123,
+    farmLongitude: 104.996456,
   }
   let approved = false
   api.get('/api/admin/operators', () => paged(approved ? [] : [pendingFarm], 20))
+  api.get('/api/admin/operators/21', () => (approved ? { ...pendingFarm, status: 'Approved', approvedSlotCapacity: 1_000_000, approvedAt: '2026-11-28T06:10:00Z' } : pendingFarm))
+  api.get('/api/admin/operators/21/farm-photo', file(PNG, 'image/png'))
   api.post('/api/admin/operators/21/approve', () => {
     approved = true
     return { ...pendingFarm, status: 'Approved', approvedSlotCapacity: 1_000_000, approvedAt: '2026-11-28T06:10:00Z' }
@@ -343,21 +350,23 @@ test('admin duyệt hộ nuôi xác nhận pháp lý thay vì nhập số hộp 
   await page.goto('/admin/operators')
 
   const row = page.getByRole('row').filter({ hasText: pendingFarm.legalName })
-  await row.getByRole('button', { name: 'Duyệt' }).click()
+  await row.getByRole('link', { name: /Xét duyệt/ }).click()
+  await expect(page).toHaveURL('/admin/operators/21')
 
-  const dialog = page.getByRole('dialog', { name: 'Duyệt hồ sơ hộ nuôi' })
-  await expect(dialog.getByLabel(/Số hộp/)).toHaveCount(0)
-  await expect(dialog).toContainText('Đỗ Quang Huy (platformadmin@test.local)')
-  const confirmBtn = dialog.getByRole('button', { name: 'Xác nhận duyệt' })
-  await expect(confirmBtn).toBeDisabled()
+  await expect(page.getByLabel(/Số hộp/)).toHaveCount(0)
+  await expect(page.getByText('Đỗ Quang Huy').first()).toBeVisible()
+  const approveBtn = page.getByRole('button', { name: 'Duyệt hồ sơ hộ nuôi' })
+  await expect(approveBtn).toBeDisabled()
 
-  await dialog.getByRole('checkbox', { name: /Đã đối chiếu mã số thuế và giấy chứng nhận/ }).check()
-  await expect(confirmBtn).toBeEnabled()
-  await confirmBtn.click()
+  await page.getByRole('checkbox', { name: /Thông tin pháp lý, mã định danh và người đại diện/ }).click()
+  await page.getByRole('checkbox', { name: /Đã đối chiếu số CCCD cá nhân với thông tin khai/ }).click()
+  await page.getByRole('checkbox', { name: /Địa chỉ và vị trí ghim cơ sở nuôi trên bản đồ/ }).click()
+  await page.getByRole('checkbox', { name: /Ảnh thực tế dàn nuôi và hộp có đánh số/ }).click()
+  await expect(approveBtn).toBeEnabled()
+  await approveBtn.click()
 
-  await expect(dialog).toHaveCount(0)
   const expectedBody: ApproveOperatorRequest = { approvedSlotCapacity: 1_000_000 }
-  expect(api.sent('POST', '/api/admin/operators/21/approve').map((c) => c.body)).toEqual([expectedBody])
+  await expect.poll(() => api.sent('POST', '/api/admin/operators/21/approve').map((c) => c.body)).toEqual([expectedBody])
 })
 
 test('hộ nuôi tạm dừng gửi kháng nghị và Admin khôi phục trên /admin/operators', async ({ page, api }) => {

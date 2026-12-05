@@ -1852,6 +1852,7 @@ export interface PartySummaryResponse {
   partyType: string
   verificationStatus: string
   activeRoles: string[]
+  pendingRoles?: string[]
 }
 
 export interface PaymentInstructionResponse {
