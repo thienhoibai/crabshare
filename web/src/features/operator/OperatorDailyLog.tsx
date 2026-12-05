@@ -2,7 +2,7 @@
    GET /api/operators/me/production-batches (Lô đang nuôi, đã ghi hôm nay chưa), ghi bằng POST /api/batches/{code}/production-logs (CareLogDialog).
    Các bản đã ghi (GET /api/operators/me/production-logs?from=&to=) nằm trong khối gấp. */
 import { useState } from 'react'
-import { CheckCircle2, NotebookPen } from 'lucide-react'
+import { CheckCircle2, NotebookPen } from '../../shared/ui/icons'
 import type { PagedResultOfProductionBatchResponse, PagedResultOfProductionLogResponse, ProductionBatchResponse } from '../../shared/api/api.gen'
 import {
   Field, Input, OpBadge, OpBtn, OpEmpty, OpHeading, OpMore, OpPanel, OpRow, OpTable, QueryView, crabImg, formatDate, useGet,

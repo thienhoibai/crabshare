@@ -64,7 +64,7 @@ def validate_config(data):
     finite(c["max_grams"], "Giới hạn thử nghiệm", 1, 5000)
     finite(c["light_settle_s"], "Thời gian chờ đèn", 0.1, 2)
     if c["soi_reset_s"] is not None:
-        finite(c["soi_reset_s"], "Thời gian đèn soi về trắng", 1, 60)
+        finite(c["soi_reset_s"], "Thời gian đèn soi về đỏ", 1, 60)
     for key in ("white_confirmed", "red_confirmed", "rgb_confirmed", "camera_manual", "soi_verify_yellow"):
         if not isinstance(c[key], bool):
             raise ValueError(f"{key}: cần là đúng hoặc sai.")
@@ -407,15 +407,28 @@ class Station:
             time.sleep(0.01)
         guard()
 
-    def turn_on_yellow(self, config, guard):
-        self.phase("capture_red", "Đang đưa đèn soi về trắng rồi chuyển sang vàng")
+    @staticmethod
+    def soi_time_budget(config):
+        reset = max(8.0, config.get("soi_reset_s") or 0)
+        return 45 + 2 * reset if config.get("soi_verify_yellow") else reset
+
+    def turn_on_yellow(self, config, guard, step="capture_red"):
+        # Start from a known mode even after a reboot or a manual lamp test.
+        self.phase(step, "Đang tắt đèn soi để đưa về màu đỏ")
         self.hw.light("red", False, config)
-        self.wait_for_light(config["soi_reset_s"] - (time.monotonic() - self.hw.red_off_since), guard)
+        reset_s = max(8.0, config.get("soi_reset_s") or 0)
+        self.wait_for_light(reset_s - (time.monotonic() - self.hw.red_off_since), guard)
         self.hw.light("red", True, config)
-        self.wait_for_light(0.35, guard)
+        self.wait_for_light(.35, guard)
         self.hw.light("red", False, config)
-        self.wait_for_light(0.35, guard)
-        self.hw.light("red", True, config)
+        self.wait_for_light(.35, guard)
+        off_since = self.hw.red_off_since
+        if time.monotonic() - off_since < 3:
+            self.hw.light("red", True, config)
+            if time.monotonic() - off_since < 3:
+                return
+            self.hw.light("red", False, config)
+        raise RuntimeError("Không bật lại được trong dưới 3 giây để chọn vàng. Hãy thử lại.")
 
     def capture_verified_yellow(self, path, config, guard, step="capture_red"):
         from soi_colour import FIXED_AWB_GAINS, read_soi_colour
@@ -425,7 +438,6 @@ class Station:
         probe = path.with_name(".soi-probe-" + uuid.uuid4().hex + ".jpg")
         candidate = path.with_name(".soi-" + uuid.uuid4().hex + ".jpg")
         readings = []
-        skipped_white = False
         # Stage 1 (probe): Auto exposure + locked AWB so the two white rails never blow out.
         probe_config = {**config, "camera_manual": False, "awbgains_override": FIXED_AWB_GAINS}
         # Stage 2 (final soi photo): Keep the verified yellow light on and capture high-exposure frame.
@@ -440,12 +452,12 @@ class Station:
                 "camera_wb_red": FIXED_AWB_GAINS[0],
                 "camera_wb_blue": FIXED_AWB_GAINS[1],
             }
-        max_attempts = 4
+        max_attempts = 2
         try:
             for attempt in range(1, max_attempts + 1):
                 guard()
+                self.turn_on_yellow(config, guard, step)
                 self.phase(step, f"Đang kiểm tra màu đèn soi · lần {attempt}/{max_attempts}")
-                self.hw.light("red", True, config)
                 try:
                     self.wait_for_light(config["light_settle_s"], guard)
                     probe_result = self.hw.camera(probe, guard, "red", probe_config)
@@ -464,27 +476,12 @@ class Station:
                             "light_colour_method": "camera_rails_awb_locked_dual_exposure",
                             "light_colour_attempts": readings,
                             "probe_camera": probe_result,
-                            "skipped_white": skipped_white,
+                            "light_sequence": "reset_red_then_yellow",
                         }
                 finally:
                     self.hw.light("red", False, config)
                     probe.unlink(missing_ok=True)
                     candidate.unlink(missing_ok=True)
-                if attempt < max_attempts:
-                    if reading.get("colour") == "purple" and not skipped_white:
-                        # Cycle order is white -> yellow -> purple -> white -> yellow.
-                        # Pulse once quickly to skip white without spending 4s capturing it.
-                        skipped_white = True
-                        self.phase(step, "Đã thấy đèn tím · nháy bỏ qua trắng để sang vàng")
-                        self.wait_for_light(.35, guard)
-                        self.hw.light("red", True, config)
-                        try:
-                            self.wait_for_light(.35, guard)
-                        finally:
-                            self.hw.light("red", False, config)
-                        self.wait_for_light(.35, guard)
-                    else:
-                        self.wait_for_light(.35, guard)
             raise RuntimeError("Chưa xác nhận được đèn vàng trên hai thanh trắng. Kiểm tra góc camera, vùng lóa và vị trí cua.")
         finally:
             self.hw.off()
@@ -502,7 +499,7 @@ class Station:
                         metadata[channel] = info
                     paths[channel] = "red.jpg"
                     continue
-                yellow = channel == "red" and config.get("soi_reset_s") is not None
+                yellow = channel == "red"
                 try:
                     if yellow:
                         self.turn_on_yellow(config, guard)
@@ -520,6 +517,18 @@ class Station:
                     self.hw.light(channel, False, config)
         finally:
             self.hw.off()
+        if metadata is not None and "red" in paths:
+            from roe_sign import detect_roe_sign
+            from soi_colour import read_soi_colour
+            red = metadata["red"]
+            path = folder / paths["red"]
+            try:
+                yellow = (red.get("light_colour_confirmed") == "yellow"
+                          or read_soi_colour(path, actual=red.get("actual")).get("colour") == "yellow")
+                red["roe_sign"] = detect_roe_sign(path) if yellow else None
+            except (OSError, ValueError) as exc:
+                red["roe_sign"] = None
+                red["roe_error"] = str(exc)
         return paths
 
     def validate_lights(self, config):
@@ -545,7 +554,7 @@ class Station:
             "operation_id": record["operation_id"], "status": "running", "step": None, "completed": [],
             "steps": ["preflight", "weighing", "distance", *("capture_" + c for c in channels), "saving"],
         }
-        soi_budget = 45 if config.get("soi_verify_yellow") else (config.get("soi_reset_s") or 0)
+        soi_budget = self.soi_time_budget(config)
         deadline = time.monotonic() + 90 + soi_budget
         guard = lambda: self.hw.guard(door=True, deadline=deadline)
         try:
@@ -567,6 +576,7 @@ class Station:
                           filtered_spread_g=filtered_spread, stability_method=ScaleFilter.METHOD,
                           averaged_after_20s=bool(final.get("averaged_after_20s")),
                           raw_stability_passed=(filtered_spread if filtered_spread is not None else spread) <= config["stable_g"])
+            self.cycle_progress["final_grams"] = weight
             self.phase("distance", "Đang đo khoảng cách bằng VL53L0X")
             record["distance_mm"] = self.hw.distance(guard)
             self.emit({"distance_mm": record["distance_mm"]})
@@ -610,7 +620,7 @@ class Station:
             return run_diagnostic(self, job, config)
         timeout = time.monotonic() + (60 if op == "raw" else 45)
         if op == "camera":
-            timeout += 45 if config.get("soi_verify_yellow") else (config.get("soi_reset_s") or 0)
+            timeout += self.soi_time_budget(config)
         guard = lambda: self.hw.guard(deadline=timeout)
         if op == "cycle":
             return self.cycle(job, config)

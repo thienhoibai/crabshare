@@ -1,6 +1,6 @@
 import { useState } from 'react'
 import { useSearchParams } from 'react-router'
-import { ArrowLeft, Cpu } from 'lucide-react'
+import { ArrowLeft, Cpu } from '../../shared/ui/icons'
 import type {
   BatchResponse, DeviceResponse, PagedResultOfBatchResponse, SessionMeasurementsResponse, SessionResponse,
 } from '../../shared/api/api.gen'
@@ -15,6 +15,7 @@ import { GradeAiOpenSessionForm } from './devices/GradeAiOpenSessionForm'
 import { BatchWeighingHistory, type WeighingHistoryPage } from './devices/BatchWeighingHistory'
 import { StationRuntime, type RuntimeResponse } from './devices/StationRuntime'
 import { StationStart } from './devices/StationStart'
+import { StationRoeReview } from './devices/StationRoeReview'
 import { StationWifi } from './devices/StationWifi'
 import { StationNetwork } from './devices/StationNetwork'
 import { StationGrading } from './devices/StationGrading'
@@ -263,13 +264,13 @@ function DeviceWorkspace({ devices }: { devices: DeviceResponse[] }) {
         </div>
       </details>
 
-      <StationCompletion
+      <StationCompletion crabType={batch.data?.crabType}
         key={`${activeBatchCode}:${station?.deviceCode ?? ''}`}
         sessions={recent.data?.items}
         stationCode={station?.deviceCode}
         onDetails={setSessionNo}
       />
-      <StationGrading
+      <StationGrading crabType={batch.data?.crabType}
         session={selectedSession}
         activeOpen={activeOpen}
         data={selectedMeasurements.data}
@@ -329,6 +330,9 @@ export default function OperatorDevices() {
       />
       <QueryView query={devices}>{(rows) => <DeviceWorkspace devices={rows} />}</QueryView>
       <OpPanel title="Kiểm thử hệ thống" lead="Dùng tại trạm khi cần kiểm tra phần cứng hoặc xem dữ liệu đang lưu trên Pi.">
+        <OpMore label="Kiểm tra ảnh soi gạch">
+          <StationRoeReview />
+        </OpMore>
         <OpMore label="Mở công cụ kiểm thử tại trạm">
           <div className="device-test-links">
             <a className="rd-btn rd-btn--ghost" href="http://192.168.137.2:8088/" target="_blank" rel="noopener noreferrer">

@@ -15,7 +15,7 @@
 .lt-tab[aria-selected=true] .lt-tab__icon { background: #e1ee98; }
 .lt-tab__icon svg { width: 20px; height: 20px; }
 .lt-tab__text { display: grid; gap: 3px; min-width: 0; }
-.lt-tab__text b { font-size: 15.5px; font-weight: 650; letter-spacing: -.01em; }
+.lt-tab__text b { font-size: 15.5px; font-weight: 600; letter-spacing: -.01em; }
 .lt-tab__text small { font-size: 13px; line-height: 1.45; color: var(--muted, #5c6654); }
 .lt-tab[aria-selected=true] .lt-tab__text small { color: rgb(246 242 233 / 72%); }
 
@@ -30,7 +30,7 @@
 .lt-frame { position: relative; height: clamp(560px, 72vh, 720px); background: #e7ebee; }
 .lt-frame iframe { display: block; width: 100%; height: 100%; border: 0; }
 .ld .lt-cover { position: absolute; inset: 0; display: flex; align-items: flex-end; justify-content: center; padding: 22px; border: 0; background: linear-gradient(180deg, transparent 55%, rgb(16 24 16 / 45%)); cursor: pointer; }
-.lt-cover span { display: inline-flex; align-items: center; gap: 8px; padding: 11px 18px; border-radius: 999px; background: var(--forest-800, #22351f); color: var(--paper, #f6f2e9); font-size: 14px; font-weight: 650; box-shadow: 0 12px 24px -12px rgb(0 0 0 / 60%); }
+.lt-cover span { display: inline-flex; align-items: center; gap: 8px; padding: 11px 18px; border-radius: 999px; background: var(--forest-800, #22351f); color: var(--paper, #f6f2e9); font-size: 14px; font-weight: 600; box-shadow: 0 12px 24px -12px rgb(0 0 0 / 60%); }
 .lt-cover svg { width: 18px; height: 18px; }
 .ld .lt-open { display: grid; justify-items: start; gap: 6px; padding: 26px 20px; color: var(--paper, #f6f2e9); background: radial-gradient(120% 120% at 90% 0%, rgb(225 238 152 / 18%), transparent 55%); }
 .lt-open svg { width: 34px; height: 34px; color: #e1ee98; }

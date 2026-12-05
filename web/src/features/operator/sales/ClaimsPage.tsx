@@ -2,7 +2,7 @@
    GET /api/operators/me/claims, GET /api/claims/{claimNo}, ảnh /api/claims/{claimNo}/photo, POST /api/claims/{claimNo}/respond (BR-172…174). */
 import { useState } from 'react'
 import { useSearchParams } from 'react-router'
-import { MessageSquareWarning } from 'lucide-react'
+import { MessageSquareWarning } from '../../../shared/ui/icons'
 import type { ClaimResponse, RespondClaimRequest } from '../../../shared/api/api.gen'
 import {
   AuthImage, DecimalInput, Field, Money, OpAside, OpBadge, OpBtn, OpConfirm, OpDl, OpEmpty, OpHeading, OpIcon, OpPanel, OpRow, OpTabs, QueryView,

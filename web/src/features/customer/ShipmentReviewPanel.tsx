@@ -15,7 +15,7 @@ export function ShipmentReviewPanel({ s, review, buyer }: { s: ShipmentResponse;
     review.receipt?.receipt.lines.map(l => ({ id: l.lineId!, qty: l.acceptedCrabs, kg: l.acceptedKg }))
   return <OpPanel title={before ? 'Phương án giao thiếu' : 'Biên bản của nhà hàng'}>
     <p className="rd-muted">{formatDateTime(review.submittedAt)} · {review.status === 'Pending' ? (before ? 'Chờ nhà hàng phản hồi' : 'Chờ trại phản hồi') :
-      review.status === 'Agreed' ? 'Đã đồng ý' : review.status === 'Cancelled' ? 'Đợt đã huỷ' : 'Cần đối soát'}</p>
+      review.status === 'Agreed' ? 'Đã đồng ý' : review.status === 'Cancelled' ? 'Đợt đã huỷ' : !before && review.status === 'Disputed' ? 'Trại yêu cầu cân lại' : 'Cần đối soát'}</p>
     {rows && <OpTable rows={rows} rowKey={l => l.id} columns={[
       { key: 's', header: 'Quy cách', cell: l => s.lines.find(x => x.lineId === l.id)?.specCode ?? '—' },
       { key: 'n', header: 'Số con đạt', num: true, cell: l => l.qty },

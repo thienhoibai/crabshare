@@ -1,7 +1,7 @@
 /* UC03 — Tài khoản nhận tiền của nhà đầu tư hoặc của hộ nuôi: GET / PUT /api/me/payout-account?ownerType=.
    Tên chủ tài khoản được đối chiếu với tên trên hồ sơ. Không có khung bao: đặt trong OpPanel của trang gọi. */
 import { useState, type FormEvent } from 'react'
-import { Landmark } from 'lucide-react'
+import { Landmark } from '../../shared/ui/icons'
 import type { PayoutProfileResponse } from '../../shared/api/api.gen'
 import { useAuthStore } from '../../shared/auth/authStore'
 import { Field, Input, OpBadge, OpBtn, OpNote, QueryView, type Tone } from '../../shared/ui/console'

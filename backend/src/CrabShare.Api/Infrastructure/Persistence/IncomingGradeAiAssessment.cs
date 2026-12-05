@@ -29,6 +29,7 @@ public sealed class IncomingGradeAiAssessment
     [Column("white_sha256"), MaxLength(64), Unicode(false)] public string? WhiteSha256 { get; set; }
     [Column("red_image_uri"), MaxLength(500)] public string? RedImageUri { get; set; }
     [Column("red_sha256"), MaxLength(64), Unicode(false)] public string? RedSha256 { get; set; }
+    [Column("roe_sign")] public bool? RoeSign { get; set; }
     [Column("is_demo")] public bool IsDemo { get; set; }
     [Column("inspection_id")] public long? InspectionId { get; set; }
     [Column("review_action"), MaxLength(12), Unicode(false)] public string? ReviewAction { get; set; }

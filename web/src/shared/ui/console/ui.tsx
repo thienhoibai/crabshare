@@ -1,5 +1,5 @@
 import { useState, type ButtonHTMLAttributes, type CSSProperties, type ReactNode } from 'react'
-import { AlertTriangle, CheckCircle2, ChevronRight, Info, X } from 'lucide-react'
+import { AlertTriangle, CheckCircle2, ChevronRight, Info, X } from '../icons'
 import { useModalLock } from '../kit/kit'
 import { IMG, small } from '../kit/images'
 import type { Tone } from './status'

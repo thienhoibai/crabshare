@@ -2,7 +2,7 @@
    GET /api/batches/{code}/holding, /boxes, /crab-units. Xếp hộp và thả bù ở AssignBoxDialog; sự kiện và chuyển hộp ở CrabDetailModal.
    Danh sách từng con và thông tin đợt lưu nuôi nằm trong khối gấp. */
 import { lazy, Suspense, useMemo, useState } from 'react'
-import { Box, List, PackagePlus } from 'lucide-react'
+import { Box, List, PackagePlus } from '../../../../shared/ui/icons'
 import type { BoxStateResponse, CrabUnitResponse, HoldingResponse } from '../../../../shared/api/api.gen'
 import {
   Input, OpBadge, OpBtn, OpEmpty, OpFacts, OpKv, OpMore, OpPanel, OpTable, QueryView, Select, StatusBadge, formatDate, formatDateTime, label, options, useGet,

@@ -2,7 +2,7 @@
    Chỉ hiện với hộ kinh doanh, hợp tác xã, doanh nghiệp. Cá nhân xác minh bằng eKYC nên không gửi giấy tờ ở đây.
    Gửi giấy tờ khi hồ sơ chưa xác minh hoặc bị từ chối thì hồ sơ chuyển sang chờ Admin xem. */
 import { useEffect, useState } from 'react'
-import { Download, FileText, FileUp, Trash2 } from 'lucide-react'
+import { Download, FileText, FileUp, Trash2 } from '../ui/icons'
 import type { PartyDocumentResponse, PartyResponse } from '../api/api.gen'
 import {
   AuthImage, Field, Input, OpBtn, OpConfirm, OpNote, OpPanel, QueryView, Select, errorMessage, formatDate, label, openFile, options, useGet, useSend,

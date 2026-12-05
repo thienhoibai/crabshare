@@ -7,6 +7,7 @@ import { OperatorHub } from './OperatorHub'
 
 const OperatorDashboard = lazy(() => import('./OperatorDashboard'))
 const OperatorRegistration = lazy(() => import('./OperatorRegistration'))
+const OperatorProfilePage = lazy(() => import('./OperatorProfilePage'))
 const OperatorPartners = lazy(() => import('./OperatorPartners'))
 const OperatorMembers = lazy(() => import('./OperatorMembers'))
 const OperatorPayoutAccount = lazy(() => import('./OperatorPayoutAccount'))
@@ -22,6 +23,7 @@ const OperatorEvidenceDetail = lazy(() => import('./OperatorEvidenceDetail'))
 export const operatorRoutesA: RouteObject[] = [
   { path: '/operator', element: <OperatorDashboard /> },
   { path: '/operator/register', element: <OperatorHub hub="settings"><OperatorRegistration /></OperatorHub> },
+  { path: '/operator/profile', element: <OperatorHub hub="settings"><OperatorProfilePage /></OperatorHub> },
   { path: '/operator/partners', element: <OperatorHub hub="settings"><OperatorPartners /></OperatorHub> },
   { path: '/operator/members', element: <OperatorMembers /> },
   { path: '/operator/payout-account', element: <OperatorHub hub="settings"><OperatorPayoutAccount /></OperatorHub> },

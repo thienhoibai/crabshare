@@ -2,7 +2,7 @@
    Đầu trang là quyết định cần làm và bốn con số tóm tắt (AdminBatchReview). Chi tiết chia tab:
    điều khoản, chào giá, chi phí; Lô đã duyệt có thêm tiến độ, kiểm phẩm, hợp đồng góp vốn (lô P). */
 import { useParams } from 'react-router'
-import { ArrowLeft } from 'lucide-react'
+import { ArrowLeft } from '../../shared/ui/icons'
 import { OpBack, OpHeading, OpNote, OpTabs, QueryView, StatusBadge, label, useGet, type TabItem } from '../../shared/ui/console'
 import { useUrlFilters, type AdminBatch } from './adminPartA'
 import AdminBatchContracts from './AdminBatchContracts'

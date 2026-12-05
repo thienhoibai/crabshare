@@ -1,6 +1,6 @@
 import { useState, type FormEvent } from 'react'
-import { ArrowRight, LoaderCircle } from 'lucide-react'
-import { useNavigate, useSearchParams } from 'react-router'
+import { ArrowRight, LoaderCircle } from '../../shared/ui/icons'
+import { Link, useNavigate, useSearchParams } from 'react-router'
 import { errorMessage } from '../../shared/api/http'
 import { homePathFor, PROFILE_SETUP_PATH } from '../../shared/auth/authStore'
 import { Field, Input, OpBtn, OpNote } from '../../shared/ui/console'
@@ -21,16 +21,16 @@ export default function LoginPage() {
   const [password, setPassword] = useState('')
   const [message, setMessage] = useState('')
   const [errors, setErrors] = useState<{ email?: string; password?: string }>({})
-  const [remember, setRemember] = useState(true)
   const [termsOpen, setTermsOpen] = useState(false)
   const busy = login.isPending || googleLogin.isPending
+  const resetSucceeded = params.get('reset') === '1'
 
   const finishSignIn = (res: AuthResponse) =>
     navigate(res.user.customerProfileRequired ? PROFILE_SETUP_PATH : params.get('next') ?? homePathFor(res.user), { replace: true })
 
   const submit = (creds: { email: string; password: string }) => {
     setMessage('')
-    login.mutate({ ...creds, remember }, {
+    login.mutate(creds, {
       onSuccess: finishSignIn,
       onError: (e) => setMessage(errorMessage(e)),
     })
@@ -57,6 +57,11 @@ export default function LoginPage() {
   return (
     <AuthLayout mode="login">
       <form className="op-form" onSubmit={onSubmit} onChange={() => setMessage('')} noValidate>
+        {resetSucceeded && !message && (
+          <div role="status">
+            <OpNote tone="ok">Đã đặt lại mật khẩu thành công. Vui lòng đăng nhập bằng mật khẩu mới.</OpNote>
+          </div>
+        )}
         <Field htmlFor="login-email" label="Email" descriptionId="login-email-error"
           error={errors.email && <span role="alert">{errors.email}</span>}>
           <Input id="login-email" name="email" type="email" autoComplete="email" value={email} placeholder="Nhập địa chỉ email" required
@@ -69,10 +74,11 @@ export default function LoginPage() {
             aria-invalid={!!errors.password} aria-describedby={errors.password ? 'login-password-error' : undefined}
             onChange={(e) => { setPassword(e.target.value); setErrors((current) => ({ ...current, password: undefined })) }} />
         </Field>
-        <label className="op-check">
-          <input type="checkbox" name="remember" checked={remember} onChange={(e) => setRemember(e.target.checked)} />
-          Ghi nhớ đăng nhập
-        </label>
+        <div className="auth-forgot-row">
+          <Link className="auth-forgot-link" to={email.trim() ? `/quen-mat-khau?email=${encodeURIComponent(email.trim())}` : '/quen-mat-khau'}>
+            Quên mật khẩu?
+          </Link>
+        </div>
         {message && <div role="alert"><OpNote tone="danger">{message}</OpNote></div>}
         <OpBtn className="auth-submit" type="submit" full disabled={busy} aria-busy={login.isPending}>
           {login.isPending ? 'Đang đăng nhập…' : 'Đăng nhập'}
@@ -86,7 +92,7 @@ export default function LoginPage() {
         onCredential={(idToken) => {
           setMessage('')
           setErrors({})
-          googleLogin.mutate({ idToken, remember }, { onSuccess: finishSignIn, onError: (e) => setMessage(errorMessage(e)) })
+          googleLogin.mutate({ idToken }, { onSuccess: finishSignIn, onError: (e) => setMessage(errorMessage(e)) })
         }}
       />
       <p className="auth-legal">

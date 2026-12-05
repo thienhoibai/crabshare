@@ -5,7 +5,7 @@
 import { DEFAULT_DELIVERY_KM, radiusError, radiusHint } from '../../shared/lib/delivery'
 import { useState, type FormEvent } from 'react'
 import { useNavigate } from 'react-router'
-import { ArrowLeft } from 'lucide-react'
+import { ArrowLeft } from '../../shared/ui/icons'
 import type {
   AdminBatchRequest, BatchResponse, PagedResultOfAdminOperatorResponse, PagedResultOfPartySummaryResponse,
 } from '../../shared/api/api.gen'

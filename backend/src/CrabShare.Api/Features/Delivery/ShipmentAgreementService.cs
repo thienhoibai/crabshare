@@ -127,6 +127,8 @@ public sealed partial class DeliveryService
             if ((v.GrossKg.HasValue || v.TareKg.HasValue) &&
                 (v.GrossKg == null || v.TareKg == null || v.GrossKg - v.TareKg != v.ReceivedKg))
                 throw new BusinessRuleException("delivery.tare", "Kg tịnh phải bằng cân cả rổ trừ cân bì.");
+            if (v.ReceivedKg > (byId[v.LineId].DispatchedKg ?? 0m))
+                throw new BusinessRuleException("delivery.received_weight_exceeds_dispatch", "Khối lượng cua sau khi trừ bì vượt số kg trại đã xuất cho quy cách này. Hãy kiểm tra lại số cân.");
             if (v.ReceivedCrabs > byId[v.LineId].DispatchedCrabs || v.AcceptedCrabs > v.ReceivedCrabs ||
                 v.AcceptedKg > v.ReceivedKg || (v.AcceptedKg > 0) != (v.AcceptedCrabs > 0) ||
                 (v.ReceivedKg > 0) != (v.ReceivedCrabs > 0) || v.ReceivedKg != decimal.Round(v.ReceivedKg, 3) ||

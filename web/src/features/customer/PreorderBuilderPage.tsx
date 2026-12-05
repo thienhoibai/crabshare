@@ -4,7 +4,7 @@
    Gửi xong, đơn được giữ trong thời gian giữ đơn để khách chuyển cọc qua VietQR; tiền về thì sang trang chi tiết đơn. */
 import { useMemo, useState } from 'react'
 import { useLocation, useNavigate, useParams } from 'react-router'
-import { ArrowLeft, CheckCircle2, ChevronDown, MapPin, Plus, ShoppingBag } from 'lucide-react'
+import { ArrowLeft, CheckCircle2, ChevronDown, MapPin, Plus, ShoppingBag } from '../../shared/ui/icons'
 import type {
   AvailabilityResponse, DeliveryAreaResponse, ExploreBatchResponse, PartySiteResponse, PreorderLineRequest, PreorderRequest, PreorderResponse,
   SpecAvailability,
@@ -331,7 +331,7 @@ export default function PreorderBuilderPage() {
             {lines.length > 0 && (
               <div className="op-inline">
                 {!split && <OpBtn variant="ghost" sm onClick={() => setEditingSplit([{ dueDate: minDate, receiveTime: '10:00',
-                  qty: Object.fromEntries(splitLines.map(l => [l.specCode,l.qty])) }])}>Chọn giờ nhận</OpBtn>}
+                  qty: Object.fromEntries(splitLines.map(l => [l.specCode,l.qty])) }])}>Chọn ngày, giờ nhận</OpBtn>}
                 <OpBtn variant="ghost" sm onClick={() => setEditingSplit(split ?? startSplit(splitLines, minDate))}>
                   {split ? 'Sửa lịch giao' : 'Chia nhiều đợt giao'}
                 </OpBtn>

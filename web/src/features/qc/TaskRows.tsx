@@ -1,7 +1,7 @@
 /* Hàng việc dùng chung cho trang /qc và ba trang danh sách theo loại việc. Mỗi hàng dẫn tới đúng trang làm việc:
    kiểm đầu vào → phiếu nhận, duyệt phân hạng và xác nhận lần hai → hàng chờ của Lô, thăm trại → biên bản. */
 import type { ReactNode } from 'react'
-import { ClipboardCheck, MapPin, Ruler, ShieldCheck } from 'lucide-react'
+import { ClipboardCheck, MapPin, Ruler, ShieldCheck } from '../../shared/ui/icons'
 import type { BatchGradingSummary, QcTaskResponse } from '../../shared/api/api.gen'
 import {
   OpBadge, OpEmpty, OpError, OpHeading, OpLoading, OpMeter, OpPanel, OpRow, QueryView, label, toast, useGet,

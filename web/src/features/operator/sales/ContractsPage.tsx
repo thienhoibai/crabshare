@@ -3,7 +3,7 @@
    Tải bản ký ngoài hệ thống (offline-upload) là quyền của Admin nên không có ở trang này. */
 import { useState, type ReactNode } from 'react'
 import { useSearchParams } from 'react-router'
-import { ArrowLeft, FileSignature, FileText } from 'lucide-react'
+import { ArrowLeft, FileSignature, FileText } from '../../../shared/ui/icons'
 import type { ContractResponse, ContractSummary } from '../../../shared/api/api.gen'
 import {
   Money, OpBack, OpBtn, OpConfirm, OpEmpty, OpFlow, OpHeading, OpKv, OpMore, OpNote, OpPanel, OpTable, OpTabs, QueryView, StatusBadge,

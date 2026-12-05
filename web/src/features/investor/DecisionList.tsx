@@ -2,7 +2,7 @@
    POST /api/decisions/{decisionNo}/votes { choice: Yes | No }. Mỗi phiếu có trọng số bằng vốn đã chốt.
    Hậu quả của việc thông qua chỉ hiện trong hộp xác nhận khi bấm biểu quyết. */
 import { useState } from 'react'
-import { ThumbsDown, ThumbsUp } from 'lucide-react'
+import { ThumbsDown, ThumbsUp } from '../../shared/ui/icons'
 import type { CastVoteRequest, DecisionResponse } from '../../shared/api/api.gen'
 import { OpBadge, OpBtn, OpConfirm, OpMeter, OpPanel, StatusBadge, formatDateTime, formatVnd, label, useSend } from '../../shared/ui/console'
 import { enc } from './investorShared'

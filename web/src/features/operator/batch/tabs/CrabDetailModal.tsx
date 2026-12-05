@@ -2,7 +2,7 @@
    Ghi sự kiện (POST /api/crab-units/{crabCode}/events; chết phải kèm ảnh hộp, BR-127) và chuyển hộp (POST …/move, BR-128).
    Lô nguồn và các hộp đã ở nằm trong khối gấp. Mã cua là mã nội bộ trong sổ theo dõi, không in thành tem hay QR. */
 import { useState } from 'react'
-import { ArrowRightLeft, NotebookPen, Undo2 } from 'lucide-react'
+import { ArrowRightLeft, NotebookPen, Undo2 } from '../../../../shared/ui/icons'
 import type { BoxStateResponse, CrabEventRequest, CrabUnitResponse, DeviceImageResponse, MoveRequest } from '../../../../shared/api/api.gen'
 import {
   AuthImage, Field, Input, OpBadge, OpBtn, OpKv, OpModal, OpMore, OpNote, OpPhoto, OpTable, QueryView, RadioCards, Select, StatusBadge, formatDate,

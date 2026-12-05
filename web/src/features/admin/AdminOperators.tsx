@@ -2,7 +2,7 @@
    hỗ trợ thao tác nhanh Từ chối / Tạm dừng / Khôi phục. */
 import { useState } from 'react'
 import { useNavigate } from 'react-router'
-import { ArrowRight, Check, Eye, MapPin, Pause, X } from 'lucide-react'
+import { ArrowRight, Check, Eye, MapPin, Pause, X } from '../../shared/ui/icons'
 import type {
   AdminOperatorResponse, OperatorDecisionRequest, PagedResultOfAdminOperatorResponse,
 } from '../../shared/api/api.gen'

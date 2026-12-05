@@ -8,6 +8,7 @@ import {
   AuthImage, OpBadge, OpFacts, OpKv, OpMore, OpNote, OpPanel, StatusBadge, formatDateTime, label, useGet, type Fact,
 } from '../../shared/ui/console'
 import { ConditionFormulaLink, GradingSource } from '../../shared/ui/GradingSource'
+import { RoeSign } from '../../shared/ui/RoeSign'
 import { nearHits, num } from './qc'
 
 const UNIT: Record<string, string> = { cm2: 'cm²', 'g/cm3': 'g/cm³' }
@@ -89,7 +90,7 @@ export function DecisionCard({ decision: d, ruleSet, children, extra }: {
           </figure>}
           {s.hasRedImage && <figure>
             <AuthImage path={`${sessionPath}/images/red`} alt={`Ảnh soi gạch của ${d.crabCode}`} />
-            <figcaption>Ảnh soi gạch · QC đánh giá<GradingSource topic="roe" alignEnd /></figcaption>
+            <figcaption>Ảnh soi gạch · QC đánh giá<GradingSource topic="roe" alignEnd /> <RoeSign value={s.roeSign} /></figcaption>
           </figure>}
         </div>
       )}

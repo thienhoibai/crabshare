@@ -11,6 +11,8 @@ public sealed record ScheduleReplyRequest(Guid Version, bool Accept);
 
 public sealed partial class DeliveryService
 {
+    private const int MinimumNoticeHours = 3;
+
     public async Task ProposeScheduleAsync(long id, ScheduleChangeRequest request, CancellationToken ct)
     {
         var notice = await db.InTransactionAsync(async () =>
@@ -22,8 +24,8 @@ public sealed partial class DeliveryService
                 await db.Shipments.AnyAsync(s => s.TrancheId == id && s.Status == "Dispatched", ct))
                 throw new ConflictException("schedule.closed", "Đợt này không còn mở để đổi lịch.");
             var old = t.PromisedAt ?? new DateTimeOffset(t.DueDate.ToDateTime(new TimeOnly(10,0)), TimeSpan.FromHours(7));
-            if (request.ProposedAt <= clock.GetUtcNow() || request.ProposedAt == old || string.IsNullOrWhiteSpace(request.Reason))
-                throw new BusinessRuleException("schedule.time", "Chọn giờ giao mới trong tương lai và ghi lý do.");
+            if (request.ProposedAt < clock.GetUtcNow().AddHours(MinimumNoticeHours) || request.ProposedAt == old || string.IsNullOrWhiteSpace(request.Reason))
+                throw new BusinessRuleException("schedule.time", "Chọn giờ giao mới cách hiện tại ít nhất 3 giờ và ghi lý do.");
             if (request.ProposedAt < old) await RequireReadyForEarlyDeliveryAsync(id, ct);
             t.PromisedAt = old;
             t.ProposedAt = request.ProposedAt;
@@ -70,7 +72,7 @@ public sealed partial class DeliveryService
                 t.DueDate = DateOnly.FromDateTime(proposed.ToOffset(TimeSpan.FromHours(7)).DateTime);
                 foreach (var shipment in await db.Shipments.Where(s => s.TrancheId == id && s.Status == "Scheduled").ToListAsync(ct))
                 {
-                    var lead = old > shipment.ScheduledAt ? old - shipment.ScheduledAt : TimeSpan.Zero;
+                    var lead = old > shipment.ScheduledAt ? old - shipment.ScheduledAt : proposed - now;
                     shipment.ScheduledAt = proposed - lead < now ? now : proposed - lead;
                 }
             }

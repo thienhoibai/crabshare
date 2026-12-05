@@ -2,7 +2,7 @@
    (GET /api/batches/{code}/settlement-readiness, BR-183; nhà đầu tư có vốn ở Lô được xem) và bảng quyết toán đã công bố của Lô
    (GET /api/me/settlements), kèm số đã duyệt của tôi nếu có. */
 import axios from 'axios'
-import { Receipt } from 'lucide-react'
+import { Receipt } from '../../../shared/ui/icons'
 import type { PortfolioDetail, SettlementReadinessResponse, SettlementSummary } from '../../../shared/api/api.gen'
 import { BatchLifecycleFlow, isSettlementStage } from '../../../shared/batch/BatchLifecycleFlow'
 import { OpBadge, OpDl, OpError, OpFlow, OpLoading, OpPanel, StatusBadge, formatDateTime, formatVnd, useGet } from '../../../shared/ui/console'

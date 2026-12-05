@@ -114,7 +114,7 @@ html:has(.setup-workspace), body:has(.setup-workspace) { overflow-x: clip; }
   box-sizing: border-box;
   box-shadow: var(--shadow);
 }
-.setup-field-help h3 { font-size: 1.125rem; font-weight: 650; margin: 0 0 .625rem; overflow-wrap: break-word; }
+.setup-field-help h3 { font-size: 1.125rem; font-weight: 600; margin: 0 0 .625rem; overflow-wrap: break-word; }
 .setup-field-help :is(p, ul) { margin: 0; line-height: 1.55; }
 .setup-field-help ul { padding-left: 1.25rem; }
 

@@ -2,7 +2,7 @@
    Mô hình là bản mô phỏng theo thiết kế, số liệu bên trong là dữ liệu mẫu; trang ghi rõ điều đó.
    Khung 3D chỉ nhận chuột sau khi người xem bấm, để cuộn trang không bị kẹt trong mô hình. */
 import { useEffect, useState } from 'react'
-import { ArrowUpRight, Boxes, Camera, Droplets, LayoutGrid, MousePointerClick, Scale } from 'lucide-react'
+import { ArrowUpRight, Boxes, Camera, Droplets, LayoutGrid, MousePointerClick, Scale } from '../../shared/ui/icons'
 import './twin.css'
 
 const TWIN_URL = (import.meta.env.VITE_TWIN_URL?.trim() || 'https://crabshare-twin.vercel.app').replace(/\/+$/, '')

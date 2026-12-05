@@ -2,7 +2,7 @@
    Ảnh chỉ chuyển cho nhà cung cấp eKYC, hệ thống chỉ lưu kết quả. Hai thành phần ở đây không có khung bao: đặt trong OpPanel của trang gọi. */
 import { useState, type FormEvent } from 'react'
 import { QRCodeSVG } from 'qrcode.react'
-import { ShieldCheck } from 'lucide-react'
+import { ShieldCheck } from '../../shared/ui/icons'
 import type { KycStatusResponse } from '../../shared/api/api.gen'
 import { useAuthStore } from '../../shared/auth/authStore'
 import {

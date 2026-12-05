@@ -1,3 +1,4 @@
+import { RoeSign } from '../../shared/ui/RoeSign'
 import { AuthImage, OpFacts, OpMore, label } from '../../shared/ui/console'
 import { GradingSource } from '../../shared/ui/GradingSource'
 import { num } from './qc'
@@ -14,6 +15,7 @@ export interface IncomingGradeAiAssessment {
   holdReasons: string[]
   hasWhiteImage: boolean
   hasRedImage: boolean
+  roeSign?: boolean | null
   isDemo: boolean
   reviewAction: 'Approve' | 'Regrade' | 'Reject' | null
   reviewedGrade: string | null
@@ -53,7 +55,7 @@ function IntakeImages({ base, assessment: a, onlyRoe = false, zoom = true }: {
     </figure>}
     {a.hasRedImage && <figure>
       <AuthImage path={`${path}/red`} alt={`Ảnh soi gạch con ${a.crabNumber}`} zoom={zoom} />
-      <figcaption>Ảnh soi gạch<GradingSource topic="roe" alignEnd /></figcaption>
+      <figcaption>Ảnh soi gạch<GradingSource topic="roe" alignEnd /> · GradeAI <RoeSign value={a.roeSign} /></figcaption>
     </figure>}
   </div>
 }

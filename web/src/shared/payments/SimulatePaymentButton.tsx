@@ -1,6 +1,6 @@
 /* Nút "Giả lập đã chuyển khoản" (TH-06): công cụ demo (shared/demoTools.ts), gọi POST /api/dev/payments/simulate
    để backend đi đúng luồng webhook như ngân hàng báo có. Bản build không bật công cụ demo thì không render gì. */
-import { FlaskConical } from 'lucide-react'
+import { FlaskConical } from '../ui/icons'
 import { errorMessage } from '../api/http'
 import { demoTools } from '../demoTools'
 import { useSimulatePayment, type PaymentRequest } from './paymentsApi'

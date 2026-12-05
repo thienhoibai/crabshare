@@ -1,15 +1,15 @@
-/* /khach/ho-so — Hồ sơ đối tác của tôi (GET, PUT /api/me/party): tên pháp lý, loại đối tác, số đăng ký, người đại diện,
-   vai trò và trạng thái xác minh. Đổi tên pháp lý, loại đối tác hoặc số đăng ký của hồ sơ đã xác minh thì phải xác minh lại (BR-013);
-   cảnh báo này chỉ hiện trong hộp sửa hồ sơ khi người dùng thật sự đổi các ô đó. */
+/* /khach/ho-so — Hồ sơ khách hàng B2B (GET, PUT /api/me/party): thông tin pháp lý đối tác, giấy tờ, điểm nhận hàng có ghim bản đồ,
+   cùng cập nhật tài khoản và đổi mật khẩu (PUT /api/auth/profile, POST /api/auth/change-password). */
 import { useState } from 'react'
-import { MapPin, Pencil } from 'lucide-react'
+import { KeyRound, MapPin, Pencil, UserRound } from '../../shared/ui/icons'
 import type { PartyResponse, UpdatePartyRequest } from '../../shared/api/api.gen'
 import { useAuthStore } from '../../shared/auth/authStore'
 import { PartyDocuments } from '../../shared/party/PartyDocuments'
 import {
-  Field, Input, OpAside, OpBadge, OpBtn, OpConfirm, OpHeading, OpKv, OpMore, OpNote, OpPanel, OpTable, QueryView, Select, StatusBadge, formatDate, label, options,
-  tone, useGet, useSend,
+  Field, Input, OpAside, OpBadge, OpBtn, OpConfirm, OpHeading, OpKv, OpMore, OpNote, OpPanel, OpTable, QueryView, Select, StatusBadge,
+  formatDate, label, options, tone, useGet, useSend,
 } from '../../shared/ui/console'
+import { AccountEditModal, ChangePasswordModal, PortalRoleSwitcher, ProfileHero } from '../accounts/ProfileShared'
 
 export function EditForm({ party, onClose }: { party: PartyResponse; onClose: () => void }) {
   const [legalName, setLegalName] = useState(party.legalName)
@@ -60,58 +60,145 @@ export default function ProfilePage() {
   const user = useAuthStore((s) => s.user)
   const party = useGet<PartyResponse>('/api/me/party')
   const [editing, setEditing] = useState(false)
+  const [editingAccount, setEditingAccount] = useState(false)
+  const [changingPassword, setChangingPassword] = useState(false)
 
   return (
     <>
-      <OpHeading title="Hồ sơ"
-        action={party.data ? <OpBtn onClick={() => setEditing(true)}><Pencil size={17} /> Sửa hồ sơ</OpBtn> : undefined} />
+      <OpHeading
+        eyebrow="Khách hàng B2B"
+        title="Hồ sơ"
+        description="Thông tin pháp lý mua sỉ, địa điểm nhận hàng và bảo mật tài khoản đăng nhập."
+        action={party.data ? <OpBtn onClick={() => setEditing(true)}><Pencil size={17} /> Sửa hồ sơ</OpBtn> : undefined}
+      />
       <QueryView query={party}>
-        {(p) => (
-          <div className="op-split">
-            <div>
-              <OpPanel title={p.legalName} action={<StatusBadge kind="verification" value={p.verificationStatus} />}>
-                {p.verificationStatus === 'Rejected' && p.rejectReason && <OpNote tone="danger">Bị từ chối xác minh: {p.rejectReason}</OpNote>}
-                <OpKv items={[
-                  { label: 'Loại đối tác', value: label('partyType', p.partyType) },
-                  { label: 'Số điện thoại', value: p.phone },
-                  ...(p.partyType !== 'Individual' ? [{ label: 'Người đại diện', value: p.representative }] : []),
-                  ...(p.registrationNo ? [{ label: 'Mã số thuế, số đăng ký', value: p.registrationNo }] : []),
-                ]} />
-                <div className="op-inline">
-                  {p.roles.map((r) => <OpBadge key={r.roleType} tone={tone('partyRole', r.status)}>{label('roleType', r.roleType)} · {label('partyRole', r.status)}</OpBadge>)}
-                </div>
-                <OpMore label="Chi tiết">
-                  <OpKv items={[{ label: 'Mã đối tác', value: <span className="op-mono">{p.partyCode}</span> }]} />
-                  <OpTable
-                    rows={p.roles}
-                    rowKey={(r) => r.roleType}
-                    empty="Hồ sơ chưa có vai trò nào"
-                    columns={[
-                      { key: 'role', header: 'Vai trò', cell: (r) => label('roleType', r.roleType) },
-                      { key: 'from', header: 'Hiệu lực', cell: (r) => `${formatDate(r.validFrom)}${r.validTo ? ` – ${formatDate(r.validTo)}` : ''}` },
-                      { key: 'note', header: 'Ghi chú', cell: (r) => r.note ?? '—' },
-                    ]}
-                  />
-                </OpMore>
-              </OpPanel>
-              <PartyDocuments party={p} />
-            </div>
+        {(p) => {
+          const deliverySites = p.sites.filter((s) => s.siteType === 'DeliveryAddress' && s.status === 'Active')
+          const pinnedCount = deliverySites.filter((s) => s.deliveryPinConfirmed).length
+          return (
+            <div className="op-stack">
+              <ProfileHero
+                name={user?.fullName ?? p.legalName}
+                subtitle={user?.email}
+                badges={(
+                  <>
+                    <StatusBadge kind="verification" value={p.verificationStatus} />
+                    <OpBadge tone="info">{label('partyType', p.partyType)}</OpBadge>
+                  </>
+                )}
+                meta={[
+                  { label: 'Mã đối tác', value: <span className="op-mono">{p.partyCode}</span> },
+                  { label: 'Điểm nhận hàng', value: `${deliverySites.length} địa điểm (${pinnedCount} đã ghim bản đồ)` },
+                ]}
+              />
 
-            <OpAside>
-              <OpKv items={[
-                { label: 'Họ tên', value: user?.fullName },
-                { label: 'Email đăng nhập', value: user?.email },
-              ]} />
-              <a className="op-tile" href="/khach/dia-diem">
-                <MapPin size={20} />
-                <span><b>{p.sites.filter((s) => s.siteType === 'DeliveryAddress' && s.status === 'Active').length} địa điểm nhận hàng</b></span>
-              </a>
-              {user?.roles.includes('Investor') && <a className="op-link" href="/nha-dau-tu/ho-so">Xác minh danh tính ở cổng nhà đầu tư</a>}
-            </OpAside>
-          </div>
-        )}
+              <div className="op-split">
+                <div>
+                  <OpPanel title={p.legalName} action={<StatusBadge kind="verification" value={p.verificationStatus} />}>
+                    {p.verificationStatus === 'Rejected' && p.rejectReason && <OpNote tone="danger">Bị từ chối xác minh: {p.rejectReason}</OpNote>}
+                    <OpKv items={[
+                      { label: 'Loại đối tác', value: label('partyType', p.partyType) },
+                      { label: 'Số điện thoại', value: p.phone ?? 'Chưa cập nhật' },
+                      ...(p.partyType !== 'Individual' ? [{ label: 'Người đại diện', value: p.representative }] : []),
+                      ...(p.registrationNo ? [{ label: 'Mã số thuế, số đăng ký', value: p.registrationNo }] : []),
+                    ]} />
+                    <div className="op-inline">
+                      {p.roles.map((r) => (
+                        <OpBadge key={r.roleType} tone={tone('partyRole', r.status)}>
+                          {label('roleType', r.roleType)} · {label('partyRole', r.status)}
+                        </OpBadge>
+                      ))}
+                    </div>
+                    <OpMore label="Chi tiết vai trò và mã đối tác">
+                      <OpKv items={[{ label: 'Mã đối tác', value: <span className="op-mono">{p.partyCode}</span> }]} />
+                      <OpTable
+                        rows={p.roles}
+                        rowKey={(r) => r.roleType}
+                        empty="Hồ sơ chưa có vai trò nào"
+                        columns={[
+                          { key: 'role', header: 'Vai trò', cell: (r) => label('roleType', r.roleType) },
+                          { key: 'from', header: 'Hiệu lực', cell: (r) => `${formatDate(r.validFrom)}${r.validTo ? ` – ${formatDate(r.validTo)}` : ''}` },
+                          { key: 'note', header: 'Ghi chú', cell: (r) => r.note ?? '—' },
+                        ]}
+                      />
+                    </OpMore>
+                  </OpPanel>
+
+                  <PartyDocuments party={p} />
+
+                  <OpPanel
+                    title="Địa điểm nhận hàng"
+                    action={<a className="op-link" href="/khach/dia-diem">Quản lý địa điểm</a>}
+                  >
+                    {deliverySites.length === 0 ? (
+                      <OpNote tone="info">
+                        Chưa có địa điểm nhận hàng nào. <a className="op-link" href="/khach/dia-diem">Thêm địa điểm và ghim bản đồ</a> để tìm các Lô trong bán kính giao hàng.
+                      </OpNote>
+                    ) : (
+                      <ul className="pf-list">
+                        {deliverySites.slice(0, 4).map((site) => (
+                          <li key={site.siteId} className="pf-list__item">
+                            <div className="pf-list__main">
+                              <b>{site.name}</b>
+                              <small>{site.fullAddress}</small>
+                            </div>
+                            <div className="op-inline">
+                              {site.isDefault && <OpBadge tone="gold">Mặc định</OpBadge>}
+                              <OpBadge tone={site.deliveryPinConfirmed ? 'ok' : 'warn'}>
+                                {site.deliveryPinConfirmed ? 'Đã ghim toạ độ' : 'Chưa ghim bản đồ'}
+                              </OpBadge>
+                            </div>
+                          </li>
+                        ))}
+                      </ul>
+                    )}
+                  </OpPanel>
+                </div>
+
+                <OpAside>
+                  <div className="pf-aside-group">
+                    <p className="pf-aside-title">Tài khoản đăng nhập</p>
+                    <OpKv items={[
+                      { label: 'Họ tên', value: user?.fullName },
+                      { label: 'Email đăng nhập', value: user?.email },
+                      { label: 'Số điện thoại', value: user?.phone ?? p.phone ?? 'Chưa cập nhật' },
+                    ]} />
+                    <div className="op-actions">
+                      <OpBtn sm variant="ghost" onClick={() => setEditingAccount(true)}><UserRound size={15} /> Cập nhật tài khoản</OpBtn>
+                      <OpBtn sm variant="ghost" onClick={() => setChangingPassword(true)}><KeyRound size={15} /> Đổi mật khẩu</OpBtn>
+                    </div>
+                  </div>
+
+                  <div className="pf-aside-group">
+                    <p className="pf-aside-title">Giao nhận B2B</p>
+                    <a className="op-tile" href="/khach/dia-diem">
+                      <MapPin size={20} />
+                      <span>
+                        <b>{deliverySites.length} địa điểm nhận hàng</b>
+                        <small>{pinnedCount} địa điểm đã ghim toạ độ giao</small>
+                      </span>
+                    </a>
+                    {user?.roles.includes('Investor') && (
+                      <a className="op-link" href="/nha-dau-tu/ho-so">Xác minh danh tính ở cổng nhà đầu tư</a>
+                    )}
+                  </div>
+
+                  <PortalRoleSwitcher currentArea="customer" />
+                </OpAside>
+              </div>
+            </div>
+          )
+        }}
       </QueryView>
       {editing && party.data && <EditForm party={party.data} onClose={() => setEditing(false)} />}
+      {editingAccount && user && (
+        <AccountEditModal
+          initialName={user.fullName}
+          initialPhone={user.phone}
+          onClose={() => setEditingAccount(false)}
+        />
+      )}
+      {changingPassword && <ChangePasswordModal onClose={() => setChangingPassword(false)} />}
     </>
   )
 }

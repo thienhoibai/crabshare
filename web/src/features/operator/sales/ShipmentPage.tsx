@@ -3,7 +3,7 @@
    QR gắn theo đơn, không có mã cho từng con. */
 import { useParams } from 'react-router'
 import { QRCodeSVG } from 'qrcode.react'
-import { ArrowLeft, Printer } from 'lucide-react'
+import { ArrowLeft, Printer } from '../../../shared/ui/icons'
 import type { AllocationResponse, PagedResultOfPreorderResponse, PreorderResponse, ShipmentResponse, TrancheStatusResponse } from '../../../shared/api/api.gen'
 import {
   Money, OpAside, OpBack, OpBtn, OpDl, OpFlow, OpHeading, OpNote, OpPanel, OpTable, QueryView, StatusBadge, formatDateTime, useGet,
@@ -12,7 +12,7 @@ import {
 import { WeightReport } from '../../customer/WeightReport'
 import { ShipmentReviewPanel } from '../../customer/ShipmentReviewPanel'
 import { DispatchForm, ReceiptForm } from './ShipmentForms'
-import { batchHref, dueText, enc, fmtKg, fmtNum } from './common'
+import { batchHref, dispatchDelay, dueText, enc, fmtKg, fmtNum } from './common'
 import './sales.css'
 
 export default function ShipmentPage() {
@@ -26,10 +26,11 @@ function ShipmentView({ s }: { s: ShipmentResponse }) {
   const mine = useGet<PagedResultOfPreorderResponse>('/api/operators/me/preorders', { pageSize: 100 })
   const order = { data: mine.data?.items.find((o) => o.orderNo === s.orderNo) as PreorderResponse | undefined, isError: mine.isError || (mine.isSuccess && !mine.data.items.some((o) => o.orderNo === s.orderNo)) }
   const code = order.data?.batchCode
-  const tranches = useGet<TrancheStatusResponse[]>(code ? `/api/batches/${enc(code)}/delivery-tranches` : null)
+  const tranches = useGet<TrancheStatusResponse[]>(code ? `/api/batches/${enc(code)}/delivery-tranches` : null, undefined, { refetchInterval: s.status === 'Scheduled' ? 5000 : false })
   const allocations = useGet<AllocationResponse[]>(code ? `/api/batches/${enc(code)}/allocations` : null)
 
   const tranche = tranches.data?.find((t) => t.orderNo === s.orderNo && t.seq === s.trancheSeq)
+  const delay = tranche && dispatchDelay(tranche, Date.now())
   // Số con đã phân bổ theo dòng; null khi còn đang tải, rỗng khi đợt giao không còn mở.
   const allocated: Record<number, number> | null = tranche
     ? Object.fromEntries(tranche.lines.map((l) => [l.lineId, l.allocatedCrabs]))
@@ -79,7 +80,10 @@ function ShipmentView({ s }: { s: ShipmentResponse }) {
         <div>
           {s.reviews?.map(r => <ShipmentReviewPanel key={r.stage} s={s} review={r} buyer={false} />)}
           {refused && !s.reviews?.some(r => r.status === 'Cancelled') && <OpNote tone="danger">Khách từ chối nhận. Đơn mất cọc, cua quay về tồn để bán lại.</OpNote>}
-          {s.status === 'Scheduled' && !s.reviews?.some(r => r.stage === 'Dispatch' && r.status !== 'Agreed') && <DispatchForm key={s.shipmentNo} s={s} allocated={allocated} nameOf={nameOf} />}
+          {s.status === 'Scheduled' && (delay || tranche?.proposedAt) && <OpNote tone="danger">
+            {delay && <strong>{delay}. </strong>}Chờ nhà hàng đồng ý giờ nhận mới trước khi xuất chuyến. <a href="/operator/deliveries">Mở lịch giao hàng</a>
+          </OpNote>}
+          {s.status === 'Scheduled' && !delay && !tranche?.proposedAt && !s.reviews?.some(r => r.stage === 'Dispatch' && r.status !== 'Agreed') && <DispatchForm key={s.shipmentNo} s={s} allocated={allocated} nameOf={nameOf} />}
           {s.status === 'Dispatched' && !s.reviews?.some(r => r.stage === 'Receipt') && (!acc || acc.status === 'Pending') && <ReceiptForm key={acc?.operatorRecordedAt ?? 'new'} s={s} shipped={shipped} nameOf={nameOf} />}
 
           {s.dispatchedAt && <WeightReport shipmentNo={s.shipmentNo} canReweigh={s.status === "Dispatched"} />}
@@ -110,7 +114,9 @@ function ShipmentView({ s }: { s: ShipmentResponse }) {
 
         <OpAside>
           <OpFlow steps={steps} />
-          {info.length > 0 && <OpDl items={info} />}
+          {info.length > 0 && <dl className="os-shipment-contact">{info.map(({ label, value }) => (
+            <div key={label}><dt>{label}</dt><dd>{value}</dd></div>
+          ))}</dl>}
           {s.traceCode && (
             <div className="os-qr">
               <QRCodeSVG value={`${window.location.origin}/truy-xuat/${enc(s.traceCode)}`} size={168} level="M" marginSize={2} title={`Mã QR của đơn ${s.orderNo}`} />

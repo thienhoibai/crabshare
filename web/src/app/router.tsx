@@ -30,6 +30,8 @@ import { qcRoutes } from '../features/qc/routes'
 const Landing = lazy(() => import('../features/landing/Landing'))
 const LoginPage = lazy(() => import('../features/auth/LoginPage'))
 const RegisterPage = lazy(() => import('../features/auth/RegisterPage'))
+const ForgotPasswordPage = lazy(() => import('../features/auth/ForgotPasswordPage'))
+const ResetPasswordPage = lazy(() => import('../features/auth/ResetPasswordPage'))
 const ProfileSetup = lazy(() => import('../features/auth/ProfileSetup'))
 const NotFoundPage = lazy(() => import('../features/public/NotFoundPage'))
 const BatchWorkspace = lazy(() => import('../features/operator/batch/BatchWorkspace'))
@@ -91,6 +93,8 @@ export const router = createBrowserRouter([
       { path: '/', element: <Landing /> },
       { path: '/dang-nhap', element: <LoginPage /> },
       { path: '/dang-ky', element: <RegisterPage /> },
+      { path: '/quen-mat-khau', element: <ForgotPasswordPage /> },
+      { path: '/dat-lai-mat-khau', element: <ResetPasswordPage /> },
       { path: '/hoan-thien-ho-so', element: <RequireRole roles={['Customer', 'Investor']}><ProfileSetup /></RequireRole> },
       ...publicRoutes,
       // Tài khoản đã đăng nhập nhưng chưa thuộc hộ nuôi nào: nộp hồ sơ hộ nuôi ở đây, được duyệt rồi mới vào cổng người nuôi.

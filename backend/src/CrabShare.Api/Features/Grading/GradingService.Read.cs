@@ -29,7 +29,7 @@ public sealed partial class GradingService
         var station = session.StationDeviceId is { } id ? await db.Devices.Where(x => x.DeviceId == id).Select(x => x.DeviceCode).SingleAsync(ct) : null;
         var sessionResponse = new SessionResponse(session.SessionNo, batch.BatchCode, crab.CrabCode, session.Procedure, station, session.Status, session.OpenedAt,
             session.CapturedAt, session.ReceivedAt, session.WeightG, session.TofMm, session.CameraHeightMm, session.WhiteImageUri is not null,
-            session.RedImageUri is not null, session.FailReason, crab.GradeAiTag);
+            session.RedImageUri is not null, session.FailReason, crab.GradeAiTag, session.RoeSign);
         var values = await db.MeasurementValues.AsNoTracking().Where(v => v.MeasurementSessionId == session.MeasurementRecordId)
             .OrderBy(v => v.RecordedAt).ThenBy(v => v.MeasurementRecordId)
             .Select(v => new MeasurementValueResponse(v.Metric, v.Value, v.Unit, v.Method, v.Confidence, v.VerificationStatus, v.RecordedAt)).ToListAsync(ct);

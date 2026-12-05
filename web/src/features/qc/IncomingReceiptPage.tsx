@@ -5,7 +5,7 @@
    POST …/complete do chính Nhân viên kiểm phẩm được phân bấm. Mã Lô lấy từ ?lo= hoặc tra qua việc đang chờ của tôi. */
 import { useState, type FormEvent } from 'react'
 import { useParams, useSearchParams } from 'react-router'
-import { ArrowLeft, Check, CheckCircle2, X } from 'lucide-react'
+import { ArrowLeft, Check, CheckCircle2, X } from '../../shared/ui/icons'
 import type {
   CrabUnitResponse, GoodsReceiptResponse, IncomingInspectionRequest, InspectionResponse, ProcurementOrderResponse,
 } from '../../shared/api/api.gen'

@@ -4,7 +4,7 @@
 .pub-nav,
 .pub-acct,
 .pub-logo {
-  --pub-font: 'Bricolage Grotesque', 'Inter Tight', system-ui, -apple-system, 'Segoe UI', sans-serif;
+  --pub-font: var(--font-sans);
   --pub-bg: rgba(16, 24, 16, 0.9);
   --pub-bg-overlay: rgba(16, 24, 16, 0.56);
   --pub-fg: #f6f2e9;
@@ -107,7 +107,7 @@
   padding: 8px 14px;
   border-radius: 999px;
   font-size: 14.5px;
-  font-weight: 550;
+  font-weight: 500;
   color: var(--pub-muted);
   text-decoration: none;
   white-space: nowrap;
@@ -117,7 +117,7 @@
 .pub-nav__links a[aria-current='page'] {
   background: var(--pub-active-bg);
   color: var(--pub-active-fg);
-  font-weight: 650;
+  font-weight: 600;
 }
 
 .pub-nav__acts {

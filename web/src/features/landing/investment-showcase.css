@@ -18,7 +18,7 @@
 .lis2-nums dd { margin: 6px 0 0; font-size: clamp(30px, 3.2vw, 42px); font-weight: 600; line-height: 1; letter-spacing: -0.04em; white-space: nowrap; color: var(--forest-800, #22351f); }
 .lis2-nums dd.is-money { font-size: clamp(22px, 2.3vw, 30px); letter-spacing: -0.03em; line-height: 1.4; }
 .lis2-cta { display: flex; flex-wrap: wrap; align-items: center; gap: 14px 22px; margin-top: 30px; }
-.lis2-cta__link { display: inline-flex; align-items: center; gap: 8px; min-height: 44px; font-weight: 650; color: var(--forest-800, #22351f); }
+.lis2-cta__link { display: inline-flex; align-items: center; gap: 8px; min-height: 44px; font-weight: 600; color: var(--forest-800, #22351f); }
 .lis2-risk { margin-top: 22px; padding-left: 12px; border-left: 2px solid var(--accent, #ff5b24); font-size: 13px; color: var(--muted, #5c6654); }
 
 /* ---------- lô nổi bật ---------- */
@@ -27,14 +27,14 @@
 .lis2-feat__photo img { width: 100%; height: 100%; object-fit: cover; transition: scale 600ms var(--ease, ease); }
 .lis2-feat__photo::after { content: ''; position: absolute; inset: 0; background: linear-gradient(180deg, rgb(13 24 14 / 45%) 0%, transparent 40%, rgb(13 24 14 / 62%) 100%); }
 .lis2-chips { position: absolute; z-index: 1; inset: 18px 18px auto; display: flex; justify-content: space-between; gap: 8px; }
-.lis2-chip { display: inline-flex; align-items: center; gap: 6px; padding: 6px 12px; border-radius: 999px; font-size: 13px; font-weight: 650; }
+.lis2-chip { display: inline-flex; align-items: center; gap: 6px; padding: 6px 12px; border-radius: 999px; font-size: 13px; font-weight: 600; }
 .lis2-chip svg { width: 15px; height: 15px; }
 .lis2-chip--live { background: var(--paper, #f6f2e9); color: var(--forest-800, #22351f); }
 .lis2-chip--live i { width: 8px; height: 8px; border-radius: 50%; background: #3d9a5c; box-shadow: 0 0 0 4px rgb(61 154 92 / 22%); }
 .lis2-chip--time { background: rgb(13 21 13 / 72%); color: var(--paper, #f6f2e9); }
 .lis2-feat__title { position: absolute; z-index: 1; left: 22px; right: 22px; bottom: 18px; }
 .lis2-feat__title small { display: block; font-size: 13px; color: rgb(246 242 233 / 84%); }
-.lis2-feat__title b { display: block; margin-top: 2px; font-size: 26px; font-weight: 650; letter-spacing: -0.025em; line-height: 1.15; }
+.lis2-feat__title b { display: block; margin-top: 2px; font-size: 26px; font-weight: 600; letter-spacing: -0.025em; line-height: 1.15; }
 .lis2-feat__body {
   display: grid; grid-template-columns: 150px minmax(0, 1fr); grid-template-areas: 'ring money' 'ring facts';
   align-items: center; column-gap: 26px; row-gap: 4px; padding: 26px 26px 8px;
@@ -45,18 +45,18 @@
 .lis2-ring__track { stroke: var(--paper-2, #ece7d9); }
 .lis2-ring__fill { stroke: var(--forest-500, #4a6440); stroke-linecap: round; }
 .lis2-ring__label { position: absolute; inset: 0; display: grid; place-content: center; text-align: center; }
-.lis2-ring__label b { font-size: 34px; font-weight: 650; line-height: 1; letter-spacing: -0.04em; color: var(--forest-800, #22351f); }
+.lis2-ring__label b { font-size: 34px; font-weight: 600; line-height: 1; letter-spacing: -0.04em; color: var(--forest-800, #22351f); }
 .lis2-ring__label small { margin-top: 4px; font-size: 12px; color: var(--muted, #5c6654); }
 .lis2-money { grid-area: money; align-self: end; }
-.lis2-money b { font-size: 24px; font-weight: 650; letter-spacing: -0.03em; }
+.lis2-money b { font-size: 24px; font-weight: 600; letter-spacing: -0.03em; }
 .lis2-money span { font-size: 14px; color: var(--muted, #5c6654); }
 .lis2-facts { grid-area: facts; align-self: start; display: grid; gap: 8px; margin: 10px 0 0; padding: 0; list-style: none; }
 .lis2-facts li { display: flex; align-items: center; gap: 10px; font-size: 14px; }
 .lis2-facts svg { flex: none; width: 18px; height: 18px; color: var(--forest-500, #4a6440); }
-.lis2-facts b { margin-left: auto; font-weight: 650; text-align: right; }
+.lis2-facts b { margin-left: auto; font-weight: 600; text-align: right; }
 .lis2-feat__go {
   display: flex; align-items: center; justify-content: space-between; min-height: 58px; margin: 18px 26px 26px; padding: 0 8px 0 22px;
-  border-radius: 999px; background: var(--forest-800, #22351f); color: var(--paper, #f6f2e9); font-weight: 650; transition: background-color 180ms;
+  border-radius: 999px; background: var(--forest-800, #22351f); color: var(--paper, #f6f2e9); font-weight: 600; transition: background-color 180ms;
 }
 .lis2-feat__go span { display: grid; place-items: center; width: 44px; height: 44px; border-radius: 50%; background: var(--accent, #ff5b24); color: var(--on-accent, #1a0a04); }
 .lis2-feat__go svg { width: 20px; height: 20px; transition: translate 240ms var(--ease, ease); }
@@ -68,11 +68,11 @@
 }
 .lis2-mini img { width: 64px; height: 64px; border-radius: 14px; object-fit: cover; }
 .lis2-mini__text { min-width: 0; }
-.lis2-mini b { display: block; font-size: 16px; font-weight: 650; letter-spacing: -0.02em; }
+.lis2-mini b { display: block; font-size: 16px; font-weight: 600; letter-spacing: -0.02em; }
 .lis2-mini small { display: block; font-size: 13px; color: var(--muted, #5c6654); }
 .lis2-bar { display: block; height: 7px; margin-top: 8px; overflow: hidden; border-radius: 99px; background: var(--paper-2, #ece7d9); }
 .lis2-bar i { display: block; height: 100%; border-radius: inherit; background: linear-gradient(90deg, #6f9a5c, var(--forest-500, #4a6440)); }
-.lis2-mini__pct { font-size: 20px; font-weight: 650; letter-spacing: -0.03em; color: var(--forest-800, #22351f); }
+.lis2-mini__pct { font-size: 20px; font-weight: 600; letter-spacing: -0.03em; color: var(--forest-800, #22351f); }
 .lis2-state { padding: 18px 0; font-size: 14px; color: var(--muted, #5c6654); }
 .ld .lis2-state button { min-height: 44px; padding-inline: 10px; text-decoration: underline; text-underline-offset: 3px; }
 
@@ -95,7 +95,7 @@
 .lis2-node { display: grid; place-items: center; width: 64px; height: 64px; border-radius: 20px; background: var(--paper, #f6f2e9); color: var(--forest-800, #22351f); }
 .lis2-node svg { width: 28px; height: 28px; }
 .lis2-flow li:first-child .lis2-node { background: var(--accent, #ff5b24); color: var(--on-accent, #1a0a04); }
-.lis2-flow h4 { margin: 18px 0 0; font-size: 19px; font-weight: 650; letter-spacing: -0.02em; }
+.lis2-flow h4 { margin: 18px 0 0; font-size: 19px; font-weight: 600; letter-spacing: -0.02em; }
 
 @media (hover: hover) {
   .lis2-feat:hover .lis2-feat__photo img { scale: 1.04; }

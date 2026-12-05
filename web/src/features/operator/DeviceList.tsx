@@ -2,7 +2,7 @@
    và ghi hiệu chuẩn tay vào nhật ký kiểm toán (POST /api/devices/{code}/calibrations, BR-225: cân đạt khi sai số không quá 0,5 g).
    Dùng ở trang Thiết bị và tab Thiết bị của Lô. */
 import { useState } from 'react'
-import { CalendarClock, Camera, Cpu, Droplets, Plus, Radio, Wrench, X } from 'lucide-react'
+import { CalendarClock, Camera, Cpu, Droplets, Plus, Radio, Wrench, X } from '../../shared/ui/icons'
 import type { DeviceCommandRequest, DeviceCommandResponse, DeviceResponse, ManualCalibrationRequest, UpdateDeviceScheduleRequest } from '../../shared/api/api.gen'
 import {
   DecimalInput, Field, Input, OpBadge, OpBtn, OpConfirm, OpIcon, OpMore, OpNote, OpTable, RadioCards, Select, StatusBadge, TextArea, formatDateTime, label,

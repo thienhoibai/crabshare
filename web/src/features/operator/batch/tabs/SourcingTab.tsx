@@ -3,7 +3,7 @@
    GET/POST /api/batches/{code}/procurement-orders, POST /api/procurement-orders/{poNo}/receipts,
    GET /api/batches/{code}/goods-receipts, GET /api/goods-receipts/{receiptNo}. */
 import { useState } from 'react'
-import { PackagePlus, Plus } from 'lucide-react'
+import { PackagePlus, Plus } from '../../../../shared/ui/icons'
 import type {
   GoodsReceiptRequest, GoodsReceiptResponse, HoldingResponse, InspectionResponse, PartySiteResponse, PartySummaryResponse, ProcurementOrderRequest, ProcurementOrderResponse,
 } from '../../../../shared/api/api.gen'

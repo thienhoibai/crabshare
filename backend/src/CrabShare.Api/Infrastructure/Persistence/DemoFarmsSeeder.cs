@@ -207,6 +207,7 @@ public static class DemoFarmsSeeder
         var farm = new Operator
         {
             LegalName = f.LegalName, TaxCode = f.TaxCode, BusinessRegNo = f.BusinessRegNo, FarmAddress = f.Address,
+            FarmLatitude = f.Latitude, FarmLongitude = f.Longitude,
             ApprovedSlotCapacity = f.Boxes, Status = "Approved", SubmittedAt = registered.AddDays(1), ApprovedAt = registered.AddDays(4),
             ApprovedBy = admin.UserId, CreatedAt = registered, UpdatedAt = now,
         };

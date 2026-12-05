@@ -32,6 +32,7 @@ public interface IWorkflowEmailNotifier
 
     Task RemindScheduleAsync(long operatorId, string orderNo, int seq, DateTimeOffset due, CancellationToken ct) => Task.CompletedTask;
 
+    Task NotifyShipmentPlannedAsync(long customerId, string orderNo, int seq, DateTimeOffset due, CancellationToken ct) => Task.CompletedTask;
     Task NotifyScheduleAsync(long customerId, string orderNo, int seq, DateTimeOffset proposed, CancellationToken ct) => Task.CompletedTask;
 
     Task NotifyShipmentDispatchedAsync(long customerId, string orderNo, string shipmentNo, string batchCode, int totalCrabs,
@@ -378,6 +379,16 @@ public sealed class WorkflowEmailNotifier(
             $"[CrabShare] Kiểm tra lịch đợt {seq}", "Đợt giao tới hạn trong 48 giờ",
             $"Đơn {orderNo} hẹn {due.ToOffset(TimeSpan.FromHours(7)):HH:mm dd/MM/yyyy}. Nếu có nguy cơ trễ, hãy báo nhà hàng.",
             "Xem đợt giao", $"{BaseUrl()}/operator/deliveries", ct);
+    }
+
+    public async Task NotifyShipmentPlannedAsync(long customerId, string orderNo, int seq, DateTimeOffset due, CancellationToken ct)
+    {
+        var recipient = await UserEmailAsync(customerId, ct);
+        if (recipient == null) return;
+        await SendSafeAsync(recipient, "Lịch giao hàng", EmailTone.Brand, "Đã lập chuyến",
+            $"[CrabShare] Lịch giao đợt {seq}", "Trại đã lập chuyến giao",
+            $"Nhà hàng hẹn nhận lúc {due.ToOffset(TimeSpan.FromHours(7)):HH:mm dd/MM/yyyy} (giờ Việt Nam).",
+            "Xem đơn", $"{BaseUrl()}/khach/don/{orderNo}", ct);
     }
 
     public async Task NotifyScheduleAsync(long customerId, string orderNo, int seq, DateTimeOffset proposed, CancellationToken ct)

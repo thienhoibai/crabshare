@@ -2,7 +2,7 @@
    (GET …/device-images, tệp ở /api/device-images/{id}/file) và thiết bị gắn với Lô kèm thao tác ra lệnh, ghi hiệu chuẩn.
    Ảnh thiết bị để theo dõi hộp, không phải ảnh bằng chứng do người nuôi chụp. */
 import { useState } from 'react'
-import { RefreshCw } from 'lucide-react'
+import { RefreshCw } from '../../../../shared/ui/icons'
 import type { BoxStateResponse, DeviceCommandResponse, DeviceImageResponse, DeviceResponse, HoldingResponse, WaterReadingResponse } from '../../../../shared/api/api.gen'
 import { AuthImage, OpBadge, OpBtn, OpFacts, OpNote, OpPanel, OpTabs, QueryView, Select, formatDateTime, label, useGet } from '../../../../shared/ui/console'
 import DeviceList from '../../DeviceList'

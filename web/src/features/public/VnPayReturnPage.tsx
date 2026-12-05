@@ -1,7 +1,7 @@
 /* Trang VNPay đưa khách về sau khi trả tiền (vnp_ReturnUrl = /thanh-toan/vnpay).
    Gửi nguyên các tham số vnp_* cho máy chủ kiểm chữ ký và ghi nhận, rồi báo kết quả và đưa khách quay lại chỗ đang làm dở. */
 import { useQuery } from '@tanstack/react-query'
-import { CircleCheck, CircleX, Clock } from 'lucide-react'
+import { CircleCheck, CircleX, Clock } from '../../shared/ui/icons'
 import SiteShell from '../../shared/layout/SiteShell'
 import { http } from '../../shared/api/http'
 import { VNPAY_BACK_KEY, type VnPayReturn } from '../../shared/payments/paymentsApi'

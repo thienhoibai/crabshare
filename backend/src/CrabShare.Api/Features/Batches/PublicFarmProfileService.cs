@@ -11,6 +11,8 @@ public sealed class PublicFarmPublication
     /// <summary>Mã số thuế của hộ nuôi, dùng thay OperatorId khi mã hộ nuôi khác nhau giữa các môi trường (ví dụ trại mẫu). Chỉ xét khi OperatorId để trống.</summary>
     public string? TaxCode { get; set; }
     public string PublicName { get; set; } = "";
+    public bool PublishRegisteredLocation { get; set; }
+    public string? ConfirmedAddress { get; set; }
     public string? Commune { get; set; }
     public string? District { get; set; }
     public string? Province { get; set; }
@@ -36,7 +38,7 @@ public sealed record PublicFarmProfile(
     decimal? Latitude, decimal? Longitude, string? PhotoUrl,
     int? RackCount, int? BoxCount, int? LiveCrabCount, int? CompletedBatchCount,
     decimal? RatingAverage, int? RatingCount,
-    string? OwnerName = null, decimal? DeliveredKg = null, string? OwnerPhotoUrl = null);
+    string? OwnerName = null, decimal? DeliveredKg = null, string? OwnerPhotoUrl = null, string? Address = null);
 
 /// <summary>
 /// Opt-in extension of the existing public lot response. Empty configuration returns null and performs no farm query.
@@ -61,14 +63,28 @@ public sealed class PublicFarmProfileService(AppDbContext db, IOptions<PublicFar
         return !string.IsNullOrWhiteSpace(p.PublicName) ? p : null;
     }
 
+    public async Task<IReadOnlyList<PublicFarmProfile>> ListAsync(CancellationToken ct)
+    {
+        var ids = options.Value.Profiles.Select(p => p.OperatorId).Where(id => id > 0).ToArray();
+        var taxes = options.Value.Profiles.Where(p => p.OperatorId == 0 && p.TaxCode != null)
+            .Select(p => p.TaxCode!.Trim()).ToArray();
+        var approved = await db.Operators.AsNoTracking().Where(o => o.Status == "Approved" &&
+            (ids.Contains(o.OperatorId) || taxes.Contains(o.TaxCode))).OrderBy(o => o.OperatorId)
+            .Select(o => o.OperatorId).ToListAsync(ct);
+        var farms = new List<PublicFarmProfile>();
+        foreach (var id in approved)
+            if (await GetAsync(id, ct) is { } farm) farms.Add(farm);
+        return farms;
+    }
+
     public async Task<PublicFarmProfile?> GetAsync(long operatorId, CancellationToken ct)
     {
         if (cache.TryGetValue(operatorId, out var cached)) return cached;
         // Chưa khai báo trại nào thì không truy vấn gì.
         if (options.Value.Profiles.Count == 0) return cache[operatorId] = null;
-        var taxCode = await db.Operators.AsNoTracking().Where(o => o.OperatorId == operatorId && o.Status == "Approved")
-            .Select(o => o.TaxCode).SingleOrDefaultAsync(ct);
-        var publication = taxCode is null ? null : PublicationFor(options.Value, operatorId, taxCode);
+        var registered = await db.Operators.AsNoTracking().Where(o => o.OperatorId == operatorId && o.Status == "Approved")
+            .Select(o => new { o.TaxCode, o.FarmAddress, o.FarmLatitude, o.FarmLongitude }).SingleOrDefaultAsync(ct);
+        var publication = registered is null ? null : PublicationFor(options.Value, operatorId, registered.TaxCode);
         if (publication is null) return cache[operatorId] = null;
 
         var batches = db.Batches.AsNoTracking().Where(b => b.OperatorId == operatorId && b.BatchMode == "P" &&
@@ -107,14 +123,23 @@ public sealed class PublicFarmProfileService(AppDbContext db, IOptions<PublicFar
             ratingAverage = summary is null ? null : decimal.Round(summary.Average, 2, MidpointRounding.AwayFromZero);
         }
 
-        var coordinatesValid = publication.Latitude is >= -90 and <= 90 && publication.Longitude is >= -180 and <= 180;
+        var latitude = publication.Latitude;
+        var longitude = publication.Longitude;
+        string? address = null;
+        if (publication.PublishRegisteredLocation)
+        {
+            address = Clean(registered!.FarmAddress);
+            if (registered.FarmLatitude.HasValue && registered.FarmLongitude.HasValue || address != publication.ConfirmedAddress)
+                (latitude, longitude) = (registered.FarmLatitude, registered.FarmLongitude);
+        }
+        var coordinatesValid = latitude is >= -90 and <= 90 && longitude is >= -180 and <= 180;
         return cache[operatorId] = new PublicFarmProfile(
             $"operator-{operatorId}", publication.PublicName.Trim(), Clean(publication.Commune), Clean(publication.District), Clean(publication.Province),
-            coordinatesValid ? publication.Latitude : null, coordinatesValid ? publication.Longitude : null, PublicPhoto(publication.PhotoUrl),
+            coordinatesValid ? latitude : null, coordinatesValid ? longitude : null, PublicPhoto(publication.PhotoUrl),
             rackCount, boxCount, liveCrabCount, completedBatchCount, ratingAverage, ratingCount,
             Clean(publication.OwnerName), deliveredKg,
             // Ảnh chủ trại chỉ đi kèm khi có họ tên đã được đồng ý công khai.
-            Clean(publication.OwnerName) is null ? null : PublicPhoto(publication.OwnerPhotoUrl));
+            Clean(publication.OwnerName) is null ? null : PublicPhoto(publication.OwnerPhotoUrl), address);
     }
 
     private static string? Clean(string? value) => string.IsNullOrWhiteSpace(value) ? null : value.Trim();

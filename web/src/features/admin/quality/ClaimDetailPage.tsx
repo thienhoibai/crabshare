@@ -1,7 +1,7 @@
 /* /admin/claims/:claimNo — Hồ sơ một khiếu nại: khách báo gì (kèm ảnh), người nuôi phản hồi, khách trả lời, và quyết định cuối của Admin (BR-174).
    Cột phải cho biết khiếu nại đang ở bước nào và, khi tới lượt Admin, form quyết định. */
 import { useParams } from 'react-router'
-import { ArrowLeft } from 'lucide-react'
+import { ArrowLeft } from '../../../shared/ui/icons'
 import type { ClaimResponse, ShipmentResponse } from '../../../shared/api/api.gen'
 import {
   AuthImage, Money, OpAside, OpBack, OpBadge, OpDl, OpFlow, OpHeading, OpKv, OpMore, OpPanel, QueryView, StatusBadge,

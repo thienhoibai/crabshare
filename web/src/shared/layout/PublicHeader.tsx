@@ -1,8 +1,8 @@
 /* Thanh đầu trang công khai dùng chung cho Trang chủ và các trang ngoài (SiteShell). */
 import { useEffect, useRef, useState } from 'react'
 import { useLocation } from 'react-router'
-import { ChevronDown, LogOut, UserRound } from 'lucide-react'
-import { homePathFor, useAuthStore } from '../auth/authStore'
+import { ChevronDown, LogOut, UserRound } from '../ui/icons'
+import { homePathFor, profilePathFor, useAuthStore } from '../auth/authStore'
 import { AREAS, areasFor } from '../ui/console/nav'
 import './public-header.css'
 
@@ -71,6 +71,7 @@ export function AccountMenu({
               Đăng ký làm người nuôi
             </a>
           )}
+          <a role="menuitem" href={profilePathFor(user)}>Hồ sơ và tài khoản</a>
           <button type="button" role="menuitem" onClick={() => { logout(); window.location.href = '/' }}>
             <LogOut size={15} aria-hidden="true" /> Đăng xuất
           </button>

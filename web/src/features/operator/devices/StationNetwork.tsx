@@ -1,5 +1,5 @@
 import { useState } from 'react'
-import { Cable, ChevronDown, Wifi, WifiOff } from 'lucide-react'
+import { Cable, ChevronDown, Wifi, WifiOff } from '../../../shared/ui/icons'
 import { OpBtn, OpModal, useGet } from '../../../shared/ui/console'
 import { StationConnection } from './StationConnection'
 import type { RuntimeResponse } from './StationRuntime'

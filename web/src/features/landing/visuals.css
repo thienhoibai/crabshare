@@ -42,11 +42,11 @@
 .lb-stat-tiles > .lb-production-summary { display: block; margin: 0; padding: 22px 24px; border-bottom: 0; }
 .lb-stat-tiles dt { font-size: 13px; color: var(--muted, #5c6654); }
 .lb-stat-tiles .is-main dt { color: var(--leaf, #a9bf93); }
-.lb-stat-tiles dd { margin: 8px 0 0; font-size: clamp(36px, 4.4vw, 58px); font-weight: 550; line-height: 1; letter-spacing: -0.05em; }
+.lb-stat-tiles dd { margin: 8px 0 0; font-size: clamp(36px, 4.4vw, 58px); font-weight: 500; line-height: 1; letter-spacing: -0.05em; }
 .lb-stat-tiles dd small { font-size: 0.4em; letter-spacing: -0.01em; }
 .lb-kg-bar { position: relative; display: flex; align-items: center; gap: 10px; margin-top: 14px; }
 .lb-kg-bar span { flex: none; height: 12px; border-radius: 99px; background: linear-gradient(90deg, #6f9a5c, var(--forest-500, #4a6440)); }
-.lb-kg-bar b { font-size: 14px; font-weight: 650; white-space: nowrap; }
+.lb-kg-bar b { font-size: 14px; font-weight: 600; white-space: nowrap; }
 
 /* ---------- giá chào theo loại cua ---------- */
 .lb-type-cards { display: grid; grid-template-columns: repeat(auto-fit, minmax(230px, 1fr)); gap: 14px; margin-bottom: 26px; }
@@ -57,8 +57,8 @@
 }
 .lb-type-card img { flex: none; width: 108px; object-fit: cover; }
 .lb-type-card__body { display: flex; flex-direction: column; justify-content: center; gap: 4px; padding: 14px 16px; min-width: 0; }
-.lb-type-card__body > b { font-size: 16px; font-weight: 650; }
-.lb-type-card__price { font-size: 21px; font-weight: 650; letter-spacing: -0.02em; color: var(--forest-800, #22351f); white-space: nowrap; }
+.lb-type-card__body > b { font-size: 16px; font-weight: 600; }
+.lb-type-card__price { font-size: 21px; font-weight: 600; letter-spacing: -0.02em; color: var(--forest-800, #22351f); white-space: nowrap; }
 .lb-type-card__price small, .lb-type-card__body > small { font-size: 12px; font-weight: 500; color: var(--muted, #5c6654); }
 .ld .lb-type-card[aria-pressed='true'] { border-color: var(--forest-500, #4a6440); box-shadow: 0 0 0 2px var(--forest-500, #4a6440) inset; }
 .lb-spec { display: flex; align-items: center; gap: 14px; }

@@ -1,5 +1,5 @@
 /* Hallmark · shape: app screen · genre: modern-minimal · theme: brand · redesign: full
- * paper: CrabShare warm neutral · accent: CrabShare orange · display: Bricolage Grotesque · body: Bricolage Grotesque
+ * paper: CrabShare warm neutral · accent: CrabShare orange · display: Be Vietnam Pro · body: Be Vietnam Pro
  * nav: kept role shell · signature: deadline queue and capital ledger · states: loading empty error full
  * axes: light/grotesk-sans/warm · posture: restrained · v2.0.0 */
 /* Hallmark · pre-emit critique: P keep brand H queue first E native links S partial errors R mobile records V no new imagery · weakest: dense financial tables, restacked on mobile */
@@ -41,7 +41,7 @@ html, body { overflow-x: clip; }
 .o2--investor .o2-nav a.is-on { background: var(--inv-selected); color: var(--fg); }
 .o2--investor :is(h1, h2, h3) { min-width: 0; overflow-wrap: break-word; }
 .o2--investor .op-heading { align-items: start; }
-.o2--investor .op-heading .rd-h2 { font-size: 32px; line-height: 1.2; letter-spacing: -0.02em; font-variation-settings: 'wght' 650, 'wdth' 100, 'opsz' 32; }
+.o2--investor .op-heading .rd-h2 { font-size: 32px; line-height: 1.2; letter-spacing: -0.02em; font-weight: 600; }
 .o2--investor .op-heading .rd-muted { margin-top: 8px; line-height: 1.5; }
 .o2--investor .op-panel { border-radius: var(--inv-radius); padding: var(--inv-space-lg); box-shadow: none; border: 0; }
 .o2--investor .op-panel__head { align-items: center; }
@@ -69,7 +69,7 @@ html, body { overflow-x: clip; }
 .inv-waiting { padding-inline: var(--inv-space-lg); color: var(--muted); font-size: 14px; }
 .o2--investor .inv-money { display: grid; gap: var(--inv-space-xs); background: var(--surface); color: var(--fg); padding: var(--inv-space-lg); border-radius: var(--inv-radius); min-height: 0; }
 .o2--investor .inv-money > small { color: var(--muted); font-size: 14px; }
-.o2--investor .inv-money > b { font-size: 36px; line-height: 1.2; font-variation-settings: 'wght' 650, 'wdth' 100, 'opsz' 32; }
+.o2--investor .inv-money > b { font-size: 36px; line-height: 1.2; font-weight: 700; }
 .o2--investor .inv-money > b em { margin-left: 4px; font-style: normal; color: var(--muted); font-size: 16px; }
 .o2--investor .inv-money .op-hero__sub { color: var(--muted); font-size: 13px; }
 .inv-money__ledger { display: grid; gap: var(--inv-space-sm); margin-top: var(--inv-space-xs) !important; padding-top: var(--inv-space-md) !important; border-top: 1px solid var(--line); }

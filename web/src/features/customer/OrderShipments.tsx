@@ -1,9 +1,10 @@
+import './customer-shopping.css'
 /* Một chuyến giao của đơn và bảng hoá đơn (BR-164 – BR-171).
    Thẻ chuyến chỉ hiện việc khách cần làm: xác nhận nghiệm thu, trả phần còn lại; số liệu cân hai lần gấp trong "Số liệu cân".
    POST /api/shipments/{no}/acceptance/confirm → tiền hàng, trừ cọc, phần còn lại qua VietQR, hoá đơn đợt.
    POST /api/shipments/{no}/acceptance/refuse → mất cọc, cua quay về để bán lại (BR-169). */
 import { useState } from 'react'
-import { PackageCheck } from 'lucide-react'
+import { PackageCheck } from '../../shared/ui/icons'
 import type { InvoiceResponse, RefuseDeliveryRequest, ShipmentResponse } from '../../shared/api/api.gen'
 import {
   Field, Money, OpBadge, OpBtn, OpConfirm, OpDl, OpFacts, OpKv, OpMore, OpNote, OpPanel, OpTable, StatusBadge, TextArea, formatDateTime, formatVnd, useSend,
@@ -20,7 +21,7 @@ const pair = (crabs: number | null, kg: number | null) => (crabs === null ? '—
 /** Còn dưới 12 giờ để trả phần còn lại: lúc này mới cần cảnh báo mất cọc. */
 const dueSoon = (iso: string | null) => !!iso && Date.parse(iso) - Date.now() < 12 * 3_600_000
 
-export function ShipmentCard({ s, credit, batchCode, specName }: { s: ShipmentResponse; credit: number; batchCode: string; specName: (code: string) => string }) {
+export function ShipmentCard({ s, promisedAt, credit, batchCode, specName }: { s: ShipmentResponse; promisedAt?: string | null; credit: number; batchCode: string; specName: (code: string) => string }) {
   const [dialog, setDialog] = useState<'confirm' | 'refuse' | null>(null)
   const [reason, setReason] = useState('')
   const base = `/api/shipments/${encodeURIComponent(s.shipmentNo)}/acceptance`
@@ -50,10 +51,10 @@ export function ShipmentCard({ s, credit, batchCode, specName }: { s: ShipmentRe
     ...((a.deliveryFee ?? 0) > 0 ? [{ label: 'Phụ phí giao xa', value: formatVnd(a.deliveryFee ?? 0) }] : []),
     { label: 'Cọc đã trừ', value: formatVnd(a.depositApplied ?? 0) },
     { label: 'Đã trả thêm', value: formatVnd(a.balanceDue ?? 0) },
-  ] : stage === 'transit' ? [
+  ] : s.status === 'Dispatched' ? [
     { label: 'Đã xuất', value: sent },
     { label: 'Xuất lúc', value: formatDateTime(s.dispatchedAt) },
-  ] : stage === 'scheduled' ? [{ label: 'Hẹn giao', value: formatDateTime(s.scheduledAt) }] : []
+  ] : stage === 'scheduled' ? [...(promisedAt ? [{ label: 'Nhà hàng hẹn nhận', value: formatDateTime(promisedAt) }] : []), { label: 'Trại dự kiến xuất', value: formatDateTime(s.scheduledAt) }] : []
 
   return (
     <div id={`chuyen-${s.shipmentNo}`} style={{ scrollMarginTop: 90 }}>
@@ -79,18 +80,20 @@ export function ShipmentCard({ s, credit, batchCode, specName }: { s: ShipmentRe
         )}
 
         {s.reviews?.map(r => <ShipmentReviewPanel key={r.stage} s={s} review={r} buyer />)}
-        {s.status === 'Dispatched' && (!review || review.status === 'Disputed') && <div>
-          <OpBtn variant="ghost" onClick={() => setRecord(!record)}>{record ? 'Thu gọn' : 'Ghi số cân và tình trạng cua'}</OpBtn>
-          {record && <ReceiptForm key={review?.submittedAt ?? 'new'} s={s} buyer nameOf={specName} shipped={[]} />}
-        </div>}
-        {(stage === 'accept' || stage === 'transit') && (!review || review.status === 'Agreed') && (
-          <div className="op-formfoot">
-            {!review && <OpBtn variant="ghost" sm={stage === 'transit'} onClick={() => open('refuse')}>Từ chối nhận vì đổi kế hoạch</OpBtn>}
-            {stage === 'accept' && <OpBtn onClick={() => open('confirm')}><PackageCheck size={17} /> Xác nhận nghiệm thu</OpBtn>}
-          </div>
-        )}
+        <div className="shipment-receipt-actions">
+          {s.status === 'Dispatched' && (!review || review.status === 'Disputed') && <div>
+            <OpBtn sm variant="ink" onClick={() => setRecord(!record)}>{record ? 'Thu gọn' : stage === 'reweigh' ? 'Ghi lại số cân' : 'Ghi số cân và tình trạng cua'}</OpBtn>
+            {record && <ReceiptForm key={review?.submittedAt ?? 'new'} s={s} buyer nameOf={specName} shipped={[]} />}
+          </div>}
+          {(stage === 'accept' || stage === 'transit') && (!review || review.status === 'Agreed') && (
+            <div className="shipment-receipt-buttons">
+              {!review && <OpBtn variant="ghost" sm={stage === 'transit'} onClick={() => open('refuse')}>Từ chối nhận vì đổi kế hoạch</OpBtn>}
+              {stage === 'accept' && <OpBtn onClick={() => open('confirm')}><PackageCheck size={17} /> Xác nhận nghiệm thu</OpBtn>}
+            </div>
+          )}
 
-        {weighed && <WeightReport shipmentNo={s.shipmentNo} canReweigh={s.status === "Dispatched"} />}
+          {weighed && <WeightReport shipmentNo={s.shipmentNo} canReweigh={s.status === "Dispatched"} />}
+        </div>
         {weighed && (
           <OpMore label="Số liệu cân">
             <OpTable
@@ -111,7 +114,7 @@ export function ShipmentCard({ s, credit, batchCode, specName }: { s: ShipmentRe
               ]}
             />
             <OpKv items={[
-              { label: 'Hẹn giao', value: formatDateTime(s.scheduledAt) },
+              { label: 'Trại dự kiến xuất', value: formatDateTime(s.scheduledAt) },
               { label: 'Xuất hàng', value: formatDateTime(s.dispatchedAt) },
               { label: 'Nghiệm thu', value: formatDateTime(s.deliveredAt) },
               { label: 'Hạn đổi trả', value: formatDateTime(s.returnWindowEndsAt) },

@@ -1,0 +1,8 @@
+--- crabshare_contract.py
++++ crabshare_contract.py
+@@ -125,2 +125,5 @@
+                     lastCalibratedAt=cal['calibrated_at'], doorClosed=True)
++        roe_sign = (run.get('camera') or {}).get('red', {}).get('roe_sign')
++        if isinstance(roe_sign, bool):
++            meta['roeSign'] = roe_sign
+     return dict(ready=ready, mode='prepare-only', runId=run_id, checks=checks,

@@ -3,7 +3,7 @@
    Bảng Vai trò chỉ quản lý trạng thái vận hành sau khi duyệt (Tạm dừng / Khôi phục) và gán vai trò đối tác ngoài (BR-016). */
 import { useEffect, useState } from 'react'
 import { useParams } from 'react-router'
-import { ArrowLeft, BadgeCheck, Check, ExternalLink, Plus, XCircle } from 'lucide-react'
+import { ArrowLeft, BadgeCheck, Check, ExternalLink, Plus, XCircle } from '../../shared/ui/icons'
 import type {
   AdminOperatorResponse, ApproveOperatorRequest, PartnerRoleResponse, PartyDecisionRequest, PartyDossierResponse, PartyResponse, RoleChangeRequest,
 } from '../../shared/api/api.gen'

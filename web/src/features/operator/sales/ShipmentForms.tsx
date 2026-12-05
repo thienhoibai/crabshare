@@ -2,7 +2,7 @@
    Form nhận hàng mặc định là "khách nhận đủ": chỉ cần số cân lần hai. Các ô số con, kg chấp nhận, mã cua bị từ chối và lý do
    chỉ hiện khi đánh dấu có chênh lệch. */
 import { useState } from 'react'
-import { ClipboardCheck, PackageCheck } from 'lucide-react'
+import { ClipboardCheck, PackageCheck } from '../../../shared/ui/icons'
 import type { AllocationResponse, DispatchRequest, ReceiptRequest, ShipmentLineResponse, ShipmentResponse } from '../../../shared/api/api.gen'
 import { Checkbox, DecimalInput, Field, Input, NumberInput, OpBtn, OpConfirm, OpMore, OpNote, OpPanel, TextArea, useSend } from '../../../shared/ui/console'
 import { enc, fmtKg } from './common'
@@ -117,6 +117,7 @@ export function ReceiptForm({ s, shipped, nameOf, buyer = false }: { s: Shipment
     const out: string[] = []
     if (withTare && (l.dispatchedCrabs ?? 0) > 0 && tare[l.lineId] == null) out.push(name + ': nhập khối lượng bì.')
     if (v.receivedKg < 0 || (v.receivedCrabs > 0) !== (v.receivedKg > 0)) out.push(name + ': kiểm tra khối lượng tịnh.')
+    if (v.receivedKg > (l.dispatchedKg ?? 0)) out.push(`${name}: cua thực nhận ${fmtKg(v.receivedKg)} vượt mức đã xuất ${fmtKg(l.dispatchedKg)}. Kiểm tra lại số cân.`)
     if (v.receivedCrabs > (l.dispatchedCrabs ?? 0)) out.push(`${name}: số con nhận vượt số con xuất (${l.dispatchedCrabs ?? 0}).`)
     if (v.acceptedCrabs > v.receivedCrabs) out.push(`${name}: số con chấp nhận vượt số con nhận.`)
     if (v.acceptedKg > v.receivedKg) out.push(`${name}: kg chấp nhận vượt kg nhận.`)
@@ -151,11 +152,11 @@ export function ReceiptForm({ s, shipped, nameOf, buyer = false }: { s: Shipment
     <OpPanel accent className="os-noprint" title={buyer ? 'Ghi nhận hàng thực nhận' : s.acceptance ? 'Ghi lại cân lần hai' : 'Nhận hàng'}>
       <form className="op-form" onSubmit={(e) => { e.preventDefault(); if (ready) { receipt.reset(); setConfirm(true) } }}>
         <Checkbox checked={withTare} onChange={value => { setWithTare(value); setLines(Object.fromEntries(Object.entries(lines).map(([id,l]) => [id, { ...l, receivedKg: null, acceptedKg: null }]))) }}>Cân cả cua và rổ</Checkbox>
-        {withTare && s.lines.filter(l => (l.dispatchedCrabs ?? 0) > 0).map(l => <Field key={l.lineId} label={'Bì rỗng · ' + nameOf(l.specCode)} required><DecimalInput unit="kg" value={tare[l.lineId] ?? null} onChange={v => setTare({ ...tare, [l.lineId]: v })}/></Field>)}
+        {withTare && s.lines.filter(l => (l.dispatchedCrabs ?? 0) > 0).map(l => <Field key={l.lineId} label={'Khối lượng rổ rỗng · ' + nameOf(l.specCode)} required><DecimalInput unit="kg" value={tare[l.lineId] ?? null} onChange={v => setTare({ ...tare, [l.lineId]: v })}/></Field>)}
         {!partial && (
           <div className="op-form__row">
             {s.lines.filter((l) => (l.dispatchedCrabs ?? 0) > 0).map((l) => (
-              <Field key={l.lineId} label={`${nameOf(l.specCode)} · ${l.dispatchedCrabs} con`} required hint={`Cân lần một ${fmtKg(l.dispatchedKg)}`}>
+              <Field key={l.lineId} label={`${withTare ? 'Tổng cân cua và rổ' : 'Khối lượng cua thực nhận'} · ${nameOf(l.specCode)} · ${l.dispatchedCrabs} con`} required hint={`Cân lần một ${fmtKg(l.dispatchedKg)}`}>
                 <DecimalInput value={lines[l.lineId].receivedKg} onChange={(n) => set(l.lineId, { receivedKg: n })} unit="kg" placeholder={withTare ? "Cả cua và rổ" : "Kg tịnh"} />
               </Field>
             ))}
@@ -195,7 +196,7 @@ export function ReceiptForm({ s, shipped, nameOf, buyer = false }: { s: Shipment
           </Field>
         )}
         {buyer && partial && canRefuse && <Checkbox checked={refuseAll} onChange={setRefuseAll}>Từ chối cả đợt do thiếu từ 25% lượng cam kết</Checkbox>}
-        {(partial || withTare) && problems.length > 0 && <OpNote tone="danger">{problems.map((p) => <div key={p}>{p}</div>)}</OpNote>}
+        {(partial || withTare || values.some((v, i) => v.receivedKg > (s.lines[i].dispatchedKg ?? 0))) && problems.length > 0 && <OpNote tone="danger">{problems.map((p) => <div key={p}>{p}</div>)}</OpNote>}
         <div className="op-formfoot">
           <OpBtn type="submit" disabled={!ready}><ClipboardCheck size={17} /> {buyer ? 'Gửi biên bản cho trại' : 'Lập biên bản nghiệm thu'}</OpBtn>
         </div>

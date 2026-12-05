@@ -3,7 +3,7 @@
    GET /api/batches/{code}/progress (BR-143), GET /api/batches/{code}/availability (BR-055, BR-089). */
 import type { ReactNode } from 'react'
 import { useParams } from 'react-router'
-import { ArrowLeft, HandCoins, ShoppingBag } from 'lucide-react'
+import { ArrowLeft, HandCoins, ShoppingBag } from '../../shared/ui/icons'
 import type { AvailabilityResponse, BatchProgressResponse, ExploreBatchResponse, PagedResultOfExploreBatchResponse } from '../../shared/api/api.gen'
 import { deliveryPolicy } from '../../shared/lib/delivery'
 import { useAuthStore } from '../../shared/auth/authStore'

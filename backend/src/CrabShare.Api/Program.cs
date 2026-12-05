@@ -14,6 +14,24 @@ CultureInfo.DefaultThreadCurrentUICulture = CultureInfo.InvariantCulture;
 
 var builder = WebApplication.CreateBuilder(args);
 
+// Explicit local preview using the same fictitious suppliers as the development seeder.
+if (builder.Environment.IsDevelopment() && builder.Configuration.GetValue<bool>("Seed:PublishDemoFarms")
+    && !builder.Configuration.GetSection("PublicFarmProfiles:Profiles").Exists())
+{
+    builder.Configuration.AddInMemoryCollection(DemoFarmsSeeder.PublicProfileSettings());
+    var profiles = builder.Configuration.GetSection("PublicFarmProfiles:Profiles");
+    profiles["0:PublicName"] = "Trại cua hộp Long Bình";
+    profiles["0:Commune"] = "Long Bình";
+    profiles["0:Province"] = "Thành phố Hồ Chí Minh";
+    profiles["0:OwnerPhotoUrl"] = "";
+    profiles["0:ConfirmedAddress"] = "Điểm xuất mẫu gần đường Nguyễn Xiển, Phường Long Bình, Thành phố Hồ Chí Minh";
+    for (var i = 0; i <= DemoFarmsSeeder.Farms.Count; i++)
+    {
+        profiles[$"{i}:PublishRegisteredLocation"] = "true";
+        if (i > 0) profiles[$"{i}:ConfirmedAddress"] = DemoFarmsSeeder.Farms[i - 1].Address;
+    }
+}
+
 // 1. Hạ tầng: CSDL, lưu file, các dịch vụ bên ngoài (thanh toán, ký số, eKYC, nhận diện cua)
 builder.Services.AddInfrastructure(builder.Configuration);
 builder.Services.AddAppSecurity(builder.Configuration, builder.Environment);

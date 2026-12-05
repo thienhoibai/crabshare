@@ -1,7 +1,7 @@
 /* /operator/partners — Nhà cung cấp cua và bên cam kết thu mua (BR-016).
    GET /api/parties/directory?roleType=&search= chỉ trả đối tác đã xác minh; POST /api/parties/external ghi nhận đối tác mới, chờ Admin xác minh. */
 import { useState } from 'react'
-import { Plus } from 'lucide-react'
+import { Plus } from '../../shared/ui/icons'
 import type { ExternalPartyRequest, PartyResponse, PartySummaryResponse } from '../../shared/api/api.gen'
 import {
   Field, Input, OpBtn, OpConfirm, OpEmpty, OpHeading, OpMore, OpPanel, OpTable, OpTabs, QueryView, RadioCards, Select, StatusBadge, label, options, useGet,

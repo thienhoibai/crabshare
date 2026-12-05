@@ -1,7 +1,7 @@
 /* /operator/batches — Lô của hộ nuôi (GET /api/operators/me/batches?status=&batchMode=&page=&pageSize=).
    Mỗi dòng mở trang làm việc của Lô. Người nuôi tạo Lô P; Lô T và Lô A do Admin tạo rồi giao cho trại vận hành. */
 import { useState } from 'react'
-import { LayoutGrid, Plus } from 'lucide-react'
+import { LayoutGrid, Plus } from '../../shared/ui/icons'
 import type { OperatorResponse, PagedResultOfBatchResponse } from '../../shared/api/api.gen'
 import {
   OpBadge, OpEmpty, OpHeading, OpPanel, OpRow, QueryView, Select, StatusBadge, crabImg, formatDate, label, tone, useGet,

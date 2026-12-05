@@ -1,4 +1,4 @@
-import { AlertTriangle, NotebookPen } from 'lucide-react'
+import { AlertTriangle, NotebookPen } from '../../../shared/ui/icons'
 import type { BatchResponse, DeviceResponse, HoldingResponse, PagedResultOfProductionLogResponse } from '../../../shared/api/api.gen'
 import { crabImg, formatDate, label, OpBadge, StatusBadge, useGet } from '../../../shared/ui/console'
 import { dayMonth, num } from '../opA'

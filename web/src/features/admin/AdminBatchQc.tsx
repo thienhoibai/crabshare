@@ -3,7 +3,7 @@
    Thăm trại giữa vụ (BR-233): POST /api/admin/batches/{code}/site-visits phân ngẫu nhiên; GET /api/batches/{code}/site-visits liệt kê biên bản.
    Nút phân công chỉ hiện khi làm được: có quyết định chờ duyệt; Lô P đang lưu nuôi hoặc đang thu hoạch. */
 import { useState } from 'react'
-import { MapPin, Shuffle } from 'lucide-react'
+import { MapPin, Shuffle } from '../../shared/ui/icons'
 import type { BatchGradingSummary, BatchResponse, QcInspectorResponse, QcTaskResponse, SiteVisitReportResponse } from '../../shared/api/api.gen'
 import {
   OpBtn, OpConfirm, OpFacts, OpKv, OpMore, OpPanel, OpTable, QueryView, formatDateTime, label, useGet, useSend,

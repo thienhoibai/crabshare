@@ -1,6 +1,6 @@
 /* Hộp thoại hiện khoá thiết bị đúng một lần sau khi đăng ký hoặc đổi khoá (BR-116, BR-230). Máy chủ chỉ lưu mã băm của khoá. */
 import { useState } from 'react'
-import { Check, Copy } from 'lucide-react'
+import { Check, Copy } from '../../../shared/ui/icons'
 import { Checkbox, Field, Input, OpBtn, OpModal, OpNote, toast } from '../../../shared/ui/console'
 
 export default function DeviceKeyDialog({ deviceCode, deviceKey, rotated, onClose }: {

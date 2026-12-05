@@ -2,7 +2,7 @@
    Dùng làm layout route: { element: <ConsoleLayout area="operator" />, children: [...] }. Trang con chỉ trả về nội dung. */
 import { useEffect, useState, type ReactNode } from 'react'
 import { Outlet, useLocation } from 'react-router'
-import { ArrowLeftRight, Bell, LogOut, Menu, X } from 'lucide-react'
+import { ArrowLeftRight, Bell, LogOut, Menu, X } from '../icons'
 import { useGet } from '../../api/hooks'
 import { useAuthStore } from '../../auth/authStore'
 import { Logo, Shell } from '../kit/kit'
@@ -14,7 +14,14 @@ import '../../../features/investor/investorPages.css'
 
 const initials = (name: string) =>
   name.split(/\s+/).filter(Boolean).slice(-2).map((w) => w[0]).join('').toUpperCase() || 'CS'
-const CUSTOMER_PROFILE = '/khach/ho-so'
+
+const PROFILE_PATHS: Record<Area, string> = {
+  customer: '/khach/ho-so',
+  investor: '/nha-dau-tu/ho-so',
+  operator: '/operator/profile',
+  qc: '/qc/ho-so',
+  admin: '/admin/profile',
+}
 
 /** Mục menu khớp với đường dẫn hiện tại: tiền tố dài nhất (từ matches hoặc href) là đầu của đường dẫn. */
 function activeHref(items: NavItem[], path: string): string | null {
@@ -50,7 +57,7 @@ function NavLinks({ area, active, roles, badges, onPick }: {
             <p className="o2-nav__label">{group.label}</p>
             {items.map(({ href, icon: Icon, label }) => (
               <a key={href} href={href} className={active === href ? 'is-on' : ''} aria-current={active === href ? 'page' : undefined} onClick={onPick}>
-                <Icon size={18} />
+                <Icon size={18} weight={active === href ? 'fill' : 'regular'} />
                 <span className="o2-nav__text" title={label}>{label}</span>
                 {badges?.[href] ? <span className="o2-count">{badges[href] > 99 ? '99+' : badges[href]}</span> : null}
               </a>
@@ -117,10 +124,13 @@ export default function ConsoleLayout({ area, children }: { area: Area; children
   const roles = user?.roles ?? []
   const name = user?.fullName ?? config.title
   const allItems = config.groups.flatMap((g) => g.items).filter((i) => !i.roles || i.roles.some((r) => roles.includes(r)))
+  const profileHref = PROFILE_PATHS[area]
   const navPath = customer && location.pathname.startsWith('/khach/dat-truoc/') ? '/khach/lo'
     : area === 'investor' && location.pathname.startsWith('/nha-dau-tu/gop-von/') ? '/nha-dau-tu/lo' : location.pathname
-  const customerAccount = customer && (navPath === CUSTOMER_PROFILE || navPath === config.bell)
-  const active = customerAccount ? null : activeHref(allItems, navPath)
+  const onStandaloneAccount =
+    (customer && (navPath === profileHref || navPath === config.bell))
+    || ((area === 'qc' || area === 'admin') && navPath === profileHref)
+  const active = onStandaloneAccount ? null : activeHref(allItems, navPath)
   const tabs = allItems.filter((i) => i.tab).slice(0, 4)
   const others = areasFor(roles).filter((a) => a !== area)
   const signOut = () => { logout(); window.location.href = '/' }
@@ -129,12 +139,12 @@ export default function ConsoleLayout({ area, children }: { area: Area; children
 
   const bell = (area === 'customer' || area === 'investor') && config.bell ? (
     <a href={config.bell} className="rd-iconbtn o2-bell" aria-label="Cảnh báo và thông báo"
-      aria-current={location.pathname === config.bell ? 'page' : undefined}><Bell size={18} aria-hidden="true" /></a>
+      aria-current={location.pathname === config.bell ? 'page' : undefined}><Bell size={18} weight={location.pathname === config.bell ? 'fill' : 'regular'} aria-hidden="true" /></a>
   ) : null
-  const avatar = customer ? (
-    <a className="rd-avatar o2-account-link" href={CUSTOMER_PROFILE} aria-label="Hồ sơ người dùng" title="Hồ sơ người dùng"
-      aria-current={location.pathname === CUSTOMER_PROFILE ? 'page' : undefined}>{initials(name)}</a>
-  ) : <span className="rd-avatar" title={name}>{initials(name)}</span>
+  const avatar = (
+    <a className="rd-avatar o2-account-link" href={profileHref} aria-label="Hồ sơ người dùng" title="Hồ sơ người dùng"
+      aria-current={location.pathname === profileHref ? 'page' : undefined}>{initials(name)}</a>
+  )
   const card = area === 'operator' ? <OperatorCard /> : (
     <div className="o2-farm">
       <small>Cổng</small>
@@ -143,10 +153,15 @@ export default function ConsoleLayout({ area, children }: { area: Area; children
     </div>
   )
   const identity = (
-    <div className="o2-me">
+    <a
+      href={profileHref}
+      className={`o2-me o2-me--link ${location.pathname === profileHref ? 'is-on' : ''}`}
+      aria-current={location.pathname === profileHref ? 'page' : undefined}
+      title="Mở hồ sơ và bảo mật tài khoản"
+    >
       {area !== 'operator' && <span className="rd-avatar">{initials(name)}</span>}
       <span><b className="truncate">{name}</b><small>{config.title}</small></span>
-    </div>
+    </a>
   )
   const switcher = others.length > 0 && (
     <div className="op-todo">
@@ -175,7 +190,7 @@ export default function ConsoleLayout({ area, children }: { area: Area; children
 
         <header className="o2-mhead">
           <Logo href={config.home} />
-          <div className="o2-top__right">{bell}{customer && avatar}</div>
+          <div className="o2-top__right">{bell}{avatar}</div>
         </header>
 
         <main className="o2-main">
@@ -191,9 +206,9 @@ export default function ConsoleLayout({ area, children }: { area: Area; children
 
         <nav className="o2-tabbar" aria-label="Điều hướng nhanh">
           {tabs.map(({ href, icon: Icon, label, short }) => (
-            <a key={href} href={href} className={`o2-tab ${active === href ? 'is-on' : ''}`} aria-current={active === href ? 'page' : undefined}><Icon size={20} />{short ?? label}</a>
+            <a key={href} href={href} className={`o2-tab ${active === href ? 'is-on' : ''}`} aria-current={active === href ? 'page' : undefined}><Icon size={20} weight={active === href ? 'fill' : 'regular'} />{short ?? label}</a>
           ))}
-          <button type="button" className={`o2-tab ${menuOpen ? 'is-on' : ''}`} onClick={() => setMenuOpen(true)}><Menu size={20} />Menu</button>
+          <button type="button" className={`o2-tab ${menuOpen ? 'is-on' : ''}`} onClick={() => setMenuOpen(true)}><Menu size={20} weight={menuOpen ? 'bold' : 'regular'} />Menu</button>
         </nav>
 
         {menuOpen && (

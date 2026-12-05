@@ -3,6 +3,15 @@ import { useQueries } from '@tanstack/react-query'
 import type { OperatorResponse, PagedResultOfBatchResponse } from '../../../shared/api/api.gen'
 import { http, useGet } from '../../../shared/ui/console'
 
+export function dispatchDelay(tranche: { promisedAt?: string | null; dueDate: string }, now: number) {
+  const ms = now - Date.parse(tranche.promisedAt ?? tranche.dueDate + 'T10:00:00+07:00')
+  if (!(ms > 0)) return null
+  const minutes = Math.floor(ms / 60000)
+  const hours = Math.floor(minutes / 60)
+  const duration = [hours && hours + ' giờ', minutes % 60 && minutes % 60 + ' phút'].filter(Boolean).join(' ')
+  return 'Đã quá hẹn ' + (duration || 'dưới 1 phút')
+}
+
 export const enc = encodeURIComponent
 
 /** Đường dẫn tới một mục của trang làm việc Lô. */

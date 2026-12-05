@@ -3,7 +3,7 @@
    tiếp theo là 4 chỉ số tổng quan gọn gàng; biểu đồ và bảng CSV theo kỳ gấp lại ở dưới. */
 import { useState } from 'react'
 import { useNavigate } from 'react-router'
-import { AlertTriangle, ArrowRight, BellRing, Download, HandCoins, LayoutGrid, Plus, Sprout } from 'lucide-react'
+import { AlertTriangle, ArrowRight, BellRing, Download, HandCoins, LayoutGrid, Plus, Sprout } from '../../shared/ui/icons'
 import { Bar, BarChart, CartesianGrid, ResponsiveContainer, Tooltip, XAxis, YAxis } from 'recharts'
 import type {
   AdminDashboardResponse,

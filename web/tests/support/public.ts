@@ -94,6 +94,7 @@ const notFound = (what: string) => reply(404, { status: 404, detail: `Không tì
 
 /** Giả lập mặc định cho mọi trang trong PUBLIC_PAGES. */
 export function mockPublic(api: Api) {
+  api.get('/api/public/farms', [])
   api.get('/api/batches', (call) => explorePage(exploreBatches.filter((b) => !call.query.crabType || b.crabType === call.query.crabType)))
   api.get(/^\/api\/batches\/[^/]+$/, (call) => exploreBatches.find((b) => call.path.endsWith(`/${b.batchCode}`)) ?? notFound('Lô'))
   api.get(/^\/api\/batches\/[^/]+\/progress$/, (call) => (call.path.includes(batchT.batchCode) ? progressT : progressP))

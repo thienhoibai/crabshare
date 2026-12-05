@@ -2,7 +2,7 @@
    Góp ý trong hạn qua POST /api/settlements/{id}/feedback { content } (10 đến 1.000 ký tự, kèm căn cứ); gửi xong bảng chuyển sang chờ trả lời. */
 import { useState } from 'react'
 import { useParams } from 'react-router'
-import { ArrowLeft, MessageSquarePlus } from 'lucide-react'
+import { ArrowLeft, MessageSquarePlus } from '../../shared/ui/icons'
 import type { SettlementFeedbackRequest, SettlementResponse } from '../../shared/api/api.gen'
 import { SettlementFeedbackList } from '../../shared/settlement/SettlementFeedbackList'
 import { SettlementStatement } from '../../shared/settlement/SettlementStatement'

@@ -2,7 +2,7 @@
    Xem tệp PDF hiện hành: GET /api/contracts/{id}/file. Đường dự phòng UC15: tải bản đã ký ngoài hệ thống,
    POST /api/contracts/{id}/offline-upload (multipart: file, confirmedBothSigned=true). */
 import { useState } from 'react'
-import { FileText, Upload } from 'lucide-react'
+import { FileText, Upload } from '../../shared/ui/icons'
 import type { ContractResponse, ContractSummary } from '../../shared/api/api.gen'
 import {
   Checkbox, Field, Money, OpBtn, OpConfirm, OpPanel, OpTable, QueryView, StatusBadge, formatDate, openFile, useGet, useSend,

@@ -43,6 +43,8 @@ def font(size, bold=False):
 def metric(value, suffix, fraction_digits):
     if isinstance(value, bool) or not isinstance(value, (int, float)) or not isfinite(value):
         return "—"
+    if suffix == "g" and -1.25 < value <= 0:
+        return "0 g"
     return f"{value:.{fraction_digits}f}".replace(".", ",") + f" {suffix}"
 
 

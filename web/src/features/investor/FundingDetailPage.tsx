@@ -1,7 +1,7 @@
 /* /nha-dau-tu/lo/:code — Một Lô đang gọi vốn: số liệu gọi vốn, điều kiện của tôi, khoản tôi đang giữ chỗ (GET /api/funding/batches/{code})
    và thông tin công khai của Lô kèm chi phí chuẩn theo nhóm (GET /api/batches/{code}). Việc chính của trang: nút góp vốn. */
 import { useParams } from 'react-router'
-import { ArrowLeft, HandCoins } from 'lucide-react'
+import { ArrowLeft, HandCoins } from '../../shared/ui/icons'
 import type { ExploreBatchResponse, FundingBatchResponse } from '../../shared/api/api.gen'
 import {
   OpAside, OpBack, OpDl, OpFacts, OpFlow, OpHeading, OpKv, OpMeter, OpMore, OpNote, OpPanel, QueryView, StatusBadge, formatDate, formatDateTime,

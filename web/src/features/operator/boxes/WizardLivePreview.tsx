@@ -1,5 +1,5 @@
 import { Suspense, lazy, useMemo, useState } from 'react'
-import { Box, ChevronDown, ChevronUp, Grid3x3, ZoomIn, ZoomOut } from 'lucide-react'
+import { Box, ChevronDown, ChevronUp, Grid3x3, ZoomIn, ZoomOut } from '../../../shared/ui/icons'
 import { OpBtn, OpNote } from '../../../shared/ui/console'
 import type { HorizontalDir, NumberOrder, VerticalDir } from './boxTypes'
 import { type PlannedWizardCell, toPreviewLayoutItems } from './numberingEngine'

@@ -1,6 +1,6 @@
 /* Thông báo nổi ở góc màn hình. Gọi toast('Đã lưu.') ở bất kỳ đâu; <ToastHost /> đặt một lần trong khung gốc. */
 import { useSyncExternalStore } from 'react'
-import { AlertTriangle, CheckCircle2, Info } from 'lucide-react'
+import { AlertTriangle, CheckCircle2, Info } from '../icons'
 
 export type ToastTone = 'ok' | 'danger' | 'info'
 type Item = { id: number; text: string; tone: ToastTone }
@@ -33,7 +33,7 @@ export function ToastHost() {
         const Icon = t.tone === 'danger' ? AlertTriangle : t.tone === 'info' ? Info : CheckCircle2
         return (
           <div key={t.id} className={`op-toast ${t.tone === 'ok' ? '' : `is-${t.tone}`}`} role={t.tone === 'danger' ? 'alert' : 'status'}>
-            <Icon size={18} />
+            <Icon size={18} weight="fill" />
             <span>{t.text}</span>
           </div>
         )

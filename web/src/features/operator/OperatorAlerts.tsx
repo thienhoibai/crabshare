@@ -1,7 +1,7 @@
 /* /operator/alerts — Cảnh báo của trại (GET /api/operators/me/alerts) và ghi cách xử lý trước hạn phản hồi
    (POST /api/alerts/{id}/acknowledge). Phản hồi trễ hạn thì cảnh báo vẫn chuyển cho Admin theo dõi. */
 import { useState } from 'react'
-import { AlertTriangle, BellRing } from 'lucide-react'
+import { AlertTriangle, BellRing } from '../../shared/ui/icons'
 import type { AcknowledgeAlertRequest, AlertResponse } from '../../shared/api/api.gen'
 import CareLogDialog from './CareLogDialog'
 import {

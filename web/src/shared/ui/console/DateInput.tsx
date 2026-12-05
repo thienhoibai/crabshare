@@ -1,6 +1,6 @@
 /* Ô chọn ngày định dạng dd/mm/yyyy kèm lịch tiếng Việt. Giá trị trao đổi vẫn là ISO YYYY-MM-DD. */
 import { useEffect, useRef, useState } from 'react'
-import { Calendar, ChevronLeft, ChevronRight } from 'lucide-react'
+import { Calendar, ChevronLeft, ChevronRight } from '../icons'
 
 const WEEKDAYS = ['T2', 'T3', 'T4', 'T5', 'T6', 'T7', 'CN']
 const MONTHS = [

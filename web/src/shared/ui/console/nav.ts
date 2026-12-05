@@ -4,7 +4,7 @@ import {
   BellRing, Boxes, Camera, ClipboardCheck, ClipboardList, FileSignature, HandCoins, Handshake, Home,
   LayoutGrid, MapPin, Package, Receipt, Ruler, Scale, ScanEye, ScrollText, Settings, ShoppingBag, Sprout, Truck,
   UserRound, Vote, type LucideIcon,
-} from 'lucide-react'
+} from '../icons'
 import type { Role } from '../../auth/authStore'
 
 export type Area = 'operator' | 'qc' | 'admin' | 'investor' | 'customer'
@@ -62,7 +62,7 @@ export const AREAS: Record<Area, AreaConfig> = {
         label: 'Cơ sở & Thiết lập',
         items: [
           { href: '/operator/boxes', icon: Boxes, label: 'Hộp nuôi' },
-          { href: '/operator/register', icon: Settings, label: 'Hồ sơ & cài đặt', matches: ['/operator/register', '/operator/payout-account', '/operator/partners'] },
+          { href: '/operator/register', icon: Settings, label: 'Hồ sơ & cài đặt', matches: ['/operator/register', '/operator/profile', '/operator/payout-account', '/operator/partners'] },
         ],
       },
     ],

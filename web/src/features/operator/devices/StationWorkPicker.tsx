@@ -1,5 +1,5 @@
 import { useState } from 'react'
-import { Scale } from 'lucide-react'
+import { Scale } from '../../../shared/ui/icons'
 import type { BatchResponse, DeviceResponse } from '../../../shared/api/api.gen'
 import { label, OpBtn, OpPanel, QueryView, useGet, useSend } from '../../../shared/ui/console'
 import type { RuntimeResponse } from './StationRuntime'

@@ -1,8 +1,29 @@
 /* Nền chung của web. Giao diện từng trang nằm ở bộ kit .rd (shared/ui/kit) và khu điều hành op-* (shared/ui/console). */
+@import "@fontsource/be-vietnam-pro/400.css";
+@import "@fontsource/be-vietnam-pro/500.css";
+@import "@fontsource/be-vietnam-pro/600.css";
+@import "@fontsource/be-vietnam-pro/700.css";
+@import "@fontsource/be-vietnam-pro/800.css";
+@import "@fontsource/be-vietnam-pro/400-italic.css";
+@import "@fontsource/be-vietnam-pro/600-italic.css";
+@import "@fontsource-variable/fraunces/wght-italic.css";
 @import "tailwindcss";
 
+@font-face {
+  font-family: 'Be Vietnam Pro Fallback';
+  src: local('Segoe UI'), local('Arial'), local('Helvetica Neue');
+  size-adjust: 103%;
+  ascent-override: 96%;
+  descent-override: 31%;
+  line-gap-override: 0%;
+}
+
 :root {
-  font-family: 'Bricolage Grotesque', 'Inter Tight', system-ui, -apple-system, 'Segoe UI', sans-serif;
+  --font-sans: 'Be Vietnam Pro', 'Be Vietnam Pro Fallback', system-ui, -apple-system, 'Segoe UI', sans-serif;
+  --font-serif: 'Fraunces Variable', 'Fraunces', Georgia, serif;
+  --sans: var(--font-sans);
+  --serif: var(--font-serif);
+  font-family: var(--font-sans);
   color: #15130f;
   background: #f4f1ea;
   font-synthesis: none;

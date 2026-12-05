@@ -1,5 +1,5 @@
 import { useEffect, useMemo, useState } from 'react'
-import { Check, ChevronDown, ChevronRight, RefreshCw, Sparkles } from 'lucide-react'
+import { Check, ChevronDown, ChevronRight, RefreshCw, Sparkles } from '../../../shared/ui/icons'
 import {
   Field, Input, NumberInput, OpBtn, OpModal, OpNote, Select, errorMessage, useSend,
 } from '../../../shared/ui/console'
