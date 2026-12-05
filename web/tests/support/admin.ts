@@ -400,6 +400,8 @@ export function mockAdmin(api: Api): void {
   api.get('/api/admin/users', userListReply(adminUsers))
   api.get(`/api/admin/users/${investorUser.userId}`, userDetail)
   api.get('/api/admin/kyc-checks', kycListReply(kycChecks))
+  api.get('/api/admin/parties', page1([], 20))
+  api.get('/api/admin/operators', page1([], 20))
 }
 
 /** Mọi trang mà các spec của cổng Quản trị mở. Mỗi trang dựng đủ chỉ với signIn(role) và mockAdmin(api). */

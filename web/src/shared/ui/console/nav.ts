@@ -99,6 +99,7 @@ export const AREAS: Record<Area, AreaConfig> = {
         label: 'Điều hành & Xử lý',
         items: [
           { href: '/admin', icon: Home, label: 'Bảng điều khiển', short: 'Tổng quan', tab: true, roles: ['PlatformAdmin'] },
+          { href: '/admin/operators', icon: Sprout, label: 'Duyệt hộ nuôi', short: 'Hộ nuôi', roles: ['PlatformAdmin'] },
           { href: '/admin/batches', icon: LayoutGrid, label: 'Duyệt và tạo Lô', short: 'Lô', tab: true, roles: ['PlatformAdmin'], matches: ['/admin/batches', '/admin/funding'] },
           { href: '/admin/alerts', icon: BellRing, label: 'Cảnh báo & Khiếu nại', short: 'Xử lý', tab: true, roles: ['PlatformAdmin'], matches: ['/admin/alerts', '/admin/claims'] },
           { href: '/admin/evidence', icon: ScanEye, label: 'Thẩm định bằng chứng', roles: ['EvidenceReviewer'] },
@@ -107,7 +108,7 @@ export const AREAS: Record<Area, AreaConfig> = {
       {
         label: 'Đối tác & Chất lượng',
         items: [
-          { href: '/admin/parties', icon: Handshake, label: 'Đối tác & Tài khoản', roles: ['PlatformAdmin'], matches: ['/admin/parties', '/admin/operators', '/admin/users', '/admin/qc'] },
+          { href: '/admin/parties', icon: Handshake, label: 'Đối tác & Tài khoản', roles: ['PlatformAdmin'], matches: ['/admin/parties', '/admin/users', '/admin/qc'] },
           { href: '/admin/grading', icon: Ruler, label: 'Chất lượng & Thiết bị', roles: ['PlatformAdmin'], matches: ['/admin/grading', '/admin/devices'] },
         ],
       },
