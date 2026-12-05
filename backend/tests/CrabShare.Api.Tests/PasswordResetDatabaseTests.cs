@@ -1,0 +1,114 @@
+using System.Net;
+using System.Net.Http.Headers;
+using System.Net.Http.Json;
+using System.Text.Json;
+using System.Text.RegularExpressions;
+using CrabShare.Api.Features.Auth;
+using CrabShare.Api.Infrastructure.Email;
+using Microsoft.AspNetCore.Authentication.JwtBearer;
+using Microsoft.AspNetCore.Mvc.Testing;
+using Microsoft.AspNetCore.TestHost;
+using Microsoft.Extensions.DependencyInjection;
+using Microsoft.Extensions.DependencyInjection.Extensions;
+
+namespace CrabShare.Api.Tests;
+
+[Trait("Category", "Database"), Collection("KycDatabase")]
+public sealed class PasswordResetDatabaseTests(KycDatabaseFixture fixture) : IClassFixture<KycDatabaseFixture>
+{
+    private sealed class CapturingEmailSender : IEmailSender
+    {
+        public List<EmailMessage> Sent { get; } = [];
+        public Task SendAsync(EmailMessage message, CancellationToken ct)
+        {
+            Sent.Add(message);
+            return Task.CompletedTask;
+        }
+    }
+
+    private WebApplicationFactory<Program> App(IEmailSender sender) =>
+        fixture.Factory.WithWebHostBuilder(b => b.ConfigureTestServices(s =>
+        {
+            s.Replace(ServiceDescriptor.Singleton(sender));
+            s.AddAuthentication(o =>
+            {
+                o.DefaultAuthenticateScheme = JwtBearerDefaults.AuthenticationScheme;
+                o.DefaultChallengeScheme = JwtBearerDefaults.AuthenticationScheme;
+                o.DefaultForbidScheme = JwtBearerDefaults.AuthenticationScheme;
+            });
+        }));
+
+    [Fact]
+    public async Task Quen_mat_khau_gui_mail_dat_lai_mot_lan_va_thu_hoi_jwt_cu()
+    {
+        var sender = new CapturingEmailSender();
+        using var app = App(sender);
+        using var client = app.CreateClient();
+
+        var email = $"reset-{Guid.NewGuid():N}@gmail.com";
+        var reg = await client.PostAsJsonAsync("/api/auth/register", new
+        {
+            email,
+            password = "old-password-123",
+            fullName = "Nguyễn Văn An",
+            phone = $"09{Random.Shared.NextInt64(10000000, 99999999)}",
+            role = "Customer",
+        });
+        reg.EnsureSuccessStatusCode();
+        var oldSession = (await reg.Content.ReadFromJsonAsync<AuthResponse>())!;
+
+        // JWT cũ hoạt động bình thường trước khi đổi mật khẩu
+        client.DefaultRequestHeaders.Authorization = new AuthenticationHeaderValue("Bearer", oldSession.AccessToken);
+        Assert.Equal(HttpStatusCode.OK, (await client.GetAsync("/api/auth/me")).StatusCode);
+        client.DefaultRequestHeaders.Authorization = null;
+
+        // Email không tồn tại vẫn trả 200 giống hệt (chống dò tài khoản) và không gửi mail
+        var unknown = await client.PostAsJsonAsync("/api/auth/forgot-password", new { email = $"none-{Guid.NewGuid():N}@gmail.com" });
+        Assert.Equal(HttpStatusCode.OK, unknown.StatusCode);
+        Assert.Empty(sender.Sent);
+
+        // Origin giả mạo bị bỏ qua (chống Host/Origin poisoning), rơi về WebBaseUrl mặc định
+        using var poisonedReq = new HttpRequestMessage(HttpMethod.Post, "/api/auth/forgot-password")
+        {
+            Content = JsonContent.Create(new { email }),
+        };
+        poisonedReq.Headers.Add("Origin", "https://evil.example");
+        var forgot = await client.SendAsync(poisonedReq);
+        Assert.Equal(HttpStatusCode.OK, forgot.StatusCode);
+        var mail = Assert.Single(sender.Sent);
+        Assert.Equal(email, mail.To);
+        Assert.DoesNotContain("evil.example", mail.TextBody);
+        var match = Regex.Match(mail.TextBody, @"/dat-lai-mat-khau\?token=([A-Za-z0-9_-]+)");
+        Assert.True(match.Success, "Email phải chứa liên kết đặt lại mật khẩu có tham số token.");
+        var token = match.Groups[1].Value;
+
+        // Kiểm tra token trước khi nhập mật khẩu mới
+        var verify = await client.GetAsync($"/api/auth/reset-password/verify?token={Uri.EscapeDataString(token)}");
+        Assert.Equal(HttpStatusCode.OK, verify.StatusCode);
+        var verified = (await verify.Content.ReadFromJsonAsync<VerifyResetTokenResponse>())!;
+        Assert.Contains("***", verified.MaskedEmail);
+        Assert.EndsWith("@gmail.com", verified.MaskedEmail);
+
+        // Đặt lại mật khẩu mới thành công và gửi email cảnh báo bảo mật thứ 2
+        var reset = await client.PostAsJsonAsync("/api/auth/reset-password", new { token, newPassword = "new-password-456" });
+        Assert.Equal(HttpStatusCode.NoContent, reset.StatusCode);
+        Assert.Equal(2, sender.Sent.Count);
+        Assert.Contains("vừa được thay đổi", sender.Sent[1].Subject);
+
+        // JWT cấp trước khi đổi mật khẩu lập tức bị thu hồi (401)
+        client.DefaultRequestHeaders.Authorization = new AuthenticationHeaderValue("Bearer", oldSession.AccessToken);
+        Assert.Equal(HttpStatusCode.Unauthorized, (await client.GetAsync("/api/auth/me")).StatusCode);
+        client.DefaultRequestHeaders.Authorization = null;
+
+        // Tái sử dụng cùng token đặt lại mật khẩu bị từ chối (dùng 1 lần)
+        var reuse = await client.PostAsJsonAsync("/api/auth/reset-password", new { token, newPassword = "another-password-789" });
+        Assert.Equal(HttpStatusCode.BadRequest, reuse.StatusCode);
+        Assert.Equal("auth.invalid_reset_token", (await reuse.Content.ReadFromJsonAsync<JsonElement>()).GetProperty("code").GetString());
+
+        // Mật khẩu cũ không đăng nhập được nữa, mật khẩu mới đăng nhập thành công
+        Assert.Equal(HttpStatusCode.Unauthorized,
+            (await client.PostAsJsonAsync("/api/auth/login", new { email, password = "old-password-123" })).StatusCode);
+        Assert.Equal(HttpStatusCode.OK,
+            (await client.PostAsJsonAsync("/api/auth/login", new { email, password = "new-password-456" })).StatusCode);
+    }
+}

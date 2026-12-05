@@ -1,4 +1,4 @@
-import { useMutation } from '@tanstack/react-query'
+import { useMutation, useQuery } from '@tanstack/react-query'
 import { http } from '../../shared/api/http'
 import { useAuthStore, type Me } from '../../shared/auth/authStore'
 
@@ -11,6 +11,10 @@ export interface AuthResponse {
 
 export interface LoginInput { email: string; password: string }
 export interface GoogleLoginInput { idToken: string; role?: 'Customer' | 'Investor' }
+export interface ForgotPasswordInput { email: string }
+export interface ForgotPasswordResponse { message: string }
+export interface VerifyResetTokenResponse { maskedEmail: string }
+export interface ResetPasswordInput { token: string; newPassword: string }
 export interface RegisterInput {
   email: string
   password: string
@@ -31,6 +35,9 @@ export const authApi = {
   login: (body: LoginInput) => http.post<AuthResponse>('/api/auth/login', body).then((r) => r.data),
   googleLogin: (body: GoogleLoginInput) => http.post<AuthResponse>('/api/auth/google', body).then((r) => r.data),
   register: (body: RegisterInput) => http.post<AuthResponse>('/api/auth/register', body).then((r) => r.data),
+  forgotPassword: (body: ForgotPasswordInput) => http.post<ForgotPasswordResponse>('/api/auth/forgot-password', body).then((r) => r.data),
+  verifyResetToken: (token: string) => http.get<VerifyResetTokenResponse>('/api/auth/reset-password/verify', { params: { token } }).then((r) => r.data),
+  resetPassword: (body: ResetPasswordInput) => http.post<void>('/api/auth/reset-password', body).then((r) => r.data),
   refresh: () => http.post<AuthResponse>('/api/auth/refresh').then((r) => r.data),
   me: () => http.get<Me>('/api/auth/me').then((r) => r.data),
 }
@@ -42,20 +49,20 @@ export async function refreshSession(): Promise<AuthResponse> {
   return res
 }
 
-/** Đăng nhập xong thì lưu phiên vào authStore. */
+/** Đăng nhập xong thì lưu phiên vào authStore (sessionStorage + đồng bộ đa tab). */
 export function useLogin() {
   const setSession = useAuthStore((s) => s.setSession)
   return useMutation({
-    mutationFn: ({ remember: _remember, ...body }: LoginInput & { remember?: boolean }) => authApi.login(body),
-    onSuccess: (res, input) => setSession(res.accessToken, res.expiresAt, res.user, input.remember ?? true),
+    mutationFn: authApi.login,
+    onSuccess: (res) => setSession(res.accessToken, res.expiresAt, res.user),
   })
 }
 
 export function useGoogleLogin() {
   const setSession = useAuthStore((s) => s.setSession)
   return useMutation({
-    mutationFn: ({ remember: _remember, ...body }: GoogleLoginInput & { remember?: boolean }) => authApi.googleLogin(body),
-    onSuccess: (res, input) => setSession(res.accessToken, res.expiresAt, res.user, input.remember ?? true),
+    mutationFn: authApi.googleLogin,
+    onSuccess: (res) => setSession(res.accessToken, res.expiresAt, res.user),
   })
 }
 
@@ -63,6 +70,24 @@ export function useRegister() {
   const setSession = useAuthStore((s) => s.setSession)
   return useMutation({
     mutationFn: authApi.register,
-    onSuccess: (res) => setSession(res.accessToken, res.expiresAt, res.user, true),
+    onSuccess: (res) => setSession(res.accessToken, res.expiresAt, res.user),
   })
+}
+
+export function useForgotPassword() {
+  return useMutation({ mutationFn: authApi.forgotPassword })
+}
+
+export function useVerifyResetToken(token: string) {
+  return useQuery({
+    queryKey: ['auth', 'verify-reset-token', token],
+    queryFn: () => authApi.verifyResetToken(token),
+    enabled: token.length > 0,
+    retry: false,
+    staleTime: 0,
+  })
+}
+
+export function useResetPassword() {
+  return useMutation({ mutationFn: authApi.resetPassword })
 }

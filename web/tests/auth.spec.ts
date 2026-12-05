@@ -236,8 +236,11 @@ for (const portal of PORTALS) {
 
     const body: LoginRequest = { email: `${portal.role.toLowerCase()}@test.local`, password: 'mat-khau-thu' }
     expect(api.sent('POST', '/api/auth/login').map((c) => c.body)).toEqual([body])
-    // Phiên được lưu để tải lại trang không bị đăng xuất, và các lời gọi sau đó mang token mới.
-    expect(await page.evaluate(() => JSON.parse(localStorage.getItem('crabshare-auth')!).state.token)).toBe(`token-${portal.role}`)
+    // Phiên chỉ lưu trong sessionStorage để tải lại trang không bị đăng xuất và đóng hết tab sẽ tự đăng xuất.
+    expect(await page.evaluate(() => ({
+      remembered: localStorage.getItem('crabshare-auth'),
+      token: JSON.parse(sessionStorage.getItem('crabshare-auth')!).state.token,
+    }))).toEqual({ remembered: null, token: `token-${portal.role}` })
     expect(api.calls.filter((c) => c.method === 'GET').every((c) => c.auth === `Bearer token-${portal.role}`)).toBe(true)
   })
 }
@@ -271,16 +274,16 @@ test('sai mật khẩu thì hiện lỗi của máy chủ và ở lại trang đ
   await page.getByRole('button', { name: 'Đăng nhập', exact: true }).click()
   await expect(page.getByText('Email hoặc mật khẩu không đúng.')).toBeVisible()
   await expect(page).toHaveURL(/\/dang-nhap$/)
-  expect(await page.evaluate(() => JSON.parse(localStorage.getItem('crabshare-auth') ?? '{"state":{}}').state.token ?? null)).toBeNull()
+  expect(await page.evaluate(() => JSON.parse(sessionStorage.getItem('crabshare-auth') ?? '{"state":{}}').state.token ?? null)).toBeNull()
 })
 
-test('bỏ ghi nhớ thì phiên chỉ lưu trong tab và vẫn dùng được sau khi tải lại', async ({ page, api }) => {
+test('phiên chỉ lưu trong sessionStorage (không có ghi nhớ lâu dài) và vẫn dùng được sau khi tải lại', async ({ page, api }) => {
   noData(api)
   api.post('/api/auth/login', session('Customer'))
   await page.goto('/dang-nhap')
+  await expect(page.getByRole('checkbox', { name: 'Ghi nhớ đăng nhập' })).toHaveCount(0)
   await page.getByLabel('Email', { exact: true }).fill('khach@test.local')
   await page.getByLabel('Mật khẩu', { exact: true }).fill('mat-khau-thu')
-  await page.getByRole('checkbox', { name: 'Ghi nhớ đăng nhập' }).uncheck()
   await page.getByRole('button', { name: 'Đăng nhập', exact: true }).click()
   await expect(page).toHaveURL(/\/khach$/)
   expect(await page.evaluate(() => ({
@@ -289,6 +292,51 @@ test('bỏ ghi nhớ thì phiên chỉ lưu trong tab và vẫn dùng được s
   }))).toEqual({ remembered: false, inTab: true })
   await page.reload()
   await expect(page.getByRole('navigation', { name: 'Menu Khách hàng' })).toBeVisible()
+})
+
+test('luồng quên mật khẩu và đặt lại mật khẩu qua liên kết email', { tag: '@smoke' }, async ({ page, api }) => {
+  api.post('/api/auth/forgot-password', {
+    message: 'Nếu email này đã đăng ký trên CrabShare, chúng tôi đã gửi liên kết đặt lại mật khẩu.',
+  })
+  api.get('/api/auth/reset-password/verify', ({ query }) =>
+    query.token === 'valid-reset-token'
+      ? { maskedEmail: 'kha***@gmail.com' }
+      : reply(400, { status: 400, code: 'auth.invalid_reset_token', detail: 'Liên kết đặt lại mật khẩu không hợp lệ hoặc đã hết hạn.' }))
+  api.post('/api/auth/reset-password', () => reply(204, ''))
+
+  await page.goto('/dang-nhap')
+  await page.getByLabel('Email', { exact: true }).fill('khachhang@gmail.com')
+  await page.getByRole('link', { name: 'Quên mật khẩu?' }).click()
+  await expect(page).toHaveURL(/\/quen-mat-khau\?email=khachhang%40gmail\.com$/)
+  await expect(page.getByLabel('Email', { exact: true })).toHaveValue('khachhang@gmail.com')
+
+  await page.getByRole('button', { name: 'Gửi liên kết khôi phục' }).click()
+  await expect(page.getByText('Nếu email này đã đăng ký trên CrabShare, chúng tôi đã gửi liên kết đặt lại mật khẩu.')).toBeVisible()
+  expect(api.sent('POST', '/api/auth/forgot-password').map((c) => c.body)).toEqual([{ email: 'khachhang@gmail.com' }])
+
+  // Liên kết sai/hết hạn báo lỗi ngay, không bắt nhập mật khẩu mới
+  await page.goto('/dat-lai-mat-khau?token=expired-token')
+  await expect(page.getByText('Liên kết đặt lại mật khẩu không hợp lệ hoặc đã hết hạn.')).toBeVisible()
+  await expect(page.getByRole('link', { name: 'Gửi lại liên kết khôi phục' })).toBeVisible()
+
+  // Liên kết hợp lệ xoá ngay ?token= khỏi URL (tránh lộ Referer/lịch sử), tải lại F5 vẫn giữ được và hoàn tất đặt lại
+  await page.goto('/dat-lai-mat-khau?token=valid-reset-token')
+  await expect(page.getByText('kha***@gmail.com')).toBeVisible()
+  expect(page.url()).not.toContain('valid-reset-token')
+  await page.reload()
+  await expect(page.getByText('kha***@gmail.com')).toBeVisible()
+  await page.getByLabel('Mật khẩu mới', { exact: true }).fill('mat-khau-moi-123')
+  await page.getByLabel('Xác nhận mật khẩu mới', { exact: true }).fill('khong-khop')
+  await page.getByRole('button', { name: 'Cập nhật mật khẩu' }).click()
+  await expect(page.getByText('Mật khẩu xác nhận không khớp.')).toBeVisible()
+
+  await page.getByLabel('Xác nhận mật khẩu mới', { exact: true }).fill('mat-khau-moi-123')
+  await page.getByRole('button', { name: 'Cập nhật mật khẩu' }).click()
+  await expect(page).toHaveURL(/\/dang-nhap\?reset=1$/)
+  await expect(page.getByText('Đã đặt lại mật khẩu thành công. Vui lòng đăng nhập bằng mật khẩu mới.')).toBeVisible()
+  expect(api.sent('POST', '/api/auth/reset-password').map((c) => c.body)).toEqual([
+    { token: 'valid-reset-token', newPassword: 'mat-khau-moi-123' },
+  ])
 })
 
 test('khách chưa hoàn tất quay lại hồ sơ khi đăng nhập và chỉ vào cổng sau khi lưu', { tag: '@smoke' }, async ({ page, api }) => {

@@ -56,11 +56,11 @@ export const userOf = (role: Role, extra: Partial<MeResponse> = {}): MeResponse 
 
 export const TOKEN = 'test-token'
 
-/** Đăng nhập sẵn trước khi trang tải: ghi phiên vào localStorage đúng dạng của authStore. */
+/** Đăng nhập sẵn trước khi trang tải: ghi phiên vào sessionStorage đúng dạng của authStore. */
 export async function signIn(page: Page, who: Role | MeResponse): Promise<MeResponse> {
   const user = typeof who === 'string' ? userOf(who) : who
   await page.addInitScript(({ user, token }) => {
-    localStorage.setItem('crabshare-auth', JSON.stringify({ state: { token, user, expiresAt: '2099-01-01T00:00:00Z' }, version: 0 }))
+    sessionStorage.setItem('crabshare-auth', JSON.stringify({ state: { token, user, expiresAt: '2099-01-01T00:00:00Z' }, version: 0 }))
   }, { user, token: TOKEN })
   return user
 }

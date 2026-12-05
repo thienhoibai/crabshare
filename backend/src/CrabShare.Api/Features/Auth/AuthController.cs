@@ -1,3 +1,4 @@
+using System.ComponentModel.DataAnnotations;
 using CrabShare.Api.Common.Auth;
 using Microsoft.AspNetCore.Authorization;
 using Microsoft.AspNetCore.Mvc;
@@ -30,6 +31,27 @@ public sealed class AuthController(AuthService auth, ICurrentUser me) : Controll
     [EndpointSummary("UC01 — Đăng nhập hoặc đăng ký bằng Google ID Token")]
     public async Task<ActionResult<AuthResponse>> GoogleLogin(GoogleLoginRequest req, CancellationToken ct)
         => Ok(await auth.LoginWithGoogleAsync(req, ct));
+
+    [HttpPost("forgot-password")]
+    [EnableRateLimiting("auth-attempts")]
+    [EndpointSummary("Gửi liên kết đặt lại mật khẩu qua email")]
+    public async Task<ActionResult<ForgotPasswordResponse>> ForgotPassword(ForgotPasswordRequest req, CancellationToken ct)
+        => Ok(await auth.ForgotPasswordAsync(req, Request.Headers.Origin.ToString(), ct));
+
+    [HttpGet("reset-password/verify")]
+    [EnableRateLimiting("auth-attempts")]
+    [EndpointSummary("Kiểm tra liên kết đặt lại mật khẩu trước khi nhập mật khẩu mới")]
+    public async Task<ActionResult<VerifyResetTokenResponse>> VerifyResetToken([FromQuery, Required, MaxLength(512)] string token, CancellationToken ct)
+        => Ok(await auth.VerifyResetTokenAsync(token, ct));
+
+    [HttpPost("reset-password")]
+    [EnableRateLimiting("auth-attempts")]
+    [EndpointSummary("Đặt lại mật khẩu mới bằng mã khôi phục một lần")]
+    public async Task<IActionResult> ResetPassword(ResetPasswordRequest req, CancellationToken ct)
+    {
+        await auth.ResetPasswordAsync(req, Request.Headers.Origin.ToString(), ct);
+        return NoContent();
+    }
 
     [Authorize]
     [HttpPost("refresh")]
