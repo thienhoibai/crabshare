@@ -1,6 +1,6 @@
 /* /khach — Đơn đặt trước và việc khách cần xử lý. */
 import { useState } from 'react'
-import { ChevronLeft, ChevronRight, Sprout } from 'lucide-react'
+import { ChevronLeft, ChevronRight, Sprout } from '../../shared/ui/icons'
 import type { PreorderResponse } from '../../shared/api/api.gen'
 import {
   Money, OpBadge, OpEmpty, OpHeading, OpPanel, OpTabs, QueryView, StatusBadge, formatDate, label,

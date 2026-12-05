@@ -1,7 +1,7 @@
 /* /nha-dau-tu/thong-bao — Thông báo của nhà đầu tư (GET /api/me/notifications?page=&pageSize=): tiền về, hợp đồng đủ chữ ký, nhật ký nuôi mới,
    cảnh báo vận hành, quyết toán công bố, chi trả xong. Máy chủ không lưu mốc đã đọc nên trang chỉ liệt kê theo thời gian. */
 import { useState } from 'react'
-import { BellRing, ChevronLeft, ChevronRight, FileSignature, HandCoins, NotebookPen, Receipt, Wallet, type LucideIcon } from 'lucide-react'
+import { BellRing, ChevronLeft, ChevronRight, FileSignature, HandCoins, NotebookPen, Receipt, Wallet, type LucideIcon } from '../../shared/ui/icons'
 import type { NotificationPage } from '../../shared/api/api.gen'
 import { OpEmpty, OpHeading, OpIcon, OpPanel, QueryView, formatDateTime, formatVnd, useGet, type Tone } from '../../shared/ui/console'
 import { portfolioHref } from './investorShared'

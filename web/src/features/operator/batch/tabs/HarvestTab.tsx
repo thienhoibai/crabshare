@@ -2,7 +2,7 @@
    Bốn con số nhỏ, rồi danh sách quyết định phân hạng. Người nuôi chỉ đo và xem; Nhân viên kiểm phẩm duyệt hạng cuối (BR-155…157). */
 import { useState } from 'react'
 import { useSearchParams } from 'react-router'
-import { Sprout } from 'lucide-react'
+import { Sprout } from '../../../../shared/ui/icons'
 import type { BatchGradingSummary, GradeDecisionResponse } from '../../../../shared/api/api.gen'
 import {
   OpBadge, OpBtn, OpConfirm, OpEmpty, OpFacts, OpMore, OpPanel, OpTable, OpTabs, QueryView, StatusBadge, label, useGet, useSend,

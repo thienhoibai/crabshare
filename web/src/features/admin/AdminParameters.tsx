@@ -3,7 +3,7 @@
    Mỗi lần đặt là một dòng mới có ngày hiệu lực; giá trị cũ giữ nguyên. Lô đang chạy giữ giá trị lúc Lô mở gọi vốn.
    Tham số chia nhóm theo tab; lời giải thích của từng tham số hiện trong hộp đặt giá trị. */
 import { useState } from 'react'
-import { PencilLine } from 'lucide-react'
+import { PencilLine } from '../../shared/ui/icons'
 import type { ParameterChangeRequest, ParameterValueResponse } from '../../shared/api/api.gen'
 import {
   Checkbox, DecimalInput, Field, Input, MoneyInput, OpBadge, OpBtn, OpConfirm, OpHeading, OpMore, OpPanel, OpTable, OpTabs, QueryView, TextArea,

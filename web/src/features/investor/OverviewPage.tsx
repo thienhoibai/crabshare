@@ -1,7 +1,7 @@
 /* /nha-dau-tu — Tổng quan của nhà đầu tư: đầu trang chỉ có ba số tiền thật trên các Lô đã chốt vốn (BR-232) và việc cần làm; dưới là các Lô đã góp.
    GET /api/investor/portfolio, /api/batches/{code}/money-summary, /api/batches/{code}/decisions, /api/me/contracts, /api/me/settlements,
    /api/me/contributions, /api/me/kyc. Không có số dự kiến hay ước tính nào (BR-219). */
-import { Sprout } from 'lucide-react'
+import { Sprout } from '../../shared/ui/icons'
 import type {
   ContractSummary, ContributionResponse, DecisionResponse, KycStatusResponse, MoneySummaryResponse, SettlementSummary,
 } from '../../shared/api/api.gen'

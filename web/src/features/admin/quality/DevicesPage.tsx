@@ -1,7 +1,7 @@
 /* /admin/devices — Thiết bị IoT của các hộ nuôi (GET /api/admin/devices): đăng ký, đổi khoá, gỡ. Khoá thiết bị chỉ hiện một lần (BR-116, BR-230).
    Bảng chỉ có thông tin cần nhìn hằng ngày; chi tiết kỹ thuật và hai thao tác ít dùng nằm trong hộp "Quản lý" của từng thiết bị. */
 import { useState } from 'react'
-import { KeyRound, Plus, Trash2 } from 'lucide-react'
+import { KeyRound, Plus, Trash2 } from '../../../shared/ui/icons'
 import type { DeviceRegisteredResponse, DeviceResponse, PagedResultOfAdminOperatorResponse } from '../../../shared/api/api.gen'
 import {
   OpBadge, OpBtn, OpConfirm, OpFacts, OpHeading, OpKv, OpModal, OpNote, OpPanel, OpTable, QueryView, Select, StatusBadge,

@@ -2,7 +2,7 @@
    Dùng làm layout route: { element: <ConsoleLayout area="operator" />, children: [...] }. Trang con chỉ trả về nội dung. */
 import { useEffect, useState, type ReactNode } from 'react'
 import { Outlet, useLocation } from 'react-router'
-import { ArrowLeftRight, Bell, LogOut, Menu, X } from 'lucide-react'
+import { ArrowLeftRight, Bell, LogOut, Menu, X } from '../icons'
 import { useGet } from '../../api/hooks'
 import { useAuthStore } from '../../auth/authStore'
 import { Logo, Shell } from '../kit/kit'
@@ -57,7 +57,7 @@ function NavLinks({ area, active, roles, badges, onPick }: {
             <p className="o2-nav__label">{group.label}</p>
             {items.map(({ href, icon: Icon, label }) => (
               <a key={href} href={href} className={active === href ? 'is-on' : ''} aria-current={active === href ? 'page' : undefined} onClick={onPick}>
-                <Icon size={18} />
+                <Icon size={18} weight={active === href ? 'fill' : 'regular'} />
                 <span className="o2-nav__text" title={label}>{label}</span>
                 {badges?.[href] ? <span className="o2-count">{badges[href] > 99 ? '99+' : badges[href]}</span> : null}
               </a>
@@ -139,7 +139,7 @@ export default function ConsoleLayout({ area, children }: { area: Area; children
 
   const bell = (area === 'customer' || area === 'investor') && config.bell ? (
     <a href={config.bell} className="rd-iconbtn o2-bell" aria-label="Cảnh báo và thông báo"
-      aria-current={location.pathname === config.bell ? 'page' : undefined}><Bell size={18} aria-hidden="true" /></a>
+      aria-current={location.pathname === config.bell ? 'page' : undefined}><Bell size={18} weight={location.pathname === config.bell ? 'fill' : 'regular'} aria-hidden="true" /></a>
   ) : null
   const avatar = (
     <a className="rd-avatar o2-account-link" href={profileHref} aria-label="Hồ sơ người dùng" title="Hồ sơ người dùng"
@@ -206,9 +206,9 @@ export default function ConsoleLayout({ area, children }: { area: Area; children
 
         <nav className="o2-tabbar" aria-label="Điều hướng nhanh">
           {tabs.map(({ href, icon: Icon, label, short }) => (
-            <a key={href} href={href} className={`o2-tab ${active === href ? 'is-on' : ''}`} aria-current={active === href ? 'page' : undefined}><Icon size={20} />{short ?? label}</a>
+            <a key={href} href={href} className={`o2-tab ${active === href ? 'is-on' : ''}`} aria-current={active === href ? 'page' : undefined}><Icon size={20} weight={active === href ? 'fill' : 'regular'} />{short ?? label}</a>
           ))}
-          <button type="button" className={`o2-tab ${menuOpen ? 'is-on' : ''}`} onClick={() => setMenuOpen(true)}><Menu size={20} />Menu</button>
+          <button type="button" className={`o2-tab ${menuOpen ? 'is-on' : ''}`} onClick={() => setMenuOpen(true)}><Menu size={20} weight={menuOpen ? 'bold' : 'regular'} />Menu</button>
         </nav>
 
         {menuOpen && (

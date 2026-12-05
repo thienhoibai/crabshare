@@ -1,6 +1,6 @@
 import { useEffect, useRef, useState, type FormEvent, type ReactNode } from 'react'
 import { useNavigate } from 'react-router'
-import { ArrowRight, BookOpen, ChevronDown, HandCoins, Search, Sprout, Store } from 'lucide-react'
+import { ArrowRight, BookOpen, ChevronDown, HandCoins, Search, Sprout, Store } from '../../shared/ui/icons'
 import PublicHeader from '../../shared/layout/PublicHeader'
 import { LandingBatchSections, useLandingBatches } from './LandingBatches'
 import { HeroSection, TechnologySection } from './LandingMedia'
@@ -14,9 +14,9 @@ const SHOW_TWIN = false
 
 type RoleKey = 'farmer' | 'investor' | 'buyer'
 const roles: { key: RoleKey; icon: ReactNode; name: string; description: string; action: string; href: string }[] = [
-  { key: 'farmer', icon: <Sprout />, name: 'Người nuôi', description: 'Mở lô, kết nối vốn và ghi nhận quá trình nuôi.', action: 'Đăng ký hộ nuôi', href: '/dang-ky-ho-nuoi' },
-  { key: 'investor', icon: <HandCoins />, name: 'Nhà đầu tư', description: 'Chọn lô, góp vốn và theo dõi quyết toán.', action: 'Tạo tài khoản', href: '/dang-ky' },
-  { key: 'buyer', icon: <Store />, name: 'Khách mua sỉ', description: 'Chọn quy cách cua và đặt trước theo lô.', action: 'Xem các lô', href: '/lo' },
+  { key: 'farmer', icon: <Sprout weight="duotone" />, name: 'Người nuôi', description: 'Mở lô, kết nối vốn và ghi nhận quá trình nuôi.', action: 'Đăng ký hộ nuôi', href: '/dang-ky-ho-nuoi' },
+  { key: 'investor', icon: <HandCoins weight="duotone" />, name: 'Nhà đầu tư', description: 'Chọn lô, góp vốn và theo dõi quyết toán.', action: 'Tạo tài khoản', href: '/dang-ky' },
+  { key: 'buyer', icon: <Store weight="duotone" />, name: 'Khách mua sỉ', description: 'Chọn quy cách cua và đặt trước theo lô.', action: 'Xem các lô', href: '/lo' },
 ]
 
 function Logo() {

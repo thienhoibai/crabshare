@@ -3,7 +3,7 @@
    thủ công" kèm cảnh báo, vì chuyển tay sai nội dung thì tiền không tự khớp được. Hết hạn thì ẩn mã để không ai quét mã cũ. */
 import { useEffect, useId, useRef, useState } from 'react'
 import { QRCodeSVG } from 'qrcode.react'
-import { Ban, Check, Clock, Copy, CreditCard, ScanLine, TriangleAlert } from 'lucide-react'
+import { Ban, Check, Clock, Copy, CreditCard, ScanLine, TriangleAlert } from '../ui/icons'
 import { errorMessage } from '../api/http'
 import { formatDateTime, formatVnd } from '../lib/format'
 import { useCountdown } from '../ui/kit/kit'

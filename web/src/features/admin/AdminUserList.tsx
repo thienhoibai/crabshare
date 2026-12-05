@@ -1,7 +1,7 @@
 /* Tab "Người dùng" của /admin/users: lọc theo vai trò, trạng thái, tìm theo tên, email, điện thoại. GET /api/admin/users. */
 import { useState } from 'react'
 import { useNavigate } from 'react-router'
-import { Search } from 'lucide-react'
+import { Search } from '../../shared/ui/icons'
 import type { PagedResultOfAdminUserResponse } from '../../shared/api/api.gen'
 import { Input, OpBtn, OpPanel, OpTable, QueryView, Select, StatusBadge, options, useGet } from '../../shared/ui/console'
 import { Pager, USER_ROLE_FILTERS, UserRoleBadge, useUrlFilters } from './adminPartA'

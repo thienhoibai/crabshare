@@ -5,7 +5,7 @@
    ghim và thông tin vẫn dùng được. Người xem kéo để di chuyển bản đồ, bấm nút hoặc bấm đúp để phóng to, thu nhỏ;
    lăn chuột vẫn cuộn trang như thường. */
 import { useEffect, useMemo, useRef, useState, type CSSProperties, type MouseEvent as ReactMouseEvent, type PointerEvent as ReactPointerEvent } from 'react'
-import { ArrowRight, LocateFixed, MapPin, Minus, Plus, Sprout, Star } from 'lucide-react'
+import { ArrowRight, LocateFixed, MapPin, Minus, Plus, Sprout, Star } from '../../shared/ui/icons'
 import type { LandingBatch, LandingBatchesData, LandingProductionGroup, LandingPublicFarm } from './LandingBatches'
 import './farm-profiles.css'
 
@@ -46,8 +46,8 @@ function Stars({ average, count }: { average: number; count: number }) {
   return (
     <span className="lfp-stars">
       <span className="lfp-stars__icons" aria-hidden="true">
-        <span className="lfp-stars__base">{[0, 1, 2, 3, 4].map((i) => <Star key={i} />)}</span>
-        <span className="lfp-stars__fill" style={{ width: `${(average / 5) * 100}%` }}>{[0, 1, 2, 3, 4].map((i) => <Star key={i} />)}</span>
+        <span className="lfp-stars__base">{[0, 1, 2, 3, 4].map((i) => <Star key={i} weight="fill" />)}</span>
+        <span className="lfp-stars__fill" style={{ width: `${(average / 5) * 100}%` }}>{[0, 1, 2, 3, 4].map((i) => <Star key={i} weight="fill" />)}</span>
       </span>
       <b>{fmt(average)}</b>
       <small>{fmt(count, 0)} lượt đánh giá</small>

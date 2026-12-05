@@ -2,7 +2,7 @@
    Trả về các OpPanel theo ngày: đặt thẳng trong trang hoặc trong một tab, không bọc thêm OpPanel.
    Mỗi ngày hiện sẵn vài ghi nhận đầu, phần còn lại gấp trong "Ghi nhận khác trong ngày". */
 import axios from 'axios'
-import { ArrowDown, LockKeyhole, RefreshCw } from 'lucide-react'
+import { ArrowDown, LockKeyhole, RefreshCw } from '../../shared/ui/icons'
 import { useAuthStore } from '../../shared/auth/authStore'
 import { OpBtn, OpEmpty, OpError, OpLoading, OpMore, OpPanel, errorMessage } from '../../shared/ui/console'
 import { TimelineEntry } from './TimelineEntry'

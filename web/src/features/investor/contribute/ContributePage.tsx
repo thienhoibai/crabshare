@@ -2,7 +2,7 @@
    Mỗi lúc mở một việc, có thể chuyển giữa thanh toán và hợp đồng. Dữ liệu máy chủ quyết định việc được phép làm. */
 import { useEffect, useState } from 'react'
 import { useParams, useSearchParams } from 'react-router'
-import { ArrowLeft } from 'lucide-react'
+import { ArrowLeft } from '../../../shared/ui/icons'
 import type { ContributionResponse, FundingBatchResponse } from '../../../shared/api/api.gen'
 import { useCountdown } from '../../../shared/ui/kit/kit'
 import { OpBack, OpBadge, OpHeading, OpNote, OpPanel, OpSteps, QueryView, useGet } from '../../../shared/ui/console'

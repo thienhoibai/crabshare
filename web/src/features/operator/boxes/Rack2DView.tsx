@@ -1,5 +1,5 @@
 import { useEffect, useMemo, useRef, useState, type KeyboardEvent } from 'react'
-import { CheckSquare, Eraser, Maximize2, Pencil, RotateCcw, Sparkles, Trash2, Wrench } from 'lucide-react'
+import { CheckSquare, Eraser, Maximize2, Pencil, RotateCcw, Sparkles, Trash2, Wrench } from '../../../shared/ui/icons'
 import {
   Field, Input, NumberInput, OpBtn, OpNote, Select,
 } from '../../../shared/ui/console'

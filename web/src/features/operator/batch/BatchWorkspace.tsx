@@ -2,7 +2,7 @@
    nội dung từng tab khai báo trong tabsA.tsx và tabsB.tsx (mỗi tab là một component nhận { code, batch }). */
 import { Suspense } from 'react'
 import { useParams } from 'react-router'
-import { ArrowLeft } from 'lucide-react'
+import { ArrowLeft } from '../../../shared/ui/icons'
 import type { BatchResponse } from '../../../shared/api/api.gen'
 import { OpBack, OpBadge, OpEmpty, OpHeading, OpLoading, QueryView, StatusBadge, label, useGet } from '../../../shared/ui/console'
 import { tabsA } from './tabsA'

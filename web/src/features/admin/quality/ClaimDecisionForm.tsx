@@ -1,7 +1,7 @@
 /* Quyết định cuối của Admin cho một khiếu nại (POST /api/admin/claims/{claimNo}/decide, BR-174).
    Số tiền hoàn do máy chủ tính: kg hoàn × giá mỗi kg của quy cách, không vượt số kg đã nghiệm thu (BR-173). */
 import { useState, type ReactNode } from 'react'
-import { Gavel } from 'lucide-react'
+import { Gavel } from '../../../shared/ui/icons'
 import type { AdminClaimDecisionRequest, ClaimResponse, ShipmentLineResponse } from '../../../shared/api/api.gen'
 import { DecimalInput, Field, OpAside, OpBtn, OpConfirm, OpDl, OpNote, RadioCards, TextArea, formatVnd, useSend } from '../../../shared/ui/console'
 import { formatKg } from './shared'

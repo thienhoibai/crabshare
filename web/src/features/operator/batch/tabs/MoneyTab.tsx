@@ -1,7 +1,7 @@
 /* Mục "Giải ngân và quyết toán" của một Lô. Đầu trang là mốc giải ngân kế tiếp và điều còn thiếu (BR-144, BR-145), rồi ba số tiền (BR-232).
    Biên bản thăm trại (BR-233), biểu quyết (BR-182, BR-210, BR-211) và sáu điều kiện chờ quyết toán (BR-183) gấp lại khi chưa có việc cần làm. */
 import { useState } from 'react'
-import { Vote } from 'lucide-react'
+import { Vote } from '../../../../shared/ui/icons'
 import type {
   DecisionResponse, MoneySummaryResponse, ProposeDecisionRequest, SettlementReadinessResponse, SettlementSummary, SiteVisitReportResponse,
 } from '../../../../shared/api/api.gen'

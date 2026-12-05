@@ -3,7 +3,7 @@
    Người nuôi ký trước, nhà đầu tư ký sau; trang hỏi lại 5 giây một lần khi đang chờ người nuôi.
    Thường chỉ có một khoản góp; có nhiều khoản thì chọn ở góc phải. Mỗi lúc chỉ có một nút chính: lập hợp đồng, ký, hoặc xem Lô. */
 import { useState } from 'react'
-import { FilePlus2 } from 'lucide-react'
+import { FilePlus2 } from '../../../shared/ui/icons'
 import type { ContractSummary, ContributionResponse, PortfolioDetail } from '../../../shared/api/api.gen'
 import { ContractViewer } from '../../../shared/contracts/ContractViewer'
 import { useContract, useCreateContract, useSignContract } from '../../../shared/contracts/contractsApi'

@@ -1,7 +1,7 @@
 /* /khach/giao-hang — Giao hàng và nghiệm thu: các chuyến giao của mọi đơn đang chạy, gom theo việc khách cần làm.
    Lấy từ GET /api/preorders rồi GET /api/preorders/{orderNo}/deliveries của từng đơn đã xác nhận, đang giao hoặc vừa giao xong. */
 import { useState } from 'react'
-import { PackageCheck, Truck, Wallet } from 'lucide-react'
+import { PackageCheck, Truck, Wallet } from '../../shared/ui/icons'
 import type { PreorderResponse, ShipmentResponse } from '../../shared/api/api.gen'
 import {
   OpEmpty, OpError, OpHeading, OpIcon, OpLoading, OpPanel, OpRow, OpTabs, QueryView, StatusBadge, formatDateTime, formatVnd, type Tone,

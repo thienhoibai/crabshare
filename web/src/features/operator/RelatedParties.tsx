@@ -1,7 +1,7 @@
 /* Bên liên quan của người nuôi (BR-008): GET/POST /api/me/related-parties, DELETE /api/me/related-parties/{id}.
    Hệ thống chỉ lưu mã băm và 4 số cuối của giấy tờ. Thành phần chỉ trả nội dung, đặt trong một khối gấp của trang hồ sơ. */
 import { useState } from 'react'
-import { Plus, Trash2 } from 'lucide-react'
+import { Plus, Trash2 } from '../../shared/ui/icons'
 import type { RelatedPartyRequest, RelatedPartyResponse } from '../../shared/api/api.gen'
 import { Field, Input, OpBtn, OpConfirm, OpMore, OpTable, useGet, useSend } from '../../shared/ui/console'
 

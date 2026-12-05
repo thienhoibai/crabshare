@@ -1,6 +1,6 @@
 /* /admin/profile — Hồ sơ quản trị và thẩm định bằng chứng (dùng chung cho PlatformAdmin và EvidenceReviewer).
    Hiển thị quyền hạn đặc quyền, số liệu kiểm toán / thẩm định theo đúng vai trò đang có và thiết lập bảo mật tài khoản. */
-import { Handshake, ScanEye, ScrollText, Sprout } from 'lucide-react'
+import { Handshake, ScanEye, ScrollText, Sprout } from '../../shared/ui/icons'
 import type { AccountProfileResponse } from '../../shared/api/api.gen'
 import {
   OpAside, OpFacts, OpHeading, OpKv, OpNote, OpPanel, OpTable, QueryView, StatusBadge,

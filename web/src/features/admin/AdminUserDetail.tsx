@@ -3,7 +3,7 @@
    Mở khoá trả tài khoản về trạng thái trước khi khoá; Quản trị không tự khoá tài khoản của mình (backend chặn). */
 import { useState } from 'react'
 import { useParams } from 'react-router'
-import { ArrowLeft, Lock, LockOpen } from 'lucide-react'
+import { ArrowLeft, Lock, LockOpen } from '../../shared/ui/icons'
 import type { AdminAccountDecisionRequest, AdminUserDetailResponse, AdminUserResponse } from '../../shared/api/api.gen'
 import {
   OpBack, OpBtn, OpConfirm, OpHeading, OpKv, OpMore, OpPanel, QueryView, StatusBadge, formatDateTime, useGet, useSend,

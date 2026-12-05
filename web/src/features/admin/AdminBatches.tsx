@@ -1,7 +1,7 @@
 /* /admin/batches — Mọi Lô của nền tảng: lọc theo trạng thái và phương thức, mở trang xét duyệt của từng Lô.
    GET /api/admin/batches?status=&batchMode=. Lô T và Lô A do Quản trị tạo ở /admin/batches/new. */
 import { useNavigate } from 'react-router'
-import { Plus } from 'lucide-react'
+import { Plus } from '../../shared/ui/icons'
 import {
   Money, OpHeading, OpPanel, OpTable, QueryView, Select, StatusBadge, formatDate, label, options, useGet,
 } from '../../shared/ui/console'

@@ -1,7 +1,7 @@
 /* Mục "Đầu tư nuôi cua" của trang chủ (#gop-von), theo bản mẫu Thiện đã chọn ngày 26/11
    (UI_DoAn/Landing_xanh/ban_5_dau_tu). Mọi số liệu lấy từ danh sách lô công khai; thiếu số nào thì ẩn ô đó.
    Ảnh là ảnh loại cua (web/public/minhbach), không phải ảnh của lô. Không ghi lời hứa về kết quả tài chính. */
-import { ArrowRight, CalendarDays, HandCoins, Hourglass, Landmark, Milestone, Scale, Users, Wallet } from 'lucide-react'
+import { ArrowRight, CalendarDays, HandCoins, Hourglass, Landmark, Milestone, Scale, Users, Wallet } from '../../shared/ui/icons'
 import { formatDate, formatVnd } from '../../shared/lib/format'
 import { IMG } from '../../shared/ui/kit/images'
 import type { LandingBatch, LandingBatchesData } from './LandingBatches'
@@ -106,10 +106,10 @@ function MiniLot({ batch: b }: { batch: LandingBatch }) {
 }
 
 const FLOW = [
-  { icon: <HandCoins />, title: 'Bạn góp vốn' },
-  { icon: <Landmark />, title: 'Tài khoản riêng của lô' },
-  { icon: <Milestone />, title: 'Giải ngân theo mốc' },
-  { icon: <Scale />, title: 'Quyết toán công khai' },
+  { icon: <HandCoins weight="duotone" />, title: 'Bạn góp vốn' },
+  { icon: <Landmark weight="duotone" />, title: 'Tài khoản riêng của lô' },
+  { icon: <Milestone weight="duotone" />, title: 'Giải ngân theo mốc' },
+  { icon: <Scale weight="duotone" />, title: 'Quyết toán công khai' },
 ]
 
 export function InvestmentShowcase({ data }: { data: LandingBatchesData }) {

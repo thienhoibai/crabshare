@@ -2,7 +2,7 @@
    GET /api/admin/parties/{partyId}/dossier; tệp giấy tờ qua …/documents/{id}/file; ảnh trại qua /api/admin/operators/{id}/farm-photos/{photoId}. */
 import { lazy, Suspense } from 'react'
 import type { UseQueryResult } from '@tanstack/react-query'
-import { AlertCircle, Check, MapPin, ShieldCheck } from 'lucide-react'
+import { AlertCircle, Check, MapPin, ShieldCheck } from '../../shared/ui/icons'
 import type { AdminOperatorResponse, PartyDocumentResponse, PartyDossierResponse, PartyResponse } from '../../shared/api/api.gen'
 import { PartyDocumentFile } from '../../shared/party/PartyDocuments'
 import { AuthImage, OpKv, OpNote, OpPanel, QueryView, StatusBadge, formatDate, label } from '../../shared/ui/console'

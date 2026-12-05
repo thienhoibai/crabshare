@@ -1,6 +1,6 @@
 /* /qc/ho-so — Hồ sơ Nhân viên kiểm phẩm: thông tin định danh trong pool kiểm phẩm, chỉ số chất lượng công việc,
    nguyên tắc độc lập khi phân công ngẫu nhiên và bảo mật tài khoản (GET/PUT /api/auth/profile, POST /api/auth/change-password). */
-import { ClipboardList, ScrollText } from 'lucide-react'
+import { ClipboardList, ScrollText } from '../../shared/ui/icons'
 import type { AccountProfileResponse } from '../../shared/api/api.gen'
 import {
   OpAside, OpBadge, OpFacts, OpHeading, OpKv, OpPanel, QueryView, StatusBadge,

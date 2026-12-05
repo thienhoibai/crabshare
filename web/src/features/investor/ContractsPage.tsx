@@ -1,7 +1,7 @@
 /* /nha-dau-tu/hop-dong — Hợp đồng của các khoản góp của tôi (GET /api/me/contracts): trạng thái, xem và tải PDF (GET /api/contracts/{id}/file),
    ký khi tới lượt (POST /api/contracts/{id}/sign). Hợp đồng đang mở chọn bằng ?id=; chưa chọn thì mở hợp đồng đang chờ tôi ký. */
 import { useSearchParams } from 'react-router'
-import { Download } from 'lucide-react'
+import { Download } from '../../shared/ui/icons'
 import type { ContractSummary } from '../../shared/api/api.gen'
 import { ContractViewer } from '../../shared/contracts/ContractViewer'
 import { useContract, useSignContract } from '../../shared/contracts/contractsApi'

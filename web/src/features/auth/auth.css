@@ -107,7 +107,7 @@
 .auth-caption__title strong {
   display: block;
   font-size: clamp(26px, 5vw, 40px);
-  font-weight: 650;
+  font-weight: 600;
   line-height: 1.15;
   letter-spacing: -0.015em;
   min-width: 0;
@@ -310,7 +310,7 @@
   border-radius: 10px;
   color: var(--muted);
   font-size: 14px;
-  font-weight: 650;
+  font-weight: 600;
   transition: background-color 180ms, color 180ms;
 }
 
@@ -323,7 +323,7 @@
 .auth-heading {
   margin-bottom: 20px;
   font-size: clamp(27px, 4vw, 36px);
-  font-weight: 650;
+  font-weight: 600;
   line-height: 1.25;
   letter-spacing: -0.01em;
   min-width: 0;

@@ -1,5 +1,5 @@
 import { useId, useLayoutEffect, useRef, type ReactNode } from 'react'
-import { ArrowLeft } from 'lucide-react'
+import { ArrowLeft } from '../../shared/ui/icons'
 import { Link } from 'react-router'
 import { SiteFooter } from '../../shared/layout/SiteShell'
 import { Logo, Shell } from '../../shared/ui/kit/kit'

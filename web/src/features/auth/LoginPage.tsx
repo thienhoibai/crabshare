@@ -1,5 +1,5 @@
 import { useState, type FormEvent } from 'react'
-import { ArrowRight, LoaderCircle } from 'lucide-react'
+import { ArrowRight, LoaderCircle } from '../../shared/ui/icons'
 import { Link, useNavigate, useSearchParams } from 'react-router'
 import { errorMessage } from '../../shared/api/http'
 import { homePathFor, PROFILE_SETUP_PATH } from '../../shared/auth/authStore'

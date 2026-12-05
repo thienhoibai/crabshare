@@ -3,7 +3,7 @@
 /* ---------- cẩm nang: chỉ hai nút, bấm thì mở vài câu hỏi ---------- */
 .ld-books { padding-block: clamp(40px, 6vw, 72px); background: var(--card); }
 .ld-books__buttons { display: flex; flex-wrap: wrap; justify-content: center; gap: 12px; }
-.ld .ld-book-btn { display: inline-flex; align-items: center; gap: 10px; min-height: 56px; padding: 0 22px; border-radius: 999px; border: 1px solid var(--line); background: var(--paper); color: var(--forest-800); font-size: 16px; font-weight: 650; cursor: pointer; transition: border-color 180ms, background-color 180ms; }
+.ld .ld-book-btn { display: inline-flex; align-items: center; gap: 10px; min-height: 56px; padding: 0 22px; border-radius: 999px; border: 1px solid var(--line); background: var(--paper); color: var(--forest-800); font-size: 16px; font-weight: 600; cursor: pointer; transition: border-color 180ms, background-color 180ms; }
 .ld .ld-book-btn[aria-expanded='true'] { border-color: var(--forest-800); background: var(--forest-800); color: var(--paper); }
 .ld-book-btn svg { width: 20px; height: 20px; flex: none; }
 .ld-book-btn__chev { transition: transform 200ms; }
@@ -33,7 +33,7 @@
 .ld-role__body { display: flex; flex: 1; flex-direction: column; padding: 20px 22px 22px; }
 .ld .ld-role h3 { font-size: 24px; color: var(--deep); }
 .ld-role p { flex: 1; margin-top: 6px; color: var(--muted); line-height: 1.55; }
-.ld-role__go { display: inline-flex; align-items: center; gap: 8px; align-self: flex-start; min-height: 44px; margin-top: 18px; padding: 0 18px; border-radius: 999px; background: var(--deep); color: var(--paper); font-size: 14.5px; font-weight: 650; }
+.ld-role__go { display: inline-flex; align-items: center; gap: 8px; align-self: flex-start; min-height: 44px; margin-top: 18px; padding: 0 18px; border-radius: 999px; background: var(--deep); color: var(--paper); font-size: 14.5px; font-weight: 600; }
 .ld-role__go svg { width: 16px; height: 16px; }
 
 /* ---------- chân trang và ô tra mã ---------- */

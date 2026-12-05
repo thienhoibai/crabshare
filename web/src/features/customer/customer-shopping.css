@@ -109,7 +109,7 @@
   gap: 8px;
   margin-inline-start: auto;
   color: var(--fg);
-  font-weight: 650;
+  font-weight: 600;
 }
 
 .customer-lot-heading {
@@ -162,7 +162,7 @@
 }
 
 .customer-order-line:focus-within { border-color: var(--accent); }
-.customer-order-line__details h3 { font-size: 16px; font-weight: 650; overflow-wrap: anywhere; }
+.customer-order-line__details h3 { font-size: 16px; font-weight: 600; overflow-wrap: anywhere; }
 .customer-order-line__details p { margin-top: 2px; color: var(--muted); font-size: 14px; }
 .customer-order-line__fields { display: grid; grid-template-columns: minmax(0, 1fr) minmax(84px, 0.65fr); gap: 8px; }
 .customer-order-line__fields label { display: grid; gap: 4px; min-width: 0; color: var(--muted); font-size: 13px; }

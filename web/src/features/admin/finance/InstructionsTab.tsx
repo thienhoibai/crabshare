@@ -2,7 +2,7 @@
    (GET /api/admin/payment-instructions, mới nhất trước, tối đa 200 dòng) và gửi từng lệnh qua cổng thanh toán (POST …/send). */
 import { useState } from 'react'
 import { useSearchParams } from 'react-router'
-import { Search, Send } from 'lucide-react'
+import { Search, Send } from '../../../shared/ui/icons'
 import type { PaymentInstructionResponse } from '../../../shared/api/api.gen'
 import {
   Input, Money, OpBtn, OpConfirm, OpDl, OpFacts, OpNote, OpPanel, OpTable, QueryView, Select, StatusBadge,

@@ -7,7 +7,7 @@
 .ldm-hero__veil { background: linear-gradient(90deg, rgb(13 24 14 / 96%) 0%, rgb(13 24 14 / 82%) 38%, rgb(13 24 14 / 32%) 75%, rgb(13 24 14 / 15%) 100%), linear-gradient(0deg, rgb(13 24 14 / 50%), transparent 65%); }
 .ldm-hero__content { padding-block: calc(var(--nav-h) + 90px) 90px; }
 .ldm-hero .ld-kicker { color: var(--sun); }
-.ldm-hero h1 { max-width: 880px; margin-block: 22px 26px; font-size: clamp(42px, 5.3vw, 72px); font-weight: 600; line-height: 1.08; letter-spacing: -.045em; text-wrap: balance; }
+.ldm-hero h1 { max-width: 880px; margin-block: 22px 26px; font-size: clamp(42px, 5.3vw, 72px); font-weight: 600; line-height: 1.14; letter-spacing: -.026em; text-wrap: balance; }
 .ldm-hero h1 em { font-style: normal; color: var(--sun); }
 .ldm-hero__lead { max-width: 510px; color: rgb(246 242 233 / 86%); font-size: clamp(17px, 1.5vw, 20px); line-height: 1.65; }
 .ldm-actions { display: flex; flex-wrap: wrap; gap: 12px; margin-top: 30px; }
@@ -18,7 +18,7 @@
 .ldm-film video { display: block; width: 100%; max-height: 76svh; border-radius: 8px; background: #000; }
 .ld .ldm-film__close { display: block; min-height: 44px; margin: 0 0 10px auto; padding: 0 14px; border: 1px solid rgb(255 255 255 / 35%); border-radius: 999px; color: var(--paper); }
 .ldm-section { padding-block: clamp(60px, 7.2vw, 100px); scroll-margin-top: calc(var(--nav-h) + 20px); }
-.ldm-section h2 { max-width: 720px; margin-top: 16px; font-size: clamp(30px, 3.7vw, 48px); font-weight: 600; line-height: 1.14; letter-spacing: -.035em; text-wrap: balance; }
+.ldm-section h2 { max-width: 720px; margin-top: 16px; font-size: clamp(30px, 3.7vw, 48px); font-weight: 600; line-height: 1.16; letter-spacing: -.024em; text-wrap: balance; }
 .ldm-section__heading { margin-bottom: 32px; }
 .ldm-technology { background: var(--paper-2); }
 .ldm-evidence-grid { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 28px; }

@@ -1,7 +1,7 @@
 /* Bộ chọn địa chỉ 2 cấp Việt Nam sau sáp nhập (34 Tỉnh/Thành phố → Phường/Xã/Đặc khu + Số nhà/đường).
    Tự phân giải toạ độ (latitude, longitude) ở hậu trường để tính bán kính giao hàng (BR-084) mà người dùng không phải nhập tay. */
 import { useEffect, useId, useRef, useState, type KeyboardEvent, type ReactNode } from 'react'
-import { ChevronDown, Search } from 'lucide-react'
+import { ChevronDown, Search } from '../ui/icons'
 import { useQuery } from '@tanstack/react-query'
 import { geocodeNominatim } from './addressSearch'
 import { Field, Input, OpBtn, OpNote, Select } from '../ui/console'

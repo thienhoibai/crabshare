@@ -3,7 +3,7 @@
    POST /api/shipments/{no}/acceptance/confirm → tiền hàng, trừ cọc, phần còn lại qua VietQR, hoá đơn đợt.
    POST /api/shipments/{no}/acceptance/refuse → mất cọc, cua quay về để bán lại (BR-169). */
 import { useState } from 'react'
-import { PackageCheck } from 'lucide-react'
+import { PackageCheck } from '../../shared/ui/icons'
 import type { InvoiceResponse, RefuseDeliveryRequest, ShipmentResponse } from '../../shared/api/api.gen'
 import {
   Field, Money, OpBadge, OpBtn, OpConfirm, OpDl, OpFacts, OpKv, OpMore, OpNote, OpPanel, OpTable, StatusBadge, TextArea, formatDateTime, formatVnd, useSend,

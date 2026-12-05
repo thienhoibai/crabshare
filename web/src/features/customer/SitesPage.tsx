@@ -1,7 +1,7 @@
 /* /khach/dia-diem — Địa điểm nhận hàng của khách (GET, POST, PUT, DELETE /api/me/sites, loại DeliveryAddress).
    Thay cho sổ địa chỉ cũ. Xoá là ngừng dùng: đơn đã đặt vẫn giữ địa chỉ lúc đặt. */
 import { useState } from 'react'
-import { MapPin, Pencil, Plus, Trash2 } from 'lucide-react'
+import { MapPin, Pencil, Plus, Trash2 } from '../../shared/ui/icons'
 import type { PartySiteResponse } from '../../shared/api/api.gen'
 import { OpBadge, OpBtn, OpConfirm, OpEmpty, OpHeading, OpIcon, OpModal, OpPanel, QueryView, useGet, useSend } from '../../shared/ui/console'
 import { SiteForm } from './SiteForm'

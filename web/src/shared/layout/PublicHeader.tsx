@@ -1,7 +1,7 @@
 /* Thanh đầu trang công khai dùng chung cho Trang chủ và các trang ngoài (SiteShell). */
 import { useEffect, useRef, useState } from 'react'
 import { useLocation } from 'react-router'
-import { ChevronDown, LogOut, UserRound } from 'lucide-react'
+import { ChevronDown, LogOut, UserRound } from '../ui/icons'
 import { homePathFor, profilePathFor, useAuthStore } from '../auth/authStore'
 import { AREAS, areasFor } from '../ui/console/nav'
 import './public-header.css'

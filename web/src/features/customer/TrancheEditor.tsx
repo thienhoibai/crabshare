@@ -2,7 +2,7 @@
    và khi sửa trước lúc Lô chuyển sang bán và giao (PUT /api/preorders/{orderNo}/tranches).
    Quy tắc của API: mỗi đợt một ngày đến hạn từ hôm nay (giờ Việt Nam) và không trước ngày nhận cua dự kiến của Lô; mỗi đợt có ít nhất một dòng;
    tổng các đợt của một quy cách bằng đúng số lượng đã đặt, cùng đơn vị với dòng đơn (con hoặc kg). */
-import { Plus, Trash2 } from 'lucide-react'
+import { Plus, Trash2 } from '../../shared/ui/icons'
 import type { TrancheRequest } from '../../shared/api/api.gen'
 import { DecimalInput, Field, Input, NumberInput, OpBadge, OpBtn, formatDate, formatVnd } from '../../shared/ui/console'
 import { fmtKg } from './customerData'

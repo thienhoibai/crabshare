@@ -1,5 +1,5 @@
 /* /nha-dau-tu/lo — Các Lô P đang mở gọi vốn (GET /api/funding/batches) và khoản tôi đang giữ chỗ (GET /api/me/contributions). */
-import { CalendarClock } from 'lucide-react'
+import { CalendarClock } from '../../shared/ui/icons'
 import type { ContributionResponse, FundingBatchSummary } from '../../shared/api/api.gen'
 import {
   OpBadge, OpCard, OpEmpty, OpHeading, OpMeter, OpNote, QueryView, crabImg, formatDate, formatDateTime, formatVnd, label, useGet,

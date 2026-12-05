@@ -2,7 +2,7 @@
    Cùng lớp op-* với ui.tsx. Ví dụ dùng ở cuối README.md cùng thư mục. */
 import { useEffect, useId, useState, type InputHTMLAttributes, type ReactNode, type SelectHTMLAttributes, type TextareaHTMLAttributes } from 'react'
 import type { UseQueryResult } from '@tanstack/react-query'
-import { Camera, Check, ImageOff, Inbox, RefreshCw } from 'lucide-react'
+import { Camera, Check, ImageOff, Inbox, RefreshCw } from '../icons'
 import { errorMessage } from '../../api/http'
 import { useBlobUrl } from '../../api/hooks'
 import { formatVnd } from '../../lib/format'

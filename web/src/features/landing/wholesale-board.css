@@ -31,10 +31,10 @@
 .wb-who__text { display: grid; gap: 4px; min-width: 0; }
 .wb-who__meta { display: flex; flex-wrap: wrap; align-items: center; gap: 6px 10px; }
 .wb-type { font-size: 11.5px; font-weight: 700; letter-spacing: .08em; text-transform: uppercase; color: var(--forest-600, #42563a); }
-.wb-state { display: inline-flex; align-items: center; gap: 6px; padding: 2px 9px; border-radius: 999px; background: #ece7d9; color: var(--muted, #5c6654); font-size: 11.5px; font-weight: 650; }
+.wb-state { display: inline-flex; align-items: center; gap: 6px; padding: 2px 9px; border-radius: 999px; background: #ece7d9; color: var(--muted, #5c6654); font-size: 11.5px; font-weight: 600; }
 .wb-state.is-open { background: #e3f0d9; color: #2f6b3f; }
 .wb-state.is-open::before { content: ''; width: 6px; height: 6px; border-radius: 50%; background: var(--ok, #3d8a58); }
-.ld .wb-card h3 { font-size: 17px; font-weight: 650; letter-spacing: -.015em; line-height: 1.3; overflow-wrap: anywhere; }
+.ld .wb-card h3 { font-size: 17px; font-weight: 600; letter-spacing: -.015em; line-height: 1.3; overflow-wrap: anywhere; }
 .wb-card h3 a { color: inherit; }
 .wb-card h3 a:hover { text-decoration: underline; text-underline-offset: 3px; }
 .wb-who__farm { display: flex; flex-wrap: wrap; align-items: center; gap: 4px 10px; font-size: 13px; color: var(--muted, #5c6654); }

@@ -1,5 +1,5 @@
 :root {
-  --inv-font-body: 'Bricolage Grotesque', system-ui, -apple-system, 'Segoe UI', sans-serif;
+  --inv-font-body: var(--font-sans);
   --inv-space-xs: 8px;
   --inv-space-sm: 12px;
   --inv-space-md: 16px;

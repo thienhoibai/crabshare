@@ -2,7 +2,7 @@
    GET /api/admin/parties. Nút "Ghi nhận đối tác" mở form ghi nhà cung cấp hoặc bên cam kết thu mua (POST /api/admin/parties). */
 import { useState } from 'react'
 import { useNavigate } from 'react-router'
-import { AlertCircle, ArrowRight, Plus, Search } from 'lucide-react'
+import { AlertCircle, ArrowRight, Plus, Search } from '../../shared/ui/icons'
 import type { PagedResultOfAdminOperatorResponse, PagedResultOfPartySummaryResponse } from '../../shared/api/api.gen'
 import { Input, OpBadge, OpBtn, OpHeading, OpPanel, OpTable, QueryView, Select, StatusBadge, label, options, useGet } from '../../shared/ui/console'
 import { Pager, useUrlFilters } from './adminPartA'

@@ -2,7 +2,7 @@
    Hệ thống tự tính Chi phí chuẩn mỗi con (làm tròn lên) và vốn mục tiêu; người nuôi không nhập hai số này.
    Bắt buộc có khoản dự phòng hao hụt do Lô chịu. Không gửi mốc thì hệ thống tạo mốc mặc định: nhận cua xong, giữa vụ, quyết toán. */
 import { useState } from 'react'
-import { Plus, Save, Trash2 } from 'lucide-react'
+import { Plus, Save, Trash2 } from '../../shared/ui/icons'
 import type { BatchResponse, CostItemRequest, CostPlanRequest, MilestoneRequest } from '../../shared/api/api.gen'
 import {
   Checkbox, DecimalInput, Field, Input, Money, MoneyInput, OpBtn, OpDl, OpFacts, OpMore, OpNote, OpPanel, Select, errorMessage, formatVnd, options, useSend,

@@ -1,6 +1,6 @@
 /* Sửa một bản nháp bộ quy tắc: bảng sửa trực tiếp theo từng loại quy tắc, lưu (PUT …/rules) và áp dụng (POST …/activate). */
 import { useState, type ReactNode } from 'react'
-import { AlertTriangle, Plus, Save, Trash2, Zap } from 'lucide-react'
+import { AlertTriangle, Plus, Save, Trash2, Zap } from '../../../shared/ui/icons'
 import type { GradeRuleSetResponse, ReplaceRulesRequest } from '../../../shared/api/api.gen'
 import {
   DecimalInput, Field, Input, OpBadge, OpBtn, OpConfirm, OpFlow, OpHeading, OpNote, OpPanel, OpTable, Select, StatusBadge, TextArea,

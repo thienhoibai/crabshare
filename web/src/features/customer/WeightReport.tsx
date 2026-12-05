@@ -1,5 +1,5 @@
 import { useState } from 'react'
-import { Download, Scale } from 'lucide-react'
+import { Download, Scale } from '../../shared/ui/icons'
 import { useGet, useSend } from '../../shared/api/hooks'
 import { errorMessage, http } from '../../shared/api/http'
 import type { ShipmentLineResponse } from '../../shared/api/api.gen'

@@ -5,7 +5,7 @@
    (GET /api/batches/{code}/site-visits) nằm trong phần gấp lại. */
 import { useCallback, useEffect, useState } from 'react'
 import { useParams } from 'react-router'
-import { ArrowLeft, LocateFixed, MapPin } from 'lucide-react'
+import { ArrowLeft, LocateFixed, MapPin } from '../../shared/ui/icons'
 import type { BatchProgressResponse, BoxStateResponse, QcTaskResponse, SiteVisitReportResponse } from '../../shared/api/api.gen'
 import {
   Field, Input, NumberInput, OpAside, OpBack, OpBadge, OpBtn, OpConfirm, OpEmpty, OpFacts, OpHeading, OpKv, OpLoading, OpMore, OpNote, OpPanel, OpPhoto,

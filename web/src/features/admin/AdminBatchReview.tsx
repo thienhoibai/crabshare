@@ -2,7 +2,7 @@
    Lô chờ duyệt: POST /api/admin/batches/{code}/approve (ApproveBatchRequest) | request-revision | reject (RejectBatchRequest).
    Lô T, A do Quản trị soạn: POST /api/batches/{code}/submit, POST /api/batches/{code}/cancel (CancelBatchRequest). */
 import { useState } from 'react'
-import { Ban, Check, PencilLine, Send, X } from 'lucide-react'
+import { Ban, Check, PencilLine, Send, X } from '../../shared/ui/icons'
 import type { ApproveBatchRequest, BatchResponse, CancelBatchRequest, RejectBatchRequest } from '../../shared/api/api.gen'
 import { Field, Input, OpBtn, OpConfirm, OpFacts, OpNote, OpPanel, formatDate, formatVnd, useSend } from '../../shared/ui/console'
 import { ReasonField, localToIso, toLocalInput, type AdminBatch } from './adminPartA'

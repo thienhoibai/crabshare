@@ -1,7 +1,7 @@
 /* Tab Nhật ký của một Lô: nút ghi nhật ký hôm nay, các bản đã ghi (GET/POST /api/batches/{code}/production-logs),
    khoảng chỉ số nước để đối chiếu (GET/PUT …/production-thresholds, trong khối gấp) và nhật trình gộp của Lô (GET …/timeline). */
 import { useState } from 'react'
-import { CheckCircle2, NotebookPen } from 'lucide-react'
+import { CheckCircle2, NotebookPen } from '../../../../shared/ui/icons'
 import type { PagedResultOfProductionLogResponse, ProductionThresholdState } from '../../../../shared/api/api.gen'
 import { Field, Input, OpBadge, OpBtn, OpEmpty, OpMore, OpPanel, OpTable, OpTabs, QueryView, formatDate, useGet } from '../../../../shared/ui/console'
 import CareLogDialog from '../../CareLogDialog'

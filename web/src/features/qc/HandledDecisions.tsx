@@ -2,7 +2,7 @@
    đổi size, hạng hoặc loại bỏ (BR-157). Phiên bản cũ và chi tiết số đo nằm trong phần gấp lại.
    GET /api/crab-units/{crabCode}/grade-decisions. Người không đủ quyền bấm thì lỗi của máy chủ hiện trong hộp xác nhận. */
 import { useState } from 'react'
-import { ArrowLeft, Pencil, Trash2 } from 'lucide-react'
+import { ArrowLeft, Pencil, Trash2 } from '../../shared/ui/icons'
 import type { GradeDecisionResponse, SpecCount } from '../../shared/api/api.gen'
 import {
   AuthImage, OpBadge, OpBtn, OpEmpty, OpKv, OpMore, OpPanel, QueryView, StatusBadge, formatDateTime, label, specName, useGet,

@@ -1,5 +1,5 @@
 import { useState, type InputHTMLAttributes } from 'react'
-import { Eye, EyeOff } from 'lucide-react'
+import { Eye, EyeOff } from '../../shared/ui/icons'
 import { Input } from '../../shared/ui/console'
 
 export default function PasswordInput(props: Omit<InputHTMLAttributes<HTMLInputElement>, 'type'>) {

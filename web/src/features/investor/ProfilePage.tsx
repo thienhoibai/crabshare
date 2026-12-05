@@ -2,7 +2,7 @@
    Chưa xác minh thì mở sẵn mục xác minh (cá nhân) hoặc hồ sơ đối tác (tổ chức). Đổi thông tin pháp lý đã xác minh thì cần xác minh lại. */
 import { useState, type FormEvent } from 'react'
 import { useSearchParams } from 'react-router'
-import { ChevronRight } from 'lucide-react'
+import { ChevronRight } from '../../shared/ui/icons'
 import type { KycStatusResponse, PartyResponse, UpdatePartyRequest } from '../../shared/api/api.gen'
 import { useAuthStore } from '../../shared/auth/authStore'
 import KycVerification from '../accounts/KycVerification'
