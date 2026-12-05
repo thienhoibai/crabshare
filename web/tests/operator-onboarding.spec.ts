@@ -220,7 +220,7 @@ test('đăng ký hộ nuôi: tạo nháp tự làm mới phiên, gửi xét duy�
 
   await expect.poll(() => api.sent('POST', '/api/operators')[0]?.body).toMatchObject({ farmAddress: draftApp.farmAddress })
   await expect.poll(() => api.sent('POST', '/api/auth/refresh').length).toBeGreaterThanOrEqual(1)
-  await expect.poll(() => page.evaluate(() => JSON.parse(localStorage.getItem('crabshare-auth')!).state.token)).toBe('refreshed-operator-token')
+  await expect.poll(() => page.evaluate(() => JSON.parse(sessionStorage.getItem('crabshare-auth')!).state.token)).toBe('refreshed-operator-token')
   await expect(page.getByText('Đăng xuất rồi đăng nhập lại để mở cổng người nuôi.')).toHaveCount(0)
 
   await page.route('https://tile.openstreetmap.org/**', (route) => route.fulfill({ status: 204 }))

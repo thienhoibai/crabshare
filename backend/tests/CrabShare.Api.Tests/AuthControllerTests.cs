@@ -69,4 +69,23 @@ public class AuthControllerTests(WebApplicationFactory<Program> factory) : IClas
         var problem = await response.Content.ReadFromJsonAsync<JsonElement>();
         Assert.Equal("auth.google_unconfigured", problem.GetProperty("code").GetString());
     }
+
+    [Fact]
+    public async Task Quen_va_dat_lai_mat_khau_sai_du_lieu_tra_ve_400()
+    {
+        using var client = Client();
+
+        Assert.Equal(HttpStatusCode.BadRequest,
+            (await client.PostAsJsonAsync("/api/auth/forgot-password", new { email = "khong-hop-le" })).StatusCode);
+
+        Assert.Equal(HttpStatusCode.BadRequest,
+            (await client.GetAsync("/api/auth/reset-password/verify")).StatusCode);
+
+        var badVerify = await client.GetAsync("/api/auth/reset-password/verify?token=invalid-token");
+        Assert.Equal(HttpStatusCode.BadRequest, badVerify.StatusCode);
+        Assert.Equal("auth.invalid_reset_token", (await badVerify.Content.ReadFromJsonAsync<JsonElement>()).GetProperty("code").GetString());
+
+        Assert.Equal(HttpStatusCode.BadRequest,
+            (await client.PostAsJsonAsync("/api/auth/reset-password", new { token = "", newPassword = "123" })).StatusCode);
+    }
 }

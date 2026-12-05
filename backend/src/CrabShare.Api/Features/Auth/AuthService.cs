@@ -1,10 +1,12 @@
 using CrabShare.Api.Common;
 using CrabShare.Api.Common.Auth;
 using CrabShare.Api.Common.Errors;
+using CrabShare.Api.Infrastructure.Email;
 using CrabShare.Api.Infrastructure.Persistence;
 using CrabShare.Api.Infrastructure.Persistence.Entities;
 using Microsoft.AspNetCore.Identity;
 using Microsoft.EntityFrameworkCore;
+using Microsoft.Extensions.Options;
 
 namespace CrabShare.Api.Features.Auth;
 
@@ -18,8 +20,15 @@ public sealed class AuthService(
     TokenService tokens,
     TimeProvider clock,
     LoginAttemptLimiter limiter,
-    IGoogleTokenVerifier googleTokens)
+    IGoogleTokenVerifier googleTokens,
+    IEmailSender emailSender,
+    IOptions<EmailOptions> emailOptions,
+    IConfiguration config,
+    ILogger<AuthService> log)
 {
+    private const string GenericResetMessage =
+        "Nếu email này đã đăng ký trên CrabShare, chúng tôi đã gửi liên kết đặt lại mật khẩu. Vui lòng kiểm tra hộp thư đến và mục Thư rác.";
+
     private static readonly PasswordHasher<AppUser> Hasher = new();
     private static readonly AppUser DummyUser = new();
     private static readonly string DummyHash = Hasher.HashPassword(DummyUser, Guid.NewGuid().ToString());
@@ -145,6 +154,129 @@ public sealed class AuthService(
         return await IssueTokenAsync(user, ct);
     }
 
+    public async Task<ForgotPasswordResponse> ForgotPasswordAsync(ForgotPasswordRequest req, string? requestOrigin, CancellationToken ct)
+    {
+        var email = req.Email.Trim().ToLowerInvariant();
+        if (!limiter.TryBeginReset(email))
+            return new ForgotPasswordResponse(GenericResetMessage);
+
+        var user = await db.AppUsers.AsNoTracking().FirstOrDefaultAsync(u => u.Email == email, ct);
+        if (user is null || user.Status != "Active")
+        {
+            // Giữ tương đương thao tác băm/ký CPU giữa email có thật và không tồn tại.
+            _ = tokens.CreatePasswordResetToken(0, email, DummyHash);
+            return new ForgotPasswordResponse(GenericResetMessage);
+        }
+
+        var rawToken = tokens.CreatePasswordResetToken(user.UserId, user.Email, user.PasswordHash);
+        var baseUrl = ResolveTrustedWebBaseUrl(requestOrigin);
+        var resetUrl = $"{baseUrl}/dat-lai-mat-khau?token={Uri.EscapeDataString(rawToken)}";
+        var (html, text) = EmailTemplateRenderer.Render(
+            "Bảo mật tài khoản",
+            EmailTone.Brand,
+            "Đặt lại mật khẩu",
+            user.FullName,
+            "Yêu cầu đặt lại mật khẩu CrabShare",
+            "Chúng tôi nhận được yêu cầu đặt lại mật khẩu cho tài khoản này. Liên kết bên dưới chỉ dùng được một lần và sẽ hết hạn sau 30 phút. Nếu bạn không yêu cầu, hãy bỏ qua email này — mật khẩu hiện tại vẫn an toàn.",
+            "Đặt lại mật khẩu",
+            resetUrl);
+
+        try
+        {
+            // Không gắn RequestAborted để người dùng di động chuyển sang app Mail không làm huỷ lệnh gửi SMTP giữa chừng.
+            using var smtpCts = new CancellationTokenSource(TimeSpan.FromSeconds(15));
+            await emailSender.SendAsync(new EmailMessage(user.Email, "[CrabShare] Đặt lại mật khẩu tài khoản của bạn", html, text), smtpCts.Token);
+        }
+        catch (Exception ex)
+        {
+            log.LogWarning(ex, "Không gửi được email đặt lại mật khẩu tới {Email}", EmailTemplateRenderer.MaskEmail(user.Email));
+        }
+
+        return new ForgotPasswordResponse(GenericResetMessage);
+    }
+
+    public async Task<VerifyResetTokenResponse> VerifyResetTokenAsync(string token, CancellationToken ct)
+    {
+        var user = await LoadValidResetTargetAsync(token, ct);
+        return new VerifyResetTokenResponse(EmailTemplateRenderer.MaskEmail(user.Email));
+    }
+
+    public async Task ResetPasswordAsync(ResetPasswordRequest req, string? requestOrigin, CancellationToken ct)
+    {
+        var user = await LoadValidResetTargetAsync(req.Token, ct);
+        var oldHash = user.PasswordHash;
+        var newHash = Hasher.HashPassword(user, req.NewPassword);
+        var now = clock.GetUtcNow();
+
+        var updated = await db.AppUsers
+            .Where(u => u.UserId == user.UserId && u.Status == "Active" && u.PasswordHash == oldHash)
+            .ExecuteUpdateAsync(s => s
+                .SetProperty(u => u.PasswordHash, newHash)
+                .SetProperty(u => u.UpdatedAt, now), ct);
+        if (updated != 1)
+            throw InvalidResetToken();
+
+        limiter.Success(user.Email);
+        log.LogInformation("Đã đặt lại mật khẩu cho tài khoản #{UserId}", user.UserId);
+
+        var (html, text) = EmailTemplateRenderer.Render(
+            "Bảo mật tài khoản",
+            EmailTone.Warning,
+            "Mật khẩu đã thay đổi",
+            user.FullName,
+            "Mật khẩu CrabShare của bạn vừa được đặt lại",
+            "Mật khẩu đăng nhập đã được cập nhật và các phiên đăng nhập trước đó đã bị thu hồi. Nếu chính bạn vừa thực hiện, không cần làm gì thêm. Nếu không phải bạn, hãy đặt lại mật khẩu ngay để bảo vệ tài khoản.",
+            "Kiểm tra tài khoản",
+            $"{ResolveTrustedWebBaseUrl(requestOrigin)}/quen-mat-khau");
+        try
+        {
+            using var smtpCts = new CancellationTokenSource(TimeSpan.FromSeconds(15));
+            await emailSender.SendAsync(new EmailMessage(user.Email, "[CrabShare] Mật khẩu tài khoản của bạn vừa được thay đổi", html, text), smtpCts.Token);
+        }
+        catch (Exception ex)
+        {
+            log.LogWarning(ex, "Không gửi được email cảnh báo đổi mật khẩu tới {Email}", EmailTemplateRenderer.MaskEmail(user.Email));
+        }
+    }
+
+    private async Task<AppUser> LoadValidResetTargetAsync(string token, CancellationToken ct)
+    {
+        if (!tokens.TryReadPasswordResetUserId(token, out var userId))
+            throw InvalidResetToken();
+
+        var user = await db.AppUsers.AsNoTracking().FirstOrDefaultAsync(u => u.UserId == userId, ct);
+        if (user is null || user.Status != "Active" || !tokens.VerifyPasswordResetToken(token, user.UserId, user.Email, user.PasswordHash))
+            throw InvalidResetToken();
+
+        return user;
+    }
+
+    private string ResolveTrustedWebBaseUrl(string? requestOrigin)
+    {
+        var fallback = (emailOptions.Value.WebBaseUrl ?? "https://crabshare.vercel.app").TrimEnd('/');
+        if (string.IsNullOrWhiteSpace(requestOrigin)) return fallback;
+
+        var trimmed = requestOrigin.Trim().TrimEnd('/');
+        if (!Uri.TryCreate(trimmed, UriKind.Absolute, out var uri)
+            || uri.Scheme is not ("https" or "http")
+            || !string.IsNullOrEmpty(uri.UserInfo)
+            || uri.PathAndQuery != "/")
+            return fallback;
+
+        var matcher = CorsOrigins.Matcher(
+            ReadConfigList(config, "Cors:Origins"),
+            ReadConfigList(config, "Cors:OriginPatterns"));
+        return matcher(trimmed) ? trimmed : fallback;
+    }
+
+    private static string[] ReadConfigList(IConfiguration config, string key)
+        => config.GetSection(key).Get<string[]>() is { Length: > 0 } list
+            ? list
+            : config[key] is { Length: > 0 } raw ? [raw] : [];
+
+    private static AppException InvalidResetToken()
+        => new(StatusCodes.Status400BadRequest, "auth.invalid_reset_token", "Liên kết đặt lại mật khẩu không hợp lệ hoặc đã hết hạn.");
+
     private static void EnsureCanSignIn(AppUser user)
     {
         if (user.Status == "Locked")
@@ -208,7 +340,7 @@ public sealed class AuthService(
     private async Task<AuthResponse> IssueTokenAsync(AppUser user, CancellationToken ct)
     {
         var me = await ToMeAsync(user, ct);
-        var (token, expires) = tokens.Create(user.UserId, user.Email, user.FullName, me.Roles, me.OperatorId);
+        var (token, expires) = tokens.Create(user.UserId, user.Email, user.FullName, me.Roles, me.OperatorId, user.PasswordHash);
         return new AuthResponse(token, expires, me);
     }
 
