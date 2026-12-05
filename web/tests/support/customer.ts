@@ -7,7 +7,7 @@ import { batchP, batchT, mockPublic, trace } from './public'
 
 const site = (siteId: number, name: string, addressLine: string, extra: Partial<PartySiteResponse> = {}): PartySiteResponse => ({
   siteId, siteCode: `DA-${siteId}`, siteType: 'DeliveryAddress', name, addressLine, province: 'TP. Hồ Chí Minh', fullAddress: addressLine + ', TP. Hồ Chí Minh', deliveryPinConfirmed: true, latitude: 10.77, longitude: 106.7,
-  contactName: null, contactPhone: null, isDefault: false, status: 'Active', ...extra,
+  contactName: null, contactPhone: '0901234567', isDefault: false, status: 'Active', ...extra,
 })
 
 export const sites: PartySiteResponse[] = [

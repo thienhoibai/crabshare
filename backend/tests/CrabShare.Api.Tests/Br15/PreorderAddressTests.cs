@@ -9,6 +9,24 @@ namespace CrabShare.Api.Tests.Br15;
 public sealed class PreorderAddressTests(DeliveryQuoteEmailFixture f) : IClassFixture<DeliveryQuoteEmailFixture>
 {
     [Fact]
+    public async Task Checkout_requires_a_contact_and_snapshots_the_optional_backup()
+    {
+        var batch = await Br15Scenario.TBatchAsync(f, holding: false);
+        var customer = await Br15Scenario.CustomerAsync(f);
+        using var client = customer.Client(f);
+        object Draft(string phone, string? backup) => new {
+            batchCode = batch.Code, deliverySiteId = customer.SiteId, recipientName = "Nhà hàng demo",
+            recipientPhone = phone, backupRecipientPhone = backup,
+            lines = new[] { new { specCode = "FAT-L-SPECIAL", mode = "ByCount", qtyCrabs = 10 } }
+        };
+        foreach (var bad in new[] { Draft("", null), Draft("0000000000", null), Draft("0901234567", "abc") })
+            Assert.Equal("preorder.recipient_phone", await Br15Fixture.ErrorCode(await Br15Fixture.PostJson(client, "/api/preorders",bad)));
+        var ok = await Br15Fixture.Body(await Br15Fixture.PostJson(client, "/api/preorders",Draft("0901 234 567", "0901234568")));
+        Assert.Equal("0901234567",ok.GetProperty("recipientPhone").GetString());
+        Assert.Equal("0901234568",ok.GetProperty("backupRecipientPhone").GetString());
+    }
+
+    [Fact]
     public async Task Two_delivery_addresses_create_independent_orders_deposits_and_tranches_with_address_snapshots()
     {
         var batch = await Br15Scenario.FundingBatchAsync(f, zeroPreorderRatio: true);
@@ -17,7 +35,7 @@ public sealed class PreorderAddressTests(DeliveryQuoteEmailFixture f) : IClassFi
         using var client = buyer.Client(f);
         var siteB = await Br15Fixture.Body(await Br15Fixture.PostJson(client, "/api/me/sites", new
         {
-            siteType = "DeliveryAddress", name = "Chi nhánh B", addressLine = "Chi nhánh B, Xã Hòa Bình", province = "Tỉnh Cà Mau", deliveryPinConfirmed = true, latitude = 9.282m, longitude = 105.625m,
+            siteType = "DeliveryAddress", name = "Chi nhánh B", contactPhone = "0909000222", addressLine = "Chi nhánh B, Xã Hòa Bình", province = "Tỉnh Cà Mau", deliveryPinConfirmed = true, latitude = 9.282m, longitude = 105.625m,
         }));
         object Draft(long siteId, long? quoteId = null) => new
         {

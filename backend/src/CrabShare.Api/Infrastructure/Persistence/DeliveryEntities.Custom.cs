@@ -87,6 +87,7 @@ public sealed class ShipmentLine : DeliveryRecord
 
 public sealed class DeliveryAcceptance : DeliveryRecord
 {
+    [Column("excluded_crab_codes_json")] public string? ExcludedCodesJson { get; set; }
     [Column("shipment_id")] public long ShipmentId { get; set; }
     [Column("order_id")] public long OrderId { get; set; }
     [Column("tranche_id")] public long TrancheId { get; set; }

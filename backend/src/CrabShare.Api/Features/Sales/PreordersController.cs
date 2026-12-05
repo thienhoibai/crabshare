@@ -26,6 +26,10 @@ public sealed class PreordersController(PreorderService preorders) : ControllerB
     [Authorize]
     public async Task<ActionResult<PreorderResponse>> Get(string orderNo, CancellationToken ct) => Ok(await preorders.GetAsync(orderNo, ct));
 
+    [HttpGet("{orderNo}/tranches/{id:long}/replacements")]
+    public async Task<ActionResult<IReadOnlyList<ReplacementBatch>>> Replacements(string orderNo, long id, CancellationToken ct)
+        => Ok(await preorders.ReplacementsAsync(orderNo, id, ct));
+
     [HttpPost("{orderNo}/cancel")]
     [EndpointSummary("Huỷ đơn: chưa cọc không mất gì; đã cọc khi Lô còn gọi vốn thì cọc giữ tới khi đóng gọi vốn; Lô đã mở thì mất cọc (BR-096, BR-097)")]
     public async Task<ActionResult<PreorderResponse>> Cancel(string orderNo, CancelPreorderRequest req, CancellationToken ct)

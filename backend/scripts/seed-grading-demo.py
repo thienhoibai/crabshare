@@ -38,7 +38,7 @@ def prepare_batch(admin, farmer):
     if batch is None:
         terms = {"title": TITLE, "crabType": "FatteningMudCrab", "plannedQuantity": COUNT,
                  "hasHolding": False, "expectedAvgWeightG": 500, "expectedGrade": "Cấp 1",
-                 "saleDays": 14, "deliveryRadiusKm": 400, "dispatchSiteId": template["dispatchSite"]["siteId"],
+                 "saleDays": 14, "deliveryRadiusKm": 200, "dispatchSiteId": template["dispatchSite"]["siteId"],
                  "expectedReceiptDate": str(date.today() + timedelta(days=10)), "floorPricePerKg": 300000,
                  "offtakeBuyerPartyId": template["offtakeBuyer"]["partyId"], "settlementBasis": "StandardCost",
                  "offers": [{"specCode": "FAT-XL-G1", "pricePerKg": 420000, "conversionWeightG": 500,

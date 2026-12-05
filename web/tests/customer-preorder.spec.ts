@@ -16,6 +16,22 @@ async function open(page: Page, api: Api) {
   await expect(page.getByRole('heading', { name: 'Đặt trước', level: 1 })).toBeVisible()
 }
 
+test('tuyến xa thiếu giá giữ số lượng qua tải lại và chặn đặt cọc', async ({ page, api }) => {
+  mockCustomer(api)
+  api.get(`/api/batches/${batchP.batchCode}/delivery-area`, {
+    distanceKm: 85, outsideRadius: true, hasCoordinates: true, requiresDeliveryQuote: false,
+    feePerTranche: 0, tariffUnavailable: true, feeBands: [],
+  })
+  await signIn(page, 'Customer')
+  await page.goto(URL)
+  await page.getByLabel('Số con Cua gạch L hạng A', { exact: true }).fill('30')
+  await expect(aside(page)).toContainText('Tuyến giao xa chưa có mức phí hợp lệ')
+  await page.reload()
+  await expect(page.getByLabel('Số con Cua gạch L hạng A', { exact: true })).toHaveValue('30')
+  await expect(aside(page).getByRole('button', { name: /đặt trước/i })).toBeDisabled()
+  expect(api.sent('POST', '/api/preorders')).toHaveLength(0)
+})
+
 test('chọn lô và đặt trước trong cổng khách hàng', async ({ page, api }) => {
   mockCustomer(api)
   await signIn(page, 'Customer')
@@ -49,7 +65,7 @@ test('trên điện thoại nhìn thấy nút đặt trước và nhập số l�
   const spec = page.getByRole('heading', { name: 'Cua gạch L hạng A', exact: true })
   const quantity = page.getByLabel('Số con Cua gạch L hạng A', { exact: true })
   await expect(spec).toBeVisible()
-  const dispatch = aside(page).locator('details')
+  const dispatch = aside(page).locator('details').filter({ has: page.locator('summary', { hasText: 'Giao từ' }) })
   await expect(dispatch).toHaveJSProperty('open', false)
   await dispatch.locator('summary').focus()
   await page.keyboard.press('Enter')
@@ -127,6 +143,7 @@ test('đặt theo số con và theo kg, chọn nơi nhận, gửi đơn, quét Q
   await submit(page).click()
   const body: PreorderRequest = {
     batchCode: batchP.batchCode,
+    recipientName: sites[1].name, recipientPhone: sites[1].contactPhone!,
     deliverySiteId: 12,
     lines: [{ specCode: 'RC-L-A', mode: 'ByCount', qtyCrabs: 30 }, { specCode: 'RC-M-A', mode: 'ByKg', qtyKg: 5 }],
     tranches: null,
@@ -279,6 +296,7 @@ test('chia hai đợt giao thì gửi kèm ngày và số lượng từng đợt
 
   const body: PreorderRequest = {
     batchCode: batchP.batchCode,
+    recipientName: sites[0].name, recipientPhone: sites[0].contactPhone!,
     deliverySiteId: 11,
     lines: [{ specCode: 'RC-L-A', mode: 'ByCount', qtyCrabs: 30 }],
     tranches: [
@@ -419,7 +437,7 @@ test('địa chỉ ngoài bán kính phải xin báo phí và đồng ý điều
   const summary = aside(page)
   const receiver = summary.getByRole('combobox', { name: 'Địa chỉ nhận hàng' })
   const warning = summary.getByText('Giao xa có phụ phí', { exact: true })
-  await expect(summary.locator('summary')).toHaveText(`Giao từ ${batchP.executorName}`)
+  await expect(summary.locator('summary', { hasText: 'Giao từ' })).toHaveText(`Giao từ ${batchP.executorName}`)
   await expect(summary.getByText('Cách trại 85,2 km')).toBeVisible()
   await expect(warning).toBeVisible()
   await expect(summary.getByText(/Cua có thể yếu đi khi vận chuyển xa/)).toBeVisible()
@@ -503,6 +521,8 @@ test('85,2 km hiện bảng giá, cập nhật tổng theo đợt và đặt tr�
   await dialog.getByLabel('Ngày đến hạn giao').nth(1).fill(dateFromNow(27))
   await dialog.getByRole('button', { name: 'Lưu lịch giao' }).click()
   await expect(card).toContainText(/2 đợt × 100.000.*200.000/)
+  await expect(confirm).toBeDisabled()
+  await card.getByRole('switch').click()
   await confirm.click()
   await expect(page.getByRole('heading', { name: 'Chuyển cọc để giữ đơn' })).toBeVisible()
   expect(api.sent('POST', '/api/preorders/delivery-quotes')).toHaveLength(0)

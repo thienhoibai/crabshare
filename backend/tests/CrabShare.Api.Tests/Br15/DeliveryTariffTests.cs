@@ -34,6 +34,26 @@ public sealed class DeliveryTariffTests(DeliveryTariffFixture f) : IClassFixture
     }
 
     [Fact]
+    public async Task Invalid_far_tariff_preserves_distance_classification_and_creates_no_order()
+    {
+        using var app = f.Factory.WithWebHostBuilder(b => b.UseSetting("DeliveryTariff:From50Km","0"));
+        var batch = await Br15Scenario.TBatchAsync(f, holding:false);
+        var customer = await Br15Scenario.CustomerAsync(f,9.526221m,105.0500m);
+        using var client = app.CreateClient();
+        using var auth = customer.Client(f);
+        foreach (var header in auth.DefaultRequestHeaders) client.DefaultRequestHeaders.Add(header.Key, header.Value);
+        var area = await Br15Fixture.Body(await client.GetAsync($"/api/batches/{batch.Code}/delivery-area?siteId={customer.SiteId}"));
+        Assert.True(area.GetProperty("outsideRadius").GetBoolean());
+        Assert.True(area.GetProperty("tariffUnavailable").GetBoolean());
+        var res = await Br15Fixture.PostJson(client,"/api/preorders",new { batchCode=batch.Code,deliverySiteId=customer.SiteId,
+            expectedDeliveryFeeTotal=0,acceptFreshnessRisk=true,acceptDeliveryTerms=true,
+            lines=new[]{ new { specCode="FAT-L-SPECIAL",mode="ByCount",qtyCrabs=10 } } });
+        Assert.Equal("preorder.tariff_unavailable",await Br15Fixture.ErrorCode(res));
+        await using var db=f.OpenDb();
+        Assert.False(await db.SalesOrders.AnyAsync(o=>o.BatchId==batch.BatchId));
+    }
+
+    [Fact]
     public async Task Automatic_fee_matches_preview_and_is_saved_for_each_tranche_without_changing_the_deposit()
     {
         var batch = await Br15Scenario.FundingBatchAsync(f, zeroPreorderRatio: true);
@@ -63,6 +83,13 @@ public sealed class DeliveryTariffTests(DeliveryTariffFixture f) : IClassFixture
         Assert.Equal(810000L, order.GetProperty("depositAmount").GetInt64());
         Assert.All(order.GetProperty("tranches").EnumerateArray(), t => Assert.Equal(100000L, t.GetProperty("deliveryFee").GetInt64()));
         await using var db = f.OpenDb();
+        var basis = order.GetProperty("deliveryBasis");
+        Assert.Equal("Tariff", basis.GetProperty("pricing").GetString());
+        Assert.Equal(50,basis.GetProperty("band").GetProperty("fromKm").GetInt32());
+        var dispatchSite = await db.Batches.Where(b => b.BatchId == batch.BatchId).Select(b => b.DispatchSiteId).SingleAsync();
+        await db.PartySites.Where(s => s.PartyRecordId == dispatchSite).ExecuteUpdateAsync(u => u.SetProperty(s => s.Latitude, 11m));
+        var history = await Br15Fixture.Body(await client.GetAsync("/api/preorders/" + order.GetProperty("orderNo").GetString()));
+        Assert.Equal(basis.GetRawText(),history.GetProperty("deliveryBasis").GetRawText());
         Assert.False(await db.PreorderDeliveryQuotes.AnyAsync(q => q.BatchId == batch.BatchId));
         Assert.Equal(1, await db.SalesOrders.CountAsync(o => o.BatchId == batch.BatchId));
     }

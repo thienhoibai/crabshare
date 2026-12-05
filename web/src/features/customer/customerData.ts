@@ -72,7 +72,7 @@ export const useMyOrders = (page = 1) => useGet<PagedResultOfPreorderResponse>('
 const deliveriesUrl = (orderNo: string) => `/api/preorders/${encodeURIComponent(orderNo)}/deliveries`
 
 /** Chuyến giao, nghiệm thu và hoá đơn của một đơn. */
-export const useOrderDeliveries = (orderNo: string | null) => useGet<OrderDeliveriesResponse>(orderNo ? deliveriesUrl(orderNo) : null)
+export const useOrderDeliveries = (orderNo: string | null) => useGet<OrderDeliveriesResponse>(orderNo ? deliveriesUrl(orderNo) : null, undefined, { refetchInterval: q => q.state.data?.shipments.some(s => s.status === "Dispatched" || s.status === "Scheduled") ? 5000 : false })
 
 /** Chuyến giao của nhiều đơn một lúc; dùng chung bộ nhớ đệm với useOrderDeliveries. */
 export function useDeliveriesOf(orderNos: string[]) {
