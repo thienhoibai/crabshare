@@ -95,7 +95,8 @@ html:has(.setup-workspace), body:has(.setup-workspace) { overflow-x: clip; }
 .setup-card .op-radio { grid-template-columns: repeat(2, minmax(0, 1fr)); gap: .75rem; }
 .setup-card .op-radio > label { display: flex; align-items: center; gap: .625rem; min-height: 3.25rem; border-radius: .5rem; background: var(--surface); }
 .setup-card .op-radio > label:has(input:checked) { background: var(--setup-selected); border-color: var(--setup-action); box-shadow: none; }
-.setup-card .op-radio input { position: static; opacity: 1; accent-color: var(--setup-action); }
+.setup-card .op-radio__mark { margin-top: 0; }
+.setup-card .op-radio > label:has(input:checked) .op-radio__mark { border-color: var(--setup-action); background: var(--setup-action); }
 .setup-preview { display: grid; gap: .75rem; margin: 0; padding: 0; border: 0; min-width: 0; pointer-events: none; }
 .setup-preview legend { margin-bottom: .5rem; }
 .setup-actions { display: flex; flex-wrap: wrap; justify-content: flex-end; gap: .75rem; }

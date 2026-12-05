@@ -35,7 +35,7 @@ export default function CareLogDialog({ batchCode, batchTitle, logDate, onClose 
       error={record.error}
       disabled={feedKg === null || ph === null || waterTempC === null || salinityPpt === null}
       onClose={onClose}
-      onConfirm={() => record.mutate({ feedKg, ph, waterTempC, salinityPpt, note: note.trim() || null, logDate: logDate ?? null })}
+      onConfirm={() => record.mutate({ feedKg, ph, waterTempC, salinityPpt, note: note.trim() || null, logDate })}
     >
       <Field label="Thức ăn đã cho" required>
         <DecimalInput unit="kg" value={feedKg} onChange={setFeedKg} autoFocus />
