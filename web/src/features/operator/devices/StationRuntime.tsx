@@ -3,6 +3,8 @@ import { OpNote, formatDateTime, useGet } from '../../../shared/ui/console'
 import { StationConnection } from './StationConnection'
 
 export interface StationState {
+  intakeLoadPresent?: boolean
+  workId?: string | null
   hardwareOnline: boolean
   busy: boolean
   doorClosed: boolean | null
@@ -71,18 +73,16 @@ function fmt(v: number | null | undefined, digits = 1): string {
     : '—'
 }
 
-function intakeMode(s?: StationState | null) {
-  return s?.doorClosed === false && !s.busy && !s.sessionNo
-}
-
 export function StationRuntime({
   code,
   onStateChange,
+  mode,
   connectionOnly = false,
   showConnection = true,
   controls,
 }: {
   code: string
+  mode?: "Intake" | "Grading" | null
   onStateChange?: (report: RuntimeResponse | undefined) => void
   connectionOnly?: boolean
   showConnection?: boolean
@@ -97,13 +97,13 @@ export function StationRuntime({
 
   useEffect(() => {
     onStateChange?.(runtime.isError ? undefined : runtime.data)
-    const w = intakeMode(runtime.data?.state) ? null : runtime.data?.state?.weightG
+    const w = mode === 'Intake' ? null : runtime.data?.state?.weightG
     const stamp = runtime.data?.receivedAt ?? null
     if (typeof w === 'number' && Number.isFinite(w) && stamp && stamp !== lastStampRef.current) {
       lastStampRef.current = stamp
       setSamples((prev) => [...prev.slice(-44), w])
     }
-  }, [runtime.data, runtime.isError, onStateChange])
+  }, [runtime.data, runtime.isError, onStateChange, mode])
 
   const connection = <StationConnection key={code} code={code} report={runtime.data}
     loading={runtime.isPending} error={runtime.isError} fetching={runtime.isFetching}
@@ -112,7 +112,7 @@ export function StationRuntime({
 
   const report = runtime.data
   const s = report?.state
-  const intake = intakeMode(s)
+  const intake = mode === 'Intake'
   const weight = intake ? s?.finalIntakeWeightG : s?.weightG
   const online = !runtime.isError && !!(s && report?.fresh && s.hardwareOnline)
   const rgbKey = s?.rgb && LED_META[s.rgb] ? s.rgb : 'off'

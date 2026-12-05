@@ -106,10 +106,10 @@ export default function OrderDetailPage() {
   const refundPaid = d?.refundPaid ?? 0
   const specName = (code: string) => o.lines.find((l) => l.specCode === code)?.specName ?? code
   const minDate = earliestDeliveryDate(order.data?.earliestDeliveryDate ?? batch.data?.expectedReceiptDate)
-  const splitLines: SplitLine[] = o.lines.map((l) => ({ specCode: l.specCode, specName: l.specName, mode: l.mode, qty: (l.mode === 'ByKg' ? l.qtyKg : l.qtyCrabs) ?? 0 }))
+  const splitLines: SplitLine[] = o.lines.map((l) => ({ specCode: l.specCode, specName: l.specName, pricePerKg: l.pricePerKg, conversionWeightG: l.conversionWeightG, mode: l.mode, qty: (l.mode === 'ByKg' ? l.qtyKg : l.qtyCrabs) ?? 0 }))
   const canSplit = !d?.batchHasNoStock && CANCELLABLE.includes(o.status) && !(o.deliveryFeeTotal != null && o.deliveryFeeTotal > 0) && o.tranches.every((t) => t.status === 'Planned' && !t.scheduleVersion)
   const consequence = cancelConsequence(o)
-  const splitError = split ? splitProblem(splitLines, split, minDate) : null
+  const splitError = split ? splitProblem(splitLines, split, minDate, o.deliveryBasis?.farTrancheMinVnd) : null
   const traceUrl = d?.traceCode ? `${window.location.origin}/truy-xuat/${encodeURIComponent(d.traceCode)}` : null
 
   const tabs: TabItem<Tab>[] = [
@@ -261,7 +261,7 @@ export default function OrderDetailPage() {
       {split && (
         <OpConfirm wide title="Chia lại đợt giao" confirmLabel="Lưu các đợt giao" pending={saveSplit.isPending} error={saveSplit.error} disabled={!!splitError}
           onConfirm={() => saveSplit.mutate({ tranches: toTrancheRequests(splitLines, split) })} onClose={() => setSplit(null)}>
-          <TrancheEditor lines={splitLines} value={split} onChange={setSplit} minDate={minDate} />
+          <TrancheEditor lines={splitLines} value={split} onChange={setSplit} minDate={minDate} minimum={o.deliveryBasis?.farTrancheMinVnd} />
           {splitError && <p className="op-danger" style={{ fontSize: 14 }}>{splitError}</p>}
         </OpConfirm>
       )}

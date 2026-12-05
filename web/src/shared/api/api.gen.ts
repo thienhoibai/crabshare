@@ -300,6 +300,8 @@ export interface AuthResponse {
 }
 
 export interface AvailabilityResponse {
+  farTrancheMinVnd?: number
+  allowLocalRemainder?: boolean
   batchCode: string
   acceptingPreorders: boolean
   sellableCrabs: number
@@ -359,6 +361,8 @@ export interface BatchProgressResponse {
 }
 
 export interface BatchRequest {
+  farTrancheMinVnd?: number
+  allowLocalRemainder?: boolean
   title: string
   crabType: string
   plannedQuantity?: number
@@ -383,6 +387,8 @@ export interface BatchRequest {
 }
 
 export interface BatchResponse {
+  farTrancheMinVnd?: number
+  allowLocalRemainder?: boolean
   batchCode: string
   batchMode: string
   status: string
@@ -810,6 +816,8 @@ export interface DeliveryAreaResponse {
 }
 
 export interface DeliveryBasis {
+  farTrancheMinVnd?: number
+  localRemainderOrder?: boolean
   originName: string
   originAddress: string
   originLat: number

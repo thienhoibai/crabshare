@@ -237,6 +237,13 @@ test('đăng ký hộ nuôi: tạo nháp tự làm mới phiên, gửi xét duy�
   await expect(page.getByRole('status').filter({ hasText: 'Bản đồ đang hiển thị khu vực Xã Năm Căn' })).toBeVisible()
   const pinAtCenter = page.getByRole('button', { name: 'Ghim tại tâm bản đồ' })
   await expect(pinAtCenter).toBeDisabled()
+  await page.getByRole('button', { name: 'Xem toàn Việt Nam' }).click()
+  const farmMap = page.getByLabel('Bản đồ vị trí trại')
+  await expect(farmMap.getByText('Quần đảo Hoàng Sa', { exact: true })).toBeInViewport()
+  await expect(farmMap.getByText('Quần đảo Trường Sa', { exact: true })).toBeInViewport()
+  await expect(farmMap.getByText('Đảo Phú Quốc', { exact: true })).toBeInViewport()
+  await expect(farmMap.locator('path.vn-reef')).toHaveCount(1)
+
 
   await page.context().grantPermissions(['geolocation'])
   await page.context().setGeolocation({ latitude: 9.18, longitude: 105.16 })

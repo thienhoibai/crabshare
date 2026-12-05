@@ -7,7 +7,7 @@ import type { AdminOperatorResponse, PartyDocumentResponse, PartyDossierResponse
 import { PartyDocumentFile } from '../../shared/party/PartyDocuments'
 import { AuthImage, OpKv, OpNote, OpPanel, QueryView, StatusBadge, formatDate, label } from '../../shared/ui/console'
 
-const LocationMap = lazy(() => import('../../shared/party/LocationMap'))
+const LocationMap = lazy(() => import('../../shared/party/LeafletLocationMap'))
 
 export function scrollToReviewSection(id: string) {
   document.getElementById(id)?.scrollIntoView({ behavior: 'smooth', block: 'center' })

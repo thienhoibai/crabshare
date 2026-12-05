@@ -1,0 +1,85 @@
+--- a/app.py
++++ b/app.py
+@@ -171,5 +171,12 @@
+             distance = s.get("distance_mm")
+             tof_mm = int(round(distance)) if not isinstance(distance, bool) and isinstance(distance, (int, float)) and 1 <= distance <= 2000 else None
++            work = s.get("work") or {}
++            graded = s.get("last_result") or {}
++            final_g = progress.get("final_grams") if s["busy"] else None
++            if not s["busy"] and graded.get("complete") and flow.get("crab_tag") == graded.get("crab_tag"):
++                final_g = graded.get("grams")
+             body = {
++                "workId": work.get("id"),
++                "intakeLoadPresent": s.get("intake_load_present", False),
+                 "hardwareOnline": s["hardware_online"], "busy": s["busy"],
+                 "doorClosed": None if s["inputs"]["door"] is None else s["inputs"]["door"] == 0,
+@@ -183,6 +190,6 @@
+                 "finalIntakeWeightG": (s.get("final_intake_weight") or {}).get("grams"),
+                 "finalIntakeReadingId": (s.get("final_intake_weight") or {}).get("id"),
+-                "weightG": reading.get("weight_g"),
+-                "instantG": reading.get("instant_g"),
++                "weightG": final_g if work.get("mode") == "Grading" else None,
++                "instantG": None,
+                 "rawSpreadG": reading.get("raw_spread_g"),
+                 "filteredSpreadG": reading.get("filtered_spread_g"),
+@@ -209,4 +216,10 @@
+                                         json.dumps(body, ensure_ascii=True, allow_nan=False).encode(),
+                                         {"Content-Type": "application/json"})
++                work = (response or {}).get("work") or {}
++                with self.lock:
++                    if self.state.get("work") != work:
++                        self.intake_scale = IntakeWeight()
++                        self.state["final_intake_weight"] = None
++                        self.state["work"] = work
+                 if response and response.get("start"):
+                     cmd = response["start"]
+@@ -228,4 +241,8 @@
+                 last_error = None
+             except (LinkError, ValueError) as exc:
++                with self.lock:
++                    self.state.pop("work", None)
++                    self.state["final_intake_weight"] = None
++                    self.intake_scale = IntakeWeight()
+                 message = str(exc)
+                 if message != last_error:
+@@ -285,4 +302,5 @@
+         with self.lock:
+             state = copy.deepcopy(self.state)
++            state["intake_load_present"] = self.intake_scale.loaded
+             if time.monotonic() - self.intake_sample_at > 5 or (state.get("live_errors") or {}).get("scale"):
+                 state["final_intake_weight"] = None
+@@ -346,4 +364,6 @@
+             snapshot = self.snapshot()
+             flow = snapshot.get("physical_flow") or {}
++            if session and (snapshot.get("work") or {}).get("mode") != "Grading":
++                raise ValueError("Chọn Phân hạng cua trên CrabShare trước khi đo.")
+             if self.local_override and session is not None:
+                 raise ValueError("Trạm đang lưu cục bộ. Chuyển lại CrabShare để cân phiên này.")
+--- a/static/app.js
++++ b/static/app.js
+@@ -9,9 +9,13 @@
+ const scaleDetails=document.createElement('div');scaleDetails.className='scale-details';scaleDetails.id='scale-details';$('spark').after(scaleDetails);
+ function intakeDisplay(s) {
+-  return s.hardware_online && s.live_enabled && !s.busy && s.inputs?.door === 1 && !s.physical_flow?.session_no;
++  return s.work?.mode === 'Intake' && s.hardware_online && s.live_enabled && !s.busy && s.inputs?.door === 1 && !s.physical_flow?.session_no;
+ }
+ function renderScaleDetails(s){
+-  if (intakeDisplay(s)) {
+-    const grams = s.final_intake_weight?.grams;
++  if (!s.local_override) {
++    const work = s.work;
++    const result = s.last_result;
++    const graded = s.busy ? s.cycle_progress?.final_grams :
++      result?.complete && result.crab_tag === s.physical_flow?.crab_tag ? result.grams : null;
++    const grams = intakeDisplay(s) ? s.final_intake_weight?.grams : work?.mode === 'Grading' ? graded : null;
+     $('weight').textContent = typeof grams === 'number' ? fmt(grams,1) : '—';
+     $('weight-unit').textContent = 'g';
+@@ -19,5 +23,7 @@
+     $('raw-value').textContent = '';
+     $('spark-line').setAttribute('d','');
+-    scaleDetails.textContent = '';
++    const mode = work?.mode === 'Grading' ? 'Phân hạng cua' : 'Cân nhập cua';
++    scaleDetails.textContent = work?.id ? mode + ' · ' + work.reference : 'Chờ chọn chế độ';
++    if (!work?.id) $('weight-caption').textContent = 'Chọn chế độ trên CrabShare';
+     return;
+   }
