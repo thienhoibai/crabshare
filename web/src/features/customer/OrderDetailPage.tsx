@@ -107,7 +107,7 @@ export default function OrderDetailPage() {
   const specName = (code: string) => o.lines.find((l) => l.specCode === code)?.specName ?? code
   const minDate = earliestDeliveryDate(order.data?.earliestDeliveryDate ?? batch.data?.expectedReceiptDate)
   const splitLines: SplitLine[] = o.lines.map((l) => ({ specCode: l.specCode, specName: l.specName, mode: l.mode, qty: (l.mode === 'ByKg' ? l.qtyKg : l.qtyCrabs) ?? 0 }))
-  const canSplit = !d?.batchHasNoStock && CANCELLABLE.includes(o.status) && !o.outsideRadius && o.tranches.every((t) => t.status === 'Planned')
+  const canSplit = !d?.batchHasNoStock && CANCELLABLE.includes(o.status) && !(o.deliveryFeeTotal != null && o.deliveryFeeTotal > 0) && o.tranches.every((t) => t.status === 'Planned' && !t.scheduleVersion)
   const consequence = cancelConsequence(o)
   const splitError = split ? splitProblem(splitLines, split, minDate) : null
   const traceUrl = d?.traceCode ? `${window.location.origin}/truy-xuat/${encodeURIComponent(d.traceCode)}` : null
@@ -154,10 +154,10 @@ export default function OrderDetailPage() {
         <OpNote tone="info">Trại hết cua để giao. Khi trại xử lý xong các đợt, phần cọc chưa dùng sẽ được hoàn lại.</OpNote>
       )}
       {o.outsideRadius && (
-        <OpNote tone="info">
+        <OpNote tone="danger">
           <b>Đơn giao xa ({o.deliveryDistanceKm !== null ? fmtKm(o.deliveryDistanceKm) : ''}):</b>{' '}
-          {o.deliveryTerms ? `${o.deliveryTerms}. ` : ''}
-          {o.deliveryFeeTotal != null ? `Tổng phụ phí giao xa: ${formatVnd(o.deliveryFeeTotal)}. ` : ''}
+          {o.deliveryTerms ? `${o.deliveryTerms} ` : ''}
+          {o.deliveryFeeTotal ? `Tổng phụ phí giao xa đã chốt: ${formatVnd(o.deliveryFeeTotal)}.` : ''}
         </OpNote>
       )}
 
@@ -203,7 +203,7 @@ export default function OrderDetailPage() {
                         key: 'lines', header: 'Số lượng',
                         cell: (t) => t.lines.map((l) => <div key={l.specCode}>{specName(l.specCode)}: <b>{l.qtyKg !== null ? fmtKg(l.qtyKg) : `${l.qtyCrabs ?? 0} con`}</b></div>),
                       },
-                      ...(o.outsideRadius ? [{ key: 'fee', header: 'Phụ phí giao xa', num: true, cell: (t: typeof o.tranches[number]) => <Money value={t.deliveryFee ?? 0} /> }] : []),
+                      ...(o.deliveryFeeTotal ? [{ key: 'fee', header: 'Phụ phí giao xa', num: true, cell: (t: typeof o.tranches[number]) => <Money value={t.deliveryFee ?? 0} /> }] : []),
                       { key: 'status', header: 'Trạng thái', cell: (t) => <StatusBadge kind="deliveryTranche" value={t.status} /> },
                     ]}
                   />
@@ -228,15 +228,14 @@ export default function OrderDetailPage() {
           <OpKv items={[
             { label: 'Giao tới', value: o.deliveryAddress },
             { label: 'Người nhận', value: [o.recipientName, o.recipientPhone, o.backupRecipientPhone].filter(Boolean).join(' · ') || 'Chưa ghi nhận' },
-            { label: 'Căn cứ phí khi đặt', value: o.deliveryBasis ? <details>
-              <summary>{o.deliveryBasis.distanceKm.toLocaleString('vi-VN', { maximumFractionDigits: 1 })} km · Xem cách tính</summary>
+            { label: 'Lộ trình khi đặt', value: o.deliveryBasis ? <details>
+              <summary>{o.deliveryBasis.distanceKm.toLocaleString('vi-VN', { maximumFractionDigits: 1 })} km · Xem lộ trình</summary>
               <p>{o.deliveryBasis.originName} · {o.deliveryBasis.originAddress} → {o.deliveryBasis.destinationAddress}</p>
-              {o.deliveryBasis.band && <p>Bậc phí từ {o.deliveryBasis.band.fromKm} km</p>}
-              {Object.entries(o.deliveryBasis.fees).map(([seq, fee]) => <p key={seq}>Đợt {seq} · {formatVnd(fee)}</p>)}
-            </details> : 'Đơn cũ chưa lưu căn cứ phí' },
+              {o.deliveryBasis.fees && Object.entries(o.deliveryBasis.fees).filter(([, fee]) => fee > 0).map(([seq, fee]) => <p key={seq}>Đợt {seq} · {formatVnd(fee)}</p>)}
+            </details> : 'Đơn cũ chưa lưu lộ trình' },
             { label: 'Khoảng cách', value: o.deliveryDistanceKm !== null ? fmtKm(o.deliveryDistanceKm) : null },
             { label: 'Đặt lúc', value: formatDateTime(o.placedAt) },
-            { label: 'Tổng phụ phí giao xa', value: <Money value={o.deliveryFeeTotal ?? (o.outsideRadius ? null : 0)} /> },
+            ...(o.deliveryFeeTotal ? [{ label: 'Tổng phụ phí giao xa', value: <Money value={o.deliveryFeeTotal} /> }] : []),
           ]} />
           {traceUrl && (
             <a className="op-tile" href={`/truy-xuat/${encodeURIComponent(d?.traceCode ?? '')}`}>

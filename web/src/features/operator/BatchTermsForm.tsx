@@ -1,7 +1,7 @@
 /* Điều khoản của một Lô P nháp (BatchRequest, BR-018…055): POST /api/batches khi tạo, PUT /api/batches/{code} khi sửa.
    Form chia hai bước ngắn dùng chung một trạng thái: "Lô" (thông tin và lưu nuôi) rồi "Giá và vốn" (chào giá, giá sàn, vốn, thù lao).
    Ô ít dùng có sẵn giá trị mặc định và nằm trong khối gấp. Vốn mục tiêu do hệ thống tính ở bước chi phí; hạn gọi vốn do Admin đặt khi duyệt. */
-import { deliveryPolicy, MAX_DELIVERY_KM } from '../../shared/lib/delivery'
+import { DEFAULT_DELIVERY_KM, radiusError, radiusHint } from '../../shared/lib/delivery'
 import { useEffect, useRef, useState, type FormEvent } from 'react'
 import { ArrowLeft, ArrowRight, Clock, Plus, Save, Trash2 } from 'lucide-react'
 import type { BatchRequest, BatchResponse, PartySiteResponse, PartySummaryResponse } from '../../shared/api/api.gen'
@@ -57,6 +57,7 @@ type FormState = {
   expectedAvgWeightG: number | null
   expectedGrade: string
   saleDays: number | null
+  deliveryRadiusKm: number | null
   dispatchSiteId: string
   expectedReceiptDate: string
   minViableCapital: number | null
@@ -109,6 +110,7 @@ function initial(b: BatchResponse | null): FormState {
     expectedAvgWeightG: b?.expectedAvgWeightG ?? null,
     expectedGrade: b?.expectedGrade ?? '',
     saleDays: b?.saleDays ?? 14,
+    deliveryRadiusKm: b?.deliveryRadiusKm ?? DEFAULT_DELIVERY_KM,
     dispatchSiteId: b?.dispatchSite ? String(b.dispatchSite.siteId) : '',
     expectedReceiptDate,
     minViableCapital: b && b.minViableCapital > 1 ? b.minViableCapital : null,
@@ -228,6 +230,8 @@ export default function BatchTermsForm({ batch, part, onPart, onSaved, onLotRead
   else if (receiptDateInvalid) lotErrors.push('Ngày nhận cua phải sau hôm nay')
   if (f.hasHolding && !f.holdingDays) missingLotLabels.push('Số ngày nuôi')
   if (!f.saleDays) missingLotLabels.push('Số ngày bán')
+  if (!f.deliveryRadiusKm) missingLotLabels.push('Bán kính giao')
+  else if (radiusError(f.deliveryRadiusKm)) lotErrors.push(radiusError(f.deliveryRadiusKm)!)
 
   const lotInvalid = missingLotLabels.length > 0 || lotErrors.length > 0
 
@@ -277,7 +281,7 @@ export default function BatchTermsForm({ batch, part, onPart, onSaved, onLotRead
       title: f.title.trim(), crabType: f.crabType, plannedQuantity: f.plannedQuantity ?? 0, hasHolding: f.hasHolding,
       holdingDays: f.hasHolding ? f.holdingDays : null, restockCutoffDays: f.hasHolding ? f.restockCutoffDays : null,
       expectedAvgWeightG: f.expectedAvgWeightG ?? 0, expectedGrade: f.expectedGrade.trim() || null, saleDays: f.saleDays ?? 14,
-      deliveryRadiusKm: MAX_DELIVERY_KM, dispatchSiteId: f.dispatchSiteId ? Number(f.dispatchSiteId) : null,
+      deliveryRadiusKm: f.deliveryRadiusKm ?? DEFAULT_DELIVERY_KM, dispatchSiteId: f.dispatchSiteId ? Number(f.dispatchSiteId) : null,
       expectedReceiptDate: f.expectedReceiptDate, minViableCapital: f.minViableCapital, minViableBasis: f.minViableBasis.trim(),
       survivalThresholdPct: threshold, baseRemunerationPct: base,
       remunerationTiers: customTiers ? tiers.map((t) => ({ survivalFromPct: t.from ?? 0, survivalToPct: t.to ?? 0, ratePct: t.rate ?? 0 })) : [],
@@ -419,13 +423,14 @@ export default function BatchTermsForm({ batch, part, onPart, onSaved, onLotRead
                 )}
               </div>
 
+              <Field label="Bán kính giao tối đa" required hint={radiusError(f.deliveryRadiusKm) ? undefined : radiusHint} error={radiusError(f.deliveryRadiusKm)}>
+                <NumberInput unit="km" max={1000} placeholder={String(DEFAULT_DELIVERY_KM)} value={f.deliveryRadiusKm} onChange={(v) => set('deliveryRadiusKm', v)} />
+              </Field>
+
               <OpMore label={moreLabel}>
                 <div className="op-form__row">
                   <Field label="Số ngày bán">
                     <NumberInput unit="ngày" max={180} value={f.saleDays} onChange={(v) => set('saleDays', v)} />
-                  </Field>
-                  <Field label="Bán kính giao tối đa" hint={deliveryPolicy}>
-                    <Input readOnly value={`${MAX_DELIVERY_KM} km`} />
                   </Field>
                   {f.hasHolding && (
                     <Field label="Hạn thả bù" hint="Tính từ ngày thả đầu tiên">
@@ -612,6 +617,10 @@ export default function BatchTermsForm({ batch, part, onPart, onSaved, onLotRead
             value: !f.hasHolding
               ? (f.expectedReceiptDate ? isoToDmy(f.expectedReceiptDate) : '—')
               : (expectedHarvestIso ? isoToDmy(expectedHarvestIso) : '—'),
+          },
+          {
+            label: 'Bán kính giao',
+            value: f.deliveryRadiusKm ? `${f.deliveryRadiusKm} km` : '—',
           },
         ]} />
 

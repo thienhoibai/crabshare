@@ -1,3 +1,4 @@
+using System.Globalization;
 using System.Text.Json.Serialization;
 using CrabShare.Api.Common;
 using CrabShare.Api.Common.Auth;
@@ -5,7 +6,11 @@ using CrabShare.Api.Common.Errors;
 using CrabShare.Api.Infrastructure;
 using CrabShare.Api.Infrastructure.Persistence;
 using CrabShare.Api.Infrastructure.Security;
+using Microsoft.AspNetCore.Localization;
 using Scalar.AspNetCore;
+
+CultureInfo.DefaultThreadCurrentCulture = CultureInfo.InvariantCulture;
+CultureInfo.DefaultThreadCurrentUICulture = CultureInfo.InvariantCulture;
 
 var builder = WebApplication.CreateBuilder(args);
 
@@ -45,6 +50,12 @@ builder.Services.AddCors(o => o.AddPolicy("frontends", p => p
 var app = builder.Build();
 
 app.UseExceptionHandler();
+app.UseRequestLocalization(new RequestLocalizationOptions
+{
+    DefaultRequestCulture = new RequestCulture(CultureInfo.InvariantCulture),
+    SupportedCultures = [CultureInfo.InvariantCulture],
+    SupportedUICultures = [CultureInfo.InvariantCulture],
+});
 app.UseAppSecurity();
 app.UseStatusCodePages();
 app.UseCors("frontends");

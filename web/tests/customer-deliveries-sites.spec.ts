@@ -141,7 +141,7 @@ test.describe('/khach/dia-diem', () => {
     await expect(page.getByRole('status').filter({ hasText: 'Đã lưu địa điểm.' })).toBeVisible()
     const body: SiteRequest = {
       siteType: 'DeliveryAddress', name: 'Bếp trung tâm Quận 7 (cổng sau)', addressLine: '45 Nguyễn Thị Thập, Quận 7', province: 'TP. Hồ Chí Minh',
-      deliveryPinConfirmed: true, latitude: 10.77, longitude: 106.7, contactName: null, contactPhone: null, isDefault: false,
+      deliveryPinConfirmed: true, latitude: 10.77, longitude: 106.7, contactName: null, contactPhone: '0901234567', isDefault: false,
     }
     expect(api.sent('PUT', '/api/me/sites/12').map((c) => c.body)).toEqual([body])
   })

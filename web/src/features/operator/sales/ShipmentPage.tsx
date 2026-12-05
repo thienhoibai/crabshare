@@ -45,7 +45,7 @@ function ShipmentView({ s }: { s: ShipmentResponse }) {
     ...(tranche?.recipientPhone ? [{ label: 'Điện thoại', value: tranche.recipientPhone }] : []),
     ...(address ? [{ label: 'Giao tới', value: address }] : []),
     { label: 'Khoảng cách khi đặt', value: fmtNum(tranche?.deliveryDistanceKm ?? order.data?.deliveryDistanceKm, 'km') },
-    ...(tranche ? [{ label: 'Phụ phí giao xa đã chốt cho đợt', value: <Money value={tranche.deliveryFee ?? (tranche.outsideRadius ? null : 0)} /> }] : []),
+    ...(tranche?.deliveryFee ? [{ label: 'Phụ phí giao xa đã chốt cho đợt (đơn cũ)', value: <Money value={tranche.deliveryFee} /> }] : []),
     ...(s.transportCondition ? [{ label: 'Vận chuyển', value: s.transportCondition }] : []),
     ...(s.returnWindowEndsAt ? [{ label: 'Hạn đổi trả', value: formatDateTime(s.returnWindowEndsAt) }] : []),
   ]
@@ -100,7 +100,7 @@ function ShipmentView({ s }: { s: ShipmentResponse }) {
             {acc && acc.goodsValue !== null && (
               <OpDl items={[
                 { label: 'Tiền hàng', value: <Money value={acc.goodsValue} /> },
-                { label: 'Phụ phí giao xa khi nghiệm thu', value: <Money value={acc.deliveryFee ?? 0} /> },
+                ...(acc.deliveryFee ? [{ label: 'Phụ phí giao xa khi nghiệm thu', value: <Money value={acc.deliveryFee} /> }] : []),
                 { label: 'Trừ cọc', value: <Money value={acc.depositApplied} /> },
                 { label: 'Khách còn phải trả', value: <span className="op-inline"><Money value={acc.balanceDue} />{s.balance && <StatusBadge kind="payment" value={s.balance.status} />}</span>, total: true },
               ]} />

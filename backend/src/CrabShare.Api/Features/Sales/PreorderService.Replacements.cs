@@ -29,7 +29,7 @@ public sealed partial class PreorderService
             if (!AcceptsPreorders(b, now) || DefaultDueDate(b, now) > tranche.DueDate || await parties.IsExecutorOrRelatedAsync(b.BatchId, partyId, ct)) continue;
             if (!await db.PartySites.AnyAsync(s => s.PartyRecordId == b.DispatchSiteId && s.Latitude != null && s.Longitude != null, ct)) continue;
             var area = await DeliveryAreaAsync(b, site, ct);
-            if (area.ExceedsDeliveryLimit || area.TariffUnavailable) continue;
+            if (area.ExceedsDeliveryLimit) continue;
             var available = await AvailabilityAsync(b.BatchCode, ct);
             var total = 0;
             var fits = true;
