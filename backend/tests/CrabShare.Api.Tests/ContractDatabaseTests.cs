@@ -176,6 +176,54 @@ public class ContractDatabaseTests(FundingDatabaseFixture fixture) : IClassFixtu
     }
 
     [Fact]
+    public async Task Paid_contribution_is_confirmed_only_when_the_last_signature_lands()
+    {
+        // BR-072: đủ tiền và đủ chữ ký mới xác nhận; tiền về trước thì chữ ký cuối xác nhận
+        var code = await FundingBatchAsync();
+        var (investor, _) = await InvestorAsync();
+        var contributionId = await ReserveAsync(investor, code);
+        await using (var db = fixture.OpenDb())
+        {
+            var batchId = await db.Contributions.Where(c => c.ContributionId == contributionId).Select(c => c.BatchId).SingleAsync();
+            var accountId = await db.BatchAccounts.Where(a => a.BatchId == batchId).Select(a => a.BatchRecordId).SingleAsync();
+            db.PaymentRequests.Add(new PaymentRequest
+            {
+                ReferenceCode = "GV" + Guid.NewGuid().ToString("N")[..11].ToUpperInvariant(), BatchAccountId = accountId,
+                Purpose = "Contribution", Amount = 2_000_000, ContributionId = contributionId,
+                ExpiresAt = DateTimeOffset.UtcNow.AddMinutes(20), Status = "Paid", CreatedAt = DateTimeOffset.UtcNow, UpdatedAt = DateTimeOffset.UtcNow,
+            });
+            await db.SaveChangesAsync();
+        }
+        var draft = (await (await investor.PostAsync($"/api/contributions/{contributionId}/contract", null)).Content.ReadFromJsonAsync<ContractResponse>())!;
+        var owner = await OperatorMemberAsync("Owner");
+        Assert.Equal(HttpStatusCode.OK, (await owner.PostAsync($"/api/contracts/{draft.ContractId}/sign", null)).StatusCode);
+        await using (var db = fixture.OpenDb())
+            Assert.Equal("Reserved", (await db.Contributions.SingleAsync(c => c.ContributionId == contributionId)).Status);
+
+        Assert.Equal(HttpStatusCode.OK, (await investor.PostAsync($"/api/contracts/{draft.ContractId}/sign", null)).StatusCode);
+
+        await using var check = fixture.OpenDb();
+        var row = await check.Contributions.SingleAsync(c => c.ContributionId == contributionId);
+        Assert.Equal("Confirmed", row.Status);
+        Assert.NotNull(row.ConfirmedAt);
+        Assert.True(await check.AuditLogs.AnyAsync(a => a.EntityType == "contribution" && a.EntityId == contributionId && a.ActionType == "confirm"));
+    }
+
+    [Fact]
+    public async Task Fully_signed_but_unpaid_contribution_stays_reserved()
+    {
+        var code = await FundingBatchAsync();
+        var (investor, _) = await InvestorAsync();
+        var contributionId = await ReserveAsync(investor, code);
+        var draft = (await (await investor.PostAsync($"/api/contributions/{contributionId}/contract", null)).Content.ReadFromJsonAsync<ContractResponse>())!;
+        var owner = await OperatorMemberAsync("Owner");
+        Assert.Equal(HttpStatusCode.OK, (await owner.PostAsync($"/api/contracts/{draft.ContractId}/sign", null)).StatusCode);
+        Assert.Equal(HttpStatusCode.OK, (await investor.PostAsync($"/api/contracts/{draft.ContractId}/sign", null)).StatusCode);
+        await using var check = fixture.OpenDb();
+        Assert.Equal("Reserved", (await check.Contributions.SingleAsync(c => c.ContributionId == contributionId)).Status);
+    }
+
+    [Fact]
     public async Task Expired_reservation_voids_its_unsigned_contract()
     {
         var code = await FundingBatchAsync();

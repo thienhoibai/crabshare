@@ -79,11 +79,14 @@ public class PaymentWebhookDatabaseTests(FundingDatabaseFixture fixture) : IClas
     }
 
     /// <summary>Giữ chỗ rồi lấy mã QR: trả về khoản góp và yêu cầu chuyển khoản đang Pending.</summary>
-    private async Task<(HttpClient Client, ContributionResponse Contribution, PaymentRequestResponse Payment)> PendingPaymentAsync(long amount = 3_000_000)
+    private async Task<(HttpClient Client, ContributionResponse Contribution, PaymentRequestResponse Payment)> PendingPaymentAsync(long amount = 3_000_000, bool signed = true)
     {
         var code = await FundingBatchAsync();
         var (client, _) = await InvestorAsync();
         var contribution = await ReservedAsync(client, code, amount);
+        if (signed)
+            await using (var db = fixture.OpenDb())
+                await SignedContractSeed.AddFullySignedAsync(db, contribution.ContributionId);
         var payment = await RequestPaymentAsync(client, contribution.ContributionId);
         return (client, contribution, payment);
     }
@@ -184,6 +187,25 @@ public class PaymentWebhookDatabaseTests(FundingDatabaseFixture fixture) : IClas
         Assert.Null(mine.QrContent);
         var contributions = (await client.GetFromJsonAsync<List<ContributionResponse>>("/api/me/contributions"))!;
         Assert.Equal("Confirmed", Assert.Single(contributions).Status);
+    }
+
+    [Fact]
+    public async Task Tien_ve_khi_hop_dong_chua_du_chu_ky_thi_chua_xac_nhan_va_giu_cho_toi_han_goi_von()
+    {
+        // BR-072: đủ tiền nhưng chưa đủ chữ ký thì chưa xác nhận; giữ chỗ lùi tới hạn gọi vốn để kịp ký
+        var (_, contribution, payment) = await PendingPaymentAsync(3_000_000, signed: false);
+
+        var result = await WebhookAsync(Notification(payment));
+
+        Assert.Equal(WebhookResult.Matched, result.Outcome);
+        await using var db = fixture.OpenDb();
+        var row = await db.Contributions.Include(c => c.Batch).SingleAsync(c => c.ContributionId == contribution.ContributionId);
+        Assert.Equal("Reserved", row.Status);
+        Assert.Null(row.ConfirmedAt);
+        Assert.Equal(row.Batch.FundingDeadline, row.ExpiresAt);
+        Assert.Equal("Paid", (await db.PaymentRequests.SingleAsync(r => r.PaymentRecordId == payment.PaymentRequestId)).Status);
+        Assert.True(await db.AuditLogs.AnyAsync(a => a.EntityType == "contribution" && a.EntityId == contribution.ContributionId && a.ActionType == "paid_awaiting_signature"));
+        Assert.False(await db.AuditLogs.AnyAsync(a => a.EntityType == "contribution" && a.EntityId == contribution.ContributionId && a.ActionType == "confirm"));
     }
 
     [Fact]
