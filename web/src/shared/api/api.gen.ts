@@ -2006,6 +2006,7 @@ export interface ProductionLogRequest {
   salinityPpt: number | null
   feedKg: number | null
   note?: string | null
+  logDate?: string | null
 }
 
 export interface ProductionLogResponse {
