@@ -1,3 +1,25 @@
 .op-subform.address-pin-picker { grid-template-columns: minmax(0, 1fr); min-width: 0; margin: 0; }
 .address-pin-picker [role="status"]:empty { display: none; }
 .address-pin-picker[aria-invalid="true"] { border-color: var(--danger, #c2262c); }
+
+.vn-archipelago.leaflet-tooltip {
+  background: transparent;
+  border: 0;
+  box-shadow: none;
+  padding: 1px 2px;
+  color: #12485e;
+  font-weight: 650;
+  text-shadow: 0 1px 2px white, 1px 0 2px white, -1px 0 2px white, 0 -1px 2px white;
+  pointer-events: none;
+}
+.vn-archipelago.leaflet-tooltip::before { display: none; }
+.vn-archipelago button {
+  border: 0;
+  background: transparent;
+  color: inherit;
+  font: inherit;
+  text-shadow: inherit;
+  padding: 0;
+  pointer-events: auto;
+  cursor: zoom-in;
+}

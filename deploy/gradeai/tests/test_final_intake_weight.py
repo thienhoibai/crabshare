@@ -13,6 +13,11 @@ class FinalWeightTests(unittest.TestCase):
         def weigh(g, stable):
             return scale.update(state, {"source": "live", "instant_g": g, "weight_g": g, "stable": stable})
         self.assertIsNone(weigh(300, False))
+        self.assertIsNone(weigh(312.54, True))
+        state["work"] = {"mode": "Intake", "id": "one", "reference": "A"}
+        self.assertIsNone(weigh(312.54, True))
+        for _ in range(3):
+            weigh(0, True)
         first = weigh(312.54, True)
         self.assertEqual(first["grams"], 312.5)
         self.assertEqual(weigh(312.9, False), first)

@@ -31,13 +31,14 @@ export function DispatchForm({ s, allocated, nameOf }: { s: ShipmentResponse; al
   }
 
   return (
-    <OpPanel accent className="os-noprint" title="Xuất hàng">
+    <OpPanel accent className="os-noprint" title={`Cân xuất giao · Đợt ${s.trancheSeq} · Đơn ${s.orderNo}`}>
+      <p>Cân riêng số cua đã phân bổ cho đợt này theo từng quy cách. Nhập khối lượng tịnh thực xuất.</p>
       {allocated && totalCrabs === 0 && <OpNote tone="danger">Chưa có cua nào được phân bổ cho đợt này nên chưa xuất được.</OpNote>}
       <form className="op-form" onSubmit={(e) => { e.preventDefault(); if (ready) { dispatch.reset(); setConfirm(true) } }}>
         <div className="op-form__row">
           {lines.map((l) => (
             <Field key={l.lineId} label={`${nameOf(l.specCode)} · ${count(l)} con`} required>
-              <DecimalInput value={kg[l.lineId] ?? null} onChange={(v) => setKg({ ...kg, [l.lineId]: v })} unit="kg" placeholder="Cân lần một" />
+              <DecimalInput value={kg[l.lineId] ?? null} onChange={(v) => setKg({ ...kg, [l.lineId]: v })} unit="kg" placeholder="Khối lượng thực xuất" />
             </Field>
           ))}
         </div>

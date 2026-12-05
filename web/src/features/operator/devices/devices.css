@@ -231,3 +231,5 @@
   .ga-bar-controls { flex-wrap: wrap; }
   .ga-auto-action { margin-left: 0; }
 }
+
+.ga-work-modes { display: flex; flex-wrap: wrap; gap: 0.75rem; margin-block: 1rem; }

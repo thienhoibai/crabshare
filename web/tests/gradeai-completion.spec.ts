@@ -12,6 +12,7 @@ test('cân mới tự mở popup đúng mã, cập nhật phân hạng, xếp h�
   let records: SessionResponse[] = [current, old]
   let result: SessionMeasurementsResponse = measurementsOf(current)
   const second = sessionOf({ sessionNo: 'SECOND', crabCode: 'C-000102', gradeAiTag: 'LA-002', status: 'Measured', weightG: 501, tofMm: 80 })
+  api.get('/api/operators/me/devices/ST-01/work', { id: 'work-1', mode: 'Grading', reference: CODE })
   api.get('/api/operators/me/devices', [deviceOf()])
   api.get('/api/operators/me/devices/ST-01/station-state', { fresh: false, receivedAt: null, state: null })
   api.get('/api/operators/me/devices/ST-01/wifi', null)
@@ -77,6 +78,7 @@ test('popup xem lại xử lý lỗi API rồi thử lại và thiếu ảnh mà
   await signIn(page, 'OperatorMember')
   const session = sessionOf({ sessionNo: 'SAVED', gradeAiTag: 'LA-003', status: 'Measured', weightG: 333, tofMm: null })
   let unavailable = true
+  api.get('/api/operators/me/devices/ST-01/work', { id: 'work-1', mode: 'Grading', reference: CODE })
   api.get('/api/operators/me/devices', [deviceOf()])
   api.get('/api/operators/me/devices/ST-01/station-state', { fresh: false, receivedAt: null, state: null })
   api.get('/api/operators/me/devices/ST-01/wifi', null)
