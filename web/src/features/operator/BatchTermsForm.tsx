@@ -6,7 +6,7 @@ import { useEffect, useRef, useState, type FormEvent } from 'react'
 import { ArrowLeft, ArrowRight, Clock, Plus, Save, Trash2 } from 'lucide-react'
 import type { BatchRequest, BatchResponse, PartySiteResponse, PartySummaryResponse } from '../../shared/api/api.gen'
 import {
-  DateInput, DecimalInput, Field, Input, MoneyInput, NumberInput, OpAside, OpBtn, OpDl, OpMore, OpNote, OpPanel, RadioCards, Select, TextArea,
+  Checkbox, DateInput, DecimalInput, Field, Input, MoneyInput, NumberInput, OpAside, OpBtn, OpDl, OpMore, OpNote, OpPanel, RadioCards, Select, TextArea,
   errorMessage, formatVnd, isoToDmy, label, toast, useGet, useSend,
 } from '../../shared/ui/console'
 import BatchOffersEditor, { offersToRequest, type OfferDrafts } from './BatchOffersEditor'
@@ -57,6 +57,8 @@ type FormState = {
   expectedAvgWeightG: number | null
   expectedGrade: string
   saleDays: number | null
+  farTrancheMinVnd: number | null
+  allowLocalRemainder: boolean
   deliveryRadiusKm: number | null
   dispatchSiteId: string
   expectedReceiptDate: string
@@ -110,6 +112,8 @@ function initial(b: BatchResponse | null): FormState {
     expectedAvgWeightG: b?.expectedAvgWeightG ?? null,
     expectedGrade: b?.expectedGrade ?? '',
     saleDays: b?.saleDays ?? 14,
+    farTrancheMinVnd: b ? b.farTrancheMinVnd ?? 0 : 1_000_000,
+    allowLocalRemainder: b?.allowLocalRemainder ?? false,
     deliveryRadiusKm: b?.deliveryRadiusKm ?? DEFAULT_DELIVERY_KM,
     dispatchSiteId: b?.dispatchSite ? String(b.dispatchSite.siteId) : '',
     expectedReceiptDate,
@@ -281,6 +285,7 @@ export default function BatchTermsForm({ batch, part, onPart, onSaved, onLotRead
       title: f.title.trim(), crabType: f.crabType, plannedQuantity: f.plannedQuantity ?? 0, hasHolding: f.hasHolding,
       holdingDays: f.hasHolding ? f.holdingDays : null, restockCutoffDays: f.hasHolding ? f.restockCutoffDays : null,
       expectedAvgWeightG: f.expectedAvgWeightG ?? 0, expectedGrade: f.expectedGrade.trim() || null, saleDays: f.saleDays ?? 14,
+      farTrancheMinVnd: f.farTrancheMinVnd ?? 0, allowLocalRemainder: f.allowLocalRemainder,
       deliveryRadiusKm: f.deliveryRadiusKm ?? DEFAULT_DELIVERY_KM, dispatchSiteId: f.dispatchSiteId ? Number(f.dispatchSiteId) : null,
       expectedReceiptDate: f.expectedReceiptDate, minViableCapital: f.minViableCapital, minViableBasis: f.minViableBasis.trim(),
       survivalThresholdPct: threshold, baseRemunerationPct: base,
@@ -423,6 +428,12 @@ export default function BatchTermsForm({ batch, part, onPart, onSaved, onLotRead
                 )}
               </div>
 
+              <Field label="Tiền cua tối thiểu mỗi đợt giao trên 50 km" hint="Tính theo giá trị cua ước tính. Nhập 0 nếu trại không đặt mức tối thiểu.">
+                <MoneyInput max={999_999_999_999} value={f.farTrancheMinVnd} onChange={v => set('farTrancheMinVnd', v)} />
+              </Field>
+              <Checkbox checked={f.allowLocalRemainder} onChange={v => set('allowLocalRemainder', v)}>
+                Cho khách trong 50 km mua hết phần cuối lô khi còn dưới mức tối thiểu
+              </Checkbox>
               <Field label="Bán kính giao tối đa" required hint={radiusError(f.deliveryRadiusKm) ? undefined : radiusHint} error={radiusError(f.deliveryRadiusKm)}>
                 <NumberInput unit="km" max={1000} placeholder={String(DEFAULT_DELIVERY_KM)} value={f.deliveryRadiusKm} onChange={(v) => set('deliveryRadiusKm', v)} />
               </Field>
