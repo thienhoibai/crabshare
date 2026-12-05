@@ -1,14 +1,15 @@
 /* Ghi nhật ký chăm sóc hôm nay cho một Lô (POST /api/batches/{code}/production-logs). Mỗi Lô một bản ghi tay mỗi ngày.
+   Có logDate (yyyy-MM-dd) là ghi bù cho ngày đã bị cảnh báo thiếu nhật ký; ghi xong cảnh báo đó tự đóng.
    API bắt buộc đủ bốn số: thức ăn, pH, nhiệt độ, độ mặn. Ba chỉ số nước được điền sẵn từ số đo cảm biến gần nhất của Lô
    (GET /api/batches/{code}/water-readings) để người nuôi chỉ cần nhập lượng thức ăn; vẫn sửa tay được. */
 import { useState } from 'react'
 import type { ProductionLogRequest, ProductionLogResponse, WaterReadingResponse } from '../../shared/api/api.gen'
-import { DecimalInput, Field, OpConfirm, TextArea, formatDateTime, useGet, useSend } from '../../shared/ui/console'
+import { DecimalInput, Field, OpConfirm, TextArea, formatDate, formatDateTime, useGet, useSend } from '../../shared/ui/console'
 
 type Typed = number | null | undefined
 const one = (value: number | null | undefined) => (value === null || value === undefined ? null : Math.round(value * 10) / 10)
 
-export default function CareLogDialog({ batchCode, batchTitle, onClose }: { batchCode: string; batchTitle?: string; onClose: () => void }) {
+export default function CareLogDialog({ batchCode, batchTitle, logDate, onClose }: { batchCode: string; batchTitle?: string; logDate?: string; onClose: () => void }) {
   const [feedKg, setFeedKg] = useState<number | null>(null)
   // undefined: người dùng chưa gõ, lấy số của cảm biến.
   const [phTyped, setPh] = useState<Typed>(undefined)
@@ -17,7 +18,8 @@ export default function CareLogDialog({ batchCode, batchTitle, onClose }: { batc
   const [note, setNote] = useState('')
   const api = `/api/batches/${encodeURIComponent(batchCode)}`
   const readings = useGet<WaterReadingResponse[]>(`${api}/water-readings`, undefined, { retry: false })
-  const latest = readings.data?.length ? readings.data[readings.data.length - 1] : null
+  // Ghi bù: số cảm biến mới nhất không phải số của ngày đó nên không điền sẵn.
+  const latest = !logDate && readings.data?.length ? readings.data[readings.data.length - 1] : null
   const record = useSend<ProductionLogResponse, ProductionLogRequest>('post', `${api}/production-logs`, { success: `Đã ghi nhật ký Lô ${batchCode}.`, onSuccess: onClose, quietError: true })
   const ph = phTyped === undefined ? one(latest?.ph) : phTyped
   const waterTempC = tempTyped === undefined ? one(latest?.temperatureC) : tempTyped
@@ -26,14 +28,14 @@ export default function CareLogDialog({ batchCode, batchTitle, onClose }: { batc
 
   return (
     <OpConfirm
-      title="Nhật ký hôm nay"
+      title={logDate ? `Ghi bù nhật ký ${formatDate(logDate)}` : 'Nhật ký hôm nay'}
       sub={batchTitle ?? batchCode}
       confirmLabel="Ghi nhật ký"
       pending={record.isPending}
       error={record.error}
       disabled={feedKg === null || ph === null || waterTempC === null || salinityPpt === null}
       onClose={onClose}
-      onConfirm={() => record.mutate({ feedKg, ph, waterTempC, salinityPpt, note: note.trim() || null })}
+      onConfirm={() => record.mutate({ feedKg, ph, waterTempC, salinityPpt, note: note.trim() || null, logDate })}
     >
       <Field label="Thức ăn đã cho" required>
         <DecimalInput unit="kg" value={feedKg} onChange={setFeedKg} autoFocus />

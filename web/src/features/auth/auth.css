@@ -423,19 +423,12 @@
   background: var(--surface);
 }
 .auth-roles .op-radio b { font-size: 14px; }
-.auth-roles .op-radio > label::before {
-  content: '';
-  flex: 0 0 14px;
-  height: 14px;
-  border: 1px solid var(--auth-edge);
-  border-radius: 50%;
-}
+.auth-roles .op-radio__mark { margin-top: 0; }
 .auth-roles .op-radio > label:has(input:checked) {
   border-color: var(--auth-ink);
   background: #fff0e3;
   box-shadow: none;
 }
-.auth-roles .op-radio > label:has(input:checked)::before { border: 4px solid var(--auth-ink); }
 .auth-roles .op-radio > label:has(input:focus-visible) { outline-color: var(--auth-ink); }
 .auth-role-hint { margin-top: 5px; font-size: 13px; color: var(--muted); }
 .auth-consent .op-field__error { display: block; margin: 4px 0 0 28px; }

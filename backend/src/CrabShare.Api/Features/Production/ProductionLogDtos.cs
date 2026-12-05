@@ -11,6 +11,8 @@ public sealed class ProductionLogRequest : IValidatableObject
     [Required, Range(typeof(decimal), "0", "999.9")] public decimal? SalinityPpt { get; set; }
     [Required, Range(typeof(decimal), "0", "999999999.999")] public decimal? FeedKg { get; set; }
     [StringLength(500)] public string? Note { get; set; }
+    /// <summary>Null = hôm nay. Ngày quá khứ chỉ được ghi bù khi có cảnh báo thiếu nhật ký chưa đóng.</summary>
+    public DateOnly? LogDate { get; set; }
     public IEnumerable<ValidationResult> Validate(ValidationContext context)
     {
         foreach (var (value, name, digits) in new[] { (Ph, nameof(Ph), 1), (WaterTempC, nameof(WaterTempC), 1), (SalinityPpt, nameof(SalinityPpt), 1), (FeedKg, nameof(FeedKg), 3) })

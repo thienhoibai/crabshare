@@ -73,7 +73,16 @@ public sealed partial class ProductionLogService(AppDbContext db, ICurrentUser m
                 if (!IsRecordingState(batch.Status))
                     throw new BusinessRuleException("production.invalid_state", "Chỉ ghi nhật ký cho lô đang nuôi hoặc đang thu hoạch.");
                 var now = clock.GetUtcNow();
-                var day = DateOnly.FromDateTime(now.ToOffset(VietnamOffset).DateTime);
+                var today = DateOnly.FromDateTime(now.ToOffset(VietnamOffset).DateTime);
+                var day = request.LogDate ?? today;
+                if (day > today)
+                    throw new BusinessRuleException("production.invalid_log_date", "Không ghi nhật ký cho ngày trong tương lai.");
+                var dayStart = new DateTimeOffset(day.ToDateTime(TimeOnly.MinValue), VietnamOffset);
+                var dayEnd = dayStart.AddDays(1);
+                // Ghi bù chỉ cho ngày hệ thống đã cảnh báo thiếu nhật ký (chủ dự án quyết định 2026-12-04).
+                if (day < today && !await db.Alerts.AnyAsync(a => a.BatchId == batch.BatchId && a.AlertType == "DataSilence"
+                        && a.Status != "Resolved" && a.RaisedAt >= dayStart && a.RaisedAt < dayEnd, ct))
+                    throw new BusinessRuleException("production.backfill_not_allowed", "Chỉ ghi bù được cho ngày có cảnh báo thiếu nhật ký chưa đóng.");
                 if (await db.ProductionLogs.AnyAsync(l => l.BatchId == batch.BatchId && l.LogDate == day && l.Source == "Manual", ct))
                     throw Duplicate();
                 // BR-115 (v1.5): chỉ số nước chỉ vẽ biểu đồ, chưa đặt ngưỡng và không cảnh báo theo ngưỡng.
@@ -103,6 +112,17 @@ public sealed partial class ProductionLogService(AppDbContext db, ICurrentUser m
                 await db.SaveChangesAsync(ct);
                 var result = LogResponse(log);
                 await audit.WriteAsync("production_log", log.CareRecordId, "record", null, result, now, ct);
+                // Ghi nhật ký cho ngày D thì cảnh báo thiếu nhật ký của ngày D tự đóng (không cần Admin).
+                var silent = await db.Alerts.Where(a => a.BatchId == batch.BatchId && a.AlertType == "DataSilence"
+                    && a.Status != "Resolved" && a.RaisedAt >= dayStart && a.RaisedAt < dayEnd).ToListAsync(ct);
+                foreach (var alert in silent)
+                {
+                    var old = AlertState(alert, null);
+                    alert.Status = "Resolved"; alert.UpdatedAt = now;
+                    await db.SaveChangesAsync(ct);
+                    await audit.WriteAsync("Alert", alert.CareRecordId, "ResolveAlert", old,
+                        AlertState(alert, $"Tự đóng: đã ghi nhật ký ngày {day:dd/MM/yyyy}."), now, ct);
+                }
                 return result;
             }, ct);
         }
@@ -112,6 +132,9 @@ public sealed partial class ProductionLogService(AppDbContext db, ICurrentUser m
             throw Duplicate();
         }
     }
+
+    private static object AlertState(Alert a, string? resolutionNote) => new { a.BatchId, a.AlertType, a.Severity, a.Message, a.Status,
+        a.RaisedAt, a.AckDeadline, a.AcknowledgedAt, a.AcknowledgedBy, a.ResponseNote, a.EscalatedAt, ResolutionNote = resolutionNote };
 
     private async Task<T> WriteAsync<T>(Func<Task<T>> work, CancellationToken ct)
     {
