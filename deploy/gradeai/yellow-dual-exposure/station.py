@@ -517,6 +517,18 @@ class Station:
                     self.hw.light(channel, False, config)
         finally:
             self.hw.off()
+        if metadata is not None and "red" in paths:
+            from roe_sign import detect_roe_sign
+            from soi_colour import read_soi_colour
+            red = metadata["red"]
+            path = folder / paths["red"]
+            try:
+                yellow = (red.get("light_colour_confirmed") == "yellow"
+                          or read_soi_colour(path, actual=red.get("actual")).get("colour") == "yellow")
+                red["roe_sign"] = detect_roe_sign(path) if yellow else None
+            except (OSError, ValueError) as exc:
+                red["roe_sign"] = None
+                red["roe_error"] = str(exc)
         return paths
 
     def validate_lights(self, config):
@@ -564,6 +576,7 @@ class Station:
                           filtered_spread_g=filtered_spread, stability_method=ScaleFilter.METHOD,
                           averaged_after_20s=bool(final.get("averaged_after_20s")),
                           raw_stability_passed=(filtered_spread if filtered_spread is not None else spread) <= config["stable_g"])
+            self.cycle_progress["final_grams"] = weight
             self.phase("distance", "Đang đo khoảng cách bằng VL53L0X")
             record["distance_mm"] = self.hw.distance(guard)
             self.emit({"distance_mm": record["distance_mm"]})

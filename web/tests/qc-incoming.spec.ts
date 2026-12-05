@@ -134,7 +134,7 @@ for (const action of ['Approve', 'Regrade', 'Reject'] as const) {
     const assessment: IncomingGradeAiAssessment = {
       sessionNo: 'IQ004', crabNumber: 4, status: 'Ready', weightG: 312.5, carapaceLengthCm: 7.9, cIndex: 0.6338,
       proposedSize: 'L', proposedGrade: 'G1', hasWhiteImage: true, hasRedImage: true, holdReasons: [], isDemo: true,
-      reviewAction: null, reviewedGrade: null, roeAssessment: null, reviewReason: null,
+      roeSign: false, reviewAction: null, reviewedGrade: null, roeAssessment: null, reviewReason: null,
     }
     api.get(GRADEAI, () => state.receipt.acceptedCount + state.receipt.rejectedCount === 3
       ? { current: assessment, reviewed: [] }
@@ -155,20 +155,19 @@ for (const action of ['Approve', 'Regrade', 'Reject'] as const) {
       review.assessmentReason = 'Mai nứt'
       await dialog.getByRole('button', { name: 'Ghi từ chối' }).click()
     } else {
-      await card.getByRole('button', { name: action === 'Approve' ? 'Duyệt hạng và gạch' : 'Phân hạng lại', exact: true }).click()
-      const dialog = page.getByRole('dialog', { name: 'Duyệt hạng và gạch' })
-      await expect(dialog.getByText('Hạng cua', { exact: true })).toBeVisible()
-      await expect(dialog.getByRole('img', { name: 'Ảnh soi gạch con 4' })).toBeVisible()
-      await pick(dialog, 'Mức gạch', 'Gạch ít')
+      await expect(page.getByRole('dialog')).toHaveCount(0)
+      await expect(card.getByText('Không có dấu hiệu có gạch', { exact: true })).toBeVisible()
+      await pick(card, 'Mức gạch', 'Gạch ít')
       review.roeAssessment = 'Low'
       if (action === 'Regrade') {
-        await pick(dialog, 'Hạng thủ công', 'Dưới chuẩn')
-        await dialog.getByLabel('Lý do đổi hạng').fill('QC kiểm lại cảm quan')
+        await card.getByRole('button', { name: 'Phân hạng lại', exact: true }).click()
+        await pick(card, 'Hạng thủ công', 'Dưới chuẩn')
+        await card.getByLabel('Lý do đổi hạng').fill('QC kiểm lại cảm quan')
         review.manualGrade = 'BELOW'
         review.assessmentReason = 'QC kiểm lại cảm quan'
       }
       expect(api.writes()).toEqual([])
-      await dialog.getByRole('button', { name: 'Lưu duyệt' }).click()
+      await card.getByRole('button', { name: action === 'Regrade' ? 'Lưu hạng và gạch' : 'Duyệt hạng và gạch', exact: true }).click()
     }
     await expect(page.getByRole('heading', { name: 'Con thứ 5' })).toBeVisible()
     await expect(page.getByText('Kết quả GradeAI đã lưu')).toBeVisible()

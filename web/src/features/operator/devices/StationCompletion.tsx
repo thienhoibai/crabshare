@@ -6,7 +6,8 @@ import { StationGrading } from './StationGrading'
 const completed = (session: SessionResponse) =>
   ['Received', 'Measured'].includes(session.status) && session.weightG != null
 
-function CompletionPopup({ session, remaining, onClose, onDetails }: {
+function CompletionPopup({ crabType, session, remaining, onClose, onDetails }: {
+  crabType?: string
   session: SessionResponse
   remaining: number
   onClose: () => void
@@ -26,7 +27,7 @@ function CompletionPopup({ session, remaining, onClose, onDetails }: {
     <div className="ga-completion">
       {saved.failReason && <p role="alert">Lượt đo cần kiểm tra: {saved.failReason}</p>}
       {saved.status === 'Received' && !data?.decision && <p role="status">Đã cân xong. Đang xử lý ảnh và đề xuất phân hạng…</p>}
-      <StationGrading inPopup session={saved} data={data} error={measurements.isError || (!!response && !data)}
+      <StationGrading crabType={crabType} inPopup session={saved} data={data} error={measurements.isError || (!!response && !data)}
         onRetry={() => { void measurements.refetch() }}
         onDetails={() => { onDetails(saved.sessionNo); onClose() }} />
       <div className="ga-completion-actions">
@@ -38,7 +39,8 @@ function CompletionPopup({ session, remaining, onClose, onDetails }: {
 }
 
 /** Mounted per batch/station: seed old results once, queue new results once per session. */
-export function StationCompletion({ sessions, stationCode, onDetails }: {
+export function StationCompletion({ crabType, sessions, stationCode, onDetails }: {
+  crabType?: string
   sessions?: SessionResponse[]
   stationCode?: string
   onDetails: (sessionNo: string) => void
@@ -66,6 +68,6 @@ export function StationCompletion({ sessions, stationCode, onDetails }: {
   const close = () => manual ? setManual(null) : setQueue(items => items.slice(1))
   return <>
     {results?.[0] && <div className="ga-completion-reopen"><OpBtn variant="ghost" onClick={() => setManual(results[0])}>Xem kết quả lượt gần nhất</OpBtn></div>}
-    {current && <CompletionPopup key={current.sessionNo} session={current} remaining={manual ? queue.length : queue.length - 1} onClose={close} onDetails={onDetails} />}
+    {current && <CompletionPopup crabType={crabType} key={current.sessionNo} session={current} remaining={manual ? queue.length : queue.length - 1} onClose={close} onDetails={onDetails} />}
   </>
 }

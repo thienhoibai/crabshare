@@ -43,6 +43,8 @@ def font(size, bold=False):
 def metric(value, suffix, fraction_digits):
     if isinstance(value, bool) or not isinstance(value, (int, float)) or not isfinite(value):
         return "—"
+    if suffix == "g" and -1.25 < value <= 0:
+        return "0 g"
     return f"{value:.{fraction_digits}f}".replace(".", ",") + f" {suffix}"
 
 
@@ -100,9 +102,9 @@ def values(state):
     busy = state.get("busy")
     tag = (progress.get("crab_tag") if busy else None) or flow.get("crab_tag")
     result = saved_result(state)
-    if result:
+    if result and state.get("phase") == "done" and (state.get("inputs") or {}).get("door") == 0 and state.get("display_weight_g") is not None:
         return ("Đã lưu lượt đo", COLOURS["green"], result["crab_tag"],
-                result.get("grams"), "KHỐI LƯỢNG ĐÃ LƯU")
+                state["display_weight_g"], "KHỐI LƯỢNG ĐÃ LƯU")
 
     phase = (progress.get("step") or state.get("phase")) if busy else progress.get("status")
     actual_colour = flow.get("actual_colour") or flow.get("colour")
@@ -115,8 +117,7 @@ def values(state):
         status = "Trạm cần kiểm tra"
     else:
         status = "Sẵn sàng" if tag else "Chờ mã cua"
-    show_reading = state.get("live_enabled") or (busy and phase not in ("queued", "preflight"))
-    weight = (state.get("reading") or {}).get("weight_g") if show_reading else None
+    weight = state.get("display_weight_g")
     return status, colour, tag or "—", weight, "KHỐI LƯỢNG"
 
 
@@ -155,7 +156,10 @@ def render(state):
     draw.text((13, 70), tag, font=tag_font, fill="white")
     draw.line((13, 104, 227, 104), fill="#33465a")
     draw.text((13, 116), weight_label, font=font(12, True), fill="#b4c2d1")
-    draw.text((13, 130), metric(weight, "g", 1), font=font(37, True), fill="white")
+    text = metric(weight, "g", 1)
+    if weight is None and state.get("hardware_online"):
+        text = "Đang cân…" if state.get("display_weight_status") == "weighing" else "Chờ cân"
+    draw.text((13, 130), text, font=font(27 if weight is None else 37, True), fill="white")
     draw.rounded_rectangle((11, 183, 229, 229), radius=8, fill="#233344")
     draw.text((20, 188), footer_title, font=font(12), fill="#b4c2d1")
     draw.text((20, 205), footer_text, font=font(16, True), fill=footer_colour)

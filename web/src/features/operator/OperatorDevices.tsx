@@ -424,13 +424,13 @@ function DeviceWorkspace({ devices }: { devices: DeviceResponse[] }) {
         </div>
       </details>
 
-      <StationCompletion
+      <StationCompletion crabType={batch.data?.crabType}
         key={`${activeBatchCode}:${station?.deviceCode ?? ''}`}
         sessions={recent.data?.items}
         stationCode={station?.deviceCode}
         onDetails={setSessionNo}
       />
-      <StationGrading
+      <StationGrading crabType={batch.data?.crabType}
         session={selectedSession}
         activeOpen={activeOpen}
         data={selectedMeasurements.data}

@@ -1,6 +1,8 @@
 import { useState, type ReactNode } from 'react'
 import { AuthImage, Field, OpBadge, OpBtn, OpConfirm, OpFacts, OpMore, OpNote, RadioCards, StatusBadge, TextArea, errorMessage, label, useSend } from '../../shared/ui/console'
 import { ConditionFormulaLink, GradingSource } from '../../shared/ui/GradingSource'
+import { GradingRulesHelp } from '../public/GradingStandardPage'
+import { RoeSign } from '../../shared/ui/RoeSign'
 import { gradesAllowed, num, requiresRoeAssessment, ROE_ASSESSMENTS } from './qc'
 
 export interface IncomingGradeAiAssessment {
@@ -15,6 +17,7 @@ export interface IncomingGradeAiAssessment {
   holdReasons: string[]
   hasWhiteImage: boolean
   hasRedImage: boolean
+  roeSign?: boolean | null
   isDemo: boolean
   reviewAction: 'Approve' | 'Regrade' | 'Reject' | null
   reviewedGrade: string | null
@@ -62,7 +65,7 @@ function IntakeImages({ base, assessment: a, onlyRoe = false, zoom = true }: {
     </figure>}
     {a.hasRedImage && <figure>
       <AuthImage path={`${path}/red`} alt={`Ảnh soi gạch con ${a.crabNumber}`} zoom={zoom} />
-      <figcaption>Ảnh soi gạch<GradingSource topic="roe" alignEnd /></figcaption>
+      <figcaption>Ảnh soi gạch<GradingSource topic="roe" alignEnd /> · GradeAI <RoeSign value={a.roeSign} /></figcaption>
     </figure>}
   </div>
 }
@@ -78,9 +81,11 @@ export function IncomingGradeAiPanel({ base, assessment: a, crabType, fails, isS
   onCloseReview: () => void
   children: ReactNode
 }) {
-  const [dialog, setDialog] = useState<'Approve' | 'Regrade' | 'Reject' | null>(null)
+  const [regrade, setRegrade] = useState(false)
+  const [reject, setReject] = useState(false)
   const [grade, setGrade] = useState<string | null>(null)
   const [roe, setRoe] = useState<string | null>(null)
+  const [rejectReason, setRejectReason] = useState('')
   const [reason, setReason] = useState('')
   const open = useSend<IncomingGradeAiAssessment, void>('post', base, { quietError: true })
   const path = a ? `${base}/${encodeURIComponent(a.sessionNo)}` : base
@@ -92,26 +97,20 @@ export function IncomingGradeAiPanel({ base, assessment: a, crabType, fails, isS
   const needsReview = a?.holdReasons.some(r => ['ImageQuality', 'LowConfidence', 'CaliperRequired'].includes(r))
   const roeRequired = requiresRoeAssessment(crabType)
   const allowedGrades = gradesAllowed(null, crabType, roe)
-  const gradeAllowed = grade !== null && allowedGrades.includes(grade)
-  const begin = (action: NonNullable<typeof dialog>) => {
-    onCloseReview()
-    setDialog(action)
-    setGrade(a?.proposedGrade ?? null)
-    setRoe(null)
-    setReason(action === 'Reject' ? fails.join(', ') : '')
-  }
-  const submit = () => {
-    if (!a || !dialog) return
+  const chosenGrade = regrade ? grade : a?.proposedGrade
+  const gradeAllowed = !!chosenGrade && allowedGrades.includes(chosenGrade)
+  const approve = () => {
+    if (!a || isSaving || fails.length || !gradeAllowed || (roeRequired && !roe)
+      || (regrade ? !reason.trim() : needsReview)) return
     onReview({
-      assessmentSessionNo: a.sessionNo,
-      assessmentDecision: dialog,
-      ...(dialog === 'Regrade' && grade ? { manualGrade: grade } : {}),
-      ...(dialog !== 'Reject' && roe ? { roeAssessment: roe } : {}),
-      ...(reason.trim() ? { assessmentReason: reason.trim() } : {}),
+      assessmentSessionNo: a.sessionNo, assessmentDecision: regrade ? 'Regrade' : 'Approve',
+      ...(regrade && grade ? { manualGrade: grade, assessmentReason: reason.trim() } : {}),
+      ...(roe ? { roeAssessment: roe } : {}),
     })
   }
   return <section className="op-stack qc-intake-gradeai" aria-label="Kết quả GradeAI">
     <IntakeFacts assessment={a} />
+    <GradingRulesHelp crabType={crabType} />
     {!a || a.status === 'Expired' ? <div className="op-inline">
       <OpBtn type="button" disabled={busy} onClick={() => open.mutate()}>{busy ? 'Đang mở lượt…' : 'Mở lượt đo GradeAI'}</OpBtn>
       <small>{a ? 'Lượt cũ đã hết hạn.' : 'Mở lượt trước khi đặt cua lên trạm.'}</small>
@@ -132,57 +131,45 @@ export function IncomingGradeAiPanel({ base, assessment: a, crabType, fails, isS
       </div>
       <IntakeImages base={base} assessment={a} />
     </>}
+    {a && ready && <div className="op-stack">
+      <div role="group" aria-label="Mức gạch">
+        <span className="op-label">QC đánh giá gạch {roeRequired ? '(bắt buộc)' : '(tùy chọn)'}<GradingSource topic="roe" /></span>
+        <RadioCards<string> value={roe} onChange={setRoe} options={[...ROE_ASSESSMENTS]} />
+      </div>
+      {regrade && <>
+        <div role="group" aria-label="Hạng thủ công">
+          <span className="op-label">QC chọn hạng</span>
+          <RadioCards<string> value={gradeAllowed ? grade : null} onChange={setGrade}
+            options={allowedGrades.map(value => ({ value, label: label('gradeCode', value) }))} />
+        </div>
+        <Field label="Lý do đổi hạng" required>
+          <TextArea rows={2} maxLength={300} value={reason} onChange={e => setReason(e.target.value)} />
+        </Field>
+      </>}
+      {!gradeAllowed && chosenGrade && <small role="status">Chọn lại hạng phù hợp với mức gạch QC vừa đánh giá.</small>}
+    </div>}
     {children}
     {a && ready && <>
+      {error != null && !reject && <OpNote tone="danger">{errorMessage(error)}</OpNote>}
       <div className="qc-acts">
-        <OpBtn type="button" disabled={!a.proposedGrade || needsReview || fails.length > 0 || isSaving} onClick={() => begin('Approve')}>Duyệt hạng và gạch</OpBtn>
-        <OpBtn type="button" variant="ghost" disabled={fails.length > 0 || isSaving} onClick={() => begin('Regrade')}>Phân hạng lại</OpBtn>
-        <OpBtn type="button" variant="danger" disabled={isSaving} onClick={() => begin('Reject')}>Từ chối</OpBtn>
+        <OpBtn type="button" disabled={isSaving || fails.length > 0 || !gradeAllowed || (roeRequired && !roe)
+          || (regrade ? !reason.trim() : needsReview)} onClick={approve}>{regrade ? 'Lưu hạng và gạch' : 'Duyệt hạng và gạch'}</OpBtn>
+        <OpBtn type="button" variant="ghost" disabled={isSaving || fails.length > 0} onClick={() => {
+          onCloseReview(); setRegrade(!regrade); setGrade(a.proposedGrade); setReason('')
+        }}>{regrade ? 'Hủy đổi hạng' : 'Phân hạng lại'}</OpBtn>
+        <OpBtn type="button" variant="danger" disabled={isSaving} onClick={() => {
+          onCloseReview(); setReject(true); setRejectReason(fails.join(', '))
+        }}>Từ chối</OpBtn>
       </div>
       {fails.length > 0 && <small>Điều kiện chưa đạt · {fails.join(', ')}</small>}
     </>}
-
-    {a && dialog && <OpConfirm
-      title={dialog === 'Reject' ? 'Từ chối con cua' : 'Duyệt hạng và gạch'}
-      sub={`Con thứ ${a.crabNumber}`}
-      wide={dialog !== 'Reject'}
-      variant={dialog === 'Reject' ? 'danger' : 'primary'}
-      confirmLabel={dialog === 'Reject' ? 'Ghi từ chối' : 'Lưu duyệt'}
-      disabled={dialog === 'Reject' ? !reason.trim() : !gradeAllowed || (roeRequired && !roe)
-        || (dialog === 'Regrade' && !reason.trim())}
-      pending={isSaving}
-      error={error}
-      onClose={() => { setDialog(null); onCloseReview() }}
-      onConfirm={submit}>
-      {dialog === 'Reject' ?
-        <Field label="Lý do" required>
-          <TextArea rows={2} maxLength={300} value={reason} onChange={e => setReason(e.target.value)} />
-        </Field> : <div className="qc-intake-review">
-          {a.hasRedImage ? <IntakeImages base={base} assessment={a} onlyRoe zoom={false} />
-            : <OpNote tone="info">Chưa có ảnh soi gạch cho lượt này.</OpNote>}
-          <div className="qc-intake-review__fields">
-            <div className="qc-intake-review__grade">
-              <div><span className="op-label"><span>Hạng cua</span><GradingSource topic="grade" /></span>
-                <strong>{grade ? label('gradeCode', grade) : 'Chưa chọn'}</strong></div>
-              {dialog === 'Approve' && <OpBtn type="button" variant="ghost" sm onClick={() => setDialog('Regrade')}>Đổi hạng</OpBtn>}
-            </div>
-            <div role="group" aria-label="Mức gạch">
-              <span className="op-label">Mức gạch {roeRequired ? '(bắt buộc)' : '(tùy chọn)'}<GradingSource topic="roe" /></span>
-              <RadioCards<string> value={roe} onChange={setRoe} options={[...ROE_ASSESSMENTS]} />
-            </div>
-            {grade && !gradeAllowed && <small role="status">Chọn lại hạng phù hợp với mức gạch.</small>}
-            {dialog === 'Regrade' && <>
-              <div role="group" aria-label="Hạng thủ công">
-                <span className="op-label">Chọn hạng</span>
-                <RadioCards<string> value={gradeAllowed ? grade : null} onChange={setGrade}
-                  options={allowedGrades.map(value => ({ value, label: label('gradeCode', value) }))} />
-              </div>
-              <Field label="Lý do đổi hạng" required>
-                <TextArea rows={2} maxLength={300} value={reason} onChange={e => setReason(e.target.value)} />
-              </Field>
-            </>}
-          </div>
-        </div>}
+    {a && reject && <OpConfirm title="Từ chối con cua" sub={`Con thứ ${a.crabNumber}`} variant="danger" confirmLabel="Ghi từ chối"
+      disabled={!rejectReason.trim()} pending={isSaving} error={error}
+      onClose={() => { setReject(false); onCloseReview() }}
+      onConfirm={() => onReview({ assessmentSessionNo: a.sessionNo, assessmentDecision: 'Reject', assessmentReason: rejectReason.trim() })}>
+      <Field label="Lý do" required>
+        <TextArea rows={2} maxLength={300} value={rejectReason} onChange={e => setRejectReason(e.target.value)} />
+      </Field>
     </OpConfirm>}
   </section>
 }

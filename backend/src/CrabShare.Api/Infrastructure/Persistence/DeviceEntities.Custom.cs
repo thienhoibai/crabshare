@@ -159,6 +159,7 @@ public sealed class MeasurementSession : MeasurementRecord
     [Column("white_sha256"), MaxLength(64), Unicode(false)] public string? WhiteSha256 { get; set; }
     [Column("red_image_uri"), MaxLength(500)] public string? RedImageUri { get; set; }
     [Column("red_sha256"), MaxLength(64), Unicode(false)] public string? RedSha256 { get; set; }
+    [Column("roe_sign")] public bool? RoeSign { get; set; }
     [Column("presets_json"), MaxLength(1000)] public string? PresetsJson { get; set; }
     [Column("fail_reason"), MaxLength(300)] public string? FailReason { get; set; }
     [Column("created_at"), Precision(3)] public DateTimeOffset CreatedAt { get; set; }

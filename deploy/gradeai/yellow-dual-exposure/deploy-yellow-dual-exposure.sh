@@ -39,7 +39,7 @@ while [[ $# -gt 0 ]]; do
 done
 
 SCRIPT_DIR="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
-FILES=("camera_capture.py" "soi_colour.py" "station.py")
+FILES=("camera_capture.py" "soi_colour.py" "roe_sign.py" "station.py")
 
 for f in "${FILES[@]}"; do
   if [[ ! -f "${SCRIPT_DIR}/${f}" ]]; then
@@ -100,17 +100,22 @@ rollback() {
   if [[ -f "${BACKUP_DIR}/config.json" ]]; then
     cp -a "${BACKUP_DIR}/config.json" "${APP_DIR}/data/config.json"
   fi
+  cp -a "${BACKUP_DIR}/crabshare_contract.py" "${APP_DIR}/crabshare_contract.py"
   sudo systemctl restart "${SERVICE_NAME}" || true
   echo "Đã khôi phục bản trước khi cập nhật." >&2
 }
 
+cp -a "${APP_DIR}/crabshare_contract.py" "${BACKUP_DIR}/crabshare_contract.py"
 trap 'rollback' ERR
 
-echo "[4/6] Chép 3 file mới và kiểm tra biên dịch Python..."
+echo "[4/6] Chép các file mới và kiểm tra biên dịch Python..."
 for f in "${FILES[@]}"; do
   cp "${SCRIPT_DIR}/${f}" "${APP_DIR}/${f}"
 done
-python3 -m py_compile "${APP_DIR}/camera_capture.py" "${APP_DIR}/soi_colour.py" "${APP_DIR}/station.py"
+if ! grep -Fq "meta['roeSign'] = roe_sign" "${APP_DIR}/crabshare_contract.py"; then
+  patch --forward --batch --fuzz=0 "${APP_DIR}/crabshare_contract.py" < "${SCRIPT_DIR}/export-roe-sign.patch"
+fi
+python3 -m py_compile "${APP_DIR}/crabshare_contract.py" "${APP_DIR}/roe_sign.py" "${APP_DIR}/camera_capture.py" "${APP_DIR}/soi_colour.py" "${APP_DIR}/station.py"
 
 if [[ "${ENABLE_VERIFY}" == "true" ]]; then
   echo "[5/6] Bật soi_verify_yellow=true trong ${APP_DIR}/data/config.json (giữ nguyên toàn bộ cấu hình khác)..."

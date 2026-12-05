@@ -1,7 +1,6 @@
-import { useState } from 'react'
 import type { SessionMeasurementsResponse, SessionResponse } from '../../../shared/api/api.gen'
 import { AuthImage } from '../../../shared/ui/console'
-import { StationRoeReview } from './StationRoeReview'
+import { RoeSign } from '../../../shared/ui/RoeSign'
 
 const format = (value: number, unit: string) =>
   `${value.toLocaleString('vi-VN', { maximumFractionDigits: 2 })} ${unit}`
@@ -38,21 +37,12 @@ export function StationResultEvidence({ session, data, gradingLength, zoom = tru
           ? area == null ? null : `Diện tích mai ${format(area, 'cm²')}`
           : band == null ? null : `Dải viền ${format(band, 'mm')}`
         return <figure key={channel}>
-          <figcaption>{white ? 'Ảnh đèn trắng' : 'Ảnh đèn soi'}{detail && <small>{detail}</small>}</figcaption>
+          <figcaption>{white ? 'Ảnh đèn trắng' : 'Ảnh đèn soi'}{detail && <small>{detail}</small>}{!white && session.hasRedImage && <RoeSign value={session.roeSign} />}</figcaption>
           {(white ? session.hasWhiteImage : session.hasRedImage)
             ? <AuthImage path={`${path}/${channel}`} alt={`${white ? 'Ảnh trắng' : 'Ảnh soi'} · ${tag}`} zoom={zoom} />
             : <div className="ga-completion-no-image">Lượt này chưa có ảnh</div>}
         </figure>
       })}
     </div>
-    {session.hasRedImage && <SessionRoeReview key={session.sessionNo} imagePath={`${path}/red`} />}
   </>
-}
-
-function SessionRoeReview({ imagePath }: { imagePath: string }) {
-  const [open, setOpen] = useState(false)
-  return <details className="op-more" onToggle={event => setOpen(event.currentTarget.open)}>
-    <summary>Kiểm tra dấu hiệu gạch trên ảnh lượt cân</summary>
-    {open && <div className="op-more__body"><StationRoeReview imagePath={imagePath} /></div>}
-  </details>
 }

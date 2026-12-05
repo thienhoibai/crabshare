@@ -1,0 +1,83 @@
+--- a/app.py
++++ b/app.py
+@@ -23,4 +23,5 @@
+ from crabshare_contract import CONTRACT, prepare_run
+ from diagnostics import COMPONENTS, validate_diagnostic
++from display_weight import DisplayWeight
+ from physical_flow import AuditLog, local_selection
+ from gradeai_link import CrabShareLink, LinkError
+@@ -40,4 +41,5 @@
+         self.camera_frame = None
+         self.camera_frame_seq = 0
++        self.weight_display = DisplayWeight()
+         self.token = secrets.token_urlsafe(32)
+         self.history = deque(maxlen=100)
+@@ -178,6 +180,6 @@
+                 "rgb": flow.get("actual_colour") or "off", "blinking": bool(flow.get("blinking")),
+                 "whiteOn": s["lights"]["white"], "redOn": s["lights"]["red"],
+-                "weightG": reading.get("weight_g"),
+-                "instantG": reading.get("instant_g"),
++                "weightG": s["display_weight_g"],
++                "instantG": None,
+                 "rawSpreadG": reading.get("raw_spread_g"),
+                 "filteredSpreadG": reading.get("filtered_spread_g"),
+@@ -185,5 +187,6 @@
+                 "outlierCount": reading.get("outlier_count") if isinstance(reading.get("outlier_count"), int) else None,
+                 "scaleStable": reading.get("stable") if isinstance(reading.get("stable"), bool) else None,
+-                "scaleReason": str(reading.get("reason"))[:120] if reading.get("reason") else None,
++                "scaleReason": {"final": "Số cân đã chốt", "weighing": "Đang cân…",
++                                "waiting": "Chờ cân"}.get(s["display_weight_status"]),
+                 "tofMm": tof_mm,
+                 "cameraStatus": s.get("camera_status"), "runId": progress.get("run_id"),
+@@ -272,4 +275,5 @@
+                     self.trace("operation.result", **event["last_operation"])
+                 self.state.update(event)
++                self.weight_display.observe(self.state)
+ 
+     def snapshot(self):
+@@ -298,4 +302,5 @@
+                 and not flow.get('session_no') and Path(wifi_control.SOCKET).is_socket())
+             state['wifi_outcome'] = copy.deepcopy(self.wifi_outcome)
++            state["display_weight_status"], state["display_weight_g"] = self.weight_display.result(state)
+             state["build"] = "crabshare-wifi-1"
+             return state
+--- a/static/app.js
++++ b/static/app.js
+@@ -7,13 +7,12 @@
+ const date = (v) => v ? new Date(v).toLocaleString('vi-VN', {hour12:false}) : '—';
+ const phases = {preflight:'Đang kiểm tra điều kiện',saving:'Đang lưu kết quả',connecting:'Đang kết nối',ready:'Sẵn sàng',waiting:'Chờ nút bấm',queued:'Đang bắt đầu',weighing:'Đang cân',distance:'Đang đo khoảng cách',capture_white:'Đang chụp đèn trắng',capture_red:'Đang chụp đèn soi',done:'Đã hoàn tất',testing:'Đang kiểm tra',calibrating:'Đang hiệu chuẩn',error:'Cần kiểm tra',cancelled:'Đã dừng',offline:'Chưa kết nối phần cứng'};
+-const scaleDetails=document.createElement('div');scaleDetails.className='scale-details';scaleDetails.id='scale-details';$('spark').after(scaleDetails);
+-function renderScaleDetails(s){
+-  const r=s.reading;
+-  if(!r?.method){scaleDetails.textContent='';return}
+-  const status=r.stable?'Đã ổn định':r.reason;
+-  $('weight-caption').textContent=status;
+-  $('weight-caption').style.color=r.stable?'#80dcaa':'#ffd18b';
+-  $('raw-value').textContent='Tức thời '+fmt(r.instant_g,2)+' g';
+-  scaleDetails.innerHTML='<span>Dao động thô <b>'+fmt(r.raw_spread_g,3)+' g</b></span><span>Sau lọc <b>'+fmt(r.filtered_spread_g,3)+' g</b></span><span>'+r.sample_count+' mẫu · '+r.outlier_count+' mẫu loại</span>';
++function renderWeight(s) {
++  const final = s.hardware_online && s.display_weight_status === 'final' && Number.isFinite(s.display_weight_g);
++  const label = !s.hardware_online ? '—' : s.display_weight_status === 'weighing' ? 'Đang cân…' : 'Chờ cân';
++  $('weight').textContent = final ? formatLiveGrams(s.display_weight_g) : label;
++  $('weight-unit').textContent = final ? 'g' : '';
++  $('weight-caption').textContent = final ? 'Số cân đã chốt' : '';
++  $('raw-value').textContent = '';
++  $('spark').hidden = true;
+ }
+ function toast(message,bad=false){$('toast').textContent=message;$('toast').className='toast'+(bad?' bad':'');clearTimeout(toast.timer);toast.timer=setTimeout(()=>$('toast').classList.add('hidden'),6500)}
+@@ -183,6 +182,6 @@
+ function updateDisabled(){const busy=pending||state?.busy||state?.armed||!state?.hardware_online;document.querySelectorAll('.action').forEach(b=>b.disabled=busy);$('stop').disabled=!state?.hardware_online||(!state?.busy&&!state?.armed);$('reconnect').classList.toggle('hidden',!!state?.hardware_online||!!state?.ui_only);if(!state)return;const c=state.config;const lights=c.light_mode==='both'?(c.white_confirmed&&c.red_confirmed):c[c.light_mode+'_confirmed'];document.querySelector('[data-op="camera"]').disabled=busy||!lights;document.querySelector('[data-op="rgb"]').disabled=busy||!c.rgb_confirmed;document.querySelectorAll('[data-op="light"]').forEach(b=>b.disabled=busy||!c[b.dataset.channel+'_confirmed']);document.querySelector('[data-op="tare"]').disabled=busy||!state.calibration.valid;$('calibrate-loaded').disabled=busy||!state.empty_ready;renderPhysical(state)}
+ function photos(prefix,data){for(const channel of ['white','red']){const slot=$(channel+'-photo');slot.replaceChildren();if(data.images?.[channel]){const a=document.createElement('a');a.href=`/files/${prefix}/${data.run_id||data.id}/${channel}.jpg`;a.target='_blank';a.rel='noopener';const img=document.createElement('img');img.src=a.href;img.alt=channel==='white'?'Ảnh thật đèn trắng':'Ảnh thật đèn soi';a.style='width:100%;height:100%;display:block';a.append(img);slot.append(a)}else{const p=document.createElement('span');p.textContent='▧';const s=document.createElement('small');s.textContent='Chưa có ảnh kênh này';p.append(s);slot.append(p)}}$('photo-time').textContent=date(data.completed_at||data.failed_at||data.created_at)}
+-function render(s){state=s;if(typeof renderDiagnostics==='function')renderDiagnostics(s);$('station-address').textContent=s.ui_only?'Laptop · Chỉ xem giao diện':location.host+' · Trạm cục bộ';$('preview-notice').classList.toggle('hidden',!s.ui_only);const connected=s.hardware_online;$('connection').textContent=connected?'● Pi đang kết nối':s.ui_only?'Chỉ xem giao diện':'● Chưa kết nối GPIO';$('connection').className='pill'+(connected?'':' bad');$('sidebar-status').textContent=connected?'Đang đọc đầu vào thật':'Chưa có kết nối phần cứng';const valid=s.calibration.valid;$('calibration-tag').textContent=valid?'Đã hiệu chuẩn':'Chưa hiệu chuẩn';$('calibration-tag').className='tag'+(valid?' good':'');const rawOnly=s.reading?.weight_g==null&&s.reading?.raw!=null;$('weight').textContent=rawOnly?fmt(s.reading.raw,0):formatLiveGrams(s.reading?.weight_g);$('weight-unit').textContent=rawOnly?'ADC':'g';$('weight').parentElement.classList.toggle('is-raw',rawOnly);$('raw-value').textContent=s.reading?.raw!=null?'ADC '+fmt(s.reading.raw,0):'';$('weight-caption').textContent=s.reading?.weight_g!=null?(s.reading.spread_g!=null?'Dao động '+fmt(s.reading.spread_g,3)+' g':'Lần đọc trực tiếp gần nhất'):s.reading?.raw!=null?'Số thô · chưa đổi sang gram':'Chưa có số đo';$('distance').textContent=fmt(s.distance_mm,0);const {door,button}=s.inputs;$('door').textContent=door==null?'Chưa đọc':door===0?'Đã đóng':'Đang mở';$('door-dot').className='input-dot '+(door===0?'on':door===1?'warn':'');$('button').textContent=button==null?'Chưa đọc':button===0?'Đang nhấn':'Đã nhả';$('button-dot').className='input-dot '+(button===0?'on':'');for(const c of ['white','red'])$(c+'-indicator').classList.toggle('on',!!s.lights[c]);
+-  const rawKey=s.reading_at;if(s.reading&&rawKey!==lastRawKey){lastRawKey=rawKey;const v=s.reading.weight_g??s.reading.raw;if(typeof v==='number'){samples.push(v);samples=samples.slice(-45);const min=Math.min(...samples),max=Math.max(...samples),span=max-min||1;$('spark-line').setAttribute('d',samples.map((v,i)=>(i?'L':'M')+`${i*300/Math.max(samples.length-1,1)},${30-(v-min)/span*25}`).join(' '))}}
++function render(s){state=s;if(typeof renderDiagnostics==='function')renderDiagnostics(s);$('station-address').textContent=s.ui_only?'Laptop · Chỉ xem giao diện':location.host+' · Trạm cục bộ';$('preview-notice').classList.toggle('hidden',!s.ui_only);const connected=s.hardware_online;$('connection').textContent=connected?'● Pi đang kết nối':s.ui_only?'Chỉ xem giao diện':'● Chưa kết nối GPIO';$('connection').className='pill'+(connected?'':' bad');$('sidebar-status').textContent=connected?'Đang đọc đầu vào thật':'Chưa có kết nối phần cứng';const valid=s.calibration.valid;$('calibration-tag').textContent=valid?'Đã hiệu chuẩn':'Chưa hiệu chuẩn';$('calibration-tag').className='tag'+(valid?' good':'');renderWeight(s);$('distance').textContent=fmt(s.distance_mm,0);const {door,button}=s.inputs;$('door').textContent=door==null?'Chưa đọc':door===0?'Đã đóng':'Đang mở';$('door-dot').className='input-dot '+(door===0?'on':door===1?'warn':'');$('button').textContent=button==null?'Chưa đọc':button===0?'Đang nhấn':'Đã nhả';$('button-dot').className='input-dot '+(button===0?'on':'');for(const c of ['white','red'])$(c+'-indicator').classList.toggle('on',!!s.lights[c]);
++
+   if(!configLoaded)loadConfig(s.config);
+   const candidates=[s.last_result&&{prefix:'runs',data:s.last_result,stamp:s.last_result.completed_at||s.last_result.failed_at},s.last_capture&&{prefix:'captures',data:s.last_capture,stamp:s.last_capture.created_at}].filter(Boolean).sort((a,b)=>b.stamp.localeCompare(a.stamp));if(candidates[0]){const newest=candidates[0];const key=newest.prefix+(newest.data.run_id||newest.data.id)+newest.stamp;if(key!==pictureKey){pictureKey=key;photos(newest.prefix,newest.data)}}
+@@ -191,5 +190,5 @@
+   $('events').innerHTML=s.events.length?s.events.slice(0,30).map(e=>`<div class="event"><time>${escapeHTML(new Date(e.at).toLocaleTimeString('vi-VN',{hour12:false}))}</time><span>${escapeHTML(e.message)}</span></div>`).join(''):'<div class="empty-inline">Chưa có thao tác. Bắt đầu bằng kiểm tra cửa, nút và cân.</div>';updateDisabled();if(typeof renderLive==='function')renderLive(s);if(typeof renderCamera==='function')renderCamera(s)}
+ let failures=0;
+-async function poll(){try{render(await api('/api/state'));renderScaleDetails(state);failures=0}catch(e){if(++failures>=2){$('connection').textContent='Mất kết nối web với Pi';$('connection').className='pill bad';$('note').textContent='Không nhận được phản hồi. Kiểm tra Pi, dây mạng và dịch vụ web.';if(state){state.hardware_online=false;state.note='Không nhận được phản hồi. Kiểm tra Pi và dây mạng.';updateDisabled()}}}}
++async function poll(){try{render(await api('/api/state'));failures=0}catch(e){if(++failures>=2){$('connection').textContent='Mất kết nối web với Pi';$('connection').className='pill bad';$('note').textContent='Không nhận được phản hồi. Kiểm tra Pi, dây mạng và dịch vụ web.';if(state){state.hardware_online=false;renderWeight(state);state.note='Không nhận được phản hồi. Kiểm tra Pi và dây mạng.';updateDisabled()}}}}
+ async function loadHistory(){try{history=await api('/api/runs');$('history-empty').classList.toggle('hidden',history.length>0);$('run-rows').innerHTML=history.map((r,i)=>`<tr><td>${escapeHTML(date(r.started_at))}</td><td><b>${escapeHTML(r.crab_tag)}</b></td><td>${fmt(r.grams)} g</td><td>${fmt(r.distance_mm,0)} mm</td><td><span class="${r.complete?'tag good':'tag bad-text'}">${r.complete?'Hoàn tất':'Chưa hoàn tất'}</span></td><td><button class="link-button" data-run="${i}">Xem kết quả ↗</button></td></tr>`).join('');document.querySelectorAll('[data-run]').forEach(b=>b.onclick=()=>showRun(history[Number(b.dataset.run)]))}catch(e){toast(e.message,true)}}
+ function showRun(r){$('run-detail').innerHTML=`<article class="card padded"><h2>${escapeHTML(r.crab_tag)} · ${escapeHTML(r.run_id)}</h2><p>${r.complete?'Đã hoàn tất với số đo thật.':'Lượt đo chưa hoàn tất.'} ${escapeHTML(date(r.started_at))}</p>${r.error?`<p class="run-error">${escapeHTML(r.error)}</p>`:''}<div class="photos">${['white','red'].map(c=>r.images?.[c]?`<figure><a href="/files/runs/${encodeURIComponent(r.run_id)}/${c}.jpg" target="_blank" rel="noopener"><img style="width:100%;border-radius:8px" alt="Ảnh ${c}" src="/files/runs/${encodeURIComponent(r.run_id)}/${c}.jpg"></a><figcaption>${c==='white'?'Đèn trắng':'Đèn soi'}</figcaption></figure>`:'').join('')}</div><a class="button" href="/files/runs/${encodeURIComponent(r.run_id)}/result.json">↓ Tải result.json</a></article>`}
