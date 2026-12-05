@@ -181,7 +181,7 @@ test.describe('Giao hàng ở mọi Lô', () => {
 
     await filter.getByRole('tab', { name: /^Chờ xuất/ }).click()
     await expect(row(orderScheduled.orderNo)).toContainText(trancheScheduled.recipientName)
-    await expect(row(orderScheduled.orderNo).getByRole('link', { name: 'Mở chuyến' })).toHaveAttribute('href', `/operator/deliveries/${SHIPMENT_NO}`)
+    await expect(row(orderScheduled.orderNo).getByRole('link', { name: 'Cân xuất giao' })).toHaveAttribute('href', `/operator/deliveries/${SHIPMENT_NO}`)
 
     await filter.getByRole('tab', { name: /^Đang giao/ }).click()
     await expect(page.getByText('Không có chuyến nào đang giao')).toBeVisible()
