@@ -43,7 +43,7 @@ function ShipmentView({ s }: { s: ShipmentResponse }) {
     ...(tranche?.recipientPhone ? [{ label: 'Điện thoại', value: tranche.recipientPhone }] : []),
     ...(address ? [{ label: 'Giao tới', value: address }] : []),
     { label: 'Khoảng cách khi đặt', value: fmtNum(tranche?.deliveryDistanceKm ?? order.data?.deliveryDistanceKm, 'km') },
-    ...(tranche ? [{ label: 'Phụ phí giao xa đã chốt cho đợt', value: <Money value={tranche.deliveryFee ?? (tranche.outsideRadius ? null : 0)} /> }] : []),
+    ...(tranche?.deliveryFee ? [{ label: 'Phụ phí giao xa đã chốt cho đợt (đơn cũ)', value: <Money value={tranche.deliveryFee} /> }] : []),
     ...(s.transportCondition ? [{ label: 'Vận chuyển', value: s.transportCondition }] : []),
     ...(s.returnWindowEndsAt ? [{ label: 'Hạn đổi trả', value: formatDateTime(s.returnWindowEndsAt) }] : []),
   ]

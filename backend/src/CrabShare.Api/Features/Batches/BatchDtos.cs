@@ -2,13 +2,20 @@ using System.ComponentModel.DataAnnotations;
 
 namespace CrabShare.Api.Features.Batches;
 
+/// <summary>
+/// Bán kính giao do người nuôi đặt cho từng Lô (BR-048, quyết định 05/12/2026): 50–300 km, không có phụ phí giao.
+/// Xa hơn <see cref="LongDistanceFromKm"/> thì người mua phải xác nhận cam kết giao xa.
+/// </summary>
 public static class DeliveryRange
 {
-    public const int MaxKm = 200;
+    public const int MinKm = 50;
+    public const int MaxKm = 300;
+    public const int DefaultKm = 100;
+    public const int LongDistanceFromKm = 50;
 
-    public const int QuoteFromKm = 50;
+    public static decimal RadiusOf(CrabShare.Api.Infrastructure.Persistence.Entities.Batch batch) => batch.DeliveryRadiusKm ?? DefaultKm;
 
-    public static bool RequiresQuote(decimal? distanceKm) => distanceKm is >= QuoteFromKm and <= MaxKm;
+    public static bool IsLongDistance(decimal? distanceKm) => distanceKm > LongDistanceFromKm;
 }
 
 /// <summary>
@@ -38,7 +45,7 @@ public sealed class BatchRequest : IValidatableObject
     [Range(50, 5000)] public int ExpectedAvgWeightG { get; set; }
     [StringLength(50)] public string? ExpectedGrade { get; set; }
     [Range(1, 180)] public short SaleDays { get; set; } = 14;
-    [Range(0.1, DeliveryRange.MaxKm, ErrorMessage = "Bán kính giao phải từ 0,1 đến {2} km.")] public decimal DeliveryRadiusKm { get; set; } = DeliveryRange.MaxKm;
+    [Range(DeliveryRange.MinKm, DeliveryRange.MaxKm, ErrorMessage = "Bán kính giao phải từ {1} đến {2} km.")] public decimal DeliveryRadiusKm { get; set; } = DeliveryRange.DefaultKm;
 
     /// <summary>Địa điểm xuất hàng của đơn vị thực hiện (trại hoặc kho). Bỏ trống thì dùng trại mặc định.</summary>
     public long? DispatchSiteId { get; set; }

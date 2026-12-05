@@ -726,52 +726,15 @@ export interface DecisionResponse {
 
 export interface DeliveryAreaResponse {
   distanceKm: number | null
-  deliveryRadiusKm: number | null
+  deliveryRadiusKm: number
   hasCoordinates: boolean
-  requiresDeliveryQuote: boolean
+  longDistance: boolean
   exceedsDeliveryLimit: boolean
   dispatchSiteName: string
   dispatchAddress: string
   dispatchLatitude: number
   dispatchLongitude: number
-  feePerTranche: number | null
-  feeBands: DeliveryFeeBand[]
-  outsideRadius?: boolean
-}
-
-export interface DeliveryFeeBand {
-  fromKm: number
-  toKm: number
-  feePerTranche: number
-}
-
-export interface DeliveryQuoteDecisionRequest {
-  accept?: boolean
-  terms: string
-  fees?: DeliveryQuoteFee[] | null
-}
-
-export interface DeliveryQuoteFee {
-  seq?: number
-  deliveryFee?: number
-}
-
-export interface DeliveryQuoteResponse {
-  quoteId: number
-  batchCode: string
-  deliveryAddress: string
-  distanceKm: number
-  status: string
-  expiresAt: string | null
-  terms: string | null
-  fees: DeliveryQuoteFee[] | null
-  totalDeliveryFee: number | null
-  orderId: number | null
-  lines: PreorderLineRequest[]
-  tranches: TrancheRequest[]
-  deliverySiteId: number
-  latitude: number
-  longitude: number
+  commitment: string
 }
 
 export interface DepositPaymentResponse {
@@ -1934,9 +1897,6 @@ export interface PreorderRequest {
   deliverySiteId?: number
   lines: PreorderLineRequest[]
   tranches?: TrancheRequest[] | null
-  deliveryQuoteId?: number | null
-  expectedDeliveryFeeTotal?: number | null
-  acceptDeliveryTerms?: boolean
   acceptFreshnessRisk?: boolean
 }
 

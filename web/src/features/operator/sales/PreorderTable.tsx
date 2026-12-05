@@ -62,8 +62,8 @@ function PreorderDetails({ order: o, showBatchLink, onClose }: { order: Preorder
           { label: 'Trạng thái đơn', value: <StatusBadge kind="order" value={o.status} /> },
           { label: 'Giá trị ước tính', value: <Money value={o.estimatedValue} /> },
           { label: `Tiền cọc ${o.depositRatePct}%`, value: <><Money value={o.depositAmount} /><span className="os-sub">{o.depositedAt ? `Đã cọc lúc ${formatDateTime(o.depositedAt)}` : 'Chưa cọc'}</span></> },
-          { label: 'Tổng phụ phí giao xa đã chốt', value: <Money value={o.deliveryFeeTotal ?? (o.outsideRadius ? null : 0)} /> },
-          ...(o.deliveryTerms ? [{ label: 'Điều kiện giao đã chốt', value: o.deliveryTerms }] : []),
+          ...(o.deliveryFeeTotal ? [{ label: 'Tổng phụ phí giao xa đã chốt (đơn cũ)', value: <Money value={o.deliveryFeeTotal} /> }] : []),
+          ...(o.deliveryTerms ? [{ label: o.outsideRadius ? 'Cam kết giao xa của khách' : 'Điều kiện giao đã chốt', value: o.deliveryTerms }] : []),
           ...(o.cancelReason ? [{ label: 'Lý do huỷ', value: o.cancelReason }] : []),
         ]} />
         <section>
@@ -79,7 +79,7 @@ function PreorderDetails({ order: o, showBatchLink, onClose }: { order: Preorder
           <OpTable rows={o.tranches} rowKey={t => t.trancheId} empty="Đơn chưa có đợt giao" columns={[
             { key: 'seq', header: 'Đợt giao', cell: t => <>Đợt {t.seq}<span className="os-sub">{formatDate(t.dueDate)}</span></> },
             { key: 'lines', header: 'Hàng cần giao', cell: t => t.lines.map(l => <div key={l.specCode}>{specNames.get(l.specCode) ?? l.specCode} · {l.qtyKg != null ? fmtKg(l.qtyKg) : `${l.qtyCrabs ?? l.convertedCrabs} con`}</div>) },
-            ...(o.outsideRadius ? [{ key: 'fee', header: 'Phụ phí', num: true, cell: (t: PreorderResponse['tranches'][number]) => <Money value={t.deliveryFee} /> }] : []),
+            ...(o.deliveryFeeTotal ? [{ key: 'fee', header: 'Phụ phí', num: true, cell: (t: PreorderResponse['tranches'][number]) => <Money value={t.deliveryFee} /> }] : []),
           ]} />
         </section>
         {showBatchLink && <a className="op-link" href={batchHref(o.batchCode, 'giao-hang')}>Mở mục giao hàng của lô {o.batchCode}</a>}

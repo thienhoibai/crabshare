@@ -83,14 +83,12 @@ function TrancheDetail({ tranche: t, onClose }: { tranche: TrancheRow; onClose: 
         { label: 'Người nhận', value: [t.recipientName, t.recipientPhone].filter(Boolean).join(' · ') },
         { label: 'Địa chỉ giao đã chốt', value: t.deliveryAddress },
         { label: 'Khoảng cách khi đặt (đường chim bay)', value: t.deliveryDistanceKm == null ? 'Chưa ghi nhận' : fmtNum(t.deliveryDistanceKm, 'km') },
-        { label: 'Bán kính giao tối đa hiện tại', value: t.currentDeliveryRadiusKm == null ? 'Chưa cấu hình' : fmtNum(t.currentDeliveryRadiusKm, 'km') },
+        { label: 'Bán kính giao của Lô', value: t.currentDeliveryRadiusKm == null ? 'Chưa cấu hình' : fmtNum(t.currentDeliveryRadiusKm, 'km') },
         { label: 'Giá trị ước tính cả đơn', value: <Money value={t.orderEstimatedValue} /> },
         { label: 'Tiền cọc cả đơn', value: <Money value={t.orderDepositAmount} /> },
-        { label: 'Phụ phí giao xa đợt này', value: t.deliveryFee != null ? <Money value={t.deliveryFee} /> : t.outsideRadius ? 'Chưa ghi nhận mức phí' : '0 đ · Không phát sinh' },
-        ...(t.outsideRadius ? [
-          { label: 'Tổng phụ phí đã chốt cả đơn', value: <Money value={t.orderDeliveryFeeTotal} /> },
-          { label: 'Điều kiện giao xa đã chốt', value: t.deliveryTerms },
-        ] : []),
+        ...(t.deliveryFee ? [{ label: 'Phụ phí giao xa đợt này (đơn cũ)', value: <Money value={t.deliveryFee} /> }] : []),
+        ...(t.orderDeliveryFeeTotal ? [{ label: 'Tổng phụ phí đã chốt cả đơn (đơn cũ)', value: <Money value={t.orderDeliveryFeeTotal} /> }] : []),
+        ...(t.outsideRadius ? [{ label: 'Cam kết giao xa của khách', value: t.deliveryTerms }] : []),
       ]} />
       <OpTable rows={t.lines} rowKey={l => l.lineId} columns={[
         { key: 'spec', header: 'Quy cách', cell: l => l.specCode },

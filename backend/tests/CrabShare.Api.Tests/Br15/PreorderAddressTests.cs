@@ -6,7 +6,7 @@ using Microsoft.EntityFrameworkCore;
 namespace CrabShare.Api.Tests.Br15;
 
 [Trait("Category", "Database")]
-public sealed class PreorderAddressTests(DeliveryQuoteEmailFixture f) : IClassFixture<DeliveryQuoteEmailFixture>
+public sealed class PreorderAddressTests(Br15Fixture f) : IClassFixture<Br15Fixture>
 {
     [Fact]
     public async Task Two_delivery_addresses_create_independent_orders_deposits_and_tranches_with_address_snapshots()
@@ -19,10 +19,9 @@ public sealed class PreorderAddressTests(DeliveryQuoteEmailFixture f) : IClassFi
         {
             siteType = "DeliveryAddress", name = "Chi nhánh B", addressLine = "Chi nhánh B, Xã Hòa Bình", province = "Tỉnh Cà Mau", deliveryPinConfirmed = true, latitude = 9.282m, longitude = 105.625m,
         }));
-        object Draft(long siteId, long? quoteId = null) => new
+        object Draft(long siteId, bool commitment = false) => new
         {
-            batchCode = batch.Code, deliverySiteId = siteId, deliveryQuoteId = quoteId,
-            acceptDeliveryTerms = quoteId.HasValue, acceptFreshnessRisk = quoteId.HasValue,
+            batchCode = batch.Code, deliverySiteId = siteId, acceptFreshnessRisk = commitment,
             lines = new[] { new { specCode = "FAT-L-SPECIAL", mode = "ByCount", qtyCrabs = 20 } },
             tranches = new[] {
                 new { seq = 1, dueDate = DateOnly.FromDateTime(DateTime.UtcNow.AddDays(76)), lines = new[] { new { specCode = "FAT-L-SPECIAL", qtyCrabs = 10 } } },
@@ -31,16 +30,10 @@ public sealed class PreorderAddressTests(DeliveryQuoteEmailFixture f) : IClassFi
         };
         var first = await Br15Fixture.Body(await Br15Fixture.PostJson(client, "/api/preorders", Draft(buyer.SiteId)));
         var farSiteId = siteB.GetProperty("siteId").GetInt64();
-        var quote = await Br15Fixture.Body(await Br15Fixture.PostJson(client, "/api/preorders/delivery-quotes", Draft(farSiteId)));
-        var quoteId = quote.GetProperty("quoteId").GetInt64();
-        using var farmer = batch.Farmer.Client(f);
-        await Br15Fixture.Body(await Br15Fixture.PostJson(farmer, $"/api/operators/me/preorder-delivery-quotes/{quoteId}/decision", new
-        {
-            accept = true, terms = "Giao trong ngày", fees = new[] { new { seq = 1, deliveryFee = 60_000 }, new { seq = 2, deliveryFee = 40_000 } },
-        }));
-        var second = await Br15Fixture.Body(await Br15Fixture.PostJson(client, "/api/preorders", Draft(farSiteId, quoteId)));
+        var second = await Br15Fixture.Body(await Br15Fixture.PostJson(client, "/api/preorders", Draft(farSiteId, commitment: true)));
         Assert.False(first.GetProperty("outsideRadius").GetBoolean());
-        Assert.Equal(100_000L, second.GetProperty("deliveryFeeTotal").GetInt64());
+        Assert.True(second.GetProperty("outsideRadius").GetBoolean());
+        Assert.Equal(System.Text.Json.JsonValueKind.Null, second.GetProperty("deliveryFeeTotal").ValueKind);
         Assert.Equal("Chi nhánh B, Xã Hòa Bình, Tỉnh Cà Mau", second.GetProperty("deliveryAddress").GetString());
         Assert.NotEqual(first.GetProperty("orderNo").GetString(), second.GetProperty("orderNo").GetString());
         Assert.NotEqual(first.GetProperty("deposit").GetProperty("referenceCode").GetString(), second.GetProperty("deposit").GetProperty("referenceCode").GetString());
@@ -72,8 +65,7 @@ public sealed class PreorderAddressTests(DeliveryQuoteEmailFixture f) : IClassFi
         Assert.False((await Br15Fixture.Body(await client.GetAsync(areaUrl))).GetProperty("hasCoordinates").GetBoolean());
         var request = new { batchCode = batch.Code, deliverySiteId = id,
             lines = new[] { new { specCode = "FAT-L-SPECIAL", mode = "ByCount", qtyCrabs = 20 } } };
-        foreach (var path in new[] { "/api/preorders", "/api/preorders/delivery-quotes" })
-            Assert.Equal("preorder.missing_coordinates", await Br15Fixture.ErrorCode(await Br15Fixture.PostJson(client, path, request)));
+        Assert.Equal("preorder.missing_coordinates", await Br15Fixture.ErrorCode(await Br15Fixture.PostJson(client, "/api/preorders", request)));
         var url = $"/api/me/sites/{id}";
         async Task<bool> Update(string line, bool? confirmed)
         {

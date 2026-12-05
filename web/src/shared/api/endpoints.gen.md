@@ -484,18 +484,14 @@ Kiểu dữ liệu ở `api.gen.ts`. `[form]` là multipart/form-data.
 |---|---|---|---|---|---|
 | GET | `/api/batches/{code}/availability` |  |  | AvailabilityResponse | Số con còn đặt trước được của Lô, chung và theo quy cách (BR-055, BR-089) |
 | GET | `/api/batches/{code}/delivery-area` | siteId |  | DeliveryAreaResponse | Kiểm tra địa chỉ giao có nằm trong hay ngoài bán kính giao của Lô |
-| GET | `/api/operators/me/preorder-delivery-quotes` |  |  | DeliveryQuoteResponse[] | Danh sách yêu cầu báo điều kiện và phụ phí giao ngoài bán kính cho hộ nuôi |
 | GET | `/api/operators/me/preorders` | batchCode, Page, PageSize |  | PagedResultOfPreorderResponse | Liệt kê đơn đặt trước của hộ nuôi |
-| POST | `/api/operators/me/preorder-delivery-quotes/{id}/decision` |  | DeliveryQuoteDecisionRequest | DeliveryQuoteResponse | Người nuôi báo điều kiện & phụ phí theo từng đợt hoặc từ chối giao ngoài bán kính |
 
 ## Preorders
 
 | Method | Path | Query | Body | Trả về | Ghi chú |
 |---|---|---|---|---|---|
-| GET | `/api/preorders/delivery-quotes` | batchCode |  | DeliveryQuoteResponse[] | Danh sách báo phí giao ngoài bán kính của tôi cho một Lô |
 | GET | `/api/preorders/{orderNo}` |  |  | PreorderResponse | Xem chi tiết đơn đặt trước |
 | GET | `/api/preorders` | Page, PageSize |  | PagedResultOfPreorderResponse | Liệt kê đơn đặt trước của tôi |
-| POST | `/api/preorders/delivery-quotes` |  | PreorderRequest | DeliveryQuoteResponse | Gửi yêu cầu người nuôi báo điều kiện và phụ phí giao ngoài bán kính |
 | POST | `/api/preorders/{orderNo}/cancel` |  | CancelPreorderRequest | PreorderResponse | Huỷ đơn: chưa cọc không mất gì; đã cọc khi Lô còn gọi vốn thì cọc giữ tới khi đóng gọi vốn; Lô đã mở thì mất cọc (BR-096, BR-097) |
 | POST | `/api/preorders` |  | PreorderRequest | PreorderResponse | Đặt trước theo quy cách, theo số con hoặc kg; giữ đơn chờ cọc (BR-087…092, BR-234) |
 | PUT | `/api/preorders/{orderNo}/tranches` |  | SplitTranchesRequest | PreorderResponse | Chia đơn thành các đợt giao trước khi Lô chuyển Selling (BR-234) |
