@@ -31,14 +31,20 @@ Backend đọc `networkSsid` cùng thông tin kết nối trong heartbeat và m�
 qua API `POST /api/measurement-sessions/{sessionNo}/remeasure`. Các thay đổi này
 dùng dữ liệu phiên đo và trạng thái thiết bị hiện có.
 
+## Thử đèn và camera tại trạm
+
+- Trên laptop, chạy `node deploy/gradeai/diagnostics/lamp-local.cjs` khi tunnel tới API trạm đã mở ở cổng 18088. Mở `http://127.0.0.1:18089/` để thử riêng đèn hoặc chạy chu kỳ đỏ → vàng trong 20 giây.
+- Để chỉnh dây bằng camera trực tiếp, đặt `diagnostics/live_preview.py` trên Pi. Mở tunnel SSH từ cổng 18091 của laptop tới `127.0.0.1:18091` của Pi, rồi chạy `PYTHONPATH=/home/gradeai/gradeai-demo python3 live_preview.py` trên Pi khi trạm rảnh. Mở `http://127.0.0.1:18091/` trên laptop và bấm **Tắt đèn và camera** khi xong.
+- Với bản workbench có trang chẩn đoán, `diagnostics/workbench-yellow.patch` cập nhật nội dung chu kỳ và thời hạn dò vàng. Kiểm tra bằng `git apply --check` từ thư mục gốc workbench trước khi áp dụng.
+
 ## Cập nhật tự bắt đèn soi màu Vàng 2 nhịp (Dual-Exposure)
 
-Thư mục `yellow-dual-exposure/` chứa bản nâng cấp đã nghiệm thu trên Raspberry Pi cho cây đèn soi 3 chế độ (vòng màu cố định `white → yellow → purple`):
+Thư mục `yellow-dual-exposure/` chứa bản thử cho đèn soi bốn chế độ (đỏ → vàng → trắng → nhấp nháy 3 màu):
 
 - **`camera_capture.py`**: hỗ trợ `awbgains_override` (`--awbgains 1.6,1.5`) trong khi vẫn giữ Auto Exposure cho nhịp dò màu.
 - **`soi_colour.py`**: phân loại màu trên 2 thanh trắng tham chiếu (`top`, `right`) bằng tỷ số tuyến tính bất biến AWB (`R_lin / B_lin`, khử `ColourGains`), hỗ trợ fallback 1 thanh khi càng cua che thanh phụ và từ chối nếu 2 thanh mâu thuẫn.
 - **`station.py`**: nâng cấp `capture_verified_yellow` sang chế độ 2 nhịp (`camera_rails_awb_locked_dual_exposure`):
-  1. **Nhịp 1 (dò màu)**: Auto Exposure + khóa AWB `[1.6, 1.5]`; khi gặp đèn Tím, tự nháy 1 xung `0,35s` để bỏ qua Trắng (`skipped_white = true`) nhằm rút ngắn thời gian chu kỳ (~10 giây).
+  1. **Nhịp 1 (dò màu)**: Auto Exposure + khóa AWB `[1.6, 1.5]`; tắt ít nhất 8 giây để về đỏ, bật đỏ rồi tắt 0,35 giây và bật lại để chọn vàng. Nếu ảnh dò chưa xác nhận vàng, trạm thử lại từ đầu một lần.
   2. **Nhịp 2 (chụp ảnh soi)**: giữ nguyên đèn Vàng đang sáng, chụp `red.jpg` ở phơi sáng cao (`150000 µs`, `gain 3.0`, `awb [1.6, 1.5]`) phục vụ Nhân viên kiểm phẩm (QC) đánh giá gạch cua.
 
 Cài đặt khi trạm đang rảnh (script tự kiểm tra `PIL`, trạng thái rảnh, sao lưu trước khi ghi đè, biên dịch kiểm tra và tự rollback nếu lỗi):

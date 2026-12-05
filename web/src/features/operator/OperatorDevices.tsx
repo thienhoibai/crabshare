@@ -14,6 +14,7 @@ import { GradeAiOpenSessionForm } from './devices/GradeAiOpenSessionForm'
 import { BatchWeighingHistory, type WeighingHistoryPage } from './devices/BatchWeighingHistory'
 import { StationRuntime, type RuntimeResponse } from './devices/StationRuntime'
 import { StationStart } from './devices/StationStart'
+import { StationRoeReview } from './devices/StationRoeReview'
 import { StationWifi } from './devices/StationWifi'
 import { StationNetwork } from './devices/StationNetwork'
 import { StationGrading } from './devices/StationGrading'
@@ -489,6 +490,9 @@ export default function OperatorDevices() {
       />
       <QueryView query={devices}>{(rows) => <DeviceWorkspace devices={rows} />}</QueryView>
       <OpPanel title="Kiểm thử hệ thống" lead="Dùng tại trạm khi cần kiểm tra phần cứng hoặc xem dữ liệu đang lưu trên Pi.">
+        <OpMore label="Kiểm tra ảnh soi gạch">
+          <StationRoeReview />
+        </OpMore>
         <OpMore label="Mở công cụ kiểm thử tại trạm">
           <div className="device-test-links">
             <a className="rd-btn rd-btn--ghost" href="http://192.168.137.2:8088/" target="_blank" rel="noopener noreferrer">
