@@ -545,6 +545,7 @@ export function mockOperator(api: Api): void {
   api.get(/^\/api\/batches\/[^/]+\/grade-decisions$/, decisions)
   api.get(/^\/api\/batches\/[^/]+\/crab-units$/, crabs)
   api.get('/api/operators/me/devices', devices)
+  api.get('/api/operators/me/devices/ST-01/work', { id: null, mode: null, reference: null })
   api.get(/^\/api\/measurement-sessions\/[^/]+\/measurements$/, (call) => (call.path.includes(measuredSession.session.sessionNo) ? measuredSession : notFound('lượt đo')))
   api.get(/^\/api\/measurement-sessions\/[^/]+\/images\/(white|red)$/, file(PNG, 'image/png'))
 
