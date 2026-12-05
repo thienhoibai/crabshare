@@ -25,6 +25,30 @@ test.describe('/khach/giao-hang', () => {
     await expect(page.getByText('Đã lên lịch, chưa xuất')).toBeVisible()
   })
 
+  test('yêu cầu cân lại cập nhật khi nhà hàng đang mở trang giao hàng', async ({ page, api }) => {
+    mockCustomer(api)
+    let disputed = false
+    api.get(`/api/preorders/${orderDelivering.orderNo}/deliveries`, () => ({
+      ...deliveriesAccepted,
+      shipments: [{ ...shipmentToAccept, status: 'Dispatched', acceptance: null, reviews: [{
+        stage: 'Receipt', status: disputed ? 'Disputed' : 'Pending', submittedAt: '2026-12-05T15:00:00Z',
+        replyAt: disputed ? '2026-12-05T16:00:00Z' : null, replyNote: disputed ? 'Kiểm tra cân rổ' : null,
+        shortagePct: null, supportAmount: 0, refundDeposit: 0, receipt: null, dispatch: null,
+      }] }],
+    }))
+    await signIn(page, 'Customer')
+    await page.goto('/khach/giao-hang')
+    await expect(page.getByText('Đã gửi biên bản · Chờ trại phản hồi')).toBeVisible()
+    disputed = true
+    await expect(page.getByRole('tab', { name: /Cần xử lý/ })).toHaveAttribute('aria-selected', 'true', { timeout: 15000 })
+    const row = page.getByRole('link', { name: new RegExp(SHIP) })
+    await expect(row).toContainText('Trại yêu cầu cân lại')
+    await expect(row).toContainText('Kiểm tra cân rổ')
+    await row.click()
+    await page.getByRole('button', { name: 'Ghi lại số cân' }).click()
+    await expect(page.getByRole('heading', { name: 'Ghi nhận hàng thực nhận' })).toBeVisible()
+  })
+
   test('chuyến chờ nghiệm thu nằm ở mục cần xử lý và dẫn thẳng tới chuyến đó trong đơn', async ({ page, api }) => {
     await open(page, api, '/khach/giao-hang')
     await expect(page.getByRole('heading', { name: 'Giao hàng và nghiệm thu' })).toBeVisible()
@@ -32,7 +56,7 @@ test.describe('/khach/giao-hang', () => {
 
     const row = page.getByRole('link', { name: new RegExp(`Chuyến ${SHIP}`) })
     await expect(row).toHaveAttribute('href', `/khach/don/${orderDelivering.orderNo}#chuyen-${SHIP}`)
-    await expect(row).toContainText(`Đơn ${orderDelivering.orderNo} · đợt 1`)
+    await expect(row).toContainText(`Chuyến ${SHIP} · đợt 1`)
     await expect(row).toContainText('Chờ bạn xác nhận nghiệm thu')
     await expect(row).toContainText('Đang giao')
     await expect(row).toContainText('29 con · 10,1 kg')

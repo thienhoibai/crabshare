@@ -331,7 +331,7 @@ export default function PreorderBuilderPage() {
             {lines.length > 0 && (
               <div className="op-inline">
                 {!split && <OpBtn variant="ghost" sm onClick={() => setEditingSplit([{ dueDate: minDate, receiveTime: '10:00',
-                  qty: Object.fromEntries(splitLines.map(l => [l.specCode,l.qty])) }])}>Chọn giờ nhận</OpBtn>}
+                  qty: Object.fromEntries(splitLines.map(l => [l.specCode,l.qty])) }])}>Chọn ngày, giờ nhận</OpBtn>}
                 <OpBtn variant="ghost" sm onClick={() => setEditingSplit(split ?? startSplit(splitLines, minDate))}>
                   {split ? 'Sửa lịch giao' : 'Chia nhiều đợt giao'}
                 </OpBtn>

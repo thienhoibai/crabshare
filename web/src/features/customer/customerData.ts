@@ -50,10 +50,15 @@ export const nextTranche = (order: Pick<PreorderResponse, 'tranches'>): TrancheR
   [...order.tranches].sort((a, b) => a.seq - b.seq).find((t) => ['Planned', 'Allocated', 'Dispatched', 'Accepted'].includes(t.status))
 
 /** Chuyến giao đang ở bước nào đối với khách. */
-export type ShipmentStage = 'accept' | 'pay' | 'transit' | 'scheduled' | 'done' | 'closed'
+export type ShipmentStage = 'accept' | 'pay' | 'reweigh' | 'awaitFarm' | 'transit' | 'scheduled' | 'done' | 'closed'
 
 export function shipmentStage(s: ShipmentResponse): ShipmentStage {
-  if (s.status === 'Dispatched') return s.acceptance?.status === 'Pending' ? 'accept' : 'transit'
+  if (s.status === 'Dispatched') {
+    const receipt = s.reviews?.find(r => r.stage === 'Receipt')
+    if (receipt?.status === 'Disputed') return 'reweigh'
+    if (receipt?.status === 'Pending') return 'awaitFarm'
+    return s.acceptance?.status === 'Pending' ? 'accept' : 'transit'
+  }
   if (s.status === 'Scheduled') return 'scheduled'
   if (s.status === 'Accepted') {
     const a = s.acceptance
@@ -72,13 +77,17 @@ export const useMyOrders = (page = 1) => useGet<PagedResultOfPreorderResponse>('
 const deliveriesUrl = (orderNo: string) => `/api/preorders/${encodeURIComponent(orderNo)}/deliveries`
 
 /** Chuyến giao, nghiệm thu và hoá đơn của một đơn. */
-export const useOrderDeliveries = (orderNo: string | null) => useGet<OrderDeliveriesResponse>(orderNo ? deliveriesUrl(orderNo) : null, undefined, { refetchInterval: q => q.state.data?.shipments.some(s => s.status === "Dispatched" || s.status === "Scheduled") ? 5000 : false })
+const refreshActiveDeliveries = (q: { state: { data?: OrderDeliveriesResponse } }) =>
+  q.state.data?.shipments.some(s => s.status === 'Dispatched' || s.status === 'Scheduled') ? 5000 : false
+
+export const useOrderDeliveries = (orderNo: string | null) => useGet<OrderDeliveriesResponse>(orderNo ? deliveriesUrl(orderNo) : null, undefined, { refetchInterval: refreshActiveDeliveries })
 
 /** Chuyến giao của nhiều đơn một lúc; dùng chung bộ nhớ đệm với useOrderDeliveries. */
 export function useDeliveriesOf(orderNos: string[]) {
   return useQueries({
     queries: orderNos.map((no) => ({
       queryKey: [deliveriesUrl(no), undefined],
+      refetchInterval: refreshActiveDeliveries,
       queryFn: async ({ signal }: { signal: AbortSignal }) => (await http.get<OrderDeliveriesResponse>(deliveriesUrl(no), { signal })).data,
     })),
   })

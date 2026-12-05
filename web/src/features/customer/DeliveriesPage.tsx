@@ -11,6 +11,8 @@ import { DELIVERY_ORDER, fmtKg, inReturnWindow, orderHref, shipmentStage, useDel
 type Tab = 'todo' | 'moving' | 'done'
 
 const STAGE: Record<ShipmentStage, { text: string; tone: Tone }> = {
+  reweigh: { text: 'Trại yêu cầu cân lại', tone: 'warn' },
+  awaitFarm: { text: 'Đã gửi biên bản · Chờ trại phản hồi', tone: 'info' },
   accept: { text: 'Chờ bạn xác nhận nghiệm thu', tone: 'gold' },
   pay: { text: 'Chờ trả phần còn lại', tone: 'danger' },
   transit: { text: 'Hàng đang trên đường', tone: 'info' },
@@ -22,6 +24,7 @@ const STAGE: Record<ShipmentStage, { text: string; tone: Tone }> = {
 function ShipmentRow({ s }: { s: ShipmentResponse }) {
   const stage = shipmentStage(s)
   const a = s.acceptance
+  const receiptReply = stage === 'reweigh' ? s.reviews?.find(r => r.stage === 'Receipt') : undefined
   const crabs = s.lines.reduce((sum, l) => sum + (l.acceptedCrabs ?? l.dispatchedCrabs ?? 0), 0)
   const kg = s.lines.reduce((sum, l) => sum + (l.acceptedKg ?? l.dispatchedKg ?? 0), 0)
   const Icon = stage === 'pay' ? Wallet : stage === 'accept' || stage === 'done' ? PackageCheck : Truck
@@ -29,15 +32,15 @@ function ShipmentRow({ s }: { s: ShipmentResponse }) {
     <OpRow
       href={orderHref(s.orderNo, `chuyen-${s.shipmentNo}`)}
       media={<OpIcon tone={STAGE[stage].tone}><Icon size={22} /></OpIcon>}
-      title={`Chuyến ${s.shipmentNo}`}
-      sub={`Đơn ${s.orderNo} · đợt ${s.trancheSeq}`}
+      title={`Đơn ${s.orderNo}`}
+      sub={`Chuyến ${s.shipmentNo} · đợt ${s.trancheSeq}`}
       mid={
         <>
           <span>{STAGE[stage].text}</span>
           <small>
-            {stage === 'pay' ? `Hạn trả ${formatDateTime(a?.balanceDueAt)}`
+            {stage === 'reweigh' ? (receiptReply?.replyNote || 'Mở chuyến để ghi số cân mới') : stage === 'pay' ? `Hạn trả ${formatDateTime(a?.balanceDueAt)}`
               : stage === 'done' && inReturnWindow(s) ? `Còn gửi được khiếu nại tới ${formatDateTime(s.returnWindowEndsAt)}`
-                : s.dispatchedAt ? `Xuất hàng ${formatDateTime(s.dispatchedAt)}` : `Hẹn giao ${formatDateTime(s.scheduledAt)}`}
+                : s.dispatchedAt ? `Xuất hàng ${formatDateTime(s.dispatchedAt)}` : `Trại dự kiến xuất ${formatDateTime(s.scheduledAt)}`}
           </small>
         </>
       }
@@ -60,8 +63,8 @@ function Shipments({ orders }: { orders: PreorderResponse[] }) {
 
   const shipments = queries.flatMap((q) => q.data?.shipments ?? [])
   const groups: Record<Tab, ShipmentResponse[]> = {
-    todo: shipments.filter((s) => ['accept', 'pay'].includes(shipmentStage(s))),
-    moving: shipments.filter((s) => ['transit', 'scheduled'].includes(shipmentStage(s))),
+    todo: shipments.filter((s) => ['accept', 'pay', 'reweigh'].includes(shipmentStage(s))),
+    moving: shipments.filter((s) => ['transit', 'scheduled', 'awaitFarm'].includes(shipmentStage(s))),
     done: shipments.filter((s) => shipmentStage(s) === 'done'),
   }
   const tab = selected ?? (groups.todo.length ? 'todo' : groups.moving.length ? 'moving' : groups.done.length ? 'done' : 'todo')

@@ -128,7 +128,8 @@ test.describe('Giao hàng ở mọi Lô', () => {
   const URL = '/operator/deliveries'
 
   test('mở từng đợt để xem giờ Việt Nam, điểm nhận, cam kết giao xa và phụ phí đơn cũ', async ({ page, api }) => {
-    const order = { ...trancheToShip, placedAt: '2026-12-02T06:45:34Z', deliveryDistanceKm: 35, currentDeliveryRadiusKm: 150 }
+    await page.clock.setFixedTime(new Date('2026-12-02T07:00:00Z'))
+    const order = { ...trancheToShip, promisedAt: '2026-12-02T08:30:00Z', placedAt: '2026-12-02T06:45:34Z', deliveryDistanceKm: 35, currentDeliveryRadiusKm: 150 }
     const longDistance = {
       ...order, orderNo: 'OD-CAMKET', trancheId: 9100, deliveryDistanceKm: 85.2, outsideRadius: true,
       orderDeliveryFeeTotal: null, deliveryFee: null,
@@ -142,6 +143,21 @@ test.describe('Giao hàng ở mọi Lô', () => {
     await page.goto(URL)
     const row = page.getByRole('row').filter({ hasText: order.orderNo })
     await expect(row).toContainText('13:45')
+    const appointment = row.getByText(/Hẹn giao đến nhà hàng:.*15:30/)
+    await expect(row.getByText('Sắp giao hôm nay')).toHaveClass(/os-timing--today/)
+    const reminder = row.getByText('Kiểm tra khả năng giao đúng hẹn')
+    for (const width of [1280, 390]) {
+      await page.setViewportSize({ width, height: 850 })
+      await expect(appointment).toBeVisible()
+      await expect(reminder).toBeVisible()
+      const headingBox = (await appointment.boundingBox())!
+      expect((await reminder.boundingBox())!.y).toBeGreaterThanOrEqual(headingBox.y + headingBox.height - 1)
+    }
+    await page.clock.setFixedTime(new Date('2026-12-02T18:30:00Z'))
+    await expect(row.getByText('Đã quá hẹn 10 giờ')).toHaveClass(/os-timing--late/)
+    await expect(row.getByText('Sắp giao hôm nay')).toHaveCount(0)
+    await expect(reminder).toHaveCount(0)
+    await page.setViewportSize({ width: 1280, height: 850 })
     await row.getByRole('cell').filter({ hasText: order.recipientName }).click()
     const dialog = page.getByRole('dialog')
     await expect(dialog).toContainText(order.deliveryAddress)

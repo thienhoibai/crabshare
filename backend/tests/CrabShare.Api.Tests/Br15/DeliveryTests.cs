@@ -184,6 +184,38 @@ public sealed class DeliveryTests(Br15Fixture f) : IClassFixture<Br15Fixture>
         Assert.Equal(0, paid.GetProperty("refundPending").GetInt64());
     }
 
+    [Theory]
+    [InlineData(true)]
+    [InlineData(false)]
+    public async Task Dispatch_respects_the_confirmed_receiving_time(bool overdue)
+    {
+        var s = await OrderAsync(("FAT-L-SPECIAL", 10));
+        foreach (var code in await ReceiveAsync(s.Batch, 10)) await GradeAsync(s, code, LSpecial);
+        var tranche = await TrancheAsync(s);
+        var id = tranche.GetProperty("trancheId").GetInt64();
+        var now = DateTimeOffset.UtcNow;
+        var shipment = await Br15Fixture.Body(await Br15Fixture.PostJson(s.Farmer, $"/api/delivery-tranches/{id}/shipments",
+            new { scheduledAt = now.AddMinutes(5) }));
+        var url = $"/api/shipments/{shipment.GetProperty("shipmentNo").GetString()}/dispatch";
+        var body = new { lines = Lines(tranche, (3.2m, null)) };
+        await using var db = f.OpenDb();
+        var deadline = now.AddHours(overdue ? -10 : 14);
+        await db.DeliveryTranches.Where(t => t.DeliveryRecordId == id).ExecuteUpdateAsync(u => u.SetProperty(t => t.PromisedAt, deadline));
+        if (overdue)
+        {
+            Assert.Equal("delivery.appointment_overdue", await Br15Fixture.ErrorCode(await Br15Fixture.PostJson(s.Farmer, url, body)));
+            var schedule = $"/api/delivery-tranches/{id}/schedule";
+            Assert.Equal("schedule.time", await Br15Fixture.ErrorCode(await Br15Fixture.PostJson(s.Farmer, schedule,
+                new { proposedAt = now.AddHours(1), reason = "Báo quá sát giờ" })));
+            (await Br15Fixture.PostJson(s.Farmer, schedule, new { proposedAt = now.AddHours(4), reason = "Chờ nhà hàng đổi giờ" })).EnsureSuccessStatusCode();
+            Assert.Equal("delivery.schedule_pending", await Br15Fixture.ErrorCode(await Br15Fixture.PostJson(s.Farmer, url, body)));
+            var version = await db.DeliveryTranches.Where(t => t.DeliveryRecordId == id).Select(t => t.ScheduleVersion).SingleAsync();
+            (await Br15Fixture.PostJson(s.Buyer, schedule + "/reply", new { version, accept = true })).EnsureSuccessStatusCode();
+        }
+        var dispatched = await Br15Fixture.Body(await Br15Fixture.PostJson(s.Farmer, url, body));
+        Assert.Equal("Dispatched", dispatched.GetProperty("status").GetString());
+    }
+
     /// <summary>Lập chuyến, xuất (cân lần một) và ghi cân lần hai với kg nhận bằng kg chấp nhận.</summary>
     private async Task<string> ShipAsync(Setup s, params decimal[] kgs)
     {
@@ -251,6 +283,15 @@ public sealed class DeliveryTests(Br15Fixture f) : IClassFixture<Br15Fixture>
             new { lineId = lineIds[0], receivedCrabs = 6, receivedKg = 1.93m, acceptedCrabs = 6, acceptedKg = 1.93m, grossKg = 2.03m, tareKg = 0.10m },
             new { lineId = lineIds[1], receivedCrabs = 3, receivedKg = 0.75m, acceptedCrabs = 3, acceptedKg = 0.75m, grossKg = 0.85m, tareKg = 0.10m },
         }};
+        var overweight = new { lines = new[]
+        {
+            new { lineId = lineIds[0], receivedCrabs = 6, receivedKg = 9m, acceptedCrabs = 6, acceptedKg = 9m, grossKg = 12m, tareKg = 3m },
+            receipt.lines[1]
+        }};
+        Assert.Equal("delivery.received_weight_exceeds_dispatch", await Br15Fixture.ErrorCode(
+            await Br15Fixture.PostJson(s.Buyer, $"/api/shipments/{no}/buyer-receipt", new { receipt = overweight })));
+        Assert.Equal("delivery.received_weight_exceeds_dispatch", await Br15Fixture.ErrorCode(
+            await Br15Fixture.PostJson(s.Farmer, $"/api/shipments/{no}/receipt", overweight)));
         var report = await Br15Fixture.Body(await s.Buyer.GetAsync($"/api/shipments/{no}/weight-report"));
         Assert.Equal(9, report.GetProperty("crabs").GetArrayLength());
         using (var file = new MemoryStream(await s.Buyer.GetByteArrayAsync($"/api/shipments/{no}/weight-report/excel")))
@@ -404,7 +445,7 @@ public sealed class DeliveryTests(Br15Fixture f) : IClassFixture<Br15Fixture>
         await GradeAsync(s, codes[2], Below);
         var tranche = await TrancheAsync(s);
         var shipment = await Br15Fixture.Body(await Br15Fixture.PostJson(s.Farmer, $"/api/delivery-tranches/{tranche.GetProperty("trancheId").GetInt64()}/shipments",
-            new { scheduledAt = DateTimeOffset.UtcNow }));
+            new { scheduledAt = DateTimeOffset.UtcNow.AddMinutes(30) }));
         var no = shipment.GetProperty("shipmentNo").GetString()!;
         await Br15Fixture.Body(await Br15Fixture.PostJson(s.Farmer, $"/api/shipments/{no}/dispatch", new { lines = Lines(await TrancheAsync(s), (0.65m, null)) }));
         var refused = await Br15Fixture.Body(await Br15Fixture.PostJson(s.Buyer, $"/api/shipments/{no}/acceptance/refuse", new { reason = "Nhà hàng đóng cửa đột xuất" }));

@@ -41,3 +41,32 @@
   body:has(.os-sheet) .op-panel,
   body:has(.os-sheet) .op-aside { break-inside: avoid; }
 }
+
+.os-timing {
+  display: block;
+  width: fit-content;
+  margin-block: 4px;
+  padding: 2px 9px;
+  border-radius: 999px;
+  font-size: .8125rem;
+  font-weight: 700;
+}
+.os-timing--late { background: #fee2e2; color: #991b1b; }
+.os-timing--today { background: #fef3c7; color: #854d0e; }
+.os-timing--ready { background:#dbeafe; color:#1e40af; border:1px solid #93c5fd; cursor:pointer; }
+.os-timing-filter { display:flex; flex-wrap:wrap; gap:.6rem; align-items:center; margin:.6rem 0 1rem; font-weight:600; }
+.os-timing-filter select { max-width:100%; padding:.45rem .75rem; background:white; border:1px solid #bbb; border-radius:.6rem; }
+.os-schedule-card { background:#fff7ed; border:1px solid #edb887; border-left:4px solid #ba501b; border-radius:.8rem; padding:.85rem 1rem; }
+.os-schedule-card summary { font-weight:700; cursor:pointer; }
+.os-schedule-card[open] > * + * { margin-top:.7rem; }
+.os-order-facts .op-kv { display:grid; grid-template-columns:repeat(2,minmax(0,1fr)); gap:.65rem 1.25rem; }
+.os-order-facts .op-kv > div { display:block; align-self:start; }
+.os-order-facts dd { overflow-wrap:anywhere; margin-top:.15rem; }
+@media(max-width:600px){ .os-order-facts .op-kv { grid-template-columns:1fr; } }
+.os-appointment, .os-appointment time, .os-phone { display:block; text-align:left; font-variant-numeric:tabular-nums; }
+.os-appointment time,.os-phone { white-space:nowrap; }
+.os-order-ref .os-order-link { font-weight:700; }
+
+.os-shipment-contact { display: grid; gap: 12px; margin: 0; text-align: left; }
+.os-shipment-contact dt { color: var(--muted); font-size: 13px; }
+.os-shipment-contact dd { margin: 2px 0 0; font-weight: 600; overflow-wrap: anywhere; font-variant-numeric: tabular-nums; }
