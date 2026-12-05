@@ -46,6 +46,12 @@ def metric(value, suffix, fraction_digits):
     return f"{value:.{fraction_digits}f}".replace(".", ",") + f" {suffix}"
 
 
+def open_door_weighing(state):
+    return (state.get("hardware_online") and state.get("live_enabled") and not state.get("busy")
+            and (state.get("inputs") or {}).get("door") == 1
+            and not (state.get("physical_flow") or {}).get("session_no"))
+
+
 def saved_result(state):
     if not state.get("hardware_online") or state.get("busy"):
         return None
@@ -95,6 +101,10 @@ def values(state):
     if not state.get("hardware_online"):
         return "Mất kết nối trạm", "#fca5a5", "—", None, "KHỐI LƯỢNG"
 
+    if open_door_weighing(state):
+        weight = (state.get("final_intake_weight") or {}).get("grams")
+        return "Cân khi mở cửa", COLOURS["cyan"], "—", weight, "KHỐI LƯỢNG"
+
     flow = state.get("physical_flow") or {}
     progress = visible_cycle_progress(state)
     busy = state.get("busy")
@@ -121,6 +131,9 @@ def values(state):
 
 
 def progress_tile(state):
+    if open_door_weighing(state):
+        confirmed = (state.get("final_intake_weight") or {}).get("grams") is not None
+        return "Cân đầu vào", "Số cân cuối cùng" if confirmed else "Đang cân…", COLOURS["cyan"]
     if saved_result(state):
         return "Phân hạng", "Xem trên CrabShare", COLOURS["green"]
     progress = visible_cycle_progress(state)

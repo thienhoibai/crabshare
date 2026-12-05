@@ -119,6 +119,7 @@ public sealed class QcAssignment : QcRecord
 
 public sealed class QcInspection : QcRecord
 {
+    [Column("intake_reading_id")] public Guid? IntakeReadingId { get; set; }
     [Column("inspection_no"), MaxLength(20), Unicode(false)] public string InspectionNo { get; set; } = "";
     /// <summary>Incoming, Grading, Dispatch, Dispute.</summary>
     [Column("inspection_kind"), MaxLength(20), Unicode(false)] public string InspectionKind { get; set; } = "";
