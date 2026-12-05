@@ -330,6 +330,7 @@ export function mockQc(api: Api): void {
   api.get(`${incoming}/procurement-orders`, [order])
   api.get(`${incoming}/crab-units`, stockedCrabs)
   api.get(`/api/goods-receipts/${receipt.receiptNo}`, receipt)
+  api.get(`/api/goods-receipts/${receipt.receiptNo}/final-weight`, { reading: null })
   api.get(`/api/goods-receipts/${receipt.receiptNo}/gradeai`, { current: null, reviewed: [] })
 
   // Duyệt phân hạng.
