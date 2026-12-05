@@ -62,8 +62,8 @@ function PreorderDetails({ order: o, showBatchLink, onClose }: { order: Preorder
           { label: 'Trạng thái đơn', value: <StatusBadge kind="order" value={o.status} /> },
           { label: 'Giá trị ước tính', value: <Money value={o.estimatedValue} /> },
           { label: `Tiền cọc ${o.depositRatePct}%`, value: <><Money value={o.depositAmount} /><span className="os-sub">{o.depositedAt ? `Đã cọc lúc ${formatDateTime(o.depositedAt)}` : 'Chưa cọc'}</span></> },
-          ...(o.deliveryFeeTotal ? [{ label: 'Tổng phụ phí giao xa đã chốt (đơn cũ)', value: <Money value={o.deliveryFeeTotal} /> }] : []),
-          ...(o.deliveryTerms ? [{ label: o.outsideRadius ? 'Cam kết giao xa của khách' : 'Điều kiện giao đã chốt', value: o.deliveryTerms }] : []),
+          ...(o.deliveryFeeTotal ? [{ label: 'Tổng phụ phí giao xa đã chốt', value: <Money value={o.deliveryFeeTotal} /> }] : []),
+          ...(o.deliveryTerms ? [{ label: o.deliveryFeeTotal ? 'Điều kiện giao đã chốt' : 'Cam kết giao xa của khách', value: o.deliveryTerms }] : []),
           ...(o.cancelReason ? [{ label: 'Lý do huỷ', value: o.cancelReason }] : []),
         ]} />
         <section>

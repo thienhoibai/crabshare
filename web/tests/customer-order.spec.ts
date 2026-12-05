@@ -8,6 +8,21 @@ import { trace } from './support/public'
 
 const SHIP = shipmentToAccept.shipmentNo
 
+test('khách xem mã cua, hạng và tổng cân theo chuyến trên phiếu đối chiếu', async ({ page, api }) => {
+  mockCustomer(api)
+  api.get(`/api/shipments/${SHIP}/weight-report`, {
+    crabs: [{ crabCode: 'CUA-350', size: 'M', grade: 'G1', weightG: 350, measuredAt: shipmentToAccept.dispatchedAt, source: 'Trạm cân' }],
+    reweighs: [], lines: shipmentToAccept.lines, dispatchedAt: shipmentToAccept.dispatchedAt, receiptAt: null,
+  })
+  await signIn(page, 'Customer')
+  await page.goto(`/khach/don/${orderDelivering.orderNo}`, { waitUntil: 'domcontentloaded' })
+  await page.getByRole('button', { name: 'Xem phiếu đối chiếu cân' }).click()
+  await page.getByText('Cân lúc phân hạng · 1 con · 0,35 kg đã ghi').click()
+  await expect(page.getByText('CUA-350', { exact: true })).toBeVisible()
+  await expect(page.getByText('M · G1', { exact: true })).toBeVisible()
+  await expect(page.getByRole('button', { name: 'Tải Excel' })).toBeEnabled()
+})
+
 test('hết cua để giao: khách thấy tiền chờ hoàn rồi tiền đã hoàn', async ({ page, api }) => {
   mockCustomer(api)
   const order = { ...orderDelivering, status: 'Refunded' }
@@ -281,5 +296,31 @@ test.describe('/khach/don/:orderNo', () => {
     await expect(page.getByRole('status').filter({ hasText: 'Đã lưu các đợt giao.' })).toBeVisible()
     expect(api.sent('PUT', `/api/preorders/${orderPending.orderNo}/tranches`).map((c) => c.body)).toEqual([body])
     await expect(dialog).toHaveCount(0)
+  })
+
+  test('đơn giao xa đã xác nhận cam kết thì ẩn lý do Cua yếu trong hộp thoại khiếu nại', async ({ page, api }) => {
+    mockCustomer(api)
+    const commitment = 'Cam kết giao xa v1: Tôi hiểu cua giao xa sẽ không còn chất lượng như lúc thu hoạch và có thể yếu đi khi vận chuyển.'
+    const deliveredFar: PreorderResponse = {
+      ...orderDelivering,
+      status: 'Delivered',
+      deliveryDistanceKm: 85.2,
+      outsideRadius: true,
+      deliveryTerms: commitment,
+    }
+    api.get(`/api/preorders/${orderDelivering.orderNo}`, deliveredFar)
+    api.get(`/api/preorders/${orderDelivering.orderNo}/deliveries`, { ...deliveriesAccepted, status: 'Delivered' })
+    await signIn(page, 'Customer')
+    await page.goto(`/khach/don/${orderDelivering.orderNo}#khieu-nai`)
+
+    await expect(page.getByText('Đơn giao xa (85,2 km):')).toBeVisible()
+    await expect(page.getByText(commitment)).toBeVisible()
+
+    await panel(page, 'Khiếu nại, trả hàng').getByRole('button', { name: 'Gửi khiếu nại' }).click()
+    const dialog = page.getByRole('dialog', { name: 'Gửi khiếu nại' })
+    await expect(dialog).toContainText('Bạn đã xác nhận cam kết giao xa nên không chọn được lý do cua yếu.')
+    const issue = dialog.getByLabel('Vấn đề')
+    await expect(issue.locator('option', { hasText: 'Cua chết' })).toHaveCount(1)
+    await expect(issue.locator('option', { hasText: 'Cua yếu' })).toHaveCount(0)
   })
 })

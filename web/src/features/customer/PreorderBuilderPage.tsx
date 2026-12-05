@@ -3,7 +3,7 @@
    GET /api/batches/{code}, GET /api/batches/{code}/availability, GET /api/me/sites, POST /api/preorders.
    Gửi xong, đơn được giữ trong thời gian giữ đơn để khách chuyển cọc qua VietQR; tiền về thì sang trang chi tiết đơn. */
 import { useMemo, useState } from 'react'
-import { useNavigate, useParams } from 'react-router'
+import { useLocation, useNavigate, useParams } from 'react-router'
 import { ArrowLeft, CheckCircle2, ChevronDown, MapPin, Plus, ShoppingBag } from 'lucide-react'
 import type {
   AvailabilityResponse, DeliveryAreaResponse, ExploreBatchResponse, PartySiteResponse, PreorderLineRequest, PreorderRequest, PreorderResponse,
@@ -39,11 +39,18 @@ export default function PreorderBuilderPage() {
   const availability = useGet<AvailabilityResponse>(`${path}/availability`)
   const sites = useGet<PartySiteResponse[]>('/api/me/sites', { siteType: 'DeliveryAddress' })
 
-  const [draft, setDraft] = useState<Record<string, Draft>>({})
+  const replacement = useLocation().state?.replacement as { siteId: number; tranche: PreorderResponse['tranches'][number] } | undefined
+  const initialLines = replacement?.tranche.lines ?? []
+  const [draft, setDraft] = useState<Record<string, Draft>>(() => Object.fromEntries(initialLines.map(l => [l.specCode,
+    { mode: l.qtyKg != null ? 'ByKg' : 'ByCount', kg: l.qtyKg, crabs: l.qtyCrabs }])))
   const [customerType, setCustomerType] = useState('')
-  const [siteId, setSiteId] = useState<number | null>(null)
+  const [contacts, setContacts] = useState<Record<number, { name?: string; phone?: string; backup?: string }>>({})
+  const [siteId, setSiteId] = useState<number | null>(replacement?.siteId ?? null)
   const [editingSite, setEditingSite] = useState<PartySiteResponse | 'new' | null>(null)
-  const [split, setSplit] = useState<TrancheDraft[] | null>(null)
+  const [split, setSplit] = useState<TrancheDraft[] | null>(() => replacement ? [{
+    dueDate: replacement.tranche.dueDate, receiveTime: replacement.tranche.promisedAt ? new Date(Date.parse(replacement.tranche.promisedAt) + 7 * 3600000).toISOString().slice(11, 16) : undefined,
+    qty: Object.fromEntries(initialLines.map(l => [l.specCode, l.qtyKg ?? l.qtyCrabs])),
+  }] : null)
   const [editingSplit, setEditingSplit] = useState<TrancheDraft[] | null>(null)
   const [acknowledgedDestination, setAcknowledgedDestination] = useState<string | null>(null)
   const [confirmingRisk, setConfirmingRisk] = useState(false)
@@ -51,12 +58,20 @@ export default function PreorderBuilderPage() {
 
   const addresses = sites.data ?? []
   const chosen = siteId === null ? addresses.find((s) => s.isDefault) ?? addresses[0] : addresses.find((s) => s.siteId === siteId)
+  const contact = chosen ? contacts[chosen.siteId] : undefined
+  const name = contact?.name ?? chosen?.contactName ?? chosen?.name ?? ''
+  const phone = contact?.phone ?? chosen?.contactPhone ?? ''
+  const backup = contact?.backup ?? ''
+  const validPhone = (value: string) => /^(?:0|\+84)[1-9][0-9]{8,9}$/.test(value.replace(/[ ().-]/g, ''))
+  function editContact(key: 'name' | 'phone' | 'backup', value: string) {
+    if (chosen) setContacts(old => ({ ...old, [chosen.siteId]: { ...old[chosen.siteId], [key]: value } }))
+  }
   const missingCoordinates = !!chosen && (!chosen.deliveryPinConfirmed || chosen.latitude == null || chosen.longitude == null)
   const area = useGet<DeliveryAreaResponse>(`${path}/delivery-area`, chosen ? { siteId: chosen.siteId } : undefined)
 
   const create = useSend<PreorderResponse, PreorderRequest>('post', '/api/preorders', {
     quietError: true,
-    onSuccess: (order) => (order.deposit ? setCreated(order) : navigate(orderHref(order.orderNo))),
+    onSuccess: (order) => { if (order.deposit) setCreated(order); else navigate(orderHref(order.orderNo)) },
   })
 
   const specs = availability.data?.specs
@@ -99,7 +114,7 @@ export default function PreorderBuilderPage() {
   }
 
   const splitLines: SplitLine[] = lines.map((l) => ({ specCode: l.spec.specCode, specName: l.spec.specName, mode: l.mode, qty: l.qty }))
-  const minDate = earliestDeliveryDate(b.expectedReceiptDate)
+  const minDate = earliestDeliveryDate(a.earliestDeliveryDate ?? b.expectedReceiptDate)
   const editingSplitError = editingSplit ? splitProblem(splitLines, editingSplit, minDate) : null
   const splitErr = split ? splitProblem(splitLines, split, minDate) : null
   const effectiveLines = lines.map((line) => {
@@ -125,20 +140,24 @@ export default function PreorderBuilderPage() {
   let distanceText = distanceKm == null ? '' : fmtKm(distanceKm)
   if (!isLongDistance && distanceKm === LONG_DISTANCE_FROM_KM) distanceText = `khoảng ${fmtKm(LONG_DISTANCE_FROM_KM)}`
   const needsPin = missingCoordinates || (area.isSuccess && distanceKm == null)
-  const destinationKey = chosen ? JSON.stringify([code, chosen.siteId, chosen.fullAddress, chosen.latitude, chosen.longitude]) : null
+  const destinationKey = chosen
+    ? JSON.stringify([code, chosen.siteId, chosen.fullAddress, chosen.latitude, chosen.longitude, area.data?.dispatchLatitude, area.data?.dispatchLongitude])
+    : null
   const riskAccepted = destinationKey != null && acknowledgedDestination === destinationKey
 
   const over = effectiveLines.find((l) => l.crabs > l.spec.remaining)
-  const problem = lines.length === 0 ? 'Nhập số lượng cho ít nhất một quy cách.'
+  const baseProblem = lines.length === 0 ? 'Nhập số lượng cho ít nhất một quy cách.'
     : splitErr ? splitErr
       : over ? `${over.spec.specName} chỉ còn ${over.spec.remaining} con.`
         : totalCrabs > a.remainingCrabs ? `Lô chỉ còn đặt được ${a.remainingCrabs} con.`
           : totalCrabs < a.minOrderCrabs ? `Đơn tối thiểu ${a.minOrderCrabs} con, hiện có ${totalCrabs} con.`
             : !chosen ? 'Chọn hoặc thêm nơi nhận hàng.'
               : overLimit ? `Hãy chọn địa chỉ nhận trong bán kính giao ${radiusKm != null ? fmtKm(radiusKm) : ''} của Lô.`
-              : needsPin ? 'Xác nhận ghim điểm nhận trước khi đặt trước.'
-                : area.isPending ? 'Đang kiểm tra phạm vi giao hàng.'
-                  : area.isError ? 'Chưa kiểm tra được phạm vi giao hàng. Vui lòng thử lại.' : null
+                : needsPin ? 'Xác nhận ghim điểm nhận trước khi đặt trước.'
+                  : area.isPending ? 'Đang kiểm tra phạm vi giao hàng.'
+                    : area.isError ? 'Chưa kiểm tra được phạm vi giao hàng. Vui lòng thử lại.' : null
+  const problem = baseProblem
+    ?? (!name.trim() || !validPhone(phone) || (backup.trim() && !validPhone(backup)) ? 'Kiểm tra tên và số liên hệ khi giao.' : null)
 
   // Giao xa hơn 50 km: hỏi cam kết trong modal trước khi giữ đơn (quyết định 05/12/2026).
   const submit = (acceptRisk = riskAccepted) => {
@@ -146,11 +165,14 @@ export default function PreorderBuilderPage() {
     if (isLongDistance && !acceptRisk) { setConfirmingRisk(true); return }
     create.mutate({
       batchCode: a.batchCode,
+      recipientName: name.trim(),
+      recipientPhone: phone.trim(),
+      backupRecipientPhone: backup.trim() || undefined,
       customerType: customerType || undefined,
       deliverySiteId: chosen.siteId,
       lines: reqLines,
       tranches: reqTranches,
-      acceptFreshnessRisk: isLongDistance && acceptRisk,
+      ...(isLongDistance ? { acceptFreshnessRisk: acceptRisk } : {}),
     }, { onError: () => { void area.refetch() } })
   }
 
@@ -246,6 +268,13 @@ export default function PreorderBuilderPage() {
                   {chosen && <p className="rd-muted" id="checkout-site-address">{chosen.fullAddress}</p>}
                 </>
               ) : <p>Chưa có địa chỉ nhận hàng.</p>}
+            {chosen && <details key={chosen.siteId} className="customer-dispatch">
+              <summary>Số liên hệ khi giao · {name} · {phone || 'Chưa có số chính'}</summary>
+
+              <Field label="Tên người nhận"><input className="op-input" value={name} maxLength={100} onChange={e => editContact('name', e.target.value)} /></Field>
+              <Field label="Số liên hệ khi giao"><input className="op-input" type="tel" value={phone} onChange={e => editContact('phone', e.target.value)} /></Field>
+              <Field label="Số dự phòng (tùy chọn)"><input className="op-input" type="tel" value={backup} onChange={e => editContact('backup', e.target.value)} /></Field>
+            </details>}
             <details className="customer-dispatch">
               <summary><MapPin size={16} aria-hidden="true" /><span>Giao từ <b>{area.data?.dispatchSiteName || b.publicFarm?.name || b.executorName}</b></span><ChevronDown size={16} aria-hidden="true" /></summary>
               <div>
@@ -281,9 +310,11 @@ export default function PreorderBuilderPage() {
           </div>
           <section className="customer-delivery-schedule" aria-labelledby="checkout-schedule-title">
             <h2 id="checkout-schedule-title">Lịch và điều kiện giao</h2>
-            <p className="rd-muted">{split ? `${split.length} đợt cùng giao tới địa chỉ đã chọn.` : 'Giao một đợt tới địa chỉ đã chọn.'}</p>
+            <p className="rd-muted">{split ? (split.length === 1 ? `Hẹn nhận ${split[0].receiveTime ?? '10:00'} · ${split[0].dueDate}` : `${split.length} đợt cùng giao tới địa chỉ đã chọn.`) : 'Giao một đợt lúc 10:00 (giờ Việt Nam) tới địa chỉ đã chọn.'}</p>
             {lines.length > 0 && (
               <div className="op-inline">
+                {!split && <OpBtn variant="ghost" sm onClick={() => setEditingSplit([{ dueDate: minDate, receiveTime: '10:00',
+                  qty: Object.fromEntries(splitLines.map(l => [l.specCode,l.qty])) }])}>Chọn giờ nhận</OpBtn>}
                 <OpBtn variant="ghost" sm onClick={() => setEditingSplit(split ?? startSplit(splitLines, minDate))}>
                   {split ? 'Sửa lịch giao' : 'Chia nhiều đợt giao'}
                 </OpBtn>

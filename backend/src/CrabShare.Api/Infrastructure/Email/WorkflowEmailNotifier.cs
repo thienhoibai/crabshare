@@ -30,6 +30,10 @@ public interface IWorkflowEmailNotifier
 
     Task NotifyQcAssignedAsync(long qcUserId, string assignmentKind, string batchCode, string targetSummary, string? detail, CancellationToken ct);
 
+    Task RemindScheduleAsync(long operatorId, string orderNo, int seq, DateTimeOffset due, CancellationToken ct) => Task.CompletedTask;
+
+    Task NotifyScheduleAsync(long customerId, string orderNo, int seq, DateTimeOffset proposed, CancellationToken ct) => Task.CompletedTask;
+
     Task NotifyShipmentDispatchedAsync(long customerId, string orderNo, string shipmentNo, string batchCode, int totalCrabs,
         decimal totalKg, CancellationToken ct);
 
@@ -364,6 +368,27 @@ public sealed class WorkflowEmailNotifier(
         {
             log.LogWarning(ex, "Lỗi chuẩn bị email phân công QC {Kind} cho user #{QcUserId}", assignmentKind, qcUserId);
         }
+    }
+
+    public async Task RemindScheduleAsync(long operatorId, string orderNo, int seq, DateTimeOffset due, CancellationToken ct)
+    {
+        var recipient = await OwnerEmailAsync(operatorId, ct);
+        if (recipient == null) return;
+        await SendSafeAsync(recipient, "Lịch giao hàng", EmailTone.Warning, "Kiểm tra lịch giao",
+            $"[CrabShare] Kiểm tra lịch đợt {seq}", "Đợt giao tới hạn trong 48 giờ",
+            $"Đơn {orderNo} hẹn {due.ToOffset(TimeSpan.FromHours(7)):HH:mm dd/MM/yyyy}. Nếu có nguy cơ trễ, hãy báo nhà hàng.",
+            "Xem đợt giao", $"{BaseUrl()}/operator/deliveries", ct);
+    }
+
+    public async Task NotifyScheduleAsync(long customerId, string orderNo, int seq, DateTimeOffset proposed, CancellationToken ct)
+    {
+        var recipient = await UserEmailAsync(customerId, ct);
+        if (recipient == null) return;
+        var time = proposed.ToOffset(TimeSpan.FromHours(7));
+        await SendSafeAsync(recipient, "Lịch giao hàng", EmailTone.Brand, "Đề nghị đổi lịch",
+            $"[CrabShare] Đề nghị đổi lịch đợt {seq}", "Trại đề nghị giờ giao mới",
+            $"Giờ đề nghị {time:HH:mm dd/MM/yyyy} (giờ Việt Nam). Mở đơn để xem lý do và trả lời.",
+            "Xem lịch giao", $"{BaseUrl()}/khach/don/{orderNo}", ct);
     }
 
     public async Task NotifyShipmentDispatchedAsync(long customerId, string orderNo, string shipmentNo, string batchCode, int totalCrabs,

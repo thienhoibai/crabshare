@@ -37,7 +37,9 @@ public sealed class PreorderTests(Br15Fixture f) : IClassFixture<Br15Fixture>
         var batch = await BatchWith100CrabsAsync();
         var customer = await Br15Scenario.CustomerAsync(f);
         using var client = customer.Client(f);
-        var today = DateOnly.FromDateTime(DateTimeOffset.UtcNow.ToOffset(TimeSpan.FromHours(7)).DateTime);
+        var vnNow = DateTimeOffset.UtcNow.ToOffset(TimeSpan.FromHours(7));
+        var today = DateOnly.FromDateTime(vnNow.DateTime);
+        var expectedDefault = vnNow.TimeOfDay >= TimeSpan.FromHours(10) ? today.AddDays(1) : today;
         await using var db = f.OpenDb();
         await db.Batches.Where(b => b.BatchId == batch.BatchId).ExecuteUpdateAsync(x =>
             x.SetProperty(b => b.ExpectedReceiptDate, today.AddDays(-90)));
@@ -47,7 +49,7 @@ public sealed class PreorderTests(Br15Fixture f) : IClassFixture<Br15Fixture>
         Assert.Equal("preorder.tranche_date", await Br15Fixture.ErrorCode(rejected));
 
         var order = await Br15Fixture.Body(await Br15Fixture.PostJson(client, "/api/preorders", Order(batch.Code, customer.SiteId)));
-        Assert.Equal(today.ToString("yyyy-MM-dd"), order.GetProperty("tranches")[0].GetProperty("dueDate").GetString());
+        Assert.Equal(expectedDefault.ToString("yyyy-MM-dd"), order.GetProperty("tranches")[0].GetProperty("dueDate").GetString());
         var url = $"/api/preorders/{order.GetProperty("orderNo").GetString()}/tranches";
         Assert.Equal("preorder.tranche_date", await Br15Fixture.ErrorCode(await client.PutAsJsonAsync(url, new { tranches = past })));
     }
@@ -414,6 +416,28 @@ public sealed class PreorderTests(Br15Fixture f) : IClassFixture<Br15Fixture>
         var created = await Br15Fixture.Body(order);
         Assert.Equal(longDistance, created.GetProperty("outsideRadius").GetBoolean());
         Assert.Equal(System.Text.Json.JsonValueKind.Null, created.GetProperty("deliveryFeeTotal").ValueKind);
+    }
+
+    [Fact]
+    public async Task Moving_farm_rechecks_radius_and_snapshots_delivery_basis_on_order()
+    {
+        var batch = await Br15Scenario.TBatchAsync(f, holding: false);
+        await using (var dbInit = f.OpenDb())
+            await dbInit.Batches.Where(b => b.BatchId == batch.BatchId).ExecuteUpdateAsync(u => u.SetProperty(b => b.DeliveryRadiusKm, 150m));
+        var customer = await Br15Scenario.CustomerAsync(f, 9.526221m, 105.0500m);
+        using var buyer = customer.Client(f);
+        var lines = new[] { new { specCode = "FAT-L-SPECIAL", mode = "ByCount", qtyCrabs = 10 } };
+        await using var db = f.OpenDb();
+        var site = await db.Batches.Where(b => b.BatchId == batch.BatchId).Select(b => b.DispatchSiteId).SingleAsync();
+        async Task Move(decimal lat) => await db.PartySites.Where(s => s.PartyRecordId == site).ExecuteUpdateAsync(u => u.SetProperty(s => s.Latitude, lat));
+        await Move(7.50m);
+        Assert.Equal("preorder.delivery_limit", await Br15Fixture.ErrorCode(await Br15Fixture.PostJson(buyer, "/api/preorders",
+            new { batchCode = batch.Code, deliverySiteId = customer.SiteId, lines, acceptFreshnessRisk = true })));
+        await Move(9.10m);
+        var order = await Br15Fixture.Body(await Br15Fixture.PostJson(buyer, "/api/preorders",
+            new { batchCode = batch.Code, deliverySiteId = customer.SiteId, lines }));
+        Assert.False(order.GetProperty("outsideRadius").GetBoolean());
+        Assert.True(order.GetProperty("deliveryBasis").GetProperty("distanceKm").GetDecimal() < 50);
     }
 
     [Fact]

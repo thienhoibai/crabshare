@@ -124,7 +124,7 @@ function ScheduleDialog({ device, onClose }: { device: DeviceResponse; onClose: 
   const [times, setTimes] = useState<string[]>(() => [...(device.autoScanTimes ?? [])].sort())
   const [draftTime, setDraftTime] = useState('07:00')
   const save = useSend<DeviceResponse, UpdateDeviceScheduleRequest>('put', `/api/devices/${encodeURIComponent(device.deviceCode)}/schedule`, {
-    success: (_res, body) => (body.enabled ? `Đã bật lịch quét tự động (${body.times.join(', ')}).` : 'Đã tắt lịch quét tự động.'),
+    success: (_res, body) => (body.enabled ? `Đã bật lịch quét tự động (${(body.times ?? []).join(', ')}).` : 'Đã tắt lịch quét tự động.'),
     onSuccess: onClose,
     quietError: true,
   })

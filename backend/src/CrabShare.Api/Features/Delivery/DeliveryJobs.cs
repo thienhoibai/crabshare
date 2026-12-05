@@ -9,14 +9,33 @@ namespace CrabShare.Api.Features.Delivery;
 /// Việc định kỳ sau giao hàng: quá hạn trả phần còn lại thì mất cọc (BR-168, BR-169); khiếu nại quá hạn phản hồi chuyển Admin (BR-172);
 /// hết hạn đổi trả không còn khiếu nại mở thì đơn hoàn tất và ghi dòng doanh thu (BR-175, BR-184).
 /// </summary>
-public sealed class DeliveryJobService(AppDbContext db, TimeProvider clock, IAuditLog audit, SalesLedger ledger, ClaimService claims)
+public sealed class DeliveryJobService(AppDbContext db, TimeProvider clock, IAuditLog audit, SalesLedger ledger, ClaimService claims, CrabShare.Api.Infrastructure.Email.IWorkflowEmailNotifier? mail = null)
 {
     public async Task<(int Forfeited, int Escalated, int Completed)> RunAsync(CancellationToken ct)
     {
+        await RemindSchedulesAsync(ct);
         var forfeited = await ForfeitOverdueBalancesAsync(ct);
         var escalated = await claims.EscalateOverdueAsync(ct);
         var completed = await CompleteOrdersAsync(ct);
         return (forfeited, escalated, completed);
+    }
+
+    private async Task RemindSchedulesAsync(CancellationToken ct)
+    {
+        if (mail == null) return;
+        var now = clock.GetUtcNow();
+        var due = await (from t in db.DeliveryTranches join o in db.SalesOrders on t.OrderId equals o.OrderId
+            join b in db.Batches on o.BatchId equals b.BatchId
+            where t.ScheduleCheckAt == null && t.ProposedAt == null && t.PromisedAt > now && t.PromisedAt <= now.AddHours(48) &&
+                (t.Status == "Planned" || t.Status == "Allocated") && (o.Status == "Confirmed" || o.Status == "Delivering")
+            select new { t.DeliveryRecordId, t.PromisedAt, t.Seq, o.OrderNo, b.OperatorId }).Take(100).ToListAsync(ct);
+        foreach (var row in due)
+        {
+            var claimed = await db.DeliveryTranches.Where(t => t.DeliveryRecordId == row.DeliveryRecordId &&
+                t.ScheduleCheckAt == null && t.ProposedAt == null && t.PromisedAt == row.PromisedAt)
+                .ExecuteUpdateAsync(u => u.SetProperty(t => t.ScheduleCheckAt, now), ct);
+            if (claimed == 1) await mail.RemindScheduleAsync(row.OperatorId, row.OrderNo, row.Seq, row.PromisedAt!.Value, ct);
+        }
     }
 
     public async Task<int> ForfeitOverdueBalancesAsync(CancellationToken ct)

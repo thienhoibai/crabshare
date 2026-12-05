@@ -66,8 +66,43 @@ public sealed class SalesLedger(AppDbContext db, TimeProvider clock, IAuditLog a
 
     /// <summary>Tiền cọc còn chưa trừ vào tiền hàng của các đợt đã nghiệm thu (BR-164: cọc tính trên cả đơn).</summary>
     public async Task<decimal> DepositCreditAsync(SalesOrder order, CancellationToken ct)
-        => (order.DepositAmount ?? 0) - (await db.DeliveryAcceptances.Where(a => a.OrderId == order.OrderId && a.Status == "Confirmed")
-            .SumAsync(a => (decimal?)a.DepositApplied, ct) ?? 0);
+        => (order.DepositAmount ?? 0)
+            - (await db.DeliveryTranches.Where(t => t.OrderId == order.OrderId).SumAsync(t => t.ScheduleRefund, ct) ?? 0)
+            - (await db.DeliveryAcceptances.Where(a => a.OrderId == order.OrderId && a.Status == "Confirmed")
+            .SumAsync(a => (decimal?)a.DepositApplied, ct) ?? 0)
+            - (await (from a in db.ShipmentAgreements join s in db.Shipments on a.ShipmentId equals s.DeliveryRecordId
+                      where s.OrderId == order.OrderId select (decimal?)a.RefundDeposit).SumAsync(ct) ?? 0);
+
+    internal async Task RefundLateTrancheAsync(SalesOrder order, DeliveryTranche tranche, decimal value, DateTimeOffset now, CancellationToken ct)
+    {
+        var available = Math.Max(0, await DepositCreditAsync(order, ct));
+        var estimate = order.EstimatedValue ?? order.TotalAmount;
+        var hasOther = await db.DeliveryTranches.AnyAsync(t => t.OrderId == order.OrderId && t.DeliveryRecordId != tranche.DeliveryRecordId && t.Status != "Cancelled", ct);
+        tranche.ScheduleRefund = hasOther && estimate > 0
+            ? Math.Min(available, Money((order.DepositAmount ?? 0) * value / estimate)) : available;
+        if (tranche.ScheduleRefund > 0)
+        {
+            var account = await db.BatchAccounts.SingleAsync(a => a.BatchId == order.BatchId, ct);
+            await refunds.CreateRefundAsync(account.BatchRecordId, tranche.ScheduleRefund.Value, null, order.OrderId,
+                $"Hoàn cọc đợt {tranche.Seq} do trại trễ lịch đơn {order.OrderNo}", now, ct);
+        }
+    }
+
+    internal async Task RefundShortShipmentAsync(SalesOrder order, ShipmentAgreement review, decimal trancheValue,
+        decimal support, DateTimeOffset now, CancellationToken ct)
+    {
+        var available = Math.Max(0, await DepositCreditAsync(order, ct));
+        var estimate = order.EstimatedValue ?? order.TotalAmount;
+        var proportion = estimate > 0 ? Math.Min(1, trancheValue / estimate) : 0;
+        review.RefundDeposit = Math.Min(available, Money((order.DepositAmount ?? 0) * proportion));
+        var account = await db.BatchAccounts.SingleAsync(a => a.BatchId == order.BatchId, ct);
+        if (review.RefundDeposit > 0)
+            await refunds.CreateRefundAsync(account.BatchRecordId, review.RefundDeposit, null, order.OrderId,
+                $"Hoàn cọc đợt giao thiếu của đơn {order.OrderNo}", now, ct);
+        if (support > 0)
+            await refunds.CreateRefundAsync(account.BatchRecordId, support, null, order.OrderId,
+                $"Khoản hỗ trợ do thiếu cua trước xuất của đơn {order.OrderNo}", now, ct);
+    }
 
     /// <summary>
     /// BR-169: khách từ chối nhận hoặc không trả phần còn lại thì mất cọc; phần cọc chưa trừ vào hàng thành doanh thu đúng một lần;

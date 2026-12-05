@@ -1,11 +1,15 @@
 using System.ComponentModel.DataAnnotations;
 using System.Text.Json.Serialization;
+using CrabShare.Api.Features.Batches;
 
 namespace CrabShare.Api.Features.Sales;
 
 /// <summary>Đặt trước sỉ theo quy cách (BR-085…092, BR-234). Mỗi đơn chỉ chứa cua của một Lô.</summary>
 public sealed class PreorderRequest : IValidatableObject
 {
+    [StringLength(100)] public string? RecipientName { get; set; }
+    [StringLength(20)] public string? RecipientPhone { get; set; }
+    [StringLength(20)] public string? BackupRecipientPhone { get; set; }
     [RegularExpression("^(Restaurant|Trader|Wholesaler|Agent|CentralKitchen|Other)$")]
     public string? CustomerType { get; set; }
     [Required, StringLength(20)] public string BatchCode { get; set; } = "";
@@ -52,6 +56,7 @@ public sealed class TrancheRequest
 {
     [Range(1, 50)] public byte Seq { get; set; }
     public DateOnly DueDate { get; set; }
+    public TimeOnly? ReceiveTime { get; set; }
     [Required] public List<TrancheLineRequest> Lines { get; set; } = [];
 }
 
@@ -76,21 +81,25 @@ public sealed record PreorderLineResponse(long LineId, string SpecCode, string S
     int ConvertedCrabs, long PricePerKg, int ConversionWeightG, string? MinGrade, decimal EstimatedKg, long EstimatedValue);
 public sealed record TrancheLineResponse(string SpecCode, int? QtyCrabs, decimal? QtyKg, int ConvertedCrabs);
 public sealed record TrancheResponse(long TrancheId, byte Seq, DateOnly DueDate, string Status, IReadOnlyList<TrancheLineResponse> Lines,
-    long? DeliveryFee = null);
+    long? DeliveryFee = null, DateTimeOffset? PromisedAt = null, DateTimeOffset? ProposedAt = null, string? ScheduleReason = null, Guid? ScheduleVersion = null, long? ScheduleRefund = null);
 public sealed record DepositPaymentResponse(long PaymentRequestId, string ReferenceCode, long Amount, string QrContent, DateTimeOffset ExpiresAt,
     string BatchAccountNo, string Status);
+public sealed record DeliveryBasis(string OriginName, string OriginAddress, decimal OriginLat, decimal OriginLng,
+    string DestinationAddress, decimal DestinationLat, decimal DestinationLng, decimal DistanceKm,
+    string Pricing, long? QuoteId = null, IReadOnlyDictionary<byte, long>? Fees = null);
+
 /// <summary>Đơn cũ có thể còn phụ phí giao đã ghi; đơn mới không có phụ phí (quyết định 05/12/2026).
 /// OutsideRadius: đơn giao xa hơn 50 km và khách đã xác nhận cam kết ghi trong DeliveryTerms.</summary>
 public sealed record PreorderResponse(string OrderNo, string BatchCode, string BatchMode, string Status, long EstimatedValue, decimal DepositRatePct,
     long DepositAmount, int ConvertedCrabs, DateTimeOffset PlacedAt, DateTimeOffset? HoldExpiresAt, DateTimeOffset? DepositedAt,
     DateTimeOffset? ConfirmedAt, string DeliveryAddress, decimal? DeliveryDistanceKm, IReadOnlyList<PreorderLineResponse> Lines,
     IReadOnlyList<TrancheResponse> Tranches, DepositPaymentResponse? Deposit, string? CancelReason,
-    bool OutsideRadius = false, string? DeliveryTerms = null, long? DeliveryFeeTotal = null);
+    bool OutsideRadius = false, string? DeliveryTerms = null, long? DeliveryFeeTotal = null, string? RecipientName = null, string? RecipientPhone = null, string? BackupRecipientPhone = null, DeliveryBasis? DeliveryBasis = null, DateOnly? EarliestDeliveryDate = null);
 
 /// <summary>LongDistance: cách điểm xuất hàng hơn 50 km, khách phải xác nhận Commitment trước khi đặt.</summary>
 public sealed record DeliveryAreaResponse(decimal? DistanceKm, decimal DeliveryRadiusKm, bool HasCoordinates, bool LongDistance, bool ExceedsDeliveryLimit,
-    string DispatchSiteName, string DispatchAddress, decimal DispatchLatitude, decimal DispatchLongitude, string Commitment);
+    string DispatchSiteName, string DispatchAddress, decimal DispatchLatitude, decimal DispatchLongitude, string Commitment, decimal? ExactDistanceKm = null);
 
 public sealed record SpecAvailability(string SpecCode, string SpecName, long PricePerKg, int ConversionWeightG, int OfferedQuantity, int Committed, int Remaining);
 public sealed record AvailabilityResponse(string BatchCode, bool AcceptingPreorders, int SellableCrabs, int CommittedCrabs, int RemainingCrabs,
-    IReadOnlyList<SpecAvailability> Specs, int MinOrderCrabs, decimal DepositRatePct, int HoldMinutes);
+    IReadOnlyList<SpecAvailability> Specs, int MinOrderCrabs, decimal DepositRatePct, int HoldMinutes, DateOnly? EarliestDeliveryDate = null);

@@ -22,6 +22,14 @@ public sealed class DeliveryController(DeliveryService delivery) : ControllerBas
     public async Task<ActionResult<ShipmentResponse>> CreateShipment(long id, CreateShipmentRequest req, CancellationToken ct)
         => StatusCode(StatusCodes.Status201Created, await delivery.CreateShipmentAsync(id, req, ct));
 
+    [HttpPost("api/delivery-tranches/{id:long}/schedule")]
+    public async Task<IActionResult> ProposeSchedule(long id, ScheduleChangeRequest req, CancellationToken ct)
+    { await delivery.ProposeScheduleAsync(id, req, ct); return NoContent(); }
+
+    [HttpPost("api/delivery-tranches/{id:long}/schedule/reply")]
+    public async Task<IActionResult> ReplySchedule(long id, ScheduleReplyRequest req, CancellationToken ct)
+    { await delivery.ReplyScheduleAsync(id, req, ct); return NoContent(); }
+
     [HttpPost("api/delivery-tranches/{id:long}/cancel")]
     [EndpointSummary("Huỷ đợt chưa xuất vì thiếu cua; đợt cuối thì hoàn phần cọc chưa dùng (BR-160)")]
     public async Task<ActionResult<OrderDeliveriesResponse>> CancelTranche(long id, CancelTrancheRequest req, CancellationToken ct)
@@ -49,6 +57,38 @@ public sealed class DeliveryController(DeliveryService delivery) : ControllerBas
     [EndpointSummary("Khách từ chối nhận: mất cọc, cua quay về để bán lại (BR-169)")]
     public async Task<ActionResult<ShipmentResponse>> Refuse(string shipmentNo, RefuseDeliveryRequest req, CancellationToken ct)
         => Ok(await delivery.RefuseAsync(shipmentNo, req, ct));
+
+    [HttpPost("api/shipments/{shipmentNo}/shortage/reply")]
+    public async Task<ActionResult<ShipmentResponse>> ReplyShortage(string shipmentNo, ShipmentReplyRequest req, CancellationToken ct)
+        => Ok(await delivery.ReplyShortageAsync(shipmentNo, req, ct));
+
+    [HttpPost("api/shipments/{shipmentNo}/buyer-receipt")]
+    public async Task<ActionResult<ShipmentResponse>> BuyerReceipt(string shipmentNo, BuyerReceiptRequest req, CancellationToken ct)
+        => Ok(await delivery.SubmitBuyerReceiptAsync(shipmentNo, req, ct));
+
+    [HttpPost("api/shipments/{shipmentNo}/buyer-receipt/reply")]
+    public async Task<ActionResult<ShipmentResponse>> ReplyReceipt(string shipmentNo, ShipmentReplyRequest req, CancellationToken ct)
+        => Ok(await delivery.ReplyReceiptAsync(shipmentNo, req, ct));
+
+    [HttpGet("api/shipments/{shipmentNo}/weight-report")]
+    [EndpointSummary("Phiếu đối chiếu cân của từng cá thể và từng quy cách trong chuyến")]
+    public async Task<ActionResult<ShipmentWeightReport>> WeightReport(string shipmentNo, CancellationToken ct)
+        => Ok(await delivery.WeightReportAsync(shipmentNo, ct));
+
+    [HttpPost("api/shipments/{shipmentNo}/reweigh")]
+    public async Task<IActionResult> Reweigh(string shipmentNo, ReweighRequest req, CancellationToken ct)
+    {
+        await delivery.ReweighAsync(shipmentNo, req, ct);
+        return NoContent();
+    }
+
+    [HttpGet("api/shipments/{shipmentNo}/weight-report/excel")]
+    [EndpointSummary("Tải phiếu đối chiếu cân của chuyến dưới dạng Excel")]
+    public async Task<IActionResult> ExportWeightReport(string shipmentNo, CancellationToken ct)
+    {
+        var report = await delivery.WeightReportAsync(shipmentNo, ct);
+        return File(report.Export(), "application/vnd.openxmlformats-officedocument.spreadsheetml.sheet", $"Phieu-can-{report.ShipmentNo}.xlsx");
+    }
 
     [HttpGet("api/preorders/{orderNo}/deliveries")]
     [EndpointSummary("Chuyến giao, nghiệm thu, hoá đơn và phần còn lại của một đơn")]

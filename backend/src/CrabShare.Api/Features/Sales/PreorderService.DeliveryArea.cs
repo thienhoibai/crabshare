@@ -55,6 +55,6 @@ public sealed partial class PreorderService
         var radius = DeliveryRange.RadiusOf(batch);
         return new(distance is { } km ? decimal.Round(km, 1) : null, radius, distance.HasValue,
             DeliveryRange.IsLongDistance(distance), distance > radius,
-            dispatch.Name, dispatch.FullAddress, dispatch.Latitude.Value, dispatch.Longitude.Value, LongDistanceCommitment);
+            dispatch.Name, dispatch.FullAddress, dispatch.Latitude.Value, dispatch.Longitude.Value, LongDistanceCommitment, distance);
     }
 }
