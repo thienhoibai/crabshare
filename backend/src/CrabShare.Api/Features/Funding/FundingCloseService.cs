@@ -11,7 +11,8 @@ namespace CrabShare.Api.Features.Funding;
 
 /// <summary>
 /// Việc nền của gọi vốn (TH-07, TL-17 §6 bước 6–8, BR-06):
-/// 1. Khoản giữ chỗ quá <c>expires_at</c> → <c>Expired</c>; mã VietQR góp vốn còn <c>Pending</c> của nó → <c>Expired</c>.
+/// 1. Khoản giữ chỗ quá <c>expires_at</c> → <c>Expired</c>; mã VietQR góp vốn còn <c>Pending</c> của nó → <c>Expired</c>; khoản đã trả tiền mà
+///    hợp đồng chưa đủ chữ ký thì lập lệnh hoàn phần đã trả (BR-073).
 /// 2. Lô <c>Funding</c> tới <c>funding_deadline</c> (hoặc đã nhận đủ <c>max_capital</c>, TL-17 bước 7): ép hết hạn mọi giữ chỗ còn lại, rồi
 ///    - vốn đã xác nhận ≥ <c>min_viable_capital</c> → chụp <c>capital_share</c> từng nhà đầu tư, ghi <c>total_confirmed_capital</c> + <c>capital_closed_at</c>
 ///      (lô vẫn ở <c>Funding</c> tới khi thả giống, xem <c>Batches/FundingReadiness</c>);
@@ -270,6 +271,19 @@ public sealed class FundingCloseService(AppDbContext db, IAuditLog audit, TimePr
             status = "Expired", reason, contribution.ExpiresAt, expiredPaymentRequests = requests.Select(r => r.ReferenceCode),
         }, now, ct);
         await ContractVoiding.VoidUnsignedAsync(db, audit, [contribution.ContributionId], reason, now, ct);
+
+        // BR-073: khoản đã trả tiền nhưng tới hạn vẫn chưa đủ chữ ký thì không tính vào vốn và được hoàn phần đã trả
+        var paid = await db.PaymentRequests
+            .Where(r => r.ContributionId == contribution.ContributionId && r.Purpose == PaymentPurposes.Contribution && r.Status == "Paid")
+            .SumAsync(r => (decimal?)r.Amount, ct) ?? 0;
+        if (paid > 0)
+        {
+            var accountId = await db.BatchAccounts.Where(a => a.BatchId == contribution.BatchId).Select(a => (long?)a.BatchRecordId)
+                .FirstOrDefaultAsync(ct)
+                ?? throw new InvalidOperationException($"Khoản góp #{contribution.ContributionId} đã trả tiền nhưng lô không có tài khoản chuyên dùng để hoàn.");
+            await refunds.CreateRefundAsync(accountId, paid, contribution.ContributionId, null,
+                $"Hoàn tiền góp: hợp đồng chưa đủ chữ ký khi hết hạn ({reason})", now, ct);
+        }
     }
 
     private DateTimeOffset Now() => AuditChain.Timestamp(clock.GetUtcNow());

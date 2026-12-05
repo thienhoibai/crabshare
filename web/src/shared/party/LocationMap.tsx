@@ -5,9 +5,11 @@ import { OpBtn } from '../ui/console'
 
 export type MapPosition = { latitude: number; longitude: number }
 
-export default function LocationMap({ label, disabled, center, initialZoom, focusPoint, wardView, position, onSelect }: {
+export default function LocationMap({ label, disabled, readOnly = false, height = 320, center, initialZoom, focusPoint, wardView, position, onSelect }: {
   label: string
   disabled?: boolean
+  readOnly?: boolean
+  height?: number
   center: MapPosition
   initialZoom: number
   focusPoint: MapPosition | null
@@ -40,14 +42,14 @@ export default function LocationMap({ label, disabled, center, initialZoom, focu
 
   useEffect(() => {
     const leaflet = instance.current
-    if (!leaflet || disabled) return
+    if (!leaflet || disabled || readOnly) return
     const choose = ({ latlng }: LeafletMouseEvent) => {
       if (leaflet.getZoom() < 16) { leaflet.setView(latlng, 16); return }
       onSelect({ latitude: latlng.lat, longitude: latlng.wrap().lng })
     }
     leaflet.on('click', choose)
     return () => { leaflet.off('click', choose) }
-  }, [disabled, onSelect, latitude, longitude, initialZoom])
+  }, [disabled, readOnly, onSelect, latitude, longitude, initialZoom])
 
   useEffect(() => {
     if (focusPoint) instance.current?.setView([focusPoint.latitude, focusPoint.longitude], wardView ? 14 : 17)
@@ -64,12 +66,16 @@ export default function LocationMap({ label, disabled, center, initialZoom, focu
 
   return (
     <>
-      <div ref={container} tabIndex={0} aria-label={label} style={{ height: 320, isolation: 'isolate' }} />
-      {zoom < 16 && <small>Chạm để phóng to, rồi đặt ghim đúng vị trí.</small>}
-      <OpBtn type="button" variant="ghost" disabled={disabled || zoom < 16} onClick={() => {
-        const centerPoint = instance.current?.getCenter().wrap()
-        if (centerPoint) onSelect({ latitude: centerPoint.lat, longitude: centerPoint.lng })
-      }}>Ghim tại tâm bản đồ</OpBtn>
+      <div ref={container} tabIndex={0} aria-label={label} style={{ height, isolation: 'isolate' }} />
+      {!readOnly && (
+        <>
+          {zoom < 16 && <small>Chạm để phóng to, rồi đặt ghim đúng vị trí.</small>}
+          <OpBtn type="button" variant="ghost" disabled={disabled || zoom < 16} onClick={() => {
+            const centerPoint = instance.current?.getCenter().wrap()
+            if (centerPoint) onSelect({ latitude: centerPoint.lat, longitude: centerPoint.lng })
+          }}>Ghim tại tâm bản đồ</OpBtn>
+        </>
+      )}
     </>
   )
 }

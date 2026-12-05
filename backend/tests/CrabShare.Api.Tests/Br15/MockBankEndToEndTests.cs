@@ -123,10 +123,13 @@ public sealed class MockBankEndToEndTests(MockBankFixture f) : IClassFixture<Moc
     }
 
     /// <summary>Giữ chỗ theo phần trăm vốn mục tiêu rồi lấy mã chuyển khoản; trả về mã đối chiếu, số tiền và mã yêu cầu.</summary>
-    private static async Task<(string Reference, long Amount, long PaymentRequestId, long ContributionId)> ReserveAsync(HttpClient investor, string batchCode, decimal pct)
+    private async Task<(string Reference, long Amount, long PaymentRequestId, long ContributionId)> ReserveAsync(HttpClient investor, string batchCode, decimal pct)
     {
         var reserved = await Br15Fixture.Body(await investor.PostAsJsonAsync($"/api/batches/{batchCode}/contributions", new { pct }));
         var contributionId = reserved.GetProperty("contributionId").GetInt64();
+        // BR-072: khoản góp chỉ xác nhận khi đủ tiền và đủ chữ ký, nên lập sẵn hợp đồng đủ hai chữ ký
+        await using (var db = f.OpenDb())
+            await SignedContractSeed.AddFullySignedAsync(db, contributionId);
         var payment = await Br15Fixture.Body(await investor.PostAsync($"/api/contributions/{contributionId}/payment-requests", null));
         Assert.Equal("Pending", payment.GetProperty("status").GetString());
         return (payment.GetProperty("referenceCode").GetString()!, payment.GetProperty("amount").GetInt64(),

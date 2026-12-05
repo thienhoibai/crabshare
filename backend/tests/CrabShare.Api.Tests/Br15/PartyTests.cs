@@ -250,4 +250,92 @@ public sealed class PartyTests(Br15Fixture f) : IClassFixture<Br15Fixture>
             Assert.True(await db.PartySites.AnyAsync(s => s.PartyId == partyId && s.SiteType == "Farm"));
         }
     }
+
+    [Fact]
+    public async Task Verifying_party_or_activating_farmer_role_syncs_submitted_operator_and_audit_chain()
+    {
+        var userId = await f.CreateUserAsync("Chủ hộ đồng bộ", Roles.Customer);
+        using var client = f.Client(userId, Roles.Customer);
+        var created = await client.PostAsJsonAsync("/api/operators", new
+        {
+            legalName = $"Hộ nuôi Đồng Bộ {f.Next()}", taxCode = Random.Shared.NextInt64(100000000000, 999999999999).ToString(),
+            farmAddress = "Năm Căn, Cà Mau",
+            farmLatitude = 8.758123m,
+            farmLongitude = 104.996456m,
+        });
+        Assert.Equal(HttpStatusCode.Created, created.StatusCode);
+        long operatorId;
+        long partyId;
+        await using (var db = f.OpenDb())
+        {
+            var op = await db.Operators.SingleAsync(o => o.OperatorMembers.Any(m => m.UserId == userId));
+            operatorId = op.OperatorId;
+            partyId = op.PartyId!.Value;
+            op.FarmPhotoUri = "test-image.jpg";
+            await db.SaveChangesAsync();
+        }
+        Assert.Equal(HttpStatusCode.OK, (await client.PostAsync("/api/operators/me/submit", null)).StatusCode);
+
+        using var admin = f.Admin();
+        var dossier = await Br15Fixture.Body(await admin.GetAsync($"/api/admin/parties/{partyId}/dossier"));
+        Assert.Equal(operatorId, dossier.GetProperty("operator").GetProperty("operatorId").GetInt64());
+        Assert.Equal("Submitted", dossier.GetProperty("operator").GetProperty("status").GetString());
+
+        var opDetail = await Br15Fixture.Body(await admin.GetAsync($"/api/admin/operators/{operatorId}"));
+        Assert.Equal(partyId, opDetail.GetProperty("partyId").GetInt64());
+
+        // Admin xác minh trên trang Đối tác -> hộ nuôi đang Submitted phải chuyển Approved và có trại mặc định
+        var verified = await Br15Fixture.Body(await admin.PostAsync($"/api/admin/parties/{partyId}/verify", null));
+        Assert.Equal("Verified", verified.GetProperty("verificationStatus").GetString());
+        Assert.Contains(verified.GetProperty("roles").EnumerateArray(),
+            r => r.GetProperty("roleType").GetString() == "Farmer" && r.GetProperty("status").GetString() == "Active");
+
+        var me = await Br15Fixture.Body(await client.GetAsync("/api/operators/me"));
+        Assert.Equal("Approved", me.GetProperty("status").GetString());
+
+        // Admin tạm dừng vai trò Người nuôi trên trang Đối tác -> Operator chuyển Suspended; bật lại -> Approved
+        Assert.Equal(HttpStatusCode.OK, (await admin.PostAsJsonAsync($"/api/admin/parties/{partyId}/roles",
+            new { roleType = "Farmer", status = "Suspended", note = "Tạm dừng kiểm tra" })).StatusCode);
+        Assert.Equal("Suspended", (await Br15Fixture.Body(await client.GetAsync("/api/operators/me"))).GetProperty("status").GetString());
+
+        Assert.Equal(HttpStatusCode.OK, (await admin.PostAsJsonAsync($"/api/admin/parties/{partyId}/roles",
+            new { roleType = "Farmer", status = "Active", note = "Đủ điều kiện hoạt động lại" })).StatusCode);
+        Assert.Equal("Approved", (await Br15Fixture.Body(await client.GetAsync("/api/operators/me"))).GetProperty("status").GetString());
+
+        await using (var db = f.OpenDb())
+            Assert.True(await db.PartySites.AnyAsync(s => s.PartyId == partyId && s.SiteType == "Farm" && s.Status == "Active"));
+    }
+
+    [Fact]
+    public async Task Rejecting_party_also_rejects_submitted_operator_so_owner_can_edit()
+    {
+        var userId = await f.CreateUserAsync("Chủ hộ bị từ chối", Roles.Customer);
+        using var client = f.Client(userId, Roles.Customer);
+        var created = await client.PostAsJsonAsync("/api/operators", new
+        {
+            legalName = $"Hộ nuôi Từ Chối {f.Next()}", taxCode = Random.Shared.NextInt64(100000000000, 999999999999).ToString(),
+            farmAddress = "Đất Mũi, Cà Mau",
+            farmLatitude = 8.609000m,
+            farmLongitude = 104.756000m,
+        });
+        Assert.Equal(HttpStatusCode.Created, created.StatusCode);
+        long partyId;
+        await using (var db = f.OpenDb())
+        {
+            var op = await db.Operators.SingleAsync(o => o.OperatorMembers.Any(m => m.UserId == userId));
+            partyId = op.PartyId!.Value;
+            op.FarmPhotoUri = "test-image.jpg";
+            await db.SaveChangesAsync();
+        }
+        Assert.Equal(HttpStatusCode.OK, (await client.PostAsync("/api/operators/me/submit", null)).StatusCode);
+
+        using var admin = f.Admin();
+        var rejected = await admin.PostAsJsonAsync($"/api/admin/parties/{partyId}/reject", new { reason = "Ảnh cơ sở không rõ số hộp" });
+        Assert.Equal(HttpStatusCode.OK, rejected.StatusCode);
+
+        var me = await Br15Fixture.Body(await client.GetAsync("/api/operators/me"));
+        Assert.Equal("Rejected", me.GetProperty("status").GetString());
+        Assert.True(me.GetProperty("canEdit").GetBoolean());
+        Assert.Equal("Ảnh cơ sở không rõ số hộp", me.GetProperty("rejectionReason").GetString());
+    }
 }

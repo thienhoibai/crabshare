@@ -146,6 +146,10 @@ public sealed class ContractService(
             status = contract.Status, role, signerUserId = me.UserId, signedHash = stored.Sha256, previousHash,
             providerReference = signed.ProviderReference, contract.FinalHash,
         }, now, ct);
+        // BR-072: chữ ký cuối mà tiền đã về thì khoản góp được xác nhận ngay
+        if (contract.Status == ContractStatuses.FullySigned)
+            await Funding.ContributionConfirmation.TryConfirmAsync(db, audit, contract.Contribution, "contract",
+                new { contract.ContractNo, contract.FinalHash }, now, ct);
         return await DescribeAsync(contract.ContractRecordId, ct);
     }, ct);
 
@@ -225,6 +229,8 @@ public sealed class ContractService(
             contract.Status, contract.SigningMethod, finalHash = stored.Sha256, sizeBytes = pdf.Length, receivedAt = now,
             uploadedBy = me.UserId, confirmedBothSigned, previousHash = CurrentHashBefore(contract),
         }, now, ct);
+        await Funding.ContributionConfirmation.TryConfirmAsync(db, audit, contract.Contribution, "contract",
+            new { contract.ContractNo, contract.FinalHash, contract.SigningMethod }, now, ct);
         return await DescribeAsync(contract.ContractRecordId, ct);
     }, ct);
 

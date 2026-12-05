@@ -86,8 +86,19 @@ public static class DependencyInjection
         else if (paymentProvider.Equals(Features.Payments.PaymentOptions.FakeProvider, StringComparison.OrdinalIgnoreCase))
             services.AddSingleton<IPaymentGateway, FakePaymentGateway>();
         else throw new InvalidOperationException("Payments:Provider phải là Fake hoặc MockBank.");
-        services.AddSingleton<IDigitalSigningService, FakeSigningService>();
-        services.AddSingleton<IEkycProvider, FakeEkycProvider>();
+        // Ký số và eKYC giả lập (chưa có tài khoản tích hợp của nhà cung cấp): Signing:Provider = TestCa | Fake, Ekyc:Provider = Fake | QrCccd
+        var signingProvider = config[$"{SigningOptions.Section}:Provider"] ?? SigningOptions.TestCaProvider;
+        if (signingProvider.Equals(SigningOptions.TestCaProvider, StringComparison.OrdinalIgnoreCase))
+            services.AddSingleton<IDigitalSigningService, TestCaSigningService>();
+        else if (signingProvider.Equals(SigningOptions.FakeProvider, StringComparison.OrdinalIgnoreCase))
+            services.AddSingleton<IDigitalSigningService, FakeSigningService>();
+        else throw new InvalidOperationException("Signing:Provider phải là TestCa hoặc Fake.");
+        var ekycProvider = config[$"{EkycOptions.Section}:Provider"] ?? EkycOptions.FakeProvider;
+        if (ekycProvider.Equals(EkycOptions.QrCccdProvider, StringComparison.OrdinalIgnoreCase))
+            services.AddSingleton<IEkycProvider, QrCccdEkycProvider>();
+        else if (ekycProvider.Equals(EkycOptions.FakeProvider, StringComparison.OrdinalIgnoreCase))
+            services.AddSingleton<IEkycProvider, FakeEkycProvider>();
+        else throw new InvalidOperationException("Ekyc:Provider phải là Fake hoặc QrCccd.");
         services.AddSingleton<IBankNameMatcher, FakeBankNameMatcher>();
         services.Configure<CrabDetectionOptions>(config.GetSection(CrabDetectionOptions.Section));
         services.AddSingleton<ICrabDetector>(sp =>
