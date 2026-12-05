@@ -1,6 +1,8 @@
 import sys
 import tempfile
 import threading
+import time
+from unittest.mock import patch
 import types
 import unittest
 from pathlib import Path
@@ -95,6 +97,11 @@ class CameraCommandTests(unittest.TestCase):
 
 
 class SoiColourTests(unittest.TestCase):
+    def test_red_probe_is_not_accepted_as_yellow(self):
+        frame = self.root / "red.jpg"
+        _make_frame(frame, (205, 56, 15), (195, 52, 12))
+        self.assertEqual(soi_colour.read_soi_colour(frame)["colour"], "red")
+
     def setUp(self):
         self.tmp = tempfile.TemporaryDirectory()
         self.root = Path(self.tmp.name)
@@ -153,17 +160,17 @@ class DualExposureCaptureTests(unittest.TestCase):
         self.tmp.cleanup()
 
     def _make_fake_hw(self, initial_cycle_index):
-        # Vòng cố định của đèn JSP 3 màu: white -> yellow -> purple
-        cycle = ["white", "yellow", "purple"]
+        cycle = ["red", "yellow", "white", "flashing"]
         palette = {
-            "white": ((125, 130, 165), (120, 128, 160)),
+            "red": ((200, 30, 12), (190, 34, 16)),
             "yellow": ((195, 118, 22), (188, 112, 24)),
-            "purple": ((24, 34, 150), (20, 30, 145)),
+            "white": ((125, 130, 165), (120, 128, 160)),
         }
 
         class FakeHw:
             def __init__(self):
-                self.idx = initial_cycle_index - 1
+                self.idx = initial_cycle_index
+                self.red_off_since = self.clock = 0.0
                 self.red_on = False
                 self.light_log = []
                 self.camera_calls = []
@@ -172,7 +179,10 @@ class DualExposureCaptureTests(unittest.TestCase):
             def light(self, channel, on, config, *, require_door=True):
                 if channel == "red":
                     if on and not self.red_on:
-                        self.idx = (self.idx + 1) % len(cycle)
+                        off_s = self.clock - self.red_off_since
+                        self.idx = 0 if off_s > 7 else (self.idx + 1) % len(cycle) if off_s < 3 else -1
+                    elif not on and self.red_on:
+                        self.red_off_since = self.clock
                     self.red_on = bool(on)
                 self.light_log.append((channel, bool(on), cycle[self.idx] if self.red_on else None))
 
@@ -207,46 +217,30 @@ class DualExposureCaptureTests(unittest.TestCase):
         st.wait_for_light = lambda settle_s, guard: guard()
         return st
 
-    def test_purple_skips_white_then_captures_dual_exposure_yellow(self):
-        hw = self._make_fake_hw(initial_cycle_index=2)  # lần bật đầu lên purple
-        st = self._station(hw)
-        cfg = {**self.station_mod.DEFAULTS, "red_confirmed": True, "soi_verify_yellow": True}
-        out = self.root / "red.jpg"
-
-        info = st.capture_verified_yellow(out, cfg, lambda: None)
-
-        self.assertTrue(out.is_file())
-        self.assertEqual(info["light_colour_confirmed"], "yellow")
-        self.assertEqual(info["light_colour_method"], "camera_rails_awb_locked_dual_exposure")
-        self.assertTrue(info["skipped_white"])
-        # Gồm 3 lần chụp: probe purple, probe yellow, và ảnh final yellow (không tốn chụp white!)
-        self.assertEqual([c["colour"] for c in hw.camera_calls], ["purple", "yellow", "yellow"])
-        self.assertFalse(hw.camera_calls[0]["config"]["camera_manual"])
-        self.assertEqual(hw.camera_calls[0]["config"]["awbgains_override"], (1.6, 1.5))
-        # Nhịp 2 phải giữ đèn vàng sáng và chụp 150000 µs / gain 3.0 / awb [1.6, 1.5]
-        final_cfg = hw.camera_calls[2]["config"]
-        self.assertTrue(final_cfg["camera_manual"])
-        self.assertEqual(final_cfg["red_exposure_us"], 150000)
-        self.assertEqual(final_cfg["camera_gain"], 3.0)
-        self.assertEqual((final_cfg["camera_wb_red"], final_cfg["camera_wb_blue"]), (1.6, 1.5))
-        self.assertFalse(hw.red_on)
-
-    def test_white_steps_directly_to_yellow_without_skip(self):
-        hw = self._make_fake_hw(initial_cycle_index=0)  # lần bật đầu lên white
-        st = self._station(hw)
-        cfg = {**self.station_mod.DEFAULTS, "red_confirmed": True, "soi_verify_yellow": True}
-        out = self.root / "red.jpg"
-
-        info = st.capture_verified_yellow(out, cfg, lambda: None)
-
-        self.assertTrue(out.is_file())
-        self.assertFalse(info["skipped_white"])
-        self.assertEqual([c["colour"] for c in hw.camera_calls], ["white", "yellow", "yellow"])
-        self.assertEqual(hw.camera_calls[2]["config"]["red_exposure_us"], 150000)
-        self.assertFalse(hw.red_on)
+    def test_from_each_mode_reset_to_red_then_capture_only_yellow(self):
+        for initial in range(4):
+            with self.subTest(initial=initial):
+                hw = self._make_fake_hw(initial)
+                st = self._station(hw)
+                def wait(seconds, guard):
+                    hw.clock += max(0, seconds)
+                    guard()
+                st.wait_for_light = wait
+                cfg = {**self.station_mod.DEFAULTS, "red_confirmed": True, "soi_verify_yellow": True}
+                out = self.root / f"red-{initial}.jpg"
+                with patch.object(self.station_mod.time, "monotonic", lambda: hw.clock):
+                    info = st.capture_verified_yellow(out, cfg, lambda: None)
+                self.assertTrue(out.is_file())
+                self.assertEqual(info["light_colour_confirmed"], "yellow")
+                self.assertEqual([mode for _, on, mode in hw.light_log if on], ["red", "yellow"])
+                self.assertEqual([c["colour"] for c in hw.camera_calls], ["yellow", "yellow"])
+                self.assertFalse(hw.camera_calls[0]["config"]["camera_manual"])
+                self.assertEqual(hw.camera_calls[1]["config"]["red_exposure_us"], 150000)
+                self.assertFalse(hw.red_on)
 
     def test_fails_safely_and_turns_off_light_if_yellow_never_confirmed(self):
         class DarkHw:
+            red_off_since = time.monotonic()
             def __init__(self):
                 self.red_on = False
                 self.off_called = 0

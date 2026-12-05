@@ -51,6 +51,7 @@ const ACTIVE_STATUSES = new Set(['Funding', 'Sourcing', 'InProduction', 'Harvest
 export interface LandingPublicFarm {
   id: string
   name: string
+  address?: string
   commune?: string
   district?: string
   province?: string
@@ -93,6 +94,7 @@ function parsePublicFarm(value: unknown): LandingPublicFarm | null {
   return {
     id,
     name,
+    address: text(f.address) ?? undefined,
     commune: text(f.commune) ?? undefined,
     district: text(f.district) ?? undefined,
     province: text(f.province) ?? undefined,
@@ -147,14 +149,14 @@ interface LandingPage {
 }
 
 /** Missing optional values stay unknown. In particular null money/counts never become zero. */
-export function parseLandingPage(value: unknown): LandingPage {
+export function parseLandingPage(value: unknown, mode: 'P' | 'T' = 'P'): LandingPage {
   const page = row(value)
   if (!page || !Array.isArray(page.items)) throw new Error('Invalid public batch response')
   const batches: LandingBatch[] = []
   const seen = new Set<string>()
   for (const item of page.items) {
     const b = row(item)
-    if (!b || b.batchMode !== 'P') continue
+    if (!b || b.batchMode !== mode) continue
     const batchCode = text(b.batchCode),
       title = text(b.title),
       status = text(b.status)
@@ -206,6 +208,8 @@ export interface LandingBatchesData {
   loading: boolean
   failed: boolean
   retry: () => void
+  orderableBatches: LandingBatch[]
+  eligibleFunding: LandingBatch[]
   funding: LandingBatch[]
   production: LandingBatch[]
   wholesale: LandingWholesaleRow[]
@@ -296,6 +300,8 @@ export function deriveLandingBatches(
   now = Date.now(),
   availability = new Map<string, LandingAvailability>(),
   progress = new Map<string, LandingProgress>(),
+  directory: LandingPublicFarm[] = [],
+  purchasingLots: LandingBatch[] = [],
 ): Omit<LandingBatchesData, 'loading' | 'failed' | 'retry'> {
   const batches = page?.batches ?? []
   // Scope=all includes future/expired Funding records. Status alone is not enough.
@@ -370,8 +376,13 @@ export function deriveLandingBatches(
         (a.offer.gradeCode ?? '').localeCompare(b.offer.gradeCode ?? '', 'vi') ||
         a.batch.batchCode.localeCompare(b.batch.batchCode),
     )
+  const orderableBatches = [...batches, ...purchasingLots].filter(batch => {
+    const stock = availability.get(batch.batchCode)
+    return batch.publicFarm && stock?.acceptingPreorders && stock.specs.some(spec => (spec.remaining ?? 0) > 0)
+  })
   const farms = new Map<string, { farm: LandingPublicFarm; batches: LandingBatch[] }>()
-  for (const batch of batches) {
+  for (const farm of directory) farms.set(farm.id, { farm, batches: [] })
+  for (const batch of [...batches, ...purchasingLots]) {
     if (!batch.publicFarm || !ACTIVE_STATUSES.has(batch.status)) continue
     const existing = farms.get(batch.publicFarm.id)
     if (existing) existing.batches.push(batch)
@@ -406,6 +417,8 @@ export function deriveLandingBatches(
   )
   return {
     funding,
+    eligibleFunding,
+    orderableBatches,
     production,
     productionGroups,
     wholesale,
@@ -425,7 +438,7 @@ export function deriveLandingBatches(
   }
 }
 
-async function fetchPublicBatches(signal: AbortSignal): Promise<LandingPage> {
+async function fetchPublicBatches(signal: AbortSignal, mode: 'P' | 'T' = 'P'): Promise<LandingPage> {
   const items: unknown[] = []
   let requestedPage = 1
   let expectedTotal: number | null = null
@@ -433,7 +446,7 @@ async function fetchPublicBatches(signal: AbortSignal): Promise<LandingPage> {
     const response = row(
       (
         await http.get<unknown>('/api/batches', {
-          params: { scope: 'all', batchMode: 'P', page: requestedPage, pageSize: 100 },
+          params: { scope: mode === 'T' ? 'open' : 'all', batchMode: mode, page: requestedPage, pageSize: 100 },
           signal,
         })
       ).data,
@@ -453,10 +466,19 @@ async function fetchPublicBatches(signal: AbortSignal): Promise<LandingPage> {
     if (!response.items.length) throw new Error('Incomplete public batch pages')
     requestedPage += 1
   }
-  return parseLandingPage({ items, total: expectedTotal, page: 1 })
+  return parseLandingPage({ items, total: expectedTotal, page: 1 }, mode)
 }
 
 export function useLandingBatches(): LandingBatchesData {
+  const directory = useQuery({
+    queryKey: ['public-farm-directory'],
+    queryFn: async ({ signal }) => {
+      const { data } = await http.get<unknown>('/api/public/farms', { signal })
+      if (!Array.isArray(data)) throw new Error('Invalid farm directory')
+      return data.map(parsePublicFarm).filter((farm): farm is LandingPublicFarm => farm !== null)
+    },
+    staleTime: 60_000, retry: false,
+  })
   const query = useQuery({
     queryKey: ['landing-public-batches', { scope: 'all', batchMode: 'P', page: 1, pageSize: 100 }],
     queryFn: ({ signal }) => fetchPublicBatches(signal),
@@ -465,7 +487,14 @@ export function useLandingBatches(): LandingBatchesData {
     refetchOnWindowFocus: false,
   })
   const batches = query.isSuccess ? query.data.batches : []
-  const offerBatches = batches.filter((b) => ACTIVE_STATUSES.has(b.status) && b.offers.length > 0)
+  const purchasing = useQuery({
+    queryKey: ['landing-purchase-batches', 'T'],
+    queryFn: ({ signal }) => fetchPublicBatches(signal, 'T'),
+    enabled: !!directory.data?.length || batches.some(b => b.publicFarm),
+    retry: false, staleTime: 60_000, refetchOnWindowFocus: false,
+  })
+  const purchasingLots = purchasing.data?.batches.filter(batch => batch.publicFarm) ?? []
+  const offerBatches = [...batches, ...purchasingLots].filter((b) => ACTIVE_STATUSES.has(b.status) && b.offers.length > 0)
   const availabilityQueries = useQueries({
     queries: offerBatches.map((b) => ({
       queryKey: ['landing-availability', b.batchCode],
@@ -506,7 +535,7 @@ export function useLandingBatches(): LandingBatchesData {
     retry: () => {
       void query.refetch()
     },
-    ...deriveLandingBatches(query.isSuccess ? query.data : undefined, Date.now(), availability, progress),
+    ...deriveLandingBatches(query.isSuccess ? query.data : undefined, Date.now(), availability, progress, directory.data, purchasingLots),
   }
 }
 

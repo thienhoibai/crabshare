@@ -1,12 +1,7 @@
-/* Giới thiệu hộ nuôi trên trang chủ: bản đồ vệ tinh có ghim từng trại (rê chuột hoặc chạm vào ghim để xem thông tin)
-   và mục thành tích của từng trại. Chỉ dùng hồ sơ trại mà backend công bố (publicFarm, trại đã đồng ý công khai);
-   tên pháp nhân không bao giờ bị biến thành tên hay vị trí trại. Thiếu số nào thì ẩn số đó.
-   Bản đồ tự dựng từ ô ảnh vệ tinh (không thêm thư viện, không iframe); ô ảnh là ảnh nền nên lỗi mạng chỉ làm mất nền,
-   ghim và thông tin vẫn dùng được. Người xem kéo để di chuyển bản đồ, bấm nút hoặc bấm đúp để phóng to, thu nhỏ;
-   lăn chuột vẫn cuộn trang như thường. */
 import { useEffect, useMemo, useRef, useState, type CSSProperties, type MouseEvent as ReactMouseEvent, type PointerEvent as ReactPointerEvent } from 'react'
 import { ArrowRight, LocateFixed, MapPin, Minus, Plus, Sprout, Star } from '../../shared/ui/icons'
 import type { LandingBatch, LandingBatchesData, LandingProductionGroup, LandingPublicFarm } from './LandingBatches'
+import { useAuthStore } from '../../shared/auth/authStore'
 import './farm-profiles.css'
 
 /* ---------- hình đại diện chủ trại ---------- */
@@ -29,7 +24,7 @@ export function Avatar({ name, photo, size = 'md' }: { name?: string; photo?: st
 
 const fmt = (value: number, digits = 1) => new Intl.NumberFormat('vi-VN', { maximumFractionDigits: digits }).format(value)
 const href = (code: string) => `/lo/${encodeURIComponent(code)}`
-const place = (f: LandingPublicFarm) => [f.commune, f.district, f.province].filter(Boolean).join(', ')
+const place = (f: LandingPublicFarm) => f.address || [f.commune, f.district, f.province].filter(Boolean).join(', ')
 /** Thư mục ảnh minh hoạ của chủ trại mẫu (web/public/landing/chu-trai): không phải ảnh thật của chủ trại, nên trang ghi rõ là ảnh minh hoạ. */
 const ILLUSTRATIVE_PHOTOS = '/landing/chu-trai/'
 const isIllustrative = (f?: LandingPublicFarm | null) => !!f?.ownerPhotoUrl?.startsWith(ILLUSTRATIVE_PHOTOS)
@@ -57,7 +52,7 @@ function Stars({ average, count }: { average: number; count: number }) {
 
 /* ---------- bản đồ ---------- */
 const TILE = 256
-const MIN_ZOOM = 5
+const MIN_ZOOM = 3
 const MAX_ZOOM = 16
 const TILE_URL = (z: number, x: number, y: number) =>
   `https://server.arcgisonline.com/ArcGIS/rest/services/World_Imagery/MapServer/tile/${z}/${y}/${x}`
@@ -66,6 +61,13 @@ function mercator(lat: number, lng: number) {
   const rad = (lat * Math.PI) / 180
   return { x: (lng + 180) / 360, y: (1 - Math.log(Math.tan(rad) + 1 / Math.cos(rad)) / Math.PI) / 2 }
 }
+// Vietnamese labels on physical satellite imagery. No political boundary tile layer.
+const nationalLabels = [
+  { text: 'Việt Nam', point: mercator(17.9, 105.6) },
+  { text: 'Biển Đông', point: mercator(13.4, 113.8) },
+  { text: 'Quần đảo Hoàng Sa', point: mercator(16.5, 112.1) },
+  { text: 'Quần đảo Trường Sa', point: mercator(9.8, 114.3) },
+]
 const clamp = (value: number, low: number, high: number) => Math.min(high, Math.max(low, value))
 /** Khung nhìn của bản đồ: mức phóng và tâm (toạ độ chuẩn hoá). */
 type MapView = { z: number; x: number; y: number }
@@ -111,8 +113,8 @@ function fitView(farms: Located[], width: number, height: number): MapView | nul
   const ys = ps.map((p) => p.y)
   const spanX = Math.max(...xs) - Math.min(...xs)
   const spanY = Math.max(...ys) - Math.min(...ys)
-  let z = 6
-  for (let level = farms.length === 1 ? 11 : 13; level >= 6; level--) {
+  let z = MIN_ZOOM
+  for (let level = farms.length === 1 ? 11 : 13; level >= MIN_ZOOM; level--) {
     const world = TILE * 2 ** level
     if (spanX * world <= width - padX * 2 && spanY * world <= height - pad * 2) { z = level; break }
   }
@@ -121,7 +123,7 @@ function fitView(farms: Located[], width: number, height: number): MapView | nul
 
 /** Người xem chỉ kéo được trong vùng quanh Việt Nam (nới ra nếu có trại nằm ngoài), để không lạc khỏi các trại. */
 function boundsOf(farms: Located[]) {
-  const ps = [mercator(24.5, 100), mercator(6, 112), ...farms.map(pointOf)]
+  const ps = [mercator(24.5, 100), mercator(4.5, 118), ...farms.map(pointOf)]
   const xs = ps.map((p) => p.x)
   const ys = ps.map((p) => p.y)
   return { minX: Math.min(...xs), maxX: Math.max(...xs), minY: Math.min(...ys), maxY: Math.max(...ys) }
@@ -154,13 +156,16 @@ function layoutOf(view: MapView, farms: Located[], width: number, height: number
   return { tiles, pins }
 }
 
-function FarmPopover({ item, x, y, width, height }: { item: Located; x: number; y: number; width: number; height: number }) {
+type FarmAction = { label: string; url: string; code: string }
+
+function FarmPopover({ item, actions, x, y, width, height }: { item: Located; actions: FarmAction[]; x: number; y: number; width: number; height: number }) {
   const { farm, batches } = item
-  // Thẻ mở về phía còn nhiều chỗ; lớp ghim không cắt mép nên thẻ có thể tràn ra ngoài khung bản đồ.
+  // Keep the card inside the map horizontally and open toward the available space.
   const below = y < height / 2
-  const side = x < 160 ? 'is-left' : x > width - 160 ? 'is-right' : ''
+  const cardWidth = Math.min(290, width - 16)
+  const left = clamp(x - cardWidth / 2, 8, width - cardWidth - 8)
   return (
-    <div className={`lfp-pop ${below ? 'is-below' : ''} ${side}`} style={{ left: x, top: y } as CSSProperties} role="group" aria-label={`Thông tin ${farm.name}`}>
+    <div className={`lfp-pop ${below ? 'is-below' : ''}`} style={{ left, top: y, width: cardWidth }} role="group" aria-label={`Thông tin ${farm.name}`}>
       <div className="lfp-pop__head">
         <Avatar name={farm.ownerName} photo={farm.ownerPhotoUrl} />
         <div>
@@ -175,13 +180,16 @@ function FarmPopover({ item, x, y, width, height }: { item: Located; x: number; 
           {farm.deliveredKg !== undefined && farm.deliveredKg > 0 && <li>Đã giao <b>{weight(farm.deliveredKg)}</b></li>}
           <li>Đang chạy <b>{fmt(batches.length, 0)} lô</b></li>
         </ul>
-        {batches[0] && <a href={href(batches[0].batchCode)}>Xem lô của trại <ArrowRight aria-hidden="true" /></a>}
+        {actions.map(action => <a key={action.url} href={action.url}>{action.label} · {action.code}<ArrowRight aria-hidden="true" /></a>)}
+        {!actions.length && <small>Chưa có lô đang nhận vốn hoặc đặt mua.</small>}
+        {!actions.length && batches[0] && <a href={href(batches[0].batchCode)}>Xem lô của trại <ArrowRight aria-hidden="true" /></a>}
       </div>
     </div>
   )
 }
 
-function FarmMap({ farms, fitFarms, view, onView, active, setActive, regions, region, onRegion }: {
+function FarmMap({ actions, expanded, openMap, closeMap, farms, fitFarms, view, onView, active, setActive, regions, region, onRegion }: {
+  actions: Map<string, FarmAction[]>; expanded: boolean; openMap: () => void; closeMap: () => void
   /** Mọi trại có toạ độ; ghim của trại nào đang nằm trong khung thì hiện. */
   farms: Located[]
   /** Các trại mà khung nhìn mặc định phải ôm trọn (trại của vùng đang chọn). */
@@ -258,63 +266,98 @@ function FarmMap({ farms, fitFarms, view, onView, active, setActive, regions, re
     if (!pointers.current.delete(e.pointerId)) return
     if (pointers.current.size) { grip.current = { ...centre(), moved: true }; return }
     setDragging(false)
-    // Chạm vào nền bản đồ mà không kéo: đóng thẻ thông tin đang mở.
-    if (!grip.current.moved) setActive(null)
+    // Only a tap on the map background opens the larger view.
+    if (!grip.current.moved && e.type !== 'pointercancel') {
+      setActive(null)
+      if (!expanded) openMap()
+    }
   }
-  const zoom = (delta: number, ax = 0, ay = 0) => { if (current) onView(keepInside(zoomAt(current, delta, ax, ay), bounds)) }
+  const minZoom = expanded ? MIN_ZOOM : 5
+  const zoom = (delta: number, ax = 0, ay = 0) => { if (current && current.z + delta >= minZoom) onView(keepInside(zoomAt(current, delta, ax, ay), bounds)) }
   const onDoubleClick = (e: ReactMouseEvent<HTMLElement>) => {
     const rect = e.currentTarget.getBoundingClientRect()
     zoom(1, e.clientX - rect.left - rect.width / 2, e.clientY - rect.top - rect.height / 2)
   }
 
+  const touchPin = useRef(false)
+  const nationwide = () => {
+    const nw = mercator(23.6, 101.8), se = mercator(4.5, 118)
+    const scale = Math.min((size.w - 44) / (se.x - nw.x), (size.h - 90) / (se.y - nw.y))
+    onView({ z: clamp(Math.floor(Math.log2(scale / TILE)), MIN_ZOOM, MAX_ZOOM), x: (nw.x + se.x) / 2, y: (nw.y + se.y) / 2 })
+    setActive(null)
+  }
   return (
-    <div className={`lfp-map${regions.length > 1 ? ' has-regions' : ''}${dragging ? ' is-dragging' : ''}`} ref={box} onMouseLeave={() => setActive(null)}>
-      <span className="lfp-map__tiles" aria-hidden="true"
-        onPointerDown={onPointerDown} onPointerMove={onPointerMove} onPointerUp={onPointerUp} onPointerCancel={onPointerUp} onDoubleClick={onDoubleClick}>
-        {layout?.tiles.map((t) => (
-          <span key={t.key} className="lfp-map__tile" style={{ left: t.x, top: t.y, backgroundImage: `url("${t.url}")` }} />
-        ))}
-      </span>
-      <div className="lfp-map__pins">
-        {layout?.pins.map((p) => {
-          const item = farms.find((f) => f.farm.id === p.id)!
-          return (
-            <button
-              key={p.id}
-              type="button"
-              className={`lfp-pin${active === p.id ? ' is-active' : ''}`}
-              style={{ left: p.x, top: p.y }}
-              aria-label={`${item.farm.name}${place(item.farm) ? `, ${place(item.farm)}` : ''}`}
-              aria-expanded={active === p.id}
-              onMouseEnter={() => setActive(p.id)}
-              onFocus={() => setActive(p.id)}
-              // Bấm hay chạm vào ghim luôn mở thẻ (trên điện thoại một lần chạm sinh cả rê chuột lẫn bấm); chạm vào nền bản đồ để đóng.
-              onClick={() => setActive(p.id)}
-            >
-              <MapPin aria-hidden="true" />
-            </button>
-          )
-        })}
+    <div className="lfp-map-shell">
+      <div className="lfp-map__toolbar">
+        <div className="lfp-map__tools">
+          <button type="button" onClick={expanded ? closeMap : openMap}>{expanded ? 'Đóng bản đồ lớn' : 'Mở bản đồ lớn'}</button>
+          {expanded && <button type="button" onClick={nationwide}>Xem toàn Việt Nam</button>}
+        </div>
+        {regions.length > 1 && (
+          <div className="lfp-map__regions" role="group" aria-label="Chọn vùng nuôi">
+            {regions.map((r) => (
+              <button key={r.key} type="button" className={r.key === region?.key ? 'is-on' : ''} aria-pressed={r.key === region?.key} onClick={() => onRegion(r.key)}>
+                {r.label} <small>{fmt(r.farms.length, 0)}</small>
+              </button>
+            ))}
+          </div>
+        )}
       </div>
-      {activePin && activeFarm && <FarmPopover item={activeFarm} x={activePin.x} y={activePin.y} width={size.w} height={size.h} />}
-      {current && (
-        <div className="lfp-map__zoom" role="group" aria-label="Phóng to, thu nhỏ bản đồ">
-          <button type="button" aria-label="Phóng to" disabled={current.z >= MAX_ZOOM} onClick={() => zoom(1)}><Plus aria-hidden="true" /></button>
-          <button type="button" aria-label="Thu nhỏ" disabled={current.z <= MIN_ZOOM} onClick={() => zoom(-1)}><Minus aria-hidden="true" /></button>
-          {view && <button type="button" aria-label="Về vị trí các trại" onClick={() => onView(null)}><LocateFixed aria-hidden="true" /></button>}
-        </div>
-      )}
-      {regions.length > 1 && (
-        <div className="lfp-map__regions" role="group" aria-label="Chọn vùng nuôi">
-          {regions.map((r) => (
-            <button key={r.key} type="button" className={r.key === region?.key ? 'is-on' : ''} aria-pressed={r.key === region?.key} onClick={() => onRegion(r.key)}>
-              {r.label} <small>{fmt(r.farms.length, 0)}</small>
-            </button>
+      <div className={`lfp-map${regions.length > 1 ? ' has-regions' : ''}${dragging ? ' is-dragging' : ''}`} ref={box} onKeyDown={event => { if (event.key === 'Escape' && !expanded) setActive(null) }}>
+        <span className="lfp-map__tiles" aria-hidden="true"
+          onPointerDown={onPointerDown} onPointerMove={onPointerMove} onPointerUp={onPointerUp} onPointerCancel={onPointerUp} onDoubleClick={onDoubleClick}>
+          {layout?.tiles.map((t) => (
+            <span key={t.key} className="lfp-map__tile" style={{ left: t.x, top: t.y, backgroundImage: `url("${t.url}")` }} />
           ))}
+        </span>
+        {current && current.z <= 8 && <div className="lfp-map__labels" aria-hidden="true">
+          {nationalLabels.map(({ text, point }) => <span key={text} style={{
+            left: size.w / 2 + (point.x - current.x) * TILE * 2 ** current.z,
+            top: size.h / 2 + (point.y - current.y) * TILE * 2 ** current.z,
+          }}>{text}</span>)}
+        </div>}
+        <div className="lfp-map__pins">
+          {layout?.pins.map((p) => {
+            const item = farms.find((f) => f.farm.id === p.id)!
+            return (
+              <button
+                key={p.id}
+                type="button"
+                className={`lfp-pin${active === p.id ? ' is-active' : ''}`}
+                style={{ left: p.x, top: p.y }}
+                aria-label={`${item.farm.name}${place(item.farm) ? `, ${place(item.farm)}` : ''}`}
+                aria-expanded={active === p.id}
+                onMouseEnter={() => setActive(p.id)}
+                onFocus={() => setActive(p.id)}
+                onPointerDown={event => { touchPin.current = event.pointerType === 'touch' }}
+                onClick={event => {
+                  const links = actions.get(p.id) ?? []
+                  if (links.length === 1 && !touchPin.current && event.detail !== 0) window.location.assign(links[0].url)
+                  else {
+                    setActive(p.id)
+                    if (event.detail === 0) requestAnimationFrame(() => box.current?.querySelector<HTMLAnchorElement>('.lfp-pop a')?.focus())
+                  }
+                  touchPin.current = false
+                }}
+              >
+                <span>{farms.indexOf(item) + 1}</span>
+              </button>
+            )
+          })}
         </div>
-      )}
-      <span className="lfp-map__hint" aria-hidden="true">Kéo để di chuyển, chạm vào ghim để xem trại</span>
-      <span className="lfp-map__credit">Ảnh vệ tinh: Esri, Maxar, Earthstar Geographics</span>
+        {activePin && activeFarm && <FarmPopover actions={actions.get(activeFarm.farm.id) ?? []} item={activeFarm} x={activePin.x} y={activePin.y} width={size.w} height={size.h} />}
+        {current && (
+          <div className="lfp-map__zoom" role="group" aria-label="Phóng to, thu nhỏ bản đồ">
+            <button type="button" aria-label="Phóng to" disabled={current.z >= MAX_ZOOM} onClick={() => zoom(1)}><Plus aria-hidden="true" /></button>
+            <button type="button" aria-label="Thu nhỏ" disabled={current.z <= minZoom} onClick={() => zoom(-1)}><Minus aria-hidden="true" /></button>
+            {view && <button type="button" aria-label="Về vị trí các trại" onClick={() => onView(null)}><LocateFixed aria-hidden="true" /></button>}
+          </div>
+        )}
+        <span className="lfp-map__credit">
+          {expanded && <a href="https://vnsdi.mae.gov.vn/downloads/hcvn_9tr_2025.pdf" target="_blank" rel="noreferrer">Bản đồ hành chính Việt Nam ↗</a>}
+          Ảnh vệ tinh: Esri, Maxar, Earthstar Geographics
+        </span>
+      </div>
     </div>
   )
 }
@@ -330,6 +373,34 @@ function FarmsSection({ data }: { data: LandingBatchesData }) {
   const [regionKey, setRegionKey] = useState<string | null>(null)
   const [view, setView] = useState<MapView | null>(null)
   const [showAll, setShowAll] = useState(false)
+  const dialog = useRef<HTMLDialogElement>(null)
+  const [expanded, setExpanded] = useState(false)
+  const user = useAuthStore(state => state.user)
+  const actions = useMemo(() => {
+    const byFarm = new Map<string, FarmAction[]>()
+    const append = (batch: LandingBatch, label: string, path: string) => {
+      if (!batch.publicFarm) return
+      const id = batch.publicFarm.id
+      const rows = byFarm.get(id) ?? []
+      const url = user ? path : '/dang-nhap?next=' + encodeURIComponent(path)
+      if (!rows.some(row => row.url === url)) rows.push({ label, url, code: batch.batchCode })
+      byFarm.set(id, rows)
+    }
+    if (!user || user.roles.includes('Investor'))
+      for (const batch of data.eligibleFunding) append(batch, 'Đầu tư', '/nha-dau-tu/gop-von/' + encodeURIComponent(batch.batchCode))
+    if (!user || user.roles.includes('Customer'))
+      for (const batch of data.orderableBatches) append(batch, 'Mua cua', '/khach/dat-truoc/' + encodeURIComponent(batch.batchCode))
+    return byFarm
+  }, [data.eligibleFunding, data.orderableBatches, user])
+  const compactView = useRef({ view, regionKey })
+  const openMap = () => {
+    compactView.current = { view, regionKey }
+    setActive(null)
+    setView(null)
+    setExpanded(true)
+    dialog.current?.showModal()
+  }
+  const closeMap = () => dialog.current?.close()
   if (!data.farms.length) return null
   // Chưa chọn vùng thì mở vùng có nhiều trại nhất. Chỉ có một vùng thì bản đồ và danh sách hiện mọi trại như trước.
   const region = regions.find((r) => r.key === regionKey) ?? [...regions].sort((a, b) => b.farms.length - a.farms.length)[0]
@@ -344,18 +415,34 @@ function FarmsSection({ data }: { data: LandingBatchesData }) {
     const near = next && regions.length > 1 ? nearestRegion(regions, next) : undefined
     if (near && near.key !== region?.key) setRegionKey(near.key)
   }
+  const farmMap = (large: boolean) => <FarmMap farms={located} fitFarms={large && !view ? located : mapFarms} view={view}
+    onView={moveView} active={active} setActive={setActive} regions={regions} region={region}
+    actions={actions} expanded={large} openMap={openMap} closeMap={closeMap}
+    onRegion={key => {
+      setActive(null); setRegionKey(key)
+      const selected = regions.find(r => r.key === key)
+      const viewport = dialog.current?.querySelector<HTMLElement>('.lfp-map')
+      if (large && selected && viewport) setView(fitView(selected.farms, viewport.clientWidth, viewport.clientHeight))
+      else setView(null)
+    }} />
   return (
     <section className="lfp-farms" id="trai-nuoi" aria-labelledby="lfp-farms-title">
       <div className="ld-wrap">
         <header className="lfp-head">
           <p className="lfp-kicker">Hộ nuôi</p>
-          <h2 id="lfp-farms-title">Những trại nuôi <em>đứng sau mỗi lô.</em></h2>
+          <h2 id="lfp-farms-title">Bản đồ <em>trại nuôi.</em></h2>
         </header>
         <div className={`lfp-farms__grid${located.length ? '' : ' is-list-only'}`}>
-          {located.length > 0 && (
-            <FarmMap farms={located} fitFarms={mapFarms} view={view} onView={moveView} active={active} setActive={setActive} regions={regions} region={region}
-              onRegion={(key) => { setActive(null); setView(null); setRegionKey(key) }} />
-          )}
+          {located.length > 0 && farmMap(false)}
+          <dialog className="lfp-dialog" aria-label="Bản đồ các trại nuôi" ref={dialog}
+            onClose={() => {
+              setExpanded(false)
+              setActive(null)
+              setView(compactView.current.view)
+              setRegionKey(compactView.current.regionKey)
+            }}>
+            {expanded && farmMap(true)}
+          </dialog>
           <div className="lfp-side">
             <ul className="lfp-list">
               {shown.map(({ farm }) => (
@@ -367,7 +454,11 @@ function FarmsSection({ data }: { data: LandingBatchesData }) {
                 >
                   <Avatar name={farm.ownerName} photo={farm.ownerPhotoUrl} />
                   <div>
-                    <b>{farm.name}</b>
+                    {located.some(item => item.farm.id === farm.id) ? <button className="lfp-list__locate" type="button" onClick={() => {
+                      const index = located.findIndex(item => item.farm.id === farm.id)
+                      setView({ ...pointOf(located[index]), z: 13 })
+                      setActive(farm.id)
+                    }}>{located.findIndex(item => item.farm.id === farm.id) + 1}. {farm.name}</button> : <><b>{farm.name}</b><small>Chưa xác nhận vị trí</small></>}
                     {farm.ownerName && <small>Chủ trại {farm.ownerName}</small>}
                     {place(farm) && <small>{place(farm)}</small>}
                     {farm.ratingAverage !== undefined && farm.ratingCount !== undefined && <Stars average={farm.ratingAverage} count={farm.ratingCount} />}

@@ -26,7 +26,7 @@ public sealed class OpenSessionRequest
 
 public sealed record SessionResponse(string SessionNo, string BatchCode, string CrabCode, string Procedure, string? StationCode, string Status,
     DateTimeOffset OpenedAt, DateTimeOffset? CapturedAt, DateTimeOffset? ReceivedAt, decimal? WeightG, int? TofMm, int? CameraHeightMm,
-    bool HasWhiteImage, bool HasRedImage, string? FailReason, string? GradeAiTag = null);
+    bool HasWhiteImage, bool HasRedImage, string? FailReason, string? GradeAiTag = null, bool? RoeSign = null);
 
 public sealed class RemeasureSessionRequest
 {
@@ -74,7 +74,7 @@ public sealed class MeasurementSessionService(AppDbContext db, ICurrentUser me, 
             .Select(x => new SessionResponse(x.session.SessionNo, batch.BatchCode, x.crab.CrabCode, x.session.Procedure,
                 x.stationCode, x.session.Status, x.session.OpenedAt, x.session.CapturedAt, x.session.ReceivedAt,
                 x.session.WeightG, x.session.TofMm, x.session.CameraHeightMm,
-                x.session.WhiteImageUri != null, x.session.RedImageUri != null, x.session.FailReason, x.crab.GradeAiTag))
+                x.session.WhiteImageUri != null, x.session.RedImageUri != null, x.session.FailReason, x.crab.GradeAiTag, x.session.RoeSign))
             .ToPagedAsync(paging, ct);
     }
 
@@ -274,6 +274,6 @@ public sealed class MeasurementSessionService(AppDbContext db, ICurrentUser me, 
         var crab = await db.CrabUnits.Where(c => c.CrabUnitId == s.CrabUnitId).Select(c => new { c.CrabCode, c.GradeAiTag }).SingleAsync(ct);
         var station = s.StationDeviceId is { } id ? await db.Devices.Where(d => d.DeviceId == id).Select(d => d.DeviceCode).SingleAsync(ct) : null;
         return new SessionResponse(s.SessionNo, batch.BatchCode, crab.CrabCode, s.Procedure, station, s.Status, s.OpenedAt, s.CapturedAt, s.ReceivedAt, s.WeightG,
-            s.TofMm, s.CameraHeightMm, s.WhiteImageUri is not null, s.RedImageUri is not null, s.FailReason, crab.GradeAiTag);
+            s.TofMm, s.CameraHeightMm, s.WhiteImageUri is not null, s.RedImageUri is not null, s.FailReason, crab.GradeAiTag, s.RoeSign);
     }
 }

@@ -34,6 +34,7 @@ const availability = (batch: PublicBatch): AvailabilityResponse => ({
 })
 function mockLanding(api: Api, rows: PublicBatch[] = defaultRows) {
   mockPublic(api)
+  api.get('/api/public/farms', [])
   api.get('/api/batches', listResponse(rows))
   api.get(/^\/api\/batches\/[^/]+\/availability$/, (call) => {
     const b = rows.find((row) => call.path === `/api/batches/${row.batchCode}/availability`)
@@ -355,7 +356,7 @@ test('minimum lấy cả trang sau nhưng thẻ nhận vốn vẫn tối đa ba'
   await page.goto('/')
   await expect(page.locator('#gop-von')).toContainText(vnd(500_000))
   await expect(page.getByTestId('landing-funding-card')).toHaveCount(3)
-  expect(api.sent('GET', '/api/batches').map((call) => call.query.page)).toEqual(['1', '2'])
+  expect(api.sent('GET', '/api/batches').filter(call => call.query.batchMode === 'P').map(call => call.query.page)).toEqual(['1', '2'])
   await page.locator('#hoi-dap').getByRole('region', { name: 'Cẩm nang đầu tư' }).locator('summary').first().click()
   await expect(page.locator('#hoi-dap')).toContainText(vnd(500_000))
 })
@@ -367,7 +368,7 @@ test('trang sau lỗi không công bố số tổng hay minimum từ trang đầ
     : reply(503, { detail: 'Trang thứ hai tạm không khả dụng.' }))
   await page.goto('/')
   await expect(page.getByRole('button', { name: /Thử lại/i })).toBeVisible()
-  expect(api.sent('GET', '/api/batches').map((call) => call.query.page)).toEqual(['1', '2'])
+  expect(api.sent('GET', '/api/batches').filter(call => call.query.batchMode === 'P').map(call => call.query.page)).toEqual(['1', '2'])
   await expect(page.getByTestId('landing-funding-card')).toHaveCount(0)
   await expect(page.locator('#gop-von')).not.toContainText(vnd(2_000_000))
   await expect(page.locator('#gop-von')).toContainText('Góp vốn có rủi ro.')
@@ -616,7 +617,7 @@ test('trại ở hai miền cách xa nhau: bản đồ có nút chọn vùng, m�
   await regions.getByRole('button', { name: /Miền Bắc/ }).click()
   await expect(regions.getByRole('button', { name: /Miền Bắc/ })).toHaveAttribute('aria-pressed', 'true')
   await expect(section.locator('.lfp-pin')).toHaveCount(1)
-  await expect(section.getByRole('button', { name: /Trại miền Bắc C/ })).toBeVisible()
+  await expect(section.locator('.lfp-map').getByRole('button', { name: /Trại miền Bắc C/ })).toBeVisible()
   await expect(section.locator('.lfp-list li')).toHaveText([/Trại miền Bắc C/])
 })
 
@@ -655,11 +656,18 @@ test('bản đồ trại kéo được, có nút phóng to thu nhỏ; kéo sang 
   }
 
   // Bấm vào ghim mở thẻ thông tin của trại; bấm vào nền bản đồ thì thẻ đóng.
-  const pin = section.getByRole('button', { name: /Trại miền Nam A/ })
-  await pin.click()
+  const pin = map.getByRole('button', { name: /Trại miền Nam A/ })
+  await pin.hover()
   await expect(section.getByRole('group', { name: 'Thông tin Trại miền Nam A' })).toBeVisible()
   const whole = (await map.boundingBox())!
   await page.mouse.click(whole.x + whole.width / 2, whole.y + whole.height - 40)
+  const expanded = section.getByRole('dialog')
+  await expect(expanded).toBeVisible()
+  await expanded.getByRole('button', { name: 'Xem toàn Việt Nam' }).click()
+  await expect(expanded.getByText('Quần đảo Trường Sa', { exact: true })).toBeInViewport()
+  await expect(expanded.getByText('Quần đảo Hoàng Sa', { exact: true })).toBeInViewport()
+  await expanded.getByRole('button', { name: 'Đóng bản đồ lớn' }).click()
+  await regions.getByRole('button', { name: /Miền Nam/ }).click()
   await expect(section.getByRole('group', { name: /^Thông tin/ })).toHaveCount(0)
 
   // Kéo nền bản đồ: ghim đi theo đúng quãng đã kéo. Đo điểm neo của ghim (left, top), không đo khung bao,
@@ -685,4 +693,22 @@ test('bản đồ trại kéo được, có nút phóng to thu nhỏ; kéo sang 
   await expect(section.locator('.lfp-pin')).toHaveCount(1)
   await expect(reset).toHaveCount(0)
   await expect(zoom.getByRole('button', { name: 'Phóng to' })).toBeEnabled()
+})
+
+test('ghim số cho chọn đầu tư và mua cua đúng lô; trại chưa có lô vẫn hiện', async ({ page, api }) => {
+  api.get('/api/public/farms', [{ id: 'farm-no-pin', name: 'Trại chờ ghim', address: 'Cà Mau' }])
+  await page.goto('/#trai-nuoi')
+  const section = page.locator('#trai-nuoi')
+  await expect(section.locator('.lfp-list')).toContainText('Chưa xác nhận vị trí')
+  const pin = section.locator('.lfp-pin').first()
+  await expect(pin).toHaveText('1')
+  await pin.hover()
+  const info = section.getByRole('group', { name: 'Thông tin ' + first.publicFarm!.name })
+  for (const [name, path] of [['Đầu tư', '/nha-dau-tu/gop-von/'], ['Mua cua', '/khach/dat-truoc/']]) {
+    await expect(info.getByRole('link', { name: new RegExp(name) })).toHaveAttribute('href',
+      '/dang-nhap?next=' + encodeURIComponent(path + first.batchCode))
+  }
+  await info.getByRole('link', { name: /Mua cua/ }).click()
+  await expect(page).toHaveURL(/dang-nhap\?next=/)
+  expect(new URL(page.url()).searchParams.get('next')).toBe('/khach/dat-truoc/' + first.batchCode)
 })

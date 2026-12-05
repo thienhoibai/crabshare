@@ -1,4 +1,4 @@
-import { useEffect, useRef, useState, type ReactNode } from 'react'
+import { useEffect, type ReactNode } from 'react'
 import { OpNote, formatDateTime, useGet } from '../../../shared/ui/console'
 import { StationConnection } from './StationConnection'
 
@@ -92,18 +92,9 @@ export function StationRuntime({
     refetchInterval: 1500,
     retry: false,
   })
-  const [samples, setSamples] = useState<number[]>([])
-  const lastStampRef = useRef<string | null>(null)
-
   useEffect(() => {
     onStateChange?.(runtime.isError ? undefined : runtime.data)
-    const w = mode === 'Intake' ? null : runtime.data?.state?.weightG
-    const stamp = runtime.data?.receivedAt ?? null
-    if (typeof w === 'number' && Number.isFinite(w) && stamp && stamp !== lastStampRef.current) {
-      lastStampRef.current = stamp
-      setSamples((prev) => [...prev.slice(-44), w])
-    }
-  }, [runtime.data, runtime.isError, onStateChange, mode])
+  }, [runtime.data, runtime.isError, onStateChange])
 
   const connection = <StationConnection key={code} code={code} report={runtime.data}
     loading={runtime.isPending} error={runtime.isError} fetching={runtime.isFetching}
@@ -145,23 +136,8 @@ export function StationRuntime({
       ? `Lần nhận gần nhất ${formatDateTime(report?.receivedAt ?? null) || 'chưa có'}. Kiểm tra nguồn và mạng của Pi.`
       : s.note || 'Trạm đang kết nối trực tiếp.'
 
-  const sparkPath = (() => {
-    if (samples.length === 0) return ''
-    const list = samples.length === 1 ? [samples[0], samples[0]] : samples
-    const min = Math.min(...list)
-    const max = Math.max(...list)
-    const span = max - min || 1
-    return list
-      .map((v, i) => `${i === 0 ? 'M' : 'L'}${(i * 300) / Math.max(list.length - 1, 1)},${30 - ((v - min) / span) * 24}`)
-      .join(' ')
-  })()
-
-  const stable = s?.scaleStable ?? (s?.rawSpreadG != null ? s.rawSpreadG <= 0.2 : s?.weightG != null)
-  const weightCaption = online && intake ? (weight != null ? 'Số cân cuối cùng' : 'Đang cân…') : !online || s?.weightG == null
-    ? 'Chưa có số đo'
-    : stable
-      ? 'Đã ổn định'
-      : s?.scaleReason || 'Đang lọc dao động cân'
+  const finalWeight = online ? weight : null
+  const weightStatus = !online ? '—' : intake || s?.phase === 'weighing' ? 'Đang cân…' : 'Chờ cân'
 
   return (
     <div className="ga-shell">
@@ -227,33 +203,12 @@ export function StationRuntime({
             KHỐI LƯỢNG CUA <span>HX711 · LOAD CELL</span>
           </div>
           <div className="ga-metric-value">
-            <span>{online ? fmt(weight, 1) : '—'}</span>
-            <small>g</small>
+            <span>{finalWeight == null ? weightStatus : finalWeight > -1.25 && finalWeight <= 0 ? '0' : fmt(finalWeight, 1)}</span>
+            {finalWeight != null && <small>g</small>}
           </div>
           <div className="ga-metric-bottom">
-            <span style={{ color: online && s?.weightG != null ? (stable ? '#80dcaa' : '#ffd18b') : undefined }}>
-              {weightCaption}
-            </span>
-            <span className="op-mono">
-              {!intake && online && (s?.instantG ?? s?.weightG) != null ? `Tức thời ${fmt(s?.instantG ?? s?.weightG, 2)} g` : ''}
-            </span>
+            <span>{finalWeight != null ? (intake ? 'Số cân cuối cùng' : 'Số cân đã chốt') : ''}</span>
           </div>
-          <svg className="ga-spark" viewBox="0 0 300 35" preserveAspectRatio="none" aria-label="Biến thiên cân">
-            <path d={intake ? '' : sparkPath} />
-          </svg>
-          {!intake && online && s?.weightG != null && (
-            <div className="ga-scale-details">
-              <span>
-                Dao động thô <b>{fmt(s?.rawSpreadG ?? 0, 3)} g</b>
-              </span>
-              <span>
-                Sau lọc <b>{fmt(s?.filteredSpreadG ?? 0, 3)} g</b>
-              </span>
-              <span>
-                {s?.sampleCount ?? samples.length} mẫu · {s?.outlierCount ?? 0} mẫu loại
-              </span>
-            </div>
-          )}
         </article>
 
         <article className="ga-metric">

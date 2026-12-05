@@ -1,3 +1,4 @@
+import { GradingRulesHelp } from '../../public/GradingStandardPage'
 import type { SessionMeasurementsResponse, SessionResponse } from '../../../shared/api/api.gen'
 import { formatDateTime, label } from '../../../shared/ui/console'
 import { ConditionFormulaLink, GradingSource } from '../../../shared/ui/GradingSource'
@@ -8,7 +9,8 @@ const gradeName = (value: string | null) => value == null ? 'Chưa có' :
 const number = (value: number | null | undefined, digits = 2) =>
   value == null ? '—' : value.toLocaleString('vi-VN', { maximumFractionDigits: digits })
 
-export function StationGrading({ session, activeOpen, data, error, onRetry, onDetails, inPopup = false }: {
+export function StationGrading({ crabType, session, activeOpen, data, error, onRetry, onDetails, inPopup = false }: {
+  crabType?: string
   session?: SessionResponse
   activeOpen?: SessionResponse
   data?: SessionMeasurementsResponse
@@ -48,9 +50,10 @@ export function StationGrading({ session, activeOpen, data, error, onRetry, onDe
           <p role="status">Đang nhận số đo và đề xuất của lượt này…</p> : <>
           <div className="ga-grading-grid">
             <div><span>Phân cỡ đề xuất<GradingSource topic="size" /></span><strong>{decision?.proposedSize === 'OUT' ? 'Ngoài quy cách' : decision?.proposedSize ?? 'Chưa có'}</strong></div>
-            <div><span>Độ đầy thịt · Ước tính</span><strong>{blocked ? 'Cần đo lại' : gradeName(decision?.proposedCLevel ?? null)}</strong><small className="ga-grading-index">Chỉ số C: {number(decision?.cIndex, 4)}<GradingSource topic="condition" /></small></div>
+            <div><span>Chỉ số hình thái C<GradingSource topic="condition" /></span><strong>{decision?.cIndex == null ? '—' : number(decision.cIndex, 4)}</strong><small>g/cm³ · từ khối lượng và chiều dài mai</small></div>
             <div><span>{proposed ? 'Hạng đề xuất' : 'Kết luận kiểm phẩm'}<GradingSource topic="grade" alignEnd /></span><strong>{approved ? gradeName(decision.finalGrade) : decision?.status === 'Rejected' ? 'Đã loại' : proposed ? gradeName(proposed) : 'Chưa duyệt'}</strong><small>{approved ? `Cỡ ${decision.finalSize ?? '—'} · ${formatDateTime(decision.decidedAt)}` : 'QC kiểm cảm quan và quyết định hạng cuối'}</small></div>
           </div>
+          <GradingRulesHelp crabType={crabType} version={decision?.ruleSetVersion} />
           {!decision && <p className="ga-grading-notice">Lượt này chưa có đề xuất phân hạng. Kiểm tra trạng thái nhận dữ liệu và xử lý ảnh trong chi tiết lượt đo.</p>}
           {decision?.proposedSize === 'OUT' && <p className="ga-grading-notice">Khối lượng ngoài quy cách của lô. Chờ QC xác nhận.</p>}
           {decision && !decision.proposedCLevel && !blocked && <p className="ga-grading-notice">Chưa có mức độ đầy thịt từ bộ quy tắc của lô. Cần kiểm tra số đo và cấu hình quy tắc trước khi kết luận.</p>}

@@ -209,6 +209,7 @@ public sealed class DeviceIngestService(AppDbContext db, IFileStorage files, ICr
             session.WhiteSha256 = whiteFile.Sha256;
             session.RedImageUri = redFile.Uri;
             session.RedSha256 = redFile.Sha256;
+            session.RoeSign = meta.RoeSign;
             session.PresetsJson = meta.Presets is null ? null : JsonSerializer.Serialize(meta.Presets, Json);
             session.UpdatedAt = now;
             await db.SaveChangesAsync(ct);

@@ -10,6 +10,7 @@ import {
 } from '../../shared/ui/console'
 import { Group } from './parts'
 import { GradingSource } from '../../shared/ui/GradingSource'
+import { RoeSign } from '../../shared/ui/RoeSign'
 import {
   FOOD_SAFETY, LIVE_STATUS, ROE_ASSESSMENTS, gradesAllowed, isSubstandard, requiresRoeAssessment, showsRoeAssessment, sizesUpTo,
 } from './qc'
@@ -40,7 +41,7 @@ function RoeReferenceGuide() {
           <li><b>Gạch nhiều / Đầy gạch (Gđ V):</b> Thành thục, mảng gạch rộng, đặc, tương phản cao, dải viền hẹp → có thể đạt Đặc cấp hoặc Cấp 1.</li>
         </ul>
         <p className="rd-muted" style={{ margin: 0 }}>
-          Lưu ý: Ảnh soi 1 bên là bằng chứng đối xứng tham khảo; với cua sát ngưỡng hoặc Đặc cấp cần kiểm kết hợp cảm quan yếm.
+          Ảnh soi một vùng có thể gợi ý dấu hiệu gạch tại vùng đó. QC kiểm cảm quan trước khi xác nhận mức gạch của cả con.
         </p>
       </div>
     </OpMore>
@@ -75,6 +76,7 @@ function ApproveDialog({ decision: d, crabType, onClose }: DialogProps) {
 
   const roeField = (
     <Group title="Phán quyết gạch cua (QC)" required={roeRequired} source={<GradingSource topic="roe" />}>
+      {hasRoeImage && <RoeSign value={measured.data?.session.roeSign} />}
       {hasRoeImage && <AuthImage path={`${sessionPath}/images/red`} alt={`Ảnh soi gạch của ${d.crabCode}`} zoom={false} />}
       <RadioCards<string>
         value={roe}

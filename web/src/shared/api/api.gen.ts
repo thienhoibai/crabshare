@@ -2560,6 +2560,7 @@ export interface SessionResponse {
   hasRedImage: boolean
   failReason: string | null
   gradeAiTag?: string | null
+  roeSign?: boolean | null
 }
 
 export interface SettlementBreakdown {

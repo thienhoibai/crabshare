@@ -11,7 +11,7 @@ namespace CrabShare.Api.Features.Sourcing;
 public sealed record IncomingAssessmentResponse(string SessionNo, string CrabTag, int CrabNumber, string Status,
     decimal? WeightG, decimal? CarapaceLengthCm, decimal? CIndex, string? ProposedSize, string? ProposedGrade,
     IReadOnlyList<string> HoldReasons, bool HasWhiteImage, bool HasRedImage, bool IsDemo, DateTimeOffset? CapturedAt,
-    string? ReviewAction, string? ReviewedGrade, string? RoeAssessment, string? ReviewReason);
+    string? ReviewAction, string? ReviewedGrade, string? RoeAssessment, string? ReviewReason, bool? RoeSign = null);
 
 public sealed record IncomingAssessmentsResponse(IncomingAssessmentResponse? Current, IReadOnlyList<IncomingAssessmentResponse> Reviewed);
 
@@ -53,5 +53,5 @@ public sealed class IncomingGradeAiService(AppDbContext db, ICurrentUser me, Tim
         new(a.SessionNo, a.CrabTag, a.CrabNumber, a.Status == "Open" && a.ExpiresAt <= clock.GetUtcNow() ? "Expired" : a.Status,
             a.WeightG, a.CarapaceLengthCm, a.CIndex, a.ProposedSize, a.ProposedGrade, HoldReasons.Parse(a.HoldReasons),
             a.WhiteImageUri is not null, a.RedImageUri is not null, a.IsDemo, a.CapturedAt,
-            a.ReviewAction, a.ReviewedGrade, a.RoeAssessment, a.ReviewReason);
+            a.ReviewAction, a.ReviewedGrade, a.RoeAssessment, a.ReviewReason, a.RoeSign);
 }

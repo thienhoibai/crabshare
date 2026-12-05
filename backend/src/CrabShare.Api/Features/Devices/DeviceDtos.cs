@@ -43,6 +43,7 @@ public sealed class StationMeta
     [Range(50, 2000)] public int? CameraHeightMm { get; set; }
     public DateTimeOffset? LastCalibratedAt { get; set; }
     public StationPresets? Presets { get; set; }
+    public bool? RoeSign { get; set; }
     public bool? DoorClosed { get; set; }
 }
 

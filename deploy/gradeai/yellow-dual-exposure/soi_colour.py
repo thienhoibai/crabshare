@@ -1,4 +1,4 @@
-"""Classify the 3-mode inspection light (white / yellow / purple) from fixed white rails.
+"""Verify steady yellow illumination from fixed white rails.
 
 Uses linear sensor-normalized R/B ratios (undoing ISP ColourGains) so classification
 stays invariant whether AWB is locked or shifts with different crabs in the tray.
@@ -52,7 +52,9 @@ def _classify_metrics(rb, r_raw, g_raw, b_raw, *, yellow_min_rb=YELLOW_MIN_RB):
         return "purple"
     if WHITE_MIN_RB <= rb <= WHITE_MAX_RB:
         return "white"
-    if rb >= yellow_min_rb and g_raw >= 0.08 * r_raw:
+    if rb >= yellow_min_rb and g_raw < 0.14 * r_raw:
+        return "red"
+    if rb >= yellow_min_rb:
         return "yellow"
     return None
 

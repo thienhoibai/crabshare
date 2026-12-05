@@ -58,14 +58,10 @@
 .lfp-pin.is-active::after { opacity: 1; }
 .lfp-pop {
   position: absolute; z-index: 4; display: grid; width: 290px; overflow: hidden;
-  border-radius: 18px; background: var(--card, #fffdf8); color: var(--ink, #1b2418); translate: -50% calc(-100% - 52px);
+  border-radius: 18px; background: var(--card, #fffdf8); color: var(--ink, #1b2418); translate: 0 calc(-100% - 52px);
   box-shadow: 0 30px 60px -24px rgb(0 0 0 / 70%); animation: lfp-pop 180ms var(--ease, ease) both;
 }
-.lfp-pop.is-below { translate: -50% 20px; }
-.lfp-pop.is-left { translate: -14% calc(-100% - 52px); }
-.lfp-pop.is-right { translate: -86% calc(-100% - 52px); }
-.lfp-pop.is-below.is-left { translate: -14% 20px; }
-.lfp-pop.is-below.is-right { translate: -86% 20px; }
+.lfp-pop.is-below { translate: 0 10px; }
 .lfp-pop__head { display: flex; align-items: center; gap: 12px; padding: 14px 16px 12px; background: var(--forest-800, #22351f); color: var(--paper, #f6f2e9); }
 .lfp-pop__head > div { display: grid; gap: 2px; min-width: 0; }
 .lfp-pop__head b { font-size: 16px; font-weight: 700; letter-spacing: -0.02em; }
@@ -187,3 +183,28 @@
   .lfp-pin, .lfp-list li, .lfp-more { transition: none; }
   .lfp-pop { animation: none; }
 }
+
+.lfp-pin span { rotate: 45deg; font-size: 18px; font-weight: 700; }
+.lfp-pin { background: #355139; color: white; }
+.lfp-pin.is-active { background: #be4218; color: white; }
+.lfp-map__tools { position: absolute; z-index: 3; left: 12px; top: 12px; display: flex; flex-wrap: wrap; gap: 6px; }
+.lfp-map__tools button { padding: 8px 12px; border: 0; border-radius: 16px; background: #fffaf0; color: #22351f; font-weight: 700; cursor: pointer; }
+.lfp-map__labels { position: absolute; inset: 0; overflow: hidden; pointer-events: none; border-radius: inherit; }
+.lfp-map__labels span { position: absolute; translate: -50% -50%; white-space: nowrap; color: white; text-shadow: 0 1px 4px #142515, 1px 1px 2px black; font-size: clamp(11px, 1.1vw, 16px); font-weight: 700; }
+.lfp-dialog { margin: auto; padding: 0; width: 96vw; height: 92dvh; max-width: none; max-height: none; border: none; border-radius: 18px; overflow: hidden; background: #20361f; color: white; }
+.lfp-dialog::backdrop { background: rgb(12 22 16 / 80%); }
+.lfp-dialog .lfp-map { width: 100%; height: 100%; min-height: 0; border-radius: inherit; }
+.lfp-pop__body { max-height: min(34dvh, 260px); overflow-y: auto; }
+.lfp-list__locate { text-align: left; background: transparent; color: inherit; border: 0; padding: 0; font: inherit; font-weight: 700; cursor: pointer; }
+@media (max-width: 650px) { .lfp-map__regions { top: 58px; } .lfp-dialog { width: 100%; height: 100dvh; border-radius: 0; } }
+
+.lfp-map__credit a { display: inline-block; margin-right: 6px; padding: 3px 7px; background: #20361f; color: white; pointer-events: auto; text-decoration: underline; }
+.lfp-dialog .lfp-map__credit { max-width: calc(100% - 85px); text-align: right; }
+
+.lfp-map-shell { min-width: 0; }
+.lfp-map__toolbar { display: flex; justify-content: space-between; flex-wrap: wrap; gap: 8px; padding: 6px 0 12px; align-items: center; }
+.lfp-map__toolbar .lfp-map__tools, .lfp-map__toolbar .lfp-map__regions { position: static; }
+.lfp-map__toolbar .lfp-map__regions { flex-wrap: wrap; }
+.lfp-dialog .lfp-map-shell { display: flex; flex-direction: column; height: 100%; }
+.lfp-dialog .lfp-map__toolbar { flex: none; padding: 10px; }
+.lfp-dialog .lfp-map { flex: 1; height: auto; }

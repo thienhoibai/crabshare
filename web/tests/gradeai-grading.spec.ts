@@ -29,8 +29,8 @@ for (const mode of ['draft', 'held', 'approved', 'mismatch', 'no-decision'] as c
     await expect(assessment).toContainText('chưa xác nhận độ chắc thịt hoặc phần trăm thịt')
     if (mode === 'draft') {
       await expect(assessment).toContainText('Đề xuất · Chờ QC')
-      await expect(assessment).toContainText('Chỉ số C: 0,5442')
-      await expect(assessment).toContainText('Cấp 1')
+      await expect(assessment.getByText('0,5442', { exact: true })).toBeVisible()
+      await expect(assessment.getByText('Ngoài quy cách', { exact: true })).toBeVisible()
       await expect(assessment).toContainText('Bộ quy tắc v2')
       await expect(assessment).toContainText('Khối lượng ngoài quy cách của lô')
       const source = assessment.getByRole('button', { name: 'Nguồn · Chỉ số C' })

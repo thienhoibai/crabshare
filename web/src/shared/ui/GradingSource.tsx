@@ -36,9 +36,11 @@ const topics = {
   },
   roe: {
     name: 'Đánh giá gạch',
-    description: 'QC dùng ảnh soi và kiểm cảm quan. Hai nghiên cứu tham chiếu đánh giá độ thành thục buồng trứng. Ba mức gạch là quy tắc của CrabShare.',
+    description: 'GradeAI tìm tín hiệu màu trong vùng mai được soi. QC đối chiếu ảnh và cảm quan để chọn mức gạch. Các nghiên cứu về độ thành thục buồng trứng áp dụng cho cua cái.',
     links: [
       ['Huang và cộng sự · Fishes 2026', 'https://www.mdpi.com/2410-3888/11/7/388'],
+      ['MRI · Hình 4, vị trí buồng trứng qua các giai đoạn', 'https://doi.org/10.1186/s40850-026-00274-2'],
+      ['Frontiers · Sự phát triển buồng trứng và tinh hoàn', 'https://doi.org/10.3389/fmars.2021.658091'],
       ['Huang và cộng sự · Animals 2026', 'https://www.mdpi.com/2076-2615/16/22/3674'],
       ['T/SCFA 0014-2024 · Bảng 3 về soi gạch', standard + '#page=4'],
       ['Quy tắc đánh giá gạch trong CrabShare', grading + '#L32-L62'],
