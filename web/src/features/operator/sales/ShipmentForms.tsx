@@ -12,11 +12,11 @@ type NameOf = (specCode: string) => string
 
 /** Xuất hàng: số con của từng dòng bằng số con đã phân bổ, người nuôi cân và ghi kg. */
 export function DispatchForm({ s, allocated, nameOf }: { s: ShipmentResponse; allocated: Record<number, number> | null; nameOf: NameOf }) {
-  const [kg, setKg] = useState<Record<number, number | null>>({})
+  const [kg, setKg] = useState<Record<number, number | null>>(() => Object.fromEntries((s.reviews?.find(r => r.stage === 'Dispatch')?.dispatch?.lines ?? []).map(l => [l.lineId, l.dispatchedKg])))
   const [transport, setTransport] = useState(s.transportCondition ?? '')
   const [confirm, setConfirm] = useState(false)
   const dispatch = useSend<ShipmentResponse, DispatchRequest>('post', `/api/shipments/${enc(s.shipmentNo)}/dispatch`, {
-    success: 'Đã xuất hàng.',
+    success: result => result.status === 'Dispatched' ? 'Đã xuất hàng.' : result.status === 'Cancelled' ? 'Đã huỷ đợt do thiếu từ 25%.' : 'Đã gửi phương án giao thiếu cho nhà hàng.',
     quietError: true,
     onSuccess: () => setConfirm(false),
   })
@@ -62,6 +62,8 @@ export function DispatchForm({ s, allocated, nameOf }: { s: ShipmentResponse; al
           onClose={() => setConfirm(false)}
         >
           <p>Sau khi xuất không sửa được số cân lần một.</p>
+          {s.lines.some(l => l.committedKg != null ? (kg[l.lineId] ?? 0) < l.committedKg : count(l) < (l.committedCrabs ?? 0)) &&
+            <OpNote tone="danger">Lượng cân chưa đủ cam kết. Khi chốt, đợt thiếu từ 25% sẽ bị huỷ và lập lệnh hoàn. Nếu thiếu ít hơn, hệ thống gửi phương án cho nhà hàng và giữ chuyến tại trại.</OpNote>}
         </OpConfirm>
       )}
     </OpPanel>
@@ -71,7 +73,12 @@ export function DispatchForm({ s, allocated, nameOf }: { s: ShipmentResponse; al
 type ReceiptLine = { receivedCrabs: number | null; receivedKg: number | null; acceptedCrabs: number | null; acceptedKg: number | null }
 
 /** Nhận hàng: cân lần hai; khi có chênh lệch thì ghi thêm số con, kg khách chấp nhận, mã cua bị từ chối và lý do. */
-export function ReceiptForm({ s, shipped, nameOf }: { s: ShipmentResponse; shipped: AllocationResponse[]; nameOf: NameOf }) {
+export function ReceiptForm({ s, shipped, nameOf, buyer = false }: { s: ShipmentResponse; shipped: Pick<AllocationResponse,'crabCode'|'crabSpecCode'|'lineSpecCode'>[]; nameOf: NameOf; buyer?: boolean }) {
+  const [withTare, setWithTare] = useState(false)
+  const [tare, setTare] = useState<Record<number, number | null>>({})
+  const [refuseAll, setRefuseAll] = useState(false)
+  const [missing, setMissing] = useState('')
+  const [rejectedText, setRejectedText] = useState('')
   const [lines, setLines] = useState<Record<number, ReceiptLine>>(() => Object.fromEntries(s.lines.map((l) => [l.lineId, {
     receivedCrabs: l.receivedCrabs ?? l.dispatchedCrabs ?? 0,
     receivedKg: l.receivedKg,
@@ -84,8 +91,8 @@ export function ReceiptForm({ s, shipped, nameOf }: { s: ShipmentResponse; shipp
   const [rejected, setRejected] = useState<string[]>([])
   const [reason, setReason] = useState(s.acceptance?.discrepancyReason ?? '')
   const [confirm, setConfirm] = useState(false)
-  const receipt = useSend<ShipmentResponse, ReceiptRequest>('post', `/api/shipments/${enc(s.shipmentNo)}/receipt`, {
-    success: 'Đã lập biên bản. Chờ khách xác nhận.',
+  const receipt = useSend<ShipmentResponse, ReceiptRequest | { receipt: ReceiptRequest; refuseTranche: boolean }>('post', `/api/shipments/${enc(s.shipmentNo)}/${buyer ? 'buyer-receipt' : 'receipt'}`, {
+    success: buyer ? 'Đã gửi biên bản cho trại.' : 'Đã lập biên bản. Chờ khách xác nhận.',
     quietError: true,
     onSuccess: () => setConfirm(false),
   })
@@ -95,15 +102,20 @@ export function ReceiptForm({ s, shipped, nameOf }: { s: ShipmentResponse; shipp
   const value = (l: ShipmentLineResponse) => {
     const v = lines[l.lineId]
     const sent = l.dispatchedCrabs ?? 0
+    const net = Math.round(((v.receivedKg ?? 0) - (withTare ? tare[l.lineId] ?? 0 : 0)) * 1000) / 1000
     return partial
-      ? { lineId: l.lineId, receivedCrabs: v.receivedCrabs ?? 0, receivedKg: v.receivedKg ?? 0, acceptedCrabs: v.acceptedCrabs ?? 0, acceptedKg: v.acceptedKg ?? 0 }
-      : { lineId: l.lineId, receivedCrabs: sent, receivedKg: v.receivedKg ?? 0, acceptedCrabs: sent, acceptedKg: sent > 0 ? v.receivedKg ?? 0 : 0 }
+      ? { lineId: l.lineId, receivedCrabs: v.receivedCrabs ?? 0, receivedKg: net, acceptedCrabs: v.acceptedCrabs ?? 0, acceptedKg: v.acceptedKg ?? 0 }
+      : { lineId: l.lineId, receivedCrabs: sent, receivedKg: net, acceptedCrabs: sent, acceptedKg: sent > 0 ? net : 0 }
   }
-  const values = s.lines.map(value)
+  const values = s.lines.map(l => ({
+    ...value(l), ...(withTare && (l.dispatchedCrabs ?? 0) > 0 ? { grossKg: lines[l.lineId].receivedKg, tareKg: tare[l.lineId] } : {}),
+  }))
   const problems = s.lines.flatMap((l, i) => {
     const v = values[i]
     const name = nameOf(l.specCode)
     const out: string[] = []
+    if (withTare && (l.dispatchedCrabs ?? 0) > 0 && tare[l.lineId] == null) out.push(name + ': nhập khối lượng bì.')
+    if (v.receivedKg < 0 || (v.receivedCrabs > 0) !== (v.receivedKg > 0)) out.push(name + ': kiểm tra khối lượng tịnh.')
     if (v.receivedCrabs > (l.dispatchedCrabs ?? 0)) out.push(`${name}: số con nhận vượt số con xuất (${l.dispatchedCrabs ?? 0}).`)
     if (v.acceptedCrabs > v.receivedCrabs) out.push(`${name}: số con chấp nhận vượt số con nhận.`)
     if (v.acceptedKg > v.receivedKg) out.push(`${name}: kg chấp nhận vượt kg nhận.`)
@@ -111,23 +123,39 @@ export function ReceiptForm({ s, shipped, nameOf }: { s: ShipmentResponse; shipp
     return out
   })
   const discrepancy = s.lines.some((l, i) => values[i].receivedCrabs !== (l.dispatchedCrabs ?? 0) || values[i].acceptedCrabs !== values[i].receivedCrabs)
+  const shortage = { count: 0, countMissing: 0, kg: 0, kgMissing: 0 }
+  for (const [i,l] of s.lines.entries()) {
+    if (l.committedKg != null) {
+      shortage.kg += l.committedKg
+      shortage.kgMissing += Math.max(0, l.committedKg - values[i].acceptedKg)
+    } else if (l.committedCrabs != null) {
+      shortage.count += l.committedCrabs
+      shortage.countMissing += Math.max(0, l.committedCrabs - values[i].acceptedCrabs)
+    }
+  }
+  const canRefuse = (shortage.count > 0 || shortage.kg > 0) &&
+    (shortage.count === 0 || shortage.countMissing * 4 >= shortage.count) &&
+    (shortage.kg === 0 || shortage.kgMissing * 4 >= shortage.kg)
   const ready = problems.length === 0 && (!discrepancy || reason.trim().length > 0)
   const body: ReceiptRequest = {
     lines: values,
-    rejectedCrabCodes: partial && rejected.length ? rejected : null,
+    rejectedCrabCodes: partial ? (buyer ? rejectedText.split(/[,;\s]+/).filter(Boolean) : rejected) : null,
+    ...(partial && missing.trim() ? { missingCrabCodes: missing.split(/[,;\s]+/).filter(Boolean) } : {}),
     discrepancyReason: partial ? reason.trim() || null : null,
   }
   const sumAccepted = values.reduce((n, l) => n + l.acceptedCrabs, 0)
   const sumKg = values.reduce((n, l) => n + l.acceptedKg, 0)
 
   return (
-    <OpPanel accent className="os-noprint" title={s.acceptance ? 'Ghi lại cân lần hai' : 'Nhận hàng'}>
+    <OpPanel accent className="os-noprint" title={buyer ? 'Ghi nhận hàng thực nhận' : s.acceptance ? 'Ghi lại cân lần hai' : 'Nhận hàng'}>
       <form className="op-form" onSubmit={(e) => { e.preventDefault(); if (ready) { receipt.reset(); setConfirm(true) } }}>
+        <Checkbox checked={withTare} onChange={value => { setWithTare(value); setLines(Object.fromEntries(Object.entries(lines).map(([id,l]) => [id, { ...l, receivedKg: null, acceptedKg: null }]))) }}>Cân cả cua và rổ</Checkbox>
+        {withTare && s.lines.filter(l => (l.dispatchedCrabs ?? 0) > 0).map(l => <Field key={l.lineId} label={'Bì rỗng · ' + nameOf(l.specCode)} required><DecimalInput unit="kg" value={tare[l.lineId] ?? null} onChange={v => setTare({ ...tare, [l.lineId]: v })}/></Field>)}
         {!partial && (
           <div className="op-form__row">
             {s.lines.filter((l) => (l.dispatchedCrabs ?? 0) > 0).map((l) => (
               <Field key={l.lineId} label={`${nameOf(l.specCode)} · ${l.dispatchedCrabs} con`} required hint={`Cân lần một ${fmtKg(l.dispatchedKg)}`}>
-                <DecimalInput value={lines[l.lineId].receivedKg} onChange={(n) => set(l.lineId, { receivedKg: n })} unit="kg" placeholder="Cân lần hai" />
+                <DecimalInput value={lines[l.lineId].receivedKg} onChange={(n) => set(l.lineId, { receivedKg: n })} unit="kg" placeholder={withTare ? "Cả cua và rổ" : "Kg tịnh"} />
               </Field>
             ))}
           </div>
@@ -140,12 +168,14 @@ export function ReceiptForm({ s, shipped, nameOf }: { s: ShipmentResponse; shipp
             <div key={l.lineId} className="op-subform">
               <div className="is-wide"><b>{nameOf(l.specCode)}</b><span className="os-sub">Đã xuất {l.dispatchedCrabs ?? 0} con · {fmtKg(l.dispatchedKg)}</span></div>
               <Field label="Số con nhận"><NumberInput value={v.receivedCrabs} onChange={(n) => set(l.lineId, { receivedCrabs: n })} unit="con" max={l.dispatchedCrabs ?? 0} /></Field>
-              <Field label="Cân lần hai"><DecimalInput value={v.receivedKg} onChange={(n) => set(l.lineId, { receivedKg: n })} unit="kg" /></Field>
+              <Field label={withTare ? "Cả cua và rổ" : "Cân lần hai (tịnh)"}><DecimalInput value={v.receivedKg} onChange={(n) => set(l.lineId, { receivedKg: n })} unit="kg" /></Field>
               <Field label="Số con chấp nhận"><NumberInput value={v.acceptedCrabs} onChange={(n) => set(l.lineId, { acceptedCrabs: n })} unit="con" max={l.dispatchedCrabs ?? 0} /></Field>
               <Field label="Kg chấp nhận"><DecimalInput value={v.acceptedKg} onChange={(n) => set(l.lineId, { acceptedKg: n })} unit="kg" /></Field>
             </div>
           )
         })}
+        {partial && buyer && <Field label="Mã cua từ chối" hint="Ghi mã trên tem, cách nhau bằng dấu phẩy. Nếu mất tem, mô tả trong lý do để trại đối soát."><Input value={rejectedText} onChange={e => setRejectedText(e.target.value)} /></Field>}
+        {partial && values.some(v => v.receivedCrabs < (s.lines.find(l => l.lineId === v.lineId)?.dispatchedCrabs ?? 0)) && <Field label="Mã cua giao thiếu" hint="Đối chiếu danh sách mã trên phiếu cân."><Input value={missing} onChange={e => setMissing(e.target.value)} /></Field>}
         {partial && shipped.length > 0 && (
           <div className="op-field">
             <span className="op-label">Mã cua khách từ chối</span>
@@ -163,9 +193,10 @@ export function ReceiptForm({ s, shipped, nameOf }: { s: ShipmentResponse; shipp
             <TextArea value={reason} onChange={(e) => setReason(e.target.value)} maxLength={300} />
           </Field>
         )}
-        {partial && problems.length > 0 && <OpNote tone="danger">{problems.map((p) => <div key={p}>{p}</div>)}</OpNote>}
+        {buyer && partial && canRefuse && <Checkbox checked={refuseAll} onChange={setRefuseAll}>Từ chối cả đợt do thiếu từ 25% lượng cam kết</Checkbox>}
+        {(partial || withTare) && problems.length > 0 && <OpNote tone="danger">{problems.map((p) => <div key={p}>{p}</div>)}</OpNote>}
         <div className="op-formfoot">
-          <OpBtn type="submit" disabled={!ready}><ClipboardCheck size={17} /> Lập biên bản nghiệm thu</OpBtn>
+          <OpBtn type="submit" disabled={!ready}><ClipboardCheck size={17} /> {buyer ? 'Gửi biên bản cho trại' : 'Lập biên bản nghiệm thu'}</OpBtn>
         </div>
       </form>
 
@@ -176,7 +207,7 @@ export function ReceiptForm({ s, shipped, nameOf }: { s: ShipmentResponse; shipp
           confirmLabel="Lập biên bản"
           pending={receipt.isPending}
           error={receipt.error}
-          onConfirm={() => receipt.mutate(body)}
+          onConfirm={() => receipt.mutate(buyer ? { receipt: body, refuseTranche: partial && canRefuse && refuseAll } : body)}
           onClose={() => setConfirm(false)}
         />
       )}

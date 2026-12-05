@@ -10,6 +10,9 @@ import {
   type Fact,
 } from '../../shared/ui/console'
 import { fmtKg, shipmentStage } from './customerData'
+import { ReceiptForm } from '../operator/sales/ShipmentForms'
+import { ShipmentReviewPanel } from './ShipmentReviewPanel'
+import { WeightReport } from './WeightReport'
 import { PayBox } from './PayBox'
 
 const pair = (crabs: number | null, kg: number | null) => (crabs === null ? '—' : `${crabs} con · ${fmtKg(kg)}`)
@@ -24,9 +27,13 @@ export function ShipmentCard({ s, credit, batchCode, specName }: { s: ShipmentRe
   const confirm = useSend<ShipmentResponse, void>('post', `${base}/confirm`, { success: 'Đã xác nhận nghiệm thu.', quietError: true, onSuccess: () => setDialog(null) })
   const refuse = useSend<ShipmentResponse, RefuseDeliveryRequest>('post', `${base}/refuse`, { success: 'Đã ghi nhận từ chối nhận hàng.', quietError: true, onSuccess: () => setDialog(null) })
 
+  const review = s.reviews?.find(r => r.stage === 'Receipt')
+  const dispatch = s.reviews?.find(r => r.stage === 'Dispatch')
+  const [record, setRecord] = useState(false)
   const stage = shipmentStage(s)
   const a = s.acceptance
-  const goods = s.lines.reduce((sum, l) => sum + (l.goodsValue ?? 0), 0)
+  const rawGoods = s.lines.reduce((sum, l) => sum + (l.goodsValue ?? 0), 0)
+  const goods = Math.max(0, rawGoods - (dispatch?.status === "Agreed" ? dispatch.supportAmount : 0))
   const deliveryFee = a?.deliveryFee ?? 0
   const applied = Math.min(credit, goods + deliveryFee)
   const sent = pair(s.lines.reduce((sum, l) => sum + (l.dispatchedCrabs ?? 0), 0), s.lines.reduce((sum, l) => sum + (l.dispatchedKg ?? 0), 0))
@@ -71,13 +78,19 @@ export function ShipmentCard({ s, credit, batchCode, specName }: { s: ShipmentRe
           </>
         )}
 
-        {(stage === 'accept' || stage === 'transit') && (
+        {s.reviews?.map(r => <ShipmentReviewPanel key={r.stage} s={s} review={r} buyer />)}
+        {s.status === 'Dispatched' && (!review || review.status === 'Disputed') && <div>
+          <OpBtn variant="ghost" onClick={() => setRecord(!record)}>{record ? 'Thu gọn' : 'Ghi số cân và tình trạng cua'}</OpBtn>
+          {record && <ReceiptForm key={review?.submittedAt ?? 'new'} s={s} buyer nameOf={specName} shipped={[]} />}
+        </div>}
+        {(stage === 'accept' || stage === 'transit') && (!review || review.status === 'Agreed') && (
           <div className="op-formfoot">
-            <OpBtn variant="ghost" sm={stage === 'transit'} onClick={() => open('refuse')}>Từ chối nhận</OpBtn>
+            {!review && <OpBtn variant="ghost" sm={stage === 'transit'} onClick={() => open('refuse')}>Từ chối nhận vì đổi kế hoạch</OpBtn>}
             {stage === 'accept' && <OpBtn onClick={() => open('confirm')}><PackageCheck size={17} /> Xác nhận nghiệm thu</OpBtn>}
           </div>
         )}
 
+        {weighed && <WeightReport shipmentNo={s.shipmentNo} canReweigh={s.status === "Dispatched"} />}
         {weighed && (
           <OpMore label="Số liệu cân">
             <OpTable

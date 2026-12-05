@@ -69,7 +69,7 @@ public sealed partial class PreorderService
                     (q.Status == "Requested" || (q.Status == "Offered" && q.ExpiresAt > now)))
                 .OrderByDescending(q => q.SalesRecordId).ToListAsync(ct);
             var same = prior.FirstOrDefault(q => q.DeliveryAddress == site.FullAddress &&
-                q.Latitude == site.Latitude && q.Longitude == site.Longitude && q.DistanceKm == area.DistanceKm &&
+                q.Latitude == site.Latitude && q.Longitude == site.Longitude && q.OriginLatitude == area.DispatchLatitude && q.OriginLongitude == area.DispatchLongitude &&
                 QuoteMatchesDraft(q, request.Lines, tranches));
             if (same != null) return QuoteResponse(same, now);
 
@@ -78,7 +78,7 @@ public sealed partial class PreorderService
                 BatchId = batch.BatchId, Batch = batch, CustomerId = me.UserId, DeliverySiteId = site.PartyRecordId,
                 DeliveryAddress = site.FullAddress, DistanceKm = area.DistanceKm!.Value,
                 Latitude = site.Latitude!.Value, Longitude = site.Longitude!.Value,
-                OrderJson = draft, Status = "Requested", CreatedAt = now,
+                OriginLatitude = area.DispatchLatitude, OriginLongitude = area.DispatchLongitude, OrderJson = draft, Status = "Requested", CreatedAt = now,
             };
             db.PreorderDeliveryQuotes.Add(quote);
             await db.SaveChangesAsync(ct);
@@ -95,7 +95,23 @@ public sealed partial class PreorderService
             .Where(q => q.CustomerId == me.UserId && q.Batch.BatchCode == batchCode && q.Status != "Used")
             .OrderByDescending(q => q.SalesRecordId).Take(30).ToListAsync(ct);
         var now = clock.GetUtcNow();
-        return quotes.Select(q => QuoteResponse(q, now)).ToList();
+        var result = new List<DeliveryQuoteResponse>();
+        foreach (var q in quotes)
+        {
+            var response = QuoteResponse(q, now);
+            if (response.Status is "Requested" or "Offered")
+            {
+                var area = await DeliveryAreaAsync(q.Batch, q.Latitude, q.Longitude, ct);
+                if (q.OriginLatitude != area.DispatchLatitude || q.OriginLongitude != area.DispatchLongitude)
+                {
+                    var fees = RevisedQuoteFees(q, area);
+                    response = response with { NeedsNewOffer = fees is null, PreviousTotalFee = response.TotalDeliveryFee,
+                        Fees = fees, TotalDeliveryFee = fees?.Sum(f => f.DeliveryFee) };
+                }
+            }
+            result.Add(response);
+        }
+        return result;
     }
 
     public async Task<IReadOnlyList<DeliveryQuoteResponse>> OperatorDeliveryQuotesAsync(CancellationToken ct)
@@ -135,8 +151,11 @@ public sealed partial class PreorderService
                     throw OverDeliveryLimit();
                 if (!area.OutsideRadius)
                     throw new BusinessRuleException("preorder.quote_not_needed", "Điểm nhận hiện thuộc vùng giao tiêu chuẩn.");
+                quote.OriginLatitude = area.DispatchLatitude;
+                quote.OriginLongitude = area.DispatchLongitude;
+                quote.DistanceKm = area.DistanceKm!.Value;
                 var tranches = ReadQuoteOrder(quote).Tranches!;
-                if (tranches.Any(t => t.DueDate < DeliveryToday(now)))
+                if (tranches.Any(t => t.DueDate < DefaultDueDate(quote.Batch, now)))
                     throw new BusinessRuleException("preorder.tranche_date", "Ngày giao đã qua. Khách cần chọn lịch mới để xin báo phí.");
                 var seqs = tranches.Select(t => t.Seq).Order().ToList();
                 if (request.Fees is null || !request.Fees.Select(f => f.Seq).Order().SequenceEqual(seqs))
@@ -162,6 +181,21 @@ public sealed partial class PreorderService
     private static IReadOnlyList<DeliveryQuoteFee> ReadQuoteFees(PreorderDeliveryQuote quote)
         => quote.FeesJson is null ? [] : JsonSerializer.Deserialize<List<DeliveryQuoteFee>>(quote.FeesJson) ?? [];
 
+    private IReadOnlyList<DeliveryQuoteFee>? RevisedQuoteFees(PreorderDeliveryQuote quote, DeliveryAreaResponse area)
+    {
+        if (area.ExceedsDeliveryLimit || quote.Status != "Offered" || quote.OriginLatitude == null || quote.OriginLongitude == null) return null;
+        var fees = ReadQuoteFees(quote);
+        if (quote.OriginLatitude == area.DispatchLatitude && quote.OriginLongitude == area.DispatchLongitude) return fees;
+        var previousKm = BatchExploreService.DistanceKm(quote.Latitude, quote.Longitude, quote.OriginLatitude.Value, quote.OriginLongitude.Value);
+        var bands = tariffOptions.Value.Bands();
+        var previousBand = bands.Last(b => previousKm >= b.FromKm);
+        var nextBand = bands.Last(b => area.ExactDistanceKm >= b.FromKm);
+        if (nextBand.FromKm > previousBand.FromKm) return null;
+        if (nextBand.FromKm == previousBand.FromKm) return fees;
+        if (nextBand.FromKm > 0 && nextBand.FeePerTranche is <= 0 or > 100_000_000) return null;
+        return fees.Select(f => new DeliveryQuoteFee { Seq = f.Seq, DeliveryFee = Math.Min(f.DeliveryFee, nextBand.FeePerTranche) }).ToList();
+    }
+
     private static bool QuoteMatchesDraft(PreorderDeliveryQuote quote, IReadOnlyList<PreorderLineRequest> lines, IReadOnlyList<TrancheRequest> tranches)
     {
         var draft = ReadQuoteOrder(quote);
@@ -182,7 +216,7 @@ public sealed partial class PreorderService
         if (qTranches.Count != rTranches.Count) return false;
         for (var i = 0; i < qTranches.Count; i++)
         {
-            if (qTranches[i].Seq != rTranches[i].Seq || qTranches[i].DueDate != rTranches[i].DueDate) return false;
+            if (qTranches[i].Seq != rTranches[i].Seq || qTranches[i].DueDate != rTranches[i].DueDate || qTranches[i].ReceiveTime.GetValueOrDefault(new TimeOnly(10,0)) != rTranches[i].ReceiveTime.GetValueOrDefault(new TimeOnly(10,0))) return false;
             var qt = qTranches[i].Lines.OrderBy(l => l.SpecCode.Trim().ToUpperInvariant()).ToList();
             var rt = rTranches[i].Lines.OrderBy(l => l.SpecCode.Trim().ToUpperInvariant()).ToList();
             if (qt.Count != rt.Count) return false;
@@ -204,7 +238,7 @@ public sealed partial class PreorderService
         var status = quote.Status is "Requested" or "Offered" &&
             (quote.DistanceKm > DeliveryRange.MaxKm || !AcceptsPreorders(quote.Batch, now) || (quote.ExpiresAt is { } exp && exp <= now)) ? "Expired" : quote.Status;
         return new(quote.SalesRecordId, quote.Batch.BatchCode, quote.DeliveryAddress, quote.DistanceKm, status, quote.ExpiresAt, quote.Terms,
-            fees, fees?.Sum(f => f.DeliveryFee), quote.OrderId, draft.Lines, draft.Tranches!, quote.DeliverySiteId, quote.Latitude, quote.Longitude);
+            fees, fees?.Sum(f => f.DeliveryFee), quote.OrderId, draft.Lines, draft.Tranches!, quote.DeliverySiteId, quote.Latitude, quote.Longitude, quote.OriginLatitude, quote.OriginLongitude);
     }
 
     private async Task<PartySite> DeliverySiteAsync(long siteId, long partyId, CancellationToken ct)
@@ -221,6 +255,8 @@ public sealed partial class PreorderService
             throw new BusinessRuleException("preorder.missing_coordinates", "Hãy xác nhận ghim điểm nhận trên bản đồ trước khi đặt trước (BR-084).");
         if (area.ExceedsDeliveryLimit)
             throw OverDeliveryLimit();
+        if (area.TariffUnavailable)
+            throw new BusinessRuleException("preorder.tariff_unavailable", "Tuyến giao xa chưa có mức phí hợp lệ. Vui lòng xem lại trước khi đặt cọc.");
     }
 
     private Task<DeliveryAreaResponse> DeliveryAreaAsync(Batch batch, PartySite site, CancellationToken ct)
@@ -238,8 +274,8 @@ public sealed partial class PreorderService
         var exceedsLimit = distance > DeliveryRange.MaxKm;
         var tariff = tariffOptions.Value;
         var fee = tariff.FeeFor(distance);
-        return new(displayKm, DeliveryRange.MaxKm, distance.HasValue, DeliveryRange.RequiresQuote(distance) && fee is null, exceedsLimit,
+        return new(displayKm, DeliveryRange.MaxKm, distance.HasValue, DeliveryRange.RequiresQuote(distance) && !tariff.Enabled, exceedsLimit,
             dispatch.Name, dispatch.FullAddress, dispatch.Latitude.Value, dispatch.Longitude.Value,
-            fee, tariff.Enabled ? tariff.Bands() : []);
+            fee, tariff.Enabled ? tariff.Bands() : [], distance, tariff.Enabled && DeliveryRange.RequiresQuote(distance) && fee is not > 0);
     }
 }

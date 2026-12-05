@@ -8,6 +8,21 @@ import { trace } from './support/public'
 
 const SHIP = shipmentToAccept.shipmentNo
 
+test('khách xem mã cua, hạng và tổng cân theo chuyến trên phiếu đối chiếu', async ({ page, api }) => {
+  mockCustomer(api)
+  api.get(`/api/shipments/${SHIP}/weight-report`, {
+    crabs: [{ crabCode: 'CUA-350', size: 'M', grade: 'G1', weightG: 350, measuredAt: shipmentToAccept.dispatchedAt, source: 'Trạm cân' }],
+    reweighs: [], lines: shipmentToAccept.lines, dispatchedAt: shipmentToAccept.dispatchedAt, receiptAt: null,
+  })
+  await signIn(page, 'Customer')
+  await page.goto(`/khach/don/${orderDelivering.orderNo}`, { waitUntil: 'domcontentloaded' })
+  await page.getByRole('button', { name: 'Xem phiếu đối chiếu cân' }).click()
+  await page.getByText('Cân lúc phân hạng · 1 con · 0,35 kg đã ghi').click()
+  await expect(page.getByText('CUA-350', { exact: true })).toBeVisible()
+  await expect(page.getByText('M · G1', { exact: true })).toBeVisible()
+  await expect(page.getByRole('button', { name: 'Tải Excel' })).toBeEnabled()
+})
+
 test('hết cua để giao: khách thấy tiền chờ hoàn rồi tiền đã hoàn', async ({ page, api }) => {
   mockCustomer(api)
   const order = { ...orderDelivering, status: 'Refunded' }

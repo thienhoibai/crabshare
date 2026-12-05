@@ -9,13 +9,15 @@ import {
   Money, OpAside, OpBack, OpBtn, OpDl, OpFlow, OpHeading, OpNote, OpPanel, OpTable, QueryView, StatusBadge, formatDateTime, useGet,
   type FlowStep,
 } from '../../../shared/ui/console'
+import { WeightReport } from '../../customer/WeightReport'
+import { ShipmentReviewPanel } from '../../customer/ShipmentReviewPanel'
 import { DispatchForm, ReceiptForm } from './ShipmentForms'
 import { batchHref, dueText, enc, fmtKg, fmtNum } from './common'
 import './sales.css'
 
 export default function ShipmentPage() {
   const { shipmentNo = '' } = useParams()
-  const shipment = useGet<ShipmentResponse>(`/api/shipments/${enc(shipmentNo)}`)
+  const shipment = useGet<ShipmentResponse>(`/api/shipments/${enc(shipmentNo)}`, undefined, { refetchInterval: q => q.state.data?.status === "Dispatched" || q.state.data?.status === "Scheduled" ? 5000 : false })
   return <QueryView query={shipment}>{(s) => <ShipmentView s={s} />}</QueryView>
 }
 
@@ -75,10 +77,12 @@ function ShipmentView({ s }: { s: ShipmentResponse }) {
 
       <div className="op-split os-sheet">
         <div>
-          {refused && <OpNote tone="danger">Khách từ chối nhận. Đơn mất cọc, cua quay về tồn để bán lại.</OpNote>}
-          {s.status === 'Scheduled' && <DispatchForm s={s} allocated={allocated} nameOf={nameOf} />}
-          {s.status === 'Dispatched' && (!acc || acc.status === 'Pending') && <ReceiptForm key={acc?.operatorRecordedAt ?? 'new'} s={s} shipped={shipped} nameOf={nameOf} />}
+          {s.reviews?.map(r => <ShipmentReviewPanel key={r.stage} s={s} review={r} buyer={false} />)}
+          {refused && !s.reviews?.some(r => r.status === 'Cancelled') && <OpNote tone="danger">Khách từ chối nhận. Đơn mất cọc, cua quay về tồn để bán lại.</OpNote>}
+          {s.status === 'Scheduled' && !s.reviews?.some(r => r.stage === 'Dispatch' && r.status !== 'Agreed') && <DispatchForm s={s} allocated={allocated} nameOf={nameOf} />}
+          {s.status === 'Dispatched' && !s.reviews?.some(r => r.stage === 'Receipt') && (!acc || acc.status === 'Pending') && <ReceiptForm key={acc?.operatorRecordedAt ?? 'new'} s={s} shipped={shipped} nameOf={nameOf} />}
 
+          {s.dispatchedAt && <WeightReport shipmentNo={s.shipmentNo} canReweigh={s.status === "Dispatched"} />}
           <OpPanel title="Hàng trong chuyến" action={acc ? <StatusBadge kind="acceptance" value={acc.status} /> : undefined}>
             <OpTable
               rows={s.lines}

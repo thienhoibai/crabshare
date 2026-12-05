@@ -4,7 +4,7 @@
    GET /api/preorders/{orderNo}, GET /api/preorders/{orderNo}/deliveries, PUT …/tranches, POST …/cancel (BR-096, BR-097, BR-234).
    Thẻ chuyến giao và bảng hoá đơn ở OrderShipments.tsx; khiếu nại và đánh giá ở OrderClaims.tsx. */
 import { useEffect, useState } from 'react'
-import { useLocation, useParams } from 'react-router'
+import { Link, useLocation, useParams } from 'react-router'
 import { QRCodeSVG } from 'qrcode.react'
 import { ArrowLeft } from 'lucide-react'
 import type { CancelPreorderRequest, ExploreBatchResponse, PreorderResponse, SplitTranchesRequest } from '../../shared/api/api.gen'
@@ -44,11 +44,34 @@ function progress(o: PreorderResponse): FlowStep[] {
 
 const HASH_TAB: Record<string, Tab> = { '#dot-giao': 'order', '#hoa-don': 'invoice', '#khieu-nai': 'after', '#danh-gia': 'after' }
 
+function ReplacementOptions({ tranche: t, orderNo }: { tranche: PreorderResponse['tranches'][number]; orderNo: string }) {
+  const [open,setOpen] = useState(false)
+  const options = useGet<{ batchCode: string; title: string; distanceKm: number; siteId: number }[]>(open ? `/api/preorders/${encodeURIComponent(orderNo)}/tranches/${t.trancheId}/replacements` : null)
+  return <div><OpBtn sm variant="ghost" onClick={() => setOpen(!open)}>Tìm lô giao kịp</OpBtn>
+    {open && (options.isPending ? <p>Đang tìm lô…</p> : options.isError ? <OpError error={options.error} onRetry={() => void options.refetch()} /> : options.data?.length ?
+      options.data.map(b => <div key={b.batchCode}><Link to={`/khach/dat-truoc/${encodeURIComponent(b.batchCode)}`} state={{ replacement: { siteId: b.siteId, tranche: t } }}>{b.title} · {b.distanceKm} km</Link></div>) :
+      <p>Chưa có lô còn đủ đúng quy cách và kịp lịch giao.</p>)}
+  </div>
+}
+
+function ScheduleDecision({ tranche: t, orderNo }: { tranche: PreorderResponse['tranches'][number]; orderNo: string }) {
+  const reply = useSend<void, { accept: boolean; version: string }>('post', `/api/delivery-tranches/${t.trancheId}/schedule/reply`, { success: 'Đã ghi nhận lựa chọn lịch giao.' })
+  if (!t.proposedAt || !t.scheduleVersion) return t.scheduleRefund != null ? <div>
+    Cọc đã lập lệnh hoàn · {formatVnd(t.scheduleRefund)} <ReplacementOptions tranche={t} orderNo={orderNo} />
+  </div> : null
+  const late = Date.parse(t.proposedAt) > Date.parse(t.promisedAt!)
+  return <div><p>Trại đề nghị {formatDateTime(t.proposedAt)} · {t.scheduleReason}</p>
+    <OpBtn sm disabled={reply.isPending} onClick={() => reply.mutate({ accept: true, version: t.scheduleVersion! })}>Đồng ý lịch mới</OpBtn>
+    <OpBtn sm variant="ghost" disabled={reply.isPending} onClick={() => reply.mutate({ accept: false, version: t.scheduleVersion! })}>{late ? 'Huỷ đợt và hoàn cọc' : 'Giữ lịch đã hẹn'}</OpBtn>
+    {late && <ReplacementOptions tranche={t} orderNo={orderNo} />}
+  </div>
+}
+
 export default function OrderDetailPage() {
   const { orderNo = '' } = useParams()
   const { hash } = useLocation()
   const path = `/api/preorders/${encodeURIComponent(orderNo)}`
-  const order = useGet<PreorderResponse>(path)
+  const order = useGet<PreorderResponse>(path, undefined, { refetchInterval: q => q.state.data?.status === "Confirmed" ? 10000 : false })
   const deliveries = useOrderDeliveries(orderNo)
   const batch = useGet<ExploreBatchResponse>(order.data ? `/api/batches/${encodeURIComponent(order.data.batchCode)}` : null, undefined, { retry: false })
 
@@ -82,7 +105,7 @@ export default function OrderDetailPage() {
   const refundPending = d?.refundPending ?? 0
   const refundPaid = d?.refundPaid ?? 0
   const specName = (code: string) => o.lines.find((l) => l.specCode === code)?.specName ?? code
-  const minDate = earliestDeliveryDate(batch.data?.expectedReceiptDate)
+  const minDate = earliestDeliveryDate(order.data?.earliestDeliveryDate ?? batch.data?.expectedReceiptDate)
   const splitLines: SplitLine[] = o.lines.map((l) => ({ specCode: l.specCode, specName: l.specName, mode: l.mode, qty: (l.mode === 'ByKg' ? l.qtyKg : l.qtyCrabs) ?? 0 }))
   const canSplit = !d?.batchHasNoStock && CANCELLABLE.includes(o.status) && !o.outsideRadius && o.tranches.every((t) => t.status === 'Planned')
   const consequence = cancelConsequence(o)
@@ -110,7 +133,7 @@ export default function OrderDetailPage() {
 
   const openSplit = () => {
     saveSplit.reset()
-    setSplit(o.tranches.map((t) => ({ dueDate: t.dueDate, qty: Object.fromEntries(t.lines.map((l) => [l.specCode, l.qtyKg ?? l.qtyCrabs])) })))
+    setSplit(o.tranches.map((t) => ({ dueDate: t.dueDate, receiveTime: t.promisedAt ? new Date(Date.parse(t.promisedAt) + 7 * 3600000).toISOString().slice(11,16) : undefined, qty: Object.fromEntries(t.lines.map((l) => [l.specCode, l.qtyKg ?? l.qtyCrabs])) })))
   }
 
   return (
@@ -175,7 +198,7 @@ export default function OrderDetailPage() {
                     rowKey={(t) => t.trancheId}
                     empty="Đơn chưa có đợt giao"
                     columns={[
-                      { key: 'seq', header: 'Đợt', cell: (t) => <><b>Đợt {t.seq}</b><br /><small className="rd-muted">{formatDate(t.dueDate)}</small></> },
+                      { key: 'seq', header: 'Đợt', cell: (t) => <><b>Đợt {t.seq}</b><br /><small className="rd-muted">{t.promisedAt ? formatDateTime(t.promisedAt) : formatDate(t.dueDate)}</small><ScheduleDecision tranche={t} orderNo={o.orderNo} /></> },
                       {
                         key: 'lines', header: 'Số lượng',
                         cell: (t) => t.lines.map((l) => <div key={l.specCode}>{specName(l.specCode)}: <b>{l.qtyKg !== null ? fmtKg(l.qtyKg) : `${l.qtyCrabs ?? 0} con`}</b></div>),
@@ -204,6 +227,13 @@ export default function OrderDetailPage() {
           <OpFlow steps={progress(o)} />
           <OpKv items={[
             { label: 'Giao tới', value: o.deliveryAddress },
+            { label: 'Người nhận', value: [o.recipientName, o.recipientPhone, o.backupRecipientPhone].filter(Boolean).join(' · ') || 'Chưa ghi nhận' },
+            { label: 'Căn cứ phí khi đặt', value: o.deliveryBasis ? <details>
+              <summary>{o.deliveryBasis.distanceKm.toLocaleString('vi-VN', { maximumFractionDigits: 1 })} km · Xem cách tính</summary>
+              <p>{o.deliveryBasis.originName} · {o.deliveryBasis.originAddress} → {o.deliveryBasis.destinationAddress}</p>
+              {o.deliveryBasis.band && <p>Bậc phí từ {o.deliveryBasis.band.fromKm} km</p>}
+              {Object.entries(o.deliveryBasis.fees).map(([seq, fee]) => <p key={seq}>Đợt {seq} · {formatVnd(fee)}</p>)}
+            </details> : 'Đơn cũ chưa lưu căn cứ phí' },
             { label: 'Khoảng cách', value: o.deliveryDistanceKm !== null ? fmtKm(o.deliveryDistanceKm) : null },
             { label: 'Đặt lúc', value: formatDateTime(o.placedAt) },
             { label: 'Tổng phụ phí giao xa', value: <Money value={o.deliveryFeeTotal ?? (o.outsideRadius ? null : 0)} /> },

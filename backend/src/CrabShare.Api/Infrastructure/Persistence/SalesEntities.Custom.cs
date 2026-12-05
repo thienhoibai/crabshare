@@ -8,6 +8,8 @@ namespace CrabShare.Api.Infrastructure.Persistence.Entities;
 
 public partial class SalesOrder
 {
+    [Column("delivery_basis")] public string? DeliveryBasisJson { get; set; }
+    [Column("backup_recipient_phone"), MaxLength(20)] public string? BackupRecipientPhone { get; set; }
     [Column("customer_party_id")] public long? CustomerPartyId { get; set; }
     [Column("delivery_site_id")] public long? DeliverySiteId { get; set; }
     [Column("delivery_distance_km"), Precision(7, 1)] public decimal? DeliveryDistanceKm { get; set; }
@@ -46,6 +48,12 @@ public sealed class SalesOrderLine : SalesRecord
 
 public sealed class DeliveryTranche : DeliveryRecord
 {
+    [Column("promised_at")] public DateTimeOffset? PromisedAt { get; set; }
+    [Column("proposed_at")] public DateTimeOffset? ProposedAt { get; set; }
+    [Column("schedule_reason"), MaxLength(300)] public string? ScheduleReason { get; set; }
+    [Column("schedule_check_at")] public DateTimeOffset? ScheduleCheckAt { get; set; }
+    [Column("schedule_version")] public Guid? ScheduleVersion { get; set; }
+    [Column("schedule_refund"), Precision(18,0)] public decimal? ScheduleRefund { get; set; }
     [Column("order_id")] public long OrderId { get; set; }
     [Column("seq")] public byte Seq { get; set; }
     [Column("due_date")] public DateOnly DueDate { get; set; }
@@ -60,6 +68,8 @@ public sealed class DeliveryTranche : DeliveryRecord
 public sealed class PreorderDeliveryQuote : SalesRecord
 {
     [Column("batch_id")] public long BatchId { get; set; }
+    [Column("quote_origin_lat"), Precision(10,7)] public decimal? OriginLatitude { get; set; }
+    [Column("quote_origin_lng"), Precision(10,7)] public decimal? OriginLongitude { get; set; }
     [Column("quote_customer_id")] public long CustomerId { get; set; }
     [Column("delivery_site_id")] public long DeliverySiteId { get; set; }
     [Column("delivery_address"), MaxLength(500)] public string DeliveryAddress { get; set; } = "";

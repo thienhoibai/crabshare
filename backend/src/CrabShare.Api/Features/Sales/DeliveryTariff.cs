@@ -22,6 +22,8 @@ public sealed class DeliveryTariff
     public long? FeeFor(decimal? distanceKm)
     {
         if (!Enabled || distanceKm is null or < 0 or > DeliveryRange.MaxKm) return null;
-        return Bands().Last(b => distanceKm.Value >= b.FromKm).FeePerTranche;
+        if (distanceKm < DeliveryRange.QuoteFromKm) return 0;
+        var fee = Bands().Last(b => distanceKm.Value >= b.FromKm).FeePerTranche;
+        return fee is > 0 and <= 100_000_000 ? fee : null;
     }
 }

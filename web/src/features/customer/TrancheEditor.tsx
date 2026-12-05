@@ -16,6 +16,7 @@ export interface SplitLine {
 }
 
 export interface TrancheDraft {
+  receiveTime?: string
   dueDate: string
   /** Số lượng của từng quy cách trong đợt này; null là không giao quy cách đó ở đợt này. */
   qty: Record<string, number | null>
@@ -61,6 +62,7 @@ export function toTrancheRequests(lines: SplitLine[], tranches: TrancheDraft[]):
     .map((t, i) => ({
       seq: i + 1,
       dueDate: t.dueDate,
+      ...(t.receiveTime ? { receiveTime: t.receiveTime + ':00' } : {}),
       lines: lines
         .filter((l) => (t.qty[l.specCode] ?? 0) > 0)
         .map((l) => {
@@ -89,6 +91,9 @@ export function TrancheEditor({ lines, value, onChange, minDate }: {
           </div>
           <Field label="Ngày đến hạn giao" required>
             <Input type="date" sm value={t.dueDate} min={minDate} onChange={(e) => patch(i, { dueDate: e.target.value })} />
+          </Field>
+          <Field label="Giờ nhận (giờ Việt Nam)">
+            <Input type="time" sm value={t.receiveTime ?? '10:00'} onChange={e => patch(i, { receiveTime: e.target.value || '10:00' })} />
           </Field>
           {lines.map((l) => (
             <Field key={l.specCode} label={l.specName}>

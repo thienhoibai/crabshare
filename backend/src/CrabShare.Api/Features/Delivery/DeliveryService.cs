@@ -1,4 +1,5 @@
 using System.Data;
+using System.Text.Json;
 using CrabShare.Api.Common.Auditing;
 using CrabShare.Api.Common.Auth;
 using CrabShare.Api.Common.Errors;
@@ -18,7 +19,7 @@ namespace CrabShare.Api.Features.Delivery;
 /// khách xác nhận biên bản nghiệm thu; tiền hàng theo kg nghiệm thu × giá mỗi kg của quy cách; cọc trừ dần trên cả đơn; phần còn lại trả qua VietQR.
 /// Nền tảng ghi nhận và xác nhận kết quả, không quản lý xe và tuyến.
 /// </summary>
-public sealed class DeliveryService(AppDbContext db, ICurrentUser me, TimeProvider clock, IAuditLog audit, BatchAccess access,
+public sealed partial class DeliveryService(AppDbContext db, ICurrentUser me, TimeProvider clock, IAuditLog audit, BatchAccess access,
     AllocationService allocations, SalesLedger ledger, PaymentRequestService payments, PlatformParameters parameters,
     IWorkflowEmailNotifier? emailNotifier = null)
 {
@@ -53,7 +54,7 @@ public sealed class DeliveryService(AppDbContext db, ICurrentUser me, TimeProvid
                     var c = counts.FirstOrDefault(x => x.TrancheId == t.DeliveryRecordId && x.LineId == l.LineId);
                     return new TrancheLineStatus(l.LineId, lines[l.LineId].Spec.SpecCode, l.ConvertedCrabs, c?.Count ?? 0, c?.Subs ?? 0, lines[l.LineId].PricePerKg);
                 }).ToList(), ship?.ShipmentNo, ship?.Status, o.PlacedAt, o.DeliveryDistanceKm, DeliveryRange.MaxKm,
-                o.OutsideRadius, o.DeliveryTerms, (long?)t.DeliveryFee, (long?)o.DeliveryFeeTotal, (long)(o.EstimatedValue ?? o.TotalAmount), (long?)o.DepositAmount);
+                o.OutsideRadius, o.DeliveryTerms, (long?)t.DeliveryFee, (long?)o.DeliveryFeeTotal, (long)(o.EstimatedValue ?? o.TotalAmount), (long?)o.DepositAmount, t.PromisedAt, t.ProposedAt, t.ScheduleReason, t.ScheduleVersion, o.BackupRecipientPhone, o.DeliveryBasisJson == null ? null : System.Text.Json.JsonSerializer.Deserialize<DeliveryBasis>(o.DeliveryBasisJson));
         }).ToList();
     }
 
@@ -69,6 +70,8 @@ public sealed class DeliveryService(AppDbContext db, ICurrentUser me, TimeProvid
             await audit.LockAsync(ct);
             var (tranche, order, batch) = await LoadTrancheAsync(trancheId, ct);
             await access.RequireOperatorAsync(batch, ct);
+            if (tranche.ProposedAt != null)
+                throw new ConflictException("delivery.schedule_pending", "Chờ nhà hàng trả lời đề nghị đổi lịch.");
             if (!OrderStatus.Allocatable.Contains(order.Status))
                 throw new BusinessRuleException("delivery.order_not_open", "Đơn chưa xác nhận hoặc đã kết thúc.");
             if (tranche.Status is not ("Planned" or "Allocated"))
@@ -135,9 +138,13 @@ public sealed class DeliveryService(AppDbContext db, ICurrentUser me, TimeProvid
             await audit.LockAsync(ct);
             var (shipment, order, batch) = await LoadShipmentAsync(shipmentNo, ct);
             await access.RequireOperatorAsync(batch, ct);
+            if (await db.DeliveryTranches.AnyAsync(t => t.DeliveryRecordId == shipment.TrancheId && t.ProposedAt != null, ct))
+                throw new ConflictException("delivery.schedule_pending", "Chờ nhà hàng xác nhận lịch giao.");
             if (shipment.Status != "Scheduled")
                 throw new BusinessRuleException("delivery.not_scheduled", "Chuyến giao đã xuất hoặc đã huỷ.");
             var allocated = await db.InventoryAllocations.Where(a => a.TrancheId == shipment.TrancheId && a.ReleasedAt == null && a.Status == "Active").ToListAsync(ct);
+            if (!shipment.Lines.Select(l => l.LineId).Order().SequenceEqual(req.Lines.Select(l => l.LineId).Order()))
+                throw new BusinessRuleException("delivery.dispatch_lines", "Mỗi quy cách cần đúng một dòng cân.");
             foreach (var line in shipment.Lines)
             {
                 var input = req.Lines.SingleOrDefault(l => l.LineId == line.LineId)
@@ -147,8 +154,37 @@ public sealed class DeliveryService(AppDbContext db, ICurrentUser me, TimeProvid
                     throw new BusinessRuleException("delivery.dispatch_count", $"Số con xuất của dòng phải bằng số con đã phân bổ ({count}).");
                 if ((input.DispatchedCrabs > 0) != (input.DispatchedKg > 0))
                     throw new BusinessRuleException("delivery.dispatch_kg", "Dòng có cua phải có kg xuất và ngược lại.");
+                if (input.DispatchedKg != decimal.Round(input.DispatchedKg, 3))
+                    throw new BusinessRuleException("delivery.weight_precision", "Nhập kg xuất đến 3 chữ số thập phân.");
+            }
+            var review = await db.ShipmentAgreements.FindAsync([shipment.DeliveryRecordId, "Dispatch"], ct);
+            if (review != null)
+            {
+                var proposed = JsonSerializer.Deserialize<DispatchRequest>(review.RequestJson)!.Lines;
+                if (review.Status != "Agreed" || proposed.Any(l => !req.Lines.Any(x => x.LineId == l.LineId &&
+                    x.DispatchedCrabs == l.DispatchedCrabs && x.DispatchedKg == l.DispatchedKg)))
+                    throw new ConflictException("delivery.dispatch_not_agreed", "Lượng xuất phải khớp phương án nhà hàng đã đồng ý.");
+            }
+            else
+            {
+                var scarcity = Compare(await PortionsAsync(shipment.TrancheId, ct),
+                    req.Lines.ToDictionary(l => l.LineId, l => (l.DispatchedCrabs, l.DispatchedKg)));
+                if (scarcity.MissingValue > 0)
+                {
+                    review = db.ShipmentAgreements.Add(new ShipmentAgreement { ShipmentId = shipment.DeliveryRecordId, Stage = "Dispatch",
+                        SubmittedAt = clock.GetUtcNow(), SubmittedBy = me.UserId, RequestJson = JsonSerializer.Serialize(req),
+                        ShortagePct = scarcity.Percent, SupportAmount = SalesLedger.Money(scarcity.MissingValue * 0.1m) }).Entity;
+                    if (scarcity.CanRefuse) await CancelShortShipmentAsync(shipment, order, review, ct);
+                    else await db.SaveChangesAsync(ct);
+                    await audit.WriteAsync("shipment", shipment.DeliveryRecordId, "close_available_quantity", null, new { review.Status, review.ShortagePct, review.SupportAmount }, ct);
+                    return (order.CustomerId, order.OrderNo, shipment.ShipmentNo, batch.BatchCode, Count: 0, totalKg: 0m);
+                }
+            }
+            foreach (var line in shipment.Lines)
+            {
+                var input = req.Lines.Single(l => l.LineId == line.LineId);
                 line.DispatchedCrabs = input.DispatchedCrabs;
-                line.DispatchedKg = decimal.Round(input.DispatchedKg, 3);
+                line.DispatchedKg = input.DispatchedKg;
             }
             var now = clock.GetUtcNow();
             foreach (var a in allocated)
@@ -182,17 +218,15 @@ public sealed class DeliveryService(AppDbContext db, ICurrentUser me, TimeProvid
                 new { shipment.Status, crabs = allocated.Count, kg = totalKg, orderStatus = order.Status }, ct);
             return (order.CustomerId, order.OrderNo, shipment.ShipmentNo, batch.BatchCode, allocated.Count, totalKg);
         }, ct, IsolationLevel.Serializable);
-        if (emailNotifier is not null)
+        if (emailNotifier is not null && dispatched.Count > 0)
             await emailNotifier.NotifyShipmentDispatchedAsync(dispatched.CustomerId, dispatched.OrderNo, dispatched.ShipmentNo,
                 dispatched.BatchCode, dispatched.Count, dispatched.totalKg, ct);
         return await ShipmentAsync(shipmentNo, ct);
     }
 
     /// <summary>Cân lần hai khi nhận (BR-165): người nuôi ghi số con nhận, kg nhận, số con và kg chấp nhận; hao hụt vận chuyển chỉ ghi lại.</summary>
-    public async Task<ShipmentResponse> RecordReceiptAsync(string shipmentNo, ReceiptRequest req, CancellationToken ct)
+    public async Task<ShipmentResponse> RecordReceiptAsync(string shipmentNo, ReceiptRequest req, CancellationToken ct, ShipmentReplyRequest? reply = null)
     {
-        BatchService.Validate(req);
-        foreach (var l in req.Lines) BatchService.Validate(l);
         var recorded = await db.InTransactionAsync(async () =>
         {
             await audit.LockAsync(ct);
@@ -200,6 +234,23 @@ public sealed class DeliveryService(AppDbContext db, ICurrentUser me, TimeProvid
             await access.RequireOperatorAsync(batch, ct);
             if (shipment.Status != "Dispatched")
                 throw new BusinessRuleException("delivery.not_dispatched", "Chuyến giao chưa xuất hoặc đã nghiệm thu.");
+            var review = await db.ShipmentAgreements.FindAsync([shipment.DeliveryRecordId, "Receipt"], ct);
+            if (reply != null)
+            {
+                review = await PendingReviewAsync(shipment, "Receipt", reply, ct);
+                var submission = JsonSerializer.Deserialize<BuyerReceiptRequest>(review.RequestJson)!;
+                req = submission.Receipt;
+                SetReply(review, reply, "Agreed");
+                if (submission.RefuseTranche)
+                {
+                    await CancelShortShipmentAsync(shipment, order, review, ct);
+                    return (order.CustomerId, order.OrderNo, shipment.ShipmentNo, batch.BatchCode, AcceptedCrabs: 0, AcceptedKg: 0m);
+                }
+            }
+            else if (review != null)
+                throw new ConflictException("delivery.customer_review", "Hãy phản hồi số liệu của nhà hàng trên cùng biên bản.");
+            BatchService.Validate(req);
+            ValidateReceiptLines(shipment, req);
             var acceptance = await db.DeliveryAcceptances.SingleOrDefaultAsync(a => a.ShipmentId == shipment.DeliveryRecordId, ct);
             if (acceptance is { Status: not "Pending" })
                 throw new ConflictException("delivery.acceptance_closed", "Biên bản nghiệm thu đã chốt.");
@@ -222,36 +273,29 @@ public sealed class DeliveryService(AppDbContext db, ICurrentUser me, TimeProvid
             }
             if (discrepancy && string.IsNullOrWhiteSpace(req.DiscrepancyReason))
                 throw new BusinessRuleException("delivery.reason_required", "Có chênh lệch số con giữa xuất, nhận và chấp nhận: ghi lý do (BR-165).");
-            var rejectedCodes = (req.RejectedCrabCodes ?? []).Select(c => c.Trim().ToUpperInvariant()).Where(c => c.Length > 0).Distinct().ToList();
-            var now = clock.GetUtcNow();
-            if (rejectedCodes.Count > 0)
+            var rejectedCodes = NormalizeCodes(req.RejectedCrabCodes);
+            var missingCodes = NormalizeCodes(req.MissingCrabCodes);
+            if (rejectedCodes.Intersect(missingCodes).Any()) throw new BusinessRuleException("delivery.duplicate_crab", "Một mã cua chỉ có một tình trạng.");
+            var excluded = rejectedCodes.Concat(missingCodes).ToList();
+            var shipped = await (from a in db.InventoryAllocations join c in db.CrabUnits on a.CrabUnitId equals c.CrabUnitId
+                                 where a.TrancheId == shipment.TrancheId && a.Status == "Shipped" && excluded.Contains(c.CrabCode)
+                                 select new { a.LineId, c.CrabCode }).ToListAsync(ct);
+            if (shipped.Count != excluded.Count)
+                throw new BusinessRuleException("delivery.rejected_not_shipped", "Mã cua bị từ chối hoặc thiếu phải thuộc chuyến giao này.");
+            foreach (var l in shipment.Lines)
             {
-                var shipped = await (from a in db.InventoryAllocations
-                                     join c in db.CrabUnits on a.CrabUnitId equals c.CrabUnitId
-                                     where a.TrancheId == shipment.TrancheId && a.Status == "Shipped" && rejectedCodes.Contains(c.CrabCode)
-                                     select new { Allocation = a, Crab = c }).ToListAsync(ct);
-                if (shipped.Count != rejectedCodes.Count)
-                    throw new BusinessRuleException("delivery.rejected_not_shipped", "Mã cua bị từ chối phải thuộc chuyến giao này.");
-                // Con khách từ chối khi nhận quay về trại; có thể bán lại qua đơn có hoá đơn.
-                foreach (var x in shipped)
-                {
-                    x.Allocation.Status = "Returned";
-                    x.Allocation.ReleasedAt = now;
-                    x.Allocation.ReleaseReason = "Khách từ chối khi nghiệm thu";
-                    x.Crab.InventoryStatus = "Returned";
-                    x.Crab.UpdatedAt = now;
-                    db.InventoryEvents.Add(new InventoryEvent
-                    {
-                        CrabUnitId = x.Crab.CrabUnitId, BatchId = x.Crab.BatchId, EventType = "Returned", OccurredAt = now, Source = "App",
-                        ActorId = me.UserId, Reason = shipment.ShipmentNo, CreatedAt = now,
-                    });
-                }
+                var codes = shipped.Where(x => x.LineId == l.LineId).Select(x => x.CrabCode).ToList();
+                if (codes.Count(rejectedCodes.Contains) != l.RejectedCrabs ||
+                    codes.Count(missingCodes.Contains) != l.DispatchedCrabs - l.ReceivedCrabs)
+                    throw new BusinessRuleException("delivery.codes_unresolved", "Cần đối chiếu mã của cua thiếu và cua trả theo đúng quy cách trước khi chốt số liệu.");
             }
+            var now = clock.GetUtcNow();
             acceptance ??= db.DeliveryAcceptances.Add(new DeliveryAcceptance
             {
                 ShipmentId = shipment.DeliveryRecordId, OrderId = order.OrderId, TrancheId = shipment.TrancheId, CreatedAt = now,
             }).Entity;
             var tranche = await db.DeliveryTranches.AsNoTracking().SingleAsync(t => t.DeliveryRecordId == shipment.TrancheId, ct);
+            acceptance.ExcludedCodesJson = JsonSerializer.Serialize(excluded);
             acceptance.AcceptedCrabs = shipment.Lines.Sum(l => l.AcceptedCrabs ?? 0);
             acceptance.AcceptedKg = shipment.Lines.Sum(l => l.AcceptedKg ?? 0);
             acceptance.RejectedCrabs = shipment.Lines.Sum(l => l.RejectedCrabs ?? 0);
@@ -268,7 +312,7 @@ public sealed class DeliveryService(AppDbContext db, ICurrentUser me, TimeProvid
                 new { acceptance.AcceptedCrabs, acceptance.AcceptedKg, acceptance.RejectedCrabs, rejected = rejectedCodes }, ct);
             return (order.CustomerId, order.OrderNo, shipment.ShipmentNo, batch.BatchCode, acceptance.AcceptedCrabs, acceptance.AcceptedKg);
         }, ct, IsolationLevel.Serializable);
-        if (emailNotifier is not null)
+        if (emailNotifier is not null && recorded.AcceptedCrabs > 0)
             await emailNotifier.NotifyReceiptRecordedForAcceptanceAsync(recorded.CustomerId, recorded.OrderNo, recorded.ShipmentNo,
                 recorded.BatchCode, recorded.AcceptedCrabs, recorded.AcceptedKg, ct);
         return await ShipmentAsync(shipmentNo, ct);
@@ -288,6 +332,8 @@ public sealed class DeliveryService(AppDbContext db, ICurrentUser me, TimeProvid
             var (shipment, order, batch) = await LoadShipmentAsync(shipmentNo, ct);
             if (order.CustomerId != me.UserId)
                 throw new ForbiddenException("delivery.not_customer", "Chỉ khách của đơn xác nhận nghiệm thu.");
+            if (await db.ShipmentAgreements.AnyAsync(r => r.ShipmentId == shipment.DeliveryRecordId && r.Stage == "Receipt" && r.Status != "Agreed", ct))
+                throw new ConflictException("delivery.pending_review", "Biên bản đang chờ trại phản hồi hoặc đối soát.");
             var acceptance = await db.DeliveryAcceptances.SingleOrDefaultAsync(a => a.ShipmentId == shipment.DeliveryRecordId, ct);
             if (shipment.Status != "Dispatched" || acceptance is not { Status: "Pending" })
                 throw new BusinessRuleException("delivery.acceptance_not_ready", "Chưa có biên bản nghiệm thu chờ xác nhận.");
@@ -295,6 +341,8 @@ public sealed class DeliveryService(AppDbContext db, ICurrentUser me, TimeProvid
             var goods = shipment.Lines.Sum(l => l.GoodsValue ?? 0);
             var tranche = await db.DeliveryTranches.SingleAsync(t => t.DeliveryRecordId == shipment.TrancheId, ct);
             var deliveryFee = acceptance.AcceptedCrabs > 0 ? tranche.DeliveryFee.GetValueOrDefault() : 0;
+            var prior = await db.ShipmentAgreements.FindAsync([shipment.DeliveryRecordId, "Dispatch"], ct);
+            if (prior?.Status == "Agreed") goods -= Math.Min(goods, prior.SupportAmount);
             var totalPayable = goods + deliveryFee;
             var credit = await ledger.DepositCreditAsync(order, ct);
             var applied = Math.Min(Math.Max(credit, 0), totalPayable);
@@ -311,10 +359,13 @@ public sealed class DeliveryService(AppDbContext db, ICurrentUser me, TimeProvid
             tranche.UpdatedAt = now;
             await db.SaveChangesAsync(ct);
 
+            var excluded = JsonSerializer.Deserialize<List<string>>(acceptance.ExcludedCodesJson ?? "[]")!;
             // Cua còn trong chuyến (không bị từ chối lúc cân lần hai) chuyển Delivered.
             foreach (var a in await db.InventoryAllocations.Where(a => a.TrancheId == tranche.DeliveryRecordId && a.Status == "Shipped").ToListAsync(ct))
             {
                 var crab = await db.CrabUnits.SingleAsync(c => c.CrabUnitId == a.CrabUnitId, ct);
+                // Chờ đối soát/thu hồi thực tế, không đưa cua lỗi hay chưa tìm thấy vào tồn bán.
+                if (excluded.Contains(crab.CrabCode)) continue;
                 a.Status = "Delivered";
                 crab.InventoryStatus = "Delivered";
                 crab.UpdatedAt = now;
@@ -360,6 +411,8 @@ public sealed class DeliveryService(AppDbContext db, ICurrentUser me, TimeProvid
                 throw new ForbiddenException("delivery.not_customer", "Chỉ khách của đơn từ chối nhận.");
             if (shipment.Status != "Dispatched")
                 throw new BusinessRuleException("delivery.not_dispatched", "Chỉ từ chối được chuyến đang giao.");
+            if (await db.ShipmentAgreements.AnyAsync(r => r.ShipmentId == shipment.DeliveryRecordId && r.Stage == "Receipt", ct))
+                throw new ConflictException("delivery.has_review", "Đợt này có biên bản nhận hàng; xử lý trong biên bản để bảo toàn cọc.");
             var now = clock.GetUtcNow();
             var acceptance = await db.DeliveryAcceptances.SingleOrDefaultAsync(a => a.ShipmentId == shipment.DeliveryRecordId, ct);
             if (acceptance is not null) { acceptance.Status = "Refused"; acceptance.UpdatedAt = now; }
@@ -430,15 +483,28 @@ public sealed class DeliveryService(AppDbContext db, ICurrentUser me, TimeProvid
                 .OrderByDescending(r => r.PaymentRecordId).FirstOrDefaultAsync(ct);
             if (request is not null) balance = await PaymentAsync(request, ct);
         }
+        var reviews = await db.ShipmentAgreements.AsNoTracking().Where(r => r.ShipmentId == s.DeliveryRecordId).ToListAsync(ct);
+        var portions = (await PortionsAsync(s.TrancheId, ct)).ToDictionary(p => p.LineId);
+        var agreed = reviews.FirstOrDefault(r => r.Stage == "Dispatch" && r.Status == "Agreed");
+        if (agreed != null)
+        {
+            foreach (var line in JsonSerializer.Deserialize<DispatchRequest>(agreed.RequestJson)!.Lines)
+            {
+                var p = portions[line.LineId];
+                portions[line.LineId] = p.Kg.HasValue ? p with { Kg = Math.Min(p.Kg.Value, line.DispatchedKg) }
+                    : p with { Crabs = Math.Min(p.Crabs!.Value, line.DispatchedCrabs) };
+            }
+        }
         return new ShipmentResponse(s.ShipmentNo, order.OrderNo, seq, s.Status, s.ScheduledAt, s.DispatchedAt, s.DeliveredAt, s.ReturnWindowEndsAt,
             s.TransportCondition,
             s.Lines.OrderBy(l => l.LineId).Select(l => new ShipmentLineResponse(l.LineId, specs.GetValueOrDefault(l.LineId, ""), l.PricePerKg, l.DispatchedCrabs,
                 l.DispatchedKg, l.ReceivedCrabs, l.ReceivedKg, l.AcceptedCrabs, l.AcceptedKg, l.RejectedCrabs,
-                l.DispatchedKg is { } d && l.ReceivedKg is { } r ? d - r : null, l.GoodsValue is { } g ? (long)g : null)).ToList(),
+                l.DispatchedKg is { } d && l.ReceivedKg is { } r ? d - r : null, l.GoodsValue is { } g ? (long)g : null,
+                portions.GetValueOrDefault(l.LineId)?.Kg, portions.GetValueOrDefault(l.LineId)?.Crabs)).ToList(),
             a is null ? null : new AcceptanceResponse(a.Status, a.AcceptedCrabs, a.AcceptedKg, a.RejectedCrabs, a.DiscrepancyReason, a.OperatorRecordedAt,
                 a.CustomerConfirmedAt, a.GoodsValue is { } gv ? (long)gv : null, a.DepositApplied is { } da ? (long)da : null,
                 a.BalanceDue is { } bd ? (long)bd : null, a.BalanceDueAt, a.BalancePaidAt, a.DeliveryFee is { } df ? (long)df : null),
-            balance, order.TraceCode);
+            balance, order.TraceCode, reviews.Select(Describe).ToList());
     }
 
     internal async Task<BalancePaymentResponse> PaymentAsync(PaymentRequest request, CancellationToken ct)

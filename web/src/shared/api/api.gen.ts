@@ -297,6 +297,7 @@ export interface AuthResponse {
 }
 
 export interface AvailabilityResponse {
+  earliestDeliveryDate?: string | null
   batchCode: string
   acceptingPreorders: boolean
   sellableCrabs: number
@@ -725,6 +726,8 @@ export interface DecisionResponse {
 }
 
 export interface DeliveryAreaResponse {
+  exactDistanceKm?: number | null
+  tariffUnavailable?: boolean
   distanceKm: number | null
   deliveryRadiusKm: number | null
   hasCoordinates: boolean
@@ -757,6 +760,8 @@ export interface DeliveryQuoteFee {
 }
 
 export interface DeliveryQuoteResponse {
+  needsNewOffer?: boolean
+  previousTotalFee?: number | null
   quoteId: number
   batchCode: string
   deliveryAddress: string
@@ -1929,6 +1934,9 @@ export interface PreorderLineResponse {
 }
 
 export interface PreorderRequest {
+  recipientName?: string
+  recipientPhone?: string
+  backupRecipientPhone?: string
   customerType?: string | null
   batchCode: string
   deliverySiteId?: number
@@ -1940,7 +1948,27 @@ export interface PreorderRequest {
   acceptFreshnessRisk?: boolean
 }
 
+export interface DeliveryBasis {
+  originName: string
+  originAddress: string
+  originLat: number
+  originLng: number
+  destinationAddress: string
+  destinationLat: number
+  destinationLng: number
+  distanceKm: number
+  pricing: string
+  band?: DeliveryFeeBand | null
+  quoteId?: number | null
+  fees: Record<string, number>
+}
+
 export interface PreorderResponse {
+  recipientName?: string | null
+  recipientPhone?: string | null
+  backupRecipientPhone?: string | null
+  deliveryBasis?: DeliveryBasis | null
+  earliestDeliveryDate?: string | null
   orderNo: string
   batchCode: string
   batchMode: string
@@ -2119,6 +2147,8 @@ export interface ReadinessCondition {
 }
 
 export interface ReceiptLineRequest {
+  grossKg?: number | null
+  tareKg?: number | null
   lineId?: number
   receivedCrabs?: number
   receivedKg?: number
@@ -2127,6 +2157,7 @@ export interface ReceiptLineRequest {
 }
 
 export interface ReceiptRequest {
+  missingCrabCodes?: string[] | null
   lines: ReceiptLineRequest[]
   rejectedCrabCodes?: string[] | null
   discrepancyReason?: string | null
@@ -2430,6 +2461,8 @@ export interface SettlementSummary {
 }
 
 export interface ShipmentLineResponse {
+  committedKg?: number | null
+  committedCrabs?: number | null
   lineId: number
   specCode: string
   pricePerKg: number
@@ -2444,7 +2477,21 @@ export interface ShipmentLineResponse {
   goodsValue: number | null
 }
 
+export interface ShipmentReviewDto {
+  stage: string
+  status: string
+  submittedAt: string
+  replyAt: string | null
+  replyNote: string | null
+  shortagePct: number | null
+  supportAmount: number
+  refundDeposit: number
+  receipt: { receipt: ReceiptRequest; refuseTranche: boolean } | null
+  dispatch: DispatchRequest | null
+}
+
 export interface ShipmentResponse {
+  reviews?: ShipmentReviewDto[] | null
   shipmentNo: string
   orderNo: string
   trancheSeq: number
@@ -2707,12 +2754,19 @@ export interface TrancheLineStatus {
 }
 
 export interface TrancheRequest {
+  receiveTime?: string | null
   seq?: number
   dueDate?: string
   lines: TrancheLineRequest[]
 }
 
 export interface TrancheResponse {
+  promisedAt?: string | null
+  proposedAt?: string | null
+  scheduleReason?: string | null
+  scheduleVersion?: string | null
+  scheduleRefund?: number | null
+  backupRecipientPhone?: string | null
   trancheId: number
   seq: number
   dueDate: string
@@ -2722,6 +2776,13 @@ export interface TrancheResponse {
 }
 
 export interface TrancheStatusResponse {
+  deliveryBasis?: DeliveryBasis | null
+  promisedAt?: string | null
+  proposedAt?: string | null
+  scheduleReason?: string | null
+  scheduleVersion?: string | null
+  scheduleRefund?: number | null
+  backupRecipientPhone?: string | null
   trancheId: number
   orderNo: string
   orderStatus: string
