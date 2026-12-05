@@ -86,7 +86,7 @@ public sealed record DepositPaymentResponse(long PaymentRequestId, string Refere
     string BatchAccountNo, string Status);
 public sealed record DeliveryBasis(string OriginName, string OriginAddress, decimal OriginLat, decimal OriginLng,
     string DestinationAddress, decimal DestinationLat, decimal DestinationLng, decimal DistanceKm,
-    string Pricing, long? QuoteId = null, IReadOnlyDictionary<byte, long>? Fees = null);
+    string Pricing, long? QuoteId = null, IReadOnlyDictionary<byte, long>? Fees = null, long FarTrancheMinVnd = 0, bool LocalRemainderOrder = false);
 
 /// <summary>Đơn cũ có thể còn phụ phí giao đã ghi; đơn mới không có phụ phí (quyết định 05/12/2026).
 /// OutsideRadius: đơn giao xa hơn 50 km và khách đã xác nhận cam kết ghi trong DeliveryTerms.</summary>
@@ -102,4 +102,4 @@ public sealed record DeliveryAreaResponse(decimal? DistanceKm, decimal DeliveryR
 
 public sealed record SpecAvailability(string SpecCode, string SpecName, long PricePerKg, int ConversionWeightG, int OfferedQuantity, int Committed, int Remaining);
 public sealed record AvailabilityResponse(string BatchCode, bool AcceptingPreorders, int SellableCrabs, int CommittedCrabs, int RemainingCrabs,
-    IReadOnlyList<SpecAvailability> Specs, int MinOrderCrabs, decimal DepositRatePct, int HoldMinutes, DateOnly? EarliestDeliveryDate = null);
+    IReadOnlyList<SpecAvailability> Specs, int MinOrderCrabs, decimal DepositRatePct, int HoldMinutes, DateOnly? EarliestDeliveryDate = null, long FarTrancheMinVnd = 0, bool AllowLocalRemainder = false);

@@ -136,7 +136,7 @@ public sealed class BatchService(AppDbContext db, ICurrentUser me, TimeProvider 
         return new Batch
         {
             BatchCode = "B-" + Guid.NewGuid().ToString("N")[..18], BatchMode = mode, OperatorId = operatorId, ExecutorPartyId = executorPartyId,
-            Status = "Draft", FrozenStockCapMonths = 4, OfftakePreorderCapPct = 0, OfftakeDepositPct = 10,
+            Status = "Draft", FarTrancheMinVnd = 1_000_000, FrozenStockCapMonths = 4, OfftakePreorderCapPct = 0, OfftakeDepositPct = 10,
             MinContribution = 1, MinViableCapital = 1, TargetCapital = 1, MaxCapital = 1, ExpectedOutputKg = 1,
             CreatedAt = now, UpdatedAt = now,
         };
@@ -222,6 +222,8 @@ public sealed class BatchService(AppDbContext db, ICurrentUser me, TimeProvider 
         batch.ExpectedGrade = req.ExpectedGrade?.Trim();
         batch.SaleDays = req.SaleDays;
         batch.DeliveryRadiusKm = req.DeliveryRadiusKm;
+        if (req.FarTrancheMinVnd is { } minimum) batch.FarTrancheMinVnd = minimum;
+        if (req.AllowLocalRemainder is { } allowRemainder) batch.AllowLocalRemainder = allowRemainder;
         batch.DispatchSiteId = site.PartyRecordId;
         batch.ExpectedReceiptDate = req.ExpectedReceiptDate;
         batch.MinViableBasis = req.MinViableBasis?.Trim();
@@ -675,7 +677,7 @@ public sealed class BatchService(AppDbContext db, ICurrentUser me, TimeProvider 
             b.SurvivalThresholdPct, b.BaseRemunerationPct, tiers, b.FloorPricePerKg is { } floor ? (long)floor : null,
             refs.FirstOrDefault(r => r.PartyId == b.OfftakeBuyerPartyId), b.SettlementBasis, b.PlatformFeeRatePct, offers, plan,
             b.FundingOpenAt, b.FundingDeadline, b.PreorderDeadline, b.RejectionReason, b.CancelReason,
-            editable, editable, canWrite && Cancellable.Contains(b.Status) && b.CapitalClosedAt is null);
+            editable, editable, canWrite && Cancellable.Contains(b.Status) && b.CapitalClosedAt is null, b.FarTrancheMinVnd, b.AllowLocalRemainder);
     }
 
     /// <summary>BR-146: số tiền mốc = tỷ lệ của mốc × Chi phí chuẩn mỗi con × số con được cấp vốn.</summary>

@@ -13,6 +13,8 @@ public partial class Batch
     [Column("expected_avg_weight_g")] public int? ExpectedAvgWeightG { get; set; }
     [Column("expected_grade"), MaxLength(50)] public string? ExpectedGrade { get; set; }
     [Column("sale_days")] public short? SaleDays { get; set; }
+    [Column("far_tranche_min_vnd")] public long FarTrancheMinVnd { get; set; }
+    [Column("allow_local_remainder")] public bool AllowLocalRemainder { get; set; }
     [Column("delivery_radius_km"), Precision(6, 1)] public decimal? DeliveryRadiusKm { get; set; }
     /// <summary>Địa điểm xuất hàng (trại hoặc kho) để tính khoảng cách giao (BR-084).</summary>
     [Column("dispatch_site_id")] public long? DispatchSiteId { get; set; }
