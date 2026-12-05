@@ -99,7 +99,7 @@ export default function OrderDetailPage() {
   const o = order.data
   const d = deliveries.data
   const shipments = d?.shipments ?? []
-  const todo = shipments.filter((s) => ['accept', 'pay'].includes(shipmentStage(s)))
+  const todo = shipments.filter((s) => ['accept', 'pay', 'reweigh'].includes(shipmentStage(s)))
   const others = shipments.filter((s) => !todo.includes(s))
   const credit = d ? Math.max(0, d.depositAmount - d.depositApplied) : 0
   const refundPending = d?.refundPending ?? 0
@@ -172,7 +172,7 @@ export default function OrderDetailPage() {
           )}
           {deliveries.isPending ? <OpLoading label="Đang tải chuyến giao…" />
             : deliveries.isError ? <OpError error={deliveries.error} onRetry={() => void deliveries.refetch()} />
-              : todo.map((s) => <ShipmentCard key={s.shipmentNo} s={s} credit={credit} batchCode={o.batchCode} specName={specName} />)}
+              : todo.map((s) => <ShipmentCard key={s.shipmentNo} s={s} promisedAt={o.tranches.find(t => t.seq === s.trancheSeq)?.promisedAt} credit={credit} batchCode={o.batchCode} specName={specName} />)}
 
           <OpFacts items={facts} />
 
@@ -212,7 +212,7 @@ export default function OrderDetailPage() {
             </>
           )}
 
-          {tab === 'ship' && others.map((s) => <ShipmentCard key={s.shipmentNo} s={s} credit={credit} batchCode={o.batchCode} specName={specName} />)}
+          {tab === 'ship' && others.map((s) => <ShipmentCard key={s.shipmentNo} s={s} promisedAt={o.tranches.find(t => t.seq === s.trancheSeq)?.promisedAt} credit={credit} batchCode={o.batchCode} specName={specName} />)}
 
           {tab === 'invoice' && d && (
             <div id="hoa-don" style={{ scrollMarginTop: 90 }}>

@@ -90,6 +90,24 @@ test.describe('mục Đặt trước và giao hàng của Lô', () => {
     expect(api.writes()).toEqual([])
   })
 
+  test('giờ xuất phải trước hẹn và phải báo trước ba giờ', async ({ page, api }) => {
+    const due = new Date(Date.now() + 24 * 3_600_000)
+    let row = { ...trancheToShip, promisedAt: due.toISOString() }
+    api.get(`/api/batches/${CODE}/delivery-tranches`, () => [row])
+    await page.goto(TAB)
+    await page.getByRole('button', { name: 'Lập chuyến', exact: true }).click()
+    const dialog = page.getByRole('dialog', { name: 'Lập chuyến giao' })
+    const field = dialog.getByLabel('Dự kiến xuất hàng lúc')
+    await field.fill(localInput(new Date(due.getTime() + 3600_000)))
+    await expect(dialog.getByRole('button', { name: 'Lập chuyến' })).toBeDisabled()
+    await field.fill(localInput(new Date(due.getTime() - 3600_000)))
+    await expect(dialog.getByRole('button', { name: 'Lập chuyến' })).toBeEnabled()
+    row = { ...row, promisedAt: new Date(Date.now() + 30 * 60_000).toISOString() }
+    await page.reload()
+    await expect(page.getByRole('button', { name: 'Đề nghị đổi lịch giao' })).toBeVisible()
+    await expect(page.getByRole('button', { name: 'Lập chuyến', exact: true })).toHaveCount(0)
+  })
+
   test('lập chuyến cho một đợt rồi chuyển sang trang của chuyến', async ({ page, api }) => {
     const created = shipmentOf(orderToShip, 'SH-2611-0040', { traceCode: 'TRC4H8N2WP' })
     let list: TrancheStatusResponse[] = tranches
@@ -266,6 +284,25 @@ test.describe('trang một chuyến giao', () => {
     await expect(page.getByText('Chưa có cua nào được phân bổ cho đợt này nên chưa xuất được.')).toBeVisible()
     await expect(panel(page, 'Cân xuất giao · Đợt').getByRole('button', { name: 'Xuất hàng' })).toBeDisabled()
     await expect(panel(page, 'Hàng trong chuyến').getByRole('row').filter({ hasText: L }).getByRole('cell').nth(1)).toHaveText('0 con')
+  })
+
+  test('chặn nhận vượt 3,12 kg đã xuất, kể cả khi cân cả rổ', async ({ page, api }) => {
+    const line = { ...shipmentDispatched.lines[0], dispatchedCrabs: 12, dispatchedKg: 3.12 }
+    api.get(SHIP_API, { ...shipmentDispatched, lines: [line] })
+    await page.goto(SHIP_URL)
+    const form = panel(page, 'Nhận hàng')
+    const submit = form.getByRole('button', { name: 'Lập biên bản nghiệm thu' })
+    await form.getByLabel(/Khối lượng cua thực nhận/).fill('12')
+    await expect(form.getByText(/thực nhận 12 kg vượt mức đã xuất 3,12 kg/)).toBeVisible()
+    await expect(submit).toBeDisabled()
+    await form.getByLabel('Cân cả cua và rổ').check()
+    await form.getByLabel(/Khối lượng rổ rỗng/).fill('3')
+    const gross = form.getByLabel(/Tổng cân cua và rổ/)
+    await gross.fill('12')
+    await expect(form.getByText(/thực nhận 9 kg vượt mức đã xuất 3,12 kg/)).toBeVisible()
+    await expect(submit).toBeDisabled()
+    await gross.fill('6,12')
+    await expect(submit).toBeEnabled()
   })
 
   test('nhận hàng, khách nhận đủ: chỉ nhập cân lần hai rồi lập biên bản nghiệm thu', async ({ page, api }) => {

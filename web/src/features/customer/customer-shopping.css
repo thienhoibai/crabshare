@@ -283,3 +283,7 @@
   grid-column: 1 / -1;
   text-align: left;
 }
+
+.shipment-receipt-actions { display: grid; gap: 6px; min-width: 0; }
+.shipment-receipt-actions:empty { display: none; }
+.shipment-receipt-buttons { display: flex; justify-content: flex-start; flex-wrap: wrap; gap: 6px; }

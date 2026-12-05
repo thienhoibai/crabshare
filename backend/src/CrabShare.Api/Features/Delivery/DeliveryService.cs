@@ -65,7 +65,7 @@ public sealed partial class DeliveryService(AppDbContext db, ICurrentUser me, Ti
     public async Task<ShipmentResponse> CreateShipmentAsync(long trancheId, CreateShipmentRequest req, CancellationToken ct)
     {
         BatchService.Validate(req);
-        var no = await db.InTransactionAsync(async () =>
+        var notice = await db.InTransactionAsync(async () =>
         {
             await audit.LockAsync(ct);
             var (tranche, order, batch) = await LoadTrancheAsync(trancheId, ct);
@@ -78,6 +78,12 @@ public sealed partial class DeliveryService(AppDbContext db, ICurrentUser me, Ti
                 throw new BusinessRuleException("delivery.tranche_not_open", "Đợt giao này đã xuất hoặc đã huỷ.");
             if (await db.Shipments.AnyAsync(s => s.TrancheId == trancheId && s.Status != "Cancelled", ct))
                 throw new ConflictException("delivery.shipment_exists", "Đợt giao đã có chuyến giao (BR-164).");
+            var deadline = tranche.PromisedAt ?? new DateTimeOffset(tranche.DueDate.ToDateTime(new TimeOnly(10, 0)), TimeSpan.FromHours(7));
+            var planningTime = clock.GetUtcNow();
+            if (req.ScheduledAt <= planningTime || req.ScheduledAt >= deadline)
+                throw new BusinessRuleException("delivery.departure_window", "Giờ xuất phải sau hiện tại và trước giờ nhà hàng hẹn nhận.");
+            if (deadline < planningTime.AddHours(MinimumNoticeHours))
+                throw new BusinessRuleException("delivery.notice", "Cần lập chuyến trước giờ nhận ít nhất 3 giờ. Hãy đề nghị nhà hàng xác nhận lịch mới.");
             var tl = await db.DeliveryTrancheLines.Where(l => l.TrancheId == trancheId).ToListAsync(ct);
             foreach (var l in tl) await allocations.FillLineAsync(trancheId, l.LineId, req.AllowSubstitution, ct);
             if (!await db.InventoryAllocations.AnyAsync(a => a.TrancheId == trancheId && a.ReleasedAt == null, ct))
@@ -96,9 +102,11 @@ public sealed partial class DeliveryService(AppDbContext db, ICurrentUser me, Ti
             order.UpdatedAt = now;
             await db.SaveChangesAsync(ct);
             await audit.WriteAsync("shipment", shipment.DeliveryRecordId, "create", null, new { shipment.ShipmentNo, order.OrderNo, tranche.Seq, order.TraceCode }, ct);
-            return shipment.ShipmentNo;
+            return (shipment.ShipmentNo, order.CustomerId, order.OrderNo, tranche.Seq, deadline);
         }, ct, IsolationLevel.Serializable);
-        return await ShipmentAsync(no, ct);
+        if (emailNotifier != null)
+            await emailNotifier.NotifyShipmentPlannedAsync(notice.CustomerId, notice.OrderNo, notice.Seq, notice.deadline, ct);
+        return await ShipmentAsync(notice.ShipmentNo, ct);
     }
 
     /// <summary>Thiếu cua cho cả đợt: huỷ đợt, nhả phân bổ; đợt cuối thì chốt đơn và hoàn phần cọc chưa dùng (BR-160).</summary>
@@ -138,10 +146,17 @@ public sealed partial class DeliveryService(AppDbContext db, ICurrentUser me, Ti
             await audit.LockAsync(ct);
             var (shipment, order, batch) = await LoadShipmentAsync(shipmentNo, ct);
             await access.RequireOperatorAsync(batch, ct);
-            if (await db.DeliveryTranches.AnyAsync(t => t.DeliveryRecordId == shipment.TrancheId && t.ProposedAt != null, ct))
+            var tranche = await db.DeliveryTranches.SingleAsync(t => t.DeliveryRecordId == shipment.TrancheId, ct);
+            if (tranche.ProposedAt != null)
                 throw new ConflictException("delivery.schedule_pending", "Chờ nhà hàng xác nhận lịch giao.");
             if (shipment.Status != "Scheduled")
                 throw new BusinessRuleException("delivery.not_scheduled", "Chuyến giao đã xuất hoặc đã huỷ.");
+            var deadline = tranche.PromisedAt ?? new DateTimeOffset(tranche.DueDate.ToDateTime(new TimeOnly(10, 0)), TimeSpan.FromHours(7));
+            var now = clock.GetUtcNow();
+            if (now >= deadline)
+                throw new ConflictException("delivery.appointment_overdue", "Đã quá giờ hẹn nhận. Hãy đề nghị giờ mới và chờ nhà hàng đồng ý trước khi xuất chuyến.");
+            if (shipment.ScheduledAt >= deadline)
+                throw new ConflictException("delivery.invalid_departure", "Giờ xuất dự kiến phải trước giờ nhà hàng hẹn nhận. Cần điều chỉnh lịch trước khi xuất.");
             var allocated = await db.InventoryAllocations.Where(a => a.TrancheId == shipment.TrancheId && a.ReleasedAt == null && a.Status == "Active").ToListAsync(ct);
             if (!shipment.Lines.Select(l => l.LineId).Order().SequenceEqual(req.Lines.Select(l => l.LineId).Order()))
                 throw new BusinessRuleException("delivery.dispatch_lines", "Mỗi quy cách cần đúng một dòng cân.");
@@ -186,7 +201,6 @@ public sealed partial class DeliveryService(AppDbContext db, ICurrentUser me, Ti
                 line.DispatchedCrabs = input.DispatchedCrabs;
                 line.DispatchedKg = input.DispatchedKg;
             }
-            var now = clock.GetUtcNow();
             foreach (var a in allocated)
             {
                 a.Status = "Shipped";
@@ -202,7 +216,6 @@ public sealed partial class DeliveryService(AppDbContext db, ICurrentUser me, Ti
             shipment.Status = "Dispatched";
             shipment.DispatchedAt = shipment.UpdatedAt = now;
             if (req.TransportCondition is { } condition) shipment.TransportCondition = condition.Trim();
-            var tranche = await db.DeliveryTranches.SingleAsync(t => t.DeliveryRecordId == shipment.TrancheId, ct);
             tranche.Status = "Dispatched";
             tranche.UpdatedAt = now;
             var previous = order.Status;

@@ -20,6 +20,12 @@ export function CustomerTasks({ orders, showEmpty = false }: { orders: PreorderR
       dueAt: order.holdExpiresAt,
       tone: 'warn' as const,
     })),
+    ...shipments.filter((shipment) => shipmentStage(shipment) === 'reweigh').map((shipment) => ({
+      title: `Trại yêu cầu cân lại · Đơn ${shipment.orderNo}`,
+      sub: `Chuyến ${shipment.shipmentNo} · Đợt ${shipment.trancheSeq}`,
+      href: orderHref(shipment.orderNo, `chuyen-${shipment.shipmentNo}`),
+      tone: 'warn' as const,
+    })),
     ...shipments.filter((shipment) => shipmentStage(shipment) === 'accept').map((shipment) => ({
       title: `Nghiệm thu chuyến ${shipment.shipmentNo}`,
       sub: `Đơn ${shipment.orderNo}, đợt ${shipment.trancheSeq}`,
