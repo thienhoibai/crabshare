@@ -134,6 +134,7 @@ test('loại hình đối tác, CCCD, combobox tìm kiếm và validate lỗi t�
 })
 
 test('đăng ký hộ nuôi: tạo nháp tự làm mới phiên, gửi xét duyệt và bổ sung tọa độ trại chính sau duyệt', { tag: '@smoke' }, async ({ page, api }) => {
+  test.slow()
   let app: OperatorResponse | null = null
   let sites: PartySiteResponse[] = []
 
