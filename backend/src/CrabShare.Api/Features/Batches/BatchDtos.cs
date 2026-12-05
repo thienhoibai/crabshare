@@ -45,6 +45,8 @@ public sealed class BatchRequest : IValidatableObject
     [Range(50, 5000)] public int ExpectedAvgWeightG { get; set; }
     [StringLength(50)] public string? ExpectedGrade { get; set; }
     [Range(1, 180)] public short SaleDays { get; set; } = 14;
+    [Range(typeof(long), "0", "999999999999")] public long? FarTrancheMinVnd { get; set; }
+    public bool? AllowLocalRemainder { get; set; }
     [Range(DeliveryRange.MinKm, DeliveryRange.MaxKm, ErrorMessage = "Bán kính giao phải từ {1} đến {2} km.")] public decimal DeliveryRadiusKm { get; set; } = DeliveryRange.DefaultKm;
 
     /// <summary>Địa điểm xuất hàng của đơn vị thực hiện (trại hoặc kho). Bỏ trống thì dùng trại mặc định.</summary>
@@ -210,4 +212,4 @@ public sealed record BatchResponse(
     long? FloorPricePerKg, PartyRefResponse? OfftakeBuyer, string SettlementBasis, decimal? PlatformFeeRatePct,
     IReadOnlyList<OfferResponse> Offers, CostPlanResponse? CostPlan,
     DateTimeOffset? FundingOpenAt, DateTimeOffset? FundingDeadline, DateTimeOffset? PreorderDeadline,
-    string? RejectionReason, string? CancelReason, bool CanEdit, bool CanSubmit, bool CanCancel);
+    string? RejectionReason, string? CancelReason, bool CanEdit, bool CanSubmit, bool CanCancel, long FarTrancheMinVnd, bool AllowLocalRemainder);

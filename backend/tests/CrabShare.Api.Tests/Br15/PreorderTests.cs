@@ -32,6 +32,57 @@ public sealed class PreorderTests(Br15Fixture f) : IClassFixture<Br15Fixture>
     }
 
     [Fact]
+    public async Task Far_order_checks_each_tranche_and_preserves_the_agreed_floor_on_resplit()
+    {
+        var batch = await BatchWith100CrabsAsync();
+        var customer = await Br15Scenario.CustomerAsync(f);
+        await using var db = f.OpenDb();
+        await db.PartySites.Where(s => s.PartyRecordId == customer.SiteId).ExecuteUpdateAsync(x =>
+            x.SetProperty(s => s.Latitude, 9.282m).SetProperty(s => s.Longitude, 105.625m));
+        await db.Batches.Where(b => b.BatchId == batch.BatchId).ExecuteUpdateAsync(x => x.SetProperty(b => b.FarTrancheMinVnd, 2_025_000L));
+        using var client = customer.Client(f);
+        var due = DateOnly.FromDateTime(DateTime.UtcNow.AddDays(80));
+        var split = new[] { 1, 2 }.Select(i => new { seq = i, dueDate = due.AddDays(i), lines = new[] { new { specCode = "FAT-L-SPECIAL", qtyCrabs = 5 } } }).ToArray();
+        object Request(object? tranches) => new { batchCode = batch.Code, deliverySiteId = customer.SiteId, acceptFreshnessRisk = true,
+            lines = new[] { new { specCode = "FAT-L-SPECIAL", mode = "ByCount", qtyCrabs = 10 } }, tranches };
+        Assert.Equal("preorder.tranche_below_minimum", await Br15Fixture.ErrorCode(await Br15Fixture.PostJson(client, "/api/preorders", Request(split))));
+        var order = await Br15Fixture.Body(await Br15Fixture.PostJson(client, "/api/preorders", Request(null)));
+        Assert.Equal(2_025_000, order.GetProperty("deliveryBasis").GetProperty("farTrancheMinVnd").GetInt64());
+        await db.Batches.Where(b => b.BatchId == batch.BatchId).ExecuteUpdateAsync(x => x.SetProperty(b => b.FarTrancheMinVnd, 0L));
+        var url = $"/api/preorders/{order.GetProperty("orderNo").GetString()}/tranches";
+        Assert.Equal("preorder.tranche_below_minimum", await Br15Fixture.ErrorCode(await client.PutAsJsonAsync(url, new { tranches = split })));
+    }
+
+    [Fact]
+    public async Task Only_a_near_buyer_can_take_the_entire_opted_in_remainder()
+    {
+        var batch = await Br15Scenario.FundingBatchAsync(f, zeroPreorderRatio: true);
+        await Br15Scenario.ConfirmedContributionAsync(f, batch.BatchId, 14 * Br15Scenario.CostPerCrab);
+        var customer = await Br15Scenario.CustomerAsync(f);
+        using var client = customer.Client(f);
+        object Buy(int count) => new { batchCode = batch.Code, deliverySiteId = customer.SiteId, acceptFreshnessRisk = true,
+            lines = new[] { new { specCode = "FAT-L-SPECIAL", mode = "ByCount", qtyCrabs = count } } };
+        await Br15Fixture.Body(await Br15Fixture.PostJson(client, "/api/preorders", Buy(10)));
+        Assert.Equal("preorder.below_minimum", await Br15Fixture.ErrorCode(await Br15Fixture.PostJson(client, "/api/preorders", Buy(4))));
+        await using var db = f.OpenDb();
+        var lots = db.Batches.Where(b => b.BatchId == batch.BatchId);
+        await lots.ExecuteUpdateAsync(x => x.SetProperty(b => b.AllowLocalRemainder, true));
+        Assert.Equal("preorder.below_minimum", await Br15Fixture.ErrorCode(await Br15Fixture.PostJson(client, "/api/preorders", Buy(3))));
+        var site = await db.PartySites.SingleAsync(s => s.PartyRecordId == customer.SiteId);
+        var lat = site.Latitude;
+        var lng = site.Longitude;
+        site.Latitude = 9.282m;
+        site.Longitude = 105.625m;
+        await db.SaveChangesAsync();
+        Assert.Equal("preorder.below_minimum", await Br15Fixture.ErrorCode(await Br15Fixture.PostJson(client, "/api/preorders", Buy(4))));
+        site.Latitude = lat;
+        site.Longitude = lng;
+        await db.SaveChangesAsync();
+        var order = await Br15Fixture.Body(await Br15Fixture.PostJson(client, "/api/preorders", Buy(4)));
+        Assert.True(order.GetProperty("deliveryBasis").GetProperty("localRemainderOrder").GetBoolean());
+    }
+
+    [Fact]
     public async Task Historical_receipt_does_not_allow_a_past_delivery_date()
     {
         var batch = await BatchWith100CrabsAsync();

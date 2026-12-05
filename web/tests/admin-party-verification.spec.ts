@@ -143,6 +143,14 @@ test('admin xem đầy đủ thông tin pháp lý, ĐKKD, ảnh trại và duy�
   await expect(page.getByRole('button', { name: 'Xem lớn: Ảnh dàn nuôi và hộp có số 1' })).toBeVisible()
   await expect(page.getByRole('button', { name: 'Duyệt hồ sơ hộ nuôi' })).toBeVisible()
 
+  const reviewMap = page.getByLabel('Bản đồ vị trí cơ sở nuôi')
+  await page.getByRole('button', { name: 'Xem toàn Việt Nam' }).click()
+  await expect(reviewMap.getByText('Quần đảo Hoàng Sa', { exact: true })).toBeInViewport()
+  await expect(reviewMap.getByText('Quần đảo Trường Sa', { exact: true })).toBeInViewport()
+  await page.getByRole('button', { name: 'Về vị trí trại' }).click()
+  await expect(reviewMap.locator(".leaflet-overlay-pane path[stroke='#3388ff']").last()).toBeInViewport()
+  await expect(page.getByRole('button', { name: 'Ghim tại tâm bản đồ' })).toHaveCount(0)
+
   // 2. Trên /admin/operators/61 thấy đầy đủ giấy ĐKKD, ảnh trại và duyệt trực tiếp
   await page.goto('/admin/operators/61')
   await expect(page.getByText('012345678921')).toBeVisible()
