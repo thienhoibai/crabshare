@@ -12,6 +12,8 @@ namespace CrabShare.Api.Features.Devices;
 
 public sealed class StationRuntimeState
 {
+    public Guid? FinalIntakeReadingId { get; set; }
+    [Range(typeof(decimal), "1", "5000")] public decimal? FinalIntakeWeightG { get; set; }
     public bool HardwareOnline { get; set; }
     [RegularExpression("^(wifi|ethernet|unknown)$")] public string? ConnectionType { get; set; }
     [StringLength(32)] public string? NetworkInterface { get; set; }

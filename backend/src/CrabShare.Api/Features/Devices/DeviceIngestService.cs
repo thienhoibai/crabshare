@@ -44,7 +44,7 @@ public static class DeviceKeys
 /// </summary>
 public sealed class DeviceIngestService(AppDbContext db, IFileStorage files, ICrabDetector detector, TimeProvider clock, IAuditLog audit,
     PlatformParameters parameters, IAlertRaiser alerts, IStationMeasurementProcessor processor, IServiceScopeFactory scopes,
-    IncomingGradeAiService incomingGradeAi, GradeAiImageStorage stationImages, ILogger<DeviceIngestService> log)
+    GradeAiImageStorage stationImages, ILogger<DeviceIngestService> log)
 {
     public static readonly JsonSerializerOptions Json = new(JsonSerializerDefaults.Web);
     private const long MaxImageBytes = 15 * 1024 * 1024;
@@ -159,22 +159,13 @@ public sealed class DeviceIngestService(AppDbContext db, IFileStorage files, ICr
                           .SingleOrDefaultAsync(ct);
         if (session is not null)
             return new(session.SessionNo, session.GradeAiTag ?? session.CrabCode, session.OpenedAt, session.BatchCode);
-        var now = clock.GetUtcNow();
-        return await (from assessment in db.IncomingGradeAiAssessments.AsNoTracking()
-                      join receipt in db.GoodsReceipts on assessment.ReceiptId equals receipt.SupplyRecordId
-                      join batch in db.Batches on receipt.BatchId equals batch.BatchId
-                      where assessment.StationDeviceId == device.DeviceId && assessment.Status == "Open"
-                          && assessment.ExpiresAt > now && receipt.Status == "Inspecting"
-                      select new OpenSessionResponse(assessment.SessionNo, assessment.CrabTag, assessment.OpenedAt, batch.BatchCode, 1))
-            .SingleOrDefaultAsync(ct)
-            ?? throw new NotFoundException("measurement.no_open_session", "Chưa mở lượt đo cho trạm này (BR-224).");
+        throw new NotFoundException("measurement.no_open_session", "Chưa mở lượt đo cho trạm này (BR-224).");
     }
 
     public async Task<IngestAccepted> MeasurementAsync(string metaJson, IFormFile? white, IFormFile? red, string? key, string? idempotencyKey, CancellationToken ct)
     {
         var meta = Parse<StationMeta>(metaJson);
         var hash = Sha(metaJson);
-        var isIncoming = meta.SessionNo?.StartsWith(IncomingGradeAiService.SessionPrefix, StringComparison.Ordinal) == true;
         long sessionId = 0;
         Task<IngestAccepted> SaveMeasurementAsync() => HandleAsync("Measurement", meta.DeviceCode, key, meta.MessageId, idempotencyKey, meta.CapturedAt, hash, async (device, now) =>
         {
@@ -191,30 +182,6 @@ public sealed class DeviceIngestService(AppDbContext db, IFileStorage files, ICr
             // BR-231: 10 lần đọc lệch quá 0,2 g là cân không ổn định.
             if (meta.WeightRangeG is > 0.2m)
                 throw new BusinessRuleException("device.scale_unstable", "Cân không ổn định (dao động quá 0,2 g); trạm phải đo lại (BR-231).");
-            if (isIncoming)
-            {
-                await audit.LockAsync(ct);
-                var assessment = await db.IncomingGradeAiAssessments.SingleOrDefaultAsync(a => a.SessionNo == meta.SessionNo
-                    && a.StationDeviceId == device.DeviceId && a.Status == "Open" && a.ExpiresAt > now, ct)
-                    ?? throw new NotFoundException("measurement.no_open_session", "Lượt đo đầu vào đã hết hạn hoặc đã đóng.");
-                if (assessment.CrabTag != meta.CrabTag)
-                    throw new ConflictException("device.session_mismatch", "Bản tin không khớp mã cua đang kiểm đầu vào.");
-                if (meta.WeightG < 1)
-                    throw new BusinessRuleException("sourcing.weight_unstable", "Cân đầu vào cần khối lượng tối thiểu 1 g.");
-                var whiteImage = await StageStationImageAsync(white, $"stations/{device.DeviceCode}/{now:yyyy/MM}", ct);
-                var redImage = await StageStationImageAsync(red, $"stations/{device.DeviceCode}/{now:yyyy/MM}", ct);
-                assessment.Status = "Received";
-                assessment.MessageId = meta.MessageId;
-                assessment.WeightG = decimal.Round(meta.WeightG.Value, 1, MidpointRounding.AwayFromZero);
-                assessment.CapturedAt = meta.CapturedAt;
-                assessment.CameraHeightMm = meta.CameraHeightMm ?? device.CameraHeightMm;
-                assessment.WhiteImageUri = whiteImage.Uri;
-                assessment.WhiteSha256 = whiteImage.Sha256;
-                assessment.RedImageUri = redImage.Uri;
-                assessment.RedSha256 = redImage.Sha256;
-                sessionId = assessment.IncomingAssessmentId;
-                return new IngestAccepted("Received", assessment.SessionNo, sessionId);
-            }
             var session = await db.MeasurementSessions.FromSqlInterpolated(
                                   $"SELECT * FROM dbo.measurement_record WITH (UPDLOCK, HOLDLOCK) WHERE record_type = 'Session' AND station_device_id = {device.DeviceId} AND status = 'Open'")
                               .SingleOrDefaultAsync(ct)
@@ -254,21 +221,6 @@ public sealed class DeviceIngestService(AppDbContext db, IFileStorage files, ICr
             exc.Code is "device.duplicate_message" or "measurement.no_open_session" or "device.session_mismatch")
         {
             var device = await AuthenticateAsync(meta.DeviceCode, key, ct);
-            if (isIncoming)
-            {
-                var previous = await db.IncomingGradeAiAssessments.AsNoTracking().SingleOrDefaultAsync(a =>
-                    a.StationDeviceId == device.DeviceId && a.SessionNo == meta.SessionNo && a.CrabTag == meta.CrabTag
-                    && a.MessageId == meta.MessageId, ct);
-                if (previous is null || white is null || red is null ||
-                    !await db.DeviceMessages.AnyAsync(m => m.DeviceId == device.DeviceId && m.MessageId == meta.MessageId
-                        && m.Kind == "Measurement" && m.Status == "Accepted" && m.PayloadSha256 == hash, ct) ||
-                    !await SameImageAsync(white, previous.WhiteSha256, ct) || !await SameImageAsync(red, previous.RedSha256, ct))
-                    throw;
-                sessionId = previous.IncomingAssessmentId;
-                result = new("Received", previous.SessionNo, sessionId);
-            }
-            else
-            {
             var prior = await db.MeasurementSessions.AsNoTracking()
                 .Where(s => s.StationDeviceId == device.DeviceId && s.SessionNo == meta.SessionNo && s.MessageId == meta.MessageId)
                 .Join(db.CrabUnits, s => s.CrabUnitId, c => c.CrabUnitId,
@@ -283,13 +235,11 @@ public sealed class DeviceIngestService(AppDbContext db, IFileStorage files, ICr
                 !await SameImageAsync(red, prior.Session.RedSha256, ct))
                 throw new ConflictException("device.duplicate_message", "Bản tin dùng lại mã nhưng ảnh khác lượt đã nhận.");
             return new IngestAccepted("Received", prior.Session.SessionNo, prior.Session.MeasurementRecordId);
-            }
         }
         // Xử lý ảnh (G5) chạy sau khi bản tin đã ghi; lỗi xử lý không làm mất bản tin.
         try
         {
-            if (isIncoming) await incomingGradeAi.ProcessAsync(sessionId, ct);
-            else await processor.ProcessAsync(sessionId, ct);
+            await processor.ProcessAsync(sessionId, ct);
         }
         catch (Exception e) { log.LogError(e, "Xử lý lượt đo {SessionId} lỗi; bản tin vẫn được giữ", sessionId); }
         return result;

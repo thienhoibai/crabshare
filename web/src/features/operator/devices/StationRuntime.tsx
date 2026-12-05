@@ -16,6 +16,7 @@ export interface StationState {
   blinking: boolean
   whiteOn: boolean
   redOn: boolean
+  finalIntakeWeightG?: number | null
   weightG: number | null
   instantG?: number | null
   rawSpreadG?: number | null
@@ -70,6 +71,10 @@ function fmt(v: number | null | undefined, digits = 1): string {
     : '—'
 }
 
+function intakeMode(s?: StationState | null) {
+  return s?.doorClosed === false && !s.busy && !s.sessionNo
+}
+
 export function StationRuntime({
   code,
   onStateChange,
@@ -92,7 +97,7 @@ export function StationRuntime({
 
   useEffect(() => {
     onStateChange?.(runtime.isError ? undefined : runtime.data)
-    const w = runtime.data?.state?.weightG
+    const w = intakeMode(runtime.data?.state) ? null : runtime.data?.state?.weightG
     const stamp = runtime.data?.receivedAt ?? null
     if (typeof w === 'number' && Number.isFinite(w) && stamp && stamp !== lastStampRef.current) {
       lastStampRef.current = stamp
@@ -107,6 +112,8 @@ export function StationRuntime({
 
   const report = runtime.data
   const s = report?.state
+  const intake = intakeMode(s)
+  const weight = intake ? s?.finalIntakeWeightG : s?.weightG
   const online = !runtime.isError && !!(s && report?.fresh && s.hardwareOnline)
   const rgbKey = s?.rgb && LED_META[s.rgb] ? s.rgb : 'off'
   const [rgbName, rgbHex] = LED_META[rgbKey]
@@ -120,7 +127,7 @@ export function StationRuntime({
       : s.busy
         ? STEPS.find(([k]) => k === s.step)?.[1] ?? 'Đang chạy lượt đo'
         : s.doorClosed === false
-          ? 'Chờ đóng cửa'
+          ? (intake ? 'Cân đầu vào' : 'Chờ đóng cửa')
           : rgbKey === 'blue' && s.blinking
             ? 'Sẵn sàng bắt đầu cân'
             : rgbKey === 'green'
@@ -150,7 +157,7 @@ export function StationRuntime({
   })()
 
   const stable = s?.scaleStable ?? (s?.rawSpreadG != null ? s.rawSpreadG <= 0.2 : s?.weightG != null)
-  const weightCaption = !online || s?.weightG == null
+  const weightCaption = online && intake ? (weight != null ? 'Số cân cuối cùng' : 'Đang cân…') : !online || s?.weightG == null
     ? 'Chưa có số đo'
     : stable
       ? 'Đã ổn định'
@@ -220,7 +227,7 @@ export function StationRuntime({
             KHỐI LƯỢNG CUA <span>HX711 · LOAD CELL</span>
           </div>
           <div className="ga-metric-value">
-            <span>{online ? fmt(s?.weightG, 1) : '—'}</span>
+            <span>{online ? fmt(weight, 1) : '—'}</span>
             <small>g</small>
           </div>
           <div className="ga-metric-bottom">
@@ -228,13 +235,13 @@ export function StationRuntime({
               {weightCaption}
             </span>
             <span className="op-mono">
-              {online && (s?.instantG ?? s?.weightG) != null ? `Tức thời ${fmt(s?.instantG ?? s?.weightG, 2)} g` : ''}
+              {!intake && online && (s?.instantG ?? s?.weightG) != null ? `Tức thời ${fmt(s?.instantG ?? s?.weightG, 2)} g` : ''}
             </span>
           </div>
           <svg className="ga-spark" viewBox="0 0 300 35" preserveAspectRatio="none" aria-label="Biến thiên cân">
-            <path d={sparkPath} />
+            <path d={intake ? '' : sparkPath} />
           </svg>
-          {online && s?.weightG != null && (
+          {!intake && online && s?.weightG != null && (
             <div className="ga-scale-details">
               <span>
                 Dao động thô <b>{fmt(s?.rawSpreadG ?? 0, 3)} g</b>
