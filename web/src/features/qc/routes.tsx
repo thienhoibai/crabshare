@@ -10,6 +10,7 @@ const GradingBatchPage = lazy(() => import('./GradingBatchPage'))
 const SiteVisitListPage = lazy(() => import('./SiteVisitListPage'))
 const SiteVisitReportPage = lazy(() => import('./SiteVisitReportPage'))
 const StandardsPage = lazy(() => import('./StandardsPage'))
+const QcProfilePage = lazy(() => import('./QcProfilePage'))
 
 export const qcRoutes: RouteObject[] = [
   { path: '/qc', element: <QcTasksPage /> },
@@ -20,4 +21,5 @@ export const qcRoutes: RouteObject[] = [
   { path: '/qc/tham-trai', element: <SiteVisitListPage /> },
   { path: '/qc/tham-trai/:assignmentId', element: <SiteVisitReportPage /> },
   { path: '/qc/chuan', element: <StandardsPage /> },
+  { path: '/qc/ho-so', element: <QcProfilePage /> },
 ]

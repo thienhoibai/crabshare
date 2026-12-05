@@ -22,6 +22,7 @@ const AdminBatchDetail = lazy(() => import('./AdminBatchDetail'))
 const AdminFunding = lazy(() => import('./AdminFunding'))
 const AdminParameters = lazy(() => import('./AdminParameters'))
 const AdminAuditLog = lazy(() => import('./AdminAuditLog'))
+const AdminProfilePage = lazy(() => import('./AdminProfilePage'))
 
 export const adminRoutesA: RouteObject[] = [
   { path: '/admin', element: adminOnly(<AdminDashboard />) },
@@ -38,4 +39,6 @@ export const adminRoutesA: RouteObject[] = [
   { path: '/admin/funding', element: adminOnly(<AdminHub hub="batches"><AdminFunding /></AdminHub>) },
   { path: '/admin/parameters', element: adminOnly(<AdminHub hub="system"><AdminParameters /></AdminHub>) },
   { path: '/admin/audit-log', element: adminOnly(<AdminHub hub="system"><AdminAuditLog /></AdminHub>) },
+  // Dùng chung cho cả Quản trị nền tảng và Thẩm định bằng chứng (khung /admin đã kiểm tra hai vai trò này).
+  { path: '/admin/profile', element: <AdminProfilePage /> },
 ]

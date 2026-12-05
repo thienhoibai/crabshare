@@ -234,3 +234,12 @@ export function homePathFor(user: Me): string {
   if (user.roles.includes('Customer')) return '/khach'
   return '/lo'
 }
+
+/** Trang hồ sơ và bảo mật mặc định theo vai trò cao nhất của người dùng. */
+export function profilePathFor(user: Me): string {
+  if (user.roles.includes('PlatformAdmin') || user.roles.includes('EvidenceReviewer')) return '/admin/profile'
+  if (user.roles.includes('QcInspector')) return '/qc/ho-so'
+  if (user.roles.includes('OperatorMember')) return '/operator/profile'
+  if (user.roles.includes('Investor')) return '/nha-dau-tu/ho-so'
+  return '/khach/ho-so'
+}

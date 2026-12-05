@@ -88,4 +88,14 @@ public class AuthControllerTests(WebApplicationFactory<Program> factory) : IClas
         Assert.Equal(HttpStatusCode.BadRequest,
             (await client.PostAsJsonAsync("/api/auth/reset-password", new { token = "", newPassword = "123" })).StatusCode);
     }
+
+    [Fact]
+    public async Task Ho_so_va_doi_mat_khau_khi_chua_dang_nhap_tra_ve_401()
+    {
+        using var client = Client();
+
+        Assert.Equal(HttpStatusCode.Unauthorized, (await client.GetAsync("/api/auth/profile")).StatusCode);
+        Assert.Equal(HttpStatusCode.Unauthorized, (await client.PutAsJsonAsync("/api/auth/profile", new { fullName = "A" })).StatusCode);
+        Assert.Equal(HttpStatusCode.Unauthorized, (await client.PostAsJsonAsync("/api/auth/change-password", new { currentPassword = "old", newPassword = "new-password-1" })).StatusCode);
+    }
 }

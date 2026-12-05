@@ -14,7 +14,14 @@ import '../../../features/investor/investorPages.css'
 
 const initials = (name: string) =>
   name.split(/\s+/).filter(Boolean).slice(-2).map((w) => w[0]).join('').toUpperCase() || 'CS'
-const CUSTOMER_PROFILE = '/khach/ho-so'
+
+const PROFILE_PATHS: Record<Area, string> = {
+  customer: '/khach/ho-so',
+  investor: '/nha-dau-tu/ho-so',
+  operator: '/operator/profile',
+  qc: '/qc/ho-so',
+  admin: '/admin/profile',
+}
 
 /** Mục menu khớp với đường dẫn hiện tại: tiền tố dài nhất (từ matches hoặc href) là đầu của đường dẫn. */
 function activeHref(items: NavItem[], path: string): string | null {
@@ -117,10 +124,13 @@ export default function ConsoleLayout({ area, children }: { area: Area; children
   const roles = user?.roles ?? []
   const name = user?.fullName ?? config.title
   const allItems = config.groups.flatMap((g) => g.items).filter((i) => !i.roles || i.roles.some((r) => roles.includes(r)))
+  const profileHref = PROFILE_PATHS[area]
   const navPath = customer && location.pathname.startsWith('/khach/dat-truoc/') ? '/khach/lo'
     : area === 'investor' && location.pathname.startsWith('/nha-dau-tu/gop-von/') ? '/nha-dau-tu/lo' : location.pathname
-  const customerAccount = customer && (navPath === CUSTOMER_PROFILE || navPath === config.bell)
-  const active = customerAccount ? null : activeHref(allItems, navPath)
+  const onStandaloneAccount =
+    (customer && (navPath === profileHref || navPath === config.bell))
+    || ((area === 'qc' || area === 'admin') && navPath === profileHref)
+  const active = onStandaloneAccount ? null : activeHref(allItems, navPath)
   const tabs = allItems.filter((i) => i.tab).slice(0, 4)
   const others = areasFor(roles).filter((a) => a !== area)
   const signOut = () => { logout(); window.location.href = '/' }
@@ -131,10 +141,10 @@ export default function ConsoleLayout({ area, children }: { area: Area; children
     <a href={config.bell} className="rd-iconbtn o2-bell" aria-label="Cảnh báo và thông báo"
       aria-current={location.pathname === config.bell ? 'page' : undefined}><Bell size={18} aria-hidden="true" /></a>
   ) : null
-  const avatar = customer ? (
-    <a className="rd-avatar o2-account-link" href={CUSTOMER_PROFILE} aria-label="Hồ sơ người dùng" title="Hồ sơ người dùng"
-      aria-current={location.pathname === CUSTOMER_PROFILE ? 'page' : undefined}>{initials(name)}</a>
-  ) : <span className="rd-avatar" title={name}>{initials(name)}</span>
+  const avatar = (
+    <a className="rd-avatar o2-account-link" href={profileHref} aria-label="Hồ sơ người dùng" title="Hồ sơ người dùng"
+      aria-current={location.pathname === profileHref ? 'page' : undefined}>{initials(name)}</a>
+  )
   const card = area === 'operator' ? <OperatorCard /> : (
     <div className="o2-farm">
       <small>Cổng</small>
@@ -143,10 +153,15 @@ export default function ConsoleLayout({ area, children }: { area: Area; children
     </div>
   )
   const identity = (
-    <div className="o2-me">
+    <a
+      href={profileHref}
+      className={`o2-me o2-me--link ${location.pathname === profileHref ? 'is-on' : ''}`}
+      aria-current={location.pathname === profileHref ? 'page' : undefined}
+      title="Mở hồ sơ và bảo mật tài khoản"
+    >
       {area !== 'operator' && <span className="rd-avatar">{initials(name)}</span>}
       <span><b className="truncate">{name}</b><small>{config.title}</small></span>
-    </div>
+    </a>
   )
   const switcher = others.length > 0 && (
     <div className="op-todo">
@@ -175,7 +190,7 @@ export default function ConsoleLayout({ area, children }: { area: Area; children
 
         <header className="o2-mhead">
           <Logo href={config.home} />
-          <div className="o2-top__right">{bell}{customer && avatar}</div>
+          <div className="o2-top__right">{bell}{avatar}</div>
         </header>
 
         <main className="o2-main">

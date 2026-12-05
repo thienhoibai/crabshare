@@ -1,0 +1,232 @@
+/* Trang hồ sơ và bảo mật của cả 6 vai trò (5 cổng):
+   - Khách hàng (/khach/ho-so): xem hồ sơ pháp lý + địa điểm nhận hàng + cập nhật tài khoản & đổi mật khẩu, vừa màn di động.
+   - Nhà đầu tư (/nha-dau-tu/ho-so): thanh 3 bước sẵn sàng + tab Tài khoản & bảo mật, giữ nguyên tab mặc định.
+   - Người nuôi (/operator -> /operator/profile): bấm avatar góc phải mở trang Tài khoản & bảo mật trong hub Cài đặt, hiện 3 thẻ sẵn sàng.
+   - Nhân viên kiểm phẩm (/qc -> /qc/ho-so): bấm avatar góc phải mở hồ sơ kiểm phẩm, hiện 5 chỉ số uy tín & nguyên tắc độc lập.
+   - Quản trị nền tảng (/admin -> /admin/profile) & Thẩm định bằng chứng (/admin/evidence -> /admin/profile):
+     cả hai vai trò mở được /admin/profile, menu Kiểm định bằng chứng vẫn giữ đúng 1 mục. */
+import type {
+  AccountProfileResponse, AuthResponse, OperatorResponse, PartyResponse, PayoutProfileResponse,
+} from '../src/shared/api/api.gen'
+import { TOKEN, daysFromNow, expect, signIn, test, userOf, type Page } from './support/app'
+import { mockAdmin } from './support/admin'
+import { mockCustomer } from './support/customer'
+import { mockInvestor, party as investorParty } from './support/investor'
+import { farm, mockOperator } from './support/operator'
+import { mockQc } from './support/qc'
+
+const fitsPhone = (page: Page) => page.evaluate(() => document.documentElement.scrollWidth <= window.innerWidth)
+
+const baseProfile = (role: Parameters<typeof userOf>[0], extra: Partial<AccountProfileResponse> = {}): AccountProfileResponse => {
+  const u = userOf(role)
+  return {
+    userId: u.userId,
+    email: u.email,
+    fullName: u.fullName,
+    phone: '0901234567',
+    status: 'Active',
+    hasPassword: true,
+    googleLinked: false,
+    createdAt: daysFromNow(-60),
+    lastLoginAt: daysFromNow(-0.1),
+    partyCode: 'DT000123',
+    roleGrants: [{ roleCode: role, grantedAt: daysFromNow(-60) }],
+    qcSummary: null,
+    reviewerSummary: null,
+    adminSummary: null,
+    ...extra,
+  }
+}
+
+test('khách hàng B2B xem hồ sơ, điểm nhận hàng, cập nhật tài khoản và đổi mật khẩu', async ({ page, api }) => {
+  mockCustomer(api)
+  const customerParty: PartyResponse = {
+    partyId: 12, partyCode: 'DT000012', legalName: 'Nhà hàng Hải Sản Biển Xanh', partyType: 'Company',
+    registrationNo: '0312345678', representative: 'Trần Thu Hà', phone: '0901234567',
+    verificationStatus: 'Verified', rejectReason: null, isPlatform: false, legalDossierVerified: true,
+    roles: [{ roleType: 'Customer', status: 'Active', validFrom: daysFromNow(-30), validTo: null, note: null }],
+    sites: [
+      {
+        siteId: 11, siteCode: 'DC-01', siteType: 'DeliveryAddress', name: 'Nhà hàng Quận 1',
+        addressLine: '12 Lê Lợi, Quận 1', province: 'TP. Hồ Chí Minh', fullAddress: '12 Lê Lợi, Quận 1, TP. Hồ Chí Minh',
+        latitude: 10.77, longitude: 106.7, contactName: 'Trần Thu Hà', contactPhone: '0901234567',
+        isDefault: true, status: 'Active', deliveryPinConfirmed: true,
+      },
+    ],
+  }
+  api.get('/api/me/party', customerParty)
+  api.get('/api/me/party/documents', [])
+  api.put('/api/auth/profile', (call): AuthResponse => {
+    const body = call.body as { fullName: string; phone: string | null }
+    return {
+      accessToken: 'token-updated-profile',
+      expiresAt: '2099-01-01T00:00:00Z',
+      user: userOf('Customer', { fullName: body.fullName, phone: body.phone }),
+    }
+  })
+  api.post('/api/auth/change-password', (): AuthResponse => ({
+    accessToken: 'token-rotated-pwd',
+    expiresAt: '2099-01-01T00:00:00Z',
+    user: userOf('Customer', { fullName: 'Trần Thu Hà (Mới)', phone: '0909888777' }),
+  }))
+
+  await signIn(page, userOf('Customer', { phone: '0901234567' }))
+  await page.goto('/khach/ho-so')
+
+  await expect(page.getByRole('heading', { name: 'Hồ sơ', level: 1 })).toBeVisible()
+  await expect(page.getByRole('heading', { name: 'Nhà hàng Hải Sản Biển Xanh' })).toBeVisible()
+  await expect(page.getByText('Nhà hàng Quận 1')).toBeVisible()
+  await expect(page.getByText('Đã ghim toạ độ', { exact: true })).toBeVisible()
+
+  await page.getByRole('button', { name: 'Cập nhật tài khoản' }).click()
+  const editDialog = page.getByRole('dialog', { name: 'Cập nhật thông tin tài khoản' })
+  await editDialog.getByLabel(/Họ và tên/).fill('Trần Thu Hà (Mới)')
+  await editDialog.getByLabel(/Số điện thoại liên hệ/).fill('0909888777')
+  await editDialog.getByRole('button', { name: 'Lưu thay đổi' }).click()
+  await expect(editDialog).toHaveCount(0)
+  expect(api.sent('PUT', '/api/auth/profile')[0].body).toEqual({ fullName: 'Trần Thu Hà (Mới)', phone: '0909888777' })
+
+  await page.getByRole('button', { name: 'Đổi mật khẩu', exact: true }).click()
+  const pwdDialog = page.getByRole('dialog', { name: 'Đổi mật khẩu đăng nhập' })
+  await pwdDialog.getByLabel(/Mật khẩu hiện tại/).fill('old-password-1')
+  await pwdDialog.getByLabel(/^Mật khẩu mới/).fill('new-password-2026')
+  await pwdDialog.getByLabel(/Nhập lại mật khẩu mới/).fill('new-password-2026')
+  await pwdDialog.getByRole('button', { name: 'Cập nhật mật khẩu' }).click()
+  await expect(pwdDialog).toHaveCount(0)
+  expect(api.sent('POST', '/api/auth/change-password')).toHaveLength(1)
+
+  await page.setViewportSize({ width: 390, height: 844 })
+  expect(await fitsPhone(page)).toBe(true)
+})
+
+test('nhà đầu tư mở thanh sẵn sàng và đổi mật khẩu tại tab Tài khoản & bảo mật', async ({ page, api }) => {
+  mockInvestor(api)
+  api.get('/api/me/party', investorParty)
+  api.get('/api/auth/profile', baseProfile('Investor'))
+  api.post('/api/auth/change-password', (): AuthResponse => ({
+    accessToken: 'investor-rotated-token',
+    expiresAt: '2099-01-01T00:00:00Z',
+    user: userOf('Investor'),
+  }))
+
+  await signIn(page, 'Investor')
+  await page.goto('/nha-dau-tu/ho-so')
+  await expect(page.getByText('1. Xác minh danh tính eKYC')).toBeVisible()
+  await expect(page.getByText('2. Tài khoản nhận tiền')).toBeVisible()
+  await expect(page.getByText('3. Tài khoản & bảo mật')).toBeVisible()
+
+  await page.getByRole('tab', { name: 'Tài khoản & bảo mật' }).click()
+  await expect(page.getByRole('heading', { name: 'Mật khẩu và bảo mật phiên' })).toBeVisible()
+  await page.getByLabel(/Mật khẩu hiện tại/).fill('old-pass-123')
+  await page.getByLabel(/^Mật khẩu mới/).fill('new-pass-4567')
+  await page.getByLabel(/Xác nhận mật khẩu mới/).fill('new-pass-4567')
+  await page.getByRole('button', { name: 'Đổi mật khẩu', exact: true }).click()
+  expect(api.sent('POST', '/api/auth/change-password')).toHaveLength(1)
+})
+
+test('người nuôi mở trang Tài khoản & bảo mật từ avatar góc phải và thấy 3 thẻ sẵn sàng', async ({ page, api }) => {
+  mockOperator(api)
+  const op: OperatorResponse = { ...farm, farmLatitude: 9.176, farmLongitude: 105.152, farmPhotos: [] }
+  const opParty: PartyResponse = {
+    partyId: 70, partyCode: 'DT000070', legalName: farm.legalName, partyType: 'Household',
+    registrationNo: 'HKD-2026-01', representative: 'Nguyễn Văn Năm', phone: '0912345678',
+    verificationStatus: 'Verified', rejectReason: null, isPlatform: false, legalDossierVerified: true,
+    roles: [{ roleType: 'Farmer', status: 'Active', validFrom: daysFromNow(-40), validTo: null, note: null }],
+    sites: [],
+  }
+  const payout: PayoutProfileResponse = {
+    ownerType: 'Operator',
+    expectedHolderName: farm.legalName,
+    recipientVerified: true,
+    verificationMethod: 'OperatorApproval',
+    account: {
+      payoutAccountId: 1, bankCode: 'VCB', accountNo: '0123456789', accountHolderName: farm.legalName,
+      nameMatchStatus: 'Matched', status: 'Active', updatedAt: daysFromNow(-5),
+    },
+  }
+  api.get('/api/operators/me', op)
+  api.get('/api/me/party', opParty)
+  api.get('/api/me/payout-account', payout)
+  api.get('/api/auth/profile', baseProfile('OperatorMember', { partyCode: 'DT000070' }))
+
+  await signIn(page, 'OperatorMember')
+  await page.goto('/operator')
+  await page.getByRole('link', { name: 'Hồ sơ người dùng' }).click()
+
+  await expect(page).toHaveURL(/\/operator\/profile$/)
+  await expect(page.getByRole('heading', { name: 'Tài khoản và tổng quan hộ nuôi', level: 1 })).toBeVisible()
+  await expect(page.getByText('Hồ sơ cơ sở nuôi')).toBeVisible()
+  await expect(page.getByText('Tài khoản nhận giải ngân')).toBeVisible()
+  await expect(page.getByText('VCB · ••••••6789')).toBeVisible()
+  await expect(page.getByText('Chuỗi cung ứng & đối tác')).toBeVisible()
+})
+
+test('nhân viên kiểm phẩm mở hồ sơ kiểm phẩm với thống kê uy tín và nguyên tắc độc lập', async ({ page, api }) => {
+  mockQc(api)
+  api.get('/api/auth/profile', baseProfile('QcInspector', {
+    partyCode: 'DT000201',
+    qcSummary: {
+      grantedAt: daysFromNow(-90),
+      pendingTasksCount: 3,
+      incomingInspectedCrabsCount: 145,
+      approvedCrabsCount: 320,
+      acceptedClaimsCount: 1,
+      completedSiteVisitsCount: 9,
+    },
+  }))
+
+  await signIn(page, 'QcInspector')
+  await page.goto('/qc')
+  await page.getByRole('link', { name: 'Hồ sơ người dùng' }).click()
+
+  await expect(page).toHaveURL(/\/qc\/ho-so$/)
+  await expect(page.getByRole('heading', { name: 'Hồ sơ kiểm phẩm và bảo mật', level: 1 })).toBeVisible()
+  await expect(page.getByText('Trong pool kiểm phẩm', { exact: true })).toBeVisible()
+  await expect(page.getByText('320', { exact: true })).toBeVisible()
+  await expect(page.getByText('145', { exact: true })).toBeVisible()
+  await expect(page.getByText('9', { exact: true })).toBeVisible()
+  await expect(page.getByText(/Hệ thống phân việc ngẫu nhiên từ pool kiểm phẩm/)).toBeVisible()
+  expect(api.calls.every((c) => c.auth === `Bearer ${TOKEN}`)).toBe(true)
+})
+
+test('quản trị nền tảng và thẩm định bằng chứng đều mở được /admin/profile đúng phạm vi quyền', async ({ page, api }) => {
+  mockAdmin(api)
+  api.get('/api/auth/profile', baseProfile('PlatformAdmin', {
+    adminSummary: {
+      grantedAt: daysFromNow(-120),
+      auditActionsCount: 84,
+      verifiedPartiesCount: 19,
+      approvedOperatorsCount: 7,
+    },
+  }))
+
+  await signIn(page, 'PlatformAdmin')
+  await page.goto('/admin/audit-log')
+  await page.getByRole('link', { name: 'Hồ sơ người dùng' }).click()
+  await expect(page).toHaveURL(/\/admin\/profile$/)
+  await expect(page.getByRole('heading', { name: 'Hồ sơ quản trị và bảo mật', level: 1 })).toBeVisible()
+  await expect(page.getByRole('heading', { name: 'Phạm vi điều hành và nhật ký kiểm toán' })).toBeVisible()
+  await expect(page.getByText('84', { exact: true })).toBeVisible()
+
+  // Kiểm tra vai trò Thẩm định bằng chứng (EvidenceReviewer): mở được /admin/profile và giữ nguyên 1 mục trong menu.
+  api.get('/api/evidence-review', { items: [], page: 1, pageSize: 20, total: 0 })
+  api.get('/api/auth/profile', baseProfile('EvidenceReviewer', {
+    reviewerSummary: {
+      grantedAt: daysFromNow(-45),
+      pendingFlaggedCount: 4,
+      reviewedTotalCount: 28,
+      passCount: 20,
+      needMoreEvidenceCount: 5,
+      failCount: 3,
+    },
+  }))
+  await signIn(page, 'EvidenceReviewer')
+  await page.goto('/admin/evidence')
+  const menu = page.getByRole('navigation', { name: 'Menu Quản trị nền tảng' })
+  await expect(menu.getByRole('link')).toHaveCount(1)
+  await page.getByRole('link', { name: 'Hồ sơ người dùng' }).click()
+  await expect(page).toHaveURL(/\/admin\/profile$/)
+  await expect(page.getByRole('heading', { name: 'Hoạt động thẩm định bằng chứng' })).toBeVisible()
+  await expect(page.getByText('28', { exact: true })).toBeVisible()
+  await expect(page.getByRole('heading', { name: 'Phạm vi điều hành và nhật ký kiểm toán' })).toHaveCount(0)
+})
