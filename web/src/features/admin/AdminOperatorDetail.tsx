@@ -1,6 +1,7 @@
 /* /admin/operators/:id — Trang xét duyệt chi tiết hồ sơ hộ nuôi (UC05):
-   Gom toàn bộ thông tin pháp lý, tài khoản đại diện, giấy chứng nhận ĐKKD, bản đồ vị trí trại và ảnh thực tế dàn hộp vào bố cục 2 cột .op-split + OpAside. */
-import { useState } from 'react'
+   Bố cục 2 cột .op-split + OpAside. Khi hồ sơ đang Chờ duyệt, Quản trị viên tick xác nhận từng mục ở cột trái
+   thì mục tương ứng ở cột phải mới chuyển tích xanh và mở khóa nút Duyệt hồ sơ. */
+import { useEffect, useState } from 'react'
 import { useParams } from 'react-router'
 import { ArrowLeft, Check, ExternalLink, Pause, X } from 'lucide-react'
 import type {
@@ -12,7 +13,7 @@ import {
   formatDate, label, useGet, useSend, type FlowStep,
 } from '../../shared/ui/console'
 import { ReasonField } from './adminPartA'
-import { FarmEvidenceSection, PartyDocumentGallery, PrivacyAssuranceNote } from './PartyDossier'
+import { FarmEvidenceSection, PartyDocumentGallery, PrivacyAssuranceNote, ReviewCheckBar, scrollToReviewSection } from './PartyDossier'
 
 const UNBOUNDED_SLOT_CAPACITY = 1_000_000
 type Action = 'reject' | 'suspend' | 'reinstate'
@@ -23,6 +24,8 @@ const ACTION_TEXT: Record<Action, { title: string; confirm: string; done: string
   reinstate: { title: 'Khôi phục hộ nuôi', confirm: 'Khôi phục', done: 'Đã khôi phục hộ nuôi.' },
 }
 
+const INITIAL_CHECKS = { legal: false, docs: false, map: false, photos: false }
+
 export default function AdminOperatorDetail() {
   const admin = useAuthStore((s) => s.user)
   const { id = '' } = useParams()
@@ -32,16 +35,18 @@ export default function AdminOperatorDetail() {
   const partyQuery = useGet<PartyResponse>(partyId ? `/api/admin/parties/${partyId}` : null)
   const dossierQuery = useGet<PartyDossierResponse>(partyId ? `/api/admin/parties/${partyId}/dossier` : null)
 
-  const [confirmed, setConfirmed] = useState(false)
+  const [checks, setChecks] = useState(INITIAL_CHECKS)
   const [action, setAction] = useState<Action | null>(null)
   const [reason, setReason] = useState('')
   const [identifierMismatch, setIdentifierMismatch] = useState(false)
   const close = () => { setAction(null); setReason(''); setIdentifierMismatch(false) }
 
+  useEffect(() => { setChecks(INITIAL_CHECKS) }, [id])
+
   const approve = useSend<AdminOperatorResponse, ApproveOperatorRequest>(
     'post',
     `/api/admin/operators/${id}/approve`,
-    { success: 'Đã duyệt hồ sơ hộ nuôi.', quietError: true, onSuccess: () => setConfirmed(false) },
+    { success: 'Đã duyệt hồ sơ hộ nuôi.', quietError: true, onSuccess: () => setChecks(INITIAL_CHECKS) },
   )
   const decide = useSend<AdminOperatorResponse, OperatorDecisionRequest>(
     'post',
@@ -69,37 +74,81 @@ export default function AdminOperatorDetail() {
         const taxLabel = company ? 'Mã số thuế doanh nghiệp' : individual ? 'Số CCCD' : 'Số định danh của chủ hộ'
         const primaryAccount = dossier?.accounts[0] ?? null
         const docs = dossier?.documents ?? []
+        const hasLegal = Boolean(farm.legalName && farm.taxCode)
+        const hasDocs = individual || docs.length > 0
         const hasCoords = farm.farmLatitude != null && farm.farmLongitude != null
         const photoCount = farm.farmPhotos?.length ?? (farm.hasFarmPhoto ? 1 : 0)
+        const reviewing = farm.status === 'Submitted'
+        const approved = farm.status === 'Approved'
 
-        const steps: FlowStep[] = [
+        const rawSteps = [
           {
+            key: 'legal' as const,
+            targetId: 'review-legal',
             title: 'Thông tin pháp lý & Liên hệ',
-            sub: `${partyType ? label('partyType', partyType) : 'Chưa rõ loại hình'} · ${primaryAccount?.phone ?? party?.phone ?? 'chưa có SĐT'}`,
-            state: farm.legalName && farm.taxCode ? 'done' : 'bad',
+            ready: hasLegal,
+            checked: checks.legal,
+            waitingSub: `${partyType ? label('partyType', partyType) : 'Chưa rõ loại hình'} · ${primaryAccount?.phone ?? party?.phone ?? 'chưa có SĐT'}`,
+            missingSub: 'Thiếu tên pháp lý hoặc mã định danh',
           },
-          individual
-            ? {
-                title: 'Đối chiếu CCCD cá nhân',
-                sub: primaryAccount?.ekycResult ? `eKYC: ${label('kyc', primaryAccount.ekycResult)}` : 'Đối chiếu CCCD trực tiếp khi xét duyệt',
-                state: primaryAccount?.ekycResult === 'Passed' ? 'done' : 'now',
-              }
-            : {
-                title: 'Giấy chứng nhận đăng ký kinh doanh',
-                sub: docs.length > 0 ? `Đã nộp ${docs.length} tệp giấy tờ` : 'Chưa có giấy chứng nhận ĐKKD',
-                state: docs.length > 0 ? 'done' : 'bad',
-              },
           {
+            key: 'docs' as const,
+            targetId: 'review-docs',
+            title: individual ? 'Đối chiếu CCCD cá nhân' : 'Giấy chứng nhận đăng ký kinh doanh',
+            ready: hasDocs,
+            checked: checks.docs,
+            waitingSub: individual
+              ? (primaryAccount?.ekycResult ? `eKYC: ${label('kyc', primaryAccount.ekycResult)}` : 'Đối chiếu CCCD trực tiếp')
+              : `Đã nộp ${docs.length} tệp giấy tờ · chờ đối chiếu`,
+            missingSub: 'Chưa có tệp giấy chứng nhận ĐKKD',
+          },
+          {
+            key: 'map' as const,
+            targetId: 'review-map',
             title: 'Vị trí cơ sở nuôi trên bản đồ',
-            sub: hasCoords ? 'Đã xác nhận ghim tọa độ' : 'Thiếu tọa độ bản đồ',
-            state: hasCoords ? 'done' : 'bad',
+            ready: hasCoords,
+            checked: checks.map,
+            waitingSub: 'Đã ghim vị trí trại · chờ kiểm tra',
+            missingSub: 'Chưa ghim vị trí trên bản đồ',
           },
           {
+            key: 'photos' as const,
+            targetId: 'review-photos',
             title: 'Ảnh thực tế dàn nuôi & hộp có số',
-            sub: photoCount > 0 ? `Đã gửi ${photoCount} ảnh` : 'Chưa có ảnh cơ sở nuôi',
-            state: photoCount > 0 ? 'done' : 'bad',
+            ready: photoCount > 0,
+            checked: checks.photos,
+            waitingSub: `Đã gửi ${photoCount} ảnh · chờ kiểm tra`,
+            missingSub: 'Chưa có ảnh cơ sở nuôi',
           },
         ]
+
+        const firstUncheckedIndex = rawSteps.findIndex((s) => s.ready && !s.checked)
+        const checkedCount = rawSteps.filter((s) => s.ready && s.checked).length
+        const allChecked = reviewing && checkedCount === rawSteps.length
+
+        const steps: FlowStep[] = rawSteps.map((s, idx) => {
+          if (!reviewing) {
+            return {
+              title: s.title,
+              sub: approved ? 'Đã thẩm định' : s.ready ? s.waitingSub : s.missingSub,
+              state: approved ? 'done' : s.ready ? 'todo' : 'bad',
+              onClick: () => scrollToReviewSection(s.targetId),
+            }
+          }
+          const state: FlowStep['state'] = !s.ready
+            ? 'bad'
+            : s.checked
+              ? 'done'
+              : idx === firstUncheckedIndex
+                ? 'now'
+                : 'todo'
+          return {
+            title: s.title,
+            sub: !s.ready ? s.missingSub : s.checked ? 'Đã kiểm tra' : s.waitingSub,
+            state,
+            onClick: () => scrollToReviewSection(s.targetId),
+          }
+        })
 
         return (
           <>
@@ -127,46 +176,78 @@ export default function AdminOperatorDetail() {
 
             <div className="op-split">
               <div>
-                <OpPanel
-                  title="Thông tin pháp lý & Người đại diện"
-                  action={partyId ? (
-                    <a className="op-link op-inline" href={`/admin/parties/${partyId}`}>
-                      Hồ sơ đối tác <ExternalLink size={14} />
-                    </a>
-                  ) : undefined}
-                >
-                  <OpKv
-                    items={[
-                      { label: 'Loại hình đối tác', value: partyType ? label('partyType', partyType) : '—' },
-                      { label: 'Tên pháp lý', value: farm.legalName },
-                      { label: taxLabel, value: <span className="op-mono">{farm.taxCode}</span> },
-                      { label: 'Số đăng ký kinh doanh', value: individual ? 'Không có (cá nhân)' : <span className="op-mono">{farm.businessRegNo ?? party?.registrationNo ?? '—'}</span> },
-                      { label: 'Người đại diện', value: party?.representative ?? primaryAccount?.fullName ?? '—' },
-                      { label: 'Liên hệ (Email / SĐT)', value: [primaryAccount?.email, party?.phone ?? primaryAccount?.phone].filter(Boolean).join(' · ') || '—' },
-                    ]}
-                  />
-                </OpPanel>
+                <div id="review-legal">
+                  <OpPanel
+                    title="Thông tin pháp lý & Người đại diện"
+                    action={partyId ? (
+                      <a className="op-link op-inline" href={`/admin/parties/${partyId}`}>
+                        Hồ sơ đối tác <ExternalLink size={14} />
+                      </a>
+                    ) : undefined}
+                  >
+                    <OpKv
+                      items={[
+                        { label: 'Loại hình đối tác', value: partyType ? label('partyType', partyType) : '—' },
+                        { label: 'Tên pháp lý', value: farm.legalName },
+                        { label: taxLabel, value: <span className="op-mono">{farm.taxCode}</span> },
+                        { label: 'Số đăng ký kinh doanh', value: individual ? 'Không có (cá nhân)' : <span className="op-mono">{farm.businessRegNo ?? party?.registrationNo ?? '—'}</span> },
+                        { label: 'Người đại diện', value: party?.representative ?? primaryAccount?.fullName ?? '—' },
+                        { label: 'Liên hệ (Email / SĐT)', value: [primaryAccount?.email, party?.phone ?? primaryAccount?.phone].filter(Boolean).join(' · ') || '—' },
+                      ]}
+                    />
+                    {reviewing && (
+                      <ReviewCheckBar
+                        checked={checks.legal}
+                        onChange={(next) => setChecks((prev) => ({ ...prev, legal: next }))}
+                        label="Thông tin pháp lý, mã định danh và người đại diện"
+                        disabled={!hasLegal}
+                        disabledHint="Hồ sơ thiếu tên pháp lý hoặc mã định danh."
+                      />
+                    )}
+                  </OpPanel>
+                </div>
 
-                <OpPanel title="Giấy chứng nhận đăng ký kinh doanh & Căn cứ pháp lý">
-                  <PrivacyAssuranceNote />
-                  {individual ? (
-                    <OpNote>Đối tác cá nhân không nộp giấy ĐKKD. Đối chiếu số CCCD ({farm.taxCode}) với thông tin khai trước khi xác nhận.</OpNote>
-                  ) : partyId && docs.length > 0 ? (
-                    <PartyDocumentGallery partyId={partyId} documents={docs} />
-                  ) : (
-                    <OpNote tone="danger">Chưa thấy tệp giấy chứng nhận đăng ký kinh doanh trong hồ sơ đối tác.</OpNote>
-                  )}
-                </OpPanel>
+                <div id="review-docs">
+                  <OpPanel title="Giấy chứng nhận đăng ký kinh doanh & Căn cứ pháp lý">
+                    <PrivacyAssuranceNote />
+                    {individual ? (
+                      <OpNote>Đối tác cá nhân không nộp giấy ĐKKD. Đối chiếu số CCCD ({farm.taxCode}) với thông tin khai trước khi xác nhận.</OpNote>
+                    ) : partyId && docs.length > 0 ? (
+                      <PartyDocumentGallery partyId={partyId} documents={docs} />
+                    ) : (
+                      <OpNote tone="danger">Chưa thấy tệp giấy chứng nhận đăng ký kinh doanh trong hồ sơ đối tác.</OpNote>
+                    )}
+                    {reviewing && (
+                      <ReviewCheckBar
+                        checked={checks.docs}
+                        onChange={(next) => setChecks((prev) => ({ ...prev, docs: next }))}
+                        label={individual ? 'Đã đối chiếu số CCCD cá nhân với thông tin khai' : 'Giấy chứng nhận ĐKKD khớp tên pháp lý và mã số'}
+                        disabled={!hasDocs}
+                        disabledHint="Chưa thể xác nhận vì hồ sơ chưa có tệp giấy chứng nhận ĐKKD."
+                      />
+                    )}
+                  </OpPanel>
+                </div>
 
                 <OpPanel title="Cơ sở nuôi chính & Ảnh dàn hộp thực tế">
-                  <FarmEvidenceSection farm={farm} />
+                  <FarmEvidenceSection
+                    farm={farm}
+                    review={reviewing ? {
+                      mapChecked: checks.map,
+                      onMapCheck: (next) => setChecks((prev) => ({ ...prev, map: next })),
+                      photosChecked: checks.photos,
+                      onPhotosCheck: (next) => setChecks((prev) => ({ ...prev, photos: next })),
+                    } : undefined}
+                  />
                 </OpPanel>
               </div>
 
               <OpAside>
                 <div className="admin-review-aside__head">
                   <h2 className="rd-h3">Thẩm định hồ sơ</h2>
-                  <StatusBadge kind="operator" value={farm.status} />
+                  {reviewing
+                    ? <OpBadge tone={allChecked ? 'ok' : 'warn'}>{checkedCount}/{rawSteps.length} đã kiểm</OpBadge>
+                    : <StatusBadge kind="operator" value={farm.status} />}
                 </div>
 
                 <OpFlow steps={steps} />
@@ -180,18 +261,18 @@ export default function AdminOperatorDetail() {
                   ]}
                 />
 
-                {farm.status === 'Submitted' && (
+                {reviewing && (
                   <div className="admin-review-aside__actions">
-                    <Checkbox checked={confirmed} onChange={setConfirmed}>
-                      {individual
-                        ? 'Đã đối chiếu CCCD với thông tin khai và ảnh cơ sở nuôi'
-                        : 'Đã đối chiếu mã số thuế, giấy chứng nhận ĐKKD và ảnh cơ sở nuôi'}
-                    </Checkbox>
+                    {!allChecked && (
+                      <small className="rd-muted">
+                        Tick xác nhận đủ {rawSteps.length} mục ở cột trái ({checkedCount}/{rawSteps.length}) để mở nút duyệt hồ sơ.
+                      </small>
+                    )}
                     {approve.error ? <OpNote tone="danger">Không duyệt được hồ sơ. Kiểm tra lại thông tin.</OpNote> : null}
                     <OpBtn
                       full
                       variant="primary"
-                      disabled={!confirmed || approve.isPending}
+                      disabled={!allChecked || approve.isPending}
                       onClick={() => approve.mutate({ approvedSlotCapacity: UNBOUNDED_SLOT_CAPACITY })}
                     >
                       <Check size={16} /> {approve.isPending ? 'Đang duyệt…' : 'Duyệt hồ sơ hộ nuôi'}

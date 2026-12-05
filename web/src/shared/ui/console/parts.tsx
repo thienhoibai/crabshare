@@ -335,18 +335,30 @@ export function OpMeter({ label, value, max, display, tone }: { label: string; v
   )
 }
 
-export type FlowStep = { title: ReactNode; sub?: ReactNode; state?: 'done' | 'now' | 'bad' | 'todo' }
+export type FlowStep = { title: ReactNode; sub?: ReactNode; state?: 'done' | 'now' | 'bad' | 'todo'; onClick?: () => void }
 
 /** Các bước xếp dọc có chấm trạng thái (điều kiện quyết toán, tiến trình đơn, mốc giải ngân). */
 export function OpFlow({ steps }: { steps: FlowStep[] }) {
   return (
     <ol className="op-flow">
-      {steps.map((s, i) => (
-        <li key={i} className={s.state && s.state !== 'todo' ? `is-${s.state}` : ''}>
-          <span className="op-flow__dot">{s.state === 'done' ? '✓' : s.state === 'bad' ? '!' : i + 1}</span>
-          <div><b>{s.title}</b>{s.sub && <small>{s.sub}</small>}</div>
-        </li>
-      ))}
+      {steps.map((s, i) => {
+        const cls = [s.state && s.state !== 'todo' ? `is-${s.state}` : '', s.onClick ? 'is-clickable' : ''].filter(Boolean).join(' ')
+        return (
+          <li key={i} className={cls} onClick={s.onClick}>
+            <span className="op-flow__dot">{s.state === 'done' ? '✓' : s.state === 'bad' ? '!' : i + 1}</span>
+            <div>
+              {s.onClick ? (
+                <button type="button" className="op-flow__btn" onClick={(e) => { e.stopPropagation(); s.onClick?.() }}>
+                  <b>{s.title}</b>
+                  {s.sub && <small>{s.sub}</small>}
+                </button>
+              ) : (
+                <><b>{s.title}</b>{s.sub && <small>{s.sub}</small>}</>
+              )}
+            </div>
+          </li>
+        )
+      })}
     </ol>
   )
 }

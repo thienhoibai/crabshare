@@ -2,6 +2,7 @@
    Đối tác & Tài khoản, Lô & Gọi vốn, Chất lượng & Thiết bị, Cảnh báo & Khiếu nại, Tiền & Quyết toán, Hệ thống. */
 import type { ReactNode } from 'react'
 import { useLocation } from 'react-router'
+import { useGet } from '../../shared/ui/console'
 
 export type AdminHubKey = 'parties' | 'batches' | 'quality' | 'queue' | 'finance' | 'system'
 
@@ -61,14 +62,29 @@ const HUBS: Record<AdminHubKey, { ariaLabel: string; tabs: HubTab[] }> = {
 export function AdminHub({ hub, children }: { hub: AdminHubKey; children: ReactNode }) {
   const { pathname } = useLocation()
   const { ariaLabel, tabs } = HUBS[hub]
+  const isPartiesHub = hub === 'parties'
+  const pendingParties = useGet<{ total: number }>(isPartiesHub ? '/api/admin/parties' : null, { verificationStatus: 'Pending', pageSize: 1 })
+  const pendingFarms = useGet<{ total: number }>(isPartiesHub ? '/api/admin/operators' : null, { status: 'Submitted', pageSize: 1 })
+  const failedKyc = useGet<{ total: number }>(isPartiesHub ? '/api/admin/kyc-checks' : null, { pageSize: 1 })
+
+  const counts: Record<string, number | undefined> = isPartiesHub
+    ? {
+        '/admin/parties': pendingParties.data?.total,
+        '/admin/operators': pendingFarms.data?.total,
+        '/admin/users': failedKyc.data?.total,
+      }
+    : {}
+
   return (
     <>
       <nav className="op-tabs op-tabs--wrap" aria-label={ariaLabel} style={{ marginBottom: 16 }}>
         {tabs.map((tab) => {
           const active = pathname === tab.href || pathname.startsWith(`${tab.href}/`)
+          const count = counts[tab.href] ?? 0
           return (
             <a key={tab.href} href={tab.href} className={active ? 'is-on' : ''} aria-current={active ? 'page' : undefined}>
               {tab.label}
+              {count > 0 && <i>{count > 99 ? '99+' : count}</i>}
             </a>
           )
         })}

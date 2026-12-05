@@ -265,7 +265,8 @@ public sealed class PartyService(AppDbContext db, ICurrentUser me, PartyDirector
                         (filter.RoleType == null || p.Roles.Any(r => r.RoleType == filter.RoleType && r.ValidTo == null)))
             .OrderByDescending(p => p.PartyId)
             .Select(p => new PartySummaryResponse(p.PartyId, p.PartyCode, p.LegalName, p.PartyType, p.VerificationStatus,
-                p.Roles.Where(r => r.Status == "Active" && r.ValidTo == null).Select(r => r.RoleType).ToList()))
+                p.Roles.Where(r => r.Status == "Active" && r.ValidTo == null).Select(r => r.RoleType).ToList(),
+                p.Roles.Where(r => r.Status == "Pending" && r.ValidTo == null).Select(r => r.RoleType).ToList()))
             .ToPagedAsync(paging, ct);
     }
 

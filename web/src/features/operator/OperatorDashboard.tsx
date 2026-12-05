@@ -1,11 +1,12 @@
 import { useState } from 'react'
 import { useQueries } from '@tanstack/react-query'
-import { Camera, ChevronRight, NotebookPen, Plus } from 'lucide-react'
+import { Boxes, Camera, ChevronRight, Handshake, Landmark, NotebookPen, Plus, RefreshCw } from 'lucide-react'
 import type {
-  AlertResponse, DeviceResponse, GoodsReceiptResponse, OperatorDashboardResponse, OperatorResponse, PagedResultOfBatchResponse, PagedResultOfOperatorEvidenceItem,
+  AlertResponse, DeviceResponse, GoodsReceiptResponse, OperatorDashboardResponse, OperatorResponse, PagedResultOfBatchResponse, PagedResultOfOperatorEvidenceItem, PartyResponse,
 } from '../../shared/api/api.gen'
 import {
-  OpEmpty, OpHeading, OpLoading, OpNote, OpPanel, QueryView, errorMessage, http, useGet,
+  OpAside, OpBtn, OpEmpty, OpFlow, OpHeading, OpKv, OpLoading, OpNote, OpPanel, QueryView, StatusBadge,
+  errorMessage, formatDateTime, http, useGet,
 } from '../../shared/ui/console'
 import { isEnded, num, type OperatorTrancheBrief } from './opA'
 import SuspendedOperatorBanner from './SuspendedOperatorBanner'
@@ -33,8 +34,12 @@ export default function OperatorDashboard() {
   const today = farmDay(now)
   const todayText = farmDayLabel(now)
 
-  const operator = useGet<OperatorResponse>('/api/operators/me', undefined, { retry: false })
+  const operator = useGet<OperatorResponse>('/api/operators/me', undefined, {
+    retry: false,
+    refetchInterval: (query) => (query.state.data?.status === 'Submitted' ? 8_000 : false),
+  })
   const canOperate = operator.data?.status === 'Approved' || operator.data?.status === 'Suspended'
+  const party = useGet<PartyResponse>('/api/me/party', undefined, { retry: false, enabled: operator.data?.status === 'Submitted' })
   const dash = useGet<OperatorDashboardResponse>('/api/operators/me/dashboard', undefined, { retry: false, enabled: canOperate })
   const batches = useGet<PagedResultOfBatchResponse>('/api/operators/me/batches', { pageSize: 100 }, { enabled: canOperate })
   const alerts = useGet<AlertResponse[]>('/api/operators/me/alerts', undefined, { retry: false, enabled: canOperate })
@@ -151,20 +156,124 @@ export default function OperatorDashboard() {
   if (operator.isPending) return <OpLoading />
 
   if (!canOperate) {
-    const status = operator.data?.status
+    const op = operator.data
+    const status = op?.status
+    if (status === 'Submitted' && op) {
+      const photoCount = op.farmPhotos?.length ?? (op.hasFarmPhoto ? 1 : 0)
+      const hasCoords = op.farmLatitude != null && op.farmLongitude != null
+      return (
+        <>
+          <OpHeading
+            eyebrow={party.data?.partyCode ? `Mã đối tác: ${party.data.partyCode}` : 'Cổng người nuôi'}
+            title={op.legalName}
+            action={<StatusBadge kind="operator" value={op.status} />}
+          />
+
+          <div className="op-split">
+            <div>
+              <OpPanel title="Tiến trình kích hoạt hộ nuôi" accent>
+                <OpNote tone="info">
+                  Hồ sơ đã gửi và đang chờ Admin xét duyệt. Sau khi được duyệt bạn có thể đánh số hộp và tạo Lô.
+                </OpNote>
+                <OpFlow
+                  steps={[
+                    {
+                      title: 'Đã nộp hồ sơ pháp lý & minh chứng cơ sở nuôi',
+                      sub: op.submittedAt ? `Gửi lúc ${formatDateTime(op.submittedAt)} · Đã khoá thông tin để đối chiếu` : 'Đã khoá thông tin để đối chiếu',
+                      state: 'done',
+                    },
+                    {
+                      title: 'Quản trị viên thẩm định hồ sơ',
+                      sub: 'Đối chiếu giấy chứng nhận ĐKKD / CCCD, vị trí ghim bản đồ và ảnh dàn hộp có số. Trang tự động cập nhật khi có kết quả.',
+                      state: 'now',
+                    },
+                    {
+                      title: 'Mở khoá vận hành: Đánh số hộp, Tài khoản nhận tiền & Tạo Lô P',
+                      sub: 'Tự động mở ngay khi Quản trị viên phê duyệt',
+                      state: 'todo',
+                    },
+                  ]}
+                />
+                <div className="op-inline">
+                  <OpBtn sm variant="ghost" onClick={() => void operator.refetch()} disabled={operator.isFetching}>
+                    <RefreshCw size={15} aria-hidden="true" /> {operator.isFetching ? 'Đang kiểm tra…' : 'Kiểm tra trạng thái'}
+                  </OpBtn>
+                  <a className="rd-btn rd-btn--ghost rd-btn--sm" href="/operator/register">Xem hồ sơ đã nộp</a>
+                </div>
+              </OpPanel>
+
+              <OpPanel title="Tóm tắt hồ sơ đã gửi">
+                <OpKv
+                  items={[
+                    { label: 'Tên cơ sở', value: op.legalName },
+                    { label: 'Mã số thuế / Số định danh', value: <span className="op-mono">{op.taxCode}</span> },
+                    ...(op.businessRegNo ? [{ label: 'Số đăng ký kinh doanh', value: <span className="op-mono">{op.businessRegNo}</span> }] : []),
+                    { label: 'Địa chỉ cơ sở nuôi chính', value: op.farmAddress },
+                    { label: 'Tọa độ cơ sở nuôi', value: hasCoords ? <span className="op-mono">{op.farmLatitude!.toFixed(6)}, {op.farmLongitude!.toFixed(6)}</span> : 'Chưa ghim' },
+                    { label: 'Ảnh dàn nuôi & hộp có số', value: `${photoCount} ảnh đã tải` },
+                  ]}
+                />
+                <p className="op-reg__subnote">
+                  Lưu ý: Nếu có thêm cơ sở nuôi khác, bạn có thể thêm sau khi được duyệt và gửi ảnh xác minh cho từng cơ sở.
+                </p>
+              </OpPanel>
+            </div>
+
+            <OpAside>
+              <h2 className="rd-h3">Chuẩn bị trong lúc chờ duyệt</h2>
+              <small className="rd-muted">Bạn có thể khai báo trước đối tác để tiết kiệm thời gian ngay khi mở Lô.</small>
+
+              <div className="op-todo">
+                <a href="/operator/partners">
+                  <Handshake size={18} aria-hidden="true" />
+                  <span>
+                    <b>Nhà cung cấp & Bên cam kết thu mua</b>
+                    <small>Làm ngay được · Gửi trước để Admin xác minh song song</small>
+                  </span>
+                  <ChevronRight size={18} aria-hidden="true" />
+                </a>
+                <a href="/operator/register">
+                  <NotebookPen size={18} aria-hidden="true" />
+                  <span>
+                    <b>Xem lại hồ sơ & minh chứng đã gửi</b>
+                    <small>Kiểm tra giấy tờ ĐKKD và ảnh cơ sở nuôi</small>
+                  </span>
+                  <ChevronRight size={18} aria-hidden="true" />
+                </a>
+              </div>
+
+              <div className="op-stack" style={{ paddingTop: 8, borderTop: '1px solid var(--line-soft)' }}>
+                <small className="rd-muted"><b>Mở khoá ngay sau khi duyệt:</b></small>
+                <div className="op-inline" style={{ alignItems: 'flex-start' }}>
+                  <Landmark size={15} aria-hidden="true" style={{ marginTop: 2, flex: 'none' }} />
+                  <small className="rd-muted">Khai tài khoản nhận tiền (chủ tài khoản khớp <b>{op.legalName}</b>).</small>
+                </div>
+                <div className="op-inline" style={{ alignItems: 'flex-start' }}>
+                  <Boxes size={15} aria-hidden="true" style={{ marginTop: 2, flex: 'none' }} />
+                  <small className="rd-muted">Đánh số sơ đồ kệ & hộp nuôi 2D/3D, sau đó tạo Lô P đầu tiên.</small>
+                </div>
+              </div>
+            </OpAside>
+          </div>
+        </>
+      )
+    }
+
     return (
       <>
-        <OpHeading eyebrow="Hôm nay" title={operator.data?.legalName ?? 'Hồ sơ hộ nuôi'} />
+        <OpHeading eyebrow="Hôm nay" title={op?.legalName ?? 'Hồ sơ hộ nuôi'} />
         <OpPanel title="Trạng thái hồ sơ hộ nuôi">
-          {status === 'Submitted' ? (
-            <OpNote tone="info">Hồ sơ đang chờ Admin xét duyệt. Sau khi được duyệt bạn có thể tạo lô và vận hành trại.</OpNote>
-          ) : status === 'Rejected' ? (
-            <OpNote tone="danger">Hồ sơ hộ nuôi bị từ chối. Vui lòng cập nhật lại hoặc liên hệ Admin.</OpNote>
+          {status === 'Rejected' ? (
+            <OpNote tone="danger">
+              <b>Hồ sơ hộ nuôi bị từ chối:</b> {op?.rejectionReason ?? 'Vui lòng cập nhật lại thông tin pháp lý và gửi lại.'}
+            </OpNote>
           ) : (
             <OpNote tone="info">Bạn chưa hoàn tất gửi duyệt hồ sơ hộ nuôi. Hãy kiểm tra hồ sơ và bấm gửi xét duyệt.</OpNote>
           )}
           <div className="op-formfoot">
-            <a className="rd-btn rd-btn--primary" href="/operator/register">Xem hồ sơ hộ nuôi</a>
+            <a className="rd-btn rd-btn--primary" href="/operator/register">
+              {status === 'Rejected' ? 'Chỉnh sửa và gửi lại hồ sơ' : 'Hoàn thiện hồ sơ hộ nuôi'}
+            </a>
           </div>
         </OpPanel>
       </>
