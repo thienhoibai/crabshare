@@ -44,6 +44,33 @@ public sealed class OperatorReviewService(AppDbContext db, ICurrentUser me, Time
         }).ToList(), page.Page, page.PageSize, page.Total);
     }
 
+    public async Task<AdminOperatorResponse> GetAsync(long id, CancellationToken ct)
+    {
+        await RequireAdminAsync(ct);
+        var op = await db.Operators.AsNoTracking().SingleOrDefaultAsync(o => o.OperatorId == id, ct)
+            ?? throw new NotFoundException("operator.not_found", "Không tìm thấy hộ nuôi.");
+        return await LoadAdminResponseAsync(db, op, ct);
+    }
+
+    internal static async Task<AdminOperatorResponse> LoadAdminResponseAsync(AppDbContext db, Operator op, CancellationToken ct)
+    {
+        var partyType = op.PartyId is long partyId
+            ? await db.Parties.AsNoTracking().Where(p => p.PartyId == partyId).Select(p => p.PartyType).SingleOrDefaultAsync(ct)
+            : null;
+        var photos = await db.OperatorFarmPhotos.AsNoTracking()
+            .Where(p => p.OperatorId == op.OperatorId && p.RemovedAt == null)
+            .OrderBy(p => p.PartyRecordId)
+            .Select(p => new OperatorFarmPhotoResponse(p.PartyRecordId, p.UploadedAt))
+            .ToListAsync(ct);
+        (string? SuspensionReason, string? AppealReason, DateTimeOffset? AppealedAt, string? RejectionReason) info = default;
+        if (op.Status is "Suspended" or "Rejected")
+        {
+            var meta = await LoadDecisionMetaAsync(db, [op.OperatorId], ct);
+            meta.TryGetValue(op.OperatorId, out info);
+        }
+        return ToAdminResponse(op, info, partyType, photos);
+    }
+
     public async Task<string?> GetFarmPhotoUriAsync(long id, long? photoId, CancellationToken ct)
     {
         await RequireAdminAsync(ct);
@@ -113,12 +140,20 @@ public sealed class OperatorReviewService(AppDbContext db, ICurrentUser me, Time
         if (action == "approve" || (action == "reject" && taxIdentifierMismatch))
             await audit.WriteAsync("operator", id, "verify_tax_identifier", null,
                 new { outcome = action == "approve" ? "matched" : "mismatch", method = "manual_review" }, now, ct);
+        var partyType = op.PartyId is long partyId
+            ? await db.Parties.AsNoTracking().Where(p => p.PartyId == partyId).Select(p => p.PartyType).SingleOrDefaultAsync(ct)
+            : null;
+        var photos = await db.OperatorFarmPhotos.AsNoTracking()
+            .Where(p => p.OperatorId == op.OperatorId && p.RemovedAt == null)
+            .OrderBy(p => p.PartyRecordId)
+            .Select(p => new OperatorFarmPhotoResponse(p.PartyRecordId, p.UploadedAt))
+            .ToListAsync(ct);
         return ToAdminResponse(op, op.Status switch
         {
             "Suspended" => (trimmedReason, null, null, null),
             "Rejected" => (null, null, null, trimmedReason),
             _ => default,
-        });
+        }, partyType, photos);
     }
 
     internal static async Task<Dictionary<long, (string? SuspensionReason, string? AppealReason, DateTimeOffset? AppealedAt, string? RejectionReason)>>

@@ -16,13 +16,26 @@ public sealed class AdminOperatorsController(OperatorReviewService operators, Op
         [FromQuery] OperatorListQuery filter, [FromQuery] PageQuery paging, CancellationToken ct)
         => Ok(await operators.ListAsync(filter, paging, ct));
 
+    [EndpointSummary("Chi tiết hồ sơ hộ nuôi để xét duyệt")]
+    [HttpGet("{id:long}")]
+    public async Task<ActionResult<AdminOperatorResponse>> Get(long id, CancellationToken ct)
+        => Ok(await operators.GetAsync(id, ct));
+
     [HttpGet("{id:long}/farm-photo")]
     public async Task<IActionResult> FarmPhoto(long id, CancellationToken ct)
-        => File(await profiles.OpenFarmPhotoAsync(await operators.GetFarmPhotoUriAsync(id, null, ct), ct), "application/octet-stream");
+    {
+        Response.Headers.CacheControl = "private, no-store";
+        Response.Headers["X-Content-Type-Options"] = "nosniff";
+        return File(await profiles.OpenFarmPhotoAsync(await operators.GetFarmPhotoUriAsync(id, null, ct), ct), "application/octet-stream");
+    }
 
     [HttpGet("{id:long}/farm-photos/{photoId:long}")]
     public async Task<IActionResult> FarmPhotoById(long id, long photoId, CancellationToken ct)
-        => File(await profiles.OpenFarmPhotoAsync(await operators.GetFarmPhotoUriAsync(id, photoId, ct), ct), "application/octet-stream");
+    {
+        Response.Headers.CacheControl = "private, no-store";
+        Response.Headers["X-Content-Type-Options"] = "nosniff";
+        return File(await profiles.OpenFarmPhotoAsync(await operators.GetFarmPhotoUriAsync(id, photoId, ct), ct), "application/octet-stream");
+    }
 
     [EndpointSummary("Phê duyệt hồ sơ hộ nuôi")]
     [HttpPost("{id:long}/approve")]
