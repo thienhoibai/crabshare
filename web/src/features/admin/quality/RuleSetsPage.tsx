@@ -1,7 +1,7 @@
 /* /admin/grading — Bộ quy tắc phân hạng theo loại cua và phiên bản (GET /api/admin/grade-rule-sets), tạo bản nháp mới (BR-038). */
 import { useState } from 'react'
 import { useNavigate } from 'react-router'
-import { FilePlus2 } from 'lucide-react'
+import { FilePlus2 } from '../../../shared/ui/icons'
 import type { CreateRuleSetRequest, GradeRuleSetResponse, GradingStandardResponse } from '../../../shared/api/api.gen'
 import {
   DecimalInput, Field, Input, OpBtn, OpConfirm, OpHeading, OpMore, OpNote, OpPanel, OpTable, OpTabs, QueryView, Select, StatusBadge, TextArea,

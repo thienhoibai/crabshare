@@ -1,7 +1,7 @@
 /* /admin/tranches — Duyệt giải ngân theo mốc (GET /api/admin/tranches): duyệt, yêu cầu giải trình trong 72 giờ, hoặc dừng chi.
    Duyệt thì máy chủ kiểm tra lại điều kiện mốc và lập lệnh chi; tiền chỉ đi khi lệnh chi được gửi ở /admin/finance. */
 import { useState } from 'react'
-import { Ban, CheckCircle2, MessageCircleQuestion } from 'lucide-react'
+import { Ban, CheckCircle2, MessageCircleQuestion } from '../../../shared/ui/icons'
 import type { TrancheDecisionRequest } from '../../../shared/api/api.gen'
 import {
   Field, Money, OpBadge, OpBtn, OpConfirm, OpDl, OpFacts, OpHeading, OpNote, OpPanel, OpTable, OpTabs, QueryView, StatusBadge, TextArea,

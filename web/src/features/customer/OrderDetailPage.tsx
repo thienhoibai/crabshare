@@ -6,7 +6,7 @@
 import { useEffect, useState } from 'react'
 import { Link, useLocation, useParams } from 'react-router'
 import { QRCodeSVG } from 'qrcode.react'
-import { ArrowLeft } from 'lucide-react'
+import { ArrowLeft } from '../../shared/ui/icons'
 import type { CancelPreorderRequest, ExploreBatchResponse, PreorderResponse, SplitTranchesRequest } from '../../shared/api/api.gen'
 import {
   Field, Money, OpAside, OpBack, OpBadge, OpBtn, OpConfirm, OpError, OpFacts, OpFlow, OpHeading, OpKv, OpLoading, OpNote, OpPanel, OpTable, OpTabs, StatusBadge, TextArea,

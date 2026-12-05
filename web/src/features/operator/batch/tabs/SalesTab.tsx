@@ -2,7 +2,7 @@
    khối đơn hàng cuối chỉ hiện khi Lô đang bán và có bên cam kết, danh sách đơn; cua còn bán được gấp lại.
    GET /api/batches/{code}/sellable-crabs, /direct-sales; POST /invoiced-sales, /final-order; POST /api/direct-sales/{orderNo}/cancel (BR-177…182). */
 import { useState } from 'react'
-import { Ban, HandCoins, QrCode, Receipt } from 'lucide-react'
+import { Ban, HandCoins, QrCode, Receipt } from '../../../../shared/ui/icons'
 import type { DecisionResponse, DirectSaleResponse, PagedResultOfPreorderResponse, SellableCrab } from '../../../../shared/api/api.gen'
 import {
   Money, OpBadge, OpBtn, OpEmpty, OpFacts, OpLoading, OpMore, OpNote, OpPanel, OpTable, QueryView, StatusBadge, formatDate, formatVnd, useGet,

@@ -3,7 +3,7 @@
    Sau khi giải trình ảnh vẫn ở trạng thái gắn cờ cho tới khi Người thẩm định kết luận. */
 import { useState } from 'react'
 import { useParams } from 'react-router'
-import { ArrowLeft, Send } from 'lucide-react'
+import { ArrowLeft, Send } from '../../shared/ui/icons'
 import type { EvidenceExplanationRequest, OperatorEvidenceItem } from '../../shared/api/api.gen'
 import {
   AuthImage, OpAside, OpBack, OpBtn, OpHeading, OpKv, OpMore, OpNote, OpPanel, QueryView, StatusBadge, TextArea, errorMessage, formatDateTime, useGet, useSend,

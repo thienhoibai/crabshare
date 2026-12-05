@@ -1,5 +1,4 @@
 /* Bộ thành phần chung cho các bản thiết kế lại. Tiền tố .rd */
-@import url('https://fonts.googleapis.com/css2?family=Bricolage+Grotesque:opsz,wdth,wght@12..96,75..100,200..800&family=Fraunces:ital,opsz,wght@1,9..144,100..900&display=swap');
 
 .rd {
   --accent: #ff5b24;
@@ -8,8 +7,8 @@
   --ok: #3fcf8e;
   --bad: #ff3b4e;
   --radius: 22px;
-  --sans: 'Bricolage Grotesque', 'Inter Tight', system-ui, -apple-system, 'Segoe UI', sans-serif;
-  --serif: 'Fraunces', Georgia, serif;
+  --sans: var(--font-sans);
+  --serif: var(--font-serif);
   --ease: cubic-bezier(0.22, 1, 0.36, 1);
   --pad: clamp(16px, 4vw, 56px);
   min-height: 100vh;
@@ -44,14 +43,14 @@
 .rd ::selection { background: var(--accent); color: #fff; }
 
 /* chữ */
-.rd-display { font-size: clamp(40px, 6.4vw, 104px); line-height: 0.9; letter-spacing: -0.045em; font-weight: 400; font-variation-settings: 'wght' 640, 'wdth' 84, 'opsz' 96; }
-.rd-display em, .rd-h2 em { font-family: var(--serif); font-style: italic; color: var(--accent); letter-spacing: -0.02em; font-variation-settings: 'wght' 300, 'opsz' 144; }
-.rd-h2 { font-size: clamp(28px, 3.4vw, 48px); line-height: 1; letter-spacing: -0.035em; font-weight: 400; font-variation-settings: 'wght' 620, 'wdth' 88, 'opsz' 96; }
+.rd-display { font-size: clamp(40px, 6.4vw, 104px); line-height: 1.06; letter-spacing: -0.028em; font-weight: 600; }
+.rd-display em, .rd-h2 em { font-family: var(--serif); font-style: italic; color: var(--accent); letter-spacing: -0.02em; font-weight: 300; font-variation-settings: 'wght' 300; }
+.rd-h2 { font-size: clamp(28px, 3.4vw, 48px); line-height: 1.14; letter-spacing: -0.025em; font-weight: 600; }
 .rd-h3 { font-size: 20px; line-height: 1.15; letter-spacing: -0.02em; font-weight: 600; }
 .rd-eyebrow { font-size: 12px; font-weight: 600; letter-spacing: 0.12em; text-transform: uppercase; color: var(--muted); }
 .rd-muted { color: var(--muted); }
 .rd-num { font-variant-numeric: tabular-nums; }
-.rd-big { font-size: clamp(44px, 7vw, 112px); line-height: 0.9; letter-spacing: -0.012em; font-variation-settings: 'wght' 700, 'wdth' 78, 'opsz' 96; font-variant-numeric: tabular-nums; }
+.rd-big { font-size: clamp(44px, 7vw, 112px); line-height: 1; letter-spacing: -0.015em; font-weight: 700; font-variant-numeric: tabular-nums; }
 
 /* nút */
 .rd-btn {
@@ -227,7 +226,7 @@
 .rd-pv__thumbs img { width: 100%; height: 100%; object-fit: cover; }
 .rd-pv__info { display: grid; gap: 18px; }
 .rd-pv__tags { display: flex; gap: 8px; flex-wrap: wrap; }
-.rd-pv__name { font-size: clamp(36px, 4.4vw, 64px); line-height: 0.95; letter-spacing: -0.045em; font-weight: 400; font-variation-settings: 'wght' 640, 'wdth' 84, 'opsz' 96; }
+.rd-pv__name { font-size: clamp(36px, 4.4vw, 64px); line-height: 1.08; letter-spacing: -0.028em; font-weight: 600; }
 .rd-pv__price { font-size: 28px; font-weight: 600; letter-spacing: -0.02em; font-variant-numeric: tabular-nums; }
 .rd-pv__price small { font-size: 15px; font-weight: 400; color: var(--muted); }
 .rd-pv__buy { display: flex; gap: 10px; flex-wrap: wrap; }
@@ -315,7 +314,7 @@
 .rd-modal__body { flex: 1; overflow-y: auto; padding: 22px; display: grid; gap: 16px; align-content: start; }
 .rd-modal__foot { display: flex; gap: 8px; justify-content: flex-end; padding: 0 22px 22px; }
 .rd-modal__foot .rd-btn--primary { flex: 1; }
-.rd-amount { text-align: center; font-size: clamp(40px, 9vw, 60px); line-height: 1; letter-spacing: -0.012em; font-variation-settings: 'wght' 700, 'wdth' 80, 'opsz' 96; font-variant-numeric: tabular-nums; }
+.rd-amount { text-align: center; font-size: clamp(40px, 9vw, 60px); line-height: 1.06; letter-spacing: -0.015em; font-weight: 700; font-variant-numeric: tabular-nums; }
 .rd-facts { display: grid; grid-template-columns: 1fr 1fr; gap: 10px; }
 .rd-facts div { display: grid; gap: 2px; padding: 14px; border-radius: 16px; background: var(--input); border: 1px solid var(--line); }
 .rd-facts small { font-size: 12px; color: var(--muted); }

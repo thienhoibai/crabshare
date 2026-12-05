@@ -1,7 +1,7 @@
 /* /khach/ho-so — Hồ sơ khách hàng B2B (GET, PUT /api/me/party): thông tin pháp lý đối tác, giấy tờ, điểm nhận hàng có ghim bản đồ,
    cùng cập nhật tài khoản và đổi mật khẩu (PUT /api/auth/profile, POST /api/auth/change-password). */
 import { useState } from 'react'
-import { KeyRound, MapPin, Pencil, UserRound } from 'lucide-react'
+import { KeyRound, MapPin, Pencil, UserRound } from '../../shared/ui/icons'
 import type { PartyResponse, UpdatePartyRequest } from '../../shared/api/api.gen'
 import { useAuthStore } from '../../shared/auth/authStore'
 import { PartyDocuments } from '../../shared/party/PartyDocuments'

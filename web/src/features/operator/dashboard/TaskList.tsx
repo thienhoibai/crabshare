@@ -1,5 +1,5 @@
 import type { ReactNode } from 'react'
-import { AlertTriangle, FileText, Image as ImageIcon, Layers } from 'lucide-react'
+import { AlertTriangle, FileText, Image as ImageIcon, Layers } from '../../../shared/ui/icons'
 import { OpMore, OpPanel } from '../../../shared/ui/console'
 
 export type TaskKind = 'urgent' | 'log' | 'evidence' | 'info'

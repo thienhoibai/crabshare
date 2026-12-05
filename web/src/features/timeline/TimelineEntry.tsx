@@ -1,4 +1,4 @@
-import { BellRing, Camera, Download, NotebookPen, Package, Shell } from 'lucide-react'
+import { BellRing, Camera, Download, NotebookPen, Package, Shell } from '../../shared/ui/icons'
 import type { ReactNode } from 'react'
 import { AuthImage, OpBadge, OpBtn, OpFacts, OpIcon, StatusBadge, label, openFile, type Tone } from '../../shared/ui/console'
 import { CRAB_EVENT, EVENT_SOURCE, MEDIA, PLAUSIBILITY, SLOT_EVENT, timeLabel, timelineFilePath, type TimelineItem } from './timelineApi'

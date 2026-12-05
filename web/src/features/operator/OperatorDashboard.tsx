@@ -1,6 +1,6 @@
 import { useState } from 'react'
 import { useQueries } from '@tanstack/react-query'
-import { Boxes, Camera, ChevronRight, Handshake, Landmark, NotebookPen, Plus, RefreshCw } from 'lucide-react'
+import { Boxes, Camera, ChevronRight, Handshake, Landmark, NotebookPen, Plus, RefreshCw } from '../../shared/ui/icons'
 import type {
   AlertResponse, DeviceResponse, GoodsReceiptResponse, OperatorDashboardResponse, OperatorResponse, PagedResultOfBatchResponse, PagedResultOfOperatorEvidenceItem, PartyResponse,
 } from '../../shared/api/api.gen'

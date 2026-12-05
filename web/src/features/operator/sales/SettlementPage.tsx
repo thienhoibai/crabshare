@@ -2,7 +2,7 @@
    và thù lao theo tỷ lệ sống (Business Rule v1.5); từng dòng nhà đầu tư, góp ý đã trả lời và mã neo kiểm toán gấp lại.
    GET /api/operator/settlements, GET /api/settlements/{id}. Chỉ nhà đầu tư gửi được góp ý (POST /feedback) nên người nuôi chỉ đọc. */
 import { useSearchParams } from 'react-router'
-import { ArrowLeft } from 'lucide-react'
+import { ArrowLeft } from '../../../shared/ui/icons'
 import type { SettlementFeedbackResponse, SettlementResponse, SettlementSummary } from '../../../shared/api/api.gen'
 import {
   Money, OpBack, OpBadge, OpDl, OpEmpty, OpFacts, OpHeading, OpMore, OpNote, OpPanel, OpTable, QueryView, StatusBadge, formatDateTime, formatVnd,

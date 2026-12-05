@@ -3,7 +3,7 @@
    Bảng nháp lấy số từ dữ liệu đã ghi của Lô, không nhập tay (BR-232). Lô đủ sáu điều kiện thì tự chuyển sang chờ quyết toán (BR-183). */
 import { useState } from 'react'
 import { useNavigate } from 'react-router'
-import { Calculator } from 'lucide-react'
+import { Calculator } from '../../../shared/ui/icons'
 import type { AdminSettlementSummary, CalculateSettlementRequest, SettlementReadinessResponse, SettlementResponse } from '../../../shared/api/api.gen'
 import {
   Money, OpBadge, OpBtn, OpConfirm, OpFlow, OpHeading, OpModal, OpPanel, OpTable, OpTabs, QueryView, StatusBadge,

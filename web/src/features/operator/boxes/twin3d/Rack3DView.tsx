@@ -1,5 +1,5 @@
 import { useEffect, useMemo, useRef, useState } from 'react'
-import { RotateCcw } from 'lucide-react'
+import { RotateCcw } from '../../../../shared/ui/icons'
 import { OpBtn } from '../../../../shared/ui/console'
 import { PHASE_LEGEND, PHASE_STYLES } from '../boxPalette'
 import type { BoxLayoutItem, BoxPhase } from '../boxTypes'

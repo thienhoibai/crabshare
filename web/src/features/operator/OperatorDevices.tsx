@@ -1,6 +1,6 @@
 import { useState } from 'react'
 import { useSearchParams } from 'react-router'
-import { ArrowLeft, Cpu } from 'lucide-react'
+import { ArrowLeft, Cpu } from '../../shared/ui/icons'
 import type {
   BatchResponse, DeviceResponse, PagedResultOfBatchResponse, SessionMeasurementsResponse, SessionResponse,
 } from '../../shared/api/api.gen'

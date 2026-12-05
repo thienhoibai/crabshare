@@ -1,6 +1,6 @@
 /* /operator/preorders — Đơn đặt trước của hộ nuôi. Lập chuyến giao ở mục giao hàng của từng Lô. */
 import { useState } from 'react'
-import { ChevronLeft, ChevronRight } from 'lucide-react'
+import { ChevronLeft, ChevronRight } from '../../../shared/ui/icons'
 import type { PagedResultOfPreorderResponse } from '../../../shared/api/api.gen'
 import { OpFacts, OpHeading, OpPanel, QueryView, Select, formatVnd, label, useGet } from '../../../shared/ui/console'
 import { PreorderTable } from './PreorderTable'

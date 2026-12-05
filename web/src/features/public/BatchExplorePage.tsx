@@ -1,6 +1,6 @@
 /* /lo — Lô đang gọi vốn hoặc nhận đặt trước (GET /api/batches, WF-03/04). Trang công khai, thay cho cửa hàng bán lẻ cũ. */
 import { useState } from 'react'
-import { ArrowRight, CalendarClock, Users } from 'lucide-react'
+import { ArrowRight, CalendarClock, Users } from '../../shared/ui/icons'
 import type { ExploreBatchResponse, PagedResultOfExploreBatchResponse } from '../../shared/api/api.gen'
 import SiteShell from '../../shared/layout/SiteShell'
 import {

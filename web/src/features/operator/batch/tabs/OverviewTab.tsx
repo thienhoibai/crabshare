@@ -2,7 +2,7 @@
    ba số tiền của Lô P (GET /api/batches/{code}/money-summary, BR-232). Thông tin Lô, bảng chào giá, thù lao nằm trong khối gấp.
    Huỷ Lô trước khi mở qua POST /api/batches/{code}/cancel (BR-054). */
 import { useState } from 'react'
-import { Ban, ExternalLink, Pencil } from 'lucide-react'
+import { Ban, ExternalLink, Pencil } from '../../../../shared/ui/icons'
 import type { BatchProgressResponse, BatchResponse, CancelBatchRequest, MoneySummaryResponse } from '../../../../shared/api/api.gen'
 import {
   Field, Money, OpAside, OpBtn, OpConfirm, OpDl, OpFacts, OpKv, OpMore, OpNote, OpPanel, OpSteps, OpTable, TextArea, formatDate, formatDateTime, formatVnd,

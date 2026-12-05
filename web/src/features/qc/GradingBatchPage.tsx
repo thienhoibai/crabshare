@@ -5,7 +5,7 @@
    Đổi size hoặc hạng chỉ làm được với con đã duyệt nên nằm ở tab Đã xử lý. */
 import { useState } from 'react'
 import { useParams } from 'react-router'
-import { ArrowLeft, Check, ChevronLeft, ChevronRight, PauseCircle, Ruler, ShieldCheck, Trash2 } from 'lucide-react'
+import { ArrowLeft, Check, ChevronLeft, ChevronRight, PauseCircle, Ruler, ShieldCheck, Trash2 } from '../../shared/ui/icons'
 import type { BatchGradingSummary, GradeDecisionResponse, GradeRuleSetResponse, GradingStandardResponse } from '../../shared/api/api.gen'
 import {
   OpBack, OpBtn, OpEmpty, OpFacts, OpHeading, OpLoading, OpNote, OpTabs, QueryView, StatusBadge, label, useGet,

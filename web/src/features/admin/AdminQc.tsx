@@ -2,7 +2,7 @@
    GET /api/admin/qc-inspectors; POST /api/admin/qc-inspectors { userId }; DELETE /api/admin/qc-inspectors/{userId}.
    Chọn tài khoản để thêm bằng GET /api/admin/users (tìm theo tên, email). Người thuộc hộ nuôi không thêm được. */
 import { useState } from 'react'
-import { Plus, Trash2 } from 'lucide-react'
+import { Plus, Trash2 } from '../../shared/ui/icons'
 import type { GrantQcRequest, PagedResultOfAdminUserResponse, QcInspectorResponse } from '../../shared/api/api.gen'
 import {
   Field, Input, OpBtn, OpConfirm, OpFacts, OpHeading, OpNote, OpPanel, OpTable, QueryView, RadioCards, formatDate, useGet, useSend,

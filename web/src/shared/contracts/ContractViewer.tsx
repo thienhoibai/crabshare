@@ -1,5 +1,5 @@
 import { useEffect, useState } from 'react'
-import { Download, FileSignature } from 'lucide-react'
+import { Download, FileSignature } from '../ui/icons'
 import type { ContractResponse } from '../api/api.gen'
 import { formatDateTime, formatVnd } from '../lib/format'
 import { OpConfirm, OpFlow, OpKv, OpLoading, StatusBadge, type FlowStep } from '../ui/console/parts'

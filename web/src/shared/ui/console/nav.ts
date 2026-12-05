@@ -4,7 +4,7 @@ import {
   BellRing, Boxes, Camera, ClipboardCheck, ClipboardList, FileSignature, HandCoins, Handshake, Home,
   LayoutGrid, MapPin, Package, Receipt, Ruler, Scale, ScanEye, ScrollText, Settings, ShoppingBag, Sprout, Truck,
   UserRound, Vote, type LucideIcon,
-} from 'lucide-react'
+} from '../icons'
 import type { Role } from '../../auth/authStore'
 
 export type Area = 'operator' | 'qc' | 'admin' | 'investor' | 'customer'

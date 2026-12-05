@@ -2,7 +2,7 @@
    GET /api/boxes/layout, POST /api/boxes/wizard, PATCH /api/boxes/bulk, POST /api/boxes/remove, POST /api/boxes (thêm hộp lẻ). */
 import { Suspense, lazy, useCallback, useEffect, useMemo, useState } from 'react'
 import { useSearchParams } from 'react-router'
-import { Box, Grid3x3, Layers, Plus, Redo2, Trash2, Undo2 } from 'lucide-react'
+import { Box, Grid3x3, Layers, Plus, Redo2, Trash2, Undo2 } from '../../shared/ui/icons'
 import type { CreateBoxRequest, PagedResultOfBatchResponse } from '../../shared/api/api.gen'
 import {
   Field, Input, NumberInput, OpBtn, OpConfirm, OpEmpty, OpFacts, OpHeading, OpMore, OpNote, OpPanel, QueryView, Select,

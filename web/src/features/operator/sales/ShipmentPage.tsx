@@ -3,7 +3,7 @@
    QR gắn theo đơn, không có mã cho từng con. */
 import { useParams } from 'react-router'
 import { QRCodeSVG } from 'qrcode.react'
-import { ArrowLeft, Printer } from 'lucide-react'
+import { ArrowLeft, Printer } from '../../../shared/ui/icons'
 import type { AllocationResponse, PagedResultOfPreorderResponse, PreorderResponse, ShipmentResponse, TrancheStatusResponse } from '../../../shared/api/api.gen'
 import {
   Money, OpAside, OpBack, OpBtn, OpDl, OpFlow, OpHeading, OpNote, OpPanel, OpTable, QueryView, StatusBadge, formatDateTime, useGet,

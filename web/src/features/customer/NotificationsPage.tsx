@@ -1,6 +1,6 @@
 /* /khach/thong-bao — Việc cần làm lấy từ đơn và chuyến giao. Thông báo góp vốn dùng API riêng khi có vai trò nhà đầu tư. */
 import { useState } from 'react'
-import { BellRing, ChevronLeft, ChevronRight } from 'lucide-react'
+import { BellRing, ChevronLeft, ChevronRight } from '../../shared/ui/icons'
 import type { NotificationPage } from '../../shared/api/api.gen'
 import { useAuthStore } from '../../shared/auth/authStore'
 import { Money, OpEmpty, OpHeading, OpIcon, OpPanel, OpRow, QueryView, formatDateTime, useGet } from '../../shared/ui/console'

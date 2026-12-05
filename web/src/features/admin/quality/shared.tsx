@@ -1,7 +1,7 @@
 /* Phần dùng chung của nhóm B cổng quản trị (chất lượng và tiền): ô bảng hai dòng, phân trang, định dạng số,
    nhãn của các mã chưa có trong status.ts. */
 import type { ReactNode } from 'react'
-import { ChevronLeft, ChevronRight } from 'lucide-react'
+import { ChevronLeft, ChevronRight } from '../../../shared/ui/icons'
 import './partB.css'
 
 /** Ô bảng hai dòng: dòng chính và dòng phụ chữ nhỏ. */

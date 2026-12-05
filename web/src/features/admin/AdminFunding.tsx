@@ -4,7 +4,7 @@
    không đủ thì Lô bị huỷ và lập lệnh hoàn. */
 import { useState } from 'react'
 import { useNavigate } from 'react-router'
-import { Play } from 'lucide-react'
+import { Play } from '../../shared/ui/icons'
 import type { AdminFundingBatch, FundingCloseResult } from '../../shared/api/api.gen'
 import {
   Money, OpBadge, OpBtn, OpConfirm, OpFacts, OpHeading, OpMeter, OpNote, OpPanel, OpTable, QueryView, formatDate, formatVnd, useGet, useSend,

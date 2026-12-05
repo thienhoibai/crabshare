@@ -1,5 +1,5 @@
 /* Thanh chuyển trang cho các danh sách phân trang của cổng người nuôi (lớp op-pager của bộ kit). */
-import { ChevronLeft, ChevronRight } from 'lucide-react'
+import { ChevronLeft, ChevronRight } from '../../shared/ui/icons'
 
 export default function Pager({ page, pageSize, total, unit, onChange }: { page: number; pageSize: number; total: number; unit: string; onChange: (page: number) => void }) {
   if (total <= pageSize) return null

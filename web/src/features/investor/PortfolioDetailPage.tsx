@@ -2,7 +2,7 @@
    Đầu trang: ba số tiền của tôi (GET /api/batches/{code}/money-summary, BR-232) và tiến độ (GET /api/batches/{code}/progress, BR-143).
    Phần còn lại nằm trong các mục chọn bằng ?tab=: Khoản góp, Nhật trình, Thiết bị, Biểu quyết, Quyết toán. */
 import { useParams, useSearchParams } from 'react-router'
-import { ArrowLeft } from 'lucide-react'
+import { ArrowLeft } from '../../shared/ui/icons'
 import type { BatchProgressResponse, DecisionResponse, MoneySummaryResponse, PortfolioDetail } from '../../shared/api/api.gen'
 import BatchTimeline from '../timeline/BatchTimeline'
 import {

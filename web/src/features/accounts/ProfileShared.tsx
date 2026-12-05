@@ -5,7 +5,7 @@
    - PortalRoleSwitcher: danh sách cổng theo vai trò đang có và lối đăng ký làm người nuôi. */
 import { useState, type FormEvent, type ReactNode } from 'react'
 import { useQueryClient } from '@tanstack/react-query'
-import { ArrowLeftRight, KeyRound, Lock, ShieldCheck, Sprout, UserRound } from 'lucide-react'
+import { ArrowLeftRight, KeyRound, Lock, ShieldCheck, Sprout, UserRound } from '../../shared/ui/icons'
 import type {
   AccountProfileResponse, AuthResponse, ChangePasswordRequest, UpdateAccountProfileRequest,
 } from '../../shared/api/api.gen'

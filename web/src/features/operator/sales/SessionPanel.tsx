@@ -2,7 +2,7 @@
    Số đo chi tiết, kết quả AI và giờ giấc gấp lại; ô nhập thước kẹp tự mở khi đề xuất bị giữ vì ảnh hoặc AI.
    POST /api/measurement-sessions, GET /api/measurement-sessions/{no}/measurements, /images/{white|red}, POST /cancel, /values, /process. */
 import { useState } from 'react'
-import { Ban, RefreshCw, Ruler, Scale } from 'lucide-react'
+import { Ban, RefreshCw, Ruler, Scale } from '../../../shared/ui/icons'
 import type {
   BatchResponse, CrabUnitResponse, DeviceResponse, GradeDecisionResponse, MeasurementValuesRequest, OpenSessionRequest, SessionMeasurementsResponse,
   SessionResponse,

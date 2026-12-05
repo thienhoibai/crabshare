@@ -4,7 +4,7 @@
    Gửi xong, đơn được giữ trong thời gian giữ đơn để khách chuyển cọc qua VietQR; tiền về thì sang trang chi tiết đơn. */
 import { useMemo, useState } from 'react'
 import { useLocation, useNavigate, useParams } from 'react-router'
-import { ArrowLeft, CheckCircle2, ChevronDown, MapPin, Plus, ShoppingBag } from 'lucide-react'
+import { ArrowLeft, CheckCircle2, ChevronDown, MapPin, Plus, ShoppingBag } from '../../shared/ui/icons'
 import type {
   AvailabilityResponse, DeliveryAreaResponse, ExploreBatchResponse, PartySiteResponse, PreorderLineRequest, PreorderRequest, PreorderResponse,
   SpecAvailability,

@@ -1,4 +1,4 @@
-import { Building2, ContactRound, Crop, ScanLine, Store, Sun } from 'lucide-react'
+import { Building2, ContactRound, Crop, ScanLine, Store, Sun } from '../../shared/ui/icons'
 
 const individual = {
   label: 'Cá nhân',

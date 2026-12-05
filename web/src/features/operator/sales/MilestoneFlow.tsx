@@ -1,7 +1,7 @@
 /* Các mốc giải ngân của một Lô xếp thành chuỗi bước: mốc đã chi, mốc kế tiếp kèm điều còn thiếu, và nút xin giải ngân (BR-144, BR-145).
    Dùng ở trang /operator/disbursements và ở mục "Giải ngân và quyết toán" của trang làm việc Lô. */
 import { useState } from 'react'
-import { HandCoins } from 'lucide-react'
+import { HandCoins } from '../../../shared/ui/icons'
 import { Money, OpBtn, OpConfirm, OpFlow, formatDate, formatDateTime, formatVnd, label, useSend, type FlowStep } from '../../../shared/ui/console'
 import { dueText, enc, type MilestoneTranche } from './common'
 

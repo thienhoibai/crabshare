@@ -3,7 +3,7 @@
    Chỉ lần eKYC giấy tờ và khuôn mặt không đạt, mới nhất, đã có đồng ý của nhà đầu tư mới duyệt ngoại lệ được (canApproveException).
    Bấm một dòng để xem mã tham chiếu, thời điểm đồng ý và người duyệt. */
 import { useState } from 'react'
-import { ShieldCheck } from 'lucide-react'
+import { ShieldCheck } from '../../shared/ui/icons'
 import type { AdminAccountDecisionRequest, AdminKycResponse } from '../../shared/api/api.gen'
 import { OpBtn, OpConfirm, OpKv, OpModal, OpTable, StatusBadge, formatDateTime, useSend, type Column } from '../../shared/ui/console'
 import { ReasonField, kycTypeLabel } from './adminPartA'

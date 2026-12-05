@@ -2,7 +2,7 @@
    từ lúc thả nuôi tới ngày dự kiến có cua (vạch cam là hôm nay), bên phải là giá từng quy cách và nút đặt mua.
    Số còn đặt chỉ lấy từ availability; thiếu dữ liệu thì để trống, không đoán. */
 import { useState } from 'react'
-import { ArrowRight, Star } from 'lucide-react'
+import { ArrowRight, Star } from '../../shared/ui/icons'
 import type { LandingBatch, LandingWholesaleRow } from './LandingBatches'
 import { Avatar } from './LandingFarmProfiles'
 import { formatDate, formatVnd } from '../../shared/lib/format'
@@ -108,7 +108,7 @@ function Who({ lot }: { lot: SaleLot }) {
       <h3><a href={href(batch.batchCode)}>{batch.title}</a></h3>
       {farmName && <p className="wb-who__farm">
         <span>{farmName}{farm?.ownerName && ` · ${farm.ownerName}`}</span>
-        {rated && <span className="wb-rate" aria-label={`Khách mua đánh giá ${decimal(farm!.ratingAverage!)} sao`}><Star aria-hidden="true" />{decimal(farm!.ratingAverage!)}</span>}
+        {rated && <span className="wb-rate" aria-label={`Khách mua đánh giá ${decimal(farm!.ratingAverage!)} sao`}><Star weight="fill" aria-hidden="true" />{decimal(farm!.ratingAverage!)}</span>}
       </p>}
     </div>
   </div>

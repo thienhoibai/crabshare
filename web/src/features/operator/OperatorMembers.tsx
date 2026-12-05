@@ -1,6 +1,6 @@
 /* /operator/members — Thành viên của hộ nuôi (GET /api/operators/me/members).
    Theo BR-007 mỗi hộ nuôi một tài khoản do người đại diện đứng tên; API chỉ còn cho xem danh sách có từ trước. */
-import { ShieldCheck, UserRound } from 'lucide-react'
+import { ShieldCheck, UserRound } from '../../shared/ui/icons'
 import type { OperatorMemberResponse } from '../../shared/api/api.gen'
 import { useAuthStore } from '../../shared/auth/authStore'
 import { OpBadge, OpHeading, OpIcon, OpPanel, OpTable, QueryView, formatDate, useGet } from '../../shared/ui/console'

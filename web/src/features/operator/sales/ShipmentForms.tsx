@@ -2,7 +2,7 @@
    Form nhận hàng mặc định là "khách nhận đủ": chỉ cần số cân lần hai. Các ô số con, kg chấp nhận, mã cua bị từ chối và lý do
    chỉ hiện khi đánh dấu có chênh lệch. */
 import { useState } from 'react'
-import { ClipboardCheck, PackageCheck } from 'lucide-react'
+import { ClipboardCheck, PackageCheck } from '../../../shared/ui/icons'
 import type { AllocationResponse, DispatchRequest, ReceiptRequest, ShipmentLineResponse, ShipmentResponse } from '../../../shared/api/api.gen'
 import { Checkbox, DecimalInput, Field, Input, NumberInput, OpBtn, OpConfirm, OpMore, OpNote, OpPanel, TextArea, useSend } from '../../../shared/ui/console'
 import { enc, fmtKg } from './common'

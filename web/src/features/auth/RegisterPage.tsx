@@ -1,6 +1,6 @@
 ﻿import { useState, type FormEvent } from 'react'
 import { isAxiosError } from 'axios'
-import { ArrowRight } from 'lucide-react'
+import { ArrowRight } from '../../shared/ui/icons'
 import { useNavigate } from 'react-router'
 import { errorMessage, type ApiProblem } from '../../shared/api/http'
 import { homePathFor, PROFILE_SETUP_PATH } from '../../shared/auth/authStore'

@@ -2,7 +2,7 @@
    Dùng ở /operator/deliveries và ở mục "Đặt trước và giao hàng" của trang làm việc Lô. */
 import { useState } from 'react'
 import { useNavigate } from 'react-router'
-import { Ban, Truck } from 'lucide-react'
+import { Ban, Truck } from '../../../shared/ui/icons'
 import type { CreateShipmentRequest, OrderDeliveriesResponse, ShipmentResponse, TrancheStatusResponse } from '../../../shared/api/api.gen'
 import { Checkbox, Field, Input, Money, OpBtn, OpConfirm, OpKv, OpModal, OpMore, OpTable, StatusBadge, TextArea, formatDate, formatDateTime, useSend } from '../../../shared/ui/console'
 import { batchHref, enc, fmtNum, toLocalInput } from './common'

@@ -2,7 +2,7 @@
    (GET /api/operators/me/capture-requests). Chụp theo yêu cầu gửi qua POST /api/evidence kèm captureRequestId.
    Yêu cầu đang chờ hiện ở đầu trang; yêu cầu đã quá hạn nằm trong khối gấp. */
 import { useState } from 'react'
-import { Camera, Flag, ImageIcon } from 'lucide-react'
+import { Camera, Flag, ImageIcon } from '../../shared/ui/icons'
 import type { CaptureRequestResponse, EvidenceResponse, PagedResultOfCaptureRequestResponse, PagedResultOfOperatorEvidenceItem } from '../../shared/api/api.gen'
 import {
   Input, OpBadge, OpBtn, OpConfirm, OpEmpty, OpHeading, OpIcon, OpMore, OpNote, OpPanel, OpPhoto, OpRow, OpTable, OpTabs, QueryView, StatusBadge, formatDateTime,

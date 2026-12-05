@@ -1,5 +1,5 @@
 import { useEffect, useRef, useState } from 'react'
-import { RotateCcw, Scale } from 'lucide-react'
+import { RotateCcw, Scale } from '../../../shared/ui/icons'
 import type {
   BatchResponse, CrabUnitResponse, GradeAiLabelsRequest, GradeAiLabelsResponse,
   OpenSessionRequest, SessionResponse,

@@ -1,6 +1,6 @@
 /* /operator/profile — Hồ sơ tài khoản người đại diện và tổng quan trạng thái sẵn sàng của hộ nuôi.
    Gom 3 thẻ sẵn sàng (cơ sở nuôi, tài khoản nhận tiền, đối tác nguồn/thu mua) + quản lý tài khoản & bảo mật (PUT /api/auth/profile, POST /api/auth/change-password). */
-import { ChevronRight } from 'lucide-react'
+import { ChevronRight } from '../../shared/ui/icons'
 import type { AccountProfileResponse, OperatorResponse, PartyResponse, PayoutProfileResponse } from '../../shared/api/api.gen'
 import { useAuthStore } from '../../shared/auth/authStore'
 import {

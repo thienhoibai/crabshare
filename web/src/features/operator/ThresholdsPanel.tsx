@@ -2,7 +2,7 @@
    Theo BR-115 chỉ số nước chỉ để theo dõi: khoảng này chỉ dùng để đánh dấu dòng nhật ký nằm ngoài khoảng, không sinh cảnh báo.
    Thành phần là một khối gấp, đặt trong tab Nhật ký của Lô. */
 import { useState } from 'react'
-import { Save } from 'lucide-react'
+import { Save } from '../../shared/ui/icons'
 import type { ProductionThresholdRequest, ProductionThresholdResponse, ProductionThresholdState } from '../../shared/api/api.gen'
 import { DecimalInput, Field, OpBtn, OpMore, OpNote, errorMessage, formatDateTime, useGet, useSend } from '../../shared/ui/console'
 

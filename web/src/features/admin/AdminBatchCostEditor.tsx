@@ -1,7 +1,7 @@
 /* Soạn kế hoạch chi phí cho Lô T, A do Quản trị tạo (BR-030…036). PUT /api/batches/{code}/cost-plan (CostPlanRequest).
    Không gửi mốc giải ngân: hệ thống tự tạo mốc mặc định theo nhóm chi phí (BR-145). Lô P do người nuôi soạn ở cổng người nuôi. */
 import { useState } from 'react'
-import { Plus, Save, Trash2 } from 'lucide-react'
+import { Plus, Save, Trash2 } from '../../shared/ui/icons'
 import type { BatchResponse, CostItemRequest, CostPlanRequest } from '../../shared/api/api.gen'
 import {
   DecimalInput, Input, MoneyInput, OpBtn, OpFacts, OpNote, OpPanel, Select, errorMessage, formatVnd, options, useSend,

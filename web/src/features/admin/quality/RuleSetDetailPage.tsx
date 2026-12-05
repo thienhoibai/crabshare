@@ -1,7 +1,7 @@
 /* /admin/grading/:id — Một bộ quy tắc phân hạng. Bản nháp thì sửa và áp dụng được (RuleSetEditor); bộ đang áp dụng và bộ đã thay thế chỉ để xem. */
 import { useState } from 'react'
 import { useNavigate, useParams } from 'react-router'
-import { ArrowLeft, CopyPlus } from 'lucide-react'
+import { ArrowLeft, CopyPlus } from '../../../shared/ui/icons'
 import type { CreateRuleSetRequest, GradeRuleSetResponse, GradingStandardResponse } from '../../../shared/api/api.gen'
 import {
   OpBack, OpBadge, OpBtn, OpConfirm, OpEmpty, OpFacts, OpHeading, OpPanel, OpTable, QueryView, StatusBadge,

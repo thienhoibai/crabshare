@@ -2,7 +2,7 @@
    Ảnh và giải trình ở giữa, ba nút phán quyết ở cột phải; kết quả mô hình, lịch sử và số liệu kỹ thuật gấp lại. */
 import { useState } from 'react'
 import { useParams } from 'react-router'
-import { ArrowLeft, CheckCircle2, MessageSquarePlus, XCircle } from 'lucide-react'
+import { ArrowLeft, CheckCircle2, MessageSquarePlus, XCircle } from '../../../shared/ui/icons'
 import type { EvidenceVerdictRequest, ReviewEvidenceDetail } from '../../../shared/api/api.gen'
 import {
   AuthImage, Field, OpAside, OpBack, OpBtn, OpConfirm, OpDl, OpEmpty, OpHeading, OpMore, OpNote, OpPanel, OpTable, QueryView, StatusBadge, TextArea,

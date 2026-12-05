@@ -1,7 +1,7 @@
 /* Phần dùng chung của nhóm trang quản trị A: đối tác, hộ nuôi, người dùng, kiểm phẩm, Lô, gọi vốn, tham số, nhật ký kiểm toán.
    Nhãn ở đây là các mã chưa có trong shared/ui/console/status.ts. */
 import { useSearchParams } from 'react-router'
-import { ChevronLeft, ChevronRight } from 'lucide-react'
+import { ChevronLeft, ChevronRight } from '../../shared/ui/icons'
 import type { AdminBatchResponse } from '../../shared/api/api.gen'
 import { Field, OpBadge, TextArea, type Tone } from '../../shared/ui/console'
 

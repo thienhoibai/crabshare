@@ -3,7 +3,7 @@
    Quy tắc: Lô P phải công bố, hết hạn góp ý và không còn góp ý mở mới duyệt được (BR-202); duyệt xong số liệu bị khoá (BR-206);
    máy chủ chỉ duyệt khi số dư tài khoản của Lô khớp tổng cần chi (BR-205); mọi lệnh chi thành công thì Lô đóng (BR-209). */
 import { useState } from 'react'
-import { BadgeCheck, Calculator, Megaphone, MessagesSquare, Send, TimerOff } from 'lucide-react'
+import { BadgeCheck, Calculator, Megaphone, MessagesSquare, Send, TimerOff } from '../../../shared/ui/icons'
 import type { CalculateSettlementRequest, ProposeSettlementRequest, SettlementResponse } from '../../../shared/api/api.gen'
 import {
   Field, NumberInput, OpAside, OpBtn, OpConfirm, OpDl, OpFlow, OpMore, OpNote,

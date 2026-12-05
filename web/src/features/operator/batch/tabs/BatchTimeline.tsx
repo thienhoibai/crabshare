@@ -1,7 +1,7 @@
 /* Nhật trình của một Lô (GET /api/batches/{code}/timeline?days=, UC21): gộp nhật ký chăm sóc, sự kiện từng con cua,
    ảnh bằng chứng và cảnh báo theo ngày. Đây cũng là dòng thời gian nhà đầu tư của Lô nhìn thấy. */
 import { useState } from 'react'
-import { AlertTriangle, Camera, NotebookPen, Shell } from 'lucide-react'
+import { AlertTriangle, Camera, NotebookPen, Shell } from '../../../../shared/ui/icons'
 import type { TimelineItem, TimelinePage } from '../../../../shared/api/api.gen'
 import { OpBadge, OpEmpty, OpIcon, OpPanel, QueryView, Select, StatusBadge, formatDate, label, tone, useGet } from '../../../../shared/ui/console'
 import { crabEventLabel, crabEventTone, hourMinute, num, plausibilityLabel } from '../../opA'

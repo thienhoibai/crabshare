@@ -2,7 +2,7 @@
    QR gắn theo đơn và theo Lô: chỉ có Lô, trại, vùng xuất xứ, ngày thu của lô nguồn và quy cách đã duyệt.
    Không có thông tin cá nhân, không có mã từng con cua. */
 import { useParams } from 'react-router'
-import { MapPin, QrCode, Sprout } from 'lucide-react'
+import { MapPin, QrCode, Sprout } from '../../shared/ui/icons'
 import type { OrderTraceResponse } from '../../shared/api/api.gen'
 import SiteShell from '../../shared/layout/SiteShell'
 import { OpFacts, OpHeading, OpIcon, OpNote, OpPanel, OpTable, QueryView, crabImg, formatDate, formatDateTime, label, useGet } from '../../shared/ui/console'

@@ -2,7 +2,7 @@
    Lô → Giá và vốn (POST /api/batches hoặc PUT /api/batches/{code}) → Chi phí (PUT …/cost-plan) → Gửi duyệt (POST …/submit) hoặc huỷ (POST …/cancel). */
 import { useState } from 'react'
 import { useNavigate, useParams, useSearchParams } from 'react-router'
-import { ArrowLeft, Ban, Check, Send } from 'lucide-react'
+import { ArrowLeft, Ban, Check, Send } from '../../shared/ui/icons'
 import type { BatchResponse, CancelBatchRequest, OperatorResponse } from '../../shared/api/api.gen'
 import {
   Field, OpAside, OpBack, OpBtn, OpConfirm, OpDl, OpError, OpFlow, OpHeading, OpLoading, OpNote, OpPanel, StatusBadge, TextArea, formatVnd, label, useGet, useSend,

@@ -3,7 +3,7 @@
    và có đúng một nút cho việc kế tiếp. */
 import { useState } from 'react'
 import { useParams } from 'react-router'
-import { ArrowLeft } from 'lucide-react'
+import { ArrowLeft } from '../../../shared/ui/icons'
 import type { PaymentInstructionResponse, SettlementResponse } from '../../../shared/api/api.gen'
 import {
   Money, OpBack, OpEmpty, OpFacts, OpHeading, OpPanel, OpTable, OpTabs, QueryView, StatusBadge,

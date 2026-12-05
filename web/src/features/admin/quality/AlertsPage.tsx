@@ -1,6 +1,6 @@
 /* /admin/alerts — Cảnh báo vận hành của mọi Lô (GET /api/admin/alerts) và đóng cảnh báo kèm ghi chú (POST …/resolve). */
 import { useState } from 'react'
-import { CheckCheck, Search } from 'lucide-react'
+import { CheckCheck, Search } from '../../../shared/ui/icons'
 import type { AlertResponse, PagedResultOfAlertResponse, ResolveAlertRequest } from '../../../shared/api/api.gen'
 import {
   Field, Input, OpBtn, OpConfirm, OpHeading, OpPanel, OpTable, OpTabs, QueryView, Select, StatusBadge, TextArea,

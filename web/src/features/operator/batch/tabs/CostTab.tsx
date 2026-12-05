@@ -1,7 +1,7 @@
 /* Tab Chi phí của một Lô: bốn số chính, từng khoản so với chi phí thực tế đã ghi, mốc giải ngân (BR-030…036, BR-145),
    và ghi chi phí thực tế kèm số chứng từ (POST /api/batches/{code}/actual-costs, BR-037). */
 import { useState } from 'react'
-import { Pencil, ReceiptText } from 'lucide-react'
+import { Pencil, ReceiptText } from '../../../../shared/ui/icons'
 import type { CostActualRequest, CostItemResponse } from '../../../../shared/api/api.gen'
 import {
   Field, Input, Money, MoneyInput, OpBadge, OpBtn, OpConfirm, OpEmpty, OpFacts, OpFlow, OpMeter, OpMore, OpPanel, OpTable, Select, TextArea, formatVnd, label,

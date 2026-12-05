@@ -1,5 +1,5 @@
 import { useEffect, useState } from 'react'
-import { Cable, LoaderCircle, Wifi } from 'lucide-react'
+import { Cable, LoaderCircle, Wifi } from '../../../shared/ui/icons'
 import { formatDateTime } from '../../../shared/ui/console'
 import type { RuntimeResponse } from './StationRuntime'
 

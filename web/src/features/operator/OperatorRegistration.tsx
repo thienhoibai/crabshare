@@ -5,7 +5,7 @@
 import { useEffect, useMemo, useState, type FormEvent } from 'react'
 import { Navigate, useLocation, useNavigate } from 'react-router'
 import { useMutation, useQueryClient } from '@tanstack/react-query'
-import { Camera, Check, FileText, FileUp, Send, X } from 'lucide-react'
+import { Camera, Check, FileText, FileUp, Send, X } from '../../shared/ui/icons'
 import type {
   OperatorFarmPhotoResponse, OperatorProfileRequest, OperatorResponse, PartyDocumentResponse, PartyResponse, UpdatePartyRequest,
 } from '../../shared/api/api.gen'

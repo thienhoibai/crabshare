@@ -1,7 +1,7 @@
 /* Góp ý của nhà đầu tư trên bảng quyết toán và câu trả lời của Admin (POST /api/admin/settlement-feedback/{id}/answer).
    Đánh dấu "chưa thống nhất" thì bảng vẫn duyệt được, góp ý được ghi công khai là chưa thống nhất. */
 import { useState } from 'react'
-import { Reply } from 'lucide-react'
+import { Reply } from '../../../shared/ui/icons'
 import type { AnswerFeedbackRequest, SettlementFeedbackResponse, SettlementResponse } from '../../../shared/api/api.gen'
 import { Checkbox, Field, OpBtn, OpConfirm, OpEmpty, OpPanel, StatusBadge, TextArea, formatDateTime, useSend } from '../../../shared/ui/console'
 

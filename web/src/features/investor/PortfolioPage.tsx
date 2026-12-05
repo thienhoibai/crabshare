@@ -1,7 +1,7 @@
 /* /nha-dau-tu/danh-muc — Các Lô tôi đã góp vốn (GET /api/investor/portfolio?status=&q=&page=&pageSize=).
    Chỉ có số đã ghi nhận: vốn đã xác nhận, tỷ lệ vốn trong Lô, số được nhận theo bảng quyết toán đã duyệt. */
 import { useState } from 'react'
-import { ChevronLeft, ChevronRight } from 'lucide-react'
+import { ChevronLeft, ChevronRight } from '../../shared/ui/icons'
 import type { PortfolioItem, PortfolioPage as PortfolioPageDto } from '../../shared/api/api.gen'
 import {
   Input, OpBadge, OpEmpty, OpFacts, OpHeading, OpPanel, OpRow, QueryView, Select, StatusBadge, crabImg, formatDate, formatVnd, label, useGet,

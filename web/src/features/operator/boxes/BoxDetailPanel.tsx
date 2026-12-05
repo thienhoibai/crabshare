@@ -1,5 +1,5 @@
 import { useEffect, useMemo, useRef, useState, type FormEvent } from 'react'
-import { ArrowRightLeft, ExternalLink, MapPin, NotebookPen, Pencil, RotateCcw, Sprout, Trash2, Wrench, X } from 'lucide-react'
+import { ArrowRightLeft, ExternalLink, MapPin, NotebookPen, Pencil, RotateCcw, Sprout, Trash2, Wrench, X } from '../../../shared/ui/icons'
 import type {
   BatchResponse, BoxRequest, CrabEventRequest, CrabUnitResponse, MoveRequest,
 } from '../../../shared/api/api.gen'

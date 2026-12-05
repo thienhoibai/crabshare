@@ -15,7 +15,7 @@
   font-size: clamp(34px, 4.4vw, 58px);
   line-height: 1.06;
   letter-spacing: -0.045em;
-  font-weight: 550;
+  font-weight: 500;
 }
 .lb-heading h2 em {
   font-style: normal;
@@ -26,7 +26,7 @@
   align-items: center;
   gap: 10px;
   font-size: 14px;
-  font-weight: 650;
+  font-weight: 600;
   padding-block: 10px;
   white-space: nowrap;
 }
@@ -153,7 +153,7 @@
 .lb-funding-card h3,
 .lb-production-card h3 {
   font-size: 23px;
-  font-weight: 550;
+  font-weight: 500;
   line-height: 1.2;
   letter-spacing: -0.025em;
   overflow-wrap: anywhere;
@@ -224,7 +224,7 @@
 .lb-card-facts dd {
   margin: 0;
   text-align: right;
-  font-weight: 550;
+  font-weight: 500;
 }
 .lb-card-link {
   display: flex;
@@ -235,7 +235,7 @@
   margin-top: auto;
   border-top: 1px solid var(--line, #ddd);
   font-size: 13px;
-  font-weight: 650;
+  font-weight: 600;
 }
 .lb-card-link:hover {
   color: var(--accent-ink, #a43514);
@@ -291,7 +291,7 @@
 }
 .lb-production-summary b {
   font-size: 16px;
-  font-weight: 550;
+  font-weight: 500;
 }
 .lb-production-summary p {
   font-size: 13px;
@@ -493,7 +493,7 @@
 }
 .lb-price {
   font-size: 17px;
-  font-weight: 550;
+  font-weight: 500;
   white-space: nowrap;
 }
 .lb-table-link {

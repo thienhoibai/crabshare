@@ -4,7 +4,7 @@
    API chưa có danh sách khiếu nại của khách nên trang nhớ mã khiếu nại đã gửi trên trình duyệt này và cho mở lại theo mã. */
 import { useState, type FormEvent } from 'react'
 import { useQueries } from '@tanstack/react-query'
-import { Search, Star } from 'lucide-react'
+import { Search, Star } from '../../shared/ui/icons'
 import type {
   ClaimResponse, CustomerReplyRequest, OrderDeliveriesResponse, OrderRatingResponse, PreorderResponse, RateOrderRequest, ShipmentResponse,
 } from '../../shared/api/api.gen'
@@ -199,7 +199,7 @@ function OrderRating({ order }: { order: PreorderResponse }) {
           {[1, 2, 3, 4, 5].map((n) => (
             <button key={n} type="button" className="rd-iconbtn" role="radio" aria-checked={shown === n} aria-label={`${n} sao`} disabled={!!done} onClick={() => setStars(n)}
               style={{ color: n <= shown ? 'var(--accent)' : 'var(--faint)' }}>
-              <Star size={18} fill={n <= shown ? 'currentColor' : 'none'} />
+              <Star size={18} weight={n <= shown ? 'fill' : 'regular'} />
             </button>
           ))}
         </div>

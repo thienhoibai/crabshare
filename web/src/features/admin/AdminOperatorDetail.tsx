@@ -3,7 +3,7 @@
    thì mục tương ứng ở cột phải mới chuyển tích xanh và mở khóa nút Duyệt hồ sơ. */
 import { useEffect, useState } from 'react'
 import { useParams } from 'react-router'
-import { ArrowLeft, Check, ExternalLink, Pause, X } from 'lucide-react'
+import { ArrowLeft, Check, ExternalLink, Pause, X } from '../../shared/ui/icons'
 import type {
   AdminOperatorResponse, ApproveOperatorRequest, OperatorDecisionRequest, PartyDossierResponse, PartyResponse,
 } from '../../shared/api/api.gen'

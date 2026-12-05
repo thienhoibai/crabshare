@@ -1,7 +1,7 @@
 /* /admin/evidence — Hàng đợi thẩm định bằng chứng cho vai trò Kiểm định bằng chứng (GET /api/review/evidence).
    Người thẩm định không thấy bằng chứng của Lô mình đã góp vốn (máy chủ lọc sẵn). */
 import { useState } from 'react'
-import { Search } from 'lucide-react'
+import { Search } from '../../../shared/ui/icons'
 import type { PagedResultOfReviewEvidenceSummary } from '../../../shared/api/api.gen'
 import { Input, OpHeading, OpPanel, OpTable, OpTabs, QueryView, StatusBadge, formatDateTime, useGet } from '../../../shared/ui/console'
 import { Cell, Pager, extraLabel, riskText } from './shared'
