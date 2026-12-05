@@ -26,7 +26,6 @@ interface AuthState {
   expiresAt: string | null
   user: Me | null
   updatedAt: number | null
-  peerSyncReady: boolean
   setSession: (token: string, expiresAt: string, user: Me) => void
   logout: () => void
   hasRole: (...roles: Role[]) => boolean
@@ -98,9 +97,23 @@ function safePost(channel: BroadcastChannel | null, message: SyncMessage): void 
   } catch { /* ignore */ }
 }
 
+const PEER_SYNC_TIMEOUT_MS = 120
 const hasLocalTabSession = initBrowserStorage()
 const channel = openChannel()
 const initialPeerSyncReady = !channel || hasLocalTabSession
+const usePeerSyncStore = create<{ ready: boolean }>(() => ({ ready: initialPeerSyncReady }))
+let peerSyncTimer: number | null = null
+
+function markPeerSyncReady(): void {
+  if (peerSyncTimer !== null && typeof window !== 'undefined') {
+    window.clearTimeout(peerSyncTimer)
+    peerSyncTimer = null
+  }
+  if (!usePeerSyncStore.getState().ready) usePeerSyncStore.setState({ ready: true })
+}
+
+/** Tách cờ chờ đồng bộ đa tab khỏi persist để hết giờ chờ không bao giờ ghi đè sessionStorage. */
+export const usePeerSyncReady = () => usePeerSyncStore((s) => s.ready)
 
 /** Phiên chỉ sống trong sessionStorage và đồng bộ giữa các tab đang mở; đóng hết tab hoặc trình duyệt là tự đăng xuất. */
 export const useAuthStore = create<AuthState>()(
@@ -110,19 +123,20 @@ export const useAuthStore = create<AuthState>()(
       expiresAt: null,
       user: null,
       updatedAt: null,
-      peerSyncReady: initialPeerSyncReady,
       setSession: (token, expiresAt, user) => {
+        markPeerSyncReady()
         if (isExpired(expiresAt)) {
-          set({ token: null, expiresAt: null, user: null, updatedAt: null, peerSyncReady: true })
+          set({ token: null, expiresAt: null, user: null, updatedAt: null })
           return
         }
         const updatedAt = Math.max(Date.now(), readLogoutAt() + 1)
-        set({ token, expiresAt, user, updatedAt, peerSyncReady: true })
+        set({ token, expiresAt, user, updatedAt })
       },
       logout: () => {
+        markPeerSyncReady()
         try { window.localStorage.removeItem(STORAGE_KEY) } catch { /* ignore */ }
         writeLogoutAt(Date.now())
-        set({ token: null, expiresAt: null, user: null, updatedAt: null, peerSyncReady: true })
+        set({ token: null, expiresAt: null, user: null, updatedAt: null })
       },
       hasRole: (...roles) => !!get().user?.roles.some((r) => roles.includes(r)),
     }),
@@ -143,10 +157,11 @@ if (typeof window !== 'undefined') {
   let fromPeer = false
 
   const clearFromPeer = () => {
+    markPeerSyncReady()
     const cur = useAuthStore.getState()
-    if (cur.token !== null || cur.user !== null || !cur.peerSyncReady) {
+    if (cur.token !== null || cur.user !== null) {
       fromPeer = true
-      useAuthStore.setState({ token: null, expiresAt: null, user: null, updatedAt: null, peerSyncReady: true })
+      useAuthStore.setState({ token: null, expiresAt: null, user: null, updatedAt: null })
       fromPeer = false
     }
   }
@@ -182,11 +197,12 @@ if (typeof window !== 'undefined') {
         if (cur.token === msg.token && cur.expiresAt === msg.expiresAt && cur.user?.userId === msg.user.userId
             && cur.user?.customerProfileRequired === msg.user.customerProfileRequired
             && cur.user?.roles.join(',') === msg.user.roles.join(',')) {
-          if (!cur.peerSyncReady) useAuthStore.setState({ peerSyncReady: true })
+          markPeerSyncReady()
           return
         }
+        markPeerSyncReady()
         fromPeer = true
-        useAuthStore.setState({ token: msg.token, expiresAt: msg.expiresAt, user: msg.user, updatedAt: msg.updatedAt, peerSyncReady: true })
+        useAuthStore.setState({ token: msg.token, expiresAt: msg.expiresAt, user: msg.user, updatedAt: msg.updatedAt })
         fromPeer = false
         return
       }
@@ -218,9 +234,13 @@ if (typeof window !== 'undefined') {
 
   if (!initialPeerSyncReady) {
     safePost(channel, { type: 'request-session' })
-    window.setTimeout(() => {
-      if (!useAuthStore.getState().peerSyncReady) useAuthStore.setState({ peerSyncReady: true })
-    }, 45)
+    peerSyncTimer = window.setTimeout(markPeerSyncReady, PEER_SYNC_TIMEOUT_MS)
+    window.addEventListener('pagehide', () => {
+      if (peerSyncTimer !== null) {
+        window.clearTimeout(peerSyncTimer)
+        peerSyncTimer = null
+      }
+    }, { once: true })
   }
 }
 

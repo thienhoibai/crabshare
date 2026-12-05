@@ -1,6 +1,6 @@
 import type { ReactNode } from 'react'
 import { Navigate, useLocation } from 'react-router'
-import { useAuthStore, type Role, PROFILE_SETUP_PATH } from './authStore'
+import { useAuthStore, usePeerSyncReady, type Role, PROFILE_SETUP_PATH } from './authStore'
 
 /**
  * Bọc các trang cần đăng nhập. Chưa đăng nhập → về /dang-nhap (kèm ?next= để quay lại);
@@ -8,7 +8,7 @@ import { useAuthStore, type Role, PROFILE_SETUP_PATH } from './authStore'
  */
 export function RequireRole({ roles, children, requireCustomerProfile = false }: { roles?: Role[]; children: ReactNode; requireCustomerProfile?: boolean }) {
   const user = useAuthStore((s) => s.user)
-  const peerSyncReady = useAuthStore((s) => s.peerSyncReady)
+  const peerSyncReady = usePeerSyncReady()
   const location = useLocation()
   if (!user && !peerSyncReady) return <div className="app-wait">Đang tải…</div>
   if (!user) return <Navigate to={`/dang-nhap?next=${encodeURIComponent(location.pathname)}`} replace />

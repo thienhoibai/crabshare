@@ -3,6 +3,7 @@
 import type {
   AcceptanceResponse, CreateShipmentRequest, DispatchRequest, ReceiptRequest, ShipmentResponse, TrancheStatusResponse,
 } from '../src/shared/api/api.gen'
+import { formatDateTime } from '../src/shared/lib/format'
 import { daysFromNow, expect, paged, reply, signIn, test, vnd, type Page } from './support/app'
 import {
   CODE, SHIPMENT_NO, batchOf, fact, localInput, mockOperator, noDevReload, more, orderScheduled, orderToShip, panel, shipment, shipmentDispatched, shipmentOf, shippedAllocations,
@@ -57,8 +58,8 @@ test.describe('mục Đặt trước và giao hàng của Lô', () => {
     await expect(fact(page, 'Đơn đặt trước')).toHaveText('3')
 
     const todo = panel(page, 'Cần lập chuyến giao').getByRole('row').filter({ hasText: orderToShip.orderNo })
-    await expect(todo).toContainText(`Hạn ${vnDay(trancheToShip.dueDate)}`)
-    await expect(todo).toContainText(`${orderToShip.orderNo} · đợt 1`)
+    await expect(todo).toContainText(`Hẹn giao đến nhà hàng: ${vnDay(trancheToShip.dueDate)}`)
+    await expect(todo).toContainText(`${orderToShip.orderNo}Đợt 1`)
     await expect(todo).toContainText('Nhà hàng Biển Đông')
     await expect(todo).toContainText('RC-L-G1: 40 / 40 con')
     await expect(todo).toContainText('RC-XL-SP: 18 / 20 con · 2 thay hạng')
@@ -121,7 +122,7 @@ test.describe('mục Đặt trước và giao hàng của Lô', () => {
     await panel(page, 'Cần lập chuyến giao').getByRole('button', { name: 'Lập chuyến', exact: true }).click()
 
     const dialog = page.getByRole('dialog', { name: 'Lập chuyến giao' })
-    await expect(dialog.getByText(`Nhà hàng Biển Đông · hạn ${vnDay(trancheToShip.dueDate)}`)).toBeVisible()
+    await expect(dialog.getByText(`Nhà hàng Biển Đông · Hẹn nhận ${formatDateTime(`${trancheToShip.dueDate}T10:00:00+07:00`)}`)).toBeVisible()
     // Giờ xuất mặc định là một giờ nữa; điều kiện vận chuyển và thay hạng nằm trong "Tuỳ chọn thêm".
     await expect(dialog.getByLabel('Dự kiến xuất hàng lúc')).toHaveValue(/^\d{4}-\d{2}-\d{2}T\d{2}:\d{2}$/)
     await dialog.getByRole('button', { name: 'Lập chuyến' }).click()

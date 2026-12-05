@@ -60,6 +60,19 @@ test('đăng xuất xoá phiên, về trang chủ, và trang trong cổng lại 
   await expect(page).toHaveURL(/\/dang-nhap\?next=%2Fkhach$/)
 })
 
+test('hết thời gian chờ đồng bộ tab trên trang công khai không ghi đè phiên trong sessionStorage', { tag: '@smoke' }, async ({ page, api }) => {
+  api.get(/^\/api\//, () => reply(404, { status: 404, detail: 'Không có dữ liệu.' }))
+  await page.clock.install()
+  await page.clock.pauseAt(Date.now())
+  await page.goto('/dang-nhap')
+  await page.evaluate((user) => sessionStorage.setItem('crabshare-auth', JSON.stringify({ state: { token: 'test-token', user, expiresAt: '2099-01-01T00:00:00Z' }, version: 0 })), userOf('Customer'))
+  await page.clock.fastForward(200)
+  expect(await page.evaluate(() => JSON.parse(sessionStorage.getItem('crabshare-auth')!).state.token)).toBe('test-token')
+  await page.clock.resume()
+  await page.goto('/khach')
+  await expect(page.getByRole('navigation', { name: 'Menu Khách hàng' })).toBeVisible()
+})
+
 test('đồng bộ phiên đa tab qua BroadcastChannel, xoá localStorage cũ và tự đăng xuất khi đóng hết tab', { tag: '@smoke' }, async ({ browser }) => {
   test.setTimeout(60_000)
   const context = await browser.newContext()
