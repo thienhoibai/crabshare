@@ -235,6 +235,17 @@ public sealed class PayoutSendService(AppDbContext db, IAuditLog audit, TimeProv
                 new { status = contribution.Status, refundedAt = now, InstructionId = instruction.PaymentRecordId }, now, ct);
         }
 
+        // BR-073: hoàn khoản đã trả tiền nhưng hết hạn vì hợp đồng chưa đủ chữ ký → khoản góp Refunded
+        if (instruction is { InstructionType: "Refund", Contribution: { Status: "Expired" } expired } && instruction.Amount == expired.Amount)
+        {
+            expired.Status = "Refunded";
+            expired.RefundedAt = now;
+            expired.UpdatedAt = now;
+            await db.SaveChangesAsync(ct);
+            await audit.WriteAsync("contribution", expired.ContributionId, "refund", new { status = "Expired" },
+                new { status = expired.Status, refundedAt = now, InstructionId = instruction.PaymentRecordId }, now, ct);
+        }
+
         // Lệnh chi quyết toán cuối cùng đã thành công → bảng quyết toán PaidOut, Lô Closed (BR-209)
         if (instruction.InstructionType is "Payout" or "PlatformFee" or "Commission" or "SupplierPayout")
             await Settlement.SettlementClosing.CloseIfPaidAsync(db, audit, instruction.BatchAccount.BatchId, now, ct);

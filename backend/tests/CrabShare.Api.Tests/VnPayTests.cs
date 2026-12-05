@@ -159,6 +159,8 @@ public class VnPayDatabaseTests(VnPayFixture fixture) : IClassFixture<VnPayFixtu
         var reserved = await client.PostAsJsonAsync($"/api/batches/{code}/contributions", new { amount });
         Assert.Equal(HttpStatusCode.Created, reserved.StatusCode);
         var contribution = (await reserved.Content.ReadFromJsonAsync<ContributionResponse>())!;
+        await using (var db = fixture.OpenDb())
+            await SignedContractSeed.AddFullySignedAsync(db, contribution.ContributionId);
         var payment = await client.PostAsync($"/api/contributions/{contribution.ContributionId}/payment-requests", null);
         Assert.Equal(HttpStatusCode.Created, payment.StatusCode);
         return new Pending(client, contribution, (await payment.Content.ReadFromJsonAsync<PaymentRequestResponse>())!);

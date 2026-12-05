@@ -116,6 +116,32 @@ public class FundingCloseDatabaseTests(FundingDatabaseFixture fixture) : IClassF
     }
 
     [Fact]
+    public async Task Paid_but_unsigned_contribution_expires_and_gets_a_refund_instruction()
+    {
+        // BR-073: hết hạn mà chưa đủ chữ ký thì không tính vào vốn, phần đã trả được hoàn
+        var (batchId, _, accountId) = await BatchAsync(TimeSpan.FromDays(5));
+        var (_, investor) = await UserAsync();
+        var paid = await ContributionAsync(batchId, investor, 2_500_000, "Reserved", DateTimeOffset.UtcNow.AddMinutes(-1));
+        await using (var db = fixture.OpenDb())
+        {
+            db.PaymentRequests.Add(new PaymentRequest
+            {
+                ReferenceCode = "GV" + Guid.NewGuid().ToString("N")[..11].ToUpperInvariant(), BatchAccountId = accountId,
+                Purpose = PaymentPurposes.Contribution, Amount = 2_500_000, ContributionId = paid,
+                ExpiresAt = DateTimeOffset.UtcNow.AddMinutes(-20), Status = "Paid", CreatedAt = DateTimeOffset.UtcNow, UpdatedAt = DateTimeOffset.UtcNow,
+            });
+            await db.SaveChangesAsync();
+        }
+
+        await RunJobAsync();
+
+        await using var check = fixture.OpenDb();
+        Assert.Equal("Expired", (await check.Contributions.SingleAsync(c => c.ContributionId == paid)).Status);
+        var refund = await check.PaymentInstructions.SingleAsync(i => i.ContributionId == paid);
+        Assert.Equal(("Refund", 2_500_000m, accountId), (refund.InstructionType, refund.Amount, refund.BatchAccountId));
+    }
+
+    [Fact]
     public async Task Deadline_below_min_viable_cancels_batch_and_refunds_every_confirmed_contribution()
     {
         var (batchId, code, accountId) = await BatchAsync(TimeSpan.FromMinutes(-5), minViable: 5_000_000);

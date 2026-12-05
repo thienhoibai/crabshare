@@ -40,6 +40,9 @@ public sealed class VnPayWithBankTests(VnPayBankFixture f) : IClassFixture<VnPay
             new { riskDisclosureId = disclosure.GetProperty("riskDisclosureId").GetInt64(), scrolledToEnd = true }));
         var reserved = await Br15Fixture.Body(await client.PostAsJsonAsync($"/api/batches/{batchCode}/contributions", new { pct }));
         var contributionId = reserved.GetProperty("contributionId").GetInt64();
+        // BR-072: khoản góp chỉ xác nhận khi đủ tiền và đủ chữ ký, nên lập sẵn hợp đồng đủ hai chữ ký
+        await using (var db = f.OpenDb())
+            await SignedContractSeed.AddFullySignedAsync(db, contributionId);
         var payment = await Br15Fixture.Body(await client.PostAsync($"/api/contributions/{contributionId}/payment-requests", null));
         return new Pending(client, contributionId, payment.GetProperty("paymentRequestId").GetInt64(),
             payment.GetProperty("referenceCode").GetString()!, payment.GetProperty("amount").GetInt64());
