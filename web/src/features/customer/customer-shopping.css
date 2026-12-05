@@ -270,3 +270,16 @@
 .customer-shipping-tariff table { width: 100%; border-collapse: collapse; margin-block: 6px; font-variant-numeric: tabular-nums; }
 .customer-shipping-tariff th, .customer-shipping-tariff td { padding: 5px 0; text-align: start; border-bottom: 1px solid var(--line); }
 .customer-shipping-tariff th:last-child, .customer-shipping-tariff td:last-child { text-align: end; }
+
+.customer-deposit-summary .op-dl {
+  grid-template-columns: max-content minmax(0, 1fr);
+}
+.customer-deposit-summary .op-dl dd {
+  margin: 0;
+  overflow-wrap: anywhere;
+}
+.customer-deposit-summary .op-dl > div:first-child > dt,
+.customer-deposit-summary .op-dl > div:first-child > dd {
+  grid-column: 1 / -1;
+  text-align: left;
+}
