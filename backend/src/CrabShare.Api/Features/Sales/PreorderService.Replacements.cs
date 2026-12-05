@@ -29,10 +29,11 @@ public sealed partial class PreorderService
             if (!AcceptsPreorders(b, now) || DefaultDueDate(b, now) > tranche.DueDate || await parties.IsExecutorOrRelatedAsync(b.BatchId, partyId, ct)) continue;
             if (!await db.PartySites.AnyAsync(s => s.PartyRecordId == b.DispatchSiteId && s.Latitude != null && s.Longitude != null, ct)) continue;
             var area = await DeliveryAreaAsync(b, site, ct);
-            if (area.ExceedsDeliveryLimit || area.TariffUnavailable) continue;
+            if (area.ExceedsDeliveryLimit) continue;
             var available = await AvailabilityAsync(b.BatchCode, ct);
             var total = 0;
             var fits = true;
+            decimal value = 0;
             foreach (var line in tranche.Lines)
             {
                 var spec = available.Specs.FirstOrDefault(s => s.SpecCode == specs[line.LineId]);
@@ -40,8 +41,13 @@ public sealed partial class PreorderService
                 var count = line.QtyKg is { } kg ? (int)Math.Ceiling(kg * 1000 / spec.ConversionWeightG) : line.QtyCrabs!.Value;
                 if (count > spec.Remaining) { fits = false; break; }
                 total += count;
+                var weight = line.QtyKg ?? count * (decimal)spec.ConversionWeightG / 1000m;
+                value += decimal.Round(weight * spec.PricePerKg, 0, MidpointRounding.AwayFromZero);
             }
-            if (fits && total >= available.MinOrderCrabs && total <= available.RemainingCrabs)
+            var remaining = Math.Min(available.RemainingCrabs, available.Specs.Sum(s => s.Remaining));
+            var tail = IsLocalRemainder(available.AllowLocalRemainder, area.LongDistance, total, remaining, available.MinOrderCrabs);
+            if (fits && total <= remaining && (total >= available.MinOrderCrabs || tail) &&
+                (!area.LongDistance || value >= available.FarTrancheMinVnd))
                 result.Add(new(b.BatchCode, b.Title, area.DistanceKm!.Value, site.PartyRecordId));
         }
         return result;

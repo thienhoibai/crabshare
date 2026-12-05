@@ -18,12 +18,7 @@ public sealed class PreorderRequest : IValidatableObject
     [Required] public List<PreorderLineRequest> Lines { get; set; } = [];
     /// <summary>Chia đơn thành các đợt giao (BR-234). Bỏ trống thì một đợt duy nhất.</summary>
     public List<TrancheRequest>? Tranches { get; set; }
-    /// <summary>Mã báo phí giao ngoài bán kính đã được người nuôi chấp thuận.</summary>
-    public long? DeliveryQuoteId { get; set; }
-    /// <summary>Tổng phụ phí khách vừa xem, dùng để đối chiếu với biểu phí hiện hành trước khi giữ đơn.</summary>
-    [Range(0, 5_000_000_000L)] public long? ExpectedDeliveryFeeTotal { get; set; }
-    /// <summary>Khách đồng ý điều kiện và phụ phí giao ngoài bán kính của người nuôi.</summary>
-    public bool AcceptDeliveryTerms { get; set; }
+    /// <summary>Khách xác nhận cam kết giao xa; bắt buộc khi điểm nhận cách điểm xuất hàng hơn 50 km.</summary>
     public bool AcceptFreshnessRisk { get; set; }
 
     public IEnumerable<ValidationResult> Validate(ValidationContext context)
@@ -91,39 +86,20 @@ public sealed record DepositPaymentResponse(long PaymentRequestId, string Refere
     string BatchAccountNo, string Status);
 public sealed record DeliveryBasis(string OriginName, string OriginAddress, decimal OriginLat, decimal OriginLng,
     string DestinationAddress, decimal DestinationLat, decimal DestinationLng, decimal DistanceKm,
-    string Pricing, DeliveryFeeBand? Band, long? QuoteId, IReadOnlyDictionary<byte,long> Fees);
+    string Pricing, long? QuoteId = null, IReadOnlyDictionary<byte, long>? Fees = null, long FarTrancheMinVnd = 0, bool LocalRemainderOrder = false);
 
+/// <summary>Đơn cũ có thể còn phụ phí giao đã ghi; đơn mới không có phụ phí (quyết định 05/12/2026).
+/// OutsideRadius: đơn giao xa hơn 50 km và khách đã xác nhận cam kết ghi trong DeliveryTerms.</summary>
 public sealed record PreorderResponse(string OrderNo, string BatchCode, string BatchMode, string Status, long EstimatedValue, decimal DepositRatePct,
     long DepositAmount, int ConvertedCrabs, DateTimeOffset PlacedAt, DateTimeOffset? HoldExpiresAt, DateTimeOffset? DepositedAt,
     DateTimeOffset? ConfirmedAt, string DeliveryAddress, decimal? DeliveryDistanceKm, IReadOnlyList<PreorderLineResponse> Lines,
     IReadOnlyList<TrancheResponse> Tranches, DepositPaymentResponse? Deposit, string? CancelReason,
     bool OutsideRadius = false, string? DeliveryTerms = null, long? DeliveryFeeTotal = null, string? RecipientName = null, string? RecipientPhone = null, string? BackupRecipientPhone = null, DeliveryBasis? DeliveryBasis = null, DateOnly? EarliestDeliveryDate = null);
 
-public sealed record DeliveryAreaResponse(decimal? DistanceKm, decimal? DeliveryRadiusKm, bool HasCoordinates, bool RequiresDeliveryQuote, bool ExceedsDeliveryLimit,
-    string DispatchSiteName, string DispatchAddress, decimal DispatchLatitude, decimal DispatchLongitude,
-    long? FeePerTranche, IReadOnlyList<DeliveryFeeBand> FeeBands, decimal? ExactDistanceKm = null, bool TariffUnavailable = false)
-{
-    // Compatibility with clients that use this flag for the non-standard delivery flow.
-    public bool OutsideRadius => ExactDistanceKm >= DeliveryRange.QuoteFromKm;
-}
-
-public sealed class DeliveryQuoteFee
-{
-    [Range(1, 50)] public byte Seq { get; set; }
-    [Range(0, 100_000_000)] public long DeliveryFee { get; set; }
-}
-
-public sealed class DeliveryQuoteDecisionRequest
-{
-    public bool Accept { get; set; }
-    [Required, StringLength(500, MinimumLength = 3)] public string Terms { get; set; } = "";
-    public List<DeliveryQuoteFee>? Fees { get; set; }
-}
-
-public sealed record DeliveryQuoteResponse(long QuoteId, string BatchCode, string DeliveryAddress, decimal DistanceKm, string Status,
-    DateTimeOffset? ExpiresAt, string? Terms, IReadOnlyList<DeliveryQuoteFee>? Fees, long? TotalDeliveryFee, long? OrderId,
-    IReadOnlyList<PreorderLineRequest> Lines, IReadOnlyList<TrancheRequest> Tranches, long DeliverySiteId, decimal Latitude, decimal Longitude, decimal? OriginLatitude = null, decimal? OriginLongitude = null, bool NeedsNewOffer = false, long? PreviousTotalFee = null);
+/// <summary>LongDistance: cách điểm xuất hàng hơn 50 km, khách phải xác nhận Commitment trước khi đặt.</summary>
+public sealed record DeliveryAreaResponse(decimal? DistanceKm, decimal DeliveryRadiusKm, bool HasCoordinates, bool LongDistance, bool ExceedsDeliveryLimit,
+    string DispatchSiteName, string DispatchAddress, decimal DispatchLatitude, decimal DispatchLongitude, string Commitment, decimal? ExactDistanceKm = null);
 
 public sealed record SpecAvailability(string SpecCode, string SpecName, long PricePerKg, int ConversionWeightG, int OfferedQuantity, int Committed, int Remaining);
 public sealed record AvailabilityResponse(string BatchCode, bool AcceptingPreorders, int SellableCrabs, int CommittedCrabs, int RemainingCrabs,
-    IReadOnlyList<SpecAvailability> Specs, int MinOrderCrabs, decimal DepositRatePct, int HoldMinutes, DateOnly? EarliestDeliveryDate = null);
+    IReadOnlyList<SpecAvailability> Specs, int MinOrderCrabs, decimal DepositRatePct, int HoldMinutes, DateOnly? EarliestDeliveryDate = null, long FarTrancheMinVnd = 0, bool AllowLocalRemainder = false);

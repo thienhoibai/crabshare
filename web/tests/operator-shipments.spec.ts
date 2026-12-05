@@ -68,7 +68,7 @@ test.describe('mục Đặt trước và giao hàng của Lô', () => {
 
     const running = panel(page, 'Chuyến đang chạy').getByRole('row').filter({ hasText: orderScheduled.orderNo })
     await expect(running).toContainText('Chờ xuất')
-    await expect(running.getByRole('link', { name: 'Mở chuyến' })).toHaveAttribute('href', SHIP_URL)
+    await expect(running.getByRole('link', { name: 'Cân xuất giao' })).toHaveAttribute('href', SHIP_URL)
     await expect(running.getByRole('button', { name: 'Lập chuyến' })).toHaveCount(0)
 
     await more(page, 'Đợt đã xong hoặc đã huỷ').click()
@@ -215,7 +215,7 @@ test.describe('trang một chuyến giao', () => {
     api.get(SHIP_API, () => current)
     api.post(`${SHIP_API}/dispatch`, () => (current = shipmentDispatched))
     await page.goto(SHIP_URL)
-    const form = panel(page, 'Xuất hàng')
+    const form = panel(page, 'Cân xuất giao · Đợt')
     const submit = form.getByRole('button', { name: 'Xuất hàng' })
     await expect(submit).toBeDisabled()
     await form.getByLabel(`${L} · 30 con`).fill('12,8')
@@ -245,7 +245,7 @@ test.describe('trang một chuyến giao', () => {
   test('đổi điều kiện vận chuyển lúc xuất; máy chủ từ chối thì số cân còn nguyên', async ({ page, api }) => {
     api.post(`${SHIP_API}/dispatch`, () => reply(409, { status: 409, detail: 'Chuyến giao đã được xuất trước đó.' }))
     await page.goto(SHIP_URL)
-    const form = panel(page, 'Xuất hàng')
+    const form = panel(page, 'Cân xuất giao · Đợt')
     await form.getByLabel(`${L} · 30 con`).fill('12,8')
     await form.getByLabel(`${XL} · 12 con`).fill('6,3')
     await more(form, 'Tuỳ chọn thêm').click()
@@ -264,7 +264,7 @@ test.describe('trang một chuyến giao', () => {
     api.get(`/api/batches/${CODE}/delivery-tranches`, tranches.map((t) => (t.trancheId === trancheScheduled.trancheId ? { ...t, lines: t.lines.map((l) => ({ ...l, allocatedCrabs: 0 })) } : t)))
     await page.goto(SHIP_URL)
     await expect(page.getByText('Chưa có cua nào được phân bổ cho đợt này nên chưa xuất được.')).toBeVisible()
-    await expect(panel(page, 'Xuất hàng').getByRole('button', { name: 'Xuất hàng' })).toBeDisabled()
+    await expect(panel(page, 'Cân xuất giao · Đợt').getByRole('button', { name: 'Xuất hàng' })).toBeDisabled()
     await expect(panel(page, 'Hàng trong chuyến').getByRole('row').filter({ hasText: L }).getByRole('cell').nth(1)).toHaveText('0 con')
   })
 
@@ -302,7 +302,7 @@ test.describe('trang một chuyến giao', () => {
     const goods = panel(page, 'Hàng trong chuyến')
     await expect(goods.getByText('Chờ khách xác nhận')).toBeVisible()
     await expect(goods.getByRole('row').filter({ hasText: L }).getByRole('cell')).toHaveText([/./, '30 con12,8 kg', '30 con12,6 kg · hao 0,2 kg', '30 con12,6 kg', vnd(6_552_000)])
-    await expect(goods.locator('dl.op-dl')).toHaveText(['Tiền hàng', vnd(10_768_000), 'Phụ phí giao xa khi nghiệm thu', vnd(0), 'Trừ cọc', vnd(orderScheduled.depositAmount), 'Khách còn phải trả', vnd(10_768_000 - orderScheduled.depositAmount)].join(''))
+    await expect(goods.locator('dl.op-dl')).toHaveText(['Tiền hàng', vnd(10_768_000), 'Trừ cọc', vnd(orderScheduled.depositAmount), 'Khách còn phải trả', vnd(10_768_000 - orderScheduled.depositAmount)].join(''))
     await expect(page.getByRole('heading', { name: 'Ghi lại cân lần hai' })).toBeVisible()
     await expect(panel(page, 'Ghi lại cân lần hai').getByLabel(`${L} · 30 con`)).toHaveValue('12,6')
   })

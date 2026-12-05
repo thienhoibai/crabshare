@@ -48,6 +48,12 @@ def metric(value, suffix, fraction_digits):
     return f"{value:.{fraction_digits}f}".replace(".", ",") + f" {suffix}"
 
 
+def open_door_weighing(state):
+    return ((state.get("work") or {}).get("mode") == "Intake" and state.get("hardware_online") and state.get("live_enabled") and not state.get("busy")
+            and (state.get("inputs") or {}).get("door") == 1
+            and not (state.get("physical_flow") or {}).get("session_no"))
+
+
 def saved_result(state):
     if not state.get("hardware_online") or state.get("busy"):
         return None
@@ -56,7 +62,7 @@ def saved_result(state):
         return None
     result = state.get("last_result") or {}
     tag = (state.get("physical_flow") or {}).get("crab_tag")
-    if not result.get("complete") or not result.get("crab_tag") or tag and tag != result["crab_tag"]:
+    if not result.get("complete") or not result.get("crab_tag") or tag != result["crab_tag"]:
         return None
     run_id = progress.get("run_id")
     if run_id and result.get("run_id") and run_id != result["run_id"]:
@@ -97,14 +103,21 @@ def values(state):
     if not state.get("hardware_online"):
         return "Mất kết nối trạm", "#fca5a5", "—", None, "KHỐI LƯỢNG"
 
+    work = state.get("work") or {}
+    if not work.get("id"):
+        return "Chờ chọn chế độ", COLOURS["cyan"], "—", None, "KHỐI LƯỢNG"
+    if work.get("mode") == "Intake":
+        weight = (state.get("final_intake_weight") or {}).get("grams") if open_door_weighing(state) else None
+        return "Cân nhập cua", COLOURS["cyan"], work["reference"], weight, "KHỐI LƯỢNG"
+
     flow = state.get("physical_flow") or {}
     progress = visible_cycle_progress(state)
     busy = state.get("busy")
     tag = (progress.get("crab_tag") if busy else None) or flow.get("crab_tag")
     result = saved_result(state)
-    if result and state.get("phase") == "done" and (state.get("inputs") or {}).get("door") == 0 and state.get("display_weight_g") is not None:
+    if result:
         return ("Đã lưu lượt đo", COLOURS["green"], result["crab_tag"],
-                state["display_weight_g"], "KHỐI LƯỢNG ĐÃ LƯU")
+                result.get("grams"), "KHỐI LƯỢNG ĐÃ LƯU")
 
     phase = (progress.get("step") or state.get("phase")) if busy else progress.get("status")
     actual_colour = flow.get("actual_colour") or flow.get("colour")
@@ -117,11 +130,19 @@ def values(state):
         status = "Trạm cần kiểm tra"
     else:
         status = "Sẵn sàng" if tag else "Chờ mã cua"
-    weight = state.get("display_weight_g")
+    weight = progress.get("final_grams") if busy else None
     return status, colour, tag or "—", weight, "KHỐI LƯỢNG"
 
 
 def progress_tile(state):
+    work = state.get("work") or {}
+    if not work.get("id"):
+        return "Trạm rảnh", "Chọn trên CrabShare", COLOURS["cyan"]
+    if work.get("mode") == "Intake" and not open_door_weighing(state):
+        return "Cân nhập cua", "Kiểm tra cân và cửa", COLOURS["cyan"]
+    if open_door_weighing(state):
+        confirmed = (state.get("final_intake_weight") or {}).get("grams") is not None
+        return "Cân đầu vào", "Số cân cuối cùng" if confirmed else "Đang cân…", COLOURS["cyan"]
     if saved_result(state):
         return "Phân hạng", "Xem trên CrabShare", COLOURS["green"]
     progress = visible_cycle_progress(state)
@@ -147,8 +168,18 @@ def render(state):
     draw = ImageDraw.Draw(frame)
     draw.rounded_rectangle((11, 11, 229, 42), radius=8, fill="#233344")
     draw.ellipse((20, 23, 26, 29), fill=colour)
-    draw.text((34, 16), status, font=font(16, True), fill=colour)
-    draw.text((13, 55), "MÃ CUA", font=font(12, True), fill="#b4c2d1")
+    work = state.get("work") or {}
+    mode = work.get("mode")
+    heading = {"Intake": "Cân nhập cua", "Grading": "Phân hạng cua"}.get(mode, "Chờ chọn chế độ")
+    draw.text((34, 16), heading, font=font(16, True), fill=colour)
+    if mode == "Grading":
+        tag_label = "Lô " + work.get("reference", "") + " · Mã cua"
+        footer_title = status
+    elif mode == "Intake":
+        tag_label = "PHIẾU NHẬP CUA"
+    else:
+        tag_label = "TRẠM"
+    draw.text((13, 55), tag_label, font=font(12, True), fill="#b4c2d1")
     for size in (21, 18, 15, 12):
         tag_font = font(size, True)
         if draw.textlength(tag, font=tag_font) <= 214:
@@ -156,10 +187,7 @@ def render(state):
     draw.text((13, 70), tag, font=tag_font, fill="white")
     draw.line((13, 104, 227, 104), fill="#33465a")
     draw.text((13, 116), weight_label, font=font(12, True), fill="#b4c2d1")
-    text = metric(weight, "g", 1)
-    if weight is None and state.get("hardware_online"):
-        text = "Đang cân…" if state.get("display_weight_status") == "weighing" else "Chờ cân"
-    draw.text((13, 130), text, font=font(27 if weight is None else 37, True), fill="white")
+    draw.text((13, 130), metric(weight, "g", 1), font=font(37, True), fill="white")
     draw.rounded_rectangle((11, 183, 229, 229), radius=8, fill="#233344")
     draw.text((20, 188), footer_title, font=font(12), fill="#b4c2d1")
     draw.text((20, 205), footer_text, font=font(16, True), fill=footer_colour)

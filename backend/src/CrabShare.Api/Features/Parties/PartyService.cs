@@ -3,6 +3,7 @@ using CrabShare.Api.Common.Auditing;
 using CrabShare.Api.Common.Auth;
 using CrabShare.Api.Common.Errors;
 using CrabShare.Api.Common.Paging;
+using CrabShare.Api.Features.Operators;
 using CrabShare.Api.Infrastructure.Persistence;
 using CrabShare.Api.Infrastructure.Persistence.Entities;
 using Microsoft.EntityFrameworkCore;
@@ -15,6 +16,8 @@ namespace CrabShare.Api.Features.Parties;
 /// </summary>
 public sealed class PartyService(AppDbContext db, ICurrentUser me, PartyDirectory parties, TimeProvider clock, IAuditLog audit)
 {
+    private const int UnboundedSlotCapacity = 1_000_000;
+
     // ---------- đối tác của tôi ----------
     public async Task<PartyResponse> GetMineAsync(CancellationToken ct)
     {
@@ -262,7 +265,8 @@ public sealed class PartyService(AppDbContext db, ICurrentUser me, PartyDirector
                         (filter.RoleType == null || p.Roles.Any(r => r.RoleType == filter.RoleType && r.ValidTo == null)))
             .OrderByDescending(p => p.PartyId)
             .Select(p => new PartySummaryResponse(p.PartyId, p.PartyCode, p.LegalName, p.PartyType, p.VerificationStatus,
-                p.Roles.Where(r => r.Status == "Active" && r.ValidTo == null).Select(r => r.RoleType).ToList()))
+                p.Roles.Where(r => r.Status == "Active" && r.ValidTo == null).Select(r => r.RoleType).ToList(),
+                p.Roles.Where(r => r.Status == "Pending" && r.ValidTo == null).Select(r => r.RoleType).ToList()))
             .ToPagedAsync(paging, ct);
     }
 
@@ -295,7 +299,7 @@ public sealed class PartyService(AppDbContext db, ICurrentUser me, PartyDirector
                 throw new BusinessRuleException("party.documents_required", "Đối tác cần gửi giấy tờ pháp lý để Admin đối chiếu trước khi xác minh.");
 
             var before = Snapshot(party);
-            var now = clock.GetUtcNow();
+            var now = AuditChain.Timestamp(clock.GetUtcNow());
             party.VerificationStatus = verify ? "Verified" : "Rejected";
             party.RejectReason = verify ? null : req.Reason!.Trim();
             party.VerifiedAt = verify ? now : null;
@@ -309,8 +313,47 @@ public sealed class PartyService(AppDbContext db, ICurrentUser me, PartyDirector
                 role.Status = verify ? "Active" : "Revoked";
                 role.UpdatedAt = now;
             }
+            // Đồng bộ hồ sơ hộ nuôi đang chờ duyệt (Submitted) khi Admin xác minh hoặc từ chối trên trang Đối tác.
+            var submittedOp = await db.Operators.SingleOrDefaultAsync(o => o.PartyId == partyId && o.Status == "Submitted", ct);
+            string? oldOpSnapshot = null;
+            if (submittedOp is not null)
+            {
+                oldOpSnapshot = OperatorReviewService.Snapshot(submittedOp, null);
+                if (verify)
+                {
+                    submittedOp.Status = "Approved";
+                    if (submittedOp.ApprovedSlotCapacity <= 0) submittedOp.ApprovedSlotCapacity = UnboundedSlotCapacity;
+                    submittedOp.ApprovedAt = now;
+                    submittedOp.ApprovedBy = me.UserId;
+                    submittedOp.UpdatedAt = now;
+                    if (party.RegistrationNo is null && submittedOp.BusinessRegNo is not null &&
+                        !await db.Parties.AnyAsync(p => p.RegistrationNo == submittedOp.BusinessRegNo && p.PartyId != partyId, ct))
+                        party.RegistrationNo = submittedOp.BusinessRegNo;
+                    await parties.SetRoleAsync(partyId, PartnerRoleTypes.Farmer, "Active", ct);
+                    await parties.EnsureDefaultFarmSiteAsync(partyId, submittedOp, now, ct);
+                }
+                else
+                {
+                    submittedOp.Status = "Rejected";
+                    submittedOp.UpdatedAt = now;
+                    await parties.SetRoleAsync(partyId, PartnerRoleTypes.Farmer, "Pending", ct, req.Reason!.Trim());
+                }
+            }
             await db.SaveChangesAsync(ct);
-            await audit.WriteAsync("party", party.PartyId, verify ? "verify" : "reject", before, Snapshot(party), ct);
+            await audit.WriteAsync("party", party.PartyId, verify ? "verify" : "reject", before, Snapshot(party), now, ct);
+            if (submittedOp is not null)
+            {
+                if (verify)
+                {
+                    await audit.WriteAsync("operator", submittedOp.OperatorId, "approve", oldOpSnapshot, OperatorReviewService.Snapshot(submittedOp, null), now, ct);
+                    await audit.WriteAsync("operator", submittedOp.OperatorId, "verify_tax_identifier", null,
+                        new { outcome = "matched", method = "manual_review" }, now, ct);
+                }
+                else
+                {
+                    await audit.WriteAsync("operator", submittedOp.OperatorId, "reject", oldOpSnapshot, OperatorReviewService.Snapshot(submittedOp, req.Reason!.Trim()), now, ct);
+                }
+            }
             return party.PartyId;
         }, ct);
         return await GetAsync(id, ct);
@@ -327,8 +370,74 @@ public sealed class PartyService(AppDbContext db, ICurrentUser me, PartyDirector
                 throw new BusinessRuleException("party.not_verified", "Đối tác phải được xác minh trước khi vai trò có hiệu lực.");
             var before = await db.PartnerRoles.Where(r => r.PartyId == partyId && r.RoleType == req.RoleType && r.ValidTo == null)
                 .Select(r => new { r.RoleType, r.Status }).SingleOrDefaultAsync(ct);
+
+            var now = AuditChain.Timestamp(clock.GetUtcNow());
+            var note = Clean(req.Note);
+            Operator? syncedOp = null;
+            string? opAction = null;
+            string? oldOpSnapshot = null;
+
+            if (req.RoleType == PartnerRoleTypes.Farmer)
+            {
+                var op = await db.Operators.SingleOrDefaultAsync(o => o.PartyId == partyId, ct);
+                if (op is not null)
+                {
+                    if (req.Status == "Active")
+                    {
+                        if (op.Status is "Draft" or "Rejected")
+                            throw new BusinessRuleException("party.operator_not_submitted", "Hộ nuôi chưa gửi hồ sơ xét duyệt nên chưa thể cho hoạt động.");
+                        if (op.Status == "Submitted")
+                        {
+                            oldOpSnapshot = OperatorReviewService.Snapshot(op, null);
+                            op.Status = "Approved";
+                            if (op.ApprovedSlotCapacity <= 0) op.ApprovedSlotCapacity = UnboundedSlotCapacity;
+                            op.ApprovedAt = now;
+                            op.ApprovedBy = me.UserId;
+                            op.UpdatedAt = now;
+                            await parties.EnsureDefaultFarmSiteAsync(partyId, op, now, ct);
+                            syncedOp = op;
+                            opAction = "approve";
+                        }
+                        else if (op.Status == "Suspended")
+                        {
+                            oldOpSnapshot = OperatorReviewService.Snapshot(op, null);
+                            op.Status = "Approved";
+                            op.UpdatedAt = now;
+                            syncedOp = op;
+                            opAction = "reinstate";
+                        }
+                    }
+                    else if (req.Status is "Suspended" or "Revoked")
+                    {
+                        if (op.Status == "Approved")
+                        {
+                            oldOpSnapshot = OperatorReviewService.Snapshot(op, null);
+                            op.Status = "Suspended";
+                            op.UpdatedAt = now;
+                            syncedOp = op;
+                            opAction = "suspend";
+                        }
+                        else if (op.Status == "Submitted" && req.Status == "Revoked")
+                        {
+                            oldOpSnapshot = OperatorReviewService.Snapshot(op, null);
+                            op.Status = "Rejected";
+                            op.UpdatedAt = now;
+                            syncedOp = op;
+                            opAction = "reject";
+                        }
+                    }
+                }
+            }
+
             await parties.SetRoleAsync(partyId, req.RoleType, req.Status, ct, req.Note);
-            await audit.WriteAsync("partner_role", partyId, "change", before, new { req.RoleType, req.Status, req.Note }, ct);
+            await audit.WriteAsync("partner_role", partyId, "change", before, new { req.RoleType, req.Status, req.Note }, now, ct);
+            if (syncedOp is not null && opAction is not null)
+            {
+                await audit.WriteAsync("operator", syncedOp.OperatorId, opAction, oldOpSnapshot, OperatorReviewService.Snapshot(syncedOp, note), now, ct);
+                if (opAction == "approve")
+                    await audit.WriteAsync("operator", syncedOp.OperatorId, "verify_tax_identifier", null,
+                        new { outcome = "matched", method = "manual_review" }, now, ct);
+            }
             return partyId;
         }, ct);
         return await GetAsync(id, ct);

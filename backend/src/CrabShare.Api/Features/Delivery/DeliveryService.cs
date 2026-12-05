@@ -53,8 +53,8 @@ public sealed partial class DeliveryService(AppDbContext db, ICurrentUser me, Ti
                 {
                     var c = counts.FirstOrDefault(x => x.TrancheId == t.DeliveryRecordId && x.LineId == l.LineId);
                     return new TrancheLineStatus(l.LineId, lines[l.LineId].Spec.SpecCode, l.ConvertedCrabs, c?.Count ?? 0, c?.Subs ?? 0, lines[l.LineId].PricePerKg);
-                }).ToList(), ship?.ShipmentNo, ship?.Status, o.PlacedAt, o.DeliveryDistanceKm, DeliveryRange.MaxKm,
-                o.OutsideRadius, o.DeliveryTerms, (long?)t.DeliveryFee, (long?)o.DeliveryFeeTotal, (long)(o.EstimatedValue ?? o.TotalAmount), (long?)o.DepositAmount, t.PromisedAt, t.ProposedAt, t.ScheduleReason, t.ScheduleVersion, o.BackupRecipientPhone, o.DeliveryBasisJson == null ? null : System.Text.Json.JsonSerializer.Deserialize<DeliveryBasis>(o.DeliveryBasisJson));
+                }).ToList(), ship?.ShipmentNo, ship?.Status, o.PlacedAt, o.DeliveryDistanceKm, DeliveryRange.RadiusOf(batch),
+                o.OutsideRadius, o.DeliveryTerms, (long?)t.DeliveryFee, (long?)o.DeliveryFeeTotal, (long)(o.EstimatedValue ?? o.TotalAmount), (long?)o.DepositAmount, t.PromisedAt, t.ProposedAt, t.ScheduleReason, t.ScheduleVersion, o.BackupRecipientPhone, o.DeliveryBasisJson == null ? null : System.Text.Json.JsonSerializer.Deserialize<CrabShare.Api.Features.Sales.DeliveryBasis>(o.DeliveryBasisJson));
         }).ToList();
     }
 

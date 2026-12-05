@@ -545,12 +545,12 @@ export function mockOperator(api: Api): void {
   api.get(/^\/api\/batches\/[^/]+\/grade-decisions$/, decisions)
   api.get(/^\/api\/batches\/[^/]+\/crab-units$/, crabs)
   api.get('/api/operators/me/devices', devices)
+  api.get('/api/operators/me/devices/ST-01/work', { id: null, mode: null, reference: null })
   api.get(/^\/api\/measurement-sessions\/[^/]+\/measurements$/, (call) => (call.path.includes(measuredSession.session.sessionNo) ? measuredSession : notFound('lượt đo')))
   api.get(/^\/api\/measurement-sessions\/[^/]+\/images\/(white|red)$/, file(PNG, 'image/png'))
 
   // Đặt trước, đợt giao, chuyến giao.
   api.get('/api/operators/me/preorders', (call) => paged(preorders.filter((o) => !call.query.batchCode || o.batchCode === call.query.batchCode), 100))
-  api.get('/api/operators/me/preorder-delivery-quotes', [])
   api.get(/^\/api\/batches\/[^/]+\/delivery-tranches$/, (call) => (codeIn(call) === CODE ? tranches : []))
   api.get(/^\/api\/batches\/[^/]+\/allocations$/, (call) => (codeIn(call) === CODE ? allocations : []))
   api.get(`/api/shipments/${SHIPMENT_NO}`, shipment)

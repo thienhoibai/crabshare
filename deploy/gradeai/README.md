@@ -106,3 +106,9 @@ systemctl status gradeai-tft.service
 
 Dịch vụ dùng `--rotate 270` để xoay giao diện 90° sang phải so với chiều gốc của màn.
 Chương trình monitor hỗ trợ `--rotate 0`, `--rotate 90`, `--rotate 180` và `--rotate 270`.
+
+## Cân cua đầu vào
+
+Với GradeAI App 1.2, chép `intake_weight.py` cạnh `app.py`, áp dụng `final-intake-weight.patch` tại thư mục ứng dụng rồi áp dụng `station-work.patch` và dùng phiên bản TFT đi cùng. Cập nhật API với migration V067, V068 và web trong cùng đợt phát hành. Trạm tự giữ số cuối khi cân ổn định. Nhấc cua để cân về rỗng trước khi đặt con tiếp theo.
+
+Người nuôi chọn trạm, chế độ và phiếu nhập hoặc lô trước khi cân. QC nhận số theo đúng phiếu. Cân xuất giao ghi riêng trên từng đợt giao theo quy cách.

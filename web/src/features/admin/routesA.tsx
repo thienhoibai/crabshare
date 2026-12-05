@@ -12,6 +12,7 @@ const AdminDashboard = lazy(() => import('./AdminDashboard'))
 const AdminParties = lazy(() => import('./AdminParties'))
 const AdminPartyDetail = lazy(() => import('./AdminPartyDetail'))
 const AdminOperators = lazy(() => import('./AdminOperators'))
+const AdminOperatorDetail = lazy(() => import('./AdminOperatorDetail'))
 const AdminUsers = lazy(() => import('./AdminUsers'))
 const AdminUserDetail = lazy(() => import('./AdminUserDetail'))
 const AdminQc = lazy(() => import('./AdminQc'))
@@ -27,6 +28,7 @@ export const adminRoutesA: RouteObject[] = [
   { path: '/admin/parties', element: adminOnly(<AdminHub hub="parties"><AdminParties /></AdminHub>) },
   { path: '/admin/parties/:partyId', element: adminOnly(<AdminPartyDetail />) },
   { path: '/admin/operators', element: adminOnly(<AdminHub hub="parties"><AdminOperators /></AdminHub>) },
+  { path: '/admin/operators/:id', element: adminOnly(<AdminOperatorDetail />) },
   { path: '/admin/users', element: adminOnly(<AdminHub hub="parties"><AdminUsers /></AdminHub>) },
   { path: '/admin/users/:id', element: adminOnly(<AdminUserDetail />) },
   { path: '/admin/qc', element: adminOnly(<AdminHub hub="parties"><AdminQc /></AdminHub>) },

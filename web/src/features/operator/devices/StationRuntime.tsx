@@ -3,6 +3,8 @@ import { OpNote, formatDateTime, useGet } from '../../../shared/ui/console'
 import { StationConnection } from './StationConnection'
 
 export interface StationState {
+  intakeLoadPresent?: boolean
+  workId?: string | null
   hardwareOnline: boolean
   busy: boolean
   doorClosed: boolean | null
@@ -16,6 +18,7 @@ export interface StationState {
   blinking: boolean
   whiteOn: boolean
   redOn: boolean
+  finalIntakeWeightG?: number | null
   weightG: number | null
   instantG?: number | null
   rawSpreadG?: number | null
@@ -73,11 +76,13 @@ function fmt(v: number | null | undefined, digits = 1): string {
 export function StationRuntime({
   code,
   onStateChange,
+  mode,
   connectionOnly = false,
   showConnection = true,
   controls,
 }: {
   code: string
+  mode?: "Intake" | "Grading" | null
   onStateChange?: (report: RuntimeResponse | undefined) => void
   connectionOnly?: boolean
   showConnection?: boolean
@@ -98,6 +103,8 @@ export function StationRuntime({
 
   const report = runtime.data
   const s = report?.state
+  const intake = mode === 'Intake'
+  const weight = intake ? s?.finalIntakeWeightG : s?.weightG
   const online = !runtime.isError && !!(s && report?.fresh && s.hardwareOnline)
   const rgbKey = s?.rgb && LED_META[s.rgb] ? s.rgb : 'off'
   const [rgbName, rgbHex] = LED_META[rgbKey]
@@ -111,7 +118,7 @@ export function StationRuntime({
       : s.busy
         ? STEPS.find(([k]) => k === s.step)?.[1] ?? 'Đang chạy lượt đo'
         : s.doorClosed === false
-          ? 'Chờ đóng cửa'
+          ? (intake ? 'Cân đầu vào' : 'Chờ đóng cửa')
           : rgbKey === 'blue' && s.blinking
             ? 'Sẵn sàng bắt đầu cân'
             : rgbKey === 'green'
@@ -129,8 +136,8 @@ export function StationRuntime({
       ? `Lần nhận gần nhất ${formatDateTime(report?.receivedAt ?? null) || 'chưa có'}. Kiểm tra nguồn và mạng của Pi.`
       : s.note || 'Trạm đang kết nối trực tiếp.'
 
-  const finalWeight = online && s?.scaleReason === 'Số cân đã chốt' && (s.busy || s.phase === 'done') ? s.weightG : null
-  const weightStatus = !online ? '—' : s?.scaleReason === 'Đang cân…' || (s?.busy && s.phase === 'weighing') ? 'Đang cân…' : 'Chờ cân'
+  const finalWeight = online ? weight : null
+  const weightStatus = !online ? '—' : intake || s?.phase === 'weighing' ? 'Đang cân…' : 'Chờ cân'
 
   return (
     <div className="ga-shell">
@@ -200,7 +207,7 @@ export function StationRuntime({
             {finalWeight != null && <small>g</small>}
           </div>
           <div className="ga-metric-bottom">
-            <span>{finalWeight != null ? 'Số cân đã chốt' : ''}</span>
+            <span>{finalWeight != null ? (intake ? 'Số cân cuối cùng' : 'Số cân đã chốt') : ''}</span>
           </div>
         </article>
 

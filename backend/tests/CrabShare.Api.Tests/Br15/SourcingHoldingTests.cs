@@ -113,15 +113,21 @@ public sealed class SourcingHoldingTests(Br15Fixture f) : IClassFixture<Br15Fixt
         });
         await db.SaveChangesAsync();
 
+        Assert.Equal("sourcing.weight_station_unset", await Br15Fixture.ErrorCode(await qc.PostAsync(path + "/capture-weight", null)));
+        var workPath = $"/api/operators/me/devices/{code}/work";
+        var selected = await Br15Fixture.Body(await o.Farmer.PutAsJsonAsync(workPath, new { mode = "Intake", reference = receipt.GetProperty("receiptNo").GetString() }));
+        var workId = selected.GetProperty("id").GetGuid();
         Assert.Equal("sourcing.weight_station_offline", await Br15Fixture.ErrorCode(await qc.PostAsync(path + "/capture-weight", null)));
         using var device = f.Factory.CreateClient();
         device.DefaultRequestHeaders.Add("X-Device-Key", key);
         var runtimePath = $"/api/devices/{code}/station-state";
-        var reading = new { phase = "idle", hardwareOnline = true, calibrationValid = true, scaleStable = false, weightG = 312.5m };
+        var reading = new { workId, phase = "idle", doorClosed = false, whiteOn = false, redOn = false, hardwareOnline = true, calibrationValid = true, scaleStable = false, weightG = 312.2m, finalIntakeReadingId = (Guid?)null, finalIntakeWeightG = (decimal?)null };
+        await Br15Fixture.Body(await Br15Fixture.PostJson(device, runtimePath, reading with { workId = Guid.NewGuid(), finalIntakeReadingId = Guid.NewGuid(), finalIntakeWeightG = 300m }));
+        Assert.Equal("sourcing.weight_context_pending", await Br15Fixture.ErrorCode(await qc.PostAsync(path + "/capture-weight", null)));
         await Br15Fixture.Body(await Br15Fixture.PostJson(device, runtimePath, reading));
         Assert.Equal("sourcing.weight_unstable", await Br15Fixture.ErrorCode(await qc.PostAsync(path + "/capture-weight", null)));
-        await Br15Fixture.Body(await Br15Fixture.PostJson(device, runtimePath, reading with { scaleStable = true }));
-        var capture = await Br15Fixture.Body(await qc.PostAsync(path + "/capture-weight", null));
+        await Br15Fixture.Body(await Br15Fixture.PostJson(device, runtimePath, reading with { scaleStable = true, finalIntakeReadingId = Guid.NewGuid(), finalIntakeWeightG = 312.5m }));
+        var capture = (await Br15Fixture.Body(await qc.GetAsync(path + "/final-weight"))).GetProperty("reading");
         Assert.Equal(code, capture.GetProperty("stationCode").GetString());
         Assert.Equal(312.5m, capture.GetProperty("weightG").GetDecimal());
         var inspected = new
@@ -135,55 +141,19 @@ public sealed class SourcingHoldingTests(Br15Fixture f) : IClassFixture<Br15Fixt
         Assert.Equal("sourcing.weight_reading_invalid",
             await Br15Fixture.ErrorCode(await Br15Fixture.PostJson(qc, path + "/inspections", inspected)));
 
-        var intake = await Br15Fixture.Body(await qc.PostAsync(path + "/gradeai", null));
-        var sessionNo = intake.GetProperty("sessionNo").GetString()!;
-        Assert.Equal(2, intake.GetProperty("crabNumber").GetInt32());
-        var bound = await Br15Fixture.Body(await device.GetAsync($"/api/devices/{code}/open-session"));
-        Assert.Equal(sessionNo, bound.GetProperty("sessionNo").GetString());
-        var meta = new
-        {
-            deviceCode = code, messageId = Guid.NewGuid(), sessionNo, crabTag = bound.GetProperty("crabTag").GetString(),
-            capturedAt = DateTimeOffset.UtcNow, lastCalibratedAt = DateTimeOffset.UtcNow, weightG = 320m, doorClosed = true,
-        };
-        MultipartFormDataContent Images()
-        {
-            var form = new MultipartFormDataContent
-            {
-                { new StringContent(JsonSerializer.Serialize(meta, Br15Fixture.Json)), "meta" },
-            };
-            foreach (var kind in new[] { "white", "red" })
-            {
-                var bytes = new ByteArrayContent(Br15Scenario.Jpeg(kind));
-                bytes.Headers.ContentType = new("image/jpeg");
-                form.Add(bytes, kind, $"{kind}.jpg");
-            }
-            return form;
-        }
-        using (var first = Images())
-            Assert.Equal(HttpStatusCode.Accepted, (await device.PostAsync("/api/devices/ingest/measurements", first)).StatusCode);
-        using (var retry = Images())
-            Assert.Equal(HttpStatusCode.Accepted, (await device.PostAsync("/api/devices/ingest/measurements", retry)).StatusCode);
-        var ready = (await Br15Fixture.Body(await qc.GetAsync(path + "/gradeai"))).GetProperty("current");
-        Assert.Equal("Ready", ready.GetProperty("status").GetString());
-        Assert.True(ready.GetProperty("hasRedImage").GetBoolean());
-        Assert.Equal(HttpStatusCode.OK, (await qc.GetAsync($"{path}/gradeai/{sessionNo}/images/red")).StatusCode);
-        var judged = new
-        {
-            species = "Scylla paramamosain",
-            speciesOk = true, alive = true, healthy = true, twoClaws = true, foodSafe = true,
-            assessmentSessionNo = sessionNo, assessmentDecision = "Regrade", manualGrade = "G1",
-            assessmentReason = "Cảm quan đạt cấp 1", roeAssessment = "Low",
-        };
-        var savedGrade = await Br15Fixture.Body(await Br15Fixture.PostJson(qc, path + "/inspections", judged));
-        Assert.Equal("Accepted", savedGrade.GetProperty("conclusion").GetString());
-        Assert.Equal(320m, savedGrade.GetProperty("weightG").GetDecimal());
-        var savedCode = savedGrade.GetProperty("crabCode").GetString();
-        var savedCrab = await db.CrabUnits.SingleAsync(crab => crab.CrabCode == savedCode);
-        Assert.Equal("Unknown", savedCrab.Sex);
-        Assert.Equal("Unknown", savedCrab.Maturity);
-        var reviewed = (await Br15Fixture.Body(await qc.GetAsync(path + "/gradeai"))).GetProperty("reviewed")[0];
-        Assert.Equal("G1", reviewed.GetProperty("reviewedGrade").GetString());
-        Assert.Equal("Low", reviewed.GetProperty("roeAssessment").GetString());
+        Assert.Equal(JsonValueKind.Null, (await Br15Fixture.Body(await qc.GetAsync(path + "/final-weight"))).GetProperty("reading").ValueKind);
+        Assert.Equal("measurement.no_open_session", await Br15Fixture.ErrorCode(await device.GetAsync($"/api/devices/{code}/open-session")));
+        Assert.False((await qc.PostAsync(path + "/gradeai", null)).IsSuccessStatusCode);
+        Assert.Equal("sourcing.weight_only", await Br15Fixture.ErrorCode(await Br15Fixture.PostJson(qc, path + "/inspections",
+            new { species = "Scylla paramamosain", weightG = 312.5m, assessmentDecision = "Approve" })));
+        Assert.Equal("device.work_busy", await Br15Fixture.ErrorCode(await o.Farmer.PutAsJsonAsync(workPath, new { expectedId = workId })));
+        await Br15Fixture.Body(await Br15Fixture.PostJson(device, runtimePath, reading));
+        await Br15Fixture.Body(await o.Farmer.PutAsJsonAsync(workPath, new { expectedId = workId }));
+        Assert.Equal("sourcing.weight_station_unset", await Br15Fixture.ErrorCode(await qc.PostAsync(path + "/capture-weight", null)));
+        var receiptNumber = receipt.GetProperty("receiptNo").GetString();
+        Assert.Empty(await db.IncomingGradeAiAssessments.Where(a => a.ReceiptId == db.GoodsReceipts
+            .Where(r => r.ReceiptNo == receiptNumber).Select(r => r.SupplyRecordId).Single()).ToListAsync());
+
     }
 
     [Fact]

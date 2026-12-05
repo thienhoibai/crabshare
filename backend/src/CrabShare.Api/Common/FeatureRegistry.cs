@@ -122,7 +122,6 @@ public static class FeatureRegistry
         services.AddScoped<PartyService>();
         services.AddScoped<PartyDocumentService>();
         services.AddScoped<IBatchLifecycleHooks, PreorderLedger>();     // G2 sổ đặt trước: tỷ lệ đặt trước, Lô mở, Lô huỷ
-        services.AddOptions<CrabShare.Api.Features.Sales.DeliveryTariff>().BindConfiguration("DeliveryTariff");
         services.AddScoped<CrabShare.Api.Features.Sales.PreorderService>(); // G2 đặt trước theo quy cách (BR-084…097, BR-234)
         services.AddScoped<IPaymentPurposeHandler, PreorderDepositHandler>();
         services.AddScoped<PreorderHoldExpiryService>();

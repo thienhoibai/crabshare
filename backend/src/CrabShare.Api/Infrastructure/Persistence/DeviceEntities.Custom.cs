@@ -28,6 +28,9 @@ public sealed class Device
     [Column("status"), MaxLength(20), Unicode(false)] public string Status { get; set; } = "Active";
     [Column("firmware_version"), MaxLength(30), Unicode(false)] public string? FirmwareVersion { get; set; }
     [Column("last_seen_at"), Precision(3)] public DateTimeOffset? LastSeenAt { get; set; }
+    [Column("work_mode"), MaxLength(12), Unicode(false)] public string? WorkMode { get; set; }
+    [Column("work_reference"), MaxLength(64), Unicode(false)] public string? WorkReference { get; set; }
+    [Column("work_id")] public Guid? WorkId { get; set; }
     [Column("station_state_json"), MaxLength(4000)] public string? StationStateJson { get; set; }
     [Column("station_state_received_at"), Precision(3)] public DateTimeOffset? StationStateReceivedAt { get; set; }
     [Column("last_calibrated_at"), Precision(3)] public DateTimeOffset? LastCalibratedAt { get; set; }

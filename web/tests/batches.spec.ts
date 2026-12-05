@@ -42,6 +42,13 @@ test('tạo Lô P nháp qua hai bước ngắn rồi sang bước chi phí', asy
   // Ô ngày nhập theo dd/mm/yyyy.
   await page.getByLabel('Ngày nhận cua dự kiến').fill(dateFromNow(30).split('-').reverse().join('/'))
   await expect(page.getByLabel('Số ngày nuôi')).toHaveValue('30')
+  await expect(page.getByLabel('Bán kính giao tối đa')).toHaveValue('100')
+  await page.getByLabel('Tiền cua tối thiểu mỗi đợt giao trên 50 km').fill('1250000')
+  await page.getByLabel('Cho khách trong 50 km mua hết phần cuối lô').check()
+  await page.getByLabel('Bán kính giao tối đa').fill('40')
+  await expect(actions).toContainText('Bán kính giao phải từ 50 đến 300 km')
+  await expect(next).toBeDisabled()
+  await page.getByLabel('Bán kính giao tối đa').fill('100')
   await next.click()
 
   // Bước 2: chọn quy cách, giá sàn, bên thu mua, vốn tối thiểu và thù lao.
@@ -72,7 +79,7 @@ test('tạo Lô P nháp qua hai bước ngắn rồi sang bước chi phí', asy
   await expect(page.getByRole('status').filter({ hasText: 'Đã tạo Lô nháp.' })).toBeVisible()
   const body: BatchRequest = {
     title: created.title, crabType: 'RoeCrab', plannedQuantity: 600, hasHolding: true, holdingDays: 30, restockCutoffDays: 15, expectedAvgWeightG: 420, expectedGrade: null,
-    saleDays: 14, deliveryRadiusKm: 200, dispatchSiteId: null, expectedReceiptDate: dateFromNow(30), minViableCapital: 150_000_000, minViableBasis: 'Đủ nuôi 500 con',
+    saleDays: 14, deliveryRadiusKm: 100, farTrancheMinVnd: 1_250_000, allowLocalRemainder: true, dispatchSiteId: null, expectedReceiptDate: dateFromNow(30), minViableCapital: 150_000_000, minViableBasis: 'Đủ nuôi 500 con',
     survivalThresholdPct: 85, baseRemunerationPct: 12, remunerationTiers: [], floorPricePerKg: 380_000, offtakeBuyerPartyId: 33, settlementBasis: 'StandardCost',
     offers: [{ specCode: 'RC-L-G1', pricePerKg: 520_000, conversionWeightG: 420, offeredQuantity: 360 }],
   }

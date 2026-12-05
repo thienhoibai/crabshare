@@ -2,7 +2,7 @@
    Lô T: CrabShare là đơn vị thực hiện. Lô A: nhà cung cấp đã xác minh là đơn vị thực hiện, CrabShare thu hoa hồng (BR-201).
    Lô tạo xong ở trạng thái nháp; trang chi tiết Lô có phần kế hoạch chi phí, gửi duyệt và duyệt.
    Địa điểm xuất hàng không chọn ở đây: backend lấy trại hoặc kho mặc định của đơn vị thực hiện hoặc hộ nuôi vận hành (BR-084). */
-import { deliveryPolicy, MAX_DELIVERY_KM } from '../../shared/lib/delivery'
+import { DEFAULT_DELIVERY_KM, radiusError, radiusHint } from '../../shared/lib/delivery'
 import { useState, type FormEvent } from 'react'
 import { useNavigate } from 'react-router'
 import { ArrowLeft } from 'lucide-react'
@@ -41,6 +41,9 @@ export default function AdminBatchCreate() {
   const [expectedAvgWeightG, setExpectedAvgWeightG] = useState<number | null>(null)
   const [expectedGrade, setExpectedGrade] = useState('')
   const [saleDays, setSaleDays] = useState<number | null>(14)
+  const [farTrancheMinVnd, setFarTrancheMinVnd] = useState<number | null>(1_000_000)
+  const [allowLocalRemainder, setAllowLocalRemainder] = useState(false)
+  const [deliveryRadiusKm, setDeliveryRadiusKm] = useState<number | null>(DEFAULT_DELIVERY_KM)
   const [expectedReceiptDate, setExpectedReceiptDate] = useState('')
   const [settlementBasis, setSettlementBasis] = useState('StandardCost')
   const [floorPricePerKg, setFloorPricePerKg] = useState<number | null>(null)
@@ -78,6 +81,7 @@ export default function AdminBatchCreate() {
       if (!expectedReceiptDate || expectedReceiptDate <= vnDate()) return 'Ngày nhận cua phải ở tương lai.'
       if (hasHolding && !holdingDays) return 'Nhập số ngày lưu nuôi.'
       if (!saleDays || saleDays > 180) return 'Số ngày bán phải từ 1 đến 180.'
+      if (!deliveryRadiusKm || radiusError(deliveryRadiusKm)) return radiusError(deliveryRadiusKm) ?? 'Nhập bán kính giao.'
       return null
     },
     3: () => {
@@ -109,7 +113,8 @@ export default function AdminBatchCreate() {
         expectedAvgWeightG: expectedAvgWeightG ?? 0,
         expectedGrade: expectedGrade.trim() || null,
         saleDays: saleDays ?? 14,
-        deliveryRadiusKm: MAX_DELIVERY_KM,
+        farTrancheMinVnd: farTrancheMinVnd ?? 0, allowLocalRemainder,
+        deliveryRadiusKm: deliveryRadiusKm ?? DEFAULT_DELIVERY_KM,
         expectedReceiptDate,
         floorPricePerKg: floorPricePerKg ?? 0,
         offtakeBuyerPartyId: Number(buyerId),
@@ -209,8 +214,14 @@ export default function AdminBatchCreate() {
                   <Field label="Số ngày bán">
                     <NumberInput value={saleDays} onChange={setSaleDays} unit="ngày" max={180} />
                   </Field>
-                  <Field label="Bán kính giao tối đa" hint={deliveryPolicy}>
-                    <Input readOnly value={`${MAX_DELIVERY_KM} km`} />
+                  <Field label="Tiền cua tối thiểu mỗi đợt giao trên 50 km" hint="Tính theo giá trị cua ước tính. Nhập 0 nếu trại không đặt mức tối thiểu.">
+                    <MoneyInput max={999_999_999_999} value={farTrancheMinVnd} onChange={setFarTrancheMinVnd} />
+                  </Field>
+                  <Checkbox checked={allowLocalRemainder} onChange={setAllowLocalRemainder}>
+                    Cho khách trong 50 km mua hết phần cuối lô khi còn dưới mức tối thiểu
+                  </Checkbox>
+                  <Field label="Bán kính giao tối đa" hint={radiusError(deliveryRadiusKm) ? undefined : radiusHint} error={radiusError(deliveryRadiusKm)}>
+                    <NumberInput value={deliveryRadiusKm} onChange={setDeliveryRadiusKm} unit="km" max={1000} />
                   </Field>
                   <Field label="Hạng dự kiến">
                     <Input value={expectedGrade} maxLength={50} onChange={(e) => setExpectedGrade(e.target.value)} />

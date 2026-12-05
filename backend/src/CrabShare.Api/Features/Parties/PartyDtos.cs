@@ -83,7 +83,7 @@ public sealed class PartyListQuery
 }
 
 public sealed record PartySummaryResponse(long PartyId, string PartyCode, string LegalName, string PartyType, string VerificationStatus,
-    IReadOnlyList<string> ActiveRoles);
+    IReadOnlyList<string> ActiveRoles, IReadOnlyList<string>? PendingRoles = null);
 
 public sealed record QcInspectorResponse(long UserId, string FullName, string Email, string? PartyCode, DateTimeOffset GrantedAt,
     int ApprovedCount, int AcceptedClaimCount);

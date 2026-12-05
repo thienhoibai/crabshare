@@ -1,9 +1,9 @@
-/* /admin — Bảng điều khiển của Quản trị. Việc chính: mở đúng hàng việc đang có việc chờ.
-   Số việc chờ lấy từ danh sách của từng trang; ba con số của kỳ lấy từ GET /api/admin/dashboard.
-   Bảng theo kỳ và báo cáo CSV (GET /api/admin/reports/{capital|batches|orders|payouts}.csv) nằm trong phần gấp lại. */
+/* /admin — Bảng điều khiển của Quản trị.
+   Ưu tiên 4 thẻ duyệt & xử lý cố định (Duyệt hộ nuôi, Duyệt Lô, Giải ngân & Quyết toán, Cảnh báo & Khiếu nại),
+   tiếp theo là 4 chỉ số tổng quan gọn gàng; biểu đồ và bảng CSV theo kỳ gấp lại ở dưới. */
 import { useState } from 'react'
 import { useNavigate } from 'react-router'
-import { AlertTriangle, CheckCircle2, Download, Plus } from 'lucide-react'
+import { AlertTriangle, ArrowRight, BellRing, Download, HandCoins, LayoutGrid, Plus, Sprout } from 'lucide-react'
 import { Bar, BarChart, CartesianGrid, ResponsiveContainer, Tooltip, XAxis, YAxis } from 'recharts'
 import type {
   AdminDashboardResponse,
@@ -17,17 +17,12 @@ import {
   Input,
   Money,
   OpBtn,
-  OpEmpty,
-  OpFacts,
   OpHeading,
-  OpLoading,
   OpMore,
   OpNote,
   OpPanel,
-  OpStat,
   OpTable,
   OpTabs,
-  OpTodo,
   QueryView,
   StatusBadge,
   formatDate,
@@ -38,15 +33,6 @@ import {
   useGet,
 } from '../../shared/ui/console'
 import { vnDate } from './adminPartA'
-
-interface Queue {
-  title: string
-  href: string
-  n: number | undefined
-  unit: string
-  danger?: boolean
-  failed: boolean
-}
 
 const TABLES = [
   { key: 'batches', label: 'Lô' },
@@ -74,80 +60,150 @@ export default function AdminDashboard() {
   const settlements = useGet<AdminSettlementSummary[]>('/api/admin/settlements')
   const claims = useGet<ClaimResponse[]>('/api/admin/claims', { status: 'Escalated' })
 
-  const pendingBatches = dash.data ? dash.data.batchesByStatus.find((s) => s.status === 'PendingApproval')?.count ?? 0 : undefined
-  const queues: Queue[] = [
-    { title: 'Cảnh báo đã chuyển cấp', href: '/admin/alerts', n: dash.data?.escalatedAlerts, unit: 'cảnh báo', danger: true, failed: dash.isError },
-    { title: 'Lô chờ duyệt', href: '/admin/batches?status=PendingApproval', n: pendingBatches, unit: 'Lô', failed: dash.isError },
-    { title: 'Mốc giải ngân chờ duyệt', href: '/admin/tranches', n: tranches.data?.length, unit: 'mốc', failed: tranches.isError },
-    { title: 'Khiếu nại chờ quyết định', href: '/admin/claims', n: claims.data?.length, unit: 'khiếu nại', failed: claims.isError },
-    { title: 'Quyết toán chưa xong', href: '/admin/settlements', n: settlements.data?.filter((s) => s.status !== 'PaidOut' && s.status !== 'Closed').length, unit: 'Lô', failed: settlements.isError },
-    { title: 'Hồ sơ hộ nuôi chờ duyệt', href: '/admin/operators', n: farms.data?.total, unit: 'hồ sơ', failed: farms.isError },
-    { title: 'Đối tác chờ xác minh', href: '/admin/parties?verificationStatus=Pending', n: parties.data?.total, unit: 'đối tác', failed: parties.isError },
-    { title: 'eKYC không đạt', href: '/admin/users?tab=kyc', n: kyc.data?.total, unit: 'lần kiểm tra', failed: kyc.isError },
+  const farmCount = farms.data?.total ?? 0
+  const pendingBatches = dash.data?.batchesByStatus.find((s) => s.status === 'PendingApproval')?.count ?? 0
+  const trancheCount = tranches.data?.length ?? 0
+  const openSettlements = settlements.data?.filter((s) => s.status !== 'PaidOut' && s.status !== 'Closed').length ?? 0
+  const financeCount = trancheCount + openSettlements
+  const alertCount = dash.data?.escalatedAlerts ?? 0
+  const claimCount = claims.data?.length ?? 0
+  const issueCount = alertCount + claimCount
+
+  const extraPendingParties = Math.max(0, (parties.data?.total ?? 0) - farmCount)
+  const failedKycCount = kyc.data?.total ?? 0
+
+  const actionCards = [
+    {
+      title: 'Duyệt hộ nuôi',
+      href: '/admin/operators',
+      count: farmCount,
+      sub: farmCount > 0 ? `${farmCount} hồ sơ đăng ký trại chờ thẩm định` : 'Không có hồ sơ chờ duyệt',
+      icon: Sprout,
+      danger: false,
+    },
+    {
+      title: 'Duyệt Lô thương mại',
+      href: '/admin/batches?status=PendingApproval',
+      count: pendingBatches,
+      sub: pendingBatches > 0 ? `${pendingBatches} Lô chờ duyệt điều khoản & chi phí` : 'Không có Lô chờ duyệt',
+      icon: LayoutGrid,
+      danger: false,
+    },
+    {
+      title: 'Giải ngân & Quyết toán',
+      href: trancheCount > 0 ? '/admin/tranches' : '/admin/settlements',
+      count: financeCount,
+      sub: financeCount > 0 ? `${trancheCount} mốc giải ngân · ${openSettlements} quyết toán` : 'Không có khoản chờ xử lý',
+      icon: HandCoins,
+      danger: false,
+    },
+    {
+      title: 'Cảnh báo & Khiếu nại',
+      href: alertCount > 0 ? '/admin/alerts' : '/admin/claims',
+      count: issueCount,
+      sub: issueCount > 0 ? `${alertCount} cảnh báo chuyển cấp · ${claimCount} khiếu nại` : 'Không có cảnh báo hay khiếu nại',
+      icon: BellRing,
+      danger: issueCount > 0,
+    },
   ]
-  const active = queues.filter((q) => (q.n ?? 0) > 0)
-  const idle = queues.filter((q) => !q.n)
-  const counting = queues.some((q) => q.n === undefined && !q.failed)
 
   return (
     <>
       <OpHeading
         title="Bảng điều khiển"
-        description="Ưu tiên các việc cần quyết định trước khi theo dõi số liệu."
+        description="Các hồ sơ và nghiệp vụ cần Quản trị viên xét duyệt hôm nay."
         action={
-          <a className="rd-btn rd-btn--primary" href="/admin/batches/new">
-            <Plus size={16} aria-hidden="true" /> Tạo lô mới
+          <a className="rd-btn rd-btn--ghost" href="/admin/batches/new">
+            <Plus size={16} aria-hidden="true" /> Tạo lô T/A
           </a>
         }
       />
 
-      <div className="op-grid admin-dashboard__overview">
-        <OpPanel className="op-span-7 admin-dashboard__command" title="Việc đang chờ">
-          {active.length > 0
-            ? <OpTodo items={active.map((q) => ({ title: q.title, sub: `${q.n} ${q.unit}`, href: q.href, tone: q.danger ? 'danger' as const : 'warn' as const }))} />
-            : counting ? <OpLoading /> : <OpEmpty title="Không có việc nào đang chờ" icon={<CheckCircle2 size={30} />} />}
-          {idle.length > 0 && (
-            <OpMore label="Hàng việc khác">
-              <div className="op-inline">{idle.map((q) => <a key={q.title} className="op-link" href={q.href}>{q.title}</a>)}</div>
-            </OpMore>
-          )}
-        </OpPanel>
+      <section className="admin-action-grid" aria-label="Hàng việc cần duyệt">
+        {actionCards.map(({ title, href, count, sub, icon: Icon, danger }) => (
+          <a
+            key={title}
+            href={href}
+            className={`admin-action-card ${count > 0 ? 'is-active' : ''} ${danger ? 'is-danger' : ''}`}
+          >
+            <div className="admin-action-card__top">
+              <span className="admin-action-card__icon"><Icon size={18} aria-hidden="true" /></span>
+              <span className="admin-action-card__count">{count}</span>
+            </div>
+            <b className="admin-action-card__title">{title}</b>
+            <span className="admin-action-card__sub">{sub}</span>
+            <span className="admin-action-card__link">
+              Mở danh sách <ArrowRight size={14} aria-hidden="true" />
+            </span>
+          </a>
+        ))}
+      </section>
 
-        <div className="op-span-5 op-stack admin-dashboard__metrics">
-          {valid && (
-            <QueryView query={dash}>
-              {(d) => (
-                <>
-                  <OpStat
-                    label={`Vốn góp đã xác nhận · ${formatDate(d.from)} – ${formatDate(d.to)}`}
-                    value={new Intl.NumberFormat('vi-VN').format(d.confirmedCapital)}
-                    unit="đ"
-                    sub={`${d.confirmedContributions} khoản góp`}
-                  />
-                  <OpPanel>
-                    <OpFacts items={[
-                      { label: 'Lô hiện có', value: d.batchesByStatus.reduce((n, s) => n + s.count, 0) },
-                      { label: 'Doanh thu đơn hoàn tất', value: formatVnd(d.completedOrderRevenue), tone: 'ok' },
-                      { label: 'Đã chi trả nhà đầu tư', value: formatVnd(d.succeededPayoutAmount), tone: 'info' },
-                    ]} />
-                  </OpPanel>
-                </>
-              )}
-            </QueryView>
+      {(extraPendingParties > 0 || failedKycCount > 0) && (
+        <div className="admin-secondary-queues">
+          <span>Xác minh bổ sung:</span>
+          {extraPendingParties > 0 && (
+            <a className="op-link" href="/admin/parties?verificationStatus=Pending">
+              {extraPendingParties} đối tác khác chờ xác minh
+            </a>
+          )}
+          {failedKycCount > 0 && (
+            <a className="op-link" href="/admin/users?tab=kyc">
+              {failedKycCount} hồ sơ eKYC cần xem lại
+            </a>
           )}
         </div>
-      </div>
+      )}
 
-      {valid && dash.data && <DashboardCharts dashboard={dash.data} />}
+      {valid && (
+        <QueryView query={dash}>
+          {(d) => {
+            const totalBatches = d.batchesByStatus.reduce((n, s) => n + s.count, 0)
+            return (
+              <>
+                <section className="admin-kpis" aria-label="Chỉ số tổng quan 30 ngày">
+                  <div className="admin-kpi">
+                    <span className="admin-kpi__label">Lô trên nền tảng</span>
+                    <b className="admin-kpi__value">{totalBatches}</b>
+                    <span className="admin-kpi__sub">{pendingBatches} Lô đang chờ duyệt</span>
+                  </div>
+                  <div className="admin-kpi">
+                    <span className="admin-kpi__label">Vốn góp xác nhận ({formatDate(d.from)} – {formatDate(d.to)})</span>
+                    <b className="admin-kpi__value">{formatVnd(d.confirmedCapital)}</b>
+                    <span className="admin-kpi__sub">{d.confirmedContributions} khoản góp</span>
+                  </div>
+                  <div className="admin-kpi">
+                    <span className="admin-kpi__label">Doanh thu đơn hoàn tất</span>
+                    <b className="admin-kpi__value">{formatVnd(d.completedOrderRevenue)}</b>
+                    <span className="admin-kpi__sub">Trong kỳ đang chọn</span>
+                  </div>
+                  <div className="admin-kpi">
+                    <span className="admin-kpi__label">Đã chi trả nhà đầu tư</span>
+                    <b className="admin-kpi__value">{formatVnd(d.succeededPayoutAmount)}</b>
+                    <span className="admin-kpi__sub">Lệnh chi thành công</span>
+                  </div>
+                </section>
 
-      <OpPanel title="Số liệu theo kỳ">
-        <OpMore label="Chọn kỳ, xem bảng, tải CSV">
+                {d.latestEscalatedAlerts.length > 0 && <DashboardAlerts alerts={d.latestEscalatedAlerts} />}
+              </>
+            )
+          }}
+        </QueryView>
+      )}
+
+      <OpPanel title="Biểu đồ & Báo cáo theo kỳ">
+        <OpMore label="Xem biểu đồ vốn góp, phân bố Lô và xuất CSV">
           <div className="op-toolbar">
             <Input type="date" aria-label="Từ ngày" value={from} max={to} onChange={(e) => setFrom(e.target.value)} />
             <Input type="date" aria-label="Đến ngày" value={to} min={from} onChange={(e) => setTo(e.target.value)} />
           </div>
           {!valid && <OpNote tone="danger">Kỳ báo cáo tối đa 366 ngày, ngày bắt đầu không sau ngày kết thúc.</OpNote>}
-          {valid && dash.data && <PeriodTables d={dash.data} from={from} to={to} />}
+          {valid && dash.data && (
+            <>
+              <DashboardCharts dashboard={dash.data} />
+              <PeriodTables d={dash.data} from={from} to={to} />
+            </>
+          )}
         </OpMore>
       </OpPanel>
     </>
@@ -207,14 +263,13 @@ function DashboardCharts({ dashboard }: { dashboard: AdminDashboardResponse }) {
           </div>
         </OpPanel>
       )}
-      {dashboard.latestEscalatedAlerts.length > 0 && <DashboardAlerts alerts={dashboard.latestEscalatedAlerts} />}
     </div>
   )
 }
 
 function DashboardAlerts({ alerts }: { alerts: AdminDashboardResponse['latestEscalatedAlerts'] }) {
   return (
-    <OpPanel className="op-span-12 admin-dashboard__alerts" title="Cảnh báo mới nhất" action={<a className="op-link" href="/admin/alerts">Xem tất cả</a>}>
+    <OpPanel className="admin-dashboard__alerts" title="Cảnh báo mới nhất" action={<a className="op-link" href="/admin/alerts">Xem tất cả</a>}>
       {alerts.map((alert) => (
         <a key={alert.id} href="/admin/alerts" className="admin-alert-row">
           <AlertTriangle size={18} aria-hidden="true" />

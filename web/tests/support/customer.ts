@@ -115,8 +115,18 @@ export const ordersPage = (items: PreorderResponse[]): PagedResultOfPreorderResp
 export function mockCustomer(api: Api) {
   mockPublic(api)
   api.get('/api/me/sites', sites)
-  api.get(/\/api\/batches\/[^/]+\/delivery-area/, { distanceKm: 12.5, deliveryRadiusKm: 200, hasCoordinates: true, requiresDeliveryQuote: false, outsideRadius: false })
-  api.get('/api/preorders/delivery-quotes', [])
+  api.get(/\/api\/batches\/[^/]+\/delivery-area/, {
+    distanceKm: 12.5,
+    deliveryRadiusKm: 200,
+    hasCoordinates: true,
+    longDistance: false,
+    exceedsDeliveryLimit: false,
+    dispatchSiteName: 'Trại Năm Căn',
+    dispatchAddress: 'Ấp Hàng Vịnh, Năm Căn, Cà Mau',
+    dispatchLatitude: 8.76,
+    dispatchLongitude: 105.05,
+    commitment: 'Cam kết giao xa v1: Tôi hiểu cua giao xa sẽ không còn chất lượng như lúc thu hoạch và có thể yếu đi khi vận chuyển. Tôi không khiếu nại lý do cua yếu cho đơn này; cua chết, yếu nặng hoặc không an toàn vẫn được từ chối khi nhận.',
+  })
   api.get('/api/preorders', ordersPage([orderPending, orderDelivering]))
   api.get(`/api/preorders/${orderPending.orderNo}`, orderPending)
   api.get(`/api/preorders/${orderPending.orderNo}/deliveries`, noDeliveries(orderPending))

@@ -60,6 +60,25 @@ public sealed class GoogleLoginRequest
     public SelfRegisterRole Role { get; set; } = SelfRegisterRole.Customer;
 }
 
+public sealed class ForgotPasswordRequest
+{
+    [Required, EmailAddress, MaxLength(254)]
+    public string Email { get; set; } = "";
+}
+
+public sealed class ResetPasswordRequest
+{
+    [Required, MaxLength(512)]
+    public string Token { get; set; } = "";
+
+    [Required, MinLength(8), MaxLength(100)]
+    public string NewPassword { get; set; } = "";
+}
+
 public sealed record AuthResponse(string AccessToken, DateTimeOffset ExpiresAt, MeResponse User);
+
+public sealed record ForgotPasswordResponse(string Message);
+
+public sealed record VerifyResetTokenResponse(string MaskedEmail);
 
 public sealed record MeResponse(long UserId, string Email, string FullName, string? Phone, string Status, IReadOnlyList<string> Roles, long? OperatorId, bool CustomerProfileRequired = false);

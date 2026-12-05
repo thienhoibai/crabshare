@@ -127,11 +127,16 @@ test.describe('Lô của tôi', () => {
 test.describe('Giao hàng ở mọi Lô', () => {
   const URL = '/operator/deliveries'
 
-  test('mở từng đợt để xem giờ Việt Nam, điểm nhận và phụ phí đã chốt', async ({ page, api }) => {
-    const order = { ...trancheToShip, placedAt: '2026-12-02T06:45:34Z', deliveryDistanceKm: 85.2 }
+  test('mở từng đợt để xem giờ Việt Nam, điểm nhận, cam kết giao xa và phụ phí đơn cũ', async ({ page, api }) => {
+    const order = { ...trancheToShip, placedAt: '2026-12-02T06:45:34Z', deliveryDistanceKm: 35, currentDeliveryRadiusKm: 150 }
+    const longDistance = {
+      ...order, orderNo: 'OD-CAMKET', trancheId: 9100, deliveryDistanceKm: 85.2, outsideRadius: true,
+      orderDeliveryFeeTotal: null, deliveryFee: null,
+      deliveryTerms: 'Cam kết giao xa v1: Tôi hiểu cua giao xa có thể yếu đi khi vận chuyển.',
+    }
     const quoted = { ...order, orderNo: 'OD-BAOPHI', outsideRadius: true, currentDeliveryRadiusKm: 200,
       orderDeliveryFeeTotal: 150000, deliveryTerms: 'Giao bằng xe lạnh' }
-    api.get(`/api/batches/${CODE}/delivery-tranches`, [order,
+    api.get(`/api/batches/${CODE}/delivery-tranches`, [order, longDistance,
       { ...quoted, trancheId: 9101, seq: 1, deliveryFee: 0 },
       { ...quoted, trancheId: 9102, seq: 2, deliveryFee: 150000 }])
     await page.goto(URL)
@@ -140,10 +145,17 @@ test.describe('Giao hàng ở mọi Lô', () => {
     await row.getByRole('cell').filter({ hasText: order.recipientName }).click()
     const dialog = page.getByRole('dialog')
     await expect(dialog).toContainText(order.deliveryAddress)
-    await expect(dialog).toContainText('85,2 km')
-    await expect(dialog).toContainText('200 km')
-    await expect(dialog).toContainText('0 đ · Không phát sinh')
+    await expect(dialog).toContainText('35 km')
+    await expect(dialog).toContainText('150 km')
+    await expect(dialog.locator('dt').filter({ hasText: 'Phụ phí giao xa đợt này' })).toHaveCount(0)
     await dialog.getByRole('button', { name: 'Đóng' }).click()
+
+    await page.getByRole('button', { name: 'Xem đơn OD-CAMKET, đợt 1' }).press('Enter')
+    await expect(dialog).toContainText('85,2 km')
+    await expect(dialog.locator('dt').filter({ hasText: 'Cam kết giao xa của khách' }).locator('+ dd')).toHaveText(longDistance.deliveryTerms)
+    await expect(dialog.locator('dt').filter({ hasText: 'Phụ phí giao xa đợt này' })).toHaveCount(0)
+    await dialog.getByRole('button', { name: 'Đóng' }).click()
+
     for (const [seq, fee] of [[1, '0 đ'], [2, '150.000 đ']] as const) {
       await page.getByRole('button', { name: `Xem đơn OD-BAOPHI, đợt ${seq}` }).press('Enter')
       await expect(dialog.locator('dt').filter({ hasText: 'Phụ phí giao xa đợt này' }).locator('+ dd')).toHaveText(fee)
@@ -169,7 +181,7 @@ test.describe('Giao hàng ở mọi Lô', () => {
 
     await filter.getByRole('tab', { name: /^Chờ xuất/ }).click()
     await expect(row(orderScheduled.orderNo)).toContainText(trancheScheduled.recipientName)
-    await expect(row(orderScheduled.orderNo).getByRole('link', { name: 'Mở chuyến' })).toHaveAttribute('href', `/operator/deliveries/${SHIPMENT_NO}`)
+    await expect(row(orderScheduled.orderNo).getByRole('link', { name: 'Cân xuất giao' })).toHaveAttribute('href', `/operator/deliveries/${SHIPMENT_NO}`)
 
     await filter.getByRole('tab', { name: /^Đang giao/ }).click()
     await expect(page.getByText('Không có chuyến nào đang giao')).toBeVisible()

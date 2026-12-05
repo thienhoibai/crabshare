@@ -2,9 +2,9 @@
    GET /api/admin/parties. Nút "Ghi nhận đối tác" mở form ghi nhà cung cấp hoặc bên cam kết thu mua (POST /api/admin/parties). */
 import { useState } from 'react'
 import { useNavigate } from 'react-router'
-import { Plus, Search } from 'lucide-react'
-import type { PagedResultOfPartySummaryResponse } from '../../shared/api/api.gen'
-import { Input, OpBtn, OpHeading, OpPanel, OpTable, QueryView, Select, StatusBadge, label, options, useGet } from '../../shared/ui/console'
+import { AlertCircle, ArrowRight, Plus, Search } from 'lucide-react'
+import type { PagedResultOfAdminOperatorResponse, PagedResultOfPartySummaryResponse } from '../../shared/api/api.gen'
+import { Input, OpBadge, OpBtn, OpHeading, OpPanel, OpTable, QueryView, Select, StatusBadge, label, options, useGet } from '../../shared/ui/console'
 import { Pager, useUrlFilters } from './adminPartA'
 import AdminPartyRecordDialog from './AdminPartyRecordDialog'
 
@@ -20,6 +20,12 @@ export default function AdminParties() {
   const [draft, setDraft] = useState(search)
   const [recording, setRecording] = useState(false)
   const list = useGet<PagedResultOfPartySummaryResponse>('/api/admin/parties', { search, roleType, verificationStatus, page: filters.page, pageSize: 20 })
+  const pendingFarms = useGet<PagedResultOfAdminOperatorResponse>('/api/admin/operators', { status: 'Submitted', pageSize: 1 })
+  const pendingParties = useGet<PagedResultOfPartySummaryResponse>('/api/admin/parties', { verificationStatus: 'Pending', pageSize: 1 })
+
+  const farmCount = pendingFarms.data?.total ?? 0
+  const partyPendingCount = pendingParties.data?.total ?? 0
+  const showHint = farmCount > 0 || (partyPendingCount > 0 && verificationStatus !== 'Pending')
 
   return (
     <>
@@ -28,6 +34,39 @@ export default function AdminParties() {
         title="Đối tác"
         action={<OpBtn onClick={() => setRecording(true)}><Plus size={17} /> Ghi nhận đối tác</OpBtn>}
       />
+
+      {showHint && (
+        <div className="admin-pending-banner" role="status">
+          <div className="admin-pending-banner__text">
+            <AlertCircle size={18} aria-hidden="true" />
+            <div>
+              <b>
+                {farmCount > 0
+                  ? `Đang có ${farmCount} hồ sơ hộ nuôi chờ xét duyệt`
+                  : `Đang có ${partyPendingCount} đối tác chờ xác minh`}
+              </b>
+              <span>
+                {farmCount > 0 && partyPendingCount > 0
+                  ? `Tổng cộng ${partyPendingCount} đối tác đang chờ xác minh hồ sơ.`
+                  : 'Nhấn vào hồ sơ bên dưới hoặc mở danh sách xét duyệt để kiểm tra giấy tờ và cơ sở nuôi.'}
+              </span>
+            </div>
+          </div>
+          <div className="admin-pending-banner__actions">
+            {farmCount > 0 && (
+              <a className="rd-btn rd-btn--primary rd-btn--sm" href="/admin/operators">
+                Duyệt hộ nuôi ({farmCount}) <ArrowRight size={15} />
+              </a>
+            )}
+            {partyPendingCount > 0 && verificationStatus !== 'Pending' && (
+              <OpBtn sm variant="ghost" onClick={() => filters.set({ verificationStatus: 'Pending' })}>
+                Lọc Chờ xác minh ({partyPendingCount})
+              </OpBtn>
+            )}
+          </div>
+        </div>
+      )}
+
       <div className="op-toolbar">
         <Input
           className="op-toolbar__grow"
@@ -63,10 +102,19 @@ export default function AdminParties() {
                   { key: 'name', header: 'Tên pháp lý', cell: (p) => <><b>{p.legalName}</b><br /><small className="rd-muted">{label('partyType', p.partyType)}</small></> },
                   { key: 'verify', header: 'Xác minh', cell: (p) => <StatusBadge kind="verification" value={p.verificationStatus} /> },
                   {
-                    key: 'roles', header: 'Vai trò đang hoạt động',
-                    cell: (p) => p.activeRoles.length
-                      ? <span className="op-inline">{p.activeRoles.map((r) => <StatusBadge key={r} kind="roleType" value={r} />)}</span>
-                      : <span className="rd-muted">Chưa có</span>,
+                    key: 'roles', header: 'Vai trò',
+                    cell: (p) => {
+                      const pending = p.pendingRoles ?? []
+                      if (p.activeRoles.length === 0 && pending.length === 0) {
+                        return <span className="rd-muted">Chưa có</span>
+                      }
+                      return (
+                        <span className="op-inline">
+                          {p.activeRoles.map((r) => <StatusBadge key={r} kind="roleType" value={r} />)}
+                          {pending.map((r) => <OpBadge key={`pending-${r}`} tone="warn">{label('roleType', r)} · Chờ duyệt</OpBadge>)}
+                        </span>
+                      )
+                    },
                   },
                 ]}
               />

@@ -60,7 +60,7 @@ export function TrancheTable({ rows, showBatch = false, empty = 'Chưa có đợ
           {
             key: 'act', header: '', cell: (t) => (
               <div className="os-cellbtns" onClick={e => e.stopPropagation()}>
-                {t.shipmentNo && <a className="rd-btn rd-btn--ghost rd-btn--sm" href={`/operator/deliveries/${enc(t.shipmentNo)}`}><Truck size={15} /> Mở chuyến</a>}
+                {t.shipmentNo && <a className="rd-btn rd-btn--ghost rd-btn--sm" href={`/operator/deliveries/${enc(t.shipmentNo)}`}><Truck size={15} /> {t.shipmentStatus === 'Scheduled' ? 'Cân xuất giao' : 'Mở chuyến'}</a>}
                 {!t.noStock && needsShipment(t) && <OpBtn sm variant="ink" onClick={() => setShip(t)}><Truck size={15} /> Lập chuyến</OpBtn>}
                 {isOpen(t) && <OpBtn sm variant="ghost" onClick={() => setCancel(t)} aria-label="Huỷ đợt giao" title="Huỷ đợt giao"><Ban size={15} />{t.noStock && ' Huỷ vì thiếu cua'}</OpBtn>}
               </div>
@@ -93,14 +93,14 @@ function TrancheDetail({ tranche: t, onClose }: { tranche: TrancheRow; onClose: 
         { label: 'Địa chỉ giao đã chốt', value: t.deliveryAddress },
         { label: 'Xuất từ khi đặt', value: t.deliveryBasis ? [t.deliveryBasis.originName, t.deliveryBasis.originAddress].join(' · ') : 'Đơn cũ chưa lưu điểm xuất' },
         { label: 'Khoảng cách khi đặt (đường chim bay)', value: t.deliveryDistanceKm == null ? 'Chưa ghi nhận' : fmtNum(t.deliveryDistanceKm, 'km') },
-        { label: 'Bán kính giao tối đa hiện tại', value: t.currentDeliveryRadiusKm == null ? 'Chưa cấu hình' : fmtNum(t.currentDeliveryRadiusKm, 'km') },
+        { label: 'Bán kính giao của Lô', value: t.currentDeliveryRadiusKm == null ? 'Chưa cấu hình' : fmtNum(t.currentDeliveryRadiusKm, 'km') },
         { label: 'Giá trị ước tính cả đơn', value: <Money value={t.orderEstimatedValue} /> },
         { label: 'Tiền cọc cả đơn', value: <Money value={t.orderDepositAmount} /> },
-        { label: 'Phụ phí giao xa đợt này', value: t.deliveryFee != null ? <Money value={t.deliveryFee} /> : t.outsideRadius ? 'Chưa ghi nhận mức phí' : '0 đ · Không phát sinh' },
-        ...(t.outsideRadius ? [
+        ...(t.orderDeliveryFeeTotal ? [
+          { label: 'Phụ phí giao xa đợt này', value: <Money value={t.deliveryFee ?? 0} /> },
           { label: 'Tổng phụ phí đã chốt cả đơn', value: <Money value={t.orderDeliveryFeeTotal} /> },
-          { label: 'Điều kiện giao xa đã chốt', value: t.deliveryTerms },
         ] : []),
+        ...(t.deliveryTerms ? [{ label: t.orderDeliveryFeeTotal ? 'Điều kiện giao xa đã chốt' : 'Cam kết giao xa của khách', value: t.deliveryTerms }] : []),
       ]} />
       <OpTable rows={t.lines} rowKey={l => l.lineId} columns={[
         { key: 'spec', header: 'Quy cách', cell: l => l.specCode },

@@ -4,11 +4,13 @@
    tổng các đợt của một quy cách bằng đúng số lượng đã đặt, cùng đơn vị với dòng đơn (con hoặc kg). */
 import { Plus, Trash2 } from 'lucide-react'
 import type { TrancheRequest } from '../../shared/api/api.gen'
-import { DecimalInput, Field, Input, NumberInput, OpBadge, OpBtn, formatDate } from '../../shared/ui/console'
+import { DecimalInput, Field, Input, NumberInput, OpBadge, OpBtn, formatDate, formatVnd } from '../../shared/ui/console'
 import { fmtKg } from './customerData'
 
 export interface SplitLine {
   specCode: string
+  pricePerKg: number
+  conversionWeightG: number
   specName: string
   mode: string
   /** Số lượng đã đặt của dòng, theo đơn vị của dòng (con hoặc kg). */
@@ -42,9 +44,17 @@ export function earliestDeliveryDate(receipt?: string | null) {
 }
 
 /** Câu báo lỗi đầu tiên của bản chia, hoặc null khi gửi được. */
-export function splitProblem(lines: SplitLine[], tranches: TrancheDraft[], minDate: string): string | null {
+export function splitProblem(lines: SplitLine[], tranches: TrancheDraft[], minDate: string, minimum = 0): string | null {
   if (tranches.length === 0) return 'Cần ít nhất một đợt giao.'
   for (const [i, t] of tranches.entries()) {
+    if (minimum > 0) {
+      const value = lines.reduce((sum, line) => {
+        const qty = t.qty[line.specCode] ?? 0
+        const weightG = line.mode === 'ByKg' ? grams(qty) : qty * line.conversionWeightG
+        return sum + Math.round(weightG * line.pricePerKg / 1000)
+      }, 0)
+      if (value < minimum) return `Đợt ${i + 1} có ${formatVnd(value)} tiền cua, cần ít nhất ${formatVnd(minimum)}. Hãy tăng số lượng hoặc gộp đợt giao.`
+    }
     if (!t.dueDate) return `Chọn ngày đến hạn cho đợt ${i + 1}.`
     if (t.dueDate < minDate) return `Đợt ${i + 1}: hãy chọn ngày giao từ ${formatDate(minDate)} trở đi.`
     if (!lines.some((l) => (t.qty[l.specCode] ?? 0) > 0)) return `Đợt ${i + 1} chưa có quy cách nào. Nhập số lượng hoặc xoá đợt.`
@@ -72,11 +82,12 @@ export function toTrancheRequests(lines: SplitLine[], tranches: TrancheDraft[]):
     }))
 }
 
-export function TrancheEditor({ lines, value, onChange, minDate }: {
+export function TrancheEditor({ lines, value, onChange, minDate, minimum = 0 }: {
   lines: SplitLine[]
   value: TrancheDraft[]
   onChange: (next: TrancheDraft[]) => void
   minDate: string
+  minimum?: number
 }) {
   const patch = (index: number, change: Partial<TrancheDraft>) => onChange(value.map((t, i) => (i === index ? { ...t, ...change } : t)))
   return (
@@ -114,6 +125,10 @@ export function TrancheEditor({ lines, value, onChange, minDate }: {
             return <OpBadge key={l.specCode} tone={ok ? 'ok' : 'warn'}>{l.specCode}: đã chia {show(l, done)} / {show(l, l.qty)}</OpBadge>
           })}
         </div>
+        {minimum > 0 && value.length > 1 && <OpBtn type="button" variant="ghost" sm onClick={() => onChange([{
+          ...value[0], dueDate: value[0].dueDate || minDate,
+          qty: Object.fromEntries(lines.map(line => [line.specCode, line.qty])),
+        }])}>Gộp thành một đợt</OpBtn>}
         <OpBtn type="button" variant="ghost" sm onClick={() => onChange([...value, { dueDate: '', qty: {} }])}><Plus size={15} /> Thêm đợt</OpBtn>
       </div>
     </div>

@@ -12,6 +12,7 @@ for (const mode of ['draft', 'held', 'approved', 'mismatch', 'no-decision'] as c
       ...(mode === 'approved' ? { status: 'Approved', finalGrade: 'SPECIAL', finalSize: 'XL', roeAssessment: 'High' } : {}),
       ...(mode === 'mismatch' ? { crabCode: 'OTHER-CRAB' } : {}),
     })
+    api.get('/api/operators/me/devices/ST-01/work', { id: 'work-1', mode: 'Grading', reference: CODE })
     api.get('/api/operators/me/devices', [deviceOf()])
     api.get('/api/operators/me/devices/ST-01/station-state', { fresh: false, receivedAt: null, state: null })
     api.get('/api/operators/me/devices/ST-01/wifi', null)

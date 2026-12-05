@@ -251,3 +251,4 @@
 .ga-roe-result{border:1px solid #e2ccad;border-radius:10px;background:#fff8ea;padding:10px 12px}
 .ga-roe-result p{margin:3px 0 0}
 @media(max-width:720px){.ga-roe-editor{grid-template-columns:minmax(0,1fr)}}
+.ga-work-modes { display: flex; flex-wrap: wrap; gap: 0.75rem; margin-block: 1rem; }
