@@ -55,13 +55,13 @@ public sealed class DeviceIngestTests(DeviceFixture f) : IClassFixture<DeviceFix
         return form;
     }
 
-    private static object StationMeta(Guid id, string code, bool door = true, DateTimeOffset? calibrated = null, decimal range = 0.12m) => new
+    private static object StationMeta(Guid id, string code, bool door = true, DateTimeOffset? calibrated = null, decimal range = 0.12m, bool? roeSign = null) => new
     {
         messageId = id, deviceCode = code, deviceType = "Station", firmwareVersion = "0.3.1", capturedAt = DateTimeOffset.UtcNow.AddSeconds(-3),
         weightG = 412.3m, weightSamples = 10, weightRangeG = range, tofMm = 318, cameraHeightMm = 370,
         lastCalibratedAt = calibrated ?? DateTimeOffset.UtcNow.AddDays(-1),
         presets = new { white = new { exposureUs = 12000, gain = 1.0, lensPosition = 3.25 }, red = new { exposureUs = 4000, gain = 1.0, lensPosition = 3.25 } },
-        doorClosed = door,
+        doorClosed = door, roeSign,
     };
 
     private async Task<long> QcStationSiteAsync(Br15Fixture.Farmer farmer)
@@ -112,6 +112,8 @@ public sealed class DeviceIngestTests(DeviceFixture f) : IClassFixture<DeviceFix
 
         using var farmer = set.Batch.Farmer.Client(f);
         await Br15Fixture.Body(await farmer.PostAsync($"/api/batches/{set.Batch.Code}/start-harvest", null));
+        await Br15Fixture.Body(await farmer.PutAsJsonAsync($"/api/operators/me/devices/{code}/work",
+            new { mode = "Grading", reference = set.Batch.Code }));
         var session = await Br15Fixture.Body(await Br15Fixture.PostJson(farmer, "/api/measurement-sessions", new { crabCode = set.CrabCodes[0], stationCode = code }));
         var busy = await Br15Fixture.PostJson(farmer, "/api/measurement-sessions", new { crabCode = set.CrabCodes[1], stationCode = code });
         Assert.Equal(HttpStatusCode.Conflict, busy.StatusCode);
@@ -134,7 +136,7 @@ public sealed class DeviceIngestTests(DeviceFixture f) : IClassFixture<DeviceFix
 
         var messageId = Guid.NewGuid();
         var request = new HttpRequestMessage(HttpMethod.Post, "/api/devices/ingest/measurements")
-        { Content = Multipart(StationMeta(messageId, code), ("white", white), ("red", red)) };
+        { Content = Multipart(StationMeta(messageId, code, roeSign: true), ("white", white), ("red", red)) };
         request.Headers.Add("Idempotency-Key", messageId.ToString());
         var accepted = await device.SendAsync(request);
         Assert.Equal(HttpStatusCode.Accepted, accepted.StatusCode);
@@ -146,6 +148,7 @@ public sealed class DeviceIngestTests(DeviceFixture f) : IClassFixture<DeviceFix
         var detail = await Br15Fixture.Body(await farmer.GetAsync($"/api/measurement-sessions/{body.GetProperty("sessionNo").GetString()}"));
         // G5: trạm gửi xong thì hệ thống ghi số đo và đề xuất hạng ngay (BR-151).
         Assert.Equal("Measured", detail.GetProperty("status").GetString());
+        Assert.True(detail.GetProperty("roeSign").GetBoolean());
         Assert.Equal(412.3m, detail.GetProperty("weightG").GetDecimal());
         Assert.True(detail.GetProperty("hasWhiteImage").GetBoolean() && detail.GetProperty("hasRedImage").GetBoolean());
         await using var db = f.OpenDb();
