@@ -114,7 +114,7 @@ export function PartyDocuments({ party, title, draft }: {
   }
 
   return (
-    <OpPanel title={title ?? 'Giấy tờ pháp lý'} subtitle="Gửi bản PDF hoặc ảnh giấy chứng nhận đăng ký, giấy phép hoặc giấy uỷ quyền. Admin đối chiếu với tên pháp lý và mã số thuế trước khi xác minh.">
+    <OpPanel title={title ?? 'Giấy tờ pháp lý'} subtitle="Gửi bản PDF hoặc ảnh giấy chứng nhận đăng ký, giấy phép hoặc giấy uỷ quyền. Admin đối chiếu với tên pháp lý và mã số thuế trước khi xác minh. Tệp được lưu trữ bảo mật nội bộ, không hiển thị công khai.">
       {!draft && <QueryView query={documents}>
         {(list) => (
           <div className="op-stack">

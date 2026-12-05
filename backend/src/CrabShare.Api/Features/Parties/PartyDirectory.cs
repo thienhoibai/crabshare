@@ -132,24 +132,7 @@ public sealed class PartyDirectory(AppDbContext db, TimeProvider clock)
                 party.RejectReason = null;
                 party.VerifiedAt = now;
                 await SetRoleAsync(partyId, PartnerRoleTypes.Farmer, "Active", ct);
-                var existingFarmSite = await db.PartySites
-                    .FirstOrDefaultAsync(s => s.PartyId == partyId && s.SiteType == "Farm" && s.Status == "Active", ct);
-                if (existingFarmSite is null)
-                {
-                    db.PartySites.Add(new PartySite
-                    {
-                        PartyId = partyId, SiteCode = "TRAI-01", SiteType = "Farm", Name = farm.LegalName, AddressLine = farm.FarmAddress,
-                        Latitude = farm.FarmLatitude, Longitude = farm.FarmLongitude,
-                        IsDefault = true, Status = "Active", CreatedAt = now, UpdatedAt = now,
-                    });
-                }
-                else if (existingFarmSite.Latitude is null && existingFarmSite.Longitude is null &&
-                         farm.FarmLatitude.HasValue && farm.FarmLongitude.HasValue)
-                {
-                    existingFarmSite.Latitude = farm.FarmLatitude;
-                    existingFarmSite.Longitude = farm.FarmLongitude;
-                    existingFarmSite.UpdatedAt = now;
-                }
+                await EnsureDefaultFarmSiteAsync(partyId, farm, now, ct);
                 break;
             case "reject":
                 party.VerificationStatus = "Rejected";
@@ -166,6 +149,32 @@ public sealed class PartyDirectory(AppDbContext db, TimeProvider clock)
         }
         party.UpdatedAt = now;
         await db.SaveChangesAsync(ct);
+    }
+
+    public async Task EnsureDefaultFarmSiteAsync(long partyId, Operator farm, DateTimeOffset now, CancellationToken ct)
+    {
+        var existingFarmSite = await db.PartySites
+            .FirstOrDefaultAsync(s => s.PartyId == partyId && s.SiteType == "Farm" && s.Status == "Active", ct);
+        if (existingFarmSite is null)
+        {
+            var siteCode = await db.PartySites.AnyAsync(s => s.PartyId == partyId && s.SiteCode == "TRAI-01", ct)
+                ? $"TRAI-{await db.PartySites.CountAsync(s => s.PartyId == partyId, ct) + 1:D2}"
+                : "TRAI-01";
+            var name = farm.LegalName.Length > 150 ? farm.LegalName[..150] : farm.LegalName;
+            db.PartySites.Add(new PartySite
+            {
+                PartyId = partyId, SiteCode = siteCode, SiteType = "Farm", Name = name, AddressLine = farm.FarmAddress,
+                Latitude = farm.FarmLatitude, Longitude = farm.FarmLongitude,
+                IsDefault = true, Status = "Active", CreatedAt = now, UpdatedAt = now,
+            });
+        }
+        else if (existingFarmSite.Latitude is null && existingFarmSite.Longitude is null &&
+                 farm.FarmLatitude.HasValue && farm.FarmLongitude.HasValue)
+        {
+            existingFarmSite.Latitude = farm.FarmLatitude;
+            existingFarmSite.Longitude = farm.FarmLongitude;
+            existingFarmSite.UpdatedAt = now;
+        }
     }
 
     public Task<bool> HasActiveRoleAsync(long partyId, string roleType, CancellationToken ct)

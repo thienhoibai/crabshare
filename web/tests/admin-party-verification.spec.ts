@@ -80,3 +80,78 @@ test('admin ghi nhận địa chỉ kho bằng danh mục hai cấp', async ({ p
     site: { province: 'Thành phố Đồng Nai', addressLine: '12 Quốc lộ 1, Phường Trảng Bom' },
   })
 })
+
+test('admin xem đầy đủ thông tin pháp lý, ĐKKD, ảnh trại và duyệt trực tiếp trên /admin/operators/:id và /admin/parties/:id', async ({ page, api }) => {
+  mockAdmin(api)
+  await signIn(page, 'PlatformAdmin')
+  await page.route('https://tile.openstreetmap.org/**', (route) => route.fulfill({ status: 204 }))
+
+  const farm = {
+    operatorId: 61,
+    legalName: 'Nguyen Dao Thien',
+    taxCode: '012345678921',
+    businessRegNo: '61A8001234',
+    farmAddress: 'Ấp Kinh Tắc, Xã Năm Căn, Tỉnh Cà Mau',
+    status: 'Submitted',
+    approvedSlotCapacity: 0,
+    submittedAt: '2026-12-05T10:00:00Z',
+    approvedAt: null,
+    approvedBy: null,
+    partyType: 'Household',
+    hasFarmPhoto: true,
+    partyId: 61,
+    farmLatitude: 8.758123,
+    farmLongitude: 104.996456,
+    farmPhotos: [{ photoId: 101, createdAt: '2026-12-05T10:00:00Z' }],
+  }
+  const party: PartyResponse = {
+    partyId: 61, partyCode: 'DT00000061', legalName: 'Nguyen Dao Thien', partyType: 'Household',
+    registrationNo: '61A8001234', representative: 'Nguyen Dao Thien', phone: '0392543487',
+    verificationStatus: 'Pending', rejectReason: null, isPlatform: false,
+    roles: [{ roleType: 'Farmer', status: 'Pending', validFrom: '2026-12-05T10:00:00Z', validTo: null, note: null }],
+    sites: [], legalDossierVerified: false,
+  }
+  const dossier: PartyDossierResponse = {
+    accounts: [{
+      userId: 61, fullName: 'Nguyen Dao Thien', email: 'thien@example.test', phone: '0392543487', status: 'Active',
+      roles: ['Customer', 'OperatorMember'], investorVerification: null, ekycResult: null, ekycCheckedAt: null, ekycFailureReason: null,
+    }],
+    documents: [{
+      documentId: 7, docType: 'BusinessRegistration', contentType: 'image/png', note: null, uploadedAt: '2026-12-05T10:00:00Z',
+    }],
+    operator: farm,
+  }
+
+  api.get('/api/admin/parties/61', () => party)
+  api.get('/api/admin/parties/61/dossier', () => dossier)
+  api.get('/api/admin/parties/61/documents/7/file', file(PNG, 'image/png'))
+  api.get('/api/admin/operators/61', () => farm)
+  api.get('/api/admin/operators/61/farm-photos/101', file(PNG, 'image/png'))
+  api.post('/api/admin/operators/61/approve', () => {
+    farm.status = 'Approved'
+    farm.approvedSlotCapacity = 1_000_000
+    farm.approvedAt = '2026-12-05T10:05:00Z'
+    party.verificationStatus = 'Verified'
+    return farm
+  })
+
+  // 1. Trên /admin/parties/61 thấy đầy đủ mã định danh, số ĐKKD, ảnh trại, tọa độ và nút Duyệt hồ sơ hộ nuôi
+  await page.goto('/admin/parties/61')
+  await expect(page.getByText('012345678921')).toBeVisible()
+  await expect(page.getByText('61A8001234')).toBeVisible()
+  await expect(page.getByText('8.758123, 104.996456')).toBeVisible()
+  await expect(page.getByRole('button', { name: 'Xem lớn: Ảnh dàn nuôi và hộp có số 1' })).toBeVisible()
+  await expect(page.getByRole('button', { name: 'Duyệt hồ sơ hộ nuôi' })).toBeVisible()
+
+  // 2. Trên /admin/operators/61 thấy đầy đủ giấy ĐKKD, ảnh trại và duyệt trực tiếp
+  await page.goto('/admin/operators/61')
+  await expect(page.getByText('012345678921')).toBeVisible()
+  await expect(page.getByRole('button', { name: 'Xem lớn: Giấy chứng nhận đăng ký' })).toBeVisible()
+  await expect(page.getByRole('button', { name: 'Xem lớn: Ảnh dàn nuôi và hộp có số 1' })).toBeVisible()
+  const approveBtn = page.getByRole('button', { name: 'Duyệt hồ sơ hộ nuôi' })
+  await expect(approveBtn).toBeDisabled()
+  await page.getByRole('checkbox', { name: /Đã đối chiếu mã số thuế, giấy chứng nhận ĐKKD và ảnh cơ sở nuôi/ }).check()
+  await expect(approveBtn).toBeEnabled()
+  await approveBtn.click()
+  await expect.poll(() => api.sent('POST', '/api/admin/operators/61/approve')).toHaveLength(1)
+})

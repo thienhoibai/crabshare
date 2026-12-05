@@ -40,7 +40,11 @@ public sealed class OperatorsController(OperatorService operators) : ControllerB
 
     [HttpGet("me/farm-photo")]
     public async Task<IActionResult> FarmPhoto(CancellationToken ct)
-        => File(await operators.OpenMyFarmPhotoAsync(null, ct), "application/octet-stream");
+    {
+        Response.Headers.CacheControl = "private, no-store";
+        Response.Headers["X-Content-Type-Options"] = "nosniff";
+        return File(await operators.OpenMyFarmPhotoAsync(null, ct), "application/octet-stream");
+    }
 
     [HttpPost("me/farm-photos")]
     [Consumes("multipart/form-data")]
@@ -50,7 +54,11 @@ public sealed class OperatorsController(OperatorService operators) : ControllerB
 
     [HttpGet("me/farm-photos/{photoId:long}")]
     public async Task<IActionResult> FarmPhotoById(long photoId, CancellationToken ct)
-        => File(await operators.OpenMyFarmPhotoAsync(photoId, ct), "application/octet-stream");
+    {
+        Response.Headers.CacheControl = "private, no-store";
+        Response.Headers["X-Content-Type-Options"] = "nosniff";
+        return File(await operators.OpenMyFarmPhotoAsync(photoId, ct), "application/octet-stream");
+    }
 
     [HttpDelete("me/farm-photos/{photoId:long}")]
     public async Task<IActionResult> DeleteFarmPhoto(long photoId, CancellationToken ct)
