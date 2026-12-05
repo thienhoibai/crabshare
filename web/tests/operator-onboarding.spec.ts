@@ -263,6 +263,7 @@ test('đăng ký hộ nuôi: tạo nháp tự làm mới phiên, gửi xét duy�
   const submitDialog = page.getByRole('dialog', { name: 'Gửi hồ sơ xét duyệt' })
   await submitDialog.getByRole('button', { name: 'Gửi', exact: true }).click()
   await expect(submitDialog).toHaveCount(0)
+  await expect(page).toHaveURL(/\/operator$/)
   expect(api.sent('POST', '/api/operators/me/farm-photos')).toHaveLength(2)
   expect(api.sent('POST', '/api/operators/me/submit')).toHaveLength(1)
   await expect(page.getByText('Hồ sơ đã gửi và đang chờ Admin xét duyệt.')).toBeVisible()
@@ -280,7 +281,7 @@ test('đăng ký hộ nuôi: tạo nháp tự làm mới phiên, gửi xét duy�
     contactName: null, contactPhone: null, isDefault: true, status: 'Active',
   }]
   await page.route('https://tile.openstreetmap.org/**', (route) => route.fulfill({ status: 204 }))
-  await page.reload()
+  await page.getByRole('link', { name: 'Xem hồ sơ đã nộp' }).click()
   await page.getByRole('button', { name: 'Xác nhận vị trí trại chính' }).click()
   const siteDialog = page.getByRole('dialog', { name: 'Xác nhận vị trí trại chính' })
   await expect(siteDialog.getByText(draftApp.farmAddress)).toBeVisible()
@@ -431,4 +432,67 @@ test('hộ nuôi tạm dừng gửi kháng nghị và Admin khôi phục trên /
   await reinstateDialog.getByRole('button', { name: 'Khôi phục' }).click()
   await expect(reinstateDialog).toHaveCount(0)
   expect(api.sent('POST', '/api/admin/operators/21/reinstate').map((c) => c.body)).toEqual([{ reason: 'Đã kiểm tra hồ sơ khắc phục.' }])
+})
+
+test('điền mới trên /dang-ky-ho-nuoi bấm Gửi hồ sơ xét duyệt lần đầu mở ngay hộp xác nhận và chuyển sang /operator', async ({ page, api }) => {
+  let app: OperatorResponse | null = null
+  api.get('/api/operators/me', () => app ?? reply(404, { status: 404, detail: 'Chưa có hồ sơ hộ nuôi.' }))
+  api.get('/api/me/party', party)
+  api.put('/api/me/party', (call) => ({ ...party, ...(call.body as Record<string, unknown>) }))
+  api.post('/api/operators', (call) => {
+    app = { ...draftApp, ...(call.body as Partial<OperatorResponse>) }
+    return app
+  })
+  api.post('/api/operators/me/farm-photos', () => {
+    const photos = [...(app?.farmPhotos ?? []), { photoId: 1, createdAt: '2026-12-05T10:00:00Z' }]
+    app = { ...(app ?? draftApp), hasFarmPhoto: true, farmPhotos: photos }
+    return photos[0]
+  })
+  api.post('/api/operators/me/submit', () => {
+    app = { ...(app ?? draftApp), hasFarmPhoto: true, status: 'Submitted', submittedAt: '2026-12-05T10:01:00Z', canEdit: false, canSubmit: false }
+    return app
+  })
+  api.post('/api/auth/refresh', () => ({
+    accessToken: 'refreshed-operator-token',
+    expiresAt: '2099-01-01T00:00:00Z',
+    user: userOf('OperatorMember', { email: 'customer@test.local', operatorId: 21 }),
+  }))
+
+  await page.route('https://tile.openstreetmap.org/**', (route) => route.fulfill({ status: 204 }))
+  await page.context().grantPermissions(['geolocation'])
+  await page.context().setGeolocation({ latitude: 8.76, longitude: 105.00 })
+
+  await signIn(page, 'Customer')
+  await page.goto('/dang-ky-ho-nuoi')
+
+  await page.getByLabel('Họ và tên (theo CCCD)').fill('Viên Nuôi Cua')
+  await page.getByLabel('Số CCCD').fill('099000000099')
+  await page.getByRole('combobox', { name: 'Tỉnh / Thành phố' }).click()
+  await page.getByPlaceholder(/Tìm tỉnh, thành phố/).fill('ca mau')
+  await page.getByRole('option', { name: 'Tỉnh Cà Mau' }).click()
+  await page.getByRole('combobox', { name: /^Phường \/ Xã/ }).click()
+  await page.getByRole('combobox', { name: /^Phường \/ Xã/ }).fill('nam can')
+  await page.getByRole('option', { name: 'Xã Năm Căn' }).click()
+  await page.getByLabel('Địa chỉ cơ sở nuôi chính (Cơ sở 1)').fill('Ấp Kinh Tắc')
+  await page.getByRole('button', { name: 'Dùng vị trí hiện tại' }).click()
+  await page.getByRole('button', { name: 'Ghim tại tâm bản đồ' }).click()
+  await page.getByLabel(/^Ảnh dàn nuôi và hộp có số/).setInputFiles([
+    { name: 'farm-1.png', mimeType: 'image/png', buffer: Buffer.from([137, 80, 78, 71]) },
+  ])
+
+  // Bấm Gửi hồ sơ xét duyệt LẦN ĐẦU (không bấm Lưu nháp trước) -> phải mở modal ngay
+  await page.getByRole('button', { name: 'Gửi hồ sơ xét duyệt' }).click()
+  const dialog = page.getByRole('dialog', { name: 'Gửi hồ sơ xét duyệt' })
+  await expect(dialog).toBeVisible()
+  expect(api.sent('POST', '/api/operators')).toHaveLength(0)
+
+  // Xác nhận Gửi -> lưu nháp, tải ảnh, nộp hồ sơ và chuyển thẳng sang /operator (Onboarding Launchpad)
+  await dialog.getByRole('button', { name: 'Gửi', exact: true }).click()
+  await expect(page).toHaveURL(/\/operator$/)
+  await expect(page.getByText('Tiến trình kích hoạt hộ nuôi')).toBeVisible()
+  await expect(page.getByText('Chuẩn bị trong lúc chờ duyệt')).toBeVisible()
+  await expect(page.getByRole('textbox')).toHaveCount(0)
+  expect(api.sent('POST', '/api/operators')).toHaveLength(1)
+  expect(api.sent('POST', '/api/operators/me/farm-photos')).toHaveLength(1)
+  expect(api.sent('POST', '/api/operators/me/submit')).toHaveLength(1)
 })

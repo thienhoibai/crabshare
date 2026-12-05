@@ -3,6 +3,7 @@
    GET/PUT /api/operators/me, POST /api/operators, POST /api/operators/me/submit,
    POST/DELETE /api/operators/me/farm-photos, GET/PUT /api/me/party, GET/POST /api/me/party/documents. */
 import { useEffect, useMemo, useState, type FormEvent } from 'react'
+import { Navigate, useLocation, useNavigate } from 'react-router'
 import { useMutation, useQueryClient } from '@tanstack/react-query'
 import { Camera, Check, FileText, FileUp, Send, X } from 'lucide-react'
 import type {
@@ -10,8 +11,8 @@ import type {
 } from '../../shared/api/api.gen'
 import { useAuthStore } from '../../shared/auth/authStore'
 import {
-  AuthImage, Field, Input, OpBadge, OpBtn, OpConfirm, OpError, OpHeading, OpLoading, OpNote, OpPanel, StatusBadge,
-  errorMessage, http, toFormData, toast, useGet, useSend,
+  AuthImage, Field, Input, OpBadge, OpBtn, OpConfirm, OpError, OpFlow, OpHeading, OpKv, OpLoading, OpNote, OpPanel, StatusBadge,
+  errorMessage, formatDateTime, http, label, toFormData, toast, useGet,
 } from '../../shared/ui/console'
 import { refreshSession } from '../auth/authApi'
 import {
@@ -101,6 +102,8 @@ function PartySummaryStrip({
 }
 
 function ApplicationForm({ app, party }: { app: OperatorResponse | null; party: PartyResponse }) {
+  const location = useLocation()
+  const navigate = useNavigate()
   const queryClient = useQueryClient()
   const userFullName = useAuthStore((s) => s.user?.fullName)
   const [partyType, setPartyType] = useState(party.partyType)
@@ -163,115 +166,106 @@ function ApplicationForm({ app, party }: { app: OperatorResponse | null; party: 
     onError: (err) => toast(errorMessage(err)),
   })
 
-  const save = useMutation<
-    { saved: OperatorResponse; hasPhoto: boolean },
-    unknown,
-    {
-      partyType: string
-      profile: OperatorProfileRequest
-      representative: string
-      phone: string
-      farmPhotos: File[]
-      businessCert: File | null
-      intent: 'draft' | 'submit'
+  type PersistPayload = {
+    partyType: string
+    profile: OperatorProfileRequest
+    representative: string
+    phone: string
+    farmPhotos: File[]
+    businessCert: File | null
+  }
+
+  const persistDraftAsync = async ({ partyType: nextType, profile, representative, phone, farmPhotos, businessCert }: PersistPayload) => {
+    const org = nextType !== 'Individual'
+    const nextRegNo = org ? profile.businessRegNo || null : null
+    const nextRep = org ? representative.trim() || userFullName?.trim() || profile.legalName : representative.trim() || null
+    const nextPhone = phone.trim() || null
+
+    const partyChanged =
+      nextType !== party.partyType ||
+      profile.legalName !== party.legalName ||
+      nextRegNo !== (party.registrationNo ?? null) ||
+      nextRep !== (party.representative ?? null) ||
+      nextPhone !== (party.phone ?? null)
+
+    if (partyChanged) {
+      await http.put<PartyResponse>('/api/me/party', {
+        legalName: profile.legalName,
+        partyType: nextType,
+        registrationNo: nextRegNo,
+        representative: nextRep,
+        phone: nextPhone,
+      } satisfies UpdatePartyRequest)
     }
-  >({
+
+    const operatorChanged =
+      !app ||
+      profile.legalName !== app.legalName ||
+      profile.taxCode !== app.taxCode ||
+      (profile.businessRegNo ?? null) !== (app.businessRegNo ?? null) ||
+      profile.farmAddress !== app.farmAddress ||
+      (profile.farmLatitude ?? null) !== (app.farmLatitude ?? null) ||
+      (profile.farmLongitude ?? null) !== (app.farmLongitude ?? null)
+
+    const saved = !app
+      ? (await http.post<OperatorResponse>('/api/operators', profile)).data
+      : operatorChanged
+        ? (await http.put<OperatorResponse>('/api/operators/me', profile)).data
+        : app
+
+    if (!app || !useAuthStore.getState().user?.roles.includes('OperatorMember')) {
+      await refreshSession().catch(() => {})
+    }
+
+    if (org && businessCert) {
+      await http.post<PartyDocumentResponse>(
+        '/api/me/party/documents',
+        toFormData({ DocType: 'BusinessRegistration', Note: '', File: businessCert }),
+      )
+    }
+
+    for (const file of farmPhotos) {
+      await http.post('/api/operators/me/farm-photos', toFormData({ File: file }))
+    }
+
+    return saved
+  }
+
+  const save = useMutation<OperatorResponse, unknown, PersistPayload>({
     retry: false,
-    mutationFn: async ({ partyType: nextType, profile, representative, phone, farmPhotos, businessCert }) => {
-      const org = nextType !== 'Individual'
-      const nextRegNo = org ? profile.businessRegNo || null : null
-      const nextRep = org ? representative.trim() || userFullName?.trim() || profile.legalName : representative.trim() || null
-      const nextPhone = phone.trim() || null
-
-      const partyChanged =
-        nextType !== party.partyType ||
-        profile.legalName !== party.legalName ||
-        nextRegNo !== (party.registrationNo ?? null) ||
-        nextRep !== (party.representative ?? null) ||
-        nextPhone !== (party.phone ?? null)
-
-      if (partyChanged) {
-        await http.put<PartyResponse>('/api/me/party', {
-          legalName: profile.legalName,
-          partyType: nextType,
-          registrationNo: nextRegNo,
-          representative: nextRep,
-          phone: nextPhone,
-        } satisfies UpdatePartyRequest)
-      }
-
-      const operatorChanged =
-        !app ||
-        profile.legalName !== app.legalName ||
-        profile.taxCode !== app.taxCode ||
-        (profile.businessRegNo ?? null) !== (app.businessRegNo ?? null) ||
-        profile.farmAddress !== app.farmAddress ||
-        (profile.farmLatitude ?? null) !== (app.farmLatitude ?? null) ||
-        (profile.farmLongitude ?? null) !== (app.farmLongitude ?? null)
-
-      const saved = !app
-        ? (await http.post<OperatorResponse>('/api/operators', profile)).data
-        : operatorChanged
-          ? (await http.put<OperatorResponse>('/api/operators/me', profile)).data
-          : app
-
-      if (!app) {
-        await refreshSession().catch(() => {})
-      }
-
-      if (org && businessCert) {
-        await http.post<PartyDocumentResponse>(
-          '/api/me/party/documents',
-          toFormData({ DocType: 'BusinessRegistration', Note: '', File: businessCert }),
-        )
-      }
-
-      for (const file of farmPhotos) {
-        await http.post('/api/operators/me/farm-photos', toFormData({ File: file }))
-      }
-
-      return { saved, hasPhoto: saved.hasFarmPhoto || farmPhotos.length > 0 }
-    },
-    onSuccess: ({ saved, hasPhoto }, { intent, farmPhotos, businessCert }) => {
-      if (farmPhotos.length > 0) {
-        setPendingPhotos([])
-      }
-      if (businessCert) {
-        setBusinessCertFile(null)
-      }
-      if (intent === 'submit' && saved.canSubmit && hasPhoto && saved.farmLatitude != null && saved.farmLongitude != null) {
-        setConfirming(true)
-      } else {
-        toast('Đã lưu hồ sơ nháp.')
-      }
+    mutationFn: persistDraftAsync,
+    onSuccess: (_saved, { farmPhotos, businessCert }) => {
+      if (farmPhotos.length > 0) setPendingPhotos([])
+      if (businessCert) setBusinessCertFile(null)
+      toast('Đã lưu hồ sơ nháp.')
     },
     onSettled: () => { void queryClient.invalidateQueries() },
   })
 
-  const submit = useSend<OperatorResponse, void>('post', '/api/operators/me/submit', {
-    success: 'Đã gửi hồ sơ xét duyệt.',
-    onSuccess: () => setConfirming(false),
-    quietError: true,
+  const submitApplication = useMutation<OperatorResponse, unknown, PersistPayload>({
+    retry: false,
+    mutationFn: async (payload) => {
+      await persistDraftAsync(payload)
+      const submitted = (await http.post<OperatorResponse>('/api/operators/me/submit')).data
+      if (!useAuthStore.getState().user?.roles.includes('OperatorMember')) {
+        await refreshSession().catch(() => {})
+      }
+      return submitted
+    },
+    onSuccess: (submitted, { farmPhotos, businessCert }) => {
+      if (farmPhotos.length > 0) setPendingPhotos([])
+      if (businessCert) setBusinessCertFile(null)
+      setConfirming(false)
+      queryClient.setQueryData(['/api/operators/me', undefined], submitted)
+      void queryClient.invalidateQueries()
+      toast('Đã gửi hồ sơ xét duyệt.')
+      if (location.pathname === '/dang-ky-ho-nuoi') {
+        navigate('/operator', { replace: true })
+      }
+    },
   })
 
   const registration = individual ? null : f.businessRegNo.trim()
-  const partyDirty =
-    partyType !== party.partyType ||
-    f.legalName.trim() !== party.legalName ||
-    (individual ? null : f.businessRegNo.trim() || null) !== (party.registrationNo ?? null) ||
-    (!individual && f.representative.trim() !== (party.representative ?? '')) ||
-    (f.phone.trim() || null) !== (party.phone ?? null)
-
-  const operatorDirty =
-    !app ||
-    f.legalName.trim() !== app.legalName ||
-    f.taxCode.trim() !== app.taxCode ||
-    registration !== (app.businessRegNo ?? null) ||
-    farmAddress.trim() !== app.farmAddress ||
-    (farmPin?.latitude ?? null) !== (app.farmLatitude ?? null) ||
-    (farmPin?.longitude ?? null) !== (app.farmLongitude ?? null)
-
-  const dirty = partyDirty || operatorDirty || pendingPhotos.length > 0 || Boolean(businessCertFile)
 
   const taxCodeError = (val: string) => {
     const clean = val.trim()
@@ -356,6 +350,15 @@ function ApplicationForm({ app, party }: { app: OperatorResponse | null; party: 
     farmLongitude: farmPin ? Number(farmPin.longitude.toFixed(6)) : null,
   })
 
+  const currentPayload = (): PersistPayload => ({
+    partyType,
+    profile: buildProfile(),
+    representative: f.representative,
+    phone: f.phone,
+    farmPhotos: pendingPhotos,
+    businessCert: businessCertFile,
+  })
+
   const handleSaveDraft = () => {
     if (!canEdit) return
     const { valid, firstErrorId } = validateAll('draft')
@@ -363,15 +366,7 @@ function ApplicationForm({ app, party }: { app: OperatorResponse | null; party: 
       if (firstErrorId) scrollToField(firstErrorId)
       return
     }
-    save.mutate({
-      partyType,
-      profile: buildProfile(),
-      representative: f.representative,
-      phone: f.phone,
-      farmPhotos: pendingPhotos,
-      businessCert: businessCertFile,
-      intent: 'draft',
-    })
+    save.mutate(currentPayload())
   }
 
   const handleSubmit = (e: FormEvent) => {
@@ -382,19 +377,8 @@ function ApplicationForm({ app, party }: { app: OperatorResponse | null; party: 
       if (firstErrorId) scrollToField(firstErrorId)
       return
     }
-    if (dirty) {
-      save.mutate({
-        partyType,
-        profile: buildProfile(),
-        representative: f.representative,
-        phone: f.phone,
-        farmPhotos: pendingPhotos,
-        businessCert: businessCertFile,
-        intent: 'submit',
-      })
-      return
-    }
-    if (app?.canSubmit) setConfirming(true)
+    submitApplication.reset()
+    setConfirming(true)
   }
 
   const handleSelectFarmPhotos = (files: FileList | null) => {
@@ -417,7 +401,7 @@ function ApplicationForm({ app, party }: { app: OperatorResponse | null; party: 
     setErrors((prev) => ({ ...prev, farmPhoto: undefined }))
   }
 
-  const busy = save.isPending || submit.isPending || deletePhoto.isPending
+  const busy = save.isPending || submitApplication.isPending || deletePhoto.isPending
 
   return (
     <>
@@ -781,20 +765,119 @@ function ApplicationForm({ app, party }: { app: OperatorResponse | null; party: 
           title="Gửi hồ sơ xét duyệt"
           sub={f.legalName.trim() || app?.legalName || ''}
           confirmLabel="Gửi"
-          pending={submit.isPending}
-          error={submit.error}
-          onConfirm={() => submit.mutate()}
+          pending={submitApplication.isPending}
+          error={submitApplication.error}
+          onConfirm={() => submitApplication.mutate(currentPayload())}
           onClose={() => setConfirming(false)}
         >
-          <p className="rd-muted">Hồ sơ khoá lại cho tới khi Admin có kết quả.</p>
+          <p className="rd-muted">
+            Hồ sơ khoá lại cho tới khi Admin có kết quả. Sau khi gửi, bạn sẽ được chuyển vào Cổng người nuôi để theo dõi tiến trình xét duyệt.
+          </p>
         </OpConfirm>
       )}
     </>
   )
 }
 
+function OperatorReadOnlyDossier({ app, party }: { app: OperatorResponse; party: PartyResponse }) {
+  const individual = party.partyType === 'Individual'
+  const company = party.partyType === 'Company'
+  const documents = useGet<PartyDocumentResponse[]>('/api/me/party/documents', undefined, {
+    enabled: !individual,
+    retry: false,
+  })
+  const cert = documents.data?.find((d) => d.docType === 'BusinessRegistration') ?? null
+  const photos = app.farmPhotos ?? []
+  const legacyOnlyPhoto = Boolean(app.hasFarmPhoto && photos.length === 0)
+  const photoCount = photos.length + (legacyOnlyPhoto ? 1 : 0)
+  const hasCoords = app.farmLatitude != null && app.farmLongitude != null
+
+  return (
+    <div className="op-stack">
+      {app.status === 'Submitted' && (
+        <OpFlow
+          steps={[
+            {
+              title: 'Đã nộp hồ sơ pháp lý & minh chứng cơ sở nuôi',
+              sub: app.submittedAt ? `Gửi lúc ${formatDateTime(app.submittedAt)}` : 'Thông tin đã khoá để đối chiếu',
+              state: 'done',
+            },
+            {
+              title: 'Quản trị viên thẩm định hồ sơ',
+              sub: 'Đối chiếu giấy chứng nhận ĐKKD / CCCD, vị trí bản đồ và ảnh dàn hộp có số. Trang tự động cập nhật khi có kết quả.',
+              state: 'now',
+            },
+            {
+              title: 'Mở khoá vận hành: Đánh số hộp & Tạo Lô P',
+              sub: 'Mở ngay sau khi Quản trị viên phê duyệt',
+              state: 'todo',
+            },
+          ]}
+        />
+      )}
+
+      <OpKv
+        items={[
+          { label: 'Loại hình đối tác', value: label('partyType', party.partyType) },
+          { label: individual ? 'Họ và tên (theo CCCD)' : 'Tên hộ kinh doanh / doanh nghiệp', value: app.legalName },
+          {
+            label: company ? 'Mã số thuế doanh nghiệp' : individual ? 'Số CCCD' : 'Số định danh của chủ hộ',
+            value: <span className="op-mono">{app.taxCode}</span>,
+          },
+          ...(!individual ? [
+            { label: 'Số đăng ký kinh doanh', value: <span className="op-mono">{app.businessRegNo ?? party.registrationNo ?? '—'}</span> },
+            { label: 'Người đại diện', value: party.representative ?? '—' },
+          ] : []),
+          { label: 'Số điện thoại liên hệ', value: party.phone ?? '—' },
+          { label: 'Địa chỉ cơ sở nuôi chính (Cơ sở 1)', value: app.farmAddress },
+          {
+            label: 'Tọa độ cơ sở nuôi',
+            value: hasCoords
+              ? <span className="op-mono">{app.farmLatitude!.toFixed(6)}, {app.farmLongitude!.toFixed(6)}</span>
+              : 'Chưa xác nhận ghim',
+          },
+        ]}
+      />
+
+      {!individual && cert && (
+        <div className="op-reg__uploaded">
+          <span className="op-label">Giấy chứng nhận đăng ký kinh doanh</span>
+          <PartyDocumentFile document={cert} path={`/api/me/party/documents/${cert.documentId}/file`} />
+          <span className="op-field__hint">Lưu trữ bảo mật nội bộ, chỉ chủ hồ sơ và Quản trị viên xét duyệt được xem.</span>
+        </div>
+      )}
+
+      {photoCount > 0 && (
+        <div className="op-field">
+          <span className="op-label">Ảnh dàn nuôi và hộp có số ({photoCount})</span>
+          <div className="op-photo-grid">
+            {legacyOnlyPhoto && (
+              <div className="op-photo-grid__item">
+                <AuthImage path="/api/operators/me/farm-photo" alt="Ảnh cơ sở nuôi đã gửi" />
+              </div>
+            )}
+            {photos.map((photo, index) => (
+              <div key={photo.photoId} className="op-photo-grid__item">
+                <AuthImage path={`/api/operators/me/farm-photos/${photo.photoId}`} alt={`Ảnh cơ sở nuôi ${index + 1}`} />
+              </div>
+            ))}
+          </div>
+        </div>
+      )}
+
+      <p className="op-reg__subnote">
+        Lưu ý: Nếu có thêm cơ sở nuôi khác, bạn có thể thêm sau khi được duyệt và gửi ảnh xác minh cho từng cơ sở.
+      </p>
+    </div>
+  )
+}
+
 export default function OperatorRegistration() {
-  const application = useGet<OperatorResponse>('/api/operators/me', undefined, { retry: false })
+  const location = useLocation()
+  const application = useGet<OperatorResponse>('/api/operators/me', undefined, {
+    retry: false,
+    refetchInterval: (query) => (query.state.data?.status === 'Submitted' ? 8_000 : false),
+  })
   const party = useGet<PartyResponse>('/api/me/party', undefined, { retry: false })
   const isMember = useAuthStore((s) => !!s.user?.roles.includes('OperatorMember'))
   const none = application.isError && httpStatus(application.error) === 404
@@ -803,6 +886,10 @@ export default function OperatorRegistration() {
   useEffect(() => {
     if (app && !isMember) void refreshSession().catch(() => {})
   }, [app, isMember])
+
+  if (location.pathname === '/dang-ky-ho-nuoi' && isMember && app && !app.canEdit) {
+    return <Navigate to="/operator" replace />
+  }
 
   return (
     <div className="op-reg">
@@ -837,13 +924,15 @@ export default function OperatorRegistration() {
             ) : app?.status === 'Suspended' ? (
               <SuspendedOperatorBanner operator={app} />
             ) : null}
-            {party.data && (
+            {party.data && (!app || app.canEdit ? (
               <ApplicationForm
-                key={`${app?.operatorId ?? 'new'}-${app?.status}-${party.data.partyId}`}
+                key={`${party.data.partyId}-${app?.status === 'Rejected' ? 'rejected' : 'edit'}`}
                 app={app}
                 party={party.data}
               />
-            )}
+            ) : (
+              <OperatorReadOnlyDossier app={app} party={party.data} />
+            ))}
             {party.isError && <OpError error={party.error} onRetry={() => void party.refetch()} />}
           </>
         )}
