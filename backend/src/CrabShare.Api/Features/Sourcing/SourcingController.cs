@@ -38,6 +38,17 @@ public sealed class SourcingController(SourcingService sourcing) : ControllerBas
     public async Task<ActionResult<IReadOnlyList<InspectionResponse>>> Inspections(string receiptNo, CancellationToken ct)
         => Ok(await sourcing.InspectionsAsync(receiptNo, ct));
 
+    [HttpGet("api/goods-receipts/{receiptNo}/final-weight"), Authorize(Policy = Policies.Qc)]
+    [ResponseCache(NoStore = true, Location = ResponseCacheLocation.None)]
+    public async Task<IActionResult> FinalWeight(string receiptNo, CancellationToken ct)
+    {
+        try { return Ok(new { reading = await sourcing.CaptureWeightAsync(receiptNo, ct) }); }
+        catch (CrabShare.Api.Common.Errors.AppException ex) when (ex.Code is "sourcing.weight_unstable" or "sourcing.weight_previous_crab")
+        {
+            return Ok(new { reading = (IncomingWeightResponse?)null });
+        }
+    }
+
     [HttpPost("api/goods-receipts/{receiptNo}/capture-weight"), Authorize(Policy = Policies.Qc)]
     [EndpointSummary("Lấy số cân ổn định của con cua đang kiểm đầu vào")]
     public async Task<ActionResult<IncomingWeightResponse>> CaptureWeight(string receiptNo, CancellationToken ct)

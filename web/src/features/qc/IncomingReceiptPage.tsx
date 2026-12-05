@@ -14,7 +14,7 @@ import {
   StatusBadge, errorMessage, formatDate, formatDateTime, label, options, useGet, useSend,
 } from '../../shared/ui/console'
 import { Group } from './parts'
-import { IncomingGradeAiHistory, IncomingGradeAiPanel, IntakeFacts, type IncomingAssessments, type IncomingGradeAiReview } from './IncomingGradeAiPanel'
+import { IncomingGradeAiHistory, type IncomingAssessments } from './IncomingGradeAiPanel'
 import { num, useBatchHead, useIncomingReceipts, useMyId, useQcTasks } from './qc'
 
 /** Năm điều kiện của DTO, mặc định đạt. ok: chữ khi đạt, bad: chữ khi không đạt. */
@@ -30,9 +30,7 @@ const ALL_PASS: Record<CheckKey, boolean> = { speciesOk: true, alive: true, heal
 
 const WEIGHT_ID = 'qc-incoming-weight'
 
-type InspectionInput = Omit<IncomingInspectionRequest, 'weightG'> & (
-  { weightG: number } | IncomingGradeAiReview
-)
+type StationWeight = { weightG: number; weightReadingToken: string; crabNumber: number; isDemo: boolean }
 
 export default function IncomingReceiptPage() {
   const { receiptNo = '' } = useParams()
@@ -47,7 +45,6 @@ function IncomingReceipt({ receiptNo }: { receiptNo: string }) {
   const gradeAiPath = `${base}/gradeai`
   const assessments = useGet<IncomingAssessments>(receipt.data?.qcUserId === me && !!receipt.data ? gradeAiPath : null, undefined, {
     retry: false,
-    refetchInterval: query => ['Open', 'Received'].includes(query.state.data?.current?.status ?? '') ? 2000 : false,
   })
   const tasks = useQcTasks()
   const index = useIncomingReceipts(search.get('lo') ? undefined : tasks.data)
@@ -67,7 +64,10 @@ function IncomingReceipt({ receiptNo }: { receiptNo: string }) {
   const [completing, setCompleting] = useState(false)
   const [rejecting, setRejecting] = useState(false)
 
-  const inspect = useSend<InspectionResponse, InspectionInput>('post', `${base}/inspections`, {
+  const count = (receipt.data?.acceptedCount ?? 0) + (receipt.data?.rejectedCount ?? 0)
+  const readStation = !manual && receipt.data?.status === 'Inspecting' && receipt.data.qcUserId === me && count < receipt.data.declaredCount
+  const capture = useGet<{ reading: StationWeight | null }>(readStation ? `${base}/final-weight` : null, undefined, { retry: false, refetchInterval: 1500 })
+  const inspect = useSend<InspectionResponse, IncomingInspectionRequest>('post', `${base}/inspections`, {
     quietError: true,
     onSuccess: (res) => {
       // Giữ loài cho con kế tiếp và đặt lại các kiểm tra riêng từng con.
@@ -105,14 +105,13 @@ function IncomingReceipt({ receiptNo }: { receiptNo: string }) {
           ...CHECKS.filter((c) => !checks[c.key]).map((c) => c.bad.toLowerCase()),
           ...(expectedMaturity && pickedMaturity && pickedMaturity !== expectedMaturity ? ['độ trưởng thành không đúng loại cua của Lô'] : []),
         ]
-        const candidate = assessments.data?.current
-        const assessment = candidate?.crabNumber === inspected + 1 ? candidate : null
-        const manualWeight = weight !== null && weight >= 1 && weight <= 5000 ? weight : null
-        const ready = manual && !!species.trim() && manualWeight !== null
+        const reading = capture.isSuccess && capture.data.reading?.crabNumber === inspected + 1 ? capture.data.reading : null
+        const ready = !!species.trim() && (manual ? weight !== null && weight >= 1 && weight <= 5000 : !!reading)
         const details = { species: species.trim(), ...(pickedMaturity ? { maturity: pickedMaturity } : {}), ...checks, note: note.trim() || null }
         const send = () => {
-          if (!ready || inspect.isPending || manualWeight === null) return
-          inspect.mutate({ ...details, weightG: manualWeight })
+          if (!ready || inspect.isPending) return
+          if (manual && weight !== null) inspect.mutate({ ...details, weightG: weight })
+          else if (reading) inspect.mutate({ ...details, weightReadingToken: reading.weightReadingToken })
         }
         // Con đạt ghi ngay để kiểm nhanh; con bị loại hỏi lại một lần vì không sửa được.
         const submit = (event: FormEvent<HTMLFormElement>) => {
@@ -179,30 +178,27 @@ function IncomingReceipt({ receiptNo }: { receiptNo: string }) {
             <div className="op-split qc-intake-layout">
               <div>
                 {open && !mine && <OpNote tone="info">Phiếu này phân cho người kiểm khác.</OpNote>}
-                {open && mine && manual && inspect.isError && !rejecting && <OpNote tone="danger">{errorMessage(inspect.error)}</OpNote>}
+                {open && mine && inspect.isError && !rejecting && <OpNote tone="danger">{errorMessage(inspect.error)}</OpNote>}
                 {open && mine && left > 0 && (
                   <OpPanel title={`Con thứ ${inspected + 1}`} accent className="qc-intake-panel" action={
-                    <OpBtn type="button" variant="ghost" sm disabled={inspect.isPending || assessment?.status === 'Open' || assessment?.status === 'Received'}
+                    <OpBtn type="button" variant="ghost" sm disabled={inspect.isPending}
                       onClick={() => { setManual(!manual); setWeight(null); inspect.reset() }}>
                       {manual ? 'Dùng cân GradeAI' : 'Nhập tay từ cân ngoài'}
                     </OpBtn>
                   }>
-                    {manual
-                      ? <form className="op-form" onSubmit={submit} noValidate>
-                        <IntakeFacts assessment={assessment} />
-                        <Field label="Khối lượng" required>
-                          <DecimalInput id={WEIGHT_ID} value={weight} onChange={setWeight} unit="g" autoFocus enterKeyHint="done" />
-                        </Field>
-                        {inspectionChecks}
-                        <OpBtn type="submit" full className="rd-btn--lg" variant={fails.length > 0 ? 'danger' : 'primary'} disabled={!ready || inspect.isPending}>
-                          {inspect.isPending ? 'Đang ghi…' : fails.length > 0 ? 'Ghi: loại' : 'Ghi: đạt'}
-                        </OpBtn>
-                      </form>
-                      : <IncomingGradeAiPanel key={`${inspected}-${assessment?.sessionNo ?? ''}`}
-                        base={gradeAiPath} assessment={assessment} crabType={batch.data?.crabType}
-                        fails={fails} isSaving={inspect.isPending} error={inspect.error}
-                        onReview={review => inspect.mutate({ ...details, ...review })}
-                        onCloseReview={inspect.reset}>{inspectionChecks}</IncomingGradeAiPanel>}
+                    <form className="op-form" onSubmit={submit} noValidate>
+                      {manual ? <Field label="Khối lượng" required>
+                        <DecimalInput id={WEIGHT_ID} value={weight} onChange={setWeight} unit="g" autoFocus enterKeyHint="done" />
+                      </Field> : <>
+                        <p>Mở cửa trạm, đặt một con cua lên cân và chờ số ổn định.</p>
+                        <strong role="status">{reading ? `${num(reading.weightG, 1)} g · Đã chốt${reading.isDemo ? ' · Dữ liệu demo' : ''}` : capture.isError ? 'Chưa có kết quả cân' : 'Đang chờ số cân cuối cùng…'}</strong>
+                        {capture.isError && <OpNote tone="danger">{errorMessage(capture.error)}</OpNote>}
+                      </>}
+                      {inspectionChecks}
+                      <OpBtn type="submit" full className="rd-btn--lg" variant={fails.length > 0 ? 'danger' : 'primary'} disabled={!ready || inspect.isPending}>
+                        {inspect.isPending ? 'Đang ghi…' : fails.length > 0 ? 'Ghi: loại' : 'Ghi: đạt'}
+                      </OpBtn>
+                    </form>
                   </OpPanel>
                 )}
 

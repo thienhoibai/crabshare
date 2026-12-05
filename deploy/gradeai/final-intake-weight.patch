@@ -1,0 +1,65 @@
+--- a/app.py
++++ b/app.py
+@@ -25,4 +25,5 @@
+ from physical_flow import AuditLog, local_selection
+ from gradeai_link import CrabShareLink, LinkError
++from intake_weight import IntakeWeight
+ from network_status import NetworkStatus
+ import wifi_control
+@@ -40,4 +41,6 @@
+         self.camera_frame = None
+         self.camera_frame_seq = 0
++        self.intake_scale = IntakeWeight()
++        self.intake_sample_at = 0
+         self.token = secrets.token_urlsafe(32)
+         self.history = deque(maxlen=100)
+@@ -178,4 +181,6 @@
+                 "rgb": flow.get("actual_colour") or "off", "blinking": bool(flow.get("blinking")),
+                 "whiteOn": s["lights"]["white"], "redOn": s["lights"]["red"],
++                "finalIntakeWeightG": (s.get("final_intake_weight") or {}).get("grams"),
++                "finalIntakeReadingId": (s.get("final_intake_weight") or {}).get("id"),
+                 "weightG": reading.get("weight_g"),
+                 "instantG": reading.get("instant_g"),
+@@ -272,8 +277,14 @@
+                     self.trace("operation.result", **event["last_operation"])
+                 self.state.update(event)
++                sample = event.get("reading")
++                if sample and sample.get("source") == "live":
++                    self.intake_sample_at = time.monotonic()
++                self.state["final_intake_weight"] = self.intake_scale.update(self.state, sample)
+ 
+     def snapshot(self):
+         with self.lock:
+             state = copy.deepcopy(self.state)
++            if time.monotonic() - self.intake_sample_at > 5 or (state.get("live_errors") or {}).get("scale"):
++                state["final_intake_weight"] = None
+             state["busy"] = state["busy"] or self.physical_active.is_set()
+             state["camera_enabled"] = self.preview_requested.is_set() and bool(state["hardware_online"])
+--- a/static/app.js
++++ b/static/app.js
+@@ -8,5 +8,18 @@
+ const phases = {preflight:'Đang kiểm tra điều kiện',saving:'Đang lưu kết quả',connecting:'Đang kết nối',ready:'Sẵn sàng',waiting:'Chờ nút bấm',queued:'Đang bắt đầu',weighing:'Đang cân',distance:'Đang đo khoảng cách',capture_white:'Đang chụp đèn trắng',capture_red:'Đang chụp đèn soi',done:'Đã hoàn tất',testing:'Đang kiểm tra',calibrating:'Đang hiệu chuẩn',error:'Cần kiểm tra',cancelled:'Đã dừng',offline:'Chưa kết nối phần cứng'};
+ const scaleDetails=document.createElement('div');scaleDetails.className='scale-details';scaleDetails.id='scale-details';$('spark').after(scaleDetails);
++function intakeDisplay(s) {
++  return s.hardware_online && s.live_enabled && !s.busy && s.inputs?.door === 1 && !s.physical_flow?.session_no;
++}
+ function renderScaleDetails(s){
++  if (intakeDisplay(s)) {
++    const grams = s.final_intake_weight?.grams;
++    $('weight').textContent = typeof grams === 'number' ? fmt(grams,1) : '—';
++    $('weight-unit').textContent = 'g';
++    $('weight-caption').textContent = typeof grams === 'number' ? 'Số cân cuối cùng' : 'Đang cân…';
++    $('raw-value').textContent = '';
++    $('spark-line').setAttribute('d','');
++    scaleDetails.textContent = '';
++    return;
++  }
+   const r=s.reading;
+   if(!r?.method){scaleDetails.textContent='';return}
+@@ -191,5 +204,5 @@
+   $('events').innerHTML=s.events.length?s.events.slice(0,30).map(e=>`<div class="event"><time>${escapeHTML(new Date(e.at).toLocaleTimeString('vi-VN',{hour12:false}))}</time><span>${escapeHTML(e.message)}</span></div>`).join(''):'<div class="empty-inline">Chưa có thao tác. Bắt đầu bằng kiểm tra cửa, nút và cân.</div>';updateDisabled();if(typeof renderLive==='function')renderLive(s);if(typeof renderCamera==='function')renderCamera(s)}
+ let failures=0;
+-async function poll(){try{render(await api('/api/state'));renderScaleDetails(state);failures=0}catch(e){if(++failures>=2){$('connection').textContent='Mất kết nối web với Pi';$('connection').className='pill bad';$('note').textContent='Không nhận được phản hồi. Kiểm tra Pi, dây mạng và dịch vụ web.';if(state){state.hardware_online=false;state.note='Không nhận được phản hồi. Kiểm tra Pi và dây mạng.';updateDisabled()}}}}
++async function poll(){try{render(await api('/api/state'));renderScaleDetails(state);failures=0}catch(e){if(++failures>=2){$('connection').textContent='Mất kết nối web với Pi';$('connection').className='pill bad';$('note').textContent='Không nhận được phản hồi. Kiểm tra Pi, dây mạng và dịch vụ web.';if(state){$('weight').textContent='—';$('raw-value').textContent='';$('weight-caption').textContent='Mất kết nối trạm';$('spark-line').setAttribute('d','');scaleDetails.textContent='';state.hardware_online=false;state.note='Không nhận được phản hồi. Kiểm tra Pi và dây mạng.';updateDisabled()}}}}
+ async function loadHistory(){try{history=await api('/api/runs');$('history-empty').classList.toggle('hidden',history.length>0);$('run-rows').innerHTML=history.map((r,i)=>`<tr><td>${escapeHTML(date(r.started_at))}</td><td><b>${escapeHTML(r.crab_tag)}</b></td><td>${fmt(r.grams)} g</td><td>${fmt(r.distance_mm,0)} mm</td><td><span class="${r.complete?'tag good':'tag bad-text'}">${r.complete?'Hoàn tất':'Chưa hoàn tất'}</span></td><td><button class="link-button" data-run="${i}">Xem kết quả ↗</button></td></tr>`).join('');document.querySelectorAll('[data-run]').forEach(b=>b.onclick=()=>showRun(history[Number(b.dataset.run)]))}catch(e){toast(e.message,true)}}
+ function showRun(r){$('run-detail').innerHTML=`<article class="card padded"><h2>${escapeHTML(r.crab_tag)} · ${escapeHTML(r.run_id)}</h2><p>${r.complete?'Đã hoàn tất với số đo thật.':'Lượt đo chưa hoàn tất.'} ${escapeHTML(date(r.started_at))}</p>${r.error?`<p class="run-error">${escapeHTML(r.error)}</p>`:''}<div class="photos">${['white','red'].map(c=>r.images?.[c]?`<figure><a href="/files/runs/${encodeURIComponent(r.run_id)}/${c}.jpg" target="_blank" rel="noopener"><img style="width:100%;border-radius:8px" alt="Ảnh ${c}" src="/files/runs/${encodeURIComponent(r.run_id)}/${c}.jpg"></a><figcaption>${c==='white'?'Đèn trắng':'Đèn soi'}</figcaption></figure>`:'').join('')}</div><a class="button" href="/files/runs/${encodeURIComponent(r.run_id)}/result.json">↓ Tải result.json</a></article>`}
