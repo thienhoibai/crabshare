@@ -5,6 +5,7 @@ test('thanh trạm hiện đúng SSID, LAN hoặc mất kết nối và mở chi
   mockOperator(api)
   await signIn(page, 'OperatorMember')
   await page.setViewportSize({ width: 390, height: 844 })
+  api.get('/api/operators/me/devices/ST-01/work', { id: 'work-1', mode: 'Grading', reference: CODE })
   api.get('/api/operators/me/devices', [deviceOf()])
   api.get(`/api/batches/${CODE}/measurement-sessions`, paged([]))
   api.get('/api/operators/me/devices/ST-01/wifi', null)

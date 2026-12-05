@@ -6,6 +6,7 @@ for (const busy of [false, true]) test(`cân lại giữ mã và lịch sử, tr
   await signIn(page, 'OperatorMember')
   const old = sessionOf({ sessionNo: 'OLD', crabCode: 'C-000103', gradeAiTag: 'LA-001', status: 'Measured', weightG: 300 })
   let active: ReturnType<typeof sessionOf> | null = null
+  api.get('/api/operators/me/devices/ST-01/work', { id: 'work-1', mode: 'Grading', reference: CODE })
   api.get('/api/operators/me/devices', [deviceOf()])
   api.get('/api/operators/me/devices/ST-01/station-state', { fresh: true, receivedAt: new Date().toISOString(), state: { hardwareOnline: true, busy, completed: [] } })
   api.get('/api/operators/me/devices/ST-01/wifi', null)

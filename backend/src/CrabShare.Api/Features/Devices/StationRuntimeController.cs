@@ -12,6 +12,8 @@ namespace CrabShare.Api.Features.Devices;
 
 public sealed class StationRuntimeState
 {
+    public bool IntakeLoadPresent { get; set; }
+    public Guid? WorkId { get; set; }
     public Guid? FinalIntakeReadingId { get; set; }
     [Range(typeof(decimal), "1", "5000")] public decimal? FinalIntakeWeightG { get; set; }
     public bool HardwareOnline { get; set; }
@@ -79,7 +81,7 @@ public sealed class StationRuntimeController(AppDbContext db, ICurrentUser me, T
         if (changed == 0) throw new ForbiddenException("device.removed", "Thiết bị đã được gỡ.");
         var start = await StationStartCommands.Poll(db, device, state, clock, ct);
         var wifi = start is null ? await WifiCommands.Poll(db, device, state, protection, clock, ct) : null;
-        return Ok(new { receivedAt = now, start, wifi });
+        return Ok(new { receivedAt = now, start, wifi, work = new { id = device.WorkId, mode = device.WorkMode, reference = device.WorkReference } });
     }
 
     [Authorize(Policy = Policies.Operator), HttpGet("api/operators/me/devices/{code}/station-state")]
