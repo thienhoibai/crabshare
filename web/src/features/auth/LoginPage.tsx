@@ -25,8 +25,13 @@ export default function LoginPage() {
   const [termsOpen, setTermsOpen] = useState(false)
   const busy = login.isPending || googleLogin.isPending
 
-  const finishSignIn = (res: AuthResponse) =>
-    navigate(res.user.customerProfileRequired ? PROFILE_SETUP_PATH : params.get('next') ?? homePathFor(res.user), { replace: true })
+  const finishSignIn = (res: AuthResponse) => {
+    const home = homePathFor(res.user)
+    const next = params.get('next')
+    const destination = home === '/operator' && !next?.match(/^\/operator(?:[/?#]|$)/)
+      ? home : next || home
+    navigate(res.user.customerProfileRequired ? PROFILE_SETUP_PATH : destination, { replace: true })
+  }
 
   const submit = (creds: { email: string; password: string }) => {
     setMessage('')

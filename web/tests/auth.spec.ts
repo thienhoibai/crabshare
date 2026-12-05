@@ -1,4 +1,4 @@
-﻿/* Đăng nhập (/dang-nhap) và chuyển hướng theo vai trò; chặn trang theo vai trò (RequireRole). */
+/* Đăng nhập (/dang-nhap) và chuyển hướng theo vai trò; chặn trang theo vai trò (RequireRole). */
 import { kycUnverified, party } from './support/investor'
 import type { AuthResponse, LoginRequest, PartyDocumentResponse } from '../src/shared/api/api.gen'
 import type { Page } from '@playwright/test'
@@ -218,6 +218,17 @@ const PORTALS: { role: Role; home: string; menu: string; link: string }[] = [
   { role: 'PlatformAdmin', home: '/admin', menu: 'Menu Quản trị nền tảng', link: 'Duyệt và tạo Lô' },
   { role: 'EvidenceReviewer', home: '/admin/evidence', menu: 'Menu Quản trị nền tảng', link: 'Thẩm định bằng chứng' },
 ]
+
+test('người nuôi đăng nhập từ trang chủ vào tổng quan', async ({ page, api }) => {
+  noData(api)
+  api.post('/api/auth/login', session('OperatorMember'))
+  await page.goto('/dang-nhap?next=%2F')
+  await page.getByLabel('Email').fill('operator@test.local')
+  await page.getByLabel('Mật khẩu', { exact: true }).fill('mat-khau-thu')
+  await page.getByRole('button', { name: 'Đăng nhập', exact: true }).click()
+  await expect(page).toHaveURL(/\/operator$/)
+  await expect(page.getByRole('navigation', { name: 'Menu Người nuôi' })).toBeVisible()
+})
 
 for (const portal of PORTALS) {
   test(`đăng nhập vai trò ${portal.role} thì vào ${portal.home}`, async ({ page, api }) => {
