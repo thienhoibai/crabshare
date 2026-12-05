@@ -47,7 +47,7 @@ def metric(value, suffix, fraction_digits):
 
 
 def open_door_weighing(state):
-    return (state.get("hardware_online") and state.get("live_enabled") and not state.get("busy")
+    return ((state.get("work") or {}).get("mode") == "Intake" and state.get("hardware_online") and state.get("live_enabled") and not state.get("busy")
             and (state.get("inputs") or {}).get("door") == 1
             and not (state.get("physical_flow") or {}).get("session_no"))
 
@@ -60,7 +60,7 @@ def saved_result(state):
         return None
     result = state.get("last_result") or {}
     tag = (state.get("physical_flow") or {}).get("crab_tag")
-    if not result.get("complete") or not result.get("crab_tag") or tag and tag != result["crab_tag"]:
+    if not result.get("complete") or not result.get("crab_tag") or tag != result["crab_tag"]:
         return None
     run_id = progress.get("run_id")
     if run_id and result.get("run_id") and run_id != result["run_id"]:
@@ -101,9 +101,12 @@ def values(state):
     if not state.get("hardware_online"):
         return "Mất kết nối trạm", "#fca5a5", "—", None, "KHỐI LƯỢNG"
 
-    if open_door_weighing(state):
-        weight = (state.get("final_intake_weight") or {}).get("grams")
-        return "Cân khi mở cửa", COLOURS["cyan"], "—", weight, "KHỐI LƯỢNG"
+    work = state.get("work") or {}
+    if not work.get("id"):
+        return "Chờ chọn chế độ", COLOURS["cyan"], "—", None, "KHỐI LƯỢNG"
+    if work.get("mode") == "Intake":
+        weight = (state.get("final_intake_weight") or {}).get("grams") if open_door_weighing(state) else None
+        return "Cân nhập cua", COLOURS["cyan"], work["reference"], weight, "KHỐI LƯỢNG"
 
     flow = state.get("physical_flow") or {}
     progress = visible_cycle_progress(state)
@@ -125,12 +128,16 @@ def values(state):
         status = "Trạm cần kiểm tra"
     else:
         status = "Sẵn sàng" if tag else "Chờ mã cua"
-    show_reading = state.get("live_enabled") or (busy and phase not in ("queued", "preflight"))
-    weight = (state.get("reading") or {}).get("weight_g") if show_reading else None
+    weight = progress.get("final_grams") if busy else None
     return status, colour, tag or "—", weight, "KHỐI LƯỢNG"
 
 
 def progress_tile(state):
+    work = state.get("work") or {}
+    if not work.get("id"):
+        return "Trạm rảnh", "Chọn trên CrabShare", COLOURS["cyan"]
+    if work.get("mode") == "Intake" and not open_door_weighing(state):
+        return "Cân nhập cua", "Kiểm tra cân và cửa", COLOURS["cyan"]
     if open_door_weighing(state):
         confirmed = (state.get("final_intake_weight") or {}).get("grams") is not None
         return "Cân đầu vào", "Số cân cuối cùng" if confirmed else "Đang cân…", COLOURS["cyan"]
@@ -159,8 +166,18 @@ def render(state):
     draw = ImageDraw.Draw(frame)
     draw.rounded_rectangle((11, 11, 229, 42), radius=8, fill="#233344")
     draw.ellipse((20, 23, 26, 29), fill=colour)
-    draw.text((34, 16), status, font=font(16, True), fill=colour)
-    draw.text((13, 55), "MÃ CUA", font=font(12, True), fill="#b4c2d1")
+    work = state.get("work") or {}
+    mode = work.get("mode")
+    heading = {"Intake": "Cân nhập cua", "Grading": "Phân hạng cua"}.get(mode, "Chờ chọn chế độ")
+    draw.text((34, 16), heading, font=font(16, True), fill=colour)
+    if mode == "Grading":
+        tag_label = "Lô " + work.get("reference", "") + " · Mã cua"
+        footer_title = status
+    elif mode == "Intake":
+        tag_label = "PHIẾU NHẬP CUA"
+    else:
+        tag_label = "TRẠM"
+    draw.text((13, 55), tag_label, font=font(12, True), fill="#b4c2d1")
     for size in (21, 18, 15, 12):
         tag_font = font(size, True)
         if draw.textlength(tag, font=tag_font) <= 214:

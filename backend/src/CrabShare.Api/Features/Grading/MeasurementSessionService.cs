@@ -206,6 +206,8 @@ public sealed class MeasurementSessionService(AppDbContext db, ICurrentUser me, 
                     if (station.OperatorId != batch.OperatorId &&
                         !await db.PartySites.AnyAsync(s => s.PartyRecordId == station.ScopeSiteId && (s.PartyId == partyOfFarm || s.PartyId == batch.ExecutorPartyId), ct))
                         throw new ForbiddenException("grading.station_other_farm", "Trạm đo không thuộc đơn vị thực hiện của Lô.");
+                    if (station.Source == "Real" && (station.WorkMode != "Grading" || station.WorkReference != batch.BatchCode))
+                        throw new BusinessRuleException("grading.select_work", "Chọn Phân hạng cua và đúng lô trong mục Thiết bị trước khi mở lượt.");
                 }
                 if (await db.MeasurementSessions.AnyAsync(s => s.CrabUnitId == crab.CrabUnitId && s.Status == "Open", ct))
                     throw new ConflictException("grading.crab_session_open", "Con cua này đang có lượt đo mở.");
