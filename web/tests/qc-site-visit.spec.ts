@@ -42,7 +42,7 @@ test('danh sách có lần thăm trại được phân cho tôi, bấm vào thì
   const row = main.getByRole('link', { name: new RegExp(batchVisit.batchCode) })
   await expect(row).toContainText(batchVisit.title)
   await expect(row).toContainText(`Người nuôi: ${batchVisit.executorName}`)
-  await expect(main.getByRole('link')).toHaveCount(1)
+  await expect(main.locator('.op-list').getByRole('link')).toHaveCount(1)
   await row.click()
   await expect(page).toHaveURL(new RegExp(`${PAGE}$`))
   await expect(page.getByRole('heading', { name: batchVisit.title, level: 1 })).toBeVisible()

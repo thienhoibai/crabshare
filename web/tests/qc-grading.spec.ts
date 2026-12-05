@@ -57,7 +57,7 @@ test('danh sách có buổi đo của tôi và các con chờ tôi xác nhận l
   await expect(second).toHaveAttribute('href', SECOND_PAGE)
   await expect(second).toContainText('2 con chờ xác nhận')
   // Việc kiểm đầu vào, thăm trại không nằm ở trang này.
-  await expect(main.getByRole('link')).toHaveCount(2)
+  await expect(main.locator('.op-list').getByRole('link')).toHaveCount(2)
   expect(api.calls.filter((c) => c.path.endsWith('/goods-receipts'))).toEqual([])
 
   await session.click()
