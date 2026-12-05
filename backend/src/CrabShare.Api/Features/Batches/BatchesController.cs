@@ -24,6 +24,10 @@ public sealed class BatchesController(BatchService batches, BatchExploreService 
             ? Ok(await batches.GetAsync(code, ct))
             : Ok(await explore.GetAsync(code, ct));
 
+    [HttpGet("/api/public/farms"), AllowAnonymous]
+    public Task<IReadOnlyList<PublicFarmProfile>> Farms([FromServices] PublicFarmProfileService farms, CancellationToken ct)
+        => farms.ListAsync(ct);
+
     [HttpGet, AllowAnonymous]
     [EndpointSummary("WF-03/04 — Lô đang gọi vốn hoặc nhận đặt trước (BR-056, BR-084)")]
     public async Task<ActionResult<PagedResult<ExploreBatchResponse>>> List([FromQuery] ExploreBatchQuery query, [FromQuery] PageQuery paging, CancellationToken ct)
