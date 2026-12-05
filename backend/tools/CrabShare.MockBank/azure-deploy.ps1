@@ -33,8 +33,17 @@ $bankUrl = "https://$BankApp.azurewebsites.net"
 $apiUrl = "https://$ApiApp.azurewebsites.net"
 
 function Invoke-Az {
-    $output = & az @args
-    if ($LASTEXITCODE -ne 0) { throw "Lệnh az $($args[0]) $($args[1]) $($args[2]) lỗi (mã $LASTEXITCODE)." }
+    # az ghi cảnh báo ra stderr. Khi stderr bị chuyển hướng, Windows PowerShell 5.1 coi mỗi dòng là một lỗi và dừng script
+    # nếu đang ở chế độ Stop, dù lệnh thành công. Vì vậy tạm hạ chế độ lỗi, gom stderr vào file và chỉ xét mã thoát.
+    $stderr = Join-Path ([IO.Path]::GetTempPath()) "crabshare-mock-bank-az-$PID.err"
+    $previous = $ErrorActionPreference
+    $ErrorActionPreference = 'Continue'
+    try { $output = & az @args 2> $stderr }
+    finally { $ErrorActionPreference = $previous }
+    if ($LASTEXITCODE -ne 0) {
+        $detail = if (Test-Path $stderr) { (Get-Content $stderr -Raw) } else { '' }
+        throw "Lệnh az $($args[0]) $($args[1]) $($args[2]) lỗi (mã $LASTEXITCODE). $detail"
+    }
     return $output
 }
 
@@ -102,7 +111,22 @@ Invoke-Az webapp config appsettings set -g $ResourceGroup -n $BankApp --output n
     Bank__DataFile=/home/data/bank.json
 
 # ---------- 3. Deploy ----------
-Invoke-Az webapp deploy -g $ResourceGroup -n $BankApp --src-path $zip --type zip --async true --output none
+# --track-status false: mặc định az ngồi theo dõi "Starting the site..." và có lúc treo hơn 10 phút dù gói đã lên xong.
+# Script tự chờ lần deploy mới báo hoàn tất rồi mới kiểm tra /health.
+$before = @(Invoke-Az webapp log deployment list -g $ResourceGroup -n $BankApp --query '[].id' -o tsv)
+Invoke-Az webapp deploy -g $ResourceGroup -n $BankApp --src-path $zip --type zip --async true --track-status false --output none
+$deployed = $false
+for ($i = 0; $i -lt 60 -and -not $deployed; $i++) {
+    Start-Sleep -Seconds 5
+    foreach ($line in @(Invoke-Az webapp log deployment list -g $ResourceGroup -n $BankApp --query '[].[id,complete,status]' -o tsv)) {
+        $id, $complete, $status = "$line" -split "`t"
+        if ($id -and ($before -notcontains $id) -and $complete -eq 'True') {
+            if ($status -ne '4') { throw "Lần deploy $id kết thúc với trạng thái $status (4 là thành công)." }
+            $deployed = $true
+        }
+    }
+}
+if (-not $deployed) { throw 'Chưa thấy lần deploy mới hoàn tất sau 5 phút.' }
 Wait-Http "$bankUrl/health" @(200) 'Ngân hàng giả'
 Wait-Http "$bankUrl/api/bank/state" @(401) 'Trang ngân hàng đòi mã vận hành'
 Write-Host "Ngân hàng giả đã chạy: $bankUrl"
@@ -111,13 +135,19 @@ Write-Host "Ngân hàng giả đã chạy: $bankUrl"
 if ($ConnectApi) {
     Invoke-Az webapp config appsettings set -g $ResourceGroup -n $ApiApp --output none --settings `
         Payments__Provider=MockBank "Payments__MockBank__BaseUrl=$bankUrl" "Payments__WebhookSecret=$secret"
-    Wait-Http "$apiUrl/api/health/ready" @(200) 'API sau khi nối ngân hàng giả'
-    # Bản API có cổng ngân hàng giả thì endpoint kết quả lệnh chi đòi chữ ký (401). Bản cũ không có endpoint này (404).
+    # Đổi cấu hình xong App Service còn mất vài phút mới khởi động lại; trong lúc đó tiến trình cũ vẫn trả lời.
+    # Bản API có cổng ngân hàng giả và đã nhận cấu hình mới thì endpoint kết quả lệnh chi đòi chữ ký (401).
+    # Tiến trình cũ, hoặc bản API chưa có cổng này, trả 404. Chờ tối đa khoảng 6 phút cho tới khi thấy 401.
     $code = 0
-    try { $code = [int](Invoke-WebRequest -Uri "$apiUrl/api/webhooks/payout-result" -Method Post -Body '{}' -ContentType 'application/json' -UseBasicParsing -TimeoutSec 15).StatusCode }
-    catch { if ($_.Exception.Response) { $code = [int]$_.Exception.Response.StatusCode } }
+    for ($i = 0; $i -lt 45 -and $code -ne 401; $i++) {
+        if ($i -gt 0) { Start-Sleep -Seconds 8 }
+        $code = 0
+        try { $code = [int](Invoke-WebRequest -Uri "$apiUrl/api/webhooks/payout-result" -Method Post -Body '{}' -ContentType 'application/json' -UseBasicParsing -TimeoutSec 15).StatusCode }
+        catch { if ($_.Exception.Response) { $code = [int]$_.Exception.Response.StatusCode } }
+    }
+    if ($code -eq 401) { Wait-Http "$apiUrl/api/health/ready" @(200) 'API sau khi nối ngân hàng giả' }
     if ($code -ne 401) {
-        Write-Warning "API trả $code thay vì 401: bản API trên Azure chưa có cổng ngân hàng giả. Đang trả cấu hình về như cũ."
+        Write-Warning "API trả $code thay vì 401 sau khi chờ: bản API trên Azure chưa có cổng ngân hàng giả. Đang trả cấu hình về như cũ."
         Invoke-Az webapp config appsettings delete -g $ResourceGroup -n $ApiApp --setting-names Payments__Provider Payments__MockBank__BaseUrl --output none
         throw 'Chưa nối được API. Merge nhánh vào develop, chờ deploy xong rồi chạy lại với -ConnectApi.'
     }
