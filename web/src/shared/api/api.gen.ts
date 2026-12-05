@@ -2,6 +2,63 @@
    Tiền là số nguyên đồng; ngày giờ là chuỗi ISO 8601. */
 /* eslint-disable */
 
+export interface AccountProfileResponse {
+  userId: number
+  email: string
+  fullName: string
+  phone: string | null
+  status: string
+  hasPassword: boolean
+  googleLinked: boolean
+  createdAt: string
+  lastLoginAt: string | null
+  partyCode: string | null
+  roleGrants: RoleGrantResponse[]
+  qcSummary?: QcProfileSummary | null
+  reviewerSummary?: ReviewerProfileSummary | null
+  adminSummary?: AdminProfileSummary | null
+}
+
+export interface AdminProfileSummary {
+  grantedAt: string
+  auditActionsCount: number
+  verifiedPartiesCount: number
+  approvedOperatorsCount: number
+}
+
+export interface ChangePasswordRequest {
+  currentPassword?: string | null
+  newPassword: string
+}
+
+export interface QcProfileSummary {
+  grantedAt: string
+  pendingTasksCount: number
+  incomingInspectedCrabsCount: number
+  approvedCrabsCount: number
+  acceptedClaimsCount: number
+  completedSiteVisitsCount: number
+}
+
+export interface ReviewerProfileSummary {
+  grantedAt: string
+  pendingFlaggedCount: number
+  reviewedTotalCount: number
+  passCount: number
+  needMoreEvidenceCount: number
+  failCount: number
+}
+
+export interface RoleGrantResponse {
+  roleCode: string
+  grantedAt: string
+}
+
+export interface UpdateAccountProfileRequest {
+  fullName: string
+  phone?: string | null
+}
+
 export interface AcceptanceResponse {
   status: string
   acceptedCrabs: number

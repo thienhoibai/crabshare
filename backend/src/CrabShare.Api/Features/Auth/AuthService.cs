@@ -1,6 +1,8 @@
 using CrabShare.Api.Common;
+using CrabShare.Api.Common.Auditing;
 using CrabShare.Api.Common.Auth;
 using CrabShare.Api.Common.Errors;
+using CrabShare.Api.Features.Parties;
 using CrabShare.Api.Infrastructure.Email;
 using CrabShare.Api.Infrastructure.Persistence;
 using CrabShare.Api.Infrastructure.Persistence.Entities;
@@ -24,6 +26,7 @@ public sealed class AuthService(
     IEmailSender emailSender,
     IOptions<EmailOptions> emailOptions,
     IConfiguration config,
+    IAuditLog audit,
     ILogger<AuthService> log)
 {
     private const string GenericResetMessage =
@@ -152,6 +155,176 @@ public sealed class AuthService(
                    ?? throw new NotFoundException("auth.user_not_found", "Không tìm thấy tài khoản.");
         EnsureCanSignIn(user);
         return await IssueTokenAsync(user, ct);
+    }
+
+    public async Task<AccountProfileResponse> GetProfileAsync(long userId, CancellationToken ct)
+    {
+        var user = await db.AppUsers.AsNoTracking().Include(u => u.AppUserRoles)
+                       .FirstOrDefaultAsync(u => u.UserId == userId, ct)
+                   ?? throw new NotFoundException("auth.user_not_found", "Không tìm thấy tài khoản.");
+
+        string? partyCode = null;
+        if (user.PartyId is { } pid)
+        {
+            partyCode = await db.Parties.AsNoTracking()
+                .Where(p => p.PartyId == pid)
+                .Select(p => p.PartyCode)
+                .SingleOrDefaultAsync(ct);
+        }
+
+        var grants = user.AppUserRoles
+            .OrderBy(r => r.GrantedAt)
+            .ThenBy(r => r.RoleCode)
+            .Select(r => new RoleGrantResponse(r.RoleCode, r.GrantedAt))
+            .ToList();
+
+        QcProfileSummary? qcSummary = null;
+        var qcGrant = user.AppUserRoles.FirstOrDefault(r => r.RoleCode == Roles.QcInspector);
+        if (qcGrant is not null)
+        {
+            var stats = await QcStats.LoadAsync(db, [userId], ct);
+            var (approved, acceptedClaims) = stats.GetValueOrDefault(userId);
+            var pendingTasks = await db.QcAssignments.AsNoTracking()
+                .CountAsync(a => a.QcUserId == userId && a.Status == "Assigned", ct);
+            var incomingInspected = await db.QcInspections.AsNoTracking()
+                .CountAsync(i => i.InspectorId == userId && i.InspectionKind == "Incoming", ct);
+            var siteVisits = await db.SiteVisitReports.AsNoTracking()
+                .CountAsync(r => r.QcUserId == userId, ct);
+            qcSummary = new QcProfileSummary(qcGrant.GrantedAt, pendingTasks, incomingInspected, approved, acceptedClaims, siteVisits);
+        }
+
+        ReviewerProfileSummary? reviewerSummary = null;
+        var reviewerGrant = user.AppUserRoles.FirstOrDefault(r => r.RoleCode == Roles.EvidenceReviewer);
+        if (reviewerGrant is not null)
+        {
+            var verdictCounts = await db.EvidenceReviews.AsNoTracking()
+                .Where(r => r.ReviewerId == userId)
+                .GroupBy(r => r.Verdict)
+                .Select(g => new { Verdict = g.Key, Count = g.Count() })
+                .ToListAsync(ct);
+            var passCount = verdictCounts.FirstOrDefault(v => v.Verdict == "Pass")?.Count ?? 0;
+            var needMoreCount = verdictCounts.FirstOrDefault(v => v.Verdict == "NeedMoreEvidence")?.Count ?? 0;
+            var failCount = verdictCounts.FirstOrDefault(v => v.Verdict == "Fail")?.Count ?? 0;
+            var pendingFlagged = await db.Evidences.AsNoTracking()
+                .CountAsync(e => e.ReviewStatus == "Flagged"
+                    && !db.CapitalShares.Any(s => s.BatchId == e.BatchId && s.InvestorId == userId)
+                    && !db.Contributions.Any(c => c.BatchId == e.BatchId && c.InvestorId == userId && (c.Status == "Confirmed" || c.ConfirmedAt != null)), ct);
+            reviewerSummary = new ReviewerProfileSummary(
+                reviewerGrant.GrantedAt,
+                pendingFlagged,
+                passCount + needMoreCount + failCount,
+                passCount,
+                needMoreCount,
+                failCount);
+        }
+
+        AdminProfileSummary? adminSummary = null;
+        var adminGrant = user.AppUserRoles.FirstOrDefault(r => r.RoleCode == Roles.PlatformAdmin);
+        if (adminGrant is not null)
+        {
+            var auditActions = await db.AuditLogs.AsNoTracking().CountAsync(a => a.ActorUserId == userId, ct);
+            var verifiedParties = await db.Parties.AsNoTracking()
+                .CountAsync(p => p.VerifiedBy == userId && p.VerificationStatus == "Verified", ct);
+            var approvedOperators = await db.Operators.AsNoTracking()
+                .CountAsync(o => o.ApprovedBy == userId && (o.Status == "Approved" || o.Status == "Suspended"), ct);
+            adminSummary = new AdminProfileSummary(adminGrant.GrantedAt, auditActions, verifiedParties, approvedOperators);
+        }
+
+        return new AccountProfileResponse(
+            user.UserId,
+            user.Email,
+            user.FullName,
+            user.Phone,
+            user.Status,
+            !string.IsNullOrEmpty(user.PasswordHash),
+            user.GoogleSubject is not null,
+            user.CreatedAt,
+            user.LastLoginAt,
+            partyCode,
+            grants,
+            qcSummary,
+            reviewerSummary,
+            adminSummary);
+    }
+
+    public async Task<AuthResponse> UpdateProfileAsync(long userId, UpdateAccountProfileRequest req, CancellationToken ct)
+    {
+        var fullName = req.FullName.Trim();
+        if (string.IsNullOrWhiteSpace(fullName))
+            throw new BusinessRuleException("auth.full_name_required", "Vui lòng nhập họ và tên.");
+        var phone = string.IsNullOrWhiteSpace(req.Phone) ? null : req.Phone.Trim();
+
+        var updatedUser = await db.InTransactionAsync(async () =>
+        {
+            await audit.LockAsync(ct);
+            var user = await db.AppUsers.Include(u => u.AppUserRoles)
+                           .SingleOrDefaultAsync(u => u.UserId == userId, ct)
+                       ?? throw new NotFoundException("auth.user_not_found", "Không tìm thấy tài khoản.");
+            EnsureCanSignIn(user);
+            if (user.Phone is not null && phone is null)
+                throw new BusinessRuleException("auth.phone_required", "Không thể xoá trắng số điện thoại liên hệ.");
+            if (phone is not null)
+            {
+                var variants = PhoneNumbers.Variants(phone);
+                if (await db.AppUsers.AnyAsync(u => u.UserId != userId && u.Phone != null && variants.Contains(u.Phone), ct))
+                    throw new ConflictException("auth.phone_taken", "Số điện thoại này đã được dùng cho một tài khoản khác.");
+            }
+
+            var before = new { user.FullName, user.Phone };
+            var now = clock.GetUtcNow();
+            user.FullName = fullName;
+            user.Phone = phone;
+            user.UpdatedAt = now;
+
+            if (user.PartyId is { } pid && phone is not null)
+            {
+                var party = await db.Parties.SingleOrDefaultAsync(p => p.PartyId == pid, ct);
+                if (party is not null && string.IsNullOrWhiteSpace(party.Phone))
+                {
+                    party.Phone = phone;
+                    party.UpdatedAt = now;
+                }
+            }
+
+            await db.SaveChangesAsync(ct);
+            await audit.WriteAsync("app_user", user.UserId, "update_profile", before, new { user.FullName, user.Phone }, ct);
+            return user;
+        }, ct);
+
+        return await IssueTokenAsync(updatedUser, ct);
+    }
+
+    public async Task<AuthResponse> ChangePasswordAsync(long userId, ChangePasswordRequest req, CancellationToken ct)
+    {
+        var updatedUser = await db.InTransactionAsync(async () =>
+        {
+            await audit.LockAsync(ct);
+            var user = await db.AppUsers.Include(u => u.AppUserRoles)
+                           .SingleOrDefaultAsync(u => u.UserId == userId, ct)
+                       ?? throw new NotFoundException("auth.user_not_found", "Không tìm thấy tài khoản.");
+            EnsureCanSignIn(user);
+
+            var hasPassword = !string.IsNullOrEmpty(user.PasswordHash);
+            if (hasPassword)
+            {
+                if (string.IsNullOrEmpty(req.CurrentPassword))
+                    throw new BusinessRuleException("auth.current_password_required", "Vui lòng nhập mật khẩu hiện tại.");
+                var check = Hasher.VerifyHashedPassword(user, user.PasswordHash, req.CurrentPassword);
+                if (check == PasswordVerificationResult.Failed)
+                    throw new BusinessRuleException("auth.wrong_password", "Mật khẩu hiện tại không đúng.");
+                if (req.CurrentPassword == req.NewPassword)
+                    throw new BusinessRuleException("auth.same_password", "Mật khẩu mới phải khác mật khẩu hiện tại.");
+            }
+
+            user.PasswordHash = Hasher.HashPassword(user, req.NewPassword);
+            user.UpdatedAt = clock.GetUtcNow();
+            await db.SaveChangesAsync(ct);
+            await audit.WriteAsync("app_user", user.UserId, hasPassword ? "change_password" : "set_password", null, new { method = "self_service" }, ct);
+            return user;
+        }, ct);
+
+        log.LogInformation("Tài khoản #{UserId} đã cập nhật mật khẩu.", userId);
+        return await IssueTokenAsync(updatedUser, ct);
     }
 
     public async Task<ForgotPasswordResponse> ForgotPasswordAsync(ForgotPasswordRequest req, string? requestOrigin, CancellationToken ct)

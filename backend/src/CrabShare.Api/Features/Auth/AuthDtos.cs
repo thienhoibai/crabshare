@@ -75,6 +75,24 @@ public sealed class ResetPasswordRequest
     public string NewPassword { get; set; } = "";
 }
 
+public sealed class UpdateAccountProfileRequest
+{
+    [Required, MaxLength(150)]
+    public string FullName { get; set; } = "";
+
+    [Phone, MaxLength(15)]
+    public string? Phone { get; set; }
+}
+
+public sealed class ChangePasswordRequest
+{
+    [MaxLength(100)]
+    public string? CurrentPassword { get; set; }
+
+    [Required, MinLength(8), MaxLength(100)]
+    public string NewPassword { get; set; } = "";
+}
+
 public sealed record AuthResponse(string AccessToken, DateTimeOffset ExpiresAt, MeResponse User);
 
 public sealed record ForgotPasswordResponse(string Message);
@@ -82,3 +100,43 @@ public sealed record ForgotPasswordResponse(string Message);
 public sealed record VerifyResetTokenResponse(string MaskedEmail);
 
 public sealed record MeResponse(long UserId, string Email, string FullName, string? Phone, string Status, IReadOnlyList<string> Roles, long? OperatorId, bool CustomerProfileRequired = false);
+
+public sealed record RoleGrantResponse(string RoleCode, DateTimeOffset GrantedAt);
+
+public sealed record QcProfileSummary(
+    DateTimeOffset GrantedAt,
+    int PendingTasksCount,
+    int IncomingInspectedCrabsCount,
+    int ApprovedCrabsCount,
+    int AcceptedClaimsCount,
+    int CompletedSiteVisitsCount);
+
+public sealed record ReviewerProfileSummary(
+    DateTimeOffset GrantedAt,
+    int PendingFlaggedCount,
+    int ReviewedTotalCount,
+    int PassCount,
+    int NeedMoreEvidenceCount,
+    int FailCount);
+
+public sealed record AdminProfileSummary(
+    DateTimeOffset GrantedAt,
+    int AuditActionsCount,
+    int VerifiedPartiesCount,
+    int ApprovedOperatorsCount);
+
+public sealed record AccountProfileResponse(
+    long UserId,
+    string Email,
+    string FullName,
+    string? Phone,
+    string Status,
+    bool HasPassword,
+    bool GoogleLinked,
+    DateTimeOffset CreatedAt,
+    DateTimeOffset? LastLoginAt,
+    string? PartyCode,
+    IReadOnlyList<RoleGrantResponse> RoleGrants,
+    QcProfileSummary? QcSummary = null,
+    ReviewerProfileSummary? ReviewerSummary = null,
+    AdminProfileSummary? AdminSummary = null);

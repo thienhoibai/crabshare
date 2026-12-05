@@ -62,7 +62,7 @@ export const AREAS: Record<Area, AreaConfig> = {
         label: 'Cơ sở & Thiết lập',
         items: [
           { href: '/operator/boxes', icon: Boxes, label: 'Hộp nuôi' },
-          { href: '/operator/register', icon: Settings, label: 'Hồ sơ & cài đặt', matches: ['/operator/register', '/operator/payout-account', '/operator/partners'] },
+          { href: '/operator/register', icon: Settings, label: 'Hồ sơ & cài đặt', matches: ['/operator/register', '/operator/profile', '/operator/payout-account', '/operator/partners'] },
         ],
       },
     ],

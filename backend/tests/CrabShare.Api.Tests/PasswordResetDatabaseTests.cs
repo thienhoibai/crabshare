@@ -111,4 +111,58 @@ public sealed class PasswordResetDatabaseTests(KycDatabaseFixture fixture) : ICl
         Assert.Equal(HttpStatusCode.OK,
             (await client.PostAsJsonAsync("/api/auth/login", new { email, password = "new-password-456" })).StatusCode);
     }
+
+    [Fact]
+    public async Task Cap_nhat_ho_so_va_doi_mat_khau_cap_jwt_moi_va_thu_hoi_jwt_cu()
+    {
+        var sender = new CapturingEmailSender();
+        using var app = App(sender);
+        using var client = app.CreateClient();
+
+        var email = $"profile-{Guid.NewGuid():N}@gmail.com";
+        var phone = $"09{Random.Shared.NextInt64(10000000, 99999999)}";
+        var reg = await client.PostAsJsonAsync("/api/auth/register", new
+        {
+            email,
+            password = "old-password-123",
+            fullName = "Nguyễn Văn Bình",
+            phone,
+            role = "Customer",
+        });
+        reg.EnsureSuccessStatusCode();
+        var session = (await reg.Content.ReadFromJsonAsync<AuthResponse>())!;
+
+        client.DefaultRequestHeaders.Authorization = new AuthenticationHeaderValue("Bearer", session.AccessToken);
+
+        var profileRes = await client.GetAsync("/api/auth/profile");
+        profileRes.EnsureSuccessStatusCode();
+        var profile = (await profileRes.Content.ReadFromJsonAsync<AccountProfileResponse>())!;
+        Assert.Equal(email, profile.Email);
+        Assert.True(profile.HasPassword);
+        Assert.Contains(profile.RoleGrants, r => r.RoleCode == "Customer");
+
+        var updatedPhone = $"09{Random.Shared.NextInt64(10000000, 99999999)}";
+        var updateRes = await client.PutAsJsonAsync("/api/auth/profile", new { fullName = "Nguyễn Văn Bình (Mới)", phone = updatedPhone });
+        updateRes.EnsureSuccessStatusCode();
+        var updatedSession = (await updateRes.Content.ReadFromJsonAsync<AuthResponse>())!;
+        Assert.Equal("Nguyễn Văn Bình (Mới)", updatedSession.User.FullName);
+        Assert.Equal(updatedPhone, updatedSession.User.Phone);
+
+        client.DefaultRequestHeaders.Authorization = new AuthenticationHeaderValue("Bearer", updatedSession.AccessToken);
+
+        var wrongPwd = await client.PostAsJsonAsync("/api/auth/change-password", new { currentPassword = "sai-mat-khau", newPassword = "new-password-999" });
+        Assert.Equal(HttpStatusCode.UnprocessableEntity, wrongPwd.StatusCode);
+        Assert.Equal("auth.wrong_password", (await wrongPwd.Content.ReadFromJsonAsync<JsonElement>()).GetProperty("code").GetString());
+
+        var changeRes = await client.PostAsJsonAsync("/api/auth/change-password", new { currentPassword = "old-password-123", newPassword = "new-password-999" });
+        changeRes.EnsureSuccessStatusCode();
+        var rotatedSession = (await changeRes.Content.ReadFromJsonAsync<AuthResponse>())!;
+
+        // JWT cũ lập tức bị thu hồi (401), JWT mới hoạt động bình thường (200)
+        client.DefaultRequestHeaders.Authorization = new AuthenticationHeaderValue("Bearer", updatedSession.AccessToken);
+        Assert.Equal(HttpStatusCode.Unauthorized, (await client.GetAsync("/api/auth/me")).StatusCode);
+
+        client.DefaultRequestHeaders.Authorization = new AuthenticationHeaderValue("Bearer", rotatedSession.AccessToken);
+        Assert.Equal(HttpStatusCode.OK, (await client.GetAsync("/api/auth/me")).StatusCode);
+    }
 }

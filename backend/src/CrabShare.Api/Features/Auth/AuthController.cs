@@ -64,4 +64,23 @@ public sealed class AuthController(AuthService auth, ICurrentUser me) : Controll
     [EndpointSummary("Thông tin người đang đăng nhập")]
     public async Task<ActionResult<MeResponse>> Me(CancellationToken ct)
         => Ok(await auth.GetMeAsync(me.UserId, ct));
+
+    [Authorize]
+    [HttpGet("profile")]
+    [EndpointSummary("Hồ sơ tài khoản, quyền hạn và thống kê nghiệp vụ của người đang đăng nhập")]
+    public async Task<ActionResult<AccountProfileResponse>> GetProfile(CancellationToken ct)
+        => Ok(await auth.GetProfileAsync(me.UserId, ct));
+
+    [Authorize]
+    [HttpPut("profile")]
+    [EndpointSummary("Cập nhật họ tên và số điện thoại tài khoản, cấp lại JWT mới")]
+    public async Task<ActionResult<AuthResponse>> UpdateProfile(UpdateAccountProfileRequest req, CancellationToken ct)
+        => Ok(await auth.UpdateProfileAsync(me.UserId, req, ct));
+
+    [Authorize]
+    [HttpPost("change-password")]
+    [EnableRateLimiting("auth-attempts")]
+    [EndpointSummary("Đổi hoặc thiết lập mật khẩu đăng nhập, thu hồi các phiên cũ và cấp JWT mới")]
+    public async Task<ActionResult<AuthResponse>> ChangePassword(ChangePasswordRequest req, CancellationToken ct)
+        => Ok(await auth.ChangePasswordAsync(me.UserId, req, ct));
 }
