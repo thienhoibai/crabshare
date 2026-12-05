@@ -9,7 +9,7 @@ public sealed record TrancheLineStatus(long LineId, string SpecCode, int Ordered
 public sealed record TrancheStatusResponse(long TrancheId, string OrderNo, string OrderStatus, int Seq, DateOnly DueDate, string Status,
     string RecipientName, string RecipientPhone, string DeliveryAddress, IReadOnlyList<TrancheLineStatus> Lines, string? ShipmentNo, string? ShipmentStatus,
     DateTimeOffset PlacedAt, decimal? DeliveryDistanceKm, decimal? CurrentDeliveryRadiusKm, bool OutsideRadius, string? DeliveryTerms,
-    long? DeliveryFee, long? OrderDeliveryFeeTotal, long OrderEstimatedValue, long? OrderDepositAmount);
+    long? DeliveryFee, long? OrderDeliveryFeeTotal, long OrderEstimatedValue, long? OrderDepositAmount, DateTimeOffset? PromisedAt = null, DateTimeOffset? ProposedAt = null, string? ScheduleReason = null, Guid? ScheduleVersion = null, string? BackupRecipientPhone = null, CrabShare.Api.Features.Sales.DeliveryBasis? DeliveryBasis = null);
 
 public sealed class CreateShipmentRequest
 {
@@ -34,6 +34,8 @@ public sealed class DispatchRequest
 
 public sealed class ReceiptLineRequest
 {
+    [Range(typeof(decimal), "0", "100000")] public decimal? GrossKg { get; set; }
+    [Range(typeof(decimal), "0", "100000")] public decimal? TareKg { get; set; }
     [Range(1, long.MaxValue)] public long LineId { get; set; }
     [Range(0, 100000)] public int ReceivedCrabs { get; set; }
     [Range(typeof(decimal), "0", "100000")] public decimal ReceivedKg { get; set; }
@@ -46,6 +48,7 @@ public sealed class ReceiptRequest
 {
     [Required, MinLength(1)] public List<ReceiptLineRequest> Lines { get; set; } = [];
     public List<string>? RejectedCrabCodes { get; set; }
+    public List<string>? MissingCrabCodes { get; set; }
     [StringLength(300)] public string? DiscrepancyReason { get; set; }
 }
 
@@ -60,7 +63,7 @@ public sealed class CancelTrancheRequest
 }
 
 public sealed record ShipmentLineResponse(long LineId, string SpecCode, decimal PricePerKg, int? DispatchedCrabs, decimal? DispatchedKg, int? ReceivedCrabs,
-    decimal? ReceivedKg, int? AcceptedCrabs, decimal? AcceptedKg, int? RejectedCrabs, decimal? TransportLossKg, long? GoodsValue);
+    decimal? ReceivedKg, int? AcceptedCrabs, decimal? AcceptedKg, int? RejectedCrabs, decimal? TransportLossKg, long? GoodsValue, decimal? CommittedKg = null, int? CommittedCrabs = null);
 
 public sealed record AcceptanceResponse(string Status, int AcceptedCrabs, decimal AcceptedKg, int RejectedCrabs, string? DiscrepancyReason,
     DateTimeOffset OperatorRecordedAt, DateTimeOffset? CustomerConfirmedAt, long? GoodsValue, long? DepositApplied, long? BalanceDue,
@@ -74,7 +77,7 @@ public sealed record InvoiceResponse(string InvoiceNo, int? TrancheSeq, long Amo
 
 public sealed record ShipmentResponse(string ShipmentNo, string OrderNo, int TrancheSeq, string Status, DateTimeOffset ScheduledAt, DateTimeOffset? DispatchedAt,
     DateTimeOffset? DeliveredAt, DateTimeOffset? ReturnWindowEndsAt, string? TransportCondition, IReadOnlyList<ShipmentLineResponse> Lines,
-    AcceptanceResponse? Acceptance, BalancePaymentResponse? Balance, string? TraceCode);
+    AcceptanceResponse? Acceptance, BalancePaymentResponse? Balance, string? TraceCode, IReadOnlyList<ShipmentReviewDto>? Reviews = null);
 
 public sealed record OrderDeliveriesResponse(string OrderNo, string Status, long DepositAmount, long DepositApplied, string? TraceCode,
     IReadOnlyList<ShipmentResponse> Shipments, IReadOnlyList<InvoiceResponse> Invoices, DateTimeOffset? ReturnWindowEndsAt,

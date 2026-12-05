@@ -49,7 +49,7 @@ test('trên điện thoại nhìn thấy nút đặt trước và nhập số l�
   const spec = page.getByRole('heading', { name: 'Cua gạch L hạng A', exact: true })
   const quantity = page.getByLabel('Số con Cua gạch L hạng A', { exact: true })
   await expect(spec).toBeVisible()
-  const dispatch = aside(page).locator('details')
+  const dispatch = aside(page).locator('details').filter({ has: page.locator('summary', { hasText: 'Giao từ' }) })
   await expect(dispatch).toHaveJSProperty('open', false)
   await dispatch.locator('summary').focus()
   await page.keyboard.press('Enter')
@@ -127,6 +127,7 @@ test('đặt theo số con và theo kg, chọn nơi nhận, gửi đơn, quét Q
   await submit(page).click()
   const body: PreorderRequest = {
     batchCode: batchP.batchCode,
+    recipientName: sites[1].name, recipientPhone: sites[1].contactPhone!,
     deliverySiteId: 12,
     lines: [{ specCode: 'RC-L-A', mode: 'ByCount', qtyCrabs: 30 }, { specCode: 'RC-M-A', mode: 'ByKg', qtyKg: 5 }],
     tranches: null,
@@ -279,6 +280,7 @@ test('chia hai đợt giao thì gửi kèm ngày và số lượng từng đợt
 
   const body: PreorderRequest = {
     batchCode: batchP.batchCode,
+    recipientName: sites[0].name, recipientPhone: sites[0].contactPhone!,
     deliverySiteId: 11,
     lines: [{ specCode: 'RC-L-A', mode: 'ByCount', qtyCrabs: 30 }],
     tranches: [
@@ -342,13 +344,14 @@ test('Lô không còn nhận đặt trước thì không có form, chỉ dẫn v
   await expect(page.getByRole('button', { name: 'Đặt trước' })).toHaveCount(0)
 })
 
-test('giới hạn 200 km chặn cả đặt trước và xin báo phí trước và sau khi đổi địa chỉ', async ({ page, api }) => {
+test('bán kính giao của Lô chặn đặt trước ngoài phạm vi trước và sau khi đổi địa chỉ', async ({ page, api }) => {
   mockCustomer(api)
   api.get(`/api/batches/${batchP.batchCode}/delivery-area`, ({ query }) => ({
     dispatchSiteName: 'Kho xuất của lô', dispatchAddress: 'Ấp Hàng Vịnh, Cà Mau',
     dispatchLatitude: 8.7601, dispatchLongitude: 105.0503,
-    distanceKm: query.siteId === '11' ? 200 : 50, deliveryRadiusKm: 200, hasCoordinates: true, requiresDeliveryQuote: false,
-    outsideRadius: query.siteId === '11', exceedsDeliveryLimit: query.siteId === '11',
+    distanceKm: query.siteId === '11' ? 180 : 35, deliveryRadiusKm: 150, hasCoordinates: true,
+    longDistance: false, exceedsDeliveryLimit: query.siteId === '11',
+    commitment: 'Cam kết giao xa v1: Tôi hiểu cua giao xa sẽ không còn chất lượng như lúc thu hoạch và có thể yếu đi khi vận chuyển.',
   }))
   await signIn(page, 'Customer')
   await page.goto(URL)
@@ -362,15 +365,15 @@ test('giới hạn 200 km chặn cả đặt trước và xin báo phí trước
   await expect(address).toBeVisible()
   await expect(summary.getByRole('link', { name: 'Xem điểm xuất hàng trên bản đồ' })).toHaveAttribute('href', /8\.7601%2C105\.0503$/)
   await origin.click()
-  const warning = summary.getByText('Vượt giới hạn giao 200 km', { exact: true })
+  const warning = summary.getByText('Ngoài bán kính giao 150 km của Lô', { exact: true })
   await expect(warning).toBeVisible()
-  await expect(summary.getByText('Cách trại hơn 200 km')).toBeVisible()
+  await expect(summary.getByText('Cách trại 180 km')).toBeVisible()
   await page.getByLabel('Số con Cua gạch L hạng A', { exact: true }).fill('30')
   await expect(submit(page)).toBeDisabled()
-  await expect(page.getByRole('button', { name: 'Yêu cầu báo phí' })).toHaveCount(0)
   await receiver.selectOption('12')
   await expect(warning).toHaveCount(0)
-  await expect(summary.getByText('Cách trại dưới 50 km')).toBeVisible()
+  await expect(summary.getByText('Cách trại 35 km')).toBeVisible()
+  await expect(summary.getByText('Giao tiêu chuẩn', { exact: true })).toBeVisible()
   await expect(submit(page)).toBeEnabled()
   await receiver.selectOption('11')
   await expect(submit(page)).toBeDisabled()
@@ -378,135 +381,64 @@ test('giới hạn 200 km chặn cả đặt trước và xin báo phí trước
   expect(api.writes()).toEqual([])
 })
 
-test('địa chỉ ngoài bán kính phải xin báo phí và đồng ý điều kiện mới đặt được', async ({ page, api }) => {
+test('địa chỉ xa hơn 50 km trong bán kính hiện hộp thoại cam kết giao xa trước khi đặt trước', async ({ page, api }) => {
   mockCustomer(api)
-  let quotes: { status: string }[] = []
-  let farmerOffered = false
-  api.get(`/api/batches/${batchP.batchCode}/delivery-area`, ({ query }) => ({
-    distanceKm: query.siteId === String(sites[0].siteId) ? 85.2 : 30,
-    deliveryRadiusKm: 200,
-    requiresDeliveryQuote: query.siteId === String(sites[0].siteId),
-    hasCoordinates: true,
-    outsideRadius: query.siteId === String(sites[0].siteId),
-  }))
-  api.get('/api/preorders/delivery-quotes', () => quotes.map(q => ({ ...q, status: farmerOffered ? 'Offered' : 'Requested' })))
-  api.post('/api/preorders/delivery-quotes', () => {
-    const offered = {
-      quoteId: 501,
-      batchCode: batchP.batchCode,
-      deliveryAddress: sites[0].fullAddress,
-      deliverySiteId: sites[0].siteId,
-      latitude: sites[0].latitude,
-      longitude: sites[0].longitude,
-      distanceKm: 85.2,
-      status: 'Offered',
-      expiresAt: dateFromNow(2),
-      terms: 'Giao xe lạnh đóng thùng xốp giữ ẩm trong ngày',
-      fees: [{ seq: 1, deliveryFee: 250_000 }],
-      totalDeliveryFee: 250_000,
-      orderId: null,
-      lines: [{ specCode: 'RC-L-A', mode: 'ByCount', qtyCrabs: 30 }],
-      tranches: [{ seq: 1, dueDate: batchP.expectedReceiptDate!, lines: [{ specCode: 'RC-L-A', qtyCrabs: 30 }] }],
+  const commitment = 'Cam kết giao xa v1: Tôi hiểu cua giao xa sẽ không còn chất lượng như lúc thu hoạch và có thể yếu đi khi vận chuyển. Tôi không khiếu nại lý do cua yếu cho đơn này; cua chết, yếu nặng hoặc không an toàn vẫn được từ chối khi nhận.'
+  api.get(`/api/batches/${batchP.batchCode}/delivery-area`, ({ query }) => {
+    const far = query.siteId === String(sites[0].siteId)
+    return {
+      distanceKm: far ? 85.2 : 30,
+      deliveryRadiusKm: 200,
+      hasCoordinates: true,
+      longDistance: far,
+      exceedsDeliveryLimit: false,
+      commitment,
     }
-    quotes = [offered]
-    return reply(201, { ...offered, status: 'Requested' })
   })
-  api.post('/api/preorders', () => reply(201, { ...orderPending, outsideRadius: true, deliveryFeeTotal: 250_000 }))
+  api.post('/api/preorders', () => reply(201, { ...orderPending, outsideRadius: true, deliveryTerms: commitment }))
 
   await signIn(page, 'Customer')
   await page.goto(URL)
   await expect(page.getByRole('heading', { name: 'Đặt trước', level: 1 })).toBeVisible()
   const summary = aside(page)
   const receiver = summary.getByRole('combobox', { name: 'Địa chỉ nhận hàng' })
-  const warning = summary.getByText('Giao xa có phụ phí', { exact: true })
-  await expect(summary.locator('summary')).toHaveText(`Giao từ ${batchP.executorName}`)
+  const warning = summary.getByText('Giao xa hơn 50 km', { exact: true })
   await expect(summary.getByText('Cách trại 85,2 km')).toBeVisible()
   await expect(warning).toBeVisible()
   await expect(summary.getByText(/Cua có thể yếu đi khi vận chuyển xa/)).toBeVisible()
-  const riskSwitch = summary.getByRole('switch', { name: 'Tôi hiểu rủi ro khi giao xa' })
-  const track = riskSwitch.locator('.customer-risk-switch__track')
-  await expect(riskSwitch).not.toBeChecked()
-  const offColor = await track.evaluate(el => getComputedStyle(el).backgroundColor)
-  await riskSwitch.focus()
-  await riskSwitch.press('Space')
-  await expect(riskSwitch).toBeChecked()
-  await expect(track).not.toHaveCSS('background-color', offColor)
+
   await receiver.selectOption(String(sites[1].siteId))
-  await expect(riskSwitch).toHaveCount(0)
   await expect(summary.getByText('Cách trại 30 km')).toBeVisible()
   await expect(summary.getByText('Giao tiêu chuẩn', { exact: true })).toBeVisible()
   await expect(warning).toHaveCount(0)
-  await receiver.selectOption(String(sites[2].siteId))
-  await expect(summary).toContainText('Cần ghim địa chỉ nhận')
-  await expect(summary.getByText(/Cách trại/)).toHaveCount(0)
+
   await receiver.selectOption(String(sites[0].siteId))
   await expect(warning).toBeVisible()
-  await expect(riskSwitch).not.toBeChecked()
-  const schedule = summary.getByRole('region', { name: 'Lịch và điều kiện giao' })
-  await expect(schedule).toBeVisible()
   await page.getByLabel('Số con Cua gạch L hạng A', { exact: true }).fill('30')
+  await expect(submit(page)).toBeEnabled()
 
-  await expect(warning).toBeVisible()
-  await expect(submit(page)).toBeDisabled()
+  // Bấm Đặt trước sẽ mở hộp thoại cam kết trước khi gửi đơn.
+  await submit(page).click()
+  const modal = page.getByRole('dialog', { name: 'Cam kết khi giao xa' })
+  await expect(modal).toBeVisible()
+  await expect(modal).toContainText('85,2 km')
+  await expect(modal).toContainText(commitment)
+  await expect(modal).toContainText('không có phụ phí giao')
+  await modal.getByRole('button', { name: 'Quay lại' }).click()
+  await expect(modal).toHaveCount(0)
+  expect(api.sent('POST', '/api/preorders')).toHaveLength(0)
 
-  await riskSwitch.click()
-  await expect(submit(page)).toBeDisabled()
-  await schedule.getByRole('button', { name: 'Yêu cầu báo phí' }).click()
-  await riskSwitch.click()
-  await expect(page.getByText(/Đang chờ người nuôi phản hồi/)).toBeVisible()
-  farmerOffered = true
-  await expect(page.getByText('Giao xe lạnh đóng thùng xốp giữ ẩm trong ngày')).toBeVisible({ timeout: 20_000 })
-  await expect(aside(page)).toContainText('Phụ phí giao xa (trả khi nhận)250.000')
-  const acceptOffer = summary.getByRole('button', { name: 'Đồng ý điều kiện, phụ phí và đặt trước' })
-  await expect(acceptOffer).toBeDisabled()
-  await riskSwitch.click()
-  await expect(acceptOffer).toBeEnabled()
-  await acceptOffer.click()
+  // Xác nhận cam kết trong hộp thoại thì gửi đơn kèm acceptFreshnessRisk: true, không có phụ phí giao.
+  await submit(page).click()
+  await modal.getByRole('button', { name: 'Tôi đồng ý và đặt trước' }).click()
   await expect(page.getByRole('heading', { name: 'Chuyển cọc để giữ đơn' })).toBeVisible()
-  expect(api.sent('POST', '/api/preorders')[0].body).toMatchObject({
-    deliveryQuoteId: 501,
-    acceptDeliveryTerms: true,
+  const sent = api.sent('POST', '/api/preorders')
+  expect(sent).toHaveLength(1)
+  expect(sent[0].body).toMatchObject({
+    batchCode: batchP.batchCode,
+    deliverySiteId: sites[0].siteId,
     acceptFreshnessRisk: true,
   })
-})
-
-test('85,2 km hiện bảng giá, cập nhật tổng theo đợt và đặt trực tiếp sau khi xác nhận', async ({ page, api }) => {
-  mockCustomer(api)
-  api.get(`/api/batches/${batchP.batchCode}/delivery-area`, ({ query }) => {
-    const far = query.siteId === String(sites[0].siteId)
-    return { distanceKm: far ? 85.2 : 12, deliveryRadiusKm: 200, hasCoordinates: true, requiresDeliveryQuote: false,
-      outsideRadius: far, exceedsDeliveryLimit: false, feePerTranche: far ? 100_000 : 0,
-      feeBands: [{ fromKm: 0, toKm: 50, feePerTranche: 0 }, { fromKm: 50, toKm: 100, feePerTranche: 100_000 },
-        { fromKm: 100, toKm: 150, feePerTranche: 150_000 }, { fromKm: 150, toKm: 200, feePerTranche: 200_000 }] }
-  })
-  api.post('/api/preorders', () => reply(201, orderPending))
-  await signIn(page, 'Customer')
-  await page.goto(URL)
-  const card = aside(page)
-  await card.getByText('Bảng phụ phí giao hàng').click()
-  await expect(card.getByRole('row', { name: /50 đến dưới 100 km/ })).toContainText('100.000')
-  await expect(card.getByRole('button', { name: 'Yêu cầu báo phí' })).toHaveCount(0)
-  await page.getByLabel('Số con Cua gạch L hạng A', { exact: true }).fill('30')
-  const confirm = card.getByRole('button', { name: 'Đồng ý điều kiện, phụ phí và đặt trước' })
-  await expect(confirm).toBeDisabled()
-  await card.getByRole('switch').click()
-  await expect(confirm).toBeEnabled()
-  const site = card.getByRole('combobox', { name: 'Địa chỉ nhận hàng' })
-  await site.selectOption(String(sites[1].siteId))
-  await expect(card.getByText('Giao tiêu chuẩn', { exact: true })).toBeVisible()
-  await expect(card.getByRole('switch')).toHaveCount(0)
-  await site.selectOption(String(sites[0].siteId))
-  await expect(confirm).toBeDisabled()
-  await card.getByRole('switch').click()
-  await card.getByRole('button', { name: 'Chia nhiều đợt giao' }).click()
-  const dialog = page.getByRole('dialog', { name: 'Chia đợt giao' })
-  await dialog.getByLabel('Ngày đến hạn giao').nth(1).fill(dateFromNow(27))
-  await dialog.getByRole('button', { name: 'Lưu lịch giao' }).click()
-  await expect(card).toContainText(/2 đợt × 100.000.*200.000/)
-  await confirm.click()
-  await expect(page.getByRole('heading', { name: 'Chuyển cọc để giữ đơn' })).toBeVisible()
-  expect(api.sent('POST', '/api/preorders/delivery-quotes')).toHaveLength(0)
-  const body = api.sent('POST', '/api/preorders')[0].body
-  expect(body).toMatchObject({ expectedDeliveryFeeTotal: 200_000, acceptDeliveryTerms: true, acceptFreshnessRisk: true })
-  expect(body).not.toHaveProperty('deliveryQuoteId')
+  expect(sent[0].body).not.toHaveProperty('expectedDeliveryFeeTotal')
+  expect(sent[0].body).not.toHaveProperty('deliveryQuoteId')
 })

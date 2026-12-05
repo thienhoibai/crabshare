@@ -28,10 +28,12 @@ interface ClaimBody {
   Photo: File
 }
 
-function ClaimForm({ orderNo, shipments, specName, onDone, onClose }: {
+function ClaimForm({ orderNo, shipments, specName, weakWaived, onDone, onClose }: {
   orderNo: string
   shipments: ShipmentResponse[]
   specName: (code: string) => string
+  /** Đơn giao xa đã xác nhận cam kết: không khiếu nại lý do cua yếu (quyết định 05/12/2026). */
+  weakWaived: boolean
   onDone: (claim: ClaimResponse) => void
   onClose: () => void
 }) {
@@ -93,9 +95,9 @@ function ClaimForm({ orderNo, shipments, specName, onDone, onClose }: {
           options={[{ value: 'Complaint', label: 'Khiếu nại', hint: 'Giữ hàng, xin hoàn tiền' }, { value: 'Return', label: 'Trả hàng' }]}
         />
         <div className="op-form__row">
-          <Field label="Vấn đề">
+          <Field label="Vấn đề" hint={weakWaived ? 'Bạn đã xác nhận cam kết giao xa nên không chọn được lý do cua yếu.' : undefined}>
             <Select value={issueType} onChange={(e) => setIssueType(e.target.value)}>
-              {options('issueType').map((o) => <option key={o.value} value={o.value}>{o.label}</option>)}
+              {options('issueType').filter((o) => !(weakWaived && o.value === 'Weak')).map((o) => <option key={o.value} value={o.value}>{o.label}</option>)}
             </Select>
           </Field>
           <Field label="Số con bị ảnh hưởng" hint={line ? `Đã nghiệm thu ${line.acceptedCrabs} con` : undefined}>
@@ -270,7 +272,8 @@ export function OrderClaims({ order, deliveries }: { order: PreorderResponse; de
       </div>
       {(order.status === 'Delivered' || order.status === 'Completed') && <OrderRating order={order} />}
       {creating && (
-        <ClaimForm orderNo={order.orderNo} shipments={eligible} specName={specName} onClose={() => setCreating(false)}
+        <ClaimForm orderNo={order.orderNo} shipments={eligible} specName={specName}
+          weakWaived={!!order.outsideRadius && (order.deliveryTerms ?? '').startsWith('Cam kết giao xa')} onClose={() => setCreating(false)}
           onDone={(claim) => { remember(claim.claimNo); setCreating(false) }} />
       )}
     </>

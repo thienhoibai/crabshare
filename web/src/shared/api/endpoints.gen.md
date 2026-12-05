@@ -49,6 +49,8 @@ Kiểu dữ liệu ở `api.gen.ts`. `[form]` là multipart/form-data.
 
 | Method | Path | Query | Body | Trả về | Ghi chú |
 |---|---|---|---|---|---|
+| GET | `/api/admin/operators/{id}/farm-photo` |  |  |  |  |
+| GET | `/api/admin/operators/{id}/farm-photos/{photoId}` |  |  |  |  |
 | GET | `/api/admin/operators` | Status, Page, PageSize |  | PagedResultOfAdminOperatorResponse | Liệt kê hồ sơ hộ nuôi |
 | POST | `/api/admin/operators/{id}/approve` |  | ApproveOperatorRequest | AdminOperatorResponse | Phê duyệt hồ sơ hộ nuôi |
 | POST | `/api/admin/operators/{id}/reinstate` |  | OperatorDecisionRequest | AdminOperatorResponse | Khôi phục hộ nuôi đang tạm dừng |
@@ -145,9 +147,16 @@ Kiểu dữ liệu ở `api.gen.ts`. `[form]` là multipart/form-data.
 
 | Method | Path | Query | Body | Trả về | Ghi chú |
 |---|---|---|---|---|---|
+| GET | `/api/boxes/layout` | batchCode |  | BoxLayoutResponse | Lấy toàn bộ sơ đồ kệ và trạng thái hộp của hộ nuôi |
 | GET | `/api/boxes` | Status, Search, BatchCode, Page, PageSize |  |  | Liệt kê hộp nuôi |
+| PATCH | `/api/boxes/bulk` |  | BulkUpdateBoxesRequest | BulkUpdateBoxesResponse | Đánh số và đổi trạng thái hàng loạt trong một transaction |
+| PATCH | `/api/boxes/racks/rename` |  | RenameRackRequest | BulkUpdateBoxesResponse | Đổi tên hiển thị của một kệ |
 | PATCH | `/api/boxes/{slotCode}` |  | UpdateBoxRequest |  | Cập nhật hộp nuôi theo mã |
+| PATCH | `/api/boxes/{slotId}/position` |  | AssignBoxPositionRequest | BulkUpdateBoxesResponse | Gán vị trí kệ (dãy/kệ/tầng/cột) cho một hộp nuôi |
+| POST | `/api/boxes/racks/resize` |  | ResizeRackRequest | WizardBoxesResponse | Sửa kích thước một kệ trống chưa có cua |
 | POST | `/api/boxes/range` |  | BoxRangeRequest |  | Đăng ký một dãy hộp nuôi |
+| POST | `/api/boxes/remove` |  | RemoveBoxesRequest | RemoveBoxesResponse | Xoá các ô kệ trống chưa có lịch sử |
+| POST | `/api/boxes/wizard` |  | WizardBoxesRequest | WizardBoxesResponse | Dựng sơ đồ kệ hàng loạt bằng wizard |
 | POST | `/api/boxes` |  | CreateBoxRequest |  | Đăng ký một hộp nuôi |
 
 ## CaptureRequests
@@ -200,13 +209,21 @@ Kiểu dữ liệu ở `api.gen.ts`. `[form]` là multipart/form-data.
 | GET | `/api/batches/{code}/allocations` |  |  | AllocationResponse[] | Phân bổ hàng của Lô (BR-160) |
 | GET | `/api/batches/{code}/delivery-tranches` |  |  | TrancheStatusResponse[] | Các đợt giao của Lô kèm số con đã phân bổ theo từng dòng |
 | GET | `/api/preorders/{orderNo}/deliveries` |  |  | OrderDeliveriesResponse | Chuyến giao, nghiệm thu, hoá đơn và phần còn lại của một đơn |
+| GET | `/api/shipments/{shipmentNo}/weight-report/excel` |  |  |  | Tải phiếu đối chiếu cân của chuyến dưới dạng Excel |
+| GET | `/api/shipments/{shipmentNo}/weight-report` |  |  | ShipmentWeightReport | Phiếu đối chiếu cân của từng cá thể và từng quy cách trong chuyến |
 | GET | `/api/shipments/{shipmentNo}` |  |  | ShipmentResponse | Xem chuyến giao hàng theo mã |
 | POST | `/api/delivery-tranches/{id}/cancel` |  | CancelTrancheRequest | OrderDeliveriesResponse | Huỷ đợt chưa xuất vì thiếu cua; đợt cuối thì hoàn phần cọc chưa dùng (BR-160) |
+| POST | `/api/delivery-tranches/{id}/schedule/reply` |  | ScheduleReplyRequest |  |  |
+| POST | `/api/delivery-tranches/{id}/schedule` |  | ScheduleChangeRequest |  |  |
 | POST | `/api/delivery-tranches/{id}/shipments` |  | CreateShipmentRequest | ShipmentResponse | Lập chuyến giao cho đợt; bù cua còn thiếu, cho phép thay cua cùng size hạng cao hơn; phát QR đơn |
 | POST | `/api/shipments/{shipmentNo}/acceptance/confirm` |  |  | ShipmentResponse | Khách xác nhận nghiệm thu: tiền hàng, trừ cọc, phần còn lại qua VietQR, hoá đơn đợt (BR-166 – BR-171) |
 | POST | `/api/shipments/{shipmentNo}/acceptance/refuse` |  | RefuseDeliveryRequest | ShipmentResponse | Khách từ chối nhận: mất cọc, cua quay về để bán lại (BR-169) |
+| POST | `/api/shipments/{shipmentNo}/buyer-receipt/reply` |  | ShipmentReplyRequest | ShipmentResponse |  |
+| POST | `/api/shipments/{shipmentNo}/buyer-receipt` |  | BuyerReceiptRequest | ShipmentResponse |  |
 | POST | `/api/shipments/{shipmentNo}/dispatch` |  | DispatchRequest | ShipmentResponse | Xuất hàng, cân lần một theo từng dòng (BR-164) |
 | POST | `/api/shipments/{shipmentNo}/receipt` |  | ReceiptRequest | ShipmentResponse | Ghi cân lần hai khi nhận và lập biên bản nghiệm thu chờ khách xác nhận (BR-165) |
+| POST | `/api/shipments/{shipmentNo}/reweigh` |  | ReweighRequest |  |  |
+| POST | `/api/shipments/{shipmentNo}/shortage/reply` |  | ShipmentReplyRequest | ShipmentResponse |  |
 
 ## DevPayments
 
@@ -225,6 +242,7 @@ Kiểu dữ liệu ở `api.gen.ts`. `[form]` là multipart/form-data.
 | Method | Path | Query | Body | Trả về | Ghi chú |
 |---|---|---|---|---|---|
 | GET | `/api/admin/devices` | operatorId |  | DeviceResponse[] | Liệt kê thiết bị đã đăng ký |
+| GET | `/api/batches/{code}/device-images/paged` | slotCode, Page, PageSize |  | PagedResultOfDeviceImageResponse | Phân trang ảnh thiết bị theo lô |
 | GET | `/api/batches/{code}/device-images` | slotCode |  | DeviceImageResponse[] | Liệt kê ảnh thiết bị theo lô |
 | GET | `/api/batches/{code}/water-readings` | from, to |  | WaterReadingResponse[] | Chỉ số nước của đợt lưu nuôi, chỉ để vẽ biểu đồ (BR-115) |
 | GET | `/api/device-images/{id}/file` |  |  |  | Tải tệp ảnh do thiết bị gửi |
@@ -234,6 +252,7 @@ Kiểu dữ liệu ở `api.gen.ts`. `[form]` là multipart/form-data.
 | POST | `/api/admin/devices` |  | RegisterDeviceRequest | DeviceRegisteredResponse | Admin đăng ký thiết bị với mã, loại, phạm vi; khoá thiết bị chỉ trả về một lần (BR-116, BR-230) |
 | POST | `/api/devices/{code}/calibrations` |  | ManualCalibrationRequest | DeviceResponse | Ghi hiệu chuẩn tay (quả cân chuẩn, dung dịch chuẩn) vào nhật ký kiểm toán (BR-225) |
 | POST | `/api/devices/{code}/commands` |  | DeviceCommandRequest | DeviceCommandResponse | Lệnh cho camera chạy dàn: quét dàn, quét một hộp khi có cảnh báo, về chỗ đỗ |
+| PUT | `/api/devices/{code}/schedule` |  | UpdateDeviceScheduleRequest | DeviceResponse | Cập nhật lịch quét cả dàn tự động hằng ngày cho camera chạy dàn |
 
 ## Devices
 
@@ -364,6 +383,16 @@ Kiểu dữ liệu ở `api.gen.ts`. `[form]` là multipart/form-data.
 | POST | `/api/crab-units/{crabCode}/events` |  | CrabEventRequest | CrabUnitResponse | Ghi sự kiện của một con: chết (kèm ảnh), lột xác, ăn khác thường, kiểm tra |
 | POST | `/api/crab-units/{crabCode}/move` |  | MoveRequest | CrabUnitResponse | Chuyển cua sang vị trí lưu giữ khác |
 
+## IncomingGradeAi
+
+| Method | Path | Query | Body | Trả về | Ghi chú |
+|---|---|---|---|---|---|
+| DELETE | `/api/goods-receipts/{receiptNo}/gradeai/{sessionNo}` |  |  |  |  |
+| GET | `/api/goods-receipts/{receiptNo}/gradeai/{sessionNo}/images/{kind}` |  |  |  |  |
+| GET | `/api/goods-receipts/{receiptNo}/gradeai` |  |  | IncomingAssessmentsResponse |  |
+| POST | `/api/goods-receipts/{receiptNo}/gradeai/{sessionNo}/process` |  |  |  |  |
+| POST | `/api/goods-receipts/{receiptNo}/gradeai` |  |  | IncomingAssessmentResponse |  |
+
 ## KycHandoffs
 
 | Method | Path | Query | Body | Trả về | Ghi chú |
@@ -419,9 +448,14 @@ Kiểu dữ liệu ở `api.gen.ts`. `[form]` là multipart/form-data.
 
 | Method | Path | Query | Body | Trả về | Ghi chú |
 |---|---|---|---|---|---|
+| DELETE | `/api/operators/me/farm-photos/{photoId}` |  |  |  |  |
+| GET | `/api/operators/me/farm-photo` |  |  |  |  |
+| GET | `/api/operators/me/farm-photos/{photoId}` |  |  |  |  |
 | GET | `/api/operators/me/members` |  |  | OperatorMemberResponse[] | Liệt kê thành viên hộ nuôi |
 | GET | `/api/operators/me` |  |  | OperatorResponse | Xem hồ sơ hộ nuôi của tôi |
 | POST | `/api/operators/me/appeal` |  | OperatorDecisionRequest | OperatorResponse | Gửi kháng nghị khi hộ nuôi bị tạm dừng |
+| POST | `/api/operators/me/farm-photo` |  | { file?: IFormFile } [form] |  |  |
+| POST | `/api/operators/me/farm-photos` |  | { file?: IFormFile } [form] | OperatorFarmPhotoResponse |  |
 | POST | `/api/operators/me/submit` |  |  | OperatorResponse | UC04 — Gửi hồ sơ hộ nuôi xét duyệt |
 | POST | `/api/operators` |  | OperatorProfileRequest | OperatorResponse | UC04 — Tạo hồ sơ hộ nuôi nháp |
 | PUT | `/api/operators/me` |  | OperatorProfileRequest | OperatorResponse | Cập nhật hồ sơ hộ nuôi |
@@ -464,6 +498,7 @@ Kiểu dữ liệu ở `api.gen.ts`. `[form]` là multipart/form-data.
 | Method | Path | Query | Body | Trả về | Ghi chú |
 |---|---|---|---|---|---|
 | POST | `/api/webhooks/payment-provider` |  |  | WebhookResult | TH-06 — Trung gian thanh toán báo có một giao dịch vào tài khoản lô; idempotent theo providerTxnId, chữ ký HMAC-SHA256 ở header X-Signature |
+| POST | `/api/webhooks/payout-result` |  |  | PayoutWebhookResult | Trung gian thanh toán báo kết quả một lệnh chi đã gửi (Succeeded hoặc Failed); idempotent theo providerTxnId, chữ ký HMAC-SHA256 ở header X-Signature |
 
 ## Payments
 
@@ -483,19 +518,16 @@ Kiểu dữ liệu ở `api.gen.ts`. `[form]` là multipart/form-data.
 | Method | Path | Query | Body | Trả về | Ghi chú |
 |---|---|---|---|---|---|
 | GET | `/api/batches/{code}/availability` |  |  | AvailabilityResponse | Số con còn đặt trước được của Lô, chung và theo quy cách (BR-055, BR-089) |
-| GET | `/api/batches/{code}/delivery-area` | siteId |  | DeliveryAreaResponse | Kiểm tra địa chỉ giao có nằm trong hay ngoài bán kính giao của Lô |
-| GET | `/api/operators/me/preorder-delivery-quotes` |  |  | DeliveryQuoteResponse[] | Danh sách yêu cầu báo điều kiện và phụ phí giao ngoài bán kính cho hộ nuôi |
+| GET | `/api/batches/{code}/delivery-area` | siteId |  | DeliveryAreaResponse | Kiểm tra địa chỉ giao có nằm trong bán kính giao của Lô và có cần cam kết giao xa không |
 | GET | `/api/operators/me/preorders` | batchCode, Page, PageSize |  | PagedResultOfPreorderResponse | Liệt kê đơn đặt trước của hộ nuôi |
-| POST | `/api/operators/me/preorder-delivery-quotes/{id}/decision` |  | DeliveryQuoteDecisionRequest | DeliveryQuoteResponse | Người nuôi báo điều kiện & phụ phí theo từng đợt hoặc từ chối giao ngoài bán kính |
 
 ## Preorders
 
 | Method | Path | Query | Body | Trả về | Ghi chú |
 |---|---|---|---|---|---|
-| GET | `/api/preorders/delivery-quotes` | batchCode |  | DeliveryQuoteResponse[] | Danh sách báo phí giao ngoài bán kính của tôi cho một Lô |
+| GET | `/api/preorders/{orderNo}/tranches/{id}/replacements` |  |  | ReplacementBatch[] |  |
 | GET | `/api/preorders/{orderNo}` |  |  | PreorderResponse | Xem chi tiết đơn đặt trước |
 | GET | `/api/preorders` | Page, PageSize |  | PagedResultOfPreorderResponse | Liệt kê đơn đặt trước của tôi |
-| POST | `/api/preorders/delivery-quotes` |  | PreorderRequest | DeliveryQuoteResponse | Gửi yêu cầu người nuôi báo điều kiện và phụ phí giao ngoài bán kính |
 | POST | `/api/preorders/{orderNo}/cancel` |  | CancelPreorderRequest | PreorderResponse | Huỷ đơn: chưa cọc không mất gì; đã cọc khi Lô còn gọi vốn thì cọc giữ tới khi đóng gọi vốn; Lô đã mở thì mất cọc (BR-096, BR-097) |
 | POST | `/api/preorders` |  | PreorderRequest | PreorderResponse | Đặt trước theo quy cách, theo số con hoặc kg; giữ đơn chờ cọc (BR-087…092, BR-234) |
 | PUT | `/api/preorders/{orderNo}/tranches` |  | SplitTranchesRequest | PreorderResponse | Chia đơn thành các đợt giao trước khi Lô chuyển Selling (BR-234) |
@@ -542,8 +574,10 @@ Kiểu dữ liệu ở `api.gen.ts`. `[form]` là multipart/form-data.
 |---|---|---|---|---|---|
 | GET | `/api/batches/{code}/goods-receipts` |  |  | GoodsReceiptResponse[] | Liệt kê phiếu nhận hàng của lô |
 | GET | `/api/batches/{code}/procurement-orders` |  |  | ProcurementOrderResponse[] | Liệt kê đơn mua nguồn của lô |
+| GET | `/api/goods-receipts/{receiptNo}/inspections` |  |  | InspectionResponse[] | Liệt kê từng con cua đã kiểm đầu vào của phiếu nhận hàng |
 | GET | `/api/goods-receipts/{receiptNo}` |  |  | GoodsReceiptResponse | Xem chi tiết phiếu nhận hàng |
 | POST | `/api/batches/{code}/procurement-orders` |  | ProcurementOrderRequest | ProcurementOrderResponse | Đơn mua nguồn: lô P chỉ mua sau khi Lô mở, trong số con được cấp vốn (BR-098) |
+| POST | `/api/goods-receipts/{receiptNo}/capture-weight` |  |  | IncomingWeightResponse | Lấy số cân ổn định của con cua đang kiểm đầu vào |
 | POST | `/api/goods-receipts/{receiptNo}/complete` |  |  | GoodsReceiptResponse | Hoàn tất kiểm phẩm đầu vào cho phiếu nhận hàng |
 | POST | `/api/goods-receipts/{receiptNo}/inspections` |  | IncomingInspectionRequest | InspectionResponse | Nhân viên kiểm phẩm kiểm từng con; con đạt được gắn mã cua nội bộ (BR-100, BR-101) |
 | POST | `/api/procurement-orders/{poNo}/receipts` |  | GoodsReceiptRequest | GoodsReceiptResponse | Nhận một lô nguồn bằng phiếu nhận hàng; hệ thống phân ngẫu nhiên Nhân viên kiểm phẩm (BR-017, BR-099) |
@@ -575,3 +609,12 @@ Kiểu dữ liệu ở `api.gen.ts`. `[form]` là multipart/form-data.
 |---|---|---|---|---|---|
 | GET | `/api/batches/{code}/timeline/evidence/{id}/file` |  |  |  | Tải tệp minh chứng trong dòng thời gian của lô |
 | GET | `/api/batches/{code}/timeline` | Days, Before |  | TimelinePage | UC21 — Nhật trình sản xuất, phân trang trọn nhóm ngày UTC+7 |
+
+## VnPay
+
+| Method | Path | Query | Body | Trả về | Ghi chú |
+|---|---|---|---|---|---|
+| GET | `/api/payments/methods` |  |  | PaymentMethodsResponse | Các cách trả tiền máy chủ đang bật (VNPay có khi đã cấu hình TmnCode và HashSecret) |
+| GET | `/api/payments/vnpay/return` |  |  | VnPayReturnResponse | Trang web gọi sau khi khách được VNPay chuyển về: kiểm chữ ký các tham số vnp_* và báo kết quả để hiển thị |
+| GET | `/api/webhooks/vnpay-ipn` |  |  | VnPayIpnResponse | IPN của VNPay (máy chủ gọi máy chủ): ghi nhận kết quả thanh toán; trả RspCode và Message theo chuẩn VNPay |
+| POST | `/api/payments/vnpay/url` |  | VnPayUrlRequest | VnPayUrlResponse | Tạo URL thanh toán VNPay cho một yêu cầu thanh toán đang chờ của tôi (theo mã đối chiếu) |

@@ -26,6 +26,10 @@ public sealed class PreordersController(PreorderService preorders) : ControllerB
     [Authorize]
     public async Task<ActionResult<PreorderResponse>> Get(string orderNo, CancellationToken ct) => Ok(await preorders.GetAsync(orderNo, ct));
 
+    [HttpGet("{orderNo}/tranches/{id:long}/replacements")]
+    public async Task<ActionResult<IReadOnlyList<ReplacementBatch>>> Replacements(string orderNo, long id, CancellationToken ct)
+        => Ok(await preorders.ReplacementsAsync(orderNo, id, ct));
+
     [HttpPost("{orderNo}/cancel")]
     [EndpointSummary("Huỷ đơn: chưa cọc không mất gì; đã cọc khi Lô còn gọi vốn thì cọc giữ tới khi đóng gọi vốn; Lô đã mở thì mất cọc (BR-096, BR-097)")]
     public async Task<ActionResult<PreorderResponse>> Cancel(string orderNo, CancelPreorderRequest req, CancellationToken ct)
@@ -35,16 +39,6 @@ public sealed class PreordersController(PreorderService preorders) : ControllerB
     [EndpointSummary("Chia đơn thành các đợt giao trước khi Lô chuyển Selling (BR-234)")]
     public async Task<ActionResult<PreorderResponse>> SplitTranches(string orderNo, SplitTranchesRequest req, CancellationToken ct)
         => Ok(await preorders.SplitTranchesAsync(orderNo, req, ct));
-
-    [HttpGet("delivery-quotes")]
-    [EndpointSummary("Danh sách báo phí giao ngoài bán kính của tôi cho một Lô")]
-    public async Task<ActionResult<IReadOnlyList<DeliveryQuoteResponse>>> MyDeliveryQuotes([FromQuery] string batchCode, CancellationToken ct)
-        => Ok(await preorders.MyDeliveryQuotesAsync(batchCode, ct));
-
-    [HttpPost("delivery-quotes")]
-    [EndpointSummary("Gửi yêu cầu người nuôi báo điều kiện và phụ phí giao ngoài bán kính")]
-    public async Task<ActionResult<DeliveryQuoteResponse>> RequestDeliveryQuote(PreorderRequest req, CancellationToken ct)
-        => StatusCode(StatusCodes.Status201Created, await preorders.RequestDeliveryQuoteAsync(req, ct));
 }
 
 [ApiController]
@@ -56,7 +50,7 @@ public sealed class PreorderQueriesController(PreorderService preorders) : Contr
         => Ok(await preorders.AvailabilityAsync(code, ct));
 
     [HttpGet("api/batches/{code}/delivery-area"), Authorize(Policy = Policies.Customer)]
-    [EndpointSummary("Kiểm tra địa chỉ giao có nằm trong hay ngoài bán kính giao của Lô")]
+    [EndpointSummary("Kiểm tra địa chỉ giao có nằm trong bán kính giao của Lô và có cần cam kết giao xa không")]
     public async Task<ActionResult<DeliveryAreaResponse>> DeliveryArea(string code, [FromQuery] long? siteId, CancellationToken ct)
         => Ok(await preorders.CheckDeliveryAreaAsync(code, siteId, ct));
 
@@ -64,14 +58,4 @@ public sealed class PreorderQueriesController(PreorderService preorders) : Contr
     [HttpGet("api/operators/me/preorders"), Authorize(Policy = Policies.Operator)]
     public async Task<ActionResult<PagedResult<PreorderResponse>>> ForOperator([FromQuery] string? batchCode, [FromQuery] PageQuery paging, CancellationToken ct)
         => Ok(await preorders.ForOperatorAsync(batchCode, paging, ct));
-
-    [HttpGet("api/operators/me/preorder-delivery-quotes"), Authorize(Policy = Policies.Operator)]
-    [EndpointSummary("Danh sách yêu cầu báo điều kiện và phụ phí giao ngoài bán kính cho hộ nuôi")]
-    public async Task<ActionResult<IReadOnlyList<DeliveryQuoteResponse>>> OperatorDeliveryQuotes(CancellationToken ct)
-        => Ok(await preorders.OperatorDeliveryQuotesAsync(ct));
-
-    [HttpPost("api/operators/me/preorder-delivery-quotes/{id:long}/decision"), Authorize(Policy = Policies.Operator)]
-    [EndpointSummary("Người nuôi báo điều kiện & phụ phí theo từng đợt hoặc từ chối giao ngoài bán kính")]
-    public async Task<ActionResult<DeliveryQuoteResponse>> DecideDeliveryQuote(long id, DeliveryQuoteDecisionRequest req, CancellationToken ct)
-        => Ok(await preorders.DecideDeliveryQuoteAsync(id, req, ct));
 }

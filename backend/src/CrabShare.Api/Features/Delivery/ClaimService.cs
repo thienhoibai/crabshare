@@ -6,6 +6,7 @@ using CrabShare.Api.Common.Parameters;
 using CrabShare.Api.Features.Batches;
 using CrabShare.Api.Features.Evidence;
 using CrabShare.Api.Features.Payments;
+using CrabShare.Api.Features.Sales;
 using CrabShare.Api.Infrastructure.Email;
 using CrabShare.Api.Infrastructure.Persistence;
 using CrabShare.Api.Infrastructure.Persistence.Entities;
@@ -40,6 +41,9 @@ public sealed class ClaimService(AppDbContext db, ICurrentUser me, TimeProvider 
                         ?? throw new NotFoundException("preorder.not_found", "Không tìm thấy đơn đặt trước.");
             if (order.CustomerId != me.UserId)
                 throw new ForbiddenException("preorder.not_owner", "Đơn này không phải của bạn.");
+            if (req.IssueType == "Weak" && PreorderService.HasLongDistanceCommitment(order))
+                throw new BusinessRuleException("claim.weak_waived_long_distance",
+                    "Đơn giao xa đã xác nhận cam kết cua có thể yếu khi vận chuyển nên không khiếu nại lý do cua yếu.");
             var shipment = await db.Shipments.Include(s => s.Lines).SingleOrDefaultAsync(s => s.ShipmentNo == req.ShipmentNo && s.OrderId == order.OrderId, ct)
                            ?? throw new NotFoundException("delivery.shipment_not_found", "Không tìm thấy chuyến giao của đơn.");
             var now = clock.GetUtcNow();

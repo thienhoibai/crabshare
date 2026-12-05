@@ -1,0 +1,78 @@
+import { useState } from 'react'
+import { Download, Scale } from 'lucide-react'
+import { useGet, useSend } from '../../shared/api/hooks'
+import { errorMessage, http } from '../../shared/api/http'
+import type { ShipmentLineResponse } from '../../shared/api/api.gen'
+import { DecimalInput, Field, Input, formatDateTime, OpBtn, OpError, OpNote, OpTable } from '../../shared/ui/console'
+
+type WeighedCrab = { crabCode: string; size: string | null; grade: string | null; weightG: number | null; measuredAt: string | null; source: string }
+type ReweighResult = { crabCode: string; measuredAt: string; source: string; netG: number }
+type WeightReportData = { reweighs: ReweighResult[]; lines: ShipmentLineResponse[]; crabs: WeighedCrab[]; dispatchedAt: string; receiptAt: string | null }
+const quantity = new Intl.NumberFormat('vi-VN', { maximumFractionDigits: 3 })
+
+export function WeightReport({ shipmentNo, canReweigh }: { shipmentNo: string; canReweigh: boolean }) {
+  const [open, setOpen] = useState(false)
+  const [pending, setPending] = useState(false)
+  const [error, setError] = useState('')
+  const path = '/api/shipments/' + encodeURIComponent(shipmentNo) + '/weight-report'
+  const report = useGet<WeightReportData>(open ? path : null)
+  const [crabCode, setCrabCode] = useState('')
+  const [source, setSource] = useState('')
+  const [netG, setNetG] = useState<number | null>(null)
+  const [requestId, setRequestId] = useState(() => crypto.randomUUID())
+  const reweigh = useSend<void, { crabCode: string; netG: number; source: string; requestId: string }>('post',
+    '/api/shipments/' + encodeURIComponent(shipmentNo) + '/reweigh',
+    { success: 'Đã ghi thêm lần cân.', quietError: true, onSuccess: () => { setCrabCode(''); setNetG(null); setRequestId(crypto.randomUUID()) } })
+  const data = report.data
+  async function download() {
+    setPending(true)
+    setError('')
+    try {
+      const result = await http.get<Blob>(path + '/excel', { responseType: 'blob' })
+      const href = URL.createObjectURL(result.data)
+      const a = document.createElement('a')
+      a.href = href
+      a.download = 'Phieu-can-' + shipmentNo + '.xlsx'
+      a.click()
+      window.setTimeout(() => URL.revokeObjectURL(href), 1000)
+    } catch (e) { setError(errorMessage(e)) } finally { setPending(false) }
+  }
+  return <section className="op-form">
+    <div><OpBtn variant="ghost" sm aria-expanded={open} onClick={() => setOpen(!open)}><Scale size={16}/>{open ? 'Thu gọn phiếu cân' : 'Xem phiếu đối chiếu cân'}</OpBtn></div>
+    {open && (report.isError ? <OpError error={report.error} onRetry={() => void report.refetch()}/> : !data ? <p role="status">Đang tải phiếu cân…</p> : <>
+      <p className="rd-muted">Xuất {formatDateTime(data.dispatchedAt)} · {data.receiptAt ? 'Nhận ' + formatDateTime(data.receiptAt) : 'Chờ cân nhận'}</p>
+      <OpTable rows={data.lines} rowKey={l => l.lineId} columns={[
+        { key: 'spec', header: 'Quy cách', cell: l => l.specCode },
+        { key: 'out', header: 'Xuất (kg)', num: true, cell: l => l.dispatchedKg == null ? '—' : quantity.format(l.dispatchedKg) },
+        { key: 'in', header: 'Nhận (kg)', num: true, cell: l => l.receivedKg == null ? '—' : quantity.format(l.receivedKg) },
+        { key: 'diff', header: 'So với lúc xuất', cell: l => l.transportLossKg == null || !l.dispatchedKg ? '—' : l.transportLossKg === 0 ? 'Khớp' :
+          (l.transportLossKg > 0 ? 'Thiếu ' : 'Dư ') + quantity.format(Math.abs(l.transportLossKg)) + ' kg (' + quantity.format(Math.abs(l.transportLossKg) * 100 / l.dispatchedKg) + '%)' },
+      ]}/>
+      <details><summary>Cân lúc phân hạng · {data.crabs.length} con · {quantity.format(data.crabs.reduce((n,c) => n + (c.weightG ?? 0), 0) / 1000)} kg đã ghi</summary>
+        <OpTable rows={data.crabs} rowKey={c => c.crabCode} columns={[
+          { key: 'id', header: 'Mã cua', cell: c => c.crabCode },
+          { key: 'grade', header: 'Size · Hạng QC', cell: c => [c.size,c.grade].filter(Boolean).join(' · ') || '—' },
+          { key: 'at', header: 'Giờ cân', cell: c => formatDateTime(c.measuredAt) },
+          { key: 'g', header: 'Khối lượng (g)', num: true, cell: c => c.weightG == null ? '—' : quantity.format(c.weightG) },
+        ]}/>
+      </details>
+      {data.reweighs?.length > 0 && <OpTable rows={data.reweighs.map((v,i) => ({ ...v, i }))} rowKey={v => v.i} columns={[
+        { key: 'id', header: 'Cua cân lại', cell: v => v.crabCode },
+        { key: 'g', header: 'Cân lại (g)', cell: v => quantity.format(v.netG) },
+        { key: 'at', header: 'Ghi lúc', cell: v => formatDateTime(v.measuredAt) },
+        { key: 'src', header: 'Nguồn cân', cell: v => v.source },
+      ]}/>}
+      {canReweigh && <details><summary>Ghi lần cân lại theo mã cua</summary>
+        <form className="op-form" onSubmit={e => { e.preventDefault(); if (netG) reweigh.mutate({ crabCode: crabCode.trim(), netG, source, requestId }) }}>
+          <Field label="Mã trên con cua"><Input required value={crabCode} maxLength={30} onChange={e => { setCrabCode(e.target.value); setRequestId(crypto.randomUUID()) }} /></Field>
+          <Field label="Khối lượng tịnh"><DecimalInput value={netG} unit="g" onChange={v => { setNetG(v); setRequestId(crypto.randomUUID()) }} /></Field>
+          <Field label="Nguồn cân"><Input value={source} maxLength={100} placeholder="Ví dụ: cân tại nhà hàng" onChange={e => { setSource(e.target.value); setRequestId(crypto.randomUUID()) }} /></Field>
+          {reweigh.isError && <OpNote tone="danger">{errorMessage(reweigh.error)}</OpNote>}
+          <div><OpBtn sm type="submit" disabled={!crabCode.trim() || !netG || !source.trim() || reweigh.isPending}>Lưu lần cân</OpBtn></div>
+        </form>
+      </details>}
+      {error && <OpNote tone="danger">{error}</OpNote>}
+      <div><OpBtn sm variant="ghost" disabled={pending} onClick={() => void download()}><Download size={16}/>{pending ? 'Đang tải…' : 'Tải Excel'}</OpBtn></div>
+    </>)}
+  </section>
+}

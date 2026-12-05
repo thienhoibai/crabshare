@@ -9,13 +9,15 @@ import {
   Money, OpAside, OpBack, OpBtn, OpDl, OpFlow, OpHeading, OpNote, OpPanel, OpTable, QueryView, StatusBadge, formatDateTime, useGet,
   type FlowStep,
 } from '../../../shared/ui/console'
+import { WeightReport } from '../../customer/WeightReport'
+import { ShipmentReviewPanel } from '../../customer/ShipmentReviewPanel'
 import { DispatchForm, ReceiptForm } from './ShipmentForms'
 import { batchHref, dueText, enc, fmtKg, fmtNum } from './common'
 import './sales.css'
 
 export default function ShipmentPage() {
   const { shipmentNo = '' } = useParams()
-  const shipment = useGet<ShipmentResponse>(`/api/shipments/${enc(shipmentNo)}`)
+  const shipment = useGet<ShipmentResponse>(`/api/shipments/${enc(shipmentNo)}`, undefined, { refetchInterval: q => q.state.data?.status === "Dispatched" || q.state.data?.status === "Scheduled" ? 5000 : false })
   return <QueryView query={shipment}>{(s) => <ShipmentView s={s} />}</QueryView>
 }
 
@@ -43,7 +45,7 @@ function ShipmentView({ s }: { s: ShipmentResponse }) {
     ...(tranche?.recipientPhone ? [{ label: 'Điện thoại', value: tranche.recipientPhone }] : []),
     ...(address ? [{ label: 'Giao tới', value: address }] : []),
     { label: 'Khoảng cách khi đặt', value: fmtNum(tranche?.deliveryDistanceKm ?? order.data?.deliveryDistanceKm, 'km') },
-    ...(tranche ? [{ label: 'Phụ phí giao xa đã chốt cho đợt', value: <Money value={tranche.deliveryFee ?? (tranche.outsideRadius ? null : 0)} /> }] : []),
+    ...(tranche?.deliveryFee ? [{ label: 'Phụ phí giao xa đã chốt cho đợt (đơn cũ)', value: <Money value={tranche.deliveryFee} /> }] : []),
     ...(s.transportCondition ? [{ label: 'Vận chuyển', value: s.transportCondition }] : []),
     ...(s.returnWindowEndsAt ? [{ label: 'Hạn đổi trả', value: formatDateTime(s.returnWindowEndsAt) }] : []),
   ]
@@ -75,10 +77,12 @@ function ShipmentView({ s }: { s: ShipmentResponse }) {
 
       <div className="op-split os-sheet">
         <div>
-          {refused && <OpNote tone="danger">Khách từ chối nhận. Đơn mất cọc, cua quay về tồn để bán lại.</OpNote>}
-          {s.status === 'Scheduled' && <DispatchForm s={s} allocated={allocated} nameOf={nameOf} />}
-          {s.status === 'Dispatched' && (!acc || acc.status === 'Pending') && <ReceiptForm key={acc?.operatorRecordedAt ?? 'new'} s={s} shipped={shipped} nameOf={nameOf} />}
+          {s.reviews?.map(r => <ShipmentReviewPanel key={r.stage} s={s} review={r} buyer={false} />)}
+          {refused && !s.reviews?.some(r => r.status === 'Cancelled') && <OpNote tone="danger">Khách từ chối nhận. Đơn mất cọc, cua quay về tồn để bán lại.</OpNote>}
+          {s.status === 'Scheduled' && !s.reviews?.some(r => r.stage === 'Dispatch' && r.status !== 'Agreed') && <DispatchForm s={s} allocated={allocated} nameOf={nameOf} />}
+          {s.status === 'Dispatched' && !s.reviews?.some(r => r.stage === 'Receipt') && (!acc || acc.status === 'Pending') && <ReceiptForm key={acc?.operatorRecordedAt ?? 'new'} s={s} shipped={shipped} nameOf={nameOf} />}
 
+          {s.dispatchedAt && <WeightReport shipmentNo={s.shipmentNo} canReweigh={s.status === "Dispatched"} />}
           <OpPanel title="Hàng trong chuyến" action={acc ? <StatusBadge kind="acceptance" value={acc.status} /> : undefined}>
             <OpTable
               rows={s.lines}
@@ -96,7 +100,7 @@ function ShipmentView({ s }: { s: ShipmentResponse }) {
             {acc && acc.goodsValue !== null && (
               <OpDl items={[
                 { label: 'Tiền hàng', value: <Money value={acc.goodsValue} /> },
-                { label: 'Phụ phí giao xa khi nghiệm thu', value: <Money value={acc.deliveryFee ?? 0} /> },
+                ...(acc.deliveryFee ? [{ label: 'Phụ phí giao xa khi nghiệm thu', value: <Money value={acc.deliveryFee} /> }] : []),
                 { label: 'Trừ cọc', value: <Money value={acc.depositApplied} /> },
                 { label: 'Khách còn phải trả', value: <span className="op-inline"><Money value={acc.balanceDue} />{s.balance && <StatusBadge kind="payment" value={s.balance.status} />}</span>, total: true },
               ]} />

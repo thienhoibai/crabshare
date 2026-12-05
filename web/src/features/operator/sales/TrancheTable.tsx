@@ -35,7 +35,8 @@ export function TrancheTable({ rows, showBatch = false, empty = 'Chưa có đợ
           {
             key: 'order', header: 'Đợt giao', cell: (t) => (
               <>
-                <b>Hạn {formatDate(t.dueDate)}</b>
+                <b>Hạn {t.promisedAt ? formatDateTime(t.promisedAt) : formatDate(t.dueDate)}</b>
+                {t.proposedAt ? <small>Chờ nhà hàng xác nhận lịch</small> : isOpen(t) && t.promisedAt && Date.parse(t.promisedAt) - Date.now() <= 48 * 3600000 && <small>Kiểm tra khả năng giao đúng hẹn</small>}
                 <span className="os-sub">Đặt lúc {formatDateTime(t.placedAt)}</span>
                 <span className="os-sub"><button type="button" className="os-order-link" aria-label={`Xem đơn ${t.orderNo}, đợt ${t.seq}`}
                   onClick={e => { e.stopPropagation(); setDetailId(t.trancheId) }}>{t.orderNo}</button> · đợt {t.seq}{showBatch && <> · <a href={batchHref(t.batchCode, 'giao-hang')} onClick={e => e.stopPropagation()}>Lô {t.batchCode}</a></>}</span>
@@ -75,22 +76,31 @@ export function TrancheTable({ rows, showBatch = false, empty = 'Chưa có đợ
 }
 
 function TrancheDetail({ tranche: t, onClose }: { tranche: TrancheRow; onClose: () => void }) {
+  const [when,setWhen] = useState('')
+  const [reason,setReason] = useState('')
+  const change = useSend<void,{ proposedAt: string; reason: string }>('post', `/api/delivery-tranches/${t.trancheId}/schedule`, { success: 'Đã gửi đề nghị tới nhà hàng.', onSuccess: onClose })
   return (
     <OpModal title={`Đơn ${t.orderNo}`} sub={`Lô ${t.batchCode} · Đợt ${t.seq} · Hạn giao ${formatDate(t.dueDate)}`} onClose={onClose} wide>
+      {isOpen(t) && <details><summary>{t.proposedAt ? 'Đã đề nghị ' + formatDateTime(t.proposedAt) : 'Đề nghị đổi lịch giao'}</summary>
+        <Field label="Giờ đề nghị (giờ Việt Nam)"><Input type="datetime-local" value={when} onChange={e => setWhen(e.target.value)} /></Field>
+        <Field label="Lý do"><TextArea value={reason} maxLength={300} onChange={e => setReason(e.target.value)} /></Field>
+        <OpBtn sm disabled={!when || reason.trim().length < 3 || change.isPending} onClick={() => change.mutate({ proposedAt: when + ':00+07:00', reason: reason.trim() })}>Gửi cho nhà hàng</OpBtn>
+      </details>}
       <OpKv items={[
         { label: 'Đặt lúc', value: formatDateTime(t.placedAt) },
         { label: 'Trạng thái đơn', value: <StatusBadge kind="order" value={t.orderStatus} /> },
-        { label: 'Người nhận', value: [t.recipientName, t.recipientPhone].filter(Boolean).join(' · ') },
+        { label: 'Người nhận', value: [t.recipientName, t.recipientPhone, t.backupRecipientPhone].filter(Boolean).join(' · ') },
         { label: 'Địa chỉ giao đã chốt', value: t.deliveryAddress },
+        { label: 'Xuất từ khi đặt', value: t.deliveryBasis ? [t.deliveryBasis.originName, t.deliveryBasis.originAddress].join(' · ') : 'Đơn cũ chưa lưu điểm xuất' },
         { label: 'Khoảng cách khi đặt (đường chim bay)', value: t.deliveryDistanceKm == null ? 'Chưa ghi nhận' : fmtNum(t.deliveryDistanceKm, 'km') },
-        { label: 'Bán kính giao tối đa hiện tại', value: t.currentDeliveryRadiusKm == null ? 'Chưa cấu hình' : fmtNum(t.currentDeliveryRadiusKm, 'km') },
+        { label: 'Bán kính giao của Lô', value: t.currentDeliveryRadiusKm == null ? 'Chưa cấu hình' : fmtNum(t.currentDeliveryRadiusKm, 'km') },
         { label: 'Giá trị ước tính cả đơn', value: <Money value={t.orderEstimatedValue} /> },
         { label: 'Tiền cọc cả đơn', value: <Money value={t.orderDepositAmount} /> },
-        { label: 'Phụ phí giao xa đợt này', value: t.deliveryFee != null ? <Money value={t.deliveryFee} /> : t.outsideRadius ? 'Chưa ghi nhận mức phí' : '0 đ · Không phát sinh' },
-        ...(t.outsideRadius ? [
+        ...(t.orderDeliveryFeeTotal ? [
+          { label: 'Phụ phí giao xa đợt này', value: <Money value={t.deliveryFee ?? 0} /> },
           { label: 'Tổng phụ phí đã chốt cả đơn', value: <Money value={t.orderDeliveryFeeTotal} /> },
-          { label: 'Điều kiện giao xa đã chốt', value: t.deliveryTerms },
         ] : []),
+        ...(t.deliveryTerms ? [{ label: t.orderDeliveryFeeTotal ? 'Điều kiện giao xa đã chốt' : 'Cam kết giao xa của khách', value: t.deliveryTerms }] : []),
       ]} />
       <OpTable rows={t.lines} rowKey={l => l.lineId} columns={[
         { key: 'spec', header: 'Quy cách', cell: l => l.specCode },
