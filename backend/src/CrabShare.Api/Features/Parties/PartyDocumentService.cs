@@ -4,6 +4,7 @@ using CrabShare.Api.Common.Auditing;
 using CrabShare.Api.Common.Auth;
 using CrabShare.Api.Common.Errors;
 using CrabShare.Api.Features.Evidence;
+using CrabShare.Api.Features.Operators;
 using CrabShare.Api.Infrastructure.Persistence;
 using CrabShare.Api.Infrastructure.Persistence.Entities;
 using CrabShare.Api.Infrastructure.Storage;
@@ -16,8 +17,9 @@ public sealed record PartyDocumentResponse(long DocumentId, string DocType, stri
 public sealed record PartyAccountResponse(long UserId, string Email, string FullName, string? Phone, string Status, IReadOnlyList<string> Roles,
     string? InvestorVerification, string? EkycResult, DateTimeOffset? EkycCheckedAt, string? EkycFailureReason);
 
-/// <summary>Những gì Admin cần xem trước khi xác minh một đối tác: tài khoản đứng tên, kết quả eKYC và giấy tờ đã gửi.</summary>
-public sealed record PartyDossierResponse(IReadOnlyList<PartyAccountResponse> Accounts, IReadOnlyList<PartyDocumentResponse> Documents);
+/// <summary>Những gì Admin cần xem trước khi xác minh một đối tác: tài khoản đứng tên, kết quả eKYC, giấy tờ đã gửi và hồ sơ cơ sở hộ nuôi (nếu có).</summary>
+public sealed record PartyDossierResponse(IReadOnlyList<PartyAccountResponse> Accounts, IReadOnlyList<PartyDocumentResponse> Documents,
+    AdminOperatorResponse? Operator = null);
 
 public sealed class UploadPartyDocumentRequest
 {
@@ -158,7 +160,10 @@ public sealed class PartyDocumentService(AppDbContext db, ICurrentUser me, Party
             .ToListAsync(ct);
         var accounts = users.Select(u => new PartyAccountResponse(u.UserId, u.Email, u.FullName, u.Phone, u.Status, u.Roles.Order().ToList(),
             u.Investor, u.Ekyc?.Result, u.Ekyc?.CheckedAt, u.Ekyc?.FailureReason)).ToList();
-        return new PartyDossierResponse(accounts, await ListAsync(partyId, ct));
+        var op = await db.Operators.AsNoTracking().OrderByDescending(o => o.OperatorId)
+            .FirstOrDefaultAsync(o => o.PartyId == partyId, ct);
+        var operatorResponse = op is null ? null : await OperatorReviewService.LoadAdminResponseAsync(db, op, ct);
+        return new PartyDossierResponse(accounts, await ListAsync(partyId, ct), operatorResponse);
     }
 
     public Task<(Stream Content, string ContentType)> AdminFileAsync(long partyId, long documentId, CancellationToken ct)

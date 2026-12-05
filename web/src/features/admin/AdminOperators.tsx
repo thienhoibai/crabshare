@@ -1,13 +1,17 @@
-/* /admin/operators — Hồ sơ hộ nuôi (UC05): Admin đối chiếu thông tin pháp lý và xác nhận duyệt, từ chối hoặc tạm dừng kèm lý do.
-   GET /api/admin/operators?status=; POST /api/admin/operators/{id}/approve | reject | suspend. */
+/* /admin/operators — Danh sách hồ sơ hộ nuôi (UC05): bấm dòng để mở trang thẩm định đầy đủ (/admin/operators/:id),
+   hoặc thao tác nhanh Duyệt / Từ chối / Tạm dừng / Khôi phục (kèm xem giấy ĐKKD & ảnh trại ngay trong hộp thoại rộng). */
 import { useState } from 'react'
-import { Check, Pause, X } from 'lucide-react'
-import type { AdminOperatorResponse, ApproveOperatorRequest, OperatorDecisionRequest, PagedResultOfAdminOperatorResponse } from '../../shared/api/api.gen'
+import { useNavigate } from 'react-router'
+import { Check, Eye, MapPin, Pause, X } from 'lucide-react'
+import type {
+  AdminOperatorResponse, ApproveOperatorRequest, OperatorDecisionRequest, PagedResultOfAdminOperatorResponse, PartyDossierResponse,
+} from '../../shared/api/api.gen'
 import { useAuthStore } from '../../shared/auth/authStore'
 import {
   AuthImage, Checkbox, OpBadge, OpBtn, OpConfirm, OpHeading, OpKv, OpNote, OpPanel, OpTable, OpTabs, QueryView, StatusBadge, formatDate, label, useGet, useSend,
 } from '../../shared/ui/console'
 import { Pager, ReasonField, useUrlFilters } from './adminPartA'
+import { PartyDocumentGallery, PrivacyAssuranceNote } from './PartyDossier'
 
 const TABS = [
   { key: 'Submitted', label: 'Chờ duyệt' },
@@ -31,6 +35,7 @@ const ACTION_TEXT: Record<Action, { title: string; confirm: string; done: string
 }
 
 export default function AdminOperators() {
+  const navigate = useNavigate()
   const admin = useAuthStore((s) => s.user)
   const filters = useUrlFilters()
   const tab = (TABS.find((t) => t.key === filters.get('status'))?.key ?? 'Submitted') as TabKey
@@ -41,6 +46,12 @@ export default function AdminOperators() {
   const [identifierMismatch, setIdentifierMismatch] = useState(false)
   const [reason, setReason] = useState('')
   const close = () => setTarget(null)
+
+  const targetDossier = useGet<PartyDossierResponse>(
+    target?.action === 'approve' && target.farm.partyId && target.farm.partyType !== 'Individual'
+      ? `/api/admin/parties/${target.farm.partyId}/dossier`
+      : null,
+  )
 
   // Đường dẫn lấy từ dòng đang mở hộp xác nhận; body đúng theo DTO của từng thao tác.
   const send = useSend<AdminOperatorResponse, ApproveOperatorRequest | OperatorDecisionRequest>(
@@ -70,6 +81,7 @@ export default function AdminOperators() {
                 rows={page.items}
                 rowKey={(f) => f.operatorId}
                 empty={tab === 'Submitted' ? 'Không có hồ sơ nào chờ duyệt' : 'Không có hộ nuôi nào ở trạng thái này'}
+                onRowClick={(f) => navigate(`/admin/operators/${f.operatorId}`)}
                 columns={[
                   {
                     key: 'name', header: 'Hộ nuôi',
@@ -91,6 +103,28 @@ export default function AdminOperators() {
                     ),
                   },
                   {
+                    key: 'legal', header: 'Định danh / ĐKKD',
+                    cell: (f) => (
+                      <>
+                        <span className="op-mono">{f.taxCode}</span>
+                        {f.businessRegNo && <><br /><small className="rd-muted op-mono">ĐKKD: {f.businessRegNo}</small></>}
+                      </>
+                    ),
+                  },
+                  {
+                    key: 'evidence', header: 'Minh chứng',
+                    cell: (f) => {
+                      const photos = f.farmPhotos?.length ?? (f.hasFarmPhoto ? 1 : 0)
+                      const pinned = f.farmLatitude != null && f.farmLongitude != null
+                      return (
+                        <span className="op-inline">
+                          <OpBadge tone={photos > 0 ? 'ok' : 'mute'}>{photos} ảnh trại</OpBadge>
+                          {pinned && <OpBadge tone="info"><MapPin size={11} /> Đã ghim</OpBadge>}
+                        </span>
+                      )
+                    },
+                  },
+                  {
                     key: 'status', header: 'Trạng thái',
                     cell: (f) => (
                       <span className="op-inline">
@@ -102,7 +136,10 @@ export default function AdminOperators() {
                   { key: 'time', header: 'Gửi ngày', cell: (f) => formatDate(f.submittedAt) || '—' },
                   {
                     key: 'act', header: '', cell: (f) => (
-                      <span className="op-inline">
+                      <span className="op-inline" onClick={(e) => e.stopPropagation()}>
+                        <a className="rd-btn rd-btn--ghost rd-btn--sm" href={`/admin/operators/${f.operatorId}`}>
+                          <Eye size={14} /> Chi tiết
+                        </a>
                         {f.status === 'Submitted' && <OpBtn sm variant="ink" onClick={() => open(f, 'approve')}><Check size={15} /> Duyệt</OpBtn>}
                         {f.status === 'Submitted' && <OpBtn sm variant="danger" onClick={() => open(f, 'reject')}><X size={15} /> Từ chối</OpBtn>}
                         {f.status === 'Approved' && <OpBtn sm variant="danger" onClick={() => open(f, 'suspend')}><Pause size={15} /> Tạm dừng</OpBtn>}
@@ -124,6 +161,7 @@ export default function AdminOperators() {
           sub={target.farm.legalName}
           confirmLabel={ACTION_TEXT[target.action].confirm}
           variant={target.action === 'approve' || target.action === 'reinstate' ? 'primary' : 'danger'}
+          wide={target.action === 'approve'}
           pending={send.isPending}
           error={send.error}
           disabled={target.action === 'approve' ? !confirmed : !reason.trim()}
@@ -136,30 +174,42 @@ export default function AdminOperators() {
               <OpKv items={[
                 { label: 'Loại hình', value: target.farm.partyType ? label('partyType', target.farm.partyType) : '—' },
                 { label: 'Tên pháp lý', value: target.farm.legalName },
-                { label: target.farm.partyType === 'Individual' ? 'Số CCCD' : 'Mã số thuế', value: target.farm.taxCode },
-                { label: 'Số ĐKKD', value: target.farm.partyType === 'Individual' ? 'Không có (cá nhân)' : target.farm.businessRegNo ?? '—' },
+                { label: target.farm.partyType === 'Individual' ? 'Số CCCD' : 'Mã số thuế', value: <span className="op-mono">{target.farm.taxCode}</span> },
+                { label: 'Số ĐKKD', value: target.farm.partyType === 'Individual' ? 'Không có (cá nhân)' : <span className="op-mono">{target.farm.businessRegNo ?? '—'}</span> },
                 { label: 'Địa chỉ trại', value: target.farm.farmAddress },
                 ...(target.farm.farmLatitude != null && target.farm.farmLongitude != null
-                  ? [{ label: 'Tọa độ trại', value: `${target.farm.farmLatitude.toFixed(6)}, ${target.farm.farmLongitude.toFixed(6)}` }]
+                  ? [{ label: 'Tọa độ trại', value: <span className="op-mono">{target.farm.farmLatitude.toFixed(6)}, {target.farm.farmLongitude.toFixed(6)}</span> }]
                   : []),
                 { label: 'Quản trị viên xét duyệt', value: admin ? `${admin.fullName} (${admin.email})` : 'Quản trị viên' },
               ]} />
+              {target.farm.partyType !== 'Individual' && target.farm.partyId && targetDossier.data && targetDossier.data.documents.length > 0 && (
+                <div>
+                  <b style={{ display: 'block', marginBottom: 8 }}>Giấy chứng nhận đăng ký kinh doanh</b>
+                  <PartyDocumentGallery partyId={target.farm.partyId} documents={targetDossier.data.documents} />
+                </div>
+              )}
               {target.farm.farmPhotos && target.farm.farmPhotos.length > 0 ? (
-                <div style={{ display: 'grid', gridTemplateColumns: 'repeat(auto-fill, minmax(140px, 1fr))', gap: 10 }}>
-                  {target.farm.farmPhotos.map((photo, index) => (
-                    <AuthImage
-                      key={photo.photoId}
-                      path={`/api/admin/operators/${target.farm.operatorId}/farm-photos/${photo.photoId}`}
-                      alt={`Ảnh dàn nuôi và hộp có số ${index + 1}`}
-                    />
-                  ))}
+                <div>
+                  <b style={{ display: 'block', marginBottom: 8 }}>Ảnh dàn nuôi và hộp có số ({target.farm.farmPhotos.length})</b>
+                  <div className="admin-review-gallery">
+                    {target.farm.farmPhotos.map((photo, index) => (
+                      <figure key={photo.photoId} className="op-gallery__item">
+                        <AuthImage
+                          path={`/api/admin/operators/${target.farm.operatorId}/farm-photos/${photo.photoId}`}
+                          alt={`Ảnh dàn nuôi và hộp có số ${index + 1}`}
+                        />
+                      </figure>
+                    ))}
+                  </div>
                 </div>
               ) : target.farm.hasFarmPhoto ? (
                 <AuthImage path={`/api/admin/operators/${target.farm.operatorId}/farm-photo`} alt="Ảnh dàn nuôi và hộp có số" />
               ) : null}
+              <PrivacyAssuranceNote />
               {target.farm.partyType === 'Individual' && <OpNote>Đối chiếu CCCD trực tiếp trước khi xác nhận.</OpNote>}
-              {target.farm.partyType !== 'Individual' && target.farm.partyId &&
-                <a href={`/admin/parties/${target.farm.partyId}`} target="_blank" rel="noreferrer">Xem giấy chứng nhận trong hồ sơ đối tác</a>}
+              {target.farm.partyType !== 'Individual' && target.farm.partyId && (
+                <a className="op-link" href={`/admin/operators/${target.farm.operatorId}`}>Mở trang xét duyệt đầy đủ (có bản đồ vị trí)</a>
+              )}
               <Checkbox checked={confirmed} onChange={setConfirmed}>
                 {target.farm.partyType === 'Individual' ? 'Đã đối chiếu CCCD với thông tin khai' : 'Đã đối chiếu mã số thuế và giấy chứng nhận'}
               </Checkbox>

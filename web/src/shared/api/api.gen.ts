@@ -1803,6 +1803,7 @@ export interface PartyDocumentResponse {
 export interface PartyDossierResponse {
   accounts: PartyAccountResponse[]
   documents: PartyDocumentResponse[]
+  operator?: AdminOperatorResponse | null
 }
 
 export interface PartyRefResponse {

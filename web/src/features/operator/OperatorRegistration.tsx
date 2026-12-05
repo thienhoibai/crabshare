@@ -638,7 +638,7 @@ function ApplicationForm({ app, party }: { app: OperatorResponse | null; party: 
             required
             htmlFor={FIELD_IDS.businessCert}
             error={errors.businessCert}
-            hint="Ảnh chụp hoặc bản PDF giấy chứng nhận đăng ký hộ kinh doanh / doanh nghiệp (tối đa 5 MB)."
+            hint="Ảnh chụp hoặc bản PDF giấy chứng nhận đăng ký hộ kinh doanh / doanh nghiệp (tối đa 5 MB). Được mã hóa lưu trữ riêng tư, chỉ Quản trị viên xét duyệt được xem và không công khai."
           >
             {existingCert && !businessCertFile && (
               <div className="op-reg__uploaded">
