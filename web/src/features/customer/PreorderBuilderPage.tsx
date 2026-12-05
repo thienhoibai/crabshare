@@ -99,7 +99,7 @@ export default function PreorderBuilderPage() {
               />
             </OpPanel>
           </div>
-          <OpAside>
+          <OpAside className="customer-deposit-summary">
             <OpDl items={[
               { label: 'Giao tới', value: created.deliveryAddress },
               { label: 'Số lượng', value: `${created.convertedCrabs} con` },

@@ -54,8 +54,9 @@ export default function LeafletLocationMap({ label, readOnly = false, height = 3
   return (
     <>
       <div ref={container} tabIndex={0} aria-label={label} style={{ height, isolation: 'isolate' }} />
+      <OpBtn type="button" variant="ghost" onClick={() => instance.current?.fitBounds([[6.8, 102], [23.4, 117.4]], { padding: [16, 16] })}>Xem toàn Việt Nam</OpBtn>
+      {readOnly && position && <OpBtn type="button" variant="ghost" onClick={() => instance.current?.setView([position.latitude, position.longitude], initialZoom)}>Về vị trí trại</OpBtn>}
       {!readOnly && <>
-        <OpBtn type="button" variant="ghost" onClick={() => instance.current?.fitBounds([[6.8, 102], [23.4, 117.4]], { padding: [16, 16] })}>Xem toàn Việt Nam</OpBtn>
         {zoom < 16 && <small>Chạm để phóng to, rồi đặt ghim đúng vị trí.</small>}
         <OpBtn type="button" variant="ghost" disabled={disabled || zoom < 16} onClick={() => {
           const centerPoint = instance.current?.getCenter().wrap()
