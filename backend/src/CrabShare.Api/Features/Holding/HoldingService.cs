@@ -50,7 +50,7 @@ public sealed record CrabUnitResponse(string CrabCode, string BatchCode, string?
     DateTimeOffset ReceivedAt, IReadOnlyList<BoxHistoryResponse> Boxes, IReadOnlyList<InventoryEventResponse> Events,
     string? GradeAiTag = null, string? GradeAiPrefix = null);
 public sealed record BoxStateResponse(string SlotCode, string SlotStatus, short? RackNo, short? TierNo, short? ColumnNo, string? CrabCode, string? CrabCondition,
-    DateTimeOffset? AssignedAt, string? RowCode = null);
+    DateTimeOffset? AssignedAt, string? RowCode = null, long? EvidenceId = null);
 public sealed record HoldingResponse(string HoldingCode, string BatchCode, string Method, DateTimeOffset StockedAt, DateOnly ExpectedEndDate,
     DateTimeOffset? ActualEndAt, string Status, int Boxed, int Dead, int Restocked, int MaxRestock, int Received);
 
@@ -287,14 +287,14 @@ public sealed class HoldingService(AppDbContext db, ICurrentUser me, TimeProvide
         await access.RequireOperatorOrAdminReadAsync(batch, ct);
         var slotIds = await db.SlotAllocations.Where(a => a.BatchId == batch.BatchId && a.ReleasedAt == null).Select(a => a.SlotId).ToListAsync(ct);
         var open = await db.BoxAssignments.AsNoTracking().Where(a => a.BatchId == batch.BatchId && a.LeftAt == null)
-            .Join(db.CrabUnits, a => a.CrabUnitId, c => c.CrabUnitId, (a, c) => new { a.SlotId, c.CrabCode, c.Condition, a.AssignedAt })
+            .Join(db.CrabUnits, a => a.CrabUnitId, c => c.CrabUnitId, (a, c) => new { a.SlotId, c.CrabCode, c.Condition, a.AssignedAt, a.EvidenceId })
             .ToDictionaryAsync(x => x.SlotId, ct);
         var slots = await db.PhysicalSlots.AsNoTracking().Where(s => slotIds.Contains(s.SlotId)).OrderBy(s => s.SlotCode)
             .Select(s => new { s.SlotId, s.SlotCode, s.Status, s.RowCode, s.RackNo, s.TierNo, s.ColumnNo }).ToListAsync(ct);
         return slots.Select(s =>
         {
             var crab = open.GetValueOrDefault(s.SlotId);
-            return new BoxStateResponse(s.SlotCode, s.Status, s.RackNo, s.TierNo, s.ColumnNo, crab?.CrabCode, crab?.Condition, crab?.AssignedAt, s.RowCode);
+            return new BoxStateResponse(s.SlotCode, s.Status, s.RackNo, s.TierNo, s.ColumnNo, crab?.CrabCode, crab?.Condition, crab?.AssignedAt, s.RowCode, crab?.EvidenceId);
         }).ToList();
     }
 

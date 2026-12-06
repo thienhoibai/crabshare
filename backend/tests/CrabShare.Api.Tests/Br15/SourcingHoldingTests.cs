@@ -553,4 +553,116 @@ public sealed class SourcingHoldingTests(Br15Fixture f) : IClassFixture<Br15Fixt
         await using var db = f.OpenDb();
         Assert.Equal(3, await db.CrabUnits.CountAsync(c => c.BatchId == o.Batch.BatchId));
     }
+
+    [Fact]
+    public async Task Fast_boxing_and_ScanRack_verifies_partial_then_remaining_boxes_and_skips_empty_or_no_crab_photos()
+    {
+        var (o, supplier) = await OpenBatchAsync();
+        var (_, batch1) = await ReceiveAsync(o, supplier);
+
+        using var admin = f.Admin();
+        var registered = await Br15Fixture.Body(await Br15Fixture.PostJson(admin, "/api/admin/devices", new
+        {
+            deviceCode = $"RC-{f.Next()}",
+            deviceType = "RailCamera",
+            operatorId = o.Batch.Farmer.OperatorId,
+            rackCode = "R01",
+        }));
+        var deviceCode = registered.GetProperty("device").GetProperty("deviceCode").GetString()!;
+        var deviceKey = registered.GetProperty("deviceKey").GetString()!;
+
+        // 1. Xếp 2 con đầu vào hộp 0001 & 0002 không chụp ảnh trước -> BoxAssignment.EvidenceId là null.
+        await Br15Fixture.Body(await Br15Fixture.PostJson(o.Farmer, $"/api/batches/{o.Batch.Code}/box-assignments", new
+        {
+            crabCode = batch1[0], slotCode = "0001",
+        }));
+        await Br15Fixture.Body(await Br15Fixture.PostJson(o.Farmer, $"/api/batches/{o.Batch.Code}/box-assignments", new
+        {
+            crabCode = batch1[1], slotCode = "0002",
+        }));
+
+        await using (var dbCheck = f.OpenDb())
+        {
+            var initial = await dbCheck.BoxAssignments.AsNoTracking()
+                .Where(a => a.BatchId == o.Batch.BatchId && a.LeftAt == null).ToListAsync();
+            Assert.Equal(2, initial.Count);
+            Assert.All(initial, a => Assert.Null(a.EvidenceId));
+        }
+
+        using var device = f.Factory.CreateClient();
+        device.DefaultRequestHeaders.Add("X-Device-Key", deviceKey);
+
+        async Task PostBoxScanAsync(string boxCode, int column, string runId)
+        {
+            var meta = JsonSerializer.Serialize(new
+            {
+                messageId = Guid.NewGuid(),
+                deviceCode,
+                deviceType = "RailCamera",
+                rackCode = "R01",
+                boxCode,
+                tier = 1,
+                column,
+                runId,
+                capturedAt = DateTimeOffset.UtcNow,
+                illumination = "IR850",
+            }, Br15Fixture.Json);
+            using var form = new MultipartFormDataContent();
+            form.Add(new StringContent(meta), "meta");
+            var imgContent = new ByteArrayContent(Br15Scenario.Jpeg());
+            imgContent.Headers.ContentType = new MediaTypeHeaderValue("image/jpeg");
+            form.Add(imgContent, "image", $"box{boxCode}.jpg");
+            await Br15Fixture.Body(await device.PostAsync("/api/devices/ingest/box-images", form));
+        }
+
+        // 2. Quét cả dàn 1 lượt khi mới xếp một phần (0001, 0002 có cua; 0003 còn trống).
+        var run1 = $"run-{f.Next()}";
+        await PostBoxScanAsync("0001", 1, run1);
+        await PostBoxScanAsync("0002", 2, run1);
+        await PostBoxScanAsync("0003", 3, run1);
+
+        var boxesAfterRun1 = await Br15Fixture.Body(await o.Farmer.GetAsync($"/api/batches/{o.Batch.Code}/boxes"));
+        var box1AfterRun1 = boxesAfterRun1.EnumerateArray().Single(x => x.GetProperty("slotCode").GetString() == "0001");
+        var box2AfterRun1 = boxesAfterRun1.EnumerateArray().Single(x => x.GetProperty("slotCode").GetString() == "0002");
+        Assert.NotEqual(JsonValueKind.Null, box1AfterRun1.GetProperty("evidenceId").ValueKind);
+        Assert.NotEqual(JsonValueKind.Null, box2AfterRun1.GetProperty("evidenceId").ValueKind);
+        var box1EvidenceId = box1AfterRun1.GetProperty("evidenceId").GetInt64();
+        var box2EvidenceId = box2AfterRun1.GetProperty("evidenceId").GetInt64();
+
+        await using (var dbCheck = f.OpenDb())
+        {
+            var evidences = await dbCheck.Evidences.AsNoTracking()
+                .Where(e => e.BatchId == o.Batch.BatchId).ToListAsync();
+            Assert.Equal(2, evidences.Count);
+            Assert.All(evidences, e =>
+            {
+                Assert.Equal("FarmApi", e.Source);
+                Assert.Equal("Stocking", e.EvidenceKind);
+            });
+            var assignments = await dbCheck.BoxAssignments.AsNoTracking()
+                .Where(a => a.BatchId == o.Batch.BatchId && a.LeftAt == null).ToListAsync();
+            Assert.Equal(2, assignments.Count);
+            Assert.All(assignments, a => Assert.NotNull(a.EvidenceId));
+        }
+
+        // 3. Nhập bổ sung và xếp con thứ 3 vào hộp 0003 -> quét cả dàn lần 2: giữ nguyên EvidenceId của 0001 & 0002, xác nhận cho 0003.
+        var (_, batch2) = await ReceiveAsync(o, supplier);
+        await Br15Fixture.Body(await Br15Fixture.PostJson(o.Farmer, $"/api/batches/{o.Batch.Code}/box-assignments", new
+        {
+            crabCode = batch2[0], slotCode = "0003",
+        }));
+        var boxesBeforeRun2 = await Br15Fixture.Body(await o.Farmer.GetAsync($"/api/batches/{o.Batch.Code}/boxes"));
+        var box3BeforeRun2 = boxesBeforeRun2.EnumerateArray().Single(x => x.GetProperty("slotCode").GetString() == "0003");
+        Assert.Equal(JsonValueKind.Null, box3BeforeRun2.GetProperty("evidenceId").ValueKind);
+
+        var run2 = $"run-{f.Next()}";
+        await PostBoxScanAsync("0001", 1, run2);
+        await PostBoxScanAsync("0002", 2, run2);
+        await PostBoxScanAsync("0003", 3, run2);
+
+        var boxesAfterRun2 = await Br15Fixture.Body(await o.Farmer.GetAsync($"/api/batches/{o.Batch.Code}/boxes"));
+        Assert.Equal(box1EvidenceId, boxesAfterRun2.EnumerateArray().Single(x => x.GetProperty("slotCode").GetString() == "0001").GetProperty("evidenceId").GetInt64());
+        Assert.Equal(box2EvidenceId, boxesAfterRun2.EnumerateArray().Single(x => x.GetProperty("slotCode").GetString() == "0002").GetProperty("evidenceId").GetInt64());
+        Assert.NotEqual(JsonValueKind.Null, boxesAfterRun2.EnumerateArray().Single(x => x.GetProperty("slotCode").GetString() == "0003").GetProperty("evidenceId").ValueKind);
+    }
 }

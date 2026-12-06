@@ -273,8 +273,10 @@ public sealed class DeviceIngestService(AppDbContext db, IFileStorage files, ICr
                 throw new BusinessRuleException("device.box_position_mismatch", "Tầng, cột trong bản tin không khớp bản đồ hộp của dàn (BR-228).");
             var allocation = await db.SlotAllocations.AsNoTracking().Where(a => a.SlotId == slot!.SlotId && a.ReleasedAt == null)
                 .Select(a => (long?)a.BatchId).SingleOrDefaultAsync(ct);
-            var crab = await db.BoxAssignments.AsNoTracking().Where(a => a.SlotId == slot!.SlotId && a.LeftAt == null)
-                .Select(a => (long?)a.CrabUnitId).SingleOrDefaultAsync(ct);
+            var openAssignment = await db.BoxAssignments
+                .Where(a => a.SlotId == slot!.SlotId && a.LeftAt == null)
+                .SingleOrDefaultAsync(ct);
+            var crab = openAssignment?.CrabUnitId;
             await using var buffer = new MemoryStream();
             await image.CopyToAsync(buffer, ct);
             RequireJpeg(buffer, image);
@@ -290,8 +292,15 @@ public sealed class DeviceIngestService(AppDbContext db, IFileStorage files, ICr
                 DetectionConfidence = detection.Confidence is { } conf ? (decimal)conf : null, DetectionModel = detection.ModelVersion, CreatedAt = now,
             };
             db.DeviceImages.Add(row);
+            var confirmsBox = false;
+            Infrastructure.Persistence.Entities.Evidence? createdEvidence = null;
             if (allocation is { } evidenceBatchId)
             {
+                confirmsBox = openAssignment is not null
+                    && openAssignment.BatchId == evidenceBatchId
+                    && openAssignment.EvidenceId is null
+                    && openAssignment.Reason is ("Stock" or "Restock")
+                    && detection.CrabDetected != false;
                 var evidenceRisk = detection.CrabDetected == false ? Math.Round((detection.Confidence ?? 0) * 15m, 2) : 0m;
                 var evidenceStatus = evidenceRisk >= 70 ? "Flagged" : evidenceRisk >= 20 ? "Watch" : "Accepted";
                 var openCapture = detection.CrabDetected == false
@@ -308,6 +317,7 @@ public sealed class DeviceIngestService(AppDbContext db, IFileStorage files, ICr
                     CaptureRequestId = openCapture?.EvidenceRecordId,
                     MediaType = "Photo",
                     Source = "FarmApi",
+                    EvidenceKind = confirmsBox ? (openAssignment!.Reason == "Restock" ? "Restock" : "Stocking") : null,
                     FileUri = stored.Uri,
                     Sha256 = stored.Sha256,
                     CapturedAt = meta.CapturedAt.Value,
@@ -328,9 +338,15 @@ public sealed class DeviceIngestService(AppDbContext db, IFileStorage files, ICr
                     openCapture.Status = "Fulfilled";
                     openCapture.FulfilledAt = now;
                 }
+                createdEvidence = evidence;
                 db.Evidences.Add(evidence);
             }
             await db.SaveChangesAsync(ct);
+            if (confirmsBox && createdEvidence is not null)
+            {
+                openAssignment!.EvidenceId = createdEvidence.EvidenceRecordId;
+                await db.SaveChangesAsync(ct);
+            }
             if (detection.CrabDetected == false && crab is not null && allocation is { } batchId)
             {
                 alertBatch = batchId;

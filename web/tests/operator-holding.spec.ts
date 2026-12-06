@@ -63,7 +63,7 @@ test('modal Xếp cua vào hộp hiển thị sơ đồ lưới theo dàn (tần
   api.get(`/api/batches/${CODE}/boxes`, [])
 
   await page.goto(`/operator/batches/${CODE}/luu-nuoi`)
-  await page.getByRole('button', { name: 'Xếp con cua đầu tiên' }).click()
+  await page.getByRole('button', { name: 'Xếp cua vào hộp' }).click()
 
   const dialog = page.getByRole('dialog', { name: 'Xếp cua vào hộp' })
   const box1 = dialog.getByRole('button', { name: /^Hộp 1 ·/ })
@@ -105,7 +105,7 @@ test('modal Xếp cua ưu tiên đẩy dàn còn hộp trống lên trên cùng 
   api.get(`/api/batches/${CODE}/boxes`, [])
 
   await page.goto(`/operator/batches/${CODE}/luu-nuoi`)
-  await page.getByRole('button', { name: 'Xếp con cua đầu tiên' }).click()
+  await page.getByRole('button', { name: 'Xếp cua vào hộp' }).click()
 
   const dialog = page.getByRole('dialog', { name: 'Xếp cua vào hộp' })
   const rackSelect = dialog.getByRole('combobox', { name: 'Chọn dàn' })
@@ -124,60 +124,99 @@ test('modal Xếp cua ưu tiên đẩy dàn còn hộp trống lên trên cùng 
   await expect(dialog.getByRole('region', { name: 'Dàn 2' })).toHaveCount(0)
 })
 
-test('modal Xếp cua cho phép chụp bằng camera dàn (ScanBox) và tự lùi về chụp tay khi dàn không có camera', async ({ page, api }) => {
+test('xếp nhanh nhiều con vào hộp (kể cả khi mới nhập 2/7 con) rồi quét cả dàn R01 một lượt bằng ScanRack', async ({ page, api }) => {
   const farmSlots = [
     boxOf('1', 'Available', { rowCode: 'A', rackNo: 1, tierNo: 1, columnNo: 1 }),
+    boxOf('3', 'Available', { rowCode: 'A', rackNo: 1, tierNo: 1, columnNo: 2 }),
     boxOf('2', 'Available', { rowCode: 'A', rackNo: 2, tierNo: 1, columnNo: 1 }),
   ]
-  const issuedAt = '2026-12-06T04:50:00Z'
-  let scanned = false
-  api.get('/api/boxes/layout', () => boxLayoutOf(farmSlots))
-  api.get(`/api/batches/${CODE}/boxes`, [])
+  let crabs = [
+    crabOf('C-000101', null, { inventoryStatus: 'Received', receivedWeightG: 350, receivedAt: '2026-12-06T05:00:00Z' }),
+    crabOf('C-000102', null, { inventoryStatus: 'Received', receivedWeightG: 390, receivedAt: '2026-12-06T05:05:00Z' }),
+  ]
+  const batchBoxes: Array<{
+    slotCode: string; slotStatus: string; rowCode: string; rackNo: number; tierNo: number; columnNo: number;
+    crabCode: string; crabCondition: string; assignedAt: string; evidenceId: number | null;
+  }> = []
+  let scannedRack = false
+
+  api.get(`/api/operators/me/batches/${CODE}`, batchOf({ status: 'Sourcing', hasHolding: true, fundedQuantity: 7, plannedQuantity: 7 }))
+  api.get('/api/boxes/layout', () => boxLayoutOf(
+    farmSlots.map((s) => (batchBoxes.some((b) => b.slotCode === s.slotCode) ? { ...s, status: 'Occupied', batchCode: CODE } : s)),
+  ))
+  api.get(`/api/batches/${CODE}/boxes`, () => (
+    scannedRack ? batchBoxes.map((b, i) => ({ ...b, evidenceId: 500 + i })) : batchBoxes
+  ))
+  api.get(`/api/batches/${CODE}/crab-units`, () => crabs)
   api.get('/api/operators/me/devices', [
     deviceOf({ deviceCode: 'RC-01', deviceType: 'RailCamera', scopeType: 'Rack', scope: 'R01', status: 'Active' }),
   ])
   api.post('/api/devices/RC-01/commands', (call) => {
-    scanned = true
-    return { commandId: 88, commandType: (call.body as { commandType: string }).commandType, boxCode: (call.body as { boxCode: string }).boxCode, createdAt: issuedAt }
+    const body = call.body as { commandType: string; boxCode?: string | null }
+    if (body.commandType === 'ScanRack') scannedRack = true
+    return { commandId: 88, commandType: body.commandType, boxCode: body.boxCode ?? null, createdAt: '2026-12-06T05:10:00Z' }
   })
-  api.get('/api/operators/me/slots/1/device-images', () => (scanned ? [{
-    deviceImageId: 501,
-    slotCode: '1',
-    crabCode: null,
-    capturedAt: '2026-12-06T04:50:12Z',
-    receivedAt: '2026-12-06T04:50:13Z',
-    crabDetected: true,
-    detectionConfidence: 0.95,
-    deviceCode: 'RC-01',
-    runId: 'run-1',
-  }] : []))
-  api.post(`/api/batches/${CODE}/box-assignments`, crabOf('C-000101', '1', { inventoryStatus: 'Holding' }))
+  api.post(`/api/batches/${CODE}/box-assignments`, (call) => {
+    const { crabCode, slotCode } = call.body as { crabCode: string; slotCode: string }
+    const slot = farmSlots.find((s) => s.slotCode === slotCode)!
+    crabs = crabs.map((c) => (c.crabCode === crabCode ? { ...c, inventoryStatus: 'Holding', currentSlotCode: slotCode } : c))
+    batchBoxes.push({
+      slotCode, slotStatus: 'Occupied', rowCode: slot.rowCode!, rackNo: slot.rackNo!, tierNo: slot.tierNo!, columnNo: slot.columnNo!,
+      crabCode, crabCondition: 'Healthy', assignedAt: '2026-12-06T05:08:00Z', evidenceId: null,
+    })
+    return crabs.find((c) => c.crabCode === crabCode)!
+  })
 
   await page.goto(`/operator/batches/${CODE}/luu-nuoi`)
-  await page.getByRole('button', { name: 'Xếp con cua đầu tiên' }).click()
+  await page.getByRole('button', { name: 'Xếp cua vào hộp' }).click()
 
   const dialog = page.getByRole('dialog', { name: 'Xếp cua vào hộp' })
+  // Chưa chọn hộp -> không hiện khung chụp thủ công.
+  await expect(dialog.getByText('Chọn một hộp trống ở trên trước khi xác nhận.')).toBeVisible()
+  await expect(dialog.getByText('Chụp hộp đã có cua')).toHaveCount(0)
+
   const rackSelect = dialog.getByRole('combobox', { name: 'Chọn dàn' })
   // Chọn Dàn 2 (không có RailCamera) rồi chọn hộp 2 -> chỉ hiện chụp thủ công.
   await rackSelect.selectOption('A::2')
   await dialog.getByRole('button', { name: /^Hộp 2 ·/ }).click()
   await expect(dialog.getByText('Chụp hộp đã có cua')).toBeVisible()
-  await expect(dialog.getByRole('button', { name: /Quét hộp/ })).toHaveCount(0)
+  await expect(dialog.getByText('Quét cả dàn sau (khuyên dùng)')).toHaveCount(0)
 
-  // Chuyển sang Dàn 1 (có RC-01) và chọn hộp 1 -> mặc định Camera dàn.
+  // Chuyển sang Dàn 1 (có RC-01) và chọn hộp 1 -> mặc định Quét cả dàn sau, không bắt quét từng hộp.
   await rackSelect.selectOption('A::1')
   await dialog.getByRole('button', { name: /^Hộp 1 ·/ }).click()
-  const scanBtn = dialog.getByRole('button', { name: 'Quét hộp 1 bằng camera dàn' })
-  await expect(scanBtn).toBeVisible()
-  await scanBtn.click()
+  await expect(dialog.getByText('Quét cả dàn sau (khuyên dùng)')).toBeVisible()
+  await expect(dialog.getByRole('button', { name: /Quét hộp/ })).toHaveCount(0)
 
-  await expect(dialog.getByText('AI thấy cua · 95%')).toBeVisible({ timeout: 6000 })
+  // Xếp con mới nhất C-000102 vào hộp 1 -> dialog tự mở tiếp cho C-000101 mà không đóng.
   await dialog.getByRole('button', { name: 'Xếp vào hộp' }).click()
+  await expect(dialog).toBeVisible()
+  await expect(dialog.getByRole('combobox', { name: 'Con cua' })).toHaveValue('C-000101')
 
+  // Xếp con cuối cùng C-000101 vào hộp 3 -> dialog tự đóng.
+  await dialog.getByRole('button', { name: /^Hộp 3 ·/ }).click()
+  await dialog.getByRole('button', { name: 'Xếp vào hộp' }).click()
   await expect(dialog).toBeHidden()
+
   expect(api.sent('POST', '/api/evidence')).toEqual([])
-  const [assignWrite] = api.sent('POST', `/api/batches/${CODE}/box-assignments`)
-  expect(assignWrite?.body).toEqual({ crabCode: 'C-000101', slotCode: '1', deviceImageId: 501, replacesCrabCode: null })
+  expect(api.sent('POST', `/api/batches/${CODE}/box-assignments`).map((c) => c.body)).toEqual([
+    { crabCode: 'C-000102', slotCode: '1', replacesCrabCode: null },
+    { crabCode: 'C-000101', slotCode: '3', replacesCrabCode: null },
+  ])
+
+  // Trên tab Lưu nuôi (2/7 con, còn thiếu 5 con chờ nhập nguồn): hiện hộp Chờ quét ảnh và nút Quét cả dàn R01.
+  await expect(page.getByText(/Đã xếp 2\/7 con vào hộp \(còn thiếu 5 con chờ nhập nguồn\)/)).toBeVisible()
+  await page.getByRole('button', { name: 'Danh sách hộp' }).click()
+  await expect(page.getByRole('button', { name: /^1 / })).toContainText('Chờ quét ảnh')
+  await expect(page.getByRole('button', { name: /^3 / })).toContainText('Chờ quét ảnh')
+
+  await page.getByRole('button', { name: 'Quét cả dàn R01 (2 hộp)' }).click()
+  const [scanCmd] = api.sent('POST', '/api/devices/RC-01/commands')
+  expect(scanCmd?.body).toEqual({ commandType: 'ScanRack', boxCode: null, reason: 'Quét cả dàn xác nhận ảnh thả cua' })
+
+  await expect(page.getByText('Đã quét dàn R01 và xác nhận đủ ảnh thả cua.')).toBeVisible({ timeout: 6000 })
+  await expect(page.getByRole('button', { name: /^1 / })).toContainText('Khoẻ')
+  await expect(page.getByRole('button', { name: /^3 / })).toContainText('Khoẻ')
 })
 
 test('tab Lưu nuôi hiển thị đủ 6 hộp cùng dàn theo trạng thái (xanh có cua, trắng trống)', async ({ page, api }) => {
@@ -358,4 +397,42 @@ test('Lập đơn đủ trần không chớp lỗi "tối đa 0 con" khi danh s�
   releasePost!()
   await expect(dialog).toHaveCount(0)
   await expect(page.getByText('Đã lập đơn mua nguồn.')).toBeVisible()
+})
+
+test('tab Lưu nuôi hiển thị ngay mô hình 3D và danh sách hộp trống khi lô chưa có con nào vào hộp', async ({ page, api }) => {
+  const farmSlots = [
+    boxOf('1', 'Available', { rowCode: 'A', rackNo: 1, tierNo: 1, columnNo: 1 }),
+    boxOf('2', 'Available', { rowCode: 'A', rackNo: 1, tierNo: 1, columnNo: 2 }),
+    boxOf('3', 'Available', { rowCode: 'A', rackNo: 1, tierNo: 1, columnNo: 3 }),
+    boxOf('4', 'Available', { rowCode: 'A', rackNo: 1, tierNo: 2, columnNo: 1 }),
+    boxOf('5', 'Available', { rowCode: 'A', rackNo: 1, tierNo: 2, columnNo: 2 }),
+    boxOf('6', 'Occupied', { rowCode: 'A', rackNo: 1, tierNo: 2, columnNo: 3, batchCode: 'OTHER-BATCH' }),
+    boxOf('201', 'Occupied', { rowCode: 'A', rackNo: 2, tierNo: 1, columnNo: 1, batchCode: null }),
+  ]
+  let currentLayout = boxLayoutOf(farmSlots)
+  api.get(`/api/operators/me/batches/${CODE}`, batchOf({ status: 'Sourcing', hasHolding: true }))
+  api.get('/api/boxes/layout', () => currentLayout)
+  api.get(`/api/batches/${CODE}/boxes`, [])
+
+  await page.goto(`/operator/batches/${CODE}/luu-nuoi`)
+  await expect(page.getByText('Lô chưa dùng hộp nào')).toHaveCount(0)
+  await expect(page.getByRole('button', { name: 'Sơ đồ 3D' })).toHaveAttribute('aria-pressed', 'true')
+  await expect(page.locator('.op-3d-host canvas')).toBeVisible()
+
+  await page.getByRole('button', { name: 'Danh sách hộp' }).click()
+  for (const n of ['1', '2', '3', '4', '5']) {
+    await expect(page.getByRole('button', { name: new RegExp(`^${n} `) })).toHaveClass(/is-empty/)
+  }
+  await expect(page.getByRole('button', { name: /^6 / })).toHaveCount(0)
+  await expect(page.getByRole('button', { name: /^201 / })).toHaveCount(0)
+
+  await page.getByRole('button', { name: /^1 / }).click()
+  const assignment = page.getByRole('dialog', { name: 'Xếp cua vào hộp' })
+  await expect(assignment.getByRole('button', { name: /Hộp 1/ })).toHaveAttribute('aria-pressed', 'true')
+  await assignment.getByRole('button', { name: 'Đóng' }).first().click()
+
+  currentLayout = boxLayoutOf([])
+  await page.reload()
+  await expect(page.getByText('Lô chưa dùng hộp nào')).toBeVisible()
+  await expect(page.getByRole('button', { name: 'Xếp con cua đầu tiên' })).toBeVisible()
 })
