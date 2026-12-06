@@ -292,8 +292,10 @@ test('nhập theo tỷ lệ thì gửi tỷ lệ; máy chủ từ chối thì b�
   const amount = page.getByRole('textbox', { name: /^Số tiền/ })
   const reserve = page.getByRole('button', { name: 'Giữ chỗ 15 phút' })
 
-  await page.getByText('Nhập theo tỷ lệ vốn mục tiêu').click()
-  const pct = page.getByLabel(`Tỷ lệ của ${vnd(120_000_000)}`)
+  // Hai ô cạnh nhau, số tiền "hoặc" tỷ lệ, không phải mở thêm mục nào.
+  await expect(page.getByText('hoặc', { exact: true })).toBeVisible()
+  const pct = page.getByRole('textbox', { name: /^Tỷ lệ vốn mục tiêu/ })
+  await expect(pct).toHaveAccessibleName(new RegExp(`Phần trăm của ${vnd(120_000_000)}`))
   await pct.fill('2,555')
   await expect(page.getByText('Tỷ lệ nhận tối đa hai chữ số thập phân.')).toBeVisible()
   await expect(reserve).toBeDisabled()
@@ -311,9 +313,9 @@ test('nhập theo tỷ lệ thì gửi tỷ lệ; máy chủ từ chối thì b�
   await expect(step(page, 3)).toBeVisible()
   await expect(page.getByRole('status').filter({ hasText: 'Đã giữ chỗ' })).toHaveCount(0)
 
-  // Gõ lại số tiền thì gửi số tiền, không gửi tỷ lệ cũ.
+  // Gõ lại số tiền thì ô tỷ lệ tự tính theo (2.500.000 / 120.000.000 ≈ 2,08%), và gửi số tiền, không gửi tỷ lệ.
   await amount.fill('2500000')
-  await expect(pct).toHaveValue('')
+  await expect(pct).toHaveValue('2,08')
   await reserve.click()
   await page.getByRole('dialog', { name: `Giữ chỗ ${vnd(2_500_000)}` }).getByRole('button', { name: 'Giữ chỗ', exact: true }).click()
   await expect(page.getByRole('status').filter({ hasText: `Đã giữ chỗ ${vnd(2_500_000)} tới` })).toBeVisible()

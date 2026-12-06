@@ -1,11 +1,12 @@
-/* Bước 3 của luồng góp vốn (UC10, BR-057): nhập số tiền, hoặc tỷ lệ % vốn mục tiêu (quy đổi qua lại), rồi giữ chỗ.
+/* Bước 3 của luồng góp vốn (UC10, BR-057): hai ô cạnh nhau, số tiền "hoặc" tỷ lệ % vốn mục tiêu; gõ ô này thì ô kia tự tính, rồi giữ chỗ.
    POST /api/batches/{code}/contributions { amount } hoặc { pct }. Giữ chỗ có hạn; quá hạn mà chưa chuyển khoản thì chỗ được trả lại. */
 import { useState } from 'react'
 import type { ContributionResponse, FundingBatchResponse, ReserveContributionRequest } from '../../../shared/api/api.gen'
 import {
-  DecimalInput, Field, MoneyInput, OpBtn, OpConfirm, OpDl, OpMore, OpNote, OpPanel, formatDateTime, formatVnd, moneyToWords, useSend,
+  DecimalInput, Field, MoneyInput, OpBtn, OpConfirm, OpDl, OpNote, OpPanel, formatDateTime, formatVnd, moneyToWords, useSend,
 } from '../../../shared/ui/console'
 import { enc } from '../investorShared'
+import '../investorPages.css'
 
 export function AmountStep({ f, hasConfirmed, onReserved, onContract }: {
   f: FundingBatchResponse
@@ -26,13 +27,19 @@ export function AmountStep({ f, hasConfirmed, onReserved, onContract }: {
 
   const room = f.remainingCapacity
   const pctOk = pct === null || Math.round(pct * 100) / 100 === pct
-  const problem = amount === null || amount <= 0 ? null
-    : byPct && !pctOk ? 'Tỷ lệ nhận tối đa hai chữ số thập phân.'
-      : amount < f.minContribution ? `Góp tối thiểu ${formatVnd(f.minContribution)}.`
-        : amount > room ? `Lô chỉ còn nhận ${formatVnd(room)}.` : null
+  const pctProblem = byPct && !pctOk ? 'Tỷ lệ nhận tối đa hai chữ số thập phân.' : null
+  const amountProblem = amount === null || amount <= 0 || pctProblem ? null
+    : amount < f.minContribution ? `Góp tối thiểu ${formatVnd(f.minContribution)}.`
+      : amount > room ? `Lô chỉ còn nhận ${formatVnd(room)}.` : null
+  const problem = pctProblem ?? amountProblem
   const quick = [f.minContribution, 5_000_000, 10_000_000, 20_000_000, 50_000_000]
     .filter((v, i, all) => v >= f.minContribution && v <= room && all.indexOf(v) === i)
-  const typeAmount = (value: number | null) => { setAmount(value); setByPct(false); setPct(null) }
+  /** Gõ số tiền thì ô tỷ lệ tự hiện tỷ lệ tương ứng (làm tròn hai chữ số), vẫn gửi số tiền. */
+  const typeAmount = (value: number | null) => {
+    setAmount(value)
+    setByPct(false)
+    setPct(value === null || f.targetCapital <= 0 ? null : Math.round((value / f.targetCapital) * 10_000) / 100)
+  }
   const typePct = (value: number | null) => {
     setPct(value)
     setByPct(value !== null)
@@ -55,19 +62,20 @@ export function AmountStep({ f, hasConfirmed, onReserved, onContract }: {
   return (
     <OpPanel title="Số tiền góp" subtitle={`Giữ chỗ ${f.reservationMinutes} phút để chuyển khoản. Quá hạn mà tiền chưa về thì chỗ được trả lại.`}>
       <form className="op-form" onSubmit={(e) => { e.preventDefault(); if (amount && !problem) { reserve.reset(); setConfirming(true) } }}>
-        <Field label="Số tiền" required error={problem} hint={`Từ ${formatVnd(f.minContribution)} đến ${formatVnd(room)}`}>
-          <MoneyInput value={amount} onChange={typeAmount} max={f.maxCapital} autoComplete="off" />
-        </Field>
+        <div className="inv-amount-or">
+          <Field label="Số tiền" required error={amountProblem} hint={`Từ ${formatVnd(f.minContribution)} đến ${formatVnd(room)}`}>
+            <MoneyInput value={amount} onChange={typeAmount} max={f.maxCapital} autoComplete="off" />
+          </Field>
+          <span className="inv-amount-or__word">hoặc</span>
+          <Field label="Tỷ lệ vốn mục tiêu" error={pctProblem} hint={`Phần trăm của ${formatVnd(f.targetCapital)}`}>
+            <DecimalInput value={pct} onChange={typePct} unit="%" autoComplete="off" />
+          </Field>
+        </div>
         {quick.length > 0 && (
           <div className="op-inline">
             {quick.map((q) => <OpBtn key={q} type="button" variant={amount === q ? 'ink' : 'ghost'} sm onClick={() => typeAmount(q)}>{formatVnd(q)}</OpBtn>)}
           </div>
         )}
-        <OpMore label="Nhập theo tỷ lệ vốn mục tiêu">
-          <Field label={`Tỷ lệ của ${formatVnd(f.targetCapital)}`}>
-            <DecimalInput value={pct} onChange={typePct} unit="%" autoComplete="off" />
-          </Field>
-        </OpMore>
         <div className="op-formfoot">
           {hasConfirmed && <OpBtn type="button" variant="ghost" onClick={onContract}>Hợp đồng đã có</OpBtn>}
           <OpBtn type="submit" disabled={!amount || !!problem}>Giữ chỗ {f.reservationMinutes} phút</OpBtn>
