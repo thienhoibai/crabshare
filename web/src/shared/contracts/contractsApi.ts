@@ -39,7 +39,12 @@ export function useContract(id: number | null, pollWhileWaitingFor?: SignerRole)
     queryFn: async () => (await http.get<Contract>(`/api/contracts/${id}`)).data,
     enabled: id !== null,
     retry: false,
-    refetchInterval: (q) => (pollWhileWaitingFor && q.state.data?.nextSigner === pollWhileWaitingFor ? 5000 : false),
+    // Cũng hỏi lại khi file đã ký đang chờ Admin duyệt: duyệt xong là bên ký thấy ngay.
+    refetchInterval: (q) => {
+      const c = q.state.data
+      if (!pollWhileWaitingFor || !c) return false
+      return c.nextSigner === pollWhileWaitingFor || scanPending(c) ? 5000 : false
+    },
   })
 }
 
@@ -111,7 +116,7 @@ export const useApproveScan = () =>
   useContractAction(async (contractId: number) =>
     (await http.post<Contract>(`/api/contracts/${contractId}/scan/approve`, { confirmedBothSigned: true })).data)
 
-/** Bản ký tay đã tải lên và đang chờ Admin đối chiếu. */
+/** File hợp đồng đã ký (ký số hoặc ký tay rồi quét) đã tải lên và đang chờ Admin duyệt. */
 export const scanPending = (c: { signingMethod: string; status: string }) =>
   c.signingMethod === 'OfflineUpload' && (c.status === 'Draft' || c.status === 'OperatorSigned')
 
