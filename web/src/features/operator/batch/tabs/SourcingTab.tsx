@@ -27,8 +27,9 @@ function OrderDialog({ code, maxOrder, onClose }: { code: string; maxOrder: numb
   const create = useSend<ProcurementOrderResponse, ProcurementOrderRequest>('post', `/api/batches/${encodeURIComponent(code)}/procurement-orders`, {
     success: 'Đã lập đơn mua nguồn.', onSuccess: onClose, quietError: true,
   })
-  const fullOrdered = maxOrder !== null && maxOrder <= 0
-  const overOrder = maxOrder !== null && quantity !== null && quantity > maxOrder
+  const submitting = create.isPending || create.isSuccess
+  const fullOrdered = !submitting && maxOrder !== null && maxOrder <= 0
+  const overOrder = !submitting && !fullOrdered && maxOrder !== null && quantity !== null && quantity > maxOrder
   return (
     <OpConfirm
       title="Lập đơn mua nguồn"
@@ -51,7 +52,7 @@ function OrderDialog({ code, maxOrder, onClose }: { code: string; maxOrder: numb
         <Field
           label="Số con"
           required
-          hint={maxOrder !== null && maxOrder > 0 ? `Còn được đặt tối đa ${maxOrder} con` : undefined}
+          hint={!submitting && maxOrder !== null && maxOrder > 0 ? `Còn được đặt tối đa ${maxOrder} con` : undefined}
           error={overOrder ? `Vượt số con còn được đặt của lô (tối đa ${maxOrder} con)` : undefined}
         >
           <NumberInput unit="con" max={100000} value={quantity} onChange={setQuantity} />
@@ -86,12 +87,15 @@ function ReceiptDialog({ order, maxCount, onClose }: { order: ProcurementOrderRe
     success: 'Đã lập phiếu nhận. Chờ Nhân viên kiểm phẩm kiểm đầu vào.', onSuccess: onClose, quietError: true,
   })
   const receivingSites = (sites.data ?? []).filter((s) => s.status === 'Active' && s.siteType !== 'DeliveryAddress')
-  const noneLeft = maxCount <= 0
-  const overLimit = declaredCount !== null && declaredCount > maxCount
+  const submitting = create.isPending || create.isSuccess
+  const noneLeft = !submitting && maxCount <= 0
+  const overLimit = !submitting && !noneLeft && declaredCount !== null && declaredCount > maxCount
   return (
     <OpConfirm
       title="Nhận lô nguồn"
-      sub={`${order.supplierName} · đã nhận ${order.receivedCount}/${order.quantity} con · còn lại ${maxCount} con`}
+      sub={submitting
+        ? `${order.supplierName} · đã nhận ${order.receivedCount}/${order.quantity} con`
+        : `${order.supplierName} · đã nhận ${order.receivedCount}/${order.quantity} con · còn lại ${maxCount} con`}
       confirmLabel="Lập phiếu nhận"
       pending={create.isPending}
       error={create.error}
@@ -107,7 +111,7 @@ function ReceiptDialog({ order, maxCount, onClose }: { order: ProcurementOrderRe
         <Field
           label="Số con"
           required
-          hint={!noneLeft ? `Tối đa ${maxCount} con còn lại` : undefined}
+          hint={!submitting && !noneLeft ? `Tối đa ${maxCount} con còn lại` : undefined}
           error={overLimit ? `Không vượt quá ${maxCount} con còn lại của đơn` : undefined}
         >
           <NumberInput unit="con" max={100000} value={declaredCount} onChange={setDeclaredCount} />
