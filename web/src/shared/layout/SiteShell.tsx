@@ -24,9 +24,9 @@ export function SiteFooter() {
 }
 
 /** Khung trang công khai. narrow: thân trang hẹp cho bài đọc và form. bare: không bọc thân trang (trang tự dàn). */
-export default function SiteShell({ children, narrow = false, bare = false }: { children: ReactNode; narrow?: boolean; bare?: boolean }) {
+export default function SiteShell({ children, narrow = false, bare = false, className }: { children: ReactNode; narrow?: boolean; bare?: boolean; className?: string }) {
   return (
-    <Shell theme="mix">
+    <Shell theme="mix" className={['public-masthead', className].filter(Boolean).join(' ')}>
       <PublicHeader variant="sticky" />
       {bare ? children : <main className={`op-page ${narrow ? 'op-page--narrow' : ''}`}>{children}</main>}
       <SiteFooter />

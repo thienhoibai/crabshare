@@ -1,0 +1,73 @@
+.lot-page {
+  --lot-night: #092924;
+  --lot-ink: #183c32;
+  --lot-apricot: #ffc287;
+  --lot-muted: #486256;
+  --lot-line: #c3d1c2;
+  background: #f7f9f3;
+  font-family: var(--font-sans);
+}
+.lot-catalogue { color: var(--lot-ink); background: #f7f9f3; padding-bottom: clamp(40px, 6vw, 90px); }
+.lot-cover { color: #f6faf3; background: var(--lot-night); }
+.lot-cover__inner, .lot-index { width: min(calc(100% - var(--gut) * 2), 1320px); margin-inline: auto; }
+.lot-cover__inner { display: grid; grid-template-columns: minmax(0,1.25fr) minmax(0,.85fr); align-items: stretch; gap: clamp(20px,5vw,86px); }
+.lot-cover__copy { align-self: center; padding-block: clamp(30px,4.3vw,64px); }
+.lot-cover__home, .lot-cover__crumb { font-size: 14px; color: #cedfd1; }
+.lot-cover .lot-cover__home { color: #f3f6ed; text-decoration: underline; text-underline-offset: 4px; }
+.lot-cover h1 {
+  margin: 18px 0 0; max-width: 15ch; font-size: clamp(38px, 4.7vw, 73px); line-height: 1.04;
+  font-weight: 650; letter-spacing: -.055em; text-wrap: balance;
+}
+.lot-cover h1 em { white-space: nowrap; color: var(--lot-apricot); font-style: normal; }
+.lot-cover__photo { position: relative; min-height: 100%; margin: 0; overflow: hidden; }
+.lot-cover__photo img { position: absolute; width: 100%; height: 100%; inset: 0; object-fit: cover; object-position: center 52%; }
+.lot-index { --fg: var(--lot-ink); --muted: var(--lot-muted); --line: var(--lot-line); --surface: white; }
+.lot-toolbar { display: flex; align-items: center; justify-content: space-between; flex-wrap: wrap; gap: 10px 20px; padding: 18px 0; border-bottom: 1px solid var(--lot-line); }
+.lot-toolbar .op-tabs { display: flex; flex-wrap: wrap; gap: 4px; padding: 3px; border: none; border-radius: 5px; background: #e7eee3; }
+.lot-toolbar .op-tabs button { min-height: 44px; border-radius: 3px; color: #315347; }
+.lot-toolbar .op-tabs button.is-on { background: var(--lot-ink); color: white; box-shadow: none; }
+.lot-toolbar__type { white-space: nowrap; display: flex; align-items: center; gap: 10px; color: var(--lot-muted); font-size: 14px; }
+.lot-toolbar__type select { min-height: 44px; border: 1px solid var(--lot-line); border-radius: 4px; color: var(--lot-ink); background-color: white; }
+.lot-results { margin: 25px 0 16px; font-size: clamp(21px,2vw,30px); font-weight: 650; letter-spacing: -.035em; }
+.lot-grid { display: grid; grid-template-columns: repeat(3,minmax(0,1fr)); gap: clamp(16px,2vw,28px); }
+.lot-grid .op-card {
+  display: flex; flex-direction: column; gap: 0; padding: 0; overflow: hidden;
+  border-radius: 6px; border: 1px solid var(--lot-line); color: var(--lot-ink);
+  text-decoration: none; box-shadow: none; transition: border-color 160ms;
+}
+.lot-grid .op-card:is(:hover,:focus-visible) { transform: none; border-color: #4e7562; box-shadow: none; }
+.lot-catalogue :focus-visible { outline: 3px solid #a7411a; outline-offset: 3px; }
+.lot-cover a:focus-visible { outline-color: var(--lot-apricot); }
+.lot-grid .op-card__media { display: block; width: 100%; border-radius: 0; aspect-ratio: 2.1; background: #e2eade; }
+.lot-grid .op-card__media img { display: block; transition: scale .45s ease-out; }
+.lot-grid .op-card__media > :is(.op-badge,.rd-tag) { top: auto; left: 14px; bottom: 12px; padding: 5px 9px; border-radius: 3px; background: #10382f; color: #fff; }
+.lot-grid .op-card__media > :is(.op-badge,.rd-tag) i { background: #ffc287; }
+.lot-grid .op-card__body { flex: 1; display: flex; flex-direction: column; align-items: stretch; gap: 8px; padding: clamp(16px,1.5vw,23px); }
+.lot-grid .op-card__title { font-size: clamp(20px,1.65vw,26px); font-weight: 650; line-height: 1.18; letter-spacing: -.03em; overflow-wrap: anywhere; }
+.lot-grid .op-card__sub { color: var(--lot-muted); }
+.lot-grid .op-card__body p { margin: 0; }
+.lot-grid .op-meter { margin-block: 4px; }
+.lot-grid .op-meter__top { flex-wrap: wrap; gap: 2px 10px; }
+.lot-grid .rd-bar > i { background: #317658; }
+.lot-grid .op-card__foot { margin-top: auto; padding-top: 12px; }
+.lot-grid .op-card__foot .op-inline { flex-wrap: wrap; }
+.lot-index > .op-state { margin-top: 24px; }
+@media (hover: hover) and (prefers-reduced-motion: no-preference) {
+  .lot-grid .op-card:hover .op-card__media img { scale: 1.035; }
+}
+@media (max-width: 960px) {
+  .lot-grid { grid-template-columns: repeat(2,minmax(0,1fr)); }
+}
+@media (max-width: 660px) {
+  .lot-cover__inner { width: 100%; grid-template-columns: 1fr; gap: 0; }
+  .lot-cover__copy { padding: 26px var(--gut); }
+  .lot-cover h1 { margin-top: 12px; font-size: clamp(35px,8vw,49px); }
+  .lot-cover__photo { min-height: 0; height: clamp(95px,27vw,155px); }
+  .lot-toolbar { align-items: start; }
+  .lot-toolbar .op-tabs { gap: 0; }
+  .lot-toolbar .op-tabs button { padding-inline: 9px; font-size: 13px; }
+  .lot-grid { grid-template-columns: minmax(0,1fr); }
+}
+@media (prefers-reduced-motion: reduce) {
+  .lot-grid .op-card, .lot-grid .op-card__media img { transition: none; }
+}

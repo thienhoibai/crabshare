@@ -45,7 +45,7 @@ test.beforeEach(async ({ api }) => { mockLanding(api) })
 
 test('bố cục mới lấy danh sách công khai, giữ hai CTA và không gọi API ghi', { tag: '@smoke' }, async ({ page, api }) => {
   await page.goto('/')
-  await expect(page.getByRole('heading', { level: 1 })).toHaveText('Góp vốn nuôi cua hộp. Thấy từng hộp, rõ từng đồng.')
+  await expect(page.getByRole('heading', { level: 1 })).toHaveText('Góp vốn nuôi cua. Đặt mua theo lô.')
   await expect(page.locator('#gop-von')).toContainText(first.title)
   const expectedOrder = ['top', 'gop-von', 'trai-nuoi', 'san-luong', 'gia-si', 'thiet-bi', 'truy-xuat', 'hoi-dap', 'bat-dau']
   const order = await page.locator('section[id]').evaluateAll((sections, expected) => sections.map((s) => s.id).filter((id) => expected.includes(id)), expectedOrder)
@@ -55,8 +55,13 @@ test('bố cục mới lấy danh sách công khai, giữ hai CTA và không g�
   expect(api.sent('GET', '/api/batches')[0].query).toEqual({ scope: 'all', batchMode: 'P', page: '1', pageSize: '100' })
   expect(api.sent('GET', '/api/batches')[0].auth).toBeUndefined()
   expect(api.writes()).toEqual([])
-  await expect(page.locator('#top').getByRole('link', { name: 'Góp vốn', exact: true })).toHaveAttribute('href', '/lo')
-  await expect(page.locator('#top').getByRole('link', { name: 'Đặt trước cua', exact: true })).toHaveAttribute('href', '/lo')
+  for (const [name, filter, tab] of [['Góp vốn', 'funding', 'Đang gọi vốn'], ['Đặt trước cua', 'preorder', 'Nhận đặt trước']]) {
+    const action = page.locator('#top').getByRole('link', { name, exact: true })
+    await expect(action).toHaveAttribute('href', '/lo?filter=' + filter)
+    await action.click()
+    await expect(page.getByRole('tab', { name: tab })).toHaveAttribute('aria-selected', 'true')
+    await page.goBack()
+  }
   expect(await forbiddenWords(page)).toEqual([])
 })
 
@@ -494,7 +499,7 @@ test('cẩm nang đầu tư mở sẵn và vẫn có thể thu gọn hoặc đ�
   await expect(investing).toHaveAttribute('aria-expanded', 'true')
   const panel = books.getByRole('region', { name: 'Cẩm nang đầu tư' })
   await expect(panel.locator('summary')).toHaveText(['Góp tối thiểu bao nhiêu?', 'Lô bị lỗ thì sao?'])
-  await expect(panel).toContainText('Trợ lý AI cho cẩm nang này đang được làm.')
+  await expect(books.getByRole('heading', { name: 'Hỏi đáp về nuôi cua và góp vốn' })).toBeVisible()
   await investing.click()
   await expect(panel).toBeHidden()
   await farming.click()

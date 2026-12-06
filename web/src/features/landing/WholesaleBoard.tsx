@@ -192,8 +192,7 @@ export default function WholesaleBoard({ rows }: { rows: LandingWholesaleRow[] }
     <div className="ld-wrap">
       <header className="wb-heading">
         <div>
-          <p className="wb-eyebrow">Chào giá cua</p>
-          <h2 id="wb-title">Cua nào <em>sắp tới ngày?</em></h2>
+          <h2 id="wb-title">Lịch thu hoạch và giá sỉ</h2>
         </div>
         <ul className="wb-legend" aria-label="Chú thích">
           <li><i className="is-raised" />Đã nuôi</li>
