@@ -44,6 +44,7 @@ export default function AdminBatchTerms({ detail }: { detail: AdminBatch }) {
             { label: 'Vốn mục tiêu', value: formatVnd(b.targetCapital) },
             { label: 'Vốn tối thiểu khả thi', value: formatVnd(b.minViableCapital), tone: b.minViableCapital > b.targetCapital ? 'danger' : undefined },
             { label: 'Góp tối thiểu', value: formatVnd(b.minContribution) },
+            { label: 'Tỷ lệ cọc tối thiểu', value: b.minPreorderRatioPct != null ? `${formatNumber(b.minPreorderRatioPct)}%` : 'Chưa khai', tone: b.minPreorderRatioPct == null ? 'danger' : undefined },
             { label: 'Phí nền tảng', value: b.platformFeeRatePct !== null ? `${formatNumber(b.platformFeeRatePct)}% doanh thu` : 'Chốt khi duyệt' },
           ]} />
           {b.remunerationTiers.length > 0 && (

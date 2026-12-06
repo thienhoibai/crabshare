@@ -120,6 +120,7 @@ public sealed class BatchService(AppDbContext db, ICurrentUser me, TimeProvider 
             var batch = NewBatch(req.BatchMode, req.OperatorId, executor);
             // Lô T, A không gọi vốn và không có thù lao người nuôi (BR-020).
             req.Terms.MinViableCapital = null;
+            req.Terms.MinPreorderRatioPct = null;
             req.Terms.RemunerationTiers = [];
             req.Terms.SurvivalThresholdPct = null;
             req.Terms.BaseRemunerationPct = null;
@@ -197,6 +198,7 @@ public sealed class BatchService(AppDbContext db, ICurrentUser me, TimeProvider 
             if (batch!.BatchMode != "P")
             {
                 req.MinViableCapital = null;
+                req.MinPreorderRatioPct = null;
                 req.RemunerationTiers = [];
                 req.SurvivalThresholdPct = null;
                 req.BaseRemunerationPct = null;
@@ -244,6 +246,8 @@ public sealed class BatchService(AppDbContext db, ICurrentUser me, TimeProvider 
         {
             if (req.MinViableCapital is null || string.IsNullOrWhiteSpace(req.MinViableBasis))
                 throw new BusinessRuleException("batch.min_viable_required", "Lô P phải khai vốn tối thiểu khả thi kèm căn cứ (BR-034).");
+            if (req.MinPreorderRatioPct is null)
+                throw new BusinessRuleException("batch.min_preorder_ratio_required", "Lô P phải khai tỷ lệ cọc tối thiểu (cọc đặt trước / số con được góp) để mở Lô (BR-077).");
         }
 
         batch.Title = req.Title.Trim();
@@ -270,6 +274,8 @@ public sealed class BatchService(AppDbContext db, ICurrentUser me, TimeProvider 
         batch.SettlementBasis = req.SettlementBasis;
         // Vốn mục tiêu tính lại khi lưu chi phí; vốn tối thiểu khả thi không vượt mục tiêu (kiểm khi gửi duyệt).
         batch.MinViableCapital = req.MinViableCapital ?? Math.Max(1, (long)batch.TargetCapital);
+        // BR-077: tỷ lệ đặt trước tối thiểu riêng của Lô P (Lô T, A không gọi vốn).
+        batch.MinPreorderRatioPct = batch.BatchMode == "P" ? req.MinPreorderRatioPct : null;
         batch.UpdatedAt = now;
         pendingOffers = offers;
         pendingTiers = tiers;
@@ -558,6 +564,8 @@ public sealed class BatchService(AppDbContext db, ICurrentUser me, TimeProvider 
             var target = CostPerCrab(total, batch.SeedQuantity) * batch.SeedQuantity;
             if (batch.MinViableCapital > target)
                 throw new BusinessRuleException("batch.min_viable_above_target", "Vốn tối thiểu khả thi không được lớn hơn vốn mục tiêu (BR-034).");
+            if (batch.MinPreorderRatioPct is null)
+                throw new BusinessRuleException("batch.min_preorder_ratio_required", "Lô P phải khai tỷ lệ cọc tối thiểu (cọc đặt trước / số con được góp) để mở Lô (BR-077).");
             var tiers = await db.RemunerationTiers.Where(t => t.BatchId == batch.BatchId).OrderBy(t => t.TierNo)
                 .Select(t => new RemunerationTierRequest { SurvivalFromPct = t.SurvivalFromPct, SurvivalToPct = t.SurvivalToPct, RatePct = t.RatePct })
                 .ToListAsync(ct);
@@ -712,7 +720,8 @@ public sealed class BatchService(AppDbContext db, ICurrentUser me, TimeProvider 
             b.SurvivalThresholdPct, b.BaseRemunerationPct, tiers, b.FloorPricePerKg is { } floor ? (long)floor : null,
             refs.FirstOrDefault(r => r.PartyId == b.OfftakeBuyerPartyId), b.SettlementBasis, b.PlatformFeeRatePct, offers, plan,
             b.FundingOpenAt, b.FundingDeadline, b.PreorderDeadline, b.RejectionReason, b.CancelReason,
-            editable, editable, canWrite && Cancellable.Contains(b.Status) && b.CapitalClosedAt is null, b.FarTrancheMinVnd, b.AllowLocalRemainder);
+            editable, editable, canWrite && Cancellable.Contains(b.Status) && b.CapitalClosedAt is null, b.FarTrancheMinVnd, b.AllowLocalRemainder,
+            b.MinPreorderRatioPct);
     }
 
     /// <summary>BR-146: số tiền mốc = tỷ lệ của mốc × Chi phí chuẩn mỗi con × số con được cấp vốn.</summary>

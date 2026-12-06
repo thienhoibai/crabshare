@@ -102,7 +102,9 @@ public sealed class FundingCloseService(AppDbContext db, IAuditLog audit, TimePr
             var funded = perCrab > 0 ? (int)Math.Min(batch.SeedQuantity, (long)confirmedTotal / perCrab) : 0;
             var deposited = await hooks.DepositedPreorderCrabsAsync(batch.BatchId, ct);
             var ratio = funded > 0 ? deposited * 100m / funded : 0;
-            var minRatio = await parameters.GetAsync(CrabShare.Api.Common.Parameters.ParamKeys.MinPreorderRatioPct, batch.FundingOpenAt, ct);
+            // Tỷ lệ đặt trước tối thiểu của chính Lô (người nuôi khai ở form Lô, ghi trong hợp đồng); Lô cũ chưa có thì lấy tham số nền tảng.
+            var minRatio = batch.MinPreorderRatioPct
+                ?? await parameters.GetAsync(CrabShare.Api.Common.Parameters.ParamKeys.MinPreorderRatioPct, batch.FundingOpenAt, ct);
             if (confirmedTotal < batch.MinViableCapital || funded == 0)
             {
                 const string reason = "Vốn đã xác nhận thấp hơn vốn tối thiểu khả thi";

@@ -59,6 +59,9 @@ public sealed class BatchRequest : IValidatableObject
     [Range(typeof(long), "1", "999999999999999999")] public long? MinViableCapital { get; set; }
     [StringLength(300)] public string? MinViableBasis { get; set; }
 
+    /// <summary>Lô P: tỷ lệ đặt trước tối thiểu để mở Lô (%, BR-077). Bắt buộc với Lô P; ghi vào hợp đồng góp vốn, job chốt vốn dùng tỷ lệ này.</summary>
+    [Range(typeof(decimal), "0", "100", ErrorMessage = "Tỷ lệ cọc tối thiểu phải từ 0 đến 100%.")] public decimal? MinPreorderRatioPct { get; set; }
+
     /// <summary>Lô P: ngưỡng tỷ lệ sống, tỷ lệ thù lao cơ sở và các bậc thù lao (BR-046, BR-047).</summary>
     [Range(typeof(decimal), "0", "100")] public decimal? SurvivalThresholdPct { get; set; }
     [Range(typeof(decimal), "0", "100")] public decimal? BaseRemunerationPct { get; set; }
@@ -212,4 +215,5 @@ public sealed record BatchResponse(
     long? FloorPricePerKg, PartyRefResponse? OfftakeBuyer, string SettlementBasis, decimal? PlatformFeeRatePct,
     IReadOnlyList<OfferResponse> Offers, CostPlanResponse? CostPlan,
     DateTimeOffset? FundingOpenAt, DateTimeOffset? FundingDeadline, DateTimeOffset? PreorderDeadline,
-    string? RejectionReason, string? CancelReason, bool CanEdit, bool CanSubmit, bool CanCancel, long FarTrancheMinVnd, bool AllowLocalRemainder);
+    string? RejectionReason, string? CancelReason, bool CanEdit, bool CanSubmit, bool CanCancel, long FarTrancheMinVnd, bool AllowLocalRemainder,
+    decimal? MinPreorderRatioPct);

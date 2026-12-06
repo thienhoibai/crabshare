@@ -139,6 +139,7 @@ export default function OverviewTab({ code, batch: b }: BatchTabProps) {
               { label: 'Vốn mục tiêu', value: plan ? formatVnd(b.targetCapital) : '—' },
               { label: 'Chi phí chuẩn mỗi con', value: plan ? formatVnd(plan.costPerCrab) : '—' },
               { label: 'Góp tối thiểu', value: formatVnd(b.minContribution) },
+              { label: 'Tỷ lệ cọc tối thiểu', value: b.minPreorderRatioPct != null ? `${b.minPreorderRatioPct}%` : '—' },
               { label: 'Hạn góp vốn', value: formatDateTime(b.fundingDeadline) || '—' },
             ]} />
             <OpMore label="Vốn và thù lao">

@@ -110,6 +110,7 @@ internal static class Br15DemoSeeder
         pBatch.StandardCostPerCrab = 425_000;
         pBatch.TargetCapital = pBatch.MaxCapital = 17_000_000;
         pBatch.MinViableCapital = 8_500_000;
+        pBatch.MinPreorderRatioPct = 30;
         pBatch.TotalConfirmedCapital = 17_000_000;
         pBatch.PlatformFeeRatePct = 2;
         pBatch.MinContribution = 1_000_000;

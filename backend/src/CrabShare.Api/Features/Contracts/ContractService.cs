@@ -525,7 +525,7 @@ public sealed class ContractService(
     /// Không có khoản góp (<paramref name="contribution"/> null) là bản nháp của Lô: lấy kế hoạch chi phí mới nhất kể cả chưa khoá,
     /// Chi phí chuẩn mỗi con và vốn mục tiêu tính từ kế hoạch đó, phí và mức góp tối thiểu theo tham số hiện hành, phần nhà đầu tư để chấm.
     /// </remarks>
-    private async Task<Dictionary<string, string>> PlaceholdersAsync(Batch batch, Contribution? contribution, string contractNo, DateTimeOffset now, CancellationToken ct)
+    internal async Task<Dictionary<string, string>> PlaceholdersAsync(Batch batch, Contribution? contribution, string contractNo, DateTimeOffset now, CancellationToken ct)
     {
         var investor = contribution?.Investor;
         var preview = contribution is null;
@@ -644,7 +644,8 @@ public sealed class ContractService(
             ["batch.floor_price_per_kg"] = Vnd(batch.FloorPricePerKg),
             ["settlement.feedback_days"] = Param(ParamKeys.SettlementFeedbackDays) is { Length: > 0 } days ? days : "7",
             ["param.hold_minutes"] = Param(ParamKeys.ContributionHoldMinutes),
-            ["param.min_preorder_pct"] = Param(ParamKeys.MinPreorderRatioPct),
+            // BR-077: tỷ lệ đặt trước tối thiểu người nuôi khai cho Lô; Lô cũ chưa có thì lấy tham số nền tảng.
+            ["param.min_preorder_pct"] = batch.MinPreorderRatioPct is { } minPreorder ? Pct(minPreorder) : Param(ParamKeys.MinPreorderRatioPct),
             ["param.deposit_pct"] = Param(ParamKeys.DepositRatePct),
             ["param.return_window_hours"] = Param(ParamKeys.ReturnWindowHours),
             // Phụ lục: dòng bảng Markdown
