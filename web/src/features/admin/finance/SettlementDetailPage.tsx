@@ -13,35 +13,27 @@ import { Cell } from '../quality/shared'
 import SettlementActions from './SettlementActions'
 import SettlementFeedback from './SettlementFeedback'
 import { InvestorLines, SettlementSheet } from './SettlementSheet'
-import { BANK_POLL_MS, SETTLEMENT_INSTRUCTION_TYPES, awaitingBank, isLocked, operatorPayout } from './financeModel'
+import { BANK_POLL_MS, SETTLEMENT_INSTRUCTION_TYPES, awaitingBank, isLocked } from './financeModel'
+import { SettlementAmountDetail } from './SettlementAmountDetail'
+import { settlementAmounts, type AmountKey } from './settlementAmounts'
 
 type Tab = 'sheet' | 'investors' | 'feedback' | 'instructions'
 
 const crumb = <OpBack href="/admin/settlements"><ArrowLeft size={16} /> Quyết toán</OpBack>
 
-function facts(s: SettlementResponse): Fact[] {
-  const b = s.breakdown
-  const revenue: Fact = { label: 'Doanh thu thực thu', value: formatVnd(s.actualRevenue) }
-  if (b.mode === 'P') {
-    return [
-      revenue,
-      { label: 'Còn lại sau phí và chi phí', value: formatVnd(s.revenuePool), tone: s.revenuePool < 0 ? 'danger' : 'ok' },
-      { label: 'Nhà đầu tư thực nhận', value: formatVnd(s.totalNetPayout) },
-      { label: 'Người nuôi nhận', value: formatVnd(operatorPayout(s)) },
-    ]
-  }
-  if (b.mode === 'T') {
-    return [
-      revenue,
-      { label: 'Giá vốn và chi phí', value: formatVnd(s.lockedStandardCost) },
-      { label: 'Kết quả thương vụ', value: formatVnd(s.revenuePool), tone: s.revenuePool < 0 ? 'danger' : 'ok' },
-    ]
-  }
-  return [
-    revenue,
-    { label: 'Hoa hồng của nền tảng', value: formatVnd(b.commissionAmount) },
-    { label: 'Trả nhà cung cấp', value: formatVnd(b.supplierPayout) },
-  ]
+function facts(s: SettlementResponse, onDetail: (key: AmountKey) => void): Fact[] {
+  const keys: AmountKey[] = s.breakdown.mode === 'P' ? ['revenue', 'pool', 'investor', 'operator']
+    : s.breakdown.mode === 'T' ? ['revenue', 'cost', 'pool'] : ['revenue', 'commission', 'supplier']
+  const amounts = settlementAmounts(s)
+  return keys.map(key => {
+    const { title, amount } = amounts[key]
+    return {
+      label: title, tone: key === 'pool' ? (amount < 0 ? 'danger' : 'ok') : undefined,
+      value: <button type="button" aria-haspopup="dialog" className="settlement-amount settlement-amount--card"
+        aria-label={`Xem chi tiết · ${title}`} title={`Xem nguồn và cách tính · ${title}`}
+        onClick={() => onDetail(key)}>{formatVnd(amount)}</button>,
+    }
+  })
 }
 
 /** Các lệnh chi mà việc duyệt bảng đã lập cho Lô này. */
@@ -78,6 +70,7 @@ export default function SettlementDetailPage() {
     refetchInterval: (query) => (query.state.data?.status === 'Approved' ? BANK_POLL_MS : false),
   })
   const [picked, setPicked] = useState<Tab>('sheet')
+  const [detail, setDetail] = useState<AmountKey | null>(null)
 
   if (!valid) {
     return (
@@ -108,11 +101,12 @@ export default function SettlementDetailPage() {
               title={`Quyết toán ${s.batchTitle}`}
               action={<StatusBadge kind="settlement" value={s.status} />}
             />
-            <OpFacts items={facts(s)} />
+            <OpFacts items={facts(s, setDetail)} />
+            {detail && <SettlementAmountDetail s={s} amountKey={detail} onClose={() => setDetail(null)} />}
             <div className="op-split">
               <div>
                 {tabs.length > 1 && <OpTabs items={tabs} value={tab} onChange={setPicked} />}
-                {tab === 'sheet' && <SettlementSheet s={s} />}
+                {tab === 'sheet' && <SettlementSheet s={s} onDetail={setDetail} />}
                 {tab === 'investors' && <InvestorLines s={s} />}
                 {tab === 'feedback' && <SettlementFeedback s={s} />}
                 {tab === 'instructions' && <SettlementInstructions s={s} />}

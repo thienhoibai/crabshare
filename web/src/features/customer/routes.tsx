@@ -10,12 +10,14 @@ const PreorderBuilderPage = lazy(() => import('./PreorderBuilderPage'))
 const OrderDetailPage = lazy(() => import('./OrderDetailPage'))
 const DeliveriesPage = lazy(() => import('./DeliveriesPage'))
 const SitesPage = lazy(() => import('./SitesPage'))
+const ResalePage = lazy(() => import('./ResalePage'))
 const ProfilePage = lazy(() => import('./ProfilePage'))
 const NotificationsPage = lazy(() => import('./NotificationsPage'))
 
 export const customerRoutes: RouteObject[] = [
   { path: '/khach', element: <MyOrdersPage /> },
   { path: '/khach/lo', element: <BatchExplorePage customer /> },
+  { path: '/khach/mua-truc-tiep', element: <ResalePage /> },
   { path: '/khach/lo/:code', element: <BatchPublicPage customer /> },
   { path: '/khach/dat-truoc/:code', element: <PreorderBuilderPage /> },
   { path: '/khach/don/:orderNo', element: <OrderDetailPage /> },

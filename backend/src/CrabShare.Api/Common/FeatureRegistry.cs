@@ -61,6 +61,7 @@ public static class FeatureRegistry
         services.AddScoped<RefundService>();          // lệnh hoàn tiền dùng chung (TH-06, NH-07, NH-11, TH-07)
         services.AddScoped<PaymentInstructionQueryService>(); // UC40 danh sách lệnh chi cho admin (TH-07, TH-10)
         services.AddScoped<DisbursementService>();    // TH-10 giải ngân theo mốc (UC18)
+        services.AddScoped<IncomingReconciliationService>();
         services.AddScoped<PayoutSendService>();      // TH-10 gửi lệnh chi + đối soát (UC40)
         services.AddScoped<IPaymentEmailNotifier, PaymentEmailNotifier>(); // gửi email thông báo giải ngân / chi trả / nộp tiền
         services.AddScoped<IWorkflowEmailNotifier, WorkflowEmailNotifier>(); // gửi email thông báo nghiệp vụ toàn hệ thống

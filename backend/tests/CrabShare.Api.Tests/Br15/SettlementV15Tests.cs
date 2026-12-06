@@ -121,6 +121,90 @@ public sealed class SettlementV15Tests(Br15Fixture f) : IClassFixture<Br15Fixtur
         return codes;
     }
 
+    private async Task CheckReconciliationBeforeApprovalAsync(HttpClient admin, HttpClient farmer, long id, long batchId, string batchCode)
+    {
+        await using var db = f.OpenDb();
+        var account = await db.BatchAccounts.Where(a => a.BatchId == batchId).Select(a => a.BatchRecordId).SingleAsync();
+        var before = await db.PaymentInstructions.CountAsync(i => i.BatchAccountId == account);
+        var approve = $"/api/admin/settlements/{id}/approve";
+
+        ProviderTransaction Movement(string direction) => new()
+        {
+            BatchAccountId = account, ProviderTxnId = $"WF04-{Guid.NewGuid():N}", ReferenceCode = "WF04-TEST",
+            Direction = direction, Amount = 1, MatchStatus = "Matched",
+            OccurredAt = DateTimeOffset.UtcNow, ReceivedAt = DateTimeOffset.UtcNow,
+        };
+
+        var credit = Movement("In");
+        db.ProviderTransactions.Add(credit);
+        await db.SaveChangesAsync();
+        Assert.Equal("settlement.balance_mismatch", await Br15Fixture.ErrorCode(await admin.PostAsync(approve, null))); // thừa 1 đ
+
+        var debit = Movement("Out");
+        db.ProviderTransactions.AddRange(debit, Movement("Out"));
+        await db.SaveChangesAsync();
+        Assert.Equal("settlement.balance_mismatch", await Br15Fixture.ErrorCode(await admin.PostAsync(approve, null))); // thiếu 1 đ
+
+        credit.MatchStatus = "Unmatched";
+        var previous = Movement("In");
+        var now = DateTimeOffset.UtcNow;
+        var order = new SalesOrder
+        {
+            BatchId = batchId, CustomerId = await db.SalesOrders.Where(o => o.BatchId == batchId).Select(o => o.CustomerId).FirstAsync(),
+            OrderNo = $"OD{Guid.NewGuid():N}"[..12].ToUpperInvariant(), OrderType = "InvoicedSale", SaleReason = "Surplus", Status = "Completed",
+            TotalAmount = previous.Amount + credit.Amount, PaidAt = now, CompletedAt = now, CreatedAt = now, UpdatedAt = now,
+            PlacedAt = now, RecipientName = "Nhà hàng", RecipientPhone = "0901234567", ShippingAddress = "Địa điểm nhận",
+        };
+        previous.ReferenceCode = order.OrderNo;
+        db.SalesOrders.Add(order);
+        db.ProviderTransactions.Add(previous); // số dư đã khớp, còn một khoản chưa đối soát
+        await db.SaveChangesAsync();
+        var check = await Br15Fixture.Body(await admin.GetAsync($"/api/batches/{batchCode}/settlement-readiness"));
+        var conditions = check.GetProperty("conditions").EnumerateArray().ToArray();
+        Assert.Equal(6, conditions.Length);
+        var missing = Assert.Single(conditions, c => !c.GetProperty("met").GetBoolean());
+        Assert.Equal("money_matched", missing.GetProperty("code").GetString());
+        Assert.Equal(1, missing.GetProperty("pending").GetInt32());
+
+        using var rejected = await admin.PostAsync(approve, null);
+        Assert.Equal(HttpStatusCode.UnprocessableEntity, rejected.StatusCode);
+        var problem = await rejected.Content.ReadFromJsonAsync<JsonElement>();
+        Assert.Equal("settlement.not_ready", problem.GetProperty("code").GetString());
+        Assert.Contains("1 giao dịch của lô chưa khớp", problem.GetProperty("detail").GetString());
+        Assert.Equal("settlement.not_approved", await Br15Fixture.ErrorCode(await admin.PostAsync($"/api/admin/settlements/{id}/send-payouts", null)));
+        var sheet = await db.Settlements.AsNoTracking().Include(s => s.Batch).SingleAsync(s => s.SettlementRecordId == id);
+        Assert.Equal("Proposed", sheet.Status);
+        Assert.Equal("Settling", sheet.Batch.Status);
+        Assert.Null(sheet.ApprovedAt);
+        Assert.Equal(before, await db.PaymentInstructions.CountAsync(i => i.BatchAccountId == account));
+
+        var matchUrl = $"/api/admin/payments/unmatched/{credit.PaymentRecordId}";
+        Assert.Equal(HttpStatusCode.Forbidden, (await farmer.GetAsync(matchUrl + "/orders")).StatusCode);
+        Assert.Equal(HttpStatusCode.Forbidden, (await Br15Fixture.PostJson(farmer, matchUrl + "/match", new { order.OrderNo })).StatusCode);
+        var options = await Br15Fixture.Body(await admin.GetAsync(matchUrl + "/orders"));
+        var option = Assert.Single(options.EnumerateArray());
+        Assert.Equal(order.OrderNo, option.GetProperty("orderNo").GetString());
+        Assert.Equal(previous.Amount, option.GetProperty("matchedAmount").GetDecimal());
+        Assert.Equal("payment.order_not_matchable", await Br15Fixture.ErrorCode(await Br15Fixture.PostJson(admin, matchUrl + "/match", new { orderNo = "OD-OTHER" })));
+        var readsBefore = await db.ProviderTransactions.CountAsync(t => t.BatchAccountId == account);
+        var responses = await Task.WhenAll(Enumerable.Range(0, 2).Select(_ =>
+            Br15Fixture.PostJson(admin, matchUrl + "/match", new { order.OrderNo })));
+        var matched = await Br15Fixture.Body(Assert.Single(responses, r => r.IsSuccessStatusCode));
+        Assert.Equal(id, matched.GetProperty("settlementId").GetInt64());
+        Assert.Equal(HttpStatusCode.Conflict, Assert.Single(responses, r => !r.IsSuccessStatusCode).StatusCode);
+        Assert.Equal(2, await db.PaymentApplications.CountAsync(a => a.TargetId == order.OrderId && a.TargetType == "OrderPayment"));
+        Assert.Equal(order.TotalAmount, await db.PaymentApplications.Where(a => a.TargetId == order.OrderId && a.TargetType == "OrderPayment").SumAsync(a => a.Amount));
+        Assert.Equal(readsBefore, await db.ProviderTransactions.CountAsync(t => t.BatchAccountId == account));
+        Assert.Equal(1, await db.AuditLogs.CountAsync(a => a.EntityType == "provider_transaction" && a.EntityId == credit.PaymentRecordId && a.ActionType == "match_to_order"));
+        var ready = await Br15Fixture.Body(await admin.GetAsync($"/api/batches/{batchCode}/settlement-readiness"));
+        Assert.True(ready.GetProperty("ready").GetBoolean());
+        debit.MatchStatus = "Unmatched"; // cùng số dư, chỉ còn một giao dịch chi chưa khớp
+        await db.SaveChangesAsync();
+        Assert.Equal("settlement.not_ready", await Br15Fixture.ErrorCode(await admin.PostAsync(approve, null)));
+        debit.MatchStatus = "Matched";
+        await db.SaveChangesAsync();
+    }
+
     [Theory]
     [InlineData(0L)]
     [InlineData(200_000L)]
@@ -193,9 +277,13 @@ public sealed class SettlementV15Tests(Br15Fixture f) : IClassFixture<Br15Fixtur
             investor = await db.CapitalShares.Where(s => s.BatchId == set.Batch.BatchId).Select(s => s.InvestorId).SingleAsync();
         await PayoutAccountAsync(null, set.Batch.Farmer.OperatorId);
         await PayoutAccountAsync(investor, null);
+        // Không phụ phí: đi thẳng tới duyệt. Có phụ phí: thử chặn sai lệch rồi xử lý trên cùng bảng.
+        if (deliveryFee > 0) await CheckReconciliationBeforeApprovalAsync(admin, farmer, id, set.Batch.BatchId, set.Batch.Code);
         // BR-205: số dư theo đối soát = 100.000.200 góp + 262.400 tiền hàng = 257.152 + 100.000.200 + 5.248.
         var approved = await Br15Fixture.Body(await admin.PostAsync($"/api/admin/settlements/{id}/approve", null));
         Assert.Equal("Approved", approved.GetProperty("status").GetString());
+        Assert.Equal("Settling", approved.GetProperty("batchStatus").GetString());
+        Assert.Equal("settlement.already_approved", await Br15Fixture.ErrorCode(await admin.PostAsync($"/api/admin/settlements/{id}/approve", null)));
         await using (var db = f.OpenDb())
         {
             var account = await db.BatchAccounts.Where(a => a.BatchId == set.Batch.BatchId).Select(a => a.BatchRecordId).SingleAsync();
@@ -237,6 +325,12 @@ public sealed class SettlementV15Tests(Br15Fixture f) : IClassFixture<Br15Fixtur
         Assert.Equal("T", tCalc.GetProperty("breakdown").GetProperty("mode").GetString());
         Assert.Equal(150_000, tCalc.GetProperty("lockedStandardCost").GetInt64());
         Assert.Equal(54_800, tCalc.GetProperty("revenuePool").GetInt64());
+        var tId = tCalc.GetProperty("settlementId").GetInt64();
+        var tSources = await Br15Fixture.Body(await admin.GetAsync($"/api/admin/settlements/{tId}/sources"));
+        var purchase = Assert.Single(tSources.GetProperty("purchases").EnumerateArray());
+        Assert.Equal(600, purchase.GetProperty("acceptedWeightG").GetInt64());
+        Assert.Equal(250_000m, purchase.GetProperty("unitPrice").GetDecimal());
+        Assert.Equal(150_000, purchase.GetProperty("amount").GetInt64());
         Assert.Equal(0, tCalc.GetProperty("lines").GetArrayLength());
         var tDone = await Br15Fixture.Body(await admin.PostAsync($"/api/admin/settlements/{tCalc.GetProperty("settlementId").GetInt64()}/approve", null));
         Assert.Equal("Closed", tDone.GetProperty("batchStatus").GetString());
