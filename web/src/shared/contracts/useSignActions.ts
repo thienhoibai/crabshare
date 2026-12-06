@@ -13,7 +13,9 @@ export function useSignActions(contractId: number | null | undefined): SignActio
       if (contractId == null) return
       withdraw.reset()
       sign.mutate(contractId, {
-        onSuccess: (c) => toast(c.status === 'FullySigned' ? 'Đã ký hợp đồng. Hợp đồng đủ chữ ký hai Bên.' : 'Đã ký hợp đồng.'),
+        onSuccess: (c) => toast(c.status === 'FullySigned' ? 'Đã ký hợp đồng. Hợp đồng đủ chữ ký hai Bên.'
+          : c.status === 'InvestorSigned' ? 'Đã ký hợp đồng. Đã báo người nuôi ký.'
+            : c.status === 'OperatorSigned' ? 'Đã ký hợp đồng. Đã báo nhà đầu tư ký.' : 'Đã ký hợp đồng.'),
       })
     },
     onWithdrawScan: () => {

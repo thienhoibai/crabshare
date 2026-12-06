@@ -405,6 +405,7 @@ test('hộ nuôi tạm dừng gửi kháng nghị và Admin khôi phục trên /
   api.get('/api/operators/me/evidence', paged([], 50))
   api.get('/api/operators/me/devices', [])
   api.get('/api/operator/tranches', [])
+  api.get('/api/operator/contracts', [])
   api.post('/api/operators/me/appeal', (call) => {
     me = { ...me, appealReason: (call.body as { reason: string }).reason, appealedAt: '2026-11-29T05:00:00Z' }
     return me
@@ -465,6 +466,7 @@ test('điền mới trên /dang-ky-ho-nuoi bấm Gửi hồ sơ xét duyệt l�
     app = { ...(app ?? draftApp), hasFarmPhoto: true, farmPhotos: photos }
     return photos[0]
   })
+  api.get('/api/operators/me/farm-photos/1', file(PNG, 'image/png'))
   api.post('/api/operators/me/submit', () => {
     app = { ...(app ?? draftApp), hasFarmPhoto: true, status: 'Submitted', submittedAt: '2026-12-05T10:01:00Z', canEdit: false, canSubmit: false }
     return app

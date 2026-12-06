@@ -175,22 +175,16 @@ export default function AssignBoxDialog({ code, boxes, crabs, presetSlot, preset
                   options={[
                     {
                       value: 'rack-scan',
-                      label: 'Quét cả dàn sau (khuyên dùng)',
-                      hint: `Bỏ cua vào hộp trước, xong đợt bấm Quét cả dàn ${railCamera.scope} (${railCamera.deviceCode}) 1 lượt${railCamera.status === 'Active' ? '' : ' · Ngoại tuyến'}`,
+                      label: 'Quét cả dàn sau',
                     },
                     { value: 'manual', label: 'Chụp thủ công ngay', hint: 'Chụp hoặc tải ảnh từ máy cho riêng hộp này' },
                   ]}
                 />
               </Field>
               {effectiveSource === 'rack-scan' ? (
-                <>
-                  {railCamera.status !== 'Active' && (
-                    <OpNote tone="danger">Camera dàn đang ngoại tuyến. Vẫn có thể xếp cua trước hoặc chuyển sang Chụp thủ công ngay.</OpNote>
-                  )}
-                  <OpNote tone="info">
-                    Bỏ cua vào hộp {targetSlot} rồi bấm <b>Xếp vào hộp</b> ngay (không cần chờ camera từng hộp). Xếp xong đợt — kể cả khi lô mới nhận một phần như 5/7 con — bấm <b>Quét cả dàn</b> ở màn hình Lưu nuôi để chụp xác nhận 1 lượt.
-                  </OpNote>
-                </>
+                railCamera.status !== 'Active' && (
+                  <OpNote tone="danger">Camera dàn đang ngoại tuyến. Vẫn có thể xếp cua trước hoặc chuyển sang Chụp thủ công ngay.</OpNote>
+                )
               ) : (
                 <OpPhoto value={photo} onChange={setPhoto} label="Chụp hộp đã có cua" />
               )}

@@ -122,8 +122,11 @@ public sealed class PartyDirectory(AppDbContext db, TimeProvider clock)
                     p => p.RegistrationNo == farm.BusinessRegNo && p.PartyId != partyId, ct)
                     ? party.RegistrationNo
                     : farm.BusinessRegNo;
-                // Duyệt vai trò người nuôi không xác nhận bộ giấy tờ pháp lý của nhà đầu tư.
-                if (!party.LegalDossierVerified || party.LegalName != farm.LegalName ||
+                var hasDocuments = await db.PartyDocuments.AnyAsync(d => d.PartyId == partyId && d.RemovedAt == null, ct);
+                // Admin đã đối chiếu giấy ĐKKD khi duyệt hộ nuôi nên xác nhận luôn giấy tờ pháp lý; không có giấy tờ thì không xác nhận.
+                if (party.PartyType != "Individual" && hasDocuments)
+                    party.VerifiedBy = farm.ApprovedBy;
+                else if (!party.LegalDossierVerified || party.LegalName != farm.LegalName ||
                     party.RegistrationNo != registrationNo)
                     party.VerifiedBy = null;
                 party.LegalName = farm.LegalName;

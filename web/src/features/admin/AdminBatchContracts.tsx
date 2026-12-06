@@ -38,7 +38,7 @@ export default function AdminBatchContracts({ code }: { code: string }) {
   )
 
   return (
-    <OpPanel title="Hợp đồng góp vốn" subtitle="Mỗi khoản góp một hợp đồng. Người nuôi ký trước, nhà đầu tư ký sau.">
+    <OpPanel title="Hợp đồng góp vốn" subtitle="Mỗi khoản góp một hợp đồng. Hai Bên ký số, bên nào ký trước cũng được.">
       <QueryView query={list}>
         {(rows) => (
           <OpTable

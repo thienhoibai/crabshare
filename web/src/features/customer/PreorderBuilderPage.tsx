@@ -115,9 +115,8 @@ export default function PreorderBuilderPage() {
 
   const splitLines: SplitLine[] = lines.map((l) => ({ specCode: l.spec.specCode, specName: l.spec.specName, pricePerKg: l.spec.pricePerKg, conversionWeightG: l.spec.conversionWeightG, mode: l.mode, qty: l.qty }))
   const minDate = earliestDeliveryDate(a.earliestDeliveryDate ?? b.expectedReceiptDate)
-  const minimum = area.data?.longDistance ? a.farTrancheMinVnd ?? 0 : 0
-  const editingSplitError = editingSplit ? splitProblem(splitLines, editingSplit, minDate, minimum) : null
-  const splitErr = split ? splitProblem(splitLines, split, minDate, minimum) : null
+  const editingSplitError = editingSplit ? splitProblem(splitLines, editingSplit, minDate) : null
+  const splitErr = split ? splitProblem(splitLines, split, minDate) : null
   const effectiveLines = lines.map((line) => {
     if (!split || line.mode !== 'ByKg') return line
     const crabs = split.reduce((sum, tranche) => {
@@ -147,21 +146,18 @@ export default function PreorderBuilderPage() {
   const riskAccepted = destinationKey != null && acknowledgedDestination === destinationKey
 
   const remaining = preorderRemaining(a)
-  const localRemainder = a.allowLocalRemainder && remaining < a.minOrderCrabs && totalCrabs === remaining &&
-    distanceKm != null && !isLongDistance && !overLimit
   const over = effectiveLines.find((l) => l.crabs > l.spec.remaining)
   const baseProblem = lines.length === 0 ? 'Nhập số lượng cho ít nhất một quy cách.'
     : splitErr ? splitErr
       : over ? `${over.spec.specName} chỉ còn ${over.spec.remaining} con.`
         : totalCrabs > a.remainingCrabs ? `Lô chỉ còn đặt được ${a.remainingCrabs} con.`
-          : totalCrabs < a.minOrderCrabs && !localRemainder ? `Đơn tối thiểu ${a.minOrderCrabs} con, hiện có ${totalCrabs} con.`
+          : totalCrabs < a.minOrderCrabs ? `Đơn tối thiểu ${a.minOrderCrabs} con, hiện có ${totalCrabs} con.`
             : !chosen ? 'Chọn hoặc thêm nơi nhận hàng.'
               : overLimit ? `Hãy chọn địa chỉ nhận trong bán kính giao ${radiusKm != null ? fmtKm(radiusKm) : ''} của Lô.`
                 : needsPin ? 'Xác nhận ghim điểm nhận trước khi đặt trước.'
                   : area.isPending ? 'Đang kiểm tra phạm vi giao hàng.'
                     : area.isError ? 'Chưa kiểm tra được phạm vi giao hàng. Vui lòng thử lại.' : null
   const problem = baseProblem
-    ?? (totalValue < minimum ? `Mỗi đợt giao xa cần ít nhất ${formatVnd(minimum)} tiền cua. Hãy tăng số lượng.` : null)
     ?? (!name.trim() || !validPhone(phone) || (backup.trim() && !validPhone(backup)) ? 'Kiểm tra tên và số liên hệ khi giao.' : null)
 
   // Giao xa hơn 50 km: hỏi cam kết trong modal trước khi giữ đơn (quyết định 05/12/2026).
@@ -208,8 +204,6 @@ export default function PreorderBuilderPage() {
       <div className="op-split customer-checkout">
         <div>
           <OpPanel title="Quy cách và số lượng" lead={`Đơn tối thiểu ${a.minOrderCrabs} con quy đổi. Tiền hàng tính theo kg khi nhận cua.`}>
-            {a.allowLocalRemainder && remaining < a.minOrderCrabs &&
-              <OpNote>Cuối lô còn {remaining} con. Khách trong 50 km có thể đặt hết số này.</OpNote>}
             <div className="customer-order-lines">
               {a.specs.map((spec) => {
                 const entry = draft[spec.specCode] ?? EMPTY
@@ -310,7 +304,6 @@ export default function PreorderBuilderPage() {
                     <p>Chọn điểm nhận trong bán kính để đặt hàng.</p>
                   </OpNote> : isLongDistance && <OpNote tone="danger">
                     <strong>Giao xa hơn {LONG_DISTANCE_FROM_KM} km</strong>
-                    {minimum > 0 && <p>Tiền cua tối thiểu mỗi đợt: {formatVnd(minimum)}.</p>}
                     <p>{riskAccepted ? 'Đã xác nhận cam kết giao xa.' : 'Cua có thể yếu đi khi vận chuyển xa. Bạn sẽ xác nhận cam kết trước khi đặt.'}</p>
                   </OpNote>}
                 </>}
@@ -374,7 +367,7 @@ export default function PreorderBuilderPage() {
       )}
       {editingSplit && (
         <OpModal title="Chia đợt giao" onClose={() => setEditingSplit(null)} wide>
-          <TrancheEditor lines={splitLines} value={editingSplit} onChange={setEditingSplit} minDate={minDate} minimum={minimum} />
+          <TrancheEditor lines={splitLines} value={editingSplit} onChange={setEditingSplit} minDate={minDate} />
           {editingSplitError && <p className="op-danger" role="status">{editingSplitError}</p>}
           <div className="op-modal__foot">
             <OpBtn variant="ghost" onClick={() => setEditingSplit(null)}>Huỷ</OpBtn>

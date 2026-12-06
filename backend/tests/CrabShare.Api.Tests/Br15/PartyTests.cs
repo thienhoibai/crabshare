@@ -1,4 +1,5 @@
 using System.Net;
+using System.Net.Http.Headers;
 using System.Net.Http.Json;
 using CrabShare.Api.Common.Auth;
 using CrabShare.Api.Features.Accounts;
@@ -95,7 +96,7 @@ public sealed class PartyTests(Br15Fixture f) : IClassFixture<Br15Fixture>
     }
 
     [Fact]
-    public async Task Supplier_recorded_by_farmer_waits_for_admin_then_appears_in_directory()
+    public async Task Supplier_recorded_by_farmer_is_immediately_active_in_directory()
     {
         var farmer = await f.CreateFarmerAsync();
         using var client = farmer.Client(f);
@@ -103,32 +104,25 @@ public sealed class PartyTests(Br15Fixture f) : IClassFixture<Br15Fixture>
         {
             legalName = $"Vựa cua Năm Căn {f.Next()}", partyType = "Household", phone = "0912345678", roleType = "Supplier",
         }));
-        Assert.Equal("Pending", created.GetProperty("verificationStatus").GetString());
+        Assert.Equal("Verified", created.GetProperty("verificationStatus").GetString());
+        Assert.Contains(created.GetProperty("roles").EnumerateArray(),
+            r => r.GetProperty("roleType").GetString() == "Supplier" && r.GetProperty("status").GetString() == "Active");
         var partyId = created.GetProperty("partyId").GetInt64();
 
-        var before = await Br15Fixture.Body(await client.GetAsync("/api/parties/directory?roleType=Supplier"));
-        Assert.DoesNotContain(before.EnumerateArray(), p => p.GetProperty("partyId").GetInt64() == partyId);
-
-        using var admin = f.Admin();
-        var verified = await Br15Fixture.Body(await admin.PostAsync($"/api/admin/parties/{partyId}/verify", null));
-        Assert.Equal("Verified", verified.GetProperty("verificationStatus").GetString());
-        Assert.Contains(verified.GetProperty("roles").EnumerateArray(),
-            r => r.GetProperty("roleType").GetString() == "Supplier" && r.GetProperty("status").GetString() == "Active");
-
-        var after = await Br15Fixture.Body(await client.GetAsync("/api/parties/directory?roleType=Supplier"));
-        Assert.Contains(after.EnumerateArray(), p => p.GetProperty("partyId").GetInt64() == partyId);
+        var directory = await Br15Fixture.Body(await client.GetAsync("/api/parties/directory?roleType=Supplier"));
+        Assert.Contains(directory.EnumerateArray(), p => p.GetProperty("partyId").GetInt64() == partyId);
     }
 
     [Fact]
     public async Task Reject_needs_reason_and_role_cannot_activate_on_unverified_party()
     {
-        var farmer = await f.CreateFarmerAsync();
-        using var client = farmer.Client(f);
-        var created = await Br15Fixture.Body(await Br15Fixture.PostJson(client, "/api/parties/external", new
+        var userId = await f.CreateUserAsync($"Nhà hàng thu mua {f.Next()}", CrabShare.Api.Common.Auth.Roles.Customer);
+        var partyId = await f.PartyIdOfUserAsync(userId);
+        await using (var db = f.OpenDb())
         {
-            legalName = $"Nhà hàng thu mua {f.Next()}", partyType = "Company", phone = "0911111111", roleType = "OfftakeBuyer",
-        }));
-        var partyId = created.GetProperty("partyId").GetInt64();
+            await db.Parties.Where(p => p.PartyId == partyId).ExecuteUpdateAsync(x => x.SetProperty(p => p.VerificationStatus, "Pending").SetProperty(p => p.VerifiedAt, (DateTimeOffset?)null));
+            await db.PartnerRoles.Where(r => r.PartyId == partyId).ExecuteUpdateAsync(x => x.SetProperty(r => r.RoleType, "OfftakeBuyer").SetProperty(r => r.Status, "Pending"));
+        }
         using var admin = f.Admin();
         var noReason = await admin.PostAsJsonAsync($"/api/admin/parties/{partyId}/reject", new { });
         Assert.Equal("party.reason_required", await Br15Fixture.ErrorCode(noReason));
@@ -337,5 +331,70 @@ public sealed class PartyTests(Br15Fixture f) : IClassFixture<Br15Fixture>
         Assert.Equal("Rejected", me.GetProperty("status").GetString());
         Assert.True(me.GetProperty("canEdit").GetBoolean());
         Assert.Equal("Ảnh cơ sở không rõ số hộp", me.GetProperty("rejectionReason").GetString());
+    }
+
+    [Theory]
+    [InlineData(true)]
+    [InlineData(false)]
+    public async Task Farm_approval_verifies_legal_dossier_for_organization_only_when_documents_exist(bool hasDocument)
+    {
+        var userId = await f.CreateUserAsync("Chủ hộ tổ chức", Roles.Customer);
+        var partyId = await f.PartyIdOfUserAsync(userId);
+        await using (var db = f.OpenDb())
+        {
+            var party = await db.Parties.SingleAsync(p => p.PartyId == partyId);
+            party.PartyType = "Household";
+            party.LegalName = $"Hộ kinh doanh Cua Năm Căn {f.Next()}";
+            party.Representative = "Chủ hộ tổ chức";
+            await db.SaveChangesAsync();
+        }
+
+        using var client = f.Client(userId, Roles.Customer);
+        var created = await client.PostAsJsonAsync("/api/operators", new
+        {
+            legalName = $"Hộ kinh doanh Cua Năm Căn {f.Next()}",
+            taxCode = Random.Shared.NextInt64(100000000000, 999999999999).ToString(),
+            businessRegNo = $"61A8{Random.Shared.Next(100000, 999999)}",
+            farmAddress = "Năm Căn, Cà Mau",
+            farmLatitude = 8.758123m,
+            farmLongitude = 104.996456m,
+        });
+        Assert.Equal(HttpStatusCode.Created, created.StatusCode);
+
+        long operatorId;
+        await using (var db = f.OpenDb())
+        {
+            var op = await db.Operators.SingleAsync(o => o.OperatorMembers.Any(m => m.UserId == userId));
+            operatorId = op.OperatorId;
+            op.FarmPhotoUri = "test-image.jpg";
+            if (!hasDocument)
+            {
+                op.Status = "Submitted";
+                op.SubmittedAt = DateTimeOffset.UtcNow;
+            }
+            await db.SaveChangesAsync();
+        }
+
+        if (hasDocument)
+        {
+            var photo = new ByteArrayContent(Br15Scenario.Jpeg("dkkd"));
+            photo.Headers.ContentType = new MediaTypeHeaderValue("image/jpeg");
+            using var form = new MultipartFormDataContent
+            {
+                { new StringContent("BusinessRegistration"), "DocType" },
+                { new StringContent("Giấy ĐKKD hộ kinh doanh"), "Note" },
+                { photo, "File", "dkkd.jpg" },
+            };
+            Assert.Equal(HttpStatusCode.Created, (await client.PostAsync("/api/me/party/documents", form)).StatusCode);
+            Assert.Equal(HttpStatusCode.OK, (await client.PostAsync("/api/operators/me/submit", null)).StatusCode);
+        }
+
+        using var admin = f.Admin();
+        var approve = await admin.PostAsJsonAsync($"/api/admin/operators/{operatorId}/approve", new { approvedSlotCapacity = 1_000_000 });
+        Assert.Equal(HttpStatusCode.OK, approve.StatusCode);
+
+        var partyDetail = await Br15Fixture.Body(await admin.GetAsync($"/api/admin/parties/{partyId}"));
+        Assert.Equal("Verified", partyDetail.GetProperty("verificationStatus").GetString());
+        Assert.Equal(hasDocument, partyDetail.GetProperty("legalDossierVerified").GetBoolean());
     }
 }

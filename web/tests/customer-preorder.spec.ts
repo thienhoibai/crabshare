@@ -9,10 +9,10 @@ import { availabilityP, batchP, batchPNoOffers } from './support/public'
 const URL = `/khach/dat-truoc/${batchP.batchCode}`
 const submit = (page: Page) => aside(page).getByRole('button', { name: 'Đặt trước' })
 
-test('giao xa kiểm tra tiền cua từng đợt và cho gộp trước khi cam kết', async ({ page, api }) => {
+test('giao xa cho phép chia đợt không bị chặn tiền tối thiểu và yêu cầu cam kết khi giao xa', async ({ page, api }) => {
   mockCustomer(api)
   api.get(`/api/batches/${batchP.batchCode}/availability`, {
-    ...availabilityP, minOrderCrabs: 10, farTrancheMinVnd: 1_000_000,
+    ...availabilityP, minOrderCrabs: 10,
     specs: [{ ...availabilityP.specs[0], pricePerKg: 400_000, conversionWeightG: 300 }],
   })
   api.get(`/api/batches/${batchP.batchCode}/delivery-area`, {
@@ -24,27 +24,22 @@ test('giao xa kiểm tra tiền cua từng đợt và cho gộp trước khi cam
   await expect(submit(page)).toBeEnabled()
   await page.getByRole('button', { name: 'Chia nhiều đợt giao' }).click()
   const dialog = page.getByRole('dialog')
-  await expect(dialog.getByRole('status').filter({ hasText: 'Hãy tăng số lượng hoặc gộp đợt giao' })).toContainText(vnd(600_000))
-  await expect(dialog.getByRole('button', { name: 'Lưu lịch giao' })).toBeDisabled()
-  await dialog.getByRole('button', { name: 'Gộp thành một đợt' }).click()
+  await dialog.locator('input[type="date"]').nth(1).fill(dateFromNow(60))
+  await expect(dialog.getByRole('button', { name: 'Lưu lịch giao' })).toBeEnabled()
   await dialog.getByRole('button', { name: 'Lưu lịch giao' }).click()
   await submit(page).click()
   await expect(page.getByRole('dialog', { name: 'Cam kết khi giao xa' })).toBeVisible()
 })
 
-test('khách giao gần chỉ được đặt dưới mức tối thiểu khi mua hết cuối lô', async ({ page, api }) => {
+test('đơn dưới số con tối thiểu không đặt được kể cả khi mua hết phần cuối lô', async ({ page, api }) => {
   mockCustomer(api)
   api.get(`/api/batches/${batchP.batchCode}/availability`, {
-    ...availabilityP, remainingCrabs: 4, allowLocalRemainder: true, minOrderCrabs: 10,
+    ...availabilityP, remainingCrabs: 4, minOrderCrabs: 10,
     specs: [{ ...availabilityP.specs[0], remaining: 4 }],
   })
   await signIn(page, 'Customer')
   await page.goto(URL)
-  const qty = page.getByLabel('Số con Cua gạch L hạng A', { exact: true })
-  await qty.fill('3')
-  await expect(submit(page)).toBeDisabled()
-  await qty.fill('4')
-  await expect(submit(page)).toBeEnabled()
+  await expect(page.getByText('Số lượng còn lại chưa đủ cho đơn tối thiểu 10 con.')).toBeVisible()
 })
 
 async function open(page: Page, api: Api) {

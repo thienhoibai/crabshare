@@ -180,12 +180,12 @@ test('xếp nhanh nhiều con vào hộp (kể cả khi mới nhập 2/7 con) r�
   await rackSelect.selectOption('A::2')
   await dialog.getByRole('button', { name: /^Hộp 2 ·/ }).click()
   await expect(dialog.getByText('Chụp hộp đã có cua')).toBeVisible()
-  await expect(dialog.getByText('Quét cả dàn sau (khuyên dùng)')).toHaveCount(0)
+  await expect(dialog.getByText('Quét cả dàn sau')).toHaveCount(0)
 
   // Chuyển sang Dàn 1 (có RC-01) và chọn hộp 1 -> mặc định Quét cả dàn sau, không bắt quét từng hộp.
   await rackSelect.selectOption('A::1')
   await dialog.getByRole('button', { name: /^Hộp 1 ·/ }).click()
-  await expect(dialog.getByText('Quét cả dàn sau (khuyên dùng)')).toBeVisible()
+  await expect(dialog.getByText('Quét cả dàn sau')).toBeVisible()
   await expect(dialog.getByRole('button', { name: /Quét hộp/ })).toHaveCount(0)
 
   // Xếp con mới nhất C-000102 vào hộp 1 -> dialog tự mở tiếp cho C-000101 mà không đóng.

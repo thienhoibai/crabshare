@@ -1,6 +1,7 @@
 /* Bước 5 của luồng góp vốn (UC14): lập hợp đồng từ mẫu đang hiệu lực cho khoản góp của tôi ở Lô này, xem rồi ký số ngay trên hệ thống.
    POST /api/contributions/{id}/contract (đã có thì trả lại đúng hợp đồng đó), GET /api/contracts/{id}, POST /api/contracts/{id}/sign.
-   Người nuôi ký trước, nhà đầu tư ký sau; ký xong là đủ chữ ký, không chờ Admin duyệt. Trang hỏi lại 5 giây một lần khi đang chờ người nuôi ký.
+   Bên nào ký trước cũng được: nhà đầu tư ký trước thì hệ thống báo người nuôi ký; người nuôi đã ký thì chữ ký của nhà đầu tư là chữ ký cuối.
+   Không chờ Admin duyệt. Trang hỏi lại 5 giây một lần khi đang chờ người nuôi ký.
    Thường chỉ có một khoản góp; có nhiều khoản thì chọn ở góc phải. Mỗi lúc chỉ có một nút chính: lập hợp đồng, ký số, hoặc xem Lô. */
 import { useEffect, useState } from 'react'
 import { FilePlus2 } from '../../../shared/ui/icons'

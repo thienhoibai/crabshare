@@ -80,12 +80,13 @@ void main() {
       expect(request.path, '/api/me/contracts');
       return jsonResponse([
         contractJson(),
-        contractJson(id: 16, nextSigner: 'Operator', status: 'Draft'),
+        contractJson(id: 16, nextSigner: null, status: 'Draft'),
+        contractJson(id: 18, nextSigner: 'Operator', status: 'InvestorSigned'),
         contractJson(id: 17, nextSigner: 'Investor', status: 'Void'),
       ]);
     }));
     final contracts = await repo.mine();
-    expect(contracts.map((c) => c.waitsForMe), [true, false, false]);
+    expect(contracts.map((c) => c.waitsForMe), [true, true, false, false]);
     expect(contracts.first.amount, 5000000);
     expect(contracts.first.contractNo, 'HD-15');
   });

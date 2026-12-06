@@ -1,16 +1,16 @@
 /* /nha-dau-tu/hop-dong — Hợp đồng của các khoản góp của tôi (GET /api/me/contracts): trạng thái, xem và tải PDF (GET /api/contracts/{id}/file),
-   ký số khi tới lượt (POST /api/contracts/{id}/sign), ký xong là đủ chữ ký. Hợp đồng đang mở chọn bằng ?id=; chưa chọn thì mở hợp đồng đang chờ tôi ký. */
+   ký số khi mình chưa ký (POST /api/contracts/{id}/sign), bên nào ký trước cũng được. Hợp đồng đang mở chọn bằng ?id=; chưa chọn thì mở hợp đồng đang chờ tôi ký. */
 import { useSearchParams } from 'react-router'
 import { Download } from '../../shared/ui/icons'
 import type { ContractSummary } from '../../shared/api/api.gen'
 import { ContractViewer } from '../../shared/contracts/ContractViewer'
-import { scanPending, useContract } from '../../shared/contracts/contractsApi'
+import { awaitsSignature, scanPending, useContract } from '../../shared/contracts/contractsApi'
 import { useSignActions } from '../../shared/contracts/useSignActions'
 import {
   Money, OpBadge, OpBtn, OpEmpty, OpError, OpHeading, OpLoading, OpPanel, OpTable, QueryView, StatusBadge, openFile, useGet,
 } from '../../shared/ui/console'
 
-const waitsForMe = (c: ContractSummary) => c.nextSigner === 'Investor' && c.status !== 'Void'
+const waitsForMe = (c: ContractSummary) => awaitsSignature(c, 'Investor')
 
 export default function ContractsPage() {
   const [params, setParams] = useSearchParams()

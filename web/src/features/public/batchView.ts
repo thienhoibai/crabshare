@@ -40,7 +40,7 @@ export function preorderUnavailable(
     return 'Tạm kín suất — mở thêm khi có vốn mới.'
   }
   if (remaining <= 0) return 'Lô đã hết số lượng có thể đặt trước.'
-  return remaining < a.minOrderCrabs && !a.allowLocalRemainder ? `Số lượng còn lại chưa đủ cho đơn tối thiểu ${a.minOrderCrabs} con.` : null
+  return remaining < a.minOrderCrabs ? `Số lượng còn lại chưa đủ cho đơn tối thiểu ${a.minOrderCrabs} con.` : null
 }
 
 /** "380.000 đ – 520.000 đ / kg" từ bảng chào giá. */

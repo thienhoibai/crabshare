@@ -15,7 +15,7 @@ public partial class InvestmentContract : ContractRecord
     public long TemplateId { get; set; }
 
     /// <summary>
-    /// Giá trị: Draft, OperatorSigned, FullySigned, Void
+    /// Giá trị: Draft, OperatorSigned, InvestorSigned, FullySigned, Void
     /// </summary>
     public string Status { get; set; } = "Draft";
 

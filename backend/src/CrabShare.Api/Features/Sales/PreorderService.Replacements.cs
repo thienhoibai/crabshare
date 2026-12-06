@@ -45,9 +45,7 @@ public sealed partial class PreorderService
                 value += decimal.Round(weight * spec.PricePerKg, 0, MidpointRounding.AwayFromZero);
             }
             var remaining = Math.Min(available.RemainingCrabs, available.Specs.Sum(s => s.Remaining));
-            var tail = IsLocalRemainder(available.AllowLocalRemainder, area.LongDistance, total, remaining, available.MinOrderCrabs);
-            if (fits && total <= remaining && (total >= available.MinOrderCrabs || tail) &&
-                (!area.LongDistance || value >= available.FarTrancheMinVnd))
+            if (fits && total <= remaining && total >= available.MinOrderCrabs)
                 result.Add(new(b.BatchCode, b.Title, area.DistanceKm!.Value, site.PartyRecordId));
         }
         return result;

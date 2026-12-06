@@ -1,12 +1,12 @@
-/* Hợp đồng góp vốn (Features/Contracts, UC14–UC15): lập từ mẫu đang hiệu lực, người nuôi ký trước, nhà đầu tư ký sau trên cùng một file PDF.
+/* Hợp đồng góp vốn (Features/Contracts, UC14–UC15): lập từ mẫu đang hiệu lực, hai Bên ký số trên cùng một file PDF, bên nào ký trước cũng được.
    Kiểu dữ liệu lấy từ api.gen.ts; các mã trạng thái được thu hẹp để tra nhãn. Sau mỗi lần ghi mọi truy vấn đang hiển thị được tải lại. */
-import { useEffect, useState } from 'react'
+import { useEffect, useRef, useState } from 'react'
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query'
 import type { ContractResponse, ContractSignatureResponse, ContractSummary as ContractSummaryDto } from '../api/api.gen'
 import { fetchBlob } from '../api/hooks'
 import { http } from '../api/http'
 
-export type ContractStatus = 'Draft' | 'OperatorSigned' | 'FullySigned' | 'Void'
+export type ContractStatus = 'Draft' | 'OperatorSigned' | 'InvestorSigned' | 'FullySigned' | 'Void'
 export type SignerRole = 'Operator' | 'Investor'
 
 export type ContractSignature = Omit<ContractSignatureResponse, 'role'> & { role: SignerRole }
@@ -20,11 +20,17 @@ export type Contract = Omit<ContractResponse, 'status' | 'signatures' | 'nextSig
 export type ContractSummary = Omit<ContractSummaryDto, 'status' | 'nextSigner'> & { status: ContractStatus; nextSigner: SignerRole | null }
 
 export const contractStatuses: Record<ContractStatus, string> = {
-  Draft: 'Chờ người nuôi ký',
+  Draft: 'Chờ hai Bên ký',
   OperatorSigned: 'Chờ nhà đầu tư ký',
+  InvestorSigned: 'Chờ người nuôi ký',
   FullySigned: 'Đã đủ hai chữ ký',
   Void: 'Đã huỷ',
 }
+
+/** Hợp đồng ký số còn mở mà bên này chưa ký (bên nào ký trước cũng được). Danh sách không có chữ ký nên suy từ trạng thái. */
+export const awaitsSignature = (c: { status: string; signingMethod: string }, role: SignerRole) =>
+  c.signingMethod === 'DigitalSignature'
+  && (c.status === 'Draft' || c.status === (role === 'Operator' ? 'InvestorSigned' : 'OperatorSigned'))
 
 export const contractKeys = {
   root: ['contracts'] as const,
@@ -32,9 +38,13 @@ export const contractKeys = {
   operator: ['contracts', 'operator'] as const,
 }
 
-/** `pollWhileWaitingFor`: hỏi lại 5 giây một lần khi đang chờ bên này ký (ví dụ nhà đầu tư chờ người nuôi ký trước). */
+/**
+ * `pollWhileWaitingFor`: hỏi lại 5 giây một lần khi đang chờ bên này ký (ví dụ nhà đầu tư đã ký, chờ người nuôi).
+ * Hỏi lại thấy trạng thái đổi (bên kia vừa ký) thì tải lại các truy vấn khác đang hiển thị: khoản góp có thể vừa được xác nhận.
+ */
 export function useContract(id: number | null, pollWhileWaitingFor?: SignerRole) {
-  return useQuery({
+  const queryClient = useQueryClient()
+  const query = useQuery({
     queryKey: contractKeys.one(id ?? 0),
     queryFn: async () => (await http.get<Contract>(`/api/contracts/${id}`)).data,
     enabled: id !== null,
@@ -46,6 +56,15 @@ export function useContract(id: number | null, pollWhileWaitingFor?: SignerRole)
       return c.nextSigner === pollWhileWaitingFor || scanPending(c) ? 5000 : false
     },
   })
+  const seen = useRef<string | null>(null)
+  const now = query.data ? `${query.data.contractId}:${query.data.status}` : null
+  useEffect(() => {
+    const before = seen.current
+    seen.current = now
+    if (!before || !now || before === now || before.split(':')[0] !== now.split(':')[0]) return
+    void queryClient.invalidateQueries({ predicate: (q) => !(q.queryKey[0] === 'contracts' && q.queryKey[1] === 'one') })
+  }, [now, queryClient])
+  return query
 }
 
 /** Một thao tác ghi trên hợp đồng: cập nhật ngay hợp đồng đó rồi tải lại mọi danh sách đang hiển thị. */
@@ -68,7 +87,7 @@ export const contractDraftRequested = new Set<number>()
 export const useCreateContract = () =>
   useContractAction(async (contributionId: number) => (await http.post<Contract>(`/api/contributions/${contributionId}/contract`)).data)
 
-/** Ký phần của tôi. Sai thứ tự ký thì API trả 422 contract.wrong_signing_order. */
+/** Ký phần của tôi (bên nào ký trước cũng được). Đã ký rồi thì API trả 409 contract.already_signed. */
 export const useSignContract = () =>
   useContractAction(async (contractId: number) => (await http.post<Contract>(`/api/contracts/${contractId}/sign`)).data)
 
@@ -110,7 +129,7 @@ export const useApproveScan = () =>
 
 /** File hợp đồng đã ký (ký số hoặc ký tay rồi quét) đã tải lên và đang chờ Admin duyệt. */
 export const scanPending = (c: { signingMethod: string; status: string }) =>
-  c.signingMethod === 'OfflineUpload' && (c.status === 'Draft' || c.status === 'OperatorSigned')
+  c.signingMethod === 'OfflineUpload' && (c.status === 'Draft' || c.status === 'OperatorSigned' || c.status === 'InvestorSigned')
 
 /**
  * File PDF hiện hành dưới dạng blob URL (cần gửi kèm JWT nên không mở thẳng đường dẫn API).
