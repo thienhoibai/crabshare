@@ -143,6 +143,7 @@ test.describe('trang xét duyệt một Lô', () => {
     await expect(fact(page, 'Giá sàn đơn hàng cuối')).toContainText(`${vnd(380_000)} / kg`)
     await expect(fact(page, 'Lưu nuôi')).toContainText('30 ngày')
     await expect(fact(page, 'Vốn tối thiểu khả thi')).toContainText(vnd(150_000_000))
+    await expect(fact(page, 'Tỷ lệ cọc tối thiểu')).toContainText('30%')
     await expect(fact(page, 'Góp tối thiểu')).toContainText(vnd(5_000_000))
     await expect(fact(page, 'Phí nền tảng')).toContainText('3% doanh thu')
 

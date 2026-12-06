@@ -84,7 +84,7 @@ export const batch: BatchResponse = {
   dispatchSite: { siteId: 3, siteCode: 'ST-0003', name: 'Trại Chà Là', addressLine: 'Ấp Chà Là, Năm Căn, Cà Mau', latitude: 8.76, longitude: 104.99 },
   expectedReceiptDate: dateFromNow(-32),
   targetCapital: 180_000_000, minViableCapital: 150_000_000, minViableBasis: 'Đủ nuôi 500 con', minContribution: 5_000_000,
-  survivalThresholdPct: 85, baseRemunerationPct: 12, remunerationTiers: [],
+  survivalThresholdPct: 85, minPreorderRatioPct: 30, baseRemunerationPct: 12, remunerationTiers: [],
   floorPricePerKg: 380_000, offtakeBuyer: { partyId: 33, partyCode: 'PT-0033', legalName: 'Công ty Hải sản Đất Mũi' },
   settlementBasis: 'StandardCost', platformFeeRatePct: 3,
   offers: [
@@ -103,7 +103,7 @@ export const batchOf = (extra: Partial<BatchResponse> = {}): BatchResponse => ({
 export const batchRaising = batchOf({
   batchCode: 'T-2611-02', batchMode: 'T', status: 'InProduction', title: 'Cua thịt Ngọc Hiển đợt 2', crabType: 'FatteningMudCrab',
   plannedQuantity: 400, fundedQuantity: null, holdingDays: 21, expectedReceiptDate: dateFromNow(-9),
-  targetCapital: 0, minViableCapital: 0, minViableBasis: null, minContribution: 0, survivalThresholdPct: null, baseRemunerationPct: null,
+  targetCapital: 0, minViableCapital: 0, minViableBasis: null, minContribution: 0, survivalThresholdPct: null, minPreorderRatioPct: null, baseRemunerationPct: null,
   floorPricePerKg: null, offtakeBuyer: null, costPlan: null, fundingOpenAt: null, fundingDeadline: null, preorderDeadline: daysFromNow(6),
   offers: [{ offerId: 21, specCode: 'FM-L-G1', specName: 'Cua thịt · Size L · Cấp 1', sizeCode: 'L', gradeCode: 'G1', pricePerKg: 360_000, conversionWeightG: 350, offeredQuantity: 360 }],
 })

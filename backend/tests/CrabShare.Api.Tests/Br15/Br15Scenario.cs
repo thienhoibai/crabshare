@@ -32,7 +32,7 @@ public static class Br15Scenario
         title = "Lô cua thịt thử nghiệm", crabType, plannedQuantity = planned, hasHolding = holding, holdingDays = holding ? 35 : (int?)null,
         expectedAvgWeightG = 420, expectedGrade = "Cấp 1", saleDays = 14, deliveryRadiusKm = 100,
         expectedReceiptDate = DateOnly.FromDateTime(DateTime.UtcNow.AddDays(40)),
-        minViableCapital = 30_000_000, minViableBasis = "Chi phí cố định 30 triệu",
+        minViableCapital = 30_000_000, minViableBasis = "Chi phí cố định 30 triệu", minPreorderRatioPct = 30m,
         survivalThresholdPct = 85m, baseRemunerationPct = 10m,
         remunerationTiers = new[]
         {
@@ -82,10 +82,8 @@ public static class Br15Scenario
         var batch = await db.Batches.SingleAsync(b => b.BatchCode == code);
         if (zeroPreorderRatio)
         {
-            db.PlatformParameters.Add(new PlatformParameter
-            {
-                ParamKey = "MinPreorderRatioPct", Value = 0, EffectiveFrom = batch.FundingOpenAt!.Value.AddSeconds(-30), CreatedAt = DateTimeOffset.UtcNow,
-            });
+            // Tỷ lệ đặt trước tối thiểu là của từng Lô (BR-077): hạ của chính Lô này về 0.
+            batch.MinPreorderRatioPct = 0;
             await db.SaveChangesAsync();
         }
         return new BatchHandle(code, batch.BatchId, farmer, buyer);
