@@ -216,8 +216,11 @@ public sealed class FundingCloseService(AppDbContext db, IAuditLog audit, TimePr
         // BR-079: hoàn mọi khoản cọc đặt trước, kể cả đơn đã huỷ.
         await hooks.OnBatchCancelledAsync(batch, reason, ct);
 
+        // Lý do thật (thiếu vốn hay thiếu đặt trước) đi vào lý do huỷ hợp đồng và ghi chú lệnh hoàn, nối sau chữ "vì".
+        var because = char.ToLowerInvariant(reason[0]) + reason[1..];
+
         // Hợp đồng chưa đủ chữ ký của lô huỷ không còn ký tiếp được; bản đã đủ chữ ký giữ làm hồ sơ
-        await ContractVoiding.VoidUnsignedAsync(db, audit, confirmed.Select(c => c.ContributionId).ToList(), "Lô huỷ vì không đạt vốn tối thiểu", now, ct);
+        await ContractVoiding.VoidUnsignedAsync(db, audit, confirmed.Select(c => c.ContributionId).ToList(), $"Lô huỷ vì {because}", now, ct);
 
         var account = batch.BatchAccount;
         if (account is null)
@@ -233,7 +236,7 @@ public sealed class FundingCloseService(AppDbContext db, IAuditLog audit, TimePr
         foreach (var contribution in confirmed.OrderBy(c => c.ContributionId))
         {
             await refunds.CreateRefundAsync(account.BatchRecordId, contribution.Amount, contribution.ContributionId, null,
-                $"Hoàn 100% vốn góp: lô {batch.BatchCode} huỷ vì không đạt vốn tối thiểu", now, ct);
+                $"Hoàn 100% vốn góp: lô {batch.BatchCode} huỷ vì {because}", now, ct);
             refundCount++;
         }
 
