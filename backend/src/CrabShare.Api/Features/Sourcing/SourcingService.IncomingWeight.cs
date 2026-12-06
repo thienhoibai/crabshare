@@ -39,7 +39,7 @@ public sealed partial class SourcingService
             return ProtectWeight(new(receipt.SupplyRecordId, me.UserId, crabNumber, demoWeight, null, now, true));
 
         var operatorId = await db.Batches.Where(b => b.BatchId == receipt.BatchId).Select(b => b.OperatorId).SingleAsync(ct);
-        var station = await db.Devices.AsNoTracking().SingleOrDefaultAsync(d => d.OperatorId == operatorId &&
+        var station = await db.Devices.AsNoTracking().SingleOrDefaultAsync(d => (d.WorkOperatorId ?? d.OperatorId) == operatorId &&
             d.DeviceType == "Station" && d.Source == "Real" && d.Status != "Removed" &&
             d.WorkMode == "Intake" && d.WorkReference == receipt.ReceiptNo, ct)
             ?? throw new BusinessRuleException("sourcing.weight_station_unset", "Người nuôi cần chọn Cân nhập cua và phiếu này tại trạm.");

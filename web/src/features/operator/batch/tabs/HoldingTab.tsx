@@ -7,7 +7,7 @@ import type { BoxStateResponse, CrabUnitResponse, HoldingResponse } from '../../
 import {
   Input, OpBadge, OpBtn, OpEmpty, OpFacts, OpKv, OpMore, OpPanel, OpTable, QueryView, Select, StatusBadge, formatDate, formatDateTime, label, options, useGet,
 } from '../../../../shared/ui/console'
-import { boxPlace, holdingStatusLabel } from '../../opA'
+import { boxPlace, holdingStatusLabel, plannedMaxRestock } from '../../opA'
 import Pager from '../../Pager'
 import type { BoxLayoutItem, BoxLayoutResponse, BoxPhase } from '../../boxes/boxTypes'
 import '../../boxes/boxes.css'
@@ -139,6 +139,8 @@ export default function HoldingTab({ code, batch: b }: BatchTabProps) {
   const term = search.trim().toUpperCase()
   const shown = all.filter((c) => (!status || c.inventoryStatus === status) && (!term || c.crabCode.includes(term) || (c.currentSlotCode ?? '').includes(term)))
   const h = holding.data
+  const maxRestock = h?.maxRestock ?? plannedMaxRestock(b)
+  const restocked = h?.restocked ?? all.filter((c) => !!c.replacesCrabCode).length
   const openBox = (box: BoxStateResponse) => {
     const crabCode = box.crabCode ?? restockSlots.get(box.slotCode)
     if (crabCode) setViewing(crabCode)
@@ -151,7 +153,7 @@ export default function HoldingTab({ code, batch: b }: BatchTabProps) {
         { label: 'Đang ở hộp', value: `${h?.boxed ?? all.filter((c) => c.inventoryStatus === 'Holding').length} con`, tone: 'ok' },
         { label: 'Chờ xếp hộp', value: `${waiting} con`, tone: waiting ? 'info' : undefined },
         { label: 'Đã chết', value: `${h?.dead ?? all.filter((c) => c.inventoryStatus === 'Dead').length} con`, tone: h?.dead ? 'danger' : undefined },
-        { label: 'Đã thả bù', value: h ? `${h.restocked} / ${h.maxRestock}` : '—', tone: h && h.maxRestock > 0 && h.restocked >= h.maxRestock ? 'warn' : undefined },
+        { label: 'Đã thả bù', value: maxRestock !== null ? `${restocked} / ${maxRestock}` : '—', tone: maxRestock !== null && maxRestock > 0 && restocked >= maxRestock ? 'warn' : undefined },
       ]} />
 
       <OpPanel

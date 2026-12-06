@@ -92,8 +92,10 @@ public sealed class SourcingHoldingTests(Br15Fixture f) : IClassFixture<Br15Fixt
         }));
     }
 
-    [Fact]
-    public async Task Assigned_qc_captures_a_stable_station_weight_and_cannot_reuse_it_for_the_next_crab()
+    [Theory]
+    [InlineData(false)]
+    [InlineData(true)]
+    public async Task Assigned_qc_captures_a_stable_station_weight_and_cannot_reuse_it_for_the_next_crab(bool borrowStation)
     {
         var (o, supplier) = await OpenBatchAsync();
         var receipt = await OpenReceiptAsync(o, supplier);
@@ -102,20 +104,26 @@ public sealed class SourcingHoldingTests(Br15Fixture f) : IClassFixture<Br15Fixt
         var code = $"ST-IN-{f.Next()}";
         var key = DeviceKeys.New();
         await using var db = f.OpenDb();
-        var site = await db.PartySites.Where(s => s.PartyId == db.Operators
-            .Where(op => op.OperatorId == o.Batch.Farmer.OperatorId).Select(op => op.PartyId).Single()
-            && s.SiteType == "Farm").FirstAsync();
+        var owner = borrowStation ? await f.CreateFarmerAsync() : o.Batch.Farmer;
         var now = DateTimeOffset.UtcNow;
         db.Devices.Add(new Device
         {
-            DeviceCode = code, DeviceType = "Station", OperatorId = o.Batch.Farmer.OperatorId, ScopeType = "QcStation",
-            ScopeSiteId = site.PartyRecordId, Source = "Real", Status = "Offline", KeyHash = DeviceKeys.Hash(key),
-            KeyPrefix = key[..8], CreatedAt = now, UpdatedAt = now,
+            DeviceCode = code, DeviceType = "Station", OperatorId = owner.OperatorId, ScopeType = "QcStation",
+            ScopeSiteId = owner.FarmSiteId, Source = "Real", Status = "Offline", KeyHash = DeviceKeys.Hash(key),
+            KeyPrefix = key[..8], CreatedAt = now, UpdatedAt = now, RegisteredBy = f.AdminId,
         });
         await db.SaveChangesAsync();
-
+        if (borrowStation)
+        {
+            using var admin = f.Admin();
+            (await admin.PutAsJsonAsync($"/api/admin/devices/{code}/operators/{o.Batch.Farmer.OperatorId}",
+                new { enabled = true })).EnsureSuccessStatusCode();
+        }
         Assert.Equal("sourcing.weight_station_unset", await Br15Fixture.ErrorCode(await qc.PostAsync(path + "/capture-weight", null)));
         var workPath = $"/api/operators/me/devices/{code}/work";
+        var choices = await Br15Fixture.Body(await o.Farmer.GetAsync(workPath + "/receipts?includeBatch=true"));
+        Assert.Contains(choices.EnumerateArray(), r => r.GetProperty("batchCode").GetString() == o.Batch.Code
+            && r.GetProperty("receiptNo").GetString() == receipt.GetProperty("receiptNo").GetString());
         var selected = await Br15Fixture.Body(await o.Farmer.PutAsJsonAsync(workPath, new { mode = "Intake", reference = receipt.GetProperty("receiptNo").GetString() }));
         var workId = selected.GetProperty("id").GetGuid();
         Assert.Equal("sourcing.weight_station_offline", await Br15Fixture.ErrorCode(await qc.PostAsync(path + "/capture-weight", null)));
@@ -452,5 +460,97 @@ public sealed class SourcingHoldingTests(Br15Fixture f) : IClassFixture<Br15Fixt
         var devImg = await db.DeviceImages.SingleAsync(i => i.DeviceRecordId == deviceImageId);
         Assert.Equal(o.Batch.BatchId, devImg.BatchId);
         Assert.Equal(crab.CrabUnitId, devImg.CrabUnitId);
+    }
+
+    [Fact]
+    public async Task Incoming_inspection_cannot_accept_more_than_po_quantity_across_partial_receipts()
+    {
+        var (o, supplier) = await OpenBatchAsync();
+        var po = await Br15Fixture.Body(await Br15Fixture.PostJson(o.Farmer, $"/api/batches/{o.Batch.Code}/procurement-orders", new
+        {
+            supplierPartyId = supplier, orderedOn = DateOnly.FromDateTime(DateTime.UtcNow), agreedSpec = "Cua thịt 350–450 g", quantity = 3, unitPrice = 250_000,
+        }));
+        var poNo = po.GetProperty("poNo").GetString()!;
+
+        // Không cho phép khai báo phiếu nhận vượt số con còn lại của đơn mua (3 con).
+        var overDeclared = await Br15Fixture.PostJson(o.Farmer, $"/api/procurement-orders/{poNo}/receipts", new
+        {
+            originRegion = "Năm Căn, Cà Mau", harvestedOn = DateOnly.FromDateTime(DateTime.UtcNow.AddDays(-1)), declaredSpecies = "Scylla paramamosain",
+            declaredCount = 4, declaredWeightKg = 1.6m,
+        });
+        Assert.Equal("sourcing.receipt_exceeds_po", await Br15Fixture.ErrorCode(overDeclared));
+
+        // Phiếu #1: giao 3 con -> đang chờ kiểm đủ 3/3 nên không lập thêm phiếu song song.
+        var r1 = await Br15Fixture.Body(await Br15Fixture.PostJson(o.Farmer, $"/api/procurement-orders/{poNo}/receipts", new
+        {
+            originRegion = "Năm Căn, Cà Mau", harvestedOn = DateOnly.FromDateTime(DateTime.UtcNow.AddDays(-1)), declaredSpecies = "Scylla paramamosain",
+            declaredCount = 3, declaredWeightKg = 1.2m,
+        }));
+        var r1No = r1.GetProperty("receiptNo").GetString()!;
+        var concurrentDenied = await Br15Fixture.PostJson(o.Farmer, $"/api/procurement-orders/{poNo}/receipts", new
+        {
+            originRegion = "Năm Căn, Cà Mau", harvestedOn = DateOnly.FromDateTime(DateTime.UtcNow), declaredSpecies = "Scylla paramamosain",
+            declaredCount = 1, declaredWeightKg = 0.4m,
+        });
+        Assert.Equal("sourcing.receipt_exceeds_po", await Br15Fixture.ErrorCode(concurrentDenied));
+
+        // Kiểm phiếu #1: đạt 2, loại 1 -> hoàn tất -> PO chuyển PartiallyReceived (2/3).
+        using (var qc1 = f.Client(r1.GetProperty("qcUserId").GetInt64(), Roles.QcInspector))
+        {
+            await Br15Fixture.Body(await Br15Fixture.PostJson(qc1, $"/api/goods-receipts/{r1No}/inspections", Inspection()));
+            await Br15Fixture.Body(await Br15Fixture.PostJson(qc1, $"/api/goods-receipts/{r1No}/inspections", Inspection(weight: 400m)));
+            await Br15Fixture.Body(await Br15Fixture.PostJson(qc1, $"/api/goods-receipts/{r1No}/inspections", Inspection(twoClaws: false)));
+            var done1 = await Br15Fixture.Body(await qc1.PostAsync($"/api/goods-receipts/{r1No}/complete", null));
+            Assert.Equal("Completed", done1.GetProperty("status").GetString());
+        }
+
+        // Còn thiếu 1 con trên PO: lập phiếu #2 với 2 con bị chặn, lập với 1 con thành công.
+        var overRemaining = await Br15Fixture.PostJson(o.Farmer, $"/api/procurement-orders/{poNo}/receipts", new
+        {
+            originRegion = "Năm Căn, Cà Mau", harvestedOn = DateOnly.FromDateTime(DateTime.UtcNow), declaredSpecies = "Scylla paramamosain",
+            declaredCount = 2, declaredWeightKg = 0.8m,
+        });
+        Assert.Equal("sourcing.receipt_exceeds_po", await Br15Fixture.ErrorCode(overRemaining));
+
+        var r2 = await Br15Fixture.Body(await Br15Fixture.PostJson(o.Farmer, $"/api/procurement-orders/{poNo}/receipts", new
+        {
+            originRegion = "Năm Căn, Cà Mau", harvestedOn = DateOnly.FromDateTime(DateTime.UtcNow), declaredSpecies = "Scylla paramamosain",
+            declaredCount = 1, declaredWeightKg = 0.4m,
+        }));
+        var r2No = r2.GetProperty("receiptNo").GetString()!;
+        var r2LotCode = r2.GetProperty("lotCode").GetString()!;
+
+        // Bảo vệ lớp 2 ở InspectAsync: giả lập phiếu cũ có declaredCount = 2 vẫn chặn nhận con đạt thứ 2 vượt PO.
+        await using (var dbSeed = f.OpenDb())
+        {
+            await dbSeed.SupplyLots.Where(l => l.LotCode == r2LotCode)
+                .ExecuteUpdateAsync(s => s.SetProperty(l => l.DeclaredCount, 2));
+        }
+
+        using (var qc2 = f.Client(r2.GetProperty("qcUserId").GetInt64(), Roles.QcInspector))
+        {
+            await Br15Fixture.Body(await Br15Fixture.PostJson(qc2, $"/api/goods-receipts/{r2No}/inspections", Inspection(weight: 390m)));
+            var overPo = await Br15Fixture.PostJson(qc2, $"/api/goods-receipts/{r2No}/inspections", Inspection(weight: 395m));
+            Assert.Equal("sourcing.po_fulfilled", await Br15Fixture.ErrorCode(overPo));
+
+            // Lập thêm phiếu #3 khi tổng con đạt trên PO đã đủ 3/3 cũng bị chặn.
+            var r3Denied = await Br15Fixture.PostJson(o.Farmer, $"/api/procurement-orders/{poNo}/receipts", new
+            {
+                originRegion = "Năm Căn, Cà Mau", harvestedOn = DateOnly.FromDateTime(DateTime.UtcNow), declaredSpecies = "Scylla paramamosain",
+                declaredCount = 1, declaredWeightKg = 0.4m,
+            });
+            Assert.Equal("sourcing.po_fulfilled", await Br15Fixture.ErrorCode(r3Denied));
+
+            var done2 = await Br15Fixture.Body(await qc2.PostAsync($"/api/goods-receipts/{r2No}/complete", null));
+            Assert.Equal("Completed", done2.GetProperty("status").GetString());
+        }
+
+        var orders = await Br15Fixture.Body(await o.Farmer.GetAsync($"/api/batches/{o.Batch.Code}/procurement-orders"));
+        var poAfter = orders.EnumerateArray().Single(x => x.GetProperty("poNo").GetString() == poNo);
+        Assert.Equal("Received", poAfter.GetProperty("status").GetString());
+        Assert.Equal(3, poAfter.GetProperty("receivedCount").GetInt32());
+
+        await using var db = f.OpenDb();
+        Assert.Equal(3, await db.CrabUnits.CountAsync(c => c.BatchId == o.Batch.BatchId));
     }
 }

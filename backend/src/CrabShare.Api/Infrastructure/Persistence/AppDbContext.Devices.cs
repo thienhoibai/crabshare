@@ -6,6 +6,7 @@ namespace CrabShare.Api.Infrastructure.Persistence;
 
 public partial class AppDbContext
 {
+    public DbSet<StationOperatorAccess> StationOperators => Set<StationOperatorAccess>();
     public DbSet<Device> Devices => Set<Device>();
     public DbSet<DeviceMessage> DeviceMessages => Set<DeviceMessage>();
     public DbSet<DeviceImage> DeviceImages => Set<DeviceImage>();

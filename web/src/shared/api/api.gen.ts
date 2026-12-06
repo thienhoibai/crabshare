@@ -947,6 +947,8 @@ export interface DeviceResponse {
   autoScanEnabled?: boolean
   autoScanTimes?: string[] | null
   autoScanLastTriggeredAt?: string | null
+  borrowed?: boolean
+  usesSharedSessions?: boolean
 }
 
 export interface DirectSaleResponse {

@@ -5,7 +5,7 @@
 ## Bảng
 | Bảng | Cột / trạng thái cần nhớ |
 |---|---|
-| `contract_template` | mẫu đang `Active` (seed V002: `CT-2026-01`, nội dung `database/reference/contract-template-CT-2026-01.md`, `content_hash` cố định) |
+| `contract_record` (`record_type = Template`, V048) | mẫu đang `Active`: từ V071 là `CT-2026-03` (24 điều, 4 phụ lục, nội dung `database/reference/contract-template-CT-2026-03.md`); `CT-2026-01`, `CT-2026-02` chuyển `Retired`, hợp đồng cũ vẫn đọc được mẫu của mình |
 | `investment_contract` | một hợp đồng cho một `contribution` (unique) · `status`: `Draft` → `OperatorSigned` → `FullySigned`; `Void` · `signing_method`: `DigitalSignature`, `OfflineUpload` · `draft_hash`, `final_hash`, `final_file_uri` |
 | `contract_signature` | **thứ tự ký cố định**: `Operator` ký trước (order 1), `Investor` ký sau (order 2) · `signed_hash` = mã băm file sau chữ ký đó |
 
@@ -20,9 +20,11 @@
 
 Cách làm:
 - `ContractTemplateDocuments` đọc mẫu từ `Reference/` và so SHA-256 với `content_hash` (mẫu bị sửa → 500 `contract.template_unavailable`).
-- `ContractPdfRenderer` dựng PDF bằng **SkiaSharp có sẵn** (không thêm thư viện), font Plus Jakarta Sans (OFL, đủ dấu tiếng Việt) lấy từ `web/public/assets/fonts`, copy vào `Reference/Fonts`. Trang đầu có khung **"BẢN DEMO — MẪU HỢP ĐỒNG CHƯA ĐƯỢC RÀ SOÁT PHÁP LÝ"**; chân trang có số hợp đồng, mẫu, số trang.
+- `ContractPdfRenderer` dựng PDF bằng **SkiaSharp có sẵn** (không thêm thư viện), font Plus Jakarta Sans (OFL, đủ dấu tiếng Việt) lấy từ `web/public/assets/fonts`, copy vào `Reference/Fonts`. Trang đầu có khung **"BẢN DEMO — MẪU HỢP ĐỒNG CHƯA ĐƯỢC RÀ SOÁT PHÁP LÝ"**; chân trang có số hợp đồng, mẫu, số trang. Văn bản hợp đồng không in mã băm (mã băm chỉ dùng bên trong để kiểm file).
+- Cú pháp mẫu (CT-2026-03): `^^` / `^` / `^>` căn giữa đậm / căn giữa / căn phải, `#` tiêu đề, `##` điều, `###` mục, `1.` và `a)` danh sách (dòng tiếp theo thụt 3 dấu cách), `**đậm**`, `>>` công thức trong khung xám, `>` ghi chú nhỏ, bảng Markdown (độ rộng cột theo số dấu `-`, `:` ở cuối là căn phải), `---` sang trang, `[[chu_ky]]` hai ô chữ ký. Mẫu có `[[chu_ky]]` thì bỏ dòng số hợp đồng cũ ở đầu.
 - `ContractFileStore` lưu từng phiên bản tại `contracts/{số hợp đồng}/{sha256}.pdf` dưới `Storage:RootPath` (Azure: `/home/data/storage`). Tên file là mã băm nên không cần cột mới. Hợp đồng dùng kho riêng do ContractFileStore quản lý.
-- Số hợp đồng `HD{yyyyMMdd}-{contribution_id:6}`. `{{standard_cost.hash}}` = SHA-256 bản JSON các dòng chi phí chuẩn đã khoá (bảng không có cột băm).
+- Số hợp đồng `HD{yyyyMMdd}-{contribution_id:6}`. Trường điền thêm cho CT-2026-03: điều khoản Lô (`batch.*`: Chi phí chuẩn mỗi con, vốn mục tiêu, giá sàn, bên cam kết thu mua…), tham số nền tảng lúc mở gọi vốn (`param.*`), số tiền bằng chữ (`contribution.amount_words`, `VndWords`), tài khoản nhận tiền che số (`operator.payout_account`, `investor.payout_account`) và bốn bảng phụ lục (`annex.cost_rows`, `milestone_rows`, `tier_rows`, `offer_rows`). Trường thiếu dữ liệu in "—", không in số 0.
+- V072 bổ sung điều khoản BR v1.5 cho hai Lô mẫu đang gọi vốn CS-2610-02, CS-2610-03 và xoá các đợt giải ngân Planned tạo sẵn (đóng gọi vốn tạo lại theo mốc, tránh trùng `ux_tranche_no`). Seed chạy lại đúng file đó qua `DemoFundingTerms`.
 - `ContractVoiding.VoidUnsignedAsync`: hợp đồng chưa đủ chữ ký → `Void` khi giữ chỗ hết hạn (job TH-07), nhà đầu tư huỷ giữ chỗ, hoặc lô huỷ vì thiếu vốn. Bản `FullySigned` giữ nguyên làm hồ sơ.
 - Thả giống cần mọi khoản `Confirmed` có hợp đồng `FullySigned` (`Batches/FundingReadiness`).
 - Hợp đồng do seeder tạo (lô demo) chỉ có dòng trong CSDL, không có file PDF: mở file của chúng báo `contract.file_missing`.

@@ -5,14 +5,14 @@ import { label, OpBtn, OpPanel, QueryView, useGet, useSend } from '../../../shar
 import type { RuntimeResponse } from './StationRuntime'
 
 type Mode = 'Intake' | 'Grading'
-export type StationWork = { id: string | null; mode: Mode | null; reference: string | null }
+export type StationWork = { id: string | null; mode: Mode | null; reference: string | null; busy?: boolean }
 const names = { Intake: 'Cân nhập cua', Grading: 'Phân hạng cua' }
 
 export function StationWorkPicker({ station, url, current, batches, onChanged }: {
   station: DeviceResponse; url: string; current: StationWork; batches: BatchResponse[]; onChanged: () => void
 }) {
   const [mode, setMode] = useState<Mode | null>(null)
-  const receipts = useGet<string[]>(!current.id && mode === 'Intake' && station.source === 'Real' ? url + '/receipts' : null)
+  const receipts = useGet<{ receiptNo: string; batchCode: string }[]>(!current.id && mode === 'Intake' && station.source === 'Real' ? url + '/receipts' : null, { includeBatch: true })
   const runtime = useGet<RuntimeResponse>(current.id ? url.replace(/work$/, 'station-state') : null, undefined, { refetchInterval: 1500 })
   const change = useSend<StationWork, { expectedId: string | null; mode: Mode | null; reference: string | null }>('put', url, { onSuccess: onChanged })
   const modeButtons = <div className="ga-work-modes" role="group" aria-label="Chọn chế độ cân">
@@ -22,6 +22,9 @@ export function StationWorkPicker({ station, url, current, batches, onChanged }:
           disabled={!!current.mode || change.isPending || (value === 'Intake' && station.source !== 'Real')}
           onClick={() => setMode(value)}>{names[value]}</button>)}
     </div>
+  if (current.busy) return <OpPanel title="Trạm đang bận">
+    <p role="status">{station.deviceCode} đang phục vụ hộ khác. Bạn có thể chọn lô khi lượt đó kết thúc.</p>
+  </OpPanel>
   if (current.mode) {
     const state = runtime.data?.state
     const confirmed = station.source === 'Simulated' || runtime.data?.fresh && state?.hardwareOnline && state.workId === current.id
@@ -56,8 +59,8 @@ export function StationWorkPicker({ station, url, current, batches, onChanged }:
     {!batches.length && <p>Chưa có lô đủ điều kiện phân hạng.</p>}</>}
     {mode === 'Intake' && <><h3>Chọn phiếu nhập cua</h3>
       <QueryView query={receipts}>{items => items.length ? <div className="ga-batch-grid">{items.map(r =>
-        <div key={r} className="ga-batch-item"><h3>Phiếu nhập {r}</h3>
-          <OpBtn disabled={change.isPending} onClick={() => start('Intake', r)}>Cân nhập theo phiếu</OpBtn></div>)}</div>
+        <div key={r.receiptNo} className="ga-batch-item"><h3>Lô {r.batchCode}</h3><p>Phiếu nhập {r.receiptNo}</p>
+          <OpBtn disabled={change.isPending} onClick={() => start('Intake', r.receiptNo)}>Cân nhập theo phiếu</OpBtn></div>)}</div>
         : <p>Chưa có phiếu nhập đang kiểm tại trạm này.</p>}</QueryView></>}
   </article>
 }

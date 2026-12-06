@@ -49,7 +49,8 @@ public sealed class StationWifiController(AppDbContext db, ICurrentUser me, IDat
                 ?? throw new NotFoundException("device.not_found", "Không tìm thấy trạm.");
             var now = clock.GetUtcNow();
             var state = device.StationStateJson is null ? null : JsonSerializer.Deserialize<StationRuntimeState>(device.StationStateJson, DeviceIngestService.Json);
-            if (device.StationStateReceivedAt is not { } arrived || now - arrived > TimeSpan.FromSeconds(12) ||
+            if (device.WorkOperatorId is { } activeOperator && activeOperator != owner ||
+                device.StationStateReceivedAt is not { } arrived || now - arrived > TimeSpan.FromSeconds(12) ||
                 state is null || !state.HardwareOnline || state.Busy || !state.WifiConfigReady || !string.IsNullOrEmpty(state.SessionNo) ||
                 await db.MeasurementSessions.AnyAsync(s => s.StationDeviceId == device.DeviceId && s.Status == "Open", ct))
                 throw new ConflictException("wifi.not_ready", "Trạm cần online và hoàn tất hoặc hủy lượt đo trước khi đổi mạng.");
