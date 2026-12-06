@@ -75,8 +75,10 @@ public sealed class HoldingService(AppDbContext db, ICurrentUser me, TimeProvide
             if (batch.Status is not ("Sourcing" or "InProduction"))
                 throw new BusinessRuleException("holding.batch_status", "Chỉ xếp hộp khi Lô đang nhận cua hoặc đang nuôi.");
             var crab = await UnitAsync(req.CrabCode, batch.BatchId, ct);
-            if (crab.InventoryStatus != "Received")
+            if (crab.InventoryStatus is not ("Received" or "PendingVerification"))
                 throw new BusinessRuleException("holding.crab_not_received", "Chỉ xếp hộp con cua vừa nhận, chưa ở hộp nào (BR-106).");
+            if (await db.BoxAssignments.AnyAsync(a => a.CrabUnitId == crab.CrabUnitId && a.LeftAt == null, ct))
+                throw new BusinessRuleException("holding.crab_already_boxed", "Con cua đã được xếp vào hộp.");
             var slot = await SlotAsync(batch, req.SlotCode, ct);
             if (req.EvidenceId is not null && req.DeviceImageId is not null)
                 throw new BusinessRuleException("holding.photo_ambiguous", "Chỉ chọn một nguồn ảnh bằng chứng cho mỗi lần xếp hộp.");
@@ -118,7 +120,8 @@ public sealed class HoldingService(AppDbContext db, ICurrentUser me, TimeProvide
                 CrabUnitId = crab.CrabUnitId, BatchId = batch.BatchId, SlotId = slot.SlotId, AssignedAt = now, Reason = reason,
                 EvidenceId = boxEvidenceId, ActorId = me.UserId, CreatedAt = now,
             });
-            crab.InventoryStatus = "Holding";
+            if (crab.InventoryStatus != "PendingVerification")
+                crab.InventoryStatus = "Holding";
             crab.UpdatedAt = now;
             if (req.EvidenceId is { } manualEvidenceId)
             {
@@ -158,7 +161,7 @@ public sealed class HoldingService(AppDbContext db, ICurrentUser me, TimeProvide
                        ?? throw new NotFoundException("holding.crab_not_found", "Không tìm thấy con cua.");
             var batch = await db.Batches.SingleAsync(b => b.BatchId == crab.BatchId, ct);
             await access.RequireOperatorAsync(batch, ct);
-            if (crab.InventoryStatus != "Holding")
+            if (crab.InventoryStatus is not ("Holding" or "PendingVerification"))
                 throw new BusinessRuleException("holding.crab_not_in_box", "Con cua không ở hộp nào.");
             var current = await db.BoxAssignments.SingleAsync(a => a.CrabUnitId == crab.CrabUnitId && a.LeftAt == null, ct);
             var slot = await SlotAsync(batch, req.SlotCode, ct);
@@ -193,7 +196,7 @@ public sealed class HoldingService(AppDbContext db, ICurrentUser me, TimeProvide
             var batch = await db.Batches.SingleAsync(b => b.BatchId == crab.BatchId, ct);
             batchId = batch.BatchId;
             await access.RequireOperatorAsync(batch, ct);
-            if (crab.InventoryStatus is "Dead" or "Destroyed" or "Shipped" or "Delivered" or "Sold")
+            if (crab.InventoryStatus is "Dead" or "Destroyed" or "Shipped" or "Delivered" or "Sold" or "Returned")
                 throw new BusinessRuleException("holding.crab_closed", "Con cua đã ra khỏi tồn.");
             var now = clock.GetUtcNow();
             var at = req.OccurredAt is { } t && t <= now ? t : now;

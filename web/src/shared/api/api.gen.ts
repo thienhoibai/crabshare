@@ -1153,6 +1153,7 @@ export interface GoodsReceiptRequest {
   declaredCount?: number
   declaredWeightKg?: number
   siteId?: number | null
+  inspectionMode?: string
   receivedAt?: string | null
   note?: string | null
 }
@@ -1172,6 +1173,10 @@ export interface GoodsReceiptResponse {
   acceptedWeightG: number
   qcUserId: number | null
   completedAt: string | null
+  inspectionMode?: string
+  remoteSubmittedAt?: string | null
+  remoteReviewDueAt?: string | null
+  remoteReviewNote?: string | null
 }
 
 export interface GoogleLoginRequest {
@@ -1384,6 +1389,54 @@ export interface InspectionResponse {
   rejectReason: string | null
   crabCode: string | null
   weightG: number
+  intakeEvidenceId?: number | null
+  hasGradeAiWeight?: boolean
+  crabInventoryStatus?: string | null
+  slotCode?: string | null
+  boxEvidenceId?: number | null
+  intakeLatitude?: number | null
+  intakeLongitude?: number | null
+  intakeCrabDetected?: boolean | null
+  intakeCapturedAt?: string | null
+}
+
+export interface RemoteIntakeQuotaResponse {
+  eligible: boolean
+  blockedReason: string | null
+  fundedQuantity: number
+  minOnSiteRequired: number
+  onSiteAccepted: number
+  minOnSitePct: number
+  maxPerReceipt: number
+  batchRemoteCap: number
+  remoteUsed: number
+  remoteRemaining: number
+  slaHours: number
+}
+
+export interface RemoteIntakeCrabRequest {
+  species: string
+  sex?: string | null
+  maturity?: string | null
+  speciesOk: boolean
+  alive: boolean
+  healthy: boolean
+  twoClaws: boolean
+  foodSafe: boolean
+  weightG?: number | null
+  weightReadingToken?: string | null
+  intakeEvidenceId?: number | null
+  slotCode?: string | null
+  boxEvidenceId?: number | null
+  deviceImageId?: number | null
+  replacesCrabCode?: string | null
+  note?: string | null
+}
+
+export interface RemoteReceiptReviewRequest {
+  decision: 'Approve' | 'RequestRetake' | 'RequireOnSite' | 'Reject'
+  note?: string | null
+  slotCodes?: string[] | null
 }
 
 export interface InventoryEventResponse {

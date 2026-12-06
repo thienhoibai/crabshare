@@ -41,7 +41,7 @@ export default function AssignBoxDialog({ code, boxes, crabs, presetSlot, preset
   const waiting = useMemo(() => {
     const done = new Set(boxedCrabs)
     return crabs
-      .filter((c) => c.inventoryStatus === 'Received' && !done.has(c.crabCode))
+      .filter((c) => (c.inventoryStatus === 'Received' || (c.inventoryStatus === 'PendingVerification' && !c.currentSlotCode)) && !done.has(c.crabCode))
       .sort((a, b) => Date.parse(b.receivedAt) - Date.parse(a.receivedAt))
   }, [crabs, boxedCrabs])
   const orderByCode = useMemo(() => crabReceiptOrder(crabs), [crabs])
@@ -144,9 +144,10 @@ export default function AssignBoxDialog({ code, boxes, crabs, presetSlot, preset
               {waiting.map((c) => {
                 const seq = orderByCode.get(c.crabCode)
                 const seqTag = seq ? (multipleLots && c.lotCode ? `#${seq} (${c.lotCode}) · ` : `#${seq} · `) : ''
+                const pendingTag = c.inventoryStatus === 'PendingVerification' ? ' · Chờ duyệt từ xa' : ''
                 return (
                   <option key={c.crabCode} value={c.crabCode}>
-                    {seqTag}{c.crabCode} · {c.receivedWeightG} g{c.receivedAt ? ` · ${hourMinute(c.receivedAt)}` : ''}
+                    {seqTag}{c.crabCode} · {c.receivedWeightG ?? 0} g{c.receivedAt ? ` · ${hourMinute(c.receivedAt)}` : ''}{pendingTag}
                   </option>
                 )
               })}

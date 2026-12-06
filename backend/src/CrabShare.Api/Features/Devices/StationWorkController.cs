@@ -32,7 +32,7 @@ public sealed class StationWorkController(AppDbContext db, ICurrentUser me) : Co
     private IQueryable<GoodsReceipt> Receipts(Device device, long operatorId) =>
         from receipt in db.GoodsReceipts
         join batch in db.Batches on receipt.BatchId equals batch.BatchId
-        where batch.OperatorId == operatorId && receipt.Status == "Inspecting" &&
+        where batch.OperatorId == operatorId && (receipt.Status == "Inspecting" || receipt.Status == "Flagged") &&
             (device.OperatorId != operatorId || device.ScopeSiteId == null || receipt.SiteId == null || receipt.SiteId == device.ScopeSiteId)
         select receipt;
 

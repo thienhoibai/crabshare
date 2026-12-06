@@ -17,13 +17,33 @@ public sealed partial class SourcingService
 
     private const string IncomingWeightPurpose = "CrabShare.Sourcing.IncomingWeight.v1";
 
-    public async Task<IncomingWeightResponse> CaptureWeightAsync(string receiptNo, CancellationToken ct)
+    public Task<IncomingWeightResponse> CaptureWeightAsync(string receiptNo, CancellationToken ct)
+        => CaptureWeightCoreAsync(receiptNo, forOperator: false, ct);
+
+    public Task<IncomingWeightResponse> CaptureOperatorWeightAsync(string receiptNo, CancellationToken ct)
+        => CaptureWeightCoreAsync(receiptNo, forOperator: true, ct);
+
+    private async Task<IncomingWeightResponse> CaptureWeightCoreAsync(string receiptNo, bool forOperator, CancellationToken ct)
     {
         var receipt = await db.GoodsReceipts.AsNoTracking().SingleOrDefaultAsync(r => r.ReceiptNo == receiptNo, ct)
             ?? throw new NotFoundException("sourcing.receipt_not_found", "Không tìm thấy phiếu nhận hàng.");
-        await qc.RequireAssignedAsync(me.UserId, QcAssignmentKinds.IncomingInspection, "GoodsReceipt", receipt.SupplyRecordId, ct);
-        if (receipt.Status != "Inspecting")
-            throw new BusinessRuleException("sourcing.receipt_closed", "Phiếu nhận hàng đã đóng.");
+        if (forOperator)
+        {
+            var batch = await db.Batches.AsNoTracking().SingleAsync(b => b.BatchId == receipt.BatchId, ct);
+            await access.RequireOperatorAsync(batch, ct);
+            if (receipt.InspectionMode != "Remote")
+                throw new BusinessRuleException("sourcing.remote_mode_required", "Chỉ phiếu kiểm đầu vào từ xa mới cho người nuôi tự lấy số cân.");
+            if (receipt.Status is not ("Inspecting" or "Flagged"))
+                throw new BusinessRuleException("sourcing.receipt_closed", "Phiếu nhận hàng đã đóng hoặc đang chờ QC duyệt.");
+        }
+        else
+        {
+            if (receipt.InspectionMode == "Remote")
+                throw new BusinessRuleException("sourcing.remote_mode_required", "Phiếu kiểm từ xa dùng quy trình lấy cân của người nuôi.");
+            await qc.RequireAssignedAsync(me.UserId, QcAssignmentKinds.IncomingInspection, "GoodsReceipt", receipt.SupplyRecordId, ct);
+            if (receipt.Status != "Inspecting")
+                throw new BusinessRuleException("sourcing.receipt_closed", "Phiếu nhận hàng đã đóng.");
+        }
 
         var lot = await db.SupplyLots.AsNoTracking().SingleAsync(l => l.SupplyRecordId == receipt.SupplyLotId, ct);
         var crabNumber = receipt.AcceptedCount + receipt.RejectedCount + 1;

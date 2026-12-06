@@ -62,6 +62,55 @@ public sealed class SourcingController(SourcingService sourcing) : ControllerBas
     [EndpointSummary("Hoàn tất kiểm phẩm đầu vào cho phiếu nhận hàng")]
     [HttpPost("api/goods-receipts/{receiptNo}/complete"), Authorize(Policy = Policies.Qc)]
     public async Task<ActionResult<GoodsReceiptResponse>> Complete(string receiptNo, CancellationToken ct) => Ok(await sourcing.CompleteReceiptAsync(receiptNo, ct));
+
+    [EndpointSummary("Hạn mức và điều kiện mở kiểm đầu vào từ xa của Lô")]
+    [HttpGet("api/batches/{code}/remote-intake-quota")]
+    public async Task<ActionResult<RemoteIntakeQuotaResponse>> RemoteQuota(string code, CancellationToken ct)
+        => Ok(await sourcing.GetRemoteIntakeQuotaAsync(code, ct));
+
+    [EndpointSummary("Hàng đợi phiếu kiểm đầu vào từ xa chờ duyệt")]
+    [HttpGet("api/goods-receipts/remote-pending")]
+    public async Task<ActionResult<IReadOnlyList<GoodsReceiptResponse>>> RemotePending(CancellationToken ct)
+        => Ok(await sourcing.PendingRemoteReceiptsAsync(ct));
+
+    [HttpGet("api/goods-receipts/{receiptNo}/operator-final-weight"), Authorize(Policy = Policies.Operator)]
+    [ResponseCache(NoStore = true, Location = ResponseCacheLocation.None)]
+    public async Task<IActionResult> OperatorFinalWeight(string receiptNo, CancellationToken ct)
+    {
+        try { return Ok(new { reading = await sourcing.CaptureOperatorWeightAsync(receiptNo, ct) }); }
+        catch (CrabShare.Api.Common.Errors.AppException ex) when (ex.Code is "sourcing.weight_unstable" or "sourcing.weight_previous_crab")
+        {
+            return Ok(new { reading = (IncomingWeightResponse?)null });
+        }
+    }
+
+    [HttpPost("api/goods-receipts/{receiptNo}/operator-capture-weight"), Authorize(Policy = Policies.Operator)]
+    [EndpointSummary("Người nuôi lấy số cân GradeAI ổn định cho phiếu kiểm từ xa")]
+    public async Task<ActionResult<IncomingWeightResponse>> OperatorCaptureWeight(string receiptNo, CancellationToken ct)
+        => Ok(await sourcing.CaptureOperatorWeightAsync(receiptNo, ct));
+
+    [HttpPost("api/goods-receipts/{receiptNo}/remote-intake"), Authorize(Policy = Policies.Operator)]
+    [EndpointSummary("Người nuôi ghi nhận từng con cua kiểm đầu vào từ xa (kèm ảnh cân/app và xếp hộp tạm PendingVerification)")]
+    public async Task<ActionResult<InspectionResponse>> RecordRemoteIntake(string receiptNo, RemoteIntakeCrabRequest req, CancellationToken ct)
+        => StatusCode(StatusCodes.Status201Created, await sourcing.RecordRemoteIntakeAsync(receiptNo, req, ct));
+
+    [HttpPost("api/goods-receipts/{receiptNo}/submit-remote"), Authorize(Policy = Policies.Operator)]
+    [EndpointSummary("Người nuôi gửi phiếu kiểm đầu vào từ xa lên QC / Kiểm định viên duyệt theo SLA")]
+    public async Task<ActionResult<GoodsReceiptResponse>> SubmitRemote(string receiptNo, CancellationToken ct)
+        => Ok(await sourcing.SubmitRemoteReceiptAsync(receiptNo, ct));
+
+    [HttpPost("api/goods-receipts/{receiptNo}/remote-review")]
+    [EndpointSummary("QC hoặc Kiểm định viên duyệt, yêu cầu chụp lại, yêu cầu kiểm thực địa hoặc từ chối phiếu kiểm từ xa")]
+    public async Task<ActionResult<GoodsReceiptResponse>> ReviewRemote(string receiptNo, RemoteReceiptReviewRequest req, CancellationToken ct)
+        => Ok(await sourcing.ReviewRemoteReceiptAsync(receiptNo, req, ct));
+
+    [HttpGet("api/goods-receipts/{receiptNo}/evidence/{evidenceId:long:min(1)}/image")]
+    [EndpointSummary("Tải ảnh kiểm đầu vào từ xa của một phiếu nhận hàng")]
+    public async Task<IActionResult> ReceiptEvidenceImage(string receiptNo, long evidenceId, CancellationToken ct)
+    {
+        var content = await sourcing.OpenReceiptEvidenceAsync(receiptNo, evidenceId, ct);
+        return File(content.Stream, content.ContentType);
+    }
 }
 
 /// <summary>WF-05 lưu nuôi (BR-104…111, 120–128).</summary>

@@ -571,6 +571,19 @@ export function mockOperator(api: Api): void {
   api.get('/api/operators/me/alerts', alerts)
   api.get('/api/operator/tranches', disbursementTranches)
   api.get(/^\/api\/batches\/[^/]+\/goods-receipts$/, (call) => (codeIn(call) === batchRaising.batchCode ? goodsReceipts : []))
+  api.get(/^\/api\/batches\/[^/]+\/remote-intake-quota$/, {
+    eligible: false,
+    blockedReason: 'Cần kiểm trực tiếp OnSite tối thiểu 80% trước khi lập phiếu kiểm từ xa.',
+    fundedQuantity: 560,
+    minOnSiteRequired: 448,
+    onSiteAccepted: 0,
+    minOnSitePct: 80,
+    maxPerReceipt: 10,
+    batchRemoteCap: 56,
+    remoteUsed: 0,
+    remoteRemaining: 56,
+    slaHours: 24,
+  })
   api.get(/^\/api\/batches\/[^/]+\/device-images$/, [])
   api.get(/^\/api\/batches\/[^/]+\/device-images\/paged$/, (call) => paged([], Number(call.query.pageSize ?? 12)))
   api.get(/^\/api\/operators\/me\/slots\/[^/]+\/device-images$/, [])

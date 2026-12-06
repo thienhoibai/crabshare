@@ -7,11 +7,11 @@ import { useState, type FormEvent } from 'react'
 import { useParams, useSearchParams } from 'react-router'
 import { ArrowLeft, Check, CheckCircle2, X } from '../../shared/ui/icons'
 import type {
-  CrabUnitResponse, GoodsReceiptResponse, IncomingInspectionRequest, InspectionResponse, ProcurementOrderResponse,
+  CrabUnitResponse, GoodsReceiptResponse, IncomingInspectionRequest, InspectionResponse, ProcurementOrderResponse, RemoteReceiptReviewRequest,
 } from '../../shared/api/api.gen'
 import {
-  DecimalInput, Field, Input, OpAside, OpBack, OpBadge, OpBtn, OpConfirm, OpFacts, OpHeading, OpKv, OpMeter, OpMore, OpNote, OpPanel, QueryView, RadioCards,
-  StatusBadge, errorMessage, formatDate, formatDateTime, label, options, useGet, useSend,
+  AuthImage, DecimalInput, Field, Input, OpAside, OpBack, OpBadge, OpBtn, OpConfirm, OpFacts, OpHeading, OpKv, OpMeter, OpMore, OpNote, OpPanel, QueryView, RadioCards,
+  StatusBadge, TextArea, errorMessage, formatDate, formatDateTime, label, options, useGet, useSend,
 } from '../../shared/ui/console'
 import { Group, QcLocationCard } from './parts'
 import { IncomingGradeAiHistory, type IncomingAssessments } from './IncomingGradeAiPanel'
@@ -43,9 +43,13 @@ function IncomingReceipt({ receiptNo }: { receiptNo: string }) {
   const me = useMyId()
   const base = `/api/goods-receipts/${encodeURIComponent(receiptNo)}`
   const receipt = useGet<GoodsReceiptResponse>(base)
+  const isRemote = receipt.data?.inspectionMode === 'Remote'
   const gradeAiPath = `${base}/gradeai`
-  const assessments = useGet<IncomingAssessments>(receipt.data?.qcUserId === me && !!receipt.data ? gradeAiPath : null, undefined, {
+  const assessments = useGet<IncomingAssessments>(receipt.data?.qcUserId === me && !!receipt.data && !isRemote ? gradeAiPath : null, undefined, {
     retry: false,
+  })
+  const remoteInspections = useGet<InspectionResponse[]>(isRemote ? `${base}/inspections` : null, undefined, {
+    refetchInterval: receipt.data?.status === 'PendingVerification' ? 10_000 : false,
   })
   const tasks = useQcTasks()
   const index = useIncomingReceipts(search.get('lo') ? undefined : tasks.data)
@@ -58,7 +62,7 @@ function IncomingReceipt({ receiptNo }: { receiptNo: string }) {
   const crabs = useGet<CrabUnitResponse[]>(batchPath && `${batchPath}/crab-units`, undefined, {
     retry: false,
     staleTime: 0,
-    refetchInterval: batch.data?.hasHolding && receipt.data?.status === 'Inspecting' ? 3_000 : false,
+    refetchInterval: batch.data?.hasHolding && receipt.data?.status === 'Inspecting' && !isRemote ? 3_000 : false,
   })
 
   const [pickedMaturity, setMaturity] = useState<string | null>(null)
@@ -70,10 +74,20 @@ function IncomingReceipt({ receiptNo }: { receiptNo: string }) {
   const [log, setLog] = useState<InspectionResponse[]>([])
   const [completing, setCompleting] = useState(false)
   const [rejecting, setRejecting] = useState(false)
+  const [reviewNote, setReviewNote] = useState('')
 
   const count = (receipt.data?.acceptedCount ?? 0) + (receipt.data?.rejectedCount ?? 0)
-  const readStation = !manual && receipt.data?.status === 'Inspecting' && receipt.data.qcUserId === me && count < receipt.data.declaredCount
+  const readStation = !isRemote && !manual && receipt.data?.status === 'Inspecting' && receipt.data.qcUserId === me && count < receipt.data.declaredCount
   const capture = useGet<{ reading: StationWeight | null }>(readStation ? `${base}/final-weight` : null, undefined, { retry: false, refetchInterval: 1500 })
+  const reviewRemote = useSend<GoodsReceiptResponse, RemoteReceiptReviewRequest>('post', `${base}/remote-review`, {
+    quietError: true,
+    success: 'Đã ghi nhận kết quả duyệt kiểm đầu vào từ xa.',
+    onSuccess: () => {
+      setReviewNote('')
+      void receipt.refetch()
+      void remoteInspections.refetch()
+    },
+  })
   const inspect = useSend<InspectionResponse, IncomingInspectionRequest>('post', `${base}/inspections`, {
     quietError: true,
     onSuccess: (res) => {
@@ -98,8 +112,11 @@ function IncomingReceipt({ receiptNo }: { receiptNo: string }) {
       {(r) => {
         const inspected = r.acceptedCount + r.rejectedCount
         const left = Math.max(r.declaredCount - inspected, 0)
+        const remote = r.inspectionMode === 'Remote'
         const open = r.status === 'Inspecting'
+        const openOnSite = !remote && open
         const mine = r.qcUserId === me
+        const canReviewRemote = remote && mine && (r.status === 'PendingVerification' || r.status === 'Flagged')
         const po = orders.data?.find((o) => o.poNo === r.poNo)
         const hasHolding = batch.data?.hasHolding === true
         const crabByCode = new Map((crabs.data ?? []).map((c) => [c.crabCode, c]))
@@ -168,7 +185,7 @@ function IncomingReceipt({ receiptNo }: { receiptNo: string }) {
               eyebrow={[batchCode && `Lô ${batchCode}`, batch.data && label('crabType', batch.data.crabType)].filter(Boolean).join(' · ') || 'Phiếu nhận hàng'}
               title={r.receiptNo}
               action={<>
-                {open && mine && !inspect.isError && last && (
+                {openOnSite && mine && !inspect.isError && last && (
                   <span className="qc-intake-last" role="status">
                     <OpBadge tone={last.conclusion === 'Accepted' ? 'ok' : 'danger'}>
                       {last.conclusion === 'Accepted'
@@ -183,6 +200,7 @@ function IncomingReceipt({ receiptNo }: { receiptNo: string }) {
                     })()}
                   </span>
                 )}
+                {remote && <OpBadge tone="info">Kiểm từ xa</OpBadge>}
                 <StatusBadge kind="receipt" value={r.status} />
               </>}
             />
@@ -195,14 +213,14 @@ function IncomingReceipt({ receiptNo }: { receiptNo: string }) {
 
             <div className="op-split qc-intake-layout">
               <div>
-                {open && !mine && <OpNote tone="info">Phiếu này phân cho người kiểm khác.</OpNote>}
-                {open && mine && inspect.isError && !rejecting && <OpNote tone="danger">{errorMessage(inspect.error)}</OpNote>}
-                {open && hasHolding && waitingToBox >= 2 && (
+                {openOnSite && !mine && <OpNote tone="info">Phiếu này phân cho người kiểm khác.</OpNote>}
+                {openOnSite && mine && inspect.isError && !rejecting && <OpNote tone="danger">{errorMessage(inspect.error)}</OpNote>}
+                {openOnSite && hasHolding && waitingToBox >= 2 && (
                   <OpNote tone="info">
                     Đang có <b>{waitingToBox} con</b> đạt chưa xếp vào hộp — nên xếp theo từng con hoặc đánh số <b>#1, #2…</b> theo thứ tự kiểm để không nhầm khi thả hộp.
                   </OpNote>
                 )}
-                {open && mine && left > 0 && (
+                {openOnSite && mine && left > 0 && (
                   <OpPanel title={`Con thứ ${inspected + 1}`} accent className="qc-intake-panel" action={
                     <OpBtn type="button" variant="ghost" sm disabled={inspect.isPending}
                       onClick={() => { setManual(!manual); setWeight(null); inspect.reset() }}>
@@ -225,7 +243,127 @@ function IncomingReceipt({ receiptNo }: { receiptNo: string }) {
                   </OpPanel>
                 )}
 
-                <IncomingGradeAiHistory base={gradeAiPath} reviewed={assessments.data?.reviewed ?? []} />
+                {!remote && <IncomingGradeAiHistory base={gradeAiPath} reviewed={assessments.data?.reviewed ?? []} />}
+
+                {remote && (
+                  <>
+                    {!mine && (r.status === 'Inspecting' || r.status === 'PendingVerification' || r.status === 'Flagged') && (
+                      <OpNote tone="info">Phiếu kiểm từ xa này phân cho người kiểm khác.</OpNote>
+                    )}
+                    {r.status === 'Inspecting' && (
+                      <OpNote tone="info">Phiếu kiểm từ xa đang được người nuôi tự cân và chụp ảnh. Chờ người nuôi bấm gửi duyệt.</OpNote>
+                    )}
+                    {r.remoteReviewNote && (
+                      <OpNote tone={r.status === 'Cancelled' || r.status === 'Flagged' ? 'danger' : 'info'}>
+                        Ghi chú duyệt gần nhất: {r.remoteReviewNote}
+                      </OpNote>
+                    )}
+
+                    <OpPanel
+                      title="Bằng chứng kiểm đầu vào từ xa"
+                      subtitle="Đối chiếu ảnh chụp trực tiếp trong app (GPS + giờ máy chủ + AI kiểm cua), số cân và hộp thả tạm trước khi duyệt."
+                    >
+                      <QueryView query={remoteInspections} empty="Chưa có con cua nào được ghi nhận.">
+                        {(rows) => (
+                          <div className="op-stack">
+                            {rows.map((item, idx) => (
+                              <div
+                                key={item.inspectionNo}
+                                className="op-panel"
+                                style={{ padding: 12, display: 'flex', gap: 12, alignItems: 'flex-start', justifyContent: 'space-between', flexWrap: 'wrap' }}
+                              >
+                                <div className="op-stack" style={{ gap: 6, flex: '1 1 240px' }}>
+                                  <div className="op-inline" style={{ flexWrap: 'wrap', gap: 6 }}>
+                                    <b>#{idx + 1}</b>
+                                    {item.crabCode && <b className="op-mono">{item.crabCode}</b>}
+                                    <StatusBadge kind="inspection" value={item.conclusion} />
+                                    <OpBadge tone={item.hasGradeAiWeight ? 'ok' : 'info'}>
+                                      {item.hasGradeAiWeight ? 'Cân GradeAI' : 'Cân ngoài'}
+                                    </OpBadge>
+                                    {item.slotCode && <OpBadge tone="ok">Hộp {item.slotCode}</OpBadge>}
+                                    {item.intakeCrabDetected !== null && item.intakeCrabDetected !== undefined && (
+                                      <OpBadge tone={item.intakeCrabDetected ? 'ok' : 'warn'}>
+                                        {item.intakeCrabDetected ? 'AI: Có cua' : 'AI: Chưa rõ cua'}
+                                      </OpBadge>
+                                    )}
+                                  </div>
+                                  <div className="op-inline" style={{ flexWrap: 'wrap', gap: 10 }}>
+                                    <span>Khối lượng: <b>{num(item.weightG, 1)} g</b></span>
+                                    {item.intakeLatitude != null && item.intakeLongitude != null && (
+                                      <span className="rd-muted">GPS: {item.intakeLatitude.toFixed(5)}, {item.intakeLongitude.toFixed(5)}</span>
+                                    )}
+                                    {item.intakeCapturedAt && (
+                                      <span className="rd-muted">Chụp lúc: {formatDateTime(item.intakeCapturedAt)}</span>
+                                    )}
+                                  </div>
+                                  {item.rejectReason && <span className="op-danger">{item.rejectReason}</span>}
+                                </div>
+                                {item.intakeEvidenceId ? (
+                                  <AuthImage
+                                    path={`/api/goods-receipts/${encodeURIComponent(r.receiptNo)}/evidence/${item.intakeEvidenceId}/image`}
+                                    alt={`Ảnh kiểm con #${idx + 1}`}
+                                    square
+                                  />
+                                ) : null}
+                              </div>
+                            ))}
+                          </div>
+                        )}
+                      </QueryView>
+                    </OpPanel>
+
+                    {canReviewRemote && (
+                      <OpPanel title="Quyết định duyệt từ xa" accent>
+                        <div className="op-form">
+                          <Field label="Ghi chú duyệt / lý do" hint="Bắt buộc nhập khi yêu cầu chụp lại, kiểm thực địa hoặc từ chối">
+                            <TextArea
+                              rows={2}
+                              maxLength={500}
+                              value={reviewNote}
+                              onChange={(e) => setReviewNote(e.target.value)}
+                              placeholder="Nhập nhận xét hoặc lý do yêu cầu chụp lại / kiểm tra thực địa / từ chối…"
+                            />
+                          </Field>
+                          {reviewRemote.isError && <OpNote tone="danger">{errorMessage(reviewRemote.error)}</OpNote>}
+                          <div className="op-inline" style={{ flexWrap: 'wrap', gap: 8 }}>
+                            <OpBtn
+                              type="button"
+                              variant="primary"
+                              disabled={reviewRemote.isPending}
+                              onClick={() => reviewRemote.mutate({ decision: 'Approve', note: reviewNote.trim() || null })}
+                            >
+                              <Check size={16} /> Duyệt đạt
+                            </OpBtn>
+                            <OpBtn
+                              type="button"
+                              variant="outline"
+                              disabled={reviewRemote.isPending || !reviewNote.trim()}
+                              onClick={() => reviewRemote.mutate({ decision: 'RequestRetake', note: reviewNote.trim() })}
+                            >
+                              Yêu cầu chụp lại
+                            </OpBtn>
+                            <OpBtn
+                              type="button"
+                              variant="outline"
+                              disabled={reviewRemote.isPending || !reviewNote.trim()}
+                              onClick={() => reviewRemote.mutate({ decision: 'RequireOnSite', note: reviewNote.trim() })}
+                            >
+                              Yêu cầu kiểm tra thực địa
+                            </OpBtn>
+                            <OpBtn
+                              type="button"
+                              variant="danger"
+                              disabled={reviewRemote.isPending || !reviewNote.trim()}
+                              onClick={() => reviewRemote.mutate({ decision: 'Reject', note: reviewNote.trim() })}
+                            >
+                              <X size={16} /> Từ chối phiếu
+                            </OpBtn>
+                          </div>
+                        </div>
+                      </OpPanel>
+                    )}
+                  </>
+                )}
                 {accepted.length > 0 && (
                   <OpMore label="Cua đã đạt" count={accepted.length} defaultOpen={!open}>
                     <ul className="qc-lines">
@@ -262,6 +400,10 @@ function IncomingReceipt({ receiptNo }: { receiptNo: string }) {
                   { label: 'Vùng xuất xứ', value: r.originRegion },
                   { label: 'Ngày thu', value: formatDate(r.harvestedOn) },
                   { label: 'Khai báo', value: `${r.declaredCount} con · ${num(r.declaredWeightKg, 3)} kg` },
+                  ...(remote ? [
+                    { label: 'Gửi duyệt lúc', value: formatDateTime(r.remoteSubmittedAt) },
+                    { label: 'Hạn duyệt SLA', value: formatDateTime(r.remoteReviewDueAt) },
+                  ] : []),
                 ]} />
                 <OpMore label="Chi tiết">
                   <OpKv items={[
@@ -274,8 +416,8 @@ function IncomingReceipt({ receiptNo }: { receiptNo: string }) {
                   ]} />
                 </OpMore>
                 <QcLocationCard location={myTask?.location} kind="IncomingInspection" />
-                {open && mine && left > 0 && inspectionDetails}
-                {open && mine && (
+                {openOnSite && mine && left > 0 && inspectionDetails}
+                {openOnSite && mine && (
                   <OpBtn variant={left === 0 ? 'primary' : 'ghost'} full disabled={inspected === 0} onClick={() => setCompleting(true)}>
                     <CheckCircle2 size={18} /> Hoàn tất phiếu
                   </OpBtn>

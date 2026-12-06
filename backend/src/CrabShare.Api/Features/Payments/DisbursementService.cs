@@ -228,16 +228,23 @@ public sealed class DisbursementService(AppDbContext db, ICurrentUser me, IAudit
         {
             case "Receipt":
             {
-                if (await db.GoodsReceipts.AnyAsync(r => r.BatchId == batch.BatchId && r.Status == "Inspecting", ct))
-                    return "Còn phiếu nhận hàng đang kiểm đầu vào.";
+                if (await db.GoodsReceipts.AnyAsync(r => r.BatchId == batch.BatchId && (r.Status == "Inspecting" || r.Status == "PendingVerification" || r.Status == "Flagged"), ct))
+                    return "Còn phiếu nhận hàng đang kiểm đầu vào hoặc chờ duyệt từ xa.";
                 var funded = batch.FundedQuantity ?? batch.SeedQuantity;
-                var received = await db.CrabUnits.CountAsync(c => c.BatchId == batch.BatchId && c.ReplacesCrabUnitId == null, ct);
+                var received = await db.CrabUnits.CountAsync(c => c.BatchId == batch.BatchId && c.ReplacesCrabUnitId == null
+                    && c.InventoryStatus != "PendingVerification" && c.InventoryStatus != "Returned", ct);
                 if (received < funded) return $"Mới nhận {received}/{funded} con được cấp vốn (BR-145).";
                 if (batch.HasHolding)
                 {
-                    var missing = await db.CrabUnits.CountAsync(c => c.BatchId == batch.BatchId && c.ReplacesCrabUnitId == null &&
-                        !db.BoxAssignments.Any(a => a.CrabUnitId == c.CrabUnitId && a.Reason == "Stock" && a.EvidenceId != null), ct);
-                    if (missing > 0) return $"Còn {missing} con chưa có ảnh thả cua chụp trong ứng dụng (BR-145).";
+                    // BR-106 & BR-145: chỉ tính đủ số con được cấp vốn (funded) đã thả hộp (Reason = "Stock") kèm ảnh;
+                    // con dự phòng mua sẵn để thả bù khi có cua chết vẫn đang ở trạng thái Received nên không chặn mốc 1.
+                    var stockedWithPhoto = await db.CrabUnits.CountAsync(c => c.BatchId == batch.BatchId
+                        && c.ReplacesCrabUnitId == null
+                        && c.InventoryStatus != "PendingVerification"
+                        && c.InventoryStatus != "Returned"
+                        && db.BoxAssignments.Any(a => a.CrabUnitId == c.CrabUnitId && a.Reason == "Stock" && a.EvidenceId != null), ct);
+                    var missing = Math.Max(0, funded - stockedWithPhoto);
+                    if (missing > 0) return $"Còn {missing} con chưa có ảnh thả cua (ảnh trong ứng dụng hoặc camera dàn) (BR-145).";
                 }
                 return null;
             }
