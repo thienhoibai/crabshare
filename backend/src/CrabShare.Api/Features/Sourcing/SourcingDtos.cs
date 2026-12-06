@@ -64,7 +64,7 @@ public sealed record GoodsReceiptResponse(string ReceiptNo, string PoNo, string 
 public sealed record InspectionResponse(string InspectionNo, string Conclusion, string? RejectReason, string? CrabCode, decimal WeightG,
     long? IntakeEvidenceId = null, bool HasGradeAiWeight = false, string? CrabInventoryStatus = null, string? SlotCode = null,
     long? BoxEvidenceId = null, decimal? IntakeLatitude = null, decimal? IntakeLongitude = null, bool? IntakeCrabDetected = null,
-    DateTimeOffset? IntakeCapturedAt = null);
+    DateTimeOffset? IntakeCapturedAt = null, bool ReceiptCompleted = false);
 
 public sealed record RemoteIntakeQuotaResponse(bool Eligible, string? BlockedReason, int FundedQuantity, int MinOnSiteRequired,
     int OnSiteAccepted, decimal MinOnSitePct, int MaxPerReceipt, int BatchRemoteCap, int RemoteUsed, int RemoteRemaining, int SlaHours);
@@ -97,4 +97,14 @@ public sealed class RemoteReceiptReviewRequest
     [Required, RegularExpression("^(Approve|RequestRetake|RequireOnSite|Reject)$")] public string Decision { get; set; } = "";
     [StringLength(500)] public string? Note { get; set; }
     public IReadOnlyList<string>? SlotCodes { get; set; }
+}
+
+public sealed class ReceiptCancelRequest
+{
+    [StringLength(300)] public string? Reason { get; set; }
+}
+
+public sealed class AdminReceiptActionRequest
+{
+    [Required, StringLength(300)] public string Reason { get; set; } = "";
 }

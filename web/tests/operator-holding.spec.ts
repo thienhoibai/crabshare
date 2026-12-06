@@ -1,4 +1,5 @@
 import { PNG, expect, file, photo, signIn, test } from './support/app'
+import { fundingDetail, mockAdmin } from './support/admin'
 import { CODE, batchOf, boxLayoutOf, boxOf, crabOf, deviceOf, fact, mockOperator, noDevReload } from './support/operator'
 
 test.beforeEach(async ({ page, api }) => {
@@ -602,4 +603,95 @@ test('QC duyệt phiếu kiểm đầu vào từ xa hiển thị ảnh, GPS, AI 
   const reviewCall = api.sent('POST', '/api/goods-receipts/GR-R01/remote-review')[0]
   expect(reviewCall?.body).toEqual({ decision: 'Approve', note: null })
   expect(api.calls.filter((c) => c.path.endsWith('/final-weight') || c.path.endsWith('/gradeai'))).toEqual([])
+})
+
+test('Người nuôi huỷ phiếu nhận hàng rỗng chưa kiểm con nào để trả lại hạn mức', async ({ page, api }) => {
+  const po = {
+    poNo: 'PO-CANCEL', batchCode: CODE, supplierPartyId: 10, supplierName: 'Vựa Long Bình',
+    orderedOn: '2026-12-06', agreedSpec: 'Cua thịt', quantity: 10, unitPrice: 150_000, status: 'Ordered', receivedCount: 0,
+  }
+  let receipt = {
+    receiptNo: 'GR-EMPTY', poNo: 'PO-CANCEL', lotCode: 'LOT-EMPTY', originRegion: 'Năm Căn', harvestedOn: '2026-12-06',
+    declaredCount: 4, declaredWeightKg: 1.4, receivedAt: '2026-12-06T10:00:00Z', status: 'Inspecting',
+    acceptedCount: 0, rejectedCount: 0, acceptedWeightG: 0, qcUserId: 103, completedAt: null as string | null,
+    inspectionMode: 'OnSite', remoteSubmittedAt: null, remoteReviewDueAt: null, remoteReviewNote: null as string | null,
+  }
+  api.get(`/api/operators/me/batches/${CODE}`, batchOf({ status: 'Sourcing', hasHolding: true, plannedQuantity: 10, fundedQuantity: 10 }))
+  api.get(`/api/batches/${CODE}/crab-units`, [])
+  api.get(`/api/batches/${CODE}/procurement-orders`, [po])
+  api.get(`/api/batches/${CODE}/goods-receipts`, () => [receipt])
+  api.get('/api/goods-receipts/GR-EMPTY', () => receipt)
+  api.get('/api/goods-receipts/GR-EMPTY/inspections', [])
+  api.post('/api/goods-receipts/GR-EMPTY/cancel', ({ body }) => {
+    const reason = (body as { reason?: string | null })?.reason ?? null
+    receipt = { ...receipt, status: 'Cancelled', completedAt: '2026-12-06T10:05:00Z', remoteReviewNote: reason }
+    return receipt
+  })
+
+  await page.goto(`/operator/batches/${CODE}/nguon-cua`)
+  await page.getByText('Năm Căn', { exact: true }).click()
+  const detailDlg = page.getByRole('dialog', { name: 'Phiếu nhận hàng' })
+  await detailDlg.getByRole('button', { name: 'Huỷ phiếu này' }).click()
+
+  const confirmDlg = page.getByRole('dialog', { name: 'Huỷ phiếu nhận hàng' })
+  await confirmDlg.getByLabel(/Lý do huỷ/).fill('Nhập nhầm số con')
+  await confirmDlg.getByRole('button', { name: 'Huỷ phiếu', exact: true }).click()
+
+  await expect(page.getByText('Đã huỷ', { exact: true })).toBeVisible()
+  expect(api.sent('POST', '/api/goods-receipts/GR-EMPTY/cancel')[0]?.body).toEqual({ reason: 'Nhập nhầm số con' })
+})
+
+test('Admin đổi QC và đóng phiếu sự cố trên tab Kiểm phẩm của Lô', async ({ page, api }) => {
+  await signIn(page, 'PlatformAdmin')
+  mockAdmin(api)
+  const adminCode = fundingDetail.batch.batchCode
+  let stuckReceipt = {
+    receiptNo: 'GR-STUCK', poNo: 'PO-01', lotCode: 'LOT-01', originRegion: 'Ngọc Hiển', harvestedOn: '2026-12-06',
+    declaredCount: 3, declaredWeightKg: 1.2, receivedAt: '2026-12-06T08:00:00Z', status: 'Inspecting',
+    acceptedCount: 1, rejectedCount: 0, acceptedWeightG: 400, qcUserId: 201, completedAt: null as string | null,
+    inspectionMode: 'OnSite', remoteSubmittedAt: null, remoteReviewDueAt: null, remoteReviewNote: null as string | null,
+  }
+  api.get(`/api/batches/${adminCode}/grading`, {
+    batchCode: adminCode, batchStatus: fundingDetail.batch.status, crabType: 'RoeCrab', ruleSetVersion: 1,
+    received: 1, notMeasured: 1, draft: 0, hold: 0, approved: 0, rejected: 0, substandard: 0, bySpec: [], assignedQcUserId: null,
+  })
+  api.get(`/api/batches/${adminCode}/site-visits`, [])
+  api.get('/api/admin/qc-inspectors', [
+    { userId: 201, fullName: 'QC Nguyễn A', email: 'qca@test.local', phone: null, status: 'Active', activeAssignments: 1 },
+    { userId: 202, fullName: 'QC Trần B', email: 'qcb@test.local', phone: null, status: 'Active', activeAssignments: 0 },
+  ])
+  api.get(`/api/batches/${adminCode}/goods-receipts`, () => [stuckReceipt])
+  api.post('/api/admin/goods-receipts/GR-STUCK/reassign-qc', () => {
+    stuckReceipt = { ...stuckReceipt, qcUserId: 202 }
+    return stuckReceipt
+  })
+  api.post('/api/admin/goods-receipts/GR-STUCK/admin-close', ({ body }) => {
+    stuckReceipt = {
+      ...stuckReceipt,
+      status: 'Completed',
+      completedAt: '2026-12-06T12:00:00Z',
+      remoteReviewNote: (body as { reason: string }).reason,
+    }
+    return stuckReceipt
+  })
+
+  await page.goto(`/admin/batches/${adminCode}?tab=qc`)
+  await expect(page.getByText('GR-STUCK')).toBeVisible()
+  await expect(page.getByText('QC Nguyễn A')).toBeVisible()
+
+  await page.getByRole('button', { name: 'Đổi QC' }).click()
+  const reassignDlg = page.getByRole('dialog', { name: 'Phân công lại QC cho phiếu nhận' })
+  await reassignDlg.getByLabel(/Lý do xử lý/).fill('QC A hỏng điện thoại')
+  await reassignDlg.getByRole('button', { name: 'Phân công lại ngẫu nhiên' }).click()
+
+  await expect(page.getByRole('cell', { name: 'QC Trần B' })).toBeVisible()
+  expect(api.sent('POST', '/api/admin/goods-receipts/GR-STUCK/reassign-qc')[0]?.body).toEqual({ reason: 'QC A hỏng điện thoại' })
+
+  await page.getByRole('button', { name: 'Đóng sự cố' }).click()
+  const closeDlg = page.getByRole('dialog', { name: 'Đóng phiếu nhận sự cố' })
+  await closeDlg.getByLabel(/Lý do xử lý/).fill('Chốt phần đã kiểm')
+  await closeDlg.getByRole('button', { name: 'Xác nhận đóng / huỷ' }).click()
+
+  await expect(page.getByText('Đã kiểm xong')).toBeVisible()
+  expect(api.sent('POST', '/api/admin/goods-receipts/GR-STUCK/admin-close')[0]?.body).toEqual({ reason: 'Chốt phần đã kiểm' })
 })

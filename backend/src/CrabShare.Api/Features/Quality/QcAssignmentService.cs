@@ -84,6 +84,52 @@ public sealed class QcAssignmentService(AppDbContext db, PartyDirectory parties,
         await db.SaveChangesAsync(ct);
     }
 
+    public async Task CancelAsync(string kind, string targetType, long targetId, CancellationToken ct)
+    {
+        var assignment = await db.QcAssignments.SingleOrDefaultAsync(a => a.AssignmentKind == kind && a.TargetType == targetType &&
+            a.TargetId == targetId && a.Status == "Assigned", ct);
+        if (assignment is null) return;
+        assignment.Status = "Cancelled";
+        assignment.CompletedAt = clock.GetUtcNow();
+        await db.SaveChangesAsync(ct);
+    }
+
+    /// <summary>Phân công lại ngẫu nhiên cho QC khác khi QC hiện tại gặp sự cố (loại trừ QC hiện tại khỏi vòng bốc thăm).</summary>
+    public async Task<(long? PreviousQcUserId, QcAssignment Assignment)> ReassignAsync(
+        string kind, long batchId, string targetType, long targetId, CancellationToken ct)
+    {
+        var current = await db.QcAssignments.SingleOrDefaultAsync(a => a.AssignmentKind == kind && a.TargetType == targetType &&
+            a.TargetId == targetId && a.Status == "Assigned", ct);
+        var exclude = current is null ? null : new[] { current.QcUserId };
+        var eligible = await EligibleAsync(batchId, exclude, ct);
+        if (eligible.Count == 0)
+            throw new BusinessRuleException("qc.no_replacement", "Không còn Nhân viên kiểm phẩm nào khác trong pool để phân công lại (BR-017).");
+
+        var now = clock.GetUtcNow();
+        long? previousQcId = current?.QcUserId;
+        if (current is not null)
+        {
+            current.Status = "Reassigned";
+            current.CompletedAt = now;
+            // Lưu trước khi thêm phân công mới để giải phóng chỉ mục duy nhất ux_qc_assignment_active.
+            await db.SaveChangesAsync(ct);
+        }
+
+        var next = new QcAssignment
+        {
+            AssignmentKind = kind,
+            BatchId = batchId,
+            TargetType = targetType,
+            TargetId = targetId,
+            QcUserId = eligible[RandomNumberGenerator.GetInt32(eligible.Count)],
+            AssignedAt = now,
+            Status = "Assigned",
+        };
+        db.QcAssignments.Add(next);
+        await db.SaveChangesAsync(ct);
+        return (previousQcId, next);
+    }
+
     /// <summary>Việc đang chờ của một Nhân viên kiểm phẩm.</summary>
     public async Task<IReadOnlyList<QcTaskResponse>> MyTasksAsync(long userId, CancellationToken ct)
     {

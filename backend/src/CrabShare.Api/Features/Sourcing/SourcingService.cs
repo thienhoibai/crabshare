@@ -150,7 +150,8 @@ public sealed partial class SourcingService(AppDbContext db, ICurrentUser me, Ti
     public async Task<InspectionResponse> InspectAsync(string receiptNo, IncomingInspectionRequest req, CancellationToken ct)
     {
         BatchService.Validate(req);
-        return await db.InTransactionAsync(async () =>
+        (long OperatorId, string BatchCode, int Accepted, int Rejected, long WeightG)? autoCompletedMail = null;
+        var response = await db.InTransactionAsync(async () =>
         {
             await audit.LockAsync(ct);
             var receipt = await db.GoodsReceipts.FromSqlInterpolated($"SELECT * FROM dbo.supply_record WITH (UPDLOCK, HOLDLOCK) WHERE record_type = 'GoodsReceipt' AND receipt_no = {receiptNo}")
@@ -183,9 +184,9 @@ public sealed partial class SourcingService(AppDbContext db, ICurrentUser me, Ti
             if (!req.FoodSafe) reasons.Add("dấu hiệu mất an toàn thực phẩm");
             var accepted = reasons.Count == 0;
             CrabUnit? unit = null;
+            var po = await db.ProcurementOrders.SingleAsync(p => p.SupplyRecordId == lot.ProcurementOrderId, ct);
             if (accepted)
             {
-                var po = await db.ProcurementOrders.SingleAsync(p => p.SupplyRecordId == lot.ProcurementOrderId, ct);
                 await RequireAcceptCapacityAsync(po, batch, forInspect: true, ct);
                 unit = new CrabUnit
                 {
@@ -222,8 +223,25 @@ public sealed partial class SourcingService(AppDbContext db, ICurrentUser me, Ti
             if (reading is not null)
                 await audit.WriteAsync("qc_inspection", inspection.QcRecordId, "capture_weight", null,
                     new { receipt.ReceiptNo, reading.StationCode, reading.IsDemo, reading.CapturedAt, WeightG = weight }, ct);
-            return new InspectionResponse(inspection.InspectionNo, inspection.Conclusion, inspection.RejectReason, unit?.CrabCode, weight);
+
+            // Tự động hoàn tất phiếu ngay khi QC ghi đủ số con khai báo để tránh treo Lô nếu QC quên bấm Hoàn tất.
+            var autoCompleted = false;
+            if (receipt.AcceptedCount + receipt.RejectedCount >= lot.DeclaredCount)
+            {
+                autoCompletedMail = await FinalizeReceiptCoreAsync(receipt, batch, po, now, "auto_complete", null, ct);
+                autoCompleted = true;
+            }
+
+            return new InspectionResponse(inspection.InspectionNo, inspection.Conclusion, inspection.RejectReason, unit?.CrabCode, weight,
+                ReceiptCompleted: autoCompleted);
         }, ct, IsolationLevel.Serializable);
+
+        if (autoCompletedMail is { } done && emailNotifier is not null)
+        {
+            await emailNotifier.NotifyIncomingInspectionCompletedAsync(done.OperatorId, done.BatchCode, receiptNo,
+                done.Accepted, done.Rejected, done.WeightG, ct);
+        }
+        return response;
     }
 
     private async Task<(int AcceptedForPo, int BatchCap, int AcceptedForBatch)> RequireAcceptCapacityAsync(ProcurementOrder po, Batch batch, bool forInspect, CancellationToken ct)
@@ -288,40 +306,53 @@ public sealed partial class SourcingService(AppDbContext db, ICurrentUser me, Ti
 
     public async Task<GoodsReceiptResponse> CompleteReceiptAsync(string receiptNo, CancellationToken ct)
     {
-        var completed = await db.InTransactionAsync(async () =>
+        (long OperatorId, string BatchCode, int Accepted, int Rejected, long WeightG)? completed = null;
+        await db.InTransactionAsync(async () =>
         {
             await audit.LockAsync(ct);
             var receipt = await db.GoodsReceipts.SingleOrDefaultAsync(r => r.ReceiptNo == receiptNo, ct)
                           ?? throw new NotFoundException("sourcing.receipt_not_found", "Không tìm thấy phiếu nhận hàng.");
             if (receipt.InspectionMode == "Remote")
                 throw new BusinessRuleException("sourcing.remote_mode_required", "Phiếu kiểm từ xa dùng quy trình gửi và duyệt từ xa.");
+            if (receipt.Status == "Completed" && receipt.QcUserId == me.UserId)
+                return;
             await qc.RequireAssignedAsync(me.UserId, QcAssignmentKinds.IncomingInspection, "GoodsReceipt", receipt.SupplyRecordId, ct);
             if (receipt.Status != "Inspecting")
                 throw new BusinessRuleException("sourcing.receipt_closed", "Phiếu nhận hàng đã đóng.");
             if (receipt.AcceptedCount + receipt.RejectedCount == 0)
                 throw new BusinessRuleException("sourcing.receipt_empty", "Chưa kiểm con nào.");
             var now = clock.GetUtcNow();
-            receipt.Status = "Completed";
-            receipt.CompletedAt = now;
-            await db.IncomingGradeAiAssessments.Where(a => a.ReceiptId == receipt.SupplyRecordId && a.InspectionId == null
-                && a.Status != "Cancelled").ExecuteUpdateAsync(set => set.SetProperty(a => a.Status, "Cancelled"), ct);
             var lot = await db.SupplyLots.SingleAsync(l => l.SupplyRecordId == receipt.SupplyLotId, ct);
             var po = await db.ProcurementOrders.SingleAsync(p => p.SupplyRecordId == lot.ProcurementOrderId, ct);
-            await db.SaveChangesAsync(ct);
-            var accepted = await db.GoodsReceipts.Where(r => r.Status == "Completed" &&
-                db.SupplyLots.Any(l => l.SupplyRecordId == r.SupplyLotId && l.ProcurementOrderId == po.SupplyRecordId)).SumAsync(r => r.AcceptedCount, ct);
-            po.Status = accepted >= po.Quantity ? "Received" : "PartiallyReceived";
-            po.UpdatedAt = now;
-            await qc.CompleteAsync(QcAssignmentKinds.IncomingInspection, "GoodsReceipt", receipt.SupplyRecordId, ct);
-            await audit.WriteAsync("goods_receipt", receipt.SupplyRecordId, "complete", new { status = "Inspecting" },
-                new { receipt.Status, receipt.AcceptedCount, receipt.RejectedCount, receipt.AcceptedWeightG, poStatus = po.Status }, ct);
             var batch = await db.Batches.AsNoTracking().SingleAsync(b => b.BatchId == receipt.BatchId, ct);
-            return (batch.OperatorId, batch.BatchCode, receipt.AcceptedCount, receipt.RejectedCount, receipt.AcceptedWeightG);
+            completed = await FinalizeReceiptCoreAsync(receipt, batch, po, now, "complete", null, ct);
         }, ct);
-        if (emailNotifier is not null)
-            await emailNotifier.NotifyIncomingInspectionCompletedAsync(completed.OperatorId, completed.BatchCode, receiptNo,
-                completed.AcceptedCount, completed.RejectedCount, completed.AcceptedWeightG, ct);
+        if (completed is { } done && emailNotifier is not null)
+            await emailNotifier.NotifyIncomingInspectionCompletedAsync(done.OperatorId, done.BatchCode, receiptNo,
+                done.Accepted, done.Rejected, done.WeightG, ct);
         return await ReceiptAsync(receiptNo, ct);
+    }
+
+    private async Task<(long OperatorId, string BatchCode, int Accepted, int Rejected, long WeightG)> FinalizeReceiptCoreAsync(
+        GoodsReceipt receipt, Batch batch, ProcurementOrder po, DateTimeOffset now, string auditAction, string? reasonNote, CancellationToken ct)
+    {
+        var previousStatus = receipt.Status;
+        receipt.Status = "Completed";
+        receipt.CompletedAt = now;
+        if (!string.IsNullOrWhiteSpace(reasonNote))
+            receipt.RemoteReviewNote = reasonNote.Trim();
+        await db.IncomingGradeAiAssessments.Where(a => a.ReceiptId == receipt.SupplyRecordId && a.InspectionId == null
+            && a.Status != "Cancelled").ExecuteUpdateAsync(set => set.SetProperty(a => a.Status, "Cancelled"), ct);
+        await db.SaveChangesAsync(ct);
+
+        var accepted = await db.GoodsReceipts.Where(r => r.Status == "Completed" &&
+            db.SupplyLots.Any(l => l.SupplyRecordId == r.SupplyLotId && l.ProcurementOrderId == po.SupplyRecordId)).SumAsync(r => r.AcceptedCount, ct);
+        po.Status = accepted >= po.Quantity ? "Received" : accepted > 0 ? "PartiallyReceived" : po.Status;
+        po.UpdatedAt = now;
+        await qc.CompleteAsync(QcAssignmentKinds.IncomingInspection, "GoodsReceipt", receipt.SupplyRecordId, ct);
+        await audit.WriteAsync("goods_receipt", receipt.SupplyRecordId, auditAction, new { status = previousStatus },
+            new { receipt.Status, receipt.AcceptedCount, receipt.RejectedCount, receipt.AcceptedWeightG, poStatus = po.Status, reason = reasonNote }, ct);
+        return (batch.OperatorId, batch.BatchCode, receipt.AcceptedCount, receipt.RejectedCount, receipt.AcceptedWeightG);
     }
 
     // ---------- đọc ----------
