@@ -263,12 +263,11 @@ test('chưa xác minh danh tính thì dừng ở bước 1 và chỉ có lối s
   expect(api.writes()).toEqual([])
 })
 
-test('eKYC đạt của đại diện chưa mở bước giữ chỗ khi hồ sơ tổ chức đang chờ duyệt', { tag: '@smoke' }, async ({ page, api }) => {
-  serve(api, { funding: { ...fundingNew, me: { kycVerified: true, riskAcknowledged: true, legalDossierVerified: false } } })
+test('tài khoản chủ trại bị chặn góp vốn do quy định tách bạch vai trò', { tag: '@smoke' }, async ({ page, api }) => {
+  serve(api, { funding: { ...fundingNew, me: { kycVerified: true, riskAcknowledged: true, blockedByOperatorRole: true } } })
   await page.goto(URL)
-  await expect(step(page, 1)).toBeVisible()
-  await expect(page.getByRole('heading', { name: 'Xác minh hồ sơ pháp lý' })).toBeVisible()
-  await expect(page.getByRole('link', { name: 'Mở hồ sơ đối tác' })).toHaveAttribute('href', '/nha-dau-tu/ho-so?tab=ho-so')
+  await expect(page.getByRole('heading', { name: 'Không thể góp vốn từ tài khoản Chủ trại' })).toBeVisible()
+  await expect(page.getByRole('alert')).toContainText('tách bạch vai trò')
   await expect(page.getByRole('textbox', { name: /^Số tiền/ })).toHaveCount(0)
 })
 
