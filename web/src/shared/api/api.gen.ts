@@ -566,6 +566,7 @@ export interface BoxStateResponse {
   crabCondition: string | null
   assignedAt: string | null
   rowCode?: string | null
+  evidenceId?: number | null
 }
 
 export interface BulkBoxItemPatch {
