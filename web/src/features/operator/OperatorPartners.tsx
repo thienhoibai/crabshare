@@ -19,7 +19,7 @@ function RecordDialog({ roleType, onClose, onDone }: { roleType: RoleType; onClo
   const [representative, setRepresentative] = useState('')
   const [phone, setPhone] = useState('')
   const record = useSend<PartyResponse, ExternalPartyRequest>('post', '/api/parties/external', {
-    success: 'Đã ghi nhận. Admin sẽ xác minh đối tác.', onSuccess: (party) => { onDone(party); onClose() }, quietError: true,
+    success: 'Đã thêm đối tác.', onSuccess: (party) => { onDone(party); onClose() }, quietError: true,
   })
   return (
     <OpConfirm
@@ -73,7 +73,7 @@ export default function OperatorPartners() {
       <OpHeading
         eyebrow="Hồ sơ"
         title="Nhà cung cấp, bên thu mua"
-        description="Đối tác đã xác minh mới chọn được cho Lô."
+        description="Thêm nhà cung cấp cua và bên cam kết thu mua để chọn khi tạo Lô."
         action={<OpBtn onClick={() => setRecording(true)}><Plus size={16} /> Thêm đối tác</OpBtn>}
       />
 

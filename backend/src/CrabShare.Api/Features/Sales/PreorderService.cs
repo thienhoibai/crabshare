@@ -85,13 +85,8 @@ public sealed partial class PreorderService(AppDbContext db, ICurrentUser me, Ti
             // BR-089: không bán vượt, tính chung và theo từng quy cách (dòng theo kg cộng số con quy đổi làm tròn lên của từng đợt).
             var committed = await CommittedAsync(batch.BatchId, now, ct);
             var sellable = await SellableAsync(batch, ct);
-            var remaining = Math.Min(sellable - committed.Total,
-                offers.Sum(o => Math.Max(0, o.OfferedQuantity - committed.BySpec.GetValueOrDefault(o.SpecId))));
-            var localRemainder = IsLocalRemainder(batch.AllowLocalRemainder, longDistance, converted, remaining, minCrabs);
-            if (converted < minCrabs && !localRemainder)
-                throw new BusinessRuleException("preorder.below_minimum", $"Đơn tối thiểu {minCrabs} con quy đổi. Chỉ được mua dưới mức này khi trại cho bán hết phần cuối lô trong phạm vi 50 km.");
-            var trancheMinimum = longDistance ? batch.FarTrancheMinVnd : 0;
-            ValidateTrancheMinimum(tranches, lines, trancheMinimum);
+            if (converted < minCrabs)
+                throw new BusinessRuleException("preorder.below_minimum", $"Đơn tối thiểu {minCrabs} con quy đổi (BR-087).");
             if (committed.Total + converted > sellable)
                 throw new BusinessRuleException("preorder.exceeds_sellable",
                     $"Lô chỉ còn đặt trước được {Math.Max(0, sellable - committed.Total)} con (BR-055, BR-089).");
@@ -119,7 +114,7 @@ public sealed partial class PreorderService(AppDbContext db, ICurrentUser me, Ti
             var backup = string.IsNullOrWhiteSpace(req.BackupRecipientPhone) ? null : DeliveryPhone(req.BackupRecipientPhone);
             var basis = new DeliveryBasis(area.DispatchSiteName, area.DispatchAddress, area.DispatchLatitude, area.DispatchLongitude,
                 site.FullAddress, site.Latitude!.Value, site.Longitude!.Value, area.ExactDistanceKm ?? distance,
-                longDistance ? "LongDistanceCommitment" : "Standard", FarTrancheMinVnd: trancheMinimum, LocalRemainderOrder: localRemainder);
+                longDistance ? "LongDistanceCommitment" : "Standard", FarTrancheMinVnd: 0, LocalRemainderOrder: false);
             var order = new SalesOrder
             {
                 OrderNo = OrderNumber.New(), CustomerId = userId, CustomerPartyId = partyId, BatchId = batch.BatchId, OrderType = "PreOrder",
@@ -228,27 +223,6 @@ public sealed partial class PreorderService(AppDbContext db, ICurrentUser me, Ti
                 Seq = 1, DueDate = DefaultAppointmentDay(batch, now),
                 Lines = lines.Select(l => new TrancheLineRequest { SpecCode = l.Spec.SpecCode, QtyCrabs = l.QtyCrabs, QtyKg = l.QtyKg }).ToList(),
             }];
-
-    internal static bool IsLocalRemainder(bool enabled, bool far, int count, int remaining, int minimum)
-        => enabled && !far && count > 0 && count == remaining && remaining < minimum;
-
-    internal static void ValidateTrancheMinimum(IReadOnlyList<TrancheRequest> tranches, IReadOnlyList<SalesOrderLine> lines, long minimum)
-    {
-        if (minimum <= 0) return;
-        var bySpec = lines.ToDictionary(l => l.Spec.SpecCode, StringComparer.OrdinalIgnoreCase);
-        foreach (var tranche in tranches)
-        {
-            var value = tranche.Lines.Sum(part =>
-            {
-                var line = bySpec[part.SpecCode.Trim()];
-                var kg = line.OrderMode == "ByKg" ? part.QtyKg!.Value : part.QtyCrabs!.Value * (decimal)line.ConversionWeightG / 1000m;
-                return decimal.Round(kg * line.PricePerKg, 0, MidpointRounding.AwayFromZero);
-            });
-            if (value < minimum)
-                throw new BusinessRuleException("preorder.tranche_below_minimum",
-                    $"Đợt {tranche.Seq} có tiền cua ước tính {value:N0} đ. Mỗi đợt giao xa cần ít nhất {minimum:N0} đ. Hãy tăng lượng cua hoặc gộp đợt.");
-        }
-    }
 
     private static int TrancheLineConvertedCrabs(SalesOrderLine line, TrancheLineRequest tl)
         => line.OrderMode == "ByKg"
@@ -378,9 +352,7 @@ public sealed partial class PreorderService(AppDbContext db, ICurrentUser me, Ti
             var newTotal = newByCode.Values.Sum();
             var moment = batch.FundingOpenAt ?? batch.ApprovedAt ?? now;
             var minCrabs = await parameters.GetIntAsync(ParamKeys.MinOrderCrabs, moment, ct);
-            var basis = order.DeliveryBasisJson == null ? null : JsonSerializer.Deserialize<DeliveryBasis>(order.DeliveryBasisJson);
-            ValidateTrancheMinimum(req.Tranches, lines, basis?.FarTrancheMinVnd ?? 0);
-            if (newTotal < minCrabs && basis?.LocalRemainderOrder != true)
+            if (newTotal < minCrabs)
                 throw new BusinessRuleException("preorder.below_minimum", $"Đơn tối thiểu {minCrabs} con quy đổi (BR-087).");
 
             // BR-089, BR-234: kiểm lại hạn mức toàn Lô và từng quy cách theo tổng số con quy đổi mới của các đợt.
@@ -509,7 +481,7 @@ public sealed partial class PreorderService(AppDbContext db, ICurrentUser me, Ti
                     Math.Max(0, Math.Min(o.OfferedQuantity - used, sellable - committed.Total)));
             }).ToList(),
             await parameters.GetIntAsync(ParamKeys.MinOrderCrabs, moment, ct), await parameters.GetAsync(ParamKeys.DepositRatePct, moment, ct),
-            await parameters.GetIntAsync(ParamKeys.OrderHoldMinutes, moment, ct), DefaultDueDate(batch, now), batch.FarTrancheMinVnd, batch.AllowLocalRemainder);
+            await parameters.GetIntAsync(ParamKeys.OrderHoldMinutes, moment, ct), DefaultDueDate(batch, now), 0, false);
     }
 
     /// <summary>Mã VietQR cọc còn hiệu lực của đơn; hết hạn thì không cấp mã mới vì đơn đã hết giữ.</summary>

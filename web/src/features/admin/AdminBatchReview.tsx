@@ -72,7 +72,7 @@ export default function AdminBatchReview({ detail }: { detail: AdminBatch }) {
           {pending && <OpBtn variant="ghost" onClick={() => open('revise')}><PencilLine size={17} /> Yêu cầu sửa lại</OpBtn>}
           {pending && <OpBtn variant="danger" onClick={() => open('reject')}><X size={17} /> Từ chối</OpBtn>}
           {!pending && b.canSubmit && <OpBtn disabled={plan === null} onClick={() => open('submit')}><Send size={17} /> Gửi duyệt</OpBtn>}
-          {isP && !approved && <OpBtn variant="ghost" disabled={plan === null} onClick={() => void openFile(`${batchPath}/contract-preview`)}><FileText size={17} /> Bản nháp hợp đồng</OpBtn>}
+          {isP && !approved && <OpBtn variant="ghost" disabled={plan === null} onClick={() => void openFile(`${batchPath}/contract-preview`)}><FileText size={17} /> Xem trước hợp đồng</OpBtn>}
           {b.canCancel && <OpBtn variant="danger" onClick={() => open('cancel')}><Ban size={17} /> Huỷ Lô</OpBtn>}
         </div>
       )}

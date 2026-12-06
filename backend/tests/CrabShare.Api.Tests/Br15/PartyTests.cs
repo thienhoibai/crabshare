@@ -96,7 +96,7 @@ public sealed class PartyTests(Br15Fixture f) : IClassFixture<Br15Fixture>
     }
 
     [Fact]
-    public async Task Supplier_recorded_by_farmer_waits_for_admin_then_appears_in_directory()
+    public async Task Supplier_recorded_by_farmer_is_immediately_active_in_directory()
     {
         var farmer = await f.CreateFarmerAsync();
         using var client = farmer.Client(f);
@@ -104,32 +104,25 @@ public sealed class PartyTests(Br15Fixture f) : IClassFixture<Br15Fixture>
         {
             legalName = $"Vựa cua Năm Căn {f.Next()}", partyType = "Household", phone = "0912345678", roleType = "Supplier",
         }));
-        Assert.Equal("Pending", created.GetProperty("verificationStatus").GetString());
+        Assert.Equal("Verified", created.GetProperty("verificationStatus").GetString());
+        Assert.Contains(created.GetProperty("roles").EnumerateArray(),
+            r => r.GetProperty("roleType").GetString() == "Supplier" && r.GetProperty("status").GetString() == "Active");
         var partyId = created.GetProperty("partyId").GetInt64();
 
-        var before = await Br15Fixture.Body(await client.GetAsync("/api/parties/directory?roleType=Supplier"));
-        Assert.DoesNotContain(before.EnumerateArray(), p => p.GetProperty("partyId").GetInt64() == partyId);
-
-        using var admin = f.Admin();
-        var verified = await Br15Fixture.Body(await admin.PostAsync($"/api/admin/parties/{partyId}/verify", null));
-        Assert.Equal("Verified", verified.GetProperty("verificationStatus").GetString());
-        Assert.Contains(verified.GetProperty("roles").EnumerateArray(),
-            r => r.GetProperty("roleType").GetString() == "Supplier" && r.GetProperty("status").GetString() == "Active");
-
-        var after = await Br15Fixture.Body(await client.GetAsync("/api/parties/directory?roleType=Supplier"));
-        Assert.Contains(after.EnumerateArray(), p => p.GetProperty("partyId").GetInt64() == partyId);
+        var directory = await Br15Fixture.Body(await client.GetAsync("/api/parties/directory?roleType=Supplier"));
+        Assert.Contains(directory.EnumerateArray(), p => p.GetProperty("partyId").GetInt64() == partyId);
     }
 
     [Fact]
     public async Task Reject_needs_reason_and_role_cannot_activate_on_unverified_party()
     {
-        var farmer = await f.CreateFarmerAsync();
-        using var client = farmer.Client(f);
-        var created = await Br15Fixture.Body(await Br15Fixture.PostJson(client, "/api/parties/external", new
+        var userId = await f.CreateUserAsync($"Nhà hàng thu mua {f.Next()}", CrabShare.Api.Common.Auth.Roles.Customer);
+        var partyId = await f.PartyIdOfUserAsync(userId);
+        await using (var db = f.OpenDb())
         {
-            legalName = $"Nhà hàng thu mua {f.Next()}", partyType = "Company", phone = "0911111111", roleType = "OfftakeBuyer",
-        }));
-        var partyId = created.GetProperty("partyId").GetInt64();
+            await db.Parties.Where(p => p.PartyId == partyId).ExecuteUpdateAsync(x => x.SetProperty(p => p.VerificationStatus, "Pending").SetProperty(p => p.VerifiedAt, (DateTimeOffset?)null));
+            await db.PartnerRoles.Where(r => r.PartyId == partyId).ExecuteUpdateAsync(x => x.SetProperty(r => r.RoleType, "OfftakeBuyer").SetProperty(r => r.Status, "Pending"));
+        }
         using var admin = f.Admin();
         var noReason = await admin.PostAsJsonAsync($"/api/admin/parties/{partyId}/reject", new { });
         Assert.Equal("party.reason_required", await Br15Fixture.ErrorCode(noReason));

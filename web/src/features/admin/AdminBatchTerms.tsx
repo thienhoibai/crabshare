@@ -18,8 +18,6 @@ export default function AdminBatchTerms({ detail }: { detail: AdminBatch }) {
     { label: 'Hạng dự kiến', value: b.expectedGrade },
     { label: 'Số ngày bán', value: b.saleDays ? `${b.saleDays} ngày` : null },
     { label: 'Bán kính giao tối đa', value: b.deliveryRadiusKm ? `${formatNumber(b.deliveryRadiusKm)} km` : null },
-    { label: 'Tiền cua tối thiểu mỗi đợt giao xa', value: formatVnd(b.farTrancheMinVnd ?? 0) },
-    { label: 'Bán hết phần cuối lô trong 50 km', value: b.allowLocalRemainder ? 'Có' : 'Không' },
     { label: 'Địa điểm xuất hàng', value: b.dispatchSite ? `${b.dispatchSite.name}, ${b.dispatchSite.addressLine}` : null },
     { label: 'Cơ sở quyết toán', value: settlementBasisLabel(b.settlementBasis) },
     { label: 'Mở gọi vốn', value: formatDateTime(b.fundingOpenAt) },
@@ -132,8 +130,8 @@ export function BatchCostPanel({ detail }: { detail: AdminBatch }) {
                 </>
               ),
             },
-            { key: 'qty', header: 'Số lượng', num: true, cell: (i) => `${formatNumber(i.quantity)} ${i.unit}` },
-            { key: 'price', header: 'Đơn giá', num: true, cell: (i) => <Money value={i.unitPrice} /> },
+            { key: 'qty', header: 'Số lượng', num: true, cell: (i) => (i.category === 'MortalityReserve' && i.quantity === 1 ? 'Khoản dự phòng' : `${formatNumber(i.quantity)} ${i.unit}`) },
+            { key: 'price', header: 'Đơn giá', num: true, cell: (i) => (i.category === 'MortalityReserve' && i.quantity === 1 ? '—' : <Money value={i.unitPrice} />) },
             { key: 'amount', header: 'Thành tiền', num: true, cell: (i) => <Money value={i.amount} /> },
             ...(hasActual ? [{ key: 'actual', header: 'Thực chi', num: true, cell: (i: CostItemResponse) => (i.actualAmount > 0 ? <Money value={i.actualAmount} /> : '—') }] : []),
           ]}

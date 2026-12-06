@@ -103,7 +103,10 @@ export default function CostTab({ code, batch: b }: BatchTabProps) {
                 <>
                   <b>{i.description}</b><br />
                   <small className="rd-muted">
-                    {label('costCategory', i.category)} · {num(i.quantity)} {i.unit} × {formatVnd(i.unitPrice)}
+                    {label('costCategory', i.category)}
+                    {i.category === 'MortalityReserve' && i.quantity === 1
+                      ? ' · Khoản dự phòng'
+                      : ` · ${num(i.quantity)} ${i.unit} × ${formatVnd(i.unitPrice)}`}
                     {i.costBearer && i.costBearer !== 'Batch' ? ` · ${costBearerLabel(i.costBearer)}` : ''}
                   </small>
                 </>

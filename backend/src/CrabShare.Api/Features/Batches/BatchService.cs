@@ -171,7 +171,7 @@ public sealed class BatchService(AppDbContext db, ICurrentUser me, TimeProvider 
         return new Batch
         {
             BatchCode = "B-" + Guid.NewGuid().ToString("N")[..18], BatchMode = mode, OperatorId = operatorId, ExecutorPartyId = executorPartyId,
-            Status = "Draft", FarTrancheMinVnd = 1_000_000, FrozenStockCapMonths = 4, OfftakePreorderCapPct = 0, OfftakeDepositPct = 10,
+            Status = "Draft", FarTrancheMinVnd = 0, FrozenStockCapMonths = 4, OfftakePreorderCapPct = 0, OfftakeDepositPct = 10,
             MinContribution = 1, MinViableCapital = 1, TargetCapital = 1, MaxCapital = 1, ExpectedOutputKg = 1,
             CreatedAt = now, UpdatedAt = now,
         };
@@ -257,8 +257,8 @@ public sealed class BatchService(AppDbContext db, ICurrentUser me, TimeProvider 
         batch.ExpectedGrade = req.ExpectedGrade?.Trim();
         batch.SaleDays = req.SaleDays;
         batch.DeliveryRadiusKm = req.DeliveryRadiusKm;
-        if (req.FarTrancheMinVnd is { } minimum) batch.FarTrancheMinVnd = minimum;
-        if (req.AllowLocalRemainder is { } allowRemainder) batch.AllowLocalRemainder = allowRemainder;
+        batch.FarTrancheMinVnd = 0;
+        batch.AllowLocalRemainder = false;
         batch.DispatchSiteId = site.PartyRecordId;
         batch.ExpectedReceiptDate = req.ExpectedReceiptDate;
         batch.MinViableBasis = req.MinViableBasis?.Trim();

@@ -258,3 +258,95 @@
     justify-content: flex-end;
   }
 }
+
+/* ---------- chào giá theo quy cách: thẻ hàng ngang, không bóp chữ ---------- */
+.bf-offers {
+  display: grid;
+  gap: 10px;
+}
+
+.bf-offer {
+  display: grid;
+  gap: 12px;
+  padding: 12px 14px;
+  border-radius: 16px;
+  border: 1px solid var(--line);
+  background: var(--surface);
+  transition: border-color 0.18s, background-color 0.18s;
+}
+
+.bf-offer--on {
+  border-color: color-mix(in srgb, var(--accent) 42%, var(--line));
+  background: color-mix(in srgb, var(--accent) 4%, var(--surface));
+}
+
+.bf-offer__head {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: space-between;
+  gap: 6px 14px;
+}
+
+.bf-offer__name {
+  color: var(--fg);
+  font-size: 14px;
+  line-height: 1.4;
+}
+
+.bf-offer__ref {
+  font-size: 12px;
+  line-height: 1.4;
+}
+
+.bf-offer__fields {
+  display: grid;
+  grid-template-columns: repeat(3, minmax(0, 1fr));
+  gap: 12px;
+  padding-top: 10px;
+  border-top: 1px solid var(--line);
+}
+
+@media (max-width: 560px) {
+  .bf-offer__fields {
+    grid-template-columns: minmax(0, 1fr);
+  }
+}
+
+.bf-offers__foot {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 12px;
+  padding: 10px 14px;
+  border-radius: 14px;
+  background: var(--input);
+  font-size: 14px;
+}
+
+/* ---------- ô chọn đối tác kèm nút thêm nhanh ---------- */
+.bf-select-add {
+  display: flex;
+  align-items: stretch;
+  gap: 8px;
+}
+
+.bf-select-add > .op-select {
+  flex: 1 1 auto;
+  min-width: 0;
+}
+
+.bf-select-add > .rd-btn {
+  flex: none;
+  padding-inline: 14px;
+}
+
+/* ---------- gợi ý tỷ lệ dự phòng hao hụt ---------- */
+.bf-reserve-presets {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 8px;
+  font-size: 13px;
+  color: var(--muted);
+}

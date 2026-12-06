@@ -4,9 +4,10 @@
 import { DEFAULT_DELIVERY_KM, radiusError, radiusHint } from '../../shared/lib/delivery'
 import { useEffect, useRef, useState, type FormEvent } from 'react'
 import { ArrowLeft, ArrowRight, Clock, Plus, Save, Trash2 } from '../../shared/ui/icons'
-import type { BatchRequest, BatchResponse, PartySiteResponse, PartySummaryResponse } from '../../shared/api/api.gen'
+import type { BatchRequest, BatchResponse, PartyResponse, PartySiteResponse, PartySummaryResponse } from '../../shared/api/api.gen'
+import QuickAddPartnerDialog from '../../shared/party/QuickAddPartnerDialog'
 import {
-  Checkbox, DateInput, DecimalInput, Field, Input, MoneyInput, NumberInput, OpAside, OpBtn, OpDl, OpMore, OpNote, OpPanel, RadioCards, Select, TextArea,
+  DateInput, DecimalInput, Field, Input, MoneyInput, NumberInput, OpAside, OpBtn, OpDl, OpMore, OpNote, OpPanel, RadioCards, Select, TextArea,
   errorMessage, formatVnd, isoToDmy, label, toast, useGet, useSend,
 } from '../../shared/ui/console'
 import BatchOffersEditor, { offersToRequest, type OfferDrafts } from './BatchOffersEditor'
@@ -57,8 +58,6 @@ type FormState = {
   expectedAvgWeightG: number | null
   expectedGrade: string
   saleDays: number | null
-  farTrancheMinVnd: number | null
-  allowLocalRemainder: boolean
   deliveryRadiusKm: number | null
   dispatchSiteId: string
   expectedReceiptDate: string
@@ -112,8 +111,6 @@ function initial(b: BatchResponse | null): FormState {
     expectedAvgWeightG: b?.expectedAvgWeightG ?? null,
     expectedGrade: b?.expectedGrade ?? '',
     saleDays: b?.saleDays ?? 14,
-    farTrancheMinVnd: b ? b.farTrancheMinVnd ?? 0 : 1_000_000,
-    allowLocalRemainder: b?.allowLocalRemainder ?? false,
     deliveryRadiusKm: b?.deliveryRadiusKm ?? DEFAULT_DELIVERY_KM,
     dispatchSiteId: b?.dispatchSite ? String(b.dispatchSite.siteId) : '',
     expectedReceiptDate,
@@ -161,6 +158,8 @@ export default function BatchTermsForm({ batch, part, onPart, onSaved, onLotRead
   const [savedAt, setSavedAt] = useState<string>(() => restored.current?.savedAt ?? '')
   const [customTiers, setCustomTiers] = useState(() => !!batch && !hasDefaultTiers(batch))
   const [tiers, setTiers] = useState<Tier[]>(() => (batch?.remunerationTiers ?? []).map((t) => ({ id: tierId++, from: t.survivalFromPct, to: t.survivalToPct, rate: t.ratePct })))
+  const [addingBuyer, setAddingBuyer] = useState(false)
+  const [createdBuyers, setCreatedBuyers] = useState<PartyResponse[]>([])
 
   const sites = useGet<PartySiteResponse[]>('/api/me/sites')
   const buyers = useGet<PartySummaryResponse[]>('/api/parties/directory', { roleType: 'OfftakeBuyer' })
@@ -285,7 +284,6 @@ export default function BatchTermsForm({ batch, part, onPart, onSaved, onLotRead
       title: f.title.trim(), crabType: f.crabType, plannedQuantity: f.plannedQuantity ?? 0, hasHolding: f.hasHolding,
       holdingDays: f.hasHolding ? f.holdingDays : null, restockCutoffDays: f.hasHolding ? f.restockCutoffDays : null,
       expectedAvgWeightG: f.expectedAvgWeightG ?? 0, expectedGrade: f.expectedGrade.trim() || null, saleDays: f.saleDays ?? 14,
-      farTrancheMinVnd: f.farTrancheMinVnd ?? 0, allowLocalRemainder: f.allowLocalRemainder,
       deliveryRadiusKm: f.deliveryRadiusKm ?? DEFAULT_DELIVERY_KM, dispatchSiteId: f.dispatchSiteId ? Number(f.dispatchSiteId) : null,
       expectedReceiptDate: f.expectedReceiptDate, minViableCapital: f.minViableCapital, minViableBasis: f.minViableBasis.trim(),
       survivalThresholdPct: threshold, baseRemunerationPct: base,
@@ -428,12 +426,6 @@ export default function BatchTermsForm({ batch, part, onPart, onSaved, onLotRead
                 )}
               </div>
 
-              <Field label="Tiền cua tối thiểu mỗi đợt giao trên 50 km" hint="Tính theo giá trị cua ước tính. Nhập 0 nếu trại không đặt mức tối thiểu.">
-                <MoneyInput max={999_999_999_999} value={f.farTrancheMinVnd} onChange={v => set('farTrancheMinVnd', v)} />
-              </Field>
-              <Checkbox checked={f.allowLocalRemainder} onChange={v => set('allowLocalRemainder', v)}>
-                Cho khách trong 50 km mua hết phần cuối lô khi còn dưới mức tối thiểu
-              </Checkbox>
               <Field label="Bán kính giao tối đa" required hint={radiusError(f.deliveryRadiusKm) ? undefined : radiusHint} error={radiusError(f.deliveryRadiusKm)}>
                 <NumberInput unit="km" max={1000} placeholder={String(DEFAULT_DELIVERY_KM)} value={f.deliveryRadiusKm} onChange={(v) => set('deliveryRadiusKm', v)} />
               </Field>
@@ -487,17 +479,28 @@ export default function BatchTermsForm({ batch, part, onPart, onSaved, onLotRead
                 <Field label="Giá sàn mỗi kg" required hint="Không cao hơn giá chào thấp nhất">
                   <MoneyInput value={f.floorPricePerKg} onChange={(v) => set('floorPricePerKg', v)} />
                 </Field>
-                <Field label="Bên cam kết thu mua" required>
-                  <Select value={f.offtakeBuyerPartyId} onChange={(e) => set('offtakeBuyerPartyId', e.target.value)}>
-                    <option value="">Chọn đối tác</option>
-                    {batch?.offtakeBuyer && !(buyers.data ?? []).some((p) => p.partyId === batch.offtakeBuyer?.partyId) && (
-                      <option value={batch.offtakeBuyer.partyId}>{batch.offtakeBuyer.legalName}</option>
-                    )}
-                    {(buyers.data ?? []).map((p) => <option key={p.partyId} value={p.partyId}>{p.legalName}</option>)}
-                  </Select>
-                </Field>
+                <div className="op-field">
+                  <label className="op-label" htmlFor="bf-offtake-buyer">Bên cam kết thu mua <b className="op-danger">*</b></label>
+                  <div className="bf-select-add">
+                    <Select id="bf-offtake-buyer" value={f.offtakeBuyerPartyId} onChange={(e) => set('offtakeBuyerPartyId', e.target.value)}>
+                      <option value="">Chọn đối tác</option>
+                      {batch?.offtakeBuyer && !(buyers.data ?? []).some((p) => p.partyId === batch.offtakeBuyer?.partyId) && !createdBuyers.some((p) => p.partyId === batch.offtakeBuyer?.partyId) && (
+                        <option value={batch.offtakeBuyer.partyId}>{batch.offtakeBuyer.legalName}</option>
+                      )}
+                      {createdBuyers.filter((c) => !(buyers.data ?? []).some((p) => p.partyId === c.partyId)).map((c) => (
+                        <option key={c.partyId} value={c.partyId}>{c.legalName}</option>
+                      ))}
+                      {(buyers.data ?? []).map((p) => <option key={p.partyId} value={p.partyId}>{p.legalName}</option>)}
+                    </Select>
+                    <OpBtn type="button" variant="ghost" onClick={() => setAddingBuyer(true)} aria-label="Thêm đối tác thu mua" title="Thêm bên cam kết thu mua">
+                      <Plus size={16} /> Thêm
+                    </OpBtn>
+                  </div>
+                </div>
               </div>
-              {buyers.data?.length === 0 && <OpNote tone="danger">Chưa có bên thu mua nào đã xác minh. <a className="op-link" href="/operator/partners">Thêm đối tác</a></OpNote>}
+              {buyers.data?.length === 0 && createdBuyers.length === 0 && (
+                <OpNote tone="info">Chưa có bên cam kết thu mua nào. Bấm nút <b>+ Thêm</b> ở trên để tạo và chọn ngay.</OpNote>
+              )}
             </OpPanel>
 
             <OpPanel title="Vốn và thù lao" subtitle="Vốn mục tiêu tính ở bước chi phí. Hạn gọi vốn do Admin đặt khi duyệt.">
@@ -577,12 +580,23 @@ export default function BatchTermsForm({ batch, part, onPart, onSaved, onLotRead
               </OpBtn>
             ) : (
               <OpBtn type="submit" disabled={priceInvalid || save.isPending}>
-                <Save size={16} /> {save.isPending ? 'Đang lưu…' : batch ? 'Lưu Lô' : 'Tạo Lô nháp'}
+                {save.isPending ? 'Đang lưu…' : 'Tiếp tục'} {!save.isPending && <ArrowRight size={16} />}
               </OpBtn>
             )}
           </div>
         </div>
       </form>
+      {addingBuyer && (
+        <QuickAddPartnerDialog
+          endpoint="/api/parties/external"
+          roleType="OfftakeBuyer"
+          onClose={() => setAddingBuyer(false)}
+          onCreated={(party) => {
+            setCreatedBuyers((old) => (old.some((p) => p.partyId === party.partyId) ? old : [...old, party]))
+            set('offtakeBuyerPartyId', String(party.partyId))
+          }}
+        />
+      )}
 
       <OpAside className="bf-summary">
         <div className="bf-summary__head">
