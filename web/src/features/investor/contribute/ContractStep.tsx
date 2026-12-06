@@ -8,7 +8,7 @@ import type { ContractSummary, ContributionResponse, PortfolioDetail } from '../
 import { ContractViewer } from '../../../shared/contracts/ContractViewer'
 import { contractDraftRequested, useContract, useCreateContract } from '../../../shared/contracts/contractsApi'
 import { useScanActions } from '../../../shared/contracts/useScanActions'
-import { OpBtn, OpDl, OpEmpty, OpLoading, OpNote, OpPanel, Select, StatusBadge, errorMessage, formatVnd, label, useGet } from '../../../shared/ui/console'
+import { OpBtn, OpDl, OpEmpty, OpLoading, OpNote, OpPanel, Select, StatusBadge, errorMessage, formatDateTime, formatVnd, label, useGet } from '../../../shared/ui/console'
 import { enc, portfolioHref } from '../investorShared'
 
 export function ContractStep({ batchCode, reservation, confirmed, onPay }: {
@@ -69,6 +69,15 @@ export function ContractStep({ batchCode, reservation, confirmed, onPay }: {
         </Select>
       ) : undefined}
     >
+      {/* Đã trả mà chưa đủ chữ ký (BR-072/073): khoản góp được giữ tới hạn gọi vốn của Lô (expiresAt); tới hạn mà chưa đủ chữ ký thì
+          job gọi vốn cho khoản này hết hạn và lập lệnh hoàn đủ số đã trả. Ghi ở đầu để nhà đầu tư yên tâm trước khi ký. */}
+      {current.status === 'Reserved' && current.paid && (
+        <OpNote tone="ok">
+          Đã nhận {formatVnd(current.amount)}. Hạn ký hợp đồng: <strong>{formatDateTime(current.expiresAt)}</strong>.
+          {' '}Tới hạn mà hợp đồng chưa đủ chữ ký thì khoản góp bị huỷ và bạn được hoàn lại đủ {formatVnd(current.amount)}.
+        </OpNote>
+      )}
+
       {loading ? <OpLoading /> : c ? (
         <ContractViewer contract={c} scan={scan} pdfHeight={440} />
       ) : (
@@ -87,10 +96,8 @@ export function ContractStep({ batchCode, reservation, confirmed, onPay }: {
         </>
       )}
 
-      {/* Khoản còn giữ chỗ mà chưa trả thì việc tiếp theo là chuyển khoản; đã trả thì chỉ còn chờ chữ ký; đã xác nhận và đủ chữ ký thì xong. */}
-      {current.status === 'Reserved' && current.paid ? (
-        <OpNote tone="ok">Đã nhận {formatVnd(current.amount)}. Khoản góp được xác nhận ngay khi hợp đồng đủ chữ ký.</OpNote>
-      ) : current.status === 'Reserved' ? (
+      {/* Khoản còn giữ chỗ mà chưa trả thì việc tiếp theo là chuyển khoản; đã trả thì chỉ còn chờ chữ ký (ghi chú ở đầu); đã xác nhận và đủ chữ ký thì xong. */}
+      {current.status === 'Reserved' ? !current.paid && (
         <div className="op-formfoot">
           <OpBtn variant={c?.status === 'FullySigned' ? 'primary' : 'ghost'} onClick={onPay}>Về bước chuyển khoản</OpBtn>
         </div>
