@@ -147,4 +147,28 @@ public class DemoSeedDatabaseTests(DemoSeedFixture fixture) : IClassFixture<Demo
         Assert.True(batch.FundingDeadline > DateTimeOffset.UtcNow);
         Assert.NotNull(await db.BatchAccounts.SingleOrDefaultAsync(a => a.BatchId == batch.BatchId && a.Status == "Open"));
     }
+
+    /// <summary>V072 (chạy lại sau seed): Lô cua gạch đang gọi vốn có đủ điều khoản BR v1.5 để hợp đồng CT-2026-03 không in số 0.</summary>
+    [Fact]
+    public async Task Lo_dang_goi_von_co_du_dieu_khoan_br15_cho_hop_dong()
+    {
+        await using var db = fixture.OpenDb();
+        var batch = await db.Batches.SingleAsync(b => b.BatchCode == "CS-2610-02");
+
+        Assert.Equal(170_000m, batch.StandardCostPerCrab);
+        Assert.Equal(42_500_000m, batch.TargetCapital);
+        Assert.Equal(batch.TargetCapital, batch.MaxCapital);
+        Assert.Equal((short)14, batch.SaleDays);
+        Assert.Equal(400_000m, batch.FloorPricePerKg);
+        Assert.NotNull(batch.OfftakeBuyerPartyId);
+        Assert.Equal(2, await db.RemunerationTiers.CountAsync(t => t.BatchId == batch.BatchId));
+        Assert.Equal(3, await db.Offers.CountAsync(o => o.BatchId == batch.BatchId));
+        // Đợt giải ngân chỉ tạo khi đóng gọi vốn, nên không còn đợt Planned tạo sẵn chặn chỉ mục ux_tranche_no
+        Assert.False(await db.DisbursementTranches.AnyAsync(d => d.BatchId == batch.BatchId));
+        var pct = await db.StandardCostTranchePlans
+            .Where(p => p.CostVersion.BatchId == batch.BatchId && p.CostVersion.Status == "Locked")
+            .Select(p => p.Pct ?? 0).ToListAsync();
+        Assert.Equal(3, pct.Count);
+        Assert.Equal(100m, pct.Sum());
+    }
 }
