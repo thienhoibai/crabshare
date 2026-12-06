@@ -57,6 +57,9 @@ function useContractAction<TArgs>(call: (args: TArgs) => Promise<Contract>) {
 }
 
 /** Lập (hoặc lấy lại) hợp đồng của một khoản góp đang giữ chỗ hoặc đã xác nhận. */
+/** Khoản góp đã nhờ máy chủ lập hợp đồng trong phiên này, để bước chuyển khoản và bước hợp đồng không cùng gọi một lúc. */
+export const contractDraftRequested = new Set<number>()
+
 export const useCreateContract = () =>
   useContractAction(async (contributionId: number) => (await http.post<Contract>(`/api/contributions/${contributionId}/contract`)).data)
 

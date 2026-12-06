@@ -191,11 +191,10 @@ test('góp vốn trọn luồng: xác nhận rủi ro, giữ chỗ, chuyển kho
   await expect(page.getByRole('status').filter({ hasText: 'Đã nhận tiền. Kiểm tra chữ ký để hoàn tất khoản góp.' })).toBeVisible()
   expect(api.sent('POST', '/api/dev/payments/simulate').map((c) => c.body)).toEqual([{ referenceCode: REFERENCE }])
 
-  // Bước 5: lập hợp đồng từ mẫu; người nuôi ký trước nên chưa có nút ký.
+  // Bước 5: hợp đồng đã tự lập từ mẫu lúc giữ chỗ; người nuôi ký trước nên chưa có nút ký.
   await expect(step(page, 5)).toBeVisible()
   const contract = panel(page, 'Hợp đồng')
-  await expect(contract.getByText('Đã xác nhận')).toBeVisible()
-  await contract.getByRole('button', { name: 'Lập hợp đồng từ mẫu' }).click()
+  await expect(contract.getByRole('button', { name: 'Lập hợp đồng từ mẫu' })).toHaveCount(0)
   await expect(contract.getByText(LEGAL_NOTICE)).toBeVisible()
   await expect(contract.getByText(CONTRACT_NO, { exact: true })).toBeVisible()
   const signers = contract.getByRole('listitem')
@@ -222,8 +221,8 @@ test('góp vốn trọn luồng: xác nhận rủi ro, giữ chỗ, chuyển kho
     'POST /api/risk-acknowledgements',
     `POST /api/batches/${NEW}/contributions`,
     'POST /api/contributions/905/payment-requests',
-    'POST /api/dev/payments/simulate',
     'POST /api/contributions/905/contract',
+    'POST /api/dev/payments/simulate',
     'POST /api/contracts/4905/sign',
   ])
 })
@@ -398,20 +397,18 @@ test('quay lại khi đang giữ chỗ: lấy đúng một mã QR; huỷ giữ c
   await expect(page.getByText(/Giữ chỗ còn/)).toHaveCount(0)
   // Chỗ được trả lại: lại góp được tới 90 triệu.
   await expect(page.getByText(`Từ ${vnd(2_000_000)} đến ${vnd(90_000_000)}`)).toBeVisible()
-  expect(api.writes()).toEqual(['POST /api/contributions/905/payment-requests', 'DELETE /api/contributions/905'])
+  expect(api.writes()).toEqual(['POST /api/contributions/905/payment-requests', 'POST /api/contributions/905/contract', 'DELETE /api/contributions/905'])
 })
 
-test('lập hợp đồng trước khi chuyển khoản rồi quay về đúng mã QR cũ', async ({ page, api }) => {
+test('giữ chỗ xong hợp đồng tự lập từ mẫu; xem hợp đồng rồi quay về đúng mã QR cũ', async ({ page, api }) => {
   serve(api, holdingSpot())
   await page.goto(URL)
   await expect(page.getByRole('img', { name: /Mã VietQR chuyển/ })).toBeVisible()
 
-  await expect(page.getByRole('button', { name: 'Lập hợp đồng trước' })).toBeVisible()
-  await page.getByRole('button', { name: 'Lập hợp đồng trước' }).click()
+  await expect(page.getByRole('button', { name: 'Xem hợp đồng' })).toBeVisible()
+  await page.getByRole('button', { name: 'Xem hợp đồng' }).click()
   await expect(step(page, 5)).toBeVisible()
   const contract = panel(page, 'Hợp đồng')
-  await expect(contract.getByText('Đang giữ chỗ')).toBeVisible()
-  await contract.getByRole('button', { name: 'Lập hợp đồng từ mẫu' }).click()
   await expect(contract.getByText(CONTRACT_NO, { exact: true })).toBeVisible()
   await expect(contract.getByRole('listitem').first()).toContainText('Đang chờ ký')
 
@@ -435,7 +432,7 @@ test('hết hạn giữ chỗ khi đang chờ chuyển khoản thì mã QR biế
   await expect(step(page, 3)).toBeVisible({ timeout: 12_000 })
   await expect(page.getByRole('img', { name: /Mã VietQR chuyển/ })).toHaveCount(0)
   await expect(page.getByRole('button', { name: 'Giữ chỗ 15 phút' })).toBeDisabled()
-  expect(api.writes()).toEqual(['POST /api/contributions/905/payment-requests'])
+  expect(api.writes()).toEqual(['POST /api/contributions/905/payment-requests', 'POST /api/contributions/905/contract'])
 })
 
 test('nhận tiền nhưng chưa đủ chữ ký không tuyên bố khoản góp đã xác nhận', async ({ page, api }) => {
@@ -447,7 +444,7 @@ test('nhận tiền nhưng chưa đủ chữ ký không tuyên bố khoản góp
   })
   await page.goto(URL)
   await expect(page.getByRole('group', { name: 'Thanh toán và hợp đồng' })).toBeVisible()
-  await expect(page.getByRole('button', { name: 'Lập hợp đồng trước', exact: true })).toBeVisible()
+  await expect(page.getByRole('button', { name: 'Xem hợp đồng', exact: true })).toBeVisible()
   await page.getByRole('button', { name: 'Giả lập đã chuyển khoản' }).click()
 
   await expect(page.getByRole('status').filter({ hasText: 'Đã nhận tiền.' })).toBeVisible()
@@ -477,6 +474,8 @@ test('máy chủ bật cổng VNPay: bước chuyển khoản có nút Thanh to�
   await expect(pay).toBeVisible()
   await expect(page.getByRole('img', { name: /Mã VietQR chuyển/ })).toHaveCount(0)
   await expect(page.getByText('Không quét được mã? Chuyển khoản thủ công')).toHaveCount(0)
+  // Trả thật trên VNPay sandbox nên không còn nút giả lập của công cụ demo.
+  await expect(page.getByRole('button', { name: 'Giả lập đã chuyển khoản' })).toHaveCount(0)
   await expect(page.getByText(vnd(10_000_000)).first()).toBeVisible()
   await expect(page.getByText(REFERENCE, { exact: true })).toBeVisible()
 
