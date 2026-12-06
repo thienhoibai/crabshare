@@ -318,3 +318,44 @@ test('Nhận lô nguồn chặn khai báo vượt số con còn lại của đơ
   await expect(blockedDialog.getByText(/Đơn đang có phiếu chờ kiểm đủ số con còn lại/)).toBeVisible()
   await expect(blockedDialog.getByRole('button', { name: 'Lập phiếu nhận' })).toBeDisabled()
 })
+
+test('Lập đơn đủ trần không chớp lỗi "tối đa 0 con" khi danh sách đơn cập nhật trong lúc đang gửi', async ({ page, api }) => {
+  const po = {
+    poNo: 'PO-01', batchCode: CODE, supplierPartyId: 10, supplierName: 'Vựa Long Bình',
+    orderedOn: '2026-12-06', agreedSpec: 'Cua thịt', quantity: 7, unitPrice: 150_000, status: 'Ordered', receivedCount: 0,
+  }
+  let orders: typeof po[] = []
+  let releasePost: (() => void) | null = null
+
+  api.get(`/api/operators/me/batches/${CODE}`, batchOf({ status: 'Sourcing', hasHolding: false, plannedQuantity: 7, fundedQuantity: 7 }))
+  api.get('/api/parties/directory', [
+    { partyId: 10, partyCode: 'DT10', legalName: 'Vựa Long Bình', partyType: 'Household', verificationStatus: 'Verified', activeRoles: ['Supplier'] },
+  ])
+  api.get(`/api/batches/${CODE}/procurement-orders`, () => orders)
+  api.post(`/api/batches/${CODE}/procurement-orders`, async () => {
+    orders = [po]
+    await new Promise<void>((resolve) => { releasePost = resolve })
+    return po
+  })
+
+  await page.goto(`/operator/batches/${CODE}/nguon-cua`)
+  await page.getByRole('button', { name: 'Lập đơn' }).click()
+
+  const dialog = page.getByRole('dialog', { name: 'Lập đơn mua nguồn' })
+  await dialog.getByLabel(/Nhà cung cấp/).selectOption('10')
+  await dialog.getByLabel(/Số con/).fill('7')
+  await dialog.getByLabel(/Giá mỗi kg/).fill('150000')
+  await dialog.getByLabel(/Quy cách thoả thuận/).fill('Cua thịt')
+
+  await dialog.getByRole('button', { name: /Lập đơn/ }).click()
+  await expect.poll(() => releasePost !== null).toBe(true)
+
+  // Chờ qua một chu kỳ poll (3s) để GET /procurement-orders trả 7/7 -> maxOrder thành 0 trong lúc POST đang gửi.
+  await page.waitForTimeout(3200)
+  await expect(dialog.getByText(/Vượt số con còn được đặt của lô/)).toHaveCount(0)
+  await expect(dialog.getByText(/Lô đã đặt mua đủ số con tối đa/)).toHaveCount(0)
+
+  releasePost!()
+  await expect(dialog).toHaveCount(0)
+  await expect(page.getByText('Đã lập đơn mua nguồn.')).toBeVisible()
+})
