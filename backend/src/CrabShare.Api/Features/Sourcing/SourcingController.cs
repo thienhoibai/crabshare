@@ -63,6 +63,21 @@ public sealed class SourcingController(SourcingService sourcing) : ControllerBas
     [HttpPost("api/goods-receipts/{receiptNo}/complete"), Authorize(Policy = Policies.Qc)]
     public async Task<ActionResult<GoodsReceiptResponse>> Complete(string receiptNo, CancellationToken ct) => Ok(await sourcing.CompleteReceiptAsync(receiptNo, ct));
 
+    [EndpointSummary("Huỷ phiếu nhận hàng khi chưa kiểm con nào để trả lại hạn mức đơn mua và Lô")]
+    [HttpPost("api/goods-receipts/{receiptNo}/cancel")]
+    public async Task<ActionResult<GoodsReceiptResponse>> Cancel(string receiptNo, ReceiptCancelRequest? req, CancellationToken ct)
+        => Ok(await sourcing.CancelReceiptAsync(receiptNo, req, ct));
+
+    [EndpointSummary("Admin phân công lại ngẫu nhiên QC khác cho phiếu nhận hàng đang mở (BR-017)")]
+    [HttpPost("api/admin/goods-receipts/{receiptNo}/reassign-qc"), Authorize(Policy = Policies.Admin)]
+    public async Task<ActionResult<GoodsReceiptResponse>> ReassignQc(string receiptNo, AdminReceiptActionRequest req, CancellationToken ct)
+        => Ok(await sourcing.ReassignReceiptQcAsync(receiptNo, req, ct));
+
+    [EndpointSummary("Admin đóng hoặc huỷ phiếu nhận hàng bị treo do sự cố (chốt số đã kiểm hoặc huỷ phiếu rỗng)")]
+    [HttpPost("api/admin/goods-receipts/{receiptNo}/admin-close"), Authorize(Policy = Policies.Admin)]
+    public async Task<ActionResult<GoodsReceiptResponse>> AdminClose(string receiptNo, AdminReceiptActionRequest req, CancellationToken ct)
+        => Ok(await sourcing.AdminCloseReceiptAsync(receiptNo, req, ct));
+
     [EndpointSummary("Hạn mức và điều kiện mở kiểm đầu vào từ xa của Lô")]
     [HttpGet("api/batches/{code}/remote-intake-quota")]
     public async Task<ActionResult<RemoteIntakeQuotaResponse>> RemoteQuota(string code, CancellationToken ct)

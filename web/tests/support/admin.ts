@@ -379,6 +379,7 @@ export function mockAdmin(api: Api): void {
   // Lô
   api.get('/api/admin/batches', batchListReply(adminBatches))
   api.get(/^\/api\/admin\/batches\/[^/]+$/, (call) => adminBatches.find((b) => call.path.endsWith(`/${b.batch.batchCode}`)) ?? notFound('Lô'))
+  api.get(/^\/api\/batches\/[^/]+\/goods-receipts$/, [])
   api.get(/^\/api\/batches\/[^/]+\/progress$/, batchProgress)
   api.get(/^\/api\/batches\/[^/]+\/money-summary$/, batchMoney)
   api.get(/^\/api\/batches\/[^/]+\/settlement-readiness$/, (call) => (call.path.includes(sellingReadiness.batchCode) ? sellingReadiness : batchReadiness))
