@@ -12,6 +12,7 @@ namespace CrabShare.Api.Features.Devices;
 
 public sealed class StationRuntimeState
 {
+    public bool IntakeReadyForNext { get; set; }
     public bool IntakeLoadPresent { get; set; }
     public Guid? WorkId { get; set; }
     public Guid? FinalIntakeReadingId { get; set; }

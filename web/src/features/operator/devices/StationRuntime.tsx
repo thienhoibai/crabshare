@@ -3,6 +3,7 @@ import { OpNote, formatDateTime, useGet } from '../../../shared/ui/console'
 import { StationConnection } from './StationConnection'
 
 export interface StationState {
+  intakeReadyForNext?: boolean
   intakeLoadPresent?: boolean
   workId?: string | null
   hardwareOnline: boolean
@@ -137,7 +138,8 @@ export function StationRuntime({
       : s.note || 'Trạm đang kết nối trực tiếp.'
 
   const finalWeight = online ? weight : null
-  const weightStatus = !online ? '—' : intake || s?.phase === 'weighing' ? 'Đang cân…' : 'Chờ cân'
+  const weightStatus = !online ? '—' : intake && s?.intakeReadyForNext ? 'Sẵn sàng cân con tiếp theo'
+    : (intake ? s?.intakeLoadPresent : s?.phase === 'weighing') ? 'Đang cân…' : 'Chờ cân'
 
   return (
     <div className="ga-shell">

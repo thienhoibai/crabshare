@@ -32,7 +32,10 @@ export function StationWorkPicker({ station, url, current, batches, onChanged }:
       {modeButtons}
       <p aria-live="polite">{!confirmed ? 'Chờ trạm xác nhận lượt' : current.mode === 'Intake'
         ? state?.finalIntakeWeightG != null ? 'Đã chốt · ' + state.finalIntakeWeightG.toLocaleString('vi-VN') + ' g'
-          : state?.doorClosed ? 'Mở cửa trạm để cân nhập cua' : 'Để khay trống trước khi đặt từng con. Chờ số cân ổn định.'
+          : state?.doorClosed ? 'Mở cửa trạm để cân nhập cua'
+          : state?.intakeReadyForNext ? 'Sẵn sàng cân con tiếp theo'
+          : state?.intakeLoadPresent ? 'Đang cân… Giữ cua trên khay đến khi chốt số.'
+          : 'Chờ cân · Để khay trống'
         : 'Trạm đã nhận lô phân hạng'}</p>
       <OpBtn variant="ghost" disabled={change.isPending || !!state?.busy || !!(confirmed && state?.intakeLoadPresent)}
         onClick={() => change.mutate({ expectedId: current.id, mode: null, reference: null })}>Kết thúc lượt</OpBtn>
