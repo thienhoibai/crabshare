@@ -75,8 +75,10 @@ Kiểu dữ liệu ở `api.gen.ts`. `[form]` là multipart/form-data.
 | Method | Path | Query | Body | Trả về | Ghi chú |
 |---|---|---|---|---|---|
 | GET | `/api/admin/payment-instructions` | Type, Status, BatchCode |  | PaymentInstructionResponse[] | UC40 — Lệnh chi (giải ngân, chi trả, hoàn tiền), lọc theo type, status, batchCode; mới nhất trước, tối đa 200 dòng |
+| GET | `/api/admin/payments/unmatched/{id}/orders` |  |  | MatchOrderOption[] |  |
 | GET | `/api/admin/payments/unmatched` |  |  | UnmatchedTransactionResponse[] | UC40 — Giao dịch tiền vào chưa khớp khoản thu hoặc đến trễ, chờ đối soát tay |
 | POST | `/api/admin/payment-instructions/{id}/send` |  |  | PaymentInstructionResponse | UC40 — Gửi lệnh chi qua cổng thanh toán (sandbox xác nhận ngay → Succeeded; bị từ chối → Failed, gửi lại được) |
+| POST | `/api/admin/payments/unmatched/{id}/match` |  | MatchOrderRequest | MatchedOrderResponse |  |
 
 ## AdminQc
 
@@ -90,6 +92,7 @@ Kiểu dữ liệu ở `api.gen.ts`. `[form]` là multipart/form-data.
 
 | Method | Path | Query | Body | Trả về | Ghi chú |
 |---|---|---|---|---|---|
+| GET | `/api/admin/settlements/{id}/sources` |  |  | SettlementSourcesResponse | Nguồn doanh thu, định mức đã khóa và chứng từ của lô đối chiếu với bảng quyết toán |
 | GET | `/api/admin/settlements/{id}` |  |  | SettlementResponse | Bảng quyết toán đầy đủ cho admin: doanh thu, chi phí khoá, Pool, thù lao, từng dòng nhà đầu tư, góp ý |
 | GET | `/api/admin/settlements` |  |  | AdminSettlementSummary[] | Lô đang thu hoạch / chờ quyết toán / đã đóng, kèm bảng quyết toán nếu đã tính |
 | POST | `/api/admin/batches/{code}/settlements` |  | CalculateSettlementRequest | SettlementResponse | UC38 — Tính bảng quyết toán nháp (201); tính lại trước khi duyệt thì tăng revision_no (200); đã duyệt → 409 settlement.locked |
@@ -199,8 +202,16 @@ Kiểu dữ liệu ở `api.gen.ts`. `[form]` là multipart/form-data.
 | GET | `/api/me/contracts` |  |  | ContractSummary[] | Hợp đồng của các khoản góp của tôi (tab Hợp đồng trong cổng nhà đầu tư) |
 | GET | `/api/operator/contracts` |  |  | ContractSummary[] | Hợp đồng các lô của hộ nuôi tôi: chờ ký trước |
 | POST | `/api/contracts/{id}/offline-upload` |  | Record<string, unknown> [form] | ContractResponse | UC15 — Tải bản hợp đồng đã ký ngoài hệ thống (PDF ≤ 10 MB, confirmedBothSigned = true) → FullySigned, OfflineUpload |
-| POST | `/api/contracts/{id}/sign` |  |  | ContractResponse | UC14 — Ký phần của tôi: chủ hộ nuôi ký trước, nhà đầu tư ký sau (sai thứ tự → 422 contract.wrong_signing_order) |
+| POST | `/api/contracts/{id}/sign` |  |  | ContractResponse | UC14 — Ký phần của tôi: chủ hộ nuôi hoặc nhà đầu tư, bên nào ký trước cũng được; đủ hai chữ ký → FullySigned |
 | POST | `/api/contributions/{id}/contract` |  |  | ContractResponse | UC14 — Lập hợp đồng từ mẫu đang hiệu lực cho khoản góp của tôi (201); đã có thì trả lại đúng hợp đồng đó (200) |
+
+## CustomerResales
+
+| Method | Path | Query | Body | Trả về | Ghi chú |
+|---|---|---|---|---|---|
+| GET | `/api/customer/resales/mine` |  |  | ResaleReceipt[] |  |
+| GET | `/api/customer/resales` |  |  | ResalePack[] |  |
+| POST | `/api/customer/resales/{code}` |  | ResalePurchase |  |  |
 
 ## Delivery
 

@@ -75,6 +75,26 @@ public sealed class SigningSimulatorTests
     }
 
     [Fact]
+    public async Task Investor_may_sign_first_and_the_farm_signature_still_lands_in_its_own_box()
+    {
+        using var service = new TestCaSigningService(TimeProvider.System);
+        var draft = ContractPdf();
+
+        var investorSigned = await service.SignAsync(draft, "Nguyễn Văn An", "Investor", CancellationToken.None);
+        var fullySigned = await service.SignAsync(investorSigned.Pdf, "Trần Thị Bình — Hộ nuôi Long Bình", "Operator", CancellationToken.None);
+
+        Assert.True(fullySigned.Pdf.AsSpan(0, investorSigned.Pdf.Length).SequenceEqual(investorSigned.Pdf));
+        var signatures = Signatures(fullySigned.Pdf);
+        Assert.Equal(2, signatures.Count);
+        Assert.Equal(investorSigned.Pdf.Length, signatures[0].Range[2] + signatures[0].Range[3]);
+        Assert.Equal(fullySigned.Pdf.Length, signatures[1].Range[2] + signatures[1].Range[3]);
+        foreach (var signature in signatures) signature.Cms.CheckSignature(verifySignatureOnly: true);
+        Assert.Contains("Nguyễn Văn An", signatures[0].Cms.SignerInfos[0].Certificate!.Subject);
+        Assert.Contains("Trần Thị Bình", signatures[1].Cms.SignerInfos[0].Certificate!.Subject);
+        Assert.Equal(["CrabShare.BenB.NhaDauTu", "CrabShare.BenA.NguoiNuoi"], signatures.Select(s => s.Field));
+    }
+
+    [Fact]
     public async Task Changing_one_byte_after_signing_breaks_the_signature()
     {
         using var service = new TestCaSigningService(TimeProvider.System);

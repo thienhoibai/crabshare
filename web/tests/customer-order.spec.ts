@@ -48,12 +48,78 @@ async function open(page: Page, api: Api, path: string) {
 }
 
 test.describe('/khach', () => {
+  test('phân biệt mua trực tiếp, tiền cọc và trạng thái xử lý', async ({ page, api }) => {
+    mockCustomer(api)
+    const direct = { ...orderDelivering, isPrepaidResale: true, depositAmount: 0, resalePaymentStatus: 'Paid' }
+    const paid = { ...direct, orderNo: 'ML-PAID', status: 'Confirmed' }
+    const pending = { ...direct, orderNo: 'ML-PENDING', status: 'PendingPayment', resalePaymentStatus: 'Pending', holdExpiresAt: dateFromNow(1) }
+    const done = { ...direct, orderNo: 'ML-DONE', status: 'Completed' }
+    const closed = { ...direct, orderNo: 'ML-EXPIRED', status: 'Cancelled', resalePaymentStatus: 'Expired' }
+    api.get('/api/preorders', ordersPage([orderDelivering, pending, paid, done, closed]))
+    api.get('/api/preorders/ML-PAID/deliveries', { ...deliveriesToAccept, shipments: [] })
+    await signIn(page, 'Customer')
+    await page.goto('/khach')
+    const row = (orderNo: string) => page.getByRole('link', { name: new RegExp('Xem đơn ' + orderNo) })
+    await expect(row(orderDelivering.orderNo)).toContainText('Đặt trước')
+    await expect(row(orderDelivering.orderNo)).toContainText('Đã cọc')
+    await expect(row(pending.orderNo)).toContainText('Chờ thanh toán')
+    await expect(row(paid.orderNo)).toContainText('Mua trực tiếp')
+    await expect(row(paid.orderNo)).toContainText('Chờ trại giao')
+    await expect(row(paid.orderNo)).toContainText('Đã thanh toán')
+    await expect(row(paid.orderNo)).not.toContainText('cọc')
+    await expect(row(done.orderNo)).toHaveCount(0)
+    await page.getByRole('tab', { name: /Đã xong/ }).click()
+    await expect(row(done.orderNo)).toContainText('Hoàn tất')
+    await expect(row(done.orderNo)).toContainText('Đã thanh toán')
+    await expect(row(closed.orderNo)).toContainText('Hết hạn thanh toán')
+    await expect(row(paid.orderNo)).toHaveCount(0)
+  })
+
+  test('hạn huỷ tự khoá đúng 12 giờ trước khi xuất, kể cả đang mở xác nhận', async ({ page, api }) => {
+    const now = new Date('2026-12-07T06:59:00+07:00')
+    await page.clock.setFixedTime(now)
+    mockCustomer(api)
+    const path = `/api/preorders/${orderDelivering.orderNo}`
+    api.get(path, { ...orderDelivering, status: 'Confirmed', cancellationClosesAt: '2026-12-07T07:00:00+07:00',
+      cancellationDepositLoss: 150_000 })
+    api.get(path + '/deliveries', { ...deliveriesToAccept, shipments: [] })
+    await signIn(page, 'Customer')
+    await page.goto(`/khach/don/${orderDelivering.orderNo}`)
+    const cancel = aside(page).getByRole('button', { name: 'Huỷ đơn' })
+    await cancel.click()
+    const dialog = page.getByRole('dialog')
+    await expect(dialog).toContainText(`Huỷ đơn sẽ mất phần cọc còn lại ${vnd(150_000)}.`)
+    await page.clock.setFixedTime(new Date(now.getTime() + 60_000))
+    await expect(dialog.getByRole('button', { name: 'Huỷ đơn và chịu mất cọc' })).toBeDisabled()
+    await expect(dialog).toContainText('Đã hết hạn huỷ')
+    await page.keyboard.press('Escape')
+    await expect(cancel).toBeDisabled()
+    expect(api.sent('POST', path + '/cancel')).toHaveLength(0)
+  })
+
+  test('sau khi huỷ hiển thị đúng số tiền cọc đã mất', async ({ page, api }) => {
+    mockCustomer(api)
+    const path = `/api/preorders/${orderDelivering.orderNo}`
+    const order = { ...orderDelivering, status: 'Confirmed', cancellationDepositLoss: 150_000 }
+    const cancelled = { ...order, status: 'Forfeited', cancelReason: 'Khách huỷ đơn' }
+    let done = false
+    api.get(path, () => done ? cancelled : order)
+    api.get(path + '/deliveries', { ...deliveriesToAccept, shipments: [] })
+    api.post(path + '/cancel', () => { done = true; return cancelled })
+    await signIn(page, 'Customer')
+    await page.goto(`/khach/don/${order.orderNo}`)
+    await aside(page).getByRole('button', { name: 'Huỷ đơn' }).click()
+    await page.getByRole('dialog').getByRole('button', { name: 'Huỷ đơn và chịu mất cọc' }).click()
+    await expect(page.getByRole('status').filter({ hasText: `Tiền cọc đã mất: ${vnd(150_000)}` })).toBeVisible()
+    await expect(page.getByText(`Đơn đã mất cọc ${vnd(150_000)}.`, { exact: false })).toBeVisible()
+  })
+
   test('đọc được trạng thái và đợt giao của đơn trên điện thoại mà không cần cuộn ngang', async ({ page, api }) => {
     await page.setViewportSize({ width: 390, height: 844 })
     await open(page, api, '/khach')
     const order = page.getByRole('link', { name: new RegExp(`Xem đơn ${orderDelivering.orderNo}`) })
     await expect(order).toContainText('Đang giao theo đợt')
-    await expect(order).toContainText('Đợt 1')
+    await expect(order).toContainText('Giao đợt 1')
     const geometry = await order.evaluate((element) => ({ width: element.clientWidth, content: element.scrollWidth }))
     expect(geometry.content).toBeLessThanOrEqual(geometry.width + 1)
     await expect(page.getByRole('main').locator('.op-tablewrap')).toHaveCount(0)
@@ -89,17 +155,26 @@ test.describe('/khach', () => {
 
     await expect(page.getByRole('tab', { name: /Đang xử lý/ })).toHaveAttribute('aria-selected', 'true')
 
+    // Dòng đầu mỗi đơn là hàng đã mua và số lượng đúng như khách đặt (theo con hoặc theo kg); mã Lô, mã đơn để dòng nhỏ.
     const pending = page.getByRole('link', { name: new RegExp(`Xem đơn ${orderPending.orderNo}`) })
-    await expect(pending).toContainText('Lô P-2611-01')
-    await expect(pending).toContainText('44 con')
-    await expect(pending).toContainText(vnd(8_952_000))
-    await expect(pending).toContainText('Chưa cọc')
+    const goods = pending.locator('.customer-order-row__goods li')
+    await expect(goods).toHaveText(['Cua gạch L hạng A30 con', 'Cua gạch M hạng A5 kg'])
+    await expect(pending).toContainText(`Lô ${orderPending.batchTitle}`)
+    await expect(pending).toContainText(`Giao tới ${orderPending.deliveryAddress}`)
+    await expect(pending).toContainText(`Mã đơn ${orderPending.orderNo}`)
+    await expect(pending).not.toContainText(orderPending.batchCode)
+    await expect(pending).toContainText(`Tạm tính${vnd(8_952_000)}`)
+    await expect(pending).toContainText('Cần chuyển cọc')
     await expect(pending).toContainText('Chờ đặt cọc')
+    await expect(pending).toContainText('Giao đợt 1')
     const delivering = page.getByRole('link', { name: new RegExp(`Xem đơn ${orderDelivering.orderNo}`) })
-    await expect(delivering).toContainText('Đang giữ cọc')
-    await expect(delivering).toContainText('Đợt 1')
+    await expect(delivering.locator('.customer-order-row__goods li')).toHaveText(['Cua thịt L hạng A60 con'])
+    await expect(delivering).toContainText('Đã cọc')
+    await expect(delivering).toContainText('Giao đợt 1')
     await expect(delivering).toContainText('Đã xuất hàng')
     await expect(delivering).toContainText('Đang giao theo đợt')
+    // Chỉ một nhãn trạng thái mỗi đơn, tiền cọc và đợt giao đọc bằng chữ.
+    await expect(delivering.locator('.op-badge')).toHaveCount(1)
 
     expect(api.sent('GET', '/api/preorders')[0].query).toEqual({ page: '1', pageSize: '100' })
     // Chỉ đơn đã tới giai đoạn giao mới cần hỏi chuyến giao.
@@ -118,7 +193,7 @@ test.describe('/khach', () => {
     api.get('/api/preorders', ordersPage([]))
     await signIn(page, 'Customer')
     await page.goto('/khach')
-    await expect(page.getByText('Bạn chưa có đơn đặt trước nào')).toBeVisible()
+    await expect(page.getByText('Bạn chưa có đơn hàng nào')).toBeVisible()
     await expect(page.getByRole('main').getByRole('link', { name: 'Xem Lô nhận đặt trước' })).toHaveAttribute('href', '/khach/lo')
   })
 })

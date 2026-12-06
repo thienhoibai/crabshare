@@ -2,15 +2,17 @@
    Mọi số lấy từ SettlementResponse và SettlementBreakdown; trang không tự tính lại.
    Lô P: còn lại = doanh thu − phí nền tảng − chi phí trừ (BR-187, BR-188); thù lao theo bậc tỷ lệ sống (BR-191); lỗ vượt vốn do người nuôi chịu (BR-196).
    Lô T: kết quả thương vụ của nền tảng (BR-200). Lô A: hoa hồng trên hàng đã thu tiền, còn lại trả nhà cung cấp (BR-201). */
-import type { ReactNode } from 'react'
 import type { SettlementResponse } from '../../../shared/api/api.gen'
 import { Money, OpKv, OpMore, OpNote, OpPanel, OpTable, StatusBadge, formatDateTime, formatVnd } from '../../../shared/ui/console'
 import { Cell, extraLabel, formatNumber } from '../quality/shared'
-import { sum } from './financeModel'
+import { sum, supplierPayout } from './financeModel'
+import { settlementAmounts, type AmountKey } from './settlementAmounts'
 
-type Row = { kind?: 'head' | 'sub' | 'total'; label: ReactNode; note?: string; amount?: number; minus?: boolean }
+type Row = { kind: 'head'; label: string } | {
+  kind?: 'sub' | 'total'; label: string; note?: string; amount: number; minus?: boolean; detail: AmountKey
+}
 
-function Sheet({ rows }: { rows: Row[] }) {
+function Sheet({ rows, amounts, onDetail }: { rows: Row[]; amounts: ReturnType<typeof settlementAmounts>; onDetail: (key: AmountKey) => void }) {
   return (
     <div className="op-tablewrap">
       <table className="ab-sheet">
@@ -20,7 +22,9 @@ function Sheet({ rows }: { rows: Row[] }) {
           ) : (
             <tr key={i} className={r.kind ? `is-${r.kind}` : undefined}>
               <th scope="row">{r.label}{r.note && <small>{r.note}</small>}</th>
-              <td>{r.minus && r.amount ? `− ${formatVnd(r.amount)}` : formatVnd(r.amount ?? 0)}</td>
+              <td><button type="button" className="settlement-amount" aria-haspopup="dialog"
+                aria-label={`Xem cách tính · ${r.label}`} title={amounts[r.detail].note}
+                onClick={() => onDetail(r.detail)}>{r.minus && r.amount ? `− ${formatVnd(r.amount)}` : formatVnd(r.amount)}</button></td>
             </tr>
           )))}
         </tbody>
@@ -29,36 +33,37 @@ function Sheet({ rows }: { rows: Row[] }) {
   )
 }
 
-export function SettlementSheet({ s }: { s: SettlementResponse }) {
+export function SettlementSheet({ s, onDetail }: { s: SettlementResponse; onDetail: (key: AmountKey) => void }) {
   const b = s.breakdown
   const pct = (value: number | null) => (value === null ? undefined : `${formatNumber(value)}%`)
   const revenue: Row[] = [
     { kind: 'head', label: 'Doanh thu' },
-    { kind: 'sub', label: 'Đơn đặt trước đã nghiệm thu', amount: b.preOrderRevenue },
-    { kind: 'sub', label: 'Đơn có hoá đơn', amount: b.invoicedSaleRevenue },
-    { kind: 'sub', label: 'Đơn hàng cuối', amount: b.finalOrderRevenue },
-    { kind: 'sub', label: 'Cọc bị mất', amount: b.forfeitedDeposits },
-    { kind: 'total', label: 'Doanh thu thực thu', amount: s.actualRevenue },
+    { kind: 'sub', detail: 'preorders', label: 'Đơn đặt trước đã nghiệm thu', amount: b.preOrderRevenue },
+    { kind: 'sub', detail: 'invoices', label: 'Đơn có hoá đơn', amount: b.invoicedSaleRevenue },
+    { kind: 'sub', detail: 'finalOrders', label: 'Đơn hàng cuối', amount: b.finalOrderRevenue },
+    { kind: 'sub', detail: 'deposits', label: 'Cọc bị mất', amount: b.forfeitedDeposits },
+    { kind: 'total', detail: 'revenue', label: 'Doanh thu thực thu', amount: s.actualRevenue },
   ]
   const rows: Row[] = b.mode === 'P' ? [
     ...revenue,
     { kind: 'head', label: 'Trừ' },
-    { label: 'Phí nền tảng', note: pct(b.platformFeeRatePct), amount: b.platformFee, minus: true },
-    { label: 'Chi phí trừ', note: b.isLiquidation ? 'Thanh lý sớm' : extraLabel('basis', b.basis), amount: s.lockedStandardCost, minus: true },
-    { kind: 'total', label: 'Còn lại sau phí và chi phí', amount: s.revenuePool },
+    { detail: 'fee', label: 'Phí nền tảng', note: pct(b.platformFeeRatePct), amount: b.platformFee, minus: true },
+    { detail: 'cost', label: 'Chi phí trừ', note: b.isLiquidation ? 'Thanh lý sớm' : extraLabel('basis', b.basis), amount: s.lockedStandardCost, minus: true },
+    { kind: 'total', detail: 'pool', label: 'Còn lại sau phí và chi phí', amount: s.revenuePool },
     { kind: 'head', label: 'Chia' },
-    { label: 'Thù lao người nuôi', note: s.revenuePool > 0 ? `${formatNumber(s.operatorSharePct)}% · tỷ lệ sống ${pct(b.survivalRatePct) ?? 'chưa có'}` : undefined, amount: s.operatorRemuneration, minus: true },
-    { kind: 'total', label: 'Phần chia cho nhà đầu tư', amount: s.distributable },
+    { detail: 'remuneration', label: 'Thù lao người nuôi', note: s.revenuePool > 0 ? `${formatNumber(s.operatorSharePct)}% · tỷ lệ sống ${pct(b.survivalRatePct) ?? 'chưa có'}` : undefined, amount: s.operatorRemuneration, minus: true },
+    { kind: 'total', detail: 'share', label: 'Phần chia cho nhà đầu tư', amount: s.distributable },
   ] : b.mode === 'T' ? [
     ...revenue,
     { kind: 'head', label: 'Trừ' },
-    { label: 'Giá vốn mua cua và chi phí trực tiếp', amount: s.lockedStandardCost, minus: true },
-    { kind: 'total', label: 'Kết quả thương vụ', amount: s.revenuePool },
+    { detail: 'cost', label: 'Giá vốn mua cua và chi phí trực tiếp', amount: s.lockedStandardCost, minus: true },
+    { kind: 'total', detail: 'pool', label: 'Kết quả thương vụ', amount: s.revenuePool },
   ] : [
     ...revenue,
     { kind: 'head', label: 'Chia' },
-    { label: 'Hoa hồng của nền tảng', note: pct(b.commissionPct ?? 0), amount: b.commissionAmount, minus: true },
-    { kind: 'total', label: 'Trả nhà cung cấp', amount: b.supplierPayout },
+    { detail: 'commission', label: 'Hoa hồng của nền tảng', note: pct(b.commissionPct ?? 0), amount: b.commissionAmount, minus: true },
+    ...(b.collectedDeliveryFees ? [{ detail: 'delivery' as const, label: 'Phụ phí giao hàng đã thu', amount: b.collectedDeliveryFees }] : []),
+    { kind: 'total', detail: 'supplier', label: 'Trả nhà cung cấp', amount: supplierPayout(s) },
   ]
 
   return (
@@ -69,7 +74,7 @@ export function SettlementSheet({ s }: { s: SettlementResponse }) {
           {s.uncoveredLoss > 0 && ` Người nuôi chịu ${formatVnd(s.uncoveredLoss)} vượt tổng vốn.`}
         </OpNote>
       )}
-      <Sheet rows={rows} />
+      <Sheet rows={rows} amounts={settlementAmounts(s)} onDetail={onDetail} />
       <OpMore label="Số liệu đối chiếu">
         <OpKv items={b.mode === 'P' ? [
           { label: 'Chi phí chuẩn của Lô', value: formatVnd(b.standardCostDeductible) },

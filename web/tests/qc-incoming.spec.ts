@@ -426,3 +426,16 @@ test('số phiếu không tồn tại thì báo lỗi của máy chủ', async (
   await expect(error).toContainText('Không tìm thấy phiếu nhận hàng.')
   await expect(page.getByRole('main').getByLabel('Khối lượng')).toHaveCount(0)
 })
+
+test('lô có lưu nuôi hiện số thứ tự #1, #2 theo phiếu và nhắc khi nhiều con đạt đang chờ xếp hộp', async ({ page, api }) => {
+  api.get(`/api/batches/${batchIncoming.batchCode}`, { ...batchIncoming, hasHolding: true, holdingDays: 35 })
+  await page.goto(PAGE)
+  const main = page.getByRole('main')
+
+  await expect(main.getByText(/Đang có 2 con đạt chưa xếp vào hộp/)).toBeVisible()
+  await expect(main.getByText(/đánh số #1, #2… theo thứ tự kiểm/)).toBeVisible()
+
+  await main.getByText('Cua đã đạt').click()
+  const accepted = main.getByRole('group').filter({ hasText: 'Cua đã đạt' }).getByRole('listitem')
+  await expect(accepted).toHaveText([/^#2 · CU9H3W6P.*Chờ xếp hộp.*323,5 g/, /^#1 · CU4T7N2K.*Chờ xếp hộp.*331,5 g/])
+})

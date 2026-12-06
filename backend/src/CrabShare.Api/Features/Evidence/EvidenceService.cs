@@ -4,6 +4,8 @@ using CrabShare.Api.Common.Auditing;
 using CrabShare.Api.Common.Auth;
 using CrabShare.Api.Common.Errors;
 using CrabShare.Api.Features.Alerts;
+using CrabShare.Api.Features.Batches;
+using CrabShare.Api.Features.Quality;
 using CrabShare.Api.Infrastructure.Detection;
 using CrabShare.Api.Infrastructure.Persistence;
 using CrabShare.Api.Infrastructure.Persistence.Entities;
@@ -17,7 +19,7 @@ public sealed class EvidenceService(AppDbContext db, ICurrentUser me, EvidenceAc
     EvidenceImageProcessor images, IFileStorage storage, ICrabDetector detector, IOptions<EvidenceOptions> options,
     TimeProvider clock, ILogger<EvidenceService> logger, IAlertRaiser? alerts = null)
 {
-    private sealed record CaptureContext(long BatchId, long SlotId, string BatchCode, string SlotCode, long? CrabItemId = null);
+    private sealed record CaptureContext(long BatchId, long? SlotId, string BatchCode, string? SlotCode, long? CrabItemId = null);
 
     public async Task<EvidenceResponse> UploadAsync(UploadEvidenceRequest request, CancellationToken ct)
     {
@@ -71,6 +73,7 @@ public sealed class EvidenceService(AppDbContext db, ICurrentUser me, EvidenceAc
                 {
                     BatchId = context.BatchId, SlotId = context.SlotId, CaptureRequestId = request.CaptureRequestId,
                     CrabItemId = context.CrabItemId,
+                    EvidenceKind = request.SlotEventType == "RemoteIntake" ? "ScaleTicket" : null,
                     MediaType = "Photo", Source = "InAppCapture", FileUri = stored.Uri, Sha256 = image.Sha256,
                     PerceptualHash = image.PerceptualHash, CapturedAt = capturedAt, ReceivedAt = receivedAt,
                     Latitude = Math.Round(request.Latitude!.Value, 6), Longitude = Math.Round(request.Longitude!.Value, 6),
@@ -113,12 +116,13 @@ public sealed class EvidenceService(AppDbContext db, ICurrentUser me, EvidenceAc
                 return Response(evidence, context, detection, match);
             });
             // BR-119, BR-134: ảnh không thấy cua ở hộp đang nuôi -> phát cảnh báo và tạo yêu cầu chụp bổ sung.
-            if (isNewUpload && detection.CrabDetected == false && request.SlotEventType is not ("Boxed" or "Restocked") && alerts is not null)
+            if (isNewUpload && detection.CrabDetected == false && request.SlotEventType is not ("Boxed" or "Restocked" or "RemoteIntake")
+                && initialContext.SlotId is { } alertSlotId && alerts is not null)
             {
                 await alerts.RaiseAsync(initialContext.BatchId, AlertType.NoCrabDetected, AlertSeverity.High,
                     $"Ảnh bằng chứng hộp {initialContext.SlotCode} không thấy cua trong khi hộp đang nuôi; hãy tới kiểm tra.",
                     TimeSpan.FromHours(4), ct);
-                await EnsureCaptureRequestAsync(initialContext.BatchId, initialContext.SlotId, receivedAt, ct);
+                await EnsureCaptureRequestAsync(initialContext.BatchId, alertSlotId, receivedAt, ct);
             }
             return response;
         }
@@ -155,7 +159,8 @@ public sealed class EvidenceService(AppDbContext db, ICurrentUser me, EvidenceAc
             return new(tag.CrabItem.BatchId, tag.CrabItem.SlotAllocation.SlotId, tag.CrabItem.Batch.BatchCode,
                 tag.CrabItem.SlotAllocation.Slot.SlotCode, tag.CrabItemId);
         }
-        if (string.IsNullOrWhiteSpace(request.BatchCode) || string.IsNullOrWhiteSpace(request.SlotCode))
+        var isRemoteIntake = request.SlotEventType == "RemoteIntake";
+        if (string.IsNullOrWhiteSpace(request.BatchCode) || (!isRemoteIntake && string.IsNullOrWhiteSpace(request.SlotCode)))
             throw new AppException(400, "evidence.metadata_required", "Cần có lô, hộp hoặc mã tem, ảnh, thời gian chụp và vị trí hợp lệ.");
         var batch = await db.Batches.AsNoTracking().Include(b => b.Operator)
             .SingleOrDefaultAsync(b => b.BatchCode == request.BatchCode.Trim() && b.OperatorId == operatorId, ct)
@@ -163,13 +168,35 @@ public sealed class EvidenceService(AppDbContext db, ICurrentUser me, EvidenceAc
         // BR v1.5: ảnh hộp chụp ngay trước khi xếp cua (thả lần đầu khi Lô đang nhận cua, hoặc thả bù khi đang nuôi).
         // BR-006: hộ nuôi Suspended vẫn hoàn tất Lô đang chạy.
         var boxing = request.SlotEventType == "Boxed";
-        if (boxing && (!batch.HasHolding || batch.Status is not ("Sourcing" or "InProduction") || batch.Operator.Status is not ("Approved" or "Suspended")))
+        if (isRemoteIntake)
+        {
+            if (batch.Status is not ("Sourcing" or "InProduction" or "Harvesting" or "Selling") || batch.Operator.Status is not ("Approved" or "Suspended"))
+                throw new BusinessRuleException("evidence.batch_inactive", "Chỉ gửi ảnh kiểm đầu vào từ xa khi Lô đang nhận cua.");
+            if (request.CaptureRequestId is not null)
+                throw new AppException(400, "evidence.remote_capture_request_invalid", "Ảnh kiểm đầu vào từ xa không gắn yêu cầu chụp lại.");
+            var farmParty = batch.Operator.PartyId;
+            var siteCoords = await db.PartySites.AsNoTracking()
+                .Where(s => s.PartyId == farmParty && s.Status == "Active" && (s.SiteType == "Farm" || s.SiteType == "QcStation") && s.Latitude != null && s.Longitude != null)
+                .Select(s => new { s.Latitude, s.Longitude })
+                .ToListAsync(ct);
+            if (siteCoords.Count > 0)
+            {
+                var minMeters = siteCoords.Min(s => (int)Math.Round(
+                    BatchExploreService.DistanceKm(s.Latitude!.Value, s.Longitude!.Value, request.Latitude!.Value, request.Longitude!.Value) * 1000));
+                if (minMeters > SiteVisitService.MaxDistanceM)
+                    throw new BusinessRuleException("evidence.not_at_farm",
+                        $"Vị trí chụp cách trại {minMeters:N0} m; ảnh kiểm đầu vào từ xa phải chụp tại trại hoặc trạm (tối đa {SiteVisitService.MaxDistanceM:N0} m).");
+            }
+            if (string.IsNullOrWhiteSpace(request.SlotCode))
+                return new(batch.BatchId, null, batch.BatchCode, null);
+        }
+        else if (boxing && (!batch.HasHolding || batch.Status is not ("Sourcing" or "InProduction") || batch.Operator.Status is not ("Approved" or "Suspended")))
             throw new BusinessRuleException("evidence.batch_not_boxing", "Chỉ chụp ảnh xếp hộp khi Lô có lưu nuôi đang nhận cua hoặc đang nuôi.");
-        if (!boxing && (batch.Status is not ("Stocked" or "InProduction" or "Harvesting") || batch.Operator.Status is not ("Approved" or "Suspended")))
+        else if (!boxing && (batch.Status is not ("Stocked" or "InProduction" or "Harvesting") || batch.Operator.Status is not ("Approved" or "Suspended")))
             throw new BusinessRuleException("evidence.batch_inactive", "Chỉ gửi bằng chứng cho lô đang nuôi của hộ nuôi đã được duyệt.");
-        var slot = await db.PhysicalSlots.AsNoTracking().SingleOrDefaultAsync(s => s.OperatorId == operatorId && s.SlotCode == request.SlotCode.Trim(), ct)
+        var slot = await db.PhysicalSlots.AsNoTracking().SingleOrDefaultAsync(s => s.OperatorId == operatorId && s.SlotCode == request.SlotCode!.Trim(), ct)
             ?? throw new NotFoundException("evidence.slot_not_found", "Không tìm thấy hộp nuôi của bạn.");
-        if (boxing)
+        if (boxing || isRemoteIntake)
         {
             if (request.CaptureRequestId is not null || slot.Status == "Maintenance"
                 || await db.SlotAllocations.AnyAsync(a => a.SlotId == slot.SlotId && a.ReleasedAt == null && a.BatchId != batch.BatchId, ct)
@@ -267,7 +294,10 @@ public sealed class EvidenceService(AppDbContext db, ICurrentUser me, EvidenceAc
             new(detection.CrabDetected, detection.Confidence, detection.ModelVersion), e.CaptureRequestId, e.CaptureRequest?.Status);
     private static void Validate(UploadEvidenceRequest request)
     {
-        if ((string.IsNullOrWhiteSpace(request.TagCode) && (string.IsNullOrWhiteSpace(request.BatchCode) || string.IsNullOrWhiteSpace(request.SlotCode))) || request.Image is null
+        var hasLocationTarget = !string.IsNullOrWhiteSpace(request.TagCode)
+            || (!string.IsNullOrWhiteSpace(request.BatchCode)
+                && (request.SlotEventType == "RemoteIntake" || !string.IsNullOrWhiteSpace(request.SlotCode)));
+        if (!hasLocationTarget || request.Image is null
             || request.CapturedAt is null || request.Latitude is null || request.Longitude is null
             || request.Latitude is < -90 or > 90 || request.Longitude is < -180 or > 180)
             throw new AppException(400, "evidence.metadata_required", "Cần có lô, hộp, ảnh, thời gian chụp và vị trí hợp lệ.");

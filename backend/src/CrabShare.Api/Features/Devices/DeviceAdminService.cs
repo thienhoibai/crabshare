@@ -118,9 +118,17 @@ public sealed class DeviceAdminService(AppDbContext db, ICurrentUser me, TimePro
     public async Task<IReadOnlyList<DeviceResponse>> ListAsync(long? operatorId, CancellationToken ct)
     {
         var ownOperator = me.IsInRole(Roles.PlatformAdmin) ? operatorId : me.RequireOperatorId();
-        var devices = await db.Devices.AsNoTracking().Where(d => ownOperator == null || d.OperatorId == ownOperator).OrderBy(d => d.DeviceCode).ToListAsync(ct);
+        var query = db.Devices.AsNoTracking();
+        if (ownOperator is { } id)
+            query = me.IsInRole(Roles.PlatformAdmin) ? query.Where(d => d.OperatorId == id) : query.AvailableTo(db, id);
+        var devices = await query.OrderBy(d => d.DeviceCode).ToListAsync(ct);
         var result = new List<DeviceResponse>();
-        foreach (var d in devices) result.Add(await ResponseAsync(d, ct));
+        foreach (var d in devices)
+        {
+            var response = await ResponseAsync(d, ct);
+            result.Add(!me.IsInRole(Roles.PlatformAdmin) && d.OperatorId != ownOperator
+                ? response with { Borrowed = true, KeyPrefix = "" } : response);
+        }
         return result;
     }
 
@@ -225,7 +233,7 @@ public sealed class DeviceAdminService(AppDbContext db, ICurrentUser me, TimePro
         var due = d.LastCalibratedAt is not { } at || clock.GetUtcNow() - at > TimeSpan.FromDays(period);
         return new DeviceResponse(d.DeviceCode, d.DeviceType, d.OperatorId, d.ScopeType, scope, d.Source, d.Status, d.FirmwareVersion, d.LastSeenAt,
             d.LastCalibratedAt, d.CalibrationPeriodDays, due, d.QueueLength, d.KeyPrefix, d.AutoScanEnabled, RailCameraSchedule.ParseTimes(d.AutoScanTimes),
-            d.AutoScanLastTriggeredAt);
+            d.AutoScanLastTriggeredAt, UsesSharedSessions: d.RequiresSessionIdentity);
     }
 }
 
@@ -297,6 +305,37 @@ public sealed class DeviceDataService(AppDbContext db, ICurrentUser me, IFileSto
         return await BoxImagesQuery(batch.BatchId, slotCode).Take(200).ToListAsync(ct);
     }
 
+    public async Task<IReadOnlyList<DeviceImageResponse>> OperatorSlotImagesAsync(string slotCode, DateTimeOffset? since, CancellationToken ct)
+    {
+        var operatorId = me.RequireOperatorId();
+        var trimmed = slotCode.Trim();
+        var slotId = await db.PhysicalSlots.AsNoTracking()
+            .Where(s => s.OperatorId == operatorId && s.SlotCode == trimmed)
+            .Select(s => (long?)s.SlotId)
+            .SingleOrDefaultAsync(ct);
+        if (slotId is null) return [];
+
+        var query = db.DeviceImages.AsNoTracking().Where(i => i.SlotId == slotId);
+        if (since is { } s)
+            query = query.Where(i => i.ReceivedAt >= s);
+
+        return await query
+            .OrderByDescending(i => i.ReceivedAt)
+            .ThenByDescending(i => i.DeviceRecordId)
+            .Take(10)
+            .Select(i => new DeviceImageResponse(
+                i.DeviceRecordId,
+                trimmed,
+                db.CrabUnits.Where(c => c.CrabUnitId == i.CrabUnitId).Select(c => c.CrabCode).FirstOrDefault(),
+                i.CapturedAt,
+                i.ReceivedAt,
+                i.CrabDetected,
+                i.DetectionConfidence,
+                db.Devices.Where(d => d.DeviceId == i.DeviceId).Select(d => d.DeviceCode).First(),
+                i.RunId))
+            .ToListAsync(ct);
+    }
+
     public async Task<PagedResult<DeviceImageResponse>> BoxImagesPagedAsync(string code, string? slotCode, PageQuery paging, CancellationToken ct)
     {
         var batch = await ViewableBatchAsync(code, ct);
@@ -321,9 +360,24 @@ public sealed class DeviceDataService(AppDbContext db, ICurrentUser me, IFileSto
     {
         var image = await db.DeviceImages.AsNoTracking().SingleOrDefaultAsync(i => i.DeviceRecordId == imageId, ct)
                     ?? throw new NotFoundException("device.image_not_found", "Không tìm thấy ảnh.");
-        if (image.BatchId is not { } batchId) throw new ForbiddenException("device.image_hidden", "Ảnh không thuộc Lô nào.");
-        var code = await db.Batches.Where(b => b.BatchId == batchId).Select(b => b.BatchCode).SingleAsync(ct);
-        await ViewableBatchAsync(code, ct);
+        if (image.BatchId is { } batchId)
+        {
+            var code = await db.Batches.Where(b => b.BatchId == batchId).Select(b => b.BatchCode).SingleAsync(ct);
+            await ViewableBatchAsync(code, ct);
+        }
+        else
+        {
+            var ownerOperatorId = await db.PhysicalSlots.AsNoTracking()
+                .Where(s => s.SlotId == image.SlotId)
+                .Select(s => (long?)s.OperatorId)
+                .SingleOrDefaultAsync(ct);
+            var canViewUnallocated = me.IsInRole(Roles.PlatformAdmin)
+                || me.IsInRole(Roles.QcInspector)
+                || (ownerOperatorId is { } opId && (me.OperatorId == opId
+                    || await db.OperatorMembers.AnyAsync(m => m.UserId == me.UserId && m.OperatorId == opId, ct)));
+            if (!canViewUnallocated)
+                throw new ForbiddenException("device.image_hidden", "Ảnh không thuộc Lô nào.");
+        }
         return (await files.OpenReadAsync(image.FileUri, ct), "image/jpeg");
     }
 

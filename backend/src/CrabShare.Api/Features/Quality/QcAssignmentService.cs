@@ -84,11 +84,168 @@ public sealed class QcAssignmentService(AppDbContext db, PartyDirectory parties,
         await db.SaveChangesAsync(ct);
     }
 
+    public async Task CancelAsync(string kind, string targetType, long targetId, CancellationToken ct)
+    {
+        var assignment = await db.QcAssignments.SingleOrDefaultAsync(a => a.AssignmentKind == kind && a.TargetType == targetType &&
+            a.TargetId == targetId && a.Status == "Assigned", ct);
+        if (assignment is null) return;
+        assignment.Status = "Cancelled";
+        assignment.CompletedAt = clock.GetUtcNow();
+        await db.SaveChangesAsync(ct);
+    }
+
+    /// <summary>Phân công lại ngẫu nhiên cho QC khác khi QC hiện tại gặp sự cố (loại trừ QC hiện tại khỏi vòng bốc thăm).</summary>
+    public async Task<(long? PreviousQcUserId, QcAssignment Assignment)> ReassignAsync(
+        string kind, long batchId, string targetType, long targetId, CancellationToken ct)
+    {
+        var current = await db.QcAssignments.SingleOrDefaultAsync(a => a.AssignmentKind == kind && a.TargetType == targetType &&
+            a.TargetId == targetId && a.Status == "Assigned", ct);
+        var exclude = current is null ? null : new[] { current.QcUserId };
+        var eligible = await EligibleAsync(batchId, exclude, ct);
+        if (eligible.Count == 0)
+            throw new BusinessRuleException("qc.no_replacement", "Không còn Nhân viên kiểm phẩm nào khác trong pool để phân công lại (BR-017).");
+
+        var now = clock.GetUtcNow();
+        long? previousQcId = current?.QcUserId;
+        if (current is not null)
+        {
+            current.Status = "Reassigned";
+            current.CompletedAt = now;
+            // Lưu trước khi thêm phân công mới để giải phóng chỉ mục duy nhất ux_qc_assignment_active.
+            await db.SaveChangesAsync(ct);
+        }
+
+        var next = new QcAssignment
+        {
+            AssignmentKind = kind,
+            BatchId = batchId,
+            TargetType = targetType,
+            TargetId = targetId,
+            QcUserId = eligible[RandomNumberGenerator.GetInt32(eligible.Count)],
+            AssignedAt = now,
+            Status = "Assigned",
+        };
+        db.QcAssignments.Add(next);
+        await db.SaveChangesAsync(ct);
+        return (previousQcId, next);
+    }
+
     /// <summary>Việc đang chờ của một Nhân viên kiểm phẩm.</summary>
     public async Task<IReadOnlyList<QcTaskResponse>> MyTasksAsync(long userId, CancellationToken ct)
-        => await db.QcAssignments.AsNoTracking().Where(a => a.QcUserId == userId && a.Status == "Assigned").OrderBy(a => a.AssignedAt)
-            .Select(a => new QcTaskResponse(a.QcRecordId, a.AssignmentKind, db.Batches.Where(b => b.BatchId == a.BatchId).Select(b => b.BatchCode).First(),
-                a.TargetType, a.TargetId, a.AssignedAt)).ToListAsync(ct);
+    {
+        var rows = await db.QcAssignments.AsNoTracking()
+            .Where(a => a.QcUserId == userId && a.Status == "Assigned")
+            .OrderBy(a => a.AssignedAt)
+            .Select(a => new
+            {
+                a.QcRecordId,
+                a.AssignmentKind,
+                a.BatchId,
+                BatchCode = db.Batches.Where(b => b.BatchId == a.BatchId).Select(b => b.BatchCode).First(),
+                a.TargetType,
+                a.TargetId,
+                a.AssignedAt,
+            })
+            .ToListAsync(ct);
+
+        var result = new List<QcTaskResponse>(rows.Count);
+        foreach (var r in rows)
+        {
+            var location = await ResolveLocationAsync(db, r.BatchId, r.AssignmentKind, r.TargetType, r.TargetId, ct);
+            result.Add(new QcTaskResponse(r.QcRecordId, r.AssignmentKind, r.BatchCode, r.TargetType, r.TargetId, r.AssignedAt, location));
+        }
+        return result;
+    }
+
+    /// <summary>
+    /// Tra địa điểm trại/trạm kiểm phẩm và người liên hệ cho đúng nhiệm vụ đang phân công (BR-017, BR-233).
+    /// Dùng chung cho GET /api/qc/tasks và email phân công QC; không phơi bày lên các endpoint công khai.
+    /// </summary>
+    public static async Task<QcTaskLocationResponse?> ResolveLocationAsync(
+        AppDbContext db, long batchId, string assignmentKind, string targetType, long targetId, CancellationToken ct)
+    {
+        var batch = await db.Batches.AsNoTracking()
+            .Where(b => b.BatchId == batchId)
+            .Select(b => new { b.BatchId, b.OperatorId, b.ExecutorPartyId, b.DispatchSiteId })
+            .SingleOrDefaultAsync(ct);
+        if (batch is null) return null;
+
+        var op = await db.Operators.AsNoTracking()
+            .Where(o => o.OperatorId == batch.OperatorId)
+            .Select(o => new { o.LegalName, o.FarmAddress, o.PartyId })
+            .SingleOrDefaultAsync(ct);
+
+        var partyId = op?.PartyId ?? batch.ExecutorPartyId;
+        var party = partyId is { } pid
+            ? await db.Parties.AsNoTracking().Where(p => p.PartyId == pid)
+                .Select(p => new { p.LegalName, p.Representative, p.Phone }).SingleOrDefaultAsync(ct)
+            : null;
+
+        var sites = partyId is { } spid
+            ? await db.PartySites.AsNoTracking().Where(s => s.PartyId == spid && s.Status == "Active")
+                .OrderByDescending(s => s.IsDefault).ThenBy(s => s.PartyRecordId).ToListAsync(ct)
+            : [];
+
+        async Task<PartySite?> FindSiteAsync(long? siteId) => siteId is not { } sid ? null
+            : sites.FirstOrDefault(s => s.PartyRecordId == sid)
+              ?? await db.PartySites.AsNoTracking().SingleOrDefaultAsync(s => s.PartyRecordId == sid, ct);
+
+        PartySite? site = null;
+        if (assignmentKind == QcAssignmentKinds.IncomingInspection && targetType == "GoodsReceipt")
+        {
+            var receiptSiteId = await db.GoodsReceipts.AsNoTracking()
+                .Where(r => r.SupplyRecordId == targetId).Select(r => r.SiteId).SingleOrDefaultAsync(ct);
+            site = await FindSiteAsync(receiptSiteId);
+        }
+
+        if (site is null)
+        {
+            site = assignmentKind switch
+            {
+                QcAssignmentKinds.SiteVisit => sites.FirstOrDefault(s => s.SiteType == "Farm" && s.Latitude != null && s.Longitude != null)
+                    ?? sites.FirstOrDefault(s => s.SiteType == "Farm")
+                    ?? await FindSiteAsync(batch.DispatchSiteId)
+                    ?? sites.FirstOrDefault(),
+                QcAssignmentKinds.GradingSession or QcAssignmentKinds.SecondReview => sites.FirstOrDefault(s => s.SiteType == "QcStation")
+                    ?? await FindSiteAsync(batch.DispatchSiteId)
+                    ?? sites.FirstOrDefault(s => s.SiteType == "Farm")
+                    ?? sites.FirstOrDefault(),
+                _ => await FindSiteAsync(batch.DispatchSiteId)
+                    ?? sites.FirstOrDefault(s => s.SiteType == "Farm")
+                    ?? sites.FirstOrDefault(s => s.SiteType == "QcStation")
+                    ?? sites.FirstOrDefault(),
+            };
+        }
+
+        var siteName = FirstNonEmpty(site?.Name, party?.LegalName, op?.LegalName);
+        var address = FirstNonEmpty(site is not null && !string.IsNullOrWhiteSpace(site.AddressLine) ? site.FullAddress : null, op?.FarmAddress);
+        var contactName = FirstNonEmpty(site?.ContactName, party?.Representative, party?.LegalName, op?.LegalName);
+        var contactPhone = FirstNonEmpty(site?.ContactPhone, party?.Phone);
+
+        if (siteName is null && address is null && site?.Latitude is null && contactName is null && contactPhone is null)
+            return null;
+
+        return new QcTaskLocationResponse(siteName, site?.SiteType, address, site?.Latitude, site?.Longitude, contactName, contactPhone);
+    }
+
+    private static string? FirstNonEmpty(params string?[] values)
+    {
+        foreach (var v in values)
+        {
+            if (!string.IsNullOrWhiteSpace(v)) return v.Trim();
+        }
+        return null;
+    }
 }
 
-public sealed record QcTaskResponse(long AssignmentId, string Kind, string BatchCode, string TargetType, long TargetId, DateTimeOffset AssignedAt);
+public sealed record QcTaskLocationResponse(
+    string? SiteName,
+    string? SiteType,
+    string? Address,
+    decimal? Latitude,
+    decimal? Longitude,
+    string? ContactName,
+    string? ContactPhone);
+
+public sealed record QcTaskResponse(long AssignmentId, string Kind, string BatchCode, string TargetType, long TargetId, DateTimeOffset AssignedAt,
+    QcTaskLocationResponse? Location = null);

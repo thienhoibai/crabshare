@@ -71,7 +71,7 @@ export const pendingBatch: BatchResponse = {
   dispatchSite: { siteId: 5, siteCode: 'ST-0005', name: 'Trại Đầm Dơi', addressLine: 'Ấp Tân Điền, Đầm Dơi, Cà Mau', latitude: null, longitude: null },
   expectedReceiptDate: dateFromNow(25),
   targetCapital: 200_000_000, minViableCapital: 150_000_000, minViableBasis: 'Đủ mua 450 con cua nguồn', minContribution: 5_000_000,
-  survivalThresholdPct: 85, baseRemunerationPct: 10,
+  survivalThresholdPct: 85, minPreorderRatioPct: 30, baseRemunerationPct: 10,
   remunerationTiers: [
     { tierNo: 1, survivalFromPct: 85, survivalToPct: 92, ratePct: 10 },
     { tierNo: 2, survivalFromPct: 92, survivalToPct: 100, ratePct: 14 },
@@ -110,7 +110,7 @@ export const pendingTDetail: AdminBatch = {
     ...pendingBatch, batchCode: 'T-2612-03', batchMode: 'T', title: 'Cua thịt Ngọc Hiển đợt 3', crabType: 'FatteningMudCrab',
     executor: { partyId: 23, partyCode: 'PT-0023', legalName: 'Trại cua Tư Bền' },
     plannedQuantity: 400, targetCapital: 0, minViableCapital: 0, minViableBasis: null, minContribution: 0,
-    survivalThresholdPct: null, baseRemunerationPct: null, remunerationTiers: [], floorPricePerKg: 310_000, platformFeeRatePct: null,
+    survivalThresholdPct: null, minPreorderRatioPct: null, baseRemunerationPct: null, remunerationTiers: [], floorPricePerKg: 310_000, platformFeeRatePct: null,
     offers: [{ offerId: 21, specCode: 'FM-L-G1', specName: 'Cua thịt L cấp 1', sizeCode: 'L', gradeCode: 'G1', pricePerKg: 360_000, conversionWeightG: 350, offeredQuantity: 360 }],
     costPlan: { ...costPlan, total: 96_000_000, costPerCrab: 240_000, milestones: [] },
   },
@@ -379,6 +379,7 @@ export function mockAdmin(api: Api): void {
   // Lô
   api.get('/api/admin/batches', batchListReply(adminBatches))
   api.get(/^\/api\/admin\/batches\/[^/]+$/, (call) => adminBatches.find((b) => call.path.endsWith(`/${b.batch.batchCode}`)) ?? notFound('Lô'))
+  api.get(/^\/api\/batches\/[^/]+\/goods-receipts$/, [])
   api.get(/^\/api\/batches\/[^/]+\/progress$/, batchProgress)
   api.get(/^\/api\/batches\/[^/]+\/money-summary$/, batchMoney)
   api.get(/^\/api\/batches\/[^/]+\/settlement-readiness$/, (call) => (call.path.includes(sellingReadiness.batchCode) ? sellingReadiness : batchReadiness))

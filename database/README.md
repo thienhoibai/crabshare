@@ -103,7 +103,7 @@ rồi chạy API (F5). Mốc thời gian tính lùi từ lúc seed nên dữ li�
 | `CS-2609-04` | Harvesting | NH-02..10 bán hàng · VI-15/17 tem, truy xuất · TH-10 giải ngân | 288 con InStock (≈125 kg) có tem Active và ảnh kích hoạt; đợt giải ngân 3 đang Requested |
 | `CS-2605-01` | Settlement | TH-12..14 quyết toán · KH-14 dashboard | Cua gạch, 192 con bán hết qua 12 đơn Completed: doanh thu thực ≈ 55,3 tr, chi phí chuẩn đã khoá 33,99 tr; capital_share 3 nhà đầu tư (48 tr); đã giải ngân đủ 3 đợt |
 
-- Mỗi khoản góp Confirmed có hợp đồng FullySigned (người nuôi ký trước, nhà đầu tư ký sau), `payment_request` Paid và `provider_transaction` đã khớp. Mỗi đơn Completed có `payment_request` Paid với mã đối chiếu = `order_no`.
+- Mỗi khoản góp Confirmed có hợp đồng FullySigned (hai Bên ký số, bên nào ký trước cũng được), `payment_request` Paid và `provider_transaction` đã khớp. Mỗi đơn Completed có `payment_request` Paid với mã đối chiếu = `order_no`.
 - `DemoSeedDatabaseTests` kiểm tra các con số trên (chạy cùng `dotnet test`).
 - Mã lô trùng dữ liệu mẫu (mock) của app mobile (`CS-2610-01` đang nuôi, `CS-2610-02/03` gọi vốn, `CS-2609-04` thu hoạch) để khi đổi màn sang API thật không lệch mã.
 - Mỗi lô demo dùng một dải hộp riêng. VI-07 đã sửa mapping EF `physical_slot ↔ slot_allocation` trong AppDbContext.Custom thành quan hệ một-nhiều để giữ lịch sử và tái sử dụng hộp đã trả; index `ux_slot_active` vẫn chỉ cho một allocation đang mở trên mỗi hộp.

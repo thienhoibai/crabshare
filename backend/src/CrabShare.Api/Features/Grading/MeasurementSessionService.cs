@@ -192,7 +192,7 @@ public sealed class MeasurementSessionService(AppDbContext db, ICurrentUser me, 
                 // Lô có lưu nuôi đo khi thu hoạch; lô không lưu nuôi đo sau khi nhận (BR-151).
                 var ready = batch.HasHolding
                     ? batch.Status == "Harvesting" && crab.InventoryStatus == "Holding"
-                    : batch.Status is "Sourcing" or "Selling" && crab.InventoryStatus == "Received";
+                    : batch.Status is "Sourcing" or "Selling" or "GradingTest" && crab.InventoryStatus == "Received";
                 if (!ready)
                     throw new BusinessRuleException("grading.crab_not_ready", batch.HasHolding
                         ? "Lô phải đang thu hoạch và con cua phải đang ở hộp."
@@ -200,13 +200,14 @@ public sealed class MeasurementSessionService(AppDbContext db, ICurrentUser me, 
                 Device? station = null;
                 if (req.Procedure == "Station")
                 {
-                    station = await db.Devices.SingleOrDefaultAsync(d => d.DeviceCode == req.StationCode && d.DeviceType == "Station" && d.Status != "Removed", ct)
+                    station = await db.Devices.FromSqlInterpolated($"SELECT * FROM dbo.device WITH (UPDLOCK,HOLDLOCK) WHERE device_code = {req.StationCode}").SingleOrDefaultAsync(d => d.DeviceCode == req.StationCode && d.DeviceType == "Station" && d.Status != "Removed", ct)
                               ?? throw new NotFoundException("grading.station_not_found", "Không tìm thấy trạm đo.");
                     var partyOfFarm = await parties.PartyIdOfOperatorAsync(batch.OperatorId, ct);
                     if (station.OperatorId != batch.OperatorId &&
+                        !await db.StationOperators.AnyAsync(g => g.DeviceId == station.DeviceId && g.OperatorId == batch.OperatorId, ct) &&
                         !await db.PartySites.AnyAsync(s => s.PartyRecordId == station.ScopeSiteId && (s.PartyId == partyOfFarm || s.PartyId == batch.ExecutorPartyId), ct))
                         throw new ForbiddenException("grading.station_other_farm", "Trạm đo không thuộc đơn vị thực hiện của Lô.");
-                    if (station.Source == "Real" && (station.WorkMode != "Grading" || station.WorkReference != batch.BatchCode))
+                    if ((station.Source == "Real" || station.RequiresSessionIdentity) && ((station.WorkOperatorId ?? station.OperatorId) != batch.OperatorId || station.WorkMode != "Grading" || station.WorkReference != batch.BatchCode))
                         throw new BusinessRuleException("grading.select_work", "Chọn Phân hạng cua và đúng lô trong mục Thiết bị trước khi mở lượt.");
                 }
                 if (await db.MeasurementSessions.AnyAsync(s => s.CrabUnitId == crab.CrabUnitId && s.Status == "Open", ct))

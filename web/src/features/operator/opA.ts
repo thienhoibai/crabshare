@@ -4,8 +4,22 @@ import { getBrowserPosition } from '../../shared/party/addressSearch'
 import { useRef } from 'react'
 import { useMutation, useQueryClient } from '@tanstack/react-query'
 import axios from 'axios'
-import type { EvidenceResponse, PartySiteResponse } from '../../shared/api/api.gen'
+import type { BatchResponse, EvidenceResponse, PartySiteResponse } from '../../shared/api/api.gen'
 import { errorMessage, http, toFormData, toast, type Tone } from '../../shared/ui/console'
+
+/** BR-121: trần thả bù dự kiến từ kế hoạch chi phí đã khóa trước khi có đợt lưu nuôi. */
+export function plannedMaxRestock(
+  batch: Pick<BatchResponse, 'hasHolding' | 'plannedQuantity' | 'costPlan'>,
+): number | null {
+  if (!batch.hasHolding || batch.costPlan?.status !== 'Locked' || batch.plannedQuantity <= 0) return null
+  const items = batch.costPlan.items ?? []
+  const seed = items.filter((i) => i.category === 'Seed').reduce((sum, i) => sum + i.amount, 0)
+  if (seed <= 0) return null
+  const reserve = items
+    .filter((i) => i.category === 'MortalityReserve' && (!i.costBearer || i.costBearer === 'Batch'))
+    .reduce((sum, i) => sum + i.amount, 0)
+  return Math.trunc(reserve / (seed / batch.plannedQuantity))
+}
 
 /* ---------- nhãn bổ sung ---------- */
 
@@ -171,19 +185,19 @@ async function currentPosition(): Promise<{ latitude: number; longitude: number 
  * Gửi ảnh chụp tại hộp (POST /api/evidence, multipart) rồi trả mã bằng chứng để gắn vào thao tác xếp hộp, thả bù hay báo cua chết.
  * API yêu cầu giờ chụp và toạ độ; giờ chụp lấy từ tệp ảnh, toạ độ lấy từ định vị của máy.
  */
-export async function uploadBoxPhoto(input: { batchCode: string; slotCode: string; image: File | null; captureRequestId?: number; boxing?: boolean }): Promise<EvidenceResponse> {
-  if (!input.image) throw new LocalError('Chưa có ảnh chụp hộp.')
+export async function uploadBoxPhoto(input: { batchCode: string; slotCode?: string | null; image: File | null; captureRequestId?: number; boxing?: boolean; remoteIntake?: boolean }): Promise<EvidenceResponse> {
+  if (!input.image) throw new LocalError(input.remoteIntake ? 'Chưa có ảnh chụp kiểm đầu vào.' : 'Chưa có ảnh chụp hộp.')
   const position = await currentPosition()
   const capturedAt = new Date(Math.min(input.image.lastModified || Date.now(), Date.now())).toISOString()
   const form = toFormData({
     BatchCode: input.batchCode,
-    SlotCode: input.slotCode,
+    SlotCode: input.slotCode || undefined,
     CapturedAt: capturedAt,
     Latitude: position.latitude.toFixed(6),
     Longitude: position.longitude.toFixed(6),
     CaptureRequestId: input.captureRequestId,
-    // Ảnh hộp trống chụp ngay trước khi xếp cua vào: thả lần đầu hoặc thả bù.
-    SlotEventType: input.boxing ? 'Boxed' : undefined,
+    // Ảnh hộp trống chụp ngay trước khi xếp cua vào: thả lần đầu hoặc thả bù; RemoteIntake: ảnh cân + cua tại trại.
+    SlotEventType: input.remoteIntake ? 'RemoteIntake' : input.boxing ? 'Boxed' : undefined,
     Image: input.image,
   })
   return (await http.post<EvidenceResponse>('/api/evidence', form)).data
@@ -195,9 +209,9 @@ export async function uploadBoxPhoto(input: { batchCode: string; slotCode: strin
  */
 export function usePhotoUpload() {
   const last = useRef<{ key: string; id: number } | null>(null)
-  return async (input: { batchCode: string; slotCode: string; image: File | null; boxing?: boolean }): Promise<number> => {
+  return async (input: { batchCode: string; slotCode?: string | null; image: File | null; boxing?: boolean; remoteIntake?: boolean }): Promise<number> => {
     const f = input.image
-    const key = f ? `${input.batchCode}|${input.slotCode}|${f.name}|${f.size}|${f.lastModified}` : ''
+    const key = f ? `${input.batchCode}|${input.slotCode ?? 'remote'}|${input.remoteIntake ? 'R' : 'B'}|${f.name}|${f.size}|${f.lastModified}` : ''
     if (f && last.current?.key === key) return last.current.id
     const evidence = await uploadBoxPhoto(input)
     last.current = { key, id: evidence.id }

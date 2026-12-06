@@ -61,6 +61,7 @@ public static class FeatureRegistry
         services.AddScoped<RefundService>();          // lệnh hoàn tiền dùng chung (TH-06, NH-07, NH-11, TH-07)
         services.AddScoped<PaymentInstructionQueryService>(); // UC40 danh sách lệnh chi cho admin (TH-07, TH-10)
         services.AddScoped<DisbursementService>();    // TH-10 giải ngân theo mốc (UC18)
+        services.AddScoped<IncomingReconciliationService>();
         services.AddScoped<PayoutSendService>();      // TH-10 gửi lệnh chi + đối soát (UC40)
         services.AddScoped<IPaymentEmailNotifier, PaymentEmailNotifier>(); // gửi email thông báo giải ngân / chi trả / nộp tiền
         services.AddScoped<IWorkflowEmailNotifier, WorkflowEmailNotifier>(); // gửi email thông báo nghiệp vụ toàn hệ thống
@@ -130,6 +131,8 @@ public static class FeatureRegistry
         services.AddScoped<CrabShare.Api.Features.Quality.QcAssignmentService>(); // G3 phân ngẫu nhiên QC (BR-017)
         services.AddScoped<CrabShare.Api.Features.Sourcing.SourcingService>();     // G3 đơn mua nguồn, phiếu nhận, kiểm đầu vào
         services.AddScoped<CrabShare.Api.Features.Sourcing.IncomingGradeAiService>();
+        services.AddScoped<CrabShare.Api.Features.Sourcing.GoodsReceiptTimeoutService>();
+        services.AddHostedService<CrabShare.Api.Features.Sourcing.GoodsReceiptTimeoutJob>();
         services.AddScoped<CrabShare.Api.Features.Holding.HoldingService>();       // G3 đợt lưu nuôi, xếp hộp, sự kiện tồn
         services.AddScoped<CrabShare.Api.Features.Devices.DeviceIngestService>();  // G4 API nhận dữ liệu thiết bị (mục 11 Hướng dẫn)
         services.AddScoped<CrabShare.Api.Features.Devices.IStationMeasurementProcessor, CrabShare.Api.Features.Grading.GradingStationProcessor>();

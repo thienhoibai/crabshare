@@ -16,12 +16,14 @@ const amountOf = (r: Row) => Math.round((r.quantity ?? 0) * (r.unitPrice ?? 0))
 
 export default function AdminBatchCostEditor({ batch }: { batch: BatchResponse }) {
   const [rows, setRows] = useState<Row[]>(() => (batch.costPlan?.items.length
-    ? batch.costPlan.items.map((i) => ({
-        id: nextId++, category: i.category, description: i.description, quantity: i.quantity, unit: i.unit, unitPrice: i.unitPrice, costBearer: i.costBearer ?? 'Batch',
-      }))
+    ? batch.costPlan.items.map((i) => (
+        i.category === 'MortalityReserve'
+          ? { id: nextId++, category: i.category, description: i.description, quantity: 1, unit: 'khoản', unitPrice: Math.round(i.quantity * i.unitPrice), costBearer: i.costBearer ?? 'Batch' }
+          : { id: nextId++, category: i.category, description: i.description, quantity: i.quantity, unit: i.unit, unitPrice: i.unitPrice, costBearer: i.costBearer ?? 'Batch' }
+      ))
     : [
         { ...blank('Seed', 'Cua đầu vào', 'con'), quantity: batch.plannedQuantity },
-        { ...blank('MortalityReserve', 'Dự phòng hao hụt', 'gói'), quantity: 1 },
+        { ...blank('MortalityReserve', 'Dự phòng hao hụt', 'khoản'), quantity: 1 },
       ]))
   const [message, setMessage] = useState('')
   const save = useSend<BatchResponse, CostPlanRequest>('put', `/api/batches/${encodeURIComponent(batch.batchCode)}/cost-plan`, {
@@ -75,18 +77,34 @@ export default function AdminBatchCostEditor({ batch }: { batch: BatchResponse }
             {rows.map((r, i) => (
               <tr key={r.id}>
                 <td>
-                  <Select sm aria-label={`Nhóm chi phí dòng ${i + 1}`} value={r.category} onChange={(e) => patch(r.id, { category: e.target.value })}>
+                  <Select sm aria-label={`Nhóm chi phí dòng ${i + 1}`} value={r.category} onChange={(e) => {
+                    const category = e.target.value
+                    patch(r.id, category === 'MortalityReserve'
+                      ? { category, description: r.description.trim() || 'Dự phòng hao hụt', quantity: 1, unit: 'khoản', unitPrice: amountOf(r) || r.unitPrice }
+                      : { category, unit: r.unit === 'khoản' ? '' : r.unit })
+                  }}>
                     {options('costCategory').map((o) => <option key={o.value} value={o.value}>{o.label}</option>)}
                   </Select>
                 </td>
                 <td><Input sm aria-label={`Tên khoản chi dòng ${i + 1}`} value={r.description} maxLength={200} onChange={(e) => patch(r.id, { description: e.target.value })} /></td>
                 <td>
-                  <span className="op-inline" style={{ flexWrap: 'nowrap' }}>
-                    <DecimalInput sm aria-label={`Số lượng dòng ${i + 1}`} value={r.quantity} onChange={(v) => patch(r.id, { quantity: v })} />
-                    <Input sm aria-label={`Đơn vị dòng ${i + 1}`} value={r.unit} maxLength={20} onChange={(e) => patch(r.id, { unit: e.target.value })} placeholder="con, kg" />
-                  </span>
+                  {r.category === 'MortalityReserve' ? (
+                    <span className="rd-muted">Khoản dự phòng</span>
+                  ) : (
+                    <span className="op-inline" style={{ flexWrap: 'nowrap' }}>
+                      <DecimalInput sm aria-label={`Số lượng dòng ${i + 1}`} value={r.quantity} onChange={(v) => patch(r.id, { quantity: v })} />
+                      <Input sm aria-label={`Đơn vị dòng ${i + 1}`} value={r.unit} maxLength={20} onChange={(e) => patch(r.id, { unit: e.target.value })} placeholder="con, kg" />
+                    </span>
+                  )}
                 </td>
-                <td><MoneyInput sm aria-label={`Đơn giá dòng ${i + 1}`} value={r.unitPrice} onChange={(v) => patch(r.id, { unitPrice: v })} /></td>
+                <td>
+                  <MoneyInput
+                    sm
+                    aria-label={r.category === 'MortalityReserve' ? `Số tiền dự phòng dòng ${i + 1}` : `Đơn giá dòng ${i + 1}`}
+                    value={r.unitPrice}
+                    onChange={(v) => patch(r.id, r.category === 'MortalityReserve' ? { quantity: 1, unit: 'khoản', unitPrice: v } : { unitPrice: v })}
+                  />
+                </td>
                 <td>
                   <Select sm aria-label={`Bên chịu dòng ${i + 1}`} value={r.costBearer} onChange={(e) => patch(r.id, { costBearer: e.target.value })}>
                     {COST_BEARER_OPTIONS.map((o) => <option key={o.value} value={o.value}>{o.label}</option>)}

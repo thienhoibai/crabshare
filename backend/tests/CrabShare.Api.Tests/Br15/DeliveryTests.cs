@@ -4,6 +4,7 @@ using System.Net.Http.Json;
 using System.Text.Json;
 using CrabShare.Api.Common.Auth;
 using CrabShare.Api.Features.Delivery;
+using CrabShare.Api.Features.Payments;
 using CrabShare.Api.Features.Settlement;
 using CrabShare.Api.Infrastructure.Persistence.Entities;
 using Microsoft.EntityFrameworkCore;
@@ -130,6 +131,199 @@ public sealed class DeliveryTests(Br15Fixture f) : IClassFixture<Br15Fixture>
         if (!cancelRest) return;
         var rest = split.GetProperty("tranches")[1].GetProperty("trancheId").GetInt64();
         await Br15Fixture.Body(await Br15Fixture.PostJson(s.Farmer, $"/api/delivery-tranches/{rest}/cancel", new { reason = "Điều chỉnh đợt sau" }));
+    }
+
+    [Fact]
+    public async Task Buyer_cancellation_uses_the_earliest_scheduled_departure_and_discloses_deposit_loss()
+    {
+        var s = await OrderAsync(("FAT-L-SPECIAL", 10));
+        var path = $"/api/preorders/{s.OrderNo}";
+        await SplitForDeliveryAsync(s, 5, cancelRest: false);
+        var order = await Br15Fixture.Body(await s.Buyer.GetAsync(path));
+        Assert.False(order.TryGetProperty("cancellationClosesAt", out var initial) && initial.ValueKind != JsonValueKind.Null);
+        var deposit = order.GetProperty("depositAmount").GetInt64();
+        Assert.True(deposit > 0);
+        Assert.Equal(deposit, order.GetProperty("cancellationDepositLoss").GetInt64());
+        foreach (var crab in await ReceiveAsync(s.Batch, 10)) await GradeAsync(s, crab, LSpecial);
+        var now = DateTimeOffset.FromUnixTimeMilliseconds(DateTimeOffset.UtcNow.ToUnixTimeMilliseconds());
+        var departures = new[] { now.AddHours(16), now.AddHours(12) };
+        var trips = new List<string>();
+        foreach (var tranche in order.GetProperty("tranches").EnumerateArray())
+        {
+            var trip = await Br15Fixture.Body(await Br15Fixture.PostJson(s.Farmer,
+                $"/api/delivery-tranches/{tranche.GetProperty("trancheId").GetInt64()}/shipments",
+                new { scheduledAt = departures[trips.Count] }));
+            trips.Add(trip.GetProperty("shipmentNo").GetString()!);
+        }
+        var locked = await Br15Fixture.Body(await s.Buyer.GetAsync(path));
+        Assert.Equal(now, locked.GetProperty("cancellationClosesAt").GetDateTimeOffset());
+        Assert.Equal("preorder.cancellation_closed", await Br15Fixture.ErrorCode(
+            await Br15Fixture.PostJson(s.Buyer, path + "/cancel", new { reason = "Đổi kế hoạch" })));
+        await using var db = f.OpenDb();
+        var orderId = await db.SalesOrders.Where(o => o.OrderNo == s.OrderNo && o.Status == "Confirmed").Select(o => o.OrderId).SingleAsync();
+        Assert.Equal(2, await db.Shipments.CountAsync(sh => sh.OrderId == orderId && sh.Status == "Scheduled"));
+        Assert.False(await db.RevenueLines.AnyAsync(r => r.OrderId == orderId && r.SourceType == "ForfeitedDeposit"));
+        // Chuyến gần nhất bị huỷ: hạn phải tính lại theo chuyến còn hoạt động.
+        await db.Shipments.Where(sh => sh.ShipmentNo == trips[1]).ExecuteUpdateAsync(u => u.SetProperty(sh => sh.Status, "Cancelled"));
+        var available = await Br15Fixture.Body(await s.Buyer.GetAsync(path));
+        Assert.Equal(departures[0].AddHours(-12), available.GetProperty("cancellationClosesAt").GetDateTimeOffset());
+        var cancelled = await Br15Fixture.Body(await Br15Fixture.PostJson(s.Buyer, path + "/cancel", new { reason = "Đổi kế hoạch" }));
+        Assert.Equal("Forfeited", cancelled.GetProperty("status").GetString());
+        Assert.Equal(deposit, cancelled.GetProperty("cancellationDepositLoss").GetInt64());
+    }
+
+    [Theory]
+    [InlineData(true, false)]
+    [InlineData(true, true)]
+    [InlineData(false, false)]
+    public async Task Prepaid_resale_delayed_notification_respects_expiry_and_the_next_buyer(bool paidInTime, bool rebooked)
+    {
+        var old = await OrderAsync(("FAT-L-SPECIAL", 10));
+        foreach (var crab in await ReceiveAsync(old.Batch, 10)) await GradeAsync(old, crab, LSpecial);
+        await Br15Fixture.Body(await Br15Fixture.PostJson(old.Buyer, $"/api/preorders/{old.OrderNo}/cancel", new { reason = "Nhà hàng bỏ cọc" }));
+        var customer = await Br15Scenario.CustomerAsync(f);
+        using var buyer = customer.Client(f);
+        await using var db = f.OpenDb();
+        var harvested = DateOnly.FromDateTime(DateTime.UtcNow.AddDays(-7));
+        await db.Batches.Where(b => b.BatchId == old.Batch.BatchId).ExecuteUpdateAsync(u => u.SetProperty(b => b.ExpectedReceiptDate, harvested));
+        var url = "/api/customer/resales";
+        var pack = (await Br15Fixture.Body(await buyer.GetAsync(url))).EnumerateArray().Single(p => p.GetProperty("code").GetString() == old.OrderNo);
+        var total = pack.GetProperty("total").GetInt64();
+        var packages = new[] { new { trancheId = pack.GetProperty("trancheId").GetInt64(),
+            receiveAt = (DateTimeOffset?)null } };
+        async Task<string> Buy(HttpClient client, long siteId)
+        {
+            var result = await Br15Fixture.Body(await Br15Fixture.PostJson(client, $"{url}/{old.OrderNo}",
+                new { siteId, expectedTotal = total, acceptFreshnessRisk = true, packages }));
+            return result.GetProperty("orderNo").GetString()!;
+        }
+
+        var orderNo = await Buy(buyer, customer.SiteId);
+        var original = await db.SalesOrders.AsNoTracking().SingleAsync(o => o.OrderNo == orderNo);
+        var payment = await db.PaymentRequests.AsNoTracking().SingleAsync(p => p.OrderId == original.OrderId);
+        var account = await db.BatchAccounts.AsNoTracking().SingleAsync(a => a.BatchRecordId == payment.BatchAccountId);
+        var expiredAt = DateTimeOffset.UtcNow.AddMinutes(-2);
+        await db.SalesOrders.Where(o => o.OrderId == original.OrderId).ExecuteUpdateAsync(u => u.SetProperty(o => o.HoldExpiresAt, expiredAt));
+        await db.PaymentRequests.Where(p => p.PaymentRecordId == payment.PaymentRecordId).ExecuteUpdateAsync(u => u.SetProperty(p => p.ExpiresAt, expiredAt));
+        var available = (await Br15Fixture.Body(await buyer.GetAsync(url))).EnumerateArray();
+        Assert.Contains(available, p => p.GetProperty("code").GetString() == old.OrderNo);
+        string? secondOrder = null;
+        if (rebooked)
+        {
+            var next = await Br15Scenario.CustomerAsync(f);
+            using var nextBuyer = next.Client(f);
+            secondOrder = await Buy(nextBuyer, next.SiteId);
+        }
+
+        var notice = new ProviderPaymentNotification(Guid.NewGuid().ToString("N"), account.ProviderAccountNo, total,
+            payment.ReferenceCode, expiredAt.AddSeconds(paidInTime ? -1 : 1));
+        await using var scope = f.Factory.Services.CreateAsyncScope();
+        var webhook = scope.ServiceProvider.GetRequiredService<PaymentWebhookService>();
+        var confirmed = paidInTime && !rebooked;
+        Assert.Equal(confirmed ? WebhookResult.Matched : WebhookResult.LatePayment, (await webhook.ProcessAsync(notice, default)).Outcome);
+        Assert.Equal(WebhookResult.Duplicate, (await webhook.ProcessAsync(notice, default)).Outcome);
+        Assert.Equal(confirmed ? "Confirmed" : "Cancelled", await db.SalesOrders.Where(o => o.OrderId == original.OrderId).Select(o => o.Status).SingleAsync());
+        Assert.Equal(confirmed ? 10 : 0, await db.InventoryAllocations.CountAsync(a => a.OrderId == original.OrderId && a.ReleasedAt == null));
+        var refunds = await db.PaymentInstructions.Where(i => i.OrderId == original.OrderId && i.InstructionType == "Refund").ToListAsync();
+        if (confirmed)
+        {
+            Assert.Empty(refunds);
+            var promised = await db.DeliveryTranches.Where(t => t.OrderId == original.OrderId).Select(t => t.PromisedAt).SingleAsync();
+            var paidAt = await db.SalesOrders.Where(o => o.OrderId == original.OrderId).Select(o => o.PaidAt).SingleAsync();
+            Assert.Equal(paidAt!.Value.AddHours(3), promised);
+        }
+        else Assert.Equal(total, Assert.Single(refunds).Amount);
+        if (secondOrder != null)
+        {
+            var second = await db.SalesOrders.SingleAsync(o => o.OrderNo == secondOrder);
+            Assert.Equal("PendingPayment", second.Status);
+            Assert.Equal(10, await db.InventoryAllocations.CountAsync(a => a.OrderId == second.OrderId && a.ReleasedAt == null));
+        }
+    }
+
+    [Fact]
+    public async Task Prepaid_resale_preserves_each_pack_and_uses_the_buyer_receipt_review()
+    {
+        var old = await OrderAsync(("FAT-L-SPECIAL", 10));
+        await SplitForDeliveryAsync(old, 5, cancelRest: false);
+        foreach (var crab in await ReceiveAsync(old.Batch, 10)) await GradeAsync(old, crab, LSpecial);
+        await Br15Fixture.Body(await Br15Fixture.PostJson(old.Buyer, $"/api/preorders/{old.OrderNo}/cancel", new { reason = "Nhà hàng bỏ cọc" }));
+        var customer = await Br15Scenario.CustomerAsync(f);
+        using var buyer = customer.Client(f);
+        var packs = (await Br15Fixture.Body(await buyer.GetAsync("/api/customer/resales"))).EnumerateArray()
+            .Where(p => p.GetProperty("code").GetString() == old.OrderNo).ToList();
+        Assert.Equal(2, packs.Count);
+        Assert.All(packs, p => Assert.Equal(5, p.GetProperty("count").GetInt32()));
+        var total = packs.Sum(p => p.GetProperty("total").GetInt64());
+        var buy = new { siteId = customer.SiteId, acceptFreshnessRisk = true, expectedTotal = total,
+            packages = packs.Select((p, i) => new { trancheId = p.GetProperty("trancheId").GetInt64(), receiveAt = new DateTimeOffset(p.GetProperty("earliestDispatchDate").GetDateTime().AddDays(1 + i), TimeSpan.Zero) }) };
+        var url = $"/api/customer/resales/{old.OrderNo}";
+        var purchased = await Br15Fixture.Body(await Br15Fixture.PostJson(buyer, url, buy));
+        Assert.Equal(HttpStatusCode.Conflict, (await Br15Fixture.PostJson(buyer, url, buy)).StatusCode);
+        var no = purchased.GetProperty("orderNo").GetString()!;
+        var mine = (await Br15Fixture.Body(await buyer.GetAsync("/api/customer/resales/mine")))[0];
+        await Br15Scenario.PayAsync(f, mine.GetProperty("payment").GetProperty("referenceCode").GetString()!);
+        var order = await Br15Fixture.Body(await buyer.GetAsync($"/api/preorders/{no}"));
+        Assert.True(order.GetProperty("isPrepaidResale").GetBoolean());
+        Assert.Equal("Confirmed", order.GetProperty("status").GetString());
+        var tranche = await TrancheAsync(old with { OrderNo = no });
+        var trip = await Br15Fixture.Body(await Br15Fixture.PostJson(old.Farmer,
+            $"/api/delivery-tranches/{tranche.GetProperty("trancheId").GetInt64()}/shipments", new { scheduledAt = DateTimeOffset.UtcNow.AddHours(1) }));
+        var path = $"/api/shipments/{trip.GetProperty("shipmentNo").GetString()}";
+        await Br15Fixture.Body(await Br15Fixture.PostJson(old.Farmer, path + "/dispatch", new { lines = Lines(tranche, (1.60m, 5)) }));
+        Assert.Equal("resale.change_of_mind", await Br15Fixture.ErrorCode(await Br15Fixture.PostJson(buyer, path + "/acceptance/refuse", new { reason = "Đổi ý" })));
+        var receipt = new { receipt = new { lines = new[] { new { lineId = tranche.GetProperty("lines")[0].GetProperty("lineId").GetInt64(),
+            receivedCrabs = 5, receivedKg = 1.59m, acceptedCrabs = 5, acceptedKg = 1.59m } } }, refuseTranche = false };
+        var submitted = await Br15Fixture.Body(await Br15Fixture.PostJson(buyer, path + "/buyer-receipt", receipt));
+        var review = submitted.GetProperty("reviews").EnumerateArray().Single(r => r.GetProperty("stage").GetString() == "Receipt");
+        Assert.Equal("Pending", review.GetProperty("status").GetString());
+        await Br15Fixture.Body(await Br15Fixture.PostJson(old.Farmer, path + "/buyer-receipt/reply", new { agree = true, submittedAt = review.GetProperty("submittedAt").GetDateTimeOffset() }));
+        var accepted = await Br15Fixture.Body(await Br15Fixture.PostJson(buyer, path + "/acceptance/confirm", new { }));
+        Assert.Equal(0, accepted.GetProperty("acceptance").GetProperty("balanceDue").GetInt64());
+        await using var db = f.OpenDb();
+        var id = await db.SalesOrders.Where(o => o.OrderNo == no).Select(o => o.OrderId).SingleAsync();
+        Assert.Equal(total, await db.RevenueLines.Where(r => r.OrderId == id).SumAsync(r => r.Amount));
+        Assert.False(await db.PaymentRequests.AnyAsync(r => r.OrderId == id && r.Purpose == "PreOrderBalance"));
+
+        await using var scope = f.Factory.Services.CreateAsyncScope();
+        var calculator = scope.ServiceProvider.GetRequiredService<SettlementService>();
+        var batch = await db.Batches.SingleAsync(b => b.BatchId == old.Batch.BatchId);
+        async Task<long> InvoicedRevenue() => (await calculator.FiguresAsync(batch, default)).RevenueByType["InvoicedSale"];
+
+        using var form = new MultipartFormDataContent
+        {
+            { new StringContent(trip.GetProperty("shipmentNo").GetString()!), "ShipmentNo" },
+            { new StringContent("FAT-L-SPECIAL"), "SpecCode" },
+            { new StringContent("Complaint"), "ClaimType" },
+            { new StringContent("WrongSize"), "IssueType" },
+            { new StringContent("0.20"), "AffectedKg" },
+            { new StringContent("Sai cỡ khi nhận gói mua lại"), "Description" },
+        };
+        var photo = new ByteArrayContent(Br15Scenario.Jpeg("resale-return"));
+        photo.Headers.ContentType = new MediaTypeHeaderValue("image/jpeg");
+        form.Add(photo, "Photo", "claim.jpg");
+        var claim = await Br15Fixture.Body(await buyer.PostAsync($"/api/preorders/{no}/claims", form));
+        var claimPath = $"/api/claims/{claim.GetProperty("claimNo").GetString()}";
+        await Br15Fixture.Body(await Br15Fixture.PostJson(old.Farmer, claimPath + "/respond", new { accept = true, response = "Đồng ý hoàn 0,20 kg" }));
+        var reply = await Br15Fixture.Body(await Br15Fixture.PostJson(buyer, claimPath + "/customer-reply", new { agree = true }));
+        var refund = reply.GetProperty("refundAmount").GetInt64();
+        Assert.Equal(72_000L, refund); // 0,20 kg × 450.000 đ/kg × 80%
+        Assert.Equal(total, await InvoicedRevenue()); // còn chờ ngân hàng
+        using var admin = f.Admin();
+        var instruction = await db.PaymentInstructions.AsNoTracking().SingleAsync(i => i.OrderId == id && i.RefundsResaleGoods);
+        var send = $"/api/admin/payment-instructions/{instruction.PaymentRecordId}/send";
+        Assert.Equal("Succeeded", (await Br15Fixture.Body(await admin.PostAsync(send, null))).GetProperty("status").GetString());
+        Assert.Equal(total - refund, await InvoicedRevenue());
+        Assert.Equal("payment.instruction_already_sent", await Br15Fixture.ErrorCode(await admin.PostAsync(send, null)));
+        Assert.Equal(total - refund, await InvoicedRevenue());
+        // Một khoản tiền chuyển thừa được hoàn vào cùng đơn không thuộc tiền hàng đã ghi doanh thu.
+        db.PaymentInstructions.Add(new PaymentInstruction
+        {
+            BatchAccountId = instruction.BatchAccountId, OrderId = id, InstructionType = "Refund", Amount = 1,
+            Status = "Succeeded", BeneficiaryNote = "Hoàn khoản chuyển thừa", CompletedAt = DateTimeOffset.UtcNow,
+        });
+        await db.SaveChangesAsync();
+        Assert.Equal(total - refund, await InvoicedRevenue());
     }
 
     [Fact]

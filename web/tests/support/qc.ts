@@ -62,12 +62,30 @@ export const batches = [batchIncoming, batchGrading, batchSecond, batchVisit]
 
 /* ---------- việc được phân ---------- */
 
-export const taskIncoming: QcTaskResponse = { assignmentId: 501, kind: 'IncomingInspection', batchCode: batchIncoming.batchCode, targetType: 'GoodsReceipt', targetId: 41, assignedAt: hoursAgo(1) }
-export const taskGrading: QcTaskResponse = { assignmentId: 502, kind: 'GradingSession', batchCode: batchGrading.batchCode, targetType: 'Batch', targetId: 12, assignedAt: hoursAgo(3) }
+export const taskIncoming: QcTaskResponse = {
+  assignmentId: 501, kind: 'IncomingInspection', batchCode: batchIncoming.batchCode, targetType: 'GoodsReceipt', targetId: 41, assignedAt: hoursAgo(1),
+  location: {
+    siteName: 'Trại cua Tư Bền', siteType: 'Farm', address: 'Khóm 3, Năm Căn, Cà Mau',
+    latitude: 8.758, longitude: 104.994, contactName: 'Nguyễn Tư Bền', contactPhone: '0909111222',
+  },
+}
+export const taskGrading: QcTaskResponse = {
+  assignmentId: 502, kind: 'GradingSession', batchCode: batchGrading.batchCode, targetType: 'Batch', targetId: 12, assignedAt: hoursAgo(3),
+  location: {
+    siteName: 'Trạm kiểm phẩm Ngọc Hiển', siteType: 'QcStation', address: 'Thị trấn Rạch Gốc, Ngọc Hiển, Cà Mau',
+    latitude: 8.602, longitude: 104.958, contactName: 'Lê Thanh Tâm', contactPhone: '0908333444',
+  },
+}
 /** Mỗi con bị giữ lại là một việc xác nhận lần hai; hai việc này cùng một Lô. */
 export const taskSecondA: QcTaskResponse = { assignmentId: 503, kind: 'SecondReview', batchCode: batchSecond.batchCode, targetType: 'CrabUnit', targetId: 881, assignedAt: hoursAgo(5) }
 export const taskSecondB: QcTaskResponse = { assignmentId: 504, kind: 'SecondReview', batchCode: batchSecond.batchCode, targetType: 'CrabUnit', targetId: 882, assignedAt: hoursAgo(4) }
-export const taskVisit: QcTaskResponse = { assignmentId: 505, kind: 'SiteVisit', batchCode: batchVisit.batchCode, targetType: 'Batch', targetId: 14, assignedAt: hoursAgo(20) }
+export const taskVisit: QcTaskResponse = {
+  assignmentId: 505, kind: 'SiteVisit', batchCode: batchVisit.batchCode, targetType: 'Batch', targetId: 14, assignedAt: hoursAgo(20),
+  location: {
+    siteName: 'Trại HTX Rạch Gốc', siteType: 'Farm', address: 'Ấp Rạch Gốc, Ngọc Hiển, Cà Mau',
+    latitude: 8.6015, longitude: 104.9575, contactName: 'Trần Minh Hải', contactPhone: '0912345678',
+  },
+}
 /** Loại việc chưa có trang làm việc trên web. */
 export const taskDispatch: QcTaskResponse = { assignmentId: 506, kind: 'Dispatch', batchCode: batchGrading.batchCode, targetType: 'Shipment', targetId: 77, assignedAt: hoursAgo(2) }
 

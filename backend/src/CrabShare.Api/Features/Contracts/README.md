@@ -5,9 +5,9 @@
 ## Bảng
 | Bảng | Cột / trạng thái cần nhớ |
 |---|---|
-| `contract_template` | mẫu đang `Active` (seed V002: `CT-2026-01`, nội dung `database/reference/contract-template-CT-2026-01.md`, `content_hash` cố định) |
-| `investment_contract` | một hợp đồng cho một `contribution` (unique) · `status`: `Draft` → `OperatorSigned` → `FullySigned`; `Void` · `signing_method`: `DigitalSignature`, `OfflineUpload` · `draft_hash`, `final_hash`, `final_file_uri` |
-| `contract_signature` | **thứ tự ký cố định**: `Operator` ký trước (order 1), `Investor` ký sau (order 2) · `signed_hash` = mã băm file sau chữ ký đó |
+| `contract_record` (`record_type = Template`, V048) | mẫu đang `Active`: từ V071 là `CT-2026-03` (24 điều, 4 phụ lục, nội dung `database/reference/contract-template-CT-2026-03.md`); `CT-2026-01`, `CT-2026-02` chuyển `Retired`, hợp đồng cũ vẫn đọc được mẫu của mình |
+| `investment_contract` | một hợp đồng cho một `contribution` (unique) · `status`: `Draft` → `OperatorSigned` hoặc `InvestorSigned` (V075) → `FullySigned`; `Void` · `signing_method`: `DigitalSignature`, `OfflineUpload` · `draft_hash`, `final_hash`, `final_file_uri` |
+| `contract_signature` | bên nào ký trước cũng được; `signing_order` là ô ký (`Operator` = 1, `Investor` = 2), thứ tự ký thật xem `signed_at` · `signed_hash` = mã băm file sau chữ ký đó, file hiện hành là chữ ký mới nhất |
 
 ## Đã làm (TH-08)
 | Method | Path | Ai gọi | Ghi chú |
@@ -15,14 +15,16 @@
 | POST | `/api/contributions/{id}/contract` | Investor (chủ khoản góp) | Lập hợp đồng từ mẫu `Active` mới nhất: điền `{{placeholder}}`, dựng PDF, lưu file, `draft_hash` = SHA-256 → 201 `Draft`. Đã có thì trả đúng hợp đồng đó (200). Khoản góp phải `Reserved` còn hạn hoặc `Confirmed` (422 `contract.contribution_inactive`), lô `Funding` (422 `contract.batch_not_funding`). Người khác → 403 `contribution.not_owner`. Audit `investment_contract/create` |
 | GET | `/api/contracts/{id}` | Nhà đầu tư của khoản góp, thành viên hộ nuôi của lô, admin | Thông tin + chữ ký + `currentHash`, `nextSigner`, `canSign`, `legalNotice`. Người ngoài → 404 |
 | GET | `/api/contracts/{id}/file` | như trên | PDF hiện hành (bản cuối khi đã đủ chữ ký); **băm lại trước khi trả**, lệch → 500 `contract.file_tampered` |
-| POST | `/api/contracts/{id}/sign` | Chủ hộ nuôi (Owner) rồi nhà đầu tư | Ký trên đúng file hiện hành qua `IDigitalSigningService` (bản giả Viettel nối chữ ký vào cuối file → mã băm mới, phần đã ký trước giữ nguyên byte). Nhà đầu tư ký trước → 422 `contract.wrong_signing_order`; nhân viên (Staff) → 403 `contract.owner_only`; ký lại → 409 `contract.already_signed`; hợp đồng `Void` → 422 `contract.void`. Đủ hai chữ ký → `FullySigned` + `final_hash`, `final_file_uri`, `fully_signed_at`. Audit `investment_contract/sign` |
-| GET | `/api/operator/contracts` | OperatorMember | Hợp đồng các lô của hộ nuôi tôi: chờ người nuôi ký trước, rồi chờ nhà đầu tư, rồi đã xong |
+| POST | `/api/contracts/{id}/sign` | Chủ hộ nuôi (Owner) và nhà đầu tư, ai trước cũng được | Ký trên đúng file hiện hành qua `IDigitalSigningService` (bản giả Viettel nối chữ ký vào cuối file → mã băm mới, phần đã ký trước giữ nguyên byte). Một bên ký → `OperatorSigned` hoặc `InvestorSigned`, bên kia ký tiếp trên file đó; sau khi commit email báo bên kia (`NotifyContractSignedAsync`). Nhân viên (Staff) → 403 `contract.owner_only`; ký lại → 409 `contract.already_signed`; hợp đồng `Void` → 422 `contract.void`. Đủ hai chữ ký → `FullySigned` + `final_hash`, `final_file_uri`, `fully_signed_at`. Audit `investment_contract/sign` |
+| GET | `/api/operator/contracts` | OperatorMember | Hợp đồng các lô của hộ nuôi tôi: nhà đầu tư đã ký chờ tôi, rồi chưa ai ký, rồi chờ nhà đầu tư, rồi đã xong |
 
 Cách làm:
 - `ContractTemplateDocuments` đọc mẫu từ `Reference/` và so SHA-256 với `content_hash` (mẫu bị sửa → 500 `contract.template_unavailable`).
-- `ContractPdfRenderer` dựng PDF bằng **SkiaSharp có sẵn** (không thêm thư viện), font Plus Jakarta Sans (OFL, đủ dấu tiếng Việt) lấy từ `web/public/assets/fonts`, copy vào `Reference/Fonts`. Trang đầu có khung **"BẢN DEMO — MẪU HỢP ĐỒNG CHƯA ĐƯỢC RÀ SOÁT PHÁP LÝ"**; chân trang có số hợp đồng, mẫu, số trang.
+- `ContractPdfRenderer` dựng PDF bằng **SkiaSharp có sẵn** (không thêm thư viện), font Plus Jakarta Sans (OFL, đủ dấu tiếng Việt) lấy từ `web/public/assets/fonts`, copy vào `Reference/Fonts`. Trang đầu có khung **"BẢN DEMO — MẪU HỢP ĐỒNG CHƯA ĐƯỢC RÀ SOÁT PHÁP LÝ"**; chân trang có số hợp đồng, mẫu, số trang. Văn bản hợp đồng không in mã băm (mã băm chỉ dùng bên trong để kiểm file).
+- Cú pháp mẫu (CT-2026-03): `^^` / `^` / `^>` căn giữa đậm / căn giữa / căn phải, `#` tiêu đề, `##` điều, `###` mục, `1.` và `a)` danh sách (dòng tiếp theo thụt 3 dấu cách), `**đậm**`, `>>` công thức trong khung xám, `>` ghi chú nhỏ, bảng Markdown (độ rộng cột theo số dấu `-`, `:` ở cuối là căn phải), `---` sang trang, `[[chu_ky]]` hai ô chữ ký. Mẫu có `[[chu_ky]]` thì bỏ dòng số hợp đồng cũ ở đầu.
 - `ContractFileStore` lưu từng phiên bản tại `contracts/{số hợp đồng}/{sha256}.pdf` dưới `Storage:RootPath` (Azure: `/home/data/storage`). Tên file là mã băm nên không cần cột mới. Hợp đồng dùng kho riêng do ContractFileStore quản lý.
-- Số hợp đồng `HD{yyyyMMdd}-{contribution_id:6}`. `{{standard_cost.hash}}` = SHA-256 bản JSON các dòng chi phí chuẩn đã khoá (bảng không có cột băm).
+- Số hợp đồng `HD{yyyyMMdd}-{contribution_id:6}`. Trường điền thêm cho CT-2026-03: điều khoản Lô (`batch.*`: Chi phí chuẩn mỗi con, vốn mục tiêu, giá sàn, bên cam kết thu mua…), tham số nền tảng lúc mở gọi vốn (`param.*`), số tiền bằng chữ (`contribution.amount_words`, `VndWords`), tài khoản nhận tiền che số (`operator.payout_account`, `investor.payout_account`) và bốn bảng phụ lục (`annex.cost_rows`, `milestone_rows`, `tier_rows`, `offer_rows`). Trường thiếu dữ liệu in "—", không in số 0.
+- V072 bổ sung điều khoản BR v1.5 cho hai Lô mẫu đang gọi vốn CS-2610-02, CS-2610-03 và xoá các đợt giải ngân Planned tạo sẵn (đóng gọi vốn tạo lại theo mốc, tránh trùng `ux_tranche_no`). Seed chạy lại đúng file đó qua `DemoFundingTerms`.
 - `ContractVoiding.VoidUnsignedAsync`: hợp đồng chưa đủ chữ ký → `Void` khi giữ chỗ hết hạn (job TH-07), nhà đầu tư huỷ giữ chỗ, hoặc lô huỷ vì thiếu vốn. Bản `FullySigned` giữ nguyên làm hồ sơ.
 - Thả giống cần mọi khoản `Confirmed` có hợp đồng `FullySigned` (`Batches/FundingReadiness`).
 - Hợp đồng do seeder tạo (lô demo) chỉ có dòng trong CSDL, không có file PDF: mở file của chúng báo `contract.file_missing`.
@@ -38,7 +40,7 @@ Cách làm:
 Test `ContractDatabaseTests.Admin_uploads_offline_signed_scan_and_investor_sees_only_own_contracts`.
 
 ## Quy tắc phải giữ
-- Sai thứ tự ký → 422 `contract.wrong_signing_order`.
+- Bên nào ký trước cũng được; một bên không ký hai lần (409 `contract.already_signed`, index `ux_signature_role`).
 - `FullySigned` bắt buộc có `final_hash` và `fully_signed_at` (CHECK).
 - File mẫu trong `database/reference/` phải giữ **xuống dòng LF** (đã cấu hình `.gitattributes`) để hash không đổi.
 - Mẫu hợp đồng **chưa được rà soát pháp lý** — ghi rõ trên PDF và giao diện bản demo (`legalNotice`).

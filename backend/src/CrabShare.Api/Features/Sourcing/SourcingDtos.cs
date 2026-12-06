@@ -8,7 +8,7 @@ public sealed class ProcurementOrderRequest
     public DateOnly OrderedOn { get; set; }
     [Required, StringLength(300)] public string AgreedSpec { get; set; } = "";
     [Range(1, 100_000)] public int Quantity { get; set; }
-    /// <summary>Đơn giá mỗi con (đồng).</summary>
+    /// <summary>Đơn giá mỗi kg (đồng/kg).</summary>
     [Range(typeof(long), "0", "999999999999")] public long UnitPrice { get; set; }
 }
 
@@ -22,6 +22,8 @@ public sealed class GoodsReceiptRequest
     [Range(typeof(decimal), "0.001", "100000")] public decimal DeclaredWeightKg { get; set; }
     /// <summary>Địa điểm nhận (trại hoặc trạm kiểm phẩm) của đơn vị thực hiện.</summary>
     public long? SiteId { get; set; }
+    /// <summary>Chế độ kiểm đầu vào: OnSite (mặc định) hoặc Remote (từ xa cho phiếu nhỏ lẻ / bổ sung).</summary>
+    [RegularExpression("^(OnSite|Remote)$")] public string InspectionMode { get; set; } = "OnSite";
     public DateTimeOffset? ReceivedAt { get; set; }
     [StringLength(300)] public string? Note { get; set; }
 }
@@ -55,5 +57,54 @@ public sealed record ProcurementOrderResponse(string PoNo, string BatchCode, lon
     string AgreedSpec, int Quantity, long UnitPrice, string Status, int ReceivedCount);
 public sealed record GoodsReceiptResponse(string ReceiptNo, string PoNo, string LotCode, string OriginRegion, DateOnly HarvestedOn,
     int DeclaredCount, decimal DeclaredWeightKg, DateTimeOffset ReceivedAt, string Status, int AcceptedCount, int RejectedCount,
-    long AcceptedWeightG, long? QcUserId, DateTimeOffset? CompletedAt);
-public sealed record InspectionResponse(string InspectionNo, string Conclusion, string? RejectReason, string? CrabCode, decimal WeightG);
+    long AcceptedWeightG, long? QcUserId, DateTimeOffset? CompletedAt,
+    string InspectionMode = "OnSite", DateTimeOffset? RemoteSubmittedAt = null, DateTimeOffset? RemoteReviewDueAt = null,
+    string? RemoteReviewNote = null);
+
+public sealed record InspectionResponse(string InspectionNo, string Conclusion, string? RejectReason, string? CrabCode, decimal WeightG,
+    long? IntakeEvidenceId = null, bool HasGradeAiWeight = false, string? CrabInventoryStatus = null, string? SlotCode = null,
+    long? BoxEvidenceId = null, decimal? IntakeLatitude = null, decimal? IntakeLongitude = null, bool? IntakeCrabDetected = null,
+    DateTimeOffset? IntakeCapturedAt = null, bool ReceiptCompleted = false);
+
+public sealed record RemoteIntakeQuotaResponse(bool Eligible, string? BlockedReason, int FundedQuantity, int MinOnSiteRequired,
+    int OnSiteAccepted, decimal MinOnSitePct, int MaxPerReceipt, int BatchRemoteCap, int RemoteUsed, int RemoteRemaining, int SlaHours);
+
+public sealed class RemoteIntakeCrabRequest
+{
+    [Required, StringLength(60)] public string Species { get; set; } = "Scylla paramamosain";
+    [RegularExpression("^(Male|Female|Unknown)$")] public string? Sex { get; set; }
+    [RegularExpression("^(Immature|Mature|Unknown)$")] public string? Maturity { get; set; }
+    public bool SpeciesOk { get; set; }
+    public bool Alive { get; set; }
+    public bool Healthy { get; set; }
+    public bool TwoClaws { get; set; }
+    public bool FoodSafe { get; set; }
+    /// <summary>Khối lượng cân ngoài (gram); bắt buộc kèm IntakeEvidenceId nếu không có WeightReadingToken từ GradeAI.</summary>
+    [Range(typeof(decimal), "1", "5000")] public decimal? WeightG { get; set; }
+    [StringLength(2048)] public string? WeightReadingToken { get; set; }
+    /// <summary>Ảnh chụp trực tiếp trong ứng dụng thấy rõ cua, hai càng, số cân và GPS tại trại.</summary>
+    [Range(1, long.MaxValue)] public long? IntakeEvidenceId { get; set; }
+    /// <summary>Xếp tạm vào hộp nuôi ngay trong trạng thái PendingVerification để tránh cua chết khi chờ QC duyệt.</summary>
+    [StringLength(30)] public string? SlotCode { get; set; }
+    [Range(1, long.MaxValue)] public long? BoxEvidenceId { get; set; }
+    [Range(1, long.MaxValue)] public long? DeviceImageId { get; set; }
+    [StringLength(12)] public string? ReplacesCrabCode { get; set; }
+    [StringLength(300)] public string? Note { get; set; }
+}
+
+public sealed class RemoteReceiptReviewRequest
+{
+    [Required, RegularExpression("^(Approve|RequestRetake|RequireOnSite|Reject)$")] public string Decision { get; set; } = "";
+    [StringLength(500)] public string? Note { get; set; }
+    public IReadOnlyList<string>? SlotCodes { get; set; }
+}
+
+public sealed class ReceiptCancelRequest
+{
+    [StringLength(300)] public string? Reason { get; set; }
+}
+
+public sealed class AdminReceiptActionRequest
+{
+    [Required, StringLength(300)] public string Reason { get; set; } = "";
+}

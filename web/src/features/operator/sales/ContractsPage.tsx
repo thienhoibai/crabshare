@@ -1,4 +1,5 @@
-/* /operator/contract — Hợp đồng góp vốn của các Lô của hộ nuôi tôi. Chủ hộ nuôi ký trước, nhà đầu tư ký sau trên cùng một tệp PDF.
+/* /operator/contract — Hợp đồng góp vốn của các Lô của hộ nuôi tôi. Hai Bên ký số trên cùng một tệp PDF, bên nào ký trước cũng được:
+   nhà đầu tư đã ký thì chỉ còn chữ ký của chủ hộ nuôi (nằm đầu tab Chờ tôi ký).
    GET /api/operator/contracts, GET /api/contracts/{id}, tệp /api/contracts/{id}/file, POST /api/contracts/{id}/sign.
    Tải bản ký ngoài hệ thống (offline-upload) là quyền của Admin nên không có ở trang này. */
 import { useState, type ReactNode } from 'react'
@@ -9,12 +10,13 @@ import {
   Money, OpBack, OpBtn, OpConfirm, OpEmpty, OpFlow, OpHeading, OpKv, OpMore, OpNote, OpPanel, OpTable, OpTabs, QueryView, StatusBadge,
   formatDateTime, formatVnd, openFile, useBlobUrl, useGet, useSend,
 } from '../../../shared/ui/console'
+import { awaitsSignature } from '../../../shared/contracts/contractsApi'
 import './sales.css'
 
 type Tab = 'mine' | 'investor' | 'done' | 'all'
 
 const FILTERS: Record<Tab, (c: ContractSummary) => boolean> = {
-  mine: (c) => c.status === 'Draft',
+  mine: (c) => awaitsSignature(c, 'Operator'),
   investor: (c) => c.status === 'OperatorSigned',
   done: (c) => c.status === 'FullySigned',
   all: () => true,
@@ -33,7 +35,7 @@ function ContractList({ onOpen }: { onOpen: (id: number) => void }) {
   const contracts = useGet<ContractSummary[]>('/api/operator/contracts')
   return (
     <>
-      <OpHeading eyebrow="Tiền" title="Hợp đồng góp vốn" description="Chủ hộ nuôi ký trước, nhà đầu tư ký sau." />
+      <OpHeading eyebrow="Tiền" title="Hợp đồng góp vốn" description="Ai ký trước cũng được. Nhà đầu tư đã ký thì chỉ còn chữ ký của bạn." />
       <QueryView query={contracts}>
         {(rows) => {
           if (rows.length === 0) return <OpEmpty title="Chưa có hợp đồng góp vốn nào" />
@@ -59,11 +61,11 @@ function ContractList({ onOpen }: { onOpen: (id: number) => void }) {
                   empty="Không có hợp đồng nào ở mục này"
                   onRowClick={(c) => onOpen(c.contractId)}
                   columns={[
-                    { key: 'investor', header: 'Nhà đầu tư', cell: (c) => <><b>{c.investorName}</b><span className="os-sub op-mono">{c.contractNo}</span></> },
+                    { key: 'investor', header: 'Nhà đầu tư', cell: (c) => <><b>{c.investorName}</b><span className="os-sub op-mono">{c.contractNo}</span>{c.status === 'InvestorSigned' && <span className="os-sub">Đã ký, chờ bạn ký</span>}</> },
                     { key: 'batch', header: 'Lô', cell: (c) => c.batchCode },
                     { key: 'amount', header: 'Vốn góp', num: true, cell: (c) => <Money value={c.amount} /> },
                     { key: 'status', header: 'Trạng thái', cell: (c) => <StatusBadge kind="contract" value={c.status} /> },
-                    { key: 'open', header: '', cell: (c) => <OpBtn sm variant="ghost" onClick={(e) => { e.stopPropagation(); onOpen(c.contractId) }}>{c.status === 'Draft' ? 'Xem và ký' : 'Xem'}</OpBtn> },
+                    { key: 'open', header: '', cell: (c) => <OpBtn sm variant="ghost" onClick={(e) => { e.stopPropagation(); onOpen(c.contractId) }}>{awaitsSignature(c, 'Operator') ? 'Xem và ký' : 'Xem'}</OpBtn> },
                   ]}
                 />
               </OpPanel>
@@ -91,7 +93,7 @@ function ContractView({ c, crumb }: { c: ContractResponse; crumb: ReactNode }) {
   // Thêm mã băm vào đường dẫn để tải lại bản xem trước sau mỗi chữ ký.
   const pdf = useBlobUrl(`${filePath}?v=${c.currentHash}`)
   const sign = useSend<ContractResponse, void>('post', `/api/contracts/${c.contractId}/sign`, {
-    success: 'Đã ký hợp đồng. Chờ nhà đầu tư ký.',
+    success: (r) => r.status === 'FullySigned' ? 'Đã ký hợp đồng. Hợp đồng đủ chữ ký hai Bên.' : 'Đã ký hợp đồng. Đã báo nhà đầu tư ký.',
     quietError: true,
     onSuccess: () => setConfirm(false),
   })
@@ -99,6 +101,8 @@ function ContractView({ c, crumb }: { c: ContractResponse; crumb: ReactNode }) {
   const farm = signed('Operator')
   const investor = signed('Investor')
   const live = c.status !== 'Void'
+  // Bên nào ký trước cũng được: bên chưa ký của hợp đồng ký số còn mở đều đang chờ ký.
+  const open = live && c.status !== 'FullySigned' && c.signingMethod === 'DigitalSignature'
 
   return (
     <>
@@ -111,16 +115,22 @@ function ContractView({ c, crumb }: { c: ContractResponse; crumb: ReactNode }) {
       {/* Câu cảnh báo pháp lý do máy chủ trả về, phải thấy trước khi ký. */}
       <OpNote>{c.legalNotice}</OpNote>
 
-      <OpPanel accent={c.canSign} title={`Vốn góp ${formatVnd(c.amount)}`} subtitle="Ký trên giấy thì gửi bản đã ký cho Admin tải lên.">
+      <OpPanel accent={c.canSign} title={`Vốn góp ${formatVnd(c.amount)}`}>
+        {investor && !farm && open && (
+          <OpNote tone="ok">Nhà đầu tư {investor.signerName} đã ký lúc {formatDateTime(investor.signedAt)}. Chỉ còn chữ ký của bạn.</OpNote>
+        )}
+        {c.status === 'FullySigned' && investor && (
+          <OpNote tone="ok">Nhà đầu tư {investor.signerName} đã ký hợp đồng góp {formatVnd(c.amount)}. Hợp đồng đủ chữ ký hai Bên.</OpNote>
+        )}
         <OpFlow steps={[
-          { title: 'Chủ hộ nuôi ký', sub: farm ? `${farm.signerName} · ${formatDateTime(farm.signedAt)}` : undefined, state: farm ? 'done' : live ? 'now' : 'bad' },
-          { title: 'Nhà đầu tư ký', sub: investor ? `${investor.signerName} · ${formatDateTime(investor.signedAt)}` : undefined, state: investor ? 'done' : farm && live ? 'now' : 'todo' },
+          { title: 'Chủ hộ nuôi ký', sub: farm ? `${farm.signerName} · ${formatDateTime(farm.signedAt)}` : undefined, state: farm ? 'done' : open ? 'now' : live ? 'todo' : 'bad' },
+          { title: 'Nhà đầu tư ký', sub: investor ? `${investor.signerName} · ${formatDateTime(investor.signedAt)}` : undefined, state: investor ? 'done' : open ? 'now' : 'todo' },
         ]} />
         <div className="op-inline">
           {c.canSign && <OpBtn onClick={() => { sign.reset(); setConfirm(true) }}><FileSignature size={17} /> Ký số hợp đồng</OpBtn>}
           <OpBtn variant="ghost" onClick={() => void openFile(filePath)}><FileText size={17} /> Mở tệp PDF</OpBtn>
         </div>
-        {!c.canSign && c.status === 'Draft' && <small className="rd-muted">Chủ hộ nuôi mới ký được.</small>}
+        {!c.canSign && !farm && open && <small className="rd-muted">Chủ hộ nuôi mới ký được.</small>}
       </OpPanel>
 
       {pdf.url && <iframe className="os-pdf" title={`Hợp đồng ${c.contractNo}`} src={pdf.url} />}
@@ -151,7 +161,9 @@ function ContractView({ c, crumb }: { c: ContractResponse; crumb: ReactNode }) {
           onConfirm={() => sign.mutate()}
           onClose={() => setConfirm(false)}
         >
-          <p>Bạn ký phần của người nuôi trên tệp đang xem. Đã ký thì không rút lại được.</p>
+          <p>{investor
+            ? 'Nhà đầu tư đã ký. Bạn ký là hợp đồng đủ chữ ký hai Bên. Đã ký thì không rút lại được.'
+            : 'Bạn ký phần của người nuôi trên tệp đang xem, hệ thống báo nhà đầu tư ký tiếp. Đã ký thì không rút lại được.'}</p>
         </OpConfirm>
       )}
     </>

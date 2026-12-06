@@ -2,11 +2,11 @@
    Mỗi lúc mở một việc, có thể chuyển giữa thanh toán và hợp đồng. Dữ liệu máy chủ quyết định việc được phép làm. */
 import { useEffect, useState } from 'react'
 import { useParams, useSearchParams } from 'react-router'
-import { ArrowLeft } from '../../../shared/ui/icons'
+import { ArrowLeft, Check } from '../../../shared/ui/icons'
 import type { ContributionResponse, FundingBatchResponse } from '../../../shared/api/api.gen'
 import { useAuthStore } from '../../../shared/auth/authStore'
 import { useCountdown } from '../../../shared/ui/kit/kit'
-import { OpBack, OpBadge, OpHeading, OpNote, OpPanel, OpSteps, QueryView, useGet } from '../../../shared/ui/console'
+import { OpBack, OpBadge, OpHeading, OpNote, OpPanel, QueryView, useGet } from '../../../shared/ui/console'
 import { fundingHref, enc } from '../investorShared'
 import { AmountStep } from './AmountStep'
 import { ContractStep } from './ContractStep'
@@ -103,6 +103,8 @@ function Flow({ f, refresh }: { f: FundingBatchResponse; refresh: () => void }) 
   const verified = f.me.kycVerified
   const ready = verified && f.me.riskAcknowledged
   const hasPayment = !!reservation || paymentId !== null
+  /** Tiền của khoản đang giữ chỗ đã về (máy chủ báo, hoặc vừa thấy trong lần mở trang này): chỉ còn chờ chữ ký. */
+  const paid = paidNow || !!reservation?.paid
   const allowed: Record<StepKey, boolean> = {
     kyc: false,
     risk: false,
@@ -110,26 +112,52 @@ function Flow({ f, refresh }: { f: FundingBatchResponse; refresh: () => void }) 
     pay: hasPayment,
     contract: !!reservation || confirmed.length > 0 || paidNow,
   }
-  const auto: StepKey = reservation ? 'pay' : !verified ? 'kyc' : !f.me.riskAcknowledged ? 'risk' : 'amount'
+  const auto: StepKey = reservation ? (reservation.paid ? 'contract' : 'pay') : !verified ? 'kyc' : !f.me.riskAcknowledged ? 'risk' : 'amount'
   const step = picked && allowed[picked] ? picked : auto
+  // Đã ở bước hợp đồng thì giữ ở đó: ký xong khoản góp được xác nhận, giữ chỗ biến mất, nhưng vẫn phải thấy kết quả ký thay vì nhảy về bước số tiền.
+  useEffect(() => {
+    if (step === 'contract' && picked === null) setPicked('contract')
+  }, [step, picked])
   const index = STEPS.findIndex((s) => s.key === step)
+  const done: Record<StepKey, boolean> = {
+    kyc: verified,
+    risk: f.me.riskAcknowledged,
+    amount: !!reservation || confirmed.length > 0,
+    pay: paid || (!reservation && confirmed.length > 0),
+    contract: !reservation && confirmed.length > 0,
+  }
 
   return (
     <>
       <OpHeading
         crumb={<OpBack href={fundingHref(f.batchCode)}><ArrowLeft size={16} /> {f.batchCode}</OpBack>}
-        description={`Góp vốn: ${STEPS[index].title}`}
+        description={`Bước ${index + 1}/${STEPS.length}: ${STEPS[index].title}`}
         title={f.title}
-        action={reservation && !expired ? <OpBadge tone="warn">Giữ chỗ còn {countdown.text}</OpBadge> : undefined}
+        action={reservation && !expired
+          ? paid ? <OpBadge tone="ok">Đã nhận tiền</OpBadge> : <OpBadge tone="warn">Giữ chỗ còn {countdown.text}</OpBadge>
+          : undefined}
       />
-      <OpSteps step={Math.min(index + 1, 4)} total={4} />
+      <ol className="inv-stepper" aria-label="Các bước góp vốn">
+        {STEPS.map((s, i) => {
+          // Chỉ bước đứng trước bước đang mở mới có dấu tích: góp thêm khoản mới thì bước 4 và 5 còn để làm.
+          const state = i === index ? 'now' : i < index && done[s.key] ? 'done' : 'todo'
+          return (
+            <li key={s.key} className={`is-${state}`} aria-current={state === 'now' ? 'step' : undefined}>
+              <span className="inv-stepper__dot">{state === 'done' ? <Check size={14} /> : i + 1}</span>
+              <span className="inv-stepper__label">{s.title}</span>
+            </li>
+          )
+        })}
+      </ol>
 
       {(step === 'pay' || step === 'contract') && (
         <div className="inv-contribution-tasks">
-          <p>Chuyển khoản và ký hợp đồng có thể thực hiện song song. Khoản góp chỉ được xác nhận khi đủ tiền và chữ ký.</p>
+          <p>{paid
+            ? 'Đã nhận tiền. Còn ký hợp đồng là khoản góp được xác nhận.'
+            : 'Chuyển khoản và ký hợp đồng có thể thực hiện song song. Khoản góp chỉ được xác nhận khi đủ tiền và chữ ký.'}</p>
           <div className="op-inline" role="group" aria-label="Thanh toán và hợp đồng">
-            <button type="button" className="rd-btn rd-btn--ghost" aria-pressed={step === 'pay'} disabled={!allowed.pay || paidNow} onClick={() => setPicked('pay')}>
-              Chuyển khoản{paidNow ? ': đã nhận tiền' : ''}
+            <button type="button" className="rd-btn rd-btn--ghost" aria-pressed={step === 'pay'} disabled={!allowed.pay || paid} onClick={() => setPicked('pay')}>
+              Chuyển khoản{paid ? ': đã nhận tiền' : ''}
             </button>
             <button type="button" className="rd-btn rd-btn--ghost" aria-pressed={step === 'contract'} onClick={() => setPicked('contract')}>Hợp đồng</button>
           </div>

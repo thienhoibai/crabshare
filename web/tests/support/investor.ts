@@ -319,7 +319,7 @@ export const riskDisclosure: RiskDisclosureResponse = {
 /** Khoản vừa giữ chỗ ở Lô NEW, còn 14 phút. Là hàm vì hạn tính bằng phút: phải tính lúc test chạy, không phải lúc nạp tệp. */
 export const reserved = (extra: Partial<ContributionResponse> = {}): ContributionResponse => ({
   contributionId: 905, batchCode: NEW, batchTitle: fundingNew.title, amount: 10_000_000, status: 'Reserved',
-  reservedAt: daysFromNow(0), expiresAt: daysFromNow(14 / 1440), confirmedAt: null, ...extra,
+  reservedAt: daysFromNow(0), expiresAt: daysFromNow(14 / 1440), confirmedAt: null, paid: false, ...extra,
 })
 
 export const REFERENCE = 'CSG905K7M2'

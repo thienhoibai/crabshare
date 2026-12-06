@@ -5,6 +5,7 @@ import SiteShell from '../shared/layout/SiteShell'
 import ConsoleLayout from '../shared/ui/console/ConsoleLayout'
 import { AREAS, type Area } from '../shared/ui/console/nav'
 import { ToastHost } from '../shared/ui/console/toast'
+import { RouteError } from './RouteError'
 import { adminRoutesA } from '../features/admin/routesA'
 import { adminRoutesB } from '../features/admin/routesB'
 import { customerRoutes } from '../features/customer/routes'
@@ -88,6 +89,8 @@ function Root() {
 export const router = createBrowserRouter([
   {
     element: <Root />,
+    // Lỗi của mọi trang con dừng ở đây; web vừa cập nhật thì tự tải lại một lần (chunkReload.ts)
+    errorElement: <RouteError />,
     children: [
       // ----- Công khai -----
       { path: '/', element: <Landing /> },

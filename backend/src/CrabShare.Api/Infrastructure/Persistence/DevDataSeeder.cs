@@ -231,6 +231,8 @@ public static class DevDataSeeder
         await DemoLifecycleSeeder.SeedAsync(db, people, now);
         // Business Rule v1.5: đối tác, Nhân viên kiểm phẩm, lô P đang nuôi có thiết bị IoT, lô T nhận đặt trước.
         await Br15DemoSeeder.SeedAsync(db, services.GetRequiredService<Features.Parties.PartyDirectory>(), people, buyer, now, logger);
+        // Hai Lô đang gọi vốn: điều khoản BR v1.5 theo đúng file SQL của migration V072 (bên cam kết thu mua đã có ở bước trên)
+        await DemoFundingTerms.ApplyAsync(db);
         if (!reused.Contains(owner))
         {
             var farmParty = await db.Parties.SingleAsync(p => p.PartyId == farm.PartyId);

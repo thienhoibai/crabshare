@@ -1,14 +1,16 @@
 /* Nút "Giả lập đã chuyển khoản" (TH-06): công cụ demo (shared/demoTools.ts), gọi POST /api/dev/payments/simulate
-   để backend đi đúng luồng webhook như ngân hàng báo có. Bản build không bật công cụ demo thì không render gì. */
+   để backend đi đúng luồng webhook như ngân hàng báo có. Bản build không bật công cụ demo thì không render gì.
+   Máy chủ đã bật cổng VNPay thì cũng ẩn: người trả tiền trả thật trên VNPay sandbox, không còn bấm giả lập. */
 import { FlaskConical } from '../ui/icons'
 import { errorMessage } from '../api/http'
 import { demoTools } from '../demoTools'
-import { useSimulatePayment, type PaymentRequest } from './paymentsApi'
+import { usePaymentMethods, useSimulatePayment, type PaymentRequest } from './paymentsApi'
 import './vietqr.css'
 
 export function SimulatePaymentButton({ payment }: { payment: Pick<PaymentRequest, 'paymentRequestId' | 'referenceCode'> }) {
   const simulate = useSimulatePayment()
-  if (!demoTools) return null
+  const methods = usePaymentMethods()
+  if (!demoTools || methods.isPending || methods.data?.vnPay) return null
   return (
     <>
       <button type="button" className="rd-btn rd-btn--ghost rd-btn--sm vq-sim" disabled={simulate.isPending}

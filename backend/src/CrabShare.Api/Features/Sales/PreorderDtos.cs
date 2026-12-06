@@ -89,12 +89,14 @@ public sealed record DeliveryBasis(string OriginName, string OriginAddress, deci
     string Pricing, long? QuoteId = null, IReadOnlyDictionary<byte, long>? Fees = null, long FarTrancheMinVnd = 0, bool LocalRemainderOrder = false);
 
 /// <summary>Đơn cũ có thể còn phụ phí giao đã ghi; đơn mới không có phụ phí (quyết định 05/12/2026).
-/// OutsideRadius: đơn giao xa hơn 50 km và khách đã xác nhận cam kết ghi trong DeliveryTerms.</summary>
+/// OutsideRadius: đơn giao xa hơn 50 km và khách đã xác nhận cam kết ghi trong DeliveryTerms.
+/// BatchTitle: tên Lô người nuôi đặt (vd "Cua gạch Long Bình — đợt tháng 11"), để khách nhận ra Lô thay vì đọc mã Lô.</summary>
 public sealed record PreorderResponse(string OrderNo, string BatchCode, string BatchMode, string Status, long EstimatedValue, decimal DepositRatePct,
     long DepositAmount, int ConvertedCrabs, DateTimeOffset PlacedAt, DateTimeOffset? HoldExpiresAt, DateTimeOffset? DepositedAt,
     DateTimeOffset? ConfirmedAt, string DeliveryAddress, decimal? DeliveryDistanceKm, IReadOnlyList<PreorderLineResponse> Lines,
     IReadOnlyList<TrancheResponse> Tranches, DepositPaymentResponse? Deposit, string? CancelReason,
-    bool OutsideRadius = false, string? DeliveryTerms = null, long? DeliveryFeeTotal = null, string? RecipientName = null, string? RecipientPhone = null, string? BackupRecipientPhone = null, DeliveryBasis? DeliveryBasis = null, DateOnly? EarliestDeliveryDate = null);
+    bool OutsideRadius = false, string? DeliveryTerms = null, long? DeliveryFeeTotal = null, string? RecipientName = null, string? RecipientPhone = null, string? BackupRecipientPhone = null, DeliveryBasis? DeliveryBasis = null, DateOnly? EarliestDeliveryDate = null,
+    string? BatchTitle = null, bool IsPrepaidResale = false, DateTimeOffset? CancellationClosesAt = null, long? CancellationDepositLoss = null, string? ResalePaymentStatus = null);
 
 /// <summary>LongDistance: cách điểm xuất hàng hơn 50 km, khách phải xác nhận Commitment trước khi đặt.</summary>
 public sealed record DeliveryAreaResponse(decimal? DistanceKm, decimal DeliveryRadiusKm, bool HasCoordinates, bool LongDistance, bool ExceedsDeliveryLimit,

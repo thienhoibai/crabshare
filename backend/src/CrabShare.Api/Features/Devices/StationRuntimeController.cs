@@ -12,6 +12,7 @@ namespace CrabShare.Api.Features.Devices;
 
 public sealed class StationRuntimeState
 {
+    public bool IntakeReadyForNext { get; set; }
     public bool IntakeLoadPresent { get; set; }
     public Guid? WorkId { get; set; }
     public Guid? FinalIntakeReadingId { get; set; }
@@ -88,12 +89,23 @@ public sealed class StationRuntimeController(AppDbContext db, ICurrentUser me, T
     public async Task<ActionResult<StationRuntimeResponse>> Read(string code, CancellationToken ct)
     {
         var owner = me.RequireOperatorId();
-        var device = await db.Devices.AsNoTracking().SingleOrDefaultAsync(d => d.DeviceCode == code && d.OperatorId == owner &&
+        var device = await db.Devices.AsNoTracking().AvailableTo(db, owner).SingleOrDefaultAsync(d => d.DeviceCode == code &&
             d.DeviceType == "Station" && d.Status != "Removed", ct)
             ?? throw new NotFoundException("device.not_found", "Không tìm thấy trạm của đơn vị.");
         var state = device.StationStateJson is null ? null :
             JsonSerializer.Deserialize<StationRuntimeState>(device.StationStateJson, DeviceIngestService.Json);
         var fresh = device.StationStateReceivedAt is { } received && clock.GetUtcNow() - received < TimeSpan.FromSeconds(12);
+        if (state is not null && device.RequiresSessionIdentity)
+        {
+            if (!device.WorkId.HasValue || device.WorkOperatorId != owner || state.WorkId != device.WorkId)
+                state = new StationRuntimeState { HardwareOnline = state.HardwareOnline, Phase = "Idle", ConnectionType = state.ConnectionType };
+            if (device.OperatorId != owner)
+            {
+                state.NetworkIp = null;
+                state.NetworkSsid = null;
+                state.WifiOutcome = null;
+            }
+        }
         return new StationRuntimeResponse(device.StationStateReceivedAt, state, fresh);
     }
 }

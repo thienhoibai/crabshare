@@ -160,6 +160,7 @@ export const AREAS: Record<Area, AreaConfig> = {
         items: [
           { href: '/khach', icon: ShoppingBag, label: 'Đơn của tôi', short: 'Đơn', tab: true },
           { href: '/khach/lo', icon: Sprout, label: 'Lô nhận đặt trước', short: 'Đặt trước', tab: true },
+          { href: '/khach/mua-truc-tiep', icon: ShoppingBag, label: 'Mua trực tiếp' },
           { href: '/khach/giao-hang', icon: Truck, label: 'Giao hàng', tab: true },
         ],
       },

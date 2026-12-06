@@ -7,6 +7,8 @@ public static class ContractStatuses
 {
     public const string Draft = "Draft";
     public const string OperatorSigned = "OperatorSigned";
+    /// <summary>Nhà đầu tư ký trước, còn chờ chủ hộ nuôi ký.</summary>
+    public const string InvestorSigned = "InvestorSigned";
     public const string FullySigned = "FullySigned";
     public const string Void = "Void";
 
@@ -17,10 +19,12 @@ public static class ContractStatuses
     public const string Investor = "Investor";
 }
 
+/// <param name="Order">Ô ký trên hợp đồng: 1 = Bên A người nuôi, 2 = Bên B nhà đầu tư (không phải thứ tự ký; xem SignedAt).</param>
 public sealed record ContractSignatureResponse(string Role, byte Order, string SignerName, DateTimeOffset SignedAt, string SignedHash, string? ProviderReference);
 
 /// <param name="CurrentHash">Mã băm của file hiện hành: bản nháp, bản sau chữ ký người nuôi, hoặc bản cuối.</param>
-/// <param name="NextSigner">Ai ký tiếp: Operator (chủ hộ nuôi) → Investor; null khi đã đủ hoặc đã huỷ.</param>
+/// <param name="NextSigner">Bên còn lại phải ký khi một bên đã ký (OperatorSigned → Investor, InvestorSigned → Operator);
+/// null khi chưa ai ký (bên nào ký trước cũng được), đã đủ chữ ký hoặc đã huỷ.</param>
 /// <param name="CanSign">Người đang xem có được bấm ký ngay bây giờ không.</param>
 /// <param name="LegalNotice">Cảnh báo bản demo: mẫu chưa rà soát pháp lý.</param>
 public sealed record ContractResponse(
@@ -34,3 +38,6 @@ public sealed record ContractResponse(
 public sealed record ContractSummary(
     long ContractId, string ContractNo, string Status, string SigningMethod, string BatchCode, string BatchTitle,
     string InvestorName, long Amount, string ContributionStatus, string? NextSigner, DateTimeOffset CreatedAt, DateTimeOffset? FullySignedAt);
+
+/// <summary>Admin xác nhận đã đối chiếu bản ký tay có đủ chữ ký của hai Bên.</summary>
+public sealed record ApproveScanRequest(bool ConfirmedBothSigned);

@@ -8,6 +8,7 @@ type Entry = [label: string, tone: Tone]
 const MAPS = {
   /** Trạng thái Lô (batch.status). */
   batch: {
+    GradingTest: ['Thử nghiệm phân hạng', 'gold'],
     Draft: ['Bản nháp', 'mute'],
     PendingApproval: ['Chờ duyệt', 'warn'],
     NeedsRevision: ['Cần sửa lại', 'warn'],
@@ -28,6 +29,7 @@ const MAPS = {
   },
   /** Phương thức của Lô (batch_mode). */
   batchMode: {
+    X: ['Lô thử nghiệm', 'gold'],
     P: ['Lô P · góp vốn', 'gold'],
     T: ['Lô T · thương mại', 'info'],
     A: ['Lô A · đại lý', 'ok'],
@@ -134,6 +136,7 @@ const MAPS = {
   contract: {
     Draft: ['Chờ ký', 'warn'],
     OperatorSigned: ['Người nuôi đã ký', 'info'],
+    InvestorSigned: ['Nhà đầu tư đã ký', 'info'],
     FullySigned: ['Đủ chữ ký', 'ok'],
     Void: ['Đã huỷ', 'mute'],
   },
@@ -264,12 +267,19 @@ const MAPS = {
   },
   receipt: {
     Inspecting: ['Đang kiểm đầu vào', 'warn'],
+    PendingVerification: ['Chờ duyệt từ xa', 'info'],
+    Flagged: ['Cần bổ sung / kiểm tra', 'danger'],
     Completed: ['Đã kiểm xong', 'ok'],
     Cancelled: ['Đã huỷ', 'mute'],
   },
-  inspection: { Accepted: ['Đạt', 'ok'], Rejected: ['Loại', 'danger'], Hold: ['Giữ lại', 'warn'] },
+  inspectionMode: {
+    OnSite: ['Kiểm trực tiếp (OnSite)', 'mute'],
+    Remote: ['Kiểm từ xa (Remote)', 'info'],
+  },
+  inspection: { Accepted: ['Đạt', 'ok'], Rejected: ['Loại', 'danger'], Hold: ['Chờ duyệt', 'warn'] },
   /** Con cua. */
   crabInventory: {
+    PendingVerification: ['Chờ QC duyệt từ xa', 'warn'],
     Received: ['Mới nhận', 'mute'],
     Holding: ['Đang lưu nuôi', 'ok'],
     Graded: ['Đã phân hạng', 'info'],

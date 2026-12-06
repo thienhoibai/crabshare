@@ -275,6 +275,7 @@ public static class DemoFarmsSeeder
         batch.StandardCostPerCrab = f.CostPerCrab;
         batch.TargetCapital = batch.MaxCapital = f.Capital;
         batch.MinViableCapital = f.Capital / 2;
+        batch.MinPreorderRatioPct = 30;
         batch.TotalConfirmedCapital = f.Capital;
         batch.PlatformFeeRatePct = 2;
         batch.MinContribution = 1_000_000;

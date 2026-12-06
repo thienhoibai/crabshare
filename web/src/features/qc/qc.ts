@@ -19,7 +19,7 @@ export const useQcTasks = () => useGet<QcTaskResponse[]>('/api/qc/tasks', undefi
 export const newestFirst = (tasks: QcTaskResponse[]) => [...tasks].sort((a, b) => Date.parse(b.assignedAt) - Date.parse(a.assignedAt))
 
 /** Thông tin chung của Lô (với Nhân viên kiểm phẩm, GET /api/batches/{code} trả bản công khai). */
-export type BatchHead = Pick<ExploreBatchResponse, 'batchCode' | 'title' | 'crabType' | 'status' | 'batchMode'> & { executorName?: string | null }
+export type BatchHead = Pick<ExploreBatchResponse, 'batchCode' | 'title' | 'crabType' | 'status' | 'batchMode'> & { executorName?: string | null; hasHolding?: boolean }
 export const useBatchHead = (code: string | null | undefined) =>
   useGet<BatchHead>(code ? `/api/batches/${encodeURIComponent(code)}` : null, undefined, { staleTime: 300_000, retry: false })
 
@@ -44,7 +44,9 @@ export function useIncomingReceipts(tasks: QcTaskResponse[] | undefined) {
   })
   const rows: ReceiptTask[] = []
   codes.forEach((code, i) => {
-    const mine = (results[i]?.data ?? []).filter((r) => r.status === 'Inspecting' && r.qcUserId === me)
+    const mine = (results[i]?.data ?? []).filter(
+      (r) => r.qcUserId === me && (r.status === 'Inspecting' || r.status === 'PendingVerification' || r.status === 'Flagged'),
+    )
     incoming.filter((t) => t.batchCode === code).sort((a, b) => a.targetId - b.targetId)
       .forEach((task, k) => rows.push({ task, receipt: mine[k] ?? null }))
   })

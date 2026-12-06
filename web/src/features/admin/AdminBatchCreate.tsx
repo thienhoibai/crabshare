@@ -5,10 +5,11 @@
 import { DEFAULT_DELIVERY_KM, radiusError, radiusHint } from '../../shared/lib/delivery'
 import { useState, type FormEvent } from 'react'
 import { useNavigate } from 'react-router'
-import { ArrowLeft } from '../../shared/ui/icons'
+import { ArrowLeft, Plus } from '../../shared/ui/icons'
 import type {
-  AdminBatchRequest, BatchResponse, PagedResultOfAdminOperatorResponse, PagedResultOfPartySummaryResponse,
+  AdminBatchRequest, BatchResponse, PagedResultOfAdminOperatorResponse, PagedResultOfPartySummaryResponse, PartyResponse,
 } from '../../shared/api/api.gen'
+import QuickAddPartnerDialog from '../../shared/party/QuickAddPartnerDialog'
 import {
   Checkbox, DecimalInput, Field, Input, MoneyInput, NumberInput, OpBack, OpBtn, OpHeading, OpMore, OpNote, OpPanel, OpSteps, RadioCards, Select,
   errorMessage, formatVnd, label, useGet, useSend,
@@ -41,14 +42,15 @@ export default function AdminBatchCreate() {
   const [expectedAvgWeightG, setExpectedAvgWeightG] = useState<number | null>(null)
   const [expectedGrade, setExpectedGrade] = useState('')
   const [saleDays, setSaleDays] = useState<number | null>(14)
-  const [farTrancheMinVnd, setFarTrancheMinVnd] = useState<number | null>(1_000_000)
-  const [allowLocalRemainder, setAllowLocalRemainder] = useState(false)
   const [deliveryRadiusKm, setDeliveryRadiusKm] = useState<number | null>(DEFAULT_DELIVERY_KM)
   const [expectedReceiptDate, setExpectedReceiptDate] = useState('')
   const [settlementBasis, setSettlementBasis] = useState('StandardCost')
   const [floorPricePerKg, setFloorPricePerKg] = useState<number | null>(null)
   const [offers, setOffers] = useState<OfferDrafts>({})
   const [message, setMessage] = useState('')
+  const [addingRole, setAddingRole] = useState<'OfftakeBuyer' | 'Supplier' | null>(null)
+  const [createdBuyers, setCreatedBuyers] = useState<PartyResponse[]>([])
+  const [createdSuppliers, setCreatedSuppliers] = useState<PartyResponse[]>([])
 
   // Chỉ có một lựa chọn thì chọn sẵn.
   const only = (ids: number[] | undefined) => (ids?.length === 1 ? String(ids[0]) : '')
@@ -113,7 +115,6 @@ export default function AdminBatchCreate() {
         expectedAvgWeightG: expectedAvgWeightG ?? 0,
         expectedGrade: expectedGrade.trim() || null,
         saleDays: saleDays ?? 14,
-        farTrancheMinVnd: farTrancheMinVnd ?? 0, allowLocalRemainder,
         deliveryRadiusKm: deliveryRadiusKm ?? DEFAULT_DELIVERY_KM,
         expectedReceiptDate,
         floorPricePerKg: floorPricePerKg ?? 0,
@@ -125,7 +126,7 @@ export default function AdminBatchCreate() {
   }
 
   const loadError = farms.error ?? suppliers.error ?? buyers.error
-  const lacking = buyers.data?.items.length === 0 ? 'bên cam kết thu mua' : mode === 'A' && suppliers.data?.items.length === 0 ? 'nhà cung cấp' : null
+  const lacking = (buyers.data?.items.length === 0 && createdBuyers.length === 0) ? 'bên cam kết thu mua' : mode === 'A' && (suppliers.data?.items.length === 0 && createdSuppliers.length === 0) ? 'nhà cung cấp' : null
   // Một ghi chú mỗi bước: lỗi nhập, lỗi tải danh sách, hoặc lỗi nghiệp vụ từ API khi tạo.
   const danger = message || (step === 1 && loadError ? errorMessage(loadError) : '') || (create.isError ? errorMessage(create.error) : '')
 
@@ -157,21 +158,39 @@ export default function AdminBatchCreate() {
                     {farms.data?.items.map((f) => <option key={f.operatorId} value={f.operatorId}>{f.legalName}</option>)}
                   </Select>
                 </Field>
-                <Field label="Bên cam kết thu mua" required>
-                  <Select value={buyerId} onChange={(e) => setBuyerPick(e.target.value)}>
-                    <option value="">Chọn bên cam kết thu mua</option>
-                    {buyers.data?.items.map((p) => <option key={p.partyId} value={p.partyId}>{p.legalName}</option>)}
-                  </Select>
-                </Field>
+                <div className="op-field">
+                  <label className="op-label" htmlFor="admin-batch-buyer">Bên cam kết thu mua <b className="op-danger">*</b></label>
+                  <div className="op-inline" style={{ flexWrap: 'nowrap' }}>
+                    <Select id="admin-batch-buyer" value={buyerId} onChange={(e) => setBuyerPick(e.target.value)}>
+                      <option value="">Chọn bên cam kết thu mua</option>
+                      {createdBuyers.filter((c) => !(buyers.data?.items ?? []).some((p) => p.partyId === c.partyId)).map((c) => (
+                        <option key={c.partyId} value={c.partyId}>{c.legalName}</option>
+                      ))}
+                      {buyers.data?.items.map((p) => <option key={p.partyId} value={p.partyId}>{p.legalName}</option>)}
+                    </Select>
+                    <OpBtn type="button" variant="ghost" onClick={() => setAddingRole('OfftakeBuyer')} aria-label="Thêm đối tác thu mua" title="Thêm bên cam kết thu mua">
+                      <Plus size={16} /> Thêm
+                    </OpBtn>
+                  </div>
+                </div>
               </div>
               {mode === 'A' && (
                 <div className="op-form__row">
-                  <Field label="Nhà cung cấp" required>
-                    <Select value={supplierId} onChange={(e) => setSupplierPick(e.target.value)}>
-                      <option value="">Chọn nhà cung cấp</option>
-                      {suppliers.data?.items.map((p) => <option key={p.partyId} value={p.partyId}>{p.legalName}</option>)}
-                    </Select>
-                  </Field>
+                  <div className="op-field">
+                    <label className="op-label" htmlFor="admin-batch-supplier">Nhà cung cấp <b className="op-danger">*</b></label>
+                    <div className="op-inline" style={{ flexWrap: 'nowrap' }}>
+                      <Select id="admin-batch-supplier" value={supplierId} onChange={(e) => setSupplierPick(e.target.value)}>
+                        <option value="">Chọn nhà cung cấp</option>
+                        {createdSuppliers.filter((c) => !(suppliers.data?.items ?? []).some((p) => p.partyId === c.partyId)).map((c) => (
+                          <option key={c.partyId} value={c.partyId}>{c.legalName}</option>
+                        ))}
+                        {suppliers.data?.items.map((p) => <option key={p.partyId} value={p.partyId}>{p.legalName}</option>)}
+                      </Select>
+                      <OpBtn type="button" variant="ghost" onClick={() => setAddingRole('Supplier')} aria-label="Thêm đối tác cung cấp" title="Thêm nhà cung cấp">
+                        <Plus size={16} /> Thêm
+                      </OpBtn>
+                    </div>
+                  </div>
                   <Field label="Tỷ lệ hoa hồng" hint="Bỏ trống là 0%">
                     <DecimalInput value={commissionPct} onChange={setCommissionPct} unit="%" />
                   </Field>
@@ -214,12 +233,6 @@ export default function AdminBatchCreate() {
                   <Field label="Số ngày bán">
                     <NumberInput value={saleDays} onChange={setSaleDays} unit="ngày" max={180} />
                   </Field>
-                  <Field label="Tiền cua tối thiểu mỗi đợt giao trên 50 km" hint="Tính theo giá trị cua ước tính. Nhập 0 nếu trại không đặt mức tối thiểu.">
-                    <MoneyInput max={999_999_999_999} value={farTrancheMinVnd} onChange={setFarTrancheMinVnd} />
-                  </Field>
-                  <Checkbox checked={allowLocalRemainder} onChange={setAllowLocalRemainder}>
-                    Cho khách trong 50 km mua hết phần cuối lô khi còn dưới mức tối thiểu
-                  </Checkbox>
                   <Field label="Bán kính giao tối đa" hint={radiusError(deliveryRadiusKm) ? undefined : radiusHint} error={radiusError(deliveryRadiusKm)}>
                     <NumberInput value={deliveryRadiusKm} onChange={setDeliveryRadiusKm} unit="km" max={1000} />
                   </Field>
@@ -259,6 +272,22 @@ export default function AdminBatchCreate() {
           <OpBtn type="submit" disabled={create.isPending}>{step < 3 ? 'Tiếp tục' : create.isPending ? 'Đang tạo Lô…' : 'Tạo Lô nháp'}</OpBtn>
         </div>
       </form>
+      {addingRole && (
+        <QuickAddPartnerDialog
+          endpoint="/api/admin/parties"
+          roleType={addingRole}
+          onClose={() => setAddingRole(null)}
+          onCreated={(party) => {
+            if (addingRole === 'OfftakeBuyer') {
+              setCreatedBuyers((old) => (old.some((p) => p.partyId === party.partyId) ? old : [...old, party]))
+              setBuyerPick(String(party.partyId))
+            } else {
+              setCreatedSuppliers((old) => (old.some((p) => p.partyId === party.partyId) ? old : [...old, party]))
+              setSupplierPick(String(party.partyId))
+            }
+          }}
+        />
+      )}
     </>
   )
 }

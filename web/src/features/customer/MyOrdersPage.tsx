@@ -1,34 +1,65 @@
 /* /khach — Đơn đặt trước và việc khách cần xử lý. */
 import { useState } from 'react'
 import { ChevronLeft, ChevronRight, Sprout } from '../../shared/ui/icons'
-import type { PreorderResponse } from '../../shared/api/api.gen'
+import type { PreorderLineResponse, PreorderResponse } from '../../shared/api/api.gen'
 import {
   Money, OpBadge, OpEmpty, OpHeading, OpPanel, OpTabs, QueryView, StatusBadge, formatDate, label,
 } from '../../shared/ui/console'
 import { CustomerTasks } from './CustomerTasks'
-import { OPEN_ORDER, depositHoldExpired, depositState, nextTranche, orderHref, useMyOrders } from './customerData'
+import { OPEN_ORDER, customerOrderStatus, depositHoldExpired, depositState, resaleHoldExpired, resalePaymentLabel, nextTranche, orderHref, useMyOrders } from './customerData'
 
 type Filter = 'open' | 'closed' | 'all'
+
+/** Tên dòng tiền cọc theo trạng thái cọc, để khách đọc là hiểu, không cần thêm nhãn màu. */
+const DEPOSIT_TITLE: Record<string, string> = {
+  Pending: 'Cần chuyển cọc',
+  Held: 'Đã cọc',
+  Applied: 'Cọc đã trừ vào tiền hàng',
+  Forfeited: 'Mất cọc',
+  Refunded: 'Đã hoàn cọc',
+}
+
+/** Khách đặt theo con hay theo kg thì hiện đúng như vậy. */
+const lineQty = (line: PreorderLineResponse) =>
+  line.mode === 'ByKg' && line.qtyKg != null ? `${new Intl.NumberFormat('vi-VN').format(line.qtyKg)} kg` : `${line.qtyCrabs ?? line.convertedCrabs} con`
 
 function OrderRow({ order }: { order: PreorderResponse }) {
   const next = nextTranche(order)
   const expired = depositHoldExpired(order)
   const deposit = expired ? null : depositState(order)
-  const status = expired ? 'Hết hạn đặt cọc' : label('order', order.status)
+  const direct = order.isPrepaidResale
+  const customStatus = expired ? 'Hết hạn đặt cọc' : customerOrderStatus(order)
+  const status = customStatus ?? label('order', order.status)
   return (
     <li>
       <a className="customer-order-row" href={orderHref(order.orderNo)} aria-label={`Xem đơn ${order.orderNo}, ${status}`}>
+        {/* Dòng đầu là hàng khách mua và số lượng; dưới là tên Lô và nơi giao (không hiện mã Lô); một nhãn trạng thái, mã đơn để nhỏ cạnh nhãn. */}
         <div className="customer-order-row__head">
-          <span><b>{order.orderNo}</b><small>Lô {order.batchCode}</small></span>
-          {expired ? <OpBadge>{status}</OpBadge> : <StatusBadge kind="order" value={order.status} />}
+          {order.lines.length > 0 ? (
+            <ul className="customer-order-row__goods">
+              {order.lines.map((line) => <li key={line.lineId}><b>{line.specName}</b><span>{lineQty(line)}</span></li>)}
+            </ul>
+          ) : <b>{order.convertedCrabs} con</b>}
+          {order.batchTitle && <small><span>Lô</span> {order.batchTitle}</small>}
+          {order.deliveryAddress && <small><span>Giao tới</span> {order.deliveryAddress}</small>}
+          <div className="customer-order-row__state">
+            {customStatus ? <OpBadge tone={direct && order.status === 'Confirmed' ? 'info' : 'mute'}>{status}</OpBadge> : <StatusBadge kind="order" value={order.status} />}
+            <small>{direct ? 'Mua trực tiếp' : 'Đặt trước'} · Mã đơn {order.orderNo}</small>
+          </div>
         </div>
         <dl className="customer-order-row__facts">
-          <div><dt>Số lượng</dt><dd>{order.convertedCrabs} con</dd></div>
-          <div><dt>Ước tính</dt><dd><Money value={order.estimatedValue} /></dd></div>
-          <div><dt>Tiền cọc</dt><dd><Money value={order.depositAmount} />{deposit && <StatusBadge kind="deposit" value={deposit} />}</dd></div>
+          <div><dt>{direct ? 'Giá sau giảm 20%' : 'Tạm tính'}</dt><dd><Money value={order.estimatedValue} /></dd></div>
+          {direct ? (
+            <div><dt>Thanh toán</dt><dd>{resalePaymentLabel(order)}</dd></div>
+          ) : (
+            <div><dt>{(deposit && DEPOSIT_TITLE[deposit]) ?? 'Tiền cọc'}</dt><dd><Money value={order.depositAmount} /></dd></div>
+          )}
           <div>
-            <dt>Đợt giao tiếp theo</dt>
-            <dd>{next ? <>Đợt {next.seq}, {formatDate(next.dueDate)}<StatusBadge kind="deliveryTranche" value={next.status} /></> : 'Chưa có'}</dd>
+            <dt>{next ? `Giao đợt ${next.seq}` : 'Lịch giao'}</dt>
+            <dd>
+              {next ? formatDate(next.dueDate) : 'Chưa có'}
+              {next && next.status !== 'Planned' && <small>{label('deliveryTranche', next.status)}</small>}
+            </dd>
           </div>
         </dl>
       </a>
@@ -52,14 +83,15 @@ export default function MyOrdersPage() {
           if (data.total === 0) {
             return (
               <OpPanel>
-                <OpEmpty title="Bạn chưa có đơn đặt trước nào">
+                <OpEmpty title="Bạn chưa có đơn hàng nào">
                   <a className="rd-btn rd-btn--primary" href="/khach/lo">Xem Lô nhận đặt trước</a>
                 </OpEmpty>
               </OpPanel>
             )
           }
-          const open = data.items.filter((o) => OPEN_ORDER.includes(o.status))
-          const closed = data.items.filter((o) => !OPEN_ORDER.includes(o.status))
+          const isOpen = (o: PreorderResponse) => OPEN_ORDER.includes(o.status) && !resaleHoldExpired(o)
+          const open = data.items.filter(isOpen)
+          const closed = data.items.filter(o => !isOpen(o))
           const filter = picked ?? (open.length > 0 ? 'open' : 'all')
           const rows = filter === 'open' ? open : filter === 'closed' ? closed : data.items
           const pages = Math.ceil(data.total / data.pageSize)
@@ -69,7 +101,7 @@ export default function MyOrdersPage() {
               <OpTabs<Filter>
                 value={filter}
                 onChange={setPicked}
-                label="Lọc đơn đặt trước"
+                label="Lọc đơn hàng"
                 items={[
                   { key: 'open', label: 'Đang xử lý', count: open.length },
                   { key: 'closed', label: 'Đã xong', count: closed.length },

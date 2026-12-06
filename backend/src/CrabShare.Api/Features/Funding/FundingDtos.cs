@@ -39,9 +39,10 @@ public sealed class ReserveContributionRequest : IValidatableObject
     }
 }
 
+/// <param name="Paid">Đã nhận đủ tiền của khoản này. Khoản còn giữ chỗ mà đã trả thì chỉ còn chờ hợp đồng đủ chữ ký (BR-072).</param>
 public sealed record ContributionResponse(
     long ContributionId, string BatchCode, string BatchTitle, long Amount, string Status,
-    DateTimeOffset ReservedAt, DateTimeOffset ExpiresAt, DateTimeOffset? ConfirmedAt);
+    DateTimeOffset ReservedAt, DateTimeOffset ExpiresAt, DateTimeOffset? ConfirmedAt, bool Paid);
 
 /// <summary>Người đang đăng nhập đã đủ điều kiện góp vốn chưa (TL-09).</summary>
 public sealed record FundingEligibility(bool KycVerified, bool RiskAcknowledged, bool? LegalDossierVerified = null, bool BlockedByOperatorRole = false);

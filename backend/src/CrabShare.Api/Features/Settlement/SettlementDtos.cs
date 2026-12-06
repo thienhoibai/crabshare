@@ -56,3 +56,14 @@ public sealed record AuditAnchorResponse(string Milestone, DateTimeOffset Occurr
 public sealed record AdminSettlementSummary(
     string BatchCode, string BatchTitle, string OperatorName, string BatchStatus, long? SettlementId, string? Status, short? RevisionNo,
     long? ActualRevenue, long? RevenuePool, DateTimeOffset? FeedbackDeadline, int OpenFeedback, DateTimeOffset? UpdatedAt);
+
+public sealed record SettlementRevenueSource(string SourceType, string OrderNo, long Amount, DateTimeOffset RecordedAt);
+public sealed record SettlementPlannedCost(string Description, string Category, long Amount);
+public sealed record SettlementCostDocument(string Description, string Category, string Reference, DateOnly IncurredOn, long Amount);
+public sealed record SettlementPurchaseSource(string PoNo, long AcceptedWeightG, decimal UnitPrice)
+{
+    public long Amount => SettlementService.Money(AcceptedWeightG * UnitPrice / 1000m);
+}
+public sealed record SettlementSourcesResponse(int PlannedQuantity, int FundedQuantity, long? UnitCost,
+    IReadOnlyList<SettlementPlannedCost> PlannedCosts, IReadOnlyList<SettlementCostDocument> DocumentedCosts,
+    IReadOnlyList<SettlementRevenueSource> Revenue, IReadOnlyList<SettlementPurchaseSource> Purchases);

@@ -1,0 +1,18 @@
+.resale-pack + .resale-pack, .resale-row + .resale-row { border-top: 1px solid #e5dfd5; }
+.resale-row { display: flex; justify-content: space-between; align-items: center; gap: 1.25rem; padding: 1rem 0; }
+.resale-row h3 { margin: .5rem 0 .25rem; }
+.resale-row p, .resale-address p { margin: .25rem 0; }
+.resale-row small, .resale-price del { color: #675f54; }
+.resale-price { display: grid; justify-items: end; gap: .35rem; }
+.resale-price strong { font-size: 1.25rem; }
+.resale-pack { min-width: 0; overflow-wrap: anywhere; }
+.resale-row > div:first-child { min-width: 0; }
+.resale-price { flex-shrink: 0; }
+.resale-address { display: grid; grid-template-columns: minmax(0, 1fr); gap: .65rem; padding: 1rem 0; }
+.resale-address__heading { display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: .5rem 1rem; }
+.resale-address__heading label { display: inline-flex; align-items: center; gap: .4rem; font-weight: 600; }
+.resale-address__heading a { text-decoration: underline; }
+.resale-address__map { display: flex; flex-wrap: wrap; gap: .5rem; min-width: 0; }
+.resale-address__map .leaflet-container { width: 100%; border: 1px solid var(--line); border-radius: 12px; }
+.resale-address > .rd-btn { white-space: normal; }
+@media(max-width: 560px) { .resale-row { flex-wrap: wrap; } .resale-price { justify-items: start; } }

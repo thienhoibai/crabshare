@@ -25,6 +25,11 @@ public static class ParamKeys
     public const string MassMortalityWindowHours = "MassMortalityWindowHours";
     public const string AiConfidenceThreshold = "AiConfidenceThreshold";
     public const string CalibrationPeriodDays = "CalibrationPeriodDays";
+    public const string RemoteIntakeMaxPerReceipt = "RemoteIntakeMaxPerReceipt";
+    public const string RemoteIntakeMinOnSitePct = "RemoteIntakeMinOnSitePct";
+    public const string RemoteIntakeMaxBatchPct = "RemoteIntakeMaxBatchPct";
+    public const string RemoteIntakeSlaHours = "RemoteIntakeSlaHours";
+    public const string ReceiptStuckAlertHours = "ReceiptStuckAlertHours";
 
     /// <summary>Mỗi khoá kèm khoảng giá trị hợp lệ, để Admin không nhập nhầm đơn vị.</summary>
     public static readonly IReadOnlyDictionary<string, (decimal Min, decimal Max, string Label)> Known = new Dictionary<string, (decimal, decimal, string)>
@@ -47,6 +52,11 @@ public static class ParamKeys
         [MassMortalityWindowHours] = (1, 168, "Khung giờ tính chết hàng loạt"),
         [AiConfidenceThreshold] = (0, 1, "Ngưỡng tin cậy của AI đo mai"),
         [CalibrationPeriodDays] = (1, 365, "Kỳ hiệu chuẩn thiết bị (ngày)"),
+        [RemoteIntakeMaxPerReceipt] = (1, 500, "Số con tối đa mỗi phiếu kiểm đầu vào từ xa"),
+        [RemoteIntakeMinOnSitePct] = (0, 100, "Tỷ lệ tối thiểu kiểm trực tiếp OnSite trước khi mở kiểm từ xa (%)"),
+        [RemoteIntakeMaxBatchPct] = (0, 100, "Trần cộng dồn kiểm đầu vào từ xa của Lô (% số con cấp vốn)"),
+        [RemoteIntakeSlaHours] = (1, 168, "Hạn QC duyệt phiếu kiểm đầu vào từ xa (giờ)"),
+        [ReceiptStuckAlertHours] = (1, 168, "Thời gian cảnh báo phiếu kiểm đầu vào bị treo (giờ)"),
     };
 }
 

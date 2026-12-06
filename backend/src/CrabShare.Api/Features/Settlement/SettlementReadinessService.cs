@@ -42,7 +42,7 @@ public sealed class SettlementReadinessService(AppDbContext db, TimeProvider clo
         var inSettlementStage = SettlementStages.Contains(batch.Status);
         var totalCrabs = await db.CrabUnits.CountAsync(c => c.BatchId == id, ct);
         var openCrabs = await db.CrabUnits.CountAsync(c => c.BatchId == id && !(c.InventoryStatus == "Delivered" || c.InventoryStatus == "Sold"
-            || c.InventoryStatus == "Dead" || c.InventoryStatus == "Destroyed"), ct);
+            || c.InventoryStatus == "Dead" || c.InventoryStatus == "Destroyed" || c.InventoryStatus == "Returned"), ct);
         var crabsMet = inSettlementStage && (totalCrabs > 0 || batch.Status is "Liquidating" or "Closed") && openCrabs == 0;
         var crabsPending = openCrabs > 0 ? openCrabs : (crabsMet ? 0 : Math.Max(1, batch.FundedQuantity ?? batch.SeedQuantity));
         var preorders = await db.SalesOrders.CountAsync(o => o.BatchId == id && o.OrderType == "PreOrder"
@@ -53,7 +53,7 @@ public sealed class SettlementReadinessService(AppDbContext db, TimeProvider clo
         var windows = await db.Shipments.CountAsync(s => s.BatchId == id && s.Status == "Accepted" && s.ReturnWindowEndsAt > now, ct)
             + await db.CustomerClaims.CountAsync(c => db.SalesOrders.Any(o => o.OrderId == c.OrderId && o.BatchId == id)
                 && (c.Status == "Open" || c.Status == "OperatorAccepted" || c.Status == "OperatorRejected" || c.Status == "Escalated"), ct);
-        var unmatched = await db.ProviderTransactions.CountAsync(t => t.BatchAccountId == account && t.Direction == "In" && t.MatchStatus == "Unmatched", ct);
+        var unmatched = await db.ProviderTransactions.CountAsync(t => t.BatchAccountId == account && t.MatchStatus == "Unmatched", ct);
         return
         [
             new(1, "crabs_closed", "Mọi con cua đã nhận đã được giao, bán, ghi chết hoặc huỷ", crabsMet, crabsPending),

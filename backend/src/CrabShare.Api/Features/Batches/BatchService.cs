@@ -120,6 +120,7 @@ public sealed class BatchService(AppDbContext db, ICurrentUser me, TimeProvider 
             var batch = NewBatch(req.BatchMode, req.OperatorId, executor);
             // Lô T, A không gọi vốn và không có thù lao người nuôi (BR-020).
             req.Terms.MinViableCapital = null;
+            req.Terms.MinPreorderRatioPct = null;
             req.Terms.RemunerationTiers = [];
             req.Terms.SurvivalThresholdPct = null;
             req.Terms.BaseRemunerationPct = null;
@@ -130,13 +131,48 @@ public sealed class BatchService(AppDbContext db, ICurrentUser me, TimeProvider 
             return await FinishCreateAsync(batch, ct);
         }, ct);
 
+    public Task<BatchResponse> CreateGradingTestAsync(CancellationToken ct)
+        => WriteAsync(null, async (actor, _) =>
+        {
+            if (!actor.IsOwner || actor.OperatorId is not { } operatorId)
+                throw new ForbiddenException("batch.owner_required", "Chỉ chủ hộ được tạo lô thử nghiệm.");
+            var existing = await db.Batches.SingleOrDefaultAsync(b => b.OperatorId == operatorId && b.BatchMode == "X", ct);
+            if (existing is not null) return await ResponseAsync(existing, ct, canWrite: false);
+            var party = await parties.PartyIdOfOperatorAsync(operatorId, ct);
+            if (!await db.Operators.AnyAsync(o => o.OperatorId == operatorId && o.Status == "Approved", ct)
+                || !await parties.HasActiveRoleAsync(party, PartnerRoleTypes.Farmer, ct))
+                throw new BusinessRuleException("batch.farm_inactive", "Hộ nuôi chưa được duyệt hoặc đang tạm dừng.");
+            var batch = NewBatch("X", operatorId, party);
+            batch.BatchCode = Codes.New("GT-", 8);
+            batch.GradeAiPrefix = batch.BatchCode;
+            batch.Title = "GradeAI · Lô thử phân hạng";
+            batch.Status = "GradingTest";
+            batch.CrabType = "FatteningMudCrab";
+            batch.CycleDays = batch.RestockCutoffDays = 1;
+            batch.HasHolding = false;
+            batch.SeedQuantity = 6;
+            db.Batches.Add(batch);
+            await db.SaveChangesAsync(ct);
+            for (var n = 1; n <= batch.SeedQuantity; n++)
+                db.CrabUnits.Add(new CrabUnit {
+                    BatchId = batch.BatchId, CrabCode = Codes.New("GT", 10), GradeAiTag = $"{batch.BatchCode}-{n:D3}",
+                    IsGradingTest = true, Species = "Cua biển", Sex = "Unknown", Maturity = "Unknown",
+                    ReceivedAt = batch.CreatedAt, CreatedAt = batch.CreatedAt, UpdatedAt = batch.CreatedAt
+                });
+            await db.SaveChangesAsync(ct);
+            await parties.AddParticipantAsync(batch.BatchId, party, ParticipantRoles.Executor, ct);
+            var result = await ResponseAsync(batch, ct, canWrite: false);
+            await audit.WriteAsync("batch", batch.BatchId, "create_grading_test", null, result, ct);
+            return result;
+        }, ct);
+
     private Batch NewBatch(string mode, long operatorId, long executorPartyId)
     {
         var now = clock.GetUtcNow();
         return new Batch
         {
             BatchCode = "B-" + Guid.NewGuid().ToString("N")[..18], BatchMode = mode, OperatorId = operatorId, ExecutorPartyId = executorPartyId,
-            Status = "Draft", FarTrancheMinVnd = 1_000_000, FrozenStockCapMonths = 4, OfftakePreorderCapPct = 0, OfftakeDepositPct = 10,
+            Status = "Draft", FarTrancheMinVnd = 0, FrozenStockCapMonths = 4, OfftakePreorderCapPct = 0, OfftakeDepositPct = 10,
             MinContribution = 1, MinViableCapital = 1, TargetCapital = 1, MaxCapital = 1, ExpectedOutputKg = 1,
             CreatedAt = now, UpdatedAt = now,
         };
@@ -162,6 +198,7 @@ public sealed class BatchService(AppDbContext db, ICurrentUser me, TimeProvider 
             if (batch!.BatchMode != "P")
             {
                 req.MinViableCapital = null;
+                req.MinPreorderRatioPct = null;
                 req.RemunerationTiers = [];
                 req.SurvivalThresholdPct = null;
                 req.BaseRemunerationPct = null;
@@ -209,6 +246,8 @@ public sealed class BatchService(AppDbContext db, ICurrentUser me, TimeProvider 
         {
             if (req.MinViableCapital is null || string.IsNullOrWhiteSpace(req.MinViableBasis))
                 throw new BusinessRuleException("batch.min_viable_required", "Lô P phải khai vốn tối thiểu khả thi kèm căn cứ (BR-034).");
+            if (req.MinPreorderRatioPct is null)
+                throw new BusinessRuleException("batch.min_preorder_ratio_required", "Lô P phải khai tỷ lệ cọc tối thiểu (cọc đặt trước / số con được góp) để mở Lô (BR-077).");
         }
 
         batch.Title = req.Title.Trim();
@@ -222,8 +261,8 @@ public sealed class BatchService(AppDbContext db, ICurrentUser me, TimeProvider 
         batch.ExpectedGrade = req.ExpectedGrade?.Trim();
         batch.SaleDays = req.SaleDays;
         batch.DeliveryRadiusKm = req.DeliveryRadiusKm;
-        if (req.FarTrancheMinVnd is { } minimum) batch.FarTrancheMinVnd = minimum;
-        if (req.AllowLocalRemainder is { } allowRemainder) batch.AllowLocalRemainder = allowRemainder;
+        batch.FarTrancheMinVnd = 0;
+        batch.AllowLocalRemainder = false;
         batch.DispatchSiteId = site.PartyRecordId;
         batch.ExpectedReceiptDate = req.ExpectedReceiptDate;
         batch.MinViableBasis = req.MinViableBasis?.Trim();
@@ -235,6 +274,8 @@ public sealed class BatchService(AppDbContext db, ICurrentUser me, TimeProvider 
         batch.SettlementBasis = req.SettlementBasis;
         // Vốn mục tiêu tính lại khi lưu chi phí; vốn tối thiểu khả thi không vượt mục tiêu (kiểm khi gửi duyệt).
         batch.MinViableCapital = req.MinViableCapital ?? Math.Max(1, (long)batch.TargetCapital);
+        // BR-077: tỷ lệ đặt trước tối thiểu riêng của Lô P (Lô T, A không gọi vốn).
+        batch.MinPreorderRatioPct = batch.BatchMode == "P" ? req.MinPreorderRatioPct : null;
         batch.UpdatedAt = now;
         pendingOffers = offers;
         pendingTiers = tiers;
@@ -523,6 +564,8 @@ public sealed class BatchService(AppDbContext db, ICurrentUser me, TimeProvider 
             var target = CostPerCrab(total, batch.SeedQuantity) * batch.SeedQuantity;
             if (batch.MinViableCapital > target)
                 throw new BusinessRuleException("batch.min_viable_above_target", "Vốn tối thiểu khả thi không được lớn hơn vốn mục tiêu (BR-034).");
+            if (batch.MinPreorderRatioPct is null)
+                throw new BusinessRuleException("batch.min_preorder_ratio_required", "Lô P phải khai tỷ lệ cọc tối thiểu (cọc đặt trước / số con được góp) để mở Lô (BR-077).");
             var tiers = await db.RemunerationTiers.Where(t => t.BatchId == batch.BatchId).OrderBy(t => t.TierNo)
                 .Select(t => new RemunerationTierRequest { SurvivalFromPct = t.SurvivalFromPct, SurvivalToPct = t.SurvivalToPct, RatePct = t.RatePct })
                 .ToListAsync(ct);
@@ -677,7 +720,8 @@ public sealed class BatchService(AppDbContext db, ICurrentUser me, TimeProvider 
             b.SurvivalThresholdPct, b.BaseRemunerationPct, tiers, b.FloorPricePerKg is { } floor ? (long)floor : null,
             refs.FirstOrDefault(r => r.PartyId == b.OfftakeBuyerPartyId), b.SettlementBasis, b.PlatformFeeRatePct, offers, plan,
             b.FundingOpenAt, b.FundingDeadline, b.PreorderDeadline, b.RejectionReason, b.CancelReason,
-            editable, editable, canWrite && Cancellable.Contains(b.Status) && b.CapitalClosedAt is null, b.FarTrancheMinVnd, b.AllowLocalRemainder);
+            editable, editable, canWrite && Cancellable.Contains(b.Status) && b.CapitalClosedAt is null, b.FarTrancheMinVnd, b.AllowLocalRemainder,
+            b.MinPreorderRatioPct);
     }
 
     /// <summary>BR-146: số tiền mốc = tỷ lệ của mốc × Chi phí chuẩn mỗi con × số con được cấp vốn.</summary>

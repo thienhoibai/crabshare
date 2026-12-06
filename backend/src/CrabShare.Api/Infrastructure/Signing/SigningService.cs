@@ -4,7 +4,7 @@ using System.Text;
 namespace CrabShare.Api.Infrastructure.Signing;
 
 /// <summary>
-/// Ký số hợp đồng qua dịch vụ ký của Viettel (TL-19): người nuôi ký trước, nhà đầu tư ký sau, trên cùng một file PDF.
+/// Ký số hợp đồng qua dịch vụ ký của Viettel (TL-19): bên nào ký trước cũng được, bên sau ký tiếp trên cùng một file PDF.
 /// Đường dự phòng: tải lên file đã ký ngoài hệ thống (UC15).
 /// </summary>
 public interface IDigitalSigningService

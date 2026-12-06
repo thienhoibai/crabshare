@@ -1,16 +1,18 @@
 /* Tab Lưu nuôi của một Lô (WF-05, BR-104…111, 120–128): sơ đồ hộp là chính, bấm một hộp để xem con cua hoặc xếp cua vào hộp trống.
    GET /api/batches/{code}/holding, /boxes, /crab-units. Xếp hộp và thả bù ở AssignBoxDialog; sự kiện và chuyển hộp ở CrabDetailModal.
    Danh sách từng con và thông tin đợt lưu nuôi nằm trong khối gấp. */
-import { lazy, Suspense, useMemo, useState } from 'react'
-import { Box, List, PackagePlus } from '../../../../shared/ui/icons'
-import type { BoxStateResponse, CrabUnitResponse, HoldingResponse } from '../../../../shared/api/api.gen'
+import { lazy, Suspense, useEffect, useMemo, useState } from 'react'
+import { useQueryClient } from '@tanstack/react-query'
+import { Box, Camera, List, LoaderCircle, PackagePlus, RefreshCw } from '../../../../shared/ui/icons'
+import type { BoxStateResponse, CrabUnitResponse, DeviceCommandResponse, DeviceImageResponse, DeviceResponse, HoldingResponse } from '../../../../shared/api/api.gen'
 import {
-  Input, OpBadge, OpBtn, OpEmpty, OpFacts, OpKv, OpMore, OpPanel, OpTable, QueryView, Select, StatusBadge, formatDate, formatDateTime, label, options, useGet,
+  Input, OpBadge, OpBtn, OpEmpty, OpFacts, OpKv, OpMore, OpNote, OpPanel, OpTable, QueryView, Select, StatusBadge, errorMessage, formatDate, formatDateTime, http, label, options, useGet,
 } from '../../../../shared/ui/console'
-import { boxPlace, holdingStatusLabel } from '../../opA'
+import { boxPlace, holdingStatusLabel, plannedMaxRestock } from '../../opA'
 import Pager from '../../Pager'
-import type { BoxLayoutItem, BoxPhase } from '../../boxes/boxTypes'
+import type { BoxLayoutItem, BoxLayoutResponse, BoxPhase } from '../../boxes/boxTypes'
 import '../../boxes/boxes.css'
+import './boxGridPicker.css'
 import type { BatchTabProps } from '../types'
 import AssignBoxDialog from './AssignBoxDialog'
 import CrabDetailModal from './CrabDetailModal'
@@ -19,19 +21,57 @@ const CAN_BOX = ['Sourcing', 'InProduction']
 const PAGE_SIZE = 25
 const Rack3DView = lazy(() => import('../../boxes/twin3d/Rack3DView'))
 const HOLDING_PHASES: BoxPhase[] = ['Growing', 'Dead', 'Maintenance', 'Empty']
-type HoldingBox = BoxStateResponse & { rowCode?: string | null }
+type HoldingBox = BoxStateResponse & { rowCode?: string | null; evidenceId?: number | null }
+type DeviceImagePage = { items: DeviceImageResponse[]; page: number; pageSize: number; total: number }
+type ActiveRackScan = { deviceCode: string; rackCode: string; startedAt: string; targetSlots: string[] }
 
-const boxClass = (b: BoxStateResponse, needsRestock: boolean) =>
+const boxClass = (b: BoxStateResponse, needsRestock: boolean, needsPhoto: boolean) =>
   needsRestock ? 'is-alert'
     : !b.crabCode ? 'is-empty'
-      : b.crabCondition === 'Weak' || b.crabCondition === 'Molting' ? 'is-warn'
+      : needsPhoto || b.crabCondition === 'Weak' || b.crabCondition === 'Molting' ? 'is-warn'
         : 'is-occupied'
 
 export default function HoldingTab({ code, batch: b }: BatchTabProps) {
   const api = `/api/batches/${encodeURIComponent(code)}`
+  const queryClient = useQueryClient()
+  const canBox = CAN_BOX.includes(b.status)
+  const targetCount = b.fundedQuantity ?? b.plannedQuantity
+  const [scanningRack, setScanningRack] = useState<ActiveRackScan | null>(null)
+  const [scanSending, setScanSending] = useState<string | null>(null)
+  const [scanError, setScanError] = useState<string | null>(null)
+  const [scanDoneMsg, setScanDoneMsg] = useState<string | null>(null)
+  const [elapsedSec, setElapsedSec] = useState(0)
   const holding = useGet<HoldingResponse>(`${api}/holding`, undefined, { retry: false })
-  const boxes = useGet<HoldingBox[]>(`${api}/boxes`)
-  const crabs = useGet<CrabUnitResponse[]>(`${api}/crab-units`)
+  const devices = useGet<DeviceResponse[]>('/api/operators/me/devices', undefined, { retry: false, refetchInterval: 10_000 })
+  const boxes = useGet<HoldingBox[]>(`${api}/boxes`, undefined, {
+    staleTime: 0,
+    refetchInterval: (q) => {
+      if (scanningRack) return 3_000
+      if (!canBox) return false
+      if (b.status === 'Sourcing') return 3_000
+      const rows = q.state.data ?? []
+      return rows.some((x) => x.crabCode && x.evidenceId === null) ? 3_000 : false
+    },
+  })
+  const layout = useGet<BoxLayoutResponse>('/api/boxes/layout', undefined, { retry: false })
+  const crabs = useGet<CrabUnitResponse[]>(`${api}/crab-units`, undefined, {
+    staleTime: 0,
+    refetchInterval: (q) => {
+      if (scanningRack) return 3_000
+      if (!canBox) return false
+      if (b.status === 'Sourcing') return 3_000
+      if ((boxes.data ?? []).some((x) => x.crabCode && x.evidenceId === null)) return 3_000
+      const list = q.state.data ?? []
+      const stocked = list.filter((c) => c.inventoryStatus === 'Holding').length
+      const hasDead = list.some((c) => c.inventoryStatus === 'Dead')
+      return stocked < targetCount || hasDead ? 3_000 : false
+    },
+  })
+  const recentImages = useGet<DeviceImagePage>(
+    scanningRack ? `${api}/device-images/paged` : null,
+    { page: 1, pageSize: 24 },
+    { retry: false, refetchInterval: scanningRack ? 3_000 : false, staleTime: 0 },
+  )
   const [boxView, setBoxView] = useState<'3d' | 'list'>('3d')
   const [status, setStatus] = useState('')
   const [search, setSearch] = useState('')
@@ -39,7 +79,6 @@ export default function HoldingTab({ code, batch: b }: BatchTabProps) {
   const [viewing, setViewing] = useState<string | null>(null)
   const [assigning, setAssigning] = useState<{ slot?: string; replaces?: string } | null>(null)
 
-  const canBox = CAN_BOX.includes(b.status)
   const all = useMemo(() => crabs.data ?? [], [crabs.data])
   const { replacedCodes, restockSlots } = useMemo(() => {
     const replacedCodes = new Set(all.map((c) => c.replacesCrabCode))
@@ -49,7 +88,67 @@ export default function HoldingTab({ code, batch: b }: BatchTabProps) {
       .map((c) => [c.boxes[c.boxes.length - 1].slotCode, c.crabCode]))
     return { replacedCodes, restockSlots }
   }, [all])
-  const rackItems = useMemo(() => (boxes.data ?? []).map((box, index): BoxLayoutItem => {
+  const displayBoxes = useMemo(() => {
+    const layoutByCode = new Map<string, BoxLayoutItem>()
+    for (const item of layout.data?.items ?? []) {
+      if (item.slotCode && !item.slotCode.startsWith('~')) {
+        layoutByCode.set(item.slotCode, item)
+      }
+    }
+
+    const byCode = new Map<string, HoldingBox>()
+    for (const box of boxes.data ?? []) {
+      const meta = layoutByCode.get(box.slotCode)
+      byCode.set(box.slotCode, {
+        ...box,
+        rowCode: box.rowCode ?? meta?.rowCode ?? null,
+        rackNo: box.rackNo ?? meta?.rackNo ?? null,
+        tierNo: box.tierNo ?? meta?.tierNo ?? null,
+        columnNo: box.columnNo ?? meta?.columnNo ?? null,
+      })
+    }
+
+    const usedRacks = new Set<string>()
+    for (const box of byCode.values()) {
+      if (box.rackNo != null) {
+        usedRacks.add(`${box.rowCode ?? ''}::${box.rackNo}`)
+      }
+    }
+    if (byCode.size === 0 && canBox) {
+      for (const item of layoutByCode.values()) {
+        if (item.rackNo != null && item.status === 'Available' && (!item.batchCode || item.batchCode === code)) {
+          usedRacks.add(`${item.rowCode ?? ''}::${item.rackNo}`)
+        }
+      }
+    }
+
+    for (const [slotCode, item] of layoutByCode) {
+      if (byCode.has(slotCode) || item.rackNo == null) continue
+      if (!usedRacks.has(`${item.rowCode ?? ''}::${item.rackNo}`)) continue
+      if ((item.batchCode && item.batchCode !== code) || item.status === 'Occupied') continue
+      byCode.set(slotCode, {
+        slotCode,
+        slotStatus: item.status,
+        rowCode: item.rowCode,
+        rackNo: item.rackNo,
+        tierNo: item.tierNo,
+        columnNo: item.columnNo,
+        crabCode: null,
+        crabCondition: null,
+        assignedAt: null,
+      })
+    }
+
+    return [...byCode.values()].sort(
+      (a, c) =>
+        (a.rowCode ?? '').localeCompare(c.rowCode ?? '', 'vi') ||
+        (a.rackNo ?? 9999) - (c.rackNo ?? 9999) ||
+        (a.tierNo ?? 9999) - (c.tierNo ?? 9999) ||
+        (a.columnNo ?? 9999) - (c.columnNo ?? 9999) ||
+        a.slotCode.localeCompare(c.slotCode, 'vi', { numeric: true }),
+    )
+  }, [boxes.data, layout.data?.items, code, canBox])
+  const rackItems = useMemo(() => displayBoxes.map((box, index): BoxLayoutItem => {
     const deadCrabCode = box.crabCode ? null : restockSlots.get(box.slotCode) ?? null
     const status = box.slotStatus === 'Maintenance' ? 'Maintenance' : box.crabCode ? 'Occupied' : 'Available'
     return {
@@ -69,11 +168,103 @@ export default function HoldingTab({ code, batch: b }: BatchTabProps) {
       deadCrabCode,
       latestEvidence: null,
     }
-  }), [boxes.data, code, restockSlots])
-  const waiting = all.filter((c) => c.inventoryStatus === 'Received').length
+  }), [displayBoxes, code, restockSlots])
+  const waiting = all.filter((c) => c.inventoryStatus === 'Received' || (c.inventoryStatus === 'PendingVerification' && !c.currentSlotCode)).length
+  const pendingVerifySlots = useMemo(
+    () => new Set(all.filter((c) => c.inventoryStatus === 'PendingVerification' && c.currentSlotCode).map((c) => c.currentSlotCode!)),
+    [all],
+  )
+  const pendingVerifyCount = pendingVerifySlots.size
   const term = search.trim().toUpperCase()
   const shown = all.filter((c) => (!status || c.inventoryStatus === status) && (!term || c.crabCode.includes(term) || (c.currentSlotCode ?? '').includes(term)))
   const h = holding.data
+  const boxedCount = h?.boxed ?? all.filter((c) => c.inventoryStatus === 'Holding' || c.inventoryStatus === 'PendingVerification').length
+  const shortfall = Math.max(0, targetCount - boxedCount - waiting)
+  const maxRestock = h?.maxRestock ?? plannedMaxRestock(b)
+  const restocked = h?.restocked ?? all.filter((c) => !!c.replacesCrabCode).length
+  const unverifiedSlots = useMemo(() => {
+    const crabByCode = new Map(all.map((c) => [c.crabCode, c]))
+    const set = new Set<string>()
+    for (const box of displayBoxes) {
+      if (!box.crabCode) continue
+      const crab = crabByCode.get(box.crabCode)
+      const openBox = crab?.boxes.find((x) => !x.leftAt)
+      if (box.evidenceId !== undefined ? box.evidenceId === null : (openBox ? openBox.evidenceId == null : false)) {
+        set.add(box.slotCode)
+      }
+    }
+    return set
+  }, [all, displayBoxes])
+  const rackScans = useMemo(() => {
+    const cams = (devices.data ?? []).filter((d) => d.deviceType === 'RailCamera' && d.status !== 'Removed' && d.scopeType === 'Rack')
+    const byRack = new Map<string, string[]>()
+    for (const box of displayBoxes) {
+      if (!box.crabCode || !unverifiedSlots.has(box.slotCode) || box.rackNo == null) continue
+      const rackCode = `R${String(box.rackNo).padStart(2, '0')}`
+      const list = byRack.get(rackCode) ?? []
+      list.push(box.slotCode)
+      byRack.set(rackCode, list)
+    }
+    return [...byRack.entries()]
+      .map(([rackCode, slotCodes]) => ({
+        rackCode,
+        slotCodes,
+        camera: cams.find((c) => c.scope.toUpperCase() === rackCode) ?? null,
+      }))
+      .filter((x): x is { rackCode: string; slotCodes: string[]; camera: DeviceResponse } => x.camera !== null)
+      .sort((a, c) => a.rackCode.localeCompare(c.rackCode))
+  }, [displayBoxes, unverifiedSlots, devices.data])
+
+  useEffect(() => {
+    if (!scanningRack) return
+    const timer = window.setInterval(() => setElapsedSec((s) => s + 1), 1_000)
+    return () => window.clearInterval(timer)
+  }, [scanningRack])
+
+  useEffect(() => {
+    if (!scanningRack || boxes.isPending) return
+    const remaining = scanningRack.targetSlots.filter((s) => unverifiedSlots.has(s))
+    if (remaining.length === 0) {
+      setScanDoneMsg(`Đã quét dàn ${scanningRack.rackCode} và xác nhận đủ ảnh thả cua.`)
+      setScanningRack(null)
+      void queryClient.invalidateQueries({ queryKey: [`${api}/crab-units`] })
+      void queryClient.invalidateQueries({ queryKey: [`${api}/holding`] })
+    }
+  }, [scanningRack, boxes.isPending, unverifiedSlots, queryClient, api])
+
+  const noCrabSlots = useMemo(() => {
+    if (!scanningRack) return []
+    const startedMs = Date.parse(scanningRack.startedAt)
+    const targetSet = new Set(scanningRack.targetSlots)
+    const found = new Set<string>()
+    for (const img of recentImages.data?.items ?? []) {
+      if (!targetSet.has(img.slotCode) || !unverifiedSlots.has(img.slotCode)) continue
+      if (Date.parse(img.receivedAt) >= startedMs && img.crabDetected === false) {
+        found.add(img.slotCode)
+      }
+    }
+    return [...found]
+  }, [scanningRack, recentImages.data?.items, unverifiedSlots])
+
+  const triggerRackScan = async (camera: DeviceResponse, rackCode: string, slotCodes: string[]) => {
+    if (scanSending) return
+    setScanSending(camera.deviceCode)
+    setScanError(null)
+    setScanDoneMsg(null)
+    setElapsedSec(0)
+    try {
+      const { data: cmd } = await http.post<DeviceCommandResponse>(
+        `/api/devices/${encodeURIComponent(camera.deviceCode)}/commands`,
+        { commandType: 'ScanRack', boxCode: null, reason: 'Quét cả dàn xác nhận ảnh thả cua' },
+      )
+      setScanningRack({ deviceCode: camera.deviceCode, rackCode, startedAt: cmd.createdAt, targetSlots: slotCodes })
+    } catch (err) {
+      setScanError(errorMessage(err))
+    } finally {
+      setScanSending(null)
+    }
+  }
+
   const openBox = (box: BoxStateResponse) => {
     const crabCode = box.crabCode ?? restockSlots.get(box.slotCode)
     if (crabCode) setViewing(crabCode)
@@ -83,22 +274,100 @@ export default function HoldingTab({ code, batch: b }: BatchTabProps) {
   return (
     <>
       <OpFacts items={[
-        { label: 'Đang ở hộp', value: `${h?.boxed ?? all.filter((c) => c.inventoryStatus === 'Holding').length} con`, tone: 'ok' },
+        { label: 'Đang ở hộp', value: `${boxedCount} con`, tone: 'ok' },
         { label: 'Chờ xếp hộp', value: `${waiting} con`, tone: waiting ? 'info' : undefined },
         { label: 'Đã chết', value: `${h?.dead ?? all.filter((c) => c.inventoryStatus === 'Dead').length} con`, tone: h?.dead ? 'danger' : undefined },
-        { label: 'Đã thả bù', value: h ? `${h.restocked} / ${h.maxRestock}` : '—', tone: h && h.maxRestock > 0 && h.restocked >= h.maxRestock ? 'warn' : undefined },
+        { label: 'Đã thả bù', value: maxRestock !== null ? `${restocked} / ${maxRestock}` : '—', tone: maxRestock !== null && maxRestock > 0 && restocked >= maxRestock ? 'warn' : undefined },
       ]} />
+
+      {pendingVerifyCount > 0 && (
+        <OpNote tone="info">
+          Đang có <b>{pendingVerifyCount} con cua</b> kiểm đầu vào từ xa đã thả tạm vào hộp ở trạng thái Chờ QC duyệt.
+        </OpNote>
+      )}
 
       <OpPanel
         title="Hộp của Lô"
         subtitle="Chọn hộp để xem cua, ghi sự kiện, chuyển hộp hoặc xếp cua. Hộp đỏ có cua chết chưa thả bù."
         action={canBox && waiting > 0 && <OpBtn sm onClick={() => setAssigning({})}><PackagePlus size={15} /> Xếp cua vào hộp</OpBtn>}
       >
+        {canBox && (rackScans.length > 0 || scanningRack || scanDoneMsg || scanError) && (
+          <div className="op-stack">
+            {scanDoneMsg && <OpNote tone="ok">{scanDoneMsg}</OpNote>}
+            {scanError && <OpNote tone="danger">{scanError}</OpNote>}
+            {rackScans.map(({ rackCode, slotCodes, camera }) => {
+              const isScanningThis = scanningRack?.rackCode === rackCode
+              const verifiedCount = isScanningThis
+                ? scanningRack.targetSlots.filter((s) => !unverifiedSlots.has(s)).length
+                : 0
+              const totalTarget = isScanningThis ? scanningRack.targetSlots.length : slotCodes.length
+              return (
+                <div key={rackCode} className="hl-scan">
+                  {isScanningThis ? (
+                    <>
+                      <div className="hl-scan__head">
+                        <span className="bgp-cam__wait-text">
+                          <LoaderCircle size={16} className="bgp-cam__spin" />
+                          Đang điều khiển camera {camera.deviceCode} quét cả dàn {rackCode}… ({elapsedSec}s) · Đã xác nhận {verifiedCount}/{totalTarget} hộp
+                        </span>
+                        <span className="op-inline">
+                          <OpBtn type="button" sm variant="ghost" onClick={() => void triggerRackScan(camera, rackCode, slotCodes)} disabled={scanSending !== null}>
+                            <RefreshCw size={14} /> Quét lại dàn
+                          </OpBtn>
+                          <OpBtn type="button" sm variant="ghost" onClick={() => setScanningRack(null)}>Ẩn theo dõi</OpBtn>
+                        </span>
+                      </div>
+                      {noCrabSlots.length > 0 && (
+                        <OpNote tone="danger">
+                          AI chưa thấy cua ở hộp {noCrabSlots.join(', ')} — kiểm tra lại hộp rồi bấm Quét lại dàn.
+                        </OpNote>
+                      )}
+                      {elapsedSec >= 120 && (
+                        <OpNote tone="danger">Chưa nhận đủ ảnh xác nhận sau 120 giây. Kiểm tra trạng thái camera hoặc bấm Quét lại dàn.</OpNote>
+                      )}
+                    </>
+                  ) : (
+                    <>
+                      <div className="hl-scan__head">
+                        <div className="hl-scan__body">
+                          <p className="hl-scan__title">Quét cả dàn {rackCode} bằng camera {camera.deviceCode}</p>
+                          <p className="hl-scan__sub">
+                            {waiting > 0
+                              ? `Đã xếp ${boxedCount}/${targetCount} con · còn ${waiting} con chờ xếp hộp. Nên xếp hết ${waiting} con đang chờ rồi bấm quét cả dàn ${rackCode} 1 lượt (hoặc quét trước ${slotCodes.length} hộp đã xếp: hộp ${slotCodes.join(', ')}).`
+                              : boxedCount < targetCount
+                                ? `Đã xếp ${boxedCount}/${targetCount} con vào hộp (còn thiếu ${shortfall} con chờ nhập nguồn). Có ${slotCodes.length} hộp trên dàn ${rackCode} chưa quét ảnh xác nhận (hộp ${slotCodes.join(', ')}) — bấm quét ngay cho ${boxedCount} con này, khi nhập thêm nguồn sẽ quét bổ sung.`
+                                : `Đã xếp đủ ${boxedCount}/${targetCount} con vào hộp. Bấm quét cả dàn ${rackCode} để camera ${camera.deviceCode} chụp và kiểm tra AI 1 lượt cho ${slotCodes.length} hộp chưa có ảnh.`}
+                          </p>
+                        </div>
+                        <OpBtn
+                          type="button"
+                          sm
+                          variant={waiting > 0 ? 'outline' : 'primary'}
+                          disabled={scanSending !== null}
+                          onClick={() => void triggerRackScan(camera, rackCode, slotCodes)}
+                        >
+                          <Camera size={15} /> Quét cả dàn {rackCode} ({slotCodes.length} hộp)
+                        </OpBtn>
+                      </div>
+                      {camera.status !== 'Active' && (
+                        <OpNote tone="danger">Camera dàn {camera.deviceCode} đang ngoại tuyến. Lệnh quét sẽ chờ tới khi camera kết nối lại.</OpNote>
+                      )}
+                    </>
+                  )}
+                </div>
+              )
+            })}
+          </div>
+        )}
         <QueryView query={boxes}>
-          {(rows) => rows.length === 0 ? (
-            <OpEmpty title="Lô chưa dùng hộp nào">
-              {canBox && waiting > 0 ? <OpBtn variant="ghost" sm onClick={() => setAssigning({})}>Xếp con cua đầu tiên</OpBtn> : 'Cua vào tồn sau khi kiểm đầu vào đạt.'}
-            </OpEmpty>
+          {() => displayBoxes.length === 0 ? (
+            canBox && layout.isPending ? (
+              <p role="status">Đang tải sơ đồ hộp…</p>
+            ) : (
+              <OpEmpty title="Lô chưa dùng hộp nào">
+                {canBox && waiting > 0 ? <OpBtn variant="ghost" sm onClick={() => setAssigning({})}>Xếp con cua đầu tiên</OpBtn> : 'Cua vào tồn sau khi kiểm đầu vào đạt.'}
+              </OpEmpty>
+            )
           ) : (
             <div className="op-stack">
               <div className="op-toolbar" role="group" aria-label="Chế độ xem hộp">
@@ -116,7 +385,7 @@ export default function HoldingTab({ code, batch: b }: BatchTabProps) {
                     selectedSlotId={null}
                     highlightedSlotId={null}
                     focusToken={0}
-                    onSelectSlot={(id) => { if (id !== null) openBox(rows[id - 1]) }}
+                    onSelectSlot={(id) => { if (id !== null && displayBoxes[id - 1]) openBox(displayBoxes[id - 1]) }}
                     pickHint="Chọn hộp để thao tác"
                     fallbackView="Danh sách hộp"
                     legendPhases={HOLDING_PHASES}
@@ -124,20 +393,25 @@ export default function HoldingTab({ code, batch: b }: BatchTabProps) {
                 </Suspense>
               ) : (
                 <div className="op-boxes">
-                  {rows.map((box) => {
+                  {displayBoxes.map((box) => {
                     const deadCrab = restockSlots.get(box.slotCode)
                     const needsRestock = !box.crabCode && !!deadCrab
+                    const needsPhoto = !!box.crabCode && unverifiedSlots.has(box.slotCode)
+                    const pendingVerify = !!box.crabCode && pendingVerifySlots.has(box.slotCode)
+                    const smallText = box.crabCode
+                      ? (pendingVerify && needsPhoto ? 'Chờ quét & duyệt' : pendingVerify ? 'Chờ QC duyệt' : needsPhoto ? 'Chờ quét ảnh' : label('crabCondition', box.crabCondition))
+                      : needsRestock ? 'Chờ thả bù' : box.slotStatus === 'Maintenance' ? 'Bảo trì' : 'Trống'
                     return (
                       <button
                         key={box.slotCode}
                         type="button"
-                        className={boxClass(box, needsRestock)}
-                        title={[boxPlace(box), box.crabCode ?? (needsRestock ? `Cua ${deadCrab} đã chết` : 'Trống')].filter(Boolean).join(' · ')}
+                        className={boxClass(box, needsRestock, needsPhoto || pendingVerify)}
+                        title={[boxPlace(box), box.crabCode ?? (needsRestock ? `Cua ${deadCrab} đã chết` : 'Trống'), pendingVerify ? 'Chờ QC duyệt từ xa' : '', needsPhoto ? 'Chờ quét ảnh xác nhận' : ''].filter(Boolean).join(' · ')}
                         disabled={!box.crabCode && !needsRestock && (!canBox || box.slotStatus === 'Maintenance')}
                         onClick={() => openBox(box)}
                       >
                         {box.slotCode}
-                        <small>{box.crabCode ? label('crabCondition', box.crabCondition) : needsRestock ? 'Chờ thả bù' : box.slotStatus === 'Maintenance' ? 'Bảo trì' : 'Trống'}</small>
+                        <small>{smallText}</small>
                       </button>
                     )
                   })}

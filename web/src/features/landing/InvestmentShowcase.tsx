@@ -1,7 +1,7 @@
 /* Mục "Đầu tư nuôi cua" của trang chủ (#gop-von), theo bản mẫu Thiện đã chọn ngày 26/11
    (UI_DoAn/Landing_xanh/ban_5_dau_tu). Mọi số liệu lấy từ danh sách lô công khai; thiếu số nào thì ẩn ô đó.
    Ảnh là ảnh loại cua (web/public/minhbach), không phải ảnh của lô. Không ghi lời hứa về kết quả tài chính. */
-import { ArrowRight, CalendarDays, HandCoins, Hourglass, Landmark, Milestone, Scale, Users, Wallet } from '../../shared/ui/icons'
+import { ArrowRight, CalendarDays, ChevronDown, Hourglass, Users, Wallet } from '../../shared/ui/icons'
 import { formatDate, formatVnd } from '../../shared/lib/format'
 import { IMG } from '../../shared/ui/kit/images'
 import type { LandingBatch, LandingBatchesData } from './LandingBatches'
@@ -106,10 +106,10 @@ function MiniLot({ batch: b }: { batch: LandingBatch }) {
 }
 
 const FLOW = [
-  { icon: <HandCoins weight="duotone" />, title: 'Bạn góp vốn' },
-  { icon: <Landmark weight="duotone" />, title: 'Tài khoản riêng của lô' },
-  { icon: <Milestone weight="duotone" />, title: 'Giải ngân theo mốc' },
-  { icon: <Scale weight="duotone" />, title: 'Quyết toán công khai' },
+  { title: 'Chọn lô và mức góp', detail: 'Xem số vốn đã xác nhận, mục tiêu, mức góp tối thiểu và hạn góp trước khi chọn lô.' },
+  { title: 'Ghi nhận vốn theo lô', detail: 'Khoản góp đã xác nhận được ghi vào tài khoản riêng của lô. Bạn có thể đối chiếu với phần vốn của mình.' },
+  { title: 'Giải ngân theo mốc', detail: 'Theo dõi từng đợt giải ngân trong quá trình nuôi để biết khoản vốn của lô đã được sử dụng khi nào.' },
+  { title: 'Đối chiếu quyết toán', detail: 'Khi vụ nuôi kết thúc, xem bảng quyết toán của lô và phần lãi hoặc lỗ tương ứng với tỷ lệ vốn góp.' },
 ]
 
 export function InvestmentShowcase({ data }: { data: LandingBatchesData }) {
@@ -119,9 +119,8 @@ export function InvestmentShowcase({ data }: { data: LandingBatchesData }) {
       <div className="ld-wrap">
         <div className="lis2-top">
           <div className="lis2-intro">
-            <p className="lis2-kicker">Đầu tư nuôi cua</p>
-            <h2 id="lis2-title">Góp vốn vào một lô cua. <em>Thấy rõ tiền đi đâu.</em></h2>
-            <p className="lis2-lead">Mỗi lô một tài khoản riêng. Tiền ra theo mốc. Chia theo bảng quyết toán.</p>
+            <h2 id="lis2-title">Góp vốn theo từng vụ nuôi</h2>
+            <p className="lis2-lead">Mỗi lô có tài khoản riêng. Bạn có thể xem mức góp, theo dõi từng đợt giải ngân và đối chiếu kết quả khi lô quyết toán.</p>
             {(data.fundingCount !== null || data.minimumContribution !== null || data.fundingInvestors !== null) && (
               <dl className="lis2-nums">
                 {data.fundingCount !== null && <div><dt>Lô đang gọi vốn</dt><dd>{number(data.fundingCount)}</dd></div>}
@@ -130,7 +129,7 @@ export function InvestmentShowcase({ data }: { data: LandingBatchesData }) {
               </dl>
             )}
             <div className="lis2-cta">
-              <a className="ld-btn ld-btn--solid ld-btn--lg" href="/lo">Xem lô đang gọi vốn <ArrowRight size={18} aria-hidden="true" /></a>
+              <a className="ld-btn ld-btn--solid ld-btn--lg" href="/lo?filter=funding">Xem lô đang gọi vốn <ArrowRight size={18} aria-hidden="true" /></a>
               <a className="lis2-cta__link" href="#dong-von">Đồng vốn đi đâu <ArrowRight size={18} aria-hidden="true" /></a>
             </div>
             <p className="lis2-risk">Góp vốn có rủi ro. CrabShare không cam kết kết quả tài chính.</p>
@@ -152,14 +151,16 @@ export function InvestmentShowcase({ data }: { data: LandingBatchesData }) {
 
         <div className="lis2-flow" id="dong-von">
           <div className="lis2-flow__head">
-            <h3>Đồng vốn của bạn <em>đi qua 4 chặng.</em></h3>
-            <p>Chặng nào cũng xem được trong tài khoản của bạn.</p>
+            <h3>Dòng vốn trong một vụ nuôi</h3>
+            <p>Từ lúc chọn lô đến khi đối chiếu phần vốn của bạn.</p>
           </div>
           <ol>
-            {FLOW.map((step) => (
+            {FLOW.map((step, index) => (
               <li key={step.title}>
-                <span className="lis2-node" aria-hidden="true">{step.icon}</span>
-                <h4>{step.title}</h4>
+                <details name="landing-capital-flow" open={index === 0}>
+                  <summary><span aria-hidden="true">{index + 1}.</span>{step.title}<ChevronDown size={18} aria-hidden="true" /></summary>
+                  <p>{step.detail}</p>
+                </details>
               </li>
             ))}
           </ol>

@@ -17,7 +17,7 @@ namespace CrabShare.Api.Features.Delivery;
 /// Bán trực tiếp có hoá đơn (BR-169, BR-177, BR-178) và đơn hàng cuối (BR-179 – BR-182): người nuôi ghi bên mua, kg, đơn giá; tiền vào tài khoản
 /// của Lô qua VietQR; đơn PendingPayment chuyển Completed khi tiền về. Cua bị loại bỏ không bán (BR-156).
 /// </summary>
-public sealed class DirectSaleService(AppDbContext db, ICurrentUser me, TimeProvider clock, IAuditLog audit, BatchAccess access,
+public sealed partial class DirectSaleService(AppDbContext db, ICurrentUser me, TimeProvider clock, IAuditLog audit, BatchAccess access,
     SalesLedger ledger, AllocationService allocations, PaymentRequestService payments, PlatformParameters parameters, DeliveryService delivery)
 {
     // BR-210: khi thanh lý sớm, cua còn lại bán qua đơn có hoá đơn.
@@ -29,6 +29,7 @@ public sealed class DirectSaleService(AppDbContext db, ICurrentUser me, TimeProv
         var batch = await db.Batches.AsNoTracking().SingleOrDefaultAsync(b => b.BatchCode == batchCode, ct)
                     ?? throw new NotFoundException("batch.not_found", "Không tìm thấy Lô.");
         await access.RequireOperatorOrAdminReadAsync(batch, ct);
+        if (batch.BatchMode == "X") return [];
         return await (from c in db.CrabUnits.AsNoTracking()
                       join d in db.GradeDecisions on c.CrabUnitId equals d.CrabUnitId
                       where c.BatchId == batch.BatchId && (c.InventoryStatus == "Graded" || c.InventoryStatus == "Returned") && d.IsCurrent && d.Status == "Approved"
@@ -208,10 +209,10 @@ public sealed class DirectSaleService(AppDbContext db, ICurrentUser me, TimeProv
     }
 
     private async Task<SalesOrder> CreateOrderAsync(Batch batch, string type, string? reason, long? buyerPartyId, string buyerName, string? buyerPhone,
-        IReadOnlyList<SaleCrab> crabs, decimal kg, long pricePerKg, long? sourceOrderId, CancellationToken ct)
+        IReadOnlyList<SaleCrab> crabs, decimal kg, long pricePerKg, long? sourceOrderId, CancellationToken ct, long? quotedTotal = null)
     {
         var now = clock.GetUtcNow();
-        var total = SalesLedger.Money(decimal.Round(kg, 3) * pricePerKg);
+        var total = quotedTotal ?? SalesLedger.Money(decimal.Round(kg, 3) * pricePerKg);
         var order = new SalesOrder
         {
             OrderNo = OrderNumber.New(), CustomerId = me.UserId, BatchId = batch.BatchId, OrderType = type, Status = OrderStatus.PendingPayment,
@@ -232,10 +233,11 @@ public sealed class DirectSaleService(AppDbContext db, ICurrentUser me, TimeProv
             c.Crab.UpdatedAt = now;
         }
         await db.SaveChangesAsync(ct);
-        await ledger.IssueInvoiceAsync(order, batch, null, total, buyerPartyId, buyerName, now, ct);
+        if (quotedTotal == null) await ledger.IssueInvoiceAsync(order, batch, null, total, buyerPartyId, buyerName, now, ct);
         var account = await db.BatchAccounts.SingleAsync(a => a.BatchId == batch.BatchId, ct);
         var hours = await parameters.GetIntAsync(ParamKeys.BalancePaymentHours, now, ct);
-        await payments.CreateAsync(PaymentPurposes.OrderPayment, total, account.BatchRecordId, account.ProviderAccountNo, now.AddHours(hours),
+        order.HoldExpiresAt = quotedTotal.HasValue ? now.AddMinutes(15) : null;
+        await payments.CreateAsync(PaymentPurposes.OrderPayment, total, account.BatchRecordId, account.ProviderAccountNo, order.HoldExpiresAt ?? now.AddHours(hours),
             PaymentTarget.ForOrder(order), order.OrderNo, ct);
         await db.SaveChangesAsync(ct);
         await audit.WriteAsync("sales_order", order.OrderId, type == "FinalOrder" ? "create_final_order" : "create_invoiced_sale", null,
@@ -256,6 +258,37 @@ public sealed class DirectSalePaymentHandler(AppDbContext db, IAuditLog audit, S
         if (order.Status != OrderStatus.PendingPayment)
         {
             await refunds.CreateRefundAsync(request.BatchAccountId, request.Amount, null, order.OrderId, $"Tiền đến sau khi đơn {order.OrderNo} đã {order.Status}", paidAt, ct);
+            return;
+        }
+        if (order.IsPrepaidResale)
+        {
+            order.Status = PreorderStatus.Confirmed;
+            order.PaidAt = order.ConfirmedAt = order.UpdatedAt = paidAt;
+            var earliest = paidAt.ToOffset(TimeSpan.FromHours(7)).AddHours(3);
+            foreach (var tranche in await db.DeliveryTranches.Where(t => t.OrderId == order.OrderId).ToListAsync(ct))
+            {
+                if (tranche.PromisedAt == null)
+                {
+                    // Customer chose the earliest receiving time after payment confirmation.
+                    var appointment = tranche.DueDate > DateOnly.FromDateTime(earliest.DateTime)
+                        ? new DateTimeOffset(tranche.DueDate.ToDateTime(new TimeOnly(10, 0)), earliest.Offset)
+                        : earliest;
+                    tranche.PromisedAt = appointment;
+                    tranche.DueDate = DateOnly.FromDateTime(appointment.DateTime);
+                }
+                else if (tranche.PromisedAt < earliest)
+                {
+                    // A delayed bank callback must not silently move an agreed appointment.
+                    tranche.ProposedAt = earliest;
+                    tranche.ScheduleVersion = Guid.NewGuid();
+                    tranche.ScheduleReason = "Ngân hàng xác nhận muộn. Nhà hàng vui lòng xác nhận giờ nhận mới.";
+                }
+                tranche.UpdatedAt = paidAt;
+            }
+
+            await db.SaveChangesAsync(ct);
+            await ledger.RecognizeAsync(order.BatchId, order.OrderType, order.OrderId, request.Amount, $"Bán lại {order.OrderNo}", paidAt, ct);
+            await audit.WriteAsync("sales_order", order.OrderId, "prepaid_for_delivery", null, new { order.Status, amount = request.Amount }, paidAt, ct);
             return;
         }
         order.Status = OrderStatus.Completed;

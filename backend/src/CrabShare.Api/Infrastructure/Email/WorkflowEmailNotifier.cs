@@ -1,4 +1,5 @@
 using System.Globalization;
+using CrabShare.Api.Features.Quality;
 using CrabShare.Api.Infrastructure.Persistence;
 using Microsoft.EntityFrameworkCore;
 using Microsoft.Extensions.Options;
@@ -27,6 +28,9 @@ public interface IWorkflowEmailNotifier
         long acceptedWeightG, CancellationToken ct);
 
     Task NotifyBatchStartedSellingAsync(long operatorId, string batchCode, CancellationToken ct);
+
+    /// <summary>Một bên vừa ký hợp đồng góp vốn: báo bên kia (còn chờ chữ ký của họ, hoặc hợp đồng đã đủ chữ ký).</summary>
+    Task NotifyContractSignedAsync(long contractId, string signerRole, bool fullySigned, CancellationToken ct) => Task.CompletedTask;
 
     Task NotifyQcAssignedAsync(long qcUserId, string assignmentKind, string batchCode, string targetSummary, string? detail, CancellationToken ct);
 
@@ -322,6 +326,66 @@ public sealed class WorkflowEmailNotifier(
         }
     }
 
+    public async Task NotifyContractSignedAsync(long contractId, string signerRole, bool fullySigned, CancellationToken ct)
+    {
+        try
+        {
+            var c = await db.InvestmentContracts.AsNoTracking()
+                .Where(x => x.ContractRecordId == contractId)
+                .Select(x => new
+                {
+                    x.ContractNo, x.Contribution.Batch.BatchCode, x.Contribution.Batch.OperatorId, x.Contribution.Amount, x.Contribution.InvestorId,
+                    InvestorName = x.Contribution.Investor.InvestorKind == "Organization" && x.Contribution.Investor.OrganizationName != null
+                        ? x.Contribution.Investor.OrganizationName : x.Contribution.Investor.User.FullName,
+                })
+                .SingleOrDefaultAsync(ct);
+            if (c is null) return;
+
+            var code = EmailTemplateRenderer.MaskCode(c.BatchCode);
+            var money = FormatVnd(c.Amount);
+            if (signerRole == "Investor")
+            {
+                var owner = await OwnerEmailAsync(c.OperatorId, ct);
+                if (owner is null) return;
+                var link = $"{BaseUrl()}/operator/contract?hd={contractId}";
+                if (fullySigned)
+                    await SendSafeAsync(owner, "Hợp đồng góp vốn", EmailTone.Success, "Đủ chữ ký",
+                        $"[CrabShare] Nhà đầu tư {c.InvestorName} đã ký hợp đồng góp vốn Lô {code}",
+                        $"Nhà đầu tư {c.InvestorName} đã ký hợp đồng góp {money}",
+                        $"Hợp đồng {c.ContractNo} của Lô {code} đã đủ chữ ký hai Bên.",
+                        "Xem hợp đồng", link, ct);
+                else
+                    await SendSafeAsync(owner, "Hợp đồng góp vốn", EmailTone.Brand, "Chờ bạn ký",
+                        $"[CrabShare] Nhà đầu tư {c.InvestorName} đã ký, chờ bạn ký hợp đồng Lô {code}",
+                        $"Nhà đầu tư {c.InvestorName} đã ký, chỉ còn chữ ký của bạn",
+                        $"Hợp đồng {c.ContractNo} góp {money} cho Lô {code}. Mở hợp đồng, xem lại rồi bấm Ký số.",
+                        "Ký hợp đồng", link, ct);
+            }
+            else
+            {
+                var investor = await UserEmailAsync(c.InvestorId, ct);
+                if (investor is null) return;
+                var link = $"{BaseUrl()}/nha-dau-tu/hop-dong?id={contractId}";
+                if (fullySigned)
+                    await SendSafeAsync(investor, "Hợp đồng góp vốn", EmailTone.Success, "Đủ chữ ký",
+                        $"[CrabShare] Hợp đồng góp vốn Lô {code} đã đủ chữ ký",
+                        "Người nuôi đã ký, hợp đồng đủ chữ ký hai Bên",
+                        $"Hợp đồng {c.ContractNo} góp {money} cho Lô {code}. Khoản góp được xác nhận khi đủ tiền và chữ ký.",
+                        "Xem hợp đồng", link, ct);
+                else
+                    await SendSafeAsync(investor, "Hợp đồng góp vốn", EmailTone.Brand, "Chờ bạn ký",
+                        $"[CrabShare] Người nuôi đã ký hợp đồng Lô {code}, mời bạn ký",
+                        "Người nuôi đã ký, chỉ còn chữ ký của bạn",
+                        $"Hợp đồng {c.ContractNo} góp {money} cho Lô {code}. Mở hợp đồng, xem lại rồi bấm Xác nhận ký.",
+                        "Ký hợp đồng", link, ct);
+            }
+        }
+        catch (Exception ex)
+        {
+            log.LogWarning(ex, "Lỗi chuẩn bị email ký hợp đồng {ContractId}", contractId);
+        }
+    }
+
     public async Task NotifyBatchStartedSellingAsync(long operatorId, string batchCode, CancellationToken ct)
     {
         try
@@ -359,11 +423,53 @@ public sealed class WorkflowEmailNotifier(
                 _ => (EmailTone.Brand, assignmentKind),
             };
             var extra = string.IsNullOrWhiteSpace(detail) ? "" : $" Ghi chú: {detail}.";
+            var lines = new List<string> { $"Đối tượng: {targetSummary}.{extra}" };
+
+            var batchId = await db.Batches.AsNoTracking().Where(b => b.BatchCode == batchCode)
+                .Select(b => (long?)b.BatchId).SingleOrDefaultAsync(ct);
+            if (batchId is { } bid)
+            {
+                var assigned = await db.QcAssignments.AsNoTracking()
+                    .Where(a => a.BatchId == bid && a.QcUserId == qcUserId && a.AssignmentKind == assignmentKind && a.Status == "Assigned")
+                    .OrderByDescending(a => a.AssignedAt)
+                    .Select(a => new { a.TargetType, a.TargetId })
+                    .FirstOrDefaultAsync(ct);
+                var loc = await QcAssignmentService.ResolveLocationAsync(db, bid, assignmentKind,
+                    assigned?.TargetType ?? "Batch", assigned?.TargetId ?? bid, ct);
+                if (loc is not null)
+                {
+                    var place = string.Join(" — ", new[] { loc.SiteName, loc.Address }.Where(x => !string.IsNullOrWhiteSpace(x)));
+                    if (!string.IsNullOrWhiteSpace(place)) lines.Add($"Địa điểm: {place}");
+
+                    var contact = (string.IsNullOrWhiteSpace(loc.ContactName), string.IsNullOrWhiteSpace(loc.ContactPhone)) switch
+                    {
+                        (false, false) => $"{loc.ContactName} ({loc.ContactPhone})",
+                        (false, true) => loc.ContactName!,
+                        (true, false) => loc.ContactPhone!,
+                        _ => "",
+                    };
+                    if (!string.IsNullOrWhiteSpace(contact)) lines.Add($"Liên hệ: {contact}");
+
+                    if (loc.Latitude is { } lat && loc.Longitude is { } lng)
+                        lines.Add($"Chỉ đường: https://www.google.com/maps/search/?api=1&query={lat.ToString(CultureInfo.InvariantCulture)},{lng.ToString(CultureInfo.InvariantCulture)}");
+                }
+            }
+            if (assignmentKind == QcAssignmentKinds.SiteVisit)
+                lines.Add("Lưu ý: Gọi xác nhận khi đã tới gần trại để đảm bảo kiểm tra đột xuất (xác thực GPS trong bán kính 2 km).");
+
+            var ctaPath = assignmentKind switch
+            {
+                "IncomingInspection" => "/qc/kiem-dau-vao",
+                "GradingSession" or "SecondReview" => $"/qc/phan-hang/{Uri.EscapeDataString(batchCode)}",
+                "SiteVisit" => "/qc/tham-trai",
+                _ => "/qc",
+            };
+
             await SendSafeAsync(qcUser, "Nhiệm vụ kiểm phẩm QC", tone, $"Phân công · {kindVi}",
                 $"[CrabShare] Phân công QC mới ({kindVi}) — Lô {code}",
                 $"Bạn vừa được phân công nhiệm vụ {kindVi} cho Lô {code}",
-                $"Đối tượng: {targetSummary}.{extra}",
-                "Mở việc cần kiểm", $"{BaseUrl()}/qc/tasks", ct);
+                string.Join("\n", lines),
+                "Mở việc cần kiểm", $"{BaseUrl()}{ctaPath}", ct);
         }
         catch (Exception ex)
         {

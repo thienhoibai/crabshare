@@ -3,27 +3,54 @@
    Thăm trại giữa vụ (BR-233): POST /api/admin/batches/{code}/site-visits phân ngẫu nhiên; GET /api/batches/{code}/site-visits liệt kê biên bản.
    Nút phân công chỉ hiện khi làm được: có quyết định chờ duyệt; Lô P đang lưu nuôi hoặc đang thu hoạch. */
 import { useState } from 'react'
-import { MapPin, Shuffle } from '../../shared/ui/icons'
-import type { BatchGradingSummary, BatchResponse, QcInspectorResponse, QcTaskResponse, SiteVisitReportResponse } from '../../shared/api/api.gen'
+import { MapPin, Shuffle, X } from '../../shared/ui/icons'
+import type {
+  AdminReceiptActionRequest, BatchGradingSummary, BatchResponse, GoodsReceiptResponse, QcInspectorResponse, QcTaskResponse, SiteVisitReportResponse,
+} from '../../shared/api/api.gen'
 import {
-  OpBtn, OpConfirm, OpFacts, OpKv, OpMore, OpPanel, OpTable, QueryView, formatDateTime, label, useGet, useSend,
+  Field, OpBadge, OpBtn, OpConfirm, OpFacts, OpKv, OpMore, OpNote, OpPanel, OpTable, QueryView, StatusBadge, TextArea, formatDateTime, label,
+  useGet, useSend,
 } from '../../shared/ui/console'
 
 export default function AdminBatchQc({ batch }: { batch: BatchResponse }) {
   const code = encodeURIComponent(batch.batchCode)
   const grading = useGet<BatchGradingSummary>(`/api/batches/${code}/grading`)
+  const receipts = useGet<GoodsReceiptResponse[]>(`/api/batches/${code}/goods-receipts`, undefined, { retry: false })
   const visits = useGet<SiteVisitReportResponse[]>(`/api/batches/${code}/site-visits`)
   const pool = useGet<QcInspectorResponse[]>('/api/admin/qc-inspectors')
   const qcName = (userId: number | null | undefined) =>
     userId == null ? null : pool.data?.find((q) => q.userId === userId)?.fullName ?? `Tài khoản #${userId}`
 
   const [dialog, setDialog] = useState<'grading' | 'visit' | null>(null)
+  const [receiptAction, setReceiptAction] = useState<{ mode: 'reassign' | 'close'; receipt: GoodsReceiptResponse } | null>(null)
+  const [actionReason, setActionReason] = useState('')
   const close = () => setDialog(null)
+  const closeReceiptAction = () => {
+    setReceiptAction(null)
+    setActionReason('')
+  }
   const assignGrading = useSend<BatchGradingSummary, void>('post', `/api/admin/batches/${code}/grading-qc`, {
     success: (s) => `Đã phân công ${qcName(s.assignedQcUserId) ?? 'Nhân viên kiểm phẩm'}.`, quietError: true, onSuccess: close,
   })
   const assignVisit = useSend<QcTaskResponse, void>('post', `/api/admin/batches/${code}/site-visits`, {
     success: 'Đã phân công thăm trại.', quietError: true, onSuccess: close,
+  })
+  const receiptMutationPath = receiptAction
+    ? `/api/admin/goods-receipts/${encodeURIComponent(receiptAction.receipt.receiptNo)}/${receiptAction.mode === 'reassign' ? 'reassign-qc' : 'admin-close'}`
+    : ''
+  const runReceiptAction = useSend<GoodsReceiptResponse, AdminReceiptActionRequest>('post', receiptMutationPath, {
+    success: (updated) => {
+      if (receiptAction?.mode === 'reassign')
+        return `Đã phân công lại ${updated.receiptNo} cho ${qcName(updated.qcUserId) ?? 'QC mới'}.`
+      return updated.status === 'Cancelled'
+        ? `Đã huỷ phiếu ${updated.receiptNo}.`
+        : `Đã chốt hoàn tất phiếu ${updated.receiptNo} theo số cua đã kiểm.`
+    },
+    quietError: true,
+    onSuccess: () => {
+      closeReceiptAction()
+      void receipts.refetch()
+    },
   })
 
   const visitAllowed = batch.batchMode === 'P' && (batch.status === 'InProduction' || batch.status === 'Harvesting')
@@ -122,6 +149,109 @@ export default function AdminBatchQc({ batch }: { batch: BatchResponse }) {
           onConfirm={() => assignVisit.mutate()}
           onClose={close}
         />
+      )}
+
+      {(receipts.data?.length ?? 0) > 0 && (
+        <OpPanel
+          title="Phiếu nhận hàng (Kiểm đầu vào)"
+          subtitle="Theo dõi tiến độ kiểm đầu vào; phân công lại QC hoặc đóng phiếu sự cố nếu bị treo."
+        >
+          <OpTable
+            rows={receipts.data ?? []}
+            rowKey={(r) => r.receiptNo}
+            columns={[
+              {
+                key: 'receipt',
+                header: 'Phiếu',
+                cell: (r) => (
+                  <>
+                    <b className="op-mono">{r.receiptNo}</b>{' '}
+                    {r.inspectionMode === 'Remote' && <OpBadge tone="info">Kiểm từ xa</OpBadge>}
+                    <br />
+                    <small className="rd-muted">{r.originRegion} · {formatDateTime(r.receivedAt)}</small>
+                  </>
+                ),
+              },
+              {
+                key: 'progress',
+                header: 'Đã kiểm',
+                num: true,
+                cell: (r) => (
+                  <>
+                    <b>{r.acceptedCount + r.rejectedCount} / {r.declaredCount}</b>
+                    <br />
+                    <small className="rd-muted">Đạt {r.acceptedCount} · Loại {r.rejectedCount}</small>
+                  </>
+                ),
+              },
+              { key: 'qc', header: 'QC phụ trách', cell: (r) => qcName(r.qcUserId) ?? 'Chưa phân' },
+              { key: 'status', header: 'Trạng thái', cell: (r) => <StatusBadge kind="receipt" value={r.status} /> },
+              {
+                key: 'actions',
+                header: '',
+                cell: (r) => {
+                  const isOpen = r.status === 'Inspecting' || r.status === 'PendingVerification' || r.status === 'Flagged'
+                  if (!isOpen) return null
+                  const checked = r.acceptedCount + r.rejectedCount
+                  const canForceClose = r.inspectionMode !== 'Remote' || checked === 0
+                  return (
+                    <div className="op-inline" style={{ justifyContent: 'flex-end', gap: 6 }}>
+                      <OpBtn
+                        sm
+                        variant="ghost"
+                        onClick={() => { runReceiptAction.reset(); setActionReason(''); setReceiptAction({ mode: 'reassign', receipt: r }) }}
+                      >
+                        <Shuffle size={14} /> Đổi QC
+                      </OpBtn>
+                      {canForceClose && (
+                        <OpBtn
+                          sm
+                          variant="danger"
+                          onClick={() => { runReceiptAction.reset(); setActionReason(''); setReceiptAction({ mode: 'close', receipt: r }) }}
+                        >
+                          <X size={14} /> {checked === 0 ? 'Huỷ phiếu' : 'Đóng sự cố'}
+                        </OpBtn>
+                      )}
+                    </div>
+                  )
+                },
+              },
+            ]}
+          />
+        </OpPanel>
+      )}
+
+      {receiptAction && (
+        <OpConfirm
+          title={receiptAction.mode === 'reassign'
+            ? 'Phân công lại QC cho phiếu nhận'
+            : (receiptAction.receipt.acceptedCount + receiptAction.receipt.rejectedCount === 0 ? 'Huỷ phiếu nhận hàng' : 'Đóng phiếu nhận sự cố')}
+          sub={`${receiptAction.receipt.receiptNo} · ${receiptAction.receipt.acceptedCount + receiptAction.receipt.rejectedCount}/${receiptAction.receipt.declaredCount} con`}
+          confirmLabel={receiptAction.mode === 'reassign' ? 'Phân công lại ngẫu nhiên' : 'Xác nhận đóng / huỷ'}
+          variant={receiptAction.mode === 'close' ? 'danger' : 'primary'}
+          pending={runReceiptAction.isPending}
+          error={runReceiptAction.error}
+          disabled={!actionReason.trim()}
+          onConfirm={() => runReceiptAction.mutate({ reason: actionReason.trim() })}
+          onClose={() => { runReceiptAction.reset(); closeReceiptAction() }}
+        >
+          <OpNote tone="info">
+            {receiptAction.mode === 'reassign'
+              ? 'Hệ thống sẽ bốc ngẫu nhiên một QC khác (loại trừ QC hiện tại) để kiểm tiếp phần cua còn lại.'
+              : receiptAction.receipt.acceptedCount + receiptAction.receipt.rejectedCount === 0
+                ? 'Phiếu chưa kiểm con nào sẽ được huỷ và trả toàn bộ hạn mức về đơn mua nguồn và Lô.'
+                : 'Phiếu sẽ chốt hoàn tất theo số con đã kiểm thực tế; phần chưa kiểm sẽ được trả về hạn mức để lập phiếu mới.'}
+          </OpNote>
+          <Field label="Lý do xử lý" required>
+            <TextArea
+              rows={2}
+              maxLength={300}
+              value={actionReason}
+              onChange={(e) => setActionReason(e.target.value)}
+              placeholder={receiptAction.mode === 'reassign' ? 'Ví dụ: QC cũ gặp sự cố mất máy / nghỉ đột xuất' : 'Ví dụ: QC ngừng kiểm giữa chừng, chốt phần đã kiểm'}
+            />
+          </Field>
+        </OpConfirm>
       )}
     </>
   )

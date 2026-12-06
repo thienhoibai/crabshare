@@ -12,7 +12,8 @@ import {
   Field, Money, OpAside, OpBack, OpBadge, OpBtn, OpConfirm, OpError, OpFacts, OpFlow, OpHeading, OpKv, OpLoading, OpNote, OpPanel, OpTable, OpTabs, StatusBadge, TextArea,
   formatDate, formatDateTime, formatVnd, useGet, useSend, type Fact, type FlowStep, type TabItem,
 } from '../../shared/ui/console'
-import { CANCELLABLE, depositHoldExpired, fmtKg, fmtKm, lineQty, shipmentStage, useOrderDeliveries } from './customerData'
+import { useCountdown } from '../../shared/ui/kit/kit'
+import { CANCELLABLE, customerOrderStatus, depositHoldExpired, resaleHoldExpired, resalePaymentLabel, fmtKg, fmtKm, lineQty, shipmentStage, useOrderDeliveries } from './customerData'
 import { OrderClaims } from './OrderClaims'
 import { InvoiceTable, ShipmentCard } from './OrderShipments'
 import { PayBox } from './PayBox'
@@ -26,6 +27,9 @@ function cancelConsequence(o: PreorderResponse): { text: string; tone: 'info' | 
   if (o.status === 'Deposited') {
     return { tone: 'danger', confirm: 'Xin huỷ đơn', text: `Tiền cọc ${formatVnd(o.depositAmount)} được giữ tới khi Lô đóng gọi vốn: Lô mở thì mất cọc, Lô không mở thì được hoàn.` }
   }
+  const loss = o.cancellationDepositLoss ?? o.depositAmount
+  if (loss === 0) return { tone: 'info', confirm: 'Huỷ đơn', text: 'Đơn không còn tiền cọc để khấu trừ.' }
+  if (loss !== o.depositAmount) return { tone: 'danger', confirm: 'Huỷ đơn và chịu mất cọc', text: `Huỷ đơn sẽ mất phần cọc còn lại ${formatVnd(loss)}.` }
   return { tone: 'danger', confirm: 'Huỷ đơn và chịu mất cọc', text: `Lô đã mở. Huỷ đơn là mất toàn bộ tiền cọc ${formatVnd(o.depositAmount)}.` }
 }
 
@@ -71,7 +75,12 @@ export default function OrderDetailPage() {
   const { orderNo = '' } = useParams()
   const { hash } = useLocation()
   const path = `/api/preorders/${encodeURIComponent(orderNo)}`
-  const order = useGet<PreorderResponse>(path, undefined, { refetchInterval: q => q.state.data?.status === "Confirmed" ? 10000 : false })
+  const order = useGet<PreorderResponse>(path, undefined, { refetchInterval: q => q.state.data?.status === 'PendingPayment' ? 5000 : q.state.data?.status === 'Confirmed' ? 10000 : false })
+  const cutoff = order.data?.cancellationClosesAt ? Date.parse(order.data.cancellationClosesAt) : null
+  const { left } = useCountdown(cutoff)
+  const cancellationClosed = cutoff !== null && left === 0
+  const cutoffText = order.data?.cancellationClosesAt
+    ? `${cancellationClosed ? 'Đã hết hạn huỷ' : 'Có thể huỷ trước'} ${formatDateTime(order.data.cancellationClosesAt)} · 12 giờ trước chuyến xuất sớm nhất.` : ''
   const deliveries = useOrderDeliveries(orderNo)
   const batch = useGet<ExploreBatchResponse>(order.data ? `/api/batches/${encodeURIComponent(order.data.batchCode)}` : null, undefined, { retry: false })
 
@@ -81,7 +90,9 @@ export default function OrderDetailPage() {
   const [split, setSplit] = useState<TrancheDraft[] | null>(null)
 
   const cancel = useSend<PreorderResponse, CancelPreorderRequest>('post', `${path}/cancel`, {
-    success: 'Đã ghi nhận huỷ đơn.', quietError: true, onSuccess: () => setCancelling(false),
+    success: (result) => result.status === 'Forfeited'
+      ? `Đã huỷ đơn. Tiền cọc đã mất: ${formatVnd(result.cancellationDepositLoss ?? result.depositAmount)}.`
+      : 'Đã ghi nhận huỷ đơn.', quietError: true, onSuccess: () => setCancelling(false),
   })
   const saveSplit = useSend<PreorderResponse, SplitTranchesRequest>('put', `${path}/tranches`, {
     success: 'Đã lưu các đợt giao.', quietError: true, onSuccess: () => setSplit(null),
@@ -101,15 +112,15 @@ export default function OrderDetailPage() {
   const shipments = d?.shipments ?? []
   const todo = shipments.filter((s) => ['accept', 'pay', 'reweigh'].includes(shipmentStage(s)))
   const others = shipments.filter((s) => !todo.includes(s))
-  const credit = d ? Math.max(0, d.depositAmount - d.depositApplied) : 0
+  const credit = d ? Math.max(0, (o.isPrepaidResale ? o.estimatedValue : d.depositAmount) - d.depositApplied - (d.refundPending ?? 0) - (d.refundPaid ?? 0)) : 0
   const refundPending = d?.refundPending ?? 0
   const refundPaid = d?.refundPaid ?? 0
   const specName = (code: string) => o.lines.find((l) => l.specCode === code)?.specName ?? code
   const minDate = earliestDeliveryDate(order.data?.earliestDeliveryDate ?? batch.data?.expectedReceiptDate)
   const splitLines: SplitLine[] = o.lines.map((l) => ({ specCode: l.specCode, specName: l.specName, pricePerKg: l.pricePerKg, conversionWeightG: l.conversionWeightG, mode: l.mode, qty: (l.mode === 'ByKg' ? l.qtyKg : l.qtyCrabs) ?? 0 }))
-  const canSplit = !d?.batchHasNoStock && CANCELLABLE.includes(o.status) && !(o.deliveryFeeTotal != null && o.deliveryFeeTotal > 0) && o.tranches.every((t) => t.status === 'Planned' && !t.scheduleVersion)
+  const canSplit = !o.isPrepaidResale && !d?.batchHasNoStock && CANCELLABLE.includes(o.status) && !(o.deliveryFeeTotal != null && o.deliveryFeeTotal > 0) && o.tranches.every((t) => t.status === 'Planned' && !t.scheduleVersion)
   const consequence = cancelConsequence(o)
-  const splitError = split ? splitProblem(splitLines, split, minDate, o.deliveryBasis?.farTrancheMinVnd) : null
+  const splitError = split ? splitProblem(splitLines, split, minDate) : null
   const traceUrl = d?.traceCode ? `${window.location.origin}/truy-xuat/${encodeURIComponent(d.traceCode)}` : null
 
   const tabs: TabItem<Tab>[] = [
@@ -123,12 +134,12 @@ export default function OrderDetailPage() {
 
   const facts: Fact[] = [
     { label: 'Số lượng', value: `${o.convertedCrabs} con` },
-    { label: 'Giá trị ước tính', value: formatVnd(o.estimatedValue) },
-    { label: `Tiền cọc ${o.depositRatePct}%`, value: formatVnd(o.depositAmount) },
+    { label: o.isPrepaidResale ? 'Giá sau giảm 20%' : 'Giá trị ước tính', value: formatVnd(o.estimatedValue) },
+    ...(o.isPrepaidResale ? [{ label: 'Thanh toán', value: resalePaymentLabel(o) }] : [{ label: `Tiền cọc ${o.depositRatePct}%`, value: formatVnd(o.depositAmount) }]),
     ...(refundPending > 0 ? [{ label: 'Tiền chờ hoàn', value: formatVnd(refundPending) }] : []),
     ...(refundPaid > 0 ? [{ label: 'Tiền đã hoàn', value: formatVnd(refundPaid) }] : []),
     ...(o.status === 'PendingDeposit' ? [{ label: 'Giữ đơn tới', value: formatDateTime(o.holdExpiresAt), tone: 'warn' as const }]
-      : d && ['Deposited', 'Confirmed', 'Delivering', 'Delivered', 'Completed'].includes(o.status) ? [{ label: 'Cọc chưa dùng', value: formatVnd(credit) }] : []),
+      : !o.isPrepaidResale && d && ['Deposited', 'Confirmed', 'Delivering', 'Delivered', 'Completed'].includes(o.status) ? [{ label: 'Cọc chưa dùng', value: formatVnd(credit) }] : []),
   ]
 
   const openSplit = () => {
@@ -140,13 +151,13 @@ export default function OrderDetailPage() {
     <>
       <OpHeading
         crumb={<OpBack href="/khach"><ArrowLeft size={16} /> Đơn của tôi</OpBack>}
-        eyebrow={`Lô ${o.batchCode}${batch.data?.title ? ` · ${batch.data.title}` : ''}`}
+        eyebrow={`${o.isPrepaidResale ? 'Mua trực tiếp' : 'Đặt trước'} · Lô ${o.batchCode}${batch.data?.title ? ` · ${batch.data.title}` : ''}`}
         title={`Đơn ${o.orderNo}`}
         action={o.status === 'Refunded' && d?.refundPending ? <OpBadge tone="warn">Chờ hoàn tiền</OpBadge> :
-          depositHoldExpired(o) ? <OpBadge>Hết hạn đặt cọc</OpBadge> : <StatusBadge kind="order" value={o.status} />}
+          depositHoldExpired(o) ? <OpBadge>Hết hạn đặt cọc</OpBadge> : customerOrderStatus(o) ? <OpBadge>{customerOrderStatus(o)}</OpBadge> : <StatusBadge kind="order" value={o.status} />}
       />
 
-      {o.status === 'Forfeited' ? <OpNote tone="danger">Đơn đã mất cọc.{o.cancelReason ? ` ${o.cancelReason}` : ''}</OpNote>
+      {o.status === 'Forfeited' ? <OpNote tone="danger">Đơn đã mất cọc{o.cancellationDepositLoss != null ? ` ${formatVnd(o.cancellationDepositLoss)}` : ''}.{o.cancelReason ? ` ${o.cancelReason}` : ''}</OpNote>
         : o.status === 'CancelRequested' ? <OpNote tone="info">Đã xin huỷ. Tiền cọc được giữ tới khi Lô đóng gọi vốn.</OpNote>
           : o.cancelReason ? <OpNote>Lý do đóng đơn: {o.cancelReason}</OpNote> : null}
 
@@ -163,6 +174,8 @@ export default function OrderDetailPage() {
 
       <div className="op-split">
         <div>
+          {o.isPrepaidResale && o.status === 'PendingPayment' && !resaleHoldExpired(o) &&
+            <Link className="op-link" to={'/khach/mua-truc-tiep#don-' + encodeURIComponent(o.orderNo)}>Xem thanh toán đơn mua trực tiếp</Link>}
           {o.status === 'PendingDeposit' && o.deposit && !d?.batchHasNoStock && (
             <div id="coc" style={{ scrollMarginTop: 90 }}>
               <OpPanel accent title="Chuyển cọc để giữ đơn">
@@ -172,7 +185,7 @@ export default function OrderDetailPage() {
           )}
           {deliveries.isPending ? <OpLoading label="Đang tải chuyến giao…" />
             : deliveries.isError ? <OpError error={deliveries.error} onRetry={() => void deliveries.refetch()} />
-              : todo.map((s) => <ShipmentCard key={s.shipmentNo} s={s} promisedAt={o.tranches.find(t => t.seq === s.trancheSeq)?.promisedAt} credit={credit} batchCode={o.batchCode} specName={specName} />)}
+              : todo.map((s) => <ShipmentCard prepaid={o.isPrepaidResale} key={s.shipmentNo} s={s} promisedAt={o.tranches.find(t => t.seq === s.trancheSeq)?.promisedAt} credit={credit} batchCode={o.batchCode} specName={specName} />)}
 
           <OpFacts items={facts} />
 
@@ -180,14 +193,14 @@ export default function OrderDetailPage() {
 
           {tab === 'order' && (
             <>
-              <OpPanel className="customer-order-detail-table" title="Quy cách đã đặt" subtitle="Giá trị là ước tính. Tiền hàng thật tính theo kg nghiệm thu của từng đợt.">
+              <OpPanel className="customer-order-detail-table" title="Quy cách đã đặt" subtitle={o.isPrepaidResale ? "Giá gói mua trực tiếp đã giảm 20%." : "Giá trị là ước tính. Tiền hàng thật tính theo kg nghiệm thu của từng đợt."}>
                 <OpTable
                   rows={o.lines}
                   rowKey={(l) => l.lineId}
                   columns={[
                     { key: 'spec', header: 'Quy cách', cell: (l) => <><b>{l.specName}</b><br /><small className="rd-muted">{formatVnd(l.pricePerKg)} / kg</small></> },
                     { key: 'qty', header: 'Đã đặt', num: true, cell: (l) => <><b>{lineQty(l)}</b>{l.mode === 'ByKg' && <><br /><small className="rd-muted">khoảng {l.convertedCrabs} con</small></>}</> },
-                    { key: 'value', header: 'Ước tính', num: true, cell: (l) => <><Money value={l.estimatedValue} /><br /><small className="rd-muted">{fmtKg(l.estimatedKg)}</small></> },
+                    { key: 'value', header: o.isPrepaidResale ? 'Thành tiền' : 'Ước tính', num: true, cell: (l) => <><Money value={l.estimatedValue} /><br /><small className="rd-muted">{fmtKg(l.estimatedKg)}</small></> },
                   ]}
                 />
               </OpPanel>
@@ -212,7 +225,7 @@ export default function OrderDetailPage() {
             </>
           )}
 
-          {tab === 'ship' && others.map((s) => <ShipmentCard key={s.shipmentNo} s={s} promisedAt={o.tranches.find(t => t.seq === s.trancheSeq)?.promisedAt} credit={credit} batchCode={o.batchCode} specName={specName} />)}
+          {tab === 'ship' && others.map((s) => <ShipmentCard prepaid={o.isPrepaidResale} key={s.shipmentNo} s={s} promisedAt={o.tranches.find(t => t.seq === s.trancheSeq)?.promisedAt} credit={credit} batchCode={o.batchCode} specName={specName} />)}
 
           {tab === 'invoice' && d && (
             <div id="hoa-don" style={{ scrollMarginTop: 90 }}>
@@ -224,7 +237,7 @@ export default function OrderDetailPage() {
         </div>
 
         <OpAside>
-          <OpFlow steps={progress(o)} />
+          {!o.isPrepaidResale && <OpFlow steps={progress(o)} />}
           <OpKv items={[
             { label: 'Giao tới', value: o.deliveryAddress },
             { label: 'Người nhận', value: [o.recipientName, o.recipientPhone, o.backupRecipientPhone].filter(Boolean).join(' · ') || 'Chưa ghi nhận' },
@@ -244,14 +257,17 @@ export default function OrderDetailPage() {
             </a>
           )}
           <a className="op-link" href={`/khach/lo/${encodeURIComponent(o.batchCode)}`}>Xem Lô {o.batchCode}</a>
-          {CANCELLABLE.includes(o.status) && (!d?.batchHasNoStock || o.status === 'PendingDeposit') && <OpBtn variant="ghost" sm onClick={() => { setReason(''); cancel.reset(); setCancelling(true) }}>Huỷ đơn</OpBtn>}
+          {!o.isPrepaidResale && CANCELLABLE.includes(o.status) && (!d?.batchHasNoStock || o.status === 'PendingDeposit') && <>
+            {cutoffText && <OpNote tone={cancellationClosed ? 'danger' : 'info'}>{cutoffText}</OpNote>}
+            <OpBtn variant="ghost" sm disabled={cancellationClosed} onClick={() => { setReason(''); cancel.reset(); setCancelling(true) }}>Huỷ đơn</OpBtn>
+          </>}
         </OpAside>
       </div>
 
       {cancelling && (
         <OpConfirm title={`Huỷ đơn ${o.orderNo}`} confirmLabel={consequence.confirm} variant="danger" pending={cancel.isPending} error={cancel.error}
-          onConfirm={() => cancel.mutate({ reason: reason.trim() || null })} onClose={() => setCancelling(false)}>
-          <OpNote tone={consequence.tone}>{consequence.text}</OpNote>
+          disabled={cancellationClosed} onConfirm={() => { if (cutoff === null || Date.now() < cutoff) cancel.mutate({ reason: reason.trim() || null }) }} onClose={() => setCancelling(false)}>
+          <OpNote tone={cancellationClosed ? 'danger' : consequence.tone}>{cancellationClosed ? cutoffText : consequence.text}</OpNote>
           <Field label="Lý do huỷ (không bắt buộc)">
             <TextArea value={reason} maxLength={300} onChange={(e) => setReason(e.target.value)} />
           </Field>
@@ -261,7 +277,7 @@ export default function OrderDetailPage() {
       {split && (
         <OpConfirm wide title="Chia lại đợt giao" confirmLabel="Lưu các đợt giao" pending={saveSplit.isPending} error={saveSplit.error} disabled={!!splitError}
           onConfirm={() => saveSplit.mutate({ tranches: toTrancheRequests(splitLines, split) })} onClose={() => setSplit(null)}>
-          <TrancheEditor lines={splitLines} value={split} onChange={setSplit} minDate={minDate} minimum={o.deliveryBasis?.farTrancheMinVnd} />
+          <TrancheEditor lines={splitLines} value={split} onChange={setSplit} minDate={minDate} />
           {splitError && <p className="op-danger" style={{ fontSize: 14 }}>{splitError}</p>}
         </OpConfirm>
       )}

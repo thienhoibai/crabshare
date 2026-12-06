@@ -2,8 +2,9 @@
    Lô → Giá và vốn (POST /api/batches hoặc PUT /api/batches/{code}) → Chi phí (PUT …/cost-plan) → Gửi duyệt (POST …/submit) hoặc huỷ (POST …/cancel). */
 import { useState } from 'react'
 import { useNavigate, useParams, useSearchParams } from 'react-router'
-import { ArrowLeft, Ban, Check, Send } from '../../shared/ui/icons'
+import { ArrowLeft, Ban, Check, FileText, Send } from '../../shared/ui/icons'
 import type { BatchResponse, CancelBatchRequest, OperatorResponse } from '../../shared/api/api.gen'
+import { openFile } from '../../shared/api/hooks'
 import {
   Field, OpAside, OpBack, OpBtn, OpConfirm, OpDl, OpError, OpFlow, OpHeading, OpLoading, OpNote, OpPanel, StatusBadge, TextArea, formatVnd, label, useGet, useSend,
   type FlowStep,
@@ -117,6 +118,7 @@ function SubmitStep({ batch }: { batch: BatchResponse }) {
           { label: 'Vốn mục tiêu', value: plan ? formatVnd(batch.targetCapital) : '—' },
           { label: 'Thù lao người nuôi', value: batch.baseRemunerationPct === null ? '—' : `${batch.baseRemunerationPct}%` },
         ]} />
+        <OpBtn full variant="ghost" disabled={!plan} onClick={() => void openFile(`${base}/contract-preview`)}><FileText size={16} /> Xem trước hợp đồng</OpBtn>
         {batch.canSubmit && <OpBtn full disabled={!ready} onClick={() => setDialog('submit')}><Send size={16} /> Gửi Admin duyệt</OpBtn>}
         {batch.canCancel && <OpBtn full variant="danger" onClick={() => setDialog('cancel')}><Ban size={16} /> Huỷ Lô</OpBtn>}
       </OpAside>
@@ -222,12 +224,7 @@ export default function OperatorBatchForm() {
       {step === 'chi-phi' && (
         <div className="bf-layout">
           <div className="bf-main">
-            <CostPlanEditor key={`${b.batchCode}-${b.costPlan?.versionNo ?? 0}`} batch={b} />
-            {b.costPlan?.status === 'Draft' && (
-              <div className="op-formfoot">
-                <OpBtn variant="ghost" onClick={() => go('gui-duyet')}>Sang bước gửi duyệt</OpBtn>
-              </div>
-            )}
+            <CostPlanEditor key={`${b.batchCode}-${b.costPlan?.versionNo ?? 0}`} batch={b} onSaved={() => go('gui-duyet')} />
           </div>
           <OpAside className="bf-summary">
             <div className="bf-summary__head">

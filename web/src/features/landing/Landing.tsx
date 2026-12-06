@@ -1,6 +1,6 @@
 import { useEffect, useRef, useState, type FormEvent, type ReactNode } from 'react'
 import { useNavigate } from 'react-router'
-import { ArrowRight, BookOpen, ChevronDown, HandCoins, Search, Sprout, Store } from '../../shared/ui/icons'
+import { ArrowRight, ArrowUpRight, BookOpen, ChevronDown, HandCoins, MapPin, ScanLine, Search, Sprout, Store } from '../../shared/ui/icons'
 import PublicHeader from '../../shared/layout/PublicHeader'
 import { LandingBatchSections, useLandingBatches } from './LandingBatches'
 import { HeroSection, TechnologySection } from './LandingMedia'
@@ -8,15 +8,16 @@ import { TwinSection } from './LandingTwin'
 import { LANDING_MEDIA, type LandingMediaContent } from './landingMediaContent'
 import './landing.css'
 import './landing-parts.css'
+import '../../shared/layout/public-scroll.css'
 
 /** Mục Công nghệ có mô hình 3D (LandingTwin.tsx) đang tạm ẩn theo ý trưởng nhóm ngày 26/11; đổi thành true để bật lại. */
 const SHOW_TWIN = false
 
 type RoleKey = 'farmer' | 'investor' | 'buyer'
 const roles: { key: RoleKey; icon: ReactNode; name: string; description: string; action: string; href: string }[] = [
-  { key: 'farmer', icon: <Sprout weight="duotone" />, name: 'Người nuôi', description: 'Mở lô, kết nối vốn và ghi nhận quá trình nuôi.', action: 'Đăng ký hộ nuôi', href: '/dang-ky-ho-nuoi' },
+  { key: 'farmer', icon: <Sprout weight="duotone" />, name: 'Người nuôi', description: 'Mở lô, gọi vốn và ghi nhật ký nuôi.', action: 'Đăng ký hộ nuôi', href: '/dang-ky-ho-nuoi' },
   { key: 'investor', icon: <HandCoins weight="duotone" />, name: 'Nhà đầu tư', description: 'Chọn lô, góp vốn và theo dõi quyết toán.', action: 'Tạo tài khoản', href: '/dang-ky' },
-  { key: 'buyer', icon: <Store weight="duotone" />, name: 'Khách mua sỉ', description: 'Chọn quy cách cua và đặt trước theo lô.', action: 'Xem các lô', href: '/lo' },
+  { key: 'buyer', icon: <Store weight="duotone" />, name: 'Khách mua sỉ', description: 'Chọn quy cách cua và đặt trước theo lô.', action: 'Xem lô nhận đặt trước', href: '/lo?filter=preorder' },
 ]
 
 function Logo() {
@@ -24,6 +25,23 @@ function Logo() {
     <img className="pub-logo__img" src="/crabshare-mark.png" width={36} height={30} alt="" />
     <span>CrabShare</span>
   </a>
+}
+
+function LandingShortcuts({ hasFarms }: { hasFarms: boolean }) {
+  const links = [
+    { href: '#gop-von', title: 'Theo dõi vốn góp', detail: 'Giải ngân và quyết toán theo lô', Icon: HandCoins },
+    hasFarms
+      ? { href: '#trai-nuoi', title: 'Tìm trại nuôi', detail: 'Vị trí và các lô tại từng trại', Icon: MapPin }
+      : { href: '#bat-dau', title: 'Tham gia CrabShare', detail: 'Chọn vai trò phù hợp', Icon: Sprout },
+    { href: '#truy-xuat', title: 'Truy xuất đơn hàng', detail: 'Tra nguồn gốc bằng mã trên đơn', Icon: ScanLine },
+  ]
+  return <nav className="ld-shortcuts" aria-label="Khám phá CrabShare"><div className="ld-wrap">
+    {links.map(({ href, title, detail, Icon }) => <a key={href} href={href}>
+      <Icon className="ld-shortcuts__icon" aria-hidden="true" />
+      <span><strong>{title}</strong><small>{detail}</small></span>
+      <ArrowUpRight className="ld-shortcuts__arrow" aria-hidden="true" />
+    </a>)}
+  </div></nav>
 }
 
 /** Hai nút cẩm nang. Bấm mở vài câu hỏi; sau này trợ lý AI dạy nuôi cua và giải đáp góp vốn, hợp đồng sẽ gắn vào đây. */
@@ -47,24 +65,28 @@ function Handbooks({ minimum }: { minimum: string | null }) {
   }, [])
   return (
     <section className="ld-sec ld-books" id="hoi-dap" aria-label="Cẩm nang">
-      <div className="ld-wrap">
-        <div className="ld-books__buttons">{books.map((book) => (
-          <button key={book.key} type="button" className="ld-book-btn" aria-expanded={open === book.key} aria-controls={`ld-book-${book.key}`}
-            onClick={() => setOpen(open === book.key ? null : book.key)}>
-            <BookOpen aria-hidden="true" />{book.title}<ChevronDown className="ld-book-btn__chev" aria-hidden="true" />
-          </button>
-        ))}</div>
-        {books.map((book) => (
-          <div key={book.key} id={`ld-book-${book.key}`} className="ld-book-panel" role="region" aria-label={book.title} hidden={open !== book.key}>
-            {book.faq.map(([question, answer]) => (
-              <details key={question} id={question === 'Lô bị lỗ thì sao?' ? 'chia' : undefined} open={question === 'Lô bị lỗ thì sao?' && window.location.hash === '#chia' ? true : undefined}>
-                <summary>{question}<span aria-hidden="true" /></summary>
-                <p>{answer}</p>
-              </details>
-            ))}
-            <p className="ld-book-panel__note">Trợ lý AI cho cẩm nang này đang được làm.</p>
-          </div>
-        ))}
+      <div className="ld-wrap ld-books__layout">
+        <header className="ld-head">
+          <h2>Hỏi đáp về nuôi cua và góp vốn</h2>
+        </header>
+        <div>
+          <div className="ld-books__buttons">{books.map((book) => (
+            <button key={book.key} type="button" className="ld-book-btn" aria-expanded={open === book.key} aria-controls={`ld-book-${book.key}`}
+              onClick={() => setOpen(open === book.key ? null : book.key)}>
+              <BookOpen aria-hidden="true" />{book.title}<ChevronDown className="ld-book-btn__chev" aria-hidden="true" />
+            </button>
+          ))}</div>
+          {books.map((book) => (
+            <div key={book.key} id={`ld-book-${book.key}`} className="ld-book-panel" role="region" aria-label={book.title} hidden={open !== book.key}>
+              {book.faq.map(([question, answer]) => (
+                <details key={question} id={question === 'Lô bị lỗ thì sao?' ? 'chia' : undefined} open={question === 'Lô bị lỗ thì sao?' && window.location.hash === '#chia' ? true : undefined}>
+                  <summary>{question}<span aria-hidden="true" /></summary>
+                  <p>{answer}</p>
+                </details>
+              ))}
+            </div>
+          ))}
+        </div>
       </div>
     </section>
   )
@@ -145,7 +167,7 @@ export default function Landing() {
   const initialAnchor = useRef(window.location.hash.slice(1))
   useEffect(() => {
     const previous = document.title
-    document.title = 'CrabShare · Góp vốn nuôi cua hộp'
+    document.title = 'CrabShare · Góp vốn nuôi cua hộp và đặt mua theo lô'
     return () => { document.title = previous }
   }, [])
   useEffect(() => {
@@ -159,11 +181,12 @@ export default function Landing() {
   }, [data.loading, data.farms.length, data.production.length, data.wholesale.length])
 
   return (
-    <div className="ld">
+    <div className="ld public-masthead">
       <a className="ld-skip" href="#noi-dung">Đến nội dung chính</a>
-      <PublicHeader variant="overlay" />
+      <PublicHeader />
       <main id="noi-dung">
         <HeroSection />
+        <LandingShortcuts hasFarms={data.farms.length > 0} />
         <LandingBatchSections data={data} />
         {SHOW_TWIN && <TwinSection />}
         <TechnologySection />

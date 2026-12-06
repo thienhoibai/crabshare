@@ -34,7 +34,7 @@ public sealed class BatchLifecycleTests(Br15Fixture f) : IClassFixture<Br15Fixtu
         title = "Lô vỗ béo cua thịt tháng 12", crabType, plannedQuantity = planned, hasHolding = true, holdingDays = 35,
         expectedAvgWeightG = 420, expectedGrade = "Cấp 1", saleDays = 14, deliveryRadiusKm = 100,
         expectedReceiptDate = DateOnly.FromDateTime(DateTime.UtcNow.AddDays(40)),
-        minViableCapital = 50_000_000, minViableBasis = "Chi phí cố định: điện, lọc nước, nhân công 50 triệu",
+        minViableCapital = 50_000_000, minViableBasis = "Chi phí cố định: điện, lọc nước, nhân công 50 triệu", minPreorderRatioPct = 30m,
         survivalThresholdPct = 85m, baseRemunerationPct = 10m,
         remunerationTiers = new[]
         {
@@ -219,11 +219,8 @@ public sealed class BatchLifecycleTests(Br15Fixture f) : IClassFixture<Br15Fixtu
                     ConfirmedAt = now, CreatedAt = now, UpdatedAt = now,
                 });
             batch.FundingDeadline = now.AddSeconds(-1);
-            // Lô này chưa có đơn đặt trước: hạ tỷ lệ đặt trước tối thiểu về 0 kể từ trước lúc mở gọi vốn.
-            db.PlatformParameters.Add(new PlatformParameter
-            {
-                ParamKey = "MinPreorderRatioPct", Value = 0, EffectiveFrom = batch.FundingOpenAt!.Value.AddSeconds(-30), CreatedAt = now,
-            });
+            // Lô này chưa có đơn đặt trước: hạ tỷ lệ đặt trước tối thiểu của chính Lô về 0 (BR-077, người nuôi khai cho từng Lô).
+            batch.MinPreorderRatioPct = 0;
             await db.SaveChangesAsync();
         }
 
@@ -281,7 +278,62 @@ public sealed class BatchLifecycleTests(Br15Fixture f) : IClassFixture<Br15Fixtu
             Assert.Equal("Cancelled", batch.Status);
             Assert.Contains("đặt trước", batch.CancelReason);
             Assert.Equal(60_000_000m, await db.PaymentInstructions.Where(p => p.InstructionType == "Refund" && p.Contribution!.BatchId == batchId).SumAsync(p => p.Amount));
+            // Ghi chú lệnh hoàn nêu đúng lý do: Lô đủ vốn, chỉ thiếu đặt trước
+            var note = await db.PaymentInstructions.Where(p => p.InstructionType == "Refund" && p.Contribution!.BatchId == batchId).Select(p => p.BeneficiaryNote).SingleAsync();
+            Assert.Contains("huỷ vì tỷ lệ đặt trước", note);
+            Assert.DoesNotContain("vốn tối thiểu", note);
         }
+    }
+
+    [Fact]
+    public async Task Funding_close_uses_the_batch_own_minimum_preorder_ratio()
+    {
+        // Lô tự khai tỷ lệ đặt trước tối thiểu 0%: đủ vốn mà chưa có đơn đặt trước nào vẫn mở (tham số nền tảng 30% thì đã huỷ, xem test trên)
+        var code = await FundingBatchAsync();
+        var investor = await f.CreateUserAsync("NĐT tỷ lệ riêng", Roles.Investor);
+        long batchId;
+        await using (var db = f.OpenDb())
+        {
+            var batch = await db.Batches.SingleAsync(b => b.BatchCode == code);
+            Assert.Equal(30m, batch.MinPreorderRatioPct);
+            batchId = batch.BatchId;
+            var now = DateTimeOffset.UtcNow;
+            db.Contributions.Add(new Contribution
+            {
+                BatchId = batchId, InvestorId = investor, Amount = 60_000_000, Status = "Confirmed", ReservedAt = now, ExpiresAt = now,
+                ConfirmedAt = now, CreatedAt = now, UpdatedAt = now,
+            });
+            batch.MinPreorderRatioPct = 0;
+            batch.FundingDeadline = now.AddSeconds(-1);
+            await db.SaveChangesAsync();
+        }
+        await using (var scope = f.Factory.Services.CreateAsyncScope())
+        {
+            var outcome = await scope.ServiceProvider.GetRequiredService<FundingCloseService>().CloseBatchAsync(batchId, CancellationToken.None);
+            Assert.Equal(FundingCloseService.OutcomeCapitalClosed, outcome!.Outcome);
+        }
+        await using (var check = f.OpenDb())
+            Assert.Equal("Sourcing", (await check.Batches.SingleAsync(b => b.BatchId == batchId)).Status);
+    }
+
+    [Fact]
+    public async Task P_batch_requires_its_own_minimum_preorder_ratio()
+    {
+        var farmer = await f.CreateFarmerAsync();
+        var buyer = await OfftakeBuyerAsync();
+        using var client = farmer.Client(f);
+
+        var json = JsonSerializer.SerializeToNode(Terms(buyer), Br15Fixture.Json)!;
+        json.AsObject().Remove("minPreorderRatioPct");
+        var missing = await client.PostAsJsonAsync("/api/batches", json, Br15Fixture.Json);
+        Assert.Equal("batch.min_preorder_ratio_required", await Br15Fixture.ErrorCode(missing));
+
+        json["minPreorderRatioPct"] = 101;
+        Assert.Equal(HttpStatusCode.BadRequest, (await client.PostAsJsonAsync("/api/batches", json, Br15Fixture.Json)).StatusCode);
+
+        json["minPreorderRatioPct"] = 20;
+        var created = await Br15Fixture.Body(await client.PostAsJsonAsync("/api/batches", json, Br15Fixture.Json));
+        Assert.Equal(20m, created.GetProperty("minPreorderRatioPct").GetDecimal());
     }
 
     [Fact]

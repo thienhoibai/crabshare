@@ -63,7 +63,7 @@ public sealed class DeliveryJobService(AppDbContext db, TimeProvider clock, IAud
     public async Task<int> CompleteOrdersAsync(CancellationToken ct)
     {
         var now = clock.GetUtcNow();
-        var due = await db.SalesOrders.Where(o => o.OrderType == "PreOrder" && o.Status == OrderStatus.Delivered && o.ReturnWindowEndsAt <= now
+        var due = await db.SalesOrders.Where(o => (o.OrderType == "PreOrder" || (o.OrderType == "InvoicedSale" && o.SaleReason == "ForfeitResale" && o.DeliverySiteId != null && o.HoldExpiresAt != null)) && o.Status == OrderStatus.Delivered && o.ReturnWindowEndsAt <= now
                 && !db.CustomerClaims.Any(c => c.OrderId == o.OrderId && (c.Status == "Open" || c.Status == "OperatorAccepted" || c.Status == "OperatorRejected" || c.Status == "Escalated")))
             .Select(o => o.OrderId).ToListAsync(ct);
         foreach (var id in due)
@@ -80,7 +80,7 @@ public sealed class DeliveryJobService(AppDbContext db, TimeProvider clock, IAud
                 order.Status = OrderStatus.Completed;
                 order.CompletedAt = order.UpdatedAt = at;
                 await db.SaveChangesAsync(ct);
-                await ledger.RecognizeAsync(order.BatchId, "PreOrderDelivered", id, Math.Max(0, invoiced - refunded), $"Đơn đặt trước {order.OrderNo}", at, ct);
+                if (!order.IsPrepaidResale) await ledger.RecognizeAsync(order.BatchId, "PreOrderDelivered", id, Math.Max(0, invoiced - refunded), $"Đơn đặt trước {order.OrderNo}", at, ct);
                 await audit.WriteAsync("sales_order", id, "complete", new { status = OrderStatus.Delivered }, new { order.Status, invoiced = (long)invoiced, refunded = (long)refunded }, at, ct);
             }, ct);
         }

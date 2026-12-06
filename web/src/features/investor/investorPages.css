@@ -149,3 +149,27 @@ html, body { overflow-x: clip; }
 @media (prefers-reduced-motion: reduce) {
   .o2--investor *, .o2--investor *::before, .o2--investor *::after { animation: none !important; transition: none !important; scroll-behavior: auto !important; }
 }
+/* Bước số tiền góp: ô số tiền "hoặc" ô tỷ lệ, gõ ô này ô kia tự tính */
+.inv-amount-or { display: grid; grid-template-columns: minmax(0, 1fr) auto minmax(0, 1fr); align-items: start; gap: 14px; }
+.inv-amount-or__word { margin-top: 38px; color: var(--muted); font-size: 14px; font-weight: 600; }
+@media (max-width: 640px) {
+  .inv-amount-or { grid-template-columns: minmax(0, 1fr); gap: 6px; }
+  .inv-amount-or__word { margin-top: 0; text-align: center; }
+}
+
+/* Thanh bước của luồng góp vốn: số thứ tự, tên bước, bước đang làm nổi bật, bước xong có dấu tích */
+.inv-stepper { list-style: none; margin: 0 0 16px; padding: 0; display: grid; grid-template-columns: repeat(5, minmax(0, 1fr)); gap: 8px; }
+.inv-stepper li { display: flex; align-items: center; gap: 8px; padding-top: 8px; border-top: 3px solid var(--line); color: var(--muted); font-size: 13px; font-weight: 600; min-width: 0; }
+.inv-stepper li.is-done { border-top-color: var(--accent, #e8590c); color: var(--ink); }
+.inv-stepper li.is-now { border-top-color: var(--accent, #e8590c); color: var(--ink); }
+.inv-stepper__dot { flex: none; display: inline-grid; place-items: center; width: 24px; height: 24px; border-radius: 50%; border: 1.5px solid currentColor; font-size: 12px; }
+.inv-stepper li.is-now .inv-stepper__dot { background: var(--accent, #e8590c); border-color: var(--accent, #e8590c); color: #fff; }
+.inv-stepper li.is-done .inv-stepper__dot { background: var(--surface); }
+.inv-stepper__label { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+@media (max-width: 640px) {
+  /* Màn hẹp: bước khác chỉ còn chấm, bước hiện tại chiếm phần còn lại để chữ không đè lên chấm bên cạnh. */
+  .inv-stepper { display: flex; }
+  .inv-stepper li { flex: none; }
+  .inv-stepper li.is-now { flex: 1 1 auto; }
+  .inv-stepper li:not(.is-now) .inv-stepper__label { display: none; }
+}

@@ -7,9 +7,54 @@ import { draftSettlement, mockAdmin, settlements, shownDateTime } from './suppor
 const [awaiting, proposed, selling, closed] = settlements
 const row = (page: Page, s: AdminSettlementSummary) => page.getByRole('row').filter({ hasText: s.batchCode })
 
+test('hiện tiến độ chi ngay trên bảng; đã gửi hết thì không gửi lại', async ({ page, api }) => {
+  const approvedAt = '2026-12-07T09:00:00Z'
+  api.get(`/api/admin/settlements/${draftSettlement.settlementId}`, {
+    ...draftSettlement, status: 'Approved', approvedAt,
+  })
+  api.get('/api/admin/payment-instructions', [
+    { type: 'Payout', status: 'Succeeded', createdAt: approvedAt },
+    { type: 'Payout', status: 'Sent', createdAt: approvedAt },
+    { type: 'PlatformFee', status: 'Sent', createdAt: approvedAt },
+    { type: 'Refund', status: 'Succeeded', createdAt: approvedAt },
+    { type: 'Payout', status: 'Succeeded', createdAt: '2026-11-01T07:00:00Z' },
+  ])
+  await page.goto(`/admin/settlements/${draftSettlement.settlementId}`)
+  await expect(page.getByRole('heading', { name: `Quyết toán ${draftSettlement.batchTitle}`, level: 1 })).toBeVisible({ timeout: 20_000 })
+  await expect(page.getByText('Ngân hàng đang xử lý', { exact: true })).toBeVisible()
+  await expect(page.getByText('1/3 lệnh thành công', { exact: true })).toBeVisible()
+  await expect(page.getByRole('button', { name: 'Gửi lệnh chi trả' })).toHaveCount(0)
+})
+
 test.beforeEach(async ({ page, api }) => {
   mockAdmin(api)
   await signIn(page, 'PlatformAdmin')
+})
+
+test('Admin xem trước khoản 1 đồng, xác nhận ghép rồi mở đúng bảng quyết toán', async ({ page, api }) => {
+  const base = '/api/admin/payments/unmatched'
+  const txn = {
+    transactionId: 82, providerTxnId: 'BS-82', batchCode: 'QT-82', amount: 1, content: 'Bổ sung',
+    matchStatus: 'Unmatched', occurredAt: '2026-12-07T01:00:00Z', receivedAt: '2026-12-07T01:00:00Z',
+    paymentRequestReference: null, paymentRequestStatus: null, paymentRequestAmount: null,
+  }
+  let matched = false
+  api.get(base, () => matched ? [] : [txn])
+  api.get(`${base}/82/orders`, [{ orderNo: 'OD82', totalAmount: 2880000, matchedAmount: 2879999 }])
+  api.post(`${base}/82/match`, () => { matched = true; return { orderNo: 'OD82', settlementId: 31 } })
+  await page.goto('/admin/finance?tab=unmatched')
+  const open = page.getByRole('button', { name: 'Đối soát', exact: true })
+  await open.click()
+  const dialog = page.getByRole('dialog', { name: 'Đối soát tiền vào' })
+  await expect(dialog.getByLabel('Đơn cần ghép')).toHaveValue('OD82')
+  await expect(dialog).toContainText(vnd(2879999))
+  await dialog.getByText('Đóng', { exact: true }).click()
+  expect(api.writes()).toEqual([])
+  await open.click()
+  await dialog.getByRole('button', { name: 'Xác nhận ghép' }).click()
+  await expect(page.getByText('Mọi giao dịch tiền vào đều đã khớp')).toBeVisible()
+  await expect(page.getByRole('link', { name: 'Mở bảng quyết toán' })).toHaveAttribute('href', '/admin/settlements/31')
+  expect(api.sent('POST', `${base}/82/match`).map(c => c.body)).toEqual([{ orderNo: 'OD82' }])
 })
 
 test('mỗi Lô hiện trạng thái, bảng quyết toán, doanh thu thực thu, góp ý và đúng một việc kế tiếp', async ({ page, api }) => {
@@ -106,6 +151,42 @@ test('máy chủ không tính được thì báo lỗi trong hộp xác nhận v
   await dialog.getByRole('button', { name: 'Tính quyết toán' }).click()
   await expect(dialog.getByText('Bảng quyết toán của Lô đã được duyệt.', { exact: true })).toBeVisible()
   await expect(page).toHaveURL(/\/admin\/settlements$/)
+})
+
+
+test('duyệt bị chặn khi còn giao dịch chưa khớp, đối soát xong mới được gửi chi và đóng lô', async ({ page, api }) => {
+  const base = `/api/admin/settlements/${draftSettlement.settlementId}`
+  api.get('/api/admin/payment-instructions', [])
+  let settlement = {
+    ...draftSettlement, status: 'Proposed', feedbackDeadline: '2020-01-01T00:00:00Z',
+    breakdown: { ...draftSettlement.breakdown, collectedDeliveryFees: 200_000 },
+  }
+  api.get(base, () => settlement)
+  const reason = 'Chưa thể duyệt quyết toán. Còn 1 giao dịch của lô chưa khớp.'
+  api.post(`${base}/approve`, () => reply(422, { status: 422, code: 'settlement.not_ready', detail: reason }))
+  await page.goto(`/admin/settlements/${settlement.settlementId}`)
+  await page.getByRole('button', { name: 'Duyệt quyết toán' }).click()
+  const review = page.getByRole('dialog', { name: 'Duyệt bảng quyết toán' })
+  await expect(review).toContainText(vnd(303_200_000))
+  await review.getByRole('button', { name: 'Duyệt và khoá số liệu' }).click()
+  await expect(review.getByText(reason)).toBeVisible()
+  await expect(page.getByRole('button', { name: 'Gửi lệnh chi trả' })).toHaveCount(0)
+
+  api.post(`${base}/approve`, () => {
+    settlement = { ...settlement, status: 'Approved' }
+    return settlement
+  })
+  api.post(`${base}/send-payouts`, () => {
+    settlement = { ...settlement, status: 'Closed', batchStatus: 'Closed' }
+    return settlement
+  })
+  await review.getByRole('button', { name: 'Duyệt và khoá số liệu' }).click()
+  await expect(page.getByRole('status').filter({ hasText: 'Các lệnh chi đang chờ gửi' })).toBeVisible()
+  await page.getByRole('button', { name: 'Gửi lệnh chi trả' }).click()
+  await page.getByRole('dialog').getByRole('button', { name: 'Gửi mọi lệnh còn chờ' }).click()
+  await expect(page.getByRole('status').filter({ hasText: 'Lô đã đóng.' })).toBeVisible()
+  await expect(page.getByRole('button', { name: 'Gửi lệnh chi trả' })).toHaveCount(0)
+  expect(api.sent('POST', `${base}/send-payouts`)).toHaveLength(1)
 })
 
 test('chưa có Lô nào tới giai đoạn quyết toán thì báo trống', async ({ page, api }) => {

@@ -1,15 +1,16 @@
 /* /nha-dau-tu/hop-dong — Hợp đồng của các khoản góp của tôi (GET /api/me/contracts): trạng thái, xem và tải PDF (GET /api/contracts/{id}/file),
-   ký khi tới lượt (POST /api/contracts/{id}/sign). Hợp đồng đang mở chọn bằng ?id=; chưa chọn thì mở hợp đồng đang chờ tôi ký. */
+   ký số khi mình chưa ký (POST /api/contracts/{id}/sign), bên nào ký trước cũng được. Hợp đồng đang mở chọn bằng ?id=; chưa chọn thì mở hợp đồng đang chờ tôi ký. */
 import { useSearchParams } from 'react-router'
 import { Download } from '../../shared/ui/icons'
 import type { ContractSummary } from '../../shared/api/api.gen'
 import { ContractViewer } from '../../shared/contracts/ContractViewer'
-import { useContract, useSignContract } from '../../shared/contracts/contractsApi'
+import { awaitsSignature, scanPending, useContract } from '../../shared/contracts/contractsApi'
+import { useSignActions } from '../../shared/contracts/useSignActions'
 import {
-  Money, OpBadge, OpBtn, OpEmpty, OpError, OpHeading, OpLoading, OpPanel, OpTable, QueryView, StatusBadge, errorMessage, openFile, useGet,
+  Money, OpBadge, OpBtn, OpEmpty, OpError, OpHeading, OpLoading, OpPanel, OpTable, QueryView, StatusBadge, openFile, useGet,
 } from '../../shared/ui/console'
 
-const waitsForMe = (c: ContractSummary) => c.nextSigner === 'Investor' && c.status !== 'Void'
+const waitsForMe = (c: ContractSummary) => awaitsSignature(c, 'Investor')
 
 export default function ContractsPage() {
   const [params, setParams] = useSearchParams()
@@ -17,16 +18,13 @@ export default function ContractsPage() {
   const picked = Number(params.get('id')) || null
   const selected = picked ?? list.data?.find(waitsForMe)?.contractId ?? null
   const contract = useContract(selected, 'Operator')
-  const sign = useSignContract()
+  const signer = useSignActions(selected)
   const c = contract.data
-  const open = (id: number) => {
-    sign.reset()
-    setParams({ id: String(id) }, { replace: true })
-  }
+  const open = (id: number) => { signer.reset(); setParams({ id: String(id) }, { replace: true }) }
 
   return (
     <>
-      <OpHeading title="Hợp đồng" description="Người nuôi ký trước, bạn ký sau." />
+      <OpHeading title="Hợp đồng" description="Xem hợp đồng rồi bấm xác nhận ký, không cần USB token." />
 
       <QueryView query={list}>
         {(rows) => rows.length === 0 ? (
@@ -40,9 +38,10 @@ export default function ContractsPage() {
                 { key: 'no', header: 'Hợp đồng', cell: (r) => <><b className="op-mono">{r.contractNo}</b><br /><small className="rd-muted">Lô {r.batchCode}</small></> },
                 { key: 'amount', header: 'Vốn góp', num: true, cell: (r) => <Money value={r.amount} /> },
                 {
-                  key: 'status', header: 'Trạng thái', cell: (r) => (waitsForMe(r)
-                    ? <OpBadge tone="gold">Tới lượt bạn ký</OpBadge>
-                    : <StatusBadge kind="contract" value={r.status} />),
+                  key: 'status', header: 'Trạng thái', cell: (r) => (scanPending(r)
+                    ? <OpBadge tone="info">Chờ duyệt</OpBadge>
+                    : waitsForMe(r) ? <OpBadge tone="gold">Tới lượt bạn ký</OpBadge>
+                      : <StatusBadge kind="contract" value={r.status} />),
                 },
                 {
                   key: 'act', header: '', cell: (r) => (
@@ -66,8 +65,7 @@ export default function ContractsPage() {
             : c && (
               <OpPanel title={`Hợp đồng ${c.contractNo}`} accent={c.canSign}>
                 {/* Ghim hợp đồng đang ký lên ?id=: ký xong nó không còn là "hợp đồng chờ tôi ký" nhưng vẫn phải hiện kết quả. */}
-                <ContractViewer contract={c} onSign={() => { setParams({ id: String(c.contractId) }, { replace: true }); sign.mutate(c.contractId) }}
-                  signing={sign.isPending} signError={sign.isError ? errorMessage(sign.error) : null} />
+                <ContractViewer contract={c} signer={{ ...signer, onSign: () => { setParams({ id: String(c.contractId) }, { replace: true }); signer.onSign() } }} />
               </OpPanel>
             )
       )}

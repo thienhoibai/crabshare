@@ -435,6 +435,7 @@ export interface BatchRequest {
   minViableCapital?: number | null
   minViableBasis?: string | null
   survivalThresholdPct?: number | null
+  minPreorderRatioPct?: number | null
   baseRemunerationPct?: number | null
   remunerationTiers?: RemunerationTierRequest[]
   floorPricePerKg?: number
@@ -485,6 +486,7 @@ export interface BatchResponse {
   canEdit: boolean
   canSubmit: boolean
   canCancel: boolean
+  minPreorderRatioPct?: number | null
 }
 
 export interface BoxEvidenceResponse {
@@ -552,6 +554,7 @@ export interface BoxRequest {
   crabCode: string
   slotCode: string
   evidenceId?: number | null
+  deviceImageId?: number | null
   replacesCrabCode?: string | null
 }
 
@@ -565,6 +568,7 @@ export interface BoxStateResponse {
   crabCondition: string | null
   assignedAt: string | null
   rowCode?: string | null
+  evidenceId?: number | null
 }
 
 export interface BulkBoxItemPatch {
@@ -717,6 +721,7 @@ export interface ContributionResponse {
   reservedAt: string
   expiresAt: string
   confirmedAt: string | null
+  paid: boolean
 }
 
 export interface CostActualRequest {
@@ -777,13 +782,13 @@ export interface CrabEventRequest {
 export interface CrabUnitResponse {
   crabCode: string
   batchCode: string
-  lotCode: string
-  originRegion: string
-  harvestedOn: string
+  lotCode: string | null
+  originRegion: string | null
+  harvestedOn: string | null
   species: string
   sex: string
   maturity: string
-  receivedWeightG: number
+  receivedWeightG: number | null
   condition: string
   inventoryStatus: string
   currentSlotCode: string | null
@@ -946,6 +951,8 @@ export interface DeviceResponse {
   autoScanEnabled?: boolean
   autoScanTimes?: string[] | null
   autoScanLastTriggeredAt?: string | null
+  borrowed?: boolean
+  usesSharedSessions?: boolean
 }
 
 export interface DirectSaleResponse {
@@ -1151,6 +1158,7 @@ export interface GoodsReceiptRequest {
   declaredCount?: number
   declaredWeightKg?: number
   siteId?: number | null
+  inspectionMode?: string
   receivedAt?: string | null
   note?: string | null
 }
@@ -1170,6 +1178,10 @@ export interface GoodsReceiptResponse {
   acceptedWeightG: number
   qcUserId: number | null
   completedAt: string | null
+  inspectionMode?: string
+  remoteSubmittedAt?: string | null
+  remoteReviewDueAt?: string | null
+  remoteReviewNote?: string | null
 }
 
 export interface GoogleLoginRequest {
@@ -1382,6 +1394,63 @@ export interface InspectionResponse {
   rejectReason: string | null
   crabCode: string | null
   weightG: number
+  intakeEvidenceId?: number | null
+  hasGradeAiWeight?: boolean
+  crabInventoryStatus?: string | null
+  slotCode?: string | null
+  boxEvidenceId?: number | null
+  intakeLatitude?: number | null
+  intakeLongitude?: number | null
+  intakeCrabDetected?: boolean | null
+  intakeCapturedAt?: string | null
+  receiptCompleted?: boolean
+}
+
+export interface RemoteIntakeQuotaResponse {
+  eligible: boolean
+  blockedReason: string | null
+  fundedQuantity: number
+  minOnSiteRequired: number
+  onSiteAccepted: number
+  minOnSitePct: number
+  maxPerReceipt: number
+  batchRemoteCap: number
+  remoteUsed: number
+  remoteRemaining: number
+  slaHours: number
+}
+
+export interface RemoteIntakeCrabRequest {
+  species: string
+  sex?: string | null
+  maturity?: string | null
+  speciesOk: boolean
+  alive: boolean
+  healthy: boolean
+  twoClaws: boolean
+  foodSafe: boolean
+  weightG?: number | null
+  weightReadingToken?: string | null
+  intakeEvidenceId?: number | null
+  slotCode?: string | null
+  boxEvidenceId?: number | null
+  deviceImageId?: number | null
+  replacesCrabCode?: string | null
+  note?: string | null
+}
+
+export interface RemoteReceiptReviewRequest {
+  decision: 'Approve' | 'RequestRetake' | 'RequireOnSite' | 'Reject'
+  note?: string | null
+  slotCodes?: string[] | null
+}
+
+export interface ReceiptCancelRequest {
+  reason?: string | null
+}
+
+export interface AdminReceiptActionRequest {
+  reason: string
 }
 
 export interface InventoryEventResponse {
@@ -1472,6 +1541,21 @@ export interface ManualCalibrationRequest {
   performedAt?: string | null
   errorG?: number | null
   note?: string | null
+}
+
+export interface MatchedOrderResponse {
+  orderNo: string
+  settlementId: number | null
+}
+
+export interface MatchOrderOption {
+  orderNo: string
+  totalAmount: number
+  matchedAmount: number
+}
+
+export interface MatchOrderRequest {
+  orderNo: string
 }
 
 export interface MeasurementValueResponse {
@@ -2146,6 +2230,11 @@ export interface PreorderResponse {
   backupRecipientPhone?: string | null
   deliveryBasis?: DeliveryBasis | null
   earliestDeliveryDate?: string | null
+  batchTitle?: string | null
+  isPrepaidResale?: boolean
+  cancellationClosesAt?: string | null
+  cancellationDepositLoss?: number | null
+  resalePaymentStatus?: string | null
 }
 
 export interface ProcurementOrderRequest {
@@ -2280,6 +2369,16 @@ export interface QcInspectorResponse {
   acceptedClaimCount: number
 }
 
+export interface QcTaskLocationResponse {
+  siteName?: string | null
+  siteType?: string | null
+  address?: string | null
+  latitude?: number | null
+  longitude?: number | null
+  contactName?: string | null
+  contactPhone?: string | null
+}
+
 export interface QcTaskResponse {
   assignmentId: number
   kind: string
@@ -2287,6 +2386,7 @@ export interface QcTaskResponse {
   targetType: string
   targetId: number
   assignedAt: string
+  location?: QcTaskLocationResponse | null
 }
 
 export interface RateOrderRequest {
@@ -2412,6 +2512,43 @@ export interface ReplaceRulesRequest {
   rules: GradeRuleRequest[]
   nearThresholdPct?: number | null
   note?: string | null
+}
+
+export interface ResalePack {
+  code: string
+  trancheId: number
+  seq: number
+  batchCode: string
+  title: string
+  count: number
+  kg: number
+  original: number
+  total: number
+  earliestDispatchDate: string | null
+}
+
+export interface ResalePurchase {
+  siteId: number
+  acceptFreshnessRisk: boolean
+  expectedTotal: number
+  packages: ResaleSelection[] | null
+}
+
+export interface ResaleReceipt {
+  orderNo: string
+  status: string
+  total: number
+  address: string
+  pendingRefund: number
+  paidRefund: number
+  payment: PaymentRequestResponse
+  hasTranches: boolean
+  sourceCode: string | null
+}
+
+export interface ResaleSelection {
+  trancheId: number
+  receiveAt: string | null
 }
 
 export interface ReserveContributionRequest {
@@ -2592,6 +2729,14 @@ export interface SettlementBreakdown {
   collectedDeliveryFees?: number
 }
 
+export interface SettlementCostDocument {
+  description: string
+  category: string
+  reference: string
+  incurredOn: string
+  amount: number
+}
+
 export interface SettlementFeedbackRequest {
   content: string
 }
@@ -2617,6 +2762,19 @@ export interface SettlementLineResponse {
   netPayout: number
   isMine: boolean
   payoutStatus: string | null
+}
+
+export interface SettlementPlannedCost {
+  description: string
+  category: string
+  amount: number
+}
+
+export interface SettlementPurchaseSource {
+  poNo: string
+  acceptedWeightG: number
+  unitPrice: number
+  amount?: number
 }
 
 export interface SettlementReadinessResponse {
@@ -2660,6 +2818,23 @@ export interface SettlementResponse {
   taxNotice: string
   auditAnchors: AuditAnchorResponse[]
   breakdown: SettlementBreakdown
+}
+
+export interface SettlementRevenueSource {
+  sourceType: string
+  orderNo: string
+  amount: number
+  recordedAt: string
+}
+
+export interface SettlementSourcesResponse {
+  plannedQuantity: number
+  fundedQuantity: number
+  unitCost: number | null
+  plannedCosts: SettlementPlannedCost[]
+  documentedCosts: SettlementCostDocument[]
+  revenue: SettlementRevenueSource[]
+  purchases: SettlementPurchaseSource[]
 }
 
 export interface SettlementSummary {

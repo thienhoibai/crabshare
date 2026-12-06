@@ -1,12 +1,12 @@
 /* Bảng chào giá theo quy cách của một Lô (BR-043): chọn quy cách từ GET /api/specs?crabType=, khai giá mỗi kg,
    khối lượng quy đổi mỗi con và số con chào bán. Cùng size thì hạng cao hơn không rẻ hơn; cùng hạng thì size lớn hơn không rẻ hơn. */
 import type { OfferRequest, SpecResponse } from '../../shared/api/api.gen'
-import { Checkbox, MoneyInput, NumberInput, OpEmpty, OpNote, QueryView, formatVnd, useGet } from '../../shared/ui/console'
+import { Checkbox, Field, MoneyInput, NumberInput, OpEmpty, OpNote, QueryView, formatVnd, useGet } from '../../shared/ui/console'
 
 const refRange = (s: { refMinPricePerKg?: number | null; refMaxPricePerKg?: number | null; refMapePct?: number | null }) =>
   s.refMinPricePerKg && s.refMaxPricePerKg
     ? `${formatVnd(s.refMinPricePerKg)} – ${formatVnd(s.refMaxPricePerKg)}${s.refMapePct != null ? ` · MAPE ${String(s.refMapePct).replace('.', ',')}%` : ''}`
-    : '—'
+    : 'Chưa có giá tham khảo'
 
 export type OfferDraft = { pricePerKg: number | null; conversionWeightG: number | null; offeredQuantity: number | null }
 export type OfferDrafts = Record<string, OfferDraft>
@@ -41,35 +41,37 @@ export default function BatchOffersEditor({ crabType, value, onChange, expectedW
       {(rows) => rows.length === 0 ? <OpEmpty title="Loại cua này chưa có quy cách nào" /> : (
         <>
           <OpNote tone="info">Khoảng giá tham khảo theo mùa vụ từ dữ liệu giá lịch sử (kèm sai số MAPE), chỉ để đối chiếu và lưu vết cùng chào giá; không phải cam kết giá bán hay kết quả tài chính.</OpNote>
-          <div className="op-tablewrap">
-            <table className="op-table">
-              <thead>
-                <tr>
-                  <th>Quy cách</th>
-                  <th>Khoảng giá tham khảo (/kg)</th>
-                  <th className="is-num" style={{ width: 180 }}>Giá mỗi kg</th>
-                  <th className="is-num" style={{ width: 140 }}>Mỗi con</th>
-                  <th className="is-num" style={{ width: 140 }}>Số con</th>
-                </tr>
-              </thead>
-              <tbody>
-                {rows.map((s) => {
-                  const o = value[s.specCode]
-                  return (
-                    <tr key={s.specCode}>
-                      <td><Checkbox checked={!!o} onChange={(on) => toggle(s, on)}><b style={{ color: 'var(--fg)' }}>{s.name}</b></Checkbox></td>
-                      <td><small className="rd-muted rd-num">{refRange(s)}</small></td>
-                      <td className="is-num">{o && <MoneyInput sm value={o.pricePerKg} onChange={(v) => patch(s.specCode, { pricePerKg: v })} aria-label={`Giá mỗi kg của ${s.name}`} />}</td>
-                      <td className="is-num">{o && <NumberInput sm unit="g" max={5000} value={o.conversionWeightG} onChange={(v) => patch(s.specCode, { conversionWeightG: v })} aria-label={`Khối lượng quy đổi mỗi con của ${s.name}`} />}</td>
-                      <td className="is-num">{o && <NumberInput sm unit="con" max={100000} value={o.offeredQuantity} onChange={(v) => patch(s.specCode, { offeredQuantity: v })} aria-label={`Số con chào bán của ${s.name}`} />}</td>
-                    </tr>
-                  )
-                })}
-              </tbody>
-              <tfoot>
-                <tr><td colSpan={4}>Tổng số con chào bán</td><td className="is-num"><b>{offered} con</b></td></tr>
-              </tfoot>
-            </table>
+          <div className="bf-offers">
+            {rows.map((s) => {
+              const o = value[s.specCode]
+              return (
+                <div key={s.specCode} className={`bf-offer${o ? ' bf-offer--on' : ''}`}>
+                  <div className="bf-offer__head">
+                    <Checkbox checked={!!o} onChange={(on) => toggle(s, on)}>
+                      <b className="bf-offer__name">{s.name}</b>
+                    </Checkbox>
+                    <small className="bf-offer__ref rd-muted rd-num">Tham khảo: {refRange(s)}</small>
+                  </div>
+                  {o && (
+                    <div className="bf-offer__fields">
+                      <Field label="Giá mỗi kg">
+                        <MoneyInput sm value={o.pricePerKg} onChange={(v) => patch(s.specCode, { pricePerKg: v })} aria-label={`Giá mỗi kg của ${s.name}`} />
+                      </Field>
+                      <Field label="Mỗi con">
+                        <NumberInput sm unit="g" max={5000} value={o.conversionWeightG} onChange={(v) => patch(s.specCode, { conversionWeightG: v })} aria-label={`Khối lượng quy đổi mỗi con của ${s.name}`} />
+                      </Field>
+                      <Field label="Số con">
+                        <NumberInput sm unit="con" max={100000} value={o.offeredQuantity} onChange={(v) => patch(s.specCode, { offeredQuantity: v })} aria-label={`Số con chào bán của ${s.name}`} />
+                      </Field>
+                    </div>
+                  )}
+                </div>
+              )
+            })}
+            <div className="bf-offers__foot">
+              <span>Tổng số con chào bán</span>
+              <b className="rd-num">{offered} con</b>
+            </div>
           </div>
         </>
       )}

@@ -4,14 +4,14 @@
    máy chủ chỉ duyệt khi số dư tài khoản của Lô khớp tổng cần chi (BR-205); mọi lệnh chi thành công thì Lô đóng (BR-209). */
 import { useState } from 'react'
 import { BadgeCheck, Calculator, Megaphone, MessagesSquare, Send, TimerOff } from '../../../shared/ui/icons'
-import type { CalculateSettlementRequest, ProposeSettlementRequest, SettlementResponse } from '../../../shared/api/api.gen'
+import type { CalculateSettlementRequest, PaymentInstructionResponse, ProposeSettlementRequest, SettlementResponse } from '../../../shared/api/api.gen'
 import {
   Field, NumberInput, OpAside, OpBtn, OpConfirm, OpDl, OpFlow, OpMore, OpNote,
-  formatDateTime, formatVnd, useSend, type FlowStep, type KvItem,
+  formatDateTime, formatVnd, useGet, useSend, type FlowStep, type KvItem,
 } from '../../../shared/ui/console'
 import { demoTools } from '../../../shared/demoTools'
 import { isPast } from '../quality/shared'
-import { isLocked, operatorPayout, requiredPayout } from './financeModel'
+import { BANK_POLL_MS, SETTLEMENT_INSTRUCTION_TYPES, awaitingBank, isLocked, operatorPayout, requiredPayout, supplierPayout } from './financeModel'
 
 type Action = 'recalculate' | 'propose' | 'approve' | 'send'
 
@@ -29,7 +29,7 @@ function payoutItems(s: SettlementResponse): (KvItem & { total?: boolean })[] {
   if (b.mode === 'A') {
     return [
       { label: 'Hoa hồng của nền tảng', value: formatVnd(b.commissionAmount) },
-      { label: 'Trả nhà cung cấp', value: formatVnd(b.supplierPayout) },
+      { label: 'Trả nhà cung cấp', value: formatVnd(supplierPayout(s)) },
       { label: 'Tổng cần chi', value: formatVnd(requiredPayout(s)), total: true },
     ]
   }
@@ -46,7 +46,11 @@ export default function SettlementActions({ s, onShowFeedback }: { s: Settlement
     quietError: true, success: 'Đã tính lại bảng quyết toán.', onSuccess: close,
   })
   const propose = useSend<SettlementResponse, ProposeSettlementRequest>('post', `${base}/propose`, { quietError: true, success: 'Đã công bố bảng quyết toán.', onSuccess: close })
-  const approve = useSend<SettlementResponse, void>('post', `${base}/approve`, { quietError: true, success: 'Đã duyệt bảng quyết toán.', onSuccess: close })
+  const approve = useSend<SettlementResponse, void>('post', `${base}/approve`, {
+    quietError: true,
+    success: (res) => res.status === 'Closed' ? 'Đã duyệt quyết toán và đóng lô.' : 'Đã duyệt quyết toán. Các lệnh chi đang chờ gửi.',
+    onSuccess: close,
+  })
   const send = useSend<SettlementResponse, void>('post', `${base}/send-payouts`, {
     quietError: true,
     success: (res) => (res.status === 'Closed' ? 'Đã chi xong mọi lệnh. Lô đã đóng.' : 'Đã gửi lệnh chi. Lô đóng khi mọi lệnh thành công; lệnh bị từ chối thì gửi lại ở mục Lệnh chi.'),
@@ -62,10 +66,21 @@ export default function SettlementActions({ s, onShowFeedback }: { s: Settlement
   const openFeedback = s.feedback.filter((f) => f.status === 'Open').length
   const paid = s.status === 'PaidOut' || s.status === 'Closed'
   const daysOk = days !== null && days >= 7 && days <= 14
+  const instructions = useGet<PaymentInstructionResponse[]>(
+    locked && mode !== 'T' ? '/api/admin/payment-instructions' : null, { BatchCode: s.batchCode },
+    { refetchInterval: s.status === 'Approved' ? BANK_POLL_MS : false },
+  )
+  const payouts = (instructions.data ?? []).filter((i) =>
+    SETTLEMENT_INSTRUCTION_TYPES.includes(i.type) && (!s.approvedAt || Date.parse(i.createdAt) >= Date.parse(s.approvedAt)))
+  const succeeded = payouts.filter((i) => i.status === 'Succeeded').length
+  const pending = payouts.filter((i) => awaitingBank(i.status)).length
+  const failed = payouts.filter((i) => i.status === 'Failed' || i.status === 'Disputed').length
+  const allDispatched = payouts.length > 0 && payouts.every((i) => i.status !== 'Created')
+  const progress = payouts.length ? `${succeeded}/${payouts.length} lệnh thành công` : undefined
 
   // Đúng một việc kế tiếp; null là đang chờ hết hạn góp ý hoặc đã xong.
   const next: Action | 'feedback' | null = locked
-    ? (s.status === 'Approved' && mode !== 'T' ? 'send' : null)
+    ? (s.status === 'Approved' && mode !== 'T' && !allDispatched ? 'send' : null)
     : !isP ? 'approve'
       : s.status === 'Draft' ? 'propose'
         : openFeedback > 0 ? 'feedback'
@@ -79,7 +94,11 @@ export default function SettlementActions({ s, onShowFeedback }: { s: Settlement
       state: locked || (published && windowOver && openFeedback === 0) ? 'done' : openFeedback > 0 ? 'bad' : 'now',
     } satisfies FlowStep] : []),
     { title: 'Duyệt', sub: s.approvedAt ? formatDateTime(s.approvedAt) : undefined, state: locked ? 'done' : next === 'approve' ? 'now' : 'todo' },
-    ...(mode !== 'T' ? [{ title: 'Gửi lệnh chi', state: paid ? 'done' : next === 'send' ? 'now' : 'todo' } satisfies FlowStep] : []),
+    ...(mode !== 'T' ? [{
+      title: pending ? 'Ngân hàng đang xử lý' : 'Gửi lệnh chi',
+      sub: progress,
+      state: failed ? 'bad' : paid ? 'done' : s.status === 'Approved' ? 'now' : 'todo',
+    } satisfies FlowStep] : []),
     { title: 'Lô đóng', state: s.status === 'Closed' ? 'done' : 'todo' },
   ]
   const devTool = demoTools && published && !windowOver
@@ -89,6 +108,9 @@ export default function SettlementActions({ s, onShowFeedback }: { s: Settlement
     <>
       <OpAside>
         <OpFlow steps={steps} />
+        {failed > 0 && !paid && (
+          <OpNote tone="danger">{failed} lệnh cần kiểm tra. Mở mục Lệnh chi để xem kết quả từng khoản.</OpNote>
+        )}
         {next === 'propose' && <OpBtn full onClick={() => { propose.reset(); setAction('propose') }}><Megaphone size={17} /> Công bố bảng</OpBtn>}
         {next === 'feedback' && <OpBtn full onClick={onShowFeedback}><MessagesSquare size={17} /> Trả lời góp ý</OpBtn>}
         {next === 'approve' && <OpBtn full onClick={() => { approve.reset(); setAction('approve') }}><BadgeCheck size={17} /> Duyệt quyết toán</OpBtn>}
@@ -148,7 +170,9 @@ export default function SettlementActions({ s, onShowFeedback }: { s: Settlement
         >
           {mode !== 'T' && <OpDl items={payoutItems(s)} />}
           <OpNote tone="danger">
-            Duyệt xong không tính lại được.{mode === 'T' ? ' Lô T không có lệnh chi nên đóng ngay.' : ''}
+            Hệ thống kiểm tra lại 6 điều kiện trước khi khoá số liệu.{mode === 'T'
+              ? ' Lô T đóng ngay sau khi duyệt.'
+              : ' Số dư phải khớp tổng cần chi. Lô đóng khi mọi lệnh chi thành công.'}
           </OpNote>
         </OpConfirm>
       )}

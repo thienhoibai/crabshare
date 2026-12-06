@@ -20,7 +20,7 @@ test.describe('/lo', () => {
     await expect(card).toContainText('Nhận đặt trước')
     await expect(card).toContainText('8 nhà đầu tư đã góp')
     await expect(card).toContainText(`${vnd(120_000_000)} / ${vnd(200_000_000)}`)
-    await expect(card).toContainText(`${vnd(480_000)} – ${vnd(520_000)} / kg`)
+    await expect(card).toContainText('480.000 – 520.000 đ/kg')
     await expect(card).toContainText('Còn đặt được khoảng 400 con')
 
     const trade = page.getByRole('link', { name: batchT.title })
@@ -210,6 +210,27 @@ test.describe('/lo/:code', () => {
     await alert.getByRole('button', { name: 'Thử lại' }).click()
     await expect.poll(() => api.sent('GET', '/api/batches/KHONG-CO').length).toBeGreaterThan(before)
   })
+})
+
+test('trang chuẩn phân hạng giữ thanh điều hướng của trang chủ trên máy tính và điện thoại', async ({ page, api }) => {
+  mockPublic(api)
+  const header = page.getByRole('banner')
+  const layout = () => header.evaluate((el) => {
+    const inner = el.querySelector('.pub-nav__in')!
+    const rect = inner.getBoundingClientRect()
+    return { top: rect.top, left: rect.left, width: rect.width, height: rect.height, background: getComputedStyle(el).backgroundColor }
+  })
+  for (const width of [1440, 390]) {
+    await page.setViewportSize({ width, height: 850 })
+    await page.goto('/')
+    await expect(header).toBeVisible()
+    const home = await layout()
+    const grading = header.getByRole('link', { name: 'Chuẩn phân hạng' })
+    await grading.click()
+    await expect(grading).toHaveAttribute('aria-current', 'page')
+    expect(await layout()).toEqual(home)
+    await expect(header.getByRole('link', { name: 'Đăng nhập' })).toBeInViewport()
+  }
 })
 
 test('/chuan-phan-hang nói rõ đây là chuẩn nội bộ tham chiếu và liệt kê quy tắc đang áp dụng', async ({ page, api }) => {

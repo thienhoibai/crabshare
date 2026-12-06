@@ -39,14 +39,16 @@ export const BANK_POLL_MS = 3000
 
 export const sum = (values: number[]) => values.reduce((a, b) => a + b, 0)
 
-/** Tiền người nuôi nhận khi duyệt bảng của Lô P: thù lao cộng phần Chi phí chuẩn chưa giải ngân, trừ lỗ vượt tổng vốn (BR-196, BR-207). */
+/** Tiền người nuôi nhận khi duyệt bảng của Lô P: thù lao cộng phần Chi phí chuẩn chưa giải ngân, trừ lỗ vượt tổng vốn và cộng lại phụ phí giao hàng đã thu (BR-196, BR-207). */
 export const operatorPayout = (s: SettlementResponse) =>
-  s.breakdown.mode === 'P' ? s.operatorRemuneration + Math.max(0, s.breakdown.undisbursedCost - s.uncoveredLoss) : 0
+  s.breakdown.mode === 'P' ? s.operatorRemuneration + Math.max(0, s.breakdown.undisbursedCost - s.uncoveredLoss) + (s.breakdown.collectedDeliveryFees ?? 0) : 0
+
+export const supplierPayout = (s: SettlementResponse) => s.breakdown.supplierPayout + (s.breakdown.collectedDeliveryFees ?? 0)
 
 /** Tổng tiền phải chi khi duyệt, theo cách máy chủ đối chiếu với số dư tài khoản của Lô (BR-199, BR-205). Lô T không chi gì. */
 export const requiredPayout = (s: SettlementResponse) =>
   s.breakdown.mode === 'P' ? s.totalNetPayout + operatorPayout(s) + s.breakdown.platformFee
-    : s.breakdown.mode === 'A' ? s.breakdown.commissionAmount + s.breakdown.supplierPayout
+    : s.breakdown.mode === 'A' ? s.breakdown.commissionAmount + supplierPayout(s)
       : 0
 
 /** Bảng đã duyệt thì số liệu bị khoá (BR-206). */

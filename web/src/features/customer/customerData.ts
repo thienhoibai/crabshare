@@ -21,7 +21,7 @@ export const fmtKm = (km: number) => `${kgFormat.format(km)} km`
 export const lineQty = (l: Pick<PreorderLineResponse, 'mode' | 'qtyCrabs' | 'qtyKg'>) => (l.mode === 'ByKg' ? fmtKg(l.qtyKg) : `${l.qtyCrabs ?? 0} con`)
 
 /** Đơn còn đang chạy (chưa kết thúc, chưa huỷ). */
-export const OPEN_ORDER = ['PendingDeposit', 'Deposited', 'Confirmed', 'Delivering', 'Delivered', 'CancelRequested']
+export const OPEN_ORDER = ['PendingPayment', 'Paid', 'PendingDeposit', 'Deposited', 'Confirmed', 'Delivering', 'Delivered', 'CancelRequested']
 
 /** Đơn có thể đã có chuyến giao cần khách theo dõi. */
 export const DELIVERY_ORDER = ['Confirmed', 'Delivering', 'Delivered']
@@ -44,6 +44,24 @@ export function depositState(order: Pick<PreorderResponse, 'status'>): string | 
     default: return null
   }
 }
+
+export function resaleHoldExpired(order: PreorderResponse) {
+  return order.isPrepaidResale && order.status === 'PendingPayment' && !!order.holdExpiresAt && Date.parse(order.holdExpiresAt) <= Date.now()
+}
+
+export function resalePaymentLabel(order: PreorderResponse) {
+  switch (order.resalePaymentStatus) {
+    case 'Paid': return 'Đã thanh toán'
+    case 'Expired': return 'Hết hạn thanh toán'
+    case 'Cancelled': return 'Đã huỷ thanh toán'
+    case 'Pending': return resaleHoldExpired(order) ? 'Chờ đối soát' : 'Chờ thanh toán'
+    default: return 'Chưa có thông tin thanh toán'
+  }
+}
+
+export const customerOrderStatus = (order: PreorderResponse) =>
+  order.isPrepaidResale && order.status === 'Confirmed' ? 'Chờ trại giao' :
+    resaleHoldExpired(order) ? 'Hết thời gian giữ gói' : null
 
 /** Đợt giao sắp tới: đợt chưa hoàn tất có thứ tự nhỏ nhất. */
 export const nextTranche = (order: Pick<PreorderResponse, 'tranches'>): TrancheResponse | undefined =>
@@ -72,7 +90,9 @@ export const inReturnWindow = (s: ShipmentResponse) =>
   s.status === 'Accepted' && !!s.returnWindowEndsAt && Date.parse(s.returnWindowEndsAt) > Date.now()
 
 /** Đơn đặt trước của tôi, mới nhất trước (GET /api/preorders, tối đa 100 đơn mỗi trang). */
-export const useMyOrders = (page = 1) => useGet<PagedResultOfPreorderResponse>('/api/preorders', { page, pageSize: 100 })
+export const useMyOrders = (page = 1) => useGet<PagedResultOfPreorderResponse>('/api/preorders', { page, pageSize: 100 }, {
+  refetchInterval: q => q.state.data?.items.some(o => o.isPrepaidResale && o.status === 'PendingPayment') ? 5000 : false,
+})
 
 const deliveriesUrl = (orderNo: string) => `/api/preorders/${encodeURIComponent(orderNo)}/deliveries`
 

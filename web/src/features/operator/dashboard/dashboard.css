@@ -156,6 +156,7 @@
   display: grid;
   gap: 20px;
   min-width: 0;
+  container-type: inline-size;
 }
 
 .farm-workspace__rail {
@@ -378,6 +379,10 @@
   padding-left: 48px;
 }
 
+.farm-task__actions .rd-btn {
+  min-height: 40px;
+}
+
 @media (max-width: 480px) {
   .farm-task__actions {
     padding-left: 0;
@@ -427,21 +432,28 @@
   gap: 16px;
 }
 
-@media (max-width: 1220px) and (min-width: 1121px), (max-width: 720px) {
+@container (max-width: 680px) {
+  .farm-batch-grid {
+    grid-template-columns: minmax(0, 1fr);
+  }
+}
+
+@media (max-width: 720px) {
   .farm-batch-grid {
     grid-template-columns: minmax(0, 1fr);
   }
 }
 
 .farm-batch {
-  display: grid;
-  align-content: space-between;
+  display: flex;
+  flex-direction: column;
   gap: 16px;
   padding: 20px;
   border: 1px solid var(--line);
   border-radius: 22px;
   background: var(--surface);
   transition: border-color 0.2s;
+  container-type: inline-size;
 }
 
 .farm-batch:hover {
@@ -454,12 +466,13 @@
 
 .farm-batch__head {
   display: flex;
+  flex-direction: column;
   align-items: flex-start;
-  justify-content: space-between;
-  gap: 12px;
+  gap: 10px;
 }
 
 .farm-batch__ident {
+  width: 100%;
   min-width: 0;
   display: grid;
   gap: 6px;
@@ -470,7 +483,9 @@
   font-size: 17px;
   line-height: 1.35;
   font-weight: 700;
-  overflow-wrap: break-word;
+  overflow-wrap: normal;
+  word-break: normal;
+  text-wrap: balance;
 }
 
 .farm-batch__ident h3 a:hover {
@@ -482,14 +497,16 @@
   color: var(--muted);
   font-size: 13px;
   line-height: 1.45;
+  overflow-wrap: break-word;
 }
 
 .farm-batch__pills {
   display: flex;
   flex-wrap: wrap;
-  justify-content: flex-end;
+  justify-content: flex-start;
   gap: 6px;
-  flex: none;
+  flex: 0 1 auto;
+  max-width: 100%;
 }
 
 /* Vòng tiến độ SVG tông cam chủ đạo + 4 chỉ số */
@@ -582,6 +599,8 @@
   color: var(--fg);
   margin-top: 2px;
   font-variant-numeric: tabular-nums;
+  overflow-wrap: normal;
+  word-break: normal;
 }
 
 .farm-note {
@@ -647,8 +666,25 @@
   color: var(--farm-dark-muted);
 }
 
+@container (max-width: 420px) {
+  .farm-log-days {
+    gap: 4px;
+  }
+
+  .farm-log-day {
+    padding: 6px 2px;
+    font-size: 11px;
+    border-radius: 10px;
+  }
+
+  .farm-log-day small {
+    font-size: 10px;
+  }
+}
+
 /* Chân thẻ lô */
 .farm-batch__foot {
+  margin-top: auto;
   display: flex;
   align-items: center;
   justify-content: space-between;
@@ -679,6 +715,10 @@
   color: var(--muted);
 }
 
+a.farm-batch__dev:hover {
+  text-decoration: underline;
+}
+
 .farm-batch__dev--danger {
   color: var(--danger-ink);
   font-weight: 600;
@@ -696,3 +736,11 @@
     transition: none;
   }
 }
+
+/* Bản đồ và ảnh trong Tóm tắt hồ sơ đã gửi: không tràn khung, không đẩy vỡ cột. */
+.op-farm-map { min-width: 0; max-width: 100%; border-radius: 14px; overflow: hidden; border: 1px solid var(--line); }
+.op-farm-gallery { min-width: 0; grid-template-columns: repeat(auto-fill, minmax(140px, 1fr)); gap: 12px; }
+.op-farm-gallery .op-gallery__item { min-width: 0; }
+.op-farm-gallery .op-thumb { width: 100%; height: auto; aspect-ratio: 4 / 3; }
+.op-farm-gallery .op-thumb img { display: block; width: 100%; height: 100%; object-fit: cover; }
+.op-split > * { min-width: 0; }
