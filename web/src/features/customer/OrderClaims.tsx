@@ -28,11 +28,12 @@ interface ClaimBody {
   Photo: File
 }
 
-function ClaimForm({ orderNo, shipments, specName, weakWaived, onDone, onClose }: {
+function ClaimForm({ orderNo, shipments, specName, weakWaived, prepaid = false, onDone, onClose }: {
   orderNo: string
   shipments: ShipmentResponse[]
   specName: (code: string) => string
   /** Đơn giao xa đã xác nhận cam kết: không khiếu nại lý do cua yếu (quyết định 05/12/2026). */
+  prepaid?: boolean
   weakWaived: boolean
   onDone: (claim: ClaimResponse) => void
   onClose: () => void
@@ -89,11 +90,11 @@ function ClaimForm({ orderNo, shipments, specName, weakWaived, onDone, onClose }
             )}
           </div>
         )}
-        <RadioCards<'Return' | 'Complaint'>
+        {!prepaid && <RadioCards<'Return' | 'Complaint'>
           value={claimType}
           onChange={setClaimType}
           options={[{ value: 'Complaint', label: 'Khiếu nại', hint: 'Giữ hàng, xin hoàn tiền' }, { value: 'Return', label: 'Trả hàng' }]}
-        />
+        />}
         <div className="op-form__row">
           <Field label="Vấn đề" hint={weakWaived ? 'Bạn đã xác nhận cam kết giao xa nên không chọn được lý do cua yếu.' : undefined}>
             <Select value={issueType} onChange={(e) => setIssueType(e.target.value)}>
@@ -256,7 +257,7 @@ export function OrderClaims({ order, deliveries }: { order: PreorderResponse; de
   return (
     <>
       <div id="khieu-nai" style={{ scrollMarginTop: 90 }}>
-        <OpPanel title="Khiếu nại, trả hàng" subtitle="Gửi trong hạn đổi trả, kèm ảnh chụp. Mỗi chuyến giao một khiếu nại."
+        <OpPanel title={order.isPrepaidResale ? "Báo vấn đề về chuyến giao" : "Khiếu nại, trả hàng"} subtitle="Gửi trong hạn đổi trả, kèm ảnh chụp. Mỗi chuyến giao một khiếu nại."
           action={eligible.length > 0 ? <OpBtn variant="ghost" sm onClick={() => setCreating(true)}>Gửi khiếu nại</OpBtn> : undefined}>
           {loading && <OpLoading label="Đang tải khiếu nại…" />}
           {known.map((c) => <ClaimCard key={c.claimNo} claim={c} />)}
@@ -272,7 +273,7 @@ export function OrderClaims({ order, deliveries }: { order: PreorderResponse; de
       </div>
       {(order.status === 'Delivered' || order.status === 'Completed') && <OrderRating order={order} />}
       {creating && (
-        <ClaimForm orderNo={order.orderNo} shipments={eligible} specName={specName}
+        <ClaimForm prepaid={order.isPrepaidResale} orderNo={order.orderNo} shipments={eligible} specName={specName}
           weakWaived={!!order.outsideRadius && (order.deliveryTerms ?? '').startsWith('Cam kết giao xa')} onClose={() => setCreating(false)}
           onDone={(claim) => { remember(claim.claimNo); setCreating(false) }} />
       )}

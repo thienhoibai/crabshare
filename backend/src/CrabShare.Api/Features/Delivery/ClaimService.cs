@@ -37,10 +37,12 @@ public sealed class ClaimService(AppDbContext db, ICurrentUser me, TimeProvider 
         var claimNo = await db.InTransactionAsync(async () =>
         {
             await audit.LockAsync(ct);
-            var order = await db.SalesOrders.SingleOrDefaultAsync(o => o.OrderNo == orderNo && o.OrderType == "PreOrder", ct)
+            var order = await db.SalesOrders.SingleOrDefaultAsync(o => o.OrderNo == orderNo && (o.OrderType == "PreOrder" || (o.OrderType == "InvoicedSale" && o.SaleReason == "ForfeitResale" && o.DeliverySiteId != null && o.HoldExpiresAt != null)), ct)
                         ?? throw new NotFoundException("preorder.not_found", "Không tìm thấy đơn đặt trước.");
             if (order.CustomerId != me.UserId)
                 throw new ForbiddenException("preorder.not_owner", "Đơn này không phải của bạn.");
+            if (order.IsPrepaidResale && req.ClaimType != "Complaint")
+                throw new BusinessRuleException("resale.claim_type", "Chọn báo vấn đề về hàng đã nhận.");
             if (req.IssueType == "Weak" && PreorderService.HasLongDistanceCommitment(order))
                 throw new BusinessRuleException("claim.weak_waived_long_distance",
                     "Đơn giao xa đã xác nhận cam kết cua có thể yếu khi vận chuyển nên không khiếu nại lý do cua yếu.");
@@ -171,7 +173,7 @@ public sealed class ClaimService(AppDbContext db, ICurrentUser me, TimeProvider 
         {
             var account = await db.BatchAccounts.SingleAsync(a => a.BatchId == order.BatchId, ct);
             var instruction = await refunds.CreateRefundAsync(account.BatchRecordId, amount, null, order.OrderId,
-                $"Hoàn tiền khiếu nại {claim.ClaimNo}: {note}", now, ct);
+                $"Hoàn tiền khiếu nại {claim.ClaimNo}: {note}", now, ct, refundsResaleGoods: order.IsPrepaidResale);
             claim.RefundInstructionId = instruction.PaymentRecordId;
         }
     }
@@ -229,7 +231,7 @@ public sealed class ClaimService(AppDbContext db, ICurrentUser me, TimeProvider 
         BatchService.Validate(req);
         await db.InTransactionAsync(async () =>
         {
-            var order = await db.SalesOrders.SingleOrDefaultAsync(o => o.OrderNo == orderNo && o.OrderType == "PreOrder", ct)
+            var order = await db.SalesOrders.SingleOrDefaultAsync(o => o.OrderNo == orderNo && (o.OrderType == "PreOrder" || (o.OrderType == "InvoicedSale" && o.SaleReason == "ForfeitResale" && o.DeliverySiteId != null && o.HoldExpiresAt != null)), ct)
                         ?? throw new NotFoundException("preorder.not_found", "Không tìm thấy đơn đặt trước.");
             if (order.CustomerId != me.UserId) throw new ForbiddenException("preorder.not_owner", "Đơn này không phải của bạn.");
             if (order.Status is not (OrderStatus.Delivered or OrderStatus.Completed))

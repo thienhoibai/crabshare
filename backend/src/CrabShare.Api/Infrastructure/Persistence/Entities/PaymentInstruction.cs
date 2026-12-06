@@ -29,6 +29,9 @@ public partial class PaymentInstruction : PaymentRecord
 
     public long? OrderId { get; set; }
 
+    [System.ComponentModel.DataAnnotations.Schema.Column("refunds_resale_goods")]
+    public bool RefundsResaleGoods { get; set; }
+
     /// <summary>
     /// Giá trị: Created, Sent, Succeeded, Failed, Disputed
     /// </summary>

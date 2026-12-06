@@ -7,6 +7,7 @@ using CrabShare.Api.Common.Errors;
 using CrabShare.Api.Common.Paging;
 using CrabShare.Api.Common.Parameters;
 using CrabShare.Api.Features.Batches;
+using CrabShare.Api.Features.Delivery;
 
 using CrabShare.Api.Features.Parties;
 using CrabShare.Api.Features.Payments;
@@ -35,7 +36,7 @@ public static class PreorderStatus
 /// nên 50 lượt đặt cọc đồng thời vẫn không bán vượt số con đặt trước được (BR-055) và số lượng chào của từng quy cách (BR-089).
 /// </summary>
 public sealed partial class PreorderService(AppDbContext db, ICurrentUser me, TimeProvider clock, IAuditLog audit, PartyDirectory parties,
-    PlatformParameters parameters, PaymentRequestService payments)
+    PlatformParameters parameters, PaymentRequestService payments, SalesLedger salesLedger)
 {
     // ---------- đặt trước ----------
     public async Task<PreorderResponse> CreateAsync(PreorderRequest req, CancellationToken ct)
@@ -408,9 +409,12 @@ public sealed partial class PreorderService(AppDbContext db, ICurrentUser me, Ti
                 case PreorderStatus.Confirmed:
                     if (await db.Batches.AnyAsync(b => b.BatchId == order.BatchId && b.Status == "ClosingNoStock", ct))
                         throw new BusinessRuleException("preorder.farm_shortage", "Lô hết cua để giao. Trại xử lý huỷ đợt và hoàn phần cọc chưa dùng.");
+                    var cutoff = await CancellationClosesAtAsync(order.OrderId, ct);
+                    if (cutoff.HasValue && clock.GetUtcNow() >= cutoff.Value)
+                        throw new BusinessRuleException("preorder.cancellation_closed", "Đã hết hạn huỷ đơn. Nhà hàng chỉ được huỷ khi còn hơn 12 giờ trước chuyến xuất sớm nhất.");
                     // Đã cọc mà Lô đã mở: mất cọc, cọc thành doanh thu của Lô (BR-096).
-                    order.Status = PreorderStatus.Forfeited;
-                    order.CancelRequestedAt = order.ForfeitedAt = now;
+                    await salesLedger.ForfeitAsync(order, req.Reason?.Trim() ?? "Khách huỷ đơn", now, ct);
+                    order.CancelRequestedAt = now;
                     break;
                 default:
                     throw new BusinessRuleException("preorder.not_cancellable", "Đơn ở trạng thái này không huỷ được.");
@@ -423,6 +427,15 @@ public sealed partial class PreorderService(AppDbContext db, ICurrentUser me, Ti
         return await GetAsync(orderNo, ct);
     }
 
+    private static readonly TimeSpan BuyerCancellationNotice = TimeSpan.FromHours(12);
+
+    private async Task<DateTimeOffset?> CancellationClosesAtAsync(long orderId, CancellationToken ct)
+    {
+        var firstDeparture = await db.Shipments.Where(s => s.OrderId == orderId && s.Status == "Scheduled")
+            .MinAsync(s => (DateTimeOffset?)s.ScheduledAt, ct);
+        return firstDeparture - BuyerCancellationNotice;
+    }
+
     private async Task CancelPendingPaymentsAsync(long orderId, DateTimeOffset now, CancellationToken ct)
     {
         foreach (var r in await db.PaymentRequests.Where(r => r.OrderId == orderId && r.Status == "Pending").ToListAsync(ct))
@@ -433,18 +446,21 @@ public sealed partial class PreorderService(AppDbContext db, ICurrentUser me, Ti
     }
 
     // ---------- đọc ----------
+    private IQueryable<SalesOrder> CustomerOrders() => db.SalesOrders.AsNoTracking()
+        .Where(o => o.OrderType == "PreOrder" || (o.OrderType == "InvoicedSale" &&
+            o.SaleReason == "ForfeitResale" && o.DeliverySiteId != null));
     public async Task<PreorderResponse> GetAsync(string orderNo, CancellationToken ct)
     {
-        var order = await db.SalesOrders.AsNoTracking().SingleOrDefaultAsync(o => o.OrderNo == orderNo && o.OrderType == "PreOrder", ct)
+        var order = await CustomerOrders().SingleOrDefaultAsync(o => o.OrderNo == orderNo, ct)
                     ?? throw new NotFoundException("preorder.not_found", "Không tìm thấy đơn đặt trước.");
         await RequireViewerAsync(order, ct);
-        return await ResponseAsync(order, ct);
+        return await ResponseAsync(order, ct, includeCancellation: true);
     }
 
     public async Task<PagedResult<PreorderResponse>> MineAsync(PageQuery paging, CancellationToken ct)
     {
         var userId = me.UserId;
-        var page = await db.SalesOrders.AsNoTracking().Where(o => o.CustomerId == userId && o.OrderType == "PreOrder")
+        var page = await CustomerOrders().Where(o => o.CustomerId == userId)
             .OrderByDescending(o => o.PlacedAt).ToPagedAsync(paging, ct);
         var items = new List<PreorderResponse>();
         foreach (var o in page.Items) items.Add(await ResponseAsync(o, ct));
@@ -523,18 +539,48 @@ public sealed partial class PreorderService(AppDbContext db, ICurrentUser me, Ti
             .ToList();
     }
 
-    private async Task<PreorderResponse> ResponseAsync(SalesOrder o, CancellationToken ct)
+    private async Task<PreorderResponse> ResponseAsync(SalesOrder o, CancellationToken ct, bool includeCancellation = false)
     {
         var batch = await db.Batches.AsNoTracking().SingleAsync(b => b.BatchId == o.BatchId, ct);
         var lines = await db.SalesOrderLines.AsNoTracking().Include(l => l.Spec).Where(l => l.OrderId == o.OrderId).OrderBy(l => l.SalesRecordId)
             .Select(l => new PreorderLineResponse(l.SalesRecordId, l.Spec.SpecCode, l.Spec.Name, l.OrderMode, l.QtyCrabs, l.QtyKg, l.ConvertedCrabs,
                 (long)l.PricePerKg, l.ConversionWeightG, l.MinGradeCode, l.EstimatedKg, (long)l.EstimatedValue)).ToListAsync(ct);
         var deposit = o.Status == PreorderStatus.PendingDeposit ? await DepositAsync(o, ct) : null;
+        DateTimeOffset? cancellationClosesAt = null;
+        long? cancellationDepositLoss = null;
+        var directPurchase = o.OrderType == "InvoicedSale" && o.SaleReason == "ForfeitResale" && o.DeliverySiteId != null;
+        var crabCount = lines.Sum(l => l.ConvertedCrabs);
+        string? paymentStatus = null;
+        if (directPurchase)
+        {
+            paymentStatus = await db.PaymentRequests.AsNoTracking()
+                .Where(p => p.OrderId == o.OrderId && p.Purpose == PaymentPurposes.OrderPayment)
+                .OrderByDescending(p => p.PaymentRecordId).Select(p => p.Status).FirstOrDefaultAsync(ct);
+            // Early direct purchases tracked individual crabs before tranche lines were introduced.
+            if (lines.Count == 0)
+                crabCount = await db.InventoryAllocations.Where(a => a.OrderId == o.OrderId)
+                    .Select(a => a.CrabUnitId).Distinct().CountAsync(ct);
+        }
+        if (includeCancellation && !directPurchase)
+        {
+            if (o.Status == PreorderStatus.Confirmed)
+            {
+                cancellationClosesAt = await CancellationClosesAtAsync(o.OrderId, ct);
+                cancellationDepositLoss = (long)Math.Max(0m, await salesLedger.DepositCreditAsync(o, ct));
+            }
+            else if (o.Status == PreorderStatus.Forfeited)
+            {
+                cancellationDepositLoss = await db.RevenueLines
+                    .Where(r => r.OrderId == o.OrderId && r.SourceType == "ForfeitedDeposit")
+                    .Select(r => (long?)r.Amount).SingleOrDefaultAsync(ct)
+                    ?? (long)Math.Max(0m, await salesLedger.DepositCreditAsync(o, ct));
+            }
+        }
         return new PreorderResponse(o.OrderNo, batch.BatchCode, batch.BatchMode, o.Status, (long)(o.EstimatedValue ?? o.TotalAmount), o.DepositRatePct ?? 0,
-            (long)(o.DepositAmount ?? 0), lines.Sum(l => l.ConvertedCrabs), o.PlacedAt, o.HoldExpiresAt, o.DepositedAt, o.ConfirmedAt,
+            (long)(o.DepositAmount ?? 0), crabCount, o.PlacedAt, o.HoldExpiresAt, o.DepositedAt, o.ConfirmedAt,
             o.ShippingAddress, o.DeliveryDistanceKm, lines, await TranchesAsync(o.OrderId, ct), deposit, o.CancelReason,
             o.OutsideRadius, o.DeliveryTerms, o.DeliveryFeeTotal is { } dft ? (long)dft : null, o.RecipientName, o.RecipientPhone, o.BackupRecipientPhone,
             o.DeliveryBasisJson == null ? null : JsonSerializer.Deserialize<DeliveryBasis>(o.DeliveryBasisJson), DefaultDueDate(batch, clock.GetUtcNow()),
-            batch.Title);
+            batch.Title, directPurchase, cancellationClosesAt, cancellationDepositLoss, paymentStatus);
     }
 }

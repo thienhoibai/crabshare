@@ -34,4 +34,8 @@ public sealed class AdminSettlementsController(SettlementService settlements, Se
     [HttpGet("settlements/{id:long}")]
     [EndpointSummary("Bảng quyết toán đầy đủ cho admin: doanh thu, chi phí khoá, Pool, thù lao, từng dòng nhà đầu tư, góp ý")]
     public async Task<ActionResult<SettlementResponse>> Get(long id, CancellationToken ct) => Ok(await settlements.GetForAdminAsync(id, ct));
+
+    [HttpGet("settlements/{id:long}/sources")]
+    [EndpointSummary("Nguồn doanh thu, định mức đã khóa và chứng từ của lô đối chiếu với bảng quyết toán")]
+    public async Task<ActionResult<SettlementSourcesResponse>> Sources(long id, CancellationToken ct) => Ok(await settlements.GetSourcesAsync(id, ct));
 }

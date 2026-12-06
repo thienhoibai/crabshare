@@ -78,6 +78,10 @@ public sealed partial class PaymentWebhookService(
         db.ProviderTransactions.Add(transaction);
 
         var request = await FindRequestAsync(content, ct);
+        bool delayedResale = request is not null && request.BatchAccountId == account.BatchRecordId &&
+            request.Amount == txn.Amount && txn.OccurredAt < request.ExpiresAt && request.ExpiresAt <= now &&
+            request.Purpose == PaymentPurposes.OrderPayment && (request.Status is "Pending" or "Expired") &&
+            await RestoreTimelyResaleAsync(request, now, ct);
         string reason;
         long? refundInstructionId = null;
         if (request is null)
@@ -89,7 +93,7 @@ public sealed partial class PaymentWebhookService(
             reason = $"Mã {request.ReferenceCode} thuộc tài khoản lô khác (chuyển nhầm tài khoản).";
             request = null;
         }
-        else if (request.Status != "Pending" || request.ExpiresAt <= now || request.ExpiresAt <= txn.OccurredAt)
+        else if (!delayedResale && (request.Status != "Pending" || request.ExpiresAt <= now || request.ExpiresAt <= txn.OccurredAt))
         {
             // Tiền đến khi khoản thu đã hết hạn / huỷ / đã trả: ghi nhận trả trễ và lập lệnh hoàn (TL-10 §5.3)
             transaction.PaymentRequestId = request.PaymentRecordId;
@@ -167,6 +171,39 @@ public sealed partial class PaymentWebhookService(
         if (tokens.Count == 0) return null;
         var candidates = await db.PaymentRequests.Where(r => tokens.Contains(r.ReferenceCode)).ToListAsync(ct);
         return candidates.OrderBy(r => r.Status == "Pending" ? 0 : 1).ThenByDescending(r => r.PaymentRecordId).FirstOrDefault();
+    }
+
+    private async Task<bool> RestoreTimelyResaleAsync(PaymentRequest request, DateTimeOffset now, CancellationToken ct)
+    {
+        var order = await db.SalesOrders.SingleOrDefaultAsync(o => o.OrderId == request.OrderId, ct);
+        if (order is null || !order.IsPrepaidResale || order.PaidAt != null) return false;
+        if (order.Status == "PendingPayment") return true;
+        if (order.Status != "Cancelled" || order.CancelReason != "Hết thời gian giữ gói mua lại") return false;
+        var held = await db.InventoryAllocations.Where(a => a.OrderId == order.OrderId).ToListAsync(ct);
+        if (held.Count == 0 || held.Any(a => a.Status != "Released")) return false;
+        var ids = held.Select(a => a.CrabUnitId).ToList();
+        if (await db.InventoryAllocations.AnyAsync(a => ids.Contains(a.CrabUnitId) && a.OrderId != order.OrderId && a.ReleasedAt == null, ct)) return false;
+        var usable = await (from c in db.CrabUnits join g in db.GradeDecisions on c.CrabUnitId equals g.CrabUnitId
+            where ids.Contains(c.CrabUnitId) && (c.InventoryStatus == "Graded" || c.InventoryStatus == "Returned") &&
+                g.Status == "Approved" && g.IsCurrent && !g.IsSubstandard
+            select new { Crab = c, g.GradeDecisionId }).ToDictionaryAsync(x => x.Crab.CrabUnitId, ct);
+        if (held.Any(a => !usable.TryGetValue(a.CrabUnitId, out var x) || x.GradeDecisionId != a.GradeDecisionId)) return false;
+        foreach (var a in held)
+        {
+            a.Status = "Active";
+            a.ReleasedAt = null;
+            a.ReleaseReason = null;
+            usable[a.CrabUnitId].Crab.InventoryStatus = "Allocated";
+            usable[a.CrabUnitId].Crab.UpdatedAt = now;
+        }
+        await db.DeliveryTranches.Where(t => t.OrderId == order.OrderId)
+            .ExecuteUpdateAsync(u => u.SetProperty(t => t.Status, "Allocated").SetProperty(t => t.UpdatedAt, now), ct);
+        order.Status = "PendingPayment";
+        order.CancelledAt = null;
+        order.CancelReason = null;
+        await db.SaveChangesAsync(ct);
+        await audit.WriteAsync("sales_order", order.OrderId, "restore_timely_resale", null, new { order.Status }, now, ct);
+        return true;
     }
 
     private static WebhookResult Duplicate(ProviderTransaction existing)

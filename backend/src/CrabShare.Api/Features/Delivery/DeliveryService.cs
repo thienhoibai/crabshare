@@ -31,7 +31,7 @@ public sealed partial class DeliveryService(AppDbContext db, ICurrentUser me, Ti
         var batch = await db.Batches.AsNoTracking().SingleOrDefaultAsync(b => b.BatchCode == batchCode, ct)
                     ?? throw new NotFoundException("batch.not_found", "Không tìm thấy Lô.");
         await access.RequireOperatorOrAdminReadAsync(batch, ct);
-        var orders = await db.SalesOrders.AsNoTracking().Where(o => o.BatchId == batch.BatchId && o.OrderType == "PreOrder" &&
+        var orders = await db.SalesOrders.AsNoTracking().Where(o => o.BatchId == batch.BatchId && (o.OrderType == "PreOrder" || (o.OrderType == "InvoicedSale" && o.SaleReason == "ForfeitResale" && o.DeliverySiteId != null && o.HoldExpiresAt != null)) &&
             (OrderStatus.Allocatable.Contains(o.Status) || o.Status == OrderStatus.Delivered || o.Status == OrderStatus.Completed)).ToListAsync(ct);
         var orderIds = orders.Select(o => o.OrderId).ToList();
         var tranches = await db.DeliveryTranches.AsNoTracking().Include(t => t.Lines).Where(t => orderIds.Contains(t.OrderId))
@@ -358,6 +358,7 @@ public sealed partial class DeliveryService(AppDbContext db, ICurrentUser me, Ti
             if (prior?.Status == "Agreed") goods -= Math.Min(goods, prior.SupportAmount);
             var totalPayable = goods + deliveryFee;
             var credit = await ledger.DepositCreditAsync(order, ct);
+            if (order.IsPrepaidResale) totalPayable = Math.Min(totalPayable, await ledger.TranchePrepaymentAsync(tranche.DeliveryRecordId, ct));
             var applied = Math.Min(Math.Max(credit, 0), totalPayable);
             acceptance.Status = "Confirmed";
             acceptance.CustomerConfirmedBy = me.UserId;
@@ -422,6 +423,8 @@ public sealed partial class DeliveryService(AppDbContext db, ICurrentUser me, Ti
             var (shipment, order, _) = await LoadShipmentAsync(shipmentNo, ct);
             if (order.CustomerId != me.UserId)
                 throw new ForbiddenException("delivery.not_customer", "Chỉ khách của đơn từ chối nhận.");
+            if (order.IsPrepaidResale)
+                throw new BusinessRuleException("resale.change_of_mind", "Gói bán lại đã thanh toán. Hãy báo vấn đề khi nhận nếu trại giao sai cam kết.");
             if (shipment.Status != "Dispatched")
                 throw new BusinessRuleException("delivery.not_dispatched", "Chỉ từ chối được chuyến đang giao.");
             if (await db.ShipmentAgreements.AnyAsync(r => r.ShipmentId == shipment.DeliveryRecordId && r.Stage == "Receipt", ct))

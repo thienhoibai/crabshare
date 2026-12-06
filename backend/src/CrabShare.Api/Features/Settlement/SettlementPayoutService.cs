@@ -10,13 +10,12 @@ namespace CrabShare.Api.Features.Settlement;
 
 /// <summary>
 /// UC39 duyệt quyết toán + phát lệnh chi trả + đóng lô (TH-14, TL-14 Bước 5–6, §6.6).
-/// Duyệt: chỉ khi đã công bố, hết hạn góp ý và không còn góp ý Open → Approved (trigger khoá số liệu, BR-30), lập lệnh chi theo thứ tự
-/// TL-14 §6.6: nộp thuế người nuôi khai thay (TaxPayment), thù lao + khấu hao cho người nuôi (Payout), từng nhà đầu tư (Payout gắn dòng).
-/// Gửi lệnh đi qua <see cref="PayoutSendService"/>; khi mọi khoản của nhà đầu tư đã Succeeded thì bảng PaidOut, lô Closed
-/// (dòng thuế không chặn việc đóng lô, TL-14 §6.6).
+/// Khi duyệt, kiểm lại sáu điều kiện BR-183 và đối chiếu số dư với tổng cần chi của lô P/A.
+/// Lập lệnh chi theo phương thức của lô. Sau khi mọi lệnh thành công, đóng bảng quyết toán và lô.
 /// </summary>
 public sealed class SettlementPayoutService(
-    AppDbContext db, ICurrentUser me, IAuditLog audit, TimeProvider clock, SettlementService settlements, PayoutSendService payouts)
+    AppDbContext db, ICurrentUser me, IAuditLog audit, TimeProvider clock, SettlementService settlements,
+    SettlementReadinessService readiness, PayoutSendService payouts)
 {
     public Task<SettlementResponse> ApproveAsync(long settlementId, CancellationToken ct) => db.InTransactionAsync(async () =>
     {
@@ -46,6 +45,16 @@ public sealed class SettlementPayoutService(
         }
         if (s.Batch.BatchAccount is not { Status: "Open" } account)
             throw new BusinessRuleException("payment.batch_account_unavailable", "Tài khoản chuyên dùng của lô không ở trạng thái mở.");
+
+        var conditions = await readiness.ConditionsAsync(s.Batch, ct);
+        var pending = conditions.Where(c => !c.Met).ToList();
+        if (pending.Count > 0)
+        {
+            var reasons = pending.Select(c => c.Code == "money_matched"
+                ? $"Còn {c.Pending} giao dịch của lô chưa khớp."
+                : $"Điều kiện {c.No} chưa đạt ({c.Pending} mục chờ): {c.Description}.");
+            throw new BusinessRuleException("settlement.not_ready", $"Chưa thể duyệt quyết toán. {string.Join(" ", reasons)}");
+        }
 
         var collectedDeliveryFees = (long)(await db.Invoices.AsNoTracking()
             .Where(i => i.BatchId == s.BatchId && i.Status == "Active" && i.DeliveryFee != null)
@@ -124,7 +133,7 @@ public sealed class SettlementPayoutService(
         if (instructions.Count == 0)
             await SettlementClosing.CloseIfPaidAsync(db, audit, s.BatchId, now, ct);
         return await settlements.DescribeAsync(s.SettlementRecordId, SettlementService.Viewer.Admin, ct);
-    }, ct);
+    }, ct, System.Data.IsolationLevel.Serializable);
 
     /// <summary>Số dư theo đối soát: tiền vào trừ tiền ra đã thực hiện, trừ các lệnh chi khác đã lập mà chưa thực hiện (hoàn tiền, giải ngân).</summary>
     internal async Task<long> LedgerBalanceAsync(long batchAccountId, CancellationToken ct)
@@ -180,8 +189,7 @@ public sealed class SettlementPayoutService(
 }
 
 /// <summary>
-/// Điều kiện đóng lô (TL-14 Bước 6, §6.6): bảng đã duyệt và mọi khoản chi của nhà đầu tư đã Succeeded → bảng PaidOut → lô Closed,
-/// bảng Closed. Dòng thuế và khoản của người nuôi không chặn. Gọi BÊN TRONG transaction đã khoá chuỗi audit.
+/// BR-209: đóng lô đã duyệt khi mọi lệnh chi quyết toán đã thành công. Chạy trong transaction đã khoá chuỗi audit.
 /// </summary>
 public static class SettlementClosing
 {

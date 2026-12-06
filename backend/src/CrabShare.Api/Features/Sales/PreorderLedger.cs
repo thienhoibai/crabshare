@@ -1,6 +1,7 @@
 using CrabShare.Api.Common.Auditing;
 using CrabShare.Api.Common.Jobs;
 using CrabShare.Api.Features.Batches;
+using CrabShare.Api.Features.Delivery;
 using CrabShare.Api.Features.Parties;
 using CrabShare.Api.Features.Payments;
 using CrabShare.Api.Infrastructure.Persistence;
@@ -165,6 +166,9 @@ public sealed class PreorderHoldExpiryJob(IServiceScopeFactory scopes, ILogger<P
     protected override Task ExecuteAsync(CancellationToken stoppingToken)
         => enabled ? base.ExecuteAsync(stoppingToken) : Task.CompletedTask;
 
-    protected override Task RunAsync(IServiceProvider services, CancellationToken ct)
-        => services.GetRequiredService<PreorderHoldExpiryService>().ExpireAsync(ct);
+    protected override async Task RunAsync(IServiceProvider services, CancellationToken ct)
+    {
+        await services.GetRequiredService<PreorderHoldExpiryService>().ExpireAsync(ct);
+        await services.GetRequiredService<DirectSaleService>().ExpireResalesAsync(ct);
+    }
 }
