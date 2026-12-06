@@ -4,8 +4,22 @@ import { getBrowserPosition } from '../../shared/party/addressSearch'
 import { useRef } from 'react'
 import { useMutation, useQueryClient } from '@tanstack/react-query'
 import axios from 'axios'
-import type { EvidenceResponse, PartySiteResponse } from '../../shared/api/api.gen'
+import type { BatchResponse, EvidenceResponse, PartySiteResponse } from '../../shared/api/api.gen'
 import { errorMessage, http, toFormData, toast, type Tone } from '../../shared/ui/console'
+
+/** BR-121: trần thả bù dự kiến từ kế hoạch chi phí đã khóa trước khi có đợt lưu nuôi. */
+export function plannedMaxRestock(
+  batch: Pick<BatchResponse, 'hasHolding' | 'plannedQuantity' | 'costPlan'>,
+): number | null {
+  if (!batch.hasHolding || batch.costPlan?.status !== 'Locked' || batch.plannedQuantity <= 0) return null
+  const items = batch.costPlan.items ?? []
+  const seed = items.filter((i) => i.category === 'Seed').reduce((sum, i) => sum + i.amount, 0)
+  if (seed <= 0) return null
+  const reserve = items
+    .filter((i) => i.category === 'MortalityReserve' && (!i.costBearer || i.costBearer === 'Batch'))
+    .reduce((sum, i) => sum + i.amount, 0)
+  return Math.trunc(reserve / (seed / batch.plannedQuantity))
+}
 
 /* ---------- nhãn bổ sung ---------- */
 

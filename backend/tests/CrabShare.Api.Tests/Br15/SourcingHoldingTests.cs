@@ -464,13 +464,29 @@ public sealed class SourcingHoldingTests(Br15Fixture f) : IClassFixture<Br15Fixt
         }));
         var poNo = po.GetProperty("poNo").GetString()!;
 
-        // Phiếu #1: giao 3 con -> đạt 2, loại 1 -> hoàn tất -> PO chuyển PartiallyReceived (2/3).
+        // Không cho phép khai báo phiếu nhận vượt số con còn lại của đơn mua (3 con).
+        var overDeclared = await Br15Fixture.PostJson(o.Farmer, $"/api/procurement-orders/{poNo}/receipts", new
+        {
+            originRegion = "Năm Căn, Cà Mau", harvestedOn = DateOnly.FromDateTime(DateTime.UtcNow.AddDays(-1)), declaredSpecies = "Scylla paramamosain",
+            declaredCount = 4, declaredWeightKg = 1.6m,
+        });
+        Assert.Equal("sourcing.receipt_exceeds_po", await Br15Fixture.ErrorCode(overDeclared));
+
+        // Phiếu #1: giao 3 con -> đang chờ kiểm đủ 3/3 nên không lập thêm phiếu song song.
         var r1 = await Br15Fixture.Body(await Br15Fixture.PostJson(o.Farmer, $"/api/procurement-orders/{poNo}/receipts", new
         {
             originRegion = "Năm Căn, Cà Mau", harvestedOn = DateOnly.FromDateTime(DateTime.UtcNow.AddDays(-1)), declaredSpecies = "Scylla paramamosain",
             declaredCount = 3, declaredWeightKg = 1.2m,
         }));
         var r1No = r1.GetProperty("receiptNo").GetString()!;
+        var concurrentDenied = await Br15Fixture.PostJson(o.Farmer, $"/api/procurement-orders/{poNo}/receipts", new
+        {
+            originRegion = "Năm Căn, Cà Mau", harvestedOn = DateOnly.FromDateTime(DateTime.UtcNow), declaredSpecies = "Scylla paramamosain",
+            declaredCount = 1, declaredWeightKg = 0.4m,
+        });
+        Assert.Equal("sourcing.receipt_exceeds_po", await Br15Fixture.ErrorCode(concurrentDenied));
+
+        // Kiểm phiếu #1: đạt 2, loại 1 -> hoàn tất -> PO chuyển PartiallyReceived (2/3).
         using (var qc1 = f.Client(r1.GetProperty("qcUserId").GetInt64(), Roles.QcInspector))
         {
             await Br15Fixture.Body(await Br15Fixture.PostJson(qc1, $"/api/goods-receipts/{r1No}/inspections", Inspection()));
@@ -480,13 +496,29 @@ public sealed class SourcingHoldingTests(Br15Fixture f) : IClassFixture<Br15Fixt
             Assert.Equal("Completed", done1.GetProperty("status").GetString());
         }
 
-        // Phiếu #2: vựa chở dư 3 con để bù phần thiếu 1 con -> đạt 1 con nữa (tổng 3/3) -> con thứ 2 đạt bị chặn.
+        // Còn thiếu 1 con trên PO: lập phiếu #2 với 2 con bị chặn, lập với 1 con thành công.
+        var overRemaining = await Br15Fixture.PostJson(o.Farmer, $"/api/procurement-orders/{poNo}/receipts", new
+        {
+            originRegion = "Năm Căn, Cà Mau", harvestedOn = DateOnly.FromDateTime(DateTime.UtcNow), declaredSpecies = "Scylla paramamosain",
+            declaredCount = 2, declaredWeightKg = 0.8m,
+        });
+        Assert.Equal("sourcing.receipt_exceeds_po", await Br15Fixture.ErrorCode(overRemaining));
+
         var r2 = await Br15Fixture.Body(await Br15Fixture.PostJson(o.Farmer, $"/api/procurement-orders/{poNo}/receipts", new
         {
             originRegion = "Năm Căn, Cà Mau", harvestedOn = DateOnly.FromDateTime(DateTime.UtcNow), declaredSpecies = "Scylla paramamosain",
-            declaredCount = 3, declaredWeightKg = 1.2m,
+            declaredCount = 1, declaredWeightKg = 0.4m,
         }));
         var r2No = r2.GetProperty("receiptNo").GetString()!;
+        var r2LotCode = r2.GetProperty("lotCode").GetString()!;
+
+        // Bảo vệ lớp 2 ở InspectAsync: giả lập phiếu cũ có declaredCount = 2 vẫn chặn nhận con đạt thứ 2 vượt PO.
+        await using (var dbSeed = f.OpenDb())
+        {
+            await dbSeed.SupplyLots.Where(l => l.LotCode == r2LotCode)
+                .ExecuteUpdateAsync(s => s.SetProperty(l => l.DeclaredCount, 2));
+        }
+
         using (var qc2 = f.Client(r2.GetProperty("qcUserId").GetInt64(), Roles.QcInspector))
         {
             await Br15Fixture.Body(await Br15Fixture.PostJson(qc2, $"/api/goods-receipts/{r2No}/inspections", Inspection(weight: 390m)));
