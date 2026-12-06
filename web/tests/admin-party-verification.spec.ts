@@ -174,3 +174,74 @@ test('admin xem đầy đủ thông tin pháp lý, ĐKKD, ảnh trại và duy�
   await approveBtn.click()
   await expect.poll(() => api.sent('POST', '/api/admin/operators/61/approve')).toHaveLength(1)
 })
+
+test('hộ nuôi đã duyệt nhưng đối tác tổ chức chưa xác nhận hồ sơ pháp lý chỉ yêu cầu tick 2 mục pháp lý', async ({ page, api }) => {
+  mockAdmin(api)
+  await signIn(page, 'PlatformAdmin')
+  await page.route('https://tile.openstreetmap.org/**', (route) => route.fulfill({ status: 204 }))
+
+  const farm = {
+    operatorId: 109,
+    legalName: 'Hộ nuôi Cua Đầm Dơi',
+    taxCode: '012345678109',
+    businessRegNo: '61A8000109',
+    farmAddress: 'Đầm Dơi, Cà Mau',
+    status: 'Approved',
+    approvedSlotCapacity: 1_000_000,
+    submittedAt: '2026-12-05T10:00:00Z',
+    approvedAt: '2026-12-05T10:05:00Z',
+    approvedBy: 1,
+    partyType: 'Household',
+    hasFarmPhoto: true,
+    partyId: 109,
+    farmLatitude: 8.758123,
+    farmLongitude: 104.996456,
+    farmPhotos: [{ photoId: 201, createdAt: '2026-12-05T10:00:00Z' }],
+  }
+  const party: PartyResponse = {
+    partyId: 109, partyCode: 'DT00000109', legalName: 'Hộ nuôi Cua Đầm Dơi', partyType: 'Household',
+    registrationNo: '61A8000109', representative: 'Lê Minh Hải', phone: '0912345109',
+    verificationStatus: 'Verified', rejectReason: null, isPlatform: false,
+    roles: [{ roleType: 'Farmer', status: 'Active', validFrom: '2026-12-05T10:05:00Z', validTo: null, note: null }],
+    sites: [], legalDossierVerified: false,
+  }
+  const dossier: PartyDossierResponse = {
+    accounts: [{
+      userId: 109, fullName: 'Lê Minh Hải', email: 'hai109@example.test', phone: '0912345109', status: 'Active',
+      roles: ['Customer', 'OperatorMember'], investorVerification: null, ekycResult: null, ekycCheckedAt: null, ekycFailureReason: null,
+    }],
+    documents: [{
+      documentId: 9, docType: 'BusinessRegistration', contentType: 'image/png', note: null, uploadedAt: '2026-12-05T10:00:00Z',
+    }],
+    operator: farm,
+  }
+
+  api.get('/api/admin/parties/109', () => party)
+  api.get('/api/admin/parties/109/dossier', () => dossier)
+  api.get('/api/admin/parties/109/documents/9/file', file(PNG, 'image/png'))
+  api.get('/api/admin/operators/109/farm-photos/201', file(PNG, 'image/png'))
+  api.post('/api/admin/parties/109/verify', () => {
+    party.legalDossierVerified = true
+    return party
+  })
+
+  await page.goto('/admin/parties/109')
+  await expect(page.getByText('0/2 đã kiểm')).toBeVisible()
+  await expect(page.getByRole('checkbox', { name: /Địa chỉ và vị trí ghim/ })).toHaveCount(0)
+  await expect(page.getByRole('checkbox', { name: /Ảnh thực tế dàn nuôi/ })).toHaveCount(0)
+  await expect(page.getByText('Đã duyệt cùng hồ sơ hộ nuôi')).toHaveCount(2)
+
+  const verifyBtn = page.getByRole('button', { name: 'Xác minh đối tác' })
+  await expect(verifyBtn).toBeDisabled()
+
+  await page.getByRole('checkbox', { name: /Thông tin pháp lý, người đại diện và liên hệ/ }).click()
+  await page.getByRole('checkbox', { name: /Giấy chứng nhận ĐKKD khớp tên pháp lý và mã số/ }).click()
+  await expect(page.getByText('2/2 đã kiểm')).toBeVisible()
+  await expect(verifyBtn).toBeEnabled()
+
+  await verifyBtn.click()
+  await expect.poll(() => api.sent('POST', '/api/admin/parties/109/verify')).toHaveLength(1)
+  await expect(page.getByText('Đã xác minh đối tác.')).toBeVisible()
+  await expect(page.getByText('0/2 đã kiểm')).toHaveCount(0)
+  await expect(page.getByRole('button', { name: 'Xác minh đối tác' })).toHaveCount(0)
+})

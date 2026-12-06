@@ -126,7 +126,7 @@ export default function AdminPartyDetail() {
               : (dossier.data?.accounts.some((a) => a.ekycResult === 'Passed' || a.ekycResult === 'ExceptionApproved') ? 'eKYC đạt · chờ đối chiếu' : 'Đối chiếu CCCD / eKYC cá nhân'),
             missingSub: 'Chưa nộp giấy tờ pháp lý',
           },
-          ...(op ? [
+          ...(reviewingOperator ? [
             {
               key: 'map' as const,
               targetId: 'review-map',
@@ -152,29 +152,51 @@ export default function AdminPartyDetail() {
         const checkedCount = rawSteps.filter((s) => s.ready && s.checked).length
         const allChecked = reviewingParty && checkedCount === rawSteps.length
 
-        const steps: FlowStep[] = rawSteps.map((s, idx) => {
-          if (!reviewingParty) {
+        const farmDisplaySteps: FlowStep[] = op && !reviewingOperator ? [
+          {
+            title: 'Vị trí cơ sở nuôi trên bản đồ',
+            sub: op.status === 'Approved'
+              ? 'Đã duyệt cùng hồ sơ hộ nuôi'
+              : hasCoords ? 'Đã ghim vị trí trại · chờ kiểm tra' : 'Chưa ghim vị trí trại trên bản đồ',
+            state: op.status === 'Approved' ? 'done' : hasCoords ? 'todo' : 'bad',
+            onClick: () => scrollToReviewSection('review-map'),
+          },
+          {
+            title: 'Ảnh thực tế dàn nuôi & hộp có số',
+            sub: op.status === 'Approved'
+              ? 'Đã duyệt cùng hồ sơ hộ nuôi'
+              : photoCount > 0 ? `Đã gửi ${photoCount} ảnh · chờ kiểm tra` : 'Chưa có ảnh cơ sở nuôi',
+            state: op.status === 'Approved' ? 'done' : photoCount > 0 ? 'todo' : 'bad',
+            onClick: () => scrollToReviewSection('review-photos'),
+          },
+        ] : []
+
+        const steps: FlowStep[] = [
+          ...rawSteps.map((s, idx): FlowStep => {
+            if (!reviewingParty) {
+              return {
+                title: s.title,
+                sub: verified ? 'Đã thẩm định' : s.ready ? s.waitingSub : s.missingSub,
+                state: verified ? 'done' : s.ready ? 'todo' : 'bad',
+                onClick: () => scrollToReviewSection(s.targetId),
+              }
+            }
+            const state: FlowStep['state'] = !s.ready
+              ? 'bad'
+              : s.checked
+                ? 'done'
+                : idx === firstUncheckedIndex
+                  ? 'now'
+                  : 'todo'
             return {
               title: s.title,
-              sub: verified ? 'Đã thẩm định' : s.ready ? s.waitingSub : s.missingSub,
-              state: verified ? 'done' : s.ready ? 'todo' : 'bad',
+              sub: !s.ready ? s.missingSub : s.checked ? 'Đã kiểm tra' : s.waitingSub,
+              state,
               onClick: () => scrollToReviewSection(s.targetId),
             }
-          }
-          const state: FlowStep['state'] = !s.ready
-            ? 'bad'
-            : s.checked
-              ? 'done'
-              : idx === firstUncheckedIndex
-                ? 'now'
-                : 'todo'
-          return {
-            title: s.title,
-            sub: !s.ready ? s.missingSub : s.checked ? 'Đã kiểm tra' : s.waitingSub,
-            state,
-            onClick: () => scrollToReviewSection(s.targetId),
-          }
-        })
+          }),
+          ...farmDisplaySteps,
+        ]
 
         const availableExternalRoles = EXTERNAL_ROLES.filter(
           (roleType) => !p.roles.some((r) => r.roleType === roleType && r.validTo === null && r.status !== 'Revoked'),
@@ -287,7 +309,7 @@ export default function AdminPartyDetail() {
                     )}
                     <FarmEvidenceSection
                       farm={op}
-                      review={reviewingParty ? {
+                      review={reviewingOperator ? {
                         mapChecked: checks.map,
                         onMapCheck: (next) => setChecks((prev) => ({ ...prev, map: next })),
                         photosChecked: checks.photos,
