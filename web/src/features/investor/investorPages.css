@@ -149,3 +149,10 @@ html, body { overflow-x: clip; }
 @media (prefers-reduced-motion: reduce) {
   .o2--investor *, .o2--investor *::before, .o2--investor *::after { animation: none !important; transition: none !important; scroll-behavior: auto !important; }
 }
+/* Bước số tiền góp: ô số tiền "hoặc" ô tỷ lệ, gõ ô này ô kia tự tính */
+.inv-amount-or { display: grid; grid-template-columns: minmax(0, 1fr) auto minmax(0, 1fr); align-items: start; gap: 14px; }
+.inv-amount-or__word { margin-top: 38px; color: var(--muted); font-size: 14px; font-weight: 600; }
+@media (max-width: 640px) {
+  .inv-amount-or { grid-template-columns: minmax(0, 1fr); gap: 6px; }
+  .inv-amount-or__word { margin-top: 0; text-align: center; }
+}
