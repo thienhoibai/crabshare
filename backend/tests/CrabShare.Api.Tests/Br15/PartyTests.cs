@@ -1,4 +1,5 @@
 using System.Net;
+using System.Net.Http.Headers;
 using System.Net.Http.Json;
 using CrabShare.Api.Common.Auth;
 using CrabShare.Api.Features.Accounts;
@@ -337,5 +338,70 @@ public sealed class PartyTests(Br15Fixture f) : IClassFixture<Br15Fixture>
         Assert.Equal("Rejected", me.GetProperty("status").GetString());
         Assert.True(me.GetProperty("canEdit").GetBoolean());
         Assert.Equal("Ảnh cơ sở không rõ số hộp", me.GetProperty("rejectionReason").GetString());
+    }
+
+    [Theory]
+    [InlineData(true)]
+    [InlineData(false)]
+    public async Task Farm_approval_verifies_legal_dossier_for_organization_only_when_documents_exist(bool hasDocument)
+    {
+        var userId = await f.CreateUserAsync("Chủ hộ tổ chức", Roles.Customer);
+        var partyId = await f.PartyIdOfUserAsync(userId);
+        await using (var db = f.OpenDb())
+        {
+            var party = await db.Parties.SingleAsync(p => p.PartyId == partyId);
+            party.PartyType = "Household";
+            party.LegalName = $"Hộ kinh doanh Cua Năm Căn {f.Next()}";
+            party.Representative = "Chủ hộ tổ chức";
+            await db.SaveChangesAsync();
+        }
+
+        using var client = f.Client(userId, Roles.Customer);
+        var created = await client.PostAsJsonAsync("/api/operators", new
+        {
+            legalName = $"Hộ kinh doanh Cua Năm Căn {f.Next()}",
+            taxCode = Random.Shared.NextInt64(100000000000, 999999999999).ToString(),
+            businessRegNo = $"61A8{Random.Shared.Next(100000, 999999)}",
+            farmAddress = "Năm Căn, Cà Mau",
+            farmLatitude = 8.758123m,
+            farmLongitude = 104.996456m,
+        });
+        Assert.Equal(HttpStatusCode.Created, created.StatusCode);
+
+        long operatorId;
+        await using (var db = f.OpenDb())
+        {
+            var op = await db.Operators.SingleAsync(o => o.OperatorMembers.Any(m => m.UserId == userId));
+            operatorId = op.OperatorId;
+            op.FarmPhotoUri = "test-image.jpg";
+            if (!hasDocument)
+            {
+                op.Status = "Submitted";
+                op.SubmittedAt = DateTimeOffset.UtcNow;
+            }
+            await db.SaveChangesAsync();
+        }
+
+        if (hasDocument)
+        {
+            var photo = new ByteArrayContent(Br15Scenario.Jpeg("dkkd"));
+            photo.Headers.ContentType = new MediaTypeHeaderValue("image/jpeg");
+            using var form = new MultipartFormDataContent
+            {
+                { new StringContent("BusinessRegistration"), "DocType" },
+                { new StringContent("Giấy ĐKKD hộ kinh doanh"), "Note" },
+                { photo, "File", "dkkd.jpg" },
+            };
+            Assert.Equal(HttpStatusCode.Created, (await client.PostAsync("/api/me/party/documents", form)).StatusCode);
+            Assert.Equal(HttpStatusCode.OK, (await client.PostAsync("/api/operators/me/submit", null)).StatusCode);
+        }
+
+        using var admin = f.Admin();
+        var approve = await admin.PostAsJsonAsync($"/api/admin/operators/{operatorId}/approve", new { approvedSlotCapacity = 1_000_000 });
+        Assert.Equal(HttpStatusCode.OK, approve.StatusCode);
+
+        var partyDetail = await Br15Fixture.Body(await admin.GetAsync($"/api/admin/parties/{partyId}"));
+        Assert.Equal("Verified", partyDetail.GetProperty("verificationStatus").GetString());
+        Assert.Equal(hasDocument, partyDetail.GetProperty("legalDossierVerified").GetBoolean());
     }
 }
