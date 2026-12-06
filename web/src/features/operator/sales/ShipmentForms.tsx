@@ -74,7 +74,7 @@ export function DispatchForm({ s, allocated, nameOf }: { s: ShipmentResponse; al
 type ReceiptLine = { receivedCrabs: number | null; receivedKg: number | null; acceptedCrabs: number | null; acceptedKg: number | null }
 
 /** Nhận hàng: cân lần hai; khi có chênh lệch thì ghi thêm số con, kg khách chấp nhận, mã cua bị từ chối và lý do. */
-export function ReceiptForm({ s, shipped, nameOf, buyer = false }: { s: ShipmentResponse; shipped: Pick<AllocationResponse,'crabCode'|'crabSpecCode'|'lineSpecCode'>[]; nameOf: NameOf; buyer?: boolean }) {
+export function ReceiptForm({ s, shipped, nameOf, buyer = false, issue = false }: { issue?: boolean; s: ShipmentResponse; shipped: Pick<AllocationResponse,'crabCode'|'crabSpecCode'|'lineSpecCode'>[]; nameOf: NameOf; buyer?: boolean }) {
   const [withTare, setWithTare] = useState(false)
   const [tare, setTare] = useState<Record<number, number | null>>({})
   const [refuseAll, setRefuseAll] = useState(false)
@@ -87,7 +87,7 @@ export function ReceiptForm({ s, shipped, nameOf, buyer = false }: { s: Shipment
     acceptedKg: l.acceptedKg,
   }])))
   // Biên bản cũ đã có chênh lệch thì mở sẵn phần chi tiết.
-  const [partial, setPartial] = useState(() => !!s.acceptance && (s.acceptance.rejectedCrabs > 0 || !!s.acceptance.discrepancyReason
+  const [partial, setPartial] = useState(() => issue || !!s.acceptance && (s.acceptance.rejectedCrabs > 0 || !!s.acceptance.discrepancyReason
     || s.lines.some((l) => l.receivedCrabs !== l.dispatchedCrabs || l.acceptedKg !== l.receivedKg)))
   const [rejected, setRejected] = useState<string[]>([])
   const [reason, setReason] = useState(s.acceptance?.discrepancyReason ?? '')
@@ -149,8 +149,8 @@ export function ReceiptForm({ s, shipped, nameOf, buyer = false }: { s: Shipment
   const sumKg = values.reduce((n, l) => n + l.acceptedKg, 0)
 
   return (
-    <OpPanel accent className="os-noprint" title={buyer ? 'Ghi nhận hàng thực nhận' : s.acceptance ? 'Ghi lại cân lần hai' : 'Nhận hàng'}>
-      <form className="op-form" onSubmit={(e) => { e.preventDefault(); if (ready) { receipt.reset(); setConfirm(true) } }}>
+    <OpPanel accent className="os-noprint" title={issue ? 'Báo vấn đề khi nhận' : buyer ? 'Ghi nhận hàng thực nhận' : s.acceptance ? 'Ghi lại cân lần hai' : 'Nhận hàng'}>
+      <form className="op-form" onSubmit={(e) => { e.preventDefault(); if (ready && (!issue || reason.trim())) { receipt.reset(); setConfirm(true) } }}>
         <Checkbox checked={withTare} onChange={value => { setWithTare(value); setLines(Object.fromEntries(Object.entries(lines).map(([id,l]) => [id, { ...l, receivedKg: null, acceptedKg: null }]))) }}>Cân cả cua và rổ</Checkbox>
         {withTare && s.lines.filter(l => (l.dispatchedCrabs ?? 0) > 0).map(l => <Field key={l.lineId} label={'Khối lượng rổ rỗng · ' + nameOf(l.specCode)} required><DecimalInput unit="kg" value={tare[l.lineId] ?? null} onChange={v => setTare({ ...tare, [l.lineId]: v })}/></Field>)}
         {!partial && (
@@ -162,7 +162,7 @@ export function ReceiptForm({ s, shipped, nameOf, buyer = false }: { s: Shipment
             ))}
           </div>
         )}
-        <Checkbox checked={partial} onChange={setPartial}>Thiếu cua hoặc khách từ chối một phần</Checkbox>
+        {!issue && <Checkbox checked={partial} onChange={setPartial}>Thiếu cua hoặc khách từ chối một phần</Checkbox>}
 
         {partial && s.lines.map((l) => {
           const v = lines[l.lineId]
@@ -198,7 +198,7 @@ export function ReceiptForm({ s, shipped, nameOf, buyer = false }: { s: Shipment
         {buyer && partial && canRefuse && <Checkbox checked={refuseAll} onChange={setRefuseAll}>Từ chối cả đợt do thiếu từ 25% lượng cam kết</Checkbox>}
         {(partial || withTare || values.some((v, i) => v.receivedKg > (s.lines[i].dispatchedKg ?? 0))) && problems.length > 0 && <OpNote tone="danger">{problems.map((p) => <div key={p}>{p}</div>)}</OpNote>}
         <div className="op-formfoot">
-          <OpBtn type="submit" disabled={!ready}><ClipboardCheck size={17} /> {buyer ? 'Gửi biên bản cho trại' : 'Lập biên bản nghiệm thu'}</OpBtn>
+          <OpBtn type="submit" disabled={!ready || (issue && !reason.trim())}><ClipboardCheck size={17} /> {buyer ? 'Gửi biên bản cho trại' : 'Lập biên bản nghiệm thu'}</OpBtn>
         </div>
       </form>
 

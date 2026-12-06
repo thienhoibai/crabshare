@@ -4,6 +4,35 @@ import type { PartySiteResponse, SiteRequest } from '../src/shared/api/api.gen'
 import { expect, reply, signIn, test, vnd, type Api, type Page } from './support/app'
 import { deliveriesAccepted, mockCustomer, orderDelivering, orderPending, ordersPage, shipmentToAccept, sites } from './support/customer'
 
+for (const width of [390, 1195, 2193]) {
+  test(`địa chỉ mua trực tiếp và bản đồ điểm nhận ở chiều rộng ${width}`, async ({ page, api }) => {
+    await page.setViewportSize({ width, height: 1207 })
+    mockCustomer(api)
+    api.get('/api/customer/resales', [{ code: 'BANLAI', seq: 1, trancheId: 8, batchCode: orderPending.batchCode,
+      title: 'Cua thịt Long Bình', count: 10, kg: 3.3, original: 1419000, total: 1135200, earliestDispatchDate: null }])
+    api.get('/api/customer/resales/mine', [])
+    await signIn(page, 'Customer')
+    await page.goto('/khach/mua-truc-tiep')
+    await page.getByRole('checkbox', { name: /Trọn gói 10 con/ }).check()
+    const address = page.getByLabel('Địa chỉ nhận hàng', { exact: true })
+    await expect(address).toHaveValue('11')
+    await expect(page.getByText(sites[0].fullAddress, { exact: true })).toBeVisible()
+    await address.selectOption('12')
+    await expect(page.getByText(sites[1].fullAddress, { exact: true })).toBeVisible()
+    await expect(page.getByLabel('Bản đồ điểm nhận')).toBeVisible()
+    await page.getByRole('button', { name: 'Xem toàn Việt Nam' }).click()
+    const map = page.getByLabel('Bản đồ điểm nhận')
+    await expect(map.getByRole('button', { name: 'Quần đảo Hoàng Sa', exact: true })).toBeInViewport()
+    await expect(map.getByRole('button', { name: 'Quần đảo Trường Sa', exact: true })).toBeInViewport()
+    await page.getByRole('button', { name: 'Về điểm nhận' }).click()
+    const fits = await page.locator('.resale-pack').evaluate(el => el.scrollWidth <= el.clientWidth + 1 && el.getBoundingClientRect().right <= innerWidth)
+    expect(fits).toBe(true)
+    await address.selectOption('13')
+    await expect(map).toHaveCount(0)
+    await expect(page.getByRole('button', { name: /Giữ gói và thanh toán/ })).toBeDisabled()
+  })
+}
+
 const SHIP = shipmentToAccept.shipmentNo
 
 async function open(page: Page, api: Api, path: string) {

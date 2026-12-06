@@ -6,7 +6,7 @@ import {
   Money, OpBadge, OpEmpty, OpHeading, OpPanel, OpTabs, QueryView, StatusBadge, formatDate, label,
 } from '../../shared/ui/console'
 import { CustomerTasks } from './CustomerTasks'
-import { OPEN_ORDER, depositHoldExpired, depositState, nextTranche, orderHref, useMyOrders } from './customerData'
+import { OPEN_ORDER, customerOrderStatus, depositHoldExpired, depositState, resaleHoldExpired, resalePaymentLabel, nextTranche, orderHref, useMyOrders } from './customerData'
 
 type Filter = 'open' | 'closed' | 'all'
 
@@ -27,7 +27,9 @@ function OrderRow({ order }: { order: PreorderResponse }) {
   const next = nextTranche(order)
   const expired = depositHoldExpired(order)
   const deposit = expired ? null : depositState(order)
-  const status = expired ? 'Hết hạn đặt cọc' : label('order', order.status)
+  const direct = order.isPrepaidResale
+  const customStatus = expired ? 'Hết hạn đặt cọc' : customerOrderStatus(order)
+  const status = customStatus ?? label('order', order.status)
   return (
     <li>
       <a className="customer-order-row" href={orderHref(order.orderNo)} aria-label={`Xem đơn ${order.orderNo}, ${status}`}>
@@ -41,13 +43,17 @@ function OrderRow({ order }: { order: PreorderResponse }) {
           {order.batchTitle && <small><span>Lô</span> {order.batchTitle}</small>}
           {order.deliveryAddress && <small><span>Giao tới</span> {order.deliveryAddress}</small>}
           <div className="customer-order-row__state">
-            {expired ? <OpBadge>{status}</OpBadge> : <StatusBadge kind="order" value={order.status} />}
-            <small>Mã đơn {order.orderNo}</small>
+            {customStatus ? <OpBadge tone={direct && order.status === 'Confirmed' ? 'info' : 'mute'}>{status}</OpBadge> : <StatusBadge kind="order" value={order.status} />}
+            <small>{direct ? 'Mua trực tiếp' : 'Đặt trước'} · Mã đơn {order.orderNo}</small>
           </div>
         </div>
         <dl className="customer-order-row__facts">
-          <div><dt>Tạm tính</dt><dd><Money value={order.estimatedValue} /></dd></div>
-          <div><dt>{(deposit && DEPOSIT_TITLE[deposit]) ?? 'Tiền cọc'}</dt><dd><Money value={order.depositAmount} /></dd></div>
+          <div><dt>{direct ? 'Giá sau giảm 20%' : 'Tạm tính'}</dt><dd><Money value={order.estimatedValue} /></dd></div>
+          {direct ? (
+            <div><dt>Thanh toán</dt><dd>{resalePaymentLabel(order)}</dd></div>
+          ) : (
+            <div><dt>{(deposit && DEPOSIT_TITLE[deposit]) ?? 'Tiền cọc'}</dt><dd><Money value={order.depositAmount} /></dd></div>
+          )}
           <div>
             <dt>{next ? `Giao đợt ${next.seq}` : 'Lịch giao'}</dt>
             <dd>
@@ -77,14 +83,15 @@ export default function MyOrdersPage() {
           if (data.total === 0) {
             return (
               <OpPanel>
-                <OpEmpty title="Bạn chưa có đơn đặt trước nào">
+                <OpEmpty title="Bạn chưa có đơn hàng nào">
                   <a className="rd-btn rd-btn--primary" href="/khach/lo">Xem Lô nhận đặt trước</a>
                 </OpEmpty>
               </OpPanel>
             )
           }
-          const open = data.items.filter((o) => OPEN_ORDER.includes(o.status))
-          const closed = data.items.filter((o) => !OPEN_ORDER.includes(o.status))
+          const isOpen = (o: PreorderResponse) => OPEN_ORDER.includes(o.status) && !resaleHoldExpired(o)
+          const open = data.items.filter(isOpen)
+          const closed = data.items.filter(o => !isOpen(o))
           const filter = picked ?? (open.length > 0 ? 'open' : 'all')
           const rows = filter === 'open' ? open : filter === 'closed' ? closed : data.items
           const pages = Math.ceil(data.total / data.pageSize)
@@ -94,7 +101,7 @@ export default function MyOrdersPage() {
               <OpTabs<Filter>
                 value={filter}
                 onChange={setPicked}
-                label="Lọc đơn đặt trước"
+                label="Lọc đơn hàng"
                 items={[
                   { key: 'open', label: 'Đang xử lý', count: open.length },
                   { key: 'closed', label: 'Đã xong', count: closed.length },

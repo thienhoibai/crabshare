@@ -30,7 +30,7 @@ test.describe('nhà đầu tư', () => {
     const save = form.getByRole('button', { name: 'Lưu tài khoản' })
     // Tên chủ tài khoản điền sẵn theo tên trên hồ sơ; chưa có ngân hàng và số tài khoản thì chưa lưu được.
     await expect(form.getByLabel('Tên chủ tài khoản')).toHaveValue(HOLDER)
-    await expect(form.getByText(`Phải khớp: ${HOLDER}`)).toBeVisible()
+    await expect(form.getByText(`Phải khớp họ tên trên CCCD đã xác minh eKYC (${HOLDER})`)).toBeVisible()
     await expect(save).toBeDisabled()
     await form.getByLabel('Mã ngân hàng').fill('vcb')
     await form.getByLabel('Số tài khoản').fill('123')
@@ -53,22 +53,19 @@ test.describe('nhà đầu tư', () => {
     expect(api.writes()).toEqual(['PUT /api/me/payout-account'])
   })
 
-  test('tổ chức chưa được duyệt thấy tên doanh nghiệp và cần duyệt hồ sơ trước khi khai tài khoản', async ({ page, api }) => {
-    api.get('/api/me/party', {
-      ...party, partyType: 'Company', legalName: 'CONG TY CUA VIET', representative: HOLDER,
-      verificationStatus: 'Pending', legalDossierVerified: false,
-    })
-    api.get('/api/me/party/documents', [])
+  test('nhà đầu tư chưa xác minh eKYC cần hoàn tất xác minh trước khi khai tài khoản', async ({ page, api }) => {
+    api.get('/api/me/kyc', { verificationStatus: 'Unverified', verifiedAt: null, latestCheck: null })
+    api.get('/api/me/party', { ...party, verificationStatus: 'Unverified' })
     api.get('/api/me/payout-account', {
-      ...payoutEmpty, expectedHolderName: 'CONG TY CUA VIET', recipientVerified: false, verificationMethod: 'LegalDossier',
+      ...payoutEmpty, expectedHolderName: HOLDER, recipientVerified: false, verificationMethod: 'Ekyc',
     })
     await page.goto('/nha-dau-tu/ho-so')
-    await expect(page.getByRole('tab', { name: 'Hồ sơ đối tác' })).toHaveAttribute('aria-selected', 'true')
-    await expect(page.getByRole('tab', { name: 'Danh tính người đại diện' })).toBeVisible()
+    await expect(page.getByRole('tab', { name: 'Xác minh danh tính' })).toHaveAttribute('aria-selected', 'true')
     await page.getByRole('tab', { name: 'Tài khoản nhận tiền' }).click()
     const form = panel(page, 'Tài khoản nhận tiền')
-    await expect(form.getByText('Phải khớp: CONG TY CUA VIET')).toBeVisible()
+    await expect(form.getByText(`Phải khớp họ tên trên CCCD đã xác minh eKYC (${HOLDER})`)).toBeVisible()
     await expect(form.getByText('Hồ sơ chủ sở hữu cần được xác minh trước khi đăng ký tài khoản nhận tiền.')).toBeVisible()
+    await expect(form.getByRole('link', { name: 'Mở mục xác minh eKYC' })).toHaveAttribute('href', '/nha-dau-tu/ho-so?tab=xac-minh')
     await expect(form.getByRole('button', { name: 'Lưu tài khoản' })).toBeDisabled()
     expect(api.writes()).toEqual([])
   })
@@ -90,13 +87,13 @@ test.describe('nhà đầu tư', () => {
     await expect(page.getByRole('status').filter({ hasText: 'Đã lưu nhưng tên chủ tài khoản chưa khớp. Kiểm tra lại tên.' })).toBeVisible()
     await expect(form.getByText('Đang khoá', { exact: true })).toBeVisible()
     await expect(form.getByText('Tên chưa khớp hồ sơ')).toBeVisible()
-    await expect(form.getByText('Tên chưa khớp nên tài khoản đang khoá. Sửa tên rồi lưu lại.')).toBeVisible()
+    await expect(form.getByText(/Tên chủ tài khoản chưa khớp nên tài khoản đang khoá\./)).toBeVisible()
     await expect(form.getByText('Đang nhận tiền')).toHaveCount(0)
 
     await form.getByLabel('Tên chủ tài khoản').fill(HOLDER)
     await form.getByRole('button', { name: 'Lưu tài khoản' }).click()
     await expect(form.getByText('Đang nhận tiền')).toBeVisible()
-    await expect(form.getByText('Tên chưa khớp nên tài khoản đang khoá.')).toHaveCount(0)
+    await expect(form.getByText(/Tên chủ tài khoản chưa khớp nên tài khoản đang khoá\./)).toHaveCount(0)
     expect(api.sent('PUT', '/api/me/payout-account').map((c) => (c.body as PayoutAccountRequest).accountHolderName)).toEqual(['LE MINH KHOA', HOLDER])
   })
 
@@ -109,7 +106,7 @@ test.describe('nhà đầu tư', () => {
     await form.getByLabel('Số tài khoản').fill(INPUT.accountNo)
     await form.getByRole('button', { name: 'Lưu tài khoản' }).click()
 
-    await expect(page.getByRole('alert')).toContainText('đã được đăng ký cho chủ sở hữu khác')
+    await expect(form.getByRole('alert')).toContainText('đã được đăng ký cho chủ sở hữu khác')
     await expect(form.getByLabel('Số tài khoản')).toHaveValue(INPUT.accountNo)
     await expect(form.getByLabel('Mã ngân hàng')).toHaveValue('VCB')
     await expect(form.getByText('Đang nhận tiền')).toHaveCount(0)

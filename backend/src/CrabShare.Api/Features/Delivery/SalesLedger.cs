@@ -65,8 +65,20 @@ public sealed class SalesLedger(AppDbContext db, TimeProvider clock, IAuditLog a
     }
 
     /// <summary>Tiền cọc còn chưa trừ vào tiền hàng của các đợt đã nghiệm thu (BR-164: cọc tính trên cả đơn).</summary>
+    internal async Task<decimal> TranchePrepaymentAsync(long id, CancellationToken ct)
+    {
+        var amounts = await (from a in db.InventoryAllocations join l in db.SalesOrderLines on a.LineId equals l.SalesRecordId
+            join g in db.GradeDecisions on a.GradeDecisionId equals g.GradeDecisionId
+            where a.TrancheId == id
+            group g by new { l.SalesRecordId, l.PricePerKg } into rows
+            select new { rows.Key.PricePerKg, Grams = rows.Sum(r => r.WeightG ?? 0) }).ToListAsync(ct);
+        return amounts.Sum(v => Money(v.Grams * v.PricePerKg / 1000m));
+    }
+
+    private static decimal PaidCredit(SalesOrder order) => order.IsPrepaidResale && order.PaidAt.HasValue ? order.TotalAmount : order.DepositAmount ?? 0;
+
     public async Task<decimal> DepositCreditAsync(SalesOrder order, CancellationToken ct)
-        => (order.DepositAmount ?? 0)
+        => PaidCredit(order)
             - (await db.DeliveryTranches.Where(t => t.OrderId == order.OrderId).SumAsync(t => t.ScheduleRefund, ct) ?? 0)
             - (await db.DeliveryAcceptances.Where(a => a.OrderId == order.OrderId && a.Status == "Confirmed")
             .SumAsync(a => (decimal?)a.DepositApplied, ct) ?? 0)
@@ -78,13 +90,14 @@ public sealed class SalesLedger(AppDbContext db, TimeProvider clock, IAuditLog a
         var available = Math.Max(0, await DepositCreditAsync(order, ct));
         var estimate = order.EstimatedValue ?? order.TotalAmount;
         var hasOther = await db.DeliveryTranches.AnyAsync(t => t.OrderId == order.OrderId && t.DeliveryRecordId != tranche.DeliveryRecordId && t.Status != "Cancelled", ct);
+        if (order.IsPrepaidResale) value = await TranchePrepaymentAsync(tranche.DeliveryRecordId, ct);
         tranche.ScheduleRefund = hasOther && estimate > 0
-            ? Math.Min(available, Money((order.DepositAmount ?? 0) * value / estimate)) : available;
+            ? Math.Min(available, Money(PaidCredit(order) * value / estimate)) : available;
         if (tranche.ScheduleRefund > 0)
         {
             var account = await db.BatchAccounts.SingleAsync(a => a.BatchId == order.BatchId, ct);
             await refunds.CreateRefundAsync(account.BatchRecordId, tranche.ScheduleRefund.Value, null, order.OrderId,
-                $"Hoàn cọc đợt {tranche.Seq} do trại trễ lịch đơn {order.OrderNo}", now, ct);
+                $"Hoàn cọc đợt {tranche.Seq} do trại trễ lịch đơn {order.OrderNo}", now, ct, refundsResaleGoods: order.IsPrepaidResale);
         }
     }
 
@@ -93,12 +106,17 @@ public sealed class SalesLedger(AppDbContext db, TimeProvider clock, IAuditLog a
     {
         var available = Math.Max(0, await DepositCreditAsync(order, ct));
         var estimate = order.EstimatedValue ?? order.TotalAmount;
+        if (order.IsPrepaidResale)
+        {
+            var trancheId = await db.Shipments.Where(s => s.DeliveryRecordId == review.ShipmentId).Select(s => s.TrancheId).SingleAsync(ct);
+            trancheValue = await TranchePrepaymentAsync(trancheId, ct);
+        }
         var proportion = estimate > 0 ? Math.Min(1, trancheValue / estimate) : 0;
-        review.RefundDeposit = Math.Min(available, Money((order.DepositAmount ?? 0) * proportion));
+        review.RefundDeposit = Math.Min(available, Money(PaidCredit(order) * proportion));
         var account = await db.BatchAccounts.SingleAsync(a => a.BatchId == order.BatchId, ct);
         if (review.RefundDeposit > 0)
             await refunds.CreateRefundAsync(account.BatchRecordId, review.RefundDeposit, null, order.OrderId,
-                $"Hoàn cọc đợt giao thiếu của đơn {order.OrderNo}", now, ct);
+                $"Hoàn cọc đợt giao thiếu của đơn {order.OrderNo}", now, ct, refundsResaleGoods: order.IsPrepaidResale);
         if (support > 0)
             await refunds.CreateRefundAsync(account.BatchRecordId, support, null, order.OrderId,
                 $"Khoản hỗ trợ do thiếu cua trước xuất của đơn {order.OrderNo}", now, ct);
@@ -161,7 +179,7 @@ public sealed class SalesLedger(AppDbContext db, TimeProvider clock, IAuditLog a
         var credit = await DepositCreditAsync(order, ct);
         if (credit > 0)
             await refunds.CreateRefundAsync(account.BatchRecordId, Money(credit), null, order.OrderId,
-                $"Hoàn phần cọc chưa trừ vào tiền hàng của đơn {order.OrderNo} (BR-160, BR-167)", now, ct);
+                $"Hoàn phần cọc chưa trừ vào tiền hàng của đơn {order.OrderNo} (BR-160, BR-167)", now, ct, refundsResaleGoods: order.IsPrepaidResale);
         var previous = order.Status;
         if (tranches.Any(t => t.Status == "Completed"))
         {

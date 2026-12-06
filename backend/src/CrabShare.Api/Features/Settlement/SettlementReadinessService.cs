@@ -53,7 +53,7 @@ public sealed class SettlementReadinessService(AppDbContext db, TimeProvider clo
         var windows = await db.Shipments.CountAsync(s => s.BatchId == id && s.Status == "Accepted" && s.ReturnWindowEndsAt > now, ct)
             + await db.CustomerClaims.CountAsync(c => db.SalesOrders.Any(o => o.OrderId == c.OrderId && o.BatchId == id)
                 && (c.Status == "Open" || c.Status == "OperatorAccepted" || c.Status == "OperatorRejected" || c.Status == "Escalated"), ct);
-        var unmatched = await db.ProviderTransactions.CountAsync(t => t.BatchAccountId == account && t.Direction == "In" && t.MatchStatus == "Unmatched", ct);
+        var unmatched = await db.ProviderTransactions.CountAsync(t => t.BatchAccountId == account && t.MatchStatus == "Unmatched", ct);
         return
         [
             new(1, "crabs_closed", "Mọi con cua đã nhận đã được giao, bán, ghi chết hoặc huỷ", crabsMet, crabsPending),

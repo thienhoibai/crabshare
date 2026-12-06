@@ -1,5 +1,5 @@
-/* /nha-dau-tu/ho-so — Bốn mục (?tab=): xác minh danh tính eKYC, tài khoản nhận tiền, hồ sơ đối tác, tài khoản & bảo mật.
-   Chưa xác minh thì mở sẵn mục xác minh (cá nhân) hoặc hồ sơ đối tác (tổ chức). Đổi thông tin pháp lý đã xác minh thì cần xác minh lại. */
+/* /nha-dau-tu/ho-so — Bốn mục (?tab=): xác minh danh tính eKYC cá nhân, tài khoản nhận tiền, hồ sơ đối tác, tài khoản & bảo mật.
+   Nhà đầu tư chỉ hỗ trợ Cá nhân (eKYC CCCD). Đổi thông tin pháp lý đã xác minh thì cần xác minh lại. */
 import { useState, type FormEvent } from 'react'
 import { useSearchParams } from 'react-router'
 import { ChevronRight } from '../../shared/ui/icons'
@@ -8,10 +8,9 @@ import { useAuthStore } from '../../shared/auth/authStore'
 import KycVerification from '../accounts/KycVerification'
 import PayoutAccountForm from '../accounts/PayoutAccountForm'
 import { AccountSecuritySection, PortalRoleSwitcher, ProfileHero } from '../accounts/ProfileShared'
-import { PartyDocuments } from '../../shared/party/PartyDocuments'
 import {
-  Field, Input, OpAside, OpBadge, OpBtn, OpConfirm, OpHeading, OpKv, OpLoading, OpMore, OpNote, OpPanel, OpTabs, QueryView, Select, StatusBadge,
-  errorMessage, label, options, useGet, useSend,
+  Field, Input, OpAside, OpBadge, OpBtn, OpConfirm, OpHeading, OpKv, OpLoading, OpMore, OpNote, OpPanel, OpTabs, QueryView, StatusBadge,
+  errorMessage, label, useGet, useSend,
 } from '../../shared/ui/console'
 
 type Tab = 'xac-minh' | 'tai-khoan' | 'ho-so' | 'bao-mat'
@@ -26,9 +25,7 @@ const clean = (text: string) => text.trim() || null
 
 function PartyForm({ party }: { party: PartyResponse }) {
   const [legalName, setLegalName] = useState(party.legalName)
-  const [partyType, setPartyType] = useState(party.partyType)
   const [registrationNo, setRegistrationNo] = useState(party.registrationNo ?? '')
-  const [representative, setRepresentative] = useState(party.representative ?? '')
   const [phone, setPhone] = useState(party.phone ?? '')
   const [confirming, setConfirming] = useState(false)
   const save = useSend<PartyResponse, UpdatePartyRequest>('put', '/api/me/party', {
@@ -37,12 +34,15 @@ function PartyForm({ party }: { party: PartyResponse }) {
     onSuccess: () => setConfirming(false),
   })
 
-  const organisation = partyType !== 'Individual'
-  const dossierStatus = organisation && party.verificationStatus === 'Verified' && party.legalDossierVerified === false
-    ? 'Pending' : party.verificationStatus
-  const body: UpdatePartyRequest = { legalName: legalName.trim(), partyType, registrationNo: clean(registrationNo), representative: clean(representative), phone: clean(phone) }
-  const legalChanged = body.legalName !== party.legalName || partyType !== party.partyType || body.registrationNo !== (party.registrationNo ?? null)
-  const valid = body.legalName.length > 0 && (!organisation || !!body.representative)
+  const body: UpdatePartyRequest = {
+    legalName: legalName.trim(),
+    partyType: 'Individual',
+    registrationNo: clean(registrationNo),
+    representative: party.representative,
+    phone: clean(phone),
+  }
+  const legalChanged = body.legalName !== party.legalName || body.registrationNo !== (party.registrationNo ?? null)
+  const valid = body.legalName.length > 0
   const submit = (event: FormEvent) => {
     event.preventDefault()
     if (!valid || save.isPending) return
@@ -54,43 +54,29 @@ function PartyForm({ party }: { party: PartyResponse }) {
   return (
     <>
       <div className="op-inline">
-        <span>{organisation ? 'Hồ sơ pháp lý' : 'Hồ sơ đối tác'}</span>
-        <StatusBadge kind="verification" value={dossierStatus} />
+        <span>Hồ sơ nhà đầu tư cá nhân</span>
+        <StatusBadge kind="verification" value={party.verificationStatus} />
         {party.roles.map((r) => <OpBadge key={r.roleType}>{label('roleType', r.roleType)}</OpBadge>)}
       </div>
       {party.rejectReason && <OpNote tone="danger">Hồ sơ bị từ chối: {party.rejectReason}</OpNote>}
 
       <form className="op-form" onSubmit={submit}>
-        <div className="op-form__row">
-          <Field label="Tên pháp lý" required>
-            <Input value={legalName} maxLength={200} onChange={(e) => setLegalName(e.target.value)} />
-          </Field>
-          <Field label="Loại đối tác">
-            <Select value={partyType} onChange={(e) => setPartyType(e.target.value)}>
-              {options('partyType').map((o) => <option key={o.value} value={o.value}>{o.label}</option>)}
-            </Select>
-          </Field>
-        </div>
-        {organisation && (
-          <Field label="Người đại diện" required>
-            <Input value={representative} maxLength={150} onChange={(e) => setRepresentative(e.target.value)} />
-          </Field>
-        )}
+        <Field label="Họ và tên pháp lý (theo CCCD)" required>
+          <Input value={legalName} maxLength={200} onChange={(e) => setLegalName(e.target.value)} />
+        </Field>
         <OpMore label="Tuỳ chọn thêm">
           <div className="op-form__row">
             <Field label="Số điện thoại">
               <Input value={phone} maxLength={15} inputMode="tel" autoComplete="tel" onChange={(e) => setPhone(e.target.value)} />
             </Field>
-            <Field label="Mã số thuế hoặc số đăng ký">
-              <Input value={registrationNo} maxLength={30} onChange={(e) => setRegistrationNo(e.target.value)} />
+            <Field label="Số CCCD / Mã số thuế cá nhân" hint="12 chữ số định danh cá nhân (tùy chọn).">
+              <Input value={registrationNo} maxLength={12} inputMode="numeric" onChange={(e) => setRegistrationNo(e.target.value)} />
             </Field>
-            {!organisation && (
-              <Field label="Người đại diện">
-                <Input value={representative} maxLength={150} onChange={(e) => setRepresentative(e.target.value)} />
-              </Field>
-            )}
           </div>
-          <OpKv items={[{ label: 'Mã đối tác', value: <span className="op-mono">{party.partyCode}</span> }]} />
+          <OpKv items={[
+            { label: 'Loại đối tác', value: 'Nhà đầu tư cá nhân' },
+            { label: 'Mã đối tác', value: <span className="op-mono">{party.partyCode}</span> },
+          ]} />
         </OpMore>
         {save.isError && !confirming && <OpNote tone="danger">{errorMessage(save.error)}</OpNote>}
         <div className="op-formfoot">
@@ -107,7 +93,7 @@ function PartyForm({ party }: { party: PartyResponse }) {
           onConfirm={() => save.mutate(body)}
           onClose={() => setConfirming(false)}
         >
-          <p className="rd-muted">Hồ sơ đang ở trạng thái đã xác minh. Sau khi lưu, hồ sơ phải chờ Admin xác minh lại.</p>
+          <p className="rd-muted">Hồ sơ đang ở trạng thái đã xác minh. Sau khi lưu, hồ sơ cần xác minh danh tính lại.</p>
         </OpConfirm>
       )}
     </>
@@ -119,27 +105,22 @@ export default function ProfilePage() {
   const [params, setParams] = useSearchParams()
   const party = useGet<PartyResponse>('/api/me/party')
   const kyc = useGet<KycStatusResponse>('/api/me/kyc')
-  const organization = Boolean(party.data && party.data.partyType !== 'Individual')
-  const identityTitle = organization ? 'Danh tính người đại diện' : 'Xác minh danh tính'
-  const tabs = TABS.map((item) => item.key === 'xac-minh' ? { ...item, label: identityTitle } : item)
   const asked = TABS.find((t) => t.key === params.get('tab'))?.key
-  // Chưa chọn mục: tổ chức chưa duyệt hồ sơ vào Hồ sơ đối tác, cá nhân chưa eKYC vào Xác minh, đã xác minh vào Tài khoản nhận tiền.
-  const tab = asked ?? (organization && !party.data?.legalDossierVerified
-    ? 'ho-so' : kyc.data && kyc.data.verificationStatus !== 'Verified' && !organization ? 'xac-minh' : 'tai-khoan')
+  // Chưa chọn mục: cá nhân chưa eKYC vào Xác minh, đã xác minh vào Tài khoản nhận tiền.
+  const tab = asked ?? (kyc.data && kyc.data.verificationStatus !== 'Verified' ? 'xac-minh' : 'tai-khoan')
 
   const selectTab = (key: Tab) => setParams({ tab: key }, { replace: true })
 
   if (!asked && (kyc.isPending || party.isPending)) return <><OpHeading title="Hồ sơ và xác minh" /><OpLoading /></>
 
-  const identityReady = organization ? Boolean(party.data?.legalDossierVerified) : kyc.data?.verificationStatus === 'Verified'
-  const identityStepTab: Tab = organization ? 'ho-so' : 'xac-minh'
+  const identityReady = kyc.data?.verificationStatus === 'Verified'
 
   return (
     <>
       <OpHeading
-        eyebrow="Nhà đầu tư"
+        eyebrow="Nhà đầu tư cá nhân"
         title="Hồ sơ và xác minh"
-        description="Hoàn thiện xác minh danh tính, tài khoản ngân hàng chính chủ và bảo mật đăng nhập trước khi góp vốn."
+        description="Hoàn thiện xác minh danh tính CCCD, tài khoản ngân hàng chính chủ và bảo mật đăng nhập trước khi góp vốn."
       />
 
       {user && (
@@ -149,7 +130,7 @@ export default function ProfilePage() {
           badges={(
             <>
               <OpBadge tone={identityReady ? 'ok' : 'warn'}>{identityReady ? 'Đủ điều kiện góp vốn' : 'Cần hoàn tất xác minh'}</OpBadge>
-              {party.data && <OpBadge tone="gold">{label('partyType', party.data.partyType)}</OpBadge>}
+              <OpBadge tone="gold">Nhà đầu tư cá nhân</OpBadge>
             </>
           )}
           meta={[
@@ -160,13 +141,13 @@ export default function ProfilePage() {
       )}
 
       <div className="pf-readiness" aria-label="Tiến độ sẵn sàng góp vốn">
-        <button type="button" className="pf-step" onClick={() => selectTab(identityStepTab)}>
+        <button type="button" className="pf-step" onClick={() => selectTab('xac-minh')}>
           <span className="pf-step__head">
-            <span>1. {organization ? 'Hồ sơ pháp lý tổ chức' : 'Xác minh danh tính eKYC'}</span>
+            <span>1. Xác minh danh tính eKYC</span>
             <OpBadge tone={identityReady ? 'ok' : 'warn'}>{identityReady ? 'Đã đạt' : 'Cần làm'}</OpBadge>
           </span>
           <span className="pf-step__sub">
-            {organization ? 'Nộp giấy tờ pháp lý để Admin đối chiếu trước khi giữ chỗ góp vốn.' : 'Bắt buộc hoàn tất eKYC trước khi giữ chỗ và ký hợp đồng góp vốn.'}
+            Bắt buộc hoàn tất eKYC CCCD cá nhân trước khi giữ chỗ và ký hợp đồng góp vốn.
           </span>
           <span className="pf-step__cta">Mở mục này <ChevronRight size={15} /></span>
         </button>
@@ -176,7 +157,7 @@ export default function ProfilePage() {
             <span>2. Tài khoản nhận tiền</span>
             <OpBadge tone="info">Quyết toán</OpBadge>
           </span>
-          <span className="pf-step__sub">Tên chủ tài khoản ngân hàng phải khớp tên pháp lý đã xác minh để nhận chi trả và hoàn tiền.</span>
+          <span className="pf-step__sub">Tên chủ tài khoản ngân hàng cá nhân phải khớp họ tên CCCD đã xác minh để nhận chi trả và hoàn tiền.</span>
           <span className="pf-step__cta">Kiểm tra ngân hàng <ChevronRight size={15} /></span>
         </button>
 
@@ -190,22 +171,18 @@ export default function ProfilePage() {
         </button>
       </div>
 
-      <OpTabs<Tab> items={tabs} value={tab} onChange={selectTab} label="Các mục của hồ sơ" />
+      <OpTabs<Tab> items={TABS} value={tab} onChange={selectTab} label="Các mục của hồ sơ" />
 
       {tab === 'xac-minh' && (
-        <OpPanel title={identityTitle}>
-          {organization && <OpNote>Hồ sơ pháp lý của tổ chức được Admin duyệt tại mục Hồ sơ đối tác.</OpNote>}
+        <OpPanel title="Xác minh danh tính">
           <KycVerification />
         </OpPanel>
       )}
       {tab === 'tai-khoan' && <OpPanel title="Tài khoản nhận tiền"><PayoutAccountForm owner="Investor" /></OpPanel>}
       {tab === 'ho-so' && (
-        <>
-          <OpPanel title="Hồ sơ đối tác">
-            <QueryView query={party}>{(p) => <PartyForm key={`${p.partyId}-${p.legalName}-${p.verificationStatus}`} party={p} />}</QueryView>
-          </OpPanel>
-          {party.data && <PartyDocuments party={party.data} />}
-        </>
+        <OpPanel title="Hồ sơ đối tác">
+          <QueryView query={party}>{(p) => <PartyForm key={`${p.partyId}-${p.legalName}-${p.verificationStatus}`} party={p} />}</QueryView>
+        </OpPanel>
       )}
       {tab === 'bao-mat' && (
         <div className="op-split">

@@ -62,11 +62,14 @@ public sealed class AuthService(
         };
         user.PasswordHash = Hasher.HashPassword(user, req.Password);
 
-        var organization = req.PartyType != "Individual";
+        if (req.Role == SelfRegisterRole.Investor && req.PartyType != "Individual")
+            throw new BusinessRuleException("auth.investor_must_be_individual", "Nhà đầu tư chỉ hỗ trợ tài khoản cá nhân.");
+
+        var organization = req.Role != SelfRegisterRole.Investor && req.PartyType != "Individual";
         if (organization && string.IsNullOrWhiteSpace(req.LegalName))
             throw new BusinessRuleException("auth.legal_name_required", "Đối tác tổ chức phải khai tên pháp lý.");
         var legalName = organization ? req.LegalName!.Trim() : user.FullName;
-        var registrationNo = string.IsNullOrWhiteSpace(req.RegistrationNo) ? null : req.RegistrationNo.Trim();
+        var registrationNo = req.Role == SelfRegisterRole.Investor ? null : VnTaxRules.NormalizeBlankToNull(req.RegistrationNo);
         if (registrationNo is not null && await db.Parties.AnyAsync(p => p.RegistrationNo == registrationNo, ct))
             throw new ConflictException("auth.registration_taken", "Số đăng ký này đã có đối tác trên nền tảng.");
 
@@ -477,9 +480,9 @@ public sealed class AuthService(
             user.AppUserRoles.Add(new AppUserRole { RoleCode = Roles.Investor, GrantedAt = now, CreatedAt = now });
             user.Investor = new Investor
             {
-                InvestorKind = organization ? "Organization" : "Individual",
-                OrganizationName = organization ? legalName : null,
-                TaxCode = organization ? registrationNo : null,
+                InvestorKind = "Individual",
+                OrganizationName = null,
+                TaxCode = null,
                 VerificationStatus = "Unverified",
                 CreatedAt = now,
             };

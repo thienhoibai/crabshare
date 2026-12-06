@@ -142,11 +142,21 @@ public sealed class SettlementService(AppDbContext db, ICurrentUser me, IAuditLo
         long StandardDeductible, long ActualCost, long ActualCostExceptSeed, long PurchaseCost, long Disbursed, long Deductible, int Received, int Dead,
         decimal SurvivalPct, decimal RemunerationPct);
 
+    // Giữ dòng thu gốc để kiểm toán. Mỗi lệnh hoàn tiền hàng thành công chỉ góp một dòng âm.
+    private Task<Dictionary<string, long>> RevenueByTypeAsync(long batchId, CancellationToken ct)
+    {
+        var sales = db.RevenueLines.Where(r => r.BatchId == batchId).Select(r => new { r.SourceType, r.Amount });
+        var refunds = db.PaymentInstructions.Where(i => i.BatchAccount.BatchId == batchId && i.RefundsResaleGoods
+                && i.InstructionType == "Refund" && i.Status == "Succeeded")
+            .Select(i => new { SourceType = "InvoicedSale", Amount = -i.Amount });
+        return sales.Concat(refunds).GroupBy(r => r.SourceType).Select(g => new { g.Key, Amount = g.Sum(r => r.Amount) })
+            .ToDictionaryAsync(r => r.Key, r => (long)r.Amount, ct);
+    }
+
     /// <summary>Các số đầu vào của quyết toán, đều dẫn xuất từ dữ liệu đã ghi (BR-232: không nhập tay).</summary>
     internal async Task<Figures> FiguresAsync(Batch batch, CancellationToken ct)
     {
-        var byType = await db.RevenueLines.AsNoTracking().Where(r => r.BatchId == batch.BatchId).GroupBy(r => r.SourceType)
-            .Select(g => new { g.Key, Amount = g.Sum(r => r.Amount) }).ToDictionaryAsync(x => x.Key, x => (long)x.Amount, ct);
+        var byType = await RevenueByTypeAsync(batch.BatchId, ct);
         var revenue = byType.Values.Sum();
         var account = await db.BatchAccounts.AsNoTracking().Where(a => a.BatchId == batch.BatchId).Select(a => (long?)a.BatchRecordId).SingleOrDefaultAsync(ct);
         var refunds = account is { } accountId
@@ -165,14 +175,8 @@ public sealed class SettlementService(AppDbContext db, ICurrentUser me, IAuditLo
             .ToListAsync(ct);
         var actual = (long)costRows.Where(c => c.Documented).Sum(c => c.Amount);
         var actualExceptSeed = (long)costRows.Where(c => c.Documented && c.Category != "Seed").Sum(c => c.Amount);
-        var purchases = await db.ProcurementOrders.AsNoTracking().Where(p => p.BatchId == batch.BatchId && p.Status != "Cancelled")
-            .Select(p => new
-            {
-                AcceptedWeightG = db.GoodsReceipts.Where(r => r.Status == "Completed" && db.SupplyLots.Any(l => l.SupplyRecordId == r.SupplyLotId && l.ProcurementOrderId == p.SupplyRecordId))
-                    .Sum(r => (long?)r.AcceptedWeightG) ?? 0L,
-                p.UnitPrice,
-            }).ToListAsync(ct);
-        var purchase = purchases.Sum(p => Money(p.AcceptedWeightG * p.UnitPrice / 1000m));
+        var purchases = await PurchaseSourcesAsync(batch.BatchId, ct);
+        var purchase = purchases.Sum(p => p.Amount);
         var deductible = batch.SettlementBasis == "ActualCost" ? actual : standard;
         if (batch.LiquidationStartedAt is not null)
         {
@@ -215,6 +219,39 @@ public sealed class SettlementService(AppDbContext db, ICurrentUser me, IAuditLo
 
     public Task<SettlementResponse> GetForAdminAsync(long settlementId, CancellationToken ct) => DescribeAsync(settlementId, Viewer.Admin, ct);
 
+    private Task<List<SettlementPurchaseSource>> PurchaseSourcesAsync(long batchId, CancellationToken ct)
+        => db.ProcurementOrders.AsNoTracking().Where(p => p.BatchId == batchId && p.Status != "Cancelled")
+            .OrderBy(p => p.PoNo).Select(p => new SettlementPurchaseSource(p.PoNo,
+                db.GoodsReceipts.Where(r => r.Status == "Completed" && db.SupplyLots.Any(l => l.SupplyRecordId == r.SupplyLotId && l.ProcurementOrderId == p.SupplyRecordId))
+                    .Sum(r => (long?)r.AcceptedWeightG) ?? 0L, p.UnitPrice)).ToListAsync(ct);
+
+    public async Task<SettlementSourcesResponse> GetSourcesAsync(long settlementId, CancellationToken ct)
+    {
+        var batch = await db.Settlements.AsNoTracking().Where(s => s.SettlementRecordId == settlementId)
+            .Select(s => new { s.BatchId, s.SettlementMode, s.Batch.SeedQuantity, s.Batch.FundedQuantity, s.Batch.StandardCostPerCrab })
+            .SingleOrDefaultAsync(ct) ?? throw new NotFoundException("settlement.not_found", "Không tìm thấy bảng quyết toán.");
+        var sales = await (from r in db.RevenueLines
+            join o in db.SalesOrders on r.OrderId equals o.OrderId
+            where r.BatchId == batch.BatchId
+            select new SettlementRevenueSource(r.SourceType, o.OrderNo, (long)r.Amount, r.RecognizedAt)).ToListAsync(ct);
+        var refunds = await db.PaymentInstructions.AsNoTracking()
+            .Where(i => i.BatchAccount.BatchId == batch.BatchId && i.InstructionType == "Refund" && i.RefundsResaleGoods && i.Status == "Succeeded")
+            .Select(i => new SettlementRevenueSource("InvoicedSale", i.Order != null ? i.Order.OrderNo : "Lệnh hoàn " + i.PaymentRecordId,
+                -(long)i.Amount, i.CompletedAt ?? i.UpdatedAt)).ToListAsync(ct);
+        var costs = await db.StandardCostItems.AsNoTracking()
+            .Where(i => i.CostVersion.BatchId == batch.BatchId && i.CostVersion.Status == "Locked" && (i.CostBearer == null || i.CostBearer == "Batch"))
+            .OrderBy(i => i.CostRecordId).Select(i => new { i.Description, i.Category, i.UnitPrice, i.Quantity }).ToListAsync(ct);
+        var documents = await (from c in db.CostActuals join i in db.StandardCostItems on c.CostItemId equals i.CostRecordId
+            where c.BatchId == batch.BatchId && (c.DocumentEvidenceId != null || c.DocumentRef != null)
+            orderby c.IncurredOn, c.CostRecordId
+            select new SettlementCostDocument(i.Description, i.Category, c.DocumentRef ?? ("Chứng từ " + c.DocumentEvidenceId),
+                c.IncurredOn, (long)c.Amount)).ToListAsync(ct);
+        return new(batch.SeedQuantity, batch.FundedQuantity ?? batch.SeedQuantity, (long?)batch.StandardCostPerCrab,
+            costs.Select(i => new SettlementPlannedCost(i.Description, i.Category, Batches.BatchService.Amount(i.Quantity, i.UnitPrice))).ToList(),
+            documents, sales.Concat(refunds).OrderBy(r => r.RecordedAt).ThenBy(r => r.OrderNo).ToList(),
+            batch.SettlementMode == "T" ? await PurchaseSourcesAsync(batch.BatchId, ct) : []);
+    }
+
     /// <summary>Ai đang xem bảng: admin và người nuôi thấy mọi dòng; nhà đầu tư chỉ thấy tổng và dòng của mình (BR-204).</summary>
     internal enum Viewer { Admin, Operator, Investor }
 
@@ -227,8 +264,7 @@ public sealed class SettlementService(AppDbContext db, ICurrentUser me, IAuditLo
             .AsSplitQuery()
             .SingleOrDefaultAsync(x => x.SettlementRecordId == settlementId, ct)
             ?? throw new NotFoundException("settlement.not_found", "Không tìm thấy bảng quyết toán.");
-        var byType = await db.RevenueLines.AsNoTracking().Where(r => r.BatchId == s.BatchId).GroupBy(r => r.SourceType)
-            .Select(g => new { g.Key, Amount = g.Sum(r => r.Amount) }).ToDictionaryAsync(x => x.Key, x => (long)x.Amount, ct);
+        var byType = await RevenueByTypeAsync(s.BatchId, ct);
         var lineIds = s.SettlementLines.Select(l => l.SettlementRecordId).ToList();
         var payouts = await db.PaymentInstructions.AsNoTracking()
             .Where(i => i.SettlementLineId != null && lineIds.Contains(i.SettlementLineId.Value))
@@ -280,8 +316,7 @@ public sealed class SettlementService(AppDbContext db, ICurrentUser me, IAuditLo
             breakdown);
     }
 
-    internal static string InvestorName(Investor investor)
-        => investor.InvestorKind == "Organization" && !string.IsNullOrWhiteSpace(investor.OrganizationName) ? investor.OrganizationName : investor.User.FullName;
+    internal static string InvestorName(Investor investor) => investor.User.FullName;
 
     internal static long Money(decimal value) => (long)decimal.Round(value, 0, MidpointRounding.AwayFromZero);
 

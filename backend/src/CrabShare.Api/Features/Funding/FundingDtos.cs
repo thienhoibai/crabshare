@@ -45,7 +45,7 @@ public sealed record ContributionResponse(
     DateTimeOffset ReservedAt, DateTimeOffset ExpiresAt, DateTimeOffset? ConfirmedAt, bool Paid);
 
 /// <summary>Người đang đăng nhập đã đủ điều kiện góp vốn chưa (TL-09).</summary>
-public sealed record FundingEligibility(bool KycVerified, bool RiskAcknowledged, bool? LegalDossierVerified = null);
+public sealed record FundingEligibility(bool KycVerified, bool RiskAcknowledged, bool? LegalDossierVerified = null, bool BlockedByOperatorRole = false);
 
 /// <summary>Số liệu cho màn "Số tiền & giữ chỗ": tối thiểu, còn lại trước trần, hạn gọi vốn.</summary>
 public sealed record FundingBatchResponse(

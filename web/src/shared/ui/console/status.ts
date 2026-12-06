@@ -214,6 +214,11 @@ const MAPS = {
     Household: ['Hộ kinh doanh', 'mute'],
     Company: ['Doanh nghiệp', 'mute'],
   },
+  customerPartyType: {
+    Individual: ['Quán ăn / Tiểu thương (Cá nhân)', 'mute'],
+    Household: ['Hộ kinh doanh', 'mute'],
+    Company: ['Doanh nghiệp', 'mute'],
+  },
   customerType: {
     Restaurant: ['Nhà hàng', 'mute'],
     Trader: ['Thương lái', 'mute'],

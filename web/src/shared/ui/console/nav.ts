@@ -160,6 +160,7 @@ export const AREAS: Record<Area, AreaConfig> = {
         items: [
           { href: '/khach', icon: ShoppingBag, label: 'Đơn của tôi', short: 'Đơn', tab: true },
           { href: '/khach/lo', icon: Sprout, label: 'Lô nhận đặt trước', short: 'Đặt trước', tab: true },
+          { href: '/khach/mua-truc-tiep', icon: ShoppingBag, label: 'Mua trực tiếp' },
           { href: '/khach/giao-hang', icon: Truck, label: 'Giao hàng', tab: true },
         ],
       },
@@ -176,6 +177,13 @@ export const AREAS: Record<Area, AreaConfig> = {
 /** Icon dùng lại ở các trang (để khỏi nhập lẻ tẻ). */
 export const NavIcons = { Camera, Truck, Package, Receipt, Ruler }
 
-/** Các cổng mà một người dùng được vào, theo vai trò. */
-export const areasFor = (roles: readonly string[]): Area[] =>
-  (Object.keys(AREAS) as Area[]).filter((a) => AREAS[a].roles.some((r) => roles.includes(r)))
+/** Các cổng mà một người dùng được vào, theo vai trò (tách biệt hoàn toàn Người nuôi và Nhà đầu tư). */
+export const areasFor = (roles: readonly string[]): Area[] => {
+  const isOperator = roles.includes('OperatorMember')
+  const isInvestor = roles.includes('Investor')
+  return (Object.keys(AREAS) as Area[]).filter((a) => {
+    if (a === 'investor' && isOperator) return false
+    if (a === 'operator' && isInvestor && !isOperator) return false
+    return AREAS[a].roles.some((r) => roles.includes(r))
+  })
+}

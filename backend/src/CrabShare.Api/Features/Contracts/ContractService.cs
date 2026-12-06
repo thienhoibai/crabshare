@@ -398,8 +398,7 @@ public sealed class ContractService(
         .OrderByDescending(c => c.ContractRecordId)
         .Select(c => new ContractSummary(
             c.ContractRecordId, c.ContractNo, c.Status, c.SigningMethod, c.Contribution.Batch.BatchCode, c.Contribution.Batch.Title,
-            c.Contribution.Investor.InvestorKind == "Organization" && c.Contribution.Investor.OrganizationName != null
-                ? c.Contribution.Investor.OrganizationName : c.Contribution.Investor.User.FullName,
+            c.Contribution.Investor.User.FullName,
             (long)c.Contribution.Amount, c.Contribution.Status,
             c.SigningMethod != ContractStatuses.DigitalSignature ? null
                 : c.Status == ContractStatuses.OperatorSigned ? ContractStatuses.Investor
@@ -514,8 +513,7 @@ public sealed class ContractService(
                .FirstOrDefaultAsync(ct)
            ?? throw new AppException(StatusCodes.Status500InternalServerError, "contract.no_active_template", "Chưa có mẫu hợp đồng đang hiệu lực. Báo quản trị viên.");
 
-    private static string InvestorName(Investor investor)
-        => investor.InvestorKind == "Organization" && !string.IsNullOrWhiteSpace(investor.OrganizationName) ? investor.OrganizationName : investor.User.FullName;
+    private static string InvestorName(Investor investor) => investor.User.FullName;
 
     /// <summary>
     /// Dữ liệu điền vào {{placeholder}} của mẫu hợp đồng (CT-2026-01, CT-2026-02, CT-2026-03). Trường chưa có dữ liệu để trống: mẫu in "—", không in số 0.
@@ -593,9 +591,9 @@ public sealed class ContractService(
             ["operator.payout_account"] = AccountText(operatorAccount, "tài khoản nhận tiền của hộ nuôi đã xác minh trên CrabShare"),
             ["investor.full_name"] = investor is null ? "(điền khi nhà đầu tư giữ chỗ)" : InvestorName(investor),
             ["investor.id_or_tax_code"] = investor is null ? Blank
-                : investor.InvestorKind == "Organization" && !string.IsNullOrWhiteSpace(investor.TaxCode)
-                ? $"MST {investor.TaxCode}"
-                : investor.VerifiedAt is { } verified ? $"đã xác minh danh tính (eKYC) ngày {verified.ToOffset(TimeSpan.FromHours(7)):dd/MM/yyyy}" : "chưa xác minh danh tính",
+                : investor.VerifiedAt is { } verified
+                    ? $"đã xác minh danh tính (eKYC) ngày {verified.ToOffset(TimeSpan.FromHours(7)):dd/MM/yyyy}"
+                    : "chưa xác minh danh tính",
             ["investor.payout_account"] = investor is null ? Blank : AccountText(investorAccount, "tài khoản nhận tiền của Bên B đã xác minh trên CrabShare"),
             ["batch.batch_code"] = batch.BatchCode,
             ["batch.title"] = batch.Title,

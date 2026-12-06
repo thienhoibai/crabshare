@@ -1,12 +1,57 @@
-/* Tab "Tiền vào chưa khớp" của /admin/finance: giao dịch tiền vào không khớp khoản thu nào hoặc về sau khi khoản thu hết hạn
-   (GET /api/admin/payments/unmatched, tối đa 200 dòng). Chỉ để đối soát; hệ thống chưa có thao tác khớp tay.
-   Lô còn giao dịch chưa khớp thì chưa đủ điều kiện chờ quyết toán (BR-183). */
+import { useState } from 'react'
+import { Link } from 'react-router'
 import type { UseQueryResult } from '@tanstack/react-query'
-import type { UnmatchedTransactionResponse } from '../../../shared/api/api.gen'
-import { Money, OpBadge, OpPanel, OpTable, QueryView, StatusBadge, formatDateTime, formatVnd, label } from '../../../shared/ui/console'
+import type { MatchedOrderResponse, MatchOrderOption, MatchOrderRequest, UnmatchedTransactionResponse } from '../../../shared/api/api.gen'
+import {
+  Field, Money, OpBadge, OpBtn, OpConfirm, OpDl, OpNote, OpPanel, OpTable,
+  QueryView, Select, StatusBadge, formatDateTime, formatVnd, label, useGet, useSend,
+} from '../../../shared/ui/console'
 import { Cell } from '../quality/shared'
 
+function MatchDialog({ transaction, onClose, onMatched }: {
+  transaction: UnmatchedTransactionResponse
+  onClose: () => void
+  onMatched: (result: MatchedOrderResponse) => void
+}) {
+  const [orderNo, setOrderNo] = useState('')
+  const base = `/api/admin/payments/unmatched/${transaction.transactionId}`
+  const options = useGet<MatchOrderOption[]>(`${base}/orders`)
+  const orders = options.data ?? []
+  const selected = orders.length === 1 ? orders[0] : orders.find(o => o.orderNo === orderNo)
+  const match = useSend<MatchedOrderResponse, MatchOrderRequest>('post', `${base}/match`, {
+    quietError: true, onSuccess: onMatched,
+  })
+  return (
+    <OpConfirm title="Đối soát tiền vào" sub={`Lô ${transaction.batchCode} · ${transaction.providerTxnId}`}
+      confirmLabel="Xác nhận ghép" pending={match.isPending} error={match.error}
+      disabled={!selected || options.isError} onClose={() => { if (!match.isPending) onClose() }}
+      onConfirm={() => { if (selected) match.mutate({ orderNo: selected.orderNo }) }}>
+      <QueryView query={options}>
+        {list => list.length === 0
+          ? <OpNote>Không có đơn đã thu tiền trong lô còn thiếu đúng {formatVnd(transaction.amount)} để ghép.</OpNote>
+          : <>
+              <Field label="Đơn cần ghép">
+                <Select value={selected?.orderNo ?? ''} disabled={match.isPending}
+                  onChange={e => { match.reset(); setOrderNo(e.target.value) }}>
+                  {list.length > 1 && <option value="">Chọn mã đơn</option>}
+                  {list.map(o => <option key={o.orderNo} value={o.orderNo}>{o.orderNo}</option>)}
+                </Select>
+              </Field>
+              {selected && <OpDl items={[
+                { label: 'Giá trị đơn', value: formatVnd(selected.totalAmount) },
+                { label: 'Đã đối soát', value: formatVnd(selected.matchedAmount) },
+                { label: 'Ghép từ giao dịch này', value: formatVnd(transaction.amount) },
+                { label: 'Còn thiếu sau khi ghép', value: formatVnd(selected.totalAmount - selected.matchedAmount - transaction.amount) },
+              ]} />}
+            </>}
+      </QueryView>
+    </OpConfirm>
+  )
+}
+
 export default function UnmatchedTab({ query }: { query: UseQueryResult<UnmatchedTransactionResponse[]> }) {
+  const [transaction, setTransaction] = useState<UnmatchedTransactionResponse | null>(null)
+  const [matched, setMatched] = useState<MatchedOrderResponse | null>(null)
   return (
     <QueryView query={query}>
       {(list) => (
@@ -15,6 +60,10 @@ export default function UnmatchedTab({ query }: { query: UseQueryResult<Unmatche
           subtitle="Chưa khớp: sai mã, sai tài khoản hoặc sai số tiền. Trả trễ: tiền về sau hạn, đã có sẵn lệnh hoàn."
           action={list.some((t) => t.matchStatus === 'LatePayment') ? <a className="op-link" href="/admin/finance?type=Refund">Xem lệnh hoàn tiền</a> : undefined}
         >
+          {matched && <div role="status"><OpNote tone="ok">
+            Đã ghép giao dịch vào đơn {matched.orderNo}.{' '}
+            {matched.settlementId != null && <Link className="op-link" to={`/admin/settlements/${matched.settlementId}`}>Mở bảng quyết toán</Link>}
+          </OpNote></div>}
           <OpTable
             rows={list}
             rowKey={(t) => t.transactionId}
@@ -46,8 +95,13 @@ export default function UnmatchedTab({ query }: { query: UseQueryResult<Unmatche
                   )
                 },
               },
+              { key: 'action', header: 'Thao tác', cell: t => t.matchStatus === 'Unmatched'
+                ? <OpBtn sm variant="outline" onClick={() => { setMatched(null); setTransaction(t) }}>Đối soát</OpBtn>
+                : null },
             ]}
           />
+          {transaction && <MatchDialog key={transaction.transactionId} transaction={transaction}
+            onClose={() => setTransaction(null)} onMatched={result => { setTransaction(null); setMatched(result) }} />}
         </OpPanel>
       )}
     </QueryView>

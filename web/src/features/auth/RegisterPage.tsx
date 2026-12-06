@@ -114,17 +114,29 @@ export default function RegisterPage() {
             value={role}
             onChange={setRole}
             options={[
-              { value: 'Customer', label: 'Khách hàng' },
-              { value: 'Investor', label: 'Nhà đầu tư' },
-              { value: 'Operator', label: 'Người nuôi' },
+              {
+                value: 'Customer',
+                label: 'Khách hàng mua sỉ',
+                hint: 'Quán ăn, nhà hàng, hộ kinh doanh, doanh nghiệp — đặt mua ngay không cần eKYC/GPKD',
+              },
+              {
+                value: 'Investor',
+                label: 'Nhà đầu tư cá nhân',
+                hint: 'Cá nhân (eKYC CCCD). Tài khoản Chủ trại và Nhà đầu tư tách biệt hoàn toàn.',
+              },
+              {
+                value: 'Operator',
+                label: 'Chủ trại nuôi',
+                hint: 'Hộ kinh doanh / Doanh nghiệp. Tài khoản Chủ trại và Nhà đầu tư tách biệt hoàn toàn.',
+              },
             ]}
           />
           <p className="auth-role-hint" aria-live="polite">
             {role === 'Customer'
-              ? 'Đặt trước cua và tra cứu nguồn gốc.'
+              ? 'Quán ăn, nhà hàng, hộ kinh doanh, doanh nghiệp — đặt mua ngay không cần eKYC/GPKD.'
               : role === 'Investor'
-                ? 'Xác minh danh tính sau khi tạo tài khoản.'
-                : 'Tạo tài khoản xong điền hồ sơ hộ nuôi ngay.'}
+                ? 'Chỉ hỗ trợ Cá nhân (eKYC CCCD). Tài khoản Chủ trại và Nhà đầu tư tách biệt hoàn toàn.'
+                : 'Hộ kinh doanh / Doanh nghiệp — tạo tài khoản xong điền hồ sơ trại nuôi ngay. Tài khoản Chủ trại và Nhà đầu tư tách biệt hoàn toàn.'}
           </p>
         </fieldset>
 

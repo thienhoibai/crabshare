@@ -21,7 +21,7 @@ const pair = (crabs: number | null, kg: number | null) => (crabs === null ? '—
 /** Còn dưới 12 giờ để trả phần còn lại: lúc này mới cần cảnh báo mất cọc. */
 const dueSoon = (iso: string | null) => !!iso && Date.parse(iso) - Date.now() < 12 * 3_600_000
 
-export function ShipmentCard({ s, promisedAt, credit, batchCode, specName }: { s: ShipmentResponse; promisedAt?: string | null; credit: number; batchCode: string; specName: (code: string) => string }) {
+export function ShipmentCard({ s, prepaid = false, promisedAt, credit, batchCode, specName }: { s: ShipmentResponse; prepaid?: boolean; promisedAt?: string | null; credit: number; batchCode: string; specName: (code: string) => string }) {
   const [dialog, setDialog] = useState<'confirm' | 'refuse' | null>(null)
   const [reason, setReason] = useState('')
   const base = `/api/shipments/${encodeURIComponent(s.shipmentNo)}/acceptance`
@@ -30,7 +30,7 @@ export function ShipmentCard({ s, promisedAt, credit, batchCode, specName }: { s
 
   const review = s.reviews?.find(r => r.stage === 'Receipt')
   const dispatch = s.reviews?.find(r => r.stage === 'Dispatch')
-  const [record, setRecord] = useState(false)
+  const [record, setRecord] = useState<'normal' | 'issue' | null>(null)
   const stage = shipmentStage(s)
   const a = s.acceptance
   const rawGoods = s.lines.reduce((sum, l) => sum + (l.goodsValue ?? 0), 0)
@@ -49,7 +49,7 @@ export function ShipmentCard({ s, promisedAt, credit, batchCode, specName }: { s
     { label: 'Nghiệm thu', value: pair(a.acceptedCrabs, a.acceptedKg), tone: 'ok' },
     { label: 'Tiền hàng', value: formatVnd(a.goodsValue ?? 0) },
     ...((a.deliveryFee ?? 0) > 0 ? [{ label: 'Phụ phí giao xa', value: formatVnd(a.deliveryFee ?? 0) }] : []),
-    { label: 'Cọc đã trừ', value: formatVnd(a.depositApplied ?? 0) },
+    { label: prepaid ? 'Đã trả trước' : 'Cọc đã trừ', value: formatVnd(a.depositApplied ?? 0) },
     { label: 'Đã trả thêm', value: formatVnd(a.balanceDue ?? 0) },
   ] : s.status === 'Dispatched' ? [
     { label: 'Đã xuất', value: sent },
@@ -82,12 +82,13 @@ export function ShipmentCard({ s, promisedAt, credit, batchCode, specName }: { s
         {s.reviews?.map(r => <ShipmentReviewPanel key={r.stage} s={s} review={r} buyer />)}
         <div className="shipment-receipt-actions">
           {s.status === 'Dispatched' && (!review || review.status === 'Disputed') && <div>
-            <OpBtn sm variant="ink" onClick={() => setRecord(!record)}>{record ? 'Thu gọn' : stage === 'reweigh' ? 'Ghi lại số cân' : 'Ghi số cân và tình trạng cua'}</OpBtn>
-            {record && <ReceiptForm key={review?.submittedAt ?? 'new'} s={s} buyer nameOf={specName} shipped={[]} />}
+            <OpBtn sm variant="ink" onClick={() => setRecord(record === 'normal' ? null : 'normal')}>{record === 'normal' ? 'Thu gọn' : stage === 'reweigh' ? 'Ghi lại số cân' : 'Ghi số cân và tình trạng cua'}</OpBtn>
+            {prepaid && <OpBtn sm variant="ghost" onClick={() => setRecord(record === 'issue' ? null : 'issue')}>{record === 'issue' ? 'Đóng phần báo vấn đề' : 'Báo vấn đề khi nhận'}</OpBtn>}
+            {record && <ReceiptForm issue={record === 'issue'} key={record + (review?.submittedAt ?? 'new')} s={s} buyer nameOf={specName} shipped={[]} />}
           </div>}
           {(stage === 'accept' || stage === 'transit') && (!review || review.status === 'Agreed') && (
             <div className="shipment-receipt-buttons">
-              {!review && <OpBtn variant="ghost" sm={stage === 'transit'} onClick={() => open('refuse')}>Từ chối nhận vì đổi kế hoạch</OpBtn>}
+              {!prepaid && !review && <OpBtn variant="ghost" sm={stage === 'transit'} onClick={() => open('refuse')}>Từ chối nhận vì đổi kế hoạch</OpBtn>}
               {stage === 'accept' && <OpBtn onClick={() => open('confirm')}><PackageCheck size={17} /> Xác nhận nghiệm thu</OpBtn>}
             </div>
           )}
@@ -131,8 +132,8 @@ export function ShipmentCard({ s, promisedAt, credit, batchCode, specName }: { s
             { label: 'Nghiệm thu', value: pair(a.acceptedCrabs, a.acceptedKg) },
             { label: 'Tiền hàng', value: formatVnd(goods) },
             ...(deliveryFee > 0 ? [{ label: 'Phụ phí giao xa', value: formatVnd(deliveryFee) }] : []),
-            { label: 'Trừ vào tiền cọc', value: formatVnd(applied) },
-            { label: 'Còn phải trả', value: formatVnd(goods + deliveryFee - applied), total: true },
+            { label: prepaid ? 'Trừ vào tiền đã trả' : 'Trừ vào tiền cọc', value: formatVnd(applied) },
+            { label: 'Còn phải trả', value: formatVnd(prepaid ? 0 : goods + deliveryFee - applied), total: true },
           ]} />
         </OpConfirm>
       )}

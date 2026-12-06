@@ -16,10 +16,9 @@ public sealed class PayoutRecipientService(AppDbContext db)
             .SingleOrDefaultAsync(u => u.UserId == userId, ct)
             ?? throw new NotFoundException("payment.recipient_not_found", "Không tìm thấy người nhận tiền.");
         var party = await db.Parties.AsNoTracking().SingleOrDefaultAsync(p => p.PartyId == user.PartyId, ct);
-        var organization = party is null ? user.Investor?.InvestorKind == "Organization" : party.PartyType != "Individual";
-        if (organization)
-            return new(party?.LegalName ?? user.Investor?.OrganizationName ?? user.FullName,
-                user.Status == "Active" && party?.LegalDossierVerified == true, "LegalDossier");
+        if (party is not null && party.PartyType != "Individual")
+            throw new BusinessRuleException("payout.investor_individual_only",
+                "Tài khoản nhận tiền của Nhà đầu tư chỉ áp dụng cho cá nhân (BR-013).");
 
         // Tài khoản cũ chưa gắn Party vẫn dùng tên và kết quả xác minh của chính tài khoản đó.
         return new(party?.LegalName ?? user.FullName,

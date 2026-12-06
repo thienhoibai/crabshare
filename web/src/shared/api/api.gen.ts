@@ -1059,6 +1059,8 @@ export interface ExploreBatchResponse {
   preorderDeadline: string | null
   costByCategory: ExploreCostCategory[] | null
   publicFarm?: PublicFarmProfile | null
+  minOrderCrabs?: number | null
+  depositPct?: number | null
 }
 
 export interface ExploreCostCategory {
@@ -1145,6 +1147,7 @@ export interface FundingEligibility {
   kycVerified: boolean
   riskAcknowledged: boolean
   legalDossierVerified?: boolean | null
+  blockedByOperatorRole?: boolean
 }
 
 export interface GoodsReceiptRequest {
@@ -1540,6 +1543,21 @@ export interface ManualCalibrationRequest {
   note?: string | null
 }
 
+export interface MatchedOrderResponse {
+  orderNo: string
+  settlementId: number | null
+}
+
+export interface MatchOrderOption {
+  orderNo: string
+  totalAmount: number
+  matchedAmount: number
+}
+
+export interface MatchOrderRequest {
+  orderNo: string
+}
+
 export interface MeasurementValueResponse {
   metric: string
   value: number
@@ -1715,6 +1733,7 @@ export interface OperatorProfileRequest {
   farmAddress: string
   farmLatitude?: number | null
   farmLongitude?: number | null
+  partyType?: string | null
 }
 
 export interface OperatorResponse {
@@ -2212,6 +2231,10 @@ export interface PreorderResponse {
   deliveryBasis?: DeliveryBasis | null
   earliestDeliveryDate?: string | null
   batchTitle?: string | null
+  isPrepaidResale?: boolean
+  cancellationClosesAt?: string | null
+  cancellationDepositLoss?: number | null
+  resalePaymentStatus?: string | null
 }
 
 export interface ProcurementOrderRequest {
@@ -2491,6 +2514,43 @@ export interface ReplaceRulesRequest {
   note?: string | null
 }
 
+export interface ResalePack {
+  code: string
+  trancheId: number
+  seq: number
+  batchCode: string
+  title: string
+  count: number
+  kg: number
+  original: number
+  total: number
+  earliestDispatchDate: string | null
+}
+
+export interface ResalePurchase {
+  siteId: number
+  acceptFreshnessRisk: boolean
+  expectedTotal: number
+  packages: ResaleSelection[] | null
+}
+
+export interface ResaleReceipt {
+  orderNo: string
+  status: string
+  total: number
+  address: string
+  pendingRefund: number
+  paidRefund: number
+  payment: PaymentRequestResponse
+  hasTranches: boolean
+  sourceCode: string | null
+}
+
+export interface ResaleSelection {
+  trancheId: number
+  receiveAt: string | null
+}
+
 export interface ReserveContributionRequest {
   amount?: number
   pct?: number | null
@@ -2669,6 +2729,14 @@ export interface SettlementBreakdown {
   collectedDeliveryFees?: number
 }
 
+export interface SettlementCostDocument {
+  description: string
+  category: string
+  reference: string
+  incurredOn: string
+  amount: number
+}
+
 export interface SettlementFeedbackRequest {
   content: string
 }
@@ -2694,6 +2762,19 @@ export interface SettlementLineResponse {
   netPayout: number
   isMine: boolean
   payoutStatus: string | null
+}
+
+export interface SettlementPlannedCost {
+  description: string
+  category: string
+  amount: number
+}
+
+export interface SettlementPurchaseSource {
+  poNo: string
+  acceptedWeightG: number
+  unitPrice: number
+  amount?: number
 }
 
 export interface SettlementReadinessResponse {
@@ -2737,6 +2818,23 @@ export interface SettlementResponse {
   taxNotice: string
   auditAnchors: AuditAnchorResponse[]
   breakdown: SettlementBreakdown
+}
+
+export interface SettlementRevenueSource {
+  sourceType: string
+  orderNo: string
+  amount: number
+  recordedAt: string
+}
+
+export interface SettlementSourcesResponse {
+  plannedQuantity: number
+  fundedQuantity: number
+  unitCost: number | null
+  plannedCosts: SettlementPlannedCost[]
+  documentedCosts: SettlementCostDocument[]
+  revenue: SettlementRevenueSource[]
+  purchases: SettlementPurchaseSource[]
 }
 
 export interface SettlementSummary {
@@ -3142,6 +3240,7 @@ export interface UpdatePartyRequest {
   representative?: string | null
   phone?: string | null
   completeCustomerProfile?: boolean
+  customerType?: string | null
 }
 
 export interface VnPayIpnResponse {

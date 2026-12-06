@@ -8,6 +8,7 @@ namespace CrabShare.Api.Infrastructure.Persistence.Entities;
 
 public partial class SalesOrder
 {
+    [NotMapped] public bool IsPrepaidResale => OrderType == "InvoicedSale" && SaleReason == "ForfeitResale" && DeliverySiteId != null && HoldExpiresAt != null;
     [Column("delivery_basis")] public string? DeliveryBasisJson { get; set; }
     [Column("backup_recipient_phone"), MaxLength(20)] public string? BackupRecipientPhone { get; set; }
     [Column("customer_party_id")] public long? CustomerPartyId { get; set; }

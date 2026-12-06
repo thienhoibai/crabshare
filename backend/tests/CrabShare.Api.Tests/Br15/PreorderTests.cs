@@ -240,6 +240,7 @@ public sealed class PreorderTests(Br15Fixture f) : IClassFixture<Br15Fixture>
         Assert.Equal("CapitalClosed", await Br15Scenario.CloseFundingAsync(f, batch.BatchId));
         var after = await Br15Fixture.Body(await client.GetAsync($"/api/preorders/{orderNo}"));
         Assert.Equal("Forfeited", after.GetProperty("status").GetString());
+        Assert.Equal(order.GetProperty("depositAmount").GetInt64(), after.GetProperty("cancellationDepositLoss").GetInt64());
     }
 
     [Fact]

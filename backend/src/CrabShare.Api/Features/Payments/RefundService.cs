@@ -15,7 +15,7 @@ public sealed class RefundService(AppDbContext db, IAuditLog audit)
     /// <param name="orderId">Đơn hàng được hoàn (hoặc null).</param>
     /// <param name="note">Lý do, hiện cho admin lúc đối soát.</param>
     public async Task<PaymentInstruction> CreateRefundAsync(long batchAccountId, decimal amount, long? contributionId, long? orderId,
-        string note, DateTimeOffset now, CancellationToken ct)
+        string note, DateTimeOffset now, CancellationToken ct, bool refundsResaleGoods = false)
     {
         if (amount <= 0) throw new ArgumentOutOfRangeException(nameof(amount), amount, "Số tiền hoàn phải lớn hơn 0.");
         var instruction = new PaymentInstruction
@@ -25,6 +25,7 @@ public sealed class RefundService(AppDbContext db, IAuditLog audit)
             Amount = amount,
             ContributionId = contributionId,
             OrderId = orderId,
+            RefundsResaleGoods = refundsResaleGoods,
             BeneficiaryNote = note.Length > 200 ? note[..200] : note,
             Status = "Created",
             CreatedAt = now,

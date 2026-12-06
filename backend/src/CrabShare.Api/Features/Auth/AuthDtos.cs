@@ -25,7 +25,7 @@ public sealed class RegisterRequest
     /// <summary>Gửi dạng chữ: "Customer" hoặc "Investor".</summary>
     public SelfRegisterRole Role { get; set; } = SelfRegisterRole.Customer;
 
-    /// <summary>Loại đối tác (BR-001): Individual, Household, Company. Mặc định cá nhân.</summary>
+    /// <summary>Loại đối tác (BR-001): Individual, Household, Company. Mặc định cá nhân. Nhà đầu tư chỉ dùng Individual.</summary>
     [RegularExpression("^(Individual|Household|Company)$")]
     public string PartyType { get; set; } = "Individual";
 

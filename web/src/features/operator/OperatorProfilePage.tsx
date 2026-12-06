@@ -21,6 +21,8 @@ export default function OperatorProfilePage() {
   const app = operator.isError && httpStatus(operator.error) === 404 ? null : operator.data ?? null
   const farmPhotos = app?.farmPhotos?.length ?? (app?.hasFarmPhoto ? 1 : 0)
   const payoutAcc = payout.data?.account
+  const isCompany = party.data?.partyType === 'Company'
+  const partyTypeLabel = party.data ? (isCompany ? 'Doanh nghiệp' : 'Hộ kinh doanh') : null
 
   return (
     <>
@@ -47,7 +49,12 @@ export default function OperatorProfilePage() {
               )}
               meta={[
                 ...(profile.partyCode ? [{ label: 'Mã đối tác', value: <span className="op-mono">{profile.partyCode}</span> }] : []),
-                ...(app?.taxCode ? [{ label: 'Mã định danh / MST', value: <span className="op-mono">{app.taxCode}</span> }] : []),
+                ...(partyTypeLabel ? [{ label: 'Loại hình', value: partyTypeLabel }] : []),
+                ...(app?.taxCode ? [{
+                  label: isCompany ? 'MST / MSDN (10 số)' : 'MST / CCCD chủ hộ (12 số)',
+                  value: <span className="op-mono">{app.taxCode}</span>,
+                }] : []),
+                ...(!isCompany && app?.businessRegNo ? [{ label: 'Số ĐKHKD', value: <span className="op-mono">{app.businessRegNo}</span> }] : []),
                 ...(profile.lastLoginAt ? [{ label: 'Đăng nhập gần nhất', value: formatDateTime(profile.lastLoginAt) }] : []),
               ]}
             />
@@ -63,9 +70,9 @@ export default function OperatorProfilePage() {
                 <span className="pf-step__sub">
                   {app
                     ? `${app.farmAddress} · ${app.farmLatitude != null && app.farmLongitude != null ? 'Đã ghim bản đồ' : 'Chưa ghim bản đồ'} · ${farmPhotos} ảnh trại`
-                    : 'Hoàn thiện hồ sơ pháp lý, ghim vị trí trại chính và ảnh dàn hộp để Admin xét duyệt.'}
+                    : 'Hoàn thiện hồ sơ pháp lý (Hộ kinh doanh hoặc Doanh nghiệp), ghim vị trí trại chính và ảnh dàn hộp để Admin xét duyệt.'}
                 </span>
-                <span className="pf-step__cta">Xem hồ sơ hộ nuôi <ChevronRight size={15} /></span>
+                <span className="pf-step__cta">{app?.canEdit ? 'Chỉnh sửa hồ sơ hộ nuôi' : 'Xem hồ sơ hộ nuôi'} <ChevronRight size={15} /></span>
               </a>
 
               <a className="pf-step" href="/operator/payout-account">
@@ -80,7 +87,7 @@ export default function OperatorProfilePage() {
                 <span className="pf-step__sub">
                   {payoutAcc
                     ? `${payoutAcc.bankCode} · ${maskAccountNo(payoutAcc.accountNo)} · ${payoutAcc.accountHolderName}`
-                    : 'Khai báo tài khoản ngân hàng trùng tên pháp lý để nhận giải ngân mốc và quyết toán.'}
+                    : 'Khai báo tài khoản ngân hàng khớp tên pháp lý của Hộ kinh doanh / Doanh nghiệp (Thông tư 25/2025/TT-NHNN).'}
                 </span>
                 <span className="pf-step__cta">Quản lý ngân hàng <ChevronRight size={15} /></span>
               </a>
@@ -102,10 +109,18 @@ export default function OperatorProfilePage() {
 
               <OpAside>
                 <div className="pf-aside-group">
-                  <p className="pf-aside-title">Tư cách đại diện</p>
+                  <p className="pf-aside-title">Tư cách đại diện &amp; pháp lý</p>
                   <OpKv items={[
                     { label: 'Vai trò tại trại', value: app?.memberRole === 'Owner' ? 'Chủ hộ nuôi / Đại diện pháp lý' : 'Đại diện hộ nuôi' },
-                    ...(party.data ? [{ label: 'Loại hình', value: label('partyType', party.data.partyType) }] : []),
+                    ...(partyTypeLabel ? [{ label: 'Loại hình hộ nuôi', value: partyTypeLabel }] : []),
+                    ...(app ? [{
+                      label: isCompany ? 'Mã số thuế / Mã số doanh nghiệp (10 số)' : 'Mã số thuế / Số CCCD chủ hộ (12 số)',
+                      value: <span className="op-mono">{app.taxCode}</span>,
+                    }] : []),
+                    ...(app && !isCompany ? [{
+                      label: 'Số Giấy chứng nhận ĐKHKD',
+                      value: <span className="op-mono">{app.businessRegNo ?? '—'}</span>,
+                    }] : []),
                     ...(user?.phone || profile.phone ? [{ label: 'Điện thoại đăng nhập', value: profile.phone ?? user?.phone }] : []),
                   ]} />
                   {party.data && party.data.roles.length > 0 && (
@@ -118,7 +133,7 @@ export default function OperatorProfilePage() {
                     </div>
                   )}
                   <OpNote tone="info">
-                    Mỗi hộ nuôi hoạt động dưới một tài khoản đại diện duy nhất để bảo đảm trách nhiệm pháp lý và đối soát giải ngân.
+                    Mỗi hộ nuôi hoạt động dưới một tài khoản đại diện duy nhất (Hộ kinh doanh hoặc Doanh nghiệp) để bảo đảm trách nhiệm pháp lý và đối soát giải ngân.
                   </OpNote>
                 </div>
 

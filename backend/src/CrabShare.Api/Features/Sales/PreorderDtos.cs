@@ -96,7 +96,7 @@ public sealed record PreorderResponse(string OrderNo, string BatchCode, string B
     DateTimeOffset? ConfirmedAt, string DeliveryAddress, decimal? DeliveryDistanceKm, IReadOnlyList<PreorderLineResponse> Lines,
     IReadOnlyList<TrancheResponse> Tranches, DepositPaymentResponse? Deposit, string? CancelReason,
     bool OutsideRadius = false, string? DeliveryTerms = null, long? DeliveryFeeTotal = null, string? RecipientName = null, string? RecipientPhone = null, string? BackupRecipientPhone = null, DeliveryBasis? DeliveryBasis = null, DateOnly? EarliestDeliveryDate = null,
-    string? BatchTitle = null);
+    string? BatchTitle = null, bool IsPrepaidResale = false, DateTimeOffset? CancellationClosesAt = null, long? CancellationDepositLoss = null, string? ResalePaymentStatus = null);
 
 /// <summary>LongDistance: cách điểm xuất hàng hơn 50 km, khách phải xác nhận Commitment trước khi đặt.</summary>
 public sealed record DeliveryAreaResponse(decimal? DistanceKm, decimal DeliveryRadiusKm, bool HasCoordinates, bool LongDistance, bool ExceedsDeliveryLimit,

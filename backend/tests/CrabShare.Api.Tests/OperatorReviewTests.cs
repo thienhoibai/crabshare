@@ -43,11 +43,28 @@ public class OperatorReviewTests(OperatorDatabaseFixture fixture) : IClassFixtur
     private async Task<long> OperatorAsync(HttpClient owner, bool submit = true)
     {
         var response = await owner.PostAsJsonAsync("/api/operators", new
-        { legalName = "Hộ nuôi VI02", taxCode = Random.Shared.NextInt64(100000000000, 999999999999).ToString(), farmAddress = "Cà Mau", farmLatitude = 8.758123m, farmLongitude = 104.996456m });
+        {
+            partyType = "Household",
+            legalName = "Hộ nuôi VI02",
+            taxCode = Random.Shared.NextInt64(100000000000, 999999999999).ToString(),
+            businessRegNo = $"HKD-{Random.Shared.Next(100000, 999999)}",
+            farmAddress = "Cà Mau",
+            farmLatitude = 8.758123m,
+            farmLongitude = 104.996456m,
+        });
         response.EnsureSuccessStatusCode();
         var id = (await response.Content.ReadFromJsonAsync<JsonElement>()).GetProperty("operatorId").GetInt64();
         if (submit)
         {
+            using var bitmap = new SkiaSharp.SKBitmap(12, 12);
+            using var png = bitmap.Encode(SkiaSharp.SKEncodedImageFormat.Png, 100);
+            using var form = new MultipartFormDataContent();
+            var doc = new ByteArrayContent(png.ToArray());
+            doc.Headers.ContentType = new MediaTypeHeaderValue("image/png");
+            form.Add(new StringContent("BusinessRegistration"), "DocType");
+            form.Add(doc, "File", "gpkd.png");
+            (await owner.PostAsync("/api/me/party/documents", form)).EnsureSuccessStatusCode();
+
             await using var db = fixture.OpenDb();
             await db.Operators.Where(o => o.OperatorId == id).ExecuteUpdateAsync(s => s.SetProperty(o => o.FarmPhotoUri, "test-image.jpg"));
             (await owner.PostAsync("/api/operators/me/submit", null)).EnsureSuccessStatusCode();
