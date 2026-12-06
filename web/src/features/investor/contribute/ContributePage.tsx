@@ -100,7 +100,7 @@ function Flow({ f, refresh }: { f: FundingBatchResponse; refresh: () => void }) 
       {(step === 'pay' || step === 'contract') && (
         <div className="inv-contribution-tasks">
           <p>{paid
-            ? 'Đã nhận tiền. Còn ký hợp đồng (ký số hoặc ký tay) là khoản góp được xác nhận.'
+            ? 'Đã nhận tiền. Còn ký hợp đồng là khoản góp được xác nhận.'
             : 'Chuyển khoản và ký hợp đồng có thể thực hiện song song. Khoản góp chỉ được xác nhận khi đủ tiền và chữ ký.'}</p>
           <div className="op-inline" role="group" aria-label="Thanh toán và hợp đồng">
             <button type="button" className="rd-btn rd-btn--ghost" aria-pressed={step === 'pay'} disabled={!allowed.pay || paid} onClick={() => setPicked('pay')}>

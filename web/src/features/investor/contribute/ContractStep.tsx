@@ -1,12 +1,12 @@
-/* Bước 5 của luồng góp vốn (UC14): lập hợp đồng từ mẫu đang hiệu lực cho khoản góp của tôi ở Lô này, rồi ký khi tới lượt.
-   POST /api/contributions/{id}/contract (đã có thì trả lại đúng hợp đồng đó), GET /api/contracts/{id}, POST /api/contracts/{id}/sign.
-   Người nuôi ký trước, nhà đầu tư ký sau; trang hỏi lại 5 giây một lần khi đang chờ người nuôi.
-   Thường chỉ có một khoản góp; có nhiều khoản thì chọn ở góc phải. Mỗi lúc chỉ có một nút chính: lập hợp đồng, ký, hoặc xem Lô. */
+/* Bước 5 của luồng góp vốn (UC14): lập hợp đồng từ mẫu đang hiệu lực cho khoản góp của tôi ở Lô này, tải về ký rồi tải file đã ký lên.
+   POST /api/contributions/{id}/contract (đã có thì trả lại đúng hợp đồng đó), GET /api/contracts/{id}, POST /api/contracts/{id}/scan.
+   Người nuôi ký trước, nhà đầu tư ký sau; Admin duyệt file đã ký. Trang hỏi lại 5 giây một lần khi đang chờ người nuôi hoặc chờ duyệt.
+   Thường chỉ có một khoản góp; có nhiều khoản thì chọn ở góc phải. Mỗi lúc chỉ có một nút chính: lập hợp đồng, gửi file đã ký, hoặc xem Lô. */
 import { useEffect, useState } from 'react'
 import { FilePlus2 } from '../../../shared/ui/icons'
 import type { ContractSummary, ContributionResponse, PortfolioDetail } from '../../../shared/api/api.gen'
 import { ContractViewer } from '../../../shared/contracts/ContractViewer'
-import { contractDraftRequested, useContract, useCreateContract, useSignContract } from '../../../shared/contracts/contractsApi'
+import { contractDraftRequested, useContract, useCreateContract } from '../../../shared/contracts/contractsApi'
 import { useScanActions } from '../../../shared/contracts/useScanActions'
 import { OpBtn, OpDl, OpEmpty, OpLoading, OpNote, OpPanel, Select, StatusBadge, errorMessage, formatVnd, label, useGet } from '../../../shared/ui/console'
 import { enc, portfolioHref } from '../investorShared'
@@ -21,7 +21,6 @@ export function ContractStep({ batchCode, reservation, confirmed, onPay }: {
   // Số hợp đồng của từng khoản đã xác nhận nằm ở chi tiết danh mục (404 khi chưa có khoản nào được xác nhận).
   const detail = useGet<PortfolioDetail>(confirmed.length > 0 ? `/api/investor/portfolio/${enc(batchCode)}` : null, undefined, { retry: false })
   const create = useCreateContract()
-  const sign = useSignContract()
   const [pickedId, setPickedId] = useState<number | null>(null)
   /** Hợp đồng vừa lập, dùng tới khi danh sách tải lại xong. */
   const [made, setMade] = useState<{ contributionId: number; contractId: number } | null>(null)
@@ -58,10 +57,10 @@ export function ContractStep({ batchCode, reservation, confirmed, onPay }: {
   return (
     <OpPanel
       title="Hợp đồng"
-      lead="Người nuôi ký trước, bạn ký sau. Chọn ký số ngay trên hệ thống, hoặc ký tay rồi tải bản quét."
+      lead="Tải hợp đồng về, ký số hoặc ký tay, tải file đã ký lên rồi chờ Admin duyệt."
       accent={!!c?.canSign}
       action={rows.length > 1 ? (
-        <Select sm value={current.contributionId} aria-label="Chọn khoản góp" onChange={(e) => { sign.reset(); setPickedId(Number(e.target.value)) }}>
+        <Select sm value={current.contributionId} aria-label="Chọn khoản góp" onChange={(e) => setPickedId(Number(e.target.value))}>
           {rows.map((r) => (
             <option key={r.contributionId} value={r.contributionId}>
               {formatVnd(r.amount)} ({r.status === 'Reserved' && r.paid ? 'Đã nhận tiền, chờ ký' : label('contribution', r.status)})
@@ -71,8 +70,7 @@ export function ContractStep({ batchCode, reservation, confirmed, onPay }: {
       ) : undefined}
     >
       {loading ? <OpLoading /> : c ? (
-        <ContractViewer contract={c} onSign={() => sign.mutate(c.contractId)} signing={sign.isPending}
-          signError={sign.isError ? errorMessage(sign.error) : null} scan={scan} pdfHeight={440} />
+        <ContractViewer contract={c} scan={scan} pdfHeight={440} />
       ) : (
         <>
           <OpDl items={[

@@ -23,18 +23,18 @@ export default function AdminBatchContracts({ code }: { code: string }) {
     { form: true, success: 'Đã lưu bản hợp đồng đã ký.', quietError: true, onSuccess: () => setTarget(null) },
   )
   const tooLarge = !!file && file.size > MAX_PDF_BYTES
-  /** Bản ký tay do nhà đầu tư hoặc người nuôi tải lên, Admin đang xem để duyệt hoặc trả lại. */
+  /** File hợp đồng đã ký (USB token hoặc ký tay rồi quét) do nhà đầu tư hoặc người nuôi tải lên, Admin đang xem để duyệt hoặc trả lại. */
   const [review, setReview] = useState<ContractSummary | null>(null)
   const [checked, setChecked] = useState(false)
   const approve = useSend<ContractResponse, { confirmedBothSigned: boolean }>(
     'post',
     () => `/api/contracts/${review?.contractId}/scan/approve`,
-    { success: 'Đã duyệt bản ký tay. Hợp đồng đủ chữ ký.', quietError: true, onSuccess: () => setReview(null) },
+    { success: 'Đã duyệt. Hợp đồng đủ chữ ký.', quietError: true, onSuccess: () => setReview(null) },
   )
   const reject = useSend<ContractResponse>(
     'delete',
     () => `/api/contracts/${review?.contractId}/scan`,
-    { success: 'Đã trả lại bản ký tay. Các bên ký số hoặc gửi bản khác.', quietError: true, onSuccess: () => setReview(null) },
+    { success: 'Đã trả lại file đã ký. Các bên ký số trực tuyến hoặc gửi file khác.', quietError: true, onSuccess: () => setReview(null) },
   )
 
   return (
@@ -52,7 +52,7 @@ export default function AdminBatchContracts({ code }: { code: string }) {
                 key: 'status', header: 'Hợp đồng',
                 cell: (c) => (
                   <>
-                    {scanPending(c) ? <OpBadge tone="info">Chờ đối chiếu bản ký tay</OpBadge> : <StatusBadge kind="contract" value={c.status} />}
+                    {scanPending(c) ? <OpBadge tone="info">Chờ duyệt file đã ký</OpBadge> : <StatusBadge kind="contract" value={c.status} />}
                     {c.fullySignedAt && <><br /><small className="rd-muted">{formatDate(c.fullySignedAt)}{c.signingMethod === 'OfflineUpload' ? ' · ký ngoài hệ thống' : ''}</small></>}
                   </>
                 ),
@@ -64,7 +64,7 @@ export default function AdminBatchContracts({ code }: { code: string }) {
                   <span className="op-inline">
                     <OpBtn sm variant="ghost" onClick={() => void openFile(`/api/contracts/${c.contractId}/file`)}><FileText size={15} /> PDF</OpBtn>
                     {scanPending(c) ? (
-                      <OpBtn sm onClick={() => { approve.reset(); reject.reset(); setChecked(false); setReview(c) }}><ClipboardCheck size={15} /> Đối chiếu bản ký tay</OpBtn>
+                      <OpBtn sm onClick={() => { approve.reset(); reject.reset(); setChecked(false); setReview(c) }}><ClipboardCheck size={15} /> Duyệt file đã ký</OpBtn>
                     ) : c.status !== 'FullySigned' && c.status !== 'Void' && (
                       <OpBtn sm variant="ghost" onClick={() => { upload.reset(); setFile(null); setConfirmed(false); setTarget(c) }}><Upload size={15} /> Tải bản đã ký</OpBtn>
                     )}
@@ -96,7 +96,7 @@ export default function AdminBatchContracts({ code }: { code: string }) {
 
       {review && (
         <OpConfirm
-          title="Đối chiếu bản ký tay"
+          title="Duyệt hợp đồng đã ký"
           sub={`${review.contractNo} · ${review.investorName}`}
           confirmLabel="Duyệt: đủ chữ ký"
           pending={approve.isPending || reject.isPending}
@@ -106,15 +106,15 @@ export default function AdminBatchContracts({ code }: { code: string }) {
           onClose={() => setReview(null)}
         >
           <ol className="ct-hand__steps">
-            <li>Mở bản quét và xem trang chữ ký.</li>
-            <li>Đủ chữ ký Bên A (người nuôi) và Bên B (nhà đầu tư) thì duyệt.</li>
+            <li>Mở file và xem trang chữ ký.</li>
+            <li>Đủ chữ ký Bên A (người nuôi) và Bên B (nhà đầu tư), ký số hoặc ký tay, thì duyệt.</li>
             <li>Thiếu hoặc sai chữ ký thì trả lại để các bên ký lại.</li>
           </ol>
           <span className="op-inline">
-            <OpBtn sm variant="ghost" onClick={() => void openFile(`/api/contracts/${review.contractId}/file`)}><FileText size={15} /> Mở bản quét</OpBtn>
+            <OpBtn sm variant="ghost" onClick={() => void openFile(`/api/contracts/${review.contractId}/file`)}><FileText size={15} /> Mở file đã ký</OpBtn>
             <OpBtn sm variant="ghost" disabled={reject.isPending} onClick={() => reject.mutate(undefined)}><Undo2 size={15} /> Trả lại</OpBtn>
           </span>
-          <Checkbox checked={checked} onChange={setChecked}>Tôi đã đối chiếu, bản quét đủ chữ ký hai bên.</Checkbox>
+          <Checkbox checked={checked} onChange={setChecked}>Tôi đã đối chiếu, file đủ chữ ký hai bên.</Checkbox>
         </OpConfirm>
       )}
     </OpPanel>

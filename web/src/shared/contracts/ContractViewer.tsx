@@ -1,5 +1,5 @@
-import { useEffect, useState } from 'react'
-import { Download, FileSignature, Undo2, Upload } from '../ui/icons'
+import { useEffect, useState, type ReactNode } from 'react'
+import { Check, Download, FileSignature, Undo2, Upload } from '../ui/icons'
 import type { ContractResponse } from '../api/api.gen'
 import { formatDateTime, formatVnd } from '../lib/format'
 import { Field, OpConfirm, OpFlow, OpKv, OpLoading, StatusBadge, type FlowStep } from '../ui/console/parts'
@@ -9,7 +9,7 @@ import './contracts.css'
 
 const MAX_SCAN_BYTES = 10 * 1024 * 1024
 
-/** Đường ký tay rồi tải bản quét (Điều 24.3 mẫu CT-2026-03); trang gọi truyền vào khi người xem là một bên ký. */
+/** Đường tải lên hợp đồng đã ký ngoài hệ thống (USB token hoặc ký tay rồi quét); trang gọi truyền vào khi người xem là một bên ký. */
 export type ScanActions = {
   onSubmit: (file: File) => void
   onWithdraw: () => void
@@ -17,10 +17,14 @@ export type ScanActions = {
   error: string | null
 }
 
+type StepState = 'done' | 'now' | 'todo'
+
 /**
- * Xem hợp đồng góp vốn: ghi chú pháp lý của bản demo, các bước ký theo thứ tự (người nuôi trước, nhà đầu tư sau),
- * file PDF hiện hành. Không có khung bao: đặt trong OpPanel hoặc OpModal của trang gọi.
- * Có `scan` thì người xem chọn Ký số hoặc Ký tay (in, ký, quét rồi tải lên, Admin đối chiếu). Bấm ký số thì mở hộp xác nhận rồi mới gọi onSign.
+ * Xem hợp đồng góp vốn: ghi chú pháp lý của bản demo, ai đã ký (người nuôi trước, nhà đầu tư sau), file PDF hiện hành.
+ * Không có khung bao: đặt trong OpPanel hoặc OpModal của trang gọi.
+ * Có `scan` (người xem là một bên ký) thì chia ba bước: 1 xem và tải hợp đồng về, 2 ký (ký số bằng USB token hay phần mềm,
+ * hoặc ký tay rồi quét) và tải file đã ký lên, 3 chờ Admin duyệt. Đường này không có nút ký số trên hệ thống.
+ * Không có `scan` mà có `onSign`: bấm ký số thì mở hộp xác nhận rồi mới gọi onSign.
  */
 export function ContractViewer({ contract, onSign, signing = false, signError, scan, pdfHeight = 480 }: {
   contract: ContractResponse
@@ -33,8 +37,7 @@ export function ContractViewer({ contract, onSign, signing = false, signError, s
   const pdf = useContractPdf(contract.contractId, contract.currentHash)
   const [confirming, setConfirming] = useState(false)
   const waitingScan = scanPending(contract)
-  const open = contract.status !== 'FullySigned' && contract.status !== 'Void'
-  const [method, setMethod] = useState<'digital' | 'hand'>(waitingScan ? 'hand' : 'digital')
+  const offline = contract.signingMethod === 'OfflineUpload'
   const [file, setFile] = useState<File | null>(null)
   const tooLarge = !!file && file.size > MAX_SCAN_BYTES
 
@@ -42,14 +45,14 @@ export function ContractViewer({ contract, onSign, signing = false, signError, s
   useEffect(() => {
     if (!contract.canSign) setConfirming(false)
   }, [contract.canSign])
-  // Gửi hoặc rút bản quét xong (file hiện hành đổi): bỏ file đã chọn.
+  // Gửi hoặc rút file đã ký xong (file hiện hành đổi): bỏ file đã chọn.
   useEffect(() => setFile(null), [contract.currentHash])
 
   const parties: { role: string; label: string; name: string }[] = [
     { role: 'Operator', label: 'Người nuôi', name: contract.operatorName },
     { role: 'Investor', label: 'Nhà đầu tư', name: contract.investorName },
   ]
-  const steps: FlowStep[] = parties.map((p) => {
+  const signers: FlowStep[] = parties.map((p) => {
     const signed = contract.signatures.find((s) => s.role === p.role)
     const waiting = contract.nextSigner === p.role
     return {
@@ -57,78 +60,26 @@ export function ContractViewer({ contract, onSign, signing = false, signError, s
       sub: signed
         ? `Đã ký ${formatDateTime(signed.signedAt)}`
         : contract.status === 'Void' ? 'Hợp đồng đã huỷ'
-          : waitingScan ? 'Ký tay trên bản quét'
+          : waitingScan ? 'Ký trên file đã gửi'
             : waiting ? 'Đang chờ ký' : contract.status === 'FullySigned' ? 'Đã ký ngoài hệ thống' : 'Chưa tới lượt',
       state: signed || contract.status === 'FullySigned' ? 'done' : contract.status === 'Void' ? 'bad' : waiting || waitingScan ? 'now' : 'todo',
     }
   })
-  if (waitingScan || (contract.status === 'FullySigned' && contract.signingMethod === 'OfflineUpload')) {
-    steps.push({
-      title: 'Admin đối chiếu chữ ký',
-      sub: waitingScan ? 'Đang chờ Admin xem bản quét' : `Đã xác nhận ${contract.fullySignedAt ? formatDateTime(contract.fullySignedAt) : ''}`,
-      state: waitingScan ? 'now' : 'done',
-    })
-  }
 
-  const chooser = !!scan && open && !waitingScan
-  const pickFile = (
-    <Field label="Bản quét (PDF)" required hint="Tối đa 10 MB" error={tooLarge ? 'Tệp lớn hơn 10 MB.' : undefined}>
-      <input key={contract.currentHash} className="op-input" type="file" accept="application/pdf" onChange={(e) => setFile(e.target.files?.[0] ?? null)} />
-    </Field>
-  )
-
-  return (
-    <div className="op-stack">
+  const header = (
+    <>
       <OpNote tone="danger">{contract.legalNotice}</OpNote>
-
       <OpKv items={[
         { label: 'Số hợp đồng', value: <span className="op-mono">{contract.contractNo}</span> },
         { label: 'Lô', value: contract.batchCode },
         { label: 'Vốn góp', value: formatVnd(contract.amount) },
-        { label: 'Trạng thái', value: waitingScan ? <OpBadge tone="info">Chờ Admin đối chiếu</OpBadge> : <StatusBadge kind="contract" value={contract.status} /> },
+        { label: 'Trạng thái', value: waitingScan ? <OpBadge tone="info">Chờ duyệt</OpBadge> : <StatusBadge kind="contract" value={contract.status} /> },
       ]} />
+    </>
+  )
 
-      <OpFlow steps={steps} />
-
-      {chooser && (
-        <div className="op-inline" role="group" aria-label="Cách ký">
-          <button type="button" className="rd-btn rd-btn--ghost rd-btn--sm" aria-pressed={method === 'digital'} onClick={() => setMethod('digital')}>Ký số</button>
-          <button type="button" className="rd-btn rd-btn--ghost rd-btn--sm" aria-pressed={method === 'hand'} onClick={() => setMethod('hand')}>Ký tay, tải bản quét</button>
-        </div>
-      )}
-
-      {chooser && method === 'hand' && scan && (
-        <div className="ct-hand">
-          <ol className="ct-hand__steps">
-            <li>Tải file PDF bên dưới và in ra.</li>
-            <li>Ký tay vào ô của bạn ở trang cuối. Bản quét cần đủ chữ ký hai Bên.</li>
-            <li>Quét thành một file PDF rồi gửi lên đây.</li>
-            <li>Admin đối chiếu chữ ký rồi xác nhận.</li>
-          </ol>
-          {pickFile}
-          {scan.error && <OpNote tone="danger">{scan.error}</OpNote>}
-          <div className="op-formfoot">
-            <OpBtn disabled={!file || tooLarge || scan.pending} onClick={() => { if (file) scan.onSubmit(file) }}>
-              <Upload size={16} /> {scan.pending ? 'Đang gửi…' : 'Gửi bản quét'}
-            </OpBtn>
-          </div>
-        </div>
-      )}
-
-      {scan && waitingScan && (
-        <div className="ct-hand">
-          <OpNote tone="info">Đã gửi bản ký tay. Admin đang đối chiếu chữ ký của hai Bên.</OpNote>
-          {scan.error && <OpNote tone="danger">{scan.error}</OpNote>}
-          <OpMore label="Gửi bản khác hoặc quay lại ký số">
-            {pickFile}
-            <div className="op-inline">
-              <OpBtn sm disabled={!file || tooLarge || scan.pending} onClick={() => { if (file) scan.onSubmit(file) }}><Upload size={15} /> Gửi bản mới</OpBtn>
-              <OpBtn sm variant="ghost" disabled={scan.pending} onClick={() => { setMethod('digital'); scan.onWithdraw() }}><Undo2 size={15} /> Rút bản quét, ký số</OpBtn>
-            </div>
-          </OpMore>
-        </div>
-      )}
-
+  const pdfBlock = (
+    <>
       {pdf.error && <p className="rd-muted">Chưa xem được file PDF của hợp đồng này.</p>}
       {!pdf.error && !pdf.url && <OpLoading label="Đang tải file hợp đồng…" />}
       {pdf.url && (
@@ -140,37 +91,131 @@ export function ContractViewer({ contract, onSign, signing = false, signError, s
           </div>
         </>
       )}
+    </>
+  )
 
-      <OpMore label="Chi tiết kỹ thuật">
-        <OpKv items={[
-          { label: 'Mẫu hợp đồng', value: contract.templateVersion },
-          { label: 'Cách ký', value: contract.signingMethod === 'OfflineUpload' ? 'Ký tay, bản quét' : 'Ký số' },
-        ]} />
-      </OpMore>
+  const technical = (
+    <OpMore label="Chi tiết kỹ thuật">
+      <OpKv items={[
+        { label: 'Mẫu hợp đồng', value: contract.templateVersion },
+        { label: 'Cách ký', value: offline ? 'Tải lên file đã ký' : 'Ký số' },
+      ]} />
+    </OpMore>
+  )
 
-      {signError && !confirming && <OpNote tone="danger">{signError}</OpNote>}
-      {onSign && contract.canSign && (!chooser || method === 'digital') && (
-        <div className="op-formfoot">
-          <OpBtn onClick={() => setConfirming(true)} disabled={signing}><FileSignature size={17} /> Ký số hợp đồng</OpBtn>
-        </div>
-      )}
-      {chooser && method === 'digital' && !contract.canSign && contract.nextSigner && (
-        <p className="rd-muted">Đang chờ {contract.nextSigner === 'Operator' ? 'người nuôi' : 'nhà đầu tư'} ký số.</p>
-      )}
+  const signButton = onSign && contract.canSign
+    ? <OpBtn onClick={() => setConfirming(true)} disabled={signing}><FileSignature size={17} /> Ký số hợp đồng</OpBtn>
+    : null
 
-      {confirming && onSign && (
-        <OpConfirm
-          title={`Ký số hợp đồng ${contract.contractNo}`}
-          sub={`Lô ${contract.batchCode} · vốn góp ${formatVnd(contract.amount)}`}
-          confirmLabel="Ký số"
-          pending={signing}
-          onConfirm={onSign}
-          onClose={() => setConfirming(false)}
-        >
-          <p className="rd-muted">Sau khi ký không sửa được nội dung hợp đồng.</p>
-          {signError && <OpNote tone="danger">{signError}</OpNote>}
-        </OpConfirm>
-      )}
+  const confirmDialog = confirming && onSign && (
+    <OpConfirm
+      title={`Ký số hợp đồng ${contract.contractNo}`}
+      sub={`Lô ${contract.batchCode} · vốn góp ${formatVnd(contract.amount)}`}
+      confirmLabel="Ký số"
+      pending={signing}
+      onConfirm={onSign}
+      onClose={() => setConfirming(false)}
+    >
+      <p className="rd-muted">Sau khi ký không sửa được nội dung hợp đồng.</p>
+      {signError && <OpNote tone="danger">{signError}</OpNote>}
+    </OpConfirm>
+  )
+
+  // Người xem không phải một bên ký (Admin, người nuôi xem lại): ai đã ký, file PDF, nút ký số nếu tới lượt.
+  if (!scan) {
+    const steps = offline && contract.status === 'FullySigned'
+      ? [...signers, { title: 'Admin đối chiếu chữ ký', sub: `Đã duyệt ${contract.fullySignedAt ? formatDateTime(contract.fullySignedAt) : ''}`, state: 'done' as const }]
+      : signers
+    return (
+      <div className="op-stack">
+        {header}
+        <OpFlow steps={steps} />
+        {pdfBlock}
+        {technical}
+        {signError && !confirming && <OpNote tone="danger">{signError}</OpNote>}
+        {signButton && <div className="op-formfoot">{signButton}</div>}
+        {confirmDialog}
+      </div>
+    )
+  }
+
+  // Bên ký: 1 xem hợp đồng, 2 ký, 3 chờ duyệt.
+  const stage = contract.status === 'Void' ? 0 : contract.status === 'FullySigned' ? 4 : waitingScan ? 3 : 2
+  const state = (n: 1 | 2 | 3): StepState => {
+    if (stage === 0) return 'todo'
+    if (n === 1) return stage >= 3 ? 'done' : 'now'
+    return stage > n ? 'done' : stage === n ? 'now' : 'todo'
+  }
+  const pickFile = (
+    <Field label="Hợp đồng đã ký (PDF)" required hint="Tối đa 10 MB" error={tooLarge ? 'Tệp lớn hơn 10 MB.' : undefined}>
+      <input key={contract.currentHash} className="op-input" type="file" accept="application/pdf" onChange={(e) => setFile(e.target.files?.[0] ?? null)} />
+    </Field>
+  )
+  const send = (label: string, sm = false) => (
+    <OpBtn sm={sm} disabled={!file || tooLarge || scan.pending} onClick={() => { if (file) scan.onSubmit(file) }}>
+      <Upload size={sm ? 15 : 16} /> {scan.pending ? 'Đang gửi…' : label}
+    </OpBtn>
+  )
+  return (
+    <div className="op-stack">
+      {header}
+
+      <CtStep no={1} title="Xem hợp đồng" state={state(1)}>
+        {pdfBlock}
+      </CtStep>
+
+      <CtStep no={2} title="Ký và tải file đã ký lên" state={state(2)}>
+        <OpFlow steps={signers} />
+        {stage === 2 && (
+          <>
+            <OpNote tone="info">Tải file ở bước 1 về, ký số (USB token, phần mềm ký số) hoặc in ra ký tay rồi quét thành PDF. File cần đủ chữ ký hai Bên.</OpNote>
+            {contract.nextSigner === 'Operator' && <p className="rd-muted">Người nuôi ký trước, bạn ký sau.</p>}
+            {pickFile}
+            {scan.error && <OpNote tone="danger">{scan.error}</OpNote>}
+            <div>{send('Gửi hợp đồng đã ký')}</div>
+          </>
+        )}
+        {stage === 3 && (
+          <>
+            <p>Đã gửi hợp đồng đã ký.</p>
+            {scan.error && <OpNote tone="danger">{scan.error}</OpNote>}
+            <OpMore label="Gửi file khác hoặc rút lại">
+              {pickFile}
+              <div className="op-inline">
+                {send('Gửi file mới', true)}
+                <OpBtn sm variant="ghost" disabled={scan.pending} onClick={scan.onWithdraw}><Undo2 size={15} /> Rút lại</OpBtn>
+              </div>
+            </OpMore>
+          </>
+        )}
+      </CtStep>
+
+      <CtStep no={3} title="Chờ duyệt" state={state(3)} last>
+        {stage === 0 && <p className="rd-muted">Hợp đồng đã huỷ.</p>}
+        {stage === 2 && <p className="rd-muted">Gửi xong, Admin đối chiếu chữ ký rồi duyệt.</p>}
+        {stage === 3 && <OpNote tone="info">Admin đang đối chiếu chữ ký trên file bạn gửi.</OpNote>}
+        {stage === 4 && (
+          <OpNote tone="ok">
+            {offline ? 'Admin đã duyệt hợp đồng đã ký' : 'Hợp đồng đủ chữ ký hai Bên'}
+            {contract.fullySignedAt ? ` · ${formatDateTime(contract.fullySignedAt)}` : ''}.
+          </OpNote>
+        )}
+      </CtStep>
+
+      {technical}
+    </div>
+  )
+}
+
+/** Một bước trong khung hợp đồng của bên ký: số thứ tự (dấu tích khi xong), tên bước, nội dung. */
+function CtStep({ no, title, state, last = false, children }: { no: number; title: string; state: StepState; last?: boolean; children: ReactNode }) {
+  return (
+    <div className={`ct-step is-${state}${last ? ' ct-step--last' : ''}`}>
+      <h3 className="ct-step__head">
+        <span className="ct-step__dot" aria-hidden="true">{state === 'done' ? <Check size={14} /> : no}</span>
+        Bước {no}. {title}
+      </h3>
+      <div className="ct-step__body">{children}</div>
     </div>
   )
 }
