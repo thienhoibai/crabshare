@@ -26,6 +26,7 @@ import {
   http,
   useGet,
 } from '../../../../shared/ui/console'
+import { crabReceiptOrder } from '../../../../shared/lib/crabOrder'
 import type { BoxLayoutResponse } from '../../boxes/boxTypes'
 import { actionError, hourMinute, useAction, usePhotoUpload } from '../../opA'
 import BoxGridPicker, { mergePickerSlots } from './BoxGridPicker'
@@ -49,6 +50,8 @@ export default function AssignBoxDialog({ code, boxes, crabs, presetSlot, preset
       .sort((a, b) => Date.parse(b.receivedAt) - Date.parse(a.receivedAt)),
     [crabs],
   )
+  const orderByCode = useMemo(() => crabReceiptOrder(crabs), [crabs])
+  const multipleLots = useMemo(() => new Set(waiting.map((c) => c.lotCode).filter(Boolean)).size > 1, [waiting])
   // Con đã chết mà chưa có con nào thả bù thay; hộp thả bù là hộp cuối cùng con đó đã ở.
   const unreplaced = crabs.filter((c) => c.inventoryStatus === 'Dead' && c.boxes.length > 0 && !crabs.some((n) => n.replacesCrabCode === c.crabCode))
   const [mode, setMode] = useState<Mode>(presetReplaces ? 'restock' : 'stock')
@@ -188,14 +191,18 @@ export default function AssignBoxDialog({ code, boxes, crabs, presetSlot, preset
           <Field
             label="Con cua"
             required
-            hint={waiting.length > 1 ? `Còn ${waiting.length} con chờ xếp · ưu tiên con QC vừa kiểm mới nhất` : undefined}
+            hint={waiting.length > 1 ? `Còn ${waiting.length} con chờ xếp · ưu tiên con QC vừa kiểm mới nhất (đối chiếu số #1, #2… với màn hình QC)` : undefined}
           >
             <Select value={crabCode} onChange={(e) => setCrabCode(e.target.value)}>
-              {waiting.map((c) => (
-                <option key={c.crabCode} value={c.crabCode}>
-                  {c.crabCode} · {c.receivedWeightG} g{c.receivedAt ? ` · ${hourMinute(c.receivedAt)}` : ''}
-                </option>
-              ))}
+              {waiting.map((c) => {
+                const seq = orderByCode.get(c.crabCode)
+                const seqTag = seq ? (multipleLots && c.lotCode ? `#${seq} (${c.lotCode}) · ` : `#${seq} · `) : ''
+                return (
+                  <option key={c.crabCode} value={c.crabCode}>
+                    {seqTag}{c.crabCode} · {c.receivedWeightG} g{c.receivedAt ? ` · ${hourMinute(c.receivedAt)}` : ''}
+                  </option>
+                )
+              })}
             </Select>
           </Field>
           {mode === 'stock' ? (

@@ -65,8 +65,14 @@ test('lập biên bản tại trại: bấm các hộp đã xem, ghi số cua, n
   await expect(main.getByRole('heading', { name: batchVisit.title, level: 1 })).toBeVisible()
   await expect(main.getByText(`Thăm trại · Lô ${batchVisit.batchCode}`)).toBeVisible()
 
-  // Cột bên: thông tin để đối chiếu với thực tế ở trại, biên bản của lần thăm trước gấp lại.
+  // Cột bên: địa điểm, liên hệ trại, thông tin đối chiếu và biên bản của lần thăm trước gấp lại.
   const side = main.getByRole('complementary')
+  await expect(valueOf(side, 'Cơ sở')).toHaveText('Trại HTX Rạch Gốc')
+  await expect(valueOf(side, 'Địa chỉ')).toHaveText('Ấp Rạch Gốc, Ngọc Hiển, Cà Mau')
+  await expect(valueOf(side, 'Người liên hệ')).toHaveText('Trần Minh Hải')
+  await expect(side.locator('a[href="tel:0912345678"]')).toHaveText('0912345678')
+  await expect(side.getByRole('link', { name: /Chỉ đường Google Maps/ })).toHaveAttribute('href', /google\.com\/maps\/search\/\?api=1&query=8\.6015,104\.9575/)
+  await expect(side.getByText(/Gọi xác nhận khi đã tới gần trại/)).toBeVisible()
   await expect(valueOf(side, 'Người nuôi')).toHaveText(batchVisit.executorName)
   await expect(valueOf(side, 'Loại cua')).toHaveText('Cua gạch')
   await expect(valueOf(side, 'Cua đang nuôi theo sổ')).toHaveText('38 con')

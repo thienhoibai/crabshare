@@ -77,7 +77,7 @@ public sealed class SettlementV15Tests(Br15Fixture f) : IClassFixture<Br15Fixtur
         await db.SaveChangesAsync();
     }
 
-    /// <summary>Ghi thẳng phiếu nhận đã kiểm xong và các con cua vừa nhận cho Lô không lưu nuôi (giá mua 250.000 đ một con).</summary>
+    /// <summary>Ghi thẳng phiếu nhận đã kiểm xong và các con cua vừa nhận cho Lô không lưu nuôi (giá mua 250.000 đ/kg).</summary>
     private async Task<IReadOnlyList<string>> ReceiveAsync(long batchId, long farmerUserId, int count)
     {
         await using var db = f.OpenDb();
@@ -235,8 +235,8 @@ public sealed class SettlementV15Tests(Br15Fixture f) : IClassFixture<Br15Fixtur
         await AdvanceAsync();
         var tCalc = await Br15Fixture.Body(await Br15Fixture.PostJson(admin, $"/api/admin/batches/{t.Code}/settlements", new { }));
         Assert.Equal("T", tCalc.GetProperty("breakdown").GetProperty("mode").GetString());
-        Assert.Equal(500_000, tCalc.GetProperty("lockedStandardCost").GetInt64());
-        Assert.Equal(-295_200, tCalc.GetProperty("revenuePool").GetInt64());
+        Assert.Equal(150_000, tCalc.GetProperty("lockedStandardCost").GetInt64());
+        Assert.Equal(54_800, tCalc.GetProperty("revenuePool").GetInt64());
         Assert.Equal(0, tCalc.GetProperty("lines").GetArrayLength());
         var tDone = await Br15Fixture.Body(await admin.PostAsync($"/api/admin/settlements/{tCalc.GetProperty("settlementId").GetInt64()}/approve", null));
         Assert.Equal("Closed", tDone.GetProperty("batchStatus").GetString());
@@ -360,6 +360,14 @@ public sealed class SettlementV15Tests(Br15Fixture f) : IClassFixture<Br15Fixtur
         await using (var db = f.OpenDb())
             assignmentId = await db.QcAssignments.Where(x => x.BatchId == set.Batch.BatchId && x.AssignmentKind == "SiteVisit").Select(x => x.QcRecordId).SingleAsync();
         using var qc = f.Client(assignment, Roles.QcInspector);
+        var qcTasks = await Br15Fixture.Body(await qc.GetAsync("/api/qc/tasks"));
+        var visitTask = qcTasks.EnumerateArray().Single(t => t.GetProperty("assignmentId").GetInt64() == assignmentId);
+        var loc = visitTask.GetProperty("location");
+        Assert.False(string.IsNullOrWhiteSpace(loc.GetProperty("siteName").GetString()));
+        Assert.False(string.IsNullOrWhiteSpace(loc.GetProperty("address").GetString()));
+        Assert.True(loc.GetProperty("latitude").GetDecimal() != 0m);
+        Assert.True(loc.GetProperty("longitude").GetDecimal() != 0m);
+        Assert.False(string.IsNullOrWhiteSpace(loc.GetProperty("contactName").GetString()) && string.IsNullOrWhiteSpace(loc.GetProperty("contactPhone").GetString()));
         MultipartFormDataContent Report(decimal lat, decimal lng)
         {
             var form = new MultipartFormDataContent
@@ -377,6 +385,8 @@ public sealed class SettlementV15Tests(Br15Fixture f) : IClassFixture<Br15Fixtur
         Assert.Equal("sitevisit.not_at_farm", await Br15Fixture.ErrorCode(await qc.PostAsync($"/api/qc/site-visits/{assignmentId}/report", Report(10.77m, 106.70m))));
         var report = await Br15Fixture.Body(await qc.PostAsync($"/api/qc/site-visits/{assignmentId}/report", Report(8.7601m, 105.0502m)));
         Assert.True(report.GetProperty("distanceToFarmM").GetInt32() < 100);
+        var remainingTasks = await Br15Fixture.Body(await qc.GetAsync("/api/qc/tasks"));
+        Assert.DoesNotContain(remainingTasks.EnumerateArray(), t => t.GetProperty("assignmentId").GetInt64() == assignmentId);
 
         var requested = await Br15Fixture.Body(await farmer.PostAsync($"/api/batches/{set.Batch.Code}/tranches/2/request", null));
         Assert.Equal("Requested", requested.GetProperty("status").GetString());

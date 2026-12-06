@@ -11,6 +11,7 @@ import {
   Field, Input, NumberInput, OpAside, OpBack, OpBadge, OpBtn, OpConfirm, OpEmpty, OpFacts, OpHeading, OpKv, OpLoading, OpMore, OpNote, OpPanel, OpPhoto,
   QueryView, TextArea, formatDateTime, label, useGet, useSend,
 } from '../../shared/ui/console'
+import { QcLocationCard } from './parts'
 import { num, useBatchHead, useQcTasks } from './qc'
 
 type Geo =
@@ -197,6 +198,7 @@ export default function SiteVisitReportPage() {
               <VisitForm task={task} onDone={setDone} />
             </div>
             <OpAside>
+              <QcLocationCard location={task.location} kind="SiteVisit" />
               <OpKv items={[
                 { label: 'Người nuôi', value: head.data?.executorName },
                 { label: 'Loại cua', value: head.data ? label('crabType', head.data.crabType) : null },

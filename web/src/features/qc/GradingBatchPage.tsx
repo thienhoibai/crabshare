@@ -8,11 +8,12 @@ import { useParams } from 'react-router'
 import { ArrowLeft, Check, ChevronLeft, ChevronRight, PauseCircle, Ruler, ShieldCheck, Trash2 } from '../../shared/ui/icons'
 import type { BatchGradingSummary, GradeDecisionResponse, GradeRuleSetResponse, GradingStandardResponse } from '../../shared/api/api.gen'
 import {
-  OpBack, OpBtn, OpEmpty, OpFacts, OpHeading, OpLoading, OpNote, OpTabs, QueryView, StatusBadge, label, useGet,
+  OpBack, OpBtn, OpEmpty, OpFacts, OpHeading, OpLoading, OpMore, OpNote, OpTabs, QueryView, StatusBadge, label, useGet,
 } from '../../shared/ui/console'
 import { DecisionCard } from './DecisionCard'
 import { DecisionDialog, type DialogKind } from './DecisionDialogs'
 import { HandledDecisions } from './HandledDecisions'
+import { QcLocationCard } from './parts'
 import { ruleSetOf, useBatchHead, useMyId, useQcTasks } from './qc'
 
 /** Vai của tôi với một quyết định đang chờ. */
@@ -87,6 +88,7 @@ export default function GradingBatchPage() {
     return secondReviews.has(d.crabUnitId) ? 'second' : 'none'
   }
   const s = summary.data
+  const location = mine.find((t) => t.location)?.location
 
   return (
     <>
@@ -103,6 +105,11 @@ export default function GradingBatchPage() {
           { label: 'Đã duyệt', value: s.approved, tone: 'ok' },
           { label: 'Loại bỏ', value: s.rejected, tone: s.rejected > 0 ? 'danger' : undefined },
         ]} />
+      )}
+      {location && (
+        <OpMore label="Địa điểm & liên hệ trại">
+          <QcLocationCard location={location} kind="GradingSession" heading={false} />
+        </OpMore>
       )}
 
       <QueryView query={decisions}>

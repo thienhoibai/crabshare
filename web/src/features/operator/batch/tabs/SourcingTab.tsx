@@ -9,7 +9,7 @@ import type {
   CrabUnitResponse, GoodsReceiptRequest, GoodsReceiptResponse, HoldingResponse, InspectionResponse, PartySiteResponse, PartySummaryResponse, ProcurementOrderRequest, ProcurementOrderResponse,
 } from '../../../../shared/api/api.gen'
 import {
-  DecimalInput, Field, Input, MoneyInput, NumberInput, OpBtn, OpConfirm, OpEmpty, OpFacts, OpKv, OpMeter, OpModal, OpMore, OpNote, OpPanel, OpTable, QueryView,
+  DecimalInput, Field, Input, NumberInput, OpBtn, OpConfirm, OpEmpty, OpFacts, OpKv, OpMeter, OpModal, OpMore, OpNote, OpPanel, OpTable, QueryView,
   Select, StatusBadge, TextArea, formatDate, formatDateTime, formatVnd, useGet, useSend,
 } from '../../../../shared/ui/console'
 import { num, plannedMaxRestock, todayIso } from '../../opA'
@@ -27,12 +27,13 @@ function OrderDialog({ code, maxOrder, onClose }: { code: string; maxOrder: numb
   const create = useSend<ProcurementOrderResponse, ProcurementOrderRequest>('post', `/api/batches/${encodeURIComponent(code)}/procurement-orders`, {
     success: 'Đã lập đơn mua nguồn.', onSuccess: onClose, quietError: true,
   })
-  const fullOrdered = maxOrder !== null && maxOrder <= 0
-  const overOrder = maxOrder !== null && quantity !== null && quantity > maxOrder
+  const submitting = create.isPending || create.isSuccess
+  const fullOrdered = !submitting && maxOrder !== null && maxOrder <= 0
+  const overOrder = !submitting && !fullOrdered && maxOrder !== null && quantity !== null && quantity > maxOrder
   return (
     <OpConfirm
       title="Lập đơn mua nguồn"
-      confirmLabel={quantity && unitPrice ? `Lập đơn ${formatVnd(quantity * unitPrice)}` : 'Lập đơn'}
+      confirmLabel={unitPrice !== null && unitPrice > 0 ? `Lập đơn · ${formatVnd(unitPrice)}/kg` : 'Lập đơn'}
       pending={create.isPending}
       error={create.error}
       disabled={!supplierPartyId || !orderedOn || !agreedSpec.trim() || !quantity || unitPrice === null || fullOrdered || overOrder}
@@ -51,13 +52,13 @@ function OrderDialog({ code, maxOrder, onClose }: { code: string; maxOrder: numb
         <Field
           label="Số con"
           required
-          hint={maxOrder !== null && maxOrder > 0 ? `Còn được đặt tối đa ${maxOrder} con` : undefined}
+          hint={!submitting && maxOrder !== null && maxOrder > 0 ? `Còn được đặt tối đa ${maxOrder} con` : undefined}
           error={overOrder ? `Vượt số con còn được đặt của lô (tối đa ${maxOrder} con)` : undefined}
         >
           <NumberInput unit="con" max={100000} value={quantity} onChange={setQuantity} />
         </Field>
-        <Field label="Giá mỗi con" required>
-          <MoneyInput value={unitPrice} onChange={setUnitPrice} />
+        <Field label="Giá mỗi kg" required>
+          <NumberInput unit="đ/kg" max={999_999_999_999} value={unitPrice} onChange={setUnitPrice} />
         </Field>
       </div>
       <Field label="Quy cách thoả thuận" required>
@@ -86,12 +87,15 @@ function ReceiptDialog({ order, maxCount, onClose }: { order: ProcurementOrderRe
     success: 'Đã lập phiếu nhận. Chờ Nhân viên kiểm phẩm kiểm đầu vào.', onSuccess: onClose, quietError: true,
   })
   const receivingSites = (sites.data ?? []).filter((s) => s.status === 'Active' && s.siteType !== 'DeliveryAddress')
-  const noneLeft = maxCount <= 0
-  const overLimit = declaredCount !== null && declaredCount > maxCount
+  const submitting = create.isPending || create.isSuccess
+  const noneLeft = !submitting && maxCount <= 0
+  const overLimit = !submitting && !noneLeft && declaredCount !== null && declaredCount > maxCount
   return (
     <OpConfirm
       title="Nhận lô nguồn"
-      sub={`${order.supplierName} · đã nhận ${order.receivedCount}/${order.quantity} con · còn lại ${maxCount} con`}
+      sub={submitting
+        ? `${order.supplierName} · đã nhận ${order.receivedCount}/${order.quantity} con`
+        : `${order.supplierName} · đã nhận ${order.receivedCount}/${order.quantity} con · còn lại ${maxCount} con`}
       confirmLabel="Lập phiếu nhận"
       pending={create.isPending}
       error={create.error}
@@ -107,7 +111,7 @@ function ReceiptDialog({ order, maxCount, onClose }: { order: ProcurementOrderRe
         <Field
           label="Số con"
           required
-          hint={!noneLeft ? `Tối đa ${maxCount} con còn lại` : undefined}
+          hint={!submitting && !noneLeft ? `Tối đa ${maxCount} con còn lại` : undefined}
           error={overLimit ? `Không vượt quá ${maxCount} con còn lại của đơn` : undefined}
         >
           <NumberInput unit="con" max={100000} value={declaredCount} onChange={setDeclaredCount} />
@@ -296,7 +300,7 @@ export default function SourcingTab({ code, batch: b }: BatchTabProps) {
               rows={rows}
               rowKey={(o) => o.poNo}
               columns={[
-                { key: 'supplier', header: 'Nhà cung cấp', cell: (o) => <><b>{o.supplierName}</b><br /><small className="rd-muted">{formatDate(o.orderedOn)} · {formatVnd(o.unitPrice)} mỗi con · {o.agreedSpec}</small></> },
+                { key: 'supplier', header: 'Nhà cung cấp', cell: (o) => <><b>{o.supplierName}</b><br /><small className="rd-muted">{formatDate(o.orderedOn)} · {formatVnd(o.unitPrice)}/kg · {o.agreedSpec}</small></> },
                 { key: 'qty', header: 'Đã nhận', num: true, cell: (o) => `${o.receivedCount} / ${o.quantity}` },
                 { key: 'status', header: 'Trạng thái', cell: (o) => <StatusBadge kind="procurement" value={o.status} /> },
                 {
