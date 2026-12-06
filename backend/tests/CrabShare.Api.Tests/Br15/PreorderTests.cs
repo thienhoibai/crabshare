@@ -104,6 +104,8 @@ public sealed class PreorderTests(Br15Fixture f) : IClassFixture<Br15Fixture>
         var order = await Br15Fixture.Body(await Br15Fixture.PostJson(client, "/api/preorders", Order(batch.Code, customer.SiteId)));
         // 20 con × 0,45 kg × 450.000 = 4.050.000 đ; 7 kg ÷ 0,35 kg = 20 con, 7 × 380.000 = 2.660.000 đ.
         Assert.Equal("PendingDeposit", order.GetProperty("status").GetString());
+        // Khách nhận ra Lô bằng tên, không phải mã Lô.
+        Assert.False(string.IsNullOrWhiteSpace(order.GetProperty("batchTitle").GetString()));
         Assert.Equal(40, order.GetProperty("convertedCrabs").GetInt32());
         Assert.Equal(6_710_000, order.GetProperty("estimatedValue").GetInt64());
         Assert.Equal(1_342_000, order.GetProperty("depositAmount").GetInt64());
