@@ -65,6 +65,10 @@ function Flow({ f, refresh }: { f: FundingBatchResponse; refresh: () => void }) 
   }
   const auto: StepKey = reservation ? (reservation.paid ? 'contract' : 'pay') : !verified ? 'kyc' : !f.me.riskAcknowledged ? 'risk' : 'amount'
   const step = picked && allowed[picked] ? picked : auto
+  // Đã ở bước hợp đồng thì giữ ở đó: ký xong khoản góp được xác nhận, giữ chỗ biến mất, nhưng vẫn phải thấy kết quả ký thay vì nhảy về bước số tiền.
+  useEffect(() => {
+    if (step === 'contract' && picked === null) setPicked('contract')
+  }, [step, picked])
   const index = STEPS.findIndex((s) => s.key === step)
   const done: Record<StepKey, boolean> = {
     kyc: verified,

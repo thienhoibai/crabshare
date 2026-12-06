@@ -64,15 +64,15 @@ test.describe('biểu quyết', () => {
 })
 
 test.describe('hợp đồng', () => {
-  test('mở sẵn hợp đồng đang chờ tôi ký; gửi file đã ký thì danh sách và hợp đồng cùng chuyển sang chờ duyệt', async ({ page, api }) => {
+  test('mở sẵn hợp đồng đang chờ tôi ký; đồng ý rồi xác nhận ký thì danh sách và hợp đồng cùng chuyển sang đủ chữ ký', async ({ page, api }) => {
     let list: ContractSummary[] = contracts
     let detail: ContractResponse = contractDetail(contractToSign)
     api.get('/api/me/contracts', () => list)
     api.get('/api/contracts/731', () => detail)
-    api.post('/api/contracts/731/scan', () => {
-      const sent: ContractSummary = { ...contractToSign, signingMethod: 'OfflineUpload', nextSigner: null }
-      list = contracts.map((c) => (c.contractId === 731 ? sent : c))
-      return (detail = { ...contractDetail(sent), currentHash: 'a7'.repeat(32), finalHash: 'a7'.repeat(32), canSign: false })
+    api.post('/api/contracts/731/sign', () => {
+      const signed: ContractSummary = { ...contractToSign, status: 'FullySigned', nextSigner: null, fullySignedAt: daysFromNow(0) }
+      list = contracts.map((c) => (c.contractId === 731 ? signed : c))
+      return (detail = contractDetail(signed))
     })
     await page.goto('/nha-dau-tu/hop-dong')
     await expect(page.getByRole('heading', { name: 'Hợp đồng', level: 1 })).toBeVisible()
@@ -92,18 +92,26 @@ test.describe('hợp đồng', () => {
     await expect(viewer.getByRole('listitem')).toHaveText([/Người nuôi: Trại cua Tư Bền.*Đã ký/, /Nhà đầu tư: Lê Minh Khôi.*Đang chờ ký/])
     await expect(viewer.getByTitle('Hợp đồng HD-2611-0731')).toBeVisible()
 
-    // Không có nút ký số trên hệ thống: tải về, ký số hoặc ký tay, rồi tải file đã ký lên.
-    await expect(viewer.getByRole('button', { name: 'Ký số hợp đồng' })).toHaveCount(0)
-    await viewer.locator('input[type=file]').setInputFiles({ name: 'hop-dong-da-ky.pdf', mimeType: 'application/pdf', buffer: Buffer.from('%PDF-1.4\n%%EOF\n') })
+    // Như app ngân hàng: không tải file, đánh dấu đồng ý rồi bấm Xác nhận ký; ký xong là đủ chữ ký, không chờ Admin.
+    await expect(viewer.locator('input[type=file]')).toHaveCount(0)
+    const sign = viewer.getByRole('button', { name: 'Xác nhận ký' })
+    await expect(sign).toBeDisabled()
+    await viewer.getByRole('checkbox', { name: 'Tôi đã đọc và đồng ý toàn bộ nội dung hợp đồng.' }).check()
+    await sign.click()
+    const signing = page.getByRole('dialog', { name: 'Ký hợp đồng HD-2611-0731' })
+    await expect(signing).toContainText(`Lô ${OPEN} · vốn góp ${vnd(10_000_000)}`)
     expect(api.writes()).toEqual([])
-    await viewer.getByRole('button', { name: 'Gửi hợp đồng đã ký' }).click()
+    await signing.getByRole('button', { name: 'Ký hợp đồng', exact: true }).click()
 
-    // Gửi xong hợp đồng vẫn mở (được ghim lên ?id=) để thấy kết quả, dù không còn là hợp đồng chờ tôi ký.
+    // Ký xong hợp đồng vẫn mở (được ghim lên ?id=) để thấy kết quả, dù không còn là hợp đồng chờ tôi ký.
+    await expect(signing).toHaveCount(0)
     await expect(page).toHaveURL(/\/nha-dau-tu\/hop-dong\?id=731$/)
-    await expect(viewer.getByText('Admin đang đối chiếu chữ ký trên file bạn gửi.')).toBeVisible()
-    await expect(waiting.getByText('Chờ duyệt')).toBeVisible()
+    await expect(viewer.getByRole('listitem')).toHaveText([/Người nuôi.*Đã ký/, /Nhà đầu tư: Lê Minh Khôi.*Đã ký/])
+    await expect(viewer.getByText(/^Hợp đồng đủ chữ ký hai Bên/)).toBeVisible()
+    await expect(viewer.getByRole('button', { name: 'Xác nhận ký' })).toHaveCount(0)
+    await expect(waiting.getByText('Đủ chữ ký')).toBeVisible()
     await expect(page.getByText('Tới lượt bạn ký')).toHaveCount(0)
-    expect(api.writes()).toEqual(['POST /api/contracts/731/scan'])
+    expect(api.writes()).toEqual(['POST /api/contracts/731/sign'])
   })
 
   test('?id= mở đúng hợp đồng đã đủ chữ ký; bấm Xem đổi hợp đồng; tải PDF qua endpoint cần đăng nhập', async ({ page, api }) => {
@@ -111,7 +119,7 @@ test.describe('hợp đồng', () => {
     const viewer = panel(page, 'Hợp đồng HD-2610-0412')
     await expect(fact(viewer, 'Lô')).toContainText(RUN)
     await expect(viewer.getByRole('listitem')).toHaveText([/Người nuôi: HTX Năm Căn.*Đã ký/, /Nhà đầu tư: Lê Minh Khôi.*Đã ký/])
-    await expect(viewer.getByRole('button', { name: 'Ký số hợp đồng' })).toHaveCount(0)
+    await expect(viewer.getByRole('button', { name: 'Xác nhận ký' })).toHaveCount(0)
     const technical = more(viewer, 'Chi tiết kỹ thuật')
     await technical.locator('summary').click()
     await expect(fact(technical, 'Cách ký')).toContainText('Ký số')
