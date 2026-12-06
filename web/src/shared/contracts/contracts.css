@@ -12,5 +12,9 @@
 .ct-step__body { grid-column: 2; grid-row: 2; display: grid; gap: 12px; padding: 10px 0 18px; min-width: 0; }
 .ct-step::before { content: ''; grid-column: 1; grid-row: 2; justify-self: center; width: 2px; background: var(--line); }
 .ct-step--last::before { display: none; }
+/* Chọn file đã ký: nút "Chọn file PDF" thay cho ô chọn tệp của trình duyệt (ô này ẩn nhưng vẫn nhận tệp), tên file bên cạnh */
+.ct-file { position: relative; display: flex; flex-wrap: wrap; align-items: center; gap: 10px 14px; padding: 12px 14px; border: 1.5px dashed var(--line); border-radius: 16px; background: var(--surface); }
+.ct-file__input { position: absolute; width: 1px; height: 1px; margin: -1px; padding: 0; border: 0; overflow: hidden; clip: rect(0 0 0 0); white-space: nowrap; }
+.ct-file__name { min-width: 0; overflow-wrap: anywhere; font-size: 14px; }
 /* Hộp Admin đối chiếu file đã ký: các bước đánh số */
 .ct-hand__steps { margin: 0; padding-left: 22px; list-style: decimal; display: grid; gap: 4px; font-size: 14px; }
