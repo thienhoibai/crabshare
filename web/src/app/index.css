@@ -43,3 +43,9 @@ a { text-decoration: none; }
 .app-wait::before { content: ""; width: 28px; height: 28px; margin-bottom: 10px; border-radius: 50%; border: 3px solid rgba(21, 19, 15, 0.1); border-top-color: #ec5a1f; animation: app-spin 0.8s linear infinite; }
 .app-wait { grid-auto-flow: row; align-content: center; justify-items: center; }
 @keyframes app-spin { to { transform: rotate(360deg); } }
+.route-error { min-height: 100vh; display: grid; align-content: center; justify-items: center; gap: 8px; padding: 24px; background: #f4f1ea; color: #15130f; text-align: center; }
+.route-error-title { margin: 0; font-size: 18px; font-weight: 700; }
+.route-error-text { margin: 0; max-width: 420px; color: #6b655a; font-size: 14px; }
+.route-error-actions { display: flex; gap: 16px; align-items: center; margin-top: 8px; }
+.route-error-actions button { padding: 8px 16px; border: 0; border-radius: 8px; background: #15130f; color: #fff; font: inherit; font-weight: 600; cursor: pointer; }
+.route-error-actions a { color: #ec5a1f; font-size: 14px; font-weight: 600; }
