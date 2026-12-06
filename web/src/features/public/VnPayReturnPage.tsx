@@ -1,13 +1,27 @@
 /* Trang VNPay đưa khách về sau khi trả tiền (vnp_ReturnUrl = /thanh-toan/vnpay).
-   Gửi nguyên các tham số vnp_* cho máy chủ kiểm chữ ký và ghi nhận, rồi báo kết quả và đưa khách quay lại chỗ đang làm dở. */
+   Gửi nguyên các tham số vnp_* cho máy chủ kiểm chữ ký và ghi nhận, rồi đưa khách thẳng về trang đang làm dở kèm thông báo:
+   trả xong một khoản góp vốn thì mở bước hợp đồng của trang góp vốn; trả chưa xong thì về đúng trang cũ để trả lại.
+   Chỉ dừng ở trang này khi không kiểm được kết quả, chữ ký sai, hoặc không biết khách đi từ trang nào. */
+import { useEffect } from 'react'
+import { useNavigate } from 'react-router'
 import { useQuery } from '@tanstack/react-query'
 import { CircleCheck, CircleX, Clock } from '../../shared/ui/icons'
 import SiteShell from '../../shared/layout/SiteShell'
 import { http } from '../../shared/api/http'
 import { VNPAY_BACK_KEY, type VnPayReturn } from '../../shared/payments/paymentsApi'
-import { OpEmpty, OpLoading, formatVnd } from '../../shared/ui/console'
+import { OpEmpty, OpLoading, formatVnd, toast } from '../../shared/ui/console'
+
+/** Trả xong khoản góp vốn thì việc kế tiếp là ký hợp đồng: mở thẳng bước đó (thay bước đang mở, nếu có). */
+export function backAfterVnPay(stored: string, paid: boolean): string {
+  if (!paid || !stored.startsWith('/nha-dau-tu/gop-von/')) return stored
+  const [path, query = ''] = stored.split('?')
+  const params = new URLSearchParams(query)
+  params.set('buoc', 'hop-dong')
+  return `${path}?${params.toString()}`
+}
 
 export default function VnPayReturnPage() {
+  const navigate = useNavigate()
   const search = window.location.search
   const fromVnPay = search.includes('vnp_')
   const result = useQuery({
@@ -17,11 +31,19 @@ export default function VnPayReturnPage() {
     retry: 1,
     staleTime: Infinity,
   })
-  const stored = sessionStorage.getItem(VNPAY_BACK_KEY) || '/'
-  // Vừa trả xong một khoản góp vốn thì việc kế tiếp là ký hợp đồng: mở thẳng bước đó của trang góp vốn.
-  const back = result.data?.paid && stored.startsWith('/nha-dau-tu/gop-von/') && !stored.includes('buoc=')
-    ? `${stored}${stored.includes('?') ? '&' : '?'}buoc=hop-dong`
-    : stored
+  const stored = sessionStorage.getItem(VNPAY_BACK_KEY)
+  const r = result.data
+  const back = backAfterVnPay(stored || '/', Boolean(r?.paid))
+  const goesBack = Boolean(r && r.signatureValid && stored)
+
+  useEffect(() => {
+    if (!r || !goesBack) return
+    if (r.paid) toast(r.amount !== null ? `Đã nhận ${formatVnd(r.amount)} qua VNPay.` : 'Thanh toán VNPay thành công.')
+    else toast(r.message || 'Thanh toán VNPay chưa hoàn tất.', 'danger')
+    sessionStorage.removeItem(VNPAY_BACK_KEY)
+    navigate(back, { replace: true })
+  }, [r, goesBack, back, navigate])
+
   const backLink = <a className="rd-btn rd-btn--primary" href={back} style={{ marginTop: 18 }}>Quay lại trang đang làm</a>
 
   if (!fromVnPay) {
@@ -31,8 +53,8 @@ export default function VnPayReturnPage() {
       </SiteShell>
     )
   }
-  if (result.isPending) return <SiteShell narrow><OpLoading label="Đang kiểm tra kết quả thanh toán…" /></SiteShell>
-  if (result.isError) {
+  if (result.isPending || goesBack) return <SiteShell narrow><OpLoading label="Đang kiểm tra kết quả thanh toán…" /></SiteShell>
+  if (result.isError || !r) {
     return (
       <SiteShell narrow>
         <OpEmpty title="Chưa kiểm tra được kết quả thanh toán" icon={<Clock size={28} />}>
@@ -44,7 +66,6 @@ export default function VnPayReturnPage() {
     )
   }
 
-  const r = result.data
   return (
     <SiteShell narrow>
       <OpEmpty
