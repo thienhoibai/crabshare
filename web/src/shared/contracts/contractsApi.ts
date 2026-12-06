@@ -94,6 +94,27 @@ export const useUploadOfflineContract = () =>
     return (await http.post<Contract>(`/api/contracts/${contractId}/offline-upload`, form)).data
   })
 
+/** Ký tay: một bên tải bản quét PDF đã ký. Hợp đồng chờ Admin đối chiếu đủ chữ ký hai Bên rồi mới đủ chữ ký. */
+export const useSubmitScan = () =>
+  useContractAction(async ({ contractId, file }: { contractId: number; file: File }) => {
+    const form = new FormData()
+    form.append('file', file)
+    return (await http.post<Contract>(`/api/contracts/${contractId}/scan`, form)).data
+  })
+
+/** Bỏ bản ký tay đang chờ đối chiếu, quay lại ký số (bên đã tải tự rút, hoặc Admin trả lại). */
+export const useWithdrawScan = () =>
+  useContractAction(async (contractId: number) => (await http.delete<Contract>(`/api/contracts/${contractId}/scan`)).data)
+
+/** Admin đã đối chiếu bản ký tay đủ chữ ký hai Bên: hợp đồng đủ chữ ký. */
+export const useApproveScan = () =>
+  useContractAction(async (contractId: number) =>
+    (await http.post<Contract>(`/api/contracts/${contractId}/scan/approve`, { confirmedBothSigned: true })).data)
+
+/** Bản ký tay đã tải lên và đang chờ Admin đối chiếu. */
+export const scanPending = (c: { signingMethod: string; status: string }) =>
+  c.signingMethod === 'OfflineUpload' && (c.status === 'Draft' || c.status === 'OperatorSigned')
+
 /**
  * File PDF hiện hành dưới dạng blob URL (cần gửi kèm JWT nên không mở thẳng đường dẫn API).
  * Tải lại khi mã băm đổi (sau mỗi chữ ký); thu hồi URL cũ để không rò bộ nhớ.

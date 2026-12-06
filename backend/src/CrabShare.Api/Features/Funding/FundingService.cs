@@ -113,7 +113,7 @@ public sealed class FundingService(
             contributions.Where(c => c.Status == "Confirmed").Select(c => c.InvestorId).Distinct().Count(),
             batch.FundingOpenAt, batch.FundingDeadline, IsOpen(batch, now), await HoldMinutesAsync(batch, ct),
             new FundingEligibility(investor.KycVerified, await HasAcknowledgedActiveAsync(investor.UserId, ct), investor.LegalDossierVerified),
-            mine is null ? null : ToResponse(mine, batch, now));
+            mine is null ? null : ToResponse(mine, batch, now, await ContributionConfirmation.IsPaidAsync(db, mine.ContributionId, ct)));
     }
 
     // ---------- Giữ chỗ ----------
@@ -167,7 +167,7 @@ public sealed class FundingService(
             await db.SaveChangesAsync(ct);
             await audit.WriteAsync("contribution", contribution.ContributionId, "reserve", null,
                 new { batch.BatchCode, amount = req.Amount, status = contribution.Status, contribution.ExpiresAt }, now, ct);
-            return ToResponse(contribution, batch, now);
+            return ToResponse(contribution, batch, now, paid: false);
         }, ct);
 
     public Task CancelAsync(long contributionId, CancellationToken ct)
@@ -220,6 +220,13 @@ public sealed class FundingService(
                 throw new BusinessRuleException("contribution.not_payable",
                     "Khoản góp không còn được giữ chỗ (đã hết hạn, đã huỷ hoặc đã thanh toán). Giữ chỗ lại nếu vẫn muốn góp.");
             var batch = contribution.Batch;
+            // Đã trả xong mà hợp đồng chưa đủ chữ ký thì khoản vẫn giữ chỗ (BR-072): trả lại đúng yêu cầu đã trả, không sinh mã mới để trả lần hai.
+            var paid = await db.PaymentRequests
+                .Where(r => r.ContributionId == contributionId && r.Purpose == PaymentPurposes.Contribution && r.Status == "Paid")
+                .OrderByDescending(r => r.PaymentRecordId)
+                .FirstOrDefaultAsync(ct);
+            if (paid is not null && batch.BatchAccount is { } paidAccount)
+                return (await payments.DescribeAsync(paid, paidAccount, batch.BatchCode, ct), false);
             if (!IsOpen(batch, now))
                 throw new BusinessRuleException("funding.not_open", "Lô này hiện không nhận góp vốn.");
             if (batch.BatchAccount is not { Status: "Open" } account)
@@ -249,7 +256,14 @@ public sealed class FundingService(
             .Where(c => c.InvestorId == investor.UserId)
             .OrderByDescending(c => c.ReservedAt)
             .ToListAsync(ct);
-        return rows.Select(c => ToResponse(c, c.Batch, now)).ToList();
+        var ids = rows.Select(c => c.ContributionId).ToList();
+        var paid = (await db.PaymentRequests.AsNoTracking()
+                .Where(r => r.ContributionId != null && ids.Contains(r.ContributionId.Value)
+                            && r.Purpose == PaymentPurposes.Contribution && r.Status == "Paid")
+                .Select(r => r.ContributionId!.Value)
+                .ToListAsync(ct))
+            .ToHashSet();
+        return rows.Select(c => ToResponse(c, c.Batch, now, paid.Contains(c.ContributionId))).ToList();
     }
 
     // ---------- Dùng chung ----------
@@ -295,10 +309,10 @@ public sealed class FundingService(
         => batch.Status == "Funding" && batch.CapitalClosedAt == null && batch.FundingOpenAt <= now && batch.FundingDeadline > now;
 
     /// <summary>Khoản đang giữ chỗ mà đã quá hạn hiển thị là Expired ngay (job TH-07 sẽ đổi hẳn trong CSDL).</summary>
-    private static ContributionResponse ToResponse(Contribution c, Batch batch, DateTimeOffset now) => new(
+    private static ContributionResponse ToResponse(Contribution c, Batch batch, DateTimeOffset now, bool paid) => new(
         c.ContributionId, batch.BatchCode, batch.Title, (long)c.Amount,
         c.Status == "Reserved" && c.ExpiresAt <= now ? "Expired" : c.Status,
-        c.ReservedAt, c.ExpiresAt, c.ConfirmedAt);
+        c.ReservedAt, c.ExpiresAt, c.ConfirmedAt, paid || c.Status == "Confirmed");
 
     private DateTimeOffset Now() => AuditChain.Timestamp(clock.GetUtcNow());
 

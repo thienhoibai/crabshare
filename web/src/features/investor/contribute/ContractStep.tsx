@@ -7,6 +7,7 @@ import { FilePlus2 } from '../../../shared/ui/icons'
 import type { ContractSummary, ContributionResponse, PortfolioDetail } from '../../../shared/api/api.gen'
 import { ContractViewer } from '../../../shared/contracts/ContractViewer'
 import { contractDraftRequested, useContract, useCreateContract, useSignContract } from '../../../shared/contracts/contractsApi'
+import { useScanActions } from '../../../shared/contracts/useScanActions'
 import { OpBtn, OpDl, OpEmpty, OpLoading, OpNote, OpPanel, Select, StatusBadge, errorMessage, formatVnd, label, useGet } from '../../../shared/ui/console'
 import { enc, portfolioHref } from '../investorShared'
 
@@ -38,6 +39,7 @@ export function ContractStep({ batchCode, reservation, confirmed, onPay }: {
     ? contractOf(current)?.contractId ?? (made?.contributionId === current.contributionId ? made.contractId : null)
     : null
   const contract = useContract(contractId, 'Operator')
+  const scan = useScanActions(contractId)
   const c = contract.data
   const loading = contracts.isPending || detail.isLoading || (contractId !== null && contract.isPending)
 
@@ -56,17 +58,21 @@ export function ContractStep({ batchCode, reservation, confirmed, onPay }: {
   return (
     <OpPanel
       title="Hợp đồng"
-      lead="Người nuôi ký trước, bạn ký sau trên cùng một file. Có thể ký trong lúc chờ chuyển khoản."
+      lead="Người nuôi ký trước, bạn ký sau. Chọn ký số ngay trên hệ thống, hoặc ký tay rồi tải bản quét."
       accent={!!c?.canSign}
       action={rows.length > 1 ? (
         <Select sm value={current.contributionId} aria-label="Chọn khoản góp" onChange={(e) => { sign.reset(); setPickedId(Number(e.target.value)) }}>
-          {rows.map((r) => <option key={r.contributionId} value={r.contributionId}>{formatVnd(r.amount)} ({label('contribution', r.status)})</option>)}
+          {rows.map((r) => (
+            <option key={r.contributionId} value={r.contributionId}>
+              {formatVnd(r.amount)} ({r.status === 'Reserved' && r.paid ? 'Đã nhận tiền, chờ ký' : label('contribution', r.status)})
+            </option>
+          ))}
         </Select>
       ) : undefined}
     >
       {loading ? <OpLoading /> : c ? (
         <ContractViewer contract={c} onSign={() => sign.mutate(c.contractId)} signing={sign.isPending}
-          signError={sign.isError ? errorMessage(sign.error) : null} pdfHeight={440} />
+          signError={sign.isError ? errorMessage(sign.error) : null} scan={scan} pdfHeight={440} />
       ) : (
         <>
           <OpDl items={[
@@ -83,8 +89,10 @@ export function ContractStep({ batchCode, reservation, confirmed, onPay }: {
         </>
       )}
 
-      {/* Khoản còn giữ chỗ thì việc tiếp theo là chuyển khoản; khoản đã xác nhận và đủ chữ ký thì xong. */}
-      {current.status === 'Reserved' ? (
+      {/* Khoản còn giữ chỗ mà chưa trả thì việc tiếp theo là chuyển khoản; đã trả thì chỉ còn chờ chữ ký; đã xác nhận và đủ chữ ký thì xong. */}
+      {current.status === 'Reserved' && current.paid ? (
+        <OpNote tone="ok">Đã nhận {formatVnd(current.amount)}. Khoản góp được xác nhận ngay khi hợp đồng đủ chữ ký.</OpNote>
+      ) : current.status === 'Reserved' ? (
         <div className="op-formfoot">
           <OpBtn variant={c?.status === 'FullySigned' ? 'primary' : 'ghost'} onClick={onPay}>Về bước chuyển khoản</OpBtn>
         </div>

@@ -34,3 +34,6 @@ public sealed record ContractResponse(
 public sealed record ContractSummary(
     long ContractId, string ContractNo, string Status, string SigningMethod, string BatchCode, string BatchTitle,
     string InvestorName, long Amount, string ContributionStatus, string? NextSigner, DateTimeOffset CreatedAt, DateTimeOffset? FullySignedAt);
+
+/// <summary>Admin xác nhận đã đối chiếu bản ký tay có đủ chữ ký của hai Bên.</summary>
+public sealed record ApproveScanRequest(bool ConfirmedBothSigned);

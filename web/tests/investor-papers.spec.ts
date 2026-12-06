@@ -117,7 +117,7 @@ test.describe('hợp đồng', () => {
     const technical = more(viewer, 'Chi tiết kỹ thuật')
     await technical.locator('summary').click()
     await expect(fact(technical, 'Cách ký')).toContainText('Ký số')
-    await expect(technical.getByText('f6'.repeat(32))).toBeVisible()
+    await expect(technical.getByText('f6'.repeat(32))).toHaveCount(0) // không hiện mã băm
 
     await page.getByRole('row').filter({ hasText: 'HD-2610-0415' }).getByRole('button', { name: 'Xem', exact: true }).click()
     await expect(page).toHaveURL(/\/nha-dau-tu\/hop-dong\?id=415$/)

@@ -718,6 +718,7 @@ export interface ContributionResponse {
   reservedAt: string
   expiresAt: string
   confirmedAt: string | null
+  paid: boolean
 }
 
 export interface CostActualRequest {

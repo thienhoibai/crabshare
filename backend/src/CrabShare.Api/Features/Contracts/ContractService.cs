@@ -233,6 +233,132 @@ public sealed class ContractService(
         return await DescribeAsync(contract.ContractRecordId, ct);
     }, ct);
 
+    // ---------- Ký tay rồi tải bản quét (Điều 24.3 mẫu CT-2026-03) ----------
+
+    /// <summary>
+    /// Một bên (nhà đầu tư của khoản góp hoặc chủ hộ nuôi) chọn ký tay: in file, ký, quét thành PDF rồi tải lên. Bản quét được lưu
+    /// nguyên byte theo mã băm và trở thành file hiện hành; hợp đồng chuyển sang <c>OfflineUpload</c> nhưng CHƯA đủ chữ ký cho tới khi
+    /// Admin đối chiếu đủ chữ ký hai Bên và duyệt (<see cref="ApproveScanAsync"/>). Tải lại thì bản mới thay bản đang chờ.
+    /// </summary>
+    public Task<ContractResponse> SubmitScanAsync(long contractId, Stream file, long length, string? contentType, CancellationToken ct)
+        => db.InTransactionAsync(async () =>
+        {
+            var pdf = await ReadPdfAsync(file, length, contentType, ct);
+            await audit.LockAsync(ct);
+            var contract = await LoadForScanAsync(contractId, ct);
+            var role = await SignerRoleAsync(contract, ct);
+            if (role == StaffOnly)
+                throw new ForbiddenException("contract.owner_only", "Chỉ chủ hộ nuôi mới tải bản ký tay thay hộ nuôi.");
+            if (role is null)
+                throw new ForbiddenException("contract.not_party", "Bạn không phải một bên ký của hợp đồng này.");
+            var now = Now();
+            RequireOpenForScan(contract, now);
+
+            var stored = await files.SaveAsync(contract.ContractNo, pdf, ct);
+            var before = new { contract.Status, contract.SigningMethod, contract.FinalHash };
+            contract.SigningMethod = ContractStatuses.OfflineUpload;
+            contract.FinalFileUri = stored.Uri;
+            contract.FinalHash = stored.Sha256;
+            contract.UpdatedAt = now;
+            await db.SaveChangesAsync(ct);
+            await audit.WriteAsync("investment_contract", contract.ContractRecordId, "scan_submit", before, new
+            {
+                contract.Status, contract.SigningMethod, scanHash = stored.Sha256, sizeBytes = pdf.Length, submittedBy = me.UserId, role, receivedAt = now,
+            }, now, ct);
+            return await DescribeAsync(contract.ContractRecordId, ct);
+        }, ct);
+
+    /// <summary>
+    /// Bỏ bản quét đang chờ đối chiếu, quay lại ký số: bên đã tải (nhà đầu tư, chủ hộ nuôi) tự rút, hoặc Admin trả lại khi bản quét
+    /// thiếu chữ ký. Các chữ ký số đã có giữ nguyên, file hiện hành trở về bản trước bản quét.
+    /// </summary>
+    public Task<ContractResponse> WithdrawScanAsync(long contractId, CancellationToken ct) => db.InTransactionAsync(async () =>
+    {
+        await audit.LockAsync(ct);
+        var contract = await LoadForScanAsync(contractId, ct);
+        var admin = me.IsInRole(Roles.PlatformAdmin);
+        var role = admin ? null : await SignerRoleAsync(contract, ct);
+        if (!admin && role is not (ContractStatuses.Investor or ContractStatuses.Operator))
+            throw new ForbiddenException("contract.not_party", "Bạn không phải một bên ký của hợp đồng này.");
+        if (!IsScanPending(contract))
+            throw new BusinessRuleException("contract.no_scan", "Hợp đồng này không có bản ký tay nào đang chờ đối chiếu.");
+        var now = Now();
+        var before = new { contract.Status, contract.SigningMethod, contract.FinalHash };
+        contract.SigningMethod = ContractStatuses.DigitalSignature;
+        contract.FinalFileUri = null;
+        contract.FinalHash = null;
+        contract.UpdatedAt = now;
+        await db.SaveChangesAsync(ct);
+        await audit.WriteAsync("investment_contract", contract.ContractRecordId, admin ? "scan_reject" : "scan_withdraw", before,
+            new { contract.Status, contract.SigningMethod, by = me.UserId }, now, ct);
+        return await DescribeAsync(contract.ContractRecordId, ct);
+    }, ct);
+
+    /// <summary>
+    /// Admin đã đối chiếu bản quét có đủ chữ ký hai Bên: hợp đồng đủ chữ ký (bản cuối là bản quét), rồi xác nhận khoản góp nếu tiền
+    /// cũng đã về (BR-072). Hệ thống không đọc được chữ ký tay nên bắt buộc <paramref name="confirmedBothSigned"/>.
+    /// </summary>
+    public Task<ContractResponse> ApproveScanAsync(long contractId, bool confirmedBothSigned, CancellationToken ct) => db.InTransactionAsync(async () =>
+    {
+        if (!me.IsInRole(Roles.PlatformAdmin))
+            throw new ForbiddenException("contract.admin_only", "Chỉ quản trị viên duyệt được bản hợp đồng ký tay.");
+        if (!confirmedBothSigned)
+            throw new BusinessRuleException("contract.confirm_signatures", "Hãy xác nhận đã đối chiếu bản quét có đủ chữ ký của hai bên.");
+        await audit.LockAsync(ct);
+        var contract = await LoadForScanAsync(contractId, ct);
+        if (!IsScanPending(contract))
+            throw new BusinessRuleException("contract.no_scan", "Hợp đồng này không có bản ký tay nào đang chờ đối chiếu.");
+        var now = Now();
+        if (!IsActive(contract.Contribution, now))
+            throw new BusinessRuleException("contract.contribution_inactive", "Khoản góp đã hết hạn giữ chỗ hoặc đã hoàn tiền.");
+        var before = new { contract.Status, contract.SigningMethod };
+        contract.Status = ContractStatuses.FullySigned;
+        contract.FullySignedAt = now;
+        contract.UpdatedAt = now;
+        await db.SaveChangesAsync(ct);
+        await audit.WriteAsync("investment_contract", contract.ContractRecordId, "scan_approve", before, new
+        {
+            contract.Status, contract.SigningMethod, contract.FinalHash, approvedBy = me.UserId, confirmedBothSigned,
+        }, now, ct);
+        await Funding.ContributionConfirmation.TryConfirmAsync(db, audit, contract.Contribution, "contract",
+            new { contract.ContractNo, contract.FinalHash, contract.SigningMethod }, now, ct);
+        return await DescribeAsync(contract.ContractRecordId, ct);
+    }, ct);
+
+    /// <summary>Bản ký tay đã tải lên, đang chờ Admin đối chiếu.</summary>
+    internal static bool IsScanPending(InvestmentContract c)
+        => c.SigningMethod == ContractStatuses.OfflineUpload && c.FinalHash != null
+           && c.Status is ContractStatuses.Draft or ContractStatuses.OperatorSigned;
+
+    private async Task<InvestmentContract> LoadForScanAsync(long contractId, CancellationToken ct)
+        => await db.InvestmentContracts
+               .Include(c => c.ContractSignatures)
+               .Include(c => c.Contribution).ThenInclude(c => c.Batch)
+               .SingleOrDefaultAsync(c => c.ContractRecordId == contractId, ct)
+           ?? throw ContractNotFound();
+
+    private static void RequireOpenForScan(InvestmentContract contract, DateTimeOffset now)
+    {
+        if (contract.Status == ContractStatuses.Void)
+            throw new BusinessRuleException("contract.void", "Hợp đồng đã huỷ (khoản góp hết hạn hoặc lô huỷ).");
+        if (contract.Status == ContractStatuses.FullySigned)
+            throw new ConflictException("contract.already_signed", "Hợp đồng đã đủ hai chữ ký.");
+        if (!IsActive(contract.Contribution, now))
+            throw new BusinessRuleException("contract.contribution_inactive", "Khoản góp đã hết hạn giữ chỗ hoặc đã hoàn tiền nên không ký tiếp được.");
+    }
+
+    private static async Task<byte[]> ReadPdfAsync(Stream file, long length, string? contentType, CancellationToken ct)
+    {
+        if (length <= 0 || length > MaxOfflineFileBytes)
+            throw new BusinessRuleException("contract.file_size", "File hợp đồng phải là PDF từ 1 byte tới 10 MB.");
+        using var buffer = new MemoryStream();
+        await file.CopyToAsync(buffer, ct);
+        var pdf = buffer.ToArray();
+        if (contentType is not "application/pdf" || pdf.Length < 5 || !pdf.AsSpan(0, 5).SequenceEqual("%PDF-"u8))
+            throw new BusinessRuleException("contract.file_type", "Chỉ nhận file PDF (bản quét hoặc bản đã ký số).");
+        return pdf;
+    }
+
     /// <summary>Tab Hợp đồng của cổng nhà đầu tư: chỉ hợp đồng của các khoản góp của chính tôi.</summary>
     public async Task<IReadOnlyList<ContractSummary>> ListMineAsync(CancellationToken ct)
     {
@@ -264,7 +390,7 @@ public sealed class ContractService(
                 ? c.Contribution.Investor.OrganizationName : c.Contribution.Investor.User.FullName,
             (long)c.Contribution.Amount, c.Contribution.Status,
             c.Status == ContractStatuses.Draft && c.SigningMethod == ContractStatuses.DigitalSignature ? ContractStatuses.Operator
-                : c.Status == ContractStatuses.OperatorSigned ? ContractStatuses.Investor : null,
+                : c.Status == ContractStatuses.OperatorSigned && c.SigningMethod == ContractStatuses.DigitalSignature ? ContractStatuses.Investor : null,
             c.CreatedAt, c.FullySignedAt));
 
     internal async Task<ContractResponse> DescribeAsync(long contractId, CancellationToken ct)
@@ -278,7 +404,7 @@ public sealed class ContractService(
         var next = c.Status switch
         {
             ContractStatuses.Draft when c.SigningMethod == ContractStatuses.DigitalSignature => ContractStatuses.Operator,
-            ContractStatuses.OperatorSigned => ContractStatuses.Investor,
+            ContractStatuses.OperatorSigned when c.SigningMethod == ContractStatuses.DigitalSignature => ContractStatuses.Investor,
             _ => null,
         };
         var canSign = next is not null && IsActive(c.Contribution, clock.GetUtcNow()) && await SignerRoleAsync(c, ct) == next;
