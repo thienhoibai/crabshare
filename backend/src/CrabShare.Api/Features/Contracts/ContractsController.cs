@@ -32,6 +32,14 @@ public sealed class ContractsController(ContractService contracts) : ControllerB
         return File(pdf, "application/pdf", fileName);
     }
 
+    [HttpGet("batches/{code}/contract-preview")]
+    [EndpointSummary("Bản nháp hợp đồng góp vốn của Lô P (chưa có nhà đầu tư) để người nuôi xem trước khi gửi duyệt và Admin xem khi duyệt; không lưu gì")]
+    public async Task<FileContentResult> Preview(string code, CancellationToken ct)
+    {
+        var (pdf, fileName) = await contracts.PreviewForBatchAsync(code, ct);
+        return File(pdf, "application/pdf", fileName);
+    }
+
     [HttpPost("contracts/{id:long}/sign")]
     [EndpointSummary("UC14 — Ký phần của tôi: chủ hộ nuôi ký trước, nhà đầu tư ký sau (sai thứ tự → 422 contract.wrong_signing_order)")]
     public async Task<ActionResult<ContractResponse>> Sign(long id, CancellationToken ct) => Ok(await contracts.SignAsync(id, ct));

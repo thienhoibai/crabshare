@@ -56,14 +56,10 @@ public sealed class ContractService(
             if (contribution.Batch.Status != "Funding")
                 throw new BusinessRuleException("contract.batch_not_funding", "Lô không còn ở giai đoạn gọi vốn.");
 
-            var template = await db.ContractTemplates.AsNoTracking()
-                .Where(t => t.Status == "Active" && t.EffectiveFrom <= now)
-                .OrderByDescending(t => t.EffectiveFrom)
-                .FirstOrDefaultAsync(ct)
-                ?? throw new AppException(StatusCodes.Status500InternalServerError, "contract.no_active_template", "Chưa có mẫu hợp đồng đang hiệu lực. Báo quản trị viên.");
+            var template = await ActiveTemplateAsync(now, ct);
             var contractNo = $"HD{now.ToOffset(TimeSpan.FromHours(7)):yyyyMMdd}-{contribution.ContributionId:D6}";
             var body = ContractTemplateDocuments.Fill(templates.Read(template.VersionCode, template.ContentHash),
-                await PlaceholdersAsync(contribution, contractNo, now, ct));
+                await PlaceholdersAsync(contribution.Batch, contribution, contractNo, now, ct));
             var pdf = renderer.Render(new ContractDocument(contractNo, template.VersionCode, template.ContentHash, now,
                 contribution.Batch.Operator.LegalName, InvestorName(contribution.Investor), body));
             var draft = await files.SaveAsync(contractNo, pdf, ct);
@@ -332,6 +328,43 @@ public sealed class ContractService(
     private static bool IsActive(Contribution c, DateTimeOffset now)
         => c.Status == "Confirmed" || (c.Status == "Reserved" && c.ExpiresAt > now);
 
+    // ---------- Bản nháp hợp đồng của Lô ----------
+
+    private const string DraftNo = "BẢN NHÁP";
+    private const string Blank = "…………";
+
+    /// <summary>
+    /// Bản nháp hợp đồng của Lô khi chưa có nhà đầu tư: người nuôi xem ở bước Gửi duyệt, Admin xem khi duyệt Lô
+    /// (Business Rule v1.5: Admin duyệt Lô cùng hợp đồng mẫu trước khi mở gọi vốn). Điền từ form đăng ký Lô, hồ sơ trại,
+    /// kế hoạch chi phí mới nhất và tham số hiện hành; phần nhà đầu tư và số tiền góp để chấm. Không lưu gì, không ghi audit.
+    /// </summary>
+    public async Task<(byte[] Pdf, string FileName)> PreviewForBatchAsync(string batchCode, CancellationToken ct)
+    {
+        var code = batchCode.Trim().ToUpperInvariant();
+        var batch = await db.Batches.AsNoTracking().Include(b => b.Operator).SingleOrDefaultAsync(b => b.BatchCode == code, ct)
+            ?? throw new NotFoundException("batch.not_found", "Không tìm thấy Lô.");
+        if (!me.IsInRole(Roles.PlatformAdmin)
+            && !await db.OperatorMembers.AnyAsync(m => m.OperatorId == batch.OperatorId && m.UserId == me.UserId, ct))
+            throw new ForbiddenException("batch.not_owner", "Lô này không thuộc hộ nuôi của bạn.");
+        if (batch.BatchMode != "P")
+            throw new BusinessRuleException("contract.preview_p_only", "Chỉ Lô hợp tác góp vốn (lô P) mới có hợp đồng góp vốn.");
+
+        var now = Now();
+        var template = await ActiveTemplateAsync(now, ct);
+        var body = ContractTemplateDocuments.Fill(templates.Read(template.VersionCode, template.ContentHash),
+            await PlaceholdersAsync(batch, null, DraftNo, now, ct));
+        var pdf = renderer.Render(new ContractDocument(DraftNo, template.VersionCode, template.ContentHash, now,
+            batch.Operator.LegalName, "Nhà đầu tư góp vốn", body));
+        return (pdf, $"Ban-nhap-hop-dong-{batch.BatchCode}.pdf");
+    }
+
+    private async Task<ContractTemplate> ActiveTemplateAsync(DateTimeOffset now, CancellationToken ct)
+        => await db.ContractTemplates.AsNoTracking()
+               .Where(t => t.Status == "Active" && t.EffectiveFrom <= now)
+               .OrderByDescending(t => t.EffectiveFrom)
+               .FirstOrDefaultAsync(ct)
+           ?? throw new AppException(StatusCodes.Status500InternalServerError, "contract.no_active_template", "Chưa có mẫu hợp đồng đang hiệu lực. Báo quản trị viên.");
+
     private static string InvestorName(Investor investor)
         => investor.InvestorKind == "Organization" && !string.IsNullOrWhiteSpace(investor.OrganizationName) ? investor.OrganizationName : investor.User.FullName;
 
@@ -339,25 +372,31 @@ public sealed class ContractService(
     /// Dữ liệu điền vào {{placeholder}} của mẫu hợp đồng (CT-2026-01, CT-2026-02, CT-2026-03). Trường chưa có dữ liệu để trống: mẫu in "—", không in số 0.
     /// Các khoá annex.* là các dòng bảng Markdown của phụ lục (chi phí, mốc, bậc thù lao, chào giá), luôn có ít nhất một dòng.
     /// </summary>
-    private async Task<Dictionary<string, string>> PlaceholdersAsync(Contribution contribution, string contractNo, DateTimeOffset now, CancellationToken ct)
+    /// <remarks>
+    /// Không có khoản góp (<paramref name="contribution"/> null) là bản nháp của Lô: lấy kế hoạch chi phí mới nhất kể cả chưa khoá,
+    /// Chi phí chuẩn mỗi con và vốn mục tiêu tính từ kế hoạch đó, phí và mức góp tối thiểu theo tham số hiện hành, phần nhà đầu tư để chấm.
+    /// </remarks>
+    private async Task<Dictionary<string, string>> PlaceholdersAsync(Batch batch, Contribution? contribution, string contractNo, DateTimeOffset now, CancellationToken ct)
     {
-        var batch = contribution.Batch;
-        var investor = contribution.Investor;
+        var investor = contribution?.Investor;
+        var preview = contribution is null;
         var local = now.ToOffset(TimeSpan.FromHours(7));
         var cost = await db.StandardCostVersions.AsNoTracking()
-            .Where(v => v.BatchId == batch.BatchId && v.Status == "Locked")
-            .Select(v => new { v.VersionNo, v.LockedAt, Items = v.StandardCostItems.OrderBy(i => i.CostRecordId)
+            .Where(v => v.BatchId == batch.BatchId && (preview || v.Status == "Locked"))
+            .OrderByDescending(v => v.VersionNo)
+            .Select(v => new { v.CostRecordId, v.VersionNo, v.LockedAt, Items = v.StandardCostItems.OrderBy(i => i.CostRecordId)
                 .Select(i => new { i.Category, i.Description, i.Quantity, i.Unit, i.UnitPrice, i.TrancheNo, i.CostBearer }).ToList() })
             .FirstOrDefaultAsync(ct);
         var batchItems = cost?.Items.Where(i => i.CostBearer is null or "Batch").ToList() ?? [];
         var costTotal = batchItems.Sum(i => BatchService.Amount(i.Quantity, i.UnitPrice));
-        var offtake = await db.OfftakeCommitments.AsNoTracking()
+        var offtake = contribution is null ? null : await db.OfftakeCommitments.AsNoTracking()
             .Where(o => o.ContributionId == contribution.ContributionId && o.Status != "Cancelled")
             .OrderByDescending(o => o.ContractRecordId)
             .FirstOrDefaultAsync(ct);
         var tiers = await db.RemunerationTiers.AsNoTracking().Where(t => t.BatchId == batch.BatchId).OrderBy(t => t.TierNo).ToListAsync(ct);
+        var costVersionId = cost?.CostRecordId ?? 0;
         var plans = await db.StandardCostTranchePlans.AsNoTracking()
-            .Where(p => p.CostVersion.BatchId == batch.BatchId && p.CostVersion.Status == "Locked").OrderBy(p => p.TrancheNo).ToListAsync(ct);
+            .Where(p => p.CostVersionId == costVersionId).OrderBy(p => p.TrancheNo).ToListAsync(ct);
         var offers = await db.Offers.AsNoTracking().Where(o => o.BatchId == batch.BatchId)
             .OrderByDescending(o => o.PricePerKg).Select(o => new { o.Spec.Name, o.ConversionWeightG, o.PricePerKg }).ToListAsync(ct);
         var representative = await db.OperatorMembers.AsNoTracking()
@@ -365,15 +404,19 @@ public sealed class ContractService(
             .Select(m => m.User.FullName).FirstOrDefaultAsync(ct);
         var operatorAccount = await db.PayoutAccounts.AsNoTracking()
             .Where(a => a.OwnerOperatorId == batch.OperatorId && a.Status == "Active").OrderByDescending(a => a.UpdatedAt).FirstOrDefaultAsync(ct);
-        var investorAccount = await db.PayoutAccounts.AsNoTracking()
+        var investorAccount = investor is null ? null : await db.PayoutAccounts.AsNoTracking()
             .Where(a => a.OwnerUserId == investor.UserId && a.Status == "Active").OrderByDescending(a => a.UpdatedAt).FirstOrDefaultAsync(ct);
         // Tham số nền tảng đọc theo lúc Lô mở gọi vốn (BR-218); thiếu tham số thì để trống, không chặn việc lập hợp đồng
         var paramsAt = await parameters.SnapshotAsync(batch.FundingOpenAt ?? now, ct);
         string Param(string key) => paramsAt.TryGetValue(key, out var v) ? v.ToString("0.##", Vi) : "";
         string Vnd(decimal? v) => v is { } x ? x.ToString("N0", Vi) : "";
         string Pct(decimal? v) => v is { } x ? x.ToString("0.##", Vi) : "";
+        decimal? ParamValue(string key) => paramsAt.TryGetValue(key, out var v) ? v : null;
 
-        var perCrab = (long)(batch.StandardCostPerCrab ?? 0);
+        // Trước khi Admin duyệt, Lô chưa có Chi phí chuẩn mỗi con và vốn mục tiêu (BR-033, BR-034): bản nháp tính từ kế hoạch chi phí
+        var perCrab = (long)(batch.StandardCostPerCrab
+            ?? (preview && costTotal > 0 && batch.SeedQuantity > 0 ? BatchService.CostPerCrab((long)costTotal, batch.SeedQuantity) : 0));
+        var approved = batch.StandardCostPerCrab is not null;
         var planned = batch.SeedQuantity;
         var fullAmount = perCrab * planned;
         var milestoneRows = new List<string>();
@@ -399,11 +442,12 @@ public sealed class ContractService(
             ["operator.farm_address"] = batch.Operator.FarmAddress,
             ["operator.representative"] = representative is null ? "" : $"{representative}, chủ hộ nuôi trên CrabShare",
             ["operator.payout_account"] = AccountText(operatorAccount, "tài khoản nhận tiền của hộ nuôi đã xác minh trên CrabShare"),
-            ["investor.full_name"] = InvestorName(investor),
-            ["investor.id_or_tax_code"] = investor.InvestorKind == "Organization" && !string.IsNullOrWhiteSpace(investor.TaxCode)
+            ["investor.full_name"] = investor is null ? "(điền khi nhà đầu tư giữ chỗ)" : InvestorName(investor),
+            ["investor.id_or_tax_code"] = investor is null ? Blank
+                : investor.InvestorKind == "Organization" && !string.IsNullOrWhiteSpace(investor.TaxCode)
                 ? $"MST {investor.TaxCode}"
                 : investor.VerifiedAt is { } verified ? $"đã xác minh danh tính (eKYC) ngày {verified.ToOffset(TimeSpan.FromHours(7)):dd/MM/yyyy}" : "chưa xác minh danh tính",
-            ["investor.payout_account"] = AccountText(investorAccount, "tài khoản nhận tiền của Bên B đã xác minh trên CrabShare"),
+            ["investor.payout_account"] = investor is null ? Blank : AccountText(investorAccount, "tài khoản nhận tiền của Bên B đã xác minh trên CrabShare"),
             ["batch.batch_code"] = batch.BatchCode,
             ["batch.title"] = batch.Title,
             ["batch.seed_quantity"] = batch.SeedQuantity.ToString("N0", Vi),
@@ -411,13 +455,13 @@ public sealed class ContractService(
             ["batch.operator_share_pct"] = batch.OperatorSharePct.ToString("0.##", Vi),
             ["batch.frozen_stock_cap_months"] = batch.FrozenStockCapMonths.ToString(Vi),
             ["batch.offtake_deposit_pct"] = batch.OfftakeDepositPct.ToString("0.##", Vi),
-            ["contribution.amount"] = contribution.Amount.ToString("N0", Vi),
-            ["contribution.amount_words"] = VndWords.Read((long)contribution.Amount),
+            ["contribution.amount"] = contribution is null ? Blank : contribution.Amount.ToString("N0", Vi),
+            ["contribution.amount_words"] = contribution is null ? Blank : VndWords.Read((long)contribution.Amount),
             ["standard_cost.version_no"] = cost?.VersionNo.ToString(Vi) ?? "",
             // Mẫu cũ CT-2026-01/02 còn chỗ in mã băm bảng chi phí; mẫu CT-2026-03 không in mã băm nào
             ["standard_cost.hash"] = cost is null ? "" : Convert.ToHexStringLower(SHA256.HashData(Encoding.UTF8.GetBytes(AuditChain.Snapshot(cost.Items)))),
             ["standard_cost.total"] = cost is null ? "" : costTotal.ToString("N0", Vi),
-            ["standard_cost.locked_on"] = cost?.LockedAt is { } lockedAt ? lockedAt.ToOffset(TimeSpan.FromHours(7)).ToString("dd/MM/yyyy", Vi) : "",
+            ["standard_cost.locked_on"] = cost?.LockedAt is { } lockedAt ? lockedAt.ToOffset(TimeSpan.FromHours(7)).ToString("dd/MM/yyyy", Vi) : preview ? Blank : "",
             // Mẫu viết "Khối lượng {{offtake.volume_kg}} kg, giá chốt {{offtake.price}}"
             ["offtake.volume_kg"] = offtake is null ? "0" : offtake.CommittedQtyKg.ToString("0.##", Vi),
             ["offtake.price"] = offtake is null ? "không áp dụng (Bên B không đăng ký bao tiêu)" : $"{offtake.FixedUnitPrice.ToString("N0", Vi)} đồng/kg",
@@ -432,15 +476,16 @@ public sealed class ContractService(
             ["batch.holding_mode"] = batch.HasHolding
                 ? "Nuôi hoặc lưu giữ tại trại của Bên A, từng con trong hộp riêng, hệ thống lọc tuần hoàn (RAS)"
                 : "Mua về, kiểm phẩm rồi giao, không lưu nuôi tại trại",
-            ["batch.funding_deadline"] = batch.FundingDeadline is { } deadline ? deadline.ToOffset(TimeSpan.FromHours(7)).ToString("HH:mm 'ngày' dd/MM/yyyy", Vi) : "",
+            ["batch.funding_deadline"] = batch.FundingDeadline is { } deadline ? deadline.ToOffset(TimeSpan.FromHours(7)).ToString("HH:mm 'ngày' dd/MM/yyyy", Vi)
+                : preview ? "Admin đặt khi duyệt Lô" : "",
             ["batch.expected_receipt_date"] = (batch.ExpectedReceiptDate ?? plans.FirstOrDefault()?.PlannedDate) is { } receipt ? receipt.ToString("dd/MM/yyyy", Vi) : "",
             ["batch.min_viable_capital"] = Vnd(batch.MinViableCapital),
-            ["batch.target_capital"] = Vnd(batch.TargetCapital),
-            ["batch.min_contribution"] = Vnd(batch.MinContribution),
+            ["batch.target_capital"] = Vnd(approved ? batch.TargetCapital : perCrab > 0 ? perCrab * planned : null),
+            ["batch.min_contribution"] = Vnd(batch.FundingOpenAt is null ? ParamValue(ParamKeys.MinContributionVnd) : batch.MinContribution),
             ["batch.delivery_radius_km"] = Pct(batch.DeliveryRadiusKm),
-            ["batch.standard_cost_per_crab"] = Vnd(batch.StandardCostPerCrab),
+            ["batch.standard_cost_per_crab"] = Vnd(perCrab > 0 ? perCrab : null),
             ["batch.settlement_basis"] = batch.SettlementBasis == "ActualCost" ? "chi phí thực tế hợp lệ có chứng từ" : "Chi phí chuẩn đã khoá",
-            ["batch.platform_fee_rate_pct"] = Pct(batch.PlatformFeeRatePct),
+            ["batch.platform_fee_rate_pct"] = Pct(batch.PlatformFeeRatePct ?? (preview ? ParamValue(ParamKeys.PlatformFeeRatePct) : null)),
             ["batch.remuneration_tiers"] = string.Join("; ", tiers
                 .Select(t => $"sống từ {t.SurvivalFromPct.ToString("0.##", Vi)}% đến dưới {t.SurvivalToPct.ToString("0.##", Vi)}%: {t.RatePct.ToString("0.##", Vi)}% Pool")),
             ["batch.milestones"] = string.Join("; ", plans.Select(p => $"mốc {p.TrancheNo} {p.MilestoneName ?? p.MilestoneKind} {p.Pct?.ToString("0.##", Vi)}%")),

@@ -480,21 +480,16 @@ test('máy chủ bật cổng VNPay: bước chuyển khoản có nút Thanh to�
   await expect(page.getByText(REFERENCE, { exact: true })).toBeVisible()
 
   await pay.click()
-  await expect(page).toHaveURL(/\/thanh-toan\/vnpay\?vnp_ResponseCode=24/)
-  await expect(page.getByText('Thanh toán chưa hoàn tất', { exact: true })).toBeVisible()
-  await expect(page.getByText('Bạn đã huỷ giao dịch trên VNPay.')).toBeVisible()
-  expect(api.sent('POST', '/api/payments/vnpay/url').map((c) => c.body)).toEqual([{ referenceCode: REFERENCE }])
-  expect(api.sent('GET', '/api/payments/vnpay/return').map((c) => c.query)).toEqual([{ vnp_ResponseCode: '24', vnp_TxnRef: 'X' }])
-
-  // Chưa trả: quay lại đúng bước chuyển khoản, nút VNPay vẫn còn.
-  const back = page.getByRole('link', { name: 'Quay lại trang đang làm' })
-  await expect(back).toHaveAttribute('href', URL)
-  await back.click()
+  // Chưa trả: về thẳng đúng bước chuyển khoản (không dừng ở trang kết quả), báo lý do, nút VNPay vẫn còn.
+  await expect(page).toHaveURL(new RegExp(`${URL}$`))
+  await expect(page.getByRole('alert').filter({ hasText: 'Bạn đã huỷ giao dịch trên VNPay.' })).toBeVisible()
   await expect(step(page, 4)).toBeVisible()
   await expect(page.getByRole('button', { name: 'Thanh toán qua VNPay' })).toBeVisible()
+  expect(api.sent('POST', '/api/payments/vnpay/url').map((c) => c.body)).toEqual([{ referenceCode: REFERENCE }])
+  expect(api.sent('GET', '/api/payments/vnpay/return').map((c) => c.query)).toEqual([{ vnp_ResponseCode: '24', vnp_TxnRef: 'X' }])
 })
 
-test('VNPay báo đã trả: trang kết quả báo thành công và đưa nhà đầu tư về bước hợp đồng', async ({ page, api }) => {
+test('VNPay báo đã trả: về thẳng bước hợp đồng của trang góp vốn, báo đã nhận tiền', async ({ page, api }) => {
   const server = serve(api, holdingSpot())
   api.get('/api/payments/methods', { vnPay: true })
   api.post('/api/payments/vnpay/url', { paymentUrl: '/thanh-toan/vnpay?vnp_ResponseCode=00&vnp_TxnRef=X', txnRef: `${REFERENCE}101530`, expiresAt: daysFromNow(1) })
@@ -508,12 +503,18 @@ test('VNPay báo đã trả: trang kết quả báo thành công và đưa nhà 
   await page.goto(URL)
   await page.getByRole('button', { name: 'Thanh toán qua VNPay' }).click()
 
+  await expect(page).toHaveURL(new RegExp(`${URL}\\?buoc=hop-dong$`))
+  await expect(page.getByRole('status').filter({ hasText: `Đã nhận ${vnd(10_000_000)} qua VNPay.` })).toBeVisible()
+  await expect(step(page, 5)).toBeVisible()
+  await expect(page.getByText('Thanh toán thành công', { exact: true })).toHaveCount(0)
+})
+
+test('kết quả VNPay mà không biết khách đang làm dở ở đâu thì vẫn hiện trang kết quả', async ({ page, api }) => {
+  api.get('/api/payments/vnpay/return', vnPayReturn(true))
+  await page.goto('/thanh-toan/vnpay?vnp_ResponseCode=00&vnp_TxnRef=X')
   await expect(page.getByText('Thanh toán thành công', { exact: true })).toBeVisible()
   await expect(page.getByText(vnd(10_000_000))).toBeVisible()
-  const back = page.getByRole('link', { name: 'Quay lại trang đang làm' })
-  await expect(back).toHaveAttribute('href', `${URL}?buoc=hop-dong`)
-  await back.click()
-  await expect(step(page, 5)).toBeVisible()
+  await expect(page.getByRole('link', { name: 'Quay lại trang đang làm' })).toHaveAttribute('href', '/')
 })
 
 test('trang kết quả VNPay mở không kèm tham số thì nói rõ và không gọi máy chủ', async ({ page, api }) => {
