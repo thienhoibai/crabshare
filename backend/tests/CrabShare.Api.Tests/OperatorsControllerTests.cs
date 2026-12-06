@@ -34,13 +34,28 @@ public class OperatorsAuthenticationTests(WebApplicationFactory<Program> factory
 [Trait("Category", "Database")]
 public class OperatorsControllerTests(OperatorDatabaseFixture fixture) : IClassFixture<OperatorDatabaseFixture>
 {
-    private static object Profile(string? taxCode = null) => new
+    private static object Profile(string? taxCode = null, string partyType = "Household", string? businessRegNo = "HKD-2026-0001") => new
     {
-        legalName = "  HTX Cua Việt  ", taxCode = taxCode ?? Random.Shared.NextInt64(100000000000, 999999999999).ToString(),
+        partyType,
+        legalName = "  HTX Cua Việt  ",
+        taxCode = taxCode ?? Random.Shared.NextInt64(100000000000, 999999999999).ToString(),
+        businessRegNo,
         farmAddress = "  Năm Căn, Cà Mau  ",
         farmLatitude = 8.758123m,
         farmLongitude = 104.996456m,
     };
+
+    private static async Task UploadCertificateAsync(HttpClient client)
+    {
+        using var bitmap = new SkiaSharp.SKBitmap(12, 12);
+        using var png = bitmap.Encode(SkiaSharp.SKEncodedImageFormat.Png, 100);
+        using var content = new MultipartFormDataContent();
+        var image = new ByteArrayContent(png.ToArray());
+        image.Headers.ContentType = new MediaTypeHeaderValue("image/png");
+        content.Add(new StringContent("BusinessRegistration"), "DocType");
+        content.Add(image, "File", "gpkd.png");
+        Assert.Equal(HttpStatusCode.Created, (await client.PostAsync("/api/me/party/documents", content)).StatusCode);
+    }
 
     private async Task<(HttpClient Client, AuthResponse Auth, string Password)> UserAsync()
     {
@@ -68,6 +83,7 @@ public class OperatorsControllerTests(OperatorDatabaseFixture fixture) : IClassF
     [InlineData("Household", "079000000001", null)]
     [InlineData("Household", "1234567890", "DK-123")]
     [InlineData("Company", "1234567890-001", "DK-123")]
+    [InlineData("Company", "1234567890", "9999999999")]
     public async Task Create_rejects_invalid_legal_details(string partyType, string taxCode, string? businessRegNo)
     {
         var (client, _, _) = await UserAsync();
@@ -116,6 +132,7 @@ public class OperatorsControllerTests(OperatorDatabaseFixture fixture) : IClassF
         content.Add(image, "file", "farm.png");
         Assert.Equal(HttpStatusCode.NoContent, (await client.PostAsync("/api/operators/me/farm-photo", content)).StatusCode);
         Assert.Equal(png.ToArray(), await client.GetByteArrayAsync("/api/operators/me/farm-photo"));
+        await UploadCertificateAsync(client);
         var submitted = await client.PostAsync("/api/operators/me/submit", null);
         Assert.Equal(HttpStatusCode.OK, submitted.StatusCode);
         var result = await submitted.Content.ReadFromJsonAsync<JsonElement>();
@@ -135,6 +152,7 @@ public class OperatorsControllerTests(OperatorDatabaseFixture fixture) : IClassF
     {
         var (client, _, _) = await UserAsync();
         var created = await CreateAsync(client);
+        await UploadCertificateAsync(client);
         await using var db = fixture.OpenDb();
         var op = await db.Operators.FindAsync(created.GetProperty("operatorId").GetInt64());
         op!.Status = status;
@@ -210,6 +228,7 @@ public class OperatorsControllerTests(OperatorDatabaseFixture fixture) : IClassF
         var operatorCount = await db.Operators.CountAsync();
         await db.Operators.Where(o => o.OperatorMembers.Any(m => m.UserId == auth.User.UserId))
             .ExecuteUpdateAsync(s => s.SetProperty(o => o.FarmPhotoUri, "test-image.jpg"));
+        await UploadCertificateAsync(client);
         var submissions = await Task.WhenAll(
             client.PostAsync("/api/operators/me/submit", null),
             client.PostAsync("/api/operators/me/submit", null));
@@ -239,7 +258,7 @@ public class OperatorsControllerTests(OperatorDatabaseFixture fixture) : IClassF
     {
         var (client, _, _) = await UserAsync();
         var taxCode = Random.Shared.NextInt64(100000000000, 999999999999).ToString();
-        await CreateAsync(client, new { legalName = "Trại ảnh nhiều", taxCode, farmAddress = "Năm Căn, Cà Mau" });
+        await CreateAsync(client, new { partyType = "Household", legalName = "Trại ảnh nhiều", taxCode, businessRegNo = "HKD-PHOTOS-01", farmAddress = "Năm Căn, Cà Mau" });
 
         using var bitmap = new SkiaSharp.SKBitmap(12, 12);
         using var png = bitmap.Encode(SkiaSharp.SKEncodedImageFormat.Png, 100);
@@ -282,15 +301,89 @@ public class OperatorsControllerTests(OperatorDatabaseFixture fixture) : IClassF
         var partyDocs = await client.GetFromJsonAsync<JsonElement>("/api/me/party/documents");
         Assert.Equal(0, partyDocs.GetArrayLength());
 
-        // Bổ sung tọa độ → submit thành công.
+        // Bổ sung tọa độ + giấy ĐKKD -> submit thành công.
+        await UploadCertificateAsync(client);
         Assert.Equal(HttpStatusCode.OK, (await client.PutAsJsonAsync("/api/operators/me", new
         {
+            partyType = "Household",
             legalName = "Trại ảnh nhiều",
             taxCode,
+            businessRegNo = "HKD-PHOTOS-01",
             farmAddress = "Năm Căn, Cà Mau",
             farmLatitude = 8.758123m,
             farmLongitude = 104.996456m,
         })).StatusCode);
         Assert.Equal(HttpStatusCode.OK, (await client.PostAsync("/api/operators/me/submit", null)).StatusCode);
+    }
+
+    [Fact]
+    public async Task Company_auto_syncs_business_reg_no_and_rejects_individual_or_cooperative_types()
+    {
+        var (client, auth, _) = await UserAsync();
+
+        foreach (var forbiddenType in new[] { "Individual", "Cooperative" })
+        {
+            var bad = await client.PostAsJsonAsync("/api/operators", new
+            {
+                partyType = forbiddenType,
+                legalName = "Trại không hợp lệ",
+                taxCode = "079000000001",
+                farmAddress = "Cà Mau",
+            });
+            Assert.Equal(HttpStatusCode.UnprocessableEntity, bad.StatusCode);
+            Assert.Equal("operator.party_type_not_allowed", (await bad.Content.ReadFromJsonAsync<JsonElement>()).GetProperty("code").GetString());
+        }
+
+        var taxCode10 = Random.Shared.NextInt64(1000000000, 9999999999).ToString();
+        var created = await CreateAsync(client, new
+        {
+            partyType = "Company",
+            legalName = "Công ty TNHH Nuôi Cua Biển",
+            taxCode = taxCode10,
+            farmAddress = "Năm Căn, Cà Mau",
+            farmLatitude = 8.758123m,
+            farmLongitude = 104.996456m,
+        });
+        Assert.Equal(taxCode10, created.GetProperty("businessRegNo").GetString());
+        await using (var db = fixture.OpenDb())
+        {
+            var party = await db.Parties.SingleAsync(p => p.PartyId == db.AppUsers.Where(u => u.UserId == auth.User.UserId).Select(u => u.PartyId).Single());
+            Assert.Equal("Company", party.PartyType);
+        }
+
+        var mismatch = await client.PutAsJsonAsync("/api/operators/me", new
+        {
+            partyType = "Company",
+            legalName = "Công ty TNHH Nuôi Cua Biển",
+            taxCode = taxCode10,
+            businessRegNo = "9999999999",
+            farmAddress = "Năm Căn, Cà Mau",
+            farmLatitude = 8.758123m,
+            farmLongitude = 104.996456m,
+        });
+        Assert.Equal(HttpStatusCode.UnprocessableEntity, mismatch.StatusCode);
+        Assert.Equal("operator.company_msdn_must_match_tax_code", (await mismatch.Content.ReadFromJsonAsync<JsonElement>()).GetProperty("code").GetString());
+    }
+
+    [Fact]
+    public async Task Investor_cannot_register_as_operator()
+    {
+        var client = fixture.Factory.CreateClient();
+        var reg = await client.PostAsJsonAsync("/api/auth/register", new
+        {
+            email = $"inv-op-{Guid.NewGuid():N}@test.local",
+            password = "Test-password-123",
+            fullName = "Nhà đầu tư cá nhân",
+            phone = $"09{Random.Shared.NextInt64(10000000, 99999999)}",
+            role = "Investor",
+            partyType = "Individual",
+        });
+        reg.EnsureSuccessStatusCode();
+        var auth = (await reg.Content.ReadFromJsonAsync<AuthResponse>())!;
+        client.DefaultRequestHeaders.Authorization = new AuthenticationHeaderValue("Bearer", auth.AccessToken);
+
+        var response = await client.PostAsJsonAsync("/api/operators", Profile());
+        Assert.Equal(HttpStatusCode.UnprocessableEntity, response.StatusCode);
+        Assert.Equal("operator.investor_role_conflict", (await response.Content.ReadFromJsonAsync<JsonElement>()).GetProperty("code").GetString());
     }
 }

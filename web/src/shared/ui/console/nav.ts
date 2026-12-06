@@ -177,6 +177,13 @@ export const AREAS: Record<Area, AreaConfig> = {
 /** Icon dùng lại ở các trang (để khỏi nhập lẻ tẻ). */
 export const NavIcons = { Camera, Truck, Package, Receipt, Ruler }
 
-/** Các cổng mà một người dùng được vào, theo vai trò. */
-export const areasFor = (roles: readonly string[]): Area[] =>
-  (Object.keys(AREAS) as Area[]).filter((a) => AREAS[a].roles.some((r) => roles.includes(r)))
+/** Các cổng mà một người dùng được vào, theo vai trò (tách biệt hoàn toàn Người nuôi và Nhà đầu tư). */
+export const areasFor = (roles: readonly string[]): Area[] => {
+  const isOperator = roles.includes('OperatorMember')
+  const isInvestor = roles.includes('Investor')
+  return (Object.keys(AREAS) as Area[]).filter((a) => {
+    if (a === 'investor' && isOperator) return false
+    if (a === 'operator' && isInvestor && !isOperator) return false
+    return AREAS[a].roles.some((r) => roles.includes(r))
+  })
+}

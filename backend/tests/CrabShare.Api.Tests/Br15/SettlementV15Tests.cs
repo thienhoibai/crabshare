@@ -380,24 +380,29 @@ public sealed class SettlementV15Tests(Br15Fixture f) : IClassFixture<Br15Fixtur
         var batch = await Br15Scenario.FundingBatchAsync(f, zeroPreorderRatio: true);
         var a = await Br15Scenario.ConfirmedContributionAsync(f, batch.BatchId, 100 * Br15Scenario.CostPerCrab);
         var bInvestor = await Br15Scenario.ConfirmedContributionAsync(f, batch.BatchId, 60 * Br15Scenario.CostPerCrab);
-        // Người nuôi cũng góp vốn như nhà đầu tư (BR-198) nhưng không được biểu quyết ở quyết định có xung đột lợi ích (BR-211).
+        // Bên liên quan của người nuôi là tài khoản nhà đầu tư riêng nhưng không được biểu quyết ở quyết định có xung đột lợi ích (BR-211).
+        var relatedInvestor = await f.CreateUserAsync("Em ruột chủ hộ", Roles.Investor);
+        var relatedPartyId = await f.PartyIdOfUserAsync(relatedInvestor);
         await using (var db = f.OpenDb())
         {
-            var now = DateTimeOffset.UtcNow;
-            db.AppUserRoles.Add(new AppUserRole { UserId = batch.Farmer.UserId, RoleCode = Roles.Investor, GrantedAt = now, CreatedAt = now });
-            db.Investors.Add(new Investor { UserId = batch.Farmer.UserId, InvestorKind = "Individual", VerificationStatus = "Verified", VerifiedAt = now, CreatedAt = now });
+            db.RelatedParties.Add(new RelatedParty
+            {
+                PartyId = batch.Farmer.PartyId, FullName = "Em ruột chủ hộ", Relation = "Em ruột",
+                IdNumberDigest = new string('b', 64), IdNumberLast4 = "6789", LinkedPartyId = relatedPartyId,
+                CreatedAt = DateTimeOffset.UtcNow,
+            });
             await db.SaveChangesAsync();
         }
-        await Br15Scenario.ConfirmedContributionAsync(f, batch.BatchId, 40 * Br15Scenario.CostPerCrab, batch.Farmer.UserId);
+        await Br15Scenario.ConfirmedContributionAsync(f, batch.BatchId, 40 * Br15Scenario.CostPerCrab, relatedInvestor);
         Assert.Equal("CapitalClosed", await Br15Scenario.CloseFundingAsync(f, batch.BatchId));
 
         using var farmer = batch.Farmer.Client(f);
         var decision = await Br15Fixture.Body(await Br15Fixture.PostJson(farmer, $"/api/batches/{batch.Code}/decisions",
             new { kind = "EarlyLiquidation", proposal = "Dịch bệnh ở vùng nuôi, đề nghị thanh lý sớm", votingHours = 48 }));
         var no = decision.GetProperty("decisionNo").GetString()!;
-        Assert.Equal(160 * Br15Scenario.CostPerCrab, decision.GetProperty("eligibleCapital").GetInt64()); // vốn của người nuôi không biểu quyết
-        using (var farmerAsInvestor = f.Client(batch.Farmer.UserId, batch.Farmer.OperatorId, Roles.Investor))
-            Assert.Equal("decision.not_eligible", await Br15Fixture.ErrorCode(await Br15Fixture.PostJson(farmerAsInvestor, $"/api/decisions/{no}/votes", new { choice = "Yes" })));
+        Assert.Equal(160 * Br15Scenario.CostPerCrab, decision.GetProperty("eligibleCapital").GetInt64()); // vốn của bên liên quan không biểu quyết
+        using (var relatedClient = f.Client(relatedInvestor, Roles.Investor))
+            Assert.Equal("decision.not_eligible", await Br15Fixture.ErrorCode(await Br15Fixture.PostJson(relatedClient, $"/api/decisions/{no}/votes", new { choice = "Yes" })));
         using (var b = f.Client(bInvestor, Roles.Investor))
             Assert.Equal("Open", (await Br15Fixture.Body(await Br15Fixture.PostJson(b, $"/api/decisions/{no}/votes", new { choice = "No" }))).GetProperty("status").GetString());
         using (var investorA = f.Client(a, Roles.Investor))

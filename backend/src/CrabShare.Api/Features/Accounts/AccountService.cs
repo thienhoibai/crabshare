@@ -31,6 +31,14 @@ public sealed class AccountService(AppDbContext db, ICurrentUser me, IEkycProvid
         ValidateImage(req.IdCardBack);
         ValidateImage(req.Selfie);
         var investor = await GetInvestorAsync(tracking: false, ct);
+        var isOperator = me.IsInRole(Roles.OperatorMember)
+            || await db.AppUserRoles.AnyAsync(r => r.UserId == investor.UserId && r.RoleCode == Roles.OperatorMember, ct)
+            || await db.OperatorMembers.AnyAsync(m => m.UserId == investor.UserId, ct);
+        var partyType = investor.User.PartyId is { } pid
+            ? await db.Parties.AsNoTracking().Where(p => p.PartyId == pid).Select(p => p.PartyType).SingleOrDefaultAsync(ct)
+            : null;
+        if (isOperator || (partyType is not null && partyType != "Individual") || investor.InvestorKind != "Individual")
+            throw new BusinessRuleException("kyc.individual_only", "Chỉ tài khoản cá nhân (Nhà đầu tư) mới thực hiện eKYC CCCD.");
         RequireUnverified(investor);
         var expectedName = await VerificationNameAsync(investor, ct);
         var consentAt = UtcNow();

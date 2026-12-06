@@ -1,4 +1,6 @@
 using System.Data;
+using System.Text.RegularExpressions;
+using CrabShare.Api.Common;
 using CrabShare.Api.Common.Auditing;
 using CrabShare.Api.Common.Auth;
 using CrabShare.Api.Common.Errors;
@@ -32,49 +34,122 @@ public sealed class PartyService(AppDbContext db, ICurrentUser me, PartyDirector
             await audit.LockAsync(ct);
             var partyId = await parties.PartyIdOfUserAsync(me.UserId, ct);
             var party = await db.Parties.SingleAsync(p => p.PartyId == partyId, ct);
+            var user = await db.AppUsers.Include(u => u.AppUserRoles).Include(u => u.Customer)
+                .SingleAsync(u => u.UserId == me.UserId, ct);
+            var isInvestor = me.IsInRole(Roles.Investor)
+                || user.AppUserRoles.Any(r => r.RoleCode == Roles.Investor)
+                || await db.Investors.AnyAsync(i => i.UserId == me.UserId, ct);
+            var isOperator = me.IsInRole(Roles.OperatorMember)
+                || user.AppUserRoles.Any(r => r.RoleCode == Roles.OperatorMember)
+                || await db.OperatorMembers.AnyAsync(m => m.UserId == me.UserId, ct);
+
+            var legalName = req.LegalName.Trim();
+            if (string.IsNullOrWhiteSpace(legalName))
+                throw new BusinessRuleException("party.legal_name_required", "Vui lòng nhập tên đơn vị hoặc cửa hàng.");
+
+            if (isInvestor && req.PartyType != "Individual")
+                throw new BusinessRuleException("party.investor_must_be_individual", "Tài khoản Nhà đầu tư chỉ sử dụng loại đối tác Cá nhân.");
+            if (isOperator && req.PartyType == "Individual")
+                throw new BusinessRuleException("operator.individual_not_allowed", "Tài khoản Chủ trại chỉ hỗ trợ Hộ kinh doanh hoặc Doanh nghiệp.");
             if (party.PartyType != req.PartyType && await db.Operators.AnyAsync(o => o.PartyId == partyId &&
                     (o.Status == "Submitted" || o.Status == "Approved" || o.Status == "Suspended"), ct))
                 throw new BusinessRuleException("party.operator_type_locked", "Không thể đổi loại hình khi hồ sơ người nuôi đã gửi duyệt hoặc đang hoạt động.");
-            if (req.PartyType != "Individual" && string.IsNullOrWhiteSpace(req.Representative))
+
+            var regNo = VnTaxRules.NormalizeBlankToNull(req.RegistrationNo);
+            if (regNo is not null)
+            {
+                if (req.PartyType == "Company" && !VnTaxRules.Is10DigitTaxId(regNo))
+                    throw new BusinessRuleException("party.invalid_tax_code", "Mã số thuế doanh nghiệp phải gồm đúng 10 chữ số.");
+                if (req.PartyType is "Household" or "Individual" && !VnTaxRules.Is12DigitPersonalTaxId(regNo))
+                    throw new BusinessRuleException("party.invalid_tax_code", "Mã số thuế hộ kinh doanh / cá nhân theo quy định 2026 là số định danh cá nhân gồm 12 chữ số.");
+                if (await db.Parties.AnyAsync(p => p.PartyId != party.PartyId && p.RegistrationNo == regNo, ct))
+                    throw new ConflictException("party.registration_taken", "Mã số thuế này đã được đăng ký cho một tài khoản khác.");
+            }
+
+            var preserveVerifiedCrossRole = req.CompleteCustomerProfile && party.VerificationStatus == "Verified" && (isInvestor || isOperator);
+            if (!preserveVerifiedCrossRole && req.PartyType != "Individual" && string.IsNullOrWhiteSpace(req.Representative))
                 throw new BusinessRuleException("party.representative_required", "Đối tác tổ chức phải có người đại diện (BR-003).");
-            var before = Snapshot(party);
-            var legalChanged = party.LegalName != req.LegalName.Trim() || party.RegistrationNo != Clean(req.RegistrationNo) ||
-                               party.PartyType != req.PartyType;
-            var personalIdentityChanged = legalChanged && (party.PartyType == "Individual" || req.PartyType == "Individual");
-            party.LegalName = req.LegalName.Trim();
-            party.PartyType = req.PartyType;
-            party.RegistrationNo = Clean(req.RegistrationNo);
-            party.Representative = Clean(req.Representative);
-            party.Phone = Clean(req.Phone);
-            party.UpdatedAt = clock.GetUtcNow();
-            // Tên pháp lý là căn cứ khớp tài khoản nhận tiền (BR-013): đổi thì phải xác minh lại.
-            if (legalChanged && party.VerificationStatus == "Verified")
-            {
-                party.VerificationStatus = "Pending";
-                party.VerifiedAt = null;
-                party.VerifiedBy = null;
-            }
-            if (personalIdentityChanged)
-            {
-                var investor = await db.Investors.SingleOrDefaultAsync(i => i.UserId == me.UserId, ct);
-                if (investor is not null)
-                {
-                    investor.VerificationStatus = "Unverified";
-                    investor.VerifiedAt = null;
-                }
-            }
+
+            var customerType = VnTaxRules.NormalizeBlankToNull(req.CustomerType);
+            if (customerType is not null && customerType is not ("Restaurant" or "Trader" or "Wholesaler" or "Agent" or "CentralKitchen" or "Other"))
+                throw new BusinessRuleException("party.invalid_customer_type", "Loại hình khách mua sỉ không hợp lệ.");
+
+            var now = clock.GetUtcNow();
+            var requestedPhone = VnTaxRules.NormalizeBlankToNull(req.Phone);
+            var effectivePhone = requestedPhone ?? VnTaxRules.NormalizeBlankToNull(user.Phone);
             if (req.CompleteCustomerProfile && me.IsInRole(Roles.Customer))
             {
-                if (party.PartyType != "Individual")
-                {
-                    var submitted = party.VerificationStatus == "Pending" && await db.PartyDocuments.AnyAsync(
-                        d => d.PartyId == partyId && d.RemovedAt == null, ct);
-                    if (legalChanged || !(party.LegalDossierVerified || submitted))
-                        throw new BusinessRuleException("party.documents_required", "Hãy gửi giấy tờ pháp lý trước khi hoàn tất hồ sơ.");
-                }
+                var cleanedPhone = Regex.Replace(effectivePhone ?? "", @"[ ().-]", "");
+                if (!Regex.IsMatch(cleanedPhone, @"^(?:0|\+84)[1-9][0-9]{8,9}$"))
+                    throw new BusinessRuleException("party.phone_required", "Vui lòng nhập số điện thoại liên hệ hợp lệ.");
+                effectivePhone = cleanedPhone;
+            }
+            if (effectivePhone is not null)
+            {
+                var variants = PhoneNumbers.Variants(effectivePhone);
+                if (await db.AppUsers.AnyAsync(u => u.UserId != user.UserId && u.Phone != null && variants.Contains(u.Phone), ct))
+                    throw new ConflictException("auth.phone_taken", "Số điện thoại này đã được dùng cho một tài khoản khác.");
+                user.Phone = effectivePhone;
+                user.UpdatedAt = now;
+            }
 
-                var account = await db.AppUsers.SingleAsync(u => u.UserId == me.UserId, ct);
-                account.CustomerProfileCompletedAt ??= clock.GetUtcNow();
+            var before = Snapshot(party);
+            if (preserveVerifiedCrossRole)
+            {
+                if (effectivePhone is not null) party.Phone = effectivePhone;
+                party.UpdatedAt = now;
+            }
+            else
+            {
+                var legalChanged = party.LegalName != legalName || party.RegistrationNo != regNo || party.PartyType != req.PartyType;
+                var personalIdentityChanged = (party.LegalName != legalName || party.PartyType != req.PartyType)
+                    && (party.PartyType == "Individual" || req.PartyType == "Individual");
+                party.LegalName = legalName;
+                party.PartyType = req.PartyType;
+                party.RegistrationNo = regNo;
+                party.Representative = Clean(req.Representative) ?? (req.PartyType == "Individual" && req.CompleteCustomerProfile ? user.FullName : null);
+                party.Phone = effectivePhone ?? Clean(req.Phone);
+                party.UpdatedAt = now;
+                // Tên pháp lý là căn cứ khớp tài khoản nhận tiền (BR-013): đổi thì phải xác minh lại.
+                if (legalChanged && party.VerificationStatus == "Verified")
+                {
+                    party.VerificationStatus = "Pending";
+                    party.VerifiedAt = null;
+                    party.VerifiedBy = null;
+                }
+                if (personalIdentityChanged)
+                {
+                    var investor = await db.Investors.SingleOrDefaultAsync(i => i.UserId == me.UserId, ct);
+                    if (investor is not null)
+                    {
+                        investor.VerificationStatus = "Unverified";
+                        investor.VerifiedAt = null;
+                    }
+                }
+            }
+
+            if (user.Customer is not null)
+            {
+                user.Customer.DisplayName = legalName;
+                if (req.CustomerType is not null) user.Customer.CustomerType = customerType;
+            }
+            else if (req.CompleteCustomerProfile && me.IsInRole(Roles.Customer))
+            {
+                db.Customers.Add(new Customer
+                {
+                    UserId = user.UserId,
+                    DisplayName = legalName,
+                    CustomerType = customerType,
+                    CreatedAt = now,
+                });
+            }
+
+            if (req.CompleteCustomerProfile && me.IsInRole(Roles.Customer))
+            {
+                if (!await db.PartySites.AnyAsync(s => s.PartyId == partyId && s.SiteType == "DeliveryAddress" && s.Status == "Active" && s.DeliveryPinConfirmed, ct))
+                    throw new BusinessRuleException("party.delivery_site_required", "Vui lòng thêm và ghim vị trí ít nhất 1 địa chỉ giao hàng trước khi hoàn tất.");
+
+                user.CustomerProfileCompletedAt ??= now;
             }
 
             await db.SaveChangesAsync(ct);
@@ -366,6 +441,31 @@ public sealed class PartyService(AppDbContext db, ICurrentUser me, PartyDirector
             await audit.LockAsync(ct);
             var party = await db.Parties.SingleOrDefaultAsync(p => p.PartyId == partyId, ct)
                         ?? throw new NotFoundException("party.not_found", "Không tìm thấy đối tác.");
+            if (req.Status is "Active" or "Pending")
+            {
+                if (req.RoleType == PartnerRoleTypes.Investor)
+                {
+                    var hasOperator = await db.AppUsers.AnyAsync(u => u.PartyId == partyId &&
+                        (u.AppUserRoles.Any(r => r.RoleCode == Roles.OperatorMember) || db.OperatorMembers.Any(m => m.UserId == u.UserId)), ct)
+                        || await db.Operators.AnyAsync(o => o.PartyId == partyId, ct)
+                        || await db.PartnerRoles.AnyAsync(r => r.PartyId == partyId && r.RoleType == PartnerRoleTypes.Farmer && r.ValidTo == null && r.Status != "Revoked", ct);
+                    if (hasOperator)
+                        throw new BusinessRuleException("party.cross_role_conflict",
+                            "Chủ trại và Nhà đầu tư phải là hai tài khoản tách biệt (quy định pháp lý & tách bạch dòng tiền).");
+                    if (party.PartyType != "Individual")
+                        throw new BusinessRuleException("party.investor_must_be_individual",
+                            "Tài khoản Nhà đầu tư chỉ sử dụng loại đối tác Cá nhân.");
+                }
+                else if (req.RoleType == PartnerRoleTypes.Farmer)
+                {
+                    var hasInvestor = await db.AppUsers.AnyAsync(u => u.PartyId == partyId &&
+                        (u.AppUserRoles.Any(r => r.RoleCode == Roles.Investor) || db.Investors.Any(i => i.UserId == u.UserId)), ct)
+                        || await db.PartnerRoles.AnyAsync(r => r.PartyId == partyId && r.RoleType == PartnerRoleTypes.Investor && r.ValidTo == null && r.Status != "Revoked", ct);
+                    if (hasInvestor)
+                        throw new BusinessRuleException("party.cross_role_conflict",
+                            "Chủ trại và Nhà đầu tư phải là hai tài khoản tách biệt (quy định pháp lý & tách bạch dòng tiền).");
+                }
+            }
             if (req.Status == "Active" && party.VerificationStatus != "Verified")
                 throw new BusinessRuleException("party.not_verified", "Đối tác phải được xác minh trước khi vai trò có hiệu lực.");
             var before = await db.PartnerRoles.Where(r => r.PartyId == partyId && r.RoleType == req.RoleType && r.ValidTo == null)

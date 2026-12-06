@@ -1059,6 +1059,8 @@ export interface ExploreBatchResponse {
   preorderDeadline: string | null
   costByCategory: ExploreCostCategory[] | null
   publicFarm?: PublicFarmProfile | null
+  minOrderCrabs?: number | null
+  depositPct?: number | null
 }
 
 export interface ExploreCostCategory {
@@ -1145,6 +1147,7 @@ export interface FundingEligibility {
   kycVerified: boolean
   riskAcknowledged: boolean
   legalDossierVerified?: boolean | null
+  blockedByOperatorRole?: boolean
 }
 
 export interface GoodsReceiptRequest {
@@ -1730,6 +1733,7 @@ export interface OperatorProfileRequest {
   farmAddress: string
   farmLatitude?: number | null
   farmLongitude?: number | null
+  partyType?: string | null
 }
 
 export interface OperatorResponse {
@@ -3236,6 +3240,7 @@ export interface UpdatePartyRequest {
   representative?: string | null
   phone?: string | null
   completeCustomerProfile?: boolean
+  customerType?: string | null
 }
 
 export interface VnPayIpnResponse {

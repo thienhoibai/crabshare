@@ -69,7 +69,9 @@ public sealed class PaymentProfileService(AppDbContext db, ICurrentUser me, IBan
             {
                 UserId = me.UserId, CheckType = "BankNameMatch", ProviderRef = result.ProviderReference,
                 Result = result.Matched ? "Passed" : "Failed",
-                FailureReason = result.Matched ? null : "Tên chủ tài khoản không khớp tên chủ sở hữu đã đăng ký.",
+                FailureReason = result.Matched ? null : owner.Type == "Operator"
+                    ? "Tên chủ tài khoản ngân hàng phải khớp tên pháp lý của Hộ kinh doanh / Doanh nghiệp (Thông tư 25/2025/TT-NHNN & BR-013), không dùng tên cá nhân."
+                    : "Tên chủ tài khoản ngân hàng phải khớp họ tên trên CCCD đã xác minh eKYC (BR-013).",
                 CheckedAt = now, CreatedAt = now,
             });
             await db.SaveChangesAsync(ct);

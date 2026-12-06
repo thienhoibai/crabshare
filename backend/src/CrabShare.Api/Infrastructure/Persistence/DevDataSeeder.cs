@@ -148,18 +148,21 @@ public static class DevDataSeeder
 
         if (!await db.OperatorMembers.AnyAsync(m => m.UserId == individualOwner.UserId))
         {
-            var individualParty = await services.GetRequiredService<CrabShare.Api.Features.Parties.PartyDirectory>()
+            var draftParty = await services.GetRequiredService<CrabShare.Api.Features.Parties.PartyDirectory>()
                 .EnsureForUserAsync(individualOwner.UserId, CancellationToken.None);
-            var individualFarm = new Operator
+            draftParty.PartyType = "Household";
+            draftParty.LegalName = "Hộ kinh doanh Nuôi cua Mẫu";
+            draftParty.Representative = individualOwner.FullName;
+            var draftFarm = new Operator
             {
-                LegalName = individualOwner.FullName, TaxCode = "099000000001", FarmAddress = "Năm Căn, Cà Mau",
-                PartyId = individualParty.PartyId, Status = "Draft", CreatedAt = now, UpdatedAt = now,
+                LegalName = "Hộ kinh doanh Nuôi cua Mẫu", TaxCode = "099000000001", BusinessRegNo = "HKD-099-0001",
+                FarmAddress = "Năm Căn, Cà Mau", PartyId = draftParty.PartyId, Status = "Draft", CreatedAt = now, UpdatedAt = now,
             };
-            individualFarm.OperatorMembers.Add(new OperatorMember
+            draftFarm.OperatorMembers.Add(new OperatorMember
             {
                 UserId = individualOwner.UserId, MemberRole = "Owner", JoinedAt = now, CreatedAt = now,
             });
-            db.Operators.Add(individualFarm);
+            db.Operators.Add(draftFarm);
         }
 
         var farm = reused.Contains(owner)
@@ -173,7 +176,7 @@ public static class DevDataSeeder
             {
                 LegalName = "HTX Nuôi cua Long Bình",
                 TaxCode = "2001234567",
-                BusinessRegNo = "61-HTX-0001",
+                BusinessRegNo = "2001234567",
                 FarmAddress = "Điểm xuất mẫu gần đường Nguyễn Xiển, Phường Long Bình, Thành phố Hồ Chí Minh",
                 ApprovedSlotCapacity = 2000,
                 Status = "Approved",
@@ -216,7 +219,7 @@ public static class DevDataSeeder
         {
             farmPayout = new PayoutAccount
             {
-                OwnerOperator = farm, BankCode = "VCB", AccountNo = "0011004567890", AccountHolderName = "HTX NUOI CUA NAM CAN",
+                OwnerOperator = farm, BankCode = "VCB", AccountNo = "0011004567890", AccountHolderName = "HTX NUOI CUA LONG BINH",
                 NameMatchStatus = "Matched", Status = "Active", CreatedAt = farm.CreatedAt, UpdatedAt = now,
             };
             db.PayoutAccounts.Add(farmPayout);

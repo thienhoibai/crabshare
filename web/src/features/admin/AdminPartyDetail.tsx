@@ -201,6 +201,20 @@ export default function AdminPartyDetail() {
         const availableExternalRoles = EXTERNAL_ROLES.filter(
           (roleType) => !p.roles.some((r) => r.roleType === roleType && r.validTo === null && r.status !== 'Revoked'),
         )
+        const hasFarmerOrOperator =
+          Boolean(op)
+          || p.roles.some((r) => r.roleType === 'Farmer' && r.validTo === null && r.status !== 'Revoked')
+          || Boolean(dossier.data?.accounts.some((a) => a.roles.includes('OperatorMember')))
+        const hasInvestorRole =
+          p.roles.some((r) => r.roleType === 'Investor' && r.validTo === null && r.status !== 'Revoked')
+          || Boolean(dossier.data?.accounts.some((a) => a.roles.includes('Investor')))
+        const roleConflict =
+          dialog?.kind === 'role'
+          && (dialog.status === 'Active' || dialog.status === 'Pending')
+          && (
+            (dialog.roleType === 'Investor' && hasFarmerOrOperator)
+            || (dialog.roleType === 'Farmer' && hasInvestorRole)
+          )
 
         return (
           <>
@@ -350,11 +364,22 @@ export default function AdminPartyDetail() {
                                   Tạm dừng
                                 </OpBtn>
                               )}
-                              {r.status === 'Suspended' && (
-                                <OpBtn sm variant="ghost" onClick={() => open({ kind: 'role', roleType: r.roleType, status: 'Active', fixedRole: true })}>
-                                  Khôi phục
-                                </OpBtn>
-                              )}
+                              {r.status === 'Suspended' && (() => {
+                                const blockedByConflict =
+                                  (r.roleType === 'Investor' && hasFarmerOrOperator)
+                                  || (r.roleType === 'Farmer' && hasInvestorRole)
+                                return (
+                                  <OpBtn
+                                    sm
+                                    variant="ghost"
+                                    disabled={blockedByConflict}
+                                    title={blockedByConflict ? 'Chủ trại và Nhà đầu tư phải tách biệt tài khoản hoàn toàn.' : undefined}
+                                    onClick={() => open({ kind: 'role', roleType: r.roleType, status: 'Active', fixedRole: true })}
+                                  >
+                                    Khôi phục
+                                  </OpBtn>
+                                )
+                              })()}
                               {external && r.status !== 'Revoked' && (
                                 <OpBtn sm variant="danger" onClick={() => open({ kind: 'role', roleType: r.roleType, status: 'Revoked', fixedRole: true })}>
                                   Thu hồi
@@ -366,6 +391,11 @@ export default function AdminPartyDetail() {
                       },
                     ]}
                   />
+                  {(hasFarmerOrOperator || hasInvestorRole) && (
+                    <OpNote tone="info">
+                      Quy định tách biệt vai trò Chủ trại và Nhà đầu tư: đối tác Chủ trại và Nhà đầu tư là hai tài khoản riêng biệt, không thể cấp đồng thời hai vai trò này.
+                    </OpNote>
+                  )}
                 </OpPanel>
 
                 {p.sites.length > 0 && (
@@ -491,10 +521,15 @@ export default function AdminPartyDetail() {
                 variant={removing ? 'danger' : 'primary'}
                 pending={changeRole.isPending}
                 error={changeRole.error}
-                disabled={removing && !reason.trim()}
+                disabled={(removing && !reason.trim()) || roleConflict}
                 onConfirm={() => changeRole.mutate({ roleType: dialog.roleType, status: dialog.status, note: reason.trim() || null })}
                 onClose={close}
               >
+                {roleConflict && (
+                  <OpNote tone="danger">
+                    Không thể cấp hoặc khôi phục vai trò {label('roleType', dialog.roleType)} vì đối tác đã gắn với vai trò {dialog.roleType === 'Investor' ? 'Chủ trại / Người nuôi' : 'Nhà đầu tư'} (tách biệt Chủ trại và Nhà đầu tư).
+                  </OpNote>
+                )}
                 {!dialog.fixedRole && (
                   <div className="op-form__row">
                     <Field label="Vai trò đối tác ngoài (BR-016)">

@@ -316,8 +316,7 @@ public sealed class SettlementService(AppDbContext db, ICurrentUser me, IAuditLo
             breakdown);
     }
 
-    internal static string InvestorName(Investor investor)
-        => investor.InvestorKind == "Organization" && !string.IsNullOrWhiteSpace(investor.OrganizationName) ? investor.OrganizationName : investor.User.FullName;
+    internal static string InvestorName(Investor investor) => investor.User.FullName;
 
     internal static long Money(decimal value) => (long)decimal.Round(value, 0, MidpointRounding.AwayFromZero);
 

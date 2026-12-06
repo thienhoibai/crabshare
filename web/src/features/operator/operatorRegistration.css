@@ -87,27 +87,27 @@
   border-color: #c2262c;
 }
 
-/* Chọn loại hình đối tác đầu form */
+/* Chọn loại hình đối tác đầu form (chỉ 2 lựa chọn: Hộ kinh doanh / Doanh nghiệp) */
 .op-party-types {
   display: grid;
-  grid-template-columns: repeat(3, minmax(0, 1fr));
-  gap: 8px;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: 0.75rem;
 }
 
 .op-party-types__card {
   position: relative;
   display: flex;
   align-items: center;
-  justify-content: center;
-  min-height: 48px;
-  padding: 10px 14px;
+  justify-content: flex-start;
+  min-height: 56px;
+  padding: 12px 16px;
   border-radius: 14px;
   border: 1.5px solid rgba(21, 19, 15, 0.24);
   background: var(--surface, #ffffff);
   color: var(--fg);
   font-size: 14px;
   font-weight: 600;
-  text-align: center;
+  text-align: left;
   cursor: pointer;
   transition: border-color 0.2s, background-color 0.2s, box-shadow 0.2s;
 }
@@ -140,10 +140,200 @@
   pointer-events: none;
 }
 
-.op-party-types__card > span {
+.op-party-types__card-body {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  width: 100%;
+  min-width: 0;
+}
+
+.op-party-types__card-icon {
+  flex: none;
+  color: var(--accent);
+}
+
+.op-party-types__card-text {
+  display: grid;
+  gap: 2px;
+  min-width: 0;
+  flex: 1;
+}
+
+.op-party-types__card-title {
   display: inline-flex;
   align-items: center;
   gap: 6px;
+  font-size: 15px;
+  font-weight: 700;
+  color: var(--fg);
+}
+
+.op-party-types__card-sub {
+  font-size: 12.5px;
+  font-weight: 500;
+  color: #575249;
+  font-variant-numeric: tabular-nums;
+}
+
+/* Hướng dẫn giấy tờ pháp lý nhúng ngay trong phần tải hồ sơ */
+.op-reg__dossier {
+  display: grid;
+  gap: 16px;
+}
+
+.op-doc-guide {
+  display: grid;
+  gap: 14px;
+  padding: 16px;
+  border-radius: 16px;
+  border: 1px solid rgba(21, 19, 15, 0.14);
+  background: #faf8f3;
+}
+
+.op-doc-guide__head {
+  display: flex;
+  align-items: flex-start;
+  gap: 10px;
+}
+
+.op-doc-guide__head > svg {
+  flex: none;
+  margin-top: 2px;
+  color: var(--accent);
+}
+
+.op-doc-guide__head h3 {
+  margin: 0;
+  font-size: 15px;
+  font-weight: 700;
+  color: var(--fg);
+}
+
+.op-doc-guide__head p {
+  margin: 2px 0 0;
+  font-size: 13.5px;
+  line-height: 1.45;
+  color: #575249;
+}
+
+.op-doc-guide__grid {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: 12px;
+}
+
+.op-doc-guide__card {
+  display: grid;
+  gap: 10px;
+  padding: 12px;
+  border-radius: 12px;
+  border: 1.5px solid rgba(21, 19, 15, 0.14);
+  background: var(--surface, #ffffff);
+  align-content: start;
+  transition: border-color 0.2s, box-shadow 0.2s, background-color 0.2s;
+}
+
+.op-doc-guide__card.is-active {
+  border-color: var(--accent);
+  background: color-mix(in srgb, var(--accent) 4%, var(--surface, #ffffff));
+  box-shadow: 0 0 0 2px color-mix(in srgb, var(--accent) 14%, transparent);
+}
+
+.op-doc-guide__card-head {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+}
+
+.op-doc-guide__title {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  font-size: 14px;
+  font-weight: 700;
+  color: var(--fg);
+}
+
+.op-doc-guide__title > svg {
+  color: var(--accent);
+}
+
+.op-doc-guide__badge {
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+  padding: 2px 8px;
+  border-radius: 999px;
+  background: color-mix(in srgb, var(--accent) 14%, transparent);
+  color: var(--accent);
+  font-size: 12px;
+  font-weight: 600;
+  white-space: nowrap;
+}
+
+.op-doc-guide__figure {
+  margin: 0;
+  display: grid;
+  gap: 6px;
+}
+
+.op-doc-guide__img {
+  display: block;
+  width: 100%;
+  max-height: 170px;
+  object-fit: cover;
+  border-radius: 8px;
+  border: 1px solid rgba(21, 19, 15, 0.14);
+  background: #ffffff;
+}
+
+.op-doc-guide__figure figcaption {
+  font-size: 12.5px;
+  color: #575249;
+  text-align: center;
+}
+
+.op-doc-guide__desc {
+  margin: 0;
+  font-size: 13px;
+  line-height: 1.45;
+  color: #575249;
+}
+
+.op-doc-guide__tips {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 8px 16px;
+}
+
+.op-doc-guide__tips span {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  font-size: 13px;
+  font-weight: 600;
+  color: var(--fg);
+}
+
+.op-doc-guide__tips svg {
+  color: var(--accent);
+}
+
+.op-doc-guide__list {
+  margin: 0;
+  padding-left: 18px;
+  display: grid;
+  gap: 4px;
+  font-size: 13px;
+  line-height: 1.45;
+  color: #575249;
+}
+
+.op-reg .op-input[inputmode="numeric"],
+.op-reg .op-input[type="tel"] {
+  font-variant-numeric: tabular-nums;
 }
 
 .op-reg__subnote {
@@ -273,7 +463,8 @@
 
 @media (max-width: 720px) {
   .op-reg .op-form__row,
-  .op-reg .op-party-types {
+  .op-reg .op-party-types,
+  .op-doc-guide__grid {
     grid-template-columns: minmax(0, 1fr);
   }
 
@@ -284,5 +475,16 @@
 
   .op-reg .op-formfoot > button {
     width: 100%;
+  }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .op-reg *,
+  .op-reg *::before,
+  .op-reg *::after {
+    animation-duration: 0.01ms !important;
+    animation-iteration-count: 1 !important;
+    transition-duration: 0.01ms !important;
+    scroll-behavior: auto !important;
   }
 }

@@ -1,4 +1,5 @@
 using System.Text.RegularExpressions;
+using CrabShare.Api.Common;
 using CrabShare.Api.Common.Auditing;
 using CrabShare.Api.Infrastructure.Storage;
 using CrabShare.Api.Features.Evidence;
@@ -20,18 +21,30 @@ public sealed class OperatorService(AppDbContext db, ICurrentUser me, TimeProvid
     {
         var userId = me.UserId;
         await RequireActiveUserAsync(userId, ct);
+        await EnsureNotInvestorAsync(userId, ct);
         if (await db.OperatorMembers.AnyAsync(m => m.UserId == userId, ct))
             throw new ConflictException("operator.already_member", "Bạn đã thuộc một hộ nuôi.");
 
         var now = clock.GetUtcNow();
         var party = await parties.EnsureForUserAsync(userId, ct);
-        ValidateLegalInfo(party.PartyType, req.TaxCode.Trim(), req.BusinessRegNo);
+        var requestedPartyType = VnTaxRules.NormalizeBlankToNull(req.PartyType);
+        if (requestedPartyType is not null)
+        {
+            if (requestedPartyType is not ("Household" or "Company"))
+                throw new BusinessRuleException("operator.party_type_not_allowed",
+                    "Trại nuôi trên CrabShare chỉ hỗ trợ Hộ kinh doanh hoặc Doanh nghiệp.");
+            party.PartyType = requestedPartyType;
+            party.UpdatedAt = now;
+        }
+        var taxCode = req.TaxCode.Trim();
+        ValidateLegalInfo(party.PartyType, taxCode, req.BusinessRegNo);
+        var businessRegNo = party.PartyType == "Company" ? taxCode : VnTaxRules.NormalizeBlankToNull(req.BusinessRegNo);
         var (farmLat, farmLng) = NormalizeCoordinates(req.FarmLatitude, req.FarmLongitude);
         var op = new Operator
         {
             LegalName = req.LegalName.Trim(),
-            TaxCode = req.TaxCode.Trim(),
-            BusinessRegNo = req.BusinessRegNo?.Trim(),
+            TaxCode = taxCode,
+            BusinessRegNo = businessRegNo,
             PartyId = party.PartyId,
             FarmAddress = req.FarmAddress.Trim(),
             FarmLatitude = farmLat,
@@ -77,22 +90,41 @@ public sealed class OperatorService(AppDbContext db, ICurrentUser me, TimeProvid
     public async Task<OperatorResponse> UpdateAsync(OperatorProfileRequest req, CancellationToken ct)
     {
         var member = await RequireMembershipAsync(true, ct);
-        ValidateLegalInfo(await GetPartyTypeAsync(member.OperatorId, ct), req.TaxCode.Trim(), req.BusinessRegNo);
-        var (farmLat, farmLng) = NormalizeCoordinates(req.FarmLatitude, req.FarmLongitude);
-        var now = clock.GetUtcNow();
-        // Kiểm tra trạng thái ngay trong UPDATE để không sửa được hồ sơ vừa được request khác gửi.
-        var changed = await db.Operators.Where(o => o.OperatorId == member.OperatorId &&
-                (o.Status == "Draft" || o.Status == "Rejected"))
-            .ExecuteUpdateAsync(s => s
-                .SetProperty(o => o.LegalName, req.LegalName.Trim())
-                .SetProperty(o => o.TaxCode, req.TaxCode.Trim())
-                .SetProperty(o => o.BusinessRegNo, req.BusinessRegNo == null ? null : req.BusinessRegNo.Trim())
-                .SetProperty(o => o.FarmAddress, req.FarmAddress.Trim())
-                .SetProperty(o => o.FarmLatitude, farmLat)
-                .SetProperty(o => o.FarmLongitude, farmLng)
-                .SetProperty(o => o.UpdatedAt, now), ct);
-        if (changed == 0)
-            throw new BusinessRuleException("operator.not_editable", "Chỉ được sửa hồ sơ ở trạng thái Draft hoặc Rejected.");
+        var requestedPartyType = VnTaxRules.NormalizeBlankToNull(req.PartyType);
+        if (requestedPartyType is not null && requestedPartyType is not ("Household" or "Company"))
+            throw new BusinessRuleException("operator.party_type_not_allowed",
+                "Trại nuôi trên CrabShare chỉ hỗ trợ Hộ kinh doanh hoặc Doanh nghiệp.");
+
+        await db.InTransactionAsync(async () =>
+        {
+            var partyId = await parties.PartyIdOfOperatorAsync(member.OperatorId, ct);
+            var party = await db.Parties.SingleAsync(p => p.PartyId == partyId, ct);
+            var effectivePartyType = requestedPartyType ?? party.PartyType;
+            var taxCode = req.TaxCode.Trim();
+            ValidateLegalInfo(effectivePartyType, taxCode, req.BusinessRegNo);
+            var businessRegNo = effectivePartyType == "Company" ? taxCode : VnTaxRules.NormalizeBlankToNull(req.BusinessRegNo);
+            var (farmLat, farmLng) = NormalizeCoordinates(req.FarmLatitude, req.FarmLongitude);
+            var now = clock.GetUtcNow();
+            // Kiểm tra trạng thái ngay trong UPDATE để không sửa được hồ sơ vừa được request khác gửi.
+            var changed = await db.Operators.Where(o => o.OperatorId == member.OperatorId &&
+                    (o.Status == "Draft" || o.Status == "Rejected"))
+                .ExecuteUpdateAsync(s => s
+                    .SetProperty(o => o.LegalName, req.LegalName.Trim())
+                    .SetProperty(o => o.TaxCode, taxCode)
+                    .SetProperty(o => o.BusinessRegNo, businessRegNo)
+                    .SetProperty(o => o.FarmAddress, req.FarmAddress.Trim())
+                    .SetProperty(o => o.FarmLatitude, farmLat)
+                    .SetProperty(o => o.FarmLongitude, farmLng)
+                    .SetProperty(o => o.UpdatedAt, now), ct);
+            if (changed == 0)
+                throw new BusinessRuleException("operator.not_editable", "Chỉ được sửa hồ sơ ở trạng thái Draft hoặc Rejected.");
+            if (requestedPartyType is not null && party.PartyType != requestedPartyType)
+            {
+                party.PartyType = requestedPartyType;
+                party.UpdatedAt = now;
+                await db.SaveChangesAsync(ct);
+            }
+        }, ct);
         return await GetMeAsync(ct);
     }
 
@@ -102,6 +134,7 @@ public sealed class OperatorService(AppDbContext db, ICurrentUser me, TimeProvid
     private async Task<OperatorResponse> SubmitInTransactionAsync(CancellationToken ct)
     {
         await audit.LockAsync(ct);
+        await EnsureNotInvestorAsync(me.UserId, ct);
         var member = await RequireMembershipAsync(true, ct);
         if (member.MemberRole != "Owner")
             throw new ForbiddenException("operator.owner_required", "Chỉ chủ hộ nuôi được gửi hồ sơ.");
@@ -195,22 +228,40 @@ public sealed class OperatorService(AppDbContext db, ICurrentUser me, TimeProvid
             .ToListAsync(ct);
     }
 
-    private async Task<string> GetPartyTypeAsync(long operatorId, CancellationToken ct)
-    {
-        var partyId = await parties.PartyIdOfOperatorAsync(operatorId, ct);
-        return await db.Parties.Where(p => p.PartyId == partyId).Select(p => p.PartyType).SingleAsync(ct);
-    }
-
     internal static void ValidateLegalInfo(string partyType, string taxCode, string? registration)
     {
-        var pattern = partyType == "Company" ? @"\A[0-9]{10}\z" : @"\A[0-9]{12}\z";
-        if (!Regex.IsMatch(taxCode, pattern))
-            throw new BusinessRuleException("operator.tax_code_invalid", partyType == "Company"
-                ? "Mã số thuế doanh nghiệp phải có 10 chữ số." : "Số định danh cá nhân phải có 12 chữ số.");
-        if (partyType == "Individual" && registration is not null)
-            throw new BusinessRuleException("operator.business_reg_not_allowed", "Cá nhân không khai số đăng ký kinh doanh.");
-        if (partyType != "Individual" && string.IsNullOrWhiteSpace(registration))
-            throw new BusinessRuleException("operator.business_reg_required", "Vui lòng nhập số đăng ký kinh doanh.");
+        if (partyType is not ("Household" or "Company"))
+            throw new BusinessRuleException("operator.party_type_not_allowed",
+                "Trại nuôi trên CrabShare chỉ hỗ trợ Hộ kinh doanh hoặc Doanh nghiệp.");
+
+        var normalizedTax = taxCode.Trim();
+        var normalizedReg = VnTaxRules.NormalizeBlankToNull(registration);
+
+        if (partyType == "Household")
+        {
+            if (!VnTaxRules.Is12DigitPersonalTaxId(normalizedTax))
+                throw new BusinessRuleException("operator.invalid_household_tax_code",
+                    "Mã số thuế hộ kinh doanh theo quy định 2026 là số định danh cá nhân của chủ hộ gồm đúng 12 chữ số.");
+            if (normalizedReg is null)
+                throw new BusinessRuleException("operator.business_reg_required", "Vui lòng nhập số đăng ký hộ kinh doanh.");
+            return;
+        }
+
+        if (!VnTaxRules.Is10DigitTaxId(normalizedTax))
+            throw new BusinessRuleException("operator.invalid_company_tax_code",
+                "Mã số thuế doanh nghiệp phải gồm đúng 10 chữ số.");
+        if (normalizedReg is not null && normalizedReg != normalizedTax)
+            throw new BusinessRuleException("operator.company_msdn_must_match_tax_code",
+                "Mã số doanh nghiệp của công ty trùng với mã số thuế 10 chữ số.");
+    }
+
+    private async Task EnsureNotInvestorAsync(long userId, CancellationToken ct)
+    {
+        if (me.IsInRole(Roles.Investor)
+            || await db.AppUserRoles.AnyAsync(r => r.UserId == userId && r.RoleCode == Roles.Investor, ct)
+            || await db.Investors.AnyAsync(i => i.UserId == userId, ct))
+            throw new BusinessRuleException("operator.investor_role_conflict",
+                "Tài khoản Nhà đầu tư không thể đồng thời đăng ký làm Chủ trại. Vui lòng dùng tài khoản riêng.");
     }
 
     private static (decimal? Latitude, decimal? Longitude) NormalizeCoordinates(decimal? lat, decimal? lng)

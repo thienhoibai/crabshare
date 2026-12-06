@@ -333,6 +333,7 @@ export function PortalRoleSwitcher({ currentArea }: { currentArea: keyof typeof 
   const portals = areasFor(user.roles).filter((a) => a !== currentArea)
   const canApplyOperator =
     !user.roles.includes('OperatorMember')
+    && !user.roles.includes('Investor')
     && !user.roles.includes('QcInspector')
     && !user.roles.includes('PlatformAdmin')
     && !user.roles.includes('EvidenceReviewer')
@@ -357,7 +358,7 @@ export function PortalRoleSwitcher({ currentArea }: { currentArea: keyof typeof 
             <Sprout size={17} />
             <span>
               <b>Đăng ký làm người nuôi</b>
-              <small>Mở hồ sơ hộ nuôi để vận hành Lô trên nền tảng</small>
+              <small>Mở hồ sơ Hộ kinh doanh / Doanh nghiệp để vận hành Lô trên nền tảng</small>
             </span>
           </a>
         )}
