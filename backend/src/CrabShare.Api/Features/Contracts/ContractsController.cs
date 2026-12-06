@@ -56,6 +56,27 @@ public sealed class ContractsController(ContractService contracts) : ControllerB
         return Ok(await contracts.UploadOfflineAsync(id, stream, file.Length, file.ContentType, confirmedBothSigned, ct));
     }
 
+    [HttpPost("contracts/{id:long}/scan")]
+    [Consumes("multipart/form-data")]
+    [RequestSizeLimit(ContractService.MaxOfflineFileBytes + 64 * 1024)]
+    [RequestFormLimits(MultipartBodyLengthLimit = ContractService.MaxOfflineFileBytes)]
+    [EndpointSummary("Ký tay: nhà đầu tư hoặc chủ hộ nuôi tải bản quét PDF (≤ 10 MB); chờ Admin đối chiếu đủ chữ ký hai Bên rồi mới đủ chữ ký")]
+    public async Task<ActionResult<ContractResponse>> SubmitScan(long id, IFormFile file, CancellationToken ct)
+    {
+        await using var stream = file.OpenReadStream();
+        return Ok(await contracts.SubmitScanAsync(id, stream, file.Length, file.ContentType, ct));
+    }
+
+    [HttpDelete("contracts/{id:long}/scan")]
+    [EndpointSummary("Bỏ bản ký tay đang chờ đối chiếu, quay lại ký số: bên đã tải tự rút, hoặc Admin trả lại")]
+    public async Task<ActionResult<ContractResponse>> WithdrawScan(long id, CancellationToken ct) => Ok(await contracts.WithdrawScanAsync(id, ct));
+
+    [HttpPost("contracts/{id:long}/scan/approve")]
+    [Authorize(Policy = Policies.Admin)]
+    [EndpointSummary("Admin duyệt bản ký tay sau khi đối chiếu đủ chữ ký hai Bên (confirmedBothSigned = true) → FullySigned")]
+    public async Task<ActionResult<ContractResponse>> ApproveScan(long id, ApproveScanRequest req, CancellationToken ct)
+        => Ok(await contracts.ApproveScanAsync(id, req.ConfirmedBothSigned, ct));
+
     [HttpGet("me/contracts")]
     [Authorize(Policy = Policies.Investor)]
     [EndpointSummary("Hợp đồng của các khoản góp của tôi (tab Hợp đồng trong cổng nhà đầu tư)")]
