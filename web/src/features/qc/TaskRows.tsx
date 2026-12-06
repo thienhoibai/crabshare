@@ -4,7 +4,7 @@ import type { ReactNode } from 'react'
 import { ClipboardCheck, MapPin, Ruler, ShieldCheck } from '../../shared/ui/icons'
 import type { BatchGradingSummary, QcTaskResponse } from '../../shared/api/api.gen'
 import {
-  OpBadge, OpEmpty, OpError, OpHeading, OpLoading, OpMeter, OpPanel, OpRow, QueryView, label, toast, useGet,
+  OpBadge, OpEmpty, OpError, OpHeading, OpLoading, OpMeter, OpPanel, OpRow, QueryView, StatusBadge, label, toast, useGet,
 } from '../../shared/ui/console'
 import { newestFirst, receiptHref, useBatchHead, useIncomingReceipts, useQcTasks, type ReceiptTask } from './qc'
 
@@ -26,13 +26,16 @@ function IncomingRow({ row }: { row: ReceiptTask }) {
       />
     )
   const done = receipt.acceptedCount + receipt.rejectedCount
+  const isRemote = receipt.inspectionMode === 'Remote'
   return (
     <OpRow
       href={receiptHref(receipt.receiptNo, task.batchCode)}
       media={<ClipboardCheck size={24} />}
-      title={receipt.receiptNo}
+      title={<>{receipt.receiptNo} {isRemote && <OpBadge tone="info">Kiểm từ xa</OpBadge>}</>}
       sub={<BatchName code={task.batchCode} />}
-      mid={<OpMeter label="Đã kiểm" value={done} max={receipt.declaredCount} display={`${done} / ${receipt.declaredCount} con`} />}
+      mid={isRemote
+        ? <StatusBadge kind="receipt" value={receipt.status} />
+        : <OpMeter label="Đã kiểm" value={done} max={receipt.declaredCount} display={`${done} / ${receipt.declaredCount} con`} />}
       end={receipt.rejectedCount > 0 ? <OpBadge tone="danger">Loại {receipt.rejectedCount}</OpBadge> : null}
     />
   )

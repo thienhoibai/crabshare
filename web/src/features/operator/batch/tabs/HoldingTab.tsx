@@ -169,11 +169,16 @@ export default function HoldingTab({ code, batch: b }: BatchTabProps) {
       latestEvidence: null,
     }
   }), [displayBoxes, code, restockSlots])
-  const waiting = all.filter((c) => c.inventoryStatus === 'Received').length
+  const waiting = all.filter((c) => c.inventoryStatus === 'Received' || (c.inventoryStatus === 'PendingVerification' && !c.currentSlotCode)).length
+  const pendingVerifySlots = useMemo(
+    () => new Set(all.filter((c) => c.inventoryStatus === 'PendingVerification' && c.currentSlotCode).map((c) => c.currentSlotCode!)),
+    [all],
+  )
+  const pendingVerifyCount = pendingVerifySlots.size
   const term = search.trim().toUpperCase()
   const shown = all.filter((c) => (!status || c.inventoryStatus === status) && (!term || c.crabCode.includes(term) || (c.currentSlotCode ?? '').includes(term)))
   const h = holding.data
-  const boxedCount = h?.boxed ?? all.filter((c) => c.inventoryStatus === 'Holding').length
+  const boxedCount = h?.boxed ?? all.filter((c) => c.inventoryStatus === 'Holding' || c.inventoryStatus === 'PendingVerification').length
   const shortfall = Math.max(0, targetCount - boxedCount - waiting)
   const maxRestock = h?.maxRestock ?? plannedMaxRestock(b)
   const restocked = h?.restocked ?? all.filter((c) => !!c.replacesCrabCode).length
@@ -274,6 +279,12 @@ export default function HoldingTab({ code, batch: b }: BatchTabProps) {
         { label: 'Đã chết', value: `${h?.dead ?? all.filter((c) => c.inventoryStatus === 'Dead').length} con`, tone: h?.dead ? 'danger' : undefined },
         { label: 'Đã thả bù', value: maxRestock !== null ? `${restocked} / ${maxRestock}` : '—', tone: maxRestock !== null && maxRestock > 0 && restocked >= maxRestock ? 'warn' : undefined },
       ]} />
+
+      {pendingVerifyCount > 0 && (
+        <OpNote tone="info">
+          Đang có <b>{pendingVerifyCount} con cua</b> kiểm đầu vào từ xa đã thả tạm vào hộp ở trạng thái Chờ QC duyệt.
+        </OpNote>
+      )}
 
       <OpPanel
         title="Hộp của Lô"
@@ -386,17 +397,21 @@ export default function HoldingTab({ code, batch: b }: BatchTabProps) {
                     const deadCrab = restockSlots.get(box.slotCode)
                     const needsRestock = !box.crabCode && !!deadCrab
                     const needsPhoto = !!box.crabCode && unverifiedSlots.has(box.slotCode)
+                    const pendingVerify = !!box.crabCode && pendingVerifySlots.has(box.slotCode)
+                    const smallText = box.crabCode
+                      ? (pendingVerify && needsPhoto ? 'Chờ quét & duyệt' : pendingVerify ? 'Chờ QC duyệt' : needsPhoto ? 'Chờ quét ảnh' : label('crabCondition', box.crabCondition))
+                      : needsRestock ? 'Chờ thả bù' : box.slotStatus === 'Maintenance' ? 'Bảo trì' : 'Trống'
                     return (
                       <button
                         key={box.slotCode}
                         type="button"
-                        className={boxClass(box, needsRestock, needsPhoto)}
-                        title={[boxPlace(box), box.crabCode ?? (needsRestock ? `Cua ${deadCrab} đã chết` : 'Trống'), needsPhoto ? 'Chờ quét ảnh xác nhận' : ''].filter(Boolean).join(' · ')}
+                        className={boxClass(box, needsRestock, needsPhoto || pendingVerify)}
+                        title={[boxPlace(box), box.crabCode ?? (needsRestock ? `Cua ${deadCrab} đã chết` : 'Trống'), pendingVerify ? 'Chờ QC duyệt từ xa' : '', needsPhoto ? 'Chờ quét ảnh xác nhận' : ''].filter(Boolean).join(' · ')}
                         disabled={!box.crabCode && !needsRestock && (!canBox || box.slotStatus === 'Maintenance')}
                         onClick={() => openBox(box)}
                       >
                         {box.slotCode}
-                        <small>{box.crabCode ? (needsPhoto ? 'Chờ quét ảnh' : label('crabCondition', box.crabCondition)) : needsRestock ? 'Chờ thả bù' : box.slotStatus === 'Maintenance' ? 'Bảo trì' : 'Trống'}</small>
+                        <small>{smallText}</small>
                       </button>
                     )
                   })}

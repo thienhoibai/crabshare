@@ -44,7 +44,9 @@ export function useIncomingReceipts(tasks: QcTaskResponse[] | undefined) {
   })
   const rows: ReceiptTask[] = []
   codes.forEach((code, i) => {
-    const mine = (results[i]?.data ?? []).filter((r) => r.status === 'Inspecting' && r.qcUserId === me)
+    const mine = (results[i]?.data ?? []).filter(
+      (r) => r.qcUserId === me && (r.status === 'Inspecting' || r.status === 'PendingVerification' || r.status === 'Flagged'),
+    )
     incoming.filter((t) => t.batchCode === code).sort((a, b) => a.targetId - b.targetId)
       .forEach((task, k) => rows.push({ task, receipt: mine[k] ?? null }))
   })
