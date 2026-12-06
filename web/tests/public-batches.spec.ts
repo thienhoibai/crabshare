@@ -8,12 +8,11 @@ test.describe('/lo', () => {
     mockPublic(api)
     await page.goto('/lo')
     await expect(page.getByRole('heading', { name: 'Chọn một Lô để đặt trước hoặc góp vốn' })).toBeVisible()
+    const card = page.getByRole('link', { name: batchP.title })
+    await expect(card).toHaveAttribute('href', `/lo/${batchP.batchCode}`)
     expect(api.sent('GET', '/api/batches')[0].query).toEqual({ scope: 'open', pageSize: '60' })
     // Trang công khai: không gửi token.
     expect(api.sent('GET', '/api/batches')[0].auth).toBeUndefined()
-
-    const card = page.getByRole('link', { name: batchP.title })
-    await expect(card).toHaveAttribute('href', `/lo/${batchP.batchCode}`)
     await expect(card).toContainText('P-2611-01 · Cua gạch · HTX Năm Căn')
     await expect(card).toContainText('Đang gọi vốn')
     await expect(card).toContainText('Lô P')
@@ -101,7 +100,7 @@ test.describe('/lo/:code', () => {
     await expect(aside).toContainText(`Còn nhận${vnd(70_000_000)}`)
     await expect(aside).toContainText(`Góp tối thiểu${vnd(5_000_000)}`)
     await expect(aside).toContainText('Còn đặt được400 con')
-    await expect(aside).toContainText('Đặt cọc30%')
+    await expect(aside).toContainText('Đặt cọc qua VietQR30%')
     await expect(aside).toContainText('Góp vốn có rủi ro, nền tảng không cam kết kết quả tài chính.')
     await expect(aside.getByRole('link', { name: 'Góp vốn' })).toHaveAttribute('href', `/dang-nhap?next=${encodeURIComponent(`/nha-dau-tu/gop-von/${batchP.batchCode}`)}`)
     await expect(aside.getByRole('link', { name: 'Đặt trước' })).toHaveAttribute('href', `/dang-nhap?next=${encodeURIComponent(`/khach/dat-truoc/${batchP.batchCode}`)}`)
