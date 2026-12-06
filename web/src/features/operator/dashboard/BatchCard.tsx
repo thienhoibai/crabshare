@@ -1,6 +1,6 @@
 import { AlertTriangle, NotebookPen } from '../../../shared/ui/icons'
 import type { BatchResponse, DeviceResponse, HoldingResponse, PagedResultOfProductionLogResponse } from '../../../shared/api/api.gen'
-import { crabImg, formatDate, label, OpBadge, StatusBadge, useGet } from '../../../shared/ui/console'
+import { crabImg, formatDate, label, StatusBadge, useGet } from '../../../shared/ui/console'
 import { dayMonth, num } from '../opA'
 import { dayMs, dayStart, farmDay } from './dates'
 
@@ -54,7 +54,6 @@ export default function BatchCard({
   today,
   devices,
   needsAttention,
-  hasAcknowledgedAlert,
   hasOfflineAlert,
   onRecordLog,
 }: {
@@ -62,7 +61,6 @@ export default function BatchCard({
   today: string
   devices?: DeviceResponse[]
   needsAttention: boolean
-  hasAcknowledgedAlert: boolean
   hasOfflineAlert: boolean
   onRecordLog?: () => void
 }) {
@@ -109,13 +107,12 @@ export default function BatchCard({
   return (
     <article className={`farm-batch${needsAttention ? ' farm-batch--attention' : ''}`}>
       <div className="farm-batch__head">
+        <div className="farm-batch__pills">
+          <StatusBadge kind="batch" value={batch.status} />
+        </div>
         <div className="farm-batch__ident">
           <h3><a href={href}>{batch.title}</a></h3>
           <p className="farm-batch__meta">{metaText}</p>
-        </div>
-        <div className="farm-batch__pills">
-          {isOffline ? <OpBadge tone="danger">Thiết bị mất kết nối</OpBadge> : <StatusBadge kind="batch" value={batch.status} />}
-          {hasAcknowledgedAlert && <a href="/operator/alerts"><OpBadge tone="warn">Đã ghi nhận</OpBadge></a>}
         </div>
       </div>
 
@@ -183,15 +180,13 @@ export default function BatchCard({
               Sắp thu hoạch · chuẩn bị đo GradeAI
             </span>
           ) : isOffline ? (
-            <span className="farm-batch__dev farm-batch__dev--danger">
+            <a className="farm-batch__dev farm-batch__dev--danger" href="/operator/alerts">
               <AlertTriangle size={15} aria-hidden="true" />
               {deviceStatus}
-            </span>
+            </a>
           ) : deviceStatus ? (
             <span className="farm-batch__dev">{deviceStatus}</span>
-          ) : (
-            <StatusBadge kind="batch" value={batch.status} />
-          )}
+          ) : null}
         </div>
         <div className="farm-actions">
           <a
