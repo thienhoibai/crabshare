@@ -136,6 +136,11 @@ public sealed class DeviceManagementController(DeviceAdminService devices, Devic
         string code, [FromQuery] string? slotCode, [FromQuery] PageQuery paging, CancellationToken ct)
         => Ok(await data.BoxImagesPagedAsync(code, slotCode, paging, ct));
 
+    [EndpointSummary("Liệt kê ảnh gần nhất của hộp do thiết bị của hộ nuôi chụp")]
+    [HttpGet("api/operators/me/slots/{slotCode}/device-images"), Authorize(Policy = Policies.Operator)]
+    public async Task<ActionResult<IReadOnlyList<DeviceImageResponse>>> SlotImages(string slotCode, [FromQuery] DateTimeOffset? since, CancellationToken ct)
+        => Ok(await data.OperatorSlotImagesAsync(slotCode, since, ct));
+
     [EndpointSummary("Tải tệp ảnh do thiết bị gửi")]
     [HttpGet("api/device-images/{id:long}/file")]
     public async Task<IActionResult> ImageFile(long id, CancellationToken ct)

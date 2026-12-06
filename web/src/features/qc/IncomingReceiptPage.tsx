@@ -52,7 +52,11 @@ function IncomingReceipt({ receiptNo }: { receiptNo: string }) {
   const batchPath = batchCode ? `/api/batches/${encodeURIComponent(batchCode)}` : null
   const batch = useBatchHead(batchCode)
   const orders = useGet<ProcurementOrderResponse[]>(batchPath && `${batchPath}/procurement-orders`, undefined, { retry: false })
-  const crabs = useGet<CrabUnitResponse[]>(batchPath && `${batchPath}/crab-units`, undefined, { retry: false })
+  const crabs = useGet<CrabUnitResponse[]>(batchPath && `${batchPath}/crab-units`, undefined, {
+    retry: false,
+    staleTime: 0,
+    refetchInterval: batch.data?.hasHolding && receipt.data?.status === 'Inspecting' ? 3_000 : false,
+  })
 
   const [pickedMaturity, setMaturity] = useState<string | null>(null)
   const [species, setSpecies] = useState('Scylla paramamosain')
@@ -94,6 +98,8 @@ function IncomingReceipt({ receiptNo }: { receiptNo: string }) {
         const open = r.status === 'Inspecting'
         const mine = r.qcUserId === me
         const po = orders.data?.find((o) => o.poNo === r.poNo)
+        const hasHolding = batch.data?.hasHolding === true
+        const crabByCode = new Map((crabs.data ?? []).map((c) => [c.crabCode, c]))
         const accepted = (crabs.data ?? []).filter((c) => c.lotCode === r.lotCode).sort((a, b) => Date.parse(b.receivedAt) - Date.parse(a.receivedAt))
         const rejectedNow = log.filter((i) => i.conclusion !== 'Accepted')
         const last = log[0]
@@ -163,6 +169,12 @@ function IncomingReceipt({ receiptNo }: { receiptNo: string }) {
                         ? <>Đạt · {num(last.weightG, 1)} g · <b className="op-mono">{last.crabCode}</b></>
                         : <>Loại · {num(last.weightG, 1)} g · {last.rejectReason}</>}
                     </OpBadge>
+                    {hasHolding && last.conclusion === 'Accepted' && last.crabCode && (() => {
+                      const slot = crabByCode.get(last.crabCode)?.currentSlotCode
+                      return slot
+                        ? <OpBadge tone="ok">Đã vào Hộp {slot}</OpBadge>
+                        : <OpBadge tone="info">Chờ xếp hộp</OpBadge>
+                    })()}
                   </span>
                 )}
                 <StatusBadge kind="receipt" value={r.status} />
@@ -209,7 +221,12 @@ function IncomingReceipt({ receiptNo }: { receiptNo: string }) {
                       {accepted.map((c) => (
                         <li key={c.crabCode}>
                           <b className="op-mono">{c.crabCode}</b>
-                          <span className="qc-lines__end"><b>{num(c.receivedWeightG, 1)} g</b></span>
+                          <span className="qc-lines__end">
+                            {hasHolding && (c.currentSlotCode
+                              ? <OpBadge tone="ok">Hộp {c.currentSlotCode}</OpBadge>
+                              : c.inventoryStatus === 'Received' ? <OpBadge tone="info">Chờ xếp hộp</OpBadge> : null)}
+                            <b>{num(c.receivedWeightG, 1)} g</b>
+                          </span>
                         </li>
                       ))}
                     </ul>

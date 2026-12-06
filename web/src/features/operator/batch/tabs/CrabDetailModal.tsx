@@ -1,17 +1,19 @@
 /* Chi tiết một con cua (GET /api/crab-units/{crabCode}, BR-102, BR-142): trạng thái, các nút thao tác, sự kiện tồn.
    Ghi sự kiện (POST /api/crab-units/{crabCode}/events; chết phải kèm ảnh hộp, BR-127) và chuyển hộp (POST …/move, BR-128).
    Lô nguồn và các hộp đã ở nằm trong khối gấp. Mã cua là mã nội bộ trong sổ theo dõi, không in thành tem hay QR. */
-import { useState } from 'react'
+import { useMemo, useState } from 'react'
 import { ArrowRightLeft, NotebookPen, Undo2 } from '../../../../shared/ui/icons'
 import type { BoxStateResponse, CrabEventRequest, CrabUnitResponse, DeviceImageResponse, MoveRequest } from '../../../../shared/api/api.gen'
 import {
-  AuthImage, Field, Input, OpBadge, OpBtn, OpKv, OpModal, OpMore, OpNote, OpPhoto, OpTable, QueryView, RadioCards, Select, StatusBadge, formatDate,
+  AuthImage, Field, Input, OpBadge, OpBtn, OpKv, OpModal, OpMore, OpNote, OpPhoto, OpTable, QueryView, RadioCards, StatusBadge, formatDate,
   formatDateTime, http, label, useGet, useSend,
 } from '../../../../shared/ui/console'
+import type { BoxLayoutResponse } from '../../boxes/boxTypes'
 import {
-  LocalError, RECORDABLE_EVENTS, actionError, boxPlace, boxReasonLabel, crabEventLabel, crabEventTone, eventSourceLabel, leaveReasonLabel, useAction,
-  usePhotoUpload, type FarmBoxPage, type RecordableEvent,
+  LocalError, RECORDABLE_EVENTS, actionError, boxReasonLabel, crabEventLabel, crabEventTone, eventSourceLabel, leaveReasonLabel, useAction,
+  usePhotoUpload, type RecordableEvent,
 } from '../../opA'
+import BoxGridPicker, { mergePickerSlots } from './BoxGridPicker'
 
 type DeviceImagePage = { items: DeviceImageResponse[]; page: number; pageSize: number; total: number }
 const CLOSED = ['Dead', 'Destroyed', 'Shipped', 'Delivered', 'Sold']
@@ -52,22 +54,15 @@ function EventForm({ crab, onBack }: { crab: CrabUnitResponse; onBack: () => voi
 }
 
 function MoveForm({ crab, boxes, onBack }: { crab: CrabUnitResponse; boxes: BoxStateResponse[]; onBack: () => void }) {
-  const farmBoxes = useGet<FarmBoxPage>('/api/boxes', { status: 'Available', pageSize: 100 })
+  const layout = useGet<BoxLayoutResponse>('/api/boxes/layout')
   const [slotCode, setSlotCode] = useState('')
   const [reason, setReason] = useState('')
   const move = useSend<CrabUnitResponse, MoveRequest>('post', `/api/crab-units/${encodeURIComponent(crab.crabCode)}/move`, { success: 'Đã chuyển hộp.', onSuccess: onBack, quietError: true })
-  const emptyOfBatch = boxes.filter((b) => !b.crabCode && b.slotStatus !== 'Maintenance')
-  const emptyOfFarm = (farmBoxes.data?.items ?? []).filter((b) => !emptyOfBatch.some((x) => x.slotCode === b.slotCode))
-  const option = (b: { slotCode: string; rackNo: number | null; tierNo: number | null; columnNo: number | null }) =>
-    <option key={b.slotCode} value={b.slotCode}>{b.slotCode}{boxPlace(b) ? ` · ${boxPlace(b)}` : ''}</option>
+  const pickerSlots = useMemo(() => mergePickerSlots(boxes, layout.data?.items, crab.currentSlotCode), [boxes, layout.data?.items, crab.currentSlotCode])
   return (
     <form className="op-form" onSubmit={(e) => { e.preventDefault(); if (slotCode) move.mutate({ slotCode, reason: reason.trim() || null }) }}>
       <Field label={`Chuyển từ hộp ${crab.currentSlotCode} sang`} required>
-        <Select value={slotCode} onChange={(e) => setSlotCode(e.target.value)}>
-          <option value="">Chọn hộp trống</option>
-          {emptyOfBatch.length > 0 && <optgroup label="Hộp của Lô">{emptyOfBatch.map(option)}</optgroup>}
-          <optgroup label="Hộp trống của trại">{emptyOfFarm.map(option)}</optgroup>
-        </Select>
+        <BoxGridPicker value={slotCode} onChange={setSlotCode} slots={pickerSlots} loading={layout.isLoading} />
       </Field>
       <Field label="Lý do">
         <Input value={reason} maxLength={300} onChange={(e) => setReason(e.target.value)} placeholder="Hộp rò nước, cần bảo trì" />

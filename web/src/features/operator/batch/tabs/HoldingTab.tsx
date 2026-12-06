@@ -9,7 +9,7 @@ import {
 } from '../../../../shared/ui/console'
 import { boxPlace, holdingStatusLabel } from '../../opA'
 import Pager from '../../Pager'
-import type { BoxLayoutItem, BoxPhase } from '../../boxes/boxTypes'
+import type { BoxLayoutItem, BoxLayoutResponse, BoxPhase } from '../../boxes/boxTypes'
 import '../../boxes/boxes.css'
 import type { BatchTabProps } from '../types'
 import AssignBoxDialog from './AssignBoxDialog'
@@ -29,9 +29,22 @@ const boxClass = (b: BoxStateResponse, needsRestock: boolean) =>
 
 export default function HoldingTab({ code, batch: b }: BatchTabProps) {
   const api = `/api/batches/${encodeURIComponent(code)}`
+  const canBox = CAN_BOX.includes(b.status)
+  const targetCount = b.fundedQuantity ?? b.plannedQuantity
   const holding = useGet<HoldingResponse>(`${api}/holding`, undefined, { retry: false })
   const boxes = useGet<HoldingBox[]>(`${api}/boxes`)
-  const crabs = useGet<CrabUnitResponse[]>(`${api}/crab-units`)
+  const layout = useGet<BoxLayoutResponse>('/api/boxes/layout', undefined, { retry: false })
+  const crabs = useGet<CrabUnitResponse[]>(`${api}/crab-units`, undefined, {
+    staleTime: 0,
+    refetchInterval: (q) => {
+      if (!canBox) return false
+      if (b.status === 'Sourcing') return 3_000
+      const list = q.state.data ?? []
+      const stocked = list.filter((c) => c.inventoryStatus === 'Holding').length
+      const hasDead = list.some((c) => c.inventoryStatus === 'Dead')
+      return stocked < targetCount || hasDead ? 3_000 : false
+    },
+  })
   const [boxView, setBoxView] = useState<'3d' | 'list'>('3d')
   const [status, setStatus] = useState('')
   const [search, setSearch] = useState('')
@@ -39,7 +52,6 @@ export default function HoldingTab({ code, batch: b }: BatchTabProps) {
   const [viewing, setViewing] = useState<string | null>(null)
   const [assigning, setAssigning] = useState<{ slot?: string; replaces?: string } | null>(null)
 
-  const canBox = CAN_BOX.includes(b.status)
   const all = useMemo(() => crabs.data ?? [], [crabs.data])
   const { replacedCodes, restockSlots } = useMemo(() => {
     const replacedCodes = new Set(all.map((c) => c.replacesCrabCode))
@@ -49,7 +61,60 @@ export default function HoldingTab({ code, batch: b }: BatchTabProps) {
       .map((c) => [c.boxes[c.boxes.length - 1].slotCode, c.crabCode]))
     return { replacedCodes, restockSlots }
   }, [all])
-  const rackItems = useMemo(() => (boxes.data ?? []).map((box, index): BoxLayoutItem => {
+  const displayBoxes = useMemo(() => {
+    const layoutByCode = new Map<string, BoxLayoutItem>()
+    for (const item of layout.data?.items ?? []) {
+      if (item.slotCode && !item.slotCode.startsWith('~')) {
+        layoutByCode.set(item.slotCode, item)
+      }
+    }
+
+    const byCode = new Map<string, HoldingBox>()
+    for (const box of boxes.data ?? []) {
+      const meta = layoutByCode.get(box.slotCode)
+      byCode.set(box.slotCode, {
+        ...box,
+        rowCode: box.rowCode ?? meta?.rowCode ?? null,
+        rackNo: box.rackNo ?? meta?.rackNo ?? null,
+        tierNo: box.tierNo ?? meta?.tierNo ?? null,
+        columnNo: box.columnNo ?? meta?.columnNo ?? null,
+      })
+    }
+
+    const usedRacks = new Set<string>()
+    for (const box of byCode.values()) {
+      if (box.rackNo != null) {
+        usedRacks.add(`${box.rowCode ?? ''}::${box.rackNo}`)
+      }
+    }
+
+    for (const [slotCode, item] of layoutByCode) {
+      if (byCode.has(slotCode) || item.rackNo == null) continue
+      if (!usedRacks.has(`${item.rowCode ?? ''}::${item.rackNo}`)) continue
+      if (item.batchCode && item.batchCode !== code) continue
+      byCode.set(slotCode, {
+        slotCode,
+        slotStatus: item.status,
+        rowCode: item.rowCode,
+        rackNo: item.rackNo,
+        tierNo: item.tierNo,
+        columnNo: item.columnNo,
+        crabCode: null,
+        crabCondition: null,
+        assignedAt: null,
+      })
+    }
+
+    return [...byCode.values()].sort(
+      (a, c) =>
+        (a.rowCode ?? '').localeCompare(c.rowCode ?? '', 'vi') ||
+        (a.rackNo ?? 9999) - (c.rackNo ?? 9999) ||
+        (a.tierNo ?? 9999) - (c.tierNo ?? 9999) ||
+        (a.columnNo ?? 9999) - (c.columnNo ?? 9999) ||
+        a.slotCode.localeCompare(c.slotCode, 'vi', { numeric: true }),
+    )
+  }, [boxes.data, layout.data?.items, code])
+  const rackItems = useMemo(() => displayBoxes.map((box, index): BoxLayoutItem => {
     const deadCrabCode = box.crabCode ? null : restockSlots.get(box.slotCode) ?? null
     const status = box.slotStatus === 'Maintenance' ? 'Maintenance' : box.crabCode ? 'Occupied' : 'Available'
     return {
@@ -69,7 +134,7 @@ export default function HoldingTab({ code, batch: b }: BatchTabProps) {
       deadCrabCode,
       latestEvidence: null,
     }
-  }), [boxes.data, code, restockSlots])
+  }), [displayBoxes, code, restockSlots])
   const waiting = all.filter((c) => c.inventoryStatus === 'Received').length
   const term = search.trim().toUpperCase()
   const shown = all.filter((c) => (!status || c.inventoryStatus === status) && (!term || c.crabCode.includes(term) || (c.currentSlotCode ?? '').includes(term)))
@@ -116,7 +181,7 @@ export default function HoldingTab({ code, batch: b }: BatchTabProps) {
                     selectedSlotId={null}
                     highlightedSlotId={null}
                     focusToken={0}
-                    onSelectSlot={(id) => { if (id !== null) openBox(rows[id - 1]) }}
+                    onSelectSlot={(id) => { if (id !== null && displayBoxes[id - 1]) openBox(displayBoxes[id - 1]) }}
                     pickHint="Chọn hộp để thao tác"
                     fallbackView="Danh sách hộp"
                     legendPhases={HOLDING_PHASES}
@@ -124,7 +189,7 @@ export default function HoldingTab({ code, batch: b }: BatchTabProps) {
                 </Suspense>
               ) : (
                 <div className="op-boxes">
-                  {rows.map((box) => {
+                  {displayBoxes.map((box) => {
                     const deadCrab = restockSlots.get(box.slotCode)
                     const needsRestock = !box.crabCode && !!deadCrab
                     return (
