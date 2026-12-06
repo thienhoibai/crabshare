@@ -53,7 +53,7 @@ test.describe('/khach', () => {
     await open(page, api, '/khach')
     const order = page.getByRole('link', { name: new RegExp(`Xem đơn ${orderDelivering.orderNo}`) })
     await expect(order).toContainText('Đang giao theo đợt')
-    await expect(order).toContainText('Đợt 1')
+    await expect(order).toContainText('Giao đợt 1')
     const geometry = await order.evaluate((element) => ({ width: element.clientWidth, content: element.scrollWidth }))
     expect(geometry.content).toBeLessThanOrEqual(geometry.width + 1)
     await expect(page.getByRole('main').locator('.op-tablewrap')).toHaveCount(0)
@@ -89,17 +89,26 @@ test.describe('/khach', () => {
 
     await expect(page.getByRole('tab', { name: /Đang xử lý/ })).toHaveAttribute('aria-selected', 'true')
 
+    // Dòng đầu mỗi đơn là hàng đã mua và số lượng đúng như khách đặt (theo con hoặc theo kg); mã Lô, mã đơn để dòng nhỏ.
     const pending = page.getByRole('link', { name: new RegExp(`Xem đơn ${orderPending.orderNo}`) })
-    await expect(pending).toContainText('Lô P-2611-01')
-    await expect(pending).toContainText('44 con')
-    await expect(pending).toContainText(vnd(8_952_000))
-    await expect(pending).toContainText('Chưa cọc')
+    const goods = pending.locator('.customer-order-row__goods li')
+    await expect(goods).toHaveText(['Cua gạch L hạng A30 con', 'Cua gạch M hạng A5 kg'])
+    await expect(pending).toContainText(`Lô ${orderPending.batchTitle}`)
+    await expect(pending).toContainText(`Giao tới ${orderPending.deliveryAddress}`)
+    await expect(pending).toContainText(`Mã đơn ${orderPending.orderNo}`)
+    await expect(pending).not.toContainText(orderPending.batchCode)
+    await expect(pending).toContainText(`Tạm tính${vnd(8_952_000)}`)
+    await expect(pending).toContainText('Cần chuyển cọc')
     await expect(pending).toContainText('Chờ đặt cọc')
+    await expect(pending).toContainText('Giao đợt 1')
     const delivering = page.getByRole('link', { name: new RegExp(`Xem đơn ${orderDelivering.orderNo}`) })
-    await expect(delivering).toContainText('Đang giữ cọc')
-    await expect(delivering).toContainText('Đợt 1')
+    await expect(delivering.locator('.customer-order-row__goods li')).toHaveText(['Cua thịt L hạng A60 con'])
+    await expect(delivering).toContainText('Đã cọc')
+    await expect(delivering).toContainText('Giao đợt 1')
     await expect(delivering).toContainText('Đã xuất hàng')
     await expect(delivering).toContainText('Đang giao theo đợt')
+    // Chỉ một nhãn trạng thái mỗi đơn, tiền cọc và đợt giao đọc bằng chữ.
+    await expect(delivering.locator('.op-badge')).toHaveCount(1)
 
     expect(api.sent('GET', '/api/preorders')[0].query).toEqual({ page: '1', pageSize: '100' })
     // Chỉ đơn đã tới giai đoạn giao mới cần hỏi chuyến giao.

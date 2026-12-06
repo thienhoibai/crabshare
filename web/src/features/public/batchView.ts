@@ -1,6 +1,5 @@
 /* Phần dùng chung của trang danh sách và trang chi tiết Lô công khai. */
 import type { AvailabilityResponse, ExploreBatchResponse } from '../../shared/api/api.gen'
-import { formatVnd } from '../../shared/lib/format'
 
 /** Lô P đang nhận góp vốn. */
 export const isFunding = (b: Pick<ExploreBatchResponse, 'status' | 'batchMode'>) => b.batchMode === 'P' && b.status === 'Funding'
@@ -49,7 +48,9 @@ export function priceRange(offers: { pricePerKg: number }[]): string | null {
   const prices = offers.map((o) => o.pricePerKg)
   const min = Math.min(...prices)
   const max = Math.max(...prices)
-  return min === max ? `${formatVnd(min)} / kg` : `${formatVnd(min)} – ${formatVnd(max)} / kg`
+  // Khoảng giá ghi gọn "480.000 – 560.000 đ/kg"; khoảng trắng không ngắt giữ "đ/kg" dính với số, chỉ được xuống dòng ở dấu gạch.
+  const num = (v: number) => new Intl.NumberFormat('vi-VN').format(Math.round(v))
+  return min === max ? `${num(min)} đ / kg` : `${num(min)} – ${num(max)} đ/kg`
 }
 
 /** Giải thích ngắn về phương thức của Lô, dùng lời của BR v1.5. */

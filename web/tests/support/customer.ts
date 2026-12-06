@@ -25,7 +25,7 @@ export const deposit: DepositPaymentResponse = {
 
 /** 30 con Cua gạch L (12,6 kg × 520.000 đ) và 5 kg Cua gạch M (× 480.000 đ): 8.952.000 đ, cọc 30% là 2.685.600 đ. */
 export const orderPending: PreorderResponse = {
-  orderNo: 'PO2611000045', batchCode: batchP.batchCode, batchMode: 'P', status: 'PendingDeposit', estimatedValue: 8_952_000, depositRatePct: 30, depositAmount: 2_685_600,
+  orderNo: 'PO2611000045', batchCode: batchP.batchCode, batchTitle: batchP.title, batchMode: 'P', status: 'PendingDeposit', estimatedValue: 8_952_000, depositRatePct: 30, depositAmount: 2_685_600,
   convertedCrabs: 44, placedAt: daysFromNow(0), holdExpiresAt: deposit.expiresAt, depositedAt: null, confirmedAt: null,
   deliveryAddress: 'Bếp trung tâm Quận 7, 45 Nguyễn Thị Thập, Quận 7', deliveryDistanceKm: 312.5,
   lines: [
@@ -51,7 +51,7 @@ export const depositRequest: PaymentRequestResponse = {
 
 /** 60 con Cua thịt L (21 kg × 360.000 đ): 7.560.000 đ, cọc 30% là 2.268.000 đ. */
 export const orderDelivering: PreorderResponse = {
-  orderNo: 'PO2611000031', batchCode: batchT.batchCode, batchMode: 'T', status: 'Delivering', estimatedValue: 7_560_000, depositRatePct: 30, depositAmount: 2_268_000,
+  orderNo: 'PO2611000031', batchCode: batchT.batchCode, batchTitle: batchT.title, batchMode: 'T', status: 'Delivering', estimatedValue: 7_560_000, depositRatePct: 30, depositAmount: 2_268_000,
   convertedCrabs: 60, placedAt: daysFromNow(-9), holdExpiresAt: null, depositedAt: daysFromNow(-9), confirmedAt: daysFromNow(-8),
   deliveryAddress: 'Nhà hàng Biển Xanh, 12 Lê Lợi, Quận 1', deliveryDistanceKm: 298,
   lines: [{ lineId: 7, specCode: 'FM-L-A', specName: 'Cua thịt L hạng A', mode: 'ByCount', qtyCrabs: 60, qtyKg: null, convertedCrabs: 60, pricePerKg: 360_000, conversionWeightG: 350, minGrade: null, estimatedKg: 21, estimatedValue: 7_560_000 }],
