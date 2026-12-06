@@ -7,7 +7,7 @@ import { Link } from 'react-router'
 import { Check, PackagePlus, Plus, Send, X } from '../../../../shared/ui/icons'
 import type {
   CrabUnitResponse, GoodsReceiptRequest, GoodsReceiptResponse, HoldingResponse, IncomingWeightResponse, InspectionResponse, PartySiteResponse,
-  PartySummaryResponse, ProcurementOrderRequest, ProcurementOrderResponse, RemoteIntakeCrabRequest, RemoteIntakeQuotaResponse,
+  PartySummaryResponse, ProcurementOrderRequest, ProcurementOrderResponse, ReceiptCancelRequest, RemoteIntakeCrabRequest, RemoteIntakeQuotaResponse,
 } from '../../../../shared/api/api.gen'
 import {
   AuthImage, DecimalInput, Field, Input, NumberInput, OpBadge, OpBtn, OpConfirm, OpEmpty, OpFacts, OpKv, OpMeter, OpModal, OpMore, OpNote, OpPanel,
@@ -267,6 +267,17 @@ function ReceiptDetail({ receiptNo, batchCode, hasHolding, onClose }: { receiptN
     onSuccess: () => { void receipt.refetch() },
     quietError: true,
   })
+  const [cancelling, setCancelling] = useState(false)
+  const [cancelReason, setCancelReason] = useState('')
+  const cancelReceipt = useSend<GoodsReceiptResponse, ReceiptCancelRequest>('post', `${path}/cancel`, {
+    success: 'Đã huỷ phiếu nhận hàng.',
+    onSuccess: () => {
+      setCancelling(false)
+      setCancelReason('')
+      onClose()
+    },
+    quietError: true,
+  })
 
   const readyToRecord = !!species.trim() && (weightMode === 'external' ? weightG !== null && weightG >= 1 && weightG <= 5000 && !!intakePhoto : !!reading)
 
@@ -297,6 +308,31 @@ function ReceiptDetail({ receiptNo, batchCode, hasHolding, onClose }: { receiptN
                 { label: 'Khối lượng đạt', value: `${num(r.acceptedWeightG / 1000)} kg` },
               ]} />
               {r.status === 'Inspecting' && !r.qcUserId && <OpNote tone="danger">Phiếu chưa được phân Nhân viên kiểm phẩm. Báo Admin.</OpNote>}
+              {checked === 0 && (r.status === 'Inspecting' || r.status === 'Flagged') && (
+                <div className="op-toolbar" style={{ justifyContent: 'space-between' }}>
+                  <span className="rd-muted">Phiếu chưa kiểm con nào — có thể huỷ để lập lại phiếu khác.</span>
+                  <OpBtn type="button" sm variant="danger" onClick={() => { cancelReceipt.reset(); setCancelling(true) }}>
+                    <X size={14} /> Huỷ phiếu này
+                  </OpBtn>
+                </div>
+              )}
+              {cancelling && (
+                <OpConfirm
+                  title="Huỷ phiếu nhận hàng"
+                  sub={r.receiptNo}
+                  confirmLabel="Huỷ phiếu"
+                  variant="danger"
+                  pending={cancelReceipt.isPending}
+                  error={cancelReceipt.error}
+                  onConfirm={() => cancelReceipt.mutate({ reason: cancelReason.trim() || null })}
+                  onClose={() => { cancelReceipt.reset(); setCancelling(false) }}
+                >
+                  <OpNote tone="info">Chỉ huỷ được khi chưa kiểm con nào. Số con của phiếu sẽ được trả về hạn mức đơn mua và Lô.</OpNote>
+                  <Field label="Lý do huỷ (tuỳ chọn)">
+                    <TextArea rows={2} maxLength={300} value={cancelReason} onChange={(e) => setCancelReason(e.target.value)} placeholder="Ví dụ: nhập nhầm số con / nhà cung cấp dời lịch giao" />
+                  </Field>
+                </OpConfirm>
+              )}
 
               {r.inspectionMode === 'Remote' && (r.status === 'Inspecting' || r.status === 'Flagged') && (
                 <div className="op-panel" style={{ padding: 14 }}>

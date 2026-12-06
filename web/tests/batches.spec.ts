@@ -167,7 +167,8 @@ test('thêm nhanh bên thu mua bằng nút + và bấm Tiếp tục ở bước 
   await dialog.getByLabel('Tên pháp lý').fill('Vựa Thu Mua Mới')
   await dialog.getByLabel('Điện thoại').fill('0912345678')
   await dialog.getByRole('button', { name: 'Thêm', exact: true }).click()
-  await expect(page.getByLabel('Bên cam kết thu mua')).toHaveValue('99')
+  await expect(dialog).toBeHidden()
+  await expect(page.getByRole('combobox', { name: /Bên cam kết thu mua/ })).toHaveValue('99')
 
   await page.goto(`${EDIT_URL}?buoc=chi-phi`)
   await page.getByRole('button', { name: 'Tiếp tục' }).click()

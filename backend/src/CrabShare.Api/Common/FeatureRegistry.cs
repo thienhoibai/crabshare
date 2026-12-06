@@ -130,6 +130,8 @@ public static class FeatureRegistry
         services.AddScoped<CrabShare.Api.Features.Quality.QcAssignmentService>(); // G3 phân ngẫu nhiên QC (BR-017)
         services.AddScoped<CrabShare.Api.Features.Sourcing.SourcingService>();     // G3 đơn mua nguồn, phiếu nhận, kiểm đầu vào
         services.AddScoped<CrabShare.Api.Features.Sourcing.IncomingGradeAiService>();
+        services.AddScoped<CrabShare.Api.Features.Sourcing.GoodsReceiptTimeoutService>();
+        services.AddHostedService<CrabShare.Api.Features.Sourcing.GoodsReceiptTimeoutJob>();
         services.AddScoped<CrabShare.Api.Features.Holding.HoldingService>();       // G3 đợt lưu nuôi, xếp hộp, sự kiện tồn
         services.AddScoped<CrabShare.Api.Features.Devices.DeviceIngestService>();  // G4 API nhận dữ liệu thiết bị (mục 11 Hướng dẫn)
         services.AddScoped<CrabShare.Api.Features.Devices.IStationMeasurementProcessor, CrabShare.Api.Features.Grading.GradingStationProcessor>();
