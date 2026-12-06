@@ -1,3 +1,4 @@
+using System.Collections.Concurrent;
 using System.ComponentModel.DataAnnotations;
 using System.Globalization;
 using System.Text.Json.Serialization;
@@ -90,7 +91,9 @@ public sealed class VnPayService(AppDbContext db, PaymentRequestService payments
         var now = clock.GetUtcNow().ToOffset(Vietnam);
         var expires = mine.ExpiresAt.ToOffset(Vietnam);
         if (expires > now.AddDays(1)) expires = now.AddDays(1);
-        var txnRef = code + now.ToString("HHmmss", CultureInfo.InvariantCulture);
+        var txnRef = FirstAttemptToday(code, DateOnly.FromDateTime(now.DateTime))
+            ? code
+            : code + now.ToString("HHmmss", CultureInfo.InvariantCulture);
         var parameters = new Dictionary<string, string>
         {
             ["vnp_Version"] = "2.1.0",
@@ -110,6 +113,22 @@ public sealed class VnPayService(AppDbContext db, PaymentRequestService payments
         var data = VnPaySignature.BuildData(parameters);
         var url = $"{o.PayUrl}?{data}&{VnPaySignature.HashParam}={VnPaySignature.Sign(o.HashSecret, data)}";
         return new VnPayUrlResponse(url, txnRef, expires);
+    }
+
+    /// <summary>
+    /// Mã thanh toán đã có URL VNPAY trong ngày nào (giờ Việt Nam). Lần đầu trong ngày vnp_TxnRef đúng bằng mã thanh toán, để "Mã đơn hàng"
+    /// trên trang VNPAY trùng mã trên CrabShare; lần sau (huỷ rồi trả lại) thêm giờ phút giây vì VNPAY không nhận mã trùng trong ngày.
+    /// Giữ trong bộ nhớ vì API chạy một bản; khởi động lại giữa ngày thì lần trả lại đầu tiên có thể bị VNPAY báo trùng, bấm lại là được.
+    /// </summary>
+    private static readonly ConcurrentDictionary<string, DateOnly> UrlDays = new();
+
+    private static bool FirstAttemptToday(string code, DateOnly today)
+    {
+        if (UrlDays.Count > 50_000)
+            foreach (var old in UrlDays.Where(p => p.Value < today).Select(p => p.Key).ToList()) UrlDays.TryRemove(old, out _);
+        var first = false;
+        UrlDays.AddOrUpdate(code, _ => { first = true; return today; }, (_, day) => { first = day != today; return today; });
+        return first;
     }
 
     /// <summary>Web đang gọi nằm trong danh sách được phép (CORS) thì khách được chuyển về đúng web đó; không thì về địa chỉ cấu hình.</summary>
@@ -158,14 +177,18 @@ public sealed class VnPayService(AppDbContext db, PaymentRequestService payments
         if (!o.Enabled || !VnPaySignature.Verify(o.HashSecret, query))
             return new Handled("97", "Invalid signature", false, null, null, null, null, null, "Không xác thực được kết quả từ VNPay.");
 
+        // vnp_TxnRef là đúng mã thanh toán (lần đầu trong ngày) hoặc mã thanh toán + 6 chữ số giờ phút giây (lần trả lại)
         var txnRef = Value(query, "vnp_TxnRef") ?? "";
-        var code = txnRef.Length > AttemptSuffixLength ? txnRef[..^AttemptSuffixLength] : "";
-        var request = code.Length == 0 || Value(query, "vnp_TmnCode") != o.TmnCode.Trim() ? null
-            : await db.PaymentRequests.AsNoTracking().Where(r => r.ReferenceCode == code)
-                .Select(r => new { r.PaymentRecordId, r.Amount, r.Purpose, r.Status, AccountNo = r.BatchAccount.ProviderAccountNo })
-                .SingleOrDefaultAsync(ct);
+        var withoutSuffix = txnRef.Length > AttemptSuffixLength ? txnRef[..^AttemptSuffixLength] : "";
+        var request = txnRef.Length == 0 || Value(query, "vnp_TmnCode") != o.TmnCode.Trim() ? null
+            : await db.PaymentRequests.AsNoTracking().Where(r => r.ReferenceCode == txnRef || r.ReferenceCode == withoutSuffix)
+                .OrderByDescending(r => r.ReferenceCode.Length)
+                .Select(r => new { r.PaymentRecordId, r.ReferenceCode, r.Amount, r.Purpose, r.Status, AccountNo = r.BatchAccount.ProviderAccountNo })
+                .FirstOrDefaultAsync(ct);
         if (request is null)
-            return new Handled("01", "Order not found", false, null, code, null, null, null, "Không tìm thấy yêu cầu thanh toán của giao dịch này.");
+            return new Handled("01", "Order not found", false, null, withoutSuffix.Length > 0 ? withoutSuffix : txnRef, null, null, null,
+                "Không tìm thấy yêu cầu thanh toán của giao dịch này.");
+        var code = request.ReferenceCode;
 
         // VNPAY gửi số tiền nhân 100; phải chia hết và bằng đúng số tiền yêu cầu
         if (!long.TryParse(Value(query, "vnp_Amount"), NumberStyles.None, CultureInfo.InvariantCulture, out var raw) || raw % 100 != 0

@@ -128,7 +128,7 @@ const holdingSpot = (): Partial<Server> => {
   }
 }
 
-const step = (page: Page, n: number) => page.getByText(`Góp vốn: ${['Xác minh danh tính', 'Công bố rủi ro', 'Số tiền góp', 'Chuyển khoản', 'Hợp đồng'][n - 1]}`, { exact: true })
+const step = (page: Page, n: number) => page.getByText(`Bước ${n}/5: ${['Xác minh danh tính', 'Công bố rủi ro', 'Số tiền góp', 'Chuyển khoản', 'Hợp đồng'][n - 1]}`, { exact: true })
 
 test.beforeEach(async ({ page }) => {
   await signIn(page, 'Investor')
@@ -455,6 +455,61 @@ test('nhận tiền nhưng chưa đủ chữ ký không tuyên bố khoản góp
   await expect(contract.getByText('Người nuôi đã ký', { exact: true })).toBeVisible()
   await expect(contract.getByRole('button', { name: 'Ký số hợp đồng' })).toBeVisible()
   expect(server.mine[0].status).toBe('Reserved')
+})
+
+/** Đang giữ chỗ 10 triệu và tiền đã về, hợp đồng chưa đủ chữ ký (BR-072): khoản góp vẫn giữ chỗ nhưng máy chủ báo paid. */
+const paidSpot = (stage: 'Draft' | 'OperatorSigned'): Partial<Server> => {
+  const initial = holdingSpot()
+  const spot = { ...initial.mine![0], paid: true }
+  return { ...initial, funding: { ...initial.funding!, myActiveReservation: spot }, mine: [spot], contract: contractAt(stage, spot) }
+}
+
+test('đã trả tiền mà chưa đủ chữ ký: mở lại trang thì vào thẳng bước hợp đồng, không xin mã chuyển khoản mới', async ({ page, api }) => {
+  serve(api, paidSpot('Draft'))
+  await page.goto(URL)
+
+  await expect(step(page, 5)).toBeVisible()
+  await expect(page.getByText('Đã nhận tiền', { exact: true })).toBeVisible()
+  await expect(page.getByRole('button', { name: 'Chuyển khoản: đã nhận tiền' })).toBeDisabled()
+  const steps = page.getByRole('list', { name: 'Các bước góp vốn' })
+  await expect(steps.getByRole('listitem')).toHaveText(['Xác minh danh tính', 'Công bố rủi ro', 'Số tiền góp', 'Chuyển khoản', '5Hợp đồng'])
+  await expect(steps.locator('[aria-current="step"]')).toHaveText('5Hợp đồng')
+  const contract = panel(page, 'Hợp đồng')
+  await expect(contract.getByText(`Đã nhận ${vnd(10_000_000)}. Khoản góp được xác nhận ngay khi hợp đồng đủ chữ ký.`)).toBeVisible()
+  await expect(contract.getByRole('button', { name: 'Về bước chuyển khoản' })).toHaveCount(0)
+  await expect(contract.getByText('Đang chờ người nuôi ký số.')).toBeVisible()
+  expect(api.writes()).toEqual([])
+})
+
+test('ký tay: gửi bản quét PDF thì hợp đồng chờ Admin đối chiếu; rút bản quét thì quay về ký số', async ({ page, api }) => {
+  const server = serve(api, paidSpot('OperatorSigned'))
+  const signedByOperator = server.contract!
+  api.post('/api/contracts/4905/scan', () => (server.contract = {
+    ...signedByOperator, signingMethod: 'OfflineUpload', currentHash: 'a7'.repeat(32), finalHash: 'a7'.repeat(32), nextSigner: null, canSign: false,
+  }))
+  api.delete('/api/contracts/4905/scan', () => (server.contract = signedByOperator))
+  await page.goto(URL)
+  const contract = panel(page, 'Hợp đồng')
+  await expect(contract.getByRole('button', { name: 'Ký số hợp đồng' })).toBeVisible()
+
+  await contract.getByRole('button', { name: 'Ký tay, tải bản quét' }).click()
+  await expect(contract.getByRole('button', { name: 'Ký số hợp đồng' })).toHaveCount(0)
+  await expect(contract.getByRole('listitem').filter({ hasText: 'Quét thành một file PDF rồi gửi lên đây.' })).toBeVisible()
+  const send = contract.getByRole('button', { name: 'Gửi bản quét' })
+  await expect(send).toBeDisabled()
+  await contract.locator('input[type=file]').setInputFiles({ name: 'ban-quet.pdf', mimeType: 'application/pdf', buffer: Buffer.from('%PDF-1.4\n%%EOF\n') })
+  await send.click()
+
+  await expect(page.getByRole('status').filter({ hasText: 'Đã gửi bản quét. Admin sẽ đối chiếu chữ ký.' })).toBeVisible()
+  await expect(contract.getByText('Chờ Admin đối chiếu', { exact: true })).toBeVisible()
+  await expect(contract.getByText('Đã gửi bản ký tay. Admin đang đối chiếu chữ ký của hai Bên.')).toBeVisible()
+  await expect(contract.getByRole('listitem').filter({ hasText: 'Admin đối chiếu chữ ký' })).toContainText('Đang chờ Admin xem bản quét')
+  await expect(contract.getByRole('button', { name: 'Ký số hợp đồng' })).toHaveCount(0)
+
+  await contract.getByText('Gửi bản khác hoặc quay lại ký số').click()
+  await contract.getByRole('button', { name: 'Rút bản quét, ký số' }).click()
+  await expect(contract.getByRole('button', { name: 'Ký số hợp đồng' })).toBeVisible()
+  expect(api.writes()).toEqual(['POST /api/contracts/4905/scan', 'DELETE /api/contracts/4905/scan'])
 })
 
 /** Kết quả trang /thanh-toan/vnpay nhận từ máy chủ sau khi VNPay đưa khách về. */

@@ -5,6 +5,7 @@ import { Download } from '../../shared/ui/icons'
 import type { ContractSummary } from '../../shared/api/api.gen'
 import { ContractViewer } from '../../shared/contracts/ContractViewer'
 import { useContract, useSignContract } from '../../shared/contracts/contractsApi'
+import { useScanActions } from '../../shared/contracts/useScanActions'
 import {
   Money, OpBadge, OpBtn, OpEmpty, OpError, OpHeading, OpLoading, OpPanel, OpTable, QueryView, StatusBadge, errorMessage, openFile, useGet,
 } from '../../shared/ui/console'
@@ -18,6 +19,7 @@ export default function ContractsPage() {
   const selected = picked ?? list.data?.find(waitsForMe)?.contractId ?? null
   const contract = useContract(selected, 'Operator')
   const sign = useSignContract()
+  const scan = useScanActions(selected)
   const c = contract.data
   const open = (id: number) => {
     sign.reset()
@@ -67,7 +69,7 @@ export default function ContractsPage() {
               <OpPanel title={`Hợp đồng ${c.contractNo}`} accent={c.canSign}>
                 {/* Ghim hợp đồng đang ký lên ?id=: ký xong nó không còn là "hợp đồng chờ tôi ký" nhưng vẫn phải hiện kết quả. */}
                 <ContractViewer contract={c} onSign={() => { setParams({ id: String(c.contractId) }, { replace: true }); sign.mutate(c.contractId) }}
-                  signing={sign.isPending} signError={sign.isError ? errorMessage(sign.error) : null} />
+                  signing={sign.isPending} signError={sign.isError ? errorMessage(sign.error) : null} scan={scan} />
               </OpPanel>
             )
       )}

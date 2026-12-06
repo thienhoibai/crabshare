@@ -245,12 +245,32 @@ public class VnPayDatabaseTests(VnPayFixture fixture) : IClassFixture<VnPayFixtu
         Assert.Equal($"Thanh toan {pending.Payment.ReferenceCode}", query["vnp_OrderInfo"]);
         Assert.Equal($"{Origin}/thanh-toan/vnpay", query["vnp_ReturnUrl"]);
         Assert.Equal(url.TxnRef, query["vnp_TxnRef"]);
-        Assert.StartsWith(pending.Payment.ReferenceCode, url.TxnRef);
-        Assert.Equal(pending.Payment.ReferenceCode.Length + 6, url.TxnRef.Length);
+        // Lần đầu trong ngày: "Mã đơn hàng" trên VNPAY đúng bằng mã thanh toán trên CrabShare
+        Assert.Equal(pending.Payment.ReferenceCode, url.TxnRef);
         Assert.Matches("^[A-Z0-9]+$", url.TxnRef);
         Assert.True(string.CompareOrdinal(query["vnp_ExpireDate"], query["vnp_CreateDate"]) > 0);
         Assert.InRange(query["vnp_IpAddr"].Length, 7, 45);
         Assert.DoesNotContain(VnPayFixture.Secret, url.PaymentUrl);
+    }
+
+    [Fact]
+    public async Task A_second_url_the_same_day_adds_the_time_and_both_forms_reach_the_same_request()
+    {
+        var pending = await PendingAsync();
+        var code = pending.Payment.ReferenceCode;
+
+        var (_, first, _) = await UrlAsync(pending.Client, code);
+        var (_, second, _) = await UrlAsync(pending.Client, code); // huỷ trên VNPAY rồi bấm trả lại
+
+        Assert.Equal(code, first!.TxnRef);
+        Assert.StartsWith(code, second!.TxnRef);
+        Assert.Matches("^[0-9]{6}$", second.TxnRef[code.Length..]);
+        // Lần đầu bị huỷ: vẫn tìm đúng yêu cầu theo mã không có đuôi giờ
+        Assert.Equal(code, (await ReturnAsync(Callback(first.TxnRef, pending.Payment.Amount, responseCode: "24"))).ReferenceCode);
+        // Lần sau thành công theo mã có đuôi giờ
+        var paid = await ReturnAsync(Callback(second.TxnRef, pending.Payment.Amount));
+        Assert.True(paid.Paid);
+        Assert.Equal(code, paid.ReferenceCode);
     }
 
     [Fact]

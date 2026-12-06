@@ -307,6 +307,93 @@ public class ContractDatabaseTests(FundingDatabaseFixture fixture) : IClassFixtu
         Assert.Equal(HttpStatusCode.Forbidden, (await investor.GetAsync($"/api/admin/batches/{code}/contracts")).StatusCode);
     }
 
+    /// <summary>
+    /// Ký tay (Điều 24.3): nhà đầu tư tải bản quét → chờ Admin đối chiếu (chưa đủ chữ ký, không ký số được) → rút lại hoặc Admin duyệt.
+    /// Đã trả tiền mà chưa đủ chữ ký thì xin mã chuyển khoản lại nhận đúng mã đã trả, không phải trả lần hai; duyệt xong khoản góp được xác nhận.
+    /// </summary>
+    [Fact]
+    public async Task Investor_hand_signed_scan_waits_for_admin_and_a_paid_contribution_never_gets_a_second_payment_code()
+    {
+        var code = await FundingBatchAsync();
+        var (investor, _) = await InvestorAsync();
+        var contributionId = await ReserveAsync(investor, code);
+        string paidReference;
+        await using (var db = fixture.OpenDb())
+        {
+            var batchId = await db.Contributions.Where(c => c.ContributionId == contributionId).Select(c => c.BatchId).SingleAsync();
+            var accountId = await db.BatchAccounts.Where(a => a.BatchId == batchId).Select(a => a.BatchRecordId).SingleAsync();
+            paidReference = "GV" + Guid.NewGuid().ToString("N")[..11].ToUpperInvariant();
+            db.PaymentRequests.Add(new PaymentRequest
+            {
+                ReferenceCode = paidReference, BatchAccountId = accountId,
+                Purpose = "Contribution", Amount = 2_000_000, ContributionId = contributionId,
+                ExpiresAt = DateTimeOffset.UtcNow.AddMinutes(20), Status = "Paid", CreatedAt = DateTimeOffset.UtcNow, UpdatedAt = DateTimeOffset.UtcNow,
+            });
+            await db.SaveChangesAsync();
+        }
+
+        // Đã trả: xin mã lại nhận đúng yêu cầu đã trả (200), danh sách khoản góp báo đã nhận tiền
+        var again = await investor.PostAsync($"/api/contributions/{contributionId}/payment-requests", null);
+        Assert.Equal(HttpStatusCode.OK, again.StatusCode);
+        var payment = await again.Content.ReadFromJsonAsync<JsonElement>();
+        Assert.Equal(paidReference, payment.GetProperty("referenceCode").GetString());
+        Assert.Equal("Paid", payment.GetProperty("status").GetString());
+        var mine = (await investor.GetFromJsonAsync<List<ContributionResponse>>("/api/me/contributions"))!;
+        Assert.True(mine.Single(c => c.ContributionId == contributionId).Paid);
+        Assert.True((await investor.GetFromJsonAsync<FundingBatchResponse>($"/api/funding/batches/{code}"))!.MyActiveReservation!.Paid);
+
+        var contract = (await (await investor.PostAsync($"/api/contributions/{contributionId}/contract", null)).Content.ReadFromJsonAsync<ContractResponse>())!;
+        var owner = await OperatorMemberAsync("Owner");
+        Assert.Equal(HttpStatusCode.OK, (await owner.PostAsync($"/api/contracts/{contract.ContractId}/sign", null)).StatusCode);
+        var scan = "%PDF-1.4\n% ban quet hop dong ky tay hai ben\n%%EOF\n"u8.ToArray();
+
+        // Người ngoài và file không phải PDF bị từ chối
+        var (stranger, _) = await InvestorAsync("Người lạ");
+        Assert.Equal(HttpStatusCode.Forbidden, (await stranger.PostAsync($"/api/contracts/{contract.ContractId}/scan", Scan(scan))).StatusCode);
+        Assert.Equal("contract.file_type", await ErrorCode(await investor.PostAsync($"/api/contracts/{contract.ContractId}/scan", Scan("hello"u8.ToArray(), "image/png"))));
+
+        // Nhà đầu tư tải bản quét: chờ Admin, chưa đủ chữ ký, không ký số được nữa
+        var submitted = await investor.PostAsync($"/api/contracts/{contract.ContractId}/scan", Scan(scan));
+        Assert.Equal(HttpStatusCode.OK, submitted.StatusCode);
+        var pending = (await submitted.Content.ReadFromJsonAsync<ContractResponse>())!;
+        Assert.Equal(ContractStatuses.OperatorSigned, pending.Status);
+        Assert.Equal(ContractStatuses.OfflineUpload, pending.SigningMethod);
+        Assert.Null(pending.NextSigner);
+        Assert.False(pending.CanSign);
+        Assert.Equal(scan, await investor.GetByteArrayAsync($"/api/contracts/{contract.ContractId}/file"));
+        Assert.Equal("contract.not_digital", await ErrorCode(await investor.PostAsync($"/api/contracts/{contract.ContractId}/sign", null)));
+        Assert.Null((await investor.GetFromJsonAsync<List<ContractSummary>>("/api/me/contracts"))!.Single().NextSigner);
+
+        // Rút lại: quay về ký số trên bản người nuôi đã ký
+        var withdrawn = (await (await investor.DeleteAsync($"/api/contracts/{contract.ContractId}/scan")).Content.ReadFromJsonAsync<ContractResponse>())!;
+        Assert.Equal(ContractStatuses.DigitalSignature, withdrawn.SigningMethod);
+        Assert.Equal(ContractStatuses.Investor, withdrawn.NextSigner);
+        Assert.True(withdrawn.CanSign);
+        Assert.Null(withdrawn.FinalHash);
+
+        // Tải lại rồi Admin duyệt: cần xác nhận đối chiếu, chỉ Admin duyệt được
+        (await investor.PostAsync($"/api/contracts/{contract.ContractId}/scan", Scan(scan))).EnsureSuccessStatusCode();
+        var admin = await AdminAsync();
+        Assert.Equal(HttpStatusCode.Forbidden,
+            (await investor.PostAsJsonAsync($"/api/contracts/{contract.ContractId}/scan/approve", new { confirmedBothSigned = true })).StatusCode);
+        Assert.Equal("contract.confirm_signatures",
+            await ErrorCode(await admin.PostAsJsonAsync($"/api/contracts/{contract.ContractId}/scan/approve", new { confirmedBothSigned = false })));
+        var approved = await admin.PostAsJsonAsync($"/api/contracts/{contract.ContractId}/scan/approve", new { confirmedBothSigned = true });
+        Assert.Equal(HttpStatusCode.OK, approved.StatusCode);
+        var final = (await approved.Content.ReadFromJsonAsync<ContractResponse>())!;
+        Assert.Equal(ContractStatuses.FullySigned, final.Status);
+        Assert.Equal(Convert.ToHexStringLower(SHA256.HashData(scan)), final.FinalHash);
+        Assert.Equal("contract.no_scan", await ErrorCode(await investor.DeleteAsync($"/api/contracts/{contract.ContractId}/scan")));
+
+        await using var check = fixture.OpenDb();
+        Assert.Equal("Confirmed", (await check.Contributions.SingleAsync(c => c.ContributionId == contributionId)).Status);
+        var actions = await check.AuditLogs.Where(a => a.EntityType == "investment_contract" && a.EntityId == contract.ContractId)
+            .Select(a => a.ActionType).ToListAsync();
+        Assert.Contains("scan_submit", actions);
+        Assert.Contains("scan_withdraw", actions);
+        Assert.Contains("scan_approve", actions);
+    }
+
     [Fact]
     public async Task Only_the_contribution_owner_can_create_its_contract()
     {
