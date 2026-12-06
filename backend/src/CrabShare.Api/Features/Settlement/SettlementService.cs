@@ -168,11 +168,11 @@ public sealed class SettlementService(AppDbContext db, ICurrentUser me, IAuditLo
         var purchases = await db.ProcurementOrders.AsNoTracking().Where(p => p.BatchId == batch.BatchId && p.Status != "Cancelled")
             .Select(p => new
             {
-                Accepted = db.GoodsReceipts.Where(r => r.Status == "Completed" && db.SupplyLots.Any(l => l.SupplyRecordId == r.SupplyLotId && l.ProcurementOrderId == p.SupplyRecordId))
-                    .Sum(r => (int?)r.AcceptedCount) ?? 0,
+                AcceptedWeightG = db.GoodsReceipts.Where(r => r.Status == "Completed" && db.SupplyLots.Any(l => l.SupplyRecordId == r.SupplyLotId && l.ProcurementOrderId == p.SupplyRecordId))
+                    .Sum(r => (long?)r.AcceptedWeightG) ?? 0L,
                 p.UnitPrice,
             }).ToListAsync(ct);
-        var purchase = (long)purchases.Sum(p => p.Accepted * p.UnitPrice);
+        var purchase = purchases.Sum(p => Money(p.AcceptedWeightG * p.UnitPrice / 1000m));
         var deductible = batch.SettlementBasis == "ActualCost" ? actual : standard;
         if (batch.LiquidationStartedAt is not null)
         {

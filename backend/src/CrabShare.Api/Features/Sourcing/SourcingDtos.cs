@@ -8,7 +8,7 @@ public sealed class ProcurementOrderRequest
     public DateOnly OrderedOn { get; set; }
     [Required, StringLength(300)] public string AgreedSpec { get; set; } = "";
     [Range(1, 100_000)] public int Quantity { get; set; }
-    /// <summary>Đơn giá mỗi con (đồng).</summary>
+    /// <summary>Đơn giá mỗi kg (đồng/kg).</summary>
     [Range(typeof(long), "0", "999999999999")] public long UnitPrice { get; set; }
 }
 

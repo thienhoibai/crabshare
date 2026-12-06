@@ -1,6 +1,7 @@
 using CrabShare.Api.Features.Quality;
 using CrabShare.Api.Infrastructure.Email;
 using CrabShare.Api.Infrastructure.Persistence.Entities;
+using Microsoft.EntityFrameworkCore;
 using Microsoft.Extensions.Logging.Abstractions;
 using Microsoft.Extensions.Options;
 
@@ -192,5 +193,67 @@ public sealed class WorkflowEmailNotifierTests(OperatorDatabaseFixture fixture) 
 
         var sent = Assert.Single(partiallyFailing.Sent);
         Assert.Equal(s.Inv2Email, sent.To);
+    }
+
+    [Fact]
+    public async Task NotifyQcAssignedAsync_includes_farm_location_contact_and_maps_link()
+    {
+        var s = await SeedAsync();
+        var now = DateTimeOffset.UtcNow;
+        await using (var setupDb = fixture.OpenDb())
+        {
+            var party = new Party
+            {
+                LegalName = "Trại Cua Thử Nghiệm",
+                PartyType = "Household",
+                Representative = "Nguyễn Văn Nuôi",
+                Phone = "0909888777",
+                VerificationStatus = "Verified",
+                CreatedAt = now,
+                UpdatedAt = now,
+            };
+            setupDb.Parties.Add(party);
+            await setupDb.SaveChangesAsync();
+
+            var farm = await setupDb.Operators.SingleAsync(o => o.OperatorId == s.OperatorId);
+            farm.PartyId = party.PartyId;
+            setupDb.PartySites.Add(new PartySite
+            {
+                PartyId = party.PartyId,
+                SiteCode = "TRAI-EM-01",
+                SiteType = "Farm",
+                Name = "Trại cua Năm Căn A1",
+                AddressLine = "Ấp Chà Là, Xã Tam Giang",
+                Province = "Cà Mau",
+                Latitude = 8.760100m,
+                Longitude = 105.050200m,
+                ContactName = "Chú Năm",
+                ContactPhone = "0911222333",
+                IsDefault = true,
+                Status = "Active",
+                CreatedAt = now,
+                UpdatedAt = now,
+            });
+            await setupDb.SaveChangesAsync();
+        }
+
+        var fake = new CapturingEmailSender();
+        await using var db = fixture.OpenDb();
+        var notifier = new WorkflowEmailNotifier(db, fake, Options.Create(new EmailOptions { WebBaseUrl = "https://crabshare.vercel.app" }),
+            NullLogger<WorkflowEmailNotifier>.Instance);
+
+        await notifier.NotifyQcAssignedAsync(s.QcId, QcAssignmentKinds.SiteVisit, s.BatchCode, $"Thăm trại Lô {s.BatchCode}", null, CancellationToken.None);
+
+        var sent = Assert.Single(fake.Sent);
+        Assert.Equal(s.QcEmail, sent.To);
+        Assert.Contains("Trại cua Năm Căn A1", sent.TextBody);
+        Assert.Contains("Ấp Chà Là, Xã Tam Giang, Cà Mau", sent.TextBody);
+        Assert.Contains("Chú Năm (0911222333)", sent.TextBody);
+        Assert.Contains("https://www.google.com/maps/search/?api=1&query=8.760100,105.050200", sent.TextBody);
+        Assert.Contains("/qc/tham-trai", sent.TextBody);
+        Assert.DoesNotContain("/qc/tasks", sent.TextBody);
+        Assert.Contains("Trại cua Năm Căn A1", sent.HtmlBody);
+        Assert.Contains("<br />", sent.HtmlBody);
+        Assert.Contains("https://crabshare.vercel.app/qc/tham-trai", sent.HtmlBody);
     }
 }

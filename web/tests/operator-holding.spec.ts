@@ -226,6 +226,10 @@ test('AssignBoxDialog ưu tiên con QC vừa kiểm mới nhất và SourcingTab
   await page.getByRole('button', { name: 'Xếp cua vào hộp' }).click()
   const dialog = page.getByRole('dialog', { name: 'Xếp cua vào hộp' })
   await expect(dialog.getByRole('combobox', { name: 'Con cua' })).toHaveValue('C-NEW')
+  await expect(dialog.getByRole('combobox', { name: 'Con cua' }).locator('option')).toHaveText([
+    /^#2 · C-NEW · 390 g/,
+    /^#1 · C-OLD · 350 g/,
+  ])
   await dialog.getByRole('button', { name: 'Đóng' }).first().click()
 
   await page.goto(`/operator/batches/${CODE}/nguon-cua`)
@@ -279,6 +283,13 @@ test('Nhận lô nguồn chặn khai báo vượt số con còn lại của đơ
   api.get(`/api/batches/${CODE}/goods-receipts`, [])
 
   await page.goto(`/operator/batches/${CODE}/nguon-cua`)
+  await expect(page.getByText(/150\.000.*\/kg/)).toBeVisible()
+  await page.getByRole('button', { name: 'Lập đơn' }).click()
+  const orderDialog = page.getByRole('dialog', { name: 'Lập đơn mua nguồn' })
+  await expect(orderDialog.getByLabel(/Giá mỗi kg/)).toBeVisible()
+  await expect(orderDialog.getByText('đ/kg')).toBeVisible()
+  await orderDialog.getByRole('button', { name: 'Đóng' }).first().click()
+
   await page.getByRole('button', { name: 'Nhận lô nguồn' }).click()
 
   const dialog = page.getByRole('dialog', { name: 'Nhận lô nguồn' })

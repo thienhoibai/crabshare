@@ -132,7 +132,7 @@ public static class EmailTemplateRenderer
                         <table role="presentation" width="100%" cellspacing="0" cellpadding="0" border="0" style="margin:0 0 22px">
                           <tr>
                             <td style="background-color:#f7f5f0;border-left:3px solid {borderColor};border-radius:12px;padding:14px 16px;font-size:14px;line-height:1.6;color:#2c2822">
-                              {WebUtility.HtmlEncode(detail)}
+                              {WebUtility.HtmlEncode(detail).Replace("\r\n", "\n").Replace("\n", "<br />")}
                             </td>
                           </tr>
                         </table>
