@@ -20,7 +20,7 @@ test.describe('/lo', () => {
     await expect(card).toContainText('Nhận đặt trước')
     await expect(card).toContainText('8 nhà đầu tư đã góp')
     await expect(card).toContainText(`${vnd(120_000_000)} / ${vnd(200_000_000)}`)
-    await expect(card).toContainText(`${vnd(480_000)} – ${vnd(520_000)} / kg`)
+    await expect(card).toContainText('480.000 – 520.000 đ/kg')
     await expect(card).toContainText('Còn đặt được khoảng 400 con')
 
     const trade = page.getByRole('link', { name: batchT.title })

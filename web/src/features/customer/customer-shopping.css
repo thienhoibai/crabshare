@@ -37,13 +37,14 @@
 @media (max-width: 600px) {
   .o2--customer .op-tabs { width: 100%; max-width: 100%; flex-wrap: wrap; overflow: visible; border-radius: 16px; }
   .o2--customer .op-tabs > button { flex: 1 1 auto; justify-content: center; min-height: 40px; padding-inline: 12px; }
+  /* Ba tab (Đang xử lý, Đã xong, Tất cả): giữ mỗi nhãn trên một dòng, tab dài được rộng hơn. */
   .o2--customer .op-tabs:has(> :nth-child(3):last-child) > button {
-    flex: 1 1 0;
+    flex: 1 1 auto;
     min-width: 0;
-    gap: 4px;
-    padding-inline: 8px;
+    gap: 6px;
+    padding-inline: 10px;
     text-align: center;
-    white-space: normal;
+    white-space: nowrap;
   }
   .customer-order-detail-table .op-table :is(th, td) { padding-inline: 8px; white-space: normal; overflow-wrap: anywhere; }
 }
@@ -78,17 +79,26 @@
 
 .customer-order-row:hover,
 .customer-order-row:active { background: var(--input); }
-.customer-order-row__head { display: flex; flex-wrap: wrap; justify-content: space-between; align-items: start; gap: 8px; min-width: 0; }
-.customer-order-row__head > span:first-child { display: grid; gap: 4px; }
+/* Hàng mua và số lượng, tên Lô, nơi giao, trạng thái: xếp dọc, canh trái, mọi hàng như nhau. */
+.customer-order-row__head { display: grid; justify-items: start; align-content: start; gap: 4px; min-width: 0; }
+.customer-order-row__head > b { font-size: 16px; }
+.customer-order-row__head > :last-child { margin-top: 4px; }
+.customer-order-row__goods { display: grid; gap: 2px; }
+.customer-order-row__goods li { display: flex; flex-wrap: wrap; align-items: baseline; gap: 0 8px; }
+.customer-order-row__goods b { font-size: 16px; }
+.customer-order-row__goods span { font-size: 15px; font-weight: 600; white-space: nowrap; }
+.customer-order-row__goods span::before { content: '· '; color: var(--muted); }
+.customer-order-row__head > small > span { font-weight: 600; color: var(--fg); }
+.customer-order-row__state { display: flex; flex-wrap: wrap; align-items: center; gap: 4px 10px; }
 .customer-order-row__head small,
-.customer-order-row__facts dt { color: var(--muted); font-size: 13px; }
+.customer-order-row__facts dt,
+.customer-order-row__facts dd small { color: var(--muted); font-size: 13px; font-weight: 400; }
 .customer-order-row__facts { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 8px 12px; }
-.customer-order-row__facts dd { display: grid; justify-items: start; gap: 4px; font-size: 14px; font-weight: 600; }
+.customer-order-row__facts dd { display: grid; justify-items: start; gap: 2px; font-size: 14px; font-weight: 600; }
 
 @media (min-width: 1140px) {
-  .customer-order-row { grid-template-columns: minmax(0, 1fr) minmax(0, 2fr); }
-  .customer-order-row__head { justify-content: start; }
-  .customer-order-row__facts { grid-template-columns: repeat(4, minmax(0, 1fr)); }
+  .customer-order-row { grid-template-columns: minmax(0, 1.5fr) minmax(0, 1fr); }
+  .customer-order-row__facts { grid-template-columns: repeat(3, minmax(0, 1fr)); }
 }
 
 .customer-catalogue {

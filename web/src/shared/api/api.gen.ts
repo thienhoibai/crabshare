@@ -2211,6 +2211,7 @@ export interface PreorderResponse {
   backupRecipientPhone?: string | null
   deliveryBasis?: DeliveryBasis | null
   earliestDeliveryDate?: string | null
+  batchTitle?: string | null
 }
 
 export interface ProcurementOrderRequest {
