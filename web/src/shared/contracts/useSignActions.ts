@@ -1,0 +1,28 @@
+/* Nối việc ký số (POST /api/contracts/{id}/sign) vào ContractViewer cho người xem là một bên ký.
+   Hợp đồng đã gửi file đã ký theo đường cũ (còn chờ Admin) thì rút file được (DELETE /api/contracts/{id}/scan) để ký số. */
+import { errorMessage, toast } from '../ui/console'
+import type { SignActions } from './ContractViewer'
+import { useSignContract, useWithdrawScan } from './contractsApi'
+
+export function useSignActions(contractId: number | null | undefined): SignActions & { reset: () => void } {
+  const sign = useSignContract()
+  const withdraw = useWithdrawScan()
+  const failed = sign.error ?? withdraw.error
+  return {
+    onSign: () => {
+      if (contractId == null) return
+      withdraw.reset()
+      sign.mutate(contractId, {
+        onSuccess: (c) => toast(c.status === 'FullySigned' ? 'Đã ký hợp đồng. Hợp đồng đủ chữ ký hai Bên.' : 'Đã ký hợp đồng.'),
+      })
+    },
+    onWithdrawScan: () => {
+      if (contractId == null) return
+      sign.reset()
+      withdraw.mutate(contractId, { onSuccess: () => toast('Đã rút file đã gửi. Giờ bạn bấm xác nhận ký được.') })
+    },
+    pending: sign.isPending || withdraw.isPending,
+    error: failed ? errorMessage(failed) : null,
+    reset: () => { sign.reset(); withdraw.reset() },
+  }
+}

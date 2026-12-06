@@ -14,8 +14,8 @@ public sealed class NoStockClosure(AppDbContext db, QcAssignmentService qc, IAud
     public IQueryable<Batch> Candidates() => db.Batches.Where(b =>
         (b.Status == "Harvesting" || (!b.HasHolding && b.Status == "Sourcing") || b.Status == "Selling") &&
         db.GradeDecisions.Any(d => d.BatchId == b.BatchId && d.IsCurrent && d.Status == "Rejected") &&
-        !db.CrabUnits.Any(c => c.BatchId == b.BatchId && c.InventoryStatus != "Destroyed" && c.InventoryStatus != "Dead") &&
-        !db.GoodsReceipts.Any(r => r.BatchId == b.BatchId && r.Status == "Inspecting") &&
+        !db.CrabUnits.Any(c => c.BatchId == b.BatchId && c.InventoryStatus != "Destroyed" && c.InventoryStatus != "Dead" && c.InventoryStatus != "Returned") &&
+        !db.GoodsReceipts.Any(r => r.BatchId == b.BatchId && (r.Status == "Inspecting" || r.Status == "PendingVerification" || r.Status == "Flagged")) &&
         !db.ProcurementOrders.Any(p => p.BatchId == b.BatchId && p.Status != "Received" && p.Status != "Cancelled"));
 
     // Call inside the writer's transaction, after acquiring the audit lock.

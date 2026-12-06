@@ -1,14 +1,14 @@
-/* Bước 5 của luồng góp vốn (UC14): lập hợp đồng từ mẫu đang hiệu lực cho khoản góp của tôi ở Lô này, tải về ký rồi tải file đã ký lên.
-   POST /api/contributions/{id}/contract (đã có thì trả lại đúng hợp đồng đó), GET /api/contracts/{id}, POST /api/contracts/{id}/scan.
-   Người nuôi ký trước, nhà đầu tư ký sau; Admin duyệt file đã ký. Trang hỏi lại 5 giây một lần khi đang chờ người nuôi hoặc chờ duyệt.
-   Thường chỉ có một khoản góp; có nhiều khoản thì chọn ở góc phải. Mỗi lúc chỉ có một nút chính: lập hợp đồng, gửi file đã ký, hoặc xem Lô. */
+/* Bước 5 của luồng góp vốn (UC14): lập hợp đồng từ mẫu đang hiệu lực cho khoản góp của tôi ở Lô này, xem rồi ký số ngay trên hệ thống.
+   POST /api/contributions/{id}/contract (đã có thì trả lại đúng hợp đồng đó), GET /api/contracts/{id}, POST /api/contracts/{id}/sign.
+   Người nuôi ký trước, nhà đầu tư ký sau; ký xong là đủ chữ ký, không chờ Admin duyệt. Trang hỏi lại 5 giây một lần khi đang chờ người nuôi ký.
+   Thường chỉ có một khoản góp; có nhiều khoản thì chọn ở góc phải. Mỗi lúc chỉ có một nút chính: lập hợp đồng, ký số, hoặc xem Lô. */
 import { useEffect, useState } from 'react'
 import { FilePlus2 } from '../../../shared/ui/icons'
 import type { ContractSummary, ContributionResponse, PortfolioDetail } from '../../../shared/api/api.gen'
 import { ContractViewer } from '../../../shared/contracts/ContractViewer'
 import { contractDraftRequested, useContract, useCreateContract } from '../../../shared/contracts/contractsApi'
-import { useScanActions } from '../../../shared/contracts/useScanActions'
-import { OpBtn, OpDl, OpEmpty, OpLoading, OpNote, OpPanel, Select, StatusBadge, errorMessage, formatVnd, label, useGet } from '../../../shared/ui/console'
+import { useSignActions } from '../../../shared/contracts/useSignActions'
+import { OpBtn, OpDl, OpEmpty, OpLoading, OpNote, OpPanel, Select, StatusBadge, errorMessage, formatDateTime, formatVnd, label, useGet } from '../../../shared/ui/console'
 import { enc, portfolioHref } from '../investorShared'
 
 export function ContractStep({ batchCode, reservation, confirmed, onPay }: {
@@ -25,7 +25,8 @@ export function ContractStep({ batchCode, reservation, confirmed, onPay }: {
   /** Hợp đồng vừa lập, dùng tới khi danh sách tải lại xong. */
   const [made, setMade] = useState<{ contributionId: number; contractId: number } | null>(null)
 
-  const rows = [...(reservation ? [reservation] : []), ...confirmed]
+  // Vừa ký xong, lúc đang tải lại có thể cùng một khoản vừa là giữ chỗ (cũ) vừa là đã xác nhận (mới): chỉ giữ một dòng.
+  const rows = [...(reservation ? [reservation] : []), ...confirmed.filter((c) => c.contributionId !== reservation?.contributionId)]
   const live = (contracts.data ?? []).filter((c) => c.batchCode === batchCode && c.status !== 'Void')
   const contractOf = (c: ContributionResponse): ContractSummary | undefined => {
     if (c.status === 'Reserved') return live.find((k) => k.contributionStatus === 'Reserved')
@@ -38,7 +39,7 @@ export function ContractStep({ batchCode, reservation, confirmed, onPay }: {
     ? contractOf(current)?.contractId ?? (made?.contributionId === current.contributionId ? made.contractId : null)
     : null
   const contract = useContract(contractId, 'Operator')
-  const scan = useScanActions(contractId)
+  const signer = useSignActions(contractId)
   const c = contract.data
   const loading = contracts.isPending || detail.isLoading || (contractId !== null && contract.isPending)
 
@@ -57,10 +58,10 @@ export function ContractStep({ batchCode, reservation, confirmed, onPay }: {
   return (
     <OpPanel
       title="Hợp đồng"
-      lead="Tải hợp đồng về, ký số hoặc ký tay, tải file đã ký lên rồi chờ Admin duyệt."
+      lead="Xem hợp đồng rồi bấm xác nhận ký, không cần USB token."
       accent={!!c?.canSign}
       action={rows.length > 1 ? (
-        <Select sm value={current.contributionId} aria-label="Chọn khoản góp" onChange={(e) => setPickedId(Number(e.target.value))}>
+        <Select sm value={current.contributionId} aria-label="Chọn khoản góp" onChange={(e) => { signer.reset(); setPickedId(Number(e.target.value)) }}>
           {rows.map((r) => (
             <option key={r.contributionId} value={r.contributionId}>
               {formatVnd(r.amount)} ({r.status === 'Reserved' && r.paid ? 'Đã nhận tiền, chờ ký' : label('contribution', r.status)})
@@ -69,8 +70,17 @@ export function ContractStep({ batchCode, reservation, confirmed, onPay }: {
         </Select>
       ) : undefined}
     >
+      {/* Đã trả mà chưa đủ chữ ký (BR-072/073): khoản góp được giữ tới hạn gọi vốn của Lô (expiresAt); tới hạn mà chưa đủ chữ ký thì
+          job gọi vốn cho khoản này hết hạn và lập lệnh hoàn đủ số đã trả. Ghi ở đầu để nhà đầu tư yên tâm trước khi ký. */}
+      {current.status === 'Reserved' && current.paid && (
+        <OpNote tone="ok">
+          Đã nhận {formatVnd(current.amount)}. Hạn ký hợp đồng: <strong>{formatDateTime(current.expiresAt)}</strong>.
+          {' '}Tới hạn mà hợp đồng chưa đủ chữ ký thì khoản góp bị huỷ và bạn được hoàn lại đủ {formatVnd(current.amount)}.
+        </OpNote>
+      )}
+
       {loading ? <OpLoading /> : c ? (
-        <ContractViewer contract={c} scan={scan} pdfHeight={440} />
+        <ContractViewer contract={c} signer={signer} pdfHeight={440} />
       ) : (
         <>
           <OpDl items={[
@@ -87,10 +97,8 @@ export function ContractStep({ batchCode, reservation, confirmed, onPay }: {
         </>
       )}
 
-      {/* Khoản còn giữ chỗ mà chưa trả thì việc tiếp theo là chuyển khoản; đã trả thì chỉ còn chờ chữ ký; đã xác nhận và đủ chữ ký thì xong. */}
-      {current.status === 'Reserved' && current.paid ? (
-        <OpNote tone="ok">Đã nhận {formatVnd(current.amount)}. Khoản góp được xác nhận ngay khi hợp đồng đủ chữ ký.</OpNote>
-      ) : current.status === 'Reserved' ? (
+      {/* Khoản còn giữ chỗ mà chưa trả thì việc tiếp theo là chuyển khoản; đã trả thì chỉ còn chờ chữ ký (ghi chú ở đầu); đã xác nhận và đủ chữ ký thì xong. */}
+      {current.status === 'Reserved' ? !current.paid && (
         <div className="op-formfoot">
           <OpBtn variant={c?.status === 'FullySigned' ? 'primary' : 'ghost'} onClick={onPay}>Về bước chuyển khoản</OpBtn>
         </div>

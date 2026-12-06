@@ -1,11 +1,11 @@
 /* /nha-dau-tu/hop-dong — Hợp đồng của các khoản góp của tôi (GET /api/me/contracts): trạng thái, xem và tải PDF (GET /api/contracts/{id}/file),
-   tải file đã ký lên khi tới lượt (POST /api/contracts/{id}/scan), rồi chờ Admin duyệt. Hợp đồng đang mở chọn bằng ?id=; chưa chọn thì mở hợp đồng đang chờ tôi ký. */
+   ký số khi tới lượt (POST /api/contracts/{id}/sign), ký xong là đủ chữ ký. Hợp đồng đang mở chọn bằng ?id=; chưa chọn thì mở hợp đồng đang chờ tôi ký. */
 import { useSearchParams } from 'react-router'
 import { Download } from '../../shared/ui/icons'
 import type { ContractSummary } from '../../shared/api/api.gen'
 import { ContractViewer } from '../../shared/contracts/ContractViewer'
 import { scanPending, useContract } from '../../shared/contracts/contractsApi'
-import { useScanActions } from '../../shared/contracts/useScanActions'
+import { useSignActions } from '../../shared/contracts/useSignActions'
 import {
   Money, OpBadge, OpBtn, OpEmpty, OpError, OpHeading, OpLoading, OpPanel, OpTable, QueryView, StatusBadge, openFile, useGet,
 } from '../../shared/ui/console'
@@ -18,13 +18,13 @@ export default function ContractsPage() {
   const picked = Number(params.get('id')) || null
   const selected = picked ?? list.data?.find(waitsForMe)?.contractId ?? null
   const contract = useContract(selected, 'Operator')
-  const scan = useScanActions(selected)
+  const signer = useSignActions(selected)
   const c = contract.data
-  const open = (id: number) => setParams({ id: String(id) }, { replace: true })
+  const open = (id: number) => { signer.reset(); setParams({ id: String(id) }, { replace: true }) }
 
   return (
     <>
-      <OpHeading title="Hợp đồng" description="Tải hợp đồng về, ký số hoặc ký tay, tải file đã ký lên rồi chờ Admin duyệt." />
+      <OpHeading title="Hợp đồng" description="Xem hợp đồng rồi bấm xác nhận ký, không cần USB token." />
 
       <QueryView query={list}>
         {(rows) => rows.length === 0 ? (
@@ -64,8 +64,8 @@ export default function ContractsPage() {
           : contract.isError ? <OpError error={contract.error} onRetry={() => void contract.refetch()} />
             : c && (
               <OpPanel title={`Hợp đồng ${c.contractNo}`} accent={c.canSign}>
-                {/* Ghim hợp đồng đang ký lên ?id=: gửi file xong nó không còn là "hợp đồng chờ tôi ký" nhưng vẫn phải hiện kết quả. */}
-                <ContractViewer contract={c} scan={{ ...scan, onSubmit: (file) => { open(c.contractId); scan.onSubmit(file) } }} />
+                {/* Ghim hợp đồng đang ký lên ?id=: ký xong nó không còn là "hợp đồng chờ tôi ký" nhưng vẫn phải hiện kết quả. */}
+                <ContractViewer contract={c} signer={{ ...signer, onSign: () => { setParams({ id: String(c.contractId) }, { replace: true }); signer.onSign() } }} />
               </OpPanel>
             )
       )}

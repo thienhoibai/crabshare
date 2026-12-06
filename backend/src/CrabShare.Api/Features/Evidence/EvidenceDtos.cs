@@ -17,8 +17,8 @@ public sealed class UploadEvidenceRequest
     public string? SlotCode { get; set; }
     [StringLength(30), RegularExpression(@"[\s\S]*\S[\s\S]*")]
     public string? TagCode { get; set; }
-    // Restocked: ảnh hộp trống trước khi thả bù theo mô hình cũ. Boxed: ảnh hộp trống trước khi xếp một con cua vào (BR v1.5, BR-106…108, BR-120).
-    [RegularExpression("^(Restocked|Boxed)$")] public string? SlotEventType { get; set; }
+    // Restocked: ảnh hộp trống trước khi thả bù theo mô hình cũ. Boxed: ảnh hộp trống trước khi xếp một con cua vào (BR v1.5). RemoteIntake: ảnh cân + cua tại trại cho phiếu kiểm từ xa.
+    [RegularExpression("^(Restocked|Boxed|RemoteIntake)$")] public string? SlotEventType { get; set; }
     [Required] public DateTimeOffset? CapturedAt { get; set; }
     [Required, Range(typeof(decimal), "-90", "90")] public decimal? Latitude { get; set; }
     [Required, Range(typeof(decimal), "-180", "180")] public decimal? Longitude { get; set; }
@@ -34,7 +34,7 @@ public sealed class EvidenceImageFileAttribute : ValidationAttribute
 }
 
 public sealed record EvidenceDetectionResponse(bool? CrabDetected, decimal? Confidence, string ModelVersion);
-public sealed record EvidenceResponse(long Id, string BatchCode, string SlotCode, DateTimeOffset CapturedAt,
+public sealed record EvidenceResponse(long Id, string BatchCode, string? SlotCode, DateTimeOffset CapturedAt,
     DateTimeOffset ReceivedAt, decimal Latitude, decimal Longitude, string Sha256, string PerceptualHash,
     decimal RiskScore, string ReviewStatus, string DuplicateMatch, EvidenceDetectionResponse Detection,
     long? CaptureRequestId, string? CaptureRequestStatus);

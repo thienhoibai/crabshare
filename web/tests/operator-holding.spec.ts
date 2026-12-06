@@ -1,4 +1,4 @@
-import { expect, signIn, test } from './support/app'
+import { PNG, expect, file, photo, signIn, test } from './support/app'
 import { CODE, batchOf, boxLayoutOf, boxOf, crabOf, deviceOf, fact, mockOperator, noDevReload } from './support/operator'
 
 test.beforeEach(async ({ page, api }) => {
@@ -435,4 +435,171 @@ test('tab Lưu nuôi hiển thị ngay mô hình 3D và danh sách hộp trống
   await page.reload()
   await expect(page.getByText('Lô chưa dùng hộp nào')).toBeVisible()
   await expect(page.getByRole('button', { name: 'Xếp con cua đầu tiên' })).toBeVisible()
+})
+
+test('Kiểm đầu vào từ xa: chặn khi chưa đủ OnSite, mở khi đủ hạn mức, tự cân + ảnh + xếp hộp tạm và gửi QC duyệt', async ({ page, api }) => {
+  await page.context().grantPermissions(['geolocation'])
+  await page.context().setGeolocation({ latitude: 8.76, longitude: 105.05 })
+
+  const farmSlots = [boxOf('1', 'Available', { rowCode: 'A', rackNo: 1, tierNo: 1, columnNo: 1 })]
+  const po = {
+    poNo: 'PO-R01', batchCode: CODE, supplierPartyId: 10, supplierName: 'Vựa Long Bình',
+    orderedOn: '2026-12-06', agreedSpec: 'Cua thịt', quantity: 10, unitPrice: 150_000, status: 'Ordered', receivedCount: 0,
+  }
+  let quota = {
+    eligible: false,
+    blockedReason: 'Cần kiểm trực tiếp OnSite tối thiểu 40 con (80% sản lượng cấp vốn; hiện đạt 0 con) trước khi lập phiếu kiểm từ xa.',
+    fundedQuantity: 50,
+    minOnSiteRequired: 40,
+    onSiteAccepted: 0,
+    minOnSitePct: 80,
+    maxPerReceipt: 10,
+    batchRemoteCap: 5,
+    remoteUsed: 0,
+    remoteRemaining: 5,
+    slaHours: 24,
+  }
+  let receipts: Record<string, unknown>[] = []
+  let inspections: Record<string, unknown>[] = []
+  let crabs: ReturnType<typeof crabOf>[] = []
+
+  api.get(`/api/operators/me/batches/${CODE}`, batchOf({ status: 'InProduction', hasHolding: true, plannedQuantity: 50, fundedQuantity: 50 }))
+  api.get('/api/boxes/layout', () => boxLayoutOf(farmSlots))
+  api.get(`/api/batches/${CODE}/boxes`, [])
+  api.get(`/api/batches/${CODE}/crab-units`, () => crabs)
+  api.get(`/api/batches/${CODE}/procurement-orders`, [po])
+  api.get(`/api/batches/${CODE}/goods-receipts`, () => receipts)
+  api.get(`/api/batches/${CODE}/remote-intake-quota`, () => quota)
+
+  api.post('/api/procurement-orders/PO-R01/receipts', (call) => {
+    const receipt = {
+      receiptNo: 'GR-R01', poNo: 'PO-R01', lotCode: 'LOT-R01', originRegion: 'Năm Căn', harvestedOn: '2026-12-06',
+      declaredCount: 1, declaredWeightKg: 0.35, receivedAt: '2026-12-06T10:00:00Z', status: 'Inspecting',
+      acceptedCount: 0, rejectedCount: 0, acceptedWeightG: 0, qcUserId: 103, completedAt: null,
+      inspectionMode: (call.body as { inspectionMode?: string }).inspectionMode ?? 'Remote',
+      remoteSubmittedAt: null, remoteReviewDueAt: null, remoteReviewNote: null,
+    }
+    receipts = [receipt]
+    return receipt
+  })
+  api.get('/api/goods-receipts/GR-R01', () => receipts[0])
+  api.get('/api/goods-receipts/GR-R01/inspections', () => inspections)
+  api.post('/api/evidence', {
+    id: 901, batchCode: CODE, slotCode: null, source: 'InAppCapture', evidenceKind: 'ScaleTicket',
+    capturedAt: '2026-12-06T10:01:00Z', receivedAt: '2026-12-06T10:01:00Z', reviewStatus: 'Accepted', riskScore: 0, crabDetected: true,
+  })
+  api.get('/api/goods-receipts/GR-R01/evidence/901/image', file(PNG, 'image/png'))
+  api.post('/api/goods-receipts/GR-R01/remote-intake', () => {
+    const r = receipts[0] as Record<string, unknown>
+    r.acceptedCount = 1
+    r.acceptedWeightG = 350
+    const row = {
+      inspectionNo: 'QC-R01', conclusion: 'Hold', rejectReason: null, crabCode: 'CU-R01', weightG: 350,
+      intakeEvidenceId: 901, hasGradeAiWeight: false, crabInventoryStatus: 'PendingVerification', slotCode: '1',
+      boxEvidenceId: null, intakeLatitude: 8.76, intakeLongitude: 105.05, intakeCrabDetected: true,
+      intakeCapturedAt: '2026-12-06T10:01:00Z',
+    }
+    inspections = [row]
+    crabs = [crabOf('CU-R01', '1', { inventoryStatus: 'PendingVerification', receivedWeightG: 350 })]
+    return row
+  })
+  api.post('/api/goods-receipts/GR-R01/submit-remote', () => {
+    const r = receipts[0] as Record<string, unknown>
+    r.status = 'PendingVerification'
+    r.remoteSubmittedAt = '2026-12-06T10:05:00Z'
+    r.remoteReviewDueAt = '2026-12-07T10:05:00Z'
+    return r
+  })
+
+  await page.goto(`/operator/batches/${CODE}/nguon-cua`)
+  await page.getByRole('button', { name: 'Nhận lô nguồn' }).click()
+  const receiptDlg = page.getByRole('dialog', { name: 'Nhận lô nguồn' })
+  await expect(receiptDlg.locator('input[type="radio"]').nth(1)).toBeDisabled()
+  await expect(receiptDlg.getByText(/Cần kiểm trực tiếp OnSite tối thiểu 40 con/)).toBeVisible()
+  await receiptDlg.getByRole('button', { name: 'Đóng' }).first().click()
+
+  quota = {
+    ...quota,
+    eligible: true,
+    blockedReason: '',
+    onSiteAccepted: 42,
+  }
+  await page.reload()
+  await page.getByRole('button', { name: 'Nhận lô nguồn' }).click()
+  await receiptDlg.getByText('Kiểm từ xa (Remote)').click()
+  await expect(receiptDlg.getByText('Tối đa 5 con')).toBeVisible()
+  await receiptDlg.getByLabel(/Số con/).fill('1')
+  await receiptDlg.getByLabel(/Khối lượng/).fill('0.35')
+  await receiptDlg.getByLabel(/Vùng xuất xứ/).fill('Năm Căn')
+  await receiptDlg.getByRole('button', { name: 'Lập phiếu nhận' }).click()
+
+  const detailDlg = page.getByRole('dialog', { name: 'Phiếu nhận hàng' })
+  await expect(detailDlg.getByText(/Tự kiểm đầu vào · Con thứ 1\/1/)).toBeVisible()
+  const createCall = api.sent('POST', '/api/procurement-orders/PO-R01/receipts')[0]
+  expect((createCall?.body as { inspectionMode?: string })?.inspectionMode).toBe('Remote')
+
+  await detailDlg.getByLabel(/Khối lượng cân ngoài/).fill('350')
+  await detailDlg.locator('input[type="file"]').setInputFiles(photo('can-cua.png'))
+  await detailDlg.getByLabel(/Xếp tạm vào hộp/).selectOption('1')
+  await detailDlg.getByRole('button', { name: 'Ghi con thứ 1 (chờ duyệt)' }).click()
+
+  await expect(detailDlg.getByText('CU-R01')).toBeVisible()
+  const intakeCall = api.sent('POST', '/api/goods-receipts/GR-R01/remote-intake')[0]
+  expect(intakeCall?.body).toMatchObject({ weightG: 350, intakeEvidenceId: 901, slotCode: '1' })
+
+  await detailDlg.getByRole('button', { name: 'Gửi QC duyệt từ xa' }).click()
+  await expect(detailDlg.getByText('Chờ duyệt từ xa')).toBeVisible()
+  expect(api.sent('POST', '/api/goods-receipts/GR-R01/submit-remote')).toHaveLength(1)
+})
+
+test('QC duyệt phiếu kiểm đầu vào từ xa hiển thị ảnh, GPS, AI và duyệt đạt qua remote-review', async ({ page, api }) => {
+  const qcUser = await signIn(page, 'QcInspector')
+  let currentReceipt = {
+    receiptNo: 'GR-R01', poNo: 'PO-R01', lotCode: 'LOT-R01', originRegion: 'Năm Căn', harvestedOn: '2026-12-06',
+    declaredCount: 1, declaredWeightKg: 0.35, receivedAt: '2026-12-06T10:00:00Z', status: 'PendingVerification',
+    acceptedCount: 1, rejectedCount: 0, acceptedWeightG: 350, qcUserId: qcUser.userId, completedAt: null as string | null,
+    inspectionMode: 'Remote', remoteSubmittedAt: '2026-12-06T10:05:00Z', remoteReviewDueAt: '2026-12-07T10:05:00Z',
+    remoteReviewNote: null as string | null,
+  }
+
+  api.get('/api/qc/tasks', [{
+    assignmentId: 801, kind: 'IncomingInspection', batchCode: CODE, targetType: 'GoodsReceipt', targetId: 99, assignedAt: '2026-12-06T10:05:00Z',
+    location: { siteName: 'Trại Chà Là', siteType: 'Farm', address: 'Năm Căn, Cà Mau', latitude: 8.76, longitude: 105.05, contactName: 'Năm', contactPhone: '0903000111' },
+  }])
+  api.get(`/api/batches/${CODE}`, {
+    batchCode: CODE, title: 'Cua gạch Năm Căn vụ tháng 10', crabType: 'RoeCrab', status: 'InProduction', batchMode: 'P', executorName: 'HTX Cua Năm Căn', hasHolding: true,
+  })
+  api.get(`/api/batches/${CODE}/procurement-orders`, [{
+    poNo: 'PO-R01', batchCode: CODE, supplierPartyId: 10, supplierName: 'Vựa Long Bình',
+    orderedOn: '2026-12-06', agreedSpec: 'Cua thịt', quantity: 10, unitPrice: 150_000, status: 'Ordered', receivedCount: 0,
+  }])
+  api.get(`/api/batches/${CODE}/crab-units`, [
+    crabOf('CU-R01', '1', { lotCode: 'LOT-R01', inventoryStatus: 'PendingVerification', receivedWeightG: 350 }),
+  ])
+  api.get('/api/goods-receipts/GR-R01', () => currentReceipt)
+  api.get('/api/goods-receipts/GR-R01/inspections', [{
+    inspectionNo: 'QC-R01', conclusion: 'Hold', rejectReason: null, crabCode: 'CU-R01', weightG: 350,
+    intakeEvidenceId: 901, hasGradeAiWeight: false, crabInventoryStatus: 'PendingVerification', slotCode: '1',
+    boxEvidenceId: null, intakeLatitude: 8.76, intakeLongitude: 105.05, intakeCrabDetected: true,
+    intakeCapturedAt: '2026-12-06T10:01:00Z',
+  }])
+  api.get('/api/goods-receipts/GR-R01/evidence/901/image', file(PNG, 'image/png'))
+  api.post('/api/goods-receipts/GR-R01/remote-review', () => {
+    currentReceipt = { ...currentReceipt, status: 'Completed', completedAt: '2026-12-06T10:15:00Z' }
+    return currentReceipt
+  })
+
+  await page.goto(`/qc/kiem-dau-vao/GR-R01?lo=${CODE}`)
+  await expect(page.getByText('Kiểm từ xa')).toBeVisible()
+  await expect(page.getByText('AI: Có cua')).toBeVisible()
+  await expect(page.getByText('Hộp 1').first()).toBeVisible()
+  await expect(page.getByText('Cân ngoài')).toBeVisible()
+  await expect(page.getByRole('button', { name: 'Yêu cầu chụp lại' })).toBeDisabled()
+  await expect(page.getByRole('button', { name: 'Từ chối phiếu' })).toBeDisabled()
+
+  await page.getByRole('button', { name: 'Duyệt đạt' }).click()
+  await expect(page.getByText('Đã kiểm xong')).toBeVisible()
+  const reviewCall = api.sent('POST', '/api/goods-receipts/GR-R01/remote-review')[0]
+  expect(reviewCall?.body).toEqual({ decision: 'Approve', note: null })
+  expect(api.calls.filter((c) => c.path.endsWith('/final-weight') || c.path.endsWith('/gradeai'))).toEqual([])
 })

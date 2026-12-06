@@ -261,12 +261,19 @@ const MAPS = {
   },
   receipt: {
     Inspecting: ['Đang kiểm đầu vào', 'warn'],
+    PendingVerification: ['Chờ duyệt từ xa', 'info'],
+    Flagged: ['Cần bổ sung / kiểm tra', 'danger'],
     Completed: ['Đã kiểm xong', 'ok'],
     Cancelled: ['Đã huỷ', 'mute'],
   },
-  inspection: { Accepted: ['Đạt', 'ok'], Rejected: ['Loại', 'danger'], Hold: ['Giữ lại', 'warn'] },
+  inspectionMode: {
+    OnSite: ['Kiểm trực tiếp (OnSite)', 'mute'],
+    Remote: ['Kiểm từ xa (Remote)', 'info'],
+  },
+  inspection: { Accepted: ['Đạt', 'ok'], Rejected: ['Loại', 'danger'], Hold: ['Chờ duyệt', 'warn'] },
   /** Con cua. */
   crabInventory: {
+    PendingVerification: ['Chờ QC duyệt từ xa', 'warn'],
     Received: ['Mới nhận', 'mute'],
     Holding: ['Đang lưu nuôi', 'ok'],
     Graded: ['Đã phân hạng', 'info'],

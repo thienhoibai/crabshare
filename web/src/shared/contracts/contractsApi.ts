@@ -99,15 +99,7 @@ export const useUploadOfflineContract = () =>
     return (await http.post<Contract>(`/api/contracts/${contractId}/offline-upload`, form)).data
   })
 
-/** Ký tay: một bên tải bản quét PDF đã ký. Hợp đồng chờ Admin đối chiếu đủ chữ ký hai Bên rồi mới đủ chữ ký. */
-export const useSubmitScan = () =>
-  useContractAction(async ({ contractId, file }: { contractId: number; file: File }) => {
-    const form = new FormData()
-    form.append('file', file)
-    return (await http.post<Contract>(`/api/contracts/${contractId}/scan`, form)).data
-  })
-
-/** Bỏ bản ký tay đang chờ đối chiếu, quay lại ký số (bên đã tải tự rút, hoặc Admin trả lại). */
+/** Bỏ file đã ký gửi theo đường cũ (còn chờ Admin đối chiếu), quay lại ký số (bên đã gửi tự rút, hoặc Admin trả lại). */
 export const useWithdrawScan = () =>
   useContractAction(async (contractId: number) => (await http.delete<Contract>(`/api/contracts/${contractId}/scan`)).data)
 

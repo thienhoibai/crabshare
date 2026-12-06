@@ -111,7 +111,7 @@ function ContractView({ c, crumb }: { c: ContractResponse; crumb: ReactNode }) {
       {/* Câu cảnh báo pháp lý do máy chủ trả về, phải thấy trước khi ký. */}
       <OpNote>{c.legalNotice}</OpNote>
 
-      <OpPanel accent={c.canSign} title={`Vốn góp ${formatVnd(c.amount)}`} subtitle="Ký trên giấy thì gửi bản đã ký cho Admin tải lên.">
+      <OpPanel accent={c.canSign} title={`Vốn góp ${formatVnd(c.amount)}`}>
         <OpFlow steps={[
           { title: 'Chủ hộ nuôi ký', sub: farm ? `${farm.signerName} · ${formatDateTime(farm.signedAt)}` : undefined, state: farm ? 'done' : live ? 'now' : 'bad' },
           { title: 'Nhà đầu tư ký', sub: investor ? `${investor.signerName} · ${formatDateTime(investor.signedAt)}` : undefined, state: investor ? 'done' : farm && live ? 'now' : 'todo' },

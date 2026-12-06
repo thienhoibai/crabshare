@@ -67,8 +67,13 @@ public sealed class GoodsReceipt : SupplyRecord
     [Column("accepted_count")] public int AcceptedCount { get; set; }
     [Column("rejected_count")] public int RejectedCount { get; set; }
     [Column("accepted_weight_g")] public long AcceptedWeightG { get; set; }
-    /// <summary>Inspecting, Completed, Cancelled.</summary>
+    /// <summary>Inspecting, PendingVerification, Flagged, Completed, Cancelled.</summary>
     [Column("status"), MaxLength(20), Unicode(false)] public string Status { get; set; } = "Inspecting";
+    /// <summary>OnSite, Remote.</summary>
+    [Column("inspection_mode"), MaxLength(20), Unicode(false)] public string InspectionMode { get; set; } = "OnSite";
+    [Column("remote_submitted_at"), Precision(3)] public DateTimeOffset? RemoteSubmittedAt { get; set; }
+    [Column("remote_review_due_at"), Precision(3)] public DateTimeOffset? RemoteReviewDueAt { get; set; }
+    [Column("remote_review_note"), MaxLength(500)] public string? RemoteReviewNote { get; set; }
     [Column("completed_at"), Precision(3)] public DateTimeOffset? CompletedAt { get; set; }
     [Column("note"), MaxLength(300)] public string? Note { get; set; }
     [Column("created_at"), Precision(3)] public DateTimeOffset CreatedAt { get; set; }
@@ -121,6 +126,7 @@ public sealed class QcAssignment : QcRecord
 public sealed class QcInspection : QcRecord
 {
     [Column("intake_reading_id")] public Guid? IntakeReadingId { get; set; }
+    [Column("intake_evidence_id")] public long? IntakeEvidenceId { get; set; }
     [Column("inspection_no"), MaxLength(20), Unicode(false)] public string InspectionNo { get; set; } = "";
     /// <summary>Incoming, Grading, Dispatch, Dispute.</summary>
     [Column("inspection_kind"), MaxLength(20), Unicode(false)] public string InspectionKind { get; set; } = "";

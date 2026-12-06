@@ -392,4 +392,76 @@ public sealed class SettlementV15Tests(Br15Fixture f) : IClassFixture<Br15Fixtur
         Assert.Equal("Requested", requested.GetProperty("status").GetString());
         _ = qcUser;
     }
+
+    [Fact]
+    public async Task Milestone_1_unlocks_when_all_funded_crabs_are_boxed_with_photo_even_with_unboxed_restock_reserve_crab()
+    {
+        var set = await Br15Scenario.CrabsAsync(f, 2);
+        await PayoutAccountAsync(null, set.Batch.Farmer.OperatorId);
+
+        long secondAssignmentId;
+        long secondEvidenceId;
+        await using (var db = f.OpenDb())
+        {
+            var now = DateTimeOffset.UtcNow;
+            await db.Batches.Where(b => b.BatchId == set.Batch.BatchId)
+                .ExecuteUpdateAsync(s => s.SetProperty(b => b.FundedQuantity, 2));
+
+            var receipt = await db.GoodsReceipts.FirstAsync(r => r.BatchId == set.Batch.BatchId);
+            var assignments = await db.BoxAssignments.Where(a => a.BatchId == set.Batch.BatchId && a.Reason == "Stock")
+                .OrderBy(a => a.InventoryRecordId).ToListAsync();
+            Assert.Equal(2, assignments.Count);
+
+            var ev1 = new Evidence
+            {
+                BatchId = set.Batch.BatchId, SlotId = assignments[0].SlotId, CrabUnitId = assignments[0].CrabUnitId,
+                MediaType = "Photo", Source = "FarmApi", EvidenceKind = "Stocking", FileUri = "devices/b1.jpg",
+                Sha256 = new string('1', 64), CapturedAt = now, ReceivedAt = now, ReviewStatus = "Accepted", RiskScore = 0m, CreatedAt = now,
+            };
+            var ev2 = new Evidence
+            {
+                BatchId = set.Batch.BatchId, SlotId = assignments[1].SlotId, CrabUnitId = assignments[1].CrabUnitId,
+                MediaType = "Photo", Source = "InAppCapture", EvidenceKind = "Stocking", FileUri = "evidence/b2.jpg",
+                Sha256 = new string('2', 64), CapturedAt = now, ReceivedAt = now, ReviewStatus = "Accepted", RiskScore = 0m, CreatedAt = now,
+            };
+            db.Evidences.AddRange(ev1, ev2);
+            await db.SaveChangesAsync();
+
+            assignments[0].EvidenceId = ev1.EvidenceRecordId;
+            // Để trống ảnh con thứ 2 trước để xác nhận mốc 1 vẫn báo thiếu đúng 1 con.
+            secondAssignmentId = assignments[1].InventoryRecordId;
+            secondEvidenceId = ev2.EvidenceRecordId;
+
+            // Thêm 1 con dự phòng thả bù đang ở trạng thái Received (chưa xếp hộp, ReplacesCrabUnitId = null).
+            db.CrabUnits.Add(new CrabUnit
+            {
+                CrabCode = $"CU{Guid.NewGuid():N}"[..10].ToUpperInvariant(),
+                BatchId = set.Batch.BatchId,
+                SupplyLotId = receipt.SupplyLotId,
+                GoodsReceiptId = receipt.SupplyRecordId,
+                Species = "Scylla paramamosain",
+                Sex = "Male",
+                Maturity = "Mature",
+                ReceivedWeightG = 400,
+                InventoryStatus = "Received",
+                ReceivedAt = now,
+                CreatedAt = now,
+                UpdatedAt = now,
+            });
+            await db.SaveChangesAsync();
+        }
+
+        using var farmer = set.Batch.Farmer.Client(f);
+        Assert.Contains("Còn 1 con chưa có ảnh thả cua", await DetailAsync(await farmer.PostAsync($"/api/batches/{set.Batch.Code}/tranches/1/request", null)));
+
+        // Bổ sung đủ ảnh cho 2/2 con được cấp vốn; con thứ 3 vẫn ở trạng thái Received chờ thả bù -> mốc 1 phải mở.
+        await using (var db = f.OpenDb())
+        {
+            await db.BoxAssignments.Where(a => a.InventoryRecordId == secondAssignmentId)
+                .ExecuteUpdateAsync(s => s.SetProperty(a => a.EvidenceId, secondEvidenceId));
+        }
+
+        var requested = await Br15Fixture.Body(await farmer.PostAsync($"/api/batches/{set.Batch.Code}/tranches/1/request", null));
+        Assert.Equal("Requested", requested.GetProperty("status").GetString());
+    }
 }
