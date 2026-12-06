@@ -78,12 +78,15 @@ public sealed partial class SourcingService(AppDbContext db, ICurrentUser me, Ti
         var created = await db.InTransactionAsync(async () =>
         {
             await audit.LockAsync(ct);
-            var po = await db.ProcurementOrders.SingleOrDefaultAsync(p => p.PoNo == poNo, ct)
+            var po = await db.ProcurementOrders
+                         .FromSqlInterpolated($"SELECT * FROM dbo.supply_record WITH (UPDLOCK, HOLDLOCK) WHERE record_type = 'ProcurementOrder' AND po_no = {poNo}")
+                         .SingleOrDefaultAsync(ct)
                      ?? throw new NotFoundException("sourcing.po_not_found", "Không tìm thấy đơn mua nguồn.");
             var batch = await db.Batches.SingleAsync(b => b.BatchId == po.BatchId, ct);
             await access.RequireOperatorAsync(batch, ct);
             if (po.Status is "Cancelled" or "Received")
                 throw new BusinessRuleException("sourcing.po_closed", "Đơn mua nguồn đã đóng.");
+            await RequireAcceptCapacityAsync(po, batch, forInspect: false, ct);
             if (req.SiteId is { } siteId)
             {
                 var ownParty = await parties.PartyIdOfOperatorAsync(batch.OperatorId, ct);
@@ -117,7 +120,7 @@ public sealed partial class SourcingService(AppDbContext db, ICurrentUser me, Ti
             await audit.WriteAsync("goods_receipt", receipt.SupplyRecordId, "create", null,
                 new { receipt.ReceiptNo, po.PoNo, lot.LotCode, lot.DeclaredCount, lot.DeclaredWeightKg, receipt.QcUserId }, ct);
             return (receipt.ReceiptNo, assignment.QcUserId, qcCreated, batch.BatchCode, lot.DeclaredCount);
-        }, ct);
+        }, ct, IsolationLevel.Serializable);
         if (emailNotifier is not null && created.qcCreated)
             await emailNotifier.NotifyQcAssignedAsync(created.QcUserId, QcAssignmentKinds.IncomingInspection, created.BatchCode,
                 $"Phiếu nhận {created.ReceiptNo}", $"Số con khai báo: {created.DeclaredCount:N0} con", ct);
@@ -161,6 +164,8 @@ public sealed partial class SourcingService(AppDbContext db, ICurrentUser me, Ti
             CrabUnit? unit = null;
             if (accepted)
             {
+                var po = await db.ProcurementOrders.SingleAsync(p => p.SupplyRecordId == lot.ProcurementOrderId, ct);
+                await RequireAcceptCapacityAsync(po, batch, forInspect: true, ct);
                 unit = new CrabUnit
                 {
                     CrabCode = Codes.New("CU", 8), BatchId = batch.BatchId, SupplyLotId = lot.SupplyRecordId, GoodsReceiptId = receipt.SupplyRecordId,
@@ -198,6 +203,25 @@ public sealed partial class SourcingService(AppDbContext db, ICurrentUser me, Ti
                     new { receipt.ReceiptNo, reading.StationCode, reading.IsDemo, reading.CapturedAt, WeightG = weight }, ct);
             return new InspectionResponse(inspection.InspectionNo, inspection.Conclusion, inspection.RejectReason, unit?.CrabCode, weight);
         }, ct, IsolationLevel.Serializable);
+    }
+
+    private async Task RequireAcceptCapacityAsync(ProcurementOrder po, Batch batch, bool forInspect, CancellationToken ct)
+    {
+        var acceptedForPo = await db.GoodsReceipts
+            .Where(r => r.Status != "Cancelled" && db.SupplyLots.Any(l => l.SupplyRecordId == r.SupplyLotId && l.ProcurementOrderId == po.SupplyRecordId))
+            .SumAsync(r => (int?)r.AcceptedCount, ct) ?? 0;
+        if (acceptedForPo >= po.Quantity)
+        {
+            var msg = forInspect
+                ? $"Đơn mua nguồn đã nhận đủ {po.Quantity}/{po.Quantity} con đạt; không nhận thêm (hãy hoàn tất phiếu)."
+                : $"Đơn mua nguồn đã nhận đủ {po.Quantity}/{po.Quantity} con đạt; không lập thêm phiếu nhận.";
+            throw new BusinessRuleException("sourcing.po_fulfilled", msg);
+        }
+
+        var cap = (batch.FundedQuantity ?? batch.SeedQuantity) + await MaxRestockAsync(batch, ct);
+        var acceptedForBatch = await db.CrabUnits.CountAsync(c => c.BatchId == batch.BatchId, ct);
+        if (acceptedForBatch >= cap)
+            throw new BusinessRuleException("sourcing.exceeds_funded", $"Lô đã nhận đủ tối đa {cap} con (gồm dự phòng thả bù) (BR-098, BR-121).");
     }
 
     internal static bool MatchesCrabType(string crabType, string? sex, string? maturity) => crabType switch

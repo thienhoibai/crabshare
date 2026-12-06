@@ -453,4 +453,64 @@ public sealed class SourcingHoldingTests(Br15Fixture f) : IClassFixture<Br15Fixt
         Assert.Equal(o.Batch.BatchId, devImg.BatchId);
         Assert.Equal(crab.CrabUnitId, devImg.CrabUnitId);
     }
+
+    [Fact]
+    public async Task Incoming_inspection_cannot_accept_more_than_po_quantity_across_partial_receipts()
+    {
+        var (o, supplier) = await OpenBatchAsync();
+        var po = await Br15Fixture.Body(await Br15Fixture.PostJson(o.Farmer, $"/api/batches/{o.Batch.Code}/procurement-orders", new
+        {
+            supplierPartyId = supplier, orderedOn = DateOnly.FromDateTime(DateTime.UtcNow), agreedSpec = "Cua thịt 350–450 g", quantity = 3, unitPrice = 250_000,
+        }));
+        var poNo = po.GetProperty("poNo").GetString()!;
+
+        // Phiếu #1: giao 3 con -> đạt 2, loại 1 -> hoàn tất -> PO chuyển PartiallyReceived (2/3).
+        var r1 = await Br15Fixture.Body(await Br15Fixture.PostJson(o.Farmer, $"/api/procurement-orders/{poNo}/receipts", new
+        {
+            originRegion = "Năm Căn, Cà Mau", harvestedOn = DateOnly.FromDateTime(DateTime.UtcNow.AddDays(-1)), declaredSpecies = "Scylla paramamosain",
+            declaredCount = 3, declaredWeightKg = 1.2m,
+        }));
+        var r1No = r1.GetProperty("receiptNo").GetString()!;
+        using (var qc1 = f.Client(r1.GetProperty("qcUserId").GetInt64(), Roles.QcInspector))
+        {
+            await Br15Fixture.Body(await Br15Fixture.PostJson(qc1, $"/api/goods-receipts/{r1No}/inspections", Inspection()));
+            await Br15Fixture.Body(await Br15Fixture.PostJson(qc1, $"/api/goods-receipts/{r1No}/inspections", Inspection(weight: 400m)));
+            await Br15Fixture.Body(await Br15Fixture.PostJson(qc1, $"/api/goods-receipts/{r1No}/inspections", Inspection(twoClaws: false)));
+            var done1 = await Br15Fixture.Body(await qc1.PostAsync($"/api/goods-receipts/{r1No}/complete", null));
+            Assert.Equal("Completed", done1.GetProperty("status").GetString());
+        }
+
+        // Phiếu #2: vựa chở dư 3 con để bù phần thiếu 1 con -> đạt 1 con nữa (tổng 3/3) -> con thứ 2 đạt bị chặn.
+        var r2 = await Br15Fixture.Body(await Br15Fixture.PostJson(o.Farmer, $"/api/procurement-orders/{poNo}/receipts", new
+        {
+            originRegion = "Năm Căn, Cà Mau", harvestedOn = DateOnly.FromDateTime(DateTime.UtcNow), declaredSpecies = "Scylla paramamosain",
+            declaredCount = 3, declaredWeightKg = 1.2m,
+        }));
+        var r2No = r2.GetProperty("receiptNo").GetString()!;
+        using (var qc2 = f.Client(r2.GetProperty("qcUserId").GetInt64(), Roles.QcInspector))
+        {
+            await Br15Fixture.Body(await Br15Fixture.PostJson(qc2, $"/api/goods-receipts/{r2No}/inspections", Inspection(weight: 390m)));
+            var overPo = await Br15Fixture.PostJson(qc2, $"/api/goods-receipts/{r2No}/inspections", Inspection(weight: 395m));
+            Assert.Equal("sourcing.po_fulfilled", await Br15Fixture.ErrorCode(overPo));
+
+            // Lập thêm phiếu #3 khi tổng con đạt trên PO đã đủ 3/3 cũng bị chặn.
+            var r3Denied = await Br15Fixture.PostJson(o.Farmer, $"/api/procurement-orders/{poNo}/receipts", new
+            {
+                originRegion = "Năm Căn, Cà Mau", harvestedOn = DateOnly.FromDateTime(DateTime.UtcNow), declaredSpecies = "Scylla paramamosain",
+                declaredCount = 1, declaredWeightKg = 0.4m,
+            });
+            Assert.Equal("sourcing.po_fulfilled", await Br15Fixture.ErrorCode(r3Denied));
+
+            var done2 = await Br15Fixture.Body(await qc2.PostAsync($"/api/goods-receipts/{r2No}/complete", null));
+            Assert.Equal("Completed", done2.GetProperty("status").GetString());
+        }
+
+        var orders = await Br15Fixture.Body(await o.Farmer.GetAsync($"/api/batches/{o.Batch.Code}/procurement-orders"));
+        var poAfter = orders.EnumerateArray().Single(x => x.GetProperty("poNo").GetString() == poNo);
+        Assert.Equal("Received", poAfter.GetProperty("status").GetString());
+        Assert.Equal(3, poAfter.GetProperty("receivedCount").GetInt32());
+
+        await using var db = f.OpenDb();
+        Assert.Equal(3, await db.CrabUnits.CountAsync(c => c.BatchId == o.Batch.BatchId));
+    }
 }
