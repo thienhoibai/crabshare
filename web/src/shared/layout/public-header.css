@@ -351,3 +351,45 @@
     transition: none;
   }
 }
+
+.public-masthead { --gut: clamp(20px, 5vw, 80px); --nav-h: 74px; }
+/* The same account menu and public links as the catalogue, on a full-width masthead. */
+.public-masthead .pub-nav, .public-masthead .pub-nav :is(.pub-logo, .pub-acct) {
+  --pub-fg: #f5faf5;
+  --pub-muted: #dfebe1;
+  --pub-hover: #21473c;
+  --pub-pill-bg: transparent;
+  --pub-line: #537266;
+  --pub-active-bg: #d7e9d8;
+  --pub-accent: #e2efdf;
+  --pub-accent-hover: #ffffff;
+  --pub-on-accent: #17382e;
+}
+.public-masthead .pub-nav { top: 0; padding: 0; background: #092924; border-bottom: 1px solid #28483d; }
+.public-masthead .pub-nav__in {
+  width: min(calc(100% - var(--gut) * 2), 1320px); height: var(--nav-h); padding: 0;
+  border: 0; border-radius: 0; background: transparent; box-shadow: none; backdrop-filter: none;
+}
+.public-masthead .pub-logo { gap: 8px; font-size: 23px; letter-spacing: -.055em; }
+.public-masthead .pub-nav__links { gap: 6px; padding: 0; }
+.public-masthead .pub-nav__cta { border-radius: 5px; box-shadow: none; }
+.public-masthead .pub-nav__login { font-weight: 550; }
+
+@media (max-width: 900px) {
+  .public-masthead { --nav-h: 96px; }
+  .public-masthead .pub-nav__in { grid-template-rows: 54px 42px; }
+  .public-masthead .pub-nav__links { justify-content: flex-start; }
+  .public-masthead .pub-nav__links a:first-child { padding-left: 0; }
+}
+@media (max-width: 660px) {
+  .public-masthead .pub-logo { font-size: 20px; }
+  .public-masthead .pub-nav__links { justify-content: space-between; gap: 0; }
+  .public-masthead .pub-nav__links a { padding-inline: 5px; }
+}
+@media (max-width: 380px) {
+  .public-masthead .pub-nav__in { width: calc(100% - 24px); }
+  .public-masthead .pub-nav .pub-logo { font-size: 18px; gap: 5px; }
+  .public-masthead .pub-nav .pub-logo__img { width: 26px; }
+  .public-masthead .pub-acct { gap: 2px; }
+  .public-masthead .pub-nav__login, .public-masthead .pub-nav__cta { padding-inline: 9px; }
+}

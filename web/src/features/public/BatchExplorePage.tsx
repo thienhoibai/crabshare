@@ -1,11 +1,14 @@
 /* /lo — Lô đang gọi vốn hoặc nhận đặt trước (GET /api/batches, WF-03/04). Trang công khai, thay cho cửa hàng bán lẻ cũ. */
 import { useState } from 'react'
+import { useSearchParams } from 'react-router'
 import { ArrowRight, CalendarClock, Users } from '../../shared/ui/icons'
 import type { ExploreBatchResponse, PagedResultOfExploreBatchResponse } from '../../shared/api/api.gen'
 import SiteShell from '../../shared/layout/SiteShell'
 import {
   OpBadge, OpCard, OpEmpty, OpHeading, OpMeter, OpTabs, QueryView, Select, StatusBadge, crabImg, formatDate, formatVnd, label, options, useGet,
 } from '../../shared/ui/console'
+import './public-catalogue.css'
+import '../../shared/layout/public-scroll.css'
 import { isAwaitingFundingForPreorder, isFunding, isTemporarilyFullPreorder, priceRange, takesPreorders } from './batchView'
 
 type Filter = 'all' | 'preorder' | 'funding'
@@ -21,7 +24,7 @@ function BatchCard({ b, customer }: { b: ExploreBatchResponse; customer: boolean
   return (
     <OpCard
       href={`${customer ? '/khach/lo' : '/lo'}/${encodeURIComponent(b.batchCode)}`}
-      image={crabImg(b.crabType, 640)}
+      image={crabImg(customer ? b.crabType : label('crabType', b.crabType), 640)}
       badge={customer ? undefined : <StatusBadge kind="batch" value={b.status} />}
       title={b.title}
       sub={`${b.batchCode} · ${label('crabType', b.crabType)}${b.executorName ? ` · ${b.executorName}` : ''}`}
@@ -65,7 +68,15 @@ function BatchCard({ b, customer }: { b: ExploreBatchResponse; customer: boolean
 }
 
 export default function BatchExplorePage({ customer = false }: { customer?: boolean }) {
-  const [filter, setFilter] = useState<Filter>('all')
+  const [searchParams, setSearchParams] = useSearchParams()
+  const requested = searchParams.get('filter')
+  const filter: Filter = requested === 'funding' || requested === 'preorder' ? requested : 'all'
+  function setFilter(next: Filter) {
+    const params = new URLSearchParams(searchParams)
+    if (next === 'all') params.delete('filter')
+    else params.set('filter', next)
+    setSearchParams(params, { preventScrollReset: true })
+  }
   const [crabType, setCrabType] = useState('')
   const batches = useGet<PagedResultOfExploreBatchResponse>('/api/batches', { scope: 'open', crabType, pageSize: 60 })
   const crabFilter = (
@@ -77,15 +88,14 @@ export default function BatchExplorePage({ customer = false }: { customer?: bool
 
   const content = (
     <>
-      <OpHeading eyebrow={customer ? undefined : 'Lô đang mở'} title={customer ? 'Lô nhận đặt trước' : 'Chọn một Lô để đặt trước hoặc góp vốn'}
-        action={customer ? crabFilter : undefined} />
-      {!customer && <div className="op-toolbar">
+      {customer && <OpHeading title="Lô nhận đặt trước" action={crabFilter} />}
+      {!customer && <div className="lot-toolbar">
         <OpTabs<Filter>
           value={filter}
           onChange={setFilter}
           items={[{ key: 'all', label: 'Tất cả' }, { key: 'preorder', label: 'Nhận đặt trước' }, { key: 'funding', label: 'Đang gọi vốn' }]}
         />
-        {crabFilter}
+        <label className="lot-toolbar__type">Loại cua {crabFilter}</label>
       </div>}
       <QueryView query={batches}>
         {(page) => {
@@ -94,10 +104,32 @@ export default function BatchExplorePage({ customer = false }: { customer?: bool
             return filter === 'funding' ? isFunding(b) : filter === 'preorder' ? takesPreorders(b) : true
           })
           if (rows.length === 0) return <OpEmpty title={customer ? 'Chưa có lô nhận đặt trước' : 'Chưa có Lô nào khớp bộ lọc'} />
-          return <div className={customer ? 'op-cards customer-catalogue' : 'op-cards'}>{rows.map((b) => <BatchCard key={b.batchCode} b={b} customer={customer} />)}</div>
+          const cards = rows.map((b) => <BatchCard key={b.batchCode} b={b} customer={customer} />)
+          if (customer) return <div className="op-cards customer-catalogue">{cards}</div>
+          return <>
+            <h2 className="lot-results" aria-live="polite">{rows.length} lô{filter === 'funding' ? ' đang gọi vốn' : filter === 'preorder' ? ' nhận đặt trước' : ' đang mở'}</h2>
+            <div className="op-cards lot-grid">{cards}</div>
+          </>
         }}
       </QueryView>
     </>
   )
-  return customer ? content : <SiteShell>{content}</SiteShell>
+  return customer ? content : (
+    <SiteShell bare className="lot-page">
+      <main className="lot-catalogue">
+        <header className="lot-cover">
+          <div className="lot-cover__inner">
+            <div className="lot-cover__copy">
+              <a href="/" className="lot-cover__home">Trang chủ</a><span className="lot-cover__crumb"> / Lô đang mở</span>
+              <h1>Chọn một lô để <em>đặt trước</em> hoặc góp vốn</h1>
+            </div>
+            <figure className="lot-cover__photo">
+              <img src="/minhbach/crab-ras.webp" alt="Người nuôi kiểm tra dãy hộp nuôi cua trong trại" width="820" height="520" />
+            </figure>
+          </div>
+        </header>
+        <div className="lot-index">{content}</div>
+      </main>
+    </SiteShell>
+  )
 }
