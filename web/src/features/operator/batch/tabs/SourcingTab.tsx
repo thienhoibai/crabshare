@@ -3,9 +3,10 @@
    GET/POST /api/batches/{code}/procurement-orders, POST /api/procurement-orders/{poNo}/receipts,
    GET /api/batches/{code}/goods-receipts, GET /api/goods-receipts/{receiptNo}. */
 import { useState } from 'react'
+import { Link } from 'react-router'
 import { PackagePlus, Plus } from '../../../../shared/ui/icons'
 import type {
-  GoodsReceiptRequest, GoodsReceiptResponse, HoldingResponse, InspectionResponse, PartySiteResponse, PartySummaryResponse, ProcurementOrderRequest, ProcurementOrderResponse,
+  CrabUnitResponse, GoodsReceiptRequest, GoodsReceiptResponse, HoldingResponse, InspectionResponse, PartySiteResponse, PartySummaryResponse, ProcurementOrderRequest, ProcurementOrderResponse,
 } from '../../../../shared/api/api.gen'
 import {
   DecimalInput, Field, Input, MoneyInput, NumberInput, OpBtn, OpConfirm, OpEmpty, OpFacts, OpKv, OpMeter, OpModal, OpMore, OpNote, OpPanel, OpTable, QueryView,
@@ -198,16 +199,39 @@ function ReceiptDetail({ receiptNo, onClose }: { receiptNo: string; onClose: () 
 
 export default function SourcingTab({ code, batch: b }: BatchTabProps) {
   const api = `/api/batches/${encodeURIComponent(code)}`
-  const orders = useGet<ProcurementOrderResponse[]>(`${api}/procurement-orders`)
-  const receipts = useGet<GoodsReceiptResponse[]>(`${api}/goods-receipts`)
+  const canOrder = CAN_ORDER.includes(b.status)
+  const funded = b.fundedQuantity ?? b.plannedQuantity
+  const receipts = useGet<GoodsReceiptResponse[]>(`${api}/goods-receipts`, undefined, {
+    staleTime: 0,
+    refetchInterval: (q) => {
+      if (!canOrder) return false
+      const list = q.state.data ?? []
+      const openReceipt = list.some((r) => r.status === 'Inspecting')
+      const accepted = list.reduce((sum, r) => sum + r.acceptedCount, 0)
+      return b.status === 'Sourcing' || openReceipt || accepted < funded ? 3_000 : false
+    },
+  })
+  const liveSourcing = canOrder && (
+    b.status === 'Sourcing'
+    || (receipts.data ?? []).some((r) => r.status === 'Inspecting')
+    || (receipts.data ?? []).reduce((sum, r) => sum + r.acceptedCount, 0) < funded
+  )
+  const orders = useGet<ProcurementOrderResponse[]>(`${api}/procurement-orders`, undefined, {
+    staleTime: 0,
+    refetchInterval: liveSourcing ? 3_000 : false,
+  })
   const holding = useGet<HoldingResponse>(b.hasHolding ? `${api}/holding` : null, undefined, { retry: false })
   const [ordering, setOrdering] = useState(false)
   const [receiving, setReceiving] = useState<ProcurementOrderResponse | null>(null)
   const [viewing, setViewing] = useState<string | null>(null)
-  const canOrder = CAN_ORDER.includes(b.status)
-  const funded = b.fundedQuantity ?? b.plannedQuantity
+  const crabs = useGet<CrabUnitResponse[]>(b.hasHolding && canOrder ? `${api}/crab-units` : null, undefined, {
+    retry: false,
+    staleTime: 0,
+    refetchInterval: liveSourcing ? 3_000 : false,
+  })
   const ordered = (orders.data ?? []).filter((o) => o.status !== 'Cancelled').reduce((sum, o) => sum + o.quantity, 0)
   const received = (orders.data ?? []).reduce((sum, o) => sum + o.receivedCount, 0)
+  const waitingToBox = (crabs.data ?? []).filter((c) => c.inventoryStatus === 'Received').length
 
   return (
     <>
@@ -217,6 +241,19 @@ export default function SourcingTab({ code, batch: b }: BatchTabProps) {
         { label: 'Đã đặt mua', value: `${ordered} con`, tone: 'info' },
         { label: 'Đã nhận vào tồn', value: `${received} con`, tone: 'ok' },
       ]} />
+
+      {!b.hasHolding && received > 0 && (
+        <OpNote tone="info">
+          Lô thương mại không lưu nuôi — cua đạt kiểm đầu vào đi thẳng sang bước cân phân hạng.{' '}
+          <Link className="op-link" to={`/operator/batches/${encodeURIComponent(code)}/thu-hoach`}>Sang Thu hoạch và phân hạng</Link>
+        </OpNote>
+      )}
+      {b.hasHolding && waitingToBox > 0 && (
+        <OpNote tone="ok">
+          Đang có <b>{waitingToBox} con</b> vừa kiểm đạt chờ xếp vào hộp.{' '}
+          <Link className="op-link" to={`/operator/batches/${encodeURIComponent(code)}/luu-nuoi`}>Sang Lưu nuôi xếp hộp ngay</Link>
+        </OpNote>
+      )}
 
       <OpPanel
         title="Đơn mua nguồn"

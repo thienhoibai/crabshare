@@ -209,3 +209,61 @@ test('tab Lưu nuôi hiển thị đủ 6 hộp cùng dàn theo trạng thái (x
   const assignment = page.getByRole('dialog', { name: 'Xếp cua vào hộp' })
   await expect(assignment.getByRole('button', { name: /Hộp 2/ })).toHaveAttribute('aria-pressed', 'true')
 })
+
+test('AssignBoxDialog ưu tiên con QC vừa kiểm mới nhất và SourcingTab chỉ dẫn đúng theo hasHolding', async ({ page, api }) => {
+  api.get(`/api/batches/${CODE}/crab-units`, [
+    crabOf('C-OLD', null, { inventoryStatus: 'Received', receivedWeightG: 350, receivedAt: '2026-12-06T05:00:00Z' }),
+    crabOf('C-NEW', null, { inventoryStatus: 'Received', receivedWeightG: 390, receivedAt: '2026-12-06T05:05:00Z' }),
+  ])
+  api.get(`/api/batches/${CODE}/procurement-orders`, [{
+    poNo: 'PO-01', batchCode: CODE, supplierPartyId: 10, supplierName: 'Vựa Long Bình',
+    orderedOn: '2026-12-06', agreedSpec: '350-450g', quantity: 2, unitPrice: 150_000, status: 'PartiallyReceived', receivedCount: 1,
+  }])
+
+  // 1. Lô có lưu nuôi đang Sourcing -> ưu tiên con mới nhất C-NEW trong modal và có link sang Lưu nuôi ở tab Nguồn cua.
+  api.get(`/api/operators/me/batches/${CODE}`, batchOf({ status: 'Sourcing', hasHolding: true }))
+  await page.goto(`/operator/batches/${CODE}/luu-nuoi`)
+  await page.getByRole('button', { name: 'Xếp cua vào hộp' }).click()
+  const dialog = page.getByRole('dialog', { name: 'Xếp cua vào hộp' })
+  await expect(dialog.getByRole('combobox', { name: 'Con cua' })).toHaveValue('C-NEW')
+  await dialog.getByRole('button', { name: 'Đóng' }).first().click()
+
+  await page.goto(`/operator/batches/${CODE}/nguon-cua`)
+  await expect(page.getByText(/Đang có 2 con vừa kiểm đạt chờ xếp vào hộp/)).toBeVisible()
+  await expect(page.getByRole('link', { name: 'Sang Lưu nuôi xếp hộp ngay' })).toBeVisible()
+
+  // 2. Lô không lưu nuôi (hasHolding: false) -> chỉ dẫn đi thẳng sang Thu hoạch và phân hạng.
+  api.get(`/api/operators/me/batches/${CODE}`, batchOf({ status: 'Sourcing', hasHolding: false }))
+  await page.goto(`/operator/batches/${CODE}/nguon-cua`)
+  await expect(page.getByText(/Lô thương mại không lưu nuôi/)).toBeVisible()
+  await expect(page.getByRole('link', { name: 'Sang Thu hoạch và phân hạng' })).toBeVisible()
+})
+
+test('tab Lưu nuôi vẫn tự cập nhật con QC vừa duyệt khi Lô đã chuyển sang InProduction sau con đầu tiên', async ({ page, api }) => {
+  let qcApproved = false
+  api.get(`/api/operators/me/batches/${CODE}`, batchOf({ status: 'InProduction', hasHolding: true, fundedQuantity: 6 }))
+  api.get(`/api/batches/${CODE}/crab-units`, () => (qcApproved
+    ? [
+      crabOf('C-000101', '1', { inventoryStatus: 'Holding' }),
+      crabOf('C-NEXT', null, { inventoryStatus: 'Received', receivedWeightG: 405, receivedAt: '2026-12-06T06:00:00Z' }),
+    ]
+    : [crabOf('C-000101', '1', { inventoryStatus: 'Holding' })]))
+  api.get('/api/boxes/layout', () => boxLayoutOf([
+    boxOf('1', 'Occupied', { rowCode: 'A', rackNo: 1, tierNo: 1, columnNo: 1, batchCode: CODE }),
+    boxOf('2', 'Available', { rowCode: 'A', rackNo: 1, tierNo: 1, columnNo: 2 }),
+  ]))
+  api.get(`/api/batches/${CODE}/boxes`, [{
+    slotCode: '1', slotStatus: 'Occupied', rowCode: 'A', rackNo: 1,
+    tierNo: 1, columnNo: 1, crabCode: 'C-000101', crabCondition: 'Healthy', assignedAt: '2026-12-06T05:00:00Z',
+  }])
+
+  await page.goto(`/operator/batches/${CODE}/luu-nuoi`)
+  await page.getByRole('button', { name: 'Danh sách hộp' }).click()
+  await page.getByRole('button', { name: /^2 / }).click()
+
+  const dialog = page.getByRole('dialog', { name: 'Xếp cua vào hộp' })
+  await expect(dialog.getByText('Không còn con nào chờ xếp hộp.')).toBeVisible()
+
+  qcApproved = true
+  await expect(dialog.getByRole('combobox', { name: 'Con cua' })).toHaveValue('C-NEXT', { timeout: 6000 })
+})

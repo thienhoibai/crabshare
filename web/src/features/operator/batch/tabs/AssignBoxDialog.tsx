@@ -27,7 +27,7 @@ import {
   useGet,
 } from '../../../../shared/ui/console'
 import type { BoxLayoutResponse } from '../../boxes/boxTypes'
-import { actionError, useAction, usePhotoUpload } from '../../opA'
+import { actionError, hourMinute, useAction, usePhotoUpload } from '../../opA'
 import BoxGridPicker, { mergePickerSlots } from './BoxGridPicker'
 
 type Mode = 'stock' | 'restock'
@@ -43,7 +43,12 @@ export default function AssignBoxDialog({ code, boxes, crabs, presetSlot, preset
 }) {
   const layout = useGet<BoxLayoutResponse>('/api/boxes/layout')
   const devices = useGet<DeviceResponse[]>('/api/operators/me/devices', undefined, { retry: false })
-  const waiting = crabs.filter((c) => c.inventoryStatus === 'Received')
+  const waiting = useMemo(
+    () => crabs
+      .filter((c) => c.inventoryStatus === 'Received')
+      .sort((a, b) => Date.parse(b.receivedAt) - Date.parse(a.receivedAt)),
+    [crabs],
+  )
   // Con đã chết mà chưa có con nào thả bù thay; hộp thả bù là hộp cuối cùng con đó đã ở.
   const unreplaced = crabs.filter((c) => c.inventoryStatus === 'Dead' && c.boxes.length > 0 && !crabs.some((n) => n.replacesCrabCode === c.crabCode))
   const [mode, setMode] = useState<Mode>(presetReplaces ? 'restock' : 'stock')
@@ -59,8 +64,8 @@ export default function AssignBoxDialog({ code, boxes, crabs, presetSlot, preset
   const [elapsedSec, setElapsedSec] = useState(0)
   const upload = usePhotoUpload()
 
-  // Chưa chọn thì lấy dòng đầu của danh sách, đúng như ô chọn đang hiện.
-  const crabCode = pickedCrab || waiting[0]?.crabCode || ''
+  // Chưa chọn thì ưu tiên con QC vừa kiểm mới nhất còn chờ xếp.
+  const crabCode = (pickedCrab && waiting.some((c) => c.crabCode === pickedCrab) ? pickedCrab : waiting[0]?.crabCode) || ''
   const replaces = pickedDead || unreplaced[0]?.crabCode || ''
   const dead = unreplaced.find((c) => c.crabCode === replaces)
   const targetSlot = mode === 'restock' ? dead?.boxes[dead.boxes.length - 1]?.slotCode ?? '' : slotCode
@@ -180,9 +185,17 @@ export default function AssignBoxDialog({ code, boxes, crabs, presetSlot, preset
       )}
       {waiting.length === 0 ? <OpNote tone="danger">Không còn con nào chờ xếp hộp.</OpNote> : (
         <>
-          <Field label="Con cua" required>
+          <Field
+            label="Con cua"
+            required
+            hint={waiting.length > 1 ? `Còn ${waiting.length} con chờ xếp · ưu tiên con QC vừa kiểm mới nhất` : undefined}
+          >
             <Select value={crabCode} onChange={(e) => setCrabCode(e.target.value)}>
-              {waiting.map((c) => <option key={c.crabCode} value={c.crabCode}>{c.crabCode} · {c.receivedWeightG} g</option>)}
+              {waiting.map((c) => (
+                <option key={c.crabCode} value={c.crabCode}>
+                  {c.crabCode} · {c.receivedWeightG} g{c.receivedAt ? ` · ${hourMinute(c.receivedAt)}` : ''}
+                </option>
+              ))}
             </Select>
           </Field>
           {mode === 'stock' ? (
