@@ -1,5 +1,5 @@
 import { expect, signIn, test } from './support/app'
-import { CODE, batchOf, boxLayoutOf, boxOf, crabOf, deviceOf, mockOperator, noDevReload } from './support/operator'
+import { CODE, batchOf, boxLayoutOf, boxOf, crabOf, deviceOf, fact, mockOperator, noDevReload } from './support/operator'
 
 test.beforeEach(async ({ page, api }) => {
   mockOperator(api)
@@ -229,12 +229,14 @@ test('AssignBoxDialog ưu tiên con QC vừa kiểm mới nhất và SourcingTab
   await dialog.getByRole('button', { name: 'Đóng' }).first().click()
 
   await page.goto(`/operator/batches/${CODE}/nguon-cua`)
+  await expect(fact(page, 'Thả bù tối đa')).toHaveText('54 con')
   await expect(page.getByText(/Đang có 2 con vừa kiểm đạt chờ xếp vào hộp/)).toBeVisible()
   await expect(page.getByRole('link', { name: 'Sang Lưu nuôi xếp hộp ngay' })).toBeVisible()
 
   // 2. Lô không lưu nuôi (hasHolding: false) -> chỉ dẫn đi thẳng sang Thu hoạch và phân hạng.
   api.get(`/api/operators/me/batches/${CODE}`, batchOf({ status: 'Sourcing', hasHolding: false }))
   await page.goto(`/operator/batches/${CODE}/nguon-cua`)
+  await expect(fact(page, 'Thả bù tối đa')).toHaveText('—')
   await expect(page.getByText(/Lô thương mại không lưu nuôi/)).toBeVisible()
   await expect(page.getByRole('link', { name: 'Sang Thu hoạch và phân hạng' })).toBeVisible()
 })
@@ -266,4 +268,42 @@ test('tab Lưu nuôi vẫn tự cập nhật con QC vừa duyệt khi Lô đã c
 
   qcApproved = true
   await expect(dialog.getByRole('combobox', { name: 'Con cua' })).toHaveValue('C-NEXT', { timeout: 6000 })
+})
+
+test('Nhận lô nguồn chặn khai báo vượt số con còn lại của đơn hoặc khi đang có phiếu chờ kiểm đủ', async ({ page, api }) => {
+  api.get(`/api/operators/me/batches/${CODE}`, batchOf({ status: 'Sourcing', hasHolding: true }))
+  api.get(`/api/batches/${CODE}/procurement-orders`, [{
+    poNo: 'PO-01', batchCode: CODE, supplierPartyId: 10, supplierName: 'Vựa Long Bình',
+    orderedOn: '2026-12-06', agreedSpec: '350-450g', quantity: 7, unitPrice: 150_000, status: 'Ordered', receivedCount: 0,
+  }])
+  api.get(`/api/batches/${CODE}/goods-receipts`, [])
+
+  await page.goto(`/operator/batches/${CODE}/nguon-cua`)
+  await page.getByRole('button', { name: 'Nhận lô nguồn' }).click()
+
+  const dialog = page.getByRole('dialog', { name: 'Nhận lô nguồn' })
+  await dialog.getByLabel(/Số con/).fill('10')
+  await dialog.getByLabel(/Khối lượng/).fill('3.5')
+  await dialog.getByLabel(/Vùng xuất xứ/).fill('Năm Căn, Cà Mau')
+
+  await expect(dialog.getByText('Không vượt quá 7 con còn lại của đơn')).toBeVisible()
+  const submitBtn = dialog.getByRole('button', { name: 'Lập phiếu nhận' })
+  await expect(submitBtn).toBeDisabled()
+
+  await dialog.getByLabel(/Số con/).fill('7')
+  await expect(dialog.getByText('Không vượt quá 7 con còn lại của đơn')).toHaveCount(0)
+  await expect(submitBtn).toBeEnabled()
+
+  // Khi đơn đã có phiếu Inspecting khai báo đủ 7 con -> chặn lập thêm phiếu song song.
+  api.get(`/api/batches/${CODE}/goods-receipts`, [{
+    receiptNo: 'GR-01', poNo: 'PO-01', lotCode: 'LOT-01', originRegion: 'Năm Căn, Cà Mau',
+    harvestedOn: '2026-12-06', declaredCount: 7, declaredWeightKg: 3.5, receivedAt: '2026-12-06T06:00:00Z',
+    status: 'Inspecting', acceptedCount: 0, rejectedCount: 0, acceptedWeightG: 0, qcUserId: 103, completedAt: null,
+  }])
+  await page.reload()
+  await page.getByRole('button', { name: 'Nhận lô nguồn' }).click()
+
+  const blockedDialog = page.getByRole('dialog', { name: 'Nhận lô nguồn' })
+  await expect(blockedDialog.getByText(/Đơn đang có phiếu chờ kiểm đủ số con còn lại/)).toBeVisible()
+  await expect(blockedDialog.getByRole('button', { name: 'Lập phiếu nhận' })).toBeDisabled()
 })

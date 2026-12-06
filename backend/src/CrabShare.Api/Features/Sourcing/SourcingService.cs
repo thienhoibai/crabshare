@@ -86,7 +86,7 @@ public sealed partial class SourcingService(AppDbContext db, ICurrentUser me, Ti
             await access.RequireOperatorAsync(batch, ct);
             if (po.Status is "Cancelled" or "Received")
                 throw new BusinessRuleException("sourcing.po_closed", "Đơn mua nguồn đã đóng.");
-            await RequireAcceptCapacityAsync(po, batch, forInspect: false, ct);
+            await RequireReceiptCapacityAsync(po, batch, req.DeclaredCount, ct);
             if (req.SiteId is { } siteId)
             {
                 var ownParty = await parties.PartyIdOfOperatorAsync(batch.OperatorId, ct);
@@ -205,7 +205,7 @@ public sealed partial class SourcingService(AppDbContext db, ICurrentUser me, Ti
         }, ct, IsolationLevel.Serializable);
     }
 
-    private async Task RequireAcceptCapacityAsync(ProcurementOrder po, Batch batch, bool forInspect, CancellationToken ct)
+    private async Task<(int AcceptedForPo, int BatchCap, int AcceptedForBatch)> RequireAcceptCapacityAsync(ProcurementOrder po, Batch batch, bool forInspect, CancellationToken ct)
     {
         var acceptedForPo = await db.GoodsReceipts
             .Where(r => r.Status != "Cancelled" && db.SupplyLots.Any(l => l.SupplyRecordId == r.SupplyLotId && l.ProcurementOrderId == po.SupplyRecordId))
@@ -222,6 +222,40 @@ public sealed partial class SourcingService(AppDbContext db, ICurrentUser me, Ti
         var acceptedForBatch = await db.CrabUnits.CountAsync(c => c.BatchId == batch.BatchId, ct);
         if (acceptedForBatch >= cap)
             throw new BusinessRuleException("sourcing.exceeds_funded", $"Lô đã nhận đủ tối đa {cap} con (gồm dự phòng thả bù) (BR-098, BR-121).");
+
+        return (acceptedForPo, cap, acceptedForBatch);
+    }
+
+    private async Task RequireReceiptCapacityAsync(ProcurementOrder po, Batch batch, int declaredCount, CancellationToken ct)
+    {
+        var (acceptedForPo, cap, acceptedForBatch) = await RequireAcceptCapacityAsync(po, batch, forInspect: false, ct);
+
+        var poOpen = await (
+            from r in db.GoodsReceipts
+            join l in db.SupplyLots on r.SupplyLotId equals l.SupplyRecordId
+            where l.ProcurementOrderId == po.SupplyRecordId && r.Status == "Inspecting"
+            select new { l.DeclaredCount, r.AcceptedCount, r.RejectedCount }
+        ).ToListAsync(ct);
+        var pendingForPo = poOpen.Sum(x => Math.Max(0, x.DeclaredCount - x.AcceptedCount - x.RejectedCount));
+        var remainingPo = Math.Max(0, po.Quantity - acceptedForPo - pendingForPo);
+        if (remainingPo == 0)
+            throw new BusinessRuleException("sourcing.receipt_exceeds_po",
+                $"Đơn mua nguồn đang có phiếu chờ kiểm đủ {po.Quantity}/{po.Quantity} con; hãy hoàn tất kiểm trước khi lập phiếu mới.");
+        if (declaredCount > remainingPo)
+            throw new BusinessRuleException("sourcing.receipt_exceeds_po",
+                $"Số con khai báo ({declaredCount}) vượt số con còn lại của đơn mua nguồn ({remainingPo} con).");
+
+        var batchOpen = await (
+            from r in db.GoodsReceipts
+            join l in db.SupplyLots on r.SupplyLotId equals l.SupplyRecordId
+            where r.BatchId == batch.BatchId && r.Status == "Inspecting"
+            select new { l.DeclaredCount, r.AcceptedCount, r.RejectedCount }
+        ).ToListAsync(ct);
+        var pendingForBatch = batchOpen.Sum(x => Math.Max(0, x.DeclaredCount - x.AcceptedCount - x.RejectedCount));
+        var remainingBatch = Math.Max(0, cap - acceptedForBatch - pendingForBatch);
+        if (declaredCount > remainingBatch)
+            throw new BusinessRuleException("sourcing.exceeds_funded",
+                $"Số con khai báo ({declaredCount}) vượt số con còn được nhận của lô ({remainingBatch} con) (BR-098, BR-121).");
     }
 
     internal static bool MatchesCrabType(string crabType, string? sex, string? maturity) => crabType switch
