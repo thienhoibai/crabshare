@@ -281,6 +281,10 @@ public sealed class BatchLifecycleTests(Br15Fixture f) : IClassFixture<Br15Fixtu
             Assert.Equal("Cancelled", batch.Status);
             Assert.Contains("đặt trước", batch.CancelReason);
             Assert.Equal(60_000_000m, await db.PaymentInstructions.Where(p => p.InstructionType == "Refund" && p.Contribution!.BatchId == batchId).SumAsync(p => p.Amount));
+            // Ghi chú lệnh hoàn nêu đúng lý do: Lô đủ vốn, chỉ thiếu đặt trước
+            var note = await db.PaymentInstructions.Where(p => p.InstructionType == "Refund" && p.Contribution!.BatchId == batchId).Select(p => p.BeneficiaryNote).SingleAsync();
+            Assert.Contains("huỷ vì tỷ lệ đặt trước", note);
+            Assert.DoesNotContain("vốn tối thiểu", note);
         }
     }
 
