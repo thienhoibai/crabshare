@@ -136,6 +136,7 @@ const MAPS = {
   contract: {
     Draft: ['Chờ ký', 'warn'],
     OperatorSigned: ['Người nuôi đã ký', 'info'],
+    InvestorSigned: ['Nhà đầu tư đã ký', 'info'],
     FullySigned: ['Đủ chữ ký', 'ok'],
     Void: ['Đã huỷ', 'mute'],
   },

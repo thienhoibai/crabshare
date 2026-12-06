@@ -2,12 +2,13 @@ import { lazy, Suspense, useState } from 'react'
 import { useQueries } from '@tanstack/react-query'
 import { Boxes, Camera, ChevronRight, Handshake, Landmark, NotebookPen, Plus, RefreshCw } from '../../shared/ui/icons'
 import type {
-  AlertResponse, DeviceResponse, GoodsReceiptResponse, OperatorDashboardResponse, OperatorResponse, PagedResultOfBatchResponse, PagedResultOfOperatorEvidenceItem, PartyResponse,
+  AlertResponse, ContractSummary, DeviceResponse, GoodsReceiptResponse, OperatorDashboardResponse, OperatorResponse, PagedResultOfBatchResponse, PagedResultOfOperatorEvidenceItem, PartyResponse,
 } from '../../shared/api/api.gen'
 import {
   AuthImage, OpAside, OpBtn, OpEmpty, OpFlow, OpHeading, OpKv, OpLoading, OpNote, OpPanel, QueryView, StatusBadge,
-  errorMessage, formatDate, formatDateTime, http, useGet,
+  errorMessage, formatDate, formatDateTime, formatVnd, http, useGet,
 } from '../../shared/ui/console'
+import { awaitsSignature } from '../../shared/contracts/contractsApi'
 import { isEnded, num, type OperatorTrancheBrief } from './opA'
 import SuspendedOperatorBanner from './SuspendedOperatorBanner'
 import CareLogDialog from './CareLogDialog'
@@ -48,6 +49,7 @@ export default function OperatorDashboard() {
   const flagged = useGet<PagedResultOfOperatorEvidenceItem>('/api/operators/me/evidence', { status: 'Flagged', pageSize: 50 }, { retry: false, enabled: canOperate })
   const devices = useGet<DeviceResponse[]>('/api/operators/me/devices', undefined, { retry: false, enabled: canOperate })
   const tranches = useGet<OperatorTrancheBrief[]>('/api/operator/tranches', undefined, { retry: false, enabled: canOperate })
+  const contracts = useGet<ContractSummary[]>('/api/operator/contracts', undefined, { retry: false, enabled: canOperate })
 
   const active = (batches.data?.items ?? []).filter((b) => !isEnded(b.status))
   // Phiếu nhận hàng đang chờ Nhân viên kiểm phẩm: hỏi từng Lô đang mua nguồn hoặc đang lưu nuôi.
@@ -153,6 +155,45 @@ export default function OperatorDashboard() {
     href: '/operator/disbursements',
     action: 'Xin giải ngân',
   })
+
+  // Hợp đồng góp vốn: bên nào ký trước cũng được. Nhà đầu tư đã ký thì báo tên và chỉ còn chữ ký của chủ hộ nuôi;
+  // chưa ai ký thì gom một dòng; nhà đầu tư vừa ký cho đủ chữ ký (7 ngày gần đây) thì báo tin.
+  const contractRows = contracts.data ?? []
+  const waitingMine = contractRows.filter((c) => awaitsSignature(c, 'Operator'))
+  const investorFirst = waitingMine.filter((c) => c.status === 'InvestorSigned')
+  const fresh = waitingMine.filter((c) => c.status === 'Draft')
+  const contractTasks: DashboardTask[] = investorFirst.map((c) => ({
+    key: `contract-${c.contractId}`,
+    title: `Nhà đầu tư ${c.investorName} đã ký hợp đồng`,
+    detail: `Góp ${formatVnd(c.amount)} cho Lô ${c.batchCode}. Chỉ còn chữ ký của bạn.`,
+    kind: 'info',
+    badge: 'Chờ bạn ký',
+    href: `/operator/contract?hd=${c.contractId}`,
+    action: 'Ký ngay',
+  }))
+  if (fresh.length) contractTasks.push({
+    key: 'contract-new',
+    title: `${fresh.length} hợp đồng mới chờ ký`,
+    detail: fresh.slice(0, 3).map((c) => `${c.investorName} ${formatVnd(c.amount)}`).join(', ') + (fresh.length > 3 ? '…' : ''),
+    kind: 'info',
+    badge: 'Hợp đồng',
+    href: '/operator/contract',
+    action: 'Xem và ký',
+  })
+  const weekAgo = now - 7 * 24 * 3600 * 1000
+  const contractNews: DashboardTask[] = contractRows
+    .filter((c) => c.status === 'FullySigned' && c.fullySignedAt && Date.parse(c.fullySignedAt) > weekAgo)
+    .sort((a, b) => Date.parse(b.fullySignedAt!) - Date.parse(a.fullySignedAt!))
+    .slice(0, 3)
+    .map((c) => ({
+      key: `contract-done-${c.contractId}`,
+      title: `Nhà đầu tư ${c.investorName} đã ký hợp đồng góp vốn`,
+      detail: `Góp ${formatVnd(c.amount)} cho Lô ${c.batchCode}. Đủ chữ ký lúc ${formatDateTime(c.fullySignedAt)}.`,
+      kind: 'info',
+      badge: 'Đã ký',
+      href: `/operator/contract?hd=${c.contractId}`,
+      action: 'Xem',
+    }))
 
   if (operator.isPending) return <OpLoading />
 
@@ -320,7 +361,7 @@ export default function OperatorDashboard() {
     )
   }
 
-  const allTasks = [...urgentTasks, ...dailyTasks]
+  const allTasks = [...urgentTasks, ...contractTasks, ...dailyTasks]
   const sources = [dash, batches, alerts, flagged, tranches, ...receipts]
   const criticalCount = urgentTasks.filter((task) => task.critical).length
   const criticalCodes = new Set(urgentTasks.filter((task) => task.critical).map((task) => task.key))
@@ -370,7 +411,7 @@ export default function OperatorDashboard() {
           <small>Việc cần xử lý</small>
           <b>{num(allTasks.length)}</b>
           <span className={criticalCount > 0 ? 'farm-hero__alert' : 'farm-hero__muted'}>
-            {criticalCount > 0 ? `${criticalCount} cảnh báo khẩn` : allTasks.length > 0 ? `${urgentTasks.length} cảnh báo, ${dailyTasks.length} việc hằng ngày` : 'Không có việc tồn đọng'}
+            {criticalCount > 0 ? `${criticalCount} cảnh báo khẩn` : allTasks.length > 0 ? `${urgentTasks.length} cảnh báo, ${dailyTasks.length} việc hằng ngày${waitingMine.length ? `, ${waitingMine.length} hợp đồng chờ ký` : ''}` : 'Không có việc tồn đọng'}
           </span>
         </div>
         <div className="farm-hero__item">
@@ -487,6 +528,16 @@ export default function OperatorDashboard() {
               incomplete={alerts.isError || flagged.isError}
               priority
               action={<a className="op-link" href="/operator/alerts">Cảnh báo <ChevronRight size={16} aria-hidden="true" /></a>}
+            />
+          )}
+          {(contractTasks.length > 0 || contractNews.length > 0) && (
+            <TaskList
+              title="Hợp đồng góp vốn"
+              tasks={[...contractTasks, ...contractNews]}
+              loading={false}
+              incomplete={false}
+              priority={contractTasks.length > 0}
+              action={<a className="op-link" href="/operator/contract">Tất cả <ChevronRight size={16} aria-hidden="true" /></a>}
             />
           )}
           <TaskList

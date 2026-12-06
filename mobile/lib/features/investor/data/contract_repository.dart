@@ -5,7 +5,7 @@ import '../../../core/api/api_client.dart';
 import '../../../core/api/json.dart';
 import 'portfolio_repository.dart' show requireInvestor;
 
-/// Hợp đồng của một khoản góp của tôi. Người nuôi ký trước, nhà đầu tư ký sau.
+/// Hợp đồng của một khoản góp của tôi. Hai Bên ký số, bên nào ký trước cũng được.
 class ContractSummary {
   const ContractSummary({
     required this.id,
@@ -22,8 +22,8 @@ class ContractSummary {
   final String? nextSigner;
   final DateTime? fullySignedAt;
 
-  /// Tới lượt tôi ký.
-  bool get waitsForMe => nextSigner == 'Investor' && status != 'Void';
+  /// Tôi chưa ký: chưa ai ký (Draft) hoặc người nuôi đã ký, chờ tôi.
+  bool get waitsForMe => status == 'Draft' || (nextSigner == 'Investor' && status != 'Void');
 
   factory ContractSummary.fromJson(Json j) => ContractSummary(
     id: intOf(j, 'contractId'),

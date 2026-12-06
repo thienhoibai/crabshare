@@ -41,7 +41,7 @@ public sealed class ContractsController(ContractService contracts) : ControllerB
     }
 
     [HttpPost("contracts/{id:long}/sign")]
-    [EndpointSummary("UC14 — Ký phần của tôi: chủ hộ nuôi ký trước, nhà đầu tư ký sau (sai thứ tự → 422 contract.wrong_signing_order)")]
+    [EndpointSummary("UC14 — Ký phần của tôi: chủ hộ nuôi hoặc nhà đầu tư, bên nào ký trước cũng được; đủ hai chữ ký → FullySigned")]
     public async Task<ActionResult<ContractResponse>> Sign(long id, CancellationToken ct) => Ok(await contracts.SignAsync(id, ct));
 
     [HttpPost("contracts/{id:long}/offline-upload")]

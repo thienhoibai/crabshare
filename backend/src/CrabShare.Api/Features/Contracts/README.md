@@ -6,8 +6,8 @@
 | Bảng | Cột / trạng thái cần nhớ |
 |---|---|
 | `contract_record` (`record_type = Template`, V048) | mẫu đang `Active`: từ V071 là `CT-2026-03` (24 điều, 4 phụ lục, nội dung `database/reference/contract-template-CT-2026-03.md`); `CT-2026-01`, `CT-2026-02` chuyển `Retired`, hợp đồng cũ vẫn đọc được mẫu của mình |
-| `investment_contract` | một hợp đồng cho một `contribution` (unique) · `status`: `Draft` → `OperatorSigned` → `FullySigned`; `Void` · `signing_method`: `DigitalSignature`, `OfflineUpload` · `draft_hash`, `final_hash`, `final_file_uri` |
-| `contract_signature` | **thứ tự ký cố định**: `Operator` ký trước (order 1), `Investor` ký sau (order 2) · `signed_hash` = mã băm file sau chữ ký đó |
+| `investment_contract` | một hợp đồng cho một `contribution` (unique) · `status`: `Draft` → `OperatorSigned` hoặc `InvestorSigned` (V075) → `FullySigned`; `Void` · `signing_method`: `DigitalSignature`, `OfflineUpload` · `draft_hash`, `final_hash`, `final_file_uri` |
+| `contract_signature` | bên nào ký trước cũng được; `signing_order` là ô ký (`Operator` = 1, `Investor` = 2), thứ tự ký thật xem `signed_at` · `signed_hash` = mã băm file sau chữ ký đó, file hiện hành là chữ ký mới nhất |
 
 ## Đã làm (TH-08)
 | Method | Path | Ai gọi | Ghi chú |
@@ -15,8 +15,8 @@
 | POST | `/api/contributions/{id}/contract` | Investor (chủ khoản góp) | Lập hợp đồng từ mẫu `Active` mới nhất: điền `{{placeholder}}`, dựng PDF, lưu file, `draft_hash` = SHA-256 → 201 `Draft`. Đã có thì trả đúng hợp đồng đó (200). Khoản góp phải `Reserved` còn hạn hoặc `Confirmed` (422 `contract.contribution_inactive`), lô `Funding` (422 `contract.batch_not_funding`). Người khác → 403 `contribution.not_owner`. Audit `investment_contract/create` |
 | GET | `/api/contracts/{id}` | Nhà đầu tư của khoản góp, thành viên hộ nuôi của lô, admin | Thông tin + chữ ký + `currentHash`, `nextSigner`, `canSign`, `legalNotice`. Người ngoài → 404 |
 | GET | `/api/contracts/{id}/file` | như trên | PDF hiện hành (bản cuối khi đã đủ chữ ký); **băm lại trước khi trả**, lệch → 500 `contract.file_tampered` |
-| POST | `/api/contracts/{id}/sign` | Chủ hộ nuôi (Owner) rồi nhà đầu tư | Ký trên đúng file hiện hành qua `IDigitalSigningService` (bản giả Viettel nối chữ ký vào cuối file → mã băm mới, phần đã ký trước giữ nguyên byte). Nhà đầu tư ký trước → 422 `contract.wrong_signing_order`; nhân viên (Staff) → 403 `contract.owner_only`; ký lại → 409 `contract.already_signed`; hợp đồng `Void` → 422 `contract.void`. Đủ hai chữ ký → `FullySigned` + `final_hash`, `final_file_uri`, `fully_signed_at`. Audit `investment_contract/sign` |
-| GET | `/api/operator/contracts` | OperatorMember | Hợp đồng các lô của hộ nuôi tôi: chờ người nuôi ký trước, rồi chờ nhà đầu tư, rồi đã xong |
+| POST | `/api/contracts/{id}/sign` | Chủ hộ nuôi (Owner) và nhà đầu tư, ai trước cũng được | Ký trên đúng file hiện hành qua `IDigitalSigningService` (bản giả Viettel nối chữ ký vào cuối file → mã băm mới, phần đã ký trước giữ nguyên byte). Một bên ký → `OperatorSigned` hoặc `InvestorSigned`, bên kia ký tiếp trên file đó; sau khi commit email báo bên kia (`NotifyContractSignedAsync`). Nhân viên (Staff) → 403 `contract.owner_only`; ký lại → 409 `contract.already_signed`; hợp đồng `Void` → 422 `contract.void`. Đủ hai chữ ký → `FullySigned` + `final_hash`, `final_file_uri`, `fully_signed_at`. Audit `investment_contract/sign` |
+| GET | `/api/operator/contracts` | OperatorMember | Hợp đồng các lô của hộ nuôi tôi: nhà đầu tư đã ký chờ tôi, rồi chưa ai ký, rồi chờ nhà đầu tư, rồi đã xong |
 
 Cách làm:
 - `ContractTemplateDocuments` đọc mẫu từ `Reference/` và so SHA-256 với `content_hash` (mẫu bị sửa → 500 `contract.template_unavailable`).
@@ -40,7 +40,7 @@ Cách làm:
 Test `ContractDatabaseTests.Admin_uploads_offline_signed_scan_and_investor_sees_only_own_contracts`.
 
 ## Quy tắc phải giữ
-- Sai thứ tự ký → 422 `contract.wrong_signing_order`.
+- Bên nào ký trước cũng được; một bên không ký hai lần (409 `contract.already_signed`, index `ux_signature_role`).
 - `FullySigned` bắt buộc có `final_hash` và `fully_signed_at` (CHECK).
 - File mẫu trong `database/reference/` phải giữ **xuống dòng LF** (đã cấu hình `.gitattributes`) để hash không đổi.
 - Mẫu hợp đồng **chưa được rà soát pháp lý** — ghi rõ trên PDF và giao diện bản demo (`legalNotice`).

@@ -152,6 +152,7 @@ const Map<String, Map<String, (String, Tone)>> _maps = {
   'contract': {
     'Draft': ('Chờ ký', Tone.warn),
     'OperatorSigned': ('Người nuôi đã ký', Tone.info),
+    'InvestorSigned': ('Nhà đầu tư đã ký', Tone.info),
     'FullySigned': ('Đủ chữ ký', Tone.ok),
     'Void': ('Đã huỷ', Tone.mute),
   },

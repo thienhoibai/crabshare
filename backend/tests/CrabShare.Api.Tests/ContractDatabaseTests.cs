@@ -15,8 +15,8 @@ using SkiaSharp;
 namespace CrabShare.Api.Tests;
 
 /// <summary>
-/// TH-08: hợp đồng sinh từ mẫu CT-2026-01 + ký số theo thứ tự chủ hộ nuôi → nhà đầu tư.
-/// Hoàn thành khi: ký sai thứ tự → 422 contract.wrong_signing_order; FullySigned có final_hash; tải được PDF; ghi audit.
+/// TH-08: hợp đồng sinh từ mẫu + ký số, bên nào ký trước cũng được (chủ hộ nuôi hoặc nhà đầu tư), bên sau ký nối vào file bên trước.
+/// Hoàn thành khi: một bên không ký hai lần (409); FullySigned có final_hash; tải được PDF; ghi audit.
 /// </summary>
 [Trait("Category", "Database")]
 public class ContractDatabaseTests(FundingDatabaseFixture fixture) : IClassFixture<FundingDatabaseFixture>
@@ -100,7 +100,7 @@ public class ContractDatabaseTests(FundingDatabaseFixture fixture) : IClassFixtu
         => (await response.Content.ReadFromJsonAsync<JsonElement>()).GetProperty("code").GetString();
 
     [Fact]
-    public async Task Contract_is_signed_operator_first_then_investor_and_keeps_every_version_hash()
+    public async Task Contract_signed_operator_first_then_investor_keeps_every_version_hash()
     {
         var code = await FundingBatchAsync();
         var (investor, _) = await InvestorAsync();
@@ -111,8 +111,8 @@ public class ContractDatabaseTests(FundingDatabaseFixture fixture) : IClassFixtu
         Assert.Equal(HttpStatusCode.Created, created.StatusCode);
         var draft = (await created.Content.ReadFromJsonAsync<ContractResponse>())!;
         Assert.Equal(ContractStatuses.Draft, draft.Status);
-        Assert.Equal(ContractStatuses.Operator, draft.NextSigner);
-        Assert.False(draft.CanSign);
+        Assert.Null(draft.NextSigner); // chưa ai ký: bên nào ký trước cũng được
+        Assert.True(draft.CanSign);
         Assert.Equal("CT-2026-03", draft.TemplateVersion); // V071: mẫu hợp đồng hợp tác kinh doanh theo Lô (24 điều, 4 phụ lục)
         Assert.Equal(draft.DraftHash, draft.CurrentHash);
         var again = await investor.PostAsync($"/api/contributions/{contributionId}/contract", null);
@@ -124,11 +124,6 @@ public class ContractDatabaseTests(FundingDatabaseFixture fixture) : IClassFixtu
         Assert.Equal("%PDF", System.Text.Encoding.ASCII.GetString(draftPdf, 0, 4));
         Assert.Equal(draft.DraftHash, Convert.ToHexStringLower(SHA256.HashData(draftPdf)));
 
-        // Nhà đầu tư ký trước người nuôi → 422
-        var early = await investor.PostAsync($"/api/contracts/{draft.ContractId}/sign", null);
-        Assert.Equal(HttpStatusCode.UnprocessableEntity, early.StatusCode);
-        Assert.Equal("contract.wrong_signing_order", await ErrorCode(early));
-
         // Nhân viên hộ nuôi xem được nhưng không ký thay
         var staff = await OperatorMemberAsync("Staff");
         Assert.Equal(HttpStatusCode.OK, (await staff.GetAsync($"/api/contracts/{draft.ContractId}")).StatusCode);
@@ -139,10 +134,12 @@ public class ContractDatabaseTests(FundingDatabaseFixture fixture) : IClassFixtu
         // Chủ hộ nuôi thấy hợp đồng chờ ký và ký trước
         var owner = await OperatorMemberAsync("Owner");
         var pending = (await owner.GetFromJsonAsync<List<ContractSummary>>("/api/operator/contracts"))!;
-        Assert.Contains(pending, c => c.ContractId == draft.ContractId && c.NextSigner == ContractStatuses.Operator);
+        Assert.Contains(pending, c => c.ContractId == draft.ContractId && c.Status == ContractStatuses.Draft && c.NextSigner == null);
         Assert.True((await owner.GetFromJsonAsync<ContractResponse>($"/api/contracts/{draft.ContractId}"))!.CanSign);
         var operatorSigned = (await (await owner.PostAsync($"/api/contracts/{draft.ContractId}/sign", null)).Content.ReadFromJsonAsync<ContractResponse>())!;
         Assert.Equal(ContractStatuses.OperatorSigned, operatorSigned.Status);
+        Assert.Equal(ContractStatuses.Investor, operatorSigned.NextSigner);
+        Assert.False(operatorSigned.CanSign);
         Assert.NotEqual(draft.DraftHash, operatorSigned.CurrentHash);
         Assert.Equal(HttpStatusCode.Conflict, (await owner.PostAsync($"/api/contracts/{draft.ContractId}/sign", null)).StatusCode);
 
@@ -173,6 +170,73 @@ public class ContractDatabaseTests(FundingDatabaseFixture fixture) : IClassFixtu
         var (stranger, _) = await InvestorAsync("Người lạ");
         Assert.Equal(HttpStatusCode.NotFound, (await stranger.GetAsync($"/api/contracts/{draft.ContractId}")).StatusCode);
         Assert.Equal(HttpStatusCode.NotFound, (await stranger.GetAsync($"/api/contracts/{draft.ContractId}/file")).StatusCode);
+    }
+
+    [Fact]
+    public async Task Investor_may_sign_first_then_the_farm_owner_completes_on_the_same_file()
+    {
+        var code = await FundingBatchAsync();
+        var (investor, _) = await InvestorAsync("Trần Thị Ký Trước");
+        var contributionId = await ReserveAsync(investor, code);
+        await using (var db = fixture.OpenDb())
+        {
+            // Tiền đã về trước: chữ ký cuối (của người nuôi) xác nhận khoản góp (BR-072)
+            var batchId = await db.Contributions.Where(c => c.ContributionId == contributionId).Select(c => c.BatchId).SingleAsync();
+            var accountId = await db.BatchAccounts.Where(a => a.BatchId == batchId).Select(a => a.BatchRecordId).SingleAsync();
+            db.PaymentRequests.Add(new PaymentRequest
+            {
+                ReferenceCode = "GV" + Guid.NewGuid().ToString("N")[..11].ToUpperInvariant(), BatchAccountId = accountId,
+                Purpose = "Contribution", Amount = 2_000_000, ContributionId = contributionId,
+                ExpiresAt = DateTimeOffset.UtcNow.AddMinutes(20), Status = "Paid", CreatedAt = DateTimeOffset.UtcNow, UpdatedAt = DateTimeOffset.UtcNow,
+            });
+            await db.SaveChangesAsync();
+        }
+        var draft = (await (await investor.PostAsync($"/api/contributions/{contributionId}/contract", null)).Content.ReadFromJsonAsync<ContractResponse>())!;
+        var draftPdf = await investor.GetByteArrayAsync($"/api/contracts/{draft.ContractId}/file");
+
+        // Nhà đầu tư ký trước → InvestorSigned, chờ người nuôi; bấm lại → 409
+        var first = await investor.PostAsync($"/api/contracts/{draft.ContractId}/sign", null);
+        Assert.Equal(HttpStatusCode.OK, first.StatusCode);
+        var investorSigned = (await first.Content.ReadFromJsonAsync<ContractResponse>())!;
+        Assert.Equal(ContractStatuses.InvestorSigned, investorSigned.Status);
+        Assert.Equal(ContractStatuses.Operator, investorSigned.NextSigner);
+        Assert.False(investorSigned.CanSign);
+        Assert.NotEqual(draft.DraftHash, investorSigned.CurrentHash);
+        var twice = await investor.PostAsync($"/api/contracts/{draft.ContractId}/sign", null);
+        Assert.Equal(HttpStatusCode.Conflict, twice.StatusCode);
+        Assert.Equal("contract.already_signed", await ErrorCode(twice));
+        Assert.Equal("Reserved", (await investor.GetFromJsonAsync<List<ContractSummary>>("/api/me/contracts"))!
+            .Single(c => c.ContractId == draft.ContractId).ContributionStatus);
+
+        // Người nuôi thấy hợp đồng nhà đầu tư đã ký ở đầu danh sách, chờ mình ký
+        var owner = await OperatorMemberAsync("Owner");
+        var list = (await owner.GetFromJsonAsync<List<ContractSummary>>("/api/operator/contracts"))!;
+        var row = list.Single(c => c.ContractId == draft.ContractId);
+        Assert.Equal(ContractStatuses.InvestorSigned, row.Status);
+        Assert.Equal(ContractStatuses.Operator, row.NextSigner);
+        Assert.Equal(ContractStatuses.InvestorSigned, list[0].Status);
+        Assert.True((await owner.GetFromJsonAsync<ContractResponse>($"/api/contracts/{draft.ContractId}"))!.CanSign);
+
+        // Người nuôi ký nối vào đúng file nhà đầu tư đã ký → FullySigned, khoản góp đã trả được xác nhận
+        var last = await owner.PostAsync($"/api/contracts/{draft.ContractId}/sign", null);
+        Assert.Equal(HttpStatusCode.OK, last.StatusCode);
+        var final = (await last.Content.ReadFromJsonAsync<ContractResponse>())!;
+        Assert.Equal(ContractStatuses.FullySigned, final.Status);
+        Assert.Null(final.NextSigner);
+        Assert.False(final.CanSign);
+        Assert.Equal(final.FinalHash, final.CurrentHash);
+        Assert.Equal(investorSigned.CurrentHash, final.Signatures.Single(s => s.Role == ContractStatuses.Investor).SignedHash);
+        Assert.Equal(final.FinalHash, final.Signatures.Single(s => s.Role == ContractStatuses.Operator).SignedHash);
+        var finalPdf = await owner.GetByteArrayAsync($"/api/contracts/{draft.ContractId}/file");
+        Assert.Equal(final.FinalHash, Convert.ToHexStringLower(SHA256.HashData(finalPdf)));
+        Assert.Equal(draftPdf, finalPdf[..draftPdf.Length]);
+        Assert.Equal(HttpStatusCode.Conflict, (await owner.PostAsync($"/api/contracts/{draft.ContractId}/sign", null)).StatusCode);
+
+        await using var check = fixture.OpenDb();
+        Assert.Equal("Confirmed", (await check.Contributions.SingleAsync(c => c.ContributionId == contributionId)).Status);
+        var actions = await check.AuditLogs.Where(a => a.EntityType == "investment_contract" && a.EntityId == draft.ContractId)
+            .OrderBy(a => a.AuditId).Select(a => a.ActionType).ToListAsync();
+        Assert.Equal(["create", "sign", "sign"], actions);
     }
 
     [Fact]

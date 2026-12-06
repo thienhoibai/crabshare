@@ -16,7 +16,7 @@ public static class ContractVoiding
         if (contributionIds.Count == 0) return 0;
         var contracts = await db.InvestmentContracts
             .Where(c => contributionIds.Contains(c.ContributionId)
-                        && (c.Status == ContractStatuses.Draft || c.Status == ContractStatuses.OperatorSigned))
+                        && (c.Status == ContractStatuses.Draft || c.Status == ContractStatuses.OperatorSigned || c.Status == ContractStatuses.InvestorSigned))
             .ToListAsync(ct);
         foreach (var contract in contracts)
         {
