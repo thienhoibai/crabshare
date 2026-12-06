@@ -173,6 +173,7 @@ public class FundingCloseDatabaseTests(FundingDatabaseFixture fixture) : IClassF
         var refunds = await check.PaymentInstructions.Where(i => i.BatchAccountId == accountId).OrderBy(i => i.ContributionId).ToListAsync();
         Assert.Equal(2, refunds.Count);
         Assert.All(refunds, r => { Assert.Equal("Refund", r.InstructionType); Assert.Equal("Created", r.Status); });
+        Assert.All(refunds, r => Assert.Contains("huỷ vì vốn đã xác nhận thấp hơn vốn tối thiểu khả thi", r.BeneficiaryNote));
         Assert.Equal(2_000_000, refunds.Single(r => r.ContributionId == first).Amount);
         Assert.Equal(1_500_000, refunds.Single(r => r.ContributionId == second).Amount);
         Assert.Equal("Cancelled", (await check.PaymentRequests.SingleAsync(r => r.ContributionId == second)).Status);
