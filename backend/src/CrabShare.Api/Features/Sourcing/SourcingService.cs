@@ -362,7 +362,7 @@ public sealed partial class SourcingService(AppDbContext db, ICurrentUser me, Ti
                 .OrderBy(u => u.CrabUnitId)
                 .ToListAsync(ct);
             return seededUnits
-                .Select(u => new InspectionResponse(u.CrabCode, "Accepted", null, u.CrabCode, u.ReceivedWeightG))
+                .Select(u => new InspectionResponse(u.CrabCode, "Accepted", null, u.CrabCode, u.ReceivedWeightG!.Value))
                 .ToList();
         }
 

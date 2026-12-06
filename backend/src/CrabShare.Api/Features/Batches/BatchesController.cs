@@ -8,6 +8,9 @@ namespace CrabShare.Api.Features.Batches;
 [ApiController, Authorize, Route("api/batches")]
 public sealed class BatchesController(BatchService batches, BatchExploreService explore, ICurrentUser me) : ControllerBase
 {
+    [HttpPost("/api/operators/me/grading-test-batch"), Authorize(Policy = Policies.Operator)]
+    public Task<BatchResponse> GradingTest(CancellationToken ct) => batches.CreateGradingTestAsync(ct);
+
     [HttpPost, Authorize(Policy = Policies.Operator)]
     [EndpointSummary("WF-02 — Người nuôi tạo lô P nháp (BR-018)")]
     public async Task<ActionResult<BatchResponse>> Create(BatchRequest req, CancellationToken ct)

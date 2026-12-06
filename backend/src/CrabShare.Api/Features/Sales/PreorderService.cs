@@ -54,6 +54,7 @@ public sealed partial class PreorderService(AppDbContext db, ICurrentUser me, Ti
                             .SingleOrDefaultAsync(ct)
                         ?? throw new NotFoundException("batch.not_found", "Không tìm thấy Lô.");
             var now = clock.GetUtcNow();
+            if (batch.BatchMode == "X") throw new NotFoundException("batch.not_found", "Không tìm thấy Lô.");
             if (!AcceptsPreorders(batch, now))
                 throw new BusinessRuleException("preorder.not_open", "Lô không nhận đặt trước lúc này (BR-085, BR-086).");
             if (await parties.IsExecutorOrRelatedAsync(batch.BatchId, partyId, ct))

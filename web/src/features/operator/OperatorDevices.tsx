@@ -6,7 +6,7 @@ import type {
 } from '../../shared/api/api.gen'
 import {
   Field, OpBtn, OpEmpty, OpHeading, OpMore, OpNote, OpPanel, QueryView, Select, StatusBadge,
-  formatDateTime, label, useGet,
+  formatDateTime, label, useGet, useSend,
 } from '../../shared/ui/console'
 import { StationWorkPicker, type StationWork } from './devices/StationWorkPicker'
 import DeviceList from './DeviceList'
@@ -24,7 +24,7 @@ import { StationRemeasure } from './devices/StationRemeasure'
 import './devices/devices.css'
 
 function isWeighableBatch(b: BatchResponse): boolean {
-  return b.hasHolding ? b.status === 'Harvesting' : ['Sourcing', 'Selling'].includes(b.status)
+  return b.hasHolding ? b.status === 'Harvesting' : ['Sourcing', 'Selling', 'GradingTest'].includes(b.status)
 }
 
 function CameraIcon() {
@@ -75,6 +75,9 @@ function DeviceWorkspace({ devices }: { devices: DeviceResponse[] }) {
 
   const batches = useGet<PagedResultOfBatchResponse>('/api/operators/me/batches', { page: 1, pageSize: 100 })
   const allBatches = batches.data?.items ?? []
+  const createTest = useSend<BatchResponse, Record<string, never>>('post', '/api/operators/me/grading-test-batch',
+    { onSuccess: () => { void batches.refetch() } })
+  const testBatch = createTest.data ?? allBatches.find(b => b.status === 'GradingTest')
   const weighableBatches = allBatches.filter(isWeighableBatch)
 
   const stations = devices.filter((d) => d.deviceType === 'Station' && d.status !== 'Removed')
@@ -86,10 +89,15 @@ function DeviceWorkspace({ devices }: { devices: DeviceResponse[] }) {
   const grading = work.data?.mode === 'Grading'
   const activeBatchCode = (grading ? work.data?.reference : historyCode) ?? ''
   const localTools = station && !station.borrowed && (!station.usesSharedSessions || (!!work.data?.id && !work.data.busy))
-  const picker = station && workUrl && <QueryView query={work}>{(current) =>
+  const picker = station && workUrl && <><QueryView query={work}>{(current) =>
     <StationWorkPicker key={station.deviceCode + (current.id ?? '')} station={station} url={workUrl}
       current={current} batches={weighableBatches} onChanged={() => { setSessionNo(''); setParams({}); void work.refetch() }} />
   }</QueryView>
+    <OpMore label="Lô thử nghiệm GradeAI">
+      {testBatch ? <p>{testBatch.title} · {testBatch.batchCode}</p> :
+        <OpBtn disabled={createTest.isPending} onClick={() => createTest.mutate({})}>Tạo lô thử nghiệm</OpBtn>}
+      <p>Chọn Phân hạng cua rồi chọn lô thử. QC được xem ảnh và kết quả của từng con.</p>
+    </OpMore></>
 
   const batch = useGet<BatchResponse>(
     activeBatchCode ? `/api/operators/me/batches/${encodeURIComponent(activeBatchCode)}` : null,

@@ -70,6 +70,7 @@ public sealed class GradingTests(GradingFixture f) : IClassFixture<GradingFixtur
         var id = Guid.NewGuid();
         var meta = new
         {
+            sessionNo = session.GetProperty("sessionNo").GetString(), crabTag = session.GetProperty("gradeAiTag").GetString() ?? crabCode,
             messageId = id, deviceCode = station.Code, deviceType = "Station", firmwareVersion = "0.3.1", capturedAt = DateTimeOffset.UtcNow.AddSeconds(-2),
             weightG = weight, weightSamples = 10, weightRangeG = 0.1m, tofMm = 318, cameraHeightMm = 370, lastCalibratedAt = DateTimeOffset.UtcNow.AddDays(-1),
             presets = new { white = new { exposureUs = 12000, gain = 1.0, lensPosition = 3.25 }, red = new { exposureUs = 4000, gain = 1.0, lensPosition = 3.25 } },
@@ -116,6 +117,42 @@ public sealed class GradingTests(GradingFixture f) : IClassFixture<GradingFixtur
         photo.Headers.ContentType = new MediaTypeHeaderValue("image/jpeg");
         form.Add(photo, "Photo", "photo.jpg");
         return form;
+    }
+
+    [Fact]
+    public async Task Assigned_inspector_can_read_test_measurement_and_photos_while_batch_remains_private()
+    {
+        await f.CreateUserAsync("QC", Roles.QcInspector);
+        var farm = await f.CreateFarmerAsync();
+        var station = await StationAsync(await f.CreateFarmerAsync());
+        using var admin = f.Admin();
+        (await admin.PutAsJsonAsync($"/api/admin/devices/{station.Code}/operators/{farm.OperatorId}", new { enabled = true })).EnsureSuccessStatusCode();
+        using var owner = farm.Client(f);
+        var batch = await Br15Fixture.Body(await owner.PostAsync("/api/operators/me/grading-test-batch", null));
+        var code = batch.GetProperty("batchCode").GetString();
+        (await owner.PutAsJsonAsync($"/api/operators/me/devices/{station.Code}/work", new { mode = "Grading", reference = code })).EnsureSuccessStatusCode();
+        var crabs = await Br15Fixture.Body(await owner.GetAsync($"/api/batches/{code}/crab-units"));
+        var session = await MeasureAtStationAsync(owner, station, crabs[0].GetProperty("crabCode").GetString()!);
+        await using var db = f.OpenDb();
+        var batchId = await db.Batches.Where(b => b.BatchCode == code).Select(b => b.BatchId).SingleAsync();
+        using var qc = Qc(await AssignedQcAsync(batchId));
+        var result = await Br15Fixture.Body(await qc.GetAsync($"/api/measurement-sessions/{session}/measurements"));
+        var measurement = result.GetProperty("session");
+        Assert.True(measurement.GetProperty("hasWhiteImage").GetBoolean());
+        Assert.True(measurement.GetProperty("hasRedImage").GetBoolean());
+        Assert.Equal(412.3m, measurement.GetProperty("weightG").GetDecimal());
+        foreach (var kind in new[] { "white", "red" })
+        {
+            var image = await qc.GetAsync($"/api/measurement-sessions/{session}/images/{kind}");
+            Assert.Equal(HttpStatusCode.OK, image.StatusCode);
+            Assert.NotEmpty(await image.Content.ReadAsByteArrayAsync());
+        }
+        var decision = result.GetProperty("decision").GetProperty("decisionNo").GetString();
+        await Br15Fixture.Body(await Br15Fixture.PostJson(qc, $"/api/grade-decisions/{decision}/approve", new { }));
+        using var guest = f.Factory.CreateClient();
+        Assert.Equal(HttpStatusCode.NotFound, (await guest.GetAsync($"/api/batches/{code}")).StatusCode);
+        Assert.Empty((await Br15Fixture.Body(await owner.GetAsync($"/api/batches/{code}/sellable-crabs"))).EnumerateArray());
+        Assert.Equal("GradingTest", await db.Batches.Where(b => b.BatchId == batchId).Select(b => b.Status).SingleAsync());
     }
 
     [Fact]

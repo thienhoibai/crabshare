@@ -80,7 +80,7 @@ public sealed class StationWorkController(AppDbContext db, ICurrentUser me) : Co
                 if (req.Mode == "Intake" && (device.Source != "Real" || !await Receipts(device, owner).Select(r => r.ReceiptNo).ContainsAsync(req.Reference!, ct)))
                     throw new BusinessRuleException("device.invalid_receipt", "Chọn phiếu đang kiểm đầu vào trên trạm thật của trại.");
                 if (req.Mode == "Grading" && !await db.Batches.AnyAsync(b => b.OperatorId == owner && b.BatchCode == req.Reference &&
-                    (b.HasHolding ? b.Status == "Harvesting" : b.Status == "Sourcing" || b.Status == "Selling"), ct))
+                    (b.HasHolding ? b.Status == "Harvesting" : b.Status == "Sourcing" || b.Status == "Selling" || b.Status == "GradingTest"), ct))
                     throw new BusinessRuleException("device.invalid_batch", "Lô chưa sẵn sàng để phân hạng.");
                 device.WorkId = req.Mode is null ? null : Guid.NewGuid();
                 device.WorkOperatorId = req.Mode is null ? null : owner;

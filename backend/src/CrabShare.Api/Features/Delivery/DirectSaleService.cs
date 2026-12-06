@@ -29,6 +29,7 @@ public sealed class DirectSaleService(AppDbContext db, ICurrentUser me, TimeProv
         var batch = await db.Batches.AsNoTracking().SingleOrDefaultAsync(b => b.BatchCode == batchCode, ct)
                     ?? throw new NotFoundException("batch.not_found", "Không tìm thấy Lô.");
         await access.RequireOperatorOrAdminReadAsync(batch, ct);
+        if (batch.BatchMode == "X") return [];
         return await (from c in db.CrabUnits.AsNoTracking()
                       join d in db.GradeDecisions on c.CrabUnitId equals d.CrabUnitId
                       where c.BatchId == batch.BatchId && (c.InventoryStatus == "Graded" || c.InventoryStatus == "Returned") && d.IsCurrent && d.Status == "Approved"
