@@ -79,14 +79,15 @@ public sealed class CrabUnit
 {
     [Key, Column("crab_unit_id")] public long CrabUnitId { get; set; }
     [Column("crab_code"), MaxLength(12), Unicode(false)] public string CrabCode { get; set; } = "";
+    [Column("is_grading_test")] public bool IsGradingTest { get; set; }
     [Column("gradeai_tag"), MaxLength(23), Unicode(false)] public string? GradeAiTag { get; set; }
     [Column("batch_id")] public long BatchId { get; set; }
-    [Column("supply_lot_id")] public long SupplyLotId { get; set; }
-    [Column("goods_receipt_id")] public long GoodsReceiptId { get; set; }
+    [Column("supply_lot_id")] public long? SupplyLotId { get; set; }
+    [Column("goods_receipt_id")] public long? GoodsReceiptId { get; set; }
     [Column("species"), MaxLength(60)] public string Species { get; set; } = "";
     [Column("sex"), MaxLength(10), Unicode(false)] public string Sex { get; set; } = "";
     [Column("maturity"), MaxLength(20), Unicode(false)] public string Maturity { get; set; } = "";
-    [Column("received_weight_g"), Precision(7, 1)] public decimal ReceivedWeightG { get; set; }
+    [Column("received_weight_g"), Precision(7, 1)] public decimal? ReceivedWeightG { get; set; }
     /// <summary>Healthy, Weak, Molting, Dead.</summary>
     [Column("condition"), MaxLength(20), Unicode(false)] public string Condition { get; set; } = "Healthy";
     /// <summary>Received, Holding, Graded, Allocated, Shipped, Delivered, Sold, Dead, Destroyed, Returned.</summary>

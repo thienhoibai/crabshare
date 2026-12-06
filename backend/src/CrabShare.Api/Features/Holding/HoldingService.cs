@@ -45,8 +45,8 @@ public sealed class CrabEventRequest
 
 public sealed record InventoryEventResponse(string EventType, DateTimeOffset OccurredAt, string? SlotCode, decimal? WeightG, string? Reason, string Source, long? EvidenceId);
 public sealed record BoxHistoryResponse(string SlotCode, DateTimeOffset AssignedAt, DateTimeOffset? LeftAt, string Reason, string? LeaveReason, long? EvidenceId);
-public sealed record CrabUnitResponse(string CrabCode, string BatchCode, string LotCode, string OriginRegion, DateOnly HarvestedOn, string Species, string Sex,
-    string Maturity, decimal ReceivedWeightG, string Condition, string InventoryStatus, string? CurrentSlotCode, string? ReplacesCrabCode,
+public sealed record CrabUnitResponse(string CrabCode, string BatchCode, string? LotCode, string? OriginRegion, DateOnly? HarvestedOn, string Species, string Sex,
+    string Maturity, decimal? ReceivedWeightG, string Condition, string InventoryStatus, string? CurrentSlotCode, string? ReplacesCrabCode,
     DateTimeOffset ReceivedAt, IReadOnlyList<BoxHistoryResponse> Boxes, IReadOnlyList<InventoryEventResponse> Events,
     string? GradeAiTag = null, string? GradeAiPrefix = null);
 public sealed record BoxStateResponse(string SlotCode, string SlotStatus, short? RackNo, short? TierNo, short? ColumnNo, string? CrabCode, string? CrabCondition,
@@ -253,14 +253,14 @@ public sealed class HoldingService(AppDbContext db, ICurrentUser me, TimeProvide
                    ?? throw new NotFoundException("holding.crab_not_found", "Không tìm thấy con cua.");
         var batch = await db.Batches.AsNoTracking().SingleAsync(b => b.BatchId == crab.BatchId, ct);
         await RequireCrabViewerAsync(batch, crab, ct);
-        var lot = await db.SupplyLots.AsNoTracking().SingleAsync(l => l.SupplyRecordId == crab.SupplyLotId, ct);
+        var lot = crab.IsGradingTest ? null : await db.SupplyLots.AsNoTracking().SingleAsync(l => l.SupplyRecordId == crab.SupplyLotId, ct);
         var slots = await db.PhysicalSlots.AsNoTracking().Where(s => s.OperatorId == batch.OperatorId).ToDictionaryAsync(s => s.SlotId, s => s.SlotCode, ct);
         var boxes = await db.BoxAssignments.AsNoTracking().Where(a => a.CrabUnitId == crab.CrabUnitId).OrderBy(a => a.AssignedAt)
             .Select(a => new { a.SlotId, a.AssignedAt, a.LeftAt, a.Reason, a.LeaveReason, a.EvidenceId }).ToListAsync(ct);
         var events = await db.InventoryEvents.AsNoTracking().Where(e => e.CrabUnitId == crab.CrabUnitId).OrderBy(e => e.OccurredAt).ThenBy(e => e.InventoryRecordId)
             .ToListAsync(ct);
         var replaces = crab.ReplacesCrabUnitId is { } r ? await db.CrabUnits.Where(c => c.CrabUnitId == r).Select(c => c.CrabCode).SingleAsync(ct) : null;
-        return new CrabUnitResponse(crab.CrabCode, batch.BatchCode, lot.LotCode, lot.OriginRegion, lot.HarvestedOn, crab.Species, crab.Sex, crab.Maturity,
+        return new CrabUnitResponse(crab.CrabCode, batch.BatchCode, lot?.LotCode, lot?.OriginRegion, lot?.HarvestedOn, crab.Species, crab.Sex, crab.Maturity,
             crab.ReceivedWeightG, crab.Condition, crab.InventoryStatus,
             boxes.Where(b => b.LeftAt == null).Select(b => slots.GetValueOrDefault(b.SlotId)).FirstOrDefault(), replaces, crab.ReceivedAt,
             boxes.Select(b => new BoxHistoryResponse(slots.GetValueOrDefault(b.SlotId, ""), b.AssignedAt, b.LeftAt, b.Reason, b.LeaveReason, b.EvidenceId)).ToList(),

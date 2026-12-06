@@ -67,7 +67,7 @@ public sealed partial class GradingService
             await db.SaveChangesAsync(ct);
             if (reasons.Contains(HoldReasons.QcHold))
                 await qc.CompleteAsync(QcAssignmentKinds.SecondReview, "CrabUnit", crab.CrabUnitId, ct);
-            await hooks.OnApprovedAsync(d, ct);
+            if (batch.BatchMode != "X") await hooks.OnApprovedAsync(d, ct);
             await audit.WriteAsync("grade_decision", d.GradeDecisionId, "approve", new { status = previous, d.ProposedSize, d.ProposedGrade },
                 new { d.Status, d.FinalSize, d.FinalGrade, d.RoeAssessment, d.SpecId, d.IsSubstandard, d.Reason }, ct);
             return await TryStartSellingAsync(batch, now, ct) ? (batch.OperatorId, batch.BatchCode) : ((long OperatorId, string BatchCode)?)null;
@@ -137,8 +137,11 @@ public sealed partial class GradingService
             await db.SaveChangesAsync(ct);
             if (HoldReasons.Parse(d.HoldReasons).Contains(HoldReasons.QcHold))
                 await qc.CompleteAsync(QcAssignmentKinds.SecondReview, "CrabUnit", crab.CrabUnitId, ct);
-            if (previous is not null) await hooks.OnRevisedAsync(previous, target, ct);
-            await hooks.OnRejectedAsync(target, ct);
+            if (batch.BatchMode != "X")
+            {
+                if (previous is not null) await hooks.OnRevisedAsync(previous, target, ct);
+                await hooks.OnRejectedAsync(target, ct);
+            }
             await audit.WriteAsync("grade_decision", target.GradeDecisionId, "reject", previous is null ? null : new { previous.DecisionNo, previous.FinalSize, previous.FinalGrade },
                 new { target.Status, target.LiveStatus, target.FoodSafety, target.Reason, photo.Sha256 }, ct);
             resultNo = target.DecisionNo;
@@ -253,7 +256,7 @@ public sealed partial class GradingService
                           GradeLabels.SizeRank(req.FinalSize) < GradeLabels.SizeRank(d.FinalSize);
             db.InventoryEvents.Add(Event(crab, lowered ? "Downgraded" : "Graded", now, $"{d.FinalSize} {d.FinalGrade} → {req.FinalSize} {req.FinalGrade}: {req.Reason.Trim()}"));
             await db.SaveChangesAsync(ct);
-            await hooks.OnRevisedAsync(d, next, ct);
+            if (batch.BatchMode != "X") await hooks.OnRevisedAsync(d, next, ct);
             await audit.WriteAsync("grade_decision", next.GradeDecisionId, "revise", new { d.DecisionNo, d.FinalSize, d.FinalGrade, d.RoeAssessment, d.SpecId },
                 new { next.DecisionNo, next.FinalSize, next.FinalGrade, next.RoeAssessment, next.SpecId, next.IsSubstandard, next.Reason, photo.Sha256 }, ct);
 

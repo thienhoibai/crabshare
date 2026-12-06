@@ -130,6 +130,41 @@ public sealed class BatchService(AppDbContext db, ICurrentUser me, TimeProvider 
             return await FinishCreateAsync(batch, ct);
         }, ct);
 
+    public Task<BatchResponse> CreateGradingTestAsync(CancellationToken ct)
+        => WriteAsync(null, async (actor, _) =>
+        {
+            if (!actor.IsOwner || actor.OperatorId is not { } operatorId)
+                throw new ForbiddenException("batch.owner_required", "Chỉ chủ hộ được tạo lô thử nghiệm.");
+            var existing = await db.Batches.SingleOrDefaultAsync(b => b.OperatorId == operatorId && b.BatchMode == "X", ct);
+            if (existing is not null) return await ResponseAsync(existing, ct, canWrite: false);
+            var party = await parties.PartyIdOfOperatorAsync(operatorId, ct);
+            if (!await db.Operators.AnyAsync(o => o.OperatorId == operatorId && o.Status == "Approved", ct)
+                || !await parties.HasActiveRoleAsync(party, PartnerRoleTypes.Farmer, ct))
+                throw new BusinessRuleException("batch.farm_inactive", "Hộ nuôi chưa được duyệt hoặc đang tạm dừng.");
+            var batch = NewBatch("X", operatorId, party);
+            batch.BatchCode = Codes.New("GT-", 8);
+            batch.GradeAiPrefix = batch.BatchCode;
+            batch.Title = "GradeAI · Lô thử phân hạng";
+            batch.Status = "GradingTest";
+            batch.CrabType = "FatteningMudCrab";
+            batch.CycleDays = batch.RestockCutoffDays = 1;
+            batch.HasHolding = false;
+            batch.SeedQuantity = 6;
+            db.Batches.Add(batch);
+            await db.SaveChangesAsync(ct);
+            for (var n = 1; n <= batch.SeedQuantity; n++)
+                db.CrabUnits.Add(new CrabUnit {
+                    BatchId = batch.BatchId, CrabCode = Codes.New("GT", 10), GradeAiTag = $"{batch.BatchCode}-{n:D3}",
+                    IsGradingTest = true, Species = "Cua biển", Sex = "Unknown", Maturity = "Unknown",
+                    ReceivedAt = batch.CreatedAt, CreatedAt = batch.CreatedAt, UpdatedAt = batch.CreatedAt
+                });
+            await db.SaveChangesAsync(ct);
+            await parties.AddParticipantAsync(batch.BatchId, party, ParticipantRoles.Executor, ct);
+            var result = await ResponseAsync(batch, ct, canWrite: false);
+            await audit.WriteAsync("batch", batch.BatchId, "create_grading_test", null, result, ct);
+            return result;
+        }, ct);
+
     private Batch NewBatch(string mode, long operatorId, long executorPartyId)
     {
         var now = clock.GetUtcNow();

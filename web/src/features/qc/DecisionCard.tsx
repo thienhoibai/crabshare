@@ -139,7 +139,7 @@ export function DecisionCard({ decision: d, ruleSet, children, extra }: {
           { label: 'Theo soi đỏ', value: d.proposedSensory ? label('gradeCode', d.proposedSensory) : null },
           { label: 'Cách đo', value: s ? (s.procedure === 'Manual' ? 'Đo tay' : `Trạm ${s.stationCode ?? ''}`) : null },
           { label: 'Đo lúc', value: formatDateTime(s?.capturedAt ?? s?.receivedAt) },
-          { label: 'Lúc nhận', value: crab.data ? `${num(crab.data.receivedWeightG, 1)} g · ${label('sex', crab.data.sex)}` : null },
+          { label: 'Lúc nhận', value: crab.data?.receivedWeightG != null ? `${num(crab.data.receivedWeightG, 1)} g · ${label('sex', crab.data.sex)}` : null },
           { label: 'Lô nguồn', value: crab.data?.originRegion },
           { label: 'Lượt đo', value: <span className="op-mono">{d.sessionNo}</span> },
           { label: 'Bộ quy tắc', value: `Phiên bản ${d.ruleSetVersion} · đề xuất ${d.versionNo}` },

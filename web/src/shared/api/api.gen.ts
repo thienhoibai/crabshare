@@ -779,13 +779,13 @@ export interface CrabEventRequest {
 export interface CrabUnitResponse {
   crabCode: string
   batchCode: string
-  lotCode: string
-  originRegion: string
-  harvestedOn: string
+  lotCode: string | null
+  originRegion: string | null
+  harvestedOn: string | null
   species: string
   sex: string
   maturity: string
-  receivedWeightG: number
+  receivedWeightG: number | null
   condition: string
   inventoryStatus: string
   currentSlotCode: string | null

@@ -192,7 +192,7 @@ public sealed class MeasurementSessionService(AppDbContext db, ICurrentUser me, 
                 // Lô có lưu nuôi đo khi thu hoạch; lô không lưu nuôi đo sau khi nhận (BR-151).
                 var ready = batch.HasHolding
                     ? batch.Status == "Harvesting" && crab.InventoryStatus == "Holding"
-                    : batch.Status is "Sourcing" or "Selling" && crab.InventoryStatus == "Received";
+                    : batch.Status is "Sourcing" or "Selling" or "GradingTest" && crab.InventoryStatus == "Received";
                 if (!ready)
                     throw new BusinessRuleException("grading.crab_not_ready", batch.HasHolding
                         ? "Lô phải đang thu hoạch và con cua phải đang ở hộp."

@@ -8,6 +8,7 @@ type Entry = [label: string, tone: Tone]
 const MAPS = {
   /** Trạng thái Lô (batch.status). */
   batch: {
+    GradingTest: ['Thử nghiệm phân hạng', 'gold'],
     Draft: ['Bản nháp', 'mute'],
     PendingApproval: ['Chờ duyệt', 'warn'],
     NeedsRevision: ['Cần sửa lại', 'warn'],
@@ -28,6 +29,7 @@ const MAPS = {
   },
   /** Phương thức của Lô (batch_mode). */
   batchMode: {
+    X: ['Lô thử nghiệm', 'gold'],
     P: ['Lô P · góp vốn', 'gold'],
     T: ['Lô T · thương mại', 'info'],
     A: ['Lô A · đại lý', 'ok'],
