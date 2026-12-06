@@ -63,7 +63,6 @@ export default function OperatorDashboard() {
   const reachable = (tranches.data ?? []).filter((t) => t.canRequest)
   const logsDue = d?.logsDueToday ?? 0
   const dueBatches = d?.batches.filter((batch) => batch.status === 'InProduction' && !batch.loggedToday) ?? []
-  const acknowledged = new Set((alerts.data ?? []).filter((alert) => alert.status === 'Acknowledged').map((alert) => alert.batchCode))
 
   const orderedAlerts = [...openAlerts].sort((a, b) => Number(b.severity === 'Critical') - Number(a.severity === 'Critical'))
   const attention = new Map<string, { alerts: AlertResponse[]; evidence: number }>()
@@ -427,7 +426,6 @@ export default function OperatorDashboard() {
                         today={today}
                         devices={devices.data}
                         needsAttention={attention.has(batch.batchCode)}
-                        hasAcknowledgedAlert={acknowledged.has(batch.batchCode)}
                         hasOfflineAlert={openAlerts.some((alert) => alert.batchCode === batch.batchCode && alert.type === 'DeviceOffline')}
                         onRecordLog={() => setRecording({ batchCode: batch.batchCode, title: batch.title })}
                       />
