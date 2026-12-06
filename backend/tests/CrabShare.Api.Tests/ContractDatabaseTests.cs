@@ -319,6 +319,58 @@ public class ContractDatabaseTests(FundingDatabaseFixture fixture) : IClassFixtu
         Assert.Equal("contribution.not_owner", await ErrorCode(response));
     }
 
+    /// <summary>Lô nháp chưa duyệt: chưa có Chi phí chuẩn mỗi con, vốn mục tiêu tạm là 1 đồng, chưa có hạn gọi vốn.</summary>
+    private async Task<string> DraftBatchAsync(string mode = "P")
+    {
+        await using var db = fixture.OpenDb();
+        var now = DateTimeOffset.UtcNow;
+        var code = $"TD-{Guid.NewGuid():N}"[..20];
+        db.Batches.Add(new Batch
+        {
+            BatchCode = code, BatchMode = mode, OperatorId = fixture.OperatorId, CrabType = "FatteningMudCrab", Title = "Lô nháp xem hợp đồng",
+            SeedQuantity = 1000, ExpectedOutputKg = 300, CycleDays = 60, RestockCutoffDays = 15,
+            MinViableCapital = 5_000_000, TargetCapital = 1, MaxCapital = 1, MinContribution = 1_000_000,
+            OperatorSharePct = 7, FrozenStockCapMonths = 4, OfftakePreorderCapPct = 60, OfftakeDepositPct = 15,
+            Status = "Draft", CreatedAt = now, UpdatedAt = now,
+        });
+        await db.SaveChangesAsync();
+        return code;
+    }
+
+    /// <summary>Bản nháp hợp đồng của Lô trước khi duyệt: người nuôi của trại và Admin mở được PDF, người ngoài bị chặn, lô không phải P thì không có, không lưu gì.</summary>
+    [Fact]
+    public async Task Batch_contract_draft_opens_for_its_farm_and_admin_only_and_saves_nothing()
+    {
+        var code = await DraftBatchAsync();
+        var owner = await OperatorMemberAsync("Owner");
+        var admin = await AdminAsync();
+        int contractsBefore;
+        await using (var db = fixture.OpenDb())
+            contractsBefore = await db.InvestmentContracts.CountAsync();
+
+        foreach (var client in new[] { owner, admin })
+        {
+            var response = await client.GetAsync($"/api/batches/{code}/contract-preview");
+            Assert.Equal(HttpStatusCode.OK, response.StatusCode);
+            Assert.Equal("application/pdf", response.Content.Headers.ContentType?.MediaType);
+            Assert.Equal($"Ban-nhap-hop-dong-{code}.pdf", response.Content.Headers.ContentDisposition?.FileNameStar ?? response.Content.Headers.ContentDisposition?.FileName?.Trim('"'));
+            Assert.StartsWith("%PDF", System.Text.Encoding.ASCII.GetString((await response.Content.ReadAsByteArrayAsync())[..4]));
+        }
+
+        var (investor, _) = await InvestorAsync("Người ngoài trại");
+        var outsider = await investor.GetAsync($"/api/batches/{code}/contract-preview");
+        Assert.Equal(HttpStatusCode.Forbidden, outsider.StatusCode);
+        Assert.Equal("batch.not_owner", await ErrorCode(outsider));
+        Assert.Equal(HttpStatusCode.NotFound, (await admin.GetAsync("/api/batches/KHONG-CO-LO/contract-preview")).StatusCode);
+
+        var tradeLot = await admin.GetAsync($"/api/batches/{await DraftBatchAsync("T")}/contract-preview");
+        Assert.Equal(HttpStatusCode.UnprocessableEntity, tradeLot.StatusCode);
+        Assert.Equal("contract.preview_p_only", await ErrorCode(tradeLot));
+
+        await using (var db = fixture.OpenDb())
+            Assert.Equal(contractsBefore, await db.InvestmentContracts.CountAsync());
+    }
+
     [Fact]
     public void Contract_font_covers_vietnamese_text()
     {

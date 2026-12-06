@@ -2,8 +2,9 @@
    Lô chờ duyệt: POST /api/admin/batches/{code}/approve (ApproveBatchRequest) | request-revision | reject (RejectBatchRequest).
    Lô T, A do Quản trị soạn: POST /api/batches/{code}/submit, POST /api/batches/{code}/cancel (CancelBatchRequest). */
 import { useState } from 'react'
-import { Ban, Check, PencilLine, Send, X } from '../../shared/ui/icons'
+import { Ban, Check, FileText, PencilLine, Send, X } from '../../shared/ui/icons'
 import type { ApproveBatchRequest, BatchResponse, CancelBatchRequest, RejectBatchRequest } from '../../shared/api/api.gen'
+import { openFile } from '../../shared/api/hooks'
 import { Field, Input, OpBtn, OpConfirm, OpFacts, OpNote, OpPanel, formatDate, formatVnd, useSend } from '../../shared/ui/console'
 import { ReasonField, localToIso, toLocalInput, type AdminBatch } from './adminPartA'
 
@@ -71,6 +72,7 @@ export default function AdminBatchReview({ detail }: { detail: AdminBatch }) {
           {pending && <OpBtn variant="ghost" onClick={() => open('revise')}><PencilLine size={17} /> Yêu cầu sửa lại</OpBtn>}
           {pending && <OpBtn variant="danger" onClick={() => open('reject')}><X size={17} /> Từ chối</OpBtn>}
           {!pending && b.canSubmit && <OpBtn disabled={plan === null} onClick={() => open('submit')}><Send size={17} /> Gửi duyệt</OpBtn>}
+          {isP && !approved && <OpBtn variant="ghost" disabled={plan === null} onClick={() => void openFile(`${batchPath}/contract-preview`)}><FileText size={17} /> Bản nháp hợp đồng</OpBtn>}
           {b.canCancel && <OpBtn variant="danger" onClick={() => open('cancel')}><Ban size={17} /> Huỷ Lô</OpBtn>}
         </div>
       )}
