@@ -66,6 +66,23 @@ Dùng khi CSDL trên Azure đã có tài khoản nhưng chưa có Lô nào, và 
 
 Seeder dùng lại các tài khoản mẫu `...@crabshare.local` và hộ nuôi mẫu đang có (giữ nguyên mật khẩu và hồ sơ), tạo thêm phần còn thiếu, đổi mã hộp kiểu cũ 3 chữ số sang 4 chữ số và thêm hộp cho đủ 0001–1740. Tài khoản của người dùng khác không bị đụng tới. Toàn bộ nằm trong một giao dịch: lỗi ở đâu thì CSDL giữ nguyên như trước. Khi đã có Lô, seeder tự bỏ qua nên chạy lại không sinh trùng. Các tài khoản do seeder tạo mới dùng mật khẩu demo của nhóm.
 
+### Thêm tài khoản mẫu cho từng vai trò
+
+Dùng khi nhiều người cần tập demo cùng lúc trên một CSDL đã có dữ liệu demo nền (`DemoAccountsSeeder`):
+
+1. Đặt `Seed__DemoAccounts=true` cho App Service rồi khởi động lại API. Seeder chạy nền ngay trong API, cùng lý do như trên.
+2. Đợi log có dòng "Đã thêm 9 tài khoản mẫu" (hoặc "đã có đủ") rồi gỡ cấu hình `Seed__DemoAccounts`.
+
+| Vai trò | Tài khoản |
+|---|---|
+| Quản trị viên | `admin2@crabshare.local`, `admin3@crabshare.local` |
+| Kiểm định viên | `reviewer2@crabshare.local` |
+| Nhân viên trại mẫu (trại của `operator@crabshare.local`) | `staff2@crabshare.local`, `staff3@crabshare.local` |
+| Nhà đầu tư | `investor7@crabshare.local`, `investor8@crabshare.local` |
+| Khách hàng | `customer2@crabshare.local`, `customer3@crabshare.local` |
+
+Nhà đầu tư mới góp vốn được ngay: đã qua eKYC (có lượt kiểm đạt), đã xác nhận bản công bố rủi ro đang hiệu lực, có tài khoản nhận tiền đã khớp tên. Nhà đầu tư và khách hàng có sẵn địa chỉ nhận hàng có toạ độ. Không thêm nhân viên kiểm phẩm vì hệ thống bốc ngẫu nhiên người kiểm trong mọi tài khoản kiểm phẩm. Email đã có thì bỏ qua; seeder không sửa, không xoá dữ liệu đang có. Mọi tài khoản dùng mật khẩu demo của nhóm.
+
 ### Thêm trại mẫu và hiện bản đồ trại trên trang chủ
 
 Trang chủ chỉ vẽ bản đồ trại khi máy chủ khai báo trại nào được công khai (`PublicFarmProfiles`). Chưa khai báo thì mục trại nuôi tự ẩn.
