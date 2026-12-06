@@ -29,10 +29,22 @@ const boxClass = (b: BoxStateResponse, needsRestock: boolean) =>
 
 export default function HoldingTab({ code, batch: b }: BatchTabProps) {
   const api = `/api/batches/${encodeURIComponent(code)}`
+  const canBox = CAN_BOX.includes(b.status)
+  const targetCount = b.fundedQuantity ?? b.plannedQuantity
   const holding = useGet<HoldingResponse>(`${api}/holding`, undefined, { retry: false })
   const boxes = useGet<HoldingBox[]>(`${api}/boxes`)
   const layout = useGet<BoxLayoutResponse>('/api/boxes/layout', undefined, { retry: false })
-  const crabs = useGet<CrabUnitResponse[]>(`${api}/crab-units`)
+  const crabs = useGet<CrabUnitResponse[]>(`${api}/crab-units`, undefined, {
+    staleTime: 0,
+    refetchInterval: (q) => {
+      if (!canBox) return false
+      if (b.status === 'Sourcing') return 3_000
+      const list = q.state.data ?? []
+      const stocked = list.filter((c) => c.inventoryStatus === 'Holding').length
+      const hasDead = list.some((c) => c.inventoryStatus === 'Dead')
+      return stocked < targetCount || hasDead ? 3_000 : false
+    },
+  })
   const [boxView, setBoxView] = useState<'3d' | 'list'>('3d')
   const [status, setStatus] = useState('')
   const [search, setSearch] = useState('')
@@ -40,7 +52,6 @@ export default function HoldingTab({ code, batch: b }: BatchTabProps) {
   const [viewing, setViewing] = useState<string | null>(null)
   const [assigning, setAssigning] = useState<{ slot?: string; replaces?: string } | null>(null)
 
-  const canBox = CAN_BOX.includes(b.status)
   const all = useMemo(() => crabs.data ?? [], [crabs.data])
   const { replacedCodes, restockSlots } = useMemo(() => {
     const replacedCodes = new Set(all.map((c) => c.replacesCrabCode))
