@@ -9,7 +9,25 @@ async function configure(page: Page, media: LandingMediaContent) {
   await page.route(/\/src\/features\/landing\/landingMediaContent\.ts(?:\?.*)?$/, (route) =>
     route.fulfill({ contentType: 'application/javascript', body: `export const LANDING_MEDIA = ${JSON.stringify(media)};` }))
 }
-test.beforeEach(async ({ api }) => { mockPublic(api) })
+test.beforeEach(async ({ api }) => {
+  mockPublic(api)
+  api.get('/api/public/farms', [])
+})
+
+test('ảnh đầu trang chuyển bằng bàn phím và bỏ qua ảnh bị lỗi', async ({ page }) => {
+  await page.route('**/minhbach/cua-thit-card.jpg', (route) => route.fulfill({ status: 404, body: '' }))
+  await page.goto('/')
+  const gallery = page.locator('#top figure')
+  await expect(gallery).toContainText('Minh họa bằng AI')
+  await gallery.getByRole('button', { name: 'Ảnh tiếp theo' }).click()
+  await expect(gallery).toContainText('Dàn hộp nuôi tuần hoàn')
+  await gallery.getByRole('button', { name: 'Ảnh tiếp theo' }).focus()
+  await page.keyboard.press('Enter')
+  await expect(gallery).toContainText('Cua gạch thương phẩm')
+  await expect(gallery).toContainText('3 / 3')
+  await gallery.getByRole('button', { name: 'Ảnh trước' }).click()
+  await expect(gallery).toContainText('Dàn hộp nuôi tuần hoàn')
+})
 
 test('metadata alone enables configured media; reduced motion, film dialog and errors remain usable', async ({ page }) => {
   await page.emulateMedia({ reducedMotion: 'reduce' })

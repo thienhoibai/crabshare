@@ -1,0 +1,38 @@
+/* The view timeline follows native scrolling. Reading, focus and map gestures work at every position. */
+@keyframes public-row-enter {
+  from { opacity: .78; translate: 0 14px; }
+  to { opacity: 1; translate: 0 0; }
+}
+@keyframes public-rule-enter {
+  from { scale: 0 1; }
+  to { scale: 1 1; }
+}
+@keyframes public-photo-enter {
+  from { transform: scale(1.055); }
+  to { transform: scale(1); }
+}
+@media screen and (prefers-reduced-motion: no-preference) {
+  @supports (animation-timeline: view()) and (animation-range: entry 0% entry 100%) {
+    .lfp-head__copy, .lfp-head__total, .lfp-side .lfp-list > li,
+    .lis2-intro, .lis2-mini, .wb-heading, .wb-card, .lot-grid .op-card {
+      animation: public-row-enter linear both;
+      animation-timeline: view();
+      animation-range: entry 0% entry 85%;
+    }
+    .lfp-head__total, .lot-grid .op-card:nth-child(3n + 2) { animation-range-end: entry 96%; }
+    .lfp-farms .lfp-head::after {
+      content: ''; position: absolute; inset: auto 0 -1px; height: 2px; background: #ffc287;
+      transform-origin: left;
+      animation: public-rule-enter linear both;
+      animation-timeline: view();
+      animation-range: entry 0% cover 30%;
+    }
+    .lis2-feat__photo, .lot-grid .op-card__media { overflow: hidden; }
+    .lis2-feat__photo img, .lot-grid .op-card__media img {
+      animation: public-photo-enter linear both;
+      animation-timeline: view();
+      animation-range: entry 0% cover 52%;
+    }
+    :is(.lfp-side .lfp-list > li,.lot-grid .op-card,.wb-card,.lis2-mini):focus-within { animation: none; }
+  }
+}

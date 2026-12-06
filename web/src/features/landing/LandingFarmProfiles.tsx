@@ -1,5 +1,5 @@
 import { useEffect, useMemo, useRef, useState, type CSSProperties, type MouseEvent as ReactMouseEvent, type PointerEvent as ReactPointerEvent } from 'react'
-import { ArrowRight, LocateFixed, MapPin, Minus, Plus, Sprout, Star } from '../../shared/ui/icons'
+import { ArrowRight, ChevronDown, Maximize2, LocateFixed, MapPin, Minus, X, Plus, Sprout, Star } from '../../shared/ui/icons'
 import type { LandingBatch, LandingBatchesData, LandingProductionGroup, LandingPublicFarm } from './LandingBatches'
 import { useAuthStore } from '../../shared/auth/authStore'
 import './farm-profiles.css'
@@ -290,7 +290,7 @@ function FarmMap({ actions, expanded, openMap, closeMap, farms, fitFarms, view, 
     <div className="lfp-map-shell">
       <div className="lfp-map__toolbar">
         <div className="lfp-map__tools">
-          <button type="button" onClick={expanded ? closeMap : openMap}>{expanded ? 'Đóng bản đồ lớn' : 'Mở bản đồ lớn'}</button>
+          <button type="button" onClick={expanded ? closeMap : openMap}>{expanded ? <X aria-hidden="true" /> : <Maximize2 aria-hidden="true" />}{expanded ? 'Đóng bản đồ lớn' : 'Mở bản đồ lớn'}</button>
           {expanded && <button type="button" onClick={nationwide}>Xem toàn Việt Nam</button>}
         </div>
         {regions.length > 1 && (
@@ -429,8 +429,13 @@ function FarmsSection({ data }: { data: LandingBatchesData }) {
     <section className="lfp-farms" id="trai-nuoi" aria-labelledby="lfp-farms-title">
       <div className="ld-wrap">
         <header className="lfp-head">
-          <p className="lfp-kicker">Hộ nuôi</p>
-          <h2 id="lfp-farms-title">Bản đồ <em>trại nuôi.</em></h2>
+          <div className="lfp-head__copy">
+            <h2 id="lfp-farms-title">Bản đồ <em>trại nuôi</em></h2>
+            {located.length > 0 && <p>Chọn một ghim để xem trại và các lô nuôi tại đó.</p>}
+          </div>
+          <div className="lfp-head__total">
+            <strong>{fmt(data.farms.length, 0)}</strong><span>trại trong <br />mạng lưới</span>
+          </div>
         </header>
         <div className={`lfp-farms__grid${located.length ? '' : ' is-list-only'}`}>
           {located.length > 0 && farmMap(false)}
@@ -444,6 +449,10 @@ function FarmsSection({ data }: { data: LandingBatchesData }) {
             {expanded && farmMap(true)}
           </dialog>
           <div className="lfp-side">
+            <h3 className="lfp-side__heading">
+              <span>{inRegion ? region.label : 'Danh sách trại'}</span>
+              <span className="lfp-side__count">{fmt(listed.length, 0)} trại</span>
+            </h3>
             <ul className="lfp-list">
               {shown.map(({ farm }) => (
                 <li
@@ -471,7 +480,7 @@ function FarmsSection({ data }: { data: LandingBatchesData }) {
             </ul>
             {listed.length > HOME_FARMS && (
               <button type="button" className="lfp-more" aria-expanded={showAll} onClick={() => setShowAll((v) => !v)}>
-                {showAll ? 'Thu gọn' : `Xem thêm ${fmt(listed.length - HOME_FARMS, 0)} trại`}
+                {showAll ? 'Thu gọn' : `Xem thêm ${fmt(listed.length - HOME_FARMS, 0)} trại`}<ChevronDown aria-hidden="true" />
               </button>
             )}
           </div>
@@ -558,8 +567,7 @@ function AchievementsSection({ data }: { data: LandingBatchesData }) {
     <section className="lfp-achieve" id="san-luong" aria-labelledby="lfp-achieve-title">
       <div className="ld-wrap">
         <header className="lfp-head">
-          <p className="lfp-kicker">Thành tích</p>
-          <h2 id="lfp-achieve-title">Trại nuôi <em>và sản lượng.</em></h2>
+          <h2 id="lfp-achieve-title">Sản lượng theo trại</h2>
         </header>
         <dl className="lfp-tiles">
           {delivered !== null && delivered > 0 && <div className="is-main"><dt>Khách đã nhận</dt><dd>{weight(delivered)}</dd></div>}

@@ -1,14 +1,11 @@
 /* Giới thiệu hộ nuôi (#trai-nuoi) và thành tích (#san-luong). Tiền tố .lfp. Dùng bảng màu của trang chủ (landing.css). */
 .lfp-head { margin-bottom: clamp(28px, 4vw, 44px); }
-.lfp-kicker { display: inline-flex; align-items: center; gap: 8px; font-size: 12px; font-weight: 700; letter-spacing: 0.14em; text-transform: uppercase; color: var(--forest-500, #4a6440); }
-.lfp-kicker::before { content: ''; width: 22px; height: 2px; border-radius: 2px; background: var(--accent, #ff5b24); }
 .lfp-head h2 { margin-top: 14px; font-size: clamp(34px, 4.4vw, 58px); font-weight: 600; line-height: 1.05; letter-spacing: -0.045em; text-wrap: balance; }
-.lfp-head h2 em { font-style: normal; color: var(--forest-500, #4a6440); }
 
 /* hình đại diện chủ trại */
 .lfp-avatar {
   display: grid; flex: none; place-items: center; width: 56px; height: 56px; border-radius: 50%; object-fit: cover;
-  background: radial-gradient(120% 120% at 30% 20%, rgb(255 255 255 / 22%), transparent 55%), var(--tone, var(--forest-500, #4a6440));
+  background: var(--tone, var(--forest-500, #4a6440));
   color: #fff; font-size: 19px; font-weight: 700; letter-spacing: 0.02em;
   box-shadow: 0 0 0 3px rgb(246 242 233 / 90%), 0 10px 20px -10px rgb(0 0 0 / 55%);
 }
@@ -29,9 +26,7 @@
 
 /* ---------- hộ nuôi và bản đồ ---------- */
 .lfp-farms { padding: clamp(66px, 8vw, 112px) 0; scroll-margin-top: 84px; color: var(--paper, #f6f2e9);
-  background: radial-gradient(90% 80% at 100% 0%, #2f432a 0%, transparent 60%), var(--forest-900, #1d2a1d); }
-.lfp-farms .lfp-kicker { color: var(--leaf, #a9bf93); }
-.lfp-farms .lfp-head h2 em { color: var(--sun, #f3cf96); }
+  background: var(--forest-900, #193d30); }
 .lfp-farms .lfp-stars small { color: rgb(246 242 233 / 66%); }
 .lfp-farms__grid { display: grid; grid-template-columns: minmax(0, 1.45fr) minmax(0, 1fr); gap: 22px; align-items: stretch; }
 .lfp-farms__grid.is-list-only { grid-template-columns: minmax(0, 1fr); }
@@ -77,7 +72,7 @@
 .lfp-pop a { display: inline-flex; align-items: center; gap: 6px; margin-top: 6px; font-size: 13px; font-weight: 700; color: var(--accent-ink, #a43514); }
 .lfp-pop a svg { width: 15px; height: 15px; }
 .lfp-map__hint { position: absolute; z-index: 1; left: 16px; top: 16px; pointer-events: none; padding: 6px 12px; border-radius: 999px; background: rgb(13 21 13 / 72%); font-size: 12px; font-weight: 600; }
-.lfp-map__credit { position: absolute; z-index: 1; right: 12px; bottom: 10px; pointer-events: none; font-size: 10px; color: rgb(246 242 233 / 70%); }
+.lfp-map__credit { position: absolute; z-index: 1; right: 12px; bottom: 10px; pointer-events: none; font-size: 12px; color: #fff; }
 /* Nút chọn vùng: chỉ hiện khi các trại nằm ở những vùng cách xa nhau. */
 .lfp-map__regions { position: absolute; z-index: 3; right: 16px; top: 16px; display: flex; gap: 4px; padding: 4px; border-radius: 999px; background: rgb(13 21 13 / 72%); }
 .lfp-map__regions button { display: inline-flex; align-items: center; gap: 6px; padding: 6px 12px; border: 0; border-radius: 999px; background: transparent;
@@ -124,7 +119,7 @@
 .lfp-tiles dd { margin: 8px 0 0; font-size: clamp(30px, 3.6vw, 46px); font-weight: 600; line-height: 1.05; letter-spacing: -0.045em; white-space: nowrap; }
 .lfp-tiles dd small { font-size: 0.42em; letter-spacing: -0.01em; font-weight: 500; }
 .lfp-cards { display: grid; grid-template-columns: repeat(auto-fill, minmax(300px, 1fr)); gap: 18px; }
-.lfp-card { display: flex; flex-direction: column; overflow: hidden; border: 1px solid var(--line, #ddd); border-radius: 24px; background: var(--card, #fffdf8); }
+.lfp-card { display: flex; flex-direction: column; overflow: hidden; border: 1px solid var(--line, #ddd); border-radius: 6px; background: var(--card, #fffdf8); }
 .lfp-card__photo { position: relative; height: 170px; }
 .lfp-card__photo img { width: 100%; height: 100%; object-fit: cover; }
 .lfp-card__body { display: flex; flex: 1; flex-direction: column; gap: 6px; padding: 20px 22px 22px; }
@@ -208,3 +203,90 @@
 .lfp-dialog .lfp-map-shell { display: flex; flex-direction: column; height: 100%; }
 .lfp-dialog .lfp-map__toolbar { flex: none; padding: 10px; }
 .lfp-dialog .lfp-map { flex: 1; height: auto; }
+
+.lfp-farms {
+  --atlas-night: #092924;
+  --atlas-leaf: #d9e8d7;
+  --atlas-apricot: #ffc287;
+  background: var(--atlas-night);
+  padding-block: clamp(48px, 6vw, 92px);
+}
+.lfp-farms .lfp-head {
+  position: relative; display: flex; justify-content: space-between; align-items: end; gap: 20px;
+  padding-bottom: clamp(20px, 2.6vw, 36px); margin-bottom: clamp(18px, 2vw, 28px);
+  border-bottom: 1px solid #4c7066;
+}
+.lfp-head__copy h2 { margin: 0; color: #f5faf4; font-size: clamp(40px, 5.8vw, 84px); font-weight: 650; line-height: 1.05; }
+.lfp-head__copy h2 em { color: var(--atlas-apricot); font-style: normal; }
+.lfp-head__copy p { margin-top: 12px; color: var(--atlas-leaf); font-size: clamp(15px, 1.2vw, 18px); }
+.lfp-head__total { display: flex; align-items: center; gap: 12px; color: var(--atlas-leaf); flex: none; }
+.lfp-head__total strong { color: var(--atlas-apricot); font-size: clamp(36px, 4.6vw, 68px); font-weight: 550; line-height: 1; letter-spacing: -.055em; font-variant-numeric: tabular-nums; }
+.lfp-head__total span { font-size: 14px; line-height: 1.3; }
+.lfp-farms__grid {
+  grid-template-columns: minmax(0, 1.7fr) minmax(305px, 1fr); gap: 0;
+  align-items: start; border: 1px solid #567269; border-radius: 9px; background: #10382f;
+}
+.lfp-farms__grid > .lfp-map-shell { padding: 10px; }
+.lfp-map-shell .lfp-map__toolbar { gap: 6px 14px; padding: 0 0 10px; }
+.lfp-map__toolbar .lfp-map__tools button, .lfp-map__toolbar .lfp-map__regions button {
+  display: inline-flex; align-items: center; justify-content: center; gap: 7px; min-height: 44px;
+  border-radius: 4px; font: inherit; font-size: 14px; font-weight: 600;
+}
+.lfp-map__toolbar .lfp-map__tools button { color: #f5faf4; background: transparent; padding: 4px 10px; }
+.lfp-map__tools button svg { width: 15px; height: 15px; }
+.lfp-map__toolbar .lfp-map__regions { padding: 0; background: transparent; gap: 4px; }
+.lfp-map__toolbar .lfp-map__regions button { color: #d9e8d7; padding: 4px 11px; }
+.lfp-map__toolbar .lfp-map__regions button.is-on { background: var(--atlas-leaf); color: #14382d; }
+.lfp-map__regions button small { opacity: 1; font-variant-numeric: tabular-nums; font-size: 12px; }
+.lfp-farms__grid > .lfp-map-shell .lfp-map { border-radius: 4px; aspect-ratio: 1.85; min-height: 355px; }
+.lfp-map .lfp-pin { background: #10443a; }
+.lfp-map .lfp-pin.is-active { color: #192e22; background: var(--atlas-apricot); }
+.lfp-map .lfp-pin:focus-visible { z-index: 4; outline: 3px solid #ffc287; outline-offset: 5px; }
+.lfp-map__zoom { border-radius: 5px; background: #0b2c25ec; }
+.lfp-map__zoom button { width: 44px; height: 44px; border-radius: 3px; }
+.lfp-pop__head { background: #10382f; }
+.lfp-farms .lfp-dialog { background: var(--atlas-night); }
+.lfp-dialog .lfp-map__toolbar { padding: 8px 12px; }
+.lfp-farms .lfp-side {
+  align-self: stretch; padding: clamp(17px, 2vw, 30px); gap: 0; border-radius: 0 7px 7px 0;
+  color: #153a30; background: #e7eee3;
+}
+.lfp-side__heading { display: flex; align-items: center; justify-content: space-between; gap: 12px; padding-bottom: 12px; border-bottom: 1px solid #adbfac; }
+.lfp-side__heading > span:first-child { font-size: clamp(21px, 1.8vw, 28px); font-weight: 650; letter-spacing: -.035em; }
+.lfp-side__count { font-variant-numeric: tabular-nums; font-size: 15px; font-weight: 650; }
+.lfp-side .lfp-list { gap: 0; }
+.lfp-side .lfp-list li {
+  grid-template-columns: 42px minmax(0,1fr) auto; gap: 12px; padding: 15px 2px;
+  border: 0; border-bottom: 1px solid #becdbd; border-radius: 0; background: transparent;
+}
+.lfp-side .lfp-list li.is-active, .lfp-side .lfp-list li:focus-within { background: #d4e4d3; }
+.lfp-side .lfp-avatar { width: 42px; height: 42px; font-size: 15px; box-shadow: none; }
+.lfp-list__locate { display: block; min-height: 27px; font-size: 16px; line-height: 1.3; }
+.lfp-list__locate:hover { text-decoration: underline; text-underline-offset: 3px; }
+.lfp-side .lfp-list small, .lfp-farms .lfp-side .lfp-stars small { color: #405b4e; line-height: 1.4; }
+.lfp-side .lfp-list__kg b { color: #214b3b; font-size: 17px; }
+.lfp-side .lfp-more { display: flex; align-items: center; gap: 8px; min-height: 44px; margin-top: 6px; border: 0; padding: 6px 2px; border-radius: 0; color: #164637; }
+.lfp-more svg { width: 16px; height: 16px; }
+.lfp-more[aria-expanded=true] svg { rotate: 180deg; }
+.lfp-side .lfp-more:hover { text-decoration: underline; text-underline-offset: 4px; }
+.lfp-side :is(.lfp-more,.lfp-list__locate):focus-visible { outline: 2px solid #0c5945; outline-offset: 2px; }
+.lfp-farms__grid.is-list-only .lfp-side { border-radius: 7px; }
+@media (max-width: 960px) {
+  .lfp-farms__grid { grid-template-columns: minmax(0,1fr); }
+  .lfp-farms .lfp-side { border-radius: 0 0 7px 7px; }
+}
+@media (max-width: 640px) {
+  .lfp-farms .lfp-head { align-items: start; flex-wrap: wrap; gap: 12px; }
+  .lfp-head__total { gap: 7px; }
+  .lfp-head__total strong { font-size: 25px; }
+  .lfp-head__total span { font-size: 13px; }
+  .lfp-head__total br { display: none; }
+  .lfp-farms__grid > .lfp-map-shell { padding: 6px; }
+  .lfp-farms__grid > .lfp-map-shell .lfp-map { min-height: 285px; aspect-ratio: 1.18; }
+  .lfp-map__toolbar .lfp-map__tools button, .lfp-map__toolbar .lfp-map__regions button { padding-inline: 7px; font-size: 13px; }
+  .lfp-map-shell .lfp-map__toolbar { padding-bottom: 5px; gap: 2px 6px; }
+  .lfp-side .lfp-list li { grid-template-columns: 36px minmax(0,1fr); gap: 4px 12px; }
+  .lfp-side .lfp-avatar { width: 36px; height: 36px; }
+  .lfp-list__kg { grid-column: 2; justify-self: start; }
+  .lfp-map__credit { right: 5px; bottom: 5px; max-width: calc(100% - 66px); text-align: right; }
+}

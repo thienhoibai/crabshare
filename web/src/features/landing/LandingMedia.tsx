@@ -1,4 +1,5 @@
 import { useEffect, useRef, useState } from 'react'
+import { ArrowLeft, ArrowRight, ArrowUpRight } from '../../shared/ui/icons'
 import { LANDING_MEDIA, type LandingMediaContent, type ProjectCapture } from './landingMediaContent'
 import './media.css'
 
@@ -7,7 +8,14 @@ type MediaProps = { media?: LandingMediaContent }
 
 // The user confirmed this authentic v3 rack photograph and the right to reuse it.
 // Keep it as the requested hero fallback; the technology grid uses project captures.
-const V3_HERO = '/minhbach/crab-ras.webp'
+const RACK_PHOTO = { src: '/minhbach/crab-ras.webp', alt: 'Người nuôi kiểm tra các dãy hộp trong trại cua', category: 'Ảnh tại trại', title: 'Dàn hộp nuôi tuần hoàn' }
+const COVER_PHOTO = { src: '/landing/cua-bien.webp', alt: 'Minh họa cua biển với đôi càng lớn trên mặt nước', category: 'Minh họa bằng AI', title: 'Cua biển' }
+const HERO_PHOTOS = [
+  COVER_PHOTO,
+  RACK_PHOTO,
+  { src: '/minhbach/cua-thit-card.jpg', alt: 'Cua thịt nhìn từ mặt lưng', category: 'Ảnh minh họa loại cua', title: 'Cua thịt thương phẩm' },
+  { src: '/minhbach/cua-gach-card.jpg', alt: 'Cua gạch với đôi càng phía trước', category: 'Ảnh minh họa loại cua', title: 'Cua gạch thương phẩm' },
+]
 function configured(item: ProjectCapture | undefined): item is ProjectCapture {
   return !!item && /^\/(?!\/)[^?#]+$/.test(item.src) && !item.src.includes('..') && !!item.alt.trim()
 }
@@ -32,13 +40,18 @@ export function HeroSection({ media = LANDING_MEDIA }: MediaProps) {
   const loopRef = useRef<HTMLVideoElement>(null)
   const filmRef = useRef<HTMLVideoElement>(null)
   const dialogRef = useRef<HTMLDialogElement>(null)
-  const [photoFailed, setPhotoFailed] = useState(false)
+  const [photoIndex, setPhotoIndex] = useState(0)
+  const [failedPhotos, setFailedPhotos] = useState<string[]>([])
   const [loopReady, setLoopReady] = useState(false)
   const [loopFailed, setLoopFailed] = useState(false)
   const [loopPlaying, setLoopPlaying] = useState(false)
   const [pausedByUser, setPausedByUser] = useState(false)
   const [filmReady, setFilmReady] = useState(false)
   const [filmFailed, setFilmFailed] = useState(false)
+  const photos = (loop && !loopFailed ? [RACK_PHOTO] : HERO_PHOTOS)
+    .filter((photo) => !failedPhotos.includes(photo.src))
+  const activeIndex = photoIndex % (photos.length || 1)
+  const photo = photos[activeIndex]
 
   useEffect(() => {
     setLoopReady(false); setLoopFailed(false); setLoopPlaying(false); setPausedByUser(false)
@@ -73,26 +86,42 @@ export function HeroSection({ media = LANDING_MEDIA }: MediaProps) {
 
   return (
     <section id="top" className="ldm-hero" aria-labelledby="ld-title">
-      {!photoFailed && <img className="ldm-hero__background" src={V3_HERO} width={1122} height={1402} alt="" fetchPriority="high" onError={() => setPhotoFailed(true)} />}
-      {loop && !loopFailed && <video key={loop.src} ref={loopRef} className={`ldm-hero__background ldm-hero__loop${loopPlaying ? ' is-playing' : ''}`}
-        src={loop.src} muted loop playsInline preload="metadata" aria-label={loop.alt}
-        onLoadedMetadata={(event) => {
-          const video = event.currentTarget
-          if (Number.isFinite(video.duration) && video.duration >= 8 && video.duration <= 12) setLoopReady(true)
-          else setLoopFailed(true)
-        }} onPlaying={() => setLoopPlaying(true)} onPause={() => setLoopPlaying(false)} onError={() => setLoopFailed(true)} />}
-      <div className="ldm-hero__veil" />
-      <div className="ld-wrap ldm-hero__content">
-        <h1 id="ld-title">Góp vốn nuôi cua hộp.{' '}<br /><em>Thấy từng hộp,{' '}<br />rõ từng đồng.</em></h1>
-        <p className="ldm-hero__lead">Theo dõi lô cua từ ngày thả giống đến thu hoạch và quyết toán.</p>
-        <div className="ldm-actions">
-          <a className="ld-btn ld-btn--lg ld-btn--solid" href="/lo">Góp vốn</a>
-          <a className="ld-btn ld-btn--lg ld-btn--ghost" href="/lo">Đặt trước cua</a>
+      <div className="ldm-hero__layout">
+        <div className="ldm-hero__content">
+          <h1 id="ld-title">Góp vốn nuôi cua.{' '}<span>Đặt mua theo lô.</span></h1>
+          <p className="ldm-hero__lead">Chọn lô nuôi cua hộp để góp vốn hoặc đặt mua sỉ. Theo dõi từ ngày thả giống đến khi thu hoạch và quyết toán.</p>
+          <div className="ldm-actions">
+            <a className="ld-btn ld-btn--lg ld-btn--solid" href="/lo?filter=funding">Góp vốn <ArrowRight size={18} aria-hidden="true" /></a>
+            <a className="ld-btn ld-btn--lg ld-btn--ghost" href="/lo?filter=preorder">Đặt trước cua <ArrowUpRight size={18} aria-hidden="true" /></a>
+          </div>
+          <div className="ldm-hero__media-controls">
+            {filmReady && !filmFailed && <button type="button" className="ldm-film-button" onClick={openFilm}>Xem phim 1 phút</button>}
+            {loopReady && !loopFailed && <button type="button" className="ldm-loop-button" onClick={toggleLoop}>{loopPlaying ? 'Tạm dừng video nền' : 'Phát video nền'}</button>}
+          </div>
         </div>
-        <div className="ldm-hero__media-controls">
-          {filmReady && !filmFailed && <button type="button" className="ldm-film-button" onClick={openFilm}>Xem phim 1 phút</button>}
-          {loopReady && !loopFailed && <button type="button" className="ldm-loop-button" onClick={toggleLoop}>{loopPlaying ? 'Tạm dừng video nền' : 'Phát video nền'}</button>}
-        </div>
+        {(photo || (loop && !loopFailed)) && <figure className="ldm-hero__figure" data-cover={photo === COVER_PHOTO}>
+          {photo && <img key={photo.src} className="ldm-hero__background" src={photo.src} alt={photo.alt} fetchPriority="high"
+            srcSet={photo === COVER_PHOTO ? '/landing/cua-bien-small.webp 860w, /landing/cua-bien.webp 1920w' : undefined}
+            sizes={photo === COVER_PHOTO ? '100vw' : undefined}
+            onError={() => setFailedPhotos((failed) => [...failed, photo.src])} />}
+          {loop && !loopFailed && <video key={loop.src} ref={loopRef} className={`ldm-hero__background ldm-hero__loop${loopPlaying ? ' is-playing' : ''}`}
+            src={loop.src} muted loop playsInline preload="metadata" aria-label={loop.alt}
+            onLoadedMetadata={(event) => {
+              const video = event.currentTarget
+              if (Number.isFinite(video.duration) && video.duration >= 8 && video.duration <= 12) setLoopReady(true)
+              else setLoopFailed(true)
+            }} onPlaying={() => setLoopPlaying(true)} onPause={() => setLoopPlaying(false)} onError={() => setLoopFailed(true)} />}
+          <figcaption className="ldm-hero__caption">
+            <div aria-live="polite" aria-atomic="true">
+              <small>{photos.length > 1 && <>{activeIndex + 1} / {photos.length}<i aria-hidden="true" /></>}{loopPlaying && !loopFailed ? 'Video tại trại' : photo?.category}</small>
+              <strong>{loopPlaying && !loopFailed ? loop?.alt : photo?.title}</strong>
+            </div>
+            {photos.length > 1 && <div className="ldm-hero__arrows">
+              <button type="button" aria-label="Ảnh trước" onClick={() => setPhotoIndex((activeIndex + photos.length - 1) % photos.length)}><ArrowLeft /></button>
+              <button type="button" aria-label="Ảnh tiếp theo" onClick={() => setPhotoIndex((activeIndex + 1) % photos.length)}><ArrowRight /></button>
+            </div>}
+          </figcaption>
+        </figure>}
       </div>
       {film && <dialog ref={dialogRef} className="ldm-film" aria-label="Phim giới thiệu CrabShare" onCancel={(event) => { event.preventDefault(); closeFilm() }}>
         <button type="button" className="ldm-film__close" onClick={closeFilm}>Đóng phim</button>
