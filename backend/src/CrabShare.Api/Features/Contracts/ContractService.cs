@@ -6,6 +6,7 @@ using CrabShare.Api.Common.Auth;
 using CrabShare.Api.Common.Errors;
 using CrabShare.Api.Common.Parameters;
 using CrabShare.Api.Features.Batches;
+using CrabShare.Api.Infrastructure.Email;
 using CrabShare.Api.Infrastructure.Persistence;
 using CrabShare.Api.Infrastructure.Persistence.Entities;
 using CrabShare.Api.Infrastructure.Signing;
@@ -15,14 +16,15 @@ namespace CrabShare.Api.Features.Contracts;
 
 /// <summary>
 /// UC14 hợp đồng góp vốn (TH-08, TL-19): sinh từ mẫu đang Active cho một khoản góp, xuất PDF, băm <c>draft_hash</c>; ký số lần lượt
-/// trên cùng một file qua <see cref="IDigitalSigningService"/>: chủ hộ nuôi ký trước, nhà đầu tư ký sau trên đúng file người nuôi đã ký.
-/// Mỗi phiên bản file lưu nguyên byte theo mã băm (<see cref="ContractFileStore"/>); đủ hai chữ ký → FullySigned + final_hash.
+/// trên cùng một file qua <see cref="IDigitalSigningService"/>. Bên nào ký trước cũng được (chủ hộ nuôi hoặc nhà đầu tư); bên sau ký
+/// nối vào đúng file bên trước đã ký. Mỗi phiên bản file lưu nguyên byte theo mã băm (<see cref="ContractFileStore"/>);
+/// đủ hai chữ ký → FullySigned + final_hash. Ký xong thì email báo bên kia (sau khi commit, lỗi email không làm hỏng chữ ký).
 /// Sinh và ký chạy trong transaction có khoá chuỗi audit (ghi audit cùng commit).
 /// </summary>
 public sealed class ContractService(
     AppDbContext db, ICurrentUser me, IAuditLog audit, TimeProvider clock,
     ContractTemplateDocuments templates, ContractPdfRenderer renderer, ContractFileStore files, IDigitalSigningService signing,
-    PlatformParameters parameters)
+    PlatformParameters parameters, IWorkflowEmailNotifier? emailNotifier = null)
 {
     public const string LegalNotice = "Bản demo: mẫu hợp đồng chưa được rà soát pháp lý, chỉ dùng để minh hoạ luồng ký số.";
     private static readonly CultureInfo Vi = CultureInfo.GetCultureInfo("vi-VN");
@@ -83,10 +85,19 @@ public sealed class ContractService(
     // ---------- Ký số ----------
 
     /// <summary>
-    /// Ký phần của người đang đăng nhập: chủ hộ nuôi của lô (thứ tự 1) hoặc nhà đầu tư của khoản góp (thứ tự 2).
-    /// Nhà đầu tư ký khi người nuôi chưa ký → 422 contract.wrong_signing_order.
+    /// Ký phần của người đang đăng nhập: chủ hộ nuôi của lô (ô Bên A) hoặc nhà đầu tư của khoản góp (ô Bên B). Bên nào ký trước cũng
+    /// được: Draft → OperatorSigned hoặc InvestorSigned, bên còn lại ký → FullySigned. Bên đã ký bấm lại → 409 contract.already_signed.
+    /// Sau khi commit thì email báo bên kia: còn chờ chữ ký của họ, hoặc hợp đồng đã đủ chữ ký.
     /// </summary>
-    public Task<ContractResponse> SignAsync(long contractId, CancellationToken ct) => db.InTransactionAsync(async () =>
+    public async Task<ContractResponse> SignAsync(long contractId, CancellationToken ct)
+    {
+        var (response, role) = await SignInTransactionAsync(contractId, ct);
+        if (emailNotifier is not null)
+            await emailNotifier.NotifyContractSignedAsync(response.ContractId, role, response.Status == ContractStatuses.FullySigned, ct);
+        return response;
+    }
+
+    private Task<(ContractResponse Response, string Role)> SignInTransactionAsync(long contractId, CancellationToken ct) => db.InTransactionAsync(async () =>
     {
         await audit.LockAsync(ct);
         var contract = await db.InvestmentContracts
@@ -110,12 +121,12 @@ public sealed class ContractService(
             throw new BusinessRuleException("contract.not_digital", "Hợp đồng này ký ngoài hệ thống (bản scan).");
         if (!IsActive(contract.Contribution, now))
             throw new BusinessRuleException("contract.contribution_inactive", "Khoản góp đã hết hạn giữ chỗ hoặc đã hoàn tiền nên không ký tiếp được.");
-        if (role == ContractStatuses.Investor && contract.Status == ContractStatuses.Draft)
-            throw new BusinessRuleException("contract.wrong_signing_order", "Người nuôi phải ký trước, sau đó bạn mới ký được.");
-        if (role == ContractStatuses.Operator && contract.Status != ContractStatuses.Draft)
-            throw new ConflictException("contract.already_signed", "Người nuôi đã ký hợp đồng này.");
+        if (contract.ContractSignatures.Any(s => s.SignerRole == role))
+            throw new ConflictException("contract.already_signed", role == ContractStatuses.Operator
+                ? "Người nuôi đã ký hợp đồng này." : "Bạn đã ký hợp đồng này, đang chờ người nuôi ký.");
+        var otherSigned = contract.ContractSignatures.Any(s => s.SignerRole != role);
 
-        // Ký tiếp trên đúng file hiện hành (bản nháp, hoặc bản người nuôi đã ký): chữ ký sau nối vào, không tạo file mới từ mẫu
+        // Ký tiếp trên đúng file hiện hành (bản nháp, hoặc bản bên kia đã ký): chữ ký sau nối vào, không tạo file mới từ mẫu
         var previousHash = CurrentHash(contract);
         var current = await files.ReadAsync(contract.ContractNo, previousHash, ct);
         var signer = await db.AppUsers.AsNoTracking().Where(u => u.UserId == me.UserId).Select(u => u.FullName).SingleAsync(ct);
@@ -123,14 +134,15 @@ public sealed class ContractService(
         var signed = await signing.SignAsync(current, signerName, role, ct);
         var stored = await files.SaveAsync(contract.ContractNo, signed.Pdf, ct);
 
+        // signing_order là ô ký trên hợp đồng (CHECK trong CSDL: Operator = 1, Investor = 2), không phải ai ký trước
         contract.ContractSignatures.Add(new ContractSignature
         {
             SignerRole = role, SigningOrder = role == ContractStatuses.Operator ? (byte)1 : (byte)2, SignerUserId = me.UserId,
             ProviderRequestId = signed.ProviderReference, SignedHash = stored.Sha256, SignedAt = now, CreatedAt = now,
         });
         var before = contract.Status;
-        if (role == ContractStatuses.Operator)
-            contract.Status = ContractStatuses.OperatorSigned;
+        if (!otherSigned)
+            contract.Status = role == ContractStatuses.Operator ? ContractStatuses.OperatorSigned : ContractStatuses.InvestorSigned;
         else
         {
             contract.Status = ContractStatuses.FullySigned;
@@ -149,7 +161,7 @@ public sealed class ContractService(
         if (contract.Status == ContractStatuses.FullySigned)
             await Funding.ContributionConfirmation.TryConfirmAsync(db, audit, contract.Contribution, "contract",
                 new { contract.ContractNo, contract.FinalHash }, now, ct);
-        return await DescribeAsync(contract.ContractRecordId, ct);
+        return (await DescribeAsync(contract.ContractRecordId, ct), role);
     }, ct);
 
     // ---------- Xem / tải ----------
@@ -172,7 +184,7 @@ public sealed class ContractService(
     {
         var operatorId = me.RequireOperatorId();
         var rows = await SummaryQuery(db.InvestmentContracts.Where(c => c.Contribution.Batch.OperatorId == operatorId)).ToListAsync(ct);
-        return rows.OrderBy(r => r.Status switch { ContractStatuses.Draft => 0, ContractStatuses.OperatorSigned => 1, ContractStatuses.FullySigned => 2, _ => 3 })
+        return rows.OrderBy(r => r.Status switch { ContractStatuses.InvestorSigned => 0, ContractStatuses.Draft => 1, ContractStatuses.OperatorSigned => 2, ContractStatuses.FullySigned => 3, _ => 4 })
             .ThenByDescending(r => r.CreatedAt).ToList();
     }
 
@@ -328,7 +340,7 @@ public sealed class ContractService(
     /// <summary>Bản ký tay đã tải lên, đang chờ Admin đối chiếu.</summary>
     internal static bool IsScanPending(InvestmentContract c)
         => c.SigningMethod == ContractStatuses.OfflineUpload && c.FinalHash != null
-           && c.Status is ContractStatuses.Draft or ContractStatuses.OperatorSigned;
+           && c.Status is ContractStatuses.Draft or ContractStatuses.OperatorSigned or ContractStatuses.InvestorSigned;
 
     private async Task<InvestmentContract> LoadForScanAsync(long contractId, CancellationToken ct)
         => await db.InvestmentContracts
@@ -376,9 +388,9 @@ public sealed class ContractService(
         return await SummaryQuery(db.InvestmentContracts.Where(c => c.Contribution.Batch.BatchCode == batchCode)).ToListAsync(ct);
     }
 
-    /// <summary>Mã băm bản trước khi thay bằng bản tải lên (bản nháp hoặc bản người nuôi đã ký số).</summary>
+    /// <summary>Mã băm bản trước khi thay bằng bản tải lên (bản nháp hoặc bản đã có chữ ký số gần nhất).</summary>
     private static string CurrentHashBefore(InvestmentContract c)
-        => c.ContractSignatures.OrderByDescending(s => s.SigningOrder).Select(s => s.SignedHash).FirstOrDefault() ?? c.DraftHash;
+        => c.ContractSignatures.OrderByDescending(s => s.SignedAt).ThenByDescending(s => s.ContractRecordId).Select(s => s.SignedHash).FirstOrDefault() ?? c.DraftHash;
 
     // ---------- Dùng chung ----------
 
@@ -389,9 +401,25 @@ public sealed class ContractService(
             c.Contribution.Investor.InvestorKind == "Organization" && c.Contribution.Investor.OrganizationName != null
                 ? c.Contribution.Investor.OrganizationName : c.Contribution.Investor.User.FullName,
             (long)c.Contribution.Amount, c.Contribution.Status,
-            c.Status == ContractStatuses.Draft && c.SigningMethod == ContractStatuses.DigitalSignature ? ContractStatuses.Operator
-                : c.Status == ContractStatuses.OperatorSigned && c.SigningMethod == ContractStatuses.DigitalSignature ? ContractStatuses.Investor : null,
+            c.SigningMethod != ContractStatuses.DigitalSignature ? null
+                : c.Status == ContractStatuses.OperatorSigned ? ContractStatuses.Investor
+                : c.Status == ContractStatuses.InvestorSigned ? ContractStatuses.Operator : null,
             c.CreatedAt, c.FullySignedAt));
+
+    /// <summary>Bên còn lại phải ký khi đã có một chữ ký số; chưa ai ký thì null (bên nào ký trước cũng được).</summary>
+    private static string? NextSigner(InvestmentContract c) => c.SigningMethod != ContractStatuses.DigitalSignature ? null : c.Status switch
+    {
+        ContractStatuses.OperatorSigned => ContractStatuses.Investor,
+        ContractStatuses.InvestorSigned => ContractStatuses.Operator,
+        _ => null,
+    };
+
+    /// <summary>Hợp đồng ký số còn mở (chưa đủ chữ ký, chưa huỷ) và bên này chưa ký.</summary>
+    private static bool AwaitsSignature(InvestmentContract c, string? role)
+        => role is ContractStatuses.Operator or ContractStatuses.Investor
+           && c.SigningMethod == ContractStatuses.DigitalSignature
+           && c.Status is ContractStatuses.Draft or ContractStatuses.OperatorSigned or ContractStatuses.InvestorSigned
+           && !c.ContractSignatures.Any(s => s.SignerRole == role);
 
     internal async Task<ContractResponse> DescribeAsync(long contractId, CancellationToken ct)
     {
@@ -401,13 +429,8 @@ public sealed class ContractService(
             .Include(x => x.Contribution).ThenInclude(x => x.Batch).ThenInclude(b => b.Operator)
             .Include(x => x.Contribution).ThenInclude(x => x.Investor).ThenInclude(i => i.User)
             .SingleAsync(x => x.ContractRecordId == contractId, ct);
-        var next = c.Status switch
-        {
-            ContractStatuses.Draft when c.SigningMethod == ContractStatuses.DigitalSignature => ContractStatuses.Operator,
-            ContractStatuses.OperatorSigned when c.SigningMethod == ContractStatuses.DigitalSignature => ContractStatuses.Investor,
-            _ => null,
-        };
-        var canSign = next is not null && IsActive(c.Contribution, clock.GetUtcNow()) && await SignerRoleAsync(c, ct) == next;
+        var next = NextSigner(c);
+        var canSign = IsActive(c.Contribution, clock.GetUtcNow()) && AwaitsSignature(c, await SignerRoleAsync(c, ct));
         return new ContractResponse(
             c.ContractRecordId, c.ContractNo, c.Status, c.SigningMethod, c.Contribution.Batch.BatchCode, c.Contribution.Batch.Title,
             c.Contribution.Batch.Operator.LegalName, InvestorName(c.Contribution.Investor), c.ContributionId, (long)c.Contribution.Amount,
@@ -449,7 +472,7 @@ public sealed class ContractService(
     }
 
     internal static string CurrentHash(InvestmentContract c)
-        => c.FinalHash ?? c.ContractSignatures.OrderByDescending(s => s.SigningOrder).Select(s => s.SignedHash).FirstOrDefault() ?? c.DraftHash;
+        => c.FinalHash ?? c.ContractSignatures.OrderByDescending(s => s.SignedAt).ThenByDescending(s => s.ContractRecordId).Select(s => s.SignedHash).FirstOrDefault() ?? c.DraftHash;
 
     private static bool IsActive(Contribution c, DateTimeOffset now)
         => c.Status == "Confirmed" || (c.Status == "Reserved" && c.ExpiresAt > now);

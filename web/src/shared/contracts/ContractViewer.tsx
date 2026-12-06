@@ -21,10 +21,11 @@ export type SignActions = {
 type StepState = 'done' | 'now' | 'todo'
 
 /**
- * Xem hợp đồng góp vốn: ghi chú pháp lý của bản demo, ai đã ký (người nuôi trước, nhà đầu tư sau), file PDF hiện hành.
+ * Xem hợp đồng góp vốn: ghi chú pháp lý của bản demo, ai đã ký (bên nào ký trước cũng được), file PDF hiện hành.
  * Không có khung bao: đặt trong OpPanel hoặc OpModal của trang gọi.
  * Có `signer` (người xem là một bên ký) thì chia hai bước: 1 xem hợp đồng, 2 đánh dấu đồng ý rồi bấm "Xác nhận ký" (như app ngân hàng;
- * hệ thống ký số từ xa bằng chứng thư cấp cho tài khoản). Ký xong là hợp đồng đủ chữ ký, không chờ Admin duyệt.
+ * hệ thống ký số từ xa bằng chứng thư cấp cho tài khoản). Ký trước thì chờ bên kia (hệ thống đã báo họ); ký sau là đủ chữ ký,
+ * không chờ Admin duyệt.
  * Không có `signer`: chỉ xem (ai đã ký, file PDF).
  */
 export function ContractViewer({ contract, signer, pdfHeight = 480 }: {
@@ -49,19 +50,26 @@ export function ContractViewer({ contract, signer, pdfHeight = 480 }: {
     { role: 'Operator', label: 'Người nuôi', name: contract.operatorName },
     { role: 'Investor', label: 'Nhà đầu tư', name: contract.investorName },
   ]
+  // Bên nào ký trước cũng được: bên chưa ký của hợp đồng ký số còn mở đều đang chờ ký.
+  const open = !offline && (contract.status === 'Draft' || contract.status === 'OperatorSigned' || contract.status === 'InvestorSigned')
   const signers: FlowStep[] = parties.map((p) => {
     const signed = contract.signatures.find((s) => s.role === p.role)
-    const waiting = contract.nextSigner === p.role
+    const waiting = !signed && open
     return {
       title: `${p.label}: ${p.name}`,
       sub: signed
         ? `Đã ký ${formatDateTime(signed.signedAt)}`
         : contract.status === 'Void' ? 'Hợp đồng đã huỷ'
           : waitingScan ? 'Ký trên file đã gửi'
-            : waiting ? 'Đang chờ ký' : contract.status === 'FullySigned' ? 'Đã ký ngoài hệ thống' : 'Chưa tới lượt',
+            : contract.status === 'FullySigned' ? 'Đã ký ngoài hệ thống' : 'Chưa ký',
       state: signed || contract.status === 'FullySigned' ? 'done' : contract.status === 'Void' ? 'bad' : waiting || waitingScan ? 'now' : 'todo',
     }
   })
+  /** Người xem đã ký, còn chờ bên kia (bên kia là nextSigner; người xem mà là nextSigner thì canSign đã bật). */
+  const waitingOther = !contract.canSign && open && contract.nextSigner !== null
+  const otherLabel = contract.nextSigner === 'Operator' ? 'người nuôi' : 'nhà đầu tư'
+  /** Bên kia đã ký trước: chữ ký của người xem là chữ ký cuối. */
+  const completes = contract.signatures.length > 0
 
   const header = (
     <>
@@ -115,10 +123,10 @@ export function ContractViewer({ contract, signer, pdfHeight = 480 }: {
     )
   }
 
-  // Bên ký: 1 xem hợp đồng, 2 ký số. Đủ hai chữ ký thì cả hai bước xong; hợp đồng huỷ thì không còn việc gì.
+  // Bên ký: 1 xem hợp đồng, 2 ký số. Đã ký (đủ chữ ký, hoặc ký trước và chờ bên kia) thì cả hai bước xong; hợp đồng huỷ thì không còn việc gì.
   const done = contract.status === 'FullySigned'
   const voided = contract.status === 'Void'
-  const state: StepState = voided ? 'todo' : done ? 'done' : 'now'
+  const state: StepState = voided ? 'todo' : done || waitingOther ? 'done' : 'now'
   return (
     <div className="op-stack">
       {header}
@@ -139,7 +147,9 @@ export function ContractViewer({ contract, signer, pdfHeight = 480 }: {
             </div>
           </>
         )}
-        {contract.nextSigner === 'Operator' && <p className="rd-muted">Người nuôi ký trước, bạn ký sau.</p>}
+        {waitingOther && (
+          <OpNote tone="info">Bạn đã ký. Chờ {otherLabel} ký là hợp đồng đủ chữ ký, hệ thống đã báo cho {otherLabel}.</OpNote>
+        )}
         {signer.error && !confirming && <OpNote tone="danger">{signer.error}</OpNote>}
         {/* Như app ngân hàng: đánh dấu đồng ý rồi bấm xác nhận; hệ thống ký bằng chứng thư số cấp cho tài khoản (ký số từ xa), không cần USB token. */}
         {contract.canSign && (
@@ -174,7 +184,9 @@ export function ContractViewer({ contract, signer, pdfHeight = 480 }: {
           onConfirm={signer.onSign}
           onClose={() => setConfirming(false)}
         >
-          <p className="rd-muted">Ký xong là hợp đồng đủ chữ ký hai Bên và không sửa được nội dung.</p>
+          <p className="rd-muted">{completes
+            ? 'Ký xong là hợp đồng đủ chữ ký hai Bên và không sửa được nội dung.'
+            : 'Ký xong thì hệ thống báo bên kia ký tiếp. Đã ký thì không sửa được nội dung.'}</p>
           {signer.error && <OpNote tone="danger">{signer.error}</OpNote>}
         </OpConfirm>
       )}

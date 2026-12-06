@@ -29,6 +29,9 @@ public interface IWorkflowEmailNotifier
 
     Task NotifyBatchStartedSellingAsync(long operatorId, string batchCode, CancellationToken ct);
 
+    /// <summary>Một bên vừa ký hợp đồng góp vốn: báo bên kia (còn chờ chữ ký của họ, hoặc hợp đồng đã đủ chữ ký).</summary>
+    Task NotifyContractSignedAsync(long contractId, string signerRole, bool fullySigned, CancellationToken ct) => Task.CompletedTask;
+
     Task NotifyQcAssignedAsync(long qcUserId, string assignmentKind, string batchCode, string targetSummary, string? detail, CancellationToken ct);
 
     Task RemindScheduleAsync(long operatorId, string orderNo, int seq, DateTimeOffset due, CancellationToken ct) => Task.CompletedTask;
@@ -320,6 +323,66 @@ public sealed class WorkflowEmailNotifier(
         catch (Exception ex)
         {
             log.LogWarning(ex, "Lỗi chuẩn bị email hoàn tất kiểm đầu vào {ReceiptNo}", receiptNo);
+        }
+    }
+
+    public async Task NotifyContractSignedAsync(long contractId, string signerRole, bool fullySigned, CancellationToken ct)
+    {
+        try
+        {
+            var c = await db.InvestmentContracts.AsNoTracking()
+                .Where(x => x.ContractRecordId == contractId)
+                .Select(x => new
+                {
+                    x.ContractNo, x.Contribution.Batch.BatchCode, x.Contribution.Batch.OperatorId, x.Contribution.Amount, x.Contribution.InvestorId,
+                    InvestorName = x.Contribution.Investor.InvestorKind == "Organization" && x.Contribution.Investor.OrganizationName != null
+                        ? x.Contribution.Investor.OrganizationName : x.Contribution.Investor.User.FullName,
+                })
+                .SingleOrDefaultAsync(ct);
+            if (c is null) return;
+
+            var code = EmailTemplateRenderer.MaskCode(c.BatchCode);
+            var money = FormatVnd(c.Amount);
+            if (signerRole == "Investor")
+            {
+                var owner = await OwnerEmailAsync(c.OperatorId, ct);
+                if (owner is null) return;
+                var link = $"{BaseUrl()}/operator/contract?hd={contractId}";
+                if (fullySigned)
+                    await SendSafeAsync(owner, "Hợp đồng góp vốn", EmailTone.Success, "Đủ chữ ký",
+                        $"[CrabShare] Nhà đầu tư {c.InvestorName} đã ký hợp đồng góp vốn Lô {code}",
+                        $"Nhà đầu tư {c.InvestorName} đã ký hợp đồng góp {money}",
+                        $"Hợp đồng {c.ContractNo} của Lô {code} đã đủ chữ ký hai Bên.",
+                        "Xem hợp đồng", link, ct);
+                else
+                    await SendSafeAsync(owner, "Hợp đồng góp vốn", EmailTone.Brand, "Chờ bạn ký",
+                        $"[CrabShare] Nhà đầu tư {c.InvestorName} đã ký, chờ bạn ký hợp đồng Lô {code}",
+                        $"Nhà đầu tư {c.InvestorName} đã ký, chỉ còn chữ ký của bạn",
+                        $"Hợp đồng {c.ContractNo} góp {money} cho Lô {code}. Mở hợp đồng, xem lại rồi bấm Ký số.",
+                        "Ký hợp đồng", link, ct);
+            }
+            else
+            {
+                var investor = await UserEmailAsync(c.InvestorId, ct);
+                if (investor is null) return;
+                var link = $"{BaseUrl()}/nha-dau-tu/hop-dong?id={contractId}";
+                if (fullySigned)
+                    await SendSafeAsync(investor, "Hợp đồng góp vốn", EmailTone.Success, "Đủ chữ ký",
+                        $"[CrabShare] Hợp đồng góp vốn Lô {code} đã đủ chữ ký",
+                        "Người nuôi đã ký, hợp đồng đủ chữ ký hai Bên",
+                        $"Hợp đồng {c.ContractNo} góp {money} cho Lô {code}. Khoản góp được xác nhận khi đủ tiền và chữ ký.",
+                        "Xem hợp đồng", link, ct);
+                else
+                    await SendSafeAsync(investor, "Hợp đồng góp vốn", EmailTone.Brand, "Chờ bạn ký",
+                        $"[CrabShare] Người nuôi đã ký hợp đồng Lô {code}, mời bạn ký",
+                        "Người nuôi đã ký, chỉ còn chữ ký của bạn",
+                        $"Hợp đồng {c.ContractNo} góp {money} cho Lô {code}. Mở hợp đồng, xem lại rồi bấm Xác nhận ký.",
+                        "Ký hợp đồng", link, ct);
+            }
+        }
+        catch (Exception ex)
+        {
+            log.LogWarning(ex, "Lỗi chuẩn bị email ký hợp đồng {ContractId}", contractId);
         }
     }
 

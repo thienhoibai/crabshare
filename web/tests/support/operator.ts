@@ -570,6 +570,7 @@ export function mockOperator(api: Api): void {
   api.get(/^\/api\/batches\/[^/]+\/holding$/, () => notFound('đợt lưu nuôi'))
   api.get('/api/operators/me/alerts', alerts)
   api.get('/api/operator/tranches', disbursementTranches)
+  api.get('/api/operator/contracts', [])
   api.get(/^\/api\/batches\/[^/]+\/goods-receipts$/, (call) => (codeIn(call) === batchRaising.batchCode ? goodsReceipts : []))
   api.get(/^\/api\/batches\/[^/]+\/remote-intake-quota$/, {
     eligible: false,

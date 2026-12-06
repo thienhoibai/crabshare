@@ -43,7 +43,7 @@ export function PaymentStep({ reservation, paymentId, onPayment, onExpire, onPai
     mutate()
   }, [contributionId, paymentId, mutate])
 
-  // Giữ chỗ xong là lập luôn hợp đồng từ mẫu, để người nuôi ký trước được ngay và nhà đầu tư không phải bấm thêm.
+  // Giữ chỗ xong là lập luôn hợp đồng từ mẫu, để hai Bên ký được ngay (ai trước cũng được) và nhà đầu tư không phải bấm thêm.
   // Máy chủ trả lại đúng hợp đồng cũ nếu đã có; lỗi thì bước hợp đồng vẫn còn nút lập lại.
   const { mutate: draft } = useCreateContract()
   useEffect(() => {

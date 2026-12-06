@@ -89,7 +89,7 @@ test.describe('hợp đồng', () => {
     const viewer = panel(page, 'Hợp đồng HD-2611-0731')
     await expect(viewer.getByText(LEGAL_NOTICE)).toBeVisible()
     await expect(fact(viewer, 'Vốn góp')).toContainText(vnd(10_000_000))
-    await expect(viewer.getByRole('listitem')).toHaveText([/Người nuôi: Trại cua Tư Bền.*Đã ký/, /Nhà đầu tư: Lê Minh Khôi.*Đang chờ ký/])
+    await expect(viewer.getByRole('listitem')).toHaveText([/Người nuôi: Trại cua Tư Bền.*Đã ký/, /Nhà đầu tư: Lê Minh Khôi.*Chưa ký/])
     await expect(viewer.getByTitle('Hợp đồng HD-2611-0731')).toBeVisible()
 
     // Như app ngân hàng: không tải file, đánh dấu đồng ý rồi bấm Xác nhận ký; ký xong là đủ chữ ký, không chờ Admin.

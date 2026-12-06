@@ -6,6 +6,7 @@ import type {
   ContractSummary, ContributionResponse, DecisionResponse, KycStatusResponse, MoneySummaryResponse, SettlementSummary,
 } from '../../shared/api/api.gen'
 import { useAuthStore } from '../../shared/auth/authStore'
+import { awaitsSignature } from '../../shared/contracts/contractsApi'
 import {
   OpBadge, OpBtn, OpEmpty, OpHeading, OpLoading, OpNote, OpPanel, OpRow, OpTodo, QueryView, StatusBadge, crabImg, formatDateTime, formatVnd, label, useGet,
   type Todo,
@@ -39,7 +40,7 @@ export default function OverviewPage() {
       .filter((c) => c.status === 'Reserved' && Date.parse(c.expiresAt) > Date.now())
       .map((c) => ({ title: `Chuyển khoản cho Lô ${c.batchCode}`, sub: `${formatVnd(c.amount)}, giữ chỗ tới ${formatDateTime(c.expiresAt)}`, href: contributeHref(c.batchCode), tone: 'warn' as const, deadline: Date.parse(c.expiresAt) })),
     ...(contracts.data ?? [])
-      .filter((c) => c.nextSigner === 'Investor' && c.status !== 'Void')
+      .filter((c) => awaitsSignature(c, 'Investor'))
       .map((c) => ({ title: `Ký hợp đồng ${c.contractNo}`, sub: `Lô ${c.batchCode}, ${formatVnd(c.amount)}`, href: `/nha-dau-tu/hop-dong?id=${c.contractId}`, tone: 'gold' as const })),
     ...decisions
       .flatMap((q) => q.data ?? [])
