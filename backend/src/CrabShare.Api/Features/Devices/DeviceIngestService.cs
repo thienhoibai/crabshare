@@ -70,7 +70,9 @@ public sealed class DeviceIngestService(AppDbContext db, IFileStorage files, ICr
             {
                 result = await db.InTransactionAsync(async () =>
                 {
-                    var tracked = await db.Devices.SingleAsync(d => d.DeviceId == deviceId, ct);
+                    var tracked = kind == "Measurement"
+                        ? await db.Devices.FromSqlInterpolated($"SELECT * FROM dbo.device WITH (UPDLOCK,HOLDLOCK) WHERE device_id = {deviceId}").SingleAsync(ct)
+                        : await db.Devices.SingleAsync(d => d.DeviceId == deviceId, ct);
                     var value = await work(tracked, now);
                     var recovered = tracked.Status == "Offline";
                     tracked.LastSeenAt = now;
@@ -187,7 +189,7 @@ public sealed class DeviceIngestService(AppDbContext db, IFileStorage files, ICr
                               .SingleOrDefaultAsync(ct)
                           ?? throw new NotFoundException("measurement.no_open_session", "Chưa mở lượt đo cho trạm này (BR-224).");
             var crab = await db.CrabUnits.AsNoTracking().SingleAsync(c => c.CrabUnitId == session.CrabUnitId, ct);
-            if ((crab.GradeAiTag is not null || meta.SessionNo is not null || meta.CrabTag is not null) &&
+            if ((device.RequiresSessionIdentity || crab.GradeAiTag is not null || meta.SessionNo is not null || meta.CrabTag is not null) &&
                 (meta.SessionNo != session.SessionNo || meta.CrabTag != (crab.GradeAiTag ?? crab.CrabCode)))
                 throw new ConflictException("device.session_mismatch", "Bản tin không khớp phiên và mã cua đang mở trên trạm.");
             var whiteFile = await StageStationImageAsync(white, $"stations/{device.DeviceCode}/{now:yyyy/MM}", ct);

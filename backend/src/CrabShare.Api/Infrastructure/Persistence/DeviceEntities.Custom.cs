@@ -30,6 +30,8 @@ public sealed class Device
     [Column("last_seen_at"), Precision(3)] public DateTimeOffset? LastSeenAt { get; set; }
     [Column("work_mode"), MaxLength(12), Unicode(false)] public string? WorkMode { get; set; }
     [Column("work_reference"), MaxLength(64), Unicode(false)] public string? WorkReference { get; set; }
+    [Column("work_operator_id")] public long? WorkOperatorId { get; set; }
+    [Column("requires_session_identity")] public bool RequiresSessionIdentity { get; set; }
     [Column("work_id")] public Guid? WorkId { get; set; }
     [Column("station_state_json"), MaxLength(4000)] public string? StationStateJson { get; set; }
     [Column("station_state_received_at"), Precision(3)] public DateTimeOffset? StationStateReceivedAt { get; set; }
@@ -167,4 +169,11 @@ public sealed class MeasurementSession : MeasurementRecord
     [Column("fail_reason"), MaxLength(300)] public string? FailReason { get; set; }
     [Column("created_at"), Precision(3)] public DateTimeOffset CreatedAt { get; set; }
     [Column("updated_at"), Precision(3)] public DateTimeOffset UpdatedAt { get; set; }
+}
+
+[Table("station_operator_access"), PrimaryKey(nameof(DeviceId), nameof(OperatorId))]
+public sealed class StationOperatorAccess
+{
+    [Column("device_id")] public long DeviceId { get; set; }
+    [Column("operator_id")] public long OperatorId { get; set; }
 }

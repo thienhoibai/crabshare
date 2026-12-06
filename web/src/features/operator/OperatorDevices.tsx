@@ -36,6 +36,32 @@ function CameraIcon() {
   )
 }
 
+function StationDiagnostics() {
+  return (
+    <OpPanel title="Kiểm thử hệ thống" lead="Dùng tại trạm khi cần kiểm tra phần cứng hoặc xem dữ liệu đang lưu trên Pi.">
+      <OpMore label="Kiểm tra ảnh soi gạch">
+        <StationRoeReview />
+      </OpMore>
+      <OpMore label="Mở công cụ kiểm thử tại trạm">
+        <div className="device-test-links">
+          <a className="rd-btn rd-btn--ghost" href="http://192.168.137.2:8088/" target="_blank" rel="noopener noreferrer">
+            Trạm thử GradeAI
+          </a>
+          <a className="rd-btn rd-btn--ghost" href="http://192.168.137.2:8088/diagnostics" target="_blank" rel="noopener noreferrer">
+            Thử từng linh kiện
+          </a>
+          <a className="rd-btn rd-btn--ghost" href="http://192.168.137.2:8088/camera" target="_blank" rel="noopener noreferrer">
+            Camera tại trạm
+          </a>
+        </div>
+        <p className="rd-muted">
+          Máy tính cần nối mạng LAN của Pi. Các lượt cân cục bộ chưa gửi lên hệ thống được xem trong Lịch sử của trang Pi.
+        </p>
+      </OpMore>
+    </OpPanel>
+  )
+}
+
 function DeviceWorkspace({ devices }: { devices: DeviceResponse[] }) {
   const [params, setParams] = useSearchParams()
   const historyCode = (params.get('batch') ?? '').trim().toUpperCase()
@@ -59,6 +85,7 @@ function DeviceWorkspace({ devices }: { devices: DeviceResponse[] }) {
   const work = useGet<StationWork>(workUrl, undefined, { refetchInterval: 2000 })
   const grading = work.data?.mode === 'Grading'
   const activeBatchCode = (grading ? work.data?.reference : historyCode) ?? ''
+  const localTools = station && !station.borrowed && (!station.usesSharedSessions || (!!work.data?.id && !work.data.busy))
   const picker = station && workUrl && <QueryView query={work}>{(current) =>
     <StationWorkPicker key={station.deviceCode + (current.id ?? '')} station={station} url={workUrl}
       current={current} batches={weighableBatches} onChanged={() => { setSessionNo(''); setParams({}); void work.refetch() }} />
@@ -112,8 +139,9 @@ function DeviceWorkspace({ devices }: { devices: DeviceResponse[] }) {
           <Select value="" onChange={e => setParams({ batch: e.target.value })}><option value="">Chọn lô</option>
             {allBatches.map(b => <option key={b.batchCode}>{b.batchCode}</option>)}
           </Select></Field></OpMore>
-        <DeviceList devices={[station]} /><StationWifi code={station.deviceCode} />
+        {!station.borrowed && <><DeviceList devices={[station]} /><StationWifi code={station.deviceCode} /></>}
       </> : <OpNote>Chưa đăng ký trạm cân.</OpNote>}
+      {localTools && <StationDiagnostics />}
     </>
   }
 
@@ -204,7 +232,7 @@ function DeviceWorkspace({ devices }: { devices: DeviceResponse[] }) {
           )}
         </div>
         <div className="ga-bar-controls">
-          {station && <StationNetwork key={station.deviceCode} code={station.deviceCode} />}
+          {station && !station.borrowed && <StationNetwork key={station.deviceCode} code={station.deviceCode} />}
           {!grading && <OpBtn sm variant="ghost" onClick={() => setParams({})}><ArrowLeft size={15} /> Trở lại</OpBtn>}
         </div>
       </div>
@@ -220,7 +248,7 @@ function DeviceWorkspace({ devices }: { devices: DeviceResponse[] }) {
         </OpPanel>
       )}
 
-      <details className="ga-card ga-live-camera" onToggle={event => {
+      {localTools && <details className="ga-card ga-live-camera" onToggle={event => {
         if (!event.currentTarget.open) setCameraOn(false)
       }}>
         <summary>Camera trực tiếp</summary>
@@ -262,7 +290,7 @@ function DeviceWorkspace({ devices }: { devices: DeviceResponse[] }) {
             <span>Góc xa 4:3 (1640×1232 → 640×480)</span>
           </div>
         </div>
-      </details>
+      </details>}
 
       <StationCompletion crabType={batch.data?.crabType}
         key={`${activeBatchCode}:${station?.deviceCode ?? ''}`}
@@ -299,7 +327,7 @@ function DeviceWorkspace({ devices }: { devices: DeviceResponse[] }) {
         session={remeasure} stationCode={station.deviceCode} disabled={!readyBatch || !!activeOpen || !!runtimeReport?.state?.busy}
         onClose={() => setRemeasure(null)} onOpened={setSessionNo} />}
 
-      {station && (
+      {station && !station.borrowed && (
         <>
           <OpPanel title="Thông tin đăng ký và hiệu chuẩn trạm">
             <p className="rd-muted">
@@ -310,6 +338,7 @@ function DeviceWorkspace({ devices }: { devices: DeviceResponse[] }) {
         </>
       )}
 
+      {localTools && <StationDiagnostics />}
       {otherDevices.length > 0 && (
         <OpPanel title="Camera và cảm biến khác">
           <DeviceList devices={otherDevices} />
@@ -329,27 +358,7 @@ export default function OperatorDevices() {
         description="Chọn công việc tại trạm trước khi đặt cua lên cân."
       />
       <QueryView query={devices}>{(rows) => <DeviceWorkspace devices={rows} />}</QueryView>
-      <OpPanel title="Kiểm thử hệ thống" lead="Dùng tại trạm khi cần kiểm tra phần cứng hoặc xem dữ liệu đang lưu trên Pi.">
-        <OpMore label="Kiểm tra ảnh soi gạch">
-          <StationRoeReview />
-        </OpMore>
-        <OpMore label="Mở công cụ kiểm thử tại trạm">
-          <div className="device-test-links">
-            <a className="rd-btn rd-btn--ghost" href="http://192.168.137.2:8088/" target="_blank" rel="noopener noreferrer">
-              Trạm thử GradeAI
-            </a>
-            <a className="rd-btn rd-btn--ghost" href="http://192.168.137.2:8088/diagnostics" target="_blank" rel="noopener noreferrer">
-              Thử từng linh kiện
-            </a>
-            <a className="rd-btn rd-btn--ghost" href="http://192.168.137.2:8088/camera" target="_blank" rel="noopener noreferrer">
-              Camera tại trạm
-            </a>
-          </div>
-          <p className="rd-muted">
-            Máy tính cần nối mạng LAN của Pi. Các lượt cân cục bộ chưa gửi lên hệ thống được xem trong Lịch sử của trang Pi.
-          </p>
-        </OpMore>
-      </OpPanel>
+
     </>
   )
 }

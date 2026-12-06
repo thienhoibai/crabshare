@@ -92,8 +92,10 @@ public sealed class SourcingHoldingTests(Br15Fixture f) : IClassFixture<Br15Fixt
         }));
     }
 
-    [Fact]
-    public async Task Assigned_qc_captures_a_stable_station_weight_and_cannot_reuse_it_for_the_next_crab()
+    [Theory]
+    [InlineData(false)]
+    [InlineData(true)]
+    public async Task Assigned_qc_captures_a_stable_station_weight_and_cannot_reuse_it_for_the_next_crab(bool borrowStation)
     {
         var (o, supplier) = await OpenBatchAsync();
         var receipt = await OpenReceiptAsync(o, supplier);
@@ -102,20 +104,26 @@ public sealed class SourcingHoldingTests(Br15Fixture f) : IClassFixture<Br15Fixt
         var code = $"ST-IN-{f.Next()}";
         var key = DeviceKeys.New();
         await using var db = f.OpenDb();
-        var site = await db.PartySites.Where(s => s.PartyId == db.Operators
-            .Where(op => op.OperatorId == o.Batch.Farmer.OperatorId).Select(op => op.PartyId).Single()
-            && s.SiteType == "Farm").FirstAsync();
+        var owner = borrowStation ? await f.CreateFarmerAsync() : o.Batch.Farmer;
         var now = DateTimeOffset.UtcNow;
         db.Devices.Add(new Device
         {
-            DeviceCode = code, DeviceType = "Station", OperatorId = o.Batch.Farmer.OperatorId, ScopeType = "QcStation",
-            ScopeSiteId = site.PartyRecordId, Source = "Real", Status = "Offline", KeyHash = DeviceKeys.Hash(key),
-            KeyPrefix = key[..8], CreatedAt = now, UpdatedAt = now,
+            DeviceCode = code, DeviceType = "Station", OperatorId = owner.OperatorId, ScopeType = "QcStation",
+            ScopeSiteId = owner.FarmSiteId, Source = "Real", Status = "Offline", KeyHash = DeviceKeys.Hash(key),
+            KeyPrefix = key[..8], CreatedAt = now, UpdatedAt = now, RegisteredBy = f.AdminId,
         });
         await db.SaveChangesAsync();
-
+        if (borrowStation)
+        {
+            using var admin = f.Admin();
+            (await admin.PutAsJsonAsync($"/api/admin/devices/{code}/operators/{o.Batch.Farmer.OperatorId}",
+                new { enabled = true })).EnsureSuccessStatusCode();
+        }
         Assert.Equal("sourcing.weight_station_unset", await Br15Fixture.ErrorCode(await qc.PostAsync(path + "/capture-weight", null)));
         var workPath = $"/api/operators/me/devices/{code}/work";
+        var choices = await Br15Fixture.Body(await o.Farmer.GetAsync(workPath + "/receipts?includeBatch=true"));
+        Assert.Contains(choices.EnumerateArray(), r => r.GetProperty("batchCode").GetString() == o.Batch.Code
+            && r.GetProperty("receiptNo").GetString() == receipt.GetProperty("receiptNo").GetString());
         var selected = await Br15Fixture.Body(await o.Farmer.PutAsJsonAsync(workPath, new { mode = "Intake", reference = receipt.GetProperty("receiptNo").GetString() }));
         var workId = selected.GetProperty("id").GetGuid();
         Assert.Equal("sourcing.weight_station_offline", await Br15Fixture.ErrorCode(await qc.PostAsync(path + "/capture-weight", null)));

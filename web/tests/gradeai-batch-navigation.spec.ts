@@ -19,7 +19,7 @@ test('chọn lô và quay lại danh sách trạm giữ nguyên thứ tự React
   const path = '/api/operators/me/devices/ST-01/work'
   let work: { id: string | null; mode: string | null; reference: string | null } = { id: null, mode: null, reference: null }
   api.get(path, () => work)
-  api.get(path + '/receipts', ['GR-01'])
+  api.get(path + '/receipts', [{ receiptNo: 'GR-01', batchCode: CODE }])
   api.put(path, call => {
     const { mode, reference } = call.body as typeof work
     return work = { id: mode ? 'work-1' : null, mode, reference }
@@ -110,4 +110,23 @@ test('lô đã cân đủ không quay về mã001 và có thể chọn lô khác
   await expect(page.getByRole('checkbox', { name: 'Tự nối lượt' })).toHaveCount(0)
   await expect(page.getByRole('button', { name: 'Kết thúc lượt' })).toBeVisible()
   expect(api.writes()).toEqual([])
+})
+
+test('hộ dùng chung thấy trạm bận rồi chọn lô của mình khi trạm trống', async ({ api, page }) => {
+  mockOperator(api)
+  await signIn(page, 'OperatorMember')
+  api.get('/api/operators/me/devices', [deviceOf({ source: 'Real', borrowed: true, usesSharedSessions: true })])
+  const path = '/api/operators/me/devices/ST-01/work'
+  let busy = true
+  api.get(path, () => busy ? { busy: true } : { id: null, mode: null, reference: null })
+  api.get('/api/operators/me/batches', paged([batchOf({ status: 'Harvesting' })]))
+  api.get('/api/operators/me/devices/ST-01/station-state', { fresh: true, state: { hardwareOnline: true, completed: [] } })
+  await page.goto('/operator/devices')
+  await expect(page.getByRole('heading', { name: 'Trạm đang bận' })).toBeVisible()
+  await expect(page.getByRole('button', { name: 'Kết thúc lượt' })).toHaveCount(0)
+  await expect(page.getByLabel('Tên Wi-Fi (SSID)')).toHaveCount(0)
+  busy = false
+  await page.getByRole('button', { name: 'Phân hạng cua', exact: true }).click()
+  await expect(page.getByRole('button', { name: 'Chọn lô & vào trạm cân' })).toBeVisible()
+  await expect(page.getByRole('heading', { name: CODE })).toBeVisible()
 })
