@@ -1398,6 +1398,7 @@ export interface InspectionResponse {
   intakeLongitude?: number | null
   intakeCrabDetected?: boolean | null
   intakeCapturedAt?: string | null
+  receiptCompleted?: boolean
 }
 
 export interface RemoteIntakeQuotaResponse {
@@ -1437,6 +1438,14 @@ export interface RemoteReceiptReviewRequest {
   decision: 'Approve' | 'RequestRetake' | 'RequireOnSite' | 'Reject'
   note?: string | null
   slotCodes?: string[] | null
+}
+
+export interface ReceiptCancelRequest {
+  reason?: string | null
+}
+
+export interface AdminReceiptActionRequest {
+  reason: string
 }
 
 export interface InventoryEventResponse {

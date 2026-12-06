@@ -11,7 +11,7 @@ import type {
 } from '../../shared/api/api.gen'
 import {
   AuthImage, DecimalInput, Field, Input, OpAside, OpBack, OpBadge, OpBtn, OpConfirm, OpFacts, OpHeading, OpKv, OpMeter, OpMore, OpNote, OpPanel, QueryView, RadioCards,
-  StatusBadge, TextArea, errorMessage, formatDate, formatDateTime, label, options, useGet, useSend,
+  StatusBadge, TextArea, errorMessage, formatDate, formatDateTime, label, options, toast, useGet, useSend,
 } from '../../shared/ui/console'
 import { Group, QcLocationCard } from './parts'
 import { IncomingGradeAiHistory, type IncomingAssessments } from './IncomingGradeAiPanel'
@@ -98,6 +98,7 @@ function IncomingReceipt({ receiptNo }: { receiptNo: string }) {
       setMaturity(null)
       setNote('')
       setChecks(ALL_PASS)
+      if (res.receiptCompleted) toast('Đã kiểm đủ số con — phiếu tự động hoàn tất.')
       window.setTimeout(() => document.getElementById(WEIGHT_ID)?.focus(), 0)
     },
   })
