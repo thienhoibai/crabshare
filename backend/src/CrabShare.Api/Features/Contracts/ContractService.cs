@@ -261,8 +261,7 @@ public sealed class ContractService(
         .OrderByDescending(c => c.ContractRecordId)
         .Select(c => new ContractSummary(
             c.ContractRecordId, c.ContractNo, c.Status, c.SigningMethod, c.Contribution.Batch.BatchCode, c.Contribution.Batch.Title,
-            c.Contribution.Investor.InvestorKind == "Organization" && c.Contribution.Investor.OrganizationName != null
-                ? c.Contribution.Investor.OrganizationName : c.Contribution.Investor.User.FullName,
+            c.Contribution.Investor.User.FullName,
             (long)c.Contribution.Amount, c.Contribution.Status,
             c.Status == ContractStatuses.Draft && c.SigningMethod == ContractStatuses.DigitalSignature ? ContractStatuses.Operator
                 : c.Status == ContractStatuses.OperatorSigned ? ContractStatuses.Investor : null,
@@ -329,8 +328,7 @@ public sealed class ContractService(
     private static bool IsActive(Contribution c, DateTimeOffset now)
         => c.Status == "Confirmed" || (c.Status == "Reserved" && c.ExpiresAt > now);
 
-    private static string InvestorName(Investor investor)
-        => investor.InvestorKind == "Organization" && !string.IsNullOrWhiteSpace(investor.OrganizationName) ? investor.OrganizationName : investor.User.FullName;
+    private static string InvestorName(Investor investor) => investor.User.FullName;
 
     /// <summary>Dữ liệu điền vào {{placeholder}} của mẫu CT-2026-01.</summary>
     private async Task<Dictionary<string, string>> PlaceholdersAsync(Contribution contribution, CancellationToken ct)
@@ -352,9 +350,9 @@ public sealed class ContractService(
             ["operator.tax_code"] = batch.Operator.TaxCode,
             ["operator.farm_address"] = batch.Operator.FarmAddress,
             ["investor.full_name"] = InvestorName(investor),
-            ["investor.id_or_tax_code"] = investor.InvestorKind == "Organization" && !string.IsNullOrWhiteSpace(investor.TaxCode)
-                ? $"MST {investor.TaxCode}"
-                : investor.VerifiedAt is { } verified ? $"đã xác minh danh tính (eKYC) ngày {verified.ToOffset(TimeSpan.FromHours(7)):dd/MM/yyyy}" : "chưa xác minh danh tính",
+            ["investor.id_or_tax_code"] = investor.VerifiedAt is { } verified
+                ? $"đã xác minh danh tính (eKYC) ngày {verified.ToOffset(TimeSpan.FromHours(7)):dd/MM/yyyy}"
+                : "chưa xác minh danh tính",
             ["batch.batch_code"] = batch.BatchCode,
             ["batch.title"] = batch.Title,
             ["batch.seed_quantity"] = batch.SeedQuantity.ToString("N0", Vi),

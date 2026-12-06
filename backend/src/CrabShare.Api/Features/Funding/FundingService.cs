@@ -106,13 +106,15 @@ public sealed class FundingService(
         var reserved = contributions.Where(c => c.Status == "Reserved").Sum(c => c.Amount);
         var mine = contributions.Where(c => c.Status == "Reserved" && c.InvestorId == investor.UserId).MaxBy(c => c.ReservedAt);
 
+        var blockedByOperator = await IsBlockedByOperatorAsync(investor.UserId, investor.PartyType, ct);
+
         return new FundingBatchResponse(
             batch.BatchCode, batch.Title, batch.CrabType, batch.Status, batch.Operator.LegalName,
             (long)batch.MinContribution, (long)batch.MinViableCapital, (long)batch.TargetCapital, (long)batch.MaxCapital,
             (long)confirmed, (long)reserved, (long)Math.Max(0, batch.MaxCapital - confirmed - reserved),
             contributions.Where(c => c.Status == "Confirmed").Select(c => c.InvestorId).Distinct().Count(),
             batch.FundingOpenAt, batch.FundingDeadline, IsOpen(batch, now), await HoldMinutesAsync(batch, ct),
-            new FundingEligibility(investor.KycVerified, await HasAcknowledgedActiveAsync(investor.UserId, ct), investor.LegalDossierVerified),
+            new FundingEligibility(investor.KycVerified, await HasAcknowledgedActiveAsync(investor.UserId, ct), null, blockedByOperator),
             mine is null ? null : ToResponse(mine, batch, now));
     }
 
@@ -123,10 +125,14 @@ public sealed class FundingService(
         {
             // Giao thức chung: khoá chuỗi audit trước, rồi khoá dòng lô tới khi commit
             await audit.LockAsync(ct);
+            if (await IsOperatorUserAsync(me.UserId, ct))
+                throw new BusinessRuleException("funding.operator_cannot_invest",
+                    "Tài khoản Chủ trại không được tham gia góp vốn đầu tư. Vui lòng dùng tài khoản Nhà đầu tư cá nhân riêng biệt.");
             var investor = await RequireInvestorAsync(ct);
-            if (investor.LegalDossierVerified == false)
-                throw new BusinessRuleException("funding.legal_dossier_required", "Hồ sơ pháp lý của tổ chức cần được Admin xác minh trước khi góp vốn.");
-            if (investor.LegalDossierVerified is null && !investor.KycVerified)
+            if (investor.PartyType is not null && investor.PartyType != "Individual")
+                throw new BusinessRuleException("funding.operator_cannot_invest",
+                    "Tài khoản Chủ trại không được tham gia góp vốn đầu tư. Vui lòng dùng tài khoản Nhà đầu tư cá nhân riêng biệt.");
+            if (!investor.KycVerified)
                 throw new BusinessRuleException("funding.kyc_required", "Bạn cần xác minh danh tính (eKYC) trước khi góp vốn.");
             if (!await HasAcknowledgedActiveAsync(investor.UserId, ct))
                 throw new BusinessRuleException("funding.risk_ack_required", "Bạn cần đọc và xác nhận bản công bố rủi ro trước khi góp vốn.");
@@ -137,7 +143,7 @@ public sealed class FundingService(
             var now = Now();
             if (!IsOpen(batch, now))
                 throw new BusinessRuleException("funding.not_open", "Lô này hiện không nhận góp vốn.");
-            // BR-057: quy đổi tỷ lệ % ra số tiền, làm tròn tới đồng. Người nuôi góp được như nhà đầu tư thường (BR-076).
+            // BR-057: quy đổi tỷ lệ % ra số tiền, làm tròn tới đồng. Chủ trại và Nhà đầu tư tách bạch vai trò (2026-12-06).
             var amount = req.Pct is { } pct ? (long)decimal.Round(pct / 100m * batch.TargetCapital, 0, MidpointRounding.AwayFromZero) : req.Amount;
             req.Amount = amount;
             if (req.Amount < batch.MinContribution)
@@ -254,7 +260,7 @@ public sealed class FundingService(
 
     // ---------- Dùng chung ----------
 
-    private sealed record InvestorInfo(long UserId, bool KycVerified, bool? LegalDossierVerified);
+    private sealed record InvestorInfo(long UserId, bool KycVerified, string? PartyType);
 
     private async Task<InvestorInfo> RequireInvestorAsync(CancellationToken ct)
     {
@@ -265,14 +271,20 @@ public sealed class FundingService(
             where i.UserId == userId
             join party in db.Parties on i.User.PartyId equals (long?)party.PartyId into parties
             from party in parties.DefaultIfEmpty()
-            select new { i.UserId, i.InvestorKind, i.VerificationStatus, UserStatus = i.User.Status, Party = party })
+            select new { i.UserId, i.VerificationStatus, UserStatus = i.User.Status, PartyType = party != null ? party.PartyType : null })
             .SingleOrDefaultAsync(ct) ?? throw new NotFoundException("funding.investor_not_found", "Không tìm thấy hồ sơ nhà đầu tư.");
         if (investor.UserStatus == "Locked")
             throw new ForbiddenException("auth.locked", "Tài khoản đã bị khoá.");
-        var organization = investor.Party is null ? investor.InvestorKind == "Organization" : investor.Party.PartyType != "Individual";
-        return new InvestorInfo(investor.UserId, investor.VerificationStatus == "Verified",
-            organization ? investor.Party?.LegalDossierVerified == true : null);
+        return new InvestorInfo(investor.UserId, investor.VerificationStatus == "Verified", investor.PartyType);
     }
+
+    private async Task<bool> IsOperatorUserAsync(long userId, CancellationToken ct)
+        => me.IsInRole(Roles.OperatorMember)
+           || await db.AppUserRoles.AnyAsync(r => r.UserId == userId && r.RoleCode == Roles.OperatorMember, ct)
+           || await db.OperatorMembers.AnyAsync(m => m.UserId == userId, ct);
+
+    private async Task<bool> IsBlockedByOperatorAsync(long userId, string? partyType, CancellationToken ct)
+        => await IsOperatorUserAsync(userId, ct) || (partyType is not null && partyType != "Individual");
 
     private async Task<RiskDisclosure> ActiveDisclosureAsync(CancellationToken ct)
     {

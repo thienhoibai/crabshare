@@ -89,9 +89,11 @@ public class DemoSeedDatabaseTests(DemoSeedFixture fixture) : IClassFixture<Demo
             Assert.True(await db.Offers.CountAsync(o => o.BatchId == batch.BatchId) >= 4);
             // Trại mẫu đã duyệt phải nhận được tiền giải ngân: đối tác đã xác minh, tên pháp lý khớp hồ sơ hộ nuôi (BR-012, BR-013).
             var farm = await db.Operators.SingleAsync(o => o.TaxCode == "2001234567");
-            var individual = await db.Operators.SingleAsync(o => o.TaxCode == "099000000001");
-            Assert.Null(individual.BusinessRegNo);
-            Assert.True(await db.Parties.AnyAsync(p => p.PartyId == individual.PartyId && p.PartyType == "Individual"));
+            var draftHousehold = await db.Operators.SingleAsync(o => o.TaxCode == "099000000001");
+            Assert.Equal("HKD-099-0001", draftHousehold.BusinessRegNo);
+            Assert.True(await db.Parties.AnyAsync(p => p.PartyId == draftHousehold.PartyId && p.PartyType == "Household"));
+            Assert.Equal(farm.TaxCode, farm.BusinessRegNo);
+            Assert.False(await db.Parties.AnyAsync(p => p.PartyType == "Individual" && db.Operators.Any(o => o.PartyId == p.PartyId)));
             var farmParty = await db.Parties.SingleAsync(x => x.PartyId == farm.PartyId);
             Assert.Equal("Approved", farm.Status);
             Assert.Equal("Company", farmParty.PartyType);

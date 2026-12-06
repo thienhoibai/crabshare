@@ -1,57 +1,118 @@
-/* /khach/ho-so — Hồ sơ khách hàng B2B (GET, PUT /api/me/party): thông tin pháp lý đối tác, giấy tờ, điểm nhận hàng có ghim bản đồ,
-   cùng cập nhật tài khoản và đổi mật khẩu (PUT /api/auth/profile, POST /api/auth/change-password). */
+/* /khach/ho-so — Hồ sơ khách hàng B2B (GET, PUT /api/me/party): thông tin đơn vị mua, tuỳ chọn mã số thuế VAT,
+   điểm nhận hàng có ghim bản đồ (DeliveryAddress), cùng cập nhật tài khoản và đổi mật khẩu. */
 import { useState } from 'react'
-import { KeyRound, MapPin, Pencil, UserRound } from '../../shared/ui/icons'
-import type { PartyResponse, UpdatePartyRequest } from '../../shared/api/api.gen'
+import { KeyRound, MapPin, Pencil, Plus, UserRound } from '../../shared/ui/icons'
+import type { PartyResponse, PartySiteResponse, UpdatePartyRequest } from '../../shared/api/api.gen'
 import { useAuthStore } from '../../shared/auth/authStore'
-import { PartyDocuments } from '../../shared/party/PartyDocuments'
 import {
-  Field, Input, OpAside, OpBadge, OpBtn, OpConfirm, OpHeading, OpKv, OpMore, OpNote, OpPanel, OpTable, QueryView, Select, StatusBadge,
+  Field, Input, OpAside, OpBadge, OpBtn, OpConfirm, OpHeading, OpKv, OpModal, OpMore, OpNote, OpPanel, OpTable, QueryView, Select,
   formatDate, label, options, tone, useGet, useSend,
 } from '../../shared/ui/console'
 import { AccountEditModal, ChangePasswordModal, PortalRoleSwitcher, ProfileHero } from '../accounts/ProfileShared'
+import { SiteForm } from './SiteForm'
+
+const is10DigitTax = (value: string) => /^[0-9]{10}$/.test(value.trim())
+const is12DigitTax = (value: string) => /^[0-9]{12}$/.test(value.trim())
 
 export function EditForm({ party, onClose }: { party: PartyResponse; onClose: () => void }) {
+  const user = useAuthStore((s) => s.user)
+  const isInvestor = !!user?.roles.includes('Investor')
+  const isOperator = !!user?.roles.includes('OperatorMember')
+  const crossRoleLocked = isInvestor || isOperator
+
   const [legalName, setLegalName] = useState(party.legalName)
   const [partyType, setPartyType] = useState(party.partyType)
+  const [customerType, setCustomerType] = useState('')
   const [registrationNo, setRegistrationNo] = useState(party.registrationNo ?? '')
   const [representative, setRepresentative] = useState(party.representative ?? '')
-  const [phone, setPhone] = useState(party.phone ?? '')
-  const save = useSend<PartyResponse, UpdatePartyRequest>('put', '/api/me/party', { success: 'Đã lưu hồ sơ.', quietError: true, onSuccess: onClose })
+  const [phone, setPhone] = useState(party.phone ?? user?.phone ?? '')
+  const save = useSend<PartyResponse, UpdatePartyRequest>('put', '/api/me/party', {
+    success: 'Đã lưu hồ sơ mua sỉ.',
+    quietError: true,
+    onSuccess: onClose,
+  })
 
-  const organisation = partyType !== 'Individual'
-  const legalChanged = legalName.trim() !== party.legalName || partyType !== party.partyType || (registrationNo.trim() || null) !== party.registrationNo
-  const invalid = !legalName.trim() || (organisation && !representative.trim())
+  const effectivePartyType = crossRoleLocked ? party.partyType : partyType
+  const organisation = effectivePartyType !== 'Individual'
+  const trimmedTax = registrationNo.trim()
+  const taxError = crossRoleLocked || !trimmedTax
+    ? ''
+    : effectivePartyType === 'Company'
+      ? (is10DigitTax(trimmedTax) ? '' : 'Mã số thuế doanh nghiệp phải gồm đúng 10 chữ số.')
+      : (is12DigitTax(trimmedTax) ? '' : 'Mã số thuế hộ kinh doanh / cá nhân theo quy định 2026 là số định danh cá nhân gồm 12 chữ số.')
+  const invalid = !legalName.trim() || (!crossRoleLocked && organisation && !representative.trim()) || !!taxError
 
   return (
-    <OpConfirm wide title="Sửa hồ sơ" confirmLabel="Lưu hồ sơ" pending={save.isPending} error={save.error} disabled={invalid} onClose={onClose}
+    <OpConfirm
+      wide
+      title="Sửa thông tin đơn vị mua"
+      confirmLabel="Lưu hồ sơ"
+      pending={save.isPending}
+      error={save.error}
+      disabled={invalid}
+      onClose={onClose}
       onConfirm={() => save.mutate({
-        legalName: legalName.trim(), partyType, registrationNo: registrationNo.trim() || null, representative: representative.trim() || null, phone: phone.trim() || null,
-      })}>
+        legalName: legalName.trim(),
+        partyType: effectivePartyType,
+        registrationNo: crossRoleLocked ? party.registrationNo : (trimmedTax || null),
+        representative: crossRoleLocked ? party.representative : (representative.trim() || null),
+        phone: phone.trim() || null,
+        completeCustomerProfile: true,
+        customerType: customerType || null,
+      })}
+    >
+      {crossRoleLocked && (
+        <OpNote tone="info">
+          {isInvestor
+            ? 'Loại đối tác pháp lý (Cá nhân) được quản lý theo hồ sơ Nhà đầu tư cá nhân. Bạn có thể cập nhật tên cửa hàng hiển thị khi mua sỉ và địa điểm nhận hàng.'
+            : 'Loại đối tác pháp lý được quản lý theo hồ sơ Chủ trại. Bạn có thể cập nhật tên cửa hàng hiển thị khi mua sỉ và địa điểm nhận hàng.'}
+        </OpNote>
+      )}
       <div className="op-form__row">
-        <Field label="Tên pháp lý" required>
+        <Field label={crossRoleLocked ? 'Tên cửa hàng / đơn vị mua hiển thị' : 'Tên cửa hàng / đơn vị mua'} required>
           <Input value={legalName} maxLength={200} onChange={(e) => setLegalName(e.target.value)} />
         </Field>
-        <Field label="Số điện thoại">
-          <Input type="tel" inputMode="tel" value={phone} maxLength={15} onChange={(e) => setPhone(e.target.value)} />
+        <Field label="Phân loại mua sỉ (không bắt buộc)">
+          <Select value={customerType} onChange={(e) => setCustomerType(e.target.value)}>
+            <option value="">Giữ nguyên / không chọn</option>
+            {options('customerType').map((o) => <option key={o.value} value={o.value}>{o.label}</option>)}
+          </Select>
         </Field>
       </div>
       <div className="op-form__row">
-        <Field label="Loại đối tác">
-          <Select value={partyType} onChange={(e) => setPartyType(e.target.value)}>
-            {options('partyType').map((o) => <option key={o.value} value={o.value}>{o.label}</option>)}
-          </Select>
+        {!crossRoleLocked && (
+          <Field label="Hình thức đơn vị mua">
+            <Select value={partyType} onChange={(e) => setPartyType(e.target.value)}>
+              {options('customerPartyType').map((o) => <option key={o.value} value={o.value}>{o.label}</option>)}
+            </Select>
+          </Field>
+        )}
+        <Field label="Số điện thoại liên hệ">
+          <Input type="tel" inputMode="tel" value={phone} maxLength={15} onChange={(e) => setPhone(e.target.value)} />
         </Field>
-        {organisation && (
-          <Field label="Người đại diện" required>
+        {!crossRoleLocked && (
+          <Field label={organisation ? 'Người đại diện / liên hệ' : 'Người liên hệ'} required={organisation}>
             <Input value={representative} maxLength={150} onChange={(e) => setRepresentative(e.target.value)} />
           </Field>
         )}
-        <Field label="Mã số thuế, số đăng ký">
-          <Input value={registrationNo} maxLength={30} onChange={(e) => setRegistrationNo(e.target.value)} />
-        </Field>
       </div>
-      {legalChanged && party.verificationStatus === 'Verified' && <OpNote tone="danger">Đổi thông tin pháp lý thì hồ sơ phải chờ xác minh lại.</OpNote>}
+      {!crossRoleLocked && (
+        <Field
+          label="Mã số thuế VAT (không bắt buộc)"
+          hint={effectivePartyType === 'Company'
+            ? 'Doanh nghiệp nhập 10 chữ số nếu cần xuất hóa đơn VAT.'
+            : 'Hộ kinh doanh / cá nhân nhập 12 chữ số (CCCD) theo quy định 2026 nếu cần xuất hóa đơn.'}
+          error={taxError || undefined}
+        >
+          <Input
+            value={registrationNo}
+            inputMode="numeric"
+            maxLength={12}
+            placeholder="Để trống nếu chưa cần xuất hóa đơn VAT"
+            onChange={(e) => setRegistrationNo(e.target.value.replace(/\D/g, ''))}
+          />
+        </Field>
+      )}
     </OpConfirm>
   )
 }
@@ -59,21 +120,27 @@ export function EditForm({ party, onClose }: { party: PartyResponse; onClose: ()
 export default function ProfilePage() {
   const user = useAuthStore((s) => s.user)
   const party = useGet<PartyResponse>('/api/me/party')
+  const sites = useGet<PartySiteResponse[]>('/api/me/sites', { siteType: 'DeliveryAddress' })
   const [editing, setEditing] = useState(false)
+  const [editingSite, setEditingSite] = useState<PartySiteResponse | 'new' | null>(null)
   const [editingAccount, setEditingAccount] = useState(false)
   const [changingPassword, setChangingPassword] = useState(false)
+
+  const isInvestor = !!user?.roles.includes('Investor')
+  const isOperator = !!user?.roles.includes('OperatorMember')
+  const crossRoleLocked = isInvestor || isOperator
 
   return (
     <>
       <OpHeading
         eyebrow="Khách hàng B2B"
         title="Hồ sơ"
-        description="Thông tin pháp lý mua sỉ, địa điểm nhận hàng và bảo mật tài khoản đăng nhập."
+        description="Thông tin đơn vị mua sỉ, địa điểm nhận hàng có ghim bản đồ và bảo mật tài khoản đăng nhập."
         action={party.data ? <OpBtn onClick={() => setEditing(true)}><Pencil size={17} /> Sửa hồ sơ</OpBtn> : undefined}
       />
       <QueryView query={party}>
         {(p) => {
-          const deliverySites = p.sites.filter((s) => s.siteType === 'DeliveryAddress' && s.status === 'Active')
+          const deliverySites = (sites.data ?? p.sites).filter((s) => s.siteType === 'DeliveryAddress' && s.status === 'Active')
           const pinnedCount = deliverySites.filter((s) => s.deliveryPinConfirmed).length
           return (
             <div className="op-stack">
@@ -82,8 +149,8 @@ export default function ProfilePage() {
                 subtitle={user?.email}
                 badges={(
                   <>
-                    <StatusBadge kind="verification" value={p.verificationStatus} />
-                    <OpBadge tone="info">{label('partyType', p.partyType)}</OpBadge>
+                    <OpBadge tone="ok">Sẵn sàng đặt mua B2B</OpBadge>
+                    <OpBadge tone="info">{label('customerPartyType', p.partyType)}</OpBadge>
                   </>
                 )}
                 meta={[
@@ -94,13 +161,22 @@ export default function ProfilePage() {
 
               <div className="op-split">
                 <div>
-                  <OpPanel title={p.legalName} action={<StatusBadge kind="verification" value={p.verificationStatus} />}>
-                    {p.verificationStatus === 'Rejected' && p.rejectReason && <OpNote tone="danger">Bị từ chối xác minh: {p.rejectReason}</OpNote>}
+                  <OpPanel
+                    title={p.legalName}
+                    action={<OpBadge tone="info">{label('customerPartyType', p.partyType)}</OpBadge>}
+                  >
+                    {crossRoleLocked && (
+                      <OpNote tone="info">
+                        {isInvestor
+                          ? 'Tài khoản này đồng thời là Nhà đầu tư cá nhân nên loại đối tác pháp lý được giữ cố định là Cá nhân.'
+                          : 'Tài khoản này đồng thời là Chủ trại nên loại đối tác pháp lý được giữ theo hồ sơ trại nuôi.'}
+                      </OpNote>
+                    )}
                     <OpKv items={[
-                      { label: 'Loại đối tác', value: label('partyType', p.partyType) },
-                      { label: 'Số điện thoại', value: p.phone ?? 'Chưa cập nhật' },
-                      ...(p.partyType !== 'Individual' ? [{ label: 'Người đại diện', value: p.representative }] : []),
-                      ...(p.registrationNo ? [{ label: 'Mã số thuế, số đăng ký', value: p.registrationNo }] : []),
+                      { label: 'Hình thức mua sỉ', value: label('customerPartyType', p.partyType) },
+                      { label: 'Số điện thoại', value: p.phone ?? user?.phone ?? 'Chưa cập nhật' },
+                      ...(p.representative ? [{ label: p.partyType !== 'Individual' ? 'Người đại diện' : 'Người liên hệ', value: p.representative }] : []),
+                      { label: 'Mã số thuế VAT', value: p.registrationNo ? <span className="op-mono">{p.registrationNo}</span> : 'Chưa bổ sung (không bắt buộc)' },
                     ]} />
                     <div className="op-inline">
                       {p.roles.map((r) => (
@@ -124,19 +200,22 @@ export default function ProfilePage() {
                     </OpMore>
                   </OpPanel>
 
-                  <PartyDocuments party={p} />
-
                   <OpPanel
                     title="Địa điểm nhận hàng"
-                    action={<a className="op-link" href="/khach/dia-diem">Quản lý địa điểm</a>}
+                    action={(
+                      <div className="op-actions">
+                        <OpBtn sm variant="ghost" onClick={() => setEditingSite('new')}><Plus size={15} /> Thêm địa điểm</OpBtn>
+                        <a className="op-link" href="/khach/dia-diem">Quản lý địa điểm</a>
+                      </div>
+                    )}
                   >
                     {deliverySites.length === 0 ? (
                       <OpNote tone="info">
-                        Chưa có địa điểm nhận hàng nào. <a className="op-link" href="/khach/dia-diem">Thêm địa điểm và ghim bản đồ</a> để tìm các Lô trong bán kính giao hàng.
+                        Chưa có địa điểm nhận hàng nào. <a className="op-link" href="/khach/dia-diem">Thêm địa điểm và ghim bản đồ</a> để lọc các Lô trong bán kính giao hàng.
                       </OpNote>
                     ) : (
                       <ul className="pf-list">
-                        {deliverySites.slice(0, 4).map((site) => (
+                        {deliverySites.slice(0, 6).map((site) => (
                           <li key={site.siteId} className="pf-list__item">
                             <div className="pf-list__main">
                               <b>{site.name}</b>
@@ -147,6 +226,7 @@ export default function ProfilePage() {
                               <OpBadge tone={site.deliveryPinConfirmed ? 'ok' : 'warn'}>
                                 {site.deliveryPinConfirmed ? 'Đã ghim toạ độ' : 'Chưa ghim bản đồ'}
                               </OpBadge>
+                              <OpBtn sm variant="ghost" onClick={() => setEditingSite(site)}><Pencil size={14} /> Sửa</OpBtn>
                             </div>
                           </li>
                         ))}
@@ -178,7 +258,7 @@ export default function ProfilePage() {
                         <small>{pinnedCount} địa điểm đã ghim toạ độ giao</small>
                       </span>
                     </a>
-                    {user?.roles.includes('Investor') && (
+                    {isInvestor && (
                       <a className="op-link" href="/nha-dau-tu/ho-so">Xác minh danh tính ở cổng nhà đầu tư</a>
                     )}
                   </div>
@@ -191,6 +271,19 @@ export default function ProfilePage() {
         }}
       </QueryView>
       {editing && party.data && <EditForm party={party.data} onClose={() => setEditing(false)} />}
+      {editingSite && (
+        <OpModal
+          title={editingSite === 'new' ? 'Thêm địa điểm nhận hàng' : `Sửa ${editingSite.name}`}
+          onClose={() => setEditingSite(null)}
+          wide
+        >
+          <SiteForm
+            site={editingSite === 'new' ? undefined : editingSite}
+            onCancel={() => setEditingSite(null)}
+            onDone={() => setEditingSite(null)}
+          />
+        </OpModal>
+      )}
       {editingAccount && user && (
         <AccountEditModal
           initialName={user.fullName}

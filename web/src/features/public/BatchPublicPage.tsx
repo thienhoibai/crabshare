@@ -3,7 +3,7 @@
    GET /api/batches/{code}/progress (BR-143), GET /api/batches/{code}/availability (BR-055, BR-089). */
 import type { ReactNode } from 'react'
 import { useParams } from 'react-router'
-import { ArrowLeft, HandCoins, ShoppingBag } from '../../shared/ui/icons'
+import { ArrowLeft, HandCoins, Package, QrCode, ShoppingBag } from '../../shared/ui/icons'
 import type { AvailabilityResponse, BatchProgressResponse, ExploreBatchResponse, PagedResultOfExploreBatchResponse } from '../../shared/api/api.gen'
 import { deliveryPolicy } from '../../shared/lib/delivery'
 import { useAuthStore } from '../../shared/auth/authStore'
@@ -40,6 +40,7 @@ export default function BatchPublicPage({ customer = false }: { customer?: boole
   const awaitingCapital = !!stock && isAwaitingFundingForPreorder(batch, stock.sellableCrabs)
   const specs = stock?.specs
   const isInvestor = !!user?.roles.includes('Investor')
+  const isOperator = !!user?.roles.includes('OperatorMember')
   const isCustomer = !!user?.roles.includes('Customer')
   const canOrder = !user || isCustomer
   const listHref = customer ? '/khach/lo' : '/lo'
@@ -99,7 +100,9 @@ export default function BatchPublicPage({ customer = false }: { customer?: boole
             { label: 'Góp tối thiểu', value: formatVnd(batch.minContribution) },
             { label: 'Hạn góp vốn', value: formatDate(batch.fundingDeadline) || '—' },
           ]} />
-          {(!user || isInvestor) && (
+          {isOperator ? (
+            <OpNote tone="info">Tài khoản Chủ trại không tham gia góp vốn. Để đầu tư, vui lòng đăng ký tài khoản Nhà đầu tư cá nhân.</OpNote>
+          ) : (!user || isInvestor) && (
             <a className="rd-btn rd-btn--primary rd-btn--block" href={loginNext(`/nha-dau-tu/gop-von/${encodeURIComponent(batch.batchCode)}`)}><HandCoins size={17} /> Góp vốn</a>
           )}
           <p className="rd-muted" style={{ fontSize: 13 }}>Góp vốn có rủi ro, nền tảng không cam kết kết quả tài chính.</p>
@@ -110,10 +113,17 @@ export default function BatchPublicPage({ customer = false }: { customer?: boole
         <>
           <OpDl items={[
             { label: 'Còn đặt được', value: `${preorderRemaining(stock)} con` },
-            { label: 'Đặt cọc', value: `${stock.depositRatePct}%` },
+            { label: 'Đặt tối thiểu', value: `${stock.minOrderCrabs} con` },
+            { label: 'Đặt cọc qua VietQR', value: `${stock.depositRatePct}%` },
             { label: 'Phạm vi giao hàng', value: deliveryPolicy },
             { label: 'Hạn đặt trước', value: deadline || '—' },
           ]} />
+          <OpNote tone="info">
+            <div className="op-stack" style={{ gap: 4 }}>
+              <span className="op-inline"><Package size={15} /> Đơn tối thiểu <b>{stock.minOrderCrabs} con</b></span>
+              <span className="op-inline"><QrCode size={15} /> Đặt cọc <b>{stock.depositRatePct}%</b> qua VietQR để giữ suất</span>
+            </div>
+          </OpNote>
           {canOrder && (
             <a className={`rd-btn ${funding ? 'rd-btn--dark' : 'rd-btn--primary'} rd-btn--block`} href={loginNext(`/khach/dat-truoc/${encodeURIComponent(batch.batchCode)}`)}><ShoppingBag size={17} /> Đặt trước</a>
           )}
@@ -166,6 +176,8 @@ export default function BatchPublicPage({ customer = false }: { customer?: boole
               { label: 'Hạng dự kiến', value: batch.expectedGrade },
               { label: 'Nhận cua dự kiến', value: formatDate(batch.expectedReceiptDate) },
               { label: 'Bán kính giao tối đa', value: batch.deliveryRadiusKm ? `${batch.deliveryRadiusKm} km` : null },
+              { label: 'Đặt tối thiểu (MOQ)', value: batch.minOrderCrabs && batch.minOrderCrabs > 0 ? `${batch.minOrderCrabs} con` : null },
+              { label: 'Đặt cọc VietQR', value: batch.depositPct && batch.depositPct > 0 ? `${batch.depositPct}%` : null },
             ].filter((i) => i.value)} />
             {(batch.offtakeBuyerName || batch.saleDays) && (
               <OpMore label="Điều khoản bán hàng">

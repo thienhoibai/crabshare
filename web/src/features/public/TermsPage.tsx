@@ -3,7 +3,7 @@
 import { useEffect } from 'react'
 import SiteShell from '../../shared/layout/SiteShell'
 
-const UPDATED = '28/11/2026'
+const UPDATED = '06/12/2026'
 
 const SECTIONS: { title: string; body: (string | string[])[] }[] = [
   {
@@ -29,8 +29,8 @@ const SECTIONS: { title: string; body: (string | string[])[] }[] = [
     title: '3. Xác minh danh tính',
     body: [
       [
-        'Nhà đầu tư là cá nhân phải xác minh eKYC thành công trước khi đặt giữ vốn. Nhà đầu tư là tổ chức được Quản trị viên xét hồ sơ pháp lý.',
-        'Khách hàng là cá nhân xác minh căn cước công dân; hộ kinh doanh, doanh nghiệp và hợp tác xã tải hồ sơ pháp lý theo hướng dẫn.',
+        'Nhà đầu tư là cá nhân phải xác minh eKYC căn cước công dân thành công trước khi đặt giữ vốn; tài khoản Nhà đầu tư và Chủ trại tách biệt hoàn toàn.',
+        'Khách hàng mua sỉ (Quán ăn/Tiểu thương, Hộ kinh doanh, Doanh nghiệp) hoàn tất tên đơn vị/cửa hàng, thông tin liên hệ và ghim địa chỉ giao hàng để vào cổng đặt mua ngay (mã số thuế VAT nhập tùy chọn; tuân thủ số lượng đặt tối thiểu MOQ, bán kính giao hàng và đặt cọc qua VietQR theo quy định từng lô). Chủ trại gồm Hộ kinh doanh và Doanh nghiệp gửi hồ sơ pháp lý và ảnh cơ sở nuôi theo hướng dẫn để Quản trị viên xét duyệt.',
         'CrabShare chỉ lưu kết quả eKYC đã mã hóa, thời điểm và mã tham chiếu xác minh; không lưu ảnh giấy tờ định danh.',
       ],
     ],

@@ -63,13 +63,73 @@ public class PaymentProfileDatabaseTests(KycDatabaseFixture fixture) : IClassFix
     [Fact]
     public async Task Organization_uses_approved_legal_name_and_not_the_representatives_name()
     {
+        var (id, partyId) = await Db(async db =>
+        {
+            var party = new Party
+            {
+                LegalName = "Công ty Cua Việt", PartyType = "Company", Representative = "Nguyễn An",
+                VerificationStatus = "Pending", RegisteredAt = DateTimeOffset.UtcNow,
+            };
+            db.Parties.Add(party);
+            await db.SaveChangesAsync();
+            var user = new AppUser
+            {
+                Email = $"op-company-{Guid.NewGuid():N}@test.local", FullName = "Nguyễn An",
+                PasswordHash = "test", Status = "Active", PartyId = party.PartyId,
+            };
+            var taxCode = Random.Shared.NextInt64(1000000000, 9999999999).ToString();
+            var op = new Infrastructure.Persistence.Entities.Operator
+            {
+                LegalName = "Công ty Cua Việt", TaxCode = taxCode, BusinessRegNo = taxCode,
+                FarmAddress = "Cà Mau", Status = "Approved", PartyId = party.PartyId,
+            };
+            db.OperatorMembers.Add(new OperatorMember { User = user, Operator = op, MemberRole = "Owner" });
+            await db.SaveChangesAsync();
+            return (user.UserId, party.PartyId);
+        });
+        using var client = Client(id, Roles.OperatorMember);
+        var profile = (await client.GetFromJsonAsync<PayoutProfileResponse>("/api/me/payout-account?ownerType=Operator"))!;
+        Assert.Equal("Operator", profile.OwnerType);
+        Assert.Equal("Công ty Cua Việt", profile.ExpectedHolderName);
+        Assert.False(profile.RecipientVerified);
+        Assert.Equal(HttpStatusCode.UnprocessableEntity,
+            (await client.PutAsJsonAsync("/api/me/payout-account?ownerType=Operator", Bank("CONG TY CUA VIET"))).StatusCode);
+
+        await Db(async db =>
+        {
+            var party = await db.Parties.SingleAsync(p => p.PartyId == partyId);
+            party.VerificationStatus = "Verified";
+            party.VerifiedBy = id + 1;
+            await db.SaveChangesAsync();
+            return true;
+        });
+        var mismatch = await client.PutAsJsonAsync("/api/me/payout-account?ownerType=Operator", Bank("Nguyễn An"));
+        mismatch.EnsureSuccessStatusCode();
+        var mismatchBody = (await mismatch.Content.ReadFromJsonAsync<PayoutProfileResponse>())!;
+        Assert.Equal("Mismatched", mismatchBody.Account!.NameMatchStatus);
+        Assert.Equal("Locked", mismatchBody.Account.Status);
+        var reason = await Db(db => db.KycChecks.Where(k => k.UserId == id && k.CheckType == "BankNameMatch")
+            .OrderByDescending(k => k.UserRecordId).Select(k => k.FailureReason).FirstAsync());
+        Assert.Contains("Thông tư 25/2025/TT-NHNN", reason);
+        Assert.Contains("BR-013", reason);
+
+        var matched = await client.PutAsJsonAsync("/api/me/payout-account?ownerType=Operator", Bank("CONG TY CUA VIET"));
+        matched.EnsureSuccessStatusCode();
+        profile = (await matched.Content.ReadFromJsonAsync<PayoutProfileResponse>())!;
+        Assert.True(profile.RecipientVerified);
+        Assert.Equal("Active", profile.Account!.Status);
+    }
+
+    [Fact]
+    public async Task Investor_payout_rejects_non_individual_party()
+    {
         var id = await fixture.CreateInvestorAsync("Verified");
         await Db(async db =>
         {
             var party = new Party
             {
-                LegalName = "Công ty Cua Việt", PartyType = "Company", Representative = "KYC Test",
-                VerificationStatus = "Pending", RegisteredAt = DateTimeOffset.UtcNow,
+                LegalName = "Công ty Không Hợp Lệ", PartyType = "Company", Representative = "KYC Test",
+                VerificationStatus = "Verified", RegisteredAt = DateTimeOffset.UtcNow,
             };
             db.Parties.Add(party);
             await db.SaveChangesAsync();
@@ -78,27 +138,15 @@ public class PaymentProfileDatabaseTests(KycDatabaseFixture fixture) : IClassFix
             return true;
         });
         using var client = Client(id, Roles.Investor);
-        var profile = (await client.GetFromJsonAsync<PayoutProfileResponse>("/api/me/payout-account"))!;
-        Assert.Equal("Công ty Cua Việt", profile.ExpectedHolderName);
-        Assert.False(profile.RecipientVerified);
-        Assert.Equal(HttpStatusCode.UnprocessableEntity,
-            (await client.PutAsJsonAsync("/api/me/payout-account", Bank("CONG TY CUA VIET"))).StatusCode);
+        var get = await client.GetAsync("/api/me/payout-account");
+        Assert.Equal(HttpStatusCode.UnprocessableEntity, get.StatusCode);
+        Assert.Equal("payout.investor_individual_only",
+            (await get.Content.ReadFromJsonAsync<System.Text.Json.JsonElement>()).GetProperty("code").GetString());
 
-        await Db(async db =>
-        {
-            var partyId = await db.AppUsers.Where(u => u.UserId == id).Select(u => u.PartyId).SingleAsync();
-            var party = await db.Parties.SingleAsync(p => p.PartyId == partyId);
-            party.VerificationStatus = "Verified";
-            party.VerifiedBy = id + 1;
-            await db.SaveChangesAsync();
-            return true;
-        });
-        var mismatch = await client.PutAsJsonAsync("/api/me/payout-account", Bank("KYC Test"));
-        Assert.Equal("Mismatched", (await mismatch.Content.ReadFromJsonAsync<PayoutProfileResponse>())!.Account!.NameMatchStatus);
-        var matched = await client.PutAsJsonAsync("/api/me/payout-account", Bank("CONG TY CUA VIET"));
-        profile = (await matched.Content.ReadFromJsonAsync<PayoutProfileResponse>())!;
-        Assert.True(profile.RecipientVerified);
-        Assert.Equal("Active", profile.Account!.Status);
+        var put = await client.PutAsJsonAsync("/api/me/payout-account", Bank("CONG TY KHONG HOP LE"));
+        Assert.Equal(HttpStatusCode.UnprocessableEntity, put.StatusCode);
+        Assert.Equal("payout.investor_individual_only",
+            (await put.Content.ReadFromJsonAsync<System.Text.Json.JsonElement>()).GetProperty("code").GetString());
     }
 
     [Fact]

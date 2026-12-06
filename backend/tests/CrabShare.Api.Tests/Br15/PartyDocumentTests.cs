@@ -22,7 +22,7 @@ public sealed class PartyDocumentTests(Br15Fixture f) : IClassFixture<Br15Fixtur
     /// <summary>Đối tác doanh nghiệp vừa đăng ký, chưa xác minh.</summary>
     private async Task<(long UserId, long PartyId)> NewCompanyAsync()
     {
-        var userId = await f.CreateUserAsync("Đại diện", Roles.Customer, Roles.Investor);
+        var userId = await f.CreateUserAsync("Đại diện", Roles.Customer);
         var partyId = await f.PartyIdOfUserAsync(userId);
         await using var db = f.OpenDb();
         var party = await db.Parties.SingleAsync(p => p.PartyId == partyId);
@@ -41,7 +41,7 @@ public sealed class PartyDocumentTests(Br15Fixture f) : IClassFixture<Br15Fixtur
     public async Task Pdf_is_downloadable_for_owner_and_admin_and_renamed_images_are_rejected(bool valid)
     {
         var (userId, partyId) = await NewCompanyAsync();
-        using var company = f.Client(userId, Roles.Customer, Roles.Investor);
+        using var company = f.Client(userId, Roles.Customer);
         using var buffer = new MemoryStream();
         using (var pdf = SkiaSharp.SKDocument.CreatePdf(buffer))
         {
@@ -75,7 +75,7 @@ public sealed class PartyDocumentTests(Br15Fixture f) : IClassFixture<Br15Fixtur
     public async Task Organization_sends_its_papers_and_the_admin_sees_them_before_deciding()
     {
         var (userId, partyId) = await NewCompanyAsync();
-        using var company = f.Client(userId, Roles.Customer, Roles.Investor);
+        using var company = f.Client(userId, Roles.Customer);
 
         var upload = await company.PostAsync("/api/me/party/documents", Form());
         Assert.Equal(HttpStatusCode.Created, upload.StatusCode);
@@ -92,7 +92,7 @@ public sealed class PartyDocumentTests(Br15Fixture f) : IClassFixture<Br15Fixtur
         Assert.Equal(documentId, dossier.GetProperty("documents")[0].GetProperty("documentId").GetInt64());
         var account = dossier.GetProperty("accounts")[0];
         Assert.Equal(userId, account.GetProperty("userId").GetInt64());
-        Assert.Equal("Verified", account.GetProperty("investorVerification").GetString());
+        Assert.Equal(JsonValueKind.Null, account.GetProperty("investorVerification").ValueKind);
 
         var file = await admin.GetAsync($"/api/admin/parties/{partyId}/documents/{documentId}/file");
         Assert.Equal(HttpStatusCode.OK, file.StatusCode);
@@ -116,7 +116,7 @@ public sealed class PartyDocumentTests(Br15Fixture f) : IClassFixture<Br15Fixtur
     public async Task Papers_can_be_removed_before_verification_and_a_rejected_party_returns_to_review()
     {
         var (userId, partyId) = await NewCompanyAsync();
-        using var company = f.Client(userId, Roles.Customer, Roles.Investor);
+        using var company = f.Client(userId, Roles.Customer);
         var first = await (await company.PostAsync("/api/me/party/documents", Form())).Content.ReadFromJsonAsync<JsonElement>();
 
         Assert.Equal(HttpStatusCode.NoContent, (await company.DeleteAsync($"/api/me/party/documents/{first.GetProperty("documentId").GetInt64()}")).StatusCode);
@@ -136,9 +136,17 @@ public sealed class PartyDocumentTests(Br15Fixture f) : IClassFixture<Br15Fixtur
     }
 
     [Fact]
-    public async Task Organization_reserves_capital_after_legal_review_even_without_ekyc()
+    public async Task Non_individual_and_operator_cannot_reserve_capital_and_funding_requires_individual_ekyc()
     {
+        // Đối tác Company (dù đã duyệt giấy tờ) vẫn không được góp vốn; Nhà đầu tư chỉ dành cho Cá nhân qua eKYC.
         var (userId, partyId) = await NewCompanyAsync();
+        await using (var db = f.OpenDb())
+        {
+            var now = DateTimeOffset.UtcNow;
+            db.AppUserRoles.Add(new Infrastructure.Persistence.Entities.AppUserRole { UserId = userId, RoleCode = Roles.Investor, GrantedAt = now, CreatedAt = now });
+            db.Investors.Add(new Infrastructure.Persistence.Entities.Investor { UserId = userId, InvestorKind = "Individual", VerificationStatus = "Unverified", CreatedAt = now });
+            await db.SaveChangesAsync();
+        }
         using var company = f.Client(userId, Roles.Customer, Roles.Investor);
         using var admin = f.Admin();
         var batch = await Br15Scenario.FundingBatchAsync(f);
@@ -148,31 +156,26 @@ public sealed class PartyDocumentTests(Br15Fixture f) : IClassFixture<Br15Fixtur
         (await company.PostAsJsonAsync("/api/risk-acknowledgements", new { risk.RiskDisclosureId, scrolledToEnd = true })).EnsureSuccessStatusCode();
         var amount = (await company.GetFromJsonAsync<FundingBatchResponse>(detail))!.MinContribution;
 
-        var before = (await company.GetFromJsonAsync<FundingBatchResponse>(detail))!.Me;
-        Assert.True(before.KycVerified);
-        Assert.False(before.LegalDossierVerified);
-        var blocked = await company.PostAsJsonAsync(reserve, new { amount });
-        Assert.Equal(HttpStatusCode.UnprocessableEntity, blocked.StatusCode);
-        Assert.Equal("funding.legal_dossier_required", await Br15Fixture.ErrorCode(blocked));
-
-        var missing = await admin.PostAsync($"/api/admin/parties/{partyId}/verify", null);
-        Assert.Equal(HttpStatusCode.UnprocessableEntity, missing.StatusCode);
-        Assert.Equal("party.documents_required", await Br15Fixture.ErrorCode(missing));
-
-        using var papers = Form();
-        (await company.PostAsync("/api/me/party/documents", papers)).EnsureSuccessStatusCode();
-        var awaitingReview = await company.PostAsJsonAsync(reserve, new { amount });
-        Assert.Equal("funding.legal_dossier_required", await Br15Fixture.ErrorCode(awaitingReview));
-
-        await using (var db = f.OpenDb())
-            await db.Investors.Where(i => i.UserId == userId).ExecuteUpdateAsync(setters => setters
-                .SetProperty(i => i.VerificationStatus, "Unverified").SetProperty(i => i.VerifiedAt, (DateTimeOffset?)null));
+        (await company.PostAsync("/api/me/party/documents", Form())).EnsureSuccessStatusCode();
         (await admin.PostAsync($"/api/admin/parties/{partyId}/verify", null)).EnsureSuccessStatusCode();
 
-        var approved = (await company.GetFromJsonAsync<FundingBatchResponse>(detail))!.Me;
-        Assert.False(approved.KycVerified);
-        Assert.True(approved.LegalDossierVerified);
-        Assert.Equal(HttpStatusCode.Created, (await company.PostAsJsonAsync(reserve, new { amount })).StatusCode);
+        var eligibility = (await company.GetFromJsonAsync<FundingBatchResponse>(detail))!.Me;
+        Assert.True(eligibility.BlockedByOperatorRole);
+        Assert.Null(eligibility.LegalDossierVerified);
+        var blocked = await company.PostAsJsonAsync(reserve, new { amount });
+        Assert.Equal(HttpStatusCode.UnprocessableEntity, blocked.StatusCode);
+        Assert.Equal("funding.operator_cannot_invest", await Br15Fixture.ErrorCode(blocked));
+
+        // Nhà đầu tư cá nhân chưa eKYC bị chặn bằng funding.kyc_required (không có nhánh bỏ qua bằng giấy tờ tổ chức).
+        var individualId = await f.CreateUserAsync("Nhà đầu tư mới", Roles.Investor, Roles.Customer);
+        await using (var db = f.OpenDb())
+            await db.Investors.Where(i => i.UserId == individualId).ExecuteUpdateAsync(s => s
+                .SetProperty(i => i.VerificationStatus, "Unverified").SetProperty(i => i.VerifiedAt, (DateTimeOffset?)null));
+        using var individual = f.Client(individualId, Roles.Investor, Roles.Customer);
+        (await individual.PostAsJsonAsync("/api/risk-acknowledgements", new { risk.RiskDisclosureId, scrolledToEnd = true })).EnsureSuccessStatusCode();
+        var needKyc = await individual.PostAsJsonAsync(reserve, new { amount });
+        Assert.Equal(HttpStatusCode.UnprocessableEntity, needKyc.StatusCode);
+        Assert.Equal("funding.kyc_required", await Br15Fixture.ErrorCode(needKyc));
     }
 
     [Fact]

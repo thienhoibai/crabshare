@@ -103,11 +103,16 @@ public sealed class AdminAccountService(AppDbContext db, ICurrentUser me, TimePr
             var check = checks.First();
             if (check.UserRecordId != id || check.Result != "Failed" || check.ConsentAt is null || investor.VerificationStatus == "Verified" || investor.User.Status != "Active")
                 throw InvalidCheck();
+            if (await db.AppUserRoles.AnyAsync(r => r.UserId == candidate.UserId && r.RoleCode == Roles.OperatorMember, ct)
+                || await db.OperatorMembers.AnyAsync(m => m.UserId == candidate.UserId, ct))
+                throw new BusinessRuleException("kyc.individual_only", "Chỉ tài khoản cá nhân (Nhà đầu tư) mới thực hiện eKYC CCCD.");
+            var party = await db.Parties.SingleOrDefaultAsync(p => p.PartyId == investor.User.PartyId, ct);
+            if (party is not null && party.PartyType != "Individual")
+                throw new BusinessRuleException("kyc.individual_only", "Chỉ tài khoản cá nhân (Nhà đầu tư) mới thực hiện eKYC CCCD.");
             var old = AuditChain.Snapshot(new { check.Result, check.ReviewedBy, investor.VerificationStatus, investor.VerifiedAt });
             var now = Now();
             check.Result = "ExceptionApproved"; check.ReviewedBy = me.UserId;
             investor.VerificationStatus = "Verified"; investor.VerifiedAt = now;
-            var party = await db.Parties.SingleOrDefaultAsync(p => p.PartyId == investor.User.PartyId, ct);
             if (party is { PartyType: "Individual" })
             {
                 party.VerificationStatus = "Verified";

@@ -4,6 +4,7 @@ import { useEffect, useState } from 'react'
 import { useParams, useSearchParams } from 'react-router'
 import { ArrowLeft } from '../../../shared/ui/icons'
 import type { ContributionResponse, FundingBatchResponse } from '../../../shared/api/api.gen'
+import { useAuthStore } from '../../../shared/auth/authStore'
 import { useCountdown } from '../../../shared/ui/kit/kit'
 import { OpBack, OpBadge, OpHeading, OpNote, OpPanel, OpSteps, QueryView, useGet } from '../../../shared/ui/console'
 import { fundingHref, enc } from '../investorShared'
@@ -24,12 +25,38 @@ const STEPS: { key: StepKey; title: string }[] = [
 
 export default function ContributePage() {
   const { code = '' } = useParams()
-  const funding = useGet<FundingBatchResponse>(`/api/funding/batches/${enc(code)}`, undefined, { retry: false })
+  const user = useAuthStore((s) => s.user)
+  const isOperator = Boolean(user?.roles.includes('OperatorMember'))
+  const funding = useGet<FundingBatchResponse>(isOperator ? null : `/api/funding/batches/${enc(code)}`, undefined, { retry: false })
   const { refetch } = funding
+
+  if (isOperator) {
+    return (
+      <>
+        <OpHeading
+          crumb={<OpBack href="/operator"><ArrowLeft size={16} /> Cổng người nuôi</OpBack>}
+          title="Góp vốn Lô"
+          description="Quy định tách bạch vai trò giữa Chủ trại và Nhà đầu tư."
+        />
+        <div role="alert">
+          <OpPanel title="Không thể góp vốn từ tài khoản Chủ trại">
+            <OpNote tone="danger">
+              Tài khoản Chủ trại không tham gia góp vốn (quy định tách bạch vai trò). Để đầu tư, vui lòng sử dụng tài khoản Nhà đầu tư cá nhân riêng biệt.
+            </OpNote>
+            <div className="op-formfoot">
+              <a className="rd-btn rd-btn--ghost" href="/operator">Quay lại cổng Người nuôi</a>
+            </div>
+          </OpPanel>
+        </div>
+      </>
+    )
+  }
+
   return <QueryView query={funding}>{(f) => <Flow f={f} refresh={() => void refetch()} />}</QueryView>
 }
 
 function Flow({ f, refresh }: { f: FundingBatchResponse; refresh: () => void }) {
+  const user = useAuthStore((s) => s.user)
   const contributions = useGet<ContributionResponse[]>('/api/me/contributions')
   const [params] = useSearchParams()
   /** Bước người dùng chủ động mở (sang hợp đồng trước khi chuyển khoản, quay lại chuyển khoản, giữ chỗ lại). ?buoc=hop-dong mở thẳng bước hợp đồng. */
@@ -49,9 +76,31 @@ function Flow({ f, refresh }: { f: FundingBatchResponse; refresh: () => void }) 
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [expired])
 
+  const blockedByOperator = Boolean(f.me.blockedByOperatorRole) || Boolean(user?.roles.includes('OperatorMember'))
+  if (blockedByOperator) {
+    return (
+      <>
+        <OpHeading
+          crumb={<OpBack href={fundingHref(f.batchCode)}><ArrowLeft size={16} /> {f.batchCode}</OpBack>}
+          description="Quy định tách bạch vai trò giữa Chủ trại và Nhà đầu tư."
+          title={f.title}
+        />
+        <div role="alert">
+          <OpPanel title="Không thể góp vốn từ tài khoản Chủ trại">
+            <OpNote tone="danger">
+              Tài khoản Chủ trại không tham gia góp vốn (quy định tách bạch vai trò). Để đầu tư, vui lòng sử dụng tài khoản Nhà đầu tư cá nhân riêng biệt.
+            </OpNote>
+            <div className="op-formfoot">
+              <a className="rd-btn rd-btn--ghost" href={fundingHref(f.batchCode)}>Quay lại thông tin Lô</a>
+            </div>
+          </OpPanel>
+        </div>
+      </>
+    )
+  }
+
   const confirmed = (contributions.data ?? []).filter((c) => c.batchCode === f.batchCode && c.status === 'Confirmed')
-  const organization = f.me.legalDossierVerified != null
-  const verified = f.me.legalDossierVerified ?? f.me.kycVerified
+  const verified = f.me.kycVerified
   const ready = verified && f.me.riskAcknowledged
   const hasPayment = !!reservation || paymentId !== null
   const allowed: Record<StepKey, boolean> = {
@@ -88,13 +137,11 @@ function Flow({ f, refresh }: { f: FundingBatchResponse; refresh: () => void }) 
       )}
 
       {step === 'kyc' && (
-        <OpPanel title={organization ? 'Xác minh hồ sơ pháp lý' : STEPS[0].title}>
-          <OpNote tone="danger">{organization
-            ? 'Hãy gửi giấy tờ pháp lý và chờ Admin xác minh trước khi góp vốn.'
-            : 'Bạn chưa xác minh danh tính.'}</OpNote>
+        <OpPanel title={STEPS[0].title}>
+          <OpNote tone="danger">Bạn chưa xác minh danh tính.</OpNote>
           <div className="op-formfoot">
-            <a className="rd-btn rd-btn--primary" href={organization ? '/nha-dau-tu/ho-so?tab=ho-so' : '/nha-dau-tu/ho-so?tab=xac-minh'}>
-              {organization ? 'Mở hồ sơ đối tác' : 'Xác minh danh tính'}
+            <a className="rd-btn rd-btn--primary" href="/nha-dau-tu/ho-so?tab=xac-minh">
+              Xác minh danh tính
             </a>
           </div>
         </OpPanel>

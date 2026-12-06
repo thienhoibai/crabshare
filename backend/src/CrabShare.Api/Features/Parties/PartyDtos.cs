@@ -20,6 +20,7 @@ public sealed class UpdatePartyRequest
     [MaxLength(150)] public string? Representative { get; set; }
     [Phone, MaxLength(15)] public string? Phone { get; set; }
     public bool CompleteCustomerProfile { get; set; }
+    [MaxLength(20)] public string? CustomerType { get; set; }
 }
 
 public sealed class SiteRequest

@@ -8,11 +8,12 @@
 import type {
   AccountProfileResponse, AuthResponse, OperatorResponse, PartyResponse, PayoutProfileResponse,
 } from '../src/shared/api/api.gen'
-import { TOKEN, daysFromNow, expect, signIn, test, userOf, type Page } from './support/app'
+import { TOKEN, daysFromNow, expect, reply, signIn, test, userOf, type Page } from './support/app'
 import { mockAdmin } from './support/admin'
 import { mockCustomer } from './support/customer'
-import { mockInvestor, party as investorParty } from './support/investor'
+import { fundingNew, mockInvestor, party as investorParty } from './support/investor'
 import { farm, mockOperator } from './support/operator'
+import { batchP, mockPublic } from './support/public'
 import { mockQc } from './support/qc'
 
 const fitsPhone = (page: Page) => page.evaluate(() => document.documentElement.scrollWidth <= window.innerWidth)
@@ -55,6 +56,7 @@ test('khách hàng B2B xem hồ sơ, điểm nhận hàng, cập nhật tài kho
     ],
   }
   api.get('/api/me/party', customerParty)
+  api.get('/api/me/sites', customerParty.sites)
   api.get('/api/me/party/documents', [])
   api.put('/api/auth/profile', (call): AuthResponse => {
     const body = call.body as { fullName: string; phone: string | null }
@@ -73,8 +75,12 @@ test('khách hàng B2B xem hồ sơ, điểm nhận hàng, cập nhật tài kho
   await signIn(page, userOf('Customer', { phone: '0901234567' }))
   await page.goto('/khach/ho-so')
 
-  await expect(page.getByRole('heading', { name: 'Hồ sơ', level: 1 })).toBeVisible()
+  await expect(page.getByRole('heading', { name: 'Hồ sơ', level: 1 })).toBeVisible({ timeout: 20_000 })
+  await expect(page.getByText('Sẵn sàng đặt mua B2B')).toBeVisible()
   await expect(page.getByRole('heading', { name: 'Nhà hàng Hải Sản Biển Xanh' })).toBeVisible()
+  await expect(page.getByText('Mã số thuế VAT')).toBeVisible()
+  await expect(page.getByText('Xác minh danh tính eKYC')).toHaveCount(0)
+  await expect(page.locator('input[type="file"]')).toHaveCount(0)
   await expect(page.getByText('Nhà hàng Quận 1')).toBeVisible()
   await expect(page.getByText('Đã ghim toạ độ', { exact: true })).toBeVisible()
 
@@ -99,6 +105,32 @@ test('khách hàng B2B xem hồ sơ, điểm nhận hàng, cập nhật tài kho
   expect(await fitsPhone(page)).toBe(true)
 })
 
+test('khách hàng kiêm Nhà đầu tư bị khóa loại đối tác Cá nhân và không hiện lối đăng ký Chủ trại', async ({ page, api }) => {
+  mockCustomer(api)
+  api.get('/api/me/party', {
+    ...investorParty,
+    legalName: 'Quán Hải Sản Minh Khôi',
+    partyType: 'Individual',
+    roles: [
+      { roleType: 'Investor', status: 'Active', validFrom: daysFromNow(-40), validTo: null, note: null },
+      { roleType: 'Customer', status: 'Active', validFrom: daysFromNow(-10), validTo: null, note: null },
+    ],
+  })
+
+  await signIn(page, userOf('Customer', { roles: ['Customer', 'Investor'], phone: '0901234567' }))
+  await page.goto('/khach/ho-so')
+
+  await expect(page.getByText(/Tài khoản này đồng thời là Nhà đầu tư cá nhân nên loại đối tác pháp lý được giữ cố định là Cá nhân\./)).toBeVisible({ timeout: 20_000 })
+  await expect(page.getByRole('link', { name: /Chuyển sang không gian làm việc/ })).toBeVisible()
+  await expect(page.getByRole('link', { name: /Đăng ký làm người nuôi/ })).toHaveCount(0)
+
+  await page.getByRole('button', { name: 'Sửa hồ sơ' }).click()
+  const editDialog = page.getByRole('dialog', { name: 'Sửa thông tin đơn vị mua' })
+  await expect(editDialog.getByText(/Loại đối tác pháp lý \(Cá nhân\) được quản lý theo hồ sơ Nhà đầu tư cá nhân\./)).toBeVisible()
+  await expect(editDialog.getByLabel('Hình thức đơn vị mua')).toHaveCount(0)
+  await expect(editDialog.getByLabel('Tên cửa hàng / đơn vị mua hiển thị')).toBeVisible()
+})
+
 test('nhà đầu tư mở thanh sẵn sàng và đổi mật khẩu tại tab Tài khoản & bảo mật', async ({ page, api }) => {
   mockInvestor(api)
   api.get('/api/me/party', investorParty)
@@ -114,14 +146,46 @@ test('nhà đầu tư mở thanh sẵn sàng và đổi mật khẩu tại tab T
   await expect(page.getByText('1. Xác minh danh tính eKYC')).toBeVisible()
   await expect(page.getByText('2. Tài khoản nhận tiền')).toBeVisible()
   await expect(page.getByText('3. Tài khoản & bảo mật')).toBeVisible()
+  await expect(page.getByText('Nhà đầu tư cá nhân').first()).toBeVisible()
+
+  await page.getByRole('tab', { name: 'Hồ sơ đối tác' }).click()
+  await expect(page.getByText('Hồ sơ nhà đầu tư cá nhân')).toBeVisible()
+  await expect(page.getByLabel('Họ và tên pháp lý (theo CCCD)')).toBeVisible()
+  await expect(page.getByRole('combobox', { name: /Loại đối tác|Hình thức/ })).toHaveCount(0)
+  await expect(page.getByText(/Hợp tác xã|HTX/)).toHaveCount(0)
 
   await page.getByRole('tab', { name: 'Tài khoản & bảo mật' }).click()
   await expect(page.getByRole('heading', { name: 'Mật khẩu và bảo mật phiên' })).toBeVisible()
+  await expect(page.getByRole('link', { name: /Đăng ký làm người nuôi/ })).toHaveCount(0)
   await page.getByLabel(/Mật khẩu hiện tại/).fill('old-pass-123')
   await page.getByLabel(/^Mật khẩu mới/).fill('new-pass-4567')
   await page.getByLabel(/Xác nhận mật khẩu mới/).fill('new-pass-4567')
   await page.getByRole('button', { name: 'Đổi mật khẩu', exact: true }).click()
   expect(api.sent('POST', '/api/auth/change-password')).toHaveLength(1)
+})
+
+test('tách bạch hoàn toàn Chủ trại và Nhà đầu tư trên trang công khai, góp vốn và đăng ký hộ nuôi', async ({ page, api }) => {
+  mockPublic(api)
+  await signIn(page, 'OperatorMember')
+  await page.goto(`/lo/${batchP.batchCode}`)
+  await expect(page.getByText(/Tài khoản Chủ trại không tham gia góp vốn/)).toBeVisible()
+  await expect(page.getByRole('link', { name: 'Góp vốn' })).toHaveCount(0)
+
+  api.get('/api/me/contributions', [])
+  api.get(`/api/funding/batches/${fundingNew.batchCode}`, {
+    ...fundingNew,
+    me: { ...fundingNew.me, blockedByOperatorRole: true },
+  })
+  await signIn(page, userOf('Investor', { roles: ['Investor'], operatorId: null }))
+  await page.goto(`/nha-dau-tu/gop-von/${fundingNew.batchCode}`)
+  await expect(page.getByRole('heading', { name: 'Không thể góp vốn từ tài khoản Chủ trại' })).toBeVisible()
+  await expect(page.getByRole('button', { name: /Giữ chỗ/ })).toHaveCount(0)
+
+  api.get('/api/operators/me', () => reply(404, { status: 404, detail: 'Chưa có hồ sơ hộ nuôi.' }))
+  api.get('/api/me/party', investorParty)
+  await page.goto('/dang-ky-ho-nuoi')
+  await expect(page.getByText(/Tài khoản Nhà đầu tư không thể đăng ký làm Chủ trại\./)).toBeVisible()
+  await expect(page.getByRole('button', { name: 'Gửi hồ sơ xét duyệt' })).toHaveCount(0)
 })
 
 test('người nuôi mở trang Tài khoản & bảo mật từ avatar góc phải và thấy 3 thẻ sẵn sàng', async ({ page, api }) => {

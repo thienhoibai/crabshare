@@ -4,7 +4,7 @@ import { useState, type FormEvent } from 'react'
 import { Landmark } from '../../shared/ui/icons'
 import type { PayoutProfileResponse } from '../../shared/api/api.gen'
 import { useAuthStore } from '../../shared/auth/authStore'
-import { Field, Input, OpBadge, OpBtn, OpNote, QueryView, type Tone } from '../../shared/ui/console'
+import { Field, Input, OpBadge, OpBtn, OpNote, QueryView, errorMessage, type Tone } from '../../shared/ui/console'
 import { usePayoutProfile, useSavePayout, type PayoutOwner } from './paymentProfilesApi'
 
 const MATCH: Record<string, [string, Tone]> = {
@@ -28,7 +28,21 @@ function Editor({ profile, owner }: { profile: PayoutProfileResponse; owner: Pay
   const adminLocked = account?.status === 'Locked' && account.nameMatchStatus === 'Matched'
   const verified = profile.recipientVerified !== false
   const disabled = adminLocked || !verified
-  const valid = /^[A-Za-z0-9_-]{1,20}$/.test(bankCode.trim()) && /^[0-9]{4,30}$/.test(accountNo.trim()) && holder.trim().length > 0
+
+  const bankValid = /^[A-Za-z0-9_-]{1,20}$/.test(bankCode.trim())
+  const accountValid = /^[0-9]{4,30}$/.test(accountNo.trim())
+  const holderValid = holder.trim().length > 0
+  const valid = bankValid && accountValid && holderValid
+
+  const holderHint = owner === 'Operator'
+    ? `Phải khớp tên pháp lý của Hộ kinh doanh / Doanh nghiệp (${profile.expectedHolderName}) theo Thông tư 25/2025/TT-NHNN — không dùng tên cá nhân khác.`
+    : `Phải khớp họ tên trên CCCD đã xác minh eKYC (${profile.expectedHolderName}) theo quy định đối chiếu tên của nền tảng.`
+
+  const ids = {
+    bankCode: `payout-${owner.toLowerCase()}-bank-code`,
+    accountNo: `payout-${owner.toLowerCase()}-account-no`,
+    holder: `payout-${owner.toLowerCase()}-holder`,
+  }
 
   const submit = (event: FormEvent) => {
     event.preventDefault()
@@ -46,27 +60,79 @@ function Editor({ profile, owner }: { profile: PayoutProfileResponse; owner: Pay
       )}
       {/* Chỉ một ghi chú, khi tài khoản đang không nhận được tiền. */}
       {!verified
-        ? <OpNote>
-          Hồ sơ chủ sở hữu cần được xác minh trước khi đăng ký tài khoản nhận tiền.{' '}
-          {owner === 'Investor' && <a className="op-link" href={profile.verificationMethod === 'LegalDossier'
-            ? '/nha-dau-tu/ho-so?tab=ho-so' : '/nha-dau-tu/ho-so?tab=xac-minh'}>Mở mục xác minh</a>}
-        </OpNote>
+        ? (
+          <OpNote>
+            Hồ sơ chủ sở hữu cần được xác minh trước khi đăng ký tài khoản nhận tiền.{' '}
+            {owner === 'Investor' && <a className="op-link" href="/nha-dau-tu/ho-so?tab=xac-minh">Mở mục xác minh eKYC</a>}
+          </OpNote>
+        )
         : adminLocked
-          ? <OpNote tone="danger">Tài khoản đang bị Admin khoá. Liên hệ Admin để mở lại.</OpNote>
-          : account?.nameMatchStatus === 'Mismatched' && <OpNote tone="danger">Tên chưa khớp nên tài khoản đang khoá. Sửa tên rồi lưu lại.</OpNote>}
+          ? <div role="alert"><OpNote tone="danger">Tài khoản đang bị Admin khoá. Liên hệ Admin để mở lại.</OpNote></div>
+          : account?.nameMatchStatus === 'Mismatched' && (
+            <div role="alert">
+              <OpNote tone="danger">
+                Tên chủ tài khoản chưa khớp nên tài khoản đang khoá.{' '}
+                {owner === 'Operator'
+                  ? 'Cập nhật đúng tên pháp lý của Hộ kinh doanh / Doanh nghiệp (Thông tư 25/2025/TT-NHNN) rồi lưu lại.'
+                  : 'Cập nhật đúng họ tên theo CCCD đã xác minh eKYC theo quy định nền tảng rồi lưu lại.'}
+              </OpNote>
+            </div>
+          )}
 
       <form className="op-form" onSubmit={submit}>
         <div className="op-form__row">
-          <Field label="Mã ngân hàng" required hint="Ví dụ: VCB, BIDV, TCB">
-            <Input value={bankCode} onChange={(e) => setBankCode(e.target.value)} maxLength={20} autoCapitalize="characters" disabled={disabled} />
+          <Field
+            label="Mã ngân hàng"
+            required
+            htmlFor={ids.bankCode}
+            hint="Ví dụ: VCB, BIDV, TCB"
+            descriptionId={`${ids.bankCode}-desc`}
+          >
+            <Input
+              id={ids.bankCode}
+              value={bankCode}
+              onChange={(e) => setBankCode(e.target.value)}
+              maxLength={20}
+              autoCapitalize="characters"
+              aria-describedby={`${ids.bankCode}-desc`}
+              disabled={disabled}
+            />
           </Field>
-          <Field label="Số tài khoản" required>
-            <Input value={accountNo} onChange={(e) => setAccountNo(e.target.value.replace(/\D/g, ''))} maxLength={30} inputMode="numeric" autoComplete="off" disabled={disabled} />
+          <Field label="Số tài khoản" required htmlFor={ids.accountNo}>
+            <Input
+              id={ids.accountNo}
+              value={accountNo}
+              onChange={(e) => setAccountNo(e.target.value.replace(/\D/g, ''))}
+              maxLength={30}
+              inputMode="numeric"
+              autoComplete="off"
+              disabled={disabled}
+            />
           </Field>
         </div>
-        <Field label="Tên chủ tài khoản" required hint={`Phải khớp: ${profile.expectedHolderName}`}>
-          <Input value={holder} onChange={(e) => setHolder(e.target.value)} maxLength={150} autoComplete="off" disabled={disabled} />
+        <Field
+          label="Tên chủ tài khoản"
+          required
+          htmlFor={ids.holder}
+          hint={holderHint}
+          descriptionId={`${ids.holder}-desc`}
+        >
+          <Input
+            id={ids.holder}
+            value={holder}
+            onChange={(e) => setHolder(e.target.value)}
+            maxLength={150}
+            autoComplete="off"
+            aria-invalid={account?.nameMatchStatus === 'Mismatched' || undefined}
+            aria-describedby={`${ids.holder}-desc`}
+            disabled={disabled}
+          />
         </Field>
+        {save.isError && (
+          <div role="alert">
+            <OpNote tone="danger">{errorMessage(save.error)}</OpNote>
+          </div>
+        )}
         <div className="op-formfoot">
           <OpBtn type="submit" disabled={!valid || disabled || save.isPending}>
             <Landmark size={17} /> {save.isPending ? 'Đang đối chiếu…' : 'Lưu tài khoản'}

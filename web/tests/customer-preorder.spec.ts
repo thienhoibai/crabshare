@@ -4,7 +4,7 @@ import type { PreorderRequest, SimulatePaymentRequest, WebhookResult } from '../
 import { aside, dateFromNow, expect, reply, signIn, test, vnd, type Api, type Page } from './support/app'
 import { depositRequest, mockCustomer, noDeliveries, orderDeposited, orderPending, sites } from './support/customer'
 import { party } from './support/investor'
-import { availabilityP, batchP, batchPNoOffers } from './support/public'
+import { availabilityP, batchP, batchPNoOffers, explorePage } from './support/public'
 
 const URL = `/khach/dat-truoc/${batchP.batchCode}`
 const submit = (page: Page) => aside(page).getByRole('button', { name: 'Đặt trước' })
@@ -68,11 +68,46 @@ test('chọn lô và đặt trước trong cổng khách hàng', async ({ page, 
   await page.getByRole('link', { name: batchP.title }).click()
   await expect(page).toHaveURL(new RegExp(`/khach/lo/${batchP.batchCode}$`))
   await expect(catalog).toHaveAttribute('aria-current', 'page')
+  await expect(page.getByText('Đơn tối thiểu 20 con')).toBeVisible()
+  await expect(page.getByText('Đặt cọc 30% qua VietQR để giữ suất')).toBeVisible()
   await page.getByRole('main').getByRole('link', { name: 'Đặt trước', exact: true }).click()
   await expect(page).toHaveURL(new RegExp(`${URL}$`))
   await expect(catalog).toHaveAttribute('aria-current', 'page')
   await expect(page.getByRole('heading', { name: 'Quy cách và số lượng' })).toBeVisible()
   await expect(page.getByRole('link', { name: `Lô ${batchP.batchCode}`, exact: true })).toHaveAttribute('href', `/khach/lo/${batchP.batchCode}`)
+})
+
+test('trên /khach/lo tự lọc theo ghim địa chỉ mặc định, cho xem tất cả và hiện MOQ cùng đặt cọc VietQR động', async ({ page, api }) => {
+  mockCustomer(api)
+  const localBatch = { ...batchP, minOrderCrabs: 25, depositPct: 35, distanceKm: 18 }
+  const farBatch = { ...batchP, batchCode: 'P-2612-99', title: 'Cua gạch ngoài bán kính', minOrderCrabs: 15, depositPct: 25, distanceKm: 280 }
+  api.get('/api/batches', (call) => {
+    const filtered = Boolean(call.query.latitude && call.query.longitude)
+    return explorePage(filtered ? [localBatch] : [localBatch, farBatch])
+  })
+
+  await signIn(page, 'Customer')
+  await page.goto('/khach/lo')
+
+  await expect(page.getByText('Đang lọc theo điểm giao: Nhà hàng Biển Xanh')).toBeVisible()
+  await expect(page.getByText('Tối thiểu 25 con')).toBeVisible()
+  await expect(page.getByText('Đặt cọc 35% VietQR')).toBeVisible()
+  await expect(page.getByText('Cách trại 18 km')).toBeVisible()
+  await expect(page.getByText(farBatch.title)).toHaveCount(0)
+
+  expect(api.sent('GET', '/api/batches')[0].query).toMatchObject({
+    scope: 'open',
+    latitude: String(sites[0].latitude),
+    longitude: String(sites[0].longitude),
+  })
+
+  await page.getByRole('button', { name: 'Xem tất cả lô' }).click()
+  await expect(page.getByText('Đang xem tất cả lô (không lọc bán kính)')).toBeVisible()
+  await expect(page.getByText(farBatch.title)).toBeVisible()
+  await expect(page.getByText('Đặt cọc 25% VietQR')).toBeVisible()
+  const secondQuery = api.sent('GET', '/api/batches')[1].query
+  expect(secondQuery.latitude).toBeUndefined()
+  expect(secondQuery.longitude).toBeUndefined()
 })
 
 test('trên điện thoại nhìn thấy nút đặt trước và nhập số lượng ngay dưới tên quy cách', async ({ page, api }) => {

@@ -1,6 +1,7 @@
 using System.ComponentModel.DataAnnotations;
 using CrabShare.Api.Common.Errors;
 using CrabShare.Api.Common.Paging;
+using CrabShare.Api.Common.Parameters;
 using CrabShare.Api.Infrastructure.Persistence;
 using CrabShare.Api.Infrastructure.Persistence.Entities;
 using Microsoft.EntityFrameworkCore;
@@ -30,13 +31,14 @@ public sealed record ExploreBatchResponse(
     long TargetCapital, long ConfirmedCapital, long ReservedCapital, long RemainingCapital, int InvestorCount, long MinContribution,
     int SellableCrabs, int DepositedPreorderCrabs, decimal PreorderRatioPct,
     DateTimeOffset? FundingOpenAt, DateTimeOffset? FundingDeadline, DateTimeOffset? PreorderDeadline,
-    IReadOnlyList<ExploreCostCategory>? CostByCategory, PublicFarmProfile? PublicFarm = null);
+    IReadOnlyList<ExploreCostCategory>? CostByCategory, PublicFarmProfile? PublicFarm = null,
+    int? MinOrderCrabs = null, decimal? DepositPct = null);
 
 /// <summary>
 /// Trang gọi vốn và trang đặt trước (BR-056, BR-084, BR-220). Chỉ số đã phát sinh, giá và rủi ro; không có lợi nhuận hay lợi suất kỳ vọng
 /// (BR-219). Số liệu công khai chỉ gồm số tổng, không có thông tin cá nhân.
 /// </summary>
-public sealed class BatchExploreService(AppDbContext db, TimeProvider clock, IBatchLifecycleHooks hooks, PublicFarmProfileService? publicFarms = null)
+public sealed class BatchExploreService(AppDbContext db, TimeProvider clock, IBatchLifecycleHooks hooks, PublicFarmProfileService? publicFarms = null, PlatformParameters? parameters = null)
 {
     private static readonly string[] PublishedStatuses = ["Funding", "Sourcing", "InProduction", "Harvesting", "Selling", "Settlement", "Closed"];
 
@@ -101,6 +103,18 @@ public sealed class BatchExploreService(AppDbContext db, TimeProvider clock, IBa
             ? cost.StandardCostItems.Where(i => i.CostBearer is null or "Batch").GroupBy(i => i.Category).OrderBy(g => g.Key)
                 .Select(g => new ExploreCostCategory(g.Key, g.Sum(i => BatchService.Amount(i.Quantity, i.UnitPrice)))).ToList()
             : null;
+        var moment = b.FundingOpenAt ?? b.ApprovedAt ?? now;
+        int? minOrderCrabs = null;
+        decimal? paramDepositRatePct = null;
+        if (parameters is not null)
+        {
+            try { minOrderCrabs = await parameters.GetIntAsync(ParamKeys.MinOrderCrabs, moment, ct); }
+            catch (BusinessRuleException) { }
+            try { paramDepositRatePct = await parameters.GetAsync(ParamKeys.DepositRatePct, moment, ct); }
+            catch (BusinessRuleException) { }
+        }
+        decimal? depositPct = b.OfftakeDepositPct > 0 ? b.OfftakeDepositPct : paramDepositRatePct;
+
         var target = (long)b.TargetCapital;
         return new ExploreBatchResponse(b.BatchCode, b.BatchMode, b.Status, b.Title, b.CrabType,
             b.ExecutorPartyId is { } e ? names.GetValueOrDefault(e, "") : "", b.SeedQuantity, b.FundedQuantity, b.HasHolding,
@@ -112,7 +126,8 @@ public sealed class BatchExploreService(AppDbContext db, TimeProvider clock, IBa
             contributions.Where(c => c.Status == "Confirmed").Select(c => c.InvestorId).Distinct().Count(), (long)b.MinContribution,
             sellable, deposited, funded > 0 ? decimal.Round(deposited * 100m / funded, 2) : 0,
             b.FundingOpenAt, b.FundingDeadline, b.PreorderDeadline, categories,
-            publicFarms is null ? null : await publicFarms.GetAsync(b.OperatorId, ct));
+            publicFarms is null ? null : await publicFarms.GetAsync(b.OperatorId, ct),
+            minOrderCrabs, depositPct);
     }
 
     /// <summary>BR-055: lô P bán trước được số con đã có vốn (phần nguyên của vốn đã xác nhận ÷ Chi phí chuẩn mỗi con);

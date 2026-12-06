@@ -1,4 +1,5 @@
 using System.Net;
+using System.Net.Http.Headers;
 using System.Net.Http.Json;
 using CrabShare.Api.Common.Auth;
 using CrabShare.Api.Features.Accounts;
@@ -14,24 +15,50 @@ public sealed class PartyTests(Br15Fixture f) : IClassFixture<Br15Fixture>
     public async Task Register_creates_one_party_with_customer_and_investor_roles()
     {
         using var anon = f.Factory.CreateClient();
-        var email = $"org-{Guid.NewGuid():N}@test.local";
-        var response = await anon.PostAsJsonAsync("/api/auth/register", new
+        var rejectedOrgInvestor = await anon.PostAsJsonAsync("/api/auth/register", new
         {
-            email, password = "Test-password-123", fullName = "Trần Đại Diện", phone = $"09{Random.Shared.NextInt64(10000000, 99999999)}", role = "Investor",
+            email = $"org-inv-{Guid.NewGuid():N}@test.local", password = "Test-password-123", fullName = "Trần Đại Diện",
+            phone = $"09{Random.Shared.NextInt64(10000000, 99999999)}", role = "Investor",
+            partyType = "Company", legalName = "Công ty TNHH Hải Sản Test", registrationNo = $"03{Random.Shared.Next(10000000, 99999999)}",
+        });
+        Assert.Equal(HttpStatusCode.UnprocessableEntity, rejectedOrgInvestor.StatusCode);
+        Assert.Equal("auth.investor_must_be_individual", await Br15Fixture.ErrorCode(rejectedOrgInvestor));
+
+        var investorEmail = $"inv-{Guid.NewGuid():N}@test.local";
+        var invResponse = await anon.PostAsJsonAsync("/api/auth/register", new
+        {
+            email = investorEmail, password = "Test-password-123", fullName = "Nguyễn Nhà Đầu Tư",
+            phone = $"09{Random.Shared.NextInt64(10000000, 99999999)}", role = "Investor", partyType = "Individual",
+        });
+        Assert.Equal(HttpStatusCode.OK, invResponse.StatusCode);
+
+        var customerEmail = $"b2b-{Guid.NewGuid():N}@test.local";
+        var custResponse = await anon.PostAsJsonAsync("/api/auth/register", new
+        {
+            email = customerEmail, password = "Test-password-123", fullName = "Trần Đại Diện",
+            phone = $"09{Random.Shared.NextInt64(10000000, 99999999)}", role = "Customer",
             partyType = "Company", legalName = "Công ty TNHH Hải Sản Test", registrationNo = $"03{Random.Shared.Next(10000000, 99999999)}",
             customerType = "Wholesaler",
         });
-        Assert.Equal(HttpStatusCode.OK, response.StatusCode);
+        Assert.Equal(HttpStatusCode.OK, custResponse.StatusCode);
+
         await using var db = f.OpenDb();
-        var user = await db.AppUsers.Include(u => u.Investor).Include(u => u.Customer).SingleAsync(u => u.Email == email);
-        var party = await db.Parties.Include(p => p.Roles).SingleAsync(p => p.PartyId == user.PartyId);
-        Assert.Equal("Company", party.PartyType);
-        Assert.Equal("Công ty TNHH Hải Sản Test", party.LegalName);
-        Assert.Equal("Trần Đại Diện", party.Representative);
-        Assert.Equal(["Customer", "Investor"], party.Roles.Select(r => r.RoleType).Order().ToArray());
-        Assert.Equal("Organization", user.Investor!.InvestorKind);
-        Assert.Equal("Wholesaler", user.Customer!.CustomerType);
-        Assert.StartsWith("DT", party.PartyCode);
+        var invUser = await db.AppUsers.Include(u => u.Investor).Include(u => u.Customer).SingleAsync(u => u.Email == investorEmail);
+        var invParty = await db.Parties.Include(p => p.Roles).SingleAsync(p => p.PartyId == invUser.PartyId);
+        Assert.Equal("Individual", invParty.PartyType);
+        Assert.Equal("Individual", invUser.Investor!.InvestorKind);
+        Assert.Equal(["Customer", "Investor"], invParty.Roles.Select(r => r.RoleType).Order().ToArray());
+        Assert.StartsWith("DT", invParty.PartyCode);
+
+        var custUser = await db.AppUsers.Include(u => u.Investor).Include(u => u.Customer).SingleAsync(u => u.Email == customerEmail);
+        var custParty = await db.Parties.Include(p => p.Roles).SingleAsync(p => p.PartyId == custUser.PartyId);
+        Assert.Equal("Company", custParty.PartyType);
+        Assert.Equal("Công ty TNHH Hải Sản Test", custParty.LegalName);
+        Assert.Equal("Trần Đại Diện", custParty.Representative);
+        Assert.Null(custUser.Investor);
+        Assert.Equal("Wholesaler", custUser.Customer!.CustomerType);
+        Assert.Equal(["Customer"], custParty.Roles.Select(r => r.RoleType).ToArray());
+        Assert.StartsWith("DT", custParty.PartyCode);
     }
 
     [Fact]
@@ -207,14 +234,31 @@ public sealed class PartyTests(Br15Fixture f) : IClassFixture<Br15Fixture>
         await Assert.ThrowsAnyAsync<Exception>(update);
     }
 
+    private static async Task UploadOperatorCertificateAsync(HttpClient client)
+    {
+        var doc = new ByteArrayContent(Br15Scenario.Jpeg("gpkd"));
+        doc.Headers.ContentType = new MediaTypeHeaderValue("image/jpeg");
+        using var form = new MultipartFormDataContent
+        {
+            { new StringContent("BusinessRegistration"), "DocType" },
+            { new StringContent("Giấy chứng nhận đăng ký"), "Note" },
+            { doc, "File", "gpkd.jpg" },
+        };
+        Assert.Equal(HttpStatusCode.Created, (await client.PostAsync("/api/me/party/documents", form)).StatusCode);
+    }
+
     [Fact]
     public async Task Farm_approval_verifies_party_and_activates_farmer_role()
     {
         var userId = await f.CreateUserAsync("Người nuôi mới", Roles.Customer);
         using var client = f.Client(userId, Roles.Customer);
+        var businessRegNo = $"HKD-{f.Next()}";
         var created = await client.PostAsJsonAsync("/api/operators", new
         {
-            legalName = $"Hộ nuôi Cua Đất Mũi {f.Next()}", taxCode = Random.Shared.NextInt64(100000000000, 999999999999).ToString(),
+            partyType = "Household",
+            legalName = $"Hộ nuôi Cua Đất Mũi {f.Next()}",
+            taxCode = Random.Shared.NextInt64(100000000000, 999999999999).ToString(),
+            businessRegNo,
             farmAddress = "Đất Mũi, Cà Mau",
             farmLatitude = 8.609000m,
             farmLongitude = 104.756000m,
@@ -223,6 +267,7 @@ public sealed class PartyTests(Br15Fixture f) : IClassFixture<Br15Fixture>
         await using (var db = f.OpenDb())
             await db.Operators.Where(o => o.OperatorMembers.Any(m => m.UserId == userId))
                 .ExecuteUpdateAsync(s => s.SetProperty(o => o.FarmPhotoUri, "test-image.jpg"));
+        await UploadOperatorCertificateAsync(client);
         Assert.Equal(HttpStatusCode.OK, (await client.PostAsync("/api/operators/me/submit", null)).StatusCode);
 
         await using (var db = f.OpenDb())
@@ -244,8 +289,8 @@ public sealed class PartyTests(Br15Fixture f) : IClassFixture<Br15Fixture>
             var partyId = await db.Operators.Where(o => o.OperatorId == operatorId).Select(o => o.PartyId).SingleAsync();
             var party = await db.Parties.Include(p => p.Roles).SingleAsync(p => p.PartyId == partyId);
             Assert.Equal("Verified", party.VerificationStatus);
-            Assert.Equal("Individual", party.PartyType);
-            Assert.Null(party.RegistrationNo);
+            Assert.Equal("Household", party.PartyType);
+            Assert.Equal(businessRegNo, party.RegistrationNo);
             Assert.Contains(party.Roles, r => r.RoleType == "Farmer" && r.Status == "Active");
             Assert.True(await db.PartySites.AnyAsync(s => s.PartyId == partyId && s.SiteType == "Farm"));
         }
@@ -258,7 +303,10 @@ public sealed class PartyTests(Br15Fixture f) : IClassFixture<Br15Fixture>
         using var client = f.Client(userId, Roles.Customer);
         var created = await client.PostAsJsonAsync("/api/operators", new
         {
-            legalName = $"Hộ nuôi Đồng Bộ {f.Next()}", taxCode = Random.Shared.NextInt64(100000000000, 999999999999).ToString(),
+            partyType = "Household",
+            legalName = $"Hộ nuôi Đồng Bộ {f.Next()}",
+            taxCode = Random.Shared.NextInt64(100000000000, 999999999999).ToString(),
+            businessRegNo = $"HKD-DB-{f.Next()}",
             farmAddress = "Năm Căn, Cà Mau",
             farmLatitude = 8.758123m,
             farmLongitude = 104.996456m,
@@ -274,6 +322,7 @@ public sealed class PartyTests(Br15Fixture f) : IClassFixture<Br15Fixture>
             op.FarmPhotoUri = "test-image.jpg";
             await db.SaveChangesAsync();
         }
+        await UploadOperatorCertificateAsync(client);
         Assert.Equal(HttpStatusCode.OK, (await client.PostAsync("/api/operators/me/submit", null)).StatusCode);
 
         using var admin = f.Admin();
@@ -313,7 +362,10 @@ public sealed class PartyTests(Br15Fixture f) : IClassFixture<Br15Fixture>
         using var client = f.Client(userId, Roles.Customer);
         var created = await client.PostAsJsonAsync("/api/operators", new
         {
-            legalName = $"Hộ nuôi Từ Chối {f.Next()}", taxCode = Random.Shared.NextInt64(100000000000, 999999999999).ToString(),
+            partyType = "Household",
+            legalName = $"Hộ nuôi Từ Chối {f.Next()}",
+            taxCode = Random.Shared.NextInt64(100000000000, 999999999999).ToString(),
+            businessRegNo = $"HKD-TC-{f.Next()}",
             farmAddress = "Đất Mũi, Cà Mau",
             farmLatitude = 8.609000m,
             farmLongitude = 104.756000m,
@@ -327,6 +379,7 @@ public sealed class PartyTests(Br15Fixture f) : IClassFixture<Br15Fixture>
             op.FarmPhotoUri = "test-image.jpg";
             await db.SaveChangesAsync();
         }
+        await UploadOperatorCertificateAsync(client);
         Assert.Equal(HttpStatusCode.OK, (await client.PostAsync("/api/operators/me/submit", null)).StatusCode);
 
         using var admin = f.Admin();
@@ -337,5 +390,262 @@ public sealed class PartyTests(Br15Fixture f) : IClassFixture<Br15Fixture>
         Assert.Equal("Rejected", me.GetProperty("status").GetString());
         Assert.True(me.GetProperty("canEdit").GetBoolean());
         Assert.Equal("Ảnh cơ sở không rõ số hộp", me.GetProperty("rejectionReason").GetString());
+    }
+
+    [Theory]
+    [InlineData(true)]
+    [InlineData(false)]
+    public async Task Farm_approval_verifies_legal_dossier_for_organization_only_when_documents_exist(bool hasDocument)
+    {
+        var userId = await f.CreateUserAsync("Chủ hộ tổ chức", Roles.Customer);
+        var partyId = await f.PartyIdOfUserAsync(userId);
+        await using (var db = f.OpenDb())
+        {
+            var party = await db.Parties.SingleAsync(p => p.PartyId == partyId);
+            party.PartyType = "Household";
+            party.LegalName = $"Hộ kinh doanh Cua Năm Căn {f.Next()}";
+            party.Representative = "Chủ hộ tổ chức";
+            await db.SaveChangesAsync();
+        }
+
+        using var client = f.Client(userId, Roles.Customer);
+        var created = await client.PostAsJsonAsync("/api/operators", new
+        {
+            legalName = $"Hộ kinh doanh Cua Năm Căn {f.Next()}",
+            taxCode = Random.Shared.NextInt64(100000000000, 999999999999).ToString(),
+            businessRegNo = $"61A8{Random.Shared.Next(100000, 999999)}",
+            farmAddress = "Năm Căn, Cà Mau",
+            farmLatitude = 8.758123m,
+            farmLongitude = 104.996456m,
+        });
+        Assert.Equal(HttpStatusCode.Created, created.StatusCode);
+
+        long operatorId;
+        await using (var db = f.OpenDb())
+        {
+            var op = await db.Operators.SingleAsync(o => o.OperatorMembers.Any(m => m.UserId == userId));
+            operatorId = op.OperatorId;
+            op.FarmPhotoUri = "test-image.jpg";
+            if (!hasDocument)
+            {
+                op.Status = "Submitted";
+                op.SubmittedAt = DateTimeOffset.UtcNow;
+            }
+            await db.SaveChangesAsync();
+        }
+
+        if (hasDocument)
+        {
+            var photo = new ByteArrayContent(Br15Scenario.Jpeg("dkkd"));
+            photo.Headers.ContentType = new MediaTypeHeaderValue("image/jpeg");
+            using var form = new MultipartFormDataContent
+            {
+                { new StringContent("BusinessRegistration"), "DocType" },
+                { new StringContent("Giấy ĐKKD hộ kinh doanh"), "Note" },
+                { photo, "File", "dkkd.jpg" },
+            };
+            Assert.Equal(HttpStatusCode.Created, (await client.PostAsync("/api/me/party/documents", form)).StatusCode);
+            Assert.Equal(HttpStatusCode.OK, (await client.PostAsync("/api/operators/me/submit", null)).StatusCode);
+        }
+
+        using var admin = f.Admin();
+        var approve = await admin.PostAsJsonAsync($"/api/admin/operators/{operatorId}/approve", new { approvedSlotCapacity = 1_000_000 });
+        Assert.Equal(HttpStatusCode.OK, approve.StatusCode);
+
+        var partyDetail = await Br15Fixture.Body(await admin.GetAsync($"/api/admin/parties/{partyId}"));
+        Assert.Equal("Verified", partyDetail.GetProperty("verificationStatus").GetString());
+        Assert.Equal(hasDocument, partyDetail.GetProperty("legalDossierVerified").GetBoolean());
+    }
+
+    [Theory]
+    [InlineData("Individual", "Quán cua Tư Mười", null, "Restaurant", null)]
+    [InlineData("Household", "Hộ kinh doanh Hải Sản Miền Tây", "079190000123", "Trader", "Tư Mười")]
+    [InlineData("Company", "Công ty TNHH Thủy Sản Sạch", "0312345678", "Wholesaler", "Nguyễn Giám Đốc")]
+    public async Task Customer_b2b_onboarding_validates_phone_pin_and_tax_without_documents_or_ekyc(
+        string partyType, string legalName, string? taxCode, string customerType, string? representative)
+    {
+        var userId = await f.CreateUserAsync("Khách mới", Roles.Customer);
+        var partyId = await f.PartyIdOfUserAsync(userId);
+        await using (var db = f.OpenDb())
+        {
+            var party = await db.Parties.SingleAsync(p => p.PartyId == partyId);
+            party.VerificationStatus = "Unverified";
+            party.VerifiedAt = null;
+            await db.SaveChangesAsync();
+        }
+        using var client = f.Client(userId, Roles.Customer);
+        var validPhone = $"09{Random.Shared.NextInt64(10000000, 99999999)}";
+
+        // 1. Chưa có số điện thoại -> 422 party.phone_required
+        var noPhone = await client.PutAsJsonAsync("/api/me/party", new
+        {
+            legalName, partyType, registrationNo = taxCode, representative, completeCustomerProfile = true, customerType,
+        });
+        Assert.Equal(HttpStatusCode.UnprocessableEntity, noPhone.StatusCode);
+        Assert.Equal("party.phone_required", await Br15Fixture.ErrorCode(noPhone));
+
+        // 2. Chưa có điểm giao đã ghim GPS -> 422 party.delivery_site_required
+        var noPin = await client.PutAsJsonAsync("/api/me/party", new
+        {
+            legalName, partyType, registrationNo = taxCode, representative, phone = validPhone, completeCustomerProfile = true, customerType,
+        });
+        Assert.Equal(HttpStatusCode.UnprocessableEntity, noPin.StatusCode);
+        Assert.Equal("party.delivery_site_required", await Br15Fixture.ErrorCode(noPin));
+
+        // Điểm giao có tọa độ nhưng deliveryPinConfirmed = false vẫn bị chặn
+        (await client.PostAsJsonAsync("/api/me/sites", new
+        {
+            siteType = "DeliveryAddress", name = "Kho chưa ghim", addressLine = "12 Lê Lợi",
+            latitude = 10.77m, longitude = 106.70m, deliveryPinConfirmed = false,
+        })).EnsureSuccessStatusCode();
+        var unconfirmedPin = await client.PutAsJsonAsync("/api/me/party", new
+        {
+            legalName, partyType, registrationNo = taxCode, representative, phone = validPhone, completeCustomerProfile = true, customerType,
+        });
+        Assert.Equal("party.delivery_site_required", await Br15Fixture.ErrorCode(unconfirmedPin));
+
+        // Thêm điểm giao đã ghim GPS
+        (await client.PostAsJsonAsync("/api/me/sites", new
+        {
+            siteType = "DeliveryAddress", name = "Điểm giao chính", addressLine = "45 Nguyễn Huệ",
+            latitude = 10.774m, longitude = 106.703m, isDefault = true, deliveryPinConfirmed = true,
+        })).EnsureSuccessStatusCode();
+
+        // 3. Mã số thuế sai chuẩn -> 422 party.invalid_tax_code
+        var badTax = await client.PutAsJsonAsync("/api/me/party", new
+        {
+            legalName, partyType, registrationNo = "12345", representative, phone = validPhone, completeCustomerProfile = true, customerType,
+        });
+        Assert.Equal(HttpStatusCode.UnprocessableEntity, badTax.StatusCode);
+        Assert.Equal("party.invalid_tax_code", await Br15Fixture.ErrorCode(badTax));
+
+        // 4. Lưu thành công KHÔNG cần PartyDocuments hay eKYC (kể cả khoảng trắng ở taxCode được chuẩn hoá thành null)
+        var effectiveTax = taxCode is null ? "   " : $"{taxCode}{f.Next():D3}"[..taxCode.Length];
+        if (partyType == "Company") effectiveTax = $"03{f.Next():D8}"[..10];
+        else if (partyType == "Household") effectiveTax = $"079{f.Next():D9}"[..12];
+
+        var saved = await Br15Fixture.Body(await client.PutAsJsonAsync("/api/me/party", new
+        {
+            legalName, partyType, registrationNo = effectiveTax, representative, phone = validPhone, completeCustomerProfile = true, customerType,
+        }));
+        Assert.Equal(partyType, saved.GetProperty("partyType").GetString());
+        Assert.Equal(legalName, saved.GetProperty("legalName").GetString());
+        if (taxCode is null) Assert.Equal(System.Text.Json.JsonValueKind.Null, saved.GetProperty("registrationNo").ValueKind);
+        else Assert.Equal(effectiveTax, saved.GetProperty("registrationNo").GetString());
+
+        await using (var db = f.OpenDb())
+        {
+            var user = await db.AppUsers.Include(u => u.Customer).SingleAsync(u => u.UserId == userId);
+            var party = await db.Parties.SingleAsync(p => p.PartyId == partyId);
+            Assert.NotNull(user.CustomerProfileCompletedAt);
+            Assert.Equal(validPhone, user.Phone);
+            Assert.Equal(validPhone, party.Phone);
+            Assert.Equal(legalName, user.Customer!.DisplayName);
+            Assert.Equal(customerType, user.Customer.CustomerType);
+            Assert.Empty(await db.PartyDocuments.Where(d => d.PartyId == partyId).ToListAsync());
+        }
+
+        // 5. Trùng mã số thuế với đối tác khác -> 409 party.registration_taken
+        if (taxCode is not null)
+        {
+            var secondUser = await f.CreateUserAsync("Khách trùng MST", Roles.Customer);
+            using var second = f.Client(secondUser, Roles.Customer);
+            var dup = await second.PutAsJsonAsync("/api/me/party", new
+            {
+                legalName = "Đơn vị trùng MST", partyType, registrationNo = effectiveTax, representative = "B",
+                phone = $"09{Random.Shared.NextInt64(10000000, 99999999)}",
+            });
+            Assert.Equal(HttpStatusCode.Conflict, dup.StatusCode);
+            Assert.Equal("party.registration_taken", await Br15Fixture.ErrorCode(dup));
+        }
+    }
+
+    [Fact]
+    public async Task Investor_customer_locks_party_type_to_individual_and_preserves_verified_status()
+    {
+        var userId = await f.CreateUserAsync("Nguyễn Văn Nhà Đầu Tư", Roles.Investor, Roles.Customer);
+        var partyId = await f.PartyIdOfUserAsync(userId);
+        using var client = f.Client(userId, Roles.Investor, Roles.Customer);
+
+        var wrongType = await client.PutAsJsonAsync("/api/me/party", new
+        {
+            legalName = "Quán ăn A", partyType = "Household", representative = "Nguyễn Văn A",
+        });
+        Assert.Equal(HttpStatusCode.UnprocessableEntity, wrongType.StatusCode);
+        Assert.Equal("party.investor_must_be_individual", await Br15Fixture.ErrorCode(wrongType));
+
+        (await client.PostAsJsonAsync("/api/me/sites", new
+        {
+            siteType = "DeliveryAddress", name = "Quán ăn", addressLine = "10 Nguyễn Trãi",
+            latitude = 10.76m, longitude = 106.68m, isDefault = true, deliveryPinConfirmed = true,
+        })).EnsureSuccessStatusCode();
+
+        var ok = await client.PutAsJsonAsync("/api/me/party", new
+        {
+            legalName = "Quán Hải Sản A", partyType = "Individual",
+            phone = $"09{Random.Shared.NextInt64(10000000, 99999999)}",
+            completeCustomerProfile = true, customerType = "Restaurant",
+        });
+        Assert.Equal(HttpStatusCode.OK, ok.StatusCode);
+
+        await using var db = f.OpenDb();
+        var user = await db.AppUsers.Include(u => u.Customer).Include(u => u.Investor).SingleAsync(u => u.UserId == userId);
+        var party = await db.Parties.SingleAsync(p => p.PartyId == partyId);
+        Assert.Equal("Individual", party.PartyType);
+        Assert.Equal("Verified", party.VerificationStatus);
+        Assert.Equal("Verified", user.Investor!.VerificationStatus);
+        Assert.StartsWith("Nguyễn Văn Nhà Đầu Tư", party.LegalName);
+        Assert.Equal("Quán Hải Sản A", user.Customer!.DisplayName);
+        Assert.Equal("Restaurant", user.Customer.CustomerType);
+        Assert.NotNull(user.CustomerProfileCompletedAt);
+    }
+
+    [Fact]
+    public async Task Cross_role_separation_blocks_operator_funding_and_admin_cross_grants_while_allowing_other_farm_preorders()
+    {
+        var batchOwn = await Br15Scenario.FundingBatchAsync(f, zeroPreorderRatio: true);
+        var batchOther = await Br15Scenario.FundingBatchAsync(f, zeroPreorderRatio: true);
+        await Br15Scenario.ConfirmedContributionAsync(f, batchOwn.BatchId, 100 * Br15Scenario.CostPerCrab);
+        await Br15Scenario.ConfirmedContributionAsync(f, batchOther.BatchId, 100 * Br15Scenario.CostPerCrab);
+
+        // 1. Chủ trại không được góp vốn kể cả trên Lô của trại KHÁC (BR-076 bị gỡ)
+        using (var opWithInvestorClaim = f.Client(batchOwn.Farmer.UserId, batchOwn.Farmer.OperatorId, Roles.OperatorMember, Roles.Investor, Roles.Customer))
+        {
+            var reserveOther = await Br15Fixture.PostJson(opWithInvestorClaim, $"/api/batches/{batchOther.Code}/contributions", new { amount = 5_000_000L });
+            Assert.Equal(HttpStatusCode.UnprocessableEntity, reserveOther.StatusCode);
+            Assert.Equal("funding.operator_cannot_invest", await Br15Fixture.ErrorCode(reserveOther));
+        }
+
+        // 2. Admin gán chéo vai trò Investor <-> Farmer bị chặn 422 party.cross_role_conflict
+        using var admin = f.Admin();
+        var grantInvestorToOperator = await admin.PostAsJsonAsync($"/api/admin/parties/{batchOwn.Farmer.PartyId}/roles",
+            new { roleType = "Investor", status = "Active" });
+        Assert.Equal(HttpStatusCode.UnprocessableEntity, grantInvestorToOperator.StatusCode);
+        Assert.Equal("party.cross_role_conflict", await Br15Fixture.ErrorCode(grantInvestorToOperator));
+
+        var investorUserId = await f.CreateUserAsync("Nhà đầu tư thuần", Roles.Investor, Roles.Customer);
+        var investorPartyId = await f.PartyIdOfUserAsync(investorUserId);
+        var grantFarmerToInvestor = await admin.PostAsJsonAsync($"/api/admin/parties/{investorPartyId}/roles",
+            new { roleType = "Farmer", status = "Active" });
+        Assert.Equal(HttpStatusCode.UnprocessableEntity, grantFarmerToInvestor.StatusCode);
+        Assert.Equal("party.cross_role_conflict", await Br15Fixture.ErrorCode(grantFarmerToInvestor));
+
+        // 3. Operator + Customer đặt mua Lô của trại KHÁC thành công, nhưng Lô của chính mình vẫn bị chặn (BR-094)
+        using var farmerBuyer = batchOwn.Farmer.Client(f);
+        var site = await Br15Fixture.Body(await Br15Fixture.PostJson(farmerBuyer, "/api/me/sites", new
+        {
+            siteType = "DeliveryAddress", name = "Điểm nhận của hộ", addressLine = "Phường 5, Cà Mau",
+            latitude = 9.1769m, longitude = 105.1509m, isDefault = true, deliveryPinConfirmed = true,
+            contactName = "Chủ hộ", contactPhone = "0912345678",
+        }));
+        var siteId = site.GetProperty("siteId").GetInt64();
+        var lines = new[] { new { specCode = "FAT-L-SPECIAL", mode = "ByCount", qtyCrabs = 15 } };
+
+        var ownOrder = await Br15Fixture.PostJson(farmerBuyer, "/api/preorders", new { batchCode = batchOwn.Code, deliverySiteId = siteId, lines });
+        Assert.Equal(HttpStatusCode.Forbidden, ownOrder.StatusCode);
+        Assert.Equal("preorder.related_party", await Br15Fixture.ErrorCode(ownOrder));
+
+        var otherOrder = await Br15Fixture.PostJson(farmerBuyer, "/api/preorders", new { batchCode = batchOther.Code, deliverySiteId = siteId, lines });
+        Assert.Equal(HttpStatusCode.Created, otherOrder.StatusCode);
     }
 }

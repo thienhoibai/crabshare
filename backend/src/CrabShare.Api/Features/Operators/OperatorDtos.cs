@@ -21,6 +21,10 @@ public sealed class OperatorProfileRequest
 
     [Range(-180, 180)]
     public decimal? FarmLongitude { get; set; }
+
+    /// <summary>Chỉ hỗ trợ Household hoặc Company.</summary>
+    [MaxLength(20)]
+    public string? PartyType { get; set; }
 }
 
 public sealed record OperatorFarmPhotoResponse(long PhotoId, DateTimeOffset CreatedAt);
