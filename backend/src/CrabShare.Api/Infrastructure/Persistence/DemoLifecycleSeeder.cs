@@ -270,7 +270,7 @@ internal sealed class DemoLifecycleSeeder
         {
             BatchCode = code, OperatorId = p.Farm.OperatorId, CrabType = crabType, Title = title,
             SeedQuantity = seedQuantity, ExpectedOutputKg = expectedKg, CycleDays = cycleDays, RestockCutoffDays = 15,
-            MinViableCapital = minViable, TargetCapital = target, MaxCapital = max, MinContribution = 1_000_000,
+            MinViableCapital = minViable, MinPreorderRatioPct = 30, TargetCapital = target, MaxCapital = max, MinContribution = 1_000_000,
             OperatorSharePct = 7.00m, FrozenStockCapMonths = 4, OfftakePreorderCapPct = 60.00m, OfftakeDepositPct = 15.00m,
             Status = "Draft", CreatedAt = createdAt, UpdatedAt = now,
         };

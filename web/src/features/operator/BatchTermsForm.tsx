@@ -64,6 +64,7 @@ type FormState = {
   minViableCapital: number | null
   minViableBasis: string
   survivalThresholdPct: number | null
+  minPreorderRatioPct: number | null
   baseRemunerationPct: number | null
   floorPricePerKg: number | null
   offtakeBuyerPartyId: string
@@ -117,6 +118,7 @@ function initial(b: BatchResponse | null): FormState {
     minViableCapital: b && b.minViableCapital > 1 ? b.minViableCapital : null,
     minViableBasis: b?.minViableBasis ?? '',
     survivalThresholdPct: b?.survivalThresholdPct ?? 85,
+    minPreorderRatioPct: b ? b.minPreorderRatioPct ?? null : 30,
     baseRemunerationPct: b?.baseRemunerationPct ?? null,
     floorPricePerKg: b?.floorPricePerKg ?? null,
     offtakeBuyerPartyId: b?.offtakeBuyer ? String(b.offtakeBuyer.partyId) : '',
@@ -250,6 +252,8 @@ export default function BatchTermsForm({ batch, part, onPart, onSaved, onLotRead
   if (!f.offtakeBuyerPartyId) missingPriceLabels.push('Bên thu mua')
   if (!f.minViableCapital) missingPriceLabels.push('Vốn tối thiểu')
   if (!f.minViableBasis.trim()) missingPriceLabels.push('Căn cứ vốn tối thiểu')
+  if (f.minPreorderRatioPct == null) missingPriceLabels.push('Tỷ lệ cọc tối thiểu')
+  else if (f.minPreorderRatioPct > 100) priceErrors.push('Tỷ lệ cọc tối thiểu không quá 100%')
   if (threshold === null || base === null) missingPriceLabels.push('Ngưỡng sống & thù lao')
   if (customTiers && tiers.some((t) => t.from === null || t.to === null || t.rate === null)) missingPriceLabels.push('Các bậc thù lao')
 
@@ -286,7 +290,7 @@ export default function BatchTermsForm({ batch, part, onPart, onSaved, onLotRead
       expectedAvgWeightG: f.expectedAvgWeightG ?? 0, expectedGrade: f.expectedGrade.trim() || null, saleDays: f.saleDays ?? 14,
       deliveryRadiusKm: f.deliveryRadiusKm ?? DEFAULT_DELIVERY_KM, dispatchSiteId: f.dispatchSiteId ? Number(f.dispatchSiteId) : null,
       expectedReceiptDate: f.expectedReceiptDate, minViableCapital: f.minViableCapital, minViableBasis: f.minViableBasis.trim(),
-      survivalThresholdPct: threshold, baseRemunerationPct: base,
+      survivalThresholdPct: threshold, minPreorderRatioPct: f.minPreorderRatioPct, baseRemunerationPct: base,
       remunerationTiers: customTiers ? tiers.map((t) => ({ survivalFromPct: t.from ?? 0, survivalToPct: t.to ?? 0, ratePct: t.rate ?? 0 })) : [],
       floorPricePerKg: f.floorPricePerKg ?? 0, offtakeBuyerPartyId: Number(f.offtakeBuyerPartyId), settlementBasis: f.settlementBasis, offers,
     })
@@ -508,6 +512,9 @@ export default function BatchTermsForm({ batch, part, onPart, onSaved, onLotRead
                 <div className="op-form__row">
                   <Field label="Vốn tối thiểu khả thi" required>
                     <MoneyInput value={f.minViableCapital} onChange={(v) => set('minViableCapital', v)} />
+                  </Field>
+                  <Field label="Tỷ lệ cọc tối thiểu" required hint="Cọc đặt trước / số con được góp">
+                    <DecimalInput unit="%" value={f.minPreorderRatioPct} onChange={(v) => set('minPreorderRatioPct', v)} />
                   </Field>
                   <Field label="Ngưỡng tỷ lệ sống" required>
                     <DecimalInput unit="%" value={f.survivalThresholdPct} onChange={(v) => set('survivalThresholdPct', v)} />

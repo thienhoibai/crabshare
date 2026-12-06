@@ -357,6 +357,9 @@ public partial class AppDbContext : DbContext
             entity.Property(e => e.MinViableCapital)
                 .HasColumnType("decimal(18, 0)")
                 .HasColumnName("min_viable_capital");
+            entity.Property(e => e.MinPreorderRatioPct)
+                .HasColumnType("decimal(5, 2)")
+                .HasColumnName("min_preorder_ratio_pct");
             entity.Property(e => e.OfftakeDepositPct)
                 .HasDefaultValue(15.00m, "df_batch_offtake_deposit_pct")
                 .HasColumnType("decimal(5, 2)")

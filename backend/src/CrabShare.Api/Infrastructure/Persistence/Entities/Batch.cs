@@ -34,6 +34,9 @@ public partial class Batch
 
     public decimal MinViableCapital { get; set; }
 
+    /// <summary>Lô P: tỷ lệ đặt trước tối thiểu để mở Lô (%, BR-077), người nuôi khai ở form Lô. Lô T, A: null.</summary>
+    public decimal? MinPreorderRatioPct { get; set; }
+
     public decimal TargetCapital { get; set; }
 
     public decimal MaxCapital { get; set; }

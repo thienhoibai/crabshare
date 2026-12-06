@@ -72,6 +72,13 @@ test('tạo Lô P nháp qua hai bước ngắn rồi sang bước chi phí', asy
   await page.getByLabel('Thù lao khi đạt ngưỡng').fill('12')
   // Bậc thù lao mặc định: dưới ngưỡng nhận một nửa.
   await expect(more(page, 'Bậc thù lao: dưới ngưỡng 6%, đạt ngưỡng 12%')).toBeVisible()
+  // Tỷ lệ cọc tối thiểu của Lô có sẵn 30% và không được để trống.
+  const minPreorder = page.getByLabel('Tỷ lệ cọc tối thiểu')
+  await expect(minPreorder).toHaveValue('30')
+  await minPreorder.fill('')
+  await expect(actions).toContainText('Còn thiếu: Tỷ lệ cọc tối thiểu')
+  await expect(save).toBeDisabled()
+  await minPreorder.fill('30')
   // Quy cách chỉ được hỏi cho loại cua đã chọn.
   expect(api.sent('GET', '/api/specs').map((c) => c.query)).toEqual([{ crabType: 'RoeCrab' }])
   await save.click()
@@ -80,7 +87,7 @@ test('tạo Lô P nháp qua hai bước ngắn rồi sang bước chi phí', asy
   const body: BatchRequest = {
     title: created.title, crabType: 'RoeCrab', plannedQuantity: 600, hasHolding: true, holdingDays: 30, restockCutoffDays: 15, expectedAvgWeightG: 420, expectedGrade: null,
     saleDays: 14, deliveryRadiusKm: 100, dispatchSiteId: null, expectedReceiptDate: dateFromNow(30), minViableCapital: 150_000_000, minViableBasis: 'Đủ nuôi 500 con',
-    survivalThresholdPct: 85, baseRemunerationPct: 12, remunerationTiers: [], floorPricePerKg: 380_000, offtakeBuyerPartyId: 33, settlementBasis: 'StandardCost',
+    survivalThresholdPct: 85, minPreorderRatioPct: 30, baseRemunerationPct: 12, remunerationTiers: [], floorPricePerKg: 380_000, offtakeBuyerPartyId: 33, settlementBasis: 'StandardCost',
     offers: [{ specCode: 'RC-L-G1', pricePerKg: 520_000, conversionWeightG: 420, offeredQuantity: 360 }],
   }
   expect(api.sent('POST', '/api/batches').map((c) => c.body)).toEqual([body])

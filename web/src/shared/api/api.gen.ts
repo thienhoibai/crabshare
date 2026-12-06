@@ -435,6 +435,7 @@ export interface BatchRequest {
   minViableCapital?: number | null
   minViableBasis?: string | null
   survivalThresholdPct?: number | null
+  minPreorderRatioPct?: number | null
   baseRemunerationPct?: number | null
   remunerationTiers?: RemunerationTierRequest[]
   floorPricePerKg?: number
@@ -485,6 +486,7 @@ export interface BatchResponse {
   canEdit: boolean
   canSubmit: boolean
   canCancel: boolean
+  minPreorderRatioPct?: number | null
 }
 
 export interface BoxEvidenceResponse {

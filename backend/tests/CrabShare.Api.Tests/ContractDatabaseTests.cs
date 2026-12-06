@@ -488,6 +488,29 @@ public class ContractDatabaseTests(FundingDatabaseFixture fixture) : IClassFixtu
         return code;
     }
 
+    /// <summary>BR-077: hợp đồng ghi tỷ lệ đặt trước tối thiểu người nuôi khai cho Lô; Lô cũ chưa khai thì ghi tham số nền tảng (30%).</summary>
+    [Fact]
+    public async Task Contract_states_the_batch_own_minimum_preorder_ratio()
+    {
+        var withRatio = await DraftBatchAsync();
+        var withoutRatio = await DraftBatchAsync();
+        await using (var db = fixture.OpenDb())
+        {
+            var batch = await db.Batches.SingleAsync(b => b.BatchCode == withRatio);
+            batch.MinPreorderRatioPct = 22.5m;
+            await db.SaveChangesAsync();
+        }
+        await using var scope = fixture.Factory.Services.CreateAsyncScope();
+        var db2 = scope.ServiceProvider.GetRequiredService<CrabShare.Api.Infrastructure.Persistence.AppDbContext>();
+        var service = scope.ServiceProvider.GetRequiredService<ContractService>();
+        var own = await service.PlaceholdersAsync(await db2.Batches.Include(b => b.Operator).SingleAsync(b => b.BatchCode == withRatio), null, "HD-THU", DateTimeOffset.UtcNow, CancellationToken.None);
+        Assert.Equal("22,5", own["param.min_preorder_pct"]);
+        var fallback = await service.PlaceholdersAsync(await db2.Batches.Include(b => b.Operator).SingleAsync(b => b.BatchCode == withoutRatio), null, "HD-THU", DateTimeOffset.UtcNow, CancellationToken.None);
+        var platform = await scope.ServiceProvider.GetRequiredService<CrabShare.Api.Common.Parameters.PlatformParameters>()
+            .GetAsync(CrabShare.Api.Common.Parameters.ParamKeys.MinPreorderRatioPct);
+        Assert.Equal(platform.ToString("0.##", System.Globalization.CultureInfo.GetCultureInfo("vi-VN")), fallback["param.min_preorder_pct"]);
+    }
+
     /// <summary>Bản nháp hợp đồng của Lô trước khi duyệt: người nuôi của trại và Admin mở được PDF, người ngoài bị chặn, lô không phải P thì không có, không lưu gì.</summary>
     [Fact]
     public async Task Batch_contract_draft_opens_for_its_farm_and_admin_only_and_saves_nothing()
