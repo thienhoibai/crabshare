@@ -118,7 +118,7 @@ function SubmitStep({ batch }: { batch: BatchResponse }) {
           { label: 'Vốn mục tiêu', value: plan ? formatVnd(batch.targetCapital) : '—' },
           { label: 'Thù lao người nuôi', value: batch.baseRemunerationPct === null ? '—' : `${batch.baseRemunerationPct}%` },
         ]} />
-        <OpBtn full variant="ghost" disabled={!plan} onClick={() => void openFile(`${base}/contract-preview`)}><FileText size={16} /> Xem bản nháp hợp đồng</OpBtn>
+        <OpBtn full variant="ghost" disabled={!plan} onClick={() => void openFile(`${base}/contract-preview`)}><FileText size={16} /> Xem trước hợp đồng</OpBtn>
         {batch.canSubmit && <OpBtn full disabled={!ready} onClick={() => setDialog('submit')}><Send size={16} /> Gửi Admin duyệt</OpBtn>}
         {batch.canCancel && <OpBtn full variant="danger" onClick={() => setDialog('cancel')}><Ban size={16} /> Huỷ Lô</OpBtn>}
       </OpAside>
@@ -224,12 +224,7 @@ export default function OperatorBatchForm() {
       {step === 'chi-phi' && (
         <div className="bf-layout">
           <div className="bf-main">
-            <CostPlanEditor key={`${b.batchCode}-${b.costPlan?.versionNo ?? 0}`} batch={b} />
-            {b.costPlan?.status === 'Draft' && (
-              <div className="op-formfoot">
-                <OpBtn variant="ghost" onClick={() => go('gui-duyet')}>Sang bước gửi duyệt</OpBtn>
-              </div>
-            )}
+            <CostPlanEditor key={`${b.batchCode}-${b.costPlan?.versionNo ?? 0}`} batch={b} onSaved={() => go('gui-duyet')} />
           </div>
           <OpAside className="bf-summary">
             <div className="bf-summary__head">
