@@ -501,7 +501,14 @@ test('hợp đồng 3 bước: gửi file đã ký thì chờ duyệt; rút lạ
   await expect(contract.getByRole('button', { name: 'Ký số hợp đồng' })).toHaveCount(0)
   const send = contract.getByRole('button', { name: 'Gửi hợp đồng đã ký' })
   await expect(send).toBeDisabled()
-  await contract.locator('input[type=file]').setInputFiles(SIGNED_PDF)
+  // Nút "Chọn file PDF" mở hộp chọn tệp; chọn xong thì hiện tên file và nút đổi thành "Chọn file khác".
+  const choose = contract.getByRole('button', { name: 'Chọn file PDF' })
+  await expect(contract.getByText('Chưa chọn file', { exact: true })).toBeVisible()
+  const chooser = page.waitForEvent('filechooser')
+  await choose.click()
+  await (await chooser).setFiles(SIGNED_PDF)
+  await expect(contract.getByText(/^hop-dong-da-ky\.pdf · /)).toBeVisible()
+  await expect(contract.getByRole('button', { name: 'Chọn file khác' })).toBeVisible()
   await send.click()
 
   await expect(page.getByRole('status').filter({ hasText: 'Đã gửi hợp đồng đã ký. Admin sẽ đối chiếu chữ ký.' })).toBeVisible()

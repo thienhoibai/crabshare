@@ -1,5 +1,5 @@
-import { useEffect, useState, type ReactNode } from 'react'
-import { Check, Download, FileSignature, Undo2, Upload } from '../ui/icons'
+import { useEffect, useId, useRef, useState, type ReactNode } from 'react'
+import { Check, Download, FileSignature, FileUp, Undo2, Upload } from '../ui/icons'
 import type { ContractResponse } from '../api/api.gen'
 import { formatDateTime, formatVnd } from '../lib/format'
 import { Field, OpConfirm, OpFlow, OpKv, OpLoading, StatusBadge, type FlowStep } from '../ui/console/parts'
@@ -40,6 +40,9 @@ export function ContractViewer({ contract, onSign, signing = false, signError, s
   const offline = contract.signingMethod === 'OfflineUpload'
   const [file, setFile] = useState<File | null>(null)
   const tooLarge = !!file && file.size > MAX_SCAN_BYTES
+  /** Ô chọn tệp của trình duyệt được ẩn đi; người dùng bấm nút "Chọn file PDF" để mở hộp chọn tệp. */
+  const fileInput = useRef<HTMLInputElement>(null)
+  const fileInputId = useId()
 
   // Ký xong thì API trả canSign = false: đóng hộp xác nhận.
   useEffect(() => {
@@ -147,8 +150,17 @@ export function ContractViewer({ contract, onSign, signing = false, signError, s
     return stage > n ? 'done' : stage === n ? 'now' : 'todo'
   }
   const pickFile = (
-    <Field label="Hợp đồng đã ký (PDF)" required hint="Tối đa 10 MB" error={tooLarge ? 'Tệp lớn hơn 10 MB.' : undefined}>
-      <input key={contract.currentHash} className="op-input" type="file" accept="application/pdf" onChange={(e) => setFile(e.target.files?.[0] ?? null)} />
+    <Field label="Hợp đồng đã ký (PDF)" required htmlFor={fileInputId} hint="Tối đa 10 MB" error={tooLarge ? 'Tệp lớn hơn 10 MB.' : undefined}>
+      <div className="ct-file">
+        <input ref={fileInput} id={fileInputId} key={contract.currentHash} className="ct-file__input" type="file" accept="application/pdf" tabIndex={-1}
+          onChange={(e) => setFile(e.target.files?.[0] ?? null)} />
+        <OpBtn type="button" variant="ghost" onClick={() => fileInput.current?.click()}>
+          <FileUp size={16} /> {file ? 'Chọn file khác' : 'Chọn file PDF'}
+        </OpBtn>
+        <span className={`ct-file__name${file ? '' : ' rd-muted'}`}>
+          {file ? `${file.name} · ${(file.size / 1024 / 1024).toLocaleString('vi-VN', { maximumFractionDigits: 1 })} MB` : 'Chưa chọn file'}
+        </span>
+      </div>
     </Field>
   )
   const send = (label: string, sm = false) => (
