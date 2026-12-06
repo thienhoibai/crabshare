@@ -118,9 +118,17 @@ public sealed class DeviceAdminService(AppDbContext db, ICurrentUser me, TimePro
     public async Task<IReadOnlyList<DeviceResponse>> ListAsync(long? operatorId, CancellationToken ct)
     {
         var ownOperator = me.IsInRole(Roles.PlatformAdmin) ? operatorId : me.RequireOperatorId();
-        var devices = await db.Devices.AsNoTracking().Where(d => ownOperator == null || d.OperatorId == ownOperator).OrderBy(d => d.DeviceCode).ToListAsync(ct);
+        var query = db.Devices.AsNoTracking();
+        if (ownOperator is { } id)
+            query = me.IsInRole(Roles.PlatformAdmin) ? query.Where(d => d.OperatorId == id) : query.AvailableTo(db, id);
+        var devices = await query.OrderBy(d => d.DeviceCode).ToListAsync(ct);
         var result = new List<DeviceResponse>();
-        foreach (var d in devices) result.Add(await ResponseAsync(d, ct));
+        foreach (var d in devices)
+        {
+            var response = await ResponseAsync(d, ct);
+            result.Add(!me.IsInRole(Roles.PlatformAdmin) && d.OperatorId != ownOperator
+                ? response with { Borrowed = true, KeyPrefix = "" } : response);
+        }
         return result;
     }
 
@@ -225,7 +233,7 @@ public sealed class DeviceAdminService(AppDbContext db, ICurrentUser me, TimePro
         var due = d.LastCalibratedAt is not { } at || clock.GetUtcNow() - at > TimeSpan.FromDays(period);
         return new DeviceResponse(d.DeviceCode, d.DeviceType, d.OperatorId, d.ScopeType, scope, d.Source, d.Status, d.FirmwareVersion, d.LastSeenAt,
             d.LastCalibratedAt, d.CalibrationPeriodDays, due, d.QueueLength, d.KeyPrefix, d.AutoScanEnabled, RailCameraSchedule.ParseTimes(d.AutoScanTimes),
-            d.AutoScanLastTriggeredAt);
+            d.AutoScanLastTriggeredAt, UsesSharedSessions: d.RequiresSessionIdentity);
     }
 }
 

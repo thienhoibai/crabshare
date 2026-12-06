@@ -38,6 +38,34 @@ function RemoveDialog({ device, onClose }: { device: DeviceResponse; onClose: ()
   )
 }
 
+function StationSharing({ device }: { device: DeviceResponse }) {
+  const [page, setPage] = useState(1)
+  const [selected, setSelected] = useState('')
+  const url = `/api/admin/devices/${encodeURIComponent(device.deviceCode)}/operators`
+  const grants = useGet<number[]>(url)
+  const farms = useGet<PagedResultOfAdminOperatorResponse>('/api/admin/operators', { page, pageSize: 50 })
+  const enabled = grants.data?.includes(Number(selected)) ?? false
+  const update = useSend<void, { enabled: boolean }>('put', `${url}/${selected}`, {
+    onSuccess: () => { void grants.refetch() },
+  })
+  return <section>
+    <h3>Hộ được dùng chung trạm</h3>
+    <QueryView query={farms}>{result => <>
+      <label>Hộ nuôi <Select value={selected} onChange={e => setSelected(e.target.value)}>
+        <option value="">Chọn hộ nuôi</option>
+        {result.items?.filter(f => f.operatorId !== device.operatorId && (f.status === 'Approved' || grants.data?.includes(f.operatorId)))
+          .map(f => <option key={f.operatorId} value={f.operatorId}>{f.legalName}{grants.data?.includes(f.operatorId) ? ' · Đã cấp quyền' : ''}</option>)}
+      </Select></label>
+      {(page > 1 || page * result.pageSize < result.total) && <div>
+        <OpBtn sm disabled={page <= 1} onClick={() => { setSelected(''); setPage(page - 1) }}>Trang trước</OpBtn>
+        <OpBtn sm disabled={page * result.pageSize >= result.total} onClick={() => { setSelected(''); setPage(page + 1) }}>Trang sau</OpBtn>
+      </div>}
+      <QueryView query={grants}>{() => <OpBtn disabled={!selected || update.isPending || grants.isFetching}
+        onClick={() => update.mutate({ enabled: !enabled })}>{enabled ? 'Thu hồi quyền dùng trạm' : 'Cấp quyền dùng trạm'}</OpBtn>}</QueryView>
+    </>}</QueryView>
+  </section>
+}
+
 /** Chi tiết kỹ thuật của một thiết bị và hai thao tác ít dùng: đổi khoá, gỡ. */
 function ManageDialog({ device, farm, onClose, onRotate, onRemove }: {
   device: DeviceResponse
@@ -60,6 +88,7 @@ function ManageDialog({ device, farm, onClose, onRotate, onRemove }: {
         { label: 'Chu kỳ hiệu chuẩn', value: `${device.calibrationPeriodDays} ngày` },
         { label: 'Khoá bắt đầu bằng', value: <span className="op-mono">{device.keyPrefix}</span> },
       ]} />
+      {device.status !== 'Removed' && device.deviceType === 'Station' && <StationSharing device={device} />}
       {device.status !== 'Removed' && (
         <div className="op-modal__foot">
           <OpBtn variant="ghost" onClick={onRotate}><KeyRound size={16} /> Đổi khoá</OpBtn>

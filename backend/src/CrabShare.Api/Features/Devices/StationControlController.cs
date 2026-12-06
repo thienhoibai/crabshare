@@ -20,8 +20,7 @@ public sealed class StationControlController(AppDbContext db, ICurrentUser me, T
     public async Task<ActionResult<StationStartStatus?>> Last(string code, string sessionNo, CancellationToken ct)
     {
         var owner = me.RequireOperatorId();
-        var device = await db.Devices.AsNoTracking().SingleOrDefaultAsync(d => d.DeviceCode == code &&
-            d.OperatorId == owner && d.DeviceType == "Station" && d.Status != "Removed", ct)
+        var device = await db.Devices.AsNoTracking().AvailableTo(db, owner).SingleOrDefaultAsync(d => d.DeviceCode == code && d.DeviceType == "Station" && d.Status != "Removed", ct)
             ?? throw new NotFoundException("device.not_found", "Không tìm thấy trạm của đơn vị.");
         var session = await FindSession(device.DeviceId, sessionNo, ct);
         var command = await LastCommand(device.DeviceId, session.MeasurementRecordId, ct);
@@ -36,9 +35,12 @@ public sealed class StationControlController(AppDbContext db, ICurrentUser me, T
         {
             // Serialize submissions for one station, including submissions from different tabs.
             var device = await db.Devices.FromSqlInterpolated($"SELECT * FROM dbo.device WITH (UPDLOCK, HOLDLOCK) WHERE device_code = {code}")
-                .AsNoTracking().SingleOrDefaultAsync(d => d.OperatorId == owner && d.DeviceType == "Station" && d.Status != "Removed", ct)
+                .AsNoTracking().AvailableTo(db, owner).SingleOrDefaultAsync(d => d.DeviceType == "Station" && d.Status != "Removed", ct)
                 ?? throw new NotFoundException("device.not_found", "Không tìm thấy trạm của đơn vị.");
             var session = await FindSession(device.DeviceId, sessionNo, ct);
+            if (device.RequiresSessionIdentity && (device.WorkMode != "Grading" || device.WorkOperatorId != owner ||
+                !await db.Batches.AnyAsync(b => b.BatchId == session.BatchId && b.BatchCode == device.WorkReference, ct)))
+                throw new ConflictException("device.work_changed", "Chọn đúng lô trước khi cân.");
             if (session.Status != "Open")
                 throw new ConflictException("device.session_closed", "Phiên đo đã đóng. Chọn lượt đang mở.");
             var now = clock.GetUtcNow();
@@ -66,7 +68,8 @@ public sealed class StationControlController(AppDbContext db, ICurrentUser me, T
     }
 
     private async Task<MeasurementSession> FindSession(long device, string number, CancellationToken ct)
-        => await db.MeasurementSessions.AsNoTracking().SingleOrDefaultAsync(s => s.StationDeviceId == device && s.SessionNo == number, ct)
+        => await db.MeasurementSessions.AsNoTracking().SingleOrDefaultAsync(s => s.StationDeviceId == device && s.SessionNo == number &&
+            db.Batches.Any(b => b.BatchId == s.BatchId && b.OperatorId == me.RequireOperatorId()), ct)
            ?? throw new NotFoundException("device.session_not_found", "Không tìm thấy phiên đo tại trạm.");
 
     private Task<DeviceCommand?> LastCommand(long device, long session, CancellationToken ct)
