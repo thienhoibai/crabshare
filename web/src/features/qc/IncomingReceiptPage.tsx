@@ -13,9 +13,10 @@ import {
   DecimalInput, Field, Input, OpAside, OpBack, OpBadge, OpBtn, OpConfirm, OpFacts, OpHeading, OpKv, OpMeter, OpMore, OpNote, OpPanel, QueryView, RadioCards,
   StatusBadge, errorMessage, formatDate, formatDateTime, label, options, useGet, useSend,
 } from '../../shared/ui/console'
-import { Group } from './parts'
+import { Group, QcLocationCard } from './parts'
 import { IncomingGradeAiHistory, type IncomingAssessments } from './IncomingGradeAiPanel'
 import { num, useBatchHead, useIncomingReceipts, useMyId, useQcTasks } from './qc'
+import { crabReceiptOrder } from '../../shared/lib/crabOrder'
 
 /** Năm điều kiện của DTO, mặc định đạt. ok: chữ khi đạt, bad: chữ khi không đạt. */
 const CHECKS = [
@@ -48,7 +49,9 @@ function IncomingReceipt({ receiptNo }: { receiptNo: string }) {
   })
   const tasks = useQcTasks()
   const index = useIncomingReceipts(search.get('lo') ? undefined : tasks.data)
-  const batchCode = search.get('lo') ?? index.rows.find((r) => r.receipt?.receiptNo === receiptNo)?.task.batchCode ?? null
+  const matchedTask = index.rows.find((r) => r.receipt?.receiptNo === receiptNo)?.task
+  const batchCode = search.get('lo') ?? matchedTask?.batchCode ?? null
+  const myTask = matchedTask ?? tasks.data?.find((t) => t.kind === 'IncomingInspection' && t.batchCode === batchCode)
   const batchPath = batchCode ? `/api/batches/${encodeURIComponent(batchCode)}` : null
   const batch = useBatchHead(batchCode)
   const orders = useGet<ProcurementOrderResponse[]>(batchPath && `${batchPath}/procurement-orders`, undefined, { retry: false })
@@ -101,8 +104,11 @@ function IncomingReceipt({ receiptNo }: { receiptNo: string }) {
         const hasHolding = batch.data?.hasHolding === true
         const crabByCode = new Map((crabs.data ?? []).map((c) => [c.crabCode, c]))
         const accepted = (crabs.data ?? []).filter((c) => c.lotCode === r.lotCode).sort((a, b) => Date.parse(b.receivedAt) - Date.parse(a.receivedAt))
+        const orderByCode = crabReceiptOrder(crabs.data ?? [])
+        const waitingToBox = accepted.filter((c) => c.inventoryStatus === 'Received' && !c.currentSlotCode).length
         const rejectedNow = log.filter((i) => i.conclusion !== 'Accepted')
         const last = log[0]
+        const lastSeq = last?.crabCode ? orderByCode.get(last.crabCode) : undefined
 
         const crabType = batch.data?.crabType
         const expectedMaturity = crabType === 'YoungFemaleCrab' ? 'Immature'
@@ -166,7 +172,7 @@ function IncomingReceipt({ receiptNo }: { receiptNo: string }) {
                   <span className="qc-intake-last" role="status">
                     <OpBadge tone={last.conclusion === 'Accepted' ? 'ok' : 'danger'}>
                       {last.conclusion === 'Accepted'
-                        ? <>Đạt · {num(last.weightG, 1)} g · <b className="op-mono">{last.crabCode}</b></>
+                        ? <>Đạt · {num(last.weightG, 1)} g · <b className="op-mono">{last.crabCode}</b>{lastSeq ? ` (#${lastSeq})` : ''}</>
                         : <>Loại · {num(last.weightG, 1)} g · {last.rejectReason}</>}
                     </OpBadge>
                     {hasHolding && last.conclusion === 'Accepted' && last.crabCode && (() => {
@@ -191,6 +197,11 @@ function IncomingReceipt({ receiptNo }: { receiptNo: string }) {
               <div>
                 {open && !mine && <OpNote tone="info">Phiếu này phân cho người kiểm khác.</OpNote>}
                 {open && mine && inspect.isError && !rejecting && <OpNote tone="danger">{errorMessage(inspect.error)}</OpNote>}
+                {open && hasHolding && waitingToBox >= 2 && (
+                  <OpNote tone="info">
+                    Đang có <b>{waitingToBox} con</b> đạt chưa xếp vào hộp — nên xếp theo từng con hoặc đánh số <b>#1, #2…</b> theo thứ tự kiểm để không nhầm khi thả hộp.
+                  </OpNote>
+                )}
                 {open && mine && left > 0 && (
                   <OpPanel title={`Con thứ ${inspected + 1}`} accent className="qc-intake-panel" action={
                     <OpBtn type="button" variant="ghost" sm disabled={inspect.isPending}
@@ -218,17 +229,20 @@ function IncomingReceipt({ receiptNo }: { receiptNo: string }) {
                 {accepted.length > 0 && (
                   <OpMore label="Cua đã đạt" count={accepted.length} defaultOpen={!open}>
                     <ul className="qc-lines">
-                      {accepted.map((c) => (
-                        <li key={c.crabCode}>
-                          <b className="op-mono">{c.crabCode}</b>
-                          <span className="qc-lines__end">
-                            {hasHolding && (c.currentSlotCode
-                              ? <OpBadge tone="ok">Hộp {c.currentSlotCode}</OpBadge>
-                              : c.inventoryStatus === 'Received' ? <OpBadge tone="info">Chờ xếp hộp</OpBadge> : null)}
-                            <b>{num(c.receivedWeightG, 1)} g</b>
-                          </span>
-                        </li>
-                      ))}
+                      {accepted.map((c) => {
+                        const seq = orderByCode.get(c.crabCode)
+                        return (
+                          <li key={c.crabCode}>
+                            <span>{seq ? <b>#{seq} · </b> : null}<b className="op-mono">{c.crabCode}</b></span>
+                            <span className="qc-lines__end">
+                              {hasHolding && (c.currentSlotCode
+                                ? <OpBadge tone="ok">Hộp {c.currentSlotCode}</OpBadge>
+                                : c.inventoryStatus === 'Received' ? <OpBadge tone="info">Chờ xếp hộp</OpBadge> : null)}
+                              <b>{num(c.receivedWeightG, 1)} g</b>
+                            </span>
+                          </li>
+                        )
+                      })}
                     </ul>
                   </OpMore>
                 )}
@@ -259,6 +273,7 @@ function IncomingReceipt({ receiptNo }: { receiptNo: string }) {
                     { label: 'Khối lượng cua đạt', value: `${num(r.acceptedWeightG / 1000, 2)} kg` },
                   ]} />
                 </OpMore>
+                <QcLocationCard location={myTask?.location} kind="IncomingInspection" />
                 {open && mine && left > 0 && inspectionDetails}
                 {open && mine && (
                   <OpBtn variant={left === 0 ? 'primary' : 'ghost'} full disabled={inspected === 0} onClick={() => setCompleting(true)}>

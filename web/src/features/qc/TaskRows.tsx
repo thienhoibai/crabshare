@@ -60,13 +60,14 @@ function GradingRow({ task, count }: { task: QcTaskResponse; count: number }) {
 
 function VisitRow({ task }: { task: QcTaskResponse }) {
   const head = useBatchHead(task.batchCode)
+  const parts = [head.data?.executorName && `Người nuôi: ${head.data.executorName}`, task.location?.address].filter(Boolean)
   return (
     <OpRow
       href={`/qc/tham-trai/${task.assignmentId}`}
       media={<MapPin size={24} />}
       title={task.batchCode}
       sub={head.data?.title}
-      mid={head.data?.executorName ? <small>Người nuôi: {head.data.executorName}</small> : null}
+      mid={parts.length > 0 ? <small>{parts.join(' · ')}</small> : null}
     />
   )
 }

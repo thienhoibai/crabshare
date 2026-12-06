@@ -1,4 +1,5 @@
 using System.Globalization;
+using CrabShare.Api.Features.Quality;
 using CrabShare.Api.Infrastructure.Persistence;
 using Microsoft.EntityFrameworkCore;
 using Microsoft.Extensions.Options;
@@ -359,11 +360,53 @@ public sealed class WorkflowEmailNotifier(
                 _ => (EmailTone.Brand, assignmentKind),
             };
             var extra = string.IsNullOrWhiteSpace(detail) ? "" : $" Ghi chú: {detail}.";
+            var lines = new List<string> { $"Đối tượng: {targetSummary}.{extra}" };
+
+            var batchId = await db.Batches.AsNoTracking().Where(b => b.BatchCode == batchCode)
+                .Select(b => (long?)b.BatchId).SingleOrDefaultAsync(ct);
+            if (batchId is { } bid)
+            {
+                var assigned = await db.QcAssignments.AsNoTracking()
+                    .Where(a => a.BatchId == bid && a.QcUserId == qcUserId && a.AssignmentKind == assignmentKind && a.Status == "Assigned")
+                    .OrderByDescending(a => a.AssignedAt)
+                    .Select(a => new { a.TargetType, a.TargetId })
+                    .FirstOrDefaultAsync(ct);
+                var loc = await QcAssignmentService.ResolveLocationAsync(db, bid, assignmentKind,
+                    assigned?.TargetType ?? "Batch", assigned?.TargetId ?? bid, ct);
+                if (loc is not null)
+                {
+                    var place = string.Join(" — ", new[] { loc.SiteName, loc.Address }.Where(x => !string.IsNullOrWhiteSpace(x)));
+                    if (!string.IsNullOrWhiteSpace(place)) lines.Add($"Địa điểm: {place}");
+
+                    var contact = (string.IsNullOrWhiteSpace(loc.ContactName), string.IsNullOrWhiteSpace(loc.ContactPhone)) switch
+                    {
+                        (false, false) => $"{loc.ContactName} ({loc.ContactPhone})",
+                        (false, true) => loc.ContactName!,
+                        (true, false) => loc.ContactPhone!,
+                        _ => "",
+                    };
+                    if (!string.IsNullOrWhiteSpace(contact)) lines.Add($"Liên hệ: {contact}");
+
+                    if (loc.Latitude is { } lat && loc.Longitude is { } lng)
+                        lines.Add($"Chỉ đường: https://www.google.com/maps/search/?api=1&query={lat.ToString(CultureInfo.InvariantCulture)},{lng.ToString(CultureInfo.InvariantCulture)}");
+                }
+            }
+            if (assignmentKind == QcAssignmentKinds.SiteVisit)
+                lines.Add("Lưu ý: Gọi xác nhận khi đã tới gần trại để đảm bảo kiểm tra đột xuất (xác thực GPS trong bán kính 2 km).");
+
+            var ctaPath = assignmentKind switch
+            {
+                "IncomingInspection" => "/qc/kiem-dau-vao",
+                "GradingSession" or "SecondReview" => $"/qc/phan-hang/{Uri.EscapeDataString(batchCode)}",
+                "SiteVisit" => "/qc/tham-trai",
+                _ => "/qc",
+            };
+
             await SendSafeAsync(qcUser, "Nhiệm vụ kiểm phẩm QC", tone, $"Phân công · {kindVi}",
                 $"[CrabShare] Phân công QC mới ({kindVi}) — Lô {code}",
                 $"Bạn vừa được phân công nhiệm vụ {kindVi} cho Lô {code}",
-                $"Đối tượng: {targetSummary}.{extra}",
-                "Mở việc cần kiểm", $"{BaseUrl()}/qc/tasks", ct);
+                string.Join("\n", lines),
+                "Mở việc cần kiểm", $"{BaseUrl()}{ctaPath}", ct);
         }
         catch (Exception ex)
         {

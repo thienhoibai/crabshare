@@ -2279,6 +2279,16 @@ export interface QcInspectorResponse {
   acceptedClaimCount: number
 }
 
+export interface QcTaskLocationResponse {
+  siteName?: string | null
+  siteType?: string | null
+  address?: string | null
+  latitude?: number | null
+  longitude?: number | null
+  contactName?: string | null
+  contactPhone?: string | null
+}
+
 export interface QcTaskResponse {
   assignmentId: number
   kind: string
@@ -2286,6 +2296,7 @@ export interface QcTaskResponse {
   targetType: string
   targetId: number
   assignedAt: string
+  location?: QcTaskLocationResponse | null
 }
 
 export interface RateOrderRequest {
