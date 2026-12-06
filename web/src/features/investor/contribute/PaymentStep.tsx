@@ -4,6 +4,7 @@
 import { useEffect, useRef, useState } from 'react'
 import { useQueryClient } from '@tanstack/react-query'
 import type { ContributionResponse, PaymentRequestResponse } from '../../../shared/api/api.gen'
+import { contractDraftRequested, useCreateContract } from '../../../shared/contracts/contractsApi'
 import { usePaymentRequest } from '../../../shared/payments/paymentsApi'
 import { SimulatePaymentButton } from '../../../shared/payments/SimulatePaymentButton'
 import { VietQrBox } from '../../../shared/payments/VietQrBox'
@@ -42,6 +43,15 @@ export function PaymentStep({ reservation, paymentId, onPayment, onExpire, onPai
     mutate()
   }, [contributionId, paymentId, mutate])
 
+  // Giữ chỗ xong là lập luôn hợp đồng từ mẫu, để người nuôi ký trước được ngay và nhà đầu tư không phải bấm thêm.
+  // Máy chủ trả lại đúng hợp đồng cũ nếu đã có; lỗi thì bước hợp đồng vẫn còn nút lập lại.
+  const { mutate: draft } = useCreateContract()
+  useEffect(() => {
+    if (contributionId === null || reservation?.status !== 'Reserved' || contractDraftRequested.has(contributionId)) return
+    contractDraftRequested.add(contributionId)
+    draft(contributionId)
+  }, [contributionId, reservation?.status, draft])
+
   // Ngân hàng báo tiền về: tải lại số liệu rồi chuyển sang bước hợp đồng.
   const told = useRef(false)
   useEffect(() => {
@@ -78,7 +88,7 @@ export function PaymentStep({ reservation, paymentId, onPayment, onExpire, onPai
       {!lapsed && status !== 'Paid' && reservation && (
         <>
           <div className="op-formfoot">
-            <OpBtn variant="ghost" onClick={onContract}>Lập hợp đồng trước</OpBtn>
+            <OpBtn variant="ghost" onClick={onContract}>Xem hợp đồng</OpBtn>
           </div>
           <OpMore label="Tuỳ chọn khác">
             <OpBtn variant="ghost" sm onClick={() => { cancel.reset(); setCancelling(true) }}>Huỷ giữ chỗ</OpBtn>

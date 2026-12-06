@@ -2,11 +2,11 @@
    POST /api/contributions/{id}/contract (đã có thì trả lại đúng hợp đồng đó), GET /api/contracts/{id}, POST /api/contracts/{id}/sign.
    Người nuôi ký trước, nhà đầu tư ký sau; trang hỏi lại 5 giây một lần khi đang chờ người nuôi.
    Thường chỉ có một khoản góp; có nhiều khoản thì chọn ở góc phải. Mỗi lúc chỉ có một nút chính: lập hợp đồng, ký, hoặc xem Lô. */
-import { useState } from 'react'
+import { useEffect, useState } from 'react'
 import { FilePlus2 } from '../../../shared/ui/icons'
 import type { ContractSummary, ContributionResponse, PortfolioDetail } from '../../../shared/api/api.gen'
 import { ContractViewer } from '../../../shared/contracts/ContractViewer'
-import { useContract, useCreateContract, useSignContract } from '../../../shared/contracts/contractsApi'
+import { contractDraftRequested, useContract, useCreateContract, useSignContract } from '../../../shared/contracts/contractsApi'
 import { OpBtn, OpDl, OpEmpty, OpLoading, OpNote, OpPanel, Select, StatusBadge, errorMessage, formatVnd, label, useGet } from '../../../shared/ui/console'
 import { enc, portfolioHref } from '../investorShared'
 
@@ -40,6 +40,16 @@ export function ContractStep({ batchCode, reservation, confirmed, onPay }: {
   const contract = useContract(contractId, 'Operator')
   const c = contract.data
   const loading = contracts.isPending || detail.isLoading || (contractId !== null && contract.isPending)
+
+  // Khoản đang giữ chỗ mà chưa có hợp đồng (ví dụ mở thẳng bước này) thì tự lập từ mẫu; bước chuyển khoản đã nhờ lập thì chờ danh sách tải lại.
+  // Lỗi thì còn nút lập lại bên dưới.
+  const { mutate: createContract } = create
+  const autoId = !loading && current?.status === 'Reserved' && contractId === null ? current.contributionId : null
+  useEffect(() => {
+    if (autoId === null || contractDraftRequested.has(autoId)) return
+    contractDraftRequested.add(autoId)
+    createContract(autoId, { onSuccess: (k) => setMade({ contributionId: autoId, contractId: k.contractId }) })
+  }, [autoId, createContract])
 
   if (!current) return <OpEmpty title="Chưa có khoản góp nào ở Lô này" />
 
