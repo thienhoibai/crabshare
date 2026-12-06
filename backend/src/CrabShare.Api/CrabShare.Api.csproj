@@ -33,6 +33,8 @@
   <ItemGroup>
     <!-- Toàn văn bản công bố rủi ro / mẫu hợp đồng; API đọc và so SHA-256 với content_hash trong CSDL (V002) -->
     <Content Include="..\..\..\database\reference\*.md" Link="Reference\%(Filename)%(Extension)" CopyToOutputDirectory="PreserveNewest" />
+    <!-- Điều khoản BR v1.5 của hai Lô mẫu đang gọi vốn: seed chạy lại đúng file của migration V072 (DemoFundingTerms) -->
+    <Content Include="..\..\..\database\migrations\V072__demo_funding_lots_br15_terms.sql" Link="Reference\demo-funding-lots-br15-terms.sql" CopyToOutputDirectory="PreserveNewest" />
     <!-- Font dựng PDF hợp đồng (Plus Jakarta Sans, OFL, có dấu tiếng Việt): bản sao font của web đặt trong project vì ảnh Docker chỉ copy backend/ -->
     <Content Include="Reference\Fonts\*.ttf;Reference\Fonts\OFL-Plus-Jakarta-Sans.txt" CopyToOutputDirectory="PreserveNewest" />
   </ItemGroup>
