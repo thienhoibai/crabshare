@@ -465,6 +465,7 @@ test('điền mới trên /dang-ky-ho-nuoi bấm Gửi hồ sơ xét duyệt l�
     app = { ...(app ?? draftApp), hasFarmPhoto: true, farmPhotos: photos }
     return photos[0]
   })
+  api.get('/api/operators/me/farm-photos/1', file(PNG, 'image/png'))
   api.post('/api/operators/me/submit', () => {
     app = { ...(app ?? draftApp), hasFarmPhoto: true, status: 'Submitted', submittedAt: '2026-12-05T10:01:00Z', canEdit: false, canSubmit: false }
     return app

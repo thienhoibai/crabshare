@@ -1,12 +1,12 @@
-import { useState } from 'react'
+import { lazy, Suspense, useState } from 'react'
 import { useQueries } from '@tanstack/react-query'
 import { Boxes, Camera, ChevronRight, Handshake, Landmark, NotebookPen, Plus, RefreshCw } from '../../shared/ui/icons'
 import type {
   AlertResponse, DeviceResponse, GoodsReceiptResponse, OperatorDashboardResponse, OperatorResponse, PagedResultOfBatchResponse, PagedResultOfOperatorEvidenceItem, PartyResponse,
 } from '../../shared/api/api.gen'
 import {
-  OpAside, OpBtn, OpEmpty, OpFlow, OpHeading, OpKv, OpLoading, OpNote, OpPanel, QueryView, StatusBadge,
-  errorMessage, formatDateTime, http, useGet,
+  AuthImage, OpAside, OpBtn, OpEmpty, OpFlow, OpHeading, OpKv, OpLoading, OpNote, OpPanel, QueryView, StatusBadge,
+  errorMessage, formatDate, formatDateTime, http, useGet,
 } from '../../shared/ui/console'
 import { isEnded, num, type OperatorTrancheBrief } from './opA'
 import SuspendedOperatorBanner from './SuspendedOperatorBanner'
@@ -16,6 +16,8 @@ import TaskList, { type DashboardTask } from './dashboard/TaskList'
 import BatchCard from './dashboard/BatchCard'
 import { farmDay, farmDayLabel } from './dashboard/dates'
 import './dashboard/dashboard.css'
+
+const LocationMap = lazy(() => import('../../shared/party/LeafletLocationMap'))
 
 const LIFECYCLE_STAGES = [
   { key: 'funding', label: 'Gọi vốn', statuses: ['Draft', 'PendingApproval', 'NeedsRevision', 'Funding', 'Funded'] },
@@ -208,10 +210,49 @@ export default function OperatorDashboard() {
                     { label: 'Mã số thuế / Số định danh', value: <span className="op-mono">{op.taxCode}</span> },
                     ...(op.businessRegNo ? [{ label: 'Số đăng ký kinh doanh', value: <span className="op-mono">{op.businessRegNo}</span> }] : []),
                     { label: 'Địa chỉ cơ sở nuôi chính', value: op.farmAddress },
-                    { label: 'Tọa độ cơ sở nuôi', value: hasCoords ? <span className="op-mono">{op.farmLatitude!.toFixed(6)}, {op.farmLongitude!.toFixed(6)}</span> : 'Chưa ghim' },
-                    { label: 'Ảnh dàn nuôi & hộp có số', value: `${photoCount} ảnh đã tải` },
                   ]}
                 />
+                <div className="op-field">
+                  <span className="op-label">Vị trí cơ sở nuôi trên bản đồ</span>
+                  {hasCoords ? (
+                    <div className="op-farm-map">
+                      <Suspense fallback={<div className="op-state">Đang tải bản đồ…</div>}>
+                        <LocationMap
+                          readOnly
+                          disabled
+                          height={260}
+                          label="Bản đồ vị trí cơ sở nuôi"
+                          center={{ latitude: op.farmLatitude!, longitude: op.farmLongitude! }}
+                          initialZoom={16}
+                          focusPoint={null}
+                          wardView={false}
+                          position={{ latitude: op.farmLatitude!, longitude: op.farmLongitude! }}
+                          onSelect={() => {}}
+                        />
+                      </Suspense>
+                    </div>
+                  ) : (
+                    <OpNote tone="info">Chưa ghim vị trí cơ sở nuôi trên bản đồ.</OpNote>
+                  )}
+                </div>
+                {photoCount > 0 && (
+                  <div className="op-field">
+                    <span className="op-label">Ảnh dàn nuôi &amp; hộp có số ({photoCount})</span>
+                    <div className="op-gallery op-farm-gallery">
+                      {!(op.farmPhotos?.length) && op.hasFarmPhoto && (
+                        <figure className="op-gallery__item">
+                          <AuthImage path="/api/operators/me/farm-photo" alt="Ảnh cơ sở nuôi đã gửi" />
+                        </figure>
+                      )}
+                      {(op.farmPhotos ?? []).map((photo, index) => (
+                        <figure key={photo.photoId} className="op-gallery__item">
+                          <AuthImage path={`/api/operators/me/farm-photos/${photo.photoId}`} alt={`Ảnh cơ sở nuôi ${index + 1}`} />
+                          <figcaption><small className="rd-muted">Ảnh #{index + 1} · {formatDate(photo.createdAt)}</small></figcaption>
+                        </figure>
+                      ))}
+                    </div>
+                  </div>
+                )}
                 <p className="op-reg__subnote">
                   Lưu ý: Nếu có thêm cơ sở nuôi khác, bạn có thể thêm sau khi được duyệt và gửi ảnh xác minh cho từng cơ sở.
                 </p>

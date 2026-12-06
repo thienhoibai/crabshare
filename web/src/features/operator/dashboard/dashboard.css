@@ -736,3 +736,11 @@ a.farm-batch__dev:hover {
     transition: none;
   }
 }
+
+/* Bản đồ và ảnh trong Tóm tắt hồ sơ đã gửi: không tràn khung, không đẩy vỡ cột. */
+.op-farm-map { min-width: 0; max-width: 100%; border-radius: 14px; overflow: hidden; border: 1px solid var(--line); }
+.op-farm-gallery { min-width: 0; grid-template-columns: repeat(auto-fill, minmax(140px, 1fr)); gap: 12px; }
+.op-farm-gallery .op-gallery__item { min-width: 0; }
+.op-farm-gallery .op-thumb { width: 100%; height: auto; aspect-ratio: 4 / 3; }
+.op-farm-gallery .op-thumb img { display: block; width: 100%; height: 100%; object-fit: cover; }
+.op-split > * { min-width: 0; }
