@@ -1,4 +1,5 @@
 using System.Net;
+using System.Net.Http.Headers;
 using System.Net.Http.Json;
 using System.Text.Json;
 using CrabShare.Api.Common.Auth;
@@ -366,5 +367,90 @@ public sealed class SourcingHoldingTests(Br15Fixture f) : IClassFixture<Br15Fixt
         }));
         Assert.Equal("Holding", boxed.GetProperty("inventoryStatus").GetString());
         Assert.Equal("0001", boxed.GetProperty("currentSlotCode").GetString());
+    }
+
+    [Fact]
+    public async Task BoxAssignment_CanUseRailCameraDeviceImage_AndCreatesFarmApiEvidence()
+    {
+        var (o, supplier) = await OpenBatchAsync();
+        var (_, codes) = await ReceiveAsync(o, supplier);
+
+        using var admin = f.Admin();
+        var registered = await Br15Fixture.Body(await Br15Fixture.PostJson(admin, "/api/admin/devices", new
+        {
+            deviceCode = $"RC-{f.Next()}",
+            deviceType = "RailCamera",
+            operatorId = o.Batch.Farmer.OperatorId,
+            rackCode = "R01",
+        }));
+        var deviceCode = registered.GetProperty("device").GetProperty("deviceCode").GetString()!;
+        var deviceKey = registered.GetProperty("deviceKey").GetString()!;
+
+        using var device = f.Factory.CreateClient();
+        device.DefaultRequestHeaders.Add("X-Device-Key", deviceKey);
+
+        var meta = JsonSerializer.Serialize(new
+        {
+            messageId = Guid.NewGuid(),
+            deviceCode,
+            deviceType = "RailCamera",
+            rackCode = "R01",
+            boxCode = "0001",
+            tier = 1,
+            column = 1,
+            runId = $"run-{f.Next()}",
+            capturedAt = DateTimeOffset.UtcNow,
+            illumination = "White",
+        }, Br15Fixture.Json);
+        using var form = new MultipartFormDataContent();
+        form.Add(new StringContent(meta), "meta");
+        var imgContent = new ByteArrayContent(Br15Scenario.Jpeg());
+        imgContent.Headers.ContentType = new MediaTypeHeaderValue("image/jpeg");
+        form.Add(imgContent, "image", "box0001.jpg");
+
+        var ingested = await Br15Fixture.Body(await device.PostAsync("/api/devices/ingest/box-images", form));
+        var deviceImageId = ingested.GetProperty("id").GetInt64();
+
+        // Trước khi xếp hộp (BatchId == null), hộ nuôi vẫn xem được ảnh vừa chụp của hộp 0001 và tải tệp ảnh.
+        var slotImages = await Br15Fixture.Body(await o.Farmer.GetAsync("/api/operators/me/slots/0001/device-images"));
+        Assert.Contains(slotImages.EnumerateArray(), x => x.GetProperty("deviceImageId").GetInt64() == deviceImageId);
+
+        var farmerFile = await o.Farmer.GetAsync($"/api/device-images/{deviceImageId}/file");
+        Assert.Equal(HttpStatusCode.OK, farmerFile.StatusCode);
+        Assert.Equal("image/jpeg", farmerFile.Content.Headers.ContentType?.MediaType);
+
+        var stranger = await f.CreateFarmerAsync(2);
+        using var strangerClient = stranger.Client(f);
+        var strangerFile = await strangerClient.GetAsync($"/api/device-images/{deviceImageId}/file");
+        Assert.Equal(HttpStatusCode.Forbidden, strangerFile.StatusCode);
+
+        // Dùng nhầm ảnh hộp 0001 để xếp vào hộp 0002 phải bị từ chối.
+        var wrongBox = await Br15Fixture.PostJson(o.Farmer, $"/api/batches/{o.Batch.Code}/box-assignments", new
+        {
+            crabCode = codes[0], slotCode = "0002", deviceImageId,
+        });
+        Assert.Equal("holding.photo_wrong_box", await Br15Fixture.ErrorCode(wrongBox));
+
+        // Xếp đúng hộp 0001 với deviceImageId thành công và tạo Evidence nguồn FarmApi.
+        var boxed = await Br15Fixture.Body(await Br15Fixture.PostJson(o.Farmer, $"/api/batches/{o.Batch.Code}/box-assignments", new
+        {
+            crabCode = codes[0], slotCode = "0001", deviceImageId,
+        }));
+        Assert.Equal("Holding", boxed.GetProperty("inventoryStatus").GetString());
+        Assert.Equal("0001", boxed.GetProperty("currentSlotCode").GetString());
+
+        await using var db = f.OpenDb();
+        var crab = await db.CrabUnits.SingleAsync(c => c.CrabCode == codes[0]);
+        var assignment = await db.BoxAssignments.SingleAsync(a => a.CrabUnitId == crab.CrabUnitId && a.LeftAt == null);
+        Assert.NotNull(assignment.EvidenceId);
+        var evidence = await db.Evidences.SingleAsync(e => e.EvidenceRecordId == assignment.EvidenceId);
+        Assert.Equal("FarmApi", evidence.Source);
+        Assert.Equal("Stocking", evidence.EvidenceKind);
+        Assert.Equal(o.Batch.BatchId, evidence.BatchId);
+        Assert.Equal(crab.CrabUnitId, evidence.CrabUnitId);
+
+        var devImg = await db.DeviceImages.SingleAsync(i => i.DeviceRecordId == deviceImageId);
+        Assert.Equal(o.Batch.BatchId, devImg.BatchId);
+        Assert.Equal(crab.CrabUnitId, devImg.CrabUnitId);
     }
 }

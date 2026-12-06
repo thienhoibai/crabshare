@@ -552,6 +552,7 @@ export interface BoxRequest {
   crabCode: string
   slotCode: string
   evidenceId?: number | null
+  deviceImageId?: number | null
   replacesCrabCode?: string | null
 }
 

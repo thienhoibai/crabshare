@@ -20,6 +20,8 @@ public sealed class BoxRequest
     [Required, StringLength(30)] public string SlotCode { get; set; } = "";
     /// <summary>Ảnh hộp đã có cua, chụp trong ứng dụng (BR-108, BR-127). Cho phép bỏ trống khi thả nhanh trên sơ đồ.</summary>
     [Range(1, long.MaxValue)] public long? EvidenceId { get; set; }
+    /// <summary>Ảnh hộp do camera thiết bị của trại vừa chụp, dùng thay cho ảnh chụp tay (BR-130).</summary>
+    [Range(1, long.MaxValue)] public long? DeviceImageId { get; set; }
     /// <summary>Thả bù: mã con đã chết trong hộp này (BR-107).</summary>
     [StringLength(12)] public string? ReplacesCrabCode { get; set; }
 }
@@ -76,6 +78,8 @@ public sealed class HoldingService(AppDbContext db, ICurrentUser me, TimeProvide
             if (crab.InventoryStatus != "Received")
                 throw new BusinessRuleException("holding.crab_not_received", "Chỉ xếp hộp con cua vừa nhận, chưa ở hộp nào (BR-106).");
             var slot = await SlotAsync(batch, req.SlotCode, ct);
+            if (req.EvidenceId is not null && req.DeviceImageId is not null)
+                throw new BusinessRuleException("holding.photo_ambiguous", "Chỉ chọn một nguồn ảnh bằng chứng cho mỗi lần xếp hộp.");
             if (req.EvidenceId is { } evidenceId)
                 await RequireBoxPhotoAsync(evidenceId, batch.BatchId, slot.SlotId, ct);
             var now = clock.GetUtcNow();
@@ -106,19 +110,22 @@ public sealed class HoldingService(AppDbContext db, ICurrentUser me, TimeProvide
                 reason = "Stock";
             }
             await AllocateSlotAsync(batch, slot, now, ct);
+            long? boxEvidenceId = req.EvidenceId;
+            if (req.DeviceImageId is { } deviceImageId)
+                boxEvidenceId = await ResolveDeviceBoxPhotoAsync(deviceImageId, batch, slot, crab, reason, now, ct);
             db.BoxAssignments.Add(new BoxAssignment
             {
                 CrabUnitId = crab.CrabUnitId, BatchId = batch.BatchId, SlotId = slot.SlotId, AssignedAt = now, Reason = reason,
-                EvidenceId = req.EvidenceId, ActorId = me.UserId, CreatedAt = now,
+                EvidenceId = boxEvidenceId, ActorId = me.UserId, CreatedAt = now,
             });
             crab.InventoryStatus = "Holding";
             crab.UpdatedAt = now;
-            if (req.EvidenceId is { } boxEvidenceId)
+            if (req.EvidenceId is { } manualEvidenceId)
             {
-                await db.Evidences.Where(e => e.EvidenceRecordId == boxEvidenceId)
+                await db.Evidences.Where(e => e.EvidenceRecordId == manualEvidenceId)
                     .ExecuteUpdateAsync(s => s.SetProperty(e => e.CrabUnitId, crab.CrabUnitId).SetProperty(e => e.EvidenceKind, reason == "Stock" ? "Stocking" : "Restock"), ct);
             }
-            db.InventoryEvents.Add(Event(crab, "Boxed", now, slot.SlotId, req.EvidenceId,
+            db.InventoryEvents.Add(Event(crab, "Boxed", now, slot.SlotId, boxEvidenceId,
                 replaced is null ? $"Thả vào hộp {slot.SlotCode}" : $"Thả bù thay {replaced.CrabCode} ở hộp {slot.SlotCode}"));
             // BR-104, BR-105, BR-109: thả con đầu tiên mở đợt lưu nuôi, Lô chuyển InProduction, ngày thả là ngày đó.
             if (!await db.HoldingOperations.AnyAsync(h => h.BatchId == batch.BatchId, ct))
@@ -136,7 +143,7 @@ public sealed class HoldingService(AppDbContext db, ICurrentUser me, TimeProvide
             }
             await db.SaveChangesAsync(ct);
             await audit.WriteAsync("box_assignment", crab.CrabUnitId, reason.ToLowerInvariant(), null,
-                new { crab.CrabCode, slot.SlotCode, req.EvidenceId, replaces = replaced?.CrabCode }, ct);
+                new { crab.CrabCode, slot.SlotCode, evidenceId = boxEvidenceId, req.DeviceImageId, replaces = replaced?.CrabCode }, ct);
         }, ct, IsolationLevel.Serializable);
         return await CrabAsync(req.CrabCode, ct);
     }
@@ -350,6 +357,68 @@ public sealed class HoldingService(AppDbContext db, ICurrentUser me, TimeProvide
         if (e.BatchId != batchId || e.SlotId != slotId)
             throw new BusinessRuleException("holding.photo_wrong_box", "Ảnh phải chụp đúng hộp của Lô (BR-132).");
         RequireFreshInApp(e);
+    }
+
+    private async Task<long> ResolveDeviceBoxPhotoAsync(long deviceImageId, Batch batch, PhysicalSlot slot, CrabUnit crab, string reason, DateTimeOffset now, CancellationToken ct)
+    {
+        var image = await db.DeviceImages.SingleOrDefaultAsync(i => i.DeviceRecordId == deviceImageId, ct)
+                    ?? throw new NotFoundException("holding.photo_not_found", "Không tìm thấy ảnh từ camera thiết bị.");
+        if (image.SlotId != slot.SlotId)
+            throw new BusinessRuleException("holding.photo_wrong_box", "Ảnh phải chụp đúng hộp của Lô (BR-132).");
+        if (!await db.Devices.AsNoTracking().AnyAsync(d => d.DeviceId == image.DeviceId && d.OperatorId == batch.OperatorId, ct))
+            throw new ForbiddenException("holding.photo_wrong_operator", "Ảnh không thuộc thiết bị của hộ nuôi.");
+        if (image.BatchId is not null && image.BatchId != batch.BatchId)
+            throw new BusinessRuleException("holding.photo_wrong_box", "Ảnh camera đang thuộc một Lô khác (BR-132).");
+        if (now - image.ReceivedAt > PhotoFreshness)
+            throw new BusinessRuleException("holding.photo_stale", "Ảnh chụp đã quá cũ; hãy quét lại.");
+
+        var kind = reason == "Stock" ? "Stocking" : "Restock";
+        var existing = await db.Evidences.FirstOrDefaultAsync(
+            e => e.BatchId == batch.BatchId && e.SlotId == slot.SlotId && e.FileUri == image.FileUri && e.Source == "FarmApi", ct);
+        if (existing is not null)
+        {
+            if (existing.ReviewStatus == "Rejected")
+                throw new BusinessRuleException("holding.photo_rejected", "Ảnh đã bị Người thẩm định loại.");
+            existing.CrabUnitId = crab.CrabUnitId;
+            existing.EvidenceKind = kind;
+            image.BatchId = batch.BatchId;
+            image.CrabUnitId = crab.CrabUnitId;
+            return existing.EvidenceRecordId;
+        }
+
+        var evidenceRisk = image.CrabDetected == false ? Math.Round((image.DetectionConfidence ?? 0) * 15m, 2) : 0m;
+        var evidenceStatus = evidenceRisk >= 70 ? "Flagged" : evidenceRisk >= 20 ? "Watch" : "Accepted";
+        var evidence = new Infrastructure.Persistence.Entities.Evidence
+        {
+            BatchId = batch.BatchId,
+            SlotId = slot.SlotId,
+            CrabUnitId = crab.CrabUnitId,
+            MediaType = "Photo",
+            Source = "FarmApi",
+            EvidenceKind = kind,
+            FileUri = image.FileUri,
+            Sha256 = image.Sha256,
+            CapturedAt = image.CapturedAt,
+            ReceivedAt = image.ReceivedAt,
+            RiskScore = evidenceRisk,
+            ReviewStatus = evidenceStatus,
+            CreatedAt = now,
+        };
+        if (image.CrabDetected is not null || !string.IsNullOrWhiteSpace(image.DetectionModel))
+        {
+            evidence.EvidenceDetections.Add(new EvidenceDetection
+            {
+                CrabDetected = image.CrabDetected,
+                Confidence = image.DetectionConfidence,
+                ModelVersion = image.DetectionModel ?? "unknown",
+                DetectedAt = image.ReceivedAt,
+            });
+        }
+        db.Evidences.Add(evidence);
+        image.BatchId = batch.BatchId;
+        image.CrabUnitId = crab.CrabUnitId;
+        await db.SaveChangesAsync(ct);
+        return evidence.EvidenceRecordId;
     }
 
     private async Task RequireBatchPhotoAsync(long evidenceId, long batchId, CancellationToken ct)
