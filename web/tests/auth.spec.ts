@@ -64,7 +64,7 @@ test('đăng ký báo lỗi tại ô nhập, hiện mật khẩu và gửi đún
   expect(api.writes()).toEqual([])
 
   await page.getByText('Nhà đầu tư cá nhân', { exact: true }).click()
-  await expect(page.getByText(/Chỉ hỗ trợ Cá nhân \(eKYC CCCD\)\. Tài khoản Chủ trại và Nhà đầu tư tách biệt hoàn toàn\./)).toBeVisible()
+  await expect(page.locator('.auth-mascot__bubble')).toContainText('Dành cho cá nhân góp vốn theo lô, xác minh nhanh bằng CCCD. Tài khoản này dùng riêng, không dùng chung với tài khoản Chủ trại.')
   await expect(page.getByLabel('Bạn mua cho')).toHaveCount(0)
   await fullName.fill('Người dùng thử')
   await page.getByRole('textbox', { name: 'Số điện thoại', exact: true }).fill('0901234567')
@@ -650,7 +650,7 @@ test('chọn Người nuôi khi đăng ký chuyển thẳng tới /dang-ky-ho-nu
 
   await page.goto('/dang-ky')
   await page.getByText('Chủ trại nuôi', { exact: true }).click()
-  await expect(page.getByText(/tạo tài khoản xong điền hồ sơ trại nuôi ngay/)).toBeVisible()
+  await expect(page.locator('.auth-mascot__bubble')).toContainText('tạo xong điền thông tin trại ngay')
   await page.getByRole('textbox', { name: 'Họ và tên', exact: true }).fill('Chủ trại Năm Căn')
   await page.getByRole('textbox', { name: 'Số điện thoại', exact: true }).fill('0909888777')
   await page.getByRole('textbox', { name: 'Email', exact: true }).fill('chutrai@test.local')
@@ -662,5 +662,79 @@ test('chọn Người nuôi khi đăng ký chuyển thẳng tới /dang-ky-ho-nu
   expect(api.sent('POST', '/api/auth/register').map((c) => c.body)).toEqual([{
     email: 'chutrai@test.local', password: 'mat-khau-thu', fullName: 'Chủ trại Năm Căn', phone: '0909888777', role: 'Customer', partyType: 'Individual',
   }])
+})
+
+test('hover loại tài khoản đổi lời thoại con cua trên desktop, gọn thẻ không tràn và có chú thích trên mobile', async ({ page }) => {
+  test.slow()
+  await page.setViewportSize({ width: 1440, height: 900 })
+  await page.goto('/dang-ky')
+
+  const heading = page.getByRole('heading', { name: 'Đăng ký', exact: true })
+  await expect(heading).toBeVisible()
+  const headingBox = await heading.boundingBox()
+  expect(headingBox).not.toBeNull()
+  expect(headingBox!.y).toBeGreaterThanOrEqual(0)
+
+  await expect(page.locator('.auth-roles .op-radio small')).toHaveCount(0)
+  const roleCards = page.locator('.auth-roles .op-radio > label')
+  await expect(roleCards).toHaveCount(3)
+  for (let i = 0; i < 3; i++) {
+    const box = await roleCards.nth(i).boundingBox()
+    expect(box).not.toBeNull()
+    expect(box!.height).toBeLessThanOrEqual(84)
+  }
+
+  const bubble = page.locator('.auth-mascot__bubble')
+  const roleHint = page.locator('.auth-role-hint')
+  await expect(roleHint).not.toBeVisible()
+  await expect(bubble).toBeVisible()
+  await expect(bubble).toContainText('không cần chụp CCCD hay giấy phép kinh doanh')
+
+  await page.getByText('Nhà đầu tư cá nhân', { exact: true }).hover()
+  await expect(bubble).toContainText('xác minh nhanh bằng CCCD')
+  await expect(page.getByRole('radio', { name: 'Khách hàng mua sỉ' })).toBeChecked()
+
+  await page.getByText('Chủ trại nuôi', { exact: true }).hover()
+  await expect(bubble).toContainText('tạo xong điền thông tin trại ngay')
+
+  await page.mouse.move(10, 10)
+  await expect(bubble).toContainText('không cần chụp CCCD hay giấy phép kinh doanh')
+
+  await page.getByText('Chủ trại nuôi', { exact: true }).click()
+  await page.mouse.move(10, 10)
+  await expect(bubble).toContainText('tạo xong điền thông tin trại ngay')
+
+  const content = page.locator('.auth-content')
+  const bubbleBox1440 = await bubble.boundingBox()
+  const contentBox1440 = await content.boundingBox()
+  expect(bubbleBox1440).not.toBeNull()
+  expect(contentBox1440).not.toBeNull()
+  expect(bubbleBox1440!.x).toBeGreaterThanOrEqual(0)
+  expect(bubbleBox1440!.y).toBeGreaterThanOrEqual(0)
+  expect(bubbleBox1440!.x + bubbleBox1440!.width).toBeLessThanOrEqual(contentBox1440!.x + 1)
+  expect(await page.evaluate(() => document.documentElement.scrollWidth)).toBeLessThanOrEqual(1440)
+
+  await page.setViewportSize({ width: 960, height: 800 })
+  await expect(bubble).toBeVisible()
+  const bubbleBox960 = await bubble.boundingBox()
+  const contentBox960 = await content.boundingBox()
+  expect(bubbleBox960).not.toBeNull()
+  expect(contentBox960).not.toBeNull()
+  expect(bubbleBox960!.x).toBeGreaterThanOrEqual(0)
+  expect(bubbleBox960!.y).toBeGreaterThanOrEqual(0)
+  expect(bubbleBox960!.x + bubbleBox960!.width).toBeLessThanOrEqual(contentBox960!.x + 1)
+  expect(await page.evaluate(() => document.documentElement.scrollWidth)).toBeLessThanOrEqual(960)
+
+  await page.setViewportSize({ width: 390, height: 844 })
+  await expect(bubble).not.toBeVisible()
+  await expect(roleHint).toBeVisible()
+  await expect(roleHint).toContainText('tạo xong điền thông tin trại ngay')
+  await page.getByText('Khách hàng mua sỉ', { exact: true }).click()
+  await expect(roleHint).toContainText('không cần chụp CCCD hay giấy phép kinh doanh')
+  expect(await page.evaluate(() => document.documentElement.scrollWidth)).toBe(390)
+
+  await page.setViewportSize({ width: 1440, height: 900 })
+  await page.goto('/dang-nhap')
+  await expect(page.locator('.auth-mascot__bubble')).toHaveText('Chào bạn! Đăng nhập nhé')
 })
 

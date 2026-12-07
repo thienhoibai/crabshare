@@ -14,6 +14,24 @@ import { useGoogleLogin, useRegister } from './authApi'
 type RoleChoice = 'Customer' | 'Investor' | 'Operator'
 const PHONE_TAKEN = 'Số điện thoại này đã được dùng cho một tài khoản khác.'
 
+const ROLE_OPTIONS: { value: RoleChoice; label: string; speech: string }[] = [
+  {
+    value: 'Customer',
+    label: 'Khách hàng mua sỉ',
+    speech: 'Dành cho quán ăn, nhà hàng, vựa hải sản hoặc công ty — đăng ký xong đặt mua ngay, không cần chụp CCCD hay giấy phép kinh doanh.',
+  },
+  {
+    value: 'Investor',
+    label: 'Nhà đầu tư cá nhân',
+    speech: 'Dành cho cá nhân góp vốn theo lô, xác minh nhanh bằng CCCD. Tài khoản này dùng riêng, không dùng chung với tài khoản Chủ trại.',
+  },
+  {
+    value: 'Operator',
+    label: 'Chủ trại nuôi',
+    speech: 'Dành cho hộ kinh doanh hoặc doanh nghiệp nuôi cua — tạo xong điền thông tin trại ngay. Tài khoản này dùng riêng, không dùng để góp vốn.',
+  },
+]
+
 function isPhoneConflict(error: unknown) {
   if (!isAxiosError<ApiProblem>(error) || error.response?.status !== 409) return false
   const problem = error.response.data
@@ -31,6 +49,7 @@ export default function RegisterPage() {
   const googleLogin = useGoogleLogin()
   const busy = register.isPending || googleLogin.isPending
   const [role, setRole] = useState<RoleChoice>('Customer')
+  const [hoveredRole, setHoveredRole] = useState<RoleChoice | null>(null)
   const [fullName, setFullName] = useState('')
   const [email, setEmail] = useState('')
   const [phone, setPhone] = useState('')
@@ -105,39 +124,21 @@ export default function RegisterPage() {
     )
   }
 
+  const selectedOption = ROLE_OPTIONS.find((o) => o.value === role) ?? ROLE_OPTIONS[0]
+  const activeOption = ROLE_OPTIONS.find((o) => o.value === (hoveredRole ?? role)) ?? selectedOption
+
   return (
-    <AuthLayout mode="register">
+    <AuthLayout mode="register" mascotSpeech={activeOption.speech}>
       <form className="op-form" onSubmit={submit} onChange={() => setMessage('')} noValidate>
         <fieldset className="auth-roles">
           <legend className="op-label">Loại tài khoản</legend>
           <RadioCards<RoleChoice>
             value={role}
             onChange={setRole}
-            options={[
-              {
-                value: 'Customer',
-                label: 'Khách hàng mua sỉ',
-                hint: 'Quán ăn, nhà hàng, hộ kinh doanh, doanh nghiệp — đặt mua ngay không cần eKYC/GPKD',
-              },
-              {
-                value: 'Investor',
-                label: 'Nhà đầu tư cá nhân',
-                hint: 'Cá nhân (eKYC CCCD). Tài khoản Chủ trại và Nhà đầu tư tách biệt hoàn toàn.',
-              },
-              {
-                value: 'Operator',
-                label: 'Chủ trại nuôi',
-                hint: 'Hộ kinh doanh / Doanh nghiệp. Tài khoản Chủ trại và Nhà đầu tư tách biệt hoàn toàn.',
-              },
-            ]}
+            onOptionHover={setHoveredRole}
+            options={ROLE_OPTIONS.map(({ value, label }) => ({ value, label }))}
           />
-          <p className="auth-role-hint" aria-live="polite">
-            {role === 'Customer'
-              ? 'Quán ăn, nhà hàng, hộ kinh doanh, doanh nghiệp — đặt mua ngay không cần eKYC/GPKD.'
-              : role === 'Investor'
-                ? 'Chỉ hỗ trợ Cá nhân (eKYC CCCD). Tài khoản Chủ trại và Nhà đầu tư tách biệt hoàn toàn.'
-                : 'Hộ kinh doanh / Doanh nghiệp — tạo tài khoản xong điền hồ sơ trại nuôi ngay. Tài khoản Chủ trại và Nhà đầu tư tách biệt hoàn toàn.'}
-          </p>
+          <p className="auth-role-hint" aria-live="polite">{selectedOption.speech}</p>
         </fieldset>
 
         <div className="op-form__row">
