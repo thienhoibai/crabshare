@@ -173,6 +173,7 @@ function ApplicationForm({ app, party }: { app: OperatorResponse | null; party: 
   const [pendingPhotos, setPendingPhotos] = useState<File[]>([])
   const [businessCertFile, setBusinessCertFile] = useState<File | null>(null)
   const [confirming, setConfirming] = useState(false)
+  const [stepError, setStepError] = useState<string | null>(null)
   const canEdit = !app || app.canEdit
   const canUploadFarmPhoto = canEdit && (!app || app.memberRole === 'Owner')
 
@@ -217,6 +218,7 @@ function ApplicationForm({ app, party }: { app: OperatorResponse | null; party: 
   }
 
   const persistDraftAsync = async ({ partyType: nextType, profile, representative, phone, farmPhotos, businessCert }: PersistPayload) => {
+    setStepError(null)
     const nextRegNo = profile.taxCode.trim() || null
     const nextRep = representative.trim() || userFullName?.trim() || profile.legalName
     const nextPhone = phone.trim() || null
@@ -259,14 +261,33 @@ function ApplicationForm({ app, party }: { app: OperatorResponse | null; party: 
     }
 
     if (businessCert) {
-      await http.post<PartyDocumentResponse>(
-        '/api/me/party/documents',
-        toFormData({ DocType: 'BusinessRegistration', Note: '', File: businessCert }),
-      )
+      try {
+        await http.post<PartyDocumentResponse>(
+          '/api/me/party/documents',
+          toFormData({ DocType: 'BusinessRegistration', Note: '', File: businessCert }),
+        )
+        setBusinessCertFile(null)
+      } catch (err) {
+        const docLabel = nextType === 'Company'
+          ? 'Giấy chứng nhận đăng ký doanh nghiệp'
+          : 'Giấy chứng nhận đăng ký hộ kinh doanh'
+        const msg = `${docLabel}: ${errorMessage(err)}`
+        setErrors((prev) => ({ ...prev, businessCert: msg }))
+        setStepError(msg)
+        throw err
+      }
     }
 
     for (const file of farmPhotos) {
-      await http.post('/api/operators/me/farm-photos', toFormData({ File: file }))
+      try {
+        await http.post('/api/operators/me/farm-photos', toFormData({ File: file }))
+        setPendingPhotos((prev) => prev.filter((item) => item !== file))
+      } catch (err) {
+        const msg = `Ảnh dàn nuôi "${file.name}": ${errorMessage(err)}`
+        setErrors((prev) => ({ ...prev, farmPhoto: msg }))
+        setStepError(msg)
+        throw err
+      }
     }
 
     return saved
@@ -304,6 +325,7 @@ function ApplicationForm({ app, party }: { app: OperatorResponse | null; party: 
         navigate('/operator', { replace: true })
       }
     },
+    onSettled: () => { void queryClient.invalidateQueries() },
   })
 
   const taxCodeError = (val: string, targetType: OperatorGuideType = partyType) => {
@@ -425,6 +447,7 @@ function ApplicationForm({ app, party }: { app: OperatorResponse | null; party: 
       return
     }
     submitApplication.reset()
+    setStepError(null)
     setConfirming(true)
   }
 
@@ -590,7 +613,7 @@ function ApplicationForm({ app, party }: { app: OperatorResponse | null; party: 
               <Input
                 id={FIELD_IDS.businessRegNo}
                 value={f.businessRegNo}
-                placeholder="Ví dụ: HKD-CDV-0214"
+                placeholder="Ví dụ: 61A8000214"
                 aria-invalid={Boolean(errors.businessRegNo) || undefined}
                 aria-describedby={errors.businessRegNo ? 'op-reg-business-reg-description' : undefined}
                 maxLength={30}
@@ -856,7 +879,7 @@ function ApplicationForm({ app, party }: { app: OperatorResponse | null; party: 
           <InvestorRoleConflictBanner />
         ) : mutationError != null ? (
           <div role="alert">
-            <OpNote tone="danger">{errorMessage(mutationError)}</OpNote>
+            <OpNote tone="danger">{stepError ?? errorMessage(mutationError)}</OpNote>
           </div>
         ) : null}
 
@@ -878,13 +901,14 @@ function ApplicationForm({ app, party }: { app: OperatorResponse | null; party: 
           sub={f.legalName.trim() || app?.legalName || ''}
           confirmLabel="Gửi"
           pending={submitApplication.isPending}
-          error={submitApplication.error}
+          error={stepError ? undefined : submitApplication.error}
           onConfirm={() => submitApplication.mutate(currentPayload())}
           onClose={() => setConfirming(false)}
         >
           <p className="rd-muted">
             Hồ sơ khoá lại cho tới khi Admin có kết quả. Sau khi gửi, bạn sẽ được chuyển vào Cổng người nuôi để theo dõi tiến trình xét duyệt.
           </p>
+          {stepError && <OpNote tone="danger">{stepError}</OpNote>}
         </OpConfirm>
       )}
     </>
