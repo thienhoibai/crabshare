@@ -13,8 +13,9 @@ public sealed class EvidenceImageProcessor
     public async Task<EvidenceImage> ReadAsync(IFormFile file, CancellationToken ct)
     {
         if (file.Length <= 0 || file.Length > EvidenceUploadLimits.MaxImageBytes) throw Invalid("Ảnh cần có dung lượng từ 1 byte đến 5 MB.");
-        var claimed = file.ContentType.ToLowerInvariant();
-        if (claimed is not ("image/jpeg" or "image/png" or "image/webp")) throw Invalid("Ảnh cần có định dạng JPEG, PNG hoặc WebP.");
+        var claimed = (file.ContentType ?? string.Empty).ToLowerInvariant();
+        if (claimed is not ("" or "application/octet-stream" or "image/jpeg" or "image/png" or "image/webp"))
+            throw Invalid("Ảnh cần có định dạng JPEG, PNG hoặc WebP.");
         await using var input = file.OpenReadStream();
         using var buffer = new MemoryStream();
         var chunk = new byte[81920];
@@ -33,7 +34,7 @@ public sealed class EvidenceImageProcessor
             if (info.Width <= 0 || info.Height <= 0 || (long)info.Width * info.Height > EvidenceUploadLimits.MaxPixels)
                 throw Invalid("Ảnh có kích thước quá lớn. Vui lòng chụp lại.");
             var actual = codec.EncodedFormat switch { SKEncodedImageFormat.Jpeg => "image/jpeg", SKEncodedImageFormat.Png => "image/png", SKEncodedImageFormat.Webp => "image/webp", _ => null };
-            if (actual != claimed) throw Invalid("Nội dung ảnh không khớp định dạng đã gửi.");
+            if (actual is null) throw Invalid("Ảnh cần có định dạng JPEG, PNG hoặc WebP.");
             if (codec.FrameCount > 1) throw Invalid("Vui lòng gửi ảnh tĩnh chụp bằng camera.");
             ct.ThrowIfCancellationRequested();
             using var decoded = new SKBitmap(new SKImageInfo(info.Width, info.Height, SKColorType.Rgba8888, SKAlphaType.Premul));
