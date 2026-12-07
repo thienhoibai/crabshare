@@ -6,7 +6,7 @@ import { Logo, Shell } from '../../shared/ui/kit/kit'
 import AuthMascot from './AuthMascot'
 import './auth.css'
 
-export default function AuthLayout({ mode, heading, children }: { mode: 'register' | 'login' | 'recover'; heading?: string; children: ReactNode }) {
+export default function AuthLayout({ mode, heading, mascotSpeech, children }: { mode: 'register' | 'login' | 'recover'; heading?: string; mascotSpeech?: string; children: ReactNode }) {
   const titleId = useId()
   const captionTitleRef = useRef<HTMLElement>(null)
   const registering = mode === 'register'
@@ -62,7 +62,7 @@ export default function AuthLayout({ mode, heading, children }: { mode: 'registe
             {children}
           </section>
           <div className="auth-aside" data-mode={layoutMode}>
-            {registering && <AuthMascot mode="register" />}
+            {registering && <AuthMascot mode="register" speech={mascotSpeech} />}
             <div className="auth-caption">
               <div className="auth-caption__title">
                 {!registering && <AuthMascot mode="login" />}

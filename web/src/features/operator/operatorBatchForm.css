@@ -123,6 +123,58 @@
   }
 }
 
+/* ---------- Bước 4 Gửi duyệt: cột kiểm tra/xác nhận trái + khung xem trước hợp đồng A4 phải ---------- */
+.bf-submit-layout {
+  display: grid;
+  grid-template-columns: minmax(320px, 380px) minmax(0, 1fr);
+  gap: 24px;
+  align-items: start;
+}
+
+.bf-submit-side {
+  display: grid;
+  gap: 16px;
+  position: sticky;
+  top: 16px;
+}
+
+.bf-submit-doc {
+  min-width: 0;
+}
+
+.bf-confirm-box {
+  display: grid;
+  gap: 10px;
+  padding-top: 12px;
+  border-top: 1px solid var(--line);
+}
+
+.bf-confirm-list {
+  margin: 0;
+  padding-left: 18px;
+  display: grid;
+  gap: 6px;
+  font-size: 12.5px;
+  line-height: 1.5;
+  color: var(--muted);
+}
+
+.bf-confirm-hint {
+  margin: -6px 0 0;
+  font-size: 12px;
+  color: var(--muted);
+  text-align: center;
+}
+
+@media (max-width: 1100px) {
+  .bf-submit-layout {
+    grid-template-columns: minmax(0, 1fr);
+  }
+  .bf-submit-side {
+    position: static;
+  }
+}
+
 .bf-required-note {
   font-size: 13px;
   color: var(--muted);

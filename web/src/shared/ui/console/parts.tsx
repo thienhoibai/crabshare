@@ -111,20 +111,38 @@ export function DecimalInput({ value, onChange, unit, className = '', sm, ...pro
 }
 
 /** Nhóm lựa chọn dạng thẻ (một trong nhiều). */
-export function RadioCards<T extends string>({ name, value, onChange, options }: {
+export function RadioCards<T extends string>({ name, value, onChange, onOptionHover, options }: {
   name?: string
   value: T | null
   onChange: (value: T) => void
+  onOptionHover?: (value: T | null) => void
   options: { value: T; label: string; hint?: string; disabled?: boolean }[]
 }) {
   const auto = useId()
   return (
-    <div className="op-radio" role="radiogroup">
+    <div
+      className="op-radio"
+      role="radiogroup"
+      onPointerLeave={(e) => { if (e.pointerType === 'mouse') onOptionHover?.(null) }}
+    >
       {options.map((o) => {
         const checked = value === o.value
         return (
-          <label key={o.value} className={checked ? 'is-checked' : undefined}>
-            <input type="radio" name={name ?? auto} checked={checked} disabled={o.disabled} onChange={() => onChange(o.value)} />
+          <label
+            key={o.value}
+            className={checked ? 'is-checked' : undefined}
+            onPointerEnter={(e) => { if (e.pointerType === 'mouse') onOptionHover?.(o.value) }}
+            onPointerLeave={(e) => { if (e.pointerType === 'mouse') onOptionHover?.(null) }}
+          >
+            <input
+              type="radio"
+              name={name ?? auto}
+              checked={checked}
+              disabled={o.disabled}
+              onChange={() => onChange(o.value)}
+              onFocus={() => onOptionHover?.(o.value)}
+              onBlur={() => onOptionHover?.(null)}
+            />
             <span className="op-radio__mark" aria-hidden="true">
               {checked && <Check size={13} strokeWidth={3} />}
             </span>

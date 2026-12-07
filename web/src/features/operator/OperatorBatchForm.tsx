@@ -1,14 +1,14 @@
 /* /operator/batches/new và /operator/batches/:code/edit — Soạn một Lô P (WF-02) qua bốn bước ngắn:
    Lô → Giá và vốn (POST /api/batches hoặc PUT /api/batches/{code}) → Chi phí (PUT …/cost-plan) → Gửi duyệt (POST …/submit) hoặc huỷ (POST …/cancel). */
-import { useState } from 'react'
+import { useEffect, useState } from 'react'
 import { useNavigate, useParams, useSearchParams } from 'react-router'
-import { ArrowLeft, Ban, Check, FileText, Send } from '../../shared/ui/icons'
+import { ArrowLeft, Ban, Check, Send } from '../../shared/ui/icons'
 import type { BatchResponse, CancelBatchRequest, OperatorResponse } from '../../shared/api/api.gen'
-import { openFile } from '../../shared/api/hooks'
 import {
-  Field, OpAside, OpBack, OpBtn, OpConfirm, OpDl, OpError, OpFlow, OpHeading, OpLoading, OpNote, OpPanel, StatusBadge, TextArea, formatVnd, label, useGet, useSend,
+  Checkbox, Field, OpAside, OpBack, OpBtn, OpConfirm, OpDl, OpError, OpFlow, OpHeading, OpLoading, OpNote, OpPanel, StatusBadge, TextArea, formatVnd, label, useGet, useSend,
   type FlowStep,
 } from '../../shared/ui/console'
+import BatchContractPreview from './BatchContractPreview'
 import BatchTermsForm, { type TermsPart } from './BatchTermsForm'
 import CostPlanEditor from './CostPlanEditor'
 import './operatorBatchForm.css'
@@ -74,12 +74,18 @@ function SubmitStep({ batch }: { batch: BatchResponse }) {
   const navigate = useNavigate()
   const [dialog, setDialog] = useState<'submit' | 'cancel' | null>(null)
   const [reason, setReason] = useState('')
+  const [confirmed, setConfirmed] = useState(false)
   const base = `/api/batches/${encodeURIComponent(batch.batchCode)}`
   const workspace = `/operator/batches/${encodeURIComponent(batch.batchCode)}`
   const submit = useSend<BatchResponse, void>('post', `${base}/submit`, { success: 'Đã gửi Lô cho Admin duyệt.', onSuccess: () => navigate(workspace), quietError: true })
   const cancel = useSend<BatchResponse, CancelBatchRequest>('post', `${base}/cancel`, { success: 'Đã huỷ Lô.', onSuccess: () => navigate(workspace), quietError: true })
   const plan = batch.costPlan
   const planReady = !!plan && plan.status === 'Draft' && plan.items.length > 0
+
+  useEffect(() => {
+    setConfirmed(false)
+  }, [batch.batchCode, plan?.versionNo])
+
   const checks: FlowStep[] = [
     { title: 'Thông tin Lô', sub: `${batch.plannedQuantity} con · ${batch.hasHolding ? `nuôi ${batch.holdingDays} ngày` : 'không lưu nuôi'}`, state: 'done' },
     {
@@ -101,27 +107,51 @@ function SubmitStep({ batch }: { batch: BatchResponse }) {
   const ready = checks.every((c) => c.state === 'done')
 
   return (
-    <div className="bf-layout">
-      <div className="bf-main">
+    <div className="bf-submit-layout">
+      <div className="bf-submit-side">
         <OpPanel title="Kiểm tra trước khi gửi">
           <OpFlow steps={checks} />
         </OpPanel>
+
+        <OpAside className="bf-summary">
+          <div className="bf-summary__head">
+            <span className="bf-summary__eyebrow">Tóm tắt lô</span>
+            <b className="bf-summary__title">{batch.title}</b>
+            <span className="bf-summary__sub">{label('crabType', batch.crabType)} · {batch.plannedQuantity} con</span>
+          </div>
+          <OpDl items={[
+            { label: 'Chi phí chuẩn mỗi con', value: plan ? formatVnd(plan.costPerCrab) : '—' },
+            { label: 'Vốn mục tiêu', value: plan ? formatVnd(batch.targetCapital) : '—' },
+            { label: 'Thù lao người nuôi', value: batch.baseRemunerationPct === null ? '—' : `${batch.baseRemunerationPct}%` },
+          ]} />
+
+          <div className="bf-confirm-box">
+            <span className="bf-summary__eyebrow">Xác nhận trước khi gửi Lô</span>
+            <ul className="bf-confirm-list">
+              <li>Đã kiểm tra thông tin Lô, giá bán, bên thu mua, chi phí chuẩn và các mốc giải ngân.</li>
+              <li>Đã xem trước bản hợp đồng điện tử tự sinh sẽ hiển thị cho nhà đầu tư.</li>
+              <li>Hiểu rằng các điều khoản thương mại sẽ khoá sau khi Admin duyệt Lô.</li>
+            </ul>
+            <Checkbox checked={confirmed} onChange={setConfirmed} disabled={!ready}>
+              Tôi xác nhận thông tin Lô và bản xem trước hợp đồng là chính xác
+            </Checkbox>
+          </div>
+
+          {batch.canSubmit && (
+            <OpBtn full disabled={!ready || !confirmed} onClick={() => setDialog('submit')}>
+              <Send size={16} /> Gửi Admin duyệt
+            </OpBtn>
+          )}
+          {batch.canSubmit && ready && !confirmed && (
+            <p className="bf-confirm-hint">Đánh dấu xác nhận ở trên để gửi Lô cho Admin duyệt.</p>
+          )}
+          {batch.canCancel && <OpBtn full variant="danger" onClick={() => setDialog('cancel')}><Ban size={16} /> Huỷ Lô</OpBtn>}
+        </OpAside>
       </div>
-      <OpAside className="bf-summary">
-        <div className="bf-summary__head">
-          <span className="bf-summary__eyebrow">Tóm tắt lô</span>
-          <b className="bf-summary__title">{batch.title}</b>
-          <span className="bf-summary__sub">{label('crabType', batch.crabType)} · {batch.plannedQuantity} con</span>
-        </div>
-        <OpDl items={[
-          { label: 'Chi phí chuẩn mỗi con', value: plan ? formatVnd(plan.costPerCrab) : '—' },
-          { label: 'Vốn mục tiêu', value: plan ? formatVnd(batch.targetCapital) : '—' },
-          { label: 'Thù lao người nuôi', value: batch.baseRemunerationPct === null ? '—' : `${batch.baseRemunerationPct}%` },
-        ]} />
-        <OpBtn full variant="ghost" disabled={!plan} onClick={() => void openFile(`${base}/contract-preview`)}><FileText size={16} /> Xem trước hợp đồng</OpBtn>
-        {batch.canSubmit && <OpBtn full disabled={!ready} onClick={() => setDialog('submit')}><Send size={16} /> Gửi Admin duyệt</OpBtn>}
-        {batch.canCancel && <OpBtn full variant="danger" onClick={() => setDialog('cancel')}><Ban size={16} /> Huỷ Lô</OpBtn>}
-      </OpAside>
+
+      <div className="bf-submit-doc">
+        <BatchContractPreview batch={batch} />
+      </div>
 
       {dialog === 'submit' && (
         <OpConfirm title="Gửi Lô cho Admin duyệt" sub={batch.title} confirmLabel="Gửi duyệt" pending={submit.isPending} error={submit.error}

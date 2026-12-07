@@ -262,6 +262,17 @@
   }
 }
 
+@media (max-width: 959px) {
+  .auth-aside[data-mode="register"] .auth-mascot__bubble {
+    display: none;
+  }
+}
+
+.auth-mascot__text {
+  display: block;
+  animation: auth-mascot-text-in 170ms var(--ease) both;
+}
+
 .auth-content {
   --bg: #f7efe5;
   --surface: #fffdf9;
@@ -412,36 +423,43 @@
 
 .auth-roles { min-width: 0; }
 .auth-roles legend { margin-bottom: 6px; }
-.auth-roles .op-radio { grid-template-columns: repeat(2, minmax(0, 1fr)); }
+.auth-roles .op-radio { grid-template-columns: 1fr; gap: 8px; }
 @media (min-width: 480px) {
-  .auth-roles .op-radio { grid-template-columns: repeat(3, minmax(0, 1fr)); }
+  .auth-roles .op-radio { grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 8px; }
 }
 .auth-roles .op-radio > label {
   display: flex;
   align-items: center;
   gap: 8px;
-  min-height: 46px;
-  padding: 8px 10px;
-  border-radius: 10px;
+  min-height: 52px;
+  padding: 10px 11px;
+  border-radius: 12px;
   border-color: var(--auth-edge);
   background: var(--surface);
+  transition: border-color 150ms var(--ease), background-color 150ms var(--ease), transform 150ms var(--ease), box-shadow 150ms var(--ease);
 }
-.auth-roles .op-radio b { font-size: 14px; }
+.auth-roles .op-radio b { font-size: 13.5px; line-height: 1.3; text-wrap: balance; }
 .auth-roles .op-radio__mark { margin-top: 0; }
+.auth-roles .op-radio > label:active { transform: translateY(0) scale(0.985); }
 .auth-roles .op-radio > label:has(input:checked) {
   border-color: var(--auth-ink);
   background: #fff0e3;
   box-shadow: none;
 }
 .auth-roles .op-radio > label:has(input:focus-visible) { outline-color: var(--auth-ink); }
-.auth-role-hint { margin-top: 5px; font-size: 13px; color: var(--muted); }
+.auth-role-hint { margin-top: 8px; font-size: 13px; line-height: 1.45; color: var(--muted); }
 .auth-consent .op-field__error { display: block; margin: 4px 0 0 28px; }
 
 @media (hover: hover) {
   .auth-home:hover { background: rgb(10 17 19 / 84%); border-color: rgb(255 255 255 / 62%); }
   .auth-home:hover svg { translate: -3px; }
   .auth-modes a:hover { background: #f8f0e6; color: var(--auth-ink); }
-  .auth-roles .op-radio > label:hover { border-color: var(--auth-ink); background: #fff0e3; }
+  .auth-roles .op-radio > label:hover {
+    border-color: var(--auth-ink);
+    background: #fff5ec;
+    transform: translateY(-2px);
+    box-shadow: 0 8px 18px -12px rgb(164 53 20 / 35%);
+  }
   .auth-content .op-input:hover:not(:focus, [aria-invalid="true"]),
   .auth-content .op-select:hover:not(:focus) { border-color: var(--fg); }
   .auth-content .op-check:hover { color: var(--fg); }
@@ -468,26 +486,51 @@
     align-self: center;
     gap: 24px;
   }
-  .auth-mascot {
-    padding-top: 32px;
-    padding-bottom: 14px;
+  .auth-role-hint { display: none; }
+  .auth-aside[data-mode="register"] .auth-mascot {
+    padding-top: 8px;
+    padding-bottom: 10px;
   }
-  .auth-mascot__figure {
-    width: clamp(230px, 24vw, 300px);
+  .auth-aside[data-mode="register"] .auth-mascot__halo {
+    inset-block-start: auto;
+    inset-block-end: 24px;
+    width: clamp(220px, 23vw, 290px);
+    height: clamp(148px, 16vw, 200px);
   }
-  .auth-mascot__halo {
-    width: clamp(240px, 26vw, 320px);
-    height: clamp(160px, 17vw, 220px);
+  .auth-aside[data-mode="register"] .auth-mascot__shadow {
+    inset-inline-start: 28px;
+    width: clamp(170px, 18vw, 230px);
   }
-  .auth-mascot__shadow {
-    inset-inline-start: 34px;
-    width: clamp(190px, 20vw, 248px);
+  .auth-aside[data-mode="register"] .auth-mascot__stage {
+    display: grid;
+    grid-template-columns: minmax(0, 1fr);
+    justify-items: start;
+    align-items: end;
+    gap: 14px;
+    width: 100%;
   }
-  .auth-mascot__bubble {
-    inset-block-start: -10px;
-    inset-inline-start: clamp(200px, 20vw, 260px);
-    max-width: 210px;
+  .auth-aside[data-mode="register"] .auth-mascot__figure {
+    width: clamp(190px, 21vw, 240px);
+  }
+  .auth-aside[data-mode="register"] .auth-mascot__bubble {
+    order: -1;
+    position: relative;
+    inset: auto;
+    width: fit-content;
+    max-width: 100%;
+    min-height: 82px;
+    display: flex;
+    align-items: center;
+    padding: 11px 14px;
+    border-radius: 16px 16px 16px 6px;
     font-size: 13.5px;
+    line-height: 1.48;
+    font-weight: 500;
+    animation: none;
+  }
+  .auth-aside[data-mode="register"] .auth-mascot__bubble::after {
+    inset-block-end: -6px;
+    inset-inline-start: 28px;
   }
   .auth-caption {
     gap: 12px;
@@ -513,6 +556,33 @@
       linear-gradient(90deg, rgb(var(--auth-scrim) / 55%), transparent 62%),
       linear-gradient(0deg, rgb(var(--auth-scrim) / 78%), transparent 57%),
       linear-gradient(180deg, rgb(var(--auth-scrim) / 45%), transparent 25%);
+  }
+}
+
+@media (min-width: 1240px) {
+  .auth-aside[data-mode="register"] .auth-mascot__stage {
+    grid-template-columns: clamp(205px, 17.5vw, 255px) minmax(0, 1fr);
+    align-items: start;
+    gap: 12px;
+  }
+  .auth-aside[data-mode="register"] .auth-mascot__figure {
+    width: 100%;
+  }
+  .auth-aside[data-mode="register"] .auth-mascot__bubble {
+    order: 0;
+    margin-top: 10px;
+    max-width: min(315px, 100%);
+    min-height: 0;
+    border-radius: 16px 16px 16px 4px;
+  }
+  .auth-aside[data-mode="register"] .auth-mascot__bubble::after {
+    inset-block-start: 22px;
+    inset-block-end: auto;
+    inset-inline-start: -6px;
+    border: 0;
+    border-inline-start: 1px solid rgb(255 255 255 / 22%);
+    border-block-end: 1px solid rgb(255 255 255 / 22%);
+    transform: rotate(45deg);
   }
 }
 
@@ -699,6 +769,11 @@
   to { opacity: 1; transform: translate3d(calc(var(--mx) * 12px), calc(var(--my) * 6px), 24px) scale(1); }
 }
 
+@keyframes auth-mascot-text-in {
+  from { opacity: 0; transform: translateY(4px); }
+  to { opacity: 1; transform: translateY(0); }
+}
+
 @media (prefers-reduced-motion: reduce) {
   .auth-shell *,
   .auth-shell *::before,
@@ -710,6 +785,9 @@
   .auth-mascot__shadow,
   .auth-mascot__figure,
   .auth-mascot__bubble { transform: none; }
+  .auth-mascot__text { animation: none; }
+  .auth-roles .op-radio > label:hover,
+  .auth-roles .op-radio > label:active { transform: none; }
   .auth-home:hover svg,
   .auth-submit:hover:not(:disabled) svg { translate: none; }
   .auth-content .auth-submit:active { transform: none; }
