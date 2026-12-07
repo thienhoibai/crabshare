@@ -9,7 +9,7 @@ import { deliveryPolicy } from '../../shared/lib/delivery'
 import { useAuthStore } from '../../shared/auth/authStore'
 import SiteShell from '../../shared/layout/SiteShell'
 import {
-  Money, OpAside, OpBack, OpBadge, OpDl, OpError, OpFacts, OpKv, OpLoading, OpMeter, OpMore, OpNote, OpPanel, OpTable, StatusBadge, crabImg, formatDate,
+  Money, OpAside, OpBack, OpBadge, OpDl, OpError, OpFacts, OpFundingMeter, OpKv, OpLoading, OpMeter, OpMore, OpNote, OpPanel, OpTable, StatusBadge, crabImg, formatDate,
   formatVnd, label, useGet,
 } from '../../shared/ui/console'
 import { MODE_NOTE, isAwaitingFundingForPreorder, isFunding, preorderRemaining, preorderUnavailable } from './batchView'
@@ -84,8 +84,7 @@ export default function BatchPublicPage({ customer = false }: { customer?: boole
 
       {funding && (
         <>
-          <OpMeter label="Vốn đã xác nhận" value={batch.confirmedCapital} max={batch.targetCapital}
-            display={`${formatVnd(batch.confirmedCapital)} / ${formatVnd(batch.targetCapital)}`} />
+          <OpFundingMeter label="Vốn đã xác nhận" confirmed={batch.confirmedCapital} reserved={batch.reservedCapital} target={batch.targetCapital} />
           {batch.offers.length > 0 && (() => {
             const committed = stock ? stock.committedCrabs : batch.depositedPreorderCrabs
             const fundedCap = stock ? stock.sellableCrabs : batch.sellableCrabs

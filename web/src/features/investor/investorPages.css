@@ -142,6 +142,8 @@ html, body { overflow-x: clip; }
   .o2--investor .inv-position > * { grid-column: 1 / -1; }
   .o2--investor .inv-position .op-panel { padding-top: 16px; padding-bottom: 16px; }
   .o2--investor .inv-position .op-facts dd { font-size: 18px; }
+  /* Ô số liệu hai cột trên điện thoại hẹp: chữ nhỏ lại theo bề ngang để cả số tiền nằm trên một dòng. */
+  .o2--investor .op-facts dd { font-size: clamp(15px, 5.2vw, 20px); }
   .o2--investor .op-row { gap: 12px; }
   .o2--investor .op-row__name b { font-size: 16px; }
   .o2--investor .op-formfoot .rd-btn { min-height: 44px; }

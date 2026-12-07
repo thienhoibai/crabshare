@@ -138,6 +138,7 @@
 .op-panel .op-facts > div { background: var(--input); }
 .op-facts dt { font-size: 12px; color: var(--muted); }
 .op-facts dd { font-size: 18px; font-weight: 600; letter-spacing: -0.01em; font-variant-numeric: tabular-nums; }
+@media (max-width: 400px) { .op-facts dd { font-size: clamp(15px, 4.6vw, 18px); } }
 .op-facts .is-ok dd { color: var(--ok-ink); }
 .op-facts .is-danger dd { color: var(--danger-ink); }
 .op-facts .is-warn dd { color: var(--warn-ink); }

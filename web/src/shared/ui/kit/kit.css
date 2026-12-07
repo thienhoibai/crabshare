@@ -125,6 +125,7 @@
 .rd-tag--accent { background: var(--grad); color: var(--on-accent); border-color: transparent; }
 .rd-bar { position: relative; display: block; height: 5px; border-radius: 999px; background: var(--line); overflow: hidden; }
 .rd-bar i { position: absolute; left: 0; top: 0; bottom: 0; border-radius: inherit; background: var(--tone, var(--accent)); transition: width 0.8s var(--ease); }
+.rd-bar > i.rd-bar__held { background: var(--held, #3b8fd9); }
 .rd-fund { position: relative; display: block; padding-top: 2px; }
 .rd-fund__track { position: relative; display: block; height: 6px; border-radius: 999px; background: var(--line); }
 .rd-fund__fill { position: absolute; left: 0; top: 0; bottom: 0; border-radius: inherit; background: var(--grad); }
