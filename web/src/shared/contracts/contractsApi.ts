@@ -19,6 +19,20 @@ export type Contract = Omit<ContractResponse, 'status' | 'signatures' | 'nextSig
 
 export type ContractSummary = Omit<ContractSummaryDto, 'status' | 'nextSigner'> & { status: ContractStatus; nextSigner: SignerRole | null }
 
+/** Nội dung bản xem trước hợp đồng Lô P (GET /api/batches/{code}/contract-preview/content). */
+export interface ContractPreviewContentResponse {
+  batchCode: string
+  contractNo: string
+  templateVersion: string
+  generatedAt: string
+  operatorName: string
+  investorPlaceholder: string
+  legalNotice: string
+  templateMarkdown: string
+  values: Record<string, string>
+  investorPendingKeys: string[]
+}
+
 export const contractStatuses: Record<ContractStatus, string> = {
   Draft: 'Chờ hai Bên ký',
   OperatorSigned: 'Chờ nhà đầu tư ký',

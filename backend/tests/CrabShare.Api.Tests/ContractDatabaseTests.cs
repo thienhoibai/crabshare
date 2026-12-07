@@ -545,6 +545,47 @@ public class ContractDatabaseTests(FundingDatabaseFixture fixture) : IClassFixtu
             Assert.Equal(contractsBefore, await db.InvestmentContracts.CountAsync());
     }
 
+    /// <summary>Nội dung bản xem trước hợp đồng Lô P dạng JSON: trả đúng mẫu và giá trị đã điền, cùng quyền truy cập như bản PDF, không lưu hợp đồng.</summary>
+    [Fact]
+    public async Task Batch_contract_preview_content_returns_filled_values_and_enforces_access()
+    {
+        var code = await DraftBatchAsync();
+        var owner = await OperatorMemberAsync("Owner");
+        var admin = await AdminAsync();
+        int contractsBefore;
+        await using (var db = fixture.OpenDb())
+            contractsBefore = await db.InvestmentContracts.CountAsync();
+
+        foreach (var client in new[] { owner, admin })
+        {
+            var response = await client.GetAsync($"/api/batches/{code}/contract-preview/content");
+            Assert.Equal(HttpStatusCode.OK, response.StatusCode);
+            var preview = (await response.Content.ReadFromJsonAsync<ContractPreviewContentResponse>())!;
+            Assert.Equal(code, preview.BatchCode);
+            Assert.Equal("BẢN NHÁP", preview.ContractNo);
+            Assert.Equal("CT-2026-03", preview.TemplateVersion);
+            Assert.Contains("{{batch.title}}", preview.TemplateMarkdown);
+            Assert.Contains("[[chu_ky]]", preview.TemplateMarkdown);
+            Assert.Equal("Lô nháp xem hợp đồng", preview.Values["batch.title"]);
+            Assert.Equal("1.000", preview.Values["batch.planned_quantity"]);
+            Assert.Contains("investor.full_name", preview.InvestorPendingKeys);
+            Assert.Contains("contribution.amount", preview.InvestorPendingKeys);
+        }
+
+        var (investor, _) = await InvestorAsync("Người ngoài trại nội dung");
+        var outsider = await investor.GetAsync($"/api/batches/{code}/contract-preview/content");
+        Assert.Equal(HttpStatusCode.Forbidden, outsider.StatusCode);
+        Assert.Equal("batch.not_owner", await ErrorCode(outsider));
+        Assert.Equal(HttpStatusCode.NotFound, (await admin.GetAsync("/api/batches/KHONG-CO-LO/contract-preview/content")).StatusCode);
+
+        var tradeLot = await admin.GetAsync($"/api/batches/{await DraftBatchAsync("T")}/contract-preview/content");
+        Assert.Equal(HttpStatusCode.UnprocessableEntity, tradeLot.StatusCode);
+        Assert.Equal("contract.preview_p_only", await ErrorCode(tradeLot));
+
+        await using (var db = fixture.OpenDb())
+            Assert.Equal(contractsBefore, await db.InvestmentContracts.CountAsync());
+    }
+
     [Fact]
     public void Contract_font_covers_vietnamese_text()
     {

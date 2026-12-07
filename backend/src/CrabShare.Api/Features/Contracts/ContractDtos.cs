@@ -41,3 +41,16 @@ public sealed record ContractSummary(
 
 /// <summary>Admin xác nhận đã đối chiếu bản ký tay có đủ chữ ký của hai Bên.</summary>
 public sealed record ApproveScanRequest(bool ConfirmedBothSigned);
+
+/// <summary>Nội dung bản xem trước hợp đồng Lô P (nguyên văn mẫu + giá trị đã điền) để hiển thị giao diện A4 trên web; không lưu vào CSDL.</summary>
+public sealed record ContractPreviewContentResponse(
+    string BatchCode,
+    string ContractNo,
+    string TemplateVersion,
+    DateTimeOffset GeneratedAt,
+    string OperatorName,
+    string InvestorPlaceholder,
+    string LegalNotice,
+    string TemplateMarkdown,
+    IReadOnlyDictionary<string, string> Values,
+    IReadOnlyList<string> InvestorPendingKeys);

@@ -480,13 +480,16 @@ public sealed class ContractService(
 
     private const string DraftNo = "BẢN NHÁP";
     private const string Blank = "…………";
+    private static readonly string[] PreviewInvestorPendingKeys =
+    [
+        "investor.full_name",
+        "investor.id_or_tax_code",
+        "investor.payout_account",
+        "contribution.amount",
+        "contribution.amount_words",
+    ];
 
-    /// <summary>
-    /// Bản nháp hợp đồng của Lô khi chưa có nhà đầu tư: người nuôi xem ở bước Gửi duyệt, Admin xem khi duyệt Lô
-    /// (Business Rule v1.5: Admin duyệt Lô cùng hợp đồng mẫu trước khi mở gọi vốn). Điền từ form đăng ký Lô, hồ sơ trại,
-    /// kế hoạch chi phí mới nhất và tham số hiện hành; phần nhà đầu tư và số tiền góp để chấm. Không lưu gì, không ghi audit.
-    /// </summary>
-    public async Task<(byte[] Pdf, string FileName)> PreviewForBatchAsync(string batchCode, CancellationToken ct)
+    private async Task<Batch> LoadBatchForPreviewAsync(string batchCode, CancellationToken ct)
     {
         var code = batchCode.Trim().ToUpperInvariant();
         var batch = await db.Batches.AsNoTracking().Include(b => b.Operator).SingleOrDefaultAsync(b => b.BatchCode == code, ct)
@@ -496,7 +499,17 @@ public sealed class ContractService(
             throw new ForbiddenException("batch.not_owner", "Lô này không thuộc hộ nuôi của bạn.");
         if (batch.BatchMode != "P")
             throw new BusinessRuleException("contract.preview_p_only", "Chỉ Lô hợp tác góp vốn (lô P) mới có hợp đồng góp vốn.");
+        return batch;
+    }
 
+    /// <summary>
+    /// Bản nháp hợp đồng của Lô khi chưa có nhà đầu tư: người nuôi xem ở bước Gửi duyệt, Admin xem khi duyệt Lô
+    /// (Business Rule v1.5: Admin duyệt Lô cùng hợp đồng mẫu trước khi mở gọi vốn). Điền từ form đăng ký Lô, hồ sơ trại,
+    /// kế hoạch chi phí mới nhất và tham số hiện hành; phần nhà đầu tư và số tiền góp để chấm. Không lưu gì, không ghi audit.
+    /// </summary>
+    public async Task<(byte[] Pdf, string FileName)> PreviewForBatchAsync(string batchCode, CancellationToken ct)
+    {
+        var batch = await LoadBatchForPreviewAsync(batchCode, ct);
         var now = Now();
         var template = await ActiveTemplateAsync(now, ct);
         var body = ContractTemplateDocuments.Fill(templates.Read(template.VersionCode, template.ContentHash),
@@ -504,6 +517,23 @@ public sealed class ContractService(
         var pdf = renderer.Render(new ContractDocument(DraftNo, template.VersionCode, template.ContentHash, now,
             batch.Operator.LegalName, "Nhà đầu tư góp vốn", body));
         return (pdf, $"Ban-nhap-hop-dong-{batch.BatchCode}.pdf");
+    }
+
+    /// <summary>
+    /// Nội dung bản xem trước hợp đồng Lô P dạng JSON (mẫu gốc + map giá trị đã điền) để giao diện web render tờ A4 và tô sáng dữ liệu vừa nhập.
+    /// Dùng chung kiểm tra quyền và <see cref="PlaceholdersAsync"/> với bản PDF; không lưu gì, không ghi audit.
+    /// </summary>
+    public async Task<ContractPreviewContentResponse> PreviewContentForBatchAsync(string batchCode, CancellationToken ct)
+    {
+        var batch = await LoadBatchForPreviewAsync(batchCode, ct);
+        var now = Now();
+        var template = await ActiveTemplateAsync(now, ct);
+        var rawTemplate = templates.Read(template.VersionCode, template.ContentHash);
+        var values = await PlaceholdersAsync(batch, null, DraftNo, now, ct);
+        return new ContractPreviewContentResponse(
+            batch.BatchCode, DraftNo, template.VersionCode, now,
+            batch.Operator.LegalName, "Nhà đầu tư góp vốn", LegalNotice,
+            rawTemplate, values, PreviewInvestorPendingKeys);
     }
 
     private async Task<ContractTemplate> ActiveTemplateAsync(DateTimeOffset now, CancellationToken ct)
