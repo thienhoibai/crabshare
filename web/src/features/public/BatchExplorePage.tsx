@@ -7,8 +7,8 @@ import type { ExploreBatchResponse, PagedResultOfExploreBatchResponse, PartySite
 import { useAuthStore } from '../../shared/auth/authStore'
 import SiteShell from '../../shared/layout/SiteShell'
 import {
-  OpBadge, OpBtn, OpCard, OpEmpty, OpHeading, OpLoading, OpMeter, OpNote, OpTabs, QueryView, Select, StatusBadge,
-  crabImg, formatDate, formatVnd, label, options, useGet,
+  OpBadge, OpBtn, OpCard, OpEmpty, OpFundingMeter, OpHeading, OpLoading, OpNote, OpTabs, QueryView, Select, StatusBadge,
+  crabImg, formatDate, label, options, useGet,
 } from '../../shared/ui/console'
 import './public-catalogue.css'
 import '../../shared/layout/public-scroll.css'
@@ -52,8 +52,7 @@ function BatchCard({ b, customer }: { b: ExploreBatchResponse; customer: boolean
       }
     >
       {funding && (
-        <OpMeter label={`${b.investorCount} nhà đầu tư đã góp`} value={b.confirmedCapital} max={b.targetCapital}
-          display={`${formatVnd(b.confirmedCapital)} / ${formatVnd(b.targetCapital)}`} />
+        <OpFundingMeter label={`${b.investorCount} nhà đầu tư đã góp`} confirmed={b.confirmedCapital} reserved={b.reservedCapital} target={b.targetCapital} />
       )}
       {range && <p><b className={customer ? 'rd-num customer-catalogue__price' : 'rd-num'}>{range}</b> {!customer && <span className="rd-muted">theo quy cách</span>}</p>}
       {preorder && (

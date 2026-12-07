@@ -2,7 +2,7 @@
 import { CalendarClock } from '../../shared/ui/icons'
 import type { ContributionResponse, FundingBatchSummary } from '../../shared/api/api.gen'
 import {
-  OpBadge, OpCard, OpEmpty, OpHeading, OpMeter, OpNote, QueryView, crabImg, formatDate, formatDateTime, formatVnd, label, useGet,
+  OpBadge, OpCard, OpEmpty, OpFundingMeter, OpHeading, OpNote, QueryView, crabImg, formatDate, formatDateTime, formatVnd, label, useGet,
 } from '../../shared/ui/console'
 import { contributeHref, fundingHref } from './investorShared'
 
@@ -42,8 +42,9 @@ export default function FundingListPage() {
                   </>
                 }
               >
-                <OpMeter label="Đã xác nhận" value={b.confirmedCapital} max={b.targetCapital}
-                  display={`${formatVnd(b.confirmedCapital)} / ${formatVnd(b.targetCapital)}`} />
+                {/* Còn nhận = trần vốn − đã góp − đang giữ chỗ, nên phần đang giữ = trần vốn − đã góp − còn nhận. */}
+                <OpFundingMeter label="Đã xác nhận" confirmed={b.confirmedCapital} target={b.targetCapital}
+                  reserved={Math.max(0, b.maxCapital - b.confirmedCapital - b.remainingCapacity)} />
               </OpCard>
             ))}
           </div>

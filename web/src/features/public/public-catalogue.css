@@ -48,7 +48,7 @@
 .lot-grid .op-card__body p { margin: 0; }
 .lot-grid .op-meter { margin-block: 4px; }
 .lot-grid .op-meter__top { flex-wrap: wrap; gap: 2px 10px; }
-.lot-grid .rd-bar > i { background: #317658; }
+.lot-grid .rd-bar > i:not(.rd-bar__held) { background: #317658; }
 .lot-grid .op-card__foot { margin-top: auto; padding-top: 12px; }
 .lot-grid .op-card__foot .op-inline { flex-wrap: wrap; }
 .lot-index > .op-state { margin-top: 24px; }
