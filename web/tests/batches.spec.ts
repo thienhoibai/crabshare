@@ -180,10 +180,11 @@ test('thêm nhanh bên thu mua bằng nút + và bấm Tiếp tục ở bước 
   await page.goto(`${EDIT_URL}?buoc=chi-phi`)
   await page.getByRole('button', { name: 'Tiếp tục' }).click()
   await expect(page).toHaveURL(/\?buoc=gui-duyet$/)
-  await expect(page.getByRole('button', { name: 'Xem trước hợp đồng' })).toBeVisible()
+  await expect(page.getByRole('region', { name: 'Bản xem trước hợp đồng điện tử' })).toBeVisible()
+  await expect(page.getByRole('button', { name: 'Xem trước hợp đồng kích thước lớn' })).toBeVisible()
 })
 
-test('gửi Lô nháp cho Admin duyệt sau khi đủ bốn điều kiện', async ({ page, api }) => {
+test('gửi Lô nháp cho Admin duyệt sau khi đủ bốn điều kiện và tích xác nhận', async ({ page, api }) => {
   let current: BatchResponse = batchDraft
   api.get(`/api/operators/me/batches/${DRAFT}`, () => current)
   api.post(`/api/batches/${DRAFT}/submit`, () => {
@@ -197,7 +198,21 @@ test('gửi Lô nháp cho Admin duyệt sau khi đủ bốn điều kiện', asy
     new RegExp(`Chi phí và mốc giải ngân.*3 khoản · 3 mốc · ${vnd(180_000_000)}`),
     new RegExp(`Vốn tối thiểu không quá vốn mục tiêu.*${vnd(150_000_000)} / ${vnd(180_000_000)}`),
   ])
-  await page.getByRole('button', { name: 'Gửi Admin duyệt' }).click()
+
+  const preview = page.getByRole('region', { name: 'Bản xem trước hợp đồng điện tử' })
+  await expect(preview).toContainText(batchDraft.title)
+  await expect(preview).toContainText('(điền khi nhà đầu tư giữ chỗ)')
+  const trayText = (await preview.locator('.cp-tray').textContent()) ?? ''
+  expect(trayText).not.toContain('{{')
+  expect(trayText).not.toContain('**')
+
+  // Chưa tích xác nhận thì nút Gửi Admin duyệt vẫn bị khoá.
+  const submitBtn = page.getByRole('button', { name: 'Gửi Admin duyệt' })
+  await expect(submitBtn).toBeDisabled()
+  await page.getByLabel('Tôi xác nhận thông tin Lô và bản xem trước hợp đồng là chính xác').check()
+  await expect(submitBtn).toBeEnabled()
+
+  await submitBtn.click()
   const dialog = page.getByRole('dialog', { name: 'Gửi Lô cho Admin duyệt' })
   await expect(dialog.getByText('Trong lúc chờ duyệt Lô không sửa được.')).toBeVisible()
   await dialog.getByRole('button', { name: 'Gửi duyệt' }).click()
@@ -211,12 +226,56 @@ test('gửi Lô nháp cho Admin duyệt sau khi đủ bốn điều kiện', asy
   await expect(page.getByRole('link', { name: 'Sửa Lô' })).toHaveCount(0)
 })
 
-test('chưa lưu chi phí thì chưa gửi duyệt được', async ({ page, api }) => {
+test('xem trước hợp đồng điện tử ở bước gửi duyệt: tô sáng dữ liệu, mục lục, phóng to toàn màn hình và tải PDF', async ({ page, api }) => {
+  await page.goto(`${EDIT_URL}?buoc=gui-duyet`)
+  const preview = page.getByRole('region', { name: 'Bản xem trước hợp đồng điện tử' })
+  await expect(preview.locator('.cp-page-pill')).toContainText('1 /')
+
+  // Bảng Phụ lục 1 mở rộng đủ 3 khoản chi và dòng tổng in đậm.
+  await expect(preview.locator('table td', { hasText: 'Cua đầu vào' })).toBeVisible()
+  await expect(preview.locator('table td', { hasText: 'Thức ăn' })).toBeVisible()
+  await expect(preview.locator('table td', { hasText: 'Dự phòng hao hụt' })).toBeVisible()
+  await expect(preview.locator('table td strong', { hasText: '180.000.000' })).toBeVisible()
+
+  // Bật/tắt tô sáng dữ liệu đã điền.
+  const highlightBtn = preview.getByRole('button', { name: 'Nổi dữ liệu' })
+  await expect(highlightBtn).toHaveAttribute('aria-pressed', 'true')
+  await expect(preview.locator('.cp-stack')).toHaveClass(/cp-paper--highlight/)
+  await highlightBtn.click()
+  await expect(highlightBtn).toHaveAttribute('aria-pressed', 'false')
+  await expect(preview.locator('.cp-stack')).not.toHaveClass(/cp-paper--highlight/)
+  await highlightBtn.click()
+  await expect(highlightBtn).toHaveAttribute('aria-pressed', 'true')
+
+  // Mở Mục lục và nhảy tới Phụ lục 1.
+  await preview.getByRole('button', { name: 'Mục lục' }).click()
+  const tocMenu = preview.getByRole('menu', { name: 'Nhảy nhanh tới mục trong hợp đồng' })
+  await expect(tocMenu).toBeVisible()
+  await tocMenu.getByRole('menuitem', { name: /PHỤ LỤC 1/ }).click()
+  await expect(tocMenu).toBeHidden()
+
+  // Mở Modal toàn màn hình, kiểm tra mục lục trái + tờ A4, rồi bấm Esc để đóng.
+  await preview.getByRole('button', { name: 'Xem trước hợp đồng kích thước lớn' }).click()
+  const modal = page.getByRole('dialog', { name: 'Hợp đồng điện tử' })
+  await expect(modal).toBeVisible()
+  await expect(modal.getByRole('complementary', { name: 'Mục lục hợp đồng' })).toBeVisible()
+  await expect(modal.locator('.cp-sheet').first()).toContainText(batchDraft.title)
+  await page.keyboard.press('Escape')
+  await expect(modal).toBeHidden()
+
+  // Tải file PDF gốc gọi đúng endpoint contract-preview.
+  await preview.getByRole('button', { name: 'Tải PDF' }).click()
+  await expect.poll(() => api.sent('GET', `/api/batches/${DRAFT}/contract-preview`).length).toBe(1)
+})
+
+test('chưa lưu chi phí thì chưa gửi duyệt được và không tải bản xem trước hợp đồng', async ({ page, api }) => {
   api.get(`/api/operators/me/batches/${DRAFT}`, batchOf({ ...batchDraft, costPlan: null }))
   await page.goto(`${EDIT_URL}?buoc=gui-duyet`)
   await expect(panel(page, 'Kiểm tra trước khi gửi').getByRole('listitem').nth(2)).toHaveText(/Chi phí và mốc giải ngân.*Chưa lưu/)
+  await expect(page.getByText('Chưa có bản xem trước hợp đồng')).toBeVisible()
   await expect(page.getByRole('button', { name: 'Gửi Admin duyệt' })).toBeDisabled()
   await expect(page.getByRole('button', { name: 'Huỷ Lô' })).toBeEnabled()
+  expect(api.sent('GET', /contract-preview\/content/)).toEqual([])
   expect(api.writes()).toEqual([])
 })
 

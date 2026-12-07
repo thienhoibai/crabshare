@@ -8,6 +8,7 @@ import type {
   PartySiteResponse, PartySummaryResponse, PreorderLineResponse, PreorderResponse, ProductionBatchResponse, ProductionLogResponse, ProductionThresholdResponse,
   ProductionThresholdState, SessionMeasurementsResponse, SessionResponse, ShipmentResponse, SpecResponse, TimelinePage, TrancheStatusResponse, WaterReadingResponse,
 } from '../../src/shared/api/api.gen'
+import type { ContractPreviewContentResponse } from '../../src/shared/contracts/contractsApi'
 import type { Locator } from '@playwright/test'
 import { PNG, dateFromNow, daysFromNow, file, paged, reply, type Api, type Call, type Page, type PageUnderTest } from './app'
 
@@ -516,6 +517,115 @@ export const roeSpecs: SpecResponse[] = [
   { specId: 2, specCode: 'RC-XL-SP', crabType: 'RoeCrab', sizeCode: 'XL', gradeCode: 'SPECIAL', liveCondition: 'Live', name: 'Cua gạch · Size XL · Đặc cấp' },
 ]
 
+const SAMPLE_CONTRACT_TEMPLATE = [
+  '^^ CỘNG HOÀ XÃ HỘI CHỦ NGHĨA VIỆT NAM',
+  '^^ Độc lập - Tự do - Hạnh phúc',
+  '^> Lập trên nền tảng CrabShare, ngày {{contract.day}} tháng {{contract.month}} năm {{contract.year}}',
+  '',
+  '# HỢP ĐỒNG HỢP TÁC KINH DOANH NUÔI CUA THEO LÔ',
+  '^ Số: {{contract.no}} · Lô: {{batch.batch_code}} · Mẫu: CT-2026-03',
+  '',
+  '### BÊN A: BÊN NUÔI (đơn vị thực hiện Lô)',
+  '|-----------|----------------|',
+  '| Tên | {{operator.legal_name}} |',
+  '| Mã số thuế | {{operator.tax_code}} |',
+  '| Địa chỉ trại nuôi | {{operator.farm_address}} |',
+  '',
+  '### BÊN B: NHÀ ĐẦU TƯ',
+  '|-----------|----------------|',
+  '| Họ và tên | {{investor.full_name}} |',
+  '| Giấy tờ định danh | {{investor.id_or_tax_code}} |',
+  '| Tài khoản nhận tiền | {{investor.payout_account}} |',
+  '',
+  '## Điều 2. Mục đích, đối tượng và thời hạn hợp tác',
+  '|-----------|----------------|',
+  '| Mã và tên Lô | {{batch.batch_code}}: {{batch.title}} |',
+  '| Sản lượng kế hoạch | {{batch.planned_quantity}} con |',
+  '| Bán kính giao hàng | {{batch.delivery_radius_km}} km |',
+  '',
+  '## Điều 8. Chi phí chuẩn và cơ sở quyết toán',
+  '1. Chi phí chuẩn của Lô là {{standard_cost.total}} đồng, Chi phí chuẩn mỗi con là {{batch.standard_cost_per_crab}} đồng.',
+  '>> Quỹ doanh thu = Doanh thu thực thu − Phí nền tảng − Chi phí chuẩn trừ',
+  '',
+  '[[chu_ky]]',
+  '',
+  '---',
+  '## PHỤ LỤC 1. KẾ HOẠCH CHI PHÍ CHUẨN CỦA LÔ',
+  '^ Kèm theo Hợp đồng số {{contract.no}}',
+  '|--|-----------|----:|----|-----:|------:|',
+  '| STT | Hạng mục | Số lượng | Đơn vị | Đơn giá (đ) | Thành tiền (đ) |',
+  '|--|-----------|----:|----|-----:|------:|',
+  '{{annex.cost_rows}}',
+  '| | **Tổng Chi phí chuẩn** | | | | **{{standard_cost.total}}** |',
+  '',
+  '---',
+  '## PHỤ LỤC 2. MỐC GIẢI NGÂN, BẬC THÙ LAO VÀ GIÁ BÁN',
+  '### 1. Mốc giải ngân Chi phí chuẩn',
+  '|--|-----|-----------|---:|-----:|-----|',
+  '| Mốc | Tên mốc | Bằng chứng cần có | Tỷ lệ | Số tiền (đ) | Thời điểm |',
+  '|--|-----|-----------|---:|-----:|-----|',
+  '{{annex.milestone_rows}}',
+  '### 2. Chào giá, giá sàn và bên cam kết thu mua',
+  '|-----------|-----:|-----:|',
+  '| Quy cách | Khối lượng quy đổi mỗi con | Giá mỗi kg (đ) |',
+  '|-----------|-----:|-----:|',
+  '{{annex.offer_rows}}',
+  '|-------------|--------|',
+  '| Giá sàn (đơn hàng cuối) | {{batch.floor_price_per_kg}} đ/kg |',
+  '| Bên cam kết thu mua | {{batch.committed_buyer}} |',
+].join('\n')
+
+const viNum = (n: number) => new Intl.NumberFormat('vi-VN').format(Math.round(n))
+
+export function contractPreviewOf(b: BatchResponse): ContractPreviewContentResponse {
+  const plan = b.costPlan ?? costPlan
+  const costRows = plan.items
+    .map((it, idx) => `| ${idx + 1} | ${it.description} | ${viNum(it.quantity)} | ${it.unit} | ${viNum(it.unitPrice)} | ${viNum(it.amount)} |`)
+    .join('\n')
+  const milestoneRows = plan.milestones
+    .map((m) => `| ${m.no} | ${m.name} | ${m.unlockCondition} | ${m.pct.toFixed(2).replace('.', ',')}% | ${viNum(m.plannedAmount)} | Theo tiến độ Lô |`)
+    .join('\n')
+  const offerRows = b.offers
+    .map((o) => `| ${o.specName} | ${viNum(o.conversionWeightG)} g | ${viNum(o.pricePerKg)} |`)
+    .join('\n')
+  return {
+    batchCode: b.batchCode,
+    contractNo: 'BẢN NHÁP',
+    templateVersion: 'CT-2026-03',
+    generatedAt: daysFromNow(0),
+    operatorName: farm.legalName,
+    investorPlaceholder: 'Nhà đầu tư góp vốn',
+    legalNotice: 'Bản demo: mẫu hợp đồng chưa được rà soát pháp lý, chỉ dùng để minh hoạ luồng ký số.',
+    templateMarkdown: SAMPLE_CONTRACT_TEMPLATE,
+    values: {
+      'contract.no': 'BẢN NHÁP',
+      'contract.day': '07',
+      'contract.month': '12',
+      'contract.year': '2026',
+      'operator.legal_name': farm.legalName,
+      'operator.tax_code': farm.taxCode,
+      'operator.farm_address': farm.farmAddress,
+      'investor.full_name': '(điền khi nhà đầu tư giữ chỗ)',
+      'investor.id_or_tax_code': '…………',
+      'investor.payout_account': '…………',
+      'batch.batch_code': b.batchCode,
+      'batch.title': b.title,
+      'batch.planned_quantity': viNum(b.plannedQuantity),
+      'batch.delivery_radius_km': String(b.deliveryRadiusKm),
+      'standard_cost.total': viNum(plan.total),
+      'batch.standard_cost_per_crab': viNum(plan.costPerCrab),
+      'batch.target_capital': viNum(b.targetCapital),
+      'batch.min_viable_capital': viNum(b.minViableCapital),
+      'batch.floor_price_per_kg': b.floorPricePerKg ? viNum(b.floorPricePerKg) : '—',
+      'batch.committed_buyer': b.offtakeBuyer?.legalName ?? '—',
+      'annex.cost_rows': costRows,
+      'annex.milestone_rows': milestoneRows,
+      'annex.offer_rows': offerRows,
+    },
+    investorPendingKeys: ['investor.full_name', 'investor.id_or_tax_code', 'investor.payout_account', 'contribution.amount', 'contribution.amount_words'],
+  }
+}
+
 /* ---------- giả lập mặc định ---------- */
 
 /** Giả lập mặc định cho mọi trang trong OPERATOR_PAGES. Chỉ có GET; lời gọi ghi do từng test đăng ký. */
@@ -595,6 +705,9 @@ export function mockOperator(api: Api): void {
   api.get('/api/me/sites', sites)
   api.get('/api/parties/directory', offtakeBuyers)
   api.get('/api/specs', (call) => roeSpecs.filter((s) => s.crabType === call.query.crabType))
+  api.get(/^\/api\/batches\/[^/]+\/contract-preview\/content$/, (call) =>
+    contractPreviewOf(batches.find((b) => b.batchCode === codeIn(call)) ?? batchDraft))
+  api.get(/^\/api\/batches\/[^/]+\/contract-preview$/, file('%PDF-1.4\n', 'application/pdf'))
 }
 
 /** Mọi trang của cổng người nuôi mà các spec operator-*, dashboard, boxes, production-logs, evidence-explanation, batches mở. */
