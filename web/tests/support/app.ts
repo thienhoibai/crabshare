@@ -259,5 +259,8 @@ export const dateFromNow = (days: number) => new Date(Date.now() + 7 * 3_600_000
 /** Số tiền như formatVnd của ứng dụng: 1500000 → "1.500.000 đ". */
 export const vnd = (amount: number) => `${new Intl.NumberFormat('vi-VN').format(Math.round(amount))} đ`
 
+/** Mẫu RegExp của số tiền. Ứng dụng đặt dấu cách không ngắt trước "đ"; so chuỗi thì Playwright tự gộp khoảng trắng, còn so RegExp thì phải nhận cả hai. */
+export const vndPattern = (amount: number) => vnd(amount).replace(' đ', '\\sđ')
+
 /** Cột phải (OpAside) của trang trong một cổng; menu trái của cổng cũng là <aside> nên phải tìm trong <main>. */
 export const aside = (page: Page) => page.getByRole('main').getByRole('complementary')

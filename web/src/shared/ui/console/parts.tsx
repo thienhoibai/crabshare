@@ -343,13 +343,26 @@ export function OpDl({ items }: { items: (KvItem & { total?: boolean })[] }) {
   )
 }
 
-/** Thanh tiến độ có nhãn và số ở trên. */
-export function OpMeter({ label, value, max, display, tone }: { label: string; value: number; max: number; display?: ReactNode; tone?: string }) {
+/** Thanh tiến độ có nhãn và số ở trên. held: phần đang giữ chỗ, vẽ xanh nối sau value và có một dòng chú thích dưới thanh. */
+export function OpMeter({ label, value, max, display, tone, held }: {
+  label: string; value: number; max: number; display?: ReactNode; tone?: string; held?: { value: number; text: ReactNode }
+}) {
+  const heldValue = held && held.value > 0 ? held.value : 0
   return (
     <div className="op-meter">
       <div className="op-meter__top"><span>{label}</span><b>{display ?? `${value} / ${max}`}</b></div>
-      <Bar value={value} max={max > 0 ? max : 1} tone={tone} />
+      <Bar value={value} max={max > 0 ? max : 1} tone={tone} held={heldValue} />
+      {heldValue > 0 && <div className="op-meter__held"><i aria-hidden="true" /><span>{held!.text}</span></div>}
     </div>
+  )
+}
+
+/** Thanh gọi vốn của một Lô: phần cam là vốn đã góp, phần xanh là chỗ đang có người giữ.
+    Giống ghế đang giữ ở rạp: chưa chuyển khoản nhưng người khác không góp vào phần đó; hết hạn giữ chỗ thì mở lại. */
+export function OpFundingMeter({ label, confirmed, reserved = 0, target }: { label: string; confirmed: number; reserved?: number; target: number }) {
+  return (
+    <OpMeter label={label} value={confirmed} max={target} display={`${formatVnd(confirmed)} / ${formatVnd(target)}`}
+      held={{ value: reserved, text: <>Đang giữ chỗ <b>{formatVnd(reserved)}</b></> }} />
   )
 }
 

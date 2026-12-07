@@ -21,8 +21,11 @@ test('danh sách Lô đang gọi vốn: phần còn nhận, vốn đã xác nh�
   await expect(card).toContainText(`${vnd(55_000_000)} / ${vnd(120_000_000)}`)
   await expect(card).toContainText(`Góp từ ${vnd(2_000_000)}`)
   await expect(card).toContainText(`Hạn ${viDate(fundingNew.fundingDeadline!)}`)
-  // Không có khoản nào đang giữ chỗ thì không có dòng nhắc chuyển khoản.
-  await expect(page.getByText('Đang giữ chỗ')).toHaveCount(0)
+  // Thanh vốn có đoạn xanh cho phần người khác đang giữ chỗ (trần 150 tr − đã góp 55 tr − còn nhận 90 tr).
+  await expect(card.locator('.op-meter__held')).toHaveText(`Đang giữ chỗ ${vnd(5_000_000)}`)
+  await expect(card.locator('.rd-bar__held')).toHaveCount(1)
+  // Bản thân không giữ chỗ khoản nào thì không có dòng nhắc chuyển khoản.
+  await expect(page.getByText(/Đang giữ chỗ .* ở Lô/)).toHaveCount(0)
   expect(api.calls.map((c) => `${c.method} ${c.path}`).sort()).toEqual(['GET /api/funding/batches', 'GET /api/me/contributions'])
 
   await card.click()
@@ -54,6 +57,7 @@ test('trang một Lô đang gọi vốn: số liệu gọi vốn, chi phí chu�
   const funding = panel(page, 'Gọi vốn')
   await expect(funding.getByText('6 nhà đầu tư đã góp')).toBeVisible()
   await expect(funding.getByText(`${vnd(55_000_000)} / ${vnd(120_000_000)}`)).toBeVisible()
+  await expect(funding.locator('.op-meter__held')).toHaveText(`Đang giữ chỗ ${vnd(5_000_000)}`)
   await expect(fact(funding, 'Còn nhận')).toContainText(vnd(90_000_000))
   await expect(fact(funding, 'Góp tối thiểu')).toContainText(vnd(2_000_000))
   await expect(fact(funding, 'Hạn góp vốn').first()).toContainText(viDate(fundingNew.fundingDeadline!))
@@ -63,7 +67,6 @@ test('trang một Lô đang gọi vốn: số liệu gọi vốn, chi phí chu�
   await expect(funding.getByText('Tới hạn mà Lô không đạt điều kiện mở thì huỷ và hoàn toàn bộ khoản đã góp.')).toBeVisible()
   const details = more(funding, 'Chi tiết gọi vốn')
   await details.locator('summary').click()
-  await expect(fact(details, 'Đang giữ chỗ')).toContainText(vnd(5_000_000))
   await expect(fact(details, 'Trần vốn')).toContainText(vnd(150_000_000))
 
   const costs = panel(page, 'Chi phí chuẩn')

@@ -4,7 +4,7 @@ import { useParams } from 'react-router'
 import { ArrowLeft, HandCoins } from '../../shared/ui/icons'
 import type { ExploreBatchResponse, FundingBatchResponse } from '../../shared/api/api.gen'
 import {
-  OpAside, OpBack, OpDl, OpFacts, OpFlow, OpHeading, OpKv, OpMeter, OpMore, OpNote, OpPanel, QueryView, StatusBadge, formatDate, formatDateTime,
+  OpAside, OpBack, OpDl, OpFacts, OpFlow, OpFundingMeter, OpHeading, OpKv, OpMeter, OpMore, OpNote, OpPanel, QueryView, StatusBadge, formatDate, formatDateTime,
   formatVnd, label, useGet,
 } from '../../shared/ui/console'
 import { contributeHref, enc } from './investorShared'
@@ -37,17 +37,15 @@ export default function FundingDetailPage() {
 
             <div className="op-split">
               <div>
-                <OpPanel title="Gọi vốn" subtitle="Tới hạn mà Lô không đạt điều kiện mở thì huỷ và hoàn toàn bộ khoản đã góp.">
-                  <OpMeter label={`${f.investorCount} nhà đầu tư đã góp`} value={f.confirmedCapital} max={f.targetCapital}
-                    display={`${formatVnd(f.confirmedCapital)} / ${formatVnd(f.targetCapital)}`} />
+                <OpPanel title="Gọi vốn" subtitle="Tới hạn mà Lô không đạt điều kiện mở thì huỷ và hoàn toàn bộ khoản đã góp. Phần xanh trên thanh là chỗ đang có người giữ: chưa chuyển khoản nhưng người khác không góp vào được, hết hạn giữ chỗ thì mở lại.">
+                  <OpFundingMeter label={`${f.investorCount} nhà đầu tư đã góp`} confirmed={f.confirmedCapital} reserved={f.reservedCapital} target={f.targetCapital} />
                   <OpFacts items={[
-                    { label: 'Còn nhận', value: formatVnd(f.remainingCapacity), tone: 'info' },
+                    { label: 'Còn nhận', value: formatVnd(f.remainingCapacity) },
                     { label: 'Góp tối thiểu', value: formatVnd(f.minContribution) },
                     { label: 'Hạn góp vốn', value: formatDate(f.fundingDeadline) || '—' },
                   ]} />
                   <OpMore label="Chi tiết gọi vốn">
                     <OpKv items={[
-                      { label: 'Đang giữ chỗ', value: formatVnd(f.reservedCapital) },
                       { label: 'Trần vốn', value: formatVnd(f.maxCapital) },
                       { label: 'Mở gọi vốn', value: formatDateTime(f.fundingOpenAt) },
                       { label: 'Hạn góp vốn', value: formatDateTime(f.fundingDeadline) },

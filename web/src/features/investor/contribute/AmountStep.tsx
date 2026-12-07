@@ -3,7 +3,7 @@
 import { useState } from 'react'
 import type { ContributionResponse, FundingBatchResponse, ReserveContributionRequest } from '../../../shared/api/api.gen'
 import {
-  DecimalInput, Field, MoneyInput, OpBtn, OpConfirm, OpDl, OpFacts, OpMeter, OpNote, OpPanel, formatDateTime, formatVnd, moneyToWords, useSend,
+  DecimalInput, Field, MoneyInput, OpBtn, OpConfirm, OpDl, OpFacts, OpFundingMeter, OpNote, OpPanel, formatDateTime, formatVnd, moneyToWords, useSend,
 } from '../../../shared/ui/console'
 import { enc } from '../investorShared'
 import '../investorPages.css'
@@ -62,11 +62,9 @@ export function AmountStep({ f, hasConfirmed, onReserved, onContract }: {
   return (
     <OpPanel title="Số tiền góp" subtitle={`Giữ chỗ ${f.reservationMinutes} phút để chuyển khoản. Quá hạn mà tiền chưa về thì chỗ được trả lại.`}>
       {/* Lô còn nhận bao nhiêu: đã góp so với mục tiêu, phần đang có người giữ chỗ, phần còn góp được. */}
-      <OpMeter label="Đã góp" value={f.confirmedCapital} max={f.targetCapital}
-        display={`${formatVnd(f.confirmedCapital)} / ${formatVnd(f.targetCapital)}`} />
+      <OpFundingMeter label="Đã góp" confirmed={f.confirmedCapital} reserved={f.reservedCapital} target={f.targetCapital} />
       <OpFacts items={[
-        { label: 'Lô còn nhận', value: formatVnd(room), tone: 'info' },
-        { label: 'Đang giữ chỗ', value: formatVnd(f.reservedCapital) },
+        { label: 'Lô còn nhận', value: formatVnd(room) },
         { label: 'Góp tối thiểu', value: formatVnd(f.minContribution) },
       ]} />
       <form className="op-form" onSubmit={(e) => { e.preventDefault(); if (amount && !problem) { reserve.reset(); setConfirming(true) } }}>
