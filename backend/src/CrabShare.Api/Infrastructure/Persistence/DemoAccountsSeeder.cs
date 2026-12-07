@@ -89,7 +89,7 @@ public static class DemoAccountsSeeder
         }
     }
 
-    private static async Task AddAsync(AppDbContext db, PartyDirectory parties, long? farmId, Account a, CancellationToken ct)
+    internal static async Task AddAsync(AppDbContext db, PartyDirectory parties, long? farmId, Account a, CancellationToken ct)
     {
         var now = DateTimeOffset.UtcNow;
         var user = new AppUser { Email = a.Email, FullName = a.FullName, Phone = a.Phone, Status = "Active", CreatedAt = now.AddDays(-30), UpdatedAt = now };
