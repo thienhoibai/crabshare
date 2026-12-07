@@ -27,7 +27,26 @@ public class EvidenceImageTests
     [Fact]
     public async Task Corrupt_spoofed_empty_and_oversized_photos_are_rejected()
     {
-        foreach (var file in new[] { EvidenceImages.File([1,2,3]), EvidenceImages.File([]), EvidenceImages.File(EvidenceImages.Png(), "image/jpeg"), EvidenceImages.File(new byte[EvidenceUploadLimits.MaxImageBytes + 1]) })
+        foreach (var file in new[]
+        {
+            EvidenceImages.File([1, 2, 3], "image/jpeg"),
+            EvidenceImages.File([]),
+            EvidenceImages.File(EvidenceImages.Png(), "text/html"),
+            EvidenceImages.File(new byte[EvidenceUploadLimits.MaxImageBytes + 1]),
+        })
             Assert.Equal(400, (await Assert.ThrowsAsync<AppException>(() => new EvidenceImageProcessor().ReadAsync(file, default))).StatusCode);
+    }
+
+    [Fact]
+    public async Task Valid_image_with_mismatched_extension_mime_is_normalized_to_actual_format()
+    {
+        var processor = new EvidenceImageProcessor();
+        var bytes = EvidenceImages.Png();
+        foreach (var claimed in new[] { "image/jpeg", "application/octet-stream", "" })
+        {
+            var image = await processor.ReadAsync(EvidenceImages.File(bytes, claimed), default);
+            Assert.Equal("image/png", image.ContentType);
+            Assert.Equal(".png", image.Extension);
+        }
     }
 }

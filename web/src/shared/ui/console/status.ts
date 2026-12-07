@@ -273,8 +273,8 @@ const MAPS = {
     Cancelled: ['Đã huỷ', 'mute'],
   },
   inspectionMode: {
-    OnSite: ['Kiểm trực tiếp (OnSite)', 'mute'],
-    Remote: ['Kiểm từ xa (Remote)', 'info'],
+    OnSite: ['Kiểm trực tiếp', 'mute'],
+    Remote: ['Kiểm từ xa', 'info'],
   },
   inspection: { Accepted: ['Đạt', 'ok'], Rejected: ['Loại', 'danger'], Hold: ['Chờ duyệt', 'warn'] },
   /** Con cua. */

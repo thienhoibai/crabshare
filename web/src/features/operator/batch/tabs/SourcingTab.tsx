@@ -105,11 +105,6 @@ function ReceiptDialog({ order, maxCount, remoteQuota, onCreated, onClose }: {
   const submitting = create.isPending || create.isSuccess
   const noneLeft = !submitting && effectiveMax <= 0
   const overLimit = !submitting && !noneLeft && declaredCount !== null && declaredCount > effectiveMax
-  const remoteHint = !remoteQuota
-    ? 'Đang kiểm tra hạn mức kiểm từ xa của Lô…'
-    : remoteQuota.eligible
-      ? `Phiếu bổ sung / thả bù (tối đa ${remoteQuota.maxPerReceipt} con/phiếu · còn ${remoteQuota.remoteRemaining}/${remoteQuota.batchRemoteCap} con · QC duyệt trong ${remoteQuota.slaHours}h)`
-      : (remoteQuota.blockedReason ?? 'Chưa đủ điều kiện kiểm từ xa')
   return (
     <OpConfirm
       title="Nhận lô nguồn"
@@ -131,8 +126,8 @@ function ReceiptDialog({ order, maxCount, remoteQuota, onCreated, onClose }: {
           value={inspectionMode}
           onChange={setInspectionMode}
           options={[
-            { value: 'OnSite', label: 'Kiểm trực tiếp (OnSite)', hint: 'Nhân viên kiểm phẩm xuống trại hoặc trạm kiểm từng con' },
-            { value: 'Remote', label: 'Kiểm từ xa (Remote)', hint: remoteHint, disabled: !remoteQuota?.eligible },
+            { value: 'OnSite', label: 'Kiểm trực tiếp' },
+            { value: 'Remote', label: 'Kiểm từ xa', disabled: !remoteQuota?.eligible },
           ]}
         />
       </Field>
