@@ -4,7 +4,7 @@ import type {
   AcknowledgeRiskRequest, ContractResponse, ContractSummary, ContributionResponse, FundingBatchResponse, PaymentRequestResponse, PortfolioDetail,
   ReserveContributionRequest, RiskAcknowledgementResponse, RiskDisclosureResponse,
 } from '../src/shared/api/api.gen'
-import { daysFromNow, expect, reply, signIn, test, vnd, type Api, type Page } from './support/app'
+import { daysFromNow, expect, reply, signIn, test, vnd, vndPattern, type Api, type Page } from './support/app'
 import { LEGAL_NOTICE, NEW, PDF, REFERENCE, fundingNew, investor, panel, paymentFor, reserved, riskDisclosure } from './support/investor'
 
 const URL = `/nha-dau-tu/gop-von/${NEW}`
@@ -317,7 +317,7 @@ test('nhập theo tỷ lệ thì gửi tỷ lệ; máy chủ từ chối thì b�
   // Hai ô cạnh nhau, số tiền "hoặc" tỷ lệ, không phải mở thêm mục nào.
   await expect(page.getByText('hoặc', { exact: true })).toBeVisible()
   const pct = page.getByRole('textbox', { name: /^Tỷ lệ vốn mục tiêu/ })
-  await expect(pct).toHaveAccessibleName(new RegExp(`Phần trăm của ${vnd(120_000_000)}`))
+  await expect(pct).toHaveAccessibleName(new RegExp(`Phần trăm của ${vndPattern(120_000_000)}`))
   await pct.fill('2,555')
   await expect(page.getByText('Tỷ lệ nhận tối đa hai chữ số thập phân.')).toBeVisible()
   await expect(reserve).toBeDisabled()

@@ -1,7 +1,7 @@
 /* Soạn một Lô P (/operator/batches/new và /operator/batches/:code/edit) qua bốn bước: Lô → Giá và vốn → Chi phí → Gửi duyệt.
    Danh sách Lô nằm ở operator-lists.spec.ts, trang làm việc của Lô ở operator-workspace.spec.ts. */
 import type { BatchRequest, BatchResponse, CostPlanRequest, OperatorResponse } from '../src/shared/api/api.gen'
-import { dateFromNow, expect, reply, signIn, test, vnd } from './support/app'
+import { dateFromNow, expect, reply, signIn, test, vnd, vndPattern } from './support/app'
 import { CODE, batchDraft, batchOf, batchRaising, fact, farm, mockOperator, more, noDevReload, panel } from './support/operator'
 
 const NEW_URL = '/operator/batches/new'
@@ -195,8 +195,8 @@ test('gửi Lô nháp cho Admin duyệt sau khi đủ bốn điều kiện và t
   await expect(panel(page, 'Kiểm tra trước khi gửi').getByRole('listitem')).toHaveText([
     /Thông tin Lô.*600 con · nuôi 30 ngày/,
     /Giá bán và bên thu mua.*2 quy cách · Công ty Hải sản Đất Mũi/,
-    new RegExp(`Chi phí và mốc giải ngân.*3 khoản · 3 mốc · ${vnd(180_000_000)}`),
-    new RegExp(`Vốn tối thiểu không quá vốn mục tiêu.*${vnd(150_000_000)} / ${vnd(180_000_000)}`),
+    new RegExp(`Chi phí và mốc giải ngân.*3 khoản · 3 mốc · ${vndPattern(180_000_000)}`),
+    new RegExp(`Vốn tối thiểu không quá vốn mục tiêu.*${vndPattern(150_000_000)} / ${vndPattern(180_000_000)}`),
   ])
 
   const preview = page.getByRole('region', { name: 'Bản xem trước hợp đồng điện tử' })
