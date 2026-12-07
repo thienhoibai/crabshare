@@ -516,7 +516,8 @@ test('Kiểm đầu vào từ xa: chặn khi chưa đủ OnSite, mở khi đủ 
   await page.getByRole('button', { name: 'Nhận lô nguồn' }).click()
   const receiptDlg = page.getByRole('dialog', { name: 'Nhận lô nguồn' })
   await expect(receiptDlg.locator('input[type="radio"]').nth(1)).toBeDisabled()
-  await expect(receiptDlg.getByText(/Cần kiểm trực tiếp OnSite tối thiểu 40 con/)).toBeVisible()
+  await expect(receiptDlg.getByText(/Cần kiểm trực tiếp OnSite tối thiểu 40 con/)).toHaveCount(0)
+  await expect(receiptDlg.getByText('Nhân viên kiểm phẩm xuống trại hoặc trạm kiểm từng con')).toHaveCount(0)
   await receiptDlg.getByRole('button', { name: 'Đóng' }).first().click()
 
   quota = {
@@ -527,7 +528,7 @@ test('Kiểm đầu vào từ xa: chặn khi chưa đủ OnSite, mở khi đủ 
   }
   await page.reload()
   await page.getByRole('button', { name: 'Nhận lô nguồn' }).click()
-  await receiptDlg.getByText('Kiểm từ xa (Remote)').click()
+  await receiptDlg.getByText('Kiểm từ xa', { exact: true }).click()
   await expect(receiptDlg.getByText('Tối đa 5 con')).toBeVisible()
   await receiptDlg.getByLabel(/Số con/).fill('1')
   await receiptDlg.getByLabel(/Khối lượng/).fill('0.35')
