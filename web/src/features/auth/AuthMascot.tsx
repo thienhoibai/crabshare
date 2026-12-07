@@ -11,8 +11,9 @@ const GREETING: Record<AuthMode, string> = {
 /**
  * Cua đi trên dòng chữ ở trang đăng nhập và nghiêng theo con trỏ ở trang đăng ký.
  */
-export default function AuthMascot({ mode }: { mode: AuthMode }) {
+export default function AuthMascot({ mode, speech }: { mode: AuthMode; speech?: string }) {
   const rootRef = useRef<HTMLDivElement>(null)
+  const text = speech ?? GREETING[mode]
 
   useEffect(() => {
     const el = rootRef.current
@@ -76,15 +77,15 @@ export default function AuthMascot({ mode }: { mode: AuthMode }) {
   }, [mode])
 
   return (
-    <div ref={rootRef} className="auth-mascot" aria-hidden="true">
+    <div ref={rootRef} className={`auth-mascot auth-mascot--${mode}`}>
       {mode === 'register' && (
         <>
-          <div className="auth-mascot__halo" />
-          <div className="auth-mascot__shadow" />
+          <div className="auth-mascot__halo" aria-hidden="true" />
+          <div className="auth-mascot__shadow" aria-hidden="true" />
         </>
       )}
       <div className="auth-mascot__stage">
-        <div className="auth-mascot__figure">
+        <div className="auth-mascot__figure" aria-hidden="true">
           {mode === 'login' ? <AuthCrabArt /> : (
             <img
               className="auth-mascot__art"
@@ -98,8 +99,13 @@ export default function AuthMascot({ mode }: { mode: AuthMode }) {
             />
           )}
         </div>
-        <div className="auth-mascot__bubble" key={mode}>
-          <span>{GREETING[mode]}</span>
+        <div
+          className="auth-mascot__bubble"
+          key={mode}
+          aria-live={mode === 'register' ? 'polite' : undefined}
+          aria-hidden={mode === 'login' ? true : undefined}
+        >
+          <span key={text} className="auth-mascot__text">{text}</span>
         </div>
       </div>
     </div>
