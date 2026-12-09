@@ -1,42 +1,50 @@
-/* Điều khoản của một Lô P nháp (BatchRequest, BR-018…055): POST /api/batches khi tạo, PUT /api/batches/{code} khi sửa.
-   Form chia hai bước ngắn dùng chung một trạng thái: "Lô" (thông tin và lưu nuôi) rồi "Giá và vốn" (chào giá, giá sàn, vốn, thù lao).
-   Ô ít dùng có sẵn giá trị mặc định và nằm trong khối gấp. Vốn mục tiêu do hệ thống tính ở bước chi phí; hạn gọi vốn do Admin đặt khi duyệt. */
-import { DEFAULT_DELIVERY_KM, radiusError, radiusHint } from '../../shared/lib/delivery'
+/* Soạn Lô P theo thứ tự nhân quả 9 mắt xích (Bước 1: Kế hoạch & Chi phí 1→6; Bước 2: Giá bán & Chia lãi 7→9).
+   Quản lý state thống nhất (bao gồm bảng dự toán chi phí), tự lưu nháp localStorage sau 600ms,
+   và nối tuần tự POST/PUT /api/batches + PUT /api/batches/{code}/cost-plan khi chuyển sang Bước 3 (Hợp đồng & Gửi duyệt). */
 import { useEffect, useRef, useState, type FormEvent } from 'react'
-import { ArrowLeft, ArrowRight, Clock, Plus, Save, Trash2 } from '../../shared/ui/icons'
-import type { BatchRequest, BatchResponse, PartyResponse, PartySiteResponse, PartySummaryResponse } from '../../shared/api/api.gen'
+import { useMutation, useQueryClient } from '@tanstack/react-query'
+import { ArrowLeft, ArrowRight, Clock, Plus, Save } from '../../shared/ui/icons'
+import type {
+  BatchRequest,
+  BatchResponse,
+  CostPlanRequest,
+  PartyResponse,
+  PartySiteResponse,
+  PartySummaryResponse,
+  SpecResponse,
+} from '../../shared/api/api.gen'
+import { http } from '../../shared/api/http'
+import { DEFAULT_DELIVERY_KM, radiusError, radiusHint } from '../../shared/lib/delivery'
 import QuickAddPartnerDialog from '../../shared/party/QuickAddPartnerDialog'
 import {
-  DateInput, DecimalInput, Field, Input, MoneyInput, NumberInput, OpAside, OpBtn, OpDl, OpMore, OpNote, OpPanel, RadioCards, Select, TextArea,
-  errorMessage, formatVnd, isoToDmy, label, toast, useGet, useSend,
+  DecimalInput, Field, Input, MoneyInput, NumberInput, OpAside, OpBtn, OpDl, OpNote, OpPanel, Select, TextArea,
+  errorMessage, formatVnd, label, toast, useGet,
 } from '../../shared/ui/console'
-import BatchOffersEditor, { offersToRequest, type OfferDrafts } from './BatchOffersEditor'
+import BatchOffersEditor, { offersToRequest, validateOffers, type OfferDrafts } from './BatchOffersEditor'
+import CostPlanEditor, {
+  computeCostPlanMetrics,
+  costPlanDraftToRequest,
+  initialCostPlanDraft,
+  type RasCostPlanDraft,
+} from './CostPlanEditor'
 import { todayIso, type FarmBoxPage } from './opA'
+import { computeMinViableFromPct, rasCycleBounds } from './rasBatchModel'
 
-export type TermsPart = 'lo' | 'gia'
+export type TermsPart = 'ke-hoach' | 'gia-ban'
+
 const CRAB_TYPES = ['FatteningMudCrab', 'RoeCrab', 'YoungFemaleCrab', 'OilRoeCrab']
-type Tier = { id: number; from: number | null; to: number | null; rate: number | null }
-let tierId = 1
+const MIN_CAPITAL_CHIPS = [70, 80, 90, 100]
+const FLOOR_PCT_CHIPS = [80, 85, 90, 100]
+const RADIUS_CHIPS = [50, 100, 150, 200]
+const PREORDER_CHIPS = [20, 30, 50]
 
-function addDaysIso(iso: string, days: number): string {
-  const m = /^(\d{4})-(\d{2})-(\d{2})$/.exec(iso)
-  if (!m) return ''
-  const dt = new Date(Date.UTC(Number(m[1]), Number(m[2]) - 1, Number(m[3]) + days))
-  const y = dt.getUTCFullYear()
-  const mo = String(dt.getUTCMonth() + 1).padStart(2, '0')
-  const d = String(dt.getUTCDate()).padStart(2, '0')
-  return `${y}-${mo}-${d}`
+function currentMonthVn(): number {
+  const m = /^(\d{4})-(\d{2})-(\d{2})$/.exec(todayIso())
+  return m ? Number(m[2]) : new Date().getMonth() + 1
 }
 
-function monthOfIso(iso: string): number {
-  const m = /^(\d{4})-(\d{2})-(\d{2})$/.exec(iso)
-  if (m) return Number(m[2])
-  const t = /^(\d{4})-(\d{2})-(\d{2})$/.exec(todayIso())
-  return t ? Number(t[2]) : new Date().getMonth() + 1
-}
-
-function defaultBatchTitle(crabType: string, receiptIso: string): string {
-  return `${label('crabType', crabType)} — đợt tháng ${monthOfIso(receiptIso)}`
+function defaultBatchTitle(crabType: string): string {
+  return `${label('crabType', crabType)} — đợt tháng ${currentMonthVn()}`
 }
 
 function nowTimeVn(): string {
@@ -48,48 +56,51 @@ function nowTimeVn(): string {
   }).format(new Date())
 }
 
+const halfRate = (rate: number | null) => (rate === null ? null : Math.round(rate * 50) / 100)
+
 type FormState = {
-  title: string
-  crabType: string
-  plannedQuantity: number | null
-  hasHolding: boolean
-  holdingDays: number | null
-  restockCutoffDays: number | null
-  expectedAvgWeightG: number | null
-  expectedGrade: string
-  saleDays: number | null
-  deliveryRadiusKm: number | null
   dispatchSiteId: string
-  expectedReceiptDate: string
-  minViableCapital: number | null
+  crabType: string
+  title: string
+  plannedQuantity: number | null
+  holdingDays: number | null
+  sourcingLeadDays: number | null
+  costPlan: RasCostPlanDraft
+  minCapitalPct: number | null
   minViableBasis: string
-  survivalThresholdPct: number | null
-  minPreorderRatioPct: number | null
-  baseRemunerationPct: number | null
-  floorPricePerKg: number | null
-  offtakeBuyerPartyId: string
-  settlementBasis: string
   offers: OfferDrafts
+  offtakeBuyerPartyId: string
+  floorPricePct: number | null
+  floorPricePerKg: number | null
+  deliveryRadiusKm: number | null
+  saleDays: number | null
+  minPreorderRatioPct: number | null
+  survivalThresholdPct: number | null
+  baseRemunerationPct: number | null
 }
 
 type StoredDraft = {
   form: FormState
   titleTouched: boolean
+  basisTouched: boolean
+  floorManual: boolean
   savedAt: string
 }
 
 const draftKeyFor = (batch: BatchResponse | null) =>
-  batch ? `crabshare:batch-draft:${batch.batchCode}` : 'crabshare:batch-draft:new'
+  batch ? `crabshare:batch-ras-draft:${batch.batchCode}` : 'crabshare:batch-ras-draft:new'
 
 function readLocalDraft(key: string): StoredDraft | null {
   try {
     const raw = window.localStorage.getItem(key)
     if (!raw) return null
     const parsed = JSON.parse(raw) as Partial<StoredDraft>
-    if (!parsed || typeof parsed !== 'object' || !parsed.form) return null
+    if (!parsed || typeof parsed !== 'object' || !parsed.form || !parsed.form.costPlan) return null
     return {
       form: parsed.form as FormState,
       titleTouched: Boolean(parsed.titleTouched),
+      basisTouched: Boolean(parsed.basisTouched),
+      floorManual: Boolean(parsed.floorManual),
       savedAt: typeof parsed.savedAt === 'string' ? parsed.savedAt : '',
     }
   } catch {
@@ -98,87 +109,113 @@ function readLocalDraft(key: string): StoredDraft | null {
 }
 
 function initial(b: BatchResponse | null): FormState {
-  const offers: OfferDrafts = {}
-  b?.offers.forEach((o) => { offers[o.specCode] = { pricePerKg: o.pricePerKg, conversionWeightG: o.conversionWeightG, offeredQuantity: o.offeredQuantity } })
   const crabType = b?.crabType ?? 'FatteningMudCrab'
-  const expectedReceiptDate = b?.expectedReceiptDate ?? ''
+  const bounds = rasCycleBounds(crabType)
+  const offers: OfferDrafts = {}
+  b?.offers.forEach((o) => {
+    offers[o.specCode] = { pricePerKg: o.pricePerKg }
+  })
+
+  const costPlan = initialCostPlanDraft(b)
+  const derivedMinCapitalPct = (() => {
+    if (!b || !b.targetCapital || b.targetCapital <= 0 || !b.minViableCapital) return 80
+    const raw = Math.round((b.minViableCapital / b.targetCapital) * 100)
+    return Math.max(50, Math.min(100, raw))
+  })()
+
+  const minOffer = b && b.offers.length > 0 ? Math.min(...b.offers.map((o) => o.pricePerKg)) : null
+  const derivedFloorPct =
+    b?.floorPricePerKg && minOffer && minOffer > 0
+      ? Math.max(1, Math.min(100, Math.round((b.floorPricePerKg / minOffer) * 100)))
+      : 85
+
   return {
-    title: b?.title ?? defaultBatchTitle(crabType, expectedReceiptDate),
-    crabType,
-    plannedQuantity: b?.plannedQuantity ?? null,
-    hasHolding: b?.hasHolding ?? true,
-    holdingDays: b?.holdingDays ?? 30,
-    restockCutoffDays: b?.restockCutoffDays ?? 15,
-    expectedAvgWeightG: b?.expectedAvgWeightG ?? null,
-    expectedGrade: b?.expectedGrade ?? '',
-    saleDays: b?.saleDays ?? 14,
-    deliveryRadiusKm: b?.deliveryRadiusKm ?? DEFAULT_DELIVERY_KM,
     dispatchSiteId: b?.dispatchSite ? String(b.dispatchSite.siteId) : '',
-    expectedReceiptDate,
-    minViableCapital: b && b.minViableCapital > 1 ? b.minViableCapital : null,
+    crabType,
+    title: b?.title ?? defaultBatchTitle(crabType),
+    plannedQuantity: b?.plannedQuantity ?? null,
+    holdingDays: b?.holdingDays ?? bounds.defaultDays,
+    sourcingLeadDays: b?.sourcingLeadDays ?? 3,
+    costPlan,
+    minCapitalPct: derivedMinCapitalPct,
     minViableBasis: b?.minViableBasis ?? '',
-    survivalThresholdPct: b?.survivalThresholdPct ?? 85,
-    minPreorderRatioPct: b ? b.minPreorderRatioPct ?? null : 30,
-    baseRemunerationPct: b?.baseRemunerationPct ?? null,
-    floorPricePerKg: b?.floorPricePerKg ?? null,
-    offtakeBuyerPartyId: b?.offtakeBuyer ? String(b.offtakeBuyer.partyId) : '',
-    settlementBasis: b?.settlementBasis ?? 'StandardCost',
     offers,
+    offtakeBuyerPartyId: b?.offtakeBuyer ? String(b.offtakeBuyer.partyId) : '',
+    floorPricePct: derivedFloorPct,
+    floorPricePerKg: b?.floorPricePerKg ?? null,
+    deliveryRadiusKm: b?.deliveryRadiusKm ?? DEFAULT_DELIVERY_KM,
+    saleDays: b?.saleDays ?? 14,
+    minPreorderRatioPct: b ? (b.minPreorderRatioPct ?? 30) : 30,
+    survivalThresholdPct: b?.survivalThresholdPct ?? 85,
+    baseRemunerationPct: b?.baseRemunerationPct ?? 20,
   }
 }
 
-/** Bậc thù lao đã lưu có đúng là bộ mặc định (dưới ngưỡng nhận một nửa, từ ngưỡng nhận đủ) hay do người nuôi tự khai. */
-function hasDefaultTiers(b: BatchResponse) {
-  const t = b.remunerationTiers
-  const threshold = b.survivalThresholdPct
-  const base = b.baseRemunerationPct
-  if (t.length === 0 || threshold === null || base === null) return true
-  if (threshold <= 0) return t.length === 1
-  return t.length === 2 && t[0].survivalToPct === threshold && t[1].ratePct === base && Math.abs(t[0].ratePct - base / 2) < 0.006
-}
-
-const half = (rate: number | null) => (rate === null ? null : Math.round(rate * 50) / 100)
-
-export default function BatchTermsForm({ batch, part, onPart, onSaved, onLotReadyChange }: {
+export default function BatchTermsForm({
+  batch,
+  part,
+  onPart,
+  onSaved,
+  onStep1ReadyChange,
+}: {
   batch: BatchResponse | null
   part: TermsPart
   onPart: (next: TermsPart) => void
   onSaved: (saved: BatchResponse) => void
-  onLotReadyChange?: (ready: boolean) => void
+  onStep1ReadyChange?: (ready: boolean) => void
 }) {
+  const queryClient = useQueryClient()
   const storageKey = draftKeyFor(batch)
   const restored = useRef<StoredDraft | null>(batch ? null : readLocalDraft(storageKey))
+  const createdCodeRef = useRef<string | null>(batch?.batchCode ?? null)
 
   const [f, setF] = useState<FormState>(() => {
     const base = initial(batch)
     if (!batch && restored.current) {
-      return { ...base, ...restored.current.form }
+      return { ...base, ...restored.current.form, costPlan: { ...base.costPlan, ...restored.current.form.costPlan } }
     }
     return base
   })
   const [titleTouched, setTitleTouched] = useState<boolean>(() => Boolean(batch) || Boolean(restored.current?.titleTouched))
+  const [basisTouched, setBasisTouched] = useState<boolean>(() => Boolean(batch?.minViableBasis) || Boolean(restored.current?.basisTouched))
+  const [floorManual, setFloorManual] = useState<boolean>(() => Boolean(batch?.floorPricePerKg) || Boolean(restored.current?.floorManual))
   const [savedAt, setSavedAt] = useState<string>(() => restored.current?.savedAt ?? '')
-  const [customTiers, setCustomTiers] = useState(() => !!batch && !hasDefaultTiers(batch))
-  const [tiers, setTiers] = useState<Tier[]>(() => (batch?.remunerationTiers ?? []).map((t) => ({ id: tierId++, from: t.survivalFromPct, to: t.survivalToPct, rate: t.ratePct })))
   const [addingBuyer, setAddingBuyer] = useState(false)
   const [createdBuyers, setCreatedBuyers] = useState<PartyResponse[]>([])
 
   const sites = useGet<PartySiteResponse[]>('/api/me/sites')
   const buyers = useGet<PartySummaryResponse[]>('/api/parties/directory', { roleType: 'OfftakeBuyer' })
   const availableBoxes = useGet<FarmBoxPage>('/api/boxes', { status: 'Available', pageSize: 1 }, { retry: false })
-  const save = useSend<BatchResponse, BatchRequest>(batch ? 'put' : 'post', batch ? `/api/batches/${encodeURIComponent(batch.batchCode)}` : '/api/batches', {
-    success: batch ? 'Đã lưu Lô.' : 'Đã tạo Lô nháp.',
+  const specs = useGet<SpecResponse[]>('/api/specs', { crabType: f.crabType })
+
+  const saveAll = useMutation<BatchResponse, unknown, { batchBody: BatchRequest; costBody: CostPlanRequest }>({
+    retry: false,
+    mutationFn: async ({ batchBody, costBody }) => {
+      const existingCode = createdCodeRef.current ?? batch?.batchCode ?? null
+      const savedBatch = existingCode
+        ? (await http.put<BatchResponse>(`/api/batches/${encodeURIComponent(existingCode)}`, batchBody)).data
+        : (await http.post<BatchResponse>('/api/batches', batchBody)).data
+      createdCodeRef.current = savedBatch.batchCode
+      const withCost = (
+        await http.put<BatchResponse>(`/api/batches/${encodeURIComponent(savedBatch.batchCode)}/cost-plan`, costBody)
+      ).data
+      return withCost
+    },
     onSuccess: (saved) => {
-      try { window.localStorage.removeItem(storageKey) } catch { /* bỏ qua */ }
+      try {
+        window.localStorage.removeItem(storageKey)
+      } catch {
+        // bỏ qua
+      }
+      void queryClient.invalidateQueries()
+      toast(batch ? 'Đã lưu kế hoạch và dự toán chi phí.' : 'Đã tạo Lô nháp và lưu dự toán chi phí.')
       onSaved(saved)
     },
-    quietError: true,
   })
 
   const set = <K extends keyof FormState>(key: K, value: FormState[K]) => setF((old) => ({ ...old, [key]: value }))
-  const patchTier = (id: number, change: Partial<Tier>) => setTiers((old) => old.map((x) => (x.id === id ? { ...x, ...change } : x)))
 
-  // Tự động lưu nháp cục bộ sau khi người dùng ngừng gõ 600ms.
+  // Tự động lưu nháp vào localStorage sau 600ms ngừng gõ.
   const didMount = useRef(false)
   useEffect(() => {
     if (!didMount.current) {
@@ -188,19 +225,25 @@ export default function BatchTermsForm({ batch, part, onPart, onSaved, onLotRead
     const timer = window.setTimeout(() => {
       const time = nowTimeVn()
       try {
-        window.localStorage.setItem(storageKey, JSON.stringify({ form: f, titleTouched, savedAt: time }))
+        window.localStorage.setItem(
+          storageKey,
+          JSON.stringify({ form: f, titleTouched, basisTouched, floorManual, savedAt: time }),
+        )
         setSavedAt(time)
       } catch {
-        // Bỏ qua nếu trình duyệt chặn localStorage
+        // bỏ qua nếu trình duyệt chặn localStorage
       }
     }, 600)
     return () => window.clearTimeout(timer)
-  }, [f, titleTouched, storageKey])
+  }, [f, titleTouched, basisTouched, floorManual, storageKey])
 
   const saveDraftNow = () => {
     const time = nowTimeVn()
     try {
-      window.localStorage.setItem(storageKey, JSON.stringify({ form: f, titleTouched, savedAt: time }))
+      window.localStorage.setItem(
+        storageKey,
+        JSON.stringify({ form: f, titleTouched, basisTouched, floorManual, savedAt: time }),
+      )
       setSavedAt(time)
       toast(`Đã lưu nháp lúc ${time}`)
     } catch {
@@ -208,355 +251,609 @@ export default function BatchTermsForm({ batch, part, onPart, onSaved, onLotRead
     }
   }
 
-  const today = todayIso()
-  const tomorrow = addDaysIso(today, 1)
+  // Mắt xích 1 → 6: tính toán sống cho Bước 1
   const dispatchSites = (sites.data ?? []).filter((s) => s.status === 'Active' && (s.siteType === 'Farm' || s.siteType === 'Warehouse'))
   const freeBoxes = availableBoxes.data?.total ?? null
-  const overBoxes = f.hasHolding && freeBoxes !== null && f.plannedQuantity !== null && f.plannedQuantity > freeBoxes
-  const weightTooLow = f.expectedAvgWeightG !== null && f.expectedAvgWeightG < 50
-  const receiptDateInvalid = Boolean(f.expectedReceiptDate) && f.expectedReceiptDate <= today
+  const overBoxes = freeBoxes !== null && f.plannedQuantity !== null && f.plannedQuantity > freeBoxes
+  const bounds = rasCycleBounds(f.crabType)
+  const holdingInvalid = f.holdingDays !== null && (f.holdingDays < bounds.minDays || f.holdingDays > bounds.maxDays)
+  const leadDaysInvalid = f.sourcingLeadDays !== null && (f.sourcingLeadDays < 1 || f.sourcingLeadDays > 14)
 
-  const offers = offersToRequest(f.offers)
-  const offeredCount = Object.values(f.offers).reduce((sum, o) => sum + (o.offeredQuantity ?? 0), 0)
+  const costMetrics = computeCostPlanMetrics(f.costPlan, f.plannedQuantity)
+  const minCapitalPctInvalid = f.minCapitalPct !== null && (f.minCapitalPct < 50 || f.minCapitalPct > 100)
+  const minViable = computeMinViableFromPct(
+    f.plannedQuantity ?? 0,
+    costMetrics.costPerCrab,
+    f.minCapitalPct ?? 0,
+  )
+  const effectiveMinViableBasis = basisTouched ? f.minViableBasis : (minViable.autoBasis || f.minViableBasis)
+
+  // Mắt xích 7 → 9: tính toán sống cho Bước 2
+  const offersReq = offersToRequest(f.offers)
+  const offerCheck = validateOffers(f.offers, specs.data)
   const selectedSpecCount = Object.keys(f.offers).length
-  const minOffer = offers && offers.length ? Math.min(...offers.map((o) => o.pricePerKg ?? 0)) : null
-  const base = f.baseRemunerationPct
-  const threshold = f.survivalThresholdPct
+  const pricedValues = Object.values(f.offers)
+    .map((o) => o.pricePerKg)
+    .filter((v): v is number => v !== null && v > 0)
+  const minOfferPrice = pricedValues.length > 0 ? Math.min(...pricedValues) : null
 
-  // Danh sách các mục còn thiếu / sai để hiện rõ cạnh nút hành động.
-  const missingLotLabels: string[] = []
-  const lotErrors: string[] = []
-  if (!f.title.trim()) missingLotLabels.push('Tên Lô')
-  if (!f.plannedQuantity) missingLotLabels.push('Số con')
-  if (overBoxes) lotErrors.push(`Số con vượt quá ${freeBoxes} hộp trống`)
-  if (!f.expectedAvgWeightG) missingLotLabels.push('Khối lượng trung bình')
-  else if (weightTooLow) lotErrors.push('Khối lượng trung bình phải từ 50 g')
-  if (!f.expectedReceiptDate) missingLotLabels.push('Ngày nhận cua')
-  else if (receiptDateInvalid) lotErrors.push('Ngày nhận cua phải sau hôm nay')
-  if (f.hasHolding && !f.holdingDays) missingLotLabels.push('Số ngày nuôi')
-  if (!f.saleDays) missingLotLabels.push('Số ngày bán')
-  if (!f.deliveryRadiusKm) missingLotLabels.push('Bán kính giao')
-  else if (radiusError(f.deliveryRadiusKm)) lotErrors.push(radiusError(f.deliveryRadiusKm)!)
+  // Đồng bộ giá sàn theo % khi chưa nhập tay hoặc khi giá sàn hiện tại vượt minOfferPrice (Poka-Yoke BR-045).
+  useEffect(() => {
+    if (minOfferPrice === null) return
+    setF((old) => {
+      if (!floorManual && old.floorPricePct !== null && old.floorPricePct > 0) {
+        const computed = Math.min(minOfferPrice, Math.round((minOfferPrice * old.floorPricePct) / 100 / 1000) * 1000)
+        if (old.floorPricePerKg !== computed) {
+          return { ...old, floorPricePerKg: computed }
+        }
+      } else if (old.floorPricePerKg !== null && old.floorPricePerKg > minOfferPrice) {
+        return {
+          ...old,
+          floorPricePerKg: minOfferPrice,
+          floorPricePct: 100,
+        }
+      }
+      return old
+    })
+  }, [minOfferPrice, floorManual])
 
-  const lotInvalid = missingLotLabels.length > 0 || lotErrors.length > 0
+  const survivalInvalid =
+    f.survivalThresholdPct !== null && (f.survivalThresholdPct < 60 || f.survivalThresholdPct > 95)
+  const remunInvalid =
+    f.baseRemunerationPct !== null && (f.baseRemunerationPct < 5 || f.baseRemunerationPct > 40)
+  const preorderInvalid =
+    f.minPreorderRatioPct !== null && (f.minPreorderRatioPct < 0 || f.minPreorderRatioPct > 100)
+  const floorOverOffer =
+    f.floorPricePerKg !== null && minOfferPrice !== null && f.floorPricePerKg > minOfferPrice
+
+  // Kiểm tra thiếu / lỗi Bước 1
+  const missingStep1: string[] = []
+  const errorsStep1: string[] = []
+  if (!f.title.trim()) missingStep1.push('Tên Lô')
+  if (!f.plannedQuantity || f.plannedQuantity <= 0) missingStep1.push('Số hộp đưa vào nuôi')
+  if (overBoxes) errorsStep1.push(`Số hộp vượt quá ${freeBoxes} hộp trống`)
+  if (!f.holdingDays) missingStep1.push('Số ngày nuôi')
+  else if (holdingInvalid) errorsStep1.push(`Số ngày nuôi phải từ ${bounds.minDays} đến ${bounds.maxDays} ngày`)
+  if (!f.sourcingLeadDays) missingStep1.push('Thời gian chuẩn bị bắt giống')
+  else if (leadDaysInvalid) errorsStep1.push('Thời gian chuẩn bị bắt giống phải từ 1 đến 14 ngày')
+  missingStep1.push(...costMetrics.missing)
+  errorsStep1.push(...costMetrics.errors)
+  if (f.minCapitalPct === null) missingStep1.push('Tỷ lệ vốn tối thiểu mở Lô')
+  else if (minCapitalPctInvalid) errorsStep1.push('Tỷ lệ vốn tối thiểu phải từ 50% đến 100%')
+  if (!effectiveMinViableBasis.trim() && minViable.minViableCapital > 0) missingStep1.push('Căn cứ vốn tối thiểu')
+
+  const step1Invalid = missingStep1.length > 0 || errorsStep1.length > 0
 
   useEffect(() => {
-    onLotReadyChange?.(!lotInvalid)
-  }, [lotInvalid, onLotReadyChange])
+    onStep1ReadyChange?.(!step1Invalid)
+  }, [step1Invalid, onStep1ReadyChange])
 
-  const missingPriceLabels: string[] = []
-  const priceErrors: string[] = []
-  if (!offers || offers.length === 0) missingPriceLabels.push('Quy cách chào bán')
-  if (!f.floorPricePerKg) missingPriceLabels.push('Giá sàn')
-  else if (minOffer !== null && f.floorPricePerKg > minOffer) priceErrors.push(`Giá sàn không cao hơn ${formatVnd(minOffer)}`)
-  if (!f.offtakeBuyerPartyId) missingPriceLabels.push('Bên thu mua')
-  if (!f.minViableCapital) missingPriceLabels.push('Vốn tối thiểu')
-  if (!f.minViableBasis.trim()) missingPriceLabels.push('Căn cứ vốn tối thiểu')
-  if (f.minPreorderRatioPct == null) missingPriceLabels.push('Tỷ lệ cọc tối thiểu')
-  else if (f.minPreorderRatioPct > 100) priceErrors.push('Tỷ lệ cọc tối thiểu không quá 100%')
-  if (threshold === null || base === null) missingPriceLabels.push('Ngưỡng sống & thù lao')
-  if (customTiers && tiers.some((t) => t.from === null || t.to === null || t.rate === null)) missingPriceLabels.push('Các bậc thù lao')
+  // Kiểm tra thiếu / lỗi Bước 2
+  const missingStep2: string[] = [...offerCheck.missing]
+  const errorsStep2: string[] = [...offerCheck.errors]
+  if (!f.offtakeBuyerPartyId) missingStep2.push('Bên cam kết thu mua')
+  if (!f.floorPricePerKg || f.floorPricePerKg <= 0) missingStep2.push('Giá sàn thu mua cuối vụ')
+  else if (floorOverOffer) errorsStep2.push(`Giá sàn không được cao hơn ${formatVnd(minOfferPrice!)}`)
+  if (!f.deliveryRadiusKm) missingStep2.push('Bán kính giao')
+  else if (radiusError(f.deliveryRadiusKm)) errorsStep2.push(radiusError(f.deliveryRadiusKm)!)
+  if (!f.saleDays || f.saleDays <= 0) missingStep2.push('Số ngày bán')
+  if (f.minPreorderRatioPct === null) missingStep2.push('Tỷ lệ đặt mua trước tối thiểu')
+  else if (preorderInvalid) errorsStep2.push('Tỷ lệ đặt mua trước phải từ 0% đến 100%')
+  if (f.survivalThresholdPct === null) missingStep2.push('Tỷ lệ cua sống cam kết')
+  else if (survivalInvalid) errorsStep2.push('Tỷ lệ cua sống cam kết phải từ 60% đến 95%')
+  if (f.baseRemunerationPct === null) missingStep2.push('Thù lao công nuôi')
+  else if (remunInvalid) errorsStep2.push('Thù lao công nuôi phải từ 5% đến 40%')
 
-  const priceInvalid = missingPriceLabels.length > 0 || priceErrors.length > 0
+  const step2Invalid = missingStep2.length > 0 || errorsStep2.length > 0
 
   const missingSummaryText = (() => {
-    const errs = part === 'lo' ? lotErrors : priceErrors
-    const miss = part === 'lo' ? missingLotLabels : missingPriceLabels
+    const errs = part === 'ke-hoach' ? errorsStep1 : errorsStep2
+    const miss = part === 'ke-hoach' ? missingStep1 : missingStep2
     if (errs.length > 0 && miss.length > 0) return `${errs[0]} · Còn thiếu: ${miss.join(', ')}`
     if (errs.length > 0) return errs.join(' · ')
     if (miss.length > 0) return `Còn thiếu: ${miss.join(', ')}`
     return ''
   })()
-  const hasHardError = (part === 'lo' ? lotErrors : priceErrors).length > 0
-
-  const expectedHarvestIso =
-    f.expectedReceiptDate && !receiptDateInvalid && f.hasHolding && f.holdingDays
-      ? addDaysIso(f.expectedReceiptDate, f.holdingDays)
-      : ''
-
-  const estimatedTotalKg =
-    f.plannedQuantity && f.expectedAvgWeightG
-      ? Math.round((f.plannedQuantity * f.expectedAvgWeightG) / 100) / 10
-      : null
-
-  const submit = (e: FormEvent) => {
-    e.preventDefault()
-    if (part === 'lo') { if (!lotInvalid) onPart('gia'); return }
-    if (lotInvalid) return onPart('lo')
-    if (priceInvalid || !offers) return
-    save.mutate({
-      title: f.title.trim(), crabType: f.crabType, plannedQuantity: f.plannedQuantity ?? 0, hasHolding: f.hasHolding,
-      holdingDays: f.hasHolding ? f.holdingDays : null, restockCutoffDays: f.hasHolding ? f.restockCutoffDays : null,
-      expectedAvgWeightG: f.expectedAvgWeightG ?? 0, expectedGrade: f.expectedGrade.trim() || null, saleDays: f.saleDays ?? 14,
-      deliveryRadiusKm: f.deliveryRadiusKm ?? DEFAULT_DELIVERY_KM, dispatchSiteId: f.dispatchSiteId ? Number(f.dispatchSiteId) : null,
-      expectedReceiptDate: f.expectedReceiptDate, minViableCapital: f.minViableCapital, minViableBasis: f.minViableBasis.trim(),
-      survivalThresholdPct: threshold, minPreorderRatioPct: f.minPreorderRatioPct, baseRemunerationPct: base,
-      remunerationTiers: customTiers ? tiers.map((t) => ({ survivalFromPct: t.from ?? 0, survivalToPct: t.to ?? 0, ratePct: t.rate ?? 0 })) : [],
-      floorPricePerKg: f.floorPricePerKg ?? 0, offtakeBuyerPartyId: Number(f.offtakeBuyerPartyId), settlementBasis: f.settlementBasis, offers,
-    })
-  }
+  const hasHardError = (part === 'ke-hoach' ? errorsStep1 : errorsStep2).length > 0
 
   const handleCrabTypeChange = (nextCrabType: string) => {
+    const nextBounds = rasCycleBounds(nextCrabType)
+    setFloorManual(false)
     setF((old) => ({
       ...old,
       crabType: nextCrabType,
+      holdingDays: nextBounds.defaultDays,
+      title: titleTouched ? old.title : defaultBatchTitle(nextCrabType),
       offers: {},
-      title: titleTouched ? old.title : defaultBatchTitle(nextCrabType, old.expectedReceiptDate),
+      floorPricePerKg: null,
+      floorPricePct: 85,
     }))
   }
 
-  const handleReceiptDateChange = (nextIso: string) => {
-    setF((old) => ({
-      ...old,
-      expectedReceiptDate: nextIso,
-      title: titleTouched ? old.title : defaultBatchTitle(old.crabType, nextIso),
-    }))
+  const handleFloorChip = (pct: number) => {
+    setFloorManual(false)
+    const computed =
+      minOfferPrice !== null
+        ? Math.min(minOfferPrice, Math.round((minOfferPrice * pct) / 100 / 1000) * 1000)
+        : null
+    setF((old) => ({ ...old, floorPricePct: pct, floorPricePerKg: computed }))
   }
 
-  const moreLabel = f.hasHolding
-    ? 'Tuỳ chọn thêm (số ngày bán, hạn thả bù, hạng dự kiến, nơi xuất hàng, quyết toán)'
-    : 'Tuỳ chọn thêm (số ngày bán, hạng dự kiến, nơi xuất hàng, quyết toán)'
+  const handleFloorVndChange = (val: number | null) => {
+    setFloorManual(true)
+    const clamped = val !== null && minOfferPrice !== null && val > minOfferPrice ? minOfferPrice : val
+    const derivedPct =
+      clamped !== null && minOfferPrice && minOfferPrice > 0
+        ? Math.max(1, Math.min(100, Math.round((clamped / minOfferPrice) * 100)))
+        : null
+    setF((old) => ({ ...old, floorPricePerKg: clamped, floorPricePct: derivedPct }))
+  }
+
+  const submit = (e: FormEvent) => {
+    e.preventDefault()
+    if (part === 'ke-hoach') {
+      if (!step1Invalid) onPart('gia-ban')
+      return
+    }
+    if (step1Invalid) {
+      onPart('ke-hoach')
+      return
+    }
+    if (step2Invalid || !offersReq || !f.plannedQuantity) return
+
+    const batchBody: BatchRequest = {
+      title: f.title.trim(),
+      crabType: f.crabType,
+      plannedQuantity: f.plannedQuantity,
+      hasHolding: true,
+      holdingDays: f.holdingDays,
+      restockCutoffDays: f.holdingDays ? Math.max(1, Math.floor(f.holdingDays / 2)) : 15,
+      sourcingLeadDays: f.sourcingLeadDays ?? 3,
+      expectedAvgWeightG: null,
+      expectedGrade: null,
+      expectedReceiptDate: batch?.expectedReceiptDate ?? null,
+      saleDays: f.saleDays ?? 14,
+      deliveryRadiusKm: f.deliveryRadiusKm ?? DEFAULT_DELIVERY_KM,
+      dispatchSiteId: f.dispatchSiteId ? Number(f.dispatchSiteId) : (dispatchSites.length === 1 ? dispatchSites[0].siteId : null),
+      minViableCapital: minViable.minViableCapital,
+      minViableBasis: effectiveMinViableBasis.trim(),
+      survivalThresholdPct: f.survivalThresholdPct,
+      minPreorderRatioPct: f.minPreorderRatioPct,
+      baseRemunerationPct: f.baseRemunerationPct,
+      remunerationTiers: [],
+      floorPricePerKg: f.floorPricePerKg ?? 0,
+      offtakeBuyerPartyId: Number(f.offtakeBuyerPartyId),
+      settlementBasis: 'StandardCost',
+      offers: offersReq,
+    }
+    const costBody = costPlanDraftToRequest(f.costPlan, f.plannedQuantity)
+    saveAll.mutate({ batchBody, costBody })
+  }
 
   return (
     <div className="bf-layout">
       <form className="bf-main" onSubmit={submit} noValidate>
-        {part === 'lo' ? (
-          <OpPanel
-            title="Thông tin Lô"
-            lead={<span className="bf-required-note">Các trường có <b className="op-danger">*</b> là bắt buộc.</span>}
-          >
-            <div className="op-form">
-              <Field label="Tên Lô" required>
-                <Input
-                  value={f.title}
-                  maxLength={200}
-                  onChange={(e) => {
-                    setTitleTouched(true)
-                    set('title', e.target.value)
-                  }}
-                  placeholder="ví dụ: Cua thịt vỗ béo — đợt tháng 12"
-                />
-              </Field>
+        {part === 'ke-hoach' ? (
+          <>
+            {/* Khối 1: Quy mô nuôi RAS (Mắt xích 1 → 4) */}
+            <OpPanel
+              title="Quy mô nuôi RAS"
+              lead={<span className="bf-required-note">Các trường có <b className="op-danger">*</b> là bắt buộc.</span>}
+            >
+              <div className="op-form">
+                {/* Mắt xích 1: Trại nuôi */}
+                {dispatchSites.length >= 2 ? (
+                  <Field label="Trại nuôi" required>
+                    <Select value={f.dispatchSiteId} onChange={(e) => set('dispatchSiteId', e.target.value)}>
+                      <option value="">Trại chính mặc định</option>
+                      {dispatchSites.map((s) => (
+                        <option key={s.siteId} value={s.siteId} disabled={s.latitude === null}>
+                          {s.name}{s.latitude === null ? ' (chưa có toạ độ)' : ''}
+                        </option>
+                      ))}
+                    </Select>
+                  </Field>
+                ) : (
+                  <div className="bf-site-badge">
+                    <span>
+                      <b>{dispatchSites[0]?.name ? `Trại chính (${dispatchSites[0].name})` : 'Trại chính'}</b>
+                      {' · '}
+                      {freeBoxes !== null ? (
+                        <>đang trống <b>{new Intl.NumberFormat('vi-VN').format(freeBoxes)}</b> hộp</>
+                      ) : (
+                        'đang kiểm tra số hộp trống…'
+                      )}
+                    </span>
+                    <a className="op-link" href={freeBoxes === 0 ? '/operator/boxes?wizard=1' : '/operator/boxes'}>
+                      {freeBoxes === 0 ? 'Dựng kệ / thêm hộp →' : 'Xem sơ đồ hộp →'}
+                    </a>
+                  </div>
+                )}
 
-              <Field label="Loại cua" required>
-                <Select value={f.crabType} onChange={(e) => handleCrabTypeChange(e.target.value)}>
-                  {CRAB_TYPES.map((c) => <option key={c} value={c}>{label('crabType', c)}</option>)}
-                </Select>
-              </Field>
+                {sites.isSuccess && !dispatchSites.some((site) => site.latitude != null && site.longitude != null) && (
+                  <OpNote tone="info">
+                    <a className="op-link" href="/dang-ky-ho-nuoi#vi-tri-trai-chinh">Xác nhận vị trí trại chính</a>
+                    {' '}để tính khoảng cách giao hàng cho Lô.
+                  </OpNote>
+                )}
 
-              <Field label="Hình thức nuôi" required>
-                <RadioCards<'yes' | 'no'>
-                  value={f.hasHolding ? 'yes' : 'no'}
-                  onChange={(v) => set('hasHolding', v === 'yes')}
-                  options={[
-                    { value: 'yes', label: 'Có lưu nuôi', hint: 'Nuôi từng con trong hộp RAS tại trại (mỗi con 1 hộp)' },
-                    { value: 'no', label: 'Không lưu nuôi', hint: 'Mua về, kiểm phẩm rồi giao luôn, không dùng hộp' },
-                  ]}
-                />
-              </Field>
+                {/* Mắt xích 2: Loại cua nuôi (trước Tên Lô) */}
+                <Field label="Loại cua nuôi" required hint={`Chu kỳ RAS chuẩn: mặc định ${bounds.defaultDays} ngày (khung ${bounds.minDays}–${bounds.maxDays} ngày).`}>
+                  <Select value={f.crabType} onChange={(e) => handleCrabTypeChange(e.target.value)}>
+                    {CRAB_TYPES.map((c) => (
+                      <option key={c} value={c}>{label('crabType', c)}</option>
+                    ))}
+                  </Select>
+                </Field>
 
-              <div className="op-form__row">
-                <Field
-                  label="Số con"
-                  required
-                  hint={
-                    f.hasHolding && freeBoxes !== null ? (
-                      <>
-                        Trại còn <b>{freeBoxes}</b> hộp trống ·{' '}
-                        <a className="op-link" href={freeBoxes === 0 ? '/operator/boxes?wizard=1' : '/operator/boxes'}>
-                          {freeBoxes === 0 ? 'Dựng kệ / thêm hộp nuôi →' : 'Xem sơ đồ hộp →'}
-                        </a>
-                      </>
-                    ) : undefined
-                  }
-                  error={
-                    overBoxes ? (
-                      <>
-                        Vượt quá {freeBoxes} hộp trống của trại.{' '}
-                        <a className="op-link" href="/operator/boxes">Xem sơ đồ hộp →</a>
-                      </>
-                    ) : undefined
-                  }
-                >
-                  <NumberInput
-                    unit="con"
-                    max={100000}
-                    placeholder="ví dụ 200"
-                    value={f.plannedQuantity}
-                    onChange={(v) => set('plannedQuantity', v)}
+                {/* Mắt xích 3: Tên Lô */}
+                <Field label="Tên Lô" required>
+                  <Input
+                    value={f.title}
+                    maxLength={200}
+                    onChange={(e) => {
+                      setTitleTouched(true)
+                      set('title', e.target.value)
+                    }}
+                    placeholder="ví dụ: Cua thịt vỗ béo — đợt tháng 12"
                   />
                 </Field>
 
-                <Field
-                  label="Khối lượng trung bình"
-                  required
-                  error={weightTooLow ? 'Khối lượng trung bình phải từ 50 g trở lên' : undefined}
-                >
-                  <NumberInput
-                    unit="g"
-                    max={5000}
-                    placeholder="ví dụ 250"
-                    value={f.expectedAvgWeightG}
-                    onChange={(v) => set('expectedAvgWeightG', v)}
-                  />
-                </Field>
-              </div>
+                {/* Mắt xích 4: Quy mô & Thời gian */}
+                <div className="op-form__row">
+                  <Field
+                    label="Số hộp đưa vào nuôi"
+                    required
+                    hint={
+                      freeBoxes !== null && !overBoxes ? (
+                        <>Mỗi con 1 hộp RAS · còn <b>{new Intl.NumberFormat('vi-VN').format(freeBoxes)}</b> hộp trống</>
+                      ) : undefined
+                    }
+                    error={
+                      overBoxes ? (
+                        <>
+                          Vượt quá {freeBoxes} hộp trống của trại.{' '}
+                          <a className="op-link" href="/operator/boxes">Xem sơ đồ hộp →</a>
+                        </>
+                      ) : undefined
+                    }
+                  >
+                    <NumberInput
+                      unit="con"
+                      max={100000}
+                      placeholder="ví dụ 40"
+                      value={f.plannedQuantity}
+                      onChange={(v) => set('plannedQuantity', v)}
+                    />
+                  </Field>
 
-              <div className="op-form__row">
-                <Field
-                  label="Ngày nhận cua dự kiến"
-                  required
-                  hint={!receiptDateInvalid ? 'Định dạng dd/mm/yyyy, sau hôm nay' : undefined}
-                  error={receiptDateInvalid ? 'Ngày nhận cua phải sau hôm nay' : undefined}
-                >
-                  <DateInput
-                    min={tomorrow}
-                    value={f.expectedReceiptDate}
-                    onChange={handleReceiptDateChange}
-                    aria-label="Ngày nhận cua dự kiến"
-                  />
-                </Field>
-
-                {f.hasHolding && (
-                  <Field label="Số ngày nuôi" required hint="Số ngày nuôi: mặc định 30">
+                  <Field
+                    label="Số ngày nuôi"
+                    required
+                    hint={!holdingInvalid ? `Khung sinh học ${bounds.minDays}–${bounds.maxDays} ngày` : undefined}
+                    error={holdingInvalid ? `Số ngày nuôi phải từ ${bounds.minDays} đến ${bounds.maxDays} ngày` : undefined}
+                  >
                     <NumberInput
                       unit="ngày"
-                      max={365}
-                      placeholder="30"
+                      max={bounds.maxDays}
+                      placeholder={String(bounds.defaultDays)}
                       value={f.holdingDays}
                       onChange={(v) => set('holdingDays', v)}
                     />
                   </Field>
-                )}
+                </div>
+
+                <Field
+                  label="Thời gian chuẩn bị bắt giống sau chốt vốn"
+                  required
+                  hint={!leadDaysInvalid ? 'Mặc định 3 ngày (1–14 ngày). Hệ thống tự cộng vào Hạn gọi vốn khi Admin duyệt để ra Ngày nhận cua dự kiến.' : undefined}
+                  error={leadDaysInvalid ? 'Thời gian chuẩn bị bắt giống phải từ 1 đến 14 ngày' : undefined}
+                >
+                  <NumberInput
+                    unit="ngày"
+                    max={14}
+                    placeholder="3"
+                    value={f.sourcingLeadDays}
+                    onChange={(v) => set('sourcingLeadDays', v)}
+                  />
+                </Field>
               </div>
+            </OpPanel>
 
-              <Field label="Bán kính giao tối đa" required hint={radiusError(f.deliveryRadiusKm) ? undefined : radiusHint} error={radiusError(f.deliveryRadiusKm)}>
-                <NumberInput unit="km" max={1000} placeholder={String(DEFAULT_DELIVERY_KM)} value={f.deliveryRadiusKm} onChange={(v) => set('deliveryRadiusKm', v)} />
-              </Field>
+            {/* Khối 2: Bảng Dự toán Chi phí trực tiếp của Lô (Mắt xích 5a → 5c) */}
+            <CostPlanEditor
+              plannedQuantity={f.plannedQuantity}
+              holdingDays={f.holdingDays}
+              value={f.costPlan}
+              onChange={(next) => set('costPlan', next)}
+              metrics={costMetrics}
+            />
 
-              <OpMore label={moreLabel}>
-                <div className="op-form__row">
-                  <Field label="Số ngày bán">
-                    <NumberInput unit="ngày" max={180} value={f.saleDays} onChange={(v) => set('saleDays', v)} />
-                  </Field>
-                  {f.hasHolding && (
-                    <Field label="Hạn thả bù" hint="Tính từ ngày thả đầu tiên">
-                      <NumberInput unit="ngày" max={365} value={f.restockCutoffDays} onChange={(v) => set('restockCutoffDays', v)} />
-                    </Field>
-                  )}
-                </div>
-                <div className="op-form__row">
-                  <Field label="Hạng dự kiến">
-                    <Input value={f.expectedGrade} maxLength={50} onChange={(e) => set('expectedGrade', e.target.value)} placeholder="Đặc cấp, Cấp 1" />
-                  </Field>
-                  <Field label="Nơi xuất hàng">
-                    <Select value={f.dispatchSiteId} onChange={(e) => set('dispatchSiteId', e.target.value)}>
-                      <option value="">Trại mặc định</option>
-                      {dispatchSites.map((s) => <option key={s.siteId} value={s.siteId} disabled={s.latitude === null}>{s.name}{s.latitude === null ? ' (chưa có toạ độ)' : ''}</option>)}
-                    </Select>
-                  </Field>
-                  <Field label="Cơ sở quyết toán">
-                    <Select value={f.settlementBasis} onChange={(e) => set('settlementBasis', e.target.value)}>
-                      <option value="StandardCost">Theo Chi phí chuẩn</option>
-                      <option value="ActualCost">Theo chi phí thực tế</option>
-                    </Select>
-                  </Field>
-                </div>
-                {sites.isSuccess && !dispatchSites.some((site) => site.latitude != null && site.longitude != null) && (
-                  <OpNote tone="info">
-                    <a className="op-link" href="/dang-ky-ho-nuoi#vi-tri-trai-chinh">Xác nhận vị trí trại chính</a>
-                    {' '}để tính khoảng cách giao hàng cho lô.
-                  </OpNote>
+            {/* Khối 3: Điều kiện Vốn mở vụ (Mắt xích 6) */}
+            <OpPanel
+              title="Điều kiện Vốn mở vụ"
+              subtitle="Chọn tỷ lệ tối thiểu trên Tổng Vốn mục tiêu để Lô đủ điều kiện khởi chạy."
+            >
+              <div className="op-form">
+                <Field
+                  label="Tỷ lệ vốn tối thiểu mở Lô (% Vốn mục tiêu)"
+                  required
+                  error={minCapitalPctInvalid ? 'Tỷ lệ vốn tối thiểu phải từ 50% đến 100%' : undefined}
+                >
+                  <div className="bf-chips-row">
+                    <div className="bf-chips" role="group" aria-label="Chọn tỷ lệ vốn tối thiểu mở Lô">
+                      {MIN_CAPITAL_CHIPS.map((pct) => (
+                        <button
+                          key={pct}
+                          type="button"
+                          className={`bf-chip${f.minCapitalPct === pct ? ' is-on' : ''}`}
+                          onClick={() => set('minCapitalPct', pct)}
+                        >
+                          {pct}%
+                        </button>
+                      ))}
+                    </div>
+                    <div className="bf-chips-input">
+                      <DecimalInput
+                        sm
+                        unit="%"
+                        value={f.minCapitalPct}
+                        onChange={(v) => set('minCapitalPct', v)}
+                        aria-label="Tỷ lệ vốn tối thiểu mở Lô (%)"
+                      />
+                    </div>
+                  </div>
+                </Field>
+
+                {minViable.minViableCapital > 0 && f.plannedQuantity ? (
+                  <p className="bf-derived-note">
+                    Tương đương nuôi tối thiểu{' '}
+                    <b>{minViable.minViableCrabs}/{f.plannedQuantity} con</b> ={' '}
+                    <b className="rd-num">{formatVnd(minViable.minViableCapital)}</b>
+                    {costMetrics.targetCapital > 0 && (
+                      <span className="rd-muted"> (trên Vốn mục tiêu {formatVnd(costMetrics.targetCapital)})</span>
+                    )}
+                  </p>
+                ) : (
+                  <p className="bf-derived-note rd-muted">
+                    Hoàn thành Số hộp và Dự toán chi phí ở trên để tính Vốn tối thiểu mở Lô.
+                  </p>
                 )}
-              </OpMore>
-            </div>
-          </OpPanel>
+
+                <Field label="Căn cứ vốn tối thiểu" required>
+                  <TextArea
+                    rows={2}
+                    maxLength={300}
+                    value={effectiveMinViableBasis}
+                    onChange={(e) => {
+                      setBasisTouched(true)
+                      set('minViableBasis', e.target.value)
+                    }}
+                    placeholder="Hệ thống tự điền theo tỷ lệ % đàn đã chọn"
+                  />
+                </Field>
+              </div>
+            </OpPanel>
+          </>
         ) : (
           <>
+            {/* Khối 1 Bước 2: Bảng giá bán sỉ theo quy cách (Mắt xích 7) */}
             <OpPanel
-              title="Giá bán"
-              subtitle="Chọn quy cách sẽ bán rồi điền giá, khối lượng mỗi con và số con."
+              title="Bảng giá bán sỉ theo quy cách"
+              subtitle="Chọn các quy cách thương phẩm sẽ chào bán và nhập giá mỗi kg."
               lead={<span className="bf-required-note">Các trường có <b className="op-danger">*</b> là bắt buộc.</span>}
             >
-              <BatchOffersEditor crabType={f.crabType} value={f.offers} onChange={(next) => set('offers', next)} expectedWeightG={f.expectedAvgWeightG} />
-              <div className="op-form__row">
-                <Field label="Giá sàn mỗi kg" required hint="Không cao hơn giá chào thấp nhất">
-                  <MoneyInput value={f.floorPricePerKg} onChange={(v) => set('floorPricePerKg', v)} />
-                </Field>
+              <BatchOffersEditor
+                crabType={f.crabType}
+                value={f.offers}
+                onChange={(next) => set('offers', next)}
+                costPerCrab={costMetrics.costPerCrab}
+              />
+            </OpPanel>
+
+            {/* Khối 2 Bước 2: Bảo vệ đầu ra & Điều kiện đặt trước (Mắt xích 8) */}
+            <OpPanel
+              title="Bảo vệ đầu ra &amp; Điều kiện đặt trước"
+              subtitle="Cam kết thu mua vét lô và giá sàn bảo vệ dòng tiền cuối vụ."
+            >
+              <div className="op-form">
                 <div className="op-field">
-                  <label className="op-label" htmlFor="bf-offtake-buyer">Bên cam kết thu mua <b className="op-danger">*</b></label>
+                  <label className="op-label" htmlFor="bf-offtake-buyer">
+                    Bên cam kết thu mua vét lô <b className="op-danger">*</b>
+                  </label>
                   <div className="bf-select-add">
-                    <Select id="bf-offtake-buyer" value={f.offtakeBuyerPartyId} onChange={(e) => set('offtakeBuyerPartyId', e.target.value)}>
-                      <option value="">Chọn đối tác</option>
-                      {batch?.offtakeBuyer && !(buyers.data ?? []).some((p) => p.partyId === batch.offtakeBuyer?.partyId) && !createdBuyers.some((p) => p.partyId === batch.offtakeBuyer?.partyId) && (
-                        <option value={batch.offtakeBuyer.partyId}>{batch.offtakeBuyer.legalName}</option>
-                      )}
-                      {createdBuyers.filter((c) => !(buyers.data ?? []).some((p) => p.partyId === c.partyId)).map((c) => (
-                        <option key={c.partyId} value={c.partyId}>{c.legalName}</option>
+                    <Select
+                      id="bf-offtake-buyer"
+                      value={f.offtakeBuyerPartyId}
+                      onChange={(e) => set('offtakeBuyerPartyId', e.target.value)}
+                    >
+                      <option value="">Chọn đối tác thu mua</option>
+                      {batch?.offtakeBuyer &&
+                        !(buyers.data ?? []).some((p) => p.partyId === batch.offtakeBuyer?.partyId) &&
+                        !createdBuyers.some((p) => p.partyId === batch.offtakeBuyer?.partyId) && (
+                          <option value={batch.offtakeBuyer.partyId}>{batch.offtakeBuyer.legalName}</option>
+                        )}
+                      {createdBuyers
+                        .filter((c) => !(buyers.data ?? []).some((p) => p.partyId === c.partyId))
+                        .map((c) => (
+                          <option key={c.partyId} value={c.partyId}>{c.legalName}</option>
+                        ))}
+                      {(buyers.data ?? []).map((p) => (
+                        <option key={p.partyId} value={p.partyId}>{p.legalName}</option>
                       ))}
-                      {(buyers.data ?? []).map((p) => <option key={p.partyId} value={p.partyId}>{p.legalName}</option>)}
                     </Select>
-                    <OpBtn type="button" variant="ghost" onClick={() => setAddingBuyer(true)} aria-label="Thêm đối tác thu mua" title="Thêm bên cam kết thu mua">
+                    <OpBtn
+                      type="button"
+                      variant="ghost"
+                      onClick={() => setAddingBuyer(true)}
+                      aria-label="Thêm đối tác thu mua"
+                      title="Thêm bên cam kết thu mua"
+                    >
                       <Plus size={16} /> Thêm
                     </OpBtn>
                   </div>
                 </div>
-              </div>
-              {buyers.data?.length === 0 && createdBuyers.length === 0 && (
-                <OpNote tone="info">Chưa có bên cam kết thu mua nào. Bấm nút <b>+ Thêm</b> ở trên để tạo và chọn ngay.</OpNote>
-              )}
-            </OpPanel>
+                {buyers.data?.length === 0 && createdBuyers.length === 0 && (
+                  <OpNote tone="info">Chưa có bên cam kết thu mua nào. Bấm nút <b>+ Thêm</b> ở trên để tạo và chọn ngay.</OpNote>
+                )}
 
-            <OpPanel title="Vốn và thù lao" subtitle="Vốn mục tiêu tính ở bước chi phí. Hạn gọi vốn do Admin đặt khi duyệt.">
-              <div className="op-form">
+                <Field
+                  label="Giá sàn thu mua cuối vụ (đ/kg)"
+                  required
+                  hint={
+                    minOfferPrice
+                      ? `Không cao hơn giá chào thấp nhất (${formatVnd(minOfferPrice)}/kg)`
+                      : 'Chọn quy cách và giá chào ở trên để gợi ý theo % giá chào thấp nhất'
+                  }
+                  error={floorOverOffer ? `Giá sàn không được cao hơn ${formatVnd(minOfferPrice!)}/kg` : undefined}
+                >
+                  <div className="bf-floor-control">
+                    <div className="bf-chips" role="group" aria-label="Chọn giá sàn theo % giá chào thấp nhất">
+                      {FLOOR_PCT_CHIPS.map((pct) => (
+                        <button
+                          key={pct}
+                          type="button"
+                          disabled={!minOfferPrice}
+                          className={`bf-chip${!floorManual && f.floorPricePct === pct ? ' is-on' : ''}`}
+                          onClick={() => handleFloorChip(pct)}
+                        >
+                          {pct}%
+                        </button>
+                      ))}
+                    </div>
+                    <MoneyInput
+                      value={f.floorPricePerKg}
+                      onChange={handleFloorVndChange}
+                      placeholder="ví dụ 450.000"
+                    />
+                  </div>
+                </Field>
+
                 <div className="op-form__row">
-                  <Field label="Vốn tối thiểu khả thi" required>
-                    <MoneyInput value={f.minViableCapital} onChange={(v) => set('minViableCapital', v)} />
+                  <Field
+                    label="Bán kính giao sỉ tối đa"
+                    required
+                    hint={radiusError(f.deliveryRadiusKm) ? undefined : radiusHint}
+                    error={radiusError(f.deliveryRadiusKm)}
+                  >
+                    <div className="bf-chips-row">
+                      <div className="bf-chips" role="group" aria-label="Chọn bán kính giao">
+                        {RADIUS_CHIPS.map((km) => (
+                          <button
+                            key={km}
+                            type="button"
+                            className={`bf-chip${f.deliveryRadiusKm === km ? ' is-on' : ''}`}
+                            onClick={() => set('deliveryRadiusKm', km)}
+                          >
+                            {km} km
+                          </button>
+                        ))}
+                      </div>
+                      <div className="bf-chips-input">
+                        <NumberInput
+                          sm
+                          unit="km"
+                          max={300}
+                          value={f.deliveryRadiusKm}
+                          onChange={(v) => set('deliveryRadiusKm', v)}
+                          aria-label="Bán kính giao sỉ tối đa (km)"
+                        />
+                      </div>
+                    </div>
                   </Field>
-                  <Field label="Tỷ lệ cọc tối thiểu" required hint="Cọc đặt trước / số con được góp">
-                    <DecimalInput unit="%" value={f.minPreorderRatioPct} onChange={(v) => set('minPreorderRatioPct', v)} />
-                  </Field>
-                  <Field label="Ngưỡng tỷ lệ sống" required>
-                    <DecimalInput unit="%" value={f.survivalThresholdPct} onChange={(v) => set('survivalThresholdPct', v)} />
-                  </Field>
-                  <Field label="Thù lao khi đạt ngưỡng" required>
-                    <DecimalInput unit="%" value={f.baseRemunerationPct} onChange={(v) => set('baseRemunerationPct', v)} />
+
+                  <Field label="Số ngày bán sau thu hoạch" required hint="Mặc định 14 ngày">
+                    <NumberInput
+                      unit="ngày"
+                      max={180}
+                      placeholder="14"
+                      value={f.saleDays}
+                      onChange={(v) => set('saleDays', v)}
+                    />
                   </Field>
                 </div>
-                <Field label="Căn cứ của vốn tối thiểu" required>
-                  <TextArea rows={2} maxLength={300} value={f.minViableBasis} onChange={(e) => set('minViableBasis', e.target.value)} placeholder="Đủ nuôi 120 con, quy mô nhỏ nhất còn bù được chi phí cố định" />
-                </Field>
-                <OpMore label={customTiers ? 'Bậc thù lao tự khai' : `Bậc thù lao: dưới ngưỡng ${half(base) ?? '…'}%, đạt ngưỡng ${base ?? '…'}%`} defaultOpen={customTiers}>
-                  {!customTiers ? (
-                    <div className="op-inline">
-                      <OpBtn type="button" variant="ghost" sm onClick={() => {
-                        setCustomTiers(true)
-                        if (tiers.length === 0) setTiers([{ id: tierId++, from: 0, to: threshold, rate: half(base) }, { id: tierId++, from: threshold, to: 100, rate: base }])
-                      }}>Tự khai các bậc</OpBtn>
-                    </div>
-                  ) : (
-                    <>
-                      {tiers.map((t, index) => (
-                        <div key={t.id} className="op-subform">
-                          <Field label={`Bậc ${index + 1}: sống từ`}><DecimalInput sm unit="%" value={t.from} onChange={(v) => patchTier(t.id, { from: v })} /></Field>
-                          <Field label="Đến dưới"><DecimalInput sm unit="%" value={t.to} onChange={(v) => patchTier(t.id, { to: v })} /></Field>
-                          <Field label="Thù lao"><DecimalInput sm unit="%" value={t.rate} onChange={(v) => patchTier(t.id, { rate: v })} /></Field>
-                          <OpBtn type="button" variant="ghost" sm disabled={tiers.length <= 1} onClick={() => setTiers((old) => old.filter((x) => x.id !== t.id))} aria-label={`Xoá bậc ${index + 1}`}><Trash2 size={14} /></OpBtn>
-                        </div>
+
+                <Field
+                  label="Tỷ lệ đàn cần khách sỉ đặt mua trước để mở Lô (%)"
+                  required
+                  error={preorderInvalid ? 'Tỷ lệ đặt mua trước phải từ 0% đến 100%' : undefined}
+                >
+                  <div className="bf-chips-row">
+                    <div className="bf-chips" role="group" aria-label="Chọn tỷ lệ đặt mua trước">
+                      {PREORDER_CHIPS.map((pct) => (
+                        <button
+                          key={pct}
+                          type="button"
+                          className={`bf-chip${f.minPreorderRatioPct === pct ? ' is-on' : ''}`}
+                          onClick={() => set('minPreorderRatioPct', pct)}
+                        >
+                          {pct}%
+                        </button>
                       ))}
-                      <div className="op-inline">
-                        <OpBtn type="button" variant="ghost" sm onClick={() => setTiers((old) => [...old, { id: tierId++, from: old[old.length - 1]?.to ?? 0, to: 100, rate: base }])}><Plus size={15} /> Thêm bậc</OpBtn>
-                        <OpBtn type="button" variant="ghost" sm onClick={() => setCustomTiers(false)}>Dùng bậc mặc định</OpBtn>
-                      </div>
-                    </>
-                  )}
-                </OpMore>
+                    </div>
+                    <div className="bf-chips-input">
+                      <DecimalInput
+                        sm
+                        unit="%"
+                        value={f.minPreorderRatioPct}
+                        onChange={(v) => set('minPreorderRatioPct', v)}
+                        aria-label="Tỷ lệ đàn cần đặt mua trước (%)"
+                      />
+                    </div>
+                  </div>
+                </Field>
+              </div>
+            </OpPanel>
+
+            {/* Khối 3 Bước 2: Cam kết sống & Chia công nuôi (Mắt xích 9) */}
+            <OpPanel
+              title="Cam kết sống &amp; Chia công nuôi"
+              subtitle="Hệ thống tự sinh 2 bậc thù lao chuẩn theo ngưỡng tỷ lệ sống bạn cam kết."
+            >
+              <div className="op-form">
+                <div className="op-form__row">
+                  <Field
+                    label="Tỷ lệ cua sống cam kết (%)"
+                    required
+                    hint={!survivalInvalid ? 'Mặc định 85% (khung 60% – 95%)' : undefined}
+                    error={survivalInvalid ? 'Tỷ lệ cua sống cam kết phải từ 60% đến 95%' : undefined}
+                  >
+                    <DecimalInput
+                      unit="%"
+                      value={f.survivalThresholdPct}
+                      onChange={(v) => set('survivalThresholdPct', v)}
+                      placeholder="85"
+                    />
+                  </Field>
+
+                  <Field
+                    label="Thù lao công nuôi từ Quỹ doanh thu (%)"
+                    required
+                    hint={!remunInvalid ? 'Mặc định 20% (khung 5% – 40%)' : undefined}
+                    error={remunInvalid ? 'Thù lao công nuôi phải từ 5% đến 40%' : undefined}
+                  >
+                    <DecimalInput
+                      unit="%"
+                      value={f.baseRemunerationPct}
+                      onChange={(v) => set('baseRemunerationPct', v)}
+                      placeholder="20"
+                    />
+                  </Field>
+                </div>
+
+                <div className="bf-tier-summary">
+                  Khi Lô có lãi (Quỹ doanh thu &gt; 0): Tỷ lệ sống đạt từ{' '}
+                  <b>{f.survivalThresholdPct ?? '…'}%</b> trở lên nhận{' '}
+                  <b>{f.baseRemunerationPct ?? '…'}%</b> Quỹ doanh thu; dưới{' '}
+                  <b>{f.survivalThresholdPct ?? '…'}%</b> nhận{' '}
+                  <b>{halfRate(f.baseRemunerationPct) ?? '…'}%</b> Quỹ doanh thu.
+                </div>
               </div>
             </OpPanel>
           </>
         )}
 
-        {save.isError && <OpNote tone="danger">{errorMessage(save.error)}</OpNote>}
+        {saveAll.isError && <OpNote tone="danger">{errorMessage(saveAll.error)}</OpNote>}
 
         <div className="bf-sticky" role="region" aria-label="Thanh hành động">
           <div className="bf-sticky__meta">
@@ -573,26 +870,27 @@ export default function BatchTermsForm({ batch, part, onPart, onSaved, onLotRead
             )}
           </div>
           <div className="bf-sticky__actions">
-            {part === 'gia' && (
-              <OpBtn type="button" variant="ghost" onClick={() => onPart('lo')}>
+            {part === 'gia-ban' && (
+              <OpBtn type="button" variant="ghost" onClick={() => onPart('ke-hoach')}>
                 <ArrowLeft size={16} /> Quay lại
               </OpBtn>
             )}
             <OpBtn type="button" variant="ghost" onClick={saveDraftNow}>
               <Save size={15} /> Lưu nháp
             </OpBtn>
-            {part === 'lo' ? (
-              <OpBtn type="submit" disabled={lotInvalid}>
+            {part === 'ke-hoach' ? (
+              <OpBtn type="submit" disabled={step1Invalid}>
                 Tiếp tục <ArrowRight size={16} />
               </OpBtn>
             ) : (
-              <OpBtn type="submit" disabled={priceInvalid || save.isPending}>
-                {save.isPending ? 'Đang lưu…' : 'Tiếp tục'} {!save.isPending && <ArrowRight size={16} />}
+              <OpBtn type="submit" disabled={step1Invalid || step2Invalid || saveAll.isPending}>
+                {saveAll.isPending ? 'Đang lưu…' : 'Tiếp tục'} {!saveAll.isPending && <ArrowRight size={16} />}
               </OpBtn>
             )}
           </div>
         </div>
       </form>
+
       {addingBuyer && (
         <QuickAddPartnerDialog
           endpoint="/api/parties/external"
@@ -605,82 +903,87 @@ export default function BatchTermsForm({ batch, part, onPart, onSaved, onLotRead
         />
       )}
 
+      {/* Cột phải Tóm tắt lô đồng bộ tức thì từng phím bấm */}
       <OpAside className="bf-summary">
         <div className="bf-summary__head">
           <span className="bf-summary__eyebrow">Tóm tắt lô</span>
           <b className="bf-summary__title">{f.title.trim() || 'Chưa đặt tên Lô'}</b>
-          <span className="bf-summary__sub">{label('crabType', f.crabType)}</span>
+          <span className="bf-summary__sub">{label('crabType', f.crabType)} · Nuôi hộp RAS</span>
         </div>
 
-        <OpDl items={[
-          {
-            label: 'Hình thức',
-            value: f.hasHolding ? `Có lưu nuôi${f.holdingDays ? ` (${f.holdingDays} ngày)` : ''}` : 'Không lưu nuôi',
-          },
-          {
-            label: 'Số con',
-            value: f.plannedQuantity ? `${new Intl.NumberFormat('vi-VN').format(f.plannedQuantity)} con` : '—',
-          },
-          {
-            label: 'Hộp sẽ chiếm',
-            value: !f.hasHolding ? (
-              <span className="bf-summary__val-muted">Không dùng hộp</span>
-            ) : f.plannedQuantity ? (
-              <span className={overBoxes ? 'bf-summary__val-danger' : 'bf-summary__val-ok'}>
-                {new Intl.NumberFormat('vi-VN').format(f.plannedQuantity)}
-                {freeBoxes !== null ? ` / ${new Intl.NumberFormat('vi-VN').format(freeBoxes)} hộp` : ' hộp'}
-              </span>
-            ) : freeBoxes !== null ? (
-              <span className="bf-summary__val-muted">0 / {new Intl.NumberFormat('vi-VN').format(freeBoxes)} hộp</span>
-            ) : '—',
-          },
-          {
-            label: 'Khối lượng dự kiến',
-            value: f.expectedAvgWeightG
-              ? `${new Intl.NumberFormat('vi-VN').format(f.expectedAvgWeightG)} g/con${estimatedTotalKg !== null ? ` (~${new Intl.NumberFormat('vi-VN').format(estimatedTotalKg)} kg)` : ''}`
-              : '—',
-          },
-          {
-            label: 'Ngày nhận cua',
-            value: f.expectedReceiptDate ? isoToDmy(f.expectedReceiptDate) : '—',
-          },
-          {
-            label: 'Thu hoạch dự kiến',
-            value: !f.hasHolding
-              ? (f.expectedReceiptDate ? isoToDmy(f.expectedReceiptDate) : '—')
-              : (expectedHarvestIso ? isoToDmy(expectedHarvestIso) : '—'),
-          },
-          {
-            label: 'Bán kính giao',
-            value: f.deliveryRadiusKm ? `${f.deliveryRadiusKm} km` : '—',
-          },
-        ]} />
+        <OpDl
+          items={[
+            {
+              label: 'Hộp đưa vào nuôi',
+              value: f.plannedQuantity ? (
+                <span className={overBoxes ? 'bf-summary__val-danger' : 'bf-summary__val-ok'}>
+                  {new Intl.NumberFormat('vi-VN').format(f.plannedQuantity)}
+                  {freeBoxes !== null ? ` / ${new Intl.NumberFormat('vi-VN').format(freeBoxes)} hộp` : ' hộp'}
+                </span>
+              ) : freeBoxes !== null ? (
+                <span className="bf-summary__val-muted">0 / {new Intl.NumberFormat('vi-VN').format(freeBoxes)} hộp</span>
+              ) : '—',
+            },
+            {
+              label: 'Thời gian nuôi',
+              value: f.holdingDays ? `${f.holdingDays} ngày` : '—',
+            },
+            {
+              label: 'Chuẩn bị giống',
+              value: f.sourcingLeadDays ? `Trong vòng ${f.sourcingLeadDays} ngày sau chốt vốn` : '—',
+            },
+            {
+              label: 'Dự phòng thả bù',
+              value: costMetrics.reserveAmount > 0
+                ? `${f.costPlan.reservePct ?? 0}% (${costMetrics.reserveCrabs} con · ${formatVnd(costMetrics.reserveAmount)})`
+                : '—',
+            },
+          ]}
+        />
 
         <div className="bf-summary__divider" />
 
-        <OpDl items={[
-          ...(part === 'gia' || selectedSpecCount > 0 ? [{
-            label: 'Quy cách chào bán',
-            value: selectedSpecCount > 0 ? `${selectedSpecCount} quy cách · ${offeredCount} con` : '—',
-          }] : []),
-          ...(f.floorPricePerKg ? [{
-            label: 'Giá sàn / kg',
-            value: formatVnd(f.floorPricePerKg),
-          }] : []),
-          {
-            label: 'Chi phí chuẩn mỗi con',
-            value: batch?.costPlan
-              ? formatVnd(batch.costPlan.costPerCrab)
-              : <span className="bf-summary__val-muted">Tính ở bước 3</span>,
-          },
-          {
-            label: 'Vốn mục tiêu',
-            value: batch?.costPlan
-              ? formatVnd(batch.targetCapital)
-              : <span className="bf-summary__val-muted">Tính ở bước 3</span>,
-            total: true,
-          },
-        ]} />
+        <OpDl
+          items={[
+            {
+              label: 'Chi phí chuẩn mỗi con',
+              value: costMetrics.costPerCrab > 0 ? formatVnd(costMetrics.costPerCrab) : <span className="bf-summary__val-muted">Chưa đủ chi phí</span>,
+            },
+            {
+              label: 'Vốn tối thiểu mở Lô',
+              value: minViable.minViableCapital > 0
+                ? `${formatVnd(minViable.minViableCapital)} (${f.minCapitalPct ?? 0}%)`
+                : '—',
+            },
+            {
+              label: 'Tổng Vốn mục tiêu',
+              value: costMetrics.targetCapital > 0 ? formatVnd(costMetrics.targetCapital) : <span className="bf-summary__val-muted">—</span>,
+              total: true,
+            },
+          ]}
+        />
+
+        {(part === 'gia-ban' || selectedSpecCount > 0 || f.floorPricePerKg) && (
+          <>
+            <div className="bf-summary__divider" />
+            <OpDl
+              items={[
+                {
+                  label: 'Quy cách chào bán',
+                  value: selectedSpecCount > 0 ? `${selectedSpecCount} quy cách` : '—',
+                },
+                ...(f.floorPricePerKg ? [{
+                  label: 'Giá sàn / kg',
+                  value: formatVnd(f.floorPricePerKg),
+                }] : []),
+                ...(f.survivalThresholdPct !== null && f.baseRemunerationPct !== null ? [{
+                  label: 'Cam kết sống / Thù lao',
+                  value: `${f.survivalThresholdPct}% · ${f.baseRemunerationPct}%`,
+                }] : []),
+              ]}
+            />
+          </>
+        )}
       </OpAside>
     </div>
   )

@@ -40,6 +40,20 @@ export default function AdminBatchReview({ detail }: { detail: AdminBatch }) {
   const approved = detail.approvedAt !== null
   const plan = b.costPlan
   const receipt = formatDate(b.expectedReceiptDate)
+  const leadDays = b.sourcingLeadDays ?? 3
+  const receiptDisplay = b.expectedReceiptDate
+    ? receipt
+    : isP
+      ? `Trong vòng ${leadDays} ngày sau hạn gọi vốn`
+      : '—'
+  const deadlineDate = deadline ? deadline.slice(0, 10) : ''
+  const deadlineAfterReceipt = Boolean(b.expectedReceiptDate && deadlineDate && deadlineDate >= b.expectedReceiptDate)
+  const deadlineBeforeOpen = Boolean(openAt && deadline && openAt >= deadline)
+  const deadlineError = deadlineBeforeOpen
+    ? 'Hạn gọi vốn phải sau giờ mở.'
+    : deadlineAfterReceipt
+      ? `Hạn gọi vốn phải trước ngày nhận cua dự kiến (${receipt}).`
+      : undefined
   // Điều kiện mà backend kiểm khi duyệt; thiếu điều kiện nào thì nêu đúng điều kiện đó.
   const missing = [
     detail.operatorStatus !== 'Approved' && 'hộ nuôi chưa được duyệt',
@@ -47,7 +61,9 @@ export default function AdminBatchReview({ detail }: { detail: AdminBatch }) {
     b.offers.length === 0 && 'chào giá',
     !b.offtakeBuyer && 'bên cam kết thu mua',
   ].filter((m): m is string => !!m)
-  const approveReady = isP ? !!openAt && !!deadline && openAt < deadline : !!preorderDeadline
+  const approveReady = isP
+    ? !!openAt && !!deadline && !deadlineBeforeOpen && !deadlineAfterReceipt
+    : !!preorderDeadline
 
   return (
     <OpPanel
@@ -60,7 +76,7 @@ export default function AdminBatchReview({ detail }: { detail: AdminBatch }) {
           ? { label: 'Vốn mục tiêu', value: formatVnd(b.targetCapital) }
           : { label: 'Giá sàn mỗi kg', value: b.floorPricePerKg ? formatVnd(b.floorPricePerKg) : '—' },
         { label: 'Chi phí chuẩn mỗi con', value: plan ? formatVnd(plan.costPerCrab) : 'Chưa có', tone: plan ? undefined : 'warn' },
-        { label: 'Nhận cua dự kiến', value: receipt || '—' },
+        { label: 'Nhận cua dự kiến', value: receiptDisplay },
       ]} />
 
       {pending && missing.length > 0 && <OpNote tone="danger">Chưa duyệt được, còn thiếu: {missing.join(', ')}.</OpNote>}
@@ -106,9 +122,23 @@ export default function AdminBatchReview({ detail }: { detail: AdminBatch }) {
               <Field label="Mở gọi vốn lúc" required>
                 <Input type="datetime-local" value={openAt} onChange={(e) => setOpenAt(e.target.value)} />
               </Field>
-              <Field label="Hạn gọi vốn" required hint={receipt ? `Trước ngày nhận cua ${receipt}` : undefined}
-                error={openAt && deadline && openAt >= deadline ? 'Hạn gọi vốn phải sau giờ mở.' : undefined}>
-                <Input type="datetime-local" value={deadline} min={openAt} onChange={(e) => setDeadline(e.target.value)} />
+              <Field
+                label="Hạn gọi vốn"
+                required
+                hint={
+                  b.expectedReceiptDate
+                    ? `Trước ngày nhận cua ${receipt}`
+                    : `Ngày nhận cua dự kiến sẽ tự tính = Hạn gọi vốn + ${leadDays} ngày chuẩn bị giống.`
+                }
+                error={deadlineError}
+              >
+                <Input
+                  type="datetime-local"
+                  value={deadline}
+                  min={openAt}
+                  max={b.expectedReceiptDate ? `${b.expectedReceiptDate}T00:00` : undefined}
+                  onChange={(e) => setDeadline(e.target.value)}
+                />
               </Field>
             </div>
           ) : (

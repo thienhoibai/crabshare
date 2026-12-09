@@ -426,12 +426,13 @@ export interface BatchRequest {
   hasHolding?: boolean
   holdingDays?: number | null
   restockCutoffDays?: number | null
-  expectedAvgWeightG?: number
+  sourcingLeadDays?: number
+  expectedAvgWeightG?: number | null
   expectedGrade?: string | null
   saleDays?: number
   deliveryRadiusKm?: number
   dispatchSiteId?: number | null
-  expectedReceiptDate?: string
+  expectedReceiptDate?: string | null
   minViableCapital?: number | null
   minViableBasis?: string | null
   survivalThresholdPct?: number | null
@@ -487,6 +488,7 @@ export interface BatchResponse {
   canSubmit: boolean
   canCancel: boolean
   minPreorderRatioPct?: number | null
+  sourcingLeadDays: number
 }
 
 export interface BoxEvidenceResponse {
@@ -1633,8 +1635,8 @@ export interface NotificationPage {
 export interface OfferRequest {
   specCode: string
   pricePerKg?: number
-  conversionWeightG?: number
-  offeredQuantity?: number
+  conversionWeightG?: number | null
+  offeredQuantity?: number | null
 }
 
 export interface OfferResponse {
