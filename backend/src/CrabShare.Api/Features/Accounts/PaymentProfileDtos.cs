@@ -2,7 +2,21 @@ using System.ComponentModel.DataAnnotations;
 
 namespace CrabShare.Api.Features.Accounts;
 
-public sealed class PayoutAccountRequest
+public static class VnBanks
+{
+    public static readonly IReadOnlySet<string> SupportedBankCodes = new HashSet<string>(StringComparer.OrdinalIgnoreCase)
+    {
+        "VCB", "BIDV", "CTG", "ICB", "VBA", "AGRIBANK", "TCB", "MB", "MBBANK",
+        "ACB", "VPB", "TPB", "STB", "HDB", "VIB", "SHB", "OCB", "MSB", "LPB",
+        "SEAB", "EIB", "NAB", "BAB", "ABB", "VAB", "BVB", "KLB", "PGB", "SCB",
+        "NCB", "CAKE", "UBANK", "TIMO",
+    };
+
+    public static bool IsSupported(string? code)
+        => !string.IsNullOrWhiteSpace(code) && SupportedBankCodes.Contains(code.Trim());
+}
+
+public sealed class PayoutAccountRequest : IValidatableObject
 {
     [Required, StringLength(20), RegularExpression(@"^[A-Za-z0-9_-]+$", ErrorMessage = "Mã ngân hàng chỉ gồm chữ, số, dấu gạch ngang hoặc gạch dưới.")]
     public string BankCode { get; set; } = "";
@@ -10,6 +24,12 @@ public sealed class PayoutAccountRequest
     public string AccountNo { get; set; } = "";
     [Required, StringLength(150)]
     public string AccountHolderName { get; set; } = "";
+
+    public IEnumerable<ValidationResult> Validate(ValidationContext validationContext)
+    {
+        if (!string.IsNullOrWhiteSpace(BankCode) && !VnBanks.IsSupported(BankCode))
+            yield return new ValidationResult("Mã ngân hàng không thuộc danh sách ngân hàng hỗ trợ (NAPAS/VietQR).", [nameof(BankCode)]);
+    }
 }
 
 public sealed record PayoutAccountResponse(long PayoutAccountId, string BankCode, string AccountNo,

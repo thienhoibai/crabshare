@@ -32,6 +32,46 @@ import './operatorRegistration.css'
 
 const MAX_FARM_PHOTOS = 5
 
+type LocalOperatorDraft = {
+  partyType: OperatorGuideType
+  legalName: string
+  taxCode: string
+  businessRegNo: string
+  representative: string
+  phone: string
+  address: VnAddressValue | null
+  farmPin: MapPosition | null
+}
+
+function localDraftKey(partyId: number) {
+  return `crabshare:operator-reg-draft:${partyId}`
+}
+
+function readLocalDraft(partyId: number): LocalOperatorDraft | null {
+  try {
+    const raw = window.localStorage.getItem(localDraftKey(partyId))
+    return raw ? (JSON.parse(raw) as LocalOperatorDraft) : null
+  } catch {
+    return null
+  }
+}
+
+function writeLocalDraft(partyId: number, draft: LocalOperatorDraft) {
+  try {
+    window.localStorage.setItem(localDraftKey(partyId), JSON.stringify(draft))
+  } catch {
+    // Bỏ qua khi trình duyệt không hỗ trợ hoặc chặn localStorage.
+  }
+}
+
+function clearLocalDraft(partyId: number) {
+  try {
+    window.localStorage.removeItem(localDraftKey(partyId))
+  } catch {
+    // Bỏ qua khi trình duyệt không hỗ trợ hoặc chặn localStorage.
+  }
+}
+
 type FormErrors = Partial<Record<
   'legalName' | 'taxCode' | 'businessRegNo' | 'representative' | 'phone' | 'province' | 'ward' | 'street' | 'location' | 'businessCert' | 'farmPhoto',
   string
@@ -149,26 +189,29 @@ function ApplicationForm({ app, party }: { app: OperatorResponse | null; party: 
   const navigate = useNavigate()
   const queryClient = useQueryClient()
   const userFullName = useAuthStore((s) => s.user?.fullName)
-  const [partyType, setPartyType] = useState<OperatorGuideType>(() => normalizeOperatorPartyType(party.partyType))
+  const [localDraft] = useState<LocalOperatorDraft | null>(() => (!app || app.canEdit ? readLocalDraft(party.partyId) : null))
+  const [partyType, setPartyType] = useState<OperatorGuideType>(() => localDraft?.partyType ?? normalizeOperatorPartyType(party.partyType))
   const company = partyType === 'Company'
   const [f, setF] = useState({
-    legalName: app?.legalName ?? '',
-    taxCode: app?.taxCode ?? '',
-    businessRegNo: app?.businessRegNo ?? '',
-    representative: party.representative ?? userFullName ?? '',
-    phone: party.phone ?? '',
+    legalName: localDraft?.legalName || app?.legalName || '',
+    taxCode: localDraft?.taxCode || app?.taxCode || '',
+    businessRegNo: localDraft?.businessRegNo || app?.businessRegNo || '',
+    representative: localDraft?.representative || party.representative || userFullName || '',
+    phone: localDraft?.phone || party.phone || '',
   })
   const [errors, setErrors] = useState<FormErrors>({})
   const provinces = useVnProvinces()
-  const [editedAddress, setEditedAddress] = useState<VnAddressValue | null>(null)
+  const [editedAddress, setEditedAddress] = useState<VnAddressValue | null>(() => localDraft?.address ?? null)
   const address = editedAddress ?? parseVnAddress(provinces, app?.farmAddress)
   const farmAddress = editedAddress
     ? [composeVnAddress(address.streetLine, address.wardName), address.provinceName].filter(Boolean).join(', ')
     : app?.farmAddress ?? ''
   const initialPin: MapPosition | null =
-    app?.farmLatitude != null && app?.farmLongitude != null
-      ? { latitude: app.farmLatitude, longitude: app.farmLongitude }
-      : null
+    localDraft?.farmPin ?? (
+      app?.farmLatitude != null && app?.farmLongitude != null
+        ? { latitude: app.farmLatitude, longitude: app.farmLongitude }
+        : null
+    )
   const [farmPin, setFarmPin] = useState<MapPosition | null>(initialPin)
   const [pendingPhotos, setPendingPhotos] = useState<File[]>([])
   const [businessCertFile, setBusinessCertFile] = useState<File | null>(null)
@@ -299,6 +342,7 @@ function ApplicationForm({ app, party }: { app: OperatorResponse | null; party: 
     onSuccess: (_saved, { farmPhotos, businessCert }) => {
       if (farmPhotos.length > 0) setPendingPhotos([])
       if (businessCert) setBusinessCertFile(null)
+      clearLocalDraft(party.partyId)
       toast('Đã lưu hồ sơ nháp.')
     },
     onSettled: () => { void queryClient.invalidateQueries() },
@@ -317,6 +361,7 @@ function ApplicationForm({ app, party }: { app: OperatorResponse | null; party: 
     onSuccess: (submitted, { farmPhotos, businessCert }) => {
       if (farmPhotos.length > 0) setPendingPhotos([])
       if (businessCert) setBusinessCertFile(null)
+      clearLocalDraft(party.partyId)
       setConfirming(false)
       queryClient.setQueryData(['/api/operators/me', undefined], submitted)
       void queryClient.invalidateQueries()
@@ -339,9 +384,9 @@ function ApplicationForm({ app, party }: { app: OperatorResponse | null; party: 
   const phoneError = (val: string) => {
     const clean = val.trim()
     if (!clean) return 'Vui lòng nhập số điện thoại liên hệ.'
-    const digits = clean.replace(/\D/g, '')
-    if (!/^[\d\s+().-]{9,15}$/.test(clean) || digits.length < 9 || digits.length > 15) {
-      return 'Nhập số điện thoại hợp lệ (9–15 chữ số).'
+    const normalized = clean.replace(/[ ().-]/g, '')
+    if (!/^(?:0|\+84)[1-9][0-9]{8,9}$/.test(normalized)) {
+      return 'Nhập số điện thoại Việt Nam hợp lệ (VD: 0901234567 hoặc +84901234567).'
     }
     return undefined
   }
@@ -430,12 +475,56 @@ function ApplicationForm({ app, party }: { app: OperatorResponse | null; party: 
 
   const handleSaveDraft = () => {
     if (!canEdit) return
-    const { valid, firstErrorId } = validateAll('draft')
-    if (!valid) {
-      if (firstErrorId) scrollToField(firstErrorId)
+    // Khi lưu nháp: chỉ kiểm tra định dạng của các trường đã nhập, không ép đủ mọi trường bắt buộc khi nộp.
+    const partialErrors: FormErrors = {}
+    if (f.taxCode.trim()) {
+      const taxErr = taxCodeError(f.taxCode)
+      if (taxErr) partialErrors.taxCode = taxErr
+    }
+    if (f.phone.trim()) {
+      const pErr = phoneError(f.phone)
+      if (pErr) partialErrors.phone = pErr
+    }
+    if (farmAddress.length > 300) {
+      partialErrors.street = 'Địa chỉ cơ sở nuôi tối đa 300 ký tự.'
+    }
+    const partialOrder: (keyof FormErrors)[] = ['taxCode', 'phone', 'street']
+    const firstPartialKey = partialOrder.find((k) => partialErrors[k])
+    if (firstPartialKey) {
+      setErrors(partialErrors)
+      scrollToField(FIELD_IDS[firstPartialKey])
       return
     }
-    save.mutate(currentPayload())
+
+    const matchedProvince = findVnProvince(provinces, address.provinceName)
+    const hasCompleteAddress = editedAddress
+      ? Boolean(matchedProvince && matchedProvince.wards.includes(address.wardName) && address.streetLine.trim())
+      : Boolean(farmAddress.trim())
+    const serverDraftReady =
+      Boolean(f.legalName.trim()) &&
+      !taxCodeError(f.taxCode) &&
+      (company || Boolean(f.businessRegNo.trim())) &&
+      Boolean(f.representative.trim()) &&
+      !phoneError(f.phone) &&
+      hasCompleteAddress
+
+    setErrors({})
+    if (serverDraftReady) {
+      save.mutate(currentPayload())
+      return
+    }
+
+    writeLocalDraft(party.partyId, {
+      partyType,
+      legalName: f.legalName,
+      taxCode: f.taxCode,
+      businessRegNo: f.businessRegNo,
+      representative: f.representative,
+      phone: f.phone,
+      address: editedAddress,
+      farmPin,
+    })
+    toast('Đã lưu nháp cục bộ. Điền đủ thông tin bắt buộc để đồng bộ lên hệ thống.')
   }
 
   const handleSubmit = (e: FormEvent) => {

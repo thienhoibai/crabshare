@@ -9,7 +9,7 @@ public sealed class BoxRangeRequest : IValidatableObject
     [Range(1, 30)] public int Width { get; set; } = 4;
     [MaxLength(10), RegularExpression(@"^[A-Za-z0-9 _-]+$")] public string? RowCode { get; set; }
     [Range(1, short.MaxValue)] public short? RackNo { get; set; }
-    [Range(1, 100)] public short? ColumnsPerTier { get; set; }
+    [Range(1, 50)] public short? ColumnsPerTier { get; set; }
     public IEnumerable<ValidationResult> Validate(ValidationContext context)
     {
         if (To < From) yield return new ValidationResult("Số cuối phải lớn hơn hoặc bằng số đầu.", [nameof(To)]);
@@ -22,8 +22,8 @@ public sealed class CreateBoxRequest
     public string SlotCode { get; set; } = "";
     [MaxLength(10), RegularExpression(@"^[A-Za-z0-9 _-]+$")] public string? RowCode { get; set; }
     [Range(1, short.MaxValue)] public short? RackNo { get; set; }
-    [Range(1, short.MaxValue)] public short? TierNo { get; set; }
-    [Range(1, short.MaxValue)] public short? ColumnNo { get; set; }
+    [Range(1, 15)] public short? TierNo { get; set; }
+    [Range(1, 50)] public short? ColumnNo { get; set; }
 }
 
 public sealed class UpdateBoxRequest
@@ -44,8 +44,8 @@ public sealed class WizardRowRequest
     public string RowCode { get; set; } = "";
     [Range(1, 50)] public int RackCount { get; set; } = 1;
     [Range(1, short.MaxValue)] public short StartRackNo { get; set; } = 1;
-    [Range(1, 100)] public short TiersPerRack { get; set; } = 5;
-    [Range(1, 100)] public short ColumnsPerTier { get; set; } = 5;
+    [Range(1, 15)] public short TiersPerRack { get; set; } = 5;
+    [Range(1, 50)] public short ColumnsPerTier { get; set; } = 5;
     [MaxLength(60)] public string? RackName { get; set; }
 }
 
@@ -97,8 +97,8 @@ public sealed class ResizeRackRequest : IValidatableObject
 {
     [Required, MaxLength(10), RegularExpression(@"^[A-Za-z0-9_-]+$")] public string RowCode { get; set; } = "A";
     [Range(1, short.MaxValue)] public short RackNo { get; set; }
-    [Range(1, 100)] public short TiersPerRack { get; set; } = 5;
-    [Range(1, 100)] public short ColumnsPerTier { get; set; } = 10;
+    [Range(1, 15)] public short TiersPerRack { get; set; } = 5;
+    [Range(1, 50)] public short ColumnsPerTier { get; set; } = 10;
     [MaxLength(60)] public string? RackName { get; set; }
     public WizardAutoNumberRequest? AutoNumber { get; set; }
     [MaxLength(64)] public string? ExpectedLayoutVersion { get; set; }
@@ -147,8 +147,8 @@ public sealed class AssignBoxPositionRequest
 {
     [Required, MaxLength(10), RegularExpression(@"^[A-Za-z0-9_-]+$")] public string RowCode { get; set; } = "A";
     [Range(1, short.MaxValue)] public short RackNo { get; set; }
-    [Range(1, 100)] public short TierNo { get; set; }
-    [Range(1, 100)] public short ColumnNo { get; set; }
+    [Range(1, 15)] public short TierNo { get; set; }
+    [Range(1, 50)] public short ColumnNo { get; set; }
     [MaxLength(64)] public string? ExpectedLayoutVersion { get; set; }
 }
 

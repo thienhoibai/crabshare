@@ -1,6 +1,24 @@
 using System.ComponentModel.DataAnnotations;
+using System.Text.RegularExpressions;
 
 namespace CrabShare.Api.Features.Auth;
+
+internal static class AuthValidation
+{
+    private static readonly Regex EmailTldRegex = new(@"^[^@\s]+@[^@\s]+\.[^@\s]{2,}$", RegexOptions.Compiled);
+    private static readonly Regex PhoneSeparatorsRegex = new(@"[ ().\-]", RegexOptions.Compiled);
+    private static readonly Regex VnPhoneRegex = new(@"^(?:0|\+84)[1-9][0-9]{8,9}$", RegexOptions.Compiled);
+
+    public static bool IsValidEmail(string? email)
+        => !string.IsNullOrWhiteSpace(email) && EmailTldRegex.IsMatch(email.Trim());
+
+    public static bool IsValidVnPhone(string? phone)
+    {
+        if (string.IsNullOrWhiteSpace(phone)) return false;
+        var normalized = PhoneSeparatorsRegex.Replace(phone.Trim(), "");
+        return VnPhoneRegex.IsMatch(normalized);
+    }
+}
 
 /// <summary>Vai trò được tự đăng ký. Người nuôi đăng ký tài khoản Customer trước rồi nộp hồ sơ ở Features/Operators (UC04).</summary>
 public enum SelfRegisterRole { Customer, Investor }
@@ -8,7 +26,7 @@ public enum SelfRegisterRole { Customer, Investor }
 // Request: class có { get; set; } + DataAnnotations → [ApiController] tự trả 400 nếu sai.
 // Response: record (chỉ trả ra, không cần kiểm tra).
 
-public sealed class RegisterRequest
+public sealed class RegisterRequest : IValidatableObject
 {
     [Required, EmailAddress, MaxLength(254)]
     public string Email { get; set; } = "";
@@ -40,6 +58,14 @@ public sealed class RegisterRequest
     /// <summary>Loại khách B2B (BR-014): Restaurant, Trader, Wholesaler, Agent, CentralKitchen, Other.</summary>
     [RegularExpression("^(Restaurant|Trader|Wholesaler|Agent|CentralKitchen|Other)$")]
     public string? CustomerType { get; set; }
+
+    public IEnumerable<ValidationResult> Validate(ValidationContext validationContext)
+    {
+        if (!string.IsNullOrWhiteSpace(Email) && !AuthValidation.IsValidEmail(Email))
+            yield return new ValidationResult("Nhập địa chỉ email hợp lệ.", [nameof(Email)]);
+        if (!string.IsNullOrWhiteSpace(Phone) && !AuthValidation.IsValidVnPhone(Phone))
+            yield return new ValidationResult("Số điện thoại Việt Nam không hợp lệ.", [nameof(Phone)]);
+    }
 }
 
 public sealed class LoginRequest
@@ -75,13 +101,19 @@ public sealed class ResetPasswordRequest
     public string NewPassword { get; set; } = "";
 }
 
-public sealed class UpdateAccountProfileRequest
+public sealed class UpdateAccountProfileRequest : IValidatableObject
 {
     [Required, MaxLength(150)]
     public string FullName { get; set; } = "";
 
     [Phone, MaxLength(15)]
     public string? Phone { get; set; }
+
+    public IEnumerable<ValidationResult> Validate(ValidationContext validationContext)
+    {
+        if (!string.IsNullOrWhiteSpace(Phone) && !AuthValidation.IsValidVnPhone(Phone))
+            yield return new ValidationResult("Số điện thoại Việt Nam không hợp lệ.", [nameof(Phone)]);
+    }
 }
 
 public sealed class ChangePasswordRequest

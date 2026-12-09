@@ -588,4 +588,16 @@ public class BoxesTests(OperatorDatabaseFixture fixture, Xunit.Abstractions.ITes
         Assert.Equal(3, placed.GetProperty("columnNo").GetInt32());
         Assert.Equal("Kệ 1", placed.GetProperty("rackName").GetString());
     }
+
+    [Fact]
+    public async Task Wizard_rejects_out_of_range_tiers_per_rack()
+    {
+        using var client = await Owner(200);
+        var response = await client.PostAsJsonAsync("/api/boxes/wizard", new
+        {
+            mode = "Create",
+            rows = new[] { new { rowCode = "A", rackCount = 1, startRackNo = 1, tiersPerRack = 100, columnsPerTier = 1 } },
+        });
+        Assert.Equal(HttpStatusCode.BadRequest, response.StatusCode);
+    }
 }
