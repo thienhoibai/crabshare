@@ -42,7 +42,10 @@ public sealed class BatchRequest : IValidatableObject
     /// <summary>Hạn thả bù tính từ ngày thả (ngày); mặc định 15 ngày.</summary>
     [Range(1, 365)] public short? RestockCutoffDays { get; set; }
 
-    [Range(50, 5000)] public int ExpectedAvgWeightG { get; set; }
+    /// <summary>Số ngày chuẩn bị nguồn cua sau khi chốt vốn (lô P, mặc định 3 ngày).</summary>
+    [Range(1, 30)] public short? SourcingLeadDays { get; set; }
+
+    [Range(50, 5000)] public int? ExpectedAvgWeightG { get; set; }
     [StringLength(50)] public string? ExpectedGrade { get; set; }
     [Range(1, 180)] public short SaleDays { get; set; } = 14;
     [Range(typeof(long), "0", "999999999999")] public long? FarTrancheMinVnd { get; set; }
@@ -52,8 +55,8 @@ public sealed class BatchRequest : IValidatableObject
     /// <summary>Địa điểm xuất hàng của đơn vị thực hiện (trại hoặc kho). Bỏ trống thì dùng trại mặc định.</summary>
     public long? DispatchSiteId { get; set; }
 
-    /// <summary>Ngày nhận hàng dự kiến; hạn gọi vốn phải trước ngày này (BR-050).</summary>
-    public DateOnly ExpectedReceiptDate { get; set; }
+    /// <summary>Ngày nhận hàng dự kiến; hạn gọi vốn phải trước ngày này (BR-050). Lô P có thể bỏ trống để tự tính từ hạn gọi vốn + SourcingLeadDays.</summary>
+    public DateOnly? ExpectedReceiptDate { get; set; }
 
     /// <summary>Lô P: vốn tối thiểu khả thi kèm căn cứ (BR-034). Không lớn hơn vốn mục tiêu.</summary>
     [Range(typeof(long), "1", "999999999999999999")] public long? MinViableCapital { get; set; }
@@ -102,8 +105,8 @@ public sealed class OfferRequest
     [Required, StringLength(40)] public string SpecCode { get; set; } = "";
     [Range(typeof(long), "1", "999999999999999999")] public long PricePerKg { get; set; }
     /// <summary>Khối lượng quy đổi mỗi con (gram) để đổi kg đặt ra số con (BR-087).</summary>
-    [Range(50, 5000)] public int ConversionWeightG { get; set; }
-    [Range(1, 100_000)] public int OfferedQuantity { get; set; }
+    [Range(50, 5000)] public int? ConversionWeightG { get; set; }
+    [Range(1, 100_000)] public int? OfferedQuantity { get; set; }
 }
 
 /// <summary>Kế hoạch chi phí cho cả Lô và các mốc giải ngân (BR-030…036, BR-145).</summary>
@@ -216,4 +219,4 @@ public sealed record BatchResponse(
     IReadOnlyList<OfferResponse> Offers, CostPlanResponse? CostPlan,
     DateTimeOffset? FundingOpenAt, DateTimeOffset? FundingDeadline, DateTimeOffset? PreorderDeadline,
     string? RejectionReason, string? CancelReason, bool CanEdit, bool CanSubmit, bool CanCancel, long FarTrancheMinVnd, bool AllowLocalRemainder,
-    decimal? MinPreorderRatioPct);
+    decimal? MinPreorderRatioPct, short SourcingLeadDays = 3);

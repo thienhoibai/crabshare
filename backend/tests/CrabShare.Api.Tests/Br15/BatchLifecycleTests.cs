@@ -147,8 +147,9 @@ public sealed class BatchLifecycleTests(Br15Fixture f) : IClassFixture<Br15Fixtu
         {
             items = new[]
             {
-                new { category = "Seed", description = "Cua", quantity = 1m, unit = "lô", unitPrice = 1_000_000L },
-                new { category = "MortalityReserve", description = "Dự phòng", quantity = 1m, unit = "lô", unitPrice = 100_000L },
+                new { category = "Seed", description = "Cua giống", quantity = 200m, unit = "con", unitPrice = 50_000L },
+                new { category = "Feed", description = "Thức ăn", quantity = 1m, unit = "gói", unitPrice = 1_000_000L },
+                new { category = "MortalityReserve", description = "Dự phòng", quantity = 1m, unit = "gói", unitPrice = 500_000L },
             },
             milestones = new[]
             {
@@ -431,12 +432,220 @@ public sealed class BatchLifecycleTests(Br15Fixture f) : IClassFixture<Br15Fixtu
         Assert.Equal("batch.exceeds_free_boxes", await Br15Fixture.ErrorCode(overBoxes));
 
         var noHolding = await Br15Fixture.PostJson(client, "/api/batches", Br15Scenario.Terms(buyer, planned: 100, holding: false));
-        Assert.Equal(HttpStatusCode.Created, noHolding.StatusCode);
+        Assert.Equal(HttpStatusCode.UnprocessableEntity, noHolding.StatusCode);
+        Assert.Equal("batch.mode_p_requires_holding", await Br15Fixture.ErrorCode(noHolding));
+
+        using var admin = f.Admin();
+        var adminNoHolding = await Br15Fixture.PostJson(admin, "/api/admin/batches", new
+        {
+            batchMode = "T", operatorId = farmer.OperatorId, terms = Br15Scenario.Terms(buyer, planned: 100, holding: false),
+        });
+        Assert.Equal(HttpStatusCode.Created, adminNoHolding.StatusCode);
 
         var withinBoxes = await Br15Fixture.Body(await Br15Fixture.PostJson(client, "/api/batches", Br15Scenario.Terms(buyer, planned: 40, holding: true)));
         Assert.Equal(1_000_000, withinBoxes.GetProperty("minContribution").GetInt64());
         var snapOffer = withinBoxes.GetProperty("offers").EnumerateArray().Single(o => o.GetProperty("specCode").GetString() == "FAT-L-G1");
         Assert.Equal(lG1.GetProperty("refMinPricePerKg").GetInt64(), snapOffer.GetProperty("refMinPricePerKg").GetInt64());
         Assert.Equal(lG1.GetProperty("refMaxPricePerKg").GetInt64(), snapOffer.GetProperty("refMaxPricePerKg").GetInt64());
+    }
+
+    [Fact]
+    public async Task Mode_p_derives_weights_full_offer_capacity_two_tiers_and_approval_receipt_date_without_blocking_24_of_40_preorder()
+    {
+        var farmer = await f.CreateFarmerAsync(slots: 40);
+        var buyer = await OfftakeBuyerAsync();
+        using var client = farmer.Client(f);
+
+        var created = await Br15Fixture.Body(await Br15Fixture.PostJson(client, "/api/batches", new
+        {
+            title = "Lô RAS cua thịt 40 hộp",
+            crabType = "FatteningMudCrab",
+            plannedQuantity = 40,
+            hasHolding = true,
+            holdingDays = 30,
+            sourcingLeadDays = 4,
+            expectedAvgWeightG = (int?)null,
+            saleDays = 14,
+            deliveryRadiusKm = 100,
+            expectedReceiptDate = (DateOnly?)null,
+            minViableCapital = 10_000_000L,
+            minViableBasis = "20 hộp tối thiểu vận hành RAS",
+            minPreorderRatioPct = 30m,
+            survivalThresholdPct = 85m,
+            baseRemunerationPct = 10m,
+            remunerationTiers = Array.Empty<object>(),
+            floorPricePerKg = 350_000L,
+            offtakeBuyerPartyId = buyer,
+            settlementBasis = "StandardCost",
+            offers = new[]
+            {
+                new { specCode = "FAT-M-G1", pricePerKg = 380_000L, conversionWeightG = (int?)null, offeredQuantity = (int?)null },
+                new { specCode = "FAT-L-G1", pricePerKg = 440_000L, conversionWeightG = (int?)null, offeredQuantity = (int?)null },
+                new { specCode = "FAT-XL-SPECIAL", pricePerKg = 520_000L, conversionWeightG = (int?)null, offeredQuantity = (int?)null },
+            },
+        }));
+
+        var code = created.GetProperty("batchCode").GetString()!;
+        Assert.Equal(15, created.GetProperty("restockCutoffDays").GetInt32());
+        Assert.Equal(4, created.GetProperty("sourcingLeadDays").GetInt32());
+        Assert.Equal(2, created.GetProperty("remunerationTiers").GetArrayLength());
+
+        var offers = created.GetProperty("offers").EnumerateArray().ToDictionary(o => o.GetProperty("specCode").GetString()!);
+        Assert.Equal(250, offers["FAT-M-G1"].GetProperty("conversionWeightG").GetInt32());
+        Assert.Equal(325, offers["FAT-L-G1"].GetProperty("conversionWeightG").GetInt32());
+        Assert.Equal(400, offers["FAT-XL-SPECIAL"].GetProperty("conversionWeightG").GetInt32());
+        Assert.All(offers.Values, o => Assert.Equal(40, o.GetProperty("offeredQuantity").GetInt32()));
+
+        await Br15Fixture.Body(await client.PutAsJsonAsync($"/api/batches/{code}/cost-plan", new
+        {
+            items = new object[]
+            {
+                new { category = "Seed", description = "Cua giống 40 con", quantity = 40m, unit = "con", unitPrice = 300_000L },
+                new { category = "Feed", description = "Thức ăn 30 ngày", quantity = 40m, unit = "con", unitPrice = 150_000L },
+                new { category = "MortalityReserve", description = "Dự phòng hao hụt", quantity = 1m, unit = "gói", unitPrice = 2_000_000L },
+            },
+        }, Br15Fixture.Json));
+        await Br15Fixture.Body(await client.PostAsync($"/api/batches/{code}/submit", null));
+
+        var deadline = DateTimeOffset.UtcNow.AddDays(12);
+        using var admin = f.Admin();
+        var approved = await Br15Fixture.Body(await admin.PostAsJsonAsync($"/api/admin/batches/{code}/approve", new
+        {
+            fundingOpenAt = DateTimeOffset.UtcNow.AddMinutes(-1),
+            fundingDeadline = deadline,
+        }));
+        var expectedReceipt = DateOnly.FromDateTime(deadline.ToOffset(TimeSpan.FromHours(7)).DateTime).AddDays(4);
+        Assert.Equal(expectedReceipt.ToString("yyyy-MM-dd"), approved.GetProperty("batch").GetProperty("expectedReceiptDate").GetString());
+
+        await using var db = f.OpenDb();
+        var batchId = await db.Batches.Where(b => b.BatchCode == code).Select(b => b.BatchId).SingleAsync();
+        await Br15Scenario.ConfirmedContributionAsync(f, batchId, 20_000_000L);
+
+        var customer = await Br15Scenario.CustomerAsync(f);
+        using var customerClient = customer.Client(f);
+        var preorder = await Br15Fixture.PostJson(customerClient, "/api/preorders", new
+        {
+            batchCode = code,
+            deliverySiteId = customer.SiteId,
+            lines = new[] { new { specCode = "FAT-L-G1", mode = "ByCount", qtyCrabs = 24 } },
+        });
+        Assert.Equal(HttpStatusCode.Created, preorder.StatusCode);
+    }
+
+    [Fact]
+    public async Task Mode_p_enforces_biological_economic_and_cost_sanity_bounds()
+    {
+        var farmer = await f.CreateFarmerAsync(slots: 40);
+        var buyer = await OfftakeBuyerAsync();
+        using var client = farmer.Client(f);
+
+        object ValidDraft(
+            short holdingDays = 30,
+            decimal survivalThresholdPct = 85m,
+            decimal baseRemunerationPct = 10m,
+            long floorPricePerKg = 350_000L,
+            object[]? offers = null) => new
+        {
+            title = "Lô RAS kiểm tra hợp lệ",
+            crabType = "FatteningMudCrab",
+            plannedQuantity = 40,
+            hasHolding = true,
+            holdingDays,
+            sourcingLeadDays = 3,
+            saleDays = 14,
+            deliveryRadiusKm = 100,
+            minViableCapital = 10_000_000L,
+            minViableBasis = "20 hộp tối thiểu",
+            minPreorderRatioPct = 30m,
+            survivalThresholdPct,
+            baseRemunerationPct,
+            remunerationTiers = Array.Empty<object>(),
+            floorPricePerKg,
+            offtakeBuyerPartyId = buyer,
+            settlementBasis = "StandardCost",
+            offers = offers ??
+            [
+                new { specCode = "FAT-L-G1", pricePerKg = 440_000L, conversionWeightG = (int?)null, offeredQuantity = (int?)null },
+            ],
+        };
+
+        var badHolding = await Br15Fixture.PostJson(client, "/api/batches", ValidDraft(holdingDays: 365));
+        Assert.Equal(HttpStatusCode.UnprocessableEntity, badHolding.StatusCode);
+        Assert.Equal("batch.invalid_holding_days", await Br15Fixture.ErrorCode(badHolding));
+
+        var outOnly = await Br15Fixture.PostJson(client, "/api/batches", ValidDraft(
+            floorPricePerKg: 200_000L,
+            offers: [new { specCode = "FAT-OUT-G1", pricePerKg = 250_000L, conversionWeightG = (int?)null, offeredQuantity = (int?)null }]));
+        Assert.Equal(HttpStatusCode.UnprocessableEntity, outOnly.StatusCode);
+        Assert.Equal("batch.commercial_offer_required", await Br15Fixture.ErrorCode(outOnly));
+
+        var lowPrice = await Br15Fixture.PostJson(client, "/api/batches", ValidDraft(
+            floorPricePerKg: 1_000L,
+            offers: [new { specCode = "FAT-L-G1", pricePerKg = 1_000L, conversionWeightG = (int?)null, offeredQuantity = (int?)null }]));
+        Assert.Equal(HttpStatusCode.UnprocessableEntity, lowPrice.StatusCode);
+        Assert.Equal("batch.offer_price_out_of_range", await Br15Fixture.ErrorCode(lowPrice));
+
+        var overOffered = await Br15Fixture.PostJson(client, "/api/batches", ValidDraft(
+            offers: [new { specCode = "FAT-L-G1", pricePerKg = 440_000L, conversionWeightG = (int?)null, offeredQuantity = (int?)500 }]));
+        Assert.Equal(HttpStatusCode.UnprocessableEntity, overOffered.StatusCode);
+        Assert.Equal("batch.offer_exceeds_planned", await Br15Fixture.ErrorCode(overOffered));
+
+        var badSurvival = await Br15Fixture.PostJson(client, "/api/batches", ValidDraft(survivalThresholdPct: 1m));
+        Assert.Equal(HttpStatusCode.UnprocessableEntity, badSurvival.StatusCode);
+        Assert.Equal("batch.invalid_survival_threshold", await Br15Fixture.ErrorCode(badSurvival));
+
+        var badRemuneration = await Br15Fixture.PostJson(client, "/api/batches", ValidDraft(baseRemunerationPct: 99m));
+        Assert.Equal(HttpStatusCode.UnprocessableEntity, badRemuneration.StatusCode);
+        Assert.Equal("batch.invalid_remuneration_rate", await Br15Fixture.ErrorCode(badRemuneration));
+
+        var created = await Br15Fixture.Body(await Br15Fixture.PostJson(client, "/api/batches", ValidDraft()));
+        var code = created.GetProperty("batchCode").GetString()!;
+
+        var badSeedQty = await client.PutAsJsonAsync($"/api/batches/{code}/cost-plan", new
+        {
+            items = new object[]
+            {
+                new { category = "Seed", description = "Cua giống", quantity = 500m, unit = "con", unitPrice = 300_000L },
+                new { category = "Feed", description = "Thức ăn", quantity = 40m, unit = "con", unitPrice = 150_000L },
+                new { category = "MortalityReserve", description = "Dự phòng", quantity = 1m, unit = "gói", unitPrice = 2_000_000L },
+            },
+        }, Br15Fixture.Json);
+        Assert.Equal(HttpStatusCode.UnprocessableEntity, badSeedQty.StatusCode);
+        Assert.Equal("batch.seed_quantity_mismatch", await Br15Fixture.ErrorCode(badSeedQty));
+
+        var zeroUnitPrice = await client.PutAsJsonAsync($"/api/batches/{code}/cost-plan", new
+        {
+            items = new object[]
+            {
+                new { category = "Seed", description = "Cua giống", quantity = 40m, unit = "con", unitPrice = 300_000L },
+                new { category = "Feed", description = "Thức ăn", quantity = 40m, unit = "con", unitPrice = 0L },
+                new { category = "MortalityReserve", description = "Dự phòng", quantity = 1m, unit = "gói", unitPrice = 2_000_000L },
+            },
+        }, Br15Fixture.Json);
+        Assert.Equal(HttpStatusCode.UnprocessableEntity, zeroUnitPrice.StatusCode);
+        Assert.Equal("batch.cost_item_zero", await Br15Fixture.ErrorCode(zeroUnitPrice));
+
+        var missingMidCycle = await client.PutAsJsonAsync($"/api/batches/{code}/cost-plan", new
+        {
+            items = new object[]
+            {
+                new { category = "Seed", description = "Cua giống", quantity = 40m, unit = "con", unitPrice = 300_000L },
+                new { category = "MortalityReserve", description = "Dự phòng", quantity = 1m, unit = "gói", unitPrice = 2_000_000L },
+            },
+        }, Br15Fixture.Json);
+        Assert.Equal(HttpStatusCode.UnprocessableEntity, missingMidCycle.StatusCode);
+        Assert.Equal("batch.midcycle_cost_required", await Br15Fixture.ErrorCode(missingMidCycle));
+
+        var lowReserve = await client.PutAsJsonAsync($"/api/batches/{code}/cost-plan", new
+        {
+            items = new object[]
+            {
+                new { category = "Seed", description = "Cua giống", quantity = 40m, unit = "con", unitPrice = 300_000L },
+                new { category = "Feed", description = "Thức ăn", quantity = 40m, unit = "con", unitPrice = 150_000L },
+                new { category = "MortalityReserve", description = "Dự phòng", quantity = 1m, unit = "gói", unitPrice = 100_000L },
+            },
+        }, Br15Fixture.Json);
+        Assert.Equal(HttpStatusCode.UnprocessableEntity, lowReserve.StatusCode);
+        Assert.Equal("batch.reserve_below_one_crab", await Br15Fixture.ErrorCode(lowReserve));
     }
 }
