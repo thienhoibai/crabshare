@@ -73,7 +73,7 @@ export function computeMinViableFromPct(
     return { minViableCrabs: 0, minViableCapital: 0, autoBasis: '' }
   }
   const clampedPct = Math.max(1, Math.min(100, minCapitalPct))
-  const minViableCrabs = Math.max(1, Math.min(plannedQuantity, Math.ceil((clampedPct / 100) * plannedQuantity)))
+  const minViableCrabs = Math.max(1, Math.min(plannedQuantity, Math.ceil((clampedPct * plannedQuantity) / 100)))
   const minViableCapital = Math.round(minViableCrabs * costPerCrab)
   const autoBasis = `Đủ quy mô vận hành tối thiểu ${minViableCrabs}/${plannedQuantity} con (${clampedPct}% đàn) để bù chi phí hệ thống RAS.`
   return { minViableCrabs, minViableCapital, autoBasis }

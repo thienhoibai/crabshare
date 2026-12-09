@@ -411,7 +411,7 @@ export default function BatchTermsForm({
       sourcingLeadDays: f.sourcingLeadDays ?? 3,
       expectedAvgWeightG: null,
       expectedGrade: null,
-      expectedReceiptDate: batch?.expectedReceiptDate ?? null,
+      expectedReceiptDate: null,
       saleDays: f.saleDays ?? 14,
       deliveryRadiusKm: f.deliveryRadiusKm ?? DEFAULT_DELIVERY_KM,
       dispatchSiteId: f.dispatchSiteId ? Number(f.dispatchSiteId) : (dispatchSites.length === 1 ? dispatchSites[0].siteId : null),

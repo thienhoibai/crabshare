@@ -67,6 +67,10 @@ describe('rasBatchModel', () => {
     assert.equal(rescaled.minViableCrabs, 32)
     assert.equal(rescaled.minViableCapital, 8_000_000)
     assert.ok(rescaled.minViableCapital <= targetCapital)
+
+    // Avoid IEEE-754 float ceil drift: (55 / 100) * 100 === 55.00000000000001
+    assert.equal(computeMinViableFromPct(100, 300_000, 55).minViableCrabs, 55)
+    assert.equal(computeMinViableFromPct(100, 300_000, 56).minViableCrabs, 56)
   })
 
   it('computes default 3 milestones preserving Utilities and Labour in MidCycle on NeedsRevision batches', () => {
