@@ -517,4 +517,27 @@ public sealed class PreorderTests(Br15Fixture f) : IClassFixture<Br15Fixture>
         }, Br15Fixture.Json);
         Assert.Equal(HttpStatusCode.OK, resplit.StatusCode);
     }
+
+    [Fact]
+    public async Task Availability_caps_remaining_crabs_by_total_offer_capacity_and_batch_pool()
+    {
+        var batch = await Br15Scenario.FundingBatchAsync(f, zeroPreorderRatio: true);
+        await Br15Scenario.ConfirmedContributionAsync(f, batch.BatchId, 15 * Br15Scenario.CostPerCrab);
+        var customer = await Br15Scenario.CustomerAsync(f);
+        using var client = customer.Client(f);
+
+        var limited = await Br15Fixture.Body(await client.GetAsync($"/api/batches/{batch.Code}/availability"));
+        Assert.Equal(15, limited.GetProperty("remainingCrabs").GetInt32());
+        foreach (var spec in limited.GetProperty("specs").EnumerateArray())
+            Assert.Equal(15, spec.GetProperty("remaining").GetInt32());
+
+        await Br15Scenario.ConfirmedContributionAsync(f, batch.BatchId, 185 * Br15Scenario.CostPerCrab);
+        await using (var db = f.OpenDb())
+            await db.Offers.Where(o => o.BatchId == batch.BatchId).ExecuteUpdateAsync(s => s.SetProperty(o => o.OfferedQuantity, 30));
+        var offerCapped = await Br15Fixture.Body(await client.GetAsync($"/api/batches/{batch.Code}/availability"));
+        // 3 chào giá × 30 = 90 < 200 con đã góp vốn, nên remainingCrabs phải bị chặn theo tổng chào giá 90.
+        Assert.Equal(90, offerCapped.GetProperty("remainingCrabs").GetInt32());
+        var specSum = offerCapped.GetProperty("specs").EnumerateArray().Sum(s => s.GetProperty("remaining").GetInt32());
+        Assert.Equal(90, specSum);
+    }
 }

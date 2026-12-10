@@ -489,13 +489,15 @@ public sealed partial class PreorderService(AppDbContext db, ICurrentUser me, Ti
         var offers = await db.Offers.AsNoTracking().Include(o => o.Spec).Where(o => o.BatchId == batch.BatchId)
             .OrderBy(o => o.Spec.SizeRank).ThenByDescending(o => o.Spec.GradeRank).ToListAsync(ct);
         var moment = batch.FundingOpenAt ?? batch.ApprovedAt ?? now;
-        return new AvailabilityResponse(batch.BatchCode, AcceptsPreorders(batch, now), sellable, committed.Total, Math.Max(0, sellable - committed.Total),
-            offers.Select(o =>
-            {
-                var used = committed.BySpec.GetValueOrDefault(o.SpecId);
-                return new SpecAvailability(o.Spec.SpecCode, o.Spec.Name, (long)o.PricePerKg, o.ConversionWeightG, o.OfferedQuantity, used,
-                    Math.Max(0, Math.Min(o.OfferedQuantity - used, sellable - committed.Total)));
-            }).ToList(),
+        var specCaps = offers.Select(o =>
+        {
+            var used = committed.BySpec.GetValueOrDefault(o.SpecId);
+            return (Offer: o, Used: used, Cap: Math.Max(0, o.OfferedQuantity - used));
+        }).ToList();
+        var batchRemaining = Math.Min(Math.Max(0, sellable - committed.Total), specCaps.Sum(x => x.Cap));
+        return new AvailabilityResponse(batch.BatchCode, AcceptsPreorders(batch, now), sellable, committed.Total, batchRemaining,
+            specCaps.Select(x => new SpecAvailability(x.Offer.Spec.SpecCode, x.Offer.Spec.Name, (long)x.Offer.PricePerKg, x.Offer.ConversionWeightG,
+                x.Offer.OfferedQuantity, x.Used, Math.Max(0, Math.Min(x.Cap, batchRemaining)))).ToList(),
             await parameters.GetIntAsync(ParamKeys.MinOrderCrabs, moment, ct), await parameters.GetAsync(ParamKeys.DepositRatePct, moment, ct),
             await parameters.GetIntAsync(ParamKeys.OrderHoldMinutes, moment, ct), DefaultDueDate(batch, now), 0, false);
     }

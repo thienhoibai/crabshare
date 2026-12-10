@@ -242,8 +242,10 @@ public sealed partial class ContractPdfRenderer
             static bool IsSpec(List<string> cells) => cells.All(c => SpecCell().IsMatch(c));
 
             var parsed = block.Select(Cells).ToList();
+            if (parsed.Count == 0) return;
             var specAt = parsed.FindIndex(IsSpec);
             var spec = specAt >= 0 ? parsed[specAt] : Enumerable.Repeat("---", parsed.Max(r => r.Count)).ToList();
+            if (spec.Count == 0) return;
             // Tiêu đề = các dòng nằm giữa hai dòng quy cách (|---|), hoặc trước dòng quy cách duy nhất
             var specRows = parsed.Select((r, k) => (r, k)).Where(t => IsSpec(t.r)).Select(t => t.k).ToList();
             var header = specRows.Count >= 2 ? parsed.Skip(specRows[0] + 1).Take(specRows[1] - specRows[0] - 1).ToList()
