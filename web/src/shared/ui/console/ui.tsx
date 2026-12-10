@@ -244,15 +244,15 @@ export function OpAside({ children, className = '' }: { children: ReactNode; cla
   return <aside className={`op-aside ${className}`}>{children}</aside>
 }
 
-export function OpModal({ title, sub, onClose, children, wide = false }: { title: string; sub?: string; onClose: () => void; children: ReactNode; wide?: boolean }) {
-  useModalLock(onClose)
+export function OpModal({ title, sub, onClose, closeDisabled = false, children, wide = false }: { title: string; sub?: string; onClose: () => void; closeDisabled?: boolean; children: ReactNode; wide?: boolean }) {
+  useModalLock(closeDisabled ? () => {} : onClose)
   return (
     <div className="op-modal" role="dialog" aria-modal="true" aria-label={title}>
-      <div className="op-modal__scrim" onClick={onClose} />
+      <div className="op-modal__scrim" onClick={closeDisabled ? undefined : onClose} />
       <div className={`op-modal__box ${wide ? 'op-modal__box--wide' : ''}`}>
         <div className="op-modal__head">
           <div><h3 className="rd-h3">{title}</h3>{sub && <small>{sub}</small>}</div>
-          <button type="button" className="rd-iconbtn" onClick={onClose} aria-label="Đóng"><X size={18} /></button>
+          <button type="button" className="rd-iconbtn" disabled={closeDisabled} onClick={onClose} aria-label="Đóng"><X size={18} /></button>
         </div>
         {children}
       </div>

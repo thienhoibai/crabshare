@@ -71,6 +71,7 @@
 .rd-btn:disabled { opacity: 0.42; filter: grayscale(0.7); pointer-events: none; cursor: not-allowed; box-shadow: none; }
 .rd-iconbtn { width: 40px; height: 40px; border-radius: 50%; display: inline-grid; place-items: center; border: 1px solid var(--line); background: var(--input); transition: border-color 0.25s, background-color 0.25s; flex: none; }
 .rd-iconbtn:hover { border-color: var(--fg); }
+.rd-iconbtn:disabled { opacity: 0.42; pointer-events: none; cursor: not-allowed; }
 .rd-round {
   width: 44px; height: 44px; border-radius: 50%; display: inline-grid; place-items: center; background: var(--grad); color: var(--on-accent);
   box-shadow: 0 10px 30px -10px rgba(255, 91, 36, 0.9); transition: transform 0.45s var(--ease);

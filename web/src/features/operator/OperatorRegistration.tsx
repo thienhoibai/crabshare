@@ -3,7 +3,7 @@
    Hỗ trợ đúng 2 loại hình: Hộ kinh doanh (Household) và Doanh nghiệp (Company) theo quy định VN 2026.
    GET/PUT /api/operators/me, POST /api/operators, POST /api/operators/me/submit,
    POST/DELETE /api/operators/me/farm-photos, GET/PUT /api/me/party, GET/POST /api/me/party/documents. */
-import { useEffect, useMemo, useState, type FormEvent } from 'react'
+import { useEffect, useMemo, useRef, useState, type FormEvent } from 'react'
 import { Navigate, useLocation, useNavigate } from 'react-router'
 import { useMutation, useQueryClient } from '@tanstack/react-query'
 import axios from 'axios'
@@ -216,7 +216,9 @@ function ApplicationForm({ app, party }: { app: OperatorResponse | null; party: 
   const [pendingPhotos, setPendingPhotos] = useState<File[]>([])
   const [businessCertFile, setBusinessCertFile] = useState<File | null>(null)
   const [confirming, setConfirming] = useState(false)
+  const [redirecting, setRedirecting] = useState(false)
   const [stepError, setStepError] = useState<string | null>(null)
+  const inFlightRef = useRef(false)
   const canEdit = !app || app.canEdit
   const canUploadFarmPhoto = canEdit && (!app || app.memberRole === 'Owner')
 
@@ -262,46 +264,51 @@ function ApplicationForm({ app, party }: { app: OperatorResponse | null; party: 
 
   const persistDraftAsync = async ({ partyType: nextType, profile, representative, phone, farmPhotos, businessCert }: PersistPayload) => {
     setStepError(null)
+    const currentParty = queryClient.getQueryData<PartyResponse>(['/api/me/party', undefined]) ?? party
+    const currentApp = queryClient.getQueryData<OperatorResponse>(['/api/operators/me', undefined]) ?? app
     const nextRegNo = profile.taxCode.trim() || null
     const nextRep = representative.trim() || userFullName?.trim() || profile.legalName
     const nextPhone = phone.trim() || null
 
     const partyChanged =
-      nextType !== party.partyType ||
-      profile.legalName !== party.legalName ||
-      nextRegNo !== (party.registrationNo ?? null) ||
-      nextRep !== (party.representative ?? null) ||
-      nextPhone !== (party.phone ?? null)
+      nextType !== currentParty.partyType ||
+      profile.legalName !== currentParty.legalName ||
+      nextRegNo !== (currentParty.registrationNo ?? null) ||
+      nextRep !== (currentParty.representative ?? null) ||
+      nextPhone !== (currentParty.phone ?? null)
 
     if (partyChanged) {
-      await http.put<PartyResponse>('/api/me/party', {
+      const updatedParty = (await http.put<PartyResponse>('/api/me/party', {
         legalName: profile.legalName,
         partyType: nextType,
         registrationNo: nextRegNo,
         representative: nextRep,
         phone: nextPhone,
-      } satisfies UpdatePartyRequest)
+      } satisfies UpdatePartyRequest)).data
+      queryClient.setQueryData(['/api/me/party', undefined], updatedParty)
     }
 
     const operatorChanged =
-      !app ||
-      nextType !== party.partyType ||
-      profile.legalName !== app.legalName ||
-      profile.taxCode !== app.taxCode ||
-      (profile.businessRegNo ?? null) !== (app.businessRegNo ?? null) ||
-      profile.farmAddress !== app.farmAddress ||
-      (profile.farmLatitude ?? null) !== (app.farmLatitude ?? null) ||
-      (profile.farmLongitude ?? null) !== (app.farmLongitude ?? null)
+      !currentApp ||
+      nextType !== currentParty.partyType ||
+      profile.legalName !== currentApp.legalName ||
+      profile.taxCode !== currentApp.taxCode ||
+      (profile.businessRegNo ?? null) !== (currentApp.businessRegNo ?? null) ||
+      profile.farmAddress !== currentApp.farmAddress ||
+      (profile.farmLatitude ?? null) !== (currentApp.farmLatitude ?? null) ||
+      (profile.farmLongitude ?? null) !== (currentApp.farmLongitude ?? null)
 
-    const saved = !app
+    const saved = !currentApp
       ? (await http.post<OperatorResponse>('/api/operators', profile)).data
       : operatorChanged
         ? (await http.put<OperatorResponse>('/api/operators/me', profile)).data
-        : app
+        : currentApp
 
-    if (!app || !useAuthStore.getState().user?.roles.includes('OperatorMember')) {
+    if (!currentApp || !useAuthStore.getState().user?.roles.includes('OperatorMember')) {
       await refreshSession().catch(() => {})
     }
+
+    queryClient.setQueryData(['/api/operators/me', undefined], saved)
 
     if (businessCert) {
       try {
@@ -345,7 +352,10 @@ function ApplicationForm({ app, party }: { app: OperatorResponse | null; party: 
       clearLocalDraft(party.partyId)
       toast('Đã lưu hồ sơ nháp.')
     },
-    onSettled: () => { void queryClient.invalidateQueries() },
+    onSettled: () => {
+      inFlightRef.current = false
+      void queryClient.invalidateQueries()
+    },
   })
 
   const submitApplication = useMutation<OperatorResponse, unknown, PersistPayload>({
@@ -362,15 +372,25 @@ function ApplicationForm({ app, party }: { app: OperatorResponse | null; party: 
       if (farmPhotos.length > 0) setPendingPhotos([])
       if (businessCert) setBusinessCertFile(null)
       clearLocalDraft(party.partyId)
+      const goingToPortal = location.pathname === '/dang-ky-ho-nuoi'
+      if (goingToPortal) setRedirecting(true)
       setConfirming(false)
       queryClient.setQueryData(['/api/operators/me', undefined], submitted)
       void queryClient.invalidateQueries()
       toast('Đã gửi hồ sơ xét duyệt.')
-      if (location.pathname === '/dang-ky-ho-nuoi') {
+      if (goingToPortal) {
         navigate('/operator', { replace: true })
       }
     },
-    onSettled: () => { void queryClient.invalidateQueries() },
+    onError: () => {
+      inFlightRef.current = false
+    },
+    onSettled: (_data, error) => {
+      if (error || location.pathname !== '/dang-ky-ho-nuoi') {
+        inFlightRef.current = false
+      }
+      void queryClient.invalidateQueries()
+    },
   })
 
   const taxCodeError = (val: string, targetType: OperatorGuideType = partyType) => {
@@ -473,8 +493,11 @@ function ApplicationForm({ app, party }: { app: OperatorResponse | null; party: 
     businessCert: businessCertFile,
   })
 
+  const submitting = submitApplication.isPending || redirecting
+  const busy = save.isPending || submitting || deletePhoto.isPending
+
   const handleSaveDraft = () => {
-    if (!canEdit) return
+    if (!canEdit || busy || inFlightRef.current) return
     const { valid, firstErrorId } = validateAll('draft')
     if (!valid) {
       writeLocalDraft(party.partyId, {
@@ -490,12 +513,13 @@ function ApplicationForm({ app, party }: { app: OperatorResponse | null; party: 
       if (firstErrorId) scrollToField(firstErrorId)
       return
     }
+    inFlightRef.current = true
     save.mutate(currentPayload())
   }
 
   const handleSubmit = (e: FormEvent) => {
     e.preventDefault()
-    if (!canEdit) return
+    if (!canEdit || busy || inFlightRef.current) return
     const { valid, firstErrorId } = validateAll('submit')
     if (!valid) {
       if (firstErrorId) scrollToField(firstErrorId)
@@ -504,6 +528,12 @@ function ApplicationForm({ app, party }: { app: OperatorResponse | null; party: 
     submitApplication.reset()
     setStepError(null)
     setConfirming(true)
+  }
+
+  const handleConfirmSubmit = () => {
+    if (!canEdit || busy || inFlightRef.current) return
+    inFlightRef.current = true
+    submitApplication.mutate(currentPayload())
   }
 
   const handleSelectFarmPhotos = (files: FileList | null) => {
@@ -526,7 +556,6 @@ function ApplicationForm({ app, party }: { app: OperatorResponse | null; party: 
     setErrors((prev) => ({ ...prev, farmPhoto: undefined }))
   }
 
-  const busy = save.isPending || submitApplication.isPending || deletePhoto.isPending
   const mutationError = save.isError ? save.error : submitApplication.isError ? submitApplication.error : null
   const errorCode = apiErrorCode(mutationError)
   const isRoleConflict = errorCode === 'operator.investor_role_conflict' || errorCode === 'party.investor_must_be_individual'
@@ -941,10 +970,18 @@ function ApplicationForm({ app, party }: { app: OperatorResponse | null; party: 
         {canEdit && (
           <div className="op-formfoot">
             <OpBtn type="button" variant="ghost" disabled={busy} onClick={handleSaveDraft}>
-              {save.isPending ? 'Đang lưu…' : 'Lưu nháp'}
+              {save.isPending ? (
+                <><span className="op-spin op-spin--btn" aria-hidden="true" /> Đang lưu…</>
+              ) : (
+                'Lưu nháp'
+              )}
             </OpBtn>
             <OpBtn type="submit" variant="primary" disabled={busy}>
-              <Send size={16} /> Gửi hồ sơ xét duyệt
+              {submitting ? (
+                <><span className="op-spin op-spin--btn" aria-hidden="true" /> Đang gửi hồ sơ…</>
+              ) : (
+                <><Send size={16} /> Gửi hồ sơ xét duyệt</>
+              )}
             </OpBtn>
           </div>
         )}
@@ -957,12 +994,20 @@ function ApplicationForm({ app, party }: { app: OperatorResponse | null; party: 
           confirmLabel="Gửi"
           pending={submitApplication.isPending}
           error={stepError ? undefined : submitApplication.error}
-          onConfirm={() => submitApplication.mutate(currentPayload())}
-          onClose={() => setConfirming(false)}
+          onConfirm={handleConfirmSubmit}
+          onClose={() => { if (!submitApplication.isPending) setConfirming(false) }}
         >
           <p className="rd-muted">
             Hồ sơ khoá lại cho tới khi Admin có kết quả. Sau khi gửi, bạn sẽ được chuyển vào Cổng người nuôi để theo dõi tiến trình xét duyệt.
           </p>
+          {submitApplication.isPending && (
+            <OpNote tone="info">
+              <span className="op-inline" role="status" aria-live="polite">
+                <span className="op-spin op-spin--btn" aria-hidden="true" />
+                <span>Đang tải giấy tờ, ảnh cơ sở nuôi và gửi hồ sơ xét duyệt…</span>
+              </span>
+            </OpNote>
+          )}
           {stepError && <OpNote tone="danger">{stepError}</OpNote>}
         </OpConfirm>
       )}
@@ -1078,7 +1123,12 @@ export default function OperatorRegistration() {
   }, [app, isMember])
 
   if (location.pathname === '/dang-ky-ho-nuoi' && isMember && app && !app.canEdit) {
-    return <Navigate to="/operator" replace />
+    return (
+      <>
+        <OpLoading label="Đang chuyển vào Cổng người nuôi…" />
+        <Navigate to="/operator" replace />
+      </>
+    )
   }
 
   return (
