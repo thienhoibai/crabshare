@@ -5,11 +5,11 @@ import type { ReactNode } from 'react'
 import { useParams } from 'react-router'
 import { ArrowLeft, HandCoins, Package, QrCode, ShoppingBag } from '../../shared/ui/icons'
 import type { AvailabilityResponse, BatchProgressResponse, ExploreBatchResponse, PagedResultOfExploreBatchResponse } from '../../shared/api/api.gen'
-import { deliveryPolicy } from '../../shared/lib/delivery'
+import { LONG_DISTANCE_FROM_KM } from '../../shared/lib/delivery'
 import { useAuthStore } from '../../shared/auth/authStore'
 import SiteShell from '../../shared/layout/SiteShell'
 import {
-  Money, OpAside, OpBack, OpBadge, OpDl, OpError, OpFacts, OpKv, OpLoading, OpMeter, OpMore, OpNote, OpPanel, OpTable, StatusBadge, crabImg, formatDate,
+  Money, OpAside, OpBack, OpBadge, OpDl, OpError, OpFacts, OpFundingMeter, OpKv, OpLoading, OpMeter, OpMore, OpNote, OpPanel, OpTable, StatusBadge, crabImg, formatDate,
   formatVnd, label, useGet,
 } from '../../shared/ui/console'
 import { MODE_NOTE, isAwaitingFundingForPreorder, isFunding, preorderRemaining, preorderUnavailable } from './batchView'
@@ -48,9 +48,14 @@ export default function BatchPublicPage({ customer = false }: { customer?: boole
   const batchMeta = `${batch.batchCode} · ${label('crabType', batch.crabType)}${batch.executorName ? ` · ${batch.executorName}` : ''}`
   const deadline = formatDate(customer && batch.batchMode === 'P' ? batch.fundingDeadline : batch.preorderDeadline)
   const priceRows = specs ?? batch.offers.map((o) => ({ ...o, committed: 0, remaining: o.offeredQuantity }))
+  const totalOfferedRemaining = priceRows.reduce((s, r) => s + r.remaining, 0)
+  const batchCap = stock ? preorderRemaining(stock) : 0
+  const customerPriceLead = stock && !awaitingCapital && totalOfferedRemaining > batchCap
+    ? `Giá tính theo kg khi nhận cua. Tổng các quy cách tối đa ${batchCap} con.`
+    : 'Giá tính theo kg khi nhận cua.'
   const prices = priceRows.length > 0 && (
     <OpPanel title="Bảng giá theo quy cách" subtitle={customer ? undefined : 'Giá tính theo kg nghiệm thu khi giao.'}
-      lead={customer ? 'Giá tính theo kg khi nhận cua.' : undefined}>
+      lead={customer ? customerPriceLead : undefined}>
       {customer ? (
         <dl className="customer-price-list">
           {priceRows.map((row) => (
@@ -84,8 +89,7 @@ export default function BatchPublicPage({ customer = false }: { customer?: boole
 
       {funding && (
         <>
-          <OpMeter label="Vốn đã xác nhận" value={batch.confirmedCapital} max={batch.targetCapital}
-            display={`${formatVnd(batch.confirmedCapital)} / ${formatVnd(batch.targetCapital)}`} />
+          <OpFundingMeter label="Vốn đã xác nhận" confirmed={batch.confirmedCapital} reserved={batch.reservedCapital} target={batch.targetCapital} />
           {batch.offers.length > 0 && (() => {
             const committed = stock ? stock.committedCrabs : batch.depositedPreorderCrabs
             const fundedCap = stock ? stock.sellableCrabs : batch.sellableCrabs
@@ -115,13 +119,14 @@ export default function BatchPublicPage({ customer = false }: { customer?: boole
             { label: 'Còn đặt được', value: `${preorderRemaining(stock)} con` },
             { label: 'Đặt tối thiểu', value: `${stock.minOrderCrabs} con` },
             { label: 'Đặt cọc qua VietQR', value: `${stock.depositRatePct}%` },
-            { label: 'Phạm vi giao hàng', value: deliveryPolicy },
+            { label: 'Phạm vi giao hàng', value: batch.deliveryRadiusKm ? `Trong ${batch.deliveryRadiusKm} km (gồm phí giao)` : 'Trong bán kính Lô (gồm phí giao)' },
             { label: 'Hạn đặt trước', value: deadline || '—' },
           ]} />
           <OpNote tone="info">
             <div className="op-stack" style={{ gap: 4 }}>
               <span className="op-inline"><Package size={15} /> Đơn tối thiểu <b>{stock.minOrderCrabs} con</b></span>
               <span className="op-inline"><QrCode size={15} /> Đặt cọc <b>{stock.depositRatePct}%</b> qua VietQR để giữ suất</span>
+              <span>Xa hơn <b>{LONG_DISTANCE_FROM_KM} km</b> cần xác nhận cua có thể yếu khi giao</span>
             </div>
           </OpNote>
           {canOrder && (

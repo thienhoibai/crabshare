@@ -174,6 +174,12 @@ public sealed class BatchLifecycleTests(Br15Fixture f) : IClassFixture<Br15Fixtu
         Assert.Equal(2, saved.GetProperty("costPlan").GetProperty("versionNo").GetInt32());
         await Br15Fixture.Body(await client.PostAsync($"/api/batches/{code}/submit", null));
 
+        var pastOpen = await admin.PostAsJsonAsync($"/api/admin/batches/{code}/approve", new
+        {
+            fundingOpenAt = DateTimeOffset.UtcNow.AddDays(-1), fundingDeadline = DateTimeOffset.UtcNow.AddDays(7),
+        });
+        Assert.Equal("batch.funding_open_in_past", await Br15Fixture.ErrorCode(pastOpen));
+
         var lateDeadline = await admin.PostAsJsonAsync($"/api/admin/batches/{code}/approve", new
         {
             fundingOpenAt = DateTimeOffset.UtcNow, fundingDeadline = DateTimeOffset.UtcNow.AddDays(60),

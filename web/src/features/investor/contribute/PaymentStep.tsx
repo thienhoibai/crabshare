@@ -49,7 +49,7 @@ export function PaymentStep({ reservation, paymentId, onPayment, onExpire, onPai
   useEffect(() => {
     if (contributionId === null || reservation?.status !== 'Reserved' || contractDraftRequested.has(contributionId)) return
     contractDraftRequested.add(contributionId)
-    draft(contributionId)
+    draft(contributionId, { onError: () => contractDraftRequested.delete(contributionId) })
   }, [contributionId, reservation?.status, draft])
 
   // Ngân hàng báo tiền về: tải lại số liệu rồi chuyển sang bước hợp đồng.

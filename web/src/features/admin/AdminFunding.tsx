@@ -7,7 +7,7 @@ import { useNavigate } from 'react-router'
 import { Play } from '../../shared/ui/icons'
 import type { AdminFundingBatch, FundingCloseResult } from '../../shared/api/api.gen'
 import {
-  Money, OpBadge, OpBtn, OpConfirm, OpFacts, OpHeading, OpMeter, OpNote, OpPanel, OpTable, QueryView, formatDate, formatVnd, useGet, useSend,
+  Money, OpBadge, OpBtn, OpConfirm, OpFacts, OpFundingMeter, OpHeading, OpNote, OpPanel, OpTable, QueryView, formatDate, formatVnd, useGet, useSend,
 } from '../../shared/ui/console'
 import { FundingStageBadge } from './adminPartA'
 
@@ -80,12 +80,7 @@ export default function AdminFunding() {
                 {
                   key: 'meter', header: 'Đã xác nhận trên mục tiêu', width: 280,
                   cell: (r) => (
-                    <OpMeter
-                      label={`${r.investorCount} nhà đầu tư`}
-                      value={r.confirmedCapital}
-                      max={r.targetCapital}
-                      display={`${formatVnd(r.confirmedCapital)} / ${formatVnd(r.targetCapital)}`}
-                    />
+                    <OpFundingMeter label={`${r.investorCount} nhà đầu tư`} confirmed={r.confirmedCapital} reserved={r.reservedCapital} target={r.targetCapital} />
                   ),
                 },
                 {
@@ -93,7 +88,6 @@ export default function AdminFunding() {
                   cell: (r) => (
                     <>
                       <span className={r.confirmedCapital >= r.minViableCapital ? 'op-ok' : 'op-warn'}><Money value={r.minViableCapital} /></span>
-                      {r.reservedCapital > 0 && <><br /><small className="rd-muted">Đang giữ chỗ {formatVnd(r.reservedCapital)}</small></>}
                     </>
                   ),
                 },

@@ -145,6 +145,9 @@ a.op-card:hover, button.op-card:hover { transform: translateY(-3px); box-shadow:
 .op-meter__top { display: flex; justify-content: space-between; align-items: baseline; gap: 10px; font-size: 13px; color: var(--muted); }
 .op-meter__top b { color: var(--fg); font-size: 15px; font-variant-numeric: tabular-nums; }
 .op-meter .rd-bar { height: 8px; }
+.op-meter__held { display: flex; align-items: center; gap: 6px; font-size: 13px; color: var(--muted); }
+.op-meter__held i { flex: none; width: 10px; height: 10px; border-radius: 3px; background: var(--held, var(--info)); }
+.op-meter__held b { color: var(--fg); font-variant-numeric: tabular-nums; }
 
 /* ---------- hộp thoại rộng ---------- */
 .op-modal__box--wide { width: min(760px, 100%); }

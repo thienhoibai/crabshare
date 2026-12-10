@@ -21,10 +21,13 @@ export function Logo({ href = '/' }: { href?: string }) {
 }
 
 /* ---------- mảnh nhỏ ---------- */
-export function Bar({ value, max, tone }: { value: number; max: number; tone?: string }) {
+/** held: phần đang giữ chỗ, vẽ màu xanh nối tiếp ngay sau phần value. */
+export function Bar({ value, max, tone, held = 0 }: { value: number; max: number; tone?: string; held?: number }) {
+  const width = (v: number) => `${clamp((v / max) * 100, 0, 100)}%`
   return (
     <span className="rd-bar" style={tone ? ({ '--tone': tone } as CSSProperties) : undefined}>
-      <i style={{ width: `${clamp((value / max) * 100, 0, 100)}%` }} />
+      {held > 0 && <i className="rd-bar__held" style={{ width: width(value + held) }} />}
+      <i style={{ width: width(value) }} />
     </span>
   )
 }

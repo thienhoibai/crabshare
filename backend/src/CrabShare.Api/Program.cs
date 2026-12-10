@@ -108,6 +108,11 @@ if (builder.Configuration.GetValue<bool>("Seed:DemoFarms"))
 if (builder.Configuration.GetValue<bool>("Seed:DemoAccounts"))
     _ = Task.Run(() => DemoAccountsSeeder.SeedAsync(app.Services));
 
+// Bộ demo sạch cho buổi bảo vệ: investor12 và operator12 (trại Cần Giờ, một Lô đang gọi vốn CS-2612-CG01): đặt Seed__Demo12=true,
+// khởi động lại, đợi log "Seed:Demo12 xong" rồi gỡ cấu hình. Đã có thì bỏ qua nên chạy lại không thêm gì.
+if (builder.Configuration.GetValue<bool>("Seed:Demo12"))
+    _ = Task.Run(() => Demo12Seeder.SeedAsync(app.Services));
+
 app.MapControllers();
 
 app.Run();

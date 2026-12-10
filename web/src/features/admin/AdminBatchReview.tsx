@@ -18,6 +18,7 @@ export default function AdminBatchReview({ detail }: { detail: AdminBatch }) {
 
   const [dialog, setDialog] = useState<Dialog | null>(null)
   const [reason, setReason] = useState('')
+  const [minOpenAt, setMinOpenAt] = useState('')
   const [openAt, setOpenAt] = useState('')
   const [deadline, setDeadline] = useState('')
   const [preorderDeadline, setPreorderDeadline] = useState('')
@@ -32,7 +33,13 @@ export default function AdminBatchReview({ detail }: { detail: AdminBatch }) {
   const open = (next: Dialog) => {
     for (const m of [approve, reject, revise, submit, cancel]) m.reset()
     setReason('')
-    if (next === 'approve' && !openAt) setOpenAt(toLocalInput(new Date()))
+    if (next === 'approve') {
+      const nowInput = toLocalInput(new Date())
+      setMinOpenAt(nowInput)
+      setOpenAt(nowInput)
+      setDeadline('')
+      setPreorderDeadline('')
+    }
     setDialog(next)
   }
 
@@ -46,14 +53,14 @@ export default function AdminBatchReview({ detail }: { detail: AdminBatch }) {
     : isP
       ? `Trong vòng ${leadDays} ngày sau hạn gọi vốn`
       : '—'
-  const deadlineDate = deadline ? deadline.slice(0, 10) : ''
-  const deadlineAfterReceipt = Boolean(b.expectedReceiptDate && deadlineDate && deadlineDate >= b.expectedReceiptDate)
-  const deadlineBeforeOpen = Boolean(openAt && deadline && openAt >= deadline)
-  const deadlineError = deadlineBeforeOpen
-    ? 'Hạn gọi vốn phải sau giờ mở.'
-    : deadlineAfterReceipt
-      ? `Hạn gọi vốn phải trước ngày nhận cua dự kiến (${receipt}).`
-      : undefined
+  const receiptDay = b.expectedReceiptDate ? b.expectedReceiptDate.slice(0, 10) : ''
+  const maxDeadline = (() => {
+    if (!receiptDay) return undefined
+    const d = new Date(`${receiptDay}T00:00:00Z`)
+    if (Number.isNaN(d.getTime())) return undefined
+    d.setUTCDate(d.getUTCDate() - 1)
+    return `${d.toISOString().slice(0, 10)}T23:59`
+  })()
   // Điều kiện mà backend kiểm khi duyệt; thiếu điều kiện nào thì nêu đúng điều kiện đó.
   const missing = [
     detail.operatorStatus !== 'Approved' && 'hộ nuôi chưa được duyệt',
@@ -61,9 +68,24 @@ export default function AdminBatchReview({ detail }: { detail: AdminBatch }) {
     b.offers.length === 0 && 'chào giá',
     !b.offtakeBuyer && 'bên cam kết thu mua',
   ].filter((m): m is string => !!m)
+  const openAtError = openAt && minOpenAt && openAt < minOpenAt ? 'Thời điểm mở gọi vốn không được ở quá khứ.' : undefined
+  const deadlineError = deadline
+    ? (openAt && openAt >= deadline
+      ? 'Hạn gọi vốn phải sau giờ mở.'
+      : receiptDay && deadline.slice(0, 10) >= receiptDay
+        ? `Hạn gọi vốn phải trước ngày nhận cua ${receipt}.`
+        : undefined)
+    : undefined
+  const preorderDeadlineError = preorderDeadline
+    ? (minOpenAt && preorderDeadline < minOpenAt
+      ? 'Hạn nhận đặt trước không được ở quá khứ.'
+      : receiptDay && preorderDeadline.slice(0, 10) >= receiptDay
+        ? `Hạn nhận đặt trước phải trước ngày nhận cua ${receipt}.`
+        : undefined)
+    : undefined
   const approveReady = isP
-    ? !!openAt && !!deadline && !deadlineBeforeOpen && !deadlineAfterReceipt
-    : !!preorderDeadline
+    ? !!openAt && !!deadline && !openAtError && !deadlineError
+    : !!preorderDeadline && !preorderDeadlineError
 
   return (
     <OpPanel
@@ -119,8 +141,8 @@ export default function AdminBatchReview({ detail }: { detail: AdminBatch }) {
         >
           {isP ? (
             <div className="op-form__row">
-              <Field label="Mở gọi vốn lúc" required>
-                <Input type="datetime-local" value={openAt} onChange={(e) => setOpenAt(e.target.value)} />
+              <Field label="Mở gọi vốn lúc" required error={openAtError}>
+                <Input type="datetime-local" value={openAt} min={minOpenAt} onChange={(e) => setOpenAt(e.target.value)} />
               </Field>
               <Field
                 label="Hạn gọi vốn"
@@ -135,15 +157,16 @@ export default function AdminBatchReview({ detail }: { detail: AdminBatch }) {
                 <Input
                   type="datetime-local"
                   value={deadline}
-                  min={openAt}
-                  max={b.expectedReceiptDate ? `${b.expectedReceiptDate}T00:00` : undefined}
+                  min={openAt || minOpenAt}
+                  max={maxDeadline}
                   onChange={(e) => setDeadline(e.target.value)}
                 />
               </Field>
             </div>
           ) : (
-            <Field label="Hạn nhận đặt trước" required hint={receipt ? `Trước ngày nhận cua ${receipt}` : undefined}>
-              <Input type="datetime-local" value={preorderDeadline} onChange={(e) => setPreorderDeadline(e.target.value)} />
+            <Field label="Hạn nhận đặt trước" required hint={receipt ? `Trước ngày nhận cua ${receipt}` : undefined}
+              error={preorderDeadlineError}>
+              <Input type="datetime-local" value={preorderDeadline} min={minOpenAt} max={maxDeadline} onChange={(e) => setPreorderDeadline(e.target.value)} />
             </Field>
           )}
           <OpNote tone="info">Duyệt xong, chi phí, sản lượng, chào giá và giá sàn bị khoá.</OpNote>
