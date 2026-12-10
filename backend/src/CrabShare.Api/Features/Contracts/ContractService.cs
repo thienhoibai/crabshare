@@ -546,7 +546,7 @@ public sealed class ContractService(
     private static string InvestorName(Investor investor) => investor.User.FullName;
 
     /// <summary>
-    /// Dữ liệu điền vào {{placeholder}} của mẫu hợp đồng (CT-2026-01..CT-2026-04). Trường chưa có dữ liệu để trống: mẫu in "—", không in số 0.
+    /// Dữ liệu điền vào {{placeholder}} của mẫu hợp đồng (CT-2026-01..CT-2026-05). Trường chưa có dữ liệu để trống: mẫu in "—", không in số 0.
     /// Các khoá annex.* là các dòng bảng Markdown của phụ lục (chi phí, mốc, bậc thù lao, chào giá), luôn có ít nhất một dòng.
     /// </summary>
     /// <remarks>
@@ -580,7 +580,7 @@ public sealed class ContractService(
             .Where(m => m.OperatorId == batch.OperatorId && m.MemberRole == "Owner").OrderBy(m => m.JoinedAt)
             .Select(m => m.User.FullName).FirstOrDefaultAsync(ct);
         var operatorAccountText = await ReadPayoutTextAsync(
-            q => q.Where(a => a.OwnerOperatorId == batch.OperatorId && a.Status == "Active"),
+            q => q.Where(a => a.OwnerOperatorId == batch.OperatorId && a.Status == "Active" && a.NameMatchStatus == "Matched"),
             preview
                 ? "Chưa khai tài khoản nhận tiền trên CrabShare (cần bổ sung trước khi giải ngân)"
                 : "tài khoản nhận tiền của hộ nuôi đã xác minh trên CrabShare", ct);
@@ -649,7 +649,7 @@ public sealed class ContractService(
             // CT-2026-02, CT-2026-03 (Business Rule v1.5)
             ["batch.crab_type"] = batch.CrabType switch
             {
-                "FatteningMudCrab" => "cua thịt", "RoeCrab" => "cua gạch", "YoungFemaleCrab" => "cua cái non", "OilRoeCrab" => "cua gạch dầu",
+                "FatteningMudCrab" => "cua thịt", "RoeCrab" => "cua gạch", "YoungFemaleCrab" => "cua cốm (cái non)", "OilRoeCrab" => "cua gạch dầu",
                 "SoftShellCrab" => "cua lột", _ => batch.CrabType,
             },
             ["batch.planned_quantity"] = batch.SeedQuantity.ToString("N0", Vi),
@@ -671,11 +671,14 @@ public sealed class ContractService(
             ["batch.settlement_basis"] = batch.SettlementBasis == "ActualCost" ? "chi phí thực tế hợp lệ có chứng từ" : "Chi phí chuẩn đã khoá",
             ["batch.platform_fee_rate_pct"] = Pct(batch.PlatformFeeRatePct ?? (preview ? ParamValue(ParamKeys.PlatformFeeRatePct) : null)),
             ["batch.remuneration_tiers"] = string.Join("; ", tiers
-                .Select(t => $"sống từ {t.SurvivalFromPct.ToString("0.##", Vi)}% đến dưới {t.SurvivalToPct.ToString("0.##", Vi)}%: {t.RatePct.ToString("0.##", Vi)}% Pool")),
+                .Select(t => t.SurvivalToPct >= 100
+                    ? $"sống từ {t.SurvivalFromPct.ToString("0.##", Vi)}% đến 100%: {t.RatePct.ToString("0.##", Vi)}% Pool"
+                    : $"sống từ {t.SurvivalFromPct.ToString("0.##", Vi)}% đến dưới {t.SurvivalToPct.ToString("0.##", Vi)}%: {t.RatePct.ToString("0.##", Vi)}% Pool")),
             ["batch.milestones"] = string.Join("; ", plans.Select(p => $"mốc {p.TrancheNo} {p.MilestoneName ?? p.MilestoneKind} {p.Pct?.ToString("0.##", Vi)}%")),
             ["batch.sale_days"] = batch.SaleDays?.ToString(Vi) ?? "",
             ["batch.committed_buyer"] = batch.OfftakeBuyerPartyId is { } buyer
-                ? await db.Parties.Where(p => p.PartyId == buyer).Select(p => p.LegalName).SingleOrDefaultAsync(ct) ?? "" : "",
+                ? await db.Parties.Where(p => p.PartyId == buyer).Select(p => p.LegalName).SingleOrDefaultAsync(ct) ?? "Bán sỉ qua nền tảng (không dưới giá sàn)"
+                : "Bán sỉ qua nền tảng (không dưới giá sàn)",
             ["batch.floor_price_per_kg"] = Vnd(batch.FloorPricePerKg),
             ["settlement.feedback_days"] = Param(ParamKeys.SettlementFeedbackDays) is { Length: > 0 } days ? days : "7",
             ["param.hold_minutes"] = Param(ParamKeys.ContributionHoldMinutes),
