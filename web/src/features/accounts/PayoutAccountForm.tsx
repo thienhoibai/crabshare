@@ -4,7 +4,7 @@ import { useState, type FormEvent } from 'react'
 import { Landmark } from '../../shared/ui/icons'
 import type { PayoutProfileResponse } from '../../shared/api/api.gen'
 import { useAuthStore } from '../../shared/auth/authStore'
-import { Field, Input, OpBadge, OpBtn, OpNote, QueryView, Select, errorMessage, type Tone } from '../../shared/ui/console'
+import { Field, Input, OpBadge, OpBtn, OpNote, QueryView, errorMessage, type Tone } from '../../shared/ui/console'
 import { VN_BANKS, isSupportedVnBankCode, normalizeVnBankCode } from '../../shared/lib/vnBanks'
 import { usePayoutProfile, useSavePayout, type PayoutOwner } from './paymentProfilesApi'
 
@@ -38,7 +38,7 @@ function Editor({ profile, owner }: { profile: PayoutProfileResponse; owner: Pay
     ? 'Số tài khoản cần từ 4 đến 30 chữ số.'
     : undefined
   const bankError = hasLegacyUnknownBank
-    ? 'Mã ngân hàng cũ không thuộc danh sách hỗ trợ (NAPAS/VietQR). Vui lòng chọn lại.'
+    ? 'Mã ngân hàng không thuộc danh sách hỗ trợ NAPAS / VietQR (VD: VCB, BIDV, MB, TCB, ACB).'
     : undefined
   const holderValid = holder.trim().length > 0
   const valid = bankValid && accountValid && holderValid
@@ -95,29 +95,28 @@ function Editor({ profile, owner }: { profile: PayoutProfileResponse; owner: Pay
             required
             htmlFor={ids.bankCode}
             error={bankError}
-            hint="Chọn ngân hàng hỗ trợ NAPAS / VietQR"
+            hint="Chọn hoặc nhập mã ngân hàng NAPAS / VietQR (VD: VCB, BIDV, MB, TCB)"
             descriptionId={`${ids.bankCode}-desc`}
           >
-            <Select
+            <Input
               id={ids.bankCode}
+              list={`${ids.bankCode}-list`}
               value={bankCode}
-              onChange={(e) => setBankCode(e.target.value)}
+              onChange={(e) => setBankCode(normalizeVnBankCode(e.target.value))}
+              maxLength={20}
+              autoComplete="off"
+              placeholder="VD: VCB, BIDV, MB..."
               aria-invalid={bankError ? true : undefined}
               aria-describedby={`${ids.bankCode}-desc`}
               disabled={disabled}
-            >
-              <option value="">-- Chọn ngân hàng --</option>
-              {hasLegacyUnknownBank && (
-                <option value={bankCode} disabled>
-                  {bankCode} (mã cũ không còn hỗ trợ)
-                </option>
-              )}
+            />
+            <datalist id={`${ids.bankCode}-list`}>
               {VN_BANKS.map((bank) => (
                 <option key={bank.code} value={bank.code}>
-                  {bank.code} — {bank.shortName} ({bank.fullName})
+                  {bank.shortName} ({bank.fullName})
                 </option>
               ))}
-            </Select>
+            </datalist>
           </Field>
           <Field
             label="Số tài khoản"

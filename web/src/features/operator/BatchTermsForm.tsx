@@ -699,6 +699,7 @@ export default function BatchTermsForm({
 
                 <Field
                   label="Giá sàn thu mua cuối vụ (đ/kg)"
+                  htmlFor="bf-floor-price"
                   required
                   hint={
                     minOfferPrice
@@ -722,6 +723,7 @@ export default function BatchTermsForm({
                       ))}
                     </div>
                     <MoneyInput
+                      id="bf-floor-price"
                       value={f.floorPricePerKg}
                       onChange={handleFloorVndChange}
                       placeholder="ví dụ 450.000"

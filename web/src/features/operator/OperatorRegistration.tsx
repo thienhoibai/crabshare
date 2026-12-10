@@ -475,56 +475,22 @@ function ApplicationForm({ app, party }: { app: OperatorResponse | null; party: 
 
   const handleSaveDraft = () => {
     if (!canEdit) return
-    // Khi lưu nháp: chỉ kiểm tra định dạng của các trường đã nhập, không ép đủ mọi trường bắt buộc khi nộp.
-    const partialErrors: FormErrors = {}
-    if (f.taxCode.trim()) {
-      const taxErr = taxCodeError(f.taxCode)
-      if (taxErr) partialErrors.taxCode = taxErr
-    }
-    if (f.phone.trim()) {
-      const pErr = phoneError(f.phone)
-      if (pErr) partialErrors.phone = pErr
-    }
-    if (farmAddress.length > 300) {
-      partialErrors.street = 'Địa chỉ cơ sở nuôi tối đa 300 ký tự.'
-    }
-    const partialOrder: (keyof FormErrors)[] = ['taxCode', 'phone', 'street']
-    const firstPartialKey = partialOrder.find((k) => partialErrors[k])
-    if (firstPartialKey) {
-      setErrors(partialErrors)
-      scrollToField(FIELD_IDS[firstPartialKey])
+    const { valid, firstErrorId } = validateAll('draft')
+    if (!valid) {
+      writeLocalDraft(party.partyId, {
+        partyType,
+        legalName: f.legalName,
+        taxCode: f.taxCode,
+        businessRegNo: f.businessRegNo,
+        representative: f.representative,
+        phone: f.phone,
+        address: editedAddress,
+        farmPin,
+      })
+      if (firstErrorId) scrollToField(firstErrorId)
       return
     }
-
-    const matchedProvince = findVnProvince(provinces, address.provinceName)
-    const hasCompleteAddress = editedAddress
-      ? Boolean(matchedProvince && matchedProvince.wards.includes(address.wardName) && address.streetLine.trim())
-      : Boolean(farmAddress.trim())
-    const serverDraftReady =
-      Boolean(f.legalName.trim()) &&
-      !taxCodeError(f.taxCode) &&
-      (company || Boolean(f.businessRegNo.trim())) &&
-      Boolean(f.representative.trim()) &&
-      !phoneError(f.phone) &&
-      hasCompleteAddress
-
-    setErrors({})
-    if (serverDraftReady) {
-      save.mutate(currentPayload())
-      return
-    }
-
-    writeLocalDraft(party.partyId, {
-      partyType,
-      legalName: f.legalName,
-      taxCode: f.taxCode,
-      businessRegNo: f.businessRegNo,
-      representative: f.representative,
-      phone: f.phone,
-      address: editedAddress,
-      farmPin,
-    })
-    toast('Đã lưu nháp cục bộ. Điền đủ thông tin bắt buộc để đồng bộ lên hệ thống.')
+    save.mutate(currentPayload())
   }
 
   const handleSubmit = (e: FormEvent) => {

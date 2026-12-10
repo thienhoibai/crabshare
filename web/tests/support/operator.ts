@@ -704,7 +704,20 @@ export function mockOperator(api: Api): void {
   // Form soạn Lô P.
   api.get('/api/me/sites', sites)
   api.get('/api/parties/directory', offtakeBuyers)
-  api.get('/api/specs', (call) => roeSpecs.filter((s) => s.crabType === call.query.crabType))
+  api.get('/api/specs', (call) => roeSpecs.filter((s) => !call.query.crabType || s.crabType === call.query.crabType))
+  api.get('/api/me/payout-account', {
+    ownerType: 'Operator',
+    expectedHolderName: 'HTX CUA NAM CAN',
+    account: {
+      payoutAccountId: 11,
+      bankCode: 'VCB',
+      accountNo: '0071000999888',
+      accountHolderName: 'HTX CUA NAM CAN',
+      nameMatchStatus: 'Matched',
+      status: 'Active',
+      updatedAt: daysFromNow(-30),
+    },
+  })
   api.get(/^\/api\/batches\/[^/]+\/contract-preview\/content$/, (call) =>
     contractPreviewOf(batches.find((b) => b.batchCode === codeIn(call)) ?? batchDraft))
   api.get(/^\/api\/batches\/[^/]+\/contract-preview$/, file('%PDF-1.4\n', 'application/pdf'))
