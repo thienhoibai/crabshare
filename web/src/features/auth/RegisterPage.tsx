@@ -17,7 +17,7 @@ const PHONE_TAKEN = 'Số điện thoại này đã được dùng cho một tà
 function isPhoneConflict(error: unknown) {
   if (!isAxiosError<ApiProblem>(error) || error.response?.status !== 409) return false
   const problem = error.response.data
-  return problem?.code === 'auth.phone_taken' || problem?.detail === PHONE_TAKEN || !!problem?.detail?.includes("'ux_app_user_phone'")
+  return problem?.code === 'auth.phone_taken' || problem?.detail === PHONE_TAKEN || !!problem?.detail?.includes('ux_app_user_phone')
 }
 
 /**

@@ -1,6 +1,6 @@
 import type { ReactNode } from 'react'
 import { AlertTriangle, FileText, Image as ImageIcon, Layers } from '../../../shared/ui/icons'
-import { OpMore, OpPanel } from '../../../shared/ui/console'
+import { OpLoading, OpMore, OpPanel } from '../../../shared/ui/console'
 
 export type TaskKind = 'urgent' | 'log' | 'evidence' | 'info'
 
@@ -78,7 +78,7 @@ export default function TaskList({ title, tasks, loading, incomplete, priority =
     <OpPanel title={title} action={action} className="farm-task-panel">
       {tasks.length > 0 && <Rows tasks={priority ? tasks.slice(0, 4) : tasks} highlight={priority} />}
       {priority && tasks.length > 4 && <OpMore label={`Xem thêm ${tasks.length - 4} việc khác`}><Rows tasks={tasks.slice(4)} /></OpMore>}
-      {loading && <p className="rd-muted">Đang tải công việc…</p>}
+      {loading && <OpLoading label="Đang tải công việc…" />}
       {incomplete && <p className="rd-muted" role="status">Có nguồn dữ liệu công việc chưa tải được.</p>}
       {!tasks.length && !loading && !incomplete && <p className="rd-muted">Không có việc đang chờ.</p>}
     </OpPanel>

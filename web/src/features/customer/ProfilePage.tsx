@@ -1,14 +1,16 @@
-/* /khach/ho-so — Hồ sơ khách hàng B2B (GET, PUT /api/me/party): thông tin đơn vị mua, tuỳ chọn mã số thuế VAT,
-   điểm nhận hàng có ghim bản đồ (DeliveryAddress), cùng cập nhật tài khoản và đổi mật khẩu. */
+/* /khach/ho-so — Hồ sơ khách hàng B2B (GET, PUT /api/me/party): thông tin tài khoản, đơn vị mua sỉ,
+   tuỳ chọn mã số thuế VAT, điểm nhận hàng có ghim bản đồ (DeliveryAddress) và bảo mật đăng nhập.
+   Đọc tài khoản từ useAuthStore — không gọi GET /api/auth/profile khi mở trang. */
 import { useState } from 'react'
-import { KeyRound, MapPin, Pencil, Plus, UserRound } from '../../shared/ui/icons'
+import { KeyRound, Lock, MapPin, Pencil, Plus, ShieldCheck, Store, UserRound } from '../../shared/ui/icons'
 import type { PartyResponse, PartySiteResponse, UpdatePartyRequest } from '../../shared/api/api.gen'
 import { useAuthStore } from '../../shared/auth/authStore'
 import {
-  Field, Input, OpAside, OpBadge, OpBtn, OpConfirm, OpHeading, OpKv, OpModal, OpMore, OpNote, OpPanel, OpTable, QueryView, Select,
+  Field, Input, OpBadge, OpBtn, OpConfirm, OpHeading, OpKv, OpModal, OpMore, OpNote, OpPanel, OpTable, QueryView, Select, StatusBadge,
   formatDate, label, options, tone, useGet, useSend,
 } from '../../shared/ui/console'
 import { AccountEditModal, ChangePasswordModal, PortalRoleSwitcher, ProfileHero } from '../accounts/ProfileShared'
+import { ProfileShell, type ProfilePillar } from '../accounts/ProfileShell'
 import { SiteForm } from './SiteForm'
 
 const is10DigitTax = (value: string) => /^[0-9]{10}$/.test(value.trim())
@@ -136,123 +138,177 @@ export default function ProfilePage() {
         eyebrow="Khách hàng B2B"
         title="Hồ sơ"
         description="Thông tin đơn vị mua sỉ, địa điểm nhận hàng có ghim bản đồ và bảo mật tài khoản đăng nhập."
-        action={party.data ? <OpBtn onClick={() => setEditing(true)}><Pencil size={17} /> Sửa hồ sơ</OpBtn> : undefined}
+        action={party.data ? <OpBtn onClick={() => setEditing(true)}><Pencil size={17} aria-hidden="true" /> Sửa hồ sơ</OpBtn> : undefined}
       />
       <QueryView query={party}>
         {(p) => {
           const deliverySites = (sites.data ?? p.sites).filter((s) => s.siteType === 'DeliveryAddress' && s.status === 'Active')
           const pinnedCount = deliverySites.filter((s) => s.deliveryPinConfirmed).length
-          return (
-            <div className="op-stack">
-              <ProfileHero
-                name={user?.fullName ?? p.legalName}
-                subtitle={user?.email}
-                badges={(
-                  <>
-                    <OpBadge tone="ok">Sẵn sàng đặt mua B2B</OpBadge>
-                    <OpBadge tone="info">{label('customerPartyType', p.partyType)}</OpBadge>
-                  </>
-                )}
-                meta={[
-                  { label: 'Mã đối tác', value: <span className="op-mono">{p.partyCode}</span> },
-                  { label: 'Điểm nhận hàng', value: `${deliverySites.length} địa điểm (${pinnedCount} đã ghim bản đồ)` },
-                ]}
-              />
 
-              <div className="op-split">
-                <div>
-                  <OpPanel
-                    title={p.legalName}
-                    action={<OpBadge tone="info">{label('customerPartyType', p.partyType)}</OpBadge>}
-                  >
-                    {crossRoleLocked && (
-                      <OpNote tone="info">
-                        {isInvestor
-                          ? 'Tài khoản này đồng thời là Nhà đầu tư cá nhân nên loại đối tác pháp lý được giữ cố định là Cá nhân.'
-                          : 'Tài khoản này đồng thời là Chủ trại nên loại đối tác pháp lý được giữ theo hồ sơ trại nuôi.'}
-                      </OpNote>
-                    )}
-                    <OpKv items={[
-                      { label: 'Hình thức mua sỉ', value: label('customerPartyType', p.partyType) },
-                      { label: 'Số điện thoại', value: p.phone ?? user?.phone ?? 'Chưa cập nhật' },
-                      ...(p.representative ? [{ label: p.partyType !== 'Individual' ? 'Người đại diện' : 'Người liên hệ', value: p.representative }] : []),
-                      { label: 'Mã số thuế VAT', value: p.registrationNo ? <span className="op-mono">{p.registrationNo}</span> : 'Chưa bổ sung (không bắt buộc)' },
-                    ]} />
-                    <div className="op-inline">
-                      {p.roles.map((r) => (
-                        <OpBadge key={r.roleType} tone={tone('partyRole', r.status)}>
-                          {label('roleType', r.roleType)} · {label('partyRole', r.status)}
-                        </OpBadge>
-                      ))}
-                    </div>
-                    <OpMore label="Chi tiết vai trò và mã đối tác">
-                      <OpKv items={[{ label: 'Mã đối tác', value: <span className="op-mono">{p.partyCode}</span> }]} />
-                      <OpTable
-                        rows={p.roles}
-                        rowKey={(r) => r.roleType}
-                        empty="Hồ sơ chưa có vai trò nào"
-                        columns={[
-                          { key: 'role', header: 'Vai trò', cell: (r) => label('roleType', r.roleType) },
-                          { key: 'from', header: 'Hiệu lực', cell: (r) => `${formatDate(r.validFrom)}${r.validTo ? ` – ${formatDate(r.validTo)}` : ''}` },
-                          { key: 'note', header: 'Ghi chú', cell: (r) => r.note ?? '—' },
-                        ]}
-                      />
-                    </OpMore>
-                  </OpPanel>
-
-                  <OpPanel
-                    title="Địa điểm nhận hàng"
-                    action={(
-                      <div className="op-actions">
-                        <OpBtn sm variant="ghost" onClick={() => setEditingSite('new')}><Plus size={15} /> Thêm địa điểm</OpBtn>
-                        <a className="op-link" href="/khach/dia-diem">Quản lý địa điểm</a>
-                      </div>
-                    )}
-                  >
-                    {deliverySites.length === 0 ? (
-                      <OpNote tone="info">
-                        Chưa có địa điểm nhận hàng nào. <a className="op-link" href="/khach/dia-diem">Thêm địa điểm và ghim bản đồ</a> để lọc các Lô trong bán kính giao hàng.
-                      </OpNote>
-                    ) : (
-                      <ul className="pf-list">
-                        {deliverySites.slice(0, 6).map((site) => (
-                          <li key={site.siteId} className="pf-list__item">
-                            <div className="pf-list__main">
-                              <b>{site.name}</b>
-                              <small>{site.fullAddress}</small>
-                            </div>
-                            <div className="op-inline">
-                              {site.isDefault && <OpBadge tone="gold">Mặc định</OpBadge>}
-                              <OpBadge tone={site.deliveryPinConfirmed ? 'ok' : 'warn'}>
-                                {site.deliveryPinConfirmed ? 'Đã ghim toạ độ' : 'Chưa ghim bản đồ'}
-                              </OpBadge>
-                              <OpBtn sm variant="ghost" onClick={() => setEditingSite(site)}><Pencil size={14} /> Sửa</OpBtn>
-                            </div>
-                          </li>
-                        ))}
-                      </ul>
-                    )}
-                  </OpPanel>
-                </div>
-
-                <OpAside>
-                  <div className="pf-aside-group">
-                    <p className="pf-aside-title">Tài khoản đăng nhập</p>
-                    <OpKv items={[
-                      { label: 'Họ tên', value: user?.fullName },
-                      { label: 'Email đăng nhập', value: user?.email },
-                      { label: 'Số điện thoại', value: user?.phone ?? p.phone ?? 'Chưa cập nhật' },
-                    ]} />
-                    <div className="op-actions">
-                      <OpBtn sm variant="ghost" onClick={() => setEditingAccount(true)}><UserRound size={15} /> Cập nhật tài khoản</OpBtn>
-                      <OpBtn sm variant="ghost" onClick={() => setChangingPassword(true)}><KeyRound size={15} /> Đổi mật khẩu</OpBtn>
-                    </div>
+          const pillars: ProfilePillar[] = [
+            {
+              id: 'thong-tin-tai-khoan',
+              label: 'Thông tin tài khoản',
+              icon: UserRound,
+              content: (
+                <OpPanel
+                  title="Thông tin tài khoản đăng nhập"
+                  action={(
+                    <OpBtn sm variant="ghost" onClick={() => setEditingAccount(true)}>
+                      <UserRound size={15} aria-hidden="true" /> Cập nhật tài khoản
+                    </OpBtn>
+                  )}
+                >
+                  <OpKv items={[
+                    { label: 'Họ tên', value: user?.fullName },
+                    { label: 'Email đăng nhập', value: user?.email },
+                    { label: 'Số điện thoại', value: user?.phone ?? p.phone ?? 'Chưa cập nhật' },
+                    { label: 'Trạng thái', value: <StatusBadge kind="user" value={user?.status ?? 'Active'} /> },
+                  ]} />
+                </OpPanel>
+              ),
+            },
+            {
+              id: 'xac-minh-ho-so',
+              label: 'Hồ sơ đơn vị mua',
+              icon: Store,
+              content: (
+                <OpPanel
+                  title={p.legalName}
+                  action={<OpBadge tone="info">{label('customerPartyType', p.partyType)}</OpBadge>}
+                >
+                  {crossRoleLocked && (
+                    <OpNote tone="info">
+                      {isInvestor
+                        ? 'Tài khoản này đồng thời là Nhà đầu tư cá nhân nên loại đối tác pháp lý được giữ cố định là Cá nhân.'
+                        : 'Tài khoản này đồng thời là Chủ trại nên loại đối tác pháp lý được giữ theo hồ sơ trại nuôi.'}
+                    </OpNote>
+                  )}
+                  <OpKv items={[
+                    { label: 'Hình thức mua sỉ', value: label('customerPartyType', p.partyType) },
+                    { label: 'Số điện thoại', value: p.phone ?? user?.phone ?? 'Chưa cập nhật' },
+                    ...(p.representative ? [{ label: p.partyType !== 'Individual' ? 'Người đại diện' : 'Người liên hệ', value: p.representative }] : []),
+                    { label: 'Mã số thuế VAT', value: p.registrationNo ? <span className="op-mono">{p.registrationNo}</span> : 'Chưa bổ sung (không bắt buộc)' },
+                  ]} />
+                  <div className="op-inline">
+                    {p.roles.map((r) => (
+                      <OpBadge key={r.roleType} tone={tone('partyRole', r.status)}>
+                        {label('roleType', r.roleType)} · {label('partyRole', r.status)}
+                      </OpBadge>
+                    ))}
                   </div>
+                  <OpMore label="Chi tiết vai trò và mã đối tác">
+                    <OpKv items={[{ label: 'Mã đối tác', value: <span className="op-mono">{p.partyCode}</span> }]} />
+                    <OpTable
+                      rows={p.roles}
+                      rowKey={(r) => r.roleType}
+                      empty="Hồ sơ chưa có vai trò nào"
+                      columns={[
+                        { key: 'role', header: 'Vai trò', cell: (r) => label('roleType', r.roleType) },
+                        { key: 'from', header: 'Hiệu lực', cell: (r) => `${formatDate(r.validFrom)}${r.validTo ? ` – ${formatDate(r.validTo)}` : ''}` },
+                        { key: 'note', header: 'Ghi chú', cell: (r) => r.note ?? '—' },
+                      ]}
+                    />
+                  </OpMore>
+                </OpPanel>
+              ),
+            },
+            {
+              id: 'thanh-toan-dia-chi',
+              label: 'Địa điểm nhận hàng',
+              icon: MapPin,
+              badge: deliverySites.length,
+              content: (
+                <OpPanel
+                  title="Địa điểm nhận hàng"
+                  action={(
+                    <div className="op-actions">
+                      <OpBtn sm variant="ghost" onClick={() => setEditingSite('new')}>
+                        <Plus size={15} aria-hidden="true" /> Thêm địa điểm
+                      </OpBtn>
+                      <a className="op-link" href="/khach/dia-diem">Quản lý địa điểm</a>
+                    </div>
+                  )}
+                >
+                  {deliverySites.length === 0 ? (
+                    <OpNote tone="info">
+                      Chưa có địa điểm nhận hàng nào. <a className="op-link" href="/khach/dia-diem">Thêm địa điểm và ghim bản đồ</a> để lọc các Lô trong bán kính giao hàng.
+                    </OpNote>
+                  ) : (
+                    <ul className="pf-list">
+                      {deliverySites.slice(0, 6).map((site) => (
+                        <li key={site.siteId} className="pf-list__item">
+                          <div className="pf-list__main">
+                            <b>{site.name}</b>
+                            <small>{site.fullAddress}</small>
+                          </div>
+                          <div className="op-inline">
+                            {site.isDefault && <OpBadge tone="gold">Mặc định</OpBadge>}
+                            <OpBadge tone={site.deliveryPinConfirmed ? 'ok' : 'warn'}>
+                              {site.deliveryPinConfirmed ? 'Đã ghim toạ độ' : 'Chưa ghim bản đồ'}
+                            </OpBadge>
+                            <OpBtn sm variant="ghost" onClick={() => setEditingSite(site)}>
+                              <Pencil size={14} aria-hidden="true" /> Sửa
+                            </OpBtn>
+                          </div>
+                        </li>
+                      ))}
+                    </ul>
+                  )}
+                </OpPanel>
+              ),
+            },
+            {
+              id: 'bao-mat',
+              label: 'Bảo mật & phiên',
+              icon: ShieldCheck,
+              content: (
+                <OpPanel
+                  title="Mật khẩu và bảo mật phiên"
+                  lead="Đổi mật khẩu sẽ tự động thu hồi mọi phiên đăng nhập cũ trên thiết bị khác và giữ nguyên phiên hiện tại của bạn."
+                  action={(
+                    <OpBtn sm variant="ghost" onClick={() => setChangingPassword(true)}>
+                      <KeyRound size={15} aria-hidden="true" /> Đổi mật khẩu
+                    </OpBtn>
+                  )}
+                >
+                  <OpNote tone="info">
+                    <span className="op-inline">
+                      <Lock size={15} aria-hidden="true" />
+                      Phiên làm việc trên trình duyệt tự đồng bộ giữa các tab đang mở và tự đăng xuất khi đóng trình duyệt.
+                    </span>
+                  </OpNote>
+                </OpPanel>
+              ),
+            },
+          ]
 
+          return (
+            <ProfileShell
+              mode="stacked"
+              hero={(
+                <ProfileHero
+                  name={user?.fullName ?? p.legalName}
+                  subtitle={user?.email}
+                  badges={(
+                    <>
+                      <OpBadge tone="ok">Sẵn sàng đặt mua B2B</OpBadge>
+                      <OpBadge tone="info">{label('customerPartyType', p.partyType)}</OpBadge>
+                    </>
+                  )}
+                  meta={[
+                    { label: 'Mã đối tác', value: <span className="op-mono">{p.partyCode}</span> },
+                    { label: 'Điểm nhận hàng', value: `${deliverySites.length} địa điểm (${pinnedCount} đã ghim bản đồ)` },
+                  ]}
+                />
+              )}
+              pillars={pillars}
+              railExtra={(
+                <>
                   <div className="pf-aside-group">
                     <p className="pf-aside-title">Giao nhận B2B</p>
                     <a className="op-tile" href="/khach/dia-diem">
-                      <MapPin size={20} />
+                      <MapPin size={20} aria-hidden="true" />
                       <span>
                         <b>{deliverySites.length} địa điểm nhận hàng</b>
                         <small>{pinnedCount} địa điểm đã ghim toạ độ giao</small>
@@ -264,9 +320,9 @@ export default function ProfilePage() {
                   </div>
 
                   <PortalRoleSwitcher currentArea="customer" />
-                </OpAside>
-              </div>
-            </div>
+                </>
+              )}
+            />
           )
         }}
       </QueryView>

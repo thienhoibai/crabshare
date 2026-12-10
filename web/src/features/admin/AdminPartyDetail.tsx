@@ -532,7 +532,7 @@ export default function AdminPartyDetail() {
                 )}
                 {!dialog.fixedRole && (
                   <div className="op-form__row">
-                    <Field label="Vai trò đối tác ngoài (BR-016)">
+                    <Field label="Vai trò đối tác ngoài">
                       <Select value={dialog.roleType} onChange={(e) => setDialog({ ...dialog, roleType: e.target.value })}>
                         {availableExternalRoles.map((roleType) => (
                           <option key={roleType} value={roleType}>{label('roleType', roleType)}</option>

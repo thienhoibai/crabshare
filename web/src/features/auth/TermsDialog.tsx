@@ -1,32 +1,21 @@
-import { useEffect, useRef } from 'react'
+import { OpBtn, OpModal } from '../../shared/ui/console'
 import { TermsBody, TERMS_UPDATED } from '../public/TermsPage'
 
-/** Cửa sổ nổi đọc điều khoản. */
+/** Cửa sổ nổi đọc điều khoản dùng chung OpModal (Radix Dialog). */
 export default function TermsDialog({ open, onClose, onRead }: { open: boolean; onClose: () => void; onRead?: () => void }) {
-  const ref = useRef<HTMLDialogElement>(null)
-
-  useEffect(() => {
-    const d = ref.current
-    if (!d) return
-    if (open && !d.open) d.showModal()
-    if (!open && d.open) d.close()
-  }, [open])
+  if (!open) return null
 
   return (
-    <dialog ref={ref} className="terms-dialog" aria-labelledby="terms-dialog-title" onClose={onClose}>
-      <header className="terms-dialog__head">
-        <h2 id="terms-dialog-title">Điều khoản sử dụng</h2>
-        <p>Cập nhật {TERMS_UPDATED}.</p>
-      </header>
+    <OpModal title="Điều khoản sử dụng" sub={`Cập nhật ${TERMS_UPDATED}.`} onClose={onClose} wide>
       <div className="terms-dialog__body" tabIndex={0}>
-        {open && <TermsBody />}
+        <TermsBody />
       </div>
-      <footer className="terms-dialog__foot">
-        <button type="button" className="terms-dialog__btn" onClick={onClose}>Đóng</button>
+      <div className="op-modal__foot">
+        <OpBtn type="button" variant="ghost" onClick={onClose}>Đóng</OpBtn>
         {onRead && (
-          <button type="button" className="terms-dialog__btn terms-dialog__btn--primary" onClick={onRead}>Tôi đã đọc xong</button>
+          <OpBtn type="button" variant="primary" onClick={onRead}>Tôi đã đọc xong</OpBtn>
         )}
-      </footer>
-    </dialog>
+      </div>
+    </OpModal>
   )
 }

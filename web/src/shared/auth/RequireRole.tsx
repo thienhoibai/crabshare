@@ -1,5 +1,6 @@
 import type { ReactNode } from 'react'
 import { Navigate, useLocation } from 'react-router'
+import { RouteWait } from '../ui/console/parts'
 import { useAuthStore, usePeerSyncReady, type Role, PROFILE_SETUP_PATH } from './authStore'
 
 /**
@@ -10,7 +11,7 @@ export function RequireRole({ roles, children, requireCustomerProfile = false }:
   const user = useAuthStore((s) => s.user)
   const peerSyncReady = usePeerSyncReady()
   const location = useLocation()
-  if (!user && !peerSyncReady) return <div className="app-wait">Đang tải…</div>
+  if (!user && !peerSyncReady) return <RouteWait />
   if (!user) return <Navigate to={`/dang-nhap?next=${encodeURIComponent(location.pathname)}`} replace />
   if (roles && !user.roles.some((r) => roles.includes(r))) return <Navigate to="/" replace />
   if (requireCustomerProfile && user.customerProfileRequired) return <Navigate to={PROFILE_SETUP_PATH} replace />

@@ -28,6 +28,7 @@ import {
   OpMore,
   OpNote,
   OpPanel,
+  OpSkeleton,
   OpTable,
   StatusBadge,
   crabImg,
@@ -59,7 +60,14 @@ export default function BatchPublicPage({ customer = false }: { customer?: boole
   const wrap = (content: ReactNode, narrow = false) =>
     customer ? content : <SiteShell narrow={narrow}>{content}</SiteShell>
 
-  if (direct.isPending || (needList && list.isPending)) return wrap(<OpLoading />)
+  if (direct.isPending || (needList && list.isPending)) {
+    return wrap(
+      <div className="op-stack">
+        <OpLoading label="Đang tải thông tin Lô…" />
+        <OpSkeleton variant="panel" rows={4} />
+      </div>,
+    )
+  }
   if (direct.isError)
     return wrap(<OpError error={direct.error} onRetry={() => void direct.refetch()} />, true)
   if (!batch)
@@ -259,11 +267,7 @@ export default function BatchPublicPage({ customer = false }: { customer?: boole
         </>
       )}
 
-      {canOrder && availability.isPending && (
-        <p className="rd-muted" role="status">
-          Đang kiểm tra số lượng có thể đặt trước…
-        </p>
-      )}
+      {canOrder && availability.isPending && <OpLoading label="Đang kiểm tra số lượng có thể đặt trước…" />}
       {canOrder && availability.isError && (
         <OpError error={availability.error} onRetry={() => void availability.refetch()} />
       )}

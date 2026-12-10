@@ -7,7 +7,7 @@ import { ContractViewer } from '../../shared/contracts/ContractViewer'
 import { awaitsSignature, scanPending, useContract } from '../../shared/contracts/contractsApi'
 import { useSignActions } from '../../shared/contracts/useSignActions'
 import {
-  Money, OpBadge, OpBtn, OpEmpty, OpError, OpHeading, OpLoading, OpPanel, OpTable, QueryView, StatusBadge, openFile, useGet,
+  Money, OpBadge, OpBtn, OpEmpty, OpError, OpHeading, OpPanel, OpSkeleton, OpTable, QueryView, StatusBadge, openFile, useGet,
 } from '../../shared/ui/console'
 
 const waitsForMe = (c: ContractSummary) => awaitsSignature(c, 'Investor')
@@ -60,7 +60,7 @@ export default function ContractsPage() {
       </QueryView>
 
       {selected !== null && (
-        contract.isPending ? <OpLoading />
+        contract.isPending ? <OpSkeleton variant="panel" rows={4} />
           : contract.isError ? <OpError error={contract.error} onRetry={() => void contract.refetch()} />
             : c && (
               <OpPanel title={`Hợp đồng ${c.contractNo}`} accent={c.canSign}>

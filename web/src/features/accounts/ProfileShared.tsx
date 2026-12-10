@@ -1,7 +1,8 @@
 /* Thành phần dùng chung cho trang hồ sơ của 6 vai trò:
    - ProfileHero: thẻ định danh đầu trang (avatar chữ viết tắt, tên, vai trò, mã đối tác, hành động).
-   - AccountSecuritySection: cập nhật họ tên/SĐT đăng nhập (PUT /api/auth/profile) và đổi/thiết lập mật khẩu (POST /api/auth/change-password).
-   - AccountEditModal & ChangePasswordModal: hộp thoại gọn dùng trên cột phải (ví dụ cổng Khách hàng) không gọi GET thêm lúc mới mở trang.
+   - AccountInfoPanel & SecuritySessionsPanel: hai khối tài khoản & bảo mật tách riêng cho Layout Mode A (4 trụ cột).
+   - AccountSecuritySection: gộp hai khối trên cho tab Tài khoản & bảo mật của Nhà đầu tư (hỗ trợ fetchProfile lười).
+   - AccountEditModal & ChangePasswordModal: hộp thoại gọn không gọi GET /api/auth/profile khi mở trang.
    - PortalRoleSwitcher: danh sách cổng theo vai trò đang có và lối đăng ký làm người nuôi. */
 import { useState, type FormEvent, type ReactNode } from 'react'
 import { useQueryClient } from '@tanstack/react-query'
@@ -57,7 +58,10 @@ export function ProfileHero({
   return (
     <section className="pf-hero" aria-label="Thông tin định danh">
       <div className="pf-hero__id">
-        <span className="pf-hero__avatar" aria-hidden="true">{initialsOf(name)}</span>
+        <span className="pf-hero__avatar" aria-hidden="true">
+          {initialsOf(name)}
+          <i className="pf-hero__dot" />
+        </span>
         <div className="pf-hero__body">
           <h2 className="pf-hero__name">{name}</h2>
           {subtitle && <p className="pf-hero__sub">{subtitle}</p>}
@@ -194,19 +198,73 @@ export function ChangePasswordModal({
   )
 }
 
-export function AccountSecuritySection({
+export function AccountInfoPanel({
   profile,
-  fetchProfile = false,
+  fallbackPhone,
+  editLabel = 'Chỉnh sửa',
+  note,
 }: {
   profile?: AccountProfileResponse
-  fetchProfile?: boolean
+  fallbackPhone?: string | null
+  editLabel?: string
+  note?: ReactNode
 }) {
   const user = useAuthStore((s) => s.user)
-  const queryClient = useQueryClient()
-  const loaded = useGet<AccountProfileResponse>(fetchProfile && !profile ? '/api/auth/profile' : null)
-  const data = profile ?? loaded.data
-
   const [editing, setEditing] = useState(false)
+
+  const fullName = profile?.fullName ?? user?.fullName ?? ''
+  const email = profile?.email ?? user?.email ?? ''
+  const phone = profile?.phone ?? user?.phone ?? fallbackPhone ?? null
+  const status = profile?.status ?? user?.status ?? 'Active'
+  const googleLinked = profile?.googleLinked ?? false
+
+  return (
+    <>
+      <OpPanel
+        title="Thông tin tài khoản đăng nhập"
+        action={(
+          <OpBtn sm variant="ghost" onClick={() => setEditing(true)}>
+            <UserRound size={15} aria-hidden="true" /> {editLabel}
+          </OpBtn>
+        )}
+      >
+        <OpKv items={[
+          { label: 'Họ và tên', value: fullName },
+          { label: 'Email đăng nhập', value: email },
+          { label: 'Số điện thoại', value: phone ?? 'Chưa cập nhật' },
+          { label: 'Trạng thái', value: <StatusBadge kind="user" value={status} /> },
+          ...(profile?.createdAt ? [{ label: 'Ngày tạo tài khoản', value: formatDateTime(profile.createdAt) }] : []),
+          ...(profile?.lastLoginAt ? [{ label: 'Đăng nhập gần nhất', value: formatDateTime(profile.lastLoginAt) }] : []),
+        ]} />
+        {googleLinked && (
+          <div className="op-inline">
+            <OpBadge tone="info">Đã liên kết đăng nhập Google</OpBadge>
+          </div>
+        )}
+        {note}
+      </OpPanel>
+
+      {editing && (
+        <AccountEditModal
+          initialName={fullName}
+          initialPhone={phone}
+          onClose={() => setEditing(false)}
+        />
+      )}
+    </>
+  )
+}
+
+export function SecuritySessionsPanel({
+  profile,
+  extraNote,
+  children,
+}: {
+  profile?: AccountProfileResponse
+  extraNote?: ReactNode
+  children?: ReactNode
+}) {
+  const queryClient = useQueryClient()
   const [currentPassword, setCurrentPassword] = useState('')
   const [newPassword, setNewPassword] = useState('')
   const [confirmPassword, setConfirmPassword] = useState('')
@@ -223,15 +281,7 @@ export function AccountSecuritySection({
     },
   })
 
-  if (fetchProfile && !profile && loaded.isPending) return <OpLoading />
-
-  const fullName = data?.fullName ?? user?.fullName ?? ''
-  const email = data?.email ?? user?.email ?? ''
-  const phone = data?.phone ?? user?.phone ?? null
-  const status = data?.status ?? user?.status ?? 'Active'
-  const hasPassword = data?.hasPassword ?? true
-  const googleLinked = data?.googleLinked ?? false
-
+  const hasPassword = profile?.hasPassword ?? true
   const tooShort = newPassword.length > 0 && newPassword.length < 8
   const mismatch = confirmPassword.length > 0 && newPassword !== confirmPassword
   const pwdReady = (!hasPassword || currentPassword.length > 0) && newPassword.length >= 8 && newPassword === confirmPassword
@@ -246,83 +296,83 @@ export function AccountSecuritySection({
   }
 
   return (
-    <div className="op-stack">
-      <OpPanel
-        title="Thông tin tài khoản đăng nhập"
-        action={<OpBtn sm variant="ghost" onClick={() => setEditing(true)}><UserRound size={15} /> Chỉnh sửa</OpBtn>}
-      >
-        <OpKv items={[
-          { label: 'Họ và tên', value: fullName },
-          { label: 'Email đăng nhập', value: email },
-          { label: 'Số điện thoại', value: phone ?? 'Chưa cập nhật' },
-          { label: 'Trạng thái', value: <StatusBadge kind="user" value={status} /> },
-          ...(data?.createdAt ? [{ label: 'Ngày tạo tài khoản', value: formatDateTime(data.createdAt) }] : []),
-          ...(data?.lastLoginAt ? [{ label: 'Đăng nhập gần nhất', value: formatDateTime(data.lastLoginAt) }] : []),
-        ]} />
-        {googleLinked && (
-          <div className="op-inline">
-            <OpBadge tone="info">Đã liên kết đăng nhập Google</OpBadge>
-          </div>
+    <OpPanel
+      title={hasPassword ? 'Mật khẩu và bảo mật phiên' : 'Thiết lập mật khẩu đăng nhập'}
+      lead={hasPassword
+        ? 'Đổi mật khẩu sẽ tự động thu hồi mọi phiên đăng nhập cũ trên thiết bị khác và giữ nguyên phiên hiện tại của bạn.'
+        : 'Tài khoản này đang đăng nhập bằng Google. Bạn có thể thiết lập thêm mật khẩu để đăng nhập trực tiếp bằng email.'}
+    >
+      <form className="op-form" onSubmit={submitPassword}>
+        {hasPassword && (
+          <Field label="Mật khẩu hiện tại" required>
+            <PasswordInput
+              id="sec-current-password"
+              value={currentPassword}
+              autoComplete="current-password"
+              placeholder="Nhập mật khẩu hiện tại"
+              onChange={(e) => setCurrentPassword(e.target.value)}
+            />
+          </Field>
         )}
-      </OpPanel>
+        <div className="op-form__row">
+          <Field label="Mật khẩu mới" required error={tooShort ? 'Mật khẩu mới cần ít nhất 8 ký tự.' : undefined} hint="Tối thiểu 8 ký tự.">
+            <PasswordInput
+              id="sec-new-password"
+              value={newPassword}
+              autoComplete="new-password"
+              placeholder="Nhập mật khẩu mới"
+              onChange={(e) => setNewPassword(e.target.value)}
+            />
+          </Field>
+          <Field label="Xác nhận mật khẩu mới" required error={mismatch ? 'Mật khẩu xác nhận chưa khớp.' : undefined}>
+            <PasswordInput
+              id="sec-confirm-password"
+              value={confirmPassword}
+              autoComplete="new-password"
+              placeholder="Nhập lại mật khẩu mới"
+              onChange={(e) => setConfirmPassword(e.target.value)}
+            />
+          </Field>
+        </div>
+        {changePwd.isError && <OpNote tone="danger">{errorMessage(changePwd.error)}</OpNote>}
+        <div className="op-formfoot">
+          <OpBtn type="submit" disabled={!pwdReady || changePwd.isPending}>
+            {changePwd.isPending ? (
+              <><span className="op-spin op-spin--btn" aria-hidden="true" />Đang cập nhật…</>
+            ) : (
+              <><KeyRound size={16} aria-hidden="true" /> {hasPassword ? 'Đổi mật khẩu' : 'Thiết lập mật khẩu'}</>
+            )}
+          </OpBtn>
+        </div>
+      </form>
+      <OpNote tone="info">
+        <span className="op-inline">
+          <Lock size={15} aria-hidden="true" />
+          Phiên làm việc trên trình duyệt tự đồng bộ giữa các tab đang mở và tự đăng xuất khi đóng trình duyệt.
+        </span>
+      </OpNote>
+      {extraNote}
+      {children}
+    </OpPanel>
+  )
+}
 
-      <OpPanel
-        title={hasPassword ? 'Mật khẩu và bảo mật phiên' : 'Thiết lập mật khẩu đăng nhập'}
-        lead={hasPassword
-          ? 'Đổi mật khẩu sẽ tự động thu hồi mọi phiên đăng nhập cũ trên thiết bị khác và giữ nguyên phiên hiện tại của bạn.'
-          : 'Tài khoản này đang đăng nhập bằng Google. Bạn có thể thiết lập thêm mật khẩu để đăng nhập trực tiếp bằng email.'}
-      >
-        <form className="op-form" onSubmit={submitPassword}>
-          {hasPassword && (
-            <Field label="Mật khẩu hiện tại" required>
-              <PasswordInput
-                id="sec-current-password"
-                value={currentPassword}
-                autoComplete="current-password"
-                placeholder="Nhập mật khẩu hiện tại"
-                onChange={(e) => setCurrentPassword(e.target.value)}
-              />
-            </Field>
-          )}
-          <div className="op-form__row">
-            <Field label="Mật khẩu mới" required error={tooShort ? 'Mật khẩu mới cần ít nhất 8 ký tự.' : undefined} hint="Tối thiểu 8 ký tự.">
-              <PasswordInput
-                id="sec-new-password"
-                value={newPassword}
-                autoComplete="new-password"
-                placeholder="Nhập mật khẩu mới"
-                onChange={(e) => setNewPassword(e.target.value)}
-              />
-            </Field>
-            <Field label="Xác nhận mật khẩu mới" required error={mismatch ? 'Mật khẩu xác nhận chưa khớp.' : undefined}>
-              <PasswordInput
-                id="sec-confirm-password"
-                value={confirmPassword}
-                autoComplete="new-password"
-                placeholder="Nhập lại mật khẩu mới"
-                onChange={(e) => setConfirmPassword(e.target.value)}
-              />
-            </Field>
-          </div>
-          {changePwd.isError && <OpNote tone="danger">{errorMessage(changePwd.error)}</OpNote>}
-          <div className="op-formfoot">
-            <OpBtn type="submit" disabled={!pwdReady || changePwd.isPending}>
-              <KeyRound size={16} /> {changePwd.isPending ? 'Đang cập nhật…' : hasPassword ? 'Đổi mật khẩu' : 'Thiết lập mật khẩu'}
-            </OpBtn>
-          </div>
-        </form>
-        <OpNote tone="info">
-          <span className="op-inline"><Lock size={15} /> Phiên làm việc trên trình duyệt tự đồng bộ giữa các tab đang mở và tự đăng xuất khi đóng trình duyệt.</span>
-        </OpNote>
-      </OpPanel>
+export function AccountSecuritySection({
+  profile,
+  fetchProfile = false,
+}: {
+  profile?: AccountProfileResponse
+  fetchProfile?: boolean
+}) {
+  const loaded = useGet<AccountProfileResponse>(fetchProfile && !profile ? '/api/auth/profile' : null)
+  const data = profile ?? loaded.data
 
-      {editing && (
-        <AccountEditModal
-          initialName={fullName}
-          initialPhone={phone}
-          onClose={() => setEditing(false)}
-        />
-      )}
+  if (fetchProfile && !profile && loaded.isPending) return <OpLoading />
+
+  return (
+    <div className="op-stack">
+      <AccountInfoPanel profile={data} />
+      <SecuritySessionsPanel profile={data} />
     </div>
   )
 }
@@ -340,22 +390,29 @@ export function PortalRoleSwitcher({ currentArea }: { currentArea: keyof typeof 
 
   if (portals.length === 0 && !canApplyOperator) return null
 
+  const reviewerOnly = !user.roles.includes('PlatformAdmin') && user.roles.includes('EvidenceReviewer')
+
   return (
     <div className="pf-aside-group">
       <p className="pf-aside-title">Cổng và vai trò liên kết</p>
       <div className="op-todo">
-        {portals.map((area) => (
-          <a key={area} href={AREAS[area].home}>
-            <ArrowLeftRight size={17} />
-            <span>
-              <b>{AREAS[area].title}</b>
-              <small>Chuyển sang không gian làm việc</small>
-            </span>
-          </a>
-        ))}
+        {portals.map((area) => {
+          const isReviewerAdmin = area === 'admin' && reviewerOnly
+          const href = isReviewerAdmin ? '/admin/evidence' : AREAS[area].home
+          const title = isReviewerAdmin ? 'Thẩm định bằng chứng' : AREAS[area].title
+          return (
+            <a key={area} href={href}>
+              <ArrowLeftRight size={17} aria-hidden="true" />
+              <span>
+                <b>{title}</b>
+                <small>Chuyển sang không gian làm việc</small>
+              </span>
+            </a>
+          )
+        })}
         {canApplyOperator && (
           <a href="/dang-ky-ho-nuoi">
-            <Sprout size={17} />
+            <Sprout size={17} aria-hidden="true" />
             <span>
               <b>Đăng ký làm người nuôi</b>
               <small>Mở hồ sơ Hộ kinh doanh / Doanh nghiệp để vận hành Lô trên nền tảng</small>

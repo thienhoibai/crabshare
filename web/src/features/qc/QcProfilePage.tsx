@@ -1,12 +1,15 @@
 /* /qc/ho-so — Hồ sơ Nhân viên kiểm phẩm: thông tin định danh trong pool kiểm phẩm, chỉ số chất lượng công việc,
    nguyên tắc độc lập khi phân công ngẫu nhiên và bảo mật tài khoản (GET/PUT /api/auth/profile, POST /api/auth/change-password). */
-import { ClipboardList, ScrollText } from '../../shared/ui/icons'
+import { ClipboardCheck, ClipboardList, KeyRound, ScrollText, UserRound } from '../../shared/ui/icons'
 import type { AccountProfileResponse } from '../../shared/api/api.gen'
 import {
-  OpAside, OpBadge, OpFacts, OpHeading, OpKv, OpPanel, QueryView, StatusBadge,
+  OpBadge, OpFacts, OpHeading, OpKv, OpPanel, QueryView, StatusBadge,
   formatDate, formatDateTime, useGet,
 } from '../../shared/ui/console'
-import { AccountSecuritySection, IndependenceChecklist, PortalRoleSwitcher, ProfileHero } from '../accounts/ProfileShared'
+import {
+  AccountInfoPanel, IndependenceChecklist, PortalRoleSwitcher, ProfileHero, SecuritySessionsPanel,
+} from '../accounts/ProfileShared'
+import { ProfileShell, type ProfilePillar } from '../accounts/ProfileShell'
 import { useQcTasks } from './qc'
 
 const QC_PRINCIPLES = [
@@ -31,75 +34,107 @@ export default function QcProfilePage() {
         {(profile) => {
           const qc = profile.qcSummary
           const pendingCount = tasks.data ? tasks.data.length : (qc?.pendingTasksCount ?? 0)
-          return (
-            <div className="op-stack">
-              <ProfileHero
-                name={profile.fullName}
-                subtitle={profile.email}
-                badges={(
-                  <>
-                    <OpBadge tone="ok">Trong pool kiểm phẩm</OpBadge>
-                    <StatusBadge kind="user" value={profile.status} />
-                  </>
-                )}
-                meta={[
-                  ...(qc ? [{ label: 'Vào pool từ', value: formatDate(qc.grantedAt) }] : []),
-                  ...(profile.partyCode ? [{ label: 'Mã đối tác đối chiếu xung đột', value: <span className="op-mono">{profile.partyCode}</span> }] : []),
-                  ...(profile.lastLoginAt ? [{ label: 'Đăng nhập gần nhất', value: formatDateTime(profile.lastLoginAt) }] : []),
-                ]}
-              />
 
-              <OpPanel
-                title="Hiệu suất và độ tin cậy kiểm phẩm"
-                subtitle="Số liệu tổng hợp trực tiếp từ các phiếu kiểm đầu vào, quyết định phân hạng đã duyệt và biên bản thăm trại."
-              >
-                <OpFacts items={[
-                  {
-                    label: 'Việc đang chờ',
-                    value: <a href="/qc">{pendingCount}</a>,
-                    tone: pendingCount > 0 ? 'warn' : 'ok',
-                  },
-                  {
-                    label: 'Cua đã kiểm đầu vào',
-                    value: qc?.incomingInspectedCrabsCount ?? 0,
-                  },
-                  {
-                    label: 'Cua đã duyệt phân hạng',
-                    value: qc?.approvedCrabsCount ?? 0,
-                    tone: 'ok',
-                  },
-                  {
-                    label: 'Biên bản thăm trại',
-                    value: qc?.completedSiteVisitsCount ?? 0,
-                    tone: 'info',
-                  },
-                  {
-                    label: 'Khiếu nại được chấp nhận',
-                    value: qc?.acceptedClaimsCount ?? 0,
-                    tone: (qc?.acceptedClaimsCount ?? 0) > 0 ? 'danger' : 'ok',
-                  },
-                ]} />
-                <IndependenceChecklist items={QC_PRINCIPLES} />
-              </OpPanel>
+          const pillars: ProfilePillar[] = [
+            {
+              id: 'thong-tin-tai-khoan',
+              label: 'Thông tin tài khoản',
+              icon: UserRound,
+              content: <AccountInfoPanel profile={profile} />,
+            },
+            {
+              id: 'xac-minh-ho-so',
+              label: 'Kiểm phẩm & độc lập',
+              icon: ClipboardCheck,
+              badge: pendingCount > 0 ? pendingCount : undefined,
+              content: (
+                <div className="op-stack">
+                  <OpPanel
+                    title="Hiệu suất và độ tin cậy kiểm phẩm"
+                    subtitle="Số liệu tổng hợp trực tiếp từ các phiếu kiểm đầu vào, quyết định phân hạng đã duyệt và biên bản thăm trại."
+                  >
+                    <OpFacts items={[
+                      {
+                        label: 'Việc đang chờ',
+                        value: <a href="/qc">{pendingCount}</a>,
+                        tone: pendingCount > 0 ? 'warn' : 'ok',
+                      },
+                      {
+                        label: 'Cua đã kiểm đầu vào',
+                        value: qc?.incomingInspectedCrabsCount ?? 0,
+                      },
+                      {
+                        label: 'Cua đã duyệt phân hạng',
+                        value: qc?.approvedCrabsCount ?? 0,
+                        tone: 'ok',
+                      },
+                      {
+                        label: 'Biên bản thăm trại',
+                        value: qc?.completedSiteVisitsCount ?? 0,
+                        tone: 'info',
+                      },
+                      {
+                        label: 'Khiếu nại được chấp nhận',
+                        value: qc?.acceptedClaimsCount ?? 0,
+                        tone: (qc?.acceptedClaimsCount ?? 0) > 0 ? 'danger' : 'ok',
+                      },
+                    ]} />
+                    <IndependenceChecklist items={QC_PRINCIPLES} />
+                  </OpPanel>
 
-              <div className="op-split">
-                <div>
-                  <AccountSecuritySection profile={profile} />
+                  <OpPanel title="Thông tin cấp quyền">
+                    <OpKv items={[
+                      ...(qc ? [{ label: 'Ngày cấp quyền QC', value: formatDateTime(qc.grantedAt) }] : []),
+                      { label: 'Ngày tạo tài khoản', value: formatDateTime(profile.createdAt) },
+                      ...(profile.lastLoginAt ? [{ label: 'Đăng nhập gần nhất', value: formatDateTime(profile.lastLoginAt) }] : []),
+                    ]} />
+                  </OpPanel>
                 </div>
+              ),
+            },
+            {
+              id: 'bao-mat',
+              label: 'Bảo mật & phiên',
+              icon: KeyRound,
+              content: <SecuritySessionsPanel profile={profile} />,
+            },
+          ]
 
-                <OpAside>
+          return (
+            <ProfileShell
+              mode="stacked"
+              hero={(
+                <ProfileHero
+                  name={profile.fullName}
+                  subtitle={profile.email}
+                  badges={(
+                    <>
+                      <OpBadge tone="ok">Trong pool kiểm phẩm</OpBadge>
+                      <StatusBadge kind="user" value={profile.status} />
+                    </>
+                  )}
+                  meta={[
+                    ...(qc ? [{ label: 'Vào pool từ', value: formatDate(qc.grantedAt) }] : []),
+                    ...(profile.partyCode ? [{ label: 'Mã đối tác đối chiếu xung đột', value: <span className="op-mono">{profile.partyCode}</span> }] : []),
+                    ...(profile.lastLoginAt ? [{ label: 'Đăng nhập gần nhất', value: formatDateTime(profile.lastLoginAt) }] : []),
+                  ]}
+                />
+              )}
+              pillars={pillars}
+              railExtra={(
+                <>
                   <div className="pf-aside-group">
                     <p className="pf-aside-title">Lối tắt nghiệp vụ</p>
                     <div className="op-todo">
                       <a href="/qc">
-                        <ClipboardList size={18} />
+                        <ClipboardList size={18} aria-hidden="true" />
                         <span>
                           <b>Tất cả việc được giao</b>
                           <small>{pendingCount > 0 ? `${pendingCount} việc đang chờ xử lý` : 'Hiện không có việc tồn đọng'}</small>
                         </span>
                       </a>
                       <a href="/qc/chuan">
-                        <ScrollText size={18} />
+                        <ScrollText size={18} aria-hidden="true" />
                         <span>
                           <b>Tra cứu chuẩn phân hạng</b>
                           <small>Ngưỡng size, chỉ số C và điều kiện cảm quan</small>
@@ -107,20 +142,10 @@ export default function QcProfilePage() {
                       </a>
                     </div>
                   </div>
-
-                  <div className="pf-aside-group">
-                    <p className="pf-aside-title">Thông tin cấp quyền</p>
-                    <OpKv items={[
-                      ...(qc ? [{ label: 'Ngày cấp quyền QC', value: formatDateTime(qc.grantedAt) }] : []),
-                      { label: 'Ngày tạo tài khoản', value: formatDateTime(profile.createdAt) },
-                      ...(profile.lastLoginAt ? [{ label: 'Đăng nhập gần nhất', value: formatDateTime(profile.lastLoginAt) }] : []),
-                    ]} />
-                  </div>
-
                   <PortalRoleSwitcher currentArea="qc" />
-                </OpAside>
-              </div>
-            </div>
+                </>
+              )}
+            />
           )
         }}
       </QueryView>

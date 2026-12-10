@@ -2,7 +2,7 @@
    Cùng lớp op-* với ui.tsx. Ví dụ dùng ở cuối README.md cùng thư mục. */
 import { useEffect, useId, useRef, useState, type InputHTMLAttributes, type ReactNode, type SelectHTMLAttributes, type TextareaHTMLAttributes } from 'react'
 import type { UseQueryResult } from '@tanstack/react-query'
-import { Camera, Check, ImageOff, Inbox, RefreshCw } from '../icons'
+import { Camera, Check, ImageOff, Inbox, RefreshCw, Warning } from '../icons'
 import { errorMessage } from '../../api/http'
 import { useBlobUrl } from '../../api/hooks'
 import { formatVnd } from '../../lib/format'
@@ -227,8 +227,90 @@ export function OpTabs<T extends string>({ items, value, onChange, label = 'Chuy
 
 /* ---------- trạng thái tải ---------- */
 
+export type SkeletonVariant = 'panel' | 'card' | 'table' | 'form' | 'hero'
+
+/** Khung xương tải dữ liệu có hiệu ứng shimmer nhẹ trên nền giấy ấm. */
+export function OpSkeleton({ variant = 'panel', rows = 3, className = '' }: {
+  variant?: SkeletonVariant
+  rows?: number
+  className?: string
+}) {
+  const count = Math.max(1, rows)
+  if (variant === 'hero') {
+    return (
+      <div className={`op-skel-box op-skel-box--hero ${className}`} aria-hidden="true">
+        <span className="op-skeleton op-skel-line is-sm" />
+        <span className="op-skeleton op-skel-line is-hero" />
+        <span className="op-skeleton op-skel-line is-md" />
+      </div>
+    )
+  }
+  if (variant === 'card') {
+    return (
+      <div className={`op-skel-box op-skel-box--card ${className}`} aria-hidden="true">
+        <span className="op-skeleton op-skel-media" />
+        <span className="op-skeleton op-skel-line is-lg" />
+        <span className="op-skeleton op-skel-line is-md" />
+        <span className="op-skeleton op-skel-line is-sm" />
+      </div>
+    )
+  }
+  if (variant === 'table') {
+    return (
+      <div className={`op-skel-box ${className}`} aria-hidden="true">
+        <span className="op-skeleton op-skel-line is-full" />
+        {Array.from({ length: count }, (_, i) => (
+          <div key={i} className="op-skel-row">
+            <span className="op-skeleton op-skel-line is-md" />
+            <span className="op-skeleton op-skel-line is-sm" />
+            <span className="op-skeleton op-skel-line is-xs" />
+          </div>
+        ))}
+      </div>
+    )
+  }
+  if (variant === 'form') {
+    return (
+      <div className={`op-skel-box ${className}`} aria-hidden="true">
+        {Array.from({ length: count }, (_, i) => (
+          <div key={i} className="op-skel-field">
+            <span className="op-skeleton op-skel-line is-xs" />
+            <span className="op-skeleton op-skel-input" />
+          </div>
+        ))}
+        <span className="op-skeleton op-skel-btn" />
+      </div>
+    )
+  }
+  return (
+    <div className={`op-skel-box ${className}`} aria-hidden="true">
+      <span className="op-skeleton op-skel-line is-md" />
+      {Array.from({ length: count }, (_, i) => (
+        <span key={i} className={`op-skeleton op-skel-line ${i === count - 1 ? 'is-lg' : 'is-full'}`} />
+      ))}
+    </div>
+  )
+}
+
+/** Màn chờ toàn trang dùng cho React Suspense khi tải lười route. */
+export function RouteWait({ label = 'Đang tải…' }: { label?: string }) {
+  return (
+    <div className="cs-route-wait" role="status">
+      <div className="cs-route-wait__card">
+        <span className="op-spin" aria-hidden="true" />
+        <span>{label}</span>
+      </div>
+    </div>
+  )
+}
+
 export function OpLoading({ label = 'Đang tải…' }: { label?: string }) {
-  return <div className="op-state" role="status"><span className="op-spin" />{label}</div>
+  return (
+    <div className="op-state op-loading" role="status">
+      <span className="op-spin" aria-hidden="true" />
+      <span>{label}</span>
+    </div>
+  )
 }
 
 export function OpError({ error, onRetry }: { error: unknown; onRetry?: () => void }) {
@@ -378,7 +460,13 @@ export function OpFlow({ steps }: { steps: FlowStep[] }) {
         const cls = [s.state && s.state !== 'todo' ? `is-${s.state}` : '', s.onClick ? 'is-clickable' : ''].filter(Boolean).join(' ')
         return (
           <li key={i} className={cls} onClick={s.onClick}>
-            <span className="op-flow__dot">{s.state === 'done' ? '✓' : s.state === 'bad' ? '!' : i + 1}</span>
+            <span className="op-flow__dot">
+              {s.state === 'done'
+                ? <><span className="sr-only">✓</span><Check size={14} weight="bold" aria-hidden="true" /></>
+                : s.state === 'bad'
+                  ? <><span className="sr-only">!</span><Warning size={14} weight="bold" aria-hidden="true" /></>
+                  : i + 1}
+            </span>
             <div>
               {s.onClick ? (
                 <button type="button" className="op-flow__btn" onClick={(e) => { e.stopPropagation(); s.onClick?.() }}>

@@ -672,7 +672,7 @@ test('gửi hồ sơ xét duyệt: giữ trạng thái đang gửi suốt lúc t
   await page.keyboard.press('Escape')
   await expect(dialog).toBeVisible()
   await dialog.locator('form').evaluate((form: HTMLFormElement) => form.requestSubmit())
-  await expect(page.getByRole('button', { name: /Đang gửi hồ sơ|Gửi hồ sơ xét duyệt/ })).toBeDisabled()
+  await expect(page.locator('button', { hasText: /Đang gửi hồ sơ|Gửi hồ sơ xét duyệt/ })).toBeDisabled()
 
   expect(api.sent('PUT', '/api/me/party')).toHaveLength(1)
   expect(api.sent('POST', '/api/operators')).toHaveLength(1)

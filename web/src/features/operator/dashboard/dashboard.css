@@ -201,7 +201,7 @@
   font: inherit;
   color: inherit;
   cursor: pointer;
-  transition: border-color 0.2s, background-color 0.2s, box-shadow 0.2s;
+  transition: border-color var(--dur-fast, 150ms) var(--ease-out), background-color var(--dur-fast, 150ms) var(--ease-out), box-shadow var(--dur-fast, 150ms) var(--ease-out);
 }
 
 .farm-stage__link:hover {
@@ -450,9 +450,9 @@
   gap: 16px;
   padding: 20px;
   border: 1px solid var(--line);
-  border-radius: 22px;
-  background: var(--surface);
-  transition: border-color 0.2s;
+  border-radius: var(--radius-xl, 22px);
+  background: var(--cs-surface, var(--surface));
+  transition: border-color var(--dur-fast, 150ms) var(--ease-out);
   container-type: inline-size;
 }
 

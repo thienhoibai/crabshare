@@ -1,7 +1,7 @@
 import { useEffect, useMemo, useRef, useState, type KeyboardEvent } from 'react'
-import { CheckSquare, Eraser, Maximize2, Pencil, RotateCcw, Sparkles, Trash2, Wrench } from '../../../shared/ui/icons'
+import { Check, CheckSquare, Eraser, Maximize2, Pencil, RotateCcw, Sparkles, Trash2, Wrench } from '../../../shared/ui/icons'
 import {
-  Field, Input, NumberInput, OpBtn, OpNote, Select,
+  Field, Input, NumberInput, OpBtn, OpConfirm, OpNote, Select,
 } from '../../../shared/ui/console'
 import { PHASE_LEGEND, PHASE_STYLES } from './boxPalette'
 import type {
@@ -209,6 +209,7 @@ export default function Rack2DView({
   const [editingSlotId, setEditingSlotId] = useState<number | null>(null)
   const [editingText, setEditingText] = useState('')
   const [manualError, setManualError] = useState<string | null>(null)
+  const [pendingOccupiedEdit, setPendingOccupiedEdit] = useState<{ cell: BoxLayoutItem; trimmed: string } | null>(null)
   const editInputRef = useRef<HTMLInputElement>(null)
 
   useEffect(() => {
@@ -278,6 +279,19 @@ export default function Rack2DView({
     setManualError(null)
   }
 
+  const performManualEdit = async (cell: BoxLayoutItem, trimmed: string) => {
+    const ok = await onApplyBulk(
+      `Sửa số hộp ${cell.slotCode ?? '(trống)'} → ${trimmed || '(xoá số)'}`,
+      [{ slotId: cell.slotId, updateSlotCode: true, slotCode: trimmed || null }],
+      cell.status === 'Occupied',
+    )
+    if (!ok) return
+    setPendingOccupiedEdit(null)
+    const next = nextCellInOrder(visibleCells, cell.slotId, autoOpts)
+    if (next && manualMode) startManualEdit(next)
+    else setEditingSlotId(null)
+  }
+
   const commitManualEdit = async (cell: BoxLayoutItem) => {
     const trimmed = editingText.trim()
     if (trimmed && !isValidSlotCode(trimmed)) {
@@ -297,18 +311,11 @@ export default function Rack2DView({
       else setEditingSlotId(null)
       return
     }
-    if (cell.status === 'Occupied' && !window.confirm(`Hộp ${cell.slotCode} đang nuôi cua. Bạn chắc chắn muốn đổi số hộp thành "${trimmed}"?`)) {
+    if (cell.status === 'Occupied') {
+      setPendingOccupiedEdit({ cell, trimmed })
       return
     }
-    const ok = await onApplyBulk(
-      `Sửa số hộp ${cell.slotCode ?? '(trống)'} → ${trimmed || '(xoá số)'}`,
-      [{ slotId: cell.slotId, updateSlotCode: true, slotCode: trimmed || null }],
-      cell.status === 'Occupied',
-    )
-    if (!ok) return
-    const next = nextCellInOrder(visibleCells, cell.slotId, autoOpts)
-    if (next && manualMode) startManualEdit(next)
-    else setEditingSlotId(null)
+    await performManualEdit(cell, trimmed)
   }
 
   const handleCellClick = (cell: BoxLayoutItem, e: React.MouseEvent) => {
@@ -424,6 +431,7 @@ export default function Rack2DView({
 
   const renderCell = (cell: BoxLayoutItem) => {
     const style = PHASE_STYLES[cell.phase]
+    const PhaseIcon = style.icon
     const isSel = selectedSlotId === cell.slotId
     const isMulti = selectedIds.has(cell.slotId)
     const isFound = highlightedSlotId === cell.slotId
@@ -505,10 +513,10 @@ export default function Rack2DView({
           <span className="op-cell__code">{cell.slotCode ?? '—'}</span>
         )}
         <span className="op-cell__sub">
-          <span aria-hidden="true">{style.symbol}</span>
+          <PhaseIcon size={10} aria-hidden="true" />
           <span>{cell.phase === 'Growing' && cell.crabCode ? cell.crabCode.slice(-4) : style.short}</span>
         </span>
-        {isMulti && <span className="op-cell__check" aria-hidden="true">✓</span>}
+        {isMulti && <span className="op-cell__check" aria-hidden="true"><Check size={11} weight="bold" /></span>}
       </button>
     )
   }
@@ -952,6 +960,7 @@ export default function Rack2DView({
       <div className="op-legend-row" aria-label="Chú giải trạng thái hộp">
         {PHASE_LEGEND.map((phase) => {
           const st = PHASE_STYLES[phase]
+          const PhaseIcon = st.icon
           return (
             <span key={phase} className="op-legend-item">
               <span
@@ -959,13 +968,26 @@ export default function Rack2DView({
                 style={{ backgroundColor: st.bg, borderColor: st.border, color: st.ink }}
                 aria-hidden="true"
               >
-                {st.symbol}
+                <PhaseIcon size={10} />
               </span>
               <span>{st.label}</span>
             </span>
           )
         })}
       </div>
+      {pendingOccupiedEdit && (
+        <OpConfirm
+          title="Xác nhận đổi số hộp"
+          confirmLabel="Đổi số"
+          pending={isPending}
+          onClose={() => setPendingOccupiedEdit(null)}
+          onConfirm={() => void performManualEdit(pendingOccupiedEdit.cell, pendingOccupiedEdit.trimmed)}
+        >
+          <p>
+            Hộp <b>{pendingOccupiedEdit.cell.slotCode}</b> đang nuôi cua. Bạn chắc chắn muốn đổi số hộp thành &ldquo;{pendingOccupiedEdit.trimmed}&rdquo;?
+          </p>
+        </OpConfirm>
+      )}
     </div>
   )
 }
