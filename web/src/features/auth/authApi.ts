@@ -42,11 +42,21 @@ export const authApi = {
   me: () => http.get<Me>('/api/auth/me').then((r) => r.data),
 }
 
+let refreshInFlight: Promise<AuthResponse> | null = null
+
 /** Làm mới JWT từ quyền mới nhất trong CSDL (không cần đăng xuất rồi đăng nhập lại). */
 export async function refreshSession(): Promise<AuthResponse> {
-  const res = await authApi.refresh()
-  useAuthStore.getState().setSession(res.accessToken, res.expiresAt, res.user)
-  return res
+  if (!refreshInFlight) {
+    refreshInFlight = authApi.refresh()
+      .then((res) => {
+        useAuthStore.getState().setSession(res.accessToken, res.expiresAt, res.user)
+        return res
+      })
+      .finally(() => {
+        refreshInFlight = null
+      })
+  }
+  return refreshInFlight
 }
 
 /** Đăng nhập xong thì lưu phiên vào authStore (sessionStorage + đồng bộ đa tab). */

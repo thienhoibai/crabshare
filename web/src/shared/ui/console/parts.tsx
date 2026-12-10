@@ -1,6 +1,6 @@
 /* Thành phần bổ sung cho BR v1.5: form, tab, bảng, trạng thái tải, ảnh chụp, ảnh cần đăng nhập, hộp xác nhận.
    Cùng lớp op-* với ui.tsx. Ví dụ dùng ở cuối README.md cùng thư mục. */
-import { useEffect, useId, useState, type InputHTMLAttributes, type ReactNode, type SelectHTMLAttributes, type TextareaHTMLAttributes } from 'react'
+import { useEffect, useId, useRef, useState, type InputHTMLAttributes, type ReactNode, type SelectHTMLAttributes, type TextareaHTMLAttributes } from 'react'
 import type { UseQueryResult } from '@tanstack/react-query'
 import { Camera, Check, ImageOff, Inbox, RefreshCw } from '../icons'
 import { errorMessage } from '../../api/http'
@@ -465,14 +465,32 @@ export function OpConfirm({ title, sub, children, confirmLabel = 'Xác nhận', 
   onClose: () => void
   wide?: boolean
 }) {
+  const submitLockRef = useRef(false)
+  useEffect(() => {
+    if (!pending) submitLockRef.current = false
+  }, [pending])
+  const handleClose = () => {
+    if (!pending && !submitLockRef.current) onClose()
+  }
   return (
-    <OpModal title={title} sub={sub} onClose={onClose} wide={wide}>
-      <form className="op-form" onSubmit={(e) => { e.preventDefault(); if (!pending && !disabled) onConfirm() }}>
+    <OpModal title={title} sub={sub} onClose={handleClose} closeDisabled={Boolean(pending)} wide={wide}>
+      <form
+        className="op-form"
+        onSubmit={(e) => {
+          e.preventDefault()
+          if (pending || disabled || submitLockRef.current) return
+          submitLockRef.current = true
+          window.setTimeout(() => { submitLockRef.current = false }, 0)
+          onConfirm()
+        }}
+      >
         {children}
         {error ? <OpNote tone="danger">{errorMessage(error)}</OpNote> : null}
         <div className="op-modal__foot">
-          <OpBtn type="button" variant="ghost" onClick={onClose}>{cancelLabel}</OpBtn>
-          <OpBtn type="submit" variant={variant} disabled={pending || disabled}>{pending ? 'Đang gửi…' : confirmLabel}</OpBtn>
+          <OpBtn type="button" variant="ghost" disabled={pending} onClick={handleClose}>{cancelLabel}</OpBtn>
+          <OpBtn type="submit" variant={variant} disabled={pending || disabled}>
+            {pending ? <><span className="op-spin op-spin--btn" aria-hidden="true" />Đang gửi…</> : confirmLabel}
+          </OpBtn>
         </div>
       </form>
     </OpModal>
