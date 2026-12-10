@@ -718,6 +718,7 @@ export default function BatchTermsForm({
               <div className="op-form">
                 <Field
                   label="Tỷ lệ vốn tối thiểu mở Lô (% tổng vốn gọi)"
+                  htmlFor="bf-min-capital-pct"
                   required
                   error={
                     minCapitalPctInvalid
@@ -746,6 +747,7 @@ export default function BatchTermsForm({
                     </div>
                     <div className="bf-chips-input">
                       <DecimalInput
+                        id="bf-min-capital-pct"
                         sm
                         unit="%"
                         value={f.minCapitalPct}
@@ -825,6 +827,7 @@ export default function BatchTermsForm({
                 <div className="op-form__row">
                   <Field
                     label="Bán kính giao sỉ tối đa (km)"
+                    htmlFor="bf-delivery-radius"
                     required
                     hint={radiusError(f.deliveryRadiusKm) ? undefined : radiusHint}
                     error={
@@ -851,6 +854,7 @@ export default function BatchTermsForm({
                       </div>
                       <div className="bf-chips-input">
                         <NumberInput
+                          id="bf-delivery-radius"
                           sm
                           min={1}
                           max={300}
@@ -895,6 +899,7 @@ export default function BatchTermsForm({
                 <div className="op-form__row">
                   <Field
                     label="Tỷ lệ cua sống cam kết (%)"
+                    htmlFor="bf-survival-pct"
                     required
                     hint={
                       !survivalInvalid
@@ -928,6 +933,7 @@ export default function BatchTermsForm({
                       </div>
                       <div className="bf-chips-input">
                         <DecimalInput
+                          id="bf-survival-pct"
                           sm
                           unit="%"
                           value={f.survivalThresholdPct}
@@ -941,6 +947,7 @@ export default function BatchTermsForm({
 
                   <Field
                     label="Phần chia công nuôi từ tiền lời (%)"
+                    htmlFor="bf-remun-pct"
                     required
                     hint={
                       !remunInvalid
@@ -974,6 +981,7 @@ export default function BatchTermsForm({
                       </div>
                       <div className="bf-chips-input">
                         <DecimalInput
+                          id="bf-remun-pct"
                           sm
                           unit="%"
                           value={f.baseRemunerationPct}

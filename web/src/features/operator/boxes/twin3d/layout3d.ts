@@ -27,6 +27,18 @@ export interface FarmLayout {
   size: { x: number; y: number; z: number }
 }
 
+export interface GhostSlot3d {
+  rowCode: string
+  rackNo: number
+  rackName: string
+  tierNo: number
+  columnNo: number
+  kind: 'gap' | 'col-expand' | 'tier-expand'
+  x: number
+  y: number
+  z: number
+}
+
 interface Slot {
   row: string
   rack: number
@@ -146,3 +158,88 @@ export function computeLayout3d(boxes: readonly BoxLayoutItem[]): FarmLayout {
 }
 
 export const RACK_GEOMETRY = { PITCH_X, TIER_PITCH, BASE_Y }
+
+/**
+ * Tính danh sách ô Ghost (+) trên kệ 3D khi bật chế độ đặt hộp lẻ:
+ * - Ô trống khuyết bên trong khung kệ (kind = 'gap')
+ * - Ô mở rộng thêm 1 cột ở rìa phải mỗi tầng nếu cols < 50 (kind = 'col-expand')
+ * - Ô mở rộng lên tầng mới trên đỉnh kệ nếu tiers < 15 (kind = 'tier-expand')
+ */
+export function computeGhostSlots3d(
+  layout: FarmLayout,
+  allFarmSlots: readonly BoxLayoutItem[],
+): { slots: GhostSlot3d[]; positions: Float32Array } {
+  const occupied = new Set<string>()
+  for (const s of allFarmSlots) {
+    if (s.rowCode && s.rackNo && s.tierNo && s.columnNo) {
+      occupied.add(`${s.rowCode}:${s.rackNo}:${s.tierNo}:${s.columnNo}`)
+    }
+  }
+
+  const slots: GhostSlot3d[] = []
+  for (const r of layout.racks) {
+    if (r.rowCode === 'Lẻ') continue
+    const cols = Math.max(1, Math.round((r.x1 - r.x0) / PITCH_X))
+
+    for (let tierNo = r.tiers; tierNo >= 1; tierNo--) {
+      for (let columnNo = 1; columnNo <= cols; columnNo++) {
+        if (occupied.has(`${r.rowCode}:${r.rackNo}:${tierNo}:${columnNo}`)) continue
+        slots.push({
+          rowCode: r.rowCode,
+          rackNo: r.rackNo,
+          rackName: r.label,
+          tierNo,
+          columnNo,
+          kind: 'gap',
+          x: r.x0 + (columnNo - 0.5) * PITCH_X,
+          y: BASE_Y + (tierNo - 1) * TIER_PITCH + BOX_SIZE.h / 2,
+          z: r.z,
+        })
+      }
+    }
+
+    if (cols < 50) {
+      const expandCol = cols + 1
+      for (let tierNo = r.tiers; tierNo >= 1; tierNo--) {
+        if (occupied.has(`${r.rowCode}:${r.rackNo}:${tierNo}:${expandCol}`)) continue
+        slots.push({
+          rowCode: r.rowCode,
+          rackNo: r.rackNo,
+          rackName: r.label,
+          tierNo,
+          columnNo: expandCol,
+          kind: 'col-expand',
+          x: r.x0 + (expandCol - 0.5) * PITCH_X,
+          y: BASE_Y + (tierNo - 1) * TIER_PITCH + BOX_SIZE.h / 2,
+          z: r.z,
+        })
+      }
+    }
+
+    if (r.tiers < 15) {
+      const expandTier = r.tiers + 1
+      if (!occupied.has(`${r.rowCode}:${r.rackNo}:${expandTier}:1`)) {
+        slots.push({
+          rowCode: r.rowCode,
+          rackNo: r.rackNo,
+          rackName: r.label,
+          tierNo: expandTier,
+          columnNo: 1,
+          kind: 'tier-expand',
+          x: r.x0 + 0.5 * PITCH_X,
+          y: BASE_Y + (expandTier - 1) * TIER_PITCH + BOX_SIZE.h / 2,
+          z: r.z,
+        })
+      }
+    }
+  }
+
+  const positions = new Float32Array(slots.length * 3)
+  slots.forEach((g, idx) => {
+    positions[idx * 3] = g.x
+    positions[idx * 3 + 1] = g.y
+    positions[idx * 3 + 2] = g.z
+  })
+
+  return { slots, positions }
+}

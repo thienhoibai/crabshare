@@ -291,7 +291,7 @@ export default function AdminBatchReview({ detail }: { detail: AdminBatch }) {
               </div>
               <Field
                 label="Ngày nhận cua dự kiến (tuỳ chọn chỉnh tay)"
-                hint="Bỏ trống để hệ thống tự cộng số ngày chuẩn bị bắt cua vào Hạn gọi vốn."
+                hint="Bỏ trống để hệ thống tự cộng số ngày chuẩn bị bắt cua sau khi chốt vốn."
                 error={overrideReceiptError}
               >
                 <Input
