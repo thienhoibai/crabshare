@@ -32,7 +32,8 @@ public sealed record ExploreBatchResponse(
     int SellableCrabs, int DepositedPreorderCrabs, decimal PreorderRatioPct,
     DateTimeOffset? FundingOpenAt, DateTimeOffset? FundingDeadline, DateTimeOffset? PreorderDeadline,
     IReadOnlyList<ExploreCostCategory>? CostByCategory, PublicFarmProfile? PublicFarm = null,
-    int? MinOrderCrabs = null, decimal? DepositPct = null);
+    int? MinOrderCrabs = null, decimal? DepositPct = null,
+    long? MinViableCapital = null, decimal? SurvivalThresholdPct = null, decimal? BaseRemunerationPct = null);
 
 /// <summary>
 /// Trang gọi vốn và trang đặt trước (BR-056, BR-084, BR-220). Chỉ số đã phát sinh, giá và rủi ro; không có lợi nhuận hay lợi suất kỳ vọng
@@ -137,7 +138,10 @@ public sealed class BatchExploreService(AppDbContext db, TimeProvider clock, IBa
             sellable, deposited, funded > 0 ? decimal.Round(deposited * 100m / funded, 2) : 0,
             b.FundingOpenAt, b.FundingDeadline, b.PreorderDeadline, categories,
             publicFarms is null ? null : await publicFarms.GetAsync(b.OperatorId, ct),
-            minOrderCrabs, depositPct);
+            minOrderCrabs, depositPct,
+            b.BatchMode == "P" ? (long)b.MinViableCapital : null,
+            b.BatchMode == "P" ? b.SurvivalThresholdPct : null,
+            b.BatchMode == "P" ? b.BaseRemunerationPct : null);
     }
 
     /// <summary>BR-055: lô P bán trước được số con đã có vốn (phần nguyên của vốn đã xác nhận ÷ Chi phí chuẩn mỗi con);
