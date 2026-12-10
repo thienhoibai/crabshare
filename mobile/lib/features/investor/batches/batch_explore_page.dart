@@ -3,6 +3,7 @@ import 'package:go_router/go_router.dart';
 import 'package:material_ui/material_ui.dart';
 
 import '../../../app/routes.dart';
+import '../../../app/theme/app_theme.dart';
 import '../../../core/format/dates.dart';
 import '../../../core/format/money.dart';
 import '../../../shared/status_labels.dart';
@@ -152,20 +153,54 @@ class BatchCard extends StatelessWidget {
                 ),
                 if (b.isFunding) ...[
                   const SizedBox(height: 12),
-                  SoftProgressBar(value: b.fundingProgress),
-                  const SizedBox(height: 8),
+                  FundingProgressBar(
+                    confirmed: b.confirmedCapital,
+                    reserved: b.reservedCapital,
+                    target: b.targetCapital,
+                  ),
+                  const SizedBox(height: 6),
                   Row(
                     children: [
                       Expanded(
                         child: Text(
-                          '${formatMillions(b.confirmedCapital)} / ${formatMillions(b.targetCapital)}',
+                          'Vốn: ${formatMillions(b.confirmedCapital)} / ${formatMillions(b.targetCapital)}',
+                          maxLines: 1,
+                          overflow: TextOverflow.ellipsis,
                           style: const TextStyle(fontWeight: FontWeight.w700),
                         ),
                       ),
-                      Text('Góp từ ${formatMillions(b.minContribution)}', style: text.bodySmall),
+                      const SizedBox(width: 8),
+                      Flexible(
+                        child: Text(
+                          'Góp từ ${formatMillions(b.minContribution)}',
+                          maxLines: 1,
+                          overflow: TextOverflow.ellipsis,
+                          textAlign: TextAlign.end,
+                          style: text.bodySmall,
+                        ),
+                      ),
                     ],
                   ),
-                ] else if (priceRange != null) ...[
+                ],
+                if (b.takesPreorders() && b.sellableCrabs > 0) ...[
+                  const SizedBox(height: 10),
+                  SoftProgressBar(
+                    value: (b.depositedPreorderCrabs / b.sellableCrabs).clamp(0.0, 1.0),
+                    color: AppColors.info,
+                  ),
+                  const SizedBox(height: 6),
+                  Wrap(
+                    spacing: 8,
+                    runSpacing: 2,
+                    children: [
+                      Text(
+                        'Đặt trước: ${formatCount(b.depositedPreorderCrabs)} / ${formatCount(b.sellableCrabs)} con',
+                        style: const TextStyle(fontWeight: FontWeight.w600, fontSize: 13),
+                      ),
+                      if (priceRange != null) Text(priceRange, style: text.bodySmall),
+                    ],
+                  ),
+                ] else if (!b.isFunding && priceRange != null) ...[
                   const SizedBox(height: 12),
                   Row(
                     children: [

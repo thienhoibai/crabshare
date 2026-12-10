@@ -11,17 +11,14 @@ import '../../../core/format/dates.dart';
 import '../../../core/format/money.dart';
 import '../../../shared/widgets/app_parts.dart';
 import '../../../shared/widgets/app_ui.dart';
+import '../../../shared/widgets/vietqr_sheet.dart';
 import '../data/customer_models.dart';
-
-/// Khối giao diện riêng của khu khách hàng, ghép từ bộ khối chung của ứng dụng.
 
 /// Mở một địa chỉ bằng trình duyệt của máy. Test thay bằng hàm giả.
 final webLauncherProvider = Provider<Future<bool> Function(Uri)>(
-  (ref) =>
-      (uri) => launchUrl(uri, mode: LaunchMode.externalApplication),
+  (ref) => (uri) => launchUrl(uri, mode: LaunchMode.externalApplication),
 );
 
-/// Trang chi tiết đơn trên web CrabShare, nơi có mã VietQR để chuyển khoản.
 String orderWebPath(String orderNo) => '/khach/don/${Uri.encodeComponent(orderNo)}';
 
 Future<void> openOnWeb(BuildContext context, WidgetRef ref, String path) async {
@@ -33,7 +30,9 @@ Future<void> openOnWeb(BuildContext context, WidgetRef ref, String path) async {
     opened = false;
   }
   if (!opened && messenger.mounted) {
-    messenger.showSnackBar(const SnackBar(content: Text('Không mở được trình duyệt. Hãy thử lại.')));
+    messenger.showSnackBar(
+      const SnackBar(content: Text('Không mở được trình duyệt. Hãy thử lại.')),
+    );
   }
 }
 
@@ -60,15 +59,29 @@ class ActionRow extends StatelessWidget {
       padding: const EdgeInsets.all(12),
       child: Row(
         children: [
-          IconTile(icon: icon, foreground: tone, background: tone.withValues(alpha: 0.12)),
+          IconTile(
+            icon: icon,
+            foreground: tone,
+            background: tone.withValues(alpha: 0.12),
+          ),
           const SizedBox(width: 12),
           Expanded(
             child: Column(
               crossAxisAlignment: CrossAxisAlignment.start,
               children: [
-                Text(title, maxLines: 2, overflow: TextOverflow.ellipsis, style: Theme.of(context).textTheme.titleMedium),
+                Text(
+                  title,
+                  maxLines: 2,
+                  overflow: TextOverflow.ellipsis,
+                  style: Theme.of(context).textTheme.titleMedium,
+                ),
                 const SizedBox(height: 2),
-                Text(subtitle, maxLines: 2, overflow: TextOverflow.ellipsis, style: Theme.of(context).textTheme.bodySmall),
+                Text(
+                  subtitle,
+                  maxLines: 2,
+                  overflow: TextOverflow.ellipsis,
+                  style: Theme.of(context).textTheme.bodySmall,
+                ),
               ],
             ),
           ),
@@ -79,7 +92,7 @@ class ActionRow extends StatelessWidget {
   }
 }
 
-/// Đếm ngược tới hạn: dưới một giờ thì hiện phút:giây, còn lại hiện ngày giờ của hạn.
+/// Đếm ngược tới hạn.
 class DueCountdown extends StatefulWidget {
   const DueCountdown({super.key, required this.deadline});
   final DateTime deadline;
@@ -114,7 +127,8 @@ class _DueCountdownState extends State<DueCountdown> {
       text = 'Đã hết hạn';
       color = AppColors.danger;
     } else if (left.inHours >= 1) {
-      text = 'Hạn ${formatDayTime(widget.deadline)} · ${formatDueIn(widget.deadline)}';
+      text =
+          'Hạn ${formatDayTime(widget.deadline)} · ${formatDueIn(widget.deadline)}';
       color = AppColors.warning;
     } else {
       final minutes = left.inMinutes.toString().padLeft(2, '0');
@@ -132,7 +146,11 @@ class _DueCountdownState extends State<DueCountdown> {
             text,
             maxLines: 1,
             overflow: TextOverflow.ellipsis,
-            style: TextStyle(color: color, fontWeight: FontWeight.w600, fontSize: 13),
+            style: TextStyle(
+              color: color,
+              fontWeight: FontWeight.w600,
+              fontSize: 13,
+            ),
           ),
         ),
       ],
@@ -140,32 +158,57 @@ class _DueCountdownState extends State<DueCountdown> {
   }
 }
 
-/// Thẻ khoản cần chuyển: số tiền, nội dung chuyển khoản có nút sao chép, hạn, nút mở web để quét VietQR.
+/// Thẻ khoản cần chuyển: mở trực tiếp VietQR ngay trong app (fallback web nếu thiếu dữ liệu QR).
 class PayCard extends ConsumerWidget {
   const PayCard({
     super.key,
     required this.title,
     required this.amount,
     required this.orderNo,
+    this.batchCode = '',
+    this.paymentStart,
     this.reference,
     this.deadline,
     this.primary = true,
+    this.onPaid,
   });
+
   final String title;
   final int amount;
   final String orderNo;
+  final String batchCode;
+  final PaymentStart? paymentStart;
   final String? reference;
   final DateTime? deadline;
-
-  /// false khi phía trên đã có một việc khác giữ nút chính của màn: nút mở web chuyển sang dạng viền.
   final bool primary;
+  final VoidCallback? onPaid;
 
   @override
   Widget build(BuildContext context, WidgetRef ref) {
-    final code = reference ?? '';
-    void pay() => openOnWeb(context, ref, orderWebPath(orderNo));
-    const icon = Icon(Icons.open_in_new_rounded, size: 18);
-    const label = Text('Thanh toán trên web');
+    final palette = AppPalette.of(context);
+    final code = paymentStart?.referenceCode ?? reference ?? '';
+    final canInApp = paymentStart != null &&
+        (paymentStart!.qrContent != null || paymentStart!.paymentRequestId > 0);
+
+    Future<void> pay() async {
+      if (canInApp) {
+        final paid = await showVietQrSheet(
+          context,
+          initial: paymentStart!.toPaymentRequestInfo(batchCode),
+          title: title,
+        );
+        if (paid == true) onPaid?.call();
+      } else {
+        await openOnWeb(context, ref, orderWebPath(orderNo));
+      }
+    }
+
+    final icon = Icon(
+      canInApp ? Icons.qr_code_2_rounded : Icons.open_in_new_rounded,
+      size: 18,
+    );
+    final label = Text(canInApp ? 'Thanh toán VietQR' : 'Thanh toán trên web');
+
     return AppCard(
       child: Column(
         crossAxisAlignment: CrossAxisAlignment.stretch,
@@ -179,7 +222,10 @@ class PayCard extends ConsumerWidget {
                   crossAxisAlignment: CrossAxisAlignment.start,
                   children: [
                     Text(title, style: Theme.of(context).textTheme.titleMedium),
-                    if (deadline != null) ...[const SizedBox(height: 2), DueCountdown(deadline: deadline!)],
+                    if (deadline != null) ...[
+                      const SizedBox(height: 2),
+                      DueCountdown(deadline: deadline!),
+                    ],
                   ],
                 ),
               ),
@@ -191,15 +237,28 @@ class PayCard extends ConsumerWidget {
             const SizedBox(height: 10),
             Container(
               padding: const EdgeInsets.fromLTRB(14, 6, 4, 6),
-              decoration: BoxDecoration(color: AppColors.background, borderRadius: BorderRadius.circular(AppRadius.chip)),
+              decoration: BoxDecoration(
+                color: palette.surfaceMuted,
+                borderRadius: BorderRadius.circular(AppRadius.chip),
+              ),
               child: Row(
                 children: [
                   Expanded(
                     child: Column(
                       crossAxisAlignment: CrossAxisAlignment.start,
                       children: [
-                        Text('Nội dung chuyển khoản', style: Theme.of(context).textTheme.bodySmall),
-                        Text(code, style: const TextStyle(fontSize: 16, fontWeight: FontWeight.w700, letterSpacing: 0.5)),
+                        Text(
+                          'Nội dung chuyển khoản',
+                          style: Theme.of(context).textTheme.bodySmall,
+                        ),
+                        Text(
+                          code,
+                          style: const TextStyle(
+                            fontSize: 16,
+                            fontWeight: FontWeight.w700,
+                            letterSpacing: 0.5,
+                          ),
+                        ),
                       ],
                     ),
                   ),
@@ -208,7 +267,9 @@ class PayCard extends ConsumerWidget {
                     icon: const Icon(Icons.copy_rounded),
                     onPressed: () async {
                       await Clipboard.setData(ClipboardData(text: code));
-                      if (context.mounted) showAppToast(context, 'Đã sao chép nội dung chuyển khoản');
+                      if (context.mounted) {
+                        showAppToast(context, 'Đã sao chép nội dung chuyển khoản');
+                      }
                     },
                   ),
                 ],
@@ -217,14 +278,25 @@ class PayCard extends ConsumerWidget {
           ],
           const SizedBox(height: 14),
           if (primary)
-            FilledButton.icon(onPressed: pay, icon: icon, label: label)
+            FilledButton.icon(
+              style: FilledButton.styleFrom(backgroundColor: palette.accent),
+              onPressed: pay,
+              icon: icon,
+              label: label,
+            )
           else
             OutlinedButton.icon(
               style: OutlinedButton.styleFrom(
-                minimumSize: const Size.fromHeight(56),
-                foregroundColor: AppColors.ink,
-                shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(AppRadius.pill)),
-                textStyle: const TextStyle(fontFamily: AppFonts.text, fontSize: 16, fontWeight: FontWeight.w600),
+                minimumSize: const Size.fromHeight(52),
+                foregroundColor: palette.ink,
+                shape: RoundedRectangleBorder(
+                  borderRadius: BorderRadius.circular(AppRadius.pill),
+                ),
+                textStyle: const TextStyle(
+                  fontFamily: AppFonts.text,
+                  fontSize: 15.5,
+                  fontWeight: FontWeight.w600,
+                ),
               ),
               onPressed: pay,
               icon: icon,
@@ -236,15 +308,21 @@ class PayCard extends ConsumerWidget {
   }
 }
 
-/// Dãy nút chọn một trong vài giá trị (loại khiếu nại, vấn đề, đợt giao).
+/// Dãy nút chọn một trong vài giá trị.
 class PillChoice<T> extends StatelessWidget {
-  const PillChoice({super.key, required this.options, required this.value, required this.onChanged});
+  const PillChoice({
+    super.key,
+    required this.options,
+    required this.value,
+    required this.onChanged,
+  });
   final List<(T, String)> options;
   final T? value;
   final ValueChanged<T> onChanged;
 
   @override
   Widget build(BuildContext context) {
+    final palette = AppPalette.of(context);
     return Wrap(
       spacing: 8,
       runSpacing: 8,
@@ -254,8 +332,13 @@ class PillChoice<T> extends StatelessWidget {
             button: true,
             selected: option == value,
             child: Material(
-              color: option == value ? AppColors.ink : AppColors.surface,
-              borderRadius: BorderRadius.circular(AppRadius.pill),
+              color: option == value ? palette.ink : palette.surface,
+              shape: RoundedRectangleBorder(
+                borderRadius: BorderRadius.circular(AppRadius.pill),
+                side: BorderSide(
+                  color: option == value ? palette.ink : palette.border,
+                ),
+              ),
               clipBehavior: Clip.antiAlias,
               child: InkWell(
                 onTap: () => onChanged(option),
@@ -267,7 +350,10 @@ class PillChoice<T> extends StatelessWidget {
                       widthFactor: 1,
                       child: Text(
                         label,
-                        style: TextStyle(fontWeight: FontWeight.w600, color: option == value ? Colors.white : AppColors.ink),
+                        style: TextStyle(
+                          fontWeight: FontWeight.w600,
+                          color: option == value ? Colors.white : palette.ink,
+                        ),
                       ),
                     ),
                   ),

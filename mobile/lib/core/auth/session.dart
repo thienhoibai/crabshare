@@ -20,6 +20,9 @@ class AppUser {
     required this.fullName,
     required this.roles,
     this.operatorId,
+    this.phone,
+    this.customerProfileRequired = false,
+    this.operatorOnboardingPending = false,
   });
 
   final int userId;
@@ -27,18 +30,47 @@ class AppUser {
   final String fullName;
   final List<String> roles;
   final int? operatorId;
+  final String? phone;
+  final bool customerProfileRequired;
+  final bool operatorOnboardingPending;
 
   bool get isOperator => roles.contains(Roles.operatorMember);
   bool get isInvestor => roles.contains(Roles.investor);
   bool get isQc => roles.contains(Roles.qcInspector);
   bool get isCustomer => roles.contains(Roles.customer);
 
+  AppUser copyWith({
+    int? userId,
+    String? email,
+    String? fullName,
+    List<String>? roles,
+    int? operatorId,
+    String? phone,
+    bool? customerProfileRequired,
+    bool? operatorOnboardingPending,
+  }) => AppUser(
+    userId: userId ?? this.userId,
+    email: email ?? this.email,
+    fullName: fullName ?? this.fullName,
+    roles: roles ?? this.roles,
+    operatorId: operatorId ?? this.operatorId,
+    phone: phone ?? this.phone,
+    customerProfileRequired:
+        customerProfileRequired ?? this.customerProfileRequired,
+    operatorOnboardingPending:
+        operatorOnboardingPending ?? this.operatorOnboardingPending,
+  );
+
   factory AppUser.fromJson(Map<String, dynamic> json) => AppUser(
-    userId: json['userId'] as int,
+    userId: (json['userId'] as num).toInt(),
     email: json['email'] as String,
     fullName: json['fullName'] as String,
     roles: (json['roles'] as List).cast<String>(),
-    operatorId: json['operatorId'] as int?,
+    operatorId: (json['operatorId'] as num?)?.toInt(),
+    phone: json['phone'] as String?,
+    customerProfileRequired: json['customerProfileRequired'] as bool? ?? false,
+    operatorOnboardingPending:
+        json['operatorOnboardingPending'] as bool? ?? false,
   );
 
   Map<String, dynamic> toJson() => {
@@ -47,6 +79,9 @@ class AppUser {
     'fullName': fullName,
     'roles': roles,
     'operatorId': operatorId,
+    'phone': phone,
+    'customerProfileRequired': customerProfileRequired,
+    'operatorOnboardingPending': operatorOnboardingPending,
   };
 }
 
@@ -79,7 +114,6 @@ class SessionController extends Notifier<SessionState> {
         user: AppUser.fromJson(json['user'] as Map<String, dynamic>),
       );
     } catch (_) {
-      // Dữ liệu hỏng hoặc máy không đọc được kho bảo mật → coi như chưa đăng nhập.
       return const SessionState();
     }
   }
@@ -90,6 +124,12 @@ class SessionController extends Notifier<SessionState> {
       value: jsonEncode({'token': token, 'user': user.toJson()}),
     );
     if (ref.mounted) state = SessionState(token: token, user: user);
+  }
+
+  Future<void> updateUser(AppUser user) async {
+    final token = state.token;
+    if (token == null) return;
+    await signIn(token, user);
   }
 
   Future<void> signOut() async {

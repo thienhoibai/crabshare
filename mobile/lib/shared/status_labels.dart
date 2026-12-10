@@ -18,6 +18,7 @@ Color toneColor(Tone tone) => switch (tone) {
 
 const Map<String, Map<String, (String, Tone)>> _maps = {
   'batch': {
+    'GradingTest': ('Thử nghiệm phân hạng', Tone.gold),
     'Draft': ('Bản nháp', Tone.mute),
     'PendingApproval': ('Chờ duyệt', Tone.warn),
     'NeedsRevision': ('Cần sửa lại', Tone.warn),
@@ -30,12 +31,14 @@ const Map<String, Map<String, (String, Tone)>> _maps = {
     'Harvesting': ('Đang thu hoạch', Tone.gold),
     'Selling': ('Đang bán và giao', Tone.gold),
     'Liquidating': ('Thanh lý sớm', Tone.danger),
+    'ClosingNoStock': ('Hết cua để giao', Tone.warn),
     'AwaitingSettlement': ('Chờ quyết toán', Tone.warn),
     'Settling': ('Đang quyết toán', Tone.info),
     'Settlement': ('Đang quyết toán', Tone.info),
     'Closed': ('Đã đóng', Tone.mute),
   },
   'batchMode': {
+    'X': ('Lô thử nghiệm', Tone.gold),
     'P': ('Lô P · góp vốn', Tone.gold),
     'T': ('Lô T · thương mại', Tone.info),
     'A': ('Lô A · đại lý', Tone.ok),
@@ -229,6 +232,11 @@ const Map<String, Map<String, (String, Tone)>> _maps = {
     'Household': ('Hộ kinh doanh', Tone.mute),
     'Company': ('Doanh nghiệp', Tone.mute),
   },
+  'customerPartyType': {
+    'Individual': ('Quán ăn / Tiểu thương (Cá nhân)', Tone.mute),
+    'Household': ('Hộ kinh doanh', Tone.mute),
+    'Company': ('Doanh nghiệp', Tone.mute),
+  },
   'customerType': {
     'Restaurant': ('Nhà hàng', Tone.mute),
     'Trader': ('Thương lái', Tone.mute),
@@ -275,15 +283,22 @@ const Map<String, Map<String, (String, Tone)>> _maps = {
   },
   'receipt': {
     'Inspecting': ('Đang kiểm đầu vào', Tone.warn),
+    'PendingVerification': ('Chờ duyệt từ xa', Tone.info),
+    'Flagged': ('Cần bổ sung / kiểm tra', Tone.danger),
     'Completed': ('Đã kiểm xong', Tone.ok),
     'Cancelled': ('Đã huỷ', Tone.mute),
+  },
+  'inspectionMode': {
+    'OnSite': ('Kiểm trực tiếp', Tone.mute),
+    'Remote': ('Kiểm từ xa', Tone.info),
   },
   'inspection': {
     'Accepted': ('Đạt', Tone.ok),
     'Rejected': ('Loại', Tone.danger),
-    'Hold': ('Giữ lại', Tone.warn),
+    'Hold': ('Chờ duyệt', Tone.warn),
   },
   'crabInventory': {
+    'PendingVerification': ('Chờ QC duyệt từ xa', Tone.warn),
     'Received': ('Mới nhận', Tone.mute),
     'Holding': ('Đang lưu nuôi', Tone.ok),
     'Graded': ('Đã phân hạng', Tone.info),
@@ -311,6 +326,7 @@ const Map<String, Map<String, (String, Tone)>> _maps = {
   'sex': {
     'Male': ('Đực', Tone.mute),
     'Female': ('Cái', Tone.mute),
+    'Unknown': ('Chưa xác định', Tone.mute),
   },
   'box': {
     'Available': ('Trống', Tone.mute),

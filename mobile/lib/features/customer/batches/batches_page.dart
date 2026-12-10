@@ -111,6 +111,28 @@ class _BatchCard extends StatelessWidget {
                     StatusPill(kind: 'batch', value: b.status),
                   ],
                 ),
+                const SizedBox(height: 10),
+                Row(
+                  children: [
+                    Expanded(
+                      child: OutlinedButton(
+                        onPressed: onTap,
+                        child: const Text('Chi tiết'),
+                      ),
+                    ),
+                    const SizedBox(width: 8),
+                    Expanded(
+                      child: FilledButton(
+                        style: FilledButton.styleFrom(
+                          backgroundColor: AppPalette.of(context).accent,
+                        ),
+                        onPressed: () =>
+                            context.push(Routes.customerPreorder(b.batchCode)),
+                        child: const Text('Đặt trước'),
+                      ),
+                    ),
+                  ],
+                ),
               ],
             ),
           ),

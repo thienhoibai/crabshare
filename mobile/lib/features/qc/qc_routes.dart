@@ -6,6 +6,7 @@ import '../../app/routes.dart';
 import '../../shared/widgets/app_ui.dart';
 import '../../shared/widgets/nav_shell.dart';
 import '../account/account_page.dart';
+import '../common/grading_standards_page.dart';
 import 'data/qc_models.dart';
 import 'data/qc_repository.dart';
 import 'grading/grading_batch_page.dart';
@@ -60,6 +61,7 @@ List<RouteBase> qcRoutes() => [
     path: '${Routes.qcGrading}/:batchCode',
     builder: (context, state) => GradingBatchPage(batchCode: state.pathParameters['batchCode']!),
   ),
+  GoRoute(path: Routes.qcStandards, builder: (context, state) => const GradingStandardsPage()),
   GoRoute(path: Routes.qcSiteVisits, builder: (context, state) => const SiteVisitsPage()),
   GoRoute(
     path: '${Routes.qcSiteVisits}/:assignmentId',

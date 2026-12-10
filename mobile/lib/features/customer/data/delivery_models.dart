@@ -56,6 +56,7 @@ class Acceptance {
     required this.balanceDue,
     required this.balanceDueAt,
     required this.balancePaidAt,
+    this.deliveryFee,
   });
   final String status;
   final int acceptedCrabs;
@@ -67,6 +68,7 @@ class Acceptance {
   final int? balanceDue;
   final DateTime? balanceDueAt;
   final DateTime? balancePaidAt;
+  final int? deliveryFee;
 
   factory Acceptance.fromJson(Json j) => Acceptance(
     status: str(j, 'status'),
@@ -79,6 +81,7 @@ class Acceptance {
     balanceDue: intOrNull(j, 'balanceDue'),
     balanceDueAt: dateOrNull(j, 'balanceDueAt'),
     balancePaidAt: dateOrNull(j, 'balancePaidAt'),
+    deliveryFee: intOrNull(j, 'deliveryFee'),
   );
 }
 

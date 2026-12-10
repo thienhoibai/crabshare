@@ -2,6 +2,7 @@ import 'package:crabshare_mobile/app/routes.dart';
 import 'package:crabshare_mobile/core/auth/session.dart';
 import 'package:crabshare_mobile/features/investor/batches/batch_detail_page.dart';
 import 'package:crabshare_mobile/features/investor/batches/batch_explore_page.dart';
+import 'package:crabshare_mobile/features/investor/contribute/contribute_page.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:intl/date_symbol_data_local.dart';
 import 'package:material_ui/material_ui.dart';
@@ -35,7 +36,7 @@ void main() {
     await pumpInvestor(tester, api, home: const BatchExplorePage());
 
     expect(find.byType(BatchCard), findsNWidgets(2));
-    expect(find.text('30 triệu / 60 triệu'), findsOneWidget);
+    expect(find.textContaining('30 triệu / 60 triệu'), findsOneWidget);
     expect(find.text('380.000 đ – 520.000 đ / kg'), findsOneWidget);
     expect(find.text('Lô P · góp vốn'), findsOneWidget);
     expect(api.requests.single.queryParameters['scope'], 'open');
@@ -64,12 +65,13 @@ void main() {
     expect(find.text('Mọi loại cua'), findsNothing);
   });
 
-  testWidgets('investor sees the funding block and opens the web contribution flow', (tester) async {
+  testWidgets('investor sees the funding block and opens the in-app contribution flow', (tester) async {
     final api = FakeApi()
       ..get('/api/batches/CS42', exploreBatch())
       ..get('/api/batches/CS42/progress', progressJson(participant: false))
-      ..get('/api/batches/CS42/availability', {..._availability(), 'specs': [], 'remainingCrabs': 0});
-    final opened = await pumpInvestor(tester, api, home: const BatchDetailPage(code: 'CS42'));
+      ..get('/api/batches/CS42/availability', {..._availability(), 'specs': [], 'remainingCrabs': 0})
+      ..get('/api/me/kyc', {'verificationStatus': 'Unverified', 'verifiedAt': null, 'lastCheck': null});
+    await pumpInvestor(tester, api, location: Routes.batch('CS42'));
 
     expect(find.text('Lô CS42 đã công bố'), findsOneWidget);
     expect(find.text('30.000.000 đ'), findsNWidgets(2)); // đã xác nhận và còn nhận
@@ -77,24 +79,24 @@ void main() {
     expect(find.text('Góp tối thiểu'), findsOneWidget);
     expect(find.text('38 con'), findsOneWidget);
     expect(find.text('Góp vốn có rủi ro, nền tảng không cam kết kết quả tài chính.'), findsOneWidget);
-    expect(find.text('Đặt trước trên web'), findsNothing);
+    expect(find.text('Đặt trước ngay'), findsNothing);
     expectNoProjection();
 
-    await tester.tap(find.text('Góp vốn trên web'));
+    await tester.tap(find.text('Góp vốn ngay'));
     await settle(tester);
-    expect(opened.single.toString(), 'http://localhost:5173/nha-dau-tu/gop-von/CS42');
+    expect(find.byType(ContributePage), findsOneWidget);
     expect(tester.takeException(), isNull);
   });
 
-  testWidgets('customer without the investor role sees prices and opens the web pre-order flow', (tester) async {
+  testWidgets('customer without the investor role sees prices and opens the in-app pre-order flow', (tester) async {
     final api = FakeApi()
       ..get('/api/batches/CS-T1', _tradeBatch())
       ..get('/api/batches/CS-T1/progress', progressJson(participant: false))
       ..get('/api/batches/CS-T1/availability', _availability());
-    final opened = await pumpInvestor(
+    await pumpInvestor(
       tester,
       api,
-      home: const BatchDetailPage(code: 'CS-T1'),
+      location: Routes.batch('CS-T1'),
       session: testSession(roles: [Roles.customer]),
     );
 
@@ -103,12 +105,12 @@ void main() {
     expect(find.text('khoảng 330 g/con · còn 65 con'), findsOneWidget);
     expect(find.text('khoảng 330 g/con'), findsOneWidget);
     expect(find.textContaining('Còn đặt được 270 con · đặt cọc 20%'), findsOneWidget);
-    expect(find.text('Góp vốn trên web'), findsNothing);
+    expect(find.text('Góp vốn ngay'), findsNothing);
     expect(find.text('Vốn đã xác nhận'), findsNothing);
 
-    await tester.tap(find.text('Đặt trước trên web'));
+    await tester.tap(find.text('Đặt trước ngay'));
     await settle(tester);
-    expect(opened.single.toString(), 'http://localhost:5173/khach/dat-truoc/CS-T1');
+    expect(find.text('Đặt trước CS-T1'), findsOneWidget);
     expect(tester.takeException(), isNull);
   });
 
@@ -136,7 +138,7 @@ void main() {
     await tester.tap(find.byType(BatchCard));
     await settle(tester);
     expect(find.byType(BatchDetailPage), findsOneWidget);
-    expect(find.text('Góp vốn trên web'), findsOneWidget);
+    expect(find.text('Góp vốn ngay'), findsOneWidget);
     expect(tester.takeException(), isNull);
   });
 }

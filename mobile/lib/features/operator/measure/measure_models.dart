@@ -44,6 +44,9 @@ class MeasureSession {
     required this.hasWhiteImage,
     required this.hasRedImage,
     required this.failReason,
+    this.gradeAiTag,
+    this.tofMm,
+    this.capturedAt,
   });
 
   final String sessionNo;
@@ -58,8 +61,13 @@ class MeasureSession {
   final bool hasWhiteImage;
   final bool hasRedImage;
   final String? failReason;
+  final String? gradeAiTag;
+  final double? tofMm;
+  final DateTime? capturedAt;
 
   bool get isManual => procedure == 'Manual';
+  bool get isOpenOrReceived => status == 'Open' || status == 'Received';
+  bool get canRemeasure => !isManual && status == 'Measured';
 
   /// Còn chờ trạm gửi bản tin hoặc chờ hệ thống xử lý.
   bool get isWaitingStation => !isManual && (status == 'Open' || status == 'Received');
@@ -79,6 +87,9 @@ class MeasureSession {
     hasWhiteImage: boolOf(j, 'hasWhiteImage'),
     hasRedImage: boolOf(j, 'hasRedImage'),
     failReason: strOrNull(j, 'failReason'),
+    gradeAiTag: strOrNull(j, 'gradeAiTag'),
+    tofMm: doubleOrNull(j, 'tofMm'),
+    capturedAt: dateOrNull(j, 'capturedAt'),
   );
 }
 
@@ -239,6 +250,7 @@ class MeasureBoard {
     required this.decisions,
     required this.crabs,
     required this.stations,
+    this.sessions = const [],
   });
 
   final WorkBatch batch;
@@ -246,6 +258,7 @@ class MeasureBoard {
   final List<GradeDecision> decisions;
   final List<WaitingCrab> crabs;
   final List<Station> stations;
+  final List<MeasureSession> sessions;
 
   /// Mã các con đã có đề xuất phân hạng hiện hành.
   Set<String> get measuredCodes => {for (final d in decisions) d.crabCode};

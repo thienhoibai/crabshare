@@ -37,7 +37,7 @@ void main() {
     await tester.pumpWidget(h.app(Routes.customerDeliveries));
     await tester.pumpAndSettle();
 
-    expect(find.text('Giao hàng'), findsOneWidget);
+    expect(find.text('Giao hàng'), findsWidgets);
     expect(find.text('Chờ bạn xử lý'), findsOneWidget);
     expect(find.text('Chờ bạn nghiệm thu'), findsOneWidget);
     expect(find.text('Đợt 2 · đơn OD1 · 19 con · 5 kg'), findsOneWidget);
@@ -68,7 +68,7 @@ void main() {
     await tester.tap(find.text('Xem đơn của tôi'));
     await tester.pumpAndSettle();
     expect(find.text('Đơn của tôi'), findsOneWidget);
-    expect(find.text('OD1'), findsOneWidget);
+    expect(find.text('Mã đơn OD1'), findsOneWidget);
   });
 
   testWidgets('Lô tab lists only batches taking pre-orders and opens the batch screen', (tester) async {

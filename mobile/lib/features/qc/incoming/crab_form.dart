@@ -7,6 +7,7 @@ import '../../../shared/widgets/app_parts.dart';
 import '../../../shared/widgets/app_ui.dart';
 import '../data/incoming_repository.dart';
 import '../data/qc_models.dart';
+import '../data/qc_repository.dart';
 import '../widgets/qc_parts.dart';
 
 /// Năm điều kiện kiểm của một con cua, mặc định đạt. ok: chữ khi đạt, bad: chữ khi không đạt.
@@ -57,6 +58,8 @@ class _CrabFormState extends ConsumerState<CrabForm> {
   var _checks = _allPass();
   String? _sex;
   String? _maturity;
+  String? _weightToken;
+  bool _capturingScale = false;
   bool _busy = false;
   String? _error;
   InspectionResult? _last;
@@ -68,6 +71,32 @@ class _CrabFormState extends ConsumerState<CrabForm> {
     _note.dispose();
     _focus.dispose();
     super.dispose();
+  }
+
+  Future<void> _captureFromScale() async {
+    if (_capturingScale || _busy) return;
+    setState(() {
+      _capturingScale = true;
+      _error = null;
+    });
+    try {
+      final res = await ref
+          .read(incomingRepositoryProvider)
+          .captureWeight(widget.receiptNo);
+      if (!mounted) return;
+      _weight.text = res.weightG.toStringAsFixed(1);
+      setState(() {
+        _weightToken = res.weightReadingToken;
+        _capturingScale = false;
+      });
+    } catch (error) {
+      if (mounted) {
+        setState(() {
+          _error = qcErrorMessage(error);
+          _capturingScale = false;
+        });
+      }
+    }
   }
 
   Future<void> _save() async {
@@ -110,6 +139,7 @@ class _CrabFormState extends ConsumerState<CrabForm> {
               twoClaws: _checks['twoClaws']!,
               foodSafe: _checks['foodSafe']!,
               weightG: weight,
+              weightReadingToken: _weightToken,
               note: _note.text.trim().isEmpty ? null : _note.text.trim(),
             ),
           );
@@ -117,10 +147,16 @@ class _CrabFormState extends ConsumerState<CrabForm> {
       if (result.accepted && widget.batchCode != null && widget.lotCode != null) {
         ref.invalidate(acceptedCrabsProvider((widget.batchCode!, widget.lotCode!)));
       }
+      if (result.receiptCompleted) {
+        ref.invalidate(batchReceiptsProvider);
+        ref.invalidate(qcTasksProvider);
+        showAppToast(context, 'Đã kiểm đủ số lượng và hoàn tất phiếu ${widget.receiptNo}.');
+      }
       // Giữ loài, giới tính, độ trưởng thành cho con kế tiếp; xoá khối lượng và ghi chú, trả các ô về "đạt".
       setState(() {
         _last = result;
         _weight.clear();
+        _weightToken = null;
         _note.clear();
         _checks = _allPass();
         _busy = false;
@@ -178,7 +214,10 @@ class _CrabFormState extends ConsumerState<CrabForm> {
                           unit: 'g',
                           large: true,
                           autofocus: true,
-                          onChanged: (_) => setState(() => _error = null),
+                          onChanged: (_) => setState(() {
+                            _error = null;
+                            _weightToken = null;
+                          }),
                           onSubmitted: _save,
                         ),
                       ),
@@ -193,6 +232,16 @@ class _CrabFormState extends ConsumerState<CrabForm> {
                         child: Text(_busy ? 'Đang ghi…' : (rejects ? 'Ghi · loại' : 'Ghi · đạt')),
                       ),
                     ],
+                  ),
+                ),
+                const SizedBox(height: 8),
+                OutlinedButton.icon(
+                  onPressed: _capturingScale || _busy ? null : _captureFromScale,
+                  icon: const Icon(Icons.scale_rounded, size: 18),
+                  label: Text(
+                    _capturingScale
+                        ? 'Đang đọc cân GradeAI…'
+                        : (_weightToken != null ? 'Đã gắn số cân GradeAI ✓' : 'Lấy số cân ổn định từ trạm GradeAI'),
                   ),
                 ),
                 if (_error != null)

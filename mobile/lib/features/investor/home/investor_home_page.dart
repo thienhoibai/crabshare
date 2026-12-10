@@ -121,7 +121,7 @@ class _Todos extends ConsumerWidget {
       case TodoKind.kyc:
         context.push(Routes.kyc);
       case TodoKind.payment:
-        openWeb(context, ref, WebPaths.contribute(todo.batchCode!));
+        context.push(Routes.investorContribute(todo.batchCode!));
       case TodoKind.contract:
         context.push(InvestorRoutes.contracts);
       case TodoKind.vote:

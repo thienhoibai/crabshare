@@ -27,6 +27,12 @@ abstract interface class MeasureRepository {
 
   /// Chạy lại xử lý lượt đo đã nhận bản tin của trạm mà chưa có số đo.
   Future<SessionDetail> reprocess(String sessionNo);
+
+  /// Lịch sử lượt đo của một Lô (bao gồm các lượt đang Open/Received để khôi phục phiên).
+  Future<Paged<MeasureSession>> batchSessions(String batchCode, {int page = 1, int pageSize = 20, String search = '', String status = ''});
+
+  /// Mở lượt cân lại cho một lượt đo đã hoàn tất trên trạm.
+  Future<MeasureSession> remeasure(String sessionNo, {required String stationCode});
 }
 
 final measureRepositoryProvider = Provider<MeasureRepository>((ref) => ApiMeasureRepository(ref.watch(dioProvider)));
@@ -88,6 +94,31 @@ class ApiMeasureRepository implements MeasureRepository {
   @override
   Future<SessionDetail> reprocess(String sessionNo) async =>
       SessionDetail.fromJson(await dio.postJson('${_session(sessionNo)}/process'));
+
+  @override
+  Future<Paged<MeasureSession>> batchSessions(
+    String batchCode, {
+    int page = 1,
+    int pageSize = 20,
+    String search = '',
+    String status = '',
+  }) async => Paged.fromJson(
+    await dio.getJson(
+      '${_batch(batchCode)}/measurement-sessions',
+      query: {
+        'page': page,
+        'pageSize': pageSize,
+        if (search.isNotEmpty) 'search': search,
+        if (status.isNotEmpty) 'status': status,
+      },
+    ),
+    MeasureSession.fromJson,
+  );
+
+  @override
+  Future<MeasureSession> remeasure(String sessionNo, {required String stationCode}) async => MeasureSession.fromJson(
+    await dio.postJson('${_session(sessionNo)}/remeasure', data: {'stationCode': stationCode}),
+  );
 }
 
 /// Lượt đo đang xem của một Lô: mã lượt đo và hộp của con cua (nếu mở từ danh sách chọn cua).
@@ -114,11 +145,19 @@ final activeSessionsProvider = NotifierProvider<ActiveSessions, Map<String, Acti
 final measureBoardProvider = FutureProvider.autoDispose.family<MeasureBoard, String>((ref, batchCode) async {
   final repo = ref.watch(measureRepositoryProvider);
   final batch = await repo.batch(batchCode);
-  final (summary, decisions, crabs, stations) = await (
+  final (summary, decisions, crabs, stations, sessionsPage) = await (
     repo.summary(batchCode),
     repo.decisions(batchCode),
     batch.canMeasure ? repo.waitingCrabs(batchCode, batch.waitingCrabStatus) : Future.value(const <WaitingCrab>[]),
     batch.canMeasure ? repo.stations() : Future.value(const <Station>[]),
+    repo.batchSessions(batchCode, page: 1, pageSize: 20).catchError((_) => const Paged<MeasureSession>(items: [], total: 0)),
   ).wait;
-  return MeasureBoard(batch: batch, summary: summary, decisions: decisions, crabs: crabs, stations: stations);
+  return MeasureBoard(
+    batch: batch,
+    summary: summary,
+    decisions: decisions,
+    crabs: crabs,
+    stations: stations,
+    sessions: sessionsPage.items,
+  );
 }, retry: (_, _) => null);

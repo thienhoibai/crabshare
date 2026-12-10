@@ -4,6 +4,7 @@ import 'package:material_ui/material_ui.dart';
 
 import '../../../app/routes.dart';
 import '../../../app/theme/app_theme.dart';
+import '../../../core/api/api_client.dart';
 import '../../../core/format/money.dart';
 import '../../../shared/widgets/app_parts.dart';
 import '../../../shared/widgets/app_ui.dart';
@@ -11,42 +12,84 @@ import '../../../shared/widgets/nav_shell.dart';
 import '../data/holding_repository.dart';
 import '../data/operator_models.dart';
 import '../data/operator_repository.dart';
-import '../operator_web.dart';
 
-/// Tab "Lô": Lô đang có việc tại trại đứng trước; Lô chưa chạy hoặc đã xong nằm trong khối gấp.
-class OperatorBatchesPage extends ConsumerWidget {
+/// Tab "Lô": Lô đang có việc tại trại đứng trước; hỗ trợ phân trang tải thêm và tạo Lô P mới ngay trong app.
+class OperatorBatchesPage extends ConsumerStatefulWidget {
   const OperatorBatchesPage({super.key});
 
   @override
-  Widget build(BuildContext context, WidgetRef ref) {
+  ConsumerState<OperatorBatchesPage> createState() => _OperatorBatchesPageState();
+}
+
+class _OperatorBatchesPageState extends ConsumerState<OperatorBatchesPage> {
+  final List<FarmBatch> _extra = [];
+  int _page = 1;
+  int? _total;
+  bool _loadingMore = false;
+
+  Future<void> _refresh() async {
+    setState(() {
+      _extra.clear();
+      _page = 1;
+      _total = null;
+    });
+    final _ = await ref.refresh(operatorRepositoryProvider).batchesPage(page: 1, pageSize: 50);
+    ref.invalidate(operatorBatchesProvider);
+  }
+
+  Future<void> _loadMore() async {
+    if (_loadingMore) return;
+    setState(() => _loadingMore = true);
+    try {
+      final next = await ref.read(operatorRepositoryProvider).batchesPage(page: _page + 1, pageSize: 50);
+      if (!mounted) return;
+      setState(() {
+        _page = next.page;
+        _total = next.total;
+        _extra.addAll(next.items);
+      });
+    } catch (e) {
+      if (mounted) showAppToast(context, apiErrorMessage(e), error: true);
+    } finally {
+      if (mounted) setState(() => _loadingMore = false);
+    }
+  }
+
+  @override
+  Widget build(BuildContext context) {
     final batches = ref.watch(operatorBatchesProvider);
     return Scaffold(
       body: SafeArea(
         bottom: false,
         child: AsyncContent<List<FarmBatch>>(
           value: batches,
-          onRefresh: () => ref.refresh(operatorBatchesProvider.future),
+          onRefresh: _refresh,
           header: const _Title(),
-          data: (list) {
-            final onFarm = [
-              for (final b in list)
-                if (b.onFarm) b,
+          data: (firstPage) {
+            final seen = <String>{for (final b in firstPage) b.code};
+            final list = [
+              ...firstPage,
+              for (final b in _extra)
+                if (seen.add(b.code)) b,
             ];
-            final others = [
-              for (final b in list)
-                if (!b.onFarm) b,
-            ];
+            final onFarm = [for (final b in list) if (b.onFarm) b];
+            final others = [for (final b in list) if (!b.onFarm) b];
+            final hasMore = _total == null ? firstPage.length >= 100 : list.length < _total!;
+
             return ListView(
               physics: const AlwaysScrollableScrollPhysics(),
               padding: const EdgeInsets.fromLTRB(20, 0, 20, kNavBarClearance),
               children: [
                 const _Title(padded: false),
-                if (onFarm.isEmpty) ...[
-                  const EmptyState(icon: Icons.grid_view_rounded, title: 'Chưa có Lô nào đang chạy', message: 'Tạo Lô mới trên trang web.'),
-                  Center(
-                    child: OutlinedButton(onPressed: () => openOperatorWeb(context, ref, '/operator/batches/new'), child: const Text('Mở trang web')),
+                AddBar(label: 'Tạo Lô P mới', onTap: () => context.push(Routes.operatorBatchNew)),
+                const SizedBox(height: 12),
+                if (onFarm.isEmpty && others.isEmpty)
+                  const EmptyState(icon: Icons.grid_view_rounded, title: 'Chưa có Lô nào', message: 'Bấm "Tạo Lô P mới" ở trên để bắt đầu.')
+                else if (onFarm.isEmpty)
+                  const Padding(
+                    padding: EdgeInsets.only(bottom: 12),
+                    child: EmptyState(icon: Icons.grid_view_rounded, title: 'Chưa có Lô nào đang chạy tại trại'),
                   ),
-                ],
                 for (final b in onFarm) ...[_BatchCard(batch: b), const SizedBox(height: 12)],
                 if (others.isNotEmpty)
                   MoreSection(
@@ -55,6 +98,13 @@ class OperatorBatchesPage extends ConsumerWidget {
                       for (final b in others) ...[_BatchCard(batch: b), const SizedBox(height: 12)],
                     ],
                   ),
+                if (hasMore) ...[
+                  const SizedBox(height: 8),
+                  OutlinedButton(
+                    onPressed: _loadingMore ? null : _loadMore,
+                    child: Text(_loadingMore ? 'Đang tải…' : 'Tải thêm Lô'),
+                  ),
+                ],
               ],
             );
           },
@@ -82,7 +132,6 @@ class _BatchCard extends ConsumerWidget {
   @override
   Widget build(BuildContext context, WidgetRef ref) {
     final b = batch;
-    // Số con đang ở hộp chỉ có khi Lô đã thả; còn lại hiện số con của Lô.
     final holding = b.hasHolding && b.onFarm ? ref.watch(batchHoldingProvider(b.code)).value : null;
     final crabs = holding != null ? '${formatCount(holding.boxed)} con trong hộp' : '${formatCount(b.quantity)} con';
     return AppCard(

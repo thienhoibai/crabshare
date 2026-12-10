@@ -1,6 +1,7 @@
 import 'dart:typed_data';
 
 import 'package:crabshare_mobile/app/theme/app_theme.dart';
+import 'package:crabshare_mobile/core/api/json.dart';
 import 'package:crabshare_mobile/features/operator/delivery/delivery_models.dart';
 import 'package:crabshare_mobile/features/operator/delivery/delivery_repository.dart';
 import 'package:crabshare_mobile/features/operator/measure/measure_models.dart';
@@ -274,6 +275,16 @@ class FakeMeasureRepository implements MeasureRepository {
     calls.add('process:$sessionNo');
     return SessionDetail.fromJson(sessionDetailJson(status: 'Measured', decided: true));
   }
+
+  @override
+  Future<Paged<MeasureSession>> batchSessions(String batchCode, {int page = 1, int pageSize = 20, String search = '', String status = ''}) async =>
+      const Paged(items: [], total: 0);
+
+  @override
+  Future<MeasureSession> remeasure(String sessionNo, {required String stationCode}) async {
+    calls.add('remeasure:$sessionNo:$stationCode');
+    return MeasureSession.fromJson(sessionJson(crabCode: 'CU2611P103'));
+  }
 }
 
 class FakeDeliveryRepository implements DeliveryRepository {
@@ -344,6 +355,11 @@ class FakeDeliveryRepository implements DeliveryRepository {
     reason = discrepancyReason;
     shipmentMap[shipmentNo] = shipmentJson(shipmentNo: shipmentNo, status: 'Dispatched', acceptance: acceptanceJson());
     return Shipment.fromJson(shipmentMap[shipmentNo]!);
+  }
+
+  @override
+  Future<void> cancelTranche(int trancheId, {required String reason}) async {
+    calls.add('cancelTranche:$trancheId:$reason');
   }
 }
 

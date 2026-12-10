@@ -2,15 +2,44 @@ import 'package:go_router/go_router.dart';
 
 import '../../app/routes.dart';
 import 'alerts/alerts_page.dart';
+import 'batches/batch_form_page.dart';
 import 'batches/operator_batch_page.dart';
+import 'devices/batch_devices_page.dart';
 import 'evidence/capture_page.dart';
 import 'evidence/evidence_explanation_page.dart';
+import 'finance/operator_money_page.dart';
 import 'logs/daily_log_form_page.dart';
 import 'logs/daily_logs_page.dart';
+import 'sales/direct_sales_page.dart';
+import 'sourcing/sourcing_page.dart';
 
-/// Màn con của khu người nuôi, nhóm lõi: sơ đồ hộp của một Lô, nhật ký chăm sóc, cảnh báo, chụp ảnh tại hộp, giải trình ảnh.
-/// Hai tab gốc (Hôm nay, Lô) khai ở operator_routes.dart.
+/// Màn con của khu người nuôi, nhóm lõi: soạn Lô P, sơ đồ hộp, nguồn cua, thiết bị, bán trực tiếp, tiền, nhật ký, cảnh báo.
 List<RouteBase> operatorCoreRoutes() => [
+  // Phải khai báo /o/batches/new TRƯỚC /o/batches/:code để tránh 'new' bị match nhầm thành mã Lô.
+  GoRoute(
+    path: Routes.operatorBatchNew,
+    builder: (context, state) => const BatchFormPage(),
+  ),
+  GoRoute(
+    path: '/o/batches/:code/edit',
+    builder: (context, state) => BatchFormPage(batchCode: state.pathParameters['code'] ?? ''),
+  ),
+  GoRoute(
+    path: '/o/batches/:code/sourcing',
+    builder: (context, state) => SourcingPage(batchCode: state.pathParameters['code'] ?? ''),
+  ),
+  GoRoute(
+    path: '/o/batches/:code/devices',
+    builder: (context, state) => BatchDevicesPage(batchCode: state.pathParameters['code'] ?? ''),
+  ),
+  GoRoute(
+    path: '/o/batches/:code/sales',
+    builder: (context, state) => DirectSalesPage(batchCode: state.pathParameters['code'] ?? ''),
+  ),
+  GoRoute(
+    path: '/o/batches/:code/money',
+    builder: (context, state) => OperatorMoneyPage(batchCode: state.pathParameters['code'] ?? ''),
+  ),
   GoRoute(
     path: '/o/batches/:code',
     builder: (context, state) => OperatorBatchPage(code: state.pathParameters['code'] ?? ''),

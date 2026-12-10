@@ -2,6 +2,7 @@ import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:material_ui/material_ui.dart';
 
 import '../../../app/theme/app_theme.dart';
+import '../../../core/format/dates.dart';
 import '../../../shared/widgets/app_parts.dart';
 import '../../../shared/widgets/app_ui.dart';
 import 'crab_picker.dart';
@@ -95,9 +96,34 @@ class _MeasurePageState extends ConsumerState<MeasurePage> {
     );
   }
 
+  Future<void> _remeasure(MeasureSession old, List<Station> stations) async {
+    final stationCode = old.stationCode ?? stations.firstOrNull?.code;
+    if (stationCode == null) {
+      showAppToast(context, 'Không tìm thấy trạm đo để cân lại.', error: true);
+      return;
+    }
+    final ok = await showConfirmSheet(
+      context,
+      title: 'Cân lại · ${old.gradeAiTag ?? old.crabCode}',
+      message: 'Tạo lượt đo mới trên trạm $stationCode cho con cua này. Kết quả mới sẽ chờ QC duyệt.',
+      confirmLabel: 'Mở lượt cân lại',
+    );
+    if (ok == null || !mounted) return;
+    try {
+      final created = await ref.read(measureRepositoryProvider).remeasure(old.sessionNo, stationCode: stationCode);
+      ref.invalidate(measureBoardProvider(widget.batchCode));
+      _show(created.sessionNo);
+      if (mounted) showAppToast(context, 'Đã mở lượt cân lại ${created.sessionNo}.');
+    } catch (error) {
+      if (mounted) showAppToast(context, workError(error), error: true);
+    }
+  }
+
   List<Widget> _content(MeasureBoard board, ActiveSession? active) {
     final batch = board.batch;
     final g = board.summary;
+    final openSessions = [for (final s in board.sessions) if (s.isOpenOrReceived) s];
+    final hasOpenSession = openSessions.isNotEmpty;
     return [
       if (active != null)
         SessionCard(
@@ -109,31 +135,55 @@ class _MeasurePageState extends ConsumerState<MeasurePage> {
           onClose: () => _show(null),
           onChanged: () => ref.invalidate(measureBoardProvider(widget.batchCode)),
         )
-      else if (batch.canStartHarvest)
-        AppCard(
-          child: Column(
-            crossAxisAlignment: CrossAxisAlignment.stretch,
-            children: [
-              Row(
-                children: [
-                  Expanded(child: Text('Lô chưa thu hoạch', style: Theme.of(context).textTheme.titleMedium)),
-                  StatusPill(kind: 'batch', value: batch.status),
-                ],
-              ),
-              const SizedBox(height: 14),
-              FilledButton(
-                onPressed: _starting ? null : () => _startHarvest(batch),
-                child: Text(_starting ? 'Đang chuyển…' : 'Bắt đầu thu hoạch'),
-              ),
-            ],
+      else ...[
+        if (hasOpenSession) ...[
+          AppCard(
+            color: AppColors.accentSoft,
+            child: Column(
+              crossAxisAlignment: CrossAxisAlignment.stretch,
+              children: [
+                Text('Lượt đo đang mở (${openSessions.length})', style: Theme.of(context).textTheme.titleMedium),
+                const SizedBox(height: 6),
+                for (final s in openSessions.take(3))
+                  Padding(
+                    padding: const EdgeInsets.only(top: 6),
+                    child: OutlinedButton.icon(
+                      onPressed: () => _show(s.sessionNo),
+                      icon: const Icon(Icons.play_arrow_rounded),
+                      label: Text('Tiếp tục · ${s.gradeAiTag ?? s.crabCode} (${s.sessionNo})'),
+                    ),
+                  ),
+              ],
+            ),
           ),
-        )
-      else if (batch.canMeasure && board.crabs.isNotEmpty)
-        CrabPicker(board: board, onOpened: (session, crab) => _show(session.sessionNo, slotCode: crab.slotCode))
-      else if (batch.canMeasure)
-        const EmptyState(icon: Icons.check_circle_outline_rounded, title: 'Không còn cua chờ đo')
-      else if (board.decisions.isEmpty)
-        const EmptyState(icon: Icons.scale_outlined, title: 'Lô chưa tới lúc đo cua'),
+          const SizedBox(height: 12),
+        ],
+        if (batch.canStartHarvest)
+          AppCard(
+            child: Column(
+              crossAxisAlignment: CrossAxisAlignment.stretch,
+              children: [
+                Row(
+                  children: [
+                    Expanded(child: Text('Lô chưa thu hoạch', style: Theme.of(context).textTheme.titleMedium)),
+                    StatusPill(kind: 'batch', value: batch.status),
+                  ],
+                ),
+                const SizedBox(height: 14),
+                FilledButton(
+                  onPressed: _starting ? null : () => _startHarvest(batch),
+                  child: Text(_starting ? 'Đang chuyển…' : 'Bắt đầu thu hoạch'),
+                ),
+              ],
+            ),
+          )
+        else if (batch.canMeasure && board.crabs.isNotEmpty)
+          CrabPicker(board: board, onOpened: (session, crab) => _show(session.sessionNo, slotCode: crab.slotCode))
+        else if (batch.canMeasure)
+          const EmptyState(icon: Icons.check_circle_outline_rounded, title: 'Không còn cua chờ đo')
+        else if (board.decisions.isEmpty)
+          const EmptyState(icon: Icons.scale_outlined, title: 'Lô chưa tới lúc đo cua'),
+      ],
       if (g.received > 0) ...[
         const SizedBox(height: 16),
         FactGrid(
@@ -146,6 +196,59 @@ class _MeasurePageState extends ConsumerState<MeasurePage> {
         ),
       ],
       MeasureResults(decisions: board.decisions, onOpen: (d) => _show(d.sessionNo)),
+      if (board.sessions.isNotEmpty)
+        MoreSection(
+          label: 'Lịch sử cân (${board.sessions.length} lượt gần nhất)',
+          children: [
+            for (final s in board.sessions)
+              Padding(
+                padding: const EdgeInsets.only(bottom: 8),
+                child: AppCard(
+                  onTap: () => _show(s.sessionNo),
+                  child: Row(
+                    children: [
+                      Expanded(
+                        child: Column(
+                          crossAxisAlignment: CrossAxisAlignment.start,
+                          children: [
+                            Text(s.gradeAiTag ?? s.crabCode, style: const TextStyle(fontWeight: FontWeight.w700)),
+                            Text(
+                              [
+                                s.sessionNo,
+                                if (s.weightG != null) formatNumber(s.weightG, 'g'),
+                                if (s.openedAt != null) formatTime(s.openedAt!),
+                              ].join(' · '),
+                              style: Theme.of(context).textTheme.bodySmall,
+                            ),
+                            if (s.failReason != null && s.failReason!.isNotEmpty)
+                              Text(s.failReason!, style: const TextStyle(color: AppColors.danger, fontSize: 12.5)),
+                          ],
+                        ),
+                      ),
+                      const SizedBox(width: 8),
+                      Column(
+                        crossAxisAlignment: CrossAxisAlignment.end,
+                        children: [
+                          StatusPill(kind: 'session', value: s.status),
+                          if (s.canRemeasure && !hasOpenSession) ...[
+                            const SizedBox(height: 6),
+                            TextButton(
+                              style: TextButton.styleFrom(
+                                visualDensity: VisualDensity.compact,
+                                padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 4),
+                              ),
+                              onPressed: () => _remeasure(s, board.stations),
+                              child: const Text('Cân lại'),
+                            ),
+                          ],
+                        ],
+                      ),
+                    ],
+                  ),
+                ),
+              ),
+          ],
+        ),
     ];
   }
 }

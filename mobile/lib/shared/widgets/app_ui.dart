@@ -3,6 +3,7 @@ import 'package:flutter_riverpod/flutter_riverpod.dart';
 
 import '../../app/theme/app_theme.dart';
 import '../../core/api/api_client.dart';
+import '../../core/format/money.dart';
 
 /// Bộ khối giao diện dùng chung theo mẫu (thẻ trắng bo lớn, chip icon, thanh "+", tiêu đề mục...).
 /// Màn hình nào cũng ghép từ các khối này để giữ một phong cách.
@@ -13,19 +14,25 @@ class AppCard extends StatelessWidget {
     required this.child,
     this.onTap,
     this.padding = const EdgeInsets.all(16),
-    this.color = AppColors.surface,
+    this.color,
+    this.borderColor,
   });
 
   final Widget child;
   final VoidCallback? onTap;
   final EdgeInsetsGeometry padding;
-  final Color color;
+  final Color? color;
+  final Color? borderColor;
 
   @override
   Widget build(BuildContext context) {
+    final palette = AppPalette.of(context);
     return Material(
-      color: color,
-      borderRadius: BorderRadius.circular(AppRadius.card),
+      color: color ?? palette.surface,
+      shape: RoundedRectangleBorder(
+        borderRadius: BorderRadius.circular(AppRadius.card),
+        side: BorderSide(color: borderColor ?? palette.border),
+      ),
       clipBehavior: Clip.antiAlias,
       child: InkWell(
         onTap: onTap,
@@ -52,20 +59,35 @@ class GreetingHeader extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
-    final initials = name.trim().isEmpty
-        ? '?'
-        : name.trim().split(RegExp(r'\s+')).last.characters.first.toUpperCase();
+    final palette = AppPalette.of(context);
+    final words = name
+        .trim()
+        .split(RegExp(r'\s+'))
+        .where((w) => w.isNotEmpty)
+        .toList();
+    final initials = switch (words.length) {
+      0 => '?',
+      1 => words.first.characters.first.toUpperCase(),
+      _ =>
+        '${words[words.length - 2].characters.first}${words.last.characters.first}'
+            .toUpperCase(),
+    };
     return Row(
       children: [
-        CircleAvatar(
-          radius: 24,
-          backgroundColor: AppColors.accentSoft,
+        Container(
+          width: 42,
+          height: 42,
+          decoration: const BoxDecoration(
+            gradient: AppColors.brandGradient,
+            shape: BoxShape.circle,
+          ),
+          alignment: Alignment.center,
           child: Text(
             initials,
             style: const TextStyle(
               fontWeight: FontWeight.w700,
-              color: AppColors.accentText,
-              fontSize: 18,
+              color: AppColors.onAccent,
+              fontSize: 14.5,
             ),
           ),
         ),
@@ -99,19 +121,22 @@ class GreetingHeader extends StatelessWidget {
             children: [
               CircleIconButton(
                 icon: Icons.notifications_none_rounded,
+                background: palette.inputFill,
+                foreground: palette.ink,
+                size: 42,
                 onTap: onBell,
               ),
               if (notificationCount > 0)
                 Positioned(
-                  right: -2,
-                  top: -2,
+                  right: 2,
+                  top: 2,
                   child: Container(
                     padding: const EdgeInsets.symmetric(
                       horizontal: 5,
-                      vertical: 2,
+                      vertical: 1.5,
                     ),
                     decoration: const BoxDecoration(
-                      color: AppColors.accent,
+                      color: AppColors.accentBright,
                       borderRadius: BorderRadius.all(Radius.circular(20)),
                     ),
                     child: Text(
@@ -119,6 +144,7 @@ class GreetingHeader extends StatelessWidget {
                       style: const TextStyle(
                         fontSize: 10,
                         fontWeight: FontWeight.w700,
+                        color: AppColors.onAccent,
                       ),
                     ),
                   ),
@@ -230,21 +256,31 @@ class SectionHeader extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
+    final palette = AppPalette.of(context);
     return Padding(
-      padding: const EdgeInsets.only(top: 22, bottom: 12),
+      padding: const EdgeInsets.only(top: 22, bottom: 10),
       child: Row(
         children: [
           Expanded(
             child: Text(title, style: Theme.of(context).textTheme.titleLarge),
           ),
           if (actionLabel != null)
-            GestureDetector(
+            InkWell(
               onTap: onAction,
-              child: Text(
-                actionLabel!,
-                style: const TextStyle(
-                  color: AppColors.inkMuted,
-                  fontWeight: FontWeight.w600,
+              borderRadius: BorderRadius.circular(AppRadius.pill),
+              child: ConstrainedBox(
+                constraints: const BoxConstraints(minHeight: 44, minWidth: 44),
+                child: Padding(
+                  padding: const EdgeInsets.symmetric(horizontal: 10),
+                  child: Center(
+                    child: Text(
+                      actionLabel!,
+                      style: TextStyle(
+                        color: palette.accentText,
+                        fontWeight: FontWeight.w600,
+                      ),
+                    ),
+                  ),
                 ),
               ),
             ),
@@ -701,6 +737,183 @@ class DemoNotice extends StatelessWidget {
       ),
     ),
   );
+}
+
+/// Thanh tiến độ gọi vốn 2 tầng khớp Web `OpFundingMeter` (commit `c5ef03d`):
+/// lớp cam (`confirmed`) nằm trên lớp xanh dương giữ chỗ (`confirmed + reserved`).
+class FundingProgressBar extends StatelessWidget {
+  const FundingProgressBar({
+    super.key,
+    required this.confirmed,
+    required this.reserved,
+    required this.target,
+    this.height = 8,
+    this.showHeldLegend = true,
+  });
+
+  final num confirmed;
+  final num reserved;
+  final num target;
+  final double height;
+  final bool showHeldLegend;
+
+  @override
+  Widget build(BuildContext context) {
+    final palette = AppPalette.of(context);
+    final safeTarget = target <= 0 ? 1.0 : target.toDouble();
+    final confirmedFrac = (confirmed / safeTarget).clamp(0.0, 1.0);
+    final totalFrac = ((confirmed + reserved) / safeTarget).clamp(0.0, 1.0);
+
+    return Column(
+      crossAxisAlignment: CrossAxisAlignment.start,
+      children: [
+        ClipRRect(
+          borderRadius: BorderRadius.circular(AppRadius.pill),
+          child: Container(
+            height: height,
+            width: double.infinity,
+            color: palette.border,
+            child: LayoutBuilder(
+              builder: (context, constraints) => Stack(
+                children: [
+                  if (totalFrac > confirmedFrac)
+                    Container(
+                      width: constraints.maxWidth * totalFrac,
+                      height: height,
+                      decoration: const BoxDecoration(
+                        color: AppColors.held,
+                        borderRadius: BorderRadius.all(Radius.circular(999)),
+                      ),
+                    ),
+                  if (confirmedFrac > 0)
+                    Container(
+                      width: constraints.maxWidth * confirmedFrac,
+                      height: height,
+                      decoration: BoxDecoration(
+                        color: palette.accent,
+                        borderRadius: const BorderRadius.all(
+                          Radius.circular(999),
+                        ),
+                      ),
+                    ),
+                ],
+              ),
+            ),
+          ),
+        ),
+        if (showHeldLegend && reserved > 0) ...[
+          const SizedBox(height: 6),
+          Row(
+            children: [
+              Container(
+                width: 10,
+                height: 10,
+                decoration: BoxDecoration(
+                  color: AppColors.held,
+                  borderRadius: BorderRadius.circular(3),
+                ),
+              ),
+              const SizedBox(width: 6),
+              Expanded(
+                child: Text(
+                  'Đang giữ chỗ ${formatVnd(reserved)}',
+                  maxLines: 1,
+                  overflow: TextOverflow.ellipsis,
+                  style: TextStyle(
+                    fontSize: 12,
+                    fontWeight: FontWeight.w600,
+                    color: palette.inkMuted,
+                    fontFeatures: const [FontFeature.tabularFigures()],
+                  ),
+                ),
+              ),
+            ],
+          ),
+        ],
+      ],
+    );
+  }
+}
+
+/// Nút chính hình viên thuốc phủ gradient cam chuẩn Web `.rd-btn--primary`.
+class BrandPillButton extends StatelessWidget {
+  const BrandPillButton({
+    super.key,
+    required this.label,
+    required this.onPressed,
+    this.icon,
+    this.busy = false,
+  });
+
+  final String label;
+  final VoidCallback? onPressed;
+  final IconData? icon;
+  final bool busy;
+
+  @override
+  Widget build(BuildContext context) {
+    final enabled = onPressed != null && !busy;
+    return Opacity(
+      opacity: enabled ? 1.0 : 0.48,
+      child: Material(
+        color: Colors.transparent,
+        borderRadius: BorderRadius.circular(AppRadius.pill),
+        child: Ink(
+          height: 50,
+          decoration: BoxDecoration(
+            gradient: AppColors.brandGradient,
+            borderRadius: BorderRadius.circular(AppRadius.pill),
+            boxShadow: enabled
+                ? [
+                    BoxShadow(
+                      color: AppColors.accentBright.withValues(alpha: 0.42),
+                      blurRadius: 18,
+                      offset: const Offset(0, 8),
+                    ),
+                  ]
+                : null,
+          ),
+          child: InkWell(
+            borderRadius: BorderRadius.circular(AppRadius.pill),
+            onTap: enabled ? onPressed : null,
+            child: Padding(
+              padding: const EdgeInsets.symmetric(horizontal: 20),
+              child: Row(
+                mainAxisAlignment: MainAxisAlignment.center,
+                children: [
+                  if (busy)
+                    const SizedBox(
+                      width: 18,
+                      height: 18,
+                      child: CircularProgressIndicator(
+                        strokeWidth: 2.2,
+                        color: AppColors.onAccent,
+                      ),
+                    )
+                  else if (icon != null) ...[
+                    Icon(icon, size: 20, color: AppColors.onAccent),
+                    const SizedBox(width: 8),
+                  ],
+                  Flexible(
+                    child: Text(
+                      label,
+                      maxLines: 1,
+                      overflow: TextOverflow.ellipsis,
+                      style: const TextStyle(
+                        fontSize: 15,
+                        fontWeight: FontWeight.w700,
+                        color: AppColors.onAccent,
+                      ),
+                    ),
+                  ),
+                ],
+              ),
+            ),
+          ),
+        ),
+      ),
+    );
+  }
 }
 
 /// Thanh tiêu đề cho màn hình con: nút quay lại tròn + tiêu đề.

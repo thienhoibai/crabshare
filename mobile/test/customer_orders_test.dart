@@ -1,4 +1,5 @@
 import 'package:crabshare_mobile/app/routes.dart';
+import 'package:crabshare_mobile/shared/widgets/vietqr_sheet.dart';
 import 'package:flutter/services.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:material_ui/material_ui.dart';
@@ -39,18 +40,18 @@ void main() {
     expect(find.text('Đơn OD2 · 19 con · 5 kg'), findsOneWidget);
     expect(find.text('Còn phải trả 1.068.000 đ'), findsOneWidget);
 
-    expect(find.text('OD1'), findsOneWidget);
+    expect(find.text('Mã đơn OD1'), findsOneWidget);
     expect(find.text('Chờ đặt cọc'), findsOneWidget);
-    expect(find.text('Chưa cọc'), findsOneWidget);
-    expect(find.text('OD2'), findsOneWidget);
+    expect(find.text('Cọc chờ chuyển'), findsOneWidget);
+    expect(find.text('Mã đơn OD2'), findsOneWidget);
     expect(find.text('Đang giao theo đợt'), findsOneWidget);
-    expect(find.text('Đang giữ cọc'), findsOneWidget);
-    expect(find.textContaining('Lô CS-2611-T1 · 30 con'), findsNWidgets(2));
+    expect(find.text('Cọc đang giữ'), findsOneWidget);
+    expect(find.textContaining('Lô CS-2611-T1'), findsNWidgets(2));
 
-    expect(find.text('OD3'), findsNothing);
+    expect(find.text('Mã đơn OD3'), findsNothing);
     await tester.tap(find.text('Đơn đã xong (1)'));
     await tester.pumpAndSettle();
-    expect(find.text('OD3'), findsOneWidget);
+    expect(find.text('Mã đơn OD3'), findsOneWidget);
 
     await tester.tap(find.text('Nghiệm thu đợt 1'));
     await tester.pumpAndSettle();
@@ -58,7 +59,7 @@ void main() {
     expect(find.text('Xác nhận nghiệm thu'), findsOneWidget);
     // Hàng ở cửa đứng trước và giữ nút chính; khoản còn phải trả của đợt khác đứng sau với nút viền.
     expect(find.text('Trả phần còn lại đợt 2'), findsOneWidget);
-    final payButton = find.text('Thanh toán trên web');
+    final payButton = find.text('Thanh toán VietQR');
     expect(find.ancestor(of: payButton, matching: find.byWidgetPredicate((w) => w is OutlinedButton)), findsOneWidget);
     expect(find.ancestor(of: payButton, matching: find.byWidgetPredicate((w) => w is FilledButton)), findsNothing);
     expect(tester.takeException(), isNull);
@@ -106,9 +107,12 @@ void main() {
     expect(copied, 'CSDEP9');
     expect(find.text('Đã sao chép nội dung chuyển khoản'), findsOneWidget);
 
-    await tester.tap(find.text('Thanh toán trên web'));
+    await tester.tap(find.text('Thanh toán VietQR'));
     await tester.pumpAndSettle();
-    expect(h.launched.single.toString(), 'http://localhost:5173/khach/don/OD1');
+    expect(find.byType(VietQrCard), findsOneWidget);
+    expect(find.text('CSDEP9'), findsWidgets);
+    Navigator.of(tester.element(find.byType(VietQrCard))).pop();
+    await tester.pumpAndSettle();
 
     // Bốn con số, quy cách theo đúng đơn vị đã đặt, đợt giao và trạng thái.
     expect(find.text('30 con'), findsOneWidget);

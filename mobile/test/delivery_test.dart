@@ -284,7 +284,7 @@ void main() {
     expect(find.text('Đợt 1 · Lô CS-2611-T1'), findsOneWidget);
     expect(find.text('Cân lần một'), findsOneWidget);
     expect(find.text('20 con'), findsOneWidget);
-    expect(find.text('Mở trang truy xuất'), findsOneWidget);
+    expect(find.text('Xem truy xuất nguồn gốc'), findsOneWidget);
     final send = find.widgetWithText(FilledButton, 'Xuất hàng');
     expect(tester.widget<FilledButton>(send).onPressed, isNull);
 
@@ -373,9 +373,23 @@ void main() {
     expect(tester.takeException(), isNull);
   });
 
-  test('work routes serve the measuring and shipment paths', () {
+  test('work routes serve the measuring, station, boxes, sales, finance and shipment paths', () {
     final paths = [for (final r in operatorWorkRoutes()) (r as GoRoute).path];
-    expect(paths, ['/o/measure/:batch', '/o/shipments/:no']);
+    expect(
+      paths,
+      containsAll([
+        '/o/measure/:batch',
+        '/o/gradeai',
+        '/o/boxes',
+        '/o/shipments/:no',
+        '/o/preorders',
+        '/o/claims',
+        '/o/disbursements',
+        '/o/contracts',
+        '/o/settlements',
+        '/o/profile',
+      ]),
+    );
     expect(Routes.operatorMeasure('CS-2611-P1'), '/o/measure/CS-2611-P1');
     expect(ShipmentPage.location('CG1'), Routes.operatorShipment('CG1'));
     expect(ShipmentPage.location('CG1', batchCode: 'CS-2611-T1'), '/o/shipments/CG1?batch=CS-2611-T1');

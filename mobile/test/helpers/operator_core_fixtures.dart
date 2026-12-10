@@ -40,6 +40,11 @@ class FakeCamera implements PhotoCamera {
 }
 
 Future<void> loadAppFonts() async {
+  final beVietnam = FontLoader('Be Vietnam Pro');
+  for (final weight in ['Regular', 'Medium', 'SemiBold', 'Bold', 'ExtraBold']) {
+    beVietnam.addFont(rootBundle.load('assets/fonts/BeVietnamPro-$weight.ttf'));
+  }
+  await beVietnam.load();
   final loader = FontLoader('Bricolage Grotesque');
   for (final weight in ['Regular', 'Medium', 'SemiBold', 'Bold', 'ExtraBold']) {
     loader.addFont(rootBundle.load('assets/fonts/BricolageGrotesque-$weight.ttf'));

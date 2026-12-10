@@ -163,11 +163,36 @@ class _ClaimFormPageState extends ConsumerState<ClaimFormPage> {
                   ),
                   const SizedBox(height: 16),
                   Text('Vấn đề', style: label),
+                  if (order?.outsideRadius == true && order?.qualityWaiverAccepted == true) ...[
+                    const SizedBox(height: 6),
+                    Text(
+                      'Đơn ngoài bán kính có cam kết miễn trừ: không áp dụng khiếu nại cua yếu, chết hoặc giao trễ.',
+                      style: Theme.of(context).textTheme.bodySmall,
+                    ),
+                  ],
                   const SizedBox(height: 8),
-                  PillChoice<String>(
-                    options: statusOptions('issueType'),
-                    value: _issueType,
-                    onChanged: (v) => setState(() => _issueType = v),
+                  Builder(
+                    builder: (_) {
+                      final waived = order?.outsideRadius == true && order?.qualityWaiverAccepted == true;
+                      const waivedCodes = {'Dead', 'Weak', 'Late'};
+                      final opts = [
+                        for (final o in statusOptions('issueType'))
+                          if (!waived || !waivedCodes.contains(o.$1)) o,
+                      ];
+                      final current = opts.any((o) => o.$1 == _issueType)
+                          ? _issueType
+                          : (opts.isNotEmpty ? opts.first.$1 : _issueType);
+                      if (current != _issueType) {
+                        WidgetsBinding.instance.addPostFrameCallback((_) {
+                          if (mounted) setState(() => _issueType = current);
+                        });
+                      }
+                      return PillChoice<String>(
+                        options: opts,
+                        value: current,
+                        onChanged: (v) => setState(() => _issueType = v),
+                      );
+                    },
                   ),
                   const SizedBox(height: 16),
                   Row(

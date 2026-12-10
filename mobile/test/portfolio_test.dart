@@ -2,6 +2,7 @@ import 'package:crabshare_mobile/app/routes.dart';
 import 'package:crabshare_mobile/core/api/api_client.dart';
 import 'package:crabshare_mobile/core/auth/session.dart';
 import 'package:crabshare_mobile/features/investor/contracts/contracts_page.dart';
+import 'package:crabshare_mobile/features/investor/contribute/contribute_page.dart';
 import 'package:crabshare_mobile/features/investor/data/portfolio_repository.dart';
 import 'package:crabshare_mobile/features/investor/home/investor_home_page.dart';
 import 'package:crabshare_mobile/features/investor/investor_routes.dart';
@@ -30,6 +31,7 @@ FakeApi _investorApi() => FakeApi()
   ..get('/api/batches/CS-P1/progress', progressJson())
   ..get('/api/batches/CS-P1/decisions', [decisionJson(no: 'QD0000', status: 'Rejected', canVote: false), decisionJson()])
   ..get('/api/batches/CS-P1/settlement-readiness', readinessJson())
+  ..get('/api/batches/CS-P1/water-readings', [])
   ..get('/api/batches/CS-P1/device-images', [deviceImageJson(3, '1702'), deviceImageJson(2, '1701'), deviceImageJson(1, '1701')])
   ..get('/api/batches/CS-P1/timeline', {'batchCode': 'CS-P1', 'timeZone': 'Asia/Ho_Chi_Minh', 'groups': [], 'hasMore': false, 'nextBefore': null})
   ..routes['GET /api/device-images/3/file'] = ((_) => ResponseBody.fromBytes(onePixelPng, 200))
@@ -119,8 +121,9 @@ void main() {
   });
 
   testWidgets('Tổng quan leads with recorded money, lists what to do next, then my batches', (tester) async {
-    final api = _investorApi();
-    final opened = await pumpInvestor(tester, api, location: Routes.investorHome);
+    final api = _investorApi()
+      ..get('/api/batches/CS-F1', exploreBatch(code: 'CS-F1', status: 'Funding'));
+    await pumpInvestor(tester, api, location: Routes.investorHome);
 
     expect(find.text('Tôi đã góp'), findsOneWidget);
     expect(find.text('10.200.000 đ'), findsWidgets); // số lớn (và thẻ của Lô CS-P1 khi đã dựng)
@@ -137,7 +140,9 @@ void main() {
     expect(find.text('Xem bảng quyết toán Lô CS-P1'), findsOneWidget);
 
     await tapVisible(tester, find.text('Chuyển khoản cho Lô CS-F1'));
-    expect(opened.single.toString(), 'http://localhost:5173/nha-dau-tu/gop-von/CS-F1');
+    expect(find.byType(ContributePage), findsOneWidget);
+    await tester.tap(find.byIcon(Icons.arrow_back_rounded));
+    await settle(tester);
 
     await tester.scrollUntilVisible(find.text('Cua thịt hộp CS-F1'), 200);
     expect(find.text('Lô của tôi'), findsOneWidget);

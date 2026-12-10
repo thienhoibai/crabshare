@@ -164,6 +164,8 @@ void main() {
   testWidgets('small phone: the form and its optional fields lay out without overflow', (tester) async {
     final repo = FakeIncomingRepository(GoodsReceipt.fromJson(receiptJson(declared: 400, accepted: 120, rejected: 13)));
     await pumpQc(tester, _page, _overrides(repo), size: smallPhone);
+    await tester.ensureVisible(find.text('An toàn thực phẩm'));
+    await tester.pumpAndSettle();
     await tester.tap(find.text('An toàn thực phẩm'));
     await tester.pump();
     expect(find.text('Mất an toàn thực phẩm'), findsOneWidget);
