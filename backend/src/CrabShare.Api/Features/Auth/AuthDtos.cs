@@ -20,8 +20,8 @@ internal static class AuthValidation
     }
 }
 
-/// <summary>Vai trò được tự đăng ký. Người nuôi đăng ký tài khoản Customer trước rồi nộp hồ sơ ở Features/Operators (UC04).</summary>
-public enum SelfRegisterRole { Customer, Investor }
+/// <summary>Vai trò được tự đăng ký. Operator tạo tài khoản nền kèm PartnerRole(Farmer, Pending) để nộp hồ sơ ở Features/Operators (UC04).</summary>
+public enum SelfRegisterRole { Customer, Investor, Operator }
 
 // Request: class có { get; set; } + DataAnnotations → [ApiController] tự trả 400 nếu sai.
 // Response: record (chỉ trả ra, không cần kiểm tra).
@@ -82,8 +82,17 @@ public sealed class GoogleLoginRequest
     [Required, MaxLength(4096)]
     public string IdToken { get; set; } = "";
 
-    /// <summary>Vai trò khi tạo tài khoản mới lần đầu: "Customer" hoặc "Investor".</summary>
-    public SelfRegisterRole Role { get; set; } = SelfRegisterRole.Customer;
+    /// <summary>Vai trò khi người dùng đã chọn sẵn từ màn đăng ký ("Customer", "Investor", "Operator"). Null khi bấm từ trang đăng nhập.</summary>
+    public SelfRegisterRole? Role { get; set; }
+}
+
+public sealed class CompleteGoogleSignupRequest
+{
+    [Required, MaxLength(2048)]
+    public string PendingToken { get; set; } = "";
+
+    [Required]
+    public SelfRegisterRole? Role { get; set; }
 }
 
 public sealed class ForgotPasswordRequest
@@ -127,11 +136,29 @@ public sealed class ChangePasswordRequest
 
 public sealed record AuthResponse(string AccessToken, DateTimeOffset ExpiresAt, MeResponse User);
 
+public sealed record GoogleAuthResponse(
+    string? AccessToken,
+    DateTimeOffset? ExpiresAt,
+    MeResponse? User,
+    bool RequiresRoleSelection = false,
+    string? PendingToken = null,
+    string? Email = null,
+    string? FullName = null);
+
 public sealed record ForgotPasswordResponse(string Message);
 
 public sealed record VerifyResetTokenResponse(string MaskedEmail);
 
-public sealed record MeResponse(long UserId, string Email, string FullName, string? Phone, string Status, IReadOnlyList<string> Roles, long? OperatorId, bool CustomerProfileRequired = false);
+public sealed record MeResponse(
+    long UserId,
+    string Email,
+    string FullName,
+    string? Phone,
+    string Status,
+    IReadOnlyList<string> Roles,
+    long? OperatorId,
+    bool CustomerProfileRequired = false,
+    bool OperatorOnboardingPending = false);
 
 public sealed record RoleGrantResponse(string RoleCode, DateTimeOffset GrantedAt);
 

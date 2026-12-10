@@ -1,36 +1,18 @@
 ﻿import { useState, type FormEvent } from 'react'
 import { isAxiosError } from 'axios'
 import { ArrowRight } from '../../shared/ui/icons'
-import { useNavigate } from 'react-router'
+import { Link, useNavigate, useSearchParams } from 'react-router'
 import { errorMessage, type ApiProblem } from '../../shared/api/http'
-import { homePathFor, PROFILE_SETUP_PATH } from '../../shared/auth/authStore'
-import { Checkbox, Field, Input, OpBtn, OpNote, RadioCards } from '../../shared/ui/console'
+import { OPERATOR_REGISTRATION_PATH, PROFILE_SETUP_PATH, resolveNextPathFor, type Me } from '../../shared/auth/authStore'
+import { Checkbox, Field, Input, OpBtn, OpNote } from '../../shared/ui/console'
 import AuthLayout from './AuthLayout'
 import GoogleSignInButton from './GoogleSignInButton'
 import PasswordInput from './PasswordInput'
+import RoleWelcomePicker, { parseRoleParam, roleMetaFor } from './RoleWelcomePicker'
 import TermsDialog from './TermsDialog'
-import { useGoogleLogin, useRegister } from './authApi'
+import { useGoogleLogin, useRegister, type SignupRole } from './authApi'
 
-type RoleChoice = 'Customer' | 'Investor' | 'Operator'
 const PHONE_TAKEN = 'Số điện thoại này đã được dùng cho một tài khoản khác.'
-
-const ROLE_OPTIONS: { value: RoleChoice; label: string; speech: string }[] = [
-  {
-    value: 'Customer',
-    label: 'Khách hàng mua sỉ',
-    speech: 'Dành cho quán ăn, nhà hàng, vựa hải sản hoặc công ty — đăng ký xong đặt mua ngay, không cần chụp CCCD hay giấy phép kinh doanh.',
-  },
-  {
-    value: 'Investor',
-    label: 'Nhà đầu tư cá nhân',
-    speech: 'Dành cho cá nhân góp vốn theo lô, xác minh nhanh bằng CCCD. Tài khoản này dùng riêng, không dùng chung với tài khoản Chủ trại.',
-  },
-  {
-    value: 'Operator',
-    label: 'Chủ trại nuôi',
-    speech: 'Dành cho hộ kinh doanh hoặc doanh nghiệp nuôi cua — tạo xong điền thông tin trại ngay. Tài khoản này dùng riêng, không dùng để góp vốn.',
-  },
-]
 
 function isPhoneConflict(error: unknown) {
   if (!isAxiosError<ApiProblem>(error) || error.response?.status !== 409) return false
@@ -39,17 +21,20 @@ function isPhoneConflict(error: unknown) {
 }
 
 /**
- * UC01 — Đăng ký tài khoản khách hàng hoặc nhà đầu tư (POST /api/auth/register). Đăng ký xong tự đăng nhập.
- * Người nuôi đăng ký tài khoản trước rồi nộp hồ sơ hộ nuôi ở cổng người nuôi.
- * Thông tin pháp lý được khai ở bước xác minh sau khi tạo tài khoản.
+ * UC01 — Đăng ký tài khoản 2 bước:
+ * Bước 1 (Welcome): Chọn 1 trong 3 vai trò (Khách hàng mua sỉ / Nhà đầu tư cá nhân / Chủ trại nuôi).
+ * Bước 2: Đăng ký nhanh bằng Google (pill xanh đầu form) hoặc Email/SĐT/Mật khẩu theo đúng vai trò đã chọn.
  */
 export default function RegisterPage() {
   const navigate = useNavigate()
+  const [params, setParams] = useSearchParams()
   const register = useRegister()
   const googleLogin = useGoogleLogin()
   const busy = register.isPending || googleLogin.isPending
-  const [role, setRole] = useState<RoleChoice>('Customer')
-  const [hoveredRole, setHoveredRole] = useState<RoleChoice | null>(null)
+
+  const role = parseRoleParam(params.get('role'))
+  const next = params.get('next')
+  const [hoveredRole, setHoveredRole] = useState<SignupRole | null>(null)
   const [fullName, setFullName] = useState('')
   const [email, setEmail] = useState('')
   const [phone, setPhone] = useState('')
@@ -61,6 +46,53 @@ export default function RegisterPage() {
   const [message, setMessage] = useState('')
   const [attempted, setAttempted] = useState(false)
 
+  const finishNewAccount = (chosenRole: SignupRole, user: Me) => {
+    if (chosenRole === 'Operator' || user.operatorOnboardingPending) {
+      navigate(OPERATOR_REGISTRATION_PATH, { replace: true })
+      return
+    }
+    if (chosenRole === 'Investor' || user.customerProfileRequired) {
+      navigate(PROFILE_SETUP_PATH, { replace: true })
+      return
+    }
+    navigate(resolveNextPathFor(user, next), { replace: true })
+  }
+
+  const pickRole = (picked: SignupRole) => {
+    setMessage('')
+    setAttempted(false)
+    const nextParams = new URLSearchParams(params)
+    nextParams.set('role', roleMetaFor(picked).slug)
+    setParams(nextParams)
+  }
+
+  const clearRole = () => {
+    setMessage('')
+    setAttempted(false)
+    const nextParams = new URLSearchParams(params)
+    nextParams.delete('role')
+    setParams(nextParams)
+  }
+
+  if (!role) {
+    const activeSpeech = roleMetaFor(hoveredRole ?? 'Customer').speech
+    const loginHref = next ? `/dang-nhap?next=${encodeURIComponent(next)}` : '/dang-nhap'
+    return (
+      <AuthLayout mode="register" narrow={false} heading="Đăng ký" mascotSpeech={activeSpeech}>
+        <RoleWelcomePicker
+          subtitle="Bạn muốn tham gia CrabShare với vai trò nào?"
+          hoveredRole={hoveredRole}
+          onHoverRole={setHoveredRole}
+          onSelectRole={pickRole}
+        />
+        <p className="auth-switch-note">
+          Đã có tài khoản? <Link to={loginHref}>Đăng nhập</Link>
+        </p>
+      </AuthLayout>
+    )
+  }
+
+  const selectedOption = roleMetaFor(role)
   const trimmedPhone = phone.trim()
   const normalizedPhone = trimmedPhone.replace(/[ ().-]/g, '')
   const phoneValid = /^(?:0|\+84)[1-9][0-9]{8,9}$/.test(normalizedPhone)
@@ -101,18 +133,17 @@ export default function RegisterPage() {
 
     const submittedPhone = phone.trim()
     const phoneField = event.currentTarget.elements.namedItem('phone')
-    const apiRole = role === 'Investor' ? 'Investor' : 'Customer'
     register.mutate(
       {
         email: email.trim(),
         password,
         fullName: fullName.trim(),
         phone: submittedPhone,
-        role: apiRole,
+        role,
         partyType: 'Individual',
       },
       {
-        onSuccess: () => navigate(role === 'Operator' ? '/dang-ky-ho-nuoi' : '/hoan-thien-ho-so', { replace: true }),
+        onSuccess: (res) => finishNewAccount(role, res.user),
         onError: (e) => {
           if (!isPhoneConflict(e)) return setMessage(errorMessage(e))
           setRejectedPhone(submittedPhone)
@@ -124,23 +155,38 @@ export default function RegisterPage() {
     )
   }
 
-  const selectedOption = ROLE_OPTIONS.find((o) => o.value === role) ?? ROLE_OPTIONS[0]
-  const activeOption = ROLE_OPTIONS.find((o) => o.value === (hoveredRole ?? role)) ?? selectedOption
-
   return (
-    <AuthLayout mode="register" mascotSpeech={activeOption.speech}>
-      <form className="op-form" onSubmit={submit} onChange={() => setMessage('')} noValidate>
-        <fieldset className="auth-roles">
-          <legend className="op-label">Loại tài khoản</legend>
-          <RadioCards<RoleChoice>
-            value={role}
-            onChange={setRole}
-            onOptionHover={setHoveredRole}
-            options={ROLE_OPTIONS.map(({ value, label }) => ({ value, label }))}
-          />
-          <p className="auth-role-hint" aria-live="polite">{selectedOption.speech}</p>
-        </fieldset>
+    <AuthLayout mode="register" narrow heading={selectedOption.formHeading} mascotSpeech={selectedOption.speech}>
+      <div className="auth-role-chip">
+        <span className="auth-role-chip__badge" data-tone={selectedOption.tone}>
+          <selectedOption.Icon size={16} weight="duotone" aria-hidden="true" />
+          <b>{selectedOption.label}</b>
+        </span>
+        <button type="button" className="auth-role-chip__change" disabled={busy} onClick={clearRole}>
+          Đổi vai trò
+        </button>
+      </div>
+      <p className="auth-role-hint" aria-live="polite">{selectedOption.speech}</p>
 
+      <GoogleSignInButton
+        mode="register"
+        placement="top"
+        disabled={busy}
+        onCredential={(idToken) => {
+          setMessage('')
+          googleLogin.mutate(
+            { idToken, role },
+            {
+              onSuccess: (res) => {
+                if (res.user) finishNewAccount(role, res.user)
+              },
+              onError: (e) => setMessage(errorMessage(e)),
+            },
+          )
+        }}
+      />
+
+      <form className="op-form" onSubmit={submit} onChange={() => setMessage('')} noValidate>
         <div className="op-form__row">
           <Field {...nameInput.field} label="Họ và tên" required>
             <Input {...nameInput.input} autoComplete="name" required value={fullName} onChange={(e) => setFullName(e.target.value)} />
@@ -167,7 +213,7 @@ export default function RegisterPage() {
             aria-invalid={termsError ? true : undefined} aria-describedby={termsError ? 'register-terms-description' : undefined}>
             Tôi đồng ý <button type="button" className="auth-consent__link" onClick={(e) => { e.preventDefault(); setTermsOpen(true) }}>điều khoản sử dụng</button>
           </Checkbox>
-          {!termsRead && <p className="auth-consent__hint">Bấm vào điều khoản sử dụng để mở xem trước khi đánh dấu đồng ý.</p>}
+          {!termsRead && <p className="auth-consent__hint">Bấm vào điều khoản sử dụng để mở xem trước khi đánh dấu đồng ý (đăng ký nhanh bằng Google cũng áp dụng điều khoản này).</p>}
           {termsError && <p id="register-terms-description" className="op-field__error">{termsError}</p>}
         </div>
 
@@ -178,28 +224,6 @@ export default function RegisterPage() {
         </OpBtn>
       </form>
       <TermsDialog open={termsOpen} onClose={() => setTermsOpen(false)} onRead={() => { setTermsRead(true); setTerms(true); setTermsOpen(false) }} />
-
-      <GoogleSignInButton
-        mode="register"
-        disabled={busy}
-        onCredential={(idToken) => {
-          setMessage('')
-          const apiRole = role === 'Investor' ? 'Investor' : 'Customer'
-          googleLogin.mutate(
-            { idToken, role: apiRole },
-            {
-              onSuccess: (res) => navigate(
-                role === 'Operator'
-                  ? '/dang-ky-ho-nuoi'
-                  : res.user.customerProfileRequired || role === 'Investor' ? PROFILE_SETUP_PATH : homePathFor(res.user),
-                { replace: true },
-              ),
-              onError: (e) => setMessage(errorMessage(e)),
-            },
-          )
-        }}
-      />
     </AuthLayout>
   )
 }
-
