@@ -4,7 +4,7 @@ import type {
   BatchResponse, BoxRequest, CrabEventRequest, CrabUnitResponse, MoveRequest,
 } from '../../../shared/api/api.gen'
 import {
-  AuthImage, Field, Input, NumberInput, OpBtn, OpKv, OpMore, OpNote, OpPanel, OpPhoto, RadioCards, Select, StatusBadge,
+  AuthImage, Field, Input, NumberInput, OpBtn, OpConfirm, OpKv, OpMore, OpNote, OpPanel, OpPhoto, RadioCards, Select, StatusBadge,
   formatDateTime, http, label, useGet, useSend,
 } from '../../../shared/ui/console'
 import {
@@ -41,6 +41,7 @@ export default function BoxDetailPanel({
   onClose,
 }: Props) {
   const phaseStyle = PHASE_STYLES[box.phase]
+  const PhaseIcon = phaseStyle.icon
   const eligibleBatches = useMemo(
     () => batches.filter((b) => b.hasHolding && (b.status === 'Sourcing' || b.status === 'InProduction')),
     [batches],
@@ -62,10 +63,12 @@ export default function BoxDetailPanel({
   const [renaming, setRenaming] = useState(box.slotCode === null)
   const [newCode, setNewCode] = useState(box.slotCode ?? '')
   const [renameError, setRenameError] = useState<string | null>(null)
+  const [pendingOccupiedRename, setPendingOccupiedRename] = useState<string | null>(null)
   useEffect(() => {
     setRenaming(box.slotCode === null)
     setNewCode(box.slotCode ?? '')
     setRenameError(null)
+    setPendingOccupiedRename(null)
   }, [box.slotId, box.slotCode])
 
   // Form thả cua & thả liên tục
@@ -177,6 +180,19 @@ export default function BoxDetailPanel({
     [allFarmSlots, box.slotId, box.batchCode],
   )
 
+  const performRename = async (trimmed: string) => {
+    const ok = await onApplyBulk(
+      `Gán số hộp ${trimmed}`,
+      [{ slotId: box.slotId, updateSlotCode: true, slotCode: trimmed }],
+      box.status === 'Occupied',
+    )
+    if (ok) {
+      setRenaming(false)
+      setRenameError(null)
+      setPendingOccupiedRename(null)
+    }
+  }
+
   const saveCode = async (e: FormEvent) => {
     e.preventDefault()
     const trimmed = newCode.trim()
@@ -193,18 +209,11 @@ export default function BoxDetailPanel({
       setRenameError(`Trùng số hộp ${trimmed} trong trại.`)
       return
     }
-    if (box.status === 'Occupied' && trimmed !== box.slotCode && !window.confirm(`Hộp ${box.slotCode} đang có cua. Xác nhận đổi số?`)) {
+    if (box.status === 'Occupied' && trimmed !== box.slotCode) {
+      setPendingOccupiedRename(trimmed)
       return
     }
-    const ok = await onApplyBulk(
-      `Gán số hộp ${trimmed}`,
-      [{ slotId: box.slotId, updateSlotCode: true, slotCode: trimmed }],
-      box.status === 'Occupied',
-    )
-    if (ok) {
-      setRenaming(false)
-      setRenameError(null)
-    }
+    await performRename(trimmed)
   }
 
   const submitStock = (e?: FormEvent) => {
@@ -287,7 +296,7 @@ export default function BoxDetailPanel({
             className="op-badge"
             style={{ backgroundColor: phaseStyle.bg, borderColor: phaseStyle.border, color: phaseStyle.ink }}
           >
-            <span aria-hidden="true">{phaseStyle.symbol}</span> {phaseStyle.label}
+            <PhaseIcon size={13} aria-hidden="true" /> {phaseStyle.label}
           </span>
           <button type="button" className="rd-iconbtn" onClick={onClose} aria-label="Đóng bảng chi tiết">
             <X size={16} />
@@ -603,6 +612,17 @@ export default function BoxDetailPanel({
           onRestock={() => setShowCrabModal(false)}
           onClose={() => setShowCrabModal(false)}
         />
+      )}
+      {pendingOccupiedRename !== null && (
+        <OpConfirm
+          title="Xác nhận đổi số hộp"
+          confirmLabel="Đổi số"
+          pending={isMutatingBoxes}
+          onClose={() => setPendingOccupiedRename(null)}
+          onConfirm={() => void performRename(pendingOccupiedRename)}
+        >
+          <p>Hộp <b>{box.slotCode}</b> đang có cua. Xác nhận đổi số thành <b>{pendingOccupiedRename}</b>?</p>
+        </OpConfirm>
       )}
     </OpPanel>
     </aside>

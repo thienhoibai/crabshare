@@ -124,6 +124,7 @@ export default function Rack3DView({
         <div className="op-legend-row" aria-label="Chú giải trạng thái hộp">
           {legendPhases.map((phase) => {
             const st = PHASE_STYLES[phase]
+            const PhaseIcon = st.icon
             return (
               <span key={phase} className="op-legend-item">
                 <span
@@ -131,7 +132,7 @@ export default function Rack3DView({
                   style={{ backgroundColor: st.bg, borderColor: st.border, color: st.ink }}
                   aria-hidden="true"
                 >
-                  {st.symbol}
+                  <PhaseIcon size={10} />
                 </span>
                 <span>{st.label}</span>
               </span>

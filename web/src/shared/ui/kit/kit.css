@@ -1,15 +1,15 @@
 /* Bộ thành phần chung cho các bản thiết kế lại. Tiền tố .rd */
 
 .rd {
-  --accent: #ff5b24;
-  --grad: linear-gradient(115deg, #ffae3a 0%, #ff5b24 48%, #ff2f4e 100%);
-  --on-accent: #1a0a04;
-  --ok: #3fcf8e;
+  --accent: var(--cs-accent-bright);
+  --grad: var(--cs-grad);
+  --on-accent: var(--cs-on-accent);
+  --ok: var(--cs-ok-bright);
   --bad: #ff3b4e;
   --radius: 22px;
   --sans: var(--font-sans);
   --serif: var(--font-serif);
-  --ease: cubic-bezier(0.22, 1, 0.36, 1);
+  --ease: var(--ease-out);
   --pad: clamp(16px, 4vw, 56px);
   min-height: 100vh;
   background: var(--bg);
@@ -22,13 +22,13 @@
   padding-bottom: 88px;
 }
 .rd--dark {
-  --bg: #070908; --surface: #0f1311; --surface-2: #161b18; --fg: #f3efe7; --muted: rgba(243, 239, 231, 0.6); --faint: rgba(243, 239, 231, 0.36);
+  --bg: #070908; --surface: #0f1311; --surface-2: #161b18; --fg: var(--cs-on-dark); --muted: rgba(243, 239, 231, 0.6); --faint: rgba(243, 239, 231, 0.36);
   --line: rgba(243, 239, 231, 0.12); --glass: rgba(16, 20, 18, 0.62); --input: rgba(255, 255, 255, 0.05); --shadow: 0 30px 80px -30px rgba(0, 0, 0, 0.8);
 }
 .rd--light, .rd--mix {
-  --bg: #f4f1ea; --surface: #ffffff; --surface-2: #ebe6db; --fg: #15130f; --muted: #6b655a; --faint: #9a9385;
-  --line: rgba(21, 19, 15, 0.1); --glass: rgba(255, 255, 255, 0.72); --input: #f7f5f0; --shadow: 0 24px 60px -28px rgba(40, 30, 10, 0.35);
-  --accent: #ec5a1f;
+  --bg: var(--cs-paper); --surface: var(--cs-surface); --surface-2: var(--cs-paper-2); --fg: var(--cs-ink); --muted: var(--cs-muted); --faint: var(--cs-faint);
+  --line: var(--cs-line); --glass: var(--cs-glass); --input: var(--cs-input); --shadow: var(--cs-shadow);
+  --accent: var(--cs-accent);
 }
 .rd--mix { --bg: #eeebe4; }
 
@@ -204,11 +204,6 @@
 .rd-done h3 { font-size: 24px; letter-spacing: -0.02em; }
 .rd-done p { color: var(--muted); max-width: 32ch; }
 .rd-done__list { display: grid; gap: 6px; margin: 6px 0 10px; font-size: 14px; font-weight: 600; font-variant-numeric: tabular-nums; }
-.rd-toast {
-  position: fixed; left: 50%; bottom: 76px; z-index: 95; transform: translate(-50%, 20px); display: inline-flex; align-items: center; gap: 8px; padding: 12px 18px;
-  border-radius: 999px; background: var(--fg); color: var(--bg); font-size: 14px; font-weight: 600; opacity: 0; pointer-events: none; transition: opacity 0.3s, transform 0.45s var(--ease);
-}
-.rd-toast.is-on { opacity: 1; transform: translate(-50%, 0); }
 .rd-cartbtn { position: relative; height: 40px; min-width: 40px; padding: 0 12px; border-radius: 999px; display: inline-flex; align-items: center; justify-content: center; gap: 8px; border: 1px solid var(--line); background: var(--input); font-size: 14px; font-weight: 600; }
 .rd-cartbtn:hover { border-color: var(--fg); }
 .rd-badge { position: absolute; top: -4px; right: -4px; min-width: 20px; height: 20px; padding: 0 5px; border-radius: 999px; display: grid; place-items: center; font-size: 11px; font-weight: 700; background: var(--grad); color: var(--on-accent); }

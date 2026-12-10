@@ -1,6 +1,6 @@
 import { useState } from 'react'
 import { useSearchParams } from 'react-router'
-import { ArrowLeft, Cpu } from '../../shared/ui/icons'
+import { ArrowLeft, Camera, Cpu } from '../../shared/ui/icons'
 import type {
   BatchResponse, DeviceResponse, PagedResultOfBatchResponse, SessionMeasurementsResponse, SessionResponse,
 } from '../../shared/api/api.gen'
@@ -25,15 +25,6 @@ import './devices/devices.css'
 
 function isWeighableBatch(b: BatchResponse): boolean {
   return b.hasHolding ? b.status === 'Harvesting' : ['Sourcing', 'Selling', 'GradingTest'].includes(b.status)
-}
-
-function CameraIcon() {
-  return (
-    <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" aria-hidden="true">
-      <path d="M8 6l2-3h4l2 3h4a1 1 0 0 1 1 1v12a1 1 0 0 1-1 1H4a1 1 0 0 1-1-1V7a1 1 0 0 1 1-1z" />
-      <circle cx="12" cy="13" r="4" />
-    </svg>
-  )
 }
 
 function StationDiagnostics() {
@@ -284,7 +275,7 @@ function DeviceWorkspace({ devices }: { devices: DeviceResponse[] }) {
               />
             ) : (
               <div className="ga-media-placeholder ga-media-placeholder--dark">
-                <CameraIcon />
+                <Camera size={34} aria-hidden="true" />
                 {cameraError
                   ? 'Không tải được luồng camera từ 192.168.137.2:8088. Kiểm tra LAN hoặc bấm bật lại.'
                   : 'Bật camera để xem trực tiếp góc xa toàn khay từ trạm.'}
@@ -293,7 +284,7 @@ function DeviceWorkspace({ devices }: { devices: DeviceResponse[] }) {
           </div>
           <div className="ga-media-foot">
             <span className={cameraOn && !cameraError ? 'is-live' : ''}>
-              {cameraOn && !cameraError ? '● Trực tiếp qua LAN' : 'Đang tắt'}
+              {cameraOn && !cameraError ? <><i className="ga-dot" aria-hidden="true" /> Trực tiếp qua LAN</> : 'Đang tắt'}
             </span>
             <span>Góc xa 4:3 (1640×1232 → 640×480)</span>
           </div>

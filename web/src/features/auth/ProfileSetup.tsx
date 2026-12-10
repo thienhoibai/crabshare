@@ -13,8 +13,9 @@ import type { MapPosition } from '../../shared/party/LocationMap'
 import {
   composeVnAddress, findVnProvince, isVnAddressComplete, parseVnAddress, useVnProvinces, VnAddressPicker, type VnAddressValue,
 } from '../../shared/party/VnAddressPicker'
-import { AccountMenu } from '../../shared/layout/SiteShell'
-import { Field, Input, OpBtn, OpNote, QueryView, Select, errorMessage, options, useGet, useSend } from '../../shared/ui/console'
+import {
+  AccountAvatarMenu, Field, Input, OpBtn, OpLoading, OpNote, OpSkeleton, QueryView, Select, errorMessage, options, toast, useGet, useSend,
+} from '../../shared/ui/console'
 import { Logo, Shell } from '../../shared/ui/kit/kit'
 import KycVerification from '../accounts/KycVerification'
 import PayoutAccountForm from '../accounts/PayoutAccountForm'
@@ -214,6 +215,7 @@ function CustomerWizard({ party }: { party: PartyResponse }) {
       await refreshSession()
       await queryClient.invalidateQueries({ queryKey: ['/api/me/party'] })
       await queryClient.invalidateQueries({ queryKey: ['/api/me/sites'] })
+      toast('Đã hoàn tất thiết lập tài khoản mua sỉ.')
       navigate('/khach/lo', { replace: true })
     } catch (err) {
       setSubmitError(errorMessage(err))
@@ -719,7 +721,7 @@ export default function ProfileSetup() {
           <div className="setup-header-inner">
             <Logo />
             <h1>{isInvestor ? 'Hoàn thiện hồ sơ Nhà đầu tư' : 'Thiết lập tài khoản mua sỉ B2B'}</h1>
-            <AccountMenu tone="light" />
+            <AccountAvatarMenu tone="light" />
           </div>
         </header>
         <main className="profile-setup">
@@ -735,6 +737,11 @@ export default function ProfileSetup() {
             ) : (
               <CustomerWizard key={currentParty.partyId} party={currentParty} />
             )
+          ) : party.isPending ? (
+            <div className="op-stack">
+              <OpLoading label="Đang tải hồ sơ tài khoản…" />
+              <OpSkeleton variant="form" rows={4} />
+            </div>
           ) : (
             <QueryView query={party}>
               {(p) => (

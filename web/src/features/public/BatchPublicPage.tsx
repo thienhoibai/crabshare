@@ -9,7 +9,7 @@ import { LONG_DISTANCE_FROM_KM } from '../../shared/lib/delivery'
 import { useAuthStore } from '../../shared/auth/authStore'
 import SiteShell from '../../shared/layout/SiteShell'
 import {
-  Money, OpAside, OpBack, OpBadge, OpDl, OpError, OpFacts, OpFundingMeter, OpKv, OpLoading, OpMeter, OpMore, OpNote, OpPanel, OpTable, StatusBadge, crabImg, formatDate,
+  Money, OpAside, OpBack, OpBadge, OpDl, OpError, OpFacts, OpFundingMeter, OpKv, OpLoading, OpMeter, OpMore, OpNote, OpPanel, OpSkeleton, OpTable, StatusBadge, crabImg, formatDate,
   formatVnd, label, useGet,
 } from '../../shared/ui/console'
 import { MODE_NOTE, isAwaitingFundingForPreorder, isFunding, preorderRemaining, preorderUnavailable } from './batchView'
@@ -30,7 +30,14 @@ export default function BatchPublicPage({ customer = false }: { customer?: boole
   const batch = isExplore(direct.data) ? direct.data : list.data?.items.find((b) => b.batchCode === code)
   const wrap = (content: ReactNode, narrow = false) => customer ? content : <SiteShell narrow={narrow}>{content}</SiteShell>
 
-  if (direct.isPending || (needList && list.isPending)) return wrap(<OpLoading />)
+  if (direct.isPending || (needList && list.isPending)) {
+    return wrap(
+      <div className="op-stack">
+        <OpLoading label="Đang tải thông tin Lô…" />
+        <OpSkeleton variant="panel" rows={4} />
+      </div>,
+    )
+  }
   if (direct.isError) return wrap(<OpError error={direct.error} onRetry={() => void direct.refetch()} />, true)
   if (!batch) return wrap(<OpNote tone="info">Lô {code} chưa được công bố. Người nuôi xem bản soạn thảo ở cổng người nuôi.</OpNote>, true)
 
@@ -135,7 +142,7 @@ export default function BatchPublicPage({ customer = false }: { customer?: boole
         </>
       )}
 
-      {canOrder && availability.isPending && <p className="rd-muted" role="status">Đang kiểm tra số lượng có thể đặt trước…</p>}
+      {canOrder && availability.isPending && <OpLoading label="Đang kiểm tra số lượng có thể đặt trước…" />}
       {canOrder && availability.isError && <OpError error={availability.error} onRetry={() => void availability.refetch()} />}
       {stock && preorderProblem && (
         <OpNote tone="info">

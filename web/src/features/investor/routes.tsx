@@ -1,6 +1,7 @@
 /* Các trang của cổng nhà đầu tư (/nha-dau-tu/…). Khung trang và menu do ConsoleLayout lo (nav.ts, khu investor). */
 import { lazy } from 'react'
 import type { RouteObject } from 'react-router'
+import './investorPages.css'
 
 const OverviewPage = lazy(() => import('./OverviewPage'))
 const FundingListPage = lazy(() => import('./FundingListPage'))

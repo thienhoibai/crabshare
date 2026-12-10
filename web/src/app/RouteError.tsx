@@ -2,6 +2,7 @@
    Lỗi do web vừa cập nhật (không tải được file của trang) thì tự tải lại một lần; lỗi khác thì báo ngắn và cho tải lại. */
 import { useEffect, useState } from 'react'
 import { useRouteError } from 'react-router'
+import { RouteWait } from '../shared/ui/console/parts'
 import { isChunkLoadError, isReloadingForNewVersion, reloadForNewVersion } from './chunkReload'
 
 export function RouteError() {
@@ -14,7 +15,7 @@ export function RouteError() {
   }, [chunk])
 
   if (isReloadingForNewVersion() || (chunk && !blocked)) {
-    return <div className="app-wait" role="status">Web vừa cập nhật, đang tải bản mới…</div>
+    return <RouteWait label="Web vừa cập nhật, đang tải bản mới…" />
   }
 
   return (

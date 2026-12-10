@@ -2,7 +2,7 @@
    Biểu quyết qua POST /api/decisions/{decisionNo}/votes, nằm trong DecisionList. */
 import { useState } from 'react'
 import type { DecisionResponse } from '../../shared/api/api.gen'
-import { OpEmpty, OpHeading, OpLoading, OpNote, OpTabs, QueryView } from '../../shared/ui/console'
+import { OpEmpty, OpHeading, OpNote, OpSkeleton, OpTabs, QueryView } from '../../shared/ui/console'
 import { DecisionList } from './DecisionList'
 import { batchApi, isFrozen, useGetMany, usePortfolio } from './investorShared'
 
@@ -30,7 +30,7 @@ export default function DecisionsPage() {
 
       <QueryView query={portfolio}>
         {() => {
-          if (queries.some((q) => q.isPending)) return <OpLoading />
+          if (queries.some((q) => q.isPending)) return <OpSkeleton variant="panel" rows={3} />
           return (
             <>
               {failed > 0 && <OpNote tone="danger">Chưa tải được biểu quyết của {failed} Lô.</OpNote>}

@@ -4,10 +4,9 @@
    - Modal toàn màn hình chia 2 cột trên desktop: mục lục cố định bên trái + chuỗi tờ A4 rộng 794px bên phải. */
 import { useEffect, useMemo, useRef, useState } from 'react'
 import { useQuery } from '@tanstack/react-query'
-import { ChevronDown, Download, FileText, List, Maximize2, Sparkles, X, ZoomIn, ZoomOut } from '../../shared/ui/icons'
+import { ChevronDown, Download, FileText, List, Maximize2, Sparkles, ZoomIn, ZoomOut } from '../../shared/ui/icons'
 import type { BatchResponse } from '../../shared/api/api.gen'
-import { http, openFile, OpBtn, OpError, OpLoading } from '../../shared/ui/console'
-import { useModalLock } from '../../shared/ui/kit/kit'
+import { http, openFile, OpBtn, OpError, OpLoading, OpModal } from '../../shared/ui/console'
 import type { ContractPreviewContentResponse } from '../../shared/contracts/contractsApi'
 import {
   parseContractPreview,
@@ -242,7 +241,6 @@ function BatchContractModal({
   onDownloadPdf: () => void
   onClose: () => void
 }) {
-  useModalLock(onClose)
   const trayRef = useRef<HTMLDivElement | null>(null)
   const activePage = useActivePage(trayRef, parsed.sheets.length)
   const zoomIdx = ZOOM_LEVELS.indexOf(zoom)
@@ -253,56 +251,48 @@ function BatchContractModal({
   }
 
   return (
-    <div className="cp-modal" role="dialog" aria-modal="true" aria-label="Hợp đồng điện tử">
-      <div className="cp-modal__scrim" onClick={onClose} />
-      <div className="cp-modal__box">
-        <header className="cp-modal__head">
-          <div className="cp-modal__title-wrap">
-            <span className="cp-modal__icon"><FileText size={18} /></span>
-            <div>
-              <h2 className="cp-modal__title">Hợp đồng điện tử</h2>
-              <p className="cp-modal__sub">Lô {data.batchCode} · Mẫu {data.templateVersion} · Bản xem trước tự sinh cho nhà đầu tư</p>
-            </div>
-          </div>
-          <div className="cp-modal__controls">
-            <span className="cp-modal__page">Trang {activePage} / {parsed.sheets.length}</span>
+    <OpModal
+      title="Hợp đồng điện tử"
+      sub={`Lô ${data.batchCode} · Mẫu ${data.templateVersion} · Bản xem trước tự sinh cho nhà đầu tư`}
+      onClose={onClose}
+      wide
+    >
+      <div className="cp-modal-shell">
+        <div className="cp-modal__controls">
+          <span className="cp-modal__page">Trang {activePage} / {parsed.sheets.length}</span>
+          <button
+            type="button"
+            className={`cp-tool ${highlight ? 'is-on' : ''}`}
+            aria-pressed={highlight}
+            onClick={onToggleHighlight}
+          >
+            <Sparkles size={14} /> Nổi dữ liệu
+          </button>
+          <div className="cp-zoom" role="group" aria-label="Phóng to thu nhỏ">
             <button
               type="button"
-              className={`cp-tool ${highlight ? 'is-on' : ''}`}
-              aria-pressed={highlight}
-              onClick={onToggleHighlight}
+              className="cp-zoom__btn"
+              aria-label="Thu nhỏ"
+              disabled={zoomIdx <= 0}
+              onClick={() => onZoomChange(ZOOM_LEVELS[Math.max(0, zoomIdx - 1)])}
             >
-              <Sparkles size={14} /> Nổi dữ liệu
+              <ZoomOut size={14} />
             </button>
-            <div className="cp-zoom" role="group" aria-label="Phóng to thu nhỏ">
-              <button
-                type="button"
-                className="cp-zoom__btn"
-                aria-label="Thu nhỏ"
-                disabled={zoomIdx <= 0}
-                onClick={() => onZoomChange(ZOOM_LEVELS[Math.max(0, zoomIdx - 1)])}
-              >
-                <ZoomOut size={14} />
-              </button>
-              <span className="cp-zoom__val">{zoom}%</span>
-              <button
-                type="button"
-                className="cp-zoom__btn"
-                aria-label="Phóng to"
-                disabled={zoomIdx >= ZOOM_LEVELS.length - 1}
-                onClick={() => onZoomChange(ZOOM_LEVELS[Math.min(ZOOM_LEVELS.length - 1, zoomIdx + 1)])}
-              >
-                <ZoomIn size={14} />
-              </button>
-            </div>
-            <button type="button" className="cp-tool" onClick={onDownloadPdf}>
-              <Download size={14} /> Tải PDF
-            </button>
-            <button type="button" className="cp-close" onClick={onClose} aria-label="Đóng">
-              <X size={18} />
+            <span className="cp-zoom__val">{zoom}%</span>
+            <button
+              type="button"
+              className="cp-zoom__btn"
+              aria-label="Phóng to"
+              disabled={zoomIdx >= ZOOM_LEVELS.length - 1}
+              onClick={() => onZoomChange(ZOOM_LEVELS[Math.min(ZOOM_LEVELS.length - 1, zoomIdx + 1)])}
+            >
+              <ZoomIn size={14} />
             </button>
           </div>
-        </header>
+          <button type="button" className="cp-tool" onClick={onDownloadPdf}>
+            <Download size={14} /> Tải PDF
+          </button>
+        </div>
 
         <div className="cp-modal__body">
           <aside className="cp-modal__toc" aria-label="Mục lục hợp đồng">
@@ -328,7 +318,7 @@ function BatchContractModal({
           </div>
         </div>
       </div>
-    </div>
+    </OpModal>
   )
 }
 

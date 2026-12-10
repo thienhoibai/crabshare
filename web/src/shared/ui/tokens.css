@@ -1,0 +1,286 @@
+/* Bộ token chuẩn thống nhất toàn hệ thống CrabShare (Public, Auth, Console, Admin, QC, Trace).
+   Giữ nguyên bản sắc: giấy ấm (#f4f1ea / #faf9f4), bề mặt trắng sắc nét, mực espresso (#15130f),
+   xanh rừng ngập mặn Cà Mau (#092924 / #10291f) và điểm nhấn cam cua (#ec5a1f / #ff5b24). */
+
+:root {
+  /* Phông chữ */
+  --font-sans: 'Be Vietnam Pro', 'Be Vietnam Pro Fallback', system-ui, -apple-system, 'Segoe UI', sans-serif;
+  --font-serif: 'Fraunces Variable', 'Fraunces', Georgia, serif;
+  --font-num: var(--font-sans);
+  --sans: var(--font-sans);
+  --serif: var(--font-serif);
+
+  /* Thang cỡ chữ chuẩn */
+  --text-xs: 0.75rem;
+  --text-sm: 0.875rem;
+  --text-base: 0.9375rem;
+  --text-lg: 1.125rem;
+  --text-xl: 1.25rem;
+  --text-2xl: clamp(1.5rem, 2.5vw, 1.875rem);
+  --text-display: clamp(2.5rem, 6.4vw, 6.5rem);
+
+  /* Bề mặt & nền */
+  --cs-paper: #f4f1ea;
+  --cs-paper-warm: #faf9f4;
+  --cs-paper-2: #ebe6db;
+  --cs-surface: #ffffff;
+  --cs-input: #f7f5f0;
+  --cs-dark: #15130f;
+  --cs-on-dark: #f3efe7;
+  --cs-forest-950: #092924;
+  --cs-forest-900: #10291f;
+  --cs-forest-800: #193d30;
+
+  /* Thương hiệu & điểm nhấn */
+  --cs-accent: #ec5a1f;
+  --cs-accent-bright: #ff5b24;
+  --cs-accent-hover: #d44c16;
+  --cs-accent-ink: #a43514;
+  --cs-on-accent: #1a0a04;
+  --cs-grad: linear-gradient(115deg, #ffae3a 0%, #ff5b24 48%, #ff2f4e 100%);
+
+  /* Trạng thái ngữ nghĩa */
+  --cs-ok: #1d8a5a;
+  --cs-ok-bright: #3fcf8e;
+  --cs-ok-bg: #e3f3eb;
+  --cs-ok-ink: #12603d;
+  --cs-warn: #e29a17;
+  --cs-warn-ink: #9a5b00;
+  --cs-warn-bg: #fcead9;
+  --cs-danger: #e5484d;
+  --cs-danger-ink: #c2262c;
+  --cs-danger-bg: #fdeaea;
+  --cs-info: #3b8fd9;
+  --cs-info-ink: #1f6aae;
+  --cs-info-bg: #e7f2fc;
+
+  /* Chữ & viền */
+  --cs-ink: #15130f;
+  --cs-muted: #6b655a;
+  --cs-faint: #9a9385;
+  --cs-line: rgba(21, 19, 15, 0.1);
+  --cs-line-strong: rgba(21, 19, 15, 0.18);
+  --cs-glass: rgba(255, 255, 255, 0.72);
+  --cs-shadow: 0 24px 60px -28px rgba(40, 30, 10, 0.35);
+  --cs-shadow-overlay: 0 24px 60px -22px rgba(21, 19, 15, 0.42);
+
+  /* Khoảng cách */
+  --space-1: 4px;
+  --space-2: 8px;
+  --space-3: 12px;
+  --space-4: 16px;
+  --space-5: 20px;
+  --space-6: 24px;
+  --space-8: 32px;
+  --space-10: 40px;
+
+  /* Bo góc */
+  --radius-sm: 8px;
+  --radius-md: 12px;
+  --radius-lg: 18px;
+  --radius-xl: 24px;
+  --radius-pill: 999px;
+
+  /* Thứ tự lớp (z-index) */
+  --z-sticky: 40;
+  --z-header: 50;
+  --z-drawer: 60;
+  --z-popover: 70;
+  --z-dialog: 90;
+  --z-toast: 120;
+
+  /* Chuyển động GPU */
+  --ease-out: cubic-bezier(0.22, 1, 0.36, 1);
+  --dur-fast: 150ms;
+  --dur-base: 220ms;
+  --dur-slow: 360ms;
+
+  /* Bí danh mặc định ở :root để Radix Portal (Dialog, Popover, DropdownMenu) luôn thừa kế đúng màu nền & viền */
+  --bg: var(--cs-paper);
+  --surface: var(--cs-surface);
+  --surface-2: var(--cs-paper-2);
+  --fg: var(--cs-ink);
+  --muted: var(--cs-muted);
+  --faint: var(--cs-faint);
+  --line: var(--cs-line);
+  --glass: var(--cs-glass);
+  --input: var(--cs-input);
+  --shadow: var(--cs-shadow);
+  --accent: var(--cs-accent);
+  --grad: var(--cs-grad);
+  --on-accent: var(--cs-on-accent);
+  --ok: var(--cs-ok-bright);
+  --warn: var(--cs-warn);
+  --danger: var(--cs-danger);
+  --info: var(--cs-info);
+  --ok-ink: var(--cs-ok);
+  --warn-ink: var(--cs-warn-ink);
+  --danger-ink: var(--cs-danger-ink);
+  --info-ink: var(--cs-info-ink);
+  --dark: var(--cs-dark);
+  --on-dark: var(--cs-on-dark);
+  --ease: var(--ease-out);
+}
+
+@media (prefers-reduced-motion: reduce) {
+  *,
+  *::before,
+  *::after {
+    scroll-behavior: auto !important;
+  }
+}
+
+@keyframes cs-pop-in {
+  from {
+    opacity: 0;
+    transform: translateY(-4px) scale(0.97);
+  }
+  to {
+    opacity: 1;
+    transform: none;
+  }
+}
+
+@keyframes cs-pop-out {
+  from {
+    opacity: 1;
+    transform: none;
+  }
+  to {
+    opacity: 0;
+    transform: translateY(-4px) scale(0.97);
+  }
+}
+
+/* ---------- menu avatar tài khoản thống nhất (AccountAvatarMenu) ---------- */
+.cs-acct { position: relative; display: inline-flex; align-items: center; font-family: var(--font-sans); }
+.cs-acct__trigger {
+  display: inline-flex;
+  align-items: center;
+  gap: 9px;
+  min-height: 42px;
+  padding: 3px 12px 3px 4px;
+  border-radius: var(--radius-pill);
+  border: 1px solid var(--cs-line);
+  background: var(--cs-surface);
+  color: var(--cs-ink);
+  font: inherit;
+  cursor: pointer;
+  transition: border-color var(--dur-fast) var(--ease-out), background-color var(--dur-fast) var(--ease-out), box-shadow var(--dur-fast) var(--ease-out);
+}
+.cs-acct--dark .cs-acct__trigger {
+  border-color: rgba(246, 242, 233, 0.22);
+  background: rgba(246, 242, 233, 0.08);
+  color: #f6f2e9;
+}
+.cs-acct__trigger:hover,
+.cs-acct__trigger[aria-expanded='true'] {
+  border-color: var(--cs-accent);
+  box-shadow: 0 0 0 3px color-mix(in srgb, var(--cs-accent) 18%, transparent);
+}
+.cs-acct--dark .cs-acct__trigger:hover,
+.cs-acct--dark .cs-acct__trigger[aria-expanded='true'] {
+  background: rgba(246, 242, 233, 0.16);
+  border-color: rgba(246, 242, 233, 0.45);
+}
+.cs-acct__trigger--current { border-color: var(--cs-accent); }
+.cs-acct__trigger:focus-visible { outline: 2px solid var(--cs-accent); outline-offset: 2px; }
+.cs-acct__avatar {
+  position: relative;
+  width: 34px;
+  height: 34px;
+  border-radius: 50%;
+  display: grid;
+  place-items: center;
+  flex: none;
+  font-size: 12px;
+  font-weight: 700;
+  letter-spacing: 0.02em;
+  background: var(--cs-grad);
+  color: var(--cs-on-accent);
+}
+.cs-acct__dot {
+  position: absolute;
+  right: -1px;
+  bottom: -1px;
+  width: 9px;
+  height: 9px;
+  border-radius: 50%;
+  background: var(--cs-ok-bright);
+  border: 2px solid var(--cs-surface);
+}
+.cs-acct--dark .cs-acct__dot { border-color: var(--cs-forest-950); }
+.cs-acct__meta { display: grid; text-align: left; line-height: 1.15; min-width: 0; }
+.cs-acct__name { font-size: 13.5px; font-weight: 600; white-space: nowrap; max-width: 20ch; overflow: hidden; text-overflow: ellipsis; }
+.cs-acct__role { font-size: 11px; color: var(--cs-muted); white-space: nowrap; }
+.cs-acct--dark .cs-acct__role { color: rgba(246, 242, 233, 0.72); }
+.cs-acct__chev { flex: none; opacity: 0.75; transition: transform var(--dur-fast) var(--ease-out); }
+.cs-acct__trigger[aria-expanded='true'] .cs-acct__chev { transform: rotate(180deg); }
+
+.cs-acct__trigger--compact { padding: 3px 8px 3px 3px; gap: 5px; min-height: 38px; }
+.cs-acct__trigger--compact .cs-acct__avatar { width: 32px; height: 32px; font-size: 11.5px; }
+
+@media (max-width: 899px) {
+  .cs-acct__trigger { padding: 3px 8px 3px 3px; gap: 5px; min-height: 38px; }
+  .cs-acct__avatar { width: 32px; height: 32px; font-size: 11.5px; }
+  .cs-acct__meta { display: none; }
+}
+
+.cs-acct__menu {
+  z-index: calc(var(--z-popover) + 10);
+  pointer-events: auto;
+  min-width: 264px;
+  max-width: min(320px, calc(100vw - 24px));
+  display: grid;
+  gap: 2px;
+  padding: 8px;
+  border-radius: 20px;
+  background: var(--cs-surface);
+  color: var(--cs-ink);
+  font-family: var(--font-sans);
+  border: 1px solid var(--cs-line-strong);
+  box-shadow: var(--cs-shadow-overlay);
+  outline: none;
+}
+.cs-acct__menu[data-state='open'] { animation: cs-pop-in var(--dur-fast) var(--ease-out) both; }
+.cs-acct__menu[data-state='closed'] { animation: cs-pop-out var(--dur-fast) var(--ease-out) both; }
+@media (prefers-reduced-motion: reduce) { .cs-acct__menu { animation: none !important; } }
+
+.cs-acct__who { display: grid; gap: 3px; padding: 8px 10px 10px; }
+.cs-acct__who-row { display: flex; align-items: center; justify-content: space-between; gap: 8px; }
+.cs-acct__who b { font-size: 14.5px; font-weight: 700; color: var(--cs-ink); overflow-wrap: anywhere; }
+.cs-acct__who small { font-size: 12px; color: var(--cs-muted); overflow-wrap: anywhere; }
+.cs-acct__badge {
+  flex: none;
+  padding: 2px 8px;
+  border-radius: 999px;
+  font-size: 11px;
+  font-weight: 600;
+  background: var(--cs-input);
+  border: 1px solid var(--cs-line);
+  color: var(--cs-ink);
+  white-space: nowrap;
+}
+.cs-acct__sep { height: 1px; margin: 4px 6px; background: var(--cs-line); }
+.cs-acct__item {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  padding: 9px 10px;
+  border-radius: 12px;
+  font-size: 14px;
+  font-weight: 500;
+  color: var(--cs-ink);
+  text-decoration: none;
+  cursor: pointer;
+  outline: none;
+  transition: background-color var(--dur-fast) var(--ease-out), color var(--dur-fast) var(--ease-out);
+}
+.cs-acct__item svg { flex: none; color: var(--cs-muted); }
+.cs-acct__item:hover,
+.cs-acct__item[data-highlighted] { background: var(--cs-input); color: var(--cs-ink); }
+.cs-acct__item[aria-current='page'] { background: var(--cs-input); font-weight: 600; }
+.cs-acct__item--danger { color: var(--cs-danger-ink); }
+.cs-acct__item--danger svg { color: var(--cs-danger-ink); }
+.cs-acct__item--danger:hover,
+.cs-acct__item--danger[data-highlighted] { background: var(--cs-danger-bg); color: var(--cs-danger-ink); }

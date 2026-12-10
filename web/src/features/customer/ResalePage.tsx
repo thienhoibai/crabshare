@@ -2,7 +2,7 @@ import { lazy, Suspense, useEffect, useState } from 'react'
 import { Link, useLocation } from 'react-router'
 import { MapPin } from '../../shared/ui/icons'
 import type { DeliveryAreaResponse, PartySiteResponse } from '../../shared/api/api.gen'
-import { Money, OpBadge, OpBtn, OpEmpty, OpHeading, OpPanel, QueryView, formatDate, useGet, useSend } from '../../shared/ui/console'
+import { Money, OpBadge, OpBtn, OpEmpty, OpHeading, OpLoading, OpNote, OpPanel, QueryView, formatDate, useGet, useSend } from '../../shared/ui/console'
 import { PayBox, type PayStart } from './PayBox'
 import { fmtKm, orderHref } from './customerData'
 import '../../shared/party/address-pin-picker.css'
@@ -42,13 +42,13 @@ function Offer({ packages, sites }: { packages: Pack[]; sites: PartySiteResponse
         else delete next[p.trancheId]
         setChosen(next)
       }} /> Đợt {p.seq} · Trọn gói {p.count} con · {p.kg.toLocaleString('vi-VN')} kg</label>
-        {chosen[p.trancheId] !== undefined && <div>
-          <label>Lịch nhận đợt {p.seq} <select value={chosen[p.trancheId] === 'earliest' ? 'earliest' : 'fixed'} onChange={e =>
+        {chosen[p.trancheId] !== undefined && <div className="op-stack" style={{ gap: 8, marginTop: 8 }}>
+          <label>Lịch nhận đợt {p.seq} <select className="op-select op-select--sm" value={chosen[p.trancheId] === 'earliest' ? 'earliest' : 'fixed'} onChange={e =>
             setChosen({ ...chosen, [p.trancheId]: e.target.value === 'earliest' ? 'earliest' : minimumTime(p) })}>
             <option value="earliest">Nhận sớm nhất</option><option value="fixed">Chọn ngày, giờ nhận</option>
           </select></label>
           {chosen[p.trancheId] === 'earliest' ? <p>Giờ nhận sớm nhất tính từ khi thanh toán thành công, cộng 3 giờ và theo ngày lô có thể xuất.</p>
-            : <label>Giờ nhận (giờ Việt Nam) <input type="datetime-local" value={chosen[p.trancheId]} min={minimumTime(p)}
+            : <label>Giờ nhận (giờ Việt Nam) <input className="op-input op-input--sm" type="datetime-local" value={chosen[p.trancheId]} min={minimumTime(p)}
                 onChange={e => setChosen({ ...chosen, [p.trancheId]: e.target.value })} /></label>}
         </div>}</div>
       <div className="resale-price"><OpBadge tone="ok">Giảm 20%</OpBadge><del><Money value={p.original} /></del><strong><Money value={p.total} /></strong></div>
@@ -66,7 +66,7 @@ function Offer({ packages, sites }: { packages: Pack[]; sites: PartySiteResponse
       </select>
       {site && <p id={'address-' + first.code}>{site.fullAddress}</p>}
       {position && <div className="resale-address__map">
-        <Suspense fallback={<p role="status">Đang tải bản đồ điểm nhận…</p>}>
+        <Suspense fallback={<OpLoading label="Đang tải bản đồ điểm nhận…" />}>
           <DeliveryMap label="Bản đồ điểm nhận" readOnly returnLabel="Về điểm nhận" height={245}
             center={position} position={position} initialZoom={15} wardView={false} focusPoint={null} />
         </Suspense>
@@ -74,7 +74,7 @@ function Offer({ packages, sites }: { packages: Pack[]; sites: PartySiteResponse
       {site && (!position || area.data?.hasCoordinates === false) ? <p>Cần xác nhận ghim địa chỉ.</p> :
         area.data && <p>{area.data.exceedsDeliveryLimit ? 'Địa chỉ ngoài bán kính giao.' :
           area.data.distanceKm != null && `Cách trại ${fmtKm(area.data.distanceKm)} · Miễn phí giao hàng`}</p>}
-      {area.isError && <p role="alert">Chưa kiểm tra được địa chỉ nhận.</p>}
+      {area.isError && <div role="alert"><OpNote tone="danger">Chưa kiểm tra được địa chỉ nhận.</OpNote></div>}
       {site && !site.contactPhone && <p>Hãy bổ sung số điện thoại cho địa chỉ nhận.</p>}
       {area.data?.longDistance && !area.data.exceedsDeliveryLimit && <label><input type="checkbox" checked={risk} onChange={e => setRisk(e.target.checked)} /> Tôi xác nhận cua có thể yếu hoặc hao hụt khi giao xa.</label>}
       <p>Giữ gói 15 phút để thanh toán đủ. Gói không nhận đổi trả do đổi ý. Nếu hàng giao sai cam kết, bạn có thể báo khi nhận.</p>

@@ -5,7 +5,7 @@ import { useSearchParams } from 'react-router'
 import { Box, Grid3x3, Layers, Plus, Redo2, Trash2, Undo2 } from '../../shared/ui/icons'
 import type { CreateBoxRequest, PagedResultOfBatchResponse } from '../../shared/api/api.gen'
 import {
-  Field, Input, NumberInput, OpBtn, OpConfirm, OpEmpty, OpFacts, OpHeading, OpMore, OpNote, OpPanel, QueryView, Select,
+  Field, Input, NumberInput, OpBtn, OpConfirm, OpEmpty, OpFacts, OpHeading, OpLoading, OpMore, OpNote, OpPanel, QueryView, Select,
   errorMessage, http, toast, useGet, useSend,
 } from '../../shared/ui/console'
 import { useQueryClient } from '@tanstack/react-query'
@@ -567,7 +567,7 @@ export default function OperatorBoxes() {
                       <span className="rd-muted">Bấm vào một hộp để chọn giàn cần xoá.</span>
                     )}
                   </div>
-                  <Suspense fallback={<p className="rd-muted" style={{ padding: 24 }}>Đang tải mô hình 3D…</p>}>
+                  <Suspense fallback={<OpLoading label="Đang tải mô hình 3D…" />}>
                     <Rack3DView
                       items={visibleItems}
                       selectedSlotId={selectedSlotId}

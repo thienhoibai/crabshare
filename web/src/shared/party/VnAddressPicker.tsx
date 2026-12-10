@@ -292,6 +292,8 @@ function SearchableCombobox({
       if (filtered[activeIndex]) pick(filtered[activeIndex])
     } else if (e.key === 'Escape') {
       e.preventDefault()
+      e.stopPropagation()
+      e.nativeEvent.stopPropagation()
       closeMenu(true)
     } else if (e.key === 'Tab') {
       closeMenu(false)
@@ -406,7 +408,7 @@ function WardPicker({ id, label, error, disabled, wards, selected, onChange, onB
         }}
         onKeyDown={e => {
           if (e.nativeEvent.isComposing) return
-          if (e.key === 'Escape' && open) { e.preventDefault(); e.stopPropagation(); close() }
+          if (e.key === 'Escape' && open) { e.preventDefault(); e.stopPropagation(); e.nativeEvent.stopPropagation(); close() }
           if (e.key === 'ArrowDown' || e.key === 'ArrowUp') {
             e.preventDefault()
             setOpen(true)

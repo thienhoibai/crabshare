@@ -363,7 +363,11 @@ for (const portal of PORTALS) {
     await expect(page).toHaveURL(new RegExp(`${portal.home}$`))
     const menu = page.getByRole('navigation', { name: portal.menu })
     await expect(menu.getByRole('link', { name: portal.link, exact: true })).toBeVisible({ timeout: 25_000 })
-    await expect(page.getByRole('button', { name: 'Đăng xuất' })).toBeVisible()
+    const accountMenu = page.getByRole('button', { name: /Tài khoản và hồ sơ người dùng/ })
+    await expect(accountMenu).toBeVisible()
+    await accountMenu.click()
+    await expect(page.getByRole('menuitem', { name: 'Đăng xuất' })).toBeVisible()
+    await page.keyboard.press('Escape')
 
     const body: LoginRequest = { email: `${portal.role.toLowerCase()}@test.local`, password: 'mat-khau-thu' }
     expect(api.sent('POST', '/api/auth/login').map((c) => c.body)).toEqual([body])
