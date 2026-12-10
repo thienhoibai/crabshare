@@ -1,12 +1,13 @@
 using CrabShare.Api.Common.Auth;
 using CrabShare.Api.Common.Paging;
+using CrabShare.Api.Features.Funding;
 using Microsoft.AspNetCore.Authorization;
 using Microsoft.AspNetCore.Mvc;
 
 namespace CrabShare.Api.Features.Batches;
 
 [ApiController, Authorize, Route("api/batches")]
-public sealed class BatchesController(BatchService batches, BatchExploreService explore, ICurrentUser me) : ControllerBase
+public sealed class BatchesController(BatchService batches, BatchExploreService explore, FundingCloseService fundingClose, ICurrentUser me) : ControllerBase
 {
     [HttpPost("/api/operators/me/grading-test-batch"), Authorize(Policy = Policies.Operator)]
     public Task<BatchResponse> GradingTest(CancellationToken ct) => batches.CreateGradingTestAsync(ct);
@@ -47,6 +48,11 @@ public sealed class BatchesController(BatchService batches, BatchExploreService 
     [EndpointSummary("Gửi lô để thẩm định")]
     [HttpPost("{code}/submit")]
     public async Task<ActionResult<BatchResponse>> Submit(string code, CancellationToken ct) => Ok(await batches.SubmitAsync(code, ct));
+
+    [HttpPost("{code}/open-early")]
+    [EndpointSummary("WF-03 — Mở Lô sớm khi vốn đã xác nhận đạt đủ 100% vốn mục tiêu")]
+    public async Task<ActionResult<BatchCloseOutcome>> OpenEarly(string code, CancellationToken ct)
+        => Ok(await fundingClose.CloseEarlyWhenFullAsync(code, ct));
 
     [HttpPost("{code}/cancel")]
     [EndpointSummary("Huỷ Lô trước khi mở, khi chưa có khoản góp được xác nhận (BR-054)")]

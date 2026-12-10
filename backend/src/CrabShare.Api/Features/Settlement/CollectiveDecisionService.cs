@@ -47,8 +47,18 @@ public sealed class CollectiveDecisionService(AppDbContext db, ICurrentUser me, 
                 throw new BusinessRuleException("decision.not_p_batch", "Quyết định tập thể chỉ có ở lô P có nhà đầu tư (BR-211).");
             if (req.Kind == "EarlyLiquidation" && batch.Status is not ("Sourcing" or "InProduction" or "Harvesting" or "Selling"))
                 throw new BusinessRuleException("decision.liquidation_not_allowed", "Chỉ thanh lý sớm Lô đang vận hành.");
-            if (req.Kind == "SurplusSale" && !await db.SalesOrders.AnyAsync(o => o.BatchId == batch.BatchId && o.OrderType == "FinalOrder" && o.Status == "Cancelled", ct))
-                throw new BusinessRuleException("decision.surplus_not_needed", "Chỉ biểu quyết bán phần dư khi bên cam kết không mua đơn hàng cuối (BR-182).");
+            if (req.Kind == "SurplusSale")
+            {
+                if (batch.OfftakeBuyerPartyId is null)
+                {
+                    if (batch.Status is not ("Sourcing" or "Harvesting" or "Selling"))
+                        throw new BusinessRuleException("decision.surplus_not_needed", "Chỉ biểu quyết bán dưới giá sàn khi Lô đang ở giai đoạn thu hoạch hoặc bán hàng (BR-211).");
+                }
+                else if (!await db.SalesOrders.AnyAsync(o => o.BatchId == batch.BatchId && o.OrderType == "FinalOrder" && o.Status == "Cancelled", ct))
+                {
+                    throw new BusinessRuleException("decision.surplus_not_needed", "Chỉ biểu quyết bán phần dư khi bên cam kết không mua đơn hàng cuối (BR-182).");
+                }
+            }
             if (await db.CollectiveDecisions.AnyAsync(d => d.BatchId == batch.BatchId && d.DecisionKind == req.Kind && d.Status == "Open", ct))
                 throw new ConflictException("decision.open_exists", "Đang có cuộc biểu quyết cùng loại.");
             var eligible = await EligibleSharesAsync(batch, ct);

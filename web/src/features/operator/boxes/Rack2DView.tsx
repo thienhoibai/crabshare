@@ -27,6 +27,17 @@ interface Props {
   onResizeRack?: (rack: { rowCode: string; rackNo: number; rackName: string; columns: number; tiers: number }) => void
   onDeleteRack?: (rowCode: string, rackNo: number, rackName: string, slotIds: number[]) => void
   onDraftDirtyChange?: (dirty: boolean) => void
+  isPlacingSingleBox?: boolean
+  nextPlacementCode?: string
+  canPlaceSingleBox?: boolean
+  onPlaceBox?: (target: {
+    rowCode: string
+    rackNo: number
+    rackName: string
+    tierNo: number
+    columnNo: number
+  }) => Promise<void> | void
+  onPlaceLooseBox?: () => Promise<void> | void
   onRequestDraftRestore?: {
     hasDraft: boolean
     onRestore: () => void
@@ -58,7 +69,28 @@ export default function Rack2DView({
   onResizeRack,
   onDeleteRack,
   onDraftDirtyChange,
+  isPlacingSingleBox = false,
+  nextPlacementCode = '',
+  canPlaceSingleBox = true,
+  onPlaceBox,
+  onPlaceLooseBox,
 }: Props) {
+  const codeLabel = nextPlacementCode.trim() || String(suggestNextSlotNumber(allFarmSlots))
+  const { allFarmCoords, farmBoundsByRack } = useMemo(() => {
+    const coords = new Set<string>()
+    const bounds = new Map<string, { maxTier: number; maxCol: number }>()
+    for (const s of allFarmSlots) {
+      if (s.rowCode && s.rackNo && s.tierNo && s.columnNo) {
+        coords.add(`${s.rowCode}:${s.rackNo}:${s.tierNo}:${s.columnNo}`)
+        const key = `${s.rowCode}:${s.rackNo}`
+        const cur = bounds.get(key) ?? { maxTier: 1, maxCol: 1 }
+        cur.maxTier = Math.max(cur.maxTier, s.tierNo)
+        cur.maxCol = Math.max(cur.maxCol, s.columnNo)
+        bounds.set(key, cur)
+      }
+    }
+    return { allFarmCoords: coords, farmBoundsByRack: bounds }
+  }, [allFarmSlots])
   const positioned = useMemo(
     () => items.filter((b) => b.rowCode && b.rackNo && b.tierNo && b.columnNo),
     [items],
@@ -734,11 +766,33 @@ export default function Rack2DView({
             </div>
             <div className="op-boxes">
               {unpositioned.map(renderCell)}
+              {isPlacingSingleBox && onPlaceLooseBox && (
+                <button
+                  type="button"
+                  disabled={!canPlaceSingleBox}
+                  className="op-cell is-ghost-add is-placing"
+                  aria-label={`Thêm hộp ${codeLabel} vào khu chưa xếp kệ`}
+                  onClick={() => void onPlaceLooseBox()}
+                >
+                  <span className="op-cell__ghost-active" aria-hidden="true">+ #{codeLabel}</span>
+                  <span className="op-cell__sub">Chưa xếp</span>
+                </button>
+              )}
             </div>
           </div>
         ) : (
           <div className="op-rack-row">
-            {visibleRacks.map((rack, rackIdx) => (
+            {visibleRacks.map((rack, rackIdx) => {
+              const farmBounds = farmBoundsByRack.get(`${activeRow}:${rack.rackNo}`)
+              const maxTier = Math.max(rack.tiers[0] ?? 1, farmBounds?.maxTier ?? 1)
+              const maxCol = Math.max(rack.cols[rack.cols.length - 1] ?? 1, farmBounds?.maxCol ?? 1)
+              const showColExpand = Boolean(isPlacingSingleBox && onPlaceBox && maxCol < 50)
+              const showTierExpand = Boolean(isPlacingSingleBox && onPlaceBox && maxTier < 15)
+              const expandColNo = maxCol + 1
+              const expandTierNo = maxTier + 1
+              const gridCols = rack.cols.length + (showColExpand ? 1 : 0)
+
+              return (
               <div key={rack.rackNo} style={{ display: 'contents' }}>
                 {rackIdx > 0 && <div className="op-rack-post" aria-hidden="true" title="Trụ kệ" />}
                 <div className="op-rack-frame" aria-label={rack.rackName}>
@@ -792,38 +846,112 @@ export default function Rack2DView({
                     )}
                   </div>
                   <div className="op-rack-tiers">
+                    {showTierExpand && onPlaceBox && (
+                      <div className="op-rack-tier is-tier-expand">
+                        <span className="op-tier-label" title={`Tầng mới ${expandTierNo}`}>+T{expandTierNo}</span>
+                        <button
+                          type="button"
+                          disabled={!canPlaceSingleBox}
+                          className="op-ghost-tier-btn"
+                          aria-label={`Đặt hộp ${codeLabel} vào ${rack.rackName} tầng ${expandTierNo} cột 1`}
+                          onClick={() =>
+                            void onPlaceBox({
+                              rowCode: activeRow,
+                              rackNo: rack.rackNo,
+                              rackName: rack.rackName,
+                              tierNo: expandTierNo,
+                              columnNo: 1,
+                            })
+                          }
+                        >
+                          <span>+ Thêm hộp lên tầng mới (T{expandTierNo}, C1)</span>
+                          <span className="op-ghost-tier-btn__code">#{codeLabel}</span>
+                        </button>
+                      </div>
+                    )}
                     {rack.tiers.map((tierNo) => (
                       <div key={tierNo} className="op-rack-tier">
                         <span className="op-tier-label" title={`Tầng ${tierNo}`}>T{tierNo}</span>
                         <div
                           className="op-rack-tier-cells"
-                          style={{ gridTemplateColumns: `repeat(${rack.cols.length}, minmax(46px, 1fr))` }}
+                          style={{ gridTemplateColumns: `repeat(${gridCols}, minmax(46px, 1fr))` }}
                         >
                           {rack.cols.map((colNo) => {
                             const cell = rack.byCoord.get(`${tierNo}:${colNo}`)
                             if (!cell) {
+                              const occupiedByOtherFilter = allFarmCoords.has(
+                                `${activeRow}:${rack.rackNo}:${tierNo}:${colNo}`,
+                              )
+                              if (occupiedByOtherFilter || !onPlaceBox) {
+                                return (
+                                  <div
+                                    key={`gap-${tierNo}-${colNo}`}
+                                    className="op-cell is-unnumbered is-dim"
+                                    aria-hidden="true"
+                                    style={{ cursor: 'default' }}
+                                  >
+                                    <span />
+                                    <span className="op-cell__code">·</span>
+                                    <span />
+                                  </div>
+                                )
+                              }
                               return (
-                                <div
+                                <button
                                   key={`gap-${tierNo}-${colNo}`}
-                                  className="op-cell is-unnumbered is-dim"
-                                  aria-hidden="true"
-                                  style={{ cursor: 'default' }}
+                                  type="button"
+                                  disabled={!canPlaceSingleBox}
+                                  className={`op-cell is-ghost-add${isPlacingSingleBox ? ' is-placing' : ''}`}
+                                  title={`Đặt hộp #${codeLabel} vào ${rack.rackName} · Tầng ${tierNo} · Cột ${colNo}`}
+                                  aria-label={`Đặt hộp ${codeLabel} vào ${rack.rackName} tầng ${tierNo} cột ${colNo}`}
+                                  onClick={() =>
+                                    void onPlaceBox({
+                                      rowCode: activeRow,
+                                      rackNo: rack.rackNo,
+                                      rackName: rack.rackName,
+                                      tierNo,
+                                      columnNo: colNo,
+                                    })
+                                  }
                                 >
-                                  <span />
-                                  <span className="op-cell__code">·</span>
-                                  <span />
-                                </div>
+                                  <span className="op-cell__ghost-rest" aria-hidden="true">+</span>
+                                  <span className="op-cell__ghost-active" aria-hidden="true">+ #{codeLabel}</span>
+                                  <span className="op-cell__sub">T{tierNo}·C{colNo}</span>
+                                </button>
                               )
                             }
                             return renderCell(cell)
                           })}
+                          {showColExpand && onPlaceBox && (
+                            <button
+                              key={`expand-${tierNo}-${expandColNo}`}
+                              type="button"
+                              disabled={!canPlaceSingleBox}
+                              className="op-cell is-ghost-add is-placing is-edge-expand"
+                              title={`Mở rộng tầng ${tierNo} thêm cột ${expandColNo}: đặt hộp #${codeLabel}`}
+                              aria-label={`Đặt hộp ${codeLabel} vào ${rack.rackName} tầng ${tierNo} cột ${expandColNo}`}
+                              onClick={() =>
+                                void onPlaceBox({
+                                  rowCode: activeRow,
+                                  rackNo: rack.rackNo,
+                                  rackName: rack.rackName,
+                                  tierNo,
+                                  columnNo: expandColNo,
+                                })
+                              }
+                            >
+                              <span className="op-cell__ghost-active" aria-hidden="true">+ #{codeLabel}</span>
+                              <span className="op-cell__sub">+ C{expandColNo}</span>
+                            </button>
+                          )}
                         </div>
                       </div>
                     ))}
                   </div>
                 </div>
               </div>
-            ))}
+              )
+            })}
           </div>
         )}
       </div>

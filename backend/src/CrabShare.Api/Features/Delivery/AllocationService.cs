@@ -38,7 +38,7 @@ public sealed class AllocationService(AppDbContext db, ICurrentUser me, TimeProv
         if (allocation is null) return;
         await ReleaseAsync(allocation, "Cua bị loại bỏ khi kiểm phẩm (BR-156)", ct);
         if (allocation is { TrancheId: { } trancheId, LineId: { } lineId })
-            await FillLineAsync(trancheId, lineId, allowSubstitution: false, ct);
+            await FillLineAsync(trancheId, lineId, allowSubstitution: await IsSingleOfferForSizeAsync(lineId, ct), ct);
     }
 
     public async Task OnRevisedAsync(GradeDecision previous, GradeDecision current, CancellationToken ct)
@@ -60,15 +60,23 @@ public sealed class AllocationService(AppDbContext db, ICurrentUser me, TimeProv
         }
         // Đổi hạng làm con cua không còn hợp dòng đơn: nhả, bù con khác cho dòng đó, rồi phân bổ lại con này (BR-160).
         await ReleaseAsync(allocation, $"Đổi hạng {previous.FinalSize} {previous.FinalGrade} → {current.FinalSize} {current.FinalGrade}", ct);
-        if (allocation is { TrancheId: { } t, LineId: { } l }) await FillLineAsync(t, l, allowSubstitution: false, ct);
+        if (allocation is { TrancheId: { } t, LineId: { } l })
+            await FillLineAsync(t, l, allowSubstitution: await IsSingleOfferForSizeAsync(l, ct), ct);
         if (!current.IsSubstandard && current.SpecId is { } newSpec) await AllocateExactAsync(crab, current, newSpec, ct);
+    }
+
+    private async Task<bool> IsSingleOfferForSizeAsync(long lineId, CancellationToken ct)
+    {
+        var line = await db.SalesOrderLines.AsNoTracking().Include(l => l.Spec).SingleAsync(l => l.SalesRecordId == lineId, ct);
+        return !await db.Offers.AsNoTracking().AnyAsync(o => o.BatchId == line.BatchId && o.SpecId != line.SpecId
+            && o.Spec.CrabType == line.Spec.CrabType && o.Spec.SizeCode == line.Spec.SizeCode, ct);
     }
 
     public Task<bool> HasOpenClaimAsync(long crabUnitId, CancellationToken ct)
         => db.CustomerClaims.AnyAsync(c => (c.Status == "Open" || c.Status == "OperatorAccepted" || c.Status == "OperatorRejected" || c.Status == "Escalated")
                                            && db.InventoryAllocations.Any(a => a.CrabUnitId == crabUnitId && a.OrderId == c.OrderId), ct);
 
-    /// <summary>Phân con cua cho đợt giao đến hạn sớm nhất còn thiếu đúng quy cách; không có thì để con cua trong tồn đã phân hạng.</summary>
+    /// <summary>Phân con cua cho đợt giao đến hạn sớm nhất còn thiếu đúng quy cách (hoặc cùng loại cua + cùng size, hạng đạt chuẩn trở lên); không có thì để con cua trong tồn đã phân hạng.</summary>
     private async Task AllocateExactAsync(CrabUnit crab, GradeDecision decision, long specId, CancellationToken ct)
     {
         var target = await (from tl in db.DeliveryTrancheLines
@@ -80,8 +88,28 @@ public sealed class AllocationService(AppDbContext db, ICurrentUser me, TimeProv
                                   && db.InventoryAllocations.Count(a => a.TrancheId == t.DeliveryRecordId && a.LineId == l.SalesRecordId && a.ReleasedAt == null) < tl.ConvertedCrabs
                             orderby t.DueDate, o.DepositedAt, o.OrderId, t.Seq
                             select new { TrancheId = t.DeliveryRecordId, LineId = l.SalesRecordId, o.OrderId }).FirstOrDefaultAsync(ct);
-        if (target is null) return;
-        await AddAsync(crab, decision, target.OrderId, target.LineId, target.TrancheId, substitution: false, ct);
+        if (target is not null)
+        {
+            await AddAsync(crab, decision, target.OrderId, target.LineId, target.TrancheId, substitution: false, ct);
+            return;
+        }
+
+        var spec = await db.ProductSpecifications.AsNoTracking().SingleOrDefaultAsync(s => s.OfferRecordId == specId, ct);
+        if (spec is null) return;
+
+        var fallback = await (from tl in db.DeliveryTrancheLines
+                              join t in db.DeliveryTranches on tl.TrancheId equals t.DeliveryRecordId
+                              join l in db.SalesOrderLines on tl.LineId equals l.SalesRecordId
+                              join o in db.SalesOrders on t.OrderId equals o.OrderId
+                              where o.BatchId == crab.BatchId && o.OrderType == "PreOrder" && OrderStatus.Allocatable.Contains(o.Status)
+                                    && (t.Status == "Planned" || t.Status == "Allocated")
+                                    && l.Spec.CrabType == spec.CrabType && l.Spec.SizeCode == spec.SizeCode && spec.GradeRank >= l.Spec.GradeRank
+                                    && (l.MinGradeCode == null || spec.GradeRank >= (l.MinGradeCode == "SPECIAL" ? 2 : 1))
+                                    && db.InventoryAllocations.Count(a => a.TrancheId == t.DeliveryRecordId && a.LineId == l.SalesRecordId && a.ReleasedAt == null) < tl.ConvertedCrabs
+                              orderby t.DueDate, o.DepositedAt, o.OrderId, t.Seq
+                              select new { TrancheId = t.DeliveryRecordId, LineId = l.SalesRecordId, LineSpecId = l.SpecId, o.OrderId }).FirstOrDefaultAsync(ct);
+        if (fallback is null) return;
+        await AddAsync(crab, decision, fallback.OrderId, fallback.LineId, fallback.TrancheId, substitution: spec.OfferRecordId != fallback.LineSpecId, ct);
     }
 
     /// <summary>

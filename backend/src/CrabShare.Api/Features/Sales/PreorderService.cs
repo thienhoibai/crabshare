@@ -105,7 +105,7 @@ public sealed partial class PreorderService(AppDbContext db, ICurrentUser me, Ti
             var deposit = (long)decimal.Round(estimated * rate / 100m, 0, MidpointRounding.AwayFromZero);
             var holdMinutes = await parameters.GetIntAsync(ParamKeys.OrderHoldMinutes, moment, ct);
             var hold = now.AddMinutes(holdMinutes);
-            var closesAt = batch.BatchMode == "P" ? batch.FundingDeadline : batch.PreorderDeadline;
+            var closesAt = batch.BatchMode == "P" ? null : batch.PreorderDeadline;
             if (closesAt is { } close && close < hold) hold = close;
 
             var recipientName = (req.RecipientName ?? site.ContactName ?? site.Name).Trim();
@@ -161,7 +161,8 @@ public sealed partial class PreorderService(AppDbContext db, ICurrentUser me, Ti
 
     internal static bool AcceptsPreorders(Batch b, DateTimeOffset now)
         => b.BatchMode == "P"
-            ? b.Status == "Funding" && b.CapitalClosedAt == null && b.FundingOpenAt <= now && b.FundingDeadline > now
+            ? (b.Status == "Funding" && b.CapitalClosedAt == null && b.FundingOpenAt <= now && b.FundingDeadline > now)
+              || b.Status is "Sourcing" or "InProduction"
             : b.Status == "Sourcing" && b.PreorderDeadline > now;
 
     private static int GradeRank(string grade) => grade == "SPECIAL" ? 2 : 1;
@@ -198,10 +199,16 @@ public sealed partial class PreorderService(AppDbContext db, ICurrentUser me, Ti
         return (totals.Values.Sum(), totals);
     }
 
-    /// <summary>BR-055: số con đặt trước được tại thời điểm đặt.</summary>
+    /// <summary>BR-055: số con đặt trước được tại thời điểm đặt (khi đang nuôi trừ đi số con đã chết không thả bù).</summary>
     internal async Task<int> SellableAsync(Batch batch, CancellationToken ct)
     {
-        if (batch.BatchMode != "P" || batch.FundedQuantity is not null) return batch.FundedQuantity ?? batch.SeedQuantity;
+        if (batch.BatchMode == "P" && batch.FundedQuantity is { } funded)
+        {
+            var dead = await db.CrabUnits.CountAsync(c => c.BatchId == batch.BatchId && c.InventoryStatus == "Dead", ct);
+            var restocked = await db.BoxAssignments.CountAsync(a => a.BatchId == batch.BatchId && a.Reason == "Restock", ct);
+            return Math.Max(0, funded - Math.Max(0, dead - restocked));
+        }
+        if (batch.BatchMode != "P") return batch.FundedQuantity ?? batch.SeedQuantity;
         var confirmed = await db.Contributions.Where(c => c.BatchId == batch.BatchId && c.Status == "Confirmed").SumAsync(c => (decimal?)c.Amount, ct) ?? 0;
         return BatchExploreService.SellableCrabs(batch, (long)confirmed);
     }
@@ -291,6 +298,14 @@ public sealed partial class PreorderService(AppDbContext db, ICurrentUser me, Ti
     {
         var today = DeliveryToday(now);
         var receipt = batch.ExpectedReceiptDate ?? today.AddDays(30);
+        var planned = receipt.AddDays(batch.HasHolding ? batch.CycleDays + 2 : 2);
+        return planned < today ? today : planned;
+    }
+
+    private static DateOnly MinimumDueDate(Batch batch, DateTimeOffset now)
+    {
+        var today = DeliveryToday(now);
+        var receipt = batch.ExpectedReceiptDate ?? today.AddDays(30);
         var planned = receipt.AddDays(batch.HasHolding ? batch.CycleDays : 2);
         return planned < today ? today : planned;
     }
@@ -305,7 +320,7 @@ public sealed partial class PreorderService(AppDbContext db, ICurrentUser me, Ti
         {
             if (t.DueDate < today)
                 throw new BusinessRuleException("preorder.tranche_date", "Ngày giao không được trước hôm nay (giờ Việt Nam).");
-            if (t.DueDate < DefaultDueDate(batch, now))
+            if (t.DueDate < MinimumDueDate(batch, now))
                 throw new BusinessRuleException("preorder.tranche_date", "Ngày giao sớm hơn thời điểm lô hoàn tất lưu nuôi hoặc chuẩn bị.");
             if (new DateTimeOffset(t.DueDate.ToDateTime(t.ReceiveTime ?? new TimeOnly(10,0)), TimeSpan.FromHours(7)) <= now)
                 throw new BusinessRuleException("preorder.tranche_date", "Giờ nhận hàng đã qua. Hãy chọn một giờ nhận mới.");

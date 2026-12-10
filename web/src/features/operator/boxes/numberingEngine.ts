@@ -169,6 +169,35 @@ export function suggestNextSlotNumber(allFarmSlots: readonly BoxLayoutItem[], pr
   return max + 1
 }
 
+/** Tự tăng mã hộp vừa đặt sang mã kế tiếp chưa dùng trong trại (giữ nguyên tiền tố và độ dài đệm số 0 nếu có). */
+export function advanceSlotCode(placedCode: string, allFarmSlots: readonly BoxLayoutItem[]): string {
+  const trimmed = placedCode.trim()
+  const used = new Set<string>()
+  if (trimmed) used.add(trimmed.toLowerCase())
+  for (const s of allFarmSlots) {
+    if (s.slotCode) used.add(s.slotCode.trim().toLowerCase())
+  }
+
+  const m = /^(.*?)(\d+)$/.exec(trimmed)
+  if (m) {
+    const prefix = m[1]
+    const digits = m[2]
+    const width = digits.startsWith('0') ? digits.length : 1
+    let nextNum = Number(digits) + 1
+    while (nextNum <= 10_000_000) {
+      const candidate = `${prefix}${width <= 1 ? String(nextNum) : String(nextNum).padStart(width, '0')}`
+      if (candidate.length <= 30 && !used.has(candidate.toLowerCase())) {
+        return candidate
+      }
+      nextNum++
+    }
+  }
+
+  let fallback = suggestNextSlotNumber(allFarmSlots)
+  while (used.has(String(fallback))) fallback++
+  return String(fallback)
+}
+
 /** Gợi ý số thứ tự kệ tiếp theo trong dãy mặc định (luôn lấy max + 1, không tái sử dụng số kệ đã xoá ở giữa). */
 export function suggestNextRackNo(allFarmSlots: readonly BoxLayoutItem[], rowCode = 'A'): number {
   const target = rowCode.trim().toUpperCase()

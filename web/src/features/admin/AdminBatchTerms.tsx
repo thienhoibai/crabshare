@@ -71,6 +71,13 @@ export default function AdminBatchTerms({ detail }: { detail: AdminBatch }) {
 }
 
 export function BatchOffersPanel({ batch: b }: { batch: BatchResponse }) {
+  const batchCap = b.fundedQuantity ?? b.plannedQuantity
+  const totalOffered = b.offers.reduce((n, o) => n + o.offeredQuantity, 0)
+  const isSharedCap =
+    b.offers.length > 0 &&
+    (totalOffered > batchCap ||
+      (b.batchMode === 'P' && b.offers.some((o) => o.offeredQuantity >= batchCap)))
+
   return (
     <OpPanel title="Chào giá theo quy cách" subtitle="Giá tính theo kg nghiệm thu khi giao.">
       <OpTable
@@ -87,13 +94,25 @@ export function BatchOffersPanel({ batch: b }: { batch: BatchResponse }) {
           },
           { key: 'price', header: 'Giá mỗi kg', num: true, cell: (o) => <Money value={o.pricePerKg} /> },
           { key: 'weight', header: 'Mỗi con', num: true, cell: (o) => `${o.conversionWeightG} g` },
-          { key: 'qty', header: 'Chào bán', num: true, cell: (o) => `${o.offeredQuantity} con` },
+          {
+            key: 'qty',
+            header: 'Chào bán',
+            num: true,
+            cell: (o) => (isSharedCap ? `Tối đa ${batchCap} con` : `${o.offeredQuantity} con`),
+          },
         ]}
         foot={b.offers.length > 1 ? (
-          <tr>
-            <td colSpan={4}>Tổng</td>
-            <td className="is-num"><b>{b.offers.reduce((n, o) => n + o.offeredQuantity, 0)} con</b></td>
-          </tr>
+          isSharedCap ? (
+            <tr>
+              <td colSpan={4}>Trần chung toàn Lô</td>
+              <td className="is-num"><b>Tối đa {batchCap} con (dùng chung giữa các cỡ)</b></td>
+            </tr>
+          ) : (
+            <tr>
+              <td colSpan={4}>Tổng</td>
+              <td className="is-num"><b>{totalOffered} con</b></td>
+            </tr>
+          )
         ) : undefined}
       />
     </OpPanel>
