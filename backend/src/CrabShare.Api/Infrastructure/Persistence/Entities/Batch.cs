@@ -32,6 +32,8 @@ public partial class Batch
 
     public short RestockCutoffDays { get; set; }
 
+    public short SourcingLeadDays { get; set; } = 3;
+
     public decimal MinViableCapital { get; set; }
 
     /// <summary>Lô P: tỷ lệ đặt trước tối thiểu để mở Lô (%, BR-077), người nuôi khai ở form Lô. Lô T, A: null.</summary>

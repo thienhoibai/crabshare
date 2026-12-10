@@ -62,13 +62,13 @@ export default function RegisterPage() {
   const [attempted, setAttempted] = useState(false)
 
   const trimmedPhone = phone.trim()
-  const phoneDigits = trimmedPhone.replace(/\D/g, '')
-  const phoneValid = /^[\d\s+().-]{9,15}$/.test(trimmedPhone) && phoneDigits.length >= 9 && phoneDigits.length <= 15
+  const normalizedPhone = trimmedPhone.replace(/[ ().-]/g, '')
+  const phoneValid = /^(?:0|\+84)[1-9][0-9]{8,9}$/.test(normalizedPhone)
 
   const errors = {
     fullName: fullName.trim() ? '' : 'Nhập họ và tên của bạn.',
-    phone: !trimmedPhone ? 'Nhập số điện thoại liên hệ.' : phoneValid ? '' : 'Nhập số điện thoại hợp lệ (9–15 chữ số).',
-    email: /^[^\s@]+@[^\s@]+$/.test(email.trim()) ? '' : 'Nhập địa chỉ email hợp lệ.',
+    phone: !trimmedPhone ? 'Nhập số điện thoại liên hệ.' : phoneValid ? '' : 'Nhập số điện thoại Việt Nam hợp lệ (VD: 0901234567 hoặc +84901234567).',
+    email: /^[^\s@]+@[^\s@]+\.[^\s@]{2,}$/.test(email.trim()) ? '' : 'Nhập địa chỉ email hợp lệ.',
     password: password.length >= 8 ? '' : 'Mật khẩu cần ít nhất 8 ký tự.',
     terms: terms ? '' : 'Bạn cần đồng ý điều khoản sử dụng.',
   }

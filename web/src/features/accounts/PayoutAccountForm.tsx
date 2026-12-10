@@ -5,6 +5,7 @@ import { Landmark } from '../../shared/ui/icons'
 import type { PayoutProfileResponse } from '../../shared/api/api.gen'
 import { useAuthStore } from '../../shared/auth/authStore'
 import { Field, Input, OpBadge, OpBtn, OpNote, QueryView, errorMessage, type Tone } from '../../shared/ui/console'
+import { VN_BANKS, isSupportedVnBankCode, normalizeVnBankCode } from '../../shared/lib/vnBanks'
 import { usePayoutProfile, useSavePayout, type PayoutOwner } from './paymentProfilesApi'
 
 const MATCH: Record<string, [string, Tone]> = {
@@ -21,7 +22,7 @@ const ACCOUNT: Record<string, [string, Tone]> = {
 function Editor({ profile, owner }: { profile: PayoutProfileResponse; owner: PayoutOwner }) {
   const account = profile.account
   const save = useSavePayout(owner)
-  const [bankCode, setBankCode] = useState(account?.bankCode ?? '')
+  const [bankCode, setBankCode] = useState(() => normalizeVnBankCode(account?.bankCode))
   const [accountNo, setAccountNo] = useState(account?.accountNo ?? '')
   const [holder, setHolder] = useState(account?.accountHolderName ?? profile.expectedHolderName)
   // Tài khoản khớp tên mà bị khoá là do Admin khoá: không tự mở lại bằng cách lưu.
@@ -29,8 +30,16 @@ function Editor({ profile, owner }: { profile: PayoutProfileResponse; owner: Pay
   const verified = profile.recipientVerified !== false
   const disabled = adminLocked || !verified
 
-  const bankValid = /^[A-Za-z0-9_-]{1,20}$/.test(bankCode.trim())
-  const accountValid = /^[0-9]{4,30}$/.test(accountNo.trim())
+  const bankValid = isSupportedVnBankCode(bankCode)
+  const hasLegacyUnknownBank = Boolean(bankCode.trim()) && !bankValid
+  const accountDigits = accountNo.trim()
+  const accountValid = /^[0-9]{4,30}$/.test(accountDigits)
+  const accountError = accountDigits.length > 0 && !accountValid
+    ? 'Số tài khoản cần từ 4 đến 30 chữ số.'
+    : undefined
+  const bankError = hasLegacyUnknownBank
+    ? 'Mã ngân hàng không thuộc danh sách hỗ trợ NAPAS / VietQR (VD: VCB, BIDV, MB, TCB, ACB).'
+    : undefined
   const holderValid = holder.trim().length > 0
   const valid = bankValid && accountValid && holderValid
 
@@ -85,20 +94,38 @@ function Editor({ profile, owner }: { profile: PayoutProfileResponse; owner: Pay
             label="Mã ngân hàng"
             required
             htmlFor={ids.bankCode}
-            hint="Ví dụ: VCB, BIDV, TCB"
+            error={bankError}
+            hint="Chọn hoặc nhập mã ngân hàng NAPAS / VietQR (VD: VCB, BIDV, MB, TCB)"
             descriptionId={`${ids.bankCode}-desc`}
           >
             <Input
               id={ids.bankCode}
+              list={`${ids.bankCode}-list`}
               value={bankCode}
-              onChange={(e) => setBankCode(e.target.value)}
+              onChange={(e) => setBankCode(normalizeVnBankCode(e.target.value))}
               maxLength={20}
-              autoCapitalize="characters"
+              autoComplete="off"
+              placeholder="VD: VCB, BIDV, MB..."
+              aria-invalid={bankError ? true : undefined}
               aria-describedby={`${ids.bankCode}-desc`}
               disabled={disabled}
             />
+            <datalist id={`${ids.bankCode}-list`}>
+              {VN_BANKS.map((bank) => (
+                <option key={bank.code} value={bank.code}>
+                  {bank.shortName} ({bank.fullName})
+                </option>
+              ))}
+            </datalist>
           </Field>
-          <Field label="Số tài khoản" required htmlFor={ids.accountNo}>
+          <Field
+            label="Số tài khoản"
+            required
+            htmlFor={ids.accountNo}
+            error={accountError}
+            hint="Từ 4 đến 30 chữ số"
+            descriptionId={`${ids.accountNo}-desc`}
+          >
             <Input
               id={ids.accountNo}
               value={accountNo}
@@ -106,6 +133,8 @@ function Editor({ profile, owner }: { profile: PayoutProfileResponse; owner: Pay
               maxLength={30}
               inputMode="numeric"
               autoComplete="off"
+              aria-invalid={accountError ? true : undefined}
+              aria-describedby={`${ids.accountNo}-desc`}
               disabled={disabled}
             />
           </Field>

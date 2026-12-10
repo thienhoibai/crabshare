@@ -50,6 +50,7 @@ const FIELD_LABELS: Record<string, string> = {
   'batch.planned_quantity': 'Sản lượng kế hoạch',
   'batch.holding_mode': 'Hình thức nuôi',
   'batch.cycle_days': 'Số ngày nuôi dự kiến',
+  'batch.sourcing_lead_days': 'Thời gian chuẩn bị giống sau chốt vốn',
   'batch.expected_receipt_date': 'Ngày nhận cua dự kiến',
   'batch.sale_days': 'Số ngày bán sau thu hoạch',
   'batch.min_viable_capital': 'Vốn tối thiểu khả thi',
@@ -109,6 +110,8 @@ function parseInline(
         || val === '…………'
         || val.startsWith('(điền khi')
         || val === 'Admin đặt khi duyệt Lô'
+        || val.startsWith('Trong vòng ')
+        || val.startsWith('Chưa khai tài khoản')
 
       if (isPending) {
         runs.push({ kind: 'pending', key, text: val || '…………', bold })

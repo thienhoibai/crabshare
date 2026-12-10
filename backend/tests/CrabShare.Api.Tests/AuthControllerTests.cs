@@ -1,6 +1,8 @@
+using System.ComponentModel.DataAnnotations;
 using System.Net;
 using System.Net.Http.Json;
 using System.Text.Json;
+using CrabShare.Api.Features.Auth;
 using Microsoft.AspNetCore.Mvc.Testing;
 
 namespace CrabShare.Api.Tests;
@@ -48,6 +50,39 @@ public class AuthControllerTests(WebApplicationFactory<Program> factory) : IClas
             new { email = "a@b.vn", password = "12345678", fullName = "A", phone = "0901234567", role = "PlatformAdmin" });
 
         Assert.Equal(HttpStatusCode.BadRequest, response.StatusCode);
+    }
+
+    [Theory]
+    [InlineData("test@abc", "0901234567", "Email")]
+    [InlineData("user@crabshare.demo", "000000000", "Phone")]
+    [InlineData("user@crabshare.demo", "123456789", "Phone")]
+    public async Task Dang_ky_chan_email_thieu_ten_mien_va_sdt_rac(string email, string phone, string expectedField)
+    {
+        var response = await Client().PostAsJsonAsync("/api/auth/register",
+            new { email, password = "Password123", fullName = "Nguyen Van A", phone, role = "Customer" });
+
+        Assert.Equal(HttpStatusCode.BadRequest, response.StatusCode);
+        var errors = (await response.Content.ReadFromJsonAsync<JsonElement>()).GetProperty("errors");
+        Assert.True(errors.TryGetProperty(expectedField, out _), $"Expected validation error on {expectedField}");
+    }
+
+    [Theory]
+    [InlineData("a@test.local", "0918 881 101")]
+    [InlineData("a@b.vn", "+84 918-881-101")]
+    [InlineData("user@crabshare.demo", "0901234567")]
+    public void Dang_ky_chap_nhan_email_co_ten_mien_va_sdt_vn_dinh_dang(string email, string phone)
+    {
+        var req = new RegisterRequest
+        {
+            Email = email,
+            Password = "Password123",
+            FullName = "Nguyen Van A",
+            Phone = phone,
+            Role = SelfRegisterRole.Customer,
+        };
+        var results = new List<ValidationResult>();
+        var isValid = Validator.TryValidateObject(req, new ValidationContext(req), results, validateAllProperties: true);
+        Assert.True(isValid, string.Join("; ", results.Select(r => r.ErrorMessage)));
     }
 
     [Fact]

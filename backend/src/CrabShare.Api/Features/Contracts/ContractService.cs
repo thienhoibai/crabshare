@@ -546,7 +546,7 @@ public sealed class ContractService(
     private static string InvestorName(Investor investor) => investor.User.FullName;
 
     /// <summary>
-    /// Dữ liệu điền vào {{placeholder}} của mẫu hợp đồng (CT-2026-01, CT-2026-02, CT-2026-03). Trường chưa có dữ liệu để trống: mẫu in "—", không in số 0.
+    /// Dữ liệu điền vào {{placeholder}} của mẫu hợp đồng (CT-2026-01..CT-2026-04). Trường chưa có dữ liệu để trống: mẫu in "—", không in số 0.
     /// Các khoá annex.* là các dòng bảng Markdown của phụ lục (chi phí, mốc, bậc thù lao, chào giá), luôn có ít nhất một dòng.
     /// </summary>
     /// <remarks>
@@ -579,10 +579,14 @@ public sealed class ContractService(
         var representative = await db.OperatorMembers.AsNoTracking()
             .Where(m => m.OperatorId == batch.OperatorId && m.MemberRole == "Owner").OrderBy(m => m.JoinedAt)
             .Select(m => m.User.FullName).FirstOrDefaultAsync(ct);
-        var operatorAccount = await db.PayoutAccounts.AsNoTracking()
-            .Where(a => a.OwnerOperatorId == batch.OperatorId && a.Status == "Active").OrderByDescending(a => a.UpdatedAt).FirstOrDefaultAsync(ct);
-        var investorAccount = investor is null ? null : await db.PayoutAccounts.AsNoTracking()
-            .Where(a => a.OwnerUserId == investor.UserId && a.Status == "Active").OrderByDescending(a => a.UpdatedAt).FirstOrDefaultAsync(ct);
+        var operatorAccountText = await ReadPayoutTextAsync(
+            q => q.Where(a => a.OwnerOperatorId == batch.OperatorId && a.Status == "Active"),
+            preview
+                ? "Chưa khai tài khoản nhận tiền trên CrabShare (cần bổ sung trước khi giải ngân)"
+                : "tài khoản nhận tiền của hộ nuôi đã xác minh trên CrabShare", ct);
+        var investorAccountText = investor is null ? Blank : await ReadPayoutTextAsync(
+            q => q.Where(a => a.OwnerUserId == investor.UserId && a.Status == "Active"),
+            "tài khoản nhận tiền của Bên B đã xác minh trên CrabShare", ct);
         // Tham số nền tảng đọc theo lúc Lô mở gọi vốn (BR-218); thiếu tham số thì để trống, không chặn việc lập hợp đồng
         var paramsAt = await parameters.SnapshotAsync(batch.FundingOpenAt ?? now, ct);
         string Param(string key) => paramsAt.TryGetValue(key, out var v) ? v.ToString("0.##", Vi) : "";
@@ -618,13 +622,13 @@ public sealed class ContractService(
             ["operator.tax_code"] = batch.Operator.TaxCode,
             ["operator.farm_address"] = batch.Operator.FarmAddress,
             ["operator.representative"] = representative is null ? "" : $"{representative}, chủ hộ nuôi trên CrabShare",
-            ["operator.payout_account"] = AccountText(operatorAccount, "tài khoản nhận tiền của hộ nuôi đã xác minh trên CrabShare"),
+            ["operator.payout_account"] = operatorAccountText,
             ["investor.full_name"] = investor is null ? "(điền khi nhà đầu tư giữ chỗ)" : InvestorName(investor),
             ["investor.id_or_tax_code"] = investor is null ? Blank
                 : investor.VerifiedAt is { } verified
                     ? $"đã xác minh danh tính (eKYC) ngày {verified.ToOffset(TimeSpan.FromHours(7)):dd/MM/yyyy}"
                     : "chưa xác minh danh tính",
-            ["investor.payout_account"] = investor is null ? Blank : AccountText(investorAccount, "tài khoản nhận tiền của Bên B đã xác minh trên CrabShare"),
+            ["investor.payout_account"] = investorAccountText,
             ["batch.batch_code"] = batch.BatchCode,
             ["batch.title"] = batch.Title,
             ["batch.seed_quantity"] = batch.SeedQuantity.ToString("N0", Vi),
@@ -655,7 +659,10 @@ public sealed class ContractService(
                 : "Mua về, kiểm phẩm rồi giao, không lưu nuôi tại trại",
             ["batch.funding_deadline"] = batch.FundingDeadline is { } deadline ? deadline.ToOffset(TimeSpan.FromHours(7)).ToString("HH:mm 'ngày' dd/MM/yyyy", Vi)
                 : preview ? "Admin đặt khi duyệt Lô" : "",
-            ["batch.expected_receipt_date"] = (batch.ExpectedReceiptDate ?? plans.FirstOrDefault()?.PlannedDate) is { } receipt ? receipt.ToString("dd/MM/yyyy", Vi) : "",
+            ["batch.sourcing_lead_days"] = batch.SourcingLeadDays.ToString(Vi),
+            ["batch.expected_receipt_date"] = (batch.ExpectedReceiptDate ?? plans.FirstOrDefault()?.PlannedDate) is { } receipt
+                ? receipt.ToString("dd/MM/yyyy", Vi)
+                : $"Trong vòng {batch.SourcingLeadDays} ngày sau hạn gọi vốn",
             ["batch.min_viable_capital"] = Vnd(batch.MinViableCapital),
             ["batch.target_capital"] = Vnd(approved ? batch.TargetCapital : perCrab > 0 ? perCrab * planned : null),
             ["batch.min_contribution"] = Vnd(batch.FundingOpenAt is null ? ParamValue(ParamKeys.MinContributionVnd) : batch.MinContribution),
@@ -668,7 +675,7 @@ public sealed class ContractService(
             ["batch.milestones"] = string.Join("; ", plans.Select(p => $"mốc {p.TrancheNo} {p.MilestoneName ?? p.MilestoneKind} {p.Pct?.ToString("0.##", Vi)}%")),
             ["batch.sale_days"] = batch.SaleDays?.ToString(Vi) ?? "",
             ["batch.committed_buyer"] = batch.OfftakeBuyerPartyId is { } buyer
-                ? await db.Parties.Where(p => p.PartyId == buyer).Select(p => p.LegalName).SingleAsync(ct) : "",
+                ? await db.Parties.Where(p => p.PartyId == buyer).Select(p => p.LegalName).SingleOrDefaultAsync(ct) ?? "" : "",
             ["batch.floor_price_per_kg"] = Vnd(batch.FloorPricePerKg),
             ["settlement.feedback_days"] = Param(ParamKeys.SettlementFeedbackDays) is { Length: > 0 } days ? days : "7",
             ["param.hold_minutes"] = Param(ParamKeys.ContributionHoldMinutes),
@@ -687,14 +694,6 @@ public sealed class ContractService(
                 : string.Join("\n", offers.Select(o => $"| {Cell(o.Name)} | {o.ConversionWeightG.ToString("N0", Vi)} g | {o.PricePerKg.ToString("N0", Vi)} |")),
         };
 
-        static string AccountText(PayoutAccount? account, string fallback)
-        {
-            if (account is null) return fallback;
-            var digits = new string(account.AccountNo.Where(char.IsLetterOrDigit).ToArray());
-            var tail = digits.Length >= 4 ? digits[^4..] : digits;
-            return $"{account.BankCode}, số tài khoản ••••{tail}, chủ tài khoản {account.AccountHolderName}";
-        }
-
         static string TierRange(decimal from, decimal to)
             => to >= 100 ? $"Từ {from.ToString("0.##", Vi)}% đến 100%" : $"Từ {from.ToString("0.##", Vi)}% đến dưới {to.ToString("0.##", Vi)}%";
 
@@ -705,6 +704,25 @@ public sealed class ContractService(
 
         // Ô bảng không được chứa dấu | hay xuống dòng
         static string Cell(string? value) => (value ?? "").Replace('|', '/').Replace('\n', ' ').Replace('\r', ' ').Trim();
+    }
+
+    /// <summary>Đọc mô tả tài khoản nhận tiền cho hợp đồng; nếu bản ghi cũ không giải mã được số tài khoản thì vẫn giữ ngân hàng và tên chủ tài khoản để không làm gián đoạn lập hợp đồng.</summary>
+    private async Task<string> ReadPayoutTextAsync(Func<IQueryable<PayoutAccount>, IQueryable<PayoutAccount>> filter, string fallback, CancellationToken ct)
+    {
+        var ordered = filter(db.PayoutAccounts.AsNoTracking()).OrderByDescending(a => a.UpdatedAt);
+        try
+        {
+            var account = await ordered.FirstOrDefaultAsync(ct);
+            if (account is null) return fallback;
+            var digits = new string(account.AccountNo.Where(char.IsLetterOrDigit).ToArray());
+            var tail = digits.Length >= 4 ? digits[^4..] : digits;
+            return $"{account.BankCode}, số tài khoản ••••{tail}, chủ tài khoản {account.AccountHolderName}";
+        }
+        catch (CryptographicException)
+        {
+            var masked = await ordered.Select(a => new { a.BankCode, a.AccountHolderName }).FirstOrDefaultAsync(ct);
+            return masked is null ? fallback : $"{masked.BankCode}, chủ tài khoản {masked.AccountHolderName}";
+        }
     }
 
     private DateTimeOffset Now() => AuditChain.Timestamp(clock.GetUtcNow());

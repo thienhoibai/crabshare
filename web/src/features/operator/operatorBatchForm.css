@@ -381,24 +381,325 @@
   display: flex;
   align-items: stretch;
   gap: 8px;
-}
-
-.bf-select-add > .op-select {
-  flex: 1 1 auto;
   min-width: 0;
 }
 
-.bf-select-add > .rd-btn {
+.bf-select-add > select,
+.bf-select-add > .op-select,
+.bf-select-add > .rd-select {
+  flex: 1 1 0;
+  min-width: 0;
+  width: 100%;
+}
+
+.bf-select-add > .rd-btn,
+.bf-select-add > button {
   flex: none;
+  white-space: nowrap;
   padding-inline: 14px;
 }
 
-/* ---------- gợi ý tỷ lệ dự phòng hao hụt ---------- */
-.bf-reserve-presets {
+/* ---------- thông tin 1 trại nuôi gọn ---------- */
+.bf-site-badge {
   display: flex;
   flex-wrap: wrap;
   align-items: center;
-  gap: 8px;
+  justify-content: space-between;
+  gap: 8px 16px;
+  padding: 10px 14px;
+  border-radius: 14px;
+  background: var(--input);
+  border: 1px solid var(--line);
+  font-size: 14px;
+  color: var(--fg);
+}
+
+/* ---------- bảng dự toán chi phí RAS (5a–5c) ---------- */
+.bf-cost-stack {
+  display: grid;
+  gap: 14px;
+}
+
+.bf-cost-card {
+  display: grid;
+  gap: 12px;
+  padding: 14px 16px;
+  border-radius: 16px;
+  border: 1px solid var(--line);
+  background: var(--surface);
+}
+
+.bf-cost-card__head {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: flex-start;
+  justify-content: space-between;
+  gap: 8px 16px;
+}
+
+.bf-cost-card__title {
+  font-size: 14.5px;
+  font-weight: 700;
+  color: var(--fg);
+}
+
+.bf-cost-card__sub {
+  margin: 2px 0 0;
   font-size: 13px;
   color: var(--muted);
+  line-height: 1.45;
+}
+
+.bf-cost-card__total {
+  font-size: 15px;
+  font-weight: 700;
+  color: var(--fg);
+  white-space: nowrap;
+}
+
+.bf-cost-calc-toggle {
+  display: flex;
+  align-items: flex-end;
+  padding-bottom: 2px;
+}
+
+.bf-cost-calc {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr)) auto;
+  gap: 10px;
+  align-items: end;
+  padding: 12px;
+  border-radius: 12px;
+  background: var(--input);
+  border: 1px dashed var(--line);
+}
+
+@media (max-width: 640px) {
+  .bf-cost-calc {
+    grid-template-columns: minmax(0, 1fr);
+  }
+}
+
+.bf-cost-calc__apply {
+  display: flex;
+  align-items: flex-end;
+}
+
+.bf-cost-extras {
+  display: grid;
+  gap: 10px;
+}
+
+.bf-cost-extra-row {
+  display: grid;
+  grid-template-columns: minmax(0, 1.4fr) minmax(0, 1fr) auto;
+  gap: 10px;
+  align-items: end;
+  padding: 12px 14px;
+  border-radius: 14px;
+  border: 1px solid var(--line);
+  background: var(--surface);
+}
+
+@media (max-width: 640px) {
+  .bf-cost-extra-row {
+    grid-template-columns: minmax(0, 1fr);
+  }
+}
+
+.bf-inline-link {
+  border: 0;
+  padding: 0;
+  background: transparent;
+  color: var(--accent);
+  font: inherit;
+  font-weight: 600;
+  cursor: pointer;
+  text-decoration: underline;
+  text-underline-offset: 2px;
+}
+
+/* ---------- Poka-Yoke chips (%) ---------- */
+.bf-chips-row {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 10px;
+}
+
+.bf-chips {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 6px;
+}
+
+.bf-chip {
+  padding: 6px 12px;
+  border-radius: 999px;
+  border: 1px solid var(--line);
+  background: var(--surface);
+  color: var(--fg);
+  font-size: 13px;
+  font-weight: 600;
+  cursor: pointer;
+  white-space: nowrap;
+  transition: background-color 0.15s, border-color 0.15s, color 0.15s;
+}
+
+.bf-chip:hover:not(:disabled) {
+  background: var(--input);
+}
+
+.bf-chip.is-on {
+  background: var(--fg);
+  color: var(--bg);
+  border-color: var(--fg);
+}
+
+.bf-chip:disabled {
+  opacity: 0.45;
+  cursor: not-allowed;
+}
+
+.bf-chips-input {
+  width: 112px;
+  flex: none;
+}
+
+.bf-derived-note {
+  margin: 0;
+  font-size: 13.5px;
+  line-height: 1.45;
+  color: var(--fg);
+}
+
+/* ---------- thanh kết quả dự toán & 3 mốc giải ngân ---------- */
+.bf-budget-result {
+  display: grid;
+  gap: 14px;
+  padding: 14px 16px;
+  border-radius: 16px;
+  background: var(--input);
+  border: 1px solid var(--line);
+}
+
+.bf-budget-result__kpis {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: 12px;
+}
+
+.bf-budget-result__label {
+  display: block;
+  font-size: 12px;
+  font-weight: 600;
+  color: var(--muted);
+  margin-bottom: 3px;
+}
+
+.bf-budget-result__val {
+  font-size: 17px;
+  font-weight: 700;
+  color: var(--fg);
+}
+
+.bf-milestones-preview {
+  display: grid;
+  gap: 8px;
+}
+
+.bf-milestones-bar {
+  display: flex;
+  height: 10px;
+  border-radius: 999px;
+  overflow: hidden;
+  background: var(--surface-2);
+  gap: 2px;
+}
+
+.bf-milestones-bar__seg {
+  min-width: 4px;
+  transition: width 0.2s ease;
+}
+
+.bf-milestones-bar__seg.is-receipt,
+.bf-milestones-dot.is-receipt {
+  background: var(--accent);
+}
+
+.bf-milestones-bar__seg.is-midcycle,
+.bf-milestones-dot.is-midcycle {
+  background: var(--ok);
+}
+
+.bf-milestones-bar__seg.is-settlement,
+.bf-milestones-dot.is-settlement {
+  background: var(--warn, #d97706);
+}
+
+.bf-milestones-legend {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 8px 16px;
+  font-size: 12.5px;
+  color: var(--fg);
+}
+
+.bf-milestones-legend__item {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+}
+
+.bf-milestones-dot {
+  width: 8px;
+  height: 8px;
+  border-radius: 50%;
+  flex: none;
+}
+
+/* ---------- chào giá 1 ô & giá sàn 2 chiều ---------- */
+.bf-offers__toolbar {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: space-between;
+  gap: 10px 14px;
+  margin-bottom: 10px;
+}
+
+.bf-offers__cost-ref {
+  display: inline-flex;
+  align-items: baseline;
+  gap: 8px;
+  padding: 6px 12px;
+  border-radius: 12px;
+  background: var(--input);
+  border: 1px solid var(--line);
+  font-size: 13px;
+  color: var(--muted);
+}
+
+.bf-offers__cost-ref b {
+  color: var(--fg);
+  font-size: 14px;
+}
+
+.bf-offer__fields--single {
+  grid-template-columns: minmax(0, 280px);
+}
+
+.bf-floor-control {
+  display: grid;
+  gap: 8px;
+}
+
+.bf-tier-summary {
+  padding: 12px 14px;
+  border-radius: 14px;
+  background: var(--input);
+  border: 1px solid var(--line);
+  font-size: 13.5px;
+  line-height: 1.55;
+  color: var(--fg);
 }

@@ -381,6 +381,9 @@ public partial class AppDbContext : DbContext
             entity.Property(e => e.SeedQuantity)
                 .HasComment("Số con giống khoá")
                 .HasColumnName("seed_quantity");
+            entity.Property(e => e.SourcingLeadDays)
+                .HasDefaultValue((short)3, "df_batch_sourcing_lead_days")
+                .HasColumnName("sourcing_lead_days");
             entity.Property(e => e.Status)
                 .HasMaxLength(20)
                 .IsUnicode(false)

@@ -150,7 +150,7 @@ test('cổng khách hàng mở hồ sơ và thông báo ở góc phải', async 
   await expect(page.getByRole('heading', { name: 'Thông báo', level: 1 })).toBeVisible()
 })
 
-test('đặt theo số con và theo kg, chọn nơi nhận, gửi đơn, quét QR đặt cọc rồi sang trang đơn', { tag: '@smoke' }, async ({ page, api }) => {
+test('đặt theo số con, chọn nơi nhận, gửi đơn, quét QR đặt cọc rồi sang trang đơn', { tag: '@smoke' }, async ({ page, api }) => {
   await open(page, api)
   let paid = false
   api.post('/api/preorders', () => reply(201, orderPending))
@@ -163,25 +163,31 @@ test('đặt theo số con và theo kg, chọn nơi nhận, gửi đơn, quét Q
   api.get(`/api/preorders/${orderPending.orderNo}/deliveries`, noDeliveries(orderDeposited))
 
   await expect(page.getByText('P-2611-01 · Cua gạch')).toBeVisible()
+  await expect(page.getByLabel('Bạn mua cho')).toHaveCount(0)
+  await expect(page.getByLabel(/Đơn vị đặt/)).toHaveCount(0)
+  await expect(page.getByText('Ước tính', { exact: true })).toHaveCount(0)
+
   const largeSpec = page.getByRole('group', { name: 'Cua gạch L hạng A', exact: true })
   const mediumSpec = page.getByRole('group', { name: 'Cua gạch M hạng A', exact: true })
-  await expect(largeSpec).toContainText(`${vnd(520_000)} / kg · Còn 200 con`)
+  await expect(largeSpec).toContainText(`${vnd(520_000)} / kg · Khoảng 420 g/con · Tối đa 200 con`)
   // Chưa nhập gì: nút gửi khoá, không có câu báo lỗi nào.
   await expect(submit(page)).toBeDisabled()
-  await expect(aside(page)).toContainText('Số lượng0 con · 0 kg')
+  await expect(aside(page)).toContainText('Số lượng0 con')
+  await expect(aside(page)).not.toContainText('0 kg')
 
   await page.getByLabel('Số con Cua gạch L hạng A', { exact: true }).fill('30')
   await expect(largeSpec).toContainText(vnd(6_552_000))
-  await expect(largeSpec).toContainText('30 con · 12,6 kg')
-  await page.getByLabel('Đơn vị đặt Cua gạch M hạng A', { exact: true }).selectOption('ByKg')
-  await page.getByLabel('Số kg Cua gạch M hạng A', { exact: true }).fill('5')
-  // 5 kg quy ra số con theo khối lượng quy đổi 380 g, làm tròn lên.
-  await expect(mediumSpec).toContainText(vnd(2_400_000))
-  await expect(mediumSpec).toContainText('14 con · 5 kg')
+  await expect(largeSpec).toContainText('30 con')
+  await expect(largeSpec).not.toContainText('12,6 kg')
 
-  await expect(aside(page)).toContainText('Số lượng44 con · 17,6 kg')
-  await expect(aside(page)).toContainText(`Giá trị ước tính${vnd(8_952_000)}`)
-  await expect(aside(page)).toContainText(`Tiền cọc 30%${vnd(2_685_600)}`)
+  await page.getByLabel('Số con Cua gạch M hạng A', { exact: true }).fill('14')
+  await expect(mediumSpec).toContainText(vnd(2_553_600))
+  await expect(mediumSpec).toContainText('14 con')
+
+  await expect(aside(page)).toContainText('Số lượng44 con')
+  await expect(aside(page)).not.toContainText('kg')
+  await expect(aside(page)).toContainText(`Tổng tạm tính${vnd(9_105_600)}`)
+  await expect(aside(page)).toContainText(`Tiền cọc 30%${vnd(2_731_680)}`)
   await expect(aside(page)).toContainText('Đơn được giữ 30 phút để bạn chuyển cọc.')
 
   const receiver = aside(page).getByRole('combobox', { name: 'Địa chỉ nhận hàng' })
@@ -197,7 +203,7 @@ test('đặt theo số con và theo kg, chọn nơi nhận, gửi đơn, quét Q
     batchCode: batchP.batchCode,
     recipientName: sites[1].name, recipientPhone: sites[1].contactPhone!,
     deliverySiteId: 12,
-    lines: [{ specCode: 'RC-L-A', mode: 'ByCount', qtyCrabs: 30 }, { specCode: 'RC-M-A', mode: 'ByKg', qtyKg: 5 }],
+    lines: [{ specCode: 'RC-L-A', mode: 'ByCount', qtyCrabs: 30 }, { specCode: 'RC-M-A', mode: 'ByCount', qtyCrabs: 14 }],
     tranches: null,
   }
   expect(api.sent('POST', '/api/preorders').map((c) => c.body)).toEqual([body])
@@ -240,12 +246,7 @@ test('đơn dưới mức tối thiểu hoặc vượt số còn đặt được
   // Ô số con không cho nhập quá số còn lại của quy cách (200 con).
   await count.fill('250')
   await expect(count).toHaveValue('200')
-
-  // Theo kg thì không chặn được ở ô nhập: 90 kg là 237 con, quá 200 con còn lại.
-  await page.getByLabel('Đơn vị đặt Cua gạch M hạng A', { exact: true }).selectOption('ByKg')
-  await page.getByLabel('Số kg Cua gạch M hạng A', { exact: true }).fill('90')
-  await expect(aside(page)).toContainText('Cua gạch M hạng A chỉ còn 200 con.')
-  await expect(submit(page)).toBeDisabled()
+  await expect(submit(page)).toBeEnabled()
   expect(api.writes()).toEqual([])
 })
 
@@ -360,35 +361,44 @@ test('chia hai đợt giao thì gửi kèm ngày và số lượng từng đợt
   expect(api.sent('POST', '/api/preorders').map((c) => c.body)).toEqual([body])
 })
 
-test('chia đợt theo kg ở sát hạn mức làm tăng số con quy đổi vượt tồn thì chặn gửi', async ({ page, api }) => {
+test('giới hạn tổng Lô cập nhật realtime trên mọi quy cách khi chọn số con', async ({ page, api }) => {
   mockCustomer(api)
   api.get(`/api/batches/${batchP.batchCode}/availability`, {
     ...availabilityP,
-    remainingCrabs: 20,
-    minOrderCrabs: 10,
-    specs: availabilityP.specs.map((s) => (s.specCode === 'RC-M-A' ? { ...s, remaining: 20 } : s)),
+    remainingCrabs: 15,
+    minOrderCrabs: 1,
+    specs: [
+      { specCode: 'ROE-M-G1', specName: 'Cua gạch size M Cấp 1', pricePerKg: 500_000, conversionWeightG: 270, offeredQuantity: 70, committed: 58, remaining: 12 },
+      { specCode: 'ROE-L-G1', specName: 'Cua gạch size L Cấp 1', pricePerKg: 580_000, conversionWeightG: 320, offeredQuantity: 120, committed: 105, remaining: 15 },
+      { specCode: 'ROE-XL-SPECIAL', specName: 'Cua gạch size XL Đặc cấp', pricePerKg: 650_000, conversionWeightG: 370, offeredQuantity: 60, committed: 51, remaining: 9 },
+    ],
   })
   await signIn(page, 'Customer')
   await page.goto(URL)
-  await expect(page.getByRole('heading', { name: 'Đặt trước', level: 1 })).toBeVisible()
+  await expect(page.getByText('Lô còn tối đa 15 con')).toBeVisible()
+  await expect(page.getByText('Đã chọn 0/15 con (còn chọn thêm 15 con)')).toBeVisible()
 
-  await page.getByLabel('Đơn vị đặt Cua gạch M hạng A', { exact: true }).selectOption('ByKg')
-  await page.getByLabel('Số kg Cua gạch M hạng A', { exact: true }).fill('7.6')
-  // 7,6 kg / 380 g = đúng 20 con: vừa đủ hạn mức 20 con.
-  await expect(aside(page)).toContainText('Số lượng20 con · 7,6 kg')
+  const mInput = page.getByLabel('Số con Cua gạch size M Cấp 1', { exact: true })
+  const lInput = page.getByLabel('Số con Cua gạch size L Cấp 1', { exact: true })
+  const xlInput = page.getByLabel('Số con Cua gạch size XL Đặc cấp', { exact: true })
+
+  await mInput.fill('12')
+  await expect(page.getByText('Đã chọn 12/15 con (còn chọn thêm 3 con)')).toBeVisible()
+  // Các quy cách còn lại bị kẹp theo phần còn lại của tổng Lô (3 con), không bao giờ chọn được 12 + 15 + 9 = 36 con.
+  await lInput.fill('15')
+  await expect(lInput).toHaveValue('3')
+  await expect(page.getByText('Đã chọn 15/15 con (đã đủ giới hạn Lô)')).toBeVisible()
+  await expect(xlInput).toBeDisabled()
+  await expect(page.getByRole('button', { name: 'Tăng số con Cua gạch size L Cấp 1' })).toBeDisabled()
   await expect(submit(page)).toBeEnabled()
 
-  await aside(page).getByRole('button', { name: 'Chia nhiều đợt giao' }).click()
-  const split = page.getByRole('dialog', { name: 'Chia đợt giao' })
-  await split.getByLabel('Ngày đến hạn giao').nth(1).fill(dateFromNow(27))
-  // Chia 3,9 kg (11 con) + 3,7 kg (10 con) = 21 con > 20 con còn lại.
-  await split.getByLabel('Cua gạch M hạng A').nth(0).fill('3.9')
-  await split.getByLabel('Cua gạch M hạng A').nth(1).fill('3.7')
-  await split.getByRole('button', { name: 'Lưu lịch giao' }).click()
-  await expect(aside(page)).toContainText('Số lượng21 con · 7,6 kg')
-  await expect(aside(page)).toContainText('Cua gạch M hạng A chỉ còn 20 con.')
-  await expect(submit(page)).toBeDisabled()
-  expect(api.writes()).toEqual([])
+  // Dùng nút giảm 1 con trên size M -> size XL mở lại được tối đa 1 con.
+  await page.getByRole('button', { name: 'Giảm số con Cua gạch size M Cấp 1' }).click()
+  await expect(mInput).toHaveValue('11')
+  await expect(xlInput).toBeEnabled()
+  await page.getByRole('button', { name: 'Tăng số con Cua gạch size XL Đặc cấp' }).click()
+  await expect(xlInput).toHaveValue('1')
+  await expect(aside(page)).toContainText('Số lượng15 con')
 })
 
 test('máy chủ từ chối thì hiện lý do, không kèm số quy tắc, và vẫn ở lại trang', async ({ page, api }) => {

@@ -1,3 +1,4 @@
+using System.ComponentModel.DataAnnotations;
 using System.Net;
 using System.Net.Http.Json;
 using CrabShare.Api.Common.Auth;
@@ -48,11 +49,29 @@ public class PaymentProfileTests(WebApplicationFactory<Program> factory) : IClas
     [InlineData("", "123456", "Nguyen An")]
     [InlineData("VCB", "12abc", "Nguyen An")]
     [InlineData("VCB", "123456", "   ")]
+    [InlineData("FAKEBANK", "1234567890", "Nguyen An")]
     public async Task Invalid_bank_details_return_400(string bank, string account, string name)
     {
         using var response = await Client(Roles.Investor).PutAsJsonAsync("/api/me/payout-account",
             new { bankCode = bank, accountNo = account, accountHolderName = name });
         Assert.Equal(HttpStatusCode.BadRequest, response.StatusCode);
+    }
+
+    [Theory]
+    [InlineData("vcb")]
+    [InlineData("VCB")]
+    [InlineData("BIDV")]
+    public void Supported_bank_code_passes_model_validation(string bankCode)
+    {
+        var request = new PayoutAccountRequest
+        {
+            BankCode = bankCode,
+            AccountNo = "1234567890",
+            AccountHolderName = "Nguyen An"
+        };
+        var results = new List<ValidationResult>();
+        var isValid = Validator.TryValidateObject(request, new ValidationContext(request), results, validateAllProperties: true);
+        Assert.True(isValid, string.Join("; ", results.Select(r => r.ErrorMessage)));
     }
 
     [Fact]

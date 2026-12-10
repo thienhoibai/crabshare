@@ -1,284 +1,526 @@
-/* Kế hoạch chi phí và mốc giải ngân của một Lô nháp (PUT /api/batches/{code}/cost-plan, BR-030…036, BR-145, BR-146).
-   Hệ thống tự tính Chi phí chuẩn mỗi con (làm tròn lên) và vốn mục tiêu; người nuôi không nhập hai số này.
-   Bắt buộc có khoản dự phòng hao hụt do Lô chịu. Không gửi mốc thì hệ thống tạo mốc mặc định: nhận cua xong, giữa vụ, quyết toán. */
-import { useRef, useState } from 'react'
-import { ArrowRight, Plus, Save, Trash2 } from '../../shared/ui/icons'
-import type { BatchResponse, CostItemRequest, CostPlanRequest, MilestoneRequest } from '../../shared/api/api.gen'
+/* Khối 2 Bước 1 (Mắt xích 5a → 5c): Dự toán Chi phí trực tiếp của Lô P nuôi RAS.
+   - 5a: Cua giống đầu vào (SL khoá = Số hộp đưa vào nuôi; đơn giá 10.000–1.000.000 đ/con; có công cụ nhẩm từ đ/kg × g/con).
+   - 5b: Thức ăn & chế phẩm sinh học cả vụ (kg × đ/kg, có gợi ý định mức theo Số hộp × Số ngày nuôi).
+   - 5c: Quỹ dự phòng hao hụt thả bù theo % đàn (chip 5% · 10% · 15% · 20%, mặc định 10%, tự động co giãn theo 5a).
+   - Khoản chi trực tiếp khác: giữ nguyên category gốc (Utilities/Labour) khi sửa Lô NeedsRevision nhưng ẩn dropdown Nhóm & Bên chịu. */
+import { useState } from 'react'
+import { Plus, Trash2 } from '../../shared/ui/icons'
+import type { BatchResponse, CostItemRequest, CostPlanRequest } from '../../shared/api/api.gen'
+import { DecimalInput, Field, Input, MoneyInput, NumberInput, OpBtn, OpNote, OpPanel, formatVnd } from '../../shared/ui/console'
 import {
-  Checkbox, DecimalInput, Field, Input, Money, MoneyInput, OpBtn, OpDl, OpFacts, OpMore, OpNote, OpPanel, Select, errorMessage, formatVnd, options, useSend,
-} from '../../shared/ui/console'
-import { costBearerLabel, milestoneKindLabel } from './opA'
+  computeDefaultMilestones,
+  computeReserveFromPct,
+  type RasCostItem,
+  type RasMilestonePreview,
+} from './rasBatchModel'
 
-type ItemDraft = { id: number; category: string; description: string; quantity: number | null; unit: string; unitPrice: number | null; basis: string; costBearer: string }
-type StoneDraft = { id: number; kind: string; name: string; pct: number | null; unlockCondition: string }
-
-let nextId = 1
-const newItem = (category: string, description = '', unit = ''): ItemDraft => ({
-  id: nextId++,
-  category,
-  description,
-  quantity: category === 'MortalityReserve' ? 1 : null,
-  unit: category === 'MortalityReserve' ? (unit || 'khoản') : unit,
-  unitPrice: null,
-  basis: '',
-  costBearer: 'Batch',
-})
-const newStone = (kind: string, name: string): StoneDraft => ({ id: nextId++, kind, name, pct: null, unlockCondition: '' })
-
-const isReserve = (i: Pick<ItemDraft, 'category'>) => i.category === 'MortalityReserve'
-const amountOf = (i: ItemDraft) => (isReserve(i) ? Math.round(i.unitPrice ?? 0) : Math.round((i.quantity ?? 0) * (i.unitPrice ?? 0)))
-const BEARERS = ['Batch', 'Executor', 'Supplier']
-const KINDS = ['Receipt', 'MidCycle', 'Custom', 'Settlement']
-const RESERVE_PCTS = [5, 10, 15]
-
-function initialItems(batch: BatchResponse): ItemDraft[] {
-  const saved = batch.costPlan?.items ?? []
-  // Lô mới: gợi ý sẵn ba khoản thường gặp, có khoản dự phòng hao hụt bắt buộc.
-  if (saved.length === 0) return [newItem('Seed', 'Cua đầu vào', 'con'), newItem('Feed', 'Thức ăn', 'kg'), newItem('MortalityReserve', 'Dự phòng hao hụt', 'khoản')]
-  return saved.map((i) => {
-    if (i.category === 'MortalityReserve') {
-      const total = Math.round(i.quantity * i.unitPrice)
-      return {
-        id: nextId++,
-        category: i.category,
-        description: i.description,
-        quantity: 1,
-        unit: 'khoản',
-        unitPrice: total > 0 ? total : null,
-        basis: i.basis ?? '',
-        costBearer: i.costBearer ?? 'Batch',
-      }
-    }
-    return {
-      id: nextId++, category: i.category, description: i.description, quantity: i.quantity, unit: i.unit, unitPrice: i.unitPrice, basis: i.basis ?? '', costBearer: i.costBearer ?? 'Batch',
-    }
-  })
+export interface ExtraCostItemDraft {
+  id: number
+  category: string
+  description: string
+  amount: number | null
+  basis: string
 }
 
-export default function CostPlanEditor({ batch, onSaved }: { batch: BatchResponse; onSaved?: (saved: BatchResponse) => void }) {
-  const [items, setItems] = useState<ItemDraft[]>(() => initialItems(batch))
-  const saved = batch.costPlan?.milestones ?? []
-  const [custom, setCustom] = useState(false)
-  const [stones, setStones] = useState<StoneDraft[]>(() => saved.length
-    ? saved.map((m) => ({ id: nextId++, kind: m.kind, name: m.name, pct: m.pct, unlockCondition: m.unlockCondition }))
-    : [newStone('Receipt', 'Nhận cua xong'), newStone('MidCycle', 'Giữa vụ'), newStone('Settlement', 'Quyết toán')])
-  const advanceAfterSave = useRef(false)
-  const save = useSend<BatchResponse, CostPlanRequest>('put', `/api/batches/${encodeURIComponent(batch.batchCode)}/cost-plan`, {
-    success: 'Đã lưu kế hoạch chi phí.',
-    quietError: true,
-    onSuccess: (next) => {
-      if (advanceAfterSave.current) onSaved?.(next)
-    },
-  })
+export interface RasCostPlanDraft {
+  seedUnitPrice: number | null
+  feedQuantityKg: number | null
+  feedUnitPrice: number | null
+  reservePct: number | null
+  extras: ExtraCostItemDraft[]
+}
 
-  const patch = (id: number, part: Partial<ItemDraft>) => setItems((old) => old.map((i) => (i.id === id ? { ...i, ...part } : i)))
-  const changeCategory = (item: ItemDraft, category: string) => {
-    if (category === 'MortalityReserve') {
-      const currentAmount = amountOf(item)
-      patch(item.id, {
-        category,
-        description: item.description.trim() || 'Dự phòng hao hụt',
+export interface CostPlanMetrics {
+  seedAmount: number
+  feedAmount: number
+  reserveCrabs: number
+  reserveAmount: number
+  extrasTotal: number
+  directNonReserveTotal: number
+  batchTotal: number
+  costPerCrab: number
+  targetCapital: number
+  milestones: RasMilestonePreview[]
+  hasMidCycleCost: boolean
+  missing: string[]
+  errors: string[]
+}
+
+const RESERVE_CHIPS = [5, 10, 15, 20]
+const MIN_SEED_PRICE = 10_000
+const MAX_SEED_PRICE = 1_000_000
+
+let nextExtraId = 1
+
+export function initialCostPlanDraft(batch: BatchResponse | null): RasCostPlanDraft {
+  const saved = batch?.costPlan?.items ?? []
+  if (saved.length === 0) {
+    return {
+      seedUnitPrice: null,
+      feedQuantityKg: null,
+      feedUnitPrice: null,
+      reservePct: 10,
+      extras: [],
+    }
+  }
+
+  const seed = saved.find((i) => i.category === 'Seed')
+  const feed = saved.find((i) => i.category === 'Feed')
+  const reserveItems = saved.filter((i) => i.category === 'MortalityReserve')
+  const reserveTotal = reserveItems.reduce((sum, i) => sum + Math.round(i.quantity * i.unitPrice), 0)
+  const planned = batch?.plannedQuantity ?? 0
+  const seedTotal = planned > 0 && seed?.unitPrice ? planned * seed.unitPrice : 0
+  const derivedReservePct =
+    seedTotal > 0 && reserveTotal > 0
+      ? Math.max(5, Math.min(30, Math.round((reserveTotal / seedTotal) * 100)))
+      : 10
+
+  const extras: ExtraCostItemDraft[] = saved
+    .filter((i) => i !== seed && i !== feed && i.category !== 'MortalityReserve')
+    .map((i) => ({
+      id: nextExtraId++,
+      category: i.category,
+      description: i.description,
+      amount: Math.round(i.quantity * i.unitPrice) || null,
+      basis: i.basis ?? '',
+    }))
+
+  return {
+    seedUnitPrice: seed?.unitPrice ?? null,
+    feedQuantityKg: feed?.quantity ?? null,
+    feedUnitPrice: feed?.unitPrice ?? null,
+    reservePct: derivedReservePct,
+    extras,
+  }
+}
+
+export function computeCostPlanMetrics(draft: RasCostPlanDraft, plannedQuantity: number | null): CostPlanMetrics {
+  const qty = plannedQuantity && plannedQuantity > 0 ? plannedQuantity : 0
+  const seedPrice = draft.seedUnitPrice && draft.seedUnitPrice > 0 ? Math.round(draft.seedUnitPrice) : 0
+  const seedAmount = qty > 0 && seedPrice > 0 ? Math.round(qty * seedPrice) : 0
+
+  const feedQty = draft.feedQuantityKg && draft.feedQuantityKg > 0 ? draft.feedQuantityKg : 0
+  const feedPrice = draft.feedUnitPrice && draft.feedUnitPrice > 0 ? Math.round(draft.feedUnitPrice) : 0
+  const feedAmount = feedQty > 0 && feedPrice > 0 ? Math.round(feedQty * feedPrice) : 0
+
+  const reservePct = draft.reservePct ?? 0
+  const { reserveCrabs, reserveAmount } = computeReserveFromPct(qty, seedPrice, reservePct)
+
+  const extrasTotal = draft.extras.reduce((sum, x) => sum + (x.amount && x.amount > 0 ? Math.round(x.amount) : 0), 0)
+  const directNonReserveTotal = seedAmount + feedAmount + extrasTotal
+  const batchTotal = directNonReserveTotal + reserveAmount
+
+  const costPerCrab = qty > 0 && batchTotal > 0 ? Math.ceil(batchTotal / qty) : 0
+  const targetCapital = costPerCrab * qty
+
+  const rasItems: RasCostItem[] = []
+  if (seedAmount > 0) rasItems.push({ category: 'Seed', amount: seedAmount })
+  if (feedAmount > 0) rasItems.push({ category: 'Feed', amount: feedAmount })
+  for (const extra of draft.extras) {
+    if (extra.amount && extra.amount > 0) {
+      rasItems.push({ category: extra.category, amount: Math.round(extra.amount) })
+    }
+  }
+  if (reserveAmount > 0) rasItems.push({ category: 'MortalityReserve', amount: reserveAmount })
+
+  const milestones = computeDefaultMilestones(rasItems, batchTotal)
+  const hasMidCycleExtra = draft.extras.some(
+    (x) => (x.category === 'Utilities' || x.category === 'Labour') && x.amount !== null && x.amount > 0,
+  )
+  const hasMidCycleCost = feedAmount > 0 || hasMidCycleExtra
+
+  const missing: string[] = []
+  const errors: string[] = []
+
+  if (!draft.seedUnitPrice) {
+    missing.push('Đơn giá cua giống')
+  } else if (draft.seedUnitPrice < MIN_SEED_PRICE || draft.seedUnitPrice > MAX_SEED_PRICE) {
+    errors.push('Đơn giá cua giống phải từ 10.000 đến 1.000.000 đ/con')
+  }
+
+  const feedPartial = (draft.feedQuantityKg !== null && draft.feedQuantityKg > 0) !== (draft.feedUnitPrice !== null && draft.feedUnitPrice > 0)
+  if (feedPartial) {
+    missing.push('Đủ số lượng và đơn giá thức ăn')
+  } else if (!hasMidCycleCost) {
+    missing.push('Chi phí thức ăn cả vụ')
+  }
+
+  if (draft.reservePct === null) {
+    missing.push('Tỷ lệ dự phòng hao hụt')
+  } else if (draft.reservePct < 5 || draft.reservePct > 30) {
+    errors.push('Tỷ lệ dự phòng hao hụt phải từ 5% đến 30% đàn')
+  } else if (directNonReserveTotal > 0 && reserveAmount > Math.round(directNonReserveTotal * 0.5)) {
+    errors.push('Quỹ dự phòng không được vượt quá 50% tổng chi phí trực tiếp')
+  }
+
+  if (draft.extras.some((x) => !x.description.trim() || !x.amount || x.amount <= 0)) {
+    missing.push('Mô tả và số tiền khoản chi khác')
+  }
+
+  return {
+    seedAmount,
+    feedAmount,
+    reserveCrabs,
+    reserveAmount,
+    extrasTotal,
+    directNonReserveTotal,
+    batchTotal,
+    costPerCrab,
+    targetCapital,
+    milestones,
+    hasMidCycleCost,
+    missing,
+    errors,
+  }
+}
+
+export function costPlanDraftToRequest(draft: RasCostPlanDraft, plannedQuantity: number): CostPlanRequest {
+  const seedPrice = Math.round(draft.seedUnitPrice ?? 0)
+  const { reserveCrabs, reserveAmount } = computeReserveFromPct(plannedQuantity, seedPrice, draft.reservePct ?? 10)
+  const items: CostItemRequest[] = [
+    {
+      category: 'Seed',
+      description: 'Cua giống đầu vào',
+      quantity: plannedQuantity,
+      unit: 'con',
+      unitPrice: seedPrice,
+      basis: `Đơn giá ${formatVnd(seedPrice)}/con × ${plannedQuantity} hộp RAS`,
+      costBearer: 'Batch',
+    },
+  ]
+
+  if (draft.feedQuantityKg && draft.feedQuantityKg > 0 && draft.feedUnitPrice && draft.feedUnitPrice > 0) {
+    items.push({
+      category: 'Feed',
+      description: 'Thức ăn & chế phẩm sinh học cả vụ',
+      quantity: draft.feedQuantityKg,
+      unit: 'kg',
+      unitPrice: Math.round(draft.feedUnitPrice),
+      basis: null,
+      costBearer: 'Batch',
+    })
+  }
+
+  for (const extra of draft.extras) {
+    if (extra.description.trim() && extra.amount && extra.amount > 0) {
+      items.push({
+        category: extra.category || 'Other',
+        description: extra.description.trim(),
         quantity: 1,
         unit: 'khoản',
-        unitPrice: currentAmount > 0 ? currentAmount : item.unitPrice,
-      })
-    } else {
-      patch(item.id, {
-        category,
-        unit: item.unit === 'khoản' ? '' : item.unit,
+        unitPrice: Math.round(extra.amount),
+        basis: extra.basis.trim() || null,
+        costBearer: 'Batch',
       })
     }
   }
-  const patchStone = (id: number, part: Partial<StoneDraft>) => setStones((old) => old.map((s) => (s.id === id ? { ...s, ...part } : s)))
 
-  const directBatchTotal = items.filter((i) => i.costBearer === 'Batch' && !isReserve(i)).reduce((sum, i) => sum + amountOf(i), 0)
-  const batchTotal = items.filter((i) => i.costBearer === 'Batch').reduce((sum, i) => sum + amountOf(i), 0)
-  const seedUnitPrice = items.find((i) => i.category === 'Seed' && i.unitPrice && i.unitPrice > 0)?.unitPrice ?? 0
-  const perCrab = batch.plannedQuantity > 0 ? Math.ceil(batchTotal / batch.plannedQuantity) : 0
-  const target = perCrab * batch.plannedQuantity
-  const hasReserve = items.some((i) => isReserve(i) && i.costBearer === 'Batch' && amountOf(i) > 0)
-  const complete = items.length > 0 && items.every((i) => (
-    isReserve(i)
-      ? Boolean(i.description.trim() && i.unitPrice !== null && i.unitPrice > 0)
-      : Boolean(i.description.trim() && i.unit.trim() && i.quantity !== null && i.quantity > 0 && i.unitPrice !== null)
-  ))
-  const pctTotal = Number(stones.reduce((sum, s) => sum + (s.pct ?? 0), 0).toFixed(2))
-  const stonesOk = !custom || (stones.length > 0 && stones.every((s) => s.name.trim() && s.pct !== null && s.pct > 0) && pctTotal === 100 && stones[stones.length - 1].kind === 'Settlement')
-  const missing = [
-    !complete && 'Điền đủ thông tin cho từng khoản chi',
-    !hasReserve && 'Cần khoản dự phòng hao hụt do Lô chịu',
-    custom && pctTotal !== 100 && `Tổng tỷ lệ các mốc đang là ${pctTotal}%, cần đủ 100%`,
-    custom && stones[stones.length - 1]?.kind !== 'Settlement' && 'Mốc cuối phải là mốc quyết toán',
-    custom && !stonesOk && 'Mỗi mốc cần tên và tỷ lệ',
-  ].filter(Boolean) as string[]
+  items.push({
+    category: 'MortalityReserve',
+    description: 'Quỹ dự phòng hao hụt thả bù',
+    quantity: 1,
+    unit: 'khoản',
+    unitPrice: reserveAmount,
+    basis: `Dự phòng ${draft.reservePct ?? 10}% đàn (${reserveCrabs} con × ${formatVnd(seedPrice)})`,
+    costBearer: 'Batch',
+  })
 
-  const submit = (advance: boolean) => {
-    advanceAfterSave.current = advance
-    const body: CostPlanRequest = {
-      items: items.map<CostItemRequest>((i) => (
-        isReserve(i)
-          ? {
-              category: i.category,
-              description: i.description.trim(),
-              quantity: 1,
-              unit: i.unit.trim() || 'khoản',
-              unitPrice: i.unitPrice ?? 0,
-              basis: i.basis.trim() || null,
-              costBearer: i.costBearer,
-            }
-          : {
-              category: i.category,
-              description: i.description.trim(),
-              quantity: i.quantity ?? 0,
-              unit: i.unit.trim(),
-              unitPrice: i.unitPrice ?? 0,
-              basis: i.basis.trim() || null,
-              costBearer: i.costBearer,
-            }
-      )),
-      milestones: custom
-        ? stones.map<MilestoneRequest>((s) => ({ kind: s.kind, name: s.name.trim(), pct: s.pct ?? 0, unlockCondition: s.unlockCondition.trim() || null }))
-        : null,
-    }
-    save.mutate(body)
-  }
+  return { items, milestones: null }
+}
+
+export default function CostPlanEditor({
+  plannedQuantity,
+  holdingDays,
+  value,
+  onChange,
+  metrics,
+}: {
+  plannedQuantity: number | null
+  holdingDays: number | null
+  value: RasCostPlanDraft
+  onChange: (next: RasCostPlanDraft) => void
+  metrics: CostPlanMetrics
+}) {
+  const [showSeedCalc, setShowSeedCalc] = useState(false)
+  const [calcPricePerKg, setCalcPricePerKg] = useState<number | null>(null)
+  const [calcWeightG, setCalcWeightG] = useState<number | null>(200)
+
+  const patch = (part: Partial<RasCostPlanDraft>) => onChange({ ...value, ...part })
+  const patchExtra = (id: number, part: Partial<ExtraCostItemDraft>) =>
+    patch({ extras: value.extras.map((x) => (x.id === id ? { ...x, ...part } : x)) })
+
+  const calcUnitPrice =
+    calcPricePerKg && calcPricePerKg > 0 && calcWeightG && calcWeightG > 0
+      ? Math.round((calcPricePerKg * calcWeightG) / 1000)
+      : null
+
+  const suggestedFeedKg =
+    plannedQuantity && plannedQuantity > 0 && holdingDays && holdingDays > 0
+      ? Math.max(1, Math.ceil((plannedQuantity * holdingDays * 10) / 1000))
+      : null
+
+  const seedOutOfRange =
+    value.seedUnitPrice !== null && (value.seedUnitPrice < MIN_SEED_PRICE || value.seedUnitPrice > MAX_SEED_PRICE)
+  const reserveOutOfRange =
+    value.reservePct !== null && (value.reservePct < 5 || value.reservePct > 30)
+  const reserveTooHigh =
+    metrics.directNonReserveTotal > 0 && metrics.reserveAmount > Math.round(metrics.directNonReserveTotal * 0.5)
 
   return (
-    <>
-      <OpFacts items={[
-        { label: 'Tổng Chi phí chuẩn', value: formatVnd(batchTotal) },
-        { label: 'Mỗi con', value: formatVnd(perCrab) },
-        { label: 'Vốn mục tiêu', value: formatVnd(target) },
-      ]} />
+    <OpPanel
+      title="Dự toán Chi phí trực tiếp của Lô"
+      subtitle="Mọi khoản chi trực tiếp do Lô chịu; hệ thống tự tính Chi phí chuẩn mỗi con và 3 mốc giải ngân."
+    >
+      <div className="bf-cost-stack">
+        {/* 5a — Cua giống đầu vào */}
+        <div className="bf-cost-card">
+          <div className="bf-cost-card__head">
+            <div>
+              <b className="bf-cost-card__title">5a. Cua giống đầu vào</b>
+              <p className="bf-cost-card__sub">
+                Số lượng khoá bằng Số hộp đưa vào nuôi:{' '}
+                <b>{plannedQuantity ? `${new Intl.NumberFormat('vi-VN').format(plannedQuantity)} con` : 'chưa nhập'}</b>
+              </p>
+            </div>
+            <span className="bf-cost-card__total rd-num">{formatVnd(metrics.seedAmount)}</span>
+          </div>
 
-      <OpPanel
-        title="Các khoản chi phí"
-        subtitle="Chi phí chuẩn mỗi con được làm tròn lên tới đồng. Khoản dự phòng hao hụt bắt buộc do Lô chịu."
-        action={<OpBtn variant="ghost" sm onClick={() => setItems((old) => [...old, newItem('Other')])}><Plus size={15} /> Thêm khoản</OpBtn>}
-      >
-        {items.map((i, index) => {
-          const reserve = isReserve(i)
-          const reserveCrabs = reserve && seedUnitPrice > 0 && amountOf(i) > 0 ? Math.floor(amountOf(i) / seedUnitPrice) : 0
-          return (
-            <div key={i.id} className="op-subform">
-              <Field label="Nhóm">
-                <Select sm value={i.category} onChange={(e) => changeCategory(i, e.target.value)}>
-                  {options('costCategory').map((o) => <option key={o.value} value={o.value}>{o.label}</option>)}
-                </Select>
+          <div className="op-form__row">
+            <Field
+              label="Đơn giá cua giống mỗi con"
+              required
+              hint={!seedOutOfRange ? 'Từ 10.000 đến 1.000.000 đ/con' : undefined}
+              error={seedOutOfRange ? 'Đơn giá cua giống phải từ 10.000 đến 1.000.000 đ/con' : undefined}
+            >
+              <MoneyInput
+                value={value.seedUnitPrice}
+                onChange={(v) => patch({ seedUnitPrice: v })}
+                placeholder="ví dụ 180.000"
+              />
+            </Field>
+            <div className="bf-cost-calc-toggle">
+              <OpBtn type="button" variant="ghost" sm onClick={() => setShowSeedCalc((v) => !v)}>
+                {showSeedCalc ? 'Ẩn máy tính nhẩm' : 'Nhẩm nhanh từ đ/kg × g/con'}
+              </OpBtn>
+            </div>
+          </div>
+
+          {showSeedCalc && (
+            <div className="bf-cost-calc">
+              <Field label="Giá mua cua giống (đ/kg)">
+                <MoneyInput sm value={calcPricePerKg} onChange={setCalcPricePerKg} placeholder="ví dụ 450.000" />
               </Field>
-              <Field label="Mô tả">
-                <Input sm value={i.description} maxLength={200} onChange={(e) => patch(i.id, { description: e.target.value })} />
+              <Field label="Cỡ giống đầu vào (g/con)">
+                <NumberInput sm unit="g" max={2000} value={calcWeightG} onChange={setCalcWeightG} placeholder="200" />
               </Field>
-              {reserve ? (
-                <>
-                  <Field label="Số tiền dự phòng">
-                    <MoneyInput sm value={i.unitPrice} onChange={(v) => patch(i.id, { quantity: 1, unit: i.unit.trim() || 'khoản', unitPrice: v })} />
-                  </Field>
-                  <div className="bf-reserve-presets is-wide">
-                    <span>Gợi ý theo chi phí trực tiếp:</span>
-                    {RESERVE_PCTS.map((pct) => {
-                      const suggested = Math.ceil((directBatchTotal * pct) / 100 / 1000) * 1000
-                      return (
-                        <OpBtn
-                          key={pct}
-                          type="button"
-                          variant="ghost"
-                          sm
-                          disabled={directBatchTotal <= 0}
-                          onClick={() => patch(i.id, { quantity: 1, unit: 'khoản', unitPrice: suggested })}
-                        >
-                          {pct}%
-                        </OpBtn>
-                      )
-                    })}
-                    {reserveCrabs > 0 && <span>· Ước tính đủ thả bù ≈ <b>{reserveCrabs} con</b></span>}
-                  </div>
-                </>
-              ) : (
-                <>
-                  <Field label="Số lượng">
-                    <DecimalInput sm value={i.quantity} onChange={(v) => patch(i.id, { quantity: v })} />
-                  </Field>
-                  <Field label="Đơn vị">
-                    <Input sm value={i.unit} maxLength={20} onChange={(e) => patch(i.id, { unit: e.target.value })} placeholder="con, kg, tháng" />
-                  </Field>
-                  <Field label="Đơn giá">
-                    <MoneyInput sm value={i.unitPrice} onChange={(v) => patch(i.id, { unitPrice: v })} />
-                  </Field>
-                </>
-              )}
-              <div className="op-between is-wide">
-                <span>Thành tiền <b className="rd-num">{formatVnd(amountOf(i))}</b>{i.costBearer !== 'Batch' && <span className="rd-muted"> · {costBearerLabel(i.costBearer)}</span>}</span>
-                <OpBtn variant="ghost" sm onClick={() => setItems((old) => old.filter((x) => x.id !== i.id))} disabled={items.length === 1} aria-label={`Xoá khoản ${index + 1}`}><Trash2 size={14} /></OpBtn>
-              </div>
-              <div className="is-wide">
-                <OpMore label="Bên chịu, căn cứ">
-                  <div className="op-form__row">
-                    <Field label="Bên chịu chi phí">
-                      <Select sm value={i.costBearer} onChange={(e) => patch(i.id, { costBearer: e.target.value })}>
-                        {BEARERS.map((b) => <option key={b} value={b}>{costBearerLabel(b)}</option>)}
-                      </Select>
-                    </Field>
-                    <Field label="Căn cứ">
-                      <Input sm value={i.basis} maxLength={300} onChange={(e) => patch(i.id, { basis: e.target.value })} placeholder="Báo giá, định mức" />
-                    </Field>
-                  </div>
-                </OpMore>
+              <div className="bf-cost-calc__apply">
+                <OpBtn
+                  type="button"
+                  sm
+                  disabled={!calcUnitPrice}
+                  onClick={() => {
+                    if (calcUnitPrice) {
+                      patch({ seedUnitPrice: calcUnitPrice })
+                      setShowSeedCalc(false)
+                    }
+                  }}
+                >
+                  Áp dụng {calcUnitPrice ? `${formatVnd(calcUnitPrice)}/con` : ''}
+                </OpBtn>
               </div>
             </div>
-          )
-        })}
-      </OpPanel>
+          )}
+        </div>
 
-      <OpPanel title="Mốc giải ngân" subtitle="Để mặc định thì hệ thống chia ba mốc theo các khoản chi: nhận cua xong, giữa vụ, quyết toán.">
-        {saved.length > 0 && !custom && (
-          <OpDl items={saved.map((m) => ({ label: `Mốc ${m.no} · ${m.name} · ${m.pct}%`, value: <Money value={m.plannedAmount} /> }))} />
+        {/* 5b — Thức ăn & chế phẩm sinh học cả vụ */}
+        <div className="bf-cost-card">
+          <div className="bf-cost-card__head">
+            <div>
+              <b className="bf-cost-card__title">5b. Thức ăn &amp; chế phẩm sinh học cả vụ</b>
+              <p className="bf-cost-card__sub">
+                {suggestedFeedKg ? (
+                  <>
+                    Gợi ý định mức RAS (~10 g/con/ngày): khoảng <b>{suggestedFeedKg} kg</b> cho {plannedQuantity} con × {holdingDays} ngày.
+                    {!value.feedQuantityKg && (
+                      <>
+                        {' '}
+                        <button
+                          type="button"
+                          className="bf-inline-link"
+                          onClick={() => patch({ feedQuantityKg: suggestedFeedKg })}
+                        >
+                          Điền {suggestedFeedKg} kg
+                        </button>
+                      </>
+                    )}
+                  </>
+                ) : (
+                  'Nhập tổng lượng thức ăn (kg) và đơn giá cho cả vụ nuôi.'
+                )}
+              </p>
+            </div>
+            <span className="bf-cost-card__total rd-num">{formatVnd(metrics.feedAmount)}</span>
+          </div>
+
+          <div className="op-form__row">
+            <Field label="Số lượng thức ăn cả vụ" required={!metrics.hasMidCycleCost}>
+              <DecimalInput
+                unit="kg"
+                value={value.feedQuantityKg}
+                onChange={(v) => patch({ feedQuantityKg: v })}
+                placeholder={suggestedFeedKg ? String(suggestedFeedKg) : 'ví dụ 30'}
+              />
+            </Field>
+            <Field label="Đơn giá thức ăn" required={!metrics.hasMidCycleCost}>
+              <MoneyInput
+                value={value.feedUnitPrice}
+                onChange={(v) => patch({ feedUnitPrice: v })}
+                placeholder="ví dụ 65.000"
+              />
+            </Field>
+          </div>
+        </div>
+
+        {/* 5c — Quỹ dự phòng hao hụt thả bù (% đàn) */}
+        <div className="bf-cost-card">
+          <div className="bf-cost-card__head">
+            <div>
+              <b className="bf-cost-card__title">5c. Quỹ dự phòng hao hụt thả bù (% đàn)</b>
+              <p className="bf-cost-card__sub">
+                Tự tính theo số con thả bù tối thiểu 1 con × Đơn giá cua giống (5a).
+              </p>
+            </div>
+            <span className="bf-cost-card__total rd-num">{formatVnd(metrics.reserveAmount)}</span>
+          </div>
+
+          <div className="bf-chips-row">
+            <div className="bf-chips" role="group" aria-label="Chọn tỷ lệ dự phòng thả bù">
+              {RESERVE_CHIPS.map((pct) => (
+                <button
+                  key={pct}
+                  type="button"
+                  className={`bf-chip${value.reservePct === pct ? ' is-on' : ''}`}
+                  onClick={() => patch({ reservePct: pct })}
+                >
+                  {pct}% đàn
+                </button>
+              ))}
+            </div>
+            <div className="bf-chips-input">
+              <DecimalInput
+                sm
+                unit="%"
+                value={value.reservePct}
+                onChange={(v) => patch({ reservePct: v })}
+                aria-label="Tỷ lệ dự phòng hao hụt (%)"
+              />
+            </div>
+          </div>
+
+          {metrics.reserveCrabs > 0 && value.seedUnitPrice ? (
+            <p className="bf-derived-note">
+              Đủ thả bù <b>{metrics.reserveCrabs} con</b> × {formatVnd(value.seedUnitPrice)} = <b>{formatVnd(metrics.reserveAmount)}</b>
+            </p>
+          ) : (
+            <p className="bf-derived-note rd-muted">Nhập Số hộp (mục 4) và Đơn giá cua giống (5a) để tính số tiền dự phòng.</p>
+          )}
+
+          {reserveOutOfRange && <OpNote tone="danger">Tỷ lệ dự phòng hao hụt phải nằm trong khoảng 5% đến 30% đàn.</OpNote>}
+          {reserveTooHigh && <OpNote tone="danger">Quỹ dự phòng hao hụt không được vượt quá 50% tổng chi phí trực tiếp.</OpNote>}
+        </div>
+
+        {/* Khoản chi trực tiếp khác (tuỳ chọn, ẩn Nhóm & Bên chịu) */}
+        {value.extras.length > 0 && (
+          <div className="bf-cost-extras">
+            {value.extras.map((extra, idx) => (
+              <div key={extra.id} className="bf-cost-extra-row">
+                <Field label={`Khoản chi trực tiếp khác #${idx + 1}`}>
+                  <Input
+                    sm
+                    value={extra.description}
+                    maxLength={200}
+                    onChange={(e) => patchExtra(extra.id, { description: e.target.value })}
+                    placeholder="Ví dụ: Chế phẩm xử lý nước, muối khoáng"
+                  />
+                </Field>
+                <Field label="Số tiền (đ)">
+                  <MoneyInput
+                    sm
+                    value={extra.amount}
+                    onChange={(v) => patchExtra(extra.id, { amount: v })}
+                    placeholder="ví dụ 500.000"
+                  />
+                </Field>
+                <OpBtn
+                  type="button"
+                  variant="ghost"
+                  sm
+                  onClick={() => patch({ extras: value.extras.filter((x) => x.id !== extra.id) })}
+                  aria-label={`Xoá khoản chi khác ${idx + 1}`}
+                >
+                  <Trash2 size={14} />
+                </OpBtn>
+              </div>
+            ))}
+          </div>
         )}
-        <OpMore label="Tự khai mốc" defaultOpen={custom}>
-          <Checkbox checked={custom} onChange={setCustom}>Dùng các mốc dưới đây thay cho mốc mặc định</Checkbox>
-          {custom && (
-            <>
-              {stones.map((s, index) => (
-                <div key={s.id} className="op-subform">
-                  <Field label={`Mốc ${index + 1}`}>
-                    <Select sm value={s.kind} onChange={(e) => patchStone(s.id, { kind: e.target.value })}>
-                      {KINDS.map((k) => <option key={k} value={k}>{milestoneKindLabel(k)}</option>)}
-                    </Select>
-                  </Field>
-                  <Field label="Tên mốc">
-                    <Input sm value={s.name} maxLength={100} onChange={(e) => patchStone(s.id, { name: e.target.value })} />
-                  </Field>
-                  <Field label="Tỷ lệ">
-                    <DecimalInput sm unit="%" value={s.pct} onChange={(v) => patchStone(s.id, { pct: v })} />
-                  </Field>
-                  <Field label="Điều kiện mở mốc" className="is-wide">
-                    <Input sm value={s.unlockCondition} maxLength={300} onChange={(e) => patchStone(s.id, { unlockCondition: e.target.value })} placeholder="Để trống: theo loại mốc" />
-                  </Field>
-                  <div className="op-between is-wide">
-                    <span>Khi đủ vốn <b className="rd-num">{formatVnd(Math.floor(((s.pct ?? 0) / 100) * target))}</b></span>
-                    <OpBtn variant="ghost" sm onClick={() => setStones((old) => old.filter((x) => x.id !== s.id))} disabled={stones.length === 1} aria-label={`Xoá mốc ${index + 1}`}><Trash2 size={14} /></OpBtn>
-                  </div>
+
+        <div>
+          <OpBtn
+            type="button"
+            variant="ghost"
+            sm
+            onClick={() =>
+              patch({
+                extras: [
+                  ...value.extras,
+                  { id: nextExtraId++, category: 'Other', description: '', amount: null, basis: '' },
+                ],
+              })
+            }
+          >
+            <Plus size={15} /> Thêm khoản chi trực tiếp khác
+          </OpBtn>
+        </div>
+
+        {/* Thanh Kết quả Dự toán & 3 Mốc Giải ngân Tự động (Read-only) */}
+        <div className="bf-budget-result">
+          <div className="bf-budget-result__kpis">
+            <div>
+              <span className="bf-budget-result__label">Chi phí chuẩn mỗi con</span>
+              <b className="bf-budget-result__val rd-num">{metrics.costPerCrab > 0 ? formatVnd(metrics.costPerCrab) : '—'}</b>
+            </div>
+            <div>
+              <span className="bf-budget-result__label">Tổng Vốn mục tiêu</span>
+              <b className="bf-budget-result__val rd-num">{metrics.targetCapital > 0 ? formatVnd(metrics.targetCapital) : '—'}</b>
+            </div>
+          </div>
+
+          <div className="bf-milestones-preview">
+            <span className="bf-budget-result__label">3 mốc giải ngân tự động</span>
+            <div className="bf-milestones-bar" role="img" aria-label="Tỷ lệ 3 mốc giải ngân tự động">
+              {metrics.milestones.map((m) => (
+                <div
+                  key={m.kind}
+                  className={`bf-milestones-bar__seg is-${m.kind.toLowerCase()}`}
+                  style={{ width: `${Math.max(0, m.pct)}%` }}
+                  title={`${m.name}: ${m.pct}% (${formatVnd(m.amount)})`}
+                />
+              ))}
+            </div>
+            <div className="bf-milestones-legend">
+              {metrics.milestones.map((m, idx) => (
+                <div key={m.kind} className="bf-milestones-legend__item">
+                  <span className={`bf-milestones-dot is-${m.kind.toLowerCase()}`} aria-hidden="true" />
+                  <span>
+                    Mốc {idx + 1} · {m.name}: <b>{m.pct}%</b> ({formatVnd(m.amount)})
+                  </span>
                 </div>
               ))}
-              <div className="op-between">
-                <OpBtn variant="ghost" sm onClick={() => setStones((old) => [...old.slice(0, -1), newStone('Custom', ''), ...old.slice(-1)])}><Plus size={15} /> Thêm mốc</OpBtn>
-                <span className={pctTotal === 100 ? 'op-ok' : 'op-danger'}>Tổng <b>{pctTotal}%</b></span>
-              </div>
-            </>
-          )}
-        </OpMore>
-      </OpPanel>
-
-      {save.isError && <OpNote tone="danger">{errorMessage(save.error)}</OpNote>}
-      <div className="op-formfoot">
-        {missing.length > 0 && <span className="op-warn" style={{ fontSize: 14, marginRight: 'auto' }}>{missing[0]}</span>}
-        <OpBtn type="button" variant="ghost" onClick={() => submit(false)} disabled={missing.length > 0 || save.isPending}>
-          <Save size={15} /> Lưu nháp
-        </OpBtn>
-        <OpBtn type="button" onClick={() => submit(true)} disabled={missing.length > 0 || save.isPending}>
-          {save.isPending ? 'Đang lưu…' : 'Tiếp tục'} {!save.isPending && <ArrowRight size={16} />}
-        </OpBtn>
+            </div>
+          </div>
+        </div>
       </div>
-    </>
+    </OpPanel>
   )
 }

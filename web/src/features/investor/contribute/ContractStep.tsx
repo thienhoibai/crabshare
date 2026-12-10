@@ -51,7 +51,10 @@ export function ContractStep({ batchCode, reservation, confirmed, onPay }: {
   useEffect(() => {
     if (autoId === null || contractDraftRequested.has(autoId)) return
     contractDraftRequested.add(autoId)
-    createContract(autoId, { onSuccess: (k) => setMade({ contributionId: autoId, contractId: k.contractId }) })
+    createContract(autoId, {
+      onSuccess: (k) => setMade({ contributionId: autoId, contractId: k.contractId }),
+      onError: () => contractDraftRequested.delete(autoId),
+    })
   }, [autoId, createContract])
 
   if (!current) return <OpEmpty title="Chưa có khoản góp nào ở Lô này" />

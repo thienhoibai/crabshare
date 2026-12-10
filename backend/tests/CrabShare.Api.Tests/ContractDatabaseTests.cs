@@ -113,7 +113,7 @@ public class ContractDatabaseTests(FundingDatabaseFixture fixture) : IClassFixtu
         Assert.Equal(ContractStatuses.Draft, draft.Status);
         Assert.Null(draft.NextSigner); // chưa ai ký: bên nào ký trước cũng được
         Assert.True(draft.CanSign);
-        Assert.Equal("CT-2026-03", draft.TemplateVersion); // V071: mẫu hợp đồng hợp tác kinh doanh theo Lô (24 điều, 4 phụ lục)
+        Assert.Equal("CT-2026-04", draft.TemplateVersion); // V078: mẫu hợp đồng hợp tác kinh doanh theo Lô (CT-2026-04)
         Assert.Equal(draft.DraftHash, draft.CurrentHash);
         var again = await investor.PostAsync($"/api/contributions/{contributionId}/contract", null);
         Assert.Equal(HttpStatusCode.OK, again.StatusCode);
@@ -563,7 +563,7 @@ public class ContractDatabaseTests(FundingDatabaseFixture fixture) : IClassFixtu
             var preview = (await response.Content.ReadFromJsonAsync<ContractPreviewContentResponse>())!;
             Assert.Equal(code, preview.BatchCode);
             Assert.Equal("BẢN NHÁP", preview.ContractNo);
-            Assert.Equal("CT-2026-03", preview.TemplateVersion);
+            Assert.Equal("CT-2026-04", preview.TemplateVersion);
             Assert.Contains("{{batch.title}}", preview.TemplateMarkdown);
             Assert.Contains("[[chu_ky]]", preview.TemplateMarkdown);
             Assert.Equal("Lô nháp xem hợp đồng", preview.Values["batch.title"]);
@@ -584,6 +584,140 @@ public class ContractDatabaseTests(FundingDatabaseFixture fixture) : IClassFixtu
 
         await using (var db = fixture.OpenDb())
             Assert.Equal(contractsBefore, await db.InvestmentContracts.CountAsync());
+    }
+
+    [Fact]
+    public async Task Ct2026_04_includes_key_facts_removes_operator_self_investment_and_formats_unscheduled_receipt_lead_days()
+    {
+        var code = await DraftBatchAsync();
+        await using (var db = fixture.OpenDb())
+        {
+            var b = await db.Batches.SingleAsync(x => x.BatchCode == code);
+            b.ExpectedReceiptDate = null;
+            b.SourcingLeadDays = 4;
+            await db.SaveChangesAsync();
+        }
+
+        var owner = await OperatorMemberAsync("Owner");
+        var preview = await owner.GetFromJsonAsync<ContractPreviewContentResponse>($"/api/batches/{code}/contract-preview/content");
+        Assert.NotNull(preview);
+        Assert.Equal("CT-2026-04", preview!.TemplateVersion);
+        Assert.Contains("TÓM TẮT ĐIỀU KHOẢN THƯƠNG MẠI CỐT LÕI", preview.TemplateMarkdown);
+        Assert.DoesNotContain("Bên A được góp thêm tiền như một nhà đầu tư thông thường", preview.TemplateMarkdown);
+        Assert.DoesNotContain("Được góp tiền vào Lô và hưởng quyền như nhà đầu tư", preview.TemplateMarkdown);
+        Assert.Contains("Bên nào ký trước cũng hợp lệ", preview.TemplateMarkdown);
+        Assert.Contains("phần lợi nhuận dương thực nhận vượt vốn góp gốc", preview.TemplateMarkdown);
+        Assert.Equal("4", preview.Values["batch.sourcing_lead_days"]);
+        Assert.Equal("Trong vòng 4 ngày sau hạn gọi vốn", preview.Values["batch.expected_receipt_date"]);
+        Assert.Equal("Chưa khai tài khoản nhận tiền trên CrabShare (cần bổ sung trước khi giải ngân)", preview.Values["operator.payout_account"]);
+    }
+
+    [Fact]
+    public async Task Create_contract_for_paid_reserved_contribution_with_full_terms_succeeds()
+    {
+        var code = await FundingBatchAsync();
+        await using (var db = fixture.OpenDb())
+        {
+            var batch = await db.Batches.SingleAsync(b => b.BatchCode == code);
+            var now = DateTimeOffset.UtcNow;
+            var buyer = new Party
+            {
+                LegalName = "Công ty Bao Tiêu Mẫu", PartyType = "Company", VerificationStatus = "Verified",
+                VerifiedAt = now, RegisteredAt = now, CreatedAt = now, UpdatedAt = now,
+            };
+            db.Parties.Add(buyer);
+            await db.SaveChangesAsync();
+
+            batch.CrabType = "RoeCrab";
+            batch.StandardCostPerCrab = 240_000;
+            batch.PlatformFeeRatePct = 2m;
+            batch.DeliveryRadiusKm = 100m;
+            batch.SaleDays = 14;
+            batch.FloorPricePerKg = 400_000m;
+            batch.OfftakeBuyerPartyId = buyer.PartyId;
+            batch.ExpectedReceiptDate = DateOnly.FromDateTime(now.AddDays(14).DateTime);
+            batch.TargetCapital = batch.MaxCapital = 240_000m * batch.SeedQuantity;
+
+            var cost = new StandardCostVersion
+            {
+                BatchId = batch.BatchId, VersionNo = 1, Status = "Approved", SubmittedAt = now.AddDays(-2),
+                ApprovedAt = now.AddDays(-1), LockedAt = now.AddDays(-1), CreatedAt = now.AddDays(-2), UpdatedAt = now,
+            };
+            cost.StandardCostItems.Add(new StandardCostItem
+            {
+                Category = "Seed", Description = "Cua gạch giống", Quantity = 250m, Unit = "con", UnitPrice = 56_000m, TrancheNo = 1, CreatedAt = now,
+            });
+            cost.TranchePlans.Add(new StandardCostTranchePlan
+            {
+                TrancheNo = 1, MilestoneKind = "Receipt", MilestoneName = "Nhận cua xong", Pct = 50m,
+                PlannedDate = DateOnly.FromDateTime(now.AddDays(14).DateTime), UnlockCondition = "Đủ phiếu nhận",
+            });
+            cost.TranchePlans.Add(new StandardCostTranchePlan
+            {
+                TrancheNo = 2, MilestoneKind = "Settlement", MilestoneName = "Quyết toán", Pct = 50m,
+                UnlockCondition = "Bảng quyết toán được duyệt",
+            });
+            db.StandardCostVersions.Add(cost);
+            db.RemunerationTiers.Add(new RemunerationTier
+            {
+                BatchId = batch.BatchId, TierNo = 1, SurvivalFromPct = 0m, SurvivalToPct = 100m, RatePct = 10m, CreatedAt = now,
+            });
+            var spec = await db.ProductSpecifications.OrderBy(s => s.OfferRecordId).FirstAsync();
+            db.Offers.Add(new Offer
+            {
+                BatchId = batch.BatchId, SpecId = spec.OfferRecordId, PricePerKg = 500_000m, ConversionWeightG = 270, OfferedQuantity = 70, CreatedAt = now,
+            });
+            await db.SaveChangesAsync();
+            cost.Status = "Locked";
+            await db.SaveChangesAsync();
+        }
+
+        var (investor, _) = await InvestorAsync("Nhà đầu tư Lô đủ điều kiện");
+        var contributionId = await ReserveAsync(investor, code, 1_700_000);
+        await using (var db = fixture.OpenDb())
+        {
+            var batchId = await db.Contributions.Where(c => c.ContributionId == contributionId).Select(c => c.BatchId).SingleAsync();
+            var accountId = await db.BatchAccounts.Where(a => a.BatchId == batchId).Select(a => a.BatchRecordId).SingleAsync();
+            db.PaymentRequests.Add(new PaymentRequest
+            {
+                ReferenceCode = "GV" + Guid.NewGuid().ToString("N")[..11].ToUpperInvariant(), BatchAccountId = accountId,
+                Purpose = "Contribution", Amount = 1_700_000, ContributionId = contributionId,
+                ExpiresAt = DateTimeOffset.UtcNow.AddMinutes(20), Status = "Paid", CreatedAt = DateTimeOffset.UtcNow, UpdatedAt = DateTimeOffset.UtcNow,
+            });
+            await db.SaveChangesAsync();
+        }
+
+        var created = await investor.PostAsync($"/api/contributions/{contributionId}/contract", null);
+        Assert.Equal(HttpStatusCode.Created, created.StatusCode);
+        var contract = (await created.Content.ReadFromJsonAsync<ContractResponse>())!;
+        var pdf = await investor.GetByteArrayAsync($"/api/contracts/{contract.ContractId}/file");
+        Assert.Equal("%PDF", System.Text.Encoding.ASCII.GetString(pdf, 0, 4));
+    }
+
+    [Fact]
+    public async Task Create_contract_succeeds_when_payout_account_ciphertext_cannot_be_unprotected()
+    {
+        var code = await FundingBatchAsync();
+        var (investor, userId) = await InvestorAsync("Nhà đầu tư tài khoản cũ");
+        await using (var db = fixture.OpenDb())
+        {
+            var now = DateTimeOffset.UtcNow;
+            db.PayoutAccounts.Add(new PayoutAccount
+            {
+                OwnerUserId = userId, BankCode = "VCB", AccountNo = "0123456789", AccountHolderName = "Nhà đầu tư tài khoản cũ",
+                Status = "Active", CreatedAt = now, UpdatedAt = now,
+            });
+            await db.SaveChangesAsync();
+            await db.Database.ExecuteSqlInterpolatedAsync(
+                $"UPDATE dbo.user_record SET account_no = {"dp:v1:invalid-ciphertext"} WHERE record_type = {"PayoutAccount"} AND owner_user_id = {userId}");
+        }
+
+        var contributionId = await ReserveAsync(investor, code, 1_700_000);
+        var created = await investor.PostAsync($"/api/contributions/{contributionId}/contract", null);
+        Assert.Equal(HttpStatusCode.Created, created.StatusCode);
+        var contract = (await created.Content.ReadFromJsonAsync<ContractResponse>())!;
+        var pdf = await investor.GetByteArrayAsync($"/api/contracts/{contract.ContractId}/file");
+        Assert.Equal("%PDF", System.Text.Encoding.ASCII.GetString(pdf, 0, 4));
     }
 
     [Fact]
