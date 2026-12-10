@@ -28,6 +28,8 @@ public sealed class PreorderLedger(AppDbContext db, IAuditLog audit, TimeProvide
             (o.Status == PreorderStatus.Deposited || o.Status == PreorderStatus.CancelRequested || o.Status == PreorderStatus.PendingDeposit)).ToListAsync(ct);
         foreach (var o in orders)
         {
+            if (o.Status == PreorderStatus.PendingDeposit && o.HoldExpiresAt > now)
+                continue;
             var before = o.Status;
             switch (o.Status)
             {
@@ -41,10 +43,10 @@ public sealed class PreorderLedger(AppDbContext db, IAuditLog audit, TimeProvide
                     o.ForfeitedAt = now;
                     break;
                 default:
-                    // Sau khi Lô mở không nhận cọc mới (BR-086).
+                    // Đơn giữ chỗ đã quá hạn khi Lô mở: huỷ đơn và nhả số lượng.
                     o.Status = PreorderStatus.Cancelled;
                     o.CancelledAt = now;
-                    o.CancelReason = "Lô đã mở trước khi đơn được cọc";
+                    o.CancelReason = "Hết thời gian giữ đơn mà chưa cọc";
                     foreach (var r in await db.PaymentRequests.Where(r => r.OrderId == o.OrderId && r.Status == "Pending").ToListAsync(ct))
                     {
                         r.Status = "Cancelled";

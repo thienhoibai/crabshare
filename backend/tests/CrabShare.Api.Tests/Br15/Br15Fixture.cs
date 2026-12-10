@@ -193,6 +193,11 @@ public class Br15Fixture : IAsyncLifetime
         farm.OperatorMembers.Add(new OperatorMember { UserId = userId, MemberRole = "Owner", JoinedAt = now, CreatedAt = now });
         db.Operators.Add(farm);
         await db.SaveChangesAsync();
+        db.PayoutAccounts.Add(new PayoutAccount
+        {
+            OwnerOperatorId = farm.OperatorId, BankCode = "VCB", AccountNo = $"{n:D10}", AccountHolderName = party.LegalName,
+            NameMatchStatus = "Matched", Status = "Active", CreatedAt = now, UpdatedAt = now,
+        });
         for (var i = 1; i <= slots; i++)
             db.PhysicalSlots.Add(new PhysicalSlot
             {
