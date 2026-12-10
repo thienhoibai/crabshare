@@ -210,6 +210,7 @@
 .op-note.danger { --tone: var(--danger); }
 .op-note.info { --tone: var(--info); }
 .op-note.warn { --tone: var(--warn); }
+.op-note.warn > svg { color: var(--warn-ink); }
 .op-note.ok { --tone: var(--ok); }
 
 /* ---------- nút ---------- */

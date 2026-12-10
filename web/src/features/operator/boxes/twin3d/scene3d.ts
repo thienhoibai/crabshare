@@ -7,6 +7,13 @@ import { BOX_SIZE, RACK_GEOMETRY, type FarmLayout } from './layout3d'
 export interface SceneCallbacks {
   onPick(index: number | null): void
   onHover(index: number | null, clientX: number, clientY: number): void
+  onPickGhost?(index: number): void
+  onHoverGhost?(index: number | null, clientX: number, clientY: number): void
+}
+
+interface PickHit {
+  kind: 'box' | 'ghost'
+  index: number
 }
 
 const CLICK_SLOP_PX = 6
@@ -44,6 +51,7 @@ export class FarmScene {
   private readonly camera = new THREE.PerspectiveCamera(42, 1, 0.05, 600)
   private readonly controls: OrbitControls
   private readonly farm = new THREE.Group()
+  private readonly ghostGroup = new THREE.Group()
   private readonly raycaster = new THREE.Raycaster()
   private readonly pointer = new THREE.Vector2()
   private readonly clock = new THREE.Clock()
@@ -52,13 +60,15 @@ export class FarmScene {
   private readonly selection: THREE.Group
   private readonly hoverBox: THREE.LineSegments
   private boxes: THREE.InstancedMesh | null = null
+  private ghostBoxes: THREE.InstancedMesh | null = null
+  private ghostPositions: Float32Array | null = null
   private layout: FarmLayout | null = null
   private rackLabels: THREE.Sprite[] = []
   private rowLabels: THREE.Sprite[] = []
   private hasFitted = false
   private tween: { t: number; fromT: THREE.Vector3; toT: THREE.Vector3; fromC: THREE.Vector3; toC: THREE.Vector3 } | null = null
   private down: { x: number; y: number } | null = null
-  private hoverIndex: number | null = null
+  private hoverTarget: PickHit | null = null
   private hoverQueued: PointerEvent | null = null
   private frame = 0
   private disposed = false
@@ -88,6 +98,7 @@ export class FarmScene {
     grid.position.y = 0.002
     this.scene.add(grid)
     this.scene.add(this.farm)
+    this.scene.add(this.ghostGroup)
 
     const { w, h, d } = BOX_SIZE
     const glow = new THREE.Mesh(
@@ -229,6 +240,54 @@ export class FarmScene {
     if (this.boxes.instanceColor) this.boxes.instanceColor.needsUpdate = true
   }
 
+  setGhosts(positions: Float32Array) {
+    this.clearGhosts()
+    this.ghostPositions = positions
+    const n = positions.length / 3
+    if (n === 0) {
+      if (this.hoverTarget?.kind === 'ghost') this.setHover(null, 0, 0)
+      return
+    }
+
+    const { w, h, d } = BOX_SIZE
+    const m = new THREE.Matrix4()
+    const boxGeo = new THREE.BoxGeometry(w * 0.96, h * 0.96, d * 0.96)
+    const ghostMat = new THREE.MeshBasicMaterial({
+      color: '#0f766e',
+      transparent: true,
+      opacity: 0.18,
+      depthWrite: false,
+    })
+    const ghostBoxes = new THREE.InstancedMesh(boxGeo, ghostMat, n)
+    for (let i = 0; i < n; i++) {
+      m.makeTranslation(positions[i * 3], positions[i * 3 + 1], positions[i * 3 + 2])
+      ghostBoxes.setMatrixAt(i, m)
+    }
+    ghostBoxes.instanceMatrix.needsUpdate = true
+    ghostBoxes.computeBoundingSphere()
+    ghostBoxes.renderOrder = 1
+    this.ghostBoxes = ghostBoxes
+    this.ghostGroup.add(ghostBoxes)
+
+    const unitEdges = new THREE.EdgesGeometry(boxGeo).getAttribute('position').array as Float32Array
+    const edges = new Float32Array(unitEdges.length * n)
+    for (let i = 0; i < n; i++) {
+      for (let k = 0; k < unitEdges.length; k += 3) {
+        edges[i * unitEdges.length + k] = unitEdges[k] + positions[i * 3]
+        edges[i * unitEdges.length + k + 1] = unitEdges[k + 1] + positions[i * 3 + 1]
+        edges[i * unitEdges.length + k + 2] = unitEdges[k + 2] + positions[i * 3 + 2]
+      }
+    }
+    const edgeGeo = new THREE.BufferGeometry()
+    edgeGeo.setAttribute('position', new THREE.BufferAttribute(edges, 3))
+    this.ghostGroup.add(
+      new THREE.LineSegments(
+        edgeGeo,
+        new THREE.LineBasicMaterial({ color: '#0f766e', transparent: true, opacity: 0.72 }),
+      ),
+    )
+  }
+
   setSelected(index: number | null, focus: boolean) {
     if (!this.layout || index === null || index < 0 || index * 3 >= this.layout.positions.length) {
       this.selection.visible = false
@@ -270,13 +329,20 @@ export class FarmScene {
     }
   }
 
-  private pick(e: PointerEvent): number | null {
-    if (!this.boxes) return null
+  private pick(e: PointerEvent): PickHit | null {
+    const targets: THREE.Object3D[] = []
+    if (this.boxes) targets.push(this.boxes)
+    if (this.ghostBoxes) targets.push(this.ghostBoxes)
+    if (targets.length === 0) return null
     const rect = this.canvas.getBoundingClientRect()
     this.pointer.set(((e.clientX - rect.left) / rect.width) * 2 - 1, -((e.clientY - rect.top) / rect.height) * 2 + 1)
     this.raycaster.setFromCamera(this.pointer, this.camera)
-    const hit = this.raycaster.intersectObject(this.boxes, false)[0]
-    return hit?.instanceId ?? null
+    const hit = this.raycaster.intersectObjects(targets, false)[0]
+    if (!hit || hit.instanceId === undefined) return null
+    return {
+      kind: hit.object === this.ghostBoxes ? 'ghost' : 'box',
+      index: hit.instanceId,
+    }
   }
 
   private onDown = (e: PointerEvent) => {
@@ -289,7 +355,12 @@ export class FarmScene {
     const moved = Math.hypot(e.clientX - this.down.x, e.clientY - this.down.y)
     this.down = null
     if (moved > CLICK_SLOP_PX || e.button !== 0) return
-    this.cb.onPick(this.pick(e))
+    const hit = this.pick(e)
+    if (hit?.kind === 'ghost') {
+      this.cb.onPickGhost?.(hit.index)
+      return
+    }
+    this.cb.onPick(hit ? hit.index : null)
   }
 
   private onMove = (e: PointerEvent) => {
@@ -301,17 +372,43 @@ export class FarmScene {
     this.setHover(null, 0, 0)
   }
 
-  private setHover(index: number | null, x: number, y: number) {
-    if (index !== null && this.layout && index * 3 < this.layout.positions.length) {
-      this.hoverBox.position.fromArray(this.layout.positions, index * 3)
+  private setHover(target: PickHit | null, x: number, y: number) {
+    if (
+      target?.kind === 'box' &&
+      this.layout &&
+      target.index * 3 < this.layout.positions.length
+    ) {
+      this.hoverBox.position.fromArray(this.layout.positions, target.index * 3)
+      this.hoverBox.visible = true
+      this.canvas.style.cursor = 'pointer'
+    } else if (
+      target?.kind === 'ghost' &&
+      this.ghostPositions &&
+      target.index * 3 < this.ghostPositions.length
+    ) {
+      this.hoverBox.position.fromArray(this.ghostPositions, target.index * 3)
       this.hoverBox.visible = true
       this.canvas.style.cursor = 'pointer'
     } else {
       this.hoverBox.visible = false
       this.canvas.style.cursor = 'grab'
     }
-    if (index !== this.hoverIndex || index !== null) this.cb.onHover(index, x, y)
-    this.hoverIndex = index
+
+    const changed =
+      target?.kind !== this.hoverTarget?.kind || target?.index !== this.hoverTarget?.index
+    if (changed || target !== null) {
+      if (target?.kind === 'ghost') {
+        if (this.hoverTarget?.kind === 'box') this.cb.onHover(null, 0, 0)
+        this.cb.onHoverGhost?.(target.index, x, y)
+      } else if (target?.kind === 'box') {
+        if (this.hoverTarget?.kind === 'ghost') this.cb.onHoverGhost?.(null, 0, 0)
+        this.cb.onHover(target.index, x, y)
+      } else {
+        this.cb.onHover(null, 0, 0)
+        this.cb.onHoverGhost?.(null, 0, 0)
+      }
+    }
+    this.hoverTarget = target
   }
 
   private resize() {
@@ -368,6 +465,18 @@ export class FarmScene {
     this.boxes = null
   }
 
+  private clearGhosts() {
+    this.ghostGroup.traverse((o) => {
+      const obj = o as THREE.Mesh
+      if (obj.geometry) obj.geometry.dispose()
+      const mat = obj.material as THREE.Material | THREE.Material[] | undefined
+      if (mat) for (const mm of Array.isArray(mat) ? mat : [mat]) mm.dispose()
+    })
+    this.ghostGroup.clear()
+    this.ghostBoxes = null
+    this.ghostPositions = null
+  }
+
   dispose() {
     this.disposed = true
     cancelAnimationFrame(this.frame)
@@ -378,6 +487,7 @@ export class FarmScene {
     this.canvas.removeEventListener('pointerleave', this.onLeave)
     this.controls.dispose()
     this.clearFarm()
+    this.clearGhosts()
     this.scene.traverse((o) => {
       const obj = o as THREE.Mesh
       if (obj.geometry) obj.geometry.dispose()

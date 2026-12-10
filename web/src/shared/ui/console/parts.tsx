@@ -49,10 +49,11 @@ export function TextArea({ className = '', rows = 3, ...props }: TextareaHTMLAtt
 const digits = (text: string) => text.replace(/\D/g, '')
 
 /** Ô nhập số nguyên có dấu chấm ngăn hàng nghìn và đơn vị ở cuối (mặc định "đ"). value = null khi để trống. */
-export function NumberInput({ value, onChange, unit, max, className = '', sm, ...props }: Omit<InputHTMLAttributes<HTMLInputElement>, 'value' | 'onChange' | 'max'> & {
+export function NumberInput({ value, onChange, unit, min, max, className = '', sm, ...props }: Omit<InputHTMLAttributes<HTMLInputElement>, 'value' | 'onChange' | 'min' | 'max'> & {
   value: number | null
   onChange: (value: number | null) => void
   unit?: string
+  min?: number
   max?: number
   sm?: boolean
 }) {
@@ -66,6 +67,7 @@ export function NumberInput({ value, onChange, unit, max, className = '', sm, ..
         const raw = digits(e.target.value)
         if (!raw) return onChange(null)
         const n = Number(raw)
+        if (min !== undefined && min >= 1 && n === 0) return onChange(null)
         onChange(max !== undefined ? Math.min(n, max) : n)
       }}
       {...props}

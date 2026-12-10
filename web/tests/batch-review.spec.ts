@@ -268,16 +268,99 @@ test.describe('trang xét duyệt một Lô', () => {
     await expect(page.getByRole('tab', { name: 'Hợp đồng' })).toHaveCount(0)
   })
 
-  test('Lô thiếu điều kiện thì không duyệt được và nêu đúng điều kiện còn thiếu', { tag: '@smoke' }, async ({ page, api }) => {
+  test('Lô thiếu điều kiện thì không duyệt được và nêu đúng điều kiện còn thiếu (Lô P không đòi bên cam kết thu mua)', { tag: '@smoke' }, async ({ page, api }) => {
     serveBatch(api, { ...pendingDetail, operatorStatus: 'Submitted', batch: { ...pendingBatch, costPlan: null, offers: [], offtakeBuyer: null } })
     await page.goto(`/admin/batches/${code}`)
-    await expect(page.getByText('Chưa duyệt được, còn thiếu: hộ nuôi chưa được duyệt, kế hoạch chi phí, chào giá, bên cam kết thu mua.')).toBeVisible()
+    await expect(page.getByText('Chưa duyệt được, còn thiếu: hộ nuôi chưa được duyệt, kế hoạch chi phí, chào giá.')).toBeVisible()
     await expect(fact(page, 'Chi phí chuẩn mỗi con')).toContainText('Chưa có')
     await expect(page.getByRole('button', { name: 'Duyệt', exact: true })).toBeDisabled()
     // Vẫn trả hồ sơ về hoặc từ chối được.
     await expect(page.getByRole('button', { name: 'Yêu cầu sửa lại' })).toBeEnabled()
     await expect(page.getByRole('button', { name: 'Từ chối' })).toBeEnabled()
     expect(api.writes()).toEqual([])
+  })
+
+  test('duyệt Lô P RAS v2 không có bên cam kết thu mua và mở Lô sớm khi đã nhận đủ 100% vốn', async ({ page, api }) => {
+    const v2Pending: AdminBatch = {
+      ...pendingDetail,
+      batch: {
+        ...pendingBatch,
+        offtakeBuyer: null,
+        expectedReceiptDate: null,
+        sourcingLeadDays: 3,
+        offers: [
+          { offerId: 11, specCode: 'RC-L-G1', specName: 'Cua gạch L cấp 1', sizeCode: 'L', gradeCode: 'G1', pricePerKg: 650_000, conversionWeightG: 330, offeredQuantity: 600 },
+          { offerId: 12, specCode: 'RC-XL-G1', specName: 'Cua gạch XL cấp 1', sizeCode: 'XL', gradeCode: 'G1', pricePerKg: 750_000, conversionWeightG: 450, offeredQuantity: 600 },
+        ],
+      },
+    }
+    const batch = serveBatch(api, v2Pending)
+    let contributed = 200_000_000
+    api.get(`/api/batches/${code}/money-summary`, () => ({
+      batchCode: code,
+      batch: { contributed, disbursed: 0, heldInAccount: contributed },
+      mine: null,
+      note: '',
+    }))
+    api.post(`${detailApi}/approve`, ({ body }) => {
+      const sent = body as ApproveBatchRequest
+      batch.current = {
+        ...fundingDetail,
+        batch: {
+          ...v2Pending.batch,
+          status: 'Funding',
+          fundingOpenAt: sent.fundingOpenAt!,
+          fundingDeadline: sent.fundingDeadline!,
+        },
+      }
+      return batch.current
+    })
+    api.post(`/api/batches/${code}/open-early`, () => {
+      batch.current = {
+        ...batch.current,
+        batch: { ...batch.current.batch, status: 'Sourcing', fundedQuantity: 600 },
+      }
+      return {
+        batchCode: code,
+        outcome: 'Opened',
+        confirmedCapital: contributed,
+        investorCount: 5,
+        refundCount: 0,
+      }
+    })
+
+    await page.goto(`/admin/batches/${code}`)
+    await expect(fact(page, 'Nhận cua dự kiến')).toContainText('Trong vòng 3 ngày sau hạn gọi vốn')
+    await expect(page.getByRole('button', { name: 'Duyệt', exact: true })).toBeEnabled()
+
+    // Bảng chào giá Mode P dùng trần chung toàn Lô thay vì cộng dồn 600 + 600 = 1.200 con.
+    await page.getByRole('tab', { name: 'Chào giá' }).click()
+    await expect(page.getByRole('row').filter({ hasText: 'Trần chung toàn Lô' })).toContainText('Tối đa 600 con (dùng chung giữa các cỡ)')
+
+    const openAt = vnLocalFromNow(1)
+    const deadline = vnLocalFromNow(7)
+    await page.getByRole('button', { name: 'Duyệt', exact: true }).click()
+    const approveDialog = page.getByRole('dialog', { name: 'Duyệt Lô' })
+    await approveDialog.getByLabel('Mở gọi vốn lúc').fill(openAt)
+    await approveDialog.getByLabel('Hạn gọi vốn').fill(deadline)
+    await approveDialog.getByRole('button', { name: 'Duyệt', exact: true }).click()
+
+    await expect(page.getByRole('status').filter({ hasText: 'Đã duyệt Lô.' })).toBeVisible()
+    expect(api.sent('POST', `${detailApi}/approve`)[0].body).toEqual({
+      fundingOpenAt: vnLocalToIso(openAt),
+      fundingDeadline: vnLocalToIso(deadline),
+    })
+
+    // Đủ 100% vốn mục tiêu (200.000.000 đ) -> hiện nút Mở Lô sớm (đã đủ 100% vốn).
+    const earlyBtn = page.getByRole('button', { name: 'Mở Lô sớm (đã đủ 100% vốn)' })
+    await expect(earlyBtn).toBeVisible()
+    await earlyBtn.click()
+    const earlyDialog = page.getByRole('dialog', { name: 'Mở Lô sớm (đã đủ 100% vốn)' })
+    await earlyDialog.getByRole('button', { name: 'Mở Lô ngay' }).click()
+
+    await expect(page.getByRole('status').filter({ hasText: 'Đã mở Lô sớm khi đủ 100% vốn.' })).toBeVisible()
+    expect(api.sent('POST', `/api/batches/${code}/open-early`)).toHaveLength(1)
+    await expect(main(page).getByText('Đang mua nguồn', { exact: true })).toBeVisible()
   })
 
   test('từ chối Lô: bắt buộc có lý do, gửi lý do đã bỏ khoảng trắng thừa', async ({ page, api }) => {

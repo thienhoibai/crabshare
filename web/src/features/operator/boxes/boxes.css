@@ -339,7 +339,9 @@
   .op-cell,
   .op-view-switch button,
   .op-rack-pill,
-  .op-wizard-cell {
+  .op-wizard-cell,
+  .op-ghost-tier-btn,
+  .op-3d-place-pill {
     transition: none;
   }
 }
@@ -916,4 +918,260 @@
   padding: 24px;
   text-align: center;
   color: var(--muted);
+}
+
+/* Thanh đặt hộp lẻ trực quan 1 cú nhấp (không chặn bằng modal) */
+.op-place-bar {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: space-between;
+  gap: 10px 14px;
+  padding: 10px 14px;
+  border-radius: 14px;
+  border: 1.5px solid color-mix(in srgb, var(--box-teal) 48%, var(--line));
+  background: color-mix(in srgb, var(--box-teal) 6%, var(--surface));
+}
+
+.op-place-bar__main {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 8px 14px;
+  min-width: 0;
+  flex: 1 1 320px;
+}
+
+.op-place-bar__code-field {
+  display: inline-flex;
+  align-items: center;
+  gap: 8px;
+  font-size: 13px;
+  font-weight: 600;
+  color: var(--fg);
+  white-space: nowrap;
+}
+
+.op-place-bar__code-field .op-place-bar__input {
+  width: 104px;
+  min-height: 34px;
+  height: 34px;
+  padding: 4px 10px;
+  font-size: 13px;
+  font-weight: 700;
+  font-variant-numeric: tabular-nums;
+  text-align: center;
+  background: var(--surface);
+}
+
+.op-place-bar__hint {
+  font-size: 12.5px;
+  color: var(--box-ink-muted);
+  line-height: 1.35;
+}
+
+.op-place-bar__actions {
+  display: inline-flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 8px;
+}
+
+.op-place-bar__err {
+  flex: 1 0 100%;
+  margin: 0;
+  font-size: 12.5px;
+  font-weight: 600;
+  color: var(--box-danger);
+}
+
+/* Ô Ghost (+) đặt hộp trực tiếp trên lưới kệ 2D */
+.op-cell.is-ghost-add {
+  border: 1.5px dashed color-mix(in srgb, var(--box-teal) 38%, var(--box-border-rack));
+  background: color-mix(in srgb, var(--surface) 75%, transparent);
+  color: var(--box-ink-muted);
+}
+
+.op-cell__ghost-rest {
+  font-size: 16px;
+  font-weight: 600;
+  line-height: 1;
+  opacity: 0.65;
+}
+
+.op-cell__ghost-active {
+  display: none;
+  font-size: 11.5px;
+  font-weight: 700;
+  font-variant-numeric: tabular-nums;
+  line-height: 1.1;
+  color: var(--box-teal);
+  max-width: 100%;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.op-cell.is-ghost-add .op-cell__sub {
+  opacity: 0.55;
+  font-variant-numeric: tabular-nums;
+}
+
+.op-cell.is-ghost-add:not(:disabled):hover,
+.op-cell.is-ghost-add:focus-visible,
+.op-cell.is-ghost-add.is-placing {
+  border-color: var(--box-teal);
+  background: color-mix(in srgb, var(--box-teal) 9%, var(--surface));
+  color: var(--box-teal);
+}
+
+.op-cell.is-ghost-add:not(:disabled):hover .op-cell__ghost-rest,
+.op-cell.is-ghost-add:focus-visible .op-cell__ghost-rest,
+.op-cell.is-ghost-add.is-placing .op-cell__ghost-rest {
+  display: none;
+}
+
+.op-cell.is-ghost-add:not(:disabled):hover .op-cell__ghost-active,
+.op-cell.is-ghost-add:focus-visible .op-cell__ghost-active,
+.op-cell.is-ghost-add.is-placing .op-cell__ghost-active {
+  display: inline-block;
+}
+
+.op-cell.is-ghost-add:not(:disabled):hover .op-cell__sub,
+.op-cell.is-ghost-add:focus-visible .op-cell__sub,
+.op-cell.is-ghost-add.is-placing .op-cell__sub {
+  opacity: 0.92;
+}
+
+.op-cell.is-ghost-add:disabled {
+  opacity: 0.45;
+  cursor: not-allowed;
+  transform: none;
+  box-shadow: none;
+}
+
+/* Nút mở rộng thêm tầng mới phía trên đỉnh kệ 2D */
+.op-ghost-tier-btn {
+  flex: 1;
+  min-height: 36px;
+  padding: 6px 12px;
+  border-radius: 10px;
+  border: 1.5px dashed var(--box-teal);
+  background: color-mix(in srgb, var(--box-teal) 8%, var(--surface));
+  color: var(--box-teal);
+  font-size: 12.5px;
+  font-weight: 600;
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: center;
+  gap: 8px;
+  cursor: pointer;
+  transition: background-color 0.15s, transform 0.12s;
+}
+
+.op-ghost-tier-btn:not(:disabled):hover {
+  background: color-mix(in srgb, var(--box-teal) 14%, var(--surface));
+}
+
+.op-ghost-tier-btn:not(:disabled):active {
+  transform: scale(0.99);
+}
+
+.op-ghost-tier-btn:focus-visible {
+  outline: 2px solid var(--accent);
+  outline-offset: 2px;
+}
+
+.op-ghost-tier-btn:disabled {
+  opacity: 0.45;
+  cursor: not-allowed;
+}
+
+.op-ghost-tier-btn__code {
+  padding: 1px 7px;
+  border-radius: 999px;
+  background: var(--box-teal);
+  color: #ffffff;
+  font-size: 11px;
+  font-weight: 700;
+  font-variant-numeric: tabular-nums;
+}
+
+/* Thanh chọn nhanh vị trí đặt hộp trên mô hình 3D (hỗ trợ cả bàn phím và màn hình nhỏ) */
+.op-3d-place-strip {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 8px;
+  padding: 8px 12px;
+  border-radius: 12px;
+  border: 1px dashed color-mix(in srgb, var(--box-teal) 45%, var(--line));
+  background: color-mix(in srgb, var(--box-teal) 5%, var(--surface));
+}
+
+.op-3d-place-strip__label {
+  font-size: 12.5px;
+  font-weight: 700;
+  color: var(--box-teal);
+  font-variant-numeric: tabular-nums;
+  white-space: nowrap;
+}
+
+.op-3d-place-strip__pills {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 6px;
+  align-items: center;
+}
+
+.op-3d-place-pill {
+  min-height: 32px;
+  padding: 0 10px;
+  border-radius: 999px;
+  border: 1px dashed var(--box-teal);
+  background: var(--surface);
+  color: var(--box-teal);
+  font-size: 12px;
+  font-weight: 600;
+  font-variant-numeric: tabular-nums;
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+  cursor: pointer;
+  transition: background-color 0.15s, border-color 0.15s;
+}
+
+.op-3d-place-pill.is-gap {
+  border-style: solid;
+  background: color-mix(in srgb, var(--box-teal) 10%, var(--surface));
+}
+
+.op-3d-place-pill.is-switch {
+  border-style: solid;
+  border-color: var(--line);
+  color: var(--fg);
+}
+
+.op-3d-place-pill:not(:disabled):hover {
+  background: color-mix(in srgb, var(--box-teal) 14%, var(--surface));
+}
+
+.op-3d-place-pill.is-switch:not(:disabled):hover {
+  border-color: var(--fg);
+  background: var(--input);
+}
+
+.op-3d-place-pill:focus-visible {
+  outline: 2px solid var(--accent);
+  outline-offset: 2px;
+}
+
+.op-3d-place-pill:disabled {
+  opacity: 0.45;
+  cursor: not-allowed;
+}
+
+.op-3d-tip.is-ghost {
+  background: var(--box-teal);
 }
