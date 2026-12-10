@@ -21,7 +21,8 @@ public sealed partial class PreorderService
             .Select(l => new { l.SalesRecordId, l.Spec.SpecCode }).ToDictionaryAsync(x => x.SalesRecordId, x => x.SpecCode, ct);
         var now = clock.GetUtcNow();
         var candidates = await db.Batches.AsNoTracking().Where(b => b.BatchId != order.BatchId && b.DispatchSiteId != null &&
-            ((b.Status == "Sourcing" && b.PreorderDeadline > now) || (b.Status == "Funding" && b.FundingDeadline > now && b.CapitalClosedAt == null)))
+            ((b.BatchMode == "P" && ((b.Status == "Funding" && b.FundingOpenAt <= now && b.FundingDeadline > now && b.CapitalClosedAt == null) || b.Status == "Sourcing" || b.Status == "InProduction")) ||
+             (b.BatchMode != "P" && b.Status == "Sourcing" && b.PreorderDeadline > now)))
             .OrderBy(b => b.ExpectedReceiptDate).ToListAsync(ct);
         var result = new List<ReplacementBatch>();
         foreach (var b in candidates)
