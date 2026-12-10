@@ -47,6 +47,12 @@ export default function AdminBatchReview({ detail }: { detail: AdminBatch }) {
   const approved = detail.approvedAt !== null
   const plan = b.costPlan
   const receipt = formatDate(b.expectedReceiptDate)
+  const leadDays = b.sourcingLeadDays ?? 3
+  const receiptDisplay = b.expectedReceiptDate
+    ? receipt
+    : isP
+      ? `Trong vòng ${leadDays} ngày sau hạn gọi vốn`
+      : '—'
   const receiptDay = b.expectedReceiptDate ? b.expectedReceiptDate.slice(0, 10) : ''
   const maxDeadline = (() => {
     if (!receiptDay) return undefined
@@ -92,7 +98,7 @@ export default function AdminBatchReview({ detail }: { detail: AdminBatch }) {
           ? { label: 'Vốn mục tiêu', value: formatVnd(b.targetCapital) }
           : { label: 'Giá sàn mỗi kg', value: b.floorPricePerKg ? formatVnd(b.floorPricePerKg) : '—' },
         { label: 'Chi phí chuẩn mỗi con', value: plan ? formatVnd(plan.costPerCrab) : 'Chưa có', tone: plan ? undefined : 'warn' },
-        { label: 'Nhận cua dự kiến', value: receipt || '—' },
+        { label: 'Nhận cua dự kiến', value: receiptDisplay },
       ]} />
 
       {pending && missing.length > 0 && <OpNote tone="danger">Chưa duyệt được, còn thiếu: {missing.join(', ')}.</OpNote>}
@@ -138,9 +144,23 @@ export default function AdminBatchReview({ detail }: { detail: AdminBatch }) {
               <Field label="Mở gọi vốn lúc" required error={openAtError}>
                 <Input type="datetime-local" value={openAt} min={minOpenAt} onChange={(e) => setOpenAt(e.target.value)} />
               </Field>
-              <Field label="Hạn gọi vốn" required hint={receipt ? `Trước ngày nhận cua ${receipt}` : undefined}
-                error={deadlineError}>
-                <Input type="datetime-local" value={deadline} min={openAt || minOpenAt} max={maxDeadline} onChange={(e) => setDeadline(e.target.value)} />
+              <Field
+                label="Hạn gọi vốn"
+                required
+                hint={
+                  b.expectedReceiptDate
+                    ? `Trước ngày nhận cua ${receipt}`
+                    : `Ngày nhận cua dự kiến sẽ tự tính = Hạn gọi vốn + ${leadDays} ngày chuẩn bị giống.`
+                }
+                error={deadlineError}
+              >
+                <Input
+                  type="datetime-local"
+                  value={deadline}
+                  min={openAt || minOpenAt}
+                  max={maxDeadline}
+                  onChange={(e) => setDeadline(e.target.value)}
+                />
               </Field>
             </div>
           ) : (

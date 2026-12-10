@@ -13,6 +13,8 @@ import {
 import WizardLivePreview from './WizardLivePreview'
 
 const MAX_CELLS = 2000
+const MAX_COLUMNS = 50
+const MAX_TIERS = 15
 
 export interface EditRackTarget {
   rowCode: string
@@ -94,7 +96,10 @@ export default function RackWizardModal({
 
   useEffect(() => {
     const timer = window.setTimeout(() => {
-      const incomplete = !columns || columns < 1 || !tiers || tiers < 1 || (autoNumberEnabled && (!startFrom || startFrom < 1))
+      const incomplete =
+        !columns || columns < 1 || columns > MAX_COLUMNS ||
+        !tiers || tiers < 1 || tiers > MAX_TIERS ||
+        (autoNumberEnabled && (!startFrom || startFrom < 1))
       setDebounced({
         columns: columns ?? 0,
         tiers: tiers ?? 0,
@@ -130,11 +135,17 @@ export default function RackWizardModal({
   })
 
   const activeMutation = isEdit ? resizeRack : createRack
-  const safeCols = columns && columns >= 1 ? columns : 0
-  const safeTiers = tiers && tiers >= 1 ? tiers : 0
+  const colsOutOfRange = columns !== null && (columns < 1 || columns > MAX_COLUMNS)
+  const tiersOutOfRange = tiers !== null && (tiers < 1 || tiers > MAX_TIERS)
+  const safeCols = columns && columns >= 1 && columns <= MAX_COLUMNS ? columns : 0
+  const safeTiers = tiers && tiers >= 1 && tiers <= MAX_TIERS ? tiers : 0
+  const rawTotalCells = (columns && columns >= 1 ? columns : 0) * (tiers && tiers >= 1 ? tiers : 0)
   const totalCells = safeCols * safeTiers
-  const overCellLimit = totalCells > MAX_CELLS
-  const isIncompleteNow = safeCols < 1 || safeTiers < 1 || (autoNumberEnabled && (!startFrom || startFrom < 1))
+  const overCellLimit = rawTotalCells > MAX_CELLS
+  const isIncompleteNow =
+    !columns || columns < 1 || columns > MAX_COLUMNS ||
+    !tiers || tiers < 1 || tiers > MAX_TIERS ||
+    (autoNumberEnabled && (!startFrom || startFrom < 1))
 
   const currentAutoConfig = useMemo<WizardAutoNumberRequest | null>(() => {
     if (!autoNumberEnabled) return null
@@ -211,8 +222,8 @@ export default function RackWizardModal({
     : existingSlots.length + totalCells
   const overCapacity = projectedTotal > approvedCapacity
 
-  const showColsError = (touched.columns || touched.submitted) && (!columns || columns < 1)
-  const showTiersError = (touched.tiers || touched.submitted) && (!tiers || tiers < 1)
+  const showColsError = colsOutOfRange || ((touched.columns || touched.submitted) && (!columns || columns < 1))
+  const showTiersError = tiersOutOfRange || ((touched.tiers || touched.submitted) && (!tiers || tiers < 1))
   const showStartError = autoNumberEnabled && (touched.start || touched.submitted) && (!startFrom || startFrom < 1)
 
   const canSubmit = !isIncompleteNow && !overCellLimit && !overCapacity && duplicateCodes.length === 0 && !activeMutation.isPending
@@ -265,11 +276,12 @@ export default function RackWizardModal({
             <Field
               label="Số hộp theo chiều ngang"
               required
-              error={showColsError ? 'Nhập số nguyên từ 1 trở lên.' : undefined}
+              hint={`Tối đa ${MAX_COLUMNS} hộp/tầng`}
+              error={showColsError ? `Nhập số nguyên từ 1 đến ${MAX_COLUMNS}.` : undefined}
             >
               <NumberInput
                 value={columns}
-                max={100}
+                max={MAX_COLUMNS}
                 onChange={(v) => setColumns(v)}
                 onBlur={() => setTouched((t) => ({ ...t, columns: true }))}
                 placeholder="VD: 10"
@@ -278,11 +290,12 @@ export default function RackWizardModal({
             <Field
               label="Số tầng (chiều cao)"
               required
-              error={showTiersError ? 'Nhập số nguyên từ 1 trở lên.' : undefined}
+              hint={`Tối đa ${MAX_TIERS} tầng/kệ`}
+              error={showTiersError ? `Nhập số nguyên từ 1 đến ${MAX_TIERS}.` : undefined}
             >
               <NumberInput
                 value={tiers}
-                max={100}
+                max={MAX_TIERS}
                 onChange={(v) => setTiers(v)}
                 onBlur={() => setTouched((t) => ({ ...t, tiers: true }))}
                 placeholder="VD: 5"
@@ -341,7 +354,7 @@ export default function RackWizardModal({
 
           {overCellLimit && (
             <OpNote tone="danger">
-              Mỗi lần tạo tối đa {MAX_CELLS.toLocaleString('vi-VN')} ô. Kệ hiện tại là {totalCells.toLocaleString('vi-VN')} ô.
+              Mỗi lần tạo tối đa {MAX_CELLS.toLocaleString('vi-VN')} ô. Kệ hiện tại là {rawTotalCells.toLocaleString('vi-VN')} ô.
             </OpNote>
           )}
 
@@ -457,7 +470,7 @@ export default function RackWizardModal({
           order={debounced.order}
           duplicateSet={duplicateSet}
           isIncomplete={debounced.isIncomplete}
-          overLimit={debounced.columns * debounced.tiers > MAX_CELLS}
+          overLimit={overCellLimit}
           maxCells={MAX_CELLS}
         />
       </div>

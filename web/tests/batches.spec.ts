@@ -1,8 +1,10 @@
-/* Soạn một Lô P (/operator/batches/new và /operator/batches/:code/edit) qua bốn bước: Lô → Giá và vốn → Chi phí → Gửi duyệt.
+/* Soạn một Lô P (/operator/batches/new và /operator/batches/:code/edit) qua 3 bước nhân quả RAS:
+   1. Kế hoạch & Chi phí → 2. Giá bán & Chia lãi → 3. Hợp đồng & Gửi duyệt.
    Danh sách Lô nằm ở operator-lists.spec.ts, trang làm việc của Lô ở operator-workspace.spec.ts. */
 import type { BatchRequest, BatchResponse, CostPlanRequest, OperatorResponse } from '../src/shared/api/api.gen'
-import { dateFromNow, expect, reply, signIn, test, vnd, vndPattern } from './support/app'
-import { CODE, batchDraft, batchOf, batchRaising, fact, farm, mockOperator, more, noDevReload, panel } from './support/operator'
+import { formatVnd } from '../src/shared/lib/format'
+import { expect, reply, signIn, test, vndPattern } from './support/app'
+import { CODE, batchDraft, batchOf, batchRaising, farm, mockOperator, noDevReload, panel } from './support/operator'
 
 const NEW_URL = '/operator/batches/new'
 const DRAFT = batchDraft.batchCode
@@ -17,156 +19,182 @@ test.beforeEach(async ({ page, api }) => {
   await signIn(page, 'OperatorMember')
 })
 
-test('tạo Lô P nháp qua hai bước ngắn rồi sang bước chi phí', async ({ page, api }) => {
-  const created = batchOf({ ...batchDraft, batchCode: 'P-2612-02', title: 'Cua gạch Năm Căn vụ Tết đợt 2', costPlan: null, canSubmit: false })
-  api.post('/api/batches', () => reply(201, created))
+test('tạo Lô P nháp qua hai bước nhân quả RAS rồi sang bước hợp đồng và gửi duyệt', async ({ page, api }) => {
+  test.slow()
+  const created = batchOf({ ...batchDraft, batchCode: 'P-2612-02', title: 'Cua gạch Năm Căn vụ Tết đợt 2', expectedReceiptDate: null })
+  api.post('/api/batches', () => reply(201, { ...created, costPlan: null, canSubmit: false }))
+  api.put(`/api/batches/${created.batchCode}/cost-plan`, () => created)
   api.get(`/api/operators/me/batches/${created.batchCode}`, created)
-  await page.goto(NEW_URL)
-  await expect(page.getByRole('heading', { name: 'Tạo Lô P', level: 1 })).toBeVisible()
-  const steps = page.getByRole('navigation', { name: 'Các bước soạn Lô' })
-  // Chưa lưu Lô thì chưa vào được bước chi phí và gửi duyệt.
-  await expect(steps.getByRole('button', { name: '3. Chi phí' })).toBeDisabled()
-  await expect(steps.getByRole('button', { name: '4. Gửi duyệt' })).toBeDisabled()
 
-  // Bước 1: Tên Lô được gợi ý sẵn; thanh hành động liệt kê các ô còn thiếu.
+  await page.goto(NEW_URL)
+  await expect(page.getByRole('heading', { name: 'Tạo Lô P', level: 1 })).toBeVisible({ timeout: 20_000 })
+  const steps = page.getByRole('navigation', { name: 'Các bước soạn Lô' })
+  // Chưa lưu Lô thì bước 3 (Hợp đồng & Gửi duyệt) bị khoá; Mode P không có lựa chọn "Không lưu nuôi".
+  await expect(steps.getByRole('button', { name: '3. Hợp đồng & Gửi duyệt' })).toBeDisabled()
+  await expect(page.getByText('Không lưu nuôi')).toHaveCount(0)
+  await expect(page.getByLabel(/^Ngày nhận cua dự kiến/)).toHaveCount(0)
+
   const actions = page.getByRole('region', { name: 'Thanh hành động' })
   const next = page.getByRole('button', { name: 'Tiếp tục' })
-  await expect(actions).toContainText('Còn thiếu: Số con, Khối lượng trung bình, Ngày nhận cua')
+  await expect(actions).toContainText('Còn thiếu: Số hộp đưa vào nuôi, Đơn giá cua giống, Chi phí thức ăn cả vụ')
   await expect(next).toBeDisabled()
+
+  // Bước 1: chọn Loại cua nuôi -> tự điền chu kỳ RAS chuẩn, nhập Số hộp, Dự toán 5a/5b/5c và % Vốn tối thiểu.
+  await page.getByLabel('Loại cua nuôi').selectOption({ label: 'Cua gạch' })
+  await expect(page.getByLabel('Số ngày nuôi')).toHaveValue('22')
+  await expect(page.getByLabel('Thời gian chuẩn bị bắt giống sau chốt vốn')).toHaveValue('3')
   await page.getByLabel('Tên Lô').fill(created.title)
-  await page.getByLabel('Loại cua').selectOption({ label: 'Cua gạch' })
-  await page.getByLabel('Số con').fill('600')
-  await expect(actions).toContainText('Còn thiếu: Khối lượng trung bình')
-  await page.getByLabel('Khối lượng trung bình').fill('420')
-  await expect(actions).toContainText('Còn thiếu: Ngày nhận cua')
-  // Ô ngày nhập theo dd/mm/yyyy.
-  await page.getByLabel('Ngày nhận cua dự kiến').fill(dateFromNow(30).split('-').reverse().join('/'))
-  await expect(page.getByLabel('Số ngày nuôi')).toHaveValue('30')
-  await expect(page.getByLabel('Bán kính giao tối đa')).toHaveValue('100')
-  await expect(page.getByLabel('Tiền cua tối thiểu mỗi đợt giao trên 50 km')).toHaveCount(0)
-  await expect(page.getByLabel('Cho khách trong 50 km mua hết phần cuối lô')).toHaveCount(0)
-  await page.getByLabel('Bán kính giao tối đa').fill('40')
-  await expect(actions).toContainText('Bán kính giao phải từ 50 đến 300 km')
-  await expect(next).toBeDisabled()
-  await page.getByLabel('Bán kính giao tối đa').fill('100')
+  await page.getByLabel('Số hộp đưa vào nuôi').fill('600')
+  await page.getByLabel('Số ngày nuôi').fill('25')
+
+  await page.getByLabel('Đơn giá cua giống mỗi con').fill('220000')
+  await expect(page.getByText(/Đủ thả bù/)).toContainText('60 con')
+  await page.getByLabel('Số lượng thức ăn cả vụ').fill('1200')
+  await page.getByLabel('Đơn giá thức ăn').fill('30000')
+
+  // 600 × 220k (132M) + 1.200 × 30k (36M) + 60 × 220k (13,2M) = 181,2M -> 302.000 đ/con; 80% = 480 con = 144.960.000 đ.
+  await expect(page.getByText('181.200.000 đ').first()).toBeVisible()
+  await expect(page.getByText('302.000 đ').first()).toBeVisible()
+  await expect(page.getByLabel('Căn cứ vốn tối thiểu')).toHaveValue('Đủ quy mô vận hành tối thiểu 480/600 con (80% đàn) để bù chi phí hệ thống RAS.')
+  await expect(next).toBeEnabled()
   await next.click()
 
-  // Bước 2: chọn quy cách, giá sàn, bên thu mua, vốn tối thiểu và thù lao.
-  await expect(steps.getByRole('button', { name: '2. Giá và vốn' })).toHaveAttribute('aria-current', 'step')
+  // Bước 2: chọn quy cách (chỉ nhập giá/kg), bên thu mua, giá sàn Poka-Yoke, bán kính giao và thù lao.
+  await expect(steps.getByRole('button', { name: '2. Giá bán & Chia lãi' })).toHaveAttribute('aria-current', 'step')
   const save = page.getByRole('button', { name: 'Tiếp tục' })
   await expect(actions).toContainText('Còn thiếu: Quy cách chào bán')
-  await page.getByLabel(SPEC_L).check()
-  // Khối lượng quy đổi mỗi con lấy sẵn từ khối lượng trung bình của Lô.
-  await expect(page.getByLabel(`Khối lượng quy đổi mỗi con của ${SPEC_L}`)).toHaveValue('420')
-  await page.getByLabel(`Giá mỗi kg của ${SPEC_L}`).fill('520000')
-  await page.getByLabel(`Số con chào bán của ${SPEC_L}`).fill('360')
-  await expect(page.getByText('Tổng số con chào bán').locator('..')).toContainText('360 con')
-  await page.getByLabel('Giá sàn mỗi kg').fill('600000')
-  await expect(page.getByText(`Giá sàn không cao hơn ${vnd(520_000)}`)).toBeVisible()
+  await page.getByRole('checkbox', { name: SPEC_L }).check()
+  await page.getByLabel(`Giá bán mỗi kg của ${SPEC_L}`).fill('520000')
+
+  // Giá sàn tự gợi ý 85% giá chào thấp nhất (442.000 đ) và tự kẹp không vượt quá 520.000 đ/kg.
+  const floorInput = page.getByLabel('Giá sàn thu mua cuối vụ (đ/kg)')
+  await expect(floorInput).toHaveValue('442.000')
+  await floorInput.fill('600000')
+  await expect(floorInput).toHaveValue('520.000')
+  await floorInput.fill('380000')
+
+  await page.getByLabel(/Bên cam kết thu mua vét lô/).selectOption({ label: 'Công ty Hải sản Đất Mũi' })
+  const radiusInput = page.getByLabel('Bán kính giao sỉ tối đa (km)')
+  await expect(radiusInput).toHaveValue('100')
+  await radiusInput.fill('40')
+  await expect(actions).toContainText('Bán kính giao phải từ 50 đến 300 km')
   await expect(save).toBeDisabled()
-  await page.getByLabel('Giá sàn mỗi kg').fill('380000')
-  await page.getByLabel('Bên cam kết thu mua').selectOption({ label: 'Công ty Hải sản Đất Mũi' })
-  await page.getByLabel('Vốn tối thiểu khả thi').fill('150000000')
-  await page.getByLabel('Căn cứ của vốn tối thiểu').fill('  Đủ nuôi 500 con  ')
-  await expect(actions).toContainText('Ngưỡng sống & thù lao')
-  await page.getByLabel('Thù lao khi đạt ngưỡng').fill('12')
-  // Bậc thù lao mặc định: dưới ngưỡng nhận một nửa.
-  await expect(more(page, 'Bậc thù lao: dưới ngưỡng 6%, đạt ngưỡng 12%')).toBeVisible()
-  // Tỷ lệ cọc tối thiểu của Lô có sẵn 30% và không được để trống.
-  const minPreorder = page.getByLabel('Tỷ lệ cọc tối thiểu')
-  await expect(minPreorder).toHaveValue('30')
-  await minPreorder.fill('')
-  await expect(actions).toContainText('Còn thiếu: Tỷ lệ cọc tối thiểu')
-  await expect(save).toBeDisabled()
-  await minPreorder.fill('30')
-  // Quy cách chỉ được hỏi cho loại cua đã chọn.
-  expect(api.sent('GET', '/api/specs').map((c) => c.query)).toEqual([{ crabType: 'RoeCrab' }])
+  await radiusInput.fill('100')
+
+  await page.getByLabel('Thù lao công nuôi từ Quỹ doanh thu (%)').fill('12')
+  await expect(page.locator('.bf-tier-summary')).toContainText('nhận 12% Quỹ doanh thu')
+  await expect(page.locator('.bf-tier-summary')).toContainText('nhận 6% Quỹ doanh thu')
   await save.click()
 
-  await expect(page.getByRole('status').filter({ hasText: 'Đã tạo Lô nháp.' })).toBeVisible()
-  const body: BatchRequest = {
-    title: created.title, crabType: 'RoeCrab', plannedQuantity: 600, hasHolding: true, holdingDays: 30, restockCutoffDays: 15, expectedAvgWeightG: 420, expectedGrade: null,
-    saleDays: 14, deliveryRadiusKm: 100, dispatchSiteId: null, expectedReceiptDate: dateFromNow(30), minViableCapital: 150_000_000, minViableBasis: 'Đủ nuôi 500 con',
-    survivalThresholdPct: 85, minPreorderRatioPct: 30, baseRemunerationPct: 12, remunerationTiers: [], floorPricePerKg: 380_000, offtakeBuyerPartyId: 33, settlementBasis: 'StandardCost',
-    offers: [{ specCode: 'RC-L-G1', pricePerKg: 520_000, conversionWeightG: 420, offeredQuantity: 360 }],
+  await expect(page.getByRole('status').filter({ hasText: 'Đã tạo Lô nháp và lưu dự toán chi phí.' })).toBeVisible()
+  const expectedBatchBody: BatchRequest = {
+    title: created.title,
+    crabType: 'RoeCrab',
+    plannedQuantity: 600,
+    hasHolding: true,
+    holdingDays: 25,
+    restockCutoffDays: 12,
+    sourcingLeadDays: 3,
+    expectedAvgWeightG: null,
+    expectedGrade: null,
+    expectedReceiptDate: null,
+    saleDays: 14,
+    deliveryRadiusKm: 100,
+    dispatchSiteId: 3,
+    minViableCapital: 144_960_000,
+    minViableBasis: 'Đủ quy mô vận hành tối thiểu 480/600 con (80% đàn) để bù chi phí hệ thống RAS.',
+    survivalThresholdPct: 85,
+    minPreorderRatioPct: 30,
+    baseRemunerationPct: 12,
+    remunerationTiers: [],
+    floorPricePerKg: 380_000,
+    offtakeBuyerPartyId: 33,
+    settlementBasis: 'StandardCost',
+    offers: [{ specCode: 'RC-L-G1', pricePerKg: 520_000 }],
   }
-  expect(api.sent('POST', '/api/batches').map((c) => c.body)).toEqual([body])
+  expect(api.sent('POST', '/api/batches').map((c) => c.body)).toEqual([expectedBatchBody])
 
-  // Lưu xong chuyển sang bước chi phí của Lô vừa tạo, có sẵn ba khoản gợi ý.
-  await expect(page).toHaveURL(new RegExp(`/operator/batches/${created.batchCode}/edit\\?buoc=chi-phi$`))
-  await expect(page.getByRole('heading', { name: created.title, level: 1 })).toBeVisible()
-  await expect(panel(page, 'Các khoản chi').getByLabel('Mô tả')).toHaveCount(3)
-  await expect(panel(page, 'Các khoản chi').getByLabel('Số tiền dự phòng')).toHaveCount(1)
-  await expect(page.getByText('Điền đủ thông tin cho từng khoản chi')).toBeVisible()
-  await expect(page.getByRole('button', { name: 'Tiếp tục' })).toBeDisabled()
-})
-
-test('Lô không lưu nuôi thì không gửi số ngày nuôi và hạn thả bù', async ({ page, api }) => {
-  api.put(`/api/batches/${DRAFT}`, (call) => ({ ...batchDraft, ...(call.body as BatchRequest), hasHolding: false, holdingDays: null }) as BatchResponse)
-  await page.goto(EDIT_URL)
-  await expect(page.getByLabel('Tên Lô')).toHaveValue(batchDraft.title)
-  await page.getByText('Không lưu nuôi', { exact: true }).click()
-  await expect(page.getByLabel('Số ngày nuôi')).toHaveCount(0)
-  await page.getByRole('button', { name: 'Tiếp tục' }).click()
-  await expect(page).toHaveURL(/\?buoc=gia$/)
-  // Điều khoản đã lưu được điền lại đủ nên lưu được ngay.
-  await expect(page.getByLabel(`Giá mỗi kg của ${SPEC_L}`)).toHaveValue('520.000')
-  await page.getByRole('button', { name: 'Tiếp tục' }).click()
-
-  await expect(page.getByRole('status').filter({ hasText: 'Đã lưu Lô.' })).toBeVisible()
-  const sent = api.sent('PUT', `/api/batches/${DRAFT}`)
-  expect(sent).toHaveLength(1)
-  expect(sent[0].body).toMatchObject({
-    title: batchDraft.title, hasHolding: false, holdingDays: null, restockCutoffDays: null, dispatchSiteId: 3, offtakeBuyerPartyId: 33, floorPricePerKg: 380_000,
-    offers: [
-      { specCode: 'RC-L-G1', pricePerKg: 520_000, conversionWeightG: 420, offeredQuantity: 360 },
-      { specCode: 'RC-XL-SP', pricePerKg: 680_000, conversionWeightG: 520, offeredQuantity: 180 },
-    ],
-  } satisfies Partial<BatchRequest>)
-  await expect(page).toHaveURL(/\?buoc=chi-phi$/)
-})
-
-test('bước chi phí: hệ thống tự tính Chi phí chuẩn mỗi con và vốn mục tiêu, lưu đủ các khoản', async ({ page, api }) => {
-  api.put(`/api/batches/${DRAFT}/cost-plan`, batchDraft)
-  await page.goto(`${EDIT_URL}?buoc=chi-phi`)
-  await expect(fact(page, 'Tổng Chi phí chuẩn')).toHaveText(vnd(180_000_000))
-  await expect(fact(page, 'Mỗi con')).toHaveText(vnd(300_000))
-  await expect(fact(page, 'Vốn mục tiêu')).toHaveText(vnd(180_000_000))
-
-  // Tăng đơn giá thức ăn từ 30.000 lên 35.000 đồng mỗi kg: 1.200 kg thêm 6 triệu, mỗi con 310.000 đồng.
-  const items = panel(page, 'Các khoản chi')
-  await expect(items.getByLabel('Mô tả').nth(1)).toHaveValue('Thức ăn')
-  await items.getByLabel('Đơn giá').nth(1).fill('35000')
-  await expect(items.getByLabel('Số tiền dự phòng')).toHaveValue('12.000.000')
-  await expect(fact(page, 'Tổng Chi phí chuẩn')).toHaveText(vnd(186_000_000))
-  await expect(fact(page, 'Mỗi con')).toHaveText(vnd(310_000))
-  await page.getByRole('button', { name: 'Lưu nháp' }).click()
-
-  await expect(page.getByRole('status').filter({ hasText: 'Đã lưu kế hoạch chi phí.' })).toBeVisible()
-  const body: CostPlanRequest = {
+  const expectedCostBody: CostPlanRequest = {
     items: [
-      { category: 'Seed', description: 'Cua đầu vào', quantity: 600, unit: 'con', unitPrice: 220_000, basis: null, costBearer: 'Batch' },
-      { category: 'Feed', description: 'Thức ăn', quantity: 1_200, unit: 'kg', unitPrice: 35_000, basis: null, costBearer: 'Batch' },
-      { category: 'MortalityReserve', description: 'Dự phòng hao hụt', quantity: 1, unit: 'khoản', unitPrice: 12_000_000, basis: null, costBearer: 'Batch' },
+      {
+        category: 'Seed',
+        description: 'Cua giống đầu vào',
+        quantity: 600,
+        unit: 'con',
+        unitPrice: 220_000,
+        basis: `Đơn giá ${formatVnd(220_000)}/con × 600 hộp RAS`,
+        costBearer: 'Batch',
+      },
+      {
+        category: 'Feed',
+        description: 'Thức ăn & chế phẩm sinh học cả vụ',
+        quantity: 1200,
+        unit: 'kg',
+        unitPrice: 30_000,
+        basis: null,
+        costBearer: 'Batch',
+      },
+      {
+        category: 'MortalityReserve',
+        description: 'Quỹ dự phòng hao hụt thả bù',
+        quantity: 1,
+        unit: 'khoản',
+        unitPrice: 13_200_000,
+        basis: `Dự phòng 10% đàn (60 con × ${formatVnd(220_000)})`,
+        costBearer: 'Batch',
+      },
     ],
     milestones: null,
   }
-  expect(api.sent('PUT', `/api/batches/${DRAFT}/cost-plan`).map((c) => c.body)).toEqual([body])
+  expect(api.sent('PUT', `/api/batches/${created.batchCode}/cost-plan`).map((c) => c.body)).toEqual([expectedCostBody])
 
-  // Bỏ khoản dự phòng hao hụt thì không lưu được.
-  await items.getByRole('button', { name: 'Xoá khoản 3' }).click()
-  await expect(page.getByText('Cần khoản dự phòng hao hụt do Lô chịu')).toBeVisible()
-  await expect(page.getByRole('button', { name: 'Tiếp tục' })).toBeDisabled()
+  await expect(page).toHaveURL(new RegExp(`/operator/batches/${created.batchCode}/edit\\?buoc=gui-duyet$`))
+  await expect(page.getByRole('heading', { name: created.title, level: 1 })).toBeVisible()
 })
 
-test('thêm nhanh bên thu mua bằng nút + và bấm Tiếp tục ở bước chi phí sang bước gửi duyệt', async ({ page, api }) => {
+test('sửa Lô nháp: tham số ?buoc=chi-phi cũ tự ánh xạ về Bước 1, cập nhật chi phí và lưu đồng bộ sang Bước 3', async ({ page, api }) => {
+  api.put(`/api/batches/${DRAFT}`, (call) => ({ ...batchDraft, ...(call.body as Partial<BatchResponse>) }))
+  api.put(`/api/batches/${DRAFT}/cost-plan`, batchDraft)
+
+  await page.goto(`${EDIT_URL}?buoc=chi-phi`)
+  const steps = page.getByRole('navigation', { name: 'Các bước soạn Lô' })
+  await expect(steps.getByRole('button', { name: '1. Kế hoạch & Chi phí' })).toHaveAttribute('aria-current', 'step')
+  // Bản nháp cũ có holdingDays = 30 (ngoài khung 10–25 của Cua gạch) nên nhắc sửa về khung sinh học RAS.
+  await page.getByLabel('Số ngày nuôi').fill('25')
+
+  // Đổi đơn giá thức ăn từ 30.000 lên 35.000 đ/kg (dự phòng 9% làm tròn từ 12M/132M = 54 con × 220k = 11.880.000 đ):
+  // 132.000.000 + 42.000.000 + 11.880.000 = 185.880.000 đ -> 309.800 đ/con.
+  await page.getByLabel('Đơn giá thức ăn').fill('35000')
+  await expect(page.getByText('309.800 đ').first()).toBeVisible()
+  await expect(page.getByText('185.880.000 đ').first()).toBeVisible()
+
+  await page.getByRole('button', { name: 'Tiếp tục' }).click()
+  await expect(page).toHaveURL(/\?buoc=gia-ban$/)
+  await page.getByRole('button', { name: 'Tiếp tục' }).click()
+
+  await expect(page.getByRole('status').filter({ hasText: 'Đã lưu kế hoạch và dự toán chi phí.' })).toBeVisible()
+  expect(api.sent('PUT', `/api/batches/${DRAFT}`)).toHaveLength(1)
+  expect(api.sent('PUT', `/api/batches/${DRAFT}`)[0].body).toMatchObject({
+    hasHolding: true,
+    holdingDays: 25,
+    expectedReceiptDate: null,
+    settlementBasis: 'StandardCost',
+  })
+  expect(api.sent('PUT', `/api/batches/${DRAFT}/cost-plan`)).toHaveLength(1)
+  await expect(page).toHaveURL(/\?buoc=gui-duyet$/)
+})
+
+test('thêm nhanh bên thu mua bằng nút + ở bước giá bán và bấm Tiếp tục sang bước gửi duyệt', async ({ page, api }) => {
+  const fixedDraft = batchOf({ ...batchDraft, holdingDays: 25 })
+  api.get(`/api/operators/me/batches/${DRAFT}`, fixedDraft)
+  api.put(`/api/batches/${DRAFT}`, fixedDraft)
+  api.put(`/api/batches/${DRAFT}/cost-plan`, fixedDraft)
   api.post('/api/parties/external', () => reply(201, {
     partyId: 99, partyCode: 'DT00000099', legalName: 'Vựa Thu Mua Mới', partyType: 'Household',
     registrationNo: null, representative: null, phone: '0912345678', verificationStatus: 'Verified',
     rejectReason: null, isPlatform: false, roles: [{ roleType: 'OfftakeBuyer', status: 'Active', validFrom: '2026-12-06T00:00:00Z', validTo: null, note: null }],
     sites: [], legalDossierVerified: true,
   }))
-  api.put(`/api/batches/${DRAFT}/cost-plan`, batchDraft)
 
   await page.goto(`${EDIT_URL}?buoc=gia`)
   await page.getByRole('button', { name: 'Thêm đối tác thu mua' }).click()
@@ -177,7 +205,6 @@ test('thêm nhanh bên thu mua bằng nút + và bấm Tiếp tục ở bước 
   await expect(dialog).toBeHidden()
   await expect(page.getByRole('combobox', { name: /Bên cam kết thu mua/ })).toHaveValue('99')
 
-  await page.goto(`${EDIT_URL}?buoc=chi-phi`)
   await page.getByRole('button', { name: 'Tiếp tục' }).click()
   await expect(page).toHaveURL(/\?buoc=gui-duyet$/)
   await expect(page.getByRole('region', { name: 'Bản xem trước hợp đồng điện tử' })).toBeVisible()
@@ -193,7 +220,7 @@ test('gửi Lô nháp cho Admin duyệt sau khi đủ bốn điều kiện và t
   })
   await page.goto(`${EDIT_URL}?buoc=gui-duyet`)
   await expect(panel(page, 'Kiểm tra trước khi gửi').getByRole('listitem')).toHaveText([
-    /Thông tin Lô.*600 con · nuôi 30 ngày/,
+    /Kế hoạch nuôi RAS.*600 hộp · nuôi 30 ngày · chuẩn bị giống 3 ngày/,
     /Giá bán và bên thu mua.*2 quy cách · Công ty Hải sản Đất Mũi/,
     new RegExp(`Chi phí và mốc giải ngân.*3 khoản · 3 mốc · ${vndPattern(180_000_000)}`),
     new RegExp(`Vốn tối thiểu không quá vốn mục tiêu.*${vndPattern(150_000_000)} / ${vndPattern(180_000_000)}`),

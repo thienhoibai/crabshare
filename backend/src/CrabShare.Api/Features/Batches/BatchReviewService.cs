@@ -89,8 +89,15 @@ public sealed class BatchReviewService(AppDbContext db, BatchService batches, IC
                     throw new BusinessRuleException("batch.funding_open_in_past", "Thời điểm mở gọi vốn không được ở quá khứ.");
                 if (open >= deadline || deadline <= now)
                     throw new BusinessRuleException("batch.invalid_funding_time", "Thời điểm mở phải trước hạn gọi vốn và hạn gọi vốn phải ở tương lai.");
-                if (receipt is not null && deadline >= receipt)
+                if (b.ExpectedReceiptDate is null)
+                {
+                    b.ExpectedReceiptDate = DateOnly.FromDateTime(deadline.ToOffset(TimeSpan.FromHours(7)).DateTime)
+                        .AddDays(Math.Max((short)1, b.SourcingLeadDays));
+                }
+                else if (receipt is not null && deadline >= receipt)
+                {
                     throw new BusinessRuleException("batch.deadline_after_receipt", "Hạn gọi vốn phải trước ngày nhận hàng dự kiến (BR-050).");
+                }
                 b.FundingOpenAt = open.ToUniversalTime();
                 b.FundingDeadline = deadline.ToUniversalTime();
                 // BR-188, BR-218: tỷ lệ phí và mức góp tối thiểu cố định theo Lô từ lúc Lô mở gọi vốn.

@@ -546,7 +546,7 @@ public sealed class ContractService(
     private static string InvestorName(Investor investor) => investor.User.FullName;
 
     /// <summary>
-    /// Dữ liệu điền vào {{placeholder}} của mẫu hợp đồng (CT-2026-01, CT-2026-02, CT-2026-03). Trường chưa có dữ liệu để trống: mẫu in "—", không in số 0.
+    /// Dữ liệu điền vào {{placeholder}} của mẫu hợp đồng (CT-2026-01..CT-2026-04). Trường chưa có dữ liệu để trống: mẫu in "—", không in số 0.
     /// Các khoá annex.* là các dòng bảng Markdown của phụ lục (chi phí, mốc, bậc thù lao, chào giá), luôn có ít nhất một dòng.
     /// </summary>
     /// <remarks>
@@ -581,7 +581,9 @@ public sealed class ContractService(
             .Select(m => m.User.FullName).FirstOrDefaultAsync(ct);
         var operatorAccountText = await ReadPayoutTextAsync(
             q => q.Where(a => a.OwnerOperatorId == batch.OperatorId && a.Status == "Active"),
-            "tài khoản nhận tiền của hộ nuôi đã xác minh trên CrabShare", ct);
+            preview
+                ? "Chưa khai tài khoản nhận tiền trên CrabShare (cần bổ sung trước khi giải ngân)"
+                : "tài khoản nhận tiền của hộ nuôi đã xác minh trên CrabShare", ct);
         var investorAccountText = investor is null ? Blank : await ReadPayoutTextAsync(
             q => q.Where(a => a.OwnerUserId == investor.UserId && a.Status == "Active"),
             "tài khoản nhận tiền của Bên B đã xác minh trên CrabShare", ct);
@@ -657,7 +659,10 @@ public sealed class ContractService(
                 : "Mua về, kiểm phẩm rồi giao, không lưu nuôi tại trại",
             ["batch.funding_deadline"] = batch.FundingDeadline is { } deadline ? deadline.ToOffset(TimeSpan.FromHours(7)).ToString("HH:mm 'ngày' dd/MM/yyyy", Vi)
                 : preview ? "Admin đặt khi duyệt Lô" : "",
-            ["batch.expected_receipt_date"] = (batch.ExpectedReceiptDate ?? plans.FirstOrDefault()?.PlannedDate) is { } receipt ? receipt.ToString("dd/MM/yyyy", Vi) : "",
+            ["batch.sourcing_lead_days"] = batch.SourcingLeadDays.ToString(Vi),
+            ["batch.expected_receipt_date"] = (batch.ExpectedReceiptDate ?? plans.FirstOrDefault()?.PlannedDate) is { } receipt
+                ? receipt.ToString("dd/MM/yyyy", Vi)
+                : $"Trong vòng {batch.SourcingLeadDays} ngày sau hạn gọi vốn",
             ["batch.min_viable_capital"] = Vnd(batch.MinViableCapital),
             ["batch.target_capital"] = Vnd(approved ? batch.TargetCapital : perCrab > 0 ? perCrab * planned : null),
             ["batch.min_contribution"] = Vnd(batch.FundingOpenAt is null ? ParamValue(ParamKeys.MinContributionVnd) : batch.MinContribution),
