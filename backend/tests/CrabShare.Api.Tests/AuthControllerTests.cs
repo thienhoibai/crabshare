@@ -88,11 +88,20 @@ public class AuthControllerTests(WebApplicationFactory<Program> factory) : IClas
     [Fact]
     public async Task Google_login_thieu_token_hoac_sai_vai_tro_tra_ve_400()
     {
-        var emptyToken = await Client().PostAsJsonAsync("/api/auth/google", new { idToken = "" });
+        using var client = Client();
+        var emptyToken = await client.PostAsJsonAsync("/api/auth/google", new { idToken = "" });
         Assert.Equal(HttpStatusCode.BadRequest, emptyToken.StatusCode);
 
-        var badRole = await Client().PostAsJsonAsync("/api/auth/google", new { idToken = "abc", role = "PlatformAdmin" });
+        var badRole = await client.PostAsJsonAsync("/api/auth/google", new { idToken = "abc", role = "PlatformAdmin" });
         Assert.Equal(HttpStatusCode.BadRequest, badRole.StatusCode);
+
+        var missingRoleOnComplete = await client.PostAsJsonAsync("/api/auth/google/complete", new { pendingToken = "abc" });
+        Assert.Equal(HttpStatusCode.BadRequest, missingRoleOnComplete.StatusCode);
+
+        var invalidCompleteToken = await client.PostAsJsonAsync("/api/auth/google/complete", new { pendingToken = "forged.token", role = "Investor" });
+        Assert.Equal(HttpStatusCode.Unauthorized, invalidCompleteToken.StatusCode);
+        var problem = await invalidCompleteToken.Content.ReadFromJsonAsync<JsonElement>();
+        Assert.Equal("auth.invalid_pending_google_token", problem.GetProperty("code").GetString());
     }
 
     [Fact]

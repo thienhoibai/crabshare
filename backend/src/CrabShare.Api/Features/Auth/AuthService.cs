@@ -97,12 +97,53 @@ public sealed class AuthService(
         return await IssueTokenAsync(user, ct);
     }
 
-    public async Task<AuthResponse> LoginWithGoogleAsync(GoogleLoginRequest req, CancellationToken ct)
+    public async Task<GoogleAuthResponse> LoginWithGoogleAsync(GoogleLoginRequest req, CancellationToken ct)
     {
         var google = await googleTokens.VerifyAsync(req.IdToken, ct);
         var email = google.Email.Trim().ToLowerInvariant();
         var now = clock.GetUtcNow();
 
+        var existing = await FindOrLinkExistingGoogleUserAsync(google, email, now, ct);
+        if (existing is not null)
+            return ToGoogleAuthResponse(await IssueTokenAsync(existing, ct));
+
+        if (req.Role is null)
+        {
+            var pendingToken = tokens.CreateGoogleSignupToken(google.Subject, email, google.FullName);
+            return new GoogleAuthResponse(
+                null,
+                null,
+                null,
+                RequiresRoleSelection: true,
+                PendingToken: pendingToken,
+                Email: email,
+                FullName: google.FullName);
+        }
+
+        return ToGoogleAuthResponse(await CreateGoogleAccountIdempotentAsync(google, email, req.Role.Value, now, ct));
+    }
+
+    public async Task<AuthResponse> CompleteGoogleSignupAsync(CompleteGoogleSignupRequest req, CancellationToken ct)
+    {
+        if (req.Role is null)
+            throw new BusinessRuleException("auth.role_required", "Vui lòng chọn vai trò tài khoản.");
+        if (!tokens.TryReadGoogleSignupToken(req.PendingToken, out var pending))
+            throw new AppException(StatusCodes.Status401Unauthorized, "auth.invalid_pending_google_token",
+                "Phiên xác nhận Google không hợp lệ hoặc đã hết hạn. Vui lòng đăng nhập lại bằng Google.");
+
+        var google = new GoogleIdentity(pending.Subject, pending.Email, pending.FullName);
+        var email = google.Email.Trim().ToLowerInvariant();
+        var now = clock.GetUtcNow();
+
+        var existing = await FindOrLinkExistingGoogleUserAsync(google, email, now, ct);
+        if (existing is not null)
+            return await IssueTokenAsync(existing, ct);
+
+        return await CreateGoogleAccountIdempotentAsync(google, email, req.Role.Value, now, ct);
+    }
+
+    private async Task<AppUser?> FindOrLinkExistingGoogleUserAsync(GoogleIdentity google, string email, DateTimeOffset now, CancellationToken ct)
+    {
         var user = await db.AppUsers.Include(u => u.AppUserRoles)
             .FirstOrDefaultAsync(u => u.GoogleSubject == google.Subject, ct);
 
@@ -122,14 +163,17 @@ public sealed class AuthService(
             }
         }
 
-        if (user is not null)
-        {
-            EnsureCanSignIn(user);
-            user.LastLoginAt = now;
-            await db.SaveChangesAsync(ct);
-            return await IssueTokenAsync(user, ct);
-        }
+        if (user is null) return null;
 
+        EnsureCanSignIn(user);
+        user.LastLoginAt = now;
+        await db.SaveChangesAsync(ct);
+        return user;
+    }
+
+    private async Task<AuthResponse> CreateGoogleAccountIdempotentAsync(
+        GoogleIdentity google, string email, SelfRegisterRole role, DateTimeOffset now, CancellationToken ct)
+    {
         var created = new AppUser
         {
             Email = email,
@@ -141,9 +185,23 @@ public sealed class AuthService(
             CreatedAt = now,
             UpdatedAt = now,
         };
-        await CreateUserWithPartyAsync(created, req.Role, "Individual", google.FullName, null, null, now, ct);
-        return await IssueTokenAsync(created, ct);
+        try
+        {
+            await CreateUserWithPartyAsync(created, role, "Individual", google.FullName, null, null, now, ct);
+            return await IssueTokenAsync(created, ct);
+        }
+        catch (DbUpdateException)
+        {
+            db.ChangeTracker.Clear();
+            var concurrent = await FindOrLinkExistingGoogleUserAsync(google, email, now, ct);
+            if (concurrent is not null)
+                return await IssueTokenAsync(concurrent, ct);
+            throw;
+        }
     }
+
+    private static GoogleAuthResponse ToGoogleAuthResponse(AuthResponse auth)
+        => new(auth.AccessToken, auth.ExpiresAt, auth.User);
 
     public async Task<MeResponse> GetMeAsync(long userId, CancellationToken ct)
     {
@@ -506,6 +564,8 @@ public sealed class AuthService(
             party.Roles.Add(new PartnerRole { RoleType = "Customer", Status = "Active", ValidFrom = now, CreatedAt = now, UpdatedAt = now });
             if (role == SelfRegisterRole.Investor)
                 party.Roles.Add(new PartnerRole { RoleType = "Investor", Status = "Active", ValidFrom = now, CreatedAt = now, UpdatedAt = now });
+            else if (role == SelfRegisterRole.Operator)
+                party.Roles.Add(new PartnerRole { RoleType = PartnerRoleTypes.Farmer, Status = "Pending", ValidFrom = now, CreatedAt = now, UpdatedAt = now });
             db.Parties.Add(party);
             await db.SaveChangesAsync(ct);
             user.PartyId = party.PartyId;
@@ -525,7 +585,11 @@ public sealed class AuthService(
         var roles = user.AppUserRoles.Select(r => r.RoleCode).OrderBy(r => r).ToList();
         var operatorId = await db.OperatorMembers.Where(m => m.UserId == user.UserId)
             .Select(m => (long?)m.OperatorId).FirstOrDefaultAsync(ct);
-        var customerProfileRequired = roles.Count == 1 && roles[0] == Roles.Customer && user.CustomerProfileCompletedAt is null;
-        return new MeResponse(user.UserId, user.Email, user.FullName, user.Phone, user.Status, roles, operatorId, customerProfileRequired);
+        var operatorOnboardingPending = operatorId is null && user.PartyId is { } partyId
+            && await db.PartnerRoles.AnyAsync(r => r.PartyId == partyId
+                && r.RoleType == PartnerRoleTypes.Farmer && r.ValidTo == null && r.Status != "Revoked", ct);
+        var customerProfileRequired = !operatorOnboardingPending
+            && roles.Count == 1 && roles[0] == Roles.Customer && user.CustomerProfileCompletedAt is null;
+        return new MeResponse(user.UserId, user.Email, user.FullName, user.Phone, user.Status, roles, operatorId, customerProfileRequired, operatorOnboardingPending);
     }
 }

@@ -480,6 +480,8 @@ public sealed class PartyService(AppDbContext db, ICurrentUser me, PartyDirector
             if (req.RoleType == PartnerRoleTypes.Farmer)
             {
                 var op = await db.Operators.SingleOrDefaultAsync(o => o.PartyId == partyId, ct);
+                if (req.Status == "Active" && op is null)
+                    throw new BusinessRuleException("party.operator_not_submitted", "Hộ nuôi chưa gửi hồ sơ xét duyệt nên chưa thể cho hoạt động.");
                 if (op is not null)
                 {
                     if (req.Status == "Active")

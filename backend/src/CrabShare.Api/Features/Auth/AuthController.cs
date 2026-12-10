@@ -28,9 +28,15 @@ public sealed class AuthController(AuthService auth, ICurrentUser me) : Controll
 
     [HttpPost("google")]
     [EnableRateLimiting("auth-attempts")]
-    [EndpointSummary("UC01 — Đăng nhập hoặc đăng ký bằng Google ID Token")]
-    public async Task<ActionResult<AuthResponse>> GoogleLogin(GoogleLoginRequest req, CancellationToken ct)
+    [EndpointSummary("UC01 — Đăng nhập Google; trả mã chờ chọn vai trò nếu chưa có tài khoản và chưa chọn vai trò")]
+    public async Task<ActionResult<GoogleAuthResponse>> GoogleLogin(GoogleLoginRequest req, CancellationToken ct)
         => Ok(await auth.LoginWithGoogleAsync(req, ct));
+
+    [HttpPost("google/complete")]
+    [EnableRateLimiting("auth-attempts")]
+    [EndpointSummary("UC01 — Hoàn tất tạo tài khoản mới từ phiên Google sau khi chọn vai trò")]
+    public async Task<ActionResult<AuthResponse>> CompleteGoogleSignup(CompleteGoogleSignupRequest req, CancellationToken ct)
+        => Ok(await auth.CompleteGoogleSignupAsync(req, ct));
 
     [HttpPost("forgot-password")]
     [EnableRateLimiting("auth-attempts")]
