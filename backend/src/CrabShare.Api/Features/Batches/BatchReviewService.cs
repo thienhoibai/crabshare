@@ -85,6 +85,8 @@ public sealed class BatchReviewService(AppDbContext db, BatchService batches, IC
             {
                 if (req.FundingOpenAt is not { } open || req.FundingDeadline is not { } deadline)
                     throw new BusinessRuleException("batch.funding_time_required", "Lô P cần thời điểm mở và hạn gọi vốn.");
+                if (open < now.AddMinutes(-5))
+                    throw new BusinessRuleException("batch.funding_open_in_past", "Thời điểm mở gọi vốn không được ở quá khứ.");
                 if (open >= deadline || deadline <= now)
                     throw new BusinessRuleException("batch.invalid_funding_time", "Thời điểm mở phải trước hạn gọi vốn và hạn gọi vốn phải ở tương lai.");
                 if (receipt is not null && deadline >= receipt)

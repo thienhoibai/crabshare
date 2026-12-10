@@ -27,8 +27,16 @@ public sealed class ContractFileStore(IOptions<StorageOptions> options, IHostEnv
         {
             Directory.CreateDirectory(Path.GetDirectoryName(full)!);
             var temp = full + ".tmp-" + Guid.NewGuid().ToString("N");
-            await File.WriteAllBytesAsync(temp, pdf, ct);
-            File.Move(temp, full, overwrite: true); // cùng tên = cùng mã băm = cùng nội dung
+            try
+            {
+                await File.WriteAllBytesAsync(temp, pdf, ct);
+                try { File.Move(temp, full, overwrite: true); } // cùng tên = cùng mã băm = cùng nội dung
+                catch (IOException) when (File.Exists(full)) { }
+            }
+            finally
+            {
+                if (File.Exists(temp)) File.Delete(temp);
+            }
         }
         return (uri, sha);
     }

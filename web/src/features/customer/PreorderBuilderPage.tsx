@@ -10,25 +10,20 @@ import type {
   SpecAvailability,
 } from '../../shared/api/api.gen'
 import {
-  DecimalInput, Field, options, Money, NumberInput, OpAside, OpBack, OpBtn, OpDl, OpEmpty, OpError, OpHeading, OpLoading, OpModal, OpNote, OpPanel, Select,
+  Field, Money, NumberInput, OpAside, OpBack, OpBtn, OpDl, OpEmpty, OpError, OpHeading, OpLoading, OpModal, OpNote, OpPanel, Select,
   errorMessage, formatDateTime, formatVnd, label, toast, useGet, useSend,
 } from '../../shared/ui/console'
 import { deliveryPolicy, LONG_DISTANCE_FROM_KM } from '../../shared/lib/delivery'
 import { preorderRemaining, preorderUnavailable } from '../public/batchView'
-import { fmtKg, fmtKm, orderHref } from './customerData'
+import { fmtKm, orderHref } from './customerData'
 import { PayBox } from './PayBox'
 import { SiteForm } from './SiteForm'
 import { TrancheEditor, earliestDeliveryDate, splitProblem, startSplit, toTrancheRequests, type SplitLine, type TrancheDraft } from './TrancheEditor'
 
-type Mode = 'ByCount' | 'ByKg'
-type Draft = { mode: Mode; crabs: number | null; kg: number | null }
-const EMPTY: Draft = { mode: 'ByCount', crabs: null, kg: null }
-
-/** Tính một dòng đúng như máy chủ (BR-087, BR-092): kg quy ra số con thì làm tròn lên; số con quy ra kg theo khối lượng quy đổi. */
-function calc(spec: SpecAvailability, d: Draft) {
-  const grams = d.mode === 'ByKg' ? Math.round((d.kg ?? 0) * 1000) : (d.crabs ?? 0) * spec.conversionWeightG
-  const crabs = d.mode === 'ByKg' ? Math.ceil(grams / spec.conversionWeightG) : d.crabs ?? 0
-  return { spec, mode: d.mode, qty: d.mode === 'ByKg' ? grams / 1000 : crabs, crabs, kg: grams / 1000, value: Math.round((grams * spec.pricePerKg) / 1000) }
+/** Tính một dòng theo số con quy đổi và đơn giá kg (BR-087, BR-092). */
+function calc(spec: SpecAvailability, crabs: number) {
+  const grams = crabs * spec.conversionWeightG
+  return { spec, mode: 'ByCount' as const, qty: crabs, crabs, value: Math.round((grams * spec.pricePerKg) / 1000) }
 }
 
 export default function PreorderBuilderPage() {
@@ -41,15 +36,13 @@ export default function PreorderBuilderPage() {
 
   const replacement = useLocation().state?.replacement as { siteId: number; tranche: PreorderResponse['tranches'][number] } | undefined
   const initialLines = replacement?.tranche.lines ?? []
-  const [draft, setDraft] = useState<Record<string, Draft>>(() => Object.fromEntries(initialLines.map(l => [l.specCode,
-    { mode: l.qtyKg != null ? 'ByKg' : 'ByCount', kg: l.qtyKg, crabs: l.qtyCrabs }])))
-  const [customerType, setCustomerType] = useState('')
+  const [draft, setDraft] = useState<Record<string, number | null>>(() => Object.fromEntries(initialLines.map(l => [l.specCode, l.qtyCrabs ?? l.convertedCrabs])))
   const [contacts, setContacts] = useState<Record<number, { name?: string; phone?: string; backup?: string }>>({})
   const [siteId, setSiteId] = useState<number | null>(replacement?.siteId ?? null)
   const [editingSite, setEditingSite] = useState<PartySiteResponse | 'new' | null>(null)
   const [split, setSplit] = useState<TrancheDraft[] | null>(() => replacement ? [{
     dueDate: replacement.tranche.dueDate, receiveTime: replacement.tranche.promisedAt ? new Date(Date.parse(replacement.tranche.promisedAt) + 7 * 3600000).toISOString().slice(11, 16) : undefined,
-    qty: Object.fromEntries(initialLines.map(l => [l.specCode, l.qtyKg ?? l.qtyCrabs])),
+    qty: Object.fromEntries(initialLines.map(l => [l.specCode, l.qtyCrabs ?? l.convertedCrabs])),
   }] : null)
   const [editingSplit, setEditingSplit] = useState<TrancheDraft[] | null>(null)
   const [acknowledgedDestination, setAcknowledgedDestination] = useState<string | null>(null)
@@ -75,7 +68,7 @@ export default function PreorderBuilderPage() {
   })
 
   const specs = availability.data?.specs
-  const lines = useMemo(() => (specs ?? []).map((s) => calc(s, draft[s.specCode] ?? EMPTY)).filter((l) => l.crabs > 0), [specs, draft])
+  const lines = useMemo(() => (specs ?? []).map((s) => calc(s, draft[s.specCode] ?? 0)).filter((l) => l.crabs > 0), [specs, draft])
 
   if (batch.isPending || availability.isPending) return <OpLoading />
   if (batch.isError) return <OpError error={batch.error} onRetry={() => void batch.refetch()} />
@@ -103,7 +96,7 @@ export default function PreorderBuilderPage() {
             <OpDl items={[
               { label: 'Giao tới', value: created.deliveryAddress },
               { label: 'Số lượng', value: `${created.convertedCrabs} con` },
-              { label: 'Giá trị ước tính', value: formatVnd(created.estimatedValue) },
+              { label: 'Tổng tạm tính', value: formatVnd(created.estimatedValue) },
               { label: `Tiền cọc ${created.depositRatePct}%`, value: formatVnd(created.depositAmount), total: true },
             ]} />
             <a className="rd-btn rd-btn--ghost rd-btn--block" href={orderHref(created.orderNo)}>Xem đơn</a>
@@ -117,21 +110,10 @@ export default function PreorderBuilderPage() {
   const minDate = earliestDeliveryDate(a.earliestDeliveryDate ?? b.expectedReceiptDate)
   const editingSplitError = editingSplit ? splitProblem(splitLines, editingSplit, minDate) : null
   const splitErr = split ? splitProblem(splitLines, split, minDate) : null
-  const effectiveLines = lines.map((line) => {
-    if (!split || line.mode !== 'ByKg') return line
-    const crabs = split.reduce((sum, tranche) => {
-      const qtyKg = tranche.qty[line.spec.specCode] ?? 0
-      return qtyKg > 0 ? sum + Math.ceil(Math.round(qtyKg * 1000) / line.spec.conversionWeightG) : sum
-    }, 0)
-    return crabs > 0 ? { ...line, crabs } : line
-  })
-  const totalCrabs = effectiveLines.reduce((sum, l) => sum + l.crabs, 0)
-  const totalKg = lines.reduce((sum, l) => sum + l.kg, 0)
+  const totalCrabs = lines.reduce((sum, l) => sum + l.crabs, 0)
   const totalValue = lines.reduce((sum, l) => sum + l.value, 0)
   const deposit = Math.round((totalValue * a.depositRatePct) / 100)
-  const reqLines: PreorderLineRequest[] = lines.map((l) => (l.mode === 'ByKg'
-    ? { specCode: l.spec.specCode, mode: l.mode, qtyKg: l.kg }
-    : { specCode: l.spec.specCode, mode: l.mode, qtyCrabs: l.crabs }))
+  const reqLines: PreorderLineRequest[] = lines.map((l) => ({ specCode: l.spec.specCode, mode: 'ByCount', qtyCrabs: l.crabs }))
   const reqTranches = split ? toTrancheRequests(splitLines, split) : null
   const distanceKm = area.data?.distanceKm
   const radiusKm = area.data?.deliveryRadiusKm
@@ -146,7 +128,7 @@ export default function PreorderBuilderPage() {
   const riskAccepted = destinationKey != null && acknowledgedDestination === destinationKey
 
   const remaining = preorderRemaining(a)
-  const over = effectiveLines.find((l) => l.crabs > l.spec.remaining)
+  const over = lines.find((l) => l.crabs > l.spec.remaining)
   const baseProblem = lines.length === 0 ? 'Nhập số lượng cho ít nhất một quy cách.'
     : splitErr ? splitErr
       : over ? `${over.spec.specName} chỉ còn ${over.spec.remaining} con.`
@@ -169,7 +151,6 @@ export default function PreorderBuilderPage() {
       recipientName: name.trim(),
       recipientPhone: phone.trim(),
       backupRecipientPhone: backup.trim() || undefined,
-      customerType: customerType || undefined,
       deliverySiteId: chosen.siteId,
       lines: reqLines,
       tranches: reqTranches,
@@ -178,8 +159,8 @@ export default function PreorderBuilderPage() {
   }
 
   // Đổi số lượng thì bản chia đợt cũ không còn khớp: quay về giao một đợt.
-  const setLine = (specCode: string, change: Partial<Draft>) => {
-    setDraft((prev) => ({ ...prev, [specCode]: { ...(prev[specCode] ?? EMPTY), ...change } }))
+  const setLine = (specCode: string, crabs: number | null) => {
+    setDraft((prev) => ({ ...prev, [specCode]: crabs }))
     setSplit(null)
   }
 
@@ -203,38 +184,66 @@ export default function PreorderBuilderPage() {
 
       <div className="op-split customer-checkout">
         <div>
-          <OpPanel title="Quy cách và số lượng" lead={`Đơn tối thiểu ${a.minOrderCrabs} con quy đổi. Tiền hàng tính theo kg khi nhận cua.`}>
+          <OpPanel title="Quy cách và số lượng" lead={`Đơn tối thiểu ${a.minOrderCrabs} con. Tổng các quy cách tối đa ${remaining} con. Tiền hàng tính theo kg thực tế khi nhận cua.`}>
+            <div className="customer-lot-quota" aria-live="polite">
+              <span>Lô còn tối đa <b>{remaining} con</b></span>
+              <span>Đã chọn <b>{totalCrabs}/{remaining} con</b>{remaining > totalCrabs ? ` (còn chọn thêm ${remaining - totalCrabs} con)` : ' (đã đủ giới hạn Lô)'}</span>
+            </div>
             <div className="customer-order-lines">
               {a.specs.map((spec) => {
-                const entry = draft[spec.specCode] ?? EMPTY
+                const currentCrabs = draft[spec.specCode] ?? 0
+                const otherSelected = totalCrabs - currentCrabs
+                const maxForSpec = Math.max(0, Math.min(spec.remaining, remaining - otherSelected))
+                const canAdd = Math.max(0, maxForSpec - currentCrabs)
                 const soldOut = spec.remaining === 0
                 const estimate = lines.find((line) => line.spec.specCode === spec.specCode)
+                const stockText = soldOut
+                  ? 'Đã hết'
+                  : totalCrabs === 0
+                    ? `Tối đa ${spec.remaining} con`
+                    : canAdd > 0
+                      ? (currentCrabs > 0 ? `Tối đa ${maxForSpec} con` : `Còn chọn thêm ${canAdd} con`)
+                      : currentCrabs >= spec.remaining ? 'Đã chọn tối đa' : 'Đã đạt giới hạn Lô'
                 return (
                   <div className="customer-order-line" key={spec.specCode} role="group" aria-label={spec.specName}>
                     <div className="customer-order-line__details">
                       <h3>{spec.specName}</h3>
-                      <p>{formatVnd(spec.pricePerKg)} / kg · {soldOut ? 'Đã hết' : `Còn ${spec.remaining} con`}</p>
+                      <p>{formatVnd(spec.pricePerKg)} / kg · Khoảng {spec.conversionWeightG} g/con · {stockText}</p>
                     </div>
                     <div className="customer-order-line__fields">
                       <label>
                         <span>Số lượng</span>
-                        {entry.mode === 'ByKg'
-                          ? <DecimalInput key="kg" aria-label={`Số kg ${spec.specName}`} value={entry.kg} disabled={soldOut} onChange={(kg) => setLine(spec.specCode, { kg })} />
-                          : <NumberInput key="con" aria-label={`Số con ${spec.specName}`} value={entry.crabs} max={spec.remaining} disabled={soldOut} onChange={(crabs) => setLine(spec.specCode, { crabs })} />}
-                      </label>
-                      <label>
-                        <span>Đơn vị</span>
-                        <Select aria-label={`Đơn vị đặt ${spec.specName}`} value={entry.mode} disabled={soldOut}
-                          onChange={(e) => setLine(spec.specCode, { mode: e.target.value as Mode, crabs: null, kg: null })}>
-                          <option value="ByCount">con</option>
-                          <option value="ByKg">kg</option>
-                        </Select>
+                        <div className="customer-qty-stepper">
+                          <button
+                            type="button"
+                            className="customer-qty-stepper__btn"
+                            aria-label={`Giảm số con ${spec.specName}`}
+                            disabled={soldOut || currentCrabs <= 0}
+                            onClick={() => setLine(spec.specCode, currentCrabs > 1 ? currentCrabs - 1 : null)}
+                          >−</button>
+                          <NumberInput
+                            key="con"
+                            aria-label={`Số con ${spec.specName}`}
+                            value={draft[spec.specCode] ?? null}
+                            max={maxForSpec}
+                            disabled={soldOut || (maxForSpec === 0 && currentCrabs === 0)}
+                            onChange={(crabs) => setLine(spec.specCode, crabs && crabs > 0 ? Math.min(crabs, maxForSpec) : null)}
+                          />
+                          <button
+                            type="button"
+                            className="customer-qty-stepper__btn"
+                            aria-label={`Tăng số con ${spec.specName}`}
+                            disabled={soldOut || currentCrabs >= maxForSpec}
+                            onClick={() => setLine(spec.specCode, Math.min(maxForSpec, currentCrabs + 1))}
+                          >+</button>
+                          <span className="customer-qty-stepper__unit">con</span>
+                        </div>
                       </label>
                     </div>
                     <div className="customer-order-line__estimate">
                       <div>
-                        <span>Ước tính</span>
-                        {estimate && <small>{estimate.crabs} con · {fmtKg(estimate.kg)}</small>}
+                        <span>Tạm tính</span>
+                        {estimate && <small>{estimate.crabs} con</small>}
                       </div>
                       {estimate ? <strong><Money value={estimate.value} /></strong> : <span>Chưa chọn</span>}
                     </div>
@@ -313,7 +322,7 @@ export default function PreorderBuilderPage() {
             <details className="customer-dispatch">
               <summary>Lô còn {remaining - totalCrabs} con sau đơn này. Xem quy cách</summary>
               {a.specs.map(spec => {
-                const selected = effectiveLines.find(line => line.spec.specCode === spec.specCode)?.crabs ?? 0
+                const selected = lines.find(line => line.spec.specCode === spec.specCode)?.crabs ?? 0
                 const left = Math.min(remaining - totalCrabs, spec.remaining - selected)
                 return left > 0 && <p key={spec.specCode}>{spec.specName} · tối đa {left} con</p>
               })}
@@ -333,18 +342,12 @@ export default function PreorderBuilderPage() {
             )}
           </section>
           <OpDl items={[
-            { label: 'Số lượng', value: `${totalCrabs} con · ${fmtKg(totalKg)}` },
-            { label: 'Giá trị ước tính', value: formatVnd(totalValue) },
+            { label: 'Số lượng', value: `${totalCrabs} con` },
+            { label: 'Tổng tạm tính', value: formatVnd(totalValue) },
             { label: `Tiền cọc ${a.depositRatePct}%`, value: formatVnd(deposit), total: true },
           ]} />
           {create.isError ? <OpNote tone="danger">{errorMessage(create.error)}</OpNote>
             : problem && lines.length > 0 ? <p className="op-danger" style={{ fontSize: 14 }}>{problem}</p> : null}
-          <Field className="customer-buyer-type" label="Bạn mua cho" htmlFor="checkout-buyer-type">
-            <Select sm id="checkout-buyer-type" value={customerType} onChange={(event) => setCustomerType(event.target.value)}>
-              <option value="">Không bắt buộc</option>
-              {options('customerType').map((option) => <option key={option.value} value={option.value}>{option.label}</option>)}
-            </Select>
-          </Field>
           <OpBtn full onClick={() => submit()} disabled={!!problem || create.isPending}><ShoppingBag size={17} /> {create.isPending ? 'Đang gửi…' : 'Đặt trước'}</OpBtn>
           {!overLimit && <small className="rd-muted">Đơn được giữ {a.holdMinutes} phút để bạn chuyển cọc.</small>}
         </OpAside>
