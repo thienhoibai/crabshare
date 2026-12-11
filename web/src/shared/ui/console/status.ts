@@ -311,7 +311,12 @@ const MAPS = {
     Maintenance: ['Bảo trì', 'warn'],
   },
   /** Thiết bị và lượt đo. */
-  device: { Active: ['Đang hoạt động', 'ok'], Offline: ['Mất kết nối', 'danger'], Removed: ['Đã gỡ', 'mute'] },
+  device: {
+    PendingPairing: ['Chờ gắn dàn', 'warn'],
+    Active: ['Đang hoạt động', 'ok'],
+    Offline: ['Mất kết nối', 'danger'],
+    Removed: ['Đã gỡ', 'mute'],
+  },
   deviceType: {
     Station: ['Trạm đo và phân hạng', 'gold'],
     RailCamera: ['Camera chạy dàn', 'info'],

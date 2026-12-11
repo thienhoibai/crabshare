@@ -2,10 +2,10 @@
    GET /api/boxes/layout, POST /api/boxes/wizard, PATCH /api/boxes/bulk, POST /api/boxes/remove, POST /api/boxes (thêm hộp lẻ). */
 import { Suspense, lazy, useCallback, useEffect, useMemo, useState } from 'react'
 import { useSearchParams } from 'react-router'
-import { Box, Grid3x3, Layers, Plus, Redo2, Trash2, Undo2 } from '../../shared/ui/icons'
-import type { CreateBoxRequest, PagedResultOfBatchResponse } from '../../shared/api/api.gen'
+import { Box, Camera, Grid3x3, Layers, Plus, Redo2, Trash2, Undo2 } from '../../shared/ui/icons'
+import type { CreateBoxRequest, DeviceResponse, PagedResultOfBatchResponse } from '../../shared/api/api.gen'
 import {
-  Field, Input, OpBtn, OpConfirm, OpEmpty, OpFacts, OpHeading, OpLoading, OpNote, OpPanel, QueryView, Select,
+  Field, Input, OpBtn, OpConfirm, OpEmpty, OpFacts, OpHeading, OpLoading, OpNote, OpPanel, QueryView, Select, StatusBadge,
   errorMessage, http, toast, useGet,
 } from '../../shared/ui/console'
 import { useQueryClient } from '@tanstack/react-query'
@@ -13,6 +13,7 @@ import { isEnded, num, type FarmBox } from './opA'
 import BoxDetailPanel from './boxes/BoxDetailPanel'
 import Rack2DView from './boxes/Rack2DView'
 import RackWizardModal, { type EditRackTarget } from './boxes/RackWizardModal'
+import PairRailCameraDialog, { summarizeRacksForPairing } from './devices/PairRailCameraDialog'
 import { PHASE_LEGEND, PHASE_STYLES } from './boxes/boxPalette'
 import {
   advanceSlotCode,
@@ -48,6 +49,7 @@ export default function OperatorBoxes() {
   const [customPlacementCode, setCustomPlacementCode] = useState<string | null>(null)
   const [renameTarget, setRenameTarget] = useState<{ rowCode: string; rackNo: number; name: string } | null>(null)
   const [removeTarget, setRemoveTarget] = useState<{ label: string; slotIds: number[] } | null>(null)
+  const [showPairCamera, setShowPairCamera] = useState(false)
 
   const [undoStack, setUndoStack] = useState<BulkUndoEntry[]>([])
   const [redoStack, setRedoStack] = useState<BulkUndoEntry[]>([])
@@ -91,6 +93,7 @@ export default function OperatorBoxes() {
     batchCode ? { batchCode } : undefined,
   )
   const batchesQuery = useGet<PagedResultOfBatchResponse>('/api/operators/me/batches', { pageSize: 100 })
+  const devicesQuery = useGet<DeviceResponse[]>('/api/operators/me/devices', undefined, { retry: false })
 
   const allBatches = batchesQuery.data?.items ?? []
   const activeHoldingBatches = useMemo(
@@ -100,6 +103,14 @@ export default function OperatorBoxes() {
   const layout = layoutQuery.data
   const items = layout?.items ?? []
   const stats = layout?.stats
+  const rackPairingSummaries = useMemo(
+    () => summarizeRacksForPairing(items, devicesQuery.data ?? []),
+    [items, devicesQuery.data],
+  )
+  const boundRailCameras = useMemo(
+    () => rackPairingSummaries.filter((r) => r.boundCamera !== null),
+    [rackPairingSummaries],
+  )
 
   const nextSuggestedCode = useMemo(() => String(suggestNextSlotNumber(items)), [items])
   const effectivePlacementCode = customPlacementCode !== null ? customPlacementCode : nextSuggestedCode
@@ -489,6 +500,11 @@ export default function OperatorBoxes() {
                 <Redo2 size={14} /> Làm lại
               </button>
             </div>
+            {items.length > 0 && (
+              <OpBtn type="button" variant="ghost" sm onClick={() => setShowPairCamera(true)}>
+                <Camera size={14} /> Gắn camera chạy dàn
+              </OpBtn>
+            )}
             <OpBtn
               type="button"
               variant={isPlacingSingleBox ? 'primary' : 'ghost'}
@@ -514,6 +530,20 @@ export default function OperatorBoxes() {
         },
         { label: 'Bảo trì', value: num(displayStats?.maintenance), tone: displayStats?.maintenance ? 'warn' : undefined },
       ]} />
+
+      {boundRailCameras.length > 0 && (
+        <OpNote tone="info">
+          Camera chạy dàn đã gắn:{' '}
+          {boundRailCameras.map((r, idx) => (
+            <span key={r.rackCode}>
+              {idx > 0 ? ' · ' : ''}
+              <b>{r.rackCode}</b> → <span className="op-mono">{r.boundCamera!.deviceCode}</span> ({r.tiers}×{r.columns}){' '}
+              <StatusBadge kind="device" value={r.boundCamera!.status} />
+            </span>
+          ))}
+          . Kệ đã gắn camera không thể tự thay đổi số tầng/cột; vẫn đổi được số hộp trên cùng lưới.
+        </OpNote>
+      )}
 
       {stats && stats.numbered > 0 && stats.available > 0 && activeHoldingBatches.length === 0 && (
         <OpNote tone="ok">
@@ -773,6 +803,12 @@ export default function OperatorBoxes() {
         >
           <p>Bạn có chắc muốn xoá <b>{removeTarget.label}</b>? Thao tác này không thể hoàn tác.</p>
         </OpConfirm>
+      )}
+      {showPairCamera && (
+        <PairRailCameraDialog
+          racks={rackPairingSummaries}
+          onClose={() => setShowPairCamera(false)}
+        />
       )}
     </>
   )

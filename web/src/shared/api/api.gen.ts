@@ -934,12 +934,14 @@ export interface DeviceImageResponse {
 export interface DeviceRegisteredResponse {
   device: DeviceResponse
   deviceKey: string
+  pairingCode?: string | null
+  pairingCodeExpiresAt?: string | null
 }
 
 export interface DeviceResponse {
   deviceCode: string
   deviceType: string
-  operatorId: number
+  operatorId: number | null
   scopeType: string
   scope: string
   source: string
@@ -956,6 +958,26 @@ export interface DeviceResponse {
   autoScanLastTriggeredAt?: string | null
   borrowed?: boolean
   usesSharedSessions?: boolean
+  hardwareTiers?: number | null
+  hardwareColumns?: number | null
+  pairingCodeExpiresAt?: string | null
+  pairedAt?: string | null
+}
+
+export interface PairRailCameraRequest {
+  rackCode: string
+  pairingCode: string
+}
+
+export interface UnpairRailCameraRequest {
+  hardwareTiers?: number | null
+  hardwareColumns?: number | null
+}
+
+export interface PairingCodeIssuedResponse {
+  device: DeviceResponse
+  pairingCode: string
+  expiresAt: string
 }
 
 export interface DirectSaleResponse {
@@ -2448,9 +2470,11 @@ export interface RefuseDeliveryRequest {
 export interface RegisterDeviceRequest {
   deviceCode: string
   deviceType: string
-  operatorId?: number
+  operatorId?: number | null
   slotCode?: string | null
   rackCode?: string | null
+  hardwareTiers?: number | null
+  hardwareColumns?: number | null
   batchCode?: string | null
   siteId?: number | null
   source?: string

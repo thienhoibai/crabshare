@@ -1,13 +1,15 @@
-import { useState } from 'react'
+import { useMemo, useState } from 'react'
 import { useSearchParams } from 'react-router'
 import { ArrowLeft, Camera, Cpu } from '../../shared/ui/icons'
 import type {
   BatchResponse, DeviceResponse, PagedResultOfBatchResponse, SessionMeasurementsResponse, SessionResponse,
 } from '../../shared/api/api.gen'
+import type { BoxLayoutResponse } from './boxes/boxTypes'
 import {
   Field, OpBtn, OpEmpty, OpHeading, OpMore, OpNote, OpPanel, QueryView, Select, StatusBadge,
   formatDateTime, label, useGet, useSend,
 } from '../../shared/ui/console'
+import PairRailCameraDialog, { summarizeRacksForPairing } from './devices/PairRailCameraDialog'
 import { StationWorkPicker, type StationWork } from './devices/StationWorkPicker'
 import DeviceList from './DeviceList'
 import { SessionView } from './sales/SessionPanel'
@@ -73,7 +75,6 @@ function DeviceWorkspace({ devices }: { devices: DeviceResponse[] }) {
 
   const stations = devices.filter((d) => d.deviceType === 'Station' && d.status !== 'Removed')
   const station = stations.find((d) => d.deviceCode === stationChoice) ?? stations[0]
-  const otherDevices = devices.filter((d) => d.deviceType !== 'Station')
 
   const workUrl = station ? `/api/operators/me/devices/${encodeURIComponent(station.deviceCode)}/work` : null
   const work = useGet<StationWork>(workUrl, undefined, { refetchInterval: 2000 })
@@ -338,26 +339,47 @@ function DeviceWorkspace({ devices }: { devices: DeviceResponse[] }) {
       )}
 
       {localTools && <StationDiagnostics />}
-      {otherDevices.length > 0 && (
-        <OpPanel title="Camera và cảm biến khác">
-          <DeviceList devices={otherDevices} />
-        </OpPanel>
-      )}
     </>
   )
 }
 
 export default function OperatorDevices() {
+  const [showPairCamera, setShowPairCamera] = useState(false)
   const devices = useGet<DeviceResponse[]>('/api/operators/me/devices', undefined, { refetchInterval: 10_000 })
+  const boxLayout = useGet<BoxLayoutResponse>('/api/boxes/layout', undefined, { retry: false })
+  const racks = useMemo(
+    () => summarizeRacksForPairing(boxLayout.data?.items ?? [], devices.data ?? []),
+    [boxLayout.data?.items, devices.data],
+  )
+  const otherDevices = useMemo(
+    () => (devices.data ?? []).filter((d) => d.deviceType !== 'Station'),
+    [devices.data],
+  )
+
   return (
     <>
       <OpHeading
         eyebrow="OPERATOR / TRẠM ĐO GRADEAI"
         title="Trạm cân & chụp ảnh GradeAI"
         description="Chọn công việc tại trạm trước khi đặt cua lên cân."
+        action={racks.length > 0 ? (
+          <OpBtn type="button" variant="ghost" sm onClick={() => setShowPairCamera(true)}>
+            <Camera size={15} /> Gắn camera chạy dàn
+          </OpBtn>
+        ) : undefined}
       />
       <QueryView query={devices}>{(rows) => <DeviceWorkspace devices={rows} />}</QueryView>
-
+      {otherDevices.length > 0 && (
+        <OpPanel title="Camera chạy dàn và cảm biến">
+          <DeviceList devices={otherDevices} />
+        </OpPanel>
+      )}
+      {showPairCamera && (
+        <PairRailCameraDialog
+          racks={racks}
+          onClose={() => setShowPairCamera(false)}
+        />
+      )}
     </>
   )
 }
