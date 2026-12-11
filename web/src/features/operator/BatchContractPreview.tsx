@@ -381,7 +381,7 @@ export default function BatchContractPreview({ batch }: BatchContractPreviewProp
           <span className="cp-empty__icon"><FileText size={26} /></span>
           <h2 className="cp-empty__title">Chưa có bản xem trước hợp đồng</h2>
           <p className="cp-empty__sub">
-            Lưu kế hoạch chi phí ở Bước 3 để hệ thống tự điền số liệu vào bản hợp đồng hợp tác dành cho nhà đầu tư.
+            Lưu kế hoạch chi phí ở Bước 1 để hệ thống tự điền số liệu vào bản hợp đồng hợp tác dành cho nhà đầu tư.
           </p>
         </div>
       </section>

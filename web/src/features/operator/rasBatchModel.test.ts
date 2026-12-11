@@ -2,11 +2,19 @@ import { describe, it } from 'node:test'
 import assert from 'node:assert/strict'
 import {
   CA_MAU_CRAB_ARCHETYPES,
+  DEFAULT_FEED_UNIT_PRICE_VND,
+  DEFAULT_INPUT_WEIGHT_BRACKET_ID,
+  DEFAULT_UTILITIES_RATE_PER_BOX_DAY,
+  INPUT_WEIGHT_BRACKETS,
   caMauSizeMeta,
+  computeAutoFeed,
+  computeAutoUtilities,
   computeDefaultMilestones,
   computeMinViableFromPct,
   computeRemunerationTiersPreview,
   crabArchetypeMeta,
+  inputWeightBracketById,
+  nearestInputWeightBracket,
   normalizeLegacyBatchStep,
   rasCycleBounds,
   standardSizeWeightG,
@@ -14,6 +22,55 @@ import {
 } from './rasBatchModel.ts'
 
 describe('rasBatchModel', () => {
+  it('exposes 4 input weight brackets and resolves nearest bracket safely for legacy weights', () => {
+    assert.deepEqual(
+      INPUT_WEIGHT_BRACKETS.map((b) => [b.id, b.label, b.midpointG]),
+      [
+        ['150-200', '150 – 200g', 175],
+        ['200-250', '200 – 250g', 225],
+        ['250-350', '250 – 350g', 300],
+        ['350-450', '350 – 450g', 400],
+      ],
+    )
+    assert.equal(DEFAULT_INPUT_WEIGHT_BRACKET_ID, '200-250')
+    assert.equal(inputWeightBracketById('250-350').midpointG, 300)
+    assert.equal(inputWeightBracketById('unknown').id, '200-250')
+    assert.equal(nearestInputWeightBracket(160).id, '150-200')
+    assert.equal(nearestInputWeightBracket(250).id, '200-250')
+    assert.equal(nearestInputWeightBracket(330).id, '250-350')
+    assert.equal(nearestInputWeightBracket(420).id, '350-450')
+    assert.equal(nearestInputWeightBracket(null).id, '200-250')
+    assert.equal(nearestInputWeightBracket(0).id, '200-250')
+  })
+
+  it('auto-computes fresh feed (5% BW/day x 35,000 VND/kg, min 1 kg) and RAS utilities (1,000 VND/box/day)', () => {
+    assert.equal(DEFAULT_FEED_UNIT_PRICE_VND, 35_000)
+    assert.equal(DEFAULT_UTILITIES_RATE_PER_BOX_DAY, 1_000)
+
+    // 40 con × 225g × 5% × 25 ngày = 11.25 kg -> round1 = 11.3 kg × 35.000 = 395.500 đ
+    assert.deepEqual(computeAutoFeed(40, 225, 25), {
+      quantityKg: 11.3,
+      unitPrice: 35_000,
+      amount: 395_500,
+    })
+
+    // Small batch floor: 1 con × 175g × 5% × 15 ngày = 0.131 kg -> clamped to 1 kg
+    assert.deepEqual(computeAutoFeed(1, 175, 15), {
+      quantityKg: 1,
+      unitPrice: 35_000,
+      amount: 35_000,
+    })
+
+    // Missing or zero inputs yield 0
+    assert.deepEqual(computeAutoFeed(null, 225, 25), { quantityKg: 0, unitPrice: 35_000, amount: 0 })
+    assert.deepEqual(computeAutoFeed(40, 225, 0), { quantityKg: 0, unitPrice: 35_000, amount: 0 })
+
+    // Utilities: 40 hộp × 25 ngày × 1.000 đ = 1.000.000 đ
+    assert.deepEqual(computeAutoUtilities(40, 25), { ratePerBoxDay: 1_000, amount: 1_000_000 })
+    assert.deepEqual(computeAutoUtilities(0, 25), { ratePerBoxDay: 1_000, amount: 0 })
+    assert.deepEqual(computeAutoUtilities(40, null), { ratePerBoxDay: 1_000, amount: 0 })
+  })
+
   it('exposes 3 Cà Mau crab archetypes and handles legacy OilRoeCrab safely', () => {
     assert.deepEqual(
       CA_MAU_CRAB_ARCHETYPES.map((a) => [a.value, a.label, a.defaultDays, a.defaultInputWeightG]),
@@ -55,7 +112,6 @@ describe('rasBatchModel', () => {
     const first = computeMinViableFromPct(40, 500_000, 80)
     assert.equal(first.minViableCrabs, 32)
     assert.equal(first.minViableCapital, 16_000_000)
-    assert.ok(first.autoBasis.includes('32/40'))
 
     const rescaled = computeMinViableFromPct(40, 250_000, 80)
     const targetCapital = 40 * 250_000
@@ -115,14 +171,15 @@ describe('rasBatchModel', () => {
     )
   })
 
-  it('normalizes legacy ?buoc= query params into the 3-step topological wizard', () => {
-    assert.equal(normalizeLegacyBatchStep('lo'), 'ke-hoach')
-    assert.equal(normalizeLegacyBatchStep('chi-phi'), 'ke-hoach')
-    assert.equal(normalizeLegacyBatchStep('ke-hoach'), 'ke-hoach')
-    assert.equal(normalizeLegacyBatchStep('gia'), 'gia-ban')
-    assert.equal(normalizeLegacyBatchStep('gia-ban'), 'gia-ban')
+  it('normalizes legacy ?buoc= query params into the 2-step simplified wizard', () => {
+    assert.equal(normalizeLegacyBatchStep('lo'), 'thiet-lap')
+    assert.equal(normalizeLegacyBatchStep('chi-phi'), 'thiet-lap')
+    assert.equal(normalizeLegacyBatchStep('ke-hoach'), 'thiet-lap')
+    assert.equal(normalizeLegacyBatchStep('gia'), 'thiet-lap')
+    assert.equal(normalizeLegacyBatchStep('gia-ban'), 'thiet-lap')
+    assert.equal(normalizeLegacyBatchStep('thiet-lap'), 'thiet-lap')
     assert.equal(normalizeLegacyBatchStep('gui-duyet'), 'gui-duyet')
-    assert.equal(normalizeLegacyBatchStep(null), 'ke-hoach')
-    assert.equal(normalizeLegacyBatchStep('unknown'), 'ke-hoach')
+    assert.equal(normalizeLegacyBatchStep(null), 'thiet-lap')
+    assert.equal(normalizeLegacyBatchStep('unknown'), 'thiet-lap')
   })
 })

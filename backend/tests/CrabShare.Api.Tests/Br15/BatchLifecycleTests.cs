@@ -1097,4 +1097,76 @@ public sealed class BatchLifecycleTests(Br15Fixture f) : IClassFixture<Br15Fixtu
         var completedSale = await Br15Fixture.Body(await farmerClient.GetAsync($"/api/direct-sales/{atOrAboveFloor.GetProperty("orderNo").GetString()}"));
         Assert.Equal("Completed", completedSale.GetProperty("status").GetString());
     }
+
+    [Fact]
+    public async Task Mode_p_allows_null_min_viable_basis_while_requiring_min_viable_capital()
+    {
+        var farmer = await f.CreateFarmerAsync();
+        using var client = farmer.Client(f);
+
+        // 1) Lô P gửi minViableBasis = null phải được chấp nhận và lưu null.
+        var created = await Br15Fixture.Body(await Br15Fixture.PostJson(client, "/api/batches", new
+        {
+            title = "Lô cua nuôi — đợt tháng 12",
+            crabType = "FatteningMudCrab",
+            plannedQuantity = 40,
+            hasHolding = true,
+            holdingDays = 25,
+            sourcingLeadDays = 3,
+            saleDays = 14,
+            deliveryRadiusKm = 100,
+            minViableCapital = 3_000_000L,
+            minViableBasis = (string?)null,
+            survivalThresholdPct = 85m,
+            baseRemunerationPct = 20m,
+            remunerationTiers = Array.Empty<object>(),
+            settlementBasis = "StandardCost",
+            offers = new[] { new { specCode = "FAT-M-G1", pricePerKg = 400_000L } },
+        }));
+        var code = created.GetProperty("batchCode").GetString()!;
+        Assert.Equal(JsonValueKind.Null, created.GetProperty("minViableBasis").ValueKind);
+
+        // 2) Cập nhật với minViableBasis toàn khoảng trắng cũng chuẩn hoá về null.
+        var updated = await Br15Fixture.Body(await client.PutAsJsonAsync($"/api/batches/{code}", new
+        {
+            title = "Lô cua nuôi — đợt tháng 12",
+            crabType = "FatteningMudCrab",
+            plannedQuantity = 40,
+            hasHolding = true,
+            holdingDays = 25,
+            sourcingLeadDays = 3,
+            saleDays = 14,
+            deliveryRadiusKm = 100,
+            minViableCapital = 3_200_000L,
+            minViableBasis = "   ",
+            survivalThresholdPct = 85m,
+            baseRemunerationPct = 20m,
+            remunerationTiers = Array.Empty<object>(),
+            settlementBasis = "StandardCost",
+            offers = new[] { new { specCode = "FAT-M-G1", pricePerKg = 400_000L } },
+        }, Br15Fixture.Json));
+        Assert.Equal(JsonValueKind.Null, updated.GetProperty("minViableBasis").ValueKind);
+
+        // 3) Thiếu minViableCapital vẫn bị chặn với batch.min_viable_required.
+        var missingMinCap = await Br15Fixture.PostJson(client, "/api/batches", new
+        {
+            title = "Lô thiếu vốn tối thiểu",
+            crabType = "FatteningMudCrab",
+            plannedQuantity = 40,
+            hasHolding = true,
+            holdingDays = 25,
+            sourcingLeadDays = 3,
+            saleDays = 14,
+            deliveryRadiusKm = 100,
+            minViableCapital = (long?)null,
+            minViableBasis = (string?)null,
+            survivalThresholdPct = 85m,
+            baseRemunerationPct = 20m,
+            remunerationTiers = Array.Empty<object>(),
+            settlementBasis = "StandardCost",
+            offers = new[] { new { specCode = "FAT-M-G1", pricePerKg = 400_000L } },
+        });
+        Assert.Equal(HttpStatusCode.UnprocessableEntity, missingMinCap.StatusCode);
+        Assert.Equal("batch.min_viable_required", await Br15Fixture.ErrorCode(missingMinCap));
+    }
 }
