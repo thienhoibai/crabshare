@@ -4,7 +4,7 @@
 .ld-books { background: var(--card); }
 .ld-books__layout { display: grid; grid-template-columns: minmax(0, .8fr) minmax(0, 1.2fr); gap: clamp(32px, 6vw, 90px); }
 .ld-books__buttons { display: flex; flex-wrap: wrap; gap: 8px; }
-.ld .ld-book-btn { display: inline-flex; align-items: center; gap: 10px; min-height: 46px; padding: 0 16px; border-radius: 5px; border: 1px solid var(--line); background: var(--paper); color: var(--forest-800); font-size: 15px; font-weight: 650; cursor: pointer; transition: border-color 180ms, background-color 180ms; }
+.ld .ld-book-btn { display: inline-flex; align-items: center; gap: 10px; min-height: 46px; padding: 0 16px; border-radius: var(--radius-sm, 8px); border: 1px solid var(--line); background: var(--paper); color: var(--forest-800); font-size: 15px; font-weight: 650; cursor: pointer; transition: border-color var(--dur-fast, 150ms) var(--ease), background-color var(--dur-fast, 150ms) var(--ease); }
 .ld .ld-book-btn[aria-expanded='true'] { border-color: var(--forest-800); background: var(--forest-800); color: var(--paper); }
 .ld-book-btn svg { width: 20px; height: 20px; flex: none; }
 .ld-book-btn__chev { transition: transform 200ms; }
@@ -20,7 +20,7 @@
 /* ---------- ba vai: sân khấu màu, hình chibi đứng nhô lên khỏi thẻ ---------- */
 .ld-join { background: var(--paper-2); }
 .ld-join__grid { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 20px; }
-.ld-role { --tone: #dfe9cf; --deep: var(--forest-800); position: relative; display: flex; flex-direction: column; border-radius: 6px; overflow: hidden; background: var(--card); border: 1px solid var(--line); transition: translate 260ms var(--ease), box-shadow 260ms var(--ease); }
+.ld-role { --tone: #dfe9cf; --deep: var(--forest-800); position: relative; display: flex; flex-direction: column; border-radius: var(--radius-lg, 18px); overflow: hidden; background: var(--card); border: 1px solid var(--line); transition: translate var(--dur-base, 220ms) var(--ease), box-shadow var(--dur-base, 220ms) var(--ease); }
 .ld-role--investor { --tone: #f6e2c4; --deep: #6b4313; }
 .ld-role--buyer { --tone: #d7e8e6; --deep: #1f5257; }
 .ld-role__stage { position: relative; display: grid; place-items: end center; height: 170px; background: var(--tone); }

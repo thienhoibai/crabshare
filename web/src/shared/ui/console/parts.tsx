@@ -1,8 +1,8 @@
 /* Thành phần bổ sung cho BR v1.5: form, tab, bảng, trạng thái tải, ảnh chụp, ảnh cần đăng nhập, hộp xác nhận.
    Cùng lớp op-* với ui.tsx. Ví dụ dùng ở cuối README.md cùng thư mục. */
-import { useEffect, useId, useState, type InputHTMLAttributes, type ReactNode, type SelectHTMLAttributes, type TextareaHTMLAttributes } from 'react'
+import { useEffect, useId, useRef, useState, type InputHTMLAttributes, type ReactNode, type SelectHTMLAttributes, type TextareaHTMLAttributes } from 'react'
 import type { UseQueryResult } from '@tanstack/react-query'
-import { Camera, Check, ImageOff, Inbox, RefreshCw } from '../icons'
+import { Camera, Check, ImageOff, Inbox, RefreshCw, Warning } from '../icons'
 import { errorMessage } from '../../api/http'
 import { useBlobUrl } from '../../api/hooks'
 import { formatVnd } from '../../lib/format'
@@ -49,10 +49,11 @@ export function TextArea({ className = '', rows = 3, ...props }: TextareaHTMLAtt
 const digits = (text: string) => text.replace(/\D/g, '')
 
 /** Ô nhập số nguyên có dấu chấm ngăn hàng nghìn và đơn vị ở cuối (mặc định "đ"). value = null khi để trống. */
-export function NumberInput({ value, onChange, unit, max, className = '', sm, ...props }: Omit<InputHTMLAttributes<HTMLInputElement>, 'value' | 'onChange' | 'max'> & {
+export function NumberInput({ value, onChange, unit, min, max, className = '', sm, ...props }: Omit<InputHTMLAttributes<HTMLInputElement>, 'value' | 'onChange' | 'min' | 'max'> & {
   value: number | null
   onChange: (value: number | null) => void
   unit?: string
+  min?: number
   max?: number
   sm?: boolean
 }) {
@@ -66,6 +67,7 @@ export function NumberInput({ value, onChange, unit, max, className = '', sm, ..
         const raw = digits(e.target.value)
         if (!raw) return onChange(null)
         const n = Number(raw)
+        if (min !== undefined && min >= 1 && n === 0) return onChange(null)
         onChange(max !== undefined ? Math.min(n, max) : n)
       }}
       {...props}
@@ -225,8 +227,90 @@ export function OpTabs<T extends string>({ items, value, onChange, label = 'Chuy
 
 /* ---------- trạng thái tải ---------- */
 
+export type SkeletonVariant = 'panel' | 'card' | 'table' | 'form' | 'hero'
+
+/** Khung xương tải dữ liệu có hiệu ứng shimmer nhẹ trên nền giấy ấm. */
+export function OpSkeleton({ variant = 'panel', rows = 3, className = '' }: {
+  variant?: SkeletonVariant
+  rows?: number
+  className?: string
+}) {
+  const count = Math.max(1, rows)
+  if (variant === 'hero') {
+    return (
+      <div className={`op-skel-box op-skel-box--hero ${className}`} aria-hidden="true">
+        <span className="op-skeleton op-skel-line is-sm" />
+        <span className="op-skeleton op-skel-line is-hero" />
+        <span className="op-skeleton op-skel-line is-md" />
+      </div>
+    )
+  }
+  if (variant === 'card') {
+    return (
+      <div className={`op-skel-box op-skel-box--card ${className}`} aria-hidden="true">
+        <span className="op-skeleton op-skel-media" />
+        <span className="op-skeleton op-skel-line is-lg" />
+        <span className="op-skeleton op-skel-line is-md" />
+        <span className="op-skeleton op-skel-line is-sm" />
+      </div>
+    )
+  }
+  if (variant === 'table') {
+    return (
+      <div className={`op-skel-box ${className}`} aria-hidden="true">
+        <span className="op-skeleton op-skel-line is-full" />
+        {Array.from({ length: count }, (_, i) => (
+          <div key={i} className="op-skel-row">
+            <span className="op-skeleton op-skel-line is-md" />
+            <span className="op-skeleton op-skel-line is-sm" />
+            <span className="op-skeleton op-skel-line is-xs" />
+          </div>
+        ))}
+      </div>
+    )
+  }
+  if (variant === 'form') {
+    return (
+      <div className={`op-skel-box ${className}`} aria-hidden="true">
+        {Array.from({ length: count }, (_, i) => (
+          <div key={i} className="op-skel-field">
+            <span className="op-skeleton op-skel-line is-xs" />
+            <span className="op-skeleton op-skel-input" />
+          </div>
+        ))}
+        <span className="op-skeleton op-skel-btn" />
+      </div>
+    )
+  }
+  return (
+    <div className={`op-skel-box ${className}`} aria-hidden="true">
+      <span className="op-skeleton op-skel-line is-md" />
+      {Array.from({ length: count }, (_, i) => (
+        <span key={i} className={`op-skeleton op-skel-line ${i === count - 1 ? 'is-lg' : 'is-full'}`} />
+      ))}
+    </div>
+  )
+}
+
+/** Màn chờ toàn trang dùng cho React Suspense khi tải lười route. */
+export function RouteWait({ label = 'Đang tải…' }: { label?: string }) {
+  return (
+    <div className="cs-route-wait" role="status">
+      <div className="cs-route-wait__card">
+        <span className="op-spin" aria-hidden="true" />
+        <span>{label}</span>
+      </div>
+    </div>
+  )
+}
+
 export function OpLoading({ label = 'Đang tải…' }: { label?: string }) {
-  return <div className="op-state" role="status"><span className="op-spin" />{label}</div>
+  return (
+    <div className="op-state op-loading" role="status">
+      <span className="op-spin" aria-hidden="true" />
+      <span>{label}</span>
+    </div>
+  )
 }
 
 export function OpError({ error, onRetry }: { error: unknown; onRetry?: () => void }) {
@@ -376,7 +460,13 @@ export function OpFlow({ steps }: { steps: FlowStep[] }) {
         const cls = [s.state && s.state !== 'todo' ? `is-${s.state}` : '', s.onClick ? 'is-clickable' : ''].filter(Boolean).join(' ')
         return (
           <li key={i} className={cls} onClick={s.onClick}>
-            <span className="op-flow__dot">{s.state === 'done' ? '✓' : s.state === 'bad' ? '!' : i + 1}</span>
+            <span className="op-flow__dot">
+              {s.state === 'done'
+                ? <><span className="sr-only">✓</span><Check size={14} weight="bold" aria-hidden="true" /></>
+                : s.state === 'bad'
+                  ? <><span className="sr-only">!</span><Warning size={14} weight="bold" aria-hidden="true" /></>
+                  : i + 1}
+            </span>
             <div>
               {s.onClick ? (
                 <button type="button" className="op-flow__btn" onClick={(e) => { e.stopPropagation(); s.onClick?.() }}>
@@ -465,14 +555,32 @@ export function OpConfirm({ title, sub, children, confirmLabel = 'Xác nhận', 
   onClose: () => void
   wide?: boolean
 }) {
+  const submitLockRef = useRef(false)
+  useEffect(() => {
+    if (!pending) submitLockRef.current = false
+  }, [pending])
+  const handleClose = () => {
+    if (!pending && !submitLockRef.current) onClose()
+  }
   return (
-    <OpModal title={title} sub={sub} onClose={onClose} wide={wide}>
-      <form className="op-form" onSubmit={(e) => { e.preventDefault(); if (!pending && !disabled) onConfirm() }}>
+    <OpModal title={title} sub={sub} onClose={handleClose} closeDisabled={Boolean(pending)} wide={wide}>
+      <form
+        className="op-form"
+        onSubmit={(e) => {
+          e.preventDefault()
+          if (pending || disabled || submitLockRef.current) return
+          submitLockRef.current = true
+          window.setTimeout(() => { submitLockRef.current = false }, 0)
+          onConfirm()
+        }}
+      >
         {children}
         {error ? <OpNote tone="danger">{errorMessage(error)}</OpNote> : null}
         <div className="op-modal__foot">
-          <OpBtn type="button" variant="ghost" onClick={onClose}>{cancelLabel}</OpBtn>
-          <OpBtn type="submit" variant={variant} disabled={pending || disabled}>{pending ? 'Đang gửi…' : confirmLabel}</OpBtn>
+          <OpBtn type="button" variant="ghost" disabled={pending} onClick={handleClose}>{cancelLabel}</OpBtn>
+          <OpBtn type="submit" variant={variant} disabled={pending || disabled}>
+            {pending ? <><span className="op-spin op-spin--btn" aria-hidden="true" />Đang gửi…</> : confirmLabel}
+          </OpBtn>
         </div>
       </form>
     </OpModal>

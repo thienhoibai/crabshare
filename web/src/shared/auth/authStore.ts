@@ -13,9 +13,11 @@ export interface Me {
   roles: Role[]
   operatorId: number | null
   customerProfileRequired?: boolean
+  operatorOnboardingPending?: boolean
 }
 
 export const PROFILE_SETUP_PATH = '/hoan-thien-ho-so'
+export const OPERATOR_REGISTRATION_PATH = '/dang-ky-ho-nuoi'
 
 const STORAGE_KEY = 'crabshare-auth'
 const LOGOUT_AT_KEY = 'crabshare-logout-at'
@@ -196,6 +198,7 @@ if (typeof window !== 'undefined') {
         if (cur.token && typeof cur.updatedAt === 'number' && cur.updatedAt > msg.updatedAt) return
         if (cur.token === msg.token && cur.expiresAt === msg.expiresAt && cur.user?.userId === msg.user.userId
             && cur.user?.customerProfileRequired === msg.user.customerProfileRequired
+            && cur.user?.operatorOnboardingPending === msg.user.operatorOnboardingPending
             && cur.user?.roles.join(',') === msg.user.roles.join(',')) {
           markPeerSyncReady()
           return
@@ -250,9 +253,25 @@ export function homePathFor(user: Me): string {
   if (user.roles.includes('EvidenceReviewer')) return '/admin/evidence'
   if (user.roles.includes('QcInspector')) return '/qc'
   if (user.roles.includes('OperatorMember')) return '/operator'
+  if (user.operatorOnboardingPending) return OPERATOR_REGISTRATION_PATH
   if (user.roles.includes('Investor')) return '/nha-dau-tu'
   if (user.roles.includes('Customer')) return '/khach'
   return '/lo'
+}
+
+/** Kiểm tra đường dẫn ?next= có tương thích với vai trò tài khoản vừa đăng nhập / vừa tạo hay không. */
+export function resolveNextPathFor(user: Me, next?: string | null): string {
+  if (user.customerProfileRequired) return PROFILE_SETUP_PATH
+  if (user.operatorOnboardingPending) return OPERATOR_REGISTRATION_PATH
+  if (next && next.startsWith('/') && !next.startsWith('//')) {
+    const isInvestor = user.roles.includes('Investor')
+    const isOperator = user.roles.includes('OperatorMember')
+    if (isInvestor && (next.startsWith('/dang-ky-ho-nuoi') || next.startsWith('/operator'))) return homePathFor(user)
+    if (!isInvestor && next.startsWith('/nha-dau-tu')) return homePathFor(user)
+    if (!isOperator && next.startsWith('/operator')) return homePathFor(user)
+    return next
+  }
+  return homePathFor(user)
 }
 
 /** Trang hồ sơ và bảo mật mặc định theo vai trò cao nhất của người dùng. */

@@ -1,24 +1,26 @@
 .settlement-amount {
   color: inherit;
   font: inherit;
+  font-variant-numeric: tabular-nums;
   cursor: pointer;
   text-decoration: underline dotted;
   text-decoration-thickness: 1px;
   text-underline-offset: .25em;
+  transition: color var(--dur-fast, 150ms) var(--ease-out);
 }
-.settlement-amount:hover, .settlement-amount:focus-visible { text-decoration-style: solid; }
-.settlement-amount:focus-visible { outline: 2px solid currentColor; outline-offset: 3px; }
+.settlement-amount:hover, .settlement-amount:focus-visible { text-decoration-style: solid; color: var(--accent, inherit); }
+.settlement-amount:focus-visible { outline: 2px solid var(--accent, currentColor); outline-offset: 3px; border-radius: 4px; }
 .op-facts > div:has(.settlement-amount--card) { position: relative; }
 .settlement-amount--card::after { content: ''; position: absolute; inset: 0; }
-.settlement-explanation { display: grid; gap: 12px; overflow-wrap: anywhere; }
+.settlement-explanation { display: grid; gap: 12px; overflow-wrap: anywhere; font-family: var(--font-sans); }
 .settlement-explanation h4 { margin: 6px 0 0; }
 .settlement-explanation p { margin: 0; }
 .settlement-explanation__total { font-size: 1.4rem; font-variant-numeric: tabular-nums; }
 .settlement-source-list { list-style: none; padding: 0; margin: 0; }
 .settlement-source-list li { display: flex; justify-content: space-between; gap: 12px; padding-block: 7px; border-bottom: 1px solid var(--line); }
 .settlement-source-list small { display: block; color: var(--muted); }
-.settlement-source-list b { white-space: nowrap; }
-.settlement-investors td:not(:first-child) { white-space: nowrap; }
+.settlement-source-list b { white-space: nowrap; font-variant-numeric: tabular-nums; }
+.settlement-investors td:not(:first-child) { white-space: nowrap; font-variant-numeric: tabular-nums; }
 @media (max-width: 540px) {
   .settlement-investors thead { position: absolute; width: 1px; height: 1px; overflow: hidden; clip-path: inset(50%); }
   .settlement-investors table, .settlement-investors tbody, .settlement-investors tr { display: block; width: 100%; }

@@ -1,6 +1,6 @@
-import { useState, type ButtonHTMLAttributes, type CSSProperties, type ReactNode } from 'react'
+import { useEffect, useRef, useState, type ButtonHTMLAttributes, type CSSProperties, type KeyboardEvent as ReactKeyboardEvent, type ReactNode } from 'react'
+import * as Dialog from '@radix-ui/react-dialog'
 import { AlertTriangle, CheckCircle2, ChevronRight, Info, X } from '../icons'
-import { useModalLock } from '../kit/kit'
 import { IMG, small } from '../kit/images'
 import type { Tone } from './status'
 import './console.css'
@@ -122,10 +122,11 @@ export function OpBack({ href, children }: { href: string; children: ReactNode }
   return <a className="op-back" href={href}>{children}</a>
 }
 
-export function OpNote({ children, tone = '', className = '' }: { children: ReactNode; tone?: '' | 'danger' | 'info' | 'ok'; className?: string }) {
-  const Icon = tone === 'danger' ? AlertTriangle : tone === 'ok' ? CheckCircle2 : Info
+export function OpNote({ children, tone = '', className = '' }: { children: ReactNode; tone?: '' | 'danger' | 'warn' | 'info' | 'ok'; className?: string }) {
+  const isWarn = tone === 'warn' || /\bwarn\b/.test(className)
+  const Icon = tone === 'danger' || isWarn ? AlertTriangle : tone === 'ok' ? CheckCircle2 : Info
   return (
-    <div className={`op-note ${tone} ${className}`}>
+    <div className={`op-note ${tone} ${className}`.trim()}>
       <Icon size={18} />
       <div>{children}</div>
     </div>
@@ -244,19 +245,74 @@ export function OpAside({ children, className = '' }: { children: ReactNode; cla
   return <aside className={`op-aside ${className}`}>{children}</aside>
 }
 
-export function OpModal({ title, sub, onClose, children, wide = false }: { title: string; sub?: string; onClose: () => void; children: ReactNode; wide?: boolean }) {
-  useModalLock(onClose)
+export function OpModal({ title, sub, onClose, closeDisabled = false, children, wide = false }: { title: string; sub?: string; onClose: () => void; closeDisabled?: boolean; children: ReactNode; wide?: boolean }) {
+  const contentRef = useRef<HTMLDivElement>(null)
+
+  useEffect(() => {
+    const prev = document.body.style.overflow
+    document.body.style.overflow = 'hidden'
+    return () => { document.body.style.overflow = prev }
+  }, [])
+
+  const trapFocus = (e: ReactKeyboardEvent<HTMLDivElement>) => {
+    if (e.key !== 'Tab' || !contentRef.current) return
+    const focusables = Array.from(
+      contentRef.current.querySelectorAll<HTMLElement>(
+        'a[href], button:not(:disabled), input:not(:disabled), select:not(:disabled), textarea:not(:disabled), [tabindex]:not([tabindex="-1"])',
+      ),
+    ).filter((el) => el.offsetParent !== null || el === document.activeElement)
+    if (focusables.length === 0) {
+      e.preventDefault()
+      return
+    }
+    const first = focusables[0]
+    const last = focusables[focusables.length - 1]
+    const active = document.activeElement
+    if (e.shiftKey) {
+      if (active === first || !contentRef.current.contains(active)) {
+        e.preventDefault()
+        last.focus()
+      }
+    } else if (active === last || !contentRef.current.contains(active)) {
+      e.preventDefault()
+      first.focus()
+    }
+  }
+
   return (
-    <div className="op-modal" role="dialog" aria-modal="true" aria-label={title}>
-      <div className="op-modal__scrim" onClick={onClose} />
-      <div className={`op-modal__box ${wide ? 'op-modal__box--wide' : ''}`}>
-        <div className="op-modal__head">
-          <div><h3 className="rd-h3">{title}</h3>{sub && <small>{sub}</small>}</div>
-          <button type="button" className="rd-iconbtn" onClick={onClose} aria-label="Đóng"><X size={18} /></button>
-        </div>
-        {children}
-      </div>
-    </div>
+    <Dialog.Root open modal={false} onOpenChange={(nextOpen) => { if (!nextOpen && !closeDisabled) onClose() }}>
+      <Dialog.Portal>
+        <div
+          className="op-modal__scrim"
+          data-state="open"
+          aria-hidden="true"
+          onClick={() => { if (!closeDisabled) onClose() }}
+        />
+        <Dialog.Content
+          ref={contentRef}
+          className={`op-modal__box ${wide ? 'op-modal__box--wide' : ''}`}
+          aria-modal="true"
+          {...(!sub ? { 'aria-describedby': undefined } : {})}
+          onKeyDown={trapFocus}
+          onEscapeKeyDown={(e) => {
+            if (closeDisabled || (e.target instanceof Element && e.target.closest('[aria-expanded="true"]'))) {
+              e.preventDefault()
+            }
+          }}
+          onPointerDownOutside={(e) => { if (closeDisabled) e.preventDefault() }}
+          onInteractOutside={(e) => { if (closeDisabled) e.preventDefault() }}
+        >
+          <div className="op-modal__head">
+            <div>
+              <Dialog.Title className="rd-h3">{title}</Dialog.Title>
+              {sub ? <Dialog.Description asChild><small>{sub}</small></Dialog.Description> : null}
+            </div>
+            <button type="button" className="rd-iconbtn" disabled={closeDisabled} onClick={onClose} aria-label="Đóng"><X size={18} /></button>
+          </div>
+          {children}
+        </Dialog.Content>
+      </Dialog.Portal>
+    </Dialog.Root>
   )
 }
 

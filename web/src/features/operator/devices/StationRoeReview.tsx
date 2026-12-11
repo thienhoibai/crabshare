@@ -1,5 +1,5 @@
 import { useEffect, useId, useRef, useState, type MouseEvent } from 'react'
-import { OpBtn, Select, useBlobUrl } from '../../../shared/ui/console'
+import { OpBtn, OpLoading, Select, useBlobUrl } from '../../../shared/ui/console'
 import { inspectionLightCycle, reviewRoeImage, type ImageRegion, type InspectionLight } from './roeImageReview'
 
 type Point = { x: number; y: number }
@@ -26,7 +26,7 @@ export function StationRoeReview({ imagePath }: { imagePath?: string }) {
       <span>Chọn ảnh soi gạch</span>
       <input type="file" accept="image/jpeg,image/png,image/webp" onChange={event => setFile(event.target.files?.[0] ?? null)} />
     </label>}
-    {loading && <p role="status">Đang tải ảnh soi của lượt cân…</p>}
+    {loading && <OpLoading label="Đang tải ảnh soi của lượt cân…" />}
     {error && <p role="alert">Không tải được ảnh soi của lượt cân.</p>}
     {url && <RoePhoto key={url} url={url} />}
   </div>

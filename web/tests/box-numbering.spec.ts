@@ -1,6 +1,7 @@
 import { expect, test } from '@playwright/test'
 import type { BoxLayoutItem } from '../src/features/operator/boxes/boxTypes'
 import {
+  advanceSlotCode,
   findWizardDuplicates,
   formatSlotNumber,
   generateWizardCells,
@@ -190,4 +191,10 @@ test('suggestNextSlotNumber (có lỗ hổng và tiền tố), suggestNextRackNo
     { startFrom: 3, width: 1, scope: 'Farm', order: 'RowFirst', horizontal: 'LeftToRight', vertical: 'TopToBottom' },
   )
   expect(findWizardDuplicates(inGap, gapped)).toEqual([])
+
+  // Tự tăng mã hộp vừa đặt sang mã kế tiếp chưa trùng (giữ cả đệm số 0 và tiền tố)
+  expect(advanceSlotCode('2', gapped)).toBe('3')
+  expect(advanceSlotCode('9', gapped)).toBe('11')
+  expect(advanceSlotCode('0106', gapped)).toBe('0107')
+  expect(advanceSlotCode('P-024', gapped)).toBe('P-026')
 })

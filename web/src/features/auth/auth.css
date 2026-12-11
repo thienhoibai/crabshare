@@ -1,10 +1,11 @@
 .auth-shell {
   --auth-width: 1248px;
   --auth-gutter: clamp(16px, 5vw, 64px);
-  --auth-focus: #ff5a1f;
+  --auth-focus: var(--cs-accent-bright, #ff5b24);
   --auth-scrim: 9 16 19;
   min-height: 100dvh;
   padding-bottom: 32px;
+  font-family: var(--font-sans);
 }
 
 .auth-stage {
@@ -274,25 +275,25 @@
 }
 
 .auth-content {
-  --bg: #f7efe5;
-  --surface: #fffdf9;
+  --bg: var(--cs-paper, #f4f1ea);
+  --surface: var(--cs-surface, #ffffff);
   --line: #a29789;
-  --input: #fcf7f0;
-  --fg: #201b16;
-  --muted: #65584d;
-  --auth-ink: #a43514;
+  --input: var(--cs-input, #f7f5f0);
+  --fg: var(--cs-ink, #15130f);
+  --muted: var(--cs-muted, #6b655a);
+  --auth-ink: var(--cs-accent-ink, #a43514);
   --auth-edge: #8e7e6d;
-  --auth-card: #fcf7ee;
+  --auth-card: var(--cs-paper-warm, #faf9f4);
   min-width: 0;
   width: 100%;
   padding: clamp(16px, 4vw, 32px);
   border: 1px solid rgb(255 255 255 / 70%);
-  border-radius: 24px;
+  border-radius: var(--radius-xl, 24px);
   background: var(--auth-card);
   color: var(--fg);
   box-shadow: 0 24px 80px rgb(4 10 13 / 36%);
   color-scheme: light;
-  animation: auth-fade-in 320ms var(--ease) both;
+  animation: auth-fade-in 320ms var(--ease-out) both;
 }
 
 @supports (backdrop-filter: blur(12px)) {
@@ -341,25 +342,25 @@
   overflow-wrap: break-word;
 }
 
-.auth-content[data-mode="login"] {
+.auth-content[data-narrow] {
   max-width: calc(402px + clamp(16px, 4vw, 32px) * 2);
   justify-self: center;
 }
 .auth-content .op-form,
 .auth-content .op-form__row { gap: 12px; }
-.auth-content[data-mode="login"] form.op-form { gap: 20px; }
-.auth-content[data-mode="login"] .op-field { gap: 8px; }
+.auth-content[data-mode="login"][data-narrow] form.op-form { gap: 18px; }
+.auth-content[data-mode="login"][data-narrow] .op-field { gap: 8px; }
 .auth-content .op-field { gap: 5px; }
 .auth-content .op-field > label,
 .auth-content .op-label { font-size: 15px; font-weight: 600; color: var(--fg); }
 .auth-content .op-input,
 .auth-content .op-select {
   min-height: 46px;
-  border-radius: 10px;
+  border-radius: var(--radius-md, 12px);
   border-color: var(--auth-edge);
   background-color: var(--surface);
   font-size: 16px;
-  transition: border-color 180ms, box-shadow 180ms, background-color 180ms;
+  transition: border-color var(--dur-fast, 150ms) var(--ease-out), box-shadow var(--dur-fast, 150ms) var(--ease-out), background-color var(--dur-fast, 150ms) var(--ease-out);
 }
 .auth-content .op-input:focus,
 .auth-content .op-select:focus { border-color: var(--auth-ink); }
@@ -378,34 +379,185 @@
 .auth-content .auth-submit {
   width: min(100%, 400px);
   justify-self: center;
-  min-height: 50px;
-  border-radius: 12px;
-  background: var(--accent);
+  min-height: 48px;
+  border-radius: var(--radius-pill, 999px);
+  background: var(--cs-accent, #ec5a1f);
   box-shadow: 0 9px 18px -12px rgb(164 53 20 / 65%);
-  transition: transform 200ms var(--ease), box-shadow 200ms, background-color 200ms;
+  transition: transform var(--dur-base, 220ms) var(--ease-out), box-shadow var(--dur-base, 220ms) var(--ease-out), background-color var(--dur-base, 220ms) var(--ease-out);
 }
 .auth-content .auth-submit::before { content: none; }
-.auth-content[data-mode="login"] .auth-submit { width: 100%; }
+.auth-content[data-narrow] .auth-submit { width: 100%; }
 .auth-content .auth-submit:disabled { box-shadow: none; }
 .auth-spinner { animation: auth-spin 800ms linear infinite; }
 @keyframes auth-spin { to { transform: rotate(1turn); } }
-.auth-legal { margin-block: 20px 0; color: var(--muted); font-size: 13px; }
+.auth-status-banner { margin-bottom: 16px; }
+.auth-legal { margin-block: 16px 0; color: var(--muted); font-size: 13px; line-height: 1.45; }
 .auth-legal a,
 .auth-legal .auth-consent__link { color: var(--auth-ink); text-decoration: underline; }
+.auth-switch-note { margin-block: 18px 0; color: var(--muted); font-size: 14px; text-align: center; }
+.auth-switch-note a { color: var(--auth-ink); font-weight: 600; text-decoration: underline; }
 .auth-forgot-row { display: flex; justify-content: flex-end; margin-top: -8px; }
 .auth-forgot-link { color: var(--auth-ink); font-size: 14px; font-weight: 600; text-decoration: underline; }
-.auth-sublead { margin: -10px 0 18px; color: var(--muted); font-size: 14.5px; line-height: 1.5; }
+.auth-sublead { margin: -8px 0 16px; color: var(--muted); font-size: 14.5px; line-height: 1.5; }
 .auth-back-link { display: inline-flex; align-items: center; gap: 6px; margin-top: 16px; color: var(--auth-ink); font-size: 14px; font-weight: 600; text-decoration: underline; }
 .auth-demo { margin-top: 24px; padding-top: 16px; border-top: 1px solid var(--line); }
 .auth-demo-label { color: var(--muted); font-size: 13px; }
-.auth-social { display: grid; gap: 12px; margin-top: 16px; }
-.auth-content[data-mode="login"] .auth-social { gap: 20px; margin-top: 20px; }
+.auth-social { display: grid; gap: 14px; margin-top: 16px; min-width: 0; width: 100%; }
+.auth-social--top { margin-top: 0; margin-bottom: 16px; }
 .auth-divider { display: flex; align-items: center; gap: 12px; color: var(--muted); font-size: 13px; }
 .auth-divider::before,
 .auth-divider::after { content: ''; flex: 1; height: 1px; background: #ddd3c6; }
-.auth-google { display: grid; justify-items: center; min-width: 0; min-height: 44px; }
-.auth-google:has(:focus-visible) { outline: 2px solid var(--auth-focus); outline-offset: 2px; border-radius: 8px; }
+.auth-google { display: grid; justify-items: center; width: 100%; min-width: 0; max-width: 100%; min-height: 44px; overflow: hidden; }
+.auth-google > * { max-width: 100%; }
+.auth-google:has(:focus-visible) { outline: 2px solid var(--auth-focus); outline-offset: 2px; border-radius: 999px; }
 .auth-google[data-disabled] { opacity: 0.6; pointer-events: none; }
+
+/* Màn hình Welcome phân vai trò kiểu Upwork */
+.auth-welcome { display: grid; min-width: 0; }
+.auth-welcome-grid {
+  display: grid;
+  grid-template-columns: 1fr;
+  gap: 10px;
+  min-width: 0;
+}
+.auth-welcome-card {
+  display: grid;
+  grid-template-columns: 52px minmax(0, 1fr);
+  align-items: center;
+  gap: 12px;
+  width: 100%;
+  min-width: 0;
+  padding: 12px;
+  border: 1.5px solid #d5c7b7;
+  border-radius: 16px;
+  background: var(--surface);
+  color: var(--fg);
+  text-align: left;
+  cursor: pointer;
+  transition: border-color 170ms var(--ease), background-color 170ms var(--ease), transform 170ms var(--ease), box-shadow 170ms var(--ease);
+}
+.auth-welcome-card:disabled { opacity: 0.68; cursor: wait; }
+.auth-welcome-card__tile {
+  display: grid;
+  place-items: center;
+  width: 52px;
+  height: 52px;
+  border-radius: 12px;
+  background: linear-gradient(135deg, #fde8d7 0%, #f9d5bb 100%);
+  color: #9e3414;
+}
+.auth-welcome-card[data-tone="investor"] .auth-welcome-card__tile {
+  background: linear-gradient(135deg, #dff4f2 0%, #c6ece7 100%);
+  color: #0e635c;
+}
+.auth-welcome-card[data-tone="operator"] .auth-welcome-card__tile {
+  background: linear-gradient(135deg, #e5f3dc 0%, #cfe9bf 100%);
+  color: #246127;
+}
+.auth-welcome-card__body {
+  display: grid;
+  gap: 3px;
+  min-width: 0;
+}
+.auth-welcome-card__title {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 6px;
+  min-width: 0;
+}
+.auth-welcome-card__title b {
+  font-size: 14.5px;
+  font-weight: 700;
+  line-height: 1.28;
+  color: var(--fg);
+}
+.auth-welcome-card__title svg {
+  flex: none;
+  color: var(--auth-ink);
+  transition: translate 180ms var(--ease);
+}
+.auth-welcome-card__body small {
+  font-size: 12.5px;
+  line-height: 1.4;
+  color: var(--muted);
+}
+
+@media (min-width: 560px) {
+  .auth-welcome-grid {
+    grid-template-columns: repeat(3, minmax(0, 1fr));
+    align-items: stretch;
+    gap: 12px;
+  }
+  .auth-welcome-card {
+    grid-template-columns: minmax(0, 1fr);
+    align-content: start;
+    gap: 12px;
+    padding: 12px;
+  }
+  .auth-welcome-card__tile {
+    width: 100%;
+    height: 82px;
+    border-radius: 12px;
+  }
+}
+
+/* Thanh hiển thị vai trò đã chọn ở bước 2 & tài khoản Google đang chờ chọn vai trò */
+.auth-role-chip,
+.auth-google-account {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px 12px;
+  padding: 9px 12px;
+  margin-bottom: 14px;
+  border: 1px solid #dfd3c3;
+  border-radius: 12px;
+  background: #f5ece0;
+  min-width: 0;
+}
+.auth-role-chip + .auth-role-hint {
+  margin-top: -6px;
+  margin-bottom: 14px;
+}
+.auth-role-chip__badge {
+  display: inline-flex;
+  align-items: center;
+  gap: 7px;
+  min-width: 0;
+  color: #9e3414;
+  font-size: 13.5px;
+}
+.auth-role-chip__badge[data-tone="investor"] { color: #0e635c; }
+.auth-role-chip__badge[data-tone="operator"] { color: #246127; }
+.auth-role-chip__badge b { color: var(--fg); font-weight: 600; }
+.auth-role-chip__change {
+  color: var(--auth-ink);
+  font-size: 13px;
+  font-weight: 600;
+  text-decoration: underline;
+  cursor: pointer;
+}
+.auth-role-chip__change:disabled { opacity: 0.5; cursor: not-allowed; }
+
+.auth-google-account__info {
+  display: grid;
+  min-width: 0;
+}
+.auth-google-account__info strong {
+  font-size: 14px;
+  font-weight: 600;
+  color: var(--fg);
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+.auth-google-account__info span {
+  font-size: 12.5px;
+  color: var(--muted);
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
 
 .auth-password-toggle {
   position: absolute;
@@ -421,45 +573,20 @@
   transition: color 180ms, background-color 180ms;
 }
 
-.auth-roles { min-width: 0; }
-.auth-roles legend { margin-bottom: 6px; }
-.auth-roles .op-radio { grid-template-columns: 1fr; gap: 8px; }
-@media (min-width: 480px) {
-  .auth-roles .op-radio { grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 8px; }
-}
-.auth-roles .op-radio > label {
-  display: flex;
-  align-items: center;
-  gap: 8px;
-  min-height: 52px;
-  padding: 10px 11px;
-  border-radius: 12px;
-  border-color: var(--auth-edge);
-  background: var(--surface);
-  transition: border-color 150ms var(--ease), background-color 150ms var(--ease), transform 150ms var(--ease), box-shadow 150ms var(--ease);
-}
-.auth-roles .op-radio b { font-size: 13.5px; line-height: 1.3; text-wrap: balance; }
-.auth-roles .op-radio__mark { margin-top: 0; }
-.auth-roles .op-radio > label:active { transform: translateY(0) scale(0.985); }
-.auth-roles .op-radio > label:has(input:checked) {
-  border-color: var(--auth-ink);
-  background: #fff0e3;
-  box-shadow: none;
-}
-.auth-roles .op-radio > label:has(input:focus-visible) { outline-color: var(--auth-ink); }
-.auth-role-hint { margin-top: 8px; font-size: 13px; line-height: 1.45; color: var(--muted); }
+.auth-role-hint { margin-top: 10px; font-size: 13px; line-height: 1.45; color: var(--muted); }
 .auth-consent .op-field__error { display: block; margin: 4px 0 0 28px; }
 
 @media (hover: hover) {
   .auth-home:hover { background: rgb(10 17 19 / 84%); border-color: rgb(255 255 255 / 62%); }
   .auth-home:hover svg { translate: -3px; }
   .auth-modes a:hover { background: #f8f0e6; color: var(--auth-ink); }
-  .auth-roles .op-radio > label:hover {
+  .auth-welcome-card:hover:not(:disabled) {
     border-color: var(--auth-ink);
-    background: #fff5ec;
+    background: #fff9f2;
     transform: translateY(-2px);
-    box-shadow: 0 8px 18px -12px rgb(164 53 20 / 35%);
+    box-shadow: 0 12px 24px -14px rgb(164 53 20 / 38%);
   }
+  .auth-welcome-card:hover:not(:disabled) .auth-welcome-card__title svg { translate: 3px; }
   .auth-content .op-input:hover:not(:focus, [aria-invalid="true"]),
   .auth-content .op-select:hover:not(:focus) { border-color: var(--fg); }
   .auth-content .op-check:hover { color: var(--fg); }
@@ -473,7 +600,7 @@
 
 @media (min-width: 960px) {
   .auth-top { min-height: 76px; }
-  .auth-content[data-mode="login"] { justify-self: end; }
+  .auth-content[data-narrow] { justify-self: end; }
   .auth-layout {
     width: min(calc(100% - var(--auth-gutter) * 2), var(--auth-width));
     grid-template-columns: minmax(0, 1fr) minmax(420px, 544px);
@@ -797,18 +924,20 @@
   .auth-content { background: var(--auth-card); backdrop-filter: none; }
 }
 
-/* Cửa sổ điều khoản */
+/* Cửa sổ điều khoản (render bên trong OpModal) */
 .auth-consent__link { background: none; border: 0; padding: 0; font: inherit; color: inherit; text-decoration: underline; cursor: pointer; }
-.auth-consent__hint { margin: 4px 0 0 28px; font-size: 13px; opacity: .7; }
-.terms-dialog { width: min(680px, calc(100vw - 32px)); max-height: 86vh; margin: auto; padding: 0; border: 0; border-radius: 16px; background: #fffaf3; color: #2a1d12; box-shadow: 0 24px 80px rgb(0 0 0 / 45%); }
-.terms-dialog[open] { display: flex; flex-direction: column; }
-.terms-dialog::backdrop { background: rgb(10 17 19 / 70%); }
-.terms-dialog__head { padding: 20px 24px 12px; border-bottom: 1px solid #eadfce; }
-.terms-dialog__head h2 { margin: 0; font-size: 22px; }
-.terms-dialog__head p { margin: 4px 0 0; font-size: 13px; opacity: .7; }
-.terms-dialog__body { flex: 1; overflow-y: auto; padding: 16px 24px; display: grid; gap: 16px; font-size: 14.5px; line-height: 1.6; }
+.auth-consent__hint { margin: 4px 0 0 28px; font-size: 13px; color: var(--muted); }
+.terms-dialog__body {
+  max-height: min(56svh, 460px);
+  overflow-y: auto;
+  padding: 16px 18px;
+  display: grid;
+  gap: 16px;
+  border-radius: var(--radius-md, 12px);
+  border: 1px solid var(--cs-line);
+  background: var(--cs-input);
+  font-size: 14.5px;
+  line-height: 1.6;
+}
 .terms-dialog__body h2 { margin: 0; }
-.terms-dialog__foot { display: flex; justify-content: flex-end; gap: 10px; padding: 14px 24px; border-top: 1px solid #eadfce; }
-.terms-dialog__btn { padding: 10px 18px; border-radius: 10px; border: 1px solid #d8c9b4; background: #fff; font: inherit; cursor: pointer; }
-.terms-dialog__btn--primary { background: #ff5a1f; border-color: #ff5a1f; color: #fff; }
-.terms-dialog__btn:disabled { opacity: .5; cursor: not-allowed; }
+.terms-dialog__body:focus-visible { outline: 2px solid var(--cs-accent); outline-offset: 2px; }

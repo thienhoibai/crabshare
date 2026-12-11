@@ -53,14 +53,14 @@
   font-size: 13px;
   line-height: 1.45;
   font-weight: 500;
-  color: #b42318;
+  color: var(--cs-danger-ink, #c2262c);
 }
 
 .op-reg .op-input,
 .op-reg .op-select,
 .op-reg .op-textarea {
-  border: 1.5px solid rgba(21, 19, 15, 0.24);
-  background: var(--surface, #ffffff);
+  border: 1.5px solid var(--cs-line-strong, rgba(21, 19, 15, 0.24));
+  background: var(--cs-surface, var(--surface, #ffffff));
 }
 
 .op-reg .op-input:hover:not(:disabled):not([readonly]),
@@ -74,8 +74,8 @@
 .op-reg .op-textarea:disabled,
 .op-reg .op-input[readonly],
 .op-reg .op-textarea[readonly] {
-  background: #ece8df;
-  border-color: rgba(21, 19, 15, 0.16);
+  background: var(--cs-paper-2, #ebe6db);
+  border-color: var(--cs-line-strong, rgba(21, 19, 15, 0.16));
   color: #575249;
   cursor: not-allowed;
   opacity: 1;
@@ -84,7 +84,7 @@
 .op-reg .op-field.is-error .op-input,
 .op-reg .op-field.is-error .op-select,
 .op-reg .op-field.is-error .op-textarea {
-  border-color: #c2262c;
+  border-color: var(--cs-danger-ink, #c2262c);
 }
 
 /* Chọn loại hình đối tác đầu form (chỉ 2 lựa chọn: Hộ kinh doanh / Doanh nghiệp) */
@@ -186,9 +186,9 @@
   display: grid;
   gap: 14px;
   padding: 16px;
-  border-radius: 16px;
-  border: 1px solid rgba(21, 19, 15, 0.14);
-  background: #faf8f3;
+  border-radius: var(--radius-md, 16px);
+  border: 1px solid var(--cs-line, rgba(21, 19, 15, 0.14));
+  background: var(--cs-paper-warm, #faf9f4);
 }
 
 .op-doc-guide__head {
@@ -359,7 +359,9 @@
 }
 
 .op-reg__party-code span {
-  font-family: ui-monospace, SFMono-Regular, Menlo, Consolas, monospace;
+  font-family: var(--font-num, var(--font-sans));
+  font-variant-numeric: tabular-nums;
+  letter-spacing: 0.03em;
   font-weight: 600;
   color: var(--fg);
 }

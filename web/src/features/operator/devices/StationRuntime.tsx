@@ -1,4 +1,5 @@
 import { useEffect, type ReactNode } from 'react'
+import { Lock, LockOpen, MousePointerClick } from '../../../shared/ui/icons'
 import { OpNote, formatDateTime, useGet } from '../../../shared/ui/console'
 import { StationConnection } from './StationConnection'
 
@@ -156,7 +157,8 @@ export function StationRuntime({
             </div>
           </div>
           {!controls && <span className={`ga-tag ${online ? 'ga-tag--good' : ''}`}>
-            {online ? `● Pi đang kết nối · ${code}` : `● Mất tín hiệu · ${code}`}
+            <i className="ga-dot" aria-hidden="true" />
+            {online ? `Pi đang kết nối · ${code}` : `Mất tín hiệu · ${code}`}
           </span>}
         </div>
 
@@ -236,9 +238,7 @@ export function StationRuntime({
           <div className="ga-inputs">
             <div>
               <span className="ga-input-icon" aria-hidden="true">
-                <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.7">
-                  <path d="M4 21h16M6 21V3h12v18m-4-9h1" />
-                </svg>
+                {!online || s?.doorClosed !== false ? <Lock size={17} /> : <LockOpen size={17} />}
               </span>
               <div>
                 <small>Cửa trạm</small>
@@ -251,10 +251,7 @@ export function StationRuntime({
 
             <div>
               <span className="ga-input-icon" aria-hidden="true">
-                <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.7">
-                  <circle cx="12" cy="12" r="9" />
-                  <circle cx="12" cy="12" r="3" />
-                </svg>
+                <MousePointerClick size={17} />
               </span>
               <div>
                 <small>Nút trên trạm</small>

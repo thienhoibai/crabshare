@@ -18,6 +18,12 @@ import { mockQc } from './support/qc'
 
 const fitsPhone = (page: Page) => page.evaluate(() => document.documentElement.scrollWidth <= window.innerWidth)
 
+async function openProfileFromAvatar(page: Page) {
+  await expect(page.locator('.o2-out')).toHaveCount(0)
+  await page.getByRole('button', { name: /Tài khoản và hồ sơ người dùng/ }).click()
+  await page.getByRole('menuitem', { name: /Hồ sơ cá nhân/ }).click()
+}
+
 const baseProfile = (role: Parameters<typeof userOf>[0], extra: Partial<AccountProfileResponse> = {}): AccountProfileResponse => {
   const u = userOf(role)
   return {
@@ -215,12 +221,12 @@ test('người nuôi mở trang Tài khoản & bảo mật từ avatar góc ph�
 
   await signIn(page, 'OperatorMember')
   await page.goto('/operator')
-  await page.getByRole('link', { name: 'Hồ sơ người dùng' }).click()
+  await openProfileFromAvatar(page)
 
   await expect(page).toHaveURL(/\/operator\/profile$/)
   await expect(page.getByRole('heading', { name: 'Tài khoản và tổng quan hộ nuôi', level: 1 })).toBeVisible()
   await expect(page.getByText('Hồ sơ cơ sở nuôi')).toBeVisible()
-  await expect(page.getByText('Tài khoản nhận giải ngân')).toBeVisible()
+  await expect(page.getByText('Tài khoản nhận giải ngân', { exact: true })).toBeVisible()
   await expect(page.getByText('VCB · ••••••6789')).toBeVisible()
   await expect(page.getByText('Chuỗi cung ứng & đối tác')).toBeVisible()
 })
@@ -241,7 +247,7 @@ test('nhân viên kiểm phẩm mở hồ sơ kiểm phẩm với thống kê uy
 
   await signIn(page, 'QcInspector')
   await page.goto('/qc')
-  await page.getByRole('link', { name: 'Hồ sơ người dùng' }).click()
+  await openProfileFromAvatar(page)
 
   await expect(page).toHaveURL(/\/qc\/ho-so$/)
   await expect(page.getByRole('heading', { name: 'Hồ sơ kiểm phẩm và bảo mật', level: 1 })).toBeVisible()
@@ -266,7 +272,7 @@ test('quản trị nền tảng và thẩm định bằng chứng đều mở đ
 
   await signIn(page, 'PlatformAdmin')
   await page.goto('/admin/audit-log')
-  await page.getByRole('link', { name: 'Hồ sơ người dùng' }).click()
+  await openProfileFromAvatar(page)
   await expect(page).toHaveURL(/\/admin\/profile$/)
   await expect(page.getByRole('heading', { name: 'Hồ sơ quản trị và bảo mật', level: 1 })).toBeVisible()
   await expect(page.getByRole('heading', { name: 'Phạm vi điều hành và nhật ký kiểm toán' })).toBeVisible()
@@ -288,7 +294,7 @@ test('quản trị nền tảng và thẩm định bằng chứng đều mở đ
   await page.goto('/admin/evidence')
   const menu = page.getByRole('navigation', { name: 'Menu Quản trị nền tảng' })
   await expect(menu.getByRole('link')).toHaveCount(1)
-  await page.getByRole('link', { name: 'Hồ sơ người dùng' }).click()
+  await openProfileFromAvatar(page)
   await expect(page).toHaveURL(/\/admin\/profile$/)
   await expect(page.getByRole('heading', { name: 'Hoạt động thẩm định bằng chứng' })).toBeVisible()
   await expect(page.getByText('28', { exact: true })).toBeVisible()

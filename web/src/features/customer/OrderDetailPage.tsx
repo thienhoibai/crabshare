@@ -9,7 +9,7 @@ import { QRCodeSVG } from 'qrcode.react'
 import { ArrowLeft } from '../../shared/ui/icons'
 import type { CancelPreorderRequest, ExploreBatchResponse, PreorderResponse, SplitTranchesRequest } from '../../shared/api/api.gen'
 import {
-  Field, Money, OpAside, OpBack, OpBadge, OpBtn, OpConfirm, OpError, OpFacts, OpFlow, OpHeading, OpKv, OpLoading, OpNote, OpPanel, OpTable, OpTabs, StatusBadge, TextArea,
+  Field, Money, OpAside, OpBack, OpBadge, OpBtn, OpConfirm, OpError, OpFacts, OpFlow, OpHeading, OpKv, OpLoading, OpNote, OpPanel, OpSkeleton, OpTable, OpTabs, PageTransition, StatusBadge, TextArea,
   formatDate, formatDateTime, formatVnd, useGet, useSend, type Fact, type FlowStep, type TabItem,
 } from '../../shared/ui/console'
 import { useCountdown } from '../../shared/ui/kit/kit'
@@ -52,7 +52,7 @@ function ReplacementOptions({ tranche: t, orderNo }: { tranche: PreorderResponse
   const [open,setOpen] = useState(false)
   const options = useGet<{ batchCode: string; title: string; distanceKm: number; siteId: number }[]>(open ? `/api/preorders/${encodeURIComponent(orderNo)}/tranches/${t.trancheId}/replacements` : null)
   return <div><OpBtn sm variant="ghost" onClick={() => setOpen(!open)}>Tìm lô giao kịp</OpBtn>
-    {open && (options.isPending ? <p>Đang tìm lô…</p> : options.isError ? <OpError error={options.error} onRetry={() => void options.refetch()} /> : options.data?.length ?
+    {open && (options.isPending ? <OpLoading label="Đang tìm lô…" /> : options.isError ? <OpError error={options.error} onRetry={() => void options.refetch()} /> : options.data?.length ?
       options.data.map(b => <div key={b.batchCode}><Link to={`/khach/dat-truoc/${encodeURIComponent(b.batchCode)}`} state={{ replacement: { siteId: b.siteId, tranche: t } }}>{b.title} · {b.distanceKm} km</Link></div>) :
       <p>Chưa có lô còn đủ đúng quy cách và kịp lịch giao.</p>)}
   </div>
@@ -183,7 +183,7 @@ export default function OrderDetailPage() {
               </OpPanel>
             </div>
           )}
-          {deliveries.isPending ? <OpLoading label="Đang tải chuyến giao…" />
+          {deliveries.isPending ? <OpSkeleton variant="panel" rows={3} />
             : deliveries.isError ? <OpError error={deliveries.error} onRetry={() => void deliveries.refetch()} />
               : todo.map((s) => <ShipmentCard prepaid={o.isPrepaidResale} key={s.shipmentNo} s={s} promisedAt={o.tranches.find(t => t.seq === s.trancheSeq)?.promisedAt} credit={credit} batchCode={o.batchCode} specName={specName} />)}
 
@@ -191,49 +191,51 @@ export default function OrderDetailPage() {
 
           {tabs.length > 1 && <OpTabs<Tab> items={tabs} value={tab} onChange={setPicked} label="Các mục của đơn" />}
 
-          {tab === 'order' && (
-            <>
-              <OpPanel className="customer-order-detail-table" title="Quy cách đã đặt" subtitle={o.isPrepaidResale ? "Giá gói mua trực tiếp đã giảm 20%." : "Giá trị là ước tính. Tiền hàng thật tính theo kg nghiệm thu của từng đợt."}>
-                <OpTable
-                  rows={o.lines}
-                  rowKey={(l) => l.lineId}
-                  columns={[
-                    { key: 'spec', header: 'Quy cách', cell: (l) => <><b>{l.specName}</b><br /><small className="rd-muted">{formatVnd(l.pricePerKg)} / kg</small></> },
-                    { key: 'qty', header: 'Đã đặt', num: true, cell: (l) => <><b>{lineQty(l)}</b>{l.mode === 'ByKg' && <><br /><small className="rd-muted">khoảng {l.convertedCrabs} con</small></>}</> },
-                    { key: 'value', header: o.isPrepaidResale ? 'Thành tiền' : 'Ước tính', num: true, cell: (l) => <><Money value={l.estimatedValue} /><br /><small className="rd-muted">{fmtKg(l.estimatedKg)}</small></> },
-                  ]}
-                />
-              </OpPanel>
-              <div id="dot-giao" style={{ scrollMarginTop: 90 }}>
-                <OpPanel className="customer-order-detail-table" title="Đợt giao" action={canSplit ? <OpBtn variant="ghost" sm onClick={openSplit}>Chia lại</OpBtn> : undefined}>
+          <PageTransition key={tab}>
+            {tab === 'order' && (
+              <>
+                <OpPanel className="customer-order-detail-table" title="Quy cách đã đặt" subtitle={o.isPrepaidResale ? "Giá gói mua trực tiếp đã giảm 20%." : "Giá trị là ước tính. Tiền hàng thật tính theo kg nghiệm thu của từng đợt."}>
                   <OpTable
-                    rows={o.tranches}
-                    rowKey={(t) => t.trancheId}
-                    empty="Đơn chưa có đợt giao"
+                    rows={o.lines}
+                    rowKey={(l) => l.lineId}
                     columns={[
-                      { key: 'seq', header: 'Đợt', cell: (t) => <><b>Đợt {t.seq}</b><br /><small className="rd-muted">{t.promisedAt ? formatDateTime(t.promisedAt) : formatDate(t.dueDate)}</small><ScheduleDecision tranche={t} orderNo={o.orderNo} /></> },
-                      {
-                        key: 'lines', header: 'Số lượng',
-                        cell: (t) => t.lines.map((l) => <div key={l.specCode}>{specName(l.specCode)}: <b>{l.qtyKg !== null ? fmtKg(l.qtyKg) : `${l.qtyCrabs ?? 0} con`}</b></div>),
-                      },
-                      ...(o.deliveryFeeTotal ? [{ key: 'fee', header: 'Phụ phí giao xa', num: true, cell: (t: typeof o.tranches[number]) => <Money value={t.deliveryFee ?? 0} /> }] : []),
-                      { key: 'status', header: 'Trạng thái', cell: (t) => <StatusBadge kind="deliveryTranche" value={t.status} /> },
+                      { key: 'spec', header: 'Quy cách', cell: (l) => <><b>{l.specName}</b><br /><small className="rd-muted">{formatVnd(l.pricePerKg)} / kg</small></> },
+                      { key: 'qty', header: 'Đã đặt', num: true, cell: (l) => <><b>{lineQty(l)}</b>{l.mode === 'ByKg' && <><br /><small className="rd-muted">khoảng {l.convertedCrabs} con</small></>}</> },
+                      { key: 'value', header: o.isPrepaidResale ? 'Thành tiền' : 'Ước tính', num: true, cell: (l) => <><Money value={l.estimatedValue} /><br /><small className="rd-muted">{fmtKg(l.estimatedKg)}</small></> },
                     ]}
                   />
                 </OpPanel>
+                <div id="dot-giao" style={{ scrollMarginTop: 90 }}>
+                  <OpPanel className="customer-order-detail-table" title="Đợt giao" action={canSplit ? <OpBtn variant="ghost" sm onClick={openSplit}>Chia lại</OpBtn> : undefined}>
+                    <OpTable
+                      rows={o.tranches}
+                      rowKey={(t) => t.trancheId}
+                      empty="Đơn chưa có đợt giao"
+                      columns={[
+                        { key: 'seq', header: 'Đợt', cell: (t) => <><b>Đợt {t.seq}</b><br /><small className="rd-muted">{t.promisedAt ? formatDateTime(t.promisedAt) : formatDate(t.dueDate)}</small><ScheduleDecision tranche={t} orderNo={o.orderNo} /></> },
+                        {
+                          key: 'lines', header: 'Số lượng',
+                          cell: (t) => t.lines.map((l) => <div key={l.specCode}>{specName(l.specCode)}: <b>{l.qtyKg !== null ? fmtKg(l.qtyKg) : `${l.qtyCrabs ?? 0} con`}</b></div>),
+                        },
+                        ...(o.deliveryFeeTotal ? [{ key: 'fee', header: 'Phụ phí giao xa', num: true, cell: (t: typeof o.tranches[number]) => <Money value={t.deliveryFee ?? 0} /> }] : []),
+                        { key: 'status', header: 'Trạng thái', cell: (t) => <StatusBadge kind="deliveryTranche" value={t.status} /> },
+                      ]}
+                    />
+                  </OpPanel>
+                </div>
+              </>
+            )}
+
+            {tab === 'ship' && others.map((s) => <ShipmentCard prepaid={o.isPrepaidResale} key={s.shipmentNo} s={s} promisedAt={o.tranches.find(t => t.seq === s.trancheSeq)?.promisedAt} credit={credit} batchCode={o.batchCode} specName={specName} />)}
+
+            {tab === 'invoice' && d && (
+              <div id="hoa-don" style={{ scrollMarginTop: 90 }}>
+                <OpPanel title="Hoá đơn"><InvoiceTable invoices={d.invoices} /></OpPanel>
               </div>
-            </>
-          )}
+            )}
 
-          {tab === 'ship' && others.map((s) => <ShipmentCard prepaid={o.isPrepaidResale} key={s.shipmentNo} s={s} promisedAt={o.tranches.find(t => t.seq === s.trancheSeq)?.promisedAt} credit={credit} batchCode={o.batchCode} specName={specName} />)}
-
-          {tab === 'invoice' && d && (
-            <div id="hoa-don" style={{ scrollMarginTop: 90 }}>
-              <OpPanel title="Hoá đơn"><InvoiceTable invoices={d.invoices} /></OpPanel>
-            </div>
-          )}
-
-          {tab === 'after' && d && <OrderClaims order={o} deliveries={d} />}
+            {tab === 'after' && d && <OrderClaims order={o} deliveries={d} />}
+          </PageTransition>
         </div>
 
         <OpAside>

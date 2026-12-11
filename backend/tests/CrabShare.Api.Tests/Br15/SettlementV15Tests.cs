@@ -69,6 +69,17 @@ public sealed class SettlementV15Tests(Br15Fixture f) : IClassFixture<Br15Fixtur
             ? await db.AppUsers.Where(u => u.UserId == user).Select(u => u.PartyId).SingleAsync()
             : await db.Operators.Where(o => o.OperatorId == operatorId).Select(o => o.PartyId).SingleAsync();
         var legalName = await db.Parties.Where(p => p.PartyId == partyId).Select(p => p.LegalName).SingleAsync();
+        var existing = operatorId is { } opId
+            ? await db.PayoutAccounts.SingleOrDefaultAsync(p => p.OwnerOperatorId == opId && p.Status == "Active")
+            : await db.PayoutAccounts.SingleOrDefaultAsync(p => p.OwnerUserId == userId && p.Status == "Active");
+        if (existing is not null)
+        {
+            existing.AccountHolderName = legalName;
+            existing.NameMatchStatus = "Matched";
+            existing.UpdatedAt = now;
+            await db.SaveChangesAsync();
+            return;
+        }
         db.PayoutAccounts.Add(new PayoutAccount
         {
             OwnerUserId = userId, OwnerOperatorId = operatorId, BankCode = "VCB", AccountNo = $"{f.Next():D10}", AccountHolderName = legalName,
@@ -270,6 +281,9 @@ public sealed class SettlementV15Tests(Br15Fixture f) : IClassFixture<Br15Fixtur
         await Br15Fixture.Body(await Br15Fixture.PostJson(admin, $"/api/admin/settlements/{id}/propose", new { feedbackDays = 7 }));
         Assert.Equal("settlement.window_open", await Br15Fixture.ErrorCode(await admin.PostAsync($"/api/admin/settlements/{id}/approve", null)));
         await Br15Fixture.Body(await admin.PostAsync($"/api/dev/settlements/{id}/end-feedback-window", null));
+        await using (var db = f.OpenDb())
+            await db.PayoutAccounts.Where(p => p.OwnerOperatorId == set.Batch.Farmer.OperatorId && p.Status == "Active")
+                .ExecuteUpdateAsync(u => u.SetProperty(p => p.Status, "Closed"));
         Assert.Equal("payment.no_payout_account", await Br15Fixture.ErrorCode(await admin.PostAsync($"/api/admin/settlements/{id}/approve", null)));
 
         long investor;

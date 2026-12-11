@@ -1,32 +1,32 @@
 /* Giao diện sơ đồ kệ 2D + 3D cho /operator/boxes */
 :root {
-  --box-ink-muted: #475569;
-  --box-ink-strong: #0f172a;
-  --box-white: #f8fafc;
-  --box-border-rack: #94a3b8;
-  --box-post-stripe: #e2e8f0;
-  --box-teal: #0f766e;
-  --box-danger: #dc2626;
-  --box-danger-bg: #fef2f2;
-  --box-danger-ink: #991b1b;
-  --box-ok: #15803d;
-  --box-ok-bg: #e8f7ee;
-  --box-ok-ink: #14532d;
-  --box-info: #2563eb;
-  --box-info-bg: #eff6ff;
-  --box-info-ink: #1e3a8a;
-  --box-warn: #f59e0b;
-  --box-warn-bg: #fffbeb;
-  --box-warn-ink: #78350f;
-  --box-gold: #facc15;
-  --box-cell-bg: #f7f9fb;
-  --box-cell-border: #b8c4d0;
-  --box-canvas-bg: #e9eff4;
-  --box-hud-bg: rgba(15, 23, 42, 0.88);
-  --box-scrim: rgba(7, 9, 8, 0.5);
-  --box-shadow-sm: 0 1px 4px rgba(0, 0, 0, 0.08);
-  --box-shadow-md: 0 4px 12px rgba(15, 23, 42, 0.14);
-  --box-shadow-sheet: 0 -12px 36px rgba(0, 0, 0, 0.22);
+  --box-ink-muted: var(--cs-muted, #6b655a);
+  --box-ink-strong: var(--cs-ink, #15130f);
+  --box-white: var(--cs-surface, #ffffff);
+  --box-border-rack: var(--cs-line-strong, rgba(21, 19, 15, 0.18));
+  --box-post-stripe: var(--cs-paper-2, #ebe6db);
+  --box-teal: var(--cs-ok, #1d8a5a);
+  --box-danger: var(--cs-danger, #e5484d);
+  --box-danger-bg: var(--cs-danger-bg, #fdeaea);
+  --box-danger-ink: var(--cs-danger-ink, #c2262c);
+  --box-ok: var(--cs-ok, #1d8a5a);
+  --box-ok-bg: var(--cs-ok-bg, #e3f3eb);
+  --box-ok-ink: var(--cs-ok-ink, #12603d);
+  --box-info: var(--cs-info, #3b8fd9);
+  --box-info-bg: var(--cs-info-bg, #e7f2fc);
+  --box-info-ink: var(--cs-info-ink, #1f6aae);
+  --box-warn: var(--cs-warn, #e29a17);
+  --box-warn-bg: var(--cs-warn-bg, #fcead9);
+  --box-warn-ink: var(--cs-warn-ink, #9a5b00);
+  --box-gold: var(--cs-warn, #e29a17);
+  --box-cell-bg: var(--cs-input, #f7f5f0);
+  --box-cell-border: var(--cs-line-strong, rgba(21, 19, 15, 0.18));
+  --box-canvas-bg: var(--cs-paper, #f4f1ea);
+  --box-hud-bg: rgba(21, 19, 15, 0.88);
+  --box-scrim: rgba(21, 19, 15, 0.5);
+  --box-shadow-sm: 0 1px 4px rgba(21, 19, 15, 0.08);
+  --box-shadow-md: 0 4px 12px rgba(21, 19, 15, 0.14);
+  --box-shadow-sheet: 0 -12px 36px rgba(21, 19, 15, 0.22);
 }
 
 /* Mở rộng khung trang /operator/boxes để cả 2D và 3D dùng trọn không gian, không bỏ trống cột phải */
@@ -203,8 +203,8 @@
 .op-rack-frame {
   flex: 1 0 auto;
   background: var(--input);
-  border: 2px solid #94a3b8;
-  border-radius: 14px;
+  border: 2px solid var(--box-border-rack);
+  border-radius: var(--radius-md, 14px);
   padding: 10px;
   display: grid;
   gap: 8px;
@@ -229,7 +229,7 @@
   width: 8px;
   flex: none;
   border-radius: 4px;
-  background: repeating-linear-gradient(180deg, #94a3b8 0 6px, #e2e8f0 6px 12px);
+  background: repeating-linear-gradient(180deg, var(--box-border-rack) 0 6px, var(--box-post-stripe) 6px 12px);
 }
 
 .op-rack-tiers {
@@ -278,7 +278,7 @@
   cursor: pointer;
   user-select: none;
   touch-action: manipulation;
-  transition: transform 0.12s, box-shadow 0.15s, border-color 0.15s;
+  transition: transform var(--dur-fast, 150ms) var(--ease-out), box-shadow var(--dur-fast, 150ms) var(--ease-out), border-color var(--dur-fast, 150ms) var(--ease-out);
 }
 
 @media (max-width: 480px) {
@@ -290,7 +290,7 @@
 
 .op-cell:hover {
   transform: translateY(-1px);
-  box-shadow: 0 4px 12px rgba(15, 23, 42, 0.12);
+  box-shadow: var(--box-shadow-md);
 }
 
 .op-cell:focus-visible {
@@ -307,23 +307,23 @@
 }
 
 .op-cell.is-selected {
-  box-shadow: 0 0 0 3px var(--accent), 0 4px 12px rgba(15, 23, 42, 0.16);
+  box-shadow: 0 0 0 3px var(--accent), var(--box-shadow-md);
   z-index: 2;
 }
 
 .op-cell.is-multi {
-  box-shadow: 0 0 0 3px #0f766e;
+  box-shadow: 0 0 0 3px var(--box-teal);
   z-index: 2;
 }
 
 .op-cell.is-dup {
-  border-color: #dc2626 !important;
-  box-shadow: 0 0 0 3px rgba(220, 38, 38, 0.45);
+  border-color: var(--box-danger) !important;
+  box-shadow: 0 0 0 3px color-mix(in srgb, var(--box-danger) 40%, transparent);
 }
 
 .op-cell.is-found {
   animation: op-cell-pulse 1.2s ease-in-out 3;
-  box-shadow: 0 0 0 4px #facc15, 0 6px 18px rgba(234, 179, 8, 0.4);
+  box-shadow: 0 0 0 4px var(--box-gold), 0 6px 18px color-mix(in srgb, var(--box-gold) 45%, transparent);
   z-index: 3;
 }
 
@@ -339,7 +339,9 @@
   .op-cell,
   .op-view-switch button,
   .op-rack-pill,
-  .op-wizard-cell {
+  .op-wizard-cell,
+  .op-ghost-tier-btn,
+  .op-3d-place-pill {
     transition: none;
   }
 }
@@ -360,8 +362,8 @@
   font-weight: 700;
   padding: 1px 4px;
   border-radius: 4px;
-  background: #0f766e;
-  color: #ffffff;
+  background: var(--box-teal);
+  color: var(--box-white);
   font-variant-numeric: tabular-nums;
   max-width: 100%;
   overflow: hidden;
@@ -369,7 +371,7 @@
   white-space: nowrap;
 }
 .op-cell__preview.is-dup {
-  background: #dc2626;
+  background: var(--box-danger);
 }
 
 .op-cell__sub {
@@ -390,8 +392,8 @@
   width: 18px;
   height: 18px;
   border-radius: 999px;
-  background: #0f766e;
-  color: #ffffff;
+  background: var(--box-teal);
+  color: var(--box-white);
   font-size: 11px;
   font-weight: 700;
   display: grid;
@@ -404,8 +406,8 @@
   padding: 2px 4px;
   border-radius: 6px;
   border: 1.5px solid var(--accent);
-  background: #ffffff;
-  color: #0f172a;
+  background: var(--box-white);
+  color: var(--box-ink-strong);
   font-size: 13px;
   font-weight: 700;
   text-align: center;
@@ -418,8 +420,8 @@
   gap: 10px;
   padding: 12px 14px;
   border-radius: 16px;
-  border: 1.5px solid color-mix(in srgb, #0f766e 45%, var(--line));
-  background: color-mix(in srgb, #0f766e 6%, var(--surface));
+  border: 1.5px solid color-mix(in srgb, var(--box-teal) 45%, var(--line));
+  background: color-mix(in srgb, var(--box-teal) 6%, var(--surface));
 }
 
 .op-bulk-bar__head {
@@ -437,7 +439,7 @@
   gap: 8px 14px;
   align-items: center;
   font-size: 12px;
-  color: #475569;
+  color: var(--box-ink-muted);
   padding-top: 8px;
   border-top: 1px solid var(--line);
 }
@@ -475,8 +477,8 @@
   z-index: 4;
   padding: 4px 10px;
   border-radius: 999px;
-  background: rgba(15, 23, 42, 0.72);
-  color: #f8fafc;
+  background: var(--box-hud-bg);
+  color: var(--cs-on-dark, #f3efe7);
   font-size: 11px;
   font-weight: 500;
   pointer-events: none;
@@ -486,9 +488,9 @@
   gap: 8px;
   padding: 10px 12px;
   border-radius: 12px;
-  border: 1px solid #f59e0b;
-  background: #fffbeb;
-  color: #78350f;
+  border: 1px solid var(--box-warn);
+  background: var(--box-warn-bg);
+  color: var(--box-warn-ink);
   font-size: 13px;
 }
 .op-legend-item {
@@ -531,7 +533,7 @@
 .op-wizard-rack {
   padding: 10px;
   border-radius: 12px;
-  border: 1.5px solid #94a3b8;
+  border: 1.5px solid var(--box-border-rack);
   background: var(--input);
   display: grid;
   gap: 8px;
@@ -551,8 +553,8 @@
   min-height: 30px;
   padding: 2px 4px;
   border-radius: 6px;
-  background: #f7f9fb;
-  border: 1px solid #b8c4d0;
+  background: var(--box-cell-bg);
+  border: 1px solid var(--box-cell-border);
   display: grid;
   place-items: center;
   font-size: 11px;
@@ -771,8 +773,8 @@
 .op-wiz-sample-grid span {
   height: 20px;
   border-radius: 5px;
-  border: 1px dashed #94a3b8;
-  background: #e2e8f0;
+  border: 1px dashed var(--box-border-rack);
+  background: var(--box-post-stripe);
 }
 .op-wiz-foot-meta {
   display: flex;
@@ -790,8 +792,8 @@
   vertical-align: middle;
   margin-right: 3px;
 }
-.op-wiz-dot.is-first { background: #16a34a; }
-.op-wiz-dot.is-last { background: #2563eb; }
+.op-wiz-dot.is-first { background: var(--box-ok); }
+.op-wiz-dot.is-last { background: var(--box-info); }
 .op-wiz-inspected {
   color: var(--fg);
 }
@@ -862,16 +864,16 @@
   border-color: var(--fg);
 }
 .op-rack-mini-btn.is-danger:hover {
-  border-color: #dc2626;
-  color: #dc2626;
+  border-color: var(--box-danger);
+  color: var(--box-danger-ink);
 }
 .op-3d-picked {
   display: inline-flex;
   align-items: center;
   padding: 4px 10px;
   border-radius: 999px;
-  background: rgba(15, 23, 42, 0.85);
-  color: #fff;
+  background: var(--box-hud-bg);
+  color: var(--cs-on-dark, #f3efe7);
   font-size: 12px;
   font-weight: 600;
 }
@@ -883,7 +885,7 @@
   border-radius: 16px;
   overflow: hidden;
   border: 1px solid var(--line);
-  background: #e9eff4;
+  background: var(--box-canvas-bg);
 }
 .op-3d-host {
   width: 100%;
@@ -903,8 +905,8 @@
   pointer-events: none;
   padding: 6px 10px;
   border-radius: 8px;
-  background: rgba(15, 23, 42, 0.92);
-  color: #ffffff;
+  background: var(--box-hud-bg);
+  color: var(--cs-on-dark, #f3efe7);
   font-size: 12px;
   font-weight: 600;
   white-space: nowrap;
@@ -916,4 +918,260 @@
   padding: 24px;
   text-align: center;
   color: var(--muted);
+}
+
+/* Thanh đặt hộp lẻ trực quan 1 cú nhấp (không chặn bằng modal) */
+.op-place-bar {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: space-between;
+  gap: 10px 14px;
+  padding: 10px 14px;
+  border-radius: 14px;
+  border: 1.5px solid color-mix(in srgb, var(--box-teal) 48%, var(--line));
+  background: color-mix(in srgb, var(--box-teal) 6%, var(--surface));
+}
+
+.op-place-bar__main {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 8px 14px;
+  min-width: 0;
+  flex: 1 1 320px;
+}
+
+.op-place-bar__code-field {
+  display: inline-flex;
+  align-items: center;
+  gap: 8px;
+  font-size: 13px;
+  font-weight: 600;
+  color: var(--fg);
+  white-space: nowrap;
+}
+
+.op-place-bar__code-field .op-place-bar__input {
+  width: 104px;
+  min-height: 34px;
+  height: 34px;
+  padding: 4px 10px;
+  font-size: 13px;
+  font-weight: 700;
+  font-variant-numeric: tabular-nums;
+  text-align: center;
+  background: var(--surface);
+}
+
+.op-place-bar__hint {
+  font-size: 12.5px;
+  color: var(--box-ink-muted);
+  line-height: 1.35;
+}
+
+.op-place-bar__actions {
+  display: inline-flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 8px;
+}
+
+.op-place-bar__err {
+  flex: 1 0 100%;
+  margin: 0;
+  font-size: 12.5px;
+  font-weight: 600;
+  color: var(--box-danger);
+}
+
+/* Ô Ghost (+) đặt hộp trực tiếp trên lưới kệ 2D */
+.op-cell.is-ghost-add {
+  border: 1.5px dashed color-mix(in srgb, var(--box-teal) 38%, var(--box-border-rack));
+  background: color-mix(in srgb, var(--surface) 75%, transparent);
+  color: var(--box-ink-muted);
+}
+
+.op-cell__ghost-rest {
+  font-size: 16px;
+  font-weight: 600;
+  line-height: 1;
+  opacity: 0.65;
+}
+
+.op-cell__ghost-active {
+  display: none;
+  font-size: 11.5px;
+  font-weight: 700;
+  font-variant-numeric: tabular-nums;
+  line-height: 1.1;
+  color: var(--box-teal);
+  max-width: 100%;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.op-cell.is-ghost-add .op-cell__sub {
+  opacity: 0.55;
+  font-variant-numeric: tabular-nums;
+}
+
+.op-cell.is-ghost-add:not(:disabled):hover,
+.op-cell.is-ghost-add:focus-visible,
+.op-cell.is-ghost-add.is-placing {
+  border-color: var(--box-teal);
+  background: color-mix(in srgb, var(--box-teal) 9%, var(--surface));
+  color: var(--box-teal);
+}
+
+.op-cell.is-ghost-add:not(:disabled):hover .op-cell__ghost-rest,
+.op-cell.is-ghost-add:focus-visible .op-cell__ghost-rest,
+.op-cell.is-ghost-add.is-placing .op-cell__ghost-rest {
+  display: none;
+}
+
+.op-cell.is-ghost-add:not(:disabled):hover .op-cell__ghost-active,
+.op-cell.is-ghost-add:focus-visible .op-cell__ghost-active,
+.op-cell.is-ghost-add.is-placing .op-cell__ghost-active {
+  display: inline-block;
+}
+
+.op-cell.is-ghost-add:not(:disabled):hover .op-cell__sub,
+.op-cell.is-ghost-add:focus-visible .op-cell__sub,
+.op-cell.is-ghost-add.is-placing .op-cell__sub {
+  opacity: 0.92;
+}
+
+.op-cell.is-ghost-add:disabled {
+  opacity: 0.45;
+  cursor: not-allowed;
+  transform: none;
+  box-shadow: none;
+}
+
+/* Nút mở rộng thêm tầng mới phía trên đỉnh kệ 2D */
+.op-ghost-tier-btn {
+  flex: 1;
+  min-height: 36px;
+  padding: 6px 12px;
+  border-radius: 10px;
+  border: 1.5px dashed var(--box-teal);
+  background: color-mix(in srgb, var(--box-teal) 8%, var(--surface));
+  color: var(--box-teal);
+  font-size: 12.5px;
+  font-weight: 600;
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: center;
+  gap: 8px;
+  cursor: pointer;
+  transition: background-color 0.15s, transform 0.12s;
+}
+
+.op-ghost-tier-btn:not(:disabled):hover {
+  background: color-mix(in srgb, var(--box-teal) 14%, var(--surface));
+}
+
+.op-ghost-tier-btn:not(:disabled):active {
+  transform: scale(0.99);
+}
+
+.op-ghost-tier-btn:focus-visible {
+  outline: 2px solid var(--accent);
+  outline-offset: 2px;
+}
+
+.op-ghost-tier-btn:disabled {
+  opacity: 0.45;
+  cursor: not-allowed;
+}
+
+.op-ghost-tier-btn__code {
+  padding: 1px 7px;
+  border-radius: 999px;
+  background: var(--box-teal);
+  color: #ffffff;
+  font-size: 11px;
+  font-weight: 700;
+  font-variant-numeric: tabular-nums;
+}
+
+/* Thanh chọn nhanh vị trí đặt hộp trên mô hình 3D (hỗ trợ cả bàn phím và màn hình nhỏ) */
+.op-3d-place-strip {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 8px;
+  padding: 8px 12px;
+  border-radius: 12px;
+  border: 1px dashed color-mix(in srgb, var(--box-teal) 45%, var(--line));
+  background: color-mix(in srgb, var(--box-teal) 5%, var(--surface));
+}
+
+.op-3d-place-strip__label {
+  font-size: 12.5px;
+  font-weight: 700;
+  color: var(--box-teal);
+  font-variant-numeric: tabular-nums;
+  white-space: nowrap;
+}
+
+.op-3d-place-strip__pills {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 6px;
+  align-items: center;
+}
+
+.op-3d-place-pill {
+  min-height: 32px;
+  padding: 0 10px;
+  border-radius: 999px;
+  border: 1px dashed var(--box-teal);
+  background: var(--surface);
+  color: var(--box-teal);
+  font-size: 12px;
+  font-weight: 600;
+  font-variant-numeric: tabular-nums;
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+  cursor: pointer;
+  transition: background-color 0.15s, border-color 0.15s;
+}
+
+.op-3d-place-pill.is-gap {
+  border-style: solid;
+  background: color-mix(in srgb, var(--box-teal) 10%, var(--surface));
+}
+
+.op-3d-place-pill.is-switch {
+  border-style: solid;
+  border-color: var(--line);
+  color: var(--fg);
+}
+
+.op-3d-place-pill:not(:disabled):hover {
+  background: color-mix(in srgb, var(--box-teal) 14%, var(--surface));
+}
+
+.op-3d-place-pill.is-switch:not(:disabled):hover {
+  border-color: var(--fg);
+  background: var(--input);
+}
+
+.op-3d-place-pill:focus-visible {
+  outline: 2px solid var(--accent);
+  outline-offset: 2px;
+}
+
+.op-3d-place-pill:disabled {
+  opacity: 0.45;
+  cursor: not-allowed;
+}
+
+.op-3d-tip.is-ghost {
+  background: var(--box-teal);
 }

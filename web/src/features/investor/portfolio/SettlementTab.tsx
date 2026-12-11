@@ -5,7 +5,7 @@ import axios from 'axios'
 import { Receipt } from '../../../shared/ui/icons'
 import type { PortfolioDetail, SettlementReadinessResponse, SettlementSummary } from '../../../shared/api/api.gen'
 import { BatchLifecycleFlow, isSettlementStage } from '../../../shared/batch/BatchLifecycleFlow'
-import { OpBadge, OpDl, OpError, OpFlow, OpLoading, OpPanel, StatusBadge, formatDateTime, formatVnd, useGet } from '../../../shared/ui/console'
+import { OpBadge, OpDl, OpError, OpFlow, OpPanel, OpSkeleton, StatusBadge, formatDateTime, formatVnd, useGet } from '../../../shared/ui/console'
 import { batchApi } from '../investorShared'
 
 /** Nội dung sáu điều kiện, chỉ dùng khi API từ chối (403) nên không có trạng thái từng điều kiện. */
@@ -42,7 +42,7 @@ export function SettlementTab({ detail }: { detail: PortfolioDetail }) {
       >
         {refused ? <OpFlow steps={CONDITIONS.map((title) => ({ title }))} />
           : !inSettlement ? <BatchLifecycleFlow status={batch.status} batchMode="P" />
-            : readiness.isPending ? <OpLoading />
+            : readiness.isPending ? <OpSkeleton variant="panel" rows={4} />
               : readiness.data ? (
                 <OpFlow steps={readiness.data.conditions.map((c) => ({
                   title: c.description,

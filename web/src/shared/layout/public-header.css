@@ -18,11 +18,6 @@
   --pub-accent: #ff5b24;
   --pub-accent-hover: #ff7744;
   --pub-on-accent: #1a0a04;
-  --pub-menu-bg: #ffffff;
-  --pub-menu-fg: #15130f;
-  --pub-menu-muted: #6b655a;
-  --pub-menu-hover: #f7f5f0;
-  --pub-menu-line: rgba(21, 19, 15, 0.1);
   --pub-gut: clamp(16px, 4vw, 56px);
   font-family: var(--pub-font);
 }
@@ -68,7 +63,7 @@
   background: var(--pub-bg-overlay);
 }
 
-.pub-nav :focus-visible,
+.pub-nav :focus-visible:not(.cs-acct__trigger):not(.cs-acct__item),
 .pub-acct :focus-visible {
   outline: 2px solid var(--pub-accent);
   outline-offset: 3px;
@@ -161,35 +156,12 @@
   transition: background-color 180ms;
 }
 
-/* ---------- menu tài khoản dùng chung ---------- */
+/* ---------- hành động chưa đăng nhập (AccountAvatarMenu khi !user) ---------- */
 .pub-acct {
   position: relative;
   display: inline-flex;
   align-items: center;
   gap: 6px;
-}
-
-.pub-acct__trigger {
-  display: inline-flex;
-  align-items: center;
-  justify-content: center;
-  gap: 7px;
-  min-height: 40px;
-  padding: 0 14px;
-  border-radius: 999px;
-  border: 1px solid var(--pub-line);
-  background: var(--pub-pill-bg);
-  color: var(--pub-fg);
-  font: inherit;
-  font-size: 14px;
-  font-weight: 600;
-  white-space: nowrap;
-  cursor: pointer;
-  transition: border-color 180ms, background-color 180ms;
-}
-
-.pub-acct__trigger--current {
-  border-color: var(--pub-accent);
 }
 
 .pub-acct--light {
@@ -200,81 +172,15 @@
   --pub-hover: rgba(21, 19, 15, 0.06);
 }
 
-.pub-acct__menu {
-  position: absolute;
-  right: 0;
-  top: calc(100% + 10px);
-  z-index: 60;
-  min-width: 236px;
-  display: grid;
-  gap: 2px;
-  padding: 8px;
-  border-radius: 20px;
-  background: var(--pub-menu-bg);
-  color: var(--pub-menu-fg);
-  border: 1px solid var(--pub-menu-line);
-  box-shadow: 0 24px 60px -28px rgba(40, 30, 10, 0.5);
-}
-
-.pub-acct__menu a,
-.pub-acct__menu button {
-  display: flex;
-  align-items: center;
-  gap: 10px;
-  padding: 10px 12px;
-  border-radius: 12px;
-  border: 0;
-  background: none;
-  font: inherit;
-  font-size: 14px;
-  color: var(--pub-menu-fg);
-  text-decoration: none;
-  text-align: left;
-  cursor: pointer;
-  transition: background-color 160ms;
-}
-
-.pub-acct__menu a[aria-current='page'] {
-  background: var(--pub-menu-hover);
-  font-weight: 600;
-}
-
-.pub-acct__who {
-  display: grid;
-  gap: 1px;
-  padding: 8px 12px 10px;
-  border-bottom: 1px solid var(--pub-menu-line);
-  margin-bottom: 4px;
-}
-
-.pub-acct__who b {
-  font-size: 14.5px;
-}
-
-.pub-acct__who small {
-  font-size: 12px;
-  color: var(--pub-menu-muted);
-}
-
 @media (hover: hover) {
   .pub-nav__links a:not([aria-current='page']):hover,
-  .pub-nav__login:hover,
-  .pub-acct__trigger:hover {
+  .pub-nav__login:hover {
     background: var(--pub-hover);
     color: var(--pub-fg);
   }
 
-  .pub-acct__trigger:hover {
-    border-color: var(--pub-line-strong);
-  }
-
   .pub-nav__cta:hover {
     background: var(--pub-accent-hover);
-  }
-
-  .pub-acct__menu a:hover,
-  .pub-acct__menu button:hover {
-    background: var(--pub-menu-hover);
   }
 }
 
@@ -337,8 +243,7 @@
     font-size: 13.5px;
   }
 
-  .pub-nav__cta,
-  .pub-acct__trigger {
+  .pub-nav__cta {
     min-height: 36px;
     padding: 0 12px;
     font-size: 13.5px;

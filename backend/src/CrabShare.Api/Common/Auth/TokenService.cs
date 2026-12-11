@@ -3,21 +3,27 @@ using System.IdentityModel.Tokens.Jwt;
 using System.Security.Claims;
 using System.Security.Cryptography;
 using System.Text;
+using System.Text.Json;
 using Microsoft.AspNetCore.WebUtilities;
 using Microsoft.Extensions.Options;
 using Microsoft.IdentityModel.Tokens;
 
 namespace CrabShare.Api.Common.Auth;
 
-/// <summary>Tạo JWT sau khi đăng nhập và mã đặt lại mật khẩu ngắn hạn (không cần bảng phụ).</summary>
+public sealed record PendingGoogleSignup(string Subject, string Email, string FullName);
+
+/// <summary>Tạo JWT sau khi đăng nhập, mã đặt lại mật khẩu và mã chờ chọn vai trò Google ngắn hạn (không cần bảng phụ).</summary>
 public sealed class TokenService(IOptions<JwtOptions> options, TimeProvider clock)
 {
     public const string PasswordStampClaim = "pwd";
     private static readonly TimeSpan ResetTokenLifetime = TimeSpan.FromMinutes(30);
+    private static readonly TimeSpan GoogleSignupTokenLifetime = TimeSpan.FromMinutes(15);
 
     private readonly JwtOptions _jwt = options.Value;
     private readonly byte[] _resetSigningKey = HMACSHA256.HashData(
         Encoding.UTF8.GetBytes(options.Value.SigningKey), "crabshare.password-reset.v1"u8);
+    private readonly byte[] _googleSignupSigningKey = HMACSHA256.HashData(
+        Encoding.UTF8.GetBytes(options.Value.SigningKey), "crabshare.google-signup.v1"u8);
 
     public static string PasswordStamp(string? passwordHash)
         => Convert.ToHexStringLower(SHA256.HashData(Encoding.UTF8.GetBytes(passwordHash ?? "")))[..16];
@@ -92,6 +98,45 @@ public sealed class TokenService(IOptions<JwtOptions> options, TimeProvider cloc
             return bytes.Length == 64;
         }
         catch (FormatException)
+        {
+            return false;
+        }
+    }
+
+    private sealed record GoogleSignupTokenPayload(string Sub, string Email, string Name, long Exp, string Nonce);
+
+    public string CreateGoogleSignupToken(string subject, string email, string fullName)
+    {
+        var nonce = WebEncoders.Base64UrlEncode(RandomNumberGenerator.GetBytes(16));
+        var expires = clock.GetUtcNow().Add(GoogleSignupTokenLifetime).ToUnixTimeSeconds();
+        var payloadBytes = JsonSerializer.SerializeToUtf8Bytes(new GoogleSignupTokenPayload(subject, email, fullName, expires, nonce));
+        var mac = HMACSHA256.HashData(_googleSignupSigningKey, payloadBytes);
+        return $"{WebEncoders.Base64UrlEncode(payloadBytes)}.{WebEncoders.Base64UrlEncode(mac)}";
+    }
+
+    public bool TryReadGoogleSignupToken(string? token, out PendingGoogleSignup identity)
+    {
+        identity = new PendingGoogleSignup("", "", "");
+        if (string.IsNullOrWhiteSpace(token) || token.Length > 2048) return false;
+        var parts = token.Trim().Split('.');
+        if (parts.Length != 2) return false;
+        try
+        {
+            var payloadBytes = WebEncoders.Base64UrlDecode(parts[0]);
+            var macBytes = WebEncoders.Base64UrlDecode(parts[1]);
+            if (macBytes.Length != 32) return false;
+            Span<byte> expectedMac = stackalloc byte[32];
+            HMACSHA256.HashData(_googleSignupSigningKey, payloadBytes, expectedMac);
+            if (!CryptographicOperations.FixedTimeEquals(macBytes, expectedMac)) return false;
+
+            var payload = JsonSerializer.Deserialize<GoogleSignupTokenPayload>(payloadBytes);
+            if (payload is null || payload.Exp <= clock.GetUtcNow().ToUnixTimeSeconds()) return false;
+            if (string.IsNullOrWhiteSpace(payload.Sub) || string.IsNullOrWhiteSpace(payload.Email) || string.IsNullOrWhiteSpace(payload.Name))
+                return false;
+            identity = new PendingGoogleSignup(payload.Sub, payload.Email, payload.Name);
+            return true;
+        }
+        catch (Exception ex) when (ex is FormatException or JsonException)
         {
             return false;
         }

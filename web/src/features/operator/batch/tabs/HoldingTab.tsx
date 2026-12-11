@@ -6,7 +6,7 @@ import { useQueryClient } from '@tanstack/react-query'
 import { Box, Camera, List, LoaderCircle, PackagePlus, RefreshCw } from '../../../../shared/ui/icons'
 import type { BoxStateResponse, CrabUnitResponse, DeviceCommandResponse, DeviceImageResponse, DeviceResponse, HoldingResponse } from '../../../../shared/api/api.gen'
 import {
-  Input, OpBadge, OpBtn, OpEmpty, OpFacts, OpKv, OpMore, OpNote, OpPanel, OpTable, QueryView, Select, StatusBadge, errorMessage, formatDate, formatDateTime, http, label, options, useGet,
+  Input, OpBadge, OpBtn, OpEmpty, OpFacts, OpKv, OpLoading, OpMore, OpNote, OpPanel, OpTable, QueryView, Select, StatusBadge, errorMessage, formatDate, formatDateTime, http, label, options, useGet,
 } from '../../../../shared/ui/console'
 import { boxPlace, holdingStatusLabel, plannedMaxRestock } from '../../opA'
 import Pager from '../../Pager'
@@ -362,7 +362,7 @@ export default function HoldingTab({ code, batch: b }: BatchTabProps) {
         <QueryView query={boxes}>
           {() => displayBoxes.length === 0 ? (
             canBox && layout.isPending ? (
-              <p role="status">Đang tải sơ đồ hộp…</p>
+              <OpLoading label="Đang tải sơ đồ hộp…" />
             ) : (
               <OpEmpty title="Lô chưa dùng hộp nào">
                 {canBox && waiting > 0 ? <OpBtn variant="ghost" sm onClick={() => setAssigning({})}>Xếp con cua đầu tiên</OpBtn> : 'Cua vào tồn sau khi kiểm đầu vào đạt.'}
@@ -379,7 +379,7 @@ export default function HoldingTab({ code, batch: b }: BatchTabProps) {
                 </OpBtn>
               </div>
               {boxView === '3d' ? (
-                <Suspense fallback={<p role="status">Đang tải sơ đồ 3D…</p>}>
+                <Suspense fallback={<OpLoading label="Đang tải sơ đồ 3D…" />}>
                   <Rack3DView
                     items={rackItems}
                     selectedSlotId={null}

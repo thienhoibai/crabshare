@@ -142,11 +142,21 @@ public sealed class MockBankEndToEndTests(MockBankFixture f) : IClassFixture<Moc
         var now = DateTimeOffset.UtcNow;
         var partyId = await db.Operators.Where(o => o.OperatorId == operatorId).Select(o => o.PartyId).SingleAsync();
         var legalName = await db.Parties.Where(p => p.PartyId == partyId).Select(p => p.LegalName).SingleAsync();
-        db.PayoutAccounts.Add(new PayoutAccount
+        var existing = await db.PayoutAccounts.SingleOrDefaultAsync(p => p.OwnerOperatorId == operatorId && p.Status == "Active");
+        if (existing is not null)
         {
-            OwnerOperatorId = operatorId, BankCode = "VCB", AccountNo = $"{f.Next():D10}", AccountHolderName = legalName,
-            NameMatchStatus = "Matched", Status = "Active", CreatedAt = now, UpdatedAt = now,
-        });
+            existing.AccountHolderName = legalName;
+            existing.NameMatchStatus = "Matched";
+            existing.UpdatedAt = now;
+        }
+        else
+        {
+            db.PayoutAccounts.Add(new PayoutAccount
+            {
+                OwnerOperatorId = operatorId, BankCode = "VCB", AccountNo = $"{f.Next():D10}", AccountHolderName = legalName,
+                NameMatchStatus = "Matched", Status = "Active", CreatedAt = now, UpdatedAt = now,
+            });
+        }
         await db.SaveChangesAsync();
     }
 

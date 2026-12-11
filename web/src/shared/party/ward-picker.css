@@ -1,7 +1,7 @@
 .ward-picker { position: relative; min-width: 0; }
 .ward-picker input { width: 100%; padding-right: 44px; }
 .ward-picker__toggle { position: absolute; right: 0; top: 0; bottom: 0; width: 44px; display: grid; place-items: center; color: inherit; background: transparent; border: 0; cursor: pointer; }
-.ward-picker__popup { position: absolute; z-index: 60; inset: calc(100% + 2px) 0 auto; padding: 4px; border: 1px solid var(--line); border-radius: 10px; background: var(--surface); box-shadow: var(--shadow); }
+.ward-picker__popup { position: absolute; z-index: var(--z-popover, 70); inset: calc(100% + 2px) 0 auto; padding: 4px; border: 1px solid var(--line); border-radius: var(--radius-md, 12px); background: var(--surface); box-shadow: var(--cs-shadow-overlay, var(--shadow)); }
 .ward-picker__popup ul { max-height: min(244px, 35vh); overflow-y: auto; overscroll-behavior: contain; list-style: none; margin: 0; padding: 0; scrollbar-color: #827a6d var(--input); }
 .ward-picker__popup li, .ward-picker__popup p { padding: 8px 12px; margin: 0; }
 .ward-picker__popup li { box-sizing: border-box; min-height: 44px; cursor: pointer; }

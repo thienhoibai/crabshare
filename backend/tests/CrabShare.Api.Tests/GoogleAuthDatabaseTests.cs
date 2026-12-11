@@ -37,7 +37,7 @@ public class GoogleAuthDatabaseTests(KycDatabaseFixture fixture) : IClassFixture
     }
 
     [Fact]
-    public async Task Google_user_moi_tao_day_du_Party_chan_dang_nhap_mat_khau_va_giu_user_khi_doi_email()
+    public async Task Google_user_moi_tu_trang_dang_nhap_yeu_cau_chon_vai_tro_truoc_khi_tao_Party_va_giu_user_khi_doi_email()
     {
         var sub = "gsub-" + Guid.NewGuid().ToString("N");
         var email = $"g-{Guid.NewGuid():N}@gmail.com";
@@ -45,11 +45,30 @@ public class GoogleAuthDatabaseTests(KycDatabaseFixture fixture) : IClassFixture
         using var app = App(stub);
         using var client = app.CreateClient();
 
-        var first = await client.PostAsJsonAsync("/api/auth/google", new { idToken = "valid-token" });
-        Assert.Equal(HttpStatusCode.OK, first.StatusCode);
-        var auth = (await first.Content.ReadFromJsonAsync<AuthResponse>())!;
+        // Chưa có tài khoản và chưa chọn vai trò: chưa ghi DB, trả mã chờ chọn vai trò
+        var pendingRes = await client.PostAsJsonAsync("/api/auth/google", new { idToken = "valid-token" });
+        Assert.Equal(HttpStatusCode.OK, pendingRes.StatusCode);
+        var pending = (await pendingRes.Content.ReadFromJsonAsync<GoogleAuthResponse>())!;
+        Assert.True(pending.RequiresRoleSelection);
+        Assert.Null(pending.AccessToken);
+        Assert.Null(pending.User);
+        Assert.False(string.IsNullOrWhiteSpace(pending.PendingToken));
+        Assert.Equal(email, pending.Email);
+        Assert.Equal("Phạm Minh Tuấn", pending.FullName);
+
+        await Db(async db =>
+        {
+            Assert.False(await db.AppUsers.AnyAsync(u => u.Email == email || u.GoogleSubject == sub));
+            return true;
+        });
+
+        // Người dùng chọn vai trò Customer ở màn Welcome để hoàn tất tạo tài khoản
+        var completeRes = await client.PostAsJsonAsync("/api/auth/google/complete", new { pendingToken = pending.PendingToken, role = "Customer" });
+        Assert.Equal(HttpStatusCode.OK, completeRes.StatusCode);
+        var auth = (await completeRes.Content.ReadFromJsonAsync<AuthResponse>())!;
         Assert.Equal([Roles.Customer], auth.User.Roles);
         Assert.True(auth.User.CustomerProfileRequired);
+        Assert.False(auth.User.OperatorOnboardingPending);
 
         // JWT trả về gọi được /api/auth/me
         client.DefaultRequestHeaders.Authorization = new AuthenticationHeaderValue("Bearer", auth.AccessToken);
@@ -75,16 +94,17 @@ public class GoogleAuthDatabaseTests(KycDatabaseFixture fixture) : IClassFixture
             return true;
         });
 
-        // Lần đăng nhập sau dù Google Workspace đổi email vẫn khớp đúng userId qua google_subject
+        // Lần đăng nhập sau dù không gửi role và Google Workspace đổi email vẫn vào thẳng qua google_subject
         stub.Next = new GoogleIdentity(sub, $"renamed-{Guid.NewGuid():N}@workspace.vn", "Phạm Minh Tuấn");
         var second = await client.PostAsJsonAsync("/api/auth/google", new { idToken = "valid-token-2" });
         Assert.Equal(HttpStatusCode.OK, second.StatusCode);
-        var auth2 = (await second.Content.ReadFromJsonAsync<AuthResponse>())!;
-        Assert.Equal(auth.User.UserId, auth2.User.UserId);
+        var auth2 = (await second.Content.ReadFromJsonAsync<GoogleAuthResponse>())!;
+        Assert.False(auth2.RequiresRoleSelection);
+        Assert.Equal(auth.User.UserId, auth2.User!.UserId);
     }
 
     [Fact]
-    public async Task Google_dang_ky_vai_tro_Investor_tao_ho_so_Investor()
+    public async Task Google_dang_ky_vai_tro_Investor_va_Operator_gan_dung_trang_thai_ho_so()
     {
         var stub = new StubGoogleVerifier(new GoogleIdentity("gsub-" + Guid.NewGuid().ToString("N"), $"inv-{Guid.NewGuid():N}@gmail.com", "Lê Hoàng"));
         using var app = App(stub);
@@ -92,15 +112,29 @@ public class GoogleAuthDatabaseTests(KycDatabaseFixture fixture) : IClassFixture
 
         var res = await client.PostAsJsonAsync("/api/auth/google", new { idToken = "valid-token", role = "Investor" });
         Assert.Equal(HttpStatusCode.OK, res.StatusCode);
-        var auth = (await res.Content.ReadFromJsonAsync<AuthResponse>())!;
-        Assert.Equal([Roles.Customer, Roles.Investor], auth.User.Roles);
+        var auth = (await res.Content.ReadFromJsonAsync<GoogleAuthResponse>())!;
+        Assert.False(auth.RequiresRoleSelection);
+        Assert.Equal([Roles.Customer, Roles.Investor], auth.User!.Roles);
         Assert.False(auth.User.CustomerProfileRequired);
+        Assert.False(auth.User.OperatorOnboardingPending);
 
         await Db(async db =>
         {
             Assert.NotNull(await db.Investors.SingleOrDefaultAsync(i => i.UserId == auth.User.UserId));
             return true;
         });
+
+        // Chủ trại chọn Operator từ màn Welcome: không bị ép vào CustomerWizard khi chưa nộp hồ sơ trại
+        stub.Next = new GoogleIdentity("gsub-op-" + Guid.NewGuid().ToString("N"), $"op-{Guid.NewGuid():N}@gmail.com", "Chủ Trại Năm Căn");
+        var pendingOp = await (await client.PostAsJsonAsync("/api/auth/google", new { idToken = "op-token" }))
+            .Content.ReadFromJsonAsync<GoogleAuthResponse>();
+        Assert.True(pendingOp!.RequiresRoleSelection);
+
+        var opComplete = await client.PostAsJsonAsync("/api/auth/google/complete", new { pendingToken = pendingOp.PendingToken, role = "Operator" });
+        Assert.Equal(HttpStatusCode.OK, opComplete.StatusCode);
+        var opAuth = (await opComplete.Content.ReadFromJsonAsync<AuthResponse>())!;
+        Assert.True(opAuth.User.OperatorOnboardingPending);
+        Assert.False(opAuth.User.CustomerProfileRequired);
     }
 
     [Fact]

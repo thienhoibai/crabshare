@@ -4,7 +4,7 @@ import { useState } from 'react'
 import { Plus, Save, Trash2 } from '../../shared/ui/icons'
 import type { BatchResponse, CostItemRequest, CostPlanRequest } from '../../shared/api/api.gen'
 import {
-  DecimalInput, Input, MoneyInput, OpBtn, OpFacts, OpNote, OpPanel, Select, errorMessage, formatVnd, options, useSend,
+  DecimalInput, Input, Money, MoneyInput, OpBtn, OpFacts, OpNote, OpPanel, Select, errorMessage, formatVnd, options, useSend,
 } from '../../shared/ui/console'
 import { COST_BEARER_OPTIONS } from './adminPartA'
 
@@ -112,7 +112,7 @@ export default function AdminBatchCostEditor({ batch }: { batch: BatchResponse }
                 </td>
                 <td className="is-num">
                   <span className="op-inline" style={{ justifyContent: 'flex-end', flexWrap: 'nowrap' }}>
-                    {formatVnd(amountOf(r))}
+                    <Money value={amountOf(r)} />
                     <button type="button" className="rd-iconbtn" aria-label={`Xoá dòng ${i + 1}`} onClick={() => setRows((list) => list.filter((x) => x.id !== r.id))}><Trash2 size={16} /></button>
                   </span>
                 </td>

@@ -233,14 +233,12 @@ public sealed class BatchService(AppDbContext db, ICurrentUser me, TimeProvider 
             if (req.HoldingDays is not { } holdingDays || holdingDays < minDays || holdingDays > maxDays)
                 throw new BusinessRuleException("batch.invalid_holding_days", $"Số ngày nuôi cho loại cua này phải từ {minDays} đến {maxDays} ngày.");
             sourcingLeadDays = req.SourcingLeadDays ?? 3;
-            if (sourcingLeadDays < 1 || sourcingLeadDays > 14)
-                throw new BusinessRuleException("batch.invalid_lead_days", "Thời gian chuẩn bị nguồn cua sau khi chốt vốn phải từ 1 đến 14 ngày.");
-            if (req.SurvivalThresholdPct is not { } survival || survival < 60m || survival > 95m)
-                throw new BusinessRuleException("batch.invalid_survival_threshold", "Ngưỡng tỷ lệ sống phải từ 60% đến 95%.");
-            if (req.BaseRemunerationPct is not { } baseRate || baseRate < 5m || baseRate > 40m)
-                throw new BusinessRuleException("batch.invalid_remuneration_rate", "Tỷ lệ thù lao cơ sở phải từ 5% đến 40%.");
-            if (req.FloorPricePerKg < 50_000L || req.FloorPricePerKg > 5_000_000L)
-                throw new BusinessRuleException("batch.offer_price_out_of_range", "Giá sàn phải từ 50.000 đến 5.000.000 đ/kg.");
+            if (sourcingLeadDays < 1 || sourcingLeadDays > 15)
+                throw new BusinessRuleException("batch.invalid_lead_days", "Thời gian chuẩn bị nguồn cua sau khi chốt vốn phải từ 1 đến 15 ngày.");
+            if (req.SurvivalThresholdPct is not { } survival || survival < 75m || survival > 95m)
+                throw new BusinessRuleException("batch.invalid_survival_threshold", "Ngưỡng tỷ lệ sống cam kết phải từ 75% đến 95%.");
+            if (req.BaseRemunerationPct is not { } baseRate || baseRate < 10m || baseRate > 30m)
+                throw new BusinessRuleException("batch.invalid_remuneration_rate", "Tỷ lệ thù lao công nuôi phải từ 10% đến 30%.");
             if (req.ExpectedReceiptDate is { } explicitReceipt && explicitReceipt <= todayVn)
                 throw new BusinessRuleException("batch.receipt_date_past", "Ngày nhận hàng dự kiến phải ở tương lai.");
             hasHolding = true;
@@ -282,16 +280,30 @@ public sealed class BatchService(AppDbContext db, ICurrentUser me, TimeProvider 
             throw new BusinessRuleException("batch.site_coordinates", "Địa điểm xuất hàng phải có vĩ độ, kinh độ để tính khoảng cách giao (BR-084).");
 
         var offers = await BuildOffersAsync(batch, req, ct);
-        var minOffer = offers.Min(o => o.PricePerKg);
-        if (req.FloorPricePerKg > minOffer)
-            throw new BusinessRuleException("batch.floor_above_offer", "Giá sàn không được cao hơn giá thấp nhất trong các chào giá (BR-045).");
+        var minOffer = (long)offers.Min(o => o.PricePerKg);
+        long floorPricePerKg;
+        if (req.FloorPricePerKg is { } explicitFloor)
+        {
+            if (explicitFloor < 50_000L || explicitFloor > 5_000_000L)
+                throw new BusinessRuleException("batch.offer_price_out_of_range", "Giá sàn phải từ 50.000 đến 5.000.000 đ/kg.");
+            if (explicitFloor > minOffer)
+                throw new BusinessRuleException("batch.floor_above_offer", "Giá sàn không được cao hơn giá thấp nhất trong các chào giá (BR-045).");
+            floorPricePerKg = explicitFloor;
+        }
+        else if (batch.BatchMode == "P")
+        {
+            floorPricePerKg = Math.Clamp((long)decimal.Round(minOffer * 0.85m / 1000m, 0, MidpointRounding.AwayFromZero) * 1000L, 50_000L, minOffer);
+        }
+        else
+        {
+            throw new BusinessRuleException("batch.offer_price_out_of_range", "Giá sàn phải từ 50.000 đến 5.000.000 đ/kg.");
+        }
+
         var tiers = batch.BatchMode == "P" ? BuildTiers(req) : [];
         if (batch.BatchMode == "P")
         {
             if (req.MinViableCapital is null || string.IsNullOrWhiteSpace(req.MinViableBasis))
                 throw new BusinessRuleException("batch.min_viable_required", "Lô P phải khai vốn tối thiểu khả thi kèm căn cứ (BR-034).");
-            if (req.MinPreorderRatioPct is null)
-                throw new BusinessRuleException("batch.min_preorder_ratio_required", "Lô P phải khai tỷ lệ cọc tối thiểu (cọc đặt trước / số con được góp) để mở Lô (BR-077).");
         }
 
         var avgWeightG = req.ExpectedAvgWeightG ?? (int)Math.Round(
@@ -318,13 +330,13 @@ public sealed class BatchService(AppDbContext db, ICurrentUser me, TimeProvider 
         batch.SurvivalThresholdPct = req.SurvivalThresholdPct;
         batch.BaseRemunerationPct = req.BaseRemunerationPct;
         batch.OperatorSharePct = req.BaseRemunerationPct ?? 0;
-        batch.FloorPricePerKg = req.FloorPricePerKg;
+        batch.FloorPricePerKg = floorPricePerKg;
         batch.OfftakeBuyerPartyId = req.OfftakeBuyerPartyId;
         batch.SettlementBasis = settlementBasis;
         // Vốn mục tiêu tính lại khi lưu chi phí; vốn tối thiểu khả thi không vượt mục tiêu (kiểm khi gửi duyệt).
         batch.MinViableCapital = req.MinViableCapital ?? Math.Max(1, (long)batch.TargetCapital);
-        // BR-077: tỷ lệ đặt trước tối thiểu riêng của Lô P (Lô T, A không gọi vốn).
-        batch.MinPreorderRatioPct = batch.BatchMode == "P" ? req.MinPreorderRatioPct : null;
+        // BR-077: tỷ lệ đặt trước tối thiểu riêng của Lô P (mặc định 0% cho RAS v2; Lô T, A không gọi vốn).
+        batch.MinPreorderRatioPct = batch.BatchMode == "P" ? (req.MinPreorderRatioPct ?? 0m) : null;
         batch.UpdatedAt = now;
         pendingOffers = offers;
         pendingTiers = tiers;
@@ -420,12 +432,28 @@ public sealed class BatchService(AppDbContext db, ICurrentUser me, TimeProvider 
     {
         if (req.SurvivalThresholdPct is not { } threshold || req.BaseRemunerationPct is not { } baseRate)
             throw new BusinessRuleException("batch.remuneration_required", "Lô P phải khai ngưỡng tỷ lệ sống và tỷ lệ thù lao cơ sở (BR-046).");
-        var tiers = (req.RemunerationTiers.Count == 0
-                ? [new RemunerationTierRequest { SurvivalFromPct = 0, SurvivalToPct = threshold, RatePct = decimal.Round(baseRate / 2, 2) },
-                   new RemunerationTierRequest { SurvivalFromPct = threshold, SurvivalToPct = 100, RatePct = baseRate }]
-                : req.RemunerationTiers)
-            .OrderBy(t => t.SurvivalFromPct).ToList();
-        if (threshold <= 0) tiers = [new RemunerationTierRequest { SurvivalFromPct = 0, SurvivalToPct = 100, RatePct = baseRate }];
+        List<RemunerationTierRequest> requested;
+        if (req.RemunerationTiers.Count == 0)
+        {
+            var hardFloor = Math.Min(70m, Math.Max(0m, threshold - 5m));
+            requested = threshold <= 0
+                ? [new RemunerationTierRequest { SurvivalFromPct = 0, SurvivalToPct = 100, RatePct = baseRate }]
+                : hardFloor > 0
+                    ? [
+                        new RemunerationTierRequest { SurvivalFromPct = 0, SurvivalToPct = hardFloor, RatePct = 0m },
+                        new RemunerationTierRequest { SurvivalFromPct = hardFloor, SurvivalToPct = threshold, RatePct = decimal.Round(baseRate / 2, 2) },
+                        new RemunerationTierRequest { SurvivalFromPct = threshold, SurvivalToPct = 100, RatePct = baseRate },
+                      ]
+                    : [
+                        new RemunerationTierRequest { SurvivalFromPct = 0, SurvivalToPct = threshold, RatePct = decimal.Round(baseRate / 2, 2) },
+                        new RemunerationTierRequest { SurvivalFromPct = threshold, SurvivalToPct = 100, RatePct = baseRate },
+                      ];
+        }
+        else
+        {
+            requested = req.RemunerationTiers;
+        }
+        var tiers = requested.OrderBy(t => t.SurvivalFromPct).ToList();
         ValidateTiers(tiers, threshold, baseRate);
         return tiers.Select((t, i) => new RemunerationTier
         {
@@ -488,8 +516,8 @@ public sealed class BatchService(AppDbContext db, ICurrentUser me, TimeProvider 
             ValidateMilestones(milestones);
             if (batch!.BatchMode == "P")
             {
-                if (req.Milestones is { Count: > 0 } && milestones.Where(m => m.Kind == "Receipt").Sum(m => m.Pct) > 85m)
-                    throw new BusinessRuleException("batch.milestone_receipt_too_high", "Tỷ lệ giải ngân mốc nhận cua không được vượt quá 85%.");
+                if (req.Milestones is { Count: > 0 } && milestones.Where(m => m.Kind == "Receipt").Sum(m => m.Pct) > 95m)
+                    throw new BusinessRuleException("batch.milestone_receipt_too_high", "Tỷ lệ giải ngân mốc nhận cua không được vượt quá 95%.");
                 ValidateModePCostItems(batch, req.Items);
             }
             var before = await ResponseAsync(batch!, ct);
@@ -560,16 +588,38 @@ public sealed class BatchService(AppDbContext db, ICurrentUser me, TimeProvider 
     internal static long Amount(decimal quantity, decimal unitPrice)
         => checked((long)decimal.Round(quantity * unitPrice, 0, MidpointRounding.AwayFromZero));
 
-    /// <summary>BR-145: mốc 1 nhận cua xong (tiền cua và chi phí ban đầu), mốc 2 giữa vụ (thức ăn, điện nước, nhân công),
-    /// phần còn lại kể cả dự phòng hao hụt giải ngân khi quyết toán. Lô không lưu nuôi gộp mốc 2 vào mốc 1.</summary>
+    /// <summary>BR-145: Lô lưu nuôi không có quỹ dự phòng hao hụt chia vốn lưu động công bằng làm 2 đợt (Đợt 1 = 100% cua đầu vào + 50% vận hành;
+    /// Đợt 2 = 50% vận hành còn lại). Lô cũ có dự phòng hao hụt hoặc không lưu nuôi giữ nguyên công thức 3 mốc / gộp mốc.</summary>
     internal static List<MilestoneRequest> DefaultMilestones(IReadOnlyList<CostItemRequest> items, bool hasHolding)
     {
         var batchItems = items.Where(i => i.CostBearer == "Batch").ToList();
         var total = batchItems.Sum(i => Amount(i.Quantity, i.UnitPrice));
         if (total <= 0) return [new MilestoneRequest { No = 1, Kind = "Settlement", Name = "Quyết toán", Pct = 100 }];
         long Sum(params string[] categories) => batchItems.Where(i => categories.Contains(i.Category)).Sum(i => Amount(i.Quantity, i.UnitPrice));
-        var receipt = Sum("Seed", "Other") + (hasHolding ? 0 : Sum("Feed", "Utilities", "Labour"));
-        var mid = hasHolding ? Sum("Feed", "Utilities", "Labour") : 0;
+        var seedAndInit = Sum("Seed", "Other");
+        var ops = Sum("Feed", "Utilities", "Labour");
+        var reserve = total - seedAndInit - ops;
+
+        if (hasHolding && reserve <= 0)
+        {
+            if (ops > 0 && seedAndInit > 0)
+            {
+                var m1Amt = seedAndInit + (ops / 2);
+                var m1Pct = Math.Clamp(decimal.Round(m1Amt * 100m / total, 2, MidpointRounding.AwayFromZero), 1m, 99m);
+                var m2Pct = 100m - m1Pct;
+                return
+                [
+                    new MilestoneRequest { No = 1, Kind = "Receipt", Name = "Đợt 1 · Nhận cua & đầu vụ", Pct = m1Pct },
+                    new MilestoneRequest { No = 2, Kind = "MidCycle", Name = "Đợt 2 · Giữa vụ", Pct = m2Pct },
+                ];
+            }
+            if (seedAndInit > 0)
+                return [new MilestoneRequest { No = 1, Kind = "Receipt", Name = "Đợt 1 · Nhận cua & đầu vụ", Pct = 100m }];
+            return [new MilestoneRequest { No = 1, Kind = "MidCycle", Name = "Đợt 2 · Giữa vụ", Pct = 100m }];
+        }
+
+        var receipt = seedAndInit + (hasHolding ? 0 : ops);
+        var mid = hasHolding ? ops : 0;
         decimal Pct(long part) => decimal.Round(part * 100m / total, 2, MidpointRounding.ToZero);
         var result = new List<MilestoneRequest>();
         byte no = 1;
@@ -591,16 +641,25 @@ public sealed class BatchService(AppDbContext db, ICurrentUser me, TimeProvider 
 
     internal static void ValidateMilestones(IReadOnlyList<MilestoneRequest> milestones)
     {
+        if (milestones is null || milestones.Count == 0)
+            throw new BusinessRuleException("batch.milestone_total", "Cần ít nhất một mốc giải ngân.");
         foreach (var m in milestones) Validate(m);
         if (milestones.Select(m => m.No).Distinct().Count() != milestones.Count)
             throw new BusinessRuleException("batch.milestone_duplicate", "Số thứ tự mốc bị trùng.");
         if (milestones.Sum(m => m.Pct) != 100m)
             throw new BusinessRuleException("batch.milestone_total", "Tổng tỷ lệ các mốc giải ngân phải bằng 100% (BR-146).");
         var ordered = milestones.OrderBy(m => m.No).ToList();
-        if (ordered[^1].Kind != "Settlement")
-            throw new BusinessRuleException("batch.milestone_last", "Mốc cuối phải là mốc quyết toán (BR-145).");
-        if (ordered.Count(m => m.Kind == "Settlement") != 1 || ordered.Count(m => m.Kind == "Receipt") > 1 || ordered.Count(m => m.Kind == "MidCycle") > 1)
-            throw new BusinessRuleException("batch.milestone_kind", "Mỗi Lô có tối đa một mốc nhận cua, một mốc giữa vụ và đúng một mốc quyết toán.");
+        if (ordered.Count(m => m.Kind == "Receipt") > 1 || ordered.Count(m => m.Kind == "MidCycle") > 1 || ordered.Count(m => m.Kind == "Settlement") > 1)
+            throw new BusinessRuleException("batch.milestone_kind", "Mỗi Lô có tối đa một mốc nhận cua, một mốc giữa vụ và tối đa một mốc quyết toán.");
+        if (ordered.Any(m => m.Kind == "Settlement"))
+        {
+            if (ordered[^1].Kind != "Settlement")
+                throw new BusinessRuleException("batch.milestone_last", "Khi có mốc quyết toán, mốc cuối phải là mốc quyết toán (BR-145).");
+        }
+        else if (ordered[^1].Kind is not ("MidCycle" or "Receipt"))
+        {
+            throw new BusinessRuleException("batch.milestone_last", "Mốc giải ngân cuối phải là mốc giữa vụ hoặc nhận cua.");
+        }
     }
 
     internal static void ValidateCostItems(IReadOnlyList<CostItemRequest> items)
@@ -608,8 +667,6 @@ public sealed class BatchService(AppDbContext db, ICurrentUser me, TimeProvider 
         if (items is null || items.Count == 0 || items.Any(i => i is null))
             throw new BusinessRuleException("batch.invalid_cost", "Kế hoạch chi phí phải có ít nhất một khoản.");
         foreach (var item in items) Validate(item);
-        if (!items.Any(i => i.Category == "MortalityReserve" && i.CostBearer == "Batch" && Amount(i.Quantity, i.UnitPrice) > 0))
-            throw new BusinessRuleException("batch.mortality_reserve_required", "Kế hoạch chi phí bắt buộc có khoản dự phòng hao hụt (BR-031).");
         decimal total = 0;
         foreach (var item in items)
         {
@@ -627,22 +684,49 @@ public sealed class BatchService(AppDbContext db, ICurrentUser me, TimeProvider 
         if (items.Any(i => i.Quantity <= 0 || i.UnitPrice <= 0))
             throw new BusinessRuleException("batch.cost_item_zero", "Mọi khoản chi phí phải có số lượng và đơn giá lớn hơn 0.");
         var seedItems = items.Where(i => i.Category == "Seed").ToList();
-        if (seedItems.Count != 1 || seedItems[0].Quantity != batch.SeedQuantity)
-            throw new BusinessRuleException("batch.seed_quantity_mismatch",
-                $"Khoản cua giống (Seed) phải có đúng một dòng với số lượng bằng sản lượng kế hoạch ({batch.SeedQuantity} con).");
+        if (seedItems.Count != 1)
+            throw new BusinessRuleException("batch.seed_quantity_mismatch", "Khoản cua đầu vào (Seed) phải có đúng một dòng.");
         var seed = seedItems[0];
-        if (seed.UnitPrice < 10_000L || seed.UnitPrice > 1_000_000L)
-            throw new BusinessRuleException("batch.seed_price_out_of_range", "Đơn giá cua giống phải từ 10.000 đến 1.000.000 đ/con.");
+        var seedUnit = seed.Unit.Trim().ToLowerInvariant();
+        long seedPerCrab;
+        if (seedUnit == "con")
+        {
+            if (seed.Quantity != batch.SeedQuantity)
+                throw new BusinessRuleException("batch.seed_quantity_mismatch",
+                    $"Khoản cua đầu vào tính theo con phải có số lượng bằng sản lượng kế hoạch ({batch.SeedQuantity} con).");
+            if (seed.UnitPrice < 10_000L || seed.UnitPrice > 1_000_000L)
+                throw new BusinessRuleException("batch.seed_price_out_of_range", "Đơn giá cua đầu vào phải từ 10.000 đến 1.000.000 đ/con.");
+            seedPerCrab = seed.UnitPrice;
+        }
+        else if (seedUnit == "kg")
+        {
+            var seedTotal = Amount(seed.Quantity, seed.UnitPrice);
+            var avgWeightG = batch.SeedQuantity > 0 ? seed.Quantity * 1000m / batch.SeedQuantity : 0m;
+            var perCrab = batch.SeedQuantity > 0 ? seedTotal / batch.SeedQuantity : 0L;
+            if (avgWeightG < 80m || avgWeightG > 1200m)
+                throw new BusinessRuleException("batch.seed_weight_out_of_range", "Khối lượng cua đầu vào bình quân phải từ 80g đến 1.200g/con.");
+            if (perCrab < 10_000L || perCrab > 1_000_000L)
+                throw new BusinessRuleException("batch.seed_price_out_of_range", "Chi phí cua đầu vào quy đổi mỗi con phải từ 10.000 đến 1.000.000 đ/con.");
+            seedPerCrab = perCrab;
+        }
+        else
+        {
+            throw new BusinessRuleException("batch.seed_unit_invalid", "Đơn vị cua đầu vào phải là 'kg' hoặc 'con'.");
+        }
+
         if (!items.Any(i => i.Category is "Feed" or "Utilities" or "Labour"))
             throw new BusinessRuleException("batch.midcycle_cost_required",
                 "Kế hoạch chi phí Lô P phải có ít nhất một khoản vận hành giữa vụ (Thức ăn, Điện nước hoặc Nhân công).");
         var reserveAmount = items.Where(i => i.Category == "MortalityReserve").Sum(i => Amount(i.Quantity, i.UnitPrice));
-        if (reserveAmount < seed.UnitPrice)
-            throw new BusinessRuleException("batch.reserve_below_one_crab", "Quỹ dự phòng hao hụt phải tối thiểu bằng đơn giá 1 con cua giống (BR-121).");
-        var directNonReserve = items.Where(i => i.Category != "MortalityReserve").Sum(i => Amount(i.Quantity, i.UnitPrice));
-        var maxReserve = (long)decimal.Round(directNonReserve * 0.5m, 0, MidpointRounding.AwayFromZero);
-        if (reserveAmount > maxReserve)
-            throw new BusinessRuleException("batch.reserve_too_high", "Quỹ dự phòng hao hụt không được vượt quá 50% tổng chi phí trực tiếp.");
+        if (reserveAmount > 0)
+        {
+            if (reserveAmount < seedPerCrab)
+                throw new BusinessRuleException("batch.reserve_below_one_crab", "Quỹ dự phòng hao hụt phải tối thiểu bằng đơn giá 1 con cua đầu vào (BR-121).");
+            var directNonReserve = items.Where(i => i.Category != "MortalityReserve").Sum(i => Amount(i.Quantity, i.UnitPrice));
+            var maxReserve = (long)decimal.Round(directNonReserve * 0.5m, 0, MidpointRounding.AwayFromZero);
+            if (reserveAmount > maxReserve)
+                throw new BusinessRuleException("batch.reserve_too_high", "Quỹ dự phòng hao hụt không được vượt quá 50% tổng chi phí trực tiếp.");
+        }
     }
 
     // ---------- gửi duyệt, huỷ ----------
@@ -659,6 +743,14 @@ public sealed class BatchService(AppDbContext db, ICurrentUser me, TimeProvider 
                     _ => "Lô này đã được phê duyệt và khoá điều kiện nên không thể gửi duyệt lại. Vui lòng tải lại trang để xem trạng thái mới nhất.",
                 };
                 throw new BusinessRuleException("batch.invalid_transition", message);
+            }
+            if (batch.BatchMode == "P")
+            {
+                var hasPayout = await db.PayoutAccounts.AnyAsync(
+                    a => a.OwnerOperatorId == batch.OperatorId && a.Status == "Active" && a.NameMatchStatus == "Matched", ct);
+                if (!hasPayout)
+                    throw new BusinessRuleException("batch.payout_account_required",
+                        "Hộ nuôi cần khai báo và xác minh tài khoản ngân hàng nhận tiền trước khi gửi duyệt Lô (BR-012).");
             }
             var cost = await CostAsync(batch.BatchId, ct)
                        ?? throw new BusinessRuleException("batch.cost_required", "Cần lưu kế hoạch chi phí trước khi gửi duyệt.");
@@ -698,9 +790,18 @@ public sealed class BatchService(AppDbContext db, ICurrentUser me, TimeProvider 
         }).ToList());
         if (!await db.Offers.AnyAsync(o => o.BatchId == batch.BatchId, ct))
             throw new BusinessRuleException("batch.offer_required", "Lô phải có ít nhất một chào giá (BR-043).");
-        if (batch.OfftakeBuyerPartyId is not { } buyer || !await db.Parties.AnyAsync(p => p.PartyId == buyer && p.VerificationStatus == "Verified", ct) ||
-            !await parties.HasActiveRoleAsync(buyer, PartnerRoleTypes.OfftakeBuyer, ct))
+        if (batch.BatchMode == "P")
+        {
+            if (batch.OfftakeBuyerPartyId is { } pBuyer &&
+                (!await db.Parties.AnyAsync(p => p.PartyId == pBuyer && p.VerificationStatus == "Verified", ct) ||
+                 !await parties.HasActiveRoleAsync(pBuyer, PartnerRoleTypes.OfftakeBuyer, ct)))
+                throw new BusinessRuleException("batch.offtake_buyer_invalid", "Bên cam kết thu mua phải là đối tác đã xác minh, có vai trò bên thu mua đang hoạt động (BR-044).");
+        }
+        else if (batch.OfftakeBuyerPartyId is not { } buyer || !await db.Parties.AnyAsync(p => p.PartyId == buyer && p.VerificationStatus == "Verified", ct) ||
+                 !await parties.HasActiveRoleAsync(buyer, PartnerRoleTypes.OfftakeBuyer, ct))
+        {
             throw new BusinessRuleException("batch.offtake_buyer_invalid", "Bên cam kết thu mua phải là đối tác đã xác minh, có vai trò bên thu mua đang hoạt động (BR-044).");
+        }
         if (batch.BatchMode == "P")
         {
             var total = CostTotal(cost.StandardCostItems);
@@ -708,8 +809,7 @@ public sealed class BatchService(AppDbContext db, ICurrentUser me, TimeProvider 
             var target = perCrab * batch.SeedQuantity;
             if (batch.MinViableCapital < perCrab || batch.MinViableCapital > target)
                 throw new BusinessRuleException("batch.min_viable_above_target", "Vốn tối thiểu khả thi phải nằm trong khoảng từ Chi phí chuẩn 1 con đến vốn mục tiêu (BR-034).");
-            if (batch.MinPreorderRatioPct is null)
-                throw new BusinessRuleException("batch.min_preorder_ratio_required", "Lô P phải khai tỷ lệ cọc tối thiểu (cọc đặt trước / số con được góp) để mở Lô (BR-077).");
+            batch.MinPreorderRatioPct ??= 0m;
             var tiers = await db.RemunerationTiers.Where(t => t.BatchId == batch.BatchId).OrderBy(t => t.TierNo)
                 .Select(t => new RemunerationTierRequest { SurvivalFromPct = t.SurvivalFromPct, SurvivalToPct = t.SurvivalToPct, RatePct = t.RatePct })
                 .ToListAsync(ct);

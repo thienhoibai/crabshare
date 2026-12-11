@@ -1,4 +1,7 @@
-/* Giao diện tạo / sửa Lô P: cột form ~720px + cột phải Tóm tắt lô + thanh bước rõ nét + thanh hành động dính đáy. */
+/* Giao diện tạo / sửa Lô P RAS v2:
+   - Không lồng thẻ (nested cards): các dòng sổ cái trong .op-panel ngăn bằng đường kẻ mảnh 1px solid var(--line),
+     dải tổng kết dùng nền var(--input).
+   - Sửa triệt để lỗi hover trắng-trên-trắng của .bf-chip.is-on và đảm bảo vùng chạm >= 36px (44px trên màn cảm ứng). */
 
 .bf-page {
   display: grid;
@@ -44,17 +47,23 @@
   display: inline-flex;
   align-items: center;
   gap: 8px;
+  min-height: 38px;
   padding: 8px 14px 8px 10px;
   border-radius: 999px;
   font-size: 14px;
   font-weight: 600;
   color: var(--fg);
   white-space: nowrap;
-  transition: background-color 0.2s, color 0.2s, border-color 0.2s;
+  transition: background-color var(--dur-fast, 150ms) var(--ease-out), color var(--dur-fast, 150ms) var(--ease-out), border-color var(--dur-fast, 150ms) var(--ease-out);
 }
 
-.bf-step:hover:not(:disabled) {
+.bf-step:hover:not(.is-on):not(:disabled) {
   background: var(--input);
+}
+
+.bf-step:focus-visible {
+  outline: 2px solid var(--accent);
+  outline-offset: 2px;
 }
 
 .bf-step__dot {
@@ -71,7 +80,7 @@
 }
 
 .bf-step.is-on,
-.bf-step.is-on:hover {
+.bf-step.is-on:hover:not(:disabled) {
   background: var(--fg);
   color: var(--bg);
 }
@@ -123,7 +132,7 @@
   }
 }
 
-/* ---------- Bước 4 Gửi duyệt: cột kiểm tra/xác nhận trái + khung xem trước hợp đồng A4 phải ---------- */
+/* ---------- Bước 3 Gửi duyệt: cột kiểm tra/xác nhận trái + khung xem trước hợp đồng A4 phải ---------- */
 .bf-submit-layout {
   display: grid;
   grid-template-columns: minmax(320px, 380px) minmax(0, 1fr);
@@ -147,6 +156,12 @@
   gap: 10px;
   padding-top: 12px;
   border-top: 1px solid var(--line);
+}
+
+.bf-confirm-title {
+  font-size: 13.5px;
+  font-weight: 700;
+  color: var(--fg);
 }
 
 .bf-confirm-list {
@@ -180,6 +195,115 @@
   color: var(--muted);
 }
 
+/* ---------- thanh trại nuôi & bộ chọn 3 nhóm cua Cà Mau ---------- */
+.bf-site-badge {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px 16px;
+  padding: 10px 14px;
+  border-radius: 14px;
+  background: var(--input);
+  border: 1px solid var(--line);
+  font-size: 14px;
+  color: var(--fg);
+}
+
+.bf-archetypes {
+  display: grid;
+  grid-template-columns: repeat(3, minmax(0, 1fr));
+  gap: 8px;
+}
+
+.bf-archetypes--4 {
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+}
+
+@media (max-width: 600px) {
+  .bf-archetypes,
+  .bf-archetypes--4 {
+    grid-template-columns: minmax(0, 1fr);
+  }
+}
+
+.bf-archetype {
+  display: grid;
+  gap: 3px;
+  padding: 12px 14px;
+  border-radius: 14px;
+  border: 1px solid var(--line);
+  background: var(--surface);
+  color: var(--fg);
+  text-align: left;
+  cursor: pointer;
+  transition: background-color 0.16s, border-color 0.16s, color 0.16s, box-shadow 0.16s;
+}
+
+.bf-archetype:hover:not(.is-on) {
+  background: var(--input);
+  border-color: color-mix(in srgb, var(--fg) 24%, var(--line));
+}
+
+.bf-archetype:focus-visible {
+  outline: 2px solid var(--accent);
+  outline-offset: 2px;
+}
+
+.bf-archetype.is-on,
+.bf-archetype.is-on:hover {
+  background: var(--fg);
+  color: var(--bg);
+  border-color: var(--fg);
+}
+
+.bf-archetype__top {
+  display: flex;
+  align-items: baseline;
+  justify-content: space-between;
+  gap: 8px;
+}
+
+.bf-archetype__name {
+  font-size: 15px;
+  font-weight: 700;
+  letter-spacing: -0.01em;
+}
+
+.bf-archetype__days {
+  font-size: 12px;
+  font-weight: 600;
+  color: var(--muted);
+  font-variant-numeric: tabular-nums;
+}
+
+.bf-archetype.is-on .bf-archetype__days {
+  color: color-mix(in srgb, var(--bg) 78%, transparent);
+}
+
+.bf-archetype__sub {
+  font-size: 12.5px;
+  color: var(--muted);
+  line-height: 1.35;
+}
+
+.bf-archetype.is-on .bf-archetype__sub {
+  color: color-mix(in srgb, var(--bg) 76%, transparent);
+}
+
+.bf-plan-metrics-row {
+  display: grid;
+  grid-template-columns: repeat(3, minmax(0, 1fr));
+  align-items: start;
+  gap: 14px;
+}
+
+@media (max-width: 680px) {
+  .bf-plan-metrics-row {
+    grid-template-columns: minmax(0, 1fr);
+  }
+}
+
 /* ---------- cột phải Tóm tắt lô ---------- */
 .bf-summary {
   gap: 16px;
@@ -190,14 +314,6 @@
   gap: 4px;
   padding-bottom: 12px;
   border-bottom: 1px solid var(--line);
-}
-
-.bf-summary__eyebrow {
-  font-size: 11px;
-  font-weight: 700;
-  letter-spacing: 0.1em;
-  text-transform: uppercase;
-  color: var(--muted);
 }
 
 .bf-summary__title {
@@ -291,7 +407,6 @@
   margin-left: auto;
 }
 
-/* Nút chính khi bị khoá vẫn đọc rõ, không mờ hồng khó thấy */
 .bf-sticky .rd-btn--primary:disabled {
   background: var(--surface-2);
   color: var(--muted);
@@ -311,125 +426,25 @@
   }
 }
 
-/* ---------- chào giá theo quy cách: thẻ hàng ngang, không bóp chữ ---------- */
-.bf-offers {
+/* ---------- sổ cái chi phí trực tiếp (không lồng thẻ) ---------- */
+.bf-cost-ledger {
   display: grid;
-  gap: 10px;
+  gap: 0;
 }
 
-.bf-offer {
+.bf-ledger-row {
   display: grid;
   gap: 12px;
-  padding: 12px 14px;
-  border-radius: 16px;
-  border: 1px solid var(--line);
-  background: var(--surface);
-  transition: border-color 0.18s, background-color 0.18s;
-}
-
-.bf-offer--on {
-  border-color: color-mix(in srgb, var(--accent) 42%, var(--line));
-  background: color-mix(in srgb, var(--accent) 4%, var(--surface));
-}
-
-.bf-offer__head {
-  display: flex;
-  flex-wrap: wrap;
-  align-items: center;
-  justify-content: space-between;
-  gap: 6px 14px;
-}
-
-.bf-offer__name {
-  color: var(--fg);
-  font-size: 14px;
-  line-height: 1.4;
-}
-
-.bf-offer__ref {
-  font-size: 12px;
-  line-height: 1.4;
-}
-
-.bf-offer__fields {
-  display: grid;
-  grid-template-columns: repeat(3, minmax(0, 1fr));
-  gap: 12px;
-  padding-top: 10px;
+  padding: 18px 0;
   border-top: 1px solid var(--line);
 }
 
-@media (max-width: 560px) {
-  .bf-offer__fields {
-    grid-template-columns: minmax(0, 1fr);
-  }
+.bf-ledger-row:first-child {
+  padding-top: 2px;
+  border-top: 0;
 }
 
-.bf-offers__foot {
-  display: flex;
-  align-items: center;
-  justify-content: space-between;
-  gap: 12px;
-  padding: 10px 14px;
-  border-radius: 14px;
-  background: var(--input);
-  font-size: 14px;
-}
-
-/* ---------- ô chọn đối tác kèm nút thêm nhanh ---------- */
-.bf-select-add {
-  display: flex;
-  align-items: stretch;
-  gap: 8px;
-  min-width: 0;
-}
-
-.bf-select-add > select,
-.bf-select-add > .op-select,
-.bf-select-add > .rd-select {
-  flex: 1 1 0;
-  min-width: 0;
-  width: 100%;
-}
-
-.bf-select-add > .rd-btn,
-.bf-select-add > button {
-  flex: none;
-  white-space: nowrap;
-  padding-inline: 14px;
-}
-
-/* ---------- thông tin 1 trại nuôi gọn ---------- */
-.bf-site-badge {
-  display: flex;
-  flex-wrap: wrap;
-  align-items: center;
-  justify-content: space-between;
-  gap: 8px 16px;
-  padding: 10px 14px;
-  border-radius: 14px;
-  background: var(--input);
-  border: 1px solid var(--line);
-  font-size: 14px;
-  color: var(--fg);
-}
-
-/* ---------- bảng dự toán chi phí RAS (5a–5c) ---------- */
-.bf-cost-stack {
-  display: grid;
-  gap: 14px;
-}
-
-.bf-cost-card {
-  display: grid;
-  gap: 12px;
-  padding: 14px 16px;
-  border-radius: 16px;
-  border: 1px solid var(--line);
-  background: var(--surface);
-}
-
-.bf-cost-card__head {
+.bf-ledger-row__head {
   display: flex;
   flex-wrap: wrap;
   align-items: flex-start;
@@ -437,89 +452,27 @@
   gap: 8px 16px;
 }
 
-.bf-cost-card__title {
-  font-size: 14.5px;
+.bf-ledger-row__title {
+  font-size: 15px;
   font-weight: 700;
   color: var(--fg);
 }
 
-.bf-cost-card__sub {
+.bf-ledger-row__sub {
   margin: 2px 0 0;
   font-size: 13px;
   color: var(--muted);
   line-height: 1.45;
 }
 
-.bf-cost-card__total {
-  font-size: 15px;
+.bf-ledger-row__total {
+  font-size: 15.5px;
   font-weight: 700;
   color: var(--fg);
   white-space: nowrap;
 }
 
-.bf-cost-calc-toggle {
-  display: flex;
-  align-items: flex-end;
-  padding-bottom: 2px;
-}
-
-.bf-cost-calc {
-  display: grid;
-  grid-template-columns: repeat(2, minmax(0, 1fr)) auto;
-  gap: 10px;
-  align-items: end;
-  padding: 12px;
-  border-radius: 12px;
-  background: var(--input);
-  border: 1px dashed var(--line);
-}
-
-@media (max-width: 640px) {
-  .bf-cost-calc {
-    grid-template-columns: minmax(0, 1fr);
-  }
-}
-
-.bf-cost-calc__apply {
-  display: flex;
-  align-items: flex-end;
-}
-
-.bf-cost-extras {
-  display: grid;
-  gap: 10px;
-}
-
-.bf-cost-extra-row {
-  display: grid;
-  grid-template-columns: minmax(0, 1.4fr) minmax(0, 1fr) auto;
-  gap: 10px;
-  align-items: end;
-  padding: 12px 14px;
-  border-radius: 14px;
-  border: 1px solid var(--line);
-  background: var(--surface);
-}
-
-@media (max-width: 640px) {
-  .bf-cost-extra-row {
-    grid-template-columns: minmax(0, 1fr);
-  }
-}
-
-.bf-inline-link {
-  border: 0;
-  padding: 0;
-  background: transparent;
-  color: var(--accent);
-  font: inherit;
-  font-weight: 600;
-  cursor: pointer;
-  text-decoration: underline;
-  text-underline-offset: 2px;
-}
-
-/* ---------- Poka-Yoke chips (%) ---------- */
+/* ---------- Poka-Yoke chips (không bao giờ trắng-trên-trắng khi hover) ---------- */
 .bf-chips-row {
   display: flex;
   flex-wrap: wrap;
@@ -534,7 +487,11 @@
 }
 
 .bf-chip {
-  padding: 6px 12px;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  min-height: 36px;
+  padding: 6px 13px;
   border-radius: 999px;
   border: 1px solid var(--line);
   background: var(--surface);
@@ -543,22 +500,40 @@
   font-weight: 600;
   cursor: pointer;
   white-space: nowrap;
-  transition: background-color 0.15s, border-color 0.15s, color 0.15s;
+  transition: background-color 0.15s, border-color 0.15s, color 0.15s, box-shadow 0.15s;
 }
 
-.bf-chip:hover:not(:disabled) {
+@media (pointer: coarse) {
+  .bf-chip {
+    min-height: 44px;
+    padding-inline: 15px;
+  }
+}
+
+.bf-chip:hover:not(.is-on):not(:disabled) {
   background: var(--input);
+  border-color: color-mix(in srgb, var(--fg) 26%, var(--line));
 }
 
-.bf-chip.is-on {
+.bf-chip.is-on,
+.bf-chip.is-on:hover:not(:disabled) {
   background: var(--fg);
   color: var(--bg);
   border-color: var(--fg);
 }
 
+.bf-chip:focus-visible {
+  outline: 2px solid var(--accent);
+  outline-offset: 2px;
+}
+
 .bf-chip:disabled {
   opacity: 0.45;
   cursor: not-allowed;
+}
+
+.bf-chip-caption {
+  font-size: 12.5px;
 }
 
 .bf-chips-input {
@@ -569,15 +544,16 @@
 .bf-derived-note {
   margin: 0;
   font-size: 13.5px;
-  line-height: 1.45;
+  line-height: 1.5;
   color: var(--fg);
 }
 
-/* ---------- thanh kết quả dự toán & 3 mốc giải ngân ---------- */
+/* ---------- dải tổng kết dự toán & 2 đợt giải ngân ---------- */
 .bf-budget-result {
   display: grid;
   gap: 14px;
-  padding: 14px 16px;
+  margin-top: 4px;
+  padding: 16px 18px;
   border-radius: 16px;
   background: var(--input);
   border: 1px solid var(--line);
@@ -587,6 +563,8 @@
   display: grid;
   grid-template-columns: repeat(2, minmax(0, 1fr));
   gap: 12px;
+  padding-bottom: 12px;
+  border-bottom: 1px solid var(--line);
 }
 
 .bf-budget-result__label {
@@ -598,14 +576,14 @@
 }
 
 .bf-budget-result__val {
-  font-size: 17px;
+  font-size: 18px;
   font-weight: 700;
   color: var(--fg);
 }
 
 .bf-milestones-preview {
   display: grid;
-  gap: 8px;
+  gap: 10px;
 }
 
 .bf-milestones-bar {
@@ -634,21 +612,40 @@
 
 .bf-milestones-bar__seg.is-settlement,
 .bf-milestones-dot.is-settlement {
-  background: var(--warn, #d97706);
+  background: var(--cs-warn, var(--warn));
 }
 
-.bf-milestones-legend {
+.bf-milestones-stages {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: 12px 16px;
+}
+
+@media (max-width: 640px) {
+  .bf-milestones-stages {
+    grid-template-columns: minmax(0, 1fr);
+  }
+}
+
+.bf-milestones-stage {
+  display: grid;
+  gap: 3px;
+  align-content: start;
+}
+
+.bf-milestones-stage__head {
   display: flex;
-  flex-wrap: wrap;
-  gap: 8px 16px;
-  font-size: 12.5px;
+  align-items: center;
+  gap: 7px;
+  font-size: 13px;
   color: var(--fg);
 }
 
-.bf-milestones-legend__item {
-  display: inline-flex;
-  align-items: center;
-  gap: 6px;
+.bf-milestones-stage small {
+  padding-left: 15px;
+  font-size: 12px;
+  line-height: 1.45;
+  color: var(--muted);
 }
 
 .bf-milestones-dot {
@@ -658,48 +655,177 @@
   flex: none;
 }
 
-/* ---------- chào giá 1 ô & giá sàn 2 chiều ---------- */
+/* ---------- bảng giá bán sỉ theo cỡ cua (Size -> Số tiền đ/kg, cố định chiều cao) ---------- */
 .bf-offers__toolbar {
   display: flex;
   flex-wrap: wrap;
   align-items: center;
   justify-content: space-between;
   gap: 10px 14px;
-  margin-bottom: 10px;
 }
 
 .bf-offers__cost-ref {
   display: inline-flex;
   align-items: baseline;
   gap: 8px;
-  padding: 6px 12px;
-  border-radius: 12px;
-  background: var(--input);
-  border: 1px solid var(--line);
-  font-size: 13px;
+  font-size: 13.5px;
   color: var(--muted);
 }
 
 .bf-offers__cost-ref b {
   color: var(--fg);
-  font-size: 14px;
+  font-size: 14.5px;
 }
 
-.bf-offer__fields--single {
-  grid-template-columns: minmax(0, 280px);
-}
-
-.bf-floor-control {
+.bf-size-ledger {
   display: grid;
+  border-top: 1px solid var(--line);
+  border-bottom: 1px solid var(--line);
+}
+
+.bf-size-row {
+  display: grid;
+  grid-template-columns: minmax(0, 1.35fr) 200px minmax(140px, auto);
+  align-items: center;
+  gap: 12px 16px;
+  padding: 14px 4px;
+  border-top: 1px solid var(--line);
+  transition: background-color 0.15s;
+}
+
+.bf-size-row:first-child {
+  border-top: 0;
+}
+
+.bf-size-row.is-on {
+  background: color-mix(in srgb, var(--accent) 4%, transparent);
+}
+
+@media (max-width: 680px) {
+  .bf-size-row {
+    grid-template-columns: minmax(0, 1fr);
+    gap: 10px;
+  }
+}
+
+.bf-size-row__info {
+  display: grid;
+  gap: 4px;
+  min-width: 0;
+}
+
+.bf-size-row__title-line {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
   gap: 8px;
 }
 
-.bf-tier-summary {
+.bf-size-row__name {
+  font-size: 14.5px;
+  font-weight: 700;
+  color: var(--fg);
+}
+
+.bf-size-row__meta {
+  padding-left: 28px;
+  font-size: 12.5px;
+  color: var(--muted);
+  line-height: 1.4;
+}
+
+.bf-size-row__input {
+  min-width: 0;
+}
+
+.bf-size-row__check {
+  display: flex;
+  justify-content: flex-end;
+  align-items: center;
+}
+
+@media (max-width: 680px) {
+  .bf-size-row__input,
+  .bf-size-row__check {
+    padding-left: 28px;
+    justify-content: flex-start;
+  }
+}
+
+.bf-shared-pool-note {
+  margin: 0;
   padding: 12px 14px;
   border-radius: 14px;
   background: var(--input);
-  border: 1px solid var(--line);
+  font-size: 13px;
+  line-height: 1.5;
+  color: var(--fg);
+}
+
+/* ---------- chính sách bảo vệ giá sàn & bảng 3 bậc chia công nuôi ---------- */
+.bf-policy-band {
+  margin: 0;
+  padding: 12px 14px;
+  border-radius: 14px;
+  background: var(--input);
   font-size: 13.5px;
   line-height: 1.55;
+  color: var(--fg);
+}
+
+.bf-tier-grid {
+  display: grid;
+  grid-template-columns: repeat(3, minmax(0, 1fr));
+  border-radius: 14px;
+  background: var(--input);
+  border: 1px solid var(--line);
+  overflow: hidden;
+}
+
+@media (max-width: 680px) {
+  .bf-tier-grid {
+    grid-template-columns: minmax(0, 1fr);
+  }
+}
+
+.bf-tier-col {
+  display: grid;
+  gap: 4px;
+  align-content: start;
+  padding: 13px 14px;
+}
+
+.bf-tier-col + .bf-tier-col {
+  border-left: 1px solid var(--line);
+}
+
+@media (max-width: 680px) {
+  .bf-tier-col + .bf-tier-col {
+    border-left: 0;
+    border-top: 1px solid var(--line);
+  }
+}
+
+.bf-tier-col__range {
+  font-size: 12.5px;
+  font-weight: 700;
+  color: var(--fg);
+}
+
+.bf-tier-col.is-full .bf-tier-col__range {
+  color: var(--ok-ink);
+}
+
+.bf-tier-col.is-floor .bf-tier-col__range {
+  color: var(--danger-ink);
+}
+
+.bf-tier-col__share {
+  font-size: 13px;
+  line-height: 1.45;
+  color: var(--muted);
+}
+
+.bf-tier-col__share b {
   color: var(--fg);
 }

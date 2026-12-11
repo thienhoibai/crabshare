@@ -257,7 +257,7 @@ export default function OperatorDashboard() {
                   <span className="op-label">Vị trí cơ sở nuôi trên bản đồ</span>
                   {hasCoords ? (
                     <div className="op-farm-map">
-                      <Suspense fallback={<div className="op-state">Đang tải bản đồ…</div>}>
+                      <Suspense fallback={<OpLoading label="Đang tải bản đồ…" />}>
                         <LocationMap
                           readOnly
                           disabled

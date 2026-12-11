@@ -292,6 +292,7 @@ export interface AnswerFeedbackRequest {
 export interface ApproveBatchRequest {
   fundingOpenAt?: string | null
   fundingDeadline?: string | null
+  expectedReceiptDate?: string | null
   preorderDeadline?: string | null
 }
 
@@ -439,8 +440,8 @@ export interface BatchRequest {
   minPreorderRatioPct?: number | null
   baseRemunerationPct?: number | null
   remunerationTiers?: RemunerationTierRequest[]
-  floorPricePerKg?: number
-  offtakeBuyerPartyId?: number
+  floorPricePerKg?: number | null
+  offtakeBuyerPartyId?: number | null
   settlementBasis?: string
   offers?: OfferRequest[]
 }
@@ -1063,6 +1064,9 @@ export interface ExploreBatchResponse {
   publicFarm?: PublicFarmProfile | null
   minOrderCrabs?: number | null
   depositPct?: number | null
+  minViableCapital?: number | null
+  survivalThresholdPct?: number | null
+  baseRemunerationPct?: number | null
 }
 
 export interface ExploreCostCategory {
@@ -1186,9 +1190,24 @@ export interface GoodsReceiptResponse {
   remoteReviewNote?: string | null
 }
 
+export interface CompleteGoogleSignupRequest {
+  pendingToken: string
+  role: SelfRegisterRole
+}
+
+export interface GoogleAuthResponse {
+  accessToken: string | null
+  expiresAt: string | null
+  user: MeResponse | null
+  requiresRoleSelection?: boolean
+  pendingToken?: string | null
+  email?: string | null
+  fullName?: string | null
+}
+
 export interface GoogleLoginRequest {
   idToken: string
-  role?: SelfRegisterRole
+  role?: SelfRegisterRole | null
 }
 
 export interface GradeAiLabel {
@@ -1586,6 +1605,7 @@ export interface MeResponse {
   roles: string[]
   operatorId: number | null
   customerProfileRequired?: boolean
+  operatorOnboardingPending?: boolean
 }
 
 export interface MilestoneRequest {
@@ -2667,7 +2687,7 @@ export interface ScheduleReplyRequest {
   accept: boolean
 }
 
-export type SelfRegisterRole = "Customer" | "Investor"
+export type SelfRegisterRole = "Customer" | "Investor" | "Operator"
 
 export interface SellableCrab {
   crabCode: string

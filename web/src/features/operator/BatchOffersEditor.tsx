@@ -1,23 +1,62 @@
-/* Mắt xích 7 (Bước 2): Bảng giá bán sỉ theo quy cách (BR-043).
-   Chủ trại chỉ chọn quy cách thuộc Loại cua và nhập duy nhất Giá bán mỗi kg (50.000–5.000.000 đ/kg);
-   khối lượng quy đổi và sản lượng chào bán do hệ thống tự suy ra từ chuẩn kích cỡ và Số hộp đưa vào nuôi. */
+/* Bước 2 — Khối 1: Bảng giá bán sỉ theo cỡ cua Cà Mau (Size -> Số tiền đ/kg).
+   - Gom các SKU của cùng một cỡ cân thương phẩm (M, L, XL; ẩn OUT trên Lô mới trừ khi bản nháp cũ đã chọn) thành 1 dòng cố định mỗi cỡ.
+   - Ưu tiên chọn SKU đại diện cho mỗi cỡ: (1) SKU đã lưu trong offers, (2) G1, (3) SPECIAL, (4) SKU đầu tiên của cỡ đó.
+   - Ô nhập Giá bán (đ/kg) đứng cố định tại chỗ (gõ giá tự động tích chọn dòng, không giật chiều cao),
+     kèm huy hiệu đối chiếu cỡ cua đầu vào và kiểm tra doanh thu ước tính mỗi con so với Chi phí chuẩn mỗi con. */
 import type { OfferRequest, SpecResponse } from '../../shared/api/api.gen'
-import { Checkbox, Field, MoneyInput, OpBtn, OpEmpty, OpNote, QueryView, formatVnd, useGet } from '../../shared/ui/console'
-import { standardSizeWeightG } from './rasBatchModel'
+import { Checkbox, MoneyInput, OpBadge, OpBtn, OpEmpty, OpNote, QueryView, formatVnd, useGet } from '../../shared/ui/console'
+import { caMauSizeMeta, type CaMauSizeMeta } from './rasBatchModel'
 
 export const MIN_OFFER_PRICE = 50_000
 export const MAX_OFFER_PRICE = 5_000_000
 
+const SIZE_ORDER = ['M', 'L', 'XL', 'OUT'] as const
 const SIZE_RANK: Record<string, number> = { OUT: 0, M: 1, L: 2, XL: 3 }
 const GRADE_RANK: Record<string, number> = { BELOW: 0, G1: 1, SPECIAL: 2 }
 
-const refRange = (s: { refMinPricePerKg?: number | null; refMaxPricePerKg?: number | null; refMapePct?: number | null }) =>
-  s.refMinPricePerKg && s.refMaxPricePerKg
-    ? `${formatVnd(s.refMinPricePerKg)} – ${formatVnd(s.refMaxPricePerKg)}${s.refMapePct != null ? ` · MAPE ${String(s.refMapePct).replace('.', ',')}%` : ''}`
-    : 'Chưa có giá tham khảo'
-
 export type OfferDraft = { pricePerKg: number | null }
 export type OfferDrafts = Record<string, OfferDraft>
+
+interface DeduplicatedSizeRow {
+  sizeCode: string
+  repSpec: SpecResponse
+  candidates: SpecResponse[]
+  meta: CaMauSizeMeta
+}
+
+export function deduplicateSpecsBySize(
+  list: SpecResponse[],
+  crabType: string,
+  drafts: OfferDrafts,
+): DeduplicatedSizeRow[] {
+  const rows: DeduplicatedSizeRow[] = []
+  for (const sizeCode of SIZE_ORDER) {
+    const candidates = list.filter((s) => s.sizeCode.trim().toUpperCase() === sizeCode)
+    if (candidates.length === 0) continue
+    if (sizeCode === 'OUT' && !candidates.some((s) => Boolean(drafts[s.specCode]))) continue
+
+    const repSpec =
+      candidates.find((s) => Boolean(drafts[s.specCode])) ??
+      candidates.find((s) => s.gradeCode.trim().toUpperCase() === 'G1') ??
+      candidates.find((s) => s.gradeCode.trim().toUpperCase() === 'SPECIAL') ??
+      candidates[0]
+
+    rows.push({
+      sizeCode,
+      repSpec,
+      candidates,
+      meta: caMauSizeMeta(crabType, sizeCode),
+    })
+  }
+  return rows
+}
+
+function parseRefFloorPrice(refText: string): number | null {
+  const digits = refText.replace(/\D/g, '')
+  if (!digits) return null
+  const val = Number(digits)
+  return val >= MIN_OFFER_PRICE && val <= MAX_OFFER_PRICE ? val : null
+}
 
 /** Gom các dòng đã chọn và đã điền giá hợp lệ thành body gửi API Mode P; trả null khi còn dòng thiếu giá. */
 export function offersToRequest(drafts: OfferDrafts): OfferRequest[] | null {
@@ -30,26 +69,30 @@ export function offersToRequest(drafts: OfferDrafts): OfferRequest[] | null {
   }))
 }
 
-/** Kiểm tra các ràng buộc chào giá Mode P: ít nhất 1 quy cách thương phẩm, giá 50k–5M, đúng thứ tự Size/Hạng (BR-043). */
+/** Kiểm tra các ràng buộc chào giá Mode P: ít nhất 1 cỡ thương phẩm, giá 50k–5M, cỡ lớn không rẻ hơn cỡ nhỏ. */
 export function validateOffers(
   drafts: OfferDrafts,
   specs: SpecResponse[] | undefined,
+  crabType?: string,
 ): { missing: string[]; errors: string[] } {
   const entries = Object.entries(drafts)
   const missing: string[] = []
   const errors: string[] = []
 
   if (entries.length === 0) {
-    missing.push('Quy cách chào bán')
+    missing.push('Cỡ cua chào bán')
     return { missing, errors }
   }
 
   if (entries.some(([, o]) => !o.pricePerKg || o.pricePerKg <= 0)) {
-    missing.push('Giá bán mỗi kg cho mọi quy cách đã chọn')
+    missing.push('Giá bán mỗi kg cho cỡ cua đã chọn')
   }
 
   const outOfRange = entries.find(
-    ([, o]) => o.pricePerKg !== null && o.pricePerKg > 0 && (o.pricePerKg < MIN_OFFER_PRICE || o.pricePerKg > MAX_OFFER_PRICE),
+    ([, o]) =>
+      o.pricePerKg !== null &&
+      o.pricePerKg > 0 &&
+      (o.pricePerKg < MIN_OFFER_PRICE || o.pricePerKg > MAX_OFFER_PRICE),
   )
   if (outOfRange) {
     errors.push('Giá bán mỗi kg phải từ 50.000 đến 5.000.000 đ/kg')
@@ -62,20 +105,24 @@ export function validateOffers(
       .filter((x): x is { spec: SpecResponse; price: number | null } => Boolean(x.spec))
 
     if (selectedSpecs.length > 0 && !selectedSpecs.some((x) => x.spec.sizeCode.toUpperCase() !== 'OUT')) {
-      errors.push('Cần chọn ít nhất một quy cách thương phẩm (cỡ M, L hoặc XL)')
+      errors.push('Cần chọn ít nhất một cỡ cua thương phẩm')
     }
 
-    const priced = selectedSpecs.filter((x): x is { spec: SpecResponse; price: number } => x.price !== null && x.price > 0)
+    const priced = selectedSpecs.filter(
+      (x): x is { spec: SpecResponse; price: number } => x.price !== null && x.price > 0,
+    )
     for (const a of priced) {
       for (const b of priced) {
         const sRankA = SIZE_RANK[a.spec.sizeCode.toUpperCase()] ?? 0
         const sRankB = SIZE_RANK[b.spec.sizeCode.toUpperCase()] ?? 0
         const gRankA = GRADE_RANK[a.spec.gradeCode.toUpperCase()] ?? 0
         const gRankB = GRADE_RANK[b.spec.gradeCode.toUpperCase()] ?? 0
+        const largerSize = sRankA > sRankB
         const sameSizeHigherGrade = sRankA === sRankB && gRankA > gRankB
-        const sameGradeLargerSize = gRankA === gRankB && sRankA > sRankB
-        if ((sameSizeHigherGrade || sameGradeLargerSize) && a.price < b.price) {
-          errors.push(`Giá ${a.spec.name} không được thấp hơn giá ${b.spec.name}`)
+        if ((largerSize || sameSizeHigherGrade) && a.price < b.price) {
+          const titleA = caMauSizeMeta(crabType ?? a.spec.crabType, a.spec.sizeCode).title
+          const titleB = caMauSizeMeta(crabType ?? b.spec.crabType, b.spec.sizeCode).title
+          errors.push(`Giá ${titleA} không được thấp hơn giá ${titleB}`)
           return { missing, errors }
         }
       }
@@ -90,137 +137,198 @@ export default function BatchOffersEditor({
   value,
   onChange,
   costPerCrab,
+  plannedQuantity,
+  seedAvgWeightG,
 }: {
   crabType: string
   value: OfferDrafts
   onChange: (next: OfferDrafts) => void
-  /** Chi phí chuẩn mỗi con từ Bước 1, hiển thị làm điểm tựa đối chiếu đơn giá. */
   costPerCrab: number
+  plannedQuantity: number | null
+  seedAvgWeightG: number | null
 }) {
   const specs = useGet<SpecResponse[]>('/api/specs', { crabType })
-  const rows = specs.data ?? []
+  const rawList = specs.data ?? []
 
-  const toggle = (spec: SpecResponse, on: boolean) => {
-    const next = { ...value }
+  const toggleSize = (row: DeduplicatedSizeRow, on: boolean) => {
+    const next: OfferDrafts = { ...value }
+    for (const c of row.candidates) delete next[c.specCode]
     if (on) {
       const mid =
-        spec.refMinPricePerKg && spec.refMaxPricePerKg
-          ? Math.round((spec.refMinPricePerKg + spec.refMaxPricePerKg) / 2 / 1000) * 1000
+        row.repSpec.refMinPricePerKg && row.repSpec.refMaxPricePerKg
+          ? Math.round((row.repSpec.refMinPricePerKg + row.repSpec.refMaxPricePerKg) / 2 / 1000) * 1000
           : null
-      next[spec.specCode] = { pricePerKg: mid }
-    } else {
-      delete next[spec.specCode]
+      next[row.repSpec.specCode] = { pricePerKg: mid }
     }
     onChange(next)
   }
 
-  const patchPrice = (code: string, pricePerKg: number | null) =>
-    onChange({ ...value, [code]: { pricePerKg } })
+  const patchSizePrice = (row: DeduplicatedSizeRow, pricePerKg: number | null) => {
+    const wasSelected = row.candidates.some((c) => Boolean(value[c.specCode]))
+    const next: OfferDrafts = { ...value }
+    for (const c of row.candidates) {
+      if (c.specCode !== row.repSpec.specCode) delete next[c.specCode]
+    }
+    if (wasSelected || (pricePerKg !== null && pricePerKg > 0)) {
+      next[row.repSpec.specCode] = { pricePerKg }
+    }
+    onChange(next)
+  }
 
-  const fillRefPrices = (list: SpecResponse[]) => {
+  const fillRefPrices = (sizeRows: DeduplicatedSizeRow[]) => {
     const hasSelected = Object.keys(value).length > 0
     const next: OfferDrafts = { ...value }
     const targets = hasSelected
-      ? list.filter((s) => Boolean(value[s.specCode]))
-      : list.filter((s) => s.sizeCode.toUpperCase() !== 'OUT')
+      ? sizeRows.filter((r) => r.candidates.some((c) => Boolean(value[c.specCode])))
+      : sizeRows.filter((r) => r.sizeCode !== 'OUT')
 
-    for (const s of targets) {
-      if (s.refMinPricePerKg && s.refMaxPricePerKg) {
-        const mid = Math.round((s.refMinPricePerKg + s.refMaxPricePerKg) / 2 / 1000) * 1000
-        next[s.specCode] = { pricePerKg: mid }
+    for (const r of targets) {
+      for (const c of r.candidates) {
+        if (c.specCode !== r.repSpec.specCode) delete next[c.specCode]
+      }
+      const refPrice =
+        r.repSpec.refMinPricePerKg && r.repSpec.refMaxPricePerKg
+          ? Math.round((r.repSpec.refMinPricePerKg + r.repSpec.refMaxPricePerKg) / 2 / 1000) * 1000
+          : parseRefFloorPrice(r.meta.refText)
+      if (refPrice) {
+        next[r.repSpec.specCode] = { pricePerKg: refPrice }
       }
     }
     onChange(next)
   }
 
-  const pricedEntries = rows
-    .filter((s) => value[s.specCode]?.pricePerKg && (value[s.specCode].pricePerKg ?? 0) > 0)
-    .map((s) => {
-      const price = value[s.specCode].pricePerKg!
-      const stdWeightG = standardSizeWeightG(crabType, s.sizeCode)
-      return { spec: s, price, perCrabEquiv: Math.round((price * stdWeightG) / 1000) }
-    })
-
-  const maxPerCrabEquiv = pricedEntries.length > 0 ? Math.max(...pricedEntries.map((x) => x.perCrabEquiv)) : null
-  const belowCostWarn = costPerCrab > 0 && maxPerCrabEquiv !== null && maxPerCrabEquiv < costPerCrab
-  const { errors } = validateOffers(value, rows)
-  const hasAnyRef = rows.some((s) => s.refMinPricePerKg && s.refMaxPricePerKg)
-
   return (
     <QueryView query={specs}>
-      {(list) =>
-        list.length === 0 ? (
-          <OpEmpty title="Loại cua này chưa có quy cách nào" />
-        ) : (
+      {(list) => {
+        const sizeRows = deduplicateSpecsBySize(list, crabType, value)
+        if (sizeRows.length === 0) {
+          return <OpEmpty title="Nhóm cua này chưa có cỡ thương phẩm nào" />
+        }
+
+        const { errors } = validateOffers(value, rawList, crabType)
+        const belowCostRows = sizeRows.filter((r) => {
+          const entry = value[r.repSpec.specCode]
+          if (!entry?.pricePerKg || entry.pricePerKg <= 0 || costPerCrab <= 0) return false
+          const estPerCrab = Math.round((entry.pricePerKg * r.meta.stdWeightG) / 1000)
+          return estPerCrab < costPerCrab
+        })
+
+        return (
           <>
             <div className="bf-offers__toolbar">
-              {costPerCrab > 0 && (
+              {costPerCrab > 0 ? (
                 <div className="bf-offers__cost-ref">
                   <span>Chi phí chuẩn mỗi con (Bước 1):</span>
                   <b className="rd-num">{formatVnd(costPerCrab)}</b>
                 </div>
+              ) : (
+                <span className="rd-muted" style={{ fontSize: 13 }}>
+                  Chọn các cỡ cua sẽ bán sỉ và nhập đơn giá mỗi kg.
+                </span>
               )}
-              {hasAnyRef && (
-                <OpBtn type="button" variant="ghost" sm onClick={() => fillRefPrices(list)}>
-                  Điền nhanh giá tham khảo
-                </OpBtn>
-              )}
+              <OpBtn type="button" variant="ghost" sm onClick={() => fillRefPrices(sizeRows)}>
+                Điền nhanh giá chợ tham khảo
+              </OpBtn>
             </div>
 
-            <OpNote tone="info">
-              Khoảng giá tham khảo theo mùa vụ từ dữ liệu giá lịch sử (kèm sai số MAPE), chỉ để đối chiếu và lưu vết cùng chào giá; không phải cam kết giá bán hay kết quả tài chính.
-            </OpNote>
+            <div className="bf-size-ledger">
+              {sizeRows.map((r) => {
+                const entry = value[r.repSpec.specCode]
+                const isSelected = Boolean(entry)
+                const price = entry?.pricePerKg ?? null
+                const priceOutOfRange =
+                  price !== null && price > 0 && (price < MIN_OFFER_PRICE || price > MAX_OFFER_PRICE)
+                const estPerCrab =
+                  price !== null && price > 0 ? Math.round((price * r.meta.stdWeightG) / 1000) : null
+                const isBelowCost = costPerCrab > 0 && estPerCrab !== null && estPerCrab < costPerCrab
 
-            <div className="bf-offers">
-              {list.map((s) => {
-                const o = value[s.specCode]
-                const stdWeightG = standardSizeWeightG(crabType, s.sizeCode)
-                const priceInvalid =
-                  o?.pricePerKg !== null &&
-                  o?.pricePerKg !== undefined &&
-                  o.pricePerKg > 0 &&
-                  (o.pricePerKg < MIN_OFFER_PRICE || o.pricePerKg > MAX_OFFER_PRICE)
+                const refDisplay =
+                  r.repSpec.refMinPricePerKg && r.repSpec.refMaxPricePerKg
+                    ? `${formatVnd(r.repSpec.refMinPricePerKg)} – ${formatVnd(r.repSpec.refMaxPricePerKg)}/kg`
+                    : r.meta.refText
+
+                const smallerThanInput =
+                  isSelected &&
+                  seedAvgWeightG !== null &&
+                  seedAvgWeightG > 0 &&
+                  r.meta.stdWeightG < seedAvgWeightG * 0.85
+                const matchesInput =
+                  !smallerThanInput &&
+                  seedAvgWeightG !== null &&
+                  seedAvgWeightG > 0 &&
+                  r.meta.stdWeightG >= seedAvgWeightG * 0.9
+
                 return (
-                  <div key={s.specCode} className={`bf-offer${o ? ' bf-offer--on' : ''}`}>
-                    <div className="bf-offer__head">
-                      <Checkbox checked={!!o} onChange={(on) => toggle(s, on)}>
-                        <b className="bf-offer__name">{s.name}</b>
-                      </Checkbox>
-                      <small className="bf-offer__ref rd-muted rd-num">
-                        Chuẩn ~{stdWeightG} g/con · Tham khảo: {refRange(s)}
-                      </small>
-                    </div>
-                    {o && (
-                      <div className="bf-offer__fields bf-offer__fields--single">
-                        <Field
-                          label="Giá bán mỗi kg (đ)"
-                          error={priceInvalid ? 'Giá bán phải từ 50.000 đến 5.000.000 đ/kg' : undefined}
-                        >
-                          <MoneyInput
-                            sm
-                            value={o.pricePerKg}
-                            onChange={(v) => patchPrice(s.specCode, v)}
-                            placeholder="ví dụ 550.000"
-                            aria-label={`Giá bán mỗi kg của ${s.name}`}
-                          />
-                        </Field>
+                  <div key={r.sizeCode} className={`bf-size-row${isSelected ? ' is-on' : ''}`}>
+                    <div className="bf-size-row__info">
+                      <div className="bf-size-row__title-line">
+                        <Checkbox checked={isSelected} onChange={(on) => toggleSize(r, on)}>
+                          <b className="bf-size-row__name">{r.meta.title}</b>
+                        </Checkbox>
+                        {smallerThanInput && (
+                          <OpBadge tone="warn">Nhỏ hơn cua đầu vào (~{seedAvgWeightG}g)</OpBadge>
+                        )}
+                        {matchesInput && <OpBadge tone="info">Phù hợp cỡ đầu vào</OpBadge>}
                       </div>
-                    )}
+                      <div className="bf-size-row__meta rd-num">
+                        Khung cân {r.meta.weightLabel} · Giá chợ tham khảo: {refDisplay}
+                      </div>
+                    </div>
+
+                    <div className="bf-size-row__input">
+                      <MoneyInput
+                        sm
+                        min={1}
+                        value={price}
+                        onChange={(v) => patchSizePrice(r, v)}
+                        placeholder="Nhập giá đ/kg"
+                        aria-label={`Giá bán mỗi kg của ${r.meta.title}`}
+                        aria-invalid={priceOutOfRange || undefined}
+                      />
+                    </div>
+
+                    <div className="bf-size-row__check">
+                      {estPerCrab !== null ? (
+                        isBelowCost ? (
+                          <OpBadge tone="danger">
+                            ~{formatVnd(estPerCrab)}/con · Thấp hơn vốn ({formatVnd(costPerCrab)})
+                          </OpBadge>
+                        ) : (
+                          <OpBadge tone="ok">~{formatVnd(estPerCrab)}/con</OpBadge>
+                        )
+                      ) : (
+                        <span className="rd-muted" style={{ fontSize: 12.5 }}>
+                          ~{r.meta.stdWeightG}g/con
+                        </span>
+                      )}
+                    </div>
                   </div>
                 )
               })}
             </div>
 
+            <p className="bf-shared-pool-note">
+              Các cỡ đang chọn dùng chung giỏ tối đa{' '}
+              <b>
+                {plannedQuantity && plannedQuantity > 0
+                  ? new Intl.NumberFormat('vi-VN').format(plannedQuantity)
+                  : '…'}{' '}
+                con
+              </b>{' '}
+              của Lô (thu hoạch cân thực tế cỡ nào giao cỡ đó, không cộng dồn số con).
+            </p>
+
             {errors.length > 0 && <OpNote tone="danger">{errors[0]}</OpNote>}
 
-            {belowCostWarn && (
-              <OpNote className="warn">
-                Kiểm tra lại đơn giá: mức giá bán mỗi kg cao nhất đang nhập quy đổi theo khối lượng chuẩn của quy cách ({formatVnd(maxPerCrabEquiv!)}) đang thấp hơn Chi phí chuẩn mỗi con ({formatVnd(costPerCrab)}). Vui lòng rà soát để tránh nhập nhầm đơn vị hoặc thiếu chữ số.
+            {belowCostRows.length > 0 && (
+              <OpNote tone="warn">
+                Cỡ <b>{belowCostRows.map((r) => r.meta.title).join(', ')}</b> đang có doanh thu ước tính mỗi con thấp hơn
+                Chi phí chuẩn mỗi con (<b>{formatVnd(costPerCrab)}</b>). Vui lòng kiểm tra lại đơn giá để tránh lỗ vốn trên từng con bán ra.
               </OpNote>
             )}
           </>
         )
-      }
+      }}
     </QueryView>
   )
 }

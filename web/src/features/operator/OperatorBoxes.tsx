@@ -5,8 +5,8 @@ import { useSearchParams } from 'react-router'
 import { Box, Grid3x3, Layers, Plus, Redo2, Trash2, Undo2 } from '../../shared/ui/icons'
 import type { CreateBoxRequest, PagedResultOfBatchResponse } from '../../shared/api/api.gen'
 import {
-  Field, Input, NumberInput, OpBtn, OpConfirm, OpEmpty, OpFacts, OpHeading, OpMore, OpNote, OpPanel, QueryView, Select,
-  errorMessage, http, toast, useGet, useSend,
+  Field, Input, OpBtn, OpConfirm, OpEmpty, OpFacts, OpHeading, OpLoading, OpNote, OpPanel, QueryView, Select,
+  errorMessage, http, toast, useGet,
 } from '../../shared/ui/console'
 import { useQueryClient } from '@tanstack/react-query'
 import { isEnded, num, type FarmBox } from './opA'
@@ -14,6 +14,12 @@ import BoxDetailPanel from './boxes/BoxDetailPanel'
 import Rack2DView from './boxes/Rack2DView'
 import RackWizardModal, { type EditRackTarget } from './boxes/RackWizardModal'
 import { PHASE_LEGEND, PHASE_STYLES } from './boxes/boxPalette'
+import {
+  advanceSlotCode,
+  findDuplicateSlotCode,
+  isValidSlotCode,
+  suggestNextSlotNumber,
+} from './boxes/numberingEngine'
 import type {
   BoxLayoutItem, BoxLayoutResponse, BulkBoxItemPatch, BulkUndoEntry, BulkUpdateBoxesRequest, BulkUpdateBoxesResponse,
   RemoveBoxesRequest, RemoveBoxesResponse, RenameRackRequest,
@@ -23,49 +29,6 @@ import './boxes/boxes.css'
 const Rack3DView = lazy(() => import('./boxes/twin3d/Rack3DView'))
 
 const DRAFT_KEY = 'crabshare.boxes.sessionState'
-
-function AddBoxDialog({ onClose }: { onClose: () => void }) {
-  const [slotCode, setSlotCode] = useState('')
-  const [rowCode, setRowCode] = useState('')
-  const [rackNo, setRackNo] = useState<number | null>(null)
-  const [tierNo, setTierNo] = useState<number | null>(null)
-  const [columnNo, setColumnNo] = useState<number | null>(null)
-  const create = useSend<FarmBox, CreateBoxRequest>('post', '/api/boxes', {
-    success: (b) => `Đã thêm hộp ${b.slotCode}.`,
-    onSuccess: onClose,
-    quietError: true,
-  })
-  const codeOk = /^[A-Za-z0-9 _-]+$/.test(slotCode.trim())
-  return (
-    <OpConfirm
-      title="Thêm một hộp lẻ"
-      confirmLabel="Thêm"
-      pending={create.isPending}
-      error={create.error}
-      disabled={!codeOk}
-      onClose={onClose}
-      onConfirm={() => create.mutate({
-        slotCode: slotCode.trim(),
-        rowCode: rowCode.trim() || null,
-        rackNo,
-        tierNo,
-        columnNo,
-      })}
-    >
-      <Field label="Số hộp" required error={slotCode && !codeOk ? 'Chỉ dùng chữ, số, gạch ngang.' : undefined}>
-        <Input value={slotCode} maxLength={30} onChange={(e) => setSlotCode(e.target.value)} placeholder="1741" autoFocus />
-      </Field>
-      <OpMore label="Vị trí trên kệ (tuỳ chọn)">
-        <div className="op-form__row">
-          <Field label="Dãy"><Input value={rowCode} maxLength={10} onChange={(e) => setRowCode(e.target.value)} placeholder="A" /></Field>
-          <Field label="Kệ"><NumberInput value={rackNo} max={32767} onChange={setRackNo} /></Field>
-          <Field label="Tầng"><NumberInput value={tierNo} max={32767} onChange={setTierNo} /></Field>
-          <Field label="Cột"><NumberInput value={columnNo} max={32767} onChange={setColumnNo} /></Field>
-        </div>
-      </OpMore>
-    </OpConfirm>
-  )
-}
 
 export default function OperatorBoxes() {
   const queryClient = useQueryClient()
@@ -81,7 +44,8 @@ export default function OperatorBoxes() {
 
   const [showWizard, setShowWizard] = useState(() => params.get('wizard') === '1')
   const [editRack, setEditRack] = useState<EditRackTarget | null>(null)
-  const [showAddSingle, setShowAddSingle] = useState(false)
+  const [isPlacingSingleBox, setIsPlacingSingleBox] = useState(false)
+  const [customPlacementCode, setCustomPlacementCode] = useState<string | null>(null)
   const [renameTarget, setRenameTarget] = useState<{ rowCode: string; rackNo: number; name: string } | null>(null)
   const [removeTarget, setRemoveTarget] = useState<{ label: string; slotIds: number[] } | null>(null)
 
@@ -136,6 +100,22 @@ export default function OperatorBoxes() {
   const layout = layoutQuery.data
   const items = layout?.items ?? []
   const stats = layout?.stats
+
+  const nextSuggestedCode = useMemo(() => String(suggestNextSlotNumber(items)), [items])
+  const effectivePlacementCode = customPlacementCode !== null ? customPlacementCode : nextSuggestedCode
+  const trimmedPlacementCode = effectivePlacementCode.trim()
+  const placementCodeError = useMemo(() => {
+    if (!trimmedPlacementCode) return 'Nhập số hộp muốn đặt.'
+    if (!isValidSlotCode(trimmedPlacementCode)) {
+      return 'Chỉ dùng chữ, số, khoảng trắng hoặc dấu gạch (- _).'
+    }
+    const dup = findDuplicateSlotCode(-1, trimmedPlacementCode, items)
+    if (dup) {
+      return `Trùng số hộp ${trimmedPlacementCode} đã có trong trại.`
+    }
+    return null
+  }, [trimmedPlacementCode, items])
+  const canPlaceSingleBox = !mutating && placementCodeError === null
 
   const visibleItems = useMemo(
     () => (batchCode ? items.filter((b) => b.batchCode === batchCode) : items),
@@ -376,6 +356,14 @@ export default function OperatorBoxes() {
 
   useEffect(() => {
     const onKeyDown = (e: KeyboardEvent) => {
+      if (e.key === 'Escape' && isPlacingSingleBox && !showWizard && !renameTarget && !removeTarget) {
+        const target = e.target as HTMLElement | null
+        if (target?.classList.contains('op-cell__input')) return
+        e.preventDefault()
+        setIsPlacingSingleBox(false)
+        setCustomPlacementCode(null)
+        return
+      }
       const tag = (e.target as HTMLElement | null)?.tagName
       if (tag === 'INPUT' || tag === 'TEXTAREA' || tag === 'SELECT') return
       if (!(e.ctrlKey || e.metaKey)) return
@@ -389,7 +377,76 @@ export default function OperatorBoxes() {
     }
     window.addEventListener('keydown', onKeyDown)
     return () => window.removeEventListener('keydown', onKeyDown)
-  }, [handleUndo, handleRedo])
+  }, [handleUndo, handleRedo, isPlacingSingleBox, showWizard, renameTarget, removeTarget])
+
+  const togglePlacementMode = useCallback(() => {
+    setActionErr(null)
+    setIsPlacingSingleBox((prev) => {
+      const next = !prev
+      setCustomPlacementCode(null)
+      if (next) {
+        setBatchCode('')
+        setPhaseFilter('')
+      }
+      return next
+    })
+  }, [])
+
+  const handlePlaceSingleBox = useCallback(async (
+    target: { rowCode: string; rackNo: number; rackName: string; tierNo: number; columnNo: number } | null,
+  ): Promise<boolean> => {
+    const code = trimmedPlacementCode
+    if (!code || placementCodeError || mutating) return false
+    setMutating(true)
+    setActionErr(null)
+    try {
+      const body: CreateBoxRequest = target
+        ? {
+            slotCode: code,
+            rowCode: target.rowCode,
+            rackNo: target.rackNo,
+            tierNo: target.tierNo,
+            columnNo: target.columnNo,
+          }
+        : {
+            slotCode: code,
+            rowCode: null,
+            rackNo: null,
+            tierNo: null,
+            columnNo: null,
+          }
+      const created = (await http.post<FarmBox>('/api/boxes', body)).data
+      const placedCode = (created?.slotCode ?? code).trim()
+      if (batchCode) setBatchCode('')
+      const [refreshed] = await Promise.all([
+        layoutQuery.refetch(),
+        queryClient.invalidateQueries({ queryKey: ['/api/boxes'] }),
+      ])
+      const freshItems = refreshed.data?.items ?? items
+      setCustomPlacementCode((prev) => (prev !== null ? advanceSlotCode(placedCode, freshItems) : null))
+      const placedSlot = freshItems.find(
+        (s) => s.slotCode?.trim().toLowerCase() === placedCode.toLowerCase(),
+      )
+      if (target && placedSlot) {
+        setHighlightedSlotId(placedSlot.slotId)
+        const isMobileSheet = typeof window !== 'undefined' && window.matchMedia('(max-width: 979px)').matches
+        if (!isMobileSheet) {
+          setSelectedSlotId(placedSlot.slotId)
+        }
+      }
+      toast(
+        target
+          ? `Đã đặt hộp #${placedCode} tại ${target.rackName} · T${target.tierNo} · C${target.columnNo}`
+          : `Đã thêm hộp #${placedCode} vào khu chưa xếp kệ.`,
+      )
+      return true
+    } catch (err) {
+      setActionErr(errorMessage(err))
+      return false
+    } finally {
+      setMutating(false)
+    }
+  }, [trimmedPlacementCode, placementCodeError, mutating, batchCode, layoutQuery, queryClient, items])
 
   // Thả cua liên tục: tự chọn ô trống đã gán số tiếp theo trên cùng kệ/dãy.
   const handleStockedAdvance = useCallback((currentSlotId: number) => {
@@ -432,7 +489,13 @@ export default function OperatorBoxes() {
                 <Redo2 size={14} /> Làm lại
               </button>
             </div>
-            <OpBtn type="button" variant="ghost" sm onClick={() => setShowAddSingle(true)}>
+            <OpBtn
+              type="button"
+              variant={isPlacingSingleBox ? 'primary' : 'ghost'}
+              sm
+              aria-pressed={isPlacingSingleBox}
+              onClick={togglePlacementMode}
+            >
               <Plus size={14} /> Thêm hộp lẻ
             </OpBtn>
             <OpBtn type="button" onClick={() => { setEditRack(null); setShowWizard(true) }}>
@@ -515,6 +578,54 @@ export default function OperatorBoxes() {
         />
       </div>
 
+      {isPlacingSingleBox && (
+        <div className="op-place-bar" role="region" aria-label="Thanh đặt hộp lẻ trực quan">
+          <div className="op-place-bar__main">
+            <label className="op-place-bar__code-field" htmlFor="op-place-next-code">
+              <span>Đang đặt hộp tiếp theo:</span>
+              <Input
+                id="op-place-next-code"
+                className="op-place-bar__input"
+                value={effectivePlacementCode}
+                maxLength={30}
+                aria-invalid={placementCodeError ? true : undefined}
+                onChange={(e) => setCustomPlacementCode(e.target.value)}
+                placeholder={nextSuggestedCode}
+              />
+            </label>
+            <span className="op-place-bar__hint">
+              Nhấp trực tiếp vào bất kỳ ô dấu (+) trên kệ 2D/3D để đặt hộp vào đúng tầng &amp; cột đó
+            </span>
+          </div>
+          <div className="op-place-bar__actions">
+            <OpBtn
+              type="button"
+              sm
+              variant="ghost"
+              disabled={!canPlaceSingleBox}
+              onClick={() => void handlePlaceSingleBox(null)}
+            >
+              <Plus size={14} /> Thêm vào khu chưa xếp kệ
+            </OpBtn>
+            <OpBtn
+              type="button"
+              sm
+              onClick={() => {
+                setIsPlacingSingleBox(false)
+                setCustomPlacementCode(null)
+              }}
+            >
+              Xong
+            </OpBtn>
+          </div>
+          {placementCodeError && (
+            <p className="op-place-bar__err" role="alert">
+              {placementCodeError}
+            </p>
+          )}
+        </div>
+      )}
+
       <QueryView query={layoutQuery}>
         {(data) => data.items.length === 0 ? (
           <OpEmpty title="Trại chưa dựng kệ hộp nuôi nào">
@@ -550,6 +661,11 @@ export default function OperatorBoxes() {
                     onResizeRack={handleOpenResizeRack}
                     onDeleteRack={(r, no, name, ids) => void handleDeleteRack(r, no, name, ids)}
                     onDraftDirtyChange={setDraftDirty}
+                    isPlacingSingleBox={isPlacingSingleBox}
+                    nextPlacementCode={trimmedPlacementCode || nextSuggestedCode}
+                    canPlaceSingleBox={canPlaceSingleBox}
+                    onPlaceBox={(target) => void handlePlaceSingleBox(target)}
+                    onPlaceLooseBox={() => void handlePlaceSingleBox(null)}
                   />
                 ) : (
                   <>
@@ -567,13 +683,19 @@ export default function OperatorBoxes() {
                       <span className="rd-muted">Bấm vào một hộp để chọn giàn cần xoá.</span>
                     )}
                   </div>
-                  <Suspense fallback={<p className="rd-muted" style={{ padding: 24 }}>Đang tải mô hình 3D…</p>}>
+                  <Suspense fallback={<OpLoading label="Đang tải mô hình 3D…" />}>
                     <Rack3DView
                       items={visibleItems}
+                      allFarmSlots={data.items}
                       selectedSlotId={selectedSlotId}
                       highlightedSlotId={highlightedSlotId}
                       focusToken={focusToken}
                       onSelectSlot={setSelectedSlotId}
+                      isPlacingSingleBox={isPlacingSingleBox}
+                      nextPlacementCode={trimmedPlacementCode || nextSuggestedCode}
+                      canPlaceSingleBox={canPlaceSingleBox}
+                      onPlaceBox={(target) => void handlePlaceSingleBox(target)}
+                      onSwitchTo2D={() => switchView('2d')}
                     />
                   </Suspense>
                   </>
@@ -621,7 +743,6 @@ export default function OperatorBoxes() {
           onClose={() => { setShowWizard(false); setEditRack(null) }}
         />
       )}
-      {showAddSingle && <AddBoxDialog onClose={() => { setShowAddSingle(false); void refreshLayout() }} />}
       {renameTarget && (
         <OpConfirm
           title="Đổi tên kệ"

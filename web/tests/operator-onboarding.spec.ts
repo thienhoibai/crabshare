@@ -578,3 +578,118 @@ test('điền mới trên /dang-ky-ho-nuoi bấm Gửi hồ sơ xét duyệt l�
   expect(api.sent('POST', '/api/operators/me/farm-photos')).toHaveLength(1)
   expect(api.sent('POST', '/api/operators/me/submit')).toHaveLength(1)
 })
+
+test('gửi hồ sơ xét duyệt: giữ trạng thái đang gửi suốt lúc tải tệp, khoá đóng hộp thoại và chặn gửi trùng request', async ({ page, api }) => {
+  let app: OperatorResponse | null = null
+  let docs: { documentId: number; docType: string; contentType: string; note: null; uploadedAt: string }[] = []
+  let releaseUpload!: () => void
+  const uploadGate = new Promise<void>((resolve) => { releaseUpload = resolve })
+  let releaseSubmit!: () => void
+  const submitGate = new Promise<void>((resolve) => { releaseSubmit = resolve })
+
+  const customer = userOf('Customer')
+  api.get('/api/operators/me', () => app ?? reply(404, { status: 404, detail: 'Chưa có hồ sơ hộ nuôi.' }))
+  api.get('/api/me/party', { ...party, partyType: 'Household', registrationNo: null })
+  api.put('/api/me/party', (call) => ({ ...party, ...(call.body as Record<string, unknown>) }))
+  api.get('/api/me/party/documents', () => docs)
+  api.post('/api/me/party/documents', () => {
+    docs = [{ documentId: 500, docType: 'BusinessRegistration', contentType: 'image/png', note: null, uploadedAt: '2026-12-06T00:00:00Z' }]
+    return docs[0]
+  })
+  api.get('/api/me/party/documents/500/file', file(PNG, 'image/png'))
+  api.post('/api/operators', (call) => {
+    app = { ...draftApp, ...(call.body as Partial<OperatorResponse>) }
+    return app
+  })
+  api.put('/api/operators/me', (call) => {
+    app = { ...(app ?? draftApp), ...(call.body as Partial<OperatorResponse>) }
+    return app
+  })
+  api.post('/api/auth/refresh', () => ({
+    accessToken: 'refreshed-operator-token',
+    expiresAt: '2099-01-01T00:00:00Z',
+    user: { ...customer, roles: ['Customer', 'OperatorMember'], operatorId: 21 },
+  }))
+  api.post('/api/operators/me/farm-photos', async () => {
+    await uploadGate
+    const photos = [...(app?.farmPhotos ?? []), { photoId: 1, createdAt: '2026-12-05T10:00:00Z' }]
+    app = { ...(app ?? draftApp), hasFarmPhoto: true, farmPhotos: photos }
+    return photos[0]
+  })
+  api.get('/api/operators/me/farm-photos/1', file(PNG, 'image/png'))
+  api.post('/api/operators/me/submit', async () => {
+    await submitGate
+    app = { ...(app ?? draftApp), hasFarmPhoto: true, status: 'Submitted', submittedAt: '2026-12-05T10:01:00Z', canEdit: false, canSubmit: false }
+    return app
+  })
+
+  await page.route('https://tile.openstreetmap.org/**', (route) => route.fulfill({ status: 204 }))
+  await page.context().grantPermissions(['geolocation'])
+  await page.context().setGeolocation({ latitude: 8.76, longitude: 105.00 })
+
+  await signIn(page, customer)
+  await page.goto('/dang-ky-ho-nuoi')
+
+  await page.getByLabel('Tên hộ kinh doanh').fill('Hộ kinh doanh Viên Nuôi Cua')
+  await page.getByLabel(/Mã số thuế \/ Số CCCD chủ hộ \(12 chữ số\)/).fill('099000000099')
+  await page.getByLabel('Số Giấy chứng nhận đăng ký hộ kinh doanh').fill('HKD-99-001')
+  await page.getByRole('combobox', { name: 'Tỉnh / Thành phố' }).click()
+  await page.getByPlaceholder(/Tìm tỉnh, thành phố/).fill('ca mau')
+  await page.getByRole('option', { name: 'Tỉnh Cà Mau' }).click()
+  await page.getByRole('combobox', { name: /^Phường \/ Xã/ }).click()
+  await page.getByRole('combobox', { name: /^Phường \/ Xã/ }).fill('nam can')
+  await page.getByRole('option', { name: 'Xã Năm Căn' }).click()
+  await page.getByLabel('Địa chỉ cơ sở nuôi chính (Cơ sở 1)').fill('Ấp Kinh Tắc')
+  await page.getByRole('button', { name: 'Dùng vị trí hiện tại' }).click()
+  await page.getByRole('button', { name: 'Ghim tại tâm bản đồ' }).click()
+  await page.locator('#op-reg-business-cert').setInputFiles({
+    name: 'dkhkd.png', mimeType: 'image/png', buffer: PNG,
+  })
+  await page.getByLabel(/^Ảnh dàn nuôi và hộp có số/).setInputFiles([
+    { name: 'farm-1.png', mimeType: 'image/png', buffer: PNG },
+  ])
+
+  await page.getByRole('button', { name: 'Gửi hồ sơ xét duyệt' }).click()
+  const dialog = page.getByRole('dialog', { name: 'Gửi hồ sơ xét duyệt' })
+  await expect(dialog).toBeVisible()
+
+  // Bấm gửi hai lần liên tiếp trong cùng một tick (double-submit) vẫn chỉ được phép phát 1 lượt request.
+  await dialog.locator('form').evaluate((form: HTMLFormElement) => {
+    form.requestSubmit()
+    form.requestSubmit()
+  })
+
+  // Sau khi /api/auth/refresh đổi JWT giữa luồng, hộp thoại xác nhận KHÔNG được tự tắt hay mất loading.
+  await expect.poll(() => api.sent('POST', '/api/auth/refresh')).toHaveLength(1)
+  await expect.poll(() => api.sent('POST', '/api/operators/me/farm-photos')).toHaveLength(1)
+  await expect(dialog).toBeVisible()
+  await expect(dialog.getByRole('button', { name: 'Đang gửi…' })).toBeDisabled()
+  await expect(dialog.locator('.op-spin').first()).toBeVisible()
+  await expect(dialog.getByRole('button', { name: 'Đóng', exact: true }).first()).toBeDisabled()
+  await expect(dialog.getByRole('button', { name: 'Đóng', exact: true }).last()).toBeDisabled()
+
+  // Bấm Esc hoặc thử submit lại khi đang tải ảnh cũng không đóng hộp thoại và không bắn thêm request.
+  await page.keyboard.press('Escape')
+  await expect(dialog).toBeVisible()
+  await dialog.locator('form').evaluate((form: HTMLFormElement) => form.requestSubmit())
+  await expect(page.locator('button', { hasText: /Đang gửi hồ sơ|Gửi hồ sơ xét duyệt/ })).toBeDisabled()
+
+  expect(api.sent('PUT', '/api/me/party')).toHaveLength(1)
+  expect(api.sent('POST', '/api/operators')).toHaveLength(1)
+  expect(api.sent('POST', '/api/me/party/documents')).toHaveLength(1)
+  expect(api.sent('POST', '/api/operators/me/farm-photos')).toHaveLength(1)
+
+  releaseUpload()
+  await expect.poll(() => api.sent('POST', '/api/operators/me/submit')).toHaveLength(1)
+  await expect(dialog).toBeVisible()
+  await expect(dialog.getByRole('button', { name: 'Đang gửi…' })).toBeDisabled()
+
+  releaseSubmit()
+  await expect(page).toHaveURL(/\/operator$/)
+  await expect(page.getByText('Tiến trình kích hoạt hộ nuôi')).toBeVisible()
+  expect(api.sent('PUT', '/api/me/party')).toHaveLength(1)
+  expect(api.sent('POST', '/api/operators')).toHaveLength(1)
+  expect(api.sent('POST', '/api/me/party/documents')).toHaveLength(1)
+  expect(api.sent('POST', '/api/operators/me/farm-photos')).toHaveLength(1)
+  expect(api.sent('POST', '/api/operators/me/submit')).toHaveLength(1)
+})

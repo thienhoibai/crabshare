@@ -1,4 +1,4 @@
-/* Giao diện dùng chung cho trang Hồ sơ & Bảo mật của mọi vai trò (xây trên biến màu .rd và thành phần .op-*). */
+/* Giao diện dùng chung cho trang Hồ sơ & Bảo mật của mọi vai trò (xây trên tokens.css và thành phần .op-*). */
 
 .pf-hero {
   display: flex;
@@ -7,9 +7,14 @@
   align-items: center;
   gap: 18px;
   padding: clamp(18px, 2.4vw, 26px);
-  border-radius: 26px;
-  background: linear-gradient(135deg, var(--surface) 0%, color-mix(in srgb, var(--accent) 6%, var(--surface)) 100%);
-  border: 1px solid var(--line);
+  border-radius: var(--radius-xl, 24px);
+  background: linear-gradient(
+    135deg,
+    var(--surface, var(--cs-surface, #ffffff)) 0%,
+    color-mix(in srgb, var(--cs-accent, var(--accent, #ec5a1f)) 6%, var(--surface, var(--cs-surface, #ffffff))) 100%
+  );
+  border: 1px solid var(--line, var(--cs-line, rgba(21, 19, 15, 0.1)));
+  min-width: 0;
 }
 
 .pf-hero__id {
@@ -21,17 +26,29 @@
 }
 
 .pf-hero__avatar {
+  position: relative;
   width: 60px;
   height: 60px;
   flex: none;
-  border-radius: 20px;
+  border-radius: var(--radius-lg, 18px);
   display: grid;
   place-items: center;
-  background: var(--dark);
-  color: var(--on-dark);
+  background: var(--cs-dark, var(--dark, #15130f));
+  color: var(--cs-on-dark, var(--on-dark, #f3efe7));
   font-size: 20px;
   font-weight: 700;
   letter-spacing: 0.02em;
+}
+
+.pf-hero__dot {
+  position: absolute;
+  right: -3px;
+  bottom: -3px;
+  width: 13px;
+  height: 13px;
+  border-radius: 50%;
+  background: var(--cs-ok-bright, #3fcf8e);
+  border: 2.5px solid var(--surface, var(--cs-surface, #ffffff));
 }
 
 .pf-hero__body {
@@ -50,8 +67,8 @@
 
 .pf-hero__sub {
   margin: 0;
-  font-size: 14px;
-  color: var(--muted);
+  font-size: var(--text-sm, 0.875rem);
+  color: var(--muted, var(--cs-muted, #6b655a));
   overflow-wrap: anywhere;
 }
 
@@ -65,14 +82,15 @@
 .pf-hero__meta {
   display: flex;
   flex-wrap: wrap;
-  gap: 12px 20px;
+  gap: 10px 20px;
   padding-top: 4px;
   font-size: 13px;
-  color: var(--muted);
+  color: var(--muted, var(--cs-muted, #6b655a));
+  font-variant-numeric: tabular-nums;
 }
 
 .pf-hero__meta b {
-  color: var(--fg);
+  color: var(--fg, var(--cs-ink, #15130f));
   font-weight: 600;
 }
 
@@ -88,6 +106,7 @@
   display: grid;
   grid-template-columns: repeat(3, minmax(0, 1fr));
   gap: 12px;
+  min-width: 0;
 }
 
 @media (max-width: 900px) {
@@ -101,18 +120,23 @@
   gap: 6px;
   align-content: start;
   padding: 16px 18px;
-  border-radius: 20px;
-  background: var(--surface);
-  border: 1px solid var(--line);
+  border-radius: var(--radius-lg, 18px);
+  background: var(--surface, var(--cs-surface, #ffffff));
+  border: 1px solid var(--line, var(--cs-line, rgba(21, 19, 15, 0.1)));
   color: inherit;
   text-align: left;
-  transition: border-color 0.2s, background-color 0.2s;
+  min-width: 0;
+  transition:
+    border-color var(--dur-fast, 150ms) var(--ease-out, ease-out),
+    background-color var(--dur-fast, 150ms) var(--ease-out, ease-out),
+    transform var(--dur-fast, 150ms) var(--ease-out, ease-out);
 }
 
 a.pf-step:hover,
 button.pf-step:hover {
-  border-color: var(--fg);
-  background: color-mix(in srgb, var(--input) 60%, var(--surface));
+  border-color: var(--fg, var(--cs-ink, #15130f));
+  background: color-mix(in srgb, var(--input, var(--cs-input, #f7f5f0)) 60%, var(--surface, var(--cs-surface, #ffffff)));
+  transform: translateY(-1px);
 }
 
 .pf-step__head {
@@ -126,7 +150,7 @@ button.pf-step:hover {
 
 .pf-step__sub {
   font-size: 13px;
-  color: var(--muted);
+  color: var(--muted, var(--cs-muted, #6b655a));
   line-height: 1.45;
   overflow-wrap: anywhere;
 }
@@ -138,10 +162,185 @@ button.pf-step:hover {
   margin-top: 2px;
   font-size: 13px;
   font-weight: 600;
-  color: var(--fg);
+  color: var(--fg, var(--cs-ink, #15130f));
 }
 
-/* Danh sách thẻ địa điểm / nguyên tắc gọn. */
+/* ---------- Bố cục SaaS/Fintech/B2B 2 cột (Layout Mode A: điều hướng neo bên trái + các trụ cột xếp dọc) ---------- */
+.pf-shell {
+  display: grid;
+  grid-template-columns: 252px minmax(0, 1fr);
+  gap: 22px;
+  align-items: start;
+  min-width: 0;
+}
+
+.pf-rail {
+  position: sticky;
+  top: 24px;
+  display: grid;
+  gap: 16px;
+  min-width: 0;
+}
+
+.pf-nav {
+  display: grid;
+  gap: 4px;
+  padding: 10px;
+  border-radius: var(--radius-xl, 24px);
+  background: var(--surface, var(--cs-surface, #ffffff));
+  border: 1px solid var(--line, var(--cs-line, rgba(21, 19, 15, 0.1)));
+}
+
+.pf-nav__label {
+  margin: 4px 10px 6px;
+  font-size: 11px;
+  font-weight: 700;
+  letter-spacing: 0.08em;
+  text-transform: uppercase;
+  color: var(--muted, var(--cs-muted, #6b655a));
+}
+
+.pf-nav__item {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  width: 100%;
+  min-height: 40px;
+  padding: 8px 12px;
+  border-radius: var(--radius-md, 12px);
+  font-size: 14px;
+  font-weight: 500;
+  color: var(--muted, var(--cs-muted, #6b655a));
+  text-align: left;
+  transition:
+    background-color var(--dur-fast, 150ms) var(--ease-out, ease-out),
+    color var(--dur-fast, 150ms) var(--ease-out, ease-out);
+}
+
+.pf-nav__item svg {
+  flex: none;
+}
+
+.pf-nav__item > span {
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.pf-nav__item:hover {
+  color: var(--fg, var(--cs-ink, #15130f));
+  background: var(--input, var(--cs-input, #f7f5f0));
+}
+
+.pf-nav__item.is-active {
+  color: var(--fg, var(--cs-ink, #15130f));
+  background: color-mix(in srgb, var(--cs-accent, var(--accent, #ec5a1f)) 11%, var(--surface, var(--cs-surface, #ffffff)));
+  font-weight: 600;
+}
+
+.pf-nav__item.is-active svg {
+  color: var(--cs-accent, var(--accent, #ec5a1f));
+}
+
+.pf-nav__badge {
+  margin-left: auto;
+  flex: none;
+  font-size: 11px;
+  font-weight: 700;
+  padding: 2px 7px;
+  border-radius: var(--radius-pill, 999px);
+  background: var(--input, var(--cs-input, #f7f5f0));
+  color: var(--muted, var(--cs-muted, #6b655a));
+  font-variant-numeric: tabular-nums;
+}
+
+.pf-rail__extra {
+  display: grid;
+  gap: 14px;
+  padding: 18px;
+  border-radius: var(--radius-xl, 24px);
+  background: var(--surface, var(--cs-surface, #ffffff));
+  border: 1px solid var(--line, var(--cs-line, rgba(21, 19, 15, 0.1)));
+  min-width: 0;
+}
+
+.pf-rail__extra:empty {
+  display: none;
+}
+
+.pf-content {
+  display: grid;
+  gap: 18px;
+  min-width: 0;
+}
+
+.pf-pillar {
+  display: grid;
+  gap: 14px;
+  min-width: 0;
+  scroll-margin-top: 24px;
+}
+
+.pf-tab-panel {
+  display: grid;
+  gap: 16px;
+  min-width: 0;
+}
+
+@media (max-width: 959px) {
+  .pf-shell {
+    display: flex;
+    flex-direction: column;
+    gap: 16px;
+  }
+
+  .pf-rail {
+    display: contents;
+  }
+
+  .pf-nav {
+    order: 1;
+    display: flex;
+    flex-wrap: nowrap;
+    gap: 6px;
+    overflow-x: auto;
+    padding: 6px;
+    border-radius: var(--radius-pill, 999px);
+    scrollbar-width: none;
+  }
+
+  .pf-nav::-webkit-scrollbar {
+    display: none;
+  }
+
+  .pf-nav__label {
+    display: none;
+  }
+
+  .pf-nav__item {
+    width: auto;
+    flex: none;
+    min-height: 38px;
+    padding: 7px 14px;
+    border-radius: var(--radius-pill, 999px);
+    white-space: nowrap;
+  }
+
+  .pf-content {
+    order: 2;
+  }
+
+  .pf-rail__extra {
+    order: 3;
+  }
+
+  .pf-pillar {
+    scroll-margin-top: 76px;
+  }
+}
+
+/* ---------- Thẻ dữ liệu & danh sách bên trong trụ cột ---------- */
 .pf-list {
   display: grid;
   gap: 10px;
@@ -157,9 +356,10 @@ button.pf-step:hover {
   align-items: flex-start;
   gap: 10px 14px;
   padding: 14px 16px;
-  border-radius: 18px;
-  background: var(--input);
-  border: 1px solid var(--line);
+  border-radius: var(--radius-lg, 18px);
+  background: var(--input, var(--cs-input, #f7f5f0));
+  border: 1px solid var(--line, var(--cs-line, rgba(21, 19, 15, 0.1)));
+  min-width: 0;
 }
 
 .pf-list__main {
@@ -171,11 +371,12 @@ button.pf-step:hover {
 
 .pf-list__main b {
   font-size: 15px;
+  overflow-wrap: anywhere;
 }
 
 .pf-list__main small {
   font-size: 13px;
-  color: var(--muted);
+  color: var(--muted, var(--cs-muted, #6b655a));
   line-height: 1.45;
   overflow-wrap: anywhere;
 }
@@ -194,20 +395,21 @@ button.pf-step:hover {
   gap: 10px;
   font-size: 14px;
   line-height: 1.5;
-  color: var(--muted);
+  color: var(--muted, var(--cs-muted, #6b655a));
 }
 
 .pf-rules li svg {
   flex: none;
   margin-top: 2px;
-  color: var(--ok-ink);
+  color: var(--ok-ink, var(--cs-ok, #1d8a5a));
 }
 
 .pf-aside-group {
   display: grid;
   gap: 10px;
   padding-top: 12px;
-  border-top: 1px solid var(--line);
+  border-top: 1px solid var(--line, var(--cs-line, rgba(21, 19, 15, 0.1)));
+  min-width: 0;
 }
 
 .pf-aside-group:first-child {
@@ -221,7 +423,62 @@ button.pf-step:hover {
   font-weight: 700;
   letter-spacing: 0.08em;
   text-transform: uppercase;
-  color: var(--muted);
+  color: var(--muted, var(--cs-muted, #6b655a));
+}
+
+.pf-kyc-qr {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: flex-start;
+  gap: 20px;
+}
+
+.pf-kyc-qr__code {
+  flex: none;
+  padding: 8px;
+  border-radius: var(--radius-md, 12px);
+  background: #ffffff;
+  border: 1px solid var(--line, var(--cs-line, rgba(21, 19, 15, 0.1)));
+}
+
+.pf-loading {
+  display: grid;
+  gap: 16px;
+}
+
+/* Đảm bảo nút hiện/ẩn mật khẩu căn chỉnh chuẩn cả khi auth.css chưa được nạp. */
+.pf-shell .auth-password-toggle,
+.pf-tab-panel .auth-password-toggle,
+.op-modal__box .auth-password-toggle {
+  position: absolute;
+  inset-block-start: 50%;
+  inset-inline-end: 2px;
+  translate: 0 -50%;
+  display: grid;
+  place-items: center;
+  width: 44px;
+  height: 44px;
+  border-radius: var(--radius-sm, 8px);
+  color: var(--muted, var(--cs-muted, #6b655a));
+  transition: color var(--dur-fast, 150ms), background-color var(--dur-fast, 150ms);
+}
+
+.pf-shell .auth-password-toggle:hover,
+.pf-tab-panel .auth-password-toggle:hover,
+.op-modal__box .auth-password-toggle:hover {
+  color: var(--fg, var(--cs-ink, #15130f));
+  background: var(--input, var(--cs-input, #f7f5f0));
+}
+
+/* Điều chỉnh nhẹ cho Admin Console để giữ mật độ thông tin sắc nét của .o2--admin. */
+.o2--admin .pf-hero,
+.o2--admin .pf-nav,
+.o2--admin .pf-rail__extra {
+  border-radius: var(--radius-md, 12px);
+}
+
+.o2--admin .pf-hero__avatar {
+  border-radius: var(--radius-md, 12px);
 }
 
 @media (max-width: 640px) {
@@ -232,7 +489,14 @@ button.pf-step:hover {
   .pf-hero__avatar {
     width: 48px;
     height: 48px;
-    border-radius: 16px;
+    border-radius: 14px;
     font-size: 17px;
+  }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .pf-step,
+  .pf-nav__item {
+    transition: none;
   }
 }

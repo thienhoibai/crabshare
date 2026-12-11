@@ -3,7 +3,7 @@ import { ArrowLeft, ArrowRight, LoaderCircle } from '../../shared/ui/icons'
 import { Link, useNavigate, useSearchParams } from 'react-router'
 import { errorMessage } from '../../shared/api/http'
 import { useAuthStore } from '../../shared/auth/authStore'
-import { Field, OpBtn, OpNote } from '../../shared/ui/console'
+import { Field, OpBtn, OpLoading, OpNote } from '../../shared/ui/console'
 import AuthLayout from './AuthLayout'
 import PasswordInput from './PasswordInput'
 import { useResetPassword, useVerifyResetToken } from './authApi'
@@ -77,7 +77,7 @@ export default function ResetPasswordPage() {
           <Link className="auth-back-link" to="/quen-mat-khau">Yêu cầu liên kết mới</Link>
         </div>
       ) : verify.isPending ? (
-        <p className="auth-sublead">Đang kiểm tra liên kết khôi phục…</p>
+        <OpLoading label="Đang kiểm tra liên kết khôi phục…" />
       ) : verify.isError ? (
         <div className="op-form">
           <div role="alert"><OpNote tone="danger">{errorMessage(verify.error)}</OpNote></div>

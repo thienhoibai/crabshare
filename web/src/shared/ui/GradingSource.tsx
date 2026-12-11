@@ -1,4 +1,6 @@
-import { useId, useState } from 'react'
+import { useRef, useState } from 'react'
+import * as Popover from '@radix-ui/react-popover'
+import { Question } from './icons'
 import './grading-source.css'
 
 const standard = 'https://file2.foodmate.net/wenku2024/TSCFA0014-2024.pdf'
@@ -49,38 +51,126 @@ const topics = {
 }
 
 export function ConditionFormulaLink() {
-  return <a className="grading-formula-link" href={conditionStandard} target="_blank" rel="noopener noreferrer"
-    title="Mở công thức (3) trong T/SCFA 0014-2024, mục 7.5.3">{conditionFormula}</a>
+  return (
+    <a
+      className="grading-formula-link"
+      href={conditionStandard}
+      target="_blank"
+      rel="noopener noreferrer"
+      title="Mở công thức (3) trong T/SCFA 0014-2024, mục 7.5.3"
+    >
+      {conditionFormula}
+    </a>
+  )
 }
 
 export function GradingSource({ topic, alignEnd = false }: { topic: keyof typeof topics; alignEnd?: boolean }) {
   const { name, description, links } = topics[topic]
-  const id = useId()
+  const hostRef = useRef<HTMLSpanElement>(null)
+  const closedByEscapeRef = useRef(false)
+  const suppressFocusOpenRef = useRef(false)
+  const [hostEl, setHostEl] = useState<HTMLSpanElement | null>(null)
   const [open, setOpen] = useState(false)
   const [pinned, setPinned] = useState(false)
-  const close = () => { setPinned(false); setOpen(false) }
+  const close = () => {
+    setPinned(false)
+    setOpen(false)
+  }
 
-  return <span className={`grading-source${alignEnd ? ' grading-source--end' : ''}`}
-    onPointerEnter={event => { if (event.pointerType === 'mouse') setOpen(true) }}
-    onPointerLeave={event => {
-      if (!pinned && !event.currentTarget.contains(document.activeElement)) setOpen(false)
-    }}
-    onBlur={event => { if (!event.currentTarget.contains(event.relatedTarget)) close() }}
-    onKeyDown={event => {
-      if (event.key === 'Escape' && open) {
-        event.stopPropagation()
-        event.currentTarget.querySelector('button')?.focus()
-        close()
-      }
-    }}>
-    <button type="button" aria-label={`Nguồn · ${name}`} aria-expanded={open} aria-controls={id}
-      onFocus={() => setOpen(true)}
-      onClick={() => { if (pinned) close(); else { setOpen(true); setPinned(true) } }}>?</button>
-    <span id={id} className="grading-source__panel" hidden={!open}>
-      <span className="grading-source__body">
-        <span>{description}</span>
-        {links.map(([label, href]) => <a key={href} href={href} target="_blank" rel="noopener noreferrer">{label}</a>)}
-      </span>
+  const portalContainer = (hostEl?.closest('[role="dialog"]') as HTMLElement | null) ?? hostEl ?? undefined
+
+  return (
+    <span
+      ref={(el) => {
+        hostRef.current = el
+        setHostEl(el)
+      }}
+      className={`grading-source${alignEnd ? ' grading-source--end' : ''}`}
+      onPointerEnter={(event) => {
+        if (event.pointerType === 'mouse') setOpen(true)
+      }}
+      onPointerLeave={(event) => {
+        const next = event.relatedTarget instanceof Element ? event.relatedTarget : null
+        if (next?.closest('.grading-source__panel')) return
+        if (event.pointerType === 'mouse' && !pinned && !event.currentTarget.contains(document.activeElement)) {
+          setOpen(false)
+        }
+      }}
+      onBlur={(event) => {
+        const next = event.relatedTarget as Node | null
+        if (next instanceof Element && next.closest('.grading-source__panel')) return
+        if (!event.currentTarget.contains(next)) close()
+      }}
+    >
+      <Popover.Root
+        open={open}
+        onOpenChange={(next) => {
+          if (!next) close()
+        }}
+      >
+        <Popover.Trigger asChild>
+          <button
+            type="button"
+            className="grading-source__trigger"
+            aria-label={`Nguồn · ${name}`}
+            aria-expanded={open}
+            onFocus={() => {
+              if (suppressFocusOpenRef.current) {
+                suppressFocusOpenRef.current = false
+                return
+              }
+              setOpen(true)
+            }}
+            onClick={(event) => {
+              event.preventDefault()
+              if (pinned) close()
+              else {
+                setPinned(true)
+                setOpen(true)
+              }
+            }}
+          >
+            <Question size={13} weight="bold" aria-hidden="true" />
+          </button>
+        </Popover.Trigger>
+        <Popover.Portal container={portalContainer}>
+          <Popover.Content
+            className="grading-source__panel"
+            align={alignEnd ? 'end' : 'start'}
+            sideOffset={5}
+            collisionPadding={12}
+            onPointerLeave={(event) => {
+              const next = event.relatedTarget instanceof Element ? event.relatedTarget : null
+              if (next && hostRef.current?.contains(next)) return
+              if (event.pointerType === 'mouse' && !pinned && !hostRef.current?.contains(document.activeElement)) {
+                setOpen(false)
+              }
+            }}
+            onOpenAutoFocus={(event) => event.preventDefault()}
+            onEscapeKeyDown={() => {
+              closedByEscapeRef.current = true
+            }}
+            onCloseAutoFocus={(event) => {
+              event.preventDefault()
+              if (closedByEscapeRef.current) {
+                closedByEscapeRef.current = false
+                suppressFocusOpenRef.current = true
+                hostRef.current?.querySelector('button')?.focus()
+                queueMicrotask(() => { suppressFocusOpenRef.current = false })
+              }
+            }}
+          >
+            <span className="grading-source__body">
+              <span>{description}</span>
+              {links.map(([label, href]) => (
+                <a key={href} href={href} target="_blank" rel="noopener noreferrer">
+                  {label}
+                </a>
+              ))}
+            </span>
+          </Popover.Content>
+        </Popover.Portal>
+      </Popover.Root>
     </span>
-  </span>
+  )
 }

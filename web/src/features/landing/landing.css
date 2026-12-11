@@ -1,25 +1,25 @@
 .ld {
-  --forest-950: #10291f;
-  --forest-900: #193d30;
+  --forest-950: var(--cs-forest-900, #10291f);
+  --forest-900: var(--cs-forest-800, #193d30);
   --forest-800: #214b3b;
   --forest-600: #315e4b;
   --forest-500: #427453;
   --leaf: #c1d5b8;
   --sun: #f5cca1;
-  --paper: #faf9f4;
+  --paper: var(--cs-paper-warm, #faf9f4);
   --paper-2: #edf0e8;
-  --card: #fff;
+  --card: var(--cs-surface, #fff);
   --ink: #162c25;
   --muted: #52635b;
   --line: #d8dfd5;
   --accent: #ff743f;
   --accent-hover: #ff8c60;
-  --on-accent: #251307;
-  --accent-ink: #a43514;
+  --on-accent: var(--cs-on-accent, #1a0a04);
+  --accent-ink: var(--cs-accent-ink, #a43514);
   --ok: #398254;
   --tint: #e6efdf;
-  --ease: cubic-bezier(.22, 1, .36, 1);
-  --display-serif: Georgia, 'Times New Roman', serif;
+  --ease: var(--ease-out);
+  --display-serif: var(--font-serif);
   background: var(--paper);
   color: var(--ink);
   font-family: var(--font-sans);
@@ -36,10 +36,10 @@
 .ld ::selection { background: #e1ebcd; color: var(--ink); }
 .ld [id] { scroll-margin-top: calc(var(--nav-h) + 12px); }
 .ld-wrap { width: min(calc(100% - var(--gut) * 2), 1320px); margin-inline: auto; }
-.ld-skip { position: fixed; top: 8px; left: 8px; z-index: 60; padding: 10px 14px; background: var(--card); color: var(--ink); translate: 0 -200%; }
+.ld-skip { position: fixed; top: 8px; left: 8px; z-index: var(--z-drawer, 60); padding: 10px 14px; border-radius: var(--radius-sm, 8px); background: var(--card); color: var(--ink); translate: 0 -200%; }
 .ld-skip:focus { translate: 0; }
 
-.ld-btn { display: inline-flex; align-items: center; justify-content: center; gap: 10px; min-height: 44px; padding: 0 18px; border-radius: 5px; font-size: 15px; font-weight: 650; white-space: nowrap; transition: background-color 180ms, border-color 180ms; }
+.ld-btn { display: inline-flex; align-items: center; justify-content: center; gap: 10px; min-height: 44px; padding: 0 18px; border-radius: var(--radius-sm, 8px); font-size: 15px; font-weight: 650; white-space: nowrap; transition: background-color var(--dur-fast, 150ms) var(--ease), border-color var(--dur-fast, 150ms) var(--ease); }
 .ld-btn--lg { min-height: 50px; padding: 0 22px; }
 .ld-btn--solid, .ld-btn--forest { background: var(--forest-800); color: white; }
 .ld-btn--ghost { border: 1px solid #a5b5a8; color: var(--ink); }

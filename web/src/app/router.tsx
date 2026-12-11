@@ -1,9 +1,11 @@
 import { lazy, Suspense, useEffect } from 'react'
 import { createBrowserRouter, Navigate, Outlet, useLocation, useNavigate, type RouteObject } from 'react-router'
 import { RequireRole } from '../shared/auth/RequireRole'
+import { profilePathFor, useAuthStore } from '../shared/auth/authStore'
 import SiteShell from '../shared/layout/SiteShell'
 import ConsoleLayout from '../shared/ui/console/ConsoleLayout'
 import { AREAS, type Area } from '../shared/ui/console/nav'
+import { RouteWait } from '../shared/ui/console/parts'
 import { ToastHost } from '../shared/ui/console/toast'
 import { RouteError } from './RouteError'
 import { adminRoutesA } from '../features/admin/routesA'
@@ -69,16 +71,22 @@ function useInternalLinks() {
   }, [navigate])
 }
 
+function ProfileRedirect() {
+  const user = useAuthStore((s) => s.user)
+  if (!user) return <Navigate to="/dang-nhap" replace />
+  return <Navigate to={profilePathFor(user)} replace />
+}
+
 function Root() {
   useInternalLinks()
   const { pathname, hash } = useLocation()
   useEffect(() => {
     if (hash) document.getElementById(hash.slice(1))?.scrollIntoView()
-    else window.scrollTo({ top: 0, behavior: 'instant' as ScrollBehavior })
+    else window.scrollTo({ top: 0, behavior: 'auto' })
   }, [pathname, hash])
   return (
     <>
-      <Suspense fallback={<div className="app-wait">Đang tải…</div>}>
+      <Suspense fallback={<RouteWait />}>
         <Outlet />
       </Suspense>
       <ToastHost />
@@ -102,6 +110,7 @@ export const router = createBrowserRouter([
       ...publicRoutes,
       // Tài khoản đã đăng nhập nhưng chưa thuộc hộ nuôi nào: nộp hồ sơ hộ nuôi ở đây, được duyệt rồi mới vào cổng người nuôi.
       { path: '/dang-ky-ho-nuoi', element: <RequireRole><SiteShell><OperatorRegistration /></SiteShell></RequireRole> },
+      { path: '/ho-so', element: <RequireRole><ProfileRedirect /></RequireRole> },
 
       // ----- Các cổng theo vai trò -----
       area('customer', customerRoutes),

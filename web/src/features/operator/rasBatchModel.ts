@@ -1,4 +1,8 @@
-/* Mô hình nghiệp vụ thuần cho luồng soạn Lô P nuôi RAS 3 bước (Poka-Yoke theo tỷ lệ % và thứ tự nhân quả 9 mắt xích). */
+/* Mô hình nghiệp vụ thuần cho luồng soạn Lô P nuôi RAS 3 bước (v2 — thực tế vựa cua Cà Mau):
+   - 3 nhóm cua Cà Mau (Cua thịt, Cua gạch, Cua cốm) kèm khung ngày nuôi và cỡ đầu vào mặc định.
+   - Bảng cỡ cua thương phẩm bán sỉ theo cân nặng (Size -> Số tiền đ/kg).
+   - Giải ngân vốn lưu động 2 đợt công bằng (Đợt 1: 100% cua đầu vào + 50% vận hành; Đợt 2: 50% vận hành còn lại).
+   - Chia công nuôi 3 bậc bảo vệ vốn nhà đầu tư (< 70%: 0%, 70% – < T%: R/2%, T% – 100%: R%). */
 
 export type WizardStep = 'ke-hoach' | 'gia-ban' | 'gui-duyet'
 
@@ -6,6 +10,20 @@ export interface RasCycleBounds {
   defaultDays: number
   minDays: number
   maxDays: number
+}
+
+export interface CaMauCrabArchetype extends RasCycleBounds {
+  value: 'FatteningMudCrab' | 'RoeCrab' | 'YoungFemaleCrab'
+  label: string
+  sub: string
+  defaultInputWeightG: number
+}
+
+export interface CaMauSizeMeta {
+  title: string
+  weightLabel: string
+  refText: string
+  stdWeightG: number
 }
 
 export interface RasCostItem {
@@ -21,49 +39,148 @@ export interface RasMilestonePreview {
   amount: number
 }
 
-/** Khung ngày nuôi sinh học RAS theo loại cua (khớp BatchService.cs). */
+export interface RemunerationTierPreviewItem {
+  key: 'floor' | 'half' | 'full'
+  fromPct: number
+  toPct: number
+  label: string
+  operatorPct: number
+  investorPct: number
+}
+
+export interface RemunerationTiersPreview {
+  thresholdPct: number
+  hardFloorPct: number
+  fullOperatorPct: number
+  fullInvestorPct: number
+  halfOperatorPct: number
+  halfInvestorPct: number
+  tiers: RemunerationTierPreviewItem[]
+}
+
+export const MIN_SURVIVAL_THRESHOLD_PCT = 75
+export const MAX_SURVIVAL_THRESHOLD_PCT = 95
+export const DEFAULT_SURVIVAL_THRESHOLD_PCT = 85
+
+export const MIN_BASE_REMUNERATION_PCT = 10
+export const MAX_BASE_REMUNERATION_PCT = 30
+export const DEFAULT_BASE_REMUNERATION_PCT = 20
+export const SURVIVAL_HARD_FLOOR_PCT = 70
+
+export const CA_MAU_CRAB_ARCHETYPES: readonly CaMauCrabArchetype[] = [
+  {
+    value: 'FatteningMudCrab',
+    label: 'Cua thịt',
+    sub: 'Vỗ béo cua Y / cua ốp',
+    defaultDays: 25,
+    minDays: 15,
+    maxDays: 45,
+    defaultInputWeightG: 250,
+  },
+  {
+    value: 'RoeCrab',
+    label: 'Cua gạch',
+    sub: 'Nuôi đầy gạch son',
+    defaultDays: 22,
+    minDays: 12,
+    maxDays: 35,
+    defaultInputWeightG: 250,
+  },
+  {
+    value: 'YoungFemaleCrab',
+    label: 'Cua cốm',
+    sub: 'Canh cua hai da',
+    defaultDays: 18,
+    minDays: 12,
+    maxDays: 35,
+    defaultInputWeightG: 160,
+  },
+]
+
+const LEGACY_OIL_ROE_META = {
+  label: 'Cua gạch dầu',
+  sub: 'Nuôi cua gạch dầu',
+  defaultDays: 22,
+  minDays: 12,
+  maxDays: 35,
+  defaultInputWeightG: 200,
+}
+
+export function crabArchetypeMeta(crabType: string): {
+  label: string
+  sub: string
+  defaultDays: number
+  minDays: number
+  maxDays: number
+  defaultInputWeightG: number
+} {
+  const found = CA_MAU_CRAB_ARCHETYPES.find((a) => a.value === crabType)
+  if (found) return found
+  if (crabType === 'OilRoeCrab') return LEGACY_OIL_ROE_META
+  return CA_MAU_CRAB_ARCHETYPES[0]
+}
+
+export function crabTypeShortLabel(crabType: string): string {
+  const found = CA_MAU_CRAB_ARCHETYPES.find((a) => a.value === crabType)
+  if (found) return found.label
+  if (crabType === 'OilRoeCrab') return 'Cua gạch dầu'
+  return crabType
+}
+
+/** Khung ngày nuôi sinh học RAS theo nhóm cua Cà Mau (khớp BatchService.cs). */
 export function rasCycleBounds(crabType: string): RasCycleBounds {
-  if (crabType === 'FatteningMudCrab') {
-    return { defaultDays: 30, minDays: 15, maxDays: 45 }
-  }
-  return { defaultDays: 22, minDays: 12, maxDays: 35 }
+  const meta = crabArchetypeMeta(crabType)
+  return { defaultDays: meta.defaultDays, minDays: meta.minDays, maxDays: meta.maxDays }
 }
 
-const STANDARD_WEIGHT_TABLE: Record<string, Record<string, number>> = {
-  FatteningMudCrab: { M: 250, L: 325, XL: 400, OUT: 175 },
-  RoeCrab: { M: 225, L: 300, XL: 400, OUT: 175 },
-  YoungFemaleCrab: { M: 138, L: 175, XL: 250, OUT: 100 },
-  OilRoeCrab: { M: 175, L: 250, XL: 350, OUT: 125 },
+const CA_MAU_SIZE_TABLE: Record<string, Record<string, CaMauSizeMeta>> = {
+  FatteningMudCrab: {
+    M: { title: 'Cỡ ~250g (4 con/kg)', weightLabel: '220 – 290g/con', refText: 'Từ 360.000 đ/kg', stdWeightG: 250 },
+    L: { title: 'Cỡ 300 – 400g/con', weightLabel: '300 – 400g/con', refText: 'Từ 420.000 đ/kg', stdWeightG: 350 },
+    XL: { title: 'Cỡ 450 – 650g+/con', weightLabel: 'Từ 450g/con trở lên', refText: 'Từ 540.000 đ/kg', stdWeightG: 500 },
+    OUT: { title: 'Ngoài cỡ chuẩn', weightLabel: 'Dưới 220g/con', refText: 'Theo giá thoả thuận', stdWeightG: 175 },
+  },
+  RoeCrab: {
+    M: { title: 'Cỡ ~250g (4 con/kg)', weightLabel: '200 – 270g/con', refText: 'Từ 600.000 đ/kg', stdWeightG: 225 },
+    L: { title: 'Cỡ ~330g (3 con/kg)', weightLabel: '280 – 380g/con', refText: 'Từ 650.000 đ/kg', stdWeightG: 330 },
+    XL: { title: 'Cỡ 450g+ (2 con/kg)', weightLabel: 'Từ 400g/con trở lên', refText: 'Từ 750.000 đ/kg', stdWeightG: 450 },
+    OUT: { title: 'Ngoài cỡ chuẩn', weightLabel: 'Dưới 200g/con', refText: 'Theo giá thoả thuận', stdWeightG: 175 },
+  },
+  YoungFemaleCrab: {
+    M: { title: 'Cỡ 130 – 160g (6–8 con/kg)', weightLabel: '130 – 160g/con', refText: 'Từ 700.000 đ/kg', stdWeightG: 145 },
+    L: { title: 'Cỡ 170 – 230g (4–6 con/kg)', weightLabel: '170 – 230g/con', refText: 'Từ 800.000 đ/kg', stdWeightG: 200 },
+    XL: { title: 'Cỡ 250g+ (2–4 con/kg)', weightLabel: 'Từ 250g/con trở lên', refText: 'Từ 950.000 đ/kg', stdWeightG: 280 },
+    OUT: { title: 'Ngoài cỡ chuẩn', weightLabel: 'Dưới 130g/con', refText: 'Theo giá thoả thuận', stdWeightG: 100 },
+  },
+  OilRoeCrab: {
+    M: { title: 'Cỡ 160 – 200g/con', weightLabel: '160 – 200g/con', refText: 'Từ 480.000 đ/kg', stdWeightG: 175 },
+    L: { title: 'Cỡ 220 – 280g/con', weightLabel: '220 – 280g/con', refText: 'Từ 560.000 đ/kg', stdWeightG: 250 },
+    XL: { title: 'Cỡ 300g+/con', weightLabel: 'Từ 300g/con trở lên', refText: 'Từ 650.000 đ/kg', stdWeightG: 350 },
+    OUT: { title: 'Ngoài cỡ chuẩn', weightLabel: 'Dưới 160g/con', refText: 'Theo giá thoả thuận', stdWeightG: 125 },
+  },
 }
 
-const FALLBACK_WEIGHT_BY_SIZE: Record<string, number> = {
-  M: 250,
-  L: 325,
-  XL: 400,
-  OUT: 175,
-}
-
-/** Khối lượng quy đổi chuẩn (gram/con) theo Bảng 3.2 và BatchService.DeriveConversionWeightG. */
-export function standardSizeWeightG(crabType: string, sizeCode: string): number {
+/** Thông tin cỡ bán sỉ theo bảng giá thị trường Cà Mau. */
+export function caMauSizeMeta(crabType: string, sizeCode: string): CaMauSizeMeta {
   const code = sizeCode.trim().toUpperCase()
-  return STANDARD_WEIGHT_TABLE[crabType]?.[code] ?? FALLBACK_WEIGHT_BY_SIZE[code] ?? 300
+  const byType = CA_MAU_SIZE_TABLE[crabType] ?? CA_MAU_SIZE_TABLE.FatteningMudCrab
+  return (
+    byType[code] ??
+    CA_MAU_SIZE_TABLE.FatteningMudCrab[code] ?? {
+      title: `Cỡ ${code}`,
+      weightLabel: 'Theo quy cách chuẩn',
+      refText: 'Theo giá thị trường',
+      stdWeightG: 300,
+    }
+  )
 }
 
-/** Quỹ dự phòng hao hụt thả bù theo % đàn (BR-121: tối thiểu 1 con cua giống). */
-export function computeReserveFromPct(
-  plannedQuantity: number,
-  seedUnitPrice: number,
-  reservePct: number,
-): { reserveCrabs: number; reserveAmount: number } {
-  if (plannedQuantity <= 0 || seedUnitPrice <= 0 || reservePct <= 0) {
-    return { reserveCrabs: 0, reserveAmount: 0 }
-  }
-  const reserveCrabs = Math.max(1, Math.ceil((plannedQuantity * reservePct) / 100))
-  const reserveAmount = Math.round(reserveCrabs * seedUnitPrice)
-  return { reserveCrabs, reserveAmount }
+/** Khối lượng quy đổi tham chiếu (gram/con) cho từng cỡ cua. */
+export function standardSizeWeightG(crabType: string, sizeCode: string): number {
+  return caMauSizeMeta(crabType, sizeCode).stdWeightG
 }
 
-/** Vốn tối thiểu mở Lô theo % Vốn mục tiêu, làm tròn theo số con nguyên (BR-080). */
+/** Vốn tối thiểu mở Lô theo % Vốn mục tiêu, làm tròn theo số con nguyên. */
 export function computeMinViableFromPct(
   plannedQuantity: number,
   costPerCrab: number,
@@ -79,12 +196,21 @@ export function computeMinViableFromPct(
   return { minViableCrabs, minViableCapital, autoBasis }
 }
 
-/** Chia 3 mốc giải ngân mặc định cho Lô P có lưu nuôi (khớp BatchService.DefaultMilestones). */
+/**
+ * Chia 2 đợt giải ngân vốn lưu động công bằng cho Lô P RAS không có quỹ dự phòng hao hụt
+ * (khớp 100% với BatchService.DefaultMilestones):
+ * - Đợt 1 = 100% Cua đầu vào + 50% (Thức ăn + Điện, nước)
+ * - Đợt 2 = 50% (Thức ăn + Điện, nước) còn lại
+ * Lô cũ còn khoản MortalityReserve vẫn giữ tương thích 3 mốc.
+ */
 export function computeDefaultMilestones(items: RasCostItem[], total: number): RasMilestonePreview[] {
   const batchItems = items.filter((i) => !i.costBearer || i.costBearer === 'Batch')
   const effectiveTotal = total > 0 ? total : batchItems.reduce((sum, i) => sum + Math.max(0, Math.round(i.amount)), 0)
   if (effectiveTotal <= 0) {
-    return [{ kind: 'Settlement', name: 'Quyết toán', pct: 100, amount: 0 }]
+    return [
+      { kind: 'Receipt', name: 'Đợt 1 · Nhận cua & đầu vụ', pct: 0, amount: 0 },
+      { kind: 'MidCycle', name: 'Đợt 2 · Giữa vụ', pct: 0, amount: 0 },
+    ]
   }
 
   const sumBy = (categories: string[]) =>
@@ -92,16 +218,35 @@ export function computeDefaultMilestones(items: RasCostItem[], total: number): R
       .filter((i) => categories.includes(i.category))
       .reduce((sum, i) => sum + Math.max(0, Math.round(i.amount)), 0)
 
-  const receipt = sumBy(['Seed', 'Other'])
-  const mid = sumBy(['Feed', 'Utilities', 'Labour'])
-  const pctOf = (part: number) => Math.floor(((part * 100) / effectiveTotal) * 100) / 100
+  const seedAndInit = sumBy(['Seed', 'Other'])
+  const opsAmount = sumBy(['Feed', 'Utilities', 'Labour'])
+  const reserveAmount = Math.max(0, effectiveTotal - seedAndInit - opsAmount)
 
-  const result: RasMilestonePreview[] = []
-  if (receipt > 0) {
-    result.push({ kind: 'Receipt', name: 'Nhận cua xong', pct: pctOf(receipt), amount: receipt })
+  if (reserveAmount <= 0) {
+    if (seedAndInit > 0 && opsAmount > 0) {
+      const m1Amount = seedAndInit + Math.floor(opsAmount / 2)
+      const m1Pct = Math.min(99, Math.max(1, Math.round(((m1Amount * 100) / effectiveTotal) * 100) / 100))
+      const m2Pct = Math.round((100 - m1Pct) * 100) / 100
+      const m2Amount = Math.max(0, effectiveTotal - m1Amount)
+      return [
+        { kind: 'Receipt', name: 'Đợt 1 · Nhận cua & đầu vụ', pct: m1Pct, amount: m1Amount },
+        { kind: 'MidCycle', name: 'Đợt 2 · Giữa vụ', pct: m2Pct, amount: m2Amount },
+      ]
+    }
+    if (seedAndInit > 0) {
+      return [{ kind: 'Receipt', name: 'Đợt 1 · Nhận cua & đầu vụ', pct: 100, amount: effectiveTotal }]
+    }
+    return [{ kind: 'MidCycle', name: 'Đợt 2 · Giữa vụ', pct: 100, amount: effectiveTotal }]
   }
-  if (mid > 0) {
-    result.push({ kind: 'MidCycle', name: 'Giữa vụ', pct: pctOf(mid), amount: mid })
+
+  // Tương thích ngược cho Lô cũ có MortalityReserve
+  const pctOf = (part: number) => Math.floor(((part * 100) / effectiveTotal) * 100) / 100
+  const result: RasMilestonePreview[] = []
+  if (seedAndInit > 0) {
+    result.push({ kind: 'Receipt', name: 'Nhận cua xong', pct: pctOf(seedAndInit), amount: seedAndInit })
+  }
+  if (opsAmount > 0) {
+    result.push({ kind: 'MidCycle', name: 'Giữa vụ', pct: pctOf(opsAmount), amount: opsAmount })
   }
   const usedPct = result.reduce((sum, m) => sum + m.pct, 0)
   const restPct = Math.round((100 - usedPct) * 100) / 100
@@ -114,6 +259,60 @@ export function computeDefaultMilestones(items: RasCostItem[], total: number): R
     result[result.length - 1].pct = Math.round((result[result.length - 1].pct + restPct) * 100) / 100
   }
   return result
+}
+
+/** Bảng 3 bậc chia công nuôi theo tỷ lệ cua sống (khớp BatchService.BuildTiers: sàn cứng < 70% nhận 0%). */
+export function computeRemunerationTiersPreview(
+  survivalThresholdPct: number | null,
+  baseRemunerationPct: number | null,
+): RemunerationTiersPreview {
+  const t =
+    survivalThresholdPct !== null && !Number.isNaN(survivalThresholdPct)
+      ? Math.min(MAX_SURVIVAL_THRESHOLD_PCT, Math.max(MIN_SURVIVAL_THRESHOLD_PCT, survivalThresholdPct))
+      : DEFAULT_SURVIVAL_THRESHOLD_PCT
+  const r =
+    baseRemunerationPct !== null && !Number.isNaN(baseRemunerationPct)
+      ? Math.min(MAX_BASE_REMUNERATION_PCT, Math.max(MIN_BASE_REMUNERATION_PCT, baseRemunerationPct))
+      : DEFAULT_BASE_REMUNERATION_PCT
+
+  const halfR = Math.round((r / 2) * 100) / 100
+  const fullInvestorPct = Math.round((100 - r) * 100) / 100
+  const halfInvestorPct = Math.round((100 - halfR) * 100) / 100
+
+  return {
+    thresholdPct: t,
+    hardFloorPct: SURVIVAL_HARD_FLOOR_PCT,
+    fullOperatorPct: r,
+    fullInvestorPct,
+    halfOperatorPct: halfR,
+    halfInvestorPct,
+    tiers: [
+      {
+        key: 'floor',
+        fromPct: 0,
+        toPct: SURVIVAL_HARD_FLOOR_PCT,
+        label: `< ${SURVIVAL_HARD_FLOOR_PCT}%`,
+        operatorPct: 0,
+        investorPct: 100,
+      },
+      {
+        key: 'half',
+        fromPct: SURVIVAL_HARD_FLOOR_PCT,
+        toPct: t,
+        label: `${SURVIVAL_HARD_FLOOR_PCT}% – < ${t}%`,
+        operatorPct: halfR,
+        investorPct: halfInvestorPct,
+      },
+      {
+        key: 'full',
+        fromPct: t,
+        toPct: 100,
+        label: `${t}% – 100%`,
+        operatorPct: r,
+        investorPct: fullInvestorPct,
+      },
+    ],
+  }
 }
 
 /** Ánh xạ query ?buoc= cũ (lo, chi-phi, gia, gui-duyet) sang luồng 3 bước mới. */
