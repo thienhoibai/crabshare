@@ -1,5 +1,6 @@
-/* /operator/batches/new và /operator/batches/:code/edit — Soạn Lô P nuôi RAS v2 qua 3 bước:
-   Bước 1: Kế hoạch & Chi phí → Bước 2: Giá bán & Chia lãi (lưu Batch + CostPlan) → Bước 3: Hợp đồng & Gửi duyệt (CT-2026-05, bắt buộc tài khoản nhận tiền Bên A). */
+/* /operator/batches/new và /operator/batches/:code/edit — Soạn Lô P nuôi RAS tinh gọn 2 bước:
+   Bước 1: Thiết lập Lô (kế hoạch nuôi, chi phí sản xuất, bảng giá bán sỉ, điều khoản mặc định)
+   Bước 2: Hợp đồng & Gửi duyệt (CT-2026-05, bắt buộc tài khoản nhận tiền Bên A). */
 import { useEffect, useState } from 'react'
 import { useNavigate, useParams, useSearchParams } from 'react-router'
 import { ArrowLeft, Ban, Check, Send } from '../../shared/ui/icons'
@@ -27,13 +28,12 @@ import {
   type FlowStep,
 } from '../../shared/ui/console'
 import BatchContractPreview from './BatchContractPreview'
-import BatchTermsForm, { type TermsPart } from './BatchTermsForm'
-import { crabTypeShortLabel, normalizeLegacyBatchStep, type WizardStep } from './rasBatchModel'
+import BatchTermsForm from './BatchTermsForm'
+import { normalizeLegacyBatchStep, type WizardStep } from './rasBatchModel'
 import './operatorBatchForm.css'
 
 const STEPS: { key: WizardStep; shortLabel: string }[] = [
-  { key: 'ke-hoach', shortLabel: 'Kế hoạch & Chi phí' },
-  { key: 'gia-ban', shortLabel: 'Giá bán & Chia lãi' },
+  { key: 'thiet-lap', shortLabel: 'Thiết lập Lô' },
   { key: 'gui-duyet', shortLabel: 'Hợp đồng & Gửi duyệt' },
 ]
 
@@ -147,7 +147,7 @@ function SubmitStep({ batch, onBack }: { batch: BatchResponse; onBack: () => voi
       sub: !plan
         ? 'Chưa lưu'
         : plan.status !== 'Draft'
-          ? 'Cần lưu lại ở Bước 1–2'
+          ? 'Cần lưu lại ở Bước 1'
           : `${plan.items.length} khoản · ${plan.milestones.length} đợt · ${formatVnd(plan.total)}`,
       state: planReady ? 'done' : 'bad',
     },
@@ -179,9 +179,7 @@ function SubmitStep({ batch, onBack }: { batch: BatchResponse; onBack: () => voi
         <OpAside className="bf-summary">
           <div className="bf-summary__head">
             <b className="bf-summary__title">{batch.title}</b>
-            <span className="bf-summary__sub">
-              {crabTypeShortLabel(batch.crabType)} · {batch.plannedQuantity} hộp RAS
-            </span>
+            <span className="bf-summary__sub">{batch.plannedQuantity} hộp RAS</span>
           </div>
           <OpDl
             items={[
@@ -267,18 +265,15 @@ export default function OperatorBatchForm() {
   const { code } = useParams()
   const navigate = useNavigate()
   const [params, setParams] = useSearchParams()
-  const [draftPart, setDraftPart] = useState<TermsPart>('ke-hoach')
   const [step1Ready, setStep1Ready] = useState(false)
   const batch = useGet<BatchResponse>(
     code ? `/api/operators/me/batches/${encodeURIComponent(code)}` : null,
   )
   const operator = useGet<OperatorResponse>(code ? null : '/api/operators/me', undefined, { retry: false })
-  const normalized = normalizeLegacyBatchStep(params.get('buoc'))
-  const step: WizardStep = !code ? draftPart : normalized
-  const go = (next: WizardStep) =>
-    code
-      ? setParams({ buoc: next }, { replace: true })
-      : setDraftPart(next === 'gia-ban' ? 'gia-ban' : 'ke-hoach')
+  const step: WizardStep = !code ? 'thiet-lap' : normalizeLegacyBatchStep(params.get('buoc'))
+  const go = (next: WizardStep) => {
+    if (code) setParams({ buoc: next }, { replace: true })
+  }
   const b = batch.data
   const op = operator.data
 
@@ -289,11 +284,7 @@ export default function OperatorBatchForm() {
           <ArrowLeft size={16} /> {code ? 'Về trang của Lô' : 'Lô của tôi'}
         </OpBack>
       }
-      eyebrow={
-        b
-          ? `${b.batchCode} · ${label('crabType', b.crabType)}`
-          : 'Lô P · bạn nuôi hộp RAS, nhà đầu tư góp vốn'
-      }
+      eyebrow={b ? `${b.batchCode} · Nuôi hộp RAS` : 'Lô P · Nuôi hộp RAS'}
       title={b ? b.title : 'Tạo Lô P'}
       action={b ? <StatusBadge kind="batch" value={b.status} /> : undefined}
     />
@@ -325,7 +316,7 @@ export default function OperatorBatchForm() {
     }
 
     const completed = new Set<WizardStep>()
-    if (step1Ready) completed.add('ke-hoach')
+    if (step1Ready) completed.add('thiet-lap')
 
     return (
       <div className="bf-page">
@@ -334,9 +325,7 @@ export default function OperatorBatchForm() {
         <BatchTermsForm
           batch={null}
           operatorName={op?.legalName ?? null}
-          part={draftPart}
-          onPart={setDraftPart}
-          onStep1ReadyChange={setStep1Ready}
+          onReadyChange={setStep1Ready}
           onSaved={(saved) =>
             navigate(`/operator/batches/${encodeURIComponent(saved.batchCode)}/edit?buoc=gui-duyet`, {
               replace: true,
@@ -367,10 +356,11 @@ export default function OperatorBatchForm() {
   }
 
   const completed = new Set<WizardStep>()
-  if (b.costPlan && b.costPlan.status === 'Draft' && b.costPlan.items.length > 0) completed.add('ke-hoach')
-  if (b.offers.length > 0) completed.add('gia-ban')
+  if (b.costPlan && b.costPlan.status === 'Draft' && b.costPlan.items.length > 0 && b.offers.length > 0) {
+    completed.add('thiet-lap')
+  }
 
-  const onTerms = step === 'ke-hoach' || step === 'gia-ban'
+  const onSetup = step === 'thiet-lap'
   return (
     <div className="bf-page">
       {heading}
@@ -380,18 +370,16 @@ export default function OperatorBatchForm() {
         </OpNote>
       )}
       <StepNav step={step} saved completedSteps={completed} onChange={go} />
-      {/* Giữ form điều khoản trong cây khi sang Bước 3 để không mất số đang chỉnh dở nếu quay lại. */}
-      <div hidden={!onTerms}>
+      {/* Giữ form Bước 1 trong cây khi sang Bước 2 để không mất số đang chỉnh dở nếu quay lại. */}
+      <div hidden={!onSetup}>
         <BatchTermsForm
           key={`${b.batchCode}-${b.costPlan?.versionNo ?? 0}`}
           batch={b}
           operatorName={b.executor?.legalName ?? op?.legalName ?? null}
-          part={step === 'gia-ban' ? 'gia-ban' : 'ke-hoach'}
-          onPart={go}
           onSaved={() => go('gui-duyet')}
         />
       </div>
-      {step === 'gui-duyet' && <SubmitStep batch={b} onBack={() => go('gia-ban')} />}
+      {step === 'gui-duyet' && <SubmitStep batch={b} onBack={() => go('thiet-lap')} />}
     </div>
   )
 }

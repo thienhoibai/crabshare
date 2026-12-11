@@ -195,7 +195,7 @@
   color: var(--muted);
 }
 
-/* ---------- thanh trại nuôi & bộ chọn 3 nhóm cua Cà Mau ---------- */
+/* ---------- thanh trại nuôi & hàng số liệu kế hoạch ---------- */
 .bf-site-badge {
   display: flex;
   flex-wrap: wrap;
@@ -210,90 +210,9 @@
   color: var(--fg);
 }
 
-.bf-archetypes {
-  display: grid;
-  grid-template-columns: repeat(3, minmax(0, 1fr));
-  gap: 8px;
-}
-
-.bf-archetypes--4 {
-  grid-template-columns: repeat(2, minmax(0, 1fr));
-}
-
-@media (max-width: 600px) {
-  .bf-archetypes,
-  .bf-archetypes--4 {
-    grid-template-columns: minmax(0, 1fr);
-  }
-}
-
-.bf-archetype {
-  display: grid;
-  gap: 3px;
-  padding: 12px 14px;
-  border-radius: 14px;
-  border: 1px solid var(--line);
-  background: var(--surface);
-  color: var(--fg);
-  text-align: left;
-  cursor: pointer;
-  transition: background-color 0.16s, border-color 0.16s, color 0.16s, box-shadow 0.16s;
-}
-
-.bf-archetype:hover:not(.is-on) {
-  background: var(--input);
-  border-color: color-mix(in srgb, var(--fg) 24%, var(--line));
-}
-
-.bf-archetype:focus-visible {
-  outline: 2px solid var(--accent);
-  outline-offset: 2px;
-}
-
-.bf-archetype.is-on,
-.bf-archetype.is-on:hover {
-  background: var(--fg);
-  color: var(--bg);
-  border-color: var(--fg);
-}
-
-.bf-archetype__top {
-  display: flex;
-  align-items: baseline;
-  justify-content: space-between;
-  gap: 8px;
-}
-
-.bf-archetype__name {
-  font-size: 15px;
-  font-weight: 700;
-  letter-spacing: -0.01em;
-}
-
-.bf-archetype__days {
-  font-size: 12px;
-  font-weight: 600;
-  color: var(--muted);
-  font-variant-numeric: tabular-nums;
-}
-
-.bf-archetype.is-on .bf-archetype__days {
-  color: color-mix(in srgb, var(--bg) 78%, transparent);
-}
-
-.bf-archetype__sub {
-  font-size: 12.5px;
-  color: var(--muted);
-  line-height: 1.35;
-}
-
-.bf-archetype.is-on .bf-archetype__sub {
-  color: color-mix(in srgb, var(--bg) 76%, transparent);
-}
-
 .bf-plan-metrics-row {
   display: grid;
-  grid-template-columns: repeat(3, minmax(0, 1fr));
+  grid-template-columns: repeat(2, minmax(0, 1fr));
   align-items: start;
   gap: 14px;
 }
@@ -470,6 +389,84 @@
   font-weight: 700;
   color: var(--fg);
   white-space: nowrap;
+}
+
+.bf-seed-price-row {
+  display: grid;
+  grid-template-columns: minmax(0, 320px) minmax(0, 1fr);
+  align-items: end;
+  gap: 12px 16px;
+}
+
+@media (max-width: 640px) {
+  .bf-seed-price-row {
+    grid-template-columns: minmax(0, 1fr);
+  }
+}
+
+.bf-seed-computed {
+  padding-bottom: 12px;
+  font-size: 13.5px;
+  color: var(--muted);
+}
+
+.bf-seed-computed b {
+  color: var(--fg);
+}
+
+.bf-auto-cost-row {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px 16px;
+}
+
+.bf-auto-cost-row__main {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: baseline;
+  gap: 6px 10px;
+  min-width: 0;
+}
+
+.bf-auto-cost-row__meta {
+  font-size: 13px;
+  color: var(--muted);
+}
+
+.bf-auto-cost-row__right {
+  display: inline-flex;
+  align-items: center;
+  gap: 12px;
+  margin-left: auto;
+}
+
+.bf-inline-toggle {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  min-height: 32px;
+  padding: 4px 11px;
+  border-radius: 999px;
+  border: 1px solid var(--line);
+  background: var(--surface);
+  color: var(--fg);
+  font-size: 12.5px;
+  font-weight: 600;
+  cursor: pointer;
+  white-space: nowrap;
+  transition: background-color 0.15s, border-color 0.15s;
+}
+
+.bf-inline-toggle:hover {
+  background: var(--input);
+  border-color: color-mix(in srgb, var(--fg) 26%, var(--line));
+}
+
+.bf-inline-toggle:focus-visible {
+  outline: 2px solid var(--accent);
+  outline-offset: 2px;
 }
 
 /* ---------- Poka-Yoke chips (không bao giờ trắng-trên-trắng khi hover) ---------- */
@@ -655,28 +652,7 @@
   flex: none;
 }
 
-/* ---------- bảng giá bán sỉ theo cỡ cua (Size -> Số tiền đ/kg, cố định chiều cao) ---------- */
-.bf-offers__toolbar {
-  display: flex;
-  flex-wrap: wrap;
-  align-items: center;
-  justify-content: space-between;
-  gap: 10px 14px;
-}
-
-.bf-offers__cost-ref {
-  display: inline-flex;
-  align-items: baseline;
-  gap: 8px;
-  font-size: 13.5px;
-  color: var(--muted);
-}
-
-.bf-offers__cost-ref b {
-  color: var(--fg);
-  font-size: 14.5px;
-}
-
+/* ---------- bảng giá bán sỉ theo cỡ cua (2 cột gọn: Cỡ cua -> Giá đ/kg) ---------- */
 .bf-size-ledger {
   display: grid;
   border-top: 1px solid var(--line);
@@ -685,10 +661,10 @@
 
 .bf-size-row {
   display: grid;
-  grid-template-columns: minmax(0, 1.35fr) 200px minmax(140px, auto);
+  grid-template-columns: minmax(0, 1fr) 210px;
   align-items: center;
   gap: 12px 16px;
-  padding: 14px 4px;
+  padding: 12px 6px;
   border-top: 1px solid var(--line);
   transition: background-color 0.15s;
 }
@@ -701,24 +677,11 @@
   background: color-mix(in srgb, var(--accent) 4%, transparent);
 }
 
-@media (max-width: 680px) {
+@media (max-width: 600px) {
   .bf-size-row {
     grid-template-columns: minmax(0, 1fr);
-    gap: 10px;
+    gap: 8px;
   }
-}
-
-.bf-size-row__info {
-  display: grid;
-  gap: 4px;
-  min-width: 0;
-}
-
-.bf-size-row__title-line {
-  display: flex;
-  flex-wrap: wrap;
-  align-items: center;
-  gap: 8px;
 }
 
 .bf-size-row__name {
@@ -727,49 +690,56 @@
   color: var(--fg);
 }
 
-.bf-size-row__meta {
-  padding-left: 28px;
-  font-size: 12.5px;
-  color: var(--muted);
-  line-height: 1.4;
-}
-
 .bf-size-row__input {
   min-width: 0;
 }
 
-.bf-size-row__check {
-  display: flex;
-  justify-content: flex-end;
-  align-items: center;
-}
-
-@media (max-width: 680px) {
-  .bf-size-row__input,
-  .bf-size-row__check {
+@media (max-width: 600px) {
+  .bf-size-row__input {
     padding-left: 28px;
-    justify-content: flex-start;
   }
 }
 
-.bf-shared-pool-note {
-  margin: 0;
-  padding: 12px 14px;
+/* ---------- khối điều khoản mặc định thu gọn ---------- */
+.bf-terms-collapsed {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: space-between;
+  gap: 10px 14px;
+  padding: 10px 14px;
   border-radius: 14px;
   background: var(--input);
-  font-size: 13px;
+  border: 1px solid var(--line);
+}
+
+.bf-terms-collapsed__text {
+  font-size: 13.5px;
   line-height: 1.5;
+  color: var(--muted);
+}
+
+.bf-terms-collapsed__text b {
   color: var(--fg);
 }
 
-/* ---------- chính sách bảo vệ giá sàn & bảng 3 bậc chia công nuôi ---------- */
-.bf-policy-band {
-  margin: 0;
-  padding: 12px 14px;
-  border-radius: 14px;
+.bf-terms-body {
+  display: grid;
+  gap: 16px;
+  padding-top: 6px;
+}
+
+.bf-auto-floor-chip {
+  align-self: end;
+  padding: 10px 14px;
+  border-radius: 12px;
   background: var(--input);
+  border: 1px solid var(--line);
   font-size: 13.5px;
-  line-height: 1.55;
+  color: var(--muted);
+}
+
+.bf-auto-floor-chip b {
   color: var(--fg);
 }
 
