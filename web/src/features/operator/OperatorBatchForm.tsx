@@ -29,7 +29,7 @@ import {
 } from '../../shared/ui/console'
 import BatchContractPreview from './BatchContractPreview'
 import BatchTermsForm from './BatchTermsForm'
-import { normalizeLegacyBatchStep, type WizardStep } from './rasBatchModel'
+import { crabTypeShortLabel, normalizeLegacyBatchStep, type WizardStep } from './rasBatchModel'
 import './operatorBatchForm.css'
 
 const STEPS: { key: WizardStep; shortLabel: string }[] = [
@@ -179,7 +179,9 @@ function SubmitStep({ batch, onBack }: { batch: BatchResponse; onBack: () => voi
         <OpAside className="bf-summary">
           <div className="bf-summary__head">
             <b className="bf-summary__title">{batch.title}</b>
-            <span className="bf-summary__sub">{batch.plannedQuantity} hộp RAS</span>
+            <span className="bf-summary__sub">
+              {crabTypeShortLabel(batch.crabType)} · {batch.plannedQuantity} hộp RAS
+            </span>
           </div>
           <OpDl
             items={[
