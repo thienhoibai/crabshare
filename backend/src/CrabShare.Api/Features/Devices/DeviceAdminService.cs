@@ -1,3 +1,4 @@
+using System.Text.RegularExpressions;
 using CrabShare.Api.Common.Alerts;
 using CrabShare.Api.Common.Auditing;
 using CrabShare.Api.Common.Auth;
@@ -7,68 +8,148 @@ using CrabShare.Api.Common.Paging;
 using CrabShare.Api.Common.Parameters;
 using CrabShare.Api.Features.Alerts;
 using CrabShare.Api.Features.Batches;
+using CrabShare.Api.Features.Boxes;
 using CrabShare.Api.Features.Parties;
 using CrabShare.Api.Infrastructure.Persistence;
 using CrabShare.Api.Infrastructure.Persistence.Entities;
 using CrabShare.Api.Infrastructure.Storage;
+using Microsoft.Data.SqlClient;
 using Microsoft.EntityFrameworkCore;
 
 namespace CrabShare.Api.Features.Devices;
 
 /// <summary>Admin đăng ký thiết bị, gắn phạm vi, đổi khoá, gỡ (BR-116, BR-230); người nuôi và Admin ghi hiệu chuẩn tay, ra lệnh cho camera chạy dàn.</summary>
 public sealed class DeviceAdminService(AppDbContext db, ICurrentUser me, TimeProvider clock, IAuditLog audit, PartyDirectory parties,
-    PlatformParameters parameters, BatchAccess access)
+    PlatformParameters parameters, BatchAccess access, PairingAttemptLimiter pairingLimiter)
 {
+    private static readonly TimeSpan PairingCodeTtl = TimeSpan.FromDays(7);
+
     public async Task<DeviceRegisteredResponse> RegisterAsync(RegisterDeviceRequest req, CancellationToken ct)
     {
         BatchService.Validate(req);
         var key = DeviceKeys.New();
+        string? pairingCode = null;
+        DateTimeOffset? pairingExpiresAt = null;
+
         var device = await db.InTransactionAsync(async () =>
         {
             await audit.LockAsync(ct);
             if (await db.Devices.AnyAsync(d => d.DeviceCode == req.DeviceCode, ct))
                 throw new ConflictException("device.code_taken", "Mã thiết bị đã đăng ký.");
-            var farm = await db.Operators.SingleOrDefaultAsync(o => o.OperatorId == req.OperatorId, ct)
-                       ?? throw new NotFoundException("operator.not_found", "Không tìm thấy hộ nuôi.");
+
             var now = clock.GetUtcNow();
+            var calibrationDays = req.CalibrationPeriodDays ?? (short)await parameters.GetIntAsync(ParamKeys.CalibrationPeriodDays, null, ct);
+
+            // Camera chạy dàn cấp mã mở: chưa gán hộ nuôi và dàn, chờ hộ nuôi tự gắn khi đã dựng đúng dàn hộp.
+            if (req.DeviceType == "RailCamera" && req.OperatorId is null)
+            {
+                if (req.HardwareTiers is not (>= 1 and <= 20) || req.HardwareColumns is not (>= 1 and <= 50))
+                    throw new BusinessRuleException("device.hardware_dims_required", "Camera chạy dàn cần nhập số tầng (1–20) và số cột (1–50) thực tế của dàn.");
+                if (!string.IsNullOrWhiteSpace(req.RackCode))
+                    throw new BusinessRuleException("device.rack_requires_operator", "Chỉ nhập mã dàn khi gắn trực tiếp cho một hộ nuôi; ở chế độ cấp mã mở hãy để hộ nuôi tự chọn dàn.");
+
+                pairingCode = DeviceKeys.NewPairingCode();
+                pairingExpiresAt = now.Add(PairingCodeTtl);
+                var openDevice = new Device
+                {
+                    DeviceCode = req.DeviceCode,
+                    DeviceType = "RailCamera",
+                    OperatorId = null,
+                    ScopeType = "Rack",
+                    ScopeRackCode = null,
+                    HardwareTiers = req.HardwareTiers,
+                    HardwareColumns = req.HardwareColumns,
+                    PairingCodeHash = DeviceKeys.HashPairingCode(DeviceKeys.NormalizePairingCode(pairingCode)),
+                    PairingCodeExpiresAt = pairingExpiresAt,
+                    KeyHash = DeviceKeys.Hash(key),
+                    KeyPrefix = key[..8],
+                    Source = req.Source,
+                    Status = "PendingPairing",
+                    CalibrationPeriodDays = calibrationDays,
+                    CameraHeightMm = req.CameraHeightMm,
+                    RegisteredBy = me.UserId,
+                    CreatedAt = now,
+                    UpdatedAt = now,
+                };
+                db.Devices.Add(openDevice);
+                await db.SaveChangesAsync(ct);
+                await audit.WriteAsync("device", openDevice.DeviceId, "register", null,
+                    new { openDevice.DeviceCode, openDevice.DeviceType, openDevice.ScopeType, openDevice.HardwareTiers, openDevice.HardwareColumns, openDevice.Status, openDevice.Source }, ct);
+                return openDevice;
+            }
+
+            if (req.OperatorId is not { } operatorId)
+                throw new BusinessRuleException("device.operator_required", "Vui lòng chọn hộ nuôi cho thiết bị này.");
+
+            var farm = await db.Operators.SingleOrDefaultAsync(o => o.OperatorId == operatorId, ct)
+                       ?? throw new NotFoundException("operator.not_found", "Không tìm thấy hộ nuôi.");
             var device = new Device
             {
                 DeviceCode = req.DeviceCode, DeviceType = req.DeviceType, OperatorId = farm.OperatorId, KeyHash = DeviceKeys.Hash(key), KeyPrefix = key[..8],
-                Source = req.Source, Status = "Active", CalibrationPeriodDays = req.CalibrationPeriodDays ?? (short)await parameters.GetIntAsync(ParamKeys.CalibrationPeriodDays, null, ct),
+                Source = req.Source, Status = "Active", CalibrationPeriodDays = calibrationDays,
                 CameraHeightMm = req.CameraHeightMm, RegisteredBy = me.UserId, CreatedAt = now, UpdatedAt = now,
             };
-            await ApplyScopeAsync(device, req, ct);
+            await ApplyScopeAsync(device, req, now, ct);
             db.Devices.Add(device);
             await db.SaveChangesAsync(ct);
             await audit.WriteAsync("device", device.DeviceId, "register", null,
-                new { device.DeviceCode, device.DeviceType, device.ScopeType, device.ScopeSlotId, device.ScopeRackCode, device.ScopeHoldingId, device.ScopeSiteId, device.Source }, ct);
+                new { device.DeviceCode, device.DeviceType, device.OperatorId, device.ScopeType, device.ScopeSlotId, device.ScopeRackCode, device.ScopeHoldingId, device.ScopeSiteId, device.HardwareTiers, device.HardwareColumns, device.Source }, ct);
             return device;
         }, ct);
-        return new DeviceRegisteredResponse(await ResponseAsync(device, ct), key);
+
+        return new DeviceRegisteredResponse(await ResponseAsync(device, ct), key, pairingCode, pairingExpiresAt);
     }
 
-    private async Task ApplyScopeAsync(Device device, RegisterDeviceRequest req, CancellationToken ct)
+    private async Task ApplyScopeAsync(Device device, RegisterDeviceRequest req, DateTimeOffset now, CancellationToken ct)
     {
+        var opId = device.OperatorId ?? throw new BusinessRuleException("device.operator_required", "Vui lòng chọn hộ nuôi cho thiết bị này.");
         switch (req.DeviceType)
         {
             case "Camera":
                 device.ScopeType = "Box";
-                device.ScopeSlotId = await db.PhysicalSlots.Where(s => s.OperatorId == device.OperatorId && s.SlotCode == req.SlotCode)
+                device.ScopeSlotId = await db.PhysicalSlots.Where(s => s.OperatorId == opId && s.SlotCode == req.SlotCode)
                                          .Select(s => (long?)s.SlotId).SingleOrDefaultAsync(ct)
                                      ?? throw new NotFoundException("device.slot_not_found", "Không tìm thấy hộp của hộ nuôi.");
                 break;
             case "RailCamera":
                 var rack = req.RackCode?.Trim().ToUpperInvariant();
-                if (rack is null || !System.Text.RegularExpressions.Regex.IsMatch(rack, "^R[0-9]{2}$"))
+                if (rack is null || !Regex.IsMatch(rack, "^R[0-9]{2}$"))
                     throw new BusinessRuleException("device.rack_code", "Mã dàn có dạng R01 (kệ số 1).");
                 var rackNo = short.Parse(rack[1..]);
-                if (!await db.PhysicalSlots.AnyAsync(s => s.OperatorId == device.OperatorId && s.RackNo == rackNo, ct))
-                    throw new NotFoundException("device.rack_not_found", "Hộ nuôi không có dàn này.");
+                if (await db.Devices.AnyAsync(d => d.OperatorId == opId && d.DeviceType == "RailCamera" && d.Status != "Removed" && d.ScopeRackCode == rack, ct))
+                    throw new ConflictException("device.rack_already_bound", $"Dàn {rack} đã gắn camera chạy dàn khác.");
+
+                if (req.HardwareTiers.HasValue || req.HardwareColumns.HasValue)
+                {
+                    if (req.HardwareTiers is not (>= 1 and <= 20) || req.HardwareColumns is not (>= 1 and <= 50))
+                        throw new BusinessRuleException("device.hardware_dims_required", "Cần nhập đủ số tầng (1–20) và số cột (1–50) của camera chạy dàn.");
+                    await ValidateRackMatchesHardwareAsync(opId, rackNo, rack, req.HardwareTiers.Value, req.HardwareColumns.Value, ct);
+                    device.HardwareTiers = req.HardwareTiers.Value;
+                    device.HardwareColumns = req.HardwareColumns.Value;
+                }
+                else
+                {
+                    var rackSlots = await db.PhysicalSlots.AsNoTracking()
+                        .Where(s => s.OperatorId == opId && s.RackNo == rackNo)
+                        .Select(s => new { s.TierNo, s.ColumnNo })
+                        .ToListAsync(ct);
+                    if (rackSlots.Count == 0)
+                        throw new NotFoundException("device.rack_not_found", "Hộ nuôi không có dàn này.");
+                    var maxTier = rackSlots.Max(s => s.TierNo ?? 0);
+                    var maxCol = rackSlots.Max(s => s.ColumnNo ?? 0);
+                    if (maxTier is >= 1 and <= 20 && maxCol is >= 1 and <= 50)
+                    {
+                        device.HardwareTiers = maxTier;
+                        device.HardwareColumns = maxCol;
+                    }
+                }
                 device.ScopeType = "Rack";
                 device.ScopeRackCode = rack;
+                device.PairedAt = now;
+                device.PairedBy = me.UserId;
                 break;
             case "WaterSensor":
-                var holdingBatchId = await db.Batches.Where(b => b.BatchCode == req.BatchCode && b.OperatorId == device.OperatorId)
+                var holdingBatchId = await db.Batches.Where(b => b.BatchCode == req.BatchCode && b.OperatorId == opId)
                     .Select(b => (long?)b.BatchId).SingleOrDefaultAsync(ct);
                 var holding = await db.HoldingOperations.Where(h => h.BatchId == holdingBatchId).SingleOrDefaultAsync(ct);
                 device.ScopeType = "Holding";
@@ -77,13 +158,226 @@ public sealed class DeviceAdminService(AppDbContext db, ICurrentUser me, TimePro
                 break;
             default:
                 if (req.SiteId is not { } siteId) throw new BusinessRuleException("device.site_required", "Trạm đo phải gắn một địa điểm trạm kiểm phẩm.");
-                var partyId = await parties.PartyIdOfOperatorAsync(device.OperatorId, ct);
+                var partyId = await parties.PartyIdOfOperatorAsync(opId, ct);
                 if (!await db.PartySites.AnyAsync(s => s.PartyRecordId == siteId && s.PartyId == partyId && (s.SiteType == "QcStation" || s.SiteType == "Farm"), ct))
                     throw new NotFoundException("device.site_not_found", "Địa điểm không phải trạm kiểm phẩm hay trại của hộ nuôi.");
                 device.ScopeType = "QcStation";
                 device.ScopeSiteId = siteId;
                 break;
         }
+    }
+
+    private async Task ValidateRackMatchesHardwareAsync(long operatorId, short rackNo, string rackCode, short expectedTiers, short expectedCols, CancellationToken ct)
+    {
+        var slots = await db.PhysicalSlots.AsNoTracking()
+            .Where(s => s.OperatorId == operatorId && s.RackNo == rackNo)
+            .Select(s => new { s.SlotId, s.SlotCode, s.RowCode, s.TierNo, s.ColumnNo })
+            .ToListAsync(ct);
+        if (slots.Count == 0)
+            throw new NotFoundException("device.rack_not_found", $"Hộ nuôi chưa có dàn {rackCode}.");
+
+        var distinctRows = slots
+            .Select(s => s.RowCode?.Trim().ToUpperInvariant() ?? "")
+            .Where(r => r.Length > 0)
+            .Distinct()
+            .Count();
+        if (distinctRows > 1)
+            throw new BusinessRuleException("device.rack_ambiguous",
+                $"Mã dàn {rackCode} (kệ số {rackNo}) đang trùng giữa nhiều dãy. Mỗi dàn gắn camera phải dùng một số kệ riêng.");
+
+        var unnumbered = slots.Count(s => BoxService.IsUnnumbered(s.SlotCode));
+        var expectedCount = expectedTiers * expectedCols;
+        if (unnumbered > 0)
+            throw new BusinessRuleException("device.rack_unnumbered_slots",
+                $"Dàn {rackCode} còn {unnumbered} ô chưa đánh số hộp. Vui lòng đánh số đủ {expectedCount} hộp ({expectedTiers} tầng × {expectedCols} cột) trước khi gắn camera.");
+
+        var coords = new HashSet<(short Tier, short Col)>();
+        var allHaveValidCoords = true;
+        foreach (var s in slots)
+        {
+            if (s.TierNo is not { } t || t < 1 || s.ColumnNo is not { } c || c < 1)
+            {
+                allHaveValidCoords = false;
+                break;
+            }
+            coords.Add((t, c));
+        }
+
+        var fullGridMatch = allHaveValidCoords && slots.Count == expectedCount && coords.Count == expectedCount;
+        if (fullGridMatch)
+        {
+            for (short t = 1; t <= expectedTiers && fullGridMatch; t++)
+            for (short c = 1; c <= expectedCols; c++)
+                if (!coords.Contains((t, c)))
+                {
+                    fullGridMatch = false;
+                    break;
+                }
+        }
+
+        if (!fullGridMatch)
+        {
+            var actualTiers = slots.Max(s => s.TierNo ?? 0);
+            var actualCols = slots.Max(s => s.ColumnNo ?? 0);
+            throw new BusinessRuleException("device.rack_geometry_mismatch",
+                $"Cấu trúc dàn {rackCode} không khớp camera chạy dàn: camera yêu cầu đúng {expectedTiers} tầng × {expectedCols} cột ({expectedCount} hộp đủ ô), nhưng dàn {rackCode} hiện có {actualTiers} tầng × {actualCols} cột ({slots.Count} hộp).");
+        }
+    }
+
+    public async Task<DeviceResponse> PairRailCameraAsync(PairRailCameraRequest req, CancellationToken ct)
+    {
+        BatchService.Validate(req);
+        var operatorId = me.RequireOperatorId();
+        var member = await db.OperatorMembers.AsNoTracking()
+            .Include(m => m.Operator)
+            .SingleOrDefaultAsync(m => m.UserId == me.UserId && m.OperatorId == operatorId, ct);
+        if (member is null || member.MemberRole != "Owner")
+            throw new ForbiddenException("device.owner_required", "Chỉ chủ hộ nuôi mới được gắn camera chạy dàn.");
+        if (member.Operator.Status != "Approved")
+            throw new BusinessRuleException("device.operator_not_approved", "Hộ nuôi cần được duyệt trước khi gắn camera chạy dàn.");
+
+        pairingLimiter.EnsureAllowed(operatorId);
+
+        var normalized = DeviceKeys.NormalizePairingCode(req.PairingCode);
+        if (normalized.Length != 8)
+        {
+            pairingLimiter.RecordFailure(operatorId);
+            throw new BusinessRuleException("device.pairing_code_invalid", "Mã ghép nối không đúng hoặc đã hết hạn.");
+        }
+
+        var hash = DeviceKeys.HashPairingCode(normalized);
+        var rack = req.RackCode.Trim().ToUpperInvariant();
+        var rackNo = short.Parse(rack[1..]);
+        var now = clock.GetUtcNow();
+
+        try
+        {
+            var device = await db.InTransactionAsync(async () =>
+            {
+                await audit.LockAsync(ct);
+                var d = await db.Devices.FromSqlInterpolated(
+                        $"SELECT * FROM dbo.device WITH (UPDLOCK, HOLDLOCK) WHERE pairing_code_hash = {hash} AND status = 'PendingPairing'")
+                    .SingleOrDefaultAsync(ct);
+                if (d is null)
+                {
+                    pairingLimiter.RecordFailure(operatorId);
+                    throw new BusinessRuleException("device.pairing_code_invalid", "Mã ghép nối không đúng hoặc đã hết hạn.");
+                }
+                if (d.DeviceType != "RailCamera")
+                    throw new BusinessRuleException("device.not_railcam", "Chỉ hỗ trợ ghép nối camera chạy dàn.");
+                if (d.PairingCodeExpiresAt is null || d.PairingCodeExpiresAt < now)
+                    throw new BusinessRuleException("device.pairing_code_expired", "Mã ghép nối đã hết hạn. Vui lòng liên hệ Admin cấp lại mã mới.");
+                if (d.HardwareTiers is not { } tiers || d.HardwareColumns is not { } cols)
+                    throw new BusinessRuleException("device.hardware_dims_required", "Thiết bị chưa cấu hình kích thước dàn. Vui lòng liên hệ Admin.");
+
+                if (await db.Devices.AnyAsync(x => x.OperatorId == operatorId && x.DeviceType == "RailCamera" && x.Status != "Removed" && x.ScopeRackCode == rack, ct))
+                    throw new ConflictException("device.rack_already_bound", $"Dàn {rack} đã được gắn camera chạy dàn khác.");
+
+                await ValidateRackMatchesHardwareAsync(operatorId, rackNo, rack, tiers, cols, ct);
+
+                d.OperatorId = operatorId;
+                d.ScopeRackCode = rack;
+                d.Status = "Active";
+                d.PairingCodeHash = null;
+                d.PairingCodeExpiresAt = null;
+                d.PairedAt = now;
+                d.PairedBy = me.UserId;
+                d.UpdatedAt = now;
+                await db.SaveChangesAsync(ct);
+                await audit.WriteAsync("device", d.DeviceId, "pair_rail_camera", null,
+                    new { d.DeviceCode, operatorId, rack, tiers, cols }, ct);
+                return d;
+            }, ct);
+
+            pairingLimiter.Reset(operatorId);
+            return await ResponseAsync(device, ct);
+        }
+        catch (DbUpdateException ex) when (ex.InnerException is SqlException { Number: 2601 or 2627 } sql &&
+                                           sql.Message.Contains("ux_device_railcam_rack", StringComparison.OrdinalIgnoreCase))
+        {
+            throw new ConflictException("device.rack_already_bound", $"Dàn {rack} đã được gắn camera chạy dàn khác.");
+        }
+    }
+
+    public async Task<PairingCodeIssuedResponse> ReissuePairingCodeAsync(string code, CancellationToken ct)
+    {
+        var pairingCode = DeviceKeys.NewPairingCode();
+        var expiresAt = clock.GetUtcNow().Add(PairingCodeTtl);
+        var device = await db.InTransactionAsync(async () =>
+        {
+            await audit.LockAsync(ct);
+            var d = await DeviceAsync(code, ct);
+            if (d.DeviceType != "RailCamera" || d.Status != "PendingPairing")
+                throw new BusinessRuleException("device.not_pending_pairing", "Chỉ cấp lại mã ghép nối khi camera chạy dàn đang ở trạng thái chờ gắn dàn.");
+            d.PairingCodeHash = DeviceKeys.HashPairingCode(DeviceKeys.NormalizePairingCode(pairingCode));
+            d.PairingCodeExpiresAt = expiresAt;
+            d.UpdatedAt = clock.GetUtcNow();
+            await db.SaveChangesAsync(ct);
+            await audit.WriteAsync("device", d.DeviceId, "reissue_pairing_code", null, new { d.DeviceCode, expiresAt }, ct);
+            return d;
+        }, ct);
+        return new PairingCodeIssuedResponse(await ResponseAsync(device, ct), pairingCode, expiresAt);
+    }
+
+    public async Task<PairingCodeIssuedResponse> UnpairAsync(string code, UnpairRailCameraRequest? req, CancellationToken ct)
+    {
+        if (req is not null) BatchService.Validate(req);
+        var pairingCode = DeviceKeys.NewPairingCode();
+        var now = clock.GetUtcNow();
+        var expiresAt = now.Add(PairingCodeTtl);
+        var device = await db.InTransactionAsync(async () =>
+        {
+            await audit.LockAsync(ct);
+            var d = await DeviceAsync(code, ct);
+            if (d.DeviceType != "RailCamera")
+                throw new BusinessRuleException("device.not_railcam", "Chỉ camera chạy dàn mới gỡ khỏi dàn được.");
+            if (d.Status is not ("Active" or "Offline"))
+                throw new BusinessRuleException("device.not_paired", "Camera chạy dàn này chưa gắn vào dàn nào hoặc đã bị gỡ.");
+
+            var tiers = req?.HardwareTiers ?? d.HardwareTiers;
+            var cols = req?.HardwareColumns ?? d.HardwareColumns;
+            if ((tiers is null || cols is null) && d.OperatorId is { } prevOp && d.ScopeRackCode is { Length: > 1 } prevRack && short.TryParse(prevRack[1..], out var rackNo))
+            {
+                var rackSlots = await db.PhysicalSlots.AsNoTracking()
+                    .Where(s => s.OperatorId == prevOp && s.RackNo == rackNo)
+                    .Select(s => new { s.TierNo, s.ColumnNo })
+                    .ToListAsync(ct);
+                var maxT = rackSlots.Count > 0 ? rackSlots.Max(s => s.TierNo ?? 0) : (short)0;
+                var maxC = rackSlots.Count > 0 ? rackSlots.Max(s => s.ColumnNo ?? 0) : (short)0;
+                if (maxT is >= 1 and <= 20 && maxC is >= 1 and <= 50)
+                {
+                    tiers ??= maxT;
+                    cols ??= maxC;
+                }
+            }
+            if (tiers is not (>= 1 and <= 20) || cols is not (>= 1 and <= 50))
+                throw new BusinessRuleException("device.hardware_dims_required", "Cần nhập số tầng (1–20) và số cột (1–50) thực tế của camera trước khi gỡ khỏi dàn.");
+
+            var pendingCmds = await db.DeviceCommands
+                .Where(c => c.DeviceId == d.DeviceId && c.Status == "Pending")
+                .ToListAsync(ct);
+            foreach (var cmd in pendingCmds)
+                cmd.Status = "Cancelled";
+
+            var oldState = new { d.OperatorId, d.ScopeRackCode, d.Status };
+            d.OperatorId = null;
+            d.ScopeRackCode = null;
+            d.Status = "PendingPairing";
+            d.HardwareTiers = tiers;
+            d.HardwareColumns = cols;
+            d.AutoScanEnabled = false;
+            d.AutoScanTimes = null;
+            d.PairingCodeHash = DeviceKeys.HashPairingCode(DeviceKeys.NormalizePairingCode(pairingCode));
+            d.PairingCodeExpiresAt = expiresAt;
+            d.PairedAt = null;
+            d.PairedBy = null;
+            d.UpdatedAt = now;
+            await db.SaveChangesAsync(ct);
+            await audit.WriteAsync("device", d.DeviceId, "unpair_rail_camera", oldState,
+                new { d.DeviceCode, tiers, cols, expiresAt }, ct);
+            return d;
+        }, ct);
+        return new PairingCodeIssuedResponse(await ResponseAsync(device, ct), pairingCode, expiresAt);
     }
 
     public async Task<string> RotateKeyAsync(string code, CancellationToken ct)
@@ -108,7 +402,14 @@ public sealed class DeviceAdminService(AppDbContext db, ICurrentUser me, TimePro
             await audit.LockAsync(ct);
             var device = await DeviceAsync(code, ct);
             device.Status = "Removed";
+            device.PairingCodeHash = null;
+            device.PairingCodeExpiresAt = null;
             device.RemovedAt = device.UpdatedAt = clock.GetUtcNow();
+            var pendingCmds = await db.DeviceCommands
+                .Where(c => c.DeviceId == device.DeviceId && c.Status == "Pending")
+                .ToListAsync(ct);
+            foreach (var cmd in pendingCmds)
+                cmd.Status = "Cancelled";
             await audit.WriteAsync("device", device.DeviceId, "remove", null, new { device.DeviceCode }, ct);
             return device;
         }, ct);
@@ -166,6 +467,10 @@ public sealed class DeviceAdminService(AppDbContext db, ICurrentUser me, TimePro
         await RequireOwnerAsync(device, ct);
         if (device.DeviceType != "RailCamera")
             throw new BusinessRuleException("device.not_railcam", "Chỉ camera chạy dàn nhận lệnh.");
+        if (device.Status == "PendingPairing")
+            throw new BusinessRuleException("device.not_paired", "Camera chạy dàn chưa được gắn vào dàn.");
+        if (device.Status == "Removed")
+            throw new BusinessRuleException("device.removed", "Thiết bị đã gỡ không nhận lệnh.");
         if (req.CommandType == "ScanBox" && !await db.PhysicalSlots.AnyAsync(s => s.OperatorId == device.OperatorId && s.SlotCode == req.BoxCode, ct))
             throw new NotFoundException("device.slot_not_found", "Không tìm thấy hộp.");
         var command = new DeviceCommand
@@ -191,6 +496,8 @@ public sealed class DeviceAdminService(AppDbContext db, ICurrentUser me, TimePro
             await RequireOwnerAsync(d, ct);
             if (d.DeviceType != "RailCamera")
                 throw new BusinessRuleException("device.not_railcam", "Chỉ camera chạy dàn hỗ trợ lịch quét tự động.");
+            if (d.Status == "PendingPairing")
+                throw new BusinessRuleException("device.not_paired", "Camera chạy dàn chưa được gắn vào dàn.");
             if (d.Status == "Removed")
                 throw new BusinessRuleException("device.removed", "Thiết bị đã gỡ không thể đặt lịch.");
 
@@ -216,7 +523,8 @@ public sealed class DeviceAdminService(AppDbContext db, ICurrentUser me, TimePro
     private async Task RequireOwnerAsync(Device device, CancellationToken ct)
     {
         if (me.IsInRole(Roles.PlatformAdmin)) return;
-        if (!await db.OperatorMembers.AnyAsync(m => m.UserId == me.UserId && m.OperatorId == device.OperatorId && m.MemberRole == "Owner", ct))
+        if (device.OperatorId is null ||
+            !await db.OperatorMembers.AnyAsync(m => m.UserId == me.UserId && m.OperatorId == device.OperatorId && m.MemberRole == "Owner", ct))
             throw new ForbiddenException("device.not_owner", "Thiết bị không thuộc hộ nuôi của bạn.");
     }
 
@@ -233,7 +541,9 @@ public sealed class DeviceAdminService(AppDbContext db, ICurrentUser me, TimePro
         var due = d.LastCalibratedAt is not { } at || clock.GetUtcNow() - at > TimeSpan.FromDays(period);
         return new DeviceResponse(d.DeviceCode, d.DeviceType, d.OperatorId, d.ScopeType, scope, d.Source, d.Status, d.FirmwareVersion, d.LastSeenAt,
             d.LastCalibratedAt, d.CalibrationPeriodDays, due, d.QueueLength, d.KeyPrefix, d.AutoScanEnabled, RailCameraSchedule.ParseTimes(d.AutoScanTimes),
-            d.AutoScanLastTriggeredAt, UsesSharedSessions: d.RequiresSessionIdentity);
+            d.AutoScanLastTriggeredAt, UsesSharedSessions: d.RequiresSessionIdentity,
+            HardwareTiers: d.HardwareTiers, HardwareColumns: d.HardwareColumns,
+            PairingCodeExpiresAt: d.PairingCodeExpiresAt, PairedAt: d.PairedAt);
     }
 }
 

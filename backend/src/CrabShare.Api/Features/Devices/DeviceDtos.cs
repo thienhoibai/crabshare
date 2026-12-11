@@ -87,20 +87,24 @@ public sealed class CalibrationMessage
     public System.Text.Json.JsonElement? Details { get; set; }
 }
 
+public sealed record RailCameraLayoutDto(string RackCode, short Tiers, short Columns, IReadOnlyList<IReadOnlyList<string>> BoxMap);
 public sealed record IngestAccepted(string Status, string? SessionNo = null, long? Id = null);
 public sealed record OpenSessionResponse(string SessionNo, string CrabTag, DateTimeOffset OpenedAt, string BatchCode, int BindingVersion = 1);
 public sealed record DeviceCommandResponse(long CommandId, string CommandType, string? BoxCode, DateTimeOffset CreatedAt);
-public sealed record HeartbeatResponse(DateTimeOffset ServerTime, string Status, DateTimeOffset? LastCalibratedAt, bool CalibrationDue);
+public sealed record HeartbeatResponse(DateTimeOffset ServerTime, string Status, DateTimeOffset? LastCalibratedAt, bool CalibrationDue,
+    RailCameraLayoutDto? Layout = null);
 
 // ---------- quản trị thiết bị ----------
 public sealed class RegisterDeviceRequest
 {
     [Required, RegularExpression("^[A-Za-z0-9_-]{3,40}$")] public string DeviceCode { get; set; } = "";
     [Required, RegularExpression("^(Camera|RailCamera|WaterSensor|Station)$")] public string DeviceType { get; set; } = "";
-    [Range(1, long.MaxValue)] public long OperatorId { get; set; }
+    [Range(1, long.MaxValue)] public long? OperatorId { get; set; }
     /// <summary>Camera: mã hộp. RailCamera: mã dàn dạng R01 (kệ số 1). WaterSensor: mã Lô (đợt lưu nuôi của Lô). Station: mã địa điểm trạm kiểm phẩm.</summary>
     [StringLength(30)] public string? SlotCode { get; set; }
     [StringLength(20)] public string? RackCode { get; set; }
+    [Range(1, 20)] public short? HardwareTiers { get; set; }
+    [Range(1, 50)] public short? HardwareColumns { get; set; }
     [StringLength(20)] public string? BatchCode { get; set; }
     public long? SiteId { get; set; }
     [RegularExpression("^(Real|Simulated)$")] public string Source { get; set; } = "Real";
@@ -108,10 +112,26 @@ public sealed class RegisterDeviceRequest
     [Range(50, 2000)] public int? CameraHeightMm { get; set; }
 }
 
-public sealed record DeviceResponse(string DeviceCode, string DeviceType, long OperatorId, string ScopeType, string Scope, string Source, string Status,
+public sealed record DeviceResponse(string DeviceCode, string DeviceType, long? OperatorId, string ScopeType, string Scope, string Source, string Status,
     string? FirmwareVersion, DateTimeOffset? LastSeenAt, DateTimeOffset? LastCalibratedAt, short CalibrationPeriodDays, bool CalibrationDue,
-    int? QueueLength, string KeyPrefix, bool AutoScanEnabled = false, IReadOnlyList<string>? AutoScanTimes = null, DateTimeOffset? AutoScanLastTriggeredAt = null, bool Borrowed = false, bool UsesSharedSessions = false);
-public sealed record DeviceRegisteredResponse(DeviceResponse Device, string DeviceKey);
+    int? QueueLength, string KeyPrefix, bool AutoScanEnabled = false, IReadOnlyList<string>? AutoScanTimes = null, DateTimeOffset? AutoScanLastTriggeredAt = null,
+    bool Borrowed = false, bool UsesSharedSessions = false, short? HardwareTiers = null, short? HardwareColumns = null,
+    DateTimeOffset? PairingCodeExpiresAt = null, DateTimeOffset? PairedAt = null);
+public sealed record DeviceRegisteredResponse(DeviceResponse Device, string DeviceKey, string? PairingCode = null, DateTimeOffset? PairingCodeExpiresAt = null);
+
+public sealed class PairRailCameraRequest
+{
+    [Required, RegularExpression("^[Rr][0-9]{2}$")] public string RackCode { get; set; } = "";
+    [Required, StringLength(32)] public string PairingCode { get; set; } = "";
+}
+
+public sealed class UnpairRailCameraRequest
+{
+    [Range(1, 20)] public short? HardwareTiers { get; set; }
+    [Range(1, 50)] public short? HardwareColumns { get; set; }
+}
+
+public sealed record PairingCodeIssuedResponse(DeviceResponse Device, string PairingCode, DateTimeOffset ExpiresAt);
 
 public sealed class UpdateDeviceScheduleRequest
 {
