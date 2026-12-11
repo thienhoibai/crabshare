@@ -58,8 +58,22 @@ test('tạo Lô P RAS tinh gọn qua 2 bước: ẩn Nhóm cua, chọn khoảng 
   await expect(steps.getByRole('button', { name: '1. Thiết lập Lô' })).toHaveAttribute('aria-current', 'step')
   await expect(steps.getByRole('button', { name: '2. Hợp đồng & Gửi duyệt' })).toBeDisabled()
 
-  // Kiểm tra đã bỏ sạch các trường/chữ rác: Nhóm cua, g/con, Căn cứ vốn tối thiểu, giá chợ tham khảo, ước lượng ~250g/con.
+  // Có combobox Loại cua gọn (3 lựa chọn Cua thịt / Cua gạch / Cua cốm), không còn 3 thẻ radiogroup cồng kềnh.
+  const crabTypeSelect = page.getByLabel('Loại cua')
+  await expect(crabTypeSelect).toBeVisible()
+  await expect(crabTypeSelect).toHaveValue('FatteningMudCrab')
+  await expect(crabTypeSelect.locator('option')).toHaveText(['Cua thịt', 'Cua gạch', 'Cua cốm'])
   await expect(page.getByRole('radiogroup', { name: 'Nhóm cua' })).toHaveCount(0)
+
+  // Đổi loại cua qua combobox tự cập nhật số ngày nuôi mặc định theo nhóm cua, rồi chọn lại Cua thịt.
+  await crabTypeSelect.selectOption('YoungFemaleCrab')
+  await expect(page.getByLabel('Số ngày nuôi')).toHaveValue('18')
+  await crabTypeSelect.selectOption('RoeCrab')
+  await expect(page.getByLabel('Số ngày nuôi')).toHaveValue('22')
+  await crabTypeSelect.selectOption('FatteningMudCrab')
+  await expect(page.getByLabel('Số ngày nuôi')).toHaveValue('25')
+
+  // Kiểm tra đã bỏ sạch các trường/chữ rác: g/con, Căn cứ vốn tối thiểu, giá chợ tham khảo, ước lượng ~250g/con.
   await expect(page.getByLabel('Cỡ cua đầu vào bình quân')).toHaveCount(0)
   await expect(page.getByText(/Ghi chú căn cứ|Căn cứ vốn tối thiểu/i)).toHaveCount(0)
   await expect(page.getByRole('button', { name: /Điền nhanh giá chợ tham khảo/i })).toHaveCount(0)
@@ -222,6 +236,7 @@ test('sửa Lô nháp cũ: tham số ?buoc=chi-phi và ?buoc=gia-ban tự về B
   const steps = page.getByRole('navigation', { name: 'Các bước soạn Lô' })
   await expect(steps.getByRole('button', { name: '1. Thiết lập Lô' })).toHaveAttribute('aria-current', 'step', { timeout: 15_000 })
   await expect(page.getByRole('radiogroup', { name: 'Nhóm cua' })).toHaveCount(0)
+  await expect(page.getByLabel('Loại cua')).toHaveValue('RoeCrab')
 
   // Bản nháp cũ đã có Thức ăn sửa tay (1.200 kg × 30.000 đ/kg) -> tự mở chế độ sửa tay; sửa ngày nuôi về 25 và đơn giá thức ăn về 35.000 đ/kg.
   await page.getByLabel('Số ngày nuôi').fill('25')
@@ -398,7 +413,7 @@ test('bản nháp localStorage chứa site đã ngừng hoạt động hoặc cr
       JSON.stringify({
         form: {
           dispatchSiteId: '999',
-          crabType: 'RoeCrab',
+          crabType: 'SoftShellCrab',
           title: 'Lô phục hồi từ nháp',
           plannedQuantity: 40,
           holdingDays: 25,
