@@ -1,5 +1,5 @@
 /* Bước 1 tinh gọn — Thiết lập Lô P nuôi RAS trên 1 trang gọn gồm 4 khối:
-   1. Kế hoạch nuôi (Tên Lô, Số con, Số ngày nuôi — bỏ Nhóm cua, ngầm mặc định FatteningMudCrab).
+   1. Kế hoạch nuôi (combobox Loại cua, Tên Lô, Số con, Số ngày nuôi).
    2. Chi phí sản xuất (chọn khoảng cân đầu vào + giá mua đ/kg; thức ăn & điện nước tự tính có nút Sửa).
    3. Bảng giá bán sỉ theo cỡ cua (2 cột gọn: Cỡ cua -> Giá đ/kg).
    4. Điều khoản mặc định (thu gọn 1 dòng tóm tắt, bấm Chỉnh sửa mới bung; bỏ hoàn toàn Căn cứ vốn tối thiểu). */
@@ -40,6 +40,7 @@ import CostPlanEditor, {
 } from './CostPlanEditor'
 import { todayIso, type FarmBoxPage } from './opA'
 import {
+  CA_MAU_CRAB_ARCHETYPES,
   DEFAULT_BASE_REMUNERATION_PCT,
   DEFAULT_SURVIVAL_THRESHOLD_PCT,
   MAX_BASE_REMUNERATION_PCT,
@@ -48,8 +49,11 @@ import {
   MIN_SURVIVAL_THRESHOLD_PCT,
   computeMinViableFromPct,
   computeRemunerationTiersPreview,
+  crabTypeShortLabel,
   rasCycleBounds,
 } from './rasBatchModel'
+
+const ALLOWED_NEW_CRAB_TYPES = new Set<string>(CA_MAU_CRAB_ARCHETYPES.map((a) => a.value))
 
 const MIN_CAPITAL_CHIPS = [70, 80, 90, 100] as const
 const RADIUS_CHIPS = [50, 100, 150, 200] as const
@@ -176,10 +180,13 @@ export default function BatchTermsForm({
   const [f, setF] = useState<FormState>(() => {
     const base = initial(batch)
     if (!batch && restored.current) {
+      const restoredCrabType = ALLOWED_NEW_CRAB_TYPES.has(restored.current.form.crabType)
+        ? restored.current.form.crabType
+        : 'FatteningMudCrab'
       return {
         ...base,
         ...restored.current.form,
-        crabType: 'FatteningMudCrab',
+        crabType: restoredCrabType,
         costPlan: { ...base.costPlan, ...restored.current.form.costPlan },
       }
     }
@@ -413,6 +420,22 @@ export default function BatchTermsForm({
     saveAll.mutate({ batchBody, costBody })
   }
 
+  const handleCrabTypeChange = (nextCrabType: string) => {
+    if (nextCrabType === f.crabType) return
+    const nextBounds = rasCycleBounds(nextCrabType)
+    setF((old) => ({
+      ...old,
+      crabType: nextCrabType,
+      holdingDays: nextBounds.defaultDays,
+      offers: {},
+    }))
+  }
+
+  const showLegacyOilRoe = f.crabType === 'OilRoeCrab' || batch?.crabType === 'OilRoeCrab'
+  const crabTypeOptions = showLegacyOilRoe
+    ? [...CA_MAU_CRAB_ARCHETYPES.map((a) => ({ value: a.value, label: a.label })), { value: 'OilRoeCrab', label: 'Cua gạch dầu' }]
+    : CA_MAU_CRAB_ARCHETYPES.map((a) => ({ value: a.value, label: a.label }))
+
   const activeSiteName =
     (f.dispatchSiteId
       ? dispatchSites.find((s) => String(s.siteId) === f.dispatchSiteId)?.name
@@ -471,18 +494,34 @@ export default function BatchTermsForm({
                 </OpNote>
               )}
 
-            <Field
-              label="Tên Lô"
-              required
-              error={attempted && !f.title.trim() ? 'Nhập tên Lô' : undefined}
-            >
-              <Input
-                value={f.title}
-                maxLength={200}
-                onChange={(e) => set('title', e.target.value)}
-                placeholder="Lô cua nuôi — đợt tháng 12"
-              />
-            </Field>
+            <div className="bf-plan-title-row">
+              <Field label="Loại cua" required>
+                <Select
+                  aria-label="Loại cua"
+                  value={f.crabType}
+                  onChange={(e) => handleCrabTypeChange(e.target.value)}
+                >
+                  {crabTypeOptions.map((opt) => (
+                    <option key={opt.value} value={opt.value}>
+                      {opt.label}
+                    </option>
+                  ))}
+                </Select>
+              </Field>
+
+              <Field
+                label="Tên Lô"
+                required
+                error={attempted && !f.title.trim() ? 'Nhập tên Lô' : undefined}
+              >
+                <Input
+                  value={f.title}
+                  maxLength={200}
+                  onChange={(e) => set('title', e.target.value)}
+                  placeholder="Lô cua nuôi — đợt tháng 12"
+                />
+              </Field>
+            </div>
 
             <div className="bf-plan-metrics-row">
               <Field
@@ -861,7 +900,7 @@ export default function BatchTermsForm({
       <OpAside className="bf-summary">
         <div className="bf-summary__head">
           <b className="bf-summary__title">{f.title.trim() || 'Chưa đặt tên Lô'}</b>
-          <span className="bf-summary__sub">Nuôi hộp RAS</span>
+          <span className="bf-summary__sub">{crabTypeShortLabel(f.crabType)} · Nuôi hộp RAS</span>
         </div>
 
         <OpDl
