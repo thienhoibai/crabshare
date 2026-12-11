@@ -326,16 +326,19 @@ test('Nhận lô nguồn chặn khai báo vượt số con còn lại của đơ
   await expect(page.getByText(/150\.000.*\/kg/)).toBeVisible()
   await page.getByRole('button', { name: 'Lập đơn' }).click()
   const orderDialog = page.getByRole('dialog', { name: 'Lập đơn mua nguồn' })
-  await expect(orderDialog.getByLabel(/Giá mỗi kg/)).toBeVisible()
-  await expect(orderDialog.getByText('đ/kg')).toBeVisible()
+  await expect(orderDialog.getByLabel(/Số con/)).toBeEnabled()
+  await expect(orderDialog.getByLabel(/Giá mỗi kg/)).toHaveCount(0)
+  await expect(orderDialog.getByLabel(/Quy cách thoả thuận/)).toHaveCount(0)
+  await expect(orderDialog.getByText('Tuỳ chọn thêm')).toHaveCount(0)
   await orderDialog.getByRole('button', { name: 'Đóng' }).first().click()
 
   await page.getByRole('button', { name: 'Nhận lô nguồn' }).click()
 
   const dialog = page.getByRole('dialog', { name: 'Nhận lô nguồn' })
+  await expect(dialog.getByLabel(/Vùng xuất xứ/)).toHaveCount(0)
+  await expect(dialog.getByText('Tuỳ chọn thêm')).toHaveCount(0)
   await dialog.getByLabel(/Số con/).fill('10')
   await dialog.getByLabel(/Khối lượng/).fill('3.5')
-  await dialog.getByLabel(/Vùng xuất xứ/).fill('Năm Căn, Cà Mau')
 
   await expect(dialog.getByText('Không vượt quá 7 con còn lại của đơn')).toBeVisible()
   const submitBtn = dialog.getByRole('button', { name: 'Lập phiếu nhận' })
@@ -343,6 +346,19 @@ test('Nhận lô nguồn chặn khai báo vượt số con còn lại của đơ
 
   await dialog.getByLabel(/Số con/).fill('7')
   await expect(dialog.getByText('Không vượt quá 7 con còn lại của đơn')).toHaveCount(0)
+  await expect(submitBtn).toBeEnabled()
+
+  const vnIso = (offsetDays: number) =>
+    new Intl.DateTimeFormat('en-CA', { timeZone: 'Asia/Ho_Chi_Minh' }).format(new Date(Date.now() + offsetDays * 86_400_000))
+  await dialog.getByLabel(/Ngày thu/).fill(vnIso(1))
+  await expect(dialog.getByText('Ngày thu không được ở tương lai')).toBeVisible()
+  await expect(submitBtn).toBeDisabled()
+
+  await dialog.getByLabel(/Ngày thu/).fill(vnIso(-8))
+  await expect(dialog.getByText('Ngày thu phải trong vòng 7 ngày gần nhất')).toBeVisible()
+  await expect(submitBtn).toBeDisabled()
+
+  await dialog.getByLabel(/Ngày thu/).fill(vnIso(0))
   await expect(submitBtn).toBeEnabled()
 
   // Khi đơn đã có phiếu Inspecting khai báo đủ 7 con -> chặn lập thêm phiếu song song.
@@ -383,9 +399,11 @@ test('Lập đơn đủ trần không chớp lỗi "tối đa 0 con" khi danh s�
 
   const dialog = page.getByRole('dialog', { name: 'Lập đơn mua nguồn' })
   await dialog.getByLabel(/Nhà cung cấp/).selectOption('10')
-  await dialog.getByLabel(/Số con/).fill('7')
-  await dialog.getByLabel(/Giá mỗi kg/).fill('150000')
-  await dialog.getByLabel(/Quy cách thoả thuận/).fill('Cua thịt')
+  await expect(dialog.getByLabel(/Số con/)).toHaveValue('7')
+  await expect(dialog.getByLabel(/Số con/)).toBeDisabled()
+  await expect(dialog.getByLabel(/Giá mỗi kg/)).toHaveCount(0)
+  await expect(dialog.getByLabel(/Quy cách thoả thuận/)).toHaveCount(0)
+  await expect(dialog.getByText('Tuỳ chọn thêm')).toHaveCount(0)
 
   await dialog.getByRole('button', { name: /Lập đơn/ }).click()
   await expect.poll(() => releasePost !== null).toBe(true)
@@ -532,7 +550,6 @@ test('Kiểm đầu vào từ xa: chặn khi chưa đủ OnSite, mở khi đủ 
   await expect(receiptDlg.getByText('Tối đa 5 con')).toBeVisible()
   await receiptDlg.getByLabel(/Số con/).fill('1')
   await receiptDlg.getByLabel(/Khối lượng/).fill('0.35')
-  await receiptDlg.getByLabel(/Vùng xuất xứ/).fill('Năm Căn')
   await receiptDlg.getByRole('button', { name: 'Lập phiếu nhận' }).click()
 
   const detailDlg = page.getByRole('dialog', { name: 'Phiếu nhận hàng' })
@@ -695,4 +712,40 @@ test('Admin đổi QC và đóng phiếu sự cố trên tab Kiểm phẩm của
 
   await expect(page.getByText('Đã kiểm xong')).toBeVisible()
   expect(api.sent('POST', '/api/admin/goods-receipts/GR-STUCK/admin-close')[0]?.body).toEqual({ reason: 'Chốt phần đã kiểm' })
+})
+
+test('Lô T khoá Số con ở đơn đầu bằng số lượng dự kiến và bắt buộc nhập Giá mỗi kg', async ({ page, api }) => {
+  api.get(`/api/operators/me/batches/${CODE}`, batchOf({ batchMode: 'T', status: 'Sourcing', hasHolding: false, plannedQuantity: 10, fundedQuantity: null }))
+  api.get('/api/parties/directory', [
+    { partyId: 10, partyCode: 'DT10', legalName: 'Vựa Long Bình', partyType: 'Household', verificationStatus: 'Verified', activeRoles: ['Supplier'] },
+  ])
+  api.get(`/api/batches/${CODE}/procurement-orders`, [])
+  api.get(`/api/batches/${CODE}/goods-receipts`, [])
+  api.post(`/api/batches/${CODE}/procurement-orders`, (call) => ({
+    poNo: 'PO-T01', batchCode: CODE, supplierPartyId: 10, supplierName: 'Vựa Long Bình',
+    orderedOn: '2026-12-11', agreedSpec: '', quantity: 10, unitPrice: (call.body as { unitPrice?: number }).unitPrice ?? 0,
+    status: 'Ordered', receivedCount: 0,
+  }))
+
+  await page.goto(`/operator/batches/${CODE}/nguon-cua`)
+  await page.getByRole('button', { name: 'Lập đơn' }).click()
+
+  const dialog = page.getByRole('dialog', { name: 'Lập đơn mua nguồn' })
+  await expect(dialog.getByLabel(/Số con/)).toHaveValue('10')
+  await expect(dialog.getByLabel(/Số con/)).toBeDisabled()
+  await expect(dialog.getByLabel(/Giá mỗi kg/)).toBeVisible()
+  await expect(dialog.getByLabel(/Quy cách thoả thuận/)).toHaveCount(0)
+  await expect(dialog.getByText('Tuỳ chọn thêm')).toHaveCount(0)
+
+  await dialog.getByLabel(/Nhà cung cấp/).selectOption('10')
+  const submit = dialog.getByRole('button', { name: /Lập đơn/ })
+  await expect(submit).toBeDisabled()
+
+  await dialog.getByLabel(/Giá mỗi kg/).fill('180000')
+  await expect(submit).toBeEnabled()
+  await submit.click()
+
+  await expect(page.getByText('Đã lập đơn mua nguồn.')).toBeVisible()
+  const [poReq] = api.sent('POST', `/api/batches/${CODE}/procurement-orders`)
+  expect(poReq?.body).toMatchObject({ supplierPartyId: 10, quantity: 10, unitPrice: 180000 })
 })

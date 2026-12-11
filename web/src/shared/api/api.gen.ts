@@ -1158,9 +1158,9 @@ export interface FundingEligibility {
 
 export interface GoodsReceiptRequest {
   lotCode?: string | null
-  originRegion: string
+  originRegion?: string | null
   harvestedOn?: string
-  declaredSpecies: string
+  declaredSpecies?: string | null
   declaredCount?: number
   declaredWeightKg?: number
   siteId?: number | null
@@ -2262,9 +2262,9 @@ export interface PreorderResponse {
 export interface ProcurementOrderRequest {
   supplierPartyId?: number
   orderedOn?: string
-  agreedSpec: string
+  agreedSpec?: string | null
   quantity?: number
-  unitPrice?: number
+  unitPrice?: number | null
 }
 
 export interface ProcurementOrderResponse {
