@@ -6,18 +6,18 @@ public sealed class ProcurementOrderRequest
 {
     [Range(1, long.MaxValue)] public long SupplierPartyId { get; set; }
     public DateOnly OrderedOn { get; set; }
-    [Required, StringLength(300)] public string AgreedSpec { get; set; } = "";
+    [StringLength(300)] public string? AgreedSpec { get; set; }
     [Range(1, 100_000)] public int Quantity { get; set; }
     /// <summary>Đơn giá mỗi kg (đồng/kg).</summary>
-    [Range(typeof(long), "0", "999999999999")] public long UnitPrice { get; set; }
+    [Range(typeof(long), "0", "999999999999")] public long? UnitPrice { get; set; }
 }
 
 public sealed class GoodsReceiptRequest
 {
     [StringLength(30)] public string? LotCode { get; set; }
-    [Required, StringLength(150)] public string OriginRegion { get; set; } = "";
+    [StringLength(150)] public string? OriginRegion { get; set; }
     public DateOnly HarvestedOn { get; set; }
-    [Required, StringLength(60)] public string DeclaredSpecies { get; set; } = "Scylla paramamosain";
+    [StringLength(60)] public string? DeclaredSpecies { get; set; } = "Scylla paramamosain";
     [Range(1, 100_000)] public int DeclaredCount { get; set; }
     [Range(typeof(decimal), "0.001", "100000")] public decimal DeclaredWeightKg { get; set; }
     /// <summary>Địa điểm nhận (trại hoặc trạm kiểm phẩm) của đơn vị thực hiện.</summary>

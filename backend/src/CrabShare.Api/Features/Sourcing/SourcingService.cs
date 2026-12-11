@@ -28,6 +28,24 @@ public sealed partial class SourcingService(AppDbContext db, ICurrentUser me, Ti
     IWorkflowEmailNotifier? emailNotifier = null)
 {
     private static readonly string[] SourcingStatuses = ["Sourcing", "InProduction", "Harvesting", "Selling"];
+    private static readonly TimeSpan VietnamOffset = TimeSpan.FromHours(7);
+    private static DateOnly TodayVn(DateTimeOffset now) => DateOnly.FromDateTime(now.ToOffset(VietnamOffset).DateTime);
+
+    private async Task<long> ResolvePlannedSeedPricePerKgAsync(Batch batch, CancellationToken ct)
+    {
+        var items = await db.StandardCostItems
+            .Where(i => i.CostVersion.BatchId == batch.BatchId && i.CostVersion.Status == "Locked" && i.Category == "Seed")
+            .Select(i => new { i.Quantity, i.Unit, i.UnitPrice })
+            .ToListAsync(ct);
+        var kgItem = items.FirstOrDefault(i => string.Equals(i.Unit.Trim(), "kg", StringComparison.OrdinalIgnoreCase) && i.UnitPrice > 0);
+        if (kgItem is not null)
+            return (long)decimal.Round(kgItem.UnitPrice, 0, MidpointRounding.AwayFromZero);
+        var seedTotal = items.Sum(i => BatchService.Amount(i.Quantity, i.UnitPrice));
+        var seedPerCrab = batch.SeedQuantity > 0 ? (decimal)seedTotal / batch.SeedQuantity : 0m;
+        if (seedPerCrab > 0m && batch.ExpectedAvgWeightG is > 0)
+            return (long)decimal.Round(seedPerCrab * 1000m / batch.ExpectedAvgWeightG.Value, 0, MidpointRounding.AwayFromZero);
+        return 0L;
+    }
 
     // ---------- đơn mua nguồn ----------
     public async Task<ProcurementOrderResponse> CreateOrderAsync(string code, ProcurementOrderRequest req, CancellationToken ct)
@@ -49,17 +67,30 @@ public sealed partial class SourcingService(AppDbContext db, ICurrentUser me, Ti
                 throw new BusinessRuleException("sourcing.exceeds_funded",
                     $"Tổng số con mua không vượt số con được cấp vốn cộng số con thả bù tối đa ({cap} con) (BR-098, BR-121).");
             var now = clock.GetUtcNow();
+            var todayVn = TodayVn(now);
+            var orderedOn = req.OrderedOn == default ? todayVn : req.OrderedOn;
+            if (orderedOn > todayVn)
+                throw new BusinessRuleException("sourcing.ordered_in_future", "Ngày đặt không được ở tương lai.");
+            if (orderedOn < todayVn.AddDays(-30))
+                throw new BusinessRuleException("sourcing.ordered_too_old", "Ngày đặt không được quá 30 ngày trước.");
+            long unitPrice;
+            if (batch.BatchMode == "P" && req.UnitPrice is null or <= 0)
+                unitPrice = await ResolvePlannedSeedPricePerKgAsync(batch, ct);
+            else if (req.UnitPrice is null)
+                throw new BusinessRuleException("sourcing.unit_price_required", "Vui lòng nhập giá mua mỗi kg.");
+            else
+                unitPrice = req.UnitPrice.Value;
             var po = new ProcurementOrder
             {
-                PoNo = Codes.New("PO", 10), BatchId = batch.BatchId, SupplierPartyId = req.SupplierPartyId, OrderedOn = req.OrderedOn,
-                AgreedSpec = req.AgreedSpec.Trim(), Quantity = req.Quantity, UnitPrice = req.UnitPrice, Status = "Ordered",
+                PoNo = Codes.New("PO", 10), BatchId = batch.BatchId, SupplierPartyId = req.SupplierPartyId, OrderedOn = orderedOn,
+                AgreedSpec = req.AgreedSpec?.Trim() ?? "", Quantity = req.Quantity, UnitPrice = unitPrice, Status = "Ordered",
                 CreatedBy = me.UserId, CreatedAt = now, UpdatedAt = now,
             };
             db.ProcurementOrders.Add(po);
             await db.SaveChangesAsync(ct);
             await parties.AddParticipantAsync(batch.BatchId, req.SupplierPartyId, ParticipantRoles.Supplier, ct);
             await audit.WriteAsync("procurement_order", po.SupplyRecordId, "create", null,
-                new { po.PoNo, batch.BatchCode, po.SupplierPartyId, po.Quantity, unitPrice = req.UnitPrice }, ct);
+                new { po.PoNo, batch.BatchCode, po.SupplierPartyId, po.Quantity, unitPrice }, ct);
             return po.PoNo;
         }, ct, IsolationLevel.Serializable);
         return await OrderAsync(poNo, ct);
@@ -113,13 +144,25 @@ public sealed partial class SourcingService(AppDbContext db, ICurrentUser me, Ti
                     throw new NotFoundException("sourcing.site_not_found", "Địa điểm nhận không thuộc đơn vị thực hiện.");
             }
             var now = clock.GetUtcNow();
+            var todayVn = TodayVn(now);
+            if (req.HarvestedOn == default)
+                throw new BusinessRuleException("sourcing.harvested_required", "Vui lòng nhập ngày thu.");
+            if (req.HarvestedOn > todayVn)
+                throw new BusinessRuleException("sourcing.harvested_in_future", "Ngày thu không được ở tương lai.");
+            if (req.HarvestedOn < todayVn.AddDays(-7))
+                throw new BusinessRuleException("sourcing.harvested_too_old", "Ngày thu phải trong vòng 7 ngày gần nhất.");
+            var originRegion = req.OriginRegion?.Trim();
+            if (string.IsNullOrEmpty(originRegion))
+                originRegion = await db.Parties.Where(p => p.PartyId == po.SupplierPartyId).Select(p => p.LegalName).SingleOrDefaultAsync(ct) ?? "";
+            if (originRegion.Length > 150) originRegion = originRegion[..150];
+            var declaredSpecies = string.IsNullOrWhiteSpace(req.DeclaredSpecies) ? "Scylla paramamosain" : req.DeclaredSpecies.Trim();
             var lotCode = string.IsNullOrWhiteSpace(req.LotCode) ? Codes.New("LN", 10) : req.LotCode.Trim().ToUpperInvariant();
             if (await db.SupplyLots.AnyAsync(l => l.LotCode == lotCode, ct))
                 throw new ConflictException("sourcing.lot_code_taken", "Mã lô nguồn đã dùng.");
             var lot = new SupplyLot
             {
-                LotCode = lotCode, ProcurementOrderId = po.SupplyRecordId, BatchId = batch.BatchId, OriginRegion = req.OriginRegion.Trim(),
-                HarvestedOn = req.HarvestedOn, DeclaredSpecies = req.DeclaredSpecies.Trim(), DeclaredCount = req.DeclaredCount,
+                LotCode = lotCode, ProcurementOrderId = po.SupplyRecordId, BatchId = batch.BatchId, OriginRegion = originRegion,
+                HarvestedOn = req.HarvestedOn, DeclaredSpecies = declaredSpecies, DeclaredCount = req.DeclaredCount,
                 DeclaredWeightKg = req.DeclaredWeightKg, TraceStatus = "Declared", CreatedAt = now,
             };
             db.SupplyLots.Add(lot);
