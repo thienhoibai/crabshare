@@ -302,8 +302,8 @@ public sealed class BatchService(AppDbContext db, ICurrentUser me, TimeProvider 
         var tiers = batch.BatchMode == "P" ? BuildTiers(req) : [];
         if (batch.BatchMode == "P")
         {
-            if (req.MinViableCapital is null || string.IsNullOrWhiteSpace(req.MinViableBasis))
-                throw new BusinessRuleException("batch.min_viable_required", "Lô P phải khai vốn tối thiểu khả thi kèm căn cứ (BR-034).");
+            if (req.MinViableCapital is null)
+                throw new BusinessRuleException("batch.min_viable_required", "Lô P phải khai vốn tối thiểu khả thi (BR-034).");
         }
 
         var avgWeightG = req.ExpectedAvgWeightG ?? (int)Math.Round(
@@ -326,7 +326,7 @@ public sealed class BatchService(AppDbContext db, ICurrentUser me, TimeProvider 
         batch.AllowLocalRemainder = false;
         batch.DispatchSiteId = site.PartyRecordId;
         batch.ExpectedReceiptDate = expectedReceiptDate;
-        batch.MinViableBasis = req.MinViableBasis?.Trim();
+        batch.MinViableBasis = string.IsNullOrWhiteSpace(req.MinViableBasis) ? null : req.MinViableBasis.Trim();
         batch.SurvivalThresholdPct = req.SurvivalThresholdPct;
         batch.BaseRemunerationPct = req.BaseRemunerationPct;
         batch.OperatorSharePct = req.BaseRemunerationPct ?? 0;

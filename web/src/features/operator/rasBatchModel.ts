@@ -1,10 +1,83 @@
-/* Mô hình nghiệp vụ thuần cho luồng soạn Lô P nuôi RAS 3 bước (v2 — thực tế vựa cua Cà Mau):
-   - 3 nhóm cua Cà Mau (Cua thịt, Cua gạch, Cua cốm) kèm khung ngày nuôi và cỡ đầu vào mặc định.
-   - Bảng cỡ cua thương phẩm bán sỉ theo cân nặng (Size -> Số tiền đ/kg).
+/* Mô hình nghiệp vụ thuần cho luồng soạn Lô P nuôi RAS 2 bước (tinh gọn):
+   - Bước 1 (thiet-lap): Thiết lập Lô (kế hoạch nuôi, khoảng cân cua đầu vào, thức ăn & điện nước tự tính, giá bán sỉ theo cỡ, điều khoản mặc định).
+   - Bước 2 (gui-duyet): Xem trước hợp đồng điện tử & gửi Admin duyệt.
    - Giải ngân vốn lưu động 2 đợt công bằng (Đợt 1: 100% cua đầu vào + 50% vận hành; Đợt 2: 50% vận hành còn lại).
    - Chia công nuôi 3 bậc bảo vệ vốn nhà đầu tư (< 70%: 0%, 70% – < T%: R/2%, T% – 100%: R%). */
 
-export type WizardStep = 'ke-hoach' | 'gia-ban' | 'gui-duyet'
+export type WizardStep = 'thiet-lap' | 'gui-duyet'
+
+export type InputWeightBracketId = '150-200' | '200-250' | '250-350' | '350-450'
+
+export interface InputWeightBracket {
+  id: InputWeightBracketId
+  label: string
+  minG: number
+  maxG: number
+  midpointG: number
+}
+
+export const INPUT_WEIGHT_BRACKETS: readonly InputWeightBracket[] = [
+  { id: '150-200', label: '150 – 200g', minG: 150, maxG: 200, midpointG: 175 },
+  { id: '200-250', label: '200 – 250g', minG: 200, maxG: 250, midpointG: 225 },
+  { id: '250-350', label: '250 – 350g', minG: 250, maxG: 350, midpointG: 300 },
+  { id: '350-450', label: '350 – 450g', minG: 350, maxG: 450, midpointG: 400 },
+]
+
+export const DEFAULT_INPUT_WEIGHT_BRACKET_ID: InputWeightBracketId = '200-250'
+export const AUTO_FEED_BODY_WEIGHT_PCT_PER_DAY = 0.05
+export const DEFAULT_FEED_UNIT_PRICE_VND = 35_000
+export const DEFAULT_UTILITIES_RATE_PER_BOX_DAY = 1_000
+
+export function inputWeightBracketById(id: string | null | undefined): InputWeightBracket {
+  return (
+    INPUT_WEIGHT_BRACKETS.find((b) => b.id === id) ??
+    INPUT_WEIGHT_BRACKETS.find((b) => b.id === DEFAULT_INPUT_WEIGHT_BRACKET_ID)!
+  )
+}
+
+export function nearestInputWeightBracket(weightG: number | null | undefined): InputWeightBracket {
+  if (!weightG || weightG <= 0) return inputWeightBracketById(DEFAULT_INPUT_WEIGHT_BRACKET_ID)
+  let best = INPUT_WEIGHT_BRACKETS[0]
+  let bestDiff = Math.abs(best.midpointG - weightG)
+  for (let i = 1; i < INPUT_WEIGHT_BRACKETS.length; i++) {
+    const candidate = INPUT_WEIGHT_BRACKETS[i]
+    const diff = Math.abs(candidate.midpointG - weightG)
+    if (diff < bestDiff) {
+      best = candidate
+      bestDiff = diff
+    }
+  }
+  return best
+}
+
+/** Tự tính thức ăn cả vụ: 5% khối lượng thân/ngày × số ngày nuôi × 35.000 đ/kg (tối thiểu 1 kg). */
+export function computeAutoFeed(
+  plannedQuantity: number | null,
+  midpointG: number,
+  holdingDays: number | null,
+): { quantityKg: number; unitPrice: number; amount: number } {
+  if (!plannedQuantity || plannedQuantity <= 0 || !midpointG || midpointG <= 0 || !holdingDays || holdingDays <= 0) {
+    return { quantityKg: 0, unitPrice: DEFAULT_FEED_UNIT_PRICE_VND, amount: 0 }
+  }
+  const rawKg = (plannedQuantity * midpointG * AUTO_FEED_BODY_WEIGHT_PCT_PER_DAY * holdingDays) / 1000
+  const quantityKg = Math.max(1, Math.round(rawKg * 10) / 10)
+  const amount = Math.round(quantityKg * DEFAULT_FEED_UNIT_PRICE_VND)
+  return { quantityKg, unitPrice: DEFAULT_FEED_UNIT_PRICE_VND, amount }
+}
+
+/** Tự tính điện, nước RAS: 1.000 đ/hộp/ngày × số con × số ngày nuôi. */
+export function computeAutoUtilities(
+  plannedQuantity: number | null,
+  holdingDays: number | null,
+): { ratePerBoxDay: number; amount: number } {
+  if (!plannedQuantity || plannedQuantity <= 0 || !holdingDays || holdingDays <= 0) {
+    return { ratePerBoxDay: DEFAULT_UTILITIES_RATE_PER_BOX_DAY, amount: 0 }
+  }
+  return {
+    ratePerBoxDay: DEFAULT_UTILITIES_RATE_PER_BOX_DAY,
+    amount: Math.round(plannedQuantity * holdingDays * DEFAULT_UTILITIES_RATE_PER_BOX_DAY),
+  }
+}
 
 export interface RasCycleBounds {
   defaultDays: number
@@ -185,15 +258,14 @@ export function computeMinViableFromPct(
   plannedQuantity: number,
   costPerCrab: number,
   minCapitalPct: number,
-): { minViableCrabs: number; minViableCapital: number; autoBasis: string } {
+): { minViableCrabs: number; minViableCapital: number } {
   if (plannedQuantity <= 0 || costPerCrab <= 0 || minCapitalPct <= 0) {
-    return { minViableCrabs: 0, minViableCapital: 0, autoBasis: '' }
+    return { minViableCrabs: 0, minViableCapital: 0 }
   }
   const clampedPct = Math.max(1, Math.min(100, minCapitalPct))
   const minViableCrabs = Math.max(1, Math.min(plannedQuantity, Math.ceil((clampedPct * plannedQuantity) / 100)))
   const minViableCapital = Math.round(minViableCrabs * costPerCrab)
-  const autoBasis = `Đủ quy mô vận hành tối thiểu ${minViableCrabs}/${plannedQuantity} con (${clampedPct}% đàn) để bù chi phí hệ thống RAS.`
-  return { minViableCrabs, minViableCapital, autoBasis }
+  return { minViableCrabs, minViableCapital }
 }
 
 /**
@@ -315,9 +387,8 @@ export function computeRemunerationTiersPreview(
   }
 }
 
-/** Ánh xạ query ?buoc= cũ (lo, chi-phi, gia, gui-duyet) sang luồng 3 bước mới. */
+/** Ánh xạ query ?buoc= cũ (lo, chi-phi, ke-hoach, gia, gia-ban, gui-duyet) sang luồng 2 bước mới. */
 export function normalizeLegacyBatchStep(buoc: string | null): WizardStep {
-  if (buoc === 'gia' || buoc === 'gia-ban') return 'gia-ban'
   if (buoc === 'gui-duyet') return 'gui-duyet'
-  return 'ke-hoach'
+  return 'thiet-lap'
 }
