@@ -53,6 +53,7 @@ FakeApi _api() {
       decisionJson(no: 'QD0002', status: 'Passed', canVote: false, myChoice: 'Yes', yes: 153333333),
     ])
     ..get('/api/batches/$_code/settlement-readiness', readinessJson())
+    ..get('/api/batches/$_code/water-readings', [])
     ..get('/api/batches/$_code/device-images', [for (var i = 1; i <= 7; i++) deviceImageJson(i, 'NC-R02-17${i.toString().padLeft(2, '0')}')])
     ..get('/api/batches/$_code/timeline', timeline)
     ..get('/api/me/kyc', {'verificationStatus': 'Rejected', 'verifiedAt': null, 'lastCheck': {'failureReason': 'Ảnh khuôn mặt không khớp ảnh trên giấy tờ, hãy chụp lại ở nơi đủ sáng.'}})

@@ -204,10 +204,11 @@ public sealed record OfferResponse(long OfferId, string SpecCode, string SpecNam
     int ConversionWeightG, int OfferedQuantity, long? RefMinPricePerKg = null, long? RefMaxPricePerKg = null, decimal? RefMapePct = null);
 public sealed record RemunerationTierResponse(byte TierNo, decimal SurvivalFromPct, decimal SurvivalToPct, decimal RatePct);
 public sealed record CostItemResponse(long CostItemId, string Category, string Description, decimal Quantity, string Unit, long UnitPrice,
-    long Amount, string? Basis, string? CostBearer, long ActualAmount);
+    long Amount, string? Basis, string? CostBearer, long ActualAmount, CostItemAssessmentResponse? Assessment = null);
 public sealed record MilestoneResponse(byte No, string Kind, string Name, decimal Pct, string UnlockCondition, long? PlannedAmount);
 public sealed record CostPlanResponse(short VersionNo, string Status, long Total, long CostPerCrab, long LockedTotal,
-    IReadOnlyList<CostItemResponse> Items, IReadOnlyList<MilestoneResponse> Milestones, DateTimeOffset? LockedAt);
+    IReadOnlyList<CostItemResponse> Items, IReadOnlyList<MilestoneResponse> Milestones, DateTimeOffset? LockedAt,
+    CostPlanAssessmentResponse? Assessment = null);
 public sealed record PartyRefResponse(long PartyId, string PartyCode, string LegalName);
 public sealed record SiteRefResponse(long SiteId, string SiteCode, string Name, string AddressLine, decimal? Latitude, decimal? Longitude);
 

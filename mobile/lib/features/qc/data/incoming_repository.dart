@@ -23,6 +23,10 @@ class GoodsReceipt {
     required this.rejectedCount,
     this.harvestedOn,
     this.qcUserId,
+    this.inspectionMode = 'OnSite',
+    this.remoteSubmittedAt,
+    this.remoteReviewDueAt,
+    this.remoteReviewNote,
   });
   final String receiptNo;
   final String poNo;
@@ -36,13 +40,18 @@ class GoodsReceipt {
   final int acceptedCount;
   final int rejectedCount;
   final int? qcUserId;
+  final String inspectionMode;
+  final DateTime? remoteSubmittedAt;
+  final DateTime? remoteReviewDueAt;
+  final String? remoteReviewNote;
 
+  bool get isRemote => inspectionMode == 'Remote';
   int get inspected => acceptedCount + rejectedCount;
   int get left => max(declaredCount - inspected, 0);
   bool get isOpen => status == 'Inspecting';
 
   /// Phiếu sau khi ghi thêm một con, để màn hình cập nhật ngay mà không phải tải lại.
-  GoodsReceipt counted({required bool accepted}) => GoodsReceipt(
+  GoodsReceipt counted({required bool accepted, bool completed = false}) => GoodsReceipt(
     receiptNo: receiptNo,
     poNo: poNo,
     lotCode: lotCode,
@@ -51,10 +60,14 @@ class GoodsReceipt {
     declaredCount: declaredCount,
     declaredWeightKg: declaredWeightKg,
     receivedAt: receivedAt,
-    status: status,
+    status: completed ? 'Completed' : status,
     acceptedCount: acceptedCount + (accepted ? 1 : 0),
     rejectedCount: rejectedCount + (accepted ? 0 : 1),
     qcUserId: qcUserId,
+    inspectionMode: inspectionMode,
+    remoteSubmittedAt: remoteSubmittedAt,
+    remoteReviewDueAt: remoteReviewDueAt,
+    remoteReviewNote: remoteReviewNote,
   );
 
   factory GoodsReceipt.fromJson(Json j) => GoodsReceipt(
@@ -70,6 +83,10 @@ class GoodsReceipt {
     acceptedCount: intOf(j, 'acceptedCount'),
     rejectedCount: intOf(j, 'rejectedCount'),
     qcUserId: intOrNull(j, 'qcUserId'),
+    inspectionMode: str(j, 'inspectionMode', 'OnSite'),
+    remoteSubmittedAt: dateOrNull(j, 'remoteSubmittedAt'),
+    remoteReviewDueAt: dateOrNull(j, 'remoteReviewDueAt'),
+    remoteReviewNote: strOrNull(j, 'remoteReviewNote'),
   );
 }
 
@@ -85,6 +102,7 @@ class InspectionInput {
     required this.twoClaws,
     required this.foodSafe,
     required this.weightG,
+    this.weightReadingToken,
     this.note,
   });
   final String species;
@@ -96,6 +114,7 @@ class InspectionInput {
   final bool twoClaws;
   final bool foodSafe;
   final double weightG;
+  final String? weightReadingToken;
   final String? note;
 
   Json toJson() => {
@@ -108,17 +127,28 @@ class InspectionInput {
     'twoClaws': twoClaws,
     'foodSafe': foodSafe,
     'weightG': weightG,
+    'weightReadingToken': ?weightReadingToken,
     'note': note,
   };
 }
 
 class InspectionResult {
-  const InspectionResult({required this.inspectionNo, required this.conclusion, required this.weightG, this.rejectReason, this.crabCode});
+  const InspectionResult({
+    required this.inspectionNo,
+    required this.conclusion,
+    required this.weightG,
+    this.rejectReason,
+    this.crabCode,
+    this.receiptCompleted = false,
+    this.hasGradeAiWeight = false,
+  });
   final String inspectionNo;
   final String conclusion;
   final String? rejectReason;
   final String? crabCode;
   final double weightG;
+  final bool receiptCompleted;
+  final bool hasGradeAiWeight;
   bool get accepted => conclusion == 'Accepted';
 
   factory InspectionResult.fromJson(Json j) => InspectionResult(
@@ -127,6 +157,8 @@ class InspectionResult {
     rejectReason: strOrNull(j, 'rejectReason'),
     crabCode: strOrNull(j, 'crabCode'),
     weightG: doubleOf(j, 'weightG'),
+    receiptCompleted: boolOf(j, 'receiptCompleted'),
+    hasGradeAiWeight: boolOf(j, 'hasGradeAiWeight'),
   );
 }
 
@@ -158,6 +190,9 @@ abstract interface class IncomingRepository {
   Future<InspectionResult> inspect(String receiptNo, InspectionInput input);
   Future<GoodsReceipt> complete(String receiptNo);
   Future<List<CrabUnit>> crabsOfBatch(String batchCode);
+  Future<({double weightG, String weightReadingToken, String? stationCode})> captureWeight(String receiptNo);
+  Future<List<GoodsReceipt>> remotePending();
+  Future<GoodsReceipt> reviewRemote(String receiptNo, {required String decision, String? note});
 }
 
 class ApiIncomingRepository implements IncomingRepository {
@@ -185,7 +220,38 @@ class ApiIncomingRepository implements IncomingRepository {
   @override
   Future<List<CrabUnit>> crabsOfBatch(String batchCode) async =>
       [for (final j in await dio.getList('${_batch(batchCode)}/crab-units')) CrabUnit.fromJson(j)];
+
+  @override
+  Future<({double weightG, String weightReadingToken, String? stationCode})> captureWeight(String receiptNo) async {
+    final j = await dio.postJson('${_receipt(receiptNo)}/capture-weight');
+    return (
+      weightG: doubleOf(j, 'weightG'),
+      weightReadingToken: str(j, 'weightReadingToken'),
+      stationCode: strOrNull(j, 'stationCode'),
+    );
+  }
+
+  @override
+  Future<List<GoodsReceipt>> remotePending() async =>
+      [for (final j in await dio.getList('/api/goods-receipts/remote-pending')) GoodsReceipt.fromJson(j)];
+
+  @override
+  Future<GoodsReceipt> reviewRemote(String receiptNo, {required String decision, String? note}) async =>
+      GoodsReceipt.fromJson(
+        await dio.postJson(
+          '${_receipt(receiptNo)}/remote-review',
+          data: {'decision': decision, if (note != null && note.trim().isNotEmpty) 'note': note.trim()},
+        ),
+      );
 }
+
+final remotePendingReceiptsProvider = FutureProvider.autoDispose<List<GoodsReceipt>>(
+  (ref) {
+    if (ref.watch(myUserIdProvider) == null) return const [];
+    return ref.watch(incomingRepositoryProvider).remotePending();
+  },
+  retry: (_, _) => null,
+);
 
 final incomingRepositoryProvider = Provider<IncomingRepository>((ref) => ApiIncomingRepository(ref.watch(dioProvider)));
 
@@ -221,7 +287,9 @@ class ReceiptController extends AsyncNotifier<GoodsReceipt> {
   Future<InspectionResult> inspect(InspectionInput input) async {
     final result = await ref.read(incomingRepositoryProvider).inspect(receiptNo, input);
     final current = state.value;
-    if (ref.mounted && current != null) state = AsyncData(current.counted(accepted: result.accepted));
+    if (ref.mounted && current != null) {
+      state = AsyncData(current.counted(accepted: result.accepted, completed: result.receiptCompleted));
+    }
     return result;
   }
 

@@ -166,8 +166,8 @@ void main() {
     expect(find.text('11/11/2026 · CS-H1'), findsOneWidget);
     expect(find.text('Nguồn: Thiết bị'), findsOneWidget);
 
-    await tester.scrollUntilVisible(find.text('Đang hiện 30 bản ghi gần nhất.'), 600, scrollable: find.byType(Scrollable).first);
-    expect(find.text('Đang hiện 30 bản ghi gần nhất.'), findsOneWidget);
+    await tester.scrollUntilVisible(find.text('Tải thêm (30/40)'), 600, scrollable: find.byType(Scrollable).first);
+    expect(find.text('Tải thêm (30/40)'), findsOneWidget);
 
     await tester.scrollUntilVisible(find.text('Ghi nhật ký hôm nay'), -600, scrollable: find.byType(Scrollable).first);
     await tester.tap(find.text('Ghi nhật ký hôm nay'));

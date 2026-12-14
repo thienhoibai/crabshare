@@ -30,6 +30,16 @@ public static class ParamKeys
     public const string RemoteIntakeMaxBatchPct = "RemoteIntakeMaxBatchPct";
     public const string RemoteIntakeSlaHours = "RemoteIntakeSlaHours";
     public const string ReceiptStuckAlertHours = "ReceiptStuckAlertHours";
+    public const string FeedPctMinPerDay = "FeedPctMinPerDay";
+    public const string FeedPctDefaultPerDay = "FeedPctDefaultPerDay";
+    public const string FeedPctMaxPerDay = "FeedPctMaxPerDay";
+    public const string FeedPctHardCapPerDay = "FeedPctHardCapPerDay";
+    public const string FeedUnitPriceRefVnd = "FeedUnitPriceRefVnd";
+    public const string FeedUnitPriceHardMaxVnd = "FeedUnitPriceHardMaxVnd";
+    public const string UtilitiesRateDefaultVnd = "UtilitiesRateDefaultVnd";
+    public const string UtilitiesRateHardMaxVnd = "UtilitiesRateHardMaxVnd";
+    public const string CostDeviationYellowPct = "CostDeviationYellowPct";
+    public const string CostDeviationRedPct = "CostDeviationRedPct";
 
     /// <summary>Mỗi khoá kèm khoảng giá trị hợp lệ, để Admin không nhập nhầm đơn vị.</summary>
     public static readonly IReadOnlyDictionary<string, (decimal Min, decimal Max, string Label)> Known = new Dictionary<string, (decimal, decimal, string)>
@@ -57,20 +67,51 @@ public static class ParamKeys
         [RemoteIntakeMaxBatchPct] = (0, 100, "Trần cộng dồn kiểm đầu vào từ xa của Lô (% số con cấp vốn)"),
         [RemoteIntakeSlaHours] = (1, 168, "Hạn QC duyệt phiếu kiểm đầu vào từ xa (giờ)"),
         [ReceiptStuckAlertHours] = (1, 168, "Thời gian cảnh báo phiếu kiểm đầu vào bị treo (giờ)"),
+        [FeedPctMinPerDay] = (0.5m, 10m, "Tỷ lệ thức ăn tối thiểu chuẩn (% khối lượng đàn/ngày)"),
+        [FeedPctDefaultPerDay] = (1m, 10m, "Tỷ lệ thức ăn tự tính mặc định (% khối lượng đàn/ngày)"),
+        [FeedPctMaxPerDay] = (2m, 15m, "Tỷ lệ thức ăn tối đa chuẩn (% khối lượng đàn/ngày)"),
+        [FeedPctHardCapPerDay] = (5m, 20m, "Trần sinh học chặn cứng thức ăn (% khối lượng đàn/ngày)"),
+        [FeedUnitPriceRefVnd] = (5_000m, 200_000m, "Đơn giá thức ăn tham chiếu mặc định (đ/kg)"),
+        [FeedUnitPriceHardMaxVnd] = (20_000m, 500_000m, "Trần đơn giá thức ăn chặn cứng (đ/kg)"),
+        [UtilitiesRateDefaultVnd] = (100m, 20_000m, "Định mức điện, nước RAS mặc định (đ/hộp/ngày)"),
+        [UtilitiesRateHardMaxVnd] = (500m, 50_000m, "Trần điện, nước RAS chặn cứng (đ/hộp/ngày)"),
+        [CostDeviationYellowPct] = (5m, 100m, "Ngưỡng vàng lệch định mức giá thức ăn & điện nước (%)"),
+        [CostDeviationRedPct] = (10m, 200m, "Ngưỡng đỏ (rủi ro cao) vượt định mức giá thức ăn & điện nước (%)"),
+    };
+
+    /// <summary>Giá trị mặc định cho các tham số định mức chi phí khi CSDL chưa có bản ghi.</summary>
+    public static readonly IReadOnlyDictionary<string, decimal> CostNormDefaults = new Dictionary<string, decimal>
+    {
+        [FeedPctMinPerDay] = 3m,
+        [FeedPctDefaultPerDay] = 5m,
+        [FeedPctMaxPerDay] = 8m,
+        [FeedPctHardCapPerDay] = 10m,
+        [FeedUnitPriceRefVnd] = 35_000m,
+        [FeedUnitPriceHardMaxVnd] = 120_000m,
+        [UtilitiesRateDefaultVnd] = 1_000m,
+        [UtilitiesRateHardMaxVnd] = 5_000m,
+        [CostDeviationYellowPct] = 20m,
+        [CostDeviationRedPct] = 40m,
     };
 }
 
 /// <summary>Đọc tham số nền tảng theo ngày hiệu lực (BR-217, BR-218). Lô đang chạy đọc theo thời điểm Lô mở gọi vốn.</summary>
 public sealed class PlatformParameters(AppDbContext db, TimeProvider clock)
 {
-    public async Task<decimal> GetAsync(string key, DateTimeOffset? at = null, CancellationToken ct = default)
+    public async Task<decimal?> GetOrNullAsync(string key, DateTimeOffset? at = null, CancellationToken ct = default)
     {
         var moment = at ?? clock.GetUtcNow();
-        var value = await db.PlatformParameters.AsNoTracking()
+        return await db.PlatformParameters.AsNoTracking()
             .Where(p => p.ParamKey == key && p.EffectiveFrom <= moment)
             .OrderByDescending(p => p.EffectiveFrom).Select(p => (decimal?)p.Value).FirstOrDefaultAsync(ct);
-        return value ?? throw new BusinessRuleException("parameter.missing", $"Chưa cấu hình tham số {key}.");
     }
+
+    public async Task<decimal> GetOrDefaultAsync(string key, decimal fallback, DateTimeOffset? at = null, CancellationToken ct = default)
+        => await GetOrNullAsync(key, at, ct) ?? fallback;
+
+    public async Task<decimal> GetAsync(string key, DateTimeOffset? at = null, CancellationToken ct = default)
+        => await GetOrNullAsync(key, at, ct)
+           ?? throw new BusinessRuleException("parameter.missing", $"Chưa cấu hình tham số {key}.");
 
     public async Task<int> GetIntAsync(string key, DateTimeOffset? at = null, CancellationToken ct = default)
         => (int)decimal.Truncate(await GetAsync(key, at, ct));

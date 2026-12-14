@@ -119,9 +119,9 @@ void main() {
     expect(api.paths('GET'), isNot(contains('/api/batches/CS-F1/decisions')));
   });
 
-  testWidgets('statement shows my four numbers, the batch table, and sends feedback to the web', (tester) async {
+  testWidgets('statement shows my four numbers, the batch table, and sends feedback in-app', (tester) async {
     final api = FakeApi()..get('/api/settlements/7', settlementJson());
-    final opened = await pumpInvestor(tester, api, home: const SettlementStatementPage(id: 7));
+    await pumpInvestor(tester, api, home: const SettlementStatementPage(id: 7));
 
     expect(find.text('Quyết toán Lô CS-P1'), findsOneWidget);
     expect(find.text('Đang lấy góp ý'), findsOneWidget);
@@ -136,10 +136,10 @@ void main() {
     expect(find.text('9.200.000 đ'), findsOneWidget);
     expectNoProjection();
 
-    await tester.scrollUntilVisible(find.text('Gửi góp ý trên web'), 200);
-    await tester.tap(find.text('Gửi góp ý trên web'));
-    await settle(tester);
-    expect(opened.single.toString(), 'http://localhost:5173/nha-dau-tu/quyet-toan/7');
+    await tester.scrollUntilVisible(find.text('Viết góp ý'), 200);
+    await tester.tap(find.text('Viết góp ý'));
+    await tester.pumpAndSettle();
+    expect(find.text('Góp ý bảng quyết toán'), findsWidgets);
     expect(tester.takeException(), isNull);
   });
 
@@ -150,7 +150,7 @@ void main() {
     await pumpInvestor(tester, api, home: const SettlementStatementPage(id: 7));
     expect(find.text('Đã chi trả'), findsOneWidget);
     expect(find.text('Thành công'), findsOneWidget);
-    expect(find.text('Gửi góp ý trên web'), findsNothing);
+    expect(find.text('Viết góp ý'), findsNothing);
   });
 
   testWidgets('statement list opens a statement; an empty list says so once', (tester) async {
@@ -170,15 +170,23 @@ void main() {
     expect(tester.takeException(), isNull);
   });
 
-  testWidgets('contracts list leads with signing on the web when it is my turn', (tester) async {
-    final api = FakeApi()..get('/api/me/contracts', [contractJson(), contractJson(id: 11, nextSigner: null, status: 'FullySigned')]);
-    final opened = await pumpInvestor(tester, api, home: const ContractsPage());
+  testWidgets('contracts list leads with in-app signing when it is my turn', (tester) async {
+    final api = FakeApi()
+      ..get('/api/me/contracts', [contractJson(), contractJson(id: 11, nextSigner: null, status: 'FullySigned')])
+      ..get('/api/contracts/15', {
+        'contractId': 15,
+        'contractNo': 'HD-15',
+        'batchCode': 'CS-P1',
+        'amount': 5000000,
+        'status': 'OperatorSigned',
+        'currentHash': 'sha256-abc',
+        'signatures': const [],
+      });
+    await pumpInvestor(tester, api, home: const ContractsPage());
     expect(find.text('HD-15'), findsOneWidget);
     expect(find.text('Tới lượt bạn ký'), findsOneWidget);
     expect(find.text('Đủ chữ ký'), findsOneWidget);
-    await tester.tap(find.text('Ký hợp đồng trên web'));
-    await settle(tester);
-    expect(opened.single.toString(), 'http://localhost:5173/nha-dau-tu/hop-dong');
+    expect(find.text('Ký hợp đồng HD-15 ngay'), findsOneWidget);
 
     await tester.pumpWidget(const SizedBox());
     final signed = FakeApi()..get('/api/me/contracts', [contractJson(id: 11, nextSigner: null, status: 'FullySigned')]);

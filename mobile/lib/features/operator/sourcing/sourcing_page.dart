@@ -1,0 +1,902 @@
+import 'dart:async';
+
+import 'package:flutter_riverpod/flutter_riverpod.dart';
+import 'package:material_ui/material_ui.dart';
+
+import '../../../app/theme/app_theme.dart';
+import '../../../core/api/api_client.dart';
+import '../../../core/capture/photo_camera.dart';
+import '../../../core/format/dates.dart';
+import '../../../core/format/money.dart';
+import '../../../shared/widgets/app_parts.dart';
+import '../../../shared/widgets/app_ui.dart';
+import '../../account/data/sites_repository.dart';
+import '../data/holding_repository.dart';
+import '../data/operator_extended_models.dart';
+import '../data/operator_extended_repository.dart';
+import '../data/operator_repository.dart';
+import '../evidence/evidence_repository.dart';
+import '../measure/work_common.dart';
+
+/// Màn Nguồn cua của một Lô (`/o/batches/:code/sourcing`):
+/// Đơn mua nguồn + Lập đơn mới + Lập phiếu nhận hàng + Xem tiến độ kiểm đầu vào (poll 15s).
+class SourcingPage extends ConsumerStatefulWidget {
+  const SourcingPage({super.key, required this.batchCode});
+  final String batchCode;
+
+  @override
+  ConsumerState<SourcingPage> createState() => _SourcingPageState();
+}
+
+class _SourcingPageState extends ConsumerState<SourcingPage> {
+  static const _canOrderStatuses = {'Sourcing', 'InProduction', 'Harvesting', 'Selling'};
+
+  List<ProcurementOrderItem>? _orders;
+  List<GoodsReceiptItem>? _receipts;
+  RemoteIntakeQuotaItem? _quota;
+  bool _loading = true;
+  Object? _error;
+
+  @override
+  void initState() {
+    super.initState();
+    _load();
+  }
+
+  Future<void> _load() async {
+    setState(() {
+      _loading = _orders == null;
+      _error = null;
+    });
+    try {
+      final repo = ref.read(operatorExtendedRepositoryProvider);
+      final (orders, receipts, quota) = await (
+        repo.procurementOrders(widget.batchCode),
+        repo.goodsReceipts(widget.batchCode),
+        repo.remoteIntakeQuota(widget.batchCode).catchError((_) => const RemoteIntakeQuotaItem(
+          eligible: false,
+          fundedQuantity: 0,
+          minOnSiteRequired: 0,
+          onSiteAccepted: 0,
+          minOnSitePct: 30,
+          maxPerReceipt: 0,
+          batchRemoteCap: 0,
+          remoteUsed: 0,
+          remoteRemaining: 0,
+          slaHours: 12,
+        )),
+      ).wait;
+      if (!mounted) return;
+      setState(() {
+        _orders = orders;
+        _receipts = receipts;
+        _quota = quota;
+        _loading = false;
+      });
+    } catch (e) {
+      if (!mounted) return;
+      setState(() {
+        _error = e;
+        _loading = false;
+      });
+    }
+  }
+
+  Future<void> _openCreateOrder() async {
+    final repo = ref.read(operatorExtendedRepositoryProvider);
+    List<DirectoryParty> suppliers;
+    try {
+      suppliers = await repo.partyDirectory(roleType: 'Supplier');
+    } catch (e) {
+      if (mounted) showAppToast(context, apiErrorMessage(e), error: true);
+      return;
+    }
+    if (!mounted) return;
+    if (suppliers.isEmpty) {
+      showAppToast(context, 'Chưa có nhà cung cấp nào đã xác minh. Thêm đối tác trong Hồ sơ trại.', error: true);
+      return;
+    }
+
+    int? supplierId = suppliers.first.partyId;
+    final qtyCtrl = TextEditingController();
+    final priceCtrl = TextEditingController();
+    final specCtrl = TextEditingController();
+    var orderedOn = DateTime.now().toIso8601String().split('T').first;
+    var busy = false;
+    String? err;
+
+    final created = await showModalBottomSheet<bool>(
+      context: context,
+      isScrollControlled: true,
+      builder: (ctx) => StatefulBuilder(
+        builder: (ctx, setModal) {
+          final qty = int.tryParse(qtyCtrl.text.trim()) ?? 0;
+          final price = int.tryParse(priceCtrl.text.trim()) ?? 0;
+          final valid = supplierId != null && qty > 0 && price >= 0 && specCtrl.text.trim().isNotEmpty;
+          return SafeArea(
+            child: Padding(
+              padding: EdgeInsets.fromLTRB(20, 12, 20, 20 + MediaQuery.of(ctx).viewInsets.bottom),
+              child: SingleChildScrollView(
+                child: Column(
+                  mainAxisSize: MainAxisSize.min,
+                  crossAxisAlignment: CrossAxisAlignment.stretch,
+                  children: [
+                    Text('Lập đơn mua nguồn · ${widget.batchCode}', style: Theme.of(ctx).textTheme.titleLarge),
+                    const SizedBox(height: 12),
+                    DropdownButtonFormField<int>(
+                      initialValue: supplierId,
+                      decoration: const InputDecoration(labelText: 'Nhà cung cấp'),
+                      items: [for (final s in suppliers) DropdownMenuItem(value: s.partyId, child: Text(s.legalName))],
+                      onChanged: (v) => setModal(() => supplierId = v),
+                    ),
+                    const SizedBox(height: 10),
+                    Row(
+                      children: [
+                        Expanded(
+                          child: TextField(
+                            controller: qtyCtrl,
+                            keyboardType: TextInputType.number,
+                            decoration: const InputDecoration(labelText: 'Số con', suffixText: 'con'),
+                            onChanged: (_) => setModal(() {}),
+                          ),
+                        ),
+                        const SizedBox(width: 10),
+                        Expanded(
+                          child: TextField(
+                            controller: priceCtrl,
+                            keyboardType: TextInputType.number,
+                            decoration: const InputDecoration(labelText: 'Giá mỗi con', suffixText: 'đ'),
+                            onChanged: (_) => setModal(() {}),
+                          ),
+                        ),
+                      ],
+                    ),
+                    const SizedBox(height: 10),
+                    TextField(
+                      controller: specCtrl,
+                      maxLength: 300,
+                      decoration: const InputDecoration(
+                        labelText: 'Quy cách thoả thuận',
+                        hintText: 'Cua thịt 280–320 g, còn sống, đủ càng',
+                      ),
+                      onChanged: (_) => setModal(() {}),
+                    ),
+                    const SizedBox(height: 6),
+                    TextFormField(
+                      initialValue: orderedOn,
+                      decoration: const InputDecoration(labelText: 'Ngày đặt (YYYY-MM-DD)'),
+                      onChanged: (v) => orderedOn = v.trim(),
+                    ),
+                    if (err != null) ...[
+                      const SizedBox(height: 8),
+                      Text(err!, style: const TextStyle(color: AppColors.danger)),
+                    ],
+                    const SizedBox(height: 12),
+                    FilledButton(
+                      onPressed: (!valid || busy)
+                          ? null
+                          : () async {
+                              setModal(() {
+                                busy = true;
+                                err = null;
+                              });
+                              try {
+                                await repo.createProcurementOrder(
+                                  widget.batchCode,
+                                  supplierPartyId: supplierId!,
+                                  orderedOn: orderedOn,
+                                  agreedSpec: specCtrl.text.trim(),
+                                  quantity: qty,
+                                  unitPrice: price,
+                                );
+                                if (ctx.mounted) Navigator.of(ctx).pop(true);
+                              } catch (e) {
+                                setModal(() {
+                                  busy = false;
+                                  err = apiErrorMessage(e);
+                                });
+                              }
+                            },
+                      child: Text(busy ? 'Đang lập đơn…' : (qty > 0 && price > 0 ? 'Lập đơn ${formatVnd(qty * price)}' : 'Lập đơn')),
+                    ),
+                  ],
+                ),
+              ),
+            ),
+          );
+        },
+      ),
+    );
+    qtyCtrl.dispose();
+    priceCtrl.dispose();
+    specCtrl.dispose();
+    if (created == true) {
+      await _load();
+      if (mounted) showAppToast(context, 'Đã lập đơn mua nguồn.');
+    }
+  }
+
+  Future<void> _openCreateReceipt(ProcurementOrderItem order) async {
+    final sites = await ref.read(mySitesProvider(null).future).catchError((_) => const <PartySite>[]);
+    if (!mounted) return;
+    final receivingSites = [for (final s in sites) if (s.siteType != 'DeliveryAddress') s];
+
+    final countCtrl = TextEditingController();
+    final kgCtrl = TextEditingController();
+    final regionCtrl = TextEditingController();
+    final speciesCtrl = TextEditingController(text: 'Scylla paramamosain');
+    final lotCtrl = TextEditingController();
+    final noteCtrl = TextEditingController();
+    var harvestedOn = DateTime.now().toIso8601String().split('T').first;
+    int? siteId;
+    var inspectionMode = 'OnSite';
+    var busy = false;
+    String? err;
+    final canRemote = _quota?.eligible == true;
+
+    final created = await showModalBottomSheet<bool>(
+      context: context,
+      isScrollControlled: true,
+      builder: (ctx) => StatefulBuilder(
+        builder: (ctx, setModal) {
+          final count = int.tryParse(countCtrl.text.trim()) ?? 0;
+          final kg = double.tryParse(kgCtrl.text.trim().replaceAll(',', '.')) ?? 0;
+          final valid = count > 0 && kg > 0 && regionCtrl.text.trim().isNotEmpty && speciesCtrl.text.trim().isNotEmpty;
+          return SafeArea(
+            child: Padding(
+              padding: EdgeInsets.fromLTRB(20, 12, 20, 20 + MediaQuery.of(ctx).viewInsets.bottom),
+              child: SingleChildScrollView(
+                child: Column(
+                  mainAxisSize: MainAxisSize.min,
+                  crossAxisAlignment: CrossAxisAlignment.stretch,
+                  children: [
+                    Text('Nhận lô nguồn · ${order.poNo}', style: Theme.of(ctx).textTheme.titleLarge),
+                    Text('${order.supplierName} · đã nhận ${order.receivedCount}/${order.quantity} con', style: Theme.of(ctx).textTheme.bodySmall),
+                    const SizedBox(height: 12),
+                    Row(
+                      children: [
+                        Expanded(
+                          child: TextField(
+                            controller: countCtrl,
+                            keyboardType: TextInputType.number,
+                            decoration: const InputDecoration(labelText: 'Số con', suffixText: 'con'),
+                            onChanged: (_) => setModal(() {}),
+                          ),
+                        ),
+                        const SizedBox(width: 10),
+                        Expanded(
+                          child: TextField(
+                            controller: kgCtrl,
+                            keyboardType: const TextInputType.numberWithOptions(decimal: true),
+                            decoration: const InputDecoration(labelText: 'Khối lượng', suffixText: 'kg'),
+                            onChanged: (_) => setModal(() {}),
+                          ),
+                        ),
+                      ],
+                    ),
+                    const SizedBox(height: 10),
+                    TextField(
+                      controller: regionCtrl,
+                      maxLength: 150,
+                      decoration: const InputDecoration(labelText: 'Vùng xuất xứ', hintText: 'Rạch Gốc, Ngọc Hiển'),
+                      onChanged: (_) => setModal(() {}),
+                    ),
+                    const SizedBox(height: 8),
+                    TextFormField(
+                      initialValue: harvestedOn,
+                      decoration: const InputDecoration(labelText: 'Ngày thu (YYYY-MM-DD)'),
+                      onChanged: (v) => harvestedOn = v.trim(),
+                    ),
+                    const SizedBox(height: 8),
+                    TextField(
+                      controller: speciesCtrl,
+                      maxLength: 60,
+                      decoration: const InputDecoration(labelText: 'Loài'),
+                      onChanged: (_) => setModal(() {}),
+                    ),
+                    if (receivingSites.isNotEmpty) ...[
+                      const SizedBox(height: 8),
+                      DropdownButtonFormField<int?>(
+                        initialValue: siteId,
+                        decoration: const InputDecoration(labelText: 'Nơi nhận (tuỳ chọn)'),
+                        items: [
+                          const DropdownMenuItem<int?>(value: null, child: Text('Không ghi')),
+                          for (final s in receivingSites) DropdownMenuItem<int?>(value: s.siteId, child: Text(s.name)),
+                        ],
+                        onChanged: (v) => setModal(() => siteId = v),
+                      ),
+                    ],
+                    const SizedBox(height: 8),
+                    TextField(
+                      controller: lotCtrl,
+                      maxLength: 30,
+                      decoration: const InputDecoration(labelText: 'Mã lô nguồn (để trống: tự cấp)'),
+                    ),
+                    const SizedBox(height: 8),
+                    TextField(
+                      controller: noteCtrl,
+                      maxLength: 300,
+                      decoration: const InputDecoration(labelText: 'Ghi chú'),
+                    ),
+                    const SizedBox(height: 8),
+                    DropdownButtonFormField<String>(
+                      initialValue: inspectionMode,
+                      decoration: InputDecoration(
+                        labelText: 'Hình thức kiểm đầu vào',
+                        helperText: canRemote
+                            ? 'Còn hạn mức kiểm từ xa ${_quota!.remoteRemaining} con'
+                            : (_quota?.blockedReason ?? 'Cần đạt tối thiểu kiểm tại trại để mở tự kiểm từ xa'),
+                      ),
+                      items: [
+                        const DropdownMenuItem(value: 'OnSite', child: Text('QC kiểm tại trại (OnSite)')),
+                        if (canRemote)
+                          const DropdownMenuItem(value: 'Remote', child: Text('Hộ nuôi tự kiểm từ xa (Remote)')),
+                      ],
+                      onChanged: (v) => setModal(() => inspectionMode = v ?? 'OnSite'),
+                    ),
+                    if (err != null) ...[
+                      const SizedBox(height: 8),
+                      Text(err!, style: const TextStyle(color: AppColors.danger)),
+                    ],
+                    const SizedBox(height: 12),
+                    FilledButton(
+                      onPressed: (!valid || busy)
+                          ? null
+                          : () async {
+                              setModal(() {
+                                busy = true;
+                                err = null;
+                              });
+                              try {
+                                await ref.read(operatorExtendedRepositoryProvider).createGoodsReceipt(
+                                  order.poNo,
+                                  lotCode: lotCtrl.text.trim().isEmpty ? null : lotCtrl.text.trim(),
+                                  originRegion: regionCtrl.text.trim(),
+                                  harvestedOn: harvestedOn,
+                                  declaredSpecies: speciesCtrl.text.trim(),
+                                  declaredCount: count,
+                                  declaredWeightKg: kg,
+                                  siteId: siteId,
+                                  note: noteCtrl.text.trim().isEmpty ? null : noteCtrl.text.trim(),
+                                  inspectionMode: inspectionMode,
+                                );
+                                if (ctx.mounted) Navigator.of(ctx).pop(true);
+                              } catch (e) {
+                                setModal(() {
+                                  busy = false;
+                                  err = apiErrorMessage(e);
+                                });
+                              }
+                            },
+                      child: Text(busy ? 'Đang lập phiếu…' : 'Lập phiếu nhận'),
+                    ),
+                  ],
+                ),
+              ),
+            ),
+          );
+        },
+      ),
+    );
+    countCtrl.dispose();
+    kgCtrl.dispose();
+    regionCtrl.dispose();
+    speciesCtrl.dispose();
+    lotCtrl.dispose();
+    noteCtrl.dispose();
+    if (created == true) {
+      await _load();
+      if (mounted) showAppToast(context, 'Đã lập phiếu nhận. Chờ QC kiểm đầu vào.');
+    }
+  }
+
+  Future<void> _showReceiptDetail(GoodsReceiptItem initial) async {
+    final changed = await showModalBottomSheet<bool>(
+      context: context,
+      isScrollControlled: true,
+      builder: (_) => _ReceiptDetailSheet(batchCode: widget.batchCode, initial: initial),
+    );
+    if (changed == true && mounted) {
+      await _load();
+    }
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    final palette = AppPalette.of(context);
+    final batch = ref.watch(operatorBatchProvider(widget.batchCode)).value;
+    final holding = (batch?.hasHolding ?? true) ? ref.watch(batchHoldingProvider(widget.batchCode)).value : null;
+    final canOrder = batch != null && _canOrderStatuses.contains(batch.status);
+    final orders = _orders ?? const <ProcurementOrderItem>[];
+    final receipts = _receipts ?? const <GoodsReceiptItem>[];
+    final funded = batch?.quantity ?? 0;
+    final ordered = orders.where((o) => o.status != 'Cancelled').fold<int>(0, (n, o) => n + o.quantity);
+    final received = orders.fold<int>(0, (n, o) => n + o.receivedCount);
+
+    return Scaffold(
+      body: SafeArea(
+        child: RefreshIndicator(
+          onRefresh: _load,
+          child: ListView(
+            physics: const AlwaysScrollableScrollPhysics(),
+            padding: const EdgeInsets.fromLTRB(20, 12, 20, 32),
+            children: [
+              SubPageHeader(
+                title: 'Nguồn cua · ${widget.batchCode}',
+                trailing: canOrder
+                    ? FilledButton.tonalIcon(
+                        onPressed: _openCreateOrder,
+                        icon: const Icon(Icons.add_rounded, size: 18),
+                        label: const Text('Lập đơn'),
+                      )
+                    : null,
+              ),
+              const SizedBox(height: 14),
+              FactGrid(
+                facts: [
+                  Fact('Được cấp vốn', '$funded con'),
+                  Fact('Thả bù tối đa', holding == null ? '—' : '${holding.maxRestock} con'),
+                  Fact('Đã đặt mua', '$ordered con', color: palette.info),
+                  Fact('Đã nhận tồn', '$received con', color: palette.success),
+                ],
+              ),
+              if (_quota != null) ...[
+                const SizedBox(height: 10),
+                AppCard(
+                  color: _quota!.eligible ? palette.success.withValues(alpha: 0.08) : palette.surfaceMuted,
+                  child: Column(
+                    crossAxisAlignment: CrossAxisAlignment.start,
+                    children: [
+                      Text(
+                        _quota!.eligible
+                            ? 'Đã mở kiểm đầu vào từ xa: còn ${_quota!.remoteRemaining}/${_quota!.batchRemoteCap} con'
+                            : 'Kiểm từ xa chưa mở',
+                        style: const TextStyle(fontWeight: FontWeight.w700),
+                      ),
+                      const SizedBox(height: 2),
+                      Text(
+                        _quota!.blockedReason ??
+                            'Đã nhận tại trại ${_quota!.onSiteAccepted}/${_quota!.minOnSiteRequired} con (${_quota!.minOnSitePct.toStringAsFixed(0)}%) · Tối đa ${_quota!.maxPerReceipt} con/phiếu.',
+                        style: Theme.of(context).textTheme.bodySmall,
+                      ),
+                    ],
+                  ),
+                ),
+              ],
+              if (_loading)
+                const Padding(padding: EdgeInsets.only(top: 16), child: LoadingSkeleton(rows: 2))
+              else if (_error != null)
+                Padding(
+                  padding: const EdgeInsets.only(top: 16),
+                  child: ErrorView(message: apiErrorMessage(_error!), onRetry: _load),
+                )
+              else ...[
+                const SectionHeader(title: 'Đơn mua nguồn'),
+                if (orders.isEmpty)
+                  const EmptyState(icon: Icons.shopping_cart_outlined, title: 'Chưa có đơn mua nguồn')
+                else
+                  for (final o in orders) ...[
+                    AppCard(
+                      child: Column(
+                        crossAxisAlignment: CrossAxisAlignment.stretch,
+                        children: [
+                          Row(
+                            children: [
+                              Expanded(child: Text(o.supplierName, style: Theme.of(context).textTheme.titleMedium)),
+                              StatusPill(kind: 'procurementOrder', value: o.status),
+                            ],
+                          ),
+                          const SizedBox(height: 4),
+                          Text('${o.poNo} · ${o.agreedSpec}', style: Theme.of(context).textTheme.bodySmall),
+                          const SizedBox(height: 8),
+                          KeyValueList(
+                            rows: [
+                              ('Số lượng đã nhận', '${o.receivedCount} / ${o.quantity} con'),
+                              ('Tổng tiền đơn', '${formatVnd(o.totalAmount)} (${formatVnd(o.unitPrice)}/con)'),
+                              if (o.orderedOn != null) ('Ngày đặt', formatDate(o.orderedOn!)),
+                            ],
+                          ),
+                          if (o.canReceive && canOrder) ...[
+                            const SizedBox(height: 8),
+                            OutlinedButton.icon(
+                              onPressed: () => _openCreateReceipt(o),
+                              icon: const Icon(Icons.assignment_returned_outlined, size: 18),
+                              label: const Text('Nhận lô nguồn'),
+                            ),
+                          ],
+                        ],
+                      ),
+                    ),
+                    const SizedBox(height: 10),
+                  ],
+                const SectionHeader(title: 'Phiếu nhận hàng'),
+                if (receipts.isEmpty)
+                  const EmptyState(icon: Icons.receipt_outlined, title: 'Chưa có phiếu nhận hàng nào')
+                else
+                  for (final r in receipts) ...[
+                    AppCard(
+                      onTap: () => _showReceiptDetail(r),
+                      child: Column(
+                        crossAxisAlignment: CrossAxisAlignment.start,
+                        children: [
+                          Row(
+                            children: [
+                              Expanded(child: Text('${r.receiptNo} · ${r.originRegion}', style: Theme.of(context).textTheme.titleMedium)),
+                              StatusPill(kind: 'receipt', value: r.status),
+                            ],
+                          ),
+                          const SizedBox(height: 6),
+                          SoftProgressBar(
+                            value: r.declaredCount == 0 ? 0 : r.checkedCount / r.declaredCount,
+                            color: palette.success,
+                          ),
+                          const SizedBox(height: 6),
+                          Text(
+                            'Đã kiểm ${r.checkedCount}/${r.declaredCount} con · Đạt ${r.acceptedCount} · Loại ${r.rejectedCount}',
+                            style: Theme.of(context).textTheme.bodySmall,
+                          ),
+                        ],
+                      ),
+                    ),
+                    const SizedBox(height: 10),
+                  ],
+              ],
+            ],
+          ),
+        ),
+      ),
+    );
+  }
+}
+
+class _ReceiptDetailSheet extends ConsumerStatefulWidget {
+  const _ReceiptDetailSheet({required this.batchCode, required this.initial});
+  final String batchCode;
+  final GoodsReceiptItem initial;
+
+  @override
+  ConsumerState<_ReceiptDetailSheet> createState() => _ReceiptDetailSheetState();
+}
+
+class _ReceiptDetailSheetState extends ConsumerState<_ReceiptDetailSheet> {
+  late GoodsReceiptItem _r = widget.initial;
+  Timer? _timer;
+  bool _busy = false;
+  bool _changed = false;
+
+  @override
+  void initState() {
+    super.initState();
+    _timer = Timer.periodic(const Duration(seconds: 15), (_) => _refresh());
+  }
+
+  @override
+  void dispose() {
+    _timer?.cancel();
+    super.dispose();
+  }
+
+  Future<void> _refresh() async {
+    try {
+      final latest = await ref.read(operatorExtendedRepositoryProvider).goodsReceipt(_r.receiptNo);
+      if (mounted) setState(() => _r = latest);
+    } catch (_) {}
+  }
+
+  Future<void> _recordRemoteCrab() async {
+    final weightCtrl = TextEditingController();
+    final slotCtrl = TextEditingController();
+    var sex = 'Male';
+    var maturity = 'Mature';
+    String? token;
+    int? intakeEvId;
+    var busy = false;
+    String? err;
+
+    final saved = await showModalBottomSheet<bool>(
+      context: context,
+      isScrollControlled: true,
+      builder: (ctx) => StatefulBuilder(
+        builder: (ctx, setModal) => SafeArea(
+          child: Padding(
+            padding: EdgeInsets.fromLTRB(20, 12, 20, 20 + MediaQuery.of(ctx).viewInsets.bottom),
+            child: SingleChildScrollView(
+              child: Column(
+                mainAxisSize: MainAxisSize.min,
+                crossAxisAlignment: CrossAxisAlignment.stretch,
+                children: [
+                  Text('Ghi nhận cua từ xa · ${_r.receiptNo}', style: Theme.of(ctx).textTheme.titleLarge),
+                  const SizedBox(height: 10),
+                  Row(
+                    children: [
+                      Expanded(
+                        child: TextField(
+                          controller: weightCtrl,
+                          keyboardType: const TextInputType.numberWithOptions(decimal: true),
+                          decoration: const InputDecoration(labelText: 'Khối lượng (g)', suffixText: 'g'),
+                        ),
+                      ),
+                      const SizedBox(width: 8),
+                      OutlinedButton.icon(
+                        onPressed: busy
+                            ? null
+                            : () async {
+                                setModal(() => busy = true);
+                                try {
+                                  final w = await ref
+                                      .read(operatorExtendedRepositoryProvider)
+                                      .operatorCaptureWeight(_r.receiptNo);
+                                  weightCtrl.text = w.weightG.toStringAsFixed(1);
+                                  token = w.weightReadingToken;
+                                  setModal(() {
+                                    busy = false;
+                                    err = null;
+                                  });
+                                } catch (e) {
+                                  setModal(() {
+                                    busy = false;
+                                    err = apiErrorMessage(e);
+                                  });
+                                }
+                              },
+                        icon: const Icon(Icons.scale_rounded, size: 18),
+                        label: const Text('Lấy cân AI'),
+                      ),
+                    ],
+                  ),
+                  const SizedBox(height: 8),
+                  Row(
+                    children: [
+                      Expanded(
+                        child: DropdownButtonFormField<String>(
+                          initialValue: sex,
+                          decoration: const InputDecoration(labelText: 'Giới tính'),
+                          items: const [
+                            DropdownMenuItem(value: 'Male', child: Text('Đực')),
+                            DropdownMenuItem(value: 'Female', child: Text('Cái')),
+                          ],
+                          onChanged: (v) => setModal(() => sex = v ?? 'Male'),
+                        ),
+                      ),
+                      const SizedBox(width: 8),
+                      Expanded(
+                        child: DropdownButtonFormField<String>(
+                          initialValue: maturity,
+                          decoration: const InputDecoration(labelText: 'Độ trưởng thành'),
+                          items: const [
+                            DropdownMenuItem(value: 'Mature', child: Text('Trưởng thành')),
+                            DropdownMenuItem(value: 'Immature', child: Text('Non')),
+                          ],
+                          onChanged: (v) => setModal(() => maturity = v ?? 'Mature'),
+                        ),
+                      ),
+                    ],
+                  ),
+                  const SizedBox(height: 8),
+                  TextField(
+                    controller: slotCtrl,
+                    decoration: const InputDecoration(labelText: 'Mã hộp xếp tạm (tuỳ chọn)', hintText: 'B001'),
+                  ),
+                  const SizedBox(height: 8),
+                  OutlinedButton.icon(
+                    onPressed: busy
+                        ? null
+                        : () async {
+                            final photo = await ref.read(photoCameraProvider).capture();
+                            if (photo == null) return;
+                            setModal(() => busy = true);
+                            try {
+                              final ev = await ref.read(evidenceRepositoryProvider).upload(
+                                batchCode: widget.batchCode,
+                                slotCode: slotCtrl.text.trim().isEmpty
+                                    ? 'INTAKE'
+                                    : slotCtrl.text.trim().toUpperCase(),
+                                photo: photo,
+                              );
+                              setModal(() {
+                                intakeEvId = ev.id;
+                                busy = false;
+                                err = null;
+                              });
+                            } catch (e) {
+                              setModal(() {
+                                busy = false;
+                                err = apiErrorMessage(e);
+                              });
+                            }
+                          },
+                    icon: Icon(intakeEvId == null ? Icons.camera_alt_outlined : Icons.check_circle_rounded),
+                    label: Text(intakeEvId == null ? 'Chụp ảnh cua + cân (GPS)' : 'Đã có ảnh #$intakeEvId'),
+                  ),
+                  if (err != null) ...[
+                    const SizedBox(height: 8),
+                    Text(err!, style: const TextStyle(color: AppColors.danger)),
+                  ],
+                  const SizedBox(height: 12),
+                  FilledButton(
+                    onPressed: busy
+                        ? null
+                        : () async {
+                            final w = double.tryParse(weightCtrl.text.trim().replaceAll(',', '.'));
+                            if (w == null || w <= 0) {
+                              setModal(() => err = 'Nhập khối lượng > 0 g.');
+                              return;
+                            }
+                            if (token == null && intakeEvId == null) {
+                              setModal(() => err = 'Cần lấy cân GradeAI hoặc chụp ảnh cân kèm GPS.');
+                              return;
+                            }
+                            setModal(() {
+                              busy = true;
+                              err = null;
+                            });
+                            try {
+                              await ref.read(operatorExtendedRepositoryProvider).recordRemoteIntake(_r.receiptNo, {
+                                'species': 'Scylla paramamosain',
+                                'sex': sex,
+                                'maturity': maturity,
+                                'speciesOk': true,
+                                'alive': true,
+                                'healthy': true,
+                                'twoClaws': true,
+                                'foodSafe': true,
+                                'weightG': w,
+                                'weightReadingToken': ?token,
+                                'intakeEvidenceId': ?intakeEvId,
+                                if (slotCtrl.text.trim().isNotEmpty) 'slotCode': slotCtrl.text.trim().toUpperCase(),
+                              });
+                              if (ctx.mounted) Navigator.of(ctx).pop(true);
+                            } catch (e) {
+                              setModal(() {
+                                busy = false;
+                                err = apiErrorMessage(e);
+                              });
+                            }
+                          },
+                    child: Text(busy ? 'Đang gửi…' : 'Ghi nhận con cua'),
+                  ),
+                ],
+              ),
+            ),
+          ),
+        ),
+      ),
+    );
+    weightCtrl.dispose();
+    slotCtrl.dispose();
+    if (saved == true) {
+      _changed = true;
+      await _refresh();
+      if (mounted) showAppToast(context, 'Đã ghi nhận con cua kiểm từ xa.');
+    }
+  }
+
+  Future<void> _submitRemote() async {
+    setState(() => _busy = true);
+    try {
+      final updated = await ref.read(operatorExtendedRepositoryProvider).submitRemoteReceipt(_r.receiptNo);
+      _changed = true;
+      if (mounted) {
+        setState(() {
+          _r = updated;
+          _busy = false;
+        });
+        showAppToast(context, 'Đã gửi phiếu kiểm từ xa lên QC duyệt.');
+      }
+    } catch (e) {
+      if (mounted) {
+        setState(() => _busy = false);
+        showAppToast(context, apiErrorMessage(e), error: true);
+      }
+    }
+  }
+
+  Future<void> _cancelReceipt() async {
+    final ok = await showConfirmSheet(
+      context,
+      title: 'Huỷ phiếu ${_r.receiptNo}',
+      message: 'Chỉ huỷ được khi phiếu chưa có cua nhập tồn.',
+      confirmLabel: 'Huỷ phiếu',
+      danger: true,
+    );
+    if (ok == null || !mounted) return;
+    setState(() => _busy = true);
+    try {
+      final updated = await ref.read(operatorExtendedRepositoryProvider).cancelReceipt(_r.receiptNo, reason: 'Huỷ trên Mobile');
+      _changed = true;
+      if (mounted) {
+        setState(() {
+          _r = updated;
+          _busy = false;
+        });
+        showAppToast(context, 'Đã huỷ phiếu ${_r.receiptNo}.');
+      }
+    } catch (e) {
+      if (mounted) {
+        setState(() => _busy = false);
+        showAppToast(context, apiErrorMessage(e), error: true);
+      }
+    }
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    final palette = AppPalette.of(context);
+    return SafeArea(
+      child: Padding(
+        padding: const EdgeInsets.fromLTRB(20, 14, 20, 24),
+        child: Column(
+          mainAxisSize: MainAxisSize.min,
+          crossAxisAlignment: CrossAxisAlignment.stretch,
+          children: [
+            Row(
+              children: [
+                Expanded(child: Text('Phiếu nhận ${_r.receiptNo}', style: Theme.of(context).textTheme.titleLarge)),
+                StatusPill(kind: 'receipt', value: _r.status),
+              ],
+            ),
+            const SizedBox(height: 12),
+            SoftProgressBar(
+              value: _r.declaredCount == 0 ? 0 : _r.checkedCount / _r.declaredCount,
+              color: palette.success,
+            ),
+            const SizedBox(height: 10),
+            KeyValueList(
+              rows: [
+                ('Hình thức', _r.isRemote ? 'Tự kiểm từ xa (Remote)' : 'QC tại trại (OnSite)'),
+                ('Mã lô nguồn', _r.lotCode),
+                ('Đơn mua', _r.poNo),
+                ('Vùng xuất xứ', _r.originRegion),
+                ('Khai báo', '${_r.declaredCount} con · ${formatNumber(_r.declaredWeightKg, 'kg')}'),
+                ('Đạt / Loại', '${_r.acceptedCount} đạt · ${_r.rejectedCount} loại'),
+                ('Khối lượng đạt', formatNumber(_r.acceptedWeightG / 1000, 'kg')),
+                if (_r.receivedAt != null) ('Nhận lúc', '${formatTime(_r.receivedAt!)} ${formatDate(_r.receivedAt!)}'),
+                if (_r.completedAt != null) ('Kiểm xong', '${formatTime(_r.completedAt!)} ${formatDate(_r.completedAt!)}'),
+                if ((_r.remoteReviewNote ?? '').isNotEmpty) ('Phản hồi QC', _r.remoteReviewNote!),
+              ],
+            ),
+            if (_r.isRemote && _r.status == 'Inspecting') ...[
+              const SizedBox(height: 12),
+              Row(
+                children: [
+                  Expanded(
+                    child: OutlinedButton.icon(
+                      onPressed: _busy ? null : _recordRemoteCrab,
+                      icon: const Icon(Icons.add_a_photo_outlined, size: 18),
+                      label: const Text('Ghi nhận cua'),
+                    ),
+                  ),
+                  const SizedBox(width: 8),
+                  Expanded(
+                    child: FilledButton(
+                      style: FilledButton.styleFrom(backgroundColor: palette.accent),
+                      onPressed: _busy || _r.checkedCount == 0 ? null : _submitRemote,
+                      child: const Text('Gửi QC duyệt'),
+                    ),
+                  ),
+                ],
+              ),
+            ],
+            if (_r.status == 'Inspecting' && _r.checkedCount == 0) ...[
+              const SizedBox(height: 8),
+              OutlinedButton(
+                style: OutlinedButton.styleFrom(foregroundColor: palette.danger),
+                onPressed: _busy ? null : _cancelReceipt,
+                child: const Text('Huỷ phiếu nhận'),
+              ),
+            ],
+            if (!_r.isRemote && _r.status == 'Inspecting' && _r.qcUserId == null) ...[
+              const SizedBox(height: 8),
+              Text('Phiếu chưa được phân Nhân viên kiểm phẩm. Liên hệ Admin.', style: TextStyle(color: palette.danger)),
+            ],
+            const SizedBox(height: 6),
+            TextButton(
+              onPressed: () => Navigator.of(context).pop(_changed),
+              child: const Text('Đóng'),
+            ),
+          ],
+        ),
+      ),
+    );
+  }
+}

@@ -3,6 +3,7 @@ import 'package:go_router/go_router.dart';
 import 'package:material_ui/material_ui.dart';
 
 import '../../../app/theme/app_theme.dart';
+import '../../../core/api/api_client.dart';
 import '../../../core/format/dates.dart';
 import '../../../shared/widgets/app_parts.dart';
 import '../../../shared/widgets/app_ui.dart';
@@ -58,6 +59,73 @@ class _Board extends ConsumerWidget {
     context.push(ShipmentPage.location(shipment.shipmentNo, batchCode: tranche.batchCode));
   }
 
+  Future<void> _cancelTranche(BuildContext context, WidgetRef ref, DeliveryTranche tranche) async {
+    final ctrl = TextEditingController();
+    var busy = false;
+    String? err;
+    final ok = await showModalBottomSheet<bool>(
+      context: context,
+      isScrollControlled: true,
+      builder: (ctx) => StatefulBuilder(
+        builder: (ctx, setModalState) => SafeArea(
+          child: Padding(
+            padding: EdgeInsets.fromLTRB(20, 12, 20, 20 + MediaQuery.of(ctx).viewInsets.bottom),
+            child: Column(
+              mainAxisSize: MainAxisSize.min,
+              crossAxisAlignment: CrossAxisAlignment.stretch,
+              children: [
+                Text('Huỷ đợt giao vì thiếu cua', style: Theme.of(ctx).textTheme.titleLarge),
+                const SizedBox(height: 4),
+                Text('Đơn ${tranche.orderNo} · đợt ${tranche.seq}', style: Theme.of(ctx).textTheme.bodySmall),
+                const SizedBox(height: 8),
+                const Text('Cua đã phân bổ quay về tồn. Đợt cuối thì hoàn cọc chưa dùng.'),
+                const SizedBox(height: 12),
+                TextField(
+                  controller: ctrl,
+                  maxLines: 3,
+                  maxLength: 300,
+                  decoration: const InputDecoration(labelText: 'Lý do huỷ đợt', hintText: 'Nhập ít nhất 3 ký tự'),
+                  onChanged: (_) => setModalState(() {}),
+                ),
+                if (err != null) ...[
+                  const SizedBox(height: 6),
+                  Text(err!, style: const TextStyle(color: AppColors.danger)),
+                ],
+                const SizedBox(height: 12),
+                FilledButton(
+                  style: FilledButton.styleFrom(backgroundColor: AppColors.danger),
+                  onPressed: busy || ctrl.text.trim().length < 3
+                      ? null
+                      : () async {
+                          setModalState(() {
+                            busy = true;
+                            err = null;
+                          });
+                          try {
+                            await ref.read(deliveryRepositoryProvider).cancelTranche(tranche.trancheId, reason: ctrl.text.trim());
+                            if (ctx.mounted) Navigator.of(ctx).pop(true);
+                          } catch (e) {
+                            setModalState(() {
+                              busy = false;
+                              err = apiErrorMessage(e);
+                            });
+                          }
+                        },
+                  child: Text(busy ? 'Đang huỷ…' : 'Xác nhận huỷ đợt giao'),
+                ),
+              ],
+            ),
+          ),
+        ),
+      ),
+    );
+    ctrl.dispose();
+    if (ok == true) {
+      ref.invalidate(deliveryBoardProvider);
+      if (context.mounted) showAppToast(context, 'Đã huỷ đợt giao.');
+    }
+  }
+
   @override
   Widget build(BuildContext context, WidgetRef ref) {
     final now = DateTime.now();
@@ -70,7 +138,12 @@ class _Board extends ConsumerWidget {
     final nothing = toReceive.isEmpty && toDispatch.isEmpty && dueNow.isEmpty && later.isEmpty && waiting.isEmpty;
     Widget tranche(DeliveryTranche t) => Padding(
       padding: const EdgeInsets.only(bottom: 10),
-      child: _TrancheCard(tranche: t, overdue: t.overdue(now), onCreate: () => _create(context, ref, t)),
+      child: _TrancheCard(
+        tranche: t,
+        overdue: t.overdue(now),
+        onCreate: () => _create(context, ref, t),
+        onCancel: t.isOpen ? () => _cancelTranche(context, ref, t) : null,
+      ),
     );
 
     return ListView(
@@ -155,10 +228,11 @@ class _ShipmentCard extends StatelessWidget {
 
 /// Một đợt giao chưa có chuyến: hạn giao, số con đã phân bổ theo từng quy cách, nút lập chuyến.
 class _TrancheCard extends StatelessWidget {
-  const _TrancheCard({required this.tranche, required this.overdue, required this.onCreate});
+  const _TrancheCard({required this.tranche, required this.overdue, required this.onCreate, this.onCancel});
   final DeliveryTranche tranche;
   final bool overdue;
   final VoidCallback onCreate;
+  final VoidCallback? onCancel;
 
   @override
   Widget build(BuildContext context) {
@@ -200,10 +274,27 @@ class _TrancheCard extends StatelessWidget {
             const SizedBox(height: 10),
           ],
           const SizedBox(height: 2),
-          FilledButton(
-            style: FilledButton.styleFrom(minimumSize: const Size.fromHeight(48)),
-            onPressed: onCreate,
-            child: const Text('Lập chuyến'),
+          Row(
+            children: [
+              Expanded(
+                child: FilledButton(
+                  style: FilledButton.styleFrom(minimumSize: const Size.fromHeight(48)),
+                  onPressed: onCreate,
+                  child: const Text('Lập chuyến'),
+                ),
+              ),
+              if (onCancel != null) ...[
+                const SizedBox(width: 8),
+                OutlinedButton(
+                  style: OutlinedButton.styleFrom(
+                    minimumSize: const Size(48, 48),
+                    foregroundColor: AppColors.danger,
+                  ),
+                  onPressed: onCancel,
+                  child: const Text('Huỷ đợt'),
+                ),
+              ],
+            ],
           ),
         ],
       ),

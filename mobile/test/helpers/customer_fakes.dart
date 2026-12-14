@@ -373,6 +373,38 @@ class FakeCustomerRepository implements CustomerRepository {
 
   @override
   Future<List<OpenBatch>> openBatches() async => [for (final b in batches) OpenBatch.fromJson(b)];
+
+  @override
+  Future<PreorderBatchAvailability> preorderSetup(String batchCode) async => throw UnimplementedError();
+
+  @override
+  Future<DeliveryAreaInfo> deliveryArea(String batchCode, int siteId) async => throw UnimplementedError();
+
+  @override
+  Future<List<DeliveryQuoteInfo>> deliveryQuotes(String batchCode) async => const [];
+
+  @override
+  Future<DeliveryQuoteInfo> requestDeliveryQuote(Map<String, dynamic> body) async => throw UnimplementedError();
+
+  @override
+  Future<Preorder> createPreorder(Map<String, dynamic> body) async => throw UnimplementedError();
+
+  @override
+  Future<Preorder> updateTranches(String orderNo, List<Map<String, dynamic>> tranches) async => throw UnimplementedError();
+
+  @override
+  Future<void> replyTrancheSchedule(int trancheId, String version, bool accept) async {
+    calls.add('replySchedule $trancheId $accept');
+  }
+
+  @override
+  Future<List<ResalePack>> resales() async => const [];
+
+  @override
+  Future<List<ResaleReceipt>> myResales() async => const [];
+
+  @override
+  Future<String> buyResale(String code, Map<String, dynamic> body) async => 'RES00001';
 }
 
 SessionState customerSession() => const SessionState(

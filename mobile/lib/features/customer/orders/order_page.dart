@@ -4,6 +4,7 @@ import 'package:material_ui/material_ui.dart';
 
 import '../../../app/routes.dart';
 import '../../../app/theme/app_theme.dart';
+import '../../../core/api/api_client.dart';
 import '../../../core/format/dates.dart';
 import '../../../core/format/money.dart';
 import '../../../shared/status_labels.dart';
@@ -12,6 +13,7 @@ import '../../../shared/widgets/app_ui.dart';
 import '../customer_routes.dart';
 import '../data/customer_models.dart';
 import '../data/customer_providers.dart';
+import '../preorder/tranche_editor_sheet.dart';
 import 'order_actions.dart';
 import 'order_more.dart';
 import 'order_rating.dart';
@@ -74,18 +76,55 @@ class _OrderBody extends ConsumerWidget {
         Row(
           children: [
             StatusPill(kind: 'order', value: o.status),
+            if (o.isPrepaidResale) ...[
+              const SizedBox(width: 8),
+              InfoChip(
+                label: 'Mua lại -20%',
+                background: AppPalette.of(context).accentSoft,
+                foreground: AppPalette.of(context).accentText,
+              ),
+            ],
             const SizedBox(width: 8),
             Flexible(
               child: GestureDetector(
                 onTap: () => context.push(Routes.batch(o.batchCode)),
-                child: InfoChip(icon: Icons.grid_view_rounded, label: 'Lô ${o.batchCode}'),
+                child: InfoChip(
+                  icon: Icons.grid_view_rounded,
+                  label: 'Lô ${o.batchTitle ?? o.batchCode}',
+                ),
               ),
             ),
           ],
         ),
+        if (o.isCancellable && o.cancellationClosesAt != null) ...[
+          const SizedBox(height: 10),
+          InfoChip(
+            icon: Icons.schedule_rounded,
+            label:
+                'Hạn xin huỷ: ${formatDueIn(o.cancellationClosesAt!)}${o.cancellationDepositLoss != null && o.cancellationDepositLoss! > 0 ? ' · Mất cọc ${formatVnd(o.cancellationDepositLoss!)}' : ''}',
+            background: AppPalette.of(context).warning.withValues(alpha: 0.12),
+            foreground: AppPalette.of(context).warning,
+          ),
+        ],
         if (note != null) ...[
           const SizedBox(height: 10),
           Text(note, style: TextStyle(color: o.status == 'Forfeited' ? AppColors.danger : AppColors.inkMuted)),
+        ],
+        if (o.outsideRadius) ...[
+          const SizedBox(height: 10),
+          AppCard(
+            color: AppPalette.of(context).info.withValues(alpha: 0.08),
+            borderColor: AppPalette.of(context).info.withValues(alpha: 0.3),
+            child: Text(
+              [
+                'Đơn giao ngoài bán kính${o.deliveryDistanceKm != null ? ' (${o.deliveryDistanceKm!.toStringAsFixed(1)} km)' : ''}.',
+                if ((o.deliveryTerms ?? '').isNotEmpty) o.deliveryTerms!,
+                if (o.deliveryFeeTotal != null) 'Phụ phí giao xa: ${formatVnd(o.deliveryFeeTotal!)}.',
+                if (o.qualityWaiverAccepted) 'Đã cam kết miễn trừ khiếu nại cua yếu, chết hoặc giao trễ do vận chuyển xa.',
+              ].join(' '),
+              style: TextStyle(fontSize: 13, color: AppPalette.of(context).info),
+            ),
+          ),
         ],
         const SizedBox(height: 14),
         OrderActions(order: o),
@@ -109,7 +148,51 @@ class _OrderBody extends ConsumerWidget {
           ),
         ),
         if (o.tranches.isNotEmpty) ...[
-          const SectionHeader(title: 'Đợt giao'),
+          SectionHeader(
+            title: 'Đợt giao',
+            actionLabel: o.canResplit ? 'Chia lại' : null,
+            onAction: o.canResplit
+                ? () async {
+                    final splitLines = [
+                      for (final l in o.lines)
+                        SplitLineSpec(
+                          specCode: l.specCode,
+                          specName: l.specName,
+                          mode: l.mode,
+                          qty: (l.mode == 'ByKg' ? l.qtyKg : l.qtyCrabs?.toDouble()) ?? 0,
+                        ),
+                    ];
+                    final initial = [
+                      for (final t in o.tranches)
+                        TrancheDraft(
+                          dueDate: t.dueDate,
+                          qty: {
+                            for (final l in t.lines)
+                              l.specCode: l.qtyKg ?? (l.qtyCrabs?.toDouble() ?? 0),
+                          },
+                        ),
+                    ];
+                    final next = await showTrancheEditorSheet(
+                      context,
+                      lines: splitLines,
+                      initial: initial,
+                      title: 'Chia lại đợt giao',
+                      confirmLabel: 'Lưu các đợt giao',
+                    );
+                    if (next == null || !context.mounted) return;
+                    try {
+                      await ref
+                          .read(customerRepositoryProvider)
+                          .updateTranches(o.orderNo, toTrancheRequests(splitLines, next));
+                      ref.invalidate(orderProvider(o.orderNo));
+                      ref.invalidate(myOrdersProvider);
+                      if (context.mounted) showAppToast(context, 'Đã cập nhật các đợt giao.');
+                    } catch (e) {
+                      if (context.mounted) showAppToast(context, apiErrorMessage(e), error: true);
+                    }
+                  }
+                : null,
+          ),
           AppCard(
             child: Column(
               children: [
@@ -214,6 +297,91 @@ class _TrancheRow extends StatelessWidget {
               padding: const EdgeInsets.only(top: 2),
               child: Text(note, style: const TextStyle(fontSize: 13, fontWeight: FontWeight.w600, color: AppColors.accentText)),
             ),
+          if (t.hasPendingSchedule) _PendingScheduleBanner(tranche: t, orderNo: order.orderNo),
+        ],
+      ),
+    );
+  }
+}
+
+class _PendingScheduleBanner extends ConsumerStatefulWidget {
+  const _PendingScheduleBanner({required this.tranche, required this.orderNo});
+  final OrderTranche tranche;
+  final String orderNo;
+
+  @override
+  ConsumerState<_PendingScheduleBanner> createState() => _PendingScheduleBannerState();
+}
+
+class _PendingScheduleBannerState extends ConsumerState<_PendingScheduleBanner> {
+  bool _busy = false;
+
+  Future<void> _reply(bool accept) async {
+    setState(() => _busy = true);
+    try {
+      await ref.read(customerRepositoryProvider).replyTrancheSchedule(
+        widget.tranche.trancheId,
+        widget.tranche.scheduleVersion!,
+        accept,
+      );
+      ref.invalidate(orderProvider(widget.orderNo));
+      ref.invalidate(myOrdersProvider);
+      if (mounted) {
+        showAppToast(context, accept ? 'Đã đồng ý dời lịch giao.' : 'Đã từ chối dời lịch giao.');
+      }
+    } catch (e) {
+      if (mounted) showAppToast(context, apiErrorMessage(e), error: true);
+    } finally {
+      if (mounted) setState(() => _busy = false);
+    }
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    final palette = AppPalette.of(context);
+    final t = widget.tranche;
+    return Container(
+      margin: const EdgeInsets.only(top: 8),
+      padding: const EdgeInsets.all(10),
+      decoration: BoxDecoration(
+        color: palette.warning.withValues(alpha: 0.1),
+        borderRadius: BorderRadius.circular(12),
+        border: Border.all(color: palette.warning.withValues(alpha: 0.32)),
+      ),
+      child: Column(
+        crossAxisAlignment: CrossAxisAlignment.stretch,
+        children: [
+          Text(
+            'Hộ nuôi đề nghị giao lúc ${formatDayTime(t.proposedAt!)}',
+            style: TextStyle(fontWeight: FontWeight.w700, fontSize: 13, color: palette.ink),
+          ),
+          if ((t.scheduleReason ?? '').isNotEmpty) ...[
+            const SizedBox(height: 2),
+            Text('Lý do: ${t.scheduleReason}', style: Theme.of(context).textTheme.bodySmall),
+          ],
+          if ((t.scheduleRefund ?? 0) > 0) ...[
+            const SizedBox(height: 2),
+            Text('Hoàn cọc nếu từ chối: ${formatVnd(t.scheduleRefund!)}', style: Theme.of(context).textTheme.bodySmall),
+          ],
+          const SizedBox(height: 8),
+          Row(
+            children: [
+              Expanded(
+                child: OutlinedButton(
+                  onPressed: _busy ? null : () => _reply(false),
+                  child: const Text('Từ chối'),
+                ),
+              ),
+              const SizedBox(width: 8),
+              Expanded(
+                child: FilledButton(
+                  style: FilledButton.styleFrom(backgroundColor: palette.accent),
+                  onPressed: _busy ? null : () => _reply(true),
+                  child: const Text('Đồng ý'),
+                ),
+              ),
+            ],
+          ),
         ],
       ),
     );

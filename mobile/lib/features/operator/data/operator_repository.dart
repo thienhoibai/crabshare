@@ -9,6 +9,7 @@ import 'operator_models.dart';
 /// Dữ liệu chung của khu người nuôi: tổng quan hôm nay và danh sách Lô của hộ nuôi.
 abstract interface class OperatorRepository {
   Future<FarmDashboard> dashboard();
+  Future<Paged<FarmBatch>> batchesPage({int page = 1, int pageSize = 50});
   Future<List<FarmBatch>> batches();
   Future<FarmBatch> batch(String code);
 }
@@ -21,10 +22,11 @@ class ApiOperatorRepository implements OperatorRepository {
   Future<FarmDashboard> dashboard() async => FarmDashboard.fromJson(await dio.getJson('/api/operators/me/dashboard'));
 
   @override
-  Future<List<FarmBatch>> batches() async {
-    final page = await dio.getJson('/api/operators/me/batches', query: {'page': 1, 'pageSize': 100});
-    return [for (final b in asJsonList(page['items'])) FarmBatch.fromJson(b)];
-  }
+  Future<Paged<FarmBatch>> batchesPage({int page = 1, int pageSize = 50}) async =>
+      Paged.fromJson(await dio.getJson('/api/operators/me/batches', query: {'page': page, 'pageSize': pageSize}), FarmBatch.fromJson);
+
+  @override
+  Future<List<FarmBatch>> batches() async => (await batchesPage(page: 1, pageSize: 100)).items;
 
   @override
   Future<FarmBatch> batch(String code) async => FarmBatch.fromJson(await dio.getJson('/api/operators/me/batches/${Uri.encodeComponent(code)}'));

@@ -60,11 +60,38 @@ export default function FundingDetailPage() {
                         <OpMeter key={c.category} label={label('costCategory', c.category)} value={c.amount} max={batch.standardCostTotal} display={formatVnd(c.amount)} />
                       ))}
                     </div>
+                    {batch.standardCostPerCrab && batch.peerMedianCostPerCrab && (batch.peerBatchCount ?? 0) > 0 && (() => {
+                      const diffPct = Math.round(((batch.standardCostPerCrab - batch.peerMedianCostPerCrab) * 1000) / batch.peerMedianCostPerCrab) / 10
+                      const tone = diffPct > 20 ? 'warn' : 'info'
+                      return (
+                        <OpNote tone={tone}>
+                          Chi phí chuẩn <b>{formatVnd(batch.standardCostPerCrab)}/con</b>{' '}
+                          {diffPct === 0
+                            ? 'bằng đúng'
+                            : diffPct > 0
+                              ? `cao hơn ${diffPct.toLocaleString('vi-VN')}% so với`
+                              : `thấp hơn ${Math.abs(diffPct).toLocaleString('vi-VN')}% so với`}{' '}
+                          trung vị {formatVnd(batch.peerMedianCostPerCrab)}/con của {batch.peerBatchCount} Lô cùng loại cua.
+                        </OpNote>
+                      )
+                    })()}
+                    {batch.costNotes && batch.costNotes.length > 0 && (
+                      <div className="op-stack">
+                        {batch.costNotes.map((n, idx) => (
+                          <OpNote key={`${n.category}-${idx}`} tone={n.level === 'HighRisk' ? 'danger' : 'warn'}>
+                            <b>{n.description}</b>
+                            {n.deviationPct != null && ` (${n.deviationPct > 0 ? '+' : ''}${n.deviationPct.toLocaleString('vi-VN')}%)`}
+                            {n.basis ? `: "${n.basis}"` : n.message ? `: ${n.message}` : ''}
+                          </OpNote>
+                        ))}
+                      </div>
+                    )}
                     <OpMore label="Thông tin Lô">
                       <OpKv items={[
                         { label: 'Số cua dự kiến', value: `${batch.plannedQuantity} con` },
                         { label: 'Lưu nuôi', value: batch.hasHolding ? `${batch.holdingDays ?? '?'} ngày` : 'Không lưu nuôi' },
                         { label: 'Chi phí chuẩn mỗi con', value: batch.standardCostPerCrab ? formatVnd(batch.standardCostPerCrab) : null },
+                        ...(batch.peerMedianCostPerCrab ? [{ label: `Trung vị ${batch.peerBatchCount ?? 1} Lô cùng loại`, value: formatVnd(batch.peerMedianCostPerCrab) }] : []),
                         { label: 'Ngày nhận cua dự kiến', value: formatDate(batch.expectedReceiptDate) },
                         { label: 'Bên cam kết thu mua', value: batch.offtakeBuyerName },
                         { label: 'Giá sàn đơn hàng cuối', value: batch.floorPricePerKg ? `${formatVnd(batch.floorPricePerKg)} / kg` : null },

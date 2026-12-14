@@ -29,6 +29,7 @@ abstract interface class DeliveryRepository {
     List<String> rejectedCrabCodes = const [],
     String? discrepancyReason,
   });
+  Future<void> cancelTranche(int trancheId, {required String reason});
 }
 
 final deliveryRepositoryProvider = Provider<DeliveryRepository>((ref) => ApiDeliveryRepository(ref.watch(dioProvider)));
@@ -102,6 +103,10 @@ class ApiDeliveryRepository implements DeliveryRepository {
       },
     ),
   );
+
+  @override
+  Future<void> cancelTranche(int trancheId, {required String reason}) =>
+      dio.postJson('/api/delivery-tranches/$trancheId/cancel', data: {'reason': reason});
 
   static String? _textOrNull(String? value) => value == null || value.trim().isEmpty ? null : value.trim();
 }

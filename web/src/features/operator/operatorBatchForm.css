@@ -807,3 +807,43 @@
 .bf-tier-col__share b {
   color: var(--fg);
 }
+
+/* ---------- Đánh giá định mức chi phí realtime (3 tầng) ---------- */
+.bf-norm-eval {
+  display: grid;
+  gap: 6px;
+  padding: 10px 12px;
+  border-radius: 12px;
+  border: 1px solid var(--line);
+  background: var(--input);
+}
+
+.bf-norm-eval.is-warning {
+  border-color: color-mix(in srgb, var(--warn, #b45309) 45%, var(--line));
+  background: color-mix(in srgb, var(--warn, #b45309) 7%, var(--surface));
+}
+
+.bf-norm-eval.is-highRisk,
+.bf-norm-eval.is-blocked {
+  border-color: color-mix(in srgb, var(--danger-ink, #b91c1c) 45%, var(--line));
+  background: color-mix(in srgb, var(--danger-ink, #b91c1c) 7%, var(--surface));
+}
+
+.bf-norm-eval__head {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: space-between;
+  gap: 6px 12px;
+}
+
+.bf-norm-eval__ref {
+  font-size: 12px;
+}
+
+.bf-norm-eval__msg {
+  margin: 0;
+  font-size: 13px;
+  line-height: 1.45;
+  color: var(--fg);
+}
