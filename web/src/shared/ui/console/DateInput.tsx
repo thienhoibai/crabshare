@@ -1,5 +1,6 @@
 /* Ô chọn ngày định dạng dd/mm/yyyy kèm lịch tiếng Việt. Giá trị trao đổi vẫn là ISO YYYY-MM-DD. */
 import { useEffect, useRef, useState } from 'react'
+import * as Popover from '@radix-ui/react-popover'
 import { Calendar, ChevronLeft, ChevronRight } from '../icons'
 
 const WEEKDAYS = ['T2', 'T3', 'T4', 'T5', 'T6', 'T7', 'CN']
@@ -114,6 +115,7 @@ export function DateInput({
   const rootRef = useRef<HTMLDivElement>(null)
   const [text, setText] = useState(() => isoToDmy(value))
   const [open, setOpen] = useState(false)
+  const [portalContainer, setPortalContainer] = useState<HTMLElement | undefined>(undefined)
   const today = todayVnIso()
 
   const initialAnchor = parseIso(value) ?? parseIso(min ?? '') ?? parseIso(today)!
@@ -128,22 +130,6 @@ export function DateInput({
       setViewMonth(parsed.m - 1)
     }
   }, [value])
-
-  useEffect(() => {
-    if (!open) return
-    const onPointerDown = (e: MouseEvent) => {
-      if (rootRef.current && !rootRef.current.contains(e.target as Node)) setOpen(false)
-    }
-    const onKeyDown = (e: KeyboardEvent) => {
-      if (e.key === 'Escape') setOpen(false)
-    }
-    document.addEventListener('mousedown', onPointerDown)
-    document.addEventListener('keydown', onKeyDown)
-    return () => {
-      document.removeEventListener('mousedown', onPointerDown)
-      document.removeEventListener('keydown', onKeyDown)
-    }
-  }, [open])
 
   const isDisabledDay = (iso: string) => (min ? iso < min : false) || (max ? iso > max : false)
 
@@ -160,65 +146,82 @@ export function DateInput({
     setViewMonth(dt.getMonth())
   }
 
+  const handleOpenChange = (nextOpen: boolean) => {
+    if (nextOpen) {
+      if (disabled) return
+      const anchor = parseIso(value) ?? parseIso(min ?? '') ?? parseIso(today)!
+      setViewYear(anchor.y)
+      setViewMonth(anchor.m - 1)
+      const dialogHost = rootRef.current?.closest('[role="dialog"]') as HTMLElement | null
+      setPortalContainer(dialogHost ?? undefined)
+    }
+    setOpen(nextOpen)
+  }
+
   const cells = buildCalendarDays(viewYear, viewMonth)
   const todayAllowed = !isDisabledDay(today)
 
   return (
-    <div ref={rootRef} className={`op-date ${className}`}>
-      <input
-        id={id}
-        type="text"
-        inputMode="numeric"
-        autoComplete="off"
-        disabled={disabled}
-        aria-label={ariaLabel}
-        placeholder={placeholder}
-        className={`op-input op-date__input ${sm ? 'op-input--sm' : ''}`}
-        value={text}
-        onChange={(e) => {
-          const next = formatTyping(e.target.value)
-          setText(next)
-          if (!next) {
-            onChange('')
-            return
-          }
-          const parsed = parseDmy(next)
-          if (parsed) onChange(parsed)
-        }}
-        onBlur={() => {
-          if (!text.trim()) {
-            onChange('')
-            return
-          }
-          const parsed = parseDmy(text)
-          if (parsed) {
-            onChange(parsed)
-            setText(isoToDmy(parsed))
-          } else {
-            setText(isoToDmy(value))
-          }
-        }}
-      />
-      <button
-        type="button"
-        className="op-date__trigger"
-        disabled={disabled}
-        aria-label="Mở lịch chọn ngày"
-        aria-expanded={open}
-        onClick={() => {
-          if (!open) {
-            const anchor = parseIso(value) ?? parseIso(min ?? '') ?? parseIso(today)!
-            setViewYear(anchor.y)
-            setViewMonth(anchor.m - 1)
-          }
-          setOpen((v) => !v)
-        }}
-      >
-        <Calendar size={17} />
-      </button>
+    <Popover.Root open={open} onOpenChange={handleOpenChange}>
+      <Popover.Anchor asChild>
+        <div ref={rootRef} className={`op-date ${className}`}>
+          <input
+            id={id}
+            type="text"
+            inputMode="numeric"
+            autoComplete="off"
+            disabled={disabled}
+            aria-label={ariaLabel}
+            placeholder={placeholder}
+            className={`op-input op-date__input ${sm ? 'op-input--sm' : ''}`}
+            value={text}
+            onChange={(e) => {
+              const next = formatTyping(e.target.value)
+              setText(next)
+              if (!next) {
+                onChange('')
+                return
+              }
+              const parsed = parseDmy(next)
+              if (parsed) onChange(parsed)
+            }}
+            onBlur={() => {
+              if (!text.trim()) {
+                onChange('')
+                return
+              }
+              const parsed = parseDmy(text)
+              if (parsed) {
+                onChange(parsed)
+                setText(isoToDmy(parsed))
+              } else {
+                setText(isoToDmy(value))
+              }
+            }}
+          />
+          <Popover.Trigger asChild>
+            <button
+              type="button"
+              className="op-date__trigger"
+              disabled={disabled}
+              aria-label="Mở lịch chọn ngày"
+              aria-expanded={open}
+            >
+              <Calendar size={17} />
+            </button>
+          </Popover.Trigger>
+        </div>
+      </Popover.Anchor>
 
-      {open && (
-        <div className="op-date__pop" role="dialog" aria-label="Chọn ngày">
+      <Popover.Portal container={portalContainer}>
+        <Popover.Content
+          className="op-date__pop"
+          role="dialog"
+          aria-label="Chọn ngày"
+          align="start"
+          sideOffset={6}
+          collisionPadding={12}
+        >
           <div className="op-date__head">
             <button type="button" className="op-date__nav" onClick={() => shiftMonth(-1)} aria-label="Tháng trước">
               <ChevronLeft size={16} />
@@ -268,8 +271,8 @@ export function DateInput({
               Hôm nay
             </button>
           </div>
-        </div>
-      )}
-    </div>
+        </Popover.Content>
+      </Popover.Portal>
+    </Popover.Root>
   )
 }

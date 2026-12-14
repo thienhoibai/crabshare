@@ -350,6 +350,31 @@ public sealed partial class BoxService(AppDbContext db, ICurrentUser me, TimePro
             throw new BusinessRuleException("box.over_capacity", "Tổng số hộp vượt sức chứa đã được duyệt.");
     }
 
+    private async Task EnsureRacksNotLockedByRailCameraAsync(long operatorId, IEnumerable<short> rackNos, CancellationToken ct)
+    {
+        var rackCodes = rackNos.Where(r => r > 0).Distinct().Select(r => $"R{r:D2}").ToList();
+        if (rackCodes.Count == 0) return;
+        var locked = await db.Devices.AsNoTracking()
+            .Where(d => d.OperatorId == operatorId && d.DeviceType == "RailCamera" && d.Status != "Removed" &&
+                        d.ScopeRackCode != null && rackCodes.Contains(d.ScopeRackCode))
+            .Select(d => new { d.DeviceCode, d.ScopeRackCode })
+            .FirstOrDefaultAsync(ct);
+        if (locked is not null)
+            throw new BusinessRuleException("box.rack_locked_by_rail_camera",
+                $"Dàn {locked.ScopeRackCode} đang gắn camera chạy dàn {locked.DeviceCode} nên không thể sửa số tầng, số cột hoặc thêm/xoá hộp. Vui lòng liên hệ Admin gỡ camera trước nếu cần thay đổi kết cấu dàn.");
+    }
+
+    private async Task EnsureNoBoundRailCameraAsync(long operatorId, CancellationToken ct)
+    {
+        var locked = await db.Devices.AsNoTracking()
+            .Where(d => d.OperatorId == operatorId && d.DeviceType == "RailCamera" && d.Status != "Removed")
+            .Select(d => new { d.DeviceCode, d.ScopeRackCode })
+            .FirstOrDefaultAsync(ct);
+        if (locked is not null)
+            throw new BusinessRuleException("box.rack_locked_by_rail_camera",
+                $"Dàn {locked.ScopeRackCode} đang gắn camera chạy dàn {locked.DeviceCode} nên không thể thay thế toàn bộ sơ đồ hộp. Vui lòng liên hệ Admin gỡ camera trước.");
+    }
+
     private static void CheckConcurrency(string? expectedVersion, IReadOnlyList<PhysicalSlot> slots, int? suggestedStart = null)
     {
         if (string.IsNullOrWhiteSpace(expectedVersion)) return;
@@ -407,11 +432,14 @@ public sealed partial class BoxService(AppDbContext db, ICurrentUser me, TimePro
                 if (historyIds.Count > 0)
                     throw new BusinessRuleException("box.history_cannot_replace", "Một số hộp đã có lịch sử nuôi hoặc gắn thiết bị nên không thể xoá toàn bộ. Hãy chọn Thêm kệ mới.");
 
+                await EnsureNoBoundRailCameraAsync(farm.OperatorId, ct);
+
                 await db.PhysicalSlots.Where(s => s.OperatorId == farm.OperatorId).ExecuteDeleteAsync(ct);
                 existing.Clear();
             }
 
             var plannedCells = GenerateWizardCells(request);
+            await EnsureRacksNotLockedByRailCameraAsync(farm.OperatorId, plannedCells.Select(c => c.RackNo), ct);
             if (existing.Count + plannedCells.Count > farm.ApprovedSlotCapacity)
                 throw new BusinessRuleException("box.over_capacity", "Tổng số hộp vượt sức chứa đã được duyệt.");
 
@@ -615,6 +643,8 @@ public sealed partial class BoxService(AppDbContext db, ICurrentUser me, TimePro
             if (rackSlots.Count == 0)
                 throw new NotFoundException("box.rack_not_found", $"Không tìm thấy kệ {rowCode}{request.RackNo}.");
 
+            await EnsureRacksNotLockedByRailCameraAsync(farm.OperatorId, [request.RackNo], ct);
+
             var rackIds = rackSlots.Select(s => s.SlotId).ToList();
             var openAllocSet = (await db.SlotAllocations
                 .Where(a => rackIds.Contains(a.SlotId) && a.ReleasedAt == null)
@@ -734,6 +764,11 @@ public sealed partial class BoxService(AppDbContext db, ICurrentUser me, TimePro
             var target = allSlots.SingleOrDefault(s => s.SlotId == slotId)
                 ?? throw new NotFoundException("box.not_found", $"Không tìm thấy hộp #{slotId} trong trại.");
 
+            await EnsureRacksNotLockedByRailCameraAsync(
+                farm.OperatorId,
+                target.RackNo is { } oldRack ? [oldRack, request.RackNo] : [request.RackNo],
+                ct);
+
             var rowCode = request.RowCode.Trim();
             var taken = allSlots.FirstOrDefault(s =>
                 s.SlotId != slotId &&
@@ -792,6 +827,7 @@ public sealed partial class BoxService(AppDbContext db, ICurrentUser me, TimePro
 
             var finalCodes = allSlots.ToDictionary(s => s.SlotId, s => s.SlotCode);
             var changedCodeSlots = new List<PhysicalSlot>();
+            var clearedRackNos = new List<short>();
             var updatedSlots = new List<PhysicalSlot>();
             var now = clock.GetUtcNow();
 
@@ -815,6 +851,7 @@ public sealed partial class BoxService(AppDbContext db, ICurrentUser me, TimePro
                     {
                         if (inUse)
                             throw new BusinessRuleException("box.in_use", $"Hộp {PublicSlotCode(slot.SlotCode) ?? slot.SlotCode} đang có cua hoặc thuộc Lô đang mở, không thể xoá số hộp.");
+                        if (slot.RackNo is { } rNo) clearedRackNos.Add(rNo);
                         nextCode = UnnumberedCode(slot.SlotId, slot.RowCode, slot.RackNo, slot.TierNo, slot.ColumnNo);
                     }
                     else
@@ -837,6 +874,9 @@ public sealed partial class BoxService(AppDbContext db, ICurrentUser me, TimePro
                 slot.UpdatedAt = now;
                 updatedSlots.Add(slot);
             }
+
+            if (clearedRackNos.Count > 0)
+                await EnsureRacksNotLockedByRailCameraAsync(farm.OperatorId, clearedRackNos, ct);
 
             // Kiểm tra trùng số hộp trên toàn trại sau khi áp dụng mọi thay đổi.
             var seenCodes = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
@@ -877,6 +917,10 @@ public sealed partial class BoxService(AppDbContext db, ICurrentUser me, TimePro
                 targets.Add(slot);
             }
 
+            var targetRackNos = targets.Where(s => s.RackNo.HasValue).Select(s => s.RackNo!.Value).ToList();
+            if (targetRackNos.Count > 0)
+                await EnsureRacksNotLockedByRailCameraAsync(farm.OperatorId, targetRackNos, ct);
+
             var openAllocSet = (await db.SlotAllocations
                 .Where(a => targetIds.Contains(a.SlotId) && a.ReleasedAt == null)
                 .Select(a => a.SlotId)
@@ -908,6 +952,8 @@ public sealed partial class BoxService(AppDbContext db, ICurrentUser me, TimePro
     public Task<BoxRangeResponse> CreateRangeAsync(BoxRangeRequest request, CancellationToken ct)
         => WriteAsync(async farm =>
         {
+            if (request.RackNo is { } lockedRack)
+                await EnsureRacksNotLockedByRailCameraAsync(farm.OperatorId, [lockedRack], ct);
             var count = (long)request.To - request.From + 1;
             await EnsureCapacityAsync(farm, count, ct);
             var existing = await db.PhysicalSlots.Where(b => b.OperatorId == farm.OperatorId).Select(b => b.SlotCode).ToListAsync(ct);
@@ -951,6 +997,8 @@ public sealed partial class BoxService(AppDbContext db, ICurrentUser me, TimePro
     public Task<BoxResponse> CreateAsync(CreateBoxRequest request, CancellationToken ct)
         => WriteAsync(async farm =>
         {
+            if (request.RackNo is { } lockedRack)
+                await EnsureRacksNotLockedByRailCameraAsync(farm.OperatorId, [lockedRack], ct);
             var code = request.SlotCode.Trim();
             var rowCode = string.IsNullOrWhiteSpace(request.RowCode) ? null : request.RowCode.Trim();
             if (await db.PhysicalSlots.AnyAsync(b => b.OperatorId == farm.OperatorId && b.SlotCode == code, ct))

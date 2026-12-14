@@ -76,7 +76,7 @@ export function ContractViewer({ contract, signer, pdfHeight = 480 }: {
       <OpNote tone="danger">{contract.legalNotice}</OpNote>
       <OpKv items={[
         { label: 'Số hợp đồng', value: <span className="op-mono">{contract.contractNo}</span> },
-        { label: 'Lô', value: contract.batchCode },
+        { label: 'Lô', value: <span className="op-mono">{contract.batchCode}</span> },
         { label: 'Vốn góp', value: formatVnd(contract.amount) },
         { label: 'Trạng thái', value: waitingScan ? <OpBadge tone="info">Chờ duyệt</OpBadge> : <StatusBadge kind="contract" value={contract.status} /> },
       ]} />
@@ -199,7 +199,7 @@ function CtStep({ no, title, state, last = false, children }: { no: number; titl
   return (
     <div className={`ct-step is-${state}${last ? ' ct-step--last' : ''}`}>
       <h3 className="ct-step__head">
-        <span className="ct-step__dot" aria-hidden="true">{state === 'done' ? <Check size={14} /> : no}</span>
+        <span className="ct-step__dot" aria-hidden="true">{state === 'done' ? <Check size={14} weight="bold" /> : no}</span>
         Bước {no}. {title}
       </h3>
       <div className="ct-step__body">{children}</div>

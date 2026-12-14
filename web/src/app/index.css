@@ -8,6 +8,7 @@
 @import "@fontsource/be-vietnam-pro/600-italic.css";
 @import "@fontsource-variable/fraunces/wght-italic.css";
 @import "tailwindcss";
+@import "../shared/ui/tokens.css";
 
 @font-face {
   font-family: 'Be Vietnam Pro Fallback';
@@ -19,13 +20,9 @@
 }
 
 :root {
-  --font-sans: 'Be Vietnam Pro', 'Be Vietnam Pro Fallback', system-ui, -apple-system, 'Segoe UI', sans-serif;
-  --font-serif: 'Fraunces Variable', 'Fraunces', Georgia, serif;
-  --sans: var(--font-sans);
-  --serif: var(--font-serif);
   font-family: var(--font-sans);
-  color: #15130f;
-  background: #f4f1ea;
+  color: var(--cs-ink);
+  background: var(--cs-paper);
   font-synthesis: none;
   text-rendering: optimizeLegibility;
   -webkit-font-smoothing: antialiased;
@@ -38,14 +35,66 @@ button, input, select, textarea { font: inherit; }
 button { cursor: pointer; }
 a { text-decoration: none; }
 
+/* Hiệu ứng chuyển trang mượt (GPU-composited, không chặn thao tác) */
+.cs-page-enter {
+  animation: cs-page-in 180ms var(--ease-out) both;
+}
+@keyframes cs-page-in {
+  from {
+    opacity: 0;
+    transform: translateY(6px);
+  }
+  to {
+    opacity: 1;
+    transform: none;
+  }
+}
+@media (prefers-reduced-motion: reduce) {
+  .cs-page-enter {
+    animation: none;
+  }
+}
+
 /* Màn chờ khi một trang đang tải lười */
-.app-wait { min-height: 100vh; display: grid; place-items: center; background: #f4f1ea; color: #6b655a; font-size: 14px; }
-.app-wait::before { content: ""; width: 28px; height: 28px; margin-bottom: 10px; border-radius: 50%; border: 3px solid rgba(21, 19, 15, 0.1); border-top-color: #ec5a1f; animation: app-spin 0.8s linear infinite; }
-.app-wait { grid-auto-flow: row; align-content: center; justify-items: center; }
+.app-wait,
+.cs-route-wait {
+  min-height: 100vh;
+  display: grid;
+  grid-auto-flow: row;
+  align-content: center;
+  justify-items: center;
+  gap: 10px;
+  padding: 24px;
+  background: var(--cs-paper);
+  color: var(--cs-muted);
+  font-size: var(--text-sm);
+}
+.app-wait::before {
+  content: "";
+  width: 28px;
+  height: 28px;
+  border-radius: 50%;
+  border: 3px solid var(--cs-line);
+  border-top-color: var(--cs-accent);
+  animation: app-spin 0.8s linear infinite;
+}
+.cs-route-wait__card {
+  display: grid;
+  justify-items: center;
+  gap: 10px;
+  padding: 24px 28px;
+  border-radius: var(--radius-xl);
+  background: var(--cs-surface);
+  border: 1px solid var(--cs-line);
+  box-shadow: var(--cs-shadow);
+}
 @keyframes app-spin { to { transform: rotate(360deg); } }
-.route-error { min-height: 100vh; display: grid; align-content: center; justify-items: center; gap: 8px; padding: 24px; background: #f4f1ea; color: #15130f; text-align: center; }
+@media (prefers-reduced-motion: reduce) {
+  .app-wait::before { animation-duration: 2.4s; }
+}
+.route-error { min-height: 100vh; display: grid; align-content: center; justify-items: center; gap: 8px; padding: 24px; background: var(--cs-paper); color: var(--cs-ink); text-align: center; }
 .route-error-title { margin: 0; font-size: 18px; font-weight: 700; }
-.route-error-text { margin: 0; max-width: 420px; color: #6b655a; font-size: 14px; }
+.route-error-text { margin: 0; max-width: 420px; color: var(--cs-muted); font-size: 14px; }
 .route-error-actions { display: flex; gap: 16px; align-items: center; margin-top: 8px; }
-.route-error-actions button { padding: 8px 16px; border: 0; border-radius: 8px; background: #15130f; color: #fff; font: inherit; font-weight: 600; cursor: pointer; }
-.route-error-actions a { color: #ec5a1f; font-size: 14px; font-weight: 600; }
+.route-error-actions button { padding: 8px 16px; border: 0; border-radius: var(--radius-sm); background: var(--cs-dark); color: #fff; font: inherit; font-weight: 600; cursor: pointer; }
+.route-error-actions a { color: var(--cs-accent); font-size: 14px; font-weight: 600; }

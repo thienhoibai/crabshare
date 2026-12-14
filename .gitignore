@@ -42,6 +42,7 @@ ml/runs/
 Thumbs.db
 .superpowers/
 /.hallmark/
+.worktrees/
 
 # Vercel CLI (deploy-web.yml tạo lúc chạy, không commit)
 .vercel

@@ -1,6 +1,7 @@
 import { useState } from 'react'
 /* /chuan-phan-hang — Chuẩn phân hạng và bộ quy tắc đang áp dụng (GET /api/grading/standards).
    Đây là chuẩn nội bộ tham chiếu, không phải chứng nhận. Dùng chung cho trang công khai và cổng kiểm phẩm. */
+import { Info, Question } from '../../shared/ui/icons'
 import type { GradeRuleResponse, GradingStandardResponse } from '../../shared/api/api.gen'
 import SiteShell from '../../shared/layout/SiteShell'
 import { OpBadge, OpHeading, OpPanel, OpTable, QueryView, StatusBadge, formatDate, label, useGet } from '../../shared/ui/console'
@@ -25,7 +26,11 @@ type RulesFilter = { crabType?: string; version?: number }
 export function GradingRulesHelp({ crabType, version }: RulesFilter) {
   const [open, setOpen] = useState(false)
   return <details className="op-more" onToggle={e => setOpen(e.currentTarget.open)}>
-    <summary><span aria-hidden="true">ⓘ </span>Bảng phân cỡ và hạng cua <b aria-hidden="true">?</b></summary>
+    <summary>
+      <span aria-hidden="true" style={{ display: 'inline-flex' }}><Info size={16} /></span>
+      <span>Bảng phân cỡ và hạng cua</span>
+      <span aria-hidden="true" style={{ display: 'inline-flex', marginLeft: 'auto' }}><Question size={15} /></span>
+    </summary>
     {open && <div className="op-more__body"><GradingStandards crabType={crabType} version={version} /></div>}
   </details>
 }

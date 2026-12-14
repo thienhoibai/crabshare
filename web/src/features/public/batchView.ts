@@ -4,10 +4,13 @@ import type { AvailabilityResponse, ExploreBatchResponse } from '../../shared/ap
 /** Lô P đang nhận góp vốn. */
 export const isFunding = (b: Pick<ExploreBatchResponse, 'status' | 'batchMode'>) => b.batchMode === 'P' && b.status === 'Funding'
 
-/** Lô có bảng chào giá và còn trong hạn đặt trước. */
-export const takesPreorders = (b: Pick<ExploreBatchResponse, 'offers' | 'preorderDeadline' | 'status'>) =>
-  b.offers.length > 0 && !['Closed', 'Cancelled', 'Settlement', 'Settling', 'AwaitingSettlement', 'Liquidating', 'ClosingNoStock'].includes(b.status) &&
-  (!b.preorderDeadline || Date.parse(b.preorderDeadline) > Date.now())
+/** Lô có bảng chào giá và còn trong giai đoạn nhận đặt trước (Lô P mở xuyên suốt Gọi vốn, Mua nguồn và Đang lưu nuôi). */
+export const takesPreorders = (b: Pick<ExploreBatchResponse, 'offers' | 'preorderDeadline' | 'status'> & { batchMode?: string }) =>
+  b.offers.length > 0 &&
+  (b.batchMode === 'P'
+    ? ['Funding', 'Sourcing', 'InProduction'].includes(b.status)
+    : !['Harvesting', 'Selling', 'Closed', 'Cancelled', 'Settlement', 'Settling', 'AwaitingSettlement', 'Liquidating', 'ClosingNoStock'].includes(b.status) &&
+      (!b.preorderDeadline || Date.parse(b.preorderDeadline) > Date.now()))
 
 /** Lô P đang gom vốn nhưng chưa có con cua nào được cấp vốn xác nhận để mở suất đặt cọc (BR-055). */
 export const isAwaitingFundingForPreorder = (b: Pick<ExploreBatchResponse, 'status' | 'batchMode'>, sellableCrabs: number) =>

@@ -1,6 +1,6 @@
 import { Suspense, lazy, useMemo, useState } from 'react'
 import { Box, ChevronDown, ChevronUp, Grid3x3, ZoomIn, ZoomOut } from '../../../shared/ui/icons'
-import { OpBtn, OpNote } from '../../../shared/ui/console'
+import { OpBtn, OpLoading, OpNote } from '../../../shared/ui/console'
 import type { HorizontalDir, NumberOrder, VerticalDir } from './boxTypes'
 import { type PlannedWizardCell, toPreviewLayoutItems } from './numberingEngine'
 
@@ -134,7 +134,7 @@ export default function WizardLivePreview({
               <p>Nhập số hộp ngang và số tầng (≥ 1) để xem mô hình 3D trực tiếp.</p>
             </div>
           ) : (
-            <Suspense fallback={<div className="op-3d-wrap"><div className="op-3d-fallback">Đang tải mô hình 3D…</div></div>}>
+            <Suspense fallback={<div className="op-3d-wrap"><div className="op-3d-fallback"><OpLoading label="Đang tải mô hình 3D…" /></div></div>}>
               <Rack3DView
                 items={preview3DItems}
                 selectedSlotId={null}

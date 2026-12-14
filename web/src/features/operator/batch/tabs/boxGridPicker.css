@@ -185,7 +185,7 @@
   gap: 2px;
   text-align: center;
   cursor: pointer;
-  transition: border-color 0.12s, background-color 0.12s, transform 0.08s;
+  transition: border-color var(--dur-fast, 150ms) var(--ease-out), background-color var(--dur-fast, 150ms) var(--ease-out), transform var(--dur-fast, 150ms) var(--ease-out);
 }
 
 .bgp-cell:hover:not(:disabled) {
@@ -203,7 +203,7 @@
 .bgp-cell.is-selected {
   background: var(--accent);
   border-color: var(--accent);
-  color: #fff;
+  color: var(--cs-surface, #fff);
   box-shadow: 0 0 0 2px color-mix(in srgb, var(--accent) 28%, transparent);
 }
 
@@ -287,6 +287,12 @@
 @keyframes bgp-spin {
   to {
     transform: rotate(360deg);
+  }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .bgp-cam__spin {
+    animation: none;
   }
 }
 

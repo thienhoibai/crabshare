@@ -241,9 +241,10 @@ public sealed class HoldingService(AppDbContext db, ICurrentUser me, TimeProvide
         var boxes = await db.BoxAssignments.Where(a => a.BatchId == batchId).Select(a => a.SlotId).Distinct().CountAsync(ct);
         var deadTotal = await db.CrabUnits.CountAsync(c => c.BatchId == batchId && c.InventoryStatus == "Dead", ct);
         var restocked = await db.BoxAssignments.CountAsync(a => a.BatchId == batchId && a.Reason == "Restock", ct);
-        var restockLeft = Math.Max(0, await sourcing.MaxRestockAsync(batch, ct) - restocked);
+        var maxRestock = await sourcing.MaxRestockAsync(batch, ct);
+        var restockLeft = Math.Max(0, maxRestock - restocked);
         var unreplaced = deadTotal - restocked;
-        if ((boxes > 0 && recent * 100m / boxes >= pct) || unreplaced > restockLeft)
+        if ((boxes > 0 && recent * 100m / boxes >= pct) || (maxRestock > 0 && unreplaced > restockLeft))
             await alerts.RaiseAsync(batchId, AlertType.Mortality, AlertSeverity.Critical,
                 $"Chết hàng loạt: {recent} con trong {hours} giờ, {unreplaced} con chưa thả bù, còn thả bù được {restockLeft} con (BR-122).",
                 TimeSpan.FromMinutes(30), ct);

@@ -3,9 +3,9 @@
 import {
   BellRing, Boxes, Camera, ClipboardCheck, ClipboardList, FileSignature, HandCoins, Handshake, Home,
   LayoutGrid, MapPin, Package, Receipt, Ruler, Scale, ScanEye, ScrollText, Settings, ShoppingBag, Sprout, Truck,
-  UserRound, Vote, type LucideIcon,
+  Vote, type LucideIcon,
 } from '../icons'
-import type { Role } from '../../auth/authStore'
+import { homePathFor, profilePathFor, type Role } from '../../auth/authStore'
 
 export type Area = 'operator' | 'qc' | 'admin' | 'investor' | 'customer'
 
@@ -28,6 +28,8 @@ export interface AreaConfig {
   home: string
   /** Tên cổng hiện trong thẻ đầu menu. */
   title: string
+  /** Nhãn vùng điều hướng cho trình đọc màn hình. */
+  menuLabel: string
   /** Vai trò được vào cổng. */
   roles: Role[]
   /** Chuông ở thanh trên trỏ tới đâu. */
@@ -35,10 +37,30 @@ export interface AreaConfig {
   groups: { label: string; items: NavItem[] }[]
 }
 
+export const PROFILE_PATHS: Record<Area, string> = {
+  customer: '/khach/ho-so',
+  investor: '/nha-dau-tu/ho-so',
+  operator: '/operator/profile',
+  qc: '/qc/ho-so',
+  admin: '/admin/profile',
+}
+
+export const ROLE_META: Record<Role, { label: string }> = {
+  PlatformAdmin: { label: 'Quản trị nền tảng' },
+  EvidenceReviewer: { label: 'Thẩm định bằng chứng' },
+  QcInspector: { label: 'Nhân viên kiểm phẩm' },
+  OperatorMember: { label: 'Người nuôi' },
+  Investor: { label: 'Nhà đầu tư' },
+  Customer: { label: 'Khách hàng' },
+}
+
+export { homePathFor, profilePathFor }
+
 export const AREAS: Record<Area, AreaConfig> = {
   operator: {
     home: '/operator',
     title: 'Người nuôi',
+    menuLabel: 'Menu Người nuôi',
     roles: ['OperatorMember'],
     bell: '/operator/alerts',
     groups: [
@@ -71,6 +93,7 @@ export const AREAS: Record<Area, AreaConfig> = {
   qc: {
     home: '/qc',
     title: 'Nhân viên kiểm phẩm',
+    menuLabel: 'Menu Nhân viên kiểm phẩm',
     roles: ['QcInspector'],
     groups: [
       {
@@ -92,6 +115,7 @@ export const AREAS: Record<Area, AreaConfig> = {
   admin: {
     home: '/admin',
     title: 'Quản trị nền tảng',
+    menuLabel: 'Menu Quản trị nền tảng',
     roles: ['PlatformAdmin', 'EvidenceReviewer'],
     bell: '/admin/alerts',
     groups: [
@@ -125,6 +149,7 @@ export const AREAS: Record<Area, AreaConfig> = {
   investor: {
     home: '/nha-dau-tu',
     title: 'Nhà đầu tư',
+    menuLabel: 'Menu Nhà đầu tư',
     roles: ['Investor'],
     bell: '/nha-dau-tu/thong-bao',
     groups: [
@@ -143,7 +168,6 @@ export const AREAS: Record<Area, AreaConfig> = {
           { href: '/nha-dau-tu/hop-dong', icon: FileSignature, label: 'Hợp đồng' },
           { href: '/nha-dau-tu/quyet-toan', icon: Receipt, label: 'Quyết toán', tab: true },
           { href: '/nha-dau-tu/thong-bao', icon: BellRing, label: 'Thông báo' },
-          { href: '/nha-dau-tu/ho-so', icon: UserRound, label: 'Hồ sơ và xác minh' },
         ],
       },
     ],
@@ -152,6 +176,7 @@ export const AREAS: Record<Area, AreaConfig> = {
   customer: {
     home: '/khach',
     title: 'Khách hàng',
+    menuLabel: 'Menu Khách hàng',
     roles: ['Customer'],
     bell: '/khach/thong-bao',
     groups: [

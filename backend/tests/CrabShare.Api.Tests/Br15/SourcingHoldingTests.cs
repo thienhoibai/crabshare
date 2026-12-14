@@ -1059,4 +1059,63 @@ public sealed class SourcingHoldingTests(Br15Fixture f) : IClassFixture<Br15Fixt
         });
         Assert.Equal(HttpStatusCode.Created, nextReceipt.StatusCode);
     }
+
+    [Fact]
+    public async Task Sourcing_auto_fills_defaults_and_enforces_ordered_and_harvested_date_bounds()
+    {
+        var (o, supplier) = await OpenBatchAsync();
+        var todayVn = DateOnly.FromDateTime(DateTimeOffset.UtcNow.ToOffset(TimeSpan.FromHours(7)).DateTime);
+
+        // Kiểm tra validation OrderedOn: tương lai hoặc quá 30 ngày đều bị từ chối.
+        var futurePo = await Br15Fixture.PostJson(o.Farmer, $"/api/batches/{o.Batch.Code}/procurement-orders", new
+        {
+            supplierPartyId = supplier, orderedOn = todayVn.AddDays(1), quantity = 5,
+        });
+        Assert.Equal("sourcing.ordered_in_future", await Br15Fixture.ErrorCode(futurePo));
+
+        var stalePo = await Br15Fixture.PostJson(o.Farmer, $"/api/batches/{o.Batch.Code}/procurement-orders", new
+        {
+            supplierPartyId = supplier, orderedOn = todayVn.AddDays(-31), quantity = 5,
+        });
+        Assert.Equal("sourcing.ordered_too_old", await Br15Fixture.ErrorCode(stalePo));
+
+        // Lô P không gửi unitPrice / agreedSpec / orderedOn -> tự lấy ngày VN, agreedSpec rỗng, giá quy đổi từ Seed (250.000 * 1000 / 420 = 595.238).
+        var po = await Br15Fixture.Body(await Br15Fixture.PostJson(o.Farmer, $"/api/batches/{o.Batch.Code}/procurement-orders", new
+        {
+            supplierPartyId = supplier, quantity = 5,
+        }));
+        var poNo = po.GetProperty("poNo").GetString()!;
+        Assert.Equal(todayVn.ToString("yyyy-MM-dd"), po.GetProperty("orderedOn").GetString());
+        Assert.Equal("", po.GetProperty("agreedSpec").GetString());
+        Assert.Equal(595_238L, po.GetProperty("unitPrice").GetInt64());
+
+        // Kiểm tra validation HarvestedOn: tương lai hoặc quá 7 ngày đều bị từ chối.
+        var futureReceipt = await Br15Fixture.PostJson(o.Farmer, $"/api/procurement-orders/{poNo}/receipts", new
+        {
+            harvestedOn = todayVn.AddDays(1), declaredCount = 2, declaredWeightKg = 0.8m,
+        });
+        Assert.Equal("sourcing.harvested_in_future", await Br15Fixture.ErrorCode(futureReceipt));
+
+        var staleReceipt = await Br15Fixture.PostJson(o.Farmer, $"/api/procurement-orders/{poNo}/receipts", new
+        {
+            harvestedOn = todayVn.AddDays(-8), declaredCount = 2, declaredWeightKg = 0.8m,
+        });
+        Assert.Equal("sourcing.harvested_too_old", await Br15Fixture.ErrorCode(staleReceipt));
+
+        // Không gửi originRegion và declaredSpecies -> tự điền tên nhà cung cấp và loài mặc định.
+        var receipt = await Br15Fixture.Body(await Br15Fixture.PostJson(o.Farmer, $"/api/procurement-orders/{poNo}/receipts", new
+        {
+            harvestedOn = todayVn.AddDays(-7), declaredCount = 2, declaredWeightKg = 0.8m,
+        }));
+        Assert.Equal(po.GetProperty("supplierName").GetString(), receipt.GetProperty("originRegion").GetString());
+
+        // Lô T vẫn bắt buộc nhập unitPrice khi lập đơn mua nguồn.
+        var tBatch = await Br15Scenario.TBatchAsync(f);
+        using var tFarmer = tBatch.Farmer.Client(f);
+        var missingPrice = await Br15Fixture.PostJson(tFarmer, $"/api/batches/{tBatch.Code}/procurement-orders", new
+        {
+            supplierPartyId = supplier, quantity = 5,
+        });
+        Assert.Equal("sourcing.unit_price_required", await Br15Fixture.ErrorCode(missingPrice));
+    }
 }

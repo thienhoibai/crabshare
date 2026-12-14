@@ -7,6 +7,7 @@ using CrabShare.Api.Common.Errors;
 using CrabShare.Api.Common.Parameters;
 using CrabShare.Api.Features.Alerts;
 using CrabShare.Api.Features.Batches;
+using CrabShare.Api.Features.Boxes;
 using CrabShare.Api.Features.Sourcing;
 using CrabShare.Api.Infrastructure.Detection;
 using CrabShare.Api.Infrastructure.Persistence;
@@ -31,10 +32,31 @@ public sealed class NoStationMeasurementProcessor : IStationMeasurementProcessor
 /// <summary>Khoá thiết bị: chỉ lưu mã băm SHA-256, cấp một lần khi đăng ký hoặc đổi khoá.</summary>
 public static class DeviceKeys
 {
+    private const string PairingAlphabet = "ABCDEFGHJKLMNPQRSTUVWXYZ23456789";
+
     public static string New() => "dk_" + Convert.ToBase64String(RandomNumberGenerator.GetBytes(32)).TrimEnd('=').Replace('+', '-').Replace('/', '_');
     public static string Hash(string key) => Convert.ToHexStringLower(SHA256.HashData(Encoding.UTF8.GetBytes(key)));
     public static bool Matches(string key, string hash)
         => CryptographicOperations.FixedTimeEquals(Encoding.ASCII.GetBytes(Hash(key)), Encoding.ASCII.GetBytes(hash));
+
+    public static string NewPairingCode()
+    {
+        Span<char> raw = stackalloc char[8];
+        Span<byte> rnd = stackalloc byte[8];
+        RandomNumberGenerator.Fill(rnd);
+        for (var i = 0; i < 8; i++)
+            raw[i] = PairingAlphabet[rnd[i] % PairingAlphabet.Length];
+        return $"{new string(raw[..4])}-{new string(raw[4..])}";
+    }
+
+    public static string NormalizePairingCode(string input)
+    {
+        if (string.IsNullOrWhiteSpace(input)) return "";
+        var chars = input.Trim().ToUpperInvariant().Where(c => !char.IsWhiteSpace(c) && c != '-').ToArray();
+        return new string(chars);
+    }
+
+    public static string HashPairingCode(string normalized) => Hash("pair:" + normalized);
 }
 
 /// <summary>
@@ -73,10 +95,13 @@ public sealed class DeviceIngestService(AppDbContext db, IFileStorage files, ICr
                     var tracked = kind == "Measurement"
                         ? await db.Devices.FromSqlInterpolated($"SELECT * FROM dbo.device WITH (UPDLOCK,HOLDLOCK) WHERE device_id = {deviceId}").SingleAsync(ct)
                         : await db.Devices.SingleAsync(d => d.DeviceId == deviceId, ct);
+                    if (kind != "Heartbeat" && tracked.Status == "PendingPairing")
+                        throw new ForbiddenException("device.not_paired", "Thiết bị chưa được gắn vào dàn nuôi.");
                     var value = await work(tracked, now);
                     var recovered = tracked.Status == "Offline";
                     tracked.LastSeenAt = now;
-                    tracked.Status = "Active";
+                    if (tracked.Status != "PendingPairing")
+                        tracked.Status = "Active";
                     tracked.UpdatedAt = now;
                     db.DeviceMessages.Add(new DeviceMessage
                     {
@@ -144,9 +169,50 @@ public sealed class DeviceIngestService(AppDbContext db, IFileStorage files, ICr
         {
             device.FirmwareVersion = msg.FirmwareVersion ?? device.FirmwareVersion;
             device.QueueLength = msg.QueueLength;
-            await Task.CompletedTask;
-            return new HeartbeatResponse(now, "Active", device.LastCalibratedAt, await CalibrationDueAsync(device, ct));
+            var status = device.Status == "PendingPairing" ? "PendingPairing" : "Active";
+            var layout = await BuildRailCameraLayoutAsync(device, ct);
+            return new HeartbeatResponse(now, status, device.LastCalibratedAt, await CalibrationDueAsync(device, ct), layout);
         }, ct);
+    }
+
+    private async Task<RailCameraLayoutDto?> BuildRailCameraLayoutAsync(Device device, CancellationToken ct)
+    {
+        if (device.DeviceType != "RailCamera" || device.Status == "PendingPairing" ||
+            device.OperatorId is not { } opId ||
+            device.ScopeRackCode is not { Length: > 1 } rackCode ||
+            !short.TryParse(rackCode[1..], out var rackNo))
+            return null;
+
+        var slots = await db.PhysicalSlots.AsNoTracking()
+            .Where(s => s.OperatorId == opId && s.RackNo == rackNo && s.TierNo != null && s.ColumnNo != null)
+            .OrderBy(s => s.TierNo)
+            .ThenBy(s => s.ColumnNo)
+            .Select(s => new { s.TierNo, s.ColumnNo, s.SlotCode })
+            .ToListAsync(ct);
+
+        var numbered = slots.Where(s => !BoxService.IsUnnumbered(s.SlotCode)).ToList();
+        if (numbered.Count == 0) return null;
+
+        var tiers = device.HardwareTiers ?? numbered.Max(s => s.TierNo!.Value);
+        var cols = device.HardwareColumns ?? numbered.Max(s => s.ColumnNo!.Value);
+        if (tiers <= 0 || cols <= 0) return null;
+
+        var grid = new string[tiers][];
+        for (var t = 0; t < tiers; t++)
+        {
+            grid[t] = new string[cols];
+            Array.Fill(grid[t], "");
+        }
+
+        foreach (var s in numbered)
+        {
+            var t = s.TierNo!.Value - 1;
+            var c = s.ColumnNo!.Value - 1;
+            if (t >= 0 && t < tiers && c >= 0 && c < cols)
+                grid[t][c] = s.SlotCode;
+        }
+
+        return new RailCameraLayoutDto(rackCode.ToUpperInvariant(), tiers, cols, grid);
     }
 
     // ---------- trạm đo ----------
@@ -443,6 +509,7 @@ public sealed class DeviceIngestService(AppDbContext db, IFileStorage files, ICr
     public async Task<IReadOnlyList<DeviceCommandResponse>> CommandsAsync(string deviceCode, string? key, CancellationToken ct)
     {
         var device = await AuthenticateAsync(deviceCode, key, ct);
+        if (device.Status == "PendingPairing") return [];
         return await db.DeviceCommands.AsNoTracking().Where(c => c.DeviceId == device.DeviceId && c.Status == "Pending" && c.CommandType != "StartMeasurement" && c.CommandType != "ConfigureWifi").OrderBy(c => c.DeviceRecordId)
             .Select(c => new DeviceCommandResponse(c.DeviceRecordId, c.CommandType, c.BoxCode, c.CreatedAt)).ToListAsync(ct);
     }
@@ -552,6 +619,7 @@ public static class DeviceScope
             case "Camera":
                 return await db.SlotAllocations.Where(a => a.SlotId == device.ScopeSlotId && a.ReleasedAt == null).Select(a => a.BatchId).ToListAsync(ct);
             case "RailCamera":
+                if (device.OperatorId is null || string.IsNullOrEmpty(device.ScopeRackCode)) return [];
                 var rack = device.ScopeRackCode is { Length: > 1 } code && short.TryParse(code[1..], out var r) ? r : (short)-1;
                 return await db.SlotAllocations.Where(a => a.ReleasedAt == null && a.Slot.OperatorId == device.OperatorId && a.Slot.RackNo == rack)
                     .Select(a => a.BatchId).Distinct().ToListAsync(ct);

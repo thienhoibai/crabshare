@@ -1,13 +1,15 @@
-import { useState } from 'react'
+import { useMemo, useState } from 'react'
 import { useSearchParams } from 'react-router'
-import { ArrowLeft, Cpu } from '../../shared/ui/icons'
+import { ArrowLeft, Camera, Cpu } from '../../shared/ui/icons'
 import type {
   BatchResponse, DeviceResponse, PagedResultOfBatchResponse, SessionMeasurementsResponse, SessionResponse,
 } from '../../shared/api/api.gen'
+import type { BoxLayoutResponse } from './boxes/boxTypes'
 import {
   Field, OpBtn, OpEmpty, OpHeading, OpMore, OpNote, OpPanel, QueryView, Select, StatusBadge,
   formatDateTime, label, useGet, useSend,
 } from '../../shared/ui/console'
+import PairRailCameraDialog, { summarizeRacksForPairing } from './devices/PairRailCameraDialog'
 import { StationWorkPicker, type StationWork } from './devices/StationWorkPicker'
 import DeviceList from './DeviceList'
 import { SessionView } from './sales/SessionPanel'
@@ -25,15 +27,6 @@ import './devices/devices.css'
 
 function isWeighableBatch(b: BatchResponse): boolean {
   return b.hasHolding ? b.status === 'Harvesting' : ['Sourcing', 'Selling', 'GradingTest'].includes(b.status)
-}
-
-function CameraIcon() {
-  return (
-    <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" aria-hidden="true">
-      <path d="M8 6l2-3h4l2 3h4a1 1 0 0 1 1 1v12a1 1 0 0 1-1 1H4a1 1 0 0 1-1-1V7a1 1 0 0 1 1-1z" />
-      <circle cx="12" cy="13" r="4" />
-    </svg>
-  )
 }
 
 function StationDiagnostics() {
@@ -82,7 +75,6 @@ function DeviceWorkspace({ devices }: { devices: DeviceResponse[] }) {
 
   const stations = devices.filter((d) => d.deviceType === 'Station' && d.status !== 'Removed')
   const station = stations.find((d) => d.deviceCode === stationChoice) ?? stations[0]
-  const otherDevices = devices.filter((d) => d.deviceType !== 'Station')
 
   const workUrl = station ? `/api/operators/me/devices/${encodeURIComponent(station.deviceCode)}/work` : null
   const work = useGet<StationWork>(workUrl, undefined, { refetchInterval: 2000 })
@@ -284,7 +276,7 @@ function DeviceWorkspace({ devices }: { devices: DeviceResponse[] }) {
               />
             ) : (
               <div className="ga-media-placeholder ga-media-placeholder--dark">
-                <CameraIcon />
+                <Camera size={34} aria-hidden="true" />
                 {cameraError
                   ? 'Không tải được luồng camera từ 192.168.137.2:8088. Kiểm tra LAN hoặc bấm bật lại.'
                   : 'Bật camera để xem trực tiếp góc xa toàn khay từ trạm.'}
@@ -293,7 +285,7 @@ function DeviceWorkspace({ devices }: { devices: DeviceResponse[] }) {
           </div>
           <div className="ga-media-foot">
             <span className={cameraOn && !cameraError ? 'is-live' : ''}>
-              {cameraOn && !cameraError ? '● Trực tiếp qua LAN' : 'Đang tắt'}
+              {cameraOn && !cameraError ? <><i className="ga-dot" aria-hidden="true" /> Trực tiếp qua LAN</> : 'Đang tắt'}
             </span>
             <span>Góc xa 4:3 (1640×1232 → 640×480)</span>
           </div>
@@ -347,26 +339,47 @@ function DeviceWorkspace({ devices }: { devices: DeviceResponse[] }) {
       )}
 
       {localTools && <StationDiagnostics />}
-      {otherDevices.length > 0 && (
-        <OpPanel title="Camera và cảm biến khác">
-          <DeviceList devices={otherDevices} />
-        </OpPanel>
-      )}
     </>
   )
 }
 
 export default function OperatorDevices() {
+  const [showPairCamera, setShowPairCamera] = useState(false)
   const devices = useGet<DeviceResponse[]>('/api/operators/me/devices', undefined, { refetchInterval: 10_000 })
+  const boxLayout = useGet<BoxLayoutResponse>('/api/boxes/layout', undefined, { retry: false })
+  const racks = useMemo(
+    () => summarizeRacksForPairing(boxLayout.data?.items ?? [], devices.data ?? []),
+    [boxLayout.data?.items, devices.data],
+  )
+  const otherDevices = useMemo(
+    () => (devices.data ?? []).filter((d) => d.deviceType !== 'Station'),
+    [devices.data],
+  )
+
   return (
     <>
       <OpHeading
         eyebrow="OPERATOR / TRẠM ĐO GRADEAI"
         title="Trạm cân & chụp ảnh GradeAI"
         description="Chọn công việc tại trạm trước khi đặt cua lên cân."
+        action={racks.length > 0 ? (
+          <OpBtn type="button" variant="ghost" sm onClick={() => setShowPairCamera(true)}>
+            <Camera size={15} /> Gắn camera chạy dàn
+          </OpBtn>
+        ) : undefined}
       />
       <QueryView query={devices}>{(rows) => <DeviceWorkspace devices={rows} />}</QueryView>
-
+      {otherDevices.length > 0 && (
+        <OpPanel title="Camera chạy dàn và cảm biến">
+          <DeviceList devices={otherDevices} />
+        </OpPanel>
+      )}
+      {showPairCamera && (
+        <PairRailCameraDialog
+          racks={racks}
+          onClose={() => setShowPairCamera(false)}
+        />
+      )}
     </>
   )
 }

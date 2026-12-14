@@ -161,7 +161,7 @@ export default function CrabDetailModal({ crabCode, boxes, replaced, canRestock,
             <OpMore label="Lô nguồn">
               <OpKv items={[
                 { label: 'Mã lô nguồn', value: <span className="op-mono">{c.lotCode}</span> },
-                { label: 'Vùng xuất xứ', value: c.originRegion },
+                { label: 'Nhà cung cấp', value: c.originRegion },
                 { label: 'Ngày thu', value: formatDate(c.harvestedOn) },
                 { label: 'Loài', value: <i>{c.species}</i> },
                 { label: 'Độ trưởng thành', value: label('maturity', c.maturity) },

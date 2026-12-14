@@ -1,6 +1,6 @@
 .op-subform.address-pin-picker { grid-template-columns: minmax(0, 1fr); min-width: 0; margin: 0; }
 .address-pin-picker [role="status"]:empty { display: none; }
-.address-pin-picker[aria-invalid="true"] { border-color: var(--danger, #c2262c); }
+.address-pin-picker[aria-invalid="true"] { border-color: var(--danger-ink, var(--danger)); }
 
 .vn-archipelago.leaflet-tooltip {
   background: transparent;

@@ -1,4 +1,7 @@
+using System.Data;
 using CrabShare.Api.Common.Auditing;
+using CrabShare.Api.Common.Auth;
+using CrabShare.Api.Common.Errors;
 using CrabShare.SettlementEngine;
 using CrabShare.Api.Features.Contracts;
 using CrabShare.Api.Features.Payments;
@@ -22,7 +25,7 @@ namespace CrabShare.Api.Features.Funding;
 /// </summary>
 public sealed class FundingCloseService(AppDbContext db, IAuditLog audit, TimeProvider clock, RefundService refunds,
     CrabShare.Api.Common.Parameters.PlatformParameters parameters, CrabShare.Api.Features.Batches.IBatchLifecycleHooks hooks,
-    CrabShare.Api.Features.Parties.PartyDirectory parties, IWorkflowEmailNotifier? emailNotifier = null)
+    CrabShare.Api.Features.Parties.PartyDirectory parties, IWorkflowEmailNotifier? emailNotifier = null, ICurrentUser? me = null)
 {
     public const string OutcomeCapitalClosed = "CapitalClosed";
     public const string OutcomeCancelled = "Cancelled";
@@ -129,6 +132,71 @@ public sealed class FundingCloseService(AppDbContext db, IAuditLog audit, TimePr
                 closed.FundedQuantity, closed.CancelReason, ct);
         }
         return closed?.Outcome;
+    }
+
+    /// <summary>Chủ hộ nuôi hoặc Quản trị viên mở Lô sớm ngay khi vốn đã xác nhận đạt đủ 100% vốn mục tiêu.</summary>
+    public async Task<BatchCloseOutcome> CloseEarlyWhenFullAsync(string batchCode, CancellationToken ct)
+    {
+        var closed = await db.InTransactionAsync<CloseBatchNotification>(async () =>
+        {
+            await audit.LockAsync(ct);
+            var userId = me?.UserId ?? throw new AppException(StatusCodes.Status401Unauthorized, "auth.required", "Bạn cần đăng nhập.");
+            var isAdmin = me.IsInRole(Roles.PlatformAdmin) &&
+                          await db.AppUsers.AnyAsync(u => u.UserId == userId && u.Status == "Active" &&
+                              u.AppUserRoles.Any(r => r.RoleCode == Roles.PlatformAdmin), ct);
+            var batch = await db.Batches
+                .FromSqlInterpolated($"SELECT * FROM dbo.batch WITH (UPDLOCK, HOLDLOCK) WHERE batch_code = {batchCode}")
+                .Include(b => b.BatchAccount)
+                .SingleOrDefaultAsync(ct)
+                ?? throw new NotFoundException("batch.not_found", "Không tìm thấy lô.");
+
+            var isOwner = await db.OperatorMembers.AnyAsync(m => m.UserId == userId && m.OperatorId == batch.OperatorId &&
+                              m.MemberRole == "Owner" && m.User.Status == "Active" &&
+                              db.AppUserRoles.Any(r => r.UserId == userId && r.RoleCode == Roles.OperatorMember), ct) &&
+                          (me.OperatorId is not { } claimed || claimed == batch.OperatorId);
+            if (!isAdmin && !isOwner)
+                throw new ForbiddenException("batch.not_owner", "Chỉ chủ hộ nuôi của Lô hoặc Quản trị viên mới được mở Lô sớm.");
+
+            if (batch.Status != "Funding" || batch.CapitalClosedAt is not null)
+                throw new BusinessRuleException("batch.invalid_transition", "Chỉ mở Lô sớm khi Lô đang gọi vốn và chưa chốt vốn.");
+
+            var now = Now();
+            var contributions = await db.Contributions.Where(c => c.BatchId == batch.BatchId).ToListAsync(ct);
+            var confirmed = contributions.Where(c => c.Status == "Confirmed").ToList();
+            var confirmedTotal = confirmed.Sum(c => c.Amount);
+            if (batch.TargetCapital <= 0 || confirmedTotal < batch.TargetCapital)
+                throw new BusinessRuleException("funding.not_full", "Chỉ mở Lô sớm khi vốn đã xác nhận đạt đủ 100% vốn mục tiêu.");
+
+            foreach (var reserved in contributions.Where(c => c.Status == "Reserved"))
+                await ExpireAsync(reserved, reserved.ExpiresAt <= now ? "Hết thời gian giữ chỗ" : "Mở Lô sớm khi đạt 100% vốn mục tiêu", now, ct);
+
+            var perCrab = (long)(batch.StandardCostPerCrab ?? 0);
+            var funded = perCrab > 0 ? (int)Math.Min(batch.SeedQuantity, (long)confirmedTotal / perCrab) : 0;
+            if (funded <= 0)
+                throw new BusinessRuleException("funding.not_full", "Chưa xác định được số con được cấp vốn.");
+            var deposited = await hooks.DepositedPreorderCrabsAsync(batch.BatchId, ct);
+            var ratio = funded > 0 ? deposited * 100m / funded : 0;
+            var minRatio = batch.MinPreorderRatioPct
+                ?? await parameters.GetAsync(CrabShare.Api.Common.Parameters.ParamKeys.MinPreorderRatioPct, batch.FundingOpenAt, ct);
+            if (ratio < minRatio)
+                throw new BusinessRuleException("funding.preorder_ratio_not_met",
+                    $"Tỷ lệ đặt trước hiện tại ({ratio:0.##}%) chưa đạt mức tối thiểu ({minRatio:0.##}%) để mở Lô sớm (BR-077).");
+
+            batch.ExpectedReceiptDate = DateOnly.FromDateTime(now.ToOffset(TimeSpan.FromHours(7)).DateTime)
+                .AddDays(Math.Max((short)1, batch.SourcingLeadDays));
+
+            var openOutcome = await OpenBatchAsync(batch, confirmed, confirmedTotal, funded, perCrab, deposited, now, ct);
+            return new CloseBatchNotification(openOutcome, batch.BatchId, batch.OperatorId, funded, null);
+        }, ct, IsolationLevel.Serializable);
+
+        if (emailNotifier is not null)
+        {
+            await emailNotifier.NotifyBatchFundingClosedAsync(
+                closed.BatchId, closed.Outcome.BatchCode, closed.OperatorId,
+                closed.Outcome.Outcome == OutcomeCapitalClosed, closed.Outcome.ConfirmedCapital,
+                closed.FundedQuantity, closed.CancelReason, ct);
+        }
+        return closed.Outcome;
     }
 
     /// <summary>

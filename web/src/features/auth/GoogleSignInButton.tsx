@@ -86,7 +86,8 @@ export default function GoogleSignInButton({
         const host = hostRef.current
         let renderedWidth = 0
         const render = () => {
-          const measured = host.clientWidth || Math.floor(host.getBoundingClientRect().width)
+          const parentWidth = host.parentElement?.clientWidth || 0
+          const measured = parentWidth || host.clientWidth || Math.floor(host.getBoundingClientRect().width)
           const width = Math.min(400, measured)
           if (!width || renderedWidth === width) return
           renderedWidth = width
@@ -105,6 +106,7 @@ export default function GoogleSignInButton({
         render()
         observer = new ResizeObserver(render)
         observer.observe(host)
+        if (host.parentElement) observer.observe(host.parentElement)
       })
       .catch(() => {
         if (!cancelled) setFailed(true)

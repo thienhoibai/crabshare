@@ -5,7 +5,7 @@ import type { UseQueryResult } from '@tanstack/react-query'
 import { AlertCircle, Check, MapPin, ShieldCheck } from '../../shared/ui/icons'
 import type { AdminOperatorResponse, PartyDocumentResponse, PartyDossierResponse, PartyResponse } from '../../shared/api/api.gen'
 import { PartyDocumentFile } from '../../shared/party/PartyDocuments'
-import { AuthImage, OpKv, OpNote, OpPanel, QueryView, StatusBadge, formatDate, label } from '../../shared/ui/console'
+import { AuthImage, OpKv, OpLoading, OpNote, OpPanel, QueryView, StatusBadge, formatDate, label } from '../../shared/ui/console'
 
 const LocationMap = lazy(() => import('../../shared/party/LeafletLocationMap'))
 
@@ -97,7 +97,7 @@ export function FarmEvidenceSection({ farm, review }: { farm: AdminOperatorRespo
 
         {hasCoords ? (
           <div className="admin-review-map">
-            <Suspense fallback={<div className="op-state">Đang tải bản đồ…</div>}>
+            <Suspense fallback={<OpLoading label="Đang tải bản đồ…" />}>
               <LocationMap
                 readOnly
                 disabled
@@ -214,7 +214,7 @@ export function PartyDossier({ party, dossier, showAccounts = false, review }: {
                   <OpNote>Hãy đối chiếu thông tin hồ sơ trước khi xác minh đối tác này.</OpNote>
                 )
               ) : (
-                <OpNote>Đối tác cá nhân xác minh danh tính qua eKYC; hệ thống không lưu ảnh CCCD gốc (BR-010).</OpNote>
+                <OpNote>Đối tác cá nhân xác minh danh tính qua eKYC; hệ thống không lưu ảnh CCCD gốc.</OpNote>
               )}
 
               {showAccounts && (

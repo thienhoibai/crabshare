@@ -4,7 +4,7 @@ import { useState } from 'react'
 import { PackageCheck, Truck, Wallet } from '../../shared/ui/icons'
 import type { PreorderResponse, ShipmentResponse } from '../../shared/api/api.gen'
 import {
-  OpEmpty, OpError, OpHeading, OpIcon, OpLoading, OpPanel, OpRow, OpTabs, QueryView, StatusBadge, formatDateTime, formatVnd, type Tone,
+  OpEmpty, OpError, OpHeading, OpIcon, OpLoading, OpPanel, OpRow, OpTabs, PageTransition, QueryView, StatusBadge, formatDateTime, formatVnd, type Tone,
 } from '../../shared/ui/console'
 import { DELIVERY_ORDER, fmtKg, inReturnWindow, orderHref, shipmentStage, useDeliveriesOf, useMyOrders, type ShipmentStage } from './customerData'
 
@@ -85,11 +85,13 @@ function Shipments({ orders }: { orders: PreorderResponse[] }) {
           { key: 'done', label: 'Đã nghiệm thu' },
         ]}
       />
-      {groups[tab].length === 0 ? (
-        <OpPanel><OpEmpty title={empty[tab]} /></OpPanel>
-      ) : (
-        <OpPanel className="op-list">{groups[tab].map((s) => <ShipmentRow key={s.shipmentNo} s={s} />)}</OpPanel>
-      )}
+      <PageTransition key={tab}>
+        {groups[tab].length === 0 ? (
+          <OpPanel><OpEmpty title={empty[tab]} /></OpPanel>
+        ) : (
+          <OpPanel className="op-list">{groups[tab].map((s) => <ShipmentRow key={s.shipmentNo} s={s} />)}</OpPanel>
+        )}
+      </PageTransition>
     </>
   )
 }

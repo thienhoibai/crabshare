@@ -32,7 +32,8 @@ public sealed record ExploreBatchResponse(
     int SellableCrabs, int DepositedPreorderCrabs, decimal PreorderRatioPct,
     DateTimeOffset? FundingOpenAt, DateTimeOffset? FundingDeadline, DateTimeOffset? PreorderDeadline,
     IReadOnlyList<ExploreCostCategory>? CostByCategory, PublicFarmProfile? PublicFarm = null,
-    int? MinOrderCrabs = null, decimal? DepositPct = null);
+    int? MinOrderCrabs = null, decimal? DepositPct = null,
+    long? MinViableCapital = null, decimal? SurvivalThresholdPct = null, decimal? BaseRemunerationPct = null);
 
 /// <summary>
 /// Trang gọi vốn và trang đặt trước (BR-056, BR-084, BR-220). Chỉ số đã phát sinh, giá và rủi ro; không có lợi nhuận hay lợi suất kỳ vọng
@@ -48,7 +49,7 @@ public sealed class BatchExploreService(AppDbContext db, TimeProvider clock, IBa
         var batches = db.Batches.AsNoTracking().Where(b => b.ApprovedAt != null && PublishedStatuses.Contains(b.Status) &&
             (query.CrabType == null || b.CrabType == query.CrabType) && (query.BatchMode == null || b.BatchMode == query.BatchMode));
         if (query.Scope == "open")
-            batches = batches.Where(b => (b.BatchMode == "P" && b.Status == "Funding" && b.FundingOpenAt <= now && b.FundingDeadline > now) ||
+            batches = batches.Where(b => (b.BatchMode == "P" && ((b.Status == "Funding" && b.CapitalClosedAt == null && b.FundingOpenAt <= now && b.FundingDeadline > now) || b.Status == "Sourcing" || b.Status == "InProduction")) ||
                                          (b.BatchMode != "P" && b.Status == "Sourcing" && b.PreorderDeadline > now));
         var rows = await batches.OrderBy(b => b.FundingDeadline ?? b.PreorderDeadline).ThenByDescending(b => b.BatchId).ToListAsync(ct);
         var result = new List<ExploreBatchResponse>();
@@ -90,7 +91,17 @@ public sealed class BatchExploreService(AppDbContext db, TimeProvider clock, IBa
             .Where(v => v.BatchId == b.BatchId && v.Status == "Locked").SingleOrDefaultAsync(ct);
         var total = cost is null ? 0 : BatchService.CostTotal(cost.StandardCostItems);
         var perCrab = b.StandardCostPerCrab is { } locked ? (long)locked : (long?)null;
-        var sellable = SellableCrabs(b, confirmed);
+        int sellable;
+        if (b.BatchMode == "P" && b.FundedQuantity is { } fq)
+        {
+            var dead = await db.CrabUnits.CountAsync(c => c.BatchId == b.BatchId && c.InventoryStatus == "Dead", ct);
+            var restocked = await db.BoxAssignments.CountAsync(a => a.BatchId == b.BatchId && a.Reason == "Restock", ct);
+            sellable = Math.Max(0, fq - Math.Max(0, dead - restocked));
+        }
+        else
+        {
+            sellable = SellableCrabs(b, confirmed);
+        }
         var deposited = await hooks.DepositedPreorderCrabsAsync(b.BatchId, ct);
         var funded = b.BatchMode == "P" ? (b.FundedQuantity ?? sellable) : b.SeedQuantity;
         var offers = await db.Offers.AsNoTracking().Where(o => o.BatchId == b.BatchId).Include(o => o.Spec)
@@ -127,7 +138,10 @@ public sealed class BatchExploreService(AppDbContext db, TimeProvider clock, IBa
             sellable, deposited, funded > 0 ? decimal.Round(deposited * 100m / funded, 2) : 0,
             b.FundingOpenAt, b.FundingDeadline, b.PreorderDeadline, categories,
             publicFarms is null ? null : await publicFarms.GetAsync(b.OperatorId, ct),
-            minOrderCrabs, depositPct);
+            minOrderCrabs, depositPct,
+            b.BatchMode == "P" ? (long)b.MinViableCapital : null,
+            b.BatchMode == "P" ? b.SurvivalThresholdPct : null,
+            b.BatchMode == "P" ? b.BaseRemunerationPct : null);
     }
 
     /// <summary>BR-055: lô P bán trước được số con đã có vốn (phần nguyên của vốn đã xác nhận ÷ Chi phí chuẩn mỗi con);

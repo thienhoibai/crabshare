@@ -164,7 +164,9 @@ function Editor({ profile, owner }: { profile: PayoutProfileResponse; owner: Pay
         )}
         <div className="op-formfoot">
           <OpBtn type="submit" disabled={!valid || disabled || save.isPending}>
-            <Landmark size={17} /> {save.isPending ? 'Đang đối chiếu…' : 'Lưu tài khoản'}
+            {save.isPending
+              ? <><span className="op-spin op-spin--btn" aria-hidden="true" />Đang đối chiếu…</>
+              : <><Landmark size={17} aria-hidden="true" /> Lưu tài khoản</>}
           </OpBtn>
         </div>
       </form>

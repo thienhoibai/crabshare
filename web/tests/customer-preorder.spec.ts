@@ -138,13 +138,20 @@ test('cổng khách hàng mở hồ sơ và thông báo ở góc phải', async 
   const menu = page.getByRole('navigation', { name: 'Menu Khách hàng' })
   await expect(menu.getByRole('link', { name: 'Hồ sơ', exact: true })).toHaveCount(0)
   await expect(menu.getByRole('link', { name: 'Thông báo', exact: true })).toHaveCount(0)
-  await page.getByRole('link', { name: 'Hồ sơ người dùng' }).click()
+  await expect(page.locator('.o2-out')).toHaveCount(0)
+  await page.getByRole('button', { name: /Tài khoản và hồ sơ người dùng/ }).click()
+  await page.getByRole('menuitem', { name: /Hồ sơ cá nhân & bảo mật/ }).click()
   await expect(page).toHaveURL(/\/khach\/ho-so$/)
   await expect(page.getByRole('heading', { name: 'Hồ sơ', level: 1 })).toBeVisible()
   await expect(page.getByRole('heading', { name: 'Hồ sơ khách hàng thử' })).toBeVisible()
 
   await page.setViewportSize({ width: 390, height: 844 })
-  await expect(page.getByRole('link', { name: 'Hồ sơ người dùng' })).toBeVisible()
+  await expect(page.locator('.o2-out')).toHaveCount(0)
+  const mobileAvatar = page.getByRole('button', { name: /Tài khoản và hồ sơ người dùng/ })
+  await expect(mobileAvatar).toBeVisible()
+  await mobileAvatar.click()
+  await expect(page.getByRole('menuitem', { name: /Hồ sơ cá nhân & bảo mật/ })).toBeVisible()
+  await page.keyboard.press('Escape')
   await page.getByRole('link', { name: 'Cảnh báo và thông báo' }).click()
   await expect(page).toHaveURL(/\/khach\/thong-bao$/)
   await expect(page.getByRole('heading', { name: 'Thông báo', level: 1 })).toBeVisible()
@@ -206,7 +213,7 @@ test('đặt theo số con, chọn nơi nhận, gửi đơn, quét QR đặt c�
     lines: [{ specCode: 'RC-L-A', mode: 'ByCount', qtyCrabs: 30 }, { specCode: 'RC-M-A', mode: 'ByCount', qtyCrabs: 14 }],
     tranches: null,
   }
-  expect(api.sent('POST', '/api/preorders').map((c) => c.body)).toEqual([body])
+  await expect.poll(() => api.sent('POST', '/api/preorders').map((c) => c.body)).toEqual([body])
   expect(api.sent('GET', '/api/me/sites')[0].query).toEqual({ siteType: 'DeliveryAddress' })
 
   // Bước chuyển cọc: mã QR của đơn, số tiền, nội dung chuyển khoản.

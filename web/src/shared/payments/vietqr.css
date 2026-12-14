@@ -1,10 +1,10 @@
 /* Khung chuyển khoản VietQR (shared/payments) — dùng biến màu của bộ giao diện (kit.css) */
-.vq { display: grid; grid-template-columns: auto minmax(0, 1fr); gap: 16px 24px; align-items: start; padding: 18px; border-radius: 18px; border: 1px solid var(--line); background: var(--input); }
+.vq { display: grid; grid-template-columns: auto minmax(0, 1fr); gap: 16px 24px; align-items: start; padding: 18px; border-radius: var(--radius-lg, 18px); border: 1px solid var(--line); background: var(--input); }
 
 /* Mã QR luôn đen trên nền trắng để app ngân hàng đọc được, kể cả giao diện tối */
 .vq-code { position: relative; padding: 10px; border-radius: 16px; background: #fff; line-height: 0; border: 1px solid var(--line); }
 .vq-code__svg { display: block; width: min(208px, 100%); height: auto; }
-.vq-code__tag { position: absolute; top: 6px; right: 6px; padding: 2px 8px; border-radius: 999px; background: #15130f; color: #fff; font-size: 11px; font-weight: 600; line-height: 1.6; }
+.vq-code__tag { position: absolute; top: 6px; right: 6px; padding: 2px 8px; border-radius: 999px; background: var(--cs-dark, #15130f); color: var(--cs-on-dark, #fff); font-size: 11px; font-weight: 600; line-height: 1.6; }
 
 .vq--vnpay { grid-template-columns: minmax(0, 1fr) auto; align-items: center; }
 .vq-pay { display: grid; gap: 10px; justify-items: start; max-width: 300px; }
@@ -20,8 +20,8 @@
 .vq-manual__toggle { justify-self: start; padding: 4px 0; border: 0; background: none; color: var(--fg); font-size: 13px; font-weight: 600; text-decoration: underline; text-underline-offset: 3px; cursor: pointer; }
 .vq-manual__body { display: grid; gap: 10px; }
 .vq-manual__body[hidden] { display: none; }
-.vq-warn { display: flex; gap: 8px; align-items: flex-start; padding: 10px 12px; border-radius: 12px; border: 1px solid var(--bad); background: color-mix(in srgb, var(--bad) 8%, transparent); font-size: 13px; line-height: 1.45; }
-.vq-warn svg { flex: none; margin-top: 2px; color: var(--bad); }
+.vq-warn { display: flex; gap: 8px; align-items: flex-start; padding: 10px 12px; border-radius: var(--radius-md, 12px); border: 1px solid var(--danger, var(--bad)); background: color-mix(in srgb, var(--danger, var(--bad)) 8%, transparent); font-size: 13px; line-height: 1.45; }
+.vq-warn svg { flex: none; margin-top: 2px; color: var(--danger, var(--bad)); }
 .vq-manual__list { display: grid; grid-template-columns: auto minmax(0, 1fr); gap: 8px 16px; align-items: center; font-size: 14px; }
 .vq-manual__list dt { color: var(--muted); }
 .vq-manual__list dd { min-width: 0; text-align: right; }
@@ -31,7 +31,7 @@
 
 /* Nút giả lập chuyển khoản (chỉ dev) và dòng lỗi của nó */
 .vq-sim { display: inline-flex; align-items: center; gap: 6px; }
-.vq-sim__error { flex-basis: 100%; margin: 0; color: var(--bad); font-size: 14px; }
+.vq-sim__error { flex-basis: 100%; margin: 0; color: var(--danger-ink, var(--bad)); font-size: 14px; }
 
 /* Đã nhận tiền / đã huỷ / hết hạn */
 .vq--state { grid-template-columns: 1fr; justify-items: center; gap: 8px; padding: 24px 18px; text-align: center; }

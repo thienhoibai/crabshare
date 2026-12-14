@@ -13,18 +13,24 @@ public sealed class Device
     [Column("device_code"), MaxLength(40), Unicode(false)] public string DeviceCode { get; set; } = "";
     /// <summary>Camera, RailCamera, WaterSensor, Station.</summary>
     [Column("device_type"), MaxLength(20), Unicode(false)] public string DeviceType { get; set; } = "";
-    [Column("operator_id")] public long OperatorId { get; set; }
+    [Column("operator_id")] public long? OperatorId { get; set; }
     /// <summary>Box, Rack, Holding, QcStation.</summary>
     [Column("scope_type"), MaxLength(20), Unicode(false)] public string ScopeType { get; set; } = "";
     [Column("scope_slot_id")] public long? ScopeSlotId { get; set; }
     [Column("scope_rack_code"), MaxLength(20), Unicode(false)] public string? ScopeRackCode { get; set; }
     [Column("scope_holding_id")] public long? ScopeHoldingId { get; set; }
     [Column("scope_site_id")] public long? ScopeSiteId { get; set; }
+    [Column("hardware_tiers")] public short? HardwareTiers { get; set; }
+    [Column("hardware_columns")] public short? HardwareColumns { get; set; }
+    [Column("pairing_code_hash"), MaxLength(64), Unicode(false)] public string? PairingCodeHash { get; set; }
+    [Column("pairing_code_expires_at"), Precision(3)] public DateTimeOffset? PairingCodeExpiresAt { get; set; }
+    [Column("paired_at"), Precision(3)] public DateTimeOffset? PairedAt { get; set; }
+    [Column("paired_by")] public long? PairedBy { get; set; }
     [Column("key_hash"), MaxLength(64), Unicode(false)] public string KeyHash { get; set; } = "";
     [Column("key_prefix"), MaxLength(8), Unicode(false)] public string KeyPrefix { get; set; } = "";
     /// <summary>Real hoặc Simulated (BR-230: hệ thống không phân biệt hai nguồn ngoài cờ này).</summary>
     [Column("source"), MaxLength(20), Unicode(false)] public string Source { get; set; } = "Real";
-    /// <summary>Active, Offline, Removed.</summary>
+    /// <summary>PendingPairing, Active, Offline, Removed.</summary>
     [Column("status"), MaxLength(20), Unicode(false)] public string Status { get; set; } = "Active";
     [Column("firmware_version"), MaxLength(30), Unicode(false)] public string? FirmwareVersion { get; set; }
     [Column("last_seen_at"), Precision(3)] public DateTimeOffset? LastSeenAt { get; set; }

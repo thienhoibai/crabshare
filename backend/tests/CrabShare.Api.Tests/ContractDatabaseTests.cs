@@ -113,7 +113,7 @@ public class ContractDatabaseTests(FundingDatabaseFixture fixture) : IClassFixtu
         Assert.Equal(ContractStatuses.Draft, draft.Status);
         Assert.Null(draft.NextSigner); // chưa ai ký: bên nào ký trước cũng được
         Assert.True(draft.CanSign);
-        Assert.Equal("CT-2026-04", draft.TemplateVersion); // V078: mẫu hợp đồng hợp tác kinh doanh theo Lô (CT-2026-04)
+        Assert.Equal("CT-2026-05", draft.TemplateVersion); // V079: mẫu hợp đồng hợp tác kinh doanh theo Lô (CT-2026-05)
         Assert.Equal(draft.DraftHash, draft.CurrentHash);
         var again = await investor.PostAsync($"/api/contributions/{contributionId}/contract", null);
         Assert.Equal(HttpStatusCode.OK, again.StatusCode);
@@ -563,7 +563,7 @@ public class ContractDatabaseTests(FundingDatabaseFixture fixture) : IClassFixtu
             var preview = (await response.Content.ReadFromJsonAsync<ContractPreviewContentResponse>())!;
             Assert.Equal(code, preview.BatchCode);
             Assert.Equal("BẢN NHÁP", preview.ContractNo);
-            Assert.Equal("CT-2026-04", preview.TemplateVersion);
+            Assert.Equal("CT-2026-05", preview.TemplateVersion);
             Assert.Contains("{{batch.title}}", preview.TemplateMarkdown);
             Assert.Contains("[[chu_ky]]", preview.TemplateMarkdown);
             Assert.Equal("Lô nháp xem hợp đồng", preview.Values["batch.title"]);
@@ -601,7 +601,7 @@ public class ContractDatabaseTests(FundingDatabaseFixture fixture) : IClassFixtu
         var owner = await OperatorMemberAsync("Owner");
         var preview = await owner.GetFromJsonAsync<ContractPreviewContentResponse>($"/api/batches/{code}/contract-preview/content");
         Assert.NotNull(preview);
-        Assert.Equal("CT-2026-04", preview!.TemplateVersion);
+        Assert.Equal("CT-2026-05", preview!.TemplateVersion);
         Assert.Contains("TÓM TẮT ĐIỀU KHOẢN THƯƠNG MẠI CỐT LÕI", preview.TemplateMarkdown);
         Assert.DoesNotContain("Bên A được góp thêm tiền như một nhà đầu tư thông thường", preview.TemplateMarkdown);
         Assert.DoesNotContain("Được góp tiền vào Lô và hưởng quyền như nhà đầu tư", preview.TemplateMarkdown);
@@ -610,6 +610,89 @@ public class ContractDatabaseTests(FundingDatabaseFixture fixture) : IClassFixtu
         Assert.Equal("4", preview.Values["batch.sourcing_lead_days"]);
         Assert.Equal("Trong vòng 4 ngày sau hạn gọi vốn", preview.Values["batch.expected_receipt_date"]);
         Assert.Equal("Chưa khai tài khoản nhận tiền trên CrabShare (cần bổ sung trước khi giải ngân)", preview.Values["operator.payout_account"]);
+    }
+
+    [Fact]
+    public async Task Ct2026_05_hash_passes_and_formats_ras_v2_tiers_buyer_fallback_crab_type_and_verified_payout()
+    {
+        long isolatedOperatorId;
+        var batchCode = $"TV-{Guid.NewGuid():N}"[..20];
+        var now = DateTimeOffset.UtcNow;
+        await using (var db = fixture.OpenDb())
+        {
+            var ct05 = await db.ContractTemplates.SingleAsync(t => t.VersionCode == "CT-2026-05");
+            var ct04 = await db.ContractTemplates.SingleAsync(t => t.VersionCode == "CT-2026-04");
+            Assert.Equal("Active", ct05.Status);
+            Assert.Equal("Retired", ct04.Status);
+
+            var farm = new Operator
+            {
+                LegalName = "HTX RAS V2 Test", TaxCode = $"03{Random.Shared.NextInt64(10000000, 99999999)}",
+                BusinessRegNo = $"RASV2-{Guid.NewGuid():N}"[..16], FarmAddress = "Năm Căn, Cà Mau",
+                ApprovedSlotCapacity = 500, Status = "Approved", SubmittedAt = now, ApprovedAt = now, CreatedAt = now, UpdatedAt = now,
+            };
+            db.Operators.Add(farm);
+            await db.SaveChangesAsync();
+            isolatedOperatorId = farm.OperatorId;
+
+            var batch = new Batch
+            {
+                BatchCode = batchCode, BatchMode = "P", OperatorId = isolatedOperatorId, CrabType = "YoungFemaleCrab",
+                Title = "Lô cua cốm RAS 2 đợt", SeedQuantity = 400, ExpectedOutputKg = 120, CycleDays = 25, RestockCutoffDays = 15,
+                MinViableCapital = 40_000_000, TargetCapital = 80_000_000, MaxCapital = 80_000_000, MinContribution = 2_000_000,
+                StandardCostPerCrab = 200_000, FloorPricePerKg = 420_000, OfftakeBuyerPartyId = null,
+                OperatorSharePct = 10, FrozenStockCapMonths = 4, OfftakePreorderCapPct = 60, OfftakeDepositPct = 15,
+                Status = "Draft", CreatedAt = now, UpdatedAt = now,
+            };
+            db.Batches.Add(batch);
+            await db.SaveChangesAsync();
+
+            db.RemunerationTiers.AddRange(
+                new RemunerationTier { BatchId = batch.BatchId, TierNo = 1, SurvivalFromPct = 70m, SurvivalToPct = 85m, RatePct = 6m, CreatedAt = now },
+                new RemunerationTier { BatchId = batch.BatchId, TierNo = 2, SurvivalFromPct = 85m, SurvivalToPct = 100m, RatePct = 10m, CreatedAt = now });
+            db.PayoutAccounts.Add(new PayoutAccount
+            {
+                OwnerOperatorId = isolatedOperatorId, BankCode = "ACB", AccountNo = $"99{Random.Shared.NextInt64(10000000, 99999999)}",
+                AccountHolderName = "HTX RAS V2 UNMATCHED", NameMatchStatus = "Pending", Status = "Active", CreatedAt = now, UpdatedAt = now,
+            });
+            await db.SaveChangesAsync();
+        }
+
+        await using var scope = fixture.Factory.Services.CreateAsyncScope();
+        var templates = scope.ServiceProvider.GetRequiredService<ContractTemplateDocuments>();
+        var dbScoped = scope.ServiceProvider.GetRequiredService<CrabShare.Api.Infrastructure.Persistence.AppDbContext>();
+        var service = scope.ServiceProvider.GetRequiredService<ContractService>();
+
+        var activeTemplate = await dbScoped.ContractTemplates.AsNoTracking().SingleAsync(t => t.VersionCode == "CT-2026-05");
+        var raw = templates.Read(activeTemplate.VersionCode, activeTemplate.ContentHash);
+        Assert.Contains("Mẫu: CT-2026-05", raw);
+        Assert.Contains("Giá sàn xả lô cuối vụ & Đầu ra", raw);
+        Assert.Contains("Lô mở ngay khi Vốn đã xác nhận đạt đủ 100% Vốn mục tiêu", raw);
+        Assert.Contains("thù lao công nuôi của Bên A chỉ được tính và chi khi quyết toán theo Điều 11.", raw);
+        Assert.Contains("### 3. Chào giá và điều kiện bán sỉ", raw);
+        Assert.DoesNotContain("thả bù", raw);
+        Assert.DoesNotContain("dự phòng hao hụt", raw);
+        Assert.DoesNotContain("Mốc cuối chỉ được chi khi quyết toán.", raw);
+
+        var loadedBatch = await dbScoped.Batches.AsNoTracking().Include(b => b.Operator).SingleAsync(b => b.BatchCode == batchCode);
+        var valuesUnmatched = await service.PlaceholdersAsync(loadedBatch, null, "BẢN NHÁP", now, CancellationToken.None);
+        Assert.Equal("cua cốm (cái non)", valuesUnmatched["batch.crab_type"]);
+        Assert.Equal("Bán sỉ qua nền tảng (không dưới giá sàn)", valuesUnmatched["batch.committed_buyer"]);
+        Assert.Equal("sống từ 70% đến dưới 85%: 6% Pool; sống từ 85% đến 100%: 10% Pool", valuesUnmatched["batch.remuneration_tiers"]);
+        Assert.DoesNotContain("đến dưới 100%", valuesUnmatched["batch.remuneration_tiers"]);
+        Assert.Equal("Chưa khai tài khoản nhận tiền trên CrabShare (cần bổ sung trước khi giải ngân)", valuesUnmatched["operator.payout_account"]);
+
+        await using (var db = fixture.OpenDb())
+        {
+            var payout = await db.PayoutAccounts.SingleAsync(a => a.OwnerOperatorId == isolatedOperatorId);
+            payout.NameMatchStatus = "Matched";
+            payout.AccountHolderName = "HTX RAS V2 TEST";
+            await db.SaveChangesAsync();
+        }
+
+        var valuesMatched = await service.PlaceholdersAsync(loadedBatch, null, "BẢN NHÁP", now, CancellationToken.None);
+        Assert.Contains("ACB, số tài khoản ••••", valuesMatched["operator.payout_account"]);
+        Assert.Contains("chủ tài khoản HTX RAS V2 TEST", valuesMatched["operator.payout_account"]);
     }
 
     [Fact]

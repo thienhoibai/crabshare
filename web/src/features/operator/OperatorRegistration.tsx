@@ -160,7 +160,7 @@ function PartySummaryStrip({
     <div className="op-party-summary">
       {showPartyCode && (
         <p className="op-reg__party-code">
-          Mã đối tác: <span>{party.partyCode}</span>
+          Mã đối tác: <span className="op-mono">{party.partyCode}</span>
         </p>
       )}
       {showRejectReason && party.rejectReason && (

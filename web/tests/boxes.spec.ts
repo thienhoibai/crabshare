@@ -241,7 +241,131 @@ test('thả cua liên tục bằng bàn phím nhảy ô kế và xử lý lỗi 
   await expect(page.getByRole('region', { name: 'Chi tiết hộp 0003' })).toBeVisible()
 })
 
-test('dùng được trên màn hình điện thoại 390px và lối thoát thêm hộp lẻ', async ({ page, api }) => {
+test('đặt hộp lẻ trực quan 1 cú nhấp (Ghost +) vào ô trống trong kệ, mở rộng cột/tầng mới và đặt nhanh trên 3D (không mở modal toạ độ)', async ({ page, api }) => {
+  // Kệ 1 (2 tầng × 3 cột) đang khuyết ô Tầng 2 · Cột 2; hộp cao nhất là 6 -> tự gợi ý số 7.
+  let items: BoxLayoutItem[] = [
+    slotItem(1, 'A', 1, 2, 1, '1'),
+    slotItem(3, 'A', 1, 2, 3, '3'),
+    slotItem(4, 'A', 1, 1, 1, '4'),
+    slotItem(5, 'A', 1, 1, 2, '5'),
+    slotItem(6, 'A', 1, 1, 3, '6'),
+  ]
+  let nextId = 10
+  api.get(LAYOUT_API, () => ({
+    approvedSlotCapacity: 1_000_000,
+    layoutVersion: `${items.length}:v${nextId}`,
+    stats: buildStats(items),
+    items,
+  }))
+  api.post('/api/boxes', (call) => {
+    const req = call.body as CreateBoxRequest
+    const created = slotItem(
+      nextId++,
+      req.rowCode ?? '',
+      req.rackNo ?? 0,
+      req.tierNo ?? 0,
+      req.columnNo ?? 0,
+      req.slotCode,
+      'Available',
+      req.rowCode ? {} : { rowCode: null, rackNo: null, tierNo: null, columnNo: null },
+    )
+    items = [...items, created]
+    return reply(201, {
+      slotCode: created.slotCode,
+      status: 'Available',
+      rowCode: created.rowCode,
+      rackNo: created.rackNo,
+      tierNo: created.tierNo,
+      columnNo: created.columnNo,
+      batchCode: null,
+      latestEvidence: null,
+    })
+  })
+
+  await page.goto(URL)
+  await page.getByRole('button', { name: '2D', exact: true }).click()
+
+  // 1) Ngay ở trạng thái thường trên lưới 2D, ô khuyết T2·C2 là nút Ghost (+) đặt ngay hộp #7 bằng 1 cú nhấp.
+  const gapBtn = page.getByRole('button', { name: 'Đặt hộp 7 vào Kệ 1 tầng 2 cột 2' })
+  await expect(gapBtn).toBeVisible()
+  await gapBtn.click()
+
+  await expect(page.getByRole('dialog')).toHaveCount(0)
+  await expect(page.getByRole('status').filter({ hasText: 'Đã đặt hộp #7 tại Kệ 1 · T2 · C2' })).toBeVisible()
+  await expect(page.getByRole('region', { name: 'Chi tiết hộp 7' })).toBeVisible()
+  expect(api.sent('POST', '/api/boxes')[0].body).toEqual({
+    slotCode: '7',
+    rowCode: 'A',
+    rackNo: 1,
+    tierNo: 2,
+    columnNo: 2,
+  })
+
+  // 2) Bật "+ Thêm hộp lẻ" -> hiện thanh inline (không modal), tự gợi ý #8, chặn trùng số, mở rộng cột +C4 và tầng mới T3·C1.
+  const toggleBtn = page.getByRole('button', { name: 'Thêm hộp lẻ' })
+  await expect(toggleBtn).toHaveAttribute('aria-pressed', 'false')
+  await toggleBtn.click()
+  await expect(toggleBtn).toHaveAttribute('aria-pressed', 'true')
+  await expect(page.getByRole('dialog')).toHaveCount(0)
+
+  const placeBar = page.getByRole('region', { name: 'Thanh đặt hộp lẻ trực quan' })
+  const codeInput = placeBar.getByLabel('Đang đặt hộp tiếp theo:')
+  await expect(codeInput).toHaveValue('8')
+
+  // Chặn số hộp bị trùng ngay trên thanh đặt hộp.
+  await codeInput.fill('5')
+  await expect(placeBar.getByRole('alert')).toContainText('Trùng số hộp 5 đã có trong trại.')
+  await expect(page.getByRole('button', { name: 'Đặt hộp 5 vào Kệ 1 tầng 2 cột 4' })).toBeDisabled()
+
+  await codeInput.fill('8')
+  await expect(placeBar.getByRole('alert')).toHaveCount(0)
+
+  // Mở rộng thêm 1 cột ở rìa phải tầng 2 (+ C4) bằng 1 cú nhấp -> tự tăng mã tiếp theo lên 9.
+  await page.getByRole('button', { name: 'Đặt hộp 8 vào Kệ 1 tầng 2 cột 4' }).click()
+  await expect(page.getByRole('status').filter({ hasText: 'Đã đặt hộp #8 tại Kệ 1 · T2 · C4' })).toBeVisible()
+  await expect(codeInput).toHaveValue('9')
+  expect(api.sent('POST', '/api/boxes')[1].body).toEqual({
+    slotCode: '8',
+    rowCode: 'A',
+    rackNo: 1,
+    tierNo: 2,
+    columnNo: 4,
+  })
+
+  // Mở rộng thêm tầng mới phía trên đỉnh kệ (+ Thêm hộp lên tầng mới T3, C1) -> tự tăng lên 10.
+  await page.getByRole('button', { name: 'Đặt hộp 9 vào Kệ 1 tầng 3 cột 1' }).click()
+  await expect(page.getByRole('status').filter({ hasText: 'Đã đặt hộp #9 tại Kệ 1 · T3 · C1' })).toBeVisible()
+  await expect(codeInput).toHaveValue('10')
+  expect(api.sent('POST', '/api/boxes')[2].body).toEqual({
+    slotCode: '9',
+    rowCode: 'A',
+    rackNo: 1,
+    tierNo: 3,
+    columnNo: 1,
+  })
+
+  // 3) Chuyển sang chế độ 3D khi đang đặt hộp lẻ -> thanh đặt nhanh trên kệ 3D đặt ngay hộp #10 vào T3·C2 mà không cần gõ toạ độ.
+  await page.getByRole('button', { name: '3D', exact: true }).click()
+  const quick3d = page.getByRole('group', { name: 'Đặt nhanh hộp lên kệ 3D' })
+  await expect(quick3d).toBeVisible()
+  await quick3d.getByRole('button', { name: 'Đặt hộp 10 vào Kệ 1 tầng 3 cột 2' }).click()
+  await expect(page.getByRole('status').filter({ hasText: 'Đã đặt hộp #10 tại Kệ 1 · T3 · C2' })).toBeVisible()
+  await expect(codeInput).toHaveValue('11')
+  expect(api.sent('POST', '/api/boxes')[3].body).toEqual({
+    slotCode: '10',
+    rowCode: 'A',
+    rackNo: 1,
+    tierNo: 3,
+    columnNo: 2,
+  })
+
+  // Bấm Esc thoát chế độ đặt hộp lẻ.
+  await page.keyboard.press('Escape')
+  await expect(toggleBtn).toHaveAttribute('aria-pressed', 'false')
+  await expect(placeBar).toHaveCount(0)
+})
+
+test('dùng được trên màn hình điện thoại 390px và thêm nhanh hộp lẻ vào khu chưa xếp kệ không cần modal', async ({ page, api }) => {
   let currentBoxes = [...boxes]
   api.get(LAYOUT_API, () => boxLayoutOf(currentBoxes))
   api.post('/api/boxes', (call) => {
@@ -265,11 +389,24 @@ test('dùng được trên màn hình điện thoại 390px và lối thoát th�
   expect(await page.evaluate(() => document.documentElement.scrollWidth <= window.innerWidth)).toBe(true)
 
   await page.getByRole('button', { name: 'Thêm hộp lẻ' }).click()
-  const dialog = page.getByRole('dialog', { name: 'Thêm một hộp lẻ' })
-  await dialog.getByLabel('Số hộp').fill('0999')
-  await dialog.getByRole('button', { name: 'Thêm' }).click()
+  await expect(page.getByRole('dialog')).toHaveCount(0)
+  const placeBar = page.getByRole('region', { name: 'Thanh đặt hộp lẻ trực quan' })
+  await expect(placeBar.getByLabel('Đang đặt hộp tiếp theo:')).toHaveValue('107')
+  await placeBar.getByLabel('Đang đặt hộp tiếp theo:').fill('0999')
+  await placeBar.getByRole('button', { name: 'Thêm vào khu chưa xếp kệ' }).click()
 
   await expect(fact(page, 'Tổng số hộp')).toHaveText('7')
+  await expect(placeBar.getByLabel('Đang đặt hộp tiếp theo:')).toHaveValue('1000')
+  expect(api.sent('POST', '/api/boxes')[0].body).toEqual({
+    slotCode: '0999',
+    rowCode: null,
+    rackNo: null,
+    tierNo: null,
+    columnNo: null,
+  })
+  await placeBar.getByRole('button', { name: 'Xong' }).click()
+  await expect(placeBar).toHaveCount(0)
+
   await page.getByRole('button', { name: '2D', exact: true }).click()
   await page.getByRole('button', { name: /^Hộp 0101 ·/ }).click()
   await expect(page.getByRole('region', { name: 'Chi tiết hộp 0101' })).toBeVisible()

@@ -1,6 +1,7 @@
 using System.Net;
 using System.Threading.RateLimiting;
 using CrabShare.Api.Common.Auth;
+using CrabShare.Api.Features.Devices;
 using Microsoft.AspNetCore.HttpOverrides;
 using Microsoft.AspNetCore.RateLimiting;
 
@@ -19,6 +20,7 @@ public static class SecuritySetup
         if (!environment.IsDevelopment() || config.GetValue<bool>("Security:UpgradeLegacyPayouts"))
             services.AddHostedService<PayoutProtectionUpgrade>();
         services.AddSingleton<LoginAttemptLimiter>();
+        services.AddSingleton<PairingAttemptLimiter>();
         services.Configure<ForwardedHeadersOptions>(o =>
         {
             o.ForwardedHeaders = ForwardedHeaders.XForwardedFor | ForwardedHeaders.XForwardedProto;

@@ -6,7 +6,7 @@ import { ArrowLeft, Check } from '../../../shared/ui/icons'
 import type { ContributionResponse, FundingBatchResponse } from '../../../shared/api/api.gen'
 import { useAuthStore } from '../../../shared/auth/authStore'
 import { useCountdown } from '../../../shared/ui/kit/kit'
-import { OpBack, OpBadge, OpHeading, OpNote, OpPanel, QueryView, useGet } from '../../../shared/ui/console'
+import { OpBack, OpBadge, OpHeading, OpNote, OpPanel, PageTransition, QueryView, useGet } from '../../../shared/ui/console'
 import { fundingHref, enc } from '../investorShared'
 import { AmountStep } from './AmountStep'
 import { ContractStep } from './ContractStep'
@@ -164,39 +164,41 @@ function Flow({ f, refresh }: { f: FundingBatchResponse; refresh: () => void }) 
         </div>
       )}
 
-      {step === 'kyc' && (
-        <OpPanel title={STEPS[0].title}>
-          <OpNote tone="danger">Bạn chưa xác minh danh tính.</OpNote>
-          <div className="op-formfoot">
-            <a className="rd-btn rd-btn--primary" href="/nha-dau-tu/ho-so?tab=xac-minh">
-              Xác minh danh tính
-            </a>
-          </div>
-        </OpPanel>
-      )}
-      {step === 'risk' && <RiskStep onAcknowledged={() => { setPicked(null); refresh() }} />}
-      {step === 'amount' && (
-        <AmountStep
-          f={f}
-          hasConfirmed={confirmed.length > 0}
-          onReserved={() => { setPaymentId(null); setPaidNow(false); setPicked(null) }}
-          onContract={() => setPicked('contract')}
-        />
-      )}
-      {step === 'pay' && (
-        <PaymentStep
-          reservation={reservation}
-          paymentId={paymentId}
-          onPayment={setPaymentId}
-          onExpire={refresh}
-          onPaid={() => { setPaidNow(true); setPicked('contract') }}
-          onContract={() => setPicked('contract')}
-          onReserveAgain={() => { setPaymentId(null); setPicked('amount') }}
-        />
-      )}
-      {step === 'contract' && (
-        <ContractStep batchCode={f.batchCode} reservation={reservation} confirmed={confirmed} onPay={() => setPicked('pay')} />
-      )}
+      <PageTransition key={step}>
+        {step === 'kyc' && (
+          <OpPanel title={STEPS[0].title}>
+            <OpNote tone="danger">Bạn chưa xác minh danh tính.</OpNote>
+            <div className="op-formfoot">
+              <a className="rd-btn rd-btn--primary" href="/nha-dau-tu/ho-so?tab=xac-minh">
+                Xác minh danh tính
+              </a>
+            </div>
+          </OpPanel>
+        )}
+        {step === 'risk' && <RiskStep onAcknowledged={() => { setPicked(null); refresh() }} />}
+        {step === 'amount' && (
+          <AmountStep
+            f={f}
+            hasConfirmed={confirmed.length > 0}
+            onReserved={() => { setPaymentId(null); setPaidNow(false); setPicked(null) }}
+            onContract={() => setPicked('contract')}
+          />
+        )}
+        {step === 'pay' && (
+          <PaymentStep
+            reservation={reservation}
+            paymentId={paymentId}
+            onPayment={setPaymentId}
+            onExpire={refresh}
+            onPaid={() => { setPaidNow(true); setPicked('contract') }}
+            onContract={() => setPicked('contract')}
+            onReserveAgain={() => { setPaymentId(null); setPicked('amount') }}
+          />
+        )}
+        {step === 'contract' && (
+          <ContractStep batchCode={f.batchCode} reservation={reservation} confirmed={confirmed} onPay={() => setPicked('pay')} />
+        )}
+      </PageTransition>
     </>
   )
 }

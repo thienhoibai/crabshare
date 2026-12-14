@@ -89,7 +89,14 @@ public sealed class BatchReviewService(AppDbContext db, BatchService batches, IC
                     throw new BusinessRuleException("batch.funding_open_in_past", "Thời điểm mở gọi vốn không được ở quá khứ.");
                 if (open >= deadline || deadline <= now)
                     throw new BusinessRuleException("batch.invalid_funding_time", "Thời điểm mở phải trước hạn gọi vốn và hạn gọi vốn phải ở tương lai.");
-                if (b.ExpectedReceiptDate is null)
+                if (req.ExpectedReceiptDate is { } overrideReceipt)
+                {
+                    var deadlineDateVn = DateOnly.FromDateTime(deadline.ToOffset(TimeSpan.FromHours(7)).DateTime);
+                    if (overrideReceipt <= deadlineDateVn)
+                        throw new BusinessRuleException("batch.deadline_after_receipt", "Hạn gọi vốn phải trước ngày nhận hàng dự kiến (BR-050).");
+                    b.ExpectedReceiptDate = overrideReceipt;
+                }
+                else if (b.ExpectedReceiptDate is null)
                 {
                     b.ExpectedReceiptDate = DateOnly.FromDateTime(deadline.ToOffset(TimeSpan.FromHours(7)).DateTime)
                         .AddDays(Math.Max((short)1, b.SourcingLeadDays));
@@ -149,8 +156,9 @@ public sealed class BatchReviewService(AppDbContext db, BatchService batches, IC
             else if (account.Status != "Open")
                 throw new BusinessRuleException("batch.account_not_open", "Tài khoản của Lô chưa mở.");
             await db.SaveChangesAsync(ct);
-            // Bên cam kết thu mua tham gia Lô với vai trò này (BR-044).
-            await parties.AddParticipantAsync(b.BatchId, b.OfftakeBuyerPartyId!.Value, ParticipantRoles.OfftakeBuyer, ct);
+            // Bên cam kết thu mua tham gia Lô với vai trò này khi có khai báo (BR-044).
+            if (b.OfftakeBuyerPartyId is { } buyerPartyId)
+                await parties.AddParticipantAsync(b.BatchId, buyerPartyId, ParticipantRoles.OfftakeBuyer, ct);
 
             var after = await DetailAsync(b, ct);
             await audit.WriteAsync("batch", b.BatchId, "approve", before, after, now, ct);

@@ -53,7 +53,8 @@ test('đăng xuất xoá phiên, về trang chủ, và trang trong cổng lại 
   await page.goto('/khach')
   await expect(page.getByRole('navigation', { name: 'Menu Khách hàng' })).toBeVisible()
 
-  await page.getByRole('button', { name: 'Đăng xuất' }).click()
+  await page.getByRole('button', { name: /Tài khoản và hồ sơ người dùng/ }).click()
+  await page.getByRole('menuitem', { name: 'Đăng xuất' }).click()
   await expect(page).toHaveURL(/127\.0\.0\.1:\d+\/$/)
   expect(await page.evaluate(() => JSON.parse(sessionStorage.getItem('crabshare-auth')!).state.token)).toBeNull()
   await page.goto('/khach')
@@ -112,7 +113,8 @@ test('đồng bộ phiên đa tab qua BroadcastChannel, xoá localStorage cũ v�
   const tab2b = await context.newPage()
   await tab2b.goto('/khach')
   await expect(tab2b.getByRole('navigation', { name: 'Menu Khách hàng' })).toBeVisible()
-  await tab2b.getByRole('button', { name: 'Đăng xuất' }).click()
+  await tab2b.getByRole('button', { name: /Tài khoản và hồ sơ người dùng/ }).click()
+  await tab2b.getByRole('menuitem', { name: 'Đăng xuất' }).click()
   await expect(tab2).toHaveURL(/\/dang-nhap\?next=%2Fkhach$/)
   await tab2b.close()
 

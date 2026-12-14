@@ -1,13 +1,13 @@
 /* Xem hợp đồng góp vốn (ContractViewer): phần còn lại dùng thành phần op-* của bộ kit. */
-.ct-pdf { width: 100%; border: 1px solid var(--line); border-radius: 18px; background: var(--surface); }
-.ct-hash { font-size: 12px; color: var(--muted); overflow-wrap: anywhere; }
-.ct-hash code { font-size: 12px; }
+.ct-pdf { width: 100%; border: 1px solid var(--line); border-radius: var(--radius-lg, 18px); background: var(--surface); }
+.ct-hash { font-size: var(--text-xs, 12px); color: var(--muted); overflow-wrap: anywhere; }
+.ct-hash code { font-size: var(--text-xs, 12px); }
 /* Khung hợp đồng của bên ký: 1 xem, 2 ký số. Mỗi bước có chấm số, đường dọc nối sang bước sau. */
 .ct-step { display: grid; grid-template-columns: 28px minmax(0, 1fr); column-gap: 12px; }
 .ct-step__head { grid-column: 1 / -1; display: grid; grid-template-columns: 28px minmax(0, 1fr); column-gap: 12px; align-items: center; margin: 0; font-size: 16px; }
-.ct-step__dot { display: inline-grid; place-items: center; width: 28px; height: 28px; border-radius: 50%; border: 1.5px solid var(--line); background: var(--surface); color: var(--muted); font-size: 13px; font-weight: 700; }
-.ct-step.is-now .ct-step__dot { background: var(--accent, #e8590c); border-color: var(--accent, #e8590c); color: #fff; }
-.ct-step.is-done .ct-step__dot { border-color: var(--accent, #e8590c); color: var(--accent, #e8590c); }
+.ct-step__dot { display: inline-grid; place-items: center; width: 28px; height: 28px; border-radius: 50%; border: 1.5px solid var(--line); background: var(--surface); color: var(--muted); font-size: 13px; font-weight: 700; transition: background-color var(--dur-fast) var(--ease-out), border-color var(--dur-fast) var(--ease-out), color var(--dur-fast) var(--ease-out); }
+.ct-step.is-now .ct-step__dot { background: var(--accent); border-color: var(--accent); color: #fff; }
+.ct-step.is-done .ct-step__dot { border-color: var(--accent); color: var(--accent); }
 .ct-step.is-todo .ct-step__head { color: var(--muted); }
 .ct-step__body { grid-column: 2; grid-row: 2; display: grid; gap: 12px; padding: 10px 0 18px; min-width: 0; }
 .ct-step::before { content: ''; grid-column: 1; grid-row: 2; justify-self: center; width: 2px; background: var(--line); }

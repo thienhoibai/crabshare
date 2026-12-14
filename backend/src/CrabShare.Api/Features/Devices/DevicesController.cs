@@ -101,9 +101,24 @@ public sealed class DeviceManagementController(DeviceAdminService devices, Devic
     [HttpPost("api/admin/devices/{code}/remove"), Authorize(Policy = Policies.Admin)]
     public async Task<ActionResult<DeviceResponse>> Remove(string code, CancellationToken ct) => Ok(await devices.RemoveAsync(code, ct));
 
+    [EndpointSummary("Cấp lại mã ghép nối mới cho camera chạy dàn đang chờ gắn")]
+    [HttpPost("api/admin/devices/{code}/reissue-pairing-code"), Authorize(Policy = Policies.Admin)]
+    public async Task<ActionResult<PairingCodeIssuedResponse>> ReissuePairingCode(string code, CancellationToken ct)
+        => Ok(await devices.ReissuePairingCodeAsync(code, ct));
+
+    [EndpointSummary("Admin gỡ camera chạy dàn khỏi dàn hiện tại và cấp mã ghép nối mới")]
+    [HttpPost("api/admin/devices/{code}/unpair"), Authorize(Policy = Policies.Admin)]
+    public async Task<ActionResult<PairingCodeIssuedResponse>> Unpair(string code, [FromBody] UnpairRailCameraRequest? req, CancellationToken ct)
+        => Ok(await devices.UnpairAsync(code, req, ct));
+
     [EndpointSummary("Liệt kê thiết bị của hộ nuôi")]
     [HttpGet("api/operators/me/devices"), Authorize(Policy = Policies.Operator)]
     public async Task<ActionResult<IReadOnlyList<DeviceResponse>>> Mine(CancellationToken ct) => Ok(await devices.ListAsync(null, ct));
+
+    [EndpointSummary("Hộ nuôi nhập mã ghép nối để gắn camera chạy dàn vào một dàn đúng số tầng × số cột")]
+    [HttpPost("api/operators/me/devices/pair"), Authorize(Policy = Policies.Operator)]
+    public async Task<ActionResult<DeviceResponse>> PairRailCamera(PairRailCameraRequest req, CancellationToken ct)
+        => Ok(await devices.PairRailCameraAsync(req, ct));
 
     [HttpPost("api/devices/{code}/calibrations")]
     [EndpointSummary("Ghi hiệu chuẩn tay (quả cân chuẩn, dung dịch chuẩn) vào nhật ký kiểm toán (BR-225)")]

@@ -8,7 +8,7 @@ import type {
 import { useAuthStore } from '../../shared/auth/authStore'
 import { awaitsSignature } from '../../shared/contracts/contractsApi'
 import {
-  OpBadge, OpBtn, OpEmpty, OpHeading, OpLoading, OpNote, OpPanel, OpRow, OpTodo, QueryView, StatusBadge, crabImg, formatDateTime, formatVnd, label, useGet,
+  OpBadge, OpBtn, OpEmpty, OpHeading, OpLoading, OpNote, OpPanel, OpRow, OpSkeleton, OpTodo, QueryView, StatusBadge, crabImg, formatDateTime, formatVnd, label, useGet,
   type Todo,
 } from '../../shared/ui/console'
 import { MoneyStat, batchApi, contributeHref, isFrozen, portfolioHref, ratioText, sumFigures, useGetMany, usePortfolio } from './investorShared'
@@ -77,7 +77,7 @@ export default function OverviewPage() {
               </OpPanel>
               <div className="inv-capital-summary op-stack">
                 {money.some((q) => q.isPending)
-                  ? <OpPanel><OpLoading /></OpPanel>
+                  ? <OpSkeleton variant="panel" rows={3} />
                   : moneyMissing > 0 && mine.length === 0
                     ? <OpEmpty title="Chưa tải được số liệu vốn" />
                     : <MoneyStat title={moneyMissing > 0 ? 'Vốn góp đã tải được' : 'Vốn góp ở Lô đã chốt'} figures={sumFigures(mine)}

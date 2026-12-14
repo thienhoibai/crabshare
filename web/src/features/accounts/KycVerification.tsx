@@ -2,7 +2,7 @@
    Ảnh chỉ chuyển cho nhà cung cấp eKYC, hệ thống chỉ lưu kết quả. Hai thành phần ở đây không có khung bao: đặt trong OpPanel của trang gọi. */
 import { useState, type FormEvent } from 'react'
 import { QRCodeSVG } from 'qrcode.react'
-import { ShieldCheck } from '../../shared/ui/icons'
+import { DeviceMobile, QrCode, ShieldCheck } from '../../shared/ui/icons'
 import type { KycStatusResponse } from '../../shared/api/api.gen'
 import { useAuthStore } from '../../shared/auth/authStore'
 import {
@@ -95,14 +95,18 @@ function InvestorKyc() {
                 <p>Quét mã bằng điện thoại có cài CrabShare. Hãy đăng nhập đúng tài khoản đang dùng trên web; mã có hiệu lực trong 5 phút.</p>
 
                 {qrUrl && status !== 'Claimed' && status !== 'Expired' && status !== 'Cancelled' && (
-                  <div className="op-inline" style={{ alignItems: 'flex-start', gap: 20 }}>
-                    <QRCodeSVG value={qrUrl} size={176} marginSize={4} title="Mở màn xác minh trên ứng dụng CrabShare" />
+                  <div className="pf-kyc-qr">
+                    <div className="pf-kyc-qr__code">
+                      <QRCodeSVG value={qrUrl} size={176} marginSize={4} title="Mở màn xác minh trên ứng dụng CrabShare" />
+                    </div>
                     <div className="op-stack">
                       <b aria-live="polite">{status === 'Pending' ? 'Đang chờ ứng dụng quét mã' : 'Mã QR đã được tạo'}</b>
                       <span className="rd-muted">Hết hạn lúc {formatDateTime(handoff!.expiresAt)}</span>
-                      <a className="op-link" href={qrUrl}>Mở ứng dụng trên điện thoại này</a>
+                      <a className="op-link" href={qrUrl}>
+                        <DeviceMobile size={16} aria-hidden="true" /> Mở ứng dụng trên điện thoại này
+                      </a>
                       <OpBtn variant="ghost" disabled={cancelHandoff.isPending} onClick={() => cancelHandoff.mutate()}>
-                        {cancelHandoff.isPending ? 'Đang huỷ…' : 'Huỷ mã QR'}
+                        {cancelHandoff.isPending ? <><span className="op-spin op-spin--btn" aria-hidden="true" />Đang huỷ…</> : 'Huỷ mã QR'}
                       </OpBtn>
                     </div>
                   </div>
@@ -122,7 +126,9 @@ function InvestorKyc() {
 
                 {(!handoff || status === 'Claimed' || status === 'Expired' || status === 'Cancelled' || createHandoff.isError) && (
                   <OpBtn disabled={createHandoff.isPending} onClick={() => createHandoff.mutate()}>
-                    {createHandoff.isPending ? 'Đang tạo mã…' : handoff ? 'Tạo mã QR mới' : 'Tạo mã QR xác minh'}
+                    {createHandoff.isPending
+                      ? <><span className="op-spin op-spin--btn" aria-hidden="true" />Đang tạo mã…</>
+                      : <><QrCode size={17} aria-hidden="true" /> {handoff ? 'Tạo mã QR mới' : 'Tạo mã QR xác minh'}</>}
                   </OpBtn>
                 )}
               </section>
@@ -144,7 +150,9 @@ function InvestorKyc() {
                 </Checkbox>
                 {problem && <OpNote tone="danger">{problem}</OpNote>}
                 <div className="op-formfoot">
-                  <OpBtn type="submit" disabled={!ready || verify.isPending}>{verify.isPending ? 'Đang xác minh…' : 'Gửi xác minh'}</OpBtn>
+                  <OpBtn type="submit" disabled={!ready || verify.isPending}>
+                    {verify.isPending ? <><span className="op-spin op-spin--btn" aria-hidden="true" />Đang xác minh…</> : 'Gửi xác minh'}
+                  </OpBtn>
                 </div>
               </form>
             )}

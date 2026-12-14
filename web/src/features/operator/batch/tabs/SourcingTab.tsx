@@ -6,25 +6,33 @@ import { useState } from 'react'
 import { Link } from 'react-router'
 import { Check, PackagePlus, Plus, Send, X } from '../../../../shared/ui/icons'
 import type {
-  CrabUnitResponse, GoodsReceiptRequest, GoodsReceiptResponse, HoldingResponse, IncomingWeightResponse, InspectionResponse, PartySiteResponse,
+  CrabUnitResponse, GoodsReceiptRequest, GoodsReceiptResponse, HoldingResponse, IncomingWeightResponse, InspectionResponse,
   PartySummaryResponse, ProcurementOrderRequest, ProcurementOrderResponse, ReceiptCancelRequest, RemoteIntakeCrabRequest, RemoteIntakeQuotaResponse,
 } from '../../../../shared/api/api.gen'
 import {
   AuthImage, DecimalInput, Field, Input, NumberInput, OpBadge, OpBtn, OpConfirm, OpEmpty, OpFacts, OpKv, OpMeter, OpModal, OpMore, OpNote, OpPanel,
   OpPhoto, OpTable, QueryView, RadioCards, Select, StatusBadge, TextArea, errorMessage, formatDate, formatDateTime, formatVnd, http, useGet, useSend,
 } from '../../../../shared/ui/console'
-import { num, plannedMaxRestock, todayIso, useAction, usePhotoUpload } from '../../opA'
+import { daysAgoIso, num, plannedMaxRestock, todayIso, useAction, usePhotoUpload } from '../../opA'
 import type { BoxLayoutResponse } from '../../boxes/boxTypes'
 import type { BatchTabProps } from '../types'
 
 const CAN_ORDER = ['Sourcing', 'InProduction', 'Harvesting', 'Selling']
 
-function OrderDialog({ code, maxOrder, onClose }: { code: string; maxOrder: number | null; onClose: () => void }) {
+function OrderDialog({ code, batchMode, funded, ordered, maxOrder, onClose }: {
+  code: string
+  batchMode: string
+  funded: number
+  ordered: number
+  maxOrder: number | null
+  onClose: () => void
+}) {
   const suppliers = useGet<PartySummaryResponse[]>('/api/parties/directory', { roleType: 'Supplier' })
+  const isModeP = batchMode === 'P'
+  const lockInitialQty = ordered === 0 && funded > 0
+  const defaultQty = lockInitialQty ? (maxOrder !== null ? Math.min(funded, maxOrder) : funded) : null
   const [supplierPartyId, setSupplierPartyId] = useState('')
-  const [orderedOn, setOrderedOn] = useState(todayIso())
-  const [agreedSpec, setAgreedSpec] = useState('')
-  const [quantity, setQuantity] = useState<number | null>(null)
+  const [quantity, setQuantity] = useState<number | null>(defaultQty)
   const [unitPrice, setUnitPrice] = useState<number | null>(null)
   const create = useSend<ProcurementOrderResponse, ProcurementOrderRequest>('post', `/api/batches/${encodeURIComponent(code)}/procurement-orders`, {
     success: 'Đã lập đơn mua nguồn.', onSuccess: onClose, quietError: true,
@@ -35,12 +43,17 @@ function OrderDialog({ code, maxOrder, onClose }: { code: string; maxOrder: numb
   return (
     <OpConfirm
       title="Lập đơn mua nguồn"
-      confirmLabel={unitPrice !== null && unitPrice > 0 ? `Lập đơn · ${formatVnd(unitPrice)}/kg` : 'Lập đơn'}
+      confirmLabel={!isModeP && unitPrice !== null && unitPrice > 0 ? `Lập đơn · ${formatVnd(unitPrice)}/kg` : 'Lập đơn'}
       pending={create.isPending}
       error={create.error}
-      disabled={!supplierPartyId || !orderedOn || !agreedSpec.trim() || !quantity || unitPrice === null || fullOrdered || overOrder}
+      disabled={!supplierPartyId || !quantity || (!isModeP && (unitPrice === null || unitPrice <= 0)) || fullOrdered || overOrder}
       onClose={onClose}
-      onConfirm={() => create.mutate({ supplierPartyId: Number(supplierPartyId), orderedOn, agreedSpec: agreedSpec.trim(), quantity: quantity ?? 0, unitPrice: unitPrice ?? 0 })}
+      onConfirm={() => create.mutate({
+        supplierPartyId: Number(supplierPartyId),
+        orderedOn: todayIso(),
+        quantity: quantity ?? 0,
+        ...(isModeP ? {} : { unitPrice: unitPrice ?? 0 }),
+      })}
     >
       {fullOrdered && <OpNote tone="info">Lô đã đặt mua đủ số con tối đa.</OpNote>}
       <Field label="Nhà cung cấp" required>
@@ -50,27 +63,23 @@ function OrderDialog({ code, maxOrder, onClose }: { code: string; maxOrder: numb
         </Select>
       </Field>
       {suppliers.data?.length === 0 && <OpNote tone="danger">Chưa có nhà cung cấp đã xác minh. <a className="op-link" href="/operator/partners">Thêm đối tác</a></OpNote>}
-      <div className="op-form__row">
+      <div className={isModeP ? undefined : 'op-form__row'}>
         <Field
           label="Số con"
           required
-          hint={!submitting && maxOrder !== null && maxOrder > 0 ? `Còn được đặt tối đa ${maxOrder} con` : undefined}
+          hint={lockInitialQty
+            ? 'Mặc định theo số con được cấp vốn'
+            : !submitting && maxOrder !== null && maxOrder > 0 ? `Còn được đặt tối đa ${maxOrder} con` : undefined}
           error={overOrder ? `Vượt số con còn được đặt của lô (tối đa ${maxOrder} con)` : undefined}
         >
-          <NumberInput unit="con" max={100000} value={quantity} onChange={setQuantity} />
+          <NumberInput unit="con" max={100000} value={quantity} onChange={setQuantity} disabled={lockInitialQty} />
         </Field>
-        <Field label="Giá mỗi kg" required>
-          <NumberInput unit="đ/kg" max={999_999_999_999} value={unitPrice} onChange={setUnitPrice} />
-        </Field>
+        {!isModeP && (
+          <Field label="Giá mỗi kg" required>
+            <NumberInput unit="đ/kg" max={999_999_999_999} value={unitPrice} onChange={setUnitPrice} />
+          </Field>
+        )}
       </div>
-      <Field label="Quy cách thoả thuận" required>
-        <Input value={agreedSpec} maxLength={300} onChange={(e) => setAgreedSpec(e.target.value)} placeholder="Cua thịt 280–320 g, còn sống, đủ càng" />
-      </Field>
-      <OpMore label="Tuỳ chọn thêm">
-        <Field label="Ngày đặt">
-          <Input type="date" value={orderedOn} onChange={(e) => setOrderedOn(e.target.value)} />
-        </Field>
-      </OpMore>
     </OpConfirm>
   )
 }
@@ -82,16 +91,10 @@ function ReceiptDialog({ order, maxCount, remoteQuota, onCreated, onClose }: {
   onCreated: (receipt: GoodsReceiptResponse) => void
   onClose: () => void
 }) {
-  const sites = useGet<PartySiteResponse[]>('/api/me/sites')
   const [inspectionMode, setInspectionMode] = useState<'OnSite' | 'Remote'>('OnSite')
-  const [originRegion, setOriginRegion] = useState('')
   const [harvestedOn, setHarvestedOn] = useState(todayIso())
-  const [declaredSpecies, setDeclaredSpecies] = useState('Scylla paramamosain')
   const [declaredCount, setDeclaredCount] = useState<number | null>(null)
   const [declaredWeightKg, setDeclaredWeightKg] = useState<number | null>(null)
-  const [lotCode, setLotCode] = useState('')
-  const [siteId, setSiteId] = useState('')
-  const [note, setNote] = useState('')
   const create = useSend<GoodsReceiptResponse, GoodsReceiptRequest>('post', `/api/procurement-orders/${encodeURIComponent(order.poNo)}/receipts`, {
     success: (r) => r.inspectionMode === 'Remote'
       ? 'Đã lập phiếu kiểm đầu vào từ xa. Tự cân và chụp ảnh rồi gửi QC duyệt.'
@@ -99,12 +102,20 @@ function ReceiptDialog({ order, maxCount, remoteQuota, onCreated, onClose }: {
     onSuccess: (r) => onCreated(r),
     quietError: true,
   })
-  const receivingSites = (sites.data ?? []).filter((s) => s.status === 'Active' && s.siteType !== 'DeliveryAddress')
   const remoteMax = remoteQuota ? Math.min(maxCount, remoteQuota.maxPerReceipt, remoteQuota.remoteRemaining) : maxCount
   const effectiveMax = inspectionMode === 'Remote' ? remoteMax : maxCount
   const submitting = create.isPending || create.isSuccess
   const noneLeft = !submitting && effectiveMax <= 0
   const overLimit = !submitting && !noneLeft && declaredCount !== null && declaredCount > effectiveMax
+  const maxHarvest = todayIso()
+  const minHarvest = daysAgoIso(7)
+  const harvestedError = !harvestedOn
+    ? 'Vui lòng chọn ngày thu'
+    : harvestedOn > maxHarvest
+      ? 'Ngày thu không được ở tương lai'
+      : harvestedOn < minHarvest
+        ? 'Ngày thu phải trong vòng 7 ngày gần nhất'
+        : undefined
   return (
     <OpConfirm
       title="Nhận lô nguồn"
@@ -114,11 +125,14 @@ function ReceiptDialog({ order, maxCount, remoteQuota, onCreated, onClose }: {
       confirmLabel="Lập phiếu nhận"
       pending={create.isPending}
       error={create.error}
-      disabled={!originRegion.trim() || !harvestedOn || !declaredSpecies.trim() || !declaredCount || !declaredWeightKg || noneLeft || overLimit}
+      disabled={Boolean(harvestedError) || !declaredCount || !declaredWeightKg || noneLeft || overLimit}
       onClose={onClose}
       onConfirm={() => create.mutate({
-        lotCode: lotCode.trim() || null, originRegion: originRegion.trim(), harvestedOn, declaredSpecies: declaredSpecies.trim(), declaredCount: declaredCount ?? 0,
-        declaredWeightKg: declaredWeightKg ?? 0, siteId: siteId ? Number(siteId) : null, inspectionMode, note: note.trim() || null,
+        harvestedOn,
+        declaredSpecies: 'Scylla paramamosain',
+        declaredCount: declaredCount ?? 0,
+        declaredWeightKg: declaredWeightKg ?? 0,
+        inspectionMode,
       })}
     >
       <Field label="Chế độ kiểm đầu vào" required>
@@ -158,33 +172,9 @@ function ReceiptDialog({ order, maxCount, remoteQuota, onCreated, onClose }: {
           <DecimalInput unit="kg" value={declaredWeightKg} onChange={setDeclaredWeightKg} />
         </Field>
       </div>
-      <div className="op-form__row">
-        <Field label="Vùng xuất xứ" required>
-          <Input value={originRegion} maxLength={150} onChange={(e) => setOriginRegion(e.target.value)} placeholder="Rạch Gốc, Ngọc Hiển" />
-        </Field>
-        <Field label="Ngày thu" required>
-          <Input type="date" max={todayIso()} value={harvestedOn} onChange={(e) => setHarvestedOn(e.target.value)} />
-        </Field>
-      </div>
-      <OpMore label="Tuỳ chọn thêm">
-        <div className="op-form__row">
-          <Field label="Loài">
-            <Input value={declaredSpecies} maxLength={60} onChange={(e) => setDeclaredSpecies(e.target.value)} />
-          </Field>
-          <Field label="Mã lô nguồn" hint="Để trống: hệ thống tự cấp">
-            <Input value={lotCode} maxLength={30} onChange={(e) => setLotCode(e.target.value)} />
-          </Field>
-          <Field label="Nơi nhận">
-            <Select value={siteId} onChange={(e) => setSiteId(e.target.value)}>
-              <option value="">Không ghi</option>
-              {receivingSites.map((s) => <option key={s.siteId} value={s.siteId}>{s.name}</option>)}
-            </Select>
-          </Field>
-        </div>
-        <Field label="Ghi chú">
-          <TextArea rows={2} value={note} maxLength={300} onChange={(e) => setNote(e.target.value)} />
-        </Field>
-      </OpMore>
+      <Field label="Ngày thu" required error={harvestedError}>
+        <Input type="date" min={minHarvest} max={maxHarvest} value={harvestedOn} onChange={(e) => setHarvestedOn(e.target.value)} />
+      </Field>
     </OpConfirm>
   )
 }
@@ -483,7 +473,7 @@ function ReceiptDetail({ receiptNo, batchCode, hasHolding, onClose }: { receiptN
                 <OpKv items={[
                   { label: 'Mã lô nguồn', value: <span className="op-mono">{r.lotCode}</span> },
                   { label: 'Đơn mua', value: <span className="op-mono">{r.poNo}</span> },
-                  { label: 'Vùng xuất xứ', value: r.originRegion },
+                  { label: 'Nhà cung cấp', value: r.originRegion },
                   { label: 'Ngày thu', value: formatDate(r.harvestedOn) },
                   { label: 'Khai báo', value: `${r.declaredCount} con · ${num(r.declaredWeightKg)} kg` },
                   { label: 'Nhận lúc', value: formatDateTime(r.receivedAt) },
@@ -583,7 +573,14 @@ export default function SourcingTab({ code, batch: b }: BatchTabProps) {
               rows={rows}
               rowKey={(o) => o.poNo}
               columns={[
-                { key: 'supplier', header: 'Nhà cung cấp', cell: (o) => <><b>{o.supplierName}</b><br /><small className="rd-muted">{formatDate(o.orderedOn)} · {formatVnd(o.unitPrice)}/kg · {o.agreedSpec}</small></> },
+                {
+                  key: 'supplier',
+                  header: 'Nhà cung cấp',
+                  cell: (o) => {
+                    const meta = [formatDate(o.orderedOn), o.unitPrice > 0 ? `${formatVnd(o.unitPrice)}/kg` : null, o.agreedSpec || null].filter(Boolean).join(' · ')
+                    return <><b>{o.supplierName}</b><br /><small className="rd-muted">{meta}</small></>
+                  },
+                },
                 { key: 'qty', header: 'Đã nhận', num: true, cell: (o) => `${o.receivedCount} / ${o.quantity}` },
                 { key: 'status', header: 'Trạng thái', cell: (o) => <StatusBadge kind="procurement" value={o.status} /> },
                 {
@@ -623,7 +620,7 @@ export default function SourcingTab({ code, batch: b }: BatchTabProps) {
           </OpPanel>
         )}
 
-        {ordering && <OrderDialog code={code} maxOrder={remainingToOrder} onClose={() => setOrdering(false)} />}
+        {ordering && <OrderDialog code={code} batchMode={b.batchMode} funded={funded} ordered={ordered} maxOrder={remainingToOrder} onClose={() => setOrdering(false)} />}
         {receiving && (
           <ReceiptDialog
             order={receiving}

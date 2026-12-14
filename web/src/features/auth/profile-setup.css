@@ -1,23 +1,22 @@
 /* Hallmark v2.0.0 | scope: app | direction: CrabShare workspace | signature: three milestones with field-aligned help */
 /* Critique: widen both work columns, compact the header and put the first action above the fold. */
-:root {
-  --setup-bg: #f5f4f1;
-  --setup-bar: #24231f;
-  --setup-on-bar: #fffaf4;
-  --setup-action: #a63516;
-  --setup-action-hover: #85270f;
-  --setup-selected: #fff4eb;
-  --setup-focus: var(--setup-action);
-}
 .setup-workspace {
+  --setup-bg: var(--cs-paper, #f4f1ea);
+  --setup-bar: var(--cs-dark, #15130f);
+  --setup-on-bar: var(--cs-on-dark, #f3efe7);
+  --setup-action: var(--cs-accent-ink, #a43514);
+  --setup-action-hover: var(--cs-accent-hover, #d44c16);
+  --setup-selected: color-mix(in srgb, var(--cs-accent, #ec5a1f) 8%, var(--cs-surface, #ffffff));
+  --setup-focus: var(--cs-accent, #ec5a1f);
   --setup-rail: 2rem;
   --setup-gap: clamp(1rem, 2vw, 2.5rem);
   --setup-pad: clamp(1.25rem, 2vw, 2.25rem);
   min-height: 100dvh;
   background: var(--setup-bg);
+  font-family: var(--font-sans);
 }
 html:has(.setup-workspace), body:has(.setup-workspace) { overflow-x: clip; }
-.setup-header { background: var(--setup-bar); color: var(--setup-on-bar); }
+.setup-header { position: relative; z-index: var(--z-header, 50); background: var(--setup-bar); color: var(--setup-on-bar); }
 .setup-header-inner {
   display: flex;
   align-items: center;
@@ -37,12 +36,6 @@ html:has(.setup-workspace), body:has(.setup-workspace) { overflow-x: clip; }
   border-inline-start: 1px solid color-mix(in srgb, var(--setup-on-bar) 32%, transparent);
   padding-inline-start: 1rem;
 }
-.setup-header .op-acct > button {
-  background: color-mix(in srgb, var(--setup-on-bar) 10%, var(--setup-bar));
-  border-color: color-mix(in srgb, var(--setup-on-bar) 24%, var(--setup-bar));
-  color: var(--setup-on-bar);
-}
-.setup-header .op-acct__menu { z-index: 3; color: var(--fg); }
 .profile-setup {
   container-type: inline-size;
   width: min(calc(100% - 2 * clamp(1rem, 5vw, 6rem)), 104rem);
@@ -85,22 +78,22 @@ html:has(.setup-workspace), body:has(.setup-workspace) { overflow-x: clip; }
 .setup-card, .setup-field-help {
   min-width: 0;
   padding: var(--setup-pad);
-  background: var(--surface);
-  border: 1px solid var(--line);
-  border-radius: .75rem;
+  background: var(--cs-surface, #ffffff);
+  border: 1px solid var(--cs-line);
+  border-radius: var(--radius-md, 12px);
 }
 .setup-card { display: grid; gap: 1.125rem; }
 .setup-card h2 { margin: 0; font-size: 1.625rem; font-weight: 700; min-width: 0; overflow-wrap: break-word; }
 .setup-card[data-locked] { opacity: .5; }
 .setup-card .op-radio { grid-template-columns: repeat(2, minmax(0, 1fr)); gap: .75rem; }
-.setup-card .op-radio > label { display: flex; align-items: center; gap: .625rem; min-height: 3.25rem; border-radius: .5rem; background: var(--surface); }
+.setup-card .op-radio > label { display: flex; align-items: center; gap: .625rem; min-height: 3.25rem; border-radius: var(--radius-sm, 8px); background: var(--cs-surface, #ffffff); }
 .setup-card .op-radio > label:has(input:checked) { background: var(--setup-selected); border-color: var(--setup-action); box-shadow: none; }
 .setup-card .op-radio__mark { margin-top: 0; }
 .setup-card .op-radio > label:has(input:checked) .op-radio__mark { border-color: var(--setup-action); background: var(--setup-action); }
 .setup-preview { display: grid; gap: .75rem; margin: 0; padding: 0; border: 0; min-width: 0; pointer-events: none; }
 .setup-preview legend { margin-bottom: .5rem; }
 .setup-actions { display: flex; flex-wrap: wrap; justify-content: flex-end; gap: .75rem; }
-.setup-workspace .rd-btn--primary { background: var(--setup-action); color: var(--setup-on-bar); box-shadow: none; border-radius: .5rem; }
+.setup-workspace .rd-btn--primary { background: var(--setup-action); color: var(--setup-on-bar); box-shadow: none; border-radius: var(--radius-sm, 8px); transition: background-color var(--dur-fast, 150ms) var(--ease-out); }
 .setup-workspace .rd-btn--primary:hover:not(:disabled) { background: var(--setup-action-hover); }
 .setup-workspace :is(button, input, select, a, summary):focus-visible { outline: 2px solid var(--setup-focus); outline-offset: 3px; }
 .setup-workspace button:active:not(:disabled) { filter: brightness(.92); }

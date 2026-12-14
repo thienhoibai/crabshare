@@ -4,13 +4,13 @@
    Gửi xong, đơn được giữ trong thời gian giữ đơn để khách chuyển cọc qua VietQR; tiền về thì sang trang chi tiết đơn. */
 import { useMemo, useState } from 'react'
 import { useLocation, useNavigate, useParams } from 'react-router'
-import { ArrowLeft, CheckCircle2, ChevronDown, MapPin, Plus, ShoppingBag } from '../../shared/ui/icons'
+import { ArrowLeft, CheckCircle2, ChevronDown, MapPin, Minus, Plus, ShoppingBag } from '../../shared/ui/icons'
 import type {
   AvailabilityResponse, DeliveryAreaResponse, ExploreBatchResponse, PartySiteResponse, PreorderLineRequest, PreorderRequest, PreorderResponse,
   SpecAvailability,
 } from '../../shared/api/api.gen'
 import {
-  Field, Money, NumberInput, OpAside, OpBack, OpBtn, OpDl, OpEmpty, OpError, OpHeading, OpLoading, OpModal, OpNote, OpPanel, Select,
+  Field, Input, Money, NumberInput, OpAside, OpBack, OpBtn, OpDl, OpEmpty, OpError, OpHeading, OpLoading, OpModal, OpNote, OpPanel, PageTransition, Select,
   errorMessage, formatDateTime, formatVnd, label, toast, useGet, useSend,
 } from '../../shared/ui/console'
 import { deliveryPolicy, LONG_DISTANCE_FROM_KM } from '../../shared/lib/delivery'
@@ -81,7 +81,7 @@ export default function PreorderBuilderPage() {
   if (created?.deposit) {
     const d = created.deposit
     return (
-      <>
+      <PageTransition key="deposit">
         <OpHeading crumb={back} eyebrow={`Đơn ${created.orderNo}`} title="Chuyển cọc để giữ đơn" description={`Giữ đơn tới ${formatDateTime(created.holdExpiresAt)}.`} />
         <div className="op-split">
           <div>
@@ -102,7 +102,7 @@ export default function PreorderBuilderPage() {
             <a className="rd-btn rd-btn--ghost rd-btn--block" href={orderHref(created.orderNo)}>Xem đơn</a>
           </OpAside>
         </div>
-      </>
+      </PageTransition>
     )
   }
 
@@ -220,7 +220,7 @@ export default function PreorderBuilderPage() {
                             aria-label={`Giảm số con ${spec.specName}`}
                             disabled={soldOut || currentCrabs <= 0}
                             onClick={() => setLine(spec.specCode, currentCrabs > 1 ? currentCrabs - 1 : null)}
-                          >−</button>
+                          ><Minus size={16} aria-hidden="true" /></button>
                           <NumberInput
                             key="con"
                             aria-label={`Số con ${spec.specName}`}
@@ -235,7 +235,7 @@ export default function PreorderBuilderPage() {
                             aria-label={`Tăng số con ${spec.specName}`}
                             disabled={soldOut || currentCrabs >= maxForSpec}
                             onClick={() => setLine(spec.specCode, Math.min(maxForSpec, currentCrabs + 1))}
-                          >+</button>
+                          ><Plus size={16} aria-hidden="true" /></button>
                           <span className="customer-qty-stepper__unit">con</span>
                         </div>
                       </label>
@@ -281,9 +281,9 @@ export default function PreorderBuilderPage() {
             {chosen && <details key={chosen.siteId} className="customer-dispatch">
               <summary>Số liên hệ khi giao · {name} · {phone || 'Chưa có số chính'}</summary>
 
-              <Field label="Tên người nhận"><input className="op-input" value={name} maxLength={100} onChange={e => editContact('name', e.target.value)} /></Field>
-              <Field label="Số liên hệ khi giao"><input className="op-input" type="tel" value={phone} onChange={e => editContact('phone', e.target.value)} /></Field>
-              <Field label="Số dự phòng (tùy chọn)"><input className="op-input" type="tel" value={backup} onChange={e => editContact('backup', e.target.value)} /></Field>
+              <Field label="Tên người nhận"><Input value={name} maxLength={100} onChange={e => editContact('name', e.target.value)} /></Field>
+              <Field label="Số liên hệ khi giao"><Input type="tel" value={phone} onChange={e => editContact('phone', e.target.value)} /></Field>
+              <Field label="Số dự phòng (tùy chọn)"><Input type="tel" value={backup} onChange={e => editContact('backup', e.target.value)} /></Field>
             </details>}
             <details className="customer-dispatch">
               <summary><MapPin size={16} aria-hidden="true" /><span>Giao từ <b>{area.data?.dispatchSiteName || b.publicFarm?.name || b.executorName}</b></span><ChevronDown size={16} aria-hidden="true" /></summary>

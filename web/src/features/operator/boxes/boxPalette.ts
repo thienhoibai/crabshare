@@ -1,4 +1,5 @@
 /* Bảng màu & chú giải dùng chung giữa Sơ đồ 2D và Mô hình 3D (đồng bộ với CrabShare Twin lenses.ts). */
+import { Box, Check, Minus, Sprout, Warning, Wrench, type AppIcon } from '../../../shared/ui/icons'
 import type { BoxPhase } from './boxTypes'
 
 export interface PhaseStyle {
@@ -9,69 +10,69 @@ export interface PhaseStyle {
   ink: string
   label: string
   short: string
-  symbol: string
+  icon: AppIcon
 }
 
 export const PHASE_STYLES: Record<BoxPhase, PhaseStyle> = {
   Growing: {
     phase: 'Growing',
-    color: '#22a06b',
-    bg: '#e7f6ef',
-    border: '#22a06b',
-    ink: '#0f5c3c',
+    color: '#1d8a5a',
+    bg: 'var(--cs-ok-bg, #e3f3eb)',
+    border: 'var(--cs-ok, #1d8a5a)',
+    ink: 'var(--cs-ok-ink, #12603d)',
     label: 'Đang nuôi',
     short: 'Nuôi',
-    symbol: '●',
+    icon: Sprout,
   },
   Dead: {
     phase: 'Dead',
     color: '#e5484d',
-    bg: '#fdecec',
-    border: '#e5484d',
-    ink: '#991b1b',
+    bg: 'var(--cs-danger-bg, #fdeaea)',
+    border: 'var(--cs-danger, #e5484d)',
+    ink: 'var(--cs-danger-ink, #c2262c)',
     label: 'Cua chết, chờ thả bù',
     short: 'Thả bù',
-    symbol: '▲',
+    icon: Warning,
   },
   Harvested: {
     phase: 'Harvested',
-    color: '#3b82f6',
-    bg: '#ebf3fe',
-    border: '#3b82f6',
-    ink: '#1d4ed8',
+    color: '#3b8fd9',
+    bg: 'var(--cs-info-bg, #e7f2fc)',
+    border: 'var(--cs-info, #3b8fd9)',
+    ink: 'var(--cs-info-ink, #1f6aae)',
     label: 'Đã thu hoạch',
     short: 'Đã thu',
-    symbol: '✓',
+    icon: Check,
   },
   Maintenance: {
     phase: 'Maintenance',
-    color: '#6b7280',
-    bg: '#eceff3',
-    border: '#6b7280',
-    ink: '#374151',
+    color: '#6b655a',
+    bg: 'var(--cs-paper-2, #ebe6db)',
+    border: 'var(--cs-muted, #6b655a)',
+    ink: 'var(--cs-ink, #15130f)',
     label: 'Bảo trì / hộp hỏng',
     short: 'Bảo trì',
-    symbol: '⚙',
+    icon: Wrench,
   },
   Empty: {
     phase: 'Empty',
     color: '#ffffff',
-    bg: '#ffffff',
-    border: '#94a3b8',
-    ink: '#475569',
+    bg: 'var(--cs-surface, #ffffff)',
+    border: 'var(--cs-line-strong, rgba(21, 19, 15, 0.18))',
+    ink: 'var(--cs-muted, #6b655a)',
     label: 'Trống, dự phòng',
     short: 'Trống',
-    symbol: '○',
+    icon: Box,
   },
   Unnumbered: {
     phase: 'Unnumbered',
-    color: '#cbd5e1',
-    bg: '#ffffff',
-    border: '#64748b',
-    ink: '#475569',
+    color: '#d9d2c5',
+    bg: 'var(--cs-surface, #ffffff)',
+    border: 'var(--cs-faint, #9a9385)',
+    ink: 'var(--cs-muted, #6b655a)',
     label: 'Chưa gán số hộp',
     short: 'Chưa số',
-    symbol: '□',
+    icon: Minus,
   },
 }
 

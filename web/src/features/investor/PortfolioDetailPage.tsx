@@ -6,7 +6,7 @@ import { ArrowLeft } from '../../shared/ui/icons'
 import type { BatchProgressResponse, DecisionResponse, MoneySummaryResponse, PortfolioDetail } from '../../shared/api/api.gen'
 import BatchTimeline from '../timeline/BatchTimeline'
 import {
-  OpBack, OpBadge, OpEmpty, OpError, OpFacts, OpHeading, OpLoading, OpPanel, OpStat, OpTabs, StatusBadge, errorMessage, label, useGet,
+  OpBack, OpBadge, OpEmpty, OpError, OpFacts, OpHeading, OpPanel, OpSkeleton, OpStat, OpTabs, PageTransition, StatusBadge, errorMessage, label, useGet,
 } from '../../shared/ui/console'
 import { DecisionList } from './DecisionList'
 import { MoneyStat, batchApi, enc, isFrozen, portfolioHref, ratioText, type PortfolioTab } from './investorShared'
@@ -34,7 +34,7 @@ function Summary({ detail }: { detail: PortfolioDetail }) {
   return (
     <div className="op-grid inv-position">
       <div className="op-span-7">
-        {frozen && money.isPending ? <OpPanel><OpLoading /></OpPanel>
+        {frozen && money.isPending ? <OpSkeleton variant="panel" rows={3} />
           : money.data?.mine ? <MoneyStat title="Tôi đã góp vào Lô này" figures={money.data.mine} sub={share} />
             : (
               <OpStat label="Tôi đã góp vào Lô này" value={new Intl.NumberFormat('vi-VN').format(position.confirmedAmount)} unit="đ"
@@ -58,7 +58,7 @@ function Summary({ detail }: { detail: PortfolioDetail }) {
 function DecisionsTab({ code, frozen }: { code: string; frozen: boolean }) {
   const decisions = useGet<DecisionResponse[]>(frozen ? batchApi(code, 'decisions') : null, undefined, { retry: false })
   if (!frozen) return <OpEmpty title="Lô chưa chốt vốn nên chưa có biểu quyết" />
-  if (decisions.isPending) return <OpLoading />
+  if (decisions.isPending) return <OpSkeleton variant="panel" rows={3} />
   if (decisions.isError) return <OpError error={decisions.error} onRetry={() => void decisions.refetch()} />
   if (decisions.data.length === 0) return <OpEmpty title="Lô này chưa có cuộc biểu quyết nào" />
   return <DecisionList decisions={[...decisions.data].reverse()} />
@@ -70,7 +70,7 @@ export default function PortfolioDetailPage() {
   const detail = useGet<PortfolioDetail>(`/api/investor/portfolio/${enc(code)}`, undefined, { retry: false })
   const tab = TABS.find((t) => t.key === params.get('tab'))?.key ?? 'khoan-gop'
 
-  if (detail.isPending) return <OpLoading />
+  if (detail.isPending) return <OpSkeleton variant="hero" />
   if (detail.isError) {
     return (
       <>
@@ -98,11 +98,13 @@ export default function PortfolioDetailPage() {
       <OpTabs<PortfolioTab> items={TABS} value={tab} onChange={(key) => setParams(key === 'khoan-gop' ? {} : { tab: key }, { replace: true })} label="Các mục của Lô" />
       <Summary detail={d} />
 
-      {tab === 'khoan-gop' && <ContributionsTab detail={d} />}
-      {tab === 'nhat-trinh' && <BatchTimeline code={b.code} />}
-      {tab === 'thiet-bi' && <DevicesTab code={b.code} />}
-      {tab === 'bieu-quyet' && <DecisionsTab code={b.code} frozen={isFrozen(d.position)} />}
-      {tab === 'quyet-toan' && <SettlementTab detail={d} />}
+      <PageTransition key={tab}>
+        {tab === 'khoan-gop' && <ContributionsTab detail={d} />}
+        {tab === 'nhat-trinh' && <BatchTimeline code={b.code} />}
+        {tab === 'thiet-bi' && <DevicesTab code={b.code} />}
+        {tab === 'bieu-quyet' && <DecisionsTab code={b.code} frozen={isFrozen(d.position)} />}
+        {tab === 'quyet-toan' && <SettlementTab detail={d} />}
+      </PageTransition>
     </>
   )
 }

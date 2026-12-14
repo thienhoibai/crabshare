@@ -81,7 +81,7 @@ export function AddressPinPicker({ kind, id, streetLine, locality, center, initi
       {'geolocation' in navigator && <OpBtn type="button" variant="ghost" disabled={busy} onClick={() => void locate(true)}>Dùng vị trí hiện tại</OpBtn>}
     </div>
     <p role="status" aria-live="polite">{busy ? 'Đang tìm vị trí…' : message}</p>
-    <Suspense fallback={<p>Đang tải bản đồ…</p>}>
+    <Suspense fallback={<div className="op-state op-loading app-pin-map__placeholder"><span className="op-spin" aria-hidden="true" /><span>Đang tải bản đồ…</span></div>}>
       <LocationMap label={farm ? 'Bản đồ vị trí trại' : 'Bản đồ điểm nhận'} disabled={disabled}
         center={center} initialZoom={initialZoom} focusPoint={focus} wardView={wardView} position={position} onSelect={confirm} />
     </Suspense>

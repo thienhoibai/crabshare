@@ -70,9 +70,9 @@ public sealed class BatchRequest : IValidatableObject
     [Range(typeof(decimal), "0", "100")] public decimal? BaseRemunerationPct { get; set; }
     public List<RemunerationTierRequest> RemunerationTiers { get; set; } = [];
 
-    /// <summary>Giá sàn mỗi kg và bên cam kết thu mua (BR-044, BR-045).</summary>
-    [Range(typeof(long), "1", "999999999999999999")] public long FloorPricePerKg { get; set; }
-    [Range(1, long.MaxValue)] public long OfftakeBuyerPartyId { get; set; }
+    /// <summary>Giá sàn mỗi kg và bên cam kết thu mua (BR-044, BR-045). Lô P bỏ trống sẽ tự áp giá sàn chống bán phá giá 85% giá chào thấp nhất và bán sỉ qua nền tảng.</summary>
+    public long? FloorPricePerKg { get; set; }
+    [Range(1, long.MaxValue)] public long? OfftakeBuyerPartyId { get; set; }
 
     /// <summary>StandardCost (mặc định) hoặc ActualCost: cơ sở quyết toán ghi trong hợp đồng trước khi gọi vốn (BR-037).</summary>
     [RegularExpression("^(StandardCost|ActualCost)$")] public string SettlementBasis { get; set; } = "StandardCost";
@@ -164,6 +164,8 @@ public sealed class ApproveBatchRequest
     /// <summary>Lô P: thời điểm mở và hạn gọi vốn.</summary>
     public DateTimeOffset? FundingOpenAt { get; set; }
     public DateTimeOffset? FundingDeadline { get; set; }
+    /// <summary>Lô P: Admin có thể tinh chỉnh ngày nhận hàng dự kiến sau hạn gọi vốn (BR-050).</summary>
+    public DateOnly? ExpectedReceiptDate { get; set; }
     /// <summary>Lô T, A: hạn nhận đặt trước (BR-085).</summary>
     public DateTimeOffset? PreorderDeadline { get; set; }
 }

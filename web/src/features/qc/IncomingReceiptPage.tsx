@@ -398,7 +398,7 @@ function IncomingReceipt({ receiptNo }: { receiptNo: string }) {
                 <h2 className="rd-h3">Lô nguồn</h2>
                 <OpKv items={[
                   { label: 'Nhà cung cấp', value: po?.supplierName },
-                  { label: 'Vùng xuất xứ', value: r.originRegion },
+                  ...(r.originRegion && r.originRegion !== po?.supplierName ? [{ label: 'Vùng xuất xứ', value: r.originRegion }] : []),
                   { label: 'Ngày thu', value: formatDate(r.harvestedOn) },
                   { label: 'Khai báo', value: `${r.declaredCount} con · ${num(r.declaredWeightKg, 3)} kg` },
                   ...(remote ? [
@@ -408,7 +408,7 @@ function IncomingReceipt({ receiptNo }: { receiptNo: string }) {
                 ]} />
                 <OpMore label="Chi tiết">
                   <OpKv items={[
-                    { label: 'Quy cách thoả thuận', value: po?.agreedSpec },
+                    ...(po?.agreedSpec ? [{ label: 'Quy cách thoả thuận', value: po.agreedSpec }] : []),
                     { label: 'Mã lô nguồn', value: <span className="op-mono">{r.lotCode}</span> },
                     { label: 'Đơn mua nguồn', value: <span className="op-mono">{r.poNo}</span> },
                     { label: 'Nhận lúc', value: formatDateTime(r.receivedAt) },

@@ -169,17 +169,17 @@ export default function AdminDashboard() {
                   </div>
                   <div className="admin-kpi">
                     <span className="admin-kpi__label">Vốn góp xác nhận ({formatDate(d.from)} – {formatDate(d.to)})</span>
-                    <b className="admin-kpi__value">{formatVnd(d.confirmedCapital)}</b>
+                    <b className="admin-kpi__value"><Money value={d.confirmedCapital} /></b>
                     <span className="admin-kpi__sub">{d.confirmedContributions} khoản góp</span>
                   </div>
                   <div className="admin-kpi">
                     <span className="admin-kpi__label">Doanh thu đơn hoàn tất</span>
-                    <b className="admin-kpi__value">{formatVnd(d.completedOrderRevenue)}</b>
+                    <b className="admin-kpi__value"><Money value={d.completedOrderRevenue} /></b>
                     <span className="admin-kpi__sub">Trong kỳ đang chọn</span>
                   </div>
                   <div className="admin-kpi">
                     <span className="admin-kpi__label">Đã chi trả nhà đầu tư</span>
-                    <b className="admin-kpi__value">{formatVnd(d.succeededPayoutAmount)}</b>
+                    <b className="admin-kpi__value"><Money value={d.succeededPayoutAmount} /></b>
                     <span className="admin-kpi__sub">Lệnh chi thành công</span>
                   </div>
                 </section>
@@ -244,7 +244,7 @@ function DashboardCharts({ dashboard }: { dashboard: AdminDashboardResponse }) {
         </OpPanel>
       )}
       {batches.length > 0 && (
-        <OpPanel className={capital.length > 0 ? 'op-span-5' : 'op-span-12'} title="Lô theo trạng thái" subtitle="Tỷ lệ trên tổng số lô">
+        <OpPanel className={capital.length > 0 ? 'op-span-5' : 'op-span-12'} title="Lô theo trạng thái" subtitle="Tỷ lệ trên tổng số Lô">
           <div className="admin-status-bars" aria-label="Phân bố Lô theo trạng thái">
             {batches.map((batch, idx) => {
               const pct = Math.round((batch.count / totalBatchCount) * 100)

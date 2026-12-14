@@ -1,5 +1,5 @@
 import type { SettlementResponse, SettlementSourcesResponse } from '../../../shared/api/api.gen'
-import { OpDl, OpModal, OpTable, QueryView, formatDate, formatDateTime, formatVnd, label, useGet } from '../../../shared/ui/console'
+import { Money, OpDl, OpModal, OpTable, QueryView, formatDate, formatDateTime, formatVnd, label, useGet } from '../../../shared/ui/console'
 import { settlementAmounts, type AmountKey } from './settlementAmounts'
 import './settlementAmounts.css'
 
@@ -65,9 +65,9 @@ export function SettlementAmountDetail({ s, amountKey, onClose }: { s: Settlemen
         ? <Costs s={s} sources={data} /> : <Revenue amountKey={amountKey} s={s} sources={data} />}</QueryView>}
       {amountKey === 'investor' && <div className="settlement-investors"><OpTable rows={s.lines} rowKey={l => l.settlementLineId} empty="Bảng chưa có nhà đầu tư." columns={[
         { key: 'investor', header: 'Nhà đầu tư', cell: l => l.investorName },
-        { key: 'capital', header: 'Vốn góp', num: true, cell: l => formatVnd(l.capitalReturn) },
-        { key: 'share', header: 'Lãi / lỗ', num: true, cell: l => formatVnd(l.profitShare) },
-        { key: 'net', header: 'Thực nhận', num: true, cell: l => <><b>{formatVnd(l.netPayout)}</b>{l.payoutStatus && <small className="os-sub">{label('instruction', l.payoutStatus)}</small>}</> },
+        { key: 'capital', header: 'Vốn góp', num: true, cell: l => <Money value={l.capitalReturn} /> },
+        { key: 'share', header: 'Lãi / lỗ', num: true, cell: l => <Money value={l.profitShare} /> },
+        { key: 'net', header: 'Thực nhận', num: true, cell: l => <><b><Money value={l.netPayout} /></b>{l.payoutStatus && <small className="os-sub">{label('instruction', l.payoutStatus)}</small>}</> },
       ]} /></div>}
     </div>
   </OpModal>

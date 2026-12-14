@@ -1,27 +1,19 @@
 /* Khung điều hành dùng chung cho mọi cổng: menu trái, thanh trên, thanh dưới và menu trượt trên di động.
    Dùng làm layout route: { element: <ConsoleLayout area="operator" />, children: [...] }. Trang con chỉ trả về nội dung. */
 import { useEffect, useState, type ReactNode } from 'react'
+import * as Dialog from '@radix-ui/react-dialog'
 import { Outlet, useLocation } from 'react-router'
-import { ArrowLeftRight, Bell, LogOut, Menu, X } from '../icons'
+import { Bell, Menu, X } from '../icons'
 import { useGet } from '../../api/hooks'
 import { useAuthStore } from '../../auth/authStore'
+import { AccountAvatarMenu } from '../AccountAvatarMenu'
+import { PageTransition } from '../PageTransition'
 import { Logo, Shell } from '../kit/kit'
-import { AREAS, areasFor, type Area, type NavItem } from './nav'
+import { AREAS, PROFILE_PATHS, type Area, type NavItem } from './nav'
 import './console.css'
 import './console-v15.css'
 import './admin-design.css'
 import '../../../features/investor/investorPages.css'
-
-const initials = (name: string) =>
-  name.split(/\s+/).filter(Boolean).slice(-2).map((w) => w[0]).join('').toUpperCase() || 'CS'
-
-const PROFILE_PATHS: Record<Area, string> = {
-  customer: '/khach/ho-so',
-  investor: '/nha-dau-tu/ho-so',
-  operator: '/operator/profile',
-  qc: '/qc/ho-so',
-  admin: '/admin/profile',
-}
 
 /** Mục menu khớp với đường dẫn hiện tại: tiền tố dài nhất (từ matches hoặc href) là đầu của đường dẫn. */
 function activeHref(items: NavItem[], path: string): string | null {
@@ -48,7 +40,7 @@ function NavLinks({ area, active, roles, badges, onPick }: {
   onPick?: () => void
 }) {
   return (
-    <nav className="o2-nav" aria-label={`Menu ${AREAS[area].title}`}>
+    <nav className="o2-nav" aria-label={AREAS[area].menuLabel}>
       {AREAS[area].groups.map((group) => {
         const items = group.items.filter((i) => !i.roles || i.roles.some((r) => roles.includes(r)))
         if (items.length === 0) return null
@@ -116,13 +108,12 @@ export default function ConsoleLayout({ area, children }: { area: Area; children
   const customer = area === 'customer'
   const location = useLocation()
   const user = useAuthStore((s) => s.user)
-  const logout = useAuthStore((s) => s.logout)
   const [menuOpen, setMenuOpen] = useState(false)
+  const [drawerHost, setDrawerHost] = useState<HTMLDivElement | null>(null)
 
   useEffect(() => { setMenuOpen(false) }, [location.pathname])
 
   const roles = user?.roles ?? []
-  const name = user?.fullName ?? config.title
   const allItems = config.groups.flatMap((g) => g.items).filter((i) => !i.roles || i.roles.some((r) => roles.includes(r)))
   const profileHref = PROFILE_PATHS[area]
   const navPath = customer && location.pathname.startsWith('/khach/dat-truoc/') ? '/khach/lo'
@@ -132,8 +123,6 @@ export default function ConsoleLayout({ area, children }: { area: Area; children
     || ((area === 'qc' || area === 'admin') && navPath === profileHref)
   const active = onStandaloneAccount ? null : activeHref(allItems, navPath)
   const tabs = allItems.filter((i) => i.tab).slice(0, 4)
-  const others = areasFor(roles).filter((a) => a !== area)
-  const signOut = () => { logout(); window.location.href = '/' }
 
   const badges = useNavBadges(area, roles, location.pathname, config.home, config.bell)
 
@@ -141,36 +130,11 @@ export default function ConsoleLayout({ area, children }: { area: Area; children
     <a href={config.bell} className="rd-iconbtn o2-bell" aria-label="Cảnh báo và thông báo"
       aria-current={location.pathname === config.bell ? 'page' : undefined}><Bell size={18} weight={location.pathname === config.bell ? 'fill' : 'regular'} aria-hidden="true" /></a>
   ) : null
-  const avatar = (
-    <a className="rd-avatar o2-account-link" href={profileHref} aria-label="Hồ sơ người dùng" title="Hồ sơ người dùng"
-      aria-current={location.pathname === profileHref ? 'page' : undefined}>{initials(name)}</a>
-  )
   const card = area === 'operator' ? <OperatorCard /> : (
     <div className="o2-farm">
       <small>Cổng</small>
       <b>{config.title}</b>
       <span>{user?.email}</span>
-    </div>
-  )
-  const identity = (
-    <a
-      href={profileHref}
-      className={`o2-me o2-me--link ${location.pathname === profileHref ? 'is-on' : ''}`}
-      aria-current={location.pathname === profileHref ? 'page' : undefined}
-      title="Mở hồ sơ và bảo mật tài khoản"
-    >
-      {area !== 'operator' && <span className="rd-avatar">{initials(name)}</span>}
-      <span><b className="truncate">{name}</b><small>{config.title}</small></span>
-    </a>
-  )
-  const switcher = others.length > 0 && (
-    <div className="op-todo">
-      {others.map((a) => (
-        <a key={a} href={AREAS[a].home}>
-          <ArrowLeftRight size={16} />
-          <span><small>Chuyển sang cổng</small><b>{AREAS[a].title}</b></span>
-        </a>
-      ))}
     </div>
   )
 
@@ -181,16 +145,14 @@ export default function ConsoleLayout({ area, children }: { area: Area; children
           <Logo href={config.home} />
           {!customer && card}
           <NavLinks area={area} active={active} roles={roles} badges={badges} />
-          <div className="o2-side__foot">
-            {switcher}
-            {!customer && identity}
-            <button type="button" className="o2-out" onClick={signOut}><LogOut size={16} /> Đăng xuất</button>
-          </div>
         </aside>
 
         <header className="o2-mhead">
           <Logo href={config.home} />
-          <div className="o2-top__right">{bell}{avatar}</div>
+          <div className="o2-top__right">
+            {bell}
+            <AccountAvatarMenu area={area} tone="light" compact />
+          </div>
         </header>
 
         <main className="o2-main">
@@ -198,34 +160,48 @@ export default function ConsoleLayout({ area, children }: { area: Area; children
             <p className="o2-top__where">{config.title} · <b>{new Date().toLocaleDateString('vi-VN', { weekday: 'long', day: '2-digit', month: '2-digit', year: area === 'operator' ? 'numeric' : undefined, timeZone: 'Asia/Ho_Chi_Minh' })}</b></p>
             <div className="o2-top__right">
               {bell}
-              {avatar}
+              <AccountAvatarMenu area={area} tone="light" />
             </div>
           </div>
-          {children ?? <Outlet />}
+          <PageTransition key={location.pathname} className="grid gap-[inherit] content-start min-w-0">
+            {children ?? <Outlet />}
+          </PageTransition>
         </main>
 
         <nav className="o2-tabbar" aria-label="Điều hướng nhanh">
           {tabs.map(({ href, icon: Icon, label, short }) => (
             <a key={href} href={href} className={`o2-tab ${active === href ? 'is-on' : ''}`} aria-current={active === href ? 'page' : undefined}><Icon size={20} weight={active === href ? 'fill' : 'regular'} />{short ?? label}</a>
           ))}
-          <button type="button" className={`o2-tab ${menuOpen ? 'is-on' : ''}`} onClick={() => setMenuOpen(true)}><Menu size={20} weight={menuOpen ? 'bold' : 'regular'} />Menu</button>
+          <button type="button" className={`o2-tab ${menuOpen ? 'is-on' : ''}`} aria-expanded={menuOpen} onClick={() => setMenuOpen(true)}><Menu size={20} weight={menuOpen ? 'bold' : 'regular'} />Menu</button>
         </nav>
-
-        {menuOpen && (
-          <div className="o2-sheet" role="dialog" aria-modal="true" aria-label="Menu">
-            <div className="o2-sheet__scrim" onClick={() => setMenuOpen(false)} />
-            <div className="o2-sheet__panel">
-              <div className="o2-sheet__head">
-                {customer ? <b>Menu khách hàng</b> : identity}
-                <button type="button" className="rd-iconbtn" onClick={() => setMenuOpen(false)} aria-label="Đóng"><X size={18} /></button>
-              </div>
-              <NavLinks area={area} active={active} roles={roles} badges={badges} onPick={() => setMenuOpen(false)} />
-              {switcher}
-              <button type="button" className="o2-out" onClick={signOut}><LogOut size={16} /> Đăng xuất</button>
-            </div>
-          </div>
-        )}
       </div>
+
+      <div ref={setDrawerHost} />
+      <Dialog.Root open={menuOpen} onOpenChange={setMenuOpen}>
+        <Dialog.Portal container={drawerHost ?? undefined}>
+          <Dialog.Overlay
+            className="op-modal__scrim"
+            style={{ zIndex: 'var(--z-drawer, 60)' }}
+          />
+          <Dialog.Content
+            className="o2-sheet__panel"
+            style={{ position: 'fixed', zIndex: 'calc(var(--z-drawer, 60) + 1)' }}
+            aria-describedby={undefined}
+          >
+            <div className="o2-sheet__head">
+              <Dialog.Title className="rd-h3" style={{ fontSize: '16px', fontWeight: 700 }}>
+                {config.menuLabel}
+              </Dialog.Title>
+              <Dialog.Close asChild>
+                <button type="button" className="rd-iconbtn" aria-label="Đóng">
+                  <X size={18} />
+                </button>
+              </Dialog.Close>
+            </div>
+            <NavLinks area={area} active={active} roles={roles} badges={badges} onPick={() => setMenuOpen(false)} />
+          </Dialog.Content>
+        </Dialog.Portal>
+      </Dialog.Root>
     </Shell>
   )
 }

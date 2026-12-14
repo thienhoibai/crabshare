@@ -77,11 +77,23 @@ public sealed partial class DirectSaleService(AppDbContext db, ICurrentUser me, 
                     break;
                 case "Surplus":
                     var liquidating = batch.Status == "Liquidating";
-                    if (!liquidating && !await db.SalesOrders.AnyAsync(o => o.BatchId == batch.BatchId && o.OrderType == "FinalOrder" && o.Status == "Cancelled", ct))
-                        throw new BusinessRuleException("sale.surplus_not_allowed", "Bán phần dư chỉ khi bên cam kết không mua đơn hàng cuối (BR-182).");
-                    // Lô P: cần quyết định tập thể của nhà đầu tư (BR-182, BR-211); thanh lý sớm đã được biểu quyết (BR-210).
-                    if (batch.BatchMode == "P" && !liquidating && !await Settlement.CollectiveDecisionService.PassedAsync(db, batch.BatchId, "SurplusSale", ct))
-                        throw new BusinessRuleException("sale.surplus_needs_vote", "Lô P cần nhà đầu tư biểu quyết thông qua việc bán phần dư (BR-182, BR-211).");
+                    if (!liquidating && batch.OfftakeBuyerPartyId is null)
+                    {
+                        if (batch.FloorPricePerKg is { } floor && req.PricePerKg < floor &&
+                            !await Settlement.CollectiveDecisionService.PassedAsync(db, batch.BatchId, "SurplusSale", ct))
+                        {
+                            throw new BusinessRuleException("sale.below_floor_needs_vote",
+                                $"Giá bán thấp hơn giá sàn {(long)floor:N0} đ/kg cần nhà đầu tư biểu quyết thông qua (BR-211).");
+                        }
+                    }
+                    else
+                    {
+                        if (!liquidating && !await db.SalesOrders.AnyAsync(o => o.BatchId == batch.BatchId && o.OrderType == "FinalOrder" && o.Status == "Cancelled", ct))
+                            throw new BusinessRuleException("sale.surplus_not_allowed", "Bán phần dư chỉ khi bên cam kết không mua đơn hàng cuối (BR-182).");
+                        // Lô P: cần quyết định tập thể của nhà đầu tư (BR-182, BR-211); thanh lý sớm đã được biểu quyết (BR-210).
+                        if (batch.BatchMode == "P" && !liquidating && !await Settlement.CollectiveDecisionService.PassedAsync(db, batch.BatchId, "SurplusSale", ct))
+                            throw new BusinessRuleException("sale.surplus_needs_vote", "Lô P cần nhà đầu tư biểu quyết thông qua việc bán phần dư (BR-182, BR-211).");
+                    }
                     break;
             }
             long? sourceId = req.SaleReason == "ForfeitResale"

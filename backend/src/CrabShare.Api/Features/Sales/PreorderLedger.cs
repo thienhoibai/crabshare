@@ -28,6 +28,8 @@ public sealed class PreorderLedger(AppDbContext db, IAuditLog audit, TimeProvide
             (o.Status == PreorderStatus.Deposited || o.Status == PreorderStatus.CancelRequested || o.Status == PreorderStatus.PendingDeposit)).ToListAsync(ct);
         foreach (var o in orders)
         {
+            if (o.Status == PreorderStatus.PendingDeposit && o.HoldExpiresAt > now)
+                continue;
             var before = o.Status;
             switch (o.Status)
             {
@@ -41,10 +43,10 @@ public sealed class PreorderLedger(AppDbContext db, IAuditLog audit, TimeProvide
                     o.ForfeitedAt = now;
                     break;
                 default:
-                    // Sau khi Lô mở không nhận cọc mới (BR-086).
+                    // Đơn giữ chỗ đã quá hạn khi Lô mở: huỷ đơn và nhả số lượng.
                     o.Status = PreorderStatus.Cancelled;
                     o.CancelledAt = now;
-                    o.CancelReason = "Lô đã mở trước khi đơn được cọc";
+                    o.CancelReason = "Hết thời gian giữ đơn mà chưa cọc";
                     foreach (var r in await db.PaymentRequests.Where(r => r.OrderId == o.OrderId && r.Status == "Pending").ToListAsync(ct))
                     {
                         r.Status = "Cancelled";
@@ -109,12 +111,22 @@ public sealed class PreorderDepositHandler(AppDbContext db, IAuditLog audit, Par
             log.LogError("Khoản cọc {PaymentRequestId} đã Paid nhưng không có đơn #{OrderId}", request.PaymentRecordId, request.OrderId);
             return;
         }
-        if (order.Status != PreorderStatus.PendingDeposit)
+        var batchClosedForPreorders = order.Batch.Status is "Cancelled" or "Liquidating" or "ClosingNoStock" or "AwaitingSettlement" or "Settling" or "Settlement" or "Closed";
+        if (order.Status != PreorderStatus.PendingDeposit || batchClosedForPreorders)
         {
-            // Đơn đã huỷ trước khi tiền tới: hoàn lại khoản cọc (BR-091).
+            var before = order.Status;
+            if (order.Status == PreorderStatus.PendingDeposit)
+            {
+                order.Status = PreorderStatus.Cancelled;
+                order.CancelledAt = paidAt;
+                order.CancelReason = $"Khoản cọc đến khi Lô đã chuyển sang {order.Batch.Status}";
+                order.UpdatedAt = paidAt;
+                await db.SaveChangesAsync(ct);
+            }
+            // Đơn đã huỷ hoặc Lô không còn nhận đặt trước khi tiền tới: hoàn lại khoản cọc (BR-091).
             await refunds.CreateRefundAsync(request.BatchAccountId, request.Amount, null, order.OrderId,
                 $"Hoàn cọc đến sau khi đơn {order.OrderNo} đã {order.Status}", paidAt, ct);
-            await audit.WriteAsync("sales_order", order.OrderId, "deposit_after_close", new { order.Status }, new { request.ReferenceCode, amount = (long)request.Amount }, paidAt, ct);
+            await audit.WriteAsync("sales_order", order.OrderId, "deposit_after_close", new { Status = before, BatchStatus = order.Batch.Status }, new { request.ReferenceCode, amount = (long)request.Amount }, paidAt, ct);
             return;
         }
         var opened = order.Batch.BatchMode != "P" || order.Batch.Status != "Funding";

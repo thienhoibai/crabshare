@@ -3,7 +3,7 @@ import { Download, Scale } from '../../shared/ui/icons'
 import { useGet, useSend } from '../../shared/api/hooks'
 import { errorMessage, http } from '../../shared/api/http'
 import type { ShipmentLineResponse } from '../../shared/api/api.gen'
-import { DecimalInput, Field, Input, formatDateTime, OpBtn, OpError, OpNote, OpTable } from '../../shared/ui/console'
+import { DecimalInput, Field, Input, formatDateTime, OpBtn, OpError, OpLoading, OpNote, OpTable } from '../../shared/ui/console'
 
 type WeighedCrab = { crabCode: string; size: string | null; grade: string | null; weightG: number | null; measuredAt: string | null; source: string }
 type ReweighResult = { crabCode: string; measuredAt: string; source: string; netG: number }
@@ -39,7 +39,7 @@ export function WeightReport({ shipmentNo, canReweigh }: { shipmentNo: string; c
   }
   return <section className="op-form">
     <div><OpBtn variant="ghost" sm aria-expanded={open} onClick={() => setOpen(!open)}><Scale size={16}/>{open ? 'Thu gọn phiếu cân' : 'Xem phiếu đối chiếu cân'}</OpBtn></div>
-    {open && (report.isError ? <OpError error={report.error} onRetry={() => void report.refetch()}/> : !data ? <p role="status">Đang tải phiếu cân…</p> : <>
+    {open && (report.isError ? <OpError error={report.error} onRetry={() => void report.refetch()}/> : !data ? <OpLoading label="Đang tải phiếu cân…" /> : <>
       <p className="rd-muted">Xuất {formatDateTime(data.dispatchedAt)} · {data.receiptAt ? 'Nhận ' + formatDateTime(data.receiptAt) : 'Chờ cân nhận'}</p>
       <OpTable rows={data.lines} rowKey={l => l.lineId} columns={[
         { key: 'spec', header: 'Quy cách', cell: l => l.specCode },

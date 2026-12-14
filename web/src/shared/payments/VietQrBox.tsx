@@ -48,7 +48,7 @@ export function VietQrBox({ payment, status = 'Pending', onExpire, manualLabel }
       <div className="vq vq--state vq--done" role="status">
         <span className="vq-state__icon"><Check size={26} /></span>
         <b>Đã nhận {formatVnd(payment.amount)}</b>
-        <small>Mã đối chiếu {payment.referenceCode}</small>
+        <small className="op-mono">Mã đối chiếu {payment.referenceCode}</small>
       </div>
     )
   }
@@ -154,7 +154,7 @@ function CopyText({ value, display = value, label }: { value: string; display?: 
   }
   return (
     <span className="vq-copy">
-      <b>{display}</b>
+      <b className="op-mono">{display}</b>
       <button type="button" className="rd-iconbtn" onClick={copy} aria-label={`Sao chép ${label}`}>
         {copied ? <Check size={14} /> : <Copy size={14} />}
       </button>

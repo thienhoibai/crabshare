@@ -1,5 +1,5 @@
 /* Image gallery forms the full-width opening spread, with room for type on the cover. */
-.ldm-hero { --water: #092924; background: var(--water); color: #fbfaf4; }
+.ldm-hero { --water: var(--cs-forest-950, #092924); background: var(--water); color: #fbfaf4; }
 .ldm-hero__layout {
   position: relative; isolation: isolate; display: grid; align-items: center;
   min-height: clamp(500px, 43vw, 744px);
@@ -16,7 +16,7 @@
 .ldm-hero h1 span { display: block; }
 .ldm-hero__lead { max-width: 455px; margin-top: 24px; color: #e1ece4; font-size: clamp(16px, 1.25vw, 19px); line-height: 1.6; }
 .ldm-actions { display: flex; flex-wrap: wrap; align-items: center; gap: 12px; margin-top: 30px; }
-.ldm-actions .ld-btn { gap: 16px; min-height: 50px; border-radius: 5px; }
+.ldm-actions .ld-btn { gap: 16px; min-height: 50px; border-radius: var(--radius-sm, 8px); }
 .ldm-actions .ld-btn--solid { background: #ffc287; color: #222d23; }
 .ldm-actions .ld-btn--solid:hover { background: #ffcf9e; }
 .ldm-actions .ld-btn--ghost { color: white; border-color: #a5b9af; background: rgb(8 36 31 / 78%); }

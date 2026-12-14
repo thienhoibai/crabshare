@@ -1,19 +1,29 @@
-/* /admin/devices — Thiết bị IoT của các hộ nuôi (GET /api/admin/devices): đăng ký, đổi khoá, gỡ. Khoá thiết bị chỉ hiện một lần (BR-116, BR-230).
-   Bảng chỉ có thông tin cần nhìn hằng ngày; chi tiết kỹ thuật và hai thao tác ít dùng nằm trong hộp "Quản lý" của từng thiết bị. */
+/* /admin/devices — Thiết bị IoT của các hộ nuôi (GET /api/admin/devices): đăng ký, đổi khoá, cấp mã ghép nối, gỡ khỏi dàn, gỡ thiết bị. */
 import { useState } from 'react'
-import { KeyRound, Plus, Trash2 } from '../../../shared/ui/icons'
-import type { DeviceRegisteredResponse, DeviceResponse, PagedResultOfAdminOperatorResponse } from '../../../shared/api/api.gen'
+import { KeyRound, LockOpen, Plus, RefreshCw, Trash2 } from '../../../shared/ui/icons'
+import type {
+  DeviceRegisteredResponse, DeviceResponse, PagedResultOfAdminOperatorResponse, PairingCodeIssuedResponse,
+  UnpairRailCameraRequest,
+} from '../../../shared/api/api.gen'
 import {
-  OpBadge, OpBtn, OpConfirm, OpFacts, OpHeading, OpKv, OpModal, OpNote, OpPanel, OpTable, QueryView, Select, StatusBadge,
+  Field, NumberInput, OpBadge, OpBtn, OpConfirm, OpFacts, OpHeading, OpKv, OpModal, OpNote, OpPanel, OpTable, QueryView, Select, StatusBadge,
   formatDateTime, label, options, useGet, useSend,
 } from '../../../shared/ui/console'
+import { useQueryClient } from '@tanstack/react-query'
 import DeviceKeyDialog from './DeviceKeyDialog'
 import DeviceRegisterDialog from './DeviceRegisterDialog'
 import { Cell, extraLabel } from './shared'
 
-type IssuedKey = { deviceCode: string; deviceKey: string; rotated: boolean }
+type IssuedSecret = {
+  deviceCode: string
+  deviceKey?: string | null
+  pairingCode?: string | null
+  pairingCodeExpiresAt?: string | null
+  rotated?: boolean
+  title?: string
+}
 
-function RotateKeyDialog({ device, onClose, onIssued }: { device: DeviceResponse; onClose: () => void; onIssued: (key: IssuedKey) => void }) {
+function RotateKeyDialog({ device, onClose, onIssued }: { device: DeviceResponse; onClose: () => void; onIssued: (key: IssuedSecret) => void }) {
   const rotate = useSend<{ deviceKey: string }, void>('post', `/api/admin/devices/${encodeURIComponent(device.deviceCode)}/rotate-key`, {
     quietError: true,
     onSuccess: (res) => onIssued({ deviceCode: device.deviceCode, deviceKey: res.deviceKey, rotated: true }),
@@ -25,11 +35,79 @@ function RotateKeyDialog({ device, onClose, onIssued }: { device: DeviceResponse
   )
 }
 
+function ReissuePairingDialog({ device, onClose, onIssued }: { device: DeviceResponse; onClose: () => void; onIssued: (res: IssuedSecret) => void }) {
+  const reissue = useSend<PairingCodeIssuedResponse, void>('post', `/api/admin/devices/${encodeURIComponent(device.deviceCode)}/reissue-pairing-code`, {
+    quietError: true,
+    onSuccess: (res) => onIssued({
+      deviceCode: res.device.deviceCode,
+      pairingCode: res.pairingCode,
+      pairingCodeExpiresAt: res.expiresAt,
+      title: `Mã ghép nối mới của ${res.device.deviceCode}`,
+    }),
+  })
+  return (
+    <OpConfirm title={`Cấp lại mã ghép nối · ${device.deviceCode}`} confirmLabel="Cấp mã mới" pending={reissue.isPending} error={reissue.error} onClose={onClose} onConfirm={() => reissue.mutate()}>
+      <OpNote tone="warn">Mã ghép nối cũ sẽ hết hiệu lực ngay. Dùng khi hộ nuôi làm mất mã hoặc mã đã quá hạn.</OpNote>
+    </OpConfirm>
+  )
+}
+
+function UnpairDialog({ device, onClose, onIssued }: { device: DeviceResponse; onClose: () => void; onIssued: (res: IssuedSecret) => void }) {
+  const needsDims = !device.hardwareTiers || !device.hardwareColumns
+  const [tiers, setTiers] = useState<number | null>(device.hardwareTiers ?? null)
+  const [cols, setCols] = useState<number | null>(device.hardwareColumns ?? null)
+  const unpair = useSend<PairingCodeIssuedResponse, UnpairRailCameraRequest>('post', `/api/admin/devices/${encodeURIComponent(device.deviceCode)}/unpair`, {
+    quietError: true,
+    onSuccess: (res) => onIssued({
+      deviceCode: res.device.deviceCode,
+      pairingCode: res.pairingCode,
+      pairingCodeExpiresAt: res.expiresAt,
+      title: `Đã gỡ ${res.device.deviceCode} khỏi dàn`,
+    }),
+  })
+
+  const dimsOk = !needsDims || (tiers !== null && cols !== null && tiers >= 1 && tiers <= 20 && cols >= 1 && cols <= 50)
+
+  return (
+    <OpConfirm
+      title={`Gỡ camera khỏi dàn · ${device.deviceCode}`}
+      confirmLabel="Gỡ khỏi dàn và cấp mã mới"
+      variant="danger"
+      pending={unpair.isPending}
+      disabled={!dimsOk}
+      error={unpair.error}
+      onClose={onClose}
+      onConfirm={() => unpair.mutate({
+        hardwareTiers: needsDims ? tiers : undefined,
+        hardwareColumns: needsDims ? cols : undefined,
+      })}
+    >
+      <OpNote tone="danger">
+        Camera sẽ bị ngắt khỏi dàn <b>{device.scope}</b> và chuyển về trạng thái <b>Chờ gắn dàn</b> kèm mã ghép nối mới. Lịch quét tự động sẽ tắt.
+      </OpNote>
+      {needsDims && (
+        <div className="op-form__row">
+          <Field label="Số tầng thực tế của camera" required>
+            <NumberInput value={tiers} onChange={setTiers} unit="tầng" />
+          </Field>
+          <Field label="Số cột mỗi tầng" required>
+            <NumberInput value={cols} onChange={setCols} unit="cột" />
+          </Field>
+        </div>
+      )}
+    </OpConfirm>
+  )
+}
+
 function RemoveDialog({ device, onClose }: { device: DeviceResponse; onClose: () => void }) {
+  const queryClient = useQueryClient()
   const remove = useSend<DeviceResponse, void>('post', `/api/admin/devices/${encodeURIComponent(device.deviceCode)}/remove`, {
     quietError: true,
     success: `Đã gỡ thiết bị ${device.deviceCode}.`,
-    onSuccess: onClose,
+    onSuccess: () => {
+      void queryClient.invalidateQueries({ queryKey: ['/api/admin/devices'] })
+      onClose()
+    },
   })
   return (
     <OpConfirm title={`Gỡ thiết bị ${device.deviceCode}`} confirmLabel="Gỡ thiết bị" variant="danger" pending={remove.isPending} error={remove.error} onClose={onClose} onConfirm={() => remove.mutate()}>
@@ -66,20 +144,54 @@ function StationSharing({ device }: { device: DeviceResponse }) {
   </section>
 }
 
-/** Chi tiết kỹ thuật của một thiết bị và hai thao tác ít dùng: đổi khoá, gỡ. */
-function ManageDialog({ device, farm, onClose, onRotate, onRemove }: {
+function scopeText(d: DeviceResponse) {
+  if (d.deviceType === 'RailCamera' && d.status === 'PendingPairing') {
+    const t = d.hardwareTiers ?? '?'
+    const c = d.hardwareColumns ?? '?'
+    const total = d.hardwareTiers && d.hardwareColumns ? d.hardwareTiers * d.hardwareColumns : '?'
+    return `Chờ gắn · ${t}×${c} (${total} hộp)`
+  }
+  const base = `${extraLabel('scopeType', d.scopeType)} ${d.scope}`
+  if (d.deviceType === 'RailCamera' && d.hardwareTiers && d.hardwareColumns) {
+    return `${base} · ${d.hardwareTiers}×${d.hardwareColumns}`
+  }
+  return base
+}
+
+/** Chi tiết kỹ thuật của một thiết bị và các thao tác quản trị (đổi khoá, cấp mã ghép nối, gỡ khỏi dàn, gỡ thiết bị). */
+function ManageDialog({
+  device, farm, onClose, onRotate, onReissuePairing, onUnpair, onRemove,
+}: {
   device: DeviceResponse
   farm: string
   onClose: () => void
   onRotate: () => void
+  onReissuePairing: () => void
+  onUnpair: () => void
   onRemove: () => void
 }) {
+  const isRail = device.deviceType === 'RailCamera'
+  const canUnpair = isRail && (device.status === 'Active' || device.status === 'Offline')
+  const canReissue = isRail && device.status === 'PendingPairing'
+
   return (
     <OpModal title={device.deviceCode} sub={`${label('deviceType', device.deviceType)} · ${farm}`} onClose={onClose}>
       <OpKv items={[
-        { label: 'Phạm vi', value: `${extraLabel('scopeType', device.scopeType)} ${device.scope}` },
+        { label: 'Phạm vi', value: scopeText(device) },
+        ...(device.hardwareTiers && device.hardwareColumns ? [{
+          label: 'Kích thước dàn phần cứng',
+          value: `${device.hardwareTiers} tầng × ${device.hardwareColumns} cột (${device.hardwareTiers * device.hardwareColumns} hộp)`,
+        }] : []),
+        ...(device.status === 'PendingPairing' && device.pairingCodeExpiresAt ? [{
+          label: 'Hạn mã ghép nối',
+          value: formatDateTime(device.pairingCodeExpiresAt),
+        }] : []),
+        ...(device.pairedAt ? [{
+          label: 'Ngày gắn dàn',
+          value: formatDateTime(device.pairedAt),
+        }] : []),
         { label: 'Nguồn dữ liệu', value: extraLabel('deviceSource', device.source) },
-        ...(device.deviceType === 'RailCamera' ? [{
+        ...(isRail ? [{
           label: 'Lịch quét tự động',
           value: device.autoScanEnabled && device.autoScanTimes?.length ? `Bật · ${device.autoScanTimes.join(', ')}` : 'Tắt',
         }] : []),
@@ -91,6 +203,12 @@ function ManageDialog({ device, farm, onClose, onRotate, onRemove }: {
       {device.status !== 'Removed' && device.deviceType === 'Station' && <StationSharing device={device} />}
       {device.status !== 'Removed' && (
         <div className="op-modal__foot">
+          {canReissue && (
+            <OpBtn variant="ghost" onClick={onReissuePairing}><RefreshCw size={16} /> Cấp lại mã ghép nối</OpBtn>
+          )}
+          {canUnpair && (
+            <OpBtn variant="ghost" onClick={onUnpair}><LockOpen size={16} /> Gỡ khỏi dàn</OpBtn>
+          )}
           <OpBtn variant="ghost" onClick={onRotate}><KeyRound size={16} /> Đổi khoá</OpBtn>
           <OpBtn variant="danger" onClick={onRemove}><Trash2 size={16} /> Gỡ thiết bị</OpBtn>
         </div>
@@ -100,23 +218,36 @@ function ManageDialog({ device, farm, onClose, onRotate, onRemove }: {
 }
 
 export default function DevicesPage() {
+  const queryClient = useQueryClient()
   const [operatorId, setOperatorId] = useState('')
   const [type, setType] = useState('')
   const [status, setStatus] = useState('')
   const [registering, setRegistering] = useState(false)
   const [managing, setManaging] = useState<DeviceResponse | null>(null)
   const [rotating, setRotating] = useState<DeviceResponse | null>(null)
+  const [reissuing, setReissuing] = useState<DeviceResponse | null>(null)
+  const [unpairing, setUnpairing] = useState<DeviceResponse | null>(null)
   const [removing, setRemoving] = useState<DeviceResponse | null>(null)
-  const [issued, setIssued] = useState<IssuedKey | null>(null)
+  const [issued, setIssued] = useState<IssuedSecret | null>(null)
 
   const devices = useGet<DeviceResponse[]>('/api/admin/devices', { operatorId })
   const operators = useGet<PagedResultOfAdminOperatorResponse>('/api/admin/operators', { PageSize: 100 })
   const farms = operators.data?.items ?? []
-  const farmName = (id: number) => farms.find((o) => o.operatorId === id)?.legalName ?? `Hộ nuôi số ${id}`
+  const farmName = (id: number | null) =>
+    id == null ? 'Chưa gắn hộ nuôi' : (farms.find((o) => o.operatorId === id)?.legalName ?? `Hộ nuôi số ${id}`)
+
+  const refreshDevices = () => { void queryClient.invalidateQueries({ queryKey: ['/api/admin/devices'] }) }
 
   const onRegistered = (res: DeviceRegisteredResponse) => {
     setRegistering(false)
-    setIssued({ deviceCode: res.device.deviceCode, deviceKey: res.deviceKey, rotated: false })
+    refreshDevices()
+    setIssued({
+      deviceCode: res.device.deviceCode,
+      deviceKey: res.deviceKey,
+      pairingCode: res.pairingCode,
+      pairingCodeExpiresAt: res.pairingCodeExpiresAt,
+      rotated: false,
+    })
   }
 
   return (
@@ -144,13 +275,15 @@ export default function DevicesPage() {
         {(list) => {
           const rows = list.filter((d) => (!type || d.deviceType === type) && (!status || d.status === status))
           const inUse = list.filter((d) => d.status !== 'Removed')
+          const pending = list.filter((d) => d.status === 'PendingPairing').length
           const offline = list.filter((d) => d.status === 'Offline').length
-          const due = inUse.filter((d) => d.calibrationDue).length
+          const due = inUse.filter((d) => d.status !== 'PendingPairing' && d.calibrationDue).length
           return (
             <>
               <OpFacts items={[
                 { label: 'Đang dùng', value: inUse.length },
                 { label: 'Đang hoạt động', value: list.filter((d) => d.status === 'Active').length, tone: 'ok' },
+                ...(pending ? [{ label: 'Chờ gắn dàn', value: pending, tone: 'warn' as const }] : []),
                 { label: 'Mất kết nối', value: offline, tone: offline ? 'danger' : undefined },
                 { label: 'Đến hạn hiệu chuẩn', value: due, tone: due ? 'warn' : undefined },
               ]} />
@@ -161,13 +294,13 @@ export default function DevicesPage() {
                   empty={list.length === 0 ? 'Chưa có thiết bị nào' : 'Không có thiết bị nào khớp bộ lọc'}
                   columns={[
                     { key: 'code', header: 'Thiết bị', cell: (d) => <Cell main={<b className="op-mono">{d.deviceCode}</b>} sub={`${label('deviceType', d.deviceType)} · ${farmName(d.operatorId)}`} /> },
-                    { key: 'scope', header: 'Phạm vi', cell: (d) => `${extraLabel('scopeType', d.scopeType)} ${d.scope}` },
+                    { key: 'scope', header: 'Phạm vi', cell: (d) => scopeText(d) },
                     {
                       key: 'status', header: 'Trạng thái',
                       cell: (d) => (
                         <span className="op-inline">
                           <StatusBadge kind="device" value={d.status} />
-                          {d.calibrationDue && d.status !== 'Removed' && <OpBadge tone="warn">Đến hạn hiệu chuẩn</OpBadge>}
+                          {d.calibrationDue && d.status !== 'Removed' && d.status !== 'PendingPairing' && <OpBadge tone="warn">Đến hạn hiệu chuẩn</OpBadge>}
                         </span>
                       ),
                     },
@@ -189,10 +322,14 @@ export default function DevicesPage() {
           farm={farmName(managing.operatorId)}
           onClose={() => setManaging(null)}
           onRotate={() => { setRotating(managing); setManaging(null) }}
+          onReissuePairing={() => { setReissuing(managing); setManaging(null) }}
+          onUnpair={() => { setUnpairing(managing); setManaging(null) }}
           onRemove={() => { setRemoving(managing); setManaging(null) }}
         />
       )}
-      {rotating && <RotateKeyDialog device={rotating} onClose={() => setRotating(null)} onIssued={(key) => { setRotating(null); setIssued(key) }} />}
+      {rotating && <RotateKeyDialog device={rotating} onClose={() => setRotating(null)} onIssued={(key) => { setRotating(null); refreshDevices(); setIssued(key) }} />}
+      {reissuing && <ReissuePairingDialog device={reissuing} onClose={() => setReissuing(null)} onIssued={(secret) => { setReissuing(null); refreshDevices(); setIssued(secret) }} />}
+      {unpairing && <UnpairDialog device={unpairing} onClose={() => setUnpairing(null)} onIssued={(secret) => { setUnpairing(null); refreshDevices(); setIssued(secret) }} />}
       {removing && <RemoveDialog device={removing} onClose={() => setRemoving(null)} />}
       {issued && <DeviceKeyDialog {...issued} onClose={() => setIssued(null)} />}
     </>

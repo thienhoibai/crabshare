@@ -1,14 +1,14 @@
 :root {
   --inv-font-body: var(--font-sans);
-  --inv-space-xs: 8px;
-  --inv-space-sm: 12px;
-  --inv-space-md: 16px;
-  --inv-space-lg: 24px;
-  --inv-radius: 16px;
+  --inv-space-xs: var(--space-2, 8px);
+  --inv-space-sm: var(--space-3, 12px);
+  --inv-space-md: var(--space-4, 16px);
+  --inv-space-lg: var(--space-6, 24px);
+  --inv-radius: var(--radius-lg, 18px);
 }
 
 .o2--investor {
-  --inv-focus: var(--fg);
-  --inv-selected: color-mix(in srgb, var(--accent) 12%, var(--surface));
-  --inv-rule: color-mix(in srgb, var(--fg) 18%, var(--surface));
+  --inv-focus: var(--cs-accent, var(--accent));
+  --inv-selected: color-mix(in srgb, var(--cs-accent, var(--accent)) 12%, var(--cs-surface, var(--surface)));
+  --inv-rule: var(--cs-line-strong, var(--line));
 }
