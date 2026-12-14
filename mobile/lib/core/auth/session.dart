@@ -119,11 +119,15 @@ class SessionController extends Notifier<SessionState> {
   }
 
   Future<void> signIn(String token, AppUser user) async {
-    await _storage.write(
-      key: _key,
-      value: jsonEncode({'token': token, 'user': user.toJson()}),
-    );
     if (ref.mounted) state = SessionState(token: token, user: user);
+    try {
+      await _storage.write(
+        key: _key,
+        value: jsonEncode({'token': token, 'user': user.toJson()}),
+      );
+    } catch (_) {
+      /* Bỏ qua lỗi Web Crypto khi mở Flutter Web qua HTTP LAN không phải HTTPS. */
+    }
   }
 
   Future<void> updateUser(AppUser user) async {
@@ -134,7 +138,11 @@ class SessionController extends Notifier<SessionState> {
 
   Future<void> signOut() async {
     state = const SessionState();
-    await _storage.delete(key: _key);
+    try {
+      await _storage.delete(key: _key);
+    } catch (_) {
+      /* Bỏ qua lỗi Web Crypto trên trình duyệt HTTP LAN. */
+    }
   }
 }
 
