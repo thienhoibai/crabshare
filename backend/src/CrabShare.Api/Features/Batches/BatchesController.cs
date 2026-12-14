@@ -63,6 +63,10 @@ public sealed class BatchesController(BatchService batches, BatchExploreService 
     public async Task<IActionResult> RecordActualCost(string code, CostActualRequest req, CancellationToken ct)
         => StatusCode(StatusCodes.Status201Created, new { costActualId = await batches.RecordActualCostAsync(code, req, ct) });
 
+    [HttpGet("cost-norms"), AllowAnonymous]
+    [EndpointSummary("Định mức chi phí sản xuất (thức ăn, điện nước RAS) và ngưỡng cảnh báo hiện hành (BR-217)")]
+    public Task<CostNormConfigResponse> CostNorms(CancellationToken ct) => batches.GetCostNormsAsync(ct);
+
     [HttpGet("/api/specs"), AllowAnonymous]
     [EndpointSummary("Bảng quy cách hàng (SKU) dùng cho chào giá và đặt trước (BR-043)")]
     public async Task<ActionResult<IReadOnlyList<SpecResponse>>> Specs([FromQuery] string? crabType, CancellationToken ct)

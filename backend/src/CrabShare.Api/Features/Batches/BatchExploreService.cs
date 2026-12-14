@@ -22,6 +22,7 @@ public sealed class ExploreBatchQuery
 public sealed record ExploreOffer(string SpecCode, string SpecName, string SizeCode, string GradeCode, long PricePerKg, int ConversionWeightG,
     int OfferedQuantity);
 public sealed record ExploreCostCategory(string Category, long Amount);
+public sealed record ExploreCostNote(string Category, string Description, string Level, decimal? DeviationPct, string? Basis, string? Message);
 public sealed record ExploreBatchResponse(
     string BatchCode, string BatchMode, string Status, string Title, string CrabType, string ExecutorName,
     int PlannedQuantity, int? FundedQuantity, bool HasHolding, short? HoldingDays, short? SaleDays, int? ExpectedAvgWeightG, string? ExpectedGrade,
@@ -33,7 +34,8 @@ public sealed record ExploreBatchResponse(
     DateTimeOffset? FundingOpenAt, DateTimeOffset? FundingDeadline, DateTimeOffset? PreorderDeadline,
     IReadOnlyList<ExploreCostCategory>? CostByCategory, PublicFarmProfile? PublicFarm = null,
     int? MinOrderCrabs = null, decimal? DepositPct = null,
-    long? MinViableCapital = null, decimal? SurvivalThresholdPct = null, decimal? BaseRemunerationPct = null);
+    long? MinViableCapital = null, decimal? SurvivalThresholdPct = null, decimal? BaseRemunerationPct = null,
+    long? PeerMedianCostPerCrab = null, int PeerBatchCount = 0, IReadOnlyList<ExploreCostNote>? CostNotes = null);
 
 /// <summary>
 /// Trang gọi vốn và trang đặt trước (BR-056, BR-084, BR-220). Chỉ số đã phát sinh, giá và rủi ro; không có lợi nhuận hay lợi suất kỳ vọng
@@ -126,6 +128,41 @@ public sealed class BatchExploreService(AppDbContext db, TimeProvider clock, IBa
         }
         decimal? depositPct = b.OfftakeDepositPct > 0 ? b.OfftakeDepositPct : paramDepositRatePct;
 
+        long? peerMedianCostPerCrab = null;
+        var peerBatchCount = 0;
+        IReadOnlyList<ExploreCostNote>? costNotes = null;
+        if (detail && b.BatchMode == "P")
+        {
+            var peerCosts = await db.Batches.AsNoTracking()
+                .Where(p => p.BatchId != b.BatchId && p.BatchMode == "P" && p.CrabType == b.CrabType &&
+                            p.ApprovedAt != null && PublishedStatuses.Contains(p.Status) && p.StandardCostPerCrab != null && p.StandardCostPerCrab > 0)
+                .Select(p => (long)p.StandardCostPerCrab!.Value)
+                .OrderBy(x => x)
+                .ToListAsync(ct);
+            peerBatchCount = peerCosts.Count;
+            if (peerCosts.Count > 0)
+            {
+                var mid = peerCosts.Count / 2;
+                peerMedianCostPerCrab = peerCosts.Count % 2 == 1
+                    ? peerCosts[mid]
+                    : (peerCosts[mid - 1] + peerCosts[mid]) / 2;
+            }
+            if (cost is not null && b.HasHolding)
+            {
+                var normCfg = parameters is not null
+                    ? await CostNormEvaluator.LoadAsync(parameters, moment, ct)
+                    : CostNormEvaluator.DefaultConfig;
+                var (itemAssessments, _) = CostNormEvaluator.EvaluateSaved(b, cost.StandardCostItems.ToList(), normCfg);
+                var notes = cost.StandardCostItems
+                    .OrderBy(i => i.CostRecordId)
+                    .Select(i => (Item: i, Eval: itemAssessments.GetValueOrDefault(i.CostRecordId)))
+                    .Where(x => x.Eval is not null && x.Eval.Level != "Ok")
+                    .Select(x => new ExploreCostNote(x.Item.Category, x.Item.Description, x.Eval!.Level, x.Eval.DeviationPct, x.Item.Basis, x.Eval.Message))
+                    .ToList();
+                if (notes.Count > 0) costNotes = notes;
+            }
+        }
+
         var target = (long)b.TargetCapital;
         return new ExploreBatchResponse(b.BatchCode, b.BatchMode, b.Status, b.Title, b.CrabType,
             b.ExecutorPartyId is { } e ? names.GetValueOrDefault(e, "") : "", b.SeedQuantity, b.FundedQuantity, b.HasHolding,
@@ -141,7 +178,8 @@ public sealed class BatchExploreService(AppDbContext db, TimeProvider clock, IBa
             minOrderCrabs, depositPct,
             b.BatchMode == "P" ? (long)b.MinViableCapital : null,
             b.BatchMode == "P" ? b.SurvivalThresholdPct : null,
-            b.BatchMode == "P" ? b.BaseRemunerationPct : null);
+            b.BatchMode == "P" ? b.BaseRemunerationPct : null,
+            peerMedianCostPerCrab, peerBatchCount, costNotes);
     }
 
     /// <summary>BR-055: lô P bán trước được số con đã có vốn (phần nguyên của vốn đã xác nhận ÷ Chi phí chuẩn mỗi con);

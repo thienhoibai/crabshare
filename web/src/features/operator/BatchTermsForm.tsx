@@ -9,6 +9,7 @@ import { ArrowRight, Clock, Save } from '../../shared/ui/icons'
 import type {
   BatchRequest,
   BatchResponse,
+  CostNormConfigResponse,
   CostPlanRequest,
   PartySiteResponse,
   SpecResponse,
@@ -42,6 +43,7 @@ import { todayIso, type FarmBoxPage } from './opA'
 import {
   CA_MAU_CRAB_ARCHETYPES,
   DEFAULT_BASE_REMUNERATION_PCT,
+  DEFAULT_COST_NORM_CONFIG,
   DEFAULT_SURVIVAL_THRESHOLD_PCT,
   MAX_BASE_REMUNERATION_PCT,
   MAX_SURVIVAL_THRESHOLD_PCT,
@@ -199,6 +201,8 @@ export default function BatchTermsForm({
   const sites = useGet<PartySiteResponse[]>('/api/me/sites')
   const availableBoxes = useGet<FarmBoxPage>('/api/boxes', { status: 'Available', pageSize: 1 }, { retry: false })
   const specs = useGet<SpecResponse[]>('/api/specs', { crabType: f.crabType })
+  const costNormsQuery = useGet<CostNormConfigResponse>('/api/batches/cost-norms', undefined, { retry: false })
+  const costNorms = costNormsQuery.data ?? DEFAULT_COST_NORM_CONFIG
 
   const saveAll = useMutation<BatchResponse, unknown, { batchBody: BatchRequest; costBody: CostPlanRequest }>({
     retry: false,
@@ -273,7 +277,7 @@ export default function BatchTermsForm({
   const leadDaysInvalid =
     f.sourcingLeadDays !== null && (f.sourcingLeadDays < 1 || f.sourcingLeadDays > 15)
 
-  const costMetrics = computeCostPlanMetrics(f.costPlan, f.plannedQuantity, f.holdingDays)
+  const costMetrics = computeCostPlanMetrics(f.costPlan, f.plannedQuantity, f.holdingDays, costNorms)
   const minCapitalPctInvalid =
     f.minCapitalPct !== null && (f.minCapitalPct < 50 || f.minCapitalPct > 100)
   const minViable = computeMinViableFromPct(
@@ -416,7 +420,7 @@ export default function BatchTermsForm({
       settlementBasis: 'StandardCost',
       offers: offersReq,
     }
-    const costBody = costPlanDraftToRequest(f.costPlan, f.plannedQuantity, f.holdingDays)
+    const costBody = costPlanDraftToRequest(f.costPlan, f.plannedQuantity, f.holdingDays, costNorms)
     saveAll.mutate({ batchBody, costBody })
   }
 
@@ -581,6 +585,7 @@ export default function BatchTermsForm({
           value={f.costPlan}
           onChange={(next) => set('costPlan', next)}
           metrics={costMetrics}
+          norms={costNorms}
           showMissing={attempted}
         />
 

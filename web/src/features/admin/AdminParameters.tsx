@@ -18,16 +18,20 @@ const OTHER = 'Khác'
 const groupOf = (key: string) => PARAMETER_META[key]?.group ?? OTHER
 const nameOf = (s: { key: string; label: string }) => PARAMETER_META[s.key]?.name ?? s.label
 
+const metaOrder = new Map(Object.keys(PARAMETER_META).map((k, i) => [k, i]))
+
 /** Gom các dòng theo khoá: giá trị đang hiệu lực, các giá trị đã hẹn, các giá trị cũ. */
 function byKey(rows: ParameterValueResponse[]): KeyState[] {
   const now = Date.now()
   const map = new Map<string, ParameterValueResponse[]>()
   for (const row of rows) map.set(row.key, [...(map.get(row.key) ?? []), row])
-  return [...map.entries()].map(([key, list]) => {
-    const sorted = [...list].sort((a, b) => Date.parse(b.effectiveFrom) - Date.parse(a.effectiveFrom))
-    const past = sorted.filter((r) => Date.parse(r.effectiveFrom) <= now)
-    return { key, label: list[0].label, current: past[0] ?? null, scheduled: sorted.filter((r) => Date.parse(r.effectiveFrom) > now).reverse(), old: past.slice(1) }
-  })
+  return [...map.entries()]
+    .sort(([a], [b]) => (metaOrder.get(a) ?? 999) - (metaOrder.get(b) ?? 999))
+    .map(([key, list]) => {
+      const sorted = [...list].sort((a, b) => Date.parse(b.effectiveFrom) - Date.parse(a.effectiveFrom))
+      const past = sorted.filter((r) => Date.parse(r.effectiveFrom) <= now)
+      return { key, label: list[0].label, current: past[0] ?? null, scheduled: sorted.filter((r) => Date.parse(r.effectiveFrom) > now).reverse(), old: past.slice(1) }
+    })
 }
 
 export default function AdminParameters() {

@@ -13,7 +13,7 @@ export interface ParameterMeta {
   help: string
 }
 
-export const PARAMETER_GROUPS = ['Góp vốn', 'Đặt trước', 'Khiếu nại', 'Cảnh báo', 'Thiết bị']
+export const PARAMETER_GROUPS = ['Góp vốn', 'Đặt trước', 'Định mức chi phí', 'Khiếu nại', 'Cảnh báo', 'Thiết bị']
 
 export const PARAMETER_META: Record<string, ParameterMeta> = {
   PlatformFeeRatePct: { group: 'Góp vốn', name: 'Phí nền tảng', unit: '%', min: 0, max: 20, help: 'Tính trên doanh thu thực thu của Lô P.' }, // BR-188
@@ -34,6 +34,16 @@ export const PARAMETER_META: Record<string, ParameterMeta> = {
   DeviceOfflineMinutes: { group: 'Thiết bị', name: 'Thời gian coi là mất kết nối', unit: 'phút', min: 1, max: 10_080, help: 'Thiết bị không gửi dữ liệu quá thời gian này.' }, // BR-118, BR-231
   CalibrationPeriodDays: { group: 'Thiết bị', name: 'Kỳ hiệu chuẩn thiết bị', unit: 'ngày', min: 1, max: 365, help: 'Thiết bị đo phải hiệu chuẩn lại trong kỳ này.' }, // BR-225, BR-229
   AiConfidenceThreshold: { group: 'Thiết bị', name: 'Ngưỡng tin cậy của AI đo mai', unit: '', min: 0, max: 1, help: 'Từ 0 đến 1. Thấp hơn ngưỡng thì đo tay.' }, // BR-153, BR-226
+  FeedPctMinPerDay: { group: 'Định mức chi phí', name: 'Khẩu phần thức ăn tối thiểu chuẩn', unit: '%', min: 0.5, max: 10, help: 'Tỷ lệ thức ăn tối thiểu (% khối lượng đàn/ngày); thấp hơn mức này cần giải trình.' },
+  FeedPctDefaultPerDay: { group: 'Định mức chi phí', name: 'Khẩu phần thức ăn tự tính mặc định', unit: '%', min: 1, max: 10, help: 'Tỷ lệ % khối lượng đàn/ngày dùng để tự tính lượng thức ăn cả vụ.' },
+  FeedPctMaxPerDay: { group: 'Định mức chi phí', name: 'Khẩu phần thức ăn tối đa chuẩn', unit: '%', min: 2, max: 15, help: 'Mức trần chuẩn (% khối lượng đàn/ngày); vượt mức này phải nhập căn cứ giải trình.' },
+  FeedPctHardCapPerDay: { group: 'Định mức chi phí', name: 'Trần sinh học chặn cứng thức ăn', unit: '%', min: 5, max: 20, help: 'Ngưỡng chặn cứng (% khối lượng đàn/ngày); vượt mức này hệ thống từ chối lưu.' },
+  FeedUnitPriceRefVnd: { group: 'Định mức chi phí', name: 'Đơn giá thức ăn tham chiếu', unit: 'đ', min: 5_000, max: 200_000, help: 'Đơn giá tham chiếu (đ/kg) dùng tự tính và so sánh độ lệch giá thức ăn.' },
+  FeedUnitPriceHardMaxVnd: { group: 'Định mức chi phí', name: 'Trần đơn giá thức ăn chặn cứng', unit: 'đ', min: 20_000, max: 500_000, help: 'Mức giá tối đa cho phép (đ/kg); vượt mức này hệ thống từ chối lưu.' },
+  UtilitiesRateDefaultVnd: { group: 'Định mức chi phí', name: 'Định mức điện, nước RAS mặc định', unit: 'đ', min: 100, max: 20_000, help: 'Chi phí điện nước RAS chuẩn (đ/hộp/ngày) dùng tự tính và làm mốc đối chiếu.' },
+  UtilitiesRateHardMaxVnd: { group: 'Định mức chi phí', name: 'Trần điện, nước RAS chặn cứng', unit: 'đ', min: 500, max: 50_000, help: 'Chi phí điện nước tối đa (đ/hộp/ngày); vượt mức này hệ thống từ chối lưu.' },
+  CostDeviationYellowPct: { group: 'Định mức chi phí', name: 'Ngưỡng vàng lệch định mức giá thức ăn & điện nước', unit: '%', min: 5, max: 100, help: 'Vượt quá % này so với đơn giá thức ăn tham chiếu hoặc định mức điện, nước RAS sẽ gắn cờ Vàng và bắt buộc nhập căn cứ giải trình.' },
+  CostDeviationRedPct: { group: 'Định mức chi phí', name: 'Ngưỡng đỏ (rủi ro cao) vượt định mức giá thức ăn & điện nước', unit: '%', min: 10, max: 200, help: 'Vượt quá % này so với đơn giá thức ăn tham chiếu hoặc định mức điện, nước RAS sẽ gắn cờ Đỏ để Quản trị kiểm tra kỹ trước khi duyệt Lô.' },
 }
 
 /** Giá trị kèm đơn vị: 1.000.000 đ, 30 phút, 2 %, 0,8. */

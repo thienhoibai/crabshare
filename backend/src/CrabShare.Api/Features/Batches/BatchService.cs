@@ -507,6 +507,9 @@ public sealed class BatchService(AppDbContext db, ICurrentUser me, TimeProvider 
     }
 
     // ---------- kế hoạch chi phí và mốc giải ngân ----------
+    public Task<CostNormConfigResponse> GetCostNormsAsync(CancellationToken ct)
+        => CostNormEvaluator.LoadAsync(parameters, null, ct);
+
     public Task<BatchResponse> SaveCostPlanAsync(string code, CostPlanRequest req, CancellationToken ct)
         => WriteAsync(code, async (_, batch) =>
         {
@@ -519,6 +522,11 @@ public sealed class BatchService(AppDbContext db, ICurrentUser me, TimeProvider 
                 if (req.Milestones is { Count: > 0 } && milestones.Where(m => m.Kind == "Receipt").Sum(m => m.Pct) > 95m)
                     throw new BusinessRuleException("batch.milestone_receipt_too_high", "Tỷ lệ giải ngân mốc nhận cua không được vượt quá 95%.");
                 ValidateModePCostItems(batch, req.Items);
+                var costNorms = await CostNormEvaluator.LoadAsync(parameters, null, ct);
+                CostNormEvaluator.ValidateModeP(batch, req.Items, costNorms);
+                var (totalFarmBoxes, concurrentBatches) = await LoadFarmOverlapContextAsync(batch, ct);
+                var utilTotal = req.Items.Where(i => i.Category == "Utilities").Sum(i => Amount(i.Quantity, i.UnitPrice));
+                CostNormEvaluator.ValidateFarmUtilitiesOverlap(batch, utilTotal, totalFarmBoxes, concurrentBatches, costNorms);
             }
             var before = await ResponseAsync(batch!, ct);
             var cost = await CostAsync(batch!.BatchId, ct);
@@ -783,7 +791,15 @@ public sealed class BatchService(AppDbContext db, ICurrentUser me, TimeProvider 
             Basis = i.Basis, CostBearer = i.CostBearer ?? "Batch",
         }).ToList();
         ValidateCostItems(costItems);
-        if (batch.BatchMode == "P") ValidateModePCostItems(batch, costItems);
+        if (batch.BatchMode == "P")
+        {
+            ValidateModePCostItems(batch, costItems);
+            var costNorms = await CostNormEvaluator.LoadAsync(parameters, batch.FundingOpenAt ?? batch.ApprovedAt, ct);
+            CostNormEvaluator.ValidateModeP(batch, costItems, costNorms);
+            var (totalFarmBoxes, concurrentBatches) = await LoadFarmOverlapContextAsync(batch, ct);
+            var utilTotal = costItems.Where(i => i.Category == "Utilities").Sum(i => Amount(i.Quantity, i.UnitPrice));
+            CostNormEvaluator.ValidateFarmUtilitiesOverlap(batch, utilTotal, totalFarmBoxes, concurrentBatches, costNorms);
+        }
         ValidateMilestones(cost.TranchePlans.Select(p => new MilestoneRequest
         {
             No = p.TrancheNo, Kind = p.MilestoneKind ?? "Custom", Name = p.MilestoneName ?? $"Mốc {p.TrancheNo}", Pct = p.Pct ?? 0,
@@ -903,6 +919,64 @@ public sealed class BatchService(AppDbContext db, ICurrentUser me, TimeProvider 
         return new(items, page.Page, page.PageSize, page.Total);
     }
 
+    private async Task<(int TotalFarmBoxes, List<ConcurrentBatchUtilitiesResponse> ConcurrentBatches)> LoadFarmOverlapContextAsync(
+        Batch current, CancellationToken ct)
+    {
+        if (current.BatchMode != "P" || !current.HasHolding)
+            return (0, []);
+
+        var todayVn = DateOnly.FromDateTime(clock.GetUtcNow().ToOffset(VnOffset).DateTime);
+        var (curStart, curEnd) = CostNormEvaluator.ResolveHoldingWindow(current, todayVn);
+
+        var totalFarmBoxes = await db.PhysicalSlots.AsNoTracking()
+            .CountAsync(s => s.OperatorId == current.OperatorId && !s.SlotCode.StartsWith("~") &&
+                             s.Status != "Removed" && s.Status != "Inactive", ct);
+
+        string[] activeStatuses = ["PendingApproval", "Funding", "Sourcing", "Stocked", "InProduction"];
+        var peers = await db.Batches.AsNoTracking()
+            .Where(b => b.BatchId != current.BatchId &&
+                        b.OperatorId == current.OperatorId &&
+                        b.BatchMode == "P" &&
+                        b.HasHolding &&
+                        activeStatuses.Contains(b.Status) &&
+                        (current.DispatchSiteId == null || b.DispatchSiteId == null || b.DispatchSiteId == current.DispatchSiteId))
+            .OrderByDescending(b => b.BatchId)
+            .ToListAsync(ct);
+
+        if (peers.Count == 0) return (totalFarmBoxes, []);
+
+        var peerIds = peers.Select(p => p.BatchId).ToList();
+        var versions = await db.StandardCostVersions.AsNoTracking()
+            .Where(v => peerIds.Contains(v.BatchId) && v.Status != "Superseded")
+            .Include(v => v.StandardCostItems)
+            .ToListAsync(ct);
+
+        var versionByBatch = versions.GroupBy(v => v.BatchId)
+            .ToDictionary(g => g.Key, g => g.OrderByDescending(v => v.Status == "Locked" ? 2 : v.Status == "Submitted" ? 1 : 0)
+                .ThenByDescending(v => v.VersionNo).First());
+
+        var overlapping = new List<ConcurrentBatchUtilitiesResponse>();
+        foreach (var peer in peers)
+        {
+            var (pStart, pEnd) = CostNormEvaluator.ResolveHoldingWindow(peer, todayVn);
+            if (!CostNormEvaluator.RangesOverlap(curStart, curEnd, pStart, pEnd)) continue;
+
+            if (!versionByBatch.TryGetValue(peer.BatchId, out var ver)) continue;
+            var utilTotal = ver.StandardCostItems.Where(i => i.Category == "Utilities")
+                .Sum(i => Amount(i.Quantity, i.UnitPrice));
+            if (utilTotal <= 0) continue;
+
+            var days = Math.Max(1, (int)peer.CycleDays);
+            var boxes = Math.Max(1, peer.FundedQuantity ?? peer.SeedQuantity);
+            var daily = (long)decimal.Round((decimal)utilTotal / days, 0, MidpointRounding.AwayFromZero);
+            var rate = (long)decimal.Round((decimal)utilTotal / (boxes * days), 0, MidpointRounding.AwayFromZero);
+            overlapping.Add(new ConcurrentBatchUtilitiesResponse(
+                peer.BatchCode, peer.Title, peer.Status, boxes, pStart, pEnd, daily, rate));
+        }
+
+        return (totalFarmBoxes, overlapping);
+    }
+
     /// <summary>BR-026: Lô có lưu nuôi thì sản lượng kế hoạch không vượt số hộp trống đã đánh số của trại.</summary>
     private async Task EnsureFreeBoxesAsync(long operatorId, long? currentBatchId, int plannedQuantity, CancellationToken ct)
     {
@@ -948,13 +1022,33 @@ public sealed class BatchService(AppDbContext db, ICurrentUser me, TimeProvider 
             var total = CostTotal(cost.StandardCostItems);
             var perCrab = b.StandardCostPerCrab is { } locked ? (long)locked : CostPerCrab(total, b.SeedQuantity);
             var funded = b.FundedQuantity ?? b.SeedQuantity;
+            var normMoment = b.FundingOpenAt ?? b.ApprovedAt;
+            var costNorms = b.BatchMode == "P" && b.HasHolding
+                ? await CostNormEvaluator.LoadAsync(parameters, normMoment, ct)
+                : CostNormEvaluator.DefaultConfig;
+            var (itemAssessments, planAssessment) = CostNormEvaluator.EvaluateSaved(b, cost.StandardCostItems.ToList(), costNorms);
+            if (b.BatchMode == "P" && b.HasHolding)
+            {
+                var (totalFarmBoxes, concurrentBatches) = await LoadFarmOverlapContextAsync(b, ct);
+                var utilTotal = cost.StandardCostItems.Where(i => i.Category == "Utilities").Sum(i => Amount(i.Quantity, i.UnitPrice));
+                var overlap = CostNormEvaluator.EvaluateFarmUtilitiesOverlap(b, utilTotal, totalFarmBoxes, concurrentBatches, costNorms);
+                if (overlap is not null)
+                {
+                    var mergedLevel = CostNormEvaluator.MergeLevel(planAssessment.OverallLevel, overlap.Level);
+                    var mergedSummary = overlap.Level != "Ok" && !string.IsNullOrWhiteSpace(overlap.Message)
+                        ? (planAssessment.OverallLevel == "Ok" ? overlap.Message : $"{planAssessment.Summary} {overlap.Message}")
+                        : planAssessment.Summary;
+                    planAssessment = planAssessment with { OverallLevel = mergedLevel, Summary = mergedSummary, FarmUtilitiesOverlap = overlap };
+                }
+            }
             plan = new CostPlanResponse(cost.VersionNo, cost.Status, total, perCrab, perCrab * b.SeedQuantity,
                 cost.StandardCostItems.OrderBy(i => i.CostRecordId).Select(i => new CostItemResponse(i.CostRecordId, i.Category, i.Description,
-                    i.Quantity, i.Unit, (long)i.UnitPrice, Amount(i.Quantity, i.UnitPrice), i.Basis, i.CostBearer, actuals.GetValueOrDefault(i.CostRecordId))).ToList(),
+                    i.Quantity, i.Unit, (long)i.UnitPrice, Amount(i.Quantity, i.UnitPrice), i.Basis, i.CostBearer,
+                    actuals.GetValueOrDefault(i.CostRecordId), itemAssessments.GetValueOrDefault(i.CostRecordId))).ToList(),
                 cost.TranchePlans.OrderBy(p => p.TrancheNo).Select(p => new MilestoneResponse(p.TrancheNo, p.MilestoneKind ?? "Custom",
                     p.MilestoneName ?? $"Mốc {p.TrancheNo}", p.Pct ?? 0, p.UnlockCondition,
                     p.Pct is { } pct ? MilestoneAmount(pct, perCrab, funded) : null)).ToList(),
-                cost.LockedAt);
+                cost.LockedAt, b.BatchMode == "P" && b.HasHolding ? planAssessment : null);
         }
         var editable = canWrite && Editable.Contains(b.Status);
         return new BatchResponse(b.BatchCode, b.BatchMode, b.Status, b.Title, b.CrabType, b.OperatorId,

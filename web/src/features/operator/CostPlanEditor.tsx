@@ -1,20 +1,22 @@
 /* Chi phí sản xuất Lô P RAS tinh gọn:
    1. Cua đầu vào: chọn 1 trong 4 khoảng cân (150–200g, 200–250g, 250–350g, 350–450g) + giá mua đ/kg.
-   2. Thức ăn cả vụ: hệ thống tự tính (5% khối lượng/ngày × 35.000 đ/kg), có nút Sửa khi cần.
-   3. Điện, nước RAS: hệ thống tự tính (1.000 đ/hộp/ngày), có nút Sửa khi cần.
-   Không có dòng giải thích tĩnh dưới ô nhập. */
-import { DecimalInput, Field, MoneyInput, OpPanel, formatVnd } from '../../shared/ui/console'
+   2. Thức ăn cả vụ: hệ thống tự tính theo định mức từ DB, có nút Sửa khi cần; lệch chuẩn bắt buộc nhập căn cứ.
+   3. Điện, nước RAS: hệ thống tự tính theo định mức từ DB, có nút Sửa khi cần; lệch chuẩn bắt buộc nhập căn cứ. */
+import { DecimalInput, Field, MoneyInput, OpBadge, OpPanel, TextArea, formatVnd, type Tone } from '../../shared/ui/console'
 import {
-  DEFAULT_FEED_UNIT_PRICE_VND,
-  DEFAULT_UTILITIES_RATE_PER_BOX_DAY,
+  DEFAULT_COST_NORM_CONFIG,
   INPUT_WEIGHT_BRACKETS,
+  type CostNormConfig,
 } from './rasBatchModel'
 import {
   MAX_SEED_PER_CRAB,
+  MIN_COST_BASIS_LENGTH,
   MIN_SEED_PER_CRAB,
   computeCostPlanMetrics,
   costPlanDraftToRequest,
   initialCostPlanDraft,
+  type CostDraftEvaluation,
+  type CostDraftLevel,
   type CostPlanMetrics,
   type RasCostPlanDraft,
 } from './costPlanLogic'
@@ -29,12 +31,48 @@ export {
 
 const fmtNum = (n: number) => new Intl.NumberFormat('vi-VN', { maximumFractionDigits: 3 }).format(n)
 
+const LEVEL_META: Record<CostDraftLevel, { label: string; tone: Tone }> = {
+  ok: { label: 'Hợp lệ', tone: 'ok' },
+  warning: { label: 'Cần giải trình', tone: 'warn' },
+  highRisk: { label: 'Rủi ro cao', tone: 'danger' },
+  blocked: { label: 'Vượt trần cho phép', tone: 'danger' },
+}
+
+function CostAssessmentBanner({ evaluation }: { evaluation: CostDraftEvaluation }) {
+  const meta = LEVEL_META[evaluation.level]
+  const devText =
+    evaluation.deviationPct !== null && evaluation.deviationPct !== 0
+      ? ` (${evaluation.deviationPct > 0 ? '+' : ''}${fmtNum(evaluation.deviationPct)}%)`
+      : ''
+  return (
+    <div className={`bf-norm-eval is-${evaluation.level}`}>
+      <div className="bf-norm-eval__head">
+        <OpBadge tone={meta.tone}>
+          {meta.label}
+          {devText}
+        </OpBadge>
+        <span className="bf-norm-eval__ref rd-muted">{evaluation.referenceLabel}</span>
+      </div>
+      <p className="bf-norm-eval__msg">{evaluation.message}</p>
+    </div>
+  )
+}
+
+function basisFieldError(evaluation: CostDraftEvaluation, basis: string, showMissing: boolean): string | undefined {
+  if (!evaluation.requiresBasis) return undefined
+  const len = basis.trim().length
+  if (len === 0) return showMissing ? 'Khoản lệch định mức bắt buộc nhập căn cứ giải trình' : undefined
+  if (len < MIN_COST_BASIS_LENGTH) return `Căn cứ giải trình tối thiểu ${MIN_COST_BASIS_LENGTH} ký tự`
+  return undefined
+}
+
 export default function CostPlanEditor({
   plannedQuantity,
   holdingDays,
   value,
   onChange,
   metrics,
+  norms = DEFAULT_COST_NORM_CONFIG,
   showMissing = false,
 }: {
   plannedQuantity: number | null
@@ -42,6 +80,7 @@ export default function CostPlanEditor({
   value: RasCostPlanDraft
   onChange: (next: RasCostPlanDraft) => void
   metrics: CostPlanMetrics
+  norms?: CostNormConfig
   showMissing?: boolean
 }) {
   const patch = (part: Partial<RasCostPlanDraft>) => onChange({ ...value, ...part })
@@ -50,6 +89,18 @@ export default function CostPlanEditor({
     value.seedPricePerKg !== null &&
     value.seedPricePerKg > 0 &&
     (metrics.perCrabSeed < MIN_SEED_PER_CRAB || metrics.perCrabSeed > MAX_SEED_PER_CRAB)
+
+  const seedErrorMsg = (() => {
+    if (showMissing && (!value.seedPricePerKg || value.seedPricePerKg <= 0)) return 'Nhập giá mua cua đầu vào'
+    if (!seedPerCrabInvalid || !value.seedPricePerKg) return undefined
+    const midpointG = metrics.seedMidpointG || 225
+    if (metrics.perCrabSeed < MIN_SEED_PER_CRAB) {
+      const minKg = Math.ceil((MIN_SEED_PER_CRAB * 1000) / midpointG)
+      return `Giá ${fmtNum(value.seedPricePerKg)} đ/kg (≈ ${fmtNum(metrics.perCrabSeed)} đ/con) thấp hơn mức tối thiểu 10.000 đ/con — cần nhập từ ${fmtNum(minKg)} đ/kg trở lên`
+    }
+    const maxKg = Math.floor((MAX_SEED_PER_CRAB * 1000) / midpointG)
+    return `Giá ${fmtNum(value.seedPricePerKg)} đ/kg (≈ ${fmtNum(metrics.perCrabSeed)} đ/con) vượt mức tối đa 1.000.000 đ/con — tối đa ${fmtNum(maxKg)} đ/kg`
+  })()
 
   const hasPlanNumbers = Boolean(plannedQuantity && plannedQuantity > 0 && holdingDays && holdingDays > 0)
 
@@ -98,13 +149,7 @@ export default function CostPlanEditor({
             <Field
               label="Giá mua cua đầu vào (đ/kg)"
               required
-              error={
-                seedPerCrabInvalid
-                  ? 'Chi phí cua đầu vào quy đổi mỗi con phải từ 10.000 đến 1.000.000 đ/con'
-                  : showMissing && (!value.seedPricePerKg || value.seedPricePerKg <= 0)
-                    ? 'Nhập giá mua cua đầu vào'
-                    : undefined
-              }
+              error={seedErrorMsg}
             >
               <MoneyInput
                 aria-label="Giá mua cua đầu vào"
@@ -144,7 +189,7 @@ export default function CostPlanEditor({
                     patch({
                       feedManual: true,
                       feedQuantityKg: metrics.feedQuantityKg > 0 ? metrics.feedQuantityKg : null,
-                      feedUnitPrice: metrics.feedUnitPrice > 0 ? metrics.feedUnitPrice : DEFAULT_FEED_UNIT_PRICE_VND,
+                      feedUnitPrice: metrics.feedUnitPrice > 0 ? metrics.feedUnitPrice : Math.round(norms.feedUnitPriceRefVnd),
                     })
                   }
                 >
@@ -162,7 +207,7 @@ export default function CostPlanEditor({
                     type="button"
                     className="bf-inline-toggle"
                     onClick={() =>
-                      patch({ feedManual: false, feedQuantityKg: null, feedUnitPrice: null })
+                      patch({ feedManual: false, feedQuantityKg: null, feedUnitPrice: null, feedBasis: '' })
                     }
                   >
                     Dùng tự tính
@@ -207,15 +252,37 @@ export default function CostPlanEditor({
                     aria-label="Đơn giá thức ăn"
                     value={value.feedUnitPrice}
                     onChange={(v) => patch({ feedUnitPrice: v })}
-                    placeholder="35.000"
+                    placeholder={fmtNum(norms.feedUnitPriceRefVnd)}
                   />
                 </Field>
               </div>
+
+              {hasPlanNumbers && metrics.feedQuantityKg > 0 && metrics.feedUnitPrice > 0 && (
+                <CostAssessmentBanner evaluation={metrics.feedAssessment} />
+              )}
+
+              {(metrics.feedAssessment.requiresBasis || value.feedBasis.trim().length > 0) && (
+                <Field
+                  label="Căn cứ giải trình thức ăn"
+                  required={metrics.feedAssessment.requiresBasis}
+                  hint={`Ghi rõ loại thức ăn, báo giá vựa hoặc lý do điều chỉnh (${value.feedBasis.trim().length}/300)`}
+                  error={basisFieldError(metrics.feedAssessment, value.feedBasis, showMissing)}
+                >
+                  <TextArea
+                    rows={2}
+                    maxLength={300}
+                    aria-label="Căn cứ giải trình thức ăn"
+                    placeholder="Ví dụ: Mùa mưa cá tạp tăng giá, báo giá vựa Năm Căn 48.000 đ/kg ngày 14/12"
+                    value={value.feedBasis}
+                    onChange={(e) => patch({ feedBasis: e.target.value })}
+                  />
+                </Field>
+              )}
             </>
           )}
         </div>
 
-        {/* Dòng 3: Điện, nước RAS (tự tính mặc định 1.000 đ/hộp/ngày, bấm Sửa để chỉnh) */}
+        {/* Dòng 3: Điện, nước RAS (tự tính mặc định từ DB, bấm Sửa để chỉnh) */}
         <div className="bf-ledger-row">
           {!value.utilitiesManual ? (
             <div className="bf-auto-cost-row">
@@ -223,7 +290,7 @@ export default function CostPlanEditor({
                 <b className="bf-ledger-row__title">Điện, nước RAS</b>
                 <span className="bf-auto-cost-row__meta rd-num">
                   {hasPlanNumbers
-                    ? `Tự tính · ${fmtNum(DEFAULT_UTILITIES_RATE_PER_BOX_DAY)} đ/hộp/ngày`
+                    ? `Tự tính · ${fmtNum(norms.utilitiesRateDefaultVnd)} đ/hộp/ngày`
                     : 'Tự tính'}
                 </span>
               </div>
@@ -251,7 +318,7 @@ export default function CostPlanEditor({
                   <button
                     type="button"
                     className="bf-inline-toggle"
-                    onClick={() => patch({ utilitiesManual: false, utilitiesAmount: null })}
+                    onClick={() => patch({ utilitiesManual: false, utilitiesAmount: null, utilitiesBasis: '' })}
                   >
                     Dùng tự tính
                   </button>
@@ -278,6 +345,28 @@ export default function CostPlanEditor({
                   />
                 </Field>
               </div>
+
+              {hasPlanNumbers && metrics.utilitiesAmount > 0 && (
+                <CostAssessmentBanner evaluation={metrics.utilitiesAssessment} />
+              )}
+
+              {(metrics.utilitiesAssessment.requiresBasis || value.utilitiesBasis.trim().length > 0) && (
+                <Field
+                  label="Căn cứ giải trình điện, nước"
+                  required={metrics.utilitiesAssessment.requiresBasis}
+                  hint={`Theo BR-081, chỉ tính phần điện nước của số hộp thuộc Lô này — không phân bổ chi phí của hộp trống hoặc Lô khác (${value.utilitiesBasis.trim().length}/300)`}
+                  error={basisFieldError(metrics.utilitiesAssessment, value.utilitiesBasis, showMissing)}
+                >
+                  <TextArea
+                    rows={2}
+                    maxLength={300}
+                    aria-label="Căn cứ giải trình điện, nước"
+                    placeholder="Ví dụ: Chạy 2 bơm 750W + máy lạnh làm mát mùa nắng theo hóa đơn EVN tháng 11"
+                    value={value.utilitiesBasis}
+                    onChange={(e) => patch({ utilitiesBasis: e.target.value })}
+                  />
+                </Field>
+              )}
             </>
           )}
         </div>

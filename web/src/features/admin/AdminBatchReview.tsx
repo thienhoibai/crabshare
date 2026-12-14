@@ -165,6 +165,11 @@ export default function AdminBatchReview({ detail }: { detail: AdminBatch }) {
       {pending && missing.length > 0 && (
         <OpNote tone="danger">Chưa duyệt được, còn thiếu: {missing.join(', ')}.</OpNote>
       )}
+      {pending && plan?.assessment && (plan.assessment.overallLevel === 'Warning' || plan.assessment.overallLevel === 'HighRisk') && (
+        <OpNote tone={plan.assessment.overallLevel === 'HighRisk' ? 'danger' : 'warn'}>
+          {plan.assessment.summary}
+        </OpNote>
+      )}
       {!pending && b.canSubmit && plan === null && (
         <OpNote tone="info">Lưu kế hoạch chi phí ở tab Chi phí rồi gửi duyệt.</OpNote>
       )}

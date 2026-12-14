@@ -2,6 +2,7 @@ import { describe, it } from 'node:test'
 import assert from 'node:assert/strict'
 import {
   CA_MAU_CRAB_ARCHETYPES,
+  DEFAULT_COST_NORM_CONFIG,
   DEFAULT_FEED_UNIT_PRICE_VND,
   DEFAULT_INPUT_WEIGHT_BRACKET_ID,
   DEFAULT_UTILITIES_RATE_PER_BOX_DAY,
@@ -69,6 +70,20 @@ describe('rasBatchModel', () => {
     assert.deepEqual(computeAutoUtilities(40, 25), { ratePerBoxDay: 1_000, amount: 1_000_000 })
     assert.deepEqual(computeAutoUtilities(0, 25), { ratePerBoxDay: 1_000, amount: 0 })
     assert.deepEqual(computeAutoUtilities(40, null), { ratePerBoxDay: 1_000, amount: 0 })
+
+    // Custom DB norms
+    const custom = {
+      ...DEFAULT_COST_NORM_CONFIG,
+      feedPctDefaultPerDay: 6,
+      feedUnitPriceRefVnd: 40_000,
+      utilitiesRateDefaultVnd: 1_200,
+    }
+    assert.deepEqual(computeAutoFeed(40, 225, 25, custom), {
+      quantityKg: 13.5,
+      unitPrice: 40_000,
+      amount: 540_000,
+    })
+    assert.deepEqual(computeAutoUtilities(40, 25, custom), { ratePerBoxDay: 1_200, amount: 1_200_000 })
   })
 
   it('exposes 3 Cà Mau crab archetypes and handles legacy OilRoeCrab safely', () => {

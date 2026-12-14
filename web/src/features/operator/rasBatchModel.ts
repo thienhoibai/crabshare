@@ -23,10 +23,36 @@ export const INPUT_WEIGHT_BRACKETS: readonly InputWeightBracket[] = [
   { id: '350-450', label: '350 – 450g', minG: 350, maxG: 450, midpointG: 400 },
 ]
 
+export interface CostNormConfig {
+  feedPctMinPerDay: number
+  feedPctDefaultPerDay: number
+  feedPctMaxPerDay: number
+  feedPctHardCapPerDay: number
+  feedUnitPriceRefVnd: number
+  feedUnitPriceHardMaxVnd: number
+  utilitiesRateDefaultVnd: number
+  utilitiesRateHardMaxVnd: number
+  deviationYellowPct: number
+  deviationRedPct: number
+}
+
 export const DEFAULT_INPUT_WEIGHT_BRACKET_ID: InputWeightBracketId = '200-250'
 export const AUTO_FEED_BODY_WEIGHT_PCT_PER_DAY = 0.05
 export const DEFAULT_FEED_UNIT_PRICE_VND = 35_000
 export const DEFAULT_UTILITIES_RATE_PER_BOX_DAY = 1_000
+
+export const DEFAULT_COST_NORM_CONFIG: CostNormConfig = {
+  feedPctMinPerDay: 3,
+  feedPctDefaultPerDay: 5,
+  feedPctMaxPerDay: 8,
+  feedPctHardCapPerDay: 10,
+  feedUnitPriceRefVnd: DEFAULT_FEED_UNIT_PRICE_VND,
+  feedUnitPriceHardMaxVnd: 120_000,
+  utilitiesRateDefaultVnd: DEFAULT_UTILITIES_RATE_PER_BOX_DAY,
+  utilitiesRateHardMaxVnd: 5_000,
+  deviationYellowPct: 20,
+  deviationRedPct: 40,
+}
 
 export function inputWeightBracketById(id: string | null | undefined): InputWeightBracket {
   return (
@@ -50,32 +76,37 @@ export function nearestInputWeightBracket(weightG: number | null | undefined): I
   return best
 }
 
-/** Tự tính thức ăn cả vụ: 5% khối lượng thân/ngày × số ngày nuôi × 35.000 đ/kg (tối thiểu 1 kg). */
+/** Tự tính thức ăn cả vụ theo định mức từ DB (mặc định 5% khối lượng thân/ngày × số ngày nuôi × 35.000 đ/kg, tối thiểu 1 kg). */
 export function computeAutoFeed(
   plannedQuantity: number | null,
   midpointG: number,
   holdingDays: number | null,
+  norms: CostNormConfig = DEFAULT_COST_NORM_CONFIG,
 ): { quantityKg: number; unitPrice: number; amount: number } {
+  const unitPrice = Math.round(norms.feedUnitPriceRefVnd)
   if (!plannedQuantity || plannedQuantity <= 0 || !midpointG || midpointG <= 0 || !holdingDays || holdingDays <= 0) {
-    return { quantityKg: 0, unitPrice: DEFAULT_FEED_UNIT_PRICE_VND, amount: 0 }
+    return { quantityKg: 0, unitPrice, amount: 0 }
   }
-  const rawKg = (plannedQuantity * midpointG * AUTO_FEED_BODY_WEIGHT_PCT_PER_DAY * holdingDays) / 1000
+  const pct = norms.feedPctDefaultPerDay / 100
+  const rawKg = (plannedQuantity * midpointG * pct * holdingDays) / 1000
   const quantityKg = Math.max(1, Math.round(rawKg * 10) / 10)
-  const amount = Math.round(quantityKg * DEFAULT_FEED_UNIT_PRICE_VND)
-  return { quantityKg, unitPrice: DEFAULT_FEED_UNIT_PRICE_VND, amount }
+  const amount = Math.round(quantityKg * unitPrice)
+  return { quantityKg, unitPrice, amount }
 }
 
-/** Tự tính điện, nước RAS: 1.000 đ/hộp/ngày × số con × số ngày nuôi. */
+/** Tự tính điện, nước RAS theo định mức từ DB (mặc định 1.000 đ/hộp/ngày × số con × số ngày nuôi). */
 export function computeAutoUtilities(
   plannedQuantity: number | null,
   holdingDays: number | null,
+  norms: CostNormConfig = DEFAULT_COST_NORM_CONFIG,
 ): { ratePerBoxDay: number; amount: number } {
+  const ratePerBoxDay = Math.round(norms.utilitiesRateDefaultVnd)
   if (!plannedQuantity || plannedQuantity <= 0 || !holdingDays || holdingDays <= 0) {
-    return { ratePerBoxDay: DEFAULT_UTILITIES_RATE_PER_BOX_DAY, amount: 0 }
+    return { ratePerBoxDay, amount: 0 }
   }
   return {
-    ratePerBoxDay: DEFAULT_UTILITIES_RATE_PER_BOX_DAY,
-    amount: Math.round(plannedQuantity * holdingDays * DEFAULT_UTILITIES_RATE_PER_BOX_DAY),
+    ratePerBoxDay,
+    amount: Math.round(plannedQuantity * holdingDays * ratePerBoxDay),
   }
 }
 

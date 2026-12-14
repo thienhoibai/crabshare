@@ -17,8 +17,10 @@ public sealed class ParameterAdminService(AppDbContext db, ICurrentUser me, Time
         var now = clock.GetUtcNow();
         var rows = await db.PlatformParameters.AsNoTracking().OrderBy(p => p.ParamKey).ThenByDescending(p => p.EffectiveFrom).ToListAsync(ct);
         var result = new List<ParameterValueResponse>();
+        var seen = new HashSet<string>(StringComparer.Ordinal);
         foreach (var group in rows.GroupBy(r => r.ParamKey))
         {
+            seen.Add(group.Key);
             var label = ParamKeys.Known.TryGetValue(group.Key, out var k) ? k.Label : group.Key;
             var current = group.FirstOrDefault(r => r.EffectiveFrom <= now);
             foreach (var row in group)
@@ -26,6 +28,13 @@ public sealed class ParameterAdminService(AppDbContext db, ICurrentUser me, Time
                 if (!includeHistory && row != current && row.EffectiveFrom <= now) continue;
                 result.Add(new ParameterValueResponse(row.ParamKey, label, row.Value, row.EffectiveFrom, row.Note));
             }
+        }
+        var defaultEffective = new DateTimeOffset(2026, 1, 1, 0, 0, 0, TimeSpan.FromHours(7));
+        foreach (var (key, val) in ParamKeys.CostNormDefaults)
+        {
+            if (seen.Contains(key)) continue;
+            var label = ParamKeys.Known.TryGetValue(key, out var k) ? k.Label : key;
+            result.Add(new ParameterValueResponse(key, label, val, defaultEffective, "Giá trị mặc định hệ thống"));
         }
         return result;
     }
@@ -40,8 +49,9 @@ public sealed class ParameterAdminService(AppDbContext db, ICurrentUser me, Time
             var now = clock.GetUtcNow();
             if (req.EffectiveFrom < now.AddMinutes(-1))
                 throw new BusinessRuleException("parameter.past_effective", "Ngày hiệu lực không được ở quá khứ (BR-218).");
+            await ValidateCostNormOrderAsync(req, ct);
             await audit.LockAsync(ct);
-            var before = await parameters.GetAsync(req.Key, req.EffectiveFrom, ct);
+            var before = await parameters.GetOrNullAsync(req.Key, req.EffectiveFrom, ct);
             var row = new PlatformParameter
             {
                 ParamKey = req.Key, Value = req.Value, EffectiveFrom = req.EffectiveFrom, Note = req.Note?.Trim(),
@@ -61,5 +71,42 @@ public sealed class ParameterAdminService(AppDbContext db, ICurrentUser me, Time
         string[] shown = [ParamKeys.PlatformFeeRatePct, ParamKeys.MinContributionVnd, ParamKeys.ContributionHoldMinutes, ParamKeys.OrderHoldMinutes,
             ParamKeys.DepositRatePct, ParamKeys.MinOrderCrabs, ParamKeys.ReturnWindowHours, ParamKeys.BalancePaymentHours];
         return shown.Where(all.ContainsKey).ToDictionary(k => k, k => all[k]);
+    }
+
+    private async Task ValidateCostNormOrderAsync(ParameterChangeRequest req, CancellationToken ct)
+    {
+        if (!ParamKeys.CostNormDefaults.ContainsKey(req.Key)) return;
+
+        var snap = await parameters.SnapshotAsync(req.EffectiveFrom, ct);
+        var values = new Dictionary<string, decimal>(ParamKeys.CostNormDefaults, StringComparer.Ordinal);
+        foreach (var (k, v) in snap) values[k] = v;
+        values[req.Key] = req.Value;
+        ValidateCostNormOrder(values);
+    }
+
+    /// <summary>Bảo đảm các ngưỡng định mức chi phí không nghịch đảo nhau (Vàng &lt; Đỏ, Tối thiểu ≤ Mặc định ≤ Tối đa &lt; Trần).</summary>
+    public static void ValidateCostNormOrder(IReadOnlyDictionary<string, decimal> values)
+    {
+        decimal Get(string k) => values.TryGetValue(k, out var v) ? v : ParamKeys.CostNormDefaults[k];
+
+        if (Get(ParamKeys.CostDeviationYellowPct) >= Get(ParamKeys.CostDeviationRedPct))
+            throw new BusinessRuleException("parameter.invalid_order",
+                "Ngưỡng cảnh báo vàng phải nhỏ hơn ngưỡng rủi ro cao (đỏ).");
+
+        var fMin = Get(ParamKeys.FeedPctMinPerDay);
+        var fDef = Get(ParamKeys.FeedPctDefaultPerDay);
+        var fMax = Get(ParamKeys.FeedPctMaxPerDay);
+        var fCap = Get(ParamKeys.FeedPctHardCapPerDay);
+        if (!(fMin <= fDef && fDef <= fMax && fMax < fCap))
+            throw new BusinessRuleException("parameter.invalid_order",
+                "Thứ tự khẩu phần thức ăn phải đảm bảo: Tối thiểu ≤ Mặc định ≤ Tối đa chuẩn < Trần chặn cứng.");
+
+        if (Get(ParamKeys.FeedUnitPriceRefVnd) >= Get(ParamKeys.FeedUnitPriceHardMaxVnd))
+            throw new BusinessRuleException("parameter.invalid_order",
+                "Đơn giá thức ăn tham chiếu phải nhỏ hơn trần đơn giá chặn cứng.");
+
+        if (Get(ParamKeys.UtilitiesRateDefaultVnd) >= Get(ParamKeys.UtilitiesRateHardMaxVnd))
+            throw new BusinessRuleException("parameter.invalid_order",
+                "Định mức điện, nước RAS mặc định phải nhỏ hơn trần điện, nước chặn cứng.");
     }
 }
