@@ -42,11 +42,12 @@ public sealed class BatchRequest : IValidatableObject
     /// <summary>Hạn thả bù tính từ ngày thả (ngày); mặc định 15 ngày.</summary>
     [Range(1, 365)] public short? RestockCutoffDays { get; set; }
 
-    /// <summary>Số ngày chuẩn bị nguồn cua sau khi chốt vốn (lô P, mặc định 3 ngày).</summary>
+    /// <summary>Lô P dùng quy tắc 3 ngày của hệ thống, bỏ qua giá trị này.</summary>
     [Range(1, 30)] public short? SourcingLeadDays { get; set; }
 
     [Range(50, 5000)] public int? ExpectedAvgWeightG { get; set; }
     [StringLength(50)] public string? ExpectedGrade { get; set; }
+    /// <summary>Chỉ áp dụng cho lô T và A.</summary>
     [Range(1, 180)] public short SaleDays { get; set; } = 14;
     [Range(typeof(long), "0", "999999999999")] public long? FarTrancheMinVnd { get; set; }
     public bool? AllowLocalRemainder { get; set; }
@@ -58,7 +59,7 @@ public sealed class BatchRequest : IValidatableObject
     /// <summary>Ngày nhận hàng dự kiến; hạn gọi vốn phải trước ngày này (BR-050). Lô P có thể bỏ trống để tự tính từ hạn gọi vốn + SourcingLeadDays.</summary>
     public DateOnly? ExpectedReceiptDate { get; set; }
 
-    /// <summary>Lô P: vốn tối thiểu khả thi kèm căn cứ (BR-034). Không lớn hơn vốn mục tiêu.</summary>
+    /// <summary>Tương thích ứng dụng cũ. Lô P tính vốn tối thiểu từ dự toán trên máy chủ.</summary>
     [Range(typeof(long), "1", "999999999999999999")] public long? MinViableCapital { get; set; }
     [StringLength(300)] public string? MinViableBasis { get; set; }
 
@@ -199,7 +200,8 @@ public sealed class BatchListQuery
 }
 
 public sealed record SpecResponse(long SpecId, string SpecCode, string CrabType, string SizeCode, string GradeCode, string LiveCondition, string Name,
-    long? RefMinPricePerKg = null, long? RefMaxPricePerKg = null, decimal? RefMapePct = null);
+    long? RefMinPricePerKg = null, long? RefMaxPricePerKg = null, decimal? RefMapePct = null,
+    decimal? WeightFromG = null, decimal? WeightToG = null, string? WeightBoundary = null, int? ConversionWeightG = null);
 public sealed record OfferResponse(long OfferId, string SpecCode, string SpecName, string SizeCode, string GradeCode, long PricePerKg,
     int ConversionWeightG, int OfferedQuantity, long? RefMinPricePerKg = null, long? RefMaxPricePerKg = null, decimal? RefMapePct = null);
 public sealed record RemunerationTierResponse(byte TierNo, decimal SurvivalFromPct, decimal SurvivalToPct, decimal RatePct);

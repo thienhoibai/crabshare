@@ -106,7 +106,7 @@ public sealed partial class DirectSaleService(AppDbContext db, ICurrentUser me, 
     }
 
     /// <summary>
-    /// Đơn hàng cuối (BR-179 – BR-181): hết số ngày bán, cua còn lại chưa bán bán cho bên cam kết thu mua với đơn giá không dưới giá sàn;
+    /// Đơn hàng cuối (BR-179 – BR-181): chỉ chờ hết kỳ bán nếu Lô có quy định. Cua còn lại bán cho bên cam kết thu mua với đơn giá không dưới giá sàn;
     /// mỗi Lô tối đa một đơn; nền tảng không bù chênh lệch.
     /// </summary>
     public async Task<DirectSaleResponse> CreateFinalOrderAsync(string batchCode, FinalOrderRequest req, CancellationToken ct)
@@ -119,7 +119,7 @@ public sealed partial class DirectSaleService(AppDbContext db, ICurrentUser me, 
             if (batch.Status != "Selling")
                 throw new BusinessRuleException("sale.batch_not_selling", "Đơn hàng cuối lập khi Lô đang bán.");
             var now = clock.GetUtcNow();
-            if (batch.SellingStartedAt is not { } started || started.AddDays(batch.SaleDays ?? 0) > now)
+            if (batch.SaleDays is { } days && (batch.SellingStartedAt is not { } started || started.AddDays(days) > now))
                 throw new BusinessRuleException("sale.window_open", "Chưa hết số ngày bán của Lô (BR-179).");
             if (batch.OfftakeBuyerPartyId is not { } buyer)
                 throw new BusinessRuleException("sale.no_committed_buyer", "Lô không có bên cam kết thu mua.");

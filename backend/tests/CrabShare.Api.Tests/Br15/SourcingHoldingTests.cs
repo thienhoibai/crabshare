@@ -237,18 +237,12 @@ public sealed class SourcingHoldingTests(Br15Fixture f) : IClassFixture<Br15Fixt
         using var client = farmer.Client(f);
         var created = await Br15Fixture.Body(await Br15Fixture.PostJson(client, "/api/batches", Br15Scenario.Terms(buyer, planned: 10)));
         var code = created.GetProperty("batchCode").GetString()!;
-        await using (var dbMin = f.OpenDb())
-        {
-            var bMin = await dbMin.Batches.SingleAsync(x => x.BatchCode == code);
-            bMin.MinViableCapital = 2_000_000L;
-            await dbMin.SaveChangesAsync();
-        }
         await Br15Fixture.Body(await client.PutAsJsonAsync($"/api/batches/{code}/cost-plan", new
         {
             items = new object[]
             {
                 new { category = "Seed", description = "Cua giống 10 con", quantity = 10m, unit = "con", unitPrice = 250_000L },
-                new { category = "Feed", description = "Thức ăn", quantity = 1m, unit = "gói", unitPrice = 1_500_000L },
+                new { category = "Feed", description = "Thức ăn", quantity = 1m, unit = "vụ", unitPrice = 1_500_000L, basis = "Báo giá thức ăn tươi trọn vụ cho lô nhỏ" },
             },
         }, Br15Fixture.Json));
         await Br15Fixture.Body(await client.PostAsync($"/api/batches/{code}/submit", null));

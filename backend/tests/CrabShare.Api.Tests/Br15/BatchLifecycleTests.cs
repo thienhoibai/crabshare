@@ -200,7 +200,7 @@ public sealed class BatchLifecycleTests(Br15Fixture f) : IClassFixture<Br15Fixtu
 
         var lateDeadline = await admin.PostAsJsonAsync($"/api/admin/batches/{code}/approve", new
         {
-            fundingOpenAt = DateTimeOffset.UtcNow, fundingDeadline = DateTimeOffset.UtcNow.AddDays(60),
+            fundingOpenAt = DateTimeOffset.UtcNow, fundingDeadline = DateTimeOffset.UtcNow.AddDays(60), expectedReceiptDate = DateOnly.FromDateTime(DateTime.UtcNow.AddDays(40)),
         });
         Assert.Equal("batch.deadline_after_receipt", await Br15Fixture.ErrorCode(lateDeadline));
 
@@ -286,7 +286,7 @@ public sealed class BatchLifecycleTests(Br15Fixture f) : IClassFixture<Br15Fixtu
             var now = DateTimeOffset.UtcNow;
             db.Contributions.Add(new Contribution
             {
-                BatchId = batchId, InvestorId = investor, Amount = 60_000_000, Status = "Confirmed", ReservedAt = now, ExpiresAt = now,
+                BatchId = batchId, InvestorId = investor, Amount = 90_000_000, Status = "Confirmed", ReservedAt = now, ExpiresAt = now,
                 ConfirmedAt = now, CreatedAt = now, UpdatedAt = now,
             });
             batch.FundingDeadline = now.AddSeconds(-1);
@@ -302,7 +302,7 @@ public sealed class BatchLifecycleTests(Br15Fixture f) : IClassFixture<Br15Fixtu
             var batch = await db.Batches.SingleAsync(b => b.BatchId == batchId);
             Assert.Equal("Cancelled", batch.Status);
             Assert.Contains("đặt trước", batch.CancelReason);
-            Assert.Equal(60_000_000m, await db.PaymentInstructions.Where(p => p.InstructionType == "Refund" && p.Contribution!.BatchId == batchId).SumAsync(p => p.Amount));
+            Assert.Equal(90_000_000m, await db.PaymentInstructions.Where(p => p.InstructionType == "Refund" && p.Contribution!.BatchId == batchId).SumAsync(p => p.Amount));
             // Ghi chú lệnh hoàn nêu đúng lý do: Lô đủ vốn, chỉ thiếu đặt trước
             var note = await db.PaymentInstructions.Where(p => p.InstructionType == "Refund" && p.Contribution!.BatchId == batchId).Select(p => p.BeneficiaryNote).SingleAsync();
             Assert.Contains("huỷ vì tỷ lệ đặt trước", note);
@@ -325,7 +325,7 @@ public sealed class BatchLifecycleTests(Br15Fixture f) : IClassFixture<Br15Fixtu
             var now = DateTimeOffset.UtcNow;
             db.Contributions.Add(new Contribution
             {
-                BatchId = batchId, InvestorId = investor, Amount = 60_000_000, Status = "Confirmed", ReservedAt = now, ExpiresAt = now,
+                BatchId = batchId, InvestorId = investor, Amount = 90_000_000, Status = "Confirmed", ReservedAt = now, ExpiresAt = now,
                 ConfirmedAt = now, CreatedAt = now, UpdatedAt = now,
             });
             batch.MinPreorderRatioPct = 0;
@@ -449,6 +449,10 @@ public sealed class BatchLifecycleTests(Br15Fixture f) : IClassFixture<Br15Fixtu
 
         var specs = await Br15Fixture.Body(await client.GetAsync("/api/specs?crabType=FatteningMudCrab"));
         var lG1 = specs.EnumerateArray().Single(s => s.GetProperty("specCode").GetString() == "FAT-L-G1");
+        Assert.Equal(300m, lG1.GetProperty("weightFromG").GetDecimal());
+        Assert.Equal(350m, lG1.GetProperty("weightToG").GetDecimal());
+        Assert.Equal(325, lG1.GetProperty("conversionWeightG").GetInt32());
+        Assert.Equal("LowerInclusive", lG1.GetProperty("weightBoundary").GetString());
         Assert.True(lG1.GetProperty("refMinPricePerKg").GetInt64() > 0);
         Assert.True(lG1.GetProperty("refMaxPricePerKg").GetInt64() > lG1.GetProperty("refMinPricePerKg").GetInt64());
 
@@ -511,7 +515,7 @@ public sealed class BatchLifecycleTests(Br15Fixture f) : IClassFixture<Br15Fixtu
 
         var code = created.GetProperty("batchCode").GetString()!;
         Assert.Equal(15, created.GetProperty("restockCutoffDays").GetInt32());
-        Assert.Equal(4, created.GetProperty("sourcingLeadDays").GetInt32());
+        Assert.Equal(3, created.GetProperty("sourcingLeadDays").GetInt32());
         Assert.Equal(3, created.GetProperty("remunerationTiers").GetArrayLength());
 
         var offers = created.GetProperty("offers").EnumerateArray().ToDictionary(o => o.GetProperty("specCode").GetString()!);
@@ -540,7 +544,7 @@ public sealed class BatchLifecycleTests(Br15Fixture f) : IClassFixture<Br15Fixtu
             fundingOpenAt = DateTimeOffset.UtcNow.AddMinutes(-1),
             fundingDeadline = deadline,
         }));
-        var expectedReceipt = DateOnly.FromDateTime(deadline.ToOffset(TimeSpan.FromHours(7)).DateTime).AddDays(4);
+        var expectedReceipt = DateOnly.FromDateTime(deadline.ToOffset(TimeSpan.FromHours(7)).DateTime).AddDays(3);
         Assert.Equal(expectedReceipt.ToString("yyyy-MM-dd"), approved.GetProperty("batch").GetProperty("expectedReceiptDate").GetString());
 
         await using var db = f.OpenDb();
@@ -704,7 +708,7 @@ public sealed class BatchLifecycleTests(Br15Fixture f) : IClassFixture<Br15Fixtu
 
         var code = created.GetProperty("batchCode").GetString()!;
         Assert.Equal(11, created.GetProperty("restockCutoffDays").GetInt32());
-        Assert.Equal(15, created.GetProperty("sourcingLeadDays").GetInt32());
+        Assert.Equal(3, created.GetProperty("sourcingLeadDays").GetInt32());
         Assert.Equal(0m, created.GetProperty("minPreorderRatioPct").GetDecimal());
         // 85% × 520.000 = 442.000 đ/kg
         Assert.Equal(442_000L, created.GetProperty("floorPricePerKg").GetInt64());
@@ -852,6 +856,8 @@ public sealed class BatchLifecycleTests(Br15Fixture f) : IClassFixture<Br15Fixtu
         }, Br15Fixture.Json));
         var targetCapital = withCost.GetProperty("targetCapital").GetInt64(); // 4.500.000 đ (150.000 đ/con × 30 con)
         Assert.Equal(4_500_000L, targetCapital);
+        Assert.Equal(3_600_000L, withCost.GetProperty("minViableCapital").GetInt64());
+        Assert.Equal(JsonValueKind.Null, withCost.GetProperty("saleDays").ValueKind);
 
         await Br15Fixture.Body(await farmerClient.PostAsync($"/api/batches/{code}/submit", null));
         using var admin = f.Admin();
@@ -894,7 +900,7 @@ public sealed class BatchLifecycleTests(Br15Fixture f) : IClassFixture<Br15Fixtu
             var b = await db.Batches.SingleAsync(x => x.BatchId == batchId);
             Assert.Equal("Sourcing", b.Status);
             Assert.Equal(30, b.FundedQuantity);
-            var expectedEarlyReceipt = DateOnly.FromDateTime(DateTimeOffset.UtcNow.ToOffset(TimeSpan.FromHours(7)).DateTime).AddDays(5);
+            var expectedEarlyReceipt = DateOnly.FromDateTime(DateTimeOffset.UtcNow.ToOffset(TimeSpan.FromHours(7)).DateTime).AddDays(3);
             Assert.Equal(expectedEarlyReceipt, b.ExpectedReceiptDate);
             var tranches = await db.DisbursementTranches.Where(t => t.BatchId == batchId).OrderBy(t => t.TrancheNo).ToListAsync();
             Assert.Equal(["Receipt", "MidCycle"], tranches.Select(t => t.MilestoneKind));
@@ -1101,7 +1107,7 @@ public sealed class BatchLifecycleTests(Br15Fixture f) : IClassFixture<Br15Fixtu
     }
 
     [Fact]
-    public async Task Mode_p_allows_null_min_viable_basis_while_requiring_min_viable_capital()
+    public async Task Mode_p_uses_platform_terms_and_derives_minimum_from_whole_crabs()
     {
         var farmer = await f.CreateFarmerAsync();
         using var client = farmer.Client(f);
@@ -1149,27 +1155,35 @@ public sealed class BatchLifecycleTests(Br15Fixture f) : IClassFixture<Br15Fixtu
         }, Br15Fixture.Json));
         Assert.Equal(JsonValueKind.Null, updated.GetProperty("minViableBasis").ValueKind);
 
-        // 3) Thiếu minViableCapital vẫn bị chặn với batch.min_viable_required.
+        // 3) Trình duyệt mới không gửi các điều khoản do hệ thống quản lý.
         var missingMinCap = await Br15Fixture.PostJson(client, "/api/batches", new
         {
-            title = "Lô thiếu vốn tối thiểu",
+            title = "Lô theo quy tắc hệ thống",
             crabType = "FatteningMudCrab",
-            plannedQuantity = 40,
+            plannedQuantity = 41,
             hasHolding = true,
             holdingDays = 25,
-            sourcingLeadDays = 3,
-            saleDays = 14,
             deliveryRadiusKm = 100,
-            minViableCapital = (long?)null,
-            minViableBasis = (string?)null,
             survivalThresholdPct = 85m,
             baseRemunerationPct = 20m,
             remunerationTiers = Array.Empty<object>(),
             settlementBasis = "StandardCost",
             offers = new[] { new { specCode = "FAT-M-G1", pricePerKg = 400_000L } },
         });
-        Assert.Equal(HttpStatusCode.UnprocessableEntity, missingMinCap.StatusCode);
-        Assert.Equal("batch.min_viable_required", await Br15Fixture.ErrorCode(missingMinCap));
+        var draft = await Br15Fixture.Body(missingMinCap);
+        Assert.Equal(3, draft.GetProperty("sourcingLeadDays").GetInt32());
+        Assert.Equal(JsonValueKind.Null, draft.GetProperty("saleDays").ValueKind);
+        var draftCode = draft.GetProperty("batchCode").GetString();
+        var plan = await Br15Fixture.Body(await client.PutAsJsonAsync($"/api/batches/{draftCode}/cost-plan", new
+        {
+            items = new object[]
+            {
+                new { category = "Seed", description = "Cua đầu vào", quantity = 9.225m, unit = "kg", unitPrice = 320_000L },
+                new { category = "Feed", description = "Thức ăn", quantity = 1m, unit = "vụ", unitPrice = 400_001L },
+                new { category = "Utilities", description = "Điện nước", quantity = 1m, unit = "vụ", unitPrice = 1_000_000L },
+            },
+        }, Br15Fixture.Json));
+        Assert.Equal(33 * ((4_352_001L + 40) / 41), plan.GetProperty("minViableCapital").GetInt64());
     }
 
     [Fact]

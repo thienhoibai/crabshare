@@ -1,223 +1,96 @@
-/* Bảng giá bán sỉ theo cỡ cua (tinh gọn 2 cột: Cỡ cua -> Giá bán đ/kg):
-   - Gom các SKU của cùng cỡ thương phẩm (M, L, XL; ẩn OUT trừ khi bản nháp cũ đã chọn) thành 1 dòng cố định mỗi cỡ.
-   - Ưu tiên chọn SKU đại diện: (1) SKU đã lưu trong offers, (2) G1, (3) SPECIAL, (4) SKU đầu tiên.
-   - Bỏ nút điền nhanh giá chợ, badge cỡ đầu vào, dòng khung cân/giá tham khảo và cột ước lượng g/con. */
+import { useState } from 'react'
 import type { OfferRequest, SpecResponse } from '../../shared/api/api.gen'
-import { Checkbox, MoneyInput, OpEmpty, OpNote, QueryView, formatVnd, useGet } from '../../shared/ui/console'
-import { caMauSizeMeta, type CaMauSizeMeta } from './rasBatchModel'
+import { NumberInput, OpEmpty, OpNote, formatVnd } from '../../shared/ui/console'
 
-export const MIN_OFFER_PRICE = 50_000
-export const MAX_OFFER_PRICE = 5_000_000
+export type OfferDrafts = Record<string, { pricePerKg: number | null }>
 
-const SIZE_ORDER = ['M', 'L', 'XL', 'OUT'] as const
-const SIZE_RANK: Record<string, number> = { OUT: 0, M: 1, L: 2, XL: 3 }
-const GRADE_RANK: Record<string, number> = { BELOW: 0, G1: 1, SPECIAL: 2 }
-
-export type OfferDraft = { pricePerKg: number | null }
-export type OfferDrafts = Record<string, OfferDraft>
-
-interface DeduplicatedSizeRow {
-  sizeCode: string
-  repSpec: SpecResponse
-  candidates: SpecResponse[]
-  meta: CaMauSizeMeta
+function weightRange(s: SpecResponse) {
+  const { weightFromG: from, weightToG: to, weightBoundary: boundary } = s
+  if (from == null) return ''
+  const lower = boundary === 'UpperInclusive' || boundary === 'BothExclusive' ? 'Trên ' : 'Từ '
+  const upper = boundary === 'UpperInclusive' || boundary === 'BothInclusive' ? 'đến' : 'đến dưới'
+  return `${lower}${from}${to == null ? '' : ` ${upper} ${to}`} g`
 }
 
-export function deduplicateSpecsBySize(
-  list: SpecResponse[],
-  crabType: string,
-  drafts: OfferDrafts,
-): DeduplicatedSizeRow[] {
-  const rows: DeduplicatedSizeRow[] = []
-  for (const sizeCode of SIZE_ORDER) {
-    const candidates = list.filter((s) => s.sizeCode.trim().toUpperCase() === sizeCode)
-    if (candidates.length === 0) continue
-    if (sizeCode === 'OUT' && !candidates.some((s) => Boolean(drafts[s.specCode]))) continue
-
-    const repSpec =
-      candidates.find((s) => Boolean(drafts[s.specCode])) ??
-      candidates.find((s) => s.gradeCode.trim().toUpperCase() === 'G1') ??
-      candidates.find((s) => s.gradeCode.trim().toUpperCase() === 'SPECIAL') ??
-      candidates[0]
-
-    rows.push({
-      sizeCode,
-      repSpec,
-      candidates,
-      meta: caMauSizeMeta(crabType, sizeCode),
-    })
-  }
-  return rows
-}
-
-/** Gom các dòng đã chọn và đã điền giá hợp lệ thành body gửi API Mode P; trả null khi còn dòng thiếu giá. */
-export function offersToRequest(drafts: OfferDrafts): OfferRequest[] | null {
-  const rows = Object.entries(drafts)
-  if (rows.length === 0) return null
-  if (rows.some(([, o]) => !o.pricePerKg || o.pricePerKg <= 0)) return null
-  return rows.map(([specCode, o]) => ({
-    specCode,
-    pricePerKg: Math.round(o.pricePerKg!),
-  }))
-}
-
-/** Kiểm tra các ràng buộc chào giá Mode P: ít nhất 1 cỡ thương phẩm, giá 50k–5M, cỡ lớn không rẻ hơn cỡ nhỏ. */
-export function validateOffers(
-  drafts: OfferDrafts,
-  specs: SpecResponse[] | undefined,
-  crabType?: string,
-): { missing: string[]; errors: string[] } {
-  const entries = Object.entries(drafts)
-  const missing: string[] = []
-  const errors: string[] = []
-
-  if (entries.length === 0) {
-    missing.push('Cỡ cua chào bán')
-    return { missing, errors }
-  }
-
-  if (entries.some(([, o]) => !o.pricePerKg || o.pricePerKg <= 0)) {
-    missing.push('Giá bán mỗi kg cho cỡ cua đã chọn')
-  }
-
-  const outOfRange = entries.find(
-    ([, o]) =>
-      o.pricePerKg !== null &&
-      o.pricePerKg > 0 &&
-      (o.pricePerKg < MIN_OFFER_PRICE || o.pricePerKg > MAX_OFFER_PRICE),
-  )
-  if (outOfRange) {
-    errors.push('Giá bán mỗi kg phải từ 50.000 đến 5.000.000 đ/kg')
-  }
-
-  if (specs && specs.length > 0) {
-    const specByCode = new Map(specs.map((s) => [s.specCode, s]))
-    const selectedSpecs = entries
-      .map(([code, o]) => ({ spec: specByCode.get(code), price: o.pricePerKg }))
-      .filter((x): x is { spec: SpecResponse; price: number | null } => Boolean(x.spec))
-
-    if (selectedSpecs.length > 0 && !selectedSpecs.some((x) => x.spec.sizeCode.toUpperCase() !== 'OUT')) {
-      errors.push('Cần chọn ít nhất một cỡ cua thương phẩm')
-    }
-
-    const priced = selectedSpecs.filter(
-      (x): x is { spec: SpecResponse; price: number } => x.price !== null && x.price > 0,
-    )
-    for (const a of priced) {
-      for (const b of priced) {
-        const sRankA = SIZE_RANK[a.spec.sizeCode.toUpperCase()] ?? 0
-        const sRankB = SIZE_RANK[b.spec.sizeCode.toUpperCase()] ?? 0
-        const gRankA = GRADE_RANK[a.spec.gradeCode.toUpperCase()] ?? 0
-        const gRankB = GRADE_RANK[b.spec.gradeCode.toUpperCase()] ?? 0
-        const largerSize = sRankA > sRankB
-        const sameSizeHigherGrade = sRankA === sRankB && gRankA > gRankB
-        if ((largerSize || sameSizeHigherGrade) && a.price < b.price) {
-          const titleA = caMauSizeMeta(crabType ?? a.spec.crabType, a.spec.sizeCode).title
-          const titleB = caMauSizeMeta(crabType ?? b.spec.crabType, b.spec.sizeCode).title
-          errors.push(`Giá ${titleA} không được thấp hơn giá ${titleB}`)
-          return { missing, errors }
-        }
+export function prepareOffers(specs: SpecResponse[] | undefined, drafts: OfferDrafts) {
+  const rows = []
+  const offers: OfferRequest[] = []
+  const codes = new Set<string>()
+  let previous: { size: string; price: number } | undefined
+  for (const size of ['M', 'L', 'XL', 'OUT']) {
+    const candidates = specs?.filter((s) => s.sizeCode === size) ?? []
+    const saved = candidates.find((s) => drafts[s.specCode])
+    const spec = saved ?? candidates.find((s) => s.gradeCode === 'G1') ?? candidates.find((s) => s.gradeCode === 'SPECIAL')
+    if (!spec || (size === 'OUT' && !saved)) continue
+    const price = drafts[spec.specCode]?.pricePerKg ?? null
+    let error
+    if (price !== null) {
+      if (!Number.isInteger(price) || price < 50_000 || price > 5_000_000) {
+        error = 'Nhập từ 50.000 đến 5.000.000 đ/kg.'
+      } else if (size !== 'OUT' && previous && price < previous.price) {
+        error = `Giá cỡ ${size} phải bằng hoặc cao hơn cỡ ${previous.size} (${formatVnd(previous.price)}/kg).`
       }
+      if (!error) previous = { size, price }
     }
+    // Giữ nguyên các hạng đã lưu trong lô cũ cho tới khi người nuôi sửa giá của cỡ đó.
+    for (const { specCode } of candidates) {
+      codes.add(specCode)
+      const pricePerKg = drafts[specCode]?.pricePerKg
+      if (pricePerKg != null) offers.push({ specCode, pricePerKg })
+    }
+    rows.push({ spec, size, candidates, price, error })
   }
-
-  return { missing, errors }
+  const outdated = specs && Object.keys(drafts).some((code) => !codes.has(code))
+  const error = outdated ? 'Có cỡ đã ngừng bán. Xoá giá cũ để tiếp tục.'
+    : !rows.some((row) => row.size !== 'OUT' && row.price !== null) ? 'Nhập giá cho ít nhất một cỡ cua.'
+    : undefined
+  return { rows, offers, error, outdated, codes, invalid: !!error || rows.some((row) => row.error) }
 }
 
-export default function BatchOffersEditor({
-  crabType,
-  value,
-  onChange,
-  costPerCrab,
-}: {
-  crabType: string
+export default function BatchOffersEditor({ prices, value, onChange, costPerCrab, showMissing }: {
+  prices: ReturnType<typeof prepareOffers>
   value: OfferDrafts
   onChange: (next: OfferDrafts) => void
   costPerCrab: number
+  showMissing: boolean
 }) {
-  const specs = useGet<SpecResponse[]>('/api/specs', { crabType })
-  const rawList = specs.data ?? []
-
-  const toggleSize = (row: DeduplicatedSizeRow, on: boolean) => {
-    const next: OfferDrafts = { ...value }
-    for (const c of row.candidates) delete next[c.specCode]
-    if (on) {
-      next[row.repSpec.specCode] = { pricePerKg: null }
-    }
-    onChange(next)
-  }
-
-  const patchSizePrice = (row: DeduplicatedSizeRow, pricePerKg: number | null) => {
-    const wasSelected = row.candidates.some((c) => Boolean(value[c.specCode]))
-    const next: OfferDrafts = { ...value }
-    for (const c of row.candidates) {
-      if (c.specCode !== row.repSpec.specCode) delete next[c.specCode]
-    }
-    if (wasSelected || (pricePerKg !== null && pricePerKg > 0)) {
-      next[row.repSpec.specCode] = { pricePerKg }
-    }
-    onChange(next)
-  }
-
+  const [blurred, setBlurred] = useState<string[]>([])
+  const { rows, error, outdated, codes } = prices
+  if (!rows.length) return <OpEmpty title="Chưa có cỡ cua để bán" />
   return (
-    <QueryView query={specs}>
-      {(list) => {
-        const sizeRows = deduplicateSpecsBySize(list, crabType, value)
-        if (sizeRows.length === 0) {
-          return <OpEmpty title="Chưa có cỡ thương phẩm nào" />
-        }
-
-        const { errors } = validateOffers(value, rawList, crabType)
-        const belowCostRows = sizeRows.filter((r) => {
-          const entry = value[r.repSpec.specCode]
-          if (!entry?.pricePerKg || entry.pricePerKg <= 0 || costPerCrab <= 0) return false
-          const estPerCrab = Math.round((entry.pricePerKg * r.meta.stdWeightG) / 1000)
-          return estPerCrab < costPerCrab
-        })
-
+    <div className="bf-offers">
+      {rows.map(({ spec, size, candidates, price, error: rowError }, index) => {
+        const code = spec.specCode
+        const show = showMissing || blurred.includes(code)
+        const issue = (show && rowError) || (showMissing && !outdated && index === 0 && error)
+        const weight = spec.conversionWeightG
+        const below = show && !issue && price && weight && costPerCrab > 0 && price * weight < costPerCrab * 1000
         return (
-          <>
-            <div className="bf-size-ledger">
-              {sizeRows.map((r) => {
-                const entry = value[r.repSpec.specCode]
-                const isSelected = Boolean(entry)
-                const price = entry?.pricePerKg ?? null
-                const priceOutOfRange =
-                  price !== null && price > 0 && (price < MIN_OFFER_PRICE || price > MAX_OFFER_PRICE)
-
-                return (
-                  <div key={r.sizeCode} className={`bf-size-row${isSelected ? ' is-on' : ''}`}>
-                    <Checkbox checked={isSelected} onChange={(on) => toggleSize(r, on)}>
-                      <b className="bf-size-row__name">{r.meta.title}</b>
-                    </Checkbox>
-
-                    <div className="bf-size-row__input">
-                      <MoneyInput
-                        sm
-                        min={1}
-                        value={price}
-                        onChange={(v) => patchSizePrice(r, v)}
-                        placeholder="Nhập giá đ/kg"
-                        aria-label={`Giá bán mỗi kg của ${r.meta.title}`}
-                        aria-invalid={priceOutOfRange || undefined}
-                      />
-                    </div>
-                  </div>
-                )
-              })}
-            </div>
-
-            {errors.length > 0 && <OpNote tone="danger">{errors[0]}</OpNote>}
-
-            {belowCostRows.length > 0 && (
-              <OpNote tone="warn">
-                <b>{belowCostRows.map((r) => r.meta.title).join(', ')}</b> đang có giá quy đổi thấp hơn
-                Chi phí chuẩn mỗi con (<b>{formatVnd(costPerCrab)}</b>).
-              </OpNote>
-            )}
-          </>
+          <div key={code} className={`bf-size-row${issue ? ' is-error' : ''}`}>
+            <label htmlFor={code}><b>{size}</b>{weightRange(spec)}</label>
+            <NumberInput id={code} value={price} unit="đ/kg" placeholder="Nhập giá"
+              aria-label={`Giá bán cỡ ${size}`} aria-invalid={!!issue}
+              aria-describedby={issue || below ? code + '-note' : undefined}
+              onBlur={() => { if (!blurred.includes(code)) setBlurred([...blurred, code]) }}
+              onChange={(v) => {
+                const next = { ...value }
+                for (const c of candidates) delete next[c.specCode]
+                if (v !== null) next[code] = { pricePerKg: v }
+                onChange(next)
+              }} />
+            {issue ? <span id={code + '-note'} className="op-field__error">{issue}</span>
+              : below ? <span id={code + '-note'} className="bf-warning">
+                  Giá quy đổi thấp hơn chi phí nuôi. Cần ít nhất {formatVnd(Math.ceil(costPerCrab * 1000 / weight))}/kg để bù chi phí, chưa tính phí nền tảng.
+                </span> : null}
+          </div>
         )
-      }}
-    </QueryView>
+      })}
+      {outdated && <OpNote tone="warn">{error}{' '}
+        <button type="button" className="op-link"
+          onClick={() => onChange(Object.fromEntries(Object.entries(value).filter(([code]) => codes.has(code))))}>
+          Xoá giá đã ngừng bán
+        </button>
+      </OpNote>}
+    </div>
   )
 }
