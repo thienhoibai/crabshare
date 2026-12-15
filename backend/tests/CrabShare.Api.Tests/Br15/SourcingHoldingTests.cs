@@ -17,11 +17,18 @@ public sealed class SourcingHoldingTests(Br15Fixture f) : IClassFixture<Br15Fixt
 {
     private sealed record Opened(Br15Scenario.BatchHandle Batch, HttpClient Farmer);
 
-    /// <summary>Lô P đã mở với 200 con được cấp vốn, trại có 20 hộp, một nhà cung cấp đã xác minh, pool có ít nhất một QC.</summary>
-    private async Task<(Opened Opened, long SupplierId)> OpenBatchAsync()
+    /// <summary>Lô P đã mở với <paramref name="fundedCrabs"/> con được cấp vốn, trại có đủ hộp, một nhà cung cấp đã xác minh, pool có ít nhất một QC.</summary>
+    private async Task<(Opened Opened, long SupplierId)> OpenBatchAsync(int fundedCrabs = 200)
     {
         var batch = await Br15Scenario.FundingBatchAsync(f, zeroPreorderRatio: true, slots: 250);
-        await Br15Scenario.ConfirmedContributionAsync(f, batch.BatchId, 200 * Br15Scenario.CostPerCrab);
+        if (fundedCrabs < 60)
+        {
+            await using var dbMin = f.OpenDb();
+            var bRow = await dbMin.Batches.SingleAsync(b => b.BatchId == batch.BatchId);
+            bRow.MinViableCapital = fundedCrabs * Br15Scenario.CostPerCrab;
+            await dbMin.SaveChangesAsync();
+        }
+        await Br15Scenario.ConfirmedContributionAsync(f, batch.BatchId, fundedCrabs * Br15Scenario.CostPerCrab);
         Assert.Equal("CapitalClosed", await Br15Scenario.CloseFundingAsync(f, batch.BatchId));
         await f.CreateUserAsync("Nhân viên kiểm phẩm", Roles.QcInspector);
         await using var db = f.OpenDb();
@@ -81,11 +88,21 @@ public sealed class SourcingHoldingTests(Br15Fixture f) : IClassFixture<Br15Fixt
 
     private static async Task<JsonElement> OpenReceiptAsync(Opened o, long supplierId)
     {
-        var po = await Br15Fixture.Body(await Br15Fixture.PostJson(o.Farmer, $"/api/batches/{o.Batch.Code}/procurement-orders", new
+        var existing = await Br15Fixture.Body(await o.Farmer.GetAsync($"/api/batches/{o.Batch.Code}/procurement-orders"));
+        string poNo;
+        if (existing.GetArrayLength() > 0)
         {
-            supplierPartyId = supplierId, orderedOn = DateOnly.FromDateTime(DateTime.UtcNow), agreedSpec = "Cua thịt 350–450 g", quantity = 100, unitPrice = 250_000,
-        }));
-        return await Br15Fixture.Body(await Br15Fixture.PostJson(o.Farmer, $"/api/procurement-orders/{po.GetProperty("poNo").GetString()}/receipts", new
+            poNo = existing[0].GetProperty("poNo").GetString()!;
+        }
+        else
+        {
+            var po = await Br15Fixture.Body(await Br15Fixture.PostJson(o.Farmer, $"/api/batches/{o.Batch.Code}/procurement-orders", new
+            {
+                supplierPartyId = supplierId, orderedOn = DateOnly.FromDateTime(DateTime.UtcNow), agreedSpec = "Cua thịt 350–450 g", quantity = 200, unitPrice = 250_000,
+            }));
+            poNo = po.GetProperty("poNo").GetString()!;
+        }
+        return await Br15Fixture.Body(await Br15Fixture.PostJson(o.Farmer, $"/api/procurement-orders/{poNo}/receipts", new
         {
             originRegion = "Năm Căn, Cà Mau", harvestedOn = DateOnly.FromDateTime(DateTime.UtcNow.AddDays(-1)), declaredSpecies = "Scylla paramamosain",
             declaredCount = 3, declaredWeightKg = 1.2m,
@@ -169,19 +186,181 @@ public sealed class SourcingHoldingTests(Br15Fixture f) : IClassFixture<Br15Fixt
     public async Task Procurement_is_capped_by_funded_crabs_plus_restock_reserve()
     {
         var (o, supplier) = await OpenBatchAsync();
-        // 200 con được cấp vốn + dự phòng 10.000.000 ÷ 250.000 đ mỗi con giống = 40 con thả bù.
-        var over = await Br15Fixture.PostJson(o.Farmer, $"/api/batches/{o.Batch.Code}/procurement-orders", new
+        await using var db2 = f.OpenDb();
+        var now = DateTimeOffset.UtcNow;
+        var supplier2 = new Party
         {
-            supplierPartyId = supplier, orderedOn = DateOnly.FromDateTime(DateTime.UtcNow), agreedSpec = "Cua thịt", quantity = 241, unitPrice = 250_000,
-        });
-        Assert.Equal("sourcing.exceeds_funded", await Br15Fixture.ErrorCode(over));
-        var ok = await Br15Fixture.PostJson(o.Farmer, $"/api/batches/{o.Batch.Code}/procurement-orders", new
+            LegalName = $"Vựa cua Ngọc Hiển {f.Next()}", PartyType = "Household", VerificationStatus = "Verified", VerifiedAt = now,
+            RegisteredAt = now, CreatedAt = now, UpdatedAt = now,
+        };
+        supplier2.Roles.Add(new PartnerRole { RoleType = "Supplier", Status = "Active", ValidFrom = now, CreatedAt = now, UpdatedAt = now });
+        db2.Parties.Add(supplier2);
+        await db2.SaveChangesAsync();
+
+        // BR-098: có thể chia nhiều đơn mua ở nhiều nhà cung cấp trong tổng số được cấp vốn (120 + 80 = 200 con).
+        var po1 = await Br15Fixture.PostJson(o.Farmer, $"/api/batches/{o.Batch.Code}/procurement-orders", new
         {
-            supplierPartyId = supplier, orderedOn = DateOnly.FromDateTime(DateTime.UtcNow), agreedSpec = "Cua thịt", quantity = 240, unitPrice = 250_000,
+            supplierPartyId = supplier, orderedOn = DateOnly.FromDateTime(DateTime.UtcNow), agreedSpec = "Cua thịt", quantity = 120, unitPrice = 250_000,
         });
-        Assert.Equal(HttpStatusCode.Created, ok.StatusCode);
+        Assert.Equal(HttpStatusCode.Created, po1.StatusCode);
+
+        var po2 = await Br15Fixture.PostJson(o.Farmer, $"/api/batches/{o.Batch.Code}/procurement-orders", new
+        {
+            supplierPartyId = supplier2.PartyId, orderedOn = DateOnly.FromDateTime(DateTime.UtcNow), agreedSpec = "Cua thịt", quantity = 80, unitPrice = 250_000,
+        });
+        Assert.Equal(HttpStatusCode.Created, po2.StatusCode);
+
+        // Dự phòng 10.000.000 ÷ 250.000 đ mỗi con giống = 40 con thả bù tối đa (tổng trần = 240 con).
+        var overRestock = await Br15Fixture.PostJson(o.Farmer, $"/api/batches/{o.Batch.Code}/procurement-orders", new
+        {
+            supplierPartyId = supplier, orderedOn = DateOnly.FromDateTime(DateTime.UtcNow), agreedSpec = "Cua thịt", quantity = 41, unitPrice = 250_000,
+        });
+        Assert.Equal("sourcing.exceeds_funded", await Br15Fixture.ErrorCode(overRestock));
+
+        var restockOk = await Br15Fixture.PostJson(o.Farmer, $"/api/batches/{o.Batch.Code}/procurement-orders", new
+        {
+            supplierPartyId = supplier, orderedOn = DateOnly.FromDateTime(DateTime.UtcNow), agreedSpec = "Cua thịt", quantity = 40, unitPrice = 250_000,
+        });
+        Assert.Equal(HttpStatusCode.Created, restockOk.StatusCode);
+
         await using var db = f.OpenDb();
         Assert.True(await db.BatchParticipants.AnyAsync(p => p.BatchId == o.Batch.BatchId && p.PartyId == supplier && p.ParticipantRole == "Supplier"));
+        Assert.True(await db.BatchParticipants.AnyAsync(p => p.BatchId == o.Batch.BatchId && p.PartyId == supplier2.PartyId && p.ParticipantRole == "Supplier"));
+    }
+
+    [Fact]
+    public async Task Mode_p_supports_multiple_suppliers_close_short_releases_quota_and_expected_delivery_date()
+    {
+        var farmer = await f.CreateFarmerAsync(slots: 40);
+        var buyer = await Br15Scenario.OfftakeBuyerAsync(f);
+        await f.CreateUserAsync("Nhân viên kiểm phẩm", Roles.QcInspector);
+        using var client = farmer.Client(f);
+        var created = await Br15Fixture.Body(await Br15Fixture.PostJson(client, "/api/batches", Br15Scenario.Terms(buyer, planned: 10)));
+        var code = created.GetProperty("batchCode").GetString()!;
+        await using (var dbMin = f.OpenDb())
+        {
+            var bMin = await dbMin.Batches.SingleAsync(x => x.BatchCode == code);
+            bMin.MinViableCapital = 2_000_000L;
+            await dbMin.SaveChangesAsync();
+        }
+        await Br15Fixture.Body(await client.PutAsJsonAsync($"/api/batches/{code}/cost-plan", new
+        {
+            items = new object[]
+            {
+                new { category = "Seed", description = "Cua giống 10 con", quantity = 10m, unit = "con", unitPrice = 250_000L },
+                new { category = "Feed", description = "Thức ăn", quantity = 1m, unit = "gói", unitPrice = 1_500_000L },
+            },
+        }, Br15Fixture.Json));
+        await Br15Fixture.Body(await client.PostAsync($"/api/batches/{code}/submit", null));
+        using var admin = f.Admin();
+        await Br15Fixture.Body(await admin.PostAsJsonAsync($"/api/admin/batches/{code}/approve", new
+        {
+            fundingOpenAt = DateTimeOffset.UtcNow.AddMinutes(-1), fundingDeadline = DateTimeOffset.UtcNow.AddDays(10),
+        }));
+        long batchId;
+        await using (var db = f.OpenDb())
+        {
+            var b = await db.Batches.SingleAsync(x => x.BatchCode == code);
+            b.MinPreorderRatioPct = 0m;
+            await db.SaveChangesAsync();
+            batchId = b.BatchId;
+        }
+        await Br15Scenario.ConfirmedContributionAsync(f, batchId, 10 * 400_000L);
+        Assert.Equal("CapitalClosed", await Br15Scenario.CloseFundingAsync(f, batchId));
+
+        await using var dbSup = f.OpenDb();
+        var now = DateTimeOffset.UtcNow;
+        Party NewSupplier(string name)
+        {
+            var p = new Party { LegalName = name, PartyType = "Household", VerificationStatus = "Verified", VerifiedAt = now, RegisteredAt = now, CreatedAt = now, UpdatedAt = now };
+            p.Roles.Add(new PartnerRole { RoleType = "Supplier", Status = "Active", ValidFrom = now, CreatedAt = now, UpdatedAt = now });
+            return p;
+        }
+        var supplierA = NewSupplier($"Vựa A {f.Next()}");
+        var supplierB = NewSupplier($"Vựa B {f.Next()}");
+        var supplierC = NewSupplier($"Vựa C {f.Next()}");
+        dbSup.Parties.AddRange(supplierA, supplierB, supplierC);
+        await dbSup.SaveChangesAsync();
+
+        var todayVn = DateOnly.FromDateTime(now.ToOffset(TimeSpan.FromHours(7)).DateTime);
+        var beforeOrder = await Br15Fixture.PostJson(client, $"/api/batches/{code}/procurement-orders", new
+        {
+            supplierPartyId = supplierA.PartyId, orderedOn = todayVn, expectedDeliveryDate = todayVn.AddDays(-1), quantity = 6,
+        });
+        Assert.Equal("sourcing.expected_delivery_before_order", await Br15Fixture.ErrorCode(beforeOrder));
+
+        var tooFar = await Br15Fixture.PostJson(client, $"/api/batches/{code}/procurement-orders", new
+        {
+            supplierPartyId = supplierA.PartyId, orderedOn = todayVn, expectedDeliveryDate = todayVn.AddDays(61), quantity = 6,
+        });
+        Assert.Equal("sourcing.expected_delivery_too_far", await Br15Fixture.ErrorCode(tooFar));
+
+        var po1Res = await Br15Fixture.PostJson(client, $"/api/batches/{code}/procurement-orders", new
+        {
+            supplierPartyId = supplierA.PartyId, orderedOn = todayVn, expectedDeliveryDate = todayVn.AddDays(2), quantity = 6,
+        });
+        Assert.Equal(HttpStatusCode.Created, po1Res.StatusCode);
+        var po1 = await Br15Fixture.Body(po1Res);
+        var po1No = po1.GetProperty("poNo").GetString()!;
+        Assert.Equal(todayVn.AddDays(2).ToString("yyyy-MM-dd"), po1.GetProperty("expectedDeliveryDate").GetString());
+
+        var po2Res = await Br15Fixture.PostJson(client, $"/api/batches/{code}/procurement-orders", new
+        {
+            supplierPartyId = supplierB.PartyId, orderedOn = todayVn, expectedDeliveryDate = todayVn.AddDays(3), quantity = 4,
+        });
+        Assert.Equal(HttpStatusCode.Created, po2Res.StatusCode);
+
+        var overCap = await Br15Fixture.PostJson(client, $"/api/batches/{code}/procurement-orders", new
+        {
+            supplierPartyId = supplierC.PartyId, quantity = 1,
+        });
+        Assert.Equal("sourcing.exceeds_funded", await Br15Fixture.ErrorCode(overCap));
+
+        // Nhận 6 con trên PO1 -> QC đạt 4, loại 2, bấm Hoàn tất thiếu (PartiallyReceived)
+        var r1 = await Br15Fixture.Body(await Br15Fixture.PostJson(client, $"/api/procurement-orders/{po1No}/receipts", new
+        {
+            harvestedOn = todayVn, declaredCount = 6, declaredWeightKg = 2.4m,
+        }));
+        var r1No = r1.GetProperty("receiptNo").GetString()!;
+
+        // Khi còn phiếu nhận đang mở -> chặn /close đơn
+        var blockedClose = await Br15Fixture.PostJson(client, $"/api/procurement-orders/{po1No}/close", new { reason = "Chốt sớm" });
+        Assert.Equal("sourcing.po_has_open_receipt", await Br15Fixture.ErrorCode(blockedClose));
+
+        using var qc = f.Client(r1.GetProperty("qcUserId").GetInt64(), Roles.QcInspector);
+        for (var i = 0; i < 4; i++)
+            await Br15Fixture.Body(await Br15Fixture.PostJson(qc, $"/api/goods-receipts/{r1No}/inspections", Inspection(weight: 390m)));
+        for (var i = 0; i < 2; i++)
+            await Br15Fixture.Body(await Br15Fixture.PostJson(qc, $"/api/goods-receipts/{r1No}/inspections", Inspection(twoClaws: false, weight: 380m)));
+        await Br15Fixture.Body(await qc.PostAsync($"/api/goods-receipts/{r1No}/complete", null));
+
+        // Chốt thiếu PO1 -> Status = Received, trả lại 2 con hạn mức để đặt mua từ Vựa C
+        var closedPo1 = await Br15Fixture.Body(await Br15Fixture.PostJson(client, $"/api/procurement-orders/{po1No}/close", new { reason = "Vựa A hết hàng bù" }));
+        Assert.Equal("Received", closedPo1.GetProperty("status").GetString());
+        Assert.Equal(4, closedPo1.GetProperty("receivedCount").GetInt32());
+
+        var po3Res = await Br15Fixture.PostJson(client, $"/api/batches/{code}/procurement-orders", new
+        {
+            supplierPartyId = supplierC.PartyId, orderedOn = todayVn, expectedDeliveryDate = todayVn.AddDays(4), quantity = 2,
+        });
+        Assert.Equal(HttpStatusCode.Created, po3Res.StatusCode);
+        var po3No = (await Br15Fixture.Body(po3Res)).GetProperty("poNo").GetString()!;
+
+        var overAfterPo3 = await Br15Fixture.PostJson(client, $"/api/batches/{code}/procurement-orders", new
+        {
+            supplierPartyId = supplierC.PartyId, quantity = 1,
+        });
+        Assert.Equal("sourcing.exceeds_funded", await Br15Fixture.ErrorCode(overAfterPo3));
+
+        // Huỷ đơn PO3 chưa nhận con nào -> Status = Cancelled, nhả lại 2 con
+        var cancelledPo3 = await Br15Fixture.Body(await Br15Fixture.PostJson(client, $"/api/procurement-orders/{po3No}/close", new { reason = "Đổi vựa khác" }));
+        Assert.Equal("Cancelled", cancelledPo3.GetProperty("status").GetString());
+
+        var po4Res = await Br15Fixture.PostJson(client, $"/api/batches/{code}/procurement-orders", new
+        {
+            supplierPartyId = supplierC.PartyId, orderedOn = todayVn, quantity = 2,
+        });
+        Assert.Equal(HttpStatusCode.Created, po4Res.StatusCode);
     }
 
     [Fact]
@@ -465,7 +644,7 @@ public sealed class SourcingHoldingTests(Br15Fixture f) : IClassFixture<Br15Fixt
     [Fact]
     public async Task Incoming_inspection_cannot_accept_more_than_po_quantity_across_partial_receipts()
     {
-        var (o, supplier) = await OpenBatchAsync();
+        var (o, supplier) = await OpenBatchAsync(fundedCrabs: 3);
         var po = await Br15Fixture.Body(await Br15Fixture.PostJson(o.Farmer, $"/api/batches/{o.Batch.Code}/procurement-orders", new
         {
             supplierPartyId = supplier, orderedOn = DateOnly.FromDateTime(DateTime.UtcNow), agreedSpec = "Cua thịt 350–450 g", quantity = 3, unitPrice = 250_000,
@@ -494,12 +673,21 @@ public sealed class SourcingHoldingTests(Br15Fixture f) : IClassFixture<Br15Fixt
         });
         Assert.Equal("sourcing.receipt_exceeds_po", await Br15Fixture.ErrorCode(concurrentDenied));
 
-        // Kiểm phiếu #1: đạt 2, loại 1 -> hoàn tất -> PO chuyển PartiallyReceived (2/3).
+        // Kiểm phiếu #1: đạt 2, loại 1 -> vẫn đang giữ suất đổi bù tại chỗ nên không mở được phiếu #2 cho tới khi QC bấm Hoàn tất.
         using (var qc1 = f.Client(r1.GetProperty("qcUserId").GetInt64(), Roles.QcInspector))
         {
             await Br15Fixture.Body(await Br15Fixture.PostJson(qc1, $"/api/goods-receipts/{r1No}/inspections", Inspection()));
             await Br15Fixture.Body(await Br15Fixture.PostJson(qc1, $"/api/goods-receipts/{r1No}/inspections", Inspection(weight: 400m)));
-            await Br15Fixture.Body(await Br15Fixture.PostJson(qc1, $"/api/goods-receipts/{r1No}/inspections", Inspection(twoClaws: false)));
+            var rejected = await Br15Fixture.Body(await Br15Fixture.PostJson(qc1, $"/api/goods-receipts/{r1No}/inspections", Inspection(twoClaws: false)));
+            Assert.False(rejected.GetProperty("receiptCompleted").GetBoolean());
+
+            var blockedWhileOpen = await Br15Fixture.PostJson(o.Farmer, $"/api/procurement-orders/{poNo}/receipts", new
+            {
+                originRegion = "Năm Căn, Cà Mau", harvestedOn = DateOnly.FromDateTime(DateTime.UtcNow), declaredSpecies = "Scylla paramamosain",
+                declaredCount = 1, declaredWeightKg = 0.4m,
+            });
+            Assert.Equal("sourcing.receipt_exceeds_po", await Br15Fixture.ErrorCode(blockedWhileOpen));
+
             var done1 = await Br15Fixture.Body(await qc1.PostAsync($"/api/goods-receipts/{r1No}/complete", null));
             Assert.Equal("Completed", done1.GetProperty("status").GetString());
         }
@@ -672,7 +860,7 @@ public sealed class SourcingHoldingTests(Br15Fixture f) : IClassFixture<Br15Fixt
         var (o, supplier) = await OpenBatchAsync();
         var po = await Br15Fixture.Body(await Br15Fixture.PostJson(o.Farmer, $"/api/batches/{o.Batch.Code}/procurement-orders", new
         {
-            supplierPartyId = supplier, orderedOn = DateOnly.FromDateTime(DateTime.UtcNow), agreedSpec = "Cua thịt 350–450 g", quantity = 220, unitPrice = 250_000,
+            supplierPartyId = supplier, orderedOn = DateOnly.FromDateTime(DateTime.UtcNow), agreedSpec = "Cua thịt 350–450 g", quantity = 200, unitPrice = 250_000,
         }));
         var poNo = po.GetProperty("poNo").GetString()!;
 
@@ -749,7 +937,7 @@ public sealed class SourcingHoldingTests(Br15Fixture f) : IClassFixture<Br15Fixt
         var (o, supplier) = await OpenBatchAsync();
         var po = await Br15Fixture.Body(await Br15Fixture.PostJson(o.Farmer, $"/api/batches/{o.Batch.Code}/procurement-orders", new
         {
-            supplierPartyId = supplier, orderedOn = DateOnly.FromDateTime(DateTime.UtcNow), agreedSpec = "Cua thịt 350–450 g", quantity = 220, unitPrice = 250_000,
+            supplierPartyId = supplier, orderedOn = DateOnly.FromDateTime(DateTime.UtcNow), agreedSpec = "Cua thịt 350–450 g", quantity = 200, unitPrice = 250_000,
         }));
         var poNo = po.GetProperty("poNo").GetString()!;
 
@@ -926,7 +1114,7 @@ public sealed class SourcingHoldingTests(Br15Fixture f) : IClassFixture<Br15Fixt
     [Fact]
     public async Task OnSite_receipt_auto_completes_on_last_crab_and_complete_endpoint_is_idempotent()
     {
-        var (o, supplier) = await OpenBatchAsync();
+        var (o, supplier) = await OpenBatchAsync(fundedCrabs: 2);
         var po = await Br15Fixture.Body(await Br15Fixture.PostJson(o.Farmer, $"/api/batches/{o.Batch.Code}/procurement-orders", new
         {
             supplierPartyId = supplier, orderedOn = DateOnly.FromDateTime(DateTime.UtcNow), agreedSpec = "Cua thịt", quantity = 2, unitPrice = 250_000,
@@ -956,9 +1144,57 @@ public sealed class SourcingHoldingTests(Br15Fixture f) : IClassFixture<Br15Fixt
     }
 
     [Fact]
+    public async Task OnSite_receipt_allows_inplace_replacement_after_rejection_and_auto_completes_on_accepted_target()
+    {
+        var (o, supplier) = await OpenBatchAsync(fundedCrabs: 3);
+        var po = await Br15Fixture.Body(await Br15Fixture.PostJson(o.Farmer, $"/api/batches/{o.Batch.Code}/procurement-orders", new
+        {
+            supplierPartyId = supplier, orderedOn = DateOnly.FromDateTime(DateTime.UtcNow), agreedSpec = "Cua thịt", quantity = 3, unitPrice = 250_000,
+        }));
+        var poNo = po.GetProperty("poNo").GetString()!;
+        var receipt = await Br15Fixture.Body(await Br15Fixture.PostJson(o.Farmer, $"/api/procurement-orders/{poNo}/receipts", new
+        {
+            originRegion = "Năm Căn, Cà Mau", harvestedOn = DateOnly.FromDateTime(DateTime.UtcNow.AddDays(-1)), declaredSpecies = "Scylla paramamosain",
+            declaredCount = 3, declaredWeightKg = 1.2m,
+        }));
+        var receiptNo = receipt.GetProperty("receiptNo").GetString()!;
+        using var qc = f.Client(receipt.GetProperty("qcUserId").GetInt64(), Roles.QcInspector);
+
+        var c1 = await Br15Fixture.Body(await Br15Fixture.PostJson(qc, $"/api/goods-receipts/{receiptNo}/inspections", Inspection(weight: 380m)));
+        Assert.False(c1.GetProperty("receiptCompleted").GetBoolean());
+
+        var c2 = await Br15Fixture.Body(await Br15Fixture.PostJson(qc, $"/api/goods-receipts/{receiptNo}/inspections", Inspection(twoClaws: false, weight: 370m)));
+        Assert.Equal("Rejected", c2.GetProperty("conclusion").GetString());
+        Assert.False(c2.GetProperty("receiptCompleted").GetBoolean());
+
+        // Con thứ 3 đạt (mới đạt 2/3, loại 1): phiếu KHÔNG được tự đóng sớm, vẫn mở để kiểm con đổi bù tại chỗ.
+        var c3 = await Br15Fixture.Body(await Br15Fixture.PostJson(qc, $"/api/goods-receipts/{receiptNo}/inspections", Inspection(weight: 390m)));
+        Assert.False(c3.GetProperty("receiptCompleted").GetBoolean());
+
+        var extraDenied = await Br15Fixture.PostJson(o.Farmer, $"/api/procurement-orders/{poNo}/receipts", new
+        {
+            originRegion = "Năm Căn, Cà Mau", harvestedOn = DateOnly.FromDateTime(DateTime.UtcNow), declaredSpecies = "Scylla paramamosain",
+            declaredCount = 1, declaredWeightKg = 0.4m,
+        });
+        Assert.Equal("sourcing.receipt_exceeds_po", await Br15Fixture.ErrorCode(extraDenied));
+
+        // Con thứ 4 đổi bù đạt -> đủ 3/3 con đạt, phiếu tự động hoàn tất và PO chuyển Received.
+        var c4 = await Br15Fixture.Body(await Br15Fixture.PostJson(qc, $"/api/goods-receipts/{receiptNo}/inspections", Inspection(weight: 405m)));
+        Assert.True(c4.GetProperty("receiptCompleted").GetBoolean());
+
+        var after = await Br15Fixture.Body(await qc.GetAsync($"/api/goods-receipts/{receiptNo}"));
+        Assert.Equal("Completed", after.GetProperty("status").GetString());
+        Assert.Equal(3, after.GetProperty("acceptedCount").GetInt32());
+        Assert.Equal(1, after.GetProperty("rejectedCount").GetInt32());
+
+        var orders = await Br15Fixture.Body(await o.Farmer.GetAsync($"/api/batches/{o.Batch.Code}/procurement-orders"));
+        Assert.Equal("Received", orders.EnumerateArray().Single(x => x.GetProperty("poNo").GetString() == poNo).GetProperty("status").GetString());
+    }
+
+    [Fact]
     public async Task Operator_can_cancel_empty_receipt_to_free_po_capacity()
     {
-        var (o, supplier) = await OpenBatchAsync();
+        var (o, supplier) = await OpenBatchAsync(fundedCrabs: 3);
         var po = await Br15Fixture.Body(await Br15Fixture.PostJson(o.Farmer, $"/api/batches/{o.Batch.Code}/procurement-orders", new
         {
             supplierPartyId = supplier, orderedOn = DateOnly.FromDateTime(DateTime.UtcNow), agreedSpec = "Cua thịt", quantity = 3, unitPrice = 250_000,
@@ -997,7 +1233,7 @@ public sealed class SourcingHoldingTests(Br15Fixture f) : IClassFixture<Br15Fixt
     [Fact]
     public async Task Admin_can_reassign_qc_force_close_stuck_receipt_and_timeout_job_raises_alert()
     {
-        var (o, supplier) = await OpenBatchAsync();
+        var (o, supplier) = await OpenBatchAsync(fundedCrabs: 3);
         await f.CreateUserAsync("Nhân viên kiểm phẩm dự phòng", Roles.QcInspector);
 
         var po = await Br15Fixture.Body(await Br15Fixture.PostJson(o.Farmer, $"/api/batches/{o.Batch.Code}/procurement-orders", new
@@ -1063,7 +1299,7 @@ public sealed class SourcingHoldingTests(Br15Fixture f) : IClassFixture<Br15Fixt
     [Fact]
     public async Task Sourcing_auto_fills_defaults_and_enforces_ordered_and_harvested_date_bounds()
     {
-        var (o, supplier) = await OpenBatchAsync();
+        var (o, supplier) = await OpenBatchAsync(fundedCrabs: 5);
         var todayVn = DateOnly.FromDateTime(DateTimeOffset.UtcNow.ToOffset(TimeSpan.FromHours(7)).DateTime);
 
         // Kiểm tra validation OrderedOn: tương lai hoặc quá 30 ngày đều bị từ chối.
@@ -1117,5 +1353,242 @@ public sealed class SourcingHoldingTests(Br15Fixture f) : IClassFixture<Br15Fixt
             supplierPartyId = supplier, quantity = 5,
         });
         Assert.Equal("sourcing.unit_price_required", await Br15Fixture.ErrorCode(missingPrice));
+    }
+
+    [Fact]
+    public async Task Holding_batch_blocks_sourcing_in_harvesting_and_blocks_restock_after_cutoff()
+    {
+        var (o, supplier) = await OpenBatchAsync(fundedCrabs: 4);
+        var todayVn = DateOnly.FromDateTime(DateTimeOffset.UtcNow.ToOffset(TimeSpan.FromHours(7)).DateTime);
+        var po = await Br15Fixture.Body(await Br15Fixture.PostJson(o.Farmer, $"/api/batches/{o.Batch.Code}/procurement-orders", new
+        {
+            supplierPartyId = supplier, orderedOn = todayVn, quantity = 2,
+        }));
+        var poNo = po.GetProperty("poNo").GetString()!;
+        var receipt = await Br15Fixture.Body(await Br15Fixture.PostJson(o.Farmer, $"/api/procurement-orders/{poNo}/receipts", new
+        {
+            harvestedOn = todayVn, declaredCount = 1, declaredWeightKg = 0.4m,
+        }));
+        var receiptNo = receipt.GetProperty("receiptNo").GetString()!;
+        using var qc = f.Client(receipt.GetProperty("qcUserId").GetInt64(), Roles.QcInspector);
+        var insp = await Br15Fixture.Body(await Br15Fixture.PostJson(qc, $"/api/goods-receipts/{receiptNo}/inspections", Inspection(weight: 390m)));
+        var crabCode = insp.GetProperty("crabCode").GetString()!;
+        var evId = await BoxPhotoAsync(o.Batch.BatchId, "0001", o.Batch.Farmer.OperatorId);
+        await Br15Fixture.Body(await Br15Fixture.PostJson(o.Farmer, $"/api/batches/{o.Batch.Code}/box-assignments", new
+        {
+            crabCode, slotCode = "0001", evidenceId = evId,
+        }));
+
+        // Lô đã sang InProduction và quá hạn thả bù (RestockCutoffDays) -> chặn mua vượt funded.
+        await using (var db = f.OpenDb())
+        {
+            var b = await db.Batches.SingleAsync(x => x.BatchId == o.Batch.BatchId);
+            b.StockedAt = DateTimeOffset.UtcNow.AddDays(-(b.RestockCutoffDays + 2));
+            await db.SaveChangesAsync();
+        }
+        var restockAfterCutoff = await Br15Fixture.PostJson(o.Farmer, $"/api/batches/{o.Batch.Code}/procurement-orders", new
+        {
+            supplierPartyId = supplier, orderedOn = todayVn, quantity = 3,
+        });
+        Assert.Equal("sourcing.restock_cutoff", await Br15Fixture.ErrorCode(restockAfterCutoff));
+
+        // Lô đã sang Harvesting -> chặn cả lập đơn mới lẫn lập phiếu nhận mới trên đơn còn mở.
+        await using (var db = f.OpenDb())
+        {
+            var b = await db.Batches.SingleAsync(x => x.BatchId == o.Batch.BatchId);
+            b.Status = "Harvesting";
+            await db.SaveChangesAsync();
+        }
+        var poInHarvest = await Br15Fixture.PostJson(o.Farmer, $"/api/batches/{o.Batch.Code}/procurement-orders", new
+        {
+            supplierPartyId = supplier, orderedOn = todayVn, quantity = 1,
+        });
+        Assert.Equal("sourcing.batch_not_open", await Br15Fixture.ErrorCode(poInHarvest));
+
+        var receiptInHarvest = await Br15Fixture.PostJson(o.Farmer, $"/api/procurement-orders/{poNo}/receipts", new
+        {
+            harvestedOn = todayVn, declaredCount = 1, declaredWeightKg = 0.4m,
+        });
+        Assert.Equal("sourcing.batch_not_open", await Br15Fixture.ErrorCode(receiptInHarvest));
+    }
+
+    [Fact]
+    public async Task Create_receipt_validates_declared_weight_average_and_usable_box_capacity()
+    {
+        var (o, supplier) = await OpenBatchAsync(fundedCrabs: 5);
+        var todayVn = DateOnly.FromDateTime(DateTimeOffset.UtcNow.ToOffset(TimeSpan.FromHours(7)).DateTime);
+        await using (var db = f.OpenDb())
+        {
+            // Giữ lại đúng 3 hộp khả dụng (0001..0003), các hộp còn lại đặt Maintenance.
+            await db.PhysicalSlots
+                .Where(s => s.OperatorId == o.Batch.Farmer.OperatorId && s.SlotCode != "0001" && s.SlotCode != "0002" && s.SlotCode != "0003")
+                .ExecuteUpdateAsync(set => set.SetProperty(s => s.Status, "Maintenance"));
+        }
+
+        var po = await Br15Fixture.Body(await Br15Fixture.PostJson(o.Farmer, $"/api/batches/{o.Batch.Code}/procurement-orders", new
+        {
+            supplierPartyId = supplier, orderedOn = todayVn, quantity = 5,
+        }));
+        var poNo = po.GetProperty("poNo").GetString()!;
+
+        var tooLight = await Br15Fixture.PostJson(o.Farmer, $"/api/procurement-orders/{poNo}/receipts", new
+        {
+            harvestedOn = todayVn, declaredCount = 4, declaredWeightKg = 0.2m,
+        });
+        Assert.Equal("sourcing.declared_weight_unrealistic", await Br15Fixture.ErrorCode(tooLight));
+
+        var tooHeavy = await Br15Fixture.PostJson(o.Farmer, $"/api/procurement-orders/{poNo}/receipts", new
+        {
+            harvestedOn = todayVn, declaredCount = 4, declaredWeightKg = 8.0m,
+        });
+        Assert.Equal("sourcing.declared_weight_unrealistic", await Br15Fixture.ErrorCode(tooHeavy));
+
+        var noBoxes = await Br15Fixture.PostJson(o.Farmer, $"/api/procurement-orders/{poNo}/receipts", new
+        {
+            harvestedOn = todayVn, declaredCount = 4, declaredWeightKg = 1.6m,
+        });
+        Assert.Equal("sourcing.insufficient_boxes", await Br15Fixture.ErrorCode(noBoxes));
+
+        // 3 hộp trống -> nhận 3 con hợp lệ.
+        var r1 = await Br15Fixture.Body(await Br15Fixture.PostJson(o.Farmer, $"/api/procurement-orders/{poNo}/receipts", new
+        {
+            harvestedOn = todayVn, declaredCount = 3, declaredWeightKg = 1.2m,
+        }));
+        var r1No = r1.GetProperty("receiptNo").GetString()!;
+
+        // 1 con đạt xếp hộp 0001 rồi chết -> hộp 0001 trống trở lại, còn 2 con chưa nhận trên r1 -> đủ sức chứa cho thêm 1 con nữa (3 - 0 - 2 = 1).
+        using var qc = f.Client(r1.GetProperty("qcUserId").GetInt64(), Roles.QcInspector);
+        var insp = await Br15Fixture.Body(await Br15Fixture.PostJson(qc, $"/api/goods-receipts/{r1No}/inspections", Inspection(weight: 390m)));
+        var crabCode = insp.GetProperty("crabCode").GetString()!;
+        var boxEv = await BoxPhotoAsync(o.Batch.BatchId, "0001", o.Batch.Farmer.OperatorId);
+        await Br15Fixture.Body(await Br15Fixture.PostJson(o.Farmer, $"/api/batches/{o.Batch.Code}/box-assignments", new
+        {
+            crabCode, slotCode = "0001", evidenceId = boxEv,
+        }));
+        var deadEv = await BoxPhotoAsync(o.Batch.BatchId, "0001", o.Batch.Farmer.OperatorId);
+        await Br15Fixture.Body(await Br15Fixture.PostJson(o.Farmer, $"/api/crab-units/{crabCode}/events", new
+        {
+            eventType = "Died", evidenceId = deadEv, note = "Cua chết",
+        }));
+
+        var r2Ok = await Br15Fixture.PostJson(o.Farmer, $"/api/procurement-orders/{poNo}/receipts", new
+        {
+            harvestedOn = todayVn, declaredCount = 1, declaredWeightKg = 0.4m,
+        });
+        Assert.Equal(HttpStatusCode.Created, r2Ok.StatusCode);
+    }
+
+    [Fact]
+    public async Task Incoming_inspection_rejects_crab_below_batch_weight_threshold_and_allows_replacement()
+    {
+        var (o, supplier) = await OpenBatchAsync(fundedCrabs: 2);
+        var todayVn = DateOnly.FromDateTime(DateTimeOffset.UtcNow.ToOffset(TimeSpan.FromHours(7)).DateTime);
+        var po = await Br15Fixture.Body(await Br15Fixture.PostJson(o.Farmer, $"/api/batches/{o.Batch.Code}/procurement-orders", new
+        {
+            supplierPartyId = supplier, orderedOn = todayVn, quantity = 2,
+        }));
+        var receipt = await Br15Fixture.Body(await Br15Fixture.PostJson(o.Farmer, $"/api/procurement-orders/{po.GetProperty("poNo").GetString()}/receipts", new
+        {
+            harvestedOn = todayVn, declaredCount = 2, declaredWeightKg = 0.8m,
+        }));
+        var receiptNo = receipt.GetProperty("receiptNo").GetString()!;
+        using var qc = f.Client(receipt.GetProperty("qcUserId").GetInt64(), Roles.QcInspector);
+
+        // Lô ExpectedAvgWeightG = 420 g, có lưu nuôi -> ngưỡng tối thiểu 210 g; con 120 g tự động loại dù các tiêu chí khác đạt.
+        var undersized = await Br15Fixture.Body(await Br15Fixture.PostJson(qc, $"/api/goods-receipts/{receiptNo}/inspections", Inspection(weight: 120m)));
+        Assert.Equal("Rejected", undersized.GetProperty("conclusion").GetString());
+        Assert.Contains("khối lượng dưới ngưỡng đầu vào (210 g)", undersized.GetProperty("rejectReason").GetString());
+        Assert.Equal(JsonValueKind.Null, undersized.GetProperty("crabCode").ValueKind);
+        Assert.False(undersized.GetProperty("receiptCompleted").GetBoolean());
+
+        var ok1 = await Br15Fixture.Body(await Br15Fixture.PostJson(qc, $"/api/goods-receipts/{receiptNo}/inspections", Inspection(weight: 320m)));
+        Assert.Equal("Accepted", ok1.GetProperty("conclusion").GetString());
+        Assert.False(ok1.GetProperty("receiptCompleted").GetBoolean());
+
+        var ok2 = await Br15Fixture.Body(await Br15Fixture.PostJson(qc, $"/api/goods-receipts/{receiptNo}/inspections", Inspection(weight: 350m)));
+        Assert.True(ok2.GetProperty("receiptCompleted").GetBoolean());
+    }
+
+    [Fact]
+    public async Task Remote_intake_quota_reserves_full_unaccepted_slots_when_open_receipt_has_rejections()
+    {
+        var (o, supplier) = await OpenBatchAsync(fundedCrabs: 200);
+        var todayVn = DateOnly.FromDateTime(DateTimeOffset.UtcNow.ToOffset(TimeSpan.FromHours(7)).DateTime);
+        var po = await Br15Fixture.Body(await Br15Fixture.PostJson(o.Farmer, $"/api/batches/{o.Batch.Code}/procurement-orders", new
+        {
+            supplierPartyId = supplier, orderedOn = todayVn, quantity = 200,
+        }));
+        var poNo = po.GetProperty("poNo").GetString()!;
+
+        await using (var db = f.OpenDb())
+        {
+            var p = await db.ProcurementOrders.SingleAsync(x => x.PoNo == poNo);
+            var now = DateTimeOffset.UtcNow.AddDays(-2);
+            var lot = new SupplyLot
+            {
+                LotCode = $"LN-{f.Next()}", ProcurementOrderId = p.SupplyRecordId, BatchId = o.Batch.BatchId, OriginRegion = "Năm Căn, Cà Mau",
+                HarvestedOn = todayVn.AddDays(-2), DeclaredSpecies = "Scylla paramamosain",
+                DeclaredCount = 160, DeclaredWeightKg = 64m, TraceStatus = "Verified", CreatedAt = now,
+            };
+            db.SupplyLots.Add(lot);
+            await db.SaveChangesAsync();
+            db.GoodsReceipts.Add(new GoodsReceipt
+            {
+                ReceiptNo = $"GR-{f.Next()}", SupplyLotId = lot.SupplyRecordId, BatchId = o.Batch.BatchId,
+                ReceivedAt = now, ReceivedBy = o.Batch.Farmer.UserId, InspectionMode = "OnSite",
+                Status = "Completed", AcceptedCount = 160, RejectedCount = 0, AcceptedWeightG = 64_000, CompletedAt = now, CreatedAt = now,
+            });
+            await db.SaveChangesAsync();
+        }
+
+        // Mở 2 phiếu Remote (8 + 8 = 16/20 con) -> trên phiếu r1 ghi 2 con bị loại (chưa đạt).
+        var r1 = await Br15Fixture.Body(await Br15Fixture.PostJson(o.Farmer, $"/api/procurement-orders/{poNo}/receipts", new
+        {
+            harvestedOn = todayVn, declaredCount = 8, declaredWeightKg = 3.2m, inspectionMode = "Remote",
+        }));
+        var r1No = r1.GetProperty("receiptNo").GetString()!;
+        await Br15Fixture.Body(await Br15Fixture.PostJson(o.Farmer, $"/api/procurement-orders/{poNo}/receipts", new
+        {
+            harvestedOn = todayVn, declaredCount = 8, declaredWeightKg = 3.2m, inspectionMode = "Remote",
+        }));
+
+        async Task<long> UploadRemotePhotoAsync(int seed)
+        {
+            var form = new MultipartFormDataContent();
+            form.Add(new StringContent(o.Batch.Code), "batchCode");
+            form.Add(new StringContent("RemoteIntake"), "slotEventType");
+            form.Add(new StringContent(DateTimeOffset.UtcNow.AddSeconds(-1).ToString("O")), "capturedAt");
+            form.Add(new StringContent("8.7600"), "latitude");
+            form.Add(new StringContent("105.0500"), "longitude");
+            var bytes = EvidenceImages.Noise(seed);
+            var file = new ByteArrayContent(bytes);
+            file.Headers.ContentType = new MediaTypeHeaderValue("image/png");
+            form.Add(file, "image", $"remote-{seed}.png");
+            var ev = await Br15Fixture.Body(await o.Farmer.PostAsync("/api/evidence", form));
+            return ev.GetProperty("id").GetInt64();
+        }
+
+        for (var i = 0; i < 2; i++)
+        {
+            var photo = await UploadRemotePhotoAsync(930001 + i);
+            var rej = await Br15Fixture.Body(await Br15Fixture.PostJson(o.Farmer, $"/api/goods-receipts/{r1No}/remote-intake", new
+            {
+                species = "Scylla paramamosain", sex = "Male", maturity = "Mature",
+                speciesOk = true, alive = true, healthy = true, twoClaws = false, foodSafe = true,
+                weightG = 350m, intakeEvidenceId = photo,
+            }));
+            Assert.Equal("Rejected", rej.GetProperty("conclusion").GetString());
+        }
+
+        // Phiếu r1 vẫn đang mở giữ đủ 8 chỗ (8 - 0 accepted), không được nhả ảo 2 chỗ vì có con bị loại -> remoteRemaining = 4.
+        var quota = await Br15Fixture.Body(await o.Farmer.GetAsync($"/api/batches/{o.Batch.Code}/remote-intake-quota"));
+        Assert.Equal(16, quota.GetProperty("remoteUsed").GetInt32());
+        Assert.Equal(4, quota.GetProperty("remoteRemaining").GetInt32());
+
+        var overCap = await Br15Fixture.PostJson(o.Farmer, $"/api/procurement-orders/{poNo}/receipts", new
+        {
+            harvestedOn = todayVn, declaredCount = 5, declaredWeightKg = 2.0m, inspectionMode = "Remote",
+        });
+        Assert.Equal("sourcing.remote_exceeds_batch_cap", await Br15Fixture.ErrorCode(overCap));
     }
 }

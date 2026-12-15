@@ -53,7 +53,7 @@ public sealed partial class SourcingService
 
         var remoteUsed = remoteReceipts.Sum(r =>
             r.AcceptedCount + (r.Status is "Inspecting" or "PendingVerification" or "Flagged"
-                ? Math.Max(0, r.DeclaredCount - r.AcceptedCount - r.RejectedCount)
+                ? Math.Max(0, r.DeclaredCount - r.AcceptedCount)
                 : 0));
         var remoteRemaining = Math.Max(0, batchRemoteCap - remoteUsed);
 
@@ -95,8 +95,8 @@ public sealed partial class SourcingService
                 throw new BusinessRuleException("sourcing.receipt_closed", "Phiếu nhận hàng đã gửi duyệt hoặc đã đóng.");
 
             var lot = await db.SupplyLots.SingleAsync(l => l.SupplyRecordId == receipt.SupplyLotId, ct);
-            if (receipt.AcceptedCount + receipt.RejectedCount >= lot.DeclaredCount)
-                throw new BusinessRuleException("sourcing.receipt_full", "Đã ghi đủ số con khai báo của phiếu nhận hàng.");
+            if (receipt.AcceptedCount >= lot.DeclaredCount)
+                throw new BusinessRuleException("sourcing.receipt_full", "Đã ghi đạt đủ số con khai báo của phiếu nhận hàng.");
 
             var now = clock.GetUtcNow();
             var reading = req.WeightReadingToken is { Length: > 0 } token ? ReadWeightTicket(token, receipt, now) : null;
@@ -123,6 +123,7 @@ public sealed partial class SourcingService
                     throw new ConflictException("sourcing.remote_photo_reused", "Ảnh này đã dùng cho một con cua khác.");
             }
 
+            var (minWeightG, maxWeightG) = await ResolveIncomingWeightRangeAsync(batch, ct);
             var reasons = new List<string>();
             if (!req.SpeciesOk) reasons.Add("sai loài");
             if (!MatchesCrabType(batch.CrabType, req.Sex, req.Maturity)) reasons.Add("giới tính hoặc độ trưởng thành không đúng loại cua của Lô");
@@ -130,6 +131,8 @@ public sealed partial class SourcingService
             if (!req.Healthy) reasons.Add("yếu");
             if (!req.TwoClaws) reasons.Add("thiếu càng");
             if (!req.FoodSafe) reasons.Add("dấu hiệu mất an toàn thực phẩm");
+            if (weight < minWeightG) reasons.Add($"khối lượng dưới ngưỡng đầu vào ({minWeightG:0} g)");
+            if (weight > maxWeightG) reasons.Add($"khối lượng vượt ngưỡng đầu vào ({maxWeightG:0} g)");
             var accepted = reasons.Count == 0;
 
             CrabUnit? unit = null;

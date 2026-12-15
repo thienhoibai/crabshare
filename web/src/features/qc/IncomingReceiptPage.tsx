@@ -33,6 +33,15 @@ const WEIGHT_ID = 'qc-incoming-weight'
 
 type StationWeight = { weightG: number; weightReadingToken: string; crabNumber: number; isDemo: boolean }
 
+function incomingWeightRange(batch: { hasHolding?: boolean; expectedAvgWeightG?: number | null } | undefined) {
+  const expectedAvg = batch?.expectedAvgWeightG
+  const minWeightG = expectedAvg && expectedAvg > 0
+    ? Math.max(80, Math.round(expectedAvg * (batch?.hasHolding ? 0.5 : 0.65)))
+    : 80
+  const maxWeightG = expectedAvg && expectedAvg > 0 ? Math.max(1500, expectedAvg * 2) : 1500
+  return { minWeightG, maxWeightG }
+}
+
 export default function IncomingReceiptPage() {
   const { receiptNo = '' } = useParams()
   return <IncomingReceipt key={receiptNo} receiptNo={receiptNo} />
@@ -76,8 +85,8 @@ function IncomingReceipt({ receiptNo }: { receiptNo: string }) {
   const [rejecting, setRejecting] = useState(false)
   const [reviewNote, setReviewNote] = useState('')
 
-  const count = (receipt.data?.acceptedCount ?? 0) + (receipt.data?.rejectedCount ?? 0)
-  const readStation = !isRemote && !manual && receipt.data?.status === 'Inspecting' && receipt.data.qcUserId === me && count < receipt.data.declaredCount
+  const acceptedSoFar = receipt.data?.acceptedCount ?? 0
+  const readStation = !isRemote && !manual && receipt.data?.status === 'Inspecting' && receipt.data.qcUserId === me && acceptedSoFar < receipt.data.declaredCount
   const capture = useGet<{ reading: StationWeight | null }>(readStation ? `${base}/final-weight` : null, undefined, { retry: false, refetchInterval: 1500 })
   const reviewRemote = useSend<GoodsReceiptResponse, RemoteReceiptReviewRequest>('post', `${base}/remote-review`, {
     quietError: true,
@@ -98,7 +107,7 @@ function IncomingReceipt({ receiptNo }: { receiptNo: string }) {
       setMaturity(null)
       setNote('')
       setChecks(ALL_PASS)
-      if (res.receiptCompleted) toast('Đã kiểm đủ số con — phiếu tự động hoàn tất.')
+      if (res.receiptCompleted) toast('Đã kiểm đạt đủ số con — phiếu tự động hoàn tất.')
       window.setTimeout(() => document.getElementById(WEIGHT_ID)?.focus(), 0)
     },
   })
@@ -112,7 +121,7 @@ function IncomingReceipt({ receiptNo }: { receiptNo: string }) {
     <QueryView query={receipt}>
       {(r) => {
         const inspected = r.acceptedCount + r.rejectedCount
-        const left = Math.max(r.declaredCount - inspected, 0)
+        const left = Math.max(r.declaredCount - r.acceptedCount, 0)
         const remote = r.inspectionMode === 'Remote'
         const open = r.status === 'Inspecting'
         const openOnSite = !remote && open
@@ -131,11 +140,15 @@ function IncomingReceipt({ receiptNo }: { receiptNo: string }) {
         const crabType = batch.data?.crabType
         const expectedMaturity = crabType === 'YoungFemaleCrab' ? 'Immature'
           : crabType === 'RoeCrab' || crabType === 'OilRoeCrab' ? 'Mature' : null
+        const { minWeightG, maxWeightG } = incomingWeightRange(batch.data)
+        const reading = capture.isSuccess && capture.data.reading?.crabNumber === inspected + 1 ? capture.data.reading : null
+        const activeWeight = manual ? weight : reading?.weightG ?? null
         const fails = [
           ...CHECKS.filter((c) => !checks[c.key]).map((c) => c.bad.toLowerCase()),
           ...(expectedMaturity && pickedMaturity && pickedMaturity !== expectedMaturity ? ['độ trưởng thành không đúng loại cua của Lô'] : []),
+          ...(activeWeight !== null && activeWeight >= 1 && activeWeight < minWeightG ? [`khối lượng dưới ngưỡng đầu vào (${minWeightG} g)`] : []),
+          ...(activeWeight !== null && activeWeight <= 5000 && activeWeight > maxWeightG ? [`khối lượng vượt ngưỡng đầu vào (${maxWeightG} g)`] : []),
         ]
-        const reading = capture.isSuccess && capture.data.reading?.crabNumber === inspected + 1 ? capture.data.reading : null
         const ready = !!species.trim() && (manual ? weight !== null && weight >= 1 && weight <= 5000 : !!reading)
         const details = { species: species.trim(), ...(pickedMaturity ? { maturity: pickedMaturity } : {}), ...checks, note: note.trim() || null }
         const send = () => {
@@ -206,16 +219,21 @@ function IncomingReceipt({ receiptNo }: { receiptNo: string }) {
               </>}
             />
             <OpMeter
-              label={`Đã kiểm ${inspected} / ${r.declaredCount} con`}
-              value={inspected}
+              label={`Đạt ${r.acceptedCount} / ${r.declaredCount} con`}
+              value={r.acceptedCount}
               max={r.declaredCount}
-              display={<>Đạt {r.acceptedCount} · <span className={r.rejectedCount > 0 ? 'op-danger' : ''}>Loại {r.rejectedCount}</span></>}
+              display={<>Đã kiểm {inspected} · <span className={r.rejectedCount > 0 ? 'op-danger' : ''}>Loại {r.rejectedCount}</span></>}
             />
 
             <div className="op-split qc-intake-layout">
               <div>
                 {openOnSite && !mine && <OpNote tone="info">Phiếu này phân cho người kiểm khác.</OpNote>}
                 {openOnSite && mine && inspect.isError && !rejecting && <OpNote tone="danger">{errorMessage(inspect.error)}</OpNote>}
+                {openOnSite && mine && left > 0 && r.rejectedCount > 0 && (
+                  <OpNote tone="info">
+                    Đã loại <b>{r.rejectedCount} con</b> — có thể kiểm con đổi bù ngay tại chỗ để đạt đủ {r.declaredCount} con, hoặc bấm Hoàn tất phiếu nếu nhà cung cấp hẹn giao bù sau.
+                  </OpNote>
+                )}
                 {openOnSite && hasHolding && waitingToBox >= 2 && (
                   <OpNote tone="info">
                     Đang có <b>{waitingToBox} con</b> đạt chưa xếp vào hộp — nên xếp theo từng con hoặc đánh số <b>#1, #2…</b> theo thứ tự kiểm để không nhầm khi thả hộp.
@@ -229,7 +247,7 @@ function IncomingReceipt({ receiptNo }: { receiptNo: string }) {
                     </OpBtn>
                   }>
                     <form className="op-form" onSubmit={submit} noValidate>
-                      {manual ? <Field label="Khối lượng" required>
+                      {manual ? <Field label="Khối lượng" required hint={`Ngưỡng đạt đầu vào: ${num(minWeightG)} – ${num(maxWeightG)} g`}>
                         <DecimalInput id={WEIGHT_ID} value={weight} onChange={setWeight} unit="g" autoFocus enterKeyHint="done" />
                       </Field> : <>
                         <p>Mở cửa trạm, đặt một con cua lên cân và chờ số ổn định.</p>
@@ -452,9 +470,9 @@ function IncomingReceipt({ receiptNo }: { receiptNo: string }) {
                 <OpFacts items={[
                   { label: 'Đạt', value: `${r.acceptedCount} con`, tone: 'ok' },
                   { label: 'Loại', value: `${r.rejectedCount} con`, tone: r.rejectedCount > 0 ? 'danger' : undefined },
-                  { label: 'Chưa kiểm', value: `${left} con`, tone: left > 0 ? 'warn' : undefined },
+                  { label: 'Còn thiếu', value: `${left} con`, tone: left > 0 ? 'warn' : undefined },
                 ]} />
-                {left > 0 && <OpNote tone="danger">Còn {left} con chưa kiểm. Hoàn tất rồi không kiểm thêm được.</OpNote>}
+                {left > 0 && <OpNote tone="info">Còn thiếu {left} con so với khai báo. Nếu hoàn tất ngay, chủ trại có thể lập phiếu nhận bù cho {left} con còn thiếu trên cùng đơn mua nguồn này.</OpNote>}
               </OpConfirm>
             )}
           </div>

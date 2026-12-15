@@ -283,7 +283,7 @@ public sealed class PartyService(AppDbContext db, ICurrentUser me, PartyDirector
         }, ct);
 
     // ---------- nhà cung cấp, bên cam kết thu mua (BR-016) ----------
-    /// <summary>Người nuôi hoặc Admin ghi nhận đối tác không có tài khoản và dùng ngay (Admin hậu kiểm qua audit / /admin/parties).</summary>
+    /// <summary>Người nuôi gửi đề nghị đối tác không có tài khoản → Pending chờ Admin xác minh (BR-016); Admin ghi nhận trực tiếp → Verified + Active ngay.</summary>
     public async Task<PartyResponse> RecordExternalAsync(ExternalPartyRequest req, CancellationToken ct)
     {
         var id = await db.InTransactionAsync(async () =>
@@ -298,12 +298,14 @@ public sealed class PartyService(AppDbContext db, ICurrentUser me, PartyDirector
             {
                 LegalName = req.LegalName.Trim(), PartyType = req.PartyType, RegistrationNo = registration,
                 Representative = Clean(req.Representative), Phone = req.Phone.Trim(),
-                VerificationStatus = "Verified", VerifiedAt = now, VerifiedBy = me.UserId,
+                VerificationStatus = isAdmin ? "Verified" : "Pending",
+                VerifiedAt = isAdmin ? now : null,
+                VerifiedBy = isAdmin ? me.UserId : null,
                 CreatedBy = me.UserId, RegisteredAt = now, CreatedAt = now, UpdatedAt = now,
             };
             party.Roles.Add(new PartnerRole
             {
-                RoleType = req.RoleType, Status = "Active", ValidFrom = now, CreatedAt = now, UpdatedAt = now,
+                RoleType = req.RoleType, Status = isAdmin ? "Active" : "Pending", ValidFrom = now, CreatedAt = now, UpdatedAt = now,
             });
             db.Parties.Add(party);
             await db.SaveChangesAsync(ct);

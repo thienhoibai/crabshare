@@ -19,7 +19,9 @@ function RecordDialog({ roleType, onClose, onDone }: { roleType: RoleType; onClo
   const [representative, setRepresentative] = useState('')
   const [phone, setPhone] = useState('')
   const record = useSend<PartyResponse, ExternalPartyRequest>('post', '/api/parties/external', {
-    success: 'Đã thêm đối tác.', onSuccess: (party) => { onDone(party); onClose() }, quietError: true,
+    success: (party) => party.verificationStatus !== 'Verified' ? 'Đã gửi đề nghị đối tác — chờ Admin xác minh.' : 'Đã thêm đối tác.',
+    onSuccess: (party) => { onDone(party); onClose() },
+    quietError: true,
   })
   return (
     <OpConfirm

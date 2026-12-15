@@ -46,9 +46,9 @@ public sealed partial class SourcingService
         }
 
         var lot = await db.SupplyLots.AsNoTracking().SingleAsync(l => l.SupplyRecordId == receipt.SupplyLotId, ct);
+        if (receipt.AcceptedCount >= lot.DeclaredCount)
+            throw new BusinessRuleException("sourcing.receipt_full", "Đã kiểm đạt đủ số con khai báo của phiếu nhận.");
         var crabNumber = receipt.AcceptedCount + receipt.RejectedCount + 1;
-        if (crabNumber > lot.DeclaredCount)
-            throw new BusinessRuleException("sourcing.receipt_full", "Đã kiểm đủ số con khai báo của lô nguồn.");
 
         var now = clock.GetUtcNow();
         var demoEntry = environment.IsDevelopment() && lot.LotCode == config["Demo:IncomingWeightLot"]

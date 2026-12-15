@@ -2353,6 +2353,7 @@ export interface ProcurementOrderRequest {
   agreedSpec?: string | null
   quantity?: number
   unitPrice?: number | null
+  expectedDeliveryDate?: string | null
 }
 
 export interface ProcurementOrderResponse {
@@ -2366,6 +2367,7 @@ export interface ProcurementOrderResponse {
   unitPrice: number
   status: string
   receivedCount: number
+  expectedDeliveryDate?: string | null
 }
 
 export interface ProductionBatchResponse {

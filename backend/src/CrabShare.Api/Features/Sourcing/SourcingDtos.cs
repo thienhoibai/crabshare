@@ -10,6 +10,7 @@ public sealed class ProcurementOrderRequest
     [Range(1, 100_000)] public int Quantity { get; set; }
     /// <summary>Đơn giá mỗi kg (đồng/kg).</summary>
     [Range(typeof(long), "0", "999999999999")] public long? UnitPrice { get; set; }
+    public DateOnly? ExpectedDeliveryDate { get; set; }
 }
 
 public sealed class GoodsReceiptRequest
@@ -54,7 +55,7 @@ public sealed record IncomingWeightResponse(decimal WeightG, string? StationCode
     bool IsDemo, int CrabNumber, string WeightReadingToken);
 
 public sealed record ProcurementOrderResponse(string PoNo, string BatchCode, long SupplierPartyId, string SupplierName, DateOnly OrderedOn,
-    string AgreedSpec, int Quantity, long UnitPrice, string Status, int ReceivedCount);
+    string AgreedSpec, int Quantity, long UnitPrice, string Status, int ReceivedCount, DateOnly? ExpectedDeliveryDate = null);
 public sealed record GoodsReceiptResponse(string ReceiptNo, string PoNo, string LotCode, string OriginRegion, DateOnly HarvestedOn,
     int DeclaredCount, decimal DeclaredWeightKg, DateTimeOffset ReceivedAt, string Status, int AcceptedCount, int RejectedCount,
     long AcceptedWeightG, long? QcUserId, DateTimeOffset? CompletedAt,

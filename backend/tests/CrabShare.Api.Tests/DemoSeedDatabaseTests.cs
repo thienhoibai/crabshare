@@ -60,7 +60,15 @@ public class DemoSeedDatabaseTests(DemoSeedFixture fixture) : IClassFixture<Demo
     {
         await using var db = fixture.OpenDb();
         Assert.Equal(8, await db.StandardCostVersions.CountAsync());
-        Assert.False(await db.StandardCostVersions.AnyAsync(v => !v.StandardCostItems.Any(i => i.Category == "MortalityReserve")));
+        Assert.False(await db.StandardCostVersions.AnyAsync(v => !v.StandardCostItems.Any(i => i.Category == "Seed")));
+        Assert.False(await db.StandardCostVersions.AnyAsync(v => !v.StandardCostItems.Any(i => i.Category == "Feed" || i.Category == "Utilities" || i.Category == "Labour")));
+        var p1BatchId = await db.Batches.Where(b => b.BatchCode == "CS-2611-P1").Select(b => b.BatchId).SingleAsync();
+        var p1Items = await db.StandardCostItems
+            .Where(i => i.CostVersion.BatchId == p1BatchId && i.CostVersion.Status == "Locked")
+            .Select(i => new { i.Category, i.Quantity, i.UnitPrice })
+            .ToListAsync();
+        Assert.DoesNotContain(p1Items, i => i.Category == "MortalityReserve");
+        Assert.Equal(17_000_000m, p1Items.Sum(i => i.Quantity * i.UnitPrice));
     }
 
     [Fact]

@@ -53,7 +53,6 @@ public sealed class GoodsReceiptTimeoutService(AppDbContext db, PlatformParamete
         var alerted = 0;
         foreach (var r in openReceipts)
         {
-            var checkedCount = r.AcceptedCount + r.RejectedCount;
             if (r.InspectionMode == "Remote" && r.Status == "PendingVerification")
             {
                 if (r.RemoteReviewDueAt is { } due && now > due)
@@ -62,7 +61,7 @@ public sealed class GoodsReceiptTimeoutService(AppDbContext db, PlatformParamete
                         r.BatchId,
                         AlertType.MilestoneDelay,
                         AlertSeverity.High,
-                        $"Phiếu kiểm từ xa {r.ReceiptNo} ({checkedCount}/{r.DeclaredCount} con) đã quá hạn SLA duyệt; cần Admin phân công lại QC hoặc xử lý.",
+                        $"Phiếu kiểm từ xa {r.ReceiptNo} (đạt {r.AcceptedCount}/{r.DeclaredCount} con, loại {r.RejectedCount}) đã quá hạn SLA duyệt; cần Admin phân công lại QC hoặc xử lý.",
                         TimeSpan.FromHours(4),
                         ct);
                     alerted++;
@@ -79,7 +78,7 @@ public sealed class GoodsReceiptTimeoutService(AppDbContext db, PlatformParamete
                         r.BatchId,
                         AlertType.MilestoneDelay,
                         AlertSeverity.High,
-                        $"Phiếu nhận {r.ReceiptNo} mở quá {stuckHours} giờ ({checkedCount}/{r.DeclaredCount} con); Admin có thể phân công lại QC hoặc đóng phiếu.",
+                        $"Phiếu nhận {r.ReceiptNo} mở quá {stuckHours} giờ (đạt {r.AcceptedCount}/{r.DeclaredCount} con, loại {r.RejectedCount}); Admin có thể phân công lại QC hoặc đóng phiếu.",
                         TimeSpan.FromHours(4),
                         ct);
                     alerted++;

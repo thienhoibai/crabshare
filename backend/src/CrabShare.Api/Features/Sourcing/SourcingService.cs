@@ -47,6 +47,68 @@ public sealed partial class SourcingService(AppDbContext db, ICurrentUser me, Ti
         return 0L;
     }
 
+    private async Task<int> CommittedOrderedAsync(long batchId, CancellationToken ct)
+    {
+        var orders = await db.ProcurementOrders
+            .Where(p => p.BatchId == batchId && p.Status != "Cancelled")
+            .Select(p => new { p.SupplyRecordId, p.Quantity, p.Status })
+            .ToListAsync(ct);
+        if (orders.Count == 0) return 0;
+        var receivedIds = orders.Where(o => o.Status == "Received").Select(o => o.SupplyRecordId).ToList();
+        var acceptedByPo = receivedIds.Count == 0
+            ? new Dictionary<long, int>()
+            : await (
+                from r in db.GoodsReceipts
+                join l in db.SupplyLots on r.SupplyLotId equals l.SupplyRecordId
+                where r.Status != "Cancelled" && receivedIds.Contains(l.ProcurementOrderId)
+                group r.AcceptedCount by l.ProcurementOrderId into g
+                select new { PoId = g.Key, Accepted = g.Sum() }
+            ).ToDictionaryAsync(x => x.PoId, x => x.Accepted, ct);
+        return orders.Sum(o => o.Status == "Received" ? acceptedByPo.GetValueOrDefault(o.SupplyRecordId) : o.Quantity);
+    }
+
+    private static void RequireSourcingBatchOpen(Batch batch, bool isRestock, DateTimeOffset now)
+    {
+        if (batch.HasHolding)
+        {
+            if (batch.Status is not ("Sourcing" or "InProduction"))
+                throw new BusinessRuleException("sourcing.batch_not_open",
+                    "Lô có lưu nuôi chỉ mua và nhận cua trong giai đoạn Đang mua nguồn hoặc Đang lưu nuôi.");
+            if (isRestock && batch.StockedAt is { } stocked && now > stocked.AddDays(batch.RestockCutoffDays))
+                throw new BusinessRuleException("sourcing.restock_cutoff",
+                    $"Đã quá hạn thả bù {batch.RestockCutoffDays} ngày kể từ ngày thả; không thể mua hoặc nhận thêm cua thả bù.");
+            return;
+        }
+        if (!SourcingStatuses.Contains(batch.Status))
+            throw new BusinessRuleException("sourcing.batch_not_open",
+                "Chỉ mua và nhận cua khi Lô đang mở bán hoặc đang mua nguồn.");
+    }
+
+    internal async Task<(decimal MinG, decimal MaxG)> ResolveIncomingWeightRangeAsync(Batch batch, CancellationToken ct)
+    {
+        var seedItems = await db.StandardCostItems
+            .Where(i => i.CostVersion.BatchId == batch.BatchId && i.CostVersion.Status == "Locked" && i.Category == "Seed")
+            .Select(i => new { i.Quantity, i.Unit })
+            .ToListAsync(ct);
+        var kgItem = seedItems.FirstOrDefault(i => string.Equals(i.Unit.Trim(), "kg", StringComparison.OrdinalIgnoreCase) && i.Quantity > 0);
+        decimal minG;
+        if (kgItem is not null && batch.SeedQuantity > 0)
+        {
+            var plannedInputG = kgItem.Quantity * 1000m / batch.SeedQuantity;
+            minG = Math.Max(80m, decimal.Round(plannedInputG * 0.70m, 0, MidpointRounding.AwayFromZero));
+        }
+        else if (batch.ExpectedAvgWeightG is > 0)
+        {
+            minG = Math.Max(80m, decimal.Round(batch.ExpectedAvgWeightG.Value * (batch.HasHolding ? 0.50m : 0.65m), 0, MidpointRounding.AwayFromZero));
+        }
+        else
+        {
+            minG = 80m;
+        }
+        var maxG = batch.ExpectedAvgWeightG is > 0 ? Math.Max(1500m, batch.ExpectedAvgWeightG.Value * 2m) : 1500m;
+        return (minG, maxG);
+    }
+
     // ---------- đơn mua nguồn ----------
     public async Task<ProcurementOrderResponse> CreateOrderAsync(string code, ProcurementOrderRequest req, CancellationToken ct)
     {
@@ -55,24 +117,31 @@ public sealed partial class SourcingService(AppDbContext db, ICurrentUser me, Ti
         {
             await audit.LockAsync(ct);
             var batch = await access.OperateAsync(code, ct, lockRow: true);
-            // BR-098: lô P chỉ mua sau khi Lô mở; lô T, A sau khi được duyệt.
-            if (!SourcingStatuses.Contains(batch.Status))
-                throw new BusinessRuleException("sourcing.batch_not_open", "Chỉ mua nguồn khi Lô đã mở (lô P) hoặc đã được duyệt (lô T, A).");
+            var now = clock.GetUtcNow();
             if (!await db.Parties.AnyAsync(p => p.PartyId == req.SupplierPartyId && p.VerificationStatus == "Verified", ct) ||
                 !await parties.HasActiveRoleAsync(req.SupplierPartyId, PartnerRoleTypes.Supplier, ct))
                 throw new BusinessRuleException("sourcing.supplier_invalid", "Nhà cung cấp phải đã xác minh và có vai trò nhà cung cấp đang hoạt động (BR-016).");
-            var ordered = await db.ProcurementOrders.Where(p => p.BatchId == batch.BatchId && p.Status != "Cancelled").SumAsync(p => (int?)p.Quantity, ct) ?? 0;
-            var cap = (batch.FundedQuantity ?? batch.SeedQuantity) + await MaxRestockAsync(batch, ct);
+            var ordered = await CommittedOrderedAsync(batch.BatchId, ct);
+            var funded = batch.FundedQuantity ?? batch.SeedQuantity;
+            RequireSourcingBatchOpen(batch, ordered + req.Quantity > funded, now);
+            var maxRestock = await MaxRestockAsync(batch, ct);
+            var cap = funded + maxRestock;
             if (ordered + req.Quantity > cap)
                 throw new BusinessRuleException("sourcing.exceeds_funded",
                     $"Tổng số con mua không vượt số con được cấp vốn cộng số con thả bù tối đa ({cap} con) (BR-098, BR-121).");
-            var now = clock.GetUtcNow();
             var todayVn = TodayVn(now);
             var orderedOn = req.OrderedOn == default ? todayVn : req.OrderedOn;
             if (orderedOn > todayVn)
                 throw new BusinessRuleException("sourcing.ordered_in_future", "Ngày đặt không được ở tương lai.");
             if (orderedOn < todayVn.AddDays(-30))
                 throw new BusinessRuleException("sourcing.ordered_too_old", "Ngày đặt không được quá 30 ngày trước.");
+            if (req.ExpectedDeliveryDate is { } expectedDelivery)
+            {
+                if (expectedDelivery < orderedOn)
+                    throw new BusinessRuleException("sourcing.expected_delivery_before_order", "Ngày giao dự kiến không được trước ngày đặt.");
+                if (expectedDelivery > orderedOn.AddDays(60))
+                    throw new BusinessRuleException("sourcing.expected_delivery_too_far", "Ngày giao dự kiến không được quá 60 ngày kể từ ngày đặt.");
+            }
             long unitPrice;
             if (batch.BatchMode == "P" && req.UnitPrice is null or <= 0)
                 unitPrice = await ResolvePlannedSeedPricePerKgAsync(batch, ct);
@@ -83,14 +152,15 @@ public sealed partial class SourcingService(AppDbContext db, ICurrentUser me, Ti
             var po = new ProcurementOrder
             {
                 PoNo = Codes.New("PO", 10), BatchId = batch.BatchId, SupplierPartyId = req.SupplierPartyId, OrderedOn = orderedOn,
-                AgreedSpec = req.AgreedSpec?.Trim() ?? "", Quantity = req.Quantity, UnitPrice = unitPrice, Status = "Ordered",
+                AgreedSpec = req.AgreedSpec?.Trim() ?? "", Quantity = req.Quantity, UnitPrice = unitPrice,
+                ExpectedDeliveryDate = req.ExpectedDeliveryDate, Status = "Ordered",
                 CreatedBy = me.UserId, CreatedAt = now, UpdatedAt = now,
             };
             db.ProcurementOrders.Add(po);
             await db.SaveChangesAsync(ct);
             await parties.AddParticipantAsync(batch.BatchId, req.SupplierPartyId, ParticipantRoles.Supplier, ct);
             await audit.WriteAsync("procurement_order", po.SupplyRecordId, "create", null,
-                new { po.PoNo, batch.BatchCode, po.SupplierPartyId, po.Quantity, unitPrice }, ct);
+                new { po.PoNo, batch.BatchCode, po.SupplierPartyId, po.Quantity, unitPrice, po.ExpectedDeliveryDate }, ct);
             return po.PoNo;
         }, ct, IsolationLevel.Serializable);
         return await OrderAsync(poNo, ct);
@@ -122,7 +192,13 @@ public sealed partial class SourcingService(AppDbContext db, ICurrentUser me, Ti
             await access.RequireOperatorAsync(batch, ct);
             if (po.Status is "Cancelled" or "Received")
                 throw new BusinessRuleException("sourcing.po_closed", "Đơn mua nguồn đã đóng.");
-            await RequireReceiptCapacityAsync(po, batch, req.DeclaredCount, ct);
+            var now = clock.GetUtcNow();
+            RequireSourcingBatchOpen(batch, isRestock: false, now);
+            var pendingForBatch = await RequireReceiptCapacityAsync(po, batch, req.DeclaredCount, now, ct);
+            var avgDeclaredG = req.DeclaredWeightKg * 1000m / req.DeclaredCount;
+            if (avgDeclaredG < 80m || avgDeclaredG > 1500m)
+                throw new BusinessRuleException("sourcing.declared_weight_unrealistic",
+                    $"Khối lượng bình quân khai báo ({avgDeclaredG:0.#} g/con) nằm ngoài khoảng hợp lý 80 – 1.500 g/con. Vui lòng kiểm tra lại đơn vị kg.");
             if (req.InspectionMode == "Remote")
             {
                 var quota = await ComputeRemoteIntakeQuotaAsync(batch, ct);
@@ -136,6 +212,8 @@ public sealed partial class SourcingService(AppDbContext db, ICurrentUser me, Ti
                     throw new BusinessRuleException("sourcing.remote_exceeds_batch_cap",
                         $"Tổng số con kiểm từ xa vượt trần cộng dồn của Lô (còn lại {quota.RemoteRemaining}/{quota.BatchRemoteCap} con).");
             }
+            if (batch.HasHolding)
+                await RequireBoxCapacityAsync(batch, req.DeclaredCount, pendingForBatch, ct);
             if (req.SiteId is { } siteId)
             {
                 var ownParty = await parties.PartyIdOfOperatorAsync(batch.OperatorId, ct);
@@ -143,7 +221,6 @@ public sealed partial class SourcingService(AppDbContext db, ICurrentUser me, Ti
                         (s.SiteType == "Farm" || s.SiteType == "QcStation" || s.SiteType == "Warehouse"), ct))
                     throw new NotFoundException("sourcing.site_not_found", "Địa điểm nhận không thuộc đơn vị thực hiện.");
             }
-            var now = clock.GetUtcNow();
             var todayVn = TodayVn(now);
             if (req.HarvestedOn == default)
                 throw new BusinessRuleException("sourcing.harvested_required", "Vui lòng nhập ngày thu.");
@@ -207,8 +284,8 @@ public sealed partial class SourcingService(AppDbContext db, ICurrentUser me, Ti
                 throw new BusinessRuleException("sourcing.receipt_closed", "Phiếu nhận hàng đã đóng.");
             var lot = await db.SupplyLots.SingleAsync(l => l.SupplyRecordId == receipt.SupplyLotId, ct);
             var batch = await db.Batches.SingleAsync(b => b.BatchId == receipt.BatchId, ct);
-            if (receipt.AcceptedCount + receipt.RejectedCount >= lot.DeclaredCount)
-                throw new BusinessRuleException("sourcing.receipt_full", "Đã kiểm đủ số con khai báo của lô nguồn.");
+            if (receipt.AcceptedCount >= lot.DeclaredCount)
+                throw new BusinessRuleException("sourcing.receipt_full", "Đã kiểm đạt đủ số con khai báo của phiếu nhận.");
             var now = clock.GetUtcNow();
             if (req.AssessmentSessionNo != null || req.AssessmentDecision != null || req.ManualGrade != null ||
                 req.RoeAssessment != null || req.AssessmentReason != null)
@@ -218,6 +295,7 @@ public sealed partial class SourcingService(AppDbContext db, ICurrentUser me, Ti
                 throw new ConflictException("sourcing.weight_previous_crab", "Số cân này đã được ghi cho một con cua.");
             var weight = reading?.WeightG ?? req.WeightG
                 ?? throw new BusinessRuleException("sourcing.weight_required", "Lấy số cân GradeAI hoặc nhập khối lượng từ cân ngoài.");
+            var (minWeightG, maxWeightG) = await ResolveIncomingWeightRangeAsync(batch, ct);
             var reasons = new List<string>();
             if (!req.SpeciesOk) reasons.Add("sai loài");
             if (!MatchesCrabType(batch.CrabType, req.Sex, req.Maturity)) reasons.Add("giới tính hoặc độ trưởng thành không đúng loại cua của Lô");
@@ -225,6 +303,8 @@ public sealed partial class SourcingService(AppDbContext db, ICurrentUser me, Ti
             if (!req.Healthy) reasons.Add("yếu");
             if (!req.TwoClaws) reasons.Add("thiếu càng");
             if (!req.FoodSafe) reasons.Add("dấu hiệu mất an toàn thực phẩm");
+            if (weight < minWeightG) reasons.Add($"khối lượng dưới ngưỡng đầu vào ({minWeightG:0} g)");
+            if (weight > maxWeightG) reasons.Add($"khối lượng vượt ngưỡng đầu vào ({maxWeightG:0} g)");
             var accepted = reasons.Count == 0;
             CrabUnit? unit = null;
             var po = await db.ProcurementOrders.SingleAsync(p => p.SupplyRecordId == lot.ProcurementOrderId, ct);
@@ -267,9 +347,9 @@ public sealed partial class SourcingService(AppDbContext db, ICurrentUser me, Ti
                 await audit.WriteAsync("qc_inspection", inspection.QcRecordId, "capture_weight", null,
                     new { receipt.ReceiptNo, reading.StationCode, reading.IsDemo, reading.CapturedAt, WeightG = weight }, ct);
 
-            // Tự động hoàn tất phiếu ngay khi QC ghi đủ số con khai báo để tránh treo Lô nếu QC quên bấm Hoàn tất.
+            // Tự động hoàn tất phiếu khi QC đã kiểm đạt đủ số con khai báo (cho phép đổi bù con bị loại ngay tại chỗ trong cùng phiếu).
             var autoCompleted = false;
-            if (receipt.AcceptedCount + receipt.RejectedCount >= lot.DeclaredCount)
+            if (receipt.AcceptedCount >= lot.DeclaredCount)
             {
                 autoCompletedMail = await FinalizeReceiptCoreAsync(receipt, batch, po, now, "auto_complete", null, ct);
                 autoCompleted = true;
@@ -308,7 +388,7 @@ public sealed partial class SourcingService(AppDbContext db, ICurrentUser me, Ti
         return (acceptedForPo, cap, acceptedForBatch);
     }
 
-    private async Task RequireReceiptCapacityAsync(ProcurementOrder po, Batch batch, int declaredCount, CancellationToken ct)
+    private async Task<int> RequireReceiptCapacityAsync(ProcurementOrder po, Batch batch, int declaredCount, DateTimeOffset now, CancellationToken ct)
     {
         var (acceptedForPo, cap, acceptedForBatch) = await RequireAcceptCapacityAsync(po, batch, forInspect: false, ct);
 
@@ -316,9 +396,9 @@ public sealed partial class SourcingService(AppDbContext db, ICurrentUser me, Ti
             from r in db.GoodsReceipts
             join l in db.SupplyLots on r.SupplyLotId equals l.SupplyRecordId
             where l.ProcurementOrderId == po.SupplyRecordId && (r.Status == "Inspecting" || r.Status == "PendingVerification" || r.Status == "Flagged")
-            select new { l.DeclaredCount, r.AcceptedCount, r.RejectedCount }
+            select new { l.DeclaredCount, r.AcceptedCount }
         ).ToListAsync(ct);
-        var pendingForPo = poOpen.Sum(x => Math.Max(0, x.DeclaredCount - x.AcceptedCount - x.RejectedCount));
+        var pendingForPo = poOpen.Sum(x => Math.Max(0, x.DeclaredCount - x.AcceptedCount));
         var remainingPo = Math.Max(0, po.Quantity - acceptedForPo - pendingForPo);
         if (remainingPo == 0)
             throw new BusinessRuleException("sourcing.receipt_exceeds_po",
@@ -331,13 +411,34 @@ public sealed partial class SourcingService(AppDbContext db, ICurrentUser me, Ti
             from r in db.GoodsReceipts
             join l in db.SupplyLots on r.SupplyLotId equals l.SupplyRecordId
             where r.BatchId == batch.BatchId && (r.Status == "Inspecting" || r.Status == "PendingVerification" || r.Status == "Flagged")
-            select new { l.DeclaredCount, r.AcceptedCount, r.RejectedCount }
+            select new { l.DeclaredCount, r.AcceptedCount }
         ).ToListAsync(ct);
-        var pendingForBatch = batchOpen.Sum(x => Math.Max(0, x.DeclaredCount - x.AcceptedCount - x.RejectedCount));
+        var pendingForBatch = batchOpen.Sum(x => Math.Max(0, x.DeclaredCount - x.AcceptedCount));
+        var funded = batch.FundedQuantity ?? batch.SeedQuantity;
+        RequireSourcingBatchOpen(batch, acceptedForBatch + pendingForBatch + declaredCount > funded, now);
         var remainingBatch = Math.Max(0, cap - acceptedForBatch - pendingForBatch);
         if (declaredCount > remainingBatch)
             throw new BusinessRuleException("sourcing.exceeds_funded",
                 $"Số con khai báo ({declaredCount}) vượt số con còn được nhận của lô ({remainingBatch} con) (BR-098, BR-121).");
+        return pendingForBatch;
+    }
+
+    private async Task RequireBoxCapacityAsync(Batch batch, int declaredCount, int pendingForBatch, CancellationToken ct)
+    {
+        var usableBoxes = await db.PhysicalSlots.CountAsync(s =>
+            s.OperatorId == batch.OperatorId &&
+            !s.SlotCode.StartsWith("~") &&
+            s.Status != "Maintenance" &&
+            !db.SlotAllocations.Any(a => a.SlotId == s.SlotId && a.ReleasedAt == null && a.BatchId != batch.BatchId) &&
+            !db.BoxAssignments.Any(a => a.SlotId == s.SlotId && a.LeftAt == null), ct);
+        var unboxedCrabs = await db.CrabUnits.CountAsync(c =>
+            c.BatchId == batch.BatchId &&
+            (c.InventoryStatus == "Received" || c.InventoryStatus == "PendingVerification") &&
+            !db.BoxAssignments.Any(a => a.CrabUnitId == c.CrabUnitId && a.LeftAt == null), ct);
+        var availableSlots = usableBoxes - unboxedCrabs - pendingForBatch;
+        if (declaredCount > availableSlots)
+            throw new BusinessRuleException("sourcing.insufficient_boxes",
+                $"Trại hiện chỉ còn {Math.Max(0, availableSlots)} hộp trống khả dụng cho lô này (đã trừ cua chờ xếp hộp và phiếu đang mở), không đủ để nhận {declaredCount} con.");
     }
 
     internal static bool MatchesCrabType(string crabType, string? sex, string? maturity) => crabType switch
@@ -396,6 +497,39 @@ public sealed partial class SourcingService(AppDbContext db, ICurrentUser me, Ti
         await audit.WriteAsync("goods_receipt", receipt.SupplyRecordId, auditAction, new { status = previousStatus },
             new { receipt.Status, receipt.AcceptedCount, receipt.RejectedCount, receipt.AcceptedWeightG, poStatus = po.Status, reason = reasonNote }, ct);
         return (batch.OperatorId, batch.BatchCode, receipt.AcceptedCount, receipt.RejectedCount, receipt.AcceptedWeightG);
+    }
+
+    public async Task<ProcurementOrderResponse> CloseOrderAsync(string poNo, ReceiptCancelRequest? req, CancellationToken ct)
+    {
+        await db.InTransactionAsync(async () =>
+        {
+            await audit.LockAsync(ct);
+            var po = await db.ProcurementOrders
+                         .FromSqlInterpolated($"SELECT * FROM dbo.supply_record WITH (UPDLOCK, HOLDLOCK) WHERE record_type = 'ProcurementOrder' AND po_no = {poNo}")
+                         .SingleOrDefaultAsync(ct)
+                     ?? throw new NotFoundException("sourcing.po_not_found", "Không tìm thấy đơn mua nguồn.");
+            var batch = await db.Batches.SingleAsync(b => b.BatchId == po.BatchId, ct);
+            await access.RequireOperatorAsync(batch, ct);
+            if (po.Status is "Cancelled" or "Received")
+                throw new BusinessRuleException("sourcing.po_closed", "Đơn mua nguồn đã đóng.");
+            var hasOpenReceipt = await db.GoodsReceipts.AnyAsync(r =>
+                (r.Status == "Inspecting" || r.Status == "PendingVerification" || r.Status == "Flagged") &&
+                db.SupplyLots.Any(l => l.SupplyRecordId == r.SupplyLotId && l.ProcurementOrderId == po.SupplyRecordId), ct);
+            if (hasOpenReceipt)
+                throw new BusinessRuleException("sourcing.po_has_open_receipt",
+                    "Đơn mua nguồn đang có phiếu nhận chưa đóng; hãy hoàn tất hoặc huỷ phiếu nhận trước.");
+            var accepted = await db.GoodsReceipts.Where(r => r.Status == "Completed" &&
+                db.SupplyLots.Any(l => l.SupplyRecordId == r.SupplyLotId && l.ProcurementOrderId == po.SupplyRecordId))
+                .SumAsync(r => (int?)r.AcceptedCount, ct) ?? 0;
+            var now = clock.GetUtcNow();
+            var previousStatus = po.Status;
+            po.Status = accepted == 0 ? "Cancelled" : "Received";
+            po.UpdatedAt = now;
+            await db.SaveChangesAsync(ct);
+            await audit.WriteAsync("procurement_order", po.SupplyRecordId, accepted == 0 ? "cancel" : "close_short",
+                new { status = previousStatus }, new { po.Status, accepted, po.Quantity, reason = req?.Reason?.Trim() }, ct);
+        }, ct, IsolationLevel.Serializable);
+        return await OrderAsync(poNo, ct);
     }
 
     // ---------- đọc ----------
@@ -520,6 +654,6 @@ public sealed partial class SourcingService(AppDbContext db, ICurrentUser me, Ti
         var received = await db.GoodsReceipts.Where(r => db.SupplyLots.Any(l => l.SupplyRecordId == r.SupplyLotId && l.ProcurementOrderId == po.SupplyRecordId))
             .SumAsync(r => (int?)r.AcceptedCount, ct) ?? 0;
         return new ProcurementOrderResponse(po.PoNo, batchCode, po.SupplierPartyId, supplier, po.OrderedOn, po.AgreedSpec, po.Quantity, (long)po.UnitPrice,
-            po.Status, received);
+            po.Status, received, po.ExpectedDeliveryDate);
     }
 }
