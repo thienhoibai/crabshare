@@ -1,6 +1,3 @@
-/* /operator/batches/new và /operator/batches/:code/edit — Soạn Lô P nuôi RAS tinh gọn 2 bước:
-   Bước 1: Thiết lập Lô (kế hoạch nuôi, chi phí sản xuất, bảng giá bán sỉ, điều khoản mặc định)
-   Bước 2: Hợp đồng & Gửi duyệt (CT-2026-05, bắt buộc tài khoản nhận tiền Bên A). */
 import { useEffect, useState } from 'react'
 import { useNavigate, useParams, useSearchParams } from 'react-router'
 import { ArrowLeft, Ban, Check, Send } from '../../shared/ui/icons'
@@ -12,7 +9,6 @@ import {
   OpBack,
   OpBtn,
   OpConfirm,
-  OpDl,
   OpError,
   OpFlow,
   OpHeading,
@@ -37,54 +33,22 @@ const STEPS: { key: WizardStep; shortLabel: string }[] = [
   { key: 'gui-duyet', shortLabel: 'Hợp đồng & Gửi duyệt' },
 ]
 
-function StepNav({
-  step,
-  saved,
-  completedSteps,
-  onChange,
-}: {
-  step: WizardStep
-  saved: boolean
-  completedSteps: Set<WizardStep>
-  onChange: (next: WizardStep) => void
-}) {
-  const currentIdx = STEPS.findIndex((s) => s.key === step)
+function StepNav({ step, onBack }: { step: WizardStep; onBack?: () => void }) {
   return (
-    <div className="bf-stepper">
-      <span className="bf-stepper__count">
-        Bước {currentIdx + 1}/{STEPS.length}
-      </span>
-      <nav className="bf-steps" aria-label="Các bước soạn Lô">
-        {STEPS.map((s, idx) => {
-          const locked = !saved && s.key === 'gui-duyet'
-          const isCurrent = s.key === step
-          const isDone = !isCurrent && (completedSteps.has(s.key) || idx < currentIdx)
-          return (
-            <button
-              key={s.key}
-              type="button"
-              className={[
-                'bf-step',
-                isCurrent ? 'is-on' : '',
-                isDone ? 'is-done' : '',
-                locked ? 'is-locked' : '',
-              ]
-                .filter(Boolean)
-                .join(' ')}
-              aria-current={isCurrent ? 'step' : undefined}
-              aria-label={`${idx + 1}. ${s.shortLabel}`}
-              disabled={locked}
-              onClick={() => onChange(s.key)}
-            >
-              <span className="bf-step__dot" aria-hidden="true">
-                {isDone ? <Check size={13} strokeWidth={3} /> : idx + 1}
-              </span>
-              <span>{s.shortLabel}</span>
-            </button>
-          )
-        })}
-      </nav>
-    </div>
+    <nav className="bf-steps" aria-label="Các bước soạn Lô">
+      {STEPS.map((item, idx) => {
+        const active = step === item.key
+        const done = !active && idx === 0
+        return (
+          <button key={item.key} type="button" aria-current={active ? 'step' : undefined}
+            className={done ? 'is-done' : ''} disabled={!done}
+            aria-label={`${idx + 1}. ${item.shortLabel}`} onClick={done ? onBack : undefined}>
+            <span>{done ? <Check size={15} /> : idx + 1}</span>
+            {idx ? 'Xem và gửi duyệt' : 'Thiết lập lô'}
+          </button>
+        )
+      })}
+    </nav>
   )
 }
 
@@ -131,7 +95,7 @@ function SubmitStep({ batch, onBack }: { batch: BatchResponse; onBack: () => voi
     },
     {
       title: 'Kế hoạch nuôi RAS',
-      sub: `${batch.plannedQuantity} con · nuôi ${batch.holdingDays ?? 0} ngày · chuẩn bị bắt cua ${batch.sourcingLeadDays ?? 3} ngày`,
+      sub: `${batch.plannedQuantity} con · nuôi ${batch.holdingDays ?? 0} ngày`,
       state: 'done',
     },
     {
@@ -143,17 +107,13 @@ function SubmitStep({ batch, onBack }: { batch: BatchResponse; onBack: () => voi
       state: batch.offers.length > 0 ? 'done' : 'bad',
     },
     {
-      title: 'Chi phí và đợt giải ngân',
-      sub: !plan
-        ? 'Chưa lưu'
-        : plan.status !== 'Draft'
-          ? 'Cần lưu lại ở Bước 1'
-          : `${plan.items.length} khoản · ${plan.milestones.length} đợt · ${formatVnd(plan.total)}`,
+      title: 'Dự toán chi phí',
+      sub: planReady ? `${plan.items.length} khoản chi` : 'Cần lưu lại ở bước 1',
       state: planReady ? 'done' : 'bad',
     },
     {
-      title: 'Vốn tối thiểu không quá vốn mục tiêu',
-      sub: `${formatVnd(batch.minViableCapital)} / ${formatVnd(batch.targetCapital)}`,
+      title: 'Điều kiện mở lô',
+      sub: planReady && batch.minViableCapital <= batch.targetCapital ? 'Đã kiểm tra' : 'Vui lòng kiểm tra dự toán',
       state: !planReady ? 'todo' : batch.minViableCapital <= batch.targetCapital ? 'done' : 'bad',
     },
   ]
@@ -183,21 +143,10 @@ function SubmitStep({ batch, onBack }: { batch: BatchResponse; onBack: () => voi
               {crabTypeShortLabel(batch.crabType)} · {batch.plannedQuantity} hộp RAS
             </span>
           </div>
-          <OpDl
-            items={[
-              { label: 'Chi phí chuẩn mỗi con', value: plan ? formatVnd(plan.costPerCrab) : '—' },
-              { label: 'Tổng vốn gọi (100%)', value: plan ? formatVnd(batch.targetCapital) : '—' },
-              {
-                label: 'Chia công nuôi',
-                value: batch.baseRemunerationPct === null ? '—' : `${batch.baseRemunerationPct}%`,
-              },
-            ]}
-          />
-
           <div className="bf-confirm-box">
             <b className="bf-confirm-title">Xác nhận trước khi gửi Lô</b>
             <ul className="bf-confirm-list">
-              <li>Đã kiểm tra kế hoạch nuôi RAS, bảng giá bán sỉ, chi phí trực tiếp và 2 đợt giải ngân.</li>
+              <li>Đã kiểm tra kế hoạch nuôi RAS, bảng giá bán sỉ, chi phí cả vụ và cách chia tiền lời.</li>
               <li>Đã xem trước bản hợp đồng điện tử tự sinh sẽ hiển thị cho nhà đầu tư.</li>
               <li>Hiểu rằng các điều khoản thương mại sẽ khoá sau khi Admin duyệt Lô.</li>
             </ul>
@@ -267,7 +216,6 @@ export default function OperatorBatchForm() {
   const { code } = useParams()
   const navigate = useNavigate()
   const [params, setParams] = useSearchParams()
-  const [step1Ready, setStep1Ready] = useState(false)
   const batch = useGet<BatchResponse>(
     code ? `/api/operators/me/batches/${encodeURIComponent(code)}` : null,
   )
@@ -276,6 +224,10 @@ export default function OperatorBatchForm() {
   const go = (next: WizardStep) => {
     if (code) setParams({ buoc: next }, { replace: true })
   }
+  useEffect(() => {
+    window.scrollTo({ top: 0 })
+  }, [step])
+
   const b = batch.data
   const op = operator.data
 
@@ -286,8 +238,7 @@ export default function OperatorBatchForm() {
           <ArrowLeft size={16} /> {code ? 'Về trang của Lô' : 'Lô của tôi'}
         </OpBack>
       }
-      eyebrow={b ? `${b.batchCode} · Nuôi hộp RAS` : 'Lô P · Nuôi hộp RAS'}
-      title={b ? b.title : 'Tạo Lô P'}
+      title={b ? b.title : 'Tạo lô nuôi'}
       action={b ? <StatusBadge kind="batch" value={b.status} /> : undefined}
     />
   )
@@ -317,17 +268,12 @@ export default function OperatorBatchForm() {
       )
     }
 
-    const completed = new Set<WizardStep>()
-    if (step1Ready) completed.add('thiet-lap')
-
     return (
       <div className="bf-page">
-        {heading}
-        <StepNav step={step} saved={false} completedSteps={completed} onChange={go} />
+        <div className="bf-header">{heading}<StepNav step={step} /></div>
         <BatchTermsForm
           batch={null}
           operatorName={op?.legalName ?? null}
-          onReadyChange={setStep1Ready}
           onSaved={(saved) =>
             navigate(`/operator/batches/${encodeURIComponent(saved.batchCode)}/edit?buoc=gui-duyet`, {
               replace: true,
@@ -357,21 +303,15 @@ export default function OperatorBatchForm() {
     )
   }
 
-  const completed = new Set<WizardStep>()
-  if (b.costPlan && b.costPlan.status === 'Draft' && b.costPlan.items.length > 0 && b.offers.length > 0) {
-    completed.add('thiet-lap')
-  }
-
   const onSetup = step === 'thiet-lap'
   return (
     <div className="bf-page">
-      {heading}
+      <div className="bf-header">{heading}<StepNav step={step} onBack={() => go('thiet-lap')} /></div>
       {b.rejectionReason && (
         <OpNote tone="danger">
           <b>Admin yêu cầu sửa:</b> {b.rejectionReason}
         </OpNote>
       )}
-      <StepNav step={step} saved completedSteps={completed} onChange={go} />
       {/* Giữ form Bước 1 trong cây khi sang Bước 2 để không mất số đang chỉnh dở nếu quay lại. */}
       <div hidden={!onSetup}>
         <BatchTermsForm

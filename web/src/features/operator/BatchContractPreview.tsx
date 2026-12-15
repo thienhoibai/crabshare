@@ -339,7 +339,7 @@ export default function BatchContractPreview({ batch }: BatchContractPreviewProp
       batch.title,
       batch.plannedQuantity,
       batch.holdingDays,
-      batch.saleDays,
+      batch.survivalThresholdPct,
       batch.deliveryRadiusKm,
       batch.minViableCapital,
       batch.targetCapital,
