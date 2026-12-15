@@ -114,6 +114,10 @@ export const todayIso = () => new Intl.DateTimeFormat('en-CA', { timeZone: 'Asia
 export const daysAgoIso = (days: number) =>
   new Intl.DateTimeFormat('en-CA', { timeZone: 'Asia/Ho_Chi_Minh' }).format(new Date(Date.now() - days * 86_400_000))
 
+/** Ngày cách hôm nay N ngày về sau theo giờ Việt Nam, dạng YYYY-MM-DD. */
+export const daysFromTodayIso = (days: number) =>
+  new Intl.DateTimeFormat('en-CA', { timeZone: 'Asia/Ho_Chi_Minh' }).format(new Date(Date.now() + days * 86_400_000))
+
 const VN = 'Asia/Ho_Chi_Minh'
 const part = (iso: string | null | undefined, options: Intl.DateTimeFormatOptions) => {
   const d = iso ? new Date(iso) : null

@@ -99,7 +99,7 @@ public sealed class PartiesController(PartyService parties) : ControllerBase
 {
     [Authorize(Policy = Policies.Operator)]
     [HttpPost("external")]
-    [EndpointSummary("Người nuôi ghi nhận nhà cung cấp hoặc bên cam kết thu mua để dùng ngay")]
+    [EndpointSummary("Người nuôi đề nghị thêm nhà cung cấp hoặc bên cam kết thu mua, chờ Admin xác minh (BR-016)")]
     public async Task<ActionResult<PartyResponse>> RecordExternal(ExternalPartyRequest req, CancellationToken ct)
         => StatusCode(StatusCodes.Status201Created, await parties.RecordExternalAsync(req, ct));
 

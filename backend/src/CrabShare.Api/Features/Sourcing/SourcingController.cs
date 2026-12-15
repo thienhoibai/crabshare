@@ -20,6 +20,11 @@ public sealed class SourcingController(SourcingService sourcing) : ControllerBas
     [HttpGet("api/batches/{code}/procurement-orders")]
     public async Task<ActionResult<IReadOnlyList<ProcurementOrderResponse>>> Orders(string code, CancellationToken ct) => Ok(await sourcing.OrdersAsync(code, ct));
 
+    [HttpPost("api/procurement-orders/{poNo}/close")]
+    [EndpointSummary("Huỷ đơn mua chưa nhận con nào hoặc chốt thiếu đơn đã nhận một phần để trả lại hạn mức đặt mua")]
+    public async Task<ActionResult<ProcurementOrderResponse>> CloseOrder(string poNo, ReceiptCancelRequest? req, CancellationToken ct)
+        => Ok(await sourcing.CloseOrderAsync(poNo, req, ct));
+
     [HttpPost("api/procurement-orders/{poNo}/receipts")]
     [EndpointSummary("Nhận một lô nguồn bằng phiếu nhận hàng; hệ thống phân ngẫu nhiên Nhân viên kiểm phẩm (BR-017, BR-099)")]
     public async Task<ActionResult<GoodsReceiptResponse>> CreateReceipt(string poNo, GoodsReceiptRequest req, CancellationToken ct)

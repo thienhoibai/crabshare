@@ -47,8 +47,15 @@ function liveReceipt(api: Api, start: GoodsReceiptResponse = receipt, crabType =
     }
     const crabCode = codes[state.crabs.length - stockedCrabs.length]
     state.crabs = [...state.crabs, crab({ crabCode, sex: req.sex ?? 'Unknown', maturity: req.maturity ?? 'Unknown', receivedWeightG: weightG, receivedAt: new Date().toISOString() })]
-    state.receipt = { ...state.receipt, acceptedCount: state.receipt.acceptedCount + 1, acceptedWeightG: state.receipt.acceptedWeightG + Math.round(weightG) }
-    return { inspectionNo, conclusion: 'Accepted', rejectReason: null, crabCode, weightG }
+    const nextAccepted = state.receipt.acceptedCount + 1
+    const completed = nextAccepted >= state.receipt.declaredCount
+    state.receipt = {
+      ...state.receipt,
+      acceptedCount: nextAccepted,
+      acceptedWeightG: state.receipt.acceptedWeightG + Math.round(weightG),
+      ...(completed ? { status: 'Completed', completedAt: new Date().toISOString() } : {}),
+    }
+    return { inspectionNo, conclusion: 'Accepted', rejectReason: null, crabCode, weightG, receiptCompleted: completed }
   })
   api.post(`${RECEIPT}/complete`, (): GoodsReceiptResponse => (state.receipt = { ...state.receipt, status: 'Completed', completedAt: new Date().toISOString() }))
   return state
@@ -99,8 +106,8 @@ test('phiếu đang kiểm hiện tiến độ, lô nguồn và các con đã đ
   await expect(main.getByRole('heading', { name: receipt.receiptNo, level: 1 })).toBeVisible()
   await expect(main.getByText(`Lô ${batchIncoming.batchCode} · Cua thịt vỗ béo`)).toBeVisible()
   await expect(main.getByText('Đang kiểm đầu vào')).toBeVisible()
-  await expect(main.getByText('Đã kiểm 3 / 20 con')).toBeVisible()
-  await expect(main.getByText('Đạt 2 · Loại 1')).toBeVisible()
+  await expect(main.getByText('Đạt 2 / 20 con')).toBeVisible()
+  await expect(main.getByText('Đã kiểm 3 · Loại 1')).toBeVisible()
   await expect(main.getByRole('heading', { name: 'Con thứ 4', level: 2 })).toBeVisible()
 
   // Lô nguồn: nhà cung cấp lấy từ đơn mua nguồn của Lô, phần còn lại từ phiếu.
@@ -161,8 +168,8 @@ test('con đạt: nhập khối lượng rồi ghi, máy chủ cấp mã cua n�
   // Kết luận của máy chủ hiện ngay: đạt, khối lượng và mã cua vừa cấp.
   await expect(main.getByText('Đạt · 312,5 g · CU2X6B8M')).toBeVisible()
   await expect(main.getByRole('heading', { name: 'Con thứ 5', level: 2 })).toBeVisible()
-  await expect(main.getByText('Đã kiểm 4 / 20 con')).toBeVisible()
-  await expect(main.getByText('Đạt 3 · Loại 1')).toBeVisible()
+  await expect(main.getByText('Đạt 3 / 20 con')).toBeVisible()
+  await expect(main.getByText('Đã kiểm 4 · Loại 1')).toBeVisible()
   // Ô khối lượng trống lại và giữ con trỏ để cân con sau.
   await expect(weight).toHaveValue('')
   await expect(weight).toBeFocused()
@@ -246,7 +253,7 @@ test('con không đạt: bấm ô điều kiện thành không đạt, hỏi l�
 
   // Con bị loại không vào tồn: không có mã cua, số loại của phiếu tăng, các ô điều kiện trở về đạt cho con sau.
   await expect(main.getByText('CU2X6B8M')).toHaveCount(0)
-  await expect(main.getByText('Đạt 2 · Loại 2')).toBeVisible()
+  await expect(main.getByText('Đã kiểm 4 · Loại 2')).toBeVisible()
   await expect(main.getByRole('heading', { name: 'Con thứ 5', level: 2 })).toBeVisible()
   await expect(checks.getByRole('checkbox', { name: 'Còn sống' })).toBeChecked()
   await expect(checks.getByRole('checkbox', { name: 'Đủ hai càng' })).toBeChecked()
@@ -280,21 +287,25 @@ test('Lô cua gạch: không yêu cầu giới tính, chọn độ trưởng th�
   expect(sentInspections(api)).toEqual([inspection(365), inspection(371, { maturity: 'Immature' })])
 })
 
-test('khối lượng phải từ 1 đến 5.000 g mới ghi được', async ({ page, api }) => {
+test('khối lượng phải từ 1 đến 5.000 g mới ghi được và tự báo loại khi ngoài ngưỡng đầu vào', async ({ page, api }) => {
   await page.goto(PAGE)
   const main = page.getByRole('main')
   const weight = main.getByLabel('Khối lượng')
-  const save = main.getByRole('button', { name: 'Ghi: đạt' })
+  const saveOk = main.getByRole('button', { name: 'Ghi: đạt' })
+  const saveReject = main.getByRole('button', { name: 'Ghi: loại' })
   await main.getByRole('button', { name: 'Nhập tay từ cân ngoài' }).click()
-  await expect(save).toBeDisabled()
+  await expect(main.getByText('Ngưỡng đạt đầu vào: 208 – 1.500 g')).toBeVisible()
+  await expect(saveOk).toBeDisabled()
   for (const typed of ['0', '0,5', '5001', 'abc']) {
     await weight.fill(typed)
-    await expect(save, `khối lượng ${typed}`).toBeDisabled()
+    await expect(saveOk, `khối lượng ${typed}`).toBeDisabled()
   }
-  for (const typed of ['1', '5000', '312.5']) {
+  for (const typed of ['1', '5000']) {
     await weight.fill(typed)
-    await expect(save, `khối lượng ${typed}`).toBeEnabled()
+    await expect(saveReject, `khối lượng ${typed}`).toBeEnabled()
   }
+  await weight.fill('312.5')
+  await expect(saveOk, 'khối lượng 312.5').toBeEnabled()
   // Bấm Enter khi khối lượng chưa hợp lệ cũng không gửi.
   await weight.fill('0')
   await weight.press('Enter')
@@ -338,8 +349,8 @@ test('hoàn tất khi còn con chưa kiểm: hộp xác nhận cảnh báo số 
   await expect(dialog).toContainText(receipt.receiptNo)
   await expect(valueOf(dialog, 'Đạt')).toHaveText('2 con')
   await expect(valueOf(dialog, 'Loại')).toHaveText('1 con')
-  await expect(valueOf(dialog, 'Chưa kiểm')).toHaveText('17 con')
-  await expect(dialog.getByText('Còn 17 con chưa kiểm. Hoàn tất rồi không kiểm thêm được.')).toBeVisible()
+  await expect(valueOf(dialog, 'Còn thiếu')).toHaveText('18 con')
+  await expect(dialog.getByText(/Còn thiếu 18 con so với khai báo/)).toBeVisible()
   expect(api.writes()).toEqual([])
 
   await dialog.getByRole('button', { name: 'Hoàn tất', exact: true }).click()
@@ -356,22 +367,38 @@ test('hoàn tất khi còn con chưa kiểm: hộp xác nhận cảnh báo số 
   await expect(main.getByRole('listitem').filter({ hasText: 'CU4T7N2K' })).toBeVisible()
 })
 
-test('đã kiểm đủ số con khai báo: không còn ô nhập, hộp hoàn tất không cảnh báo; lỗi của máy chủ hiện trong hộp', async ({ page, api }) => {
-  api.get(RECEIPT, { ...receipt, acceptedCount: 18, rejectedCount: 2, acceptedWeightG: 5810 } satisfies GoodsReceiptResponse)
+test('đã kiểm đạt đủ số con khai báo: không còn ô nhập, hộp hoàn tất không cảnh báo; lỗi của máy chủ hiện trong hộp', async ({ page, api }) => {
+  api.get(RECEIPT, { ...receipt, declaredCount: 20, acceptedCount: 20, rejectedCount: 2, acceptedWeightG: 6410 } satisfies GoodsReceiptResponse)
   api.post(`${RECEIPT}/complete`, () => reply(422, { status: 422, detail: 'Phiếu nhận hàng đã đóng.' }))
   await page.goto(PAGE)
   const main = page.getByRole('main')
-  await expect(main.getByText('Đã kiểm 20 / 20 con')).toBeVisible()
+  await expect(main.getByText('Đạt 20 / 20 con')).toBeVisible()
   await expect(main.getByRole('heading', { name: /Con thứ/ })).toHaveCount(0)
   await expect(main.getByLabel('Khối lượng')).toHaveCount(0)
 
   await main.getByRole('button', { name: 'Hoàn tất phiếu' }).click()
   const dialog = page.getByRole('dialog', { name: 'Hoàn tất phiếu' })
-  await expect(valueOf(dialog, 'Chưa kiểm')).toHaveText('0 con')
-  await expect(dialog.getByText(/chưa kiểm\. Hoàn tất rồi/)).toHaveCount(0)
+  await expect(valueOf(dialog, 'Còn thiếu')).toHaveText('0 con')
+  await expect(dialog.getByText(/Còn thiếu .* so với khai báo/)).toHaveCount(0)
   await dialog.getByRole('button', { name: 'Hoàn tất', exact: true }).click()
   await expect(dialog.getByText('Phiếu nhận hàng đã đóng.')).toBeVisible()
   await expect(page.getByRole('status').filter({ hasText: 'Đã hoàn tất' })).toHaveCount(0)
+})
+
+test('có con bị loại vẫn cho kiểm con đổi bù ngay tại chỗ cho tới khi đạt đủ số khai báo', async ({ page, api }) => {
+  liveReceipt(api, { ...receipt, declaredCount: 2, acceptedCount: 1, rejectedCount: 1 })
+  await page.goto(PAGE)
+  const main = page.getByRole('main')
+  await expect(main.getByText('Đạt 1 / 2 con')).toBeVisible()
+  await expect(main.getByText(/Đã loại 1 con — có thể kiểm con đổi bù ngay tại chỗ để đạt đủ 2 con/)).toBeVisible()
+  await expect(main.getByRole('heading', { name: 'Con thứ 3', level: 2 })).toBeVisible()
+
+  await main.getByRole('button', { name: 'Nhập tay từ cân ngoài' }).click()
+  await main.getByLabel('Khối lượng').fill('320')
+  await main.getByRole('button', { name: 'Ghi: đạt' }).click()
+  await expect(page.getByRole('status').filter({ hasText: 'Đã kiểm đạt đủ số con — phiếu tự động hoàn tất.' })).toBeVisible()
+  await expect(main.getByText('Đạt 2 / 2 con')).toBeVisible()
+  await expect(main.getByRole('heading', { name: /Con thứ/ })).toHaveCount(0)
 })
 
 test('chưa kiểm con nào thì chưa hoàn tất được phiếu', async ({ page, api }) => {
@@ -391,7 +418,7 @@ test('phiếu phân cho người kiểm khác thì chỉ xem, không có ô nh�
   await page.goto(PAGE)
   const main = page.getByRole('main')
   await expect(main.getByText('Phiếu này phân cho người kiểm khác.')).toBeVisible()
-  await expect(main.getByText('Đã kiểm 3 / 20 con')).toBeVisible()
+  await expect(main.getByText('Đạt 2 / 20 con')).toBeVisible()
   await expect(main.getByLabel('Khối lượng')).toHaveCount(0)
   await expect(main.getByRole('button', { name: /Ghi|Hoàn tất/ })).toHaveCount(0)
 })

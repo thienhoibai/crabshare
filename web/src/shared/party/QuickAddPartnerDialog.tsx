@@ -2,13 +2,16 @@
    Dùng chung cho cả người nuôi (POST /api/parties/external) và Admin (POST /api/admin/parties). */
 import { useState } from 'react'
 import type { ExternalPartyRequest, PartyResponse } from '../api/api.gen'
-import { Field, Input, OpConfirm, OpMore, Select, options, useSend } from '../ui/console'
+import { Field, Input, OpConfirm, OpMore, OpNote, Select, options, useSend } from '../ui/console'
 
 type RoleType = 'Supplier' | 'OfftakeBuyer'
 
-export default function QuickAddPartnerDialog({ endpoint, roleType, onClose, onCreated }: {
+export default function QuickAddPartnerDialog({ endpoint, roleType, title, confirmLabel, note, onClose, onCreated }: {
   endpoint: '/api/parties/external' | '/api/admin/parties'
   roleType: RoleType
+  title?: string
+  confirmLabel?: string
+  note?: string
   onClose: () => void
   onCreated: (party: PartyResponse) => void
 }) {
@@ -20,15 +23,17 @@ export default function QuickAddPartnerDialog({ endpoint, roleType, onClose, onC
 
   const isBuyer = roleType === 'OfftakeBuyer'
   const create = useSend<PartyResponse, ExternalPartyRequest>('post', endpoint, {
-    success: isBuyer ? 'Đã thêm bên cam kết thu mua.' : 'Đã thêm nhà cung cấp.',
+    success: (party) => party.verificationStatus !== 'Verified'
+      ? (isBuyer ? 'Đã gửi đề nghị bên cam kết thu mua — chờ Admin xác minh.' : 'Đã gửi đề nghị nhà cung cấp — chờ Admin xác minh.')
+      : (isBuyer ? 'Đã thêm bên cam kết thu mua.' : 'Đã thêm nhà cung cấp.'),
     onSuccess: (party) => { onCreated(party); onClose() },
     quietError: true,
   })
 
   return (
     <OpConfirm
-      title={isBuyer ? 'Thêm bên cam kết thu mua' : 'Thêm nhà cung cấp cua'}
-      confirmLabel="Thêm"
+      title={title ?? (isBuyer ? 'Thêm bên cam kết thu mua' : 'Thêm nhà cung cấp cua')}
+      confirmLabel={confirmLabel ?? 'Thêm'}
       pending={create.isPending}
       error={create.error}
       disabled={!legalName.trim() || phone.trim().length < 8}
@@ -42,6 +47,7 @@ export default function QuickAddPartnerDialog({ endpoint, roleType, onClose, onC
         roleType,
       })}
     >
+      {note && <OpNote tone="info">{note}</OpNote>}
       <Field label="Tên pháp lý" required>
         <Input
           value={legalName}

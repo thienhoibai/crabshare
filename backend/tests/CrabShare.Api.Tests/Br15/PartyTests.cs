@@ -122,7 +122,7 @@ public sealed class PartyTests(Br15Fixture f) : IClassFixture<Br15Fixture>
     }
 
     [Fact]
-    public async Task Supplier_recorded_by_farmer_is_immediately_active_in_directory()
+    public async Task Supplier_proposed_by_farmer_requires_admin_verification_before_appearing_in_directory()
     {
         var farmer = await f.CreateFarmerAsync();
         using var client = farmer.Client(f);
@@ -130,13 +130,32 @@ public sealed class PartyTests(Br15Fixture f) : IClassFixture<Br15Fixture>
         {
             legalName = $"Vựa cua Năm Căn {f.Next()}", partyType = "Household", phone = "0912345678", roleType = "Supplier",
         }));
-        Assert.Equal("Verified", created.GetProperty("verificationStatus").GetString());
+        Assert.Equal("Pending", created.GetProperty("verificationStatus").GetString());
         Assert.Contains(created.GetProperty("roles").EnumerateArray(),
-            r => r.GetProperty("roleType").GetString() == "Supplier" && r.GetProperty("status").GetString() == "Active");
+            r => r.GetProperty("roleType").GetString() == "Supplier" && r.GetProperty("status").GetString() == "Pending");
         var partyId = created.GetProperty("partyId").GetInt64();
 
-        var directory = await Br15Fixture.Body(await client.GetAsync("/api/parties/directory?roleType=Supplier"));
-        Assert.Contains(directory.EnumerateArray(), p => p.GetProperty("partyId").GetInt64() == partyId);
+        // Trước khi Admin duyệt -> chưa xuất hiện trong danh sách chọn nhà cung cấp.
+        var beforeVerify = await Br15Fixture.Body(await client.GetAsync("/api/parties/directory?roleType=Supplier"));
+        Assert.DoesNotContain(beforeVerify.EnumerateArray(), p => p.GetProperty("partyId").GetInt64() == partyId);
+
+        using var admin = f.Admin();
+        var verified = await Br15Fixture.Body(await admin.PostAsync($"/api/admin/parties/{partyId}/verify", null));
+        Assert.Equal("Verified", verified.GetProperty("verificationStatus").GetString());
+        Assert.Contains(verified.GetProperty("roles").EnumerateArray(),
+            r => r.GetProperty("roleType").GetString() == "Supplier" && r.GetProperty("status").GetString() == "Active");
+
+        var afterVerify = await Br15Fixture.Body(await client.GetAsync("/api/parties/directory?roleType=Supplier"));
+        Assert.Contains(afterVerify.EnumerateArray(), p => p.GetProperty("partyId").GetInt64() == partyId);
+
+        // Admin tự ghi nhận qua POST /api/admin/parties vẫn được xác minh ngay.
+        var adminCreated = await Br15Fixture.Body(await Br15Fixture.PostJson(admin, "/api/admin/parties", new
+        {
+            legalName = $"Vựa cua Admin tạo {f.Next()}", partyType = "Household", phone = "0912345679", roleType = "Supplier",
+        }));
+        Assert.Equal("Verified", adminCreated.GetProperty("verificationStatus").GetString());
+        Assert.Contains(adminCreated.GetProperty("roles").EnumerateArray(),
+            r => r.GetProperty("roleType").GetString() == "Supplier" && r.GetProperty("status").GetString() == "Active");
     }
 
     [Fact]

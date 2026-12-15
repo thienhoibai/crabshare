@@ -294,10 +294,12 @@ internal static class Br15DemoSeeder
         var total = perCrab * b.SeedQuantity;
         version.StandardCostItems.Add(new StandardCostItem { Category = "Seed", Description = "Cua đầu vào", Quantity = b.SeedQuantity, Unit = "con", UnitPrice = seed, CreatedAt = now.AddDays(-44) });
         var rest = total - seed * b.SeedQuantity;
-        version.StandardCostItems.Add(Item("Feed", "Thức ăn", decimal.Round(rest * 0.4m)));
-        version.StandardCostItems.Add(Item("Utilities", "Điện nước, máy bơm", decimal.Round(rest * 0.2m)));
-        version.StandardCostItems.Add(Item("Labour", "Nhân công chăm sóc", decimal.Round(rest * 0.25m)));
-        version.StandardCostItems.Add(Item("MortalityReserve", "Dự phòng hao hụt", rest - decimal.Round(rest * 0.4m) - decimal.Round(rest * 0.2m) - decimal.Round(rest * 0.25m)));
+        var feed = decimal.Round(rest * 0.50m);
+        var utilities = decimal.Round(rest * 0.25m);
+        var labour = rest - feed - utilities;
+        version.StandardCostItems.Add(Item("Feed", "Thức ăn", feed));
+        version.StandardCostItems.Add(Item("Utilities", "Điện nước, máy bơm", utilities));
+        version.StandardCostItems.Add(Item("Labour", "Nhân công chăm sóc", labour));
         db.StandardCostVersions.Add(version);
         await db.SaveChangesAsync();
         if (withMilestones)
