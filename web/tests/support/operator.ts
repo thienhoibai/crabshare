@@ -705,6 +705,19 @@ export function mockOperator(api: Api): void {
   api.get('/api/me/sites', sites)
   api.get('/api/parties/directory', offtakeBuyers)
   api.get('/api/specs', (call) => roeSpecs.filter((s) => !call.query.crabType || s.crabType === call.query.crabType))
+  // Định mức chi phí RAS (V081): trả đúng giá trị mặc định như máy chủ.
+  api.get('/api/batches/cost-norms', {
+    feedPctMinPerDay: 3,
+    feedPctDefaultPerDay: 5,
+    feedPctMaxPerDay: 8,
+    feedPctHardCapPerDay: 10,
+    feedUnitPriceRefVnd: 35_000,
+    feedUnitPriceHardMaxVnd: 120_000,
+    utilitiesRateDefaultVnd: 1_000,
+    utilitiesRateHardMaxVnd: 5_000,
+    deviationYellowPct: 20,
+    deviationRedPct: 40,
+  })
   api.get('/api/me/payout-account', {
     ownerType: 'Operator',
     expectedHolderName: 'HTX CUA NAM CAN',

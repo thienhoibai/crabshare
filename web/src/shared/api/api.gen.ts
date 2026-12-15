@@ -746,6 +746,67 @@ export interface CostItemRequest {
   costBearer?: string
 }
 
+export interface CostItemAssessmentResponse {
+  level: string
+  deviationPct: number | null
+  referenceLabel: string | null
+  message: string | null
+  requiresBasis: boolean
+}
+
+export interface ConcurrentBatchUtilitiesResponse {
+  batchCode: string
+  title: string
+  status: string
+  plannedQuantity: number
+  startDate: string
+  endDate: string
+  dailyUtilitiesVnd: number
+  ratePerBoxDayVnd: number
+}
+
+export interface FarmUtilitiesOverlapResponse {
+  level: string
+  totalFarmBoxes: number
+  combinedBoxes: number
+  combinedDailyUtilitiesVnd: number
+  farmDailyReferenceVnd: number
+  farmDailyHardCapVnd: number
+  deviationPct: number | null
+  message: string | null
+  concurrentBatches: ConcurrentBatchUtilitiesResponse[]
+}
+
+export interface CostPlanAssessmentResponse {
+  overallLevel: string
+  warningCount: number
+  highRiskCount: number
+  summary: string | null
+  farmUtilitiesOverlap?: FarmUtilitiesOverlapResponse | null
+}
+
+export interface CostNormConfigResponse {
+  feedPctMinPerDay: number
+  feedPctDefaultPerDay: number
+  feedPctMaxPerDay: number
+  feedPctHardCapPerDay: number
+  feedUnitPriceRefVnd: number
+  feedUnitPriceHardMaxVnd: number
+  utilitiesRateDefaultVnd: number
+  utilitiesRateHardMaxVnd: number
+  deviationYellowPct: number
+  deviationRedPct: number
+}
+
+export interface ExploreCostNote {
+  category: string
+  description: string
+  level: string
+  deviationPct: number | null
+  basis: string | null
+  message: string | null
+}
+
 export interface CostItemResponse {
   costItemId: number
   category: string
@@ -757,6 +818,7 @@ export interface CostItemResponse {
   basis: string | null
   costBearer: string | null
   actualAmount: number
+  assessment?: CostItemAssessmentResponse | null
 }
 
 export interface CostPlanRequest {
@@ -773,6 +835,7 @@ export interface CostPlanResponse {
   items: CostItemResponse[]
   milestones: MilestoneResponse[]
   lockedAt: string | null
+  assessment?: CostPlanAssessmentResponse | null
 }
 
 export interface CrabEventRequest {
@@ -1089,6 +1152,9 @@ export interface ExploreBatchResponse {
   minViableCapital?: number | null
   survivalThresholdPct?: number | null
   baseRemunerationPct?: number | null
+  peerMedianCostPerCrab?: number | null
+  peerBatchCount?: number
+  costNotes?: ExploreCostNote[] | null
 }
 
 export interface ExploreCostCategory {
@@ -2287,6 +2353,7 @@ export interface ProcurementOrderRequest {
   agreedSpec?: string | null
   quantity?: number
   unitPrice?: number | null
+  expectedDeliveryDate?: string | null
 }
 
 export interface ProcurementOrderResponse {
@@ -2300,6 +2367,7 @@ export interface ProcurementOrderResponse {
   unitPrice: number
   status: string
   receivedCount: number
+  expectedDeliveryDate?: string | null
 }
 
 export interface ProductionBatchResponse {
@@ -3018,6 +3086,10 @@ export interface SpecCount {
 }
 
 export interface SpecResponse {
+  weightFromG?: number | null
+  weightToG?: number | null
+  weightBoundary?: string | null
+  conversionWeightG?: number | null
   specId: number
   specCode: string
   crabType: string

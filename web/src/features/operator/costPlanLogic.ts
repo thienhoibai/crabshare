@@ -1,46 +1,20 @@
-/* Logic thuần cho kế hoạch chi phí Lô P RAS:
-   - Cua đầu vào: chọn 1 trong 4 khoảng cân (lấy mức giữa) × giá mua đ/kg.
-   - Thức ăn cả vụ: tự tính 5% khối lượng đàn/ngày × 35.000 đ/kg (cho phép bấm Sửa ghi đè).
-   - Điện, nước RAS: tự tính 1.000 đ/hộp/ngày (cho phép bấm Sửa ghi đè). */
-import type { CostItemRequest, CostPlanRequest } from '../../shared/api/api.gen'
+import type { CostPlanRequest } from '../../shared/api/api.gen'
 import {
+  DEFAULT_COST_NORM_CONFIG,
   DEFAULT_INPUT_WEIGHT_BRACKET_ID,
-  computeAutoFeed,
-  computeAutoUtilities,
-  computeDefaultMilestones,
   inputWeightBracketById,
   nearestInputWeightBracket,
+  type CostNormConfig,
   type InputWeightBracketId,
-  type RasCostItem,
-  type RasMilestonePreview,
 } from './rasBatchModel.ts'
 
 export interface RasCostPlanDraft {
   seedBracketId: InputWeightBracketId
   seedPricePerKg: number | null
-  feedManual: boolean
-  feedQuantityKg: number | null
-  feedUnitPrice: number | null
-  utilitiesManual: boolean
+  feedAmount: number | null
+  feedBasis: string
   utilitiesAmount: number | null
-}
-
-export interface CostPlanMetrics {
-  seedBracketLabel: string
-  seedMidpointG: number
-  totalSeedKg: number
-  perCrabSeed: number
-  seedAmount: number
-  feedQuantityKg: number
-  feedUnitPrice: number
-  feedAmount: number
-  utilitiesAmount: number
-  batchTotal: number
-  costPerCrab: number
-  targetCapital: number
-  milestones: RasMilestonePreview[]
-  missing: string[]
-  errors: string[]
+  utilitiesBasis: string
 }
 
 export interface SavedBatchCostSnapshot {
@@ -60,9 +34,7 @@ export interface SavedBatchCostSnapshot {
 
 export const MIN_SEED_PER_CRAB = 10_000
 export const MAX_SEED_PER_CRAB = 1_000_000
-
-const round3 = (n: number) => Math.round(n * 1000) / 1000
-const fmtInt = (n: number) => new Intl.NumberFormat('vi-VN').format(Math.round(n))
+export const MIN_COST_BASIS_LENGTH = 8
 
 /** Nhân số lượng (tối đa 3 chữ số thập phân) × đơn giá nguyên đồng, làm tròn AwayFromZero khớp C# BatchService.Amount. */
 const roundAmount = (quantity: number, unitPrice: number): number => {
@@ -74,21 +46,7 @@ const roundAmount = (quantity: number, unitPrice: number): number => {
 
 export function initialCostPlanDraft(batch: SavedBatchCostSnapshot | null): RasCostPlanDraft {
   const saved = batch?.costPlan?.items ?? []
-
-  if (saved.length === 0) {
-    return {
-      seedBracketId: DEFAULT_INPUT_WEIGHT_BRACKET_ID,
-      seedPricePerKg: null,
-      feedManual: false,
-      feedQuantityKg: null,
-      feedUnitPrice: null,
-      utilitiesManual: false,
-      utilitiesAmount: null,
-    }
-  }
-
   const planned = batch?.plannedQuantity ?? 0
-  const holdingDays = batch?.holdingDays ?? null
   const seed = saved.find((i) => i.category === 'Seed')
   let seedBracketId: InputWeightBracketId = DEFAULT_INPUT_WEIGHT_BRACKET_ID
   let seedPricePerKg: number | null = null
@@ -117,169 +75,112 @@ export function initialCostPlanDraft(batch: SavedBatchCostSnapshot | null): RasC
     }
   }
 
-  const bracket = inputWeightBracketById(seedBracketId)
-  const autoFeed = computeAutoFeed(planned, bracket.midpointG, holdingDays)
-  const feed = saved.find((i) => i.category === 'Feed')
-  const feedMatchesAuto =
-    feed !== undefined &&
-    autoFeed.quantityKg > 0 &&
-    Math.abs(feed.quantity - autoFeed.quantityKg) < 0.05 &&
-    Math.round(feed.unitPrice) === autoFeed.unitPrice
 
-  const autoUtil = computeAutoUtilities(planned, holdingDays)
-  const utilItems = saved.filter((i) => i.category === 'Utilities')
-  const legacyOpsItems =
-    utilItems.length > 0
-      ? utilItems
-      : saved.filter((i) => i.category === 'Labour' || i.category === 'Other')
-  const utilitiesSum = legacyOpsItems.reduce((sum, i) => sum + Math.round(i.quantity * i.unitPrice), 0)
-  const utilitiesMatchesAuto = autoUtil.amount > 0 && utilitiesSum === autoUtil.amount
+  const feed = saved.filter((i) => i.category === 'Feed')
+  const utilities = saved.filter((i) => i.category === 'Utilities')
+  const sum = (rows: typeof saved) => rows.reduce((n, i) => n + roundAmount(i.quantity, i.unitPrice), 0) || null
+  const basis = (rows: typeof saved) =>
+    rows.find((i) => i.basis?.trim() && !/^(Tự tính |Định mức )/.test(i.basis))?.basis?.trim() ?? ''
 
   return {
     seedBracketId,
     seedPricePerKg,
-    feedManual: Boolean(feed) && !feedMatchesAuto,
-    feedQuantityKg: feed?.quantity ?? null,
-    feedUnitPrice: feed ? Math.round(feed.unitPrice) : null,
-    utilitiesManual: utilitiesSum > 0 && !utilitiesMatchesAuto,
-    utilitiesAmount: utilitiesSum > 0 ? utilitiesSum : null,
+    feedAmount: sum(feed),
+    feedBasis: basis(feed),
+    utilitiesAmount: sum(utilities),
+    utilitiesBasis: basis(utilities),
   }
+}
+
+export function restoreCostDraft(saved: Partial<RasCostPlanDraft> & {
+  feedManual?: boolean
+  feedQuantityKg?: number | null
+  feedUnitPrice?: number | null
+  utilitiesManual?: boolean
+}): RasCostPlanDraft {
+  return {
+    seedBracketId: inputWeightBracketById(saved.seedBracketId).id,
+    seedPricePerKg: saved.seedPricePerKg ?? null,
+    feedAmount: saved.feedAmount ?? (saved.feedManual && saved.feedQuantityKg && saved.feedUnitPrice
+      ? roundAmount(saved.feedQuantityKg, saved.feedUnitPrice) : null),
+    feedBasis: saved.feedBasis ?? '',
+    utilitiesAmount: saved.utilitiesManual === false ? null : saved.utilitiesAmount ?? null,
+    utilitiesBasis: saved.utilitiesBasis ?? '',
+  }
+}
+
+const fmt = (amount: number) => amount.toLocaleString('vi-VN')
+
+// CostNormEvaluator so sánh tổng tiền theo vụ, làm tròn % lệch tới 1 chữ số (ToEven).
+function assess(amount: number, reference: number, cap: number, basis: string, norms: CostNormConfig) {
+  const error = amount <= 0 ? 'Nhập số tiền lớn hơn 0 đ.'
+    : cap > 0 && amount > cap ? `Tối đa ${fmt(cap)} đ cho cả vụ.` : undefined
+  if (error || !reference) return { error, note: undefined, basisError: undefined }
+  const delta = Math.abs(amount - reference) * 1000
+  const whole = Math.floor(delta / reference)
+  const remainder = (delta % reference) * 2
+  const rounded = whole + Number(remainder > reference || (remainder === reference && whole % 2 === 1))
+  const pct = Math.sign(amount - reference) * rounded / 10
+  const flagged = pct > norms.deviationYellowPct || pct > norms.deviationRedPct || pct < -50
+  const note = flagged ? `Mức này ${pct > 0 ? 'cao' : 'thấp'} hơn mức tham chiếu ${fmt(reference)} đ.` : undefined
+  const basisError = flagged && basis.trim().length < MIN_COST_BASIS_LENGTH
+    ? `Ghi lý do với ít nhất ${MIN_COST_BASIS_LENGTH} ký tự.` : undefined
+  return { error, note, basisError }
 }
 
 export function computeCostPlanMetrics(
   draft: RasCostPlanDraft,
   plannedQuantity: number | null,
   holdingDays: number | null,
-): CostPlanMetrics {
-  const qty = plannedQuantity && plannedQuantity > 0 ? plannedQuantity : 0
+  norms: CostNormConfig = DEFAULT_COST_NORM_CONFIG,
+) {
+  const qty = plannedQuantity ?? 0
   const bracket = inputWeightBracketById(draft.seedBracketId)
-  const seedPricePerKg = draft.seedPricePerKg && draft.seedPricePerKg > 0 ? Math.round(draft.seedPricePerKg) : 0
+  const price = draft.seedPricePerKg ?? 0
+  const grams = qty * bracket.midpointG
+  const totalSeedKg = grams / 1000
+  const seedAmount = roundAmount(totalSeedKg, price)
+  const perCrab = qty ? Math.floor(seedAmount / qty) : roundAmount(bracket.midpointG / 1000, price)
+  const seedError = !price ? 'Nhập giá mua cua đầu vào.'
+    : perCrab < MIN_SEED_PER_CRAB ? `Nhập từ ${fmt(Math.ceil(MIN_SEED_PER_CRAB * 1000 / bracket.midpointG))} đ/kg cho cỡ này.`
+    : perCrab > MAX_SEED_PER_CRAB ? `Nhập tối đa ${fmt(Math.floor(MAX_SEED_PER_CRAB * 1000 / bracket.midpointG))} đ/kg cho cỡ này.`
+    : undefined
 
-  const totalSeedKg = qty > 0 ? round3((qty * bracket.midpointG) / 1000) : 0
-  const seedAmount = roundAmount(totalSeedKg, seedPricePerKg)
-  const perCrabSeed =
-    qty > 0 && seedAmount > 0
-      ? Math.floor(seedAmount / qty)
-      : seedPricePerKg > 0
-        ? Math.round((bracket.midpointG * seedPricePerKg) / 1000)
-        : 0
-
-  const autoFeed = computeAutoFeed(plannedQuantity, bracket.midpointG, holdingDays)
-  const feedQuantityKg = draft.feedManual
-    ? draft.feedQuantityKg && draft.feedQuantityKg > 0
-      ? round3(draft.feedQuantityKg)
-      : 0
-    : autoFeed.quantityKg
-  const feedUnitPrice = draft.feedManual
-    ? draft.feedUnitPrice && draft.feedUnitPrice > 0
-      ? Math.round(draft.feedUnitPrice)
-      : 0
-    : autoFeed.unitPrice
-  const feedAmount = roundAmount(feedQuantityKg, feedUnitPrice)
-
-  const autoUtil = computeAutoUtilities(plannedQuantity, holdingDays)
-  const utilitiesAmount = draft.utilitiesManual
-    ? draft.utilitiesAmount && draft.utilitiesAmount > 0
-      ? Math.round(draft.utilitiesAmount)
-      : 0
-    : autoUtil.amount
-
-  const batchTotal = seedAmount + feedAmount + utilitiesAmount
-  const costPerCrab = qty > 0 && batchTotal > 0 ? Math.ceil(batchTotal / qty) : 0
-  const targetCapital = costPerCrab * qty
-
-  const rasItems: RasCostItem[] = []
-  if (seedAmount > 0) rasItems.push({ category: 'Seed', amount: seedAmount })
-  if (feedAmount > 0) rasItems.push({ category: 'Feed', amount: feedAmount })
-  if (utilitiesAmount > 0) rasItems.push({ category: 'Utilities', amount: utilitiesAmount })
-
-  const milestones = computeDefaultMilestones(rasItems, batchTotal)
-
-  const missing: string[] = []
-  const errors: string[] = []
-
-  if (!draft.seedPricePerKg || draft.seedPricePerKg <= 0) {
-    missing.push('Giá mua cua đầu vào')
-  } else if (perCrabSeed < MIN_SEED_PER_CRAB || perCrabSeed > MAX_SEED_PER_CRAB) {
-    errors.push('Chi phí cua đầu vào quy đổi mỗi con phải từ 10.000 đến 1.000.000 đ/con')
-  }
-
-  if (draft.feedManual) {
-    if (draft.feedQuantityKg === null || draft.feedQuantityKg <= 0) {
-      missing.push('Số lượng thức ăn cả vụ')
-    } else if (round3(draft.feedQuantityKg) < 0.001) {
-      errors.push('Số lượng thức ăn phải tối thiểu 0,001 kg')
-    }
-    if (!draft.feedUnitPrice || draft.feedUnitPrice <= 0) {
-      missing.push('Đơn giá thức ăn')
-    }
-  }
-
-  if (draft.utilitiesManual && (!draft.utilitiesAmount || draft.utilitiesAmount <= 0)) {
-    missing.push('Chi phí điện, nước cả vụ')
-  }
-
-  return {
-    seedBracketLabel: bracket.label,
-    seedMidpointG: bracket.midpointG,
-    totalSeedKg,
-    perCrabSeed,
-    seedAmount,
-    feedQuantityKg,
-    feedUnitPrice,
-    feedAmount,
-    utilitiesAmount,
-    batchTotal,
-    costPerCrab,
-    targetCapital,
-    milestones,
-    missing,
-    errors,
-  }
+  const boxDays = qty * (holdingDays ?? 0)
+  const gramDays = boxDays * bracket.midpointG
+  const refKg = gramDays ? Math.max(1, Math.round(gramDays * norms.feedPctDefaultPerDay / 10000) / 10) : 0
+  const maxKg = gramDays ? Math.max(1, gramDays * norms.feedPctHardCapPerDay / 100000) : 0
+  const feedAmount = draft.feedAmount ?? 0
+  const utilitiesAmount = draft.utilitiesAmount ?? 0
+  const feed = assess(feedAmount, roundAmount(refKg, norms.feedUnitPriceRefVnd),
+    Math.round(maxKg * norms.feedUnitPriceHardMaxVnd), draft.feedBasis, norms)
+  const utilities = assess(utilitiesAmount, boxDays * norms.utilitiesRateDefaultVnd,
+    boxDays * norms.utilitiesRateHardMaxVnd, draft.utilitiesBasis, norms)
+  const errors = [seedError, feed.error, feed.basisError, utilities.error, utilities.basisError].filter(Boolean)
+  const costPerCrab = qty && !errors.length ? Math.ceil((seedAmount + feedAmount + utilitiesAmount) / qty) : 0
+  return { totalSeedKg, seedAmount, seedError, feed, utilities, costPerCrab, errors }
 }
 
-export function costPlanDraftToRequest(
-  draft: RasCostPlanDraft,
-  plannedQuantity: number,
-  holdingDays: number | null,
-): CostPlanRequest {
+export type CostPlanMetrics = ReturnType<typeof computeCostPlanMetrics>
+
+export function costPlanDraftToRequest(draft: RasCostPlanDraft, plannedQuantity: number): CostPlanRequest {
   const bracket = inputWeightBracketById(draft.seedBracketId)
-  const metrics = computeCostPlanMetrics(draft, plannedQuantity, holdingDays)
-  const seedPricePerKg = Math.round(draft.seedPricePerKg ?? 0)
-  const autoUtil = computeAutoUtilities(plannedQuantity, holdingDays)
-
-  const items: CostItemRequest[] = [
-    {
-      category: 'Seed',
-      description: 'Cua đầu vào',
-      quantity: metrics.totalSeedKg,
-      unit: 'kg',
-      unitPrice: seedPricePerKg,
-      basis: `Khoảng ${bracket.label}/con (~${bracket.midpointG}g) × ${plannedQuantity} con`,
-      costBearer: 'Batch',
-    },
-    {
-      category: 'Feed',
-      description: 'Thức ăn cả vụ',
-      quantity: metrics.feedQuantityKg,
-      unit: 'kg',
-      unitPrice: metrics.feedUnitPrice,
-      basis: null,
-      costBearer: 'Batch',
-    },
-    {
-      category: 'Utilities',
-      description: 'Chi phí vận hành RAS (điện, nước)',
-      quantity: 1,
-      unit: 'vụ',
-      unitPrice: metrics.utilitiesAmount,
-      basis:
-        !draft.utilitiesManual && holdingDays && holdingDays > 0
-          ? `Định mức ${fmtInt(autoUtil.ratePerBoxDay)} đ/hộp/ngày × ${plannedQuantity} hộp × ${holdingDays} ngày`
-          : `Vận hành tuần hoàn điện, nước RAS cho ${plannedQuantity} hộp`,
-      costBearer: 'Batch',
-    },
-  ]
-
-  return { items, milestones: null }
+  return {
+    items: [
+      {
+        category: 'Seed', description: 'Cua đầu vào', quantity: plannedQuantity * bracket.midpointG / 1000,
+        unit: 'kg', unitPrice: draft.seedPricePerKg ?? 0, costBearer: 'Batch',
+        basis: `Khoảng ${bracket.label}/con (~${bracket.midpointG}g) × ${plannedQuantity} con`,
+      },
+      {
+        category: 'Feed', description: 'Thức ăn cả vụ', quantity: 1, unit: 'vụ',
+        unitPrice: draft.feedAmount ?? 0, basis: draft.feedBasis.trim() || null, costBearer: 'Batch',
+      },
+      {
+        category: 'Utilities', description: 'Chi phí vận hành RAS (điện, nước)', quantity: 1, unit: 'vụ',
+        unitPrice: draft.utilitiesAmount ?? 0, basis: draft.utilitiesBasis.trim() || null, costBearer: 'Batch',
+      },
+    ],
+    milestones: null,
+  }
 }

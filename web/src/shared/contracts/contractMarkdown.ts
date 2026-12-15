@@ -52,6 +52,7 @@ const FIELD_LABELS: Record<string, string> = {
   'batch.cycle_days': 'Số ngày nuôi dự kiến',
   'batch.sourcing_lead_days': 'Thời gian chuẩn bị giống sau chốt vốn',
   'batch.expected_receipt_date': 'Ngày nhận cua dự kiến',
+  'batch.sale_period': 'Thời điểm bán',
   'batch.sale_days': 'Số ngày bán sau thu hoạch',
   'batch.min_viable_capital': 'Vốn tối thiểu khả thi',
   'batch.target_capital': 'Vốn mục tiêu',
