@@ -37,6 +37,16 @@ public sealed class SettlementService(AppDbContext db, ICurrentUser me, IAuditLo
             var existing = batch.Settlement;
             if (existing is not null && LockedStatuses.Contains(existing.Status))
                 throw new ConflictException("settlement.locked", "Bảng quyết toán đã duyệt nên không tính lại được (BR-206).");
+            if (batch.IsCreditA1() && batch.SettlementBasis == "ActualCost")
+            {
+                var unreconciled = await db.SupplierPayables.AsNoTracking().AnyAsync(p =>
+                    p.BatchId == batch.BatchId &&
+                    p.PrincipalAmountVnd > 0 &&
+                    (p.CostActualId == null || p.ReconciliationFlag == "Disputed"), ct);
+                if (unreconciled)
+                    throw new BusinessRuleException("settlement.payable_unreconciled",
+                        "Còn phiếu nhận mua chịu thiếu chứng từ bàn giao để ghi chi phí thực tế hoặc đang có tranh chấp công nợ vựa; hãy xử lý trước khi quyết toán.");
+            }
 
             var figures = await FiguresAsync(batch, ct);
             var shares = batch.BatchMode == "P"

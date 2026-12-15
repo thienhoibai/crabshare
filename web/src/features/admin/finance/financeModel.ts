@@ -3,6 +3,26 @@
    nên mốc giải ngân của GET /api/admin/tranches được khai lại ở đây theo Features/Payments/DisbursementDtos.cs. */
 import type { SettlementResponse } from '../../../shared/api/api.gen'
 
+export interface ReceiptSupplierPayableLine {
+  supplierPartyId: number
+  supplierName: string
+  principalVnd: number
+  remainingVnd: number
+}
+
+export interface ReceiptMilestoneSummary {
+  fundedQuantity: number
+  acceptedCount: number
+  stockPhotoCount: number
+  approvedExceptionCount: number
+  pendingExceptionCount: number
+  missingEvidenceCount: number
+  openReceiptCount: number
+  supplierPayablesTotalVnd: number
+  opsPartVnd: number
+  supplierPayables: ReceiptSupplierPayableLine[]
+}
+
 export interface DisbursementTranche {
   trancheId: number
   batchCode: string
@@ -23,6 +43,7 @@ export interface DisbursementTranche {
   blockedReason: string | null
   instructionId: number | null
   instructionStatus: string | null
+  receiptSummary?: ReceiptMilestoneSummary | null
 }
 
 /** Các loại lệnh chi do quyết toán lập ra (BR-207, BR-201). */

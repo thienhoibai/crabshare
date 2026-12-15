@@ -180,8 +180,9 @@ export default function HoldingTab({ code, batch: b }: BatchTabProps) {
   const h = holding.data
   const boxedCount = h?.boxed ?? all.filter((c) => c.inventoryStatus === 'Holding' || c.inventoryStatus === 'PendingVerification').length
   const shortfall = Math.max(0, targetCount - boxedCount - waiting)
-  const maxRestock = h?.maxRestock ?? plannedMaxRestock(b)
-  const restocked = h?.restocked ?? all.filter((c) => !!c.replacesCrabCode).length
+  const allowRestock = b.allowRestock ?? h?.allowRestock ?? (b.sourcingPolicy !== 'CreditA1')
+  const maxRestock = allowRestock ? (h?.maxRestock ?? plannedMaxRestock(b)) : 0
+  const restocked = allowRestock ? (h?.restocked ?? all.filter((c) => !!c.replacesCrabCode).length) : 0
   const unverifiedSlots = useMemo(() => {
     const crabByCode = new Map(all.map((c) => [c.crabCode, c]))
     const set = new Set<string>()
@@ -277,7 +278,9 @@ export default function HoldingTab({ code, batch: b }: BatchTabProps) {
         { label: 'Đang ở hộp', value: `${boxedCount} con`, tone: 'ok' },
         { label: 'Chờ xếp hộp', value: `${waiting} con`, tone: waiting ? 'info' : undefined },
         { label: 'Đã chết', value: `${h?.dead ?? all.filter((c) => c.inventoryStatus === 'Dead').length} con`, tone: h?.dead ? 'danger' : undefined },
-        { label: 'Đã thả bù', value: maxRestock !== null ? `${restocked} / ${maxRestock}` : '—', tone: maxRestock !== null && maxRestock > 0 && restocked >= maxRestock ? 'warn' : undefined },
+        ...(allowRestock && maxRestock !== null && maxRestock > 0
+          ? [{ label: 'Đã thả bù', value: `${restocked} / ${maxRestock}`, tone: restocked >= maxRestock ? 'warn' as const : undefined }]
+          : []),
       ]} />
 
       {pendingVerifyCount > 0 && (
@@ -288,7 +291,9 @@ export default function HoldingTab({ code, batch: b }: BatchTabProps) {
 
       <OpPanel
         title="Hộp của Lô"
-        subtitle="Chọn hộp để xem cua, ghi sự kiện, chuyển hộp hoặc xếp cua. Hộp đỏ có cua chết chưa thả bù."
+        subtitle={allowRestock
+          ? 'Chọn hộp để xem cua, ghi sự kiện, chuyển hộp hoặc xếp cua. Hộp đỏ có cua chết chưa thả bù.'
+          : 'Chọn hộp để xem cua, ghi sự kiện, chuyển hộp hoặc xếp cua. Lô mua chịu không có thả bù.'}
         action={canBox && waiting > 0 && <OpBtn sm onClick={() => setAssigning({})}><PackagePlus size={15} /> Xếp cua vào hộp</OpBtn>}
       >
         {canBox && (rackScans.length > 0 || scanningRack || scanDoneMsg || scanError) && (
@@ -394,7 +399,7 @@ export default function HoldingTab({ code, batch: b }: BatchTabProps) {
               ) : (
                 <div className="op-boxes">
                   {displayBoxes.map((box) => {
-                    const deadCrab = restockSlots.get(box.slotCode)
+                    const deadCrab = allowRestock ? restockSlots.get(box.slotCode) : undefined
                     const needsRestock = !box.crabCode && !!deadCrab
                     const needsPhoto = !!box.crabCode && unverifiedSlots.has(box.slotCode)
                     const pendingVerify = !!box.crabCode && pendingVerifySlots.has(box.slotCode)
@@ -454,7 +459,7 @@ export default function HoldingTab({ code, batch: b }: BatchTabProps) {
               { label: 'Ngày thả đầu tiên', value: formatDate(h.stockedAt) },
               { label: 'Dự kiến kết thúc', value: formatDate(h.expectedEndDate) },
               { label: 'Kết thúc thực tế', value: formatDateTime(h.actualEndAt) },
-              { label: 'Hạn thả bù', value: `${b.restockCutoffDays} ngày đầu` },
+              ...(allowRestock ? [{ label: 'Hạn thả bù', value: `${b.restockCutoffDays} ngày đầu` }] : []),
               { label: 'Đã nhận vào tồn', value: `${h.received} con` },
               { label: 'Cách nuôi', value: h.method },
               { label: 'Mã đợt', value: <span className="op-mono">{h.holdingCode}</span> },
@@ -468,13 +473,21 @@ export default function HoldingTab({ code, batch: b }: BatchTabProps) {
           crabCode={viewing}
           boxes={boxes.data ?? []}
           replaced={replacedCodes.has(viewing)}
-          canRestock={canBox}
+          canRestock={canBox && allowRestock}
           onRestock={(dead) => { setViewing(null); setAssigning({ replaces: dead }) }}
           onClose={() => setViewing(null)}
         />
       )}
       {assigning && (
-        <AssignBoxDialog code={code} boxes={boxes.data ?? []} crabs={all} presetSlot={assigning.slot} presetReplaces={assigning.replaces} onClose={() => setAssigning(null)} />
+        <AssignBoxDialog
+          code={code}
+          boxes={boxes.data ?? []}
+          crabs={all}
+          allowRestock={allowRestock}
+          presetSlot={assigning.slot}
+          presetReplaces={assigning.replaces}
+          onClose={() => setAssigning(null)}
+        />
       )}
     </>
   )

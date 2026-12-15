@@ -304,7 +304,7 @@ class FakeIncomingRepository implements IncomingRepository {
   }
 
   @override
-  Future<GoodsReceipt> complete(String receiptNo) async {
+  Future<GoodsReceipt> complete(String receiptNo, {int? adjustedDeliveredCount, String? discrepancyReason}) async {
     completed++;
     return current = GoodsReceipt.fromJson(
       receiptJson(no: receiptNo, status: 'Completed', declared: current.declaredCount, accepted: current.acceptedCount, rejected: current.rejectedCount),

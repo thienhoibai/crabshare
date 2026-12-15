@@ -222,4 +222,5 @@ public sealed record BatchResponse(
     IReadOnlyList<OfferResponse> Offers, CostPlanResponse? CostPlan,
     DateTimeOffset? FundingOpenAt, DateTimeOffset? FundingDeadline, DateTimeOffset? PreorderDeadline,
     string? RejectionReason, string? CancelReason, bool CanEdit, bool CanSubmit, bool CanCancel, long FarTrancheMinVnd, bool AllowLocalRemainder,
-    decimal? MinPreorderRatioPct, short SourcingLeadDays = 3);
+    decimal? MinPreorderRatioPct, short SourcingLeadDays = 3,
+    string SourcingPolicy = "Legacy", bool AllowRestock = true);

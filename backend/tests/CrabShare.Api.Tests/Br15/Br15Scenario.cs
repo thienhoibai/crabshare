@@ -71,6 +71,10 @@ public static class Br15Scenario
         using var client = farmer.Client(f);
         var created = await Br15Fixture.Body(await Br15Fixture.PostJson(client, "/api/batches", Terms(buyer)));
         var code = created.GetProperty("batchCode").GetString()!;
+        // Fixture dùng chung cho bộ test nền BR v1.5 (có MortalityReserve / Restock của lô lịch sử).
+        await using (var dbLegacy = f.OpenDb())
+            await dbLegacy.Batches.Where(b => b.BatchCode == code)
+                .ExecuteUpdateAsync(s => s.SetProperty(b => b.SourcingPolicy, "Legacy"));
         await Br15Fixture.Body(await client.PutAsJsonAsync($"/api/batches/{code}/cost-plan", CostPlan(), Br15Fixture.Json));
         await Br15Fixture.Body(await client.PostAsync($"/api/batches/{code}/submit", null));
         using var admin = f.Admin();

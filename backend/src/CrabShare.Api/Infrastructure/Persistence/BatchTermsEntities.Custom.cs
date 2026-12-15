@@ -38,6 +38,10 @@ public partial class Batch
     [Column("selling_started_at"), Precision(3)] public DateTimeOffset? SellingStartedAt { get; set; }
     [Column("cancelled_at"), Precision(3)] public DateTimeOffset? CancelledAt { get; set; }
     [Column("cancel_reason"), MaxLength(300)] public string? CancelReason { get; set; }
+    /// <summary>Legacy (lô cũ có dự phòng/thả bù), CreditA1 (lô P nuôi hộp mới: mua chịu, không thả bù).</summary>
+    [Column("sourcing_policy"), MaxLength(20), Unicode(false)] public string SourcingPolicy { get; set; } = "Legacy";
+
+    public bool IsCreditA1() => string.Equals(SourcingPolicy, "CreditA1", StringComparison.Ordinal);
 }
 
 public partial class StandardCostItem
@@ -127,6 +131,7 @@ public sealed class CostActual : CostRecord
     [Column("incurred_on")] public DateOnly IncurredOn { get; set; }
     [Column("recorded_by")] public long RecordedBy { get; set; }
     [Column("recorded_at"), Precision(3)] public DateTimeOffset RecordedAt { get; set; }
+    [Column("source_supply_record_id")] public long? SourceSupplyRecordId { get; set; }
 }
 
 /// <summary>Bảng gộp payment_record (V047): yêu cầu thanh toán (Request), lệnh chi (Instruction), giao dịch của tổ chức thanh toán (Transaction), phân bổ giao dịch (Application) và đợt giải ngân (Disbursement) nằm chung một bảng, phân biệt bằng cột record_type.</summary>

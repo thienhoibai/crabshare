@@ -172,7 +172,8 @@ class _BoxBoardState extends ConsumerState<_BoxBoard> {
     final crabs = ref.watch(batchCrabsProvider(b.code)).value;
     final holding = ref.watch(batchHoldingProvider(b.code)).value;
     final boxes = boxesState.value ?? const <BoxState>[];
-    final restock = crabs == null ? const <String, String>{} : restockSlots(crabs);
+    final allowRestock = b.allowRestock && !b.isCreditA1 && (holding?.allowRestock ?? true);
+    final restock = (!allowRestock || crabs == null) ? const <String, String>{} : restockSlots(crabs);
     final waiting = [...?crabs].where((c) => c.isWaiting).length;
 
     // Còn cua chờ xếp hộp thì đưa thêm hộp trống của trại để chọn (Lô mới chưa có hộp nào).
@@ -301,25 +302,28 @@ class _BoxBoardState extends ConsumerState<_BoxBoard> {
     ],
   );
 
-  Widget _holdingMore(Holding h) => MoreSection(
-    label: 'Đợt lưu nuôi',
-    children: [
-      KeyValueList(
-        rows: [
-          ('Tình trạng', holdingStatusLabel(h.status)),
-          ('Đang ở hộp', '${formatCount(h.boxed)} con'),
-          ('Đã chết', '${formatCount(h.dead)} con'),
-          ('Đã thả bù', '${h.restocked}/${h.maxRestock} con'),
-          ('Ngày thả đầu tiên', formatDate(h.stockedAt)),
-          ('Dự kiến kết thúc', h.expectedEndDate == null ? null : formatDate(h.expectedEndDate!)),
-          ('Hạn thả bù', '${widget.batch.restockCutoffDays} ngày đầu'),
-          ('Đã nhận vào tồn', '${formatCount(h.received)} con'),
-          ('Cách nuôi', h.method),
-          ('Mã đợt', h.holdingCode),
-        ],
-      ),
-    ],
-  );
+  Widget _holdingMore(Holding h) {
+    final allowRestock = widget.batch.allowRestock && !widget.batch.isCreditA1 && h.allowRestock;
+    return MoreSection(
+      label: 'Đợt lưu nuôi',
+      children: [
+        KeyValueList(
+          rows: [
+            ('Tình trạng', holdingStatusLabel(h.status)),
+            ('Đang ở hộp', '${formatCount(h.boxed)} con'),
+            ('Đã chết', '${formatCount(h.dead)} con'),
+            if (allowRestock) ('Đã thả bù', '${h.restocked}/${h.maxRestock} con'),
+            ('Ngày thả đầu tiên', formatDate(h.stockedAt)),
+            ('Dự kiến kết thúc', h.expectedEndDate == null ? null : formatDate(h.expectedEndDate!)),
+            if (allowRestock) ('Hạn thả bù', '${widget.batch.restockCutoffDays} ngày đầu'),
+            ('Đã nhận vào tồn', '${formatCount(h.received)} con'),
+            ('Cách nuôi', h.method),
+            ('Mã đợt', h.holdingCode),
+          ],
+        ),
+      ],
+    );
+  }
 }
 
 class _BatchToolStrip extends StatelessWidget {

@@ -63,13 +63,19 @@ public sealed class BatchLifecycleTests(Br15Fixture f) : IClassFixture<Br15Fixtu
         },
     };
 
-    private async Task<(Br15Fixture.Farmer Farmer, string Code)> DraftAsync()
+    private async Task<(Br15Fixture.Farmer Farmer, string Code)> DraftAsync(bool legacy = true)
     {
         var farmer = await f.CreateFarmerAsync();
         var buyer = await OfftakeBuyerAsync();
         using var client = farmer.Client(f);
         var created = await Br15Fixture.Body(await Br15Fixture.PostJson(client, "/api/batches", Terms(buyer)));
         var code = created.GetProperty("batchCode").GetString()!;
+        if (legacy)
+        {
+            await using var dbLegacy = f.OpenDb();
+            await dbLegacy.Batches.Where(b => b.BatchCode == code)
+                .ExecuteUpdateAsync(s => s.SetProperty(b => b.SourcingPolicy, "Legacy"));
+        }
         await Br15Fixture.Body(await client.PutAsJsonAsync($"/api/batches/{code}/cost-plan", CostPlan(), Br15Fixture.Json));
         return (farmer, code);
     }
@@ -510,6 +516,9 @@ public sealed class BatchLifecycleTests(Br15Fixture f) : IClassFixture<Br15Fixtu
         }));
 
         var code = created.GetProperty("batchCode").GetString()!;
+        await using (var dbLegacy = f.OpenDb())
+            await dbLegacy.Batches.Where(b => b.BatchCode == code)
+                .ExecuteUpdateAsync(s => s.SetProperty(b => b.SourcingPolicy, "Legacy"));
         Assert.Equal(15, created.GetProperty("restockCutoffDays").GetInt32());
         Assert.Equal(4, created.GetProperty("sourcingLeadDays").GetInt32());
         Assert.Equal(3, created.GetProperty("remunerationTiers").GetArrayLength());
@@ -626,6 +635,9 @@ public sealed class BatchLifecycleTests(Br15Fixture f) : IClassFixture<Br15Fixtu
 
         var created = await Br15Fixture.Body(await Br15Fixture.PostJson(client, "/api/batches", ValidDraft()));
         var code = created.GetProperty("batchCode").GetString()!;
+        await using (var dbLegacy = f.OpenDb())
+            await dbLegacy.Batches.Where(b => b.BatchCode == code)
+                .ExecuteUpdateAsync(s => s.SetProperty(b => b.SourcingPolicy, "Legacy"));
 
         var badSeedQty = await client.PutAsJsonAsync($"/api/batches/{code}/cost-plan", new
         {

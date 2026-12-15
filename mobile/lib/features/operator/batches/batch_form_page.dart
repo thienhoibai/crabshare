@@ -153,13 +153,14 @@ class _BatchFormPageState extends ConsumerState<BatchFormPage> {
   int get _seedPrice => int.tryParse(_seedUnitPrice.text.trim()) ?? 0;
   int get _seedTotal => _qty * _seedPrice;
   int get _feedAmount => int.tryParse(_feedTotal.text.trim()) ?? 0;
+  bool get _isCreditA1 => _batch == null ? true : _batch!.sourcingPolicy == 'CreditA1';
   double get _reserveRate =>
       double.tryParse(_reservePct.text.trim().replaceAll(',', '.')) ?? 10;
   int get _extraBatchTotal => _extraCosts
       .where((c) => c.costBearer == 'Batch')
       .fold<int>(0, (s, c) => s + c.amount);
   int get _baseBatchCost => _seedTotal + _feedAmount + _extraBatchTotal;
-  int get _reserveAmount => ((_baseBatchCost * _reserveRate) / 100).round();
+  int get _reserveAmount => _isCreditA1 ? 0 : ((_baseBatchCost * _reserveRate) / 100).round();
   int get _batchCostTotal => _baseBatchCost + _reserveAmount;
   int get _costPerCrab => calcStandardCostPerCrab(_batchCostTotal, _qty);
   int get _targetCapital => _costPerCrab * _qty;
@@ -317,7 +318,7 @@ class _BatchFormPageState extends ConsumerState<BatchFormPage> {
     }
     if (_seedPrice <= 0) return 'Nhập đơn giá cua giống (> 0 đ/con).';
     if (_feedAmount < 0) return 'Chi phí thức ăn không hợp lệ.';
-    if (_reserveRate < 5 || _reserveRate > 30) {
+    if (!_isCreditA1 && (_reserveRate < 5 || _reserveRate > 30)) {
       return 'Dự phòng hao hụt phải từ 5% đến 30%.';
     }
     if (_minCapPct < 50 || _minCapPct > 100) {
@@ -488,15 +489,16 @@ class _BatchFormPageState extends ConsumerState<BatchFormPage> {
             'basis': null,
             'costBearer': ex.costBearer,
           },
-        {
-          'category': 'MortalityReserve',
-          'description': 'Dự phòng hao hụt (${_reserveRate.toStringAsFixed(0)}%)',
-          'quantity': 1,
-          'unit': 'gói',
-          'unitPrice': _reserveAmount,
-          'basis': '${_reserveRate.toStringAsFixed(0)}% trên tổng chi phí',
-          'costBearer': 'Batch',
-        },
+        if (!_isCreditA1)
+          {
+            'category': 'MortalityReserve',
+            'description': 'Dự phòng hao hụt (${_reserveRate.toStringAsFixed(0)}%)',
+            'quantity': 1,
+            'unit': 'gói',
+            'unitPrice': _reserveAmount,
+            'basis': '${_reserveRate.toStringAsFixed(0)}% trên tổng chi phí',
+            'costBearer': 'Batch',
+          },
       ],
       'milestones': null,
     };
@@ -862,21 +864,23 @@ class _BatchFormPageState extends ConsumerState<BatchFormPage> {
                                   onChanged: (_) => setState(() {}),
                                 ),
                               ),
-                              const SizedBox(width: 10),
-                              Expanded(
-                                child: TextField(
-                                  controller: _reservePct,
-                                  keyboardType: TextInputType.number,
-                                  inputFormatters: [
-                                    FilteringTextInputFormatter.digitsOnly,
-                                  ],
-                                  decoration: const InputDecoration(
-                                    labelText: 'Dự phòng (5–30)',
-                                    suffixText: '%',
+                              if (!_isCreditA1) ...[
+                                const SizedBox(width: 10),
+                                Expanded(
+                                  child: TextField(
+                                    controller: _reservePct,
+                                    keyboardType: TextInputType.number,
+                                    inputFormatters: [
+                                      FilteringTextInputFormatter.digitsOnly,
+                                    ],
+                                    decoration: const InputDecoration(
+                                      labelText: 'Dự phòng (5–30)',
+                                      suffixText: '%',
+                                    ),
+                                    onChanged: (_) => setState(() {}),
                                   ),
-                                  onChanged: (_) => setState(() {}),
                                 ),
-                              ),
+                              ],
                             ],
                           ),
                           const SizedBox(height: 10),
@@ -902,10 +906,11 @@ class _BatchFormPageState extends ConsumerState<BatchFormPage> {
                             ),
                             child: KeyValueList(
                               rows: [
-                                (
-                                  'Dự phòng hao hụt',
-                                  formatVnd(_reserveAmount),
-                                ),
+                                if (!_isCreditA1)
+                                  (
+                                    'Dự phòng hao hụt',
+                                    formatVnd(_reserveAmount),
+                                  ),
                                 (
                                   'Chi phí chuẩn / con',
                                   formatVnd(_costPerCrab),
@@ -1339,7 +1344,7 @@ class _BatchFormPageState extends ConsumerState<BatchFormPage> {
                           _CheckRow(
                             ok: _batch?.costPlan != null &&
                                 (_batch!.costPlan!.items.any(
-                                  (i) => i.category == 'MortalityReserve',
+                                  (i) => _isCreditA1 ? i.category == 'Seed' : i.category == 'MortalityReserve',
                                 )),
                             label:
                                 '2. Chi phí chuẩn (${formatVnd(_batch?.costPlan?.costPerCrab ?? _costPerCrab)}/con · mục tiêu ${formatVnd(_batch?.targetCapital ?? _targetCapital)})',

@@ -682,6 +682,20 @@ export function mockOperator(api: Api): void {
   api.get('/api/operator/tranches', disbursementTranches)
   api.get('/api/operator/contracts', [])
   api.get(/^\/api\/batches\/[^/]+\/goods-receipts$/, (call) => (codeIn(call) === batchRaising.batchCode ? goodsReceipts : []))
+  api.get(/^\/api\/batches\/[^/]+\/supplier-payables$/, (call) => ({
+    batchCode: codeIn(call),
+    settlementBasis: 'StandardCost',
+    sourcingPolicy: 'Legacy',
+    reminderDays: 2,
+    totalPrincipalVnd: 0,
+    totalVerifiedPaidVnd: 0,
+    totalPendingPaidVnd: 0,
+    totalRemainingVnd: 0,
+    overdueCount: 0,
+    dueSoonCount: 0,
+    missingHandoverDocCount: 0,
+    suppliers: [],
+  }))
   api.get(/^\/api\/batches\/[^/]+\/remote-intake-quota$/, {
     eligible: false,
     blockedReason: 'Cần kiểm trực tiếp OnSite tối thiểu 80% trước khi lập phiếu kiểm từ xa.',

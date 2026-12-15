@@ -59,6 +59,7 @@ class _CrabFormState extends ConsumerState<CrabForm> {
   String? _sex;
   String? _maturity;
   String? _weightToken;
+  int? _replacesInspectionId;
   bool _capturingScale = false;
   bool _busy = false;
   String? _error;
@@ -139,6 +140,7 @@ class _CrabFormState extends ConsumerState<CrabForm> {
               twoClaws: _checks['twoClaws']!,
               foodSafe: _checks['foodSafe']!,
               weightG: weight,
+              replacesInspectionId: _replacesInspectionId,
               weightReadingToken: _weightToken,
               note: _note.text.trim().isEmpty ? null : _note.text.trim(),
             ),
@@ -157,6 +159,7 @@ class _CrabFormState extends ConsumerState<CrabForm> {
         _last = result;
         _weight.clear();
         _weightToken = null;
+        _replacesInspectionId = null;
         _note.clear();
         _checks = _allPass();
         _busy = false;
@@ -192,6 +195,20 @@ class _CrabFormState extends ConsumerState<CrabForm> {
                 : 'Loại · ${formatNum(last.weightG, 1)} g · ${last.rejectReason ?? ''}',
             color: last.accepted ? AppColors.success : AppColors.danger,
           ),
+          if (!last.accepted && last.inspectionId != null && widget.left > 0) ...[
+            const SizedBox(height: 6),
+            OutlinedButton.icon(
+              onPressed: () => setState(() {
+                _replacesInspectionId = _replacesInspectionId == last.inspectionId ? null : last.inspectionId;
+              }),
+              icon: Icon(_replacesInspectionId == last.inspectionId ? Icons.close_rounded : Icons.swap_horiz_rounded, size: 18),
+              label: Text(
+                _replacesInspectionId == last.inspectionId
+                    ? 'Huỷ đổi bù (#${last.inspectionId})'
+                    : 'Kiểm con đổi ngay thay con vừa loại',
+              ),
+            ),
+          ],
           const SizedBox(height: 10),
         ],
         if (widget.left > 0)

@@ -40,6 +40,7 @@ public static class ParamKeys
     public const string UtilitiesRateHardMaxVnd = "UtilitiesRateHardMaxVnd";
     public const string CostDeviationYellowPct = "CostDeviationYellowPct";
     public const string CostDeviationRedPct = "CostDeviationRedPct";
+    public const string SupplierPayableReminderDays = "SupplierPayableReminderDays";
 
     /// <summary>Mỗi khoá kèm khoảng giá trị hợp lệ, để Admin không nhập nhầm đơn vị.</summary>
     public static readonly IReadOnlyDictionary<string, (decimal Min, decimal Max, string Label)> Known = new Dictionary<string, (decimal, decimal, string)>
@@ -77,6 +78,7 @@ public static class ParamKeys
         [UtilitiesRateHardMaxVnd] = (500m, 50_000m, "Trần điện, nước RAS chặn cứng (đ/hộp/ngày)"),
         [CostDeviationYellowPct] = (5m, 100m, "Ngưỡng vàng lệch định mức giá thức ăn & điện nước (%)"),
         [CostDeviationRedPct] = (10m, 200m, "Ngưỡng đỏ (rủi ro cao) vượt định mức giá thức ăn & điện nước (%)"),
+        [SupplierPayableReminderDays] = (0m, 30m, "Số ngày trước hạn để nhắc công nợ nhà cung cấp (ngày)"),
     };
 
     /// <summary>Giá trị mặc định cho các tham số định mức chi phí khi CSDL chưa có bản ghi.</summary>

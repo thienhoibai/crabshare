@@ -66,7 +66,8 @@ public sealed class SourcingController(SourcingService sourcing) : ControllerBas
 
     [EndpointSummary("Hoàn tất kiểm phẩm đầu vào cho phiếu nhận hàng")]
     [HttpPost("api/goods-receipts/{receiptNo}/complete"), Authorize(Policy = Policies.Qc)]
-    public async Task<ActionResult<GoodsReceiptResponse>> Complete(string receiptNo, CancellationToken ct) => Ok(await sourcing.CompleteReceiptAsync(receiptNo, ct));
+    public async Task<ActionResult<GoodsReceiptResponse>> Complete(string receiptNo, CompleteReceiptRequest? req = null, CancellationToken ct = default)
+        => Ok(await sourcing.CompleteReceiptAsync(receiptNo, req, ct));
 
     [EndpointSummary("Huỷ phiếu nhận hàng khi chưa kiểm con nào để trả lại hạn mức đơn mua và Lô")]
     [HttpPost("api/goods-receipts/{receiptNo}/cancel")]
