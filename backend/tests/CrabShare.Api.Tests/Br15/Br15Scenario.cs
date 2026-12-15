@@ -1,6 +1,7 @@
 using System.Net.Http.Json;
 using CrabShare.Api.Common.Auth;
 using CrabShare.Api.Features.Funding;
+using CrabShare.Api.Infrastructure.Persistence;
 using CrabShare.Api.Infrastructure.Persistence.Entities;
 using Microsoft.EntityFrameworkCore;
 using Microsoft.Extensions.DependencyInjection;
@@ -11,6 +12,49 @@ namespace CrabShare.Api.Tests.Br15;
 public static class Br15Scenario
 {
     public const long CostPerCrab = 500_001;
+
+    /// <summary>Ghi thẳng phiếu nhận đã kiểm xong và các con cua vừa nhận cho Lô kiểm thử (giá mua 250.000 đ/kg).</summary>
+    public static async Task<IReadOnlyList<string>> ReceiveAsync(AppDbContext db, long batchId, long farmerUserId, int count, string inventoryStatus = "Received")
+    {
+        var now = DateTimeOffset.UtcNow;
+        var supplier = new Party { LegalName = $"Vựa {Guid.NewGuid():N}", PartyType = "Household", VerificationStatus = "Verified", VerifiedAt = now, RegisteredAt = now, CreatedAt = now, UpdatedAt = now };
+        db.Parties.Add(supplier);
+        await db.SaveChangesAsync();
+        var po = new ProcurementOrder
+        {
+            PoNo = $"PO{Guid.NewGuid():N}"[..12], BatchId = batchId, SupplierPartyId = supplier.PartyId, OrderedOn = DateOnly.FromDateTime(now.UtcDateTime),
+            AgreedSpec = "Cua thịt", Quantity = count, UnitPrice = 250_000, Status = "Received", CreatedBy = farmerUserId, CreatedAt = now, UpdatedAt = now,
+        };
+        db.ProcurementOrders.Add(po);
+        await db.SaveChangesAsync();
+        var lot = new SupplyLot
+        {
+            LotCode = $"LN{Guid.NewGuid():N}"[..12], ProcurementOrderId = po.SupplyRecordId, BatchId = batchId, OriginRegion = "Năm Căn, Cà Mau",
+            HarvestedOn = DateOnly.FromDateTime(now.UtcDateTime), DeclaredSpecies = "Scylla paramamosain", DeclaredCount = count, DeclaredWeightKg = count * 0.3m, CreatedAt = now,
+        };
+        db.SupplyLots.Add(lot);
+        await db.SaveChangesAsync();
+        var receipt = new GoodsReceipt
+        {
+            ReceiptNo = $"GR{Guid.NewGuid():N}"[..12], SupplyLotId = lot.SupplyRecordId, BatchId = batchId, ReceivedAt = now, ReceivedBy = farmerUserId,
+            AcceptedCount = count, AcceptedWeightG = count * 300, Status = "Completed", CompletedAt = now, CreatedAt = now,
+        };
+        db.GoodsReceipts.Add(receipt);
+        await db.SaveChangesAsync();
+        var codes = new List<string>();
+        for (var i = 0; i < count; i++)
+        {
+            var crab = new CrabUnit
+            {
+                CrabCode = $"CU{Guid.NewGuid():N}"[..12].ToUpperInvariant(), BatchId = batchId, SupplyLotId = lot.SupplyRecordId, GoodsReceiptId = receipt.SupplyRecordId,
+                Species = "Scylla paramamosain", Sex = "Male", Maturity = "Mature", ReceivedWeightG = 300, InventoryStatus = inventoryStatus, ReceivedAt = now, CreatedAt = now, UpdatedAt = now,
+            };
+            db.CrabUnits.Add(crab);
+            codes.Add(crab.CrabCode);
+        }
+        await db.SaveChangesAsync();
+        return codes;
+    }
 
     public static async Task<long> OfftakeBuyerAsync(Br15Fixture f)
     {
@@ -54,8 +98,8 @@ public static class Br15Scenario
         items = new object[]
         {
             new { category = "Seed", description = "Cua giống 200 con", quantity = 200m, unit = "con", unitPrice = 250_000L },
-            new { category = "Feed", description = "Thức ăn", quantity = 1m, unit = "gói", unitPrice = 20_000_001L },
-            new { category = "Utilities", description = "Điện nước", quantity = 1m, unit = "gói", unitPrice = 10_000_000L },
+            new { category = "Feed", description = "Thức ăn", quantity = 1m, unit = "gói", unitPrice = 20_000_001L, basis = "Khoán thức ăn tươi trọn vụ theo hợp đồng cung ứng" },
+            new { category = "Utilities", description = "Điện nước", quantity = 1m, unit = "gói", unitPrice = 10_000_000L, basis = "Khoán điện bơm, lọc sinh học và xử lý nước RAS trọn vụ" },
             new { category = "Labour", description = "Nhân công", quantity = 1m, unit = "gói", unitPrice = 10_000_000L },
             new { category = "MortalityReserve", description = "Dự phòng hao hụt", quantity = 1m, unit = "gói", unitPrice = 10_000_000L },
         },

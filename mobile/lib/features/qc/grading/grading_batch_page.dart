@@ -2,8 +2,10 @@ import 'dart:async';
 import 'dart:math';
 
 import 'package:flutter_riverpod/flutter_riverpod.dart';
+import 'package:go_router/go_router.dart';
 import 'package:material_ui/material_ui.dart';
 
+import '../../../app/routes.dart';
 import '../../../app/theme/app_theme.dart';
 import '../../../shared/status_labels.dart';
 import '../../../shared/widgets/app_ui.dart';
@@ -94,7 +96,14 @@ class _GradingBatchPageState extends ConsumerState<GradingBatchPage> {
           children: [
             Padding(
               padding: const EdgeInsets.fromLTRB(20, 12, 20, 0),
-              child: SubPageHeader(title: 'Lô $code'),
+              child: SubPageHeader(
+                title: 'Lô $code',
+                trailing: IconButton(
+                  tooltip: 'Chuẩn phân hạng',
+                  onPressed: () => context.push(Routes.qcStandards),
+                  icon: const Icon(Icons.menu_book_outlined),
+                ),
+              ),
             ),
             if (caption.isNotEmpty)
               Padding(

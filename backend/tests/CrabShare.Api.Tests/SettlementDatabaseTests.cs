@@ -321,10 +321,15 @@ public class SettlementPayoutDatabaseTests(FundingDatabaseFixture fixture) : Set
         var (investorB, b) = await UserAsync("Nhà đầu tư Chi B", "Investor", verified: true);
         (await investorA.PutAsJsonAsync("/api/me/payout-account?ownerType=Investor", new { bankCode = "VCB", accountNo = "1000" + Random.Shared.Next(100000, 999999), accountHolderName = "Nhà đầu tư Chi A" })).EnsureSuccessStatusCode();
         (await investorB.PutAsJsonAsync("/api/me/payout-account?ownerType=Investor", new { bankCode = "ACB", accountNo = "2000" + Random.Shared.Next(100000, 999999), accountHolderName = "Nhà đầu tư Chi B" })).EnsureSuccessStatusCode();
-        var (owner, _) = await UserAsync("Chủ hộ nuôi Chi", extraRole: Roles.OperatorMember, memberRole: "Owner");
+        var (owner, ownerId) = await UserAsync("Chủ hộ nuôi Chi", extraRole: Roles.OperatorMember, memberRole: "Owner");
         var ownerAccount = await owner.PutAsJsonAsync("/api/me/payout-account?ownerType=Operator", new { bankCode = "VCB", accountNo = "0123456789", accountHolderName = "HTX Test góp vốn" });
         Assert.True(ownerAccount.IsSuccessStatusCode || ownerAccount.StatusCode == HttpStatusCode.Conflict, await ownerAccount.Content.ReadAsStringAsync());
         var (batchId, code, accountId) = await HarvestedBatchAsync(150_000_000, 100_000_000, [(a, 60_000_000), (b, 40_000_000)]);
+        await using (var stock = Fixture.OpenDb())
+        {
+            var count = await stock.Batches.Where(b => b.BatchId == batchId).Select(b => b.SeedQuantity).SingleAsync();
+            await Br15.Br15Scenario.ReceiveAsync(stock, batchId, ownerId, count, "Sold");
+        }
         var (admin, _) = await AdminAsync();
         var draft = await CalculateAsync(admin, code, taxPct: 5);
         (await admin.PostAsJsonAsync($"/api/admin/settlements/{draft.SettlementId}/propose", new { feedbackDays = 7 })).EnsureSuccessStatusCode();
@@ -336,7 +341,7 @@ public class SettlementPayoutDatabaseTests(FundingDatabaseFixture fixture) : Set
         // Demo: kết thúc hạn góp ý (chỉ Development), rồi duyệt
         (await admin.PostAsync($"/api/dev/settlements/{draft.SettlementId}/end-feedback-window", null)).EnsureSuccessStatusCode();
         var approved = await admin.PostAsync($"/api/admin/settlements/{draft.SettlementId}/approve", null);
-        Assert.Equal(HttpStatusCode.OK, approved.StatusCode);
+        Assert.True(approved.StatusCode == HttpStatusCode.OK, await approved.Content.ReadAsStringAsync());
         var s = (await approved.Content.ReadFromJsonAsync<SettlementResponse>())!;
         Assert.Equal("Approved", s.Status);
         Assert.NotNull(s.ApprovedAt);
@@ -355,7 +360,7 @@ public class SettlementPayoutDatabaseTests(FundingDatabaseFixture fixture) : Set
         }
 
         var paid = await admin.PostAsync($"/api/admin/settlements/{draft.SettlementId}/send-payouts", null);
-        Assert.Equal(HttpStatusCode.OK, paid.StatusCode);
+        Assert.True(paid.StatusCode == HttpStatusCode.OK, await paid.Content.ReadAsStringAsync());
         var closed = (await paid.Content.ReadFromJsonAsync<SettlementResponse>())!;
         Assert.Equal("Closed", closed.Status);
         Assert.Equal("Closed", closed.BatchStatus);

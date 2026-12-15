@@ -68,7 +68,7 @@ public partial class ProductionLogTests
     }
 
     [Theory]
-    [InlineData("source", "FarmApi")] [InlineData("logDate", "2000-01-01")]
+    [InlineData("source", "FarmApi")] [InlineData("receivedAt", "2000-01-01T00:00:00Z")]
     [InlineData("recordedBy", 1)] [InlineData("plausibilityFlag", "Ok")]
     [InlineData("thresholdVersion", 99)] [InlineData("createdAt", "2000-01-01T00:00:00Z")]
     public async Task Client_cannot_inject_server_owned_log_fields(string field, object value)

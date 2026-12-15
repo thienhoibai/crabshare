@@ -166,7 +166,7 @@ class _BoxBoardState extends ConsumerState<_BoxBoard> {
   @override
   Widget build(BuildContext context) {
     final b = widget.batch;
-    if (!b.hasHolding) return _plain(const EmptyState(icon: Icons.grid_view_rounded, title: 'Lô này không lưu nuôi trong hộp'));
+    if (!b.hasHolding) return _plain(b);
 
     final boxesState = ref.watch(batchBoxesProvider(b.code));
     final crabs = ref.watch(batchCrabsProvider(b.code)).value;
@@ -210,6 +210,8 @@ class _BoxBoardState extends ConsumerState<_BoxBoard> {
               crossAxisAlignment: CrossAxisAlignment.stretch,
               children: [
                 _header(context),
+                const SizedBox(height: 10),
+                _BatchToolStrip(batch: b),
                 if (offerFarm) ...[
                   const SizedBox(height: 12),
                   AppCard(
@@ -287,10 +289,16 @@ class _BoxBoardState extends ConsumerState<_BoxBoard> {
     ],
   );
 
-  Widget _plain(Widget child) => ListView(
+  Widget _plain(FarmBatch b) => ListView(
     physics: const AlwaysScrollableScrollPhysics(),
     padding: const EdgeInsets.fromLTRB(20, 12, 20, 24),
-    children: [_header(context), child],
+    children: [
+      _header(context),
+      const SizedBox(height: 12),
+      _BatchToolStrip(batch: b),
+      const SizedBox(height: 12),
+      const EmptyState(icon: Icons.grid_view_rounded, title: 'Lô này không lưu nuôi trong hộp'),
+    ],
   );
 
   Widget _holdingMore(Holding h) => MoreSection(
@@ -312,4 +320,58 @@ class _BoxBoardState extends ConsumerState<_BoxBoard> {
       ),
     ],
   );
+}
+
+class _BatchToolStrip extends StatelessWidget {
+  const _BatchToolStrip({required this.batch});
+  final FarmBatch batch;
+
+  @override
+  Widget build(BuildContext context) {
+    final palette = AppPalette.of(context);
+    final code = batch.code;
+    final canEdit = batch.mode == 'P' && (batch.status == 'Draft' || batch.status == 'NeedsRevision');
+    final items = <({IconData icon, String label, String route})>[
+      if (canEdit) (icon: Icons.edit_rounded, label: 'Sửa Lô P', route: Routes.operatorBatchEdit(code)),
+      (icon: Icons.inventory_rounded, label: 'Mua nguồn', route: Routes.operatorSourcing(code)),
+      (icon: Icons.account_balance_wallet_outlined, label: 'Tiền & Chi phí', route: Routes.operatorBatchMoney(code)),
+      (icon: Icons.sensors_rounded, label: 'Thiết bị & Nước', route: Routes.operatorBatchDevices(code)),
+      (icon: Icons.scale_outlined, label: 'Đo tại trạm', route: Routes.operatorMeasure(code)),
+      (icon: Icons.receipt_long_outlined, label: 'Bán trực tiếp', route: Routes.operatorDirectSales(code)),
+    ];
+
+    return SingleChildScrollView(
+      scrollDirection: Axis.horizontal,
+      child: Row(
+        children: [
+          for (var i = 0; i < items.length; i++) ...[
+            if (i > 0) const SizedBox(width: 8),
+            InkWell(
+              borderRadius: BorderRadius.circular(AppRadius.pill),
+              onTap: () => context.push(items[i].route),
+              child: Container(
+                padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 8),
+                decoration: BoxDecoration(
+                  color: palette.surface,
+                  borderRadius: BorderRadius.circular(AppRadius.pill),
+                  border: Border.all(color: palette.border),
+                ),
+                child: Row(
+                  mainAxisSize: MainAxisSize.min,
+                  children: [
+                    Icon(items[i].icon, size: 16, color: palette.accentText),
+                    const SizedBox(width: 6),
+                    Text(
+                      items[i].label,
+                      style: TextStyle(fontSize: 13, fontWeight: FontWeight.w600, color: palette.ink),
+                    ),
+                  ],
+                ),
+              ),
+            ),
+          ],
+        ],
+      ),
+    );
+  }
 }

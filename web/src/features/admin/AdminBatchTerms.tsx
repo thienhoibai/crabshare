@@ -2,7 +2,7 @@
    AdminBatchTerms (điều khoản, vốn và thù lao), BatchOffersPanel (chào giá theo quy cách), BatchCostPanel (kế hoạch chi phí, mốc giải ngân). */
 import type { BatchResponse, CostItemResponse } from '../../shared/api/api.gen'
 import {
-  Money, OpEmpty, OpFacts, OpKv, OpMore, OpPanel, OpTable, StatusBadge, formatDate, formatDateTime, formatVnd, label, type KvItem,
+  Money, OpBadge, OpEmpty, OpFacts, OpKv, OpMore, OpNote, OpPanel, OpTable, StatusBadge, formatDate, formatDateTime, formatVnd, label, type KvItem, type Tone,
 } from '../../shared/ui/console'
 import { CostPlanStatusBadge, costBearerLabel, formatNumber, milestoneKindLabel, settlementBasisLabel, type AdminBatch } from './adminPartA'
 
@@ -119,15 +119,27 @@ export function BatchOffersPanel({ batch: b }: { batch: BatchResponse }) {
   )
 }
 
+const ASSESSMENT_BADGE: Record<string, [string, Tone]> = {
+  Ok: ['Đạt chuẩn', 'ok'],
+  Warning: ['Lệch nhẹ', 'warn'],
+  HighRisk: ['Vượt ngưỡng', 'danger'],
+}
+
 export function BatchCostPanel({ detail }: { detail: AdminBatch }) {
   const plan = detail.batch.costPlan
   if (!plan) return detail.batch.canEdit ? null : <OpPanel><OpEmpty title="Lô chưa có kế hoạch chi phí" /></OpPanel>
   const hasActual = plan.items.some((i) => i.actualAmount > 0)
+  const hasAssessments = plan.items.some((i) => i.assessment != null)
   const milestones = plan.milestones
 
   return (
     <>
       <OpPanel title="Kế hoạch chi phí" action={<CostPlanStatusBadge status={plan.status} />}>
+        {plan.assessment && plan.assessment.overallLevel !== 'Ok' && (
+          <OpNote tone={plan.assessment.overallLevel === 'HighRisk' ? 'danger' : 'warn'}>
+            {plan.assessment.summary}
+          </OpNote>
+        )}
         <OpFacts items={[
           { label: 'Tổng chi phí Lô chịu', value: formatVnd(plan.total) },
           { label: 'Chi phí chuẩn mỗi con', value: formatVnd(plan.costPerCrab) },
@@ -145,18 +157,90 @@ export function BatchCostPanel({ detail }: { detail: AdminBatch }) {
                   <b>{i.description}</b>
                   <br />
                   <small className="rd-muted">
-                    {[label('costCategory', i.category), i.costBearer && i.costBearer !== 'Batch' ? costBearerLabel(i.costBearer) : null, i.basis].filter(Boolean).join(' · ')}
+                    {[label('costCategory', i.category), i.costBearer && i.costBearer !== 'Batch' ? costBearerLabel(i.costBearer) : null].filter(Boolean).join(' · ')}
                   </small>
+                  {i.basis && (
+                    <>
+                      <br />
+                      <small className={i.assessment && i.assessment.level !== 'Ok' ? 'op-warn' : 'rd-muted'}>
+                        Căn cứ: {i.basis}
+                      </small>
+                    </>
+                  )}
                 </>
               ),
             },
             { key: 'qty', header: 'Số lượng', num: true, cell: (i) => (i.category === 'MortalityReserve' && i.quantity === 1 ? 'Khoản dự phòng' : `${formatNumber(i.quantity)} ${i.unit}`) },
             { key: 'price', header: 'Đơn giá', num: true, cell: (i) => (i.category === 'MortalityReserve' && i.quantity === 1 ? '—' : <Money value={i.unitPrice} />) },
             { key: 'amount', header: 'Thành tiền', num: true, cell: (i) => <Money value={i.amount} /> },
+            ...(hasAssessments ? [{
+              key: 'assessment',
+              header: 'Đánh giá định mức',
+              cell: (i: CostItemResponse) => {
+                const a = i.assessment
+                if (!a) return <span className="rd-muted">—</span>
+                const [txt, tone] = ASSESSMENT_BADGE[a.level] ?? [a.level, 'mute' as Tone]
+                const dev = a.deviationPct != null && a.deviationPct !== 0 ? ` (${a.deviationPct > 0 ? '+' : ''}${formatNumber(a.deviationPct)}%)` : ''
+                return (
+                  <>
+                    <OpBadge tone={tone}>{txt}{dev}</OpBadge>
+                    {a.message && <><br /><small className="rd-muted">{a.message}</small></>}
+                    {a.referenceLabel && <><br /><small className="rd-muted">{a.referenceLabel}</small></>}
+                  </>
+                )
+              },
+            }] : []),
             ...(hasActual ? [{ key: 'actual', header: 'Thực chi', num: true, cell: (i: CostItemResponse) => (i.actualAmount > 0 ? <Money value={i.actualAmount} /> : '—') }] : []),
           ]}
         />
       </OpPanel>
+
+      {plan.assessment?.farmUtilitiesOverlap && (() => {
+        const ov = plan.assessment.farmUtilitiesOverlap
+        const noteTone = ov.level === 'HighRisk' ? 'danger' : ov.level === 'Warning' ? 'warn' : 'info'
+        return (
+          <OpPanel
+            title="Đối chiếu điện nước dùng chung toàn trại"
+            action={<OpBadge tone={ov.level === 'HighRisk' ? 'danger' : ov.level === 'Warning' ? 'warn' : 'ok'}>{ov.concurrentBatches.length} Lô trùng kỳ</OpBadge>}
+          >
+            {ov.message && <OpNote tone={noteTone}>{ov.message}</OpNote>}
+            <OpFacts items={[
+              { label: 'Sức chứa trại', value: `${ov.totalFarmBoxes} hộp` },
+              { label: 'Hộp đang nuôi trùng kỳ', value: `${ov.combinedBoxes} hộp` },
+              {
+                label: 'Tổng điện nước/ngày toàn trại',
+                value: formatVnd(ov.combinedDailyUtilitiesVnd),
+                tone: ov.level === 'HighRisk' ? 'danger' : ov.level === 'Warning' ? 'warn' : undefined,
+              },
+              { label: 'Mốc chuẩn toàn trại/ngày', value: formatVnd(ov.farmDailyReferenceVnd) },
+            ]} />
+            <OpTable
+              rows={ov.concurrentBatches}
+              rowKey={(c) => c.batchCode}
+              columns={[
+                {
+                  key: 'batch',
+                  header: 'Lô trùng kỳ',
+                  cell: (c) => (
+                    <>
+                      <a className="op-link" href={`/admin/batches/${encodeURIComponent(c.batchCode)}?tab=cost`}>
+                        <b>{c.batchCode}</b>
+                      </a>
+                      <br />
+                      <small className="rd-muted">{c.title}</small>
+                    </>
+                  ),
+                },
+                { key: 'status', header: 'Trạng thái', cell: (c) => <StatusBadge kind="batch" value={c.status} /> },
+                { key: 'window', header: 'Khoảng ngày nuôi', cell: (c) => `${formatDate(c.startDate)} – ${formatDate(c.endDate)}` },
+                { key: 'boxes', header: 'Số hộp', num: true, cell: (c) => `${c.plannedQuantity} hộp` },
+                { key: 'rate', header: 'Đơn giá', num: true, cell: (c) => `${formatVnd(c.ratePerBoxDayVnd)}/hộp/ngày` },
+                { key: 'daily', header: 'Điện nước/ngày', num: true, cell: (c) => <Money value={c.dailyUtilitiesVnd} /> },
+              ]}
+            />
+          </OpPanel>
+        )
+      })()}
 
       {detail.tranches.length > 0 ? (
         <OpPanel title="Mốc giải ngân" action={<a className="op-link" href="/admin/tranches">Duyệt giải ngân</a>}>

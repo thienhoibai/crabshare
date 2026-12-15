@@ -27,7 +27,8 @@ class StatusPill extends StatelessWidget {
     return Container(
       padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 5),
       decoration: BoxDecoration(
-        color: color.withValues(alpha: 0.12),
+        color: color.withValues(alpha: 0.10),
+        border: Border.all(color: color.withValues(alpha: 0.28)),
         borderRadius: BorderRadius.circular(AppRadius.pill),
       ),
       child: Row(
@@ -103,7 +104,8 @@ class FactGrid extends StatelessWidget {
                         style: TextStyle(
                           fontSize: 19,
                           fontWeight: FontWeight.w700,
-                          color: f.color ?? AppColors.ink,
+                          fontFeatures: const [FontFeature.tabularFigures()],
+                          color: f.color ?? AppPalette.of(context).ink,
                         ),
                       ),
                     ],

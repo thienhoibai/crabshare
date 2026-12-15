@@ -205,18 +205,19 @@ public sealed class PreorderTests(Br15Fixture f) : IClassFixture<Br15Fixture>
     [Fact]
     public async Task Deposit_counts_toward_ratio_and_batch_open_confirms_order()
     {
-        var batch = await BatchWith100CrabsAsync(zeroRatio: false); // tỷ lệ tối thiểu 30%
+        var batch = await Br15Scenario.FundingBatchAsync(f);
+        await Br15Scenario.ConfirmedContributionAsync(f, batch.BatchId, 160 * Br15Scenario.CostPerCrab);
         var customer = await Br15Scenario.CustomerAsync(f);
         using var client = customer.Client(f);
-        var order = await Br15Fixture.Body(await Br15Fixture.PostJson(client, "/api/preorders", Order(batch.Code, customer.SiteId)));
+        var order = await Br15Fixture.Body(await Br15Fixture.PostJson(client, "/api/preorders", Order(batch.Code, customer.SiteId, lCount: 30)));
         var orderNo = order.GetProperty("orderNo").GetString()!;
         await Br15Scenario.PayAsync(f, order.GetProperty("deposit").GetProperty("referenceCode").GetString()!);
         var deposited = await Br15Fixture.Body(await client.GetAsync($"/api/preorders/{orderNo}"));
         Assert.Equal("Deposited", deposited.GetProperty("status").GetString());
 
         var explore = await Br15Fixture.Body(await f.Factory.CreateClient().GetAsync($"/api/batches/{batch.Code}"));
-        Assert.Equal(40, explore.GetProperty("depositedPreorderCrabs").GetInt32());
-        Assert.Equal(40m, explore.GetProperty("preorderRatioPct").GetDecimal()); // 40 / 100 con
+        Assert.Equal(50, explore.GetProperty("depositedPreorderCrabs").GetInt32());
+        Assert.Equal(31.25m, explore.GetProperty("preorderRatioPct").GetDecimal()); // 50 / 160 con, trên ngưỡng 30%
 
         Assert.Equal("CapitalClosed", await Br15Scenario.CloseFundingAsync(f, batch.BatchId));
         var confirmed = await Br15Fixture.Body(await client.GetAsync($"/api/preorders/{orderNo}"));
@@ -229,7 +230,8 @@ public sealed class PreorderTests(Br15Fixture f) : IClassFixture<Br15Fixture>
     [Fact]
     public async Task Cancel_after_deposit_waits_for_close_then_forfeits_when_batch_opens()
     {
-        var batch = await BatchWith100CrabsAsync();
+        var batch = await Br15Scenario.FundingBatchAsync(f, zeroPreorderRatio: true);
+        await Br15Scenario.ConfirmedContributionAsync(f, batch.BatchId, 160 * Br15Scenario.CostPerCrab);
         var customer = await Br15Scenario.CustomerAsync(f);
         using var client = customer.Client(f);
         var order = await Br15Fixture.Body(await Br15Fixture.PostJson(client, "/api/preorders", Order(batch.Code, customer.SiteId)));

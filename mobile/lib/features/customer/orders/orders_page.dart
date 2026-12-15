@@ -20,14 +20,29 @@ class CustomerOrdersPage extends ConsumerWidget {
 
   @override
   Widget build(BuildContext context, WidgetRef ref) {
-    final title = Text('Đơn của tôi', style: Theme.of(context).textTheme.headlineMedium);
+    final header = Row(
+      children: [
+        Expanded(
+          child: Text('Đơn của tôi', style: Theme.of(context).textTheme.headlineMedium),
+        ),
+        CircleIconButton(
+          icon: Icons.location_on_outlined,
+          onTap: () => context.push(Routes.sites),
+        ),
+        const SizedBox(width: 8),
+        CircleIconButton(
+          icon: Icons.notifications_none_rounded,
+          onTap: () => context.push(Routes.customerNotifications),
+        ),
+      ],
+    );
     return Scaffold(
       body: SafeArea(
         bottom: false,
         child: AsyncContent<Paged<Preorder>>(
           value: ref.watch(myOrdersProvider),
           onRefresh: () => refreshMyOrders(ref),
-          header: Padding(padding: const EdgeInsets.fromLTRB(20, 12, 20, 0), child: title),
+          header: Padding(padding: const EdgeInsets.fromLTRB(20, 12, 20, 0), child: header),
           data: (page) {
             final open = [
               for (final o in page.items)
@@ -41,11 +56,19 @@ class CustomerOrdersPage extends ConsumerWidget {
               physics: const AlwaysScrollableScrollPhysics(),
               padding: const EdgeInsets.fromLTRB(20, 12, 20, kNavBarClearance),
               children: [
-                title,
+                header,
                 if (page.items.isEmpty) ...[
                   const EmptyState(icon: Icons.receipt_long_outlined, title: 'Bạn chưa có đơn đặt trước nào'),
                   FilledButton(onPressed: () => context.go(Routes.customerBatches), child: const Text('Xem Lô đang nhận đặt trước')),
                 ] else ...[
+                  const SizedBox(height: 12),
+                  AddBar(label: 'Đặt đơn mới', onTap: () => context.go(Routes.customerBatches)),
+                  const SizedBox(height: 8),
+                  AddBar(
+                    label: 'Mua lại cua mất cọc (-20%)',
+                    onTap: () => context.push(Routes.customerResales),
+                  ),
+                  const SizedBox(height: 6),
                   _Todo(orders: page.items),
                   const SizedBox(height: 14),
                   for (final o in open) ...[_OrderCard(order: o), const SizedBox(height: 10)],
@@ -145,10 +168,34 @@ class _OrderCard extends StatelessWidget {
   const _OrderCard({required this.order});
   final Preorder order;
 
+  String get _purchaseTitle {
+    if (order.lines.isEmpty) return '${order.convertedCrabs} con';
+    final first = order.lines.first;
+    final extra = order.lines.length > 1 ? ' +${order.lines.length - 1}' : '';
+    return '${first.specName} · ${first.quantity}$extra';
+  }
+
+  String get _depositHeading => switch (order.depositState) {
+    'Pending' => 'Cọc chờ chuyển',
+    'Held' => 'Cọc đang giữ',
+    'Applied' => 'Cọc đã khấu trừ',
+    'Forfeited' => 'Cọc đã mất',
+    'Refunded' => 'Cọc đã hoàn',
+    _ => 'Tiền cọc',
+  };
+
   @override
   Widget build(BuildContext context) {
     final o = order;
+    final palette = AppPalette.of(context);
+    final text = Theme.of(context).textTheme;
     final next = o.nextTranche;
+    final trancheText = next == null
+        ? '${o.tranches.length} đợt'
+        : next.dueDate == null
+        ? 'Đợt ${next.seq}'
+        : 'Đợt ${next.seq} (${formatDayMonth(next.dueDate!)})';
+
     return AppCard(
       onTap: () => context.push(Routes.customerOrder(o.orderNo)),
       child: Column(
@@ -157,32 +204,118 @@ class _OrderCard extends StatelessWidget {
           Row(
             children: [
               Expanded(
-                child: Text(o.orderNo, maxLines: 1, overflow: TextOverflow.ellipsis, style: Theme.of(context).textTheme.titleMedium),
+                child: Text(
+                  _purchaseTitle,
+                  maxLines: 1,
+                  overflow: TextOverflow.ellipsis,
+                  style: text.titleMedium,
+                ),
               ),
-              const SizedBox(width: 8),
-              StatusPill(kind: 'order', value: o.status),
+              if (o.isPrepaidResale)
+                InfoChip(
+                  label: 'Mua lại -20%',
+                  background: palette.accentSoft,
+                  foreground: palette.accentText,
+                ),
             ],
           ),
           const SizedBox(height: 4),
           Text(
-            [
-              'Lô ${o.batchCode}',
-              '${o.convertedCrabs} con',
-              if (next?.dueDate != null) 'đợt ${next!.seq} ngày ${formatDayMonth(next.dueDate!)}',
-            ].join(' · '),
-            style: Theme.of(context).textTheme.bodySmall,
+            'Lô ${o.batchTitle ?? o.batchCode}',
+            maxLines: 1,
+            overflow: TextOverflow.ellipsis,
+            style: const TextStyle(fontSize: 13.5, fontWeight: FontWeight.w600),
+          ),
+          const SizedBox(height: 2),
+          Text(
+            'Giao tới ${o.deliveryAddress}',
+            maxLines: 1,
+            overflow: TextOverflow.ellipsis,
+            style: text.bodySmall,
+          ),
+          const SizedBox(height: 10),
+          Row(
+            children: [
+              StatusPill(kind: 'order', value: o.status),
+              const SizedBox(width: 8),
+              Expanded(
+                child: Text(
+                  'Mã đơn ${o.orderNo}',
+                  textAlign: TextAlign.end,
+                  maxLines: 1,
+                  overflow: TextOverflow.ellipsis,
+                  style: text.bodySmall?.copyWith(fontFeatures: const [FontFeature.tabularFigures()]),
+                ),
+              ),
+            ],
           ),
           const SizedBox(height: 10),
           Row(
             children: [
               Expanded(
-                child: Text('Cọc ${formatVnd(o.depositAmount)}', style: const TextStyle(fontWeight: FontWeight.w600)),
+                child: _CardMetric(
+                  label: 'Tạm tính',
+                  value: formatVnd(o.estimatedValue),
+                ),
               ),
-              StatusPill(kind: 'deposit', value: o.depositState),
+              Expanded(
+                child: _CardMetric(
+                  label: _depositHeading,
+                  value: formatVnd(o.depositAmount),
+                ),
+              ),
+              Expanded(
+                child: _CardMetric(
+                  label: 'Giao hàng',
+                  value: trancheText,
+                  alignEnd: true,
+                ),
+              ),
             ],
           ),
         ],
       ),
+    );
+  }
+}
+
+class _CardMetric extends StatelessWidget {
+  const _CardMetric({
+    required this.label,
+    required this.value,
+    this.alignEnd = false,
+  });
+
+  final String label;
+  final String value;
+  final bool alignEnd;
+
+  @override
+  Widget build(BuildContext context) {
+    final palette = AppPalette.of(context);
+    return Column(
+      crossAxisAlignment:
+          alignEnd ? CrossAxisAlignment.end : CrossAxisAlignment.start,
+      children: [
+        Text(
+          label,
+          maxLines: 1,
+          overflow: TextOverflow.ellipsis,
+          style: TextStyle(fontSize: 11.5, color: palette.inkMuted),
+        ),
+        const SizedBox(height: 2),
+        Text(
+          value,
+          maxLines: 1,
+          overflow: TextOverflow.ellipsis,
+          style: TextStyle(
+            fontSize: 13,
+            fontWeight: FontWeight.w700,
+            color: palette.ink,
+            fontFeatures: const [FontFeature.tabularFigures()],
+          ),
+        ),
+      ],
     );
   }
 }

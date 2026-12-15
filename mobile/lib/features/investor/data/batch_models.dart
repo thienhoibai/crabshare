@@ -42,6 +42,7 @@ class ExploreBatch {
     required this.standardCostTotal,
     required this.targetCapital,
     required this.confirmedCapital,
+    required this.reservedCapital,
     required this.remainingCapital,
     required this.investorCount,
     required this.minContribution,
@@ -64,7 +65,7 @@ class ExploreBatch {
   final String code, mode, status, title, crabType, executorName;
   final int plannedQuantity, standardCostTotal;
   final bool hasHolding;
-  final int targetCapital, confirmedCapital, remainingCapital, investorCount, minContribution;
+  final int targetCapital, confirmedCapital, reservedCapital, remainingCapital, investorCount, minContribution;
   final int sellableCrabs, depositedPreorderCrabs;
   final int? holdingDays, saleDays, expectedAvgWeightG, floorPricePerKg;
   final String? expectedGrade, offtakeBuyerName;
@@ -93,6 +94,7 @@ class ExploreBatch {
     offtakeBuyerName: strOrNull(j, 'offtakeBuyerName'),
     targetCapital: intOf(j, 'targetCapital'),
     confirmedCapital: intOf(j, 'confirmedCapital'),
+    reservedCapital: intOf(j, 'reservedCapital'),
     remainingCapital: intOf(j, 'remainingCapital'),
     investorCount: intOf(j, 'investorCount'),
     minContribution: intOf(j, 'minContribution'),

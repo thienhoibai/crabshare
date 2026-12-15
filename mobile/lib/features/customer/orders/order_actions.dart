@@ -30,24 +30,41 @@ class OrderActions extends ConsumerWidget {
       for (final s in shipments)
         if (s.stage == ShipmentStage.pay) s,
     ];
+    void reloadOrder() {
+      ref.invalidate(orderProvider(o.orderNo));
+      ref.invalidate(orderDeliveriesProvider(o.orderNo));
+      ref.invalidate(myOrdersProvider);
+    }
+
     final cards = <Widget>[
       if (o.status == 'PendingDeposit')
         PayCard(
           title: 'Đặt cọc để giữ đơn',
           amount: o.deposit?.amount ?? o.depositAmount,
           orderNo: o.orderNo,
+          batchCode: o.batchCode,
+          paymentStart: o.deposit,
           reference: o.deposit?.referenceCode,
           deadline: o.deposit?.expiresAt ?? o.holdExpiresAt,
+          onPaid: reloadOrder,
         ),
-      for (final s in toAccept) AcceptanceCard(shipment: s, order: o, depositCredit: d?.depositCredit ?? 0),
+      for (final s in toAccept)
+        AcceptanceCard(
+          shipment: s,
+          order: o,
+          depositCredit: d?.depositCredit ?? 0,
+        ),
       for (final (i, s) in toPay.indexed)
         PayCard(
           title: 'Trả phần còn lại đợt ${s.trancheSeq}',
           amount: s.acceptance?.balanceDue ?? 0,
           orderNo: o.orderNo,
+          batchCode: o.batchCode,
+          paymentStart: s.balance,
           reference: s.balance?.referenceCode,
           deadline: s.acceptance?.balanceDueAt,
           primary: toAccept.isEmpty && i == 0,
+          onPaid: reloadOrder,
         ),
       if (d == null && deliveries.hasError && !deliveries.isLoading)
         AppCard(

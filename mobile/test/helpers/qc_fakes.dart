@@ -313,6 +313,17 @@ class FakeIncomingRepository implements IncomingRepository {
 
   @override
   Future<List<CrabUnit>> crabsOfBatch(String batchCode) async => [CrabUnit.fromJson(crabJson())];
+
+  @override
+  Future<({double weightG, String weightReadingToken, String? stationCode})> captureWeight(String receiptNo) async =>
+      (weightG: 360.0, weightReadingToken: 'FAKE-TOKEN', stationCode: 'ST01');
+
+  @override
+  Future<List<GoodsReceipt>> remotePending() async => const [];
+
+  @override
+  Future<GoodsReceipt> reviewRemote(String receiptNo, {required String decision, String? note}) async =>
+      current;
 }
 
 class FakeGradingRepository implements GradingRepository {

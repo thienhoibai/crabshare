@@ -1,6 +1,4 @@
 import 'package:crabshare_mobile/app/routes.dart';
-import 'package:crabshare_mobile/core/api/api_client.dart';
-import 'package:crabshare_mobile/features/operator/operator_web.dart';
 import 'package:crabshare_mobile/shared/widgets/app_parts.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:material_ui/material_ui.dart';
@@ -27,7 +25,8 @@ void main() {
     expect(find.text('1'), findsNWidgets(4));
 
     Future<void> opens(String todo, String location) async {
-      await tester.ensureVisible(find.text(todo));
+      final scrollable = find.byType(Scrollable).first;
+      await tester.scrollUntilVisible(find.text(todo), 200, scrollable: scrollable);
       await tester.tap(find.text(todo));
       await tester.settle();
       expect(router.state.uri.toString(), location, reason: todo);
@@ -39,6 +38,7 @@ void main() {
     await opens('Ghi nhật ký hôm nay', Routes.dailyLogFor('CS-P1'));
     await opens('1 ảnh cần giải trình', Routes.evidenceExplanation(57));
 
+    await tester.scrollUntilVisible(find.text('Chụp ảnh hộp 1701'), -200, scrollable: find.byType(Scrollable).first);
     await tester.tap(find.text('Chụp ảnh hộp 1701'));
     await tester.settle();
     expect(router.state.uri.path, Routes.capture);
@@ -48,21 +48,26 @@ void main() {
     expect(tester.takeException(), isNull);
   });
 
-  testWidgets('Hôm nay không còn việc: một câu báo trống và hai lối tắt', (tester) async {
+  testWidgets('Hôm nay không còn việc: một câu báo trống và trung tâm vận hành trại', (tester) async {
     final server = FarmServer()..careBatches = [careBatchJson(loggedToday: true)];
     final router = await pumpFarmApp(tester, server, location: Routes.operatorToday);
 
     expect(find.text('Hôm nay không còn việc đang chờ'), findsOneWidget);
     expect(find.text('0'), findsNWidgets(2));
+    expect(find.text('Trung tâm vận hành trại'), findsOneWidget);
 
+    await tester.drag(find.byType(ListView), const Offset(0, -600));
+    await tester.settle();
     await tester.tap(find.text('Cảnh báo'));
     await tester.settle();
     expect(router.state.uri.path, Routes.operatorAlerts);
     router.pop();
     await tester.settle();
-    await tester.tap(find.text('Ghi nhật ký'));
+    await tester.drag(find.byType(ListView), const Offset(0, -600));
     await tester.settle();
-    expect(router.state.uri.path, Routes.dailyLogNew);
+    await tester.tap(find.text('Nhật ký chăm sóc'));
+    await tester.settle();
+    expect(router.state.uri.path, Routes.operatorLogs);
     expect(tester.takeException(), isNull);
   });
 
@@ -129,25 +134,14 @@ void main() {
     expect(tester.takeException(), isNull);
   });
 
-  testWidgets('Lô: chưa có Lô đang chạy thì mời tạo Lô trên trang web', (tester) async {
-    final opened = <Uri>[];
+  testWidgets('Lô: chưa có Lô nào thì hiển thị nút Tạo Lô P mới ngay trong app', (tester) async {
     final server = FarmServer()..batches = [];
-    await pumpFarmApp(
-      tester,
-      server,
-      location: Routes.operatorBatches,
-      overrides: [
-        operatorWebLauncherProvider.overrideWithValue((uri) async {
-          opened.add(uri);
-          return true;
-        }),
-      ],
-    );
+    final router = await pumpFarmApp(tester, server, location: Routes.operatorBatches);
 
-    expect(find.text('Chưa có Lô nào đang chạy'), findsOneWidget);
-    await tester.tap(find.widgetWithText(OutlinedButton, 'Mở trang web'));
+    expect(find.text('Chưa có Lô nào'), findsOneWidget);
+    await tester.tap(find.text('Tạo Lô P mới'));
     await tester.settle();
-    expect(opened.single.toString(), '$webUrl/operator/batches/new');
+    expect(router.state.uri.path, Routes.operatorBatchNew);
     expect(tester.takeException(), isNull);
   });
 }

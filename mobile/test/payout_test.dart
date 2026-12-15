@@ -128,8 +128,7 @@ Future<void> _mount(
 }
 
 Future<void> _fill(WidgetTester tester) async {
-  await tester.enterText(find.byType(TextFormField).at(0), 'vcb');
-  await tester.enterText(find.byType(TextFormField).at(1), '1234567890');
+  await tester.enterText(find.byType(TextFormField).at(0), '1234567890');
   await tester.ensureVisible(find.text('Lưu tài khoản nhận tiền'));
   await tester.pumpAndSettle();
 }
@@ -150,8 +149,7 @@ void main() {
     final fields = tester
         .widgetList<TextFormField>(find.byType(TextFormField))
         .toList();
-    expect(fields[0].controller!.text, 'vcb');
-    expect(fields[1].controller!.text, '1234567890');
+    expect(fields[0].controller!.text, '1234567890');
     expect(find.textContaining('Không kết nối được máy chủ.'), findsWidgets);
     expect(tester.takeException(), isNull);
   });

@@ -8,6 +8,7 @@ import '../account/account_page.dart';
 import 'batches/batch_detail_page.dart';
 import 'batches/batch_explore_page.dart';
 import 'contracts/contracts_page.dart';
+import 'contribute/contribute_page.dart';
 import 'home/investor_home_page.dart';
 import 'kyc/kyc_page.dart';
 import 'notifications/notification_repository.dart';
@@ -57,6 +58,11 @@ List<RouteBase> investorRoutes() => [
     ],
   ),
   GoRoute(path: Routes.kyc, builder: (context, state) => KycPage(handoffRef: state.uri.queryParameters['ref'])),
+  GoRoute(
+    path: '/i/contribute/:code',
+    builder: (context, state) =>
+        ContributePage(batchCode: state.pathParameters['code']!),
+  ),
   GoRoute(
     path: '/i/portfolio/:code',
     builder: (context, state) => PortfolioDetailPage(

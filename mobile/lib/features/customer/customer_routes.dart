@@ -11,8 +11,11 @@ import 'claims/claim_form_page.dart';
 import 'data/customer_models.dart';
 import 'data/customer_providers.dart';
 import 'deliveries/deliveries_page.dart';
+import 'notifications/customer_notifications_page.dart';
 import 'orders/order_page.dart';
 import 'orders/orders_page.dart';
+import 'preorder/preorder_builder_page.dart';
+import 'resales/customer_resales_page.dart';
 
 /// Đường dẫn màn con của khu khách hàng (các đường dẫn khu khác cần biết nằm ở `Routes`).
 abstract final class CustomerRoutes {
@@ -55,6 +58,19 @@ List<RouteBase> customerRoutes() => [
       StatefulShellBranch(routes: [GoRoute(path: Routes.customerDeliveries, builder: (context, state) => const CustomerDeliveriesPage())]),
       StatefulShellBranch(routes: [GoRoute(path: Routes.customerAccount, builder: (context, state) => const AccountPage())]),
     ],
+  ),
+  GoRoute(
+    path: '/c/preorder/:code',
+    builder: (context, state) =>
+        PreorderBuilderPage(batchCode: state.pathParameters['code']!),
+  ),
+  GoRoute(
+    path: Routes.customerResales,
+    builder: (context, state) => const CustomerResalesPage(),
+  ),
+  GoRoute(
+    path: Routes.customerNotifications,
+    builder: (context, state) => const CustomerNotificationsPage(),
   ),
   GoRoute(
     path: '/c/orders/:orderNo',

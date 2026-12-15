@@ -164,6 +164,7 @@ class MeasureSession {
     required this.hasRedImage,
     this.stationCode,
     this.measuredAt,
+    this.roeSign,
   });
   final String sessionNo;
   final String procedure;
@@ -171,6 +172,7 @@ class MeasureSession {
   final DateTime? measuredAt;
   final bool hasWhiteImage;
   final bool hasRedImage;
+  final bool? roeSign;
   bool get hasImages => hasWhiteImage || hasRedImage;
 
   factory MeasureSession.fromJson(Json j) => MeasureSession(
@@ -180,6 +182,7 @@ class MeasureSession {
     measuredAt: dateOrNull(j, 'capturedAt') ?? dateOrNull(j, 'receivedAt'),
     hasWhiteImage: boolOf(j, 'hasWhiteImage'),
     hasRedImage: boolOf(j, 'hasRedImage'),
+    roeSign: j['roeSign'] as bool?,
   );
 }
 

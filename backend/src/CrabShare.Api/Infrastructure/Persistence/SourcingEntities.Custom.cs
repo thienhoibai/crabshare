@@ -35,6 +35,7 @@ public sealed class ProcurementOrder : SupplyRecord
     [Column("agreed_spec"), MaxLength(300)] public string AgreedSpec { get; set; } = "";
     [Column("quantity")] public int Quantity { get; set; }
     [Column("unit_price"), Precision(18, 0)] public decimal UnitPrice { get; set; }
+    [Column("expected_delivery_date")] public DateOnly? ExpectedDeliveryDate { get; set; }
     [Column("status"), MaxLength(20), Unicode(false)] public string Status { get; set; } = "Ordered";
     [Column("created_by")] public long CreatedBy { get; set; }
     [Column("created_at"), Precision(3)] public DateTimeOffset CreatedAt { get; set; }

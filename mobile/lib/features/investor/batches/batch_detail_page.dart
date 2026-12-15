@@ -1,6 +1,8 @@
 import 'package:flutter_riverpod/flutter_riverpod.dart';
+import 'package:go_router/go_router.dart';
 import 'package:material_ui/material_ui.dart';
 
+import '../../../app/routes.dart';
 import '../../../app/theme/app_theme.dart';
 import '../../../core/api/api_client.dart';
 import '../../../core/auth/session.dart';
@@ -25,7 +27,10 @@ class BatchDetailPage extends ConsumerWidget {
     final view = ref.watch(provider);
     final user = ref.watch(sessionProvider).user;
     final loaded = view.value;
-    final canFund = loaded != null && loaded.batch.isFunding && (user?.isInvestor ?? false);
+    final canFund = loaded != null &&
+        loaded.batch.isFunding &&
+        (user?.isInvestor ?? false) &&
+        !(user?.isOperator ?? false);
     final canPreorder = loaded != null && loaded.preorderOpen && (user?.isCustomer ?? false);
 
     Widget framed(Widget child) => SafeArea(
@@ -188,7 +193,12 @@ class _FundingBlock extends StatelessWidget {
             ],
           ),
           const SizedBox(height: 10),
-          SoftProgressBar(value: b.fundingProgress, height: 10),
+          FundingProgressBar(
+            confirmed: b.confirmedCapital,
+            reserved: b.reservedCapital,
+            target: b.targetCapital,
+            height: 10,
+          ),
           const SizedBox(height: 8),
           KeyValueList(
             rows: [
@@ -260,7 +270,7 @@ class _PriceTable extends StatelessWidget {
   }
 }
 
-/// Thanh nút ở đáy: nhà đầu tư góp vốn, khách hàng đặt trước. Cả hai luồng làm trên web.
+/// Thanh nút ở đáy: điều hướng trực tiếp tới màn Góp vốn / Đặt trước ngay trong ứng dụng.
 class _Actions extends ConsumerWidget {
   const _Actions({required this.code, required this.canFund, required this.canPreorder});
   final String code;
@@ -268,9 +278,10 @@ class _Actions extends ConsumerWidget {
 
   @override
   Widget build(BuildContext context, WidgetRef ref) {
-    void preorder() => openWeb(context, ref, WebPaths.preorder(code));
+    final palette = AppPalette.of(context);
+    void preorder() => context.push(Routes.customerPreorder(code));
     return ColoredBox(
-      color: AppColors.background,
+      color: palette.background,
       child: SafeArea(
         minimum: const EdgeInsets.fromLTRB(20, 10, 20, 16),
         child: Column(
@@ -285,27 +296,30 @@ class _Actions extends ConsumerWidget {
               ),
               const SizedBox(height: 8),
               FilledButton.icon(
-                onPressed: () => openWeb(context, ref, WebPaths.contribute(code)),
-                icon: const Icon(Icons.open_in_new_rounded, size: 18),
-                label: const Text('Góp vốn trên web'),
+                style: FilledButton.styleFrom(backgroundColor: palette.accent),
+                onPressed: () => context.push(Routes.investorContribute(code)),
+                icon: const Icon(Icons.trending_up_rounded, size: 18),
+                label: const Text('Góp vốn ngay'),
               ),
             ],
             if (canPreorder && canFund) ...[
               const SizedBox(height: 8),
-              OutlinedButton(
+              OutlinedButton.icon(
                 style: OutlinedButton.styleFrom(
                   minimumSize: const Size.fromHeight(52),
-                  foregroundColor: AppColors.ink,
+                  foregroundColor: palette.ink,
                   shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(AppRadius.pill)),
                 ),
                 onPressed: preorder,
-                child: const Text('Đặt trước trên web'),
+                icon: const Icon(Icons.shopping_bag_outlined, size: 18),
+                label: const Text('Đặt trước ngay'),
               ),
             ] else if (canPreorder)
               FilledButton.icon(
+                style: FilledButton.styleFrom(backgroundColor: palette.accent),
                 onPressed: preorder,
-                icon: const Icon(Icons.open_in_new_rounded, size: 18),
-                label: const Text('Đặt trước trên web'),
+                icon: const Icon(Icons.shopping_bag_outlined, size: 18),
+                label: const Text('Đặt trước ngay'),
               ),
           ],
         ),

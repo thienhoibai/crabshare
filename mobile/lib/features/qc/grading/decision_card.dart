@@ -74,6 +74,11 @@ class DecisionCard extends ConsumerWidget {
               Text('Đề xuất', style: Theme.of(context).textTheme.bodySmall),
               ProposalPill(kind: 'sizeCode', value: d.proposedSize, missing: 'Chưa có size'),
               ProposalPill(kind: 'gradeCode', value: d.proposedGrade, missing: 'Chưa có hạng'),
+              if (measured.value?.session.roeSign != null)
+                InfoChip(
+                  icon: Icons.circle_outlined,
+                  label: measured.value!.session.roeSign! ? 'Gạch: Có dấu hiệu' : 'Gạch: Chưa thấy',
+                ),
             ],
           ),
           const SizedBox(height: 12),

@@ -1,10 +1,10 @@
 import 'package:flutter_riverpod/flutter_riverpod.dart';
+import 'package:go_router/go_router.dart';
 import 'package:material_ui/material_ui.dart';
 import 'package:url_launcher/url_launcher.dart';
 
 import '../../../app/routes.dart';
 import '../../../app/theme/app_theme.dart';
-import '../../../core/api/api_client.dart';
 import '../../../core/format/dates.dart';
 import '../../../core/format/money.dart';
 import '../../../shared/widgets/app_parts.dart';
@@ -108,18 +108,15 @@ class ShipmentPage extends ConsumerWidget {
         const SizedBox(height: 8),
         OutlinedButton.icon(
           style: OutlinedButton.styleFrom(minimumSize: const Size.fromHeight(50)),
-          onPressed: () => _openTrace(context, s.traceCode!),
+          onPressed: () => context.push(Routes.trace(s.traceCode!)),
           icon: const Icon(Icons.qr_code_2_rounded),
-          label: const Text('Mở trang truy xuất'),
+          label: const Text('Xem truy xuất nguồn gốc'),
         ),
       ],
     ];
   }
 
   static String? _time(DateTime? at) => at == null ? null : '${formatTime(at)} · ${formatDate(at)}';
-
-  static Future<void> _openTrace(BuildContext context, String traceCode) =>
-      _launch(context, Uri.parse('$webUrl/truy-xuat/${Uri.encodeComponent(traceCode)}'), 'Không mở được trình duyệt.');
 }
 
 Future<void> _launch(BuildContext context, Uri uri, String failure) async {

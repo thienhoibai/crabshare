@@ -187,6 +187,7 @@ Future<List<Uri>> pumpInvestor(
           initialLocation: location,
           routes: [
             ...investorRoutes(),
+            GoRoute(path: '/c/preorder/:code', builder: (context, state) => Scaffold(body: Text('Đặt trước ${state.pathParameters['code']}'))),
             GoRoute(path: '/scan', builder: (context, state) => const Scaffold(body: Text('Màn quét QR'))),
           ],
         );

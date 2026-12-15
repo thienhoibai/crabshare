@@ -164,11 +164,20 @@ abstract interface class NotificationReadStore {
 
 class SecureNotificationReadStore implements NotificationReadStore {
   final _storage = const FlutterSecureStorage();
+  final _cache = <int, NotificationReadMarker>{};
   Future<void> _tail = Future.value();
   String _key(int id) => 'crabshare.notification-read.$id';
   @override
-  Future<NotificationReadMarker> load(int userId) async =>
-      NotificationReadMarker.decode(await _storage.read(key: _key(userId)));
+  Future<NotificationReadMarker> load(int userId) async {
+    if (_cache.containsKey(userId)) return _cache[userId]!;
+    try {
+      final raw = await _storage.read(key: _key(userId));
+      return _cache[userId] = NotificationReadMarker.decode(raw);
+    } catch (_) {
+      return _cache[userId] = const NotificationReadMarker();
+    }
+  }
+
   @override
   Future<NotificationReadMarker> update(
     int userId,
@@ -176,7 +185,12 @@ class SecureNotificationReadStore implements NotificationReadStore {
   ) {
     final operation = _tail.then((_) async {
       final next = change(await load(userId));
-      await _storage.write(key: _key(userId), value: next.encode());
+      _cache[userId] = next;
+      try {
+        await _storage.write(key: _key(userId), value: next.encode());
+      } catch (_) {
+        /* Giữ trạng thái đã đọc trong phiên trên HTTP LAN. */
+      }
       return next;
     });
     _tail = operation.then<void>(

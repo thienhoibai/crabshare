@@ -4,6 +4,7 @@ import 'package:material_ui/material_ui.dart';
 import '../../app/theme/app_theme.dart';
 import '../../core/api/api_client.dart';
 import '../../core/auth/session.dart';
+import '../../core/validation/vn_validators.dart';
 import '../../shared/widgets/app_ui.dart';
 import 'data/payout_repository.dart';
 
@@ -86,9 +87,7 @@ class _PayoutForm extends ConsumerStatefulWidget {
 
 class _PayoutFormState extends ConsumerState<_PayoutForm> {
   final _form = GlobalKey<FormState>();
-  late final _bank = TextEditingController(
-    text: widget.profile.account?.bankCode ?? '',
-  );
+  late String _bankCode = _initialBankCode(widget.profile.account?.bankCode);
   late final _number = TextEditingController(
     text: widget.profile.account?.accountNo ?? '',
   );
@@ -99,9 +98,15 @@ class _PayoutFormState extends ConsumerState<_PayoutForm> {
   );
   bool _saving = false;
   String? _error;
+
+  static String _initialBankCode(String? raw) {
+    if (raw == null || raw.trim().isEmpty) return 'VCB';
+    final norm = normalizeBankCode(raw);
+    return isSupportedBankCode(norm) ? norm : 'VCB';
+  }
+
   @override
   void dispose() {
-    _bank.dispose();
     _number.dispose();
     _holder.dispose();
     super.dispose();
@@ -120,7 +125,7 @@ class _PayoutFormState extends ConsumerState<_PayoutForm> {
           .save(
             widget.profile.ownerType,
             PayoutInput(
-              bankCode: _bank.text.trim().toUpperCase(),
+              bankCode: _bankCode,
               accountNo: _number.text.trim(),
               accountHolderName: _holder.text.trim(),
             ),
@@ -224,14 +229,28 @@ class _PayoutFormState extends ConsumerState<_PayoutForm> {
             child: Column(
               crossAxisAlignment: CrossAxisAlignment.stretch,
               children: [
-                _input(
-                  'Mã ngân hàng',
-                  _bank,
-                  hint: 'Ví dụ: VCB',
-                  max: 20,
-                  validate: (v) => RegExp(r'^[A-Za-z0-9_-]+$').hasMatch(v)
+                Text(
+                  'Ngân hàng (NAPAS / VietQR)',
+                  style: Theme.of(context).textTheme.titleSmall,
+                ),
+                const SizedBox(height: 8),
+                DropdownButtonFormField<String>(
+                  initialValue: _bankCode,
+                  isExpanded: true,
+                  decoration: const InputDecoration(hintText: 'Chọn ngân hàng'),
+                  items: [
+                    for (final b in vnBanks)
+                      DropdownMenuItem(
+                        value: b.code,
+                        child: Text(
+                          '${b.code} — ${b.name}',
+                          overflow: TextOverflow.ellipsis,
+                        ),
+                      ),
+                  ],
+                  onChanged: _saving || locked
                       ? null
-                      : 'Mã ngân hàng chỉ gồm chữ, số, - hoặc _.',
+                      : (v) => setState(() => _bankCode = v ?? 'VCB'),
                 ),
                 const SizedBox(height: 16),
                 _input(
@@ -239,9 +258,9 @@ class _PayoutFormState extends ConsumerState<_PayoutForm> {
                   _number,
                   max: 30,
                   numeric: true,
-                  validate: (v) => RegExp(r'^[0-9]{4,30}$').hasMatch(v)
+                  validate: (v) => isValidAccountNo(v)
                       ? null
-                      : 'Nhập từ 4 đến 30 chữ số.',
+                      : 'Số tài khoản cần từ 4 đến 30 chữ số.',
                 ),
                 const SizedBox(height: 16),
                 _input('Tên chủ tài khoản', _holder, max: 150),
