@@ -207,7 +207,7 @@ test('tạo Lô P RAS tinh gọn qua 2 bước: ẩn Nhóm cua, chọn khoảng 
         quantity: 11.3,
         unit: 'kg',
         unitPrice: 35_000,
-        basis: null,
+        basis: 'Tự tính 5% khối lượng/ngày × 25 ngày',
         costBearer: 'Batch',
       },
       {
@@ -238,8 +238,10 @@ test('sửa Lô nháp cũ: tham số ?buoc=chi-phi và ?buoc=gia-ban tự về B
   await expect(page.getByRole('radiogroup', { name: 'Nhóm cua' })).toHaveCount(0)
   await expect(page.getByLabel('Loại cua')).toHaveValue('RoeCrab')
 
-  // Bản nháp cũ đã có Thức ăn sửa tay (1.200 kg × 30.000 đ/kg) -> tự mở chế độ sửa tay; sửa ngày nuôi về 25 và đơn giá thức ăn về 35.000 đ/kg.
+  // Bản nháp cũ đã có Thức ăn sửa tay (1.200 kg × 30.000 đ/kg) -> tự mở chế độ sửa tay; sửa ngày nuôi về 25, lượng thức ăn
+  // về trong định mức 3–8%/ngày (1.200 kg vượt trần 10%/ngày nên bị chặn cứng) và đơn giá thức ăn về 35.000 đ/kg.
   await page.getByLabel('Số ngày nuôi').fill('25')
+  await page.getByLabel('Số lượng thức ăn cả vụ').fill('170')
   await page.getByLabel('Đơn giá thức ăn').fill('35000')
   await page.locator('.bf-ledger-row').nth(2).getByRole('button', { name: 'Sửa' }).click()
   await page.getByLabel('Chi phí điện, nước cả vụ').fill('12000000')
