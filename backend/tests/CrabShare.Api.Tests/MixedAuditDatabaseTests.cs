@@ -31,9 +31,11 @@ public class MixedAuditDatabaseTests(KycDatabaseFixture fixture) : IClassFixture
     });
     private static object Bank() => new { bankCode = "VCB", accountNo = Random.Shared.NextInt64(1000000000, 9999999999).ToString(), accountHolderName = "KYC Test" };
 
-    private Task<int> AssertChain() => Db(async db =>
+    private Task<int> AssertChain(long operatorId) => Db(async db =>
     {
         var rows = await db.AuditLogs.AsNoTracking().OrderBy(a => a.AuditId).ToListAsync();
+        Assert.Equal(["approve", "verify_tax_identifier"],
+            rows.Where(r => r.EntityType == "operator" && r.EntityId == operatorId).Select(r => r.ActionType));
         string? previous = null;
         foreach (var row in rows)
         {
@@ -70,7 +72,7 @@ public class MixedAuditDatabaseTests(KycDatabaseFixture fixture) : IClassFixture
         var checkId = await Db(async db => { var now = DateTimeOffset.UtcNow; var check = new KycCheck { UserId = rejectedId, CheckType = "EkycIdFace", Result = "Failed", ConsentAt = now, CheckedAt = now, CreatedAt = now }; db.KycChecks.Add(check); await db.SaveChangesAsync(); return check.UserRecordId; });
         (await admin.PostAsJsonAsync($"/api/admin/kyc-checks/{checkId}/approve-exception", new { reason = "Audit test" })).EnsureSuccessStatusCode();
         (await admin.PostAsJsonAsync($"/api/admin/operators/{setup.OperatorId}/approve", new { approvedSlotCapacity = 10 })).EnsureSuccessStatusCode();
-        Assert.Equal(before + 6, await AssertChain());
+        Assert.Equal(before + 7, await AssertChain(setup.OperatorId));
     }
 
     [Fact]
@@ -86,6 +88,6 @@ public class MixedAuditDatabaseTests(KycDatabaseFixture fixture) : IClassFixture
         var responses = await Task.WhenAll(investorA.PostAsync("/api/kyc/ekyc", images), investorB.PutAsJsonAsync("/api/me/payout-account", Bank()),
             admin.PostAsJsonAsync($"/api/admin/operators/{setup.OperatorId}/approve", new { approvedSlotCapacity = 10 }));
         foreach (var response in responses) response.EnsureSuccessStatusCode();
-        Assert.Equal(before + 3, await AssertChain());
+        Assert.Equal(before + 4, await AssertChain(setup.OperatorId));
     }
 }

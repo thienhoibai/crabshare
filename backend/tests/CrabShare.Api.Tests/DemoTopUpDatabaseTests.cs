@@ -93,6 +93,8 @@ public sealed class DemoTopUpFixture : IAsyncLifetime
         for (var i = 0; i < 180; i++)
         {
             await using var db = OpenDb();
+            // Seed giữ khóa tới khi toàn bộ giao dịch hoàn tất. Dùng cùng hạn chờ với vòng lặp.
+            db.Database.SetCommandTimeout(180 - i);
             if (await db.Batches.AnyAsync()) return;
             await Task.Delay(1000);
         }
@@ -118,9 +120,11 @@ public class DemoTopUpDatabaseTests(DemoTopUpFixture fixture) : IClassFixture<De
         await using var db = fixture.OpenDb();
 
         Assert.Equal(8, await db.Batches.CountAsync());
-        Assert.Equal(1, await db.Operators.CountAsync());
-        // 4 tài khoản có sẵn + 6 tài khoản mẫu còn thiếu + 2 nhân viên kiểm phẩm
-        Assert.Equal(12, await db.AppUsers.CountAsync());
+        Assert.Equal(2, await db.Operators.CountAsync());
+        Assert.True(await db.OperatorMembers.AnyAsync(m => m.Operator.Status == "Draft" && m.MemberRole == "Owner"
+            && m.User.Email == "operator-individual@crabshare.local"));
+        // 4 tài khoản có sẵn + 7 tài khoản mẫu còn thiếu + 2 nhân viên kiểm phẩm
+        Assert.Equal(13, await db.AppUsers.CountAsync());
         Assert.True(await db.AppUsers.AnyAsync(u => u.Email == DemoTopUpFixture.RealUserEmail));
         Assert.Equal(2, await db.AppUserRoles.CountAsync(r => r.RoleCode == Roles.QcInspector));
     }
@@ -158,7 +162,8 @@ public class DemoTopUpDatabaseTests(DemoTopUpFixture fixture) : IClassFixture<De
 
         await using var db = fixture.OpenDb();
         Assert.Equal(8, await db.Batches.CountAsync());
-        Assert.Equal(12, await db.AppUsers.CountAsync());
+        Assert.Equal(2, await db.Operators.CountAsync());
+        Assert.Equal(13, await db.AppUsers.CountAsync());
         Assert.Equal(1740, await db.PhysicalSlots.CountAsync());
     }
 }

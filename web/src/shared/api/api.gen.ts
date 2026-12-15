@@ -3086,6 +3086,10 @@ export interface SpecCount {
 }
 
 export interface SpecResponse {
+  weightFromG?: number | null
+  weightToG?: number | null
+  weightBoundary?: string | null
+  conversionWeightG?: number | null
   specId: number
   specCode: string
   crabType: string

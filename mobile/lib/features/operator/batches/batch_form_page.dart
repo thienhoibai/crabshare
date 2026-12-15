@@ -49,7 +49,7 @@ class _ExtraCostDraft {
 }
 
 /// Wizard 3 bước RAS Poka-Yoke tạo / sửa Lô P (`/o/batches/new` và `/o/batches/:code/edit`):
-/// 1. Kế hoạch & Chi phí -> 2. Giá bán & Chia lãi -> 3. Hợp đồng CT-2026-04 & Gửi duyệt.
+/// 1. Kế hoạch & Chi phí -> 2. Giá bán & Chia lãi -> 3. Hợp đồng & Gửi duyệt.
 class BatchFormPage extends ConsumerStatefulWidget {
   const BatchFormPage({super.key, this.batchCode});
   final String? batchCode;
@@ -90,19 +90,16 @@ class _BatchFormPageState extends ConsumerState<BatchFormPage> {
   String _crabType = 'FatteningMudCrab';
   final _plannedQty = TextEditingController(text: '200');
   final _avgWeight = TextEditingController(text: '350');
-  final _sourcingLeadDays = TextEditingController(text: '3');
   bool _hasHolding = true;
   final _holdingDays = TextEditingController(text: '30');
   final _restockCutoff = TextEditingController(text: '15');
 
   final _seedUnitPrice = TextEditingController(text: '120000');
-  final _feedTotal = TextEditingController(text: '4500000');
+  final _feedTotal = TextEditingController();
   final _reservePct = TextEditingController(text: '10');
-  final _minCapitalPct = TextEditingController(text: '80');
   final List<_ExtraCostDraft> _extraCosts = [];
 
   // Step 2: Giá bán, Offtake, Chia lãi & Vùng giao
-  final _saleDays = TextEditingController(text: '14');
   final _radiusKm = TextEditingController(text: '120');
   final _expectedGrade = TextEditingController();
   int? _dispatchSiteId;
@@ -129,14 +126,11 @@ class _BatchFormPageState extends ConsumerState<BatchFormPage> {
     _title.dispose();
     _plannedQty.dispose();
     _avgWeight.dispose();
-    _sourcingLeadDays.dispose();
     _holdingDays.dispose();
     _restockCutoff.dispose();
     _seedUnitPrice.dispose();
     _feedTotal.dispose();
     _reservePct.dispose();
-    _minCapitalPct.dispose();
-    _saleDays.dispose();
     _radiusKm.dispose();
     _expectedGrade.dispose();
     _floorPrice.dispose();
@@ -161,11 +155,6 @@ class _BatchFormPageState extends ConsumerState<BatchFormPage> {
   int get _baseBatchCost => _seedTotal + _feedAmount + _extraBatchTotal;
   int get _reserveAmount => ((_baseBatchCost * _reserveRate) / 100).round();
   int get _batchCostTotal => _baseBatchCost + _reserveAmount;
-  int get _costPerCrab => calcStandardCostPerCrab(_batchCostTotal, _qty);
-  int get _targetCapital => _costPerCrab * _qty;
-  int get _minCapPct => int.tryParse(_minCapitalPct.text.trim()) ?? 80;
-  int get _minViableCapital =>
-      ((_targetCapital * _minCapPct) / 100).round();
 
   Future<void> _initData() async {
     setState(() => _loadingInit = true);
@@ -212,11 +201,9 @@ class _BatchFormPageState extends ConsumerState<BatchFormPage> {
     _crabType = _crabTypes.contains(b.crabType) ? b.crabType : _crabTypes.first;
     _plannedQty.text = '${b.plannedQuantity}';
     _avgWeight.text = '${b.expectedAvgWeightG}';
-    _sourcingLeadDays.text = '${b.sourcingLeadDays}';
     _hasHolding = b.hasHolding;
     _holdingDays.text = '${b.holdingDays ?? _holdingRange(_crabType).$3}';
     _restockCutoff.text = '${b.restockCutoffDays}';
-    _saleDays.text = '${b.saleDays}';
     _radiusKm.text = b.deliveryRadiusKm.toStringAsFixed(0);
     _expectedGrade.text = b.expectedGrade ?? '';
     _dispatchSiteId = b.dispatchSiteId;
@@ -238,14 +225,6 @@ class _BatchFormPageState extends ConsumerState<BatchFormPage> {
         (b.survivalThresholdPct ?? 85).toStringAsFixed(0);
     _baseRemuneration.text =
         (b.baseRemunerationPct ?? 20).toStringAsFixed(0);
-
-    if (b.targetCapital > 0 && b.minViableCapital > 0) {
-      final pct = ((b.minViableCapital / b.targetCapital) * 100).round().clamp(
-        50,
-        100,
-      );
-      _minCapitalPct.text = '$pct';
-    }
 
     if (b.costPlan != null && b.costPlan!.items.isNotEmpty) {
       _extraCosts.clear();
@@ -306,8 +285,6 @@ class _BatchFormPageState extends ConsumerState<BatchFormPage> {
     if (_qty <= 0 || _qty > 100000) return 'Số con dự kiến phải từ 1 đến 100.000.';
     final avg = int.tryParse(_avgWeight.text.trim()) ?? 0;
     if (avg < 50) return 'Khối lượng trung bình tối thiểu 50 g/con.';
-    final lead = int.tryParse(_sourcingLeadDays.text.trim()) ?? 0;
-    if (lead < 1 || lead > 14) return 'Thời gian chuẩn bị nguồn phải từ 1 đến 14 ngày.';
     if (_hasHolding) {
       final (minD, maxD, _) = _holdingRange(_crabType);
       final days = int.tryParse(_holdingDays.text.trim()) ?? 0;
@@ -316,14 +293,14 @@ class _BatchFormPageState extends ConsumerState<BatchFormPage> {
       }
     }
     if (_seedPrice <= 0) return 'Nhập đơn giá cua giống (> 0 đ/con).';
-    if (_feedAmount < 0) return 'Chi phí thức ăn không hợp lệ.';
+    if (_feedAmount <= 0) return 'Nhập tiền thức ăn cả vụ.';
+    if (_extraCosts.any((item) => item.unitPrice <= 0)) {
+      return 'Nhập số tiền cho từng khoản chi hoặc xóa khoản không dùng.';
+    }
     if (_reserveRate < 5 || _reserveRate > 30) {
       return 'Dự phòng hao hụt phải từ 5% đến 30%.';
     }
-    if (_minCapPct < 50 || _minCapPct > 100) {
-      return 'Tỷ lệ vốn tối thiểu phải từ 50% đến 100%.';
-    }
-    if (_targetCapital <= 0 || _minViableCapital <= 0) {
+    if (_batchCostTotal <= 0) {
       return 'Tổng chi phí chuẩn phải > 0 đ.';
     }
     return null;
@@ -420,19 +397,14 @@ class _BatchFormPageState extends ConsumerState<BatchFormPage> {
           _hasHolding ? int.tryParse(_holdingDays.text.trim()) : null,
       'restockCutoffDays':
           _hasHolding ? int.tryParse(_restockCutoff.text.trim()) : null,
-      'sourcingLeadDays': int.tryParse(_sourcingLeadDays.text.trim()) ?? 3,
       'expectedAvgWeightG': int.parse(_avgWeight.text.trim()),
       'expectedGrade': _expectedGrade.text.trim().isEmpty
           ? null
           : _expectedGrade.text.trim(),
-      'saleDays': int.tryParse(_saleDays.text.trim()) ?? 14,
       'deliveryRadiusKm':
           double.tryParse(_radiusKm.text.trim().replaceAll(',', '.')) ?? 120,
       'dispatchSiteId': _dispatchSiteId,
       'expectedReceiptDate': null,
-      'minViableCapital': _minViableCapital,
-      'minViableBasis':
-          '$_minCapPct% vốn mục tiêu chuẩn (${formatVnd(_targetCapital)}) theo quy mô $_qty con RAS',
       'minPreorderRatioPct': double.parse(
         _minPreorderRatioPct.text.trim().replaceAll(',', '.'),
       ),
@@ -760,20 +732,6 @@ class _BatchFormPageState extends ConsumerState<BatchFormPage> {
                               ),
                             ],
                           ),
-                          const SizedBox(height: 10),
-                          TextField(
-                            controller: _sourcingLeadDays,
-                            keyboardType: TextInputType.number,
-                            inputFormatters: [
-                              FilteringTextInputFormatter.digitsOnly,
-                            ],
-                            decoration: const InputDecoration(
-                              labelText: 'Thời gian chuẩn bị nguồn (1–14 ngày)',
-                              helperText:
-                                  'Tự cộng vào ngày chốt vốn để ra ngày nhận cua dự kiến',
-                              suffixText: 'ngày',
-                            ),
-                          ),
                           const SizedBox(height: 8),
                           SwitchListTile(
                             contentPadding: EdgeInsets.zero,
@@ -826,7 +784,7 @@ class _BatchFormPageState extends ConsumerState<BatchFormPage> {
                         crossAxisAlignment: CrossAxisAlignment.stretch,
                         children: [
                           Text(
-                            'Chi phí chuẩn & Mục tiêu gọi vốn',
+                            'Chi phí cả vụ',
                             style: Theme.of(context).textTheme.titleMedium,
                           ),
                           const SizedBox(height: 10),
@@ -879,20 +837,6 @@ class _BatchFormPageState extends ConsumerState<BatchFormPage> {
                               ),
                             ],
                           ),
-                          const SizedBox(height: 10),
-                          TextField(
-                            controller: _minCapitalPct,
-                            keyboardType: TextInputType.number,
-                            inputFormatters: [
-                              FilteringTextInputFormatter.digitsOnly,
-                            ],
-                            decoration: const InputDecoration(
-                              labelText:
-                                  'Tỷ lệ vốn tối thiểu khả thi (50–100%)',
-                              suffixText: '%',
-                            ),
-                            onChanged: (_) => setState(() {}),
-                          ),
                           const SizedBox(height: 12),
                           Container(
                             padding: const EdgeInsets.all(12),
@@ -906,18 +850,6 @@ class _BatchFormPageState extends ConsumerState<BatchFormPage> {
                                   'Dự phòng hao hụt',
                                   formatVnd(_reserveAmount),
                                 ),
-                                (
-                                  'Chi phí chuẩn / con',
-                                  formatVnd(_costPerCrab),
-                                ),
-                                (
-                                  'Vốn mục tiêu',
-                                  formatVnd(_targetCapital),
-                                ),
-                                (
-                                  'Vốn tối thiểu ($_minCapPct%)',
-                                  formatVnd(_minViableCapital),
-                                ),
                               ],
                             ),
                           ),
@@ -930,7 +862,6 @@ class _BatchFormPageState extends ConsumerState<BatchFormPage> {
                                   description: 'Điện nước / Vi sinh',
                                   unit: 'vụ',
                                   quantity: 1,
-                                  unitPrice: 1000000,
                                 ),
                               );
                             }),
@@ -940,6 +871,7 @@ class _BatchFormPageState extends ConsumerState<BatchFormPage> {
                           for (var i = 0; i < _extraCosts.length; i++) ...[
                             const SizedBox(height: 8),
                             Row(
+                              key: ObjectKey(_extraCosts[i]),
                               children: [
                                 Expanded(
                                   flex: 2,
@@ -955,8 +887,9 @@ class _BatchFormPageState extends ConsumerState<BatchFormPage> {
                                 const SizedBox(width: 8),
                                 Expanded(
                                   child: TextFormField(
-                                    initialValue:
-                                        '${_extraCosts[i].unitPrice}',
+                                    initialValue: _extraCosts[i].unitPrice > 0
+                                        ? '${_extraCosts[i].unitPrice}'
+                                        : '',
                                     keyboardType: TextInputType.number,
                                     decoration: const InputDecoration(
                                       labelText: 'Số tiền (đ)',
@@ -1229,27 +1162,11 @@ class _BatchFormPageState extends ConsumerState<BatchFormPage> {
                           MoreSection(
                             label: 'Tuỳ chọn xuất hàng & Quyết toán',
                             children: [
-                              Row(
-                                children: [
-                                  Expanded(
-                                    child: TextField(
-                                      controller: _saleDays,
-                                      keyboardType: TextInputType.number,
-                                      decoration: const InputDecoration(
-                                        labelText: 'Số ngày bán',
-                                      ),
-                                    ),
-                                  ),
-                                  const SizedBox(width: 10),
-                                  Expanded(
-                                    child: TextField(
-                                      controller: _expectedGrade,
-                                      decoration: const InputDecoration(
-                                        labelText: 'Hạng dự kiến',
-                                      ),
-                                    ),
-                                  ),
-                                ],
+                              TextField(
+                                controller: _expectedGrade,
+                                decoration: const InputDecoration(
+                                  labelText: 'Hạng dự kiến',
+                                ),
                               ),
                               if (_sites.isNotEmpty) ...[
                                 const SizedBox(height: 8),
@@ -1342,7 +1259,7 @@ class _BatchFormPageState extends ConsumerState<BatchFormPage> {
                                   (i) => i.category == 'MortalityReserve',
                                 )),
                             label:
-                                '2. Chi phí chuẩn (${formatVnd(_batch?.costPlan?.costPerCrab ?? _costPerCrab)}/con · mục tiêu ${formatVnd(_batch?.targetCapital ?? _targetCapital)})',
+                                '2. Chi phí cả vụ',
                           ),
                           _CheckRow(
                             ok: (_batch?.offers.isNotEmpty ?? false) &&
@@ -1368,7 +1285,7 @@ class _BatchFormPageState extends ConsumerState<BatchFormPage> {
                             children: [
                               Expanded(
                                 child: Text(
-                                  'Xem trước hợp đồng CT-2026-04',
+                                  'Xem trước hợp đồng góp vốn',
                                   style: Theme.of(context).textTheme.titleMedium,
                                 ),
                               ),
@@ -1419,7 +1336,7 @@ class _BatchFormPageState extends ConsumerState<BatchFormPage> {
                             onChanged: (v) =>
                                 setState(() => _confirmedPreview = v ?? false),
                             title: const Text(
-                              'Tôi đã kiểm tra bản xem trước hợp đồng góp vốn mẫu CT-2026-04 và xác nhận gửi duyệt.',
+                              'Tôi đã kiểm tra bản xem trước hợp đồng góp vốn và xác nhận gửi duyệt.',
                               style: TextStyle(fontSize: 13.5),
                             ),
                           ),

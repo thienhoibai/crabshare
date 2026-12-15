@@ -275,12 +275,15 @@ public partial class ProductionLogTests(KycDatabaseFixture fixture) : IClassFixt
         await AssertChain();
     }
 
-    [Fact]
-    public async Task Backfill_without_open_silence_alert_is_refused()
+    [Theory]
+    [InlineData(null)]
+    [InlineData("2000-01-01")]
+    public async Task Backfill_without_open_silence_alert_is_refused(string? date)
     {
         var farm = await Setup(); using var client = Client(farm.UserId);
-        var input = Input(); input["logDate"] = VnDay(-1);
+        var input = Input(); input["logDate"] = date ?? VnDay(-1);
         await Error(await client.PostAsJsonAsync(Path(farm), input), HttpStatusCode.UnprocessableEntity, "production.backfill_not_allowed");
+        Assert.False(await Db(db => db.ProductionLogs.AnyAsync(l => l.BatchId == farm.BatchId)));
     }
 
     [Fact]

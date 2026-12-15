@@ -546,7 +546,7 @@ public sealed class ContractService(
     private static string InvestorName(Investor investor) => investor.User.FullName;
 
     /// <summary>
-    /// Dữ liệu điền vào {{placeholder}} của mẫu hợp đồng (CT-2026-01..CT-2026-05). Trường chưa có dữ liệu để trống: mẫu in "—", không in số 0.
+    /// Dữ liệu điền vào {{placeholder}} của mẫu hợp đồng (CT-2026-01..CT-2026-06). Trường chưa có dữ liệu để trống: mẫu in "—", không in số 0.
     /// Các khoá annex.* là các dòng bảng Markdown của phụ lục (chi phí, mốc, bậc thù lao, chào giá), luôn có ít nhất một dòng.
     /// </summary>
     /// <remarks>
@@ -675,6 +675,7 @@ public sealed class ContractService(
                     ? $"sống từ {t.SurvivalFromPct.ToString("0.##", Vi)}% đến 100%: {t.RatePct.ToString("0.##", Vi)}% Pool"
                     : $"sống từ {t.SurvivalFromPct.ToString("0.##", Vi)}% đến dưới {t.SurvivalToPct.ToString("0.##", Vi)}%: {t.RatePct.ToString("0.##", Vi)}% Pool")),
             ["batch.milestones"] = string.Join("; ", plans.Select(p => $"mốc {p.TrancheNo} {p.MilestoneName ?? p.MilestoneKind} {p.Pct?.ToString("0.##", Vi)}%")),
+            ["batch.sale_period"] = batch.SaleDays is { } saleDays ? $"Trong thời gian {saleDays} ngày bán sau thu hoạch" : "Sau thu hoạch",
             ["batch.sale_days"] = batch.SaleDays?.ToString(Vi) ?? "",
             ["batch.committed_buyer"] = batch.OfftakeBuyerPartyId is { } buyer
                 ? await db.Parties.Where(p => p.PartyId == buyer).Select(p => p.LegalName).SingleOrDefaultAsync(ct) ?? "Bán sỉ qua nền tảng (không dưới giá sàn)"
