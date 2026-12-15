@@ -339,11 +339,46 @@ public sealed partial class DeliveryService(AppDbContext db, ICurrentUser me, Ti
     /// </summary>
     public async Task<ShipmentResponse> ConfirmAcceptanceAsync(string shipmentNo, CancellationToken ct)
     {
-        await db.InTransactionAsync(async () =>
+        await db.InTransactionAsync(() => ConfirmCoreAsync(shipmentNo, auto: false, ct), ct, IsolationLevel.Serializable);
+        return await ShipmentAsync(shipmentNo, ct);
+    }
+
+    /// <summary>
+    /// Khách không xác nhận biên bản trại đã ghi trong hạn <see cref="ParamKeys.AcceptanceConfirmHours"/> và không gửi biên bản riêng:
+    /// hệ thống xác nhận theo biên bản đang chờ để chuyến, đơn và quyết toán Lô không bị treo. Gọi từ việc định kỳ.
+    /// </summary>
+    public async Task<int> AutoConfirmOverdueAcceptancesAsync(CancellationToken ct)
+    {
+        var now = clock.GetUtcNow();
+        var hours = await parameters.GetIntAsync(ParamKeys.AcceptanceConfirmHours, now, ct);
+        var due = await (from a in db.DeliveryAcceptances
+                         join s in db.Shipments on a.ShipmentId equals s.DeliveryRecordId
+                         where a.Status == "Pending" && s.Status == "Dispatched" && a.OperatorRecordedAt < now.AddHours(-hours)
+                               && !db.ShipmentAgreements.Any(r => r.ShipmentId == s.DeliveryRecordId && r.Stage == "Receipt" && r.Status != "Agreed")
+                         select s.ShipmentNo).Take(100).ToListAsync(ct);
+        var count = 0;
+        foreach (var no in due)
+        {
+            try
+            {
+                await db.InTransactionAsync(() => ConfirmCoreAsync(no, auto: true, ct), ct, IsolationLevel.Serializable);
+                count++;
+            }
+            catch (Exception e) when (e is BusinessRuleException or ConflictException)
+            {
+                // Trạng thái đã đổi giữa lúc đọc và lúc khoá (khách vừa xác nhận, từ chối, gửi biên bản): bỏ qua, lượt sau xét lại.
+                db.ChangeTracker.Clear();
+            }
+        }
+        return count;
+    }
+
+    private async Task ConfirmCoreAsync(string shipmentNo, bool auto, CancellationToken ct)
+    {
         {
             await audit.LockAsync(ct);
             var (shipment, order, batch) = await LoadShipmentAsync(shipmentNo, ct);
-            if (order.CustomerId != me.UserId)
+            if (!auto && order.CustomerId != me.UserId)
                 throw new ForbiddenException("delivery.not_customer", "Chỉ khách của đơn xác nhận nghiệm thu.");
             if (await db.ShipmentAgreements.AnyAsync(r => r.ShipmentId == shipment.DeliveryRecordId && r.Stage == "Receipt" && r.Status != "Agreed", ct))
                 throw new ConflictException("delivery.pending_review", "Biên bản đang chờ trại phản hồi hoặc đối soát.");
@@ -361,7 +396,7 @@ public sealed partial class DeliveryService(AppDbContext db, ICurrentUser me, Ti
             if (order.IsPrepaidResale) totalPayable = Math.Min(totalPayable, await ledger.TranchePrepaymentAsync(tranche.DeliveryRecordId, ct));
             var applied = Math.Min(Math.Max(credit, 0), totalPayable);
             acceptance.Status = "Confirmed";
-            acceptance.CustomerConfirmedBy = me.UserId;
+            acceptance.CustomerConfirmedBy = auto ? null : me.UserId;
             acceptance.CustomerConfirmedAt = acceptance.UpdatedAt = now;
             acceptance.GoodsValue = goods;
             acceptance.DeliveryFee = deliveryFee > 0 ? deliveryFee : null;
@@ -385,8 +420,8 @@ public sealed partial class DeliveryService(AppDbContext db, ICurrentUser me, Ti
                 crab.UpdatedAt = now;
                 db.InventoryEvents.Add(new InventoryEvent
                 {
-                    CrabUnitId = crab.CrabUnitId, BatchId = crab.BatchId, EventType = "Delivered", OccurredAt = now, Source = "App",
-                    ActorId = me.UserId, Reason = shipment.ShipmentNo, CreatedAt = now,
+                    CrabUnitId = crab.CrabUnitId, BatchId = crab.BatchId, EventType = "Delivered", OccurredAt = now, Source = auto ? "System" : "App",
+                    ActorId = auto ? null : me.UserId, Reason = shipment.ShipmentNo, CreatedAt = now,
                 });
             }
             await ledger.IssueInvoiceAsync(order, batch, tranche.DeliveryRecordId, totalPayable, order.CustomerPartyId, order.RecipientName, now, ct, deliveryFee);
@@ -406,11 +441,10 @@ public sealed partial class DeliveryService(AppDbContext db, ICurrentUser me, Ti
                 acceptance.BalancePaidAt = now;
             }
             await db.SaveChangesAsync(ct);
-            await audit.WriteAsync("delivery_acceptance", acceptance.DeliveryRecordId, "confirm", new { status = "Pending" },
+            await audit.WriteAsync("delivery_acceptance", acceptance.DeliveryRecordId, auto ? "auto_confirm_overdue" : "confirm", new { status = "Pending" },
                 new { goods = (long)goods, deliveryFee = (long)deliveryFee, applied = (long)applied, balance = (long)acceptance.BalanceDue!.Value, tranche.Status }, ct);
             await ledger.FinalizeIfDoneAsync(order, now, ct);
-        }, ct, IsolationLevel.Serializable);
-        return await ShipmentAsync(shipmentNo, ct);
+        }
     }
 
     /// <summary>Khách từ chối nhận hàng (BR-169): mất cọc, cua quay về tồn để bán lại qua đơn có hoá đơn.</summary>
@@ -511,6 +545,12 @@ public sealed partial class DeliveryService(AppDbContext db, ICurrentUser me, Ti
                     : p with { Crabs = Math.Min(p.Crabs!.Value, line.DispatchedCrabs) };
             }
         }
+        // Cua trả hoặc thiếu của chuyến đã chốt còn chờ người nuôi đối soát (Features/Delivery/ExcludedCrabs.cs).
+        var unresolved = s.Status is "Accepted" or "Refused"
+            ? await (from x in db.InventoryAllocations join c in db.CrabUnits on x.CrabUnitId equals c.CrabUnitId
+                     where x.TrancheId == s.TrancheId && x.Status == "Shipped" && x.ReleasedAt == null
+                     orderby c.CrabCode select c.CrabCode).ToListAsync(ct)
+            : [];
         return new ShipmentResponse(s.ShipmentNo, order.OrderNo, seq, s.Status, s.ScheduledAt, s.DispatchedAt, s.DeliveredAt, s.ReturnWindowEndsAt,
             s.TransportCondition,
             s.Lines.OrderBy(l => l.LineId).Select(l => new ShipmentLineResponse(l.LineId, specs.GetValueOrDefault(l.LineId, ""), l.PricePerKg, l.DispatchedCrabs,
@@ -519,8 +559,11 @@ public sealed partial class DeliveryService(AppDbContext db, ICurrentUser me, Ti
                 portions.GetValueOrDefault(l.LineId)?.Kg, portions.GetValueOrDefault(l.LineId)?.Crabs)).ToList(),
             a is null ? null : new AcceptanceResponse(a.Status, a.AcceptedCrabs, a.AcceptedKg, a.RejectedCrabs, a.DiscrepancyReason, a.OperatorRecordedAt,
                 a.CustomerConfirmedAt, a.GoodsValue is { } gv ? (long)gv : null, a.DepositApplied is { } da ? (long)da : null,
-                a.BalanceDue is { } bd ? (long)bd : null, a.BalanceDueAt, a.BalancePaidAt, a.DeliveryFee is { } df ? (long)df : null),
-            balance, order.TraceCode, reviews.Select(Describe).ToList());
+                a.BalanceDue is { } bd ? (long)bd : null, a.BalanceDueAt, a.BalancePaidAt, a.DeliveryFee is { } df ? (long)df : null,
+                a.Status == "Pending" && s.Status == "Dispatched" && !reviews.Any(r => r.Stage == "Receipt" && r.Status != "Agreed")
+                    ? a.OperatorRecordedAt.AddHours(await parameters.GetIntAsync(ParamKeys.AcceptanceConfirmHours, a.OperatorRecordedAt, ct)) : null,
+                a.Status == "Confirmed" && a.CustomerConfirmedAt != null && a.CustomerConfirmedBy == null),
+            balance, order.TraceCode, reviews.Select(Describe).ToList(), unresolved);
     }
 
     internal async Task<BalancePaymentResponse> PaymentAsync(PaymentRequest request, CancellationToken ct)

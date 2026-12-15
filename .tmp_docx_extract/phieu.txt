@@ -1,0 +1,235 @@
+CAPSTONE PROJECT REGISTER
+Version 1.2 — revised 07/10/2026.
+Class:            Duration time:  from 09/2026 To 12/2026
+(*) Profession: Software Engineer                   Specialty: SE
+(*) Kinds of person make registers:               Lecturer                Students
+1. Register information for supervisor (if have)
+No.
+Full name
+Phone
+E-Mail
+Title
+Supervisor
+Lâm Hữu Khánh Phương
+phuonglhk@fpt.edu.vn
+Giảng viên
+2. Register information for students (if have)
+No.
+Full name
+Student code
+Phone
+E-mail
+Role in Group
+1
+Nguyễn Đạo Thiện
+SE180297
+0911334677
+thienndse180297@fpt.edu.vn
+Leader
+2
+Tạ Hiểu Nhân
+SE180368
+0392543478
+nhanthse180368@fpt.edu.vn
+Member
+3
+Nguyễn Ngọc Viên
+SE182672
+0767201075
+viennnse182672@fpt.edu.vn
+Member
+4
+Võ Tuấn Khôi
+SE184567
+0898947184
+khoivtse184567@fpt.edu.vn
+Member
+5
+3. Register content of Capstone Project
+(*) 3.1. Capstone Project name:
+3.1.1. English: CrabShare - A Revenue-Sharing Investment and E-Commerce Platform for Crab Farming in Recirculating Aquaculture Systems
+3.1.2. Vietnamese: CrabShare - Nền tảng đầu tư chia sẻ doanh thu kết hợp thương mại điện tử cho mô hình nuôi cua trong hệ thống RAS
+Abbreviation: CrabShare
+(*) 3.2. Main proposal content (including result and product)
+a) Context:
+Aquaculture producers face limited access to working capital, uncertain offtake, and opaque mechanisms for allocating proceeds among the parties who share the risk of a production cycle. Investors and downstream buyers such as restaurants, supermarkets and exporters want deeper participation in the supply chain, but have no system that lets them commit capital, observe production in progress, and receive their share under auditable rules. Boxed crab farming in a Recirculating Aquaculture System (RAS) is well suited to solving this with software: each crab occupies an individual box called a slot, the production cycle is short and of predictable length, stocking and feeding are deterministic, and operational data can be measured per slot, although each facility records it in its own way: paper logbooks, spreadsheets or its own software. Because the cost structure is predictable, it can be published in advance rather than reconciled after the fact. Existing platforms nevertheless show five recurring weaknesses.
+-Profit-sharing disputes: When payout depends on actual profit, every cost line becomes negotiable after harvest, and settlement stalls in disagreement over figures only the operating party can observe.
+-No production visibility: Investors fund an opaque process and learn the outcome only at settlement, with no intermediate evidence of stocking, growth or mortality. When evidence does exist, it is usually photos sent by the operating party, with no way to check when or where they were taken or whether they have been reused.
+-Per-investor fragmentation: Platforms pairing one investor with one farm cannot pool capital efficiently or standardize production, so every arrangement is negotiated from scratch.
+-Capital and offtake treated separately: A buyer who also invests signs two unrelated agreements, with nothing linking capital contributed to a priority claim on the resulting output.
+-No sales channel, so revenue is a declared figure: Output is sold through traders at whatever price is offered, and the revenue used at settlement is then a number the Operator reports rather than one the system observes. Investors are asked to accept a payout computed from a figure they cannot verify, which reintroduces at the revenue line exactly the dispute that Standard Cost removed from the cost line.
+b) Proposed Solutions:
+CrabShare is a web and mobile platform combining Batch financing with an integrated sales channel, so that a Batch is funded, produced, sold and settled within one system. The e-commerce component is what closes the loop: harvested output becomes sellable inventory on the platform, and the Revenue Pool is computed from the value of fulfilled orders the system itself recorded, rather than from a revenue figure the Operator declares. The system is organized into the following modules.
+-Batch lifecycle module: Manages Batch definition and a state machine spanning Draft, Funding, Stocked, In-Production, Harvesting, Settlement and Closed, enforcing the preconditions of each transition.
+-Standard Cost module: Supports authoring a line-item cost baseline for the whole Batch, with a locked seedling quantity, versioning, an approval workflow, and an irreversible lock at funding open so the settlement basis cannot change once capital is committed.
+-Fundraising module: Publishes open Batches, handles allocation reservation, online payment, transaction reconciliation, reservation expiry and the per-Batch capital ledger.
+-Contract module: Generates investment contracts from templates populated with Batch terms and sharing ratios, supports sequential electronic signing through the Viettel signing service (the Operator signs first, then the Investor, on the same document), and maintains a versioned document archive including Offtake purchase-priority clauses.
+-Production tracking module: Records per-slot status and events, daily operational logs (water temperature, salinity, pH and feed quantity) and photographic evidence through two channels sharing one data standard: the Operator enters data and captures photos live in the application, or the facility's own system pushes data through an ingestion API published by the platform; every record is labelled with its source (self-declared, facility system or verified). It raises threshold alerts and alerts when data stops arriving, and publishes a progress timeline to the investors holding each Batch.
+-Evidence verification module: Photos can only be captured live in the application, never picked from the gallery, and each carries server time, location and the box number, which must be visible in the photo; the system also issues random, time-limited capture requests for specific slots. Each photo is hashed and matched against all previously submitted photos, and a pretrained computer-vision object-detection model (for example YOLO), fine-tuned on slot photos, determines whether the slot contains a crab. These signals are combined into a risk score that flags an evidence set for a human reviewer; a detection result alone never causes evidence to be rejected.
+-Catalogue and inventory module: Converts a harvest into sellable inventory, grading output into product listings by size and quality, holding stock against the originating Batch, and decrementing it as orders are fulfilled so that every unit sold remains traceable to the slot that produced it.
+-Per-crab traceability module: Each crab receives a unique code at stocking; during grow-out the code is carried by the number of its box. At harvest the system generates a traceability tag from that same code and sends it to the facility's label printer; the Operator attaches the tag to the crab and takes one confirmation photo, and the tag is activated only if the code read from the photo matches the slot and a crab is detected. When packing an order the Operator scans each tag to attach the crab to the order line, and the buyer scans the tag to see the full chain from slot to order.
+-Offtake priority module: Opens a reservation window in which Offtake Investors may claim their contracted volume at the agreed price basis before any stock is published publicly, then releases the remainder to the open storefront.
+-Storefront and order module: Provides product browsing, cart, checkout, online payment, order status and cancellation, plus deposit-secured pre-orders while a Batch is still in grow-out, for retail and business customers, with pricing and promotion rules configurable per Batch.
+-Fulfilment module: Manages packing, cold-chain handover, delivery tracking and returns, and records the point at which an order becomes revenue.
+-Settlement engine: Computes Revenue Pool = Actual Harvest Revenue - Standard Cost (locked, whole Batch), where actual revenue is aggregated from fulfilled orders and Offtake allocations rather than entered manually, then allocates the pool by contracted ratios, derives per-investor pro-rata payouts, and generates the disbursement batch after approval.
+-Dashboard and reporting module: Provides role-scoped views for investors, Operators, sellers and administrators, with exportable settlement, sales and production reports.
+-Identity and audit layer: Handles authentication, role-based authorization scoped to Batch, KYC verification with eKYC (ID-card OCR and face matching through a commercial provider, with separate consent; only the verification result is stored), and an append-only log of every change to a monetary or contractual value.
+c) Functional Requirements:
+-Platform Administrator:
+•Approve Batch definitions and Standard Cost versions before funding opens
+•Verify investor KYC and approve Operator registrations
+•Configure fee ratios, minimum ticket size, concentration cap and reservation expiry
+•Monitor capital inflow, reconcile payments and oversee disbursement
+•Trigger settlement and approve the settlement statement before payout
+•Moderate product listings, resolve order disputes and approve refunds
+•View the platform dashboard and export reports and audit logs
+•Review flagged evidence sets through a separate Evidence Reviewer permission, distinct from administration rights: never for a Batch the reviewer has invested in, and only with the verdicts pass, fail or more evidence required
+-Operator:
+•Create Batches and author Standard Cost as a line-item breakdown for the Batch, including a mortality reserve with a locked seedling quantity
+•Register the slot inventory by numbering the boxes: the system generates a number for every box, or imports the facility's existing numbering, and produces a printable sheet of number labels; declaring a regular layout (row, rack, tier, column) is optional, and allocate slots to a Batch without double-allocation
+•Update per-slot status and record stocking, feeding, molting, mortality and harvest events, photographing each slot at stocking as guided by the application
+•Record daily water and feed logs by entering them in the application or by connecting the facility's system through the ingestion API; capture evidence live in the application on schedule and on random capture requests; explain evidence that has been flagged
+•Declare the harvest crab by crab in the application (slot, weight, grade), printing each traceability tag on site through the facility's label printer, attaching it and taking one confirmation photo; the settled slot count and graded output are derived from these records
+•Publish harvested output as product listings with grade, pricing and promotion rules
+•Manage stock levels, confirm orders, arrange packing by scanning each crab's tag into the order and delivery, and handle returns
+•Manage staff accounts and view dashboards covering utilization, mortality, cost variance and sales performance
+-Financial Investor:
+•Register, submit KYC and maintain payout account details
+•Browse open Batches with published terms and Standard Cost
+•Commit capital, reserve an allocation, pay online and receive a receipt
+•Review and sign the investment contract and access the signed-document archive
+•Follow the production timeline and evidence for Batches held, with environmental data, the source of every record and the automated check result of each evidence set (crab detected, no crab detected, flagged)
+•View portfolio performance, settlement statement and payout history, and receive notifications
+-Offtake Investor:
+•Perform all Financial Investor functions
+•Register the offtake profile and declare committed volume and agreed price basis
+•An Operator and its related parties may not register an Offtake commitment against a Batch the Operator runs; an Operator may still contribute capital to that Batch as an ordinary investor
+•Claim contracted volume during the priority window before stock is published publicly
+•Place additional orders through the storefront beyond the contracted volume
+•Confirm receipt of allocated output and track fulfilment across Batches
+-Customer:
+•Register, browse the catalogue and filter listings by grade, size, price and origin Batch
+•Add items to a cart, apply promotions and check out with online payment
+•Place a pre-order on a Batch in grow-out by paying a deposit, at a price fixed when the order is placed, and pay the balance within the payment window after harvest
+•Track order and delivery status, request cancellation or return, and rate a purchase
+•Scan the tag on a purchased crab to view its traceability record back to its slot and origin Batch, including grow-out logs, evidence photos and the harvest photo showing the same tag number
+-System (automated processes):
+•Enforce funding deadlines, expire unpaid reservations and handle under-subscription
+•Lock the Standard Cost on funding open and reject later modification
+•Enforce the Batch state machine and block transitions whose preconditions are unmet
+•Raise alerts on mortality rate, water quality, milestone slippage and low stock, and when data stops arriving
+•Check manually entered data for plausibility: values outside the allowed range, or inconsistent with the number of crabs still alive
+•Hash and match photos, run crab detection on new photos, compute the risk score and flag evidence sets; issue random capture requests
+•Open and close the Offtake priority window, then release remaining stock to the storefront
+•Reserve stock on order placement, release it on cancellation or payment expiry, and prevent overselling
+•Issue one code per crab at stocking, activate a tag only when the harvest photo yields the expected code and a crab is detected, and refuse packing with a tag that is not activated, belongs to another Batch or is already sold
+•Reconcile counts per Batch: stocked plus restocked equals evidenced mortality plus harvested, and sold never exceeds harvested
+•Aggregate fulfilled order value into actual harvest revenue for the originating Batch
+•Compute the Revenue Pool and pro-rata payouts, apply the negative-pool rule, and generate the disbursement batch
+d) Non-Functional Requirements:
+-Security: Financial and KYC data encrypted at rest and in transit, with role-based access control preventing any user from reading records outside their scope.
+-Auditability: Every change to a monetary value, contract term or Standard Cost is written to an append-only log with actor, timestamp and prior value; approved settlements are immutable.
+-Accuracy: Fixed-point decimal arithmetic throughout, with distributed payouts reconciling to the Revenue Pool to the smallest currency unit with no residual.
+-Performance: Dashboard queries and settlement computation complete within response times acceptable for interactive use, with targets agreed during requirement analysis.
+-Scalability and availability: The architecture supports concurrent Batches, the projected investor base and the full slot inventory of a facility without structural change, and remains available throughout funding windows and settlement periods.
+-Usability: Investor flows usable without financial training, and settlement statements legible to a non-accountant.
+-Compliance and localization: Records retained per financial record-keeping requirements, KYC following standard identity-verification practice, Vietnamese and English interface with VND as base currency.
+-Traceability: Every crab has one unique code from stocking; during grow-out the code is carried by its slot and from harvest by a tag on the crab, so every crab sold is continuously traceable from the order line, through storage and harvest, back to its slot and origin Batch. A crab missing any link in this chain cannot be sold as traceable.
+-Transactional integrity: Stock reservation, payment and order confirmation are atomic, so that concurrent checkout cannot oversell inventory or detach a payment from its order.
+-Evidence integrity: Submitted photos and data cannot be edited; every photo stores a SHA-256 hash, server time, location and slot code, and every detection result stores its confidence and model version so that it can be traced.
+-Limits of automated detection: A model result is only one signal within the risk score; the settlement engine never uses model output.
+e) Theory & Practical:
+Theory
+The project applies management accounting, corporate finance, e-commerce and software engineering concepts to a domain where they have not previously been combined. The central move is to replace profit-based settlement with revenue-based settlement measured against a frozen cost baseline, and to source the revenue side of that computation from an integrated sales channel so that both terms of the formula are system-observed rather than declared.
+-Revenue Sharing versus Profit Sharing: Revenue Sharing distributes a pool computed from realized revenue less a contractually fixed cost, removing cost verification from the settlement path and with it the principal source of dispute.
+-Standard Costing and variance analysis: Predetermined unit costs serve as the basis for planning and control, with the gap between standard and actual cost isolated as a variance attributable to the operating party. The standard is used for settlement, the variance for performance evaluation.
+-Batch costing and pro-rata allocation: Costs and revenues accumulate against an identifiable batch of homogeneous output, and contributors of differing ticket sizes hold claims settled proportionally within their class under deterministic rounding.
+-Principal-agent theory: Fixing the cost baseline transfers efficiency risk to the Operator, who alone controls efficiency, while insulating investors from cost-accounting risk they cannot observe.
+-Recirculating Aquaculture Systems: Indoor water-recirculating farming with mechanically and biologically controlled water quality, enabling standardized density, predictable cycle length and per-unit measurement.
+-E-commerce order and inventory management: Catalogue modelling, stock reservation, the order state machine and payment-order consistency, applied so that inventory originates from a Batch harvest and order revenue flows back to that Batch.
+-Supply-chain traceability: Linking a sold unit to its production origin, so that a customer-facing provenance claim and an investor-facing revenue record derive from the same underlying chain. The identity carrier changes once, from the slot during grow-out to a tag on the crab at harvest, because molting rules out marking the crab itself.
+-Object detection and transfer learning: Fine-tuning a pretrained object-detection model on a small domain-specific image set, evaluated by precision, recall and mAP on a held-out test set.
+-Digital evidence integrity: Cryptographic hashes to detect altered files, perceptual hashes to detect photos reused after cropping, rotation or recompression, and time-limited capture requests to show that a photo was taken after a given moment.
+-Property-based testing: Correctness is expressed as invariants required to hold over the entire input space, checked against generated inputs with automatic shrinking to a minimal counterexample, rather than as expected values for hand-chosen cases.
+-Metamorphic testing: Where no independent oracle exists, correctness is expressed as a required relationship between the outputs of related inputs, such as invariance of payouts under permutation of the investor list.
+-Model-based testing and finite state machines: The Batch lifecycle is specified as an abstract state machine from which transition sequences are derived, and the implementation checked for conformance including rejection of invalid transitions.
+-Mutation testing: Suite adequacy is measured by injecting representative faults and observing the proportion detected.
+-Fixed-point decimal arithmetic: Monetary computation avoids binary floating point, and division across recipients requires a deterministic rule for allocating the indivisible residual.
+Practical
+The platform is built as a working system covering the complete Batch lifecycle and validated against realistic scenarios. The settlement engine is treated as the correctness-critical component, since an error there is a financial error rather than a display defect.
+-Implement the Batch state machine with enforced preconditions, demonstrating blocked transitions such as stocking below the minimum funding threshold
+-Implement Standard Cost versioning and irreversible locking, demonstrating that post-funding modification is rejected and logged
+-Integrate a sandbox payment gateway for the full contribution flow: reservation, payment, reconciliation and expiry
+-Generate contracts from templates with a sequential electronic signing workflow through the Viettel signing service and document archive
+-Build slot-level tracking for a full facility inventory with occupancy map, box numbering with printable number labels (facility layout optional), event recording and two data-entry channels sharing one standard, demonstrated with one facility entering and capturing data in the application and one simulated facility pushing data through the API
+-Demonstrate evidence fraud controls: a gallery photo is blocked, a reused photo is detected, and a photo with no crab is flagged and resolved by a reviewer
+-Collect and label a set of slot photos, fine-tune a pretrained object-detection model to detect crabs, and report precision, recall and mAP@0.5 on a held-out test set together with representative misdetections
+-Implement Revenue Pool computation and pro-rata distribution in fixed-point decimal, verified by test to reconcile exactly
+-Exercise the negative Revenue Pool path and the contracted loss-allocation rule
+-Build the storefront with catalogue, cart, checkout, payment and order tracking, and demonstrate that concurrent checkout cannot oversell stock
+-Convert a harvest into graded listings and demonstrate the Offtake priority window releasing residual stock to the public storefront on expiry
+-Demonstrate revenue aggregation, in which fulfilled order value feeds the Revenue Pool without manual entry, and trace a settled slot to the order line that sold it
+-Demonstrate per-crab traceability: harvest one crab (select the slot, print the tag, take the confirmation photo, activate the tag), pack an order by scanning tags, and let the buyer scan a tag to see the chain from slot to order; show refusal of a tag that does not match its slot, is not activated or is already sold
+-Deliver role-based dashboards and the investor mobile application, including the Operator screens for data entry, evidence capture and harvest
+-Express the settlement invariants as an executable property suite, with a constrained generator and a Batch outcome simulator supplying inputs across the whole space
+-Derive model-based tests from the Batch state machine and measure fault detection by mutation testing against a baseline manual suite
+f) Products (Expected Deliverables):
+-Software Requirements Specification: Use-case model, detailed use-case descriptions for all six actors, and a domain glossary defining Batch, Standard Cost and Revenue Pool.
+-Software Design Document: Architecture, entity-relationship diagram, sequence diagrams for fundraising, order fulfilment and settlement, and the API specification, including the data standard of the farm-data ingestion API.
+-Web application and backend API: Deployed Investor, Operator, Platform Administrator and customer-facing storefront over an ASP.NET Core service implementing the Batch lifecycle, order and inventory management, financial ledger and settlement engine.
+-Mobile application: Flutter application for Batch monitoring, progress notification and payout alerts, and for Operators to enter logs, capture evidence live, record harvests and print tags.
+-Analytical dashboards: Role-scoped dashboards for investment performance, production efficiency and platform health, with exportable reports.
+-Verification artefacts: Executable invariant and metamorphic-relation suite for the settlement engine, the constrained input generator and Batch outcome simulator, the model-based test suite for the Batch state machine, and a mutation-testing report comparing fault detection against a baseline manual suite.
+-Crab detection module: Labelled image set, trained model (ONNX format), training code and evaluation report.
+-Test artefacts: Test plan, test cases and execution report covering the remaining modules.
+-Documentation and final report: Deployment guide, user manuals, project report and defense presentation with a demonstration script covering one Batch from funding to settlement.
+g) Proposed Tasks:
+-TSK-01 - Requirement analysis and design: Elicit requirements, build the use-case model, define the domain concepts and settlement formula, and produce the architecture, data model, API contract and wireframes.
+-TSK-02 - Core platform and authentication: Implement the project skeleton, database schema, JWT and OAuth2 authentication, role-based authorization and the append-only audit log.
+-TSK-03 - Batch, slot and Operator management: Implement Batch creation and the state machine, slot inventory and allocation, the occupancy map, box numbering with printable number labels (facility layout optional), and Operator registration and staff accounts.
+-TSK-04 - Standard Cost management: Implement cost authoring, versioning, the approval workflow, the funding-open lock and variance analysis.
+-TSK-05 - Investor management and capital contribution: Implement registration for both classes, KYC and eKYC verification, Batch browsing, allocation reservation, payment-gateway integration, reconciliation and the capital ledger.
+-TSK-06 - Contract management: Implement template generation, the sequential electronic signing workflow through the Viettel signing service (sandbox), Offtake clauses, versioning and the document archive.
+-TSK-07 - Production tracking: Implement milestones, daily logging, per-slot events, data entry and live evidence capture in the application, the farm-data ingestion API with a common data standard, plausibility checks on entered data, threshold alerting and the investor progress timeline.
+-TSK-08 - Catalogue, inventory and Offtake priority: Implement harvest-to-listing conversion, grading, per-crab codes with on-site tag printing at harvest, stock held against the originating Batch, the Offtake priority window and the release of residual stock to the public storefront.
+-TSK-09 - Storefront, orders and fulfilment: Implement catalogue browsing, cart, checkout, payment integration, the order state machine with atomic stock reservation, packing by tag scan, delivery tracking, cancellation and returns.
+-TSK-10 - Settlement and revenue distribution: Implement harvest recording, aggregation of fulfilled order value into actual revenue, Revenue Pool computation, pro-rata payouts with deterministic rounding, the negative-pool rule, settlement approval and disbursement generation.
+-TSK-11 - Dashboards, reporting and mobile: Implement the role-scoped dashboards, statement, sales and production report exports, and the Flutter investor application, including the Operator screens for data entry, evidence capture, harvest and tag printing.
+-TSK-12 - Settlement correctness verification: Specify the settlement invariants and metamorphic relations as executable assertions, build the constrained input generator, shrinking support and Batch outcome simulator, derive model-based tests from the Batch and order state machines, and evaluate fault detection by mutation testing against a baseline manual suite.
+-TSK-13 - Evidence verification and crab detection: Implement photo hashing and duplicate matching, random capture requests, the risk score and the flagged-evidence review queue; collect and label images and fine-tune a pretrained object-detection model that detects whether a slot contains a crab, integrate it as a background step in photo intake, and evaluate it by precision, recall and mAP.
+-TSK-14 - Testing, deployment and documentation: Execute unit, integration and acceptance testing across the remaining modules, deploy the system, and produce all documentation and the final report.
+3.3. Research Information
+a. Research Problem / Research Question
+The settlement engine converts a harvest outcome into the amount of money each participant receives, so a defect in it is a financial error rather than a display defect, and it is silent: a distribution that is plausible but wrong raises no exception and surfaces only when a participant disputes their payout. The engine is combinatorially large, its behaviour depending jointly on the contributions, the sharing ratios, the settled slot count after mortality, the order and fulfilment history that produces revenue, rounding at every division, and the sign of the Revenue Pool. Example-based unit tests can show that chosen scenarios produce expected numbers, but cannot establish that no input combination breaks the engine, and the cases a developer chooses are precisely the cases they already understand. The project therefore asks how the correctness of a revenue-distribution engine can be established by evidence rather than inspection: which properties must hold over the entire input space, how they can be expressed as executable checks, and whether property-based, metamorphic and model-based testing detect classes of defect that a manual suite of comparable effort does not.
+b. Research Objectives
+-Specify the intended behaviour of the settlement engine as a set of executable invariants holding over all valid inputs, including conservation of the Revenue Pool, independence from investor ordering, monotonicity of payout in capital contributed, scale invariance of allocation proportions, invariance of the allocation vector under mortality, monotonicity of the Pool in surviving slot count, an exact step across the restocking cutoff equal to one slot's revenue less its reserved restocking cost, and determinism of rounding and residual assignment
+-Extend the invariant set across the sales boundary, where revenue is now aggregated from orders rather than declared: stock sold never exceeds stock harvested under concurrent checkout, the revenue entering settlement equals the sum of fulfilled order value net of cancellations and returns plus forfeited pre-order deposits (a deposit still held never counts as revenue), and no order can be counted against two Batches
+-Design a constrained input generator producing valid Batch configurations, contribution vectors, sharing-ratio sets, order and fulfilment sequences and harvest outcomes across the whole input space, including boundary cases such as single-investor Batches, indivisible residuals, zero settled slots (where the expected result is a negative Revenue Pool with each investor's loss capped at capital contributed, not a division by zero), unsold stock and a negative Revenue Pool
+-Apply property-based testing with automatic shrinking, so that a failing case is reduced to a minimal counterexample a developer can act on
+-Identify metamorphic relations for the cases where no independent oracle exists, expressing correctness as a required relationship between the outputs of related inputs rather than as a known expected value
+-Apply model-based testing to the Batch and order state machines, deriving transition sequences from an abstract model and checking the implementation for conformance, including rejection of transitions whose preconditions are unmet
+-Measure the fault-detection effectiveness of the resulting suite against a manually written example-based suite of comparable development effort
+c. Research Scope & Methodology
+The research is scoped to the correctness of the settlement engine together with the Batch and order state machines that feed it, which between them carry the financial risk of the platform. It excludes user-interface testing, performance and load testing, security testing, and formal proof of the implementation; the goal is systematic empirical evidence of correctness, not verified software in the formal-methods sense.
+The methodology proceeds in four stages. Specification states the intended behaviour as invariants and metamorphic relations, written precisely enough to execute as assertions rather than read as prose. Generator design builds a constrained random generator with shrinking, together with a simulator producing realistic combinations of mortality, grade distribution and order history without requiring historical field data. Execution runs the property-based and metamorphic suites against the implementation, and the model-based suite against the state machines derived from their abstract specifications. Evaluation measures effectiveness by mutation testing: representative faults such as an off-by-one in the settled slot count, an incorrect rounding direction, a lost residual unit, a double-counted order and a transposed ratio are injected, and the detection rate compared between the generated suite and the baseline manual suite, with defects found in the real implementation recorded as corroborating evidence and each technique's detections classified by fault type.
+d. Expected Scientific Contribution
+The project contributes a catalogue of invariants and metamorphic relations for revenue-sharing settlement engines, stated generally enough to be reusable for other pooled-investment distribution logic, extended across the boundary where sales data becomes settlement input, together with a reference design for a constrained generator and outcome simulator that addresses the practical obstacle of having no historical dataset to test against. It further contributes an empirical comparison, measured by mutation score and classified defect type, of property-based, metamorphic and model-based testing against conventional example-based testing on financial distribution logic, a class of software for which the literature is thinner than for general-purpose programs. The wider argument is that where a computation determines a payment, the correctness argument is itself a deliverable.
+e. Related Works / Literature Review (Preliminary)
+-Property-based testing in the QuickCheck tradition, covering generator design, shrinking and specifications expressed as executable properties
+-Metamorphic testing for programs without a reliable oracle, including identification and validation of metamorphic relations
+-Model-based testing and finite state machine conformance testing, including transition-tour and W-method sequence derivation
+-Mutation testing as a measure of test-suite adequacy, and the construction of representative fault models
+-Testing and verification of financial and accounting software, including fixed-point arithmetic, rounding policy and residual allocation
+-Design by contract and executable specification, on expressing invariants and pre- and post-conditions in code
+-Constrained random and coverage-guided input generation, and simulation-based test data generation for domains lacking historical datasets
+-Consistency and concurrency control in e-commerce order and inventory systems, including stock reservation and prevention of overselling
+4. Other comments (propose all relative things if have):
+The topic is scoped so that the financial logic, not the number of screens, is the source of difficulty. The settlement engine is correctness-critical and requires fixed-point decimal arithmetic, deterministic rounding, and explicit handling of mortality, under-subscription and negative Revenue Pool cases. A team implementing only the successful-harvest path will have built a demonstration rather than a system.
+Two decisions should be confirmed before development. The first is the mortality accounting rule. The concern behind the slot-settled rule, that applying Standard Cost to all stocked slots would shift mortality risk from the Operator to the investors, is retained, but it is addressed in the budget rather than in the settlement formula, because removing lost slots from the cost base makes the Operator a guarantor of investors' capital once mortality is high. The mortality reserve is a named line inside the locked Standard Cost, disclosed before funding opens, held in the Batch account and released per evidenced restocking event; any unused part returns to the Revenue Pool, and restocking beyond the locked seedling quantity is charged to the Operator. The second is the loss-allocation rule when the Revenue Pool is negative, which must be fixed in the contract template before any Batch opens for funding.
+Certain elements are deliberately outside the implementation scope. The system sends disbursement instructions to the payment intermediary but does not execute real bank transfers; because the team cannot register real accounts with the payment, signing and eKYC providers, these integrations run in sandbox or against a simulated provider. IoT sensor hardware and cameras are not designed. Because each facility keeps records in its own way, the system does not integrate with each farm's software but publishes one common data standard: a facility with its own software pushes data through the ingestion API, and a facility without one enters data and captures photos in the application; the API channel is demonstrated with a simulated facility. The platform neither produces nor ships tags; facilities use a common label printer, for which the system generates the tag layout and sends print jobs. Regulatory authorization as a financial intermediary is a legal matter outside the project. The research component in TSK-12 was chosen because it requires no external dataset: the inputs are generated, so the work cannot be blocked by the absence of historical field records, which is the usual failure mode of data-driven topics in this domain. It should begin as soon as the settlement engine has a stable interface, not after implementation is finished, since its value lies in finding defects while they are still cheap to fix. Following the supervisor's feedback at Review 1, TSK-13 is reinstated with a narrow scope: it only detects whether a slot contains a crab, to give investors and buyers more information, and it never replaces the human reviewer. Unlike TSK-12, this part depends on external data, namely real slot photos; if enough photos are not available by 30/10/2026, the model is trained on public and self-captured images and this limitation is stated in the evaluation report. Detection of molting or dead crabs and size estimation are outside the scope and recorded as future work. The research component does not extend to the detection model.
+Adding the sales channel enlarges the system considerably, and the team should treat the storefront as a means to an end rather than as a second project. Its purpose is to make actual revenue a system-observed figure instead of a declared one, which is what closes the transparency argument; features that do not serve that purpose, such as multi-vendor marketplaces, loyalty schemes or recommendation engines, should be declined. If schedule pressure appears, the correct reduction is a simpler storefront, then a narrower detection module, never a weaker settlement or verification component.
+Supervisor (If have)
+(Sign and full name)
+HCM, date 17/08/2026
+On behalf of Registers
+(Sign and full name)

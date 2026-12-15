@@ -1,0 +1,22 @@
+  ➜  Local:   http://127.0.0.1:5189/
+[BABEL] Note: The code generator has deoptimised the styling of C:\Users\ACER\OneDrive\Documents\ChatGPT\CRABSHARE\tmp\crabshare-qa-20261129-2c197ad\vite-cache\deps\react-dom_client.js?v=435fccef as it exceeds the max of 500KB.
+
+Running 12 tests using 1 worker
+
+(node:13716) Warning: The 'NO_COLOR' env is ignored due to the 'FORCE_COLOR' env being set.
+
+(Use `node --trace-warnings ...` to show where the warning was created)
+
+[1/12] tests\admin-settlements.spec.ts:77:1 › tính quyết toán: xác nhận rồi gửi lệnh tính bảng nháp và mở bảng vừa tính
+[2/12] tests\audit-log.spec.ts:75:3 › Quản trị › chuỗi băm gãy thì báo đúng dòng; xuất CSV gửi kèm bộ lọc và mốc đang xem
+[3/12] tests\auth.spec.ts:47:1 › đăng ký báo lỗi tại ô nhập, hiện mật khẩu và gửi đúng loại tài khoản
+[4/12] tests\batch-review.spec.ts:122:3 › trang xét duyệt một Lô › Lô P chờ duyệt: tóm tắt, điều khoản, chào giá, chi phí và mốc giải ngân dự tính
+[5/12] tests\batch-review.spec.ts:175:3 › trang xét duyệt một Lô › duyệt Lô P: gửi giờ mở và hạn gọi vốn, xong thì Lô sang gọi vốn và chi phí bị khoá
+[6/12] tests\batches.spec.ts:142:1 › gửi Lô nháp cho Admin duyệt sau khi đủ bốn điều kiện
+[7/12] tests\customer-preorder.spec.ts:76:1 › đặt theo số con và theo kg, chọn nơi nhận, gửi đơn, quét QR đặt cọc rồi sang trang đơn
+[8/12] tests\dashboard.spec.ts:175:3 › bảng điều khiển của Quản trị › số liệu theo kỳ: đổi kỳ thì hỏi lại máy chủ, xem bảng và tải CSV có đăng nhập
+[9/12] tests\investor-contribute.spec.ts:137:1 › góp vốn trọn luồng: xác nhận rủi ro, giữ chỗ, chuyển khoản VietQR, lập hợp đồng và ký sau người nuôi
+[10/12] tests\kyc.spec.ts:50:1 › cần đủ ba ảnh và ô đồng ý; gửi dạng multipart; xác minh xong thì tổng quan hết nhắc
+[11/12] tests\production-logs.spec.ts:41:1 › ghi đủ bốn số một lần trong lúc chờ máy chủ, xong thì dòng của Lô và các bản đã ghi tự cập nhật
+[12/12] tests\public-batches.spec.ts:176:5 › /lo/:code › không mời đặt trước khi lô đã hết cua khi đủ vốn
+  12 passed (55.2s)

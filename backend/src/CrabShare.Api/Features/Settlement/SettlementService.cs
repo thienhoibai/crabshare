@@ -142,13 +142,18 @@ public sealed class SettlementService(AppDbContext db, ICurrentUser me, IAuditLo
         long StandardDeductible, long ActualCost, long ActualCostExceptSeed, long PurchaseCost, long Disbursed, long Deductible, int Received, int Dead,
         decimal SurvivalPct, decimal RemunerationPct);
 
-    // Giữ dòng thu gốc để kiểm toán. Mỗi lệnh hoàn tiền hàng thành công chỉ góp một dòng âm.
+    // Giữ dòng thu gốc để kiểm toán. Mỗi lệnh hoàn tiền cho hàng đã ghi doanh thu (bán lại trả trước, khiếu nại sau khi đơn mất cọc)
+    // thành công chỉ góp một dòng âm, cộng vào đúng loại doanh thu của đơn.
     private Task<Dictionary<string, long>> RevenueByTypeAsync(long batchId, CancellationToken ct)
     {
         var sales = db.RevenueLines.Where(r => r.BatchId == batchId).Select(r => new { r.SourceType, r.Amount });
         var refunds = db.PaymentInstructions.Where(i => i.BatchAccount.BatchId == batchId && i.RefundsResaleGoods
                 && i.InstructionType == "Refund" && i.Status == "Succeeded")
-            .Select(i => new { SourceType = "InvoicedSale", Amount = -i.Amount });
+            .Select(i => new
+            {
+                SourceType = i.Order != null && i.Order.OrderType == "PreOrder" ? "PreOrderDelivered" : "InvoicedSale",
+                Amount = -i.Amount,
+            });
         return sales.Concat(refunds).GroupBy(r => r.SourceType).Select(g => new { g.Key, Amount = g.Sum(r => r.Amount) })
             .ToDictionaryAsync(r => r.Key, r => (long)r.Amount, ct);
     }
@@ -236,7 +241,8 @@ public sealed class SettlementService(AppDbContext db, ICurrentUser me, IAuditLo
             select new SettlementRevenueSource(r.SourceType, o.OrderNo, (long)r.Amount, r.RecognizedAt)).ToListAsync(ct);
         var refunds = await db.PaymentInstructions.AsNoTracking()
             .Where(i => i.BatchAccount.BatchId == batch.BatchId && i.InstructionType == "Refund" && i.RefundsResaleGoods && i.Status == "Succeeded")
-            .Select(i => new SettlementRevenueSource("InvoicedSale", i.Order != null ? i.Order.OrderNo : "Lệnh hoàn " + i.PaymentRecordId,
+            .Select(i => new SettlementRevenueSource(i.Order != null && i.Order.OrderType == "PreOrder" ? "PreOrderDelivered" : "InvoicedSale",
+                i.Order != null ? i.Order.OrderNo : "Lệnh hoàn " + i.PaymentRecordId,
                 -(long)i.Amount, i.CompletedAt ?? i.UpdatedAt)).ToListAsync(ct);
         var costs = await db.StandardCostItems.AsNoTracking()
             .Where(i => i.CostVersion.BatchId == batch.BatchId && i.CostVersion.Status == "Locked" && (i.CostBearer == null || i.CostBearer == "Batch"))

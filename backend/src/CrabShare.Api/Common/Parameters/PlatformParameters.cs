@@ -17,6 +17,7 @@ public static class ParamKeys
     public const string ReturnWindowHours = "ReturnWindowHours";
     public const string BalancePaymentHours = "BalancePaymentHours";
     public const string ClaimResponseHours = "ClaimResponseHours";
+    public const string AcceptanceConfirmHours = "AcceptanceConfirmHours";
     public const string SettlementFeedbackDays = "SettlementFeedbackDays";
     public const string EvidenceRiskThreshold = "EvidenceRiskThreshold";
     public const string CaptureRequestHours = "CaptureRequestHours";
@@ -54,6 +55,7 @@ public static class ParamKeys
         [ReturnWindowHours] = (1, 720, "Hạn đổi trả (giờ)"),
         [BalancePaymentHours] = (1, 720, "Hạn trả phần còn lại (giờ)"),
         [ClaimResponseHours] = (1, 720, "Hạn người nuôi xử lý khiếu nại (giờ)"),
+        [AcceptanceConfirmHours] = (1, 168, "Hạn nhà hàng xác nhận biên bản nghiệm thu, quá hạn hệ thống tự xác nhận (giờ)"),
         [SettlementFeedbackDays] = (1, 60, "Hạn phản hồi quyết toán (ngày)"),
         [EvidenceRiskThreshold] = (1, 100, "Ngưỡng điểm rủi ro bằng chứng"),
         [CaptureRequestHours] = (1, 72, "Hạn trả lời yêu cầu chụp (giờ)"),

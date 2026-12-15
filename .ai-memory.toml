@@ -1,0 +1,29 @@
+# Cấu hình ai-memory cho workspace d:\crabshare
+# Tài liệu: https://github.com/akitaonrails/ai-memory
+workspace = "default"
+project = "thienhoibai-crabshare"
+
+[capture]
+# Loại trừ các file và thư mục chứa khóa bí mật / thông tin nhạy cảm
+ignore_paths = [
+  ".env",
+  ".env.*",
+  "**/.env",
+  "**/.env.*",
+  "*.key",
+  "**/*.key",
+  "*.pem",
+  "**/*.pem",
+  "*.p12",
+  "**/*.p12",
+  "*.pfx",
+  "**/*.pfx",
+  "secrets/*",
+  "secrets/**",
+  "**/secrets/**",
+  "config/secrets/**",
+  "*credentials*.json",
+  "**/*credentials*.json",
+  "*service-account*.json",
+  "**/*service-account*.json",
+]

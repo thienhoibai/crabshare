@@ -1,0 +1,60 @@
+
+[WebServer] (node:28476) Warning: The 'NO_COLOR' env is ignored due to the 'FORCE_COLOR' env being set.
+[WebServer] (Use `node --trace-warnings ...` to show where the warning was created)
+
+Running 10 tests using 1 worker
+
+(node:15592) Warning: The 'NO_COLOR' env is ignored due to the 'FORCE_COLOR' env being set.
+(Use `node --trace-warnings ...` to show where the warning was created)
+
+
+[1/10] tests\admin-settlements.spec.ts:77:1 › tính quyết toán: xác nhận rồi gửi lệnh tính bảng nháp và mở bảng vừa tính
+  1) tests\admin-settlements.spec.ts:77:1 › tính quyết toán: xác nhận rồi gửi lệnh tính bảng nháp và mở bảng vừa tính 
+
+    Test timeout of 30000ms exceeded.
+
+    Error: page.goto: Test timeout of 30000ms exceeded.
+    Call log:
+      - navigating to "http://127.0.0.1:5187/admin/settlements", waiting until "load"
+
+
+      78 |   const calculate = `/api/admin/batches/${awaiting.batchCode}/settlements`
+      79 |   api.post(calculate, draftSettlement)
+    > 80 |   await page.goto('/admin/settlements')
+         |              ^
+      81 |   await row(page, awaiting).getByRole('button', { name: 'Tính quyết toán' }).click()
+      82 |   const dialog = page.getByRole('dialog', { name: 'Tính bảng quyết toán nháp' })
+      83 |   await expect(dialog).toContainText(`${awaiting.batchCode} · HTX Ngọc Hiển`)
+        at C:\Users\ACER\OneDrive\Documents\ChatGPT\CRABSHARE\tmp\crabshare-qa-20261129-2c197ad\web\tests\admin-settlements.spec.ts:80:14
+
+    attachment #1: screenshot (image/png) ──────────────────────────────────────────────────────────
+    ..\..\..\output\test-report-2026-11-29\evidence\demo\browser-artifacts\admin-settlements-tính-quy-da7a2-ng-nháp-và-mở-bảng-vừa-tính\test-failed-1.png
+    ────────────────────────────────────────────────────────────────────────────────────────────────
+
+    Error Context: ..\..\..\output\test-report-2026-11-29\evidence\demo\browser-artifacts\admin-settlements-tính-quy-da7a2-ng-nháp-và-mở-bảng-vừa-tính\error-context.md
+
+    attachment #3: trace (application/zip) ─────────────────────────────────────────────────────────
+    ..\..\..\output\test-report-2026-11-29\evidence\demo\browser-artifacts\admin-settlements-tính-quy-da7a2-ng-nháp-và-mở-bảng-vừa-tính\trace.zip
+    Usage:
+
+        npx playwright show-trace ..\..\..\output\test-report-2026-11-29\evidence\demo\browser-artifacts\admin-settlements-tính-quy-da7a2-ng-nháp-và-mở-bảng-vừa-tính\trace.zip
+
+    ────────────────────────────────────────────────────────────────────────────────────────────────
+
+
+
+(node:24480) Warning: The 'NO_COLOR' env is ignored due to the 'FORCE_COLOR' env being set.
+(Use `node --trace-warnings ...` to show where the warning was created)
+
+[2/10] tests\audit-log.spec.ts:75:3 › Quản trị › chuỗi băm gãy thì báo đúng dòng; xuất CSV gửi kèm bộ lọc và mốc đang xem
+[WebServer] [BABEL] Note: The code generator has deoptimised the styling of C:\Users\ACER\OneDrive\Documents\ChatGPT\CRABSHARE\tmp\crabshare-qa-20261129-2c197ad\vite-cache\deps\react-dom_client.js?v=61e9fd11 as it exceeds the max of 500KB.
+
+[3/10] tests\auth.spec.ts:47:1 › đăng ký báo lỗi tại ô nhập, hiện mật khẩu và gửi đúng loại tài khoản
+[4/10] tests\batch-review.spec.ts:122:3 › trang xét duyệt một Lô › Lô P chờ duyệt: tóm tắt, điều khoản, chào giá, chi phí và mốc giải ngân dự tính
+[5/10] tests\batch-review.spec.ts:175:3 › trang xét duyệt một Lô › duyệt Lô P: gửi giờ mở và hạn gọi vốn, xong thì Lô sang gọi vốn và chi phí bị khoá
+[6/10] tests\batches.spec.ts:142:1 › gửi Lô nháp cho Admin duyệt sau khi đủ bốn điều kiện
+[7/10] tests\customer-preorder.spec.ts:76:1 › đặt theo số con và theo kg, chọn nơi nhận, gửi đơn, quét QR đặt cọc rồi sang trang đơn
+[8/10] tests\dashboard.spec.ts:175:3 › bảng điều khiển của Quản trị › số liệu theo kỳ: đổi kỳ thì hỏi lại máy chủ, xem bảng và tải CSV có đăng nhập
+[9/10] tests\investor-contribute.spec.ts:137:1 › góp vốn trọn luồng: xác nhận rủi ro, giữ chỗ, chuyển khoản VietQR, lập hợp đồng và ký sau người nuôi
+[10/10] tests\kyc.spec.ts:50:1 › cần đủ ba ảnh và ô đồng ý; gửi dạng multipart; xác minh xong thì tổng quan hết nhắc
+

@@ -56,9 +56,7 @@ public sealed class SettlementPayoutService(
             throw new BusinessRuleException("settlement.not_ready", $"Chưa thể duyệt quyết toán. {string.Join(" ", reasons)}");
         }
 
-        var collectedDeliveryFees = (long)(await db.Invoices.AsNoTracking()
-            .Where(i => i.BatchId == s.BatchId && i.Status == "Active" && i.DeliveryFee != null)
-            .SumAsync(i => (decimal?)i.DeliveryFee, ct) ?? 0);
+        var collectedDeliveryFees = await CollectedDeliveryFeesAsync(s.BatchId, ct);
 
         // BR-196: lỗ vượt tổng vốn do người nuôi chịu, trừ vào phần Chi phí chuẩn chưa giải ngân. Phụ phí giao xa hoàn trả riêng cho đơn vị thực hiện.
         var operatorAmount = isP ? s.OperatorRemuneration + Math.Max(0, s.UndisbursedCost - s.UncoveredLoss) + collectedDeliveryFees : 0;
@@ -134,6 +132,17 @@ public sealed class SettlementPayoutService(
             await SettlementClosing.CloseIfPaidAsync(db, audit, s.BatchId, now, ct);
         return await settlements.DescribeAsync(s.SettlementRecordId, SettlementService.Viewer.Admin, ct);
     }, ct, System.Data.IsolationLevel.Serializable);
+
+    /// <summary>Phụ phí giao xa đã thu của Lô: phí trên hoá đơn còn hiệu lực, trừ phần nằm trong khoản nợ chưa thu của đơn đã mất cọc.</summary>
+    internal async Task<long> CollectedDeliveryFeesAsync(long batchId, CancellationToken ct)
+    {
+        var invoiced = await db.Invoices.AsNoTracking().Where(i => i.BatchId == batchId && i.Status == "Active" && i.DeliveryFee != null)
+            .SumAsync(i => (decimal?)i.DeliveryFee, ct) ?? 0;
+        var uncollected = await db.DeliveryAcceptances.AsNoTracking()
+            .Where(a => a.UncollectedDeliveryFee != null && db.SalesOrders.Any(o => o.OrderId == a.OrderId && o.BatchId == batchId))
+            .SumAsync(a => (decimal?)a.UncollectedDeliveryFee, ct) ?? 0;
+        return (long)(invoiced - uncollected);
+    }
 
     /// <summary>Số dư theo đối soát: tiền vào trừ tiền ra đã thực hiện, trừ các lệnh chi khác đã lập mà chưa thực hiện (hoàn tiền, giải ngân).</summary>
     internal async Task<long> LedgerBalanceAsync(long batchAccountId, CancellationToken ct)

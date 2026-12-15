@@ -107,6 +107,8 @@ public sealed class DeliveryAcceptance : DeliveryRecord
     [Column("balance_due"), Precision(18, 0)] public decimal? BalanceDue { get; set; }
     [Column("balance_due_at"), Precision(3)] public DateTimeOffset? BalanceDueAt { get; set; }
     [Column("balance_paid_at"), Precision(3)] public DateTimeOffset? BalancePaidAt { get; set; }
+    /// <summary>Phụ phí giao xa nằm trong khoản nợ lúc đơn mất cọc (chưa thu), không trả cho đơn vị thực hiện khi quyết toán.</summary>
+    [Column("uncollected_delivery_fee"), Precision(18, 0)] public decimal? UncollectedDeliveryFee { get; set; }
     [Column("created_at"), Precision(3)] public DateTimeOffset CreatedAt { get; set; }
     [Column("updated_at"), Precision(3)] public DateTimeOffset UpdatedAt { get; set; }
 }
