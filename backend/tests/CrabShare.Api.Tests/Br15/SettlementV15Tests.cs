@@ -35,11 +35,11 @@ public sealed class SettlementV15Tests(Br15Fixture f) : IClassFixture<Br15Fixtur
         await Br15Fixture.Body(await Br15Fixture.PostJson(qc, $"/api/grade-decisions/{measured.GetProperty("decision").GetProperty("decisionNo").GetString()}/approve", new { }));
     }
 
-    /// <summary>Hết số ngày bán, bán toàn bộ cua còn lại cho bên cam kết và thu tiền (BR-179 – BR-181).</summary>
+    /// <summary>Lô P mới bán ngay sau thu hoạch. Chỉ lùi ngày với lô còn giới hạn thời gian bán.</summary>
     private async Task<long> SellRemainingAsync(HttpClient farmer, string code, long batchId, decimal kg, long price)
     {
         await using (var db = f.OpenDb())
-            await db.Batches.Where(b => b.BatchId == batchId).ExecuteUpdateAsync(u => u.SetProperty(b => b.SellingStartedAt, DateTimeOffset.UtcNow.AddDays(-20)));
+            await db.Batches.Where(b => b.BatchId == batchId && b.SaleDays != null).ExecuteUpdateAsync(u => u.SetProperty(b => b.SellingStartedAt, DateTimeOffset.UtcNow.AddDays(-20)));
         var final = await Br15Fixture.Body(await Br15Fixture.PostJson(farmer, $"/api/batches/{code}/final-order", new { kg, pricePerKg = price }));
         await Br15Scenario.PayAsync(f, final.GetProperty("payment").GetProperty("referenceCode").GetString()!);
         return final.GetProperty("totalAmount").GetInt64();
@@ -86,50 +86,6 @@ public sealed class SettlementV15Tests(Br15Fixture f) : IClassFixture<Br15Fixtur
             NameMatchStatus = "Matched", Status = "Active", CreatedAt = now, UpdatedAt = now,
         });
         await db.SaveChangesAsync();
-    }
-
-    /// <summary>Ghi thẳng phiếu nhận đã kiểm xong và các con cua vừa nhận cho Lô không lưu nuôi (giá mua 250.000 đ/kg).</summary>
-    private async Task<IReadOnlyList<string>> ReceiveAsync(long batchId, long farmerUserId, int count)
-    {
-        await using var db = f.OpenDb();
-        var now = DateTimeOffset.UtcNow;
-        var supplier = new Party { LegalName = $"Vựa {f.Next()}", PartyType = "Household", VerificationStatus = "Verified", VerifiedAt = now, RegisteredAt = now, CreatedAt = now, UpdatedAt = now };
-        db.Parties.Add(supplier);
-        await db.SaveChangesAsync();
-        var po = new ProcurementOrder
-        {
-            PoNo = $"PO{Guid.NewGuid():N}"[..12], BatchId = batchId, SupplierPartyId = supplier.PartyId, OrderedOn = DateOnly.FromDateTime(now.UtcDateTime),
-            AgreedSpec = "Cua thịt", Quantity = count, UnitPrice = 250_000, Status = "Received", CreatedBy = farmerUserId, CreatedAt = now, UpdatedAt = now,
-        };
-        db.ProcurementOrders.Add(po);
-        await db.SaveChangesAsync();
-        var lot = new SupplyLot
-        {
-            LotCode = $"LN{Guid.NewGuid():N}"[..12], ProcurementOrderId = po.SupplyRecordId, BatchId = batchId, OriginRegion = "Năm Căn, Cà Mau",
-            HarvestedOn = DateOnly.FromDateTime(now.UtcDateTime), DeclaredSpecies = "Scylla paramamosain", DeclaredCount = count, DeclaredWeightKg = count * 0.3m, CreatedAt = now,
-        };
-        db.SupplyLots.Add(lot);
-        await db.SaveChangesAsync();
-        var receipt = new GoodsReceipt
-        {
-            ReceiptNo = $"GR{Guid.NewGuid():N}"[..12], SupplyLotId = lot.SupplyRecordId, BatchId = batchId, ReceivedAt = now, ReceivedBy = farmerUserId,
-            AcceptedCount = count, AcceptedWeightG = count * 300, Status = "Completed", CompletedAt = now, CreatedAt = now,
-        };
-        db.GoodsReceipts.Add(receipt);
-        await db.SaveChangesAsync();
-        var codes = new List<string>();
-        for (var i = 0; i < count; i++)
-        {
-            var crab = new CrabUnit
-            {
-                CrabCode = $"CU{Guid.NewGuid():N}"[..10].ToUpperInvariant(), BatchId = batchId, SupplyLotId = lot.SupplyRecordId, GoodsReceiptId = receipt.SupplyRecordId,
-                Species = "Scylla paramamosain", Sex = "Male", Maturity = "Mature", ReceivedWeightG = 300, InventoryStatus = "Received", ReceivedAt = now, CreatedAt = now, UpdatedAt = now,
-            };
-            db.CrabUnits.Add(crab);
-            await db.SaveChangesAsync();
-            codes.Add(crab.CrabCode);
-        }
-        return codes;
     }
 
     private async Task CheckReconciliationBeforeApprovalAsync(HttpClient admin, HttpClient farmer, long id, long batchId, string batchCode)
@@ -331,7 +287,8 @@ public sealed class SettlementV15Tests(Br15Fixture f) : IClassFixture<Br15Fixtur
         var t = await Br15Scenario.TBatchAsync(f, holding: false);
         using (var farmer = t.Farmer.Client(f))
         {
-            foreach (var c in await ReceiveAsync(t.BatchId, t.Farmer.UserId, 2)) await GradeAsync(farmer, t.BatchId, c);
+            await using var db = f.OpenDb();
+            foreach (var c in await Br15Scenario.ReceiveAsync(db, t.BatchId, t.Farmer.UserId, 2)) await GradeAsync(farmer, t.BatchId, c);
             Assert.Equal(204_800, await SellRemainingAsync(farmer, t.Code, t.BatchId, 0.64m, 320_000));
         }
         await AdvanceAsync();
@@ -374,7 +331,8 @@ public sealed class SettlementV15Tests(Br15Fixture f) : IClassFixture<Br15Fixtur
         await using (var db = f.OpenDb()) aId = await db.Batches.Where(x => x.BatchCode == aCode).Select(x => x.BatchId).SingleAsync();
         using (var farmer = farmerA.Client(f))
         {
-            foreach (var c in await ReceiveAsync(aId, farmerA.UserId, 2)) await GradeAsync(farmer, aId, c);
+            await using var db = f.OpenDb();
+            foreach (var c in await Br15Scenario.ReceiveAsync(db, aId, farmerA.UserId, 2)) await GradeAsync(farmer, aId, c);
             await SellRemainingAsync(farmer, aCode, aId, 0.64m, 320_000);
         }
         await AdvanceAsync();

@@ -62,8 +62,10 @@ public sealed class GradingTests(GradingFixture f) : IClassFixture<GradingFixtur
     }
 
     /// <summary>Mở lượt đo bằng trạm rồi cho trạm gửi bản tin; trả số lượt đo.</summary>
-    private async Task<string> MeasureAtStationAsync(HttpClient farmer, Station station, string crabCode, decimal weight = 412.3m)
+    private async Task<string> MeasureAtStationAsync(HttpClient farmer, Station station, string batchCode, string crabCode, decimal weight = 412.3m)
     {
+        await Br15Fixture.Body(await farmer.PutAsJsonAsync($"/api/operators/me/devices/{station.Code}/work",
+            new { mode = "Grading", reference = batchCode }));
         var session = await Br15Fixture.Body(await Br15Fixture.PostJson(farmer, "/api/measurement-sessions", new { crabCode, stationCode = station.Code }));
         using var device = f.Factory.CreateClient();
         device.DefaultRequestHeaders.Add("X-Device-Key", station.Key);
@@ -129,10 +131,9 @@ public sealed class GradingTests(GradingFixture f) : IClassFixture<GradingFixtur
         (await admin.PutAsJsonAsync($"/api/admin/devices/{station.Code}/operators/{farm.OperatorId}", new { enabled = true })).EnsureSuccessStatusCode();
         using var owner = farm.Client(f);
         var batch = await Br15Fixture.Body(await owner.PostAsync("/api/operators/me/grading-test-batch", null));
-        var code = batch.GetProperty("batchCode").GetString();
-        (await owner.PutAsJsonAsync($"/api/operators/me/devices/{station.Code}/work", new { mode = "Grading", reference = code })).EnsureSuccessStatusCode();
+        var code = batch.GetProperty("batchCode").GetString()!;
         var crabs = await Br15Fixture.Body(await owner.GetAsync($"/api/batches/{code}/crab-units"));
-        var session = await MeasureAtStationAsync(owner, station, crabs[0].GetProperty("crabCode").GetString()!);
+        var session = await MeasureAtStationAsync(owner, station, code, crabs[0].GetProperty("crabCode").GetString()!);
         await using var db = f.OpenDb();
         var batchId = await db.Batches.Where(b => b.BatchCode == code).Select(b => b.BatchId).SingleAsync();
         using var qc = Qc(await AssignedQcAsync(batchId));
@@ -166,7 +167,7 @@ public sealed class GradingTests(GradingFixture f) : IClassFixture<GradingFixtur
 
         // Con 1: trạm đo 412,3 g, AI đo CL 8,3 cm → C = 0,7211 → XL Đặc cấp, không cận ngưỡng → Draft.
         f.Ai.LengthCm = 8.3m;
-        var first = await MeasureAtStationAsync(farmer, station, set.CrabCodes[0]);
+        var first = await MeasureAtStationAsync(farmer, station, set.Batch.Code, set.CrabCodes[0]);
         var measured = await Br15Fixture.Body(await farmer.GetAsync($"/api/measurement-sessions/{first}/measurements"));
         Assert.Equal("Measured", measured.GetProperty("session").GetProperty("status").GetString());
         var methods = measured.GetProperty("values").EnumerateArray().Select(v => $"{v.GetProperty("metric").GetString()}:{v.GetProperty("method").GetString()}").ToList();
@@ -235,7 +236,7 @@ public sealed class GradingTests(GradingFixture f) : IClassFixture<GradingFixtur
         await Br15Fixture.Body(await farmer.PostAsync($"/api/batches/{set.Batch.Code}/start-harvest", null));
         f.Ai.Fail = true;
         string session;
-        try { session = await MeasureAtStationAsync(farmer, station, set.CrabCodes[0]); }
+        try { session = await MeasureAtStationAsync(farmer, station, set.Batch.Code, set.CrabCodes[0]); }
         finally { f.Ai.Fail = false; }
 
         var hold = await DecisionOfAsync(farmer, session);
