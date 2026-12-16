@@ -11,14 +11,16 @@ public sealed class BatchSetupValidationTests
     [
         new() { RuleKind = "Size", Metric = "WeightG", LowerBound = 200m, UpperBound = 300m, ResultLabel = "M", Boundary = "LowerInclusive" },
         new() { RuleKind = "Size", Metric = "WeightG", LowerBound = 300m, UpperBound = 350m, ResultLabel = "L", Boundary = "LowerInclusive" },
-        new() { RuleKind = "Size", Metric = "WeightG", LowerBound = 350m, UpperBound = null, ResultLabel = "XL", Boundary = "LowerInclusive" },
+        new() { RuleKind = "Size", Metric = "WeightG", LowerBound = 350m, UpperBound = 400m, ResultLabel = "XL", Boundary = "LowerInclusive" },
+        new() { RuleKind = "Size", Metric = "WeightG", LowerBound = 400m, UpperBound = null, ResultLabel = "XXL", Boundary = "LowerInclusive" },
     ];
 
     private static readonly IReadOnlyList<GradeRule> RoeRules =
     [
         new() { RuleKind = "Size", Metric = "WeightG", LowerBound = 200m, UpperBound = 250m, ResultLabel = "M", Boundary = "LowerInclusive" },
         new() { RuleKind = "Size", Metric = "WeightG", LowerBound = 250m, UpperBound = 350m, ResultLabel = "L", Boundary = "LowerInclusive" },
-        new() { RuleKind = "Size", Metric = "WeightG", LowerBound = 350m, UpperBound = null, ResultLabel = "XL", Boundary = "LowerInclusive" },
+        new() { RuleKind = "Size", Metric = "WeightG", LowerBound = 350m, UpperBound = 400m, ResultLabel = "XL", Boundary = "LowerInclusive" },
+        new() { RuleKind = "Size", Metric = "WeightG", LowerBound = 400m, UpperBound = null, ResultLabel = "XXL", Boundary = "LowerInclusive" },
     ];
 
     private static readonly IReadOnlyList<GradeRule> YoungFemaleRules =
@@ -88,7 +90,7 @@ public sealed class BatchSetupValidationTests
     [Fact]
     public void ValidateOfferSizesAgainstInputWeight_blocks_smaller_sizes_and_allows_growth_sizes()
     {
-        // Cua thịt đầu vào 350–450g (avg 400g): không thể bán M (<300g) hay L (<350g), chỉ được bán XL (>=350g).
+        // Cua thịt đầu vào 350–450g (avg 400g): không thể bán M (<300g) hay L (<350g); XL (350–<400g) và XXL (>=400g) hợp lệ.
         var exM = Assert.Throws<BusinessRuleException>(() =>
             BatchService.ValidateOfferSizesAgainstInputWeight(400m, [("M", "Cua thịt · Size M")], FatteningRules));
         Assert.Equal("batch.offer_smaller_than_input", exM.Code);
@@ -97,22 +99,28 @@ public sealed class BatchSetupValidationTests
             BatchService.ValidateOfferSizesAgainstInputWeight(400m, [("L", "Cua thịt · Size L")], FatteningRules));
         Assert.Equal("batch.offer_smaller_than_input", exL.Code);
 
-        BatchService.ValidateOfferSizesAgainstInputWeight(400m, [("XL", "Cua thịt · Size XL")], FatteningRules);
+        BatchService.ValidateOfferSizesAgainstInputWeight(400m, [("XL", "Cua thịt · Size XL"), ("XXL", "Cua thịt · Size XXL")], FatteningRules);
 
         // Cua thịt đầu vào 200–250g (avg 225g): bán được M, L, XL.
         BatchService.ValidateOfferSizesAgainstInputWeight(225m, [("M", "M"), ("L", "L"), ("XL", "XL")], FatteningRules);
 
-        // Cua gạch đầu vào 250–350g (avg 300g): M (<250g) bị chặn, L & XL hợp lệ.
+        // Cua gạch đầu vào 250–350g (avg 300g): M (<250g) bị chặn, L, XL & XXL hợp lệ.
         var exRoeM = Assert.Throws<BusinessRuleException>(() =>
             BatchService.ValidateOfferSizesAgainstInputWeight(300m, [("M", "Cua gạch · Size M")], RoeRules));
         Assert.Equal("batch.offer_smaller_than_input", exRoeM.Code);
-        BatchService.ValidateOfferSizesAgainstInputWeight(300m, [("L", "L"), ("XL", "XL")], RoeRules);
+        BatchService.ValidateOfferSizesAgainstInputWeight(300m, [("L", "L"), ("XL", "XL"), ("XXL", "XXL")], RoeRules);
 
         // Cua cốm đầu vào 150–200g (avg 175g): M (<150g) bị chặn; 125–150g (avg 138g): M, L, XL hợp lệ.
         var exYfcM = Assert.Throws<BusinessRuleException>(() =>
             BatchService.ValidateOfferSizesAgainstInputWeight(175m, [("M", "Cua cốm · Size M")], YoungFemaleRules));
         Assert.Equal("batch.offer_smaller_than_input", exYfcM.Code);
         BatchService.ValidateOfferSizesAgainstInputWeight(138m, [("M", "M"), ("L", "L"), ("XL", "XL")], YoungFemaleRules);
+    }
+
+    [Fact]
+    public void MinModePPlannedQuantity_is_ten_crabs()
+    {
+        Assert.Equal(10, BatchService.MinModePPlannedQuantity);
     }
 
     [Fact]

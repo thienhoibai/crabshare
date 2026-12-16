@@ -38,6 +38,7 @@ export function defaultInputWeightBracketId(crabType?: string | null): InputWeig
   return crabType === 'YoungFemaleCrab' ? '125-150' : DEFAULT_INPUT_WEIGHT_BRACKET_ID
 }
 
+export const MIN_MODE_P_QUANTITY = 10
 export const MODE_P_MIN_VIABLE_RATIO_PCT = 80
 
 /** Số con tối thiểu để mở lô P (80% sản lượng, làm tròn lên nguyên con, khớp BatchService.ApplyCostTotals). */

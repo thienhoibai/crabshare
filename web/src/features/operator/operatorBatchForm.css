@@ -109,22 +109,42 @@
 .bf-supplier__head { display: grid; gap: 3px; }
 .bf-supplier__title { font-size: 15px; font-weight: 600; color: var(--fg); }
 .bf-supplier__hint { font-size: 13px; line-height: 1.5; color: var(--muted); }
-.bf-supplier-picks { display: flex; flex-wrap: wrap; align-items: center; gap: 8px; font-size: 13px; color: var(--muted); }
-.bf-supplier-chip {
-  min-height: 34px;
-  padding: 4px 12px;
-  border-radius: 999px;
-  border: 1px solid var(--bf-border);
-  background: var(--surface);
-  color: var(--fg);
-  font-size: 13px;
-  font-weight: 500;
-  transition: background-color .15s, border-color .15s;
+
+.bf-field-head, .bf-label-with-tip { display: inline-flex; align-items: center; gap: 5px; }
+.bf-info { position: relative; display: inline-flex; align-items: center; }
+.bf-info__btn { width: 20px; height: 20px; padding: 0; color: var(--muted); }
+.bf-info__btn:hover, .bf-info__btn:focus-visible { color: var(--fg); background: var(--input); }
+.bf-info__tip {
+  position: absolute;
+  left: 50%;
+  bottom: calc(100% + 8px);
+  transform: translateX(-50%);
+  width: min(290px, 78vw);
+  padding: 10px 12px;
+  border-radius: 10px;
+  background: var(--fg);
+  color: var(--surface);
+  font-size: 12.5px;
+  font-weight: 400;
+  line-height: 1.5;
+  box-shadow: 0 8px 24px #1f170f2e;
+  opacity: 0;
+  visibility: hidden;
+  pointer-events: none;
+  z-index: 30;
+  transition: opacity .15s, visibility .15s;
 }
-.bf-supplier-chip:hover { border-color: var(--accent); }
-.bf-supplier-chip.is-on { border-color: var(--accent); background: var(--bf-tint); color: var(--bf-active); font-weight: 600; }
-.bf-supplier__note { margin: -4px 0 0; font-size: 13px; line-height: 1.5; color: var(--muted); }
-.bf-supplier__note.is-ok { color: var(--cs-ok-ink); }
+.bf-info:hover .bf-info__tip,
+.bf-info:focus-within .bf-info__tip,
+.bf-info.is-open .bf-info__tip {
+  opacity: 1;
+  visibility: visible;
+}
+.bf-expense, .bf-capital-card { position: relative; }
+@media (max-width: 680px) {
+  .bf-info { position: static; }
+  .bf-info__tip { left: 0; right: 0; width: auto; transform: none; bottom: calc(100% + 6px); }
+}
 
 .bf-capital-summary {
   display: grid;

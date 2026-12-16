@@ -7,11 +7,10 @@ import type {
   CostNormConfigResponse,
   CostPlanRequest,
   PartySiteResponse,
-  PartySummaryResponse,
   SpecResponse,
 } from '../../shared/api/api.gen'
 import { http } from '../../shared/api/http'
-import { DEFAULT_DELIVERY_KM, radiusError } from '../../shared/lib/delivery'
+import { DEFAULT_DELIVERY_KM, MAX_DELIVERY_KM, MIN_DELIVERY_KM, radiusError } from '../../shared/lib/delivery'
 import {
   formatVnPhone,
   normalizeSupplierName,
@@ -52,6 +51,7 @@ import {
   MAX_BASE_REMUNERATION_PCT,
   MAX_SURVIVAL_THRESHOLD_PCT,
   MIN_BASE_REMUNERATION_PCT,
+  MIN_MODE_P_QUANTITY,
   MIN_SURVIVAL_THRESHOLD_PCT,
   MODE_P_MIN_VIABLE_RATIO_PCT,
   assessOutputSizeForInput,
@@ -198,7 +198,9 @@ export default function BatchTermsForm({
     }
     return base
   })
+  const [qtyTouched, setQtyTouched] = useState(false)
   const [daysTouched, setDaysTouched] = useState(false)
+  const [radiusTouched, setRadiusTouched] = useState(false)
   const [supplierTouched, setSupplierTouched] = useState({ name: false, phone: false })
   const [termsOpen, setTermsOpen] = useState(false)
   const [attempted, setAttempted] = useState(false)
@@ -207,7 +209,6 @@ export default function BatchTermsForm({
   const sites = useGet<PartySiteResponse[]>('/api/me/sites')
   const availableBoxes = useGet<FarmBoxPage>('/api/boxes', { status: 'Available', pageSize: 1 }, { retry: false })
   const specs = useGet<SpecResponse[]>('/api/specs', { crabType: f.crabType })
-  const suppliers = useGet<PartySummaryResponse[]>('/api/parties/directory', { roleType: 'Supplier' }, { retry: false })
   const costNormsQuery = useGet<CostNormConfigResponse>('/api/batches/cost-norms', undefined, { retry: false })
   const costNorms = costNormsQuery.data ?? DEFAULT_COST_NORM_CONFIG
 
@@ -280,6 +281,7 @@ export default function BatchTermsForm({
   const freeBoxes = availableBoxes.data?.total ?? null
   const maxQuantity = Math.min(100_000, freeBoxes ?? 100_000)
   const overBoxes = f.plannedQuantity !== null && f.plannedQuantity > maxQuantity
+  const tooFewCrabs = f.plannedQuantity !== null && f.plannedQuantity < MIN_MODE_P_QUANTITY
   const bounds = rasCycleBounds(f.crabType)
   const holdingDays = /^\d+$/.test(f.holdingDays) ? Number(f.holdingDays) : null
   const typeName = crabTypeShortLabel(f.crabType)
@@ -292,21 +294,20 @@ export default function BatchTermsForm({
   const supplierNameError = validateSupplierName(f.supplierName)
   const supplierPhoneError = validateVnPhone(f.supplierPhone)
   const normalizedSupplierPhone = normalizeVnPhone(f.supplierPhone)
-  const supplierDirectory = suppliers.data ?? []
-  const matchedSupplier = normalizedSupplierPhone
-    ? supplierDirectory.find((p) => p.phone && normalizeVnPhone(p.phone) === normalizedSupplierPhone) ?? null
-    : null
   const showSupplierNameError = supplierTouched.name || attempted ? supplierNameError : undefined
   const showSupplierPhoneError = supplierTouched.phone || attempted ? supplierPhoneError : undefined
   const costMetrics = computeCostPlanMetrics(f.costPlan, f.plannedQuantity, daysError ? null : holdingDays, costNorms)
   const prices = prepareOffers(specs.data, f.offers, costMetrics.inputBracket)
-  const deliveryError = f.deliveryRadiusKm == null ? 'Nhập bán kính giao hàng.' : radiusError(f.deliveryRadiusKm)
+  const deliveryError = f.deliveryRadiusKm == null
+    ? `Nhập bán kính giao từ ${MIN_DELIVERY_KM} đến ${MAX_DELIVERY_KM} km.`
+    : radiusError(f.deliveryRadiusKm)
+  const showDeliveryError = radiusTouched || attempted ? deliveryError : undefined
   const survivalInvalid = f.survivalThresholdPct == null || f.survivalThresholdPct < MIN_SURVIVAL_THRESHOLD_PCT ||
     f.survivalThresholdPct > MAX_SURVIVAL_THRESHOLD_PCT || f.survivalThresholdPct !== Number(f.survivalThresholdPct.toFixed(2))
   const remunInvalid = f.baseRemunerationPct == null || f.baseRemunerationPct < MIN_BASE_REMUNERATION_PCT ||
     f.baseRemunerationPct > MAX_BASE_REMUNERATION_PCT || f.baseRemunerationPct !== Number(f.baseRemunerationPct.toFixed(2))
   const tierPreview = computeRemunerationTiersPreview(f.survivalThresholdPct, f.baseRemunerationPct)
-  const planInvalid = !f.title.trim() || !f.plannedQuantity || overBoxes || !!daysError || !!supplierNameError || !!supplierPhoneError
+  const planInvalid = !f.title.trim() || !f.plannedQuantity || tooFewCrabs || overBoxes || !!daysError || !!supplierNameError || !!supplierPhoneError
   const formInvalid = planInvalid || costMetrics.errors.length > 0 || !specs.isSuccess || prices.invalid || !!deliveryError ||
     survivalInvalid || remunInvalid
 
@@ -356,7 +357,7 @@ export default function BatchTermsForm({
       remunerationTiers: [],
       floorPricePerKg: null,
       offtakeBuyerPartyId: null,
-      supplierPartyId: matchedSupplier?.partyId ?? f.supplierPartyId ?? null,
+      supplierPartyId: f.supplierPartyId ?? null,
       supplierName: normalizeSupplierName(f.supplierName),
       supplierPhone: normalizedSupplierPhone,
       settlementBasis: 'StandardCost',
@@ -488,6 +489,12 @@ export default function BatchTermsForm({
               <Field
                 label="Số cua nuôi"
                 required
+                descriptionId="bf-qty-help"
+                hint={
+                  freeBoxes !== null && freeBoxes >= MIN_MODE_P_QUANTITY
+                    ? `Từ ${MIN_MODE_P_QUANTITY} đến ${maxQuantity.toLocaleString('vi-VN')} con`
+                    : `Tối thiểu ${MIN_MODE_P_QUANTITY} con`
+                }
                 error={
                   overBoxes ? (
                     <>
@@ -496,8 +503,10 @@ export default function BatchTermsForm({
                         Xem sơ đồ hộp →
                       </a>
                     </>
-                  ) : attempted && (!f.plannedQuantity || f.plannedQuantity < 1) ? (
-                    'Nhập ít nhất 1 con.'
+                  ) : (qtyTouched || attempted) && (!f.plannedQuantity || tooFewCrabs) ? (
+                    !f.plannedQuantity
+                      ? `Nhập số cua nuôi (tối thiểu ${MIN_MODE_P_QUANTITY} con).`
+                      : `Số cua nuôi tối thiểu là ${MIN_MODE_P_QUANTITY} con cho một lô.`
                   ) : undefined
                 }
               >
@@ -505,8 +514,11 @@ export default function BatchTermsForm({
                   min={1}
                   unit="con"
                   aria-label="Số cua nuôi"
+                  aria-describedby="bf-qty-help"
+                  aria-invalid={overBoxes || ((qtyTouched || attempted) && (!f.plannedQuantity || tooFewCrabs))}
                   placeholder="Số lượng"
                   value={f.plannedQuantity}
+                  onBlur={() => setQtyTouched(true)}
                   onChange={(v) => set('plannedQuantity', v)}
                 />
               </Field>
@@ -533,33 +545,6 @@ export default function BatchTermsForm({
                 <span className="bf-supplier__title">Nhà cung cấp cua đầu vào</span>
                 <span className="bf-supplier__hint">Khai tên vựa hoặc cơ sở bán cua đầu vào và số điện thoại liên hệ để truy xuất nguồn gốc.</span>
               </div>
-              {supplierDirectory.length > 0 && (
-                <div className="bf-supplier-picks" role="group" aria-label="Chọn nhanh nhà cung cấp đã xác minh">
-                  <span>Chọn nhanh:</span>
-                  {supplierDirectory.slice(0, 6).map((p) => {
-                    const active = (matchedSupplier?.partyId ?? f.supplierPartyId) === p.partyId
-                    return (
-                      <button
-                        key={p.partyId}
-                        type="button"
-                        className={`bf-supplier-chip${active ? ' is-on' : ''}`}
-                        aria-pressed={active}
-                        onClick={() => {
-                          setF((old) => ({
-                            ...old,
-                            supplierPartyId: p.partyId,
-                            supplierName: p.legalName,
-                            supplierPhone: p.phone ? formatVnPhone(p.phone) : old.supplierPhone,
-                          }))
-                          setSupplierTouched({ name: false, phone: false })
-                        }}
-                      >
-                        {p.legalName}
-                      </button>
-                    )
-                  })}
-                </div>
-              )}
               <div className="bf-pair">
                 <Field label="Tên nơi cung cấp cua" required error={showSupplierNameError} descriptionId="bf-supplier-name-error">
                   <Input
@@ -572,11 +557,7 @@ export default function BatchTermsForm({
                     onBlur={() => setSupplierTouched((t) => ({ ...t, name: true }))}
                     onChange={(e) => {
                       const nextName = e.target.value
-                      setF((old) => ({
-                        ...old,
-                        supplierName: nextName,
-                        supplierPartyId: matchedSupplier?.legalName === normalizeSupplierName(nextName) ? matchedSupplier.partyId : null,
-                      }))
+                      setF((old) => ({ ...old, supplierName: nextName, supplierPartyId: null }))
                     }}
                   />
                 </Field>
@@ -596,28 +577,11 @@ export default function BatchTermsForm({
                     }}
                     onChange={(e) => {
                       const nextPhone = e.target.value
-                      const norm = normalizeVnPhone(nextPhone)
-                      const match = norm
-                        ? supplierDirectory.find((p) => p.phone && normalizeVnPhone(p.phone) === norm) ?? null
-                        : null
-                      setF((old) => ({
-                        ...old,
-                        supplierPhone: nextPhone,
-                        supplierPartyId: match ? match.partyId : null,
-                      }))
+                      setF((old) => ({ ...old, supplierPhone: nextPhone, supplierPartyId: null }))
                     }}
                   />
                 </Field>
               </div>
-              {matchedSupplier ? (
-                <p className="bf-supplier__note is-ok">
-                  Khớp nhà cung cấp đã xác minh: <b>{matchedSupplier.legalName}</b>.
-                </p>
-              ) : !supplierNameError && !supplierPhoneError ? (
-                <p className="bf-supplier__note">
-                  Nhà cung cấp mới sẽ được ghi nhận kèm Lô để Admin xác minh nguồn cua đầu vào.
-                </p>
-              ) : null}
             </div>
           </OpPanel>
         </div>
@@ -644,12 +608,13 @@ export default function BatchTermsForm({
             <div className="bf-radius">
               <div>
                 <label htmlFor="bf-radius">Bán kính giao hàng</label>
-                <p>Giá bán đã gồm phí giao trong phạm vi này.</p>
+                <p>Từ {MIN_DELIVERY_KM} đến {MAX_DELIVERY_KM} km. Giá bán đã gồm phí giao trong phạm vi này.</p>
               </div>
               <Field label="Bán kính giao hàng" className="bf-radius-field"
-                error={attempted ? deliveryError : undefined} descriptionId="bf-radius-error">
+                error={showDeliveryError} descriptionId="bf-radius-error">
                 <NumberInput id="bf-radius" unit="km" value={f.deliveryRadiusKm} aria-label="Bán kính giao hàng"
-                  aria-invalid={attempted && !!deliveryError} aria-describedby={attempted && deliveryError ? 'bf-radius-error' : undefined}
+                  aria-invalid={!!showDeliveryError} aria-describedby={showDeliveryError ? 'bf-radius-error' : undefined}
+                  onBlur={() => setRadiusTouched(true)}
                   onChange={(v) => set('deliveryRadiusKm', v)} />
               </Field>
             </div>

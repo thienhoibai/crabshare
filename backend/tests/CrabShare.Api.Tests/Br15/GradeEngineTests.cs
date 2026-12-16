@@ -105,6 +105,7 @@ public sealed class GradeEngineTests
     }
 
     [Theory]
+    [InlineData("FatteningMudCrab", "XXL", "SPECIAL", "FAT-XXL-SPECIAL")]
     [InlineData("FatteningMudCrab", "XL", "SPECIAL", "FAT-XL-SPECIAL")]
     [InlineData("RoeCrab", "M", "G1", "ROE-M-G1")]
     [InlineData("YoungFemaleCrab", "OUT", "SPECIAL", "YFC-OUT-G1")]
@@ -134,4 +135,21 @@ public sealed class GradeEngineTests
     [InlineData("FatteningMudCrab", "High", null)]
     public void Roe_assessment_caps_maximum_grade_according_to_fishes_and_animals_2026(string crabType, string roe, string? maxGrade)
         => Assert.Equal(maxGrade, RoeAssessments.MaxAllowedGrade(crabType, roe));
+
+    [Fact]
+    public void Size_rules_with_split_350_400_classify_XL_and_XXL()
+    {
+        GradeRule[] splitRules =
+        [
+            R("Size", "WeightG", 200, 300, "M", sort: 1),
+            R("Size", "WeightG", 300, 350, "L", sort: 2),
+            R("Size", "WeightG", 350, 400, "XL", sort: 3),
+            R("Size", "WeightG", 400, null, "XXL", sort: 4),
+        ];
+        Assert.Equal("XL", GradeEngine.Propose(splitRules, 0, Caliper(350m, 8m)).Size);
+        Assert.Equal("XL", GradeEngine.Propose(splitRules, 0, Caliper(399.9m, 8m)).Size);
+        Assert.Equal("XXL", GradeEngine.Propose(splitRules, 0, Caliper(400m, 8m)).Size);
+        Assert.Equal(4, GradeLabels.SizeRank("XXL"));
+        Assert.True(GradeLabels.IsSize("XXL"));
+    }
 }
