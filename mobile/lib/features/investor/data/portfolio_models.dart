@@ -186,7 +186,7 @@ class MyContribution {
   );
 }
 
-/// Ba số tiền của tôi cộng trên các Lô đã chốt vốn, cho thẻ đầu màn Tổng quan.
+/// Ba số tiền của tôi cộng trên các Lô đã chốt vốn, cho thẻ đầu màn Trang chủ.
 class OverviewMoney {
   const OverviewMoney({required this.figures, required this.frozenBatches, required this.waitingAmount, required this.missing});
   final MoneyFigures figures;

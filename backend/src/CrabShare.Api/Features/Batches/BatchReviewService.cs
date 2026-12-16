@@ -83,7 +83,8 @@ public sealed class BatchReviewService(AppDbContext db, BatchService batches, IC
 
             if (b.BatchMode == "P")
             {
-                if (req.FundingOpenAt is not { } open || req.FundingDeadline is not { } deadline)
+                var requestedDeadline = req.FundingDeadline ?? b.FundingDeadline;
+                if (req.FundingOpenAt is not { } open || requestedDeadline is not { } deadline)
                     throw new BusinessRuleException("batch.funding_time_required", "Lô P cần thời điểm mở và hạn gọi vốn.");
                 if (open < now.AddMinutes(-5))
                     throw new BusinessRuleException("batch.funding_open_in_past", "Thời điểm mở gọi vốn không được ở quá khứ.");

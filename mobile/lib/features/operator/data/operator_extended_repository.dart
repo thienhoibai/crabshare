@@ -7,6 +7,7 @@ import '../../../core/api/api_client.dart';
 import '../../../core/api/json.dart';
 import '../../investor/data/device_repository.dart';
 import '../../investor/data/settlement_repository.dart';
+import '../batches/ras_batch_model.dart';
 import 'operator_extended_models.dart';
 import 'operator_repository.dart';
 
@@ -231,6 +232,7 @@ abstract interface class OperatorExtendedRepository {
   });
   Future<BatchDetailModel> cancelBatch(String batchCode, String reason);
   Future<ContractPreviewContent> contractPreviewContent(String batchCode);
+  Future<CostNormConfig> costNorms();
 }
 
 final operatorExtendedRepositoryProvider = Provider<OperatorExtendedRepository>(
@@ -999,6 +1001,9 @@ class ApiOperatorExtendedRepository implements OperatorExtendedRepository {
   @override
   Future<ContractPreviewContent> contractPreviewContent(String batchCode) async =>
       ContractPreviewContent.fromJson(await dio.getJson('/api/batches/${Uri.encodeComponent(batchCode)}/contract-preview/content'));
+
+  @override
+  Future<CostNormConfig> costNorms() async => CostNormConfig.fromJson(await dio.getJson('/api/batches/cost-norms'));
 }
 
 final operatorProfileProvider = FutureProvider.autoDispose<OperatorProfile?>((ref) {

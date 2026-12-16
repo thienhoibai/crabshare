@@ -111,47 +111,49 @@ class GreetingHeader extends StatelessWidget {
             ],
           ),
         ),
-        const SizedBox(width: 10),
-        Semantics(
-          label: notificationCount > 0
-              ? 'Thông báo, $notificationCount chưa đọc'
-              : 'Thông báo',
-          child: Stack(
-            clipBehavior: Clip.none,
-            children: [
-              CircleIconButton(
-                icon: Icons.notifications_none_rounded,
-                background: palette.inputFill,
-                foreground: palette.ink,
-                size: 42,
-                onTap: onBell,
-              ),
-              if (notificationCount > 0)
-                Positioned(
-                  right: 2,
-                  top: 2,
-                  child: Container(
-                    padding: const EdgeInsets.symmetric(
-                      horizontal: 5,
-                      vertical: 1.5,
-                    ),
-                    decoration: const BoxDecoration(
-                      color: AppColors.accentBright,
-                      borderRadius: BorderRadius.all(Radius.circular(20)),
-                    ),
-                    child: Text(
-                      notificationCount > 99 ? '99+' : '$notificationCount',
-                      style: const TextStyle(
-                        fontSize: 10,
-                        fontWeight: FontWeight.w700,
-                        color: AppColors.onAccent,
+        if (onBell != null) ...[
+          const SizedBox(width: 10),
+          Semantics(
+            label: notificationCount > 0
+                ? 'Thông báo, $notificationCount chưa đọc'
+                : 'Thông báo',
+            child: Stack(
+              clipBehavior: Clip.none,
+              children: [
+                CircleIconButton(
+                  icon: Icons.notifications_none_rounded,
+                  background: palette.inputFill,
+                  foreground: palette.ink,
+                  size: 42,
+                  onTap: onBell,
+                ),
+                if (notificationCount > 0)
+                  Positioned(
+                    right: 2,
+                    top: 2,
+                    child: Container(
+                      padding: const EdgeInsets.symmetric(
+                        horizontal: 5,
+                        vertical: 1.5,
+                      ),
+                      decoration: const BoxDecoration(
+                        color: AppColors.accentBright,
+                        borderRadius: BorderRadius.all(Radius.circular(20)),
+                      ),
+                      child: Text(
+                        notificationCount > 99 ? '99+' : '$notificationCount',
+                        style: const TextStyle(
+                          fontSize: 10,
+                          fontWeight: FontWeight.w700,
+                          color: AppColors.onAccent,
+                        ),
                       ),
                     ),
                   ),
-                ),
-            ],
+              ],
+            ),
           ),
-        ),
+        ],
       ],
     );
   }

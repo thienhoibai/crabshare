@@ -140,6 +140,8 @@ void main() {
     await tester.pumpAndSettle();
     expect(find.byType(NavShell), findsOneWidget);
     expect(find.byType(QcTasksPage), findsOneWidget);
+    // Nút giữa có chữ để ai cũng hiểu nó mở Thăm trại.
+    expect(find.text('Thăm trại'), findsOneWidget);
 
     router.go(Routes.qcIncoming);
     await tester.pumpAndSettle();

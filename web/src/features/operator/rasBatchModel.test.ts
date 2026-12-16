@@ -2,20 +2,26 @@ import { describe, it } from 'node:test'
 import assert from 'node:assert/strict'
 import {
   CA_MAU_CRAB_ARCHETYPES,
+  DEFAULT_FUNDING_WINDOW_DAYS,
   DEFAULT_INPUT_WEIGHT_BRACKET_ID,
   INPUT_WEIGHT_BRACKETS,
+  MAX_FUNDING_WINDOW_DAYS,
   MIN_MODE_P_QUANTITY,
   YOUNG_FEMALE_INPUT_WEIGHT_BRACKETS,
+  addDaysIso,
   assessOutputSizeForInput,
   computeRemunerationTiersPreview,
   crabArchetypeMeta,
   defaultInputWeightBracketId,
+  fundingDeadlineDateToIso,
   inputWeightBracketById,
   inputWeightBracketsForCrabType,
+  isoToVnDate,
   minViableCrabsFor,
   nearestInputWeightBracket,
   normalizeLegacyBatchStep,
   rasCycleBounds,
+  validateFundingDeadlineDate,
 } from './rasBatchModel.ts'
 
 describe('rasBatchModel', () => {
@@ -142,5 +148,16 @@ describe('rasBatchModel', () => {
       assessOutputSizeForInput({ sizeCode: 'M', weightFromG: 200, weightToG: 250, weightBoundary: 'LowerInclusive' }, b250).status,
       'blocked_smaller',
     )
+
+    assert.equal(DEFAULT_FUNDING_WINDOW_DAYS, 7)
+    assert.equal(addDaysIso('2026-12-16', 7), '2026-12-23')
+    assert.equal(fundingDeadlineDateToIso('2026-12-23'), '2026-12-23T23:59:00+07:00')
+    assert.equal(isoToVnDate('2026-12-23T16:59:00Z'), '2026-12-23')
+    assert.ok(validateFundingDeadlineDate('', '2026-12-16'))
+    assert.ok(validateFundingDeadlineDate('2026-12-16', '2026-12-16'))
+    assert.ok(validateFundingDeadlineDate('2026-12-15', '2026-12-16'))
+    assert.equal(validateFundingDeadlineDate('2026-12-17', '2026-12-16'), undefined)
+    assert.equal(validateFundingDeadlineDate(addDaysIso('2026-12-16', MAX_FUNDING_WINDOW_DAYS), '2026-12-16'), undefined)
+    assert.ok(validateFundingDeadlineDate(addDaysIso('2026-12-16', MAX_FUNDING_WINDOW_DAYS + 1), '2026-12-16'))
   })
 })

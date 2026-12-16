@@ -144,7 +144,13 @@ class _ScanPageState extends State<ScanPage> {
                           onRetry: () => unawaited(_retryCamera()),
                         ),
                       ),
-                      const IgnorePointer(child: _Viewfinder()),
+                      // Camera lỗi (bị từ chối quyền, không khởi động được) thì ẩn khung ngắm và vạch quét,
+                      // để lời báo lỗi và nút Thử lại không bị đè.
+                      ValueListenableBuilder<MobileScannerState>(
+                        valueListenable: _scanner,
+                        builder: (context, state, child) => state.error == null ? child! : const SizedBox.shrink(),
+                        child: const IgnorePointer(child: _Viewfinder()),
+                      ),
                     ],
                   ),
                 ),

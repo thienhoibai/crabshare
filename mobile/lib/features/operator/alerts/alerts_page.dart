@@ -9,12 +9,15 @@ import '../../../core/format/dates.dart';
 import '../../../shared/status_labels.dart';
 import '../../../shared/widgets/app_parts.dart';
 import '../../../shared/widgets/app_ui.dart';
+import '../../../shared/widgets/nav_shell.dart';
 import '../data/alert_repository.dart';
 import '../data/operator_models.dart';
 
 /// Cảnh báo của hộ nuôi: cảnh báo đang mở đứng trước, mỗi cái một nút phản hồi; cảnh báo đã phản hồi nằm trong khối gấp.
+/// Là tab "Thông báo" ở thanh đáy (inTab), nên không có nút quay lại.
 class AlertsPage extends ConsumerWidget {
-  const AlertsPage({super.key});
+  const AlertsPage({super.key, this.inTab = false});
+  final bool inTab;
 
   static IconData iconFor(String type) => switch (type) {
     'Mortality' => Icons.heart_broken_outlined,
@@ -31,15 +34,15 @@ class AlertsPage extends ConsumerWidget {
   @override
   Widget build(BuildContext context, WidgetRef ref) {
     final alerts = ref.watch(alertsProvider);
+    final title = inTab
+        ? Text('Thông báo', style: Theme.of(context).textTheme.headlineMedium)
+        : const SubPageHeader(title: 'Cảnh báo');
     return Scaffold(
       body: SafeArea(
         child: AsyncContent<List<AlertItem>>(
           value: alerts,
           onRefresh: () => ref.refresh(alertsProvider.future),
-          header: const Padding(
-            padding: EdgeInsets.fromLTRB(20, 12, 20, 0),
-            child: SubPageHeader(title: 'Cảnh báo'),
-          ),
+          header: Padding(padding: const EdgeInsets.fromLTRB(20, 12, 20, 0), child: title),
           data: (list) {
             final open = [
               for (final a in list)
@@ -51,9 +54,14 @@ class AlertsPage extends ConsumerWidget {
             ];
             return ListView(
               physics: const AlwaysScrollableScrollPhysics(),
-              padding: const EdgeInsets.fromLTRB(20, 12, 20, 32),
+              padding: EdgeInsets.fromLTRB(20, 12, 20, inTab ? kNavBarClearance : 32),
               children: [
-                const SubPageHeader(title: 'Cảnh báo'),
+                title,
+                if (inTab)
+                  Padding(
+                    padding: const EdgeInsets.only(top: 4),
+                    child: Text('Cảnh báo từ hộp nuôi, nước và thiết bị.', style: Theme.of(context).textTheme.bodySmall),
+                  ),
                 const SizedBox(height: 14),
                 if (open.isEmpty) const EmptyState(icon: Icons.check_circle_outline_rounded, title: 'Không có cảnh báo đang mở'),
                 for (final a in open) ...[_AlertCard(key: ValueKey(a.id), alert: a), const SizedBox(height: 10)],

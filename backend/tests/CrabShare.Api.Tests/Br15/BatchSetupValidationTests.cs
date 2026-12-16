@@ -124,6 +124,23 @@ public sealed class BatchSetupValidationTests
     }
 
     [Fact]
+    public void ValidateModePFundingDeadline_accepts_future_window_and_rejects_past_or_too_far()
+    {
+        var now = new DateTimeOffset(2026, 12, 16, 7, 0, 0, TimeSpan.Zero);
+        BatchService.ValidateModePFundingDeadline(null, now);
+        BatchService.ValidateModePFundingDeadline(now.AddDays(7), now);
+        BatchService.ValidateModePFundingDeadline(now.AddDays(BatchService.MaxModePFundingWindowDays), now);
+
+        var exPast = Assert.Throws<BusinessRuleException>(() =>
+            BatchService.ValidateModePFundingDeadline(now.AddMinutes(-1), now));
+        Assert.Equal("batch.invalid_funding_deadline", exPast.Code);
+
+        var exFar = Assert.Throws<BusinessRuleException>(() =>
+            BatchService.ValidateModePFundingDeadline(now.AddDays(BatchService.MaxModePFundingWindowDays + 2), now));
+        Assert.Equal("batch.invalid_funding_deadline", exFar.Code);
+    }
+
+    [Fact]
     public void ValidatePlannedSupplierInput_normalizes_valid_input_and_rejects_invalid_values()
     {
         var (name, phone) = BatchService.ValidatePlannedSupplierInput("  Vựa   cua Rạch Gốc  ", "+84 912 345 678");

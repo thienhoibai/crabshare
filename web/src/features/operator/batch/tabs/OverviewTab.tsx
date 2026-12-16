@@ -182,6 +182,11 @@ export default function OverviewTab({ code, batch: b }: BatchTabProps) {
         >
           {next.stage > 0 && <OpSteps step={next.stage} />}
           {problem && <OpNote tone="danger">{problem}</OpNote>}
+          {b.batchMode === 'P' && b.status === 'Funding' && !canOpenEarly && (
+            <OpNote tone="info">
+              Đủ 100% vốn mục tiêu ({formatVnd(b.targetCapital)}) nút Mở Lô sớm sẽ hiện tại đây. Tới hạn góp vốn, đạt từ vốn tối thiểu ({formatVnd(b.minViableCapital)}) hệ thống tự chạy lô; không đủ sẽ tự huỷ và hoàn 100% tiền.
+            </OpNote>
+          )}
           {(b.canEdit || next.links.length > 0 || canOpenEarly) && (
             <div className="op-actions">
               {canOpenEarly && (

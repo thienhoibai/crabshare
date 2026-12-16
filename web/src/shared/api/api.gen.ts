@@ -470,6 +470,7 @@ export interface BatchRequest {
   deliveryRadiusKm?: number
   dispatchSiteId?: number | null
   expectedReceiptDate?: string | null
+  fundingDeadline?: string | null
   minViableCapital?: number | null
   minViableBasis?: string | null
   minPreorderRatioPct?: number | null

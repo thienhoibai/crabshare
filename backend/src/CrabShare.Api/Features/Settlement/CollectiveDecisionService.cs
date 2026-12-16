@@ -214,11 +214,27 @@ public sealed class MoneySummaryService(AppDbContext db, ICurrentUser me, BatchA
     {
         var batch = await db.Batches.AsNoTracking().SingleOrDefaultAsync(b => b.BatchCode == batchCode, ct)
                     ?? throw new NotFoundException("batch.not_found", "Không tìm thấy Lô.");
-        var myShare = await db.CapitalShares.AsNoTracking().Where(s => s.BatchId == batch.BatchId && s.InvestorId == me.UserId)
-            .Select(s => (decimal?)s.ConfirmedAmount).SingleOrDefaultAsync(ct);
+        decimal? myShare;
+        long contributed;
+        if (batch.CapitalClosedAt is null)
+        {
+            myShare = await db.Contributions.AsNoTracking()
+                .Where(c => c.BatchId == batch.BatchId && c.InvestorId == me.UserId && c.Status == "Confirmed")
+                .SumAsync(c => (decimal?)c.Amount, ct);
+            if (myShare is <= 0) myShare = null;
+            contributed = (long)(await db.Contributions.AsNoTracking()
+                .Where(c => c.BatchId == batch.BatchId && c.Status == "Confirmed")
+                .SumAsync(c => (decimal?)c.Amount, ct) ?? 0);
+        }
+        else
+        {
+            myShare = await db.CapitalShares.AsNoTracking().Where(s => s.BatchId == batch.BatchId && s.InvestorId == me.UserId)
+                .Select(s => (decimal?)s.ConfirmedAmount).SingleOrDefaultAsync(ct);
+            contributed = (long)(await db.CapitalShares.Where(s => s.BatchId == batch.BatchId)
+                .SumAsync(s => (decimal?)s.ConfirmedAmount, ct) ?? 0);
+        }
         if (myShare is null && !me.IsInRole(Roles.PlatformAdmin)) await access.RequireOperatorOrAdminReadAsync(batch, ct);
         var account = await db.BatchAccounts.AsNoTracking().Where(a => a.BatchId == batch.BatchId).Select(a => (long?)a.BatchRecordId).SingleOrDefaultAsync(ct) ?? 0;
-        var contributed = (long)(await db.CapitalShares.Where(s => s.BatchId == batch.BatchId).SumAsync(s => (decimal?)s.ConfirmedAmount, ct) ?? 0);
         var disbursed = (long)(await db.PaymentInstructions.Where(i => i.BatchAccountId == account && i.InstructionType == "Disbursement" && i.Status == "Succeeded")
             .SumAsync(i => (decimal?)i.Amount, ct) ?? 0);
         var moves = await db.ProviderTransactions.AsNoTracking().Where(t => t.BatchAccountId == account)

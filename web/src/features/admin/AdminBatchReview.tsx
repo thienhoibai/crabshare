@@ -79,10 +79,12 @@ export default function AdminBatchReview({ detail }: { detail: AdminBatch }) {
     for (const m of [approve, reject, revise, submit, cancel, openEarly, verifySupplierTerms]) m.reset()
     setReason('')
     if (next === 'approve') {
-      const nowInput = toLocalInput(new Date())
+      const now = new Date()
+      const nowInput = toLocalInput(now)
       setMinOpenAt(nowInput)
       setOpenAt(nowInput)
-      setDeadline('')
+      const draftDeadline = b.fundingDeadline ? new Date(b.fundingDeadline) : null
+      setDeadline(draftDeadline && !Number.isNaN(draftDeadline.getTime()) && draftDeadline > now ? toLocalInput(draftDeadline) : '')
       setOverrideReceiptDate('')
       setPreorderDeadline('')
     }

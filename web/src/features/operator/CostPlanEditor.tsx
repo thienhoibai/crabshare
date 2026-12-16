@@ -1,6 +1,6 @@
 import { useId, useState } from 'react'
 import { Info } from '../../shared/ui/icons'
-import { Field, MoneyInput, NumberInput, OpPanel, TextArea, formatVnd } from '../../shared/ui/console'
+import { DateInput, Field, MoneyInput, NumberInput, OpPanel, TextArea, formatVnd } from '../../shared/ui/console'
 import { MODE_P_MIN_VIABLE_RATIO_PCT, inputWeightBracketsForCrabType } from './rasBatchModel'
 import type { CostPlanMetrics, RasCostPlanDraft } from './costPlanLogic'
 
@@ -28,12 +28,29 @@ function InfoTip({ label, text }: { label: string; text: string }) {
   )
 }
 
-export default function CostPlanEditor({ crabType, plannedQuantity, value, onChange, metrics, showMissing }: {
+export default function CostPlanEditor({
+  crabType,
+  plannedQuantity,
+  value,
+  onChange,
+  metrics,
+  fundingDeadlineDate,
+  fundingDeadlineError,
+  minFundingDate,
+  maxFundingDate,
+  onFundingDeadlineChange,
+  showMissing,
+}: {
   crabType: string
   plannedQuantity: number | null
   value: RasCostPlanDraft
   onChange: (next: RasCostPlanDraft) => void
   metrics: CostPlanMetrics
+  fundingDeadlineDate: string
+  fundingDeadlineError?: string
+  minFundingDate: string
+  maxFundingDate: string
+  onFundingDeadlineChange: (isoDate: string) => void
   showMissing: boolean
 }) {
   const [touched, setTouched] = useState({ seed: false, feed: false, utilities: false })
@@ -150,6 +167,26 @@ export default function CostPlanEditor({ crabType, plannedQuantity, value, onCha
               : 'Tự tính từ tổng chi phí cả vụ'}
           </small>
         </div>
+      </div>
+
+      <div className="bf-funding-deadline">
+        <Field
+          htmlFor="bf-funding-deadline"
+          label="Hạn góp vốn"
+          required
+          descriptionId="bf-funding-deadline-help"
+          hint="Đủ 100% vốn mục tiêu có thể bấm mở lô sớm. Tới hạn nếu đạt vốn tối thiểu (80%) hệ thống tự chạy lô; không đủ sẽ tự huỷ và hoàn 100% tiền."
+          error={fundingDeadlineError}
+        >
+          <DateInput
+            id="bf-funding-deadline"
+            aria-label="Hạn góp vốn"
+            value={fundingDeadlineDate}
+            min={minFundingDate}
+            max={maxFundingDate}
+            onChange={onFundingDeadlineChange}
+          />
+        </Field>
       </div>
     </OpPanel>
   )
