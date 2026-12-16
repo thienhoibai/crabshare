@@ -60,9 +60,10 @@ test('tạo lô nuôi bằng tổng tiền cả vụ, giá theo cỡ và tỷ l�
   await expect(crabTypeSelect.locator('option')).toHaveText(['Cua thịt', 'Cua gạch', 'Cua cốm'])
   await expect(page.getByRole('radiogroup', { name: 'Nhóm cua' })).toHaveCount(0)
 
-  // Đổi loại cua qua combobox tự cập nhật số ngày nuôi mặc định theo nhóm cua, rồi chọn lại Cua thịt.
+  // Đổi loại cua qua combobox tự cập nhật số ngày nuôi và khoảng cỡ đầu vào phù hợp theo nhóm cua, rồi chọn lại Cua thịt.
   await crabTypeSelect.selectOption('YoungFemaleCrab')
   await expect(page.getByLabel('Số ngày nuôi')).toHaveValue('18')
+  await expect(page.getByRole('radiogroup', { name: 'Khoảng cỡ cua đầu vào' }).getByRole('radio', { name: '125 – 150g' })).toBeChecked()
   await crabTypeSelect.selectOption('RoeCrab')
   await expect(page.getByLabel('Số ngày nuôi')).toHaveValue('22')
   await crabTypeSelect.selectOption('FatteningMudCrab')
@@ -98,19 +99,46 @@ test('tạo lô nuôi bằng tổng tiền cả vụ, giá theo cỡ và tỷ l�
   await expect(qty).toBeFocused()
   await page.getByLabel('Tên lô').fill(created.title)
   await qty.fill('40')
+  // Validate nhà cung cấp cua đầu vào (tên + SĐT Việt Nam) trước khi nhập đúng.
+  const supplierName = page.getByLabel('Tên nơi cung cấp cua')
+  const supplierPhone = page.getByLabel('Số điện thoại nhà cung cấp')
+  await supplierName.fill('12345')
+  await supplierName.blur()
+  await expect(page.getByText(/Tên nhà cung cấp phải có chữ cái/)).toBeVisible()
+  await supplierPhone.fill('0123456789')
+  await supplierPhone.blur()
+  await expect(page.getByText(/Nhập số điện thoại Việt Nam hợp lệ/)).toBeVisible()
+  await supplierName.fill('Vựa cua Năm Căn')
+  await supplierPhone.fill('0987654321')
+  await supplierPhone.blur()
+  await expect(supplierPhone).toHaveValue('0987 654 321')
+
   await page.getByLabel('Giá mua cua đầu vào').fill('320000')
   await expect(page.locator('.bf-seed-computed')).toContainText('9 kg')
   const feed = page.getByLabel('Thức ăn cả vụ')
   const utilities = page.getByLabel('Điện, nước RAS cả vụ')
   await expect(feed).toHaveValue('')
   await expect(utilities).toHaveValue('')
+  // Không cho nhập số tiền dưới 1.000 đ (vd: 1 đ).
+  await feed.fill('1')
+  await feed.blur()
+  await expect(page.getByText('Nhập tối thiểu 1.000 đ.')).toBeVisible()
   await feed.fill('395500')
   await utilities.fill('1000000')
+  // Hiển thị vốn tối thiểu (80%) và vốn tối đa / mục tiêu (100%) trực tiếp theo dự toán.
+  const capitalSummary = page.getByLabel('Dự kiến vốn gọi của lô')
+  await expect(capitalSummary).toContainText(new RegExp(vndPattern(3_420_416)))
+  await expect(capitalSummary).toContainText(new RegExp(vndPattern(4_275_520)))
+  // Chọn cỡ đầu vào 350–450g sẽ khoá cỡ M (<300g) và L (<350g) để không bán cỡ nhỏ hơn đầu vào.
+  await bracketGroup.getByRole('radio', { name: '350 – 450g' }).check()
+  await expect(page.getByLabel('Giá bán cỡ M')).toBeDisabled()
+  await expect(page.getByLabel('Giá bán cỡ L')).toBeDisabled()
+  await expect(page.getByLabel('Giá bán cỡ XL')).toBeEnabled()
   await bracketGroup.getByRole('radio', { name: '250 – 350g' }).check()
   await expect(feed).toHaveValue('395.500')
   await expect(utilities).toHaveValue('1.000.000')
   await bracketGroup.getByRole('radio', { name: '200 – 250g' }).check()
-  await expect(page.locator('.bf-main')).not.toContainText(/giải ngân|chi phí chuẩn mỗi con|tổng vốn gọi|chuẩn bị bắt cua|số ngày bán|vốn tối thiểu/i)
+  await expect(page.locator('.bf-main')).not.toContainText(/giải ngân|chuẩn bị bắt cua|số ngày bán/i)
 
   await expect(page.locator('.bf-size-row')).toHaveCount(3)
   await expect(page.getByText('Từ 200 đến dưới 300 g')).toBeVisible()
@@ -149,6 +177,7 @@ test('tạo lô nuôi bằng tổng tiền cả vụ, giá theo cỡ và tỷ l�
     hasHolding: true,
     holdingDays: 25,
     expectedAvgWeightG: null,
+    inputAvgWeightG: 225,
     expectedGrade: null,
     expectedReceiptDate: null,
     deliveryRadiusKm: 100,
@@ -159,6 +188,9 @@ test('tạo lô nuôi bằng tổng tiền cả vụ, giá theo cỡ và tỷ l�
     remunerationTiers: [],
     floorPricePerKg: null,
     offtakeBuyerPartyId: null,
+    supplierPartyId: null,
+    supplierName: 'Vựa cua Năm Căn',
+    supplierPhone: '0987654321',
     settlementBasis: 'StandardCost',
     offers: [{ specCode: 'FAT-M-G1', pricePerKg: 450_000 }],
   }
@@ -269,7 +301,7 @@ test('gửi Lô nháp cho Admin duyệt sau khi Tài khoản nhận tiền Bên 
     /Kế hoạch nuôi RAS.*600 con · nuôi 30 ngày/,
     new RegExp(`Giá bán sỉ.*2 cỡ thương phẩm · giá sàn ${vndPattern(380_000)}\\/kg`),
     /Dự toán chi phí.*3 khoản chi/,
-    /Điều kiện mở lô.*Đã kiểm tra/,
+    new RegExp(`Điều kiện mở lô.*${vndPattern(150_000_000)}.*${vndPattern(180_000_000)}`),
   ], { timeout: 15_000 })
 
   const preview = page.getByRole('region', { name: 'Bản xem trước hợp đồng điện tử' })
@@ -415,6 +447,8 @@ test('bản nháp localStorage chứa site đã ngừng hoạt động hoặc cr
   await expect(page.getByRole('heading', { name: 'Tạo lô nuôi', level: 1 })).toBeVisible({ timeout: 20_000 })
   await expect(page.locator('.bf-size-row')).toHaveCount(3)
   await expect(page.getByLabel('Thức ăn cả vụ')).toHaveValue('')
+  await page.getByLabel('Tên nơi cung cấp cua').fill('Vựa cua Năm Căn')
+  await page.getByLabel('Số điện thoại nhà cung cấp').fill('0912345678')
   await page.getByLabel('Thức ăn cả vụ').fill('395500')
   await page.getByLabel('Điện, nước RAS cả vụ').fill('1000000')
   await page.getByRole('button', { name: 'Tiếp tục' }).click()

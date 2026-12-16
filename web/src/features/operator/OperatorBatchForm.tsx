@@ -95,7 +95,7 @@ function SubmitStep({ batch, onBack }: { batch: BatchResponse; onBack: () => voi
     },
     {
       title: 'Kế hoạch nuôi RAS',
-      sub: `${batch.plannedQuantity} con · nuôi ${batch.holdingDays ?? 0} ngày`,
+      sub: `${batch.plannedQuantity} con · nuôi ${batch.holdingDays ?? 0} ngày${batch.plannedSupplier ? ` · NCC: ${batch.plannedSupplier.legalName}` : ''}`,
       state: 'done',
     },
     {
@@ -113,7 +113,9 @@ function SubmitStep({ batch, onBack }: { batch: BatchResponse; onBack: () => voi
     },
     {
       title: 'Điều kiện mở lô',
-      sub: planReady && batch.minViableCapital <= batch.targetCapital ? 'Đã kiểm tra' : 'Vui lòng kiểm tra dự toán',
+      sub: planReady && batch.minViableCapital <= batch.targetCapital
+        ? `Tối thiểu ${formatVnd(batch.minViableCapital)} · Tối đa ${formatVnd(batch.targetCapital)}`
+        : 'Vui lòng kiểm tra dự toán',
       state: !planReady ? 'todo' : batch.minViableCapital <= batch.targetCapital ? 'done' : 'bad',
     },
   ]

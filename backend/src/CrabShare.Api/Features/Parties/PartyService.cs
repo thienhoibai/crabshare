@@ -328,7 +328,8 @@ public sealed class PartyService(AppDbContext db, ICurrentUser me, PartyDirector
                         (term == null || p.LegalName.Contains(term) || p.PartyCode == term))
             .OrderBy(p => p.LegalName).Take(50)
             .Select(p => new PartySummaryResponse(p.PartyId, p.PartyCode, p.LegalName, p.PartyType, p.VerificationStatus,
-                p.Roles.Where(r => r.Status == "Active" && r.ValidTo == null).Select(r => r.RoleType).ToList()))
+                p.Roles.Where(r => r.Status == "Active" && r.ValidTo == null).Select(r => r.RoleType).ToList(),
+                null, p.Phone))
             .ToListAsync(ct);
     }
 
@@ -343,7 +344,8 @@ public sealed class PartyService(AppDbContext db, ICurrentUser me, PartyDirector
             .OrderByDescending(p => p.PartyId)
             .Select(p => new PartySummaryResponse(p.PartyId, p.PartyCode, p.LegalName, p.PartyType, p.VerificationStatus,
                 p.Roles.Where(r => r.Status == "Active" && r.ValidTo == null).Select(r => r.RoleType).ToList(),
-                p.Roles.Where(r => r.Status == "Pending" && r.ValidTo == null).Select(r => r.RoleType).ToList()))
+                p.Roles.Where(r => r.Status == "Pending" && r.ValidTo == null).Select(r => r.RoleType).ToList(),
+                p.Phone))
             .ToPagedAsync(paging, ct);
     }
 
@@ -390,6 +392,11 @@ public sealed class PartyService(AppDbContext db, ICurrentUser me, PartyDirector
                 role.Status = verify ? "Active" : "Revoked";
                 role.UpdatedAt = now;
             }
+            var pendingParticipants = await db.BatchParticipants
+                .Where(bp => bp.PartyId == partyId && bp.ApprovalStatus == "Pending")
+                .ToListAsync(ct);
+            foreach (var bp in pendingParticipants)
+                bp.ApprovalStatus = verify ? "Approved" : "Rejected";
             // Đồng bộ hồ sơ hộ nuôi đang chờ duyệt (Submitted) khi Admin xác minh hoặc từ chối trên trang Đối tác.
             var submittedOp = await db.Operators.SingleOrDefaultAsync(o => o.PartyId == partyId && o.Status == "Submitted", ct);
             string? oldOpSnapshot = null;

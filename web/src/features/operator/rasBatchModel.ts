@@ -1,6 +1,6 @@
 export type WizardStep = 'thiet-lap' | 'gui-duyet'
 
-export type InputWeightBracketId = '150-200' | '200-250' | '250-350' | '350-450'
+export type InputWeightBracketId = '100-125' | '125-150' | '150-200' | '200-250' | '250-350' | '350-450'
 
 export interface InputWeightBracket {
   id: InputWeightBracketId
@@ -16,6 +16,81 @@ export const INPUT_WEIGHT_BRACKETS: readonly InputWeightBracket[] = [
   { id: '250-350', label: '250 – 350g', minG: 250, maxG: 350, midpointG: 300 },
   { id: '350-450', label: '350 – 450g', minG: 350, maxG: 450, midpointG: 400 },
 ]
+
+export const YOUNG_FEMALE_INPUT_WEIGHT_BRACKETS: readonly InputWeightBracket[] = [
+  { id: '100-125', label: '100 – 125g', minG: 100, maxG: 125, midpointG: 113 },
+  { id: '125-150', label: '125 – 150g', minG: 125, maxG: 150, midpointG: 138 },
+  { id: '150-200', label: '150 – 200g', minG: 150, maxG: 200, midpointG: 175 },
+  { id: '200-250', label: '200 – 250g', minG: 200, maxG: 250, midpointG: 225 },
+]
+
+export const ALL_INPUT_WEIGHT_BRACKETS: readonly InputWeightBracket[] = [
+  YOUNG_FEMALE_INPUT_WEIGHT_BRACKETS[0],
+  YOUNG_FEMALE_INPUT_WEIGHT_BRACKETS[1],
+  ...INPUT_WEIGHT_BRACKETS,
+]
+
+export function inputWeightBracketsForCrabType(crabType?: string | null): readonly InputWeightBracket[] {
+  return crabType === 'YoungFemaleCrab' ? YOUNG_FEMALE_INPUT_WEIGHT_BRACKETS : INPUT_WEIGHT_BRACKETS
+}
+
+export function defaultInputWeightBracketId(crabType?: string | null): InputWeightBracketId {
+  return crabType === 'YoungFemaleCrab' ? '125-150' : DEFAULT_INPUT_WEIGHT_BRACKET_ID
+}
+
+export const MODE_P_MIN_VIABLE_RATIO_PCT = 80
+
+/** Số con tối thiểu để mở lô P (80% sản lượng, làm tròn lên nguyên con, khớp BatchService.ApplyCostTotals). */
+export function minViableCrabsFor(plannedQuantity: number): number {
+  if (!Number.isFinite(plannedQuantity) || plannedQuantity <= 0) return 0
+  return Math.floor((Math.trunc(plannedQuantity) * MODE_P_MIN_VIABLE_RATIO_PCT + 99) / 100)
+}
+
+export type OutputSizeStatus = 'plausible' | 'warn_borderline_low' | 'warn_high_jump' | 'blocked_smaller'
+
+export interface OutputSizeAssessment {
+  status: OutputSizeStatus
+  message?: string
+}
+
+/**
+ * Đối chiếu cỡ cua đầu ra (GradeRuleSet bảng 3.2) với cỡ cua đầu vào đã chọn:
+ * - Chặn cứng nếu cận trên cỡ đầu ra <= cận dưới cỡ đầu vào (nuôi cua không thể xuống ký).
+ * - Cảnh báo nhẹ nếu cỡ đầu ra chỉ chạm đáy khoảng đầu vào hoặc nhảy vượt 1,5x cận trên đầu vào trong 1 vụ ngắn.
+ */
+export function assessOutputSizeForInput(
+  spec: {
+    sizeCode: string
+    weightFromG?: number | null
+    weightToG?: number | null
+    weightBoundary?: string | null
+  },
+  bracket: InputWeightBracket,
+): OutputSizeAssessment {
+  if (spec.sizeCode === 'OUT') return { status: 'plausible' }
+  const { weightFromG: from, weightToG: to, weightBoundary: boundary } = spec
+  const inclusiveUpper = boundary === 'UpperInclusive' || boundary === 'BothInclusive'
+
+  if (to != null && (inclusiveUpper ? to < bracket.minG : to <= bracket.minG)) {
+    return {
+      status: 'blocked_smaller',
+      message: `Nhỏ hơn cỡ cua đầu vào (${bracket.label}). Cua sau nuôi không thể giảm ký về cỡ ${spec.sizeCode}.`,
+    }
+  }
+  if (to != null && to <= bracket.midpointG) {
+    return {
+      status: 'warn_borderline_low',
+      message: `Cua đầu vào ${bracket.label} sau nuôi thường vượt ngưỡng cỡ ${spec.sizeCode}; nên nhập thêm cỡ lớn hơn.`,
+    }
+  }
+  if (from != null && from > bracket.maxG * 1.5) {
+    return {
+      status: 'warn_high_jump',
+      message: `Cua đầu vào ${bracket.label} khó đạt từ ${from} g trong một vụ nuôi ngắn.`,
+    }
+  }
+  return { status: 'plausible' }
+}
 
 export interface CostNormConfig {
   feedPctMinPerDay: number
@@ -47,19 +122,29 @@ export const DEFAULT_COST_NORM_CONFIG: CostNormConfig = {
   deviationRedPct: 40,
 }
 
-export function inputWeightBracketById(id: string | null | undefined): InputWeightBracket {
+export function inputWeightBracketById(
+  id: string | null | undefined,
+  crabType?: string | null,
+): InputWeightBracket {
+  const list = crabType ? inputWeightBracketsForCrabType(crabType) : ALL_INPUT_WEIGHT_BRACKETS
+  const fallbackId = defaultInputWeightBracketId(crabType)
   return (
-    INPUT_WEIGHT_BRACKETS.find((b) => b.id === id) ??
+    list.find((b) => b.id === id) ??
+    ALL_INPUT_WEIGHT_BRACKETS.find((b) => b.id === fallbackId) ??
     INPUT_WEIGHT_BRACKETS.find((b) => b.id === DEFAULT_INPUT_WEIGHT_BRACKET_ID)!
   )
 }
 
-export function nearestInputWeightBracket(weightG: number | null | undefined): InputWeightBracket {
-  if (!weightG || weightG <= 0) return inputWeightBracketById(DEFAULT_INPUT_WEIGHT_BRACKET_ID)
-  let best = INPUT_WEIGHT_BRACKETS[0]
+export function nearestInputWeightBracket(
+  weightG: number | null | undefined,
+  crabType?: string | null,
+): InputWeightBracket {
+  const list = inputWeightBracketsForCrabType(crabType)
+  if (!weightG || weightG <= 0) return inputWeightBracketById(defaultInputWeightBracketId(crabType), crabType)
+  let best = list[0]
   let bestDiff = Math.abs(best.midpointG - weightG)
-  for (let i = 1; i < INPUT_WEIGHT_BRACKETS.length; i++) {
-    const candidate = INPUT_WEIGHT_BRACKETS[i]
+  for (let i = 1; i < list.length; i++) {
+    const candidate = list[i]
     const diff = Math.abs(candidate.midpointG - weightG)
     if (diff < bestDiff) {
       best = candidate
