@@ -19,6 +19,7 @@ import CrabDetailModal from './CrabDetailModal'
 
 const CAN_BOX = ['Sourcing', 'InProduction']
 const PAGE_SIZE = 25
+const BOX_LIST_PAGE_SIZE = 100
 const Rack3DView = lazy(() => import('../../boxes/twin3d/Rack3DView'))
 const HOLDING_PHASES: BoxPhase[] = ['Growing', 'Dead', 'Maintenance', 'Empty']
 type HoldingBox = BoxStateResponse & { rowCode?: string | null; evidenceId?: number | null }
@@ -73,6 +74,10 @@ export default function HoldingTab({ code, batch: b }: BatchTabProps) {
     { retry: false, refetchInterval: scanningRack ? 3_000 : false, staleTime: 0 },
   )
   const [boxView, setBoxView] = useState<'3d' | 'list'>('3d')
+  const [boxSearch, setBoxSearch] = useState('')
+  const [boxListPage, setBoxListPage] = useState(1)
+  const [highlightedSlotCode, setHighlightedSlotCode] = useState<string | null>(null)
+  const [boxFocusToken, setBoxFocusToken] = useState(0)
   const [status, setStatus] = useState('')
   const [search, setSearch] = useState('')
   const [page, setPage] = useState(1)
@@ -171,6 +176,45 @@ export default function HoldingTab({ code, batch: b }: BatchTabProps) {
       latestEvidence: null,
     }
   }), [displayBoxes, code, restockSlots])
+  const boxTerm = boxSearch.trim().toLowerCase()
+  const filteredDisplayBoxes = useMemo(
+    () => (boxTerm
+      ? displayBoxes.filter((box) =>
+        box.slotCode.toLowerCase().includes(boxTerm) || (box.crabCode ?? '').toLowerCase().includes(boxTerm))
+      : displayBoxes),
+    [displayBoxes, boxTerm],
+  )
+  const boxListPages = Math.max(1, Math.ceil(filteredDisplayBoxes.length / BOX_LIST_PAGE_SIZE))
+  const safeBoxListPage = Math.min(boxListPage, boxListPages)
+  const pagedDisplayBoxes = useMemo(
+    () => filteredDisplayBoxes.slice((safeBoxListPage - 1) * BOX_LIST_PAGE_SIZE, safeBoxListPage * BOX_LIST_PAGE_SIZE),
+    [filteredDisplayBoxes, safeBoxListPage],
+  )
+
+  const highlightedBoxId = useMemo(
+    () => (highlightedSlotCode ? rackItems.find((item) => item.slotCode === highlightedSlotCode)?.slotId ?? null : null),
+    [rackItems, highlightedSlotCode],
+  )
+
+  const handleBoxSearchChange = (value: string) => {
+    setBoxSearch(value)
+    setBoxListPage(1)
+    const termLower = value.trim().toLowerCase()
+    if (!termLower) {
+      setHighlightedSlotCode(null)
+      return
+    }
+    const exact = rackItems.find((item) => (item.slotCode ?? '').toLowerCase() === termLower)
+    const partial = exact ?? rackItems.find((item) =>
+      (item.slotCode ?? '').toLowerCase().includes(termLower) || (item.crabCode ?? '').toLowerCase().includes(termLower))
+    if (partial?.slotCode) {
+      setHighlightedSlotCode(partial.slotCode)
+      setBoxFocusToken((t) => t + 1)
+    } else {
+      setHighlightedSlotCode(null)
+    }
+  }
+
   const waiting = all.filter((c) => c.inventoryStatus === 'Received' || (c.inventoryStatus === 'PendingVerification' && !c.currentSlotCode)).length
   const pendingVerifySlots = useMemo(
     () => new Set(all.filter((c) => c.inventoryStatus === 'PendingVerification' && c.currentSlotCode).map((c) => c.currentSlotCode!)),
@@ -381,45 +425,69 @@ export default function HoldingTab({ code, batch: b }: BatchTabProps) {
                 <OpBtn type="button" sm variant={boxView === 'list' ? 'ink' : 'outline'} aria-pressed={boxView === 'list'} onClick={() => setBoxView('list')}>
                   <List size={16} aria-hidden="true" /> Danh sách hộp
                 </OpBtn>
+                {displayBoxes.length > 20 && (
+                  <Input
+                    sm
+                    className="op-toolbar__grow"
+                    type="search"
+                    value={boxSearch}
+                    onChange={(e) => handleBoxSearchChange(e.target.value)}
+                    placeholder="Tìm nhanh số hộp hoặc mã cua…"
+                    aria-label="Tìm hộp trong Lô"
+                  />
+                )}
               </div>
               {boxView === '3d' ? (
                 <Suspense fallback={<OpLoading label="Đang tải sơ đồ 3D…" />}>
                   <Rack3DView
                     items={rackItems}
                     selectedSlotId={null}
-                    highlightedSlotId={null}
-                    focusToken={0}
+                    highlightedSlotId={highlightedBoxId}
+                    focusToken={boxFocusToken}
                     onSelectSlot={(id) => { if (id !== null && displayBoxes[id - 1]) openBox(displayBoxes[id - 1]) }}
                     pickHint="Chọn hộp để thao tác"
                     fallbackView="Danh sách hộp"
                     legendPhases={HOLDING_PHASES}
                   />
                 </Suspense>
+              ) : filteredDisplayBoxes.length === 0 ? (
+                <OpEmpty title="Không có hộp nào khớp từ khoá tìm kiếm">
+                  <OpBtn type="button" sm variant="ghost" onClick={() => handleBoxSearchChange('')}>Xoá tìm kiếm</OpBtn>
+                </OpEmpty>
               ) : (
-                <div className="op-boxes">
-                  {displayBoxes.map((box) => {
-                    const deadCrab = restockSlots.get(box.slotCode)
-                    const needsRestock = !box.crabCode && !!deadCrab
-                    const needsPhoto = !!box.crabCode && unverifiedSlots.has(box.slotCode)
-                    const pendingVerify = !!box.crabCode && pendingVerifySlots.has(box.slotCode)
-                    const smallText = box.crabCode
-                      ? (pendingVerify && needsPhoto ? 'Chờ quét & duyệt' : pendingVerify ? 'Chờ QC duyệt' : needsPhoto ? 'Chờ quét ảnh' : label('crabCondition', box.crabCondition))
-                      : needsRestock ? (legacyRestock ? 'Chờ thả bù' : 'Cua chết') : box.slotStatus === 'Maintenance' ? 'Bảo trì' : 'Trống'
-                    return (
-                      <button
-                        key={box.slotCode}
-                        type="button"
-                        className={boxClass(box, needsRestock, needsPhoto || pendingVerify)}
-                        title={[boxPlace(box), box.crabCode ?? (needsRestock ? `Cua ${deadCrab} đã chết` : 'Trống'), pendingVerify ? 'Chờ QC duyệt từ xa' : '', needsPhoto ? 'Chờ quét ảnh xác nhận' : ''].filter(Boolean).join(' · ')}
-                        disabled={!box.crabCode && !needsRestock && (!canBox || box.slotStatus === 'Maintenance')}
-                        onClick={() => openBox(box)}
-                      >
-                        {box.slotCode}
-                        <small>{smallText}</small>
-                      </button>
-                    )
-                  })}
-                </div>
+                <>
+                  <div className="op-boxes">
+                    {pagedDisplayBoxes.map((box) => {
+                      const deadCrab = restockSlots.get(box.slotCode)
+                      const needsRestock = !box.crabCode && !!deadCrab
+                      const needsPhoto = !!box.crabCode && unverifiedSlots.has(box.slotCode)
+                      const pendingVerify = !!box.crabCode && pendingVerifySlots.has(box.slotCode)
+                      const smallText = box.crabCode
+                        ? (pendingVerify && needsPhoto ? 'Chờ quét & duyệt' : pendingVerify ? 'Chờ QC duyệt' : needsPhoto ? 'Chờ quét ảnh' : label('crabCondition', box.crabCondition))
+                        : needsRestock ? (legacyRestock ? 'Chờ thả bù' : 'Cua chết') : box.slotStatus === 'Maintenance' ? 'Bảo trì' : 'Trống'
+                      return (
+                        <button
+                          key={box.slotCode}
+                          type="button"
+                          className={boxClass(box, needsRestock, needsPhoto || pendingVerify)}
+                          title={[boxPlace(box), box.crabCode ?? (needsRestock ? `Cua ${deadCrab} đã chết` : 'Trống'), pendingVerify ? 'Chờ QC duyệt từ xa' : '', needsPhoto ? 'Chờ quét ảnh xác nhận' : ''].filter(Boolean).join(' · ')}
+                          disabled={!box.crabCode && !needsRestock && (!canBox || box.slotStatus === 'Maintenance')}
+                          onClick={() => openBox(box)}
+                        >
+                          {box.slotCode}
+                          <small>{smallText}</small>
+                        </button>
+                      )
+                    })}
+                  </div>
+                  <Pager
+                    page={safeBoxListPage}
+                    pageSize={BOX_LIST_PAGE_SIZE}
+                    total={filteredDisplayBoxes.length}
+                    unit="hộp"
+                    onChange={setBoxListPage}
+                  />
+                </>
               )}
             </div>
           )}

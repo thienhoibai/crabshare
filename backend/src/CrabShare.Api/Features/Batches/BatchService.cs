@@ -223,6 +223,7 @@ public sealed class BatchService(AppDbContext db, ICurrentUser me, TimeProvider 
     // Điều kiện mở lô P do hệ thống đặt. Mỗi phần vốn phải đủ cho một con nguyên.
     private const short ModePSourcingDays = 3;
     private const decimal ModePMinimumRatio = 0.80m;
+    public const int MinModePPlannedQuantity = 10;
     public const long MinModePCostItemAmountVnd = 1_000L;
     private const string PlannedSupplierScope = "Nguồn cua dự kiến";
 
@@ -239,6 +240,9 @@ public sealed class BatchService(AppDbContext db, ICurrentUser me, TimeProvider 
 
         if (batch.BatchMode == "P")
         {
+            if (req.PlannedQuantity < MinModePPlannedQuantity)
+                throw new BusinessRuleException("batch.min_planned_quantity",
+                    $"Số cua nuôi tối thiểu cho một lô là {MinModePPlannedQuantity} con.");
             if (!req.HasHolding)
                 throw new BusinessRuleException("batch.mode_p_requires_holding", "Lô hợp tác (chế độ P) bắt buộc nuôi lưu giữ trong hệ thống hộp RAS.");
             var (minDays, maxDays) = HoldingRules.DayBounds(req.CrabType);
@@ -398,7 +402,7 @@ public sealed class BatchService(AppDbContext db, ICurrentUser me, TimeProvider 
             });
         }
         if (batch.BatchMode == "P" && !offers.Any(o => o.Spec.SizeCode != "OUT"))
-            throw new BusinessRuleException("batch.commercial_offer_required", "Lô P cần ít nhất một quy cách thương phẩm (M, L hoặc XL).");
+            throw new BusinessRuleException("batch.commercial_offer_required", "Lô P cần ít nhất một quy cách thương phẩm (L, XL hoặc XXL).");
         if (batch.BatchMode == "P" && req.InputAvgWeightG is { } inputAvgWeightG)
             ValidateOfferSizesAgainstInputWeight(inputAvgWeightG, offers.Select(o => (o.Spec.SizeCode, o.Spec.Name)).ToList(), sizeRules);
         // BR-043: trong cùng size, hạng cao hơn không rẻ hơn; trong cùng hạng, size lớn hơn không rẻ hơn.
@@ -430,7 +434,8 @@ public sealed class BatchService(AppDbContext db, ICurrentUser me, TimeProvider 
         {
             "M" => 250,
             "L" => 325,
-            "XL" => 400,
+            "XL" => 375,
+            "XXL" => 450,
             "OUT" => 175,
             _ => 300,
         };

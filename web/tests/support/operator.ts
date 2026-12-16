@@ -519,7 +519,8 @@ export const crabSuppliers: PartySummaryResponse[] = [
 
 export const roeSpecs: SpecResponse[] = [
   { specId: 1, specCode: 'RC-L-G1', crabType: 'RoeCrab', sizeCode: 'L', gradeCode: 'G1', liveCondition: 'Live', name: 'Cua gạch · Size L · Cấp 1', weightFromG: 250, weightToG: 350, weightBoundary: 'LowerInclusive', conversionWeightG: 300 },
-  { specId: 2, specCode: 'RC-XL-SP', crabType: 'RoeCrab', sizeCode: 'XL', gradeCode: 'SPECIAL', liveCondition: 'Live', name: 'Cua gạch · Size XL · Đặc cấp', weightFromG: 350, weightToG: null, weightBoundary: 'LowerInclusive', conversionWeightG: 400 },
+  { specId: 2, specCode: 'RC-XL-SP', crabType: 'RoeCrab', sizeCode: 'XL', gradeCode: 'SPECIAL', liveCondition: 'Live', name: 'Cua gạch · Size XL · Đặc cấp', weightFromG: 350, weightToG: 400, weightBoundary: 'LowerInclusive', conversionWeightG: 375 },
+  { specId: 3, specCode: 'RC-XXL-SP', crabType: 'RoeCrab', sizeCode: 'XXL', gradeCode: 'SPECIAL', liveCondition: 'Live', name: 'Cua gạch · Size XXL · Đặc cấp', weightFromG: 400, weightToG: null, weightBoundary: 'LowerInclusive', conversionWeightG: 450 },
 ]
 
 const SAMPLE_CONTRACT_TEMPLATE = [
