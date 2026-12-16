@@ -212,6 +212,19 @@ public sealed class BatchListQuery
     [RegularExpression("^(Draft|PendingApproval|NeedsRevision|Rejected|Funding|Cancelled|Sourcing|Stocked|InProduction|Harvesting|Selling|ClosingNoStock|Liquidating|AwaitingSettlement|Settling|Settlement|Closed)$")]
     public string? Status { get; set; }
     [RegularExpression("^(P|T|A)$")] public string? BatchMode { get; set; }
+    /// <summary>Lọc theo giai đoạn (gộp nhiều trạng thái); bỏ qua khi đã có Status.</summary>
+    [RegularExpression("^(Prep|Funding|Farming|Selling|Done)$")] public string? Phase { get; set; }
+
+    public static readonly IReadOnlyDictionary<string, string[]> PhaseStatuses = new Dictionary<string, string[]>
+    {
+        ["Prep"] = ["Draft", "PendingApproval", "NeedsRevision"],
+        ["Funding"] = ["Funding", "Sourcing", "Stocked"],
+        ["Farming"] = ["InProduction", "Harvesting"],
+        ["Selling"] = ["Selling", "ClosingNoStock", "Liquidating", "AwaitingSettlement", "Settling", "Settlement"],
+        ["Done"] = ["Closed", "Rejected", "Cancelled"],
+    };
+
+    public string[]? PhaseStatusList() => Status == null && Phase != null && PhaseStatuses.TryGetValue(Phase, out var s) ? s : null;
 }
 
 public sealed record SpecResponse(long SpecId, string SpecCode, string CrabType, string SizeCode, string GradeCode, string LiveCondition, string Name,

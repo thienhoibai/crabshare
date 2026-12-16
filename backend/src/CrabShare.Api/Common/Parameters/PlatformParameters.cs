@@ -17,6 +17,7 @@ public static class ParamKeys
     public const string ReturnWindowHours = "ReturnWindowHours";
     public const string BalancePaymentHours = "BalancePaymentHours";
     public const string ClaimResponseHours = "ClaimResponseHours";
+    public const string AcceptanceConfirmHours = "AcceptanceConfirmHours";
     public const string SettlementFeedbackDays = "SettlementFeedbackDays";
     public const string EvidenceRiskThreshold = "EvidenceRiskThreshold";
     public const string CaptureRequestHours = "CaptureRequestHours";
@@ -43,6 +44,8 @@ public static class ParamKeys
     public const string SupplierPayableReminderDays = "SupplierPayableReminderDays";
     public const string SupplierReplacementWindowHours = "SupplierReplacementWindowHours";
     public const string SupplierCreditDays = "SupplierCreditDays";
+    public const string HarvestEarlyToleranceDays = "HarvestEarlyToleranceDays";
+    public const string HarvestOverdueEscalateDays = "HarvestOverdueEscalateDays";
 
     public static readonly IReadOnlySet<string> IntegerOnlyKeys = new HashSet<string>(StringComparer.Ordinal)
     {
@@ -67,6 +70,7 @@ public static class ParamKeys
         [ReturnWindowHours] = (1, 720, "Hạn đổi trả (giờ)"),
         [BalancePaymentHours] = (1, 720, "Hạn trả phần còn lại (giờ)"),
         [ClaimResponseHours] = (1, 720, "Hạn người nuôi xử lý khiếu nại (giờ)"),
+        [AcceptanceConfirmHours] = (1, 168, "Hạn nhà hàng xác nhận biên bản nghiệm thu, quá hạn hệ thống tự xác nhận (giờ)"),
         [SettlementFeedbackDays] = (1, 60, "Hạn phản hồi quyết toán (ngày)"),
         [EvidenceRiskThreshold] = (1, 100, "Ngưỡng điểm rủi ro bằng chứng"),
         [CaptureRequestHours] = (1, 72, "Hạn trả lời yêu cầu chụp (giờ)"),
@@ -93,6 +97,8 @@ public static class ParamKeys
         [SupplierPayableReminderDays] = (0m, 30m, "Số ngày trước hạn để nhắc công nợ nhà cung cấp (ngày)"),
         [SupplierReplacementWindowHours] = (1m, 168m, "Thời gian tối đa để vựa giao bù đủ phần còn thiếu (giờ)"),
         [SupplierCreditDays] = (1m, 365m, "Thời hạn trả công nợ nhà cung cấp mặc định sau nghiệm thu từng phiếu (ngày)"),
+        [HarvestEarlyToleranceDays] = (0, 30, "Thu hoạch sớm hơn ngày đến hạn quá số ngày này thì phải nêu lý do và chụp ảnh (ngày)"),
+        [HarvestOverdueEscalateDays] = (0, 30, "Quá hạn thu hoạch hơn số ngày này thì báo Admin, nhà đầu tư và khách đặt trước (ngày)"),
     };
 
     /// <summary>Giá trị mặc định cho điều khoản nguồn cung ứng V2.</summary>

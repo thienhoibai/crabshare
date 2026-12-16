@@ -6,12 +6,12 @@ import { QRCodeSVG } from 'qrcode.react'
 import { ArrowLeft, Printer } from '../../../shared/ui/icons'
 import type { AllocationResponse, PagedResultOfPreorderResponse, PreorderResponse, ShipmentResponse, TrancheStatusResponse } from '../../../shared/api/api.gen'
 import {
-  Money, OpAside, OpBack, OpBtn, OpDl, OpFlow, OpHeading, OpNote, OpPanel, OpTable, QueryView, StatusBadge, formatDateTime, useGet,
+  Money, OpAside, OpBack, OpBadge, OpBtn, OpDl, OpFlow, OpHeading, OpNote, OpPanel, OpTable, QueryView, StatusBadge, formatDateTime, useGet,
   type FlowStep,
 } from '../../../shared/ui/console'
 import { WeightReport } from '../../customer/WeightReport'
 import { ShipmentReviewPanel } from '../../customer/ShipmentReviewPanel'
-import { DispatchForm, ReceiptForm } from './ShipmentForms'
+import { DispatchForm, ExcludedCrabsForm, ReceiptForm } from './ShipmentForms'
 import { batchHref, dispatchDelay, dueText, enc, fmtKg, fmtNum } from './common'
 import './sales.css'
 
@@ -40,6 +40,12 @@ function ShipmentView({ s }: { s: ShipmentResponse }) {
   const acc = s.acceptance
   const refused = acc?.status === 'Refused' || s.status === 'Refused'
   const balanceDue = acc?.balanceDueAt && !acc.balancePaidAt ? dueText(acc.balanceDueAt) : null
+  // Quá hạn trả phần còn lại: đơn mất cọc nhưng cua đã ở nhà hàng, phần chưa trả là nợ (không quay về tồn).
+  const debt = acc?.status === 'Confirmed' && !acc.balancePaidAt && (acc.balanceDue ?? 0) > 0 && order.data?.status === 'Forfeited' ? acc.balanceDue : null
+  const specOf = (crabCode: string) => {
+    const a = allocations.data?.find((x) => x.crabCode === crabCode)
+    return a ? nameOf(a.crabSpecCode ?? a.lineSpecCode ?? '') : undefined
+  }
   const address = tranche?.deliveryAddress || order.data?.deliveryAddress
   const info = [
     { label: 'Đặt lúc', value: formatDateTime(tranche?.placedAt ?? order.data?.placedAt) },
@@ -54,10 +60,14 @@ function ShipmentView({ s }: { s: ShipmentResponse }) {
   const steps: FlowStep[] = [
     { title: 'Xuất hàng', sub: s.dispatchedAt ? formatDateTime(s.dispatchedAt) : `Dự kiến ${formatDateTime(s.scheduledAt)}`, state: s.dispatchedAt ? 'done' : s.status === 'Scheduled' ? 'now' : 'todo' },
     { title: 'Nhận hàng, cân lần hai', sub: acc ? formatDateTime(acc.operatorRecordedAt) : undefined, state: acc ? 'done' : s.status === 'Dispatched' ? 'now' : 'todo' },
-    { title: refused ? 'Khách từ chối nhận' : 'Khách xác nhận nghiệm thu', sub: formatDateTime(acc?.customerConfirmedAt) || undefined, state: refused ? 'bad' : acc?.customerConfirmedAt ? 'done' : acc ? 'now' : 'todo' },
+    {
+      title: refused ? 'Khách từ chối nhận' : acc?.autoConfirmed ? 'Tự xác nhận nghiệm thu' : 'Khách xác nhận nghiệm thu',
+      sub: acc?.customerConfirmedAt ? formatDateTime(acc.customerConfirmedAt) : acc?.autoConfirmAt ? `Tự xác nhận lúc ${formatDateTime(acc.autoConfirmAt)}` : undefined,
+      state: refused ? 'bad' : acc?.customerConfirmedAt ? 'done' : acc ? 'now' : 'todo',
+    },
     {
       title: 'Thu phần còn lại',
-      sub: acc?.balancePaidAt ? formatDateTime(acc.balancePaidAt) : balanceDue ? `Hạn ${formatDateTime(acc?.balanceDueAt)} (${balanceDue.text})` : undefined,
+      sub: acc?.balancePaidAt ? formatDateTime(acc.balancePaidAt) : debt ? 'Quá hạn, chuyển thành nợ' : balanceDue ? `Hạn ${formatDateTime(acc?.balanceDueAt)} (${balanceDue.text})` : undefined,
       state: acc?.balancePaidAt ? 'done' : balanceDue?.late ? 'bad' : acc?.customerConfirmedAt ? 'now' : 'todo',
     },
   ]
@@ -80,6 +90,14 @@ function ShipmentView({ s }: { s: ShipmentResponse }) {
         <div>
           {s.reviews?.map(r => <ShipmentReviewPanel key={r.stage} s={s} review={r} buyer={false} />)}
           {refused && !s.reviews?.some(r => r.status === 'Cancelled') && <OpNote tone="danger">Khách từ chối nhận. Đơn mất cọc, cua quay về tồn để bán lại.</OpNote>}
+          {acc?.status === 'Pending' && acc.autoConfirmAt && <OpNote tone="info">
+            Nhà hàng chưa xác nhận biên bản. Đến {formatDateTime(acc.autoConfirmAt)} mà nhà hàng không xác nhận hoặc gửi số cân khác, hệ thống tự xác nhận theo biên bản này.
+          </OpNote>}
+          {acc?.autoConfirmed && <OpNote tone="info">Nhà hàng không xác nhận trong hạn nên hệ thống đã tự xác nhận theo biên bản trại ghi.</OpNote>}
+          {debt && <OpNote tone="danger">
+            Nhà hàng quá hạn trả phần còn lại, đơn đã mất cọc. Cua đã giao vẫn tính là hàng đã giao. Khoản <Money value={debt} /> là nợ của nhà hàng, chưa vào doanh thu Lô cho tới khi thu được.
+          </OpNote>}
+          {(s.unresolvedCrabCodes?.length ?? 0) > 0 && <ExcludedCrabsForm key={s.unresolvedCrabCodes!.join()} s={s} specOf={specOf} />}
           {s.status === 'Scheduled' && (delay || tranche?.proposedAt) && <OpNote tone="danger">
             {delay && <strong>{delay}. </strong>}Chờ nhà hàng đồng ý giờ nhận mới trước khi xuất chuyến. <a href="/operator/deliveries">Mở lịch giao hàng</a>
           </OpNote>}
@@ -87,7 +105,7 @@ function ShipmentView({ s }: { s: ShipmentResponse }) {
           {s.status === 'Dispatched' && !s.reviews?.some(r => r.stage === 'Receipt') && (!acc || acc.status === 'Pending') && <ReceiptForm key={acc?.operatorRecordedAt ?? 'new'} s={s} shipped={shipped} nameOf={nameOf} />}
 
           {s.dispatchedAt && <WeightReport shipmentNo={s.shipmentNo} canReweigh={s.status === "Dispatched"} />}
-          <OpPanel title="Hàng trong chuyến" action={acc ? <StatusBadge kind="acceptance" value={acc.status} /> : undefined}>
+          <OpPanel title="Hàng trong chuyến" action={acc ? (acc.autoConfirmed ? <OpBadge tone="ok">Hệ thống tự xác nhận</OpBadge> : <StatusBadge kind="acceptance" value={acc.status} />) : undefined}>
             <OpTable
               rows={s.lines}
               rowKey={(l) => l.lineId}
@@ -106,7 +124,7 @@ function ShipmentView({ s }: { s: ShipmentResponse }) {
                 { label: 'Tiền hàng', value: <Money value={acc.goodsValue} /> },
                 ...(acc.deliveryFee ? [{ label: 'Phụ phí giao xa khi nghiệm thu', value: <Money value={acc.deliveryFee} /> }] : []),
                 { label: 'Trừ cọc', value: <Money value={acc.depositApplied} /> },
-                { label: 'Khách còn phải trả', value: <span className="op-inline"><Money value={acc.balanceDue} />{s.balance && <StatusBadge kind="payment" value={s.balance.status} />}</span>, total: true },
+                { label: debt ? 'Nhà hàng còn nợ' : 'Khách còn phải trả', value: <span className="op-inline"><Money value={acc.balanceDue} />{s.balance && !debt && <StatusBadge kind="payment" value={s.balance.status} />}</span>, total: true },
               ]} />
             )}
           </OpPanel>

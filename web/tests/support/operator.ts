@@ -663,8 +663,17 @@ export function mockOperator(api: Api): void {
   api.get('/api/operators/me', farm)
 
   // Lô và trang làm việc của Lô.
+  // Lọc theo giai đoạn như máy chủ (BatchListQuery.PhaseStatuses).
+  const PHASE_STATUSES: Record<string, string[]> = {
+    Prep: ['Draft', 'PendingApproval', 'NeedsRevision'],
+    Funding: ['Funding', 'Sourcing', 'Stocked'],
+    Farming: ['InProduction', 'Harvesting'],
+    Selling: ['Selling', 'ClosingNoStock', 'Liquidating', 'AwaitingSettlement', 'Settling', 'Settlement'],
+    Done: ['Closed', 'Rejected', 'Cancelled'],
+  }
   api.get('/api/operators/me/batches', (call) => {
-    const found = batches.filter((b) => (!call.query.status || b.status === call.query.status) && (!call.query.batchMode || b.batchMode === call.query.batchMode))
+    const phase = call.query.phase ? PHASE_STATUSES[call.query.phase] ?? [] : null
+    const found = batches.filter((b) => (!call.query.status || b.status === call.query.status) && (!phase || phase.includes(b.status)) && (!call.query.batchMode || b.batchMode === call.query.batchMode))
     return { items: found, page: Number(call.query.page ?? 1), pageSize: Number(call.query.pageSize ?? 50), total: found.length }
   })
   api.get(/^\/api\/operators\/me\/batches\/[^/]+$/, (call) => batches.find((b) => b.batchCode === codeIn(call)) ?? notFound('Lô'))

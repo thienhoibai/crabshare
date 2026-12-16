@@ -222,8 +222,8 @@ public sealed class MockBankEndToEndTests(MockBankFixture f) : IClassFixture<Moc
         }
         db.HoldingOperations.Add(new HoldingOperation
         {
-            HoldingCode = $"HO{Guid.NewGuid():N}"[..12], BatchId = batch.BatchId, Method = "Hộp RAS", StockedAt = now,
-            ExpectedEndDate = DateOnly.FromDateTime(now.UtcDateTime.AddDays(35)), ResponsibleUserId = batch.Farmer.UserId, Status = "Active", CreatedAt = now,
+            HoldingCode = $"HO{Guid.NewGuid():N}"[..12], BatchId = batch.BatchId, Method = "Hộp RAS", StockedAt = now.AddDays(-Br15Scenario.HoldingDaysElapsed),
+            ExpectedEndDate = DateOnly.FromDateTime(now.ToOffset(TimeSpan.FromHours(7)).DateTime), ResponsibleUserId = batch.Farmer.UserId, Status = "Active", CreatedAt = now,
         });
         await db.SaveChangesAsync();
         await db.Batches.Where(b => b.BatchId == batch.BatchId)

@@ -26,13 +26,14 @@ import BoxGridPicker, { mergePickerSlots } from './BoxGridPicker'
 type Mode = 'stock' | 'restock'
 type CaptureSource = 'rack-scan' | 'manual'
 
-export default function AssignBoxDialog({ code, boxes, crabs, allowRestock = true, presetSlot, presetReplaces, onClose }: {
+export default function AssignBoxDialog({ code, boxes, crabs, presetSlot, presetReplaces, allowRestock = true, onClose }: {
   code: string
   boxes: BoxStateResponse[]
   crabs: CrabUnitResponse[]
-  allowRestock?: boolean
   presetSlot?: string
   presetReplaces?: string
+  /** Nghiệp vụ đã bỏ thả bù: chỉ Lô cũ còn quỹ dự phòng hao hụt mới bật. */
+  allowRestock?: boolean
   onClose: () => void
 }) {
   const layout = useGet<BoxLayoutResponse>('/api/boxes/layout')
@@ -131,7 +132,7 @@ export default function AssignBoxDialog({ code, boxes, crabs, allowRestock = tru
       onClose={onClose}
       onConfirm={() => assign.mutate()}
     >
-      {unreplaced.length > 0 && (
+      {allowRestock && unreplaced.length > 0 && (
         <RadioCards<Mode> value={mode} onChange={setMode} options={[{ value: 'stock', label: 'Thả ban đầu' }, { value: 'restock', label: 'Thả bù', hint: 'Thay con đã chết' }]} />
       )}
       {waiting.length === 0 ? <OpNote tone="danger">Không còn con nào chờ xếp hộp.</OpNote> : (

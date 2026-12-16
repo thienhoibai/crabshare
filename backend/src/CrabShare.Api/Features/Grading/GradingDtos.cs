@@ -6,12 +6,18 @@ namespace CrabShare.Api.Features.Grading;
 /// Số đo nhập tay (BR-151, BR-153, BR-226): lượt đo Manual nhập khối lượng cân tay và chiều dài mai thước kẹp;
 /// lượt đo Station chỉ bổ sung số thước kẹp khi ảnh lỗi hoặc AI không chắc (khối lượng luôn lấy từ cân của trạm).
 /// </summary>
-public sealed class MeasurementValuesRequest
+public sealed class MeasurementValuesRequest : IValidatableObject
 {
-    [Range(typeof(decimal), "1", "5000")] public decimal? WeightG { get; set; }
-    [Range(typeof(decimal), "1", "30")] public decimal? CarapaceLengthCm { get; set; }
-    [Range(typeof(decimal), "1", "40")] public decimal? CarapaceWidthCm { get; set; }
-    [Range(typeof(decimal), "0", "50")] public decimal? EdgeBandMm { get; set; }
+    [Range(typeof(decimal), "30", "3000", ErrorMessage = "Khối lượng phải từ 30 đến 3.000 g.")] public decimal? WeightG { get; set; }
+    [Range(typeof(decimal), "3", "20", ErrorMessage = "Chiều dài mai phải từ 3 đến 20 cm.")] public decimal? CarapaceLengthCm { get; set; }
+    [Range(typeof(decimal), "4", "28", ErrorMessage = "Chiều rộng mai phải từ 4 đến 28 cm.")] public decimal? CarapaceWidthCm { get; set; }
+    [Range(typeof(decimal), "0", "20", ErrorMessage = "Dải mép phải từ 0 đến 20 mm.")] public decimal? EdgeBandMm { get; set; }
+
+    public IEnumerable<ValidationResult> Validate(ValidationContext validationContext)
+    {
+        if (CarapaceWidthCm is { } w && CarapaceLengthCm is { } l && w <= l)
+            yield return new ValidationResult("Chiều rộng mai phải lớn hơn chiều dài mai.", [nameof(CarapaceWidthCm)]);
+    }
 }
 
 public sealed class ApproveDecisionRequest

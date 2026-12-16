@@ -181,7 +181,8 @@ public sealed class MeasurementSessionsController(MeasurementSessionService sess
 
     [HttpPost("api/batches/{code}/start-harvest")]
     [EndpointSummary("Bắt đầu thu hoạch: Lô chuyển Harvesting, từng con được đưa qua trạm đo (BR-150)")]
-    public async Task<IActionResult> StartHarvest(string code, CancellationToken ct) => Ok(new { status = await sessions.StartHarvestAsync(code, ct) });
+    public async Task<IActionResult> StartHarvest(string code, [FromBody] CrabShare.Api.Features.Holding.StartHarvestRequest? req, CancellationToken ct)
+        => Ok(new { status = await sessions.StartHarvestAsync(code, ct, req) });
 
     [HttpPost("api/measurement-sessions")]
     [EndpointSummary("Mở lượt đo với mã cua trước khi đặt cua vào trạm (BR-224)")]

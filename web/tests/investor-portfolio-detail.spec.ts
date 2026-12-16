@@ -76,7 +76,7 @@ test('Lô đã chốt vốn: ba số tiền của tôi, tiến độ, các kho�
 
   // Phần gấp lại dùng lại dữ liệu đã tải ở đầu trang: mỗi endpoint chỉ gọi một lần, không ghi gì.
   expect(api.calls.map((c) => `${c.method} ${c.path}`).sort()).toEqual([
-    `GET /api/batches/${RUN}/money-summary`, `GET /api/batches/${RUN}/progress`, `GET /api/investor/portfolio/${RUN}`,
+    `GET /api/batches/${RUN}/harvest-notice`, `GET /api/batches/${RUN}/money-summary`, `GET /api/batches/${RUN}/progress`, `GET /api/investor/portfolio/${RUN}`,
   ])
 })
 

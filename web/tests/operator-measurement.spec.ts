@@ -310,12 +310,12 @@ test('Lô đang lưu nuôi: bắt đầu thu hoạch rồi mới đo được', 
   await page.getByRole('button', { name: 'Bắt đầu thu hoạch' }).click()
   const dialog = page.getByRole('dialog', { name: 'Bắt đầu thu hoạch' })
   await expect(dialog.getByText(`Lô ${CODE}`)).toBeVisible()
-  await expect(dialog.getByText('Lô chuyển sang đang thu hoạch và không quay lại được.')).toBeVisible()
+  await expect(dialog.getByText('Lô chuyển sang thu hoạch & phân hạng và không quay lại được.')).toBeVisible()
   await dialog.getByRole('button', { name: 'Bắt đầu thu hoạch' }).click()
 
   await expect(page.getByRole('status').filter({ hasText: 'Đã bắt đầu thu hoạch.' })).toBeVisible()
-  expect(api.sent('POST', `/api/batches/${CODE}/start-harvest`).map((c) => c.body)).toEqual([null])
-  await expect(page.locator('.op-heading').getByText('Đang thu hoạch')).toBeVisible()
+  expect(api.sent('POST', `/api/batches/${CODE}/start-harvest`).map((c) => c.body)).toEqual([{}])
+  await expect(page.locator('.op-heading').getByText('Đang thu hoạch & phân hạng')).toBeVisible()
   await expect(page.getByRole('heading', { name: 'Đo cua' })).toBeVisible()
   await expect(page.getByRole('button', { name: 'Bắt đầu thu hoạch' })).toHaveCount(0)
   // Lô sang thu hoạch thì có thêm mục bán có hoá đơn.

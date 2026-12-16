@@ -866,3 +866,39 @@ test('Đề nghị thêm nhà cung cấp, đặt tách nhiều đơn theo hạn 
   await expect(page.getByText('Đã chốt thiếu đơn mua nguồn và trả lại hạn mức.')).toBeVisible()
   expect(api.sent('POST', '/api/procurement-orders/PO-MULTI-01/close')[0]?.body).toEqual({ reason: 'Vựa hết hàng bù' })
 })
+
+test('tab Lưu nuôi với 1.000 hộp tự phân trang sơ đồ 3D theo cụm kệ, tìm nhanh tự nhảy trang và phân trang Danh sách hộp', async ({ page, api }) => {
+  const farmSlots = []
+  let id = 1
+  for (let rackNo = 1; rackNo <= 20; rackNo++) {
+    for (let tierNo = 1; tierNo <= 5; tierNo++) {
+      for (let colNo = 1; colNo <= 10; colNo++) {
+        farmSlots.push(boxOf(String(id).padStart(4, '0'), 'Available', { rowCode: 'A', rackNo, tierNo, columnNo: colNo }))
+        id++
+      }
+    }
+  }
+  api.get('/api/boxes/layout', () => boxLayoutOf(farmSlots))
+  api.get(`/api/batches/${CODE}/boxes`, [])
+
+  await page.goto(`/operator/batches/${CODE}/luu-nuoi`)
+
+  const pager3d = page.getByRole('navigation', { name: 'Phân trang sơ đồ 3D' })
+  await expect(pager3d).toBeVisible({ timeout: 15_000 })
+  await expect(pager3d).toContainText('Trang 1/10 · Kệ 1 – Kệ 2')
+  await expect(pager3d).toContainText('100 / 1.000 hộp')
+
+  // Tìm nhanh hộp 0875 (trên Kệ 18) -> 3D tự nhảy sang Trang 9/10 (Kệ 17 – Kệ 18).
+  await page.getByLabel('Tìm hộp trong Lô').fill('0875')
+  await expect(pager3d).toContainText('Trang 9/10 · Kệ 17 – Kệ 18')
+
+  // Xoá tìm kiếm rồi chuyển sang Danh sách hộp -> phân trang 100 hộp/trang thay vì vẽ cả 1.000 nút.
+  await page.getByLabel('Tìm hộp trong Lô').fill('')
+  await page.getByRole('button', { name: 'Danh sách hộp' }).click()
+  await expect(page.locator('.op-boxes button')).toHaveCount(100)
+  await expect(page.getByText('1–100 trong 1.000 hộp')).toBeVisible()
+
+  await page.getByRole('button', { name: 'Trang sau' }).click()
+  await expect(page.getByText('101–200 trong 1.000 hộp')).toBeVisible()
+  await expect(page.locator('.op-boxes button')).toHaveCount(100)
+})

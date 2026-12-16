@@ -1,8 +1,9 @@
 import { useEffect, useMemo, useRef, useState, type KeyboardEvent } from 'react'
-import { Check, CheckSquare, Eraser, Maximize2, Pencil, RotateCcw, Sparkles, Trash2, Wrench } from '../../../shared/ui/icons'
+import { Check, CheckSquare, ChevronLeft, ChevronRight, Eraser, Maximize2, Pencil, RotateCcw, Sparkles, Trash2, Wrench } from '../../../shared/ui/icons'
 import {
   Field, Input, NumberInput, OpBtn, OpConfirm, OpNote, Select,
 } from '../../../shared/ui/console'
+import Pager from '../Pager'
 import { PHASE_LEGEND, PHASE_STYLES } from './boxPalette'
 import type {
   AutoNumberOptions, BoxLayoutItem, BulkBoxItemPatch, HorizontalDir, NumberOrder, VerticalDir,
@@ -52,6 +53,10 @@ interface RackGroup {
   cols: number[]
   byCoord: Map<string, BoxLayoutItem>
 }
+
+const LOOSE_2D_PAGE_SIZE = 100
+const LARGE_ROW_RACK_THRESHOLD = 4
+const LARGE_ROW_BOX_THRESHOLD = 200
 
 export default function Rack2DView({
   items,
@@ -107,12 +112,15 @@ export default function Rack2DView({
   }, [positioned])
 
   const [activeRow, setActiveRow] = useState<string>(() => rowCodes[0] ?? (unpositioned.length ? '__unpositioned__' : ''))
-  // 'ALL' = xem toàn bộ các kệ trong Dãy cạnh nhau (giống trại thật); số kệ = xem 1 kệ.
+  // 'ALL' = xem toàn bộ các kệ trong Dãy cạnh nhau (cho dãy gọn); dãy nhiều kệ/hộp tự mở từng kệ để tránh cuộn ngang quá dài.
   const [activeRack, setActiveRack] = useState<number | 'ALL'>('ALL')
+  const [loosePage, setLoosePage] = useState(1)
+  const userChoseAllRef = useRef(false)
 
   useEffect(() => {
     if (activeRow === '__unpositioned__' && unpositioned.length > 0) return
     if (rowCodes.length > 0 && !rowCodes.includes(activeRow)) {
+      userChoseAllRef.current = false
       setActiveRow(rowCodes[0])
       setActiveRack('ALL')
     } else if (rowCodes.length === 0 && unpositioned.length > 0) {
@@ -120,19 +128,32 @@ export default function Rack2DView({
     }
   }, [rowCodes, unpositioned.length, activeRow])
 
-  // Khi tìm kiếm hoặc đổi chế độ 3D -> 2D, tự nhảy sang đúng Dãy/Kệ chứa ô đó.
+  const lastJumpKeyRef = useRef<string>('')
+  // Khi tìm kiếm hoặc đổi chế độ 3D -> 2D, tự nhảy sang đúng Dãy/Kệ/trang hộp lẻ chứa ô đó.
   useEffect(() => {
     const targetId = highlightedSlotId ?? selectedSlotId
-    if (!targetId) return
+    if (!targetId) {
+      lastJumpKeyRef.current = ''
+      return
+    }
+    const jumpKey = `${focusToken}:${highlightedSlotId ?? ''}:${selectedSlotId ?? ''}`
+    if (jumpKey === lastJumpKeyRef.current) return
+    lastJumpKeyRef.current = jumpKey
+
     const target = allFarmSlots.find((s) => s.slotId === targetId)
     if (!target) return
     if (!target.rowCode || !target.rackNo || !target.tierNo || !target.columnNo) {
       setActiveRow('__unpositioned__')
+      const idx = unpositioned.findIndex((s) => s.slotId === targetId)
+      if (idx >= 0) setLoosePage(Math.floor(idx / LOOSE_2D_PAGE_SIZE) + 1)
       return
     }
+    const targetRowSlots = positioned.filter((s) => s.rowCode === target.rowCode)
+    const targetRowRacks = new Set(targetRowSlots.map((s) => s.rackNo)).size
+    const targetRowIsLarge = targetRowRacks > LARGE_ROW_RACK_THRESHOLD || targetRowSlots.length > LARGE_ROW_BOX_THRESHOLD
     setActiveRow(target.rowCode)
-    setActiveRack((prev) => (prev === 'ALL' ? 'ALL' : target.rackNo!))
-  }, [focusToken, highlightedSlotId, selectedSlotId, allFarmSlots])
+    setActiveRack((prev) => (prev === 'ALL' && (!targetRowIsLarge || userChoseAllRef.current) ? 'ALL' : target.rackNo!))
+  }, [focusToken, highlightedSlotId, selectedSlotId, allFarmSlots, positioned, unpositioned])
 
   const racksInRow = useMemo(() => {
     if (activeRow === '__unpositioned__') return []
@@ -156,6 +177,18 @@ export default function Rack2DView({
     })
   }, [positioned, activeRow, rowCodes.length])
 
+  const rowTotalBoxes = useMemo(
+    () => racksInRow.reduce((sum, r) => sum + r.byCoord.size, 0),
+    [racksInRow],
+  )
+  const isLargeRow = racksInRow.length > LARGE_ROW_RACK_THRESHOLD || rowTotalBoxes > LARGE_ROW_BOX_THRESHOLD
+
+  useEffect(() => {
+    if (activeRack === 'ALL' && isLargeRow && !userChoseAllRef.current && racksInRow.length > 0) {
+      setActiveRack(racksInRow[0].rackNo)
+    }
+  }, [activeRack, isLargeRow, racksInRow])
+
   const visibleRacks = useMemo(
     () => (activeRack === 'ALL' ? racksInRow : racksInRow.filter((r) => r.rackNo === activeRack)),
     [racksInRow, activeRack],
@@ -163,14 +196,21 @@ export default function Rack2DView({
 
   useEffect(() => {
     if (activeRack !== 'ALL' && !racksInRow.some((r) => r.rackNo === activeRack)) {
-      setActiveRack('ALL')
+      setActiveRack(isLargeRow && racksInRow.length > 0 ? racksInRow[0].rackNo : 'ALL')
     }
-  }, [racksInRow, activeRack])
+  }, [racksInRow, activeRack, isLargeRow])
+
+  const loosePages = Math.max(1, Math.ceil(unpositioned.length / LOOSE_2D_PAGE_SIZE))
+  const safeLoosePage = Math.min(loosePage, loosePages)
+  const pagedUnpositioned = useMemo(
+    () => unpositioned.slice((safeLoosePage - 1) * LOOSE_2D_PAGE_SIZE, safeLoosePage * LOOSE_2D_PAGE_SIZE),
+    [unpositioned, safeLoosePage],
+  )
 
   const visibleCells = useMemo(() => {
-    if (activeRow === '__unpositioned__') return unpositioned
+    if (activeRow === '__unpositioned__') return pagedUnpositioned
     return visibleRacks.flatMap((r) => [...r.byCoord.values()])
-  }, [activeRow, unpositioned, visibleRacks])
+  }, [activeRow, pagedUnpositioned, visibleRacks])
 
   // Chế độ chọn nhiều & kéo chọn chuột
   const [multiSelectMode, setMultiSelectMode] = useState(false)
@@ -536,7 +576,7 @@ export default function Rack2DView({
                   role="tab"
                   aria-selected={activeRow === row}
                   className={`op-rack-pill ${activeRow === row ? 'is-on' : ''}`}
-                  onClick={() => { setActiveRow(row); setActiveRack('ALL'); setSelectedIds(new Set()) }}
+                  onClick={() => { userChoseAllRef.current = false; setActiveRow(row); setActiveRack('ALL'); setSelectedIds(new Set()) }}
                 >
                   Dãy {row} <small>({count})</small>
                 </button>
@@ -558,31 +598,91 @@ export default function Rack2DView({
 
         <div className="op-inline" style={{ justifyContent: 'space-between', flexWrap: 'wrap', gap: 8 }}>
           {activeRow !== '__unpositioned__' && racksInRow.length > 0 ? (
-            <div className="op-rack-pills" role="tablist" aria-label="Chọn kệ">
-              {racksInRow.length > 1 && (
-                <button
-                  type="button"
-                  role="tab"
-                  aria-selected={activeRack === 'ALL'}
-                  className={`op-rack-pill ${activeRack === 'ALL' ? 'is-on' : ''}`}
-                  onClick={() => setActiveRack('ALL')}
-                >
-                  {rowCodes.length > 1 ? `Cả dãy ${activeRow}` : 'Tất cả kệ'} ({racksInRow.length})
-                </button>
-              )}
-              {racksInRow.map((r) => (
-                <button
-                  key={r.rackNo}
-                  type="button"
-                  role="tab"
-                  aria-selected={activeRack === r.rackNo}
-                  className={`op-rack-pill ${activeRack === r.rackNo ? 'is-on' : ''}`}
-                  onClick={() => setActiveRack(r.rackNo)}
-                >
-                  {r.rackName} <small>({r.byCoord.size})</small>
-                </button>
-              ))}
-            </div>
+            racksInRow.length > 10 ? (() => {
+              const activeIdx = activeRack === 'ALL' ? -1 : racksInRow.findIndex((r) => r.rackNo === activeRack)
+              return (
+                <div className="op-inline" style={{ flexWrap: 'wrap', gap: 6 }} role="navigation" aria-label="Chọn kệ 2D">
+                  <button
+                    type="button"
+                    className="rd-iconbtn"
+                    disabled={activeIdx <= 0}
+                    onClick={() => {
+                      if (activeIdx > 0) {
+                        userChoseAllRef.current = false
+                        setActiveRack(racksInRow[activeIdx - 1].rackNo)
+                      }
+                    }}
+                    aria-label="Kệ trước"
+                  >
+                    <ChevronLeft size={18} />
+                  </button>
+                  <Select
+                    sm
+                    value={activeRack === 'ALL' ? 'ALL' : String(activeRack)}
+                    onChange={(e) => {
+                      const val = e.target.value
+                      if (val === 'ALL') {
+                        userChoseAllRef.current = true
+                        setActiveRack('ALL')
+                      } else {
+                        userChoseAllRef.current = false
+                        setActiveRack(Number(val))
+                      }
+                    }}
+                    aria-label="Chọn kệ"
+                  >
+                    {racksInRow.map((r) => (
+                      <option key={r.rackNo} value={String(r.rackNo)}>
+                        {r.rackName} ({r.byCoord.size} hộp)
+                      </option>
+                    ))}
+                    <option value="ALL">
+                      {rowCodes.length > 1 ? `Cả dãy ${activeRow}` : 'Tất cả kệ'} ({racksInRow.length} kệ · {rowTotalBoxes} hộp)
+                    </option>
+                  </Select>
+                  <button
+                    type="button"
+                    className="rd-iconbtn"
+                    disabled={activeIdx < 0 || activeIdx >= racksInRow.length - 1}
+                    onClick={() => {
+                      if (activeIdx >= 0 && activeIdx < racksInRow.length - 1) {
+                        userChoseAllRef.current = false
+                        setActiveRack(racksInRow[activeIdx + 1].rackNo)
+                      }
+                    }}
+                    aria-label="Kệ sau"
+                  >
+                    <ChevronRight size={18} />
+                  </button>
+                </div>
+              )
+            })() : (
+              <div className="op-rack-pills" role="tablist" aria-label="Chọn kệ">
+                {racksInRow.length > 1 && (
+                  <button
+                    type="button"
+                    role="tab"
+                    aria-selected={activeRack === 'ALL'}
+                    className={`op-rack-pill ${activeRack === 'ALL' ? 'is-on' : ''}`}
+                    onClick={() => { userChoseAllRef.current = true; setActiveRack('ALL') }}
+                  >
+                    {rowCodes.length > 1 ? `Cả dãy ${activeRow}` : 'Tất cả kệ'} ({racksInRow.length})
+                  </button>
+                )}
+                {racksInRow.map((r) => (
+                  <button
+                    key={r.rackNo}
+                    type="button"
+                    role="tab"
+                    aria-selected={activeRack === r.rackNo}
+                    className={`op-rack-pill ${activeRack === r.rackNo ? 'is-on' : ''}`}
+                    onClick={() => { userChoseAllRef.current = false; setActiveRack(r.rackNo) }}
+                  >
+                    {r.rackName} <small>({r.byCoord.size})</small>
+                  </button>
+                ))}
+              </div>
+            )
           ) : <span />}
 
           <div className="op-inline" style={{ flexWrap: 'wrap', gap: 6 }}>
@@ -765,7 +865,7 @@ export default function Rack2DView({
               <small>{unpositioned.length} hộp</small>
             </div>
             <div className="op-boxes">
-              {unpositioned.map(renderCell)}
+              {pagedUnpositioned.map(renderCell)}
               {isPlacingSingleBox && onPlaceLooseBox && (
                 <button
                   type="button"
@@ -779,6 +879,13 @@ export default function Rack2DView({
                 </button>
               )}
             </div>
+            <Pager
+              page={safeLoosePage}
+              pageSize={LOOSE_2D_PAGE_SIZE}
+              total={unpositioned.length}
+              unit="hộp"
+              onChange={setLoosePage}
+            />
           </div>
         ) : (
           <div className="op-rack-row">

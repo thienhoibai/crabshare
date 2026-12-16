@@ -181,6 +181,54 @@ public sealed class WorkflowEmailNotifierTests(OperatorDatabaseFixture fixture) 
     }
 
     [Fact]
+    public async Task Harvest_schedule_emails_reach_each_audience_with_working_links()
+    {
+        var s = await SeedAsync();
+        var adminEmail = $"admin-{Guid.NewGuid():N}"[..16] + "@gmail.com";
+        await using (var seed = fixture.OpenDb())
+        {
+            var admin = new AppUser { Email = adminEmail, FullName = "Quản Trị", PasswordHash = "x", Status = "Active" };
+            seed.AppUsers.Add(admin);
+            seed.AppUserRoles.Add(new AppUserRole { User = admin, RoleCode = "PlatformAdmin" });
+            await seed.SaveChangesAsync();
+        }
+        var fake = new CapturingEmailSender();
+        await using var db = fixture.OpenDb();
+        var notifier = new WorkflowEmailNotifier(db, fake, Options.Create(new EmailOptions { WebBaseUrl = "https://crabshare.vercel.app" }),
+            NullLogger<WorkflowEmailNotifier>.Instance);
+        var due = new DateOnly(2027, 1, 20);
+
+        await notifier.NotifyHarvestScheduleAsync(new HarvestNotice(s.BatchId, s.BatchCode, s.OperatorId, HarvestNoticeKind.EarlyHarvest, 6, due,
+            "Bệnh hoặc dấu hiệu yếu", ToOperator: false, ToAdmins: true, ToInvestors: true, ToBuyers: true), CancellationToken.None);
+        await notifier.NotifyHarvestScheduleAsync(new HarvestNotice(s.BatchId, s.BatchCode, s.OperatorId, HarvestNoticeKind.OverdueEscalated, 4, due,
+            null, ToOperator: true, ToAdmins: true, ToInvestors: true, ToBuyers: true), CancellationToken.None);
+        await notifier.NotifyHarvestScheduleAsync(new HarvestNotice(s.BatchId, s.BatchCode, s.OperatorId, HarvestNoticeKind.ExtensionApproved, 5, due.AddDays(5),
+            null, ToOperator: true, ToAdmins: false, ToInvestors: true, ToBuyers: true), CancellationToken.None);
+
+        // Thu hoạch sớm: Admin, hai nhà đầu tư và khách đặt trước; người nuôi tự bấm nên không nhận.
+        Assert.Contains(fake.Sent, m => m.To == adminEmail && m.Subject.Contains("thu hoạch sớm 6 ngày") && m.TextBody.Contains("Bệnh hoặc dấu hiệu yếu"));
+        Assert.Equal(2, fake.Sent.Count(m => (m.To == s.Inv1Email || m.To == s.Inv2Email) && m.Subject.Contains("bắt đầu thu hoạch")));
+        Assert.Contains(fake.Sent, m => m.To == s.CustomerEmail && m.Subject.Contains("sẵn sớm hơn"));
+        Assert.DoesNotContain(fake.Sent, m => m.To == s.OwnerEmail && m.Subject.Contains("sớm"));
+
+        // Quá hạn hơn ngưỡng: mọi bên đều nhận, người nuôi được dặn gọi bên cam kết thu mua (nếu Lô có).
+        Assert.Contains(fake.Sent, m => m.To == s.OwnerEmail && m.Subject.Contains("quá hạn 4 ngày, đã báo Admin"));
+        Assert.Contains(fake.Sent, m => m.To == adminEmail && m.Subject.Contains("quá hạn thu hoạch 4 ngày"));
+        Assert.Equal(2, fake.Sent.Count(m => (m.To == s.Inv1Email || m.To == s.Inv2Email) && m.Subject.Contains("chậm thu hoạch 4 ngày")));
+        Assert.Contains(fake.Sent, m => m.To == s.CustomerEmail && m.Subject.Contains("giao trễ"));
+
+        // Gia hạn được duyệt: người nuôi, nhà đầu tư, khách; ngày mới nằm trong thư.
+        Assert.Contains(fake.Sent, m => m.To == s.OwnerEmail && m.Subject.Contains("được gia hạn 5 ngày"));
+        Assert.Contains(fake.Sent, m => m.To == s.CustomerEmail && m.Subject.Contains("dời ngày") && m.TextBody.Contains("25/01/2027"));
+        Assert.DoesNotContain(fake.Sent, m => m.To == adminEmail && m.Subject.Contains("gia hạn"));
+
+        // Liên kết trỏ tới trang có thật của từng bên.
+        Assert.All(fake.Sent.Where(m => m.To == s.CustomerEmail), m => Assert.Contains("https://crabshare.vercel.app/khach", m.HtmlBody));
+        Assert.All(fake.Sent.Where(m => m.To == s.Inv1Email), m => Assert.Contains($"/nha-dau-tu/danh-muc/{s.BatchCode}", m.HtmlBody));
+        Assert.All(fake.Sent.Where(m => m.To == s.OwnerEmail), m => Assert.Contains($"/operator/batches/{s.BatchCode}", m.HtmlBody));
+    }
+
+    [Fact]
     public async Task Continues_sending_to_other_investors_even_if_one_recipient_fails()
     {
         var s = await SeedAsync();

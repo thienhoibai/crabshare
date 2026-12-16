@@ -4,23 +4,31 @@ import { useState } from 'react'
 import { LayoutGrid, Plus } from '../../shared/ui/icons'
 import type { OperatorResponse, PagedResultOfBatchResponse } from '../../shared/api/api.gen'
 import {
-  OpBadge, OpEmpty, OpHeading, OpPanel, OpRow, QueryView, Select, StatusBadge, crabImg, formatDate, label, tone, useGet,
+  OpBadge, OpEmpty, OpHeading, OpPanel, OpRow, OpTabs, QueryView, Select, StatusBadge, crabImg, formatDate, label, tone, useGet,
 } from '../../shared/ui/console'
 import { num } from './opA'
 import Pager from './Pager'
 import SuspendedOperatorBanner from './SuspendedOperatorBanner'
 
-/** Các trạng thái mà bộ lọc của API nhận (BatchListQuery). */
-const STATUSES = ['Draft', 'PendingApproval', 'NeedsRevision', 'Funding', 'Sourcing', 'InProduction', 'Harvesting', 'Selling', 'Settlement', 'Closed', 'Rejected', 'Cancelled']
+/** Giai đoạn của Lô — mỗi giai đoạn gộp nhiều trạng thái (BatchListQuery.Phase). */
+const PHASES = [
+  { key: '', label: 'Tất cả' },
+  { key: 'Prep', label: 'Chuẩn bị' },
+  { key: 'Funding', label: 'Gọi vốn & mua nguồn' },
+  { key: 'Farming', label: 'Nuôi & thu hoạch' },
+  { key: 'Selling', label: 'Bán & quyết toán' },
+  { key: 'Done', label: 'Đã kết thúc' },
+] as const
+type Phase = (typeof PHASES)[number]['key']
 const PAGE_SIZE = 20
 
 export default function OperatorBatches() {
-  const [status, setStatus] = useState('')
+  const [phase, setPhase] = useState<Phase>('')
   const [batchMode, setBatchMode] = useState('')
   const [page, setPage] = useState(1)
   const operator = useGet<OperatorResponse>('/api/operators/me', undefined, { retry: false })
-  const batches = useGet<PagedResultOfBatchResponse>('/api/operators/me/batches', { status, batchMode, page, pageSize: PAGE_SIZE })
-  const filtered = !!status || !!batchMode
+  const batches = useGet<PagedResultOfBatchResponse>('/api/operators/me/batches', { phase, batchMode, page, pageSize: PAGE_SIZE })
+  const filtered = !!phase || !!batchMode
   const suspended = operator.data?.status === 'Suspended'
 
   return (
@@ -34,10 +42,7 @@ export default function OperatorBatches() {
       {suspended && operator.data && <SuspendedOperatorBanner operator={operator.data} />}
 
       <div className="op-toolbar">
-        <Select value={status} onChange={(e) => { setStatus(e.target.value); setPage(1) }} aria-label="Lọc theo trạng thái">
-          <option value="">Mọi trạng thái</option>
-          {STATUSES.map((s) => <option key={s} value={s}>{label('batch', s)}</option>)}
-        </Select>
+        <OpTabs items={PHASES} value={phase} onChange={(k) => { setPhase(k); setPage(1) }} label="Lọc theo giai đoạn" />
         <Select value={batchMode} onChange={(e) => { setBatchMode(e.target.value); setPage(1) }} aria-label="Lọc theo phương thức">
           <option value="">Mọi phương thức</option>
           {['P', 'T', 'A'].map((m) => <option key={m} value={m}>{label('batchMode', m)}</option>)}

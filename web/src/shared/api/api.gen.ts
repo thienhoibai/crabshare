@@ -16,6 +16,8 @@ export interface AcceptanceResponse {
   balanceDueAt: string | null
   balancePaidAt: string | null
   deliveryFee?: number | null
+  autoConfirmAt?: string | null
+  autoConfirmed?: boolean
 }
 
 export interface AccountProfileResponse {
@@ -1182,6 +1184,12 @@ export interface EvidenceVerdictRequest {
   note: string
 }
 
+export interface ExcludedCrabOutcome {
+  crabCode: string
+  outcome: string
+  note?: string | null
+}
+
 export interface ExploreBatchResponse {
   batchCode: string
   batchMode: string
@@ -1515,6 +1523,33 @@ export interface GrantQcRequest {
   userId?: number
 }
 
+export interface HarvestNoticeResponse {
+  batchCode: string
+  kind: string
+  originalDueDate: string | null
+  dueDate: string | null
+  days: number
+  reason: string | null
+}
+
+export interface HarvestWindowResponse {
+  stockedOn: string
+  dueDate: string
+  earliestDate: string
+  maxDate: string
+  minDays: number
+  maxDays: number
+  toleranceDays: number
+  escalateDays: number
+  daysToDue: number
+  tooEarly: boolean
+  requiresReason: boolean
+  canRequestExtension: boolean
+  maxExtensionDays: number
+  extension: HoldingExtensionResponse | null
+  earlyHarvestReason: string | null
+}
+
 export interface HeartbeatMessage {
   deviceCode: string
   firmwareVersion?: string | null
@@ -1533,6 +1568,32 @@ export interface HeartbeatResponse {
 
 export interface HoldDecisionRequest {
   reason: string
+}
+
+export interface HoldingExtensionDecisionRequest {
+  approve?: boolean
+  note?: string | null
+}
+
+export interface HoldingExtensionRequest {
+  days?: number
+  reasonCode: string
+  reasonNote?: string | null
+}
+
+export interface HoldingExtensionResponse {
+  id: number
+  batchCode: string
+  batchTitle: string
+  status: string
+  days: number
+  reasonCode: string
+  reason: string
+  previousEndDate: string
+  newEndDate: string
+  requestedAt: string
+  decidedAt: string | null
+  decisionNote: string | null
 }
 
 export interface HoldingResponse {
@@ -2966,6 +3027,10 @@ export interface ResolveAlertRequest {
   note: string
 }
 
+export interface ResolveExcludedCrabsRequest {
+  crabs: ExcludedCrabOutcome[]
+}
+
 export interface ResolveShortageIncidentRequest {
   decision: string
   reason: string
@@ -3347,6 +3412,7 @@ export interface ShipmentResponse {
   balance: BalancePaymentResponse | null
   traceCode: string | null
   reviews?: ShipmentReviewDto[] | null
+  unresolvedCrabCodes?: string[] | null
 }
 
 export interface ShipmentReviewDto {
@@ -3477,6 +3543,12 @@ export interface SpecResponse {
 
 export interface SplitTranchesRequest {
   tranches: TrancheRequest[]
+}
+
+export interface StartHarvestRequest {
+  reasonCode?: string | null
+  reasonNote?: string | null
+  evidenceId?: number | null
 }
 
 export interface StationGrantChange {

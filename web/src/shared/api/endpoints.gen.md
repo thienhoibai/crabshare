@@ -32,7 +32,7 @@ Kiểu dữ liệu ở `api.gen.ts`. `[form]` là multipart/form-data.
 | Method | Path | Query | Body | Trả về | Ghi chú |
 |---|---|---|---|---|---|
 | GET | `/api/admin/batches/{code}` |  |  | AdminBatchResponse | Xem hồ sơ lô để quản trị |
-| GET | `/api/admin/batches` | Status, BatchMode, Page, PageSize |  | PagedResultOfAdminBatchResponse | Liệt kê các lô dành cho quản trị viên |
+| GET | `/api/admin/batches` | Status, BatchMode, Phase, Page, PageSize |  | PagedResultOfAdminBatchResponse | Liệt kê các lô dành cho quản trị viên |
 | POST | `/api/admin/batches/{code}/approve` |  | ApproveBatchRequest | AdminBatchResponse | Phê duyệt lô |
 | POST | `/api/admin/batches/{code}/reject` |  | RejectBatchRequest | AdminBatchResponse | Từ chối lô |
 | POST | `/api/admin/batches/{code}/request-revision` |  | RejectBatchRequest | AdminBatchResponse | Yêu cầu chỉnh sửa hồ sơ lô |
@@ -148,7 +148,7 @@ Kiểu dữ liệu ở `api.gen.ts`. `[form]` là multipart/form-data.
 | GET | `/api/batches/{code}` |  |  |  | Xem thông tin lô theo mã |
 | GET | `/api/batches` | Scope, CrabType, BatchMode, Latitude, Longitude, Page, PageSize |  | PagedResultOfExploreBatchResponse | WF-03/04 — Lô đang gọi vốn hoặc nhận đặt trước (BR-056, BR-084) |
 | GET | `/api/operators/me/batches/{code}` |  |  | BatchResponse | Xem chi tiết một lô của hộ nuôi |
-| GET | `/api/operators/me/batches` | Status, BatchMode, Page, PageSize |  | PagedResultOfBatchResponse | Liệt kê các lô của hộ nuôi |
+| GET | `/api/operators/me/batches` | Status, BatchMode, Phase, Page, PageSize |  | PagedResultOfBatchResponse | Liệt kê các lô của hộ nuôi |
 | GET | `/api/public/farms` |  |  | PublicFarmProfile[] |  |
 | GET | `/api/specs` | crabType |  | SpecResponse[] | Bảng quy cách hàng (SKU) dùng cho chào giá và đặt trước (BR-043) |
 | POST | `/api/batches/{code}/actual-costs` |  | CostActualRequest |  | Ghi chi phí thực tế kèm chứng từ (BR-037) |
@@ -249,10 +249,11 @@ Kiểu dữ liệu ở `api.gen.ts`. `[form]` là multipart/form-data.
 | POST | `/api/delivery-tranches/{id}/schedule` |  | ScheduleChangeRequest |  |  |
 | POST | `/api/delivery-tranches/{id}/shipments` |  | CreateShipmentRequest | ShipmentResponse | Lập chuyến giao cho đợt; bù cua còn thiếu, cho phép thay cua cùng size hạng cao hơn; phát QR đơn |
 | POST | `/api/shipments/{shipmentNo}/acceptance/confirm` |  |  | ShipmentResponse | Khách xác nhận nghiệm thu: tiền hàng, trừ cọc, phần còn lại qua VietQR, hoá đơn đợt (BR-166 – BR-171) |
-| POST | `/api/shipments/{shipmentNo}/acceptance/refuse` |  | RefuseDeliveryRequest | ShipmentResponse | Khách từ chối nhận: mất cọc, cua quay về để bán lại (BR-169) |
+| POST | `/api/shipments/{shipmentNo}/acceptance/refuse` |  | RefuseDeliveryRequest | ShipmentResponse | Khách từ chối nhận: mất cọc, cua trên chuyến quay về để bán lại (BR-169) |
 | POST | `/api/shipments/{shipmentNo}/buyer-receipt/reply` |  | ShipmentReplyRequest | ShipmentResponse |  |
 | POST | `/api/shipments/{shipmentNo}/buyer-receipt` |  | BuyerReceiptRequest | ShipmentResponse |  |
 | POST | `/api/shipments/{shipmentNo}/dispatch` |  | DispatchRequest | ShipmentResponse | Xuất hàng, cân lần một theo từng dòng (BR-164) |
+| POST | `/api/shipments/{shipmentNo}/excluded-crabs/resolve` |  | ResolveExcludedCrabsRequest | ShipmentResponse | Người nuôi đối soát cua bị trả hoặc thiếu sau khi chốt chuyến: về lại trại (Returned) hoặc chết/mất khi vận chuyển (Lost) |
 | POST | `/api/shipments/{shipmentNo}/receipt` |  | ReceiptRequest | ShipmentResponse | Ghi cân lần hai khi nhận và lập biên bản nghiệm thu chờ khách xác nhận (BR-165) |
 | POST | `/api/shipments/{shipmentNo}/reweigh` |  | ReweighRequest |  |  |
 | POST | `/api/shipments/{shipmentNo}/shortage/reply` |  | ShipmentReplyRequest | ShipmentResponse |  |
@@ -399,6 +400,16 @@ Kiểu dữ liệu ở `api.gen.ts`. `[form]` là multipart/form-data.
 | POST | `/api/admin/grade-rule-sets` |  | CreateRuleSetRequest | GradeRuleSetResponse | Tạo bản nháp bộ quy tắc mới (chép bộ đang áp dụng nếu không gửi quy tắc) |
 | PUT | `/api/admin/grade-rule-sets/{id}/rules` |  | ReplaceRulesRequest | GradeRuleSetResponse | Cập nhật quy tắc trong bộ phân hạng |
 
+## HarvestSchedule
+
+| Method | Path | Query | Body | Trả về | Ghi chú |
+|---|---|---|---|---|---|
+| GET | `/api/admin/holding-extensions` | status |  | HoldingExtensionResponse[] | Admin xem các đề nghị gia hạn lưu nuôi |
+| GET | `/api/batches/{code}/harvest-notice` |  |  | HarvestNoticeResponse | Thay đổi lịch thu hoạch đáng báo cho khách đặt trước và nhà đầu tư (sớm, gia hạn, quá hạn) |
+| GET | `/api/batches/{code}/harvest-window` |  |  | HarvestWindowResponse | Cửa sổ thu hoạch của Lô lưu nuôi: ngày đến hạn, sớm nhất, tối đa và đề nghị gia hạn |
+| POST | `/api/admin/holding-extensions/{id}/decision` |  | HoldingExtensionDecisionRequest | HoldingExtensionResponse | Admin duyệt hoặc từ chối đề nghị gia hạn lưu nuôi |
+| POST | `/api/batches/{code}/holding/extension` |  | HoldingExtensionRequest | HoldingExtensionResponse | Người nuôi xin gia hạn lưu nuôi (mỗi Lô được duyệt một lần, không vượt số ngày nuôi tối đa) |
+
 ## Health
 
 | Method | Path | Query | Body | Trả về | Ghi chú |
@@ -451,7 +462,7 @@ Kiểu dữ liệu ở `api.gen.ts`. `[form]` là multipart/form-data.
 | GET | `/api/batches/{code}/measurement-sessions` | Page, PageSize, search, status, stationCode |  | PagedResultOfSessionResponse |  |
 | GET | `/api/measurement-sessions/{sessionNo}` |  |  | SessionResponse | Xem phiên đo theo mã |
 | POST | `/api/batches/{code}/gradeai-labels` |  | GradeAiLabelsRequest | GradeAiLabelsResponse | Gắn số cua theo lô cho trạm GradeAI |
-| POST | `/api/batches/{code}/start-harvest` |  |  |  | Bắt đầu thu hoạch: Lô chuyển Harvesting, từng con được đưa qua trạm đo (BR-150) |
+| POST | `/api/batches/{code}/start-harvest` |  | StartHarvestRequest | null |  | Bắt đầu thu hoạch: Lô chuyển Harvesting, từng con được đưa qua trạm đo (BR-150) |
 | POST | `/api/measurement-sessions/{sessionNo}/cancel` |  |  | SessionResponse | Hủy phiên đo |
 | POST | `/api/measurement-sessions/{sessionNo}/remeasure` |  | RemeasureSessionRequest | SessionResponse | Mở lượt cân lại cùng mã cua, giữ nguyên kết quả và ảnh của lượt cũ |
 | POST | `/api/measurement-sessions` |  | OpenSessionRequest | SessionResponse | Mở lượt đo với mã cua trước khi đặt cua vào trạm (BR-224) |
