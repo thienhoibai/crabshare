@@ -32,8 +32,9 @@ export async function loadVnProvinces(): Promise<VnProvince[]> {
   return list
 }
 
-function useProvinceDirectory() {
-  return useQuery({ queryKey: ['vn-admin-directory', '2026-12-01'], queryFn: loadVnProvinces, staleTime: Infinity, retry: false })
+export function useVnProvinceDirectory() {
+  const query = useQuery({ queryKey: ['vn-admin-directory', '2026-12-01'], queryFn: loadVnProvinces, staleTime: Infinity, retry: false })
+  return { ...query, provinces: query.data ?? emptyProvinces }
 }
 
 function normalize(text: string) {
@@ -460,7 +461,7 @@ export function VnAddressPicker({
   ids?: { province?: string; ward?: string; street?: string }
   onFieldBlur?: (field: 'province' | 'ward' | 'street') => void
 }) {
-  const directory = useProvinceDirectory()
+  const directory = useVnProvinceDirectory()
   const autoProvinceId = useId()
   const autoWardId = useId()
   const autoStreetId = useId()
@@ -560,5 +561,5 @@ export function VnAddressPicker({
 }
 
 export function useVnProvinces() {
-  return useProvinceDirectory().data ?? emptyProvinces
+  return useVnProvinceDirectory().data ?? emptyProvinces
 }

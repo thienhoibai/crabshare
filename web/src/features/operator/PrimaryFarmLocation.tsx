@@ -1,7 +1,7 @@
 import { useState } from 'react'
 import type { OperatorResponse, PartySiteResponse, SiteRequest } from '../../shared/api/api.gen'
-import { OpBtn, OpConfirm, OpPanel, QueryView, useGet, useSend } from '../../shared/ui/console'
-import { findVnProvince, parseVnAddress, useVnProvinces } from '../../shared/party/VnAddressPicker'
+import { OpBtn, OpConfirm, OpLoading, OpPanel, QueryView, useGet, useSend } from '../../shared/ui/console'
+import { findVnProvince, parseVnAddress, useVnProvinceDirectory } from '../../shared/party/VnAddressPicker'
 import { AddressPinPicker } from '../../shared/party/AddressPinPicker'
 import type { MapPosition } from '../../shared/party/LocationMap'
 
@@ -10,7 +10,7 @@ function ConfirmLocation({ application, site, onClose }: {
   site?: PartySiteResponse
   onClose: () => void
 }) {
-  const provinces = useVnProvinces()
+  const { provinces, isPending: provincesPending } = useVnProvinceDirectory()
   const address = parseVnAddress(provinces, application.farmAddress)
   const province = findVnProvince(provinces, address.provinceName)
   const center = province ? { latitude: province.lat, longitude: province.lng } : { latitude: 16.05, longitude: 108.2 }
@@ -40,9 +40,13 @@ function ConfirmLocation({ application, site, onClose }: {
       }}
     >
       <p>{application.farmAddress}</p>
-      <AddressPinPicker kind="farm" streetLine={address.streetLine}
-        locality={[address.wardName, address.provinceName].filter(Boolean).join(', ')}
-        center={center} initialZoom={province ? 10 : 6} position={position} onSelect={setPosition} disabled={save.isPending} />
+      {provincesPending ? (
+        <OpLoading label="Đang tải danh mục địa chỉ…" />
+      ) : (
+        <AddressPinPicker kind="farm" streetLine={address.streetLine}
+          locality={[address.wardName, address.provinceName].filter(Boolean).join(', ')}
+          center={center} initialZoom={province ? 10 : 6} position={position} onSelect={setPosition} disabled={save.isPending} />
+      )}
     </OpConfirm>
   )
 }
