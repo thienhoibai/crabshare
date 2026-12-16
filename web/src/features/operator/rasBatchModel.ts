@@ -40,6 +40,36 @@ export function defaultInputWeightBracketId(crabType?: string | null): InputWeig
 
 export const MIN_MODE_P_QUANTITY = 10
 export const MODE_P_MIN_VIABLE_RATIO_PCT = 80
+export const DEFAULT_FUNDING_WINDOW_DAYS = 7
+export const MAX_FUNDING_WINDOW_DAYS = 60
+
+export function addDaysIso(isoDate: string, days: number): string {
+  const m = /^(\d{4})-(\d{2})-(\d{2})$/.exec(isoDate)
+  if (!m) return isoDate
+  const d = new Date(Date.UTC(Number(m[1]), Number(m[2]) - 1, Number(m[3]) + days))
+  return d.toISOString().slice(0, 10)
+}
+
+export function isoToVnDate(isoDateTime?: string | null): string {
+  if (!isoDateTime) return ''
+  const parsed = new Date(isoDateTime)
+  if (Number.isNaN(parsed.getTime())) return ''
+  return new Intl.DateTimeFormat('en-CA', { timeZone: 'Asia/Ho_Chi_Minh' }).format(parsed)
+}
+
+export function fundingDeadlineDateToIso(isoDate: string): string {
+  return `${isoDate}T23:59:00+07:00`
+}
+
+export function validateFundingDeadlineDate(isoDate: string, todayIso: string): string | undefined {
+  if (!isoDate) return 'Chọn hạn góp vốn cho lô.'
+  if (!/^\d{4}-\d{2}-\d{2}$/.test(isoDate)) return 'Ngày hạn góp vốn không hợp lệ.'
+  const minDate = addDaysIso(todayIso, 1)
+  const maxDate = addDaysIso(todayIso, MAX_FUNDING_WINDOW_DAYS)
+  if (isoDate < minDate) return 'Hạn góp vốn phải từ ngày mai trở đi.'
+  if (isoDate > maxDate) return `Hạn góp vốn tối đa trong vòng ${MAX_FUNDING_WINDOW_DAYS} ngày tới.`
+  return undefined
+}
 
 /** Số con tối thiểu để mở lô P (80% sản lượng, làm tròn lên nguyên con, khớp BatchService.ApplyCostTotals). */
 export function minViableCrabsFor(plannedQuantity: number): number {
@@ -75,13 +105,13 @@ export function assessOutputSizeForInput(
   if (to != null && (inclusiveUpper ? to < bracket.minG : to <= bracket.minG)) {
     return {
       status: 'blocked_smaller',
-      message: `Nhỏ hơn cỡ cua đầu vào (${bracket.label}). Cua sau nuôi không thể giảm ký về cỡ ${spec.sizeCode}.`,
+      message: `Nhỏ hơn cỡ cua đầu vào (${bracket.label}). Cua sau nuôi không thể giảm ký về khoảng này.`,
     }
   }
   if (to != null && to <= bracket.midpointG) {
     return {
       status: 'warn_borderline_low',
-      message: `Cua đầu vào ${bracket.label} sau nuôi thường vượt ngưỡng cỡ ${spec.sizeCode}; nên nhập thêm cỡ lớn hơn.`,
+      message: `Cua đầu vào ${bracket.label} sau nuôi thường vượt khoảng này; nên nhập thêm khoảng lớn hơn.`,
     }
   }
   if (from != null && from > bracket.maxG * 1.5) {

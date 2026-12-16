@@ -889,8 +889,10 @@ public sealed class BatchLifecycleTests(Br15Fixture f) : IClassFixture<Br15Fixtu
         var inFlightOrderNo = inFlightOrder.GetProperty("orderNo").GetString()!;
         var inFlightRef = inFlightOrder.GetProperty("deposit").GetProperty("referenceCode").GetString()!;
 
-        // Góp nốt 1.500.000 đ đạt đủ 100% vốn mục tiêu -> Chủ hộ mở Lô sớm thành công.
+        // Góp nốt 1.500.000 đ đạt đủ 100% vốn mục tiêu -> money-summary báo đủ 100% trước khi chốt -> Chủ hộ mở Lô sớm thành công.
         await Br15Scenario.ConfirmedContributionAsync(f, batchId, 1_500_000L);
+        var fundingMoney = await Br15Fixture.Body(await farmerClient.GetAsync($"/api/batches/{code}/money-summary"));
+        Assert.Equal(4_500_000L, fundingMoney.GetProperty("batch").GetProperty("contributed").GetInt64());
         var earlyOpened = await Br15Fixture.Body(await farmerClient.PostAsync($"/api/batches/{code}/open-early", null));
         Assert.Equal("CapitalClosed", earlyOpened.GetProperty("outcome").GetString());
         Assert.Equal(4_500_000L, earlyOpened.GetProperty("confirmedCapital").GetInt64());

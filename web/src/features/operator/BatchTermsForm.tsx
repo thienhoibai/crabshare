@@ -47,19 +47,25 @@ import {
   CA_MAU_CRAB_ARCHETYPES,
   DEFAULT_BASE_REMUNERATION_PCT,
   DEFAULT_COST_NORM_CONFIG,
+  DEFAULT_FUNDING_WINDOW_DAYS,
   DEFAULT_SURVIVAL_THRESHOLD_PCT,
   MAX_BASE_REMUNERATION_PCT,
+  MAX_FUNDING_WINDOW_DAYS,
   MAX_SURVIVAL_THRESHOLD_PCT,
   MIN_BASE_REMUNERATION_PCT,
   MIN_MODE_P_QUANTITY,
   MIN_SURVIVAL_THRESHOLD_PCT,
   MODE_P_MIN_VIABLE_RATIO_PCT,
+  addDaysIso,
   assessOutputSizeForInput,
   computeRemunerationTiersPreview,
   crabTypeShortLabel,
   defaultInputWeightBracketId,
+  fundingDeadlineDateToIso,
   inputWeightBracketById,
+  isoToVnDate,
   rasCycleBounds,
+  validateFundingDeadlineDate,
 } from './rasBatchModel'
 
 const ALLOWED_NEW_CRAB_TYPES = new Set<string>(CA_MAU_CRAB_ARCHETYPES.map((a) => a.value))
@@ -91,6 +97,7 @@ type FormState = {
   supplierPartyId: number | null
   supplierName: string
   supplierPhone: string
+  fundingDeadlineDate: string
   costPlan: RasCostPlanDraft
   offers: OfferDrafts
   deliveryRadiusKm: number | null
@@ -141,6 +148,7 @@ function initial(b: BatchResponse | null): FormState {
   })
 
   const costPlan = initialCostPlanDraft(b)
+  const defaultDeadlineDate = addDaysIso(todayIso(), DEFAULT_FUNDING_WINDOW_DAYS)
   return {
     dispatchSiteId: b?.dispatchSite ? String(b.dispatchSite.siteId) : '',
     crabType,
@@ -150,6 +158,7 @@ function initial(b: BatchResponse | null): FormState {
     supplierPartyId: b?.plannedSupplier?.partyId ?? null,
     supplierName: b?.plannedSupplier?.legalName ?? '',
     supplierPhone: b?.plannedSupplier?.phone ? formatVnPhone(b.plannedSupplier.phone) : '',
+    fundingDeadlineDate: b?.fundingDeadline ? isoToVnDate(b.fundingDeadline) || defaultDeadlineDate : defaultDeadlineDate,
     costPlan,
     offers,
     deliveryRadiusKm: b?.deliveryRadiusKm ?? DEFAULT_DELIVERY_KM,
@@ -188,6 +197,10 @@ export default function BatchTermsForm({
         supplierPartyId: typeof restored.current.form.supplierPartyId === 'number' ? restored.current.form.supplierPartyId : null,
         supplierName: typeof restored.current.form.supplierName === 'string' ? restored.current.form.supplierName : '',
         supplierPhone: typeof restored.current.form.supplierPhone === 'string' ? restored.current.form.supplierPhone : '',
+        fundingDeadlineDate:
+          typeof restored.current.form.fundingDeadlineDate === 'string' && restored.current.form.fundingDeadlineDate
+            ? restored.current.form.fundingDeadlineDate
+            : base.fundingDeadlineDate,
         deliveryRadiusKm: restored.current.form.deliveryRadiusKm,
         offers: Object.fromEntries(Object.entries(restored.current.form.offers).filter(([, row]) => row?.pricePerKg != null)),
         survivalThresholdPct: restored.current.form.survivalThresholdPct ?? base.survivalThresholdPct,
@@ -201,6 +214,7 @@ export default function BatchTermsForm({
   const [qtyTouched, setQtyTouched] = useState(false)
   const [daysTouched, setDaysTouched] = useState(false)
   const [radiusTouched, setRadiusTouched] = useState(false)
+  const [fundingDeadlineTouched, setFundingDeadlineTouched] = useState(false)
   const [supplierTouched, setSupplierTouched] = useState({ name: false, phone: false })
   const [termsOpen, setTermsOpen] = useState(false)
   const [attempted, setAttempted] = useState(false)
@@ -296,6 +310,11 @@ export default function BatchTermsForm({
   const normalizedSupplierPhone = normalizeVnPhone(f.supplierPhone)
   const showSupplierNameError = supplierTouched.name || attempted ? supplierNameError : undefined
   const showSupplierPhoneError = supplierTouched.phone || attempted ? supplierPhoneError : undefined
+  const today = todayIso()
+  const minFundingDate = addDaysIso(today, 1)
+  const maxFundingDate = addDaysIso(today, MAX_FUNDING_WINDOW_DAYS)
+  const fundingDeadlineError = validateFundingDeadlineDate(f.fundingDeadlineDate, today)
+  const showFundingDeadlineError = fundingDeadlineTouched || attempted ? fundingDeadlineError : undefined
   const costMetrics = computeCostPlanMetrics(f.costPlan, f.plannedQuantity, daysError ? null : holdingDays, costNorms)
   const prices = prepareOffers(specs.data, f.offers, costMetrics.inputBracket)
   const deliveryError = f.deliveryRadiusKm == null
@@ -308,7 +327,7 @@ export default function BatchTermsForm({
     f.baseRemunerationPct > MAX_BASE_REMUNERATION_PCT || f.baseRemunerationPct !== Number(f.baseRemunerationPct.toFixed(2))
   const tierPreview = computeRemunerationTiersPreview(f.survivalThresholdPct, f.baseRemunerationPct)
   const planInvalid = !f.title.trim() || !f.plannedQuantity || tooFewCrabs || overBoxes || !!daysError || !!supplierNameError || !!supplierPhoneError
-  const formInvalid = planInvalid || costMetrics.errors.length > 0 || !specs.isSuccess || prices.invalid || !!deliveryError ||
+  const formInvalid = planInvalid || costMetrics.errors.length > 0 || !!fundingDeadlineError || !specs.isSuccess || prices.invalid || !!deliveryError ||
     survivalInvalid || remunInvalid
 
   const focusFirstInvalid = () => {
@@ -344,6 +363,7 @@ export default function BatchTermsForm({
       inputAvgWeightG: costMetrics.inputBracket.midpointG,
       expectedGrade: null,
       expectedReceiptDate: null,
+      fundingDeadline: fundingDeadlineDateToIso(f.fundingDeadlineDate),
       deliveryRadiusKm: f.deliveryRadiusKm ?? DEFAULT_DELIVERY_KM,
       dispatchSiteId:
         f.dispatchSiteId && dispatchSites.some((s) => String(s.siteId) === f.dispatchSiteId)
@@ -407,7 +427,7 @@ export default function BatchTermsForm({
   const sections = [
     { id: 'plan', title: 'Kế hoạch nuôi', done: !planInvalid,
       detail: [typeName, f.plannedQuantity && `${f.plannedQuantity.toLocaleString('vi-VN')} con`, !daysError && `${holdingDays} ngày`].filter(Boolean).join(' · ') },
-    { id: 'costs', title: 'Chi phí cả vụ', done: !costMetrics.errors.length,
+    { id: 'costs', title: 'Chi phí cả vụ', done: !costMetrics.errors.length && !fundingDeadlineError,
       detail: `${[f.costPlan.seedPricePerKg, f.costPlan.feedAmount, f.costPlan.utilitiesAmount].filter(Boolean).length}/3 khoản chi` },
     { id: 'prices', title: 'Giá bán và giao hàng', done: !prices.invalid && !deliveryError,
       detail: prices.offers.length ? `${prices.offers.length} giá bán · ${f.deliveryRadiusKm ?? '—'} km` : 'Chưa nhập giá bán' },
@@ -593,13 +613,21 @@ export default function BatchTermsForm({
             value={f.costPlan}
             onChange={handleCostPlanChange}
             metrics={costMetrics}
+            fundingDeadlineDate={f.fundingDeadlineDate}
+            fundingDeadlineError={showFundingDeadlineError}
+            minFundingDate={minFundingDate}
+            maxFundingDate={maxFundingDate}
+            onFundingDeadlineChange={(isoDate) => {
+              setFundingDeadlineTouched(true)
+              set('fundingDeadlineDate', isoDate)
+            }}
             showMissing={attempted}
           />
         </div>
 
         <div id="prices">
           <OpPanel title="Giá bán sỉ và giao hàng"
-            lead={`Nhập giá cho ít nhất một cỡ phù hợp với cua đầu vào ${costMetrics.inputBracket.label}. Để trống cỡ bạn không bán.`}>
+            lead={`Nhập giá cho ít nhất một khoảng khối lượng phù hợp với cua đầu vào ${costMetrics.inputBracket.label}. Để trống khoảng bạn không bán.`}>
             <QueryView query={specs}>
               {() => <BatchOffersEditor key={f.crabType} prices={prices} value={f.offers}
                 onChange={(next) => set('offers', next)} costPerCrab={costMetrics.costPerCrab}

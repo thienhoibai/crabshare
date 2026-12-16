@@ -223,8 +223,19 @@ public sealed class BatchService(AppDbContext db, ICurrentUser me, TimeProvider 
     private const short ModePSourcingDays = 3;
     private const decimal ModePMinimumRatio = 0.80m;
     public const int MinModePPlannedQuantity = 10;
+    public const int MaxModePFundingWindowDays = 60;
     public const long MinModePCostItemAmountVnd = 1_000L;
     private const string PlannedSupplierScope = "Nguồn cua dự kiến";
+
+    public static void ValidateModePFundingDeadline(DateTimeOffset? deadline, DateTimeOffset now)
+    {
+        if (deadline is not { } value) return;
+        if (value <= now)
+            throw new BusinessRuleException("batch.invalid_funding_deadline", "Hạn góp vốn phải ở tương lai.");
+        if (value > now.AddDays(MaxModePFundingWindowDays + 1))
+            throw new BusinessRuleException("batch.invalid_funding_deadline",
+                $"Hạn góp vốn tối đa trong vòng {MaxModePFundingWindowDays} ngày tới.");
+    }
 
     private async Task ApplyTermsAsync(Batch batch, BatchRequest req, CancellationToken ct)
     {
@@ -252,6 +263,7 @@ public sealed class BatchService(AppDbContext db, ICurrentUser me, TimeProvider 
                 throw new BusinessRuleException("batch.invalid_survival_threshold", "Ngưỡng tỷ lệ sống cam kết phải từ 75% đến 95%.");
             if (req.BaseRemunerationPct is not { } baseRate || baseRate < 10m || baseRate > 30m)
                 throw new BusinessRuleException("batch.invalid_remuneration_rate", "Tỷ lệ thù lao công nuôi phải từ 10% đến 30%.");
+            ValidateModePFundingDeadline(req.FundingDeadline, now);
             hasHolding = true;
             cycleDays = holdingDays;
             restockCutoffDays = (short)Math.Max(1, holdingDays / 2);
@@ -332,6 +344,8 @@ public sealed class BatchService(AppDbContext db, ICurrentUser me, TimeProvider 
         batch.AllowLocalRemainder = false;
         batch.DispatchSiteId = site.PartyRecordId;
         batch.ExpectedReceiptDate = expectedReceiptDate;
+        if (batch.BatchMode == "P" && req.FundingDeadline is { } draftDeadline)
+            batch.FundingDeadline = draftDeadline.ToUniversalTime();
         batch.MinViableBasis = batch.BatchMode == "P" || string.IsNullOrWhiteSpace(req.MinViableBasis) ? null : req.MinViableBasis.Trim();
         batch.SurvivalThresholdPct = req.SurvivalThresholdPct;
         batch.BaseRemunerationPct = req.BaseRemunerationPct;
@@ -401,7 +415,7 @@ public sealed class BatchService(AppDbContext db, ICurrentUser me, TimeProvider 
             });
         }
         if (batch.BatchMode == "P" && !offers.Any(o => o.Spec.SizeCode != "OUT"))
-            throw new BusinessRuleException("batch.commercial_offer_required", "Lô P cần ít nhất một quy cách thương phẩm (L, XL hoặc XXL).");
+            throw new BusinessRuleException("batch.commercial_offer_required", "Lô P cần ít nhất một mức giá bán thương phẩm.");
         if (batch.BatchMode == "P" && req.InputAvgWeightG is { } inputAvgWeightG)
             ValidateOfferSizesAgainstInputWeight(inputAvgWeightG, offers.Select(o => (o.Spec.SizeCode, o.Spec.Name)).ToList(), sizeRules);
         // BR-043: trong cùng size, hạng cao hơn không rẻ hơn; trong cùng hạng, size lớn hơn không rẻ hơn.

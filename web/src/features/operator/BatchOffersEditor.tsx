@@ -7,7 +7,7 @@ export type OfferDrafts = Record<string, { pricePerKg: number | null }>
 
 function weightRange(s: SpecResponse) {
   const { weightFromG: from, weightToG: to, weightBoundary: boundary } = s
-  if (from == null) return ''
+  if (from == null) return s.sizeCode === 'OUT' ? 'Ngoài chuẩn' : ''
   const lower = boundary === 'UpperInclusive' || boundary === 'BothExclusive' ? 'Trên ' : 'Từ '
   const upper = boundary === 'UpperInclusive' || boundary === 'BothInclusive' ? 'đến' : 'đến dưới'
   return to == null ? `${lower}${from} g trở lên` : `${lower}${from} ${upper} ${to} g`
@@ -21,6 +21,7 @@ export function prepareOffers(
   const rows: {
     spec: SpecResponse
     size: string
+    label: string
     candidates: SpecResponse[]
     price: number | null
     error?: string
@@ -28,13 +29,14 @@ export function prepareOffers(
   }[] = []
   const offers: OfferRequest[] = []
   const codes = new Set<string>()
-  let previous: { size: string; price: number } | undefined
+  let previous: { label: string; price: number } | undefined
   for (const size of ['M', 'L', 'XL', 'XXL', 'OUT']) {
     const candidates = specs?.filter((s) => s.sizeCode === size) ?? []
     const saved = candidates.find((s) => drafts[s.specCode])
     const spec = saved ?? candidates.find((s) => s.gradeCode === 'G1') ?? candidates.find((s) => s.gradeCode === 'SPECIAL')
     // Bỏ cỡ M và OUT khỏi form tạo lô mới; chỉ hiện nếu bản nháp cũ đã lưu giá cho cỡ đó.
     if (!spec || ((size === 'M' || size === 'OUT') && !saved)) continue
+    const rangeLabel = weightRange(spec) || (size === 'OUT' ? 'Ngoài chuẩn' : spec.name)
     const compatibility: OutputSizeAssessment = inputBracket
       ? assessOutputSizeForInput(spec, inputBracket)
       : { status: 'plausible' }
@@ -43,27 +45,27 @@ export function prepareOffers(
     let error: string | undefined
     if (price !== null) {
       if (blocked && inputBracket) {
-        error = `Cỡ ${size} nhỏ hơn cỡ cua đầu vào (${inputBracket.label}). Xoá giá cỡ này hoặc chọn lại cỡ đầu vào.`
+        error = `Khoảng ${rangeLabel} nhỏ hơn cỡ cua đầu vào (${inputBracket.label}). Xoá giá mức này hoặc chọn lại cỡ đầu vào.`
       } else if (!Number.isInteger(price) || price < 50_000 || price > 5_000_000) {
         error = 'Nhập từ 50.000 đến 5.000.000 đ/kg.'
       } else if (size !== 'OUT' && previous && price < previous.price) {
-        error = `Giá cỡ ${size} phải bằng hoặc cao hơn cỡ ${previous.size} (${formatVnd(previous.price)}/kg).`
+        error = `Giá mức ${rangeLabel} phải bằng hoặc cao hơn mức ${previous.label} (${formatVnd(previous.price)}/kg).`
       }
-      if (!error && !blocked) previous = { size, price }
+      if (!error && !blocked) previous = { label: rangeLabel, price }
     }
-    // Giữ nguyên các hạng đã lưu trong lô cũ cho tới khi người nuôi sửa giá của cỡ đó.
+    // Giữ nguyên các hạng đã lưu trong lô cũ cho tới khi người nuôi sửa giá của khoảng cân đó.
     for (const { specCode } of candidates) {
       codes.add(specCode)
       const pricePerKg = drafts[specCode]?.pricePerKg
       if (pricePerKg != null && !blocked) offers.push({ specCode, pricePerKg })
     }
-    rows.push({ spec, size, candidates, price, error, compatibility })
+    rows.push({ spec, size, label: rangeLabel, candidates, price, error, compatibility })
   }
   const outdated = specs && Object.keys(drafts).some((code) => !codes.has(code))
   const hasEligiblePrice = rows.some((row) => row.size !== 'OUT' && row.compatibility.status !== 'blocked_smaller' && row.price !== null)
   const firstEligibleIdx = rows.findIndex((row) => row.size !== 'OUT' && row.compatibility.status !== 'blocked_smaller')
-  const error = outdated ? 'Có cỡ đã ngừng bán. Xoá giá cũ để tiếp tục.'
-    : !hasEligiblePrice ? 'Nhập giá cho ít nhất một cỡ cua phù hợp.'
+  const error = outdated ? 'Có mức giá đã ngừng bán. Xoá giá cũ để tiếp tục.'
+    : !hasEligiblePrice ? 'Nhập giá cho ít nhất một khoảng khối lượng phù hợp.'
     : undefined
   return {
     rows,
@@ -86,10 +88,10 @@ export default function BatchOffersEditor({ prices, value, onChange, costPerCrab
 }) {
   const [blurred, setBlurred] = useState<string[]>([])
   const { rows, error, outdated, codes, firstEligibleIdx } = prices
-  if (!rows.length) return <OpEmpty title="Chưa có cỡ cua để bán" />
+  if (!rows.length) return <OpEmpty title="Chưa có khoảng khối lượng cua để bán" />
   return (
     <div className="bf-offers">
-      {rows.map(({ spec, size, candidates, price, error: rowError, compatibility }, index) => {
+      {rows.map(({ spec, label: rangeLabel, candidates, price, error: rowError, compatibility }, index) => {
         const code = spec.specCode
         const blocked = compatibility.status === 'blocked_smaller'
         const disabled = blocked && price === null
@@ -107,11 +109,11 @@ export default function BatchOffersEditor({ prices, value, onChange, costPerCrab
         }
         return (
           <div key={code} className={`bf-size-row${issue ? ' is-error' : ''}${disabled ? ' is-unavailable' : ''}`}>
-            <label htmlFor={code}><b>{size}</b>{weightRange(spec)}</label>
+            <label htmlFor={code}><b>{rangeLabel}</b></label>
             <NumberInput id={code} value={price} unit="đ/kg"
               disabled={disabled}
               placeholder={disabled ? 'Không áp dụng' : 'Nhập giá'}
-              aria-label={`Giá bán cỡ ${size}`} aria-invalid={!!issue}
+              aria-label={`Giá bán mức ${rangeLabel}`} aria-invalid={!!issue}
               aria-describedby={issue || below || sizeWarn || disabled ? code + '-note' : undefined}
               onBlur={() => { if (!blurred.includes(code)) setBlurred([...blurred, code]) }}
               onChange={(v) => {
@@ -122,7 +124,7 @@ export default function BatchOffersEditor({ prices, value, onChange, costPerCrab
               }} />
             {disabled ? (
               <span id={code + '-note'} className="bf-size-blocked">
-                Nhỏ hơn cỡ cua đầu vào ({inputBracket.label}) — cua sau nuôi không giảm ký về cỡ này.
+                Nhỏ hơn cỡ cua đầu vào ({inputBracket.label}) — cua sau nuôi không giảm ký về khoảng này.
               </span>
             ) : issue ? (
               <span id={code + '-note'} className="op-field__error">
@@ -131,7 +133,7 @@ export default function BatchOffersEditor({ prices, value, onChange, costPerCrab
                   <>
                     {' '}
                     <button type="button" className="op-link" onClick={clearRow}>
-                      Xoá giá cỡ {size}
+                      Xoá giá mức này
                     </button>
                   </>
                 )}

@@ -196,8 +196,40 @@ test('Lô không thuộc hộ nuôi thì báo lỗi của máy chủ, có nút t
 test('hạn góp vốn của Lô đang gọi vốn hiện ở việc tiếp theo', async ({ page, api }) => {
   const funding = batchOf({ status: 'Funding' })
   api.get(`/api/operators/me/batches/${CODE}`, funding)
+  api.get(`/api/batches/${CODE}/money-summary`, {
+    batchCode: CODE,
+    batch: { contributed: 150_000_000, disbursed: 0, heldInAccount: 150_000_000 },
+    mine: null,
+    note: '',
+  })
   await page.goto(HOME)
   await expect(page.getByRole('heading', { name: `Đang gọi vốn tới ${vnDay(funding.fundingDeadline!)}` })).toBeVisible()
   await expect(page.getByText('Giai đoạn 2 trên 5')).toBeVisible()
+  await expect(page.getByRole('button', { name: 'Mở Lô sớm (đã đủ 100% vốn)' })).toHaveCount(0)
+  await expect(page.getByText(/Đủ 100% vốn mục tiêu.*tự chạy lô.*tự huỷ/)).toBeVisible()
   await expect(panel(page, /^Đang gọi vốn tới/).getByRole('link', { name: 'Tiền của Lô' })).toHaveAttribute('href', `${HOME}/tien`)
+})
+
+test('khi Lô gọi vốn đạt đủ 100% vốn mục tiêu, người nuôi thấy nút Mở Lô sớm và gọi POST /open-early', async ({ page, api }) => {
+  let current = batchOf({ status: 'Funding', targetCapital: 180_000_000 })
+  api.get(`/api/operators/me/batches/${CODE}`, () => current)
+  api.get(`/api/batches/${CODE}/money-summary`, {
+    batchCode: CODE,
+    batch: { contributed: 180_000_000, disbursed: 0, heldInAccount: 180_000_000 },
+    mine: null,
+    note: '',
+  })
+  api.post(`/api/batches/${CODE}/open-early`, () => {
+    current = batchOf({ status: 'Sourcing', fundedQuantity: 600 })
+    return { batchCode: CODE, outcome: 'CapitalClosed', confirmedCapital: 180_000_000, investorCount: 2, refundCount: 0 }
+  })
+
+  await page.goto(HOME)
+  const earlyBtn = page.getByRole('button', { name: 'Mở Lô sớm (đã đủ 100% vốn)' })
+  await expect(earlyBtn).toBeVisible()
+  await earlyBtn.click()
+  const dialog = page.getByRole('dialog', { name: 'Mở Lô sớm (đã đủ 100% vốn)' })
+  await dialog.getByRole('button', { name: 'Mở Lô ngay' }).click()
+  await expect(page.getByRole('status').filter({ hasText: 'Đã mở Lô sớm và chuyển sang mua nguồn bắt cua.' })).toBeVisible()
+  expect(api.sent('POST', `/api/batches/${CODE}/open-early`)).toHaveLength(1)
 })
