@@ -140,6 +140,7 @@ class IncomingReceiptPage extends ConsumerWidget {
                               lotCode: r.lotCode,
                               minWeightG: head.inputMinWeightG,
                               maxWeightG: head.inputMaxWeightG,
+                              isV2: head.sourcingTermsVersion == 2,
                             )
                           else if (findingBatch)
                             const Center(child: Padding(padding: EdgeInsets.all(16), child: CircularProgressIndicator(strokeWidth: 3)))
@@ -178,7 +179,12 @@ class IncomingReceiptPage extends ConsumerWidget {
                                 if ((r.supplierName ?? '').isNotEmpty) ('Nhà cung cấp', r.supplierName!),
                                 ('Vùng xuất xứ', r.originNeedsReview ? 'Chưa khai riêng (cần rà soát)' : r.originRegion),
                                 ('Ngày thu', r.harvestedOn == null ? null : formatDate(r.harvestedOn!)),
-                                ('Khai báo', '${r.declaredCount} con · ${formatNum(r.declaredWeightKg, 3)} kg'),
+                                (
+                                  'Thực giao',
+                                  r.declaredWeightKg != null
+                                      ? '${r.declaredCount} con · ${formatNum(r.declaredWeightKg, 3)} kg'
+                                      : '${r.declaredCount} con',
+                                ),
                                 ('Nhận lúc', '${formatTime(r.receivedAt)} ${formatDate(r.receivedAt)}'),
                                 ('Mã lô nguồn', r.lotCode),
                                 ('Đơn mua nguồn', r.poNo),

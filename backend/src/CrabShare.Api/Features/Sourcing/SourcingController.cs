@@ -40,9 +40,33 @@ public sealed class SourcingController(SourcingService sourcing) : ControllerBas
         => Ok(await sourcing.CloseOrderAsync(poNo, req, ct));
 
     [HttpPost("api/procurement-orders/{poNo}/receipts")]
-    [EndpointSummary("Nhận một lô nguồn bằng phiếu nhận hàng; hệ thống phân ngẫu nhiên Nhân viên kiểm phẩm (BR-017, BR-099)")]
-    public async Task<ActionResult<GoodsReceiptResponse>> CreateReceipt(string poNo, GoodsReceiptRequest req, CancellationToken ct)
-        => StatusCode(StatusCodes.Status201Created, await sourcing.CreateReceiptAsync(poNo, req, ct));
+    [EndpointSummary("Nhận một lô nguồn bằng phiếu nhận hàng; V2 dùng QC đã giữ lịch trước khi giao (BR-017, BR-099)")]
+    public async Task<ActionResult<GoodsReceiptResponse>> CreateReceipt(
+        string poNo,
+        GoodsReceiptRequest req,
+        [FromHeader(Name = "Idempotency-Key")] string? idempotencyKey,
+        CancellationToken ct)
+        => StatusCode(StatusCodes.Status201Created, await sourcing.CreateReceiptAsync(poNo, req, idempotencyKey, ct));
+
+    [HttpGet("api/procurement-orders/{poNo}/schedule-slots")]
+    [EndpointSummary("WF-04 V2 — Khung giờ kiểm đầu vào còn QC khả dụng theo ngày")]
+    public async Task<ActionResult<ScheduleSlotsResponse>> ScheduleSlots(string poNo, [FromQuery] DateOnly? date, CancellationToken ct)
+        => Ok(await sourcing.GetPoScheduleSlotsAsync(poNo, date, ct));
+
+    [HttpPost("api/procurement-orders/{poNo}/schedule"), Authorize(Policy = Policies.Operator)]
+    [EndpointSummary("WF-04 V2 — Đặt hoặc đổi lịch hẹn QC trực tiếp trên đơn mua (trước khi có phiếu nhận)")]
+    public async Task<ActionResult<ProcurementOrderResponse>> ScheduleOrder(string poNo, ScheduleProcurementOrderRequest req, CancellationToken ct)
+        => Ok(await sourcing.SchedulePoAsync(poNo, req, ct));
+
+    [HttpPost("api/procurement-orders/{poNo}/schedule-incident"), Authorize(Policy = Policies.Operator)]
+    [EndpointSummary("WF-04 V2 — Trại báo sự cố QC không tới, hàng đã đến hoặc vựa không giao")]
+    public async Task<ActionResult<ProcurementOrderResponse>> ReportScheduleIncident(string poNo, ReportScheduleIncidentRequest req, CancellationToken ct)
+        => Ok(await sourcing.ReportPoScheduleIncidentAsync(poNo, req, ct));
+
+    [HttpPost("api/admin/procurement-orders/{poNo}/reassign-qc"), Authorize(Policy = Policies.Admin)]
+    [EndpointSummary("WF-04 V2 — Admin bố trí hoặc phân công lại QC trên lịch đơn mua")]
+    public async Task<ActionResult<ProcurementOrderResponse>> ReassignPoQc(string poNo, AdminReassignPoQcRequest req, CancellationToken ct)
+        => Ok(await sourcing.AdminReassignPoQcAsync(poNo, req, ct));
 
     [EndpointSummary("Liệt kê phiếu nhận hàng của lô")]
     [HttpGet("api/batches/{code}/goods-receipts")]
@@ -72,6 +96,14 @@ public sealed class SourcingController(SourcingService sourcing) : ControllerBas
     [EndpointSummary("Lấy số cân ổn định của con cua đang kiểm đầu vào")]
     public async Task<ActionResult<IncomingWeightResponse>> CaptureWeight(string receiptNo, CancellationToken ct)
         => Ok(await sourcing.CaptureWeightAsync(receiptNo, ct));
+
+    [HttpPost("api/goods-receipts/{receiptNo}/scale-evidence"), Authorize(Policy = Policies.Qc)]
+    [EndpointSummary("WF-04 V2 — QC tải ảnh chụp cân ngoài khi trạm GradeAI gặp sự cố")]
+    public async Task<ActionResult<ScaleEvidenceUploadResponse>> UploadScaleEvidence(
+        string receiptNo,
+        IFormFile file,
+        CancellationToken ct)
+        => StatusCode(StatusCodes.Status201Created, await sourcing.UploadScaleEvidenceAsync(receiptNo, file, ct));
 
     [HttpPost("api/goods-receipts/{receiptNo}/inspections"), Authorize(Policy = Policies.Qc)]
     [EndpointSummary("Nhân viên kiểm phẩm kiểm từng con; con đạt được gắn mã cua nội bộ (BR-100, BR-101)")]
@@ -195,9 +227,17 @@ public sealed class HoldingController(HoldingService holding) : ControllerBase
 
 [ApiController]
 [Authorize(Policy = Policies.Qc)]
-public sealed class QcTasksController(QcAssignmentService qc, ICurrentUser me) : ControllerBase
+public sealed class QcTasksController(QcAssignmentService qc, SourcingService sourcing, ICurrentUser me) : ControllerBase
 {
     [HttpGet("api/qc/tasks")]
     [EndpointSummary("Việc được phân ngẫu nhiên cho Nhân viên kiểm phẩm (BR-017)")]
     public async Task<ActionResult<IReadOnlyList<QcTaskResponse>>> Tasks(CancellationToken ct) => Ok(await qc.MyTasksAsync(me.UserId, ct));
+
+    [HttpPost("api/qc/assignments/{assignmentId:long}/respond")]
+    [EndpointSummary("WF-04 V2 — QC nhận lịch hoặc từ chối lịch kiểm đầu vào trước ngày giao")]
+    public async Task<ActionResult<QcScheduleRespondResponse>> RespondSchedule(
+        long assignmentId,
+        RespondQcScheduleRequest req,
+        CancellationToken ct)
+        => Ok(await sourcing.RespondQcScheduleAsync(assignmentId, req, ct));
 }

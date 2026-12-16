@@ -71,7 +71,22 @@ abstract interface class OperatorExtendedRepository {
   Future<ProcurementOrderItem> confirmProcurementOrder(
     String batchCode, {
     required int termsVersion,
+    String? scheduledSlotCode,
+    int? siteId,
     String? idempotencyKey,
+  });
+  Future<ScheduleSlotsResult> scheduleSlots(String poNo, {String? date});
+  Future<ProcurementOrderItem> scheduleOrder(
+    String poNo, {
+    required String scheduledDate,
+    required String scheduledSlotCode,
+    int? expectedScheduleVersion,
+    String? reason,
+  });
+  Future<ProcurementOrderItem> reportScheduleIncident(
+    String poNo, {
+    required String incidentKind,
+    required String reason,
   });
   Future<BatchSupplierPayablesModel> supplierPayablesSummary(String batchCode);
   Future<ProcurementOrderItem> createProcurementOrder(
@@ -97,11 +112,12 @@ abstract interface class OperatorExtendedRepository {
     required String harvestedOn,
     required String declaredSpecies,
     required int declaredCount,
-    required double declaredWeightKg,
+    double? declaredWeightKg,
     int? siteId,
     String? handoverRef,
     String? note,
     String inspectionMode = 'OnSite',
+    String? idempotencyKey,
   });
   Future<RemoteIntakeQuotaItem> remoteIntakeQuota(String batchCode);
   Future<({double weightG, String? weightReadingToken, String? stationCode})> operatorCaptureWeight(String receiptNo);
@@ -433,18 +449,61 @@ class ApiOperatorExtendedRepository implements OperatorExtendedRepository {
   Future<ProcurementOrderItem> confirmProcurementOrder(
     String batchCode, {
     required int termsVersion,
+    String? scheduledSlotCode,
+    int? siteId,
     String? idempotencyKey,
   }) async {
     final res = await dio.post<dynamic>(
       '${_b(batchCode)}/procurement-orders/confirm',
       data: {
         'termsVersion': termsVersion,
+        'scheduledSlotCode': ?scheduledSlotCode,
+        'siteId': ?siteId,
         'idempotencyKey': ?idempotencyKey,
       },
       options: idempotencyKey == null ? null : Options(headers: {'Idempotency-Key': idempotencyKey}),
     );
     return ProcurementOrderItem.fromJson(asJson(res.data));
   }
+
+  @override
+  Future<ScheduleSlotsResult> scheduleSlots(String poNo, {String? date}) async => ScheduleSlotsResult.fromJson(
+    await dio.getJson('/api/procurement-orders/${Uri.encodeComponent(poNo)}/schedule-slots', query: {'date': date}),
+  );
+
+  @override
+  Future<ProcurementOrderItem> scheduleOrder(
+    String poNo, {
+    required String scheduledDate,
+    required String scheduledSlotCode,
+    int? expectedScheduleVersion,
+    String? reason,
+  }) async => ProcurementOrderItem.fromJson(
+    await dio.postJson(
+      '/api/procurement-orders/${Uri.encodeComponent(poNo)}/schedule',
+      data: {
+        'scheduledDate': scheduledDate,
+        'scheduledSlotCode': scheduledSlotCode,
+        'expectedScheduleVersion': ?expectedScheduleVersion,
+        'reason': ?reason,
+      },
+    ),
+  );
+
+  @override
+  Future<ProcurementOrderItem> reportScheduleIncident(
+    String poNo, {
+    required String incidentKind,
+    required String reason,
+  }) async => ProcurementOrderItem.fromJson(
+    await dio.postJson(
+      '/api/procurement-orders/${Uri.encodeComponent(poNo)}/schedule-incident',
+      data: {
+        'incidentKind': incidentKind,
+        'reason': reason,
+      },
+    ),
+  );
 
   @override
   Future<BatchSupplierPayablesModel> supplierPayablesSummary(String batchCode) async =>
@@ -507,13 +566,14 @@ class ApiOperatorExtendedRepository implements OperatorExtendedRepository {
     required String harvestedOn,
     required String declaredSpecies,
     required int declaredCount,
-    required double declaredWeightKg,
+    double? declaredWeightKg,
     int? siteId,
     String? handoverRef,
     String? note,
     String inspectionMode = 'OnSite',
-  }) async => GoodsReceiptItem.fromJson(
-    await dio.postJson(
+    String? idempotencyKey,
+  }) async {
+    final res = await dio.post<dynamic>(
       '/api/procurement-orders/${Uri.encodeComponent(poNo)}/receipts',
       data: {
         'lotCode': ?lotCode,
@@ -521,14 +581,17 @@ class ApiOperatorExtendedRepository implements OperatorExtendedRepository {
         'harvestedOn': harvestedOn,
         'declaredSpecies': declaredSpecies,
         'declaredCount': declaredCount,
-        'declaredWeightKg': declaredWeightKg,
+        'declaredWeightKg': ?declaredWeightKg,
         'siteId': ?siteId,
         'handoverRef': ?handoverRef,
         'note': ?note,
         'inspectionMode': inspectionMode,
+        'idempotencyKey': ?idempotencyKey,
       },
-    ),
-  );
+      options: idempotencyKey == null ? null : Options(headers: {'Idempotency-Key': idempotencyKey}),
+    );
+    return GoodsReceiptItem.fromJson(asJson(res.data));
+  }
 
   @override
   Future<RemoteIntakeQuotaItem> remoteIntakeQuota(String batchCode) async =>

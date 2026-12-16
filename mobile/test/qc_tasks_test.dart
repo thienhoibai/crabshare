@@ -168,4 +168,47 @@ void main() {
     expect(find.text('Con 1 / 2'), findsOneWidget);
     expect(tester.takeException(), isNull);
   });
+
+  testWidgets('PO schedule task: shows before GR and lets QC accept or decline with reason', (tester) async {
+    final poTask = QcTask.fromJson({
+      'assignmentId': 91,
+      'kind': 'IncomingInspection',
+      'batchCode': 'CS-2611-P1',
+      'targetType': 'ProcurementOrder',
+      'targetId': 55,
+      'assignedAt': '2026-12-14T02:00:00Z',
+      'poNo': 'PO2612V299',
+      'scheduledDate': '2026-12-20',
+      'scheduledSlotCode': 'S08_10',
+      'scheduledSlotLabel': '08:00–10:00',
+      'scheduleVersion': 2,
+      'schedulePurpose': 'Initial',
+      'responseStatus': 'Pending',
+      'expectedCount': 40,
+      'supplierName': 'Vựa Năm Căn A',
+    });
+    final repo = FakeTaskRepository([poTask]);
+    await pumpQc(tester, const QcTasksPage(), [
+      qcTaskRepositoryProvider.overrideWithValue(repo),
+      incomingRepositoryProvider.overrideWithValue(FakeIncomingRepository(GoodsReceipt.fromJson(receiptJson()))),
+      gradingRepositoryProvider.overrideWithValue(FakeGradingRepository(const [])),
+      siteVisitRepositoryProvider.overrideWithValue(FakeSiteVisitRepository()),
+    ]);
+
+    expect(find.textContaining('PO2612V299'), findsOneWidget);
+    expect(find.textContaining('08:00–10:00'), findsOneWidget);
+
+    await tester.tap(find.text('Nhận lịch'));
+    await tester.pumpAndSettle();
+    expect(repo.responded, [(91, 'Accept', 2, null)]);
+
+    await tester.tap(find.text('Từ chối'));
+    await tester.pumpAndSettle();
+    await tester.enterText(find.widgetWithText(TextField, 'Lý do từ chối *'), 'Bận trạm khác');
+    await tester.pump();
+    await tester.tap(find.text('Xác nhận từ chối'));
+    await tester.pumpAndSettle();
+    expect(repo.responded.last, (91, 'Decline', 2, 'Bận trạm khác'));
+    expect(tester.takeException(), isNull);
+  });
 }

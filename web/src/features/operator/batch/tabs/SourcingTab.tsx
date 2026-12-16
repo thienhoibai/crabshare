@@ -9,7 +9,7 @@ import { Check, PackagePlus, Plus, Send, X } from '../../../../shared/ui/icons'
 import type {
   ConfirmProcurementOrderRequest, CrabUnitResponse, GoodsReceiptRequest, GoodsReceiptResponse, HoldingResponse, IncomingWeightResponse, InspectionResponse,
   PartyResponse, PartySummaryResponse, ProcurementOrderRequest, ProcurementOrderResponse, ReceiptCancelRequest, RemoteIntakeCrabRequest, RemoteIntakeQuotaResponse,
-  SourcingConfirmPreviewResponse,
+  ReportScheduleIncidentRequest, ScheduleProcurementOrderRequest, ScheduleSlotsResponse, SourcingConfirmPreviewResponse,
 } from '../../../../shared/api/api.gen'
 import QuickAddPartnerDialog from '../../../../shared/party/QuickAddPartnerDialog'
 import {
@@ -250,6 +250,143 @@ function CloseOrderDialog({ order, onClose }: { order: ProcurementOrderResponse;
   )
 }
 
+const ORIGIN_REGIONS = [
+  'Năm Căn, Cà Mau',
+  'Đầm Dơi, Cà Mau',
+  'Ngọc Hiển, Cà Mau',
+  'Cái Nước, Cà Mau',
+  'Thới Bình, Cà Mau',
+  'Bạc Liêu',
+  'Cần Giờ, TP.HCM',
+  'Kiên Giang',
+]
+
+function ScheduleDialog({ order, isReplacement, onDone, onClose }: {
+  order: ProcurementOrderResponse
+  isReplacement: boolean
+  onDone: () => void
+  onClose: () => void
+}) {
+  const defaultDate = isReplacement ? todayIso() : (order.scheduledDate ?? order.expectedDeliveryDate ?? todayIso())
+  const [date, setDate] = useState(defaultDate)
+  const [slotCode, setSlotCode] = useState(order.scheduledSlotCode ?? '')
+  const [reason, setReason] = useState('')
+  const slotsQuery = useGet<ScheduleSlotsResponse>(
+    `/api/procurement-orders/${encodeURIComponent(order.poNo)}/schedule-slots?date=${encodeURIComponent(date)}`,
+    undefined,
+    { retry: false },
+  )
+  const slots = slotsQuery.data?.slots ?? []
+  const recommended = slotsQuery.data?.recommendedSlotCode ?? ''
+  const selectedSlot = slots.some((s) => s.slotCode === slotCode && s.available)
+    ? slotCode
+    : (slots.some((s) => s.slotCode === recommended && s.available)
+      ? recommended
+      : (slots.find((s) => s.available)?.slotCode ?? ''))
+
+  const save = useMutation({
+    mutationFn: async () => {
+      const body: ScheduleProcurementOrderRequest = {
+        scheduledDate: date,
+        scheduledSlotCode: selectedSlot,
+        expectedScheduleVersion: order.scheduleVersion ?? null,
+        reason: reason.trim() || null,
+      }
+      return (await http.post<ProcurementOrderResponse>(
+        `/api/procurement-orders/${encodeURIComponent(order.poNo)}/schedule`,
+        body,
+      )).data
+    },
+    onSuccess: (updated) => {
+      toast(updated.scheduleStatus === 'PendingQcResponse'
+        ? `Đã đặt lịch ${formatDate(updated.scheduledDate)} · ${updated.scheduledSlotLabel ?? ''} — chờ QC xác nhận.`
+        : 'Đã cập nhật lịch, đang chờ Admin bố trí QC trống lịch.')
+      onDone()
+    },
+  })
+
+  return (
+    <OpConfirm
+      title={isReplacement ? 'Đặt lịch kiểm giao bù tại trại' : (order.scheduleStatus ? 'Đổi lịch hẹn kiểm đầu vào' : 'Đặt lịch hẹn kiểm đầu vào')}
+      sub={`${order.poNo} · ${order.supplierName}${order.scheduleSiteName ? ` · ${order.scheduleSiteName}` : ''}`}
+      confirmLabel="Lưu lịch hẹn QC"
+      pending={save.isPending}
+      error={save.error}
+      disabled={!date || !selectedSlot}
+      onClose={onClose}
+      onConfirm={() => save.mutate()}
+    >
+      <Field label="Ngày nhận cua" required>
+        <Input type="date" min={todayIso()} value={date} onChange={(e) => setDate(e.target.value)} />
+      </Field>
+      <Field label="Khung giờ kiểm đầu vào (giờ VN)" required hint="Hệ thống tự phân ngẫu nhiên một QC còn trống lịch và không xung đột lợi ích">
+        {slots.length > 0 ? (
+          <RadioCards<string>
+            value={selectedSlot}
+            onChange={setSlotCode}
+            options={slots.map((s) => ({ value: s.slotCode, label: s.available ? s.label : `${s.label} (Hết QC)`, disabled: !s.available }))}
+          />
+        ) : (
+          <OpNote tone="info">Đang kiểm tra khung giờ khả dụng...</OpNote>
+        )}
+      </Field>
+      <Field label="Ghi chú / lý do đổi lịch">
+        <Input value={reason} maxLength={300} placeholder="VD: Vựa dời giờ giao sang chiều" onChange={(e) => setReason(e.target.value)} />
+      </Field>
+    </OpConfirm>
+  )
+}
+
+function ScheduleIncidentDialog({ order, onDone, onClose }: {
+  order: ProcurementOrderResponse
+  onDone: () => void
+  onClose: () => void
+}) {
+  const [incidentKind, setIncidentKind] = useState<'QcNoShow' | 'GoodsArrivedQcAbsent' | 'SupplierNoShow'>('GoodsArrivedQcAbsent')
+  const [reason, setReason] = useState('')
+  const submit = useMutation({
+    mutationFn: async () => {
+      const body: ReportScheduleIncidentRequest = { incidentKind, reason: reason.trim() }
+      return (await http.post<ProcurementOrderResponse>(
+        `/api/procurement-orders/${encodeURIComponent(order.poNo)}/schedule-incident`,
+        body,
+      )).data
+    },
+    onSuccess: () => {
+      toast('Đã ghi nhận sự cố theo giờ máy chủ và báo Admin xử lý.')
+      onDone()
+    },
+  })
+
+  return (
+    <OpConfirm
+      title="Báo sự cố lịch kiểm đầu vào"
+      sub={`${order.poNo}${order.scheduledDate ? ` · ${formatDate(order.scheduledDate)} ${order.scheduledSlotLabel ?? ''}` : ''}`}
+      confirmLabel="Gửi báo cáo sự cố"
+      variant="danger"
+      pending={submit.isPending}
+      error={submit.error}
+      disabled={reason.trim().length < 5}
+      onClose={onClose}
+      onConfirm={() => submit.mutate()}
+    >
+      <OpNote tone="warn">
+        Khi QC vắng hoặc không tới kịp, lần kiểm đầu vào đầu tiên không tự chuyển sang kiểm từ xa và không tính hết hạn giao bù; Admin sẽ bố trí QC thay thế.
+      </OpNote>
+      <Field label="Tình huống sự cố" required>
+        <Select value={incidentKind} onChange={(e) => setIncidentKind(e.target.value as typeof incidentKind)}>
+          <option value="GoodsArrivedQcAbsent">Cua đã tới trại nhưng QC chưa có mặt</option>
+          <option value="QcNoShow">Quá giờ hẹn nhưng QC không tới</option>
+          <option value="SupplierNoShow">Nhà cung cấp không giao hàng theo lịch</option>
+        </Select>
+      </Field>
+      <Field label="Mô tả cụ thể" required hint="Ít nhất 5 ký tự">
+        <TextArea rows={3} maxLength={500} value={reason} onChange={(e) => setReason(e.target.value)} placeholder="Ghi rõ tình trạng hàng đang chờ hoặc trao đổi với vựa..." />
+      </Field>
+    </OpConfirm>
+  )
+}
+
 function ReceiptDialog({ order, isCreditA1, isSingleSupplierV2, maxCount, usableBoxes, remoteQuota, onCreated, onClose }: {
   order: ProcurementOrderResponse
   isCreditA1: boolean
@@ -260,20 +397,39 @@ function ReceiptDialog({ order, isCreditA1, isSingleSupplierV2, maxCount, usable
   onCreated: (receipt: GoodsReceiptResponse) => void
   onClose: () => void
 }) {
-  const defaultRemote = isSingleSupplierV2 && !!remoteQuota?.eligible && maxCount > 0 && maxCount <= remoteQuota.remoteRemaining
+  const isReplacement = isSingleSupplierV2 && (order.shortageCount ?? 0) > 0 && !!order.shortageStartedAt
+  const hasConfirmedReplacementSchedule = isReplacement && order.scheduleStatus === 'Confirmed' && order.schedulePurpose === 'Replacement'
+  const defaultRemote = isSingleSupplierV2
+    ? (isReplacement && !!remoteQuota?.eligible && maxCount > 0 && maxCount <= remoteQuota.remoteRemaining)
+    : false
   const [inspectionMode, setInspectionMode] = useState<'OnSite' | 'Remote'>(defaultRemote ? 'Remote' : 'OnSite')
-  const [originRegion, setOriginRegion] = useState('')
+  const [originRegion, setOriginRegion] = useState(() => (isReplacement && order.lastOriginRegion ? order.lastOriginRegion : ''))
   const [handoverRef, setHandoverRef] = useState('')
-  const [harvestedOn, setHarvestedOn] = useState(todayIso())
-  const [declaredCount, setDeclaredCount] = useState<number | null>(maxCount > 0 ? maxCount : null)
+  const [harvestedOn, setHarvestedOn] = useState(isSingleSupplierV2 ? '' : todayIso())
+  const [declaredCount, setDeclaredCount] = useState<number | null>(
+    defaultRemote ? Math.min(maxCount, remoteQuota?.maxPerReceipt ?? maxCount, remoteQuota?.remoteRemaining ?? maxCount) : (maxCount > 0 ? maxCount : null),
+  )
   const [declaredWeightKg, setDeclaredWeightKg] = useState<number | null>(null)
-  const create = useSend<GoodsReceiptResponse, GoodsReceiptRequest>('post', `/api/procurement-orders/${encodeURIComponent(order.poNo)}/receipts`, {
-    success: (r) => r.inspectionMode === 'Remote'
-      ? 'Đã lập phiếu kiểm đầu vào từ xa. Tự cân và chụp ảnh rồi gửi QC duyệt.'
-      : 'Đã lập phiếu nhận. Chờ Nhân viên kiểm phẩm kiểm đầu vào.',
-    onSuccess: (r) => onCreated(r),
-    quietError: true,
+  const idemRef = useRef<string>(
+    typeof crypto !== 'undefined' && typeof crypto.randomUUID === 'function'
+      ? `gr-create-${order.poNo}-${crypto.randomUUID()}`
+      : `gr-create-${order.poNo}-${Date.now()}`,
+  )
+  const create = useMutation({
+    mutationFn: async (body: GoodsReceiptRequest) =>
+      (await http.post<GoodsReceiptResponse>(
+        `/api/procurement-orders/${encodeURIComponent(order.poNo)}/receipts`,
+        body,
+        { headers: { 'Idempotency-Key': idemRef.current } },
+      )).data,
+    onSuccess: (r) => {
+      toast(r.inspectionMode === 'Remote'
+        ? 'Đã lập phiếu kiểm đầu vào từ xa. Tự cân và chụp ảnh rồi gửi QC duyệt.'
+        : 'Đã lập phiếu nhận hàng. QC giữ lịch đang mở kiểm đầu vào.')
+      onCreated(r)
+    },
   })
+
   const remoteMax = remoteQuota ? Math.min(maxCount, remoteQuota.maxPerReceipt, remoteQuota.remoteRemaining) : maxCount
   const effectiveMax = inspectionMode === 'Remote' ? remoteMax : maxCount
   const changeMode = (nextMode: 'OnSite' | 'Remote') => {
@@ -289,120 +445,203 @@ function ReceiptDialog({ order, isCreditA1, isSingleSupplierV2, maxCount, usable
   const submitting = create.isPending || create.isSuccess
   const noneLeft = !submitting && effectiveMax <= 0
   const overLimit = !submitting && !noneLeft && declaredCount !== null && declaredCount > effectiveMax
-  const avgDeclaredG = !submitting && declaredCount && declaredCount > 0 && declaredWeightKg && declaredWeightKg > 0
+  const avgDeclaredG = !isSingleSupplierV2 && !submitting && declaredCount && declaredCount > 0 && declaredWeightKg && declaredWeightKg > 0
     ? Math.round((declaredWeightKg * 1000) / declaredCount)
     : null
-  const weightError = avgDeclaredG !== null && (avgDeclaredG < 80 || avgDeclaredG > 1500)
+  const weightError = !isSingleSupplierV2 && avgDeclaredG !== null && (avgDeclaredG < 80 || avgDeclaredG > 1500)
     ? `Bình quân ${num(avgDeclaredG)} g/con nằm ngoài khoảng hợp lý 80 – 1.500 g/con (kiểm tra lại đơn vị kg)`
     : undefined
   const lackBoxes = !submitting && usableBoxes !== null && usableBoxes !== undefined && declaredCount !== null && declaredCount > usableBoxes
   const maxHarvest = todayIso()
   const minHarvest = daysAgoIso(7)
   const harvestedError = !harvestedOn
-    ? 'Vui lòng chọn ngày thu'
+    ? 'Vui lòng chọn ngày thu hoạch theo khai báo của vựa'
     : harvestedOn > maxHarvest
-      ? 'Ngày thu không được ở tương lai'
+      ? 'Ngày thu hoạch không được ở tương lai'
       : harvestedOn < minHarvest
-        ? 'Ngày thu phải trong vòng 7 ngày gần nhất'
+        ? 'Ngày thu hoạch phải trong vòng 7 ngày gần nhất'
         : undefined
-  const missingOrigin = isCreditA1 && !originRegion.trim()
-  const isReplacement = isSingleSupplierV2 && (order.shortageCount ?? 0) > 0 && !!order.shortageStartedAt
+  const missingOrigin = (isCreditA1 || isSingleSupplierV2) && !originRegion.trim()
+  const missingScheduleForOnSite = isSingleSupplierV2 && inspectionMode === 'OnSite' && (
+    isReplacement ? !hasConfirmedReplacementSchedule : (order.scheduleStatus !== 'Confirmed' || (order.schedulePurpose ?? 'Initial') !== 'Initial')
+  )
+  const v1NeedsWeight = !isSingleSupplierV2 && !declaredWeightKg
+  const missingDate = !harvestedOn
+
   return (
     <OpConfirm
       title={isReplacement ? `Nhận giao bù · ${maxCount} con` : 'Nhận cua'}
       sub={submitting
-        ? `${order.poNo} · ${order.supplierName} · đã nhận ${order.receivedCount}/${order.quantity} con`
-        : `${order.poNo} · ${order.supplierName}${order.expectedDeliveryDate ? ` · giao dự kiến ${formatDate(order.expectedDeliveryDate)}` : ''} · đã nhận ${order.receivedCount}/${order.quantity} con · còn lại ${maxCount} con`}
+        ? `${order.poNo} · ${order.supplierName} · Đặt ${order.quantity} · Đạt ${order.receivedCount}`
+        : `${order.poNo} · ${order.supplierName}${order.scheduledDate ? ` · ${formatDate(order.scheduledDate)}${order.scheduledSlotLabel ? ` (${order.scheduledSlotLabel})` : ''}` : ''} · Đặt ${order.quantity} · Đã đạt ${order.receivedCount} · Còn thiếu ${maxCount}`}
       confirmLabel="Lập phiếu nhận"
       pending={create.isPending}
       error={create.error}
-      disabled={missingOrigin || Boolean(harvestedError) || Boolean(weightError) || !declaredCount || !declaredWeightKg || noneLeft || overLimit}
+      disabled={missingOrigin || missingDate || Boolean(harvestedError) || Boolean(weightError) || !declaredCount || v1NeedsWeight || noneLeft || overLimit || missingScheduleForOnSite}
       onClose={onClose}
       onConfirm={() => create.mutate({
         ...(originRegion.trim() ? { originRegion: originRegion.trim() } : {}),
-        ...(handoverRef.trim() ? { handoverRef: handoverRef.trim() } : {}),
+        ...(!isSingleSupplierV2 && handoverRef.trim() ? { handoverRef: handoverRef.trim() } : {}),
         harvestedOn,
         declaredSpecies: 'Scylla paramamosain',
         declaredCount: declaredCount ?? 0,
-        declaredWeightKg: declaredWeightKg ?? 0,
+        ...(!isSingleSupplierV2 ? { declaredWeightKg: declaredWeightKg ?? 0 } : {}),
         inspectionMode,
+        idempotencyKey: idemRef.current,
       })}
     >
-      <Field label="Chế độ kiểm đầu vào" required>
-        <RadioCards<'OnSite' | 'Remote'>
-          value={inspectionMode}
-          onChange={changeMode}
-          options={[
-            { value: 'OnSite', label: 'Kiểm trực tiếp' },
-            { value: 'Remote', label: 'Kiểm từ xa', disabled: !remoteQuota?.eligible },
-          ]}
-        />
-      </Field>
-      {isCreditA1 && (
-        <div className="op-form__row">
-          <Field label="Vùng xuất xứ cua" required hint="Ghi rõ vùng thu hoạch (khác với tên vựa bán)">
+      {isSingleSupplierV2 ? (
+        <>
+          {!isReplacement ? (
+            <OpNote tone="ok">
+              <b>Kiểm trực tiếp tại trại</b>
+              {order.scheduledDate ? ` · ${formatDate(order.scheduledDate)}${order.scheduledSlotLabel ? ` · ${order.scheduledSlotLabel}` : ''}` : ''}
+              {' · QC đã nhận lịch'}
+            </OpNote>
+          ) : (
+            <>
+              {remoteQuota?.eligible && hasConfirmedReplacementSchedule ? (
+                <Field label="Hình thức kiểm giao bù" required>
+                  <RadioCards<'OnSite' | 'Remote'>
+                    value={inspectionMode}
+                    onChange={changeMode}
+                    options={[
+                      { value: 'Remote', label: 'Nhận giao bù · Kiểm từ xa' },
+                      { value: 'OnSite', label: 'Kiểm trực tiếp tại trại' },
+                    ]}
+                  />
+                </Field>
+              ) : (
+                <OpNote tone={missingScheduleForOnSite ? 'warn' : 'info'}>
+                  {remoteQuota?.eligible
+                    ? <><b>Nhận giao bù · Kiểm từ xa</b> (hạn mức còn {remoteQuota.remoteRemaining}/{remoteQuota.batchRemoteCap} con)</>
+                    : hasConfirmedReplacementSchedule
+                      ? <><b>Kiểm trực tiếp tại trại</b> · Lịch giao bù {formatDate(order.scheduledDate)}{order.scheduledSlotLabel ? ` · ${order.scheduledSlotLabel}` : ''} · QC đã nhận lịch</>
+                      : (remoteQuota?.blockedReason
+                        ? `${remoteQuota.blockedReason} Hãy đặt lịch hẹn QC kiểm trực tiếp giao bù trước khi lập phiếu.`
+                        : 'Cần đặt lịch hẹn QC kiểm trực tiếp cho phần giao bù trước khi lập phiếu.')}
+                </OpNote>
+              )}
+            </>
+          )}
+
+          <datalist id="crabshare-vn-regions">
+            {ORIGIN_REGIONS.map((reg) => <option key={reg} value={reg} />)}
+          </datalist>
+          <Field label="Vùng thu hoạch" required hint="Ghi đúng vùng khai thác theo khai báo của vựa (không nhập tên trại hay tên vựa)">
             <Input
+              list="crabshare-vn-regions"
               value={originRegion}
-              maxLength={120}
+              maxLength={150}
               placeholder="VD: Năm Căn, Cà Mau"
               onChange={(e) => setOriginRegion(e.target.value)}
             />
           </Field>
-          <Field label="Mã biên nhận giao hàng (tuỳ chọn)">
-            <Input
-              value={handoverRef}
-              maxLength={80}
-              placeholder="VD: BG-2026-01"
-              onChange={(e) => setHandoverRef(e.target.value)}
+          <div className="op-form__row">
+            <Field
+              label="Số con thực giao"
+              required
+              hint={!submitting && !noneLeft ? `Còn được nhận tối đa ${effectiveMax} con` : undefined}
+              error={overLimit
+                ? (inspectionMode === 'Remote' ? `Không vượt quá ${effectiveMax} con cho phép kiểm từ xa` : `Không vượt quá ${effectiveMax} con còn thiếu của đơn`)
+                : undefined}
+            >
+              <NumberInput unit="con" max={100000} value={declaredCount} onChange={setDeclaredCount} />
+            </Field>
+            <Field label="Ngày thu hoạch" required hint="Trong vòng 7 ngày gần nhất (không tự điền hôm nay)" error={harvestedOn ? harvestedError : undefined}>
+              <Input type="date" min={minHarvest} max={maxHarvest} value={harvestedOn} onChange={(e) => setHarvestedOn(e.target.value)} />
+            </Field>
+          </div>
+          {lackBoxes && (
+            <OpNote tone="warn">
+              Trại hiện chỉ còn {usableBoxes} hộp trống khả dụng cho lô này (không đủ {declaredCount} con).
+            </OpNote>
+          )}
+          {inspectionMode === 'Remote' && (
+            <OpNote tone="info">
+              Giao bù kiểm từ xa: tự cân trên GradeAI (hoặc cân ngoài kèm ảnh chụp trực tiếp trong app thấy rõ cua, đủ 2 càng, số cân và GPS tại trại), thả tạm hộp rồi gửi QC duyệt trong {remoteQuota?.slaHours ?? 24} giờ.
+            </OpNote>
+          )}
+        </>
+      ) : (
+        <>
+          <Field label="Chế độ kiểm đầu vào" required>
+            <RadioCards<'OnSite' | 'Remote'>
+              value={inspectionMode}
+              onChange={changeMode}
+              options={[
+                { value: 'OnSite', label: 'Kiểm trực tiếp' },
+                { value: 'Remote', label: 'Kiểm từ xa', disabled: !remoteQuota?.eligible },
+              ]}
             />
           </Field>
-        </div>
+          {isCreditA1 && (
+            <div className="op-form__row">
+              <Field label="Vùng xuất xứ cua" required hint="Ghi rõ vùng thu hoạch (khác với tên vựa bán)">
+                <Input
+                  value={originRegion}
+                  maxLength={120}
+                  placeholder="VD: Năm Căn, Cà Mau"
+                  onChange={(e) => setOriginRegion(e.target.value)}
+                />
+              </Field>
+              <Field label="Mã biên nhận giao hàng (tuỳ chọn)">
+                <Input
+                  value={handoverRef}
+                  maxLength={80}
+                  placeholder="VD: BG-2026-01"
+                  onChange={(e) => setHandoverRef(e.target.value)}
+                />
+              </Field>
+            </div>
+          )}
+          {order.receivedCount > 0 && maxCount > 0 && (
+            <OpNote tone="info">
+              Phiếu nhận bù cho tối đa {maxCount} con còn thiếu trên đơn {order.poNo}.
+            </OpNote>
+          )}
+          {inspectionMode === 'Remote' && (
+            <OpNote tone="info">
+              Dành cho phiếu nhỏ lẻ / bổ sung sau khi đã kiểm OnSite đạt chuẩn: tự cân trên GradeAI (hoặc cân ngoài kèm ảnh chụp trực tiếp trong app thấy rõ cua, đủ 2 càng, số cân và GPS tại trại), thả tạm hộp rồi gửi QC duyệt trong {remoteQuota?.slaHours ?? 24} giờ.
+            </OpNote>
+          )}
+          {noneLeft && (
+            <OpNote tone="info">
+              {inspectionMode === 'Remote' && remoteQuota && !remoteQuota.eligible
+                ? (remoteQuota.blockedReason ?? 'Không còn hạn mức kiểm từ xa.')
+                : 'Đơn đang có phiếu chờ kiểm đủ số con còn lại; hãy hoàn tất kiểm trước khi lập phiếu mới.'}
+            </OpNote>
+          )}
+          {lackBoxes && (
+            <OpNote tone="warn">
+              Trại hiện chỉ còn {usableBoxes} hộp trống khả dụng cho lô này (không đủ {declaredCount} con).
+            </OpNote>
+          )}
+          <div className="op-form__row">
+            <Field
+              label="Số con"
+              required
+              hint={!submitting && !noneLeft ? `Tối đa ${effectiveMax} con` : undefined}
+              error={overLimit
+                ? (inspectionMode === 'Remote' ? `Không vượt quá ${effectiveMax} con cho phép kiểm từ xa` : `Không vượt quá ${effectiveMax} con còn lại của đơn`)
+                : undefined}
+            >
+              <NumberInput unit="con" max={100000} value={declaredCount} onChange={setDeclaredCount} />
+            </Field>
+            <Field
+              label="Khối lượng"
+              required
+              hint={avgDeclaredG !== null && !weightError ? `Bình quân ~${num(avgDeclaredG)} g/con` : undefined}
+              error={weightError}
+            >
+              <DecimalInput unit="kg" value={declaredWeightKg} onChange={setDeclaredWeightKg} />
+            </Field>
+          </div>
+          <Field label="Ngày thu" required error={harvestedError}>
+            <Input type="date" min={minHarvest} max={maxHarvest} value={harvestedOn} onChange={(e) => setHarvestedOn(e.target.value)} />
+          </Field>
+        </>
       )}
-      {order.receivedCount > 0 && maxCount > 0 && (
-        <OpNote tone="info">
-          Phiếu nhận bù cho tối đa {maxCount} con còn thiếu trên đơn {order.poNo}.
-        </OpNote>
-      )}
-      {inspectionMode === 'Remote' && (
-        <OpNote tone="info">
-          Dành cho phiếu nhỏ lẻ / thả bù sau khi đã kiểm OnSite đạt chuẩn: tự cân trên GradeAI (hoặc cân ngoài kèm ảnh chụp trực tiếp trong app thấy rõ cua, đủ 2 càng, số cân và GPS tại trại), thả tạm hộp rồi gửi QC duyệt trong {remoteQuota?.slaHours ?? 24} giờ.
-        </OpNote>
-      )}
-      {noneLeft && (
-        <OpNote tone="info">
-          {inspectionMode === 'Remote' && remoteQuota && !remoteQuota.eligible
-            ? (remoteQuota.blockedReason ?? 'Không còn hạn mức kiểm từ xa.')
-            : 'Đơn đang có phiếu chờ kiểm đủ số con còn lại; hãy hoàn tất kiểm trước khi lập phiếu mới.'}
-        </OpNote>
-      )}
-      {lackBoxes && (
-        <OpNote tone="warn">
-          Trại hiện chỉ còn {usableBoxes} hộp trống khả dụng cho lô này (không đủ {declaredCount} con).
-        </OpNote>
-      )}
-      <div className="op-form__row">
-        <Field
-          label="Số con"
-          required
-          hint={!submitting && !noneLeft ? `Tối đa ${effectiveMax} con` : undefined}
-          error={overLimit
-            ? (inspectionMode === 'Remote' ? `Không vượt quá ${effectiveMax} con cho phép kiểm từ xa` : `Không vượt quá ${effectiveMax} con còn lại của đơn`)
-            : undefined}
-        >
-          <NumberInput unit="con" max={100000} value={declaredCount} onChange={setDeclaredCount} />
-        </Field>
-        <Field
-          label="Khối lượng"
-          required
-          hint={avgDeclaredG !== null && !weightError ? `Bình quân ~${num(avgDeclaredG)} g/con` : undefined}
-          error={weightError}
-        >
-          <DecimalInput unit="kg" value={declaredWeightKg} onChange={setDeclaredWeightKg} />
-        </Field>
-      </div>
-      <Field label="Ngày thu" required error={harvestedError}>
-        <Input type="date" min={minHarvest} max={maxHarvest} value={harvestedOn} onChange={(e) => setHarvestedOn(e.target.value)} />
-      </Field>
     </OpConfirm>
   )
 }
@@ -717,7 +956,8 @@ function ReceiptDetail({ receiptNo, batchCode, hasHolding, onClose }: { receiptN
                   { label: 'Nhà cung cấp', value: r.supplierName || '—' },
                   { label: 'Vùng xuất xứ', value: r.originNeedsReview ? 'Chưa khai riêng (cần rà soát)' : (r.originRegion || '—') },
                   { label: 'Ngày thu', value: formatDate(r.harvestedOn) },
-                  { label: 'Khai báo', value: `${r.declaredCount} con · ${num(r.declaredWeightKg)} kg` },
+                  { label: 'Thực giao', value: r.declaredWeightKg != null ? `${r.declaredCount} con · ${num(r.declaredWeightKg)} kg` : `${r.declaredCount} con` },
+                  { label: 'Đạt · Loại · Tịnh', value: `${r.acceptedCount} đạt · ${r.rejectedCount} loại · ${num(Number((((r.acceptedWeightExactG && r.acceptedWeightExactG > 0 ? r.acceptedWeightExactG : r.acceptedWeightG) ?? 0) / 1000).toFixed(3)), ' kg')}` },
                   { label: 'Nhận lúc', value: formatDateTime(r.receivedAt) },
                   { label: 'Gửi duyệt lúc', value: formatDateTime(r.remoteSubmittedAt) },
                   { label: 'Kiểm xong lúc', value: formatDateTime(r.completedAt) },
@@ -754,12 +994,21 @@ function SingleSupplierConfirmCard({
   const [reconfirmFile, setReconfirmFile] = useState<File | null>(null)
   const [reconfirmDate, setReconfirmDate] = useState(todayIso())
   const [reconfirmNote, setReconfirmNote] = useState('')
+  const [selectedSlot, setSelectedSlot] = useState<string>('')
+  const slots = preview.availableSlots ?? []
+  const chosenSlot = slots.some((s) => s.slotCode === selectedSlot && s.available)
+    ? selectedSlot
+    : (preview.recommendedSlotCode && slots.some((s) => s.slotCode === preview.recommendedSlotCode && s.available)
+      ? preview.recommendedSlotCode
+      : (slots.find((s) => s.available)?.slotCode ?? ''))
 
   const confirmOrder = useMutation({
     mutationFn: async () => {
       const body: ConfirmProcurementOrderRequest = {
         termsVersion: preview.termsVersion,
         idempotencyKey: idemRef.current,
+        scheduledSlotCode: chosenSlot || null,
+        siteId: preview.receivingSiteId ?? null,
       }
       return (await http.post<ProcurementOrderResponse>(
         `${api}/procurement-orders/confirm`,
@@ -822,8 +1071,22 @@ function SingleSupplierConfirmCard({
           Thời hạn vựa giao bù: <b>{preview.replacementWindowHours} giờ</b> · Hạn công nợ sau nghiệm thu:{' '}
           <b>{preview.creditDays} ngày</b>
           {preview.expectedDeliveryDate ? ` · Giao dự kiến ${formatDate(preview.expectedDeliveryDate)}` : ''}
+          {preview.receivingSiteName ? ` · Nhận tại ${preview.receivingSiteName}${preview.receivingSiteAddress ? ` (${preview.receivingSiteAddress})` : ''}` : ''}
           {preview.priceValidUntil ? ` · Báo giá hiệu lực tới ${formatDate(preview.priceValidUntil)}` : ''}.
         </OpNote>
+        {slots.length > 0 && (
+          <Field label="Khung giờ hẹn kiểm đầu vào tại trại" required hint="Hệ thống tự phân một QC còn trống lịch và không xung đột lợi ích">
+            <RadioCards<string>
+              value={chosenSlot}
+              onChange={setSelectedSlot}
+              options={slots.map((s) => ({
+                value: s.slotCode,
+                label: s.available ? s.label : `${s.label} (Hết QC)`,
+                disabled: !s.available,
+              }))}
+            />
+          </Field>
+        )}
         {!preview.canConfirm && preview.blockedReason && (
           <OpNote tone="danger">
             {preview.blockedReason}{' '}
@@ -907,6 +1170,8 @@ export default function SourcingTab({ code, batch: b }: BatchTabProps) {
   const remoteQuota = useGet<RemoteIntakeQuotaResponse>(canOrder ? `${api}/remote-intake-quota` : null, undefined, { retry: false })
   const [ordering, setOrdering] = useState(false)
   const [receiving, setReceiving] = useState<ProcurementOrderResponse | null>(null)
+  const [schedulingOrder, setSchedulingOrder] = useState<{ order: ProcurementOrderResponse; isReplacement: boolean } | null>(null)
+  const [incidentOrder, setIncidentOrder] = useState<ProcurementOrderResponse | null>(null)
   const [closingOrder, setClosingOrder] = useState<ProcurementOrderResponse | null>(null)
   const [viewing, setViewing] = useState<string | null>(null)
   const [nowMs, setNowMs] = useState(() => Date.now())
@@ -1029,8 +1294,8 @@ export default function SourcingTab({ code, batch: b }: BatchTabProps) {
               {isSingleSupplierV2 && rows.some((o) => (o.shortageCount ?? 0) > 0 && o.shortageStartedAt) && rows.map((o) => {
                 if (!(o.shortageCount && o.shortageCount > 0 && o.shortageStartedAt)) return null
                 const dueMs = o.replacementDueAt ? Date.parse(o.replacementDueAt) : null
-                const isOverdue = o.shortageIncidentStatus === 'Overdue' || (dueMs !== null && nowMs > dueMs && o.shortageIncidentStatus !== 'ApprovedLate' && o.shortageIncidentStatus !== 'Resolved')
-                if (o.shortageIncidentStatus === 'EscalatedInfeasible') {
+                const isOverdue = o.shortageIncidentStatus === 'Overdue' || (dueMs !== null && nowMs > dueMs && o.shortageIncidentStatus !== 'AdminLateApproved' && o.shortageIncidentStatus !== 'Resolved')
+                if (o.shortageIncidentStatus === 'InfeasibleEscalated') {
                   return (
                     <OpNote key={`shortage-${o.poNo}`} tone="danger">
                       Admin đã ghi nhận vựa không thể bù đủ {o.shortageCount} con còn thiếu trên đơn <b className="op-mono">{o.poNo}</b>
@@ -1041,8 +1306,27 @@ export default function SourcingTab({ code, batch: b }: BatchTabProps) {
                 return (
                   <OpNote key={`shortage-${o.poNo}`} tone={isOverdue ? 'danger' : 'warn'}>
                     {isOverdue
-                      ? <>Đã quá hạn giao bù cho <b>{o.shortageCount} con</b> còn thiếu (hạn {formatDateTime(o.replacementDueAt)}) — {o.shortageIncidentStatus === 'ApprovedLate' ? 'Admin đã chấp thuận giao bù trễ.' : 'chờ Admin xử lý sự cố hoặc vựa giao bù.'}</>
+                      ? <>Đã quá hạn giao bù cho <b>{o.shortageCount} con</b> còn thiếu (hạn {formatDateTime(o.replacementDueAt)}) — {o.shortageIncidentStatus === 'AdminLateApproved' ? 'Admin đã chấp thuận giao bù trễ.' : 'chờ Admin xử lý sự cố hoặc vựa giao bù.'}</>
                       : <>Đang trong thời hạn giao bù cho <b>{o.shortageCount} con</b> còn thiếu · Hạn cuối: <b>{formatDateTime(o.replacementDueAt)}</b>.</>}
+                  </OpNote>
+                )
+              })}
+              {isSingleSupplierV2 && rows.map((o) => {
+                if (!o.scheduleStatus && !o.scheduledDate && !o.scheduleIncidentNote) return null
+                const tone = o.scheduleStatus === 'Confirmed' || o.scheduleStatus === 'Completed'
+                  ? 'ok'
+                  : (o.scheduleStatus === 'WaitingForQc' || o.scheduleStatus === 'IncidentReported' ? 'danger' : 'info')
+                return (
+                  <OpNote key={`sched-${o.poNo}`} tone={tone}>
+                    <b>Lịch kiểm đầu vào:</b>{' '}
+                    {o.scheduledDate ? `${formatDate(o.scheduledDate)}${o.scheduledSlotLabel ? ` (${o.scheduledSlotLabel})` : ''}` : 'Chưa đặt lịch'}
+                    {o.scheduleSiteName ? ` · ${o.scheduleSiteName}` : ''}
+                    {' · '}
+                    {o.scheduleStatus === 'Confirmed' && 'QC đã nhận lịch kiểm tại trại'}
+                    {o.scheduleStatus === 'PendingQcResponse' && 'Đang chờ QC xác nhận lịch hẹn'}
+                    {o.scheduleStatus === 'WaitingForQc' && 'Chưa có QC trống lịch — đang chờ Admin bố trí hoặc trại đổi khung giờ'}
+                    {o.scheduleStatus === 'IncidentReported' && `Đã báo sự cố: ${o.scheduleIncidentNote ?? 'chờ Admin xử lý'}`}
+                    {o.scheduleStatus === 'Completed' && 'Đã hoàn thành lịch kiểm thực địa'}
                   </OpNote>
                 )
               })}
@@ -1073,6 +1357,7 @@ export default function SourcingTab({ code, batch: b }: BatchTabProps) {
                           <b>{o.supplierName}</b>{' '}
                           {o.isShortClosed && <OpBadge tone="warn">Đã chốt thiếu</OpBadge>}
                           {isLate && <OpBadge tone="warn">Trễ giao dự kiến</OpBadge>}
+                          {isSingleSupplierV2 && o.scheduleStatus && <StatusBadge kind="scheduleStatus" value={o.scheduleStatus} />}
                           <br />
                           <small className="rd-muted">{meta}</small>
                         </>
@@ -1081,11 +1366,13 @@ export default function SourcingTab({ code, batch: b }: BatchTabProps) {
                   },
                   {
                     key: 'qty',
-                    header: 'Đã nhận',
+                    header: isSingleSupplierV2 ? 'Tiến độ nhận' : 'Đã nhận',
                     num: true,
-                    cell: (o) => isSingleSupplierV2
-                      ? `${o.receivedCount} / ${o.quantity} đạt${o.pendingCount ? ` · ${o.pendingCount} chờ` : ''}`
-                      : `${o.receivedCount} / ${o.quantity}`,
+                    cell: (o) => {
+                      if (!isSingleSupplierV2) return `${o.receivedCount} / ${o.quantity}`
+                      const avail = o.availableToReceiveCount ?? Math.max(0, o.quantity - o.receivedCount - (o.pendingCount ?? 0))
+                      return `Đặt ${o.quantity} · Đã đạt ${o.receivedCount} · Chờ duyệt ${o.pendingCount ?? 0} · Có thể nhận thêm ${avail}`
+                    },
                   },
                   { key: 'status', header: 'Trạng thái', cell: (o) => <StatusBadge kind="procurement" value={o.status} /> },
                   {
@@ -1096,12 +1383,27 @@ export default function SourcingTab({ code, batch: b }: BatchTabProps) {
                       const hasOpen = openReceipts.some((r) => r.poNo === o.poNo)
                       const blockMoreV2 = isSingleSupplierV2 && hasAnyOpenReceipt
                       const isReplacementCta = isSingleSupplierV2 && (o.shortageCount ?? 0) > 0 && !!o.shortageStartedAt
+                      const canReceiveReplacementV2 = !isReplacementCta
+                        || !!remoteQuota.data?.eligible
+                        || (o.scheduleStatus === 'Confirmed' && o.schedulePurpose === 'Replacement')
+                      const initialScheduleReady = isReplacementCta || (o.scheduleStatus === 'Confirmed' && (o.schedulePurpose ?? 'Initial') === 'Initial')
+                      const receiveDisabled = blockMoreV2 || (isSingleSupplierV2 && (!canReceiveReplacementV2 || !initialScheduleReady)) || o.shortageIncidentStatus === 'InfeasibleEscalated'
                       return (
                         <div className="op-actions">
-                          <OpBtn variant="ghost" sm disabled={blockMoreV2} onClick={() => setReceiving(o)}>
+                          <OpBtn variant="ghost" sm disabled={receiveDisabled} onClick={() => setReceiving(o)}>
                             <PackagePlus size={14} />{' '}
                             {isReplacementCta ? `Nhận giao bù · ${o.shortageCount} con` : 'Nhận cua'}
                           </OpBtn>
+                          {isSingleSupplierV2 && !blockMoreV2 && o.shortageIncidentStatus !== 'InfeasibleEscalated' && (
+                            <OpBtn variant="ghost" sm onClick={() => setSchedulingOrder({ order: o, isReplacement: isReplacementCta })}>
+                              {isReplacementCta ? 'Đặt lịch kiểm giao bù' : (o.scheduleStatus ? 'Đổi lịch QC' : 'Đặt lịch QC')}
+                            </OpBtn>
+                          )}
+                          {isSingleSupplierV2 && !blockMoreV2 && o.scheduledDate && (
+                            <OpBtn variant="ghost" sm onClick={() => setIncidentOrder(o)}>
+                              Báo sự cố
+                            </OpBtn>
+                          )}
                           {!isSingleSupplierV2 && !hasOpen && (
                             <OpBtn variant="ghost" sm onClick={() => setClosingOrder(o)}>
                               {o.receivedCount > 0 ? 'Chốt thiếu' : 'Huỷ đơn'}
@@ -1167,6 +1469,29 @@ export default function SourcingTab({ code, batch: b }: BatchTabProps) {
           />
         )}
         {viewing && <ReceiptDetail receiptNo={viewing} batchCode={code} hasHolding={b.hasHolding} onClose={() => setViewing(null)} />}
+        {schedulingOrder && (
+          <ScheduleDialog
+            order={schedulingOrder.order}
+            isReplacement={schedulingOrder.isReplacement}
+            onDone={() => {
+              setSchedulingOrder(null)
+              void queryClient.invalidateQueries()
+              void orders.refetch()
+            }}
+            onClose={() => setSchedulingOrder(null)}
+          />
+        )}
+        {incidentOrder && (
+          <ScheduleIncidentDialog
+            order={incidentOrder}
+            onDone={() => {
+              setIncidentOrder(null)
+              void queryClient.invalidateQueries()
+              void orders.refetch()
+            }}
+            onClose={() => setIncidentOrder(null)}
+          />
+        )}
     </>
   )
 }

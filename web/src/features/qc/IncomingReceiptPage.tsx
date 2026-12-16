@@ -8,11 +8,11 @@ import { useParams, useSearchParams } from 'react-router'
 import { ArrowLeft, Check, CheckCircle2, X } from '../../shared/ui/icons'
 import type {
   CompleteReceiptRequest, CrabUnitResponse, GoodsReceiptResponse, IncomingInspectionRequest, InspectionResponse,
-  ProcurementOrderResponse, RemoteReceiptReviewRequest,
+  ProcurementOrderResponse, RemoteReceiptReviewRequest, ScaleEvidenceUploadResponse,
 } from '../../shared/api/api.gen'
 import {
   AuthImage, DecimalInput, Field, Input, OpAside, OpBack, OpBadge, OpBtn, OpConfirm, OpFacts, OpHeading, OpKv, OpMeter, OpMore, OpNote, OpPanel, QueryView, RadioCards,
-  StatusBadge, TextArea, errorMessage, formatDate, formatDateTime, label, options, toast, useGet, useSend,
+  StatusBadge, TextArea, errorMessage, formatDate, formatDateTime, http, label, options, toast, useGet, useSend,
 } from '../../shared/ui/console'
 import { Group, QcLocationCard } from './parts'
 import { IncomingGradeAiHistory, type IncomingAssessments } from './IncomingGradeAiPanel'
@@ -89,11 +89,32 @@ function IncomingReceipt({ receiptNo }: { receiptNo: string }) {
   const [replacingId, setReplacingId] = useState<number | null>(null)
   const [discrepancyReason, setDiscrepancyReason] = useState('')
   const [manual, setManual] = useState(false)
+  const [scaleEvidenceId, setScaleEvidenceId] = useState<number | null>(null)
+  const [scaleReason, setScaleReason] = useState('')
+  const [scaleUploading, setScaleUploading] = useState(false)
+  const [scaleUploadError, setScaleUploadError] = useState<unknown>(null)
   const [note, setNote] = useState('')
   const [log, setLog] = useState<InspectionResponse[]>([])
   const [completing, setCompleting] = useState(false)
   const [rejecting, setRejecting] = useState(false)
   const [reviewNote, setReviewNote] = useState('')
+
+  const uploadScalePhoto = async (file: File | null) => {
+    if (!file) return
+    setScaleUploading(true)
+    setScaleUploadError(null)
+    try {
+      const form = new FormData()
+      form.append('file', file)
+      const uploaded = (await http.post<ScaleEvidenceUploadResponse>(`${base}/scale-evidence`, form)).data
+      setScaleEvidenceId(uploaded.evidenceId)
+    } catch (err) {
+      setScaleEvidenceId(null)
+      setScaleUploadError(err)
+    } finally {
+      setScaleUploading(false)
+    }
+  }
 
   const acceptedSoFar = receipt.data?.acceptedCount ?? 0
   const readStation = !isRemote && !manual && receipt.data?.status === 'Inspecting' && receipt.data.qcUserId === me && acceptedSoFar < receipt.data.declaredCount
@@ -116,6 +137,9 @@ function IncomingReceipt({ receiptNo }: { receiptNo: string }) {
       setWeight(null)
       setTareWeightG(null)
       setReplacingId(null)
+      setScaleEvidenceId(null)
+      setScaleReason('')
+      setScaleUploadError(null)
       setMaturity(null)
       setNote('')
       setChecks(ALL_PASS)
@@ -143,6 +167,7 @@ function IncomingReceipt({ receiptNo }: { receiptNo: string }) {
         const mine = r.qcUserId === me
         const canReviewRemote = remote && mine && (r.status === 'PendingVerification' || r.status === 'Flagged')
         const po = orders.data?.find((o) => o.poNo === r.poNo)
+        const isV2 = (po?.sourcingTermsVersion ?? batch.data?.sourcingTermsVersion ?? 1) === 2
         const hasHolding = batch.data?.hasHolding === true
         const crabByCode = new Map((crabs.data ?? []).map((c) => [c.crabCode, c]))
         const accepted = (crabs.data ?? []).filter((c) => c.lotCode === r.lotCode).sort((a, b) => Date.parse(b.receivedAt) - Date.parse(a.receivedAt))
@@ -170,7 +195,9 @@ function IncomingReceipt({ receiptNo }: { receiptNo: string }) {
           ...(activeWeight !== null && activeWeight <= 5000 && activeWeight > maxWeightG ? [`khối lượng vượt ngưỡng đầu vào (${maxWeightG} g)`] : []),
         ]
         const tareInvalid = manual && tareWeightG !== null && tareWeightG > 0 && (grossWeight === null || tareWeightG >= grossWeight)
-        const ready = !!species.trim() && !tareInvalid && (manual ? activeWeight !== null && activeWeight >= 1 && activeWeight <= 5000 : !!reading)
+        const manualScaleNeedsProof = manual && isV2
+        const manualScaleProofReady = !manualScaleNeedsProof || (scaleEvidenceId !== null && scaleReason.trim().length >= 3)
+        const ready = !!species.trim() && !tareInvalid && (manual ? activeWeight !== null && activeWeight >= 1 && activeWeight <= 5000 && manualScaleProofReady : !!reading)
         const details = {
           species: species.trim(),
           ...(pickedMaturity ? { maturity: pickedMaturity } : {}),
@@ -181,8 +208,14 @@ function IncomingReceipt({ receiptNo }: { receiptNo: string }) {
         }
         const send = () => {
           if (!ready || inspect.isPending) return
-          if (manual && weight !== null) inspect.mutate({ ...details, weightG: weight })
-          else if (reading) inspect.mutate({ ...details, weightReadingToken: reading.weightReadingToken })
+          if (manual && weight !== null) {
+            inspect.mutate({
+              ...details,
+              weightG: weight,
+              ...(scaleEvidenceId ? { intakeEvidenceId: scaleEvidenceId } : {}),
+              ...(scaleReason.trim() ? { externalScaleReason: scaleReason.trim() } : {}),
+            })
+          } else if (reading) inspect.mutate({ ...details, weightReadingToken: reading.weightReadingToken })
         }
         // Con đạt ghi ngay để kiểm nhanh; con bị loại hỏi lại một lần vì không sửa được.
         const submit = (event: FormEvent<HTMLFormElement>) => {
@@ -276,19 +309,50 @@ function IncomingReceipt({ receiptNo }: { receiptNo: string }) {
                 {openOnSite && mine && left > 0 && (
                   <OpPanel title={`Con thứ ${inspected + 1}`} accent className="qc-intake-panel" action={
                     <OpBtn type="button" variant="ghost" sm disabled={inspect.isPending}
-                      onClick={() => { setManual(!manual); setWeight(null); inspect.reset() }}>
+                      onClick={() => {
+                        setManual(!manual)
+                        setWeight(null)
+                        setScaleEvidenceId(null)
+                        setScaleReason('')
+                        setScaleUploadError(null)
+                        inspect.reset()
+                      }}>
                       {manual ? 'Dùng cân GradeAI' : 'Nhập tay từ cân ngoài'}
                     </OpBtn>
                   }>
                     <form className="op-form" onSubmit={submit} noValidate>
                       {manual ? (
-                        <div className="op-form__row">
-                          <Field label="Khối lượng" required hint={`Ngưỡng đạt đầu vào: ${num(minWeightG)} – ${num(maxWeightG)} g`}>
-                            <DecimalInput id={WEIGHT_ID} value={weight} onChange={setWeight} unit="g" autoFocus enterKeyHint="done" />
-                          </Field>
-                          <Field label="Trừ dây / bì (tuỳ chọn)" hint={manual && tareWeightG && tareWeightG > 0 && activeWeight !== null ? `Khối lượng tịnh: ${num(activeWeight, 1)} g` : undefined} error={tareInvalid ? 'Trừ bì phải nhỏ hơn khối lượng cân.' : undefined}>
-                            <DecimalInput value={tareWeightG} onChange={setTareWeightG} unit="g" />
-                          </Field>
+                        <div className="op-stack" style={{ gap: 10 }}>
+                          <div className="op-form__row">
+                            <Field label="Khối lượng" required hint={`Ngưỡng đạt đầu vào: ${num(minWeightG)} – ${num(maxWeightG)} g`}>
+                              <DecimalInput id={WEIGHT_ID} value={weight} onChange={setWeight} unit="g" autoFocus enterKeyHint="done" />
+                            </Field>
+                            <Field label="Trừ dây / bì (tuỳ chọn)" hint={manual && tareWeightG && tareWeightG > 0 && activeWeight !== null ? `Khối lượng tịnh: ${num(activeWeight, 1)} g` : undefined} error={tareInvalid ? 'Trừ bì phải nhỏ hơn khối lượng cân.' : undefined}>
+                              <DecimalInput value={tareWeightG} onChange={setTareWeightG} unit="g" />
+                            </Field>
+                          </div>
+                          {isV2 && (
+                            <div className="op-stack" style={{ gap: 8 }}>
+                              <Field label="Ảnh chụp số cân ngoài" required hint={scaleEvidenceId ? `Đã tải ảnh bằng chứng #${scaleEvidenceId}` : 'Bắt buộc chụp ảnh rõ số cân khi không dùng cân GradeAI'}>
+                                <input
+                                  type="file"
+                                  accept="image/*"
+                                  aria-label="Ảnh chụp số cân ngoài"
+                                  disabled={scaleUploading}
+                                  onChange={(e) => void uploadScalePhoto(e.target.files?.[0] ?? null)}
+                                />
+                              </Field>
+                              {scaleUploadError ? <OpNote tone="danger">{errorMessage(scaleUploadError)}</OpNote> : null}
+                              <Field label="Lý do dùng cân ngoài" required hint="Ít nhất 3 ký tự">
+                                <Input
+                                  value={scaleReason}
+                                  maxLength={300}
+                                  placeholder="Ví dụ: Trạm GradeAI mất kết nối hoặc đang hiệu chuẩn"
+                                  onChange={(e) => setScaleReason(e.target.value)}
+                                />
+                              </Field>
+                            </div>
+                          )}
                         </div>
                       ) : <>
                         <p>Mở cửa trạm, đặt một con cua lên cân và chờ số ổn định.</p>
@@ -468,7 +532,7 @@ function IncomingReceipt({ receiptNo }: { receiptNo: string }) {
                   { label: 'Nhà cung cấp', value: po?.supplierName ?? r.supplierName },
                   { label: 'Vùng xuất xứ', value: r.originNeedsReview ? 'Chưa khai riêng (cần rà soát)' : (r.originRegion || '—') },
                   { label: 'Ngày thu', value: formatDate(r.harvestedOn) },
-                  { label: 'Khai báo', value: `${r.declaredCount} con · ${num(r.declaredWeightKg, 3)} kg` },
+                  { label: 'Thực giao', value: r.declaredWeightKg != null ? `${r.declaredCount} con · ${num(r.declaredWeightKg, 3)} kg` : `${r.declaredCount} con` },
                   ...(remote ? [
                     { label: 'Gửi duyệt lúc', value: formatDateTime(r.remoteSubmittedAt) },
                     { label: 'Hạn duyệt SLA', value: formatDateTime(r.remoteReviewDueAt) },
@@ -481,7 +545,7 @@ function IncomingReceipt({ receiptNo }: { receiptNo: string }) {
                     { label: 'Đơn mua nguồn', value: <span className="op-mono">{r.poNo}</span> },
                     { label: 'Nhận lúc', value: formatDateTime(r.receivedAt) },
                     { label: 'Kiểm xong lúc', value: formatDateTime(r.completedAt) },
-                    { label: 'Khối lượng cua đạt', value: `${num(r.acceptedWeightG / 1000, 2)} kg` },
+                    { label: 'Khối lượng tịnh đạt', value: `${num(((r.acceptedWeightExactG && r.acceptedWeightExactG > 0 ? r.acceptedWeightExactG : r.acceptedWeightG) ?? 0) / 1000, 3)} kg` },
                   ]} />
                 </OpMore>
                 <QcLocationCard location={myTask?.location} kind="IncomingInspection" />

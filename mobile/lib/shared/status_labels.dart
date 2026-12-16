@@ -334,6 +334,7 @@ const Map<String, Map<String, (String, Tone)>> _maps = {
     'Maintenance': ('Bảo trì', Tone.warn),
   },
   'device': {
+    'PendingPairing': ('Chờ gắn dàn', Tone.warn),
     'Active': ('Đang hoạt động', Tone.ok),
     'Offline': ('Mất kết nối', Tone.danger),
     'Removed': ('Đã gỡ', Tone.mute),
@@ -431,6 +432,19 @@ const Map<String, Map<String, (String, Tone)>> _maps = {
     'SiteVisit': ('Thăm trại giữa vụ', Tone.ok),
     'Dispatch': ('Kiểm xuất hàng', Tone.info),
     'Dispute': ('Kiểm khi tranh chấp', Tone.danger),
+  },
+  'scheduleStatus': {
+    'PendingQcResponse': ('Chờ QC nhận lịch', Tone.warn),
+    'Confirmed': ('QC đã nhận lịch', Tone.ok),
+    'WaitingForQc': ('Chờ bố trí QC', Tone.danger),
+    'IncidentReported': ('Đã báo sự cố lịch', Tone.danger),
+    'Completed': ('Đã hoàn thành lịch', Tone.ok),
+    'NotRequired': ('Không cần lịch thực địa', Tone.mute),
+  },
+  'scheduleResponse': {
+    'Pending': ('Chờ phản hồi', Tone.warn),
+    'Accepted': ('Đã nhận lịch', Tone.ok),
+    'Declined': ('Đã từ chối', Tone.danger),
   },
   'evidence': {
     'Accepted': ('Chấp nhận', Tone.ok),

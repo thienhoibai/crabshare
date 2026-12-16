@@ -144,6 +144,14 @@ void main() {
           'expectedDeliveryDate': '2026-12-20',
           'priceValidUntil': '2026-12-25',
           'canConfirm': true,
+          'receivingSiteId': 51,
+          'receivingSiteName': 'Trại V2 Năm Căn',
+          'receivingSiteAddress': 'Ấp 2, Năm Căn',
+          'availableSlots': [
+            {'slotCode': 'S08_10', 'label': '08:00–10:00', 'available': true},
+            {'slotCode': 'S14_16', 'label': '14:00–16:00', 'available': true},
+          ],
+          'recommendedSlotCode': 'S08_10',
         };
       }
       if (path == '/api/batches/CS-V2/supplier-payables') {
@@ -178,9 +186,34 @@ void main() {
           'receivedCount': 0,
           'pendingCount': 0,
           'shortageCount': 0,
+          'availableToReceiveCount': 40,
+          'scheduledDate': '2026-12-20',
+          'scheduledSlotCode': 'S14_16',
+          'scheduledSlotLabel': '14:00–16:00',
+          'scheduleVersion': 1,
+          'scheduleStatus': 'Confirmed',
+          'schedulePurpose': 'Initial',
+          'scheduledQcResponseStatus': 'Accepted',
         };
         orders = [created];
         return created;
+      }
+      if (req.method == 'POST' && path == '/api/procurement-orders/PO2612V201/receipts') {
+        return {
+          'receiptNo': 'GR2612V201',
+          'poNo': 'PO2612V201',
+          'lotCode': 'LN2612V201',
+          'originRegion': 'Năm Căn, Cà Mau',
+          'harvestedOn': '2026-12-19',
+          'declaredSpecies': 'Scylla paramamosain',
+          'declaredCount': 40,
+          'declaredWeightKg': null,
+          'acceptedCount': 0,
+          'rejectedCount': 0,
+          'acceptedWeightG': 0,
+          'status': 'Inspecting',
+          'inspectionMode': 'OnSite',
+        };
       }
       return <String, dynamic>{};
     });
@@ -204,17 +237,51 @@ void main() {
 
     expect(find.text('Xác nhận mua nguồn'), findsOneWidget);
     expect(find.text('Vựa Năm Căn A'), findsWidgets);
+    expect(find.text('08:00–10:00'), findsOneWidget);
     expect(find.text('Xác nhận mua'), findsOneWidget);
     expect(find.text('Lập đơn'), findsNothing);
     expect(find.byType(TextField), findsNothing);
 
+    await tester.ensureVisible(find.text('14:00–16:00'));
+    await tester.pumpAndSettle();
+    await tester.tap(find.text('14:00–16:00'));
+    await tester.pumpAndSettle();
+    await tester.ensureVisible(find.text('Xác nhận mua'));
+    await tester.pumpAndSettle();
     await tester.tap(find.text('Xác nhận mua'));
     await tester.settle();
 
     final confirmCalls = adapter.sent.where((c) => c.$1 == 'POST' && c.$2 == '/api/batches/CS-V2/procurement-orders/confirm').toList();
     expect(confirmCalls, hasLength(1));
     expect((confirmCalls.single.$3 as Map)['termsVersion'], 2);
+    expect((confirmCalls.single.$3 as Map)['scheduledSlotCode'], 'S14_16');
     expect(find.textContaining('PO2612V201'), findsOneWidget);
+
+    // Mở bottom sheet Nhận lô nguồn V2: chỉ có 3 trường, ngày thu trống mặc định, không đòi kg
+    await tester.ensureVisible(find.text('Nhận lô nguồn'));
+    await tester.tap(find.text('Nhận lô nguồn'));
+    await tester.pumpAndSettle();
+
+    expect(find.text('Vùng thu hoạch *'), findsOneWidget);
+    expect(find.text('Số con thực giao *'), findsOneWidget);
+    expect(find.text('Ngày thu hoạch (YYYY-MM-DD) *'), findsOneWidget);
+    expect(find.text('Khối lượng'), findsNothing);
+
+    await tester.enterText(find.widgetWithText(TextField, 'Vùng thu hoạch *'), 'Năm Căn, Cà Mau');
+    await tester.enterText(find.widgetWithText(TextField, 'Số con thực giao *'), '40');
+    await tester.enterText(find.widgetWithText(TextField, 'Ngày thu hoạch (YYYY-MM-DD) *'), '2026-12-19');
+    await tester.pump();
+
+    await tester.ensureVisible(find.text('Lập phiếu nhận'));
+    await tester.tap(find.text('Lập phiếu nhận'));
+    await tester.settle();
+
+    final grCalls = adapter.sent.where((c) => c.$1 == 'POST' && c.$2 == '/api/procurement-orders/PO2612V201/receipts').toList();
+    expect(grCalls, hasLength(1));
+    final grBody = grCalls.single.$3 as Map;
+    expect(grBody.containsKey('declaredWeightKg'), isFalse);
+    expect(grBody['inspectionMode'], 'OnSite');
+    expect(grBody['idempotencyKey'], isNotEmpty);
     expect(tester.takeException(), isNull);
   });
 }

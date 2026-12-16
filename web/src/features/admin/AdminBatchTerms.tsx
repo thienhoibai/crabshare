@@ -45,7 +45,7 @@ function AdminV2ShortagePanel({ batch: b }: { batch: BatchResponse }) {
             header: 'Sự cố giao bù',
             cell: (o) => o.shortageIncidentStatus && o.shortageIncidentStatus !== 'None' ? (
               <>
-                <OpBadge tone={o.shortageIncidentStatus === 'Overdue' || o.shortageIncidentStatus === 'EscalatedInfeasible' ? 'danger' : o.shortageIncidentStatus === 'ApprovedLate' ? 'info' : 'warn'}>
+                <OpBadge tone={o.shortageIncidentStatus === 'Overdue' || o.shortageIncidentStatus === 'InfeasibleEscalated' ? 'danger' : o.shortageIncidentStatus === 'AdminLateApproved' ? 'info' : 'warn'}>
                   {o.shortageIncidentStatus}
                 </OpBadge>
                 {o.replacementDueAt && <><br /><small className="rd-muted">Hạn: {formatDateTime(o.replacementDueAt)}</small></>}

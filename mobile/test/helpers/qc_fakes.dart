@@ -34,19 +34,25 @@ Map<String, dynamic> taskJson(int id, String kind, {String batch = 'CS-2611-P1',
   'assignedAt': at,
 };
 
-Map<String, dynamic> batchJson({String code = 'CS-2611-P1', String crabType = 'RoeCrab'}) => {
+Map<String, dynamic> batchJson({
+  String code = 'CS-2611-P1',
+  String crabType = 'RoeCrab',
+  int sourcingTermsVersion = 1,
+}) => {
   'batchCode': code,
   'batchMode': 'P',
   'status': 'Harvesting',
   'title': 'Cua gạch Năm Căn',
   'crabType': crabType,
   'executorName': 'Trại Út Hiền',
+  if (sourcingTermsVersion == 2) 'supplierTerms': {'sourcingTermsVersion': 2},
 };
 
 Map<String, dynamic> receiptJson({
   String no = 'GR0000000001',
   String status = 'Inspecting',
   int declared = 3,
+  double? declaredWeightKg = 1.25,
   int accepted = 1,
   int rejected = 0,
   int? qcUser = qcUserId,
@@ -57,7 +63,7 @@ Map<String, dynamic> receiptJson({
   'originRegion': 'Năm Căn, Cà Mau',
   'harvestedOn': '2026-11-10',
   'declaredCount': declared,
-  'declaredWeightKg': 1.25,
+  'declaredWeightKg': declaredWeightKg,
   'receivedAt': '2026-11-12T01:00:00Z',
   'status': status,
   'acceptedCount': accepted,
@@ -269,19 +275,33 @@ class QcFakeCamera implements PhotoCamera {
 // ---------- Repository giả ----------
 
 class FakeTaskRepository implements QcTaskRepository {
-  FakeTaskRepository(this.items, {this.crabType = 'RoeCrab'});
+  FakeTaskRepository(this.items, {this.crabType = 'RoeCrab', this.sourcingTermsVersion = 1});
   List<QcTask> items;
   String crabType;
+  int sourcingTermsVersion;
+  final responded = <(int assignmentId, String decision, int scheduleVersion, String? reason)>[];
+
   @override
   Future<List<QcTask>> tasks() async => items;
   @override
-  Future<BatchHead> batchHead(String batchCode) async => BatchHead.fromJson(batchJson(code: batchCode, crabType: crabType));
+  Future<BatchHead> batchHead(String batchCode) async =>
+      BatchHead.fromJson(batchJson(code: batchCode, crabType: crabType, sourcingTermsVersion: sourcingTermsVersion));
+  @override
+  Future<void> respondSchedule(
+    int assignmentId, {
+    required String decision,
+    required int scheduleVersion,
+    String? reason,
+  }) async {
+    responded.add((assignmentId, decision, scheduleVersion, reason));
+  }
 }
 
 class FakeIncomingRepository implements IncomingRepository {
   FakeIncomingRepository(this.current);
   GoodsReceipt current;
   final inspected = <InspectionInput>[];
+  final uploadedScale = <String>[];
   int completed = 0;
   Object? failInspect;
 
@@ -317,6 +337,12 @@ class FakeIncomingRepository implements IncomingRepository {
   @override
   Future<({double weightG, String weightReadingToken, String? stationCode})> captureWeight(String receiptNo) async =>
       (weightG: 360.0, weightReadingToken: 'FAKE-TOKEN', stationCode: 'ST01');
+
+  @override
+  Future<int> uploadScaleEvidence(String receiptNo, CapturedPhoto photo) async {
+    uploadedScale.add(receiptNo);
+    return 901;
+  }
 
   @override
   Future<List<GoodsReceipt>> remotePending() async => const [];

@@ -58,6 +58,22 @@ public sealed class GoodsReceiptTimeoutService(AppDbContext db, PlatformParamete
         {
             foreach (var po in overdueOrders)
             {
+                var poReceipts = await (
+                    from r in db.GoodsReceipts.AsNoTracking()
+                    join l in db.SupplyLots.AsNoTracking() on r.SupplyLotId equals l.SupplyRecordId
+                    where l.ProcurementOrderId == po.SupplyRecordId && r.Status != "Cancelled"
+                    select new { r.Status, r.AcceptedCount, r.IsReplacementDelivery, r.VerifiedDeliveredAt }
+                ).ToListAsync(ct);
+                var completedAccepted = poReceipts.Where(r => r.Status == "Completed").Sum(r => r.AcceptedCount);
+                var remainingShortage = Math.Max(0, po.Quantity - completedAccepted);
+                var onTimePendingCovered = poReceipts
+                    .Where(r => r.IsReplacementDelivery
+                        && (r.Status is "PendingVerification" or "Flagged")
+                        && r.VerifiedDeliveredAt is { } vd && vd <= po.ReplacementDueAt!.Value)
+                    .Sum(r => r.AcceptedCount);
+                if (remainingShortage > 0 && onTimePendingCovered >= remainingShortage)
+                    continue;
+
                 po.ShortageIncidentStatus = "Overdue";
                 po.UpdatedAt = now;
                 await alerts.RaiseAsync(

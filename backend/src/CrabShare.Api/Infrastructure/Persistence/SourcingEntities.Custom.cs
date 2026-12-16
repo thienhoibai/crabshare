@@ -53,6 +53,15 @@ public sealed class ProcurementOrder : SupplyRecord
     [Column("shortage_incident_resolved_by")] public long? ShortageIncidentResolvedBy { get; set; }
     [Column("shortage_incident_resolved_at"), Precision(3)] public DateTimeOffset? ShortageIncidentResolvedAt { get; set; }
     [Column("confirm_idempotency_key"), MaxLength(80), Unicode(false)] public string? ConfirmIdempotencyKey { get; set; }
+    [Column("scheduled_date")] public DateOnly? ScheduledDate { get; set; }
+    [Column("scheduled_slot_code"), MaxLength(20), Unicode(false)] public string? ScheduledSlotCode { get; set; }
+    [Column("schedule_site_id")] public long? ScheduleSiteId { get; set; }
+    [Column("schedule_version")] public int ScheduleVersion { get; set; }
+    [Column("schedule_status"), MaxLength(30), Unicode(false)] public string? ScheduleStatus { get; set; }
+    [Column("schedule_purpose"), MaxLength(20), Unicode(false)] public string? SchedulePurpose { get; set; }
+    [Column("schedule_incident_note"), MaxLength(500)] public string? ScheduleIncidentNote { get; set; }
+    [Column("schedule_incident_at"), Precision(3)] public DateTimeOffset? ScheduleIncidentAt { get; set; }
+    [Column("schedule_incident_evidence_id")] public long? ScheduleIncidentEvidenceId { get; set; }
     [Column("status"), MaxLength(20), Unicode(false)] public string Status { get; set; } = "Ordered";
     [Column("created_by")] public long CreatedBy { get; set; }
     [Column("created_at"), Precision(3)] public DateTimeOffset CreatedAt { get; set; }
@@ -69,7 +78,8 @@ public sealed class SupplyLot : SupplyRecord
     [Column("harvested_on")] public DateOnly HarvestedOn { get; set; }
     [Column("declared_species"), MaxLength(60)] public string DeclaredSpecies { get; set; } = "";
     [Column("declared_count")] public int DeclaredCount { get; set; }
-    [Column("declared_weight_kg"), Precision(12, 3)] public decimal DeclaredWeightKg { get; set; }
+    [Column("declared_weight_kg"), Precision(12, 3)] public decimal? DeclaredWeightKg { get; set; }
+    [Column("sourcing_terms_version")] public byte SourcingTermsVersion { get; set; } = 1;
     [Column("trace_status"), MaxLength(20), Unicode(false)] public string TraceStatus { get; set; } = "Declared";
     [Column("created_at"), Precision(3)] public DateTimeOffset CreatedAt { get; set; }
 }
@@ -103,6 +113,8 @@ public sealed class GoodsReceipt : SupplyRecord
     [Column("is_replacement_delivery")] public bool IsReplacementDelivery { get; set; }
     [Column("verified_delivered_at"), Precision(3)] public DateTimeOffset? VerifiedDeliveredAt { get; set; }
     [Column("delivery_timeliness"), MaxLength(25), Unicode(false)] public string? DeliveryTimeliness { get; set; }
+    [Column("receipt_idempotency_key"), MaxLength(80), Unicode(false)] public string? ReceiptIdempotencyKey { get; set; }
+    [Column("source_schedule_assignment_id")] public long? SourceScheduleAssignmentId { get; set; }
     [Column("note"), MaxLength(300)] public string? Note { get; set; }
     [Column("created_at"), Precision(3)] public DateTimeOffset CreatedAt { get; set; }
 }
@@ -258,6 +270,18 @@ public sealed class QcAssignment : QcRecord
     [Column("assigned_at"), Precision(3)] public DateTimeOffset AssignedAt { get; set; }
     [Column("status"), MaxLength(20), Unicode(false)] public string Status { get; set; } = "Assigned";
     [Column("completed_at"), Precision(3)] public DateTimeOffset? CompletedAt { get; set; }
+    [Column("scheduled_date")] public DateOnly? ScheduledDate { get; set; }
+    [Column("scheduled_slot_code"), MaxLength(20), Unicode(false)] public string? ScheduledSlotCode { get; set; }
+    [Column("schedule_site_id")] public long? ScheduleSiteId { get; set; }
+    [Column("schedule_version")] public int? ScheduleVersion { get; set; }
+    [Column("schedule_purpose"), MaxLength(20), Unicode(false)] public string? SchedulePurpose { get; set; }
+    /// <summary>Pending, Accepted, Declined.</summary>
+    [Column("response_status"), MaxLength(20), Unicode(false)] public string? ResponseStatus { get; set; }
+    [Column("responded_at"), Precision(3)] public DateTimeOffset? RespondedAt { get; set; }
+    [Column("responded_by")] public long? RespondedBy { get; set; }
+    [Column("change_reason"), MaxLength(500)] public string? ChangeReason { get; set; }
+    [Column("linked_po_id")] public long? LinkedPoId { get; set; }
+    [Column("linked_receipt_id")] public long? LinkedReceiptId { get; set; }
 }
 
 public sealed class QcInspection : QcRecord
@@ -290,6 +314,7 @@ public sealed class QcInspection : QcRecord
     [Column("rejection_disposition"), MaxLength(20), Unicode(false)] public string? RejectionDisposition { get; set; }
     /// <summary>GradeAi, ExternalScale.</summary>
     [Column("weight_source"), MaxLength(20), Unicode(false)] public string? WeightSource { get; set; }
+    [Column("external_scale_reason"), MaxLength(300)] public string? ExternalScaleReason { get; set; }
     [Column("tare_weight_g"), Precision(7, 1)] public decimal? TareWeightG { get; set; }
     [Column("created_at"), Precision(3)] public DateTimeOffset CreatedAt { get; set; }
 }

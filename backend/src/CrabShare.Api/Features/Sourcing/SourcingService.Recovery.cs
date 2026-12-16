@@ -40,14 +40,31 @@ public sealed partial class SourcingService
             receipt.CompletedAt = now;
             if (reason is not null) receipt.RemoteReviewNote = reason;
 
+            var lot = await db.SupplyLots.SingleAsync(l => l.SupplyRecordId == receipt.SupplyLotId, ct);
+            var po = await db.ProcurementOrders.SingleAsync(p => p.SupplyRecordId == lot.ProcurementOrderId, ct);
             await db.IncomingGradeAiAssessments
                 .Where(a => a.ReceiptId == receipt.SupplyRecordId && a.InspectionId == null && a.Status != "Cancelled")
                 .ExecuteUpdateAsync(set => set.SetProperty(a => a.Status, "Cancelled"), ct);
             await qc.CancelAsync(QcAssignmentKinds.IncomingInspection, "GoodsReceipt", receipt.SupplyRecordId, ct);
+
+            if (batch.IsSingleSupplierV2() && receipt.InspectionMode == "OnSite" && receipt.SourceScheduleAssignmentId != null)
+            {
+                po.ScheduleStatus = await qc.RestorePoScheduleAfterCancelAsync(
+                    batch.BatchId,
+                    po.SupplyRecordId,
+                    receipt.QcUserId,
+                    po.ScheduledDate,
+                    po.ScheduledSlotCode,
+                    po.ScheduleSiteId ?? receipt.SiteId,
+                    po.ScheduleVersion,
+                    po.SchedulePurpose,
+                    ct);
+                po.UpdatedAt = now;
+            }
             await db.SaveChangesAsync(ct);
 
             await audit.WriteAsync("goods_receipt", receipt.SupplyRecordId, "cancel",
-                new { status = previousStatus }, new { receipt.Status, reason }, ct);
+                new { status = previousStatus }, new { receipt.Status, reason, poScheduleStatus = po.ScheduleStatus }, ct);
         }, ct, IsolationLevel.Serializable);
 
         return await ReceiptAsync(receiptNo, ct);
@@ -122,13 +139,30 @@ public sealed partial class SourcingService
                 receipt.Status = "Cancelled";
                 receipt.CompletedAt = now;
                 receipt.RemoteReviewNote = reason;
+                var lotCancel = await db.SupplyLots.SingleAsync(l => l.SupplyRecordId == receipt.SupplyLotId, ct);
+                var poCancel = await db.ProcurementOrders.SingleAsync(p => p.SupplyRecordId == lotCancel.ProcurementOrderId, ct);
+                var batchCancel = await db.Batches.AsNoTracking().SingleAsync(b => b.BatchId == receipt.BatchId, ct);
                 await db.IncomingGradeAiAssessments
                     .Where(a => a.ReceiptId == receipt.SupplyRecordId && a.InspectionId == null && a.Status != "Cancelled")
                     .ExecuteUpdateAsync(set => set.SetProperty(a => a.Status, "Cancelled"), ct);
                 await qc.CancelAsync(QcAssignmentKinds.IncomingInspection, "GoodsReceipt", receipt.SupplyRecordId, ct);
+                if (batchCancel.IsSingleSupplierV2() && receipt.InspectionMode == "OnSite" && receipt.SourceScheduleAssignmentId != null)
+                {
+                    poCancel.ScheduleStatus = await qc.RestorePoScheduleAfterCancelAsync(
+                        batchCancel.BatchId,
+                        poCancel.SupplyRecordId,
+                        receipt.QcUserId,
+                        poCancel.ScheduledDate,
+                        poCancel.ScheduledSlotCode,
+                        poCancel.ScheduleSiteId ?? receipt.SiteId,
+                        poCancel.ScheduleVersion,
+                        poCancel.SchedulePurpose,
+                        ct);
+                    poCancel.UpdatedAt = now;
+                }
                 await db.SaveChangesAsync(ct);
                 await audit.WriteAsync("goods_receipt", receipt.SupplyRecordId, "admin_cancel",
-                    new { status = prevStatus }, new { receipt.Status, reason }, ct);
+                    new { status = prevStatus }, new { receipt.Status, reason, poScheduleStatus = poCancel.ScheduleStatus }, ct);
                 return;
             }
 

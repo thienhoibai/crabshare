@@ -16,7 +16,7 @@ abstract final class QcKinds {
   static const work = [incoming, grading, second, visit];
 }
 
-/// Một việc đang chờ của tôi (GET /api/qc/tasks). Việc chỉ mang id của phiếu nhận hoặc con cua, không mang mã.
+/// Một việc đang chờ của tôi (GET /api/qc/tasks).
 class QcTask {
   const QcTask({
     required this.assignmentId,
@@ -25,6 +25,17 @@ class QcTask {
     required this.targetType,
     required this.targetId,
     required this.assignedAt,
+    this.poNo,
+    this.receiptNo,
+    this.scheduledDate,
+    this.scheduledSlotCode,
+    this.scheduledSlotLabel,
+    this.scheduleVersion,
+    this.schedulePurpose,
+    this.responseStatus,
+    this.expectedCount,
+    this.supplierName,
+    this.inspectionMode,
   });
   final int assignmentId;
   final String kind;
@@ -32,6 +43,19 @@ class QcTask {
   final String targetType;
   final int targetId;
   final DateTime assignedAt;
+  final String? poNo;
+  final String? receiptNo;
+  final String? scheduledDate;
+  final String? scheduledSlotCode;
+  final String? scheduledSlotLabel;
+  final int? scheduleVersion;
+  final String? schedulePurpose;
+  final String? responseStatus;
+  final int? expectedCount;
+  final String? supplierName;
+  final String? inspectionMode;
+
+  bool get isPoSchedule => targetType == 'ProcurementOrder';
 
   factory QcTask.fromJson(Json j) => QcTask(
     assignmentId: intOf(j, 'assignmentId'),
@@ -40,6 +64,17 @@ class QcTask {
     targetType: str(j, 'targetType'),
     targetId: intOf(j, 'targetId'),
     assignedAt: dateOf(j, 'assignedAt'),
+    poNo: strOrNull(j, 'poNo'),
+    receiptNo: strOrNull(j, 'receiptNo'),
+    scheduledDate: strOrNull(j, 'scheduledDate'),
+    scheduledSlotCode: strOrNull(j, 'scheduledSlotCode'),
+    scheduledSlotLabel: strOrNull(j, 'scheduledSlotLabel'),
+    scheduleVersion: intOrNull(j, 'scheduleVersion'),
+    schedulePurpose: strOrNull(j, 'schedulePurpose'),
+    responseStatus: strOrNull(j, 'responseStatus'),
+    expectedCount: intOrNull(j, 'expectedCount'),
+    supplierName: strOrNull(j, 'supplierName'),
+    inspectionMode: strOrNull(j, 'inspectionMode'),
   );
 }
 
@@ -55,6 +90,7 @@ class BatchHead {
     this.executorName,
     this.inputMinWeightG,
     this.inputMaxWeightG,
+    this.sourcingTermsVersion = 1,
   });
   final String batchCode;
   final String title;
@@ -63,6 +99,7 @@ class BatchHead {
   final String? executorName;
   final int? inputMinWeightG;
   final int? inputMaxWeightG;
+  final int sourcingTermsVersion;
 
   factory BatchHead.fromJson(Json j) {
     final terms = j['supplierTerms'];
@@ -75,6 +112,7 @@ class BatchHead {
       executorName: (strOrNull(j, 'executorName') ?? '').isEmpty ? null : str(j, 'executorName'),
       inputMinWeightG: termsMap == null ? null : intOrNull(termsMap, 'inputMinWeightG'),
       inputMaxWeightG: termsMap == null ? null : intOrNull(termsMap, 'inputMaxWeightG'),
+      sourcingTermsVersion: termsMap == null ? 1 : intOf(termsMap, 'sourcingTermsVersion', 1),
     );
   }
 }

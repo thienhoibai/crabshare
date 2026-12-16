@@ -2,6 +2,7 @@ import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:material_ui/material_ui.dart';
 
 import '../../../app/theme/app_theme.dart';
+import '../../../core/capture/captured_photo.dart';
 import '../../../shared/status_labels.dart';
 import '../../../shared/widgets/app_parts.dart';
 import '../../../shared/widgets/app_ui.dart';
@@ -34,6 +35,7 @@ class CrabForm extends ConsumerStatefulWidget {
     this.lotCode,
     this.minWeightG,
     this.maxWeightG,
+    this.isV2 = false,
   });
   final String receiptNo;
 
@@ -49,6 +51,7 @@ class CrabForm extends ConsumerStatefulWidget {
   final String? lotCode;
   final int? minWeightG;
   final int? maxWeightG;
+  final bool isV2;
 
   @override
   ConsumerState<CrabForm> createState() => _CrabFormState();
@@ -58,12 +61,14 @@ class _CrabFormState extends ConsumerState<CrabForm> {
   final _weight = TextEditingController();
   final _tareWeight = TextEditingController();
   final _species = TextEditingController(text: 'Scylla paramamosain');
+  final _scaleReason = TextEditingController();
   final _note = TextEditingController();
   final _focus = FocusNode();
   var _checks = _allPass();
   String? _sex;
   String? _maturity;
   String? _weightToken;
+  CapturedPhoto? _scalePhoto;
   int? _replacesInspectionId;
   bool _capturingScale = false;
   bool _busy = false;
@@ -75,6 +80,7 @@ class _CrabFormState extends ConsumerState<CrabForm> {
     _weight.dispose();
     _tareWeight.dispose();
     _species.dispose();
+    _scaleReason.dispose();
     _note.dispose();
     _focus.dispose();
     super.dispose();
@@ -135,11 +141,21 @@ class _CrabFormState extends ConsumerState<CrabForm> {
       );
       if (ok == null || !mounted) return;
     }
+    final needsExternalScaleProof = widget.isV2 && _weightToken == null;
+    if (needsExternalScaleProof && (_scalePhoto == null || _scaleReason.text.trim().length < 3)) {
+      setState(() => _error = 'Khi nhập cân ngoài, cần chụp ảnh mặt cân và ghi lý do (tối thiểu 3 ký tự).');
+      return;
+    }
     setState(() {
       _busy = true;
       _error = null;
     });
     try {
+      final incomingRepo = ref.read(incomingRepositoryProvider);
+      int? scaleEvidenceId;
+      if (needsExternalScaleProof && _scalePhoto != null) {
+        scaleEvidenceId = await incomingRepo.uploadScaleEvidence(widget.receiptNo, _scalePhoto!);
+      }
       final result = await ref
           .read(receiptProvider(widget.receiptNo).notifier)
           .inspect(
@@ -156,6 +172,8 @@ class _CrabFormState extends ConsumerState<CrabForm> {
               tareWeightG: (tare != null && tare > 0) ? tare : null,
               replacesInspectionId: _replacesInspectionId,
               weightReadingToken: _weightToken,
+              intakeEvidenceId: scaleEvidenceId,
+              externalScaleReason: needsExternalScaleProof ? _scaleReason.text.trim() : null,
               note: _note.text.trim().isEmpty ? null : _note.text.trim(),
             ),
           );
@@ -168,12 +186,14 @@ class _CrabFormState extends ConsumerState<CrabForm> {
         ref.invalidate(qcTasksProvider);
         showAppToast(context, 'Đã kiểm đủ số lượng và hoàn tất phiếu ${widget.receiptNo}.');
       }
-      // Giữ loài, giới tính, độ trưởng thành cho con kế tiếp; xoá khối lượng và ghi chú, trả các ô về "đạt".
+      // Giữ loài, giới tính, độ trưởng thành cho con kế tiếp; xoá khối lượng, ảnh cân ngoài và ghi chú, trả các ô về "đạt".
       setState(() {
         _last = result;
         _weight.clear();
         _tareWeight.clear();
         _weightToken = null;
+        _scalePhoto = null;
+        _scaleReason.clear();
         _replacesInspectionId = null;
         _note.clear();
         _checks = _allPass();
@@ -201,7 +221,9 @@ class _CrabFormState extends ConsumerState<CrabForm> {
     final netWeight = (weight != null && tare != null && tare > 0)
         ? ((weight - tare) * 10).roundToDouble() / 10
         : weight;
-    final ready = !tareInvalid && netWeight != null && netWeight >= 1 && netWeight <= 5000 && _species.text.trim().isNotEmpty;
+    final needsExternalScaleProof = widget.isV2 && _weightToken == null;
+    final hasScaleProof = !needsExternalScaleProof || (_scalePhoto != null && _scaleReason.text.trim().length >= 3);
+    final ready = !tareInvalid && netWeight != null && netWeight >= 1 && netWeight <= 5000 && _species.text.trim().isNotEmpty && hasScaleProof;
     final rejects = _checks.containsValue(false) ||
         (usual.strict && (sex != usual.sex || maturity != usual.maturity)) ||
         (netWeight != null && ((widget.minWeightG != null && netWeight < widget.minWeightG!) || (widget.maxWeightG != null && netWeight > widget.maxWeightG!)));
@@ -297,6 +319,25 @@ class _CrabFormState extends ConsumerState<CrabForm> {
                     padding: EdgeInsets.only(top: 6),
                     child: Text('Trừ bì phải nhỏ hơn khối lượng cân.', style: TextStyle(color: AppColors.danger, fontWeight: FontWeight.w600)),
                   ),
+                if (needsExternalScaleProof) ...[
+                  const SizedBox(height: 10),
+                  PhotoField(
+                    photo: _scalePhoto,
+                    label: 'Chụp ảnh cân ngoài (bắt buộc khi nhập tay)',
+                    onChanged: (p) => setState(() {
+                      _scalePhoto = p;
+                      _error = null;
+                    }),
+                  ),
+                  const SizedBox(height: 8),
+                  QcTextField(
+                    controller: _scaleReason,
+                    label: 'Lý do dùng cân ngoài *',
+                    maxLength: 200,
+                    lines: 1,
+                    onChanged: (_) => setState(() => _error = null),
+                  ),
+                ],
                 if (_error != null)
                   Padding(
                     padding: const EdgeInsets.only(top: 10),

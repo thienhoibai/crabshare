@@ -3,7 +3,7 @@
    con không đạt hỏi lại một lần rồi mới ghi. Người kiểm được phân tự bấm hoàn tất phiếu (POST …/complete).
    Mã cua nội bộ chỉ là mã chữ để tra trong hệ thống, không có tem hay QR cho từng con. */
 import type { GoodsReceiptResponse, IncomingInspectionRequest, InspectionResponse } from '../src/shared/api/api.gen'
-import { expect, reply, signIn, test, type Api } from './support/app'
+import { expect, PNG, reply, signIn, test, type Api } from './support/app'
 import {
   OTHER_QC, batchGrading, batchIncoming, crab, mockQc, noDevReload, order, pick, receipt, receiptDone, stockedCrabs, taskGrading, valueOf, vnDate,
 } from './support/qc'
@@ -115,12 +115,12 @@ test('phiếu đang kiểm hiện tiến độ, lô nguồn và các con đã đ
   await expect(valueOf(source, 'Nhà cung cấp')).toHaveText(order.supplierName)
   await expect(valueOf(source, 'Vùng xuất xứ')).toHaveText(receipt.originRegion)
   await expect(valueOf(source, 'Ngày thu')).toHaveText(vnDate(receipt.harvestedOn))
-  await expect(valueOf(source, 'Khai báo')).toHaveText('20 con · 6,4 kg')
+  await expect(valueOf(source, 'Thực giao')).toHaveText('20 con · 6,4 kg')
   await source.getByText('Chi tiết').click()
   await expect(valueOf(source, 'Quy cách thoả thuận')).toHaveText(order.agreedSpec)
   await expect(valueOf(source, 'Mã lô nguồn')).toHaveText(receipt.lotCode)
   await expect(valueOf(source, 'Đơn mua nguồn')).toHaveText(receipt.poNo)
-  await expect(valueOf(source, 'Khối lượng cua đạt')).toHaveText('0,66 kg')
+  await expect(valueOf(source, 'Khối lượng tịnh đạt')).toHaveText('0,656 kg')
 
   // Cua đã đạt của đúng lô nguồn này, con nhận sau đứng trước; cua của phiếu trước không lẫn vào.
   await main.getByText('Cua đã đạt').click()
@@ -512,8 +512,10 @@ test('Lô CreditA1: QC kiểm con đổi ngay (replacesInspectionId) và hoàn t
   })
 })
 
-test('đơn V2 chặn theo ngưỡng trọng lượng đầu vào [350, 450] g và tính trừ bì chính xác', async ({ page, api }) => {
+test('đơn V2 chặn theo ngưỡng trọng lượng đầu vào [350, 450] g và bắt buộc ảnh + lý do cân ngoài khi nhập tay', async ({ page, api }) => {
   liveReceipt(api)
+  api.get(RECEIPT, { ...receipt, declaredWeightKg: null })
+  api.post(`${RECEIPT}/scale-evidence`, { evidenceId: 801, sha256: 'abc', capturedAt: '2026-12-16T08:00:00Z' })
   api.get(`/api/batches/${batchIncoming.batchCode}/procurement-orders`, [
     {
       ...order,
@@ -524,6 +526,10 @@ test('đơn V2 chặn theo ngưỡng trọng lượng đầu vào [350, 450] g v
   ])
   await page.goto(PAGE)
   const main = page.getByRole('main')
+  const source = main.getByRole('complementary')
+  await expect(valueOf(source, 'Thực giao')).toHaveText('20 con')
+  await expect(source).not.toContainText('0 kg')
+
   await main.getByRole('button', { name: 'Nhập tay từ cân ngoài' }).click()
   await expect(main.getByText('Ngưỡng đạt đầu vào: 350 – 450 g')).toBeVisible()
 
@@ -532,6 +538,14 @@ test('đơn V2 chặn theo ngưỡng trọng lượng đầu vào [350, 450] g v
   await weightInput.fill('359,9')
   await tareInput.fill('10')
   await expect(main.getByText('Khối lượng tịnh: 349,9 g')).toBeVisible()
+  // Chưa có ảnh và lý do cân ngoài -> nút Ghi: loại bị khoá
+  await expect(main.getByRole('button', { name: 'Ghi: loại' })).toBeDisabled()
+
+  await main.getByLabel('Ảnh chụp số cân ngoài').setInputFiles({ name: 'scale.png', mimeType: 'image/png', buffer: PNG })
+  await main.getByLabel('Lý do dùng cân ngoài').fill('Mất điện trạm GradeAI')
+  await expect(main.getByText('Đã tải ảnh bằng chứng #801')).toBeVisible()
+  await expect(main.getByRole('button', { name: 'Ghi: loại' })).toBeEnabled()
+
   await main.getByRole('button', { name: 'Ghi: loại' }).click()
   const rejectDialog = page.getByRole('dialog', { name: 'Loại con cua này' })
   await expect(rejectDialog).toContainText('khối lượng dưới ngưỡng đầu vào (350 g)')
@@ -541,5 +555,7 @@ test('đơn V2 chặn theo ngưỡng trọng lượng đầu vào [350, 450] g v
   await expect(main.getByText(/Khối lượng tịnh: 350([.,]0)? g/)).toBeVisible()
   await main.getByRole('button', { name: 'Ghi: đạt' }).click()
   await expect.poll(() => api.sent('POST', INSPECTIONS).length).toBe(1)
-  expect(api.sent('POST', INSPECTIONS)[0]?.body).toEqual(inspection(360, { tareWeightG: 10 }))
+  expect(api.sent('POST', INSPECTIONS)[0]?.body).toEqual(
+    inspection(360, { tareWeightG: 10, intakeEvidenceId: 801, externalScaleReason: 'Mất điện trạm GradeAI' }),
+  )
 })

@@ -22,6 +22,130 @@ Future<void> refreshQcTasks(WidgetRef ref) {
 
 String _batchLine(String code, BatchHead? head) => head == null ? 'Lô $code' : 'Lô $code · ${head.title}';
 
+/// Lịch kiểm đầu vào gắn với đơn mua nguồn V2 (chờ QC nhận lịch hoặc đã xác nhận trước khi tạo phiếu nhận).
+class PoScheduleTaskRow extends ConsumerStatefulWidget {
+  const PoScheduleTaskRow({super.key, required this.task});
+  final QcTask task;
+
+  @override
+  ConsumerState<PoScheduleTaskRow> createState() => _PoScheduleTaskRowState();
+}
+
+class _PoScheduleTaskRowState extends ConsumerState<PoScheduleTaskRow> {
+  bool _busy = false;
+
+  Future<void> _respond(String decision, {String? reason}) async {
+    if (_busy) return;
+    setState(() => _busy = true);
+    try {
+      await ref.read(qcTaskRepositoryProvider).respondSchedule(
+        widget.task.assignmentId,
+        decision: decision,
+        scheduleVersion: widget.task.scheduleVersion ?? 1,
+        reason: reason,
+      );
+      if (!mounted) return;
+      await refreshQcTasks(ref);
+      if (mounted) {
+        showAppToast(
+          context,
+          decision == 'Accept' ? 'Đã xác nhận nhận lịch kiểm đầu vào.' : 'Đã từ chối lịch kiểm.',
+        );
+      }
+    } catch (e) {
+      if (mounted) showAppToast(context, qcErrorMessage(e), error: true);
+    } finally {
+      if (mounted) setState(() => _busy = false);
+    }
+  }
+
+  Future<void> _decline() async {
+    final reason = await showModalBottomSheet<String>(
+      context: context,
+      isScrollControlled: true,
+      builder: (_) => const _DeclineReasonSheet(),
+    );
+    if (reason != null && reason.isNotEmpty && mounted) {
+      await _respond('Decline', reason: reason);
+    }
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    final t = widget.task;
+    final head = ref.watch(batchHeadProvider(t.batchCode)).value;
+    final isPending = (t.responseStatus ?? 'Pending') == 'Pending';
+    final purposeLabel = t.schedulePurpose == 'Replacement' ? 'Giao bù' : 'Đợt đầu';
+    final slotText = [
+      if ((t.scheduledDate ?? '').isNotEmpty) t.scheduledDate!,
+      if ((t.scheduledSlotLabel ?? t.scheduledSlotCode ?? '').isNotEmpty)
+        (t.scheduledSlotLabel ?? t.scheduledSlotCode!),
+    ].join(' · ');
+
+    return Padding(
+      padding: const EdgeInsets.only(bottom: 10),
+      child: AppCard(
+        child: Column(
+          crossAxisAlignment: CrossAxisAlignment.stretch,
+          children: [
+            Row(
+              children: [
+                Expanded(
+                  child: Text(
+                    'Lịch kiểm · ${t.poNo ?? 'Đơn #${t.targetId}'}',
+                    style: Theme.of(context).textTheme.titleMedium,
+                  ),
+                ),
+                StatusPill(kind: 'scheduleResponse', value: t.responseStatus ?? 'Pending'),
+              ],
+            ),
+            const SizedBox(height: 4),
+            Text(_batchLine(t.batchCode, head), style: Theme.of(context).textTheme.bodySmall),
+            if (slotText.isNotEmpty || (t.supplierName ?? '').isNotEmpty || t.expectedCount != null) ...[
+              const SizedBox(height: 6),
+              Text(
+                [
+                  purposeLabel,
+                  if (slotText.isNotEmpty) slotText,
+                  if (t.expectedCount != null) '${t.expectedCount} con',
+                  if ((t.supplierName ?? '').isNotEmpty) t.supplierName!,
+                ].join(' · '),
+                style: const TextStyle(fontSize: 13, fontWeight: FontWeight.w600),
+              ),
+            ],
+            if (isPending) ...[
+              const SizedBox(height: 10),
+              Row(
+                children: [
+                  Expanded(
+                    child: OutlinedButton(
+                      onPressed: _busy ? null : _decline,
+                      child: const Text('Từ chối'),
+                    ),
+                  ),
+                  const SizedBox(width: 10),
+                  Expanded(
+                    child: FilledButton(
+                      onPressed: _busy ? null : () => _respond('Accept'),
+                      child: Text(_busy ? 'Đang gửi…' : 'Nhận lịch'),
+                    ),
+                  ),
+                ],
+              ),
+            ] else ...[
+              const SizedBox(height: 6),
+              Text(
+                'Đã xác nhận lịch. Khi hộ nuôi nhận cua tại trại, phiếu nhận hàng sẽ hiện tại đây.',
+                style: Theme.of(context).textTheme.bodySmall,
+              ),
+            ],
+          ],
+        ),
+      ),
+    );
+  }
+}
+
 /// Một phiếu nhận hàng chờ kiểm: số phiếu, tiến độ đã kiểm, số con bị loại.
 class IncomingTaskRow extends ConsumerWidget {
   const IncomingTaskRow({super.key, required this.row});
@@ -127,13 +251,20 @@ class TaskGroups extends ConsumerWidget {
       case QcKinds.incoming:
         final me = ref.watch(myUserIdProvider);
         final byTask = <int, ReceiptTask>{};
-        for (final code in {for (final t in list) t.batchCode}) {
+        final grList = [for (final t in list) if (!t.isPoSchedule) t];
+        for (final code in {for (final t in grList) t.batchCode}) {
           final receipts = ref.watch(batchReceiptsProvider(code)).value ?? const [];
-          for (final row in matchReceipts(list.where((t) => t.batchCode == code), receipts, me)) {
+          for (final row in matchReceipts(grList.where((t) => t.batchCode == code), receipts, me)) {
             byTask[row.task.assignmentId] = row;
           }
         }
-        return [for (final t in list) IncomingTaskRow(key: ValueKey(t.assignmentId), row: byTask[t.assignmentId] ?? ReceiptTask(t, null))];
+        return [
+          for (final t in list)
+            if (t.isPoSchedule)
+              PoScheduleTaskRow(key: ValueKey('po-${t.assignmentId}'), task: t)
+            else
+              IncomingTaskRow(key: ValueKey(t.assignmentId), row: byTask[t.assignmentId] ?? ReceiptTask(t, null)),
+        ];
       case QcKinds.second:
         // Mỗi con bị giữ lại là một việc; gom theo Lô vì cùng dẫn tới hàng chờ của Lô đó.
         final seen = <String>{};
@@ -199,6 +330,56 @@ class KindTaskList extends ConsumerWidget {
             EmptyState(icon: emptyIcon, title: emptyTitle),
           ?footer,
         ],
+      ),
+    );
+  }
+}
+
+class _DeclineReasonSheet extends StatefulWidget {
+  const _DeclineReasonSheet();
+
+  @override
+  State<_DeclineReasonSheet> createState() => _DeclineReasonSheetState();
+}
+
+class _DeclineReasonSheetState extends State<_DeclineReasonSheet> {
+  final _ctrl = TextEditingController();
+
+  @override
+  void dispose() {
+    _ctrl.dispose();
+    super.dispose();
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    return SafeArea(
+      child: Padding(
+        padding: EdgeInsets.fromLTRB(20, 16, 20, 20 + MediaQuery.of(context).viewInsets.bottom),
+        child: SingleChildScrollView(
+          child: Column(
+            mainAxisSize: MainAxisSize.min,
+            crossAxisAlignment: CrossAxisAlignment.stretch,
+            children: [
+              Text('Từ chối lịch kiểm', style: Theme.of(context).textTheme.titleLarge),
+              const SizedBox(height: 6),
+              const Text('Hệ thống sẽ tự tìm kiểm phẩm viên khác rảnh khung giờ này.'),
+              const SizedBox(height: 12),
+              TextField(
+                controller: _ctrl,
+                maxLength: 300,
+                decoration: const InputDecoration(labelText: 'Lý do từ chối *'),
+                onChanged: (_) => setState(() {}),
+              ),
+              const SizedBox(height: 12),
+              FilledButton(
+                style: FilledButton.styleFrom(backgroundColor: AppColors.danger),
+                onPressed: _ctrl.text.trim().isEmpty ? null : () => Navigator.of(context).pop(_ctrl.text.trim()),
+                child: const Text('Xác nhận từ chối'),
+              ),
+            ],
+          ),
+        ),
       ),
     );
   }

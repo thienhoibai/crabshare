@@ -338,6 +338,14 @@ test('WF-04 V2: thẻ Xác nhận mua nguồn không có 8 ô nhập, chốt thi
     canConfirm: true,
     blockedReason: null,
     existingPoNo: null,
+    receivingSiteId: 11,
+    receivingSiteName: 'Trại Long Bình',
+    receivingSiteAddress: 'Năm Căn, Cà Mau',
+    availableSlots: [
+      { slotCode: 'S08_10', label: '08:00–10:00', available: true },
+      { slotCode: 'S10_12', label: '10:00–12:00', available: true },
+    ],
+    recommendedSlotCode: 'S08_10',
   })
   let orders: Array<Record<string, unknown>> = []
   let receipts: Array<Record<string, unknown>> = []
@@ -346,10 +354,12 @@ test('WF-04 V2: thẻ Xác nhận mua nguồn không có 8 ô nhập, chốt thi
   api.post(`/api/batches/${CODE}/procurement-orders/confirm`, () => {
     orders = [{
       poNo: 'PO-V2-01', batchCode: CODE, supplierPartyId: 10, supplierName: 'Vựa cua Long Bình',
-      orderedOn: '2026-12-14', agreedSpec: 'Cỡ 350–450 g (đại diện 400 g)', quantity: 40, unitPrice: 250_000, status: 'Ordered', receivedCount: 0,
+      orderedOn: '2026-12-14', agreedSpec: 'Cỡ 350–450 g (đại diện 400 g)', quantity: 40, unitPrice: 250_000, status: 'PartiallyReceived', receivedCount: 36,
       pendingCount: 0, sourcingTermsVersion: 2, termsVersionNo: 3, replacementWindowHours: 24, creditDays: 7,
       minWeightG: 350, maxWeightG: 450, shortageStartedAt: '2026-12-16T03:00:00Z', replacementDueAt: '2026-12-17T03:00:00Z',
-      shortageIncidentStatus: 'WithinWindow', shortageCount: 4,
+      shortageIncidentStatus: 'WithinWindow', shortageCount: 4, availableToReceiveCount: 4,
+      scheduledDate: '2026-12-16', scheduledSlotCode: 'S08_10', scheduledSlotLabel: '08:00–10:00',
+      scheduleVersion: 1, scheduleStatus: 'Confirmed', schedulePurpose: 'Replacement', scheduledQcResponseStatus: 'Accepted',
     }]
     return orders[0]
   })
@@ -384,4 +394,95 @@ test('WF-04 V2: thẻ Xác nhận mua nguồn không có 8 ô nhập, chốt thi
   expect(api.sent('POST', `/api/batches/${CODE}/procurement-orders/confirm`)).toHaveLength(1)
   await expect(page.getByRole('button', { name: /Nhận giao bù · 4 con/ })).toBeVisible()
   await expect(page.getByRole('button', { name: /Chốt thiếu|Huỷ đơn/ })).toHaveCount(0)
+})
+
+test('WF-04 V2: khoá nhận hàng khi QC chưa nhận lịch, hỗ trợ Đặt/Đổi lịch & Báo sự cố, và form nhận V2 chỉ có 3 trường không đòi kg', async ({ page, api }) => {
+  mockOperator(api)
+  api.get(`/api/operators/me/batches/${CODE}`, batchOf({
+    status: 'Sourcing',
+    hasHolding: true,
+    sourcingPolicy: 'CreditA1',
+    sourcingTermsVersion: 2,
+    allowRestock: false,
+    fundedQuantity: 40,
+  }))
+  api.get(`/api/batches/${CODE}/holding`, null)
+  api.get(`/api/batches/${CODE}/crab-units`, [])
+  api.get('/api/boxes/layout', { items: [], summary: { total: 0, available: 0, occupied: 0, maintenance: 0 } })
+  api.get(`/api/batches/${CODE}/remote-intake-quota`, { eligible: false, blockedReason: 'Chưa đủ OnSite', onSiteAccepted: 0, onSiteRequired: 32, maxPerReceipt: 5, remoteRemaining: 0, slaHours: 24 })
+  api.get(`/api/batches/${CODE}/sourcing-preview`, null)
+  api.get(PAYABLES_API, { ...payablesResponse(), sourcingTermsVersion: 2, seedBudgetVnd: 4_000_000, netPayableVnd: 0 })
+
+  const orderState = {
+    poNo: 'PO-V2-02', batchCode: CODE, supplierPartyId: 10, supplierName: 'Vựa cua Long Bình',
+    orderedOn: '2026-12-14', agreedSpec: 'Cỡ 350–450 g (đại diện 400 g)', quantity: 40, unitPrice: 250_000, status: 'Ordered', receivedCount: 0,
+    pendingCount: 0, sourcingTermsVersion: 2, termsVersionNo: 3, replacementWindowHours: 24, creditDays: 7,
+    minWeightG: 350, maxWeightG: 450, availableToReceiveCount: 40,
+    scheduledDate: '2026-12-16', scheduledSlotCode: 'S08_10', scheduledSlotLabel: '08:00–10:00',
+    scheduleVersion: 1, scheduleStatus: 'PendingQcResponse', schedulePurpose: 'Initial', scheduledQcResponseStatus: 'Pending',
+  }
+  let receipts: Array<Record<string, unknown>> = []
+  api.get(`/api/batches/${CODE}/procurement-orders`, () => [orderState])
+  api.get(`/api/batches/${CODE}/goods-receipts`, () => receipts)
+  api.get('/api/procurement-orders/PO-V2-02/schedule-slots', {
+    date: '2026-12-16',
+    slots: [
+      { slotCode: 'S08_10', label: '08:00–10:00', available: true },
+      { slotCode: 'S14_16', label: '14:00–16:00', available: true },
+    ],
+    recommendedSlotCode: 'S08_10',
+  })
+  api.post('/api/procurement-orders/PO-V2-02/schedule-incident', () => {
+    orderState.scheduleStatus = 'IncidentReported'
+    return orderState
+  })
+  api.post('/api/procurement-orders/PO-V2-02/receipts', (call) => {
+    const gr = {
+      receiptNo: 'GR-V2-01', poNo: 'PO-V2-02', lotCode: 'LN-V2-01', originRegion: (call.body as { originRegion: string }).originRegion,
+      harvestedOn: (call.body as { harvestedOn: string }).harvestedOn, declaredCount: 40, declaredWeightKg: null,
+      receivedAt: '2026-12-16T08:10:00Z', status: 'Inspecting', acceptedCount: 0, rejectedCount: 0, acceptedWeightG: 0,
+      qcUserId: 103, completedAt: null, inspectionMode: 'OnSite',
+    }
+    receipts = [gr]
+    return gr
+  })
+
+  await noDevReload(page)
+  await signIn(page, 'OperatorMember')
+  await page.goto(`/operator/batches/${CODE}/nguon-cua`)
+
+  // Khi scheduleStatus != Confirmed: nút Nhận cua bị khoá
+  await expect(page.getByText('Đang chờ QC xác nhận lịch hẹn')).toBeVisible()
+  await expect(page.getByRole('button', { name: 'Nhận cua' })).toBeDisabled()
+  await expect(page.getByRole('button', { name: 'Đổi lịch QC' })).toBeEnabled()
+  await expect(page.getByRole('button', { name: 'Báo sự cố' })).toBeEnabled()
+
+  // Sau khi QC nhận lịch: mở form 3 trường (không có ô kg, ngày thu để trống mặc định)
+  orderState.scheduleStatus = 'Confirmed'
+  orderState.scheduledQcResponseStatus = 'Accepted'
+  await page.reload()
+  await page.getByRole('button', { name: 'Nhận cua' }).click()
+  const dlg = page.getByRole('dialog', { name: 'Nhận cua' })
+  await expect(dlg.getByLabel(/Ngày thu hoạch/)).toHaveValue('')
+  await expect(dlg.getByLabel(/Khối lượng/)).toHaveCount(0)
+  await expect(dlg.getByLabel(/Biên nhận bàn giao/)).toHaveCount(0)
+  await expect(dlg.getByText('Kiểm trực tiếp tại trại')).toBeVisible()
+
+  let idempotencyKeyHeader: string | undefined
+  page.on('request', (req) => {
+    if (req.method() === 'POST' && req.url().endsWith('/api/procurement-orders/PO-V2-02/receipts')) {
+      idempotencyKeyHeader = req.headers()['idempotency-key']
+    }
+  })
+
+  await dlg.getByLabel(/Vùng thu hoạch/).fill('Năm Căn, Cà Mau')
+  await dlg.getByLabel(/Số con thực giao/).fill('40')
+  await dlg.getByLabel(/Ngày thu hoạch/).fill('2026-12-15')
+  await dlg.getByRole('button', { name: 'Lập phiếu nhận' }).click()
+
+  await expect.poll(() => api.sent('POST', '/api/procurement-orders/PO-V2-02/receipts').length).toBe(1)
+  const sentGr = api.sent('POST', '/api/procurement-orders/PO-V2-02/receipts')[0]
+  expect((sentGr?.body as Record<string, unknown>)?.declaredWeightKg).toBeUndefined()
+  expect((sentGr?.body as Record<string, unknown>)?.inspectionMode).toBe('OnSite')
+  expect(idempotencyKeyHeader).toBeTruthy()
 })

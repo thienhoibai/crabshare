@@ -220,6 +220,19 @@ class ProcurementOrderItem {
     this.replacementDueAt,
     this.shortageIncidentStatus,
     this.shortageIncidentNote,
+    this.scheduledDate,
+    this.scheduledSlotCode,
+    this.scheduledSlotLabel,
+    this.scheduleVersion = 0,
+    this.scheduleStatus,
+    this.schedulePurpose,
+    this.scheduledQcResponseStatus,
+    this.scheduleSiteName,
+    this.scheduleSiteAddress,
+    this.scheduleIncidentNote,
+    this.scheduleIncidentAt,
+    this.availableToReceiveCount = 0,
+    this.lastOriginRegion,
   });
 
   final String poNo;
@@ -244,6 +257,19 @@ class ProcurementOrderItem {
   final DateTime? replacementDueAt;
   final String? shortageIncidentStatus;
   final String? shortageIncidentNote;
+  final String? scheduledDate;
+  final String? scheduledSlotCode;
+  final String? scheduledSlotLabel;
+  final int scheduleVersion;
+  final String? scheduleStatus;
+  final String? schedulePurpose;
+  final String? scheduledQcResponseStatus;
+  final String? scheduleSiteName;
+  final String? scheduleSiteAddress;
+  final String? scheduleIncidentNote;
+  final DateTime? scheduleIncidentAt;
+  final int availableToReceiveCount;
+  final String? lastOriginRegion;
 
   int get totalAmount => quantity * unitPrice;
   bool get isV2 => sourcingTermsVersion == 2;
@@ -272,6 +298,19 @@ class ProcurementOrderItem {
     replacementDueAt: dateOrNull(j, 'replacementDueAt'),
     shortageIncidentStatus: strOrNull(j, 'shortageIncidentStatus'),
     shortageIncidentNote: strOrNull(j, 'shortageIncidentNote'),
+    scheduledDate: strOrNull(j, 'scheduledDate'),
+    scheduledSlotCode: strOrNull(j, 'scheduledSlotCode'),
+    scheduledSlotLabel: strOrNull(j, 'scheduledSlotLabel'),
+    scheduleVersion: intOf(j, 'scheduleVersion'),
+    scheduleStatus: strOrNull(j, 'scheduleStatus'),
+    schedulePurpose: strOrNull(j, 'schedulePurpose'),
+    scheduledQcResponseStatus: strOrNull(j, 'scheduledQcResponseStatus'),
+    scheduleSiteName: strOrNull(j, 'scheduleSiteName'),
+    scheduleSiteAddress: strOrNull(j, 'scheduleSiteAddress'),
+    scheduleIncidentNote: strOrNull(j, 'scheduleIncidentNote'),
+    scheduleIncidentAt: dateOrNull(j, 'scheduleIncidentAt'),
+    availableToReceiveCount: intOf(j, 'availableToReceiveCount'),
+    lastOriginRegion: strOrNull(j, 'lastOriginRegion'),
   );
 }
 
@@ -284,10 +323,11 @@ class GoodsReceiptItem {
     required this.harvestedOn,
     required this.declaredSpecies,
     required this.declaredCount,
-    required this.declaredWeightKg,
+    this.declaredWeightKg,
     required this.acceptedCount,
     required this.rejectedCount,
     required this.acceptedWeightG,
+    this.acceptedWeightExactG = 0,
     required this.status,
     this.qcUserId,
     this.receivedAt,
@@ -311,10 +351,11 @@ class GoodsReceiptItem {
   final DateTime? harvestedOn;
   final String declaredSpecies;
   final int declaredCount;
-  final double declaredWeightKg;
+  final double? declaredWeightKg;
   final int acceptedCount;
   final int rejectedCount;
   final double acceptedWeightG;
+  final double acceptedWeightExactG;
   final String status;
   final int? qcUserId;
   final DateTime? receivedAt;
@@ -341,10 +382,11 @@ class GoodsReceiptItem {
     harvestedOn: dateOrNull(j, 'harvestedOn'),
     declaredSpecies: str(j, 'declaredSpecies'),
     declaredCount: intOf(j, 'declaredCount'),
-    declaredWeightKg: doubleOf(j, 'declaredWeightKg'),
+    declaredWeightKg: doubleOrNull(j, 'declaredWeightKg'),
     acceptedCount: intOf(j, 'acceptedCount'),
     rejectedCount: intOf(j, 'rejectedCount'),
     acceptedWeightG: doubleOf(j, 'acceptedWeightG'),
+    acceptedWeightExactG: doubleOf(j, 'acceptedWeightExactG'),
     status: str(j, 'status'),
     qcUserId: intOrNull(j, 'qcUserId'),
     receivedAt: dateOrNull(j, 'receivedAt'),
@@ -1543,6 +1585,42 @@ class SupplierTermsSummaryModel {
   );
 }
 
+class QcScheduleSlotOption {
+  const QcScheduleSlotOption({
+    required this.slotCode,
+    required this.label,
+    required this.available,
+  });
+
+  final String slotCode;
+  final String label;
+  final bool available;
+
+  factory QcScheduleSlotOption.fromJson(Json j) => QcScheduleSlotOption(
+    slotCode: str(j, 'slotCode'),
+    label: str(j, 'label'),
+    available: boolOf(j, 'available'),
+  );
+}
+
+class ScheduleSlotsResult {
+  const ScheduleSlotsResult({
+    this.date,
+    this.slots = const [],
+    this.recommendedSlotCode,
+  });
+
+  final String? date;
+  final List<QcScheduleSlotOption> slots;
+  final String? recommendedSlotCode;
+
+  factory ScheduleSlotsResult.fromJson(Json j) => ScheduleSlotsResult(
+    date: strOrNull(j, 'date'),
+    slots: [for (final s in asJsonList(j['slots'])) QcScheduleSlotOption.fromJson(s)],
+    recommendedSlotCode: strOrNull(j, 'recommendedSlotCode'),
+  );
+}
+
 class SourcingConfirmPreviewModel {
   const SourcingConfirmPreviewModel({
     required this.termsVersion,
@@ -1565,6 +1643,11 @@ class SourcingConfirmPreviewModel {
     required this.canConfirm,
     this.blockedReason,
     this.existingPoNo,
+    this.receivingSiteId,
+    this.receivingSiteName,
+    this.receivingSiteAddress,
+    this.availableSlots = const [],
+    this.recommendedSlotCode,
   });
 
   final int termsVersion;
@@ -1587,6 +1670,11 @@ class SourcingConfirmPreviewModel {
   final bool canConfirm;
   final String? blockedReason;
   final String? existingPoNo;
+  final int? receivingSiteId;
+  final String? receivingSiteName;
+  final String? receivingSiteAddress;
+  final List<QcScheduleSlotOption> availableSlots;
+  final String? recommendedSlotCode;
 
   factory SourcingConfirmPreviewModel.fromJson(Json j) => SourcingConfirmPreviewModel(
     termsVersion: intOf(j, 'termsVersion', 1),
@@ -1609,6 +1697,11 @@ class SourcingConfirmPreviewModel {
     canConfirm: boolOf(j, 'canConfirm'),
     blockedReason: strOrNull(j, 'blockedReason'),
     existingPoNo: strOrNull(j, 'existingPoNo'),
+    receivingSiteId: intOrNull(j, 'receivingSiteId'),
+    receivingSiteName: strOrNull(j, 'receivingSiteName'),
+    receivingSiteAddress: strOrNull(j, 'receivingSiteAddress'),
+    availableSlots: [for (final s in asJsonList(j['availableSlots'])) QcScheduleSlotOption.fromJson(s)],
+    recommendedSlotCode: strOrNull(j, 'recommendedSlotCode'),
   );
 }
 

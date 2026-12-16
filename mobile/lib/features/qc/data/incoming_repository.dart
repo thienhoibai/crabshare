@@ -5,6 +5,7 @@ import 'package:flutter_riverpod/flutter_riverpod.dart';
 
 import '../../../core/api/api_client.dart';
 import '../../../core/api/json.dart';
+import '../../../core/capture/captured_photo.dart';
 import 'qc_models.dart';
 import 'qc_repository.dart';
 
@@ -16,7 +17,7 @@ class GoodsReceipt {
     required this.lotCode,
     required this.originRegion,
     required this.declaredCount,
-    required this.declaredWeightKg,
+    this.declaredWeightKg,
     required this.receivedAt,
     required this.status,
     required this.acceptedCount,
@@ -38,7 +39,7 @@ class GoodsReceipt {
   final String originRegion;
   final DateTime? harvestedOn;
   final int declaredCount;
-  final double declaredWeightKg;
+  final double? declaredWeightKg;
   final DateTime receivedAt;
   final String status;
   final int acceptedCount;
@@ -89,7 +90,7 @@ class GoodsReceipt {
     originRegion: str(j, 'originRegion'),
     harvestedOn: dateOrNull(j, 'harvestedOn'),
     declaredCount: intOf(j, 'declaredCount'),
-    declaredWeightKg: doubleOf(j, 'declaredWeightKg'),
+    declaredWeightKg: doubleOrNull(j, 'declaredWeightKg'),
     receivedAt: dateOf(j, 'receivedAt'),
     status: str(j, 'status'),
     acceptedCount: intOf(j, 'acceptedCount'),
@@ -121,6 +122,8 @@ class InspectionInput {
     this.tareWeightG,
     this.replacesInspectionId,
     this.weightReadingToken,
+    this.intakeEvidenceId,
+    this.externalScaleReason,
     this.note,
   });
   final String species;
@@ -135,6 +138,8 @@ class InspectionInput {
   final double? tareWeightG;
   final int? replacesInspectionId;
   final String? weightReadingToken;
+  final int? intakeEvidenceId;
+  final String? externalScaleReason;
   final String? note;
 
   Json toJson() => {
@@ -150,6 +155,8 @@ class InspectionInput {
     'tareWeightG': ?tareWeightG,
     'replacesInspectionId': ?replacesInspectionId,
     'weightReadingToken': ?weightReadingToken,
+    'intakeEvidenceId': ?intakeEvidenceId,
+    'externalScaleReason': ?externalScaleReason,
     'note': note,
   };
 }
@@ -201,12 +208,22 @@ class ReceiptTask {
   final GoodsReceipt? receipt;
 }
 
-/// Việc kiểm đầu vào chỉ mang id của phiếu. Tra số phiếu qua danh sách phiếu của Lô: phiếu đang kiểm được phân cho tôi,
-/// theo thứ tự lập, khớp lần lượt với việc xếp theo id phiếu.
+/// Việc kiểm đầu vào chỉ mang id của phiếu (hoặc receiptNo ở V2). Tra số phiếu qua danh sách phiếu của Lô:
+/// ưu tiên khớp receiptNo, nếu chưa có thì khớp phiếu đang mở được phân cho tôi theo thứ tự.
 List<ReceiptTask> matchReceipts(Iterable<QcTask> tasksOfBatch, List<GoodsReceipt> receipts, int? me) {
+  final grTasks = [for (final t in tasksOfBatch) if (!t.isPoSchedule) t];
   final mine = [for (final r in receipts) if (r.isOpen && r.qcUserId == me) r];
-  final sorted = [...tasksOfBatch]..sort((a, b) => a.targetId.compareTo(b.targetId));
-  return [for (var i = 0; i < sorted.length; i++) ReceiptTask(sorted[i], i < mine.length ? mine[i] : null)];
+  final sorted = [...grTasks]..sort((a, b) => a.targetId.compareTo(b.targetId));
+  var fallbackIdx = 0;
+  return [
+    for (final t in sorted)
+      ReceiptTask(
+        t,
+        (t.receiptNo != null && t.receiptNo!.isNotEmpty)
+            ? receipts.where((r) => r.receiptNo == t.receiptNo).firstOrNull
+            : (fallbackIdx < mine.length ? mine[fallbackIdx++] : null),
+      ),
+  ];
 }
 
 abstract interface class IncomingRepository {
@@ -216,6 +233,7 @@ abstract interface class IncomingRepository {
   Future<GoodsReceipt> complete(String receiptNo, {int? adjustedDeliveredCount, String? discrepancyReason});
   Future<List<CrabUnit>> crabsOfBatch(String batchCode);
   Future<({double weightG, String weightReadingToken, String? stationCode})> captureWeight(String receiptNo);
+  Future<int> uploadScaleEvidence(String receiptNo, CapturedPhoto photo);
   Future<List<GoodsReceipt>> remotePending();
   Future<GoodsReceipt> reviewRemote(String receiptNo, {required String decision, String? note});
 }
@@ -261,6 +279,15 @@ class ApiIncomingRepository implements IncomingRepository {
       weightReadingToken: str(j, 'weightReadingToken'),
       stationCode: strOrNull(j, 'stationCode'),
     );
+  }
+
+  @override
+  Future<int> uploadScaleEvidence(String receiptNo, CapturedPhoto photo) async {
+    final j = await dio.postJson(
+      '${_receipt(receiptNo)}/scale-evidence',
+      data: FormData.fromMap({'file': photoPart(photo)}),
+    );
+    return intOf(j, 'evidenceId');
   }
 
   @override

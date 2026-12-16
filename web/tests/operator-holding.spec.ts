@@ -361,11 +361,11 @@ test('Nhận lô nguồn chặn khai báo vượt số con còn lại của đơ
   const vnIso = (offsetDays: number) =>
     new Intl.DateTimeFormat('en-CA', { timeZone: 'Asia/Ho_Chi_Minh' }).format(new Date(Date.now() + offsetDays * 86_400_000))
   await dialog.getByLabel(/Ngày thu/).fill(vnIso(1))
-  await expect(dialog.getByText('Ngày thu không được ở tương lai')).toBeVisible()
+  await expect(dialog.getByText('Ngày thu hoạch không được ở tương lai')).toBeVisible()
   await expect(submitBtn).toBeDisabled()
 
   await dialog.getByLabel(/Ngày thu/).fill(vnIso(-8))
-  await expect(dialog.getByText('Ngày thu phải trong vòng 7 ngày gần nhất')).toBeVisible()
+  await expect(dialog.getByText('Ngày thu hoạch phải trong vòng 7 ngày gần nhất')).toBeVisible()
   await expect(submitBtn).toBeDisabled()
 
   await dialog.getByLabel(/Ngày thu/).fill(vnIso(0))
@@ -685,6 +685,7 @@ test('Admin đổi QC và đóng phiếu sự cố trên tab Kiểm phẩm của
     received: 1, notMeasured: 1, draft: 0, hold: 0, approved: 0, rejected: 0, substandard: 0, bySpec: [], assignedQcUserId: null,
   })
   api.get(`/api/batches/${adminCode}/site-visits`, [])
+  api.get(`/api/batches/${adminCode}/procurement-orders`, [])
   api.get('/api/admin/qc-inspectors', [
     { userId: 201, fullName: 'QC Nguyễn A', email: 'qca@test.local', phone: null, status: 'Active', activeAssignments: 1 },
     { userId: 202, fullName: 'QC Trần B', email: 'qcb@test.local', phone: null, status: 'Active', activeAssignments: 0 },

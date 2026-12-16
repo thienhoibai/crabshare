@@ -37,9 +37,12 @@ public sealed partial class SourcingService
         var funded = batch.FundedQuantity ?? batch.SeedQuantity;
         var minOnSiteRequired = minOnSitePct <= 0 ? 0 : (int)Math.Ceiling(funded * minOnSitePct / 100m);
         var isV2 = batch.IsSingleSupplierV2();
-        var onSiteAccepted = await db.GoodsReceipts.AsNoTracking()
+        var onSiteCompleted = await db.GoodsReceipts.AsNoTracking()
             .Where(r => r.BatchId == batch.BatchId && r.InspectionMode == "OnSite" && r.Status == "Completed")
-            .SumAsync(r => (int?)r.AcceptedCount, ct) ?? 0;
+            .Select(r => r.AcceptedCount)
+            .ToListAsync(ct);
+        var hasCompletedOnSite = onSiteCompleted.Count > 0;
+        var onSiteAccepted = onSiteCompleted.Sum();
 
         var pctCap = maxBatchPct <= 0 ? 0 : (int)Math.Ceiling(funded * maxBatchPct / 100m);
         var maxRestock = !isV2 && batch.HasHolding ? await MaxRestockAsync(batch, ct) : 0;
@@ -59,7 +62,9 @@ public sealed partial class SourcingService
         var remoteRemaining = Math.Max(0, batchRemoteCap - remoteUsed);
 
         string? blockedReason = null;
-        if (onSiteAccepted < minOnSiteRequired)
+        if (isV2 && !hasCompletedOnSite)
+            blockedReason = "Lần nhận cua đầu tiên bắt buộc kiểm trực tiếp tại trại trước khi mở kiểm từ xa.";
+        else if (onSiteAccepted < minOnSiteRequired)
             blockedReason = $"Cần kiểm trực tiếp OnSite tối thiểu {minOnSiteRequired} con ({minOnSitePct:0.##}% sản lượng cấp vốn; hiện đạt {onSiteAccepted} con) trước khi lập phiếu kiểm từ xa.";
         else if (remoteRemaining <= 0)
             blockedReason = $"Lô đã dùng hết trần kiểm đầu vào từ xa ({batchRemoteCap} con).";
@@ -389,7 +394,7 @@ public sealed partial class SourcingService
             var po = await db.ProcurementOrders.SingleAsync(p => p.SupplyRecordId == lot.ProcurementOrderId, ct);
             if (batch.IsSingleSupplierV2() && receipt.IsReplacementDelivery)
             {
-                if (po.ReplacementDueAt is { } repDue && now > repDue && po.ShortageIncidentStatus != "AdminLateApproved")
+                if (receipt.VerifiedDeliveredAt is null && po.ReplacementDueAt is { } repDue && now > repDue && po.ShortageIncidentStatus != "AdminLateApproved")
                     throw new BusinessRuleException("sourcing.replacement_overdue",
                         $"Đã quá hạn giao bù ({repDue.ToOffset(TimeSpan.FromHours(7)):dd/MM/yyyy HH:mm}); hộ nuôi không thể tự gửi bổ sung, vui lòng liên hệ Admin xử lý.");
                 receipt.VerifiedDeliveredAt ??= now;
@@ -402,7 +407,7 @@ public sealed partial class SourcingService
             var previousStatus = receipt.Status;
             receipt.Status = "PendingVerification";
             receipt.RemoteSubmittedAt ??= now;
-            receipt.RemoteReviewDueAt ??= now.AddHours(slaHours);
+            receipt.RemoteReviewDueAt = now.AddHours(slaHours);
 
             var (assignment, _) = await qc.AssignWithStatusAsync(QcAssignmentKinds.IncomingInspection, batch.BatchId, "GoodsReceipt", receipt.SupplyRecordId, null, ct);
             receipt.QcUserId ??= assignment.QcUserId;
@@ -601,6 +606,8 @@ public sealed partial class SourcingService
                     var accepted = await db.GoodsReceipts.Where(r => r.Status == "Completed" &&
                         db.SupplyLots.Any(l => l.SupplyRecordId == r.SupplyLotId && l.ProcurementOrderId == po.SupplyRecordId)).SumAsync(r => r.AcceptedCount, ct);
                     po.Status = accepted >= po.Quantity ? "Received" : accepted > 0 ? "PartiallyReceived" : "Ordered";
+                    if (batch.IsSingleSupplierV2() && po.ShortageIncidentStatus == "WithinWindow" && po.ReplacementDueAt is { } rDue && now > rDue && accepted < po.Quantity)
+                        po.ShortageIncidentStatus = "Overdue";
                     po.UpdatedAt = now;
                     await qc.CompleteAsync(QcAssignmentKinds.IncomingInspection, "GoodsReceipt", receipt.SupplyRecordId, ct);
                     await audit.WriteAsync("goods_receipt", receipt.SupplyRecordId, "remote_reject", null, new { receipt.ReceiptNo, note }, ct);

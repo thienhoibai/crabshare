@@ -1,4 +1,5 @@
 using System.ComponentModel.DataAnnotations;
+using CrabShare.Api.Features.Quality;
 
 namespace CrabShare.Api.Features.Sourcing;
 
@@ -26,7 +27,7 @@ public sealed class GoodsReceiptRequest
     public DateOnly HarvestedOn { get; set; }
     [StringLength(60)] public string? DeclaredSpecies { get; set; } = "Scylla paramamosain";
     [Range(1, 100_000)] public int DeclaredCount { get; set; }
-    [Range(typeof(decimal), "0.001", "100000")] public decimal DeclaredWeightKg { get; set; }
+    [Range(typeof(decimal), "0.001", "100000")] public decimal? DeclaredWeightKg { get; set; }
     /// <summary>Địa điểm nhận (trại hoặc trạm kiểm phẩm) của đơn vị thực hiện.</summary>
     public long? SiteId { get; set; }
     /// <summary>Chế độ kiểm đầu vào: OnSite (mặc định) hoặc Remote (từ xa cho phiếu nhỏ lẻ / bổ sung).</summary>
@@ -34,6 +35,7 @@ public sealed class GoodsReceiptRequest
     public DateTimeOffset? ReceivedAt { get; set; }
     [StringLength(120)] public string? HandoverRef { get; set; }
     [StringLength(300)] public string? Note { get; set; }
+    [StringLength(80)] public string? IdempotencyKey { get; set; }
 }
 
 /// <summary>Kiểm đầu vào một con (BR-101). Đạt khi mọi điều kiện đạt; con đạt được gắn mã cua nội bộ (BR-100).</summary>
@@ -53,6 +55,8 @@ public sealed class IncomingInspectionRequest
     public long? ReplacesInspectionId { get; set; }
     [RegularExpression("^(ReturnedToSupplier|Destroyed|ReplacedInPlace)$")] public string? RejectionDisposition { get; set; }
     [StringLength(2048)] public string? WeightReadingToken { get; set; }
+    [Range(1, long.MaxValue)] public long? IntakeEvidenceId { get; set; }
+    [StringLength(300)] public string? ExternalScaleReason { get; set; }
     [StringLength(64)] public string? AssessmentSessionNo { get; set; }
     [RegularExpression("^(Approve|Regrade|Reject)$")] public string? AssessmentDecision { get; set; }
     [RegularExpression("^(SPECIAL|G1|BELOW)$")] public string? ManualGrade { get; set; }
@@ -90,13 +94,67 @@ public sealed record SourcingConfirmPreviewResponse(
     DateOnly? PriceValidUntil,
     bool CanConfirm,
     string? BlockedReason,
-    string? ExistingPoNo);
+    string? ExistingPoNo,
+    long? ReceivingSiteId = null,
+    string? ReceivingSiteName = null,
+    string? ReceivingSiteAddress = null,
+    IReadOnlyList<QcScheduleSlotOptionResponse>? AvailableSlots = null,
+    string? RecommendedSlotCode = null);
 
 public sealed class ConfirmProcurementOrderRequest
 {
     [Range(1, int.MaxValue)] public int TermsVersion { get; set; }
     [StringLength(80)] public string? IdempotencyKey { get; set; }
+    [StringLength(20)] public string? ScheduledSlotCode { get; set; }
+    public long? SiteId { get; set; }
 }
+
+public sealed record ScheduleSlotsResponse(
+    DateOnly Date,
+    IReadOnlyList<QcScheduleSlotOptionResponse> Slots,
+    string? RecommendedSlotCode);
+
+public sealed class ScheduleProcurementOrderRequest
+{
+    public DateOnly ScheduledDate { get; set; }
+    [Required, StringLength(20)] public string ScheduledSlotCode { get; set; } = "";
+    public long? SiteId { get; set; }
+    public int? ExpectedScheduleVersion { get; set; }
+    [StringLength(300)] public string? Reason { get; set; }
+}
+
+public sealed class ReportScheduleIncidentRequest
+{
+    [Required, RegularExpression("^(QcNoShow|GoodsArrivedQcAbsent|SupplierNoShow)$")] public string IncidentKind { get; set; } = "";
+    [Required, StringLength(500, MinimumLength = 5)] public string Reason { get; set; } = "";
+    [Range(1, long.MaxValue)] public long? EvidenceId { get; set; }
+}
+
+public sealed class AdminReassignPoQcRequest
+{
+    [Required, StringLength(300, MinimumLength = 3)] public string Reason { get; set; } = "";
+    public DateOnly? ScheduledDate { get; set; }
+    [StringLength(20)] public string? ScheduledSlotCode { get; set; }
+}
+
+public sealed class RespondQcScheduleRequest
+{
+    [Required, RegularExpression("^(Accept|Decline)$")] public string Decision { get; set; } = "";
+    [Range(1, int.MaxValue)] public int ScheduleVersion { get; set; }
+    [StringLength(500)] public string? Reason { get; set; }
+}
+
+public sealed record QcScheduleRespondResponse(
+    long AssignmentId,
+    string PoNo,
+    string Decision,
+    int ScheduleVersion,
+    string ScheduleStatus);
+
+public sealed record ScaleEvidenceUploadResponse(
+    long EvidenceId,
+    string Sha256,
+    DateTimeOffset CapturedAt);
 
 public sealed class ResolveShortageIncidentRequest
 {
@@ -111,10 +169,16 @@ public sealed record ProcurementOrderResponse(string PoNo, string BatchCode, lon
     int PendingCount = 0, bool PlannedPriceConvertedFromPerCrab = false,
     byte SourcingTermsVersion = 1, int? TermsVersionNo = null, int? ReplacementWindowHours = null,
     DateTimeOffset? ShortageStartedAt = null, DateTimeOffset? ReplacementDueAt = null,
-    string? ShortageIncidentStatus = null, string? ShortageIncidentNote = null, int ShortageCount = 0);
+    string? ShortageIncidentStatus = null, string? ShortageIncidentNote = null, int ShortageCount = 0,
+    DateOnly? ScheduledDate = null, string? ScheduledSlotCode = null, string? ScheduledSlotLabel = null,
+    int ScheduleVersion = 0, string? ScheduleStatus = null, string? SchedulePurpose = null,
+    string? ScheduledQcResponseStatus = null, long? ScheduledQcUserId = null,
+    string? ScheduleSiteName = null, string? ScheduleSiteAddress = null,
+    string? ScheduleIncidentNote = null, DateTimeOffset? ScheduleIncidentAt = null,
+    int AvailableToReceiveCount = 0, string? LastOriginRegion = null);
 
 public sealed record GoodsReceiptResponse(string ReceiptNo, string PoNo, string LotCode, string OriginRegion, DateOnly HarvestedOn,
-    int DeclaredCount, decimal DeclaredWeightKg, DateTimeOffset ReceivedAt, string Status, int AcceptedCount, int RejectedCount,
+    int DeclaredCount, decimal? DeclaredWeightKg, DateTimeOffset ReceivedAt, string Status, int AcceptedCount, int RejectedCount,
     long AcceptedWeightG, long? QcUserId, DateTimeOffset? CompletedAt,
     string InspectionMode = "OnSite", DateTimeOffset? RemoteSubmittedAt = null, DateTimeOffset? RemoteReviewDueAt = null,
     string? RemoteReviewNote = null, long SupplierPartyId = 0, string SupplierName = "", bool OriginNeedsReview = false,
@@ -127,7 +191,7 @@ public sealed record InspectionResponse(string InspectionNo, string Conclusion, 
     long? IntakeEvidenceId = null, bool HasGradeAiWeight = false, string? CrabInventoryStatus = null, string? SlotCode = null,
     long? BoxEvidenceId = null, decimal? IntakeLatitude = null, decimal? IntakeLongitude = null, bool? IntakeCrabDetected = null,
     DateTimeOffset? IntakeCapturedAt = null, bool ReceiptCompleted = false, string? WeightSource = null, decimal? TareWeightG = null,
-    long? ReplacesInspectionId = null, string? RejectionDisposition = null, long InspectionId = 0);
+    long? ReplacesInspectionId = null, string? RejectionDisposition = null, long InspectionId = 0, string? ExternalScaleReason = null);
 
 public sealed record RemoteIntakeQuotaResponse(bool Eligible, string? BlockedReason, int FundedQuantity, int MinOnSiteRequired,
     int OnSiteAccepted, decimal MinOnSitePct, int MaxPerReceipt, int BatchRemoteCap, int RemoteUsed, int RemoteRemaining, int SlaHours);

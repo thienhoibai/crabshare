@@ -1042,8 +1042,10 @@ public sealed class SupplierPayableService(
             var status = remaining == 0 ? "Paid" : (verifiedPaid > 0 || approvedReduction > 0) ? "Partial" : "Unpaid";
             var isOverdue = todayVn > p.EffectiveDueDate && remaining > 0;
             var isDueSoon = !isOverdue && remaining > 0 && todayVn.AddDays(reminderDays) >= p.EffectiveDueDate;
-            var hasHandoverDocs = !string.IsNullOrWhiteSpace(r?.HandoverRef)
-                || pDocs.Any(d => d.DocKind is "HandoverReceipt" or "SupplierConfirmation");
+            var hasHandoverDocs = batch.IsSingleSupplierV2()
+                ? pDocs.Any(d => d.DocKind is "HandoverReceipt" or "SupplierConfirmation")
+                : (!string.IsNullOrWhiteSpace(r?.HandoverRef)
+                    || pDocs.Any(d => d.DocKind is "HandoverReceipt" or "SupplierConfirmation"));
             var partnerLabel = p.SupplierVerifiedHandover || pDocs.Any(d => d.DocKind == "SupplierConfirmation")
                 ? "Có xác nhận từ vựa"
                 : hasHandoverDocs ? "Có biên nhận bàn giao (chưa xác nhận đối tác)" : "Chưa đối chiếu với vựa";

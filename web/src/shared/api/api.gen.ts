@@ -194,6 +194,12 @@ export interface AdminProfileSummary {
   approvedOperatorsCount: number
 }
 
+export interface AdminReassignPoQcRequest {
+  reason: string
+  scheduledDate?: string | null
+  scheduledSlotCode?: string | null
+}
+
 export interface AdminReceiptActionRequest {
   reason: string
 }
@@ -757,6 +763,8 @@ export interface ConcurrentBatchUtilitiesResponse {
 export interface ConfirmProcurementOrderRequest {
   termsVersion?: number
   idempotencyKey?: string | null
+  scheduledSlotCode?: string | null
+  siteId?: number | null
 }
 
 export interface ContractPreviewContentResponse {
@@ -1344,12 +1352,13 @@ export interface GoodsReceiptRequest {
   harvestedOn?: string
   declaredSpecies?: string | null
   declaredCount?: number
-  declaredWeightKg?: number
+  declaredWeightKg?: number | null
   siteId?: number | null
   inspectionMode?: string
   receivedAt?: string | null
   handoverRef?: string | null
   note?: string | null
+  idempotencyKey?: string | null
 }
 
 export interface GoodsReceiptResponse {
@@ -1359,7 +1368,7 @@ export interface GoodsReceiptResponse {
   originRegion: string
   harvestedOn: string
   declaredCount: number
-  declaredWeightKg: number
+  declaredWeightKg: number | null
   receivedAt: string
   status: string
   acceptedCount: number
@@ -1585,6 +1594,8 @@ export interface IncomingInspectionRequest {
   replacesInspectionId?: number | null
   rejectionDisposition?: string | null
   weightReadingToken?: string | null
+  intakeEvidenceId?: number | null
+  externalScaleReason?: string | null
   assessmentSessionNo?: string | null
   assessmentDecision?: string | null
   manualGrade?: string | null
@@ -1629,6 +1640,7 @@ export interface InspectionResponse {
   replacesInspectionId?: number | null
   rejectionDisposition?: string | null
   inspectionId?: number
+  externalScaleReason?: string | null
 }
 
 export interface IntakeExceptionResponse {
@@ -2527,6 +2539,20 @@ export interface ProcurementOrderResponse {
   shortageIncidentStatus?: string | null
   shortageIncidentNote?: string | null
   shortageCount?: number
+  scheduledDate?: string | null
+  scheduledSlotCode?: string | null
+  scheduledSlotLabel?: string | null
+  scheduleVersion?: number
+  scheduleStatus?: string | null
+  schedulePurpose?: string | null
+  scheduledQcResponseStatus?: string | null
+  scheduledQcUserId?: number | null
+  scheduleSiteName?: string | null
+  scheduleSiteAddress?: string | null
+  scheduleIncidentNote?: string | null
+  scheduleIncidentAt?: string | null
+  availableToReceiveCount?: number
+  lastOriginRegion?: string | null
 }
 
 export interface ProductionBatchResponse {
@@ -2650,6 +2676,20 @@ export interface QcProfileSummary {
   completedSiteVisitsCount: number
 }
 
+export interface QcScheduleRespondResponse {
+  assignmentId: number
+  poNo: string
+  decision: string
+  scheduleVersion: number
+  scheduleStatus: string
+}
+
+export interface QcScheduleSlotOptionResponse {
+  slotCode: string
+  label: string
+  available: boolean
+}
+
 export interface QcTaskLocationResponse {
   siteName: string | null
   siteType: string | null
@@ -2668,6 +2708,17 @@ export interface QcTaskResponse {
   targetId: number
   assignedAt: string
   location?: QcTaskLocationResponse | null
+  poNo?: string | null
+  receiptNo?: string | null
+  scheduledDate?: string | null
+  scheduledSlotCode?: string | null
+  scheduledSlotLabel?: string | null
+  scheduleVersion?: number | null
+  schedulePurpose?: string | null
+  responseStatus?: string | null
+  expectedCount?: number | null
+  supplierName?: string | null
+  inspectionMode?: string | null
 }
 
 export interface RailCameraLayoutDto {
@@ -2848,6 +2899,12 @@ export interface ReplaceRulesRequest {
   note?: string | null
 }
 
+export interface ReportScheduleIncidentRequest {
+  incidentKind: string
+  reason: string
+  evidenceId?: number | null
+}
+
 export interface ResalePack {
   code: string
   trancheId: number
@@ -2918,6 +2975,12 @@ export interface RespondClaimRequest {
   accept?: boolean
   response: string
   refundKg?: number | null
+}
+
+export interface RespondQcScheduleRequest {
+  decision: string
+  scheduleVersion?: number
+  reason?: string | null
 }
 
 export interface ReviewDecision {
@@ -3031,14 +3094,34 @@ export interface RoleGrantResponse {
   grantedAt: string
 }
 
+export interface ScaleEvidenceUploadResponse {
+  evidenceId: number
+  sha256: string
+  capturedAt: string
+}
+
 export interface ScheduleChangeRequest {
   proposedAt: string
   reason: string
 }
 
+export interface ScheduleProcurementOrderRequest {
+  scheduledDate?: string
+  scheduledSlotCode: string
+  siteId?: number | null
+  expectedScheduleVersion?: number | null
+  reason?: string | null
+}
+
 export interface ScheduleReplyRequest {
   version: string
   accept: boolean
+}
+
+export interface ScheduleSlotsResponse {
+  date: string
+  slots: QcScheduleSlotOptionResponse[]
+  recommendedSlotCode: string | null
 }
 
 export type SelfRegisterRole = "Customer" | "Investor" | "Operator"
@@ -3351,6 +3434,11 @@ export interface SourcingConfirmPreviewResponse {
   canConfirm: boolean
   blockedReason: string | null
   existingPoNo: string | null
+  receivingSiteId?: number | null
+  receivingSiteName?: string | null
+  receivingSiteAddress?: string | null
+  availableSlots?: QcScheduleSlotOptionResponse[] | null
+  recommendedSlotCode?: string | null
 }
 
 export interface SpecAvailability {

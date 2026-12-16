@@ -19,7 +19,12 @@ export const useQcTasks = () => useGet<QcTaskResponse[]>('/api/qc/tasks', undefi
 export const newestFirst = (tasks: QcTaskResponse[]) => [...tasks].sort((a, b) => Date.parse(b.assignedAt) - Date.parse(a.assignedAt))
 
 /** Thông tin chung của Lô (với Nhân viên kiểm phẩm, GET /api/batches/{code} trả bản công khai). */
-export type BatchHead = Pick<ExploreBatchResponse, 'batchCode' | 'title' | 'crabType' | 'status' | 'batchMode'> & { executorName?: string | null; hasHolding?: boolean; sourcingPolicy?: string }
+export type BatchHead = Pick<ExploreBatchResponse, 'batchCode' | 'title' | 'crabType' | 'status' | 'batchMode'> & {
+  executorName?: string | null
+  hasHolding?: boolean
+  sourcingPolicy?: string
+  sourcingTermsVersion?: number
+}
 export const useBatchHead = (code: string | null | undefined) =>
   useGet<BatchHead>(code ? `/api/batches/${encodeURIComponent(code)}` : null, undefined, { staleTime: 300_000, retry: false })
 
@@ -29,13 +34,13 @@ export const receiptHref = (receiptNo: string, batchCode: string) =>
 export interface ReceiptTask { task: QcTaskResponse; receipt: GoodsReceiptResponse | null }
 
 /**
- * Việc kiểm đầu vào chỉ mang id của phiếu nhận, không mang số phiếu. Tra số phiếu qua danh sách phiếu nhận của Lô:
- * phiếu đang kiểm được phân cho tôi, xếp theo thứ tự lập, khớp lần lượt với việc xếp theo id phiếu.
+ * Tách việc kiểm đầu vào đang mở phiếu (targetType = 'GoodsReceipt') với lịch kiểm hẹn trước khi giao
+ * (targetType = 'ProcurementOrder'). Ưu tiên khớp theo targetCode / receiptNo để không phụ thuộc thứ tự mảng.
  */
 export function useIncomingReceipts(tasks: QcTaskResponse[] | undefined) {
   const me = useMyId()
-  const incoming = (tasks ?? []).filter((t) => t.kind === 'IncomingInspection')
-  const codes = [...new Set(incoming.map((t) => t.batchCode))]
+  const grTasks = (tasks ?? []).filter((t) => t.kind === 'IncomingInspection' && t.targetType !== 'ProcurementOrder')
+  const codes = [...new Set(grTasks.map((t) => t.batchCode))]
   const results = useQueries({
     queries: codes.map((code) => {
       const url = `/api/batches/${encodeURIComponent(code)}/goods-receipts`
@@ -47,8 +52,14 @@ export function useIncomingReceipts(tasks: QcTaskResponse[] | undefined) {
     const mine = (results[i]?.data ?? []).filter(
       (r) => r.qcUserId === me && (r.status === 'Inspecting' || r.status === 'PendingVerification' || r.status === 'Flagged'),
     )
-    incoming.filter((t) => t.batchCode === code).sort((a, b) => a.targetId - b.targetId)
-      .forEach((task, k) => rows.push({ task, receipt: mine[k] ?? null }))
+    const unmatched = [...mine]
+    const tasksOfBatch = grTasks.filter((t) => t.batchCode === code).sort((a, b) => a.targetId - b.targetId)
+    tasksOfBatch.forEach((task) => {
+      let idx = task.receiptNo ? unmatched.findIndex((r) => r.receiptNo === task.receiptNo) : -1
+      if (idx < 0 && !task.receiptNo) idx = unmatched.length > 0 ? 0 : -1
+      const picked = idx >= 0 ? unmatched.splice(idx, 1)[0] : null
+      rows.push({ task, receipt: picked })
+    })
   })
   return { rows, loading: results.some((r) => r.isPending), error: results.find((r) => r.isError)?.error ?? null }
 }
