@@ -120,7 +120,7 @@ void main() {
     expect(find.widgetWithText(StatusPill, 'Đang lưu nuôi'), findsOneWidget);
     expect(find.text('2 con trong hộp'), findsOneWidget);
     // Lô không lưu nuôi: hiện số con của Lô, không hỏi đợt lưu nuôi.
-    expect(find.widgetWithText(StatusPill, 'Đang bán và giao'), findsOneWidget);
+    expect(find.widgetWithText(StatusPill, 'Đã phân hạng · Đang bán'), findsOneWidget);
     expect(find.text('40 con'), findsOneWidget);
     expect(server.calls, isNot(contains('GET /api/batches/CS-T1/holding')));
     expect(find.text('Cua gạch gọi vốn'), findsNothing);
