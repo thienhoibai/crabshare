@@ -187,7 +187,7 @@ class _OperatorTodayPageState extends ConsumerState<OperatorTodayPage> with Widg
           route: Routes.captureRequest(id: r.id, slotCode: r.slotCode, batchCode: r.batchCode, dueAt: r.dueAt),
         ),
       for (final b in logsDue)
-        _Todo(icon: Icons.edit_note_rounded, title: 'Ghi nhật ký hôm nay', sub: '${b.code} · ${b.title}', route: Routes.dailyLogFor(b.code)),
+        _Todo(icon: Icons.edit_note_rounded, title: 'Ghi nhật ký hôm nay', sub: b.title, route: Routes.dailyLogFor(b.code)),
       if (toExplain.isNotEmpty)
         _Todo(
           icon: Icons.flag_outlined,
