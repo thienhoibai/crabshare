@@ -46,7 +46,16 @@ interface Slot {
   col: number
 }
 
-export function computeLayout3d(boxes: readonly BoxLayoutItem[]): FarmLayout {
+export interface Layout3dOptions {
+  /** Danh sách số thứ tự thật của từng cụm Hộp lẻ trên trang hiện tại (vd [1, 3] khi lọc bỏ cụm 2). */
+  looseRackNos?: readonly number[]
+  /** Tổng số cụm Hộp lẻ toàn trại để giữ nhãn "Hộp lẻ 2" thay vì "Hộp lẻ". */
+  totalLooseRacks?: number
+  /** Trại có nhiều Dãy thật (> 1) -> luôn giữ tiền tố dãy trên nhãn kệ (Kệ A1, Kệ B1) và biển Dãy. */
+  multiRow?: boolean
+}
+
+export function computeLayout3d(boxes: readonly BoxLayoutItem[], options?: Layout3dOptions): FarmLayout {
   const slots: Slot[] = new Array(boxes.length)
   const unpositioned: { box: BoxLayoutItem; index: number }[] = []
 
@@ -63,12 +72,13 @@ export function computeLayout3d(boxes: readonly BoxLayoutItem[]): FarmLayout {
       (a.box.slotCode ?? '~').localeCompare(b.box.slotCode ?? '~', 'en', { numeric: true }),
     )
     const perRack = AUTO.columns * AUTO.tiers
+    const looseRackNos = options?.looseRackNos
     unpositioned.forEach(({ index }, k) => {
       const rackGlobal = Math.floor(k / perRack)
       const inRack = k % perRack
       slots[index] = {
         row: 'Lẻ',
-        rack: rackGlobal + 1,
+        rack: looseRackNos?.[rackGlobal] ?? (rackGlobal + 1),
         tier: Math.floor(inRack / AUTO.columns) + 1,
         col: (inRack % AUTO.columns) + 1,
       }
@@ -93,7 +103,7 @@ export function computeLayout3d(boxes: readonly BoxLayoutItem[]): FarmLayout {
     dims.set(rackKey(s.row, s.rack), d)
   }
 
-  const realRowCount = rowCodes.filter((r) => r !== 'Lẻ').length
+  const isMultiRow = Boolean(options?.multiRow) || rowCodes.filter((r) => r !== 'Lẻ').length > 1
   const racks: RackFrame[] = []
   const rackX = new Map<string, number>()
   const rowMeta: { rowCode: string; x: number; z: number }[] = []
@@ -118,8 +128,8 @@ export function computeLayout3d(boxes: readonly BoxLayoutItem[]): FarmLayout {
       const width = d.cols * PITCH_X
       rackX.set(rackKey(row, rack), x)
       const label = row === 'Lẻ'
-        ? (rackNos.length > 1 ? `Hộp lẻ ${rack}` : 'Hộp lẻ')
-        : (d.rackName || (realRowCount > 1 ? `Kệ ${row}${rack}` : `Kệ ${rack}`))
+        ? ((options?.totalLooseRacks ?? rackNos.length) > 1 ? `Hộp lẻ ${rack}` : 'Hộp lẻ')
+        : (d.rackName || (isMultiRow ? `Kệ ${row}${rack}` : `Kệ ${rack}`))
       racks.push({
         rowCode: row,
         rackNo: rack,
@@ -132,7 +142,7 @@ export function computeLayout3d(boxes: readonly BoxLayoutItem[]): FarmLayout {
       maxTiers = Math.max(maxTiers, d.tiers)
       x += width + RACK_GAP
     }
-    if (realRowCount > 1 && row !== 'Lẻ') {
+    if (isMultiRow && row !== 'Lẻ') {
       rowMeta.push({ rowCode: row, x: -totalW / 2 - 0.55, z })
     }
   })
