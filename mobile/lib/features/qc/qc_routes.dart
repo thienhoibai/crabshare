@@ -41,6 +41,7 @@ List<RouteBase> qcRoutes() => [
           ],
           centerIcon: Icons.place_rounded,
           centerLabel: 'Thăm trại',
+          centerCaption: 'Thăm trại',
           onCenter: () => context.push(Routes.qcSiteVisits),
         );
       },

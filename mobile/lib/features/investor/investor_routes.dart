@@ -40,13 +40,14 @@ List<RouteBase> investorRoutes() => [
       builder: (context, ref, child) => NavShell(
         shell: shell,
         items: [
-          const NavItem(Icons.home_rounded, 'Tổng quan'),
+          const NavItem(Icons.home_rounded, 'Trang chủ'),
           const NavItem(Icons.grid_view_rounded, 'Lô'),
           NavItem(Icons.notifications_rounded, 'Thông báo', badgeCount: ref.watch(unreadNotificationsProvider)),
           const NavItem(Icons.person_rounded, 'Tài khoản'),
         ],
         centerIcon: Icons.qr_code_scanner_rounded,
         centerLabel: 'Quét QR đơn',
+        centerCaption: 'Quét QR',
         onCenter: () => context.push(Routes.scan),
       ),
     ),

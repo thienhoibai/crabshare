@@ -187,7 +187,7 @@ class _OperatorTodayPageState extends ConsumerState<OperatorTodayPage> with Widg
           route: Routes.captureRequest(id: r.id, slotCode: r.slotCode, batchCode: r.batchCode, dueAt: r.dueAt),
         ),
       for (final b in logsDue)
-        _Todo(icon: Icons.edit_note_rounded, title: 'Ghi nhật ký hôm nay', sub: '${b.code} · ${b.title}', route: Routes.dailyLogFor(b.code)),
+        _Todo(icon: Icons.edit_note_rounded, title: 'Ghi nhật ký hôm nay', sub: b.title, route: Routes.dailyLogFor(b.code)),
       if (toExplain.isNotEmpty)
         _Todo(
           icon: Icons.flag_outlined,
@@ -211,8 +211,6 @@ class _OperatorTodayPageState extends ConsumerState<OperatorTodayPage> with Widg
               GreetingHeader(
                 name: user?.fullName ?? '',
                 subtitle: dash.value?.farmName ?? profile?.legalName ?? '',
-                notificationCount: openAlerts.length,
-                onBell: () => context.push(Routes.operatorAlerts),
               ),
               if (profile != null && profile.isSuspended) ...[
                 const SizedBox(height: 12),
@@ -263,6 +261,7 @@ class _OperatorTodayPageState extends ConsumerState<OperatorTodayPage> with Widg
                 items: [
                   _HubTile(icon: Icons.precision_manufacturing_rounded, label: 'Trạm cân GradeAI', sub: 'Cân, chụp & Wi-Fi', onTap: () => context.push(Routes.operatorGradeAi)),
                   _HubTile(icon: Icons.inventory_2_outlined, label: 'Hộp nuôi', sub: 'Quản lý ô & bảo trì', onTap: () => context.push(Routes.operatorBoxes)),
+                  _HubTile(icon: Icons.local_shipping_outlined, label: 'Giao hàng', sub: 'Chuyến giao & nhận', onTap: () => context.push(Routes.operatorDeliveries)),
                   _HubTile(icon: Icons.shopping_bag_outlined, label: 'Đơn đặt trước', sub: 'Đơn & báo giá xa', onTap: () => context.push(Routes.operatorPreorders)),
                   _HubTile(icon: Icons.report_problem_outlined, label: 'Khiếu nại', sub: 'Phản hồi 48 giờ', onTap: () => context.push(Routes.operatorClaims)),
                   _HubTile(icon: Icons.payments_outlined, label: 'Giải ngân mốc', sub: 'Theo dõi & xin chi', onTap: () => context.push(Routes.operatorDisbursements)),
@@ -270,7 +269,6 @@ class _OperatorTodayPageState extends ConsumerState<OperatorTodayPage> with Widg
                   _HubTile(icon: Icons.account_balance_outlined, label: 'Quyết toán', sub: 'Bảng công bố', onTap: () => context.push(Routes.operatorSettlements)),
                   _HubTile(icon: Icons.storefront_outlined, label: 'Hồ sơ trại', sub: 'Đối tác & địa điểm', onTap: () => context.push(Routes.operatorProfile)),
                   _HubTile(icon: Icons.edit_note_rounded, label: 'Nhật ký chăm sóc', sub: 'Ghi hàng ngày', onTap: () => context.push(Routes.operatorLogs)),
-                  _HubTile(icon: Icons.notifications_none_rounded, label: 'Cảnh báo', sub: '${openAlerts.length} mở', onTap: () => context.push(Routes.operatorAlerts)),
                 ],
               ),
             ],
@@ -312,7 +310,8 @@ class _TodoCard extends StatelessWidget {
   @override
   Widget build(BuildContext context) => AppCard(
     padding: const EdgeInsets.all(12),
-    onTap: () => context.push(todo.route),
+    // Cảnh báo là tab Thông báo nên chuyển tab, các việc khác mở màn mới.
+    onTap: () => todo.route == Routes.operatorAlerts ? context.go(todo.route) : context.push(todo.route),
     child: Row(
       children: [
         IconTile(icon: todo.icon, foreground: todo.color, background: todo.color.withValues(alpha: 0.12)),

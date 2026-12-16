@@ -1,7 +1,6 @@
 import 'package:go_router/go_router.dart';
 
 import '../../app/routes.dart';
-import 'alerts/alerts_page.dart';
 import 'batches/batch_form_page.dart';
 import 'batches/operator_batch_page.dart';
 import 'devices/batch_devices_page.dart';
@@ -49,7 +48,6 @@ List<RouteBase> operatorCoreRoutes() => [
     path: Routes.dailyLogNew,
     builder: (context, state) => DailyLogFormPage(initialBatchCode: state.uri.queryParameters['batch']),
   ),
-  GoRoute(path: Routes.operatorAlerts, builder: (context, state) => const AlertsPage()),
   GoRoute(path: Routes.flaggedEvidence, builder: (context, state) => const FlaggedEvidencePage()),
   GoRoute(
     path: '/o/evidence/:id',

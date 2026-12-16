@@ -1141,6 +1141,10 @@ class SpecOption {
     this.refMinPricePerKg,
     this.refMaxPricePerKg,
     this.refMapePct,
+    this.weightFromG,
+    this.weightToG,
+    this.weightBoundary,
+    this.conversionWeightG,
   });
   final String specCode;
   final String name;
@@ -1149,6 +1153,10 @@ class SpecOption {
   final int? refMinPricePerKg;
   final int? refMaxPricePerKg;
   final double? refMapePct;
+  final double? weightFromG;
+  final double? weightToG;
+  final String? weightBoundary;
+  final int? conversionWeightG;
 
   factory SpecOption.fromJson(Json j) => SpecOption(
     specCode: str(j, 'specCode'),
@@ -1158,6 +1166,10 @@ class SpecOption {
     refMinPricePerKg: intOrNull(j, 'refMinPricePerKg'),
     refMaxPricePerKg: intOrNull(j, 'refMaxPricePerKg'),
     refMapePct: doubleOrNull(j, 'refMapePct'),
+    weightFromG: doubleOrNull(j, 'weightFromG'),
+    weightToG: doubleOrNull(j, 'weightToG'),
+    weightBoundary: strOrNull(j, 'weightBoundary'),
+    conversionWeightG: intOrNull(j, 'conversionWeightG'),
   );
 }
 
@@ -1329,8 +1341,11 @@ class BatchDetailModel {
     this.costPlan,
     this.minPreorderRatioPct,
     this.sourcingLeadDays = 3,
+    this.plannedSupplier,
   });
 
+  /// Nơi bán cua đầu vào người nuôi khai khi tạo Lô (tên, số điện thoại).
+  final DirectoryParty? plannedSupplier;
   final String batchCode;
   final String title;
   final String status;
@@ -1404,6 +1419,9 @@ class BatchDetailModel {
       costPlan: j['costPlan'] is Json ? BatchCostPlanModel.fromJson(asJson(j['costPlan'])) : null,
       minPreorderRatioPct: doubleOrNull(j, 'minPreorderRatioPct'),
       sourcingLeadDays: intOf(j, 'sourcingLeadDays', 3),
+      plannedSupplier: j['plannedSupplier'] is Json
+          ? DirectoryParty.fromJson({'partyType': 'Supplier', ...asJson(j['plannedSupplier'])})
+          : null,
     );
   }
 }
