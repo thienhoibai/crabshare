@@ -160,11 +160,20 @@ export default function OperatorBoxes() {
       setHighlightedSlotId(null)
       return
     }
-    const exact = visibleItems.find((b) => (b.slotCode ?? '').toLowerCase() === term)
-    const partial = exact ?? visibleItems.find((b) => (b.slotCode ?? '').toLowerCase().includes(term))
-    if (partial) {
-      setHighlightedSlotId(partial.slotId)
-      setSelectedSlotId(partial.slotId)
+    const findMatch = (pool: readonly BoxLayoutItem[]) =>
+      pool.find((b) => (b.slotCode ?? '').toLowerCase() === term)
+      ?? pool.find((b) => (b.slotCode ?? '').toLowerCase().includes(term))
+
+    const inPhase = phaseFilter
+      ? findMatch(visibleItems.filter((b) => b.phase === phaseFilter))
+      : undefined
+    const matched = inPhase ?? findMatch(visibleItems)
+    if (matched) {
+      if (phaseFilter && matched.phase !== phaseFilter) {
+        setPhaseFilter('')
+      }
+      setHighlightedSlotId(matched.slotId)
+      setSelectedSlotId(matched.slotId)
       setFocusToken((t) => t + 1)
     } else {
       setHighlightedSlotId(null)
@@ -717,6 +726,7 @@ export default function OperatorBoxes() {
                     <Rack3DView
                       items={visibleItems}
                       allFarmSlots={data.items}
+                      filterPhase={phaseFilter}
                       selectedSlotId={selectedSlotId}
                       highlightedSlotId={highlightedSlotId}
                       focusToken={focusToken}

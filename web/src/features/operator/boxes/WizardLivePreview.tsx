@@ -142,6 +142,7 @@ export default function WizardLivePreview({
                 focusToken={0}
                 onSelectSlot={() => {}}
                 readOnly
+                disablePaging
                 showLegend={false}
                 height={320}
               />
