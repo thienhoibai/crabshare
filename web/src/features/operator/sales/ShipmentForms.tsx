@@ -3,8 +3,8 @@
    chỉ hiện khi đánh dấu có chênh lệch. */
 import { useState } from 'react'
 import { ClipboardCheck, PackageCheck } from '../../../shared/ui/icons'
-import type { AllocationResponse, DispatchRequest, ReceiptRequest, ShipmentLineResponse, ShipmentResponse } from '../../../shared/api/api.gen'
-import { Checkbox, DecimalInput, Field, Input, NumberInput, OpBtn, OpConfirm, OpMore, OpNote, OpPanel, TextArea, useSend } from '../../../shared/ui/console'
+import type { AllocationResponse, DispatchRequest, ExcludedCrabOutcome, ReceiptRequest, ResolveExcludedCrabsRequest, ShipmentLineResponse, ShipmentResponse } from '../../../shared/api/api.gen'
+import { Checkbox, DecimalInput, Field, Input, NumberInput, OpBtn, OpConfirm, OpMore, OpNote, OpPanel, RadioCards, TextArea, useSend } from '../../../shared/ui/console'
 import { enc, fmtKg } from './common'
 import './sales.css'
 
@@ -212,6 +212,77 @@ export function ReceiptForm({ s, shipped, nameOf, buyer = false, issue = false }
           onConfirm={() => receipt.mutate(buyer ? { receipt: body, refuseTranche: partial && canRefuse && refuseAll } : body)}
           onClose={() => setConfirm(false)}
         />
+      )}
+    </OpPanel>
+  )
+}
+
+type Outcome = ExcludedCrabOutcome['outcome']
+
+/** Đối soát cua nhà hàng trả hoặc giao thiếu sau khi chốt chuyến. Con nào chưa đối soát thì còn treo ở trạng thái đang giao và Lô chưa quyết toán được. */
+export function ExcludedCrabsForm({ s, specOf }: { s: ShipmentResponse; specOf: (crabCode: string) => string | undefined }) {
+  const codes = s.unresolvedCrabCodes ?? []
+  const [picked, setPicked] = useState<Record<string, Outcome | null>>({})
+  const [notes, setNotes] = useState<Record<string, string>>({})
+  const [confirm, setConfirm] = useState(false)
+  const resolve = useSend<ShipmentResponse, ResolveExcludedCrabsRequest>('post', `/api/shipments/${enc(s.shipmentNo)}/excluded-crabs/resolve`, {
+    success: 'Đã lưu đối soát.',
+    quietError: true,
+    onSuccess: () => { setConfirm(false); setPicked({}); setNotes({}) },
+  })
+  const chosen = codes.filter((c) => picked[c])
+  const missingNote = chosen.filter((c) => picked[c] === 'Lost' && !notes[c]?.trim())
+  const ready = chosen.length > 0 && missingNote.length === 0
+  const returned = chosen.filter((c) => picked[c] === 'Returned').length
+  const lost = chosen.length - returned
+  const body: ResolveExcludedCrabsRequest = {
+    crabs: chosen.map((c) => ({ crabCode: c, outcome: picked[c]!, note: notes[c]?.trim() || null })),
+  }
+
+  return (
+    <OpPanel accent className="os-noprint" title={`Đối soát ${codes.length} con nhà hàng trả hoặc giao thiếu`}>
+      <p>Các con này chưa về tồn và chưa ghi hao hụt nên Lô chưa quyết toán được. Ghi kết quả cho từng con khi đã kiểm tra thực tế.</p>
+      <form className="op-form" onSubmit={(e) => { e.preventDefault(); if (ready) { resolve.reset(); setConfirm(true) } }}>
+        {codes.map((code) => (
+          <div key={code} className="op-subform">
+            <div className="is-wide"><b className="op-mono">{code}</b>{specOf(code) && <span className="os-sub">{specOf(code)}</span>}</div>
+            <div className="is-wide">
+              <RadioCards<Outcome>
+                name={`excluded-${code}`}
+                value={picked[code] ?? null}
+                onChange={(v) => setPicked({ ...picked, [code]: v })}
+                options={[
+                  { value: 'Returned', label: 'Đã về trại, còn sống', hint: 'Quay lại tồn đã phân hạng để bán tiếp' },
+                  { value: 'Lost', label: 'Chết hoặc mất khi vận chuyển', hint: 'Ghi chết, tính vào hao hụt' },
+                ]}
+              />
+            </div>
+            {picked[code] && (
+              <Field className="is-wide" label={picked[code] === 'Lost' ? 'Chuyện gì đã xảy ra' : 'Ghi chú'} required={picked[code] === 'Lost'}>
+                <Input value={notes[code] ?? ''} onChange={(e) => setNotes({ ...notes, [code]: e.target.value })} maxLength={250}
+                  placeholder={picked[code] === 'Lost' ? 'Ví dụ: chết trong thùng, rơi khi bốc dỡ' : 'Không bắt buộc'} />
+              </Field>
+            )}
+          </div>
+        ))}
+        {missingNote.length > 0 && <OpNote tone="warn">Ghi lý do cho {missingNote.length === 1 ? `con ${missingNote[0]}` : `${missingNote.length} con chết hoặc mất`}.</OpNote>}
+        <div className="op-formfoot">
+          <OpBtn type="submit" disabled={!ready}><ClipboardCheck size={17} /> Lưu đối soát{chosen.length > 0 && chosen.length < codes.length ? ` ${chosen.length} con` : ''}</OpBtn>
+        </div>
+      </form>
+
+      {confirm && (
+        <OpConfirm
+          title="Lưu đối soát"
+          sub={[returned > 0 && `${returned} con về tồn`, lost > 0 && `${lost} con ghi hao hụt`].filter(Boolean).join(', ')}
+          confirmLabel="Lưu đối soát"
+          pending={resolve.isPending}
+          error={resolve.error}
+          onConfirm={() => resolve.mutate(body)}
+          onClose={() => setConfirm(false)}
+        >
+          <p>Sau khi lưu không đổi được kết quả. Cua về tồn vẫn có thể được Nhân viên kiểm phẩm đổi hạng hoặc loại.</p>
+        </OpConfirm>
       )}
     </OpPanel>
   )

@@ -976,8 +976,8 @@ public sealed class BatchLifecycleTests(Br15Fixture f) : IClassFixture<Br15Fixtu
             }
             db.HoldingOperations.Add(new HoldingOperation
             {
-                HoldingCode = $"HO{Guid.NewGuid():N}"[..12], BatchId = batchId, Method = "Hộp RAS", StockedAt = now,
-                ExpectedEndDate = DateOnly.FromDateTime(now.UtcDateTime.AddDays(30)), ResponsibleUserId = farmer.UserId, Status = "Active", CreatedAt = now,
+                HoldingCode = $"HO{Guid.NewGuid():N}"[..12], BatchId = batchId, Method = "Hộp RAS", StockedAt = now.AddDays(-Br15Scenario.HoldingDaysElapsed),
+                ExpectedEndDate = DateOnly.FromDateTime(now.ToOffset(TimeSpan.FromHours(7)).DateTime), ResponsibleUserId = farmer.UserId, Status = "Active", CreatedAt = now,
             });
             await db.Batches.Where(b => b.BatchId == batchId)
                 .ExecuteUpdateAsync(s => s.SetProperty(b => b.Status, "InProduction").SetProperty(b => b.StockedAt, now));

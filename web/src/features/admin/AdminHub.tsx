@@ -40,6 +40,7 @@ const HUBS: Record<AdminHubKey, { ariaLabel: string; tabs: HubTab[] }> = {
     tabs: [
       { href: '/admin/alerts', label: 'Cảnh báo' },
       { href: '/admin/claims', label: 'Khiếu nại chờ quyết định' },
+      { href: '/admin/holding-extensions', label: 'Gia hạn lưu nuôi' },
     ],
   },
   finance: {

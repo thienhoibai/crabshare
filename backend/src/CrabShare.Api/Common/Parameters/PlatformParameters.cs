@@ -17,6 +17,7 @@ public static class ParamKeys
     public const string ReturnWindowHours = "ReturnWindowHours";
     public const string BalancePaymentHours = "BalancePaymentHours";
     public const string ClaimResponseHours = "ClaimResponseHours";
+    public const string AcceptanceConfirmHours = "AcceptanceConfirmHours";
     public const string SettlementFeedbackDays = "SettlementFeedbackDays";
     public const string EvidenceRiskThreshold = "EvidenceRiskThreshold";
     public const string CaptureRequestHours = "CaptureRequestHours";
@@ -40,6 +41,8 @@ public static class ParamKeys
     public const string UtilitiesRateHardMaxVnd = "UtilitiesRateHardMaxVnd";
     public const string CostDeviationYellowPct = "CostDeviationYellowPct";
     public const string CostDeviationRedPct = "CostDeviationRedPct";
+    public const string HarvestEarlyToleranceDays = "HarvestEarlyToleranceDays";
+    public const string HarvestOverdueEscalateDays = "HarvestOverdueEscalateDays";
 
     /// <summary>Mỗi khoá kèm khoảng giá trị hợp lệ, để Admin không nhập nhầm đơn vị.</summary>
     public static readonly IReadOnlyDictionary<string, (decimal Min, decimal Max, string Label)> Known = new Dictionary<string, (decimal, decimal, string)>
@@ -54,6 +57,7 @@ public static class ParamKeys
         [ReturnWindowHours] = (1, 720, "Hạn đổi trả (giờ)"),
         [BalancePaymentHours] = (1, 720, "Hạn trả phần còn lại (giờ)"),
         [ClaimResponseHours] = (1, 720, "Hạn người nuôi xử lý khiếu nại (giờ)"),
+        [AcceptanceConfirmHours] = (1, 168, "Hạn nhà hàng xác nhận biên bản nghiệm thu, quá hạn hệ thống tự xác nhận (giờ)"),
         [SettlementFeedbackDays] = (1, 60, "Hạn phản hồi quyết toán (ngày)"),
         [EvidenceRiskThreshold] = (1, 100, "Ngưỡng điểm rủi ro bằng chứng"),
         [CaptureRequestHours] = (1, 72, "Hạn trả lời yêu cầu chụp (giờ)"),
@@ -77,6 +81,8 @@ public static class ParamKeys
         [UtilitiesRateHardMaxVnd] = (500m, 50_000m, "Trần điện, nước RAS chặn cứng (đ/hộp/ngày)"),
         [CostDeviationYellowPct] = (5m, 100m, "Ngưỡng vàng lệch định mức giá thức ăn & điện nước (%)"),
         [CostDeviationRedPct] = (10m, 200m, "Ngưỡng đỏ (rủi ro cao) vượt định mức giá thức ăn & điện nước (%)"),
+        [HarvestEarlyToleranceDays] = (0, 30, "Thu hoạch sớm hơn ngày đến hạn quá số ngày này thì phải nêu lý do và chụp ảnh (ngày)"),
+        [HarvestOverdueEscalateDays] = (0, 30, "Quá hạn thu hoạch hơn số ngày này thì báo Admin, nhà đầu tư và khách đặt trước (ngày)"),
     };
 
     /// <summary>Giá trị mặc định cho các tham số định mức chi phí khi CSDL chưa có bản ghi.</summary>

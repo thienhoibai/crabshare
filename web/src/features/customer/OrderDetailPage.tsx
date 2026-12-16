@@ -17,6 +17,7 @@ import { CANCELLABLE, customerOrderStatus, depositHoldExpired, resaleHoldExpired
 import { OrderClaims } from './OrderClaims'
 import { InvoiceTable, ShipmentCard } from './OrderShipments'
 import { PayBox } from './PayBox'
+import { HarvestNoticeNote } from '../../shared/harvest/HarvestNotice'
 import { TrancheEditor, earliestDeliveryDate, splitProblem, toTrancheRequests, type SplitLine, type TrancheDraft } from './TrancheEditor'
 
 type Tab = 'order' | 'ship' | 'invoice' | 'after'
@@ -161,6 +162,9 @@ export default function OrderDetailPage() {
         : o.status === 'CancelRequested' ? <OpNote tone="info">Đã xin huỷ. Tiền cọc được giữ tới khi Lô đóng gọi vốn.</OpNote>
           : o.cancelReason ? <OpNote>Lý do đóng đơn: {o.cancelReason}</OpNote> : null}
 
+      {!o.isPrepaidResale && (o.status === 'Deposited' || o.status === 'Confirmed' || o.status === 'Delivering') && (
+        <HarvestNoticeNote batchCode={o.batchCode} audience="customer" />
+      )}
       {d?.batchHasNoStock && (o.status === 'Confirmed' || o.status === 'Delivering') && (
         <OpNote tone="info">Trại hết cua để giao. Khi trại xử lý xong các đợt, phần cọc chưa dùng sẽ được hoàn lại.</OpNote>
       )}

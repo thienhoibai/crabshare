@@ -8,7 +8,7 @@ import type {
   SessionResponse,
 } from '../../../shared/api/api.gen'
 import {
-  AuthImage, Checkbox, DecimalInput, Field, OpBadge, OpBtn, OpConfirm, OpFlow, OpKv, OpMore, OpPanel, OpTable, QueryView, Select, StatusBadge,
+  AuthImage, Checkbox, DecimalInput, Field, OpBadge, OpBtn, OpNote, OpConfirm, OpFlow, OpKv, OpMore, OpPanel, OpTable, QueryView, Select, StatusBadge,
   formatDateTime, label, useGet, useSend, type FlowStep,
 } from '../../../shared/ui/console'
 import { enc, fmtNum } from './common'
@@ -204,6 +204,26 @@ export function SessionView({ sessionNo, roe, onClose }: { sessionNo: string; /*
 }
 
 /** Nhập số đo tay: lượt đo tay cần khối lượng trước; lượt đo bằng trạm chỉ bổ sung số thước kẹp. */
+/** Khoảng hợp lý cho cua bùn khi đo tay — khớp với MeasurementValuesRequest ở API. */
+export const MANUAL_LIMITS = {
+  weightG: { min: 30, max: 3000, decimals: 1, label: 'Khối lượng', unit: 'g' },
+  lengthCm: { min: 3, max: 20, decimals: 2, label: 'Chiều dài mai', unit: 'cm' },
+  widthCm: { min: 4, max: 28, decimals: 2, label: 'Chiều rộng mai', unit: 'cm' },
+  bandMm: { min: 0, max: 20, decimals: 1, label: 'Dải mép', unit: 'mm' },
+} as const
+
+type Limit = { min: number; max: number; decimals: number; label: string; unit: string }
+const vn = (n: number) => n.toLocaleString('vi-VN')
+
+/** Trả về lỗi tiếng Việt khi số nằm ngoài khoảng hợp lý hoặc có quá nhiều chữ số thập phân. */
+export function rangeError(value: number | null, l: Limit): string | undefined {
+  if (value === null) return undefined
+  if (value < l.min || value > l.max) return `${l.label} phải từ ${vn(l.min)} đến ${vn(l.max)} ${l.unit}.`
+  const [, frac = ''] = String(value).split('.')
+  if (frac.length > l.decimals) return `${l.label} chỉ ghi tối đa ${l.decimals} chữ số sau dấu phẩy.`
+  return undefined
+}
+
 function ManualValuesForm({ session, roe }: { session: SessionResponse; roe: boolean }) {
   const manual = session.procedure === 'Manual'
   const [weightG, setWeightG] = useState<number | null>(null)
@@ -214,26 +234,46 @@ function ManualValuesForm({ session, roe }: { session: SessionResponse; roe: boo
     success: 'Đã ghi số đo.',
   })
   const needWeight = manual && session.status === 'Open'
+  const errors = {
+    weightG: rangeError(weightG, MANUAL_LIMITS.weightG),
+    lengthCm: rangeError(lengthCm, MANUAL_LIMITS.lengthCm),
+    widthCm: rangeError(widthCm, MANUAL_LIMITS.widthCm)
+      ?? (widthCm !== null && lengthCm !== null && widthCm <= lengthCm ? 'Mai cua bùn rộng hơn dài: chiều rộng phải lớn hơn chiều dài mai.' : undefined),
+    bandMm: rangeError(bandMm, MANUAL_LIMITS.bandMm),
+  }
+  const hasError = Object.values(errors).some(Boolean)
+  // Hệ số béo C = W / CL³ của cua thực tế thường quanh 0,4–1,2; lệch xa là dấu hiệu gõ nhầm đơn vị.
+  const condition = weightG !== null && lengthCm !== null && !errors.weightG && !errors.lengthCm ? weightG / lengthCm ** 3 : null
+  const conditionOff = condition !== null && (condition < 0.25 || condition > 2)
   const any = weightG !== null || lengthCm !== null || widthCm !== null || bandMm !== null
-  const valid = any && (!needWeight || weightG !== null)
-  const band = <Field label="Dải mép khi soi đỏ"><DecimalInput value={bandMm} onChange={setBandMm} unit="mm" /></Field>
+  const valid = any && !hasError && (!needWeight || weightG !== null)
+  const numberProps = { maxLength: 8 }
+  const band = <Field label="Dải mép khi soi đỏ" error={errors.bandMm} hint="0–20 mm">
+    <DecimalInput value={bandMm} onChange={setBandMm} unit="mm" {...numberProps} /></Field>
 
   return (
     <form
       className="op-form"
+      noValidate
       onSubmit={(e) => {
         e.preventDefault()
         if (valid) save.mutate({ weightG: manual ? weightG : null, carapaceLengthCm: lengthCm, carapaceWidthCm: widthCm, edgeBandMm: bandMm })
       }}
     >
       <div className="op-form__row">
-        {manual && <Field label="Khối lượng cân tay" required={needWeight}><DecimalInput value={weightG} onChange={setWeightG} unit="g" /></Field>}
-        <Field label="Chiều dài mai"><DecimalInput value={lengthCm} onChange={setLengthCm} unit="cm" /></Field>
+        {manual && <Field label="Khối lượng cân tay" required={needWeight} error={errors.weightG} hint="30–3.000 g">
+          <DecimalInput value={weightG} onChange={setWeightG} unit="g" {...numberProps} /></Field>}
+        <Field label="Chiều dài mai" error={errors.lengthCm} hint="3–20 cm">
+          <DecimalInput value={lengthCm} onChange={setLengthCm} unit="cm" {...numberProps} /></Field>
         {roe && band}
       </div>
-      <OpMore label="Tuỳ chọn thêm">
+      {conditionOff && <OpNote tone="warn">
+        Khối lượng và chiều dài mai không khớp nhau (hệ số béo {condition!.toLocaleString('vi-VN', { maximumFractionDigits: 2 })}). Kiểm tra lại đơn vị g và cm trước khi ghi.
+      </OpNote>}
+      <OpMore label="Tuỳ chọn thêm" defaultOpen={!!errors.widthCm || (!roe && !!errors.bandMm)}>
         <div className="op-form__row">
-          <Field label="Chiều rộng mai"><DecimalInput value={widthCm} onChange={setWidthCm} unit="cm" /></Field>
+          <Field label="Chiều rộng mai" error={errors.widthCm} hint="4–28 cm, lớn hơn chiều dài">
+            <DecimalInput value={widthCm} onChange={setWidthCm} unit="cm" {...numberProps} /></Field>
           {!roe && band}
         </div>
       </OpMore>

@@ -73,6 +73,8 @@ export interface AcceptanceResponse {
   balanceDueAt: string | null
   balancePaidAt: string | null
   deliveryFee?: number | null
+  autoConfirmAt?: string | null
+  autoConfirmed?: boolean
 }
 
 export interface AcknowledgeAlertRequest {
@@ -3016,6 +3018,17 @@ export interface ShipmentResponse {
   balance: BalancePaymentResponse | null
   traceCode: string | null
   reviews?: ShipmentReviewDto[] | null
+  unresolvedCrabCodes?: string[] | null
+}
+
+export interface ExcludedCrabOutcome {
+  crabCode: string
+  outcome: 'Returned' | 'Lost'
+  note?: string | null
+}
+
+export interface ResolveExcludedCrabsRequest {
+  crabs: ExcludedCrabOutcome[]
 }
 
 export interface ShipmentReviewDto {

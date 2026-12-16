@@ -64,6 +64,10 @@ export function ShipmentCard({ s, prepaid = false, promisedAt, credit, batchCode
         {facts.length > 0 && <OpFacts items={facts} />}
 
         {stage === 'accept' && a?.discrepancyReason && <OpNote>Chênh lệch: {a.discrepancyReason}</OpNote>}
+        {stage === 'accept' && a?.autoConfirmAt && <OpNote tone="info">
+          Kiểm lại số cân rồi xác nhận trước {formatDateTime(a.autoConfirmAt)}. Nếu số liệu không đúng, ghi số cân của nhà hàng để trại đối chiếu. Quá hạn mà không có phản hồi, hệ thống tự xác nhận theo biên bản này.
+        </OpNote>}
+        {a?.autoConfirmed && stage !== 'accept' && <OpNote tone="info">Biên bản được hệ thống tự xác nhận vì quá hạn mà nhà hàng không phản hồi.</OpNote>}
 
         {stage === 'pay' && a && (
           <>
@@ -74,7 +78,7 @@ export function ShipmentCard({ s, prepaid = false, promisedAt, credit, batchCode
               { label: 'Hạn trả', value: formatDateTime(a.balanceDueAt) },
               { label: 'Còn phải trả', value: formatVnd(a.balanceDue ?? 0), total: true },
             ]} />
-            {dueSoon(a.balanceDueAt) && <OpNote tone="danger">Sắp hết hạn trả. Quá hạn là mất cọc.</OpNote>}
+            {dueSoon(a.balanceDueAt) && <OpNote tone="danger">Sắp hết hạn trả. Quá hạn thì đơn mất cọc, các đợt chưa giao bị huỷ và khoản chưa trả vẫn là nợ phải thanh toán.</OpNote>}
             {s.balance && <PayBox start={{ ...s.balance, batchCode }} />}
           </>
         )}

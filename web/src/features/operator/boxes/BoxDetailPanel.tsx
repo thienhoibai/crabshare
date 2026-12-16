@@ -74,13 +74,13 @@ export default function BoxDetailPanel({
   // Form thả cua & thả liên tục
   const [continuousMode, setContinuousMode] = useState(true)
   const [crabInput, setCrabInput] = useState('')
-  const [restockMode, setRestockMode] = useState<'stock' | 'restock'>(box.deadCrabCode ? 'restock' : 'stock')
+  const [restockMode, setRestockMode] = useState<'stock' | 'restock'>('stock')
   const [stockPhoto, setStockPhoto] = useState<File | null>(null)
   const crabInputRef = useRef<HTMLInputElement>(null)
   const upload = usePhotoUpload()
 
   useEffect(() => {
-    setRestockMode(box.deadCrabCode ? 'restock' : 'stock')
+    setRestockMode('stock')
     setCrabInput('')
     setStockPhoto(null)
     if (box.status === 'Available' && box.slotCode && continuousMode) {
@@ -463,16 +463,6 @@ export default function BoxDetailPanel({
                 </Field>
               )}
 
-              {box.deadCrabCode && (
-                <RadioCards<'stock' | 'restock'>
-                  value={restockMode}
-                  onChange={setRestockMode}
-                  options={[
-                    { value: 'restock', label: 'Thả bù', hint: `Thay cua chết ${box.deadCrabCode}` },
-                    { value: 'stock', label: 'Thả mới' },
-                  ]}
-                />
-              )}
 
               {batchCrabs.isSuccess && waitingCrabs.length === 0 ? (
                 <OpNote>Không còn con cua nào ở trạng thái chờ xếp hộp trong Lô {stockBatchCode}.</OpNote>

@@ -13,6 +13,7 @@ public partial class AppDbContext
     public DbSet<QcInspection> QcInspections => Set<QcInspection>();
     public DbSet<InventoryEvent> InventoryEvents => Set<InventoryEvent>();
     public DbSet<HoldingOperation> HoldingOperations => Set<HoldingOperation>();
+    public DbSet<HoldingScheduleChange> HoldingScheduleChanges => Set<HoldingScheduleChange>();
     public DbSet<BoxAssignment> BoxAssignments => Set<BoxAssignment>();
 
     private static void ConfigureSourcing(ModelBuilder model)
