@@ -20,7 +20,7 @@ import {
 import { refreshSession } from '../auth/authApi'
 import PartyVerificationGuide, { type OperatorGuideType } from '../auth/PartyVerificationGuide'
 import {
-  composeVnAddress, findVnProvince, isVnAddressComplete, parseVnAddress, useVnProvinces, vnWardLabel, VnAddressPicker, type VnAddressValue,
+  composeVnAddress, findVnProvince, isVnAddressComplete, parseVnAddress, useVnProvinceDirectory, vnWardLabel, VnAddressPicker, type VnAddressValue,
 } from '../../shared/party/VnAddressPicker'
 import { PartyDocumentFile } from '../../shared/party/PartyDocuments'
 import type { MapPosition } from '../../shared/party/LocationMap'
@@ -200,7 +200,7 @@ function ApplicationForm({ app, party }: { app: OperatorResponse | null; party: 
     phone: localDraft?.phone || party.phone || '',
   })
   const [errors, setErrors] = useState<FormErrors>({})
-  const provinces = useVnProvinces()
+  const { provinces, isPending: provincesPending } = useVnProvinceDirectory()
   const [editedAddress, setEditedAddress] = useState<VnAddressValue | null>(() => localDraft?.address ?? null)
   const address = editedAddress ?? parseVnAddress(provinces, app?.farmAddress)
   const farmAddress = editedAddress
@@ -236,7 +236,7 @@ function ApplicationForm({ app, party }: { app: OperatorResponse | null; party: 
   const province = findVnProvince(provinces, address.provinceName)
   const addressReady = editedAddress
     ? isVnAddressComplete(provinces, address)
-    : Boolean(app?.farmAddress?.trim())
+    : Boolean(app?.farmAddress?.trim()) && !provincesPending
   const mapCenter: MapPosition =
     !editedAddress && initialPin
       ? initialPin
