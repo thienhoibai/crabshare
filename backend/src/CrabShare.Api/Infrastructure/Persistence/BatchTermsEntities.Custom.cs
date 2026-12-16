@@ -38,6 +38,44 @@ public partial class Batch
     [Column("selling_started_at"), Precision(3)] public DateTimeOffset? SellingStartedAt { get; set; }
     [Column("cancelled_at"), Precision(3)] public DateTimeOffset? CancelledAt { get; set; }
     [Column("cancel_reason"), MaxLength(300)] public string? CancelReason { get; set; }
+    /// <summary>Legacy (lô cũ có dự phòng/thả bù), CreditA1 (lô P nuôi hộp mới: mua chịu, không thả bù).</summary>
+    [Column("sourcing_policy"), MaxLength(20), Unicode(false)] public string SourcingPolicy { get; set; } = "Legacy";
+    /// <summary>1 = quy trình cũ; 2 = một nhà cung cấp, một lần khai thông tin khi tạo Lô.</summary>
+    [Column("sourcing_terms_version")] public byte SourcingTermsVersion { get; set; } = 1;
+    [Column("supplier_party_id")] public long? SupplierPartyId { get; set; }
+    [Column("input_weight_bracket_id"), MaxLength(20), Unicode(false)] public string? InputWeightBracketId { get; set; }
+    [Column("input_min_weight_g")] public int? InputMinWeightG { get; set; }
+    [Column("input_max_weight_g")] public int? InputMaxWeightG { get; set; }
+    [Column("input_representative_weight_g")] public int? InputRepresentativeWeightG { get; set; }
+    [Column("supplier_price_valid_until")] public DateOnly? SupplierPriceValidUntil { get; set; }
+    [Column("supplier_replacement_window_hours")] public int? SupplierReplacementWindowHours { get; set; }
+    [Column("supplier_credit_days")] public int? SupplierCreditDays { get; set; }
+    [Column("supplier_terms_version")] public int SupplierTermsVersion { get; set; }
+    [Column("supplier_agreement_doc_id")] public long? SupplierAgreementDocId { get; set; }
+    [Column("supplier_agreement_status"), MaxLength(30), Unicode(false)] public string? SupplierAgreementStatus { get; set; }
+    [Column("supplier_agreement_note"), MaxLength(300)] public string? SupplierAgreementNote { get; set; }
+    [Column("supplier_agreed_at"), Precision(3)] public DateTimeOffset? SupplierAgreedAt { get; set; }
+    [Column("supplier_agreed_by")] public long? SupplierAgreedBy { get; set; }
+    [Column("supplier_agreement_verified_at"), Precision(3)] public DateTimeOffset? SupplierAgreementVerifiedAt { get; set; }
+    [Column("supplier_agreement_verified_by")] public long? SupplierAgreementVerifiedBy { get; set; }
+
+    public bool IsCreditA1() => string.Equals(SourcingPolicy, "CreditA1", StringComparison.Ordinal);
+    public bool IsSingleSupplierV2() => IsCreditA1() && SourcingTermsVersion == 2;
+}
+
+public partial class StandardCostVersion
+{
+    [Column("sourcing_terms_version_no")] public int? SourcingTermsVersionNo { get; set; }
+    [Column("input_weight_bracket_id"), MaxLength(20), Unicode(false)] public string? InputWeightBracketId { get; set; }
+    [Column("input_min_weight_g")] public int? InputMinWeightG { get; set; }
+    [Column("input_max_weight_g")] public int? InputMaxWeightG { get; set; }
+    [Column("input_representative_weight_g")] public int? InputRepresentativeWeightG { get; set; }
+    [Column("supplier_party_id")] public long? SupplierPartyId { get; set; }
+    [Column("supplier_price_per_kg"), Precision(18, 0)] public decimal? SupplierPricePerKg { get; set; }
+    [Column("supplier_replacement_window_hours")] public int? SupplierReplacementWindowHours { get; set; }
+    [Column("supplier_credit_days")] public int? SupplierCreditDays { get; set; }
+    [Column("supplier_price_valid_until")] public DateOnly? SupplierPriceValidUntil { get; set; }
+    [Column("supplier_agreement_doc_id")] public long? SupplierAgreementDocId { get; set; }
 }
 
 public partial class StandardCostItem
@@ -127,6 +165,7 @@ public sealed class CostActual : CostRecord
     [Column("incurred_on")] public DateOnly IncurredOn { get; set; }
     [Column("recorded_by")] public long RecordedBy { get; set; }
     [Column("recorded_at"), Precision(3)] public DateTimeOffset RecordedAt { get; set; }
+    [Column("source_supply_record_id")] public long? SourceSupplyRecordId { get; set; }
 }
 
 /// <summary>Bảng gộp payment_record (V047): yêu cầu thanh toán (Request), lệnh chi (Instruction), giao dịch của tổ chức thanh toán (Transaction), phân bổ giao dịch (Application) và đợt giải ngân (Disbursement) nằm chung một bảng, phân biệt bằng cột record_type.</summary>

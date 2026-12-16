@@ -53,7 +53,10 @@ export default function OrderTracePage() {
                   {t.sourceLots.map((s, i) => (
                     <div key={i} className="op-tile">
                       <OpIcon tone="info"><MapPin size={20} /></OpIcon>
-                      <span><b>{s.originRegion ?? 'Chưa khai vùng xuất xứ'}</b><small>{s.species}{s.harvestedOn ? ` · thu ngày ${formatDate(s.harvestedOn)}` : ''}</small></span>
+                      <span>
+                        <b>{s.originNeedsReview ? 'Đang cập nhật vùng xuất xứ' : (s.originRegion || 'Chưa khai vùng xuất xứ')}</b>
+                        <small>{s.species}{s.harvestedOn ? ` · thu ngày ${formatDate(s.harvestedOn)}` : ''}</small>
+                      </span>
                     </div>
                   ))}
                 </div>

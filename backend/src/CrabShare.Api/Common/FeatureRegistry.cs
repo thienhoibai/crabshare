@@ -129,6 +129,8 @@ public static class FeatureRegistry
         services.AddHostedService<PreorderHoldExpiryJob>(); // tắt bằng Sales:HoldExpiryJob:Enabled = false
         services.AddScoped<BatchAccess>();
         services.AddScoped<CrabShare.Api.Features.Quality.QcAssignmentService>(); // G3 phân ngẫu nhiên QC (BR-017)
+        services.AddScoped<CrabShare.Api.Features.Sourcing.SupplierPayableService>(); // WF-04 công nợ nhà cung cấp mua chịu
+        services.AddScoped<CrabShare.Api.Features.Sourcing.IntakeExceptionService>(); // Hồ sơ ngoại lệ thiếu ảnh thả
         services.AddScoped<CrabShare.Api.Features.Sourcing.SourcingService>();     // G3 đơn mua nguồn, phiếu nhận, kiểm đầu vào
         services.AddScoped<CrabShare.Api.Features.Sourcing.IncomingGradeAiService>();
         services.AddScoped<CrabShare.Api.Features.Sourcing.GoodsReceiptTimeoutService>();

@@ -191,7 +191,7 @@ public sealed class GradingTests(GradingFixture f) : IClassFixture<GradingFixtur
         using var qc = Qc(assigned);
         var approved = await Br15Fixture.Body(await Br15Fixture.PostJson(qc, $"/api/grade-decisions/{decisionNo}/approve", new { sensoryNote = "Mai cứng, càng chắc" }));
         Assert.Equal("Approved", approved.GetProperty("status").GetString());
-        Assert.Equal("FAT-XL-SPECIAL", approved.GetProperty("specCode").GetString());
+        Assert.Equal("FAT-XXL-SPECIAL", approved.GetProperty("specCode").GetString());
         Assert.False(approved.GetProperty("isSubstandard").GetBoolean());
 
         // Con 2: đo tay 280 g, thước kẹp 7,5 cm → C = 0,6637 sát ngưỡng 0,66 → Hold; QC hạ xuống Cấp 1 phải ghi lý do.

@@ -63,13 +63,19 @@ public sealed class BatchLifecycleTests(Br15Fixture f) : IClassFixture<Br15Fixtu
         },
     };
 
-    private async Task<(Br15Fixture.Farmer Farmer, string Code)> DraftAsync()
+    private async Task<(Br15Fixture.Farmer Farmer, string Code)> DraftAsync(bool legacy = true)
     {
         var farmer = await f.CreateFarmerAsync();
         var buyer = await OfftakeBuyerAsync();
         using var client = farmer.Client(f);
         var created = await Br15Fixture.Body(await Br15Fixture.PostJson(client, "/api/batches", Terms(buyer)));
         var code = created.GetProperty("batchCode").GetString()!;
+        if (legacy)
+        {
+            await using var dbLegacy = f.OpenDb();
+            await dbLegacy.Batches.Where(b => b.BatchCode == code)
+                .ExecuteUpdateAsync(s => s.SetProperty(b => b.SourcingPolicy, "Legacy"));
+        }
         await Br15Fixture.Body(await client.PutAsJsonAsync($"/api/batches/{code}/cost-plan", CostPlan(), Br15Fixture.Json));
         return (farmer, code);
     }
@@ -514,6 +520,9 @@ public sealed class BatchLifecycleTests(Br15Fixture f) : IClassFixture<Br15Fixtu
         }));
 
         var code = created.GetProperty("batchCode").GetString()!;
+        await using (var dbLegacy = f.OpenDb())
+            await dbLegacy.Batches.Where(b => b.BatchCode == code)
+                .ExecuteUpdateAsync(s => s.SetProperty(b => b.SourcingPolicy, "Legacy"));
         Assert.Equal(15, created.GetProperty("restockCutoffDays").GetInt32());
         Assert.Equal(3, created.GetProperty("sourcingLeadDays").GetInt32());
         Assert.Equal(3, created.GetProperty("remunerationTiers").GetArrayLength());
@@ -521,7 +530,7 @@ public sealed class BatchLifecycleTests(Br15Fixture f) : IClassFixture<Br15Fixtu
         var offers = created.GetProperty("offers").EnumerateArray().ToDictionary(o => o.GetProperty("specCode").GetString()!);
         Assert.Equal(250, offers["FAT-M-G1"].GetProperty("conversionWeightG").GetInt32());
         Assert.Equal(325, offers["FAT-L-G1"].GetProperty("conversionWeightG").GetInt32());
-        Assert.Equal(400, offers["FAT-XL-SPECIAL"].GetProperty("conversionWeightG").GetInt32());
+        Assert.Equal(375, offers["FAT-XL-SPECIAL"].GetProperty("conversionWeightG").GetInt32());
         Assert.All(offers.Values, o => Assert.Equal(40, o.GetProperty("offeredQuantity").GetInt32()));
 
         await Br15Fixture.Body(await client.PutAsJsonAsync($"/api/batches/{code}/cost-plan", new
@@ -630,6 +639,9 @@ public sealed class BatchLifecycleTests(Br15Fixture f) : IClassFixture<Br15Fixtu
 
         var created = await Br15Fixture.Body(await Br15Fixture.PostJson(client, "/api/batches", ValidDraft()));
         var code = created.GetProperty("batchCode").GetString()!;
+        await using (var dbLegacy = f.OpenDb())
+            await dbLegacy.Batches.Where(b => b.BatchCode == code)
+                .ExecuteUpdateAsync(s => s.SetProperty(b => b.SourcingPolicy, "Legacy"));
 
         var badSeedQty = await client.PutAsJsonAsync($"/api/batches/{code}/cost-plan", new
         {
@@ -701,12 +713,14 @@ public sealed class BatchLifecycleTests(Br15Fixture f) : IClassFixture<Br15Fixtu
             baseRemunerationPct = 20m,
             offers = new[]
             {
-                new { specCode = "ROE-M-G1", pricePerKg = 520_000L },
-                new { specCode = "ROE-L-G1", pricePerKg = 620_000L },
+                new { specCode = "ROE-L-G1", pricePerKg = 520_000L },
+                new { specCode = "ROE-XL-G1", pricePerKg = 620_000L },
             },
         }));
 
         var code = created.GetProperty("batchCode").GetString()!;
+        await using (var dbV1 = f.OpenDb())
+            await dbV1.Batches.Where(x => x.BatchCode == code).ExecuteUpdateAsync(s => s.SetProperty(x => x.SourcingTermsVersion, 1));
         Assert.Equal(11, created.GetProperty("restockCutoffDays").GetInt32());
         Assert.Equal(3, created.GetProperty("sourcingLeadDays").GetInt32());
         Assert.Equal(0m, created.GetProperty("minPreorderRatioPct").GetDecimal());
@@ -796,6 +810,8 @@ public sealed class BatchLifecycleTests(Br15Fixture f) : IClassFixture<Br15Fixtu
             offers = new[] { new { specCode = "FAT-L-G1", pricePerKg = 420_000L } },
         }));
         var code = created.GetProperty("batchCode").GetString()!;
+        await using (var dbV1 = f.OpenDb())
+            await dbV1.Batches.Where(x => x.BatchCode == code).ExecuteUpdateAsync(s => s.SetProperty(x => x.SourcingTermsVersion, 1));
         await Br15Fixture.Body(await client.PutAsJsonAsync($"/api/batches/{code}/cost-plan", new
         {
             items = new object[]
@@ -843,6 +859,8 @@ public sealed class BatchLifecycleTests(Br15Fixture f) : IClassFixture<Br15Fixtu
             offers = new[] { new { specCode = "FAT-L-G1", pricePerKg = 400_000L } },
         }));
         var code = created.GetProperty("batchCode").GetString()!;
+        await using (var dbV1 = f.OpenDb())
+            await dbV1.Batches.Where(x => x.BatchCode == code).ExecuteUpdateAsync(s => s.SetProperty(x => x.SourcingTermsVersion, 1));
         Assert.Equal(340_000L, created.GetProperty("floorPricePerKg").GetInt64());
 
         var withCost = await Br15Fixture.Body(await farmerClient.PutAsJsonAsync($"/api/batches/{code}/cost-plan", new
@@ -1176,6 +1194,8 @@ public sealed class BatchLifecycleTests(Br15Fixture f) : IClassFixture<Br15Fixtu
         Assert.Equal(3, draft.GetProperty("sourcingLeadDays").GetInt32());
         Assert.Equal(JsonValueKind.Null, draft.GetProperty("saleDays").ValueKind);
         var draftCode = draft.GetProperty("batchCode").GetString();
+        await using (var dbV1 = f.OpenDb())
+            await dbV1.Batches.Where(x => x.BatchCode == draftCode).ExecuteUpdateAsync(s => s.SetProperty(x => x.SourcingTermsVersion, 1));
         var plan = await Br15Fixture.Body(await client.PutAsJsonAsync($"/api/batches/{draftCode}/cost-plan", new
         {
             items = new object[]
@@ -1217,6 +1237,8 @@ public sealed class BatchLifecycleTests(Br15Fixture f) : IClassFixture<Br15Fixtu
             offers = new[] { new { specCode = "FAT-M-G1", pricePerKg = 400_000L } },
         }));
         var code = created.GetProperty("batchCode").GetString()!;
+        await using (var dbV1 = f.OpenDb())
+            await dbV1.Batches.Where(x => x.BatchCode == code).ExecuteUpdateAsync(s => s.SetProperty(x => x.SourcingTermsVersion, 1));
 
         // 2) Vượt trần sinh học thức ăn (> 10%/ngày: 9kg × 10% × 25 = 22.5kg) => 422 batch.feed_exceeds_biological_cap
         var bioBlocked = await client.PutAsJsonAsync($"/api/batches/{code}/cost-plan", new
@@ -1287,6 +1309,8 @@ public sealed class BatchLifecycleTests(Br15Fixture f) : IClassFixture<Br15Fixtu
             offers = new[] { new { specCode = "FAT-M-G1", pricePerKg = 400_000L } },
         }));
         var codeB = batchBCreated.GetProperty("batchCode").GetString()!;
+        await using (var dbV1 = f.OpenDb())
+            await dbV1.Batches.Where(x => x.BatchCode == codeB).ExecuteUpdateAsync(s => s.SetProperty(x => x.SourcingTermsVersion, 1));
         var savedB = await Br15Fixture.Body(await client.PutAsJsonAsync($"/api/batches/{codeB}/cost-plan", new
         {
             items = new object[]

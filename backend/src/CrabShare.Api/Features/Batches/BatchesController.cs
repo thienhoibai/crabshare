@@ -47,7 +47,26 @@ public sealed class BatchesController(BatchService batches, BatchExploreService 
 
     [EndpointSummary("Gửi lô để thẩm định")]
     [HttpPost("{code}/submit")]
-    public async Task<ActionResult<BatchResponse>> Submit(string code, CancellationToken ct) => Ok(await batches.SubmitAsync(code, ct));
+    public async Task<ActionResult<BatchResponse>> Submit(string code, [FromBody] SubmitBatchRequest? req, CancellationToken ct)
+        => Ok(await batches.SubmitAsync(code, req, ct));
+
+    [HttpPost("{code}/supplier-agreement-proof"), Authorize(Policy = Policies.Operator), RequestSizeLimit(6_000_000)]
+    [EndpointSummary("WF-04 V2 — Tải chứng từ thoả thuận giá/cỡ/giao bù với nhà cung cấp")]
+    public async Task<ActionResult<BatchResponse>> UploadSupplierAgreement(string code, [FromForm] UploadSupplierAgreementRequest req, CancellationToken ct)
+        => Ok(await batches.UploadSupplierAgreementAsync(code, req, ct));
+
+    [HttpGet("{code}/supplier-agreement-proof/{docId:long:min(1)}/file")]
+    [EndpointSummary("Tải tệp chứng từ thoả thuận nhà cung cấp (chỉ hộ nuôi và Admin)")]
+    public async Task<IActionResult> DownloadSupplierAgreement(string code, long docId, CancellationToken ct)
+    {
+        var content = await batches.OpenSupplierAgreementFileAsync(code, docId, ct);
+        return File(content.Content, content.ContentType);
+    }
+
+    [HttpPost("{code}/reconfirm-supplier-terms"), Authorize(Policy = Policies.Operator), RequestSizeLimit(6_000_000)]
+    [EndpointSummary("WF-04 V2 — Gia hạn hiệu lực báo giá với cùng nhà cung cấp sau mở lô")]
+    public async Task<ActionResult<BatchResponse>> ReconfirmSupplierTerms(string code, [FromForm] ReconfirmSupplierTermsRequest req, CancellationToken ct)
+        => Ok(await batches.ReconfirmSupplierTermsAsync(code, req, ct));
 
     [HttpPost("{code}/open-early")]
     [EndpointSummary("WF-03 — Mở Lô sớm khi vốn đã xác nhận đạt đủ 100% vốn mục tiêu")]
@@ -111,4 +130,9 @@ public sealed class AdminBatchesController(BatchReviewService reviews, BatchServ
     [EndpointSummary("Yêu cầu chỉnh sửa hồ sơ lô")]
     [HttpPost("{code}/request-revision")]
     public async Task<ActionResult<AdminBatchResponse>> RequestRevision(string code, RejectBatchRequest req, CancellationToken ct) => Ok(await reviews.RequestRevisionAsync(code, req, ct));
+
+    [EndpointSummary("WF-04 V2 — Admin xác minh gia hạn hiệu lực báo giá với nhà cung cấp")]
+    [HttpPost("{code}/verify-supplier-terms")]
+    public async Task<ActionResult<AdminBatchResponse>> VerifySupplierTerms(string code, [FromBody] VerifySupplierTermsRequest? req, CancellationToken ct)
+        => Ok(await reviews.VerifySupplierTermsAsync(code, req, ct));
 }

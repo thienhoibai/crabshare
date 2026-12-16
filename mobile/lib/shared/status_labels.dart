@@ -28,8 +28,8 @@ const Map<String, Map<String, (String, Tone)>> _maps = {
     'Sourcing': ('Đang mua nguồn', Tone.info),
     'Stocked': ('Đã thả nuôi', Tone.info),
     'InProduction': ('Đang lưu nuôi', Tone.ok),
-    'Harvesting': ('Đang thu hoạch', Tone.gold),
-    'Selling': ('Đang bán và giao', Tone.gold),
+    'Harvesting': ('Đang thu hoạch & phân hạng', Tone.gold),
+    'Selling': ('Đã phân hạng · Đang bán', Tone.gold),
     'Liquidating': ('Thanh lý sớm', Tone.danger),
     'ClosingNoStock': ('Hết cua để giao', Tone.warn),
     'AwaitingSettlement': ('Chờ quyết toán', Tone.warn),
@@ -334,6 +334,7 @@ const Map<String, Map<String, (String, Tone)>> _maps = {
     'Maintenance': ('Bảo trì', Tone.warn),
   },
   'device': {
+    'PendingPairing': ('Chờ gắn dàn', Tone.warn),
     'Active': ('Đang hoạt động', Tone.ok),
     'Offline': ('Mất kết nối', Tone.danger),
     'Removed': ('Đã gỡ', Tone.mute),
@@ -432,6 +433,19 @@ const Map<String, Map<String, (String, Tone)>> _maps = {
     'Dispatch': ('Kiểm xuất hàng', Tone.info),
     'Dispute': ('Kiểm khi tranh chấp', Tone.danger),
   },
+  'scheduleStatus': {
+    'PendingQcResponse': ('Chờ QC nhận lịch', Tone.warn),
+    'Confirmed': ('QC đã nhận lịch', Tone.ok),
+    'WaitingForQc': ('Chờ bố trí QC', Tone.danger),
+    'IncidentReported': ('Đã báo sự cố lịch', Tone.danger),
+    'Completed': ('Đã hoàn thành lịch', Tone.ok),
+    'NotRequired': ('Không cần lịch thực địa', Tone.mute),
+  },
+  'scheduleResponse': {
+    'Pending': ('Chờ phản hồi', Tone.warn),
+    'Accepted': ('Đã nhận lịch', Tone.ok),
+    'Declined': ('Đã từ chối', Tone.danger),
+  },
   'evidence': {
     'Accepted': ('Chấp nhận', Tone.ok),
     'Watch': ('Theo dõi', Tone.warn),
@@ -460,6 +474,8 @@ const Map<String, Map<String, (String, Tone)>> _maps = {
     'DeviceOffline': ('Thiết bị mất kết nối', Tone.danger),
     'NoCrabDetected': ('Ảnh hộp không thấy cua', Tone.warn),
     'MissingCareLog': ('Thiếu nhật ký chăm sóc', Tone.warn),
+    'HarvestDue': ('Đến hạn thu hoạch', Tone.info),
+    'HarvestOverdue': ('Quá hạn thu hoạch', Tone.danger),
   },
   'costCategory': {
     'Seed': ('Mua cua nguồn', Tone.mute),

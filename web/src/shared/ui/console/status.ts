@@ -397,6 +397,19 @@ const MAPS = {
     Dispatch: ['Kiểm xuất hàng', 'info'],
     Dispute: ['Kiểm khi tranh chấp', 'danger'],
   },
+  scheduleStatus: {
+    PendingQcResponse: ['Chờ QC nhận lịch', 'warn'],
+    Confirmed: ['QC đã nhận lịch', 'ok'],
+    WaitingForQc: ['Chờ bố trí QC', 'danger'],
+    IncidentReported: ['Đã báo sự cố lịch', 'danger'],
+    Completed: ['Đã hoàn thành lịch', 'ok'],
+    NotRequired: ['Không cần lịch thực địa', 'mute'],
+  },
+  scheduleResponse: {
+    Pending: ['Chờ phản hồi', 'warn'],
+    Accepted: ['Đã nhận lịch', 'ok'],
+    Declined: ['Đã từ chối', 'danger'],
+  },
   /** Bằng chứng và cảnh báo. */
   evidence: {
     Accepted: ['Chấp nhận', 'ok'],

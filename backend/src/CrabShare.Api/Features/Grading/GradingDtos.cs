@@ -47,7 +47,7 @@ public sealed class RejectDecisionRequest
 
 public sealed class ReviseDecisionRequest
 {
-    [Required, RegularExpression("^(M|L|XL|OUT)$")] public string FinalSize { get; set; } = "";
+    [Required, RegularExpression("^(M|L|XL|XXL|OUT)$")] public string FinalSize { get; set; } = "";
     [Required, RegularExpression("^(SPECIAL|G1|BELOW)$")] public string FinalGrade { get; set; } = "";
     /// <summary>Phán quyết gạch của QC (None, Low, High); bỏ trống thì giữ nguyên giá trị của phiên bản trước.</summary>
     [RegularExpression("^(None|Low|High)$")] public string? RoeAssessment { get; set; }

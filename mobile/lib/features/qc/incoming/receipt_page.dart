@@ -1,3 +1,5 @@
+import 'dart:math' show max;
+
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:material_ui/material_ui.dart';
 
@@ -22,18 +24,61 @@ class IncomingReceiptPage extends ConsumerWidget {
   final String? batchCode;
 
   Future<void> _complete(BuildContext context, WidgetRef ref, GoodsReceipt r) async {
-    final ok = await showConfirmSheet(
-      context,
-      title: 'Hoàn tất phiếu',
-      message:
-          'Đạt ${r.acceptedCount} · Loại ${r.rejectedCount} · Chưa kiểm ${r.left}.'
-          '${r.left > 0 ? ' Hoàn tất rồi không kiểm thêm được.' : ''}',
-      confirmLabel: 'Hoàn tất',
-      danger: r.left > 0,
-    );
-    if (ok == null || !context.mounted) return;
+    final uninspected = r.left;
+    String? discrepancyReason;
+    if (uninspected > 0) {
+      final ctrl = TextEditingController();
+      discrepancyReason = await showModalBottomSheet<String>(
+        context: context,
+        isScrollControlled: true,
+        builder: (ctx) => StatefulBuilder(
+          builder: (ctx, setModal) => SafeArea(
+            child: Padding(
+              padding: EdgeInsets.fromLTRB(20, 16, 20, 20 + MediaQuery.of(ctx).viewInsets.bottom),
+              child: Column(
+                mainAxisSize: MainAxisSize.min,
+                crossAxisAlignment: CrossAxisAlignment.stretch,
+                children: [
+                  Text('Hoàn tất ${r.acceptedCount} con để nhận sau', style: Theme.of(ctx).textTheme.titleLarge),
+                  const SizedBox(height: 6),
+                  Text('Đạt ${r.acceptedCount} · Loại ${r.rejectedCount} · Còn chưa kiểm $uninspected con.'),
+                  const SizedBox(height: 12),
+                  TextField(
+                    controller: ctrl,
+                    maxLength: 300,
+                    decoration: const InputDecoration(labelText: 'Lý do lệch số lượng chưa kiểm (nếu chốt thiếu)'),
+                    onChanged: (_) => setModal(() {}),
+                  ),
+                  const SizedBox(height: 12),
+                  FilledButton(
+                    onPressed: () => Navigator.of(ctx).pop(ctrl.text.trim()),
+                    child: const Text('Hoàn tất'),
+                  ),
+                ],
+              ),
+            ),
+          ),
+        ),
+      );
+      ctrl.dispose();
+      if (discrepancyReason == null || !context.mounted) return;
+    } else {
+      final ok = await showConfirmSheet(
+        context,
+        title: 'Hoàn tất phiếu',
+        message: 'Đạt ${r.acceptedCount} · Loại ${r.rejectedCount} · Chưa kiểm 0.',
+        confirmLabel: 'Hoàn tất',
+        danger: false,
+      );
+      if (ok == null || !context.mounted) return;
+    }
     try {
-      await ref.read(receiptProvider(receiptNo).notifier).complete();
+      await ref.read(receiptProvider(receiptNo).notifier).complete(
+        adjustedDeliveredCount: (discrepancyReason != null && discrepancyReason.isNotEmpty)
+            ? max(0, r.inspected - r.replacementDeliveredCount)
+            : null,
+        discrepancyReason: (discrepancyReason != null && discrepancyReason.isNotEmpty) ? discrepancyReason : null,
+      );
       if (!context.mounted) return;
       ref.invalidate(batchReceiptsProvider);
       ref.invalidate(qcTasksProvider);
@@ -93,6 +138,9 @@ class IncomingReceiptPage extends ConsumerWidget {
                               crabType: head.crabType,
                               batchCode: code,
                               lotCode: r.lotCode,
+                              minWeightG: head.inputMinWeightG,
+                              maxWeightG: head.inputMaxWeightG,
+                              isV2: head.sourcingTermsVersion == 2,
                             )
                           else if (findingBatch)
                             const Center(child: Padding(padding: EdgeInsets.all(16), child: CircularProgressIndicator(strokeWidth: 3)))
@@ -128,9 +176,15 @@ class IncomingReceiptPage extends ConsumerWidget {
                           children: [
                             KeyValueList(
                               rows: [
-                                ('Vùng xuất xứ', r.originRegion),
+                                if ((r.supplierName ?? '').isNotEmpty) ('Nhà cung cấp', r.supplierName!),
+                                ('Vùng xuất xứ', r.originNeedsReview ? 'Chưa khai riêng (cần rà soát)' : r.originRegion),
                                 ('Ngày thu', r.harvestedOn == null ? null : formatDate(r.harvestedOn!)),
-                                ('Khai báo', '${r.declaredCount} con · ${formatNum(r.declaredWeightKg, 3)} kg'),
+                                (
+                                  'Thực giao',
+                                  r.declaredWeightKg != null
+                                      ? '${r.declaredCount} con · ${formatNum(r.declaredWeightKg, 3)} kg'
+                                      : '${r.declaredCount} con',
+                                ),
                                 ('Nhận lúc', '${formatTime(r.receivedAt)} ${formatDate(r.receivedAt)}'),
                                 ('Mã lô nguồn', r.lotCode),
                                 ('Đơn mua nguồn', r.poNo),

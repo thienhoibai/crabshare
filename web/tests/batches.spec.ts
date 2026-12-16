@@ -334,6 +334,8 @@ test('gửi Lô nháp cho Admin duyệt sau khi Tài khoản nhận tiền Bên 
   await expect(panel(page, 'Kiểm tra trước khi gửi').getByRole('listitem')).toHaveText([
     /Tài khoản nhận tiền \(Bên A\).*VCB · 0071000999888/,
     /Kế hoạch nuôi RAS.*600 con · nuôi 30 ngày/,
+    /Nhà cung cấp cua đầu vào.*Vựa cua Năm Căn.*đã xác minh/,
+    /Chứng từ thoả thuận vựa.*Đã đính kèm/,
     new RegExp(`Giá bán sỉ.*2 cỡ thương phẩm · giá sàn ${vndPattern(380_000)}\\/kg`),
     /Dự toán chi phí.*3 khoản chi/,
     new RegExp(`Điều kiện mở lô.*${vndPattern(150_000_000)}.*${vndPattern(180_000_000)}`),
@@ -358,7 +360,7 @@ test('gửi Lô nháp cho Admin duyệt sau khi Tài khoản nhận tiền Bên 
   await dialog.getByRole('button', { name: 'Gửi duyệt' }).click()
 
   await expect(page.getByRole('status').filter({ hasText: 'Đã gửi Lô cho Admin duyệt.' })).toBeVisible()
-  expect(api.sent('POST', `/api/batches/${DRAFT}/submit`).map((c) => c.body)).toEqual([null])
+  expect(api.sent('POST', `/api/batches/${DRAFT}/submit`).map((c) => c.body)).toEqual([{ termsVersion: 1, supplierTermsConfirmed: true }])
   // Gửi xong về trang làm việc của Lô, Lô chuyển sang chờ duyệt.
   await expect(page).toHaveURL(new RegExp(`/operator/batches/${DRAFT}$`))
   await expect(page.getByRole('heading', { name: 'Chờ Admin duyệt' })).toBeVisible()
@@ -410,7 +412,7 @@ test('xem trước hợp đồng điện tử ở bước gửi duyệt: tô sá
 test('chưa lưu chi phí thì chưa gửi duyệt được và không tải bản xem trước hợp đồng', async ({ page, api }) => {
   api.get(`/api/operators/me/batches/${DRAFT}`, batchOf({ ...batchDraft, costPlan: null }))
   await page.goto(`${EDIT_URL}?buoc=gui-duyet`)
-  await expect(panel(page, 'Kiểm tra trước khi gửi').getByRole('listitem').nth(3)).toHaveText(/Dự toán chi phí.*Cần lưu lại ở bước 1/, { timeout: 15_000 })
+  await expect(panel(page, 'Kiểm tra trước khi gửi').getByRole('listitem').filter({ hasText: 'Dự toán chi phí' })).toHaveText(/Dự toán chi phí.*Cần lưu lại ở bước 1/, { timeout: 15_000 })
   await expect(page.getByText('Chưa có bản xem trước hợp đồng')).toBeVisible()
   await expect(page.getByRole('button', { name: 'Gửi Admin duyệt' })).toBeDisabled()
   await expect(page.getByRole('button', { name: 'Huỷ Lô' })).toBeEnabled()

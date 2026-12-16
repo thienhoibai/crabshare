@@ -192,7 +192,7 @@ void main() {
     final server = FarmServer()..batches = [farmBatchJson(status: 'Harvesting')];
     final router = await pumpFarmApp(tester, server, location: Routes.operatorBatch('CS-P1'));
 
-    expect(find.widgetWithText(StatusPill, 'Đang thu hoạch'), findsOneWidget);
+    expect(find.widgetWithText(StatusPill, 'Đang thu hoạch & phân hạng'), findsOneWidget);
     expect(find.text('Hộp trống của trại'), findsNothing);
     await tester.tap(find.text('1704'));
     await tester.settle();

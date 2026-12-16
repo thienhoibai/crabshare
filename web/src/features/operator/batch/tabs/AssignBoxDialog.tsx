@@ -49,7 +49,7 @@ export default function AssignBoxDialog({ code, boxes, crabs, presetSlot, preset
   const orderByCode = useMemo(() => crabReceiptOrder(crabs), [crabs])
   const multipleLots = useMemo(() => new Set(waiting.map((c) => c.lotCode).filter(Boolean)).size > 1, [waiting])
   // Con đã chết mà chưa có con nào thả bù thay; hộp thả bù là hộp cuối cùng con đó đã ở.
-  const unreplaced = crabs.filter((c) => c.inventoryStatus === 'Dead' && c.boxes.length > 0 && !crabs.some((n) => n.replacesCrabCode === c.crabCode))
+  const unreplaced = allowRestock ? crabs.filter((c) => c.inventoryStatus === 'Dead' && c.boxes.length > 0 && !crabs.some((n) => n.replacesCrabCode === c.crabCode)) : []
   const [mode, setMode] = useState<Mode>(allowRestock && presetReplaces ? 'restock' : 'stock')
   const [pickedCrab, setCrabCode] = useState('')
   const [slotCode, setSlotCode] = useState(presetSlot ?? '')

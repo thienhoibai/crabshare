@@ -1,10 +1,12 @@
 /* Hàng việc dùng chung cho trang /qc và ba trang danh sách theo loại việc. Mỗi hàng dẫn tới đúng trang làm việc:
-   kiểm đầu vào → phiếu nhận, duyệt phân hạng và xác nhận lần hai → hàng chờ của Lô, thăm trại → biên bản. */
-import type { ReactNode } from 'react'
-import { ClipboardCheck, MapPin, Ruler, ShieldCheck } from '../../shared/ui/icons'
-import type { BatchGradingSummary, QcTaskResponse } from '../../shared/api/api.gen'
+   lịch hẹn trước giao → nhận/từ chối lịch trên PO, kiểm đầu vào → phiếu nhận, duyệt phân hạng → hàng chờ Lô, thăm trại → biên bản. */
+import { useState, type ReactNode } from 'react'
+import { useMutation, useQueryClient } from '@tanstack/react-query'
+import { Check, ClipboardCheck, MapPin, Ruler, ShieldCheck, X } from '../../shared/ui/icons'
+import type { BatchGradingSummary, QcScheduleRespondResponse, QcTaskResponse, RespondQcScheduleRequest } from '../../shared/api/api.gen'
 import {
-  OpBadge, OpEmpty, OpError, OpHeading, OpLoading, OpMeter, OpPanel, OpRow, QueryView, StatusBadge, label, toast, useGet,
+  Field, OpBadge, OpBtn, OpConfirm, OpEmpty, OpError, OpHeading, OpLoading, OpMeter, OpNote, OpPanel, OpRow, QueryView,
+  StatusBadge, TextArea, errorMessage, formatDate, label, toast, useGet, http,
 } from '../../shared/ui/console'
 import { newestFirst, receiptHref, useBatchHead, useIncomingReceipts, useQcTasks, type ReceiptTask } from './qc'
 
@@ -12,6 +14,115 @@ import { newestFirst, receiptHref, useBatchHead, useIncomingReceipts, useQcTasks
 function BatchName({ code }: { code: string }) {
   const head = useBatchHead(code)
   return <>Lô {code}{head.data ? ` · ${head.data.title}` : ''}</>
+}
+
+export function ScheduleRow({ task }: { task: QcTaskResponse }) {
+  const queryClient = useQueryClient()
+  const head = useBatchHead(task.batchCode)
+  const [declining, setDeclining] = useState(false)
+  const [reason, setReason] = useState('')
+  const respond = useMutation({
+    mutationFn: async (body: RespondQcScheduleRequest) =>
+      (await http.post<QcScheduleRespondResponse>(`/api/qc/assignments/${task.assignmentId}/respond`, body)).data,
+    onSuccess: (res) => {
+      setDeclining(false)
+      setReason('')
+      toast(res.decision === 'Accept'
+        ? `Đã nhận lịch kiểm đơn ${res.poNo}.`
+        : `Đã từ chối lịch kiểm đơn ${res.poNo}; hệ thống đã chuyển bố trí QC khác.`)
+      void queryClient.invalidateQueries({ queryKey: ['/api/qc/tasks'] })
+    },
+    onError: (err) => {
+      const status = (err as { response?: { status?: number } })?.response?.status
+      if (status === 409) {
+        void queryClient.invalidateQueries({ queryKey: ['/api/qc/tasks'] })
+      }
+    },
+  })
+
+  const slotSummary = [
+    task.scheduledDate ? formatDate(task.scheduledDate) : null,
+    task.scheduledSlotLabel ?? task.scheduledSlotCode ?? null,
+    task.expectedCount ? `Dự kiến ${task.expectedCount} con` : null,
+    task.schedulePurpose === 'Replacement' ? 'Kiểm giao bù tại trại' : 'Kiểm trực tiếp tại trại',
+  ].filter(Boolean).join(' · ')
+  const locSummary = [
+    task.location?.siteName,
+    task.location?.address,
+    task.location?.contactName ? `${task.location.contactName}${task.location.contactPhone ? ` (${task.location.contactPhone})` : ''}` : null,
+  ].filter(Boolean).join(' · ')
+  const ver = task.scheduleVersion ?? 1
+
+  return (
+    <>
+      <div className="op-panel" style={{ padding: 14, display: 'flex', gap: 12, justifyContent: 'space-between', flexWrap: 'wrap', alignItems: 'center' }}>
+        <div className="op-stack" style={{ gap: 4, flex: '1 1 260px' }}>
+          <div className="op-inline" style={{ flexWrap: 'wrap', gap: 8 }}>
+            <b className="op-mono">{task.poNo ?? `PO #${task.targetId}`}</b>
+            <StatusBadge kind="scheduleResponse" value={task.responseStatus ?? 'Pending'} />
+            {task.supplierName && <span className="rd-muted">{task.supplierName}</span>}
+          </div>
+          <div>
+            Lô {task.batchCode}{head.data ? ` · ${head.data.title}` : ''}
+          </div>
+          {slotSummary && <small>{slotSummary}</small>}
+          {locSummary && <small className="rd-muted">{locSummary}</small>}
+          {task.responseStatus === 'Accepted' && (
+            <small className="rd-muted">Đã giữ lịch kiểm — khi trại xác nhận nhận hàng sẽ mở phiếu kiểm đầu vào.</small>
+          )}
+          {respond.isError && !declining && <OpNote tone="danger">{errorMessage(respond.error)}</OpNote>}
+        </div>
+        {(task.responseStatus ?? 'Pending') === 'Pending' && (
+          <div className="op-inline" style={{ gap: 8 }}>
+            <OpBtn
+              type="button"
+              sm
+              disabled={respond.isPending}
+              onClick={() => respond.mutate({ decision: 'Accept', scheduleVersion: ver })}
+            >
+              <Check size={14} /> Nhận lịch
+            </OpBtn>
+            <OpBtn
+              type="button"
+              sm
+              variant="outline"
+              disabled={respond.isPending}
+              onClick={() => { respond.reset(); setDeclining(true) }}
+            >
+              <X size={14} /> Từ chối
+            </OpBtn>
+          </div>
+        )}
+      </div>
+
+      {declining && (
+        <OpConfirm
+          title="Từ chối lịch kiểm đầu vào"
+          sub={`${task.poNo ?? task.batchCode}${slotSummary ? ` · ${slotSummary}` : ''}`}
+          confirmLabel="Xác nhận từ chối"
+          variant="danger"
+          pending={respond.isPending}
+          error={respond.error}
+          disabled={reason.trim().length < 3}
+          onConfirm={() => respond.mutate({ decision: 'Decline', scheduleVersion: ver, reason: reason.trim() })}
+          onClose={() => { setDeclining(false); respond.reset() }}
+        >
+          <OpNote tone="info">
+            Hệ thống sẽ loại bạn khỏi khung giờ này trên đơn mua và tự phân công lại QC phù hợp khác.
+          </OpNote>
+          <Field label="Lý do từ chối lịch" required hint="Ít nhất 3 ký tự">
+            <TextArea
+              rows={2}
+              maxLength={500}
+              value={reason}
+              onChange={(e) => setReason(e.target.value)}
+              placeholder="Ví dụ: Trùng lịch công tác / không kịp di chuyển tới trại..."
+            />
+          </Field>
+        </OpConfirm>
+      )}
+    </>
+  )
 }
 
 function IncomingRow({ row }: { row: ReceiptTask }) {
@@ -78,12 +189,16 @@ function VisitRow({ task }: { task: QcTaskResponse }) {
 /** Các nhóm việc theo loại, mới nhất trước. titles: hiện tên nhóm phía trên (trang /qc). */
 export function TaskGroups({ tasks, kinds, titles = false }: { tasks: QcTaskResponse[]; kinds: readonly string[]; titles?: boolean }) {
   const wantsIncoming = kinds.includes('IncomingInspection')
+  const scheduleTasks = wantsIncoming
+    ? tasks.filter((t) => t.kind === 'IncomingInspection' && t.targetType === 'ProcurementOrder')
+    : []
   const receipts = useIncomingReceipts(wantsIncoming ? tasks : undefined)
 
   const rowsOf = (kind: string): ReactNode[] => {
     const list = newestFirst(tasks.filter((t) => t.kind === kind))
     if (kind === 'IncomingInspection') {
-      if (list.length === 0) return []
+      const grList = list.filter((t) => t.targetType !== 'ProcurementOrder')
+      if (grList.length === 0) return []
       if (receipts.loading) return [<OpLoading key="wait" />]
       if (receipts.error) return [<OpError key="error" error={receipts.error} />]
       return [...receipts.rows].sort((a, b) => Date.parse(b.task.assignedAt) - Date.parse(a.task.assignedAt))
@@ -101,6 +216,14 @@ export function TaskGroups({ tasks, kinds, titles = false }: { tasks: QcTaskResp
 
   return (
     <>
+      {wantsIncoming && scheduleTasks.length > 0 && (
+        <section key="IncomingSchedule" className="op-stack" style={{ gap: 8 }}>
+          <p className="rd-eyebrow">Lịch kiểm đầu vào ({scheduleTasks.length})</p>
+          <div className="op-stack">
+            {scheduleTasks.map((t) => <ScheduleRow key={t.assignmentId} task={t} />)}
+          </div>
+        </section>
+      )}
       {kinds.map((kind) => {
         const rows = rowsOf(kind)
         if (rows.length === 0) return null

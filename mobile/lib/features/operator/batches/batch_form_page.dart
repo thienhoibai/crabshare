@@ -1,6 +1,8 @@
+import 'package:dio/dio.dart';
 import 'package:flutter/services.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:go_router/go_router.dart';
+import 'package:image_picker/image_picker.dart';
 import 'package:material_ui/material_ui.dart';
 
 import '../../../app/routes.dart';
@@ -44,6 +46,8 @@ class _BatchFormPageState extends ConsumerState<BatchFormPage> {
   bool _termsOpen = false;
   bool _loadingPreview = false;
   bool _confirmed = false;
+  bool _uploadingProof = false;
+  String? _conflictNote;
   BatchDetailModel? _batch;
   ContractPreviewContent? _preview;
 
@@ -57,6 +61,10 @@ class _BatchFormPageState extends ConsumerState<BatchFormPage> {
 
   String _crabType = 'FatteningMudCrab';
   int? _supplierPartyId;
+  Uint8List? _proofBytes;
+  String? _proofName;
+  int _replacementHours = 24;
+  int _creditDays = 7;
   final Map<String, int> _offers = {};
   late CostDraft _cost = CostDraft(bracketId: defaultBracketId(_crabType));
   final _touched = <String>{};
@@ -66,6 +74,7 @@ class _BatchFormPageState extends ConsumerState<BatchFormPage> {
   final _days = TextEditingController();
   final _supplierName = TextEditingController();
   final _supplierPhone = TextEditingController();
+  final _agreementNote = TextEditingController();
   final _seedPrice = TextEditingController();
   final _feed = TextEditingController();
   final _feedBasis = TextEditingController();
@@ -87,7 +96,7 @@ class _BatchFormPageState extends ConsumerState<BatchFormPage> {
   @override
   void dispose() {
     for (final c in [
-      _title, _qty, _days, _supplierName, _supplierPhone, _seedPrice, _feed, _feedBasis,
+      _title, _qty, _days, _supplierName, _supplierPhone, _agreementNote, _seedPrice, _feed, _feedBasis,
       _utilities, _utilitiesBasis, _radius, _survival, _remuneration, ..._priceCtrls.values,
     ]) {
       c.dispose();
@@ -95,17 +104,20 @@ class _BatchFormPageState extends ConsumerState<BatchFormPage> {
     super.dispose();
   }
 
+  bool get _isSingleSupplierV2 => _batch == null ? true : _batch!.isSingleSupplierV2;
+
   // ---------- nạp dữ liệu ----------
 
   Future<void> _load() async {
     final repo = ref.read(operatorExtendedRepositoryProvider);
     try {
-      final (suppliers, sites, existing, norms, boxes) = await (
+      final (suppliers, sites, existing, norms, boxes, params) = await (
         repo.partyDirectory(roleType: 'Supplier').catchError((_) => const <DirectoryParty>[]),
         ref.read(mySitesProvider(null).future).catchError((_) => const <PartySite>[]),
         widget.batchCode != null ? repo.batchDetail(widget.batchCode!) : Future<BatchDetailModel?>.value(null),
         repo.costNorms().catchError((_) => const CostNormConfig()),
         repo.farmBoxes(status: 'Available', pageSize: 1).then<int?>((p) => p.total).catchError((_) => null),
+        repo.publicParameters().catchError((_) => const <String, double>{}),
       ).wait;
       if (!mounted) return;
       setState(() {
@@ -116,6 +128,8 @@ class _BatchFormPageState extends ConsumerState<BatchFormPage> {
         ];
         _norms = norms;
         _freeBoxes = boxes;
+        _replacementHours = params['SupplierReplacementWindowHours']?.round() ?? _replacementHours;
+        _creditDays = params['SupplierCreditDays']?.round() ?? _creditDays;
         if (existing != null) _apply(existing);
         _loading = false;
       });
@@ -153,15 +167,29 @@ class _BatchFormPageState extends ConsumerState<BatchFormPage> {
     _survival.text = formatPct(b.survivalThresholdPct ?? defaultSurvivalPct);
     _remuneration.text = formatPct(b.baseRemunerationPct ?? defaultRemunerationPct);
     final supplier = b.plannedSupplier;
+    final st = b.supplierTerms;
     if (supplier != null) {
       _supplierPartyId = supplier.partyId;
       _supplierName.text = supplier.legalName;
       _supplierPhone.text = supplier.phone == null ? '' : formatSupplierPhone(supplier.phone!);
+    } else if (st != null && st.supplierPartyId != null) {
+      _supplierPartyId = st.supplierPartyId;
+      final dirMatch = _suppliers.where((p) => p.partyId == st.supplierPartyId).firstOrNull;
+      _supplierName.text = st.supplierName ?? dirMatch?.legalName ?? '';
+      final dirPhone = dirMatch?.phone;
+      if (dirPhone != null) _supplierPhone.text = formatSupplierPhone(dirPhone);
     }
+    _agreementNote.text = st?.agreementNote ?? '';
+    _replacementHours = st?.replacementWindowHours ?? _replacementHours;
+    _creditDays = st?.creditDays ?? _creditDays;
     _offers
       ..clear()
       ..addEntries(b.offers.map((o) => MapEntry(o.specCode, o.pricePerKg)));
     _cost = initialCostDraft(b, b.crabType);
+    final stBracketId = st?.inputWeightBracketId;
+    if (stBracketId != null && inputBracketsFor(b.crabType).any((br) => br.id == stBracketId)) {
+      _cost.bracketId = stBracketId;
+    }
     _setMoney(_seedPrice, _cost.seedPricePerKg);
     _setMoney(_feed, _cost.feedAmount);
     _setMoney(_utilities, _cost.utilitiesAmount);
@@ -311,10 +339,17 @@ class _BatchFormPageState extends ConsumerState<BatchFormPage> {
       'supplierPartyId': matched?.partyId ?? _supplierPartyId,
       'supplierName': normalizeSupplierName(_supplierName.text),
       'supplierPhone': normalizeSupplierPhone(_supplierPhone.text),
+      if (_isSingleSupplierV2) ...{
+        'inputWeightBracketId': m.bracket.id,
+        'supplierAgreementNote': _agreementNote.text.trim().isEmpty ? null : _agreementNote.text.trim(),
+      },
       'settlementBasis': 'StandardCost',
       'offers': prices.offers,
     };
-    final costBody = costDraftToRequest(_cost, _crabType, qty);
+    final costBody = <String, dynamic>{
+      ...costDraftToRequest(_cost, _crabType, qty),
+      if (_isSingleSupplierV2) 'inputWeightBracketId': m.bracket.id,
+    };
 
     setState(() => _saving = true);
     try {
@@ -323,21 +358,79 @@ class _BatchFormPageState extends ConsumerState<BatchFormPage> {
           ? await repo.createBatch(batchBody)
           : await repo.updateBatch(_batch!.batchCode, batchBody);
       _batch = saved;
-      final withCost = await repo.saveCostPlan(saved.batchCode, costBody);
+      var latest = await repo.saveCostPlan(saved.batchCode, costBody);
+      _batch = latest;
+      final proofBytes = _proofBytes;
+      final proofName = _proofName;
+      if (proofBytes != null && proofName != null) {
+        latest = await repo.uploadSupplierAgreementProof(
+          saved.batchCode,
+          bytes: proofBytes,
+          fileName: proofName,
+          note: _agreementNote.text.trim().isEmpty ? null : _agreementNote.text.trim(),
+        );
+      }
       ref.invalidate(operatorBatchesProvider);
       if (!mounted) return;
       setState(() {
-        _batch = withCost;
+        _batch = latest;
+        _proofBytes = null;
+        _proofName = null;
+        _conflictNote = null;
         _saving = false;
         _confirmed = false;
         _preview = null;
         _step = 1;
       });
       showAppToast(context, widget.batchCode == null ? 'Đã tạo Lô nháp.' : 'Đã lưu Lô.');
-      await _loadPreview(withCost.batchCode);
+      await _loadPreview(latest.batchCode);
     } catch (e) {
       if (!mounted) return;
       setState(() => _saving = false);
+      showAppToast(context, apiErrorMessage(e), error: true);
+    }
+  }
+
+  Future<void> _pickAgreementProof({bool uploadImmediately = false}) async {
+    final file = await ImagePicker().pickImage(
+      source: ImageSource.gallery,
+      maxWidth: 2000,
+      imageQuality: 88,
+    );
+    if (file == null) return;
+    final bytes = await file.readAsBytes();
+    if (!mounted) return;
+    final batch = _batch;
+    if (!uploadImmediately || batch == null) {
+      setState(() {
+        _proofBytes = bytes;
+        _proofName = file.name;
+      });
+      return;
+    }
+    setState(() => _uploadingProof = true);
+    try {
+      final updated = await ref.read(operatorExtendedRepositoryProvider).uploadSupplierAgreementProof(
+        batch.batchCode,
+        bytes: bytes,
+        fileName: file.name,
+        priceValidUntil: batch.supplierTerms?.priceValidUntil,
+        note: _agreementNote.text.trim().isEmpty
+            ? batch.supplierTerms?.agreementNote
+            : _agreementNote.text.trim(),
+      );
+      ref.invalidate(operatorBatchesProvider);
+      if (!mounted) return;
+      setState(() {
+        _batch = updated;
+        _uploadingProof = false;
+        _confirmed = false;
+        _conflictNote = null;
+      });
+      showAppToast(context, 'Đã tải chứng từ thoả thuận nhà cung cấp.');
+    } catch (e) {
+      if (!mounted) return;
+      setState(() => _uploadingProof = false);
       showAppToast(context, apiErrorMessage(e), error: true);
     }
   }
@@ -369,11 +462,38 @@ class _BatchFormPageState extends ConsumerState<BatchFormPage> {
     if (ok == null || !mounted) return;
     setState(() => _saving = true);
     try {
-      await ref.read(operatorExtendedRepositoryProvider).submitBatch(batch.batchCode);
+      final repo = ref.read(operatorExtendedRepositoryProvider);
+      await repo.submitBatch(
+        batch.batchCode,
+        termsVersion: batch.isSingleSupplierV2 ? batch.supplierTerms?.termsVersion : null,
+        supplierTermsConfirmed: batch.isSingleSupplierV2 ? _confirmed : null,
+      );
       ref.invalidate(operatorBatchesProvider);
       if (!mounted) return;
       showAppToast(context, 'Đã gửi Lô cho Admin duyệt.');
       context.go(Routes.operatorBatch(batch.batchCode));
+    } on DioException catch (e) {
+      if (!mounted) return;
+      if (e.response?.statusCode == 409) {
+        try {
+          final refreshed = await ref.read(operatorExtendedRepositoryProvider).batchDetail(batch.batchCode);
+          if (!mounted) return;
+          setState(() {
+            _batch = refreshed;
+            _confirmed = false;
+            _saving = false;
+            _conflictNote = 'Điều khoản nhà cung cấp hoặc chi phí đã thay đổi — hệ thống vừa tải lại bản mới nhất để bạn kiểm tra.';
+          });
+          showAppToast(context, 'Điều khoản đã thay đổi — vui lòng kiểm tra lại và xác nhận gửi duyệt.', error: true);
+          await _loadPreview(refreshed.batchCode);
+          return;
+        } catch (_) {
+          // rơi xuống báo lỗi chuẩn nếu không tải lại được
+        }
+      }
+      if (!mounted) return;
+      setState(() => _saving = false);
+      showAppToast(context, apiErrorMessage(e), error: true);
     } catch (e) {
       if (!mounted) return;
       setState(() => _saving = false);
@@ -671,10 +791,45 @@ class _BatchFormPageState extends ConsumerState<BatchFormPage> {
               onEditingComplete: () => setState(() => _supplierPhone.text = formatSupplierPhone(_supplierPhone.text)),
             ),
             if (matched != null)
-              Text('Khớp nhà cung cấp đã xác minh: ${matched.legalName}.',
-                  style: TextStyle(fontSize: 12.5, color: palette.success))
+              Text(
+                matched.verificationStatus == 'Verified'
+                    ? 'Khớp nhà cung cấp đã xác minh: ${matched.legalName}.'
+                    : 'Khớp nhà cung cấp: ${matched.legalName} (chờ Admin xác minh).',
+                style: TextStyle(
+                  fontSize: 12.5,
+                  color: matched.verificationStatus == 'Verified' ? palette.success : palette.warning,
+                ),
+              )
             else if (supplierNameError == null && supplierPhoneError == null)
               Text('Nhà cung cấp mới sẽ được Admin xác minh cùng Lô.', style: muted),
+            if (_isSingleSupplierV2) ...[
+              const SizedBox(height: 10),
+              OutlinedButton.icon(
+                onPressed: () => _pickAgreementProof(),
+                icon: const Icon(Icons.upload_file_rounded, size: 18),
+                label: Text(
+                  _proofName != null
+                      ? 'Đã chọn chứng từ: $_proofName'
+                      : (_batch?.supplierTerms?.agreementDocId != null
+                          ? 'Đã có chứng từ thoả thuận (chọn ảnh khác)'
+                          : 'Tải ảnh chứng từ thoả thuận vựa'),
+                ),
+              ),
+              const SizedBox(height: 8),
+              TextField(
+                controller: _agreementNote,
+                maxLength: 300,
+                decoration: const InputDecoration(
+                  labelText: 'Ghi chú thoả thuận với vựa (tuỳ chọn)',
+                  counterText: '',
+                ),
+              ),
+              const SizedBox(height: 4),
+              Text(
+                'Giao bù trong $_replacementHours giờ · Hạn công nợ $_creditDays ngày · Vượt ngân sách đầu vào do hộ nuôi tự bù.',
+                style: muted,
+              ),
+            ],
           ],
         ),
       ),
@@ -1035,6 +1190,23 @@ class _BatchFormPageState extends ConsumerState<BatchFormPage> {
     final planReady = plan != null && plan.status == 'Draft' && plan.items.isNotEmpty;
     final capitalOk = planReady && batch.minViableCapital <= batch.targetCapital;
     final supplier = batch.plannedSupplier;
+    final isV2 = batch.isSingleSupplierV2;
+    final st = batch.supplierTerms;
+    final supplierReady = !isV2 ||
+        (st != null &&
+            st.supplierPartyId != null &&
+            st.supplierVerificationStatus == 'Verified' &&
+            st.supplierRoleActive);
+    final agreementReady = !isV2 || st?.agreementDocId != null;
+    final supplierLabel = supplier?.legalName ?? st?.supplierName;
+    final validUntil = st?.priceValidUntil;
+    final supplierStatusSub = st == null || st.supplierPartyId == null
+        ? 'Chưa chọn nhà cung cấp ở bước 1'
+        : st.supplierVerificationStatus != 'Verified'
+        ? '${st.supplierName ?? 'Nhà cung cấp'} · chờ Admin xác minh'
+        : !st.supplierRoleActive
+        ? '${st.supplierName ?? 'Nhà cung cấp'} · vai trò cung cấp chưa kích hoạt'
+        : '${st.supplierName ?? 'Nhà cung cấp'} · đã xác minh';
     final checks = <(bool?, String, String)>[
       (
         payout.isLoading ? null : payoutReady,
@@ -1049,8 +1221,18 @@ class _BatchFormPageState extends ConsumerState<BatchFormPage> {
         true,
         'Kế hoạch nuôi RAS',
         '${formatCount(batch.plannedQuantity)} con · nuôi ${batch.holdingDays ?? 0} ngày'
-            '${supplier != null ? ' · ${supplier.legalName}' : ''}',
+            '${supplierLabel != null ? ' · $supplierLabel' : ''}',
       ),
+      if (isV2) ...[
+        (supplierReady, 'Nhà cung cấp cua đầu vào', supplierStatusSub),
+        (
+          agreementReady,
+          'Chứng từ thoả thuận vựa',
+          agreementReady
+              ? 'Đã đính kèm${validUntil != null ? ' · hiệu lực tới $validUntil' : ''}'
+              : 'Cần tải ảnh thoả thuận giá & giao bù',
+        ),
+      ],
       (
         batch.offers.isNotEmpty,
         'Giá bán sỉ',
@@ -1070,6 +1252,10 @@ class _BatchFormPageState extends ConsumerState<BatchFormPage> {
     final ready = checks.every((c) => c.$1 == true);
 
     return [
+      if (_conflictNote != null) ...[
+        _Notice(text: _conflictNote!),
+        const SizedBox(height: 12),
+      ],
       if (payout.hasValue && !payoutReady) ...[
         _Notice(
           danger: true,
@@ -1085,6 +1271,14 @@ class _BatchFormPageState extends ConsumerState<BatchFormPage> {
             Text('Kiểm tra trước khi gửi', style: text.titleMedium),
             const SizedBox(height: 8),
             for (final c in checks) _CheckRow(ok: c.$1, title: c.$2, sub: c.$3),
+            if (isV2 && !agreementReady) ...[
+              const SizedBox(height: 10),
+              OutlinedButton.icon(
+                onPressed: _uploadingProof ? null : () => _pickAgreementProof(uploadImmediately: true),
+                icon: const Icon(Icons.upload_file_rounded, size: 18),
+                label: Text(_uploadingProof ? 'Đang tải chứng từ…' : 'Tải ảnh chứng từ thoả thuận vựa'),
+              ),
+            ],
           ],
         ),
       ),
@@ -1147,8 +1341,12 @@ class _BatchFormPageState extends ConsumerState<BatchFormPage> {
           children: [
             Text('Xác nhận trước khi gửi', style: text.titleMedium),
             const SizedBox(height: 6),
-            Text('Các điều khoản sẽ khoá sau khi Admin duyệt Lô.',
-                style: TextStyle(fontSize: 12.5, color: palette.inkMuted)),
+            Text(
+              isV2
+                  ? 'Đã đối chiếu nhà cung cấp, chứng từ thoả thuận, giao bù ${st?.replacementWindowHours ?? _replacementHours} giờ · hạn công nợ ${st?.creditDays ?? _creditDays} ngày. Các điều khoản sẽ khoá sau khi Admin duyệt Lô.'
+                  : 'Các điều khoản sẽ khoá sau khi Admin duyệt Lô.',
+              style: TextStyle(fontSize: 12.5, color: palette.inkMuted),
+            ),
             CheckboxListTile(
               contentPadding: EdgeInsets.zero,
               value: _confirmed,

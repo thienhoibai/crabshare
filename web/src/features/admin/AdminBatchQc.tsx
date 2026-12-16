@@ -5,17 +5,19 @@
 import { useState } from 'react'
 import { MapPin, Shuffle, X } from '../../shared/ui/icons'
 import type {
-  AdminReceiptActionRequest, BatchGradingSummary, BatchResponse, GoodsReceiptResponse, QcInspectorResponse, QcTaskResponse, SiteVisitReportResponse,
+  AdminReassignPoQcRequest, AdminReceiptActionRequest, BatchGradingSummary, BatchResponse, GoodsReceiptResponse,
+  ProcurementOrderResponse, QcInspectorResponse, QcTaskResponse, SiteVisitReportResponse,
 } from '../../shared/api/api.gen'
 import {
-  Field, OpBadge, OpBtn, OpConfirm, OpFacts, OpKv, OpMore, OpNote, OpPanel, OpTable, QueryView, StatusBadge, TextArea, formatDateTime, label,
-  useGet, useSend,
+  Field, OpBadge, OpBtn, OpConfirm, OpFacts, OpKv, OpMore, OpNote, OpPanel, OpTable, QueryView, StatusBadge, TextArea,
+  formatDate, formatDateTime, label, useGet, useSend,
 } from '../../shared/ui/console'
 
 export default function AdminBatchQc({ batch }: { batch: BatchResponse }) {
   const code = encodeURIComponent(batch.batchCode)
   const grading = useGet<BatchGradingSummary>(`/api/batches/${code}/grading`)
   const receipts = useGet<GoodsReceiptResponse[]>(`/api/batches/${code}/goods-receipts`, undefined, { retry: false })
+  const orders = useGet<ProcurementOrderResponse[]>(`/api/batches/${code}/procurement-orders`, undefined, { retry: false })
   const visits = useGet<SiteVisitReportResponse[]>(`/api/batches/${code}/site-visits`)
   const pool = useGet<QcInspectorResponse[]>('/api/admin/qc-inspectors')
   const qcName = (userId: number | null | undefined) =>
@@ -23,12 +25,26 @@ export default function AdminBatchQc({ batch }: { batch: BatchResponse }) {
 
   const [dialog, setDialog] = useState<'grading' | 'visit' | null>(null)
   const [receiptAction, setReceiptAction] = useState<{ mode: 'reassign' | 'close'; receipt: GoodsReceiptResponse } | null>(null)
+  const [poScheduleTarget, setPoScheduleTarget] = useState<ProcurementOrderResponse | null>(null)
   const [actionReason, setActionReason] = useState('')
   const close = () => setDialog(null)
   const closeReceiptAction = () => {
     setReceiptAction(null)
     setActionReason('')
   }
+  const reassignPoQc = useSend<ProcurementOrderResponse, AdminReassignPoQcRequest>(
+    'post',
+    poScheduleTarget ? `/api/admin/procurement-orders/${encodeURIComponent(poScheduleTarget.poNo)}/reassign-qc` : '',
+    {
+      success: (updated) => `Đã bố trí lại QC ${qcName(updated.scheduledQcUserId) ?? 'mới'} cho ${updated.poNo}.`,
+      quietError: true,
+      onSuccess: () => {
+        setPoScheduleTarget(null)
+        setActionReason('')
+        void orders.refetch()
+      },
+    },
+  )
   const assignGrading = useSend<BatchGradingSummary, void>('post', `/api/admin/batches/${code}/grading-qc`, {
     success: (s) => `Đã phân công ${qcName(s.assignedQcUserId) ?? 'Nhân viên kiểm phẩm'}.`, quietError: true, onSuccess: close,
   })
@@ -151,6 +167,68 @@ export default function AdminBatchQc({ batch }: { batch: BatchResponse }) {
         />
       )}
 
+      {(orders.data ?? []).some((o) => (o.sourcingTermsVersion ?? 1) === 2) && (
+        <OpPanel
+          title="Lịch kiểm đầu vào (Đơn mua V2)"
+          subtitle="Theo dõi trạng thái nhận lịch của QC trước ngày giao hàng; bố trí hoặc đổi QC khi thiếu người hoặc có sự cố."
+        >
+          <OpTable
+            rows={(orders.data ?? []).filter((o) => (o.sourcingTermsVersion ?? 1) === 2)}
+            rowKey={(o) => o.poNo}
+            columns={[
+              {
+                key: 'po',
+                header: 'Đơn mua',
+                cell: (o) => (
+                  <>
+                    <b className="op-mono">{o.poNo}</b>
+                    <br />
+                    <small className="rd-muted">{o.supplierName} · Đặt {o.quantity} · Đạt {o.receivedCount}</small>
+                  </>
+                ),
+              },
+              {
+                key: 'sched',
+                header: 'Lịch hẹn',
+                cell: (o) => (
+                  <>
+                    <b>{o.scheduledDate ? formatDate(o.scheduledDate) : 'Chưa đặt lịch'}</b>
+                    {o.scheduledSlotLabel ? ` · ${o.scheduledSlotLabel}` : ''}
+                    {o.scheduleIncidentNote && (
+                      <>
+                        <br />
+                        <small className="op-danger">Sự cố: {o.scheduleIncidentNote}</small>
+                      </>
+                    )}
+                  </>
+                ),
+              },
+              { key: 'qc', header: 'QC giữ lịch', cell: (o) => qcName(o.scheduledQcUserId) ?? 'Chưa bố trí' },
+              {
+                key: 'sStatus',
+                header: 'Trạng thái lịch',
+                cell: (o) => o.scheduleStatus ? <StatusBadge kind="scheduleStatus" value={o.scheduleStatus} /> : <span className="rd-muted">Chưa có lịch</span>,
+              },
+              {
+                key: 'act',
+                header: '',
+                cell: (o) => (o.status === 'Ordered' || o.status === 'PartiallyReceived') && o.scheduleStatus !== 'Completed' ? (
+                  <div className="op-inline" style={{ justifyContent: 'flex-end' }}>
+                    <OpBtn
+                      sm
+                      variant="ghost"
+                      onClick={() => { reassignPoQc.reset(); setActionReason(''); setPoScheduleTarget(o) }}
+                    >
+                      <Shuffle size={14} /> {o.scheduledQcUserId ? 'Đổi QC lịch' : 'Bố trí QC'}
+                    </OpBtn>
+                  </div>
+                ) : null,
+              },
+            ]}
+          />
+        </OpPanel>
+      )}
+
       {(receipts.data?.length ?? 0) > 0 && (
         <OpPanel
           title="Phiếu nhận hàng (Kiểm đầu vào)"
@@ -249,6 +327,32 @@ export default function AdminBatchQc({ batch }: { batch: BatchResponse }) {
               value={actionReason}
               onChange={(e) => setActionReason(e.target.value)}
               placeholder={receiptAction.mode === 'reassign' ? 'Ví dụ: QC cũ gặp sự cố mất máy / nghỉ đột xuất' : 'Ví dụ: QC ngừng kiểm giữa chừng, chốt phần đã kiểm'}
+            />
+          </Field>
+        </OpConfirm>
+      )}
+
+      {poScheduleTarget && (
+        <OpConfirm
+          title="Bố trí / phân công lại QC cho lịch đơn mua"
+          sub={`${poScheduleTarget.poNo} · ${poScheduleTarget.scheduledDate ? formatDate(poScheduleTarget.scheduledDate) : 'Chưa đặt ngày'} ${poScheduleTarget.scheduledSlotLabel ?? ''}`}
+          confirmLabel="Phân công QC phù hợp"
+          pending={reassignPoQc.isPending}
+          error={reassignPoQc.error}
+          disabled={actionReason.trim().length < 3}
+          onConfirm={() => reassignPoQc.mutate({ reason: actionReason.trim() })}
+          onClose={() => { setPoScheduleTarget(null); setActionReason(''); reassignPoQc.reset() }}
+        >
+          <OpNote tone="info">
+            Hệ thống sẽ bốc ngẫu nhiên một QC đủ điều kiện, không xung đột lợi ích và đang trống lịch ở khung giờ này (loại trừ QC hiện tại và QC đã từ chối).
+          </OpNote>
+          <Field label="Lý do bố trí / thay đổi" required hint="Ít nhất 3 ký tự">
+            <TextArea
+              rows={2}
+              maxLength={300}
+              value={actionReason}
+              onChange={(e) => setActionReason(e.target.value)}
+              placeholder="Ví dụ: QC cũ bận đột xuất / hết QC trống lịch trước đó"
             />
           </Field>
         </OpConfirm>

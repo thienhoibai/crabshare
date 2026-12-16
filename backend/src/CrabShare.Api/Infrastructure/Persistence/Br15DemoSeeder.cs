@@ -104,6 +104,7 @@ internal static class Br15DemoSeeder
         var pBatch = NewBatch("CS-2611-P1", "Cua thịt hộp RAS Long Bình — đợt tháng 11", p, farmParty, offtake.PartyId, ruleSet, now);
         pBatch.DispatchSiteId = dispatchSite;
         pBatch.BatchMode = "P";
+        pBatch.SourcingPolicy = "CreditA1";
         pBatch.Status = "InProduction";
         pBatch.SeedQuantity = 40;
         pBatch.FundedQuantity = 40;
@@ -161,14 +162,15 @@ internal static class Br15DemoSeeder
         var po = new ProcurementOrder
         {
             PoNo = "PO-2611-P1-01", BatchId = pBatch.BatchId, SupplierPartyId = supplier.PartyId, OrderedOn = DateOnly.FromDateTime(now.AddDays(-15).UtcDateTime),
-            AgreedSpec = "Cua thịt Scylla paramamosain 280–320 g, còn sống, đủ càng", Quantity = 40, UnitPrice = 250_000, Status = "Received",
-            CreatedBy = p.Owner.UserId, CreatedAt = now.AddDays(-15), UpdatedAt = now,
+            AgreedSpec = "Cua thịt Scylla paramamosain 280–320 g, còn sống, đủ càng", Quantity = 40, UnitPrice = 250_000,
+            CreditDays = 10, AgreementRef = "HD-2611-P1", PlannedUnitPrice = 250_000, MinWeightG = 250, MaxWeightG = 450,
+            Status = "Received", CreatedBy = p.Owner.UserId, CreatedAt = now.AddDays(-15), UpdatedAt = now,
         };
         db.ProcurementOrders.Add(po);
         await db.SaveChangesAsync(ct);
         var lot = new SupplyLot
         {
-            LotCode = "LN-2611-P1-01", ProcurementOrderId = po.SupplyRecordId, BatchId = pBatch.BatchId, OriginRegion = "Long Bình, Thành phố Hồ Chí Minh",
+            LotCode = "LN-2611-P1-01", ProcurementOrderId = po.SupplyRecordId, BatchId = pBatch.BatchId, OriginRegion = "Năm Căn, Cà Mau",
             HarvestedOn = DateOnly.FromDateTime(stocked.AddDays(-1).UtcDateTime), DeclaredSpecies = "Scylla paramamosain", DeclaredCount = 40, DeclaredWeightKg = 12.0m,
             CreatedAt = stocked.AddHours(-6),
         };
@@ -177,9 +179,31 @@ internal static class Br15DemoSeeder
         var receipt = new GoodsReceipt
         {
             ReceiptNo = "GR-2611-P1-01", SupplyLotId = lot.SupplyRecordId, BatchId = pBatch.BatchId, ReceivedAt = stocked.AddHours(-3), ReceivedBy = p.Owner.UserId,
-            AcceptedCount = 40, AcceptedWeightG = 12_040, Status = "Completed", CompletedAt = stocked.AddHours(-1), CreatedAt = stocked.AddHours(-3),
+            AcceptedCount = 40, AcceptedWeightG = 12_040, AcceptedWeightExactG = 12_040m, Status = "Completed", CompletedAt = stocked.AddHours(-1), CreatedAt = stocked.AddHours(-3),
         };
         db.GoodsReceipts.Add(receipt);
+        await db.SaveChangesAsync(ct);
+        var completedVn = DateOnly.FromDateTime(receipt.CompletedAt!.Value.ToOffset(TimeSpan.FromHours(7)).DateTime);
+        db.SupplierPayables.Add(new SupplierPayable
+        {
+            PayableNo = "CN-2611-P1-01",
+            ParentSupplyRecordId = receipt.SupplyRecordId,
+            RelatedSupplyRecordId = po.SupplyRecordId,
+            BatchId = pBatch.BatchId,
+            SupplierPartyId = supplier.PartyId,
+            AcceptedCount = 40,
+            AcceptedWeightExactG = 12_040m,
+            UnitPrice = 250_000m,
+            PrincipalAmountVnd = 3_010_000m,
+            CompletedAt = receipt.CompletedAt,
+            CreditDays = 10,
+            OriginalDueDate = completedVn.AddDays(10),
+            EffectiveDueDate = completedVn.AddDays(10),
+            ReconciliationFlag = "None",
+            RowVersion = 1,
+            CreatedAt = receipt.CompletedAt.Value,
+            UpdatedAt = now,
+        });
         await db.SaveChangesAsync(ct);
         db.HoldingOperations.Add(new HoldingOperation
         {

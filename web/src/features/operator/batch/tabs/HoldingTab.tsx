@@ -86,7 +86,7 @@ export default function HoldingTab({ code, batch: b }: BatchTabProps) {
 
   const all = useMemo(() => crabs.data ?? [], [crabs.data])
   // Nghiệp vụ đã bỏ thả bù: chỉ Lô cũ còn quỹ dự phòng hao hụt (hoặc đã thả bù) mới hiện thao tác và số liệu thả bù.
-  const legacyRestock = (holding.data?.maxRestock ?? plannedMaxRestock(b) ?? 0) > 0 || all.some((c) => !!c.replacesCrabCode)
+  const legacyRestock = b.allowRestock !== false && ((holding.data?.maxRestock ?? plannedMaxRestock(b) ?? 0) > 0 || all.some((c) => !!c.replacesCrabCode))
   const { replacedCodes, restockSlots } = useMemo(() => {
     const replacedCodes = new Set(all.map((c) => c.replacesCrabCode))
     // Hộp có con đã chết mà chưa thả bù: hộp cuối cùng của con đó.
@@ -226,8 +226,9 @@ export default function HoldingTab({ code, batch: b }: BatchTabProps) {
   const h = holding.data
   const boxedCount = h?.boxed ?? all.filter((c) => c.inventoryStatus === 'Holding' || c.inventoryStatus === 'PendingVerification').length
   const shortfall = Math.max(0, targetCount - boxedCount - waiting)
-  const maxRestock = h?.maxRestock ?? plannedMaxRestock(b)
-  const restocked = h?.restocked ?? all.filter((c) => !!c.replacesCrabCode).length
+  const allowRestock = b.allowRestock ?? h?.allowRestock ?? (b.sourcingPolicy !== 'CreditA1')
+  const maxRestock = allowRestock ? (h?.maxRestock ?? plannedMaxRestock(b)) : 0
+  const restocked = allowRestock ? (h?.restocked ?? all.filter((c) => !!c.replacesCrabCode).length) : 0
   const unverifiedSlots = useMemo(() => {
     const crabByCode = new Map(all.map((c) => [c.crabCode, c]))
     const set = new Set<string>()
@@ -458,13 +459,13 @@ export default function HoldingTab({ code, batch: b }: BatchTabProps) {
                 <>
                   <div className="op-boxes">
                     {pagedDisplayBoxes.map((box) => {
-                      const deadCrab = restockSlots.get(box.slotCode)
+                      const deadCrab = legacyRestock ? restockSlots.get(box.slotCode) : undefined
                       const needsRestock = !box.crabCode && !!deadCrab
                       const needsPhoto = !!box.crabCode && unverifiedSlots.has(box.slotCode)
                       const pendingVerify = !!box.crabCode && pendingVerifySlots.has(box.slotCode)
                       const smallText = box.crabCode
                         ? (pendingVerify && needsPhoto ? 'Chờ quét & duyệt' : pendingVerify ? 'Chờ QC duyệt' : needsPhoto ? 'Chờ quét ảnh' : label('crabCondition', box.crabCondition))
-                        : needsRestock ? (legacyRestock ? 'Chờ thả bù' : 'Cua chết') : box.slotStatus === 'Maintenance' ? 'Bảo trì' : 'Trống'
+                        : needsRestock ? 'Chờ thả bù' : box.slotStatus === 'Maintenance' ? 'Bảo trì' : 'Trống'
                       return (
                         <button
                           key={box.slotCode}

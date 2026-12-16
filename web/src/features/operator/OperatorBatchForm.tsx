@@ -1,7 +1,9 @@
 import { useEffect, useState } from 'react'
+import { useMutation, useQueryClient } from '@tanstack/react-query'
 import { useNavigate, useParams, useSearchParams } from 'react-router'
 import { ArrowLeft, Ban, Check, Send } from '../../shared/ui/icons'
-import type { BatchResponse, CancelBatchRequest, OperatorResponse, PayoutProfileResponse } from '../../shared/api/api.gen'
+import type { BatchResponse, CancelBatchRequest, OperatorResponse, PayoutProfileResponse, SubmitBatchRequest } from '../../shared/api/api.gen'
+import { http } from '../../shared/api/http'
 import {
   Checkbox,
   Field,
@@ -17,9 +19,11 @@ import {
   OpPanel,
   StatusBadge,
   TextArea,
+  errorMessage,
   formatDate,
   formatVnd,
   label,
+  toast,
   useGet,
   useSend,
   type FlowStep,
@@ -55,9 +59,12 @@ function StepNav({ step, onBack }: { step: WizardStep; onBack?: () => void }) {
 
 function SubmitStep({ batch, onBack }: { batch: BatchResponse; onBack: () => void }) {
   const navigate = useNavigate()
+  const queryClient = useQueryClient()
   const [dialog, setDialog] = useState<'submit' | 'cancel' | null>(null)
   const [reason, setReason] = useState('')
   const [confirmed, setConfirmed] = useState(false)
+  const [inlineProof, setInlineProof] = useState<File | null>(null)
+  const [conflictNote, setConflictNote] = useState<string | null>(null)
   const base = `/api/batches/${encodeURIComponent(batch.batchCode)}`
   const workspace = `/operator/batches/${encodeURIComponent(batch.batchCode)}`
   const payout = useGet<PayoutProfileResponse>(
@@ -65,10 +72,36 @@ function SubmitStep({ batch, onBack }: { batch: BatchResponse; onBack: () => voi
     { ownerType: 'Operator' },
     { retry: false },
   )
-  const submit = useSend<BatchResponse, void>('post', `${base}/submit`, {
-    success: 'Đã gửi Lô cho Admin duyệt.',
-    onSuccess: () => navigate(workspace),
-    quietError: true,
+  const submit = useMutation<BatchResponse, unknown, SubmitBatchRequest | undefined>({
+    mutationFn: async (body) => (await http.post<BatchResponse>(`${base}/submit`, body ?? undefined)).data,
+    onSuccess: () => {
+      void queryClient.invalidateQueries()
+      toast('Đã gửi Lô cho Admin duyệt.')
+      navigate(workspace)
+    },
+    onError: (err) => {
+      const status = (err as { response?: { status?: number } })?.response?.status
+      if (status === 409) {
+        setConflictNote('Điều khoản nhà cung cấp hoặc chi phí đã thay đổi — hệ thống vừa tải lại bản mới nhất để bạn kiểm tra.')
+        setDialog(null)
+        void queryClient.invalidateQueries()
+      }
+    },
+  })
+  const uploadProof = useMutation({
+    mutationFn: async (file: File) => {
+      const form = new FormData()
+      form.append('file', file)
+      if (batch.supplierTerms?.priceValidUntil) form.append('priceValidUntil', batch.supplierTerms.priceValidUntil)
+      if (batch.supplierTerms?.agreementNote) form.append('note', batch.supplierTerms.agreementNote)
+      return (await http.post<BatchResponse>(`${base}/supplier-agreement-proof`, form)).data
+    },
+    onSuccess: (updated) => {
+      setInlineProof(null)
+      queryClient.setQueryData([`/api/operators/me/batches/${encodeURIComponent(batch.batchCode)}`, undefined], updated)
+      void queryClient.invalidateQueries()
+      toast('Đã tải chứng từ thoả thuận nhà cung cấp.')
+    },
   })
   const cancel = useSend<BatchResponse, CancelBatchRequest>('post', `${base}/cancel`, {
     success: 'Đã huỷ Lô.',
@@ -79,10 +112,14 @@ function SubmitStep({ batch, onBack }: { batch: BatchResponse; onBack: () => voi
   const planReady = !!plan && plan.status === 'Draft' && plan.items.length > 0
   const payoutAccount = payout.data?.account ?? null
   const payoutReady = payoutAccount?.status === 'Active' && payoutAccount?.nameMatchStatus === 'Matched'
+  const isV2 = (batch.sourcingTermsVersion ?? 1) === 2
+  const st = batch.supplierTerms
+  const supplierReady = !isV2 || (!!st?.supplierPartyId && st.supplierVerificationStatus === 'Verified' && st.supplierRoleActive)
+  const agreementReady = !isV2 || !!st?.agreementDocId
 
   useEffect(() => {
     setConfirmed(false)
-  }, [batch.batchCode, plan?.versionNo])
+  }, [batch.batchCode, plan?.versionNo, st?.termsVersion])
 
   const checks: FlowStep[] = [
     {
@@ -99,6 +136,26 @@ function SubmitStep({ batch, onBack }: { batch: BatchResponse; onBack: () => voi
       sub: `${batch.plannedQuantity} con · nuôi ${batch.holdingDays ?? 0} ngày${batch.plannedSupplier ? ` · NCC: ${batch.plannedSupplier.legalName}` : ''}`,
       state: 'done',
     },
+    ...(isV2 ? [
+      {
+        title: 'Nhà cung cấp cua đầu vào',
+        sub: !st?.supplierPartyId
+          ? 'Chưa chọn nhà cung cấp ở bước 1'
+          : st.supplierVerificationStatus !== 'Verified'
+            ? `${st.supplierName ?? 'Nhà cung cấp'} · chờ Admin xác minh`
+            : !st.supplierRoleActive
+              ? `${st.supplierName ?? 'Nhà cung cấp'} · vai trò cung cấp chưa kích hoạt`
+              : `${st.supplierName ?? 'Nhà cung cấp'} · đã xác minh`,
+        state: (supplierReady ? 'done' : 'bad') as FlowStep['state'],
+      },
+      {
+        title: 'Chứng từ thoả thuận vựa',
+        sub: agreementReady
+          ? `Đã đính kèm${st?.priceValidUntil ? ` · hiệu lực tới ${st.priceValidUntil}` : ''}`
+          : 'Cần tải PDF hoặc ảnh thoả thuận giá & giao bù',
+        state: (agreementReady ? 'done' : 'bad') as FlowStep['state'],
+      },
+    ] : []),
     {
       title: 'Giá bán sỉ',
       sub:
@@ -125,6 +182,7 @@ function SubmitStep({ batch, onBack }: { batch: BatchResponse; onBack: () => voi
   return (
     <div className="bf-submit-layout">
       <div className="bf-submit-side">
+        {conflictNote && <OpNote tone="warn">{conflictNote}</OpNote>}
         {payout.isSuccess && !payoutReady && (
           <OpNote tone="danger">
             Hộ nuôi cần khai báo và xác minh tài khoản ngân hàng nhận tiền khớp tên pháp lý trước khi gửi
@@ -137,6 +195,27 @@ function SubmitStep({ batch, onBack }: { batch: BatchResponse; onBack: () => voi
 
         <OpPanel title="Kiểm tra trước khi gửi">
           <OpFlow steps={checks} />
+          {isV2 && !agreementReady && (
+            <div className="op-stack" style={{ marginTop: 12, paddingTop: 12, borderTop: '1px solid var(--line, #e6e1d6)' }}>
+              <Field label="Tải chứng từ thoả thuận nhà cung cấp (PDF/Ảnh)" required>
+                <input
+                  type="file"
+                  accept=".pdf,image/*"
+                  aria-label="Tải chứng từ thoả thuận vựa"
+                  onChange={(e) => setInlineProof(e.target.files?.[0] ?? null)}
+                />
+              </Field>
+              {uploadProof.isError && <OpNote tone="danger">{errorMessage(uploadProof.error)}</OpNote>}
+              <OpBtn
+                type="button"
+                sm
+                disabled={!inlineProof || uploadProof.isPending}
+                onClick={() => inlineProof && uploadProof.mutate(inlineProof)}
+              >
+                {uploadProof.isPending ? 'Đang tải…' : 'Tải chứng từ ngay'}
+              </OpBtn>
+            </div>
+          )}
         </OpPanel>
 
         <OpAside className="bf-summary">
@@ -150,6 +229,12 @@ function SubmitStep({ batch, onBack }: { batch: BatchResponse; onBack: () => voi
             <b className="bf-confirm-title">Xác nhận trước khi gửi Lô</b>
             <ul className="bf-confirm-list">
               <li>Đã kiểm tra kế hoạch nuôi RAS, bảng giá bán sỉ, chi phí cả vụ và cách chia tiền lời.</li>
+              {isV2 && (
+                <li>
+                  Đã kiểm tra thông tin nhà cung cấp, chứng từ thoả thuận và điều khoản giao bù{' '}
+                  {st?.replacementWindowHours ?? 24} giờ · hạn công nợ {st?.creditDays ?? 7} ngày.
+                </li>
+              )}
               <li>Đã xem trước bản hợp đồng điện tử tự sinh sẽ hiển thị cho nhà đầu tư.</li>
               <li>Hiểu rằng các điều khoản thương mại sẽ khoá sau khi Admin duyệt Lô.</li>
             </ul>
@@ -188,7 +273,9 @@ function SubmitStep({ batch, onBack }: { batch: BatchResponse; onBack: () => voi
           confirmLabel="Gửi duyệt"
           pending={submit.isPending}
           error={submit.error}
-          onConfirm={() => submit.mutate()}
+          onConfirm={() => submit.mutate(isV2
+            ? { termsVersion: st?.termsVersion ?? null, supplierTermsConfirmed: confirmed }
+            : undefined)}
           onClose={() => setDialog(null)}
         >
           <p className="rd-muted">Trong lúc chờ duyệt Lô không sửa được.</p>

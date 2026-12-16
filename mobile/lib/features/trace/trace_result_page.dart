@@ -93,7 +93,7 @@ class TraceResultPage extends ConsumerWidget {
                           if (i > 0) const SizedBox(height: 12),
                           _IconLine(
                             icon: Icons.place_outlined,
-                            title: s.originRegion ?? 'Chưa khai vùng xuất xứ',
+                            title: s.originNeedsReview ? 'Đang cập nhật vùng xuất xứ' : (s.originRegion ?? 'Chưa khai vùng xuất xứ'),
                             subtitle: [
                               if (s.harvestedOn != null) 'Thu ngày ${formatDate(s.harvestedOn!)}',
                               if (s.species.isNotEmpty) s.species,

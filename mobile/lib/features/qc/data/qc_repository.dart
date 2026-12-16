@@ -12,6 +12,12 @@ import 'qc_models.dart';
 abstract interface class QcTaskRepository {
   Future<List<QcTask>> tasks();
   Future<BatchHead> batchHead(String batchCode);
+  Future<void> respondSchedule(
+    int assignmentId, {
+    required String decision,
+    required int scheduleVersion,
+    String? reason,
+  });
 }
 
 class ApiQcTaskRepository implements QcTaskRepository {
@@ -24,6 +30,23 @@ class ApiQcTaskRepository implements QcTaskRepository {
   @override
   Future<BatchHead> batchHead(String batchCode) async =>
       BatchHead.fromJson(await dio.getJson('/api/batches/${Uri.encodeComponent(batchCode)}'));
+
+  @override
+  Future<void> respondSchedule(
+    int assignmentId, {
+    required String decision,
+    required int scheduleVersion,
+    String? reason,
+  }) async {
+    await dio.postJson(
+      '/api/qc/assignments/$assignmentId/respond',
+      data: {
+        'decision': decision,
+        'scheduleVersion': scheduleVersion,
+        if (reason != null && reason.trim().isNotEmpty) 'reason': reason.trim(),
+      },
+    );
+  }
 }
 
 final qcTaskRepositoryProvider = Provider<QcTaskRepository>((ref) => ApiQcTaskRepository(ref.watch(dioProvider)));

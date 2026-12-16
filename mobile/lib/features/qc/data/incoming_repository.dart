@@ -5,6 +5,7 @@ import 'package:flutter_riverpod/flutter_riverpod.dart';
 
 import '../../../core/api/api_client.dart';
 import '../../../core/api/json.dart';
+import '../../../core/capture/captured_photo.dart';
 import 'qc_models.dart';
 import 'qc_repository.dart';
 
@@ -16,7 +17,7 @@ class GoodsReceipt {
     required this.lotCode,
     required this.originRegion,
     required this.declaredCount,
-    required this.declaredWeightKg,
+    this.declaredWeightKg,
     required this.receivedAt,
     required this.status,
     required this.acceptedCount,
@@ -27,6 +28,10 @@ class GoodsReceipt {
     this.remoteSubmittedAt,
     this.remoteReviewDueAt,
     this.remoteReviewNote,
+    this.supplierName,
+    this.originNeedsReview = false,
+    this.replacementDeliveredCount = 0,
+    this.uninspectedCount = 0,
   });
   final String receiptNo;
   final String poNo;
@@ -34,7 +39,7 @@ class GoodsReceipt {
   final String originRegion;
   final DateTime? harvestedOn;
   final int declaredCount;
-  final double declaredWeightKg;
+  final double? declaredWeightKg;
   final DateTime receivedAt;
   final String status;
   final int acceptedCount;
@@ -44,6 +49,10 @@ class GoodsReceipt {
   final DateTime? remoteSubmittedAt;
   final DateTime? remoteReviewDueAt;
   final String? remoteReviewNote;
+  final String? supplierName;
+  final bool originNeedsReview;
+  final int replacementDeliveredCount;
+  final int uninspectedCount;
 
   bool get isRemote => inspectionMode == 'Remote';
   int get inspected => acceptedCount + rejectedCount;
@@ -68,6 +77,10 @@ class GoodsReceipt {
     remoteSubmittedAt: remoteSubmittedAt,
     remoteReviewDueAt: remoteReviewDueAt,
     remoteReviewNote: remoteReviewNote,
+    supplierName: supplierName,
+    originNeedsReview: originNeedsReview,
+    replacementDeliveredCount: replacementDeliveredCount,
+    uninspectedCount: max(0, uninspectedCount - 1),
   );
 
   factory GoodsReceipt.fromJson(Json j) => GoodsReceipt(
@@ -77,7 +90,7 @@ class GoodsReceipt {
     originRegion: str(j, 'originRegion'),
     harvestedOn: dateOrNull(j, 'harvestedOn'),
     declaredCount: intOf(j, 'declaredCount'),
-    declaredWeightKg: doubleOf(j, 'declaredWeightKg'),
+    declaredWeightKg: doubleOrNull(j, 'declaredWeightKg'),
     receivedAt: dateOf(j, 'receivedAt'),
     status: str(j, 'status'),
     acceptedCount: intOf(j, 'acceptedCount'),
@@ -87,6 +100,10 @@ class GoodsReceipt {
     remoteSubmittedAt: dateOrNull(j, 'remoteSubmittedAt'),
     remoteReviewDueAt: dateOrNull(j, 'remoteReviewDueAt'),
     remoteReviewNote: strOrNull(j, 'remoteReviewNote'),
+    supplierName: strOrNull(j, 'supplierName'),
+    originNeedsReview: boolOf(j, 'originNeedsReview'),
+    replacementDeliveredCount: intOf(j, 'replacementDeliveredCount'),
+    uninspectedCount: intOf(j, 'uninspectedCount'),
   );
 }
 
@@ -102,7 +119,11 @@ class InspectionInput {
     required this.twoClaws,
     required this.foodSafe,
     required this.weightG,
+    this.tareWeightG,
+    this.replacesInspectionId,
     this.weightReadingToken,
+    this.intakeEvidenceId,
+    this.externalScaleReason,
     this.note,
   });
   final String species;
@@ -114,7 +135,11 @@ class InspectionInput {
   final bool twoClaws;
   final bool foodSafe;
   final double weightG;
+  final double? tareWeightG;
+  final int? replacesInspectionId;
   final String? weightReadingToken;
+  final int? intakeEvidenceId;
+  final String? externalScaleReason;
   final String? note;
 
   Json toJson() => {
@@ -127,13 +152,18 @@ class InspectionInput {
     'twoClaws': twoClaws,
     'foodSafe': foodSafe,
     'weightG': weightG,
+    'tareWeightG': ?tareWeightG,
+    'replacesInspectionId': ?replacesInspectionId,
     'weightReadingToken': ?weightReadingToken,
+    'intakeEvidenceId': ?intakeEvidenceId,
+    'externalScaleReason': ?externalScaleReason,
     'note': note,
   };
 }
 
 class InspectionResult {
   const InspectionResult({
+    this.inspectionId,
     required this.inspectionNo,
     required this.conclusion,
     required this.weightG,
@@ -142,6 +172,7 @@ class InspectionResult {
     this.receiptCompleted = false,
     this.hasGradeAiWeight = false,
   });
+  final int? inspectionId;
   final String inspectionNo;
   final String conclusion;
   final String? rejectReason;
@@ -152,6 +183,7 @@ class InspectionResult {
   bool get accepted => conclusion == 'Accepted';
 
   factory InspectionResult.fromJson(Json j) => InspectionResult(
+    inspectionId: intOrNull(j, 'inspectionId'),
     inspectionNo: str(j, 'inspectionNo'),
     conclusion: str(j, 'conclusion'),
     rejectReason: strOrNull(j, 'rejectReason'),
@@ -176,21 +208,32 @@ class ReceiptTask {
   final GoodsReceipt? receipt;
 }
 
-/// Việc kiểm đầu vào chỉ mang id của phiếu. Tra số phiếu qua danh sách phiếu của Lô: phiếu đang kiểm được phân cho tôi,
-/// theo thứ tự lập, khớp lần lượt với việc xếp theo id phiếu.
+/// Việc kiểm đầu vào chỉ mang id của phiếu (hoặc receiptNo ở V2). Tra số phiếu qua danh sách phiếu của Lô:
+/// ưu tiên khớp receiptNo, nếu chưa có thì khớp phiếu đang mở được phân cho tôi theo thứ tự.
 List<ReceiptTask> matchReceipts(Iterable<QcTask> tasksOfBatch, List<GoodsReceipt> receipts, int? me) {
+  final grTasks = [for (final t in tasksOfBatch) if (!t.isPoSchedule) t];
   final mine = [for (final r in receipts) if (r.isOpen && r.qcUserId == me) r];
-  final sorted = [...tasksOfBatch]..sort((a, b) => a.targetId.compareTo(b.targetId));
-  return [for (var i = 0; i < sorted.length; i++) ReceiptTask(sorted[i], i < mine.length ? mine[i] : null)];
+  final sorted = [...grTasks]..sort((a, b) => a.targetId.compareTo(b.targetId));
+  var fallbackIdx = 0;
+  return [
+    for (final t in sorted)
+      ReceiptTask(
+        t,
+        (t.receiptNo != null && t.receiptNo!.isNotEmpty)
+            ? receipts.where((r) => r.receiptNo == t.receiptNo).firstOrNull
+            : (fallbackIdx < mine.length ? mine[fallbackIdx++] : null),
+      ),
+  ];
 }
 
 abstract interface class IncomingRepository {
   Future<List<GoodsReceipt>> receiptsOfBatch(String batchCode);
   Future<GoodsReceipt> receipt(String receiptNo);
   Future<InspectionResult> inspect(String receiptNo, InspectionInput input);
-  Future<GoodsReceipt> complete(String receiptNo);
+  Future<GoodsReceipt> complete(String receiptNo, {int? adjustedDeliveredCount, String? discrepancyReason});
   Future<List<CrabUnit>> crabsOfBatch(String batchCode);
   Future<({double weightG, String weightReadingToken, String? stationCode})> captureWeight(String receiptNo);
+  Future<int> uploadScaleEvidence(String receiptNo, CapturedPhoto photo);
   Future<List<GoodsReceipt>> remotePending();
   Future<GoodsReceipt> reviewRemote(String receiptNo, {required String decision, String? note});
 }
@@ -214,8 +257,15 @@ class ApiIncomingRepository implements IncomingRepository {
       InspectionResult.fromJson(await dio.postJson('${_receipt(receiptNo)}/inspections', data: input.toJson()));
 
   @override
-  Future<GoodsReceipt> complete(String receiptNo) async =>
-      GoodsReceipt.fromJson(await dio.postJson('${_receipt(receiptNo)}/complete'));
+  Future<GoodsReceipt> complete(String receiptNo, {int? adjustedDeliveredCount, String? discrepancyReason}) async =>
+      GoodsReceipt.fromJson(
+        await dio.postJson(
+          '${_receipt(receiptNo)}/complete',
+          data: (adjustedDeliveredCount == null && discrepancyReason == null)
+              ? null
+              : {'adjustedDeliveredCount': ?adjustedDeliveredCount, 'discrepancyReason': ?discrepancyReason},
+        ),
+      );
 
   @override
   Future<List<CrabUnit>> crabsOfBatch(String batchCode) async =>
@@ -229,6 +279,15 @@ class ApiIncomingRepository implements IncomingRepository {
       weightReadingToken: str(j, 'weightReadingToken'),
       stationCode: strOrNull(j, 'stationCode'),
     );
+  }
+
+  @override
+  Future<int> uploadScaleEvidence(String receiptNo, CapturedPhoto photo) async {
+    final j = await dio.postJson(
+      '${_receipt(receiptNo)}/scale-evidence',
+      data: FormData.fromMap({'file': photoPart(photo)}),
+    );
+    return intOf(j, 'evidenceId');
   }
 
   @override
@@ -293,8 +352,12 @@ class ReceiptController extends AsyncNotifier<GoodsReceipt> {
     return result;
   }
 
-  Future<GoodsReceipt> complete() async {
-    final done = await ref.read(incomingRepositoryProvider).complete(receiptNo);
+  Future<GoodsReceipt> complete({int? adjustedDeliveredCount, String? discrepancyReason}) async {
+    final done = await ref.read(incomingRepositoryProvider).complete(
+      receiptNo,
+      adjustedDeliveredCount: adjustedDeliveredCount,
+      discrepancyReason: discrepancyReason,
+    );
     if (ref.mounted) state = AsyncData(done);
     return done;
   }

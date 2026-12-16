@@ -219,7 +219,8 @@ class _CrabSheetState extends ConsumerState<_CrabSheet> {
             children: [
               KeyValueList(
                 rows: [
-                  ('Vùng xuất xứ', crab.originRegion),
+                  if ((crab.supplierName ?? '').isNotEmpty) ('Nhà cung cấp', crab.supplierName!),
+                  ('Vùng xuất xứ', crab.originNeedsReview ? 'Chưa khai riêng (cần rà soát)' : crab.originRegion),
                   ('Ngày thu', crab.harvestedOn == null ? null : formatDate(crab.harvestedOn!)),
                   ('Nhận vào tồn', crab.receivedAt == null ? null : formatDate(crab.receivedAt!)),
                   ('Độ trưởng thành', statusLabel('maturity', crab.maturity)),

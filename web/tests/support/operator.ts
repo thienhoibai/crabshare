@@ -121,6 +121,29 @@ export const batchDraft = batchOf({
   fundingOpenAt: null, fundingDeadline: null, preorderDeadline: null, costPlan: { ...costPlan, status: 'Draft', lockedAt: null },
   plannedSupplier: { partyId: 44, partyCode: 'PT-0044', legalName: 'Vựa cua Rạch Gốc', phone: '0912345678', verificationStatus: 'Verified' },
   canEdit: true, canSubmit: true, canCancel: true,
+  sourcingTermsVersion: 2,
+  supplierTerms: {
+    termsVersion: 1,
+    supplierPartyId: 10,
+    supplierName: 'Vựa cua Năm Căn',
+    supplierVerificationStatus: 'Verified',
+    supplierRoleActive: true,
+    inputWeightBracketId: '200-250',
+    inputMinWeightG: 200,
+    inputMaxWeightG: 250,
+    inputRepresentativeWeightG: 225,
+    pricePerKgVnd: 320_000,
+    plannedSeedBudgetVnd: 43_200_000,
+    replacementWindowHours: 24,
+    creditDays: 7,
+    priceValidUntil: null,
+    agreementDocId: 99,
+    agreementDocUrl: '/api/batches/P-2612-01/supplier-agreement-proof/99/file',
+    agreementStatus: 'Verified',
+    agreementNote: null,
+    agreedAt: null,
+    verifiedAt: null,
+  },
 })
 
 export const batches = [batch, batchRaising, batchFunding, batchDraft]
@@ -697,6 +720,20 @@ export function mockOperator(api: Api): void {
   api.get('/api/operator/tranches', disbursementTranches)
   api.get('/api/operator/contracts', [])
   api.get(/^\/api\/batches\/[^/]+\/goods-receipts$/, (call) => (codeIn(call) === batchRaising.batchCode ? goodsReceipts : []))
+  api.get(/^\/api\/batches\/[^/]+\/supplier-payables$/, (call) => ({
+    batchCode: codeIn(call),
+    settlementBasis: 'StandardCost',
+    sourcingPolicy: 'Legacy',
+    reminderDays: 2,
+    totalPrincipalVnd: 0,
+    totalVerifiedPaidVnd: 0,
+    totalPendingPaidVnd: 0,
+    totalRemainingVnd: 0,
+    overdueCount: 0,
+    dueSoonCount: 0,
+    missingHandoverDocCount: 0,
+    suppliers: [],
+  }))
   api.get(/^\/api\/batches\/[^/]+\/remote-intake-quota$/, {
     eligible: false,
     blockedReason: 'Cần kiểm trực tiếp OnSite tối thiểu 80% trước khi lập phiếu kiểm từ xa.',
@@ -718,6 +755,12 @@ export function mockOperator(api: Api): void {
 
   // Form soạn Lô P.
   api.get('/api/me/sites', sites)
+  api.get('/api/parameters', {
+    SupplierReplacementWindowHours: 24,
+    SupplierCreditDays: 7,
+    SupplierPayableReminderDays: 2,
+    RemoteIntakeSlaHours: 24,
+  })
   api.get('/api/parties/directory', (call) => (call.query.roleType === 'Supplier' ? crabSuppliers : offtakeBuyers))
   api.get('/api/specs', (call) => roeSpecs.filter((s) => !call.query.crabType || s.crabType === call.query.crabType))
   // Định mức chi phí RAS (V081): trả đúng giá trị mặc định như máy chủ.
@@ -749,6 +792,10 @@ export function mockOperator(api: Api): void {
   api.get(/^\/api\/batches\/[^/]+\/contract-preview\/content$/, (call) =>
     contractPreviewOf(batches.find((b) => b.batchCode === codeIn(call)) ?? batchDraft))
   api.get(/^\/api\/batches\/[^/]+\/contract-preview$/, file('%PDF-1.4\n', 'application/pdf'))
+  api.post(/^\/api\/batches\/[^/]+\/supplier-agreement-proof$/, (call) => ({
+    ...batchDraft,
+    batchCode: codeIn(call),
+  }))
 }
 
 /** Mọi trang của cổng người nuôi mà các spec operator-*, dashboard, boxes, production-logs, evidence-explanation, batches mở. */

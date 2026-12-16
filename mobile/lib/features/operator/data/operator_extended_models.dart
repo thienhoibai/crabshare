@@ -206,6 +206,33 @@ class ProcurementOrderItem {
     required this.unitPrice,
     required this.receivedCount,
     required this.status,
+    this.creditDays,
+    this.agreementRef,
+    this.plannedUnitPrice,
+    this.priceVarianceReason,
+    this.minWeightG,
+    this.maxWeightG,
+    this.isShortClosed = false,
+    this.sourcingTermsVersion = 1,
+    this.pendingCount = 0,
+    this.shortageCount = 0,
+    this.shortageStartedAt,
+    this.replacementDueAt,
+    this.shortageIncidentStatus,
+    this.shortageIncidentNote,
+    this.scheduledDate,
+    this.scheduledSlotCode,
+    this.scheduledSlotLabel,
+    this.scheduleVersion = 0,
+    this.scheduleStatus,
+    this.schedulePurpose,
+    this.scheduledQcResponseStatus,
+    this.scheduleSiteName,
+    this.scheduleSiteAddress,
+    this.scheduleIncidentNote,
+    this.scheduleIncidentAt,
+    this.availableToReceiveCount = 0,
+    this.lastOriginRegion,
   });
 
   final String poNo;
@@ -216,9 +243,37 @@ class ProcurementOrderItem {
   final int unitPrice;
   final int receivedCount;
   final String status;
+  final int? creditDays;
+  final String? agreementRef;
+  final int? plannedUnitPrice;
+  final String? priceVarianceReason;
+  final int? minWeightG;
+  final int? maxWeightG;
+  final bool isShortClosed;
+  final int sourcingTermsVersion;
+  final int pendingCount;
+  final int shortageCount;
+  final DateTime? shortageStartedAt;
+  final DateTime? replacementDueAt;
+  final String? shortageIncidentStatus;
+  final String? shortageIncidentNote;
+  final String? scheduledDate;
+  final String? scheduledSlotCode;
+  final String? scheduledSlotLabel;
+  final int scheduleVersion;
+  final String? scheduleStatus;
+  final String? schedulePurpose;
+  final String? scheduledQcResponseStatus;
+  final String? scheduleSiteName;
+  final String? scheduleSiteAddress;
+  final String? scheduleIncidentNote;
+  final DateTime? scheduleIncidentAt;
+  final int availableToReceiveCount;
+  final String? lastOriginRegion;
 
   int get totalAmount => quantity * unitPrice;
-  bool get canReceive => status != 'Cancelled' && status != 'Completed';
+  bool get isV2 => sourcingTermsVersion == 2;
+  bool get canReceive => (status == 'Ordered' || status == 'PartiallyReceived') && !isShortClosed;
 
   factory ProcurementOrderItem.fromJson(Json j) => ProcurementOrderItem(
     poNo: str(j, 'poNo'),
@@ -229,6 +284,33 @@ class ProcurementOrderItem {
     unitPrice: intOf(j, 'unitPrice'),
     receivedCount: intOf(j, 'receivedCount'),
     status: str(j, 'status'),
+    creditDays: intOrNull(j, 'creditDays'),
+    agreementRef: strOrNull(j, 'agreementRef'),
+    plannedUnitPrice: intOrNull(j, 'plannedUnitPrice'),
+    priceVarianceReason: strOrNull(j, 'priceVarianceReason'),
+    minWeightG: intOrNull(j, 'minWeightG'),
+    maxWeightG: intOrNull(j, 'maxWeightG'),
+    isShortClosed: boolOf(j, 'isShortClosed'),
+    sourcingTermsVersion: intOf(j, 'sourcingTermsVersion', 1),
+    pendingCount: intOf(j, 'pendingCount'),
+    shortageCount: intOf(j, 'shortageCount'),
+    shortageStartedAt: dateOrNull(j, 'shortageStartedAt'),
+    replacementDueAt: dateOrNull(j, 'replacementDueAt'),
+    shortageIncidentStatus: strOrNull(j, 'shortageIncidentStatus'),
+    shortageIncidentNote: strOrNull(j, 'shortageIncidentNote'),
+    scheduledDate: strOrNull(j, 'scheduledDate'),
+    scheduledSlotCode: strOrNull(j, 'scheduledSlotCode'),
+    scheduledSlotLabel: strOrNull(j, 'scheduledSlotLabel'),
+    scheduleVersion: intOf(j, 'scheduleVersion'),
+    scheduleStatus: strOrNull(j, 'scheduleStatus'),
+    schedulePurpose: strOrNull(j, 'schedulePurpose'),
+    scheduledQcResponseStatus: strOrNull(j, 'scheduledQcResponseStatus'),
+    scheduleSiteName: strOrNull(j, 'scheduleSiteName'),
+    scheduleSiteAddress: strOrNull(j, 'scheduleSiteAddress'),
+    scheduleIncidentNote: strOrNull(j, 'scheduleIncidentNote'),
+    scheduleIncidentAt: dateOrNull(j, 'scheduleIncidentAt'),
+    availableToReceiveCount: intOf(j, 'availableToReceiveCount'),
+    lastOriginRegion: strOrNull(j, 'lastOriginRegion'),
   );
 }
 
@@ -241,10 +323,11 @@ class GoodsReceiptItem {
     required this.harvestedOn,
     required this.declaredSpecies,
     required this.declaredCount,
-    required this.declaredWeightKg,
+    this.declaredWeightKg,
     required this.acceptedCount,
     required this.rejectedCount,
     required this.acceptedWeightG,
+    this.acceptedWeightExactG = 0,
     required this.status,
     this.qcUserId,
     this.receivedAt,
@@ -253,6 +336,12 @@ class GoodsReceiptItem {
     this.remoteSubmittedAt,
     this.remoteReviewDueAt,
     this.remoteReviewNote,
+    this.supplierName,
+    this.originNeedsReview = false,
+    this.handoverRef,
+    this.payableNo,
+    this.replacementDeliveredCount = 0,
+    this.uninspectedCount = 0,
   });
 
   final String receiptNo;
@@ -262,10 +351,11 @@ class GoodsReceiptItem {
   final DateTime? harvestedOn;
   final String declaredSpecies;
   final int declaredCount;
-  final double declaredWeightKg;
+  final double? declaredWeightKg;
   final int acceptedCount;
   final int rejectedCount;
   final double acceptedWeightG;
+  final double acceptedWeightExactG;
   final String status;
   final int? qcUserId;
   final DateTime? receivedAt;
@@ -274,6 +364,12 @@ class GoodsReceiptItem {
   final DateTime? remoteSubmittedAt;
   final DateTime? remoteReviewDueAt;
   final String? remoteReviewNote;
+  final String? supplierName;
+  final bool originNeedsReview;
+  final String? handoverRef;
+  final String? payableNo;
+  final int replacementDeliveredCount;
+  final int uninspectedCount;
 
   bool get isRemote => inspectionMode == 'Remote';
   int get checkedCount => acceptedCount + rejectedCount;
@@ -286,10 +382,11 @@ class GoodsReceiptItem {
     harvestedOn: dateOrNull(j, 'harvestedOn'),
     declaredSpecies: str(j, 'declaredSpecies'),
     declaredCount: intOf(j, 'declaredCount'),
-    declaredWeightKg: doubleOf(j, 'declaredWeightKg'),
+    declaredWeightKg: doubleOrNull(j, 'declaredWeightKg'),
     acceptedCount: intOf(j, 'acceptedCount'),
     rejectedCount: intOf(j, 'rejectedCount'),
     acceptedWeightG: doubleOf(j, 'acceptedWeightG'),
+    acceptedWeightExactG: doubleOf(j, 'acceptedWeightExactG'),
     status: str(j, 'status'),
     qcUserId: intOrNull(j, 'qcUserId'),
     receivedAt: dateOrNull(j, 'receivedAt'),
@@ -298,6 +395,12 @@ class GoodsReceiptItem {
     remoteSubmittedAt: dateOrNull(j, 'remoteSubmittedAt'),
     remoteReviewDueAt: dateOrNull(j, 'remoteReviewDueAt'),
     remoteReviewNote: strOrNull(j, 'remoteReviewNote'),
+    supplierName: strOrNull(j, 'supplierName'),
+    originNeedsReview: boolOf(j, 'originNeedsReview'),
+    handoverRef: strOrNull(j, 'handoverRef'),
+    payableNo: strOrNull(j, 'payableNo'),
+    replacementDeliveredCount: intOf(j, 'replacementDeliveredCount'),
+    uninspectedCount: intOf(j, 'uninspectedCount'),
   );
 }
 
@@ -1342,6 +1445,10 @@ class BatchDetailModel {
     this.minPreorderRatioPct,
     this.sourcingLeadDays = 3,
     this.plannedSupplier,
+    this.sourcingPolicy = 'Legacy',
+    this.sourcingTermsVersion = 1,
+    this.supplierTerms,
+    this.allowRestock = true,
   });
 
   /// Nơi bán cua đầu vào người nuôi khai khi tạo Lô (tên, số điện thoại).
@@ -1380,6 +1487,12 @@ class BatchDetailModel {
   final BatchCostPlanModel? costPlan;
   final double? minPreorderRatioPct;
   final int sourcingLeadDays;
+  final String sourcingPolicy;
+  final int sourcingTermsVersion;
+  final SupplierTermsSummaryModel? supplierTerms;
+  final bool allowRestock;
+
+  bool get isSingleSupplierV2 => sourcingTermsVersion == 2;
 
   factory BatchDetailModel.fromJson(Json j) {
     final site = j['dispatchSite'] as Json?;
@@ -1422,6 +1535,223 @@ class BatchDetailModel {
       plannedSupplier: j['plannedSupplier'] is Json
           ? DirectoryParty.fromJson({'partyType': 'Supplier', ...asJson(j['plannedSupplier'])})
           : null,
+      sourcingPolicy: str(j, 'sourcingPolicy', 'Legacy'),
+      sourcingTermsVersion: intOf(j, 'sourcingTermsVersion', 1),
+      supplierTerms: j['supplierTerms'] is Json ? SupplierTermsSummaryModel.fromJson(asJson(j['supplierTerms'])) : null,
+      allowRestock: boolOf(j, 'allowRestock', true),
     );
   }
+}
+
+class SupplierTermsSummaryModel {
+  const SupplierTermsSummaryModel({
+    required this.termsVersion,
+    this.supplierPartyId,
+    this.supplierName,
+    this.supplierVerificationStatus,
+    this.supplierRoleActive = false,
+    this.inputWeightBracketId,
+    this.inputMinWeightG,
+    this.inputMaxWeightG,
+    this.inputRepresentativeWeightG,
+    this.pricePerKgVnd,
+    this.plannedSeedBudgetVnd,
+    this.replacementWindowHours,
+    this.creditDays,
+    this.priceValidUntil,
+    this.agreementDocId,
+    this.agreementStatus,
+    this.agreementNote,
+  });
+
+  final int termsVersion;
+  final int? supplierPartyId;
+  final String? supplierName;
+  final String? supplierVerificationStatus;
+  final bool supplierRoleActive;
+  final String? inputWeightBracketId;
+  final int? inputMinWeightG;
+  final int? inputMaxWeightG;
+  final int? inputRepresentativeWeightG;
+  final int? pricePerKgVnd;
+  final int? plannedSeedBudgetVnd;
+  final int? replacementWindowHours;
+  final int? creditDays;
+  final String? priceValidUntil;
+  final int? agreementDocId;
+  final String? agreementStatus;
+  final String? agreementNote;
+
+  factory SupplierTermsSummaryModel.fromJson(Json j) => SupplierTermsSummaryModel(
+    termsVersion: intOf(j, 'termsVersion', 1),
+    supplierPartyId: intOrNull(j, 'supplierPartyId'),
+    supplierName: strOrNull(j, 'supplierName'),
+    supplierVerificationStatus: strOrNull(j, 'supplierVerificationStatus'),
+    supplierRoleActive: boolOf(j, 'supplierRoleActive'),
+    inputWeightBracketId: strOrNull(j, 'inputWeightBracketId'),
+    inputMinWeightG: intOrNull(j, 'inputMinWeightG'),
+    inputMaxWeightG: intOrNull(j, 'inputMaxWeightG'),
+    inputRepresentativeWeightG: intOrNull(j, 'inputRepresentativeWeightG'),
+    pricePerKgVnd: intOrNull(j, 'pricePerKgVnd'),
+    plannedSeedBudgetVnd: intOrNull(j, 'plannedSeedBudgetVnd'),
+    replacementWindowHours: intOrNull(j, 'replacementWindowHours'),
+    creditDays: intOrNull(j, 'creditDays'),
+    priceValidUntil: strOrNull(j, 'priceValidUntil'),
+    agreementDocId: intOrNull(j, 'agreementDocId'),
+    agreementStatus: strOrNull(j, 'agreementStatus'),
+    agreementNote: strOrNull(j, 'agreementNote'),
+  );
+}
+
+class QcScheduleSlotOption {
+  const QcScheduleSlotOption({
+    required this.slotCode,
+    required this.label,
+    required this.available,
+  });
+
+  final String slotCode;
+  final String label;
+  final bool available;
+
+  factory QcScheduleSlotOption.fromJson(Json j) => QcScheduleSlotOption(
+    slotCode: str(j, 'slotCode'),
+    label: str(j, 'label'),
+    available: boolOf(j, 'available'),
+  );
+}
+
+class ScheduleSlotsResult {
+  const ScheduleSlotsResult({
+    this.date,
+    this.slots = const [],
+    this.recommendedSlotCode,
+  });
+
+  final String? date;
+  final List<QcScheduleSlotOption> slots;
+  final String? recommendedSlotCode;
+
+  factory ScheduleSlotsResult.fromJson(Json j) => ScheduleSlotsResult(
+    date: strOrNull(j, 'date'),
+    slots: [for (final s in asJsonList(j['slots'])) QcScheduleSlotOption.fromJson(s)],
+    recommendedSlotCode: strOrNull(j, 'recommendedSlotCode'),
+  );
+}
+
+class SourcingConfirmPreviewModel {
+  const SourcingConfirmPreviewModel({
+    required this.termsVersion,
+    required this.sourcingTermsVersion,
+    this.supplierPartyId,
+    this.supplierName,
+    this.supplierVerificationStatus,
+    required this.fundedQuantity,
+    this.inputWeightBracketId,
+    this.minWeightG,
+    this.maxWeightG,
+    this.representativeWeightG,
+    required this.pricePerKgVnd,
+    required this.estimatedWeightKg,
+    required this.seedBudgetVnd,
+    required this.replacementWindowHours,
+    required this.creditDays,
+    this.expectedDeliveryDate,
+    this.priceValidUntil,
+    required this.canConfirm,
+    this.blockedReason,
+    this.existingPoNo,
+    this.receivingSiteId,
+    this.receivingSiteName,
+    this.receivingSiteAddress,
+    this.availableSlots = const [],
+    this.recommendedSlotCode,
+  });
+
+  final int termsVersion;
+  final int sourcingTermsVersion;
+  final int? supplierPartyId;
+  final String? supplierName;
+  final String? supplierVerificationStatus;
+  final int fundedQuantity;
+  final String? inputWeightBracketId;
+  final int? minWeightG;
+  final int? maxWeightG;
+  final int? representativeWeightG;
+  final int pricePerKgVnd;
+  final double estimatedWeightKg;
+  final int seedBudgetVnd;
+  final int replacementWindowHours;
+  final int creditDays;
+  final String? expectedDeliveryDate;
+  final String? priceValidUntil;
+  final bool canConfirm;
+  final String? blockedReason;
+  final String? existingPoNo;
+  final int? receivingSiteId;
+  final String? receivingSiteName;
+  final String? receivingSiteAddress;
+  final List<QcScheduleSlotOption> availableSlots;
+  final String? recommendedSlotCode;
+
+  factory SourcingConfirmPreviewModel.fromJson(Json j) => SourcingConfirmPreviewModel(
+    termsVersion: intOf(j, 'termsVersion', 1),
+    sourcingTermsVersion: intOf(j, 'sourcingTermsVersion', 2),
+    supplierPartyId: intOrNull(j, 'supplierPartyId'),
+    supplierName: strOrNull(j, 'supplierName'),
+    supplierVerificationStatus: strOrNull(j, 'supplierVerificationStatus'),
+    fundedQuantity: intOf(j, 'fundedQuantity'),
+    inputWeightBracketId: strOrNull(j, 'inputWeightBracketId'),
+    minWeightG: intOrNull(j, 'minWeightG'),
+    maxWeightG: intOrNull(j, 'maxWeightG'),
+    representativeWeightG: intOrNull(j, 'representativeWeightG'),
+    pricePerKgVnd: intOf(j, 'pricePerKgVnd'),
+    estimatedWeightKg: doubleOf(j, 'estimatedWeightKg'),
+    seedBudgetVnd: intOf(j, 'seedBudgetVnd'),
+    replacementWindowHours: intOf(j, 'replacementWindowHours', 24),
+    creditDays: intOf(j, 'creditDays', 7),
+    expectedDeliveryDate: strOrNull(j, 'expectedDeliveryDate'),
+    priceValidUntil: strOrNull(j, 'priceValidUntil'),
+    canConfirm: boolOf(j, 'canConfirm'),
+    blockedReason: strOrNull(j, 'blockedReason'),
+    existingPoNo: strOrNull(j, 'existingPoNo'),
+    receivingSiteId: intOrNull(j, 'receivingSiteId'),
+    receivingSiteName: strOrNull(j, 'receivingSiteName'),
+    receivingSiteAddress: strOrNull(j, 'receivingSiteAddress'),
+    availableSlots: [for (final s in asJsonList(j['availableSlots'])) QcScheduleSlotOption.fromJson(s)],
+    recommendedSlotCode: strOrNull(j, 'recommendedSlotCode'),
+  );
+}
+
+class BatchSupplierPayablesModel {
+  const BatchSupplierPayablesModel({
+    this.sourcingTermsVersion = 1,
+    this.seedBudgetVnd = 0,
+    this.netPayableVnd = 0,
+    this.operatorOverageVnd = 0,
+    this.underBudgetVnd = 0,
+    this.isProvisional = false,
+    this.totalPrincipalVnd = 0,
+    this.totalRemainingVnd = 0,
+  });
+
+  final int sourcingTermsVersion;
+  final int seedBudgetVnd;
+  final int netPayableVnd;
+  final int operatorOverageVnd;
+  final int underBudgetVnd;
+  final bool isProvisional;
+  final int totalPrincipalVnd;
+  final int totalRemainingVnd;
+
+  factory BatchSupplierPayablesModel.fromJson(Json j) => BatchSupplierPayablesModel(
+    sourcingTermsVersion: intOf(j, 'sourcingTermsVersion', 1),
+    seedBudgetVnd: intOf(j, 'seedBudgetVnd'),
+    netPayableVnd: intOf(j, 'netPayableVnd'),
+    operatorOverageVnd: intOf(j, 'operatorOverageVnd'),
+    underBudgetVnd: intOf(j, 'underBudgetVnd'),
+    isProvisional: boolOf(j, 'isProvisional'),
+    totalPrincipalVnd: intOf(j, 'totalPrincipalVnd'),
+    totalRemainingVnd: intOf(j, 'totalRemainingVnd'),
+  );
 }

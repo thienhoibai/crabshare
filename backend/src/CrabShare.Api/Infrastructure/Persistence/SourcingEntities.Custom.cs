@@ -36,6 +36,32 @@ public sealed class ProcurementOrder : SupplyRecord
     [Column("quantity")] public int Quantity { get; set; }
     [Column("unit_price"), Precision(18, 0)] public decimal UnitPrice { get; set; }
     [Column("expected_delivery_date")] public DateOnly? ExpectedDeliveryDate { get; set; }
+    [Column("credit_days")] public int? CreditDays { get; set; }
+    [Column("agreement_ref"), MaxLength(120)] public string? AgreementRef { get; set; }
+    [Column("payment_terms"), MaxLength(120)] public string? PaymentTerms { get; set; }
+    [Column("planned_unit_price"), Precision(18, 0)] public decimal? PlannedUnitPrice { get; set; }
+    [Column("min_weight_g")] public int? MinWeightG { get; set; }
+    [Column("max_weight_g")] public int? MaxWeightG { get; set; }
+    [Column("price_variance_reason"), MaxLength(500)] public string? PriceVarianceReason { get; set; }
+    [Column("sourcing_terms_version")] public byte SourcingTermsVersion { get; set; } = 1;
+    [Column("terms_version_no")] public int? TermsVersionNo { get; set; }
+    [Column("replacement_window_hours")] public int? ReplacementWindowHours { get; set; }
+    [Column("shortage_started_at"), Precision(3)] public DateTimeOffset? ShortageStartedAt { get; set; }
+    [Column("replacement_due_at"), Precision(3)] public DateTimeOffset? ReplacementDueAt { get; set; }
+    [Column("shortage_incident_status"), MaxLength(30), Unicode(false)] public string? ShortageIncidentStatus { get; set; }
+    [Column("shortage_incident_note"), MaxLength(500)] public string? ShortageIncidentNote { get; set; }
+    [Column("shortage_incident_resolved_by")] public long? ShortageIncidentResolvedBy { get; set; }
+    [Column("shortage_incident_resolved_at"), Precision(3)] public DateTimeOffset? ShortageIncidentResolvedAt { get; set; }
+    [Column("confirm_idempotency_key"), MaxLength(80), Unicode(false)] public string? ConfirmIdempotencyKey { get; set; }
+    [Column("scheduled_date")] public DateOnly? ScheduledDate { get; set; }
+    [Column("scheduled_slot_code"), MaxLength(20), Unicode(false)] public string? ScheduledSlotCode { get; set; }
+    [Column("schedule_site_id")] public long? ScheduleSiteId { get; set; }
+    [Column("schedule_version")] public int ScheduleVersion { get; set; }
+    [Column("schedule_status"), MaxLength(30), Unicode(false)] public string? ScheduleStatus { get; set; }
+    [Column("schedule_purpose"), MaxLength(20), Unicode(false)] public string? SchedulePurpose { get; set; }
+    [Column("schedule_incident_note"), MaxLength(500)] public string? ScheduleIncidentNote { get; set; }
+    [Column("schedule_incident_at"), Precision(3)] public DateTimeOffset? ScheduleIncidentAt { get; set; }
+    [Column("schedule_incident_evidence_id")] public long? ScheduleIncidentEvidenceId { get; set; }
     [Column("status"), MaxLength(20), Unicode(false)] public string Status { get; set; } = "Ordered";
     [Column("created_by")] public long CreatedBy { get; set; }
     [Column("created_at"), Precision(3)] public DateTimeOffset CreatedAt { get; set; }
@@ -48,10 +74,12 @@ public sealed class SupplyLot : SupplyRecord
     [Column("procurement_order_id")] public long ProcurementOrderId { get; set; }
     [Column("batch_id")] public long BatchId { get; set; }
     [Column("origin_region"), MaxLength(150)] public string OriginRegion { get; set; } = "";
+    [Column("origin_needs_review")] public bool OriginNeedsReview { get; set; }
     [Column("harvested_on")] public DateOnly HarvestedOn { get; set; }
     [Column("declared_species"), MaxLength(60)] public string DeclaredSpecies { get; set; } = "";
     [Column("declared_count")] public int DeclaredCount { get; set; }
-    [Column("declared_weight_kg"), Precision(12, 3)] public decimal DeclaredWeightKg { get; set; }
+    [Column("declared_weight_kg"), Precision(12, 3)] public decimal? DeclaredWeightKg { get; set; }
+    [Column("sourcing_terms_version")] public byte SourcingTermsVersion { get; set; } = 1;
     [Column("trace_status"), MaxLength(20), Unicode(false)] public string TraceStatus { get; set; } = "Declared";
     [Column("created_at"), Precision(3)] public DateTimeOffset CreatedAt { get; set; }
 }
@@ -67,7 +95,10 @@ public sealed class GoodsReceipt : SupplyRecord
     [Column("qc_user_id")] public long? QcUserId { get; set; }
     [Column("accepted_count")] public int AcceptedCount { get; set; }
     [Column("rejected_count")] public int RejectedCount { get; set; }
+    [Column("replacement_delivered_count")] public int? ReplacementDeliveredCount { get; set; }
+    [Column("uninspected_count")] public int? UninspectedCount { get; set; }
     [Column("accepted_weight_g")] public long AcceptedWeightG { get; set; }
+    [Column("accepted_weight_exact_g"), Precision(12, 1)] public decimal? AcceptedWeightExactG { get; set; }
     /// <summary>Inspecting, PendingVerification, Flagged, Completed, Cancelled.</summary>
     [Column("status"), MaxLength(20), Unicode(false)] public string Status { get; set; } = "Inspecting";
     /// <summary>OnSite, Remote.</summary>
@@ -76,8 +107,125 @@ public sealed class GoodsReceipt : SupplyRecord
     [Column("remote_review_due_at"), Precision(3)] public DateTimeOffset? RemoteReviewDueAt { get; set; }
     [Column("remote_review_note"), MaxLength(500)] public string? RemoteReviewNote { get; set; }
     [Column("completed_at"), Precision(3)] public DateTimeOffset? CompletedAt { get; set; }
+    [Column("close_reason"), MaxLength(300)] public string? CloseReason { get; set; }
+    [Column("closed_by")] public long? ClosedBy { get; set; }
+    [Column("handover_ref"), MaxLength(120)] public string? HandoverRef { get; set; }
+    [Column("is_replacement_delivery")] public bool IsReplacementDelivery { get; set; }
+    [Column("verified_delivered_at"), Precision(3)] public DateTimeOffset? VerifiedDeliveredAt { get; set; }
+    [Column("delivery_timeliness"), MaxLength(25), Unicode(false)] public string? DeliveryTimeliness { get; set; }
+    [Column("receipt_idempotency_key"), MaxLength(80), Unicode(false)] public string? ReceiptIdempotencyKey { get; set; }
+    [Column("source_schedule_assignment_id")] public long? SourceScheduleAssignmentId { get; set; }
     [Column("note"), MaxLength(300)] public string? Note { get; set; }
     [Column("created_at"), Precision(3)] public DateTimeOffset CreatedAt { get; set; }
+}
+
+/// <summary>Khoản công nợ phải trả vựa phát sinh theo từng phiếu nhận Completed có số đạt &gt; 0.</summary>
+public sealed class SupplierPayable : SupplyRecord
+{
+    [Column("payable_no"), MaxLength(24), Unicode(false)] public string PayableNo { get; set; } = "";
+    [Column("parent_supply_record_id")] public long ParentSupplyRecordId { get; set; }
+    [Column("related_supply_record_id")] public long? RelatedSupplyRecordId { get; set; }
+    [Column("batch_id")] public long BatchId { get; set; }
+    [Column("supplier_party_id")] public long SupplierPartyId { get; set; }
+    [Column("accepted_count")] public int AcceptedCount { get; set; }
+    [Column("accepted_weight_exact_g"), Precision(12, 1)] public decimal? AcceptedWeightExactG { get; set; }
+    [Column("unit_price"), Precision(18, 0)] public decimal UnitPrice { get; set; }
+    [Column("principal_amount_vnd"), Precision(18, 0)] public decimal PrincipalAmountVnd { get; set; }
+    [Column("completed_at"), Precision(3)] public DateTimeOffset? CompletedAt { get; set; }
+    [Column("credit_days")] public int? CreditDays { get; set; }
+    [Column("original_due_date")] public DateOnly OriginalDueDate { get; set; }
+    [Column("effective_due_date")] public DateOnly EffectiveDueDate { get; set; }
+    [Column("cost_actual_id")] public long? CostActualId { get; set; }
+    [Column("supplier_verified_handover")] public bool SupplierVerifiedHandover { get; set; }
+    [Column("reconciliation_flag"), MaxLength(30), Unicode(false)] public string? ReconciliationFlag { get; set; }
+    [Column("row_version")] public int RowVersion { get; set; } = 1;
+    [Column("created_at"), Precision(3)] public DateTimeOffset CreatedAt { get; set; }
+    [Column("updated_at"), Precision(3)] public DateTimeOffset UpdatedAt { get; set; }
+}
+
+/// <summary>Giao dịch báo đã trả vựa ngoài hệ thống; chờ Admin kiểm chứng từ trước khi giảm nợ.</summary>
+public sealed class SupplierPayment : SupplyRecord
+{
+    [Column("payment_no"), MaxLength(24), Unicode(false)] public string PaymentNo { get; set; } = "";
+    [Column("parent_supply_record_id")] public long ParentSupplyRecordId { get; set; }
+    [Column("batch_id")] public long BatchId { get; set; }
+    [Column("supplier_party_id")] public long SupplierPartyId { get; set; }
+    [Column("amount_vnd"), Precision(18, 0)] public decimal? AmountVnd { get; set; }
+    [Column("paid_at"), Precision(3)] public DateTimeOffset PaidAt { get; set; }
+    [Column("payment_method"), MaxLength(30), Unicode(false)] public string PaymentMethod { get; set; } = "BankTransfer";
+    [Column("payment_reference"), MaxLength(120)] public string? PaymentReference { get; set; }
+    [Column("idempotency_key"), MaxLength(80), Unicode(false)] public string? IdempotencyKey { get; set; }
+    [Column("proof_kind"), MaxLength(30), Unicode(false)] public string? ProofKind { get; set; }
+    [Column("is_operator_advance")] public bool IsOperatorAdvance { get; set; }
+    [Column("review_status"), MaxLength(25), Unicode(false)] public string? ReviewStatus { get; set; }
+    [Column("submitted_by")] public long SubmittedBy { get; set; }
+    [Column("reviewed_by")] public long? ReviewedBy { get; set; }
+    [Column("reviewed_at"), Precision(3)] public DateTimeOffset? ReviewedAt { get; set; }
+    [Column("review_note"), MaxLength(500)] public string? ReviewNote { get; set; }
+    [Column("row_version")] public int RowVersion { get; set; } = 1;
+    [Column("note"), MaxLength(300)] public string? Note { get; set; }
+    [Column("created_at"), Precision(3)] public DateTimeOffset CreatedAt { get; set; }
+    [Column("updated_at"), Precision(3)] public DateTimeOffset UpdatedAt { get; set; }
+}
+
+/// <summary>Đề nghị gia hạn, giảm trừ hoặc đảo ghi nhận trên khoản công nợ vựa.</summary>
+public sealed class PayableAdjustment : SupplyRecord
+{
+    [Column("adjustment_no"), MaxLength(24), Unicode(false)] public string AdjustmentNo { get; set; } = "";
+    [Column("parent_supply_record_id")] public long ParentSupplyRecordId { get; set; }
+    [Column("related_supply_record_id")] public long? RelatedSupplyRecordId { get; set; }
+    [Column("batch_id")] public long BatchId { get; set; }
+    [Column("supplier_party_id")] public long SupplierPartyId { get; set; }
+    [Column("adjustment_kind"), MaxLength(30), Unicode(false)] public string AdjustmentKind { get; set; } = "";
+    [Column("amount_vnd"), Precision(18, 0)] public decimal? AmountVnd { get; set; }
+    [Column("before_due_date")] public DateOnly? BeforeDueDate { get; set; }
+    [Column("after_due_date")] public DateOnly? AfterDueDate { get; set; }
+    [Column("reason"), MaxLength(500)] public string? Reason { get; set; }
+    [Column("review_status"), MaxLength(25), Unicode(false)] public string? ReviewStatus { get; set; }
+    [Column("submitted_by")] public long SubmittedBy { get; set; }
+    [Column("reviewed_by")] public long? ReviewedBy { get; set; }
+    [Column("reviewed_at"), Precision(3)] public DateTimeOffset? ReviewedAt { get; set; }
+    [Column("review_note"), MaxLength(500)] public string? ReviewNote { get; set; }
+    [Column("row_version")] public int RowVersion { get; set; } = 1;
+    [Column("created_at"), Precision(3)] public DateTimeOffset CreatedAt { get; set; }
+    [Column("updated_at"), Precision(3)] public DateTimeOffset UpdatedAt { get; set; }
+}
+
+/// <summary>Chứng từ thoả thuận vựa, bàn giao, chuyển khoản, biên nhận hoặc giải trình gắn với lô / công nợ / báo trả / điều chỉnh.</summary>
+public sealed class SupplierDocument : SupplyRecord
+{
+    [Column("parent_supply_record_id")] public long? ParentSupplyRecordId { get; set; }
+    [Column("related_supply_record_id")] public long? RelatedSupplyRecordId { get; set; }
+    [Column("batch_id")] public long BatchId { get; set; }
+    [Column("supplier_party_id")] public long? SupplierPartyId { get; set; }
+    [Column("doc_kind"), MaxLength(30), Unicode(false)] public string DocKind { get; set; } = "";
+    [Column("file_uri"), MaxLength(500)] public string FileUri { get; set; } = "";
+    [Column("content_type"), MaxLength(100), Unicode(false)] public string ContentType { get; set; } = "";
+    [Column("file_size_bytes")] public long FileSizeBytes { get; set; }
+    [Column("sha256"), MaxLength(64), Unicode(false)] public string Sha256 { get; set; } = "";
+    [Column("uploaded_by")] public long UploadedBy { get; set; }
+    [Column("note"), MaxLength(300)] public string? Note { get; set; }
+    [Column("created_at"), Precision(3)] public DateTimeOffset CreatedAt { get; set; }
+}
+
+/// <summary>Hồ sơ ngoại lệ thiếu ảnh thả cho đúng một con cua đã nghiệm thu nhưng chết trước khi có ảnh thả.</summary>
+public sealed class IntakeException : SupplyRecord
+{
+    [Column("exception_no"), MaxLength(24), Unicode(false)] public string ExceptionNo { get; set; } = "";
+    [Column("parent_supply_record_id")] public long ParentSupplyRecordId { get; set; }
+    [Column("batch_id")] public long BatchId { get; set; }
+    [Column("crab_unit_id")] public long CrabUnitId { get; set; }
+    [Column("mortality_event_id")] public long MortalityEventId { get; set; }
+    [Column("evidence_id")] public long EvidenceId { get; set; }
+    [Column("reason"), MaxLength(500)] public string? Reason { get; set; }
+    [Column("review_status"), MaxLength(25), Unicode(false)] public string? ReviewStatus { get; set; }
+    [Column("submitted_by")] public long SubmittedBy { get; set; }
+    [Column("reviewed_by")] public long? ReviewedBy { get; set; }
+    [Column("reviewed_at"), Precision(3)] public DateTimeOffset? ReviewedAt { get; set; }
+    [Column("review_note"), MaxLength(500)] public string? ReviewNote { get; set; }
+    [Column("row_version")] public int RowVersion { get; set; } = 1;
+    [Column("created_at"), Precision(3)] public DateTimeOffset CreatedAt { get; set; }
+    [Column("updated_at"), Precision(3)] public DateTimeOffset UpdatedAt { get; set; }
 }
 
 [Table("crab_unit")]
@@ -122,6 +270,18 @@ public sealed class QcAssignment : QcRecord
     [Column("assigned_at"), Precision(3)] public DateTimeOffset AssignedAt { get; set; }
     [Column("status"), MaxLength(20), Unicode(false)] public string Status { get; set; } = "Assigned";
     [Column("completed_at"), Precision(3)] public DateTimeOffset? CompletedAt { get; set; }
+    [Column("scheduled_date")] public DateOnly? ScheduledDate { get; set; }
+    [Column("scheduled_slot_code"), MaxLength(20), Unicode(false)] public string? ScheduledSlotCode { get; set; }
+    [Column("schedule_site_id")] public long? ScheduleSiteId { get; set; }
+    [Column("schedule_version")] public int? ScheduleVersion { get; set; }
+    [Column("schedule_purpose"), MaxLength(20), Unicode(false)] public string? SchedulePurpose { get; set; }
+    /// <summary>Pending, Accepted, Declined.</summary>
+    [Column("response_status"), MaxLength(20), Unicode(false)] public string? ResponseStatus { get; set; }
+    [Column("responded_at"), Precision(3)] public DateTimeOffset? RespondedAt { get; set; }
+    [Column("responded_by")] public long? RespondedBy { get; set; }
+    [Column("change_reason"), MaxLength(500)] public string? ChangeReason { get; set; }
+    [Column("linked_po_id")] public long? LinkedPoId { get; set; }
+    [Column("linked_receipt_id")] public long? LinkedReceiptId { get; set; }
 }
 
 public sealed class QcInspection : QcRecord
@@ -149,6 +309,13 @@ public sealed class QcInspection : QcRecord
     /// <summary>Accepted, Rejected, Hold.</summary>
     [Column("conclusion"), MaxLength(20), Unicode(false)] public string Conclusion { get; set; } = "";
     [Column("reject_reason"), MaxLength(300)] public string? RejectReason { get; set; }
+    [Column("replaces_inspection_id")] public long? ReplacesInspectionId { get; set; }
+    /// <summary>ReturnedToSupplier, Destroyed, ReplacedInPlace.</summary>
+    [Column("rejection_disposition"), MaxLength(20), Unicode(false)] public string? RejectionDisposition { get; set; }
+    /// <summary>GradeAi, ExternalScale.</summary>
+    [Column("weight_source"), MaxLength(20), Unicode(false)] public string? WeightSource { get; set; }
+    [Column("external_scale_reason"), MaxLength(300)] public string? ExternalScaleReason { get; set; }
+    [Column("tare_weight_g"), Precision(7, 1)] public decimal? TareWeightG { get; set; }
     [Column("created_at"), Precision(3)] public DateTimeOffset CreatedAt { get; set; }
 }
 

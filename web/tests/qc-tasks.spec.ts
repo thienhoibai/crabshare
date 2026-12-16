@@ -164,3 +164,65 @@ test('việc mới được phân tự hiện sau một phút, không cần tả
   await expect(valueOf(main, 'Thăm trại giữa vụ').getByRole('link')).toHaveText('1')
   expect(api.sent('GET', '/api/qc/tasks')).toHaveLength(2)
 })
+
+test('lịch kiểm đơn mua nguồn V2 hiển thị trước khi có phiếu nhận và cho phép Nhận lịch hoặc Từ chối kèm lý do', async ({ page, api }) => {
+  const poScheduleTask: QcTaskResponse = {
+    assignmentId: 555,
+    kind: 'IncomingInspection',
+    batchCode: batchIncoming.batchCode,
+    targetType: 'ProcurementOrder',
+    targetId: 99,
+    assignedAt: hoursAgo(0.5),
+    poNo: 'PO-V2-01',
+    scheduledDate: '2026-12-20',
+    scheduledSlotCode: 'S08_10',
+    scheduledSlotLabel: '08:00–10:00',
+    scheduleVersion: 1,
+    schedulePurpose: 'Initial',
+    responseStatus: 'Pending',
+    expectedCount: 40,
+    supplierName: 'Vựa cua Long Bình',
+    inspectionMode: 'OnSite',
+    location: taskIncoming.location,
+  }
+  api.get('/api/qc/tasks', [poScheduleTask])
+  api.get(`/api/batches/${batchIncoming.batchCode}/goods-receipts`, [])
+  let currentResponse = 'Pending'
+  api.post('/api/qc/assignments/555/respond', (call) => {
+    const body = call.body as { decision: string; scheduleVersion: number; reason?: string }
+    currentResponse = body.decision === 'Accept' ? 'Accepted' : 'Declined'
+    return {
+      assignmentId: 555,
+      poNo: 'PO-V2-01',
+      decision: body.decision,
+      scheduleVersion: body.scheduleVersion,
+      scheduleStatus: body.decision === 'Accept' ? 'Confirmed' : 'PendingQcResponse',
+    }
+  })
+
+  await page.goto('/qc')
+  const main = page.getByRole('main')
+  await expect(main.getByText('PO-V2-01')).toBeVisible()
+  await expect(main.getByText(/08:00–10:00/)).toBeVisible()
+  await expect(main.getByText(/Dự kiến 40 con/)).toBeVisible()
+
+  await main.getByRole('button', { name: 'Từ chối' }).click()
+  const declineDialog = page.getByRole('dialog', { name: 'Từ chối lịch kiểm đầu vào' })
+  await declineDialog.getByLabel('Lý do từ chối lịch').fill('Bận kiểm trạm khác')
+  await declineDialog.getByRole('button', { name: 'Xác nhận từ chối' }).click()
+  await expect.poll(() => api.sent('POST', '/api/qc/assignments/555/respond').length).toBe(1)
+  expect(api.sent('POST', '/api/qc/assignments/555/respond')[0]?.body).toEqual({
+    decision: 'Decline',
+    scheduleVersion: 1,
+    reason: 'Bận kiểm trạm khác',
+  })
+
+  // Trường hợp QC bấm Nhận lịch
+  await main.getByRole('button', { name: 'Nhận lịch' }).click()
+  await expect.poll(() => api.sent('POST', '/api/qc/assignments/555/respond').length).toBe(2)
+  expect(api.sent('POST', '/api/qc/assignments/555/respond')[1]?.body).toEqual({
+    decision: 'Accept',
+    scheduleVersion: 1,
+  })
+  expect(currentResponse).toBe('Accepted')
+})

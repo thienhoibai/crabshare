@@ -225,6 +225,8 @@ public sealed class FundingCloseService(AppDbContext db, IAuditLog audit, TimePr
         batch.Status = "Sourcing";
         batch.SourcingStartedAt = now;
         batch.UpdatedAt = now;
+        if (batch.IsSingleSupplierV2() && batch.SupplierPriceValidUntil is { } validUntil && batch.ExpectedReceiptDate is { } expDate && expDate > validUntil)
+            batch.SupplierAgreementStatus = "ReconfirmationRequired";
 
         // BR-146: số tiền mốc = tỷ lệ của mốc × Chi phí chuẩn mỗi con × số con được cấp vốn; mốc cuối nhận phần làm tròn.
         var plan = await db.StandardCostTranchePlans.AsNoTracking()
