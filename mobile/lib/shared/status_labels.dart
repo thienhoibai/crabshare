@@ -116,6 +116,7 @@ const Map<String, Map<String, (String, Tone)>> _maps = {
     'CaliperRequired': ('Cần đo thước kẹp', Tone.warn),
     'SensoryPending': ('Chờ kiểm cảm quan', Tone.info),
     'QcHold': ('Kiểm phẩm giữ lại', Tone.danger),
+    'WeightSuspect': ('Khối lượng bất thường', Tone.danger),
   },
   'measureMethod': {
     'Scale': ('Cân của trạm', Tone.mute),

@@ -55,6 +55,9 @@ export function StationGrading({ crabType, session, activeOpen, data, error, onR
           </div>
           <GradingRulesHelp crabType={crabType} version={decision?.ruleSetVersion} />
           {!decision && <p className="ga-grading-notice">Lượt này chưa có đề xuất phân hạng. Kiểm tra trạng thái nhận dữ liệu và xử lý ảnh trong chi tiết lượt đo.</p>}
+          {decision?.holdReasons.includes('WeightSuspect') && <p className="ga-grading-notice" role="alert"><strong>Khối lượng từ cân trạm bất thường
+            ({number(saved.session.weightG, 1)} g).</strong> Số cân dưới 30 g, trên 1.000 g (hiếm với cua thương phẩm) hoặc không khớp chiều dài mai đo được. Kiểm tra cân của trạm rồi đo lại,
+            hoặc cân tay. Nếu giữ kết quả này, kiểm phẩm sẽ thấy cờ cảnh báo khi duyệt.</p>}
           {decision?.proposedSize === 'OUT' && <p className="ga-grading-notice">Khối lượng ngoài quy cách của lô. Chờ QC xác nhận.</p>}
           {decision && !decision.proposedCLevel && !blocked && <p className="ga-grading-notice">Chưa có mức độ đầy thịt từ bộ quy tắc của lô. Cần kiểm tra số đo và cấu hình quy tắc trước khi kết luận.</p>}
           {decision && decision.holdReasons.length > 0 && <div className="ga-grading-notice"><strong>Cần QC kiểm tra:</strong><ul>{decision.holdReasons.map(reason => <li key={reason}>{label('holdReason', reason)}</li>)}</ul></div>}

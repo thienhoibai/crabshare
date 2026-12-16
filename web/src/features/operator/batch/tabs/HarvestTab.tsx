@@ -40,8 +40,6 @@ export default function HarvestTab({ code, batch }: BatchTabProps) {
         const g = summary.data
         return (
           <>
-            {sessionNo && <SessionView key={sessionNo} sessionNo={sessionNo} roe={roe} onClose={() => openSession(null)} />}
-
             {canStart && (harvestWindow.data ? (
               <HarvestSchedulePanel code={code} window={harvestWindow.data}
                 action={<OpBtn disabled={harvestWindow.data.tooEarly} onClick={() => setStarting(true)}><Sprout size={17} /> Bắt đầu thu hoạch</OpBtn>} />
@@ -56,6 +54,9 @@ export default function HarvestTab({ code, batch }: BatchTabProps) {
                 <OpenSessionForm batch={batch} measured={measured} onOpened={openSession} />
               </OpPanel>
             )}
+
+            {/* Thẻ chọn cua nằm trên, lượt đo đang làm ngay bên dưới để nhập số đo. */}
+            {sessionNo && <SessionView key={sessionNo} sessionNo={sessionNo} roe={roe} onClose={() => openSession(null)} />}
 
             {g && g.received > 0 && (
               <OpFacts items={[

@@ -79,6 +79,8 @@ public static class HoldReasons
     public const string CaliperRequired = "CaliperRequired";
     public const string SensoryPending = "SensoryPending";
     public const string QcHold = "QcHold";
+    /// <summary>Khối lượng ngoài khoảng của cua bùn hoặc không khớp chiều dài mai (cân trạm lỗi, gõ nhầm đơn vị): QC thấy cờ này khi duyệt.</summary>
+    public const string WeightSuspect = "WeightSuspect";
 
     public static IReadOnlyList<string> Parse(string? value)
         => string.IsNullOrWhiteSpace(value) ? [] : value.Split(',', StringSplitOptions.RemoveEmptyEntries | StringSplitOptions.TrimEntries);
@@ -107,6 +109,24 @@ public static class GradeEngine
 {
     public static bool UsesCIndex(IEnumerable<GradeRule> rules) => rules.Any(r => r.RuleKind == "PhysicalFactor" && r.Metric == "CIndex");
 
+    /// <summary>Giới hạn nhập tay ở API: ngoài khoảng này gần như chắc là gõ nhầm.</summary>
+    public const decimal MinWeightG = 30, MaxWeightG = 1500;
+
+    /// <summary>Cua thương phẩm thường 250–500 g/con, 500–750 g vẫn gặp; trên 1.000 g là hiếm nên gắn cờ để kiểm phẩm cân lại.</summary>
+    public const decimal SuspectAboveWeightG = 1000;
+
+    /// <summary>C = W ÷ CL³ của cua thật nằm khoảng 0,4–1,2; ngoài 0,4–2 gần như chắc là cân hoặc số đo sai.</summary>
+    public const decimal MinPlausibleCIndex = 0.4m, MaxPlausibleCIndex = 2m;
+
+    /// <summary>Khối lượng đáng ngờ: ngoài khoảng của cua thương phẩm, hoặc lệch hẳn so với chiều dài mai đo được.</summary>
+    public static bool WeightSuspect(decimal weightG, decimal? carapaceLengthCm)
+    {
+        if (weightG < MinWeightG || weightG > SuspectAboveWeightG) return true;
+        if (carapaceLengthCm is not { } cl || cl <= 0) return false;
+        var c = weightG / (cl * cl * cl);
+        return c < MinPlausibleCIndex || c > MaxPlausibleCIndex;
+    }
+
     public static decimal CIndex(decimal weightG, decimal carapaceLengthCm)
         => decimal.Round(weightG / (carapaceLengthCm * carapaceLengthCm * carapaceLengthCm), 4, MidpointRounding.AwayFromZero);
 
@@ -123,11 +143,14 @@ public static class GradeEngine
         if (!input.CarapaceFromCaliper && input.ImageQuality is "Poor" or "Unusable") holds.Add(HoldReasons.ImageQuality);
         if (!input.CarapaceFromCaliper && input.AiConfidence is { } c && c < input.ConfidenceThreshold) holds.Add(HoldReasons.LowConfidence);
 
+        var trustedLength = aiUntrusted ? null : input.CarapaceLengthCm;
+        if (WeightSuspect(input.WeightG, trustedLength)) holds.Add(HoldReasons.WeightSuspect);
+
         decimal? cIndex = null;
         string? cLevel = null;
         if (UsesCIndex(rules))
         {
-            var length = aiUntrusted ? null : input.CarapaceLengthCm;
+            var length = trustedLength;
             if (length is { } cl and > 0)
             {
                 cIndex = CIndex(input.WeightG, cl);

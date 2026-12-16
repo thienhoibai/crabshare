@@ -152,4 +152,37 @@ public sealed class GradeEngineTests
         Assert.Equal(4, GradeLabels.SizeRank("XXL"));
         Assert.True(GradeLabels.IsSize("XXL"));
     }
+
+    [Theory]
+    [InlineData(3200, 7.5)]   // gõ nhầm: 3,2 kg cho con dài mai 7,5 cm
+    [InlineData(32, 7.5)]     // gõ thiếu một chữ số
+    [InlineData(2500, null)]  // cân trạm báo quá khối lượng của một con cua
+    [InlineData(25, null)]
+    [InlineData(1200, null)]  // trên 1.000 g: hiếm với cua thương phẩm, kiểm phẩm cân lại
+    [InlineData(500, 12.0)]   // C ≈ 0,29: dài mai 12 cm là con cỡ hơn 1 kg, không phải 500 g
+    public void Weight_outside_the_mud_crab_range_or_off_the_carapace_length_is_flagged_for_qc(decimal weight, double? length)
+    {
+        var p = GradeEngine.Propose(MeatCrab, 0, Caliper(weight, length is null ? null : (decimal)length));
+        Assert.Contains(HoldReasons.WeightSuspect, p.HoldReasons);
+        Assert.Equal("Hold", p.Status);
+    }
+
+    [Theory]
+    [InlineData(320, 7.5)]
+    [InlineData(700, 9.0)]
+    [InlineData(450, 9.0)]
+    [InlineData(250, null)]
+    public void Ordinary_weights_are_not_flagged(decimal weight, double? length)
+        => Assert.DoesNotContain(HoldReasons.WeightSuspect,
+            GradeEngine.Propose(MeatCrab, 0, Caliper(weight, length is null ? null : (decimal)length)).HoldReasons);
+
+    [Fact]
+    public void Station_weight_is_checked_against_the_ai_carapace_length_only_when_the_ai_is_trusted()
+    {
+        var trusted = GradeEngine.Propose(MeatCrab, 0, new GradeInput(900m, 7m, null, 0.95m, "Good", false, 0.8m));
+        Assert.Contains(HoldReasons.WeightSuspect, trusted.HoldReasons);
+        var untrusted = GradeEngine.Propose(MeatCrab, 0, new GradeInput(900m, 7m, null, 0.5m, "Good", false, 0.8m));
+        Assert.DoesNotContain(HoldReasons.WeightSuspect, untrusted.HoldReasons);
+        Assert.Contains(HoldReasons.CaliperRequired, untrusted.HoldReasons);
+    }
 }

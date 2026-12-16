@@ -692,6 +692,8 @@ export function mockOperator(api: Api): void {
   api.get(/^\/api\/batches\/[^/]+\/grading$/, grading)
   api.get(/^\/api\/batches\/[^/]+\/grade-decisions$/, decisions)
   api.get(/^\/api\/batches\/[^/]+\/crab-units$/, crabs)
+  // Lượt đo đang mở của Lô: mặc định chưa có lượt nào.
+  api.get(/^\/api\/batches\/[^/]+\/measurement-sessions$/, { items: [], page: 1, pageSize: 100, total: 0 })
   api.get('/api/operators/me/devices', devices)
   api.get('/api/operators/me/devices/ST-01/work', { id: null, mode: null, reference: null })
   api.get(/^\/api\/measurement-sessions\/[^/]+\/measurements$/, (call) => (call.path.includes(measuredSession.session.sessionNo) ? measuredSession : notFound('lượt đo')))

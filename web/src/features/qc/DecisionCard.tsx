@@ -55,6 +55,11 @@ export function DecisionCard({ decision: d, ruleSet, children, extra }: {
         </span>
       </div>
 
+      {d.holdReasons.includes('WeightSuspect') && <OpNote tone="danger">
+        Khối lượng {d.weightG?.toLocaleString('vi-VN') ?? '—'} g bất thường: dưới 30 g, trên 1.000 g (hiếm với cua thương phẩm) hoặc không khớp chiều dài mai
+        {d.carapaceLengthCm != null ? ` ${d.carapaceLengthCm.toLocaleString('vi-VN')} cm` : ''}. Người nuôi đã gửi dù có cảnh báo; cân lại con cua trước khi duyệt.
+      </OpNote>}
+
       <div className="qc-proposal">
         <span className="rd-eyebrow">Đề xuất phân hạng</span>
         <span className="op-inline">

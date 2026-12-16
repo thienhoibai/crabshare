@@ -60,13 +60,48 @@ test('ô chọn cua xếp con chưa đo lên trước và ghi rõ con đã đo',
   await page.goto(URL)
   const select = page.getByLabel('Con cua cần đo (còn 2 con chưa đo)')
   await expect(select.locator('option')).toHaveText(['Chọn mã cua', 'C-000103 · hộp 0103', 'C-000104 · hộp 0104', 'C-000101 · hộp 0101 · đã đo', 'C-000102 · hộp 0102 · đã đo'])
-  // Chưa chọn cua thì chưa mở được lượt đo.
-  await expect(page.getByRole('button', { name: 'Mở lượt đo ở trạm ST-01' })).toBeDisabled()
+  // Con kế tiếp chưa đo được chọn sẵn, người nuôi vẫn đổi được.
+  await expect(select).toHaveValue('C-000103')
+  await expect(page.getByText('Đã chọn sẵn con kế tiếp chưa đo, có thể đổi.')).toBeVisible()
+  await expect(page.getByRole('button', { name: 'Mở lượt đo ở trạm ST-01' })).toBeEnabled()
+})
+
+test('con đang có lượt đo mở: tiếp tục lượt đó, hoặc huỷ rồi chuyển sang đo tay', async ({ page, api }) => {
+  const station = sessionOf({ crabCode: 'C-000103' })
+  const manualNo = 'MS-2612-0200'
+  let open = [station]
+  api.get(`/api/batches/${CODE}/measurement-sessions`, () => ({ items: open, page: 1, pageSize: 100, total: open.length }))
+  api.get(`${SESSION}/measurements`, measurementsOf(station))
+  api.post(`${SESSION}/cancel`, () => { open = []; return { ...station, status: 'Cancelled' } })
+  api.post(SESSIONS, () => reply(201, sessionOf({ sessionNo: manualNo, crabCode: 'C-000103', procedure: 'Manual', stationCode: null })))
+  api.get(`${SESSIONS}/${manualNo}/measurements`, measurementsOf(sessionOf({ sessionNo: manualNo, crabCode: 'C-000103', procedure: 'Manual', stationCode: null })))
+  await page.goto(URL)
+
+  // Con đang đo được đánh dấu và không được chọn sẵn; chọn nó thì nút mở lại lượt đang mở.
+  const select = page.getByLabel(/^Con cua cần đo/)
+  await expect(select).toHaveValue('C-000104')
+  await expect(select.locator('option', { hasText: 'C-000103' })).toHaveText('C-000103 · hộp 0103 · đang đo')
+  await pickCrab(page, 'C-000103')
+  await page.getByRole('button', { name: 'Tiếp tục lượt đo đang mở' }).click()
+  await expect(page).toHaveURL(new RegExp(`${URL}\\?luot=${SESSION_NO}$`))
+  expect(api.sent('POST', SESSIONS)).toEqual([])
+
+  // Muốn cân tay thì chọn đo tay: hệ thống huỷ lượt trạm rồi mở lượt đo tay, không báo lỗi trùng lượt.
+  await pickCrab(page, 'C-000103')
+  await more(page.locator('form').filter({ has: select }), 'Tuỳ chọn thêm').click()
+  await page.getByLabel('Đo tay bằng cân và thước kẹp').check()
+  await expect(page.getByText('Con C-000103 đang có lượt đo ở trạm ST-01. Bấm nút dưới để huỷ lượt đó và đo bằng đo tay.')).toBeVisible()
+  await page.getByRole('button', { name: 'Chuyển lượt đo sang đo tay' }).click()
+  await expect(page).toHaveURL(new RegExp(`${URL}\\?luot=${manualNo}$`))
+  expect(api.sent('POST', `${SESSION}/cancel`)).toHaveLength(1)
+  expect(api.sent('POST', SESSIONS).map((c) => c.body)).toEqual([{ crabCode: 'C-000103', procedure: 'Manual', stationCode: null }])
 })
 
 test('mở lượt đo ở trạm: chờ đặt cua, trạm gửi bản tin, xử lý lại rồi có đề xuất phân hạng', async ({ page, api }) => {
   let state = measurementsOf(sessionOf())
-  api.post(SESSIONS, () => reply(201, state.session))
+  let opened: ReturnType<typeof sessionOf>[] = []
+  api.get(`/api/batches/${CODE}/measurement-sessions`, () => ({ items: opened, page: 1, pageSize: 100, total: opened.length }))
+  api.post(SESSIONS, () => { opened = [state.session]; return reply(201, state.session) })
   api.get(`${SESSION}/measurements`, () => state)
   api.post(`${SESSION}/process`, () => (state = measured))
   await page.clock.install()
@@ -84,9 +119,9 @@ test('mở lượt đo ở trạm: chờ đặt cua, trạm gửi bản tin, x�
   await expect(session.getByRole('listitem')).toHaveText([/Đã mở lượt đo/, /Đặt cua lên trạm ST-01/, /Trạm cân và chụp ảnh, hệ thống xử lý/])
   await expect(session.getByRole('button', { name: 'Huỷ lượt đo' })).toBeVisible()
   await expect(session.getByRole('button', { name: 'Xử lý lại' })).toHaveCount(0)
-  // Form mở lượt đo vẫn còn để đo con kế tiếp, ô chọn đã về trống.
+  // Form mở lượt đo vẫn ở trên để đo con kế tiếp, tự chọn sẵn con chưa đo tiếp theo.
   await expect(page.getByRole('heading', { name: 'Đo con tiếp theo' })).toBeVisible()
-  await expect(page.getByLabel(/^Con cua cần đo/)).toHaveValue('')
+  await expect(page.getByLabel(/^Con cua cần đo/)).toHaveValue('C-000104')
 
   // 2. Trang tự hỏi lại sau 4 giây: trạm đã gửi bản tin nhưng chưa có số đo.
   state = measurementsOf(sessionOf({ status: 'Received', receivedAt: new Date().toISOString(), weightG: 452, hasWhiteImage: true }))

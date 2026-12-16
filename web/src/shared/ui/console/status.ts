@@ -107,6 +107,7 @@ const MAPS = {
     CaliperRequired: ['Cần đo thước kẹp', 'warn'],
     SensoryPending: ['Chờ kiểm cảm quan', 'info'],
     QcHold: ['Kiểm phẩm giữ lại', 'danger'],
+    WeightSuspect: ['Khối lượng bất thường', 'danger'],
   },
   measureMethod: {
     Scale: ['Cân của trạm', 'mute'],

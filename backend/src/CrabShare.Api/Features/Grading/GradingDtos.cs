@@ -8,7 +8,7 @@ namespace CrabShare.Api.Features.Grading;
 /// </summary>
 public sealed class MeasurementValuesRequest : IValidatableObject
 {
-    [Range(typeof(decimal), "30", "3000", ErrorMessage = "Khối lượng phải từ 30 đến 3.000 g.")] public decimal? WeightG { get; set; }
+    [Range(typeof(decimal), "30", "1500", ErrorMessage = "Khối lượng phải từ 30 đến 1.500 g.")] public decimal? WeightG { get; set; }
     [Range(typeof(decimal), "3", "20", ErrorMessage = "Chiều dài mai phải từ 3 đến 20 cm.")] public decimal? CarapaceLengthCm { get; set; }
     [Range(typeof(decimal), "4", "28", ErrorMessage = "Chiều rộng mai phải từ 4 đến 28 cm.")] public decimal? CarapaceWidthCm { get; set; }
     [Range(typeof(decimal), "0", "20", ErrorMessage = "Dải mép phải từ 0 đến 20 mm.")] public decimal? EdgeBandMm { get; set; }
