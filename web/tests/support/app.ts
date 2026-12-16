@@ -239,6 +239,8 @@ export const test = base.extend<{ api: Api; steadyPage: void }>({
     // Thanh menu hỏi số cảnh báo đang mở của cổng Người nuôi / Quản trị; spec nào kiểm cảnh báo sẽ ghi đè.
     api.get('/api/operators/me/alerts', [])
     api.get('/api/admin/alerts', { items: [], page: 1, pageSize: 1, totalCount: 0 })
+    // Trang đơn đặt trước và trang Lô của nhà đầu tư hỏi lịch thu hoạch có lệch không. Mặc định là đúng lịch (không hiện dòng báo).
+    api.get(/^\/api\/batches\/[^/]+\/harvest-notice$/, { batchCode: '', kind: 'None', originalDueDate: null, dueDate: null, days: 0, reason: null })
     await use(api)
     expect(api.unmocked, 'Trang gọi API chưa được giả lập').toEqual([])
     // Màn hình cuối của mọi test cũng được soát chữ cấm.
