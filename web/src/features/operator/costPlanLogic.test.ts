@@ -7,18 +7,26 @@ const empty = initialCostPlanDraft(null)
 const draft = { ...empty, seedPricePerKg: 320_000, feedAmount: 395_501, utilitiesAmount: 1_000_003 }
 
 describe('Chi phí cả vụ', () => {
-  it('starts blank and requires all three costs', () => {
+  it('starts blank, requires all three costs, and enforces 1.000 VND minimum on expenses', () => {
     assert.equal(empty.feedAmount, null)
     assert.equal(empty.utilitiesAmount, null)
     assert.equal(computeCostPlanMetrics(empty, 40, 25).errors.length, 3)
     assert.equal(computeCostPlanMetrics({ ...draft, feedAmount: 0 }, 40, 25).errors.length, 1)
+    const tooLow = computeCostPlanMetrics({ ...draft, feedAmount: 1, utilitiesAmount: 999 }, 40, 25)
+    assert.ok(tooLow.feed.error?.includes('1.000'))
+    assert.ok(tooLow.utilities.error?.includes('1.000'))
+    assert.equal(tooLow.targetCapital, 0)
+    assert.equal(tooLow.minViableCapital, 0)
   })
 
-  it('keeps exact amounts through a change of quantity, weight or days and a save/edit round trip', () => {
+  it('keeps exact amounts and min/max batch capital through changes and save/edit round trip', () => {
     const metrics = computeCostPlanMetrics(draft, 40, 25)
     assert.equal(metrics.totalSeedKg, 9)
     assert.equal(metrics.seedAmount, 2_880_000)
     assert.equal(metrics.costPerCrab, 106_888)
+    assert.equal(metrics.targetCapital, 4_275_520)
+    assert.equal(metrics.minViableCrabs, 32)
+    assert.equal(metrics.minViableCapital, 3_420_416)
     assert.deepEqual(metrics.errors, [])
     for (const qty of [40, 60]) {
       const changed = { ...draft, seedBracketId: '250-350' as const }

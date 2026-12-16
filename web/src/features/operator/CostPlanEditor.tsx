@@ -1,9 +1,11 @@
 import { useState } from 'react'
 import { Field, MoneyInput, NumberInput, OpPanel, TextArea, formatVnd } from '../../shared/ui/console'
-import { INPUT_WEIGHT_BRACKETS } from './rasBatchModel'
+import { MODE_P_MIN_VIABLE_RATIO_PCT, inputWeightBracketsForCrabType } from './rasBatchModel'
 import type { CostPlanMetrics, RasCostPlanDraft } from './costPlanLogic'
 
-export default function CostPlanEditor({ value, onChange, metrics, showMissing }: {
+export default function CostPlanEditor({ crabType, plannedQuantity, value, onChange, metrics, showMissing }: {
+  crabType: string
+  plannedQuantity: number | null
   value: RasCostPlanDraft
   onChange: (next: RasCostPlanDraft) => void
   metrics: CostPlanMetrics
@@ -12,13 +14,14 @@ export default function CostPlanEditor({ value, onChange, metrics, showMissing }
   const [touched, setTouched] = useState({ seed: false, feed: false, utilities: false })
   const patch = (part: Partial<RasCostPlanDraft>) => onChange({ ...value, ...part })
   const seedError = showMissing || touched.seed ? metrics.seedError : undefined
+  const brackets = inputWeightBracketsForCrabType(crabType)
 
   return (
     <OpPanel title="Chi phí cả vụ" className="bf-cost">
       <fieldset className="bf-brackets">
         <legend>Cỡ cua đầu vào <span>(g/con)</span></legend>
         <div role="radiogroup" aria-label="Khoảng cỡ cua đầu vào">
-          {INPUT_WEIGHT_BRACKETS.map(({ id, label }) => (
+          {brackets.map(({ id, label }) => (
             <label key={id}>
               <input type="radio" name="bracket" value={id} checked={value.seedBracketId === id}
                 aria-label={label} onChange={() => patch({ seedBracketId: id })} />
@@ -53,7 +56,7 @@ export default function CostPlanEditor({ value, onChange, metrics, showMissing }
           return (
             <div key={key} className="bf-expense">
               <Field label={name} required error={error} descriptionId={key + '-error'}>
-                <MoneyInput aria-label={name} placeholder="Nhập số tiền" value={value[amount]}
+                <MoneyInput aria-label={name} placeholder="Nhập số tiền (tối thiểu 1.000)" value={value[amount]}
                   onChange={(v) => patch({ [amount]: v })} onBlur={() => setTouched({ ...touched, [key]: true })}
                   aria-invalid={!!error} aria-describedby={error ? key + '-error' : undefined} />
               </Field>
@@ -69,6 +72,27 @@ export default function CostPlanEditor({ value, onChange, metrics, showMissing }
             </div>
           )
         })}
+      </div>
+
+      <div className="bf-capital-summary" aria-label="Dự kiến vốn gọi của lô">
+        <div className="bf-capital-card">
+          <span>Vốn tối thiểu mở lô ({MODE_P_MIN_VIABLE_RATIO_PCT}%)</span>
+          <strong>{metrics.minViableCapital > 0 ? formatVnd(metrics.minViableCapital) : '—'}</strong>
+          <small>
+            {metrics.minViableCapital > 0
+              ? `Từ ${metrics.minViableCrabs.toLocaleString('vi-VN')} con · đạt mức này lô mới mở`
+              : 'Tự tính khi nhập đủ số cua và chi phí'}
+          </small>
+        </div>
+        <div className="bf-capital-card is-max">
+          <span>Vốn tối đa / mục tiêu (100%)</span>
+          <strong>{metrics.targetCapital > 0 ? formatVnd(metrics.targetCapital) : '—'}</strong>
+          <small>
+            {metrics.targetCapital > 0 && plannedQuantity
+              ? `${plannedQuantity.toLocaleString('vi-VN')} con · ${formatVnd(metrics.costPerCrab)}/con`
+              : 'Tự tính từ tổng chi phí cả vụ'}
+          </small>
+        </div>
       </div>
     </OpPanel>
   )

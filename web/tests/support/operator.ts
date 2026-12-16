@@ -119,6 +119,7 @@ export const batchFunding = batchOf({
 export const batchDraft = batchOf({
   batchCode: 'P-2612-01', status: 'Draft', title: 'Cua gạch Năm Căn vụ Tết', fundedQuantity: null, expectedReceiptDate: dateFromNow(30),
   fundingOpenAt: null, fundingDeadline: null, preorderDeadline: null, costPlan: { ...costPlan, status: 'Draft', lockedAt: null },
+  plannedSupplier: { partyId: 44, partyCode: 'PT-0044', legalName: 'Vựa cua Rạch Gốc', phone: '0912345678', verificationStatus: 'Verified' },
   canEdit: true, canSubmit: true, canCancel: true,
 })
 
@@ -509,12 +510,16 @@ export const sites: PartySiteResponse[] = [{
 }]
 
 export const offtakeBuyers: PartySummaryResponse[] = [
-  { partyId: 33, partyCode: 'PT-0033', legalName: 'Công ty Hải sản Đất Mũi', partyType: 'Company', verificationStatus: 'Verified', activeRoles: ['OfftakeBuyer'] },
+  { partyId: 33, partyCode: 'PT-0033', legalName: 'Công ty Hải sản Đất Mũi', partyType: 'Company', verificationStatus: 'Verified', activeRoles: ['OfftakeBuyer'], phone: '02903888999' },
+]
+
+export const crabSuppliers: PartySummaryResponse[] = [
+  { partyId: 44, partyCode: 'PT-0044', legalName: 'Vựa cua Rạch Gốc', partyType: 'Household', verificationStatus: 'Verified', activeRoles: ['Supplier'], phone: '0912345678' },
 ]
 
 export const roeSpecs: SpecResponse[] = [
-  { specId: 1, specCode: 'RC-L-G1', crabType: 'RoeCrab', sizeCode: 'L', gradeCode: 'G1', liveCondition: 'Live', name: 'Cua gạch · Size L · Cấp 1' },
-  { specId: 2, specCode: 'RC-XL-SP', crabType: 'RoeCrab', sizeCode: 'XL', gradeCode: 'SPECIAL', liveCondition: 'Live', name: 'Cua gạch · Size XL · Đặc cấp' },
+  { specId: 1, specCode: 'RC-L-G1', crabType: 'RoeCrab', sizeCode: 'L', gradeCode: 'G1', liveCondition: 'Live', name: 'Cua gạch · Size L · Cấp 1', weightFromG: 250, weightToG: 350, weightBoundary: 'LowerInclusive', conversionWeightG: 300 },
+  { specId: 2, specCode: 'RC-XL-SP', crabType: 'RoeCrab', sizeCode: 'XL', gradeCode: 'SPECIAL', liveCondition: 'Live', name: 'Cua gạch · Size XL · Đặc cấp', weightFromG: 350, weightToG: null, weightBoundary: 'LowerInclusive', conversionWeightG: 400 },
 ]
 
 const SAMPLE_CONTRACT_TEMPLATE = [
@@ -703,7 +708,7 @@ export function mockOperator(api: Api): void {
 
   // Form soạn Lô P.
   api.get('/api/me/sites', sites)
-  api.get('/api/parties/directory', offtakeBuyers)
+  api.get('/api/parties/directory', (call) => (call.query.roleType === 'Supplier' ? crabSuppliers : offtakeBuyers))
   api.get('/api/specs', (call) => roeSpecs.filter((s) => !call.query.crabType || s.crabType === call.query.crabType))
   // Định mức chi phí RAS (V081): trả đúng giá trị mặc định như máy chủ.
   api.get('/api/batches/cost-norms', {

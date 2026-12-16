@@ -429,6 +429,7 @@ export interface BatchRequest {
   restockCutoffDays?: number | null
   sourcingLeadDays?: number
   expectedAvgWeightG?: number | null
+  inputAvgWeightG?: number | null
   expectedGrade?: string | null
   saleDays?: number
   deliveryRadiusKm?: number
@@ -442,6 +443,9 @@ export interface BatchRequest {
   remunerationTiers?: RemunerationTierRequest[]
   floorPricePerKg?: number | null
   offtakeBuyerPartyId?: number | null
+  supplierPartyId?: number | null
+  supplierName?: string | null
+  supplierPhone?: string | null
   settlementBasis?: string
   offers?: OfferRequest[]
 }
@@ -490,6 +494,7 @@ export interface BatchResponse {
   canCancel: boolean
   minPreorderRatioPct?: number | null
   sourcingLeadDays: number
+  plannedSupplier?: SupplierRefResponse | null
 }
 
 export interface BoxEvidenceResponse {
@@ -2075,6 +2080,14 @@ export interface PartyRefResponse {
   legalName: string
 }
 
+export interface SupplierRefResponse {
+  partyId: number
+  partyCode: string
+  legalName: string
+  phone: string | null
+  verificationStatus: string
+}
+
 export interface PartyResponse {
   partyId: number
   partyCode: string
@@ -2116,6 +2129,7 @@ export interface PartySummaryResponse {
   verificationStatus: string
   activeRoles: string[]
   pendingRoles?: string[]
+  phone?: string | null
 }
 
 export interface PaymentInstructionResponse {
