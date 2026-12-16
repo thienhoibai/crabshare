@@ -405,7 +405,7 @@ test('chưa lưu chi phí thì chưa gửi duyệt được và không tải b�
 
 test('Lô đã mở hoặc Lô do Admin soạn thì không sửa được và form không tải', async ({ page, api }) => {
   await page.goto(`/operator/batches/${CODE}/edit`)
-  await expect(page.getByText('Lô đang thu hoạch nên không sửa được.')).toBeVisible()
+  await expect(page.getByText('Lô đang thu hoạch & phân hạng nên không sửa được.')).toBeVisible()
   await expect(page.getByRole('main').getByRole('link', { name: 'Về trang của Lô' }).last()).toHaveAttribute('href', `/operator/batches/${CODE}`)
   await expect(page.getByLabel('Tên lô')).toHaveCount(0)
 

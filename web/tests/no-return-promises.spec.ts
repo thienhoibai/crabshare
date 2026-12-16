@@ -75,10 +75,12 @@ for (const area of AREAS) {
           expect(api.writes()).toEqual([])
         }
         // Lời giải thích nằm sau nút (i): bấm mở hết để soát cả phần đó.
-        for (const help of await page.locator('button.op-help').all()) {
+        // Ô (i) nhỏ của form chi phí (bf-info) luôn có sẵn lời giải thích trong trang và tự đóng khi rời chuột, nên chỉ cần mở các nút (i) của bảng.
+        const panelHelp = page.locator('button.op-help:not(.bf-info__btn)')
+        for (const help of await panelHelp.all()) {
           if ((await help.getAttribute('aria-expanded')) === 'false') await help.click()
         }
-        await expect(page.locator('button.op-help[aria-expanded="false"]')).toHaveCount(0)
+        await expect(page.locator('button.op-help:not(.bf-info__btn)[aria-expanded="false"]')).toHaveCount(0)
         expect(await forbiddenWords(page)).toEqual([])
       })
     }
