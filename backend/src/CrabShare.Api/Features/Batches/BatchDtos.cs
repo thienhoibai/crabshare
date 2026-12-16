@@ -61,6 +61,9 @@ public sealed class BatchRequest : IValidatableObject
     /// <summary>Ngày nhận hàng dự kiến; hạn gọi vốn phải trước ngày này (BR-050). Lô P có thể bỏ trống để tự tính từ hạn gọi vốn + SourcingLeadDays.</summary>
     public DateOnly? ExpectedReceiptDate { get; set; }
 
+    /// <summary>Lô P: hạn góp vốn do người nuôi đề xuất khi soạn Lô (từ ngày mai đến tối đa 60 ngày). Admin xác nhận hoặc điều chỉnh khi duyệt.</summary>
+    public DateTimeOffset? FundingDeadline { get; set; }
+
     /// <summary>Tương thích ứng dụng cũ. Lô P tính vốn tối thiểu từ dự toán trên máy chủ.</summary>
     [Range(typeof(long), "1", "999999999999999999")] public long? MinViableCapital { get; set; }
     [StringLength(300)] public string? MinViableBasis { get; set; }

@@ -17,6 +17,7 @@ import {
   OpPanel,
   StatusBadge,
   TextArea,
+  formatDate,
   formatVnd,
   label,
   useGet,
@@ -114,7 +115,7 @@ function SubmitStep({ batch, onBack }: { batch: BatchResponse; onBack: () => voi
     {
       title: 'Điều kiện mở lô',
       sub: planReady && batch.minViableCapital <= batch.targetCapital
-        ? `Tối thiểu ${formatVnd(batch.minViableCapital)} · Tối đa ${formatVnd(batch.targetCapital)}`
+        ? `${batch.fundingDeadline ? `Hạn góp vốn ${formatDate(batch.fundingDeadline)} · ` : ''}Tối thiểu ${formatVnd(batch.minViableCapital)} · Tối đa ${formatVnd(batch.targetCapital)}`
         : 'Vui lòng kiểm tra dự toán',
       state: !planReady ? 'todo' : batch.minViableCapital <= batch.targetCapital ? 'done' : 'bad',
     },

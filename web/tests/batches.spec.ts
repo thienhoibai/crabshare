@@ -1,6 +1,11 @@
 import type { BatchRequest, BatchResponse, CostPlanRequest, OperatorResponse, SpecResponse } from '../src/shared/api/api.gen'
-import { expect, forbiddenWords, reply, signIn, test, vndPattern } from './support/app'
+import { dateFromNow, expect, forbiddenWords, reply, signIn, test, vndPattern } from './support/app'
 import { CODE, batchDraft, batchOf, batchRaising, farm, mockOperator, noDevReload, panel } from './support/operator'
+
+const toDmy = (iso: string) => {
+  const [y, m, d] = iso.split('-')
+  return `${d}/${m}/${y}`
+}
 
 const NEW_URL = '/operator/batches/new'
 const DRAFT = batchDraft.batchCode
@@ -142,12 +147,19 @@ test('tạo lô nuôi bằng tổng tiền cả vụ, giá theo cỡ và tỷ l�
   const capitalSummary = page.getByLabel('Dự kiến vốn gọi của lô')
   await expect(capitalSummary).toContainText(new RegExp(vndPattern(3_420_416)))
   await expect(capitalSummary).toContainText(new RegExp(vndPattern(4_275_520)))
-  // Bỏ size M trên form tạo lô mới; chọn cỡ đầu vào 350–450g khoá cỡ L (<350g), giữ XL (350–<400g) và XXL (>=400g).
+  // Hạn góp vốn: chặn ngày hôm nay, cho chọn ngày trong tương lai (vd: 10 ngày tới).
+  const fundingDeadline = page.getByLabel('Hạn góp vốn')
+  await fundingDeadline.fill(toDmy(dateFromNow(0)))
+  await expect(page.getByText('Hạn góp vốn phải từ ngày mai trở đi.')).toBeVisible()
+  const chosenDeadlineDate = dateFromNow(10)
+  await fundingDeadline.fill(toDmy(chosenDeadlineDate))
+  await expect(page.getByText('Hạn góp vốn phải từ ngày mai trở đi.')).toHaveCount(0)
+  // Chỉ hiện khoảng gam (bỏ chữ size S/M/L/XL/XXL); đầu vào 350–450g khoá mức 300–<350g, giữ 350–<400g và >=400g.
   await bracketGroup.getByRole('radio', { name: '350 – 450g' }).check()
-  await expect(page.getByLabel('Giá bán cỡ M')).toHaveCount(0)
-  await expect(page.getByLabel('Giá bán cỡ L')).toBeDisabled()
-  await expect(page.getByLabel('Giá bán cỡ XL')).toBeEnabled()
-  await expect(page.getByLabel('Giá bán cỡ XXL')).toBeEnabled()
+  await expect(page.getByLabel('Giá bán mức Từ 200 đến dưới 300 g')).toHaveCount(0)
+  await expect(page.getByLabel('Giá bán mức Từ 300 đến dưới 350 g')).toBeDisabled()
+  await expect(page.getByLabel('Giá bán mức Từ 350 đến dưới 400 g')).toBeEnabled()
+  await expect(page.getByLabel('Giá bán mức Từ 400 g trở lên')).toBeEnabled()
   await bracketGroup.getByRole('radio', { name: '250 – 350g' }).check()
   await expect(feed).toHaveValue('395.500')
   await expect(utilities).toHaveValue('1.000.000')
@@ -155,20 +167,22 @@ test('tạo lô nuôi bằng tổng tiền cả vụ, giá theo cỡ và tỷ l�
   await expect(page.locator('.bf-main')).not.toContainText(/giải ngân|chuẩn bị bắt cua|số ngày bán/i)
 
   await expect(page.locator('.bf-size-row')).toHaveCount(3)
-  await expect(page.getByText('Từ 300 đến dưới 350 g')).toBeVisible()
-  await expect(page.getByText('Từ 350 đến dưới 400 g')).toBeVisible()
-  await expect(page.getByText('Từ 400 g trở lên')).toBeVisible()
-  const priceL = page.getByLabel('Giá bán cỡ L')
-  await priceL.fill('300000')
-  await priceL.blur()
+  await expect(page.locator('.bf-size-row label')).toHaveText([
+    'Từ 300 đến dưới 350 g',
+    'Từ 350 đến dưới 400 g',
+    'Từ 400 g trở lên',
+  ])
+  const price300 = page.getByLabel('Giá bán mức Từ 300 đến dưới 350 g')
+  await price300.fill('300000')
+  await price300.blur()
   await expect(page.getByText(/Giá quy đổi thấp hơn chi phí nuôi/)).toBeVisible()
-  await priceL.fill('450000')
-  const priceXL = page.getByLabel('Giá bán cỡ XL')
-  await priceXL.fill('430000')
+  await price300.fill('450000')
+  const price350 = page.getByLabel('Giá bán mức Từ 350 đến dưới 400 g')
+  await price350.fill('430000')
   await save.click()
-  await expect(priceXL).toBeFocused()
-  await expect(page.getByText(/Giá cỡ XL phải bằng hoặc cao hơn cỡ L/)).toBeVisible()
-  await priceXL.clear()
+  await expect(price350).toBeFocused()
+  await expect(page.getByText(/Giá mức Từ 350 đến dưới 400 g phải bằng hoặc cao hơn mức Từ 300 đến dưới 350 g/)).toBeVisible()
+  await price350.clear()
   const radius = page.getByLabel('Bán kính giao hàng', { exact: true })
   await radius.fill('40')
   await radius.blur()
@@ -200,6 +214,7 @@ test('tạo lô nuôi bằng tổng tiền cả vụ, giá theo cỡ và tỷ l�
     inputAvgWeightG: 225,
     expectedGrade: null,
     expectedReceiptDate: null,
+    fundingDeadline: `${chosenDeadlineDate}T23:59:00+07:00`,
     deliveryRadiusKm: 100,
     dispatchSiteId: 3,
     survivalThresholdPct: 85,
