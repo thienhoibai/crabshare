@@ -61,7 +61,7 @@ test.describe('Lô của tôi', () => {
     await expect(row(batch.title)).toContainText('Lô P')
     // Lô đã chốt vốn hiện số con được cấp vốn thay cho số con kế hoạch.
     await expect(row(batch.title)).toContainText('560 con · nuôi 30 ngày')
-    await expect(row(batch.title)).toContainText('Đang thu hoạch')
+    await expect(row(batch.title)).toContainText('Đang thu hoạch & phân hạng')
     await expect(row(batchRaising.title)).toContainText('Lô T')
     await expect(row(batchRaising.title)).toContainText('400 con · nuôi 21 ngày')
     await expect(row(batchRaising.title)).toContainText('Đang lưu nuôi')
@@ -74,9 +74,9 @@ test.describe('Lô của tôi', () => {
     await expect(page.getByRole('heading', { name: batch.title, level: 1 })).toBeVisible()
   })
 
-  test('lọc theo trạng thái và phương thức do máy chủ làm', async ({ page, api }) => {
+  test('lọc theo giai đoạn và phương thức do máy chủ làm', async ({ page, api }) => {
     await page.goto(URL)
-    await page.getByLabel('Lọc theo trạng thái').selectOption({ label: 'Đang gọi vốn' })
+    await page.getByRole('tablist', { name: 'Lọc theo giai đoạn' }).getByRole('tab', { name: 'Gọi vốn & mua nguồn' }).click()
     await expect(page.getByText(batchFunding.title)).toBeVisible()
     await expect(page.getByText(batch.title)).toHaveCount(0)
     await page.getByLabel('Lọc theo phương thức').selectOption({ label: 'Lô T · thương mại' })
@@ -85,8 +85,8 @@ test.describe('Lô của tôi', () => {
     await expect(page.getByRole('link', { name: 'Tạo Lô P đầu tiên' })).toHaveCount(0)
     expect(api.sent('GET', LIST).map((c) => c.query)).toEqual([
       { page: '1', pageSize: '20' },
-      { status: 'Funding', page: '1', pageSize: '20' },
-      { status: 'Funding', batchMode: 'T', page: '1', pageSize: '20' },
+      { phase: 'Funding', page: '1', pageSize: '20' },
+      { phase: 'Funding', batchMode: 'T', page: '1', pageSize: '20' },
     ])
   })
 

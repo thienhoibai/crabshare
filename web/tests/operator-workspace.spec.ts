@@ -27,9 +27,9 @@ const CASES: { name: string; lot: Partial<BatchResponse>; badge: string; tabs: s
     name: 'Lô đang lưu nuôi', lot: { status: 'InProduction' }, badge: 'Đang lưu nuôi',
     tabs: [T.overview, T.cost, T.sourcing, T.holding, T.log, T.devices, T.harvest, T.delivery, T.money],
   },
-  { name: 'Lô đang thu hoạch', lot: { status: 'Harvesting' }, badge: 'Đang thu hoạch', tabs: Object.values(T) },
+  { name: 'Lô đang thu hoạch', lot: { status: 'Harvesting' }, badge: 'Đang thu hoạch & phân hạng', tabs: Object.values(T) },
   {
-    name: 'Lô A không lưu nuôi đang bán', lot: { status: 'Selling', batchMode: 'A', hasHolding: false, holdingDays: null }, badge: 'Đang bán và giao',
+    name: 'Lô A không lưu nuôi đang bán', lot: { status: 'Selling', batchMode: 'A', hasHolding: false, holdingDays: null }, badge: 'Đã phân hạng · Đang bán',
     tabs: [T.overview, T.cost, T.sourcing, T.harvest, T.delivery, T.sales, T.money],
   },
   { name: 'Lô đã đóng', lot: { status: 'Closed' }, badge: 'Đã đóng', tabs: Object.values(T) },

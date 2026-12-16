@@ -81,7 +81,7 @@ test('mỗi Lô hiện trạng thái, bảng quyết toán, doanh thu thực thu
 
   // Lô còn đang bán: chưa tính được, chỉ xem còn thiếu điều kiện nào.
   const third = row(page, selling)
-  await expect(third.getByText('Đang bán và giao')).toBeVisible()
+  await expect(third.getByText('Đã phân hạng · Đang bán')).toBeVisible()
   await expect(third.getByRole('button')).toHaveText(['Còn thiếu gì'])
 
   const last = row(page, closed)

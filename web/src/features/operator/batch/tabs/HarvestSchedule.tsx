@@ -73,12 +73,12 @@ export function StartHarvestDialog({ code, window: w, onClose }: { code: string;
       sub={`Lô ${code}`}
       confirmLabel="Bắt đầu thu hoạch"
       pending={start.isPending}
-      error={start.error ? new Error(actionError(start.error)) : undefined}
       disabled={!w || w.tooEarly || missing}
       onConfirm={() => start.mutate()}
       onClose={onClose}
       wide={needReason}
     >
+      {start.isError && <OpNote tone="danger">{actionError(start.error)}</OpNote>}
       {w && (w.tooEarly ? (
         <OpNote tone="danger">
           Lô phải nuôi tối thiểu {w.minDays} ngày, thu hoạch được từ {formatDate(w.earliestDate)}. Nếu cua có bệnh hoặc gặp sự cố,

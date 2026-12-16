@@ -25,7 +25,9 @@ test('chọn lô và quay lại danh sách trạm giữ nguyên thứ tự React
     return work = { id: mode ? 'work-1' : null, mode, reference }
   })
   await page.goto('/operator/devices')
-  await expect(page.getByLabel('Tên Wi-Fi (SSID)')).toBeVisible({ timeout: 20000 })
+  // Form Wi-Fi nằm trong khối gấp "Đổi Wi-Fi của thiết bị" của bảng Công cụ tại trạm.
+  await page.getByText('Đổi Wi-Fi của thiết bị · Trạm ST-01').click({ timeout: 20000 })
+  await expect(page.getByLabel('Tên Wi-Fi (SSID)')).toBeVisible()
   await expect(page.getByLabel('Mật khẩu Wi-Fi')).toBeVisible()
   const grade = page.getByRole('button', { name: 'Phân hạng cua', exact: true })
   const intake = page.getByRole('button', { name: 'Cân nhập cua', exact: true })
