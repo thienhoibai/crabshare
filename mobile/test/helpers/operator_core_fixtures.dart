@@ -7,6 +7,7 @@ import 'package:crabshare_mobile/core/auth/session.dart';
 import 'package:crabshare_mobile/core/capture/captured_photo.dart';
 import 'package:crabshare_mobile/core/capture/photo_camera.dart';
 import 'package:crabshare_mobile/features/operator/batches/operator_batches_page.dart';
+import 'package:crabshare_mobile/features/operator/alerts/alerts_page.dart';
 import 'package:crabshare_mobile/features/operator/operator_core_routes.dart';
 import 'package:crabshare_mobile/features/operator/today/operator_today_page.dart';
 import 'package:dio/dio.dart';
@@ -475,6 +476,9 @@ GoRouter coreRouter(String initialLocation) => GoRouter(
   routes: [
     GoRoute(path: Routes.operatorToday, builder: (context, state) => const OperatorTodayPage()),
     GoRoute(path: Routes.operatorBatches, builder: (context, state) => const OperatorBatchesPage()),
+    // Tab Thông báo của người nuôi (cảnh báo), như trong khung thật.
+    GoRoute(path: Routes.operatorAlerts, builder: (context, state) => const AlertsPage(inTab: true)),
+    GoRoute(path: Routes.operatorDeliveries, builder: (context, state) => const Scaffold(body: Text('Màn giao hàng'))),
     GoRoute(
       path: '/o/measure/:code',
       builder: (context, state) => Scaffold(body: Text('Màn đo cua ${state.pathParameters['code']}')),

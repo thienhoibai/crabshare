@@ -21,8 +21,8 @@ void main() {
     for (final label in ['Lô đang chạy', 'Cảnh báo mở', 'Chưa ghi nhật ký']) {
       expect(find.text(label), findsOneWidget);
     }
-    // Ba ô số đều là 1, cộng số trên chuông cảnh báo.
-    expect(find.text('1'), findsNWidgets(4));
+    // Ba ô số đều là 1 (đã bỏ chuông, cảnh báo nằm ở tab Thông báo).
+    expect(find.text('1'), findsNWidgets(3));
 
     Future<void> opens(String todo, String location) async {
       final scrollable = find.byType(Scrollable).first;
@@ -34,7 +34,13 @@ void main() {
       await tester.settle();
     }
 
-    await opens('1 cảnh báo cần phản hồi', Routes.operatorAlerts);
+    // Cảnh báo là tab Thông báo: chuyển tab chứ không mở màn chồng lên.
+    await tester.tap(find.text('1 cảnh báo cần phản hồi'));
+    await tester.settle();
+    expect(router.state.uri.path, Routes.operatorAlerts);
+    expect(router.canPop(), isFalse);
+    router.go(Routes.operatorToday);
+    await tester.settle();
     await opens('Ghi nhật ký hôm nay', Routes.dailyLogFor('CS-P1'));
     await opens('1 ảnh cần giải trình', Routes.evidenceExplanation(57));
 
@@ -58,9 +64,9 @@ void main() {
 
     await tester.drag(find.byType(ListView), const Offset(0, -600));
     await tester.settle();
-    await tester.tap(find.text('Cảnh báo'));
+    await tester.tap(find.text('Giao hàng'));
     await tester.settle();
-    expect(router.state.uri.path, Routes.operatorAlerts);
+    expect(router.state.uri.path, Routes.operatorDeliveries);
     router.pop();
     await tester.settle();
     await tester.drag(find.byType(ListView), const Offset(0, -600));

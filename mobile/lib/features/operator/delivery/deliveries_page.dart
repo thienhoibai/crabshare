@@ -29,7 +29,7 @@ class DeliveriesPage extends ConsumerWidget {
           children: [
             Padding(
               padding: const EdgeInsets.fromLTRB(20, 12, 20, 0),
-              child: Text('Giao hàng', style: Theme.of(context).textTheme.headlineMedium),
+              child: const SubPageHeader(title: 'Giao hàng'),
             ),
             Expanded(
               child: AsyncContent(

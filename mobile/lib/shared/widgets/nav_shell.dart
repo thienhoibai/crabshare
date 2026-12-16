@@ -25,6 +25,7 @@ class NavShell extends StatelessWidget {
     required this.centerIcon,
     required this.centerLabel,
     required this.onCenter,
+    this.centerCaption,
   }) : assert(items.length == 4, 'Thanh điều hướng có đúng 4 tab + 1 nút giữa');
 
   final StatefulNavigationShell shell;
@@ -32,6 +33,9 @@ class NavShell extends StatelessWidget {
   final IconData centerIcon;
   final String centerLabel;
   final VoidCallback onCenter;
+
+  /// Chữ ngắn hiện dưới nút giữa (VD "Chụp ảnh") để ai cũng hiểu nút làm gì. Bỏ trống thì chỉ có biểu tượng.
+  final String? centerCaption;
 
   void _goTab(int index) {
     HapticFeedback.selectionClick();
@@ -74,49 +78,128 @@ class NavShell extends StatelessWidget {
               tab(0),
               tab(1),
               Expanded(
-                child: Center(
-                  child: Semantics(
-                    button: true,
-                    label: centerLabel,
-                    child: Material(
-                      color: Colors.transparent,
-                      shape: const CircleBorder(),
-                      child: Ink(
-                        width: 52,
-                        height: 52,
-                        decoration: BoxDecoration(
-                          gradient: AppColors.brandGradient,
-                          shape: BoxShape.circle,
-                          boxShadow: [
-                            BoxShadow(
-                              color: AppColors.accentBright.withValues(
-                                alpha: 0.45,
-                              ),
-                              blurRadius: 16,
-                              offset: const Offset(0, 6),
-                            ),
-                          ],
-                        ),
-                        child: InkWell(
-                          customBorder: const CircleBorder(),
-                          onTap: () {
-                            HapticFeedback.lightImpact();
-                            onCenter();
-                          },
-                          child: Icon(
-                            centerIcon,
-                            color: AppColors.onAccent,
-                            size: 25,
-                          ),
-                        ),
-                      ),
-                    ),
-                  ),
+                child: _CenterAction(
+                  icon: centerIcon,
+                  label: centerLabel,
+                  caption: centerCaption,
+                  ring: palette.nav,
+                  onTap: onCenter,
                 ),
               ),
               tab(2),
               tab(3),
             ],
+          ),
+        ),
+      ),
+    );
+  }
+}
+
+/// Nút giữa. Có chữ (caption) thì vòng tròn nhô lên khỏi mép trên thanh, chữ thẳng hàng với chữ các tab;
+/// không có chữ thì vòng tròn nằm giữa thanh như cũ. Bóng vẽ ngoài vùng cắt nên không còn ô vuông tối quanh nút.
+class _CenterAction extends StatelessWidget {
+  const _CenterAction({
+    required this.icon,
+    required this.label,
+    required this.caption,
+    required this.ring,
+    required this.onTap,
+  });
+
+  final IconData icon;
+  final String label;
+  final String? caption;
+  final Color ring;
+  final VoidCallback onTap;
+
+  void _tap() {
+    HapticFeedback.lightImpact();
+    onTap();
+  }
+
+  Widget _circle(double size, {Widget? child, Color? border}) => DecoratedBox(
+    decoration: BoxDecoration(
+      gradient: AppColors.brandGradient,
+      shape: BoxShape.circle,
+      border: border == null ? null : Border.all(color: border, width: 3),
+      boxShadow: [
+        BoxShadow(
+          color: AppColors.accentBright.withValues(alpha: 0.4),
+          blurRadius: 14,
+          offset: const Offset(0, 4),
+        ),
+      ],
+    ),
+    child: SizedBox.square(
+      dimension: size,
+      child: child ?? Icon(icon, color: AppColors.onAccent, size: size * 0.44),
+    ),
+  );
+
+  @override
+  Widget build(BuildContext context) {
+    final caption = this.caption;
+    if (caption == null) {
+      return Center(
+        child: Semantics(
+          button: true,
+          label: label,
+          excludeSemantics: true,
+          child: _circle(
+            52,
+            child: Material(
+              type: MaterialType.transparency,
+              shape: const CircleBorder(),
+              clipBehavior: Clip.antiAlias,
+              child: InkWell(
+                onTap: _tap,
+                child: Icon(icon, color: AppColors.onAccent, size: 25),
+              ),
+            ),
+          ),
+        ),
+      );
+    }
+    return Semantics(
+      button: true,
+      label: label,
+      excludeSemantics: true,
+      child: Material(
+        type: MaterialType.transparency,
+        child: InkWell(
+          onTap: _tap,
+          borderRadius: BorderRadius.circular(AppRadius.tab),
+          child: Container(
+            constraints: const BoxConstraints(minWidth: 48, minHeight: 56),
+            padding: const EdgeInsets.symmetric(horizontal: 3, vertical: 6),
+            child: Column(
+              mainAxisAlignment: MainAxisAlignment.center,
+              children: [
+                // Chỗ của biểu tượng cao 21 như các tab; vòng tròn 54 nhô lên phía trên.
+                SizedBox(
+                  width: 54,
+                  height: 21,
+                  child: OverflowBox(
+                    maxWidth: 54,
+                    maxHeight: 54,
+                    alignment: Alignment.bottomCenter,
+                    child: _circle(54, border: ring),
+                  ),
+                ),
+                const SizedBox(height: 3),
+                Text(
+                  caption,
+                  maxLines: 1,
+                  overflow: TextOverflow.ellipsis,
+                  style: const TextStyle(
+                    fontSize: 10.5,
+                    fontWeight: FontWeight.w700,
+                    color: AppColors.onDark,
+                  ),
+                ),
+              ],
+            ),
           ),
         ),
       ),

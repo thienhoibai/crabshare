@@ -28,8 +28,9 @@ void main() {
     final server = FarmServer()..alerts = [alertJson()];
     await pumpFarmApp(tester, server, location: Routes.operatorAlerts);
 
-    // Màn con có nút quay lại.
-    expect(find.byType(SubPageHeader), findsOneWidget);
+    // Là tab Thông báo ở thanh đáy nên không có nút quay lại.
+    expect(find.byType(SubPageHeader), findsNothing);
+    expect(find.text('Thông báo'), findsOneWidget);
     expect(find.text('Thiết bị mất kết nối'), findsOneWidget);
     expect(find.text('Thiết bị WS-NC-01 không gửi dữ liệu quá 15 phút.'), findsOneWidget);
 
