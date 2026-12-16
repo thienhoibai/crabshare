@@ -10,7 +10,8 @@ const FAT_SIZE_SPECS: SpecResponse[] = [
   { specId: 1, weightFromG: 200, weightToG: 300, weightBoundary: 'LowerInclusive', conversionWeightG: 250, specCode: 'FAT-M-G1', crabType: 'FatteningMudCrab', sizeCode: 'M', gradeCode: 'G1', liveCondition: 'Live', name: 'Cua thịt · Size M · Cấp 1', refMinPricePerKg: 340_000, refMaxPricePerKg: 400_000 },
   { specId: 2, weightFromG: 300, weightToG: 350, weightBoundary: 'LowerInclusive', conversionWeightG: 325, specCode: 'FAT-L-G1', crabType: 'FatteningMudCrab', sizeCode: 'L', gradeCode: 'G1', liveCondition: 'Live', name: 'Cua thịt · Size L · Cấp 1', refMinPricePerKg: 390_000, refMaxPricePerKg: 450_000 },
   { specId: 3, specCode: 'FAT-L-SP', crabType: 'FatteningMudCrab', sizeCode: 'L', gradeCode: 'SPECIAL', liveCondition: 'Live', name: 'Cua thịt · Size L · Đặc cấp', refMinPricePerKg: 430_000, refMaxPricePerKg: 490_000 },
-  { specId: 4, weightFromG: 350, weightBoundary: 'LowerInclusive', conversionWeightG: 400, specCode: 'FAT-XL-SP', crabType: 'FatteningMudCrab', sizeCode: 'XL', gradeCode: 'SPECIAL', liveCondition: 'Live', name: 'Cua thịt · Size XL · Đặc cấp', refMinPricePerKg: 450_000, refMaxPricePerKg: 510_000 },
+  { specId: 4, weightFromG: 350, weightToG: 400, weightBoundary: 'LowerInclusive', conversionWeightG: 375, specCode: 'FAT-XL-SP', crabType: 'FatteningMudCrab', sizeCode: 'XL', gradeCode: 'SPECIAL', liveCondition: 'Live', name: 'Cua thịt · Size XL · Đặc cấp', refMinPricePerKg: 450_000, refMaxPricePerKg: 510_000 },
+  { specId: 6, weightFromG: 400, weightBoundary: 'LowerInclusive', conversionWeightG: 450, specCode: 'FAT-XXL-SP', crabType: 'FatteningMudCrab', sizeCode: 'XXL', gradeCode: 'SPECIAL', liveCondition: 'Live', name: 'Cua thịt · Size XXL · Đặc cấp', refMinPricePerKg: 510_000, refMaxPricePerKg: 590_000 },
   { specId: 5, specCode: 'FAT-OUT-G1', crabType: 'FatteningMudCrab', sizeCode: 'OUT', gradeCode: 'G1', liveCondition: 'Live', name: 'Cua thịt · Ngoài cỡ' },
 ]
 
@@ -60,9 +61,10 @@ test('tạo lô nuôi bằng tổng tiền cả vụ, giá theo cỡ và tỷ l�
   await expect(crabTypeSelect.locator('option')).toHaveText(['Cua thịt', 'Cua gạch', 'Cua cốm'])
   await expect(page.getByRole('radiogroup', { name: 'Nhóm cua' })).toHaveCount(0)
 
-  // Đổi loại cua qua combobox tự cập nhật số ngày nuôi mặc định theo nhóm cua, rồi chọn lại Cua thịt.
+  // Đổi loại cua qua combobox tự cập nhật số ngày nuôi và khoảng cỡ đầu vào phù hợp theo nhóm cua, rồi chọn lại Cua thịt.
   await crabTypeSelect.selectOption('YoungFemaleCrab')
   await expect(page.getByLabel('Số ngày nuôi')).toHaveValue('18')
+  await expect(page.getByRole('radiogroup', { name: 'Khoảng cỡ cua đầu vào' }).getByRole('radio', { name: '125 – 150g' })).toBeChecked()
   await crabTypeSelect.selectOption('RoeCrab')
   await expect(page.getByLabel('Số ngày nuôi')).toHaveValue('22')
   await crabTypeSelect.selectOption('FatteningMudCrab')
@@ -97,38 +99,83 @@ test('tạo lô nuôi bằng tổng tiền cả vụ, giá theo cỡ và tỷ l�
   const qty = page.getByLabel('Số cua nuôi')
   await expect(qty).toBeFocused()
   await page.getByLabel('Tên lô').fill(created.title)
+  // Không cho tạo lô với ít hơn 10 con cua nuôi.
+  await qty.fill('2')
+  await qty.blur()
+  await expect(page.getByText('Số cua nuôi tối thiểu là 10 con cho một lô.')).toBeVisible()
   await qty.fill('40')
-  await page.getByLabel('Nhà cung cấp duy nhất').selectOption('10')
+  // Không hiện dải "Chọn nhanh:" ở mục nhà cung cấp; validate tên + SĐT Việt Nam.
+  await expect(page.getByText('Chọn nhanh:')).toHaveCount(0)
+  const supplierName = page.getByLabel('Tên nơi cung cấp cua')
+  const supplierPhone = page.getByLabel('Số điện thoại nhà cung cấp')
+  await supplierName.fill('12345')
+  await supplierName.blur()
+  await expect(page.getByText(/Tên nhà cung cấp phải có chữ cái/)).toBeVisible()
+  await supplierPhone.fill('0123456789')
+  await supplierPhone.blur()
+  await expect(page.getByText(/Nhập số điện thoại Việt Nam hợp lệ/)).toBeVisible()
+  await supplierName.fill('Vựa cua Năm Căn')
+  await supplierPhone.fill('0987654321')
+  await supplierPhone.blur()
+  await expect(supplierPhone).toHaveValue('0987 654 321')
+
   await page.getByLabel('Giá mua cua đầu vào').fill('320000')
   await expect(page.locator('.bf-seed-computed')).toContainText('9 kg')
   const feed = page.getByLabel('Thức ăn cả vụ')
   const utilities = page.getByLabel('Điện, nước RAS cả vụ')
   await expect(feed).toHaveValue('')
   await expect(utilities).toHaveValue('')
+  // Không cho nhập số tiền dưới 1.000 đ (vd: 1 đ).
+  await feed.fill('1')
+  await feed.blur()
+  await expect(page.getByText('Nhập tối thiểu 1.000 đ.')).toBeVisible()
   await feed.fill('395500')
   await utilities.fill('1000000')
+  // Có nút (i) giải thích nghiệp vụ cho Thức ăn cả vụ và cách tính vốn tối thiểu / vốn tối đa.
+  const feedTipBtn = page.getByRole('button', { name: 'Giải thích định mức thức ăn' })
+  await expect(feedTipBtn).toBeVisible()
+  await feedTipBtn.click()
+  await expect(feedTipBtn).toHaveAttribute('aria-expanded', 'true')
+  await expect(page.getByRole('button', { name: 'Giải thích cách tính vốn tối thiểu' })).toBeVisible()
+  await expect(page.getByRole('button', { name: 'Giải thích cách tính vốn tối đa' })).toBeVisible()
+  // Hiển thị vốn tối thiểu (80%) và vốn tối đa / mục tiêu (100%) trực tiếp theo dự toán.
+  const capitalSummary = page.getByLabel('Dự kiến vốn gọi của lô')
+  await expect(capitalSummary).toContainText(new RegExp(vndPattern(3_420_416)))
+  await expect(capitalSummary).toContainText(new RegExp(vndPattern(4_275_520)))
+  // Bỏ size M trên form tạo lô mới; chọn cỡ đầu vào 350–450g khoá cỡ L (<350g), giữ XL (350–<400g) và XXL (>=400g).
+  await bracketGroup.getByRole('radio', { name: '350 – 450g' }).check()
+  await expect(page.getByLabel('Giá bán cỡ M')).toHaveCount(0)
+  await expect(page.getByLabel('Giá bán cỡ L')).toBeDisabled()
+  await expect(page.getByLabel('Giá bán cỡ XL')).toBeEnabled()
+  await expect(page.getByLabel('Giá bán cỡ XXL')).toBeEnabled()
   await bracketGroup.getByRole('radio', { name: '250 – 350g' }).check()
   await expect(feed).toHaveValue('395.500')
   await expect(utilities).toHaveValue('1.000.000')
   await bracketGroup.getByRole('radio', { name: '200 – 250g' }).check()
-  await expect(page.locator('.bf-main')).not.toContainText(/giải ngân|chi phí chuẩn mỗi con|tổng vốn gọi|chuẩn bị bắt cua|số ngày bán|vốn tối thiểu/i)
+  await expect(page.locator('.bf-main')).not.toContainText(/giải ngân|chuẩn bị bắt cua|số ngày bán/i)
 
   await expect(page.locator('.bf-size-row')).toHaveCount(3)
-  await expect(page.getByText('Từ 200 đến dưới 300 g')).toBeVisible()
-  const priceM = page.getByLabel('Giá bán cỡ M')
-  await priceM.fill('300000')
-  await expect(page.getByText(/Giá quy đổi thấp hơn chi phí nuôi/)).toBeVisible()
-  await priceM.fill('450000')
+  await expect(page.getByText('Từ 300 đến dưới 350 g')).toBeVisible()
+  await expect(page.getByText('Từ 350 đến dưới 400 g')).toBeVisible()
+  await expect(page.getByText('Từ 400 g trở lên')).toBeVisible()
   const priceL = page.getByLabel('Giá bán cỡ L')
-  await priceL.fill('430000')
+  await priceL.fill('300000')
+  await priceL.blur()
+  await expect(page.getByText(/Giá quy đổi thấp hơn chi phí nuôi/)).toBeVisible()
+  await priceL.fill('450000')
+  const priceXL = page.getByLabel('Giá bán cỡ XL')
+  await priceXL.fill('430000')
   await save.click()
-  await expect(priceL).toBeFocused()
-  await expect(page.getByText(/Giá cỡ L phải bằng hoặc cao hơn cỡ M/)).toBeVisible()
-  await priceL.clear()
+  await expect(priceXL).toBeFocused()
+  await expect(page.getByText(/Giá cỡ XL phải bằng hoặc cao hơn cỡ L/)).toBeVisible()
+  await priceXL.clear()
   const radius = page.getByLabel('Bán kính giao hàng', { exact: true })
   await radius.fill('40')
-  await save.click()
-  await expect(page.getByText('Bán kính giao phải từ 50 đến 300 km')).toBeVisible()
+  await radius.blur()
+  await expect(page.getByText('Bán kính giao tối thiểu 50 km (tối đa 300 km).')).toBeVisible()
+  await radius.fill('350')
+  await radius.blur()
+  await expect(page.getByText('Bán kính giao tối đa 300 km (tối thiểu 50 km).')).toBeVisible()
   await radius.fill('100')
   const tiers = page.locator('.bf-shares')
   await expect(tiers.locator('tbody tr')).toHaveText(['Từ 85%20%80%', '70% đến dưới 85%10%90%', 'Dưới 70%0%100%'])
@@ -139,13 +186,6 @@ test('tạo lô nuôi bằng tổng tiền cả vụ, giá theo cỡ và tỷ l�
   await expect(page.getByRole('cell', { name: '10%', exact: true })).toBeVisible()
   await page.getByLabel('Phần lời tối đa của người nuôi').fill('16')
   await expect(tiers.locator('tbody tr')).toHaveText(['Từ 85%16%84%', '70% đến dưới 85%8%92%', 'Dưới 70%0%100%'])
-  await page.getByLabel('Nhà cung cấp duy nhất').selectOption('10')
-  await page.getByLabel('Chứng từ thoả thuận vựa').setInputFiles({
-    name: 'thoa-thuan.pdf',
-    mimeType: 'application/pdf',
-    buffer: Buffer.from('%PDF-1.4\n'),
-  })
-  await expect(page.getByText(/thời hạn giao bù 24 giờ · hạn công nợ vựa 7 ngày/)).toBeVisible()
   expect(await forbiddenWords(page)).toEqual([])
   await save.click()
 
@@ -157,6 +197,7 @@ test('tạo lô nuôi bằng tổng tiền cả vụ, giá theo cỡ và tỷ l�
     hasHolding: true,
     holdingDays: 25,
     expectedAvgWeightG: null,
+    inputAvgWeightG: 225,
     expectedGrade: null,
     expectedReceiptDate: null,
     deliveryRadiusKm: 100,
@@ -167,12 +208,11 @@ test('tạo lô nuôi bằng tổng tiền cả vụ, giá theo cỡ và tỷ l�
     remunerationTiers: [],
     floorPricePerKg: null,
     offtakeBuyerPartyId: null,
+    supplierPartyId: null,
+    supplierName: 'Vựa cua Năm Căn',
+    supplierPhone: '0987654321',
     settlementBasis: 'StandardCost',
-    supplierPartyId: 10,
-    inputWeightBracketId: '200-250',
-    supplierPriceValidUntil: null,
-    supplierAgreementNote: null,
-    offers: [{ specCode: 'FAT-M-G1', pricePerKg: 450_000 }],
+    offers: [{ specCode: 'FAT-L-G1', pricePerKg: 450_000 }],
   }
   expect(api.sent('POST', '/api/batches').map((c) => c.body)).toEqual([expectedBatchBody])
 
@@ -207,10 +247,8 @@ test('tạo lô nuôi bằng tổng tiền cả vụ, giá theo cỡ và tỷ l�
       },
     ],
     milestones: null,
-    inputWeightBracketId: '200-250',
   }
   expect(api.sent('PUT', `/api/batches/${created.batchCode}/cost-plan`).map((c) => c.body)).toEqual([expectedCostBody])
-  expect(api.sent('POST', `/api/batches/${created.batchCode}/supplier-agreement-proof`)).toHaveLength(1)
 
   await expect(page).toHaveURL(new RegExp(`/operator/batches/${created.batchCode}/edit\\?buoc=gui-duyet$`))
   await expect(page.getByRole('heading', { name: created.title, level: 1 })).toBeVisible()
@@ -285,7 +323,7 @@ test('gửi Lô nháp cho Admin duyệt sau khi Tài khoản nhận tiền Bên 
     /Chứng từ thoả thuận vựa.*Đã đính kèm/,
     new RegExp(`Giá bán sỉ.*2 cỡ thương phẩm · giá sàn ${vndPattern(380_000)}\\/kg`),
     /Dự toán chi phí.*3 khoản chi/,
-    /Điều kiện mở lô.*Đã kiểm tra/,
+    new RegExp(`Điều kiện mở lô.*${vndPattern(150_000_000)}.*${vndPattern(180_000_000)}`),
   ], { timeout: 15_000 })
 
   const preview = page.getByRole('region', { name: 'Bản xem trước hợp đồng điện tử' })
@@ -429,9 +467,10 @@ test('bản nháp localStorage chứa site đã ngừng hoạt động hoặc cr
 
   await page.goto(NEW_URL)
   await expect(page.getByRole('heading', { name: 'Tạo lô nuôi', level: 1 })).toBeVisible({ timeout: 20_000 })
-  await expect(page.locator('.bf-size-row')).toHaveCount(3)
+  await expect(page.locator('.bf-size-row')).toHaveCount(4)
   await expect(page.getByLabel('Thức ăn cả vụ')).toHaveValue('')
-  await page.getByLabel('Nhà cung cấp duy nhất').selectOption('10')
+  await page.getByLabel('Tên nơi cung cấp cua').fill('Vựa cua Năm Căn')
+  await page.getByLabel('Số điện thoại nhà cung cấp').fill('0912345678')
   await page.getByLabel('Thức ăn cả vụ').fill('395500')
   await page.getByLabel('Điện, nước RAS cả vụ').fill('1000000')
   await page.getByRole('button', { name: 'Tiếp tục' }).click()

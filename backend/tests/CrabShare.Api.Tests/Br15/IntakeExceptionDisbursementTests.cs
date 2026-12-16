@@ -43,7 +43,13 @@ public sealed class IntakeExceptionDisbursementTests(Br15Fixture f) : IClassFixt
             settlementBasis = "StandardCost",
             offers = new[]
             {
-                new { specCode = "FAT-L-G1", pricePerKg = 440_000L, conversionWeightG = avgWeightG, offeredQuantity = count },
+                new
+                {
+                    specCode = avgWeightG >= 400 ? "FAT-XXL-G1" : avgWeightG >= 350 ? "FAT-XL-G1" : "FAT-L-G1",
+                    pricePerKg = 440_000L,
+                    conversionWeightG = avgWeightG,
+                    offeredQuantity = count,
+                },
             },
         }));
         var code = created.GetProperty("batchCode").GetString()!;
@@ -222,19 +228,19 @@ public sealed class IntakeExceptionDisbursementTests(Br15Fixture f) : IClassFixt
     [Fact]
     public async Task A11_A13_dead_after_stocking_forbids_restock_and_milestone_release_never_clears_vendor_payable()
     {
-        var (farmer, code, batchId, _, poNo) = await OpenCreditA1Async(count: 6);
+        var (farmer, code, batchId, _, poNo) = await OpenCreditA1Async(count: 10);
         using var client = farmer.Client(f);
         using var admin = f.Admin();
         var todayVn = DateOnly.FromDateTime(DateTimeOffset.UtcNow.ToOffset(TimeSpan.FromHours(7)).DateTime);
 
         var rec = await Br15Fixture.Body(await Br15Fixture.PostJson(client, $"/api/procurement-orders/{poNo}/receipts", new
         {
-            originRegion = "Năm Căn, Cà Mau", harvestedOn = todayVn, declaredCount = 6, declaredWeightKg = 2.28m,
+            originRegion = "Năm Căn, Cà Mau", harvestedOn = todayVn, declaredCount = 10, declaredWeightKg = 3.80m,
         }));
         var rNo = rec.GetProperty("receiptNo").GetString()!;
         using var qc = f.Client(rec.GetProperty("qcUserId").GetInt64(), Roles.QcInspector);
         var crabCodes = new List<string>();
-        for (var i = 0; i < 6; i++)
+        for (var i = 0; i < 10; i++)
         {
             var slotCode = (i + 1).ToString("D4");
             var insp = await Br15Fixture.Body(await Br15Fixture.PostJson(qc, $"/api/goods-receipts/{rNo}/inspections", new
@@ -264,7 +270,7 @@ public sealed class IntakeExceptionDisbursementTests(Br15Fixture f) : IClassFixt
         });
         Assert.NotEqual(HttpStatusCode.Created, extraOrder.StatusCode);
 
-        // Vẫn xin được Mốc 1 vì đã có 6/6 ảnh thả trước khi chết
+        // Vẫn xin được Mốc 1 vì đã có 10/10 ảnh thả trước khi chết
         await Br15Fixture.Body(await client.PostAsync($"/api/batches/{code}/tranches/1/request", null));
 
         // A13: Admin yêu cầu giải trình -> người nuôi xin lại -> nếu ảnh thả đổi sang Rejected trước khi duyệt thì chặn
@@ -296,7 +302,7 @@ public sealed class IntakeExceptionDisbursementTests(Br15Fixture f) : IClassFixt
             Assert.Equal(farmer.OperatorId, payoutAccount.OwnerOperatorId); // Người nhận là TRẠI, không phải vựa
         }
         var payAfterRelease = await Br15Fixture.Body(await client.GetAsync($"/api/batches/{code}/supplier-payables"));
-        Assert.Equal(6 * 95_000L, payAfterRelease.GetProperty("totalRemainingVnd").GetInt64());
+        Assert.Equal(10 * 95_000L, payAfterRelease.GetProperty("totalRemainingVnd").GetInt64());
         Assert.Equal("Unpaid", payAfterRelease.GetProperty("suppliers")[0].GetProperty("payables")[0].GetProperty("status").GetString());
     }
 
@@ -351,17 +357,17 @@ public sealed class IntakeExceptionDisbursementTests(Br15Fixture f) : IClassFixt
         });
         Assert.Equal("sourcing.remote_dead_while_pending", await Br15Fixture.ErrorCode(approveBlocked));
 
-        // A20 phần 2: Lô mới khác -> toàn bộ 3 con đều chết trước khi có ảnh thả, 3 ngoại lệ được duyệt -> KHÔNG được mở mốc 1 bằng hàng loạt ngoại lệ
-        var (f2, c2, b2Id, _, po2No) = await OpenCreditA1Async(count: 3);
+        // A20 phần 2: Lô mới khác -> toàn bộ 10 con đều chết trước khi có ảnh thả, 10 ngoại lệ được duyệt -> KHÔNG được mở mốc 1 bằng hàng loạt ngoại lệ
+        var (f2, c2, b2Id, _, po2No) = await OpenCreditA1Async(count: 10);
         using var cl2 = f2.Client(f);
         var rAll = await Br15Fixture.Body(await Br15Fixture.PostJson(cl2, $"/api/procurement-orders/{po2No}/receipts", new
         {
-            originRegion = "Năm Căn, Cà Mau", harvestedOn = todayVn, declaredCount = 3, declaredWeightKg = 1.14m,
+            originRegion = "Năm Căn, Cà Mau", harvestedOn = todayVn, declaredCount = 10, declaredWeightKg = 3.80m,
         }));
         var rAllNo = rAll.GetProperty("receiptNo").GetString()!;
         using var qcAll = f.Client(rAll.GetProperty("qcUserId").GetInt64(), Roles.QcInspector);
         var allCrabs = new List<string>();
-        for (var i = 0; i < 3; i++)
+        for (var i = 0; i < 10; i++)
         {
             var cr = await Br15Fixture.Body(await Br15Fixture.PostJson(qcAll, $"/api/goods-receipts/{rAllNo}/inspections", new
             {

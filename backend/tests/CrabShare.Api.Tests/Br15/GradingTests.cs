@@ -165,7 +165,7 @@ public sealed class GradingTests(GradingFixture f) : IClassFixture<GradingFixtur
         using var farmer = set.Batch.Farmer.Client(f);
         await Br15Fixture.Body(await farmer.PostAsync($"/api/batches/{set.Batch.Code}/start-harvest", null));
 
-        // Con 1: trạm đo 412,3 g, AI đo CL 8,3 cm → C = 0,7211 → XL Đặc cấp, không cận ngưỡng → Draft.
+        // Con 1: trạm đo 412,3 g, AI đo CL 8,3 cm → C = 0,7211 → XXL Đặc cấp (>= 400 g), không cận ngưỡng → Draft.
         f.Ai.LengthCm = 8.3m;
         var first = await MeasureAtStationAsync(farmer, station, set.Batch.Code, set.CrabCodes[0]);
         var measured = await Br15Fixture.Body(await farmer.GetAsync($"/api/measurement-sessions/{first}/measurements"));
@@ -176,7 +176,7 @@ public sealed class GradingTests(GradingFixture f) : IClassFixture<GradingFixtur
         Assert.Equal(2, measured.GetProperty("inferences").GetArrayLength());
         var draft = measured.GetProperty("decision");
         Assert.Equal("Draft", draft.GetProperty("status").GetString());
-        Assert.Equal("XL", draft.GetProperty("proposedSize").GetString());
+        Assert.Equal("XXL", draft.GetProperty("proposedSize").GetString());
         Assert.Equal(0.7211m, draft.GetProperty("cIndex").GetDecimal());
         Assert.Equal("SPECIAL", draft.GetProperty("proposedGrade").GetString());
         var decisionNo = draft.GetProperty("decisionNo").GetString()!;
@@ -191,7 +191,7 @@ public sealed class GradingTests(GradingFixture f) : IClassFixture<GradingFixtur
         using var qc = Qc(assigned);
         var approved = await Br15Fixture.Body(await Br15Fixture.PostJson(qc, $"/api/grade-decisions/{decisionNo}/approve", new { sensoryNote = "Mai cứng, càng chắc" }));
         Assert.Equal("Approved", approved.GetProperty("status").GetString());
-        Assert.Equal("FAT-XL-SPECIAL", approved.GetProperty("specCode").GetString());
+        Assert.Equal("FAT-XXL-SPECIAL", approved.GetProperty("specCode").GetString());
         Assert.False(approved.GetProperty("isSubstandard").GetBoolean());
 
         // Con 2: đo tay 280 g, thước kẹp 7,5 cm → C = 0,6637 sát ngưỡng 0,66 → Hold; QC hạ xuống Cấp 1 phải ghi lý do.
@@ -331,7 +331,7 @@ public sealed class GradingTests(GradingFixture f) : IClassFixture<GradingFixtur
         await Br15Fixture.Body(await Br15Fixture.PostJson(qc, $"/api/grade-decisions/{good}/approve", new { }));
         Assert.Equal(HttpStatusCode.Forbidden, (await farmer.PostAsync($"/api/grade-decisions/{good}/revise",
             PhotoForm(("FinalSize", "L"), ("FinalGrade", "G1"), ("Reason", "Cân lại")))).StatusCode);
-        var upsize = await qc.PostAsync($"/api/grade-decisions/{good}/revise", PhotoForm(("FinalSize", "XL"), ("FinalGrade", "SPECIAL"), ("Reason", "Giữ nguyên")));
+        var upsize = await qc.PostAsync($"/api/grade-decisions/{good}/revise", PhotoForm(("FinalSize", "XXL"), ("FinalGrade", "SPECIAL"), ("Reason", "Giữ nguyên")));
         Assert.Equal("grading.no_change", await Br15Fixture.ErrorCode(upsize));
         var revised = await Br15Fixture.Body(await qc.PostAsync($"/api/grade-decisions/{good}/revise",
             PhotoForm(("FinalSize", "L"), ("FinalGrade", "G1"), ("Reason", "Cân lại sau vận chuyển hụt cân"))));

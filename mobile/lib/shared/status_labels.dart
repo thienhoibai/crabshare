@@ -389,6 +389,7 @@ const Map<String, Map<String, (String, Tone)>> _maps = {
     'M': ('Size M', Tone.mute),
     'L': ('Size L', Tone.mute),
     'XL': ('Size XL', Tone.mute),
+    'XXL': ('Size XXL', Tone.mute),
     'OUT': ('Ngoài cỡ', Tone.warn),
   },
   'roeAssessment': {

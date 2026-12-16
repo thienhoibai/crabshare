@@ -1,5 +1,7 @@
 using System.ComponentModel.DataAnnotations;
 using System.Data;
+using System.Text.RegularExpressions;
+using CrabShare.Api.Common;
 using CrabShare.Api.Common.Auditing;
 using CrabShare.Api.Common.Auth;
 using CrabShare.Api.Common.Errors;
@@ -194,6 +196,7 @@ public sealed class BatchService(AppDbContext db, ICurrentUser me, TimeProvider 
         await db.SaveChangesAsync(ct);
         await SaveOffersAndTiersAsync(batch, pendingOffers, pendingTiers, ct);
         await parties.AddParticipantAsync(batch.BatchId, batch.ExecutorPartyId!.Value, ParticipantRoles.Executor, ct);
+        await SyncPlannedSupplierAsync(batch, pendingSupplier, ct);
         var response = await ResponseAsync(batch, ct);
         await audit.WriteAsync("batch", batch.BatchId, "create", null, response, ct);
         return response;
@@ -215,18 +218,23 @@ public sealed class BatchService(AppDbContext db, ICurrentUser me, TimeProvider 
             }
             await ApplyTermsAsync(batch, req, ct);
             await SaveOffersAndTiersAsync(batch, pendingOffers, pendingTiers, ct);
+            await SyncPlannedSupplierAsync(batch, pendingSupplier, ct);
             var after = await ResponseAsync(batch, ct);
             await audit.WriteAsync("batch", batch.BatchId, "update", before, after, ct);
             return after;
         }, ct);
 
-    // Chào giá và bậc thù lao đã kiểm tra, chờ lưu cùng Lô.
+    // Chào giá, bậc thù lao và nhà cung cấp dự kiến đã kiểm tra, chờ lưu cùng Lô.
     private List<Offer> pendingOffers = [];
     private List<RemunerationTier> pendingTiers = [];
+    private (long PartyId, string ApprovalStatus)? pendingSupplier;
 
     // Điều kiện mở lô P do hệ thống đặt. Mỗi phần vốn phải đủ cho một con nguyên.
     private const short ModePSourcingDays = 3;
     private const decimal ModePMinimumRatio = 0.80m;
+    public const int MinModePPlannedQuantity = 10;
+    public const long MinModePCostItemAmountVnd = 1_000L;
+    private const string PlannedSupplierScope = "Nguồn cua dự kiến";
 
     private async Task ApplyTermsAsync(Batch batch, BatchRequest req, CancellationToken ct)
     {
@@ -241,6 +249,9 @@ public sealed class BatchService(AppDbContext db, ICurrentUser me, TimeProvider 
 
         if (batch.BatchMode == "P")
         {
+            if (req.PlannedQuantity < MinModePPlannedQuantity)
+                throw new BusinessRuleException("batch.min_planned_quantity",
+                    $"Số cua nuôi tối thiểu cho một lô là {MinModePPlannedQuantity} con.");
             if (!req.HasHolding)
                 throw new BusinessRuleException("batch.mode_p_requires_holding", "Lô hợp tác (chế độ P) bắt buộc nuôi lưu giữ trong hệ thống hộp RAS.");
             var (minDays, maxDays) = req.CrabType == "FatteningMudCrab" ? ((short)15, (short)45) : ((short)12, (short)35);
@@ -290,6 +301,7 @@ public sealed class BatchService(AppDbContext db, ICurrentUser me, TimeProvider 
             throw new BusinessRuleException("batch.site_coordinates", "Địa điểm xuất hàng phải có vĩ độ, kinh độ để tính khoảng cách giao (BR-084).");
 
         var offers = await BuildOffersAsync(batch, req, ct);
+        pendingSupplier = await ResolvePlannedSupplierAsync(req, now, ct);
         var minOffer = (long)offers.Min(o => o.PricePerKg);
         long floorPricePerKg;
         if (req.FloorPricePerKg is { } explicitFloor)
@@ -419,7 +431,9 @@ public sealed class BatchService(AppDbContext db, ICurrentUser me, TimeProvider 
             });
         }
         if (batch.BatchMode == "P" && !offers.Any(o => o.Spec.SizeCode != "OUT"))
-            throw new BusinessRuleException("batch.commercial_offer_required", "Lô P cần ít nhất một quy cách thương phẩm (M, L hoặc XL).");
+            throw new BusinessRuleException("batch.commercial_offer_required", "Lô P cần ít nhất một quy cách thương phẩm (L, XL hoặc XXL).");
+        if (batch.BatchMode == "P" && req.InputAvgWeightG is { } inputAvgWeightG)
+            ValidateOfferSizesAgainstInputWeight(inputAvgWeightG, offers.Select(o => (o.Spec.SizeCode, o.Spec.Name)).ToList(), sizeRules);
         // BR-043: trong cùng size, hạng cao hơn không rẻ hơn; trong cùng hạng, size lớn hơn không rẻ hơn.
         foreach (var a in offers)
         foreach (var b in offers)
@@ -449,7 +463,8 @@ public sealed class BatchService(AppDbContext db, ICurrentUser me, TimeProvider 
         {
             "M" => 250,
             "L" => 325,
-            "XL" => 400,
+            "XL" => 375,
+            "XXL" => 450,
             "OUT" => 175,
             _ => 300,
         };
@@ -548,15 +563,19 @@ public sealed class BatchService(AppDbContext db, ICurrentUser me, TimeProvider 
             int v2CreditDays = 7;
             if (batch!.IsSingleSupplierV2())
             {
-                var bracketId = !string.IsNullOrWhiteSpace(req.InputWeightBracketId) ? req.InputWeightBracketId : batch.InputWeightBracketId;
-                v2Bracket = InputWeightBrackets.Find(bracketId)
-                    ?? throw new BusinessRuleException("batch.input_weight_bracket_required", "Vui lòng chọn khoảng cỡ cua đầu vào hợp lệ.");
                 var seedCandidates = req.Items.Where(i => i.Category == "Seed").ToList();
                 if (seedCandidates.Count != 1)
                     throw new BusinessRuleException("batch.seed_quantity_mismatch", "Khoản cua đầu vào (Seed) phải có đúng một dòng.");
                 var seed = seedCandidates[0];
                 if (!string.Equals(seed.Unit.Trim(), "kg", StringComparison.OrdinalIgnoreCase))
                     throw new BusinessRuleException("batch.seed_unit_invalid", "Lô mới phải nhập đơn giá cua đầu vào theo đơn vị 'kg'.");
+                var bracketId = !string.IsNullOrWhiteSpace(req.InputWeightBracketId) ? req.InputWeightBracketId : batch.InputWeightBracketId;
+                var inferredAvgG = batch.SeedQuantity > 0 && seed.Quantity > 0
+                    ? (int)decimal.Round(seed.Quantity * 1000m / batch.SeedQuantity, 0, MidpointRounding.AwayFromZero)
+                    : (int?)null;
+                v2Bracket = InputWeightBrackets.Find(bracketId)
+                    ?? InputWeightBrackets.FindByRepresentativeG(inferredAvgG)
+                    ?? throw new BusinessRuleException("batch.input_weight_bracket_required", "Vui lòng chọn khoảng cỡ cua đầu vào hợp lệ.");
                 var authoritativeKg = decimal.Round(batch.SeedQuantity * (decimal)v2Bracket.RepresentativeG / 1000m, 3, MidpointRounding.AwayFromZero);
                 normalizedItems = req.Items.Select(i => i != seed ? i : new CostItemRequest
                 {
@@ -581,6 +600,7 @@ public sealed class BatchService(AppDbContext db, ICurrentUser me, TimeProvider 
                 if (req.Milestones is { Count: > 0 } && milestones.Where(m => m.Kind == "Receipt").Sum(m => m.Pct) > 95m)
                     throw new BusinessRuleException("batch.milestone_receipt_too_high", "Tỷ lệ giải ngân mốc nhận cua không được vượt quá 95%.");
                 ValidateModePCostItems(batch, normalizedItems);
+                await ValidateBatchOffersAgainstSeedWeightAsync(batch, normalizedItems, ct);
                 var costNorms = await CostNormEvaluator.LoadAsync(parameters, null, ct);
                 CostNormEvaluator.ValidateModeP(batch, normalizedItems, costNorms);
                 var (totalFarmBoxes, concurrentBatches) = await LoadFarmOverlapContextAsync(batch, ct);
@@ -791,6 +811,12 @@ public sealed class BatchService(AppDbContext db, ICurrentUser me, TimeProvider 
             throw new BusinessRuleException("batch.invalid_cost_bearer", "Mọi khoản trong kế hoạch chi phí Lô P phải do Lô chịu (Batch).");
         if (items.Any(i => i.Quantity <= 0 || i.UnitPrice <= 0))
             throw new BusinessRuleException("batch.cost_item_zero", "Mọi khoản chi phí phải có số lượng và đơn giá lớn hơn 0.");
+        foreach (var item in items)
+        {
+            if (Amount(item.Quantity, item.UnitPrice) < MinModePCostItemAmountVnd)
+                throw new BusinessRuleException("batch.cost_amount_too_low",
+                    $"Số tiền khoản \"{item.Description}\" phải từ {MinModePCostItemAmountVnd:N0} đ trở lên.");
+        }
         var seedItems = items.Where(i => i.Category == "Seed").ToList();
         if (seedItems.Count != 1)
             throw new BusinessRuleException("batch.seed_quantity_mismatch", "Khoản cua đầu vào (Seed) phải có đúng một dòng.");
@@ -1062,6 +1088,10 @@ public sealed class BatchService(AppDbContext db, ICurrentUser me, TimeProvider 
             bracket = InputWeightBrackets.Find(req.InputWeightBracketId)
                 ?? throw new BusinessRuleException("batch.invalid_input_weight_bracket", "Khoảng cỡ cua đầu vào không hợp lệ.");
         }
+        else if (req.InputAvgWeightG is > 0)
+        {
+            bracket = InputWeightBrackets.FindByRepresentativeG(req.InputAvgWeightG);
+        }
         if (req.SupplierPartyId is { } supId)
         {
             var supParty = await db.Parties.AsNoTracking().SingleOrDefaultAsync(p => p.PartyId == supId && !p.IsPlatform, ct)
@@ -1078,13 +1108,14 @@ public sealed class BatchService(AppDbContext db, ICurrentUser me, TimeProvider 
         if (req.SupplierPriceValidUntil is { } validUntil && validUntil < todayVn)
             throw new BusinessRuleException("batch.price_valid_until_past", "Thời hạn giữ giá của nhà cung cấp không được ở quá khứ.");
 
+        var resolvedSupplierId = pendingSupplier?.PartyId ?? req.SupplierPartyId;
         var changed = batch.BatchId != 0 && (
-            batch.SupplierPartyId != req.SupplierPartyId ||
+            batch.SupplierPartyId != resolvedSupplierId ||
             (bracket is not null && !string.Equals(batch.InputWeightBracketId, bracket.Id, StringComparison.Ordinal)) ||
             batch.SupplierPriceValidUntil != req.SupplierPriceValidUntil ||
             batch.SeedQuantity != req.PlannedQuantity);
 
-        batch.SupplierPartyId = req.SupplierPartyId;
+        batch.SupplierPartyId = resolvedSupplierId;
         batch.SupplierPriceValidUntil = req.SupplierPriceValidUntil;
         batch.SupplierAgreementNote = string.IsNullOrWhiteSpace(req.SupplierAgreementNote) ? null : req.SupplierAgreementNote.Trim();
         if (bracket is not null)
@@ -1162,6 +1193,7 @@ public sealed class BatchService(AppDbContext db, ICurrentUser me, TimeProvider 
         {
             ValidateModePCostItems(batch, costItems);
             await ValidateV2SourcingForReviewAsync(batch, cost, ct);
+            await ValidateBatchOffersAgainstSeedWeightAsync(batch, costItems, ct);
             var costNorms = await CostNormEvaluator.LoadAsync(parameters, batch.FundingOpenAt ?? batch.ApprovedAt, ct);
             CostNormEvaluator.ValidateModeP(batch, costItems, costNorms);
             var (totalFarmBoxes, concurrentBatches) = await LoadFarmOverlapContextAsync(batch, ct);
@@ -1406,6 +1438,13 @@ public sealed class BatchService(AppDbContext db, ICurrentUser me, TimeProvider 
             ? await db.PartySites.AsNoTracking().Where(s => s.PartyRecordId == sid)
                 .Select(s => new SiteRefResponse(s.PartyRecordId, s.SiteCode, s.Name, s.AddressLine, s.Latitude, s.Longitude)).SingleOrDefaultAsync(ct)
             : null;
+        var plannedSupplier = await (
+            from bp in db.BatchParticipants.AsNoTracking()
+            join p in db.Parties.AsNoTracking() on bp.PartyId equals p.PartyId
+            where bp.BatchId == b.BatchId && bp.ParticipantRole == ParticipantRoles.Supplier
+            orderby bp.BatchRecordId descending
+            select new SupplierRefResponse(p.PartyId, p.PartyCode, p.LegalName, p.Phone, p.VerificationStatus)
+        ).FirstOrDefaultAsync(ct);
         CostPlanResponse? plan = null;
         if (includeCost && await CostAsync(b.BatchId, ct) is { } cost)
         {
@@ -1488,8 +1527,161 @@ public sealed class BatchService(AppDbContext db, ICurrentUser me, TimeProvider 
             refs.FirstOrDefault(r => r.PartyId == b.OfftakeBuyerPartyId), b.SettlementBasis, b.PlatformFeeRatePct, offers, plan,
             b.FundingOpenAt, b.FundingDeadline, b.PreorderDeadline, b.RejectionReason, b.CancelReason,
             editable, editable, canWrite && Cancellable.Contains(b.Status) && b.CapitalClosedAt is null, b.FarTrancheMinVnd, b.AllowLocalRemainder,
-            b.MinPreorderRatioPct, b.SourcingLeadDays, b.SourcingPolicy, !b.IsCreditA1(),
-            b.SourcingTermsVersion, supplierTerms);
+            b.MinPreorderRatioPct, b.SourcingLeadDays, plannedSupplier,
+            b.SourcingPolicy, !b.IsCreditA1(), b.SourcingTermsVersion, supplierTerms);
+    }
+
+    /// <summary>Kiểm tra tên và SĐT nhà cung cấp cua đầu vào do người nuôi khai khi soạn Lô.</summary>
+    internal static (string Name, string NormalizedPhone) ValidatePlannedSupplierInput(string? rawName, string? rawPhone)
+    {
+        var name = Regex.Replace(rawName?.Trim() ?? "", @"\s+", " ");
+        if (name.Length < 2 || name.Length > 200 || !name.Any(char.IsLetter))
+            throw new BusinessRuleException("batch.invalid_supplier_name",
+                "Tên nơi cung cấp cua phải có chữ cái và từ 2 đến 200 ký tự.");
+        if (!PhoneNumbers.TryNormalizeVietnam(rawPhone, out var normalizedPhone))
+            throw new BusinessRuleException("batch.invalid_supplier_phone",
+                "Số điện thoại nhà cung cấp phải là số Việt Nam hợp lệ (10 số di động đầu 03, 05, 07, 08, 09 hoặc máy bàn đầu 02).");
+        return (name, normalizedPhone);
+    }
+
+    /// <summary>Không cho chào bán cỡ thương phẩm có cận trên nhỏ hơn khối lượng cua đầu vào bình quân (nuôi cua không xuống ký).</summary>
+    internal static void ValidateOfferSizesAgainstInputWeight(
+        decimal inputAvgWeightG,
+        IReadOnlyList<(string SizeCode, string SpecName)> offers,
+        IReadOnlyList<GradeRule> sizeRules)
+    {
+        if (inputAvgWeightG <= 0m) return;
+        foreach (var (sizeCode, _) in offers)
+        {
+            if (string.Equals(sizeCode, "OUT", StringComparison.OrdinalIgnoreCase)) continue;
+            var rule = sizeRules.FirstOrDefault(r => string.Equals(r.ResultLabel, sizeCode, StringComparison.OrdinalIgnoreCase));
+            if (rule is { UpperBound: { } upperG } && upperG < inputAvgWeightG)
+                throw new BusinessRuleException("batch.offer_smaller_than_input",
+                    $"Cỡ bán {sizeCode} (dưới {upperG:0.#} g) nhỏ hơn cỡ cua đầu vào ({inputAvgWeightG:0.#} g/con). Không thể chào bán cỡ nhỏ hơn cua đầu vào.");
+        }
+    }
+
+    internal static bool TryResolveSeedAvgInputWeightG(Batch batch, IReadOnlyList<CostItemRequest> items, out decimal avgWeightG)
+    {
+        avgWeightG = 0m;
+        if (batch.SeedQuantity <= 0) return false;
+        var seed = items.FirstOrDefault(i => i.Category == "Seed" && string.Equals(i.Unit.Trim(), "kg", StringComparison.OrdinalIgnoreCase) && i.Quantity > 0);
+        if (seed is null) return false;
+        avgWeightG = seed.Quantity * 1000m / batch.SeedQuantity;
+        return avgWeightG > 0m;
+    }
+
+    private async Task ValidateBatchOffersAgainstSeedWeightAsync(Batch batch, IReadOnlyList<CostItemRequest> items, CancellationToken ct)
+    {
+        if (!TryResolveSeedAvgInputWeightG(batch, items, out var avgWeightG)) return;
+        var offers = await db.Offers.AsNoTracking().Where(o => o.BatchId == batch.BatchId).Include(o => o.Spec)
+            .Select(o => new ValueTuple<string, string>(o.Spec.SizeCode, o.Spec.Name))
+            .ToListAsync(ct);
+        if (offers.Count == 0) return;
+        var sizeRules = await SizeRulesAsync(batch.CrabType, ct);
+        ValidateOfferSizesAgainstInputWeight(avgWeightG, offers, sizeRules);
+    }
+
+    private async Task<(long PartyId, string ApprovalStatus)?> ResolvePlannedSupplierAsync(BatchRequest req, DateTimeOffset now, CancellationToken ct)
+    {
+        var hasText = !string.IsNullOrWhiteSpace(req.SupplierName) || !string.IsNullOrWhiteSpace(req.SupplierPhone);
+        if (req.SupplierPartyId is null && !hasText) return null;
+
+        if (!hasText && req.SupplierPartyId is { } onlyId)
+        {
+            var picked = await db.Parties.AsNoTracking()
+                .Where(p => p.PartyId == onlyId && p.VerificationStatus != "Rejected" &&
+                            p.Roles.Any(r => r.RoleType == PartnerRoleTypes.Supplier && r.ValidTo == null && r.Status != "Revoked"))
+                .Select(p => new { p.PartyId, p.VerificationStatus })
+                .SingleOrDefaultAsync(ct)
+                ?? throw new NotFoundException("batch.supplier_not_found", "Không tìm thấy nhà cung cấp đã chọn.");
+            return (picked.PartyId, picked.VerificationStatus == "Verified" ? "Approved" : "Pending");
+        }
+
+        var (name, normalizedPhone) = ValidatePlannedSupplierInput(req.SupplierName, req.SupplierPhone);
+        var variants = PhoneNumbers.Variants(normalizedPhone);
+
+        Party? matched = null;
+        if (req.SupplierPartyId is { } sid)
+        {
+            matched = await db.Parties.Include(p => p.Roles)
+                .SingleOrDefaultAsync(p => p.PartyId == sid && p.VerificationStatus != "Rejected" &&
+                    p.Phone != null && variants.Contains(p.Phone) &&
+                    p.Roles.Any(r => r.RoleType == PartnerRoleTypes.Supplier && r.ValidTo == null && r.Status != "Revoked"), ct);
+        }
+
+        matched ??= await db.Parties.Include(p => p.Roles)
+            .Where(p => p.VerificationStatus != "Rejected" &&
+                p.Phone != null && variants.Contains(p.Phone) &&
+                p.Roles.Any(r => r.RoleType == PartnerRoleTypes.Supplier && r.ValidTo == null && r.Status != "Revoked"))
+            .OrderBy(p => p.VerificationStatus == "Verified" ? 0 : 1)
+            .ThenBy(p => p.PartyId)
+            .FirstOrDefaultAsync(ct);
+
+        if (matched is not null)
+        {
+            if (matched.VerificationStatus == "Pending" && matched.CreatedBy == me.UserId && matched.LegalName != name)
+            {
+                matched.LegalName = name;
+                matched.UpdatedAt = now;
+                await db.SaveChangesAsync(ct);
+            }
+            return (matched.PartyId, matched.VerificationStatus == "Verified" ? "Approved" : "Pending");
+        }
+
+        var created = new Party
+        {
+            LegalName = name,
+            PartyType = PartyDirectory.FarmPartyType(name),
+            Phone = normalizedPhone,
+            VerificationStatus = "Pending",
+            CreatedBy = me.UserId,
+            RegisteredAt = now,
+            CreatedAt = now,
+            UpdatedAt = now,
+        };
+        created.Roles.Add(new PartnerRole
+        {
+            RoleType = PartnerRoleTypes.Supplier,
+            Status = "Pending",
+            ValidFrom = now,
+            CreatedAt = now,
+            UpdatedAt = now,
+        });
+        db.Parties.Add(created);
+        await db.SaveChangesAsync(ct);
+        await audit.WriteAsync("party", created.PartyId, "record_external", null,
+            new { created.PartyId, created.LegalName, created.PartyType, created.Phone, created.VerificationStatus }, now, ct);
+        return (created.PartyId, "Pending");
+    }
+
+    private async Task SyncPlannedSupplierAsync(Batch batch, (long PartyId, string ApprovalStatus)? supplier, CancellationToken ct)
+    {
+        if (supplier is not { } sup) return;
+        var existing = await db.BatchParticipants
+            .Where(bp => bp.BatchId == batch.BatchId && bp.ParticipantRole == ParticipantRoles.Supplier)
+            .ToListAsync(ct);
+        if (existing.Count == 1 && existing[0].PartyId == sup.PartyId)
+        {
+            existing[0].ApprovalStatus = sup.ApprovalStatus;
+            existing[0].ResponsibilityScope ??= PlannedSupplierScope;
+            await db.SaveChangesAsync(ct);
+            return;
+        }
+        if (existing.Count > 0)
+            db.BatchParticipants.RemoveRange(existing);
+        var now = clock.GetUtcNow();
+        db.BatchParticipants.Add(new BatchParticipant
+        {
+            BatchId = batch.BatchId,
+            PartyId = sup.PartyId,
+            ParticipantRole = ParticipantRoles.Supplier,
+            ResponsibilityScope = PlannedSupplierScope,
+            ApprovalStatus = sup.ApprovalStatus,
+            JoinedAt = now,
+            CreatedAt = now,
+        });
+        await db.SaveChangesAsync(ct);
     }
 
     /// <summary>BR-146: số tiền mốc = tỷ lệ của mốc × Chi phí chuẩn mỗi con × số con được cấp vốn.</summary>

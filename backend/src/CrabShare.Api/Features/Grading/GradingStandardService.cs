@@ -136,7 +136,7 @@ public sealed class GradingStandardService(AppDbContext db, ICurrentUser me, Tim
                 throw new BusinessRuleException("grading.rule_bounds", "Cận dưới phải nhỏ hơn cận trên.");
             var ok = r.RuleKind switch
             {
-                "Size" => r.Metric == "WeightG" && r.ResultLabel is "M" or "L" or "XL" or "OUT",
+                "Size" => r.Metric == "WeightG" && r.ResultLabel is "M" or "L" or "XL" or "XXL" or "OUT",
                 "PhysicalFactor" => r.Metric == "CIndex" && r.ResultLabel is "SPECIAL" or "G1" or "BELOW",
                 "Sensory" => r.Metric == "EdgeBandMm" && r.ResultLabel is "SPECIAL" or "G1" or "BELOW",
                 "Exclusion" => r.Metric is "Alive" or "FoodSafe" && r.ResultLabel == "REJECT",

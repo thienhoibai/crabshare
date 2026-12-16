@@ -7,18 +7,26 @@ const empty = initialCostPlanDraft(null)
 const draft = { ...empty, seedPricePerKg: 320_000, feedAmount: 395_501, utilitiesAmount: 1_000_003 }
 
 describe('Chi phí cả vụ', () => {
-  it('starts blank and requires all three costs', () => {
+  it('starts blank, requires all three costs, and enforces 1.000 VND minimum on expenses', () => {
     assert.equal(empty.feedAmount, null)
     assert.equal(empty.utilitiesAmount, null)
     assert.equal(computeCostPlanMetrics(empty, 40, 25).errors.length, 3)
     assert.equal(computeCostPlanMetrics({ ...draft, feedAmount: 0 }, 40, 25).errors.length, 1)
+    const tooLow = computeCostPlanMetrics({ ...draft, feedAmount: 1, utilitiesAmount: 999 }, 40, 25)
+    assert.ok(tooLow.feed.error?.includes('1.000'))
+    assert.ok(tooLow.utilities.error?.includes('1.000'))
+    assert.equal(tooLow.targetCapital, 0)
+    assert.equal(tooLow.minViableCapital, 0)
   })
 
-  it('keeps exact amounts through a change of quantity, weight or days and a save/edit round trip', () => {
+  it('keeps exact amounts and min/max batch capital through changes and save/edit round trip', () => {
     const metrics = computeCostPlanMetrics(draft, 40, 25)
     assert.equal(metrics.totalSeedKg, 9)
     assert.equal(metrics.seedAmount, 2_880_000)
     assert.equal(metrics.costPerCrab, 106_888)
+    assert.equal(metrics.targetCapital, 4_275_520)
+    assert.equal(metrics.minViableCrabs, 32)
+    assert.equal(metrics.minViableCapital, 3_420_416)
     assert.deepEqual(metrics.errors, [])
     for (const qty of [40, 60]) {
       const changed = { ...draft, seedBracketId: '250-350' as const }
@@ -59,19 +67,16 @@ describe('Chi phí cả vụ', () => {
     assert.equal(restoreCostDraft({ feedManual: true, feedQuantityKg: 12, feedUnitPrice: 45_000 }).feedAmount, 540_000)
     const restored = initialCostPlanDraft({
       plannedQuantity: 600, holdingDays: 30, crabType: 'FatteningMudCrab',
-      supplierTerms: { inputWeightBracketId: '150-200' },
       costPlan: { items: [
         { category: 'Seed', unit: 'con', quantity: 600, unitPrice: 220_000, basis: null },
         { category: 'Feed', unit: 'kg', quantity: 1200, unitPrice: 30_000, basis: 'Tự tính 5%' },
         { category: 'Utilities', unit: 'vụ', quantity: 1, unitPrice: 12_000_000, basis: 'Theo hóa đơn tháng 12' },
       ] },
     })
-    assert.equal(restored.seedBracketId, '150-200')
-    assert.equal(restored.seedPricePerKg, Math.round((220_000 * 1000) / 175))
+    assert.equal(restored.seedPricePerKg, Math.round((220_000 * 1000) / 225))
     assert.equal(restored.feedAmount, 36_000_000)
     assert.equal(restored.feedBasis, '')
     assert.equal(restored.utilitiesAmount, 12_000_000)
     assert.equal(restored.utilitiesBasis, 'Theo hóa đơn tháng 12')
-    assert.equal(costPlanDraftToRequest(draft, 40).inputWeightBracketId, '200-250')
   })
 })

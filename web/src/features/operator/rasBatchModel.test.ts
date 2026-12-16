@@ -4,9 +4,15 @@ import {
   CA_MAU_CRAB_ARCHETYPES,
   DEFAULT_INPUT_WEIGHT_BRACKET_ID,
   INPUT_WEIGHT_BRACKETS,
+  MIN_MODE_P_QUANTITY,
+  YOUNG_FEMALE_INPUT_WEIGHT_BRACKETS,
+  assessOutputSizeForInput,
   computeRemunerationTiersPreview,
   crabArchetypeMeta,
+  defaultInputWeightBracketId,
   inputWeightBracketById,
+  inputWeightBracketsForCrabType,
+  minViableCrabsFor,
   nearestInputWeightBracket,
   normalizeLegacyBatchStep,
   rasCycleBounds,
@@ -83,5 +89,58 @@ describe('rasBatchModel', () => {
     assert.equal(normalizeLegacyBatchStep('gui-duyet'), 'gui-duyet')
     assert.equal(normalizeLegacyBatchStep(null), 'thiet-lap')
     assert.equal(normalizeLegacyBatchStep('unknown'), 'thiet-lap')
+  })
+
+  it('provides crab-type-specific input brackets, min viable crab count, and output size checks', () => {
+    assert.deepEqual(
+      inputWeightBracketsForCrabType('YoungFemaleCrab').map((b) => b.id),
+      YOUNG_FEMALE_INPUT_WEIGHT_BRACKETS.map((b) => b.id),
+    )
+    assert.equal(defaultInputWeightBracketId('YoungFemaleCrab'), '125-150')
+    assert.equal(defaultInputWeightBracketId('FatteningMudCrab'), '200-250')
+
+    assert.equal(MIN_MODE_P_QUANTITY, 10)
+    assert.equal(minViableCrabsFor(40), 32)
+    assert.equal(minViableCrabsFor(41), 33)
+    assert.equal(minViableCrabsFor(1), 1)
+    assert.equal(minViableCrabsFor(0), 0)
+
+    const b350 = inputWeightBracketById('350-450', 'FatteningMudCrab')
+    assert.equal(
+      assessOutputSizeForInput({ sizeCode: 'M', weightFromG: 200, weightToG: 300, weightBoundary: 'LowerInclusive' }, b350).status,
+      'blocked_smaller',
+    )
+    assert.equal(
+      assessOutputSizeForInput({ sizeCode: 'L', weightFromG: 300, weightToG: 350, weightBoundary: 'LowerInclusive' }, b350).status,
+      'blocked_smaller',
+    )
+    assert.equal(
+      assessOutputSizeForInput({ sizeCode: 'XL', weightFromG: 350, weightToG: 400, weightBoundary: 'LowerInclusive' }, b350).status,
+      'warn_borderline_low',
+    )
+    assert.equal(
+      assessOutputSizeForInput({ sizeCode: 'XXL', weightFromG: 400, weightToG: null, weightBoundary: 'LowerInclusive' }, b350).status,
+      'plausible',
+    )
+
+    const b150 = inputWeightBracketById('150-200', 'FatteningMudCrab')
+    assert.equal(
+      assessOutputSizeForInput({ sizeCode: 'XL', weightFromG: 350, weightToG: 400, weightBoundary: 'LowerInclusive' }, b150).status,
+      'warn_high_jump',
+    )
+    assert.equal(
+      assessOutputSizeForInput({ sizeCode: 'XXL', weightFromG: 400, weightToG: null, weightBoundary: 'LowerInclusive' }, b150).status,
+      'warn_high_jump',
+    )
+
+    const b250 = inputWeightBracketById('250-350', 'FatteningMudCrab')
+    assert.equal(
+      assessOutputSizeForInput({ sizeCode: 'M', weightFromG: 200, weightToG: 300, weightBoundary: 'LowerInclusive' }, b250).status,
+      'warn_borderline_low',
+    )
+    assert.equal(
+      assessOutputSizeForInput({ sizeCode: 'M', weightFromG: 200, weightToG: 250, weightBoundary: 'LowerInclusive' }, b250).status,
+      'blocked_smaller',
+    )
   })
 })

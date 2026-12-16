@@ -55,7 +55,7 @@ export function useIncomingReceipts(tasks: QcTaskResponse[] | undefined) {
 
 /* ---------- size và hạng ---------- */
 
-const SIZE_RANK: Record<string, number> = { OUT: 0, M: 1, L: 2, XL: 3 }
+const SIZE_RANK: Record<string, number> = { OUT: 0, M: 1, L: 2, XL: 3, XXL: 4 }
 const GRADE_RANK: Record<string, number> = { BELOW: 0, G1: 1, SPECIAL: 2 }
 
 /** Hạng cuối chỉ được bằng hoặc thấp hơn hạng đề xuất từ số đo (BR-155); chưa có đề xuất thì chọn cả ba. */
@@ -92,7 +92,7 @@ export const gradesAllowed = (proposed: string | null, crabType: string | null |
 }
 
 /** Size cuối không lớn hơn size theo khối lượng cân (BR-157). */
-export const sizesUpTo = (proposed: string | null) => ['XL', 'L', 'M', 'OUT'].filter((s) => SIZE_RANK[s] <= (SIZE_RANK[proposed ?? 'OUT'] ?? 0))
+export const sizesUpTo = (proposed: string | null) => ['XXL', 'XL', 'L', 'M', 'OUT'].filter((s) => SIZE_RANK[s] <= (SIZE_RANK[proposed ?? 'OUT'] ?? 0))
 
 /** Ngoài cỡ hoặc dưới ngưỡng mức C là cua dưới chuẩn (BR-158). */
 export const isSubstandard = (size: string | null, grade: string | null) => size === 'OUT' || grade === 'BELOW'

@@ -19,7 +19,7 @@ function range(r: GradeRuleResponse): string {
   return 'Theo ghi chú'
 }
 
-const resultLabel = (code: string) => (['M', 'L', 'XL', 'OUT'].includes(code) ? label('sizeCode', code) : label('gradeCode', code))
+const resultLabel = (code: string) => (['M', 'L', 'XL', 'XXL', 'OUT'].includes(code) ? label('sizeCode', code) : label('gradeCode', code))
 
 type RulesFilter = { crabType?: string; version?: number }
 

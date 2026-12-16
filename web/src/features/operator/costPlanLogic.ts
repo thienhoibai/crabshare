@@ -1,9 +1,9 @@
 import type { CostPlanRequest } from '../../shared/api/api.gen'
 import {
   DEFAULT_COST_NORM_CONFIG,
-  DEFAULT_INPUT_WEIGHT_BRACKET_ID,
-  INPUT_WEIGHT_BRACKETS,
+  defaultInputWeightBracketId,
   inputWeightBracketById,
+  minViableCrabsFor,
   nearestInputWeightBracket,
   type CostNormConfig,
   type InputWeightBracketId,
@@ -22,10 +22,6 @@ export interface SavedBatchCostSnapshot {
   plannedQuantity: number
   holdingDays: number | null
   crabType: string
-  inputWeightBracketId?: string | null
-  supplierTerms?: {
-    inputWeightBracketId?: string | null
-  } | null
   costPlan: {
     items: readonly {
       category: string
@@ -39,6 +35,7 @@ export interface SavedBatchCostSnapshot {
 
 export const MIN_SEED_PER_CRAB = 10_000
 export const MAX_SEED_PER_CRAB = 1_000_000
+export const MIN_EXPENSE_AMOUNT = 1_000
 export const MIN_COST_BASIS_LENGTH = 8
 
 /** Nhân số lượng (tối đa 3 chữ số thập phân) × đơn giá nguyên đồng, làm tròn AwayFromZero khớp C# BatchService.Amount. */
@@ -52,14 +49,10 @@ const roundAmount = (quantity: number, unitPrice: number): number => {
 export function initialCostPlanDraft(batch: SavedBatchCostSnapshot | null): RasCostPlanDraft {
   const saved = batch?.costPlan?.items ?? []
   const planned = batch?.plannedQuantity ?? 0
+  const crabType = batch?.crabType ?? null
   const seed = saved.find((i) => i.category === 'Seed')
-  let seedBracketId: InputWeightBracketId = DEFAULT_INPUT_WEIGHT_BRACKET_ID
+  let seedBracketId: InputWeightBracketId = defaultInputWeightBracketId(crabType)
   let seedPricePerKg: number | null = null
-
-  const explicitBracketId = batch?.supplierTerms?.inputWeightBracketId ?? batch?.inputWeightBracketId ?? null
-  const validExplicitBracket = explicitBracketId
-    ? INPUT_WEIGHT_BRACKETS.find((b) => b.id === explicitBracketId)?.id ?? null
-    : null
 
   if (seed) {
     const unit = seed.unit.trim().toLowerCase()
@@ -74,19 +67,15 @@ export function initialCostPlanDraft(batch: SavedBatchCostSnapshot | null): RasC
     if (unit === 'kg') {
       const avgWeightG =
         parsedG ?? (planned > 0 && seed.quantity > 0 ? Math.round((seed.quantity * 1000) / planned) : null)
-      seedBracketId = validExplicitBracket ?? nearestInputWeightBracket(avgWeightG).id
+      seedBracketId = nearestInputWeightBracket(avgWeightG, crabType).id
       seedPricePerKg = seed.unitPrice > 0 ? Math.round(seed.unitPrice) : null
     } else {
-      const fallbackG = batch?.crabType === 'YoungFemaleCrab' ? 175 : 225
-      const bracket = validExplicitBracket
-        ? inputWeightBracketById(validExplicitBracket)
-        : nearestInputWeightBracket(parsedG ?? fallbackG)
+      const fallbackG = crabType === 'YoungFemaleCrab' ? 138 : 225
+      const bracket = nearestInputWeightBracket(parsedG ?? fallbackG, crabType)
       seedBracketId = bracket.id
       seedPricePerKg =
         seed.unitPrice > 0 ? Math.round((seed.unitPrice * 1000) / bracket.midpointG) : null
     }
-  } else if (validExplicitBracket) {
-    seedBracketId = validExplicitBracket
   }
 
 
@@ -106,14 +95,17 @@ export function initialCostPlanDraft(batch: SavedBatchCostSnapshot | null): RasC
   }
 }
 
-export function restoreCostDraft(saved: Partial<RasCostPlanDraft> & {
-  feedManual?: boolean
-  feedQuantityKg?: number | null
-  feedUnitPrice?: number | null
-  utilitiesManual?: boolean
-}): RasCostPlanDraft {
+export function restoreCostDraft(
+  saved: Partial<RasCostPlanDraft> & {
+    feedManual?: boolean
+    feedQuantityKg?: number | null
+    feedUnitPrice?: number | null
+    utilitiesManual?: boolean
+  },
+  crabType?: string | null,
+): RasCostPlanDraft {
   return {
-    seedBracketId: inputWeightBracketById(saved.seedBracketId).id,
+    seedBracketId: inputWeightBracketById(saved.seedBracketId, crabType).id,
     seedPricePerKg: saved.seedPricePerKg ?? null,
     feedAmount: saved.feedAmount ?? (saved.feedManual && saved.feedQuantityKg && saved.feedUnitPrice
       ? roundAmount(saved.feedQuantityKg, saved.feedUnitPrice) : null),
@@ -127,7 +119,8 @@ const fmt = (amount: number) => amount.toLocaleString('vi-VN')
 
 // CostNormEvaluator so sánh tổng tiền theo vụ, làm tròn % lệch tới 1 chữ số (ToEven).
 function assess(amount: number, reference: number, cap: number, basis: string, norms: CostNormConfig) {
-  const error = amount <= 0 ? 'Nhập số tiền lớn hơn 0 đ.'
+  const error = amount <= 0 ? `Nhập số tiền từ ${fmt(MIN_EXPENSE_AMOUNT)} đ trở lên.`
+    : amount < MIN_EXPENSE_AMOUNT ? `Nhập tối thiểu ${fmt(MIN_EXPENSE_AMOUNT)} đ.`
     : cap > 0 && amount > cap ? `Tối đa ${fmt(cap)} đ cho cả vụ.` : undefined
   if (error || !reference) return { error, note: undefined, basisError: undefined }
   const delta = Math.abs(amount - reference) * 1000
@@ -171,8 +164,25 @@ export function computeCostPlanMetrics(
   const utilities = assess(utilitiesAmount, boxDays * norms.utilitiesRateDefaultVnd,
     boxDays * norms.utilitiesRateHardMaxVnd, draft.utilitiesBasis, norms)
   const errors = [seedError, feed.error, feed.basisError, utilities.error, utilities.basisError].filter(Boolean)
-  const costPerCrab = qty && !errors.length ? Math.ceil((seedAmount + feedAmount + utilitiesAmount) / qty) : 0
-  return { totalSeedKg, seedAmount, seedError, feed, utilities, costPerCrab, errors }
+  const rawTotal = seedAmount + feedAmount + utilitiesAmount
+  const costPerCrab = qty > 0 && !errors.length ? Math.ceil(rawTotal / qty) : 0
+  const targetCapital = costPerCrab > 0 ? costPerCrab * qty : 0
+  const minViableCrabs = qty > 0 ? minViableCrabsFor(qty) : 0
+  const minViableCapital = costPerCrab > 0 ? minViableCrabs * costPerCrab : 0
+  return {
+    inputBracket: bracket,
+    totalSeedKg,
+    seedAmount,
+    seedError,
+    feed,
+    utilities,
+    rawTotal,
+    costPerCrab,
+    targetCapital,
+    minViableCrabs,
+    minViableCapital,
+    errors,
+  }
 }
 
 export type CostPlanMetrics = ReturnType<typeof computeCostPlanMetrics>
@@ -196,6 +206,5 @@ export function costPlanDraftToRequest(draft: RasCostPlanDraft, plannedQuantity:
       },
     ],
     milestones: null,
-    inputWeightBracketId: bracket.id,
   }
 }

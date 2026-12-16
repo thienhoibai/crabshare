@@ -9,9 +9,9 @@ public static class GradeLabels
     public const string Grade1 = "G1";
     public const string Below = "BELOW";
 
-    public static int SizeRank(string? size) => size switch { "M" => 1, "L" => 2, "XL" => 3, _ => 0 };
+    public static int SizeRank(string? size) => size switch { "M" => 1, "L" => 2, "XL" => 3, "XXL" => 4, _ => 0 };
     public static int GradeRank(string? grade) => grade switch { Special => 2, Grade1 => 1, _ => 0 };
-    public static bool IsSize(string? s) => s is "M" or "L" or "XL" or Out;
+    public static bool IsSize(string? s) => s is "M" or "L" or "XL" or "XXL" or Out;
     public static bool IsGrade(string? g) => g is Special or Grade1 or Below;
 
     /// <summary>BR-158: ngoài quy cách hoặc mức C dưới ngưỡng là dưới chuẩn.</summary>

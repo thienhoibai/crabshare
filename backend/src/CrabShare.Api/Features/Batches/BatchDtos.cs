@@ -46,6 +46,8 @@ public sealed class BatchRequest : IValidatableObject
     [Range(1, 30)] public short? SourcingLeadDays { get; set; }
 
     [Range(50, 5000)] public int? ExpectedAvgWeightG { get; set; }
+    /// <summary>Khối lượng cua đầu vào bình quân (g/con) dùng để đối chiếu cỡ chào bán trên lô P.</summary>
+    [Range(80, 1200)] public int? InputAvgWeightG { get; set; }
     [StringLength(50)] public string? ExpectedGrade { get; set; }
     /// <summary>Chỉ áp dụng cho lô T và A.</summary>
     [Range(1, 180)] public short SaleDays { get; set; } = 14;
@@ -75,12 +77,15 @@ public sealed class BatchRequest : IValidatableObject
     public long? FloorPricePerKg { get; set; }
     [Range(1, long.MaxValue)] public long? OfftakeBuyerPartyId { get; set; }
 
+    /// <summary>Nhà cung cấp cua đầu vào dự kiến của Lô (chọn từ danh bạ hoặc khai mới tên + SĐT theo BR-016).</summary>
+    [Range(1, long.MaxValue)] public long? SupplierPartyId { get; set; }
+    [StringLength(200)] public string? SupplierName { get; set; }
+    [StringLength(20)] public string? SupplierPhone { get; set; }
+
     /// <summary>StandardCost (mặc định) hoặc ActualCost: cơ sở quyết toán ghi trong hợp đồng trước khi gọi vốn (BR-037).</summary>
     [RegularExpression("^(StandardCost|ActualCost)$")] public string SettlementBasis { get; set; } = "StandardCost";
 
-    /// <summary>Lô P V2: nhà cung cấp cua đầu vào duy nhất đã chọn ngay khi tạo lô (BR-016).</summary>
-    [Range(1, long.MaxValue)] public long? SupplierPartyId { get; set; }
-    /// <summary>Lô P V2: mã khoảng cỡ cua đầu vào (150-200, 200-250, 250-350, 350-450).</summary>
+    /// <summary>Lô P V2: mã khoảng cỡ cua đầu vào (100-125, 125-150, 150-200, 200-250, 250-350, 350-450).</summary>
     [StringLength(20)] public string? InputWeightBracketId { get; set; }
     /// <summary>Lô P V2: hạn giữ giá thoả thuận với nhà cung cấp.</summary>
     public DateOnly? SupplierPriceValidUntil { get; set; }
@@ -222,6 +227,7 @@ public sealed record CostPlanResponse(short VersionNo, string Status, long Total
     IReadOnlyList<CostItemResponse> Items, IReadOnlyList<MilestoneResponse> Milestones, DateTimeOffset? LockedAt,
     CostPlanAssessmentResponse? Assessment = null);
 public sealed record PartyRefResponse(long PartyId, string PartyCode, string LegalName);
+public sealed record SupplierRefResponse(long PartyId, string PartyCode, string LegalName, string? Phone, string VerificationStatus);
 public sealed record SiteRefResponse(long SiteId, string SiteCode, string Name, string AddressLine, decimal? Latitude, decimal? Longitude);
 
 public sealed class SubmitBatchRequest
@@ -281,7 +287,7 @@ public sealed record BatchResponse(
     IReadOnlyList<OfferResponse> Offers, CostPlanResponse? CostPlan,
     DateTimeOffset? FundingOpenAt, DateTimeOffset? FundingDeadline, DateTimeOffset? PreorderDeadline,
     string? RejectionReason, string? CancelReason, bool CanEdit, bool CanSubmit, bool CanCancel, long FarTrancheMinVnd, bool AllowLocalRemainder,
-    decimal? MinPreorderRatioPct, short SourcingLeadDays = 3,
+    decimal? MinPreorderRatioPct, short SourcingLeadDays = 3, SupplierRefResponse? PlannedSupplier = null,
     string SourcingPolicy = "Legacy", bool AllowRestock = true,
     byte SourcingTermsVersion = 1,
     SupplierTermsSummaryResponse? SupplierTerms = null);

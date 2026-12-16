@@ -530,7 +530,7 @@ public sealed class BatchLifecycleTests(Br15Fixture f) : IClassFixture<Br15Fixtu
         var offers = created.GetProperty("offers").EnumerateArray().ToDictionary(o => o.GetProperty("specCode").GetString()!);
         Assert.Equal(250, offers["FAT-M-G1"].GetProperty("conversionWeightG").GetInt32());
         Assert.Equal(325, offers["FAT-L-G1"].GetProperty("conversionWeightG").GetInt32());
-        Assert.Equal(400, offers["FAT-XL-SPECIAL"].GetProperty("conversionWeightG").GetInt32());
+        Assert.Equal(375, offers["FAT-XL-SPECIAL"].GetProperty("conversionWeightG").GetInt32());
         Assert.All(offers.Values, o => Assert.Equal(40, o.GetProperty("offeredQuantity").GetInt32()));
 
         await Br15Fixture.Body(await client.PutAsJsonAsync($"/api/batches/{code}/cost-plan", new
@@ -713,8 +713,8 @@ public sealed class BatchLifecycleTests(Br15Fixture f) : IClassFixture<Br15Fixtu
             baseRemunerationPct = 20m,
             offers = new[]
             {
-                new { specCode = "ROE-M-G1", pricePerKg = 520_000L },
-                new { specCode = "ROE-L-G1", pricePerKg = 620_000L },
+                new { specCode = "ROE-L-G1", pricePerKg = 520_000L },
+                new { specCode = "ROE-XL-G1", pricePerKg = 620_000L },
             },
         }));
 

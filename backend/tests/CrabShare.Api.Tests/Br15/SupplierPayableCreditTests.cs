@@ -70,7 +70,13 @@ public sealed class SupplierPayableCreditTests(Br15Fixture f) : IClassFixture<Br
             settlementBasis,
             offers = new[]
             {
-                new { specCode = "FAT-L-G1", pricePerKg = 440_000L, conversionWeightG = expectedAvgWeightG, offeredQuantity = planned },
+                new
+                {
+                    specCode = expectedAvgWeightG >= 400 ? "FAT-XXL-G1" : expectedAvgWeightG >= 350 ? "FAT-XL-G1" : "FAT-L-G1",
+                    pricePerKg = 440_000L,
+                    conversionWeightG = expectedAvgWeightG,
+                    offeredQuantity = planned,
+                },
             },
         }));
         var code = created.GetProperty("batchCode").GetString()!;

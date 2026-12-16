@@ -145,7 +145,7 @@ public sealed class SingleSupplierV2Tests(SingleSupplierV2Fixture f) : IClassFix
         supplierAgreementNote = "Cam kết vựa giao chuẩn cỡ và bù đủ",
         offers = new[]
         {
-            new { specCode = "FAT-L-G1", pricePerKg = 440_000L },
+            new { specCode = "FAT-XXL-G1", pricePerKg = 440_000L },
         },
     };
 
@@ -1357,7 +1357,7 @@ public sealed class SingleSupplierV2Tests(SingleSupplierV2Fixture f) : IClassFix
         {
             items = new object[]
             {
-                new { category = "Seed", description = "Cua V1", quantity = 7m, unit = "kg", unitPrice = 250_000L },
+                new { category = "Seed", description = "Cua V1", quantity = 5m, unit = "kg", unitPrice = 250_000L },
                 new { category = "Feed", description = "Thức ăn", quantity = 10m, unit = "kg", unitPrice = 35_000L, basis = "Định mức V1" },
             },
         }, Br15Fixture.Json));

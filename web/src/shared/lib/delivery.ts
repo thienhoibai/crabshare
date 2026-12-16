@@ -10,4 +10,10 @@ export const deliveryPolicy = `Giá đã gồm giao trong bán kính của Lô, 
 export const radiusHint = `Từ ${MIN_DELIVERY_KM} đến ${MAX_DELIVERY_KM} km. Khách xa hơn ${LONG_DISTANCE_FROM_KM} km phải xác nhận cam kết cua có thể yếu khi giao xa.`
 
 export const radiusError = (km: number | null) =>
-  km == null ? undefined : km < MIN_DELIVERY_KM || km > MAX_DELIVERY_KM ? `Bán kính giao phải từ ${MIN_DELIVERY_KM} đến ${MAX_DELIVERY_KM} km` : undefined
+  km == null
+    ? undefined
+    : km < MIN_DELIVERY_KM
+      ? `Bán kính giao tối thiểu ${MIN_DELIVERY_KM} km (tối đa ${MAX_DELIVERY_KM} km).`
+      : km > MAX_DELIVERY_KM
+        ? `Bán kính giao tối đa ${MAX_DELIVERY_KM} km (tối thiểu ${MIN_DELIVERY_KM} km).`
+        : undefined

@@ -7,7 +7,7 @@ export const RULE_KINDS = ['Size', 'PhysicalFactor', 'Sensory', 'Exclusion'] as 
 export type RuleKind = (typeof RULE_KINDS)[number]
 
 export const KIND_SPEC: Record<RuleKind, { metrics: string[]; results: string[]; unit: string; hint: string }> = {
-  Size: { metrics: ['WeightG'], results: ['M', 'L', 'XL', 'OUT'], unit: 'g', hint: 'Size theo khối lượng cân từng con.' },
+  Size: { metrics: ['WeightG'], results: ['M', 'L', 'XL', 'XXL', 'OUT'], unit: 'g', hint: 'Size theo khối lượng cân từng con.' },
   PhysicalFactor: { metrics: ['CIndex'], results: ['SPECIAL', 'G1', 'BELOW'], unit: 'g/cm3', hint: 'Mức C = khối lượng (g) chia dài mai (cm) mũ ba.' },
   Sensory: { metrics: ['EdgeBandMm'], results: ['SPECIAL', 'G1', 'BELOW'], unit: 'mm', hint: 'Dải xuyên sáng ở viền mai khi soi đỏ, dùng cho cua gạch.' },
   Exclusion: { metrics: ['Alive', 'FoodSafe'], results: ['REJECT'], unit: 'flag', hint: 'Điều kiện bắt buộc. Con không đạt thì bị loại bỏ.' },
@@ -87,7 +87,7 @@ export const toRequests = (drafts: RuleDraft[]): GradeRuleRequest[] =>
 /** Chữ ký để biết bản đang sửa có khác bản đã lưu không. */
 export const signature = (drafts: RuleDraft[], nearPct: number | null, note: string) => JSON.stringify([toRequests(drafts), nearPct, note.trim()])
 
-export const resultName = (code: string) => (['M', 'L', 'XL', 'OUT'].includes(code) ? label('sizeCode', code) : label('gradeCode', code))
+export const resultName = (code: string) => (['M', 'L', 'XL', 'XXL', 'OUT'].includes(code) ? label('sizeCode', code) : label('gradeCode', code))
 
 export const resultTone = (code: string) => (code === 'REJECT' || code === 'OUT' ? 'danger' : code === 'BELOW' ? 'warn' : 'ok')
 
