@@ -29,6 +29,18 @@ export default function AdminBatchTerms({ detail }: { detail: AdminBatch }) {
         <OpKv items={filled([
           { label: 'Hộ nuôi vận hành', value: <>{detail.operatorName} {detail.operatorStatus !== 'Approved' && <StatusBadge kind="operator" value={detail.operatorStatus} />}</> },
           { label: 'Đơn vị thực hiện', value: partyLink(b.executor) },
+          {
+            label: 'Nhà cung cấp cua dự kiến',
+            value: b.plannedSupplier ? (
+              <>
+                {partyLink(b.plannedSupplier)}
+                {b.plannedSupplier.phone ? ` · ${b.plannedSupplier.phone}` : ''}{' '}
+                {b.plannedSupplier.verificationStatus !== 'Verified' && (
+                  <StatusBadge kind="verification" value={b.plannedSupplier.verificationStatus} />
+                )}
+              </>
+            ) : null,
+          },
           { label: 'Bên cam kết thu mua', value: partyLink(b.offtakeBuyer) },
           { label: 'Giá sàn đơn hàng cuối', value: b.floorPricePerKg ? `${formatVnd(b.floorPricePerKg)} / kg` : null },
           { label: 'Lưu nuôi', value: b.hasHolding ? `${b.holdingDays ?? '?'} ngày` : 'Không lưu nuôi' },

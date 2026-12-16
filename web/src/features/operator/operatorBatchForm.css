@@ -105,6 +105,48 @@
 .bf-expense { min-width: 0; display: grid; gap: 12px; }
 .bf-warning { color: var(--warn-ink); font-size: 13px; line-height: 1.5; }
 
+.bf-supplier { display: grid; gap: 14px; border-top: 1px solid var(--line); padding-top: 18px; }
+.bf-supplier__head { display: grid; gap: 3px; }
+.bf-supplier__title { font-size: 15px; font-weight: 600; color: var(--fg); }
+.bf-supplier__hint { font-size: 13px; line-height: 1.5; color: var(--muted); }
+.bf-supplier-picks { display: flex; flex-wrap: wrap; align-items: center; gap: 8px; font-size: 13px; color: var(--muted); }
+.bf-supplier-chip {
+  min-height: 34px;
+  padding: 4px 12px;
+  border-radius: 999px;
+  border: 1px solid var(--bf-border);
+  background: var(--surface);
+  color: var(--fg);
+  font-size: 13px;
+  font-weight: 500;
+  transition: background-color .15s, border-color .15s;
+}
+.bf-supplier-chip:hover { border-color: var(--accent); }
+.bf-supplier-chip.is-on { border-color: var(--accent); background: var(--bf-tint); color: var(--bf-active); font-weight: 600; }
+.bf-supplier__note { margin: -4px 0 0; font-size: 13px; line-height: 1.5; color: var(--muted); }
+.bf-supplier__note.is-ok { color: var(--cs-ok-ink); }
+
+.bf-capital-summary {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: 12px;
+  border-top: 1px solid var(--line);
+  padding-top: 18px;
+}
+.bf-capital-card {
+  display: grid;
+  gap: 4px;
+  padding: 14px 16px;
+  border-radius: 13px;
+  background: var(--input);
+  border: 1px solid var(--line);
+}
+.bf-capital-card.is-max { background: var(--bf-tint); border-color: #f4d3bc; }
+.bf-capital-card span { font-size: 13px; font-weight: 550; color: var(--muted); }
+.bf-capital-card strong { font-size: 20px; font-weight: 700; color: var(--fg); letter-spacing: -.02em; }
+.bf-capital-card.is-max strong { color: var(--bf-active); }
+.bf-capital-card small { font-size: 12.5px; line-height: 1.45; color: var(--muted); }
+
 .bf-offers { display: grid; gap: 12px; }
 .bf-size-row, .bf-radius {
   display: grid;
@@ -123,6 +165,9 @@
   font-size: 14px;
 }
 .bf-size-row:has(input:not(:placeholder-shown)):not(.is-error) b { background: var(--cs-ok-bg); color: var(--cs-ok-ink); }
+.bf-size-row.is-unavailable { opacity: .66; }
+.bf-size-row.is-unavailable input:disabled { background: var(--input); color: var(--muted); cursor: not-allowed; }
+.bf-size-blocked { grid-column: 1 / -1; font-size: 13px; line-height: 1.45; color: var(--muted); }
 .bf-size-row > :is(.op-field__error,.bf-warning) { grid-column: 1 / -1; }
 .bf-radius { border-top: 1px solid var(--line); padding-top: 18px; }
 .bf-radius .op-label { display: none; }
@@ -146,6 +191,16 @@
 .bf-index button b { font-size: 14px; font-weight: 600; }
 .bf-index button > span { width: 22px; height: 22px; font-size: 12px; color: var(--muted); }
 .bf-index svg { color: var(--cs-ok); flex: none; }
+.bf-capital-rail {
+  display: grid;
+  gap: 10px;
+  padding: 14px 18px;
+  border-top: 1px solid var(--line);
+}
+.bf-capital-rail > div { display: flex; align-items: baseline; justify-content: space-between; gap: 10px; }
+.bf-capital-rail span { font-size: 13px; color: var(--muted); }
+.bf-capital-rail strong { font-size: 15px; font-weight: 650; color: var(--fg); }
+.bf-capital-rail > div:last-child strong { color: var(--bf-active); }
 .bf-sticky {
   padding: 16px;
   border-top: 1px solid var(--line);
@@ -166,7 +221,7 @@
 
 @media (max-width: 1150px) {
   .bf-layout, .bf-submit-layout { grid-template-columns: minmax(0,1fr); }
-  .bf-index { display: none; }
+  .bf-index, .bf-capital-rail { display: none; }
   .bf-rail { position: static; }
   .bf-sticky { border: none; }
   .bf-sticky .rd-btn { flex: none; padding-inline: 18px; }
@@ -191,7 +246,8 @@
   .bf-site > div { flex: 1 1 calc(100% - 36px); }
   .bf-site a { margin: 0 0 -6px 32px; }
   .bf-brackets > div { grid-template-columns: repeat(2,1fr); }
-  .bf-pair, .bf-radius { grid-template-columns: minmax(0,1fr); }
+  .bf-pair, .bf-radius, .bf-capital-summary { grid-template-columns: minmax(0,1fr); }
+  .bf-capital-card strong { font-size: 18px; }
   .bf-counts { grid-template-columns: repeat(2,minmax(0,1fr)); gap: 12px; }
   .bf-counts .op-affix input { padding-inline: 10px 46px; }
   .bf-counts .op-affix > span { right: 10px; }

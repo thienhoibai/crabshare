@@ -7,10 +7,18 @@ import type {
   CostNormConfigResponse,
   CostPlanRequest,
   PartySiteResponse,
+  PartySummaryResponse,
   SpecResponse,
 } from '../../shared/api/api.gen'
 import { http } from '../../shared/api/http'
 import { DEFAULT_DELIVERY_KM, radiusError } from '../../shared/lib/delivery'
+import {
+  formatVnPhone,
+  normalizeSupplierName,
+  normalizeVnPhone,
+  validateSupplierName,
+  validateVnPhone,
+} from '../../shared/lib/vnPhone'
 import {
   DecimalInput,
   Field,
@@ -22,6 +30,7 @@ import {
   QueryView,
   Select,
   errorMessage,
+  formatVnd,
   toast,
   useGet,
 } from '../../shared/ui/console'
@@ -44,8 +53,12 @@ import {
   MAX_SURVIVAL_THRESHOLD_PCT,
   MIN_BASE_REMUNERATION_PCT,
   MIN_SURVIVAL_THRESHOLD_PCT,
+  MODE_P_MIN_VIABLE_RATIO_PCT,
+  assessOutputSizeForInput,
   computeRemunerationTiersPreview,
   crabTypeShortLabel,
+  defaultInputWeightBracketId,
+  inputWeightBracketById,
   rasCycleBounds,
 } from './rasBatchModel'
 
@@ -75,6 +88,9 @@ type FormState = {
   title: string
   plannedQuantity: number | null
   holdingDays: string
+  supplierPartyId: number | null
+  supplierName: string
+  supplierPhone: string
   costPlan: RasCostPlanDraft
   offers: OfferDrafts
   deliveryRadiusKm: number | null
@@ -131,6 +147,9 @@ function initial(b: BatchResponse | null): FormState {
     title: b?.title ?? defaultBatchTitle(),
     plannedQuantity: b?.plannedQuantity ?? null,
     holdingDays: String(b?.holdingDays ?? bounds.defaultDays),
+    supplierPartyId: b?.plannedSupplier?.partyId ?? null,
+    supplierName: b?.plannedSupplier?.legalName ?? '',
+    supplierPhone: b?.plannedSupplier?.phone ? formatVnPhone(b.plannedSupplier.phone) : '',
     costPlan,
     offers,
     deliveryRadiusKm: b?.deliveryRadiusKm ?? DEFAULT_DELIVERY_KM,
@@ -166,17 +185,21 @@ export default function BatchTermsForm({
         dispatchSiteId: restored.current.form.dispatchSiteId ?? '',
         plannedQuantity: restored.current.form.plannedQuantity,
         holdingDays: String(restored.current.form.holdingDays ?? ''),
+        supplierPartyId: typeof restored.current.form.supplierPartyId === 'number' ? restored.current.form.supplierPartyId : null,
+        supplierName: typeof restored.current.form.supplierName === 'string' ? restored.current.form.supplierName : '',
+        supplierPhone: typeof restored.current.form.supplierPhone === 'string' ? restored.current.form.supplierPhone : '',
         deliveryRadiusKm: restored.current.form.deliveryRadiusKm,
         offers: Object.fromEntries(Object.entries(restored.current.form.offers).filter(([, row]) => row?.pricePerKg != null)),
         survivalThresholdPct: restored.current.form.survivalThresholdPct ?? base.survivalThresholdPct,
         baseRemunerationPct: restored.current.form.baseRemunerationPct ?? base.baseRemunerationPct,
         crabType: restoredCrabType,
-        costPlan: restoreCostDraft(restored.current.form.costPlan),
+        costPlan: restoreCostDraft(restored.current.form.costPlan, restoredCrabType),
       }
     }
     return base
   })
   const [daysTouched, setDaysTouched] = useState(false)
+  const [supplierTouched, setSupplierTouched] = useState({ name: false, phone: false })
   const [termsOpen, setTermsOpen] = useState(false)
   const [attempted, setAttempted] = useState(false)
   const [savedAt, setSavedAt] = useState<string>(() => restored.current?.savedAt ?? '')
@@ -184,6 +207,7 @@ export default function BatchTermsForm({
   const sites = useGet<PartySiteResponse[]>('/api/me/sites')
   const availableBoxes = useGet<FarmBoxPage>('/api/boxes', { status: 'Available', pageSize: 1 }, { retry: false })
   const specs = useGet<SpecResponse[]>('/api/specs', { crabType: f.crabType })
+  const suppliers = useGet<PartySummaryResponse[]>('/api/parties/directory', { roleType: 'Supplier' }, { retry: false })
   const costNormsQuery = useGet<CostNormConfigResponse>('/api/batches/cost-norms', undefined, { retry: false })
   const costNorms = costNormsQuery.data ?? DEFAULT_COST_NORM_CONFIG
 
@@ -265,15 +289,24 @@ export default function BatchTermsForm({
       ? `${typeName} nuôi từ ${bounds.minDays} đến ${bounds.maxDays} ngày. Nhập số nguyên, ví dụ ${bounds.defaultDays}.`
       : undefined
   const showDaysError = daysTouched || attempted
+  const supplierNameError = validateSupplierName(f.supplierName)
+  const supplierPhoneError = validateVnPhone(f.supplierPhone)
+  const normalizedSupplierPhone = normalizeVnPhone(f.supplierPhone)
+  const supplierDirectory = suppliers.data ?? []
+  const matchedSupplier = normalizedSupplierPhone
+    ? supplierDirectory.find((p) => p.phone && normalizeVnPhone(p.phone) === normalizedSupplierPhone) ?? null
+    : null
+  const showSupplierNameError = supplierTouched.name || attempted ? supplierNameError : undefined
+  const showSupplierPhoneError = supplierTouched.phone || attempted ? supplierPhoneError : undefined
   const costMetrics = computeCostPlanMetrics(f.costPlan, f.plannedQuantity, daysError ? null : holdingDays, costNorms)
-  const prices = prepareOffers(specs.data, f.offers)
+  const prices = prepareOffers(specs.data, f.offers, costMetrics.inputBracket)
   const deliveryError = f.deliveryRadiusKm == null ? 'Nhập bán kính giao hàng.' : radiusError(f.deliveryRadiusKm)
   const survivalInvalid = f.survivalThresholdPct == null || f.survivalThresholdPct < MIN_SURVIVAL_THRESHOLD_PCT ||
     f.survivalThresholdPct > MAX_SURVIVAL_THRESHOLD_PCT || f.survivalThresholdPct !== Number(f.survivalThresholdPct.toFixed(2))
   const remunInvalid = f.baseRemunerationPct == null || f.baseRemunerationPct < MIN_BASE_REMUNERATION_PCT ||
     f.baseRemunerationPct > MAX_BASE_REMUNERATION_PCT || f.baseRemunerationPct !== Number(f.baseRemunerationPct.toFixed(2))
   const tierPreview = computeRemunerationTiersPreview(f.survivalThresholdPct, f.baseRemunerationPct)
-  const planInvalid = !f.title.trim() || !f.plannedQuantity || overBoxes || !!daysError
+  const planInvalid = !f.title.trim() || !f.plannedQuantity || overBoxes || !!daysError || !!supplierNameError || !!supplierPhoneError
   const formInvalid = planInvalid || costMetrics.errors.length > 0 || !specs.isSuccess || prices.invalid || !!deliveryError ||
     survivalInvalid || remunInvalid
 
@@ -307,6 +340,7 @@ export default function BatchTermsForm({
       hasHolding: true,
       holdingDays,
       expectedAvgWeightG: null,
+      inputAvgWeightG: costMetrics.inputBracket.midpointG,
       expectedGrade: null,
       expectedReceiptDate: null,
       deliveryRadiusKm: f.deliveryRadiusKm ?? DEFAULT_DELIVERY_KM,
@@ -322,6 +356,9 @@ export default function BatchTermsForm({
       remunerationTiers: [],
       floorPricePerKg: null,
       offtakeBuyerPartyId: null,
+      supplierPartyId: matchedSupplier?.partyId ?? f.supplierPartyId ?? null,
+      supplierName: normalizeSupplierName(f.supplierName),
+      supplierPhone: normalizedSupplierPhone,
       settlementBasis: 'StandardCost',
       offers: prices.offers,
     }
@@ -337,8 +374,26 @@ export default function BatchTermsForm({
       ...old,
       crabType: nextCrabType,
       holdingDays: String(nextBounds.defaultDays),
+      costPlan: { ...old.costPlan, seedBracketId: defaultInputWeightBracketId(nextCrabType) },
       offers: {},
     }))
+  }
+
+  const handleCostPlanChange = (nextCostPlan: RasCostPlanDraft) => {
+    setF((old) => {
+      if (nextCostPlan.seedBracketId === old.costPlan.seedBracketId) {
+        return { ...old, costPlan: nextCostPlan }
+      }
+      const nextBracket = inputWeightBracketById(nextCostPlan.seedBracketId, old.crabType)
+      const specMap = new Map((specs.data ?? []).map((s) => [s.specCode, s]))
+      const prunedOffers: OfferDrafts = {}
+      for (const [code, row] of Object.entries(old.offers)) {
+        const spec = specMap.get(code)
+        if (spec && assessOutputSizeForInput(spec, nextBracket).status === 'blocked_smaller') continue
+        prunedOffers[code] = row
+      }
+      return { ...old, costPlan: nextCostPlan, offers: prunedOffers }
+    })
   }
 
   const showLegacyOilRoe = f.crabType === 'OilRoeCrab' || batch?.crabType === 'OilRoeCrab'
@@ -473,20 +528,118 @@ export default function BatchTermsForm({
                 </span>
               </Field>
             </div>
+            <div className="bf-supplier">
+              <div className="bf-supplier__head">
+                <span className="bf-supplier__title">Nhà cung cấp cua đầu vào</span>
+                <span className="bf-supplier__hint">Khai tên vựa hoặc cơ sở bán cua đầu vào và số điện thoại liên hệ để truy xuất nguồn gốc.</span>
+              </div>
+              {supplierDirectory.length > 0 && (
+                <div className="bf-supplier-picks" role="group" aria-label="Chọn nhanh nhà cung cấp đã xác minh">
+                  <span>Chọn nhanh:</span>
+                  {supplierDirectory.slice(0, 6).map((p) => {
+                    const active = (matchedSupplier?.partyId ?? f.supplierPartyId) === p.partyId
+                    return (
+                      <button
+                        key={p.partyId}
+                        type="button"
+                        className={`bf-supplier-chip${active ? ' is-on' : ''}`}
+                        aria-pressed={active}
+                        onClick={() => {
+                          setF((old) => ({
+                            ...old,
+                            supplierPartyId: p.partyId,
+                            supplierName: p.legalName,
+                            supplierPhone: p.phone ? formatVnPhone(p.phone) : old.supplierPhone,
+                          }))
+                          setSupplierTouched({ name: false, phone: false })
+                        }}
+                      >
+                        {p.legalName}
+                      </button>
+                    )
+                  })}
+                </div>
+              )}
+              <div className="bf-pair">
+                <Field label="Tên nơi cung cấp cua" required error={showSupplierNameError} descriptionId="bf-supplier-name-error">
+                  <Input
+                    aria-label="Tên nơi cung cấp cua"
+                    value={f.supplierName}
+                    maxLength={200}
+                    placeholder="VD: Vựa cua Rạch Gốc, HTX Năm Căn"
+                    aria-invalid={!!showSupplierNameError}
+                    aria-describedby={showSupplierNameError ? 'bf-supplier-name-error' : undefined}
+                    onBlur={() => setSupplierTouched((t) => ({ ...t, name: true }))}
+                    onChange={(e) => {
+                      const nextName = e.target.value
+                      setF((old) => ({
+                        ...old,
+                        supplierName: nextName,
+                        supplierPartyId: matchedSupplier?.legalName === normalizeSupplierName(nextName) ? matchedSupplier.partyId : null,
+                      }))
+                    }}
+                  />
+                </Field>
+                <Field label="Số điện thoại nhà cung cấp" required error={showSupplierPhoneError} descriptionId="bf-supplier-phone-error">
+                  <Input
+                    type="tel"
+                    inputMode="tel"
+                    aria-label="Số điện thoại nhà cung cấp"
+                    value={f.supplierPhone}
+                    maxLength={15}
+                    placeholder="VD: 0912 345 678"
+                    aria-invalid={!!showSupplierPhoneError}
+                    aria-describedby={showSupplierPhoneError ? 'bf-supplier-phone-error' : undefined}
+                    onBlur={() => {
+                      setSupplierTouched((t) => ({ ...t, phone: true }))
+                      setF((old) => ({ ...old, supplierPhone: formatVnPhone(old.supplierPhone) }))
+                    }}
+                    onChange={(e) => {
+                      const nextPhone = e.target.value
+                      const norm = normalizeVnPhone(nextPhone)
+                      const match = norm
+                        ? supplierDirectory.find((p) => p.phone && normalizeVnPhone(p.phone) === norm) ?? null
+                        : null
+                      setF((old) => ({
+                        ...old,
+                        supplierPhone: nextPhone,
+                        supplierPartyId: match ? match.partyId : null,
+                      }))
+                    }}
+                  />
+                </Field>
+              </div>
+              {matchedSupplier ? (
+                <p className="bf-supplier__note is-ok">
+                  Khớp nhà cung cấp đã xác minh: <b>{matchedSupplier.legalName}</b>.
+                </p>
+              ) : !supplierNameError && !supplierPhoneError ? (
+                <p className="bf-supplier__note">
+                  Nhà cung cấp mới sẽ được ghi nhận kèm Lô để Admin xác minh nguồn cua đầu vào.
+                </p>
+              ) : null}
+            </div>
           </OpPanel>
         </div>
 
         <div id="costs">
-          <CostPlanEditor value={f.costPlan} onChange={(next) => set('costPlan', next)}
-            metrics={costMetrics} showMissing={attempted} />
+          <CostPlanEditor
+            crabType={f.crabType}
+            plannedQuantity={f.plannedQuantity}
+            value={f.costPlan}
+            onChange={handleCostPlanChange}
+            metrics={costMetrics}
+            showMissing={attempted}
+          />
         </div>
 
         <div id="prices">
           <OpPanel title="Giá bán sỉ và giao hàng"
-            lead="Nhập giá cho ít nhất một cỡ. Để trống cỡ bạn không bán.">
+            lead={`Nhập giá cho ít nhất một cỡ phù hợp với cua đầu vào ${costMetrics.inputBracket.label}. Để trống cỡ bạn không bán.`}>
             <QueryView query={specs}>
               {() => <BatchOffersEditor key={f.crabType} prices={prices} value={f.offers}
-                onChange={(next) => set('offers', next)} costPerCrab={costMetrics.costPerCrab} showMissing={attempted} />}
+                onChange={(next) => set('offers', next)} costPerCrab={costMetrics.costPerCrab}
+                inputBracket={costMetrics.inputBracket} showMissing={attempted} />}
             </QueryView>
             <div className="bf-radius">
               <div>
@@ -550,6 +703,16 @@ export default function BatchTermsForm({
             </button>
           ))}
         </nav>
+        <div className="bf-capital-rail" aria-label="Tóm tắt vốn gọi của lô">
+          <div>
+            <span>Vốn tối thiểu ({MODE_P_MIN_VIABLE_RATIO_PCT}%)</span>
+            <strong>{costMetrics.minViableCapital > 0 ? formatVnd(costMetrics.minViableCapital) : '—'}</strong>
+          </div>
+          <div>
+            <span>Vốn tối đa (100%)</span>
+            <strong>{costMetrics.targetCapital > 0 ? formatVnd(costMetrics.targetCapital) : '—'}</strong>
+          </div>
+        </div>
         {saveAll.isError && <OpNote tone="danger">{errorMessage(saveAll.error)}</OpNote>}
         <div className="bf-sticky" role="region" aria-label="Thanh hành động">
           <span className="bf-status" role="status">
