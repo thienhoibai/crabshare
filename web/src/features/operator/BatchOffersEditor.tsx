@@ -10,7 +10,7 @@ function weightRange(s: SpecResponse) {
   if (from == null) return ''
   const lower = boundary === 'UpperInclusive' || boundary === 'BothExclusive' ? 'Trên ' : 'Từ '
   const upper = boundary === 'UpperInclusive' || boundary === 'BothInclusive' ? 'đến' : 'đến dưới'
-  return `${lower}${from}${to == null ? '' : ` ${upper} ${to}`} g`
+  return to == null ? `${lower}${from} g trở lên` : `${lower}${from} ${upper} ${to} g`
 }
 
 export function prepareOffers(
@@ -29,11 +29,12 @@ export function prepareOffers(
   const offers: OfferRequest[] = []
   const codes = new Set<string>()
   let previous: { size: string; price: number } | undefined
-  for (const size of ['M', 'L', 'XL', 'OUT']) {
+  for (const size of ['M', 'L', 'XL', 'XXL', 'OUT']) {
     const candidates = specs?.filter((s) => s.sizeCode === size) ?? []
     const saved = candidates.find((s) => drafts[s.specCode])
     const spec = saved ?? candidates.find((s) => s.gradeCode === 'G1') ?? candidates.find((s) => s.gradeCode === 'SPECIAL')
-    if (!spec || (size === 'OUT' && !saved)) continue
+    // Bỏ cỡ M và OUT khỏi form tạo lô mới; chỉ hiện nếu bản nháp cũ đã lưu giá cho cỡ đó.
+    if (!spec || ((size === 'M' || size === 'OUT') && !saved)) continue
     const compatibility: OutputSizeAssessment = inputBracket
       ? assessOutputSizeForInput(spec, inputBracket)
       : { status: 'plausible' }

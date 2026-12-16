@@ -320,7 +320,7 @@ List<NearHit> nearHits(GradeDecision d, GradeRuleSet? set) {
   return hits;
 }
 
-const _sizeRank = {'OUT': 0, 'M': 1, 'L': 2, 'XL': 3};
+const _sizeRank = {'OUT': 0, 'M': 1, 'L': 2, 'XL': 3, 'XXL': 4};
 const _gradeRank = {'BELOW': 0, 'G1': 1, 'SPECIAL': 2};
 
 /// Hạng cuối chỉ được bằng hoặc thấp hơn hạng đề xuất từ số đo; chưa có đề xuất thì chọn cả ba.
@@ -363,7 +363,7 @@ List<String> gradesAllowed(String? proposed, String? crabType, String? roe) {
 
 /// Size cuối không lớn hơn size theo khối lượng cân.
 List<String> sizesUpTo(String? proposed) => [
-  for (final s in const ['XL', 'L', 'M', 'OUT'])
+  for (final s in const ['XXL', 'XL', 'L', 'M', 'OUT'])
     if (_sizeRank[s]! <= (_sizeRank[proposed ?? 'OUT'] ?? 0)) s,
 ];
 
