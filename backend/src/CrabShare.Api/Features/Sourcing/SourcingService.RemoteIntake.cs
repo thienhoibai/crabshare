@@ -36,13 +36,14 @@ public sealed partial class SourcingService
 
         var funded = batch.FundedQuantity ?? batch.SeedQuantity;
         var minOnSiteRequired = minOnSitePct <= 0 ? 0 : (int)Math.Ceiling(funded * minOnSitePct / 100m);
+        var isV2 = batch.IsSingleSupplierV2();
         var onSiteAccepted = await db.GoodsReceipts.AsNoTracking()
             .Where(r => r.BatchId == batch.BatchId && r.InspectionMode == "OnSite" && r.Status == "Completed")
             .SumAsync(r => (int?)r.AcceptedCount, ct) ?? 0;
 
         var pctCap = maxBatchPct <= 0 ? 0 : (int)Math.Ceiling(funded * maxBatchPct / 100m);
-        var maxRestock = batch.HasHolding ? await MaxRestockAsync(batch, ct) : 0;
-        var batchRemoteCap = batch.HasHolding && maxRestock > 0 ? Math.Min(maxRestock, pctCap) : pctCap;
+        var maxRestock = !isV2 && batch.HasHolding ? await MaxRestockAsync(batch, ct) : 0;
+        var batchRemoteCap = maxRestock > 0 ? Math.Min(maxRestock, pctCap) : pctCap;
 
         var remoteReceipts = await (
             from r in db.GoodsReceipts.AsNoTracking()
@@ -102,8 +103,12 @@ public sealed partial class SourcingService
             var reading = req.WeightReadingToken is { Length: > 0 } token ? ReadWeightTicket(token, receipt, now) : null;
             if (reading?.ReadingId is { } readingId && await db.QcInspections.AnyAsync(i => i.IntakeReadingId == readingId, ct))
                 throw new ConflictException("sourcing.weight_previous_crab", "Số cân này đã được ghi cho một con cua.");
-            var weight = reading?.WeightG ?? req.WeightG
+            var grossWeight = reading?.WeightG ?? req.WeightG
                 ?? throw new BusinessRuleException("sourcing.weight_required", "Cần lấy số cân từ trạm GradeAI hoặc nhập khối lượng cân ngoài.");
+            var tareWeight = req.TareWeightG ?? 0m;
+            var weight = decimal.Round(grossWeight - tareWeight, 1, MidpointRounding.AwayFromZero);
+            if (weight <= 0m)
+                throw new BusinessRuleException("sourcing.weight_invalid", "Khối lượng tịnh sau trừ bì phải lớn hơn 0 g.");
 
             Infrastructure.Persistence.Entities.Evidence? intakeEvidence = null;
             if (reading is null && req.IntakeEvidenceId is null)
@@ -195,6 +200,7 @@ public sealed partial class SourcingService
                 Conclusion = accepted ? "Hold" : "Rejected",
                 RejectReason = accepted ? null : "Không đạt: " + string.Join(", ", reasons),
                 WeightSource = reading is not null ? "GradeAi" : "ExternalScale",
+                TareWeightG = tareWeight > 0m ? tareWeight : null,
                 CreatedAt = now,
             };
             db.QcInspections.Add(inspection);
@@ -204,7 +210,7 @@ public sealed partial class SourcingService
                 new
                 {
                     receipt.ReceiptNo, reading?.StationCode, req.IntakeEvidenceId, boxedSlotCode, boxedEvidenceId,
-                    WeightG = weight, inspection.Conclusion,
+                    WeightG = weight, TareWeightG = tareWeight > 0m ? tareWeight : (decimal?)null, inspection.Conclusion,
                 }, ct);
 
             return new InspectionResponse(
@@ -221,7 +227,9 @@ public sealed partial class SourcingService
                 intakeEvidence?.Latitude,
                 intakeEvidence?.Longitude,
                 null,
-                intakeEvidence?.CapturedAt);
+                intakeEvidence?.CapturedAt,
+                WeightSource: inspection.WeightSource,
+                TareWeightG: inspection.TareWeightG);
         }, ct, IsolationLevel.Serializable);
     }
 
@@ -377,6 +385,18 @@ public sealed partial class SourcingService
                 throw new BusinessRuleException("sourcing.receipt_empty", "Chưa ghi nhận con cua nào để gửi QC duyệt.");
 
             var now = clock.GetUtcNow();
+            var lot = await db.SupplyLots.SingleAsync(l => l.SupplyRecordId == receipt.SupplyLotId, ct);
+            var po = await db.ProcurementOrders.SingleAsync(p => p.SupplyRecordId == lot.ProcurementOrderId, ct);
+            if (batch.IsSingleSupplierV2() && receipt.IsReplacementDelivery)
+            {
+                if (po.ReplacementDueAt is { } repDue && now > repDue && po.ShortageIncidentStatus != "AdminLateApproved")
+                    throw new BusinessRuleException("sourcing.replacement_overdue",
+                        $"Đã quá hạn giao bù ({repDue.ToOffset(TimeSpan.FromHours(7)):dd/MM/yyyy HH:mm}); hộ nuôi không thể tự gửi bổ sung, vui lòng liên hệ Admin xử lý.");
+                receipt.VerifiedDeliveredAt ??= now;
+                receipt.DeliveryTimeliness = po.ReplacementDueAt is null || receipt.VerifiedDeliveredAt <= po.ReplacementDueAt
+                    ? "OnTime"
+                    : "AdminLateApproved";
+            }
             var at = batch.FundingOpenAt ?? batch.ApprovedAt ?? batch.CreatedAt;
             var slaHours = await parameters.GetIntAsync(ParamKeys.RemoteIntakeSlaHours, at, ct);
             var previousStatus = receipt.Status;

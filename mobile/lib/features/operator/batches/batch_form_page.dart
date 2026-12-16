@@ -1,6 +1,8 @@
+import 'package:dio/dio.dart';
 import 'package:flutter/services.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:go_router/go_router.dart';
+import 'package:image_picker/image_picker.dart';
 import 'package:material_ui/material_ui.dart';
 
 import '../../../app/routes.dart';
@@ -94,10 +96,24 @@ class _BatchFormPageState extends ConsumerState<BatchFormPage> {
   final _holdingDays = TextEditingController(text: '30');
   final _restockCutoff = TextEditingController(text: '15');
 
-  final _seedUnitPrice = TextEditingController(text: '120000');
+  static const _inputWeightBrackets = [
+    ('150-200', '150–200 g', 175),
+    ('200-250', '200–250 g', 225),
+    ('250-350', '250–350 g', 300),
+    ('350-450', '350–450 g', 400),
+  ];
+
+  final _seedUnitPrice = TextEditingController(text: '320000');
   final _feedTotal = TextEditingController();
   final _reservePct = TextEditingController(text: '10');
+  final _agreementNote = TextEditingController();
   final List<_ExtraCostDraft> _extraCosts = [];
+  String _bracketId = '200-250';
+  int? _supplierPartyId;
+  Uint8List? _proofBytes;
+  String? _proofName;
+  int _replacementHours = 24;
+  int _creditDays = 7;
 
   // Step 2: Giá bán, Offtake, Chia lãi & Vùng giao
   final _radiusKm = TextEditingController(text: '120');
@@ -113,6 +129,7 @@ class _BatchFormPageState extends ConsumerState<BatchFormPage> {
   final _baseRemuneration = TextEditingController(text: '20');
 
   List<DirectoryParty> _buyers = const [];
+  List<DirectoryParty> _suppliers = const [];
   List<PartySite> _sites = const [];
 
   @override
@@ -131,6 +148,7 @@ class _BatchFormPageState extends ConsumerState<BatchFormPage> {
     _seedUnitPrice.dispose();
     _feedTotal.dispose();
     _reservePct.dispose();
+    _agreementNote.dispose();
     _radiusKm.dispose();
     _expectedGrade.dispose();
     _floorPrice.dispose();
@@ -143,11 +161,15 @@ class _BatchFormPageState extends ConsumerState<BatchFormPage> {
   (int minDays, int maxDays, int defaultDays) _holdingRange(String type) =>
       type == 'FatteningMudCrab' ? (15, 45, 30) : (12, 35, 22);
 
+  (String id, String label, int repG) get _selectedBracket =>
+      _inputWeightBrackets.firstWhere((b) => b.$1 == _bracketId, orElse: () => _inputWeightBrackets[1]);
+  bool get _isSingleSupplierV2 => _batch == null ? true : _batch!.isSingleSupplierV2;
+  bool get _isCreditA1 => _batch == null ? true : (_batch!.sourcingPolicy == 'CreditA1' || _isSingleSupplierV2);
   int get _qty => int.tryParse(_plannedQty.text.trim()) ?? 0;
+  double get _seedKg => (_qty * _selectedBracket.$3) / 1000.0;
   int get _seedPrice => int.tryParse(_seedUnitPrice.text.trim()) ?? 0;
-  int get _seedTotal => _qty * _seedPrice;
+  int get _seedTotal => _isSingleSupplierV2 ? (_seedKg * _seedPrice).round() : _qty * _seedPrice;
   int get _feedAmount => int.tryParse(_feedTotal.text.trim()) ?? 0;
-  bool get _isCreditA1 => _batch == null ? true : _batch!.sourcingPolicy == 'CreditA1';
   double get _reserveRate =>
       double.tryParse(_reservePct.text.trim().replaceAll(',', '.')) ?? 10;
   int get _extraBatchTotal => _extraCosts
@@ -156,13 +178,19 @@ class _BatchFormPageState extends ConsumerState<BatchFormPage> {
   int get _baseBatchCost => _seedTotal + _feedAmount + _extraBatchTotal;
   int get _reserveAmount => _isCreditA1 ? 0 : ((_baseBatchCost * _reserveRate) / 100).round();
   int get _batchCostTotal => _baseBatchCost + _reserveAmount;
+  int get _costPerCrab => calcStandardCostPerCrab(_batchCostTotal, _qty);
+  int get _targetCapital => _costPerCrab * _qty;
+  int get _minCapPct => 80;
+  int get _minViableCapital => ((_targetCapital * _minCapPct) / 100).round();
 
   Future<void> _initData() async {
     setState(() => _loadingInit = true);
     try {
       final repo = ref.read(operatorExtendedRepositoryProvider);
-      final (buyers, sites, existing) = await (
+      final (buyers, suppliers, params, sites, existing) = await (
         repo.partyDirectory(roleType: 'OfftakeBuyer').catchError((_) => const <DirectoryParty>[]),
+        repo.partyDirectory(roleType: 'Supplier').catchError((_) => const <DirectoryParty>[]),
+        repo.publicParameters().catchError((_) => const <String, double>{}),
         ref.read(mySitesProvider(null).future).catchError((_) => const <PartySite>[]),
         widget.batchCode != null
             ? repo.batchDetail(widget.batchCode!)
@@ -175,6 +203,9 @@ class _BatchFormPageState extends ConsumerState<BatchFormPage> {
       if (!mounted) return;
       setState(() {
         _buyers = buyers;
+        _suppliers = suppliers;
+        _replacementHours = params['SupplierReplacementWindowHours']?.round() ?? _replacementHours;
+        _creditDays = params['SupplierCreditDays']?.round() ?? _creditDays;
         _sites = [
           for (final s in sites)
             if (s.siteType == 'Farm' || s.siteType == 'Warehouse') s,
@@ -209,6 +240,14 @@ class _BatchFormPageState extends ConsumerState<BatchFormPage> {
     _expectedGrade.text = b.expectedGrade ?? '';
     _dispatchSiteId = b.dispatchSiteId;
     _settlementBasis = b.settlementBasis;
+    _supplierPartyId = b.supplierTerms?.supplierPartyId;
+    if (b.supplierTerms?.inputWeightBracketId != null &&
+        _inputWeightBrackets.any((e) => e.$1 == b.supplierTerms!.inputWeightBracketId)) {
+      _bracketId = b.supplierTerms!.inputWeightBracketId!;
+    }
+    _agreementNote.text = b.supplierTerms?.agreementNote ?? '';
+    _replacementHours = b.supplierTerms?.replacementWindowHours ?? _replacementHours;
+    _creditDays = b.supplierTerms?.creditDays ?? _creditDays;
 
     _offers.clear();
     for (final o in b.offers) {
@@ -233,7 +272,11 @@ class _BatchFormPageState extends ConsumerState<BatchFormPage> {
       var reserveAmt = 0;
       for (final item in b.costPlan!.items) {
         if (item.category == 'Seed') {
-          _seedUnitPrice.text = '${item.unitPrice}';
+          if (_isSingleSupplierV2 && item.unit.toLowerCase() != 'kg') {
+            _seedUnitPrice.text = '${((item.unitPrice * 1000) / _selectedBracket.$3).round()}';
+          } else {
+            _seedUnitPrice.text = '${item.unitPrice}';
+          }
           baseWithoutReserve += item.amount;
         } else if (item.category == 'Feed') {
           _feedTotal.text = '${item.amount}';
@@ -293,7 +336,14 @@ class _BatchFormPageState extends ConsumerState<BatchFormPage> {
         return 'Số ngày nuôi của ${statusLabel('crabType', _crabType)} phải từ $minD đến $maxD ngày.';
       }
     }
-    if (_seedPrice <= 0) return 'Nhập đơn giá cua giống (> 0 đ/con).';
+    if (_seedPrice <= 0) {
+      return _isSingleSupplierV2
+          ? 'Nhập đơn giá cua đầu vào (> 0 đ/kg).'
+          : 'Nhập đơn giá cua giống (> 0 đ/con).';
+    }
+    if (_isSingleSupplierV2 && _supplierPartyId == null) {
+      return 'Chọn nhà cung cấp cua đầu vào.';
+    }
     if (_feedAmount <= 0) return 'Nhập tiền thức ăn cả vụ.';
     if (_extraCosts.any((item) => item.unitPrice <= 0)) {
       return 'Nhập số tiền cho từng khoản chi hoặc xóa khoản không dùng.';
@@ -419,6 +469,11 @@ class _BatchFormPageState extends ConsumerState<BatchFormPage> {
       'floorPricePerKg': int.parse(_floorPrice.text.trim()),
       'offtakeBuyerPartyId': _offtakeBuyerId,
       'settlementBasis': _settlementBasis,
+      if (_isSingleSupplierV2) ...{
+        'supplierPartyId': _supplierPartyId,
+        'inputWeightBracketId': _bracketId,
+        'supplierAgreementNote': _agreementNote.text.trim().isEmpty ? null : _agreementNote.text.trim(),
+      },
       'offers': [
         for (final e in _offers.entries)
           {
@@ -434,11 +489,13 @@ class _BatchFormPageState extends ConsumerState<BatchFormPage> {
       'items': [
         {
           'category': 'Seed',
-          'description': 'Cua giống / đầu vào chuẩn RAS',
-          'quantity': _qty,
-          'unit': 'con',
+          'description': _isSingleSupplierV2 ? 'Cua đầu vào' : 'Cua giống / đầu vào chuẩn RAS',
+          'quantity': _isSingleSupplierV2 ? _seedKg : _qty,
+          'unit': _isSingleSupplierV2 ? 'kg' : 'con',
           'unitPrice': _seedPrice,
-          'basis': '$_qty con × ${formatVnd(_seedPrice)}/con',
+          'basis': _isSingleSupplierV2
+              ? 'Khoảng ${_selectedBracket.$2}/con (~${_selectedBracket.$3}g) × $_qty con'
+              : '$_qty con × ${formatVnd(_seedPrice)}/con',
           'costBearer': 'Batch',
         },
         if (_feedAmount > 0)
@@ -473,6 +530,7 @@ class _BatchFormPageState extends ConsumerState<BatchFormPage> {
           },
       ],
       'milestones': null,
+      if (_isSingleSupplierV2) 'inputWeightBracketId': _bracketId,
     };
 
     try {
@@ -480,16 +538,26 @@ class _BatchFormPageState extends ConsumerState<BatchFormPage> {
       final saved = _batch == null
           ? await repo.createBatch(batchBody)
           : await repo.updateBatch(_batch!.batchCode, batchBody);
-      final withCost = await repo.saveCostPlan(saved.batchCode, costBody);
+      var latest = await repo.saveCostPlan(saved.batchCode, costBody);
+      if (_proofBytes != null && _proofName != null) {
+        latest = await repo.uploadSupplierAgreementProof(
+          saved.batchCode,
+          bytes: _proofBytes!,
+          fileName: _proofName!,
+          note: _agreementNote.text.trim().isEmpty ? null : _agreementNote.text.trim(),
+        );
+      }
       ref.invalidate(operatorBatchesProvider);
       if (!mounted) return;
       setState(() {
-        _batch = withCost;
+        _batch = latest;
+        _proofBytes = null;
+        _proofName = null;
         _saving = false;
         _confirmedPreview = false;
         _step = 2;
       });
-      await _loadContractPreview(withCost.batchCode);
+      await _loadContractPreview(latest.batchCode);
     } catch (e) {
       if (!mounted) return;
       setState(() => _saving = false);
@@ -526,14 +594,33 @@ class _BatchFormPageState extends ConsumerState<BatchFormPage> {
     if (ok == null || !mounted) return;
     setState(() => _saving = true);
     try {
-      await ref
-          .read(operatorExtendedRepositoryProvider)
-          .submitBatch(batch.batchCode);
+      final repo = ref.read(operatorExtendedRepositoryProvider);
+      await repo.submitBatch(
+        batch.batchCode,
+        termsVersion: batch.isSingleSupplierV2 ? batch.supplierTerms?.termsVersion : null,
+        supplierTermsConfirmed: batch.isSingleSupplierV2 ? _confirmedPreview : null,
+      );
       ref.invalidate(operatorBatchesProvider);
       if (mounted) {
         showAppToast(context, 'Đã gửi Lô cho Admin duyệt.');
         context.go(Routes.operatorBatch(batch.batchCode));
       }
+    } on DioException catch (e) {
+      if (!mounted) return;
+      if (e.response?.statusCode == 409) {
+        final refreshed = await ref.read(operatorExtendedRepositoryProvider).batchDetail(batch.batchCode);
+        if (mounted) {
+          setState(() {
+            _batch = refreshed;
+            _confirmedPreview = false;
+            _saving = false;
+          });
+          showAppToast(context, 'Điều khoản đã thay đổi — vui lòng kiểm tra lại và xác nhận gửi duyệt.', error: true);
+        }
+        return;
+      }
+      setState(() => _saving = false);
+      showAppToast(context, apiErrorMessage(e), error: true);
     } catch (e) {
       if (!mounted) return;
       setState(() => _saving = false);
@@ -789,6 +876,23 @@ class _BatchFormPageState extends ConsumerState<BatchFormPage> {
                             'Chi phí cả vụ',
                             style: Theme.of(context).textTheme.titleMedium,
                           ),
+                          if (_isSingleSupplierV2) ...[
+                            const SizedBox(height: 10),
+                            Text('Cỡ cua đầu vào (g/con)', style: Theme.of(context).textTheme.bodySmall),
+                            const SizedBox(height: 6),
+                            Wrap(
+                              spacing: 8,
+                              runSpacing: 8,
+                              children: [
+                                for (final b in _inputWeightBrackets)
+                                  ChoiceChip(
+                                    label: Text(b.$2),
+                                    selected: _bracketId == b.$1,
+                                    onSelected: (_) => setState(() => _bracketId = b.$1),
+                                  ),
+                              ],
+                            ),
+                          ],
                           const SizedBox(height: 10),
                           TextField(
                             controller: _seedUnitPrice,
@@ -797,13 +901,70 @@ class _BatchFormPageState extends ConsumerState<BatchFormPage> {
                               FilteringTextInputFormatter.digitsOnly,
                             ],
                             decoration: InputDecoration(
-                              labelText: 'Đơn giá cua đầu vào (đ/con)',
-                              helperText:
-                                  'Tổng tiền giống: ${formatVnd(_seedTotal)}',
-                              suffixText: 'đ',
+                              labelText: _isSingleSupplierV2
+                                  ? 'Đơn giá cua đầu vào (đ/kg)'
+                                  : 'Đơn giá cua đầu vào (đ/con)',
+                              helperText: _isSingleSupplierV2
+                                  ? 'Tổng tiền mua cua (~${_seedKg.toStringAsFixed(1)} kg): ${formatVnd(_seedTotal)}'
+                                  : 'Tổng tiền giống: ${formatVnd(_seedTotal)}',
+                              suffixText: _isSingleSupplierV2 ? 'đ/kg' : 'đ',
                             ),
                             onChanged: (_) => setState(() {}),
                           ),
+                          if (_isSingleSupplierV2) ...[
+                            const SizedBox(height: 10),
+                            DropdownButtonFormField<int>(
+                              initialValue: _suppliers.any((s) => s.partyId == _supplierPartyId) ? _supplierPartyId : null,
+                              decoration: const InputDecoration(labelText: 'Nhà cung cấp duy nhất'),
+                              items: [
+                                for (final s in _suppliers)
+                                  DropdownMenuItem(
+                                    value: s.partyId,
+                                    child: Text(
+                                      s.verificationStatus == 'Verified'
+                                          ? s.legalName
+                                          : '${s.legalName} (chờ Admin xác minh)',
+                                    ),
+                                  ),
+                              ],
+                              onChanged: (v) => setState(() => _supplierPartyId = v),
+                            ),
+                            const SizedBox(height: 8),
+                            OutlinedButton.icon(
+                              onPressed: () async {
+                                final file = await ImagePicker().pickImage(
+                                  source: ImageSource.gallery,
+                                  maxWidth: 2000,
+                                  imageQuality: 88,
+                                );
+                                if (file == null) return;
+                                final bytes = await file.readAsBytes();
+                                if (!mounted) return;
+                                setState(() {
+                                  _proofBytes = bytes;
+                                  _proofName = file.name;
+                                });
+                              },
+                              icon: const Icon(Icons.upload_file_rounded, size: 18),
+                              label: Text(
+                                _proofName != null
+                                    ? 'Đã chọn chứng từ: $_proofName'
+                                    : (_batch?.supplierTerms?.agreementDocId != null
+                                        ? 'Đã có chứng từ thoả thuận (chọn ảnh khác)'
+                                        : 'Tải ảnh chứng từ thoả thuận vựa'),
+                              ),
+                            ),
+                            const SizedBox(height: 8),
+                            TextField(
+                              controller: _agreementNote,
+                              maxLength: 300,
+                              decoration: const InputDecoration(labelText: 'Ghi chú thoả thuận với vựa (tuỳ chọn)'),
+                            ),
+                            Text(
+                              'Giao bù trong $_replacementHours giờ · Hạn công nợ $_creditDays ngày · Vượt ngân sách đầu vào do hộ nuôi tự bù.',
+                              style: Theme.of(context).textTheme.bodySmall,
+                            ),
+                          ],
                           const SizedBox(height: 10),
                           Row(
                             children: [
@@ -1284,12 +1445,25 @@ class _BatchFormPageState extends ConsumerState<BatchFormPage> {
                             label:
                                 '3. Chào giá (${_batch?.offers.length ?? _offers.length} quy cách · giá sàn ${formatVnd(_batch?.floorPricePerKg ?? 0)}/kg)',
                           ),
-                          _CheckRow(
-                            ok: (_batch?.offtakeBuyerPartyId != null) &&
-                                (_batch?.baseRemunerationPct != null),
-                            label:
-                                '4. Bao tiêu & Chia lãi (${_batch?.baseRemunerationPct?.toStringAsFixed(0) ?? _baseRemuneration.text}%)',
-                          ),
+                          if (_isSingleSupplierV2) ...[
+                            _CheckRow(
+                              ok: _batch?.supplierTerms?.supplierPartyId != null &&
+                                  _batch?.supplierTerms?.supplierVerificationStatus == 'Verified' &&
+                                  (_batch?.supplierTerms?.supplierRoleActive ?? false),
+                              label:
+                                  '4. Nhà cung cấp đã xác minh (${_batch?.supplierTerms?.supplierName ?? 'Chưa chọn'})',
+                            ),
+                            _CheckRow(
+                              ok: _batch?.supplierTerms?.agreementDocId != null,
+                              label: '5. Chứng từ thoả thuận vựa',
+                            ),
+                          ] else
+                            _CheckRow(
+                              ok: (_batch?.offtakeBuyerPartyId != null) &&
+                                  (_batch?.baseRemunerationPct != null),
+                              label:
+                                  '4. Bao tiêu & Chia lãi (${_batch?.baseRemunerationPct?.toStringAsFixed(0) ?? _baseRemuneration.text}%)',
+                            ),
                         ],
                       ),
                     ),

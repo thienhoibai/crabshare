@@ -73,12 +73,13 @@ function payablesResponse(payable = SAMPLE_PAYABLE) {
   }
 }
 
-test('Lô CreditA1: Nguồn cua yêu cầu giá mua, lý do vượt giá, hạn trả vựa và vùng xuất xứ tách biệt nhà cung cấp', async ({ page, api }) => {
+test('Lô CreditA1 V1: Nguồn cua yêu cầu giá mua, lý do vượt giá, hạn trả vựa và vùng xuất xứ tách biệt nhà cung cấp', async ({ page, api }) => {
   mockOperator(api)
   api.get(`/api/operators/me/batches/${CODE}`, batchOf({
     status: 'Sourcing',
     hasHolding: true,
     sourcingPolicy: 'CreditA1',
+    sourcingTermsVersion: 1,
     allowRestock: false,
     fundedQuantity: 40,
     settlementBasis: 'ActualCost',
@@ -300,4 +301,87 @@ test('CostTab và MoneyTab trên lô CreditA1: chặn nhập tay Seed và giải
 
   await page.goto(`/operator/batches/${CODE}/tien`)
   await expect(page.getByText(/không tự động trả thay công nợ vựa/)).toBeVisible()
+})
+
+test('WF-04 V2: thẻ Xác nhận mua nguồn không có 8 ô nhập, chốt thiếu khoá nút và hiện tự bù vượt ngân sách', async ({ page, api }) => {
+  mockOperator(api)
+  api.get(`/api/operators/me/batches/${CODE}`, batchOf({
+    status: 'Sourcing',
+    hasHolding: true,
+    sourcingPolicy: 'CreditA1',
+    sourcingTermsVersion: 2,
+    allowRestock: false,
+    fundedQuantity: 40,
+  }))
+  api.get(`/api/batches/${CODE}/holding`, null)
+  api.get(`/api/batches/${CODE}/crab-units`, [])
+  api.get('/api/boxes/layout', { items: [], summary: { total: 0, available: 0, occupied: 0, maintenance: 0 } })
+  api.get(`/api/batches/${CODE}/remote-intake-quota`, { eligible: false, blockedReason: 'Chưa đủ OnSite', onSiteAccepted: 0, onSiteRequired: 32, maxPerReceipt: 5, remoteRemaining: 0, slaHours: 24 })
+  api.get(`/api/batches/${CODE}/sourcing-preview`, {
+    termsVersion: 3,
+    sourcingTermsVersion: 2,
+    supplierPartyId: 10,
+    supplierName: 'Vựa cua Long Bình',
+    supplierVerificationStatus: 'Verified',
+    fundedQuantity: 40,
+    inputWeightBracketId: '350-450',
+    minWeightG: 350,
+    maxWeightG: 450,
+    representativeWeightG: 400,
+    pricePerKgVnd: 250_000,
+    estimatedWeightKg: 16,
+    seedBudgetVnd: 4_000_000,
+    replacementWindowHours: 24,
+    creditDays: 7,
+    expectedDeliveryDate: '2026-12-16',
+    priceValidUntil: '2026-12-30',
+    canConfirm: true,
+    blockedReason: null,
+    existingPoNo: null,
+  })
+  let orders: Array<Record<string, unknown>> = []
+  let receipts: Array<Record<string, unknown>> = []
+  api.get(`/api/batches/${CODE}/procurement-orders`, () => orders)
+  api.get(`/api/batches/${CODE}/goods-receipts`, () => receipts)
+  api.post(`/api/batches/${CODE}/procurement-orders/confirm`, () => {
+    orders = [{
+      poNo: 'PO-V2-01', batchCode: CODE, supplierPartyId: 10, supplierName: 'Vựa cua Long Bình',
+      orderedOn: '2026-12-14', agreedSpec: 'Cỡ 350–450 g (đại diện 400 g)', quantity: 40, unitPrice: 250_000, status: 'Ordered', receivedCount: 0,
+      pendingCount: 0, sourcingTermsVersion: 2, termsVersionNo: 3, replacementWindowHours: 24, creditDays: 7,
+      minWeightG: 350, maxWeightG: 450, shortageStartedAt: '2026-12-16T03:00:00Z', replacementDueAt: '2026-12-17T03:00:00Z',
+      shortageIncidentStatus: 'WithinWindow', shortageCount: 4,
+    }]
+    return orders[0]
+  })
+  api.get(PAYABLES_API, {
+    ...payablesResponse(),
+    sourcingTermsVersion: 2,
+    seedBudgetVnd: 4_000_000,
+    netPayableVnd: 4_200_000,
+    approvedReductionVnd: 0,
+    operatorOverageVnd: 200_000,
+    underBudgetVnd: 0,
+    isProvisional: false,
+  })
+
+  await noDevReload(page)
+  await signIn(page, 'OperatorMember')
+  await page.goto(`/operator/batches/${CODE}/nguon-cua`)
+
+  // Thẻ xác nhận mua nguồn không có nút Lập đơn hay 8 ô nhập lại
+  await expect(page.getByRole('heading', { name: 'Xác nhận mua nguồn' })).toBeVisible()
+  await expect(page.getByRole('button', { name: 'Lập đơn' })).toHaveCount(0)
+  await expect(page.getByText('Vựa cua Long Bình').first()).toBeVisible()
+  await expect(page.getByText(vnd(4_000_000)).first()).toBeVisible()
+  await expect(page.getByRole('button', { name: 'Xác nhận mua', exact: true })).toBeEnabled()
+
+  // Phần công nợ hiển thị đúng 4.000.000 / 4.200.000 / tự bù 200.000
+  await expect(page.getByText(vnd(4_200_000)).first()).toBeVisible()
+  await expect(page.getByText(vnd(200_000)).first()).toBeVisible()
+
+  await page.getByRole('button', { name: 'Xác nhận mua', exact: true }).click()
+  await expect(page.getByText('Đã xác nhận lập đơn mua nguồn duy nhất.')).toBeVisible()
+  expect(api.sent('POST', `/api/batches/${CODE}/procurement-orders/confirm`)).toHaveLength(1)
+  await expect(page.getByRole('button', { name: /Nhận giao bù · 4 con/ })).toBeVisible()
+  await expect(page.getByRole('button', { name: /Chốt thiếu|Huỷ đơn/ })).toHaveCount(0)
 })

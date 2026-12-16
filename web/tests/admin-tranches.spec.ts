@@ -234,3 +234,34 @@ test('mốc 1 có receiptSummary hiển thị tỷ lệ ảnh thả, ngoại l�
   await expect(dlg.getByText(/Đầu vào & Ảnh thả/)).toBeVisible()
   await expect(dlg.getByText(/Vựa Long Bình: còn nợ 3\.500\.000/)).toBeVisible()
 })
+
+test('V2 mốc 1 tách biệt ngân sách đầu vào, hộ nuôi tự bù vượt và giữ nguyên phần vận hành theo kế hoạch', async ({ page, api }) => {
+  serveTranches(api, [{
+    ...requestedTranche,
+    trancheNo: 1,
+    plannedAmount: 5_000_000,
+    unlockCondition: 'Đủ 40 con đạt kiểm đầu vào và ảnh thả hợp lệ',
+    receiptSummary: {
+      fundedQuantity: 40,
+      acceptedCount: 40,
+      stockPhotoCount: 40,
+      approvedExceptionCount: 0,
+      pendingExceptionCount: 0,
+      missingEvidenceCount: 0,
+      openReceiptCount: 0,
+      supplierPayablesTotalVnd: 4_200_000,
+      opsPartVnd: 1_000_000,
+      seedBudgetVnd: 4_000_000,
+      netPayableVnd: 4_200_000,
+      operatorOverageVnd: 200_000,
+      underBudgetVnd: 0,
+      plannedRemainingAfterSeedVnd: 1_000_000,
+      isProvisional: false,
+      supplierPayables: [{ supplierPartyId: 10, supplierName: 'Vựa Long Bình', principalVnd: 4_200_000, remainingVnd: 4_200_000 }],
+    },
+  }])
+  await page.goto('/admin/tranches')
+  await page.getByRole('button', { name: 'Duyệt', exact: true }).click()
+  const dlg = page.getByRole('dialog', { name: 'Duyệt giải ngân · mốc 1' })
+  await expect(dlg.getByText(/Ngân sách 4\.000\.000\s.*Tự bù vượt 200\.000\s.*Vận hành bảo toàn 1\.000\.000/)).toBeVisible()
+})

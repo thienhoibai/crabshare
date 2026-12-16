@@ -86,6 +86,8 @@ public sealed partial class SourcingService(AppDbContext db, ICurrentUser me, Ti
 
     internal async Task<(decimal MinG, decimal MaxG)> ResolveIncomingWeightRangeAsync(Batch batch, CancellationToken ct)
     {
+        if (batch.IsSingleSupplierV2() && batch.InputMinWeightG is { } v2Min && batch.InputMaxWeightG is { } v2Max)
+            return (v2Min, v2Max);
         var seedItems = await db.StandardCostItems
             .Where(i => i.CostVersion.BatchId == batch.BatchId && i.CostVersion.Status == "Locked" && i.Category == "Seed")
             .Select(i => new { i.Quantity, i.Unit })
@@ -111,10 +113,225 @@ public sealed partial class SourcingService(AppDbContext db, ICurrentUser me, Ti
 
     internal async Task<(decimal MinG, decimal MaxG)> ResolveEffectiveIncomingWeightRangeAsync(Batch batch, ProcurementOrder po, CancellationToken ct)
     {
+        if (batch.IsSingleSupplierV2())
+        {
+            if (po.MinWeightG is { } v2PoMin && po.MaxWeightG is { } v2PoMax)
+                return (v2PoMin, v2PoMax);
+            if (batch.InputMinWeightG is { } v2BatchMin && batch.InputMaxWeightG is { } v2BatchMax)
+                return (v2BatchMin, v2BatchMax);
+        }
         var (batchMin, batchMax) = await ResolveIncomingWeightRangeAsync(batch, ct);
         if (po.MinWeightG is { } pMin && po.MaxWeightG is { } pMax)
             return (Math.Max(batchMin, pMin), Math.Min(batchMax, pMax));
         return (batchMin, batchMax);
+    }
+
+    // ---------- WF-04 V2: xem trước & xác nhận đơn mua duy nhất ----------
+    public async Task<SourcingConfirmPreviewResponse> GetSourcingPreviewAsync(string code, CancellationToken ct)
+    {
+        var batch = await db.Batches.AsNoTracking().SingleOrDefaultAsync(b => b.BatchCode == code, ct)
+                    ?? throw new NotFoundException("batch.not_found", "Không tìm thấy Lô.");
+        await access.RequireOperatorOrAdminReadAsync(batch, ct);
+        var now = clock.GetUtcNow();
+        var todayVn = TodayVn(now);
+
+        var cost = await db.StandardCostVersions.AsNoTracking()
+            .Where(v => v.BatchId == batch.BatchId && (v.Status == "Locked" || v.Status == "Submitted" || v.Status == "Draft"))
+            .Include(v => v.StandardCostItems)
+            .OrderByDescending(v => v.Status == "Locked" ? 2 : v.Status == "Submitted" ? 1 : 0)
+            .ThenByDescending(v => v.VersionNo)
+            .FirstOrDefaultAsync(ct);
+
+        var existingPo = await db.ProcurementOrders.AsNoTracking()
+            .Where(p => p.BatchId == batch.BatchId && p.Status != "Cancelled")
+            .OrderBy(p => p.SupplyRecordId)
+            .FirstOrDefaultAsync(ct);
+
+        var supParty = batch.SupplierPartyId is { } sid
+            ? await db.Parties.AsNoTracking().Where(p => p.PartyId == sid)
+                .Select(p => new { p.PartyId, p.LegalName, p.VerificationStatus })
+                .SingleOrDefaultAsync(ct)
+            : null;
+        var supRoleActive = batch.SupplierPartyId is { } rid && await parties.HasActiveRoleAsync(rid, PartnerRoleTypes.Supplier, ct);
+
+        var funded = batch.Status == "Sourcing" ? (batch.FundedQuantity ?? 0) : (batch.FundedQuantity ?? batch.SeedQuantity);
+        var seedPrice = (long)(cost?.SupplierPricePerKg ?? cost?.StandardCostItems.FirstOrDefault(i => i.Category == "Seed")?.UnitPrice ?? 0m);
+        var bracketId = cost?.InputWeightBracketId ?? batch.InputWeightBracketId;
+        var minG = cost?.InputMinWeightG ?? batch.InputMinWeightG;
+        var maxG = cost?.InputMaxWeightG ?? batch.InputMaxWeightG;
+        var repG = cost?.InputRepresentativeWeightG ?? batch.InputRepresentativeWeightG;
+        var repHours = cost?.SupplierReplacementWindowHours ?? batch.SupplierReplacementWindowHours ?? 24;
+        var creditDays = cost?.SupplierCreditDays ?? batch.SupplierCreditDays ?? 7;
+        var validUntil = cost?.SupplierPriceValidUntil ?? batch.SupplierPriceValidUntil;
+        var estKg = funded > 0 && repG is > 0 ? decimal.Round(funded * (decimal)repG.Value / 1000m, 3, MidpointRounding.AwayFromZero) : 0m;
+        var budgetVnd = repG is > 0 ? InputWeightBrackets.ComputeBudgetVnd(funded, repG.Value, seedPrice) : 0L;
+
+        string? blockedReason = null;
+        if (!batch.IsSingleSupplierV2())
+            blockedReason = "Lô này dùng quy trình mua nguồn cũ.";
+        else if (existingPo is not null)
+            blockedReason = $"Lô đã xác nhận đơn mua nguồn {existingPo.PoNo}.";
+        else if (batch.Status != "Sourcing")
+            blockedReason = "Chỉ xác nhận mua nguồn khi Lô đã chốt vốn và chuyển sang Đang mua nguồn.";
+        else if (batch.FundedQuantity is not > 0)
+            blockedReason = "Lô chưa chốt số con được cấp vốn.";
+        else if (supParty is null || supParty.VerificationStatus != "Verified" || !supRoleActive)
+            blockedReason = "Nhà cung cấp chưa được xác minh hoặc đã bị khoá; vui lòng liên hệ Admin xử lý.";
+        else if (batch.SupplierAgreementStatus == "ReconfirmationRequired")
+            blockedReason = "Báo giá của nhà cung cấp đã hết hiệu lực theo ngày giao dự kiến; hãy tải xác nhận gia hạn và chờ Admin kiểm tra.";
+        else if (batch.SupplierAgreementStatus != "Verified")
+            blockedReason = "Thoả thuận với nhà cung cấp chưa được Admin xác minh.";
+        else if (batch.ExpectedReceiptDate is not { } expDate || expDate < todayVn)
+            blockedReason = "Ngày giao dự kiến đã qua hoặc chưa xác định; vui lòng xử lý ngoại lệ với Admin.";
+        else if (validUntil is { } vu && (vu < todayVn || expDate > vu))
+            blockedReason = "Thời hạn giữ giá của nhà cung cấp đã hết hiệu lực; cần xác nhận gia hạn cùng vựa.";
+        else if (seedPrice <= 0 || repG is not > 0 || minG is not > 0 || maxG is not > 0)
+            blockedReason = "Thiếu thông tin cỡ cua hoặc đơn giá đã khoá.";
+
+        return new SourcingConfirmPreviewResponse(
+            batch.SupplierTermsVersion,
+            batch.SourcingTermsVersion,
+            batch.SupplierPartyId,
+            supParty?.LegalName,
+            supParty?.VerificationStatus,
+            funded,
+            bracketId,
+            minG,
+            maxG,
+            repG,
+            seedPrice,
+            estKg,
+            budgetVnd,
+            repHours,
+            creditDays,
+            batch.ExpectedReceiptDate,
+            validUntil,
+            blockedReason is null,
+            blockedReason,
+            existingPo?.PoNo);
+    }
+
+    public async Task<ProcurementOrderResponse> ConfirmOrderAsync(
+        string code,
+        ConfirmProcurementOrderRequest req,
+        string? headerIdempotencyKey,
+        CancellationToken ct)
+    {
+        BatchService.Validate(req);
+        var idemKey = string.IsNullOrWhiteSpace(headerIdempotencyKey) ? req.IdempotencyKey?.Trim() : headerIdempotencyKey.Trim();
+        if (idemKey is { Length: > 80 })
+            throw new BusinessRuleException("sourcing.invalid_idempotency_key", "Khóa chống gửi lặp tối đa 80 ký tự.");
+
+        string poNo;
+        try
+        {
+            poNo = await db.InTransactionAsync(async () =>
+            {
+                await audit.LockAsync(ct);
+                var batch = await access.OperateAsync(code, ct, lockRow: true);
+                if (!batch.IsSingleSupplierV2())
+                    throw new BusinessRuleException("sourcing.v2_only", "Chỉ Lô hợp tác mới hỗ trợ xác nhận một chạm từ điều khoản đã khoá.");
+
+                var existingAny = await db.ProcurementOrders
+                    .FirstOrDefaultAsync(p => p.BatchId == batch.BatchId && p.SourcingTermsVersion == 2, ct);
+                if (existingAny is not null)
+                {
+                    if (!string.IsNullOrEmpty(idemKey) && string.Equals(existingAny.ConfirmIdempotencyKey, idemKey, StringComparison.Ordinal))
+                        return existingAny.PoNo;
+                    throw new ConflictException("sourcing.po_already_confirmed",
+                        $"Lô đã xác nhận đơn mua nguồn {existingAny.PoNo}; mỗi lô chỉ có đúng một đơn mua nguồn.");
+                }
+
+                if (batch.Status != "Sourcing")
+                    throw new BusinessRuleException("sourcing.batch_not_open", "Chỉ xác nhận mua khi Lô đang ở giai đoạn Đang mua nguồn.");
+                if (batch.FundedQuantity is not { } funded || funded <= 0)
+                    throw new BusinessRuleException("sourcing.funded_quantity_missing", "Chưa có số con được cấp vốn; không thể xác nhận mua nguồn.");
+                if (req.TermsVersion != batch.SupplierTermsVersion)
+                    throw new ConflictException("sourcing.terms_version_conflict",
+                        "Phiên bản điều khoản nhà cung cấp đã thay đổi; vui lòng tải lại trang trước khi xác nhận.");
+
+                var now = clock.GetUtcNow();
+                var todayVn = TodayVn(now);
+
+                if (batch.SupplierPartyId is not { } supplierId ||
+                    !await db.Parties.AnyAsync(p => p.PartyId == supplierId && p.VerificationStatus == "Verified", ct) ||
+                    !await parties.HasActiveRoleAsync(supplierId, PartnerRoleTypes.Supplier, ct))
+                    throw new BusinessRuleException("sourcing.supplier_invalid",
+                        "Nhà cung cấp đã bị khoá hoặc chưa được xác minh (BR-016); hãy liên hệ Admin xử lý.");
+
+                if (batch.SupplierAgreementStatus == "ReconfirmationRequired" || batch.SupplierAgreementStatus != "Verified")
+                    throw new BusinessRuleException("sourcing.supplier_terms_reconfirmation_required",
+                        "Điều khoản báo giá cần được xác nhận và Admin kiểm tra hiệu lực trước khi lập đơn mua.");
+
+                if (batch.ExpectedReceiptDate is not { } expectedDelivery || expectedDelivery < todayVn)
+                    throw new BusinessRuleException("sourcing.expected_delivery_expired",
+                        "Ngày giao dự kiến đã qua hoặc chưa chốt; cần xử lý ngoại lệ thay vì tự lập đơn.");
+
+                if (batch.SupplierPriceValidUntil is { } validUntil && (validUntil < todayVn || expectedDelivery > validUntil))
+                    throw new BusinessRuleException("sourcing.supplier_price_validity_expired",
+                        "Báo giá của nhà cung cấp đã hết hiệu lực trước ngày giao dự kiến; không thể dùng đơn giá cũ.");
+
+                var lockedCost = await db.StandardCostVersions
+                    .Include(v => v.StandardCostItems)
+                    .SingleOrDefaultAsync(v => v.BatchId == batch.BatchId && v.Status == "Locked", ct)
+                    ?? throw new BusinessRuleException("sourcing.locked_cost_missing", "Lô chưa có kế hoạch chi phí đã khoá.");
+
+                var seedItem = lockedCost.StandardCostItems.SingleOrDefault(i => i.Category == "Seed")
+                    ?? throw new BusinessRuleException("sourcing.locked_seed_missing", "Không tìm thấy dòng cua đầu vào đã khoá.");
+                var unitPrice = (long)decimal.Round(lockedCost.SupplierPricePerKg ?? seedItem.UnitPrice, 0, MidpointRounding.AwayFromZero);
+                var minG = lockedCost.InputMinWeightG ?? batch.InputMinWeightG;
+                var maxG = lockedCost.InputMaxWeightG ?? batch.InputMaxWeightG;
+                var repWindow = lockedCost.SupplierReplacementWindowHours ?? batch.SupplierReplacementWindowHours ?? 24;
+                var creditDays = lockedCost.SupplierCreditDays ?? batch.SupplierCreditDays ?? 7;
+                if (unitPrice <= 0 || minG is not > 0 || maxG is not > 0 || creditDays <= 0 || repWindow <= 0)
+                    throw new BusinessRuleException("sourcing.locked_terms_incomplete", "Điều khoản nguồn cua đã khoá chưa đầy đủ.");
+
+                var po = new ProcurementOrder
+                {
+                    PoNo = Codes.New("PO", 10),
+                    BatchId = batch.BatchId,
+                    SupplierPartyId = supplierId,
+                    OrderedOn = todayVn,
+                    AgreedSpec = $"{batch.CrabType} · {minG}–{maxG} g/con",
+                    Quantity = funded,
+                    UnitPrice = unitPrice,
+                    ExpectedDeliveryDate = expectedDelivery,
+                    CreditDays = creditDays,
+                    AgreementRef = null,
+                    PaymentTerms = $"Mua chịu {creditDays} ngày sau nghiệm thu từng phiếu",
+                    PlannedUnitPrice = unitPrice,
+                    MinWeightG = minG,
+                    MaxWeightG = maxG,
+                    SourcingTermsVersion = 2,
+                    TermsVersionNo = batch.SupplierTermsVersion,
+                    ReplacementWindowHours = repWindow,
+                    ShortageIncidentStatus = "None",
+                    ConfirmIdempotencyKey = idemKey,
+                    Status = "Ordered",
+                    CreatedBy = me.UserId,
+                    CreatedAt = now,
+                    UpdatedAt = now,
+                };
+                db.ProcurementOrders.Add(po);
+                await db.SaveChangesAsync(ct);
+                await parties.AddParticipantAsync(batch.BatchId, supplierId, ParticipantRoles.Supplier, ct);
+                await audit.WriteAsync("procurement_order", po.SupplyRecordId, "confirm_v2", null,
+                    new { po.PoNo, batch.BatchCode, po.SupplierPartyId, po.Quantity, unitPrice, creditDays, repWindow, minG, maxG, batch.SupplierTermsVersion }, ct);
+                return po.PoNo;
+            }, ct, IsolationLevel.Serializable);
+        }
+        catch (DbUpdateException)
+        {
+            var batchId = await db.Batches.AsNoTracking().Where(b => b.BatchCode == code).Select(b => (long?)b.BatchId).SingleOrDefaultAsync(ct);
+            var replay = batchId is { } bid
+                ? await db.ProcurementOrders.AsNoTracking().FirstOrDefaultAsync(p => p.BatchId == bid && p.SourcingTermsVersion == 2, ct)
+                : null;
+            if (replay is not null && !string.IsNullOrEmpty(idemKey) && string.Equals(replay.ConfirmIdempotencyKey, idemKey, StringComparison.Ordinal))
+                return await OrderAsync(replay.PoNo, ct);
+            throw new ConflictException("sourcing.po_already_confirmed", "Lô đã xác nhận đơn mua nguồn duy nhất.");
+        }
+
+        return await OrderAsync(poNo, ct);
     }
 
     // ---------- đơn mua nguồn ----------
@@ -125,6 +342,9 @@ public sealed partial class SourcingService(AppDbContext db, ICurrentUser me, Ti
         {
             await audit.LockAsync(ct);
             var batch = await access.OperateAsync(code, ct, lockRow: true);
+            if (batch.IsSingleSupplierV2())
+                throw new BusinessRuleException("sourcing.use_confirm_endpoint",
+                    "Lô hợp tác mới đã chốt một nhà cung cấp từ bước tạo Lô; vui lòng bấm Xác nhận mua nguồn.");
             var now = clock.GetUtcNow();
             if (!await db.Parties.AnyAsync(p => p.PartyId == req.SupplierPartyId && p.VerificationStatus == "Verified", ct) ||
                 !await parties.HasActiveRoleAsync(req.SupplierPartyId, PartnerRoleTypes.Supplier, ct))
@@ -244,6 +464,21 @@ public sealed partial class SourcingService(AppDbContext db, ICurrentUser me, Ti
                 throw new BusinessRuleException("sourcing.po_closed", "Đơn mua nguồn đã đóng.");
             var now = clock.GetUtcNow();
             RequireSourcingBatchOpen(batch, isRestock: false, now);
+            var isReplacementDelivery = false;
+            if (batch.IsSingleSupplierV2())
+            {
+                var hasOpen = await db.GoodsReceipts.AnyAsync(r =>
+                    r.BatchId == batch.BatchId &&
+                    (r.Status == "Inspecting" || r.Status == "PendingVerification" || r.Status == "Flagged"), ct);
+                if (hasOpen)
+                    throw new BusinessRuleException("sourcing.open_receipt_exists",
+                        "Lô đang có phiếu nhận hàng đang xử lý; hãy hoàn tất hoặc huỷ phiếu đó trước khi lập phiếu mới.");
+                isReplacementDelivery = po.ShortageStartedAt != null ||
+                    await db.GoodsReceipts.AnyAsync(r => r.BatchId == batch.BatchId && r.Status == "Completed", ct);
+                if (isReplacementDelivery && po.ReplacementDueAt is { } repDue && now > repDue && po.ShortageIncidentStatus != "AdminLateApproved")
+                    throw new BusinessRuleException("sourcing.replacement_overdue",
+                        $"Đã quá hạn giao bù ({repDue.ToOffset(VietnamOffset):dd/MM/yyyy HH:mm}); hộ nuôi không thể tự lập phiếu mới, vui lòng liên hệ Admin xử lý.");
+            }
             var pendingForBatch = await RequireReceiptCapacityAsync(po, batch, req.DeclaredCount, now, ct);
             var avgDeclaredG = req.DeclaredWeightKg * 1000m / req.DeclaredCount;
             if (avgDeclaredG < 80m || avgDeclaredG > 1500m)
@@ -281,6 +516,15 @@ public sealed partial class SourcingService(AppDbContext db, ICurrentUser me, Ti
             var originRegion = req.OriginRegion?.Trim() ?? "";
             if (batch.IsCreditA1() && string.IsNullOrEmpty(originRegion))
                 throw new BusinessRuleException("sourcing.origin_required", "Vui lòng nhập vùng xuất xứ thực tế của lô cua nguồn.");
+            if (batch.IsSingleSupplierV2())
+            {
+                var supplierLegalName = await db.Parties.AsNoTracking().Where(p => p.PartyId == po.SupplierPartyId)
+                    .Select(p => p.LegalName).SingleOrDefaultAsync(ct);
+                if (!string.IsNullOrEmpty(supplierLegalName) &&
+                    string.Equals(originRegion, supplierLegalName.Trim(), StringComparison.OrdinalIgnoreCase))
+                    throw new BusinessRuleException("sourcing.origin_matches_supplier",
+                        "Vui lòng nhập vùng xuất xứ thực tế của lô cua, không dùng tên nhà cung cấp.");
+            }
             var originNeedsReview = string.IsNullOrEmpty(originRegion);
             if (originRegion.Length > 150) originRegion = originRegion[..150];
             var declaredSpecies = string.IsNullOrWhiteSpace(req.DeclaredSpecies) ? "Scylla paramamosain" : req.DeclaredSpecies.Trim();
@@ -301,8 +545,9 @@ public sealed partial class SourcingService(AppDbContext db, ICurrentUser me, Ti
                 ReceiptNo = Codes.New("GR", 10), SupplyLotId = lot.SupplyRecordId, BatchId = batch.BatchId, SiteId = req.SiteId,
                 InspectionMode = req.InspectionMode,
                 ReplacementDeliveredCount = 0, UninspectedCount = 0, AcceptedWeightExactG = 0m,
+                IsReplacementDelivery = isReplacementDelivery,
                 HandoverRef = string.IsNullOrWhiteSpace(req.HandoverRef) ? null : req.HandoverRef.Trim(),
-                ReceivedAt = req.ReceivedAt ?? now, ReceivedBy = me.UserId, Status = "Inspecting", Note = req.Note?.Trim(), CreatedAt = now,
+                ReceivedAt = batch.IsSingleSupplierV2() ? now : (req.ReceivedAt ?? now), ReceivedBy = me.UserId, Status = "Inspecting", Note = req.Note?.Trim(), CreatedAt = now,
             };
             db.GoodsReceipts.Add(receipt);
             await db.SaveChangesAsync(ct);
@@ -356,6 +601,12 @@ public sealed partial class SourcingService(AppDbContext db, ICurrentUser me, Ti
             var weightSource = reading is not null ? "GradeAi" : "ExternalScale";
 
             var po = await db.ProcurementOrders.SingleAsync(p => p.SupplyRecordId == lot.ProcurementOrderId, ct);
+            if (batch.IsSingleSupplierV2() && receipt.IsReplacementDelivery && receipt.VerifiedDeliveredAt is null)
+            {
+                receipt.VerifiedDeliveredAt = now;
+                if (po.ReplacementDueAt is { } repDue)
+                    receipt.DeliveryTimeliness = now <= repDue ? "OnTime" : (po.ShortageIncidentStatus == "AdminLateApproved" ? "AdminLateApproved" : "Late");
+            }
             var (minWeightG, maxWeightG) = await ResolveEffectiveIncomingWeightRangeAsync(batch, po, ct);
             var reasons = new List<string>();
             if (!req.SpeciesOk) reasons.Add("sai loài");
@@ -481,6 +732,8 @@ public sealed partial class SourcingService(AppDbContext db, ICurrentUser me, Ti
             throw new BusinessRuleException("sourcing.po_fulfilled", msg);
         }
 
+        if (batch.IsSingleSupplierV2() && batch.FundedQuantity is not > 0)
+            throw new BusinessRuleException("sourcing.funded_quantity_missing", "Lô chưa chốt số con được cấp vốn.");
         var cap = (batch.FundedQuantity ?? batch.SeedQuantity) + await MaxRestockAsync(batch, ct);
         var acceptedForBatch = await db.CrabUnits.CountAsync(c => c.BatchId == batch.BatchId && c.InventoryStatus != "Returned", ct);
         if (acceptedForBatch >= cap)
@@ -631,11 +884,37 @@ public sealed partial class SourcingService(AppDbContext db, ICurrentUser me, Ti
 
         var accepted = await db.GoodsReceipts.Where(r => r.Status == "Completed" &&
             db.SupplyLots.Any(l => l.SupplyRecordId == r.SupplyLotId && l.ProcurementOrderId == po.SupplyRecordId)).SumAsync(r => r.AcceptedCount, ct);
-        po.Status = accepted >= po.Quantity ? "Received" : accepted > 0 ? "PartiallyReceived" : po.Status;
+        if (batch.IsSingleSupplierV2())
+        {
+            po.Status = accepted >= po.Quantity ? "Received" : "PartiallyReceived";
+            if (accepted >= po.Quantity)
+            {
+                po.ShortageIncidentStatus = "Resolved";
+            }
+            else if (po.ShortageStartedAt is null && receipt.InspectionMode == "OnSite")
+            {
+                var repHours = po.ReplacementWindowHours ?? batch.SupplierReplacementWindowHours ?? 24;
+                po.ShortageStartedAt = now;
+                po.ReplacementDueAt = now.AddHours(repHours);
+                po.ShortageIncidentStatus = "WithinWindow";
+            }
+            if (receipt.IsReplacementDelivery && receipt.DeliveryTimeliness is null)
+            {
+                receipt.VerifiedDeliveredAt ??= now;
+                receipt.DeliveryTimeliness = po.ReplacementDueAt is null || receipt.VerifiedDeliveredAt <= po.ReplacementDueAt
+                    ? "OnTime"
+                    : (po.ShortageIncidentStatus == "AdminLateApproved" ? "AdminLateApproved" : "Late");
+            }
+        }
+        else
+        {
+            po.Status = accepted >= po.Quantity ? "Received" : accepted > 0 ? "PartiallyReceived" : po.Status;
+        }
         po.UpdatedAt = now;
+        await db.SaveChangesAsync(ct);
         await qc.CompleteAsync(QcAssignmentKinds.IncomingInspection, "GoodsReceipt", receipt.SupplyRecordId, ct);
         await audit.WriteAsync("goods_receipt", receipt.SupplyRecordId, auditAction, new { status = previousStatus },
-            new { receipt.Status, receipt.AcceptedCount, receipt.RejectedCount, receipt.AcceptedWeightG, receipt.AcceptedWeightExactG, poStatus = po.Status, reason = reasonNote }, ct);
+            new { receipt.Status, receipt.AcceptedCount, receipt.RejectedCount, receipt.AcceptedWeightG, receipt.AcceptedWeightExactG, poStatus = po.Status, po.ShortageStartedAt, po.ReplacementDueAt, reason = reasonNote }, ct);
         return (batch.OperatorId, batch.BatchCode, receipt.AcceptedCount, receipt.RejectedCount, receipt.AcceptedWeightG);
     }
 
@@ -650,6 +929,9 @@ public sealed partial class SourcingService(AppDbContext db, ICurrentUser me, Ti
                      ?? throw new NotFoundException("sourcing.po_not_found", "Không tìm thấy đơn mua nguồn.");
             var batch = await db.Batches.SingleAsync(b => b.BatchId == po.BatchId, ct);
             await access.RequireOperatorAsync(batch, ct);
+            if (batch.IsSingleSupplierV2())
+                throw new BusinessRuleException("sourcing.close_order_disabled",
+                    "Lô một nhà cung cấp không hỗ trợ huỷ đơn hoặc chốt thiếu để chuyển sang vựa khác.");
             if (po.Status is "Cancelled" or "Received")
                 throw new BusinessRuleException("sourcing.po_closed", "Đơn mua nguồn đã đóng.");
             var hasOpenReceipt = await db.GoodsReceipts.AnyAsync(r =>
@@ -668,6 +950,44 @@ public sealed partial class SourcingService(AppDbContext db, ICurrentUser me, Ti
             await db.SaveChangesAsync(ct);
             await audit.WriteAsync("procurement_order", po.SupplyRecordId, accepted == 0 ? "cancel" : "close_short",
                 new { status = previousStatus }, new { po.Status, accepted, po.Quantity, reason = req?.Reason?.Trim() }, ct);
+        }, ct, IsolationLevel.Serializable);
+        return await OrderAsync(poNo, ct);
+    }
+
+    public async Task<ProcurementOrderResponse> ResolveShortageIncidentAsync(string poNo, ResolveShortageIncidentRequest req, CancellationToken ct)
+    {
+        BatchService.Validate(req);
+        await db.InTransactionAsync(async () =>
+        {
+            await audit.LockAsync(ct);
+            if (!me.IsInRole(Roles.PlatformAdmin))
+                throw new ForbiddenException("sourcing.admin_required", "Chỉ Admin mới được xử lý sự cố quá hạn giao bù.");
+            var po = await db.ProcurementOrders
+                         .FromSqlInterpolated($"SELECT * FROM dbo.supply_record WITH (UPDLOCK, HOLDLOCK) WHERE record_type = 'ProcurementOrder' AND po_no = {poNo}")
+                         .SingleOrDefaultAsync(ct)
+                     ?? throw new NotFoundException("sourcing.po_not_found", "Không tìm thấy đơn mua nguồn.");
+            var batch = await db.Batches.SingleAsync(b => b.BatchId == po.BatchId, ct);
+            if (!batch.IsSingleSupplierV2())
+                throw new BusinessRuleException("sourcing.v2_only", "Chỉ xử lý sự cố giao bù cho đơn mua nguồn V2.");
+            if (po.ShortageStartedAt is null)
+                throw new BusinessRuleException("sourcing.no_shortage_incident", "Đơn mua nguồn chưa phát sinh sự cố giao bù.");
+            var accepted = await db.GoodsReceipts.Where(r => r.Status == "Completed" &&
+                db.SupplyLots.Any(l => l.SupplyRecordId == r.SupplyLotId && l.ProcurementOrderId == po.SupplyRecordId))
+                .SumAsync(r => (int?)r.AcceptedCount, ct) ?? 0;
+            if (accepted >= po.Quantity)
+                throw new BusinessRuleException("sourcing.po_fulfilled", "Đơn mua nguồn đã nhận đủ số con được cấp vốn.");
+
+            var now = clock.GetUtcNow();
+            var prev = po.ShortageIncidentStatus;
+            po.ShortageIncidentStatus = req.Decision == "ApproveLateDelivery" ? "AdminLateApproved" : "InfeasibleEscalated";
+            po.ShortageIncidentNote = req.Reason.Trim();
+            po.ShortageIncidentResolvedBy = me.UserId;
+            po.ShortageIncidentResolvedAt = now;
+            po.UpdatedAt = now;
+            await db.SaveChangesAsync(ct);
+            await audit.WriteAsync("procurement_order", po.SupplyRecordId, "shortage_resolution",
+                new { status = prev },
+                new { po.ShortageIncidentStatus, po.ShortageIncidentNote, po.ReplacementDueAt, accepted, po.Quantity }, ct);
         }, ct, IsolationLevel.Serializable);
         return await OrderAsync(poNo, ct);
     }
@@ -724,7 +1044,8 @@ public sealed partial class SourcingService(AppDbContext db, ICurrentUser me, Ti
             po.SupplierPartyId, supplierName, lot.OriginNeedsReview, lot.DeclaredSpecies,
             r.ReplacementDeliveredCount ?? 0, r.UninspectedCount ?? 0, r.CloseReason, r.HandoverRef,
             r.AcceptedWeightExactG ?? r.AcceptedWeightG, payable?.SupplyRecordId, payable?.PayableNo,
-            payable is null ? null : (long)payable.PrincipalAmountVnd);
+            payable is null ? null : (long)payable.PrincipalAmountVnd,
+            r.IsReplacementDelivery, r.VerifiedDeliveredAt, r.DeliveryTimeliness);
     }
 
     public async Task<IReadOnlyList<InspectionResponse>> InspectionsAsync(string receiptNo, CancellationToken ct)
@@ -815,12 +1136,21 @@ public sealed partial class SourcingService(AppDbContext db, ICurrentUser me, Ti
             where l.ProcurementOrderId == po.SupplyRecordId && r.Status != "Cancelled"
             select new { r.Status, r.AcceptedCount, l.DeclaredCount }
         ).ToListAsync(ct);
-        var received = receiptRows.Sum(r => r.AcceptedCount);
-        var pending = receiptRows
-            .Where(r => r.Status is "Inspecting" or "PendingVerification" or "Flagged")
-            .Sum(r => Math.Max(0, r.DeclaredCount - r.AcceptedCount));
+        var received = po.SourcingTermsVersion == 2
+            ? receiptRows.Where(r => r.Status == "Completed").Sum(r => r.AcceptedCount)
+            : receiptRows.Sum(r => r.AcceptedCount);
+        var pending = po.SourcingTermsVersion == 2
+            ? receiptRows
+                .Where(r => r.Status is "Inspecting" or "PendingVerification" or "Flagged")
+                .Sum(r => r.DeclaredCount)
+            : receiptRows
+                .Where(r => r.Status is "Inspecting" or "PendingVerification" or "Flagged")
+                .Sum(r => Math.Max(0, r.DeclaredCount - r.AcceptedCount));
         var batch = await db.Batches.AsNoTracking().SingleAsync(b => b.BatchId == po.BatchId, ct);
         var (plannedPrice, converted) = await ResolvePlannedSeedInfoAsync(batch, ct);
+        var effectiveIncidentStatus = po.ShortageIncidentStatus == "WithinWindow" && po.ReplacementDueAt is { } due && clock.GetUtcNow() > due
+            ? "Overdue"
+            : po.ShortageIncidentStatus;
         return new ProcurementOrderResponse(
             po.PoNo, batchCode, po.SupplierPartyId, supplier, po.OrderedOn, po.AgreedSpec, po.Quantity, (long)po.UnitPrice,
             po.Status, received, po.ExpectedDeliveryDate,
@@ -828,6 +1158,9 @@ public sealed partial class SourcingService(AppDbContext db, ICurrentUser me, Ti
             po.PlannedUnitPrice is { } pp ? (long)pp : (plannedPrice > 0 ? plannedPrice : null),
             po.PriceVarianceReason, po.MinWeightG, po.MaxWeightG,
             po.Status == "Received" && received < po.Quantity,
-            pending, converted);
+            pending, converted,
+            po.SourcingTermsVersion, po.TermsVersionNo, po.ReplacementWindowHours,
+            po.ShortageStartedAt, po.ReplacementDueAt, effectiveIncidentStatus, po.ShortageIncidentNote,
+            Math.Max(0, po.Quantity - received));
     }
 }

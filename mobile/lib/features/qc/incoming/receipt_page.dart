@@ -138,6 +138,8 @@ class IncomingReceiptPage extends ConsumerWidget {
                               crabType: head.crabType,
                               batchCode: code,
                               lotCode: r.lotCode,
+                              minWeightG: head.inputMinWeightG,
+                              maxWeightG: head.inputMaxWeightG,
                             )
                           else if (findingBatch)
                             const Center(child: Padding(padding: EdgeInsets.all(16), child: CircularProgressIndicator(strokeWidth: 3)))

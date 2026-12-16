@@ -70,11 +70,48 @@ public sealed class CompleteReceiptRequest
 public sealed record IncomingWeightResponse(decimal WeightG, string? StationCode, DateTimeOffset CapturedAt,
     bool IsDemo, int CrabNumber, string WeightReadingToken);
 
+public sealed record SourcingConfirmPreviewResponse(
+    int TermsVersion,
+    byte SourcingTermsVersion,
+    long? SupplierPartyId,
+    string? SupplierName,
+    string? SupplierVerificationStatus,
+    int FundedQuantity,
+    string? InputWeightBracketId,
+    int? MinWeightG,
+    int? MaxWeightG,
+    int? RepresentativeWeightG,
+    long PricePerKgVnd,
+    decimal EstimatedWeightKg,
+    long SeedBudgetVnd,
+    int ReplacementWindowHours,
+    int CreditDays,
+    DateOnly? ExpectedDeliveryDate,
+    DateOnly? PriceValidUntil,
+    bool CanConfirm,
+    string? BlockedReason,
+    string? ExistingPoNo);
+
+public sealed class ConfirmProcurementOrderRequest
+{
+    [Range(1, int.MaxValue)] public int TermsVersion { get; set; }
+    [StringLength(80)] public string? IdempotencyKey { get; set; }
+}
+
+public sealed class ResolveShortageIncidentRequest
+{
+    [Required, RegularExpression("^(ApproveLateDelivery|EscalateInfeasible)$")] public string Decision { get; set; } = "";
+    [Required, StringLength(500, MinimumLength = 5)] public string Reason { get; set; } = "";
+}
+
 public sealed record ProcurementOrderResponse(string PoNo, string BatchCode, long SupplierPartyId, string SupplierName, DateOnly OrderedOn,
     string AgreedSpec, int Quantity, long UnitPrice, string Status, int ReceivedCount, DateOnly? ExpectedDeliveryDate = null,
     int? CreditDays = null, string? AgreementRef = null, string? PaymentTerms = null, long? PlannedUnitPrice = null,
     string? PriceVarianceReason = null, int? MinWeightG = null, int? MaxWeightG = null, bool IsShortClosed = false,
-    int PendingCount = 0, bool PlannedPriceConvertedFromPerCrab = false);
+    int PendingCount = 0, bool PlannedPriceConvertedFromPerCrab = false,
+    byte SourcingTermsVersion = 1, int? TermsVersionNo = null, int? ReplacementWindowHours = null,
+    DateTimeOffset? ShortageStartedAt = null, DateTimeOffset? ReplacementDueAt = null,
+    string? ShortageIncidentStatus = null, string? ShortageIncidentNote = null, int ShortageCount = 0);
 
 public sealed record GoodsReceiptResponse(string ReceiptNo, string PoNo, string LotCode, string OriginRegion, DateOnly HarvestedOn,
     int DeclaredCount, decimal DeclaredWeightKg, DateTimeOffset ReceivedAt, string Status, int AcceptedCount, int RejectedCount,
@@ -83,7 +120,8 @@ public sealed record GoodsReceiptResponse(string ReceiptNo, string PoNo, string 
     string? RemoteReviewNote = null, long SupplierPartyId = 0, string SupplierName = "", bool OriginNeedsReview = false,
     string DeclaredSpecies = "", int ReplacementDeliveredCount = 0, int UninspectedCount = 0, string? CloseReason = null,
     string? HandoverRef = null, decimal AcceptedWeightExactG = 0m, long? PayableId = null, string? PayableNo = null,
-    long? PayablePrincipalVnd = null);
+    long? PayablePrincipalVnd = null, bool IsReplacementDelivery = false, DateTimeOffset? VerifiedDeliveredAt = null,
+    string? DeliveryTimeliness = null);
 
 public sealed record InspectionResponse(string InspectionNo, string Conclusion, string? RejectReason, string? CrabCode, decimal WeightG,
     long? IntakeEvidenceId = null, bool HasGradeAiWeight = false, string? CrabInventoryStatus = null, string? SlotCode = null,
@@ -106,6 +144,7 @@ public sealed class RemoteIntakeCrabRequest
     public bool FoodSafe { get; set; }
     /// <summary>Khối lượng cân ngoài (gram); bắt buộc kèm IntakeEvidenceId nếu không có WeightReadingToken từ GradeAI.</summary>
     [Range(typeof(decimal), "1", "5000")] public decimal? WeightG { get; set; }
+    [Range(typeof(decimal), "0", "1000")] public decimal? TareWeightG { get; set; }
     [StringLength(2048)] public string? WeightReadingToken { get; set; }
     /// <summary>Ảnh chụp trực tiếp trong ứng dụng thấy rõ cua, hai càng, số cân và GPS tại trại.</summary>
     [Range(1, long.MaxValue)] public long? IntakeEvidenceId { get; set; }

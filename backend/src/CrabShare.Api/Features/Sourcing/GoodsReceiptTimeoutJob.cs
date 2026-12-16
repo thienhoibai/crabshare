@@ -41,16 +41,37 @@ public sealed class GoodsReceiptTimeoutService(AppDbContext db, PlatformParamete
             }
         ).ToListAsync(ct);
 
-        if (openReceipts.Count == 0) return 0;
-
         var ids = openReceipts.Select(r => r.SupplyRecordId).ToList();
-        var lastInspected = await db.QcInspections.AsNoTracking()
-            .Where(i => i.GoodsReceiptId != null && ids.Contains(i.GoodsReceiptId.Value))
-            .GroupBy(i => i.GoodsReceiptId!.Value)
-            .Select(g => new { ReceiptId = g.Key, LastAt = g.Max(x => x.InspectedAt) })
-            .ToDictionaryAsync(x => x.ReceiptId, x => x.LastAt, ct);
+        var lastInspected = ids.Count == 0
+            ? new Dictionary<long, DateTimeOffset>()
+            : await db.QcInspections.AsNoTracking()
+                .Where(i => i.GoodsReceiptId != null && ids.Contains(i.GoodsReceiptId.Value))
+                .GroupBy(i => i.GoodsReceiptId!.Value)
+                .Select(g => new { ReceiptId = g.Key, LastAt = g.Max(x => x.InspectedAt) })
+                .ToDictionaryAsync(x => x.ReceiptId, x => x.LastAt, ct);
 
         var alerted = 0;
+        var overdueOrders = await db.ProcurementOrders
+            .Where(p => p.SourcingTermsVersion == 2 && p.ShortageIncidentStatus == "WithinWindow" && p.ReplacementDueAt != null && p.ReplacementDueAt < now)
+            .ToListAsync(ct);
+        if (overdueOrders.Count > 0)
+        {
+            foreach (var po in overdueOrders)
+            {
+                po.ShortageIncidentStatus = "Overdue";
+                po.UpdatedAt = now;
+                await alerts.RaiseAsync(
+                    po.BatchId,
+                    AlertType.MilestoneDelay,
+                    AlertSeverity.High,
+                    $"Đơn mua {po.PoNo} đã quá hạn giao bù {po.ReplacementWindowHours ?? 24} giờ; cần Admin xử lý cho giao muộn có căn cứ hoặc chuyển luồng sự cố.",
+                    TimeSpan.FromHours(4),
+                    ct);
+                alerted++;
+            }
+            await db.SaveChangesAsync(ct);
+        }
+
         foreach (var r in openReceipts)
         {
             if (r.InspectionMode == "Remote" && r.Status == "PendingVerification")

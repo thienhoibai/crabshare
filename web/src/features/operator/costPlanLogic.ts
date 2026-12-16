@@ -2,6 +2,7 @@ import type { CostPlanRequest } from '../../shared/api/api.gen'
 import {
   DEFAULT_COST_NORM_CONFIG,
   DEFAULT_INPUT_WEIGHT_BRACKET_ID,
+  INPUT_WEIGHT_BRACKETS,
   inputWeightBracketById,
   nearestInputWeightBracket,
   type CostNormConfig,
@@ -21,6 +22,10 @@ export interface SavedBatchCostSnapshot {
   plannedQuantity: number
   holdingDays: number | null
   crabType: string
+  inputWeightBracketId?: string | null
+  supplierTerms?: {
+    inputWeightBracketId?: string | null
+  } | null
   costPlan: {
     items: readonly {
       category: string
@@ -51,6 +56,11 @@ export function initialCostPlanDraft(batch: SavedBatchCostSnapshot | null): RasC
   let seedBracketId: InputWeightBracketId = DEFAULT_INPUT_WEIGHT_BRACKET_ID
   let seedPricePerKg: number | null = null
 
+  const explicitBracketId = batch?.supplierTerms?.inputWeightBracketId ?? batch?.inputWeightBracketId ?? null
+  const validExplicitBracket = explicitBracketId
+    ? INPUT_WEIGHT_BRACKETS.find((b) => b.id === explicitBracketId)?.id ?? null
+    : null
+
   if (seed) {
     const unit = seed.unit.trim().toLowerCase()
     const parsedMidpoint = seed.basis ? /~(\d+)\s*g/i.exec(seed.basis) : null
@@ -64,15 +74,19 @@ export function initialCostPlanDraft(batch: SavedBatchCostSnapshot | null): RasC
     if (unit === 'kg') {
       const avgWeightG =
         parsedG ?? (planned > 0 && seed.quantity > 0 ? Math.round((seed.quantity * 1000) / planned) : null)
-      seedBracketId = nearestInputWeightBracket(avgWeightG).id
+      seedBracketId = validExplicitBracket ?? nearestInputWeightBracket(avgWeightG).id
       seedPricePerKg = seed.unitPrice > 0 ? Math.round(seed.unitPrice) : null
     } else {
       const fallbackG = batch?.crabType === 'YoungFemaleCrab' ? 175 : 225
-      const bracket = nearestInputWeightBracket(parsedG ?? fallbackG)
+      const bracket = validExplicitBracket
+        ? inputWeightBracketById(validExplicitBracket)
+        : nearestInputWeightBracket(parsedG ?? fallbackG)
       seedBracketId = bracket.id
       seedPricePerKg =
         seed.unitPrice > 0 ? Math.round((seed.unitPrice * 1000) / bracket.midpointG) : null
     }
+  } else if (validExplicitBracket) {
+    seedBracketId = validExplicitBracket
   }
 
 
@@ -182,5 +196,6 @@ export function costPlanDraftToRequest(draft: RasCostPlanDraft, plannedQuantity:
       },
     ],
     milestones: null,
+    inputWeightBracketId: bracket.id,
   }
 }

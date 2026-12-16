@@ -41,6 +41,18 @@ public static class ParamKeys
     public const string CostDeviationYellowPct = "CostDeviationYellowPct";
     public const string CostDeviationRedPct = "CostDeviationRedPct";
     public const string SupplierPayableReminderDays = "SupplierPayableReminderDays";
+    public const string SupplierReplacementWindowHours = "SupplierReplacementWindowHours";
+    public const string SupplierCreditDays = "SupplierCreditDays";
+
+    public static readonly IReadOnlySet<string> IntegerOnlyKeys = new HashSet<string>(StringComparer.Ordinal)
+    {
+        SupplierReplacementWindowHours,
+        SupplierCreditDays,
+        RemoteIntakeSlaHours,
+        SupplierPayableReminderDays,
+        ReceiptStuckAlertHours,
+        RemoteIntakeMaxPerReceipt,
+    };
 
     /// <summary>Mỗi khoá kèm khoảng giá trị hợp lệ, để Admin không nhập nhầm đơn vị.</summary>
     public static readonly IReadOnlyDictionary<string, (decimal Min, decimal Max, string Label)> Known = new Dictionary<string, (decimal, decimal, string)>
@@ -79,6 +91,17 @@ public static class ParamKeys
         [CostDeviationYellowPct] = (5m, 100m, "Ngưỡng vàng lệch định mức giá thức ăn & điện nước (%)"),
         [CostDeviationRedPct] = (10m, 200m, "Ngưỡng đỏ (rủi ro cao) vượt định mức giá thức ăn & điện nước (%)"),
         [SupplierPayableReminderDays] = (0m, 30m, "Số ngày trước hạn để nhắc công nợ nhà cung cấp (ngày)"),
+        [SupplierReplacementWindowHours] = (1m, 168m, "Thời gian tối đa để vựa giao bù đủ phần còn thiếu (giờ)"),
+        [SupplierCreditDays] = (1m, 365m, "Thời hạn trả công nợ nhà cung cấp mặc định sau nghiệm thu từng phiếu (ngày)"),
+    };
+
+    /// <summary>Giá trị mặc định cho điều khoản nguồn cung ứng V2.</summary>
+    public static readonly IReadOnlyDictionary<string, decimal> SourcingDefaults = new Dictionary<string, decimal>
+    {
+        [SupplierReplacementWindowHours] = 24m,
+        [SupplierCreditDays] = 7m,
+        [SupplierPayableReminderDays] = 2m,
+        [RemoteIntakeSlaHours] = 24m,
     };
 
     /// <summary>Giá trị mặc định cho các tham số định mức chi phí khi CSDL chưa có bản ghi.</summary>

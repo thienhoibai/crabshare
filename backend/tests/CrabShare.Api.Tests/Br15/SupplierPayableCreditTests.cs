@@ -76,6 +76,10 @@ public sealed class SupplierPayableCreditTests(Br15Fixture f) : IClassFixture<Br
         var code = created.GetProperty("batchCode").GetString()!;
         Assert.Equal("CreditA1", created.GetProperty("sourcingPolicy").GetString());
         Assert.False(created.GetProperty("allowRestock").GetBoolean());
+        await using (var dbV1 = f.OpenDb())
+            await dbV1.Batches.Where(x => x.BatchCode == code).ExecuteUpdateAsync(s => s
+                .SetProperty(x => x.SourcingTermsVersion, 1)
+                .SetProperty(x => x.SettlementBasis, settlementBasis));
 
         var seedKg = decimal.Round(planned * expectedAvgWeightG / 1000m, 3);
         var savedCost = await Br15Fixture.Body(await client.PutAsJsonAsync($"/api/batches/{code}/cost-plan", new
@@ -183,6 +187,8 @@ public sealed class SupplierPayableCreditTests(Br15Fixture f) : IClassFixture<Br
         var created = await Br15Fixture.Body(await Br15Fixture.PostJson(client, "/api/batches", Br15Scenario.Terms(buyer, planned: 40)));
         var draftCode = created.GetProperty("batchCode").GetString()!;
         Assert.Equal("CreditA1", created.GetProperty("sourcingPolicy").GetString());
+        await using (var dbV1 = f.OpenDb())
+            await dbV1.Batches.Where(x => x.BatchCode == draftCode).ExecuteUpdateAsync(s => s.SetProperty(x => x.SourcingTermsVersion, 1));
 
         var badReserve = await client.PutAsJsonAsync($"/api/batches/{draftCode}/cost-plan", new
         {

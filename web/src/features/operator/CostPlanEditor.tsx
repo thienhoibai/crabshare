@@ -1,13 +1,14 @@
-import { useState } from 'react'
+import { useState, type ReactNode } from 'react'
 import { Field, MoneyInput, NumberInput, OpPanel, TextArea, formatVnd } from '../../shared/ui/console'
 import { INPUT_WEIGHT_BRACKETS } from './rasBatchModel'
 import type { CostPlanMetrics, RasCostPlanDraft } from './costPlanLogic'
 
-export default function CostPlanEditor({ value, onChange, metrics, showMissing }: {
+export default function CostPlanEditor({ value, onChange, metrics, showMissing, seedExtra }: {
   value: RasCostPlanDraft
   onChange: (next: RasCostPlanDraft) => void
   metrics: CostPlanMetrics
   showMissing: boolean
+  seedExtra?: ReactNode
 }) {
   const [touched, setTouched] = useState({ seed: false, feed: false, utilities: false })
   const patch = (part: Partial<RasCostPlanDraft>) => onChange({ ...value, ...part })
@@ -40,6 +41,8 @@ export default function CostPlanEditor({ value, onChange, metrics, showMissing }
           <strong>{metrics.seedAmount > 0 && !metrics.seedError ? formatVnd(metrics.seedAmount) : '—'}</strong>
         </div>
       </div>
+
+      {seedExtra}
 
       <div className="bf-pair bf-running">
         {(['feed', 'utilities'] as const).map((key) => {

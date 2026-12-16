@@ -470,6 +470,10 @@ export interface BatchRequest {
   floorPricePerKg?: number | null
   offtakeBuyerPartyId?: number | null
   settlementBasis?: string
+  supplierPartyId?: number | null
+  inputWeightBracketId?: string | null
+  supplierPriceValidUntil?: string | null
+  supplierAgreementNote?: string | null
   offers?: OfferRequest[]
 }
 
@@ -519,6 +523,8 @@ export interface BatchResponse {
   sourcingLeadDays?: number
   sourcingPolicy?: string
   allowRestock?: boolean
+  sourcingTermsVersion?: number
+  supplierTerms?: SupplierTermsSummaryResponse | null
 }
 
 export interface BatchSupplierPayablesResponse {
@@ -534,6 +540,13 @@ export interface BatchSupplierPayablesResponse {
   dueSoonCount: number
   missingHandoverDocCount: number
   suppliers: SupplierPayableGroupResponse[]
+  sourcingTermsVersion?: number
+  seedBudgetVnd?: number
+  netPayableVnd?: number
+  approvedReductionVnd?: number
+  operatorOverageVnd?: number
+  underBudgetVnd?: number
+  isProvisional?: boolean
 }
 
 export interface BoxEvidenceResponse {
@@ -737,6 +750,11 @@ export interface ConcurrentBatchUtilitiesResponse {
   ratePerBoxDayVnd: number
 }
 
+export interface ConfirmProcurementOrderRequest {
+  termsVersion?: number
+  idempotencyKey?: string | null
+}
+
 export interface ContractPreviewContentResponse {
   batchCode: string
   contractNo: string
@@ -875,6 +893,7 @@ export interface CostPlanAssessmentResponse {
 export interface CostPlanRequest {
   items: CostItemRequest[]
   milestones?: MilestoneRequest[] | null
+  inputWeightBracketId?: string | null
 }
 
 export interface CostPlanResponse {
@@ -1360,6 +1379,9 @@ export interface GoodsReceiptResponse {
   payableId?: number | null
   payableNo?: string | null
   payablePrincipalVnd?: number | null
+  isReplacementDelivery?: boolean
+  verifiedDeliveredAt?: string | null
+  deliveryTimeliness?: string | null
 }
 
 export interface GoogleAuthResponse {
@@ -2492,6 +2514,14 @@ export interface ProcurementOrderResponse {
   isShortClosed?: boolean
   pendingCount?: number
   plannedPriceConvertedFromPerCrab?: boolean
+  sourcingTermsVersion?: number
+  termsVersionNo?: number | null
+  replacementWindowHours?: number | null
+  shortageStartedAt?: string | null
+  replacementDueAt?: string | null
+  shortageIncidentStatus?: string | null
+  shortageIncidentNote?: string | null
+  shortageCount?: number
 }
 
 export interface ProductionBatchResponse {
@@ -2740,6 +2770,7 @@ export interface RemoteIntakeCrabRequest {
   twoClaws?: boolean
   foodSafe?: boolean
   weightG?: number | null
+  tareWeightG?: number | null
   weightReadingToken?: string | null
   intakeEvidenceId?: number | null
   slotCode?: string | null
@@ -2871,6 +2902,11 @@ export interface ResizeRackRequest {
 
 export interface ResolveAlertRequest {
   note: string
+}
+
+export interface ResolveShortageIncidentRequest {
+  decision: string
+  reason: string
 }
 
 export interface RespondClaimRequest {
@@ -3289,6 +3325,29 @@ export interface SiteVisitReportResponse {
   findings: string
 }
 
+export interface SourcingConfirmPreviewResponse {
+  termsVersion: number
+  sourcingTermsVersion: number
+  supplierPartyId: number | null
+  supplierName: string | null
+  supplierVerificationStatus: string | null
+  fundedQuantity: number
+  inputWeightBracketId: string | null
+  minWeightG: number | null
+  maxWeightG: number | null
+  representativeWeightG: number | null
+  pricePerKgVnd: number
+  estimatedWeightKg: number
+  seedBudgetVnd: number
+  replacementWindowHours: number
+  creditDays: number
+  expectedDeliveryDate: string | null
+  priceValidUntil: string | null
+  canConfirm: boolean
+  blockedReason: string | null
+  existingPoNo: string | null
+}
+
 export interface SpecAvailability {
   specCode: string
   specName: string
@@ -3307,10 +3366,6 @@ export interface SpecCount {
 }
 
 export interface SpecResponse {
-  weightFromG?: number | null
-  weightToG?: number | null
-  weightBoundary?: string | null
-  conversionWeightG?: number | null
   specId: number
   specCode: string
   crabType: string
@@ -3321,6 +3376,10 @@ export interface SpecResponse {
   refMinPricePerKg?: number | null
   refMaxPricePerKg?: number | null
   refMapePct?: number | null
+  weightFromG?: number | null
+  weightToG?: number | null
+  weightBoundary?: string | null
+  conversionWeightG?: number | null
 }
 
 export interface SplitTranchesRequest {
@@ -3403,6 +3462,11 @@ export interface StationWorkChange {
 export interface StatusCount {
   status: string
   count: number
+}
+
+export interface SubmitBatchRequest {
+  termsVersion?: number | null
+  supplierTermsConfirmed?: boolean | null
 }
 
 export interface SupplierDocumentResponse {
@@ -3500,6 +3564,29 @@ export interface SupplierPaymentResponse {
   documentId: number | null
   documentUrl: string | null
   note: string | null
+}
+
+export interface SupplierTermsSummaryResponse {
+  termsVersion: number
+  supplierPartyId: number | null
+  supplierName: string | null
+  supplierVerificationStatus: string | null
+  supplierRoleActive: boolean
+  inputWeightBracketId: string | null
+  inputMinWeightG: number | null
+  inputMaxWeightG: number | null
+  inputRepresentativeWeightG: number | null
+  pricePerKgVnd: number | null
+  plannedSeedBudgetVnd: number | null
+  replacementWindowHours: number | null
+  creditDays: number | null
+  priceValidUntil: string | null
+  agreementDocId: number | null
+  agreementDocUrl: string | null
+  agreementStatus: string | null
+  agreementNote: string | null
+  agreedAt: string | null
+  verifiedAt: string | null
 }
 
 export interface TimelineAlert {
@@ -3707,6 +3794,10 @@ export interface UpdatePartyRequest {
 
 export interface VerifyResetTokenResponse {
   maskedEmail: string
+}
+
+export interface VerifySupplierTermsRequest {
+  note?: string | null
 }
 
 export interface VnPayIpnResponse {

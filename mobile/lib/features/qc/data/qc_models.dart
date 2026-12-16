@@ -47,20 +47,36 @@ List<QcTask> newestFirst(Iterable<QcTask> tasks) => [...tasks]..sort((a, b) => b
 
 /// Thông tin chung của Lô (bản công khai của GET /api/batches/{code}).
 class BatchHead {
-  const BatchHead({required this.batchCode, required this.title, required this.crabType, required this.status, this.executorName});
+  const BatchHead({
+    required this.batchCode,
+    required this.title,
+    required this.crabType,
+    required this.status,
+    this.executorName,
+    this.inputMinWeightG,
+    this.inputMaxWeightG,
+  });
   final String batchCode;
   final String title;
   final String crabType;
   final String status;
   final String? executorName;
+  final int? inputMinWeightG;
+  final int? inputMaxWeightG;
 
-  factory BatchHead.fromJson(Json j) => BatchHead(
-    batchCode: str(j, 'batchCode'),
-    title: str(j, 'title'),
-    crabType: str(j, 'crabType'),
-    status: str(j, 'status'),
-    executorName: (strOrNull(j, 'executorName') ?? '').isEmpty ? null : str(j, 'executorName'),
-  );
+  factory BatchHead.fromJson(Json j) {
+    final terms = j['supplierTerms'];
+    final termsMap = terms is Map<String, dynamic> ? terms : null;
+    return BatchHead(
+      batchCode: str(j, 'batchCode'),
+      title: str(j, 'title'),
+      crabType: str(j, 'crabType'),
+      status: str(j, 'status'),
+      executorName: (strOrNull(j, 'executorName') ?? '').isEmpty ? null : str(j, 'executorName'),
+      inputMinWeightG: termsMap == null ? null : intOrNull(termsMap, 'inputMinWeightG'),
+      inputMaxWeightG: termsMap == null ? null : intOrNull(termsMap, 'inputMaxWeightG'),
+    );
+  }
 }
 
 /// Một con cua đã nhận: mã cua nội bộ, lô nguồn, hộp đang ở.

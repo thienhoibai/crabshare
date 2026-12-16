@@ -32,6 +32,8 @@ class CrabForm extends ConsumerStatefulWidget {
     required this.crabType,
     this.batchCode,
     this.lotCode,
+    this.minWeightG,
+    this.maxWeightG,
   });
   final String receiptNo;
 
@@ -45,6 +47,8 @@ class CrabForm extends ConsumerStatefulWidget {
   final String crabType;
   final String? batchCode;
   final String? lotCode;
+  final int? minWeightG;
+  final int? maxWeightG;
 
   @override
   ConsumerState<CrabForm> createState() => _CrabFormState();
@@ -52,6 +56,7 @@ class CrabForm extends ConsumerStatefulWidget {
 
 class _CrabFormState extends ConsumerState<CrabForm> {
   final _weight = TextEditingController();
+  final _tareWeight = TextEditingController();
   final _species = TextEditingController(text: 'Scylla paramamosain');
   final _note = TextEditingController();
   final _focus = FocusNode();
@@ -68,6 +73,7 @@ class _CrabFormState extends ConsumerState<CrabForm> {
   @override
   void dispose() {
     _weight.dispose();
+    _tareWeight.dispose();
     _species.dispose();
     _note.dispose();
     _focus.dispose();
@@ -105,11 +111,18 @@ class _CrabFormState extends ConsumerState<CrabForm> {
     final sex = _sex ?? usual.sex;
     final maturity = _maturity ?? usual.maturity;
     final weight = parseDecimal(_weight.text);
-    if (_busy || weight == null || weight < 1 || weight > 5000 || _species.text.trim().isEmpty) return;
+    final tare = parseDecimal(_tareWeight.text);
+    final tareInvalid = tare != null && tare > 0 && (weight == null || tare >= weight);
+    final netWeight = (weight != null && tare != null && tare > 0)
+        ? ((weight - tare) * 10).roundToDouble() / 10
+        : weight;
+    if (_busy || tareInvalid || netWeight == null || netWeight < 1 || netWeight > 5000 || _species.text.trim().isEmpty) return;
     final fails = [
       for (final c in _checkDefs)
         if (!_checks[c.key]!) c.bad.toLowerCase(),
       if (usual.strict && (sex != usual.sex || maturity != usual.maturity)) 'không đúng loại cua của Lô',
+      if (widget.minWeightG != null && netWeight < widget.minWeightG!) 'khối lượng dưới ngưỡng ${widget.minWeightG} g',
+      if (widget.maxWeightG != null && netWeight > widget.maxWeightG!) 'khối lượng vượt ngưỡng ${widget.maxWeightG} g',
     ];
     // Con đạt ghi ngay để kiểm nhanh; con bị loại hỏi lại một lần vì ghi rồi không sửa được.
     if (fails.isNotEmpty) {
@@ -139,7 +152,8 @@ class _CrabFormState extends ConsumerState<CrabForm> {
               healthy: _checks['healthy']!,
               twoClaws: _checks['twoClaws']!,
               foodSafe: _checks['foodSafe']!,
-              weightG: weight,
+              weightG: weight!,
+              tareWeightG: (tare != null && tare > 0) ? tare : null,
               replacesInspectionId: _replacesInspectionId,
               weightReadingToken: _weightToken,
               note: _note.text.trim().isEmpty ? null : _note.text.trim(),
@@ -158,6 +172,7 @@ class _CrabFormState extends ConsumerState<CrabForm> {
       setState(() {
         _last = result;
         _weight.clear();
+        _tareWeight.clear();
         _weightToken = null;
         _replacesInspectionId = null;
         _note.clear();
@@ -181,8 +196,15 @@ class _CrabFormState extends ConsumerState<CrabForm> {
     final sex = _sex ?? usual.sex;
     final maturity = _maturity ?? usual.maturity;
     final weight = parseDecimal(_weight.text);
-    final ready = weight != null && weight >= 1 && weight <= 5000 && _species.text.trim().isNotEmpty;
-    final rejects = _checks.containsValue(false) || (usual.strict && (sex != usual.sex || maturity != usual.maturity));
+    final tare = parseDecimal(_tareWeight.text);
+    final tareInvalid = tare != null && tare > 0 && (weight == null || tare >= weight);
+    final netWeight = (weight != null && tare != null && tare > 0)
+        ? ((weight - tare) * 10).roundToDouble() / 10
+        : weight;
+    final ready = !tareInvalid && netWeight != null && netWeight >= 1 && netWeight <= 5000 && _species.text.trim().isNotEmpty;
+    final rejects = _checks.containsValue(false) ||
+        (usual.strict && (sex != usual.sex || maturity != usual.maturity)) ||
+        (netWeight != null && ((widget.minWeightG != null && netWeight < widget.minWeightG!) || (widget.maxWeightG != null && netWeight > widget.maxWeightG!)));
     final last = _last;
 
     return Column(
@@ -261,6 +283,20 @@ class _CrabFormState extends ConsumerState<CrabForm> {
                         : (_weightToken != null ? 'Đã gắn số cân GradeAI ✓' : 'Lấy số cân ổn định từ trạm GradeAI'),
                   ),
                 ),
+                const SizedBox(height: 8),
+                QcNumberField(
+                  controller: _tareWeight,
+                  label: widget.minWeightG != null && widget.maxWeightG != null
+                      ? 'Trừ dây / bì (tuỳ chọn · ngưỡng ${widget.minWeightG}–${widget.maxWeightG} g)'
+                      : 'Trừ dây / bì (tuỳ chọn)',
+                  unit: 'g',
+                  onChanged: (_) => setState(() => _error = null),
+                ),
+                if (tareInvalid)
+                  const Padding(
+                    padding: EdgeInsets.only(top: 6),
+                    child: Text('Trừ bì phải nhỏ hơn khối lượng cân.', style: TextStyle(color: AppColors.danger, fontWeight: FontWeight.w600)),
+                  ),
                 if (_error != null)
                   Padding(
                     padding: const EdgeInsets.only(top: 10),

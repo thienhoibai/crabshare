@@ -98,6 +98,7 @@ test('tạo lô nuôi bằng tổng tiền cả vụ, giá theo cỡ và tỷ l�
   await expect(qty).toBeFocused()
   await page.getByLabel('Tên lô').fill(created.title)
   await qty.fill('40')
+  await page.getByLabel('Nhà cung cấp duy nhất').selectOption('10')
   await page.getByLabel('Giá mua cua đầu vào').fill('320000')
   await expect(page.locator('.bf-seed-computed')).toContainText('9 kg')
   const feed = page.getByLabel('Thức ăn cả vụ')
@@ -138,6 +139,13 @@ test('tạo lô nuôi bằng tổng tiền cả vụ, giá theo cỡ và tỷ l�
   await expect(page.getByRole('cell', { name: '10%', exact: true })).toBeVisible()
   await page.getByLabel('Phần lời tối đa của người nuôi').fill('16')
   await expect(tiers.locator('tbody tr')).toHaveText(['Từ 85%16%84%', '70% đến dưới 85%8%92%', 'Dưới 70%0%100%'])
+  await page.getByLabel('Nhà cung cấp duy nhất').selectOption('10')
+  await page.getByLabel('Chứng từ thoả thuận vựa').setInputFiles({
+    name: 'thoa-thuan.pdf',
+    mimeType: 'application/pdf',
+    buffer: Buffer.from('%PDF-1.4\n'),
+  })
+  await expect(page.getByText(/thời hạn giao bù 24 giờ · hạn công nợ vựa 7 ngày/)).toBeVisible()
   expect(await forbiddenWords(page)).toEqual([])
   await save.click()
 
@@ -160,6 +168,10 @@ test('tạo lô nuôi bằng tổng tiền cả vụ, giá theo cỡ và tỷ l�
     floorPricePerKg: null,
     offtakeBuyerPartyId: null,
     settlementBasis: 'StandardCost',
+    supplierPartyId: 10,
+    inputWeightBracketId: '200-250',
+    supplierPriceValidUntil: null,
+    supplierAgreementNote: null,
     offers: [{ specCode: 'FAT-M-G1', pricePerKg: 450_000 }],
   }
   expect(api.sent('POST', '/api/batches').map((c) => c.body)).toEqual([expectedBatchBody])
@@ -195,8 +207,10 @@ test('tạo lô nuôi bằng tổng tiền cả vụ, giá theo cỡ và tỷ l�
       },
     ],
     milestones: null,
+    inputWeightBracketId: '200-250',
   }
   expect(api.sent('PUT', `/api/batches/${created.batchCode}/cost-plan`).map((c) => c.body)).toEqual([expectedCostBody])
+  expect(api.sent('POST', `/api/batches/${created.batchCode}/supplier-agreement-proof`)).toHaveLength(1)
 
   await expect(page).toHaveURL(new RegExp(`/operator/batches/${created.batchCode}/edit\\?buoc=gui-duyet$`))
   await expect(page.getByRole('heading', { name: created.title, level: 1 })).toBeVisible()
@@ -267,6 +281,8 @@ test('gửi Lô nháp cho Admin duyệt sau khi Tài khoản nhận tiền Bên 
   await expect(panel(page, 'Kiểm tra trước khi gửi').getByRole('listitem')).toHaveText([
     /Tài khoản nhận tiền \(Bên A\).*VCB · 0071000999888/,
     /Kế hoạch nuôi RAS.*600 con · nuôi 30 ngày/,
+    /Nhà cung cấp cua đầu vào.*Vựa cua Năm Căn.*đã xác minh/,
+    /Chứng từ thoả thuận vựa.*Đã đính kèm/,
     new RegExp(`Giá bán sỉ.*2 cỡ thương phẩm · giá sàn ${vndPattern(380_000)}\\/kg`),
     /Dự toán chi phí.*3 khoản chi/,
     /Điều kiện mở lô.*Đã kiểm tra/,
@@ -291,7 +307,7 @@ test('gửi Lô nháp cho Admin duyệt sau khi Tài khoản nhận tiền Bên 
   await dialog.getByRole('button', { name: 'Gửi duyệt' }).click()
 
   await expect(page.getByRole('status').filter({ hasText: 'Đã gửi Lô cho Admin duyệt.' })).toBeVisible()
-  expect(api.sent('POST', `/api/batches/${DRAFT}/submit`).map((c) => c.body)).toEqual([null])
+  expect(api.sent('POST', `/api/batches/${DRAFT}/submit`).map((c) => c.body)).toEqual([{ termsVersion: 1, supplierTermsConfirmed: true }])
   // Gửi xong về trang làm việc của Lô, Lô chuyển sang chờ duyệt.
   await expect(page).toHaveURL(new RegExp(`/operator/batches/${DRAFT}$`))
   await expect(page.getByRole('heading', { name: 'Chờ Admin duyệt' })).toBeVisible()
@@ -343,7 +359,7 @@ test('xem trước hợp đồng điện tử ở bước gửi duyệt: tô sá
 test('chưa lưu chi phí thì chưa gửi duyệt được và không tải bản xem trước hợp đồng', async ({ page, api }) => {
   api.get(`/api/operators/me/batches/${DRAFT}`, batchOf({ ...batchDraft, costPlan: null }))
   await page.goto(`${EDIT_URL}?buoc=gui-duyet`)
-  await expect(panel(page, 'Kiểm tra trước khi gửi').getByRole('listitem').nth(3)).toHaveText(/Dự toán chi phí.*Cần lưu lại ở bước 1/, { timeout: 15_000 })
+  await expect(panel(page, 'Kiểm tra trước khi gửi').getByRole('listitem').filter({ hasText: 'Dự toán chi phí' })).toHaveText(/Dự toán chi phí.*Cần lưu lại ở bước 1/, { timeout: 15_000 })
   await expect(page.getByText('Chưa có bản xem trước hợp đồng')).toBeVisible()
   await expect(page.getByRole('button', { name: 'Gửi Admin duyệt' })).toBeDisabled()
   await expect(page.getByRole('button', { name: 'Huỷ Lô' })).toBeEnabled()
@@ -415,6 +431,7 @@ test('bản nháp localStorage chứa site đã ngừng hoạt động hoặc cr
   await expect(page.getByRole('heading', { name: 'Tạo lô nuôi', level: 1 })).toBeVisible({ timeout: 20_000 })
   await expect(page.locator('.bf-size-row')).toHaveCount(3)
   await expect(page.getByLabel('Thức ăn cả vụ')).toHaveValue('')
+  await page.getByLabel('Nhà cung cấp duy nhất').selectOption('10')
   await page.getByLabel('Thức ăn cả vụ').fill('395500')
   await page.getByLabel('Điện, nước RAS cả vụ').fill('1000000')
   await page.getByRole('button', { name: 'Tiếp tục' }).click()

@@ -511,3 +511,35 @@ test('Lô CreditA1: QC kiểm con đổi ngay (replacesInspectionId) và hoàn t
     discrepancyReason: 'Vựa thực giao thiếu 3 con',
   })
 })
+
+test('đơn V2 chặn theo ngưỡng trọng lượng đầu vào [350, 450] g và tính trừ bì chính xác', async ({ page, api }) => {
+  liveReceipt(api)
+  api.get(`/api/batches/${batchIncoming.batchCode}/procurement-orders`, [
+    {
+      ...order,
+      sourcingTermsVersion: 2,
+      minWeightG: 350,
+      maxWeightG: 450,
+    },
+  ])
+  await page.goto(PAGE)
+  const main = page.getByRole('main')
+  await main.getByRole('button', { name: 'Nhập tay từ cân ngoài' }).click()
+  await expect(main.getByText('Ngưỡng đạt đầu vào: 350 – 450 g')).toBeVisible()
+
+  const weightInput = main.locator('#qc-incoming-weight')
+  const tareInput = main.getByLabel('Trừ dây / bì (tuỳ chọn)')
+  await weightInput.fill('359,9')
+  await tareInput.fill('10')
+  await expect(main.getByText('Khối lượng tịnh: 349,9 g')).toBeVisible()
+  await main.getByRole('button', { name: 'Ghi: loại' }).click()
+  const rejectDialog = page.getByRole('dialog', { name: 'Loại con cua này' })
+  await expect(rejectDialog).toContainText('khối lượng dưới ngưỡng đầu vào (350 g)')
+  await rejectDialog.getByRole('button', { name: 'Đóng' }).last().click()
+
+  await weightInput.fill('360')
+  await expect(main.getByText(/Khối lượng tịnh: 350([.,]0)? g/)).toBeVisible()
+  await main.getByRole('button', { name: 'Ghi: đạt' }).click()
+  await expect.poll(() => api.sent('POST', INSPECTIONS).length).toBe(1)
+  expect(api.sent('POST', INSPECTIONS)[0]?.body).toEqual(inspection(360, { tareWeightG: 10 }))
+})

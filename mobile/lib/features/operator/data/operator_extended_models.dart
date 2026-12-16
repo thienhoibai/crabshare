@@ -213,6 +213,13 @@ class ProcurementOrderItem {
     this.minWeightG,
     this.maxWeightG,
     this.isShortClosed = false,
+    this.sourcingTermsVersion = 1,
+    this.pendingCount = 0,
+    this.shortageCount = 0,
+    this.shortageStartedAt,
+    this.replacementDueAt,
+    this.shortageIncidentStatus,
+    this.shortageIncidentNote,
   });
 
   final String poNo;
@@ -230,9 +237,17 @@ class ProcurementOrderItem {
   final int? minWeightG;
   final int? maxWeightG;
   final bool isShortClosed;
+  final int sourcingTermsVersion;
+  final int pendingCount;
+  final int shortageCount;
+  final DateTime? shortageStartedAt;
+  final DateTime? replacementDueAt;
+  final String? shortageIncidentStatus;
+  final String? shortageIncidentNote;
 
   int get totalAmount => quantity * unitPrice;
-  bool get canReceive => status != 'Cancelled' && status != 'Completed' && !isShortClosed;
+  bool get isV2 => sourcingTermsVersion == 2;
+  bool get canReceive => (status == 'Ordered' || status == 'PartiallyReceived') && !isShortClosed;
 
   factory ProcurementOrderItem.fromJson(Json j) => ProcurementOrderItem(
     poNo: str(j, 'poNo'),
@@ -250,6 +265,13 @@ class ProcurementOrderItem {
     minWeightG: intOrNull(j, 'minWeightG'),
     maxWeightG: intOrNull(j, 'maxWeightG'),
     isShortClosed: boolOf(j, 'isShortClosed'),
+    sourcingTermsVersion: intOf(j, 'sourcingTermsVersion', 1),
+    pendingCount: intOf(j, 'pendingCount'),
+    shortageCount: intOf(j, 'shortageCount'),
+    shortageStartedAt: dateOrNull(j, 'shortageStartedAt'),
+    replacementDueAt: dateOrNull(j, 'replacementDueAt'),
+    shortageIncidentStatus: strOrNull(j, 'shortageIncidentStatus'),
+    shortageIncidentNote: strOrNull(j, 'shortageIncidentNote'),
   );
 }
 
@@ -1369,6 +1391,8 @@ class BatchDetailModel {
     this.minPreorderRatioPct,
     this.sourcingLeadDays = 3,
     this.sourcingPolicy = 'Legacy',
+    this.sourcingTermsVersion = 1,
+    this.supplierTerms,
     this.allowRestock = true,
   });
 
@@ -1407,7 +1431,11 @@ class BatchDetailModel {
   final double? minPreorderRatioPct;
   final int sourcingLeadDays;
   final String sourcingPolicy;
+  final int sourcingTermsVersion;
+  final SupplierTermsSummaryModel? supplierTerms;
   final bool allowRestock;
+
+  bool get isSingleSupplierV2 => sourcingTermsVersion == 2;
 
   factory BatchDetailModel.fromJson(Json j) {
     final site = j['dispatchSite'] as Json?;
@@ -1448,7 +1476,171 @@ class BatchDetailModel {
       minPreorderRatioPct: doubleOrNull(j, 'minPreorderRatioPct'),
       sourcingLeadDays: intOf(j, 'sourcingLeadDays', 3),
       sourcingPolicy: str(j, 'sourcingPolicy', 'Legacy'),
+      sourcingTermsVersion: intOf(j, 'sourcingTermsVersion', 1),
+      supplierTerms: j['supplierTerms'] is Json ? SupplierTermsSummaryModel.fromJson(asJson(j['supplierTerms'])) : null,
       allowRestock: boolOf(j, 'allowRestock', true),
     );
   }
+}
+
+class SupplierTermsSummaryModel {
+  const SupplierTermsSummaryModel({
+    required this.termsVersion,
+    this.supplierPartyId,
+    this.supplierName,
+    this.supplierVerificationStatus,
+    this.supplierRoleActive = false,
+    this.inputWeightBracketId,
+    this.inputMinWeightG,
+    this.inputMaxWeightG,
+    this.inputRepresentativeWeightG,
+    this.pricePerKgVnd,
+    this.plannedSeedBudgetVnd,
+    this.replacementWindowHours,
+    this.creditDays,
+    this.priceValidUntil,
+    this.agreementDocId,
+    this.agreementStatus,
+    this.agreementNote,
+  });
+
+  final int termsVersion;
+  final int? supplierPartyId;
+  final String? supplierName;
+  final String? supplierVerificationStatus;
+  final bool supplierRoleActive;
+  final String? inputWeightBracketId;
+  final int? inputMinWeightG;
+  final int? inputMaxWeightG;
+  final int? inputRepresentativeWeightG;
+  final int? pricePerKgVnd;
+  final int? plannedSeedBudgetVnd;
+  final int? replacementWindowHours;
+  final int? creditDays;
+  final String? priceValidUntil;
+  final int? agreementDocId;
+  final String? agreementStatus;
+  final String? agreementNote;
+
+  factory SupplierTermsSummaryModel.fromJson(Json j) => SupplierTermsSummaryModel(
+    termsVersion: intOf(j, 'termsVersion', 1),
+    supplierPartyId: intOrNull(j, 'supplierPartyId'),
+    supplierName: strOrNull(j, 'supplierName'),
+    supplierVerificationStatus: strOrNull(j, 'supplierVerificationStatus'),
+    supplierRoleActive: boolOf(j, 'supplierRoleActive'),
+    inputWeightBracketId: strOrNull(j, 'inputWeightBracketId'),
+    inputMinWeightG: intOrNull(j, 'inputMinWeightG'),
+    inputMaxWeightG: intOrNull(j, 'inputMaxWeightG'),
+    inputRepresentativeWeightG: intOrNull(j, 'inputRepresentativeWeightG'),
+    pricePerKgVnd: intOrNull(j, 'pricePerKgVnd'),
+    plannedSeedBudgetVnd: intOrNull(j, 'plannedSeedBudgetVnd'),
+    replacementWindowHours: intOrNull(j, 'replacementWindowHours'),
+    creditDays: intOrNull(j, 'creditDays'),
+    priceValidUntil: strOrNull(j, 'priceValidUntil'),
+    agreementDocId: intOrNull(j, 'agreementDocId'),
+    agreementStatus: strOrNull(j, 'agreementStatus'),
+    agreementNote: strOrNull(j, 'agreementNote'),
+  );
+}
+
+class SourcingConfirmPreviewModel {
+  const SourcingConfirmPreviewModel({
+    required this.termsVersion,
+    required this.sourcingTermsVersion,
+    this.supplierPartyId,
+    this.supplierName,
+    this.supplierVerificationStatus,
+    required this.fundedQuantity,
+    this.inputWeightBracketId,
+    this.minWeightG,
+    this.maxWeightG,
+    this.representativeWeightG,
+    required this.pricePerKgVnd,
+    required this.estimatedWeightKg,
+    required this.seedBudgetVnd,
+    required this.replacementWindowHours,
+    required this.creditDays,
+    this.expectedDeliveryDate,
+    this.priceValidUntil,
+    required this.canConfirm,
+    this.blockedReason,
+    this.existingPoNo,
+  });
+
+  final int termsVersion;
+  final int sourcingTermsVersion;
+  final int? supplierPartyId;
+  final String? supplierName;
+  final String? supplierVerificationStatus;
+  final int fundedQuantity;
+  final String? inputWeightBracketId;
+  final int? minWeightG;
+  final int? maxWeightG;
+  final int? representativeWeightG;
+  final int pricePerKgVnd;
+  final double estimatedWeightKg;
+  final int seedBudgetVnd;
+  final int replacementWindowHours;
+  final int creditDays;
+  final String? expectedDeliveryDate;
+  final String? priceValidUntil;
+  final bool canConfirm;
+  final String? blockedReason;
+  final String? existingPoNo;
+
+  factory SourcingConfirmPreviewModel.fromJson(Json j) => SourcingConfirmPreviewModel(
+    termsVersion: intOf(j, 'termsVersion', 1),
+    sourcingTermsVersion: intOf(j, 'sourcingTermsVersion', 2),
+    supplierPartyId: intOrNull(j, 'supplierPartyId'),
+    supplierName: strOrNull(j, 'supplierName'),
+    supplierVerificationStatus: strOrNull(j, 'supplierVerificationStatus'),
+    fundedQuantity: intOf(j, 'fundedQuantity'),
+    inputWeightBracketId: strOrNull(j, 'inputWeightBracketId'),
+    minWeightG: intOrNull(j, 'minWeightG'),
+    maxWeightG: intOrNull(j, 'maxWeightG'),
+    representativeWeightG: intOrNull(j, 'representativeWeightG'),
+    pricePerKgVnd: intOf(j, 'pricePerKgVnd'),
+    estimatedWeightKg: doubleOf(j, 'estimatedWeightKg'),
+    seedBudgetVnd: intOf(j, 'seedBudgetVnd'),
+    replacementWindowHours: intOf(j, 'replacementWindowHours', 24),
+    creditDays: intOf(j, 'creditDays', 7),
+    expectedDeliveryDate: strOrNull(j, 'expectedDeliveryDate'),
+    priceValidUntil: strOrNull(j, 'priceValidUntil'),
+    canConfirm: boolOf(j, 'canConfirm'),
+    blockedReason: strOrNull(j, 'blockedReason'),
+    existingPoNo: strOrNull(j, 'existingPoNo'),
+  );
+}
+
+class BatchSupplierPayablesModel {
+  const BatchSupplierPayablesModel({
+    this.sourcingTermsVersion = 1,
+    this.seedBudgetVnd = 0,
+    this.netPayableVnd = 0,
+    this.operatorOverageVnd = 0,
+    this.underBudgetVnd = 0,
+    this.isProvisional = false,
+    this.totalPrincipalVnd = 0,
+    this.totalRemainingVnd = 0,
+  });
+
+  final int sourcingTermsVersion;
+  final int seedBudgetVnd;
+  final int netPayableVnd;
+  final int operatorOverageVnd;
+  final int underBudgetVnd;
+  final bool isProvisional;
+  final int totalPrincipalVnd;
+  final int totalRemainingVnd;
+
+  factory BatchSupplierPayablesModel.fromJson(Json j) => BatchSupplierPayablesModel(
+    sourcingTermsVersion: intOf(j, 'sourcingTermsVersion', 1),
+    seedBudgetVnd: intOf(j, 'seedBudgetVnd'),
+    netPayableVnd: intOf(j, 'netPayableVnd'),
+    operatorOverageVnd: intOf(j, 'operatorOverageVnd'),
+    underBudgetVnd: intOf(j, 'underBudgetVnd'),
+    isProvisional: boolOf(j, 'isProvisional'),
+    totalPrincipalVnd: intOf(j, 'totalPrincipalVnd'),
+    totalRemainingVnd: intOf(j, 'totalRemainingVnd'),
+  );
 }

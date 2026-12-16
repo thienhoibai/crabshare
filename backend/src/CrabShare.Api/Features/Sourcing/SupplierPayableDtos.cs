@@ -129,7 +129,14 @@ public sealed record BatchSupplierPayablesResponse(
     int OverdueCount,
     int DueSoonCount,
     int MissingHandoverDocCount,
-    IReadOnlyList<SupplierPayableGroupResponse> Suppliers);
+    IReadOnlyList<SupplierPayableGroupResponse> Suppliers,
+    byte SourcingTermsVersion = 1,
+    long SeedBudgetVnd = 0,
+    long NetPayableVnd = 0,
+    long ApprovedReductionVnd = 0,
+    long OperatorOverageVnd = 0,
+    long UnderBudgetVnd = 0,
+    bool IsProvisional = false);
 
 public sealed record SupplierPayableDetailResponse(
     SupplierPayableSummaryResponse Summary,

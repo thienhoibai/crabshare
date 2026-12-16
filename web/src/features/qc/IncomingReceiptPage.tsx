@@ -157,7 +157,10 @@ function IncomingReceipt({ receiptNo }: { receiptNo: string }) {
           : crabType === 'RoeCrab' || crabType === 'OilRoeCrab' ? 'Mature' : null
         const { minWeightG, maxWeightG } = incomingWeightRange(batch.data, po)
         const reading = capture.isSuccess && capture.data.reading?.crabNumber === inspected + 1 ? capture.data.reading : null
-        const activeWeight = manual ? weight : reading?.weightG ?? null
+        const grossWeight = manual ? weight : reading?.weightG ?? null
+        const activeWeight = grossWeight !== null && manual && tareWeightG && tareWeightG > 0
+          ? Math.round((grossWeight - tareWeightG) * 10) / 10
+          : grossWeight
         const uninspected = r.uninspectedCount ?? Math.max(0, r.declaredCount - inspected)
         const replacementCount = r.replacementDeliveredCount ?? 0
         const fails = [
@@ -166,7 +169,8 @@ function IncomingReceipt({ receiptNo }: { receiptNo: string }) {
           ...(activeWeight !== null && activeWeight >= 1 && activeWeight < minWeightG ? [`khối lượng dưới ngưỡng đầu vào (${minWeightG} g)`] : []),
           ...(activeWeight !== null && activeWeight <= 5000 && activeWeight > maxWeightG ? [`khối lượng vượt ngưỡng đầu vào (${maxWeightG} g)`] : []),
         ]
-        const ready = !!species.trim() && (manual ? weight !== null && weight >= 1 && weight <= 5000 : !!reading)
+        const tareInvalid = manual && tareWeightG !== null && tareWeightG > 0 && (grossWeight === null || tareWeightG >= grossWeight)
+        const ready = !!species.trim() && !tareInvalid && (manual ? activeWeight !== null && activeWeight >= 1 && activeWeight <= 5000 : !!reading)
         const details = {
           species: species.trim(),
           ...(pickedMaturity ? { maturity: pickedMaturity } : {}),
@@ -282,7 +286,7 @@ function IncomingReceipt({ receiptNo }: { receiptNo: string }) {
                           <Field label="Khối lượng" required hint={`Ngưỡng đạt đầu vào: ${num(minWeightG)} – ${num(maxWeightG)} g`}>
                             <DecimalInput id={WEIGHT_ID} value={weight} onChange={setWeight} unit="g" autoFocus enterKeyHint="done" />
                           </Field>
-                          <Field label="Trừ dây / bì (tuỳ chọn)">
+                          <Field label="Trừ dây / bì (tuỳ chọn)" hint={manual && tareWeightG && tareWeightG > 0 && activeWeight !== null ? `Khối lượng tịnh: ${num(activeWeight, 1)} g` : undefined} error={tareInvalid ? 'Trừ bì phải nhỏ hơn khối lượng cân.' : undefined}>
                             <DecimalInput value={tareWeightG} onChange={setTareWeightG} unit="g" />
                           </Field>
                         </div>

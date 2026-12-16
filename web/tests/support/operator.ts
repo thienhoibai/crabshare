@@ -120,6 +120,29 @@ export const batchDraft = batchOf({
   batchCode: 'P-2612-01', status: 'Draft', title: 'Cua gạch Năm Căn vụ Tết', fundedQuantity: null, expectedReceiptDate: dateFromNow(30),
   fundingOpenAt: null, fundingDeadline: null, preorderDeadline: null, costPlan: { ...costPlan, status: 'Draft', lockedAt: null },
   canEdit: true, canSubmit: true, canCancel: true,
+  sourcingTermsVersion: 2,
+  supplierTerms: {
+    termsVersion: 1,
+    supplierPartyId: 10,
+    supplierName: 'Vựa cua Năm Căn',
+    supplierVerificationStatus: 'Verified',
+    supplierRoleActive: true,
+    inputWeightBracketId: '200-250',
+    inputMinWeightG: 200,
+    inputMaxWeightG: 250,
+    inputRepresentativeWeightG: 225,
+    pricePerKgVnd: 320_000,
+    plannedSeedBudgetVnd: 43_200_000,
+    replacementWindowHours: 24,
+    creditDays: 7,
+    priceValidUntil: null,
+    agreementDocId: 99,
+    agreementDocUrl: '/api/batches/P-2612-01/supplier-agreement-proof/99/file',
+    agreementStatus: 'Verified',
+    agreementNote: null,
+    agreedAt: null,
+    verifiedAt: null,
+  },
 })
 
 export const batches = [batch, batchRaising, batchFunding, batchDraft]
@@ -717,7 +740,17 @@ export function mockOperator(api: Api): void {
 
   // Form soạn Lô P.
   api.get('/api/me/sites', sites)
-  api.get('/api/parties/directory', offtakeBuyers)
+  api.get('/api/parameters', {
+    SupplierReplacementWindowHours: 24,
+    SupplierCreditDays: 7,
+    SupplierPayableReminderDays: 2,
+    RemoteIntakeSlaHours: 24,
+  })
+  api.get('/api/parties/directory', (call) =>
+    call.query.roleType === 'Supplier'
+      ? [{ partyId: 10, partyCode: 'DT-0010', legalName: 'Vựa cua Năm Căn', partyType: 'Household', verificationStatus: 'Verified', activeRoles: ['Supplier'] }]
+      : offtakeBuyers,
+  )
   api.get('/api/specs', (call) => roeSpecs.filter((s) => !call.query.crabType || s.crabType === call.query.crabType))
   // Định mức chi phí RAS (V081): trả đúng giá trị mặc định như máy chủ.
   api.get('/api/batches/cost-norms', {
@@ -748,6 +781,10 @@ export function mockOperator(api: Api): void {
   api.get(/^\/api\/batches\/[^/]+\/contract-preview\/content$/, (call) =>
     contractPreviewOf(batches.find((b) => b.batchCode === codeIn(call)) ?? batchDraft))
   api.get(/^\/api\/batches\/[^/]+\/contract-preview$/, file('%PDF-1.4\n', 'application/pdf'))
+  api.post(/^\/api\/batches\/[^/]+\/supplier-agreement-proof$/, (call) => ({
+    ...batchDraft,
+    batchCode: codeIn(call),
+  }))
 }
 
 /** Mọi trang của cổng người nuôi mà các spec operator-*, dashboard, boxes, production-logs, evidence-explanation, batches mở. */

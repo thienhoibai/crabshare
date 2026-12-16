@@ -21,6 +21,12 @@ export interface ReceiptMilestoneSummary {
   supplierPayablesTotalVnd: number
   opsPartVnd: number
   supplierPayables: ReceiptSupplierPayableLine[]
+  seedBudgetVnd?: number
+  netPayableVnd?: number
+  operatorOverageVnd?: number
+  underBudgetVnd?: number
+  plannedRemainingAfterSeedVnd?: number
+  isProvisional?: boolean
 }
 
 export interface DisbursementTranche {

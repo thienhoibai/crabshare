@@ -34,6 +34,10 @@ class _SourcingPageState extends ConsumerState<SourcingPage> {
   List<ProcurementOrderItem>? _orders;
   List<GoodsReceiptItem>? _receipts;
   RemoteIntakeQuotaItem? _quota;
+  SourcingConfirmPreviewModel? _preview;
+  BatchSupplierPayablesModel? _payables;
+  bool _confirming = false;
+  late final String _confirmIdemKey = 'mob-po-${widget.batchCode}-${DateTime.now().millisecondsSinceEpoch}';
   bool _loading = true;
   Object? _error;
 
@@ -50,7 +54,7 @@ class _SourcingPageState extends ConsumerState<SourcingPage> {
     });
     try {
       final repo = ref.read(operatorExtendedRepositoryProvider);
-      final (orders, receipts, quota) = await (
+      final (orders, receipts, quota, preview, payables) = await (
         repo.procurementOrders(widget.batchCode),
         repo.goodsReceipts(widget.batchCode),
         repo.remoteIntakeQuota(widget.batchCode).catchError((_) => const RemoteIntakeQuotaItem(
@@ -65,12 +69,16 @@ class _SourcingPageState extends ConsumerState<SourcingPage> {
           remoteRemaining: 0,
           slaHours: 12,
         )),
+        repo.sourcingPreview(widget.batchCode).then<SourcingConfirmPreviewModel?>((v) => v).catchError((_) => null),
+        repo.supplierPayablesSummary(widget.batchCode).then<BatchSupplierPayablesModel?>((v) => v).catchError((_) => null),
       ).wait;
       if (!mounted) return;
       setState(() {
         _orders = orders;
         _receipts = receipts;
         _quota = quota;
+        _preview = preview;
+        _payables = payables;
         _loading = false;
       });
     } catch (e) {
@@ -79,6 +87,28 @@ class _SourcingPageState extends ConsumerState<SourcingPage> {
         _error = e;
         _loading = false;
       });
+    }
+  }
+
+  Future<void> _confirmSingleOrder() async {
+    final preview = _preview;
+    if (preview == null || _confirming) return;
+    setState(() => _confirming = true);
+    try {
+      await ref.read(operatorExtendedRepositoryProvider).confirmProcurementOrder(
+        widget.batchCode,
+        termsVersion: preview.termsVersion,
+        idempotencyKey: _confirmIdemKey,
+      );
+      if (!mounted) return;
+      setState(() => _confirming = false);
+      await _load();
+      if (mounted) showAppToast(context, 'Đã xác nhận lập đơn mua nguồn duy nhất.');
+    } catch (e) {
+      if (!mounted) return;
+      setState(() => _confirming = false);
+      showAppToast(context, apiErrorMessage(e), error: true);
+      await _load();
     }
   }
 
@@ -259,10 +289,13 @@ class _SourcingPageState extends ConsumerState<SourcingPage> {
     final noteCtrl = TextEditingController();
     var harvestedOn = DateTime.now().toIso8601String().split('T').first;
     int? siteId;
-    var inspectionMode = 'OnSite';
+    final canRemote = _quota?.eligible == true;
+    final remaining = (order.quantity - order.receivedCount).clamp(0, order.quantity);
+    var inspectionMode = (order.isV2 && canRemote && remaining > 0 && remaining <= (_quota?.remoteRemaining ?? 0))
+        ? 'Remote'
+        : 'OnSite';
     var busy = false;
     String? err;
-    final canRemote = _quota?.eligible == true;
 
     final created = await showModalBottomSheet<bool>(
       context: context,
@@ -437,12 +470,21 @@ class _SourcingPageState extends ConsumerState<SourcingPage> {
     final batch = ref.watch(operatorBatchProvider(widget.batchCode)).value;
     final holding = (batch?.hasHolding ?? true) ? ref.watch(batchHoldingProvider(widget.batchCode)).value : null;
     final isCreditA1 = batch?.isCreditA1 == true;
+    final isV2 = batch?.isSingleSupplierV2 == true || (_preview?.sourcingTermsVersion == 2) || (_orders?.any((o) => o.isV2) ?? false);
     final canOrder = batch != null && _canOrderStatuses.contains(batch.status);
     final orders = _orders ?? const <ProcurementOrderItem>[];
     final receipts = _receipts ?? const <GoodsReceiptItem>[];
     final funded = batch?.quantity ?? 0;
     final ordered = orders.where((o) => o.status != 'Cancelled').fold<int>(0, (n, o) => n + o.quantity);
     final received = orders.fold<int>(0, (n, o) => n + o.receivedCount);
+    final openReceipts = [
+      for (final r in receipts)
+        if (r.status == 'Inspecting' || r.status == 'PendingVerification' || r.status == 'Flagged') r,
+    ];
+    final hasOpenReceipt = openReceipts.isNotEmpty;
+    final pendingBatch = isV2
+        ? openReceipts.fold<int>(0, (n, r) => n + r.declaredCount)
+        : openReceipts.fold<int>(0, (n, r) => n + (r.declaredCount - r.acceptedCount).clamp(0, r.declaredCount));
 
     return Scaffold(
       body: SafeArea(
@@ -454,7 +496,7 @@ class _SourcingPageState extends ConsumerState<SourcingPage> {
             children: [
               SubPageHeader(
                 title: 'Nguồn cua · ${widget.batchCode}',
-                trailing: canOrder
+                trailing: canOrder && !isV2
                     ? FilledButton.tonalIcon(
                         onPressed: _openCreateOrder,
                         icon: const Icon(Icons.add_rounded, size: 18),
@@ -466,12 +508,76 @@ class _SourcingPageState extends ConsumerState<SourcingPage> {
               FactGrid(
                 facts: [
                   Fact('Được cấp vốn', '$funded con'),
-                  if ((batch?.allowRestock ?? true) && !isCreditA1)
+                  if ((batch?.allowRestock ?? true) && !isCreditA1 && !isV2)
                     Fact('Thả bù tối đa', holding == null ? '—' : '${holding.maxRestock} con'),
                   Fact('Đã đặt mua', '$ordered con', color: palette.info),
-                  Fact('Đạt đầu vào', '$received con', color: palette.success),
+                  Fact(isV2 ? 'Đạt · Chờ' : 'Đạt đầu vào', isV2 ? '$received đạt · $pendingBatch chờ' : '$received con', color: palette.success),
                 ],
               ),
+              if (isV2 && canOrder && orders.isEmpty && _preview != null) ...[
+                const SizedBox(height: 12),
+                AppCard(
+                  child: Column(
+                    crossAxisAlignment: CrossAxisAlignment.stretch,
+                    children: [
+                      Text('Xác nhận mua nguồn', style: Theme.of(context).textTheme.titleMedium),
+                      const SizedBox(height: 8),
+                      KeyValueList(
+                        rows: [
+                          ('Nhà cung cấp duy nhất', _preview!.supplierName ?? '—'),
+                          ('Số con đặt mua', '${_preview!.fundedQuantity} con'),
+                          (
+                            'Cỡ cua đầu vào',
+                            _preview!.minWeightG != null && _preview!.maxWeightG != null
+                                ? '${_preview!.minWeightG}–${_preview!.maxWeightG} g (TB ${_preview!.representativeWeightG ?? '—'} g)'
+                                : (_preview!.inputWeightBracketId ?? '—'),
+                          ),
+                          ('Đơn giá đầu vào', '${formatVnd(_preview!.pricePerKgVnd)}/kg'),
+                          ('Khối lượng ước tính', formatNumber(_preview!.estimatedWeightKg, 'kg')),
+                          ('Ngân sách cua đầu vào', formatVnd(_preview!.seedBudgetVnd)),
+                          ('Thời hạn giao bù', '${_preview!.replacementWindowHours} giờ'),
+                          ('Hạn công nợ vựa', '${_preview!.creditDays} ngày'),
+                        ],
+                      ),
+                      if (!_preview!.canConfirm && (_preview!.blockedReason ?? '').isNotEmpty) ...[
+                        const SizedBox(height: 8),
+                        Text(_preview!.blockedReason!, style: TextStyle(color: palette.danger)),
+                      ],
+                      const SizedBox(height: 12),
+                      FilledButton.icon(
+                        onPressed: (!_preview!.canConfirm || _confirming) ? null : _confirmSingleOrder,
+                        icon: const Icon(Icons.check_circle_outline_rounded, size: 18),
+                        label: Text(_confirming ? 'Đang xác nhận…' : 'Xác nhận mua'),
+                      ),
+                    ],
+                  ),
+                ),
+              ],
+              if (_payables != null && _payables!.sourcingTermsVersion == 2) ...[
+                const SizedBox(height: 10),
+                AppCard(
+                  child: Column(
+                    crossAxisAlignment: CrossAxisAlignment.stretch,
+                    children: [
+                      Text('Ngân sách & Công nợ nhà cung cấp', style: Theme.of(context).textTheme.titleMedium),
+                      const SizedBox(height: 8),
+                      KeyValueList(
+                        rows: [
+                          ('Ngân sách cua đầu vào', formatVnd(_payables!.seedBudgetVnd)),
+                          (
+                            _payables!.isProvisional ? 'Công nợ ròng (tạm tính)' : 'Công nợ ròng phải trả vựa',
+                            formatVnd(_payables!.netPayableVnd),
+                          ),
+                          if (_payables!.operatorOverageVnd > 0)
+                            ('Hộ nuôi tự bù vượt ngân sách', formatVnd(_payables!.operatorOverageVnd)),
+                          if (_payables!.underBudgetVnd > 0)
+                            ('Dưới ngân sách', formatVnd(_payables!.underBudgetVnd)),
+                        ],
+                      ),
+                    ],
+                  ),
+                ),
+              ],
               if (_quota != null) ...[
                 const SizedBox(height: 10),
                 AppCard(
@@ -523,19 +629,36 @@ class _SourcingPageState extends ConsumerState<SourcingPage> {
                           const SizedBox(height: 8),
                           KeyValueList(
                             rows: [
-                              ('Số lượng đã nhận', '${o.receivedCount} / ${o.quantity} con'),
+                              (
+                                'Số lượng đã nhận',
+                                isV2 && o.pendingCount > 0
+                                    ? '${o.receivedCount} / ${o.quantity} đạt · ${o.pendingCount} chờ'
+                                    : '${o.receivedCount} / ${o.quantity} con',
+                              ),
                               ('Đơn giá', '${formatVnd(o.unitPrice)}/kg'),
                               if (o.creditDays != null) ('Thời hạn trả vựa', '${o.creditDays} ngày'),
                               if (o.orderedOn != null) ('Ngày đặt', formatDate(o.orderedOn!)),
+                              if (o.replacementDueAt != null && o.shortageCount > 0)
+                                ('Hạn giao bù (${o.shortageCount} con)', '${formatTime(o.replacementDueAt!)} ${formatDate(o.replacementDueAt!)}'),
                               if (o.isShortClosed) ('Trạng thái đơn', 'Đã chốt thiếu'),
                             ],
                           ),
+                          if (isV2 && o.shortageIncidentStatus == 'Overdue') ...[
+                            const SizedBox(height: 6),
+                            Text('Quá hạn giao bù — chờ Admin xử lý sự cố hoặc vựa giao bù.', style: TextStyle(color: palette.danger, fontSize: 12.5)),
+                          ],
                           if (o.canReceive && canOrder) ...[
                             const SizedBox(height: 8),
                             OutlinedButton.icon(
-                              onPressed: () => _openCreateReceipt(o),
+                              onPressed: (isV2 && hasOpenReceipt) ? null : () => _openCreateReceipt(o),
                               icon: const Icon(Icons.assignment_returned_outlined, size: 18),
-                              label: const Text('Nhận lô nguồn'),
+                              label: Text(
+                                (isV2 && hasOpenReceipt)
+                                    ? 'Hoàn tất phiếu đang mở trước'
+                                    : (isV2 && o.shortageCount > 0 && o.shortageStartedAt != null)
+                                        ? 'Nhận giao bù · ${o.shortageCount} con'
+                                        : 'Nhận lô nguồn',
+                              ),
                             ),
                           ],
                         ],
@@ -619,6 +742,7 @@ class _ReceiptDetailSheetState extends ConsumerState<_ReceiptDetailSheet> {
 
   Future<void> _recordRemoteCrab() async {
     final weightCtrl = TextEditingController();
+    final tareCtrl = TextEditingController();
     final slotCtrl = TextEditingController();
     var sex = 'Male';
     var maturity = 'Mature';
@@ -677,6 +801,12 @@ class _ReceiptDetailSheetState extends ConsumerState<_ReceiptDetailSheet> {
                         label: const Text('Lấy cân AI'),
                       ),
                     ],
+                  ),
+                  const SizedBox(height: 8),
+                  TextField(
+                    controller: tareCtrl,
+                    keyboardType: const TextInputType.numberWithOptions(decimal: true),
+                    decoration: const InputDecoration(labelText: 'Trừ dây / bì (tuỳ chọn)', suffixText: 'g'),
                   ),
                   const SizedBox(height: 8),
                   Row(
@@ -752,8 +882,13 @@ class _ReceiptDetailSheetState extends ConsumerState<_ReceiptDetailSheet> {
                         ? null
                         : () async {
                             final w = double.tryParse(weightCtrl.text.trim().replaceAll(',', '.'));
+                            final tare = double.tryParse(tareCtrl.text.trim().replaceAll(',', '.'));
                             if (w == null || w <= 0) {
                               setModal(() => err = 'Nhập khối lượng > 0 g.');
+                              return;
+                            }
+                            if (tare != null && tare > 0 && tare >= w) {
+                              setModal(() => err = 'Trừ bì phải nhỏ hơn khối lượng cân.');
                               return;
                             }
                             if (token == null && intakeEvId == null) {
@@ -775,6 +910,7 @@ class _ReceiptDetailSheetState extends ConsumerState<_ReceiptDetailSheet> {
                                 'twoClaws': true,
                                 'foodSafe': true,
                                 'weightG': w,
+                                if (tare != null && tare > 0) 'tareWeightG': tare,
                                 'weightReadingToken': ?token,
                                 'intakeEvidenceId': ?intakeEvId,
                                 if (slotCtrl.text.trim().isNotEmpty) 'slotCode': slotCtrl.text.trim().toUpperCase(),
@@ -797,6 +933,7 @@ class _ReceiptDetailSheetState extends ConsumerState<_ReceiptDetailSheet> {
       ),
     );
     weightCtrl.dispose();
+    tareCtrl.dispose();
     slotCtrl.dispose();
     if (saved == true) {
       _changed = true;

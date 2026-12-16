@@ -47,6 +47,8 @@ public sealed class IntakeExceptionDisbursementTests(Br15Fixture f) : IClassFixt
             },
         }));
         var code = created.GetProperty("batchCode").GetString()!;
+        await using (var dbV1 = f.OpenDb())
+            await dbV1.Batches.Where(x => x.BatchCode == code).ExecuteUpdateAsync(s => s.SetProperty(x => x.SourcingTermsVersion, 1));
         var seedKg = decimal.Round(count * avgWeightG / 1000m, 3);
         var cost = await Br15Fixture.Body(await client.PutAsJsonAsync($"/api/batches/{code}/cost-plan", new
         {

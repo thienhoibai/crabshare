@@ -30,9 +30,10 @@ public sealed class ParameterAdminService(AppDbContext db, ICurrentUser me, Time
             }
         }
         var defaultEffective = new DateTimeOffset(2026, 1, 1, 0, 0, 0, TimeSpan.FromHours(7));
-        foreach (var (key, val) in ParamKeys.CostNormDefaults)
+        foreach (var (key, val) in ParamKeys.CostNormDefaults.Concat(ParamKeys.SourcingDefaults))
         {
             if (seen.Contains(key)) continue;
+            seen.Add(key);
             var label = ParamKeys.Known.TryGetValue(key, out var k) ? k.Label : key;
             result.Add(new ParameterValueResponse(key, label, val, defaultEffective, "Giá trị mặc định hệ thống"));
         }
@@ -46,6 +47,8 @@ public sealed class ParameterAdminService(AppDbContext db, ICurrentUser me, Time
                 throw new BusinessRuleException("parameter.unknown_key", "Không có tham số này.");
             if (req.Value < known.Min || req.Value > known.Max)
                 throw new BusinessRuleException("parameter.out_of_range", $"Giá trị phải từ {known.Min} tới {known.Max}.");
+            if (ParamKeys.IntegerOnlyKeys.Contains(req.Key) && decimal.Truncate(req.Value) != req.Value)
+                throw new BusinessRuleException("parameter.integer_required", "Tham số này chỉ nhận số nguyên dương.");
             var now = clock.GetUtcNow();
             if (req.EffectiveFrom < now.AddMinutes(-1))
                 throw new BusinessRuleException("parameter.past_effective", "Ngày hiệu lực không được ở quá khứ (BR-218).");
@@ -69,8 +72,15 @@ public sealed class ParameterAdminService(AppDbContext db, ICurrentUser me, Time
     {
         var all = await parameters.SnapshotAsync(null, ct);
         string[] shown = [ParamKeys.PlatformFeeRatePct, ParamKeys.MinContributionVnd, ParamKeys.ContributionHoldMinutes, ParamKeys.OrderHoldMinutes,
-            ParamKeys.DepositRatePct, ParamKeys.MinOrderCrabs, ParamKeys.ReturnWindowHours, ParamKeys.BalancePaymentHours];
-        return shown.Where(all.ContainsKey).ToDictionary(k => k, k => all[k]);
+            ParamKeys.DepositRatePct, ParamKeys.MinOrderCrabs, ParamKeys.ReturnWindowHours, ParamKeys.BalancePaymentHours,
+            ParamKeys.SupplierReplacementWindowHours, ParamKeys.SupplierCreditDays];
+        var result = new Dictionary<string, decimal>(StringComparer.Ordinal);
+        foreach (var k in shown)
+        {
+            if (all.TryGetValue(k, out var val)) result[k] = val;
+            else if (ParamKeys.SourcingDefaults.TryGetValue(k, out var def)) result[k] = def;
+        }
+        return result;
     }
 
     private async Task ValidateCostNormOrderAsync(ParameterChangeRequest req, CancellationToken ct)

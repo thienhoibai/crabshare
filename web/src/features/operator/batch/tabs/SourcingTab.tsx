@@ -2,17 +2,19 @@
    hệ thống phân ngẫu nhiên Nhân viên kiểm phẩm kiểm từng con (BR-017). Người nuôi không tự kiểm và không tự đóng phiếu.
    GET/POST /api/batches/{code}/procurement-orders, POST /api/procurement-orders/{poNo}/receipts,
    GET /api/batches/{code}/goods-receipts, GET /api/goods-receipts/{receiptNo}. */
-import { useState } from 'react'
+import { useEffect, useRef, useState } from 'react'
+import { useMutation, useQueryClient } from '@tanstack/react-query'
 import { Link } from 'react-router'
 import { Check, PackagePlus, Plus, Send, X } from '../../../../shared/ui/icons'
 import type {
-  CrabUnitResponse, GoodsReceiptRequest, GoodsReceiptResponse, HoldingResponse, IncomingWeightResponse, InspectionResponse,
+  ConfirmProcurementOrderRequest, CrabUnitResponse, GoodsReceiptRequest, GoodsReceiptResponse, HoldingResponse, IncomingWeightResponse, InspectionResponse,
   PartyResponse, PartySummaryResponse, ProcurementOrderRequest, ProcurementOrderResponse, ReceiptCancelRequest, RemoteIntakeCrabRequest, RemoteIntakeQuotaResponse,
+  SourcingConfirmPreviewResponse,
 } from '../../../../shared/api/api.gen'
 import QuickAddPartnerDialog from '../../../../shared/party/QuickAddPartnerDialog'
 import {
   AuthImage, DecimalInput, Field, Input, NumberInput, OpBadge, OpBtn, OpConfirm, OpEmpty, OpFacts, OpKv, OpMeter, OpModal, OpMore, OpNote, OpPanel,
-  OpPhoto, OpTable, QueryView, RadioCards, Select, StatusBadge, TextArea, errorMessage, formatDate, formatDateTime, formatVnd, http, useGet, useSend,
+  OpPhoto, OpTable, QueryView, RadioCards, Select, StatusBadge, TextArea, errorMessage, formatDate, formatDateTime, formatVnd, http, toast, useGet, useSend,
 } from '../../../../shared/ui/console'
 import { daysAgoIso, daysFromTodayIso, num, plannedMaxRestock, todayIso, useAction, usePhotoUpload } from '../../opA'
 import type { BoxLayoutResponse } from '../../boxes/boxTypes'
@@ -248,16 +250,18 @@ function CloseOrderDialog({ order, onClose }: { order: ProcurementOrderResponse;
   )
 }
 
-function ReceiptDialog({ order, isCreditA1, maxCount, usableBoxes, remoteQuota, onCreated, onClose }: {
+function ReceiptDialog({ order, isCreditA1, isSingleSupplierV2, maxCount, usableBoxes, remoteQuota, onCreated, onClose }: {
   order: ProcurementOrderResponse
   isCreditA1: boolean
+  isSingleSupplierV2: boolean
   maxCount: number
   usableBoxes?: number | null
   remoteQuota: RemoteIntakeQuotaResponse | null
   onCreated: (receipt: GoodsReceiptResponse) => void
   onClose: () => void
 }) {
-  const [inspectionMode, setInspectionMode] = useState<'OnSite' | 'Remote'>('OnSite')
+  const defaultRemote = isSingleSupplierV2 && !!remoteQuota?.eligible && maxCount > 0 && maxCount <= remoteQuota.remoteRemaining
+  const [inspectionMode, setInspectionMode] = useState<'OnSite' | 'Remote'>(defaultRemote ? 'Remote' : 'OnSite')
   const [originRegion, setOriginRegion] = useState('')
   const [handoverRef, setHandoverRef] = useState('')
   const [harvestedOn, setHarvestedOn] = useState(todayIso())
@@ -302,9 +306,10 @@ function ReceiptDialog({ order, isCreditA1, maxCount, usableBoxes, remoteQuota, 
         ? 'Ngày thu phải trong vòng 7 ngày gần nhất'
         : undefined
   const missingOrigin = isCreditA1 && !originRegion.trim()
+  const isReplacement = isSingleSupplierV2 && (order.shortageCount ?? 0) > 0 && !!order.shortageStartedAt
   return (
     <OpConfirm
-      title="Nhận cua"
+      title={isReplacement ? `Nhận giao bù · ${maxCount} con` : 'Nhận cua'}
       sub={submitting
         ? `${order.poNo} · ${order.supplierName} · đã nhận ${order.receivedCount}/${order.quantity} con`
         : `${order.poNo} · ${order.supplierName}${order.expectedDeliveryDate ? ` · giao dự kiến ${formatDate(order.expectedDeliveryDate)}` : ''} · đã nhận ${order.receivedCount}/${order.quantity} con · còn lại ${maxCount} con`}
@@ -424,6 +429,7 @@ function ReceiptDetail({ receiptNo, batchCode, hasHolding, onClose }: { receiptN
 
   const [weightMode, setWeightMode] = useState<'external' | 'gradeai'>('external')
   const [weightG, setWeightG] = useState<number | null>(null)
+  const [tareWeightG, setTareWeightG] = useState<number | null>(null)
   const [intakePhoto, setIntakePhoto] = useState<File | null>(null)
   const [slotCode, setSlotCode] = useState('')
   const [species, setSpecies] = useState('Scylla paramamosain')
@@ -451,6 +457,7 @@ function ReceiptDetail({ receiptNo, batchCode, hasHolding, onClose }: { receiptN
       species: species.trim(),
       ...checks,
       weightG: weightMode === 'external' ? weightG : null,
+      tareWeightG: tareWeightG && tareWeightG > 0 ? tareWeightG : null,
       weightReadingToken: weightMode === 'gradeai' ? reading?.weightReadingToken ?? null : null,
       intakeEvidenceId,
       slotCode: slotCode || null,
@@ -461,6 +468,7 @@ function ReceiptDetail({ receiptNo, batchCode, hasHolding, onClose }: { receiptN
     success: 'Đã ghi nhận con cua kiểm đầu vào từ xa.',
     onSuccess: () => {
       setWeightG(null)
+      setTareWeightG(null)
       setIntakePhoto(null)
       setSlotCode('')
       setChecks(ALL_REMOTE_PASS)
@@ -562,17 +570,27 @@ function ReceiptDetail({ receiptNo, batchCode, hasHolding, onClose }: { receiptN
                           </OpBtn>
                         </div>
                         {weightMode === 'external' ? (
-                          <Field label="Khối lượng cân ngoài (gram)" required>
-                            <DecimalInput unit="g" value={weightG} onChange={setWeightG} />
-                          </Field>
+                          <div className="op-form__row">
+                            <Field label="Khối lượng cân ngoài (gram)" required>
+                              <DecimalInput unit="g" value={weightG} onChange={setWeightG} />
+                            </Field>
+                            <Field label="Trừ dây / bì (tuỳ chọn)">
+                              <DecimalInput unit="g" value={tareWeightG} onChange={setTareWeightG} />
+                            </Field>
+                          </div>
                         ) : (
-                          <OpNote tone={reading ? 'ok' : 'info'}>
-                            {reading
-                              ? `Cân GradeAI đã chốt: ${num(reading.weightG)} g`
-                              : stationReading.isError
-                                ? 'Chưa lấy được số cân từ trạm GradeAI (chọn Chế độ cân nhập cua cho phiếu này tại Trạm đo).'
-                                : 'Đang chờ số cân ổn định từ trạm GradeAI…'}
-                          </OpNote>
+                          <>
+                            <OpNote tone={reading ? 'ok' : 'info'}>
+                              {reading
+                                ? `Cân GradeAI đã chốt: ${num(reading.weightG)} g`
+                                : stationReading.isError
+                                  ? 'Chưa lấy được số cân từ trạm GradeAI (chọn Chế độ cân nhập cua cho phiếu này tại Trạm đo).'
+                                  : 'Đang chờ số cân ổn định từ trạm GradeAI…'}
+                            </OpNote>
+                            <Field label="Trừ dây / bì (tuỳ chọn)">
+                              <DecimalInput unit="g" value={tareWeightG} onChange={setTareWeightG} />
+                            </Field>
+                          </>
                         )}
                         <OpPhoto
                           value={intakePhoto}
@@ -713,8 +731,152 @@ function ReceiptDetail({ receiptNo, batchCode, hasHolding, onClose }: { receiptN
   )
 }
 
+function SingleSupplierConfirmCard({
+  code,
+  api,
+  preview,
+  onConfirmed,
+  onReload,
+}: {
+  code: string
+  api: string
+  preview: SourcingConfirmPreviewResponse
+  onConfirmed: () => void
+  onReload: () => void
+}) {
+  const queryClient = useQueryClient()
+  const idemRef = useRef<string>(
+    typeof crypto !== 'undefined' && typeof crypto.randomUUID === 'function'
+      ? `po-confirm-${code}-${crypto.randomUUID()}`
+      : `po-confirm-${code}-${Date.now()}`,
+  )
+  const [reconfirmOpen, setReconfirmOpen] = useState(false)
+  const [reconfirmFile, setReconfirmFile] = useState<File | null>(null)
+  const [reconfirmDate, setReconfirmDate] = useState(todayIso())
+  const [reconfirmNote, setReconfirmNote] = useState('')
+
+  const confirmOrder = useMutation({
+    mutationFn: async () => {
+      const body: ConfirmProcurementOrderRequest = {
+        termsVersion: preview.termsVersion,
+        idempotencyKey: idemRef.current,
+      }
+      return (await http.post<ProcurementOrderResponse>(
+        `${api}/procurement-orders/confirm`,
+        body,
+        { headers: { 'Idempotency-Key': idemRef.current } },
+      )).data
+    },
+    onSuccess: () => {
+      toast('Đã xác nhận lập đơn mua nguồn duy nhất.')
+      onConfirmed()
+    },
+    onError: (err) => {
+      const status = (err as { response?: { status?: number } })?.response?.status
+      if (status === 409) {
+        onReload()
+      }
+    },
+  })
+
+  const reconfirmTerms = useMutation({
+    mutationFn: async () => {
+      if (!reconfirmFile) throw new Error('Chưa chọn tệp')
+      const form = new FormData()
+      form.append('file', reconfirmFile)
+      form.append('priceValidUntil', reconfirmDate)
+      if (reconfirmNote.trim()) form.append('note', reconfirmNote.trim())
+      return (await http.post(`${api}/reconfirm-supplier-terms`, form)).data
+    },
+    onSuccess: () => {
+      setReconfirmOpen(false)
+      setReconfirmFile(null)
+      setReconfirmNote('')
+      toast('Đã gia hạn hiệu lực báo giá với nhà cung cấp.')
+      void queryClient.invalidateQueries()
+      onReload()
+    },
+  })
+
+  return (
+    <OpPanel
+      accent
+      title="Xác nhận mua nguồn"
+      subtitle="Điều khoản đã được khoá khi duyệt Lô — kiểm tra tóm tắt và bấm Xác nhận mua (không cần nhập lại)."
+    >
+      <div className="op-stack">
+        <OpFacts items={[
+          { label: 'Nhà cung cấp duy nhất', value: preview.supplierName ?? 'Chưa khai' },
+          { label: 'Số con đặt mua', value: `${preview.fundedQuantity} con`, tone: 'info' },
+          {
+            label: 'Cỡ cua đầu vào',
+            value: preview.minWeightG && preview.maxWeightG
+              ? `${preview.minWeightG}–${preview.maxWeightG} g (TB ${preview.representativeWeightG ?? '—'} g)`
+              : preview.inputWeightBracketId ?? '—',
+          },
+          { label: 'Đơn giá đầu vào', value: `${formatVnd(preview.pricePerKgVnd)}/kg` },
+          { label: 'Khối lượng ước tính', value: `${num(preview.estimatedWeightKg)} kg` },
+          { label: 'Ngân sách cua đầu vào', value: formatVnd(preview.seedBudgetVnd), tone: 'ok' },
+        ]} />
+        <OpNote tone="info">
+          Thời hạn vựa giao bù: <b>{preview.replacementWindowHours} giờ</b> · Hạn công nợ sau nghiệm thu:{' '}
+          <b>{preview.creditDays} ngày</b>
+          {preview.expectedDeliveryDate ? ` · Giao dự kiến ${formatDate(preview.expectedDeliveryDate)}` : ''}
+          {preview.priceValidUntil ? ` · Báo giá hiệu lực tới ${formatDate(preview.priceValidUntil)}` : ''}.
+        </OpNote>
+        {!preview.canConfirm && preview.blockedReason && (
+          <OpNote tone="danger">
+            {preview.blockedReason}{' '}
+            <OpBtn type="button" sm variant="ghost" onClick={() => setReconfirmOpen(true)}>
+              Gia hạn hiệu lực báo giá
+            </OpBtn>
+          </OpNote>
+        )}
+        {confirmOrder.isError && <OpNote tone="danger">{errorMessage(confirmOrder.error)}</OpNote>}
+        <div className="op-inline">
+          <OpBtn
+            type="button"
+            disabled={!preview.canConfirm || confirmOrder.isPending}
+            onClick={() => confirmOrder.mutate()}
+          >
+            <Check size={16} /> {confirmOrder.isPending ? 'Đang xác nhận…' : 'Xác nhận mua'}
+          </OpBtn>
+        </div>
+      </div>
+
+      {reconfirmOpen && (
+        <OpConfirm
+          title="Gia hạn hiệu lực báo giá"
+          sub={preview.supplierName ?? code}
+          confirmLabel="Lưu gia hạn"
+          pending={reconfirmTerms.isPending}
+          error={reconfirmTerms.error}
+          disabled={!reconfirmFile || !reconfirmDate}
+          onConfirm={() => reconfirmTerms.mutate()}
+          onClose={() => setReconfirmOpen(false)}
+        >
+          <OpNote tone="info">
+            Giữ nguyên nhà cung cấp, cỡ cua và đơn giá đã duyệt — chỉ cập nhật ngày hiệu lực báo giá và chứng từ xác nhận mới.
+          </OpNote>
+          <Field label="Ngày hiệu lực báo giá mới" required>
+            <Input type="date" min={todayIso()} value={reconfirmDate} onChange={(e) => setReconfirmDate(e.target.value)} />
+          </Field>
+          <Field label="Chứng từ xác nhận gia hạn (PDF/Ảnh)" required>
+            <input type="file" accept=".pdf,image/*" onChange={(e) => setReconfirmFile(e.target.files?.[0] ?? null)} />
+          </Field>
+          <Field label="Ghi chú">
+            <Input value={reconfirmNote} maxLength={300} onChange={(e) => setReconfirmNote(e.target.value)} />
+          </Field>
+        </OpConfirm>
+      )}
+    </OpPanel>
+  )
+}
+
 export default function SourcingTab({ code, batch: b }: BatchTabProps) {
+  const queryClient = useQueryClient()
   const api = `/api/batches/${encodeURIComponent(code)}`
+  const isSingleSupplierV2 = (b.sourcingTermsVersion ?? 1) === 2
   const canOrder = b.hasHolding ? (b.status === 'Sourcing' || b.status === 'InProduction') : CAN_ORDER.includes(b.status)
   const funded = b.fundedQuantity ?? b.plannedQuantity
   const receipts = useGet<GoodsReceiptResponse[]>(`${api}/goods-receipts`, undefined, {
@@ -723,18 +885,23 @@ export default function SourcingTab({ code, batch: b }: BatchTabProps) {
       if (!canOrder) return false
       const list = q.state.data ?? []
       const openReceipt = list.some((r) => r.status === 'Inspecting' || r.status === 'PendingVerification' || r.status === 'Flagged')
-      const accepted = list.reduce((sum, r) => sum + r.acceptedCount, 0)
+      const accepted = list.filter((r) => r.status === 'Completed').reduce((sum, r) => sum + r.acceptedCount, 0)
       return b.status === 'Sourcing' || openReceipt || accepted < funded ? 3_000 : false
     },
   })
   const liveSourcing = canOrder && (
     b.status === 'Sourcing'
     || (receipts.data ?? []).some((r) => r.status === 'Inspecting' || r.status === 'PendingVerification' || r.status === 'Flagged')
-    || (receipts.data ?? []).reduce((sum, r) => sum + r.acceptedCount, 0) < funded
+    || (receipts.data ?? []).filter((r) => r.status === 'Completed').reduce((sum, r) => sum + r.acceptedCount, 0) < funded
   )
   const orders = useGet<ProcurementOrderResponse[]>(`${api}/procurement-orders`, undefined, {
     staleTime: 0,
     refetchInterval: liveSourcing ? 3_000 : false,
+  })
+  const needsConfirmPreview = isSingleSupplierV2 && canOrder && orders.isSuccess && (orders.data?.length ?? 0) === 0
+  const preview = useGet<SourcingConfirmPreviewResponse>(needsConfirmPreview ? `${api}/sourcing-preview` : null, undefined, {
+    staleTime: 0,
+    retry: false,
   })
   const holding = useGet<HoldingResponse>(b.hasHolding ? `${api}/holding` : null, undefined, { retry: false })
   const remoteQuota = useGet<RemoteIntakeQuotaResponse>(canOrder ? `${api}/remote-intake-quota` : null, undefined, { retry: false })
@@ -742,6 +909,12 @@ export default function SourcingTab({ code, batch: b }: BatchTabProps) {
   const [receiving, setReceiving] = useState<ProcurementOrderResponse | null>(null)
   const [closingOrder, setClosingOrder] = useState<ProcurementOrderResponse | null>(null)
   const [viewing, setViewing] = useState<string | null>(null)
+  const [nowMs, setNowMs] = useState(() => Date.now())
+  useEffect(() => {
+    if (!isSingleSupplierV2 || !liveSourcing) return
+    const timer = window.setInterval(() => setNowMs(Date.now()), 30_000)
+    return () => window.clearInterval(timer)
+  }, [isSingleSupplierV2, liveSourcing])
   const crabs = useGet<CrabUnitResponse[]>(b.hasHolding && canOrder ? `${api}/crab-units` : null, undefined, {
     retry: false,
     staleTime: 0,
@@ -759,8 +932,11 @@ export default function SourcingTab({ code, batch: b }: BatchTabProps) {
   const remainingToOrder = batchCap !== null ? Math.max(0, batchCap - ordered) : null
   const openReceipts = (receipts.data ?? []).filter((r) => r.status === 'Inspecting' || r.status === 'PendingVerification' || r.status === 'Flagged')
   const pendingCount = (rows: GoodsReceiptResponse[]) =>
-    rows.reduce((sum, r) => sum + Math.max(0, r.declaredCount - r.acceptedCount), 0)
+    isSingleSupplierV2
+      ? rows.reduce((sum, r) => sum + r.declaredCount, 0)
+      : rows.reduce((sum, r) => sum + Math.max(0, r.declaredCount - r.acceptedCount), 0)
   const pendingBatch = pendingCount(openReceipts)
+  const hasAnyOpenReceipt = openReceipts.length > 0
   const usableBoxes = b.hasHolding && layout.data
     ? Math.max(
         0,
@@ -783,7 +959,11 @@ export default function SourcingTab({ code, batch: b }: BatchTabProps) {
         { label: 'Được cấp vốn', value: `${funded} con` },
         ...(allowRestock && maxRestock !== null && maxRestock > 0 ? [{ label: 'Thả bù tối đa', value: `${maxRestock} con` }] : []),
         { label: b.sourcingPolicy === 'CreditA1' ? 'Đã đặt cam kết' : 'Đã đặt mua', value: `${ordered} con`, tone: 'info' as const },
-        { label: b.sourcingPolicy === 'CreditA1' ? 'Đạt đầu vào' : 'Đã nhận vào tồn', value: `${received} con`, tone: 'ok' as const },
+        {
+          label: isSingleSupplierV2 ? 'Đạt · Chờ duyệt' : (b.sourcingPolicy === 'CreditA1' ? 'Đạt đầu vào' : 'Đã nhận vào tồn'),
+          value: isSingleSupplierV2 ? `${received} đạt · ${pendingBatch} chờ` : `${received} con`,
+          tone: 'ok' as const,
+        },
         ...(b.sourcingPolicy === 'CreditA1' && b.hasHolding ? [{ label: 'Chờ xếp hộp', value: `${waitingToBox} con`, tone: waitingToBox > 0 ? 'warn' as const : undefined }] : []),
       ]} />
 
@@ -793,72 +973,147 @@ export default function SourcingTab({ code, batch: b }: BatchTabProps) {
           <Link className="op-link" to={`/operator/batches/${encodeURIComponent(code)}/thu-hoach`}>Sang Thu hoạch và phân hạng</Link>
         </OpNote>
       )}
-      {b.hasHolding && waitingToBox > 0 && (
+      {isSingleSupplierV2 && received >= funded && (
+        <OpNote tone="ok">
+          Đã nghiệm thu đủ <b>{received}/{funded} con</b> đạt chuẩn đầu vào.{' '}
+          <a className="op-link" href="#supplier-payables-section">Xem công nợ nhà cung cấp</a>
+          {b.hasHolding && (
+            <>
+              {' · '}
+              <Link className="op-link" to={`/operator/batches/${encodeURIComponent(code)}/luu-nuoi`}>
+                Sang Lưu nuôi xếp hộp & quét dàn
+              </Link>
+            </>
+          )}
+        </OpNote>
+      )}
+      {b.hasHolding && waitingToBox > 0 && (!isSingleSupplierV2 || received < funded) && (
         <OpNote tone="ok">
           Đang có <b>{waitingToBox} con</b> vừa kiểm đạt chờ xếp vào hộp.{' '}
           <Link className="op-link" to={`/operator/batches/${encodeURIComponent(code)}/luu-nuoi`}>Sang Lưu nuôi xếp hộp ngay</Link>
         </OpNote>
       )}
 
+      {needsConfirmPreview && preview.data && (
+        <SingleSupplierConfirmCard
+          code={code}
+          api={api}
+          preview={preview.data}
+          onConfirmed={() => {
+            void queryClient.invalidateQueries()
+            void orders.refetch()
+            void receipts.refetch()
+          }}
+          onReload={() => {
+            void preview.refetch()
+            void queryClient.invalidateQueries()
+          }}
+        />
+      )}
+
       <OpPanel
         title="Đơn mua nguồn"
-        subtitle={maxRestock && maxRestock > 0
-          ? 'Tổng số con mua không vượt số con được cấp vốn cộng số con thả bù tối đa.'
-          : 'Tổng số con đặt mua không vượt số con được cấp vốn.'}
-        action={canOrder && (remainingToOrder === null || remainingToOrder > 0) && <OpBtn sm onClick={() => setOrdering(true)}><Plus size={15} /> Lập đơn</OpBtn>}
+        subtitle={isSingleSupplierV2
+          ? 'Mỗi Lô áp dụng 1 đơn mua duy nhất từ nhà cung cấp đã duyệt; thiếu cua đạt được phép lập phiếu giao bù trong thời hạn cam kết.'
+          : (maxRestock && maxRestock > 0
+              ? 'Tổng số con mua không vượt số con được cấp vốn cộng số con thả bù tối đa.'
+              : 'Tổng số con đặt mua không vượt số con được cấp vốn.')}
+        action={!isSingleSupplierV2 && canOrder && (remainingToOrder === null || remainingToOrder > 0)
+          && <OpBtn sm onClick={() => setOrdering(true)}><Plus size={15} /> Lập đơn</OpBtn>}
       >
         <QueryView query={orders}>
-          {(rows) => rows.length === 0 ? <OpEmpty title="Chưa có đơn mua nguồn" /> : (
-            <OpTable
-              rows={rows}
-              rowKey={(o) => o.poNo}
-              columns={[
-                {
-                  key: 'supplier',
-                  header: 'Nhà cung cấp',
-                  cell: (o) => {
-                    const isLate = (o.status === 'Ordered' || o.status === 'PartiallyReceived') && !!o.expectedDeliveryDate && o.expectedDeliveryDate < todayIso()
-                    const meta = [
-                      `Đặt ${formatDate(o.orderedOn)}`,
-                      o.expectedDeliveryDate ? `Giao dự kiến ${formatDate(o.expectedDeliveryDate)}` : null,
-                      o.unitPrice > 0 ? `${formatVnd(o.unitPrice)}/kg` : null,
-                      o.creditDays ? `Hạn trả +${o.creditDays} ngày` : null,
-                      o.minWeightG && o.maxWeightG ? `Cỡ ${o.minWeightG}–${o.maxWeightG} g` : null,
-                      o.agreedSpec || null,
-                    ].filter(Boolean).join(' · ')
-                    return (
-                      <>
-                        <b>{o.supplierName}</b>{' '}
-                        {o.isShortClosed && <OpBadge tone="warn">Đã chốt thiếu</OpBadge>}
-                        {isLate && <OpBadge tone="warn">Trễ giao dự kiến</OpBadge>}
-                        <br />
-                        <small className="rd-muted">{meta}</small>
-                      </>
-                    )
+          {(rows) => rows.length === 0 ? (
+            <OpEmpty title={isSingleSupplierV2 && canOrder ? 'Xác nhận đơn mua nguồn ở khung phía trên' : 'Chưa có đơn mua nguồn'} />
+          ) : (
+            <div className="op-stack">
+              {isSingleSupplierV2 && rows.some((o) => (o.shortageCount ?? 0) > 0 && o.shortageStartedAt) && rows.map((o) => {
+                if (!(o.shortageCount && o.shortageCount > 0 && o.shortageStartedAt)) return null
+                const dueMs = o.replacementDueAt ? Date.parse(o.replacementDueAt) : null
+                const isOverdue = o.shortageIncidentStatus === 'Overdue' || (dueMs !== null && nowMs > dueMs && o.shortageIncidentStatus !== 'ApprovedLate' && o.shortageIncidentStatus !== 'Resolved')
+                if (o.shortageIncidentStatus === 'EscalatedInfeasible') {
+                  return (
+                    <OpNote key={`shortage-${o.poNo}`} tone="danger">
+                      Admin đã ghi nhận vựa không thể bù đủ {o.shortageCount} con còn thiếu trên đơn <b className="op-mono">{o.poNo}</b>
+                      {o.shortageIncidentNote ? `: ${o.shortageIncidentNote}` : '.'}
+                    </OpNote>
+                  )
+                }
+                return (
+                  <OpNote key={`shortage-${o.poNo}`} tone={isOverdue ? 'danger' : 'warn'}>
+                    {isOverdue
+                      ? <>Đã quá hạn giao bù cho <b>{o.shortageCount} con</b> còn thiếu (hạn {formatDateTime(o.replacementDueAt)}) — {o.shortageIncidentStatus === 'ApprovedLate' ? 'Admin đã chấp thuận giao bù trễ.' : 'chờ Admin xử lý sự cố hoặc vựa giao bù.'}</>
+                      : <>Đang trong thời hạn giao bù cho <b>{o.shortageCount} con</b> còn thiếu · Hạn cuối: <b>{formatDateTime(o.replacementDueAt)}</b>.</>}
+                  </OpNote>
+                )
+              })}
+              {isSingleSupplierV2 && hasAnyOpenReceipt && (
+                <OpNote tone="info">
+                  Đang có phiếu nhận mở ({openReceipts[0].receiptNo}). Hoàn tất phiếu này trước khi lập phiếu nhận tiếp theo.
+                </OpNote>
+              )}
+              <OpTable
+                rows={rows}
+                rowKey={(o) => o.poNo}
+                columns={[
+                  {
+                    key: 'supplier',
+                    header: 'Nhà cung cấp',
+                    cell: (o) => {
+                      const isLate = (o.status === 'Ordered' || o.status === 'PartiallyReceived') && !!o.expectedDeliveryDate && o.expectedDeliveryDate < todayIso()
+                      const meta = [
+                        `Đặt ${formatDate(o.orderedOn)}`,
+                        o.expectedDeliveryDate ? `Giao dự kiến ${formatDate(o.expectedDeliveryDate)}` : null,
+                        o.unitPrice > 0 ? `${formatVnd(o.unitPrice)}/kg` : null,
+                        o.creditDays ? `Hạn trả +${o.creditDays} ngày` : null,
+                        o.minWeightG && o.maxWeightG ? `Cỡ ${o.minWeightG}–${o.maxWeightG} g` : null,
+                        o.agreedSpec || null,
+                      ].filter(Boolean).join(' · ')
+                      return (
+                        <>
+                          <b>{o.supplierName}</b>{' '}
+                          {o.isShortClosed && <OpBadge tone="warn">Đã chốt thiếu</OpBadge>}
+                          {isLate && <OpBadge tone="warn">Trễ giao dự kiến</OpBadge>}
+                          <br />
+                          <small className="rd-muted">{meta}</small>
+                        </>
+                      )
+                    },
                   },
-                },
-                { key: 'qty', header: 'Đã nhận', num: true, cell: (o) => `${o.receivedCount} / ${o.quantity}` },
-                { key: 'status', header: 'Trạng thái', cell: (o) => <StatusBadge kind="procurement" value={o.status} /> },
-                {
-                  key: 'act',
-                  header: '',
-                  cell: (o) => {
-                    if ((o.status !== 'Ordered' && o.status !== 'PartiallyReceived') || !canOrder) return null
-                    const hasOpen = openReceipts.some((r) => r.poNo === o.poNo)
-                    return (
-                      <div className="op-actions">
-                        <OpBtn variant="ghost" sm onClick={() => setReceiving(o)}><PackagePlus size={14} /> Nhận cua</OpBtn>
-                        {!hasOpen && (
-                          <OpBtn variant="ghost" sm onClick={() => setClosingOrder(o)}>
-                            {o.receivedCount > 0 ? 'Chốt thiếu' : 'Huỷ đơn'}
+                  {
+                    key: 'qty',
+                    header: 'Đã nhận',
+                    num: true,
+                    cell: (o) => isSingleSupplierV2
+                      ? `${o.receivedCount} / ${o.quantity} đạt${o.pendingCount ? ` · ${o.pendingCount} chờ` : ''}`
+                      : `${o.receivedCount} / ${o.quantity}`,
+                  },
+                  { key: 'status', header: 'Trạng thái', cell: (o) => <StatusBadge kind="procurement" value={o.status} /> },
+                  {
+                    key: 'act',
+                    header: '',
+                    cell: (o) => {
+                      if ((o.status !== 'Ordered' && o.status !== 'PartiallyReceived') || !canOrder) return null
+                      const hasOpen = openReceipts.some((r) => r.poNo === o.poNo)
+                      const blockMoreV2 = isSingleSupplierV2 && hasAnyOpenReceipt
+                      const isReplacementCta = isSingleSupplierV2 && (o.shortageCount ?? 0) > 0 && !!o.shortageStartedAt
+                      return (
+                        <div className="op-actions">
+                          <OpBtn variant="ghost" sm disabled={blockMoreV2} onClick={() => setReceiving(o)}>
+                            <PackagePlus size={14} />{' '}
+                            {isReplacementCta ? `Nhận giao bù · ${o.shortageCount} con` : 'Nhận cua'}
                           </OpBtn>
-                        )}
-                      </div>
-                    )
+                          {!isSingleSupplierV2 && !hasOpen && (
+                            <OpBtn variant="ghost" sm onClick={() => setClosingOrder(o)}>
+                              {o.receivedCount > 0 ? 'Chốt thiếu' : 'Huỷ đơn'}
+                            </OpBtn>
+                          )}
+                        </div>
+                      )
+                    },
                   },
-                },
-              ]}
-            />
+                ]}
+              />
+            </div>
           )}
         </QueryView>
       </OpPanel>
@@ -894,12 +1149,13 @@ export default function SourcingTab({ code, batch: b }: BatchTabProps) {
 
         <SupplierPayablesSection code={code} settlementBasis={b.settlementBasis} sourcingPolicy={b.sourcingPolicy} />
 
-        {ordering && <OrderDialog code={code} batch={b} maxOrder={remainingToOrder} onClose={() => setOrdering(false)} />}
-        {closingOrder && <CloseOrderDialog order={closingOrder} onClose={() => setClosingOrder(null)} />}
+        {!isSingleSupplierV2 && ordering && <OrderDialog code={code} batch={b} maxOrder={remainingToOrder} onClose={() => setOrdering(false)} />}
+        {!isSingleSupplierV2 && closingOrder && <CloseOrderDialog order={closingOrder} onClose={() => setClosingOrder(null)} />}
         {receiving && (
           <ReceiptDialog
             order={receiving}
             isCreditA1={b.sourcingPolicy === 'CreditA1'}
+            isSingleSupplierV2={isSingleSupplierV2}
             maxCount={remainingForOrder(receiving)}
             usableBoxes={usableBoxes}
             remoteQuota={remoteQuota.data ?? null}

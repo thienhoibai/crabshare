@@ -67,6 +67,13 @@ abstract interface class OperatorExtendedRepository {
 
   // Nguồn cua & Phiếu nhận hàng
   Future<List<ProcurementOrderItem>> procurementOrders(String batchCode);
+  Future<SourcingConfirmPreviewModel> sourcingPreview(String batchCode);
+  Future<ProcurementOrderItem> confirmProcurementOrder(
+    String batchCode, {
+    required int termsVersion,
+    String? idempotencyKey,
+  });
+  Future<BatchSupplierPayablesModel> supplierPayablesSummary(String batchCode);
   Future<ProcurementOrderItem> createProcurementOrder(
     String batchCode, {
     required int supplierPartyId,
@@ -188,12 +195,24 @@ abstract interface class OperatorExtendedRepository {
   Future<List<SettlementConditionItem>> settlementReadiness(String batchCode);
 
   // Soạn Lô P
+  Future<Map<String, double>> publicParameters();
   Future<List<SpecOption>> specs(String crabType);
   Future<BatchDetailModel> batchDetail(String batchCode);
   Future<BatchDetailModel> createBatch(Map<String, dynamic> body);
   Future<BatchDetailModel> updateBatch(String batchCode, Map<String, dynamic> body);
   Future<BatchDetailModel> saveCostPlan(String batchCode, Map<String, dynamic> body);
-  Future<BatchDetailModel> submitBatch(String batchCode);
+  Future<BatchDetailModel> uploadSupplierAgreementProof(
+    String batchCode, {
+    required Uint8List bytes,
+    required String fileName,
+    String? priceValidUntil,
+    String? note,
+  });
+  Future<BatchDetailModel> submitBatch(
+    String batchCode, {
+    int? termsVersion,
+    bool? supplierTermsConfirmed,
+  });
   Future<BatchDetailModel> cancelBatch(String batchCode, String reason);
   Future<ContractPreviewContent> contractPreviewContent(String batchCode);
 }
@@ -405,6 +424,31 @@ class ApiOperatorExtendedRepository implements OperatorExtendedRepository {
   Future<List<ProcurementOrderItem>> procurementOrders(String batchCode) async => [
     for (final j in await dio.getList('${_b(batchCode)}/procurement-orders')) ProcurementOrderItem.fromJson(j),
   ];
+
+  @override
+  Future<SourcingConfirmPreviewModel> sourcingPreview(String batchCode) async =>
+      SourcingConfirmPreviewModel.fromJson(await dio.getJson('${_b(batchCode)}/sourcing-preview'));
+
+  @override
+  Future<ProcurementOrderItem> confirmProcurementOrder(
+    String batchCode, {
+    required int termsVersion,
+    String? idempotencyKey,
+  }) async {
+    final res = await dio.post<dynamic>(
+      '${_b(batchCode)}/procurement-orders/confirm',
+      data: {
+        'termsVersion': termsVersion,
+        'idempotencyKey': ?idempotencyKey,
+      },
+      options: idempotencyKey == null ? null : Options(headers: {'Idempotency-Key': idempotencyKey}),
+    );
+    return ProcurementOrderItem.fromJson(asJson(res.data));
+  }
+
+  @override
+  Future<BatchSupplierPayablesModel> supplierPayablesSummary(String batchCode) async =>
+      BatchSupplierPayablesModel.fromJson(await dio.getJson('${_b(batchCode)}/supplier-payables'));
 
   @override
   Future<ProcurementOrderItem> createProcurementOrder(
@@ -842,8 +886,48 @@ class ApiOperatorExtendedRepository implements OperatorExtendedRepository {
       BatchDetailModel.fromJson(await dio.putJson('${_b(batchCode)}/cost-plan', data: body));
 
   @override
-  Future<BatchDetailModel> submitBatch(String batchCode) async =>
-      BatchDetailModel.fromJson(await dio.postJson('${_b(batchCode)}/submit'));
+  Future<Map<String, double>> publicParameters() async {
+    final j = await dio.getJson('/api/parameters');
+    return {
+      for (final e in j.entries)
+        if (e.value is num) e.key: (e.value as num).toDouble(),
+    };
+  }
+
+  @override
+  Future<BatchDetailModel> uploadSupplierAgreementProof(
+    String batchCode, {
+    required Uint8List bytes,
+    required String fileName,
+    String? priceValidUntil,
+    String? note,
+  }) async {
+    final form = FormData.fromMap({
+      'file': MultipartFile.fromBytes(bytes, filename: fileName),
+      'priceValidUntil': ?priceValidUntil,
+      'note': ?note,
+    });
+    final res = await dio.post<Map<String, dynamic>>(
+      '${_b(batchCode)}/supplier-agreement-proof',
+      data: form,
+      options: Options(sendTimeout: const Duration(seconds: 60)),
+    );
+    return BatchDetailModel.fromJson(asJson(res.data));
+  }
+
+  @override
+  Future<BatchDetailModel> submitBatch(
+    String batchCode, {
+    int? termsVersion,
+    bool? supplierTermsConfirmed,
+  }) async => BatchDetailModel.fromJson(
+    await dio.postJson(
+      '${_b(batchCode)}/submit',
+      data: termsVersion != null || supplierTermsConfirmed != null
+          ? {'termsVersion': ?termsVersion, 'supplierTermsConfirmed': ?supplierTermsConfirmed}
+          : null,
+    ),
+  );
 
   @override
   Future<BatchDetailModel> cancelBatch(String batchCode, String reason) async =>

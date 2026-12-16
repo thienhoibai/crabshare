@@ -75,7 +75,17 @@ public sealed class SupplierPayableService(
         if (principal <= 0)
             return null;
 
-        var creditDays = po.CreditDays ?? 7;
+        int creditDays;
+        if (batch.IsSingleSupplierV2())
+        {
+            if (po.CreditDays is not { } poDays || poDays <= 0)
+                throw new BusinessRuleException("payable.missing_credit_days", "Đơn mua nguồn V2 thiếu kỳ hạn công nợ đã chốt.");
+            creditDays = poDays;
+        }
+        else
+        {
+            creditDays = po.CreditDays ?? 7;
+        }
         var completedVn = TodayVn(completedAt);
         var dueDate = completedVn.AddDays(creditDays);
 
@@ -130,7 +140,14 @@ public sealed class SupplierPayableService(
             .OrderBy(p => p.EffectiveDueDate).ThenBy(p => p.SupplyRecordId)
             .ToListAsync(ct);
 
-        var summaries = await BuildSummariesAsync(rows, batch, reminderDays, ct);
+        var allSummaries = rows.Count == 0 ? [] : await BuildSummariesAsync(rows, batch, reminderDays, ct);
+        var (seedBudgetVnd, isIntakeComplete) = await ComputeBatchSeedBudgetAsync(db, batch, ct);
+        var netPayableVnd = allSummaries.Sum(x => Math.Max(0L, x.PrincipalAmountVnd - x.ApprovedReductionVnd));
+        var approvedReductionVnd = allSummaries.Sum(x => x.ApprovedReductionVnd);
+        var operatorOverageVnd = Math.Max(0L, netPayableVnd - seedBudgetVnd);
+        var underBudgetVnd = isIntakeComplete ? Math.Max(0L, seedBudgetVnd - netPayableVnd) : 0L;
+
+        var summaries = allSummaries;
         if (filter is not null)
         {
             summaries = summaries.Where(s =>
@@ -168,7 +185,50 @@ public sealed class SupplierPayableService(
             summaries.Count(x => x.IsOverdue),
             summaries.Count(x => x.IsDueSoon),
             summaries.Count(x => !x.HasHandoverDocs),
-            groups);
+            groups,
+            batch.SourcingTermsVersion,
+            seedBudgetVnd,
+            netPayableVnd,
+            approvedReductionVnd,
+            operatorOverageVnd,
+            underBudgetVnd,
+            !isIntakeComplete);
+    }
+
+    internal static async Task<(long SeedBudgetVnd, bool IsIntakeComplete)> ComputeBatchSeedBudgetAsync(
+        AppDbContext db,
+        Batch batch,
+        CancellationToken ct)
+    {
+        var funded = batch.FundedQuantity ?? batch.SeedQuantity;
+        long seedBudgetVnd = 0L;
+        var locked = await db.StandardCostVersions.AsNoTracking()
+            .Include(v => v.StandardCostItems)
+            .Where(v => v.BatchId == batch.BatchId && (v.Status == "Locked" || v.Status == "Submitted" || v.Status == "Draft"))
+            .OrderByDescending(v => v.Status == "Locked" ? 2 : v.Status == "Submitted" ? 1 : 0)
+            .ThenByDescending(v => v.VersionNo)
+            .FirstOrDefaultAsync(ct);
+        if (locked is not null)
+        {
+            var seedItem = locked.StandardCostItems.FirstOrDefault(i => i.Category == "Seed");
+            if (batch.IsSingleSupplierV2())
+            {
+                var repG = locked.InputRepresentativeWeightG ?? batch.InputRepresentativeWeightG ?? batch.ExpectedAvgWeightG ?? 0;
+                var pricePerKg = locked.SupplierPricePerKg ?? (seedItem is not null && string.Equals(seedItem.Unit.Trim(), "kg", StringComparison.OrdinalIgnoreCase) ? seedItem.UnitPrice : 0m);
+                seedBudgetVnd = InputWeightBrackets.ComputeBudgetVnd(funded, repG, pricePerKg);
+            }
+            else if (seedItem is not null && batch.SeedQuantity > 0)
+            {
+                var seedTotal = BatchService.Amount(seedItem.Quantity, seedItem.UnitPrice);
+                seedBudgetVnd = (long)decimal.Round((decimal)seedTotal * funded / batch.SeedQuantity, 0, MidpointRounding.AwayFromZero);
+            }
+        }
+        var acceptedOfficial = await db.CrabUnits.AsNoTracking()
+            .CountAsync(c => c.BatchId == batch.BatchId && c.ReplacesCrabUnitId == null && c.InventoryStatus != "PendingVerification" && c.InventoryStatus != "Returned", ct);
+        var openReceipts = await db.GoodsReceipts.AsNoTracking()
+            .CountAsync(r => r.BatchId == batch.BatchId && (r.Status == "Inspecting" || r.Status == "PendingVerification" || r.Status == "Flagged"), ct);
+        var isIntakeComplete = funded > 0 && acceptedOfficial >= funded && openReceipts == 0;
+        return (seedBudgetVnd, isIntakeComplete);
     }
 
     public async Task<SupplierPayableDetailResponse> GetAsync(long payableId, CancellationToken ct)
@@ -957,8 +1017,8 @@ public sealed class SupplierPayableService(
             .Select(a => new { a.ParentSupplyRecordId, a.AdjustmentKind, a.AmountVnd })
             .ToListAsync(ct);
         var docs = await db.SupplierDocuments.AsNoTracking()
-            .Where(d => payableIds.Contains(d.ParentSupplyRecordId))
-            .Select(d => new { d.ParentSupplyRecordId, d.DocKind })
+            .Where(d => d.ParentSupplyRecordId != null && payableIds.Contains(d.ParentSupplyRecordId.Value))
+            .Select(d => new { ParentSupplyRecordId = d.ParentSupplyRecordId!.Value, d.DocKind })
             .ToListAsync(ct);
 
         return payables.Select(p =>
@@ -1125,7 +1185,13 @@ public sealed class SupplierPayableService(
             : await db.AppUsers.AsNoTracking().Where(u => ids.Contains(u.UserId)).ToDictionaryAsync(u => u.UserId, u => u.FullName, ct);
     }
 
-    private async Task<(byte[] Bytes, string ContentType, string Extension, string Sha256)> ReadFileAsync(IFormFile file, CancellationToken ct)
+    private Task<(byte[] Bytes, string ContentType, string Extension, string Sha256)> ReadFileAsync(IFormFile file, CancellationToken ct)
+        => ReadDocumentFileAsync(images, file, ct);
+
+    internal static async Task<(byte[] Bytes, string ContentType, string Extension, string Sha256)> ReadDocumentFileAsync(
+        EvidenceImageProcessor images,
+        IFormFile file,
+        CancellationToken ct)
     {
         if (!string.Equals(file.ContentType, "application/pdf", StringComparison.OrdinalIgnoreCase))
         {

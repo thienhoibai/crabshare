@@ -370,7 +370,22 @@ public sealed class DisbursementService(AppDbContext db, ICurrentUser me, IAudit
             }).OrderBy(x => x.SupplierName).ToList();
         }
         var totalPayableVnd = byVendor.Sum(v => v.PrincipalVnd);
-        var opsPartVnd = Math.Max(0L, (long)tranche.PlannedAmount - totalPayableVnd);
+        var totalReductionVnd = 0L;
+        if (payables.Count > 0)
+        {
+            var payableIds = payables.Select(p => p.SupplyRecordId).ToList();
+            totalReductionVnd = (long)(await db.PayableAdjustments.AsNoTracking()
+                .Where(a => payableIds.Contains(a.ParentSupplyRecordId) && a.ReviewStatus == "Approved" && a.AdjustmentKind == "CreditNoteReduction")
+                .SumAsync(a => a.AmountVnd ?? 0m, ct));
+        }
+        var netPayableVnd = Math.Max(0L, totalPayableVnd - totalReductionVnd);
+        var (seedBudgetVnd, isIntakeComplete) = await CrabShare.Api.Features.Sourcing.SupplierPayableService.ComputeBatchSeedBudgetAsync(db, batch, ct);
+        var operatorOverageVnd = Math.Max(0L, netPayableVnd - seedBudgetVnd);
+        var underBudgetVnd = isIntakeComplete ? Math.Max(0L, seedBudgetVnd - netPayableVnd) : 0L;
+        var plannedRemainingAfterSeedVnd = Math.Max(0L, (long)tranche.PlannedAmount - seedBudgetVnd);
+        var opsPartVnd = batch.IsSingleSupplierV2()
+            ? plannedRemainingAfterSeedVnd
+            : Math.Max(0L, (long)tranche.PlannedAmount - totalPayableVnd);
 
         var summary = new ReceiptMilestoneSummary(
             funded,
@@ -382,7 +397,13 @@ public sealed class DisbursementService(AppDbContext db, ICurrentUser me, IAudit
             openReceipts,
             totalPayableVnd,
             opsPartVnd,
-            byVendor);
+            byVendor,
+            seedBudgetVnd,
+            netPayableVnd,
+            operatorOverageVnd,
+            underBudgetVnd,
+            plannedRemainingAfterSeedVnd,
+            !isIntakeComplete);
 
         if (openReceipts > 0)
             return ("Còn phiếu nhận hàng đang kiểm đầu vào hoặc chờ duyệt từ xa.", summary);

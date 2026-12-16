@@ -36,6 +36,7 @@ Kiểu dữ liệu ở `api.gen.ts`. `[form]` là multipart/form-data.
 | POST | `/api/admin/batches/{code}/approve` |  | ApproveBatchRequest | AdminBatchResponse | Phê duyệt lô |
 | POST | `/api/admin/batches/{code}/reject` |  | RejectBatchRequest | AdminBatchResponse | Từ chối lô |
 | POST | `/api/admin/batches/{code}/request-revision` |  | RejectBatchRequest | AdminBatchResponse | Yêu cầu chỉnh sửa hồ sơ lô |
+| POST | `/api/admin/batches/{code}/verify-supplier-terms` |  | VerifySupplierTermsRequest | null | AdminBatchResponse | WF-04 V2 — Admin xác minh gia hạn hiệu lực báo giá với nhà cung cấp |
 | POST | `/api/admin/batches` |  | AdminBatchRequest | BatchResponse | Admin tạo lô T hoặc lô A (BR-018…020) |
 
 ## AdminDashboard
@@ -143,6 +144,7 @@ Kiểu dữ liệu ở `api.gen.ts`. `[form]` là multipart/form-data.
 | Method | Path | Query | Body | Trả về | Ghi chú |
 |---|---|---|---|---|---|
 | GET | `/api/batches/cost-norms` |  |  | CostNormConfigResponse | Định mức chi phí sản xuất (thức ăn, điện nước RAS) và ngưỡng cảnh báo hiện hành (BR-217) |
+| GET | `/api/batches/{code}/supplier-agreement-proof/{docId}/file` |  |  |  | Tải tệp chứng từ thoả thuận nhà cung cấp (chỉ hộ nuôi và Admin) |
 | GET | `/api/batches/{code}` |  |  |  | Xem thông tin lô theo mã |
 | GET | `/api/batches` | Scope, CrabType, BatchMode, Latitude, Longitude, Page, PageSize |  | PagedResultOfExploreBatchResponse | WF-03/04 — Lô đang gọi vốn hoặc nhận đặt trước (BR-056, BR-084) |
 | GET | `/api/operators/me/batches/{code}` |  |  | BatchResponse | Xem chi tiết một lô của hộ nuôi |
@@ -152,7 +154,9 @@ Kiểu dữ liệu ở `api.gen.ts`. `[form]` là multipart/form-data.
 | POST | `/api/batches/{code}/actual-costs` |  | CostActualRequest |  | Ghi chi phí thực tế kèm chứng từ (BR-037) |
 | POST | `/api/batches/{code}/cancel` |  | CancelBatchRequest | BatchResponse | Huỷ Lô trước khi mở, khi chưa có khoản góp được xác nhận (BR-054) |
 | POST | `/api/batches/{code}/open-early` |  |  | BatchCloseOutcome | WF-03 — Mở Lô sớm khi vốn đã xác nhận đạt đủ 100% vốn mục tiêu |
-| POST | `/api/batches/{code}/submit` |  |  | BatchResponse | Gửi lô để thẩm định |
+| POST | `/api/batches/{code}/reconfirm-supplier-terms` |  | { File?: IFormFile PriceValidUntil?: string Note?: string } | BatchResponse | WF-04 V2 — Gia hạn hiệu lực báo giá với cùng nhà cung cấp sau mở lô |
+| POST | `/api/batches/{code}/submit` |  | SubmitBatchRequest | null | BatchResponse | Gửi lô để thẩm định |
+| POST | `/api/batches/{code}/supplier-agreement-proof` |  | { File?: IFormFile PriceValidUntil?: string Note?: string } | BatchResponse | WF-04 V2 — Tải chứng từ thoả thuận giá/cỡ/giao bù với nhà cung cấp |
 | POST | `/api/batches` |  | BatchRequest | BatchResponse | WF-02 — Người nuôi tạo lô P nháp (BR-018) |
 | POST | `/api/operators/me/grading-test-batch` |  |  | BatchResponse |  |
 | PUT | `/api/batches/{code}/cost-plan` |  | CostPlanRequest | BatchResponse | Kế hoạch chi phí và mốc giải ngân (BR-030…036, BR-145) |
@@ -613,6 +617,7 @@ Kiểu dữ liệu ở `api.gen.ts`. `[form]` là multipart/form-data.
 | GET | `/api/batches/{code}/goods-receipts` |  |  | GoodsReceiptResponse[] | Liệt kê phiếu nhận hàng của lô |
 | GET | `/api/batches/{code}/procurement-orders` |  |  | ProcurementOrderResponse[] | Liệt kê đơn mua nguồn của lô |
 | GET | `/api/batches/{code}/remote-intake-quota` |  |  | RemoteIntakeQuotaResponse | Hạn mức và điều kiện mở kiểm đầu vào từ xa của Lô |
+| GET | `/api/batches/{code}/sourcing-preview` |  |  | SourcingConfirmPreviewResponse | WF-04 V2 — Xem thẻ tóm tắt điều khoản nguồn đã chốt để xác nhận mua |
 | GET | `/api/goods-receipts/remote-pending` |  |  | GoodsReceiptResponse[] | Hàng đợi phiếu kiểm đầu vào từ xa chờ duyệt |
 | GET | `/api/goods-receipts/{receiptNo}/evidence/{evidenceId}/image` |  |  |  | Tải ảnh kiểm đầu vào từ xa của một phiếu nhận hàng |
 | GET | `/api/goods-receipts/{receiptNo}/final-weight` |  |  |  |  |
@@ -621,6 +626,8 @@ Kiểu dữ liệu ở `api.gen.ts`. `[form]` là multipart/form-data.
 | GET | `/api/goods-receipts/{receiptNo}` |  |  | GoodsReceiptResponse | Xem chi tiết phiếu nhận hàng |
 | POST | `/api/admin/goods-receipts/{receiptNo}/admin-close` |  | AdminReceiptActionRequest | GoodsReceiptResponse | Admin đóng hoặc huỷ phiếu nhận hàng bị treo do sự cố (chốt số đã kiểm hoặc huỷ phiếu rỗng) |
 | POST | `/api/admin/goods-receipts/{receiptNo}/reassign-qc` |  | AdminReceiptActionRequest | GoodsReceiptResponse | Admin phân công lại ngẫu nhiên QC khác cho phiếu nhận hàng đang mở (BR-017) |
+| POST | `/api/admin/procurement-orders/{poNo}/shortage-resolution` |  | ResolveShortageIncidentRequest | ProcurementOrderResponse | WF-04 V2 — Admin xử lý sự cố quá hạn giao bù của đơn mua nguồn |
+| POST | `/api/batches/{code}/procurement-orders/confirm` |  | ConfirmProcurementOrderRequest | ProcurementOrderResponse | WF-04 V2 — Xác nhận tạo đơn mua duy nhất từ điều khoản đã khoá khi tạo Lô |
 | POST | `/api/batches/{code}/procurement-orders` |  | ProcurementOrderRequest | ProcurementOrderResponse | Đơn mua nguồn: lô P chỉ mua sau khi Lô mở, trong số con được cấp vốn (BR-098) |
 | POST | `/api/goods-receipts/{receiptNo}/cancel` |  | ReceiptCancelRequest | null | GoodsReceiptResponse | Huỷ phiếu nhận hàng khi chưa kiểm con nào để trả lại hạn mức đơn mua và Lô |
 | POST | `/api/goods-receipts/{receiptNo}/capture-weight` |  |  | IncomingWeightResponse | Lấy số cân ổn định của con cua đang kiểm đầu vào |

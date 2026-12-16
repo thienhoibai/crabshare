@@ -11,6 +11,20 @@ namespace CrabShare.Api.Features.Sourcing;
 [Authorize]
 public sealed class SourcingController(SourcingService sourcing) : ControllerBase
 {
+    [HttpGet("api/batches/{code}/sourcing-preview")]
+    [EndpointSummary("WF-04 V2 — Xem thẻ tóm tắt điều khoản nguồn đã chốt để xác nhận mua")]
+    public async Task<ActionResult<SourcingConfirmPreviewResponse>> SourcingPreview(string code, CancellationToken ct)
+        => Ok(await sourcing.GetSourcingPreviewAsync(code, ct));
+
+    [HttpPost("api/batches/{code}/procurement-orders/confirm")]
+    [EndpointSummary("WF-04 V2 — Xác nhận tạo đơn mua duy nhất từ điều khoản đã khoá khi tạo Lô")]
+    public async Task<ActionResult<ProcurementOrderResponse>> ConfirmOrder(
+        string code,
+        ConfirmProcurementOrderRequest req,
+        [FromHeader(Name = "Idempotency-Key")] string? idempotencyKey,
+        CancellationToken ct)
+        => StatusCode(StatusCodes.Status201Created, await sourcing.ConfirmOrderAsync(code, req, idempotencyKey, ct));
+
     [HttpPost("api/batches/{code}/procurement-orders")]
     [EndpointSummary("Đơn mua nguồn: lô P chỉ mua sau khi Lô mở, trong số con được cấp vốn (BR-098)")]
     public async Task<ActionResult<ProcurementOrderResponse>> CreateOrder(string code, ProcurementOrderRequest req, CancellationToken ct)
@@ -83,6 +97,14 @@ public sealed class SourcingController(SourcingService sourcing) : ControllerBas
     [HttpPost("api/admin/goods-receipts/{receiptNo}/admin-close"), Authorize(Policy = Policies.Admin)]
     public async Task<ActionResult<GoodsReceiptResponse>> AdminClose(string receiptNo, AdminReceiptActionRequest req, CancellationToken ct)
         => Ok(await sourcing.AdminCloseReceiptAsync(receiptNo, req, ct));
+
+    [EndpointSummary("WF-04 V2 — Admin xử lý sự cố quá hạn giao bù của đơn mua nguồn")]
+    [HttpPost("api/admin/procurement-orders/{poNo}/shortage-resolution"), Authorize(Policy = Policies.Admin)]
+    public async Task<ActionResult<ProcurementOrderResponse>> ResolveShortageIncident(
+        string poNo,
+        ResolveShortageIncidentRequest req,
+        CancellationToken ct)
+        => Ok(await sourcing.ResolveShortageIncidentAsync(poNo, req, ct));
 
     [EndpointSummary("Hạn mức và điều kiện mở kiểm đầu vào từ xa của Lô")]
     [HttpGet("api/batches/{code}/remote-intake-quota")]

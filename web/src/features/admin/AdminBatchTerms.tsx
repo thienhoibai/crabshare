@@ -1,14 +1,94 @@
 /* Ba tab hồ sơ của trang chi tiết Lô, dữ liệu từ GET /api/admin/batches/{code}:
    AdminBatchTerms (điều khoản, vốn và thù lao), BatchOffersPanel (chào giá theo quy cách), BatchCostPanel (kế hoạch chi phí, mốc giải ngân). */
-import type { BatchResponse, CostItemResponse } from '../../shared/api/api.gen'
+import { useState } from 'react'
+import type { BatchResponse, CostItemResponse, ProcurementOrderResponse, ResolveShortageIncidentRequest } from '../../shared/api/api.gen'
+import { openFile } from '../../shared/api/hooks'
 import {
-  Money, OpBadge, OpEmpty, OpFacts, OpKv, OpMore, OpNote, OpPanel, OpTable, StatusBadge, formatDate, formatDateTime, formatVnd, label, type KvItem, type Tone,
+  Field, Money, OpBadge, OpBtn, OpConfirm, OpEmpty, OpFacts, OpKv, OpMore, OpNote, OpPanel, OpTable, StatusBadge, TextArea, formatDate, formatDateTime, formatVnd, label, useGet, useSend, type KvItem, type Tone,
 } from '../../shared/ui/console'
 import { CostPlanStatusBadge, costBearerLabel, formatNumber, milestoneKindLabel, settlementBasisLabel, type AdminBatch } from './adminPartA'
 
 const partyLink = (party: { partyId: number; legalName: string } | null) =>
   party ? <a className="op-link" href={`/admin/parties/${party.partyId}`}>{party.legalName}</a> : null
 const filled = (items: KvItem[]) => items.filter((i) => i.value !== null && i.value !== undefined && i.value !== '')
+
+function AdminV2ShortagePanel({ batch: b }: { batch: BatchResponse }) {
+  const show = (b.sourcingTermsVersion ?? 1) === 2 && ['Sourcing', 'InProduction', 'Harvesting', 'Selling'].includes(b.status)
+  const orders = useGet<ProcurementOrderResponse[]>(show ? `/api/batches/${encodeURIComponent(b.batchCode)}/procurement-orders` : null, undefined, { retry: false })
+  const [resolving, setResolving] = useState<{ poNo: string; decision: 'ApproveLateDelivery' | 'EscalateInfeasible' } | null>(null)
+  const [reason, setReason] = useState('')
+  const resolve = useSend<ProcurementOrderResponse, ResolveShortageIncidentRequest>(
+    'post',
+    resolving ? `/api/admin/procurement-orders/${encodeURIComponent(resolving.poNo)}/shortage-resolution` : '',
+    {
+      success: 'Đã xử lý sự cố quá hạn giao bù.',
+      quietError: true,
+      onSuccess: () => {
+        setResolving(null)
+        setReason('')
+        void orders.refetch()
+      },
+    },
+  )
+
+  if (!show || !orders.data || orders.data.length === 0) return null
+  return (
+    <OpPanel title="Đơn mua nguồn duy nhất & Tiến độ giao bù">
+      <OpTable
+        rows={orders.data}
+        rowKey={(o) => o.poNo}
+        columns={[
+          { key: 'po', header: 'Mã đơn & Vựa', cell: (o) => <><b className="op-mono">{o.poNo}</b><br /><small className="rd-muted">{o.supplierName}</small></> },
+          { key: 'qty', header: 'Đã đạt / cam kết', num: true, cell: (o) => `${o.receivedCount} / ${o.quantity} con` },
+          {
+            key: 'shortage',
+            header: 'Sự cố giao bù',
+            cell: (o) => o.shortageIncidentStatus && o.shortageIncidentStatus !== 'None' ? (
+              <>
+                <OpBadge tone={o.shortageIncidentStatus === 'Overdue' || o.shortageIncidentStatus === 'EscalatedInfeasible' ? 'danger' : o.shortageIncidentStatus === 'ApprovedLate' ? 'info' : 'warn'}>
+                  {o.shortageIncidentStatus}
+                </OpBadge>
+                {o.replacementDueAt && <><br /><small className="rd-muted">Hạn: {formatDateTime(o.replacementDueAt)}</small></>}
+                {o.shortageIncidentNote && <><br /><small className="rd-muted">{o.shortageIncidentNote}</small></>}
+              </>
+            ) : 'Bình thường',
+          },
+          {
+            key: 'act',
+            header: '',
+            cell: (o) => o.shortageIncidentStatus === 'Overdue' ? (
+              <div className="op-inline">
+                <OpBtn type="button" sm variant="ghost" onClick={() => { resolve.reset(); setReason(''); setResolving({ poNo: o.poNo, decision: 'ApproveLateDelivery' }) }}>
+                  Chấp thuận giao bù trễ
+                </OpBtn>
+                <OpBtn type="button" sm variant="danger" onClick={() => { resolve.reset(); setReason(''); setResolving({ poNo: o.poNo, decision: 'EscalateInfeasible' }) }}>
+                  Vựa không thể bù đủ
+                </OpBtn>
+              </div>
+            ) : null,
+          },
+        ]}
+      />
+      {resolving && (
+        <OpConfirm
+          title={resolving.decision === 'ApproveLateDelivery' ? 'Chấp thuận giao bù trễ' : 'Xác nhận vựa không thể bù đủ'}
+          sub={resolving.poNo}
+          confirmLabel="Xác nhận"
+          variant={resolving.decision === 'EscalateInfeasible' ? 'danger' : 'primary'}
+          pending={resolve.isPending}
+          error={resolve.error}
+          disabled={reason.trim().length < 5}
+          onConfirm={() => resolve.mutate({ decision: resolving.decision, reason: reason.trim() })}
+          onClose={() => setResolving(null)}
+        >
+          <Field label="Lý do xử lý" required hint="Ít nhất 5 ký tự">
+            <TextArea rows={3} maxLength={300} value={reason} onChange={(e) => setReason(e.target.value)} />
+          </Field>
+        </OpConfirm>
+      )}
+    </OpPanel>
+  )
+}
 
 export default function AdminBatchTerms({ detail }: { detail: AdminBatch }) {
   const b = detail.batch
@@ -38,6 +118,60 @@ export default function AdminBatchTerms({ detail }: { detail: AdminBatch }) {
         {more.length > 0 && <OpMore label="Chi tiết khác"><OpKv items={more} /></OpMore>}
       </OpPanel>
 
+      {b.supplierTerms && (b.sourcingTermsVersion ?? 1) === 2 && (() => {
+        const st = b.supplierTerms
+        return (
+          <OpPanel
+            title="Điều khoản nhà cung cấp"
+            action={(
+              <OpBadge tone={st.agreementStatus === 'Verified' ? 'ok' : st.agreementStatus === 'NeedsReconfirmation' ? 'warn' : 'info'}>
+                {st.agreementStatus === 'Verified'
+                  ? 'Đã xác minh điều khoản'
+                  : st.agreementStatus === 'NeedsReconfirmation'
+                    ? 'Cần gia hạn báo giá'
+                    : st.agreementDocId
+                      ? 'Chờ Admin xác minh'
+                      : 'Chưa có chứng từ'}
+              </OpBadge>
+            )}
+          >
+            <OpKv items={filled([
+              {
+                label: 'Nhà cung cấp duy nhất',
+                value: st.supplierPartyId ? (
+                  <>
+                    <a className="op-link" href={`/admin/parties/${st.supplierPartyId}`}>{st.supplierName ?? `Đối tác #${st.supplierPartyId}`}</a>{' '}
+                    <OpBadge tone={st.supplierVerificationStatus === 'Verified' && st.supplierRoleActive ? 'ok' : 'warn'}>
+                      {st.supplierVerificationStatus === 'Verified' && st.supplierRoleActive ? 'Đã xác minh' : 'Chưa xác minh / chưa kích hoạt'}
+                    </OpBadge>
+                  </>
+                ) : 'Chưa chọn',
+              },
+              {
+                label: 'Cỡ cua đầu vào',
+                value: st.inputWeightBracketId
+                  ? `${st.inputWeightBracketId} g (${st.inputMinWeightG ?? '?'}–${st.inputMaxWeightG ?? '?'} g · đại diện ${st.inputRepresentativeWeightG ?? '?'} g)`
+                  : null,
+              },
+              { label: 'Đơn giá đầu vào', value: st.pricePerKgVnd != null ? `${formatVnd(st.pricePerKgVnd)} / kg` : null },
+              { label: 'Ngân sách mua cua dự kiến', value: st.plannedSeedBudgetVnd != null ? formatVnd(st.plannedSeedBudgetVnd) : null },
+              { label: 'Thời hạn giao bù', value: st.replacementWindowHours != null ? `${st.replacementWindowHours} giờ` : null },
+              { label: 'Hạn công nợ vựa', value: st.creditDays != null ? `${st.creditDays} ngày` : null },
+              { label: 'Hiệu lực báo giá tới', value: st.priceValidUntil ? formatDate(st.priceValidUntil) : 'Không giới hạn ngày' },
+              { label: 'Ghi chú thoả thuận', value: st.agreementNote },
+              {
+                label: 'Chứng từ thoả thuận',
+                value: st.agreementDocUrl ? (
+                  <OpBtn type="button" sm variant="ghost" onClick={() => void openFile(st.agreementDocUrl!)}>
+                    Xem chứng từ thoả thuận
+                  </OpBtn>
+                ) : 'Chưa tải lên',
+              },
+            ])} />
+          </OpPanel>
+        )
+      })()}
+
       {isP && (
         <OpPanel title="Vốn và thù lao người nuôi">
           <OpFacts items={[
@@ -66,6 +200,7 @@ export default function AdminBatchTerms({ detail }: { detail: AdminBatch }) {
           )}
         </OpPanel>
       )}
+      <AdminV2ShortagePanel batch={b} />
     </>
   )
 }

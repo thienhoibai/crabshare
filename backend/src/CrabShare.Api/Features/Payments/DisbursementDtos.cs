@@ -16,7 +16,13 @@ public sealed record ReceiptMilestoneSummary(
     int OpenReceiptCount,
     long SupplierPayablesTotalVnd,
     long OpsPartVnd,
-    IReadOnlyList<SupplierPayableTotalByVendor> SupplierPayables);
+    IReadOnlyList<SupplierPayableTotalByVendor> SupplierPayables,
+    long SeedBudgetVnd = 0,
+    long NetPayableVnd = 0,
+    long OperatorOverageVnd = 0,
+    long UnderBudgetVnd = 0,
+    long PlannedRemainingAfterSeedVnd = 0,
+    bool IsProvisional = false);
 
 /// <param name="Status">Planned, Requested, NeedsExplanation, Released, Blocked.</param>
 /// <param name="BlockedReason">Vì sao chưa xin được (điều kiện mốc TL-03 chưa đạt); null khi xin được.</param>

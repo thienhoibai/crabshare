@@ -60,6 +60,10 @@ function DecisionDialog({ tranche, action, onClose }: { tranche: DisbursementTra
             label: 'Công nợ vựa & Phần vận hành',
             value: `Nợ vựa ${formatVnd(tranche.receiptSummary.supplierPayablesTotalVnd)} · Vận hành ${formatVnd(tranche.receiptSummary.opsPartVnd)}`,
           },
+          ...((tranche.receiptSummary.seedBudgetVnd ?? 0) > 0 ? [{
+            label: 'Ngân sách đầu vào & tự bù',
+            value: `Ngân sách ${formatVnd(tranche.receiptSummary.seedBudgetVnd ?? 0)} · Tự bù vượt ${formatVnd(tranche.receiptSummary.operatorOverageVnd ?? 0)} · Vận hành bảo toàn ${formatVnd(tranche.receiptSummary.plannedRemainingAfterSeedVnd ?? tranche.receiptSummary.opsPartVnd)}`,
+          }] : []),
         ] : []),
       ]} />
       {tranche.receiptSummary && tranche.receiptSummary.supplierPayables.length > 0 && (

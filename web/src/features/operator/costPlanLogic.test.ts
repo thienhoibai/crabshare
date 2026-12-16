@@ -59,16 +59,19 @@ describe('Chi phí cả vụ', () => {
     assert.equal(restoreCostDraft({ feedManual: true, feedQuantityKg: 12, feedUnitPrice: 45_000 }).feedAmount, 540_000)
     const restored = initialCostPlanDraft({
       plannedQuantity: 600, holdingDays: 30, crabType: 'FatteningMudCrab',
+      supplierTerms: { inputWeightBracketId: '150-200' },
       costPlan: { items: [
         { category: 'Seed', unit: 'con', quantity: 600, unitPrice: 220_000, basis: null },
         { category: 'Feed', unit: 'kg', quantity: 1200, unitPrice: 30_000, basis: 'Tự tính 5%' },
         { category: 'Utilities', unit: 'vụ', quantity: 1, unitPrice: 12_000_000, basis: 'Theo hóa đơn tháng 12' },
       ] },
     })
-    assert.equal(restored.seedPricePerKg, Math.round((220_000 * 1000) / 225))
+    assert.equal(restored.seedBracketId, '150-200')
+    assert.equal(restored.seedPricePerKg, Math.round((220_000 * 1000) / 175))
     assert.equal(restored.feedAmount, 36_000_000)
     assert.equal(restored.feedBasis, '')
     assert.equal(restored.utilitiesAmount, 12_000_000)
     assert.equal(restored.utilitiesBasis, 'Theo hóa đơn tháng 12')
+    assert.equal(costPlanDraftToRequest(draft, 40).inputWeightBracketId, '200-250')
   })
 })

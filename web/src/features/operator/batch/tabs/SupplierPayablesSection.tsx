@@ -493,7 +493,7 @@ export default function SupplierPayablesSection({ code, settlementBasis, sourcin
   if (!hasAnyOrCreditA1 && !payables.isLoading) return null
 
   return (
-    <>
+    <div id="supplier-payables-section">
       <OpPanel
         title="Công nợ nhà cung cấp"
         subtitle="Công nợ hình thành khi hoàn tất phiếu nhận đạt đầu vào. Tiền giải ngân các mốc của Lô luôn chuyển về tài khoản hộ nuôi và không tự động trả thay khoản công nợ này."
@@ -522,6 +522,27 @@ export default function SupplierPayablesSection({ code, settlementBasis, sourcin
             }
             return (
               <div className="op-stack">
+                {data.sourcingTermsVersion === 2 && (
+                  <>
+                    <OpFacts items={[
+                      { label: 'Ngân sách cua đầu vào', value: formatVnd(data.seedBudgetVnd ?? 0) },
+                      {
+                        label: `Công nợ ròng phải trả vựa${data.isProvisional ? ' (tạm tính)' : ''}`,
+                        value: formatVnd(data.netPayableVnd ?? 0),
+                      },
+                      ...((data.operatorOverageVnd ?? 0) > 0
+                        ? [{ label: 'Hộ nuôi tự bù vượt ngân sách', value: formatVnd(data.operatorOverageVnd ?? 0), tone: 'warn' as const }]
+                        : (data.underBudgetVnd ?? 0) > 0
+                          ? [{ label: 'Dưới ngân sách cua đầu vào', value: formatVnd(data.underBudgetVnd ?? 0), tone: 'ok' as const }]
+                          : []),
+                    ]} />
+                    {(data.operatorOverageVnd ?? 0) > 0 && (
+                      <OpNote tone="warn">
+                        Công nợ ròng thực tế vượt ngân sách cua đầu vào <b>{formatVnd(data.operatorOverageVnd ?? 0)}</b>. Phần chênh lệch này do hộ nuôi tự thanh toán với vựa và không khấu trừ vào vốn vận hành hay quyền lợi nhà đầu tư.
+                      </OpNote>
+                    )}
+                  </>
+                )}
                 {settlementBasis === 'ActualCost' && data.missingHandoverDocCount > 0 && (
                   <OpNote tone="warn">
                     Lô quyết toán theo chi phí thực tế: cần tải Biên nhận bàn giao cho {data.missingHandoverDocCount} phiếu nhận trước khi tính quyết toán.
@@ -626,6 +647,6 @@ export default function SupplierPayablesSection({ code, settlementBasis, sourcin
           onClose={() => setAdjusting(null)}
         />
       )}
-    </>
+    </div>
   )
 }
