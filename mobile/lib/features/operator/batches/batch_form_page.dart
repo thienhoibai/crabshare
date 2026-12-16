@@ -491,6 +491,7 @@ class _BatchFormPageState extends ConsumerState<BatchFormPage> {
           // rơi xuống báo lỗi chuẩn nếu không tải lại được
         }
       }
+      if (!mounted) return;
       setState(() => _saving = false);
       showAppToast(context, apiErrorMessage(e), error: true);
     } catch (e) {
