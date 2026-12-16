@@ -97,10 +97,10 @@ Map<String, dynamic> decisionJson({
   String crab = 'CU00000001',
   String status = 'Draft',
   List<String> holds = const [],
-  String? proposedGrade = 'SPECIAL',
+  String? proposedGrade = 'G1',
   String? finalSize,
   String? finalGrade,
-  double? cIndex = 0.661,
+  double? cIndex = 0.625,
   double? lengthCm = 8.5,
   int? heldBy,
   String? secondConfirmedAt,
@@ -194,7 +194,7 @@ Map<String, dynamic> measurementsJson({String crab = 'CU00000001', bool images =
   'decision': decision,
 };
 
-/// Chuẩn phân hạng với ngưỡng mức C 0,62 và 0,66, dải sát ngưỡng 2%.
+/// Chuẩn phân hạng với mốc chắc thịt C 0,62 (Đạt / Chưa đạt), dải sát ngưỡng 2%.
 List<Map<String, dynamic>> standardsJson() => [
   {
     'standardCode': 'T/SCFA 0014-2024',
@@ -202,8 +202,8 @@ List<Map<String, dynamic>> standardsJson() => [
       {
         'id': 2, 'crabType': 'RoeCrab', 'versionNo': 1, 'status': 'Active', 'nearThresholdPct': 2.0,
         'rules': [
-          {'id': 1, 'ruleKind': 'PhysicalFactor', 'metric': 'CIndex', 'lowerBound': 0.66, 'upperBound': null, 'unit': 'g/cm3', 'resultLabel': 'SPECIAL'},
-          {'id': 2, 'ruleKind': 'PhysicalFactor', 'metric': 'CIndex', 'lowerBound': 0.62, 'upperBound': 0.66, 'unit': 'g/cm3', 'resultLabel': 'G1'},
+          {'id': 1, 'ruleKind': 'PhysicalFactor', 'metric': 'CIndex', 'lowerBound': 0.62, 'upperBound': null, 'unit': 'g/cm3', 'resultLabel': 'G1'},
+          {'id': 2, 'ruleKind': 'PhysicalFactor', 'metric': 'CIndex', 'lowerBound': null, 'upperBound': 0.62, 'unit': 'g/cm3', 'resultLabel': 'BELOW'},
           {'id': 3, 'ruleKind': 'Size', 'metric': 'WeightG', 'lowerBound': 350.0, 'upperBound': null, 'unit': 'g', 'resultLabel': 'XL'},
         ],
       },

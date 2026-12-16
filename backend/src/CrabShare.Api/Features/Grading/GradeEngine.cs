@@ -5,12 +5,20 @@ namespace CrabShare.Api.Features.Grading;
 public static class GradeLabels
 {
     public const string Out = "OUT";
+    /// <summary>Mã cũ "Đặc cấp": từ phương án A chỉ còn đạt / chưa đạt nên Đặc cấp được xem như Đạt (G1), không còn được đề xuất hay duyệt mới.</summary>
     public const string Special = "SPECIAL";
+    /// <summary>Đạt: chắc thịt (cua thịt, cua cái non) hoặc có gạch (cua gạch, cua gạch dầu).</summary>
     public const string Grade1 = "G1";
+    /// <summary>Chưa đạt: chưa chắc thịt hoặc không có gạch; là dưới chuẩn, chỉ bán qua đơn có hoá đơn.</summary>
     public const string Below = "BELOW";
+    public const string Pass = Grade1;
 
     public static int SizeRank(string? size) => size switch { "M" => 1, "L" => 2, "XL" => 3, "XXL" => 4, _ => 0 };
-    public static int GradeRank(string? grade) => grade switch { Special => 2, Grade1 => 1, _ => 0 };
+    /// <summary>Hạng chỉ còn hai mức: đạt (1) và chưa đạt (0). Mã cũ SPECIAL tính như đạt.</summary>
+    public static int GradeRank(string? grade) => grade switch { Special or Grade1 => 1, _ => 0 };
+
+    /// <summary>Quy về hai mức đạt / chưa đạt: kết quả SPECIAL của bộ quy tắc cũ thành G1.</summary>
+    public static string? Normalize(string? grade) => grade == Special ? Grade1 : grade;
     public static bool IsSize(string? s) => s is "M" or "L" or "XL" or "XXL" or Out;
     public static bool IsGrade(string? g) => g is Special or Grade1 or Below;
 
@@ -48,17 +56,13 @@ public static class RoeAssessments
     public static bool IsRequiredFor(string crabType) => crabType is "RoeCrab" or "OilRoeCrab";
 
     /// <summary>
-    /// Hạng cuối tối đa được phép theo mức gạch QC phán quyết (chỉ áp dụng cho lô Cua gạch và Cua gạch dầu):
-    /// - RoeCrab: None (Gđ I–II) → BELOW; Low (Gđ III–IV, chưa thành thục) → G1; High (Gđ V, thành thục) → SPECIAL.
-    /// - OilRoeCrab: None (Gđ I–II, không có gạch) → BELOW; Low/High → SPECIAL (QC quyết định theo cảm quan gạch dầu).
+    /// Hạng cuối tối đa theo mức gạch QC phán quyết (lô Cua gạch và Cua gạch dầu). Phương án A: chỉ gạch nhiều (Gđ V, thành thục)
+    /// là "Có gạch" → được duyệt Đạt (G1); gạch ít (Gđ III–IV) và không có gạch đều là "Không có gạch" → Chưa đạt (BELOW).
     /// </summary>
     public static string? MaxAllowedGrade(string crabType, string? roeAssessment) => (crabType, roeAssessment) switch
     {
-        ("RoeCrab", None) => GradeLabels.Below,
-        ("RoeCrab", Low) => GradeLabels.Grade1,
-        ("RoeCrab", High) => GradeLabels.Special,
-        ("OilRoeCrab", None) => GradeLabels.Below,
-        ("OilRoeCrab", Low or High) => GradeLabels.Special,
+        ("RoeCrab" or "OilRoeCrab", None or Low) => GradeLabels.Below,
+        ("RoeCrab" or "OilRoeCrab", High) => GradeLabels.Grade1,
         _ => null,
     };
 
@@ -155,8 +159,8 @@ public static class GradeEngine
             {
                 cIndex = CIndex(input.WeightG, cl);
                 var cRules = rules.Where(r => r.RuleKind == "PhysicalFactor" && r.Metric == "CIndex").ToList();
-                cLevel = Classify(cRules, cIndex.Value) ?? GradeLabels.Below;
-                if (IsNear(cRules, cIndex.Value, nearThresholdPct)) holds.Add(HoldReasons.NearThreshold);
+                cLevel = GradeLabels.Normalize(Classify(cRules, cIndex.Value)) ?? GradeLabels.Below;
+                if (IsNearPassMark(cRules, cIndex.Value, nearThresholdPct)) holds.Add(HoldReasons.NearThreshold);
             }
             else holds.Add(HoldReasons.CaliperRequired);
         }
@@ -165,8 +169,8 @@ public static class GradeEngine
         var sensoryRules = rules.Where(r => r.RuleKind == "Sensory" && r.Metric == "EdgeBandMm").ToList();
         if (sensoryRules.Count > 0 && input.EdgeBandMm is { } band && !(aiUntrusted && input.ImageQuality is "Unusable"))
         {
-            sensory = Classify(sensoryRules, band);
-            if (IsNear(sensoryRules, band, nearThresholdPct)) holds.Add(HoldReasons.NearThreshold);
+            sensory = GradeLabels.Normalize(Classify(sensoryRules, band));
+            if (IsNearPassMark(sensoryRules, band, nearThresholdPct)) holds.Add(HoldReasons.NearThreshold);
         }
 
         var levels = new[] { cLevel, sensory }.Where(l => l is not null).ToList();
@@ -188,6 +192,13 @@ public static class GradeEngine
         var belowUpper = rule.UpperBound is not { } hi || x < hi || (upperIncl && x == hi);
         return aboveLower && belowUpper;
     }
+
+    /// <summary>
+    /// Cận ngưỡng của mức chất lượng chỉ tính ở mốc chia đạt / chưa đạt (cận của quy tắc BELOW). Mốc Đặc cấp–Cấp 1 của bộ quy tắc cũ
+    /// không còn đổi kết quả nên không giữ lại vì nó.
+    /// </summary>
+    public static bool IsNearPassMark(IEnumerable<GradeRule> rules, decimal x, decimal nearPct)
+        => IsNear(rules.Where(r => r.ResultLabel == GradeLabels.Below), x, nearPct);
 
     /// <summary>Số đo cách một ngưỡng không quá near% của ngưỡng đó thì vào Hold (BR-155: cận ngưỡng).</summary>
     public static bool IsNear(IEnumerable<GradeRule> rules, decimal x, decimal nearPct)

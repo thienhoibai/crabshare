@@ -88,7 +88,7 @@ void main() {
     expect(parseDecimal(' 8.25 '), 8.25);
     expect(parseDecimal(''), isNull);
     expect(formatNumber(318.6, 'g'), '318,6 g');
-    expect(specLabel('FAT-XL-G1'), 'Size XL · Cấp 1');
+    expect(specLabel('FAT-XL-G1'), 'Size XL · Đạt');
     expect(specLabel('SUBSTANDARD'), 'Dưới chuẩn');
     expect(specLabel('LE'), 'LE');
     expect(compareCodes('99', '100'), lessThan(0));
@@ -159,7 +159,7 @@ void main() {
     expect(repo.sessionReads, 2);
     expect(find.text('318,6 g'), findsOneWidget);
     expect(find.text('Size L'), findsOneWidget);
-    expect(find.text('Cấp 1'), findsOneWidget);
+    expect(find.text('Đạt'), findsOneWidget);
     expect(find.text('Số đo sát ngưỡng'), findsOneWidget);
     expect(find.text('Đèn trắng'), findsOneWidget);
     expect(find.text('Soi đỏ'), findsOneWidget);

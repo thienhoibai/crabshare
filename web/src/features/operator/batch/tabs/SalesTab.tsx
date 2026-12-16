@@ -11,11 +11,13 @@ import { CancelSaleDialog, DirectSaleDetail, FinalOrderDialog, InvoicedSaleDialo
 import { batchHref, enc, fmtKg } from '../../sales/common'
 import '../../sales/sales.css'
 import type { BatchTabProps } from '../types'
+import { useSizeName } from '../../../../shared/api/useSizeName'
 
 const SELLING = ['Sourcing', 'Harvesting', 'Selling', 'Liquidating']
 
 export default function SalesTab({ code, batch }: BatchTabProps) {
   const base = `/api/batches/${enc(code)}`
+  const sizeName = useSizeName(batch.crabType)
   const isP = batch.batchMode === 'P'
   const sellable = useGet<SellableCrab[]>(`${base}/sellable-crabs`)
   const sales = useGet<DirectSaleResponse[]>(`${base}/direct-sales`)
@@ -102,7 +104,7 @@ export default function SalesTab({ code, batch }: BatchTabProps) {
                   rowKey={(c) => c.crabCode}
                   columns={[
                     { key: 'code', header: 'Mã cua', cell: (c) => <b className="op-mono">{c.crabCode}</b> },
-                    { key: 'grade', header: 'Size và hạng', cell: (c) => <span className="op-inline"><StatusBadge kind="sizeCode" value={c.finalSize} /><StatusBadge kind="gradeCode" value={c.finalGrade} /></span> },
+                    { key: 'grade', header: 'Size và hạng', cell: (c) => <span className="op-inline">{c.finalSize && <OpBadge tone={c.finalSize === 'OUT' ? 'warn' : 'mute'}>{sizeName(c.finalSize)}</OpBadge>}<StatusBadge kind="gradeCode" value={c.finalGrade} /></span> },
                     { key: 'spec', header: 'Quy cách', cell: (c) => (c.isSubstandard ? <OpBadge tone="warn">Dưới chuẩn</OpBadge> : <span className="op-mono">{c.specCode ?? '—'}</span>) },
                     { key: 'weight', header: 'Khối lượng', num: true, cell: (c) => (c.weightG === null ? '—' : `${c.weightG} g`) },
                     { key: 'stock', header: 'Tồn', cell: (c) => <StatusBadge kind="crabInventory" value={c.inventoryStatus} /> },

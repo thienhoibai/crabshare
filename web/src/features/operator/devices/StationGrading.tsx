@@ -5,7 +5,7 @@ import { ConditionFormulaLink, GradingSource } from '../../../shared/ui/GradingS
 import { StationResultEvidence } from './StationResultEvidence'
 
 const gradeName = (value: string | null) => value == null ? 'Chưa có' :
-  ({ SPECIAL: 'Đặc cấp', G1: 'Cấp 1', BELOW: 'Dưới chuẩn', OUT: 'Ngoài quy cách' }[value] ?? value)
+  ({ SPECIAL: 'Đạt', G1: 'Đạt', BELOW: 'Chưa đạt', OUT: 'Ngoài quy cách' }[value] ?? value)
 const number = (value: number | null | undefined, digits = 2) =>
   value == null ? '—' : value.toLocaleString('vi-VN', { maximumFractionDigits: digits })
 

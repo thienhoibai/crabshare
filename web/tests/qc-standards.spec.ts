@@ -26,9 +26,8 @@ test('hiện chuẩn tham chiếu và bộ quy tắc đang áp dụng của từ
     /Khối lượng.*từ 300 tới dưới 350 g.*Size L/,
     /Khối lượng.*≥ 350 g.*Size XL/,
     /Chỉ tiêu/,
-    /Chỉ số C.*≥ 0[.,]66.*Đặc cấp/,
-    /Chỉ số C.*từ 0[.,]62 tới dưới 0[.,]66.*Cấp 1/,
-    /Chỉ số C.*< 0[.,]62.*Dưới chuẩn/,
+    /Chỉ số C.*≥ 0[.,]62.*Đạt/,
+    /Chỉ số C.*< 0[.,]62.*Chưa đạt/,
     /Chỉ tiêu/,
     /Còn sống.*Loại/,
     /An toàn thực phẩm.*Loại/,
@@ -44,9 +43,8 @@ test('hiện chuẩn tham chiếu và bộ quy tắc đang áp dụng của từ
     /Khối lượng.*từ 250 tới dưới 350 g.*Size L/,
     /Khối lượng.*≥ 350 g.*Size XL/,
     /Chỉ tiêu/,
-    /Dải mép khi soi đỏ.*< 2 mm.*Đặc cấp/,
-    /Dải mép khi soi đỏ.*từ 2 đến 4 mm.*Cấp 1/,
-    /Dải mép khi soi đỏ.*> 4 mm.*Dưới chuẩn/,
+    /Dải mép khi soi đỏ.*≤ 4 mm.*Đạt/,
+    /Dải mép khi soi đỏ.*> 4 mm.*Chưa đạt/,
   ])
 
   // Phiên bản và biên độ sát ngưỡng nằm sau nút giải thích.

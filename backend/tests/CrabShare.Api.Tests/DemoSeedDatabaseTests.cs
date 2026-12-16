@@ -94,7 +94,7 @@ public class DemoSeedDatabaseTests(DemoSeedFixture fixture) : IClassFixture<Demo
             Assert.Equal(40, await db.CrabUnits.CountAsync(c => c.BatchId == batch.BatchId && c.InventoryStatus == "Holding"));
             Assert.Equal(40, await db.BoxAssignments.CountAsync(a => a.BatchId == batch.BatchId && a.LeftAt == null));
             Assert.Equal(new[] { "RailCamera", "Station", "WaterSensor" }, await db.Devices.OrderBy(d => d.DeviceType).Select(d => d.DeviceType).ToListAsync());
-            Assert.True(await db.Offers.CountAsync(o => o.BatchId == batch.BatchId) >= 4);
+            Assert.True(await db.Offers.CountAsync(o => o.BatchId == batch.BatchId) >= 3);
             // Trại mẫu đã duyệt phải nhận được tiền giải ngân: đối tác đã xác minh, tên pháp lý khớp hồ sơ hộ nuôi (BR-012, BR-013).
             var farm = await db.Operators.SingleAsync(o => o.TaxCode == "2001234567");
             var draftHousehold = await db.Operators.SingleAsync(o => o.TaxCode == "099000000001");

@@ -10,6 +10,7 @@ import {
 import { ConditionFormulaLink, GradingSource } from '../../shared/ui/GradingSource'
 import { RoeSign } from '../../shared/ui/RoeSign'
 import { nearHits, num } from './qc'
+import { useSizeName } from '../../shared/api/useSizeName'
 
 const UNIT: Record<string, string> = { cm2: 'cm²', 'g/cm3': 'g/cm³' }
 const unit = (code: string) => UNIT[code] ?? code
@@ -26,6 +27,7 @@ export function DecisionCard({ decision: d, ruleSet, children, extra }: {
   const measured = useGet<SessionMeasurementsResponse>(`${sessionPath}/measurements`)
   const crab = useGet<CrabUnitResponse>(`/api/crab-units/${encodeURIComponent(d.crabCode)}`, undefined, { retry: false })
   const near = nearHits(d, ruleSet)
+  const sizeName = useSizeName(ruleSet?.crabType)
   const s = measured.data?.session
   const width = measured.data?.values.filter(v => v.metric === 'CarapaceWidthCm').at(-1)?.value
   const showCondition = d.cIndex != null || d.holdReasons.includes('CaliperRequired') || ruleSet?.rules.some(rule => rule.metric === 'CIndex')
@@ -63,7 +65,7 @@ export function DecisionCard({ decision: d, ruleSet, children, extra }: {
       <div className="qc-proposal">
         <span className="rd-eyebrow">Đề xuất phân hạng</span>
         <span className="op-inline">
-          {d.proposedSize ? <StatusBadge kind="sizeCode" value={d.proposedSize} /> : <OpBadge tone="warn">Chưa có size</OpBadge>}
+          {d.proposedSize ? <OpBadge tone={d.proposedSize === 'OUT' ? 'warn' : 'mute'}>{sizeName(d.proposedSize)}</OpBadge> : <OpBadge tone="warn">Chưa có size</OpBadge>}
           <GradingSource topic="size" />
         </span>
         <span className="op-inline">

@@ -9,27 +9,28 @@ import {
 } from '../../shared/ui/console'
 import { DecisionDialog } from './DecisionDialogs'
 import { FOOD_SAFETY, LIVE_STATUS, num } from './qc'
+import { useSizeName } from '../../shared/api/useSizeName'
 
-function FinalBadges({ d }: { d: GradeDecisionResponse }) {
+function FinalBadges({ d, sizeName }: { d: GradeDecisionResponse; sizeName: (s: string | null | undefined) => string }) {
   if (d.status !== 'Approved') return <StatusBadge kind="grade" value={d.status} />
   return (
     <>
-      <StatusBadge kind="sizeCode" value={d.finalSize} />
+      {d.finalSize && <OpBadge tone={d.finalSize === 'OUT' ? 'warn' : 'mute'}>{sizeName(d.finalSize)}</OpBadge>}
       <StatusBadge kind="gradeCode" value={d.finalGrade} />
       {d.roeAssessment && <StatusBadge kind="roeAssessment" value={d.roeAssessment} />}
-      {/* Hạng BELOW đã mang nhãn "Dưới chuẩn"; chỉ thêm nhãn khi dưới chuẩn vì ngoài cỡ. */}
+      {/* Hạng BELOW đã mang nhãn "Chưa đạt"; chỉ thêm nhãn khi dưới chuẩn vì ngoài cỡ. */}
       {d.isSubstandard && d.finalGrade !== 'BELOW' && <OpBadge tone="warn">Dưới chuẩn</OpBadge>}
     </>
   )
 }
 
 /** Một phiên bản quyết định: kết quả, lý do, ảnh; phần còn lại gấp trong "Chi tiết". */
-function Version({ d }: { d: GradeDecisionResponse }) {
+function Version({ d, sizeName }: { d: GradeDecisionResponse; sizeName: (s: string | null | undefined) => string }) {
   return (
     <article className="qc-version">
       <div className="op-between">
         <b>Phiên bản {d.versionNo}</b>
-        <span className="op-inline"><FinalBadges d={d} /></span>
+        <span className="op-inline"><FinalBadges d={d} sizeName={sizeName} /></span>
       </div>
       {(d.reason || d.sensoryNote) && <p>{[d.reason, d.sensoryNote].filter(Boolean).join(' · ')}</p>}
       {d.hasPhoto && (
@@ -57,6 +58,7 @@ function Version({ d }: { d: GradeDecisionResponse }) {
 function CrabHistory({ crabCode, crabType, onBack }: { crabCode: string; crabType?: string; onBack: () => void }) {
   const history = useGet<GradeDecisionResponse[]>(`/api/crab-units/${encodeURIComponent(crabCode)}/grade-decisions`)
   const [dialog, setDialog] = useState<'revise' | 'reject' | null>(null)
+  const sizeName = useSizeName(crabType)
   return (
     <OpPanel title={crabCode} action={<OpBtn variant="ghost" sm onClick={onBack}><ArrowLeft size={15} /> Danh sách</OpBtn>}>
       <QueryView query={history} empty="Con cua này chưa có quyết định">
@@ -65,7 +67,7 @@ function CrabHistory({ crabCode, crabType, onBack }: { crabCode: string; crabTyp
           const older = list.filter((d) => d !== current).reverse()
           return (
             <>
-              <Version d={current} />
+              <Version d={current} sizeName={sizeName} />
               {current.isCurrent && current.status === 'Approved' && (
                 <div className="qc-acts">
                   <OpBtn onClick={() => setDialog('revise')}><Pencil size={17} /> Đổi size, hạng</OpBtn>
@@ -74,7 +76,7 @@ function CrabHistory({ crabCode, crabType, onBack }: { crabCode: string; crabTyp
               )}
               {older.length > 0 && (
                 <OpMore label="Phiên bản trước" count={older.length}>
-                  {older.map((d) => <Version key={d.decisionNo} d={d} />)}
+                  {older.map((d) => <Version key={d.decisionNo} d={d} sizeName={sizeName} />)}
                 </OpMore>
               )}
               {dialog && <DecisionDialog kind={dialog} decision={current} crabType={crabType} onClose={() => setDialog(null)} />}
@@ -88,6 +90,7 @@ function CrabHistory({ crabCode, crabType, onBack }: { crabCode: string; crabTyp
 
 export function HandledDecisions({ decisions, bySpec, crabType }: { decisions: GradeDecisionResponse[]; bySpec: SpecCount[]; crabType?: string }) {
   const [crab, setCrab] = useState<string | null>(null)
+  const sizeName = useSizeName(crabType)
   if (crab) return <CrabHistory crabCode={crab} crabType={crabType} onBack={() => setCrab(null)} />
   if (decisions.length === 0) return <OpEmpty title="Chưa có con nào được duyệt hoặc loại" />
   return (
@@ -96,7 +99,7 @@ export function HandledDecisions({ decisions, bySpec, crabType }: { decisions: G
         {decisions.map((d) => (
           <button key={d.decisionNo} type="button" onClick={() => setCrab(d.crabCode)}>
             <span><b className="op-mono">{d.crabCode}</b><small>{num(d.weightG, 1)} g{d.versionNo > 1 ? ` · phiên bản ${d.versionNo}` : ''}</small></span>
-            <span className="qc-lines__end"><FinalBadges d={d} /></span>
+            <span className="qc-lines__end"><FinalBadges d={d} sizeName={sizeName} /></span>
           </button>
         ))}
       </div>

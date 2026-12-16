@@ -14,6 +14,7 @@ import {
 } from '../../../shared/ui/console'
 import { enc, fmtNum } from './common'
 import './sales.css'
+import { useSizeName } from '../../../shared/api/useSizeName'
 
 /** Lý do giữ lại mà người nuôi tự gỡ được bằng thước kẹp. */
 const CALIPER_HOLDS = ['CaliperRequired', 'ImageQuality', 'LowConfidence']
@@ -117,14 +118,15 @@ function waitingSteps(s: SessionResponse): FlowStep[] {
   ]
 }
 
-function Result({ d, weightG }: { d: GradeDecisionResponse; weightG: number | null }) {
+function Result({ d, weightG, crabType }: { d: GradeDecisionResponse; weightG: number | null; crabType?: string }) {
+  const sizeName = useSizeName(crabType)
   const size = d.finalSize ?? d.proposedSize
   const grade = d.finalGrade ?? d.proposedGrade
   return (
     <div className="os-item">
       <div className="op-between">
         <span className="op-big">
-          {[size ? label('sizeCode', size) : null, grade ? label('gradeCode', grade) : null].filter(Boolean).join(' · ') || 'Chưa đủ số đo'}
+          {[size ? sizeName(size) : null, grade ? label('gradeCode', grade) : null].filter(Boolean).join(' · ') || 'Chưa đủ số đo'}
           {weightG !== null && <small> {fmtNum(weightG)} g</small>}
         </span>
         <StatusBadge kind="grade" value={d.status} />
@@ -135,7 +137,7 @@ function Result({ d, weightG }: { d: GradeDecisionResponse; weightG: number | nu
 }
 
 /** Kết quả của một lượt đo; tự hỏi lại khi còn chờ trạm. */
-export function SessionView({ sessionNo, roe, onClose }: { sessionNo: string; /** Cua gạch cần thêm số đo dải mép khi soi đỏ. */ roe: boolean; onClose: () => void }) {
+export function SessionView({ sessionNo, roe, crabType, onClose }: { sessionNo: string; /** Cua gạch cần thêm số đo dải mép khi soi đỏ. */ roe: boolean; crabType?: string; onClose: () => void }) {
   const path = `/api/measurement-sessions/${enc(sessionNo)}`
   const data = useGet<SessionMeasurementsResponse>(`${path}/measurements`, undefined, {
     refetchInterval: (q) => (waitingFor(q.state.data?.session.status) ? 4000 : false),
@@ -157,7 +159,7 @@ export function SessionView({ sessionNo, roe, onClose }: { sessionNo: string; /*
             title={`Cua ${s.crabCode}`}
             action={<span className="op-inline"><StatusBadge kind="session" value={s.status} /><OpBtn sm variant="ghost" onClick={onClose}>Đóng</OpBtn></span>}
           >
-            {decision ? <Result d={decision} weightG={s.weightG} /> : s.status !== 'Cancelled' && <OpFlow steps={waitingSteps(s)} />}
+            {decision ? <Result d={decision} weightG={s.weightG} crabType={crabType} /> : s.status !== 'Cancelled' && <OpFlow steps={waitingSteps(s)} />}
 
             {(s.hasWhiteImage || s.hasRedImage) && (
               <div className="op-thumbs">

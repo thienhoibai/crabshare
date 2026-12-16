@@ -8,6 +8,7 @@ using CrabShare.Api.Common.Paging;
 using CrabShare.Api.Common.Parameters;
 using CrabShare.Api.Features.Batches;
 using CrabShare.Api.Features.Delivery;
+using CrabShare.Api.Features.Grading;
 
 using CrabShare.Api.Features.Parties;
 using CrabShare.Api.Features.Payments;
@@ -165,7 +166,7 @@ public sealed partial class PreorderService(AppDbContext db, ICurrentUser me, Ti
               || b.Status is "Sourcing" or "InProduction"
             : b.Status == "Sourcing" && b.PreorderDeadline > now;
 
-    private static int GradeRank(string grade) => grade == "SPECIAL" ? 2 : 1;
+    private static int GradeRank(string grade) => GradeLabels.GradeRank(grade);
 
     /// <summary>BR-087: số con quy đổi của dòng theo kg = kg ÷ khối lượng quy đổi mỗi con, làm tròn lên. BR-092: kg ước tính, giá trị ước tính.</summary>
     internal static SalesOrderLine NewLine(long batchId, Offer offer, PreorderLineRequest l, DateTimeOffset now)

@@ -59,7 +59,7 @@ public sealed class IncomingInspectionRequest
     [StringLength(300)] public string? ExternalScaleReason { get; set; }
     [StringLength(64)] public string? AssessmentSessionNo { get; set; }
     [RegularExpression("^(Approve|Regrade|Reject)$")] public string? AssessmentDecision { get; set; }
-    [RegularExpression("^(SPECIAL|G1|BELOW)$")] public string? ManualGrade { get; set; }
+    [RegularExpression("^(G1|BELOW)$")] public string? ManualGrade { get; set; }
     [RegularExpression("^(None|Low|High)$")] public string? RoeAssessment { get; set; }
     [StringLength(300)] public string? AssessmentReason { get; set; }
     [StringLength(300)] public string? Note { get; set; }
