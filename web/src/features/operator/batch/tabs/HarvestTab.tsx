@@ -5,11 +5,12 @@ import { useSearchParams } from 'react-router'
 import { Sprout } from '../../../../shared/ui/icons'
 import type { BatchGradingSummary, GradeDecisionResponse } from '../../../../shared/api/api.gen'
 import {
-  OpBadge, OpBtn, OpConfirm, OpEmpty, OpFacts, OpMore, OpPanel, OpTable, OpTabs, QueryView, StatusBadge, label, useGet, useSend,
+  OpBadge, OpBtn, OpEmpty, OpFacts, OpMore, OpPanel, OpTable, OpTabs, QueryView, StatusBadge, label, useGet,
 } from '../../../../shared/ui/console'
 import { OpenSessionForm, SessionView } from '../../sales/SessionPanel'
 import { enc, fmtNum } from '../../sales/common'
 import '../../sales/sales.css'
+import { HarvestSchedulePanel, StartHarvestDialog, useHarvestWindow } from './HarvestSchedule'
 import type { BatchTabProps } from '../types'
 
 type Filter = '' | 'Draft' | 'Hold' | 'Approved' | 'Rejected'
@@ -23,13 +24,8 @@ export default function HarvestTab({ code, batch }: BatchTabProps) {
 
   const summary = useGet<BatchGradingSummary>(`${base}/grading`)
   const decisions = useGet<GradeDecisionResponse[]>(`${base}/grade-decisions`)
-  const start = useSend<{ status: string }, void>('post', `${base}/start-harvest`, {
-    success: 'Đã bắt đầu thu hoạch.',
-    quietError: true,
-    onSuccess: () => setStarting(false),
-  })
-
   const canStart = batch.hasHolding && batch.status === 'InProduction'
+  const harvestWindow = useHarvestWindow(code, canStart)
   // Lô có lưu nuôi đo khi thu hoạch; Lô không lưu nuôi đo ngay sau khi nhận cua (BR-151).
   const canMeasure = batch.hasHolding ? batch.status === 'Harvesting' : batch.status === 'Sourcing' || batch.status === 'Selling'
   const roe = batch.crabType.includes('Roe')
@@ -46,11 +42,14 @@ export default function HarvestTab({ code, batch }: BatchTabProps) {
           <>
             {sessionNo && <SessionView key={sessionNo} sessionNo={sessionNo} roe={roe} onClose={() => openSession(null)} />}
 
-            {canStart && (
+            {canStart && (harvestWindow.data ? (
+              <HarvestSchedulePanel code={code} window={harvestWindow.data}
+                action={<OpBtn disabled={harvestWindow.data.tooEarly} onClick={() => setStarting(true)}><Sprout size={17} /> Bắt đầu thu hoạch</OpBtn>} />
+            ) : (
               <OpPanel accent title="Thu hoạch">
-                <div><OpBtn onClick={() => { start.reset(); setStarting(true) }}><Sprout size={17} /> Bắt đầu thu hoạch</OpBtn></div>
+                <div><OpBtn onClick={() => setStarting(true)}><Sprout size={17} /> Bắt đầu thu hoạch</OpBtn></div>
               </OpPanel>
-            )}
+            ))}
 
             {canMeasure && (
               <OpPanel title={sessionNo ? 'Đo con tiếp theo' : 'Đo cua'}>
@@ -122,19 +121,7 @@ export default function HarvestTab({ code, batch }: BatchTabProps) {
               </OpPanel>
             )}
 
-            {starting && (
-              <OpConfirm
-                title="Bắt đầu thu hoạch"
-                sub={`Lô ${code}`}
-                confirmLabel="Bắt đầu thu hoạch"
-                pending={start.isPending}
-                error={start.error}
-                onConfirm={() => start.mutate()}
-                onClose={() => setStarting(false)}
-              >
-                <p>Lô chuyển sang đang thu hoạch và không quay lại được.</p>
-              </OpConfirm>
-            )}
+            {starting && <StartHarvestDialog code={code} window={harvestWindow.data} onClose={() => setStarting(false)} />}
           </>
         )
       }}

@@ -7,6 +7,7 @@ using CrabShare.Api.Common.Auth;
 using CrabShare.Api.Common.Errors;
 using CrabShare.Api.Common.Paging;
 using CrabShare.Api.Common.Parameters;
+using CrabShare.Api.Features.Holding;
 using CrabShare.Api.Features.Parties;
 using CrabShare.Api.Infrastructure.Persistence;
 using CrabShare.Api.Infrastructure.Persistence.Entities;
@@ -244,7 +245,7 @@ public sealed class BatchService(AppDbContext db, ICurrentUser me, TimeProvider 
                     $"Số cua nuôi tối thiểu cho một lô là {MinModePPlannedQuantity} con.");
             if (!req.HasHolding)
                 throw new BusinessRuleException("batch.mode_p_requires_holding", "Lô hợp tác (chế độ P) bắt buộc nuôi lưu giữ trong hệ thống hộp RAS.");
-            var (minDays, maxDays) = req.CrabType == "FatteningMudCrab" ? ((short)15, (short)45) : ((short)12, (short)35);
+            var (minDays, maxDays) = HoldingRules.DayBounds(req.CrabType);
             if (req.HoldingDays is not { } holdingDays || holdingDays < minDays || holdingDays > maxDays)
                 throw new BusinessRuleException("batch.invalid_holding_days", $"Số ngày nuôi cho loại cua này phải từ {minDays} đến {maxDays} ngày.");
             sourcingLeadDays = ModePSourcingDays;
@@ -933,8 +934,10 @@ public sealed class BatchService(AppDbContext db, ICurrentUser me, TimeProvider 
         var actor = await ActorAsync(ct);
         if (actor.OperatorId is not { } operatorId)
             throw new ForbiddenException("batch.access_denied", "Bạn chưa thuộc hộ nuôi nào.");
+        var phaseStatuses = filter.PhaseStatusList();
         var query = db.Batches.AsNoTracking().Where(b => b.OperatorId == operatorId &&
             (filter.Status == null || b.Status == filter.Status) && (filter.BatchMode == null || b.BatchMode == filter.BatchMode));
+        if (phaseStatuses != null) query = query.Where(b => phaseStatuses.Contains(b.Status));
         var page = await query.OrderByDescending(b => b.BatchId).ToPagedAsync(paging, ct);
         var items = new List<BatchResponse>();
         foreach (var b in page.Items) items.Add(await ResponseAsync(b, ct, b.BatchMode == "P" && actor.IsOwner, includeCost: false));

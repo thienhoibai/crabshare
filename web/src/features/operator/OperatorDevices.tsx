@@ -31,7 +31,7 @@ function isWeighableBatch(b: BatchResponse): boolean {
 
 function StationDiagnostics() {
   return (
-    <OpPanel title="Kiểm thử hệ thống" lead="Dùng tại trạm khi cần kiểm tra phần cứng hoặc xem dữ liệu đang lưu trên Pi.">
+    <>
       <OpMore label="Kiểm tra ảnh soi gạch">
         <StationRoeReview />
       </OpMore>
@@ -51,11 +51,12 @@ function StationDiagnostics() {
           Máy tính cần nối mạng LAN của Pi. Các lượt cân cục bộ chưa gửi lên hệ thống được xem trong Lịch sử của trang Pi.
         </p>
       </OpMore>
-    </OpPanel>
+    </>
   )
 }
 
 function DeviceWorkspace({ devices }: { devices: DeviceResponse[] }) {
+  const otherDevices = devices.filter((d) => d.deviceType !== 'Station')
   const [params, setParams] = useSearchParams()
   const historyCode = (params.get('batch') ?? '').trim().toUpperCase()
   const [stationChoice, setStationChoice] = useState('')
@@ -84,12 +85,33 @@ function DeviceWorkspace({ devices }: { devices: DeviceResponse[] }) {
   const picker = station && workUrl && <><QueryView query={work}>{(current) =>
     <StationWorkPicker key={station.deviceCode + (current.id ?? '')} station={station} url={workUrl}
       current={current} batches={weighableBatches} onChanged={() => { setSessionNo(''); setParams({}); void work.refetch() }} />
-  }</QueryView>
-    <OpMore label="Lô thử nghiệm GradeAI">
-      {testBatch ? <p>{testBatch.title} · {testBatch.batchCode}</p> :
-        <OpBtn disabled={createTest.isPending} onClick={() => createTest.mutate({})}>Tạo lô thử nghiệm</OpBtn>}
-      <p>Chọn Phân hạng cua rồi chọn lô thử. QC được xem ảnh và kết quả của từng con.</p>
-    </OpMore></>
+  }</QueryView></>
+  const ownStation = station && !station.borrowed ? station : undefined
+  const testBatchTool = <OpMore label="Lô thử nghiệm GradeAI">
+    {testBatch ? <p>{testBatch.title} · {testBatch.batchCode}</p> :
+      <OpBtn disabled={createTest.isPending} onClick={() => createTest.mutate({})}>Tạo lô thử nghiệm</OpBtn>}
+    <p>Chọn Phân hạng cua rồi chọn lô thử. QC được xem ảnh và kết quả của từng con.</p>
+  </OpMore>
+  const toolsPanel = (idle: boolean) => (
+    <OpPanel title="Công cụ tại trạm" lead="Dùng tại trạm khi cần kiểm tra phần cứng hoặc xem dữ liệu đang lưu trên Pi." className="ga-tools">
+      {testBatchTool}
+      {idle && station && <OpMore label="Lịch sử cân theo lô"><Field label="Chọn lô để xem">
+        <Select value="" onChange={e => setParams({ batch: e.target.value })}><option value="">Chọn lô</option>
+          {allBatches.map(b => <option key={b.batchCode}>{b.batchCode}</option>)}
+        </Select></Field></OpMore>}
+      {idle && ownStation && <OpMore label={`Đổi Wi-Fi của thiết bị · Trạm ${ownStation.deviceCode}`}>
+        <StationWifi code={ownStation.deviceCode} embedded />
+      </OpMore>}
+      {localTools && <StationDiagnostics />}
+    </OpPanel>
+  )
+  const ownDevices = [...(ownStation ? [ownStation] : []), ...otherDevices]
+  const devicesPanel = ownDevices.length > 0 && (
+    <OpPanel title="Thiết bị của trại" lead={ownStation
+      ? `Ngày hiệu chuẩn trạm ghi trên hệ thống: ${formatDateTime(ownStation.lastCalibratedAt) || 'chưa có'}.` : undefined}>
+      <DeviceList devices={ownDevices} />
+    </OpPanel>
+  )
 
   const batch = useGet<BatchResponse>(
     activeBatchCode ? `/api/operators/me/batches/${encodeURIComponent(activeBatchCode)}` : null,
@@ -134,14 +156,9 @@ function DeviceWorkspace({ devices }: { devices: DeviceResponse[] }) {
       </Select></Field>}
       {station && <StationRuntime key={station.deviceCode} code={station.deviceCode} connectionOnly />}
       {picker}
-      {station ? <>
-        <OpMore label="Lịch sử cân theo lô"><Field label="Chọn lô để xem">
-          <Select value="" onChange={e => setParams({ batch: e.target.value })}><option value="">Chọn lô</option>
-            {allBatches.map(b => <option key={b.batchCode}>{b.batchCode}</option>)}
-          </Select></Field></OpMore>
-        {!station.borrowed && <><DeviceList devices={[station]} /><StationWifi code={station.deviceCode} /></>}
-      </> : <OpNote>Chưa đăng ký trạm cân.</OpNote>}
-      {localTools && <StationDiagnostics />}
+      {!station && <OpNote>Chưa đăng ký trạm cân.</OpNote>}
+      {toolsPanel(true)}
+      {devicesPanel}
     </>
   }
 
@@ -327,18 +344,8 @@ function DeviceWorkspace({ devices }: { devices: DeviceResponse[] }) {
         session={remeasure} stationCode={station.deviceCode} disabled={!readyBatch || !!activeOpen || !!runtimeReport?.state?.busy}
         onClose={() => setRemeasure(null)} onOpened={setSessionNo} />}
 
-      {station && !station.borrowed && (
-        <>
-          <OpPanel title="Thông tin đăng ký và hiệu chuẩn trạm">
-            <p className="rd-muted">
-              Ngày hiệu chuẩn ghi trên hệ thống: {formatDateTime(station.lastCalibratedAt) || 'chưa có'}.
-            </p>
-            <DeviceList devices={[station]} />
-          </OpPanel>
-        </>
-      )}
-
-      {localTools && <StationDiagnostics />}
+      {toolsPanel(false)}
+      {devicesPanel}
     </>
   )
 }
@@ -350,10 +357,6 @@ export default function OperatorDevices() {
   const racks = useMemo(
     () => summarizeRacksForPairing(boxLayout.data?.items ?? [], devices.data ?? []),
     [boxLayout.data?.items, devices.data],
-  )
-  const otherDevices = useMemo(
-    () => (devices.data ?? []).filter((d) => d.deviceType !== 'Station'),
-    [devices.data],
   )
 
   return (
@@ -369,11 +372,6 @@ export default function OperatorDevices() {
         ) : undefined}
       />
       <QueryView query={devices}>{(rows) => <DeviceWorkspace devices={rows} />}</QueryView>
-      {otherDevices.length > 0 && (
-        <OpPanel title="Camera chạy dàn và cảm biến">
-          <DeviceList devices={otherDevices} />
-        </OpPanel>
-      )}
       {showPairCamera && (
         <PairRailCameraDialog
           racks={racks}

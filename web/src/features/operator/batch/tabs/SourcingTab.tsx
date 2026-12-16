@@ -254,7 +254,7 @@ function ReceiptDialog({ order, maxCount, usableBoxes, remoteQuota, onCreated, o
       )}
       {inspectionMode === 'Remote' && (
         <OpNote tone="info">
-          Dành cho phiếu nhỏ lẻ / thả bù sau khi đã kiểm OnSite đạt chuẩn: tự cân trên GradeAI (hoặc cân ngoài kèm ảnh chụp trực tiếp trong app thấy rõ cua, đủ 2 càng, số cân và GPS tại trại), thả tạm hộp rồi gửi QC duyệt trong {remoteQuota?.slaHours ?? 24} giờ.
+          Dành cho phiếu nhỏ lẻ / bổ sung sau khi đã kiểm OnSite đạt chuẩn: tự cân trên GradeAI (hoặc cân ngoài kèm ảnh chụp trực tiếp trong app thấy rõ cua, đủ 2 càng, số cân và GPS tại trại), thả tạm hộp rồi gửi QC duyệt trong {remoteQuota?.slaHours ?? 24} giờ.
         </OpNote>
       )}
       {noneLeft && (

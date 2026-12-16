@@ -46,7 +46,7 @@ public sealed record GradeAiLabelsResponse(string Prefix, int Assigned);
 /// trạm gắn bản tin vào lượt đo đang mở của chính nó; mỗi lượt đo nhận đúng một bản tin.
 /// </summary>
 public sealed class MeasurementSessionService(AppDbContext db, ICurrentUser me, TimeProvider clock, IAuditLog audit, BatchAccess access,
-    PartyDirectory parties)
+    PartyDirectory parties, CrabShare.Api.Features.Holding.HarvestScheduleService? schedule = null)
 {
     public async Task<PagedResult<SessionResponse>> HistoryAsync(string batchCode, PageQuery paging, string? search, string? status,
         string? stationCode, CancellationToken ct)
@@ -122,23 +122,35 @@ public sealed class MeasurementSessionService(AppDbContext db, ICurrentUser me, 
     }
 
     /// <summary>BR-150: Lô có lưu nuôi chuyển Harvesting khi người nuôi bắt đầu thu hoạch; từ lúc này từng con được đưa qua trạm đo.</summary>
-    public async Task<string> StartHarvestAsync(string code, CancellationToken ct)
-        => await db.InTransactionAsync(async () =>
+    /// <remarks>Chưa đủ số ngày nuôi tối thiểu thì bị chặn; sớm hơn ngưỡng cho phép thì phải có lý do và ảnh (xem <see cref="CrabShare.Api.Features.Holding.HarvestScheduleService"/>).</remarks>
+    public async Task<string> StartHarvestAsync(string code, CancellationToken ct, CrabShare.Api.Features.Holding.StartHarvestRequest? req = null)
+    {
+        if (req is not null) BatchService.Validate(req);
+        Batch? started = null;
+        CrabShare.Api.Infrastructure.Persistence.Entities.HoldingScheduleChange? early = null;
+        var status = await db.InTransactionAsync(async () =>
         {
             await audit.LockAsync(ct);
             var batch = await access.OperateAsync(code, ct, lockRow: true);
             if (!batch.HasHolding || batch.Status != "InProduction")
                 throw new BusinessRuleException("grading.harvest_not_allowed", "Chỉ Lô có lưu nuôi đang nuôi mới bắt đầu thu hoạch.");
             var now = clock.GetUtcNow();
+            if (schedule is not null) early = await schedule.CheckEarlyHarvestAsync(batch, req, now, ct);
+            started = batch;
             batch.Status = "Harvesting";
             batch.HarvestStartedAt = now;
             batch.UpdatedAt = now;
             var holding = await db.HoldingOperations.SingleOrDefaultAsync(h => h.BatchId == batch.BatchId, ct);
             if (holding is not null) holding.Status = "Harvesting";
             await db.SaveChangesAsync(ct);
-            await audit.WriteAsync("batch", batch.BatchId, "start_harvest", new { status = "InProduction" }, new { batch.Status, harvestStartedAt = now }, ct);
+            await audit.WriteAsync("batch", batch.BatchId, "start_harvest", new { status = "InProduction" },
+                new { batch.Status, harvestStartedAt = now, daysEarly = early?.Days, early?.ReasonCode, early?.ReasonNote, early?.EvidenceId }, ct);
             return batch.Status;
         }, ct);
+        if (schedule is not null && early is not null && started is not null)
+            await schedule.NotifyEarlyHarvestAsync(started, early, ct);
+        return status;
+    }
 
     public Task<SessionResponse> OpenAsync(OpenSessionRequest req, CancellationToken ct)
         => OpenCoreAsync(req, null, ct);

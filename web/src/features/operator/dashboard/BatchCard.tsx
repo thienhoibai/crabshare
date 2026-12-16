@@ -91,10 +91,12 @@ export default function BatchCard({
   ].filter(Boolean).join(' · ') : ''
 
   const start = period ? dayStart(farmDay(period.stockedAt)) : 0
-  const total = batch.holdingDays ?? (period ? Math.round((dayStart(period.expectedEndDate) - start) / dayMs) : 0)
+  // Ngày đến hạn có thể dời khi được gia hạn, nên ưu tiên ngày dự kiến của đợt lưu nuôi hơn số ngày khai lúc tạo Lô.
+  const total = period ? Math.round((dayStart(period.expectedEndDate) - start) / dayMs) : batch.holdingDays ?? 0
   const end = period?.actualEndAt ? farmDay(period.actualEndAt) : today
   const elapsed = period ? Math.max(1, Math.floor((dayStart(end) - start) / dayMs) + 1) : 0
   const remaining = total > 0 ? Math.max(0, total - elapsed) : null
+  const overdue = batch.status === 'InProduction' && total > 0 && !period?.actualEndAt ? Math.max(0, elapsed - 1 - total) : 0
 
   const nearHarvest = batch.status === 'InProduction' && remaining !== null && remaining <= 3
   const metaText = [
@@ -125,8 +127,10 @@ export default function BatchCard({
           )}
           <div className="farm-batch__facts">
             <div>
-              <span>Còn lại</span>
-              <b>{remaining === null ? '—' : remaining === 0 ? 'Đến hạn thu hoạch' : `${remaining} ngày`}</b>
+              <span>{overdue > 0 ? 'Quá hạn' : 'Còn lại'}</span>
+              <b className={overdue > 0 ? 'op-danger' : undefined}>
+                {overdue > 0 ? `${overdue} ngày` : remaining === null ? '—' : remaining === 0 ? 'Đến hạn thu hoạch' : `${remaining} ngày`}
+              </b>
             </div>
             <div>
               <span>Thu hoạch dự kiến</span>

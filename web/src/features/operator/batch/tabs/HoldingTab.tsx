@@ -1,5 +1,5 @@
 /* Tab Lưu nuôi của một Lô (WF-05, BR-104…111, 120–128): sơ đồ hộp là chính, bấm một hộp để xem con cua hoặc xếp cua vào hộp trống.
-   GET /api/batches/{code}/holding, /boxes, /crab-units. Xếp hộp và thả bù ở AssignBoxDialog; sự kiện và chuyển hộp ở CrabDetailModal.
+   GET /api/batches/{code}/holding, /boxes, /crab-units. Xếp hộp ở AssignBoxDialog (thả bù chỉ còn cho Lô cũ có quỹ dự phòng hao hụt); sự kiện và chuyển hộp ở CrabDetailModal.
    Danh sách từng con và thông tin đợt lưu nuôi nằm trong khối gấp. */
 import { lazy, Suspense, useEffect, useMemo, useState } from 'react'
 import { useQueryClient } from '@tanstack/react-query'
@@ -85,6 +85,8 @@ export default function HoldingTab({ code, batch: b }: BatchTabProps) {
   const [assigning, setAssigning] = useState<{ slot?: string; replaces?: string } | null>(null)
 
   const all = useMemo(() => crabs.data ?? [], [crabs.data])
+  // Nghiệp vụ đã bỏ thả bù: chỉ Lô cũ còn quỹ dự phòng hao hụt (hoặc đã thả bù) mới hiện thao tác và số liệu thả bù.
+  const legacyRestock = (holding.data?.maxRestock ?? plannedMaxRestock(b) ?? 0) > 0 || all.some((c) => !!c.replacesCrabCode)
   const { replacedCodes, restockSlots } = useMemo(() => {
     const replacedCodes = new Set(all.map((c) => c.replacesCrabCode))
     // Hộp có con đã chết mà chưa thả bù: hộp cuối cùng của con đó.
@@ -321,7 +323,9 @@ export default function HoldingTab({ code, batch: b }: BatchTabProps) {
         { label: 'Đang ở hộp', value: `${boxedCount} con`, tone: 'ok' },
         { label: 'Chờ xếp hộp', value: `${waiting} con`, tone: waiting ? 'info' : undefined },
         { label: 'Đã chết', value: `${h?.dead ?? all.filter((c) => c.inventoryStatus === 'Dead').length} con`, tone: h?.dead ? 'danger' : undefined },
-        { label: 'Đã thả bù', value: maxRestock !== null ? `${restocked} / ${maxRestock}` : '—', tone: maxRestock !== null && maxRestock > 0 && restocked >= maxRestock ? 'warn' : undefined },
+        ...(legacyRestock
+          ? [{ label: 'Đã thả bù', value: maxRestock !== null ? `${restocked} / ${maxRestock}` : '—', tone: maxRestock !== null && maxRestock > 0 && restocked >= maxRestock ? 'warn' as const : undefined }]
+          : []),
       ]} />
 
       {pendingVerifyCount > 0 && (
@@ -332,7 +336,7 @@ export default function HoldingTab({ code, batch: b }: BatchTabProps) {
 
       <OpPanel
         title="Hộp của Lô"
-        subtitle="Chọn hộp để xem cua, ghi sự kiện, chuyển hộp hoặc xếp cua. Hộp đỏ có cua chết chưa thả bù."
+        subtitle={`Chọn hộp để xem cua, ghi sự kiện, chuyển hộp hoặc xếp cua. Hộp đỏ có cua chết${legacyRestock ? ' chưa thả bù' : ''}.`}
         action={canBox && waiting > 0 && <OpBtn sm onClick={() => setAssigning({})}><PackagePlus size={15} /> Xếp cua vào hộp</OpBtn>}
       >
         {canBox && (rackScans.length > 0 || scanningRack || scanDoneMsg || scanError) && (
@@ -460,7 +464,7 @@ export default function HoldingTab({ code, batch: b }: BatchTabProps) {
                       const pendingVerify = !!box.crabCode && pendingVerifySlots.has(box.slotCode)
                       const smallText = box.crabCode
                         ? (pendingVerify && needsPhoto ? 'Chờ quét & duyệt' : pendingVerify ? 'Chờ QC duyệt' : needsPhoto ? 'Chờ quét ảnh' : label('crabCondition', box.crabCondition))
-                        : needsRestock ? 'Chờ thả bù' : box.slotStatus === 'Maintenance' ? 'Bảo trì' : 'Trống'
+                        : needsRestock ? (legacyRestock ? 'Chờ thả bù' : 'Cua chết') : box.slotStatus === 'Maintenance' ? 'Bảo trì' : 'Trống'
                       return (
                         <button
                           key={box.slotCode}
@@ -522,7 +526,7 @@ export default function HoldingTab({ code, batch: b }: BatchTabProps) {
               { label: 'Ngày thả đầu tiên', value: formatDate(h.stockedAt) },
               { label: 'Dự kiến kết thúc', value: formatDate(h.expectedEndDate) },
               { label: 'Kết thúc thực tế', value: formatDateTime(h.actualEndAt) },
-              { label: 'Hạn thả bù', value: `${b.restockCutoffDays} ngày đầu` },
+              ...(legacyRestock ? [{ label: 'Hạn thả bù', value: `${b.restockCutoffDays} ngày đầu` }] : []),
               { label: 'Đã nhận vào tồn', value: `${h.received} con` },
               { label: 'Cách nuôi', value: h.method },
               { label: 'Mã đợt', value: <span className="op-mono">{h.holdingCode}</span> },
@@ -536,13 +540,13 @@ export default function HoldingTab({ code, batch: b }: BatchTabProps) {
           crabCode={viewing}
           boxes={boxes.data ?? []}
           replaced={replacedCodes.has(viewing)}
-          canRestock={canBox}
+          canRestock={canBox && legacyRestock}
           onRestock={(dead) => { setViewing(null); setAssigning({ replaces: dead }) }}
           onClose={() => setViewing(null)}
         />
       )}
       {assigning && (
-        <AssignBoxDialog code={code} boxes={boxes.data ?? []} crabs={all} presetSlot={assigning.slot} presetReplaces={assigning.replaces} onClose={() => setAssigning(null)} />
+        <AssignBoxDialog code={code} boxes={boxes.data ?? []} crabs={all} presetSlot={assigning.slot} presetReplaces={assigning.replaces} allowRestock={legacyRestock} onClose={() => setAssigning(null)} />
       )}
     </>
   )

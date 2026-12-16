@@ -57,7 +57,7 @@ export function ContributionsTab({ detail }: { detail: PortfolioDetail }) {
           { label: 'Ngày thả cua', value: formatDate(b.stockedAt) },
           { label: 'Ngày nuôi', value: b.dayOfCycle !== null ? `${b.dayOfCycle} / ${b.cycleDays}` : null },
           { label: 'Thu hoạch theo kế hoạch', value: formatDate(b.expectedHarvestDate) },
-          { label: 'Đã thả bù', value: progress.data?.restockedCrabs },
+          ...(progress.data?.restockedCrabs ? [{ label: 'Đã thả bù', value: progress.data.restockedCrabs }] : []),
           { label: 'Đã phân hạng', value: progress.data?.gradedCrabs },
         ]} />
       </OpMore>

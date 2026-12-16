@@ -1,6 +1,7 @@
 using CrabShare.Api.Common.Auditing;
 using CrabShare.Api.Common.Auth;
 using CrabShare.Api.Common.Errors;
+using CrabShare.Api.Features.Holding;
 using CrabShare.Api.Infrastructure.Persistence;
 using CrabShare.Api.Infrastructure.Persistence.Entities;
 using CrabShare.SettlementEngine;
@@ -61,7 +62,7 @@ public sealed class SettlementService(AppDbContext db, ICurrentUser me, IAuditLo
                     break;
                 case "T":
                     // BR-200: kết quả thương vụ = doanh thu thực thu − giá vốn mua cua − chi phí trực tiếp thực tế có chứng từ.
-                    deductible = figures.PurchaseCost + figures.ActualCostExceptSeed;
+                    deductible = figures.PurchaseCost + figures.ActualCostExceptSeed - figures.OverdueCost;
                     pool = figures.Revenue - deductible;
                     break;
                 default:
@@ -92,7 +93,7 @@ public sealed class SettlementService(AppDbContext db, ICurrentUser me, IAuditLo
             settlement.LockedStandardCost = deductible;
             settlement.StandardCostDeductible = figures.StandardDeductible;
             settlement.ActualCostTotal = figures.ActualCost;
-            settlement.ExcludedFaultCost = 0;
+            settlement.ExcludedFaultCost = figures.OverdueCost;
             settlement.DisbursedTotal = figures.Disbursed;
             settlement.UndisbursedCost = batch.BatchMode == "P" ? Math.Max(0, deductible - figures.Disbursed) : 0;
             settlement.CustomerRefunds = figures.Refunds;
@@ -140,15 +141,20 @@ public sealed class SettlementService(AppDbContext db, ICurrentUser me, IAuditLo
 
     internal sealed record Figures(long Revenue, IReadOnlyDictionary<string, long> RevenueByType, long SalesRevenue, long Refunds, decimal FeeRatePct,
         long StandardDeductible, long ActualCost, long ActualCostExceptSeed, long PurchaseCost, long Disbursed, long Deductible, int Received, int Dead,
-        decimal SurvivalPct, decimal RemunerationPct);
+        decimal SurvivalPct, decimal RemunerationPct, long OverdueCost = 0, int OverdueDays = 0);
 
-    // Giữ dòng thu gốc để kiểm toán. Mỗi lệnh hoàn tiền hàng thành công chỉ góp một dòng âm.
+    // Giữ dòng thu gốc để kiểm toán. Mỗi lệnh hoàn tiền cho hàng đã ghi doanh thu (bán lại trả trước, khiếu nại sau khi đơn mất cọc)
+    // thành công chỉ góp một dòng âm, cộng vào đúng loại doanh thu của đơn.
     private Task<Dictionary<string, long>> RevenueByTypeAsync(long batchId, CancellationToken ct)
     {
         var sales = db.RevenueLines.Where(r => r.BatchId == batchId).Select(r => new { r.SourceType, r.Amount });
         var refunds = db.PaymentInstructions.Where(i => i.BatchAccount.BatchId == batchId && i.RefundsResaleGoods
                 && i.InstructionType == "Refund" && i.Status == "Succeeded")
-            .Select(i => new { SourceType = "InvoicedSale", Amount = -i.Amount });
+            .Select(i => new
+            {
+                SourceType = i.Order != null && i.Order.OrderType == "PreOrder" ? "PreOrderDelivered" : "InvoicedSale",
+                Amount = -i.Amount,
+            });
         return sales.Concat(refunds).GroupBy(r => r.SourceType).Select(g => new { g.Key, Amount = g.Sum(r => r.Amount) })
             .ToDictionaryAsync(r => r.Key, r => (long)r.Amount, ct);
     }
@@ -175,9 +181,14 @@ public sealed class SettlementService(AppDbContext db, ICurrentUser me, IAuditLo
             .ToListAsync(ct);
         var actual = (long)costRows.Where(c => c.Documented).Sum(c => c.Amount);
         var actualExceptSeed = (long)costRows.Where(c => c.Documented && c.Category != "Seed").Sum(c => c.Amount);
+        var (overdueDays, overdueCost) = await OverdueCostAsync(batch, ct);
         var purchases = await PurchaseSourcesAsync(batch.BatchId, ct);
         var purchase = purchases.Sum(p => p.Amount);
-        var deductible = batch.SettlementBasis == "ActualCost" ? actual : standard;
+        // Lưu nuôi quá hạn mà không có gia hạn được duyệt: chi phí vận hành phát sinh trong những ngày quá hạn do người nuôi chịu.
+        // Theo chi phí chuẩn thì phần trừ đã cố định nên khoản này tự nằm ở người nuôi; chỉ cần loại khi trừ theo chi phí thực tế (P) hoặc thương vụ (T).
+        var excludesOverdue = batch.BatchMode == "T" || (batch.BatchMode == "P" && batch.SettlementBasis == "ActualCost");
+        if (!excludesOverdue) overdueCost = 0;
+        var deductible = batch.SettlementBasis == "ActualCost" ? actual - overdueCost : standard;
         if (batch.LiquidationStartedAt is not null)
         {
             // BR-210 (cách tính còn mở, mục 8): khi thanh lý sớm, người nuôi chỉ được tính phần đã giải ngân và phần chi phí đã phát sinh
@@ -196,7 +207,31 @@ public sealed class SettlementService(AppDbContext db, ICurrentUser me, IAuditLo
             : tiers.FirstOrDefault(t => survival >= t.SurvivalFromPct && (survival < t.SurvivalToPct || (t.SurvivalToPct >= 100 && survival <= 100)))?.RatePct
               ?? tiers.First().RatePct;
         return new Figures(revenue, byType, revenue - byType.GetValueOrDefault("ForfeitedDeposit"), refunds, batch.PlatformFeeRatePct ?? 0, standard, actual,
-            actualExceptSeed, purchase, disbursed, deductible, received, dead, survival, rate);
+            actualExceptSeed, purchase, disbursed, deductible, received, dead, survival, rate, overdueCost, overdueDays);
+    }
+
+    private static readonly string[] RunningCostCategories = ["Feed", "Utilities", "Labour"];
+
+    /// <summary>
+    /// Số ngày lưu nuôi quá hạn (sau ngày đến hạn, đã gồm gia hạn được duyệt, tới ngày bắt đầu thu hoạch) và chi phí vận hành
+    /// có chứng từ phát sinh trong những ngày đó.
+    /// </summary>
+    internal async Task<(int Days, long Cost)> OverdueCostAsync(Batch batch, CancellationToken ct)
+    {
+        var holding = await db.HoldingOperations.AsNoTracking().Where(h => h.BatchId == batch.BatchId)
+            .OrderByDescending(h => h.StockedAt).Select(h => new { h.ExpectedEndDate, h.ActualEndAt }).FirstOrDefaultAsync(ct);
+        if (holding is null) return (0, 0);
+        var endAt = batch.HarvestStartedAt ?? holding.ActualEndAt ?? Now();
+        var lastDay = HoldingRules.VnDay(endAt);
+        var due = holding.ExpectedEndDate;
+        var days = Math.Max(0, lastDay.DayNumber - due.DayNumber);
+        if (days == 0) return (0, 0);
+        var cost = await db.CostActuals.AsNoTracking()
+            .Where(c => c.BatchId == batch.BatchId && c.IncurredOn > due && c.IncurredOn <= lastDay && (c.DocumentEvidenceId != null || c.DocumentRef != null))
+            .Join(db.StandardCostItems, c => c.CostItemId, i => i.CostRecordId, (c, i) => new { c.Amount, i.Category })
+            .Where(r => RunningCostCategories.Contains(r.Category))
+            .SumAsync(r => (decimal?)r.Amount, ct) ?? 0;
+        return (days, (long)cost);
     }
 
     // ---------- Xem ----------
@@ -236,7 +271,8 @@ public sealed class SettlementService(AppDbContext db, ICurrentUser me, IAuditLo
             select new SettlementRevenueSource(r.SourceType, o.OrderNo, (long)r.Amount, r.RecognizedAt)).ToListAsync(ct);
         var refunds = await db.PaymentInstructions.AsNoTracking()
             .Where(i => i.BatchAccount.BatchId == batch.BatchId && i.InstructionType == "Refund" && i.RefundsResaleGoods && i.Status == "Succeeded")
-            .Select(i => new SettlementRevenueSource("InvoicedSale", i.Order != null ? i.Order.OrderNo : "Lệnh hoàn " + i.PaymentRecordId,
+            .Select(i => new SettlementRevenueSource(i.Order != null && i.Order.OrderType == "PreOrder" ? "PreOrderDelivered" : "InvoicedSale",
+                i.Order != null ? i.Order.OrderNo : "Lệnh hoàn " + i.PaymentRecordId,
                 -(long)i.Amount, i.CompletedAt ?? i.UpdatedAt)).ToListAsync(ct);
         var costs = await db.StandardCostItems.AsNoTracking()
             .Where(i => i.CostVersion.BatchId == batch.BatchId && i.CostVersion.Status == "Locked" && (i.CostBearer == null || i.CostBearer == "Batch"))

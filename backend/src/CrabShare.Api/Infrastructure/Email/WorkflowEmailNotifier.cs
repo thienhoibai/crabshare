@@ -29,6 +29,9 @@ public interface IWorkflowEmailNotifier
 
     Task NotifyBatchStartedSellingAsync(long operatorId, string batchCode, CancellationToken ct);
 
+    /// <summary>Lịch thu hoạch: thu hoạch sớm, đến hạn, quá hạn, chạm số ngày tối đa, gia hạn. Mỗi bên nhận nội dung riêng.</summary>
+    Task NotifyHarvestScheduleAsync(HarvestNotice notice, CancellationToken ct) => Task.CompletedTask;
+
     /// <summary>Một bên vừa ký hợp đồng góp vốn: báo bên kia (còn chờ chữ ký của họ, hoặc hợp đồng đã đủ chữ ký).</summary>
     Task NotifyContractSignedAsync(long contractId, string signerRole, bool fullySigned, CancellationToken ct) => Task.CompletedTask;
 
@@ -53,6 +56,12 @@ public interface IWorkflowEmailNotifier
 /// Gửi email thông báo cho các sự kiện nghiệp vụ chính trên toàn nền tảng CrabShare.
 /// Mọi lời gọi phải đặt SAU KHI transaction DB đã commit và lỗi SMTP không bao giờ làm hỏng nghiệp vụ chính.
 /// </summary>
+public enum HarvestNoticeKind { EarlyHarvest, DueToday, Overdue, OverdueEscalated, MaxReached, ExtensionRequested, ExtensionApproved, ExtensionRejected }
+
+/// <summary>Một thông báo lịch thu hoạch. <c>Days</c>: số ngày sớm, số ngày quá hạn hoặc số ngày gia hạn; <c>Date</c>: ngày đến hạn (mới).</summary>
+public sealed record HarvestNotice(long BatchId, string BatchCode, long OperatorId, HarvestNoticeKind Kind, int Days, DateOnly Date, string? Reason,
+    bool ToOperator, bool ToAdmins, bool ToInvestors, bool ToBuyers);
+
 public sealed class WorkflowEmailNotifier(
     AppDbContext db,
     IEmailSender email,
@@ -608,6 +617,116 @@ public sealed class WorkflowEmailNotifier(
         {
             log.LogWarning(ex, "Lỗi chuẩn bị email cập nhật khiếu nại {ClaimNo}", claimNo);
         }
+    }
+
+    public async Task NotifyHarvestScheduleAsync(HarvestNotice n, CancellationToken ct)
+    {
+        try
+        {
+            var code = EmailTemplateRenderer.MaskCode(n.BatchCode);
+            var date = n.Date.ToString("dd/MM/yyyy", Vi);
+            var reason = string.IsNullOrWhiteSpace(n.Reason) ? "" : $" Lý do: {n.Reason}.";
+            var batchUrl = $"{BaseUrl()}/operator/batches/{Uri.EscapeDataString(n.BatchCode)}";
+
+            if (n.ToOperator && await OwnerEmailAsync(n.OperatorId, ct) is { } owner)
+            {
+                var buyer = n.Kind == HarvestNoticeKind.OverdueEscalated ? await OfftakeBuyerAsync(n.BatchId, ct) : null;
+                var call = buyer is null ? "" : $" Hãy gọi báo bên cam kết thu mua {buyer} về ngày có hàng mới.";
+                var (tone, badge, subject, heading, detail) = n.Kind switch
+                {
+                    HarvestNoticeKind.DueToday => (EmailTone.Brand, "Đến hạn thu hoạch", $"[CrabShare] Lô {code} đến hạn thu hoạch hôm nay",
+                        $"Lô {code} đến hạn thu hoạch ngày {date}", "Bắt đầu thu hoạch trong hôm nay, hoặc xin gia hạn nếu cua chưa đạt cỡ."),
+                    HarvestNoticeKind.Overdue => (EmailTone.Warning, "Quá hạn thu hoạch", $"[CrabShare] Lô {code} quá hạn thu hoạch {n.Days} ngày",
+                        $"Lô {code} đã quá hạn thu hoạch {n.Days} ngày", $"Ngày đến hạn là {date}. Bắt đầu thu hoạch hoặc xin gia hạn."),
+                    HarvestNoticeKind.OverdueEscalated => (EmailTone.Danger, "Đã báo Admin và nhà đầu tư", $"[CrabShare] Lô {code} quá hạn {n.Days} ngày, đã báo Admin",
+                        $"Lô {code} quá hạn thu hoạch {n.Days} ngày", $"Admin, nhà đầu tư và khách đặt trước đã được báo.{call}"),
+                    HarvestNoticeKind.MaxReached => (EmailTone.Danger, "Chạm số ngày nuôi tối đa", $"[CrabShare] Lô {code} phải thu hoạch ngay",
+                        $"Lô {code} đã nuôi {n.Days} ngày, chạm mức tối đa", "Bắt đầu thu hoạch ngay. Admin đã nhận cảnh báo khẩn."),
+                    HarvestNoticeKind.ExtensionApproved => (EmailTone.Success, "Gia hạn được duyệt", $"[CrabShare] Lô {code} được gia hạn {n.Days} ngày",
+                        $"Lô {code} được gia hạn đến {date}", "Khách đặt trước và nhà đầu tư đã được báo ngày mới." + reason.Replace("Lý do", "Ghi chú của Admin")),
+                    HarvestNoticeKind.ExtensionRejected => (EmailTone.Warning, "Gia hạn bị từ chối", $"[CrabShare] Đề nghị gia hạn Lô {code} bị từ chối",
+                        $"Lô {code} vẫn đến hạn ngày {date}", "Admin không duyệt gia hạn." + reason.Replace("Lý do", "Lý do từ chối")),
+                    _ => (EmailTone.Brand, "Lịch thu hoạch", $"[CrabShare] Lịch thu hoạch Lô {code}", $"Lô {code}", reason.Trim()),
+                };
+                await SendSafeAsync(owner, "Lịch thu hoạch", tone, badge, subject, heading, detail, "Mở Lô", batchUrl, ct);
+            }
+
+            if (n.ToAdmins)
+            {
+                var (subject, heading, detail, url) = n.Kind switch
+                {
+                    HarvestNoticeKind.EarlyHarvest => ($"[CrabShare] Lô {code} thu hoạch sớm {n.Days} ngày", $"Lô {code} bắt đầu thu hoạch sớm {n.Days} ngày",
+                        $"Ngày dự kiến là {date}.{reason} Người nuôi đã chụp ảnh bằng chứng.", $"{BaseUrl()}/admin/batches"),
+                    HarvestNoticeKind.OverdueEscalated => ($"[CrabShare] Lô {code} quá hạn thu hoạch {n.Days} ngày", $"Lô {code} quá hạn thu hoạch {n.Days} ngày",
+                        $"Ngày đến hạn là {date}, người nuôi chưa thu hoạch và chưa được gia hạn.", $"{BaseUrl()}/admin/alerts"),
+                    HarvestNoticeKind.MaxReached => ($"[CrabShare] Lô {code} chạm số ngày nuôi tối đa", $"Lô {code} đã nuôi {n.Days} ngày",
+                        "Đã chạm số ngày nuôi tối đa của loại cua. Yêu cầu người nuôi bắt đầu thu hoạch ngay.", $"{BaseUrl()}/admin/alerts"),
+                    HarvestNoticeKind.ExtensionRequested => ($"[CrabShare] Lô {code} xin gia hạn {n.Days} ngày", $"Lô {code} xin gia hạn đến {date}",
+                        $"Người nuôi xin thêm {n.Days} ngày.{reason} Duyệt hoặc từ chối trong mục Gia hạn lưu nuôi.", $"{BaseUrl()}/admin/holding-extensions"),
+                    _ => ($"[CrabShare] Lịch thu hoạch Lô {code}", $"Lô {code}", reason.Trim(), $"{BaseUrl()}/admin/batches"),
+                };
+                await SendManySafeAsync(await AdminEmailsAsync(ct), "Lịch thu hoạch", EmailTone.Warning, "Cần theo dõi", subject, heading, detail, "Mở quản trị", url, ct);
+            }
+
+            if (n.ToInvestors)
+            {
+                var (tone, subject, heading, detail) = n.Kind switch
+                {
+                    HarvestNoticeKind.EarlyHarvest => (EmailTone.Brand, $"[CrabShare] Lô {code} bắt đầu thu hoạch", $"Lô {code} bắt đầu thu hoạch sớm {n.Days} ngày",
+                        $"Ngày dự kiến là {date}.{reason}"),
+                    HarvestNoticeKind.OverdueEscalated => (EmailTone.Warning, $"[CrabShare] Lô {code} chậm thu hoạch {n.Days} ngày", $"Lô {code} chậm thu hoạch {n.Days} ngày",
+                        $"Ngày đến hạn là {date}. Admin đang theo dõi và yêu cầu người nuôi xử lý."),
+                    HarvestNoticeKind.MaxReached => (EmailTone.Warning, $"[CrabShare] Lô {code} chạm số ngày nuôi tối đa", $"Lô {code} đã nuôi {n.Days} ngày",
+                        "Admin đã yêu cầu người nuôi bắt đầu thu hoạch ngay."),
+                    HarvestNoticeKind.ExtensionApproved => (EmailTone.Brand, $"[CrabShare] Lô {code} được gia hạn lưu nuôi", $"Lô {code} gia hạn {n.Days} ngày, đến {date}",
+                        "Admin đã duyệt đề nghị gia hạn của người nuôi."),
+                    _ => (EmailTone.Brand, $"[CrabShare] Lịch thu hoạch Lô {code}", $"Lô {code}", reason.Trim()),
+                };
+                await SendManySafeAsync(await BatchInvestorEmailsAsync(n.BatchId, useConfirmedContributions: false, ct), "Lịch thu hoạch", tone,
+                    "Cập nhật Lô", subject, heading, detail, "Xem Lô", $"{BaseUrl()}/nha-dau-tu/danh-muc/{Uri.EscapeDataString(n.BatchCode)}", ct);
+            }
+
+            if (n.ToBuyers)
+            {
+                var (subject, heading, detail) = n.Kind switch
+                {
+                    HarvestNoticeKind.EarlyHarvest => ($"[CrabShare] Hàng của Lô {code} có thể sẵn sớm hơn", $"Lô {code} thu hoạch sớm {n.Days} ngày",
+                        "Đơn đặt trước của bạn có thể được giao sớm hơn dự kiến. Cua thu hoạch sớm có thể nhỏ hơn cỡ dự kiến; trại sẽ báo lịch giao cụ thể."),
+                    HarvestNoticeKind.OverdueEscalated => ($"[CrabShare] Hàng của Lô {code} giao trễ", $"Lô {code} chậm thu hoạch {n.Days} ngày",
+                        "Đơn đặt trước của bạn dự kiến giao trễ hơn kế hoạch. Trại sẽ báo lịch giao mới."),
+                    HarvestNoticeKind.ExtensionApproved => ($"[CrabShare] Hàng của Lô {code} dời ngày", $"Lô {code} thu hoạch từ ngày {date}",
+                        $"Lô được gia hạn nuôi thêm {n.Days} ngày, ngày giao đơn đặt trước của bạn lùi theo."),
+                    _ => ($"[CrabShare] Cập nhật Lô {code}", $"Lô {code}", reason.Trim()),
+                };
+                await SendManySafeAsync(await PreorderCustomerEmailsAsync(n.BatchId, ct), "Đơn đặt trước", EmailTone.Warning, "Đổi lịch hàng",
+                    subject, heading, detail, "Xem đơn hàng", $"{BaseUrl()}/khach", ct);
+            }
+        }
+        catch (Exception ex)
+        {
+            log.LogWarning(ex, "Lỗi chuẩn bị email lịch thu hoạch Lô {BatchCode}", n.BatchCode);
+        }
+    }
+
+    private async Task<List<Recipient>> AdminEmailsAsync(CancellationToken ct) =>
+        (await db.AppUserRoles.AsNoTracking().Where(r => r.RoleCode == "PlatformAdmin" && r.User.Status == "Active")
+            .Select(r => new Recipient(r.User.Email, r.User.FullName)).ToListAsync(ct))
+        .GroupBy(r => r.Email.Trim(), StringComparer.OrdinalIgnoreCase).Select(g => g.First()).ToList();
+
+    private async Task<List<Recipient>> PreorderCustomerEmailsAsync(long batchId, CancellationToken ct) =>
+        (await db.SalesOrders.AsNoTracking()
+            .Where(o => o.BatchId == batchId && o.OrderType == "PreOrder" && (o.Status == "Deposited" || o.Status == "Confirmed" || o.Status == "Delivering")
+                && o.Customer.Status == "Active")
+            .Select(o => new Recipient(o.Customer.Email, o.Customer.FullName)).ToListAsync(ct))
+        .GroupBy(r => r.Email.Trim(), StringComparer.OrdinalIgnoreCase).Select(g => g.First()).ToList();
+
+    /// <summary>Bên cam kết thu mua không có tài khoản: trả tên và số điện thoại để người nuôi gọi báo.</summary>
+    private async Task<string?> OfftakeBuyerAsync(long batchId, CancellationToken ct)
+    {
+        var partyId = await db.Batches.AsNoTracking().Where(b => b.BatchId == batchId).Select(b => b.OfftakeBuyerPartyId).SingleOrDefaultAsync(ct);
+        if (partyId is null) return null;
+        var party = await db.Parties.AsNoTracking().Where(p => p.PartyId == partyId).Select(p => new { p.LegalName, p.Phone }).SingleOrDefaultAsync(ct);
+        return party is null ? null : party.Phone is null ? party.LegalName : $"{party.LegalName} ({party.Phone})";
     }
 
     private sealed record Recipient(string Email, string FullName);

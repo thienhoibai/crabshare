@@ -21,7 +21,8 @@ namespace CrabShare.Api.Features.Delivery;
 /// kg bị ảnh hưởng × giá mỗi kg của quy cách. Mỗi đơn đã giao một đánh giá.
 /// </summary>
 public sealed class ClaimService(AppDbContext db, ICurrentUser me, TimeProvider clock, IAuditLog audit, BatchAccess access, RefundService refunds,
-    PlatformParameters parameters, EvidenceImageProcessor images, IFileStorage files, IWorkflowEmailNotifier? emailNotifier = null)
+    PlatformParameters parameters, EvidenceImageProcessor images, IFileStorage files, SalesLedger ledger, PaymentRequestService payments,
+    IWorkflowEmailNotifier? emailNotifier = null)
 {
     private static readonly string[] OpenStatuses = ["Open", "OperatorAccepted", "OperatorRejected", "Escalated"];
 
@@ -169,13 +170,54 @@ public sealed class ClaimService(AppDbContext db, ICurrentUser me, TimeProvider 
         claim.DecidedAt = now;
         claim.RefundKg = kg;
         claim.RefundAmount = amount;
-        if (amount > 0)
+        var account = await db.BatchAccounts.SingleAsync(a => a.BatchId == order.BatchId, ct);
+        var cash = amount - await OffsetUnpaidBalanceAsync(claim, order, account, amount, now, ct);
+        if (cash > 0)
         {
-            var account = await db.BatchAccounts.SingleAsync(a => a.BatchId == order.BatchId, ct);
-            var instruction = await refunds.CreateRefundAsync(account.BatchRecordId, amount, null, order.OrderId,
-                $"Hoàn tiền khiếu nại {claim.ClaimNo}: {note}", now, ct, refundsResaleGoods: order.IsPrepaidResale);
+            // Doanh thu của đơn đã ghi (bán lại trả trước, hoặc đơn đã mất cọc) thì tiền hoàn trừ vào doanh thu Lô; đơn còn đang giao
+            // thì tiền khiếu nại được trừ lúc chốt doanh thu của đơn (BR-175).
+            var recognized = order.IsPrepaidResale || await db.RevenueLines.AnyAsync(r => r.OrderId == order.OrderId, ct);
+            var instruction = await refunds.CreateRefundAsync(account.BatchRecordId, cash, null, order.OrderId,
+                $"Hoàn tiền khiếu nại {claim.ClaimNo}: {note}", now, ct, refundsResaleGoods: recognized);
             claim.RefundInstructionId = instruction.PaymentRecordId;
         }
+    }
+
+    /// <summary>
+    /// Khách chưa trả phần còn lại của chuyến bị khiếu nại thì tiền khiếu nại trừ thẳng vào khoản đó, không hoàn tiền mặt cho khoản chưa thu.
+    /// Mã chuyển khoản cũ bị huỷ và cấp mã mới với số còn lại; trừ hết thì đợt coi như đã trả xong. Trả về số đã bù trừ.
+    /// </summary>
+    private async Task<long> OffsetUnpaidBalanceAsync(CustomerClaim claim, SalesOrder order, BatchAccount account, long amount, DateTimeOffset now, CancellationToken ct)
+    {
+        var acceptance = await db.DeliveryAcceptances.SingleOrDefaultAsync(a => a.ShipmentId == claim.ShipmentId && a.Status == "Confirmed", ct);
+        if (amount <= 0 || acceptance is not { BalanceDue: > 0, BalancePaidAt: null }) return 0;
+        // Đơn đã mất cọc: phụ phí giao xa còn nợ đã tách khỏi doanh thu Lô, khiếu nại về hàng chỉ bù vào phần tiền hàng còn nợ.
+        var offsettable = acceptance.BalanceDue.Value - (acceptance.UncollectedDeliveryFee ?? 0);
+        if (offsettable <= 0) return 0;
+        var offset = (long)Math.Min(amount, offsettable);
+        acceptance.BalanceDue -= offset;
+        acceptance.UpdatedAt = now;
+        var pending = await db.PaymentRequests.Where(r => r.TrancheId == acceptance.TrancheId && r.Purpose == PaymentPurposes.PreOrderBalance && r.Status == "Pending")
+            .ToListAsync(ct);
+        foreach (var r in pending) { r.Status = "Cancelled"; r.UpdatedAt = now; }
+        if (acceptance.BalanceDue == 0)
+        {
+            acceptance.BalancePaidAt = now;
+            var tranche = await db.DeliveryTranches.SingleAsync(t => t.DeliveryRecordId == acceptance.TrancheId, ct);
+            tranche.Status = "Completed";
+            tranche.UpdatedAt = now;
+        }
+        else if (pending.Count > 0 && acceptance.BalanceDueAt > now)
+        {
+            var created = await payments.CreateAsync(PaymentPurposes.PreOrderBalance, acceptance.BalanceDue.Value, account.BatchRecordId,
+                account.ProviderAccountNo, acceptance.BalanceDueAt.Value, PaymentTarget.ForOrder(order), null, ct);
+            created.Request.TrancheId = acceptance.TrancheId;
+        }
+        await db.SaveChangesAsync(ct);
+        await audit.WriteAsync("delivery_acceptance", acceptance.DeliveryRecordId, "claim_offset_balance", null,
+            new { claim.ClaimNo, offset, balance = (long)acceptance.BalanceDue.Value }, now, ct);
+        if (acceptance.BalanceDue == 0) await ledger.FinalizeIfDoneAsync(order, now, ct);
+        return offset;
     }
 
     /// <summary>Quá hạn phản hồi mà người nuôi chưa xử lý thì chuyển Admin (BR-172).</summary>

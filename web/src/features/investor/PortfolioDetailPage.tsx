@@ -8,6 +8,7 @@ import BatchTimeline from '../timeline/BatchTimeline'
 import {
   OpBack, OpBadge, OpEmpty, OpError, OpFacts, OpHeading, OpPanel, OpSkeleton, OpStat, OpTabs, PageTransition, StatusBadge, errorMessage, label, useGet,
 } from '../../shared/ui/console'
+import { HarvestNoticeNote } from '../../shared/harvest/HarvestNotice'
 import { DecisionList } from './DecisionList'
 import { MoneyStat, batchApi, enc, isFrozen, portfolioHref, ratioText, type PortfolioTab } from './investorShared'
 import { ContributionsTab } from './portfolio/ContributionsTab'
@@ -95,6 +96,7 @@ export default function PortfolioDetailPage() {
           </>
         }
       />
+      <HarvestNoticeNote batchCode={b.code} audience="investor" />
       <OpTabs<PortfolioTab> items={TABS} value={tab} onChange={(key) => setParams(key === 'khoan-gop' ? {} : { tab: key }, { replace: true })} label="Các mục của Lô" />
       <Summary detail={d} />
 

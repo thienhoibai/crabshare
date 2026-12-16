@@ -11,6 +11,9 @@ namespace CrabShare.Api.Tests.Br15;
 /// <summary>Các bước dựng sẵn dùng chung cho test BR v1.5: bên thu mua, Lô P đang gọi vốn, vốn đã xác nhận, khách có địa chỉ giao.</summary>
 public static class Br15Scenario
 {
+    /// <summary>Đợt lưu nuôi dựng sẵn coi như đã nuôi đủ số ngày và đến hạn hôm nay, để bắt đầu thu hoạch không bị chặn vì sớm.</summary>
+    public const int HoldingDaysElapsed = 35;
+
     public const long CostPerCrab = 500_001;
 
     /// <summary>Ghi thẳng phiếu nhận đã kiểm xong và các con cua vừa nhận cho Lô kiểm thử (giá mua 250.000 đ/kg).</summary>
@@ -281,8 +284,8 @@ public static class Br15Scenario
         {
             db.HoldingOperations.Add(new HoldingOperation
             {
-                HoldingCode = $"HO{Guid.NewGuid():N}"[..12], BatchId = batch.BatchId, Method = "Hộp RAS", StockedAt = now,
-                ExpectedEndDate = DateOnly.FromDateTime(now.UtcDateTime.AddDays(35)), ResponsibleUserId = batch.Farmer.UserId, Status = "Active", CreatedAt = now,
+                HoldingCode = $"HO{Guid.NewGuid():N}"[..12], BatchId = batch.BatchId, Method = "Hộp RAS", StockedAt = now.AddDays(-HoldingDaysElapsed),
+                ExpectedEndDate = DateOnly.FromDateTime(now.ToOffset(TimeSpan.FromHours(7)).DateTime), ResponsibleUserId = batch.Farmer.UserId, Status = "Active", CreatedAt = now,
             });
             await db.Batches.Where(b => b.BatchId == batch.BatchId)
                 .ExecuteUpdateAsync(s => s.SetProperty(b => b.Status, "InProduction").SetProperty(b => b.StockedAt, now));

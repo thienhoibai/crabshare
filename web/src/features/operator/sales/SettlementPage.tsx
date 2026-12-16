@@ -141,7 +141,7 @@ function Statement({ s }: { s: SettlementResponse }) {
               { label: 'Chi cho nhà cung cấp', value: neg(b.supplierPayout) },
             ] : []),
             { label: 'Chi phí thực tế đã ghi', value: formatVnd(b.actualCostTotal) },
-            ...(b.excludedFaultCost > 0 ? [{ label: 'Chi phí do lỗi, không được trừ', value: formatVnd(b.excludedFaultCost) }] : []),
+            ...(b.excludedFaultCost > 0 ? [{ label: 'Chi phí do lỗi hoặc nuôi quá hạn, không được trừ', value: formatVnd(b.excludedFaultCost) }] : []),
             { label: result, value: formatVnd(s.revenuePool), total: true },
           ]} />
         </OpPanel>
