@@ -97,10 +97,14 @@ class _SourcingPageState extends ConsumerState<SourcingPage> {
       return;
     }
 
+    final batch = ref.read(operatorBatchProvider(widget.batchCode)).value;
+    final isCreditA1 = batch?.isCreditA1 == true;
     int? supplierId = suppliers.first.partyId;
     final qtyCtrl = TextEditingController();
     final priceCtrl = TextEditingController();
     final specCtrl = TextEditingController();
+    final creditDaysCtrl = TextEditingController(text: isCreditA1 ? '3' : '');
+    final varianceReasonCtrl = TextEditingController();
     var orderedOn = DateTime.now().toIso8601String().split('T').first;
     var busy = false;
     String? err;
@@ -112,7 +116,10 @@ class _SourcingPageState extends ConsumerState<SourcingPage> {
         builder: (ctx, setModal) {
           final qty = int.tryParse(qtyCtrl.text.trim()) ?? 0;
           final price = int.tryParse(priceCtrl.text.trim()) ?? 0;
-          final valid = supplierId != null && qty > 0 && price >= 0 && specCtrl.text.trim().isNotEmpty;
+          final creditDays = int.tryParse(creditDaysCtrl.text.trim()) ?? 0;
+          final valid = supplierId != null &&
+              qty > 0 &&
+              (isCreditA1 ? (price > 0 && creditDays > 0) : (price >= 0 && specCtrl.text.trim().isNotEmpty));
           return SafeArea(
             child: Padding(
               padding: EdgeInsets.fromLTRB(20, 12, 20, 20 + MediaQuery.of(ctx).viewInsets.bottom),
@@ -145,12 +152,31 @@ class _SourcingPageState extends ConsumerState<SourcingPage> {
                           child: TextField(
                             controller: priceCtrl,
                             keyboardType: TextInputType.number,
-                            decoration: const InputDecoration(labelText: 'Giá mỗi con', suffixText: 'đ'),
+                            decoration: InputDecoration(
+                              labelText: isCreditA1 ? 'Giá thực tế mỗi kg' : 'Giá mỗi kg',
+                              suffixText: 'đ/kg',
+                            ),
                             onChanged: (_) => setModal(() {}),
                           ),
                         ),
                       ],
                     ),
+                    if (isCreditA1) ...[
+                      const SizedBox(height: 10),
+                      TextField(
+                        controller: creditDaysCtrl,
+                        keyboardType: TextInputType.number,
+                        decoration: const InputDecoration(labelText: 'Thời hạn trả vựa (ngày)', suffixText: 'ngày'),
+                        onChanged: (_) => setModal(() {}),
+                      ),
+                      const SizedBox(height: 10),
+                      TextField(
+                        controller: varianceReasonCtrl,
+                        maxLength: 300,
+                        decoration: const InputDecoration(labelText: 'Lý do nếu vượt giá kế hoạch (tuỳ chọn)'),
+                        onChanged: (_) => setModal(() {}),
+                      ),
+                    ],
                     const SizedBox(height: 10),
                     TextField(
                       controller: specCtrl,
@@ -188,6 +214,8 @@ class _SourcingPageState extends ConsumerState<SourcingPage> {
                                   agreedSpec: specCtrl.text.trim(),
                                   quantity: qty,
                                   unitPrice: price,
+                                  creditDays: isCreditA1 ? creditDays : null,
+                                  priceVarianceReason: varianceReasonCtrl.text.trim().isEmpty ? null : varianceReasonCtrl.text.trim(),
                                 );
                                 if (ctx.mounted) Navigator.of(ctx).pop(true);
                               } catch (e) {
@@ -197,7 +225,7 @@ class _SourcingPageState extends ConsumerState<SourcingPage> {
                                 });
                               }
                             },
-                      child: Text(busy ? 'Đang lập đơn…' : (qty > 0 && price > 0 ? 'Lập đơn ${formatVnd(qty * price)}' : 'Lập đơn')),
+                      child: Text(busy ? 'Đang lập đơn…' : (qty > 0 && price > 0 ? 'Lập đơn · ${formatVnd(price)}/kg' : 'Lập đơn')),
                     ),
                   ],
                 ),
@@ -210,6 +238,8 @@ class _SourcingPageState extends ConsumerState<SourcingPage> {
     qtyCtrl.dispose();
     priceCtrl.dispose();
     specCtrl.dispose();
+    creditDaysCtrl.dispose();
+    varianceReasonCtrl.dispose();
     if (created == true) {
       await _load();
       if (mounted) showAppToast(context, 'Đã lập đơn mua nguồn.');
@@ -406,6 +436,7 @@ class _SourcingPageState extends ConsumerState<SourcingPage> {
     final palette = AppPalette.of(context);
     final batch = ref.watch(operatorBatchProvider(widget.batchCode)).value;
     final holding = (batch?.hasHolding ?? true) ? ref.watch(batchHoldingProvider(widget.batchCode)).value : null;
+    final isCreditA1 = batch?.isCreditA1 == true;
     final canOrder = batch != null && _canOrderStatuses.contains(batch.status);
     final orders = _orders ?? const <ProcurementOrderItem>[];
     final receipts = _receipts ?? const <GoodsReceiptItem>[];
@@ -435,9 +466,10 @@ class _SourcingPageState extends ConsumerState<SourcingPage> {
               FactGrid(
                 facts: [
                   Fact('Được cấp vốn', '$funded con'),
-                  Fact('Thả bù tối đa', holding == null ? '—' : '${holding.maxRestock} con'),
+                  if ((batch?.allowRestock ?? true) && !isCreditA1)
+                    Fact('Thả bù tối đa', holding == null ? '—' : '${holding.maxRestock} con'),
                   Fact('Đã đặt mua', '$ordered con', color: palette.info),
-                  Fact('Đã nhận tồn', '$received con', color: palette.success),
+                  Fact('Đạt đầu vào', '$received con', color: palette.success),
                 ],
               ),
               if (_quota != null) ...[
@@ -492,8 +524,10 @@ class _SourcingPageState extends ConsumerState<SourcingPage> {
                           KeyValueList(
                             rows: [
                               ('Số lượng đã nhận', '${o.receivedCount} / ${o.quantity} con'),
-                              ('Tổng tiền đơn', '${formatVnd(o.totalAmount)} (${formatVnd(o.unitPrice)}/con)'),
+                              ('Đơn giá', '${formatVnd(o.unitPrice)}/kg'),
+                              if (o.creditDays != null) ('Thời hạn trả vựa', '${o.creditDays} ngày'),
                               if (o.orderedOn != null) ('Ngày đặt', formatDate(o.orderedOn!)),
+                              if (o.isShortClosed) ('Trạng thái đơn', 'Đã chốt thiếu'),
                             ],
                           ),
                           if (o.canReceive && canOrder) ...[
@@ -846,7 +880,9 @@ class _ReceiptDetailSheetState extends ConsumerState<_ReceiptDetailSheet> {
                 ('Hình thức', _r.isRemote ? 'Tự kiểm từ xa (Remote)' : 'QC tại trại (OnSite)'),
                 ('Mã lô nguồn', _r.lotCode),
                 ('Đơn mua', _r.poNo),
-                ('Vùng xuất xứ', _r.originRegion),
+                if ((_r.supplierName ?? '').isNotEmpty) ('Nhà cung cấp', _r.supplierName!),
+                ('Vùng xuất xứ', _r.originNeedsReview ? 'Chưa khai riêng (cần rà soát)' : _r.originRegion),
+                if ((_r.payableNo ?? '').isNotEmpty) ('Mã công nợ vựa', _r.payableNo!),
                 ('Khai báo', '${_r.declaredCount} con · ${formatNumber(_r.declaredWeightKg, 'kg')}'),
                 ('Đạt / Loại', '${_r.acceptedCount} đạt · ${_r.rejectedCount} loại'),
                 ('Khối lượng đạt', formatNumber(_r.acceptedWeightG / 1000, 'kg')),

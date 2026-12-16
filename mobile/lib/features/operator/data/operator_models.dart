@@ -16,6 +16,8 @@ class FarmBatch {
     this.hasHolding = true,
     this.holdingDays,
     this.restockCutoffDays = 0,
+    this.sourcingPolicy = 'Legacy',
+    this.allowRestock = true,
   });
 
   final String code;
@@ -32,8 +34,11 @@ class FarmBatch {
   final bool hasHolding;
   final int? holdingDays;
   final int restockCutoffDays;
+  final String sourcingPolicy;
+  final bool allowRestock;
 
   int get quantity => fundedQuantity ?? plannedQuantity;
+  bool get isCreditA1 => sourcingPolicy == 'CreditA1';
 
   /// Lô đang có việc tại trại: nhận cua, lưu nuôi, thu hoạch, bán và giao.
   bool get onFarm => const {'Sourcing', 'Stocked', 'InProduction', 'Harvesting', 'Selling', 'Liquidating'}.contains(status);
@@ -54,6 +59,8 @@ class FarmBatch {
     hasHolding: boolOf(j, 'hasHolding'),
     holdingDays: intOrNull(j, 'holdingDays'),
     restockCutoffDays: intOf(j, 'restockCutoffDays'),
+    sourcingPolicy: str(j, 'sourcingPolicy', 'Legacy'),
+    allowRestock: boolOf(j, 'allowRestock', true),
   );
 }
 

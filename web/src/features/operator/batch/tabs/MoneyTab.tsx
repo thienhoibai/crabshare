@@ -7,7 +7,7 @@ import type {
 } from '../../../../shared/api/api.gen'
 import { BatchLifecycleFlow, isSettlementStage } from '../../../../shared/batch/BatchLifecycleFlow'
 import {
-  Field, NumberInput, OpBadge, OpBtn, OpConfirm, OpError, OpFacts, OpFlow, OpLoading, OpMeter, OpMore, OpPanel, OpTable, RadioCards, StatusBadge, TextArea,
+  Field, NumberInput, OpBadge, OpBtn, OpConfirm, OpError, OpFacts, OpFlow, OpLoading, OpMeter, OpMore, OpNote, OpPanel, OpTable, RadioCards, StatusBadge, TextArea,
   formatDateTime, formatVnd, useGet, useSend,
 } from '../../../../shared/ui/console'
 import { MilestoneFlow } from '../../sales/MilestoneFlow'
@@ -65,6 +65,13 @@ export default function MoneyTab({ code, batch }: BatchTabProps) {
         <OpPanel accent title="Mốc giải ngân" action={<a className="op-link" href="/operator/disbursements">Mọi Lô</a>}>
           <MilestoneFlow rows={milestones} owner={owner} names={names} />
         </OpPanel>
+      )}
+
+      {batch.sourcingPolicy === 'CreditA1' && (
+        <OpNote tone="info">
+          Tiền giải ngân các mốc của Lô luôn chuyển về tài khoản nhận tiền đã xác minh của hộ nuôi và <b>không tự động trả thay công nợ vựa</b>. Quản lý trả vựa và tải chứng từ tại{' '}
+          <a className="op-link" href={`/operator/batches/${enc(code)}/nguon-cua`}>Nguồn cua &rarr; Công nợ nhà cung cấp</a>.
+        </OpNote>
       )}
 
       {money.data && (

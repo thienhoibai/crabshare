@@ -167,7 +167,7 @@ public sealed record SellableCrab(string CrabCode, string? SpecCode, string Fina
 
 // ---------- QR đơn (BR-162, BR-163) ----------
 
-public sealed record TraceSourceLot(string? OriginRegion, DateOnly? HarvestedOn, string Species);
+public sealed record TraceSourceLot(string? OriginRegion, DateOnly? HarvestedOn, string Species, bool OriginNeedsReview = false);
 
 public sealed record TraceLine(string SpecCode, string SpecName, int Crabs);
 

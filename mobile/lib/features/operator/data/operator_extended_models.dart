@@ -206,6 +206,13 @@ class ProcurementOrderItem {
     required this.unitPrice,
     required this.receivedCount,
     required this.status,
+    this.creditDays,
+    this.agreementRef,
+    this.plannedUnitPrice,
+    this.priceVarianceReason,
+    this.minWeightG,
+    this.maxWeightG,
+    this.isShortClosed = false,
   });
 
   final String poNo;
@@ -216,9 +223,16 @@ class ProcurementOrderItem {
   final int unitPrice;
   final int receivedCount;
   final String status;
+  final int? creditDays;
+  final String? agreementRef;
+  final int? plannedUnitPrice;
+  final String? priceVarianceReason;
+  final int? minWeightG;
+  final int? maxWeightG;
+  final bool isShortClosed;
 
   int get totalAmount => quantity * unitPrice;
-  bool get canReceive => status != 'Cancelled' && status != 'Completed';
+  bool get canReceive => status != 'Cancelled' && status != 'Completed' && !isShortClosed;
 
   factory ProcurementOrderItem.fromJson(Json j) => ProcurementOrderItem(
     poNo: str(j, 'poNo'),
@@ -229,6 +243,13 @@ class ProcurementOrderItem {
     unitPrice: intOf(j, 'unitPrice'),
     receivedCount: intOf(j, 'receivedCount'),
     status: str(j, 'status'),
+    creditDays: intOrNull(j, 'creditDays'),
+    agreementRef: strOrNull(j, 'agreementRef'),
+    plannedUnitPrice: intOrNull(j, 'plannedUnitPrice'),
+    priceVarianceReason: strOrNull(j, 'priceVarianceReason'),
+    minWeightG: intOrNull(j, 'minWeightG'),
+    maxWeightG: intOrNull(j, 'maxWeightG'),
+    isShortClosed: boolOf(j, 'isShortClosed'),
   );
 }
 
@@ -253,6 +274,12 @@ class GoodsReceiptItem {
     this.remoteSubmittedAt,
     this.remoteReviewDueAt,
     this.remoteReviewNote,
+    this.supplierName,
+    this.originNeedsReview = false,
+    this.handoverRef,
+    this.payableNo,
+    this.replacementDeliveredCount = 0,
+    this.uninspectedCount = 0,
   });
 
   final String receiptNo;
@@ -274,6 +301,12 @@ class GoodsReceiptItem {
   final DateTime? remoteSubmittedAt;
   final DateTime? remoteReviewDueAt;
   final String? remoteReviewNote;
+  final String? supplierName;
+  final bool originNeedsReview;
+  final String? handoverRef;
+  final String? payableNo;
+  final int replacementDeliveredCount;
+  final int uninspectedCount;
 
   bool get isRemote => inspectionMode == 'Remote';
   int get checkedCount => acceptedCount + rejectedCount;
@@ -298,6 +331,12 @@ class GoodsReceiptItem {
     remoteSubmittedAt: dateOrNull(j, 'remoteSubmittedAt'),
     remoteReviewDueAt: dateOrNull(j, 'remoteReviewDueAt'),
     remoteReviewNote: strOrNull(j, 'remoteReviewNote'),
+    supplierName: strOrNull(j, 'supplierName'),
+    originNeedsReview: boolOf(j, 'originNeedsReview'),
+    handoverRef: strOrNull(j, 'handoverRef'),
+    payableNo: strOrNull(j, 'payableNo'),
+    replacementDeliveredCount: intOf(j, 'replacementDeliveredCount'),
+    uninspectedCount: intOf(j, 'uninspectedCount'),
   );
 }
 
@@ -1329,6 +1368,8 @@ class BatchDetailModel {
     this.costPlan,
     this.minPreorderRatioPct,
     this.sourcingLeadDays = 3,
+    this.sourcingPolicy = 'Legacy',
+    this.allowRestock = true,
   });
 
   final String batchCode;
@@ -1365,6 +1406,8 @@ class BatchDetailModel {
   final BatchCostPlanModel? costPlan;
   final double? minPreorderRatioPct;
   final int sourcingLeadDays;
+  final String sourcingPolicy;
+  final bool allowRestock;
 
   factory BatchDetailModel.fromJson(Json j) {
     final site = j['dispatchSite'] as Json?;
@@ -1404,6 +1447,8 @@ class BatchDetailModel {
       costPlan: j['costPlan'] is Json ? BatchCostPlanModel.fromJson(asJson(j['costPlan'])) : null,
       minPreorderRatioPct: doubleOrNull(j, 'minPreorderRatioPct'),
       sourcingLeadDays: intOf(j, 'sourcingLeadDays', 3),
+      sourcingPolicy: str(j, 'sourcingPolicy', 'Legacy'),
+      allowRestock: boolOf(j, 'allowRestock', true),
     );
   }
 }

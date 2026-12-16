@@ -7,10 +7,11 @@ import axios from 'axios'
 import type { BatchResponse, EvidenceResponse, PartySiteResponse } from '../../shared/api/api.gen'
 import { errorMessage, http, toFormData, toast, type Tone } from '../../shared/ui/console'
 
-/** BR-121: trần thả bù dự kiến từ kế hoạch chi phí đã khóa trước khi có đợt lưu nuôi. */
+/** BR-121: trần thả bù dự kiến từ kế hoạch chi phí đã khóa trước khi có đợt lưu nuôi. Lô CreditA1 trả 0 (không thả bù). */
 export function plannedMaxRestock(
-  batch: Pick<BatchResponse, 'hasHolding' | 'plannedQuantity' | 'costPlan'>,
+  batch: Pick<BatchResponse, 'hasHolding' | 'plannedQuantity' | 'costPlan' | 'sourcingPolicy' | 'allowRestock'>,
 ): number | null {
+  if (batch.sourcingPolicy === 'CreditA1' || batch.allowRestock === false) return 0
   if (!batch.hasHolding || batch.costPlan?.status !== 'Locked' || batch.plannedQuantity <= 0) return null
   const items = batch.costPlan.items ?? []
   const seed = items.filter((i) => i.category === 'Seed').reduce((sum, i) => sum + i.amount, 0)
@@ -80,6 +81,36 @@ export const memberRoleLabel = text({ Owner: 'Chủ hộ', Staff: 'Nhân viên' 
 export const logSourceLabel = text({ Manual: 'Ghi tay', FarmApi: 'Phần mềm của trại', Device: 'Thiết bị' })
 export const plausibilityLabel = text({ Ok: 'Bình thường', OutOfRange: 'Ngoài khoảng đã đặt', Inconsistent: 'Không nhất quán' })
 export const verdictLabel = text({ Pass: 'Đạt', Fail: 'Không đạt', NeedMoreEvidence: 'Cần bổ sung' })
+
+export const paymentReviewStatusLabel = text({
+  PendingReview: 'Chờ kiểm tra',
+  Verified: 'Đã xác nhận',
+  Approved: 'Đã duyệt',
+  Rejected: 'Đã từ chối',
+  Cancelled: 'Đã huỷ',
+})
+export const proofKindLabel = text({
+  OperatorBankSlip: 'Uỷ nhiệm chi / CK',
+  OperatorCashReceipt: 'Phiếu chi tiền mặt',
+  SupplierSignedConfirmation: 'Xác nhận của vựa',
+})
+export const docKindLabel = text({
+  HandoverReceipt: 'Biên nhận bàn giao',
+  SupplierConfirmation: 'Xác nhận từ vựa',
+  AdjustmentProof: 'Chứng từ điều chỉnh',
+  PriceQuote: 'Báo giá đầu vào',
+})
+export const adjustmentKindLabel = text({
+  DueDateExtension: 'Gia hạn hạn trả',
+  CreditNoteReduction: 'Giảm trừ công nợ',
+  PaymentReversal: 'Đảo giao dịch trả',
+  Dispute: 'Tranh chấp công nợ',
+})
+export const exceptionStatusLabel = text({
+  PendingReview: 'Chờ duyệt ngoại lệ',
+  Approved: 'Đã duyệt ngoại lệ',
+  Rejected: 'Từ chối ngoại lệ',
+})
 
 /** Lô đã kết thúc: không còn việc gì cho người nuôi. */
 export const isEnded = (status: string) => status === 'Closed' || status === 'Cancelled' || status === 'Rejected'

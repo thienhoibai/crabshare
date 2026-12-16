@@ -466,3 +466,48 @@ test('lô có lưu nuôi hiện số thứ tự #1, #2 theo phiếu và nhắc k
   const accepted = main.getByRole('group').filter({ hasText: 'Cua đã đạt' }).getByRole('listitem')
   await expect(accepted).toHaveText([/^#2 · CU9H3W6P.*Chờ xếp hộp.*323,5 g/, /^#1 · CU4T7N2K.*Chờ xếp hộp.*331,5 g/])
 })
+
+test('Lô CreditA1: QC kiểm con đổi ngay (replacesInspectionId) và hoàn tất có uninspected bắt buộc lý do chênh lệch', async ({ page, api }) => {
+  api.get(`/api/batches/${batchIncoming.batchCode}`, { ...batchIncoming, hasHolding: true, sourcingPolicy: 'CreditA1' })
+  const state = { receipt: { ...receipt, declaredCount: 5, acceptedCount: 1, rejectedCount: 0, acceptedWeightG: 350, uninspectedCount: 4, replacementDeliveredCount: 0 } }
+  api.get(RECEIPT, () => state.receipt)
+  let seq = 1
+  api.post(INSPECTIONS, (call): InspectionResponse => {
+    const req = call.body as IncomingInspectionRequest
+    if (!req.twoClaws) {
+      state.receipt = { ...state.receipt, rejectedCount: 1, uninspectedCount: 3 }
+      return { inspectionId: 701, inspectionNo: 'QC-REJ-1', conclusion: 'Rejected', rejectReason: 'Không đạt: thiếu càng', crabCode: null, weightG: req.weightG ?? 350 }
+    }
+    seq++
+    state.receipt = { ...state.receipt, acceptedCount: 2, replacementDeliveredCount: req.replacesInspectionId ? 1 : 0 }
+    return { inspectionId: 702, inspectionNo: `QC-ACC-${seq}`, conclusion: 'Accepted', rejectReason: null, crabCode: 'CU-REP-1', weightG: req.weightG ?? 360 }
+  })
+  api.post(`${RECEIPT}/complete`, () => ({ ...state.receipt, status: 'Completed', completedAt: new Date().toISOString() }))
+
+  await page.goto(PAGE)
+  const main = page.getByRole('main')
+  await main.getByRole('button', { name: 'Nhập tay từ cân ngoài' }).click()
+  await main.getByLabel('Khối lượng').fill('350')
+  await main.getByText('Đủ hai càng', { exact: true }).click()
+  await main.getByRole('button', { name: 'Ghi: loại' }).click()
+  await page.getByRole('dialog', { name: 'Loại con cua này' }).getByRole('button', { name: 'Ghi: loại' }).click()
+
+  await main.getByText('Vừa loại').click()
+  await main.getByRole('button', { name: 'Kiểm con đổi ngay' }).click()
+  await expect(main.getByText(/Đang kiểm con đổi bù tại chỗ thay cho lần kiểm bị loại #701/)).toBeVisible()
+  await main.getByLabel('Khối lượng').fill('365')
+  await main.getByRole('button', { name: 'Ghi: đạt' }).click()
+  expect((sentInspections(api)[1] as IncomingInspectionRequest).replacesInspectionId).toBe(701)
+
+  await main.getByRole('button', { name: 'Hoàn tất phiếu' }).click()
+  const dlg = page.getByRole('dialog', { name: 'Hoàn tất phiếu' })
+  const confirm = dlg.getByRole('button', { name: 'Hoàn tất 2 con để nhận sau' })
+  await expect(confirm).toBeDisabled()
+  await dlg.getByLabel(/Lý do lệch/).fill('Vựa thực giao thiếu 3 con')
+  await expect(confirm).toBeEnabled()
+  await confirm.click()
+  expect(api.sent('POST', `${RECEIPT}/complete`)[0]?.body).toEqual({
+    adjustedDeliveredCount: 2,
+    discrepancyReason: 'Vựa thực giao thiếu 3 con',
+  })
+})

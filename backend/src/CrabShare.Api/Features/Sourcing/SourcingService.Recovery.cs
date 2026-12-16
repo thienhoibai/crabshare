@@ -142,7 +142,10 @@ public sealed partial class SourcingService
             var lot = await db.SupplyLots.SingleAsync(l => l.SupplyRecordId == receipt.SupplyLotId, ct);
             var po = await db.ProcurementOrders.SingleAsync(p => p.SupplyRecordId == lot.ProcurementOrderId, ct);
             var batch = await db.Batches.AsNoTracking().SingleAsync(b => b.BatchId == receipt.BatchId, ct);
-            completedInfo = await FinalizeReceiptCoreAsync(receipt, batch, po, now, "admin_force_complete", reason, ct);
+            receipt.UninspectedCount = Math.Max(0, lot.DeclaredCount + (receipt.ReplacementDeliveredCount ?? 0) - (receipt.AcceptedCount + receipt.RejectedCount));
+            receipt.CloseReason = reason;
+            receipt.ClosedBy = me.UserId;
+            completedInfo = await FinalizeReceiptCoreAsync(receipt, lot, batch, po, now, "admin_force_complete", reason, ct);
         }, ct, IsolationLevel.Serializable);
 
         if (completedInfo is { } c && emailNotifier is not null)

@@ -88,6 +88,7 @@ public sealed class BatchService(AppDbContext db, ICurrentUser me, TimeProvider 
                 throw new BusinessRuleException("batch.farmer_role_inactive", "Vai trò người nuôi đang tạm dừng hoặc chưa có hiệu lực (BR-006).");
             var batch = NewBatch("P", operatorId, partyId);
             batch.MinContribution = await parameters.GetVndAsync(ParamKeys.MinContributionVnd, batch.CreatedAt, ct);
+            if (req.HasHolding) batch.SourcingPolicy = "CreditA1";
             await ApplyTermsAsync(batch, req, ct);
             return await FinishCreateAsync(batch, ct);
         }, ct);
@@ -727,6 +728,9 @@ public sealed class BatchService(AppDbContext db, ICurrentUser me, TimeProvider 
         var reserveAmount = items.Where(i => i.Category == "MortalityReserve").Sum(i => Amount(i.Quantity, i.UnitPrice));
         if (reserveAmount > 0)
         {
+            if (batch.IsCreditA1())
+                throw new BusinessRuleException("batch.reserve_disabled",
+                    "Lô P nuôi hộp RAS mới không dùng quỹ dự phòng hao hụt hoặc thả bù; bỏ khoản dự phòng hao hụt (phần tiền vận hành đưa vào Thức ăn / Điện nước / Nhân công).");
             if (reserveAmount < seedPerCrab)
                 throw new BusinessRuleException("batch.reserve_below_one_crab", "Quỹ dự phòng hao hụt phải tối thiểu bằng đơn giá 1 con cua đầu vào (BR-121).");
             var directNonReserve = items.Where(i => i.Category != "MortalityReserve").Sum(i => Amount(i.Quantity, i.UnitPrice));
@@ -877,8 +881,11 @@ public sealed class BatchService(AppDbContext db, ICurrentUser me, TimeProvider 
                 throw new BusinessRuleException("batch.actual_cost_document", "Chi phí thực tế phải kèm chứng từ (BR-037).");
             var cost = await db.StandardCostVersions.Where(v => v.BatchId == batch.BatchId && v.Status == "Locked").SingleOrDefaultAsync(ct)
                        ?? throw new BusinessRuleException("batch.cost_not_locked", "Lô chưa có kế hoạch chi phí đã khoá.");
-            if (!await db.StandardCostItems.AnyAsync(i => i.CostRecordId == req.CostItemId && i.CostVersionId == cost.CostRecordId, ct))
-                throw new NotFoundException("batch.cost_item_not_found", "Khoản chi không thuộc kế hoạch chi phí đã khoá của Lô.");
+            var costItem = await db.StandardCostItems.SingleOrDefaultAsync(i => i.CostRecordId == req.CostItemId && i.CostVersionId == cost.CostRecordId, ct)
+                           ?? throw new NotFoundException("batch.cost_item_not_found", "Khoản chi không thuộc kế hoạch chi phí đã khoá của Lô.");
+            if (batch.IsCreditA1() && costItem.Category == "Seed")
+                throw new BusinessRuleException("batch.seed_cost_managed_by_payable",
+                    "Chi phí mua cua đầu vào của lô mua chịu được ghi một lần từ chứng từ phiếu nghiệm thu trong Công nợ nhà cung cấp, không nhập tay trùng.");
             if (req.DocumentEvidenceId is { } evidenceId && !await db.Evidences.AnyAsync(e => e.EvidenceRecordId == evidenceId && e.BatchId == batch.BatchId, ct))
                 throw new NotFoundException("batch.document_not_found", "Không tìm thấy chứng từ của Lô.");
             var row = new CostActual
@@ -1079,7 +1086,7 @@ public sealed class BatchService(AppDbContext db, ICurrentUser me, TimeProvider 
             refs.FirstOrDefault(r => r.PartyId == b.OfftakeBuyerPartyId), b.SettlementBasis, b.PlatformFeeRatePct, offers, plan,
             b.FundingOpenAt, b.FundingDeadline, b.PreorderDeadline, b.RejectionReason, b.CancelReason,
             editable, editable, canWrite && Cancellable.Contains(b.Status) && b.CapitalClosedAt is null, b.FarTrancheMinVnd, b.AllowLocalRemainder,
-            b.MinPreorderRatioPct, b.SourcingLeadDays);
+            b.MinPreorderRatioPct, b.SourcingLeadDays, b.SourcingPolicy, !b.IsCreditA1());
     }
 
     /// <summary>BR-146: số tiền mốc = tỷ lệ của mốc × Chi phí chuẩn mỗi con × số con được cấp vốn.</summary>

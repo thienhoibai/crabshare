@@ -37,7 +37,7 @@ public sealed partial class SourcingService
         var funded = batch.FundedQuantity ?? batch.SeedQuantity;
         var minOnSiteRequired = minOnSitePct <= 0 ? 0 : (int)Math.Ceiling(funded * minOnSitePct / 100m);
         var onSiteAccepted = await db.GoodsReceipts.AsNoTracking()
-            .Where(r => r.BatchId == batch.BatchId && r.InspectionMode == "OnSite" && r.Status != "Cancelled")
+            .Where(r => r.BatchId == batch.BatchId && r.InspectionMode == "OnSite" && r.Status == "Completed")
             .SumAsync(r => (int?)r.AcceptedCount, ct) ?? 0;
 
         var pctCap = maxBatchPct <= 0 ? 0 : (int)Math.Ceiling(funded * maxBatchPct / 100m);
@@ -123,7 +123,8 @@ public sealed partial class SourcingService
                     throw new ConflictException("sourcing.remote_photo_reused", "Ảnh này đã dùng cho một con cua khác.");
             }
 
-            var (minWeightG, maxWeightG) = await ResolveIncomingWeightRangeAsync(batch, ct);
+            var po = await db.ProcurementOrders.SingleAsync(p => p.SupplyRecordId == lot.ProcurementOrderId, ct);
+            var (minWeightG, maxWeightG) = await ResolveEffectiveIncomingWeightRangeAsync(batch, po, ct);
             var reasons = new List<string>();
             if (!req.SpeciesOk) reasons.Add("sai loài");
             if (!MatchesCrabType(batch.CrabType, req.Sex, req.Maturity)) reasons.Add("giới tính hoặc độ trưởng thành không đúng loại cua của Lô");
@@ -140,7 +141,6 @@ public sealed partial class SourcingService
             long? boxedEvidenceId = null;
             if (accepted)
             {
-                var po = await db.ProcurementOrders.SingleAsync(p => p.SupplyRecordId == lot.ProcurementOrderId, ct);
                 await RequireAcceptCapacityAsync(po, batch, forInspect: true, ct);
                 unit = new CrabUnit
                 {
@@ -175,7 +175,8 @@ public sealed partial class SourcingService
                 }
 
                 receipt.AcceptedCount++;
-                receipt.AcceptedWeightG += (long)decimal.Round(weight);
+                receipt.AcceptedWeightExactG = (receipt.AcceptedWeightExactG ?? receipt.AcceptedWeightG) + weight;
+                receipt.AcceptedWeightG += (long)decimal.Round(weight, 0, MidpointRounding.AwayFromZero);
             }
             else
             {
@@ -193,6 +194,7 @@ public sealed partial class SourcingService
                 WeightG = weight, SensoryResult = req.Note?.Trim(),
                 Conclusion = accepted ? "Hold" : "Rejected",
                 RejectReason = accepted ? null : "Không đạt: " + string.Join(", ", reasons),
+                WeightSource = reading is not null ? "GradeAi" : "ExternalScale",
                 CreatedAt = now,
             };
             db.QcInspections.Add(inspection);
@@ -248,6 +250,8 @@ public sealed partial class SourcingService
         CrabUnit? replaced = null;
         if (!string.IsNullOrWhiteSpace(req.ReplacesCrabCode))
         {
+            if (batch.IsCreditA1())
+                throw new BusinessRuleException("holding.restock_disabled", "Lô P nuôi hộp RAS mới không hỗ trợ thả bù thay con chết.");
             var deadCode = req.ReplacesCrabCode.Trim().ToUpperInvariant();
             replaced = await db.CrabUnits.SingleOrDefaultAsync(c => c.CrabCode == deadCode && c.BatchId == batch.BatchId, ct)
                        ?? throw new NotFoundException("holding.crab_not_found", "Không tìm thấy con cua đã chết.");
@@ -436,7 +440,15 @@ public sealed partial class SourcingService
                 {
                     if (receipt.AcceptedCount + receipt.RejectedCount == 0)
                         throw new BusinessRuleException("sourcing.receipt_empty", "Phiếu chưa có con nào được ghi nhận.");
-                    var units = await db.CrabUnits.Where(c => c.GoodsReceiptId == receipt.SupplyRecordId && c.InventoryStatus == "PendingVerification").ToListAsync(ct);
+                    var receiptUnits = await db.CrabUnits.Where(c => c.GoodsReceiptId == receipt.SupplyRecordId && c.InventoryStatus != "Returned").ToListAsync(ct);
+                    var allUnitIds = receiptUnits.Select(u => u.CrabUnitId).ToList();
+                    var hasDead = receiptUnits.Any(u => u.InventoryStatus == "Dead")
+                        || (allUnitIds.Count > 0 && await db.InventoryEvents.AnyAsync(e => allUnitIds.Contains(e.CrabUnitId) && e.EventType == "Died", ct));
+                    if (hasDead)
+                        throw new BusinessRuleException("sourcing.remote_dead_while_pending",
+                            "Phiếu kiểm từ xa có cua đã chết trong thời gian chờ duyệt; hãy chuyển kiểm tra thực địa hoặc từ chối phiếu, không duyệt cả phiếu thành cua sống.");
+
+                    var units = receiptUnits.Where(c => c.InventoryStatus == "PendingVerification").ToList();
                     var unitIds = units.Select(u => u.CrabUnitId).ToList();
                     var boxedIds = unitIds.Count == 0 ? [] : await db.BoxAssignments.AsNoTracking()
                         .Where(a => unitIds.Contains(a.CrabUnitId) && a.LeftAt == null)
@@ -455,19 +467,12 @@ public sealed partial class SourcingService
                             Source = "Qc", SiteId = receipt.SiteId, ActorId = me.UserId, CreatedAt = now,
                         });
                     }
-                    receipt.Status = "Completed";
-                    receipt.CompletedAt = now;
-                    receipt.RemoteReviewNote = note;
+                    if (receipt.AcceptedWeightExactG is null or <= 0)
+                        receipt.AcceptedWeightExactG = receiptUnits.Where(u => u.ReceivedWeightG != null).Sum(u => u.ReceivedWeightG!.Value);
                     await db.SaveChangesAsync(ct);
 
-                    var accepted = await db.GoodsReceipts.Where(r => r.Status == "Completed" &&
-                        db.SupplyLots.Any(l => l.SupplyRecordId == r.SupplyLotId && l.ProcurementOrderId == po.SupplyRecordId)).SumAsync(r => r.AcceptedCount, ct);
-                    po.Status = accepted >= po.Quantity ? "Received" : accepted > 0 ? "PartiallyReceived" : po.Status;
-                    po.UpdatedAt = now;
-                    await qc.CompleteAsync(QcAssignmentKinds.IncomingInspection, "GoodsReceipt", receipt.SupplyRecordId, ct);
-                    await audit.WriteAsync("goods_receipt", receipt.SupplyRecordId, "remote_approve", null,
-                        new { receipt.ReceiptNo, receipt.AcceptedCount, receipt.RejectedCount, note }, ct);
-                    completedEmail = (batch.OperatorId, batch.BatchCode, receipt.ReceiptNo, receipt.AcceptedCount, receipt.RejectedCount, receipt.AcceptedWeightG);
+                    var fin = await FinalizeReceiptCoreAsync(receipt, lot, batch, po, now, "remote_approve", note, ct);
+                    completedEmail = (fin.OperatorId, fin.BatchCode, receipt.ReceiptNo, fin.Accepted, fin.Rejected, fin.WeightG);
                     break;
                 }
                 case "RequestRetake":
@@ -570,6 +575,7 @@ public sealed partial class SourcingService
                     receipt.RejectedCount += receipt.AcceptedCount;
                     receipt.AcceptedCount = 0;
                     receipt.AcceptedWeightG = 0;
+                    receipt.AcceptedWeightExactG = 0m;
                     await db.SaveChangesAsync(ct);
 
                     var accepted = await db.GoodsReceipts.Where(r => r.Status == "Completed" &&

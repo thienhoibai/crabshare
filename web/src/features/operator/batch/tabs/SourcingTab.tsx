@@ -17,20 +17,43 @@ import {
 import { daysAgoIso, daysFromTodayIso, num, plannedMaxRestock, todayIso, useAction, usePhotoUpload } from '../../opA'
 import type { BoxLayoutResponse } from '../../boxes/boxTypes'
 import type { BatchTabProps } from '../types'
+import SupplierPayablesSection from './SupplierPayablesSection'
 
 const CAN_ORDER = ['Sourcing', 'InProduction', 'Harvesting', 'Selling']
 
-function OrderDialog({ code, batchMode, maxOrder, onClose }: {
+function plannedSeedPricePerKg(
+  costPlan: BatchTabProps['batch']['costPlan'],
+  expectedAvgWeightG: number | null,
+): { unitPrice: number | null; convertedFromPerCrab: boolean } {
+  const seedItems = (costPlan?.items ?? []).filter((i) => i.category === 'Seed')
+  if (seedItems.length === 0) return { unitPrice: null, convertedFromPerCrab: false }
+  const first = seedItems[0]
+  if (first.unitPrice <= 0) return { unitPrice: null, convertedFromPerCrab: false }
+  if (first.unit.trim().toLowerCase() === 'kg') return { unitPrice: Math.round(first.unitPrice), convertedFromPerCrab: false }
+  if (expectedAvgWeightG && expectedAvgWeightG > 0) {
+    return { unitPrice: Math.round((first.unitPrice * 1000) / expectedAvgWeightG), convertedFromPerCrab: true }
+  }
+  return { unitPrice: null, convertedFromPerCrab: false }
+}
+
+function OrderDialog({ code, batch, maxOrder, onClose }: {
   code: string
-  batchMode: string
+  batch: BatchTabProps['batch']
   maxOrder: number | null
   onClose: () => void
 }) {
   const suppliers = useGet<PartySummaryResponse[]>('/api/parties/directory', { roleType: 'Supplier' })
-  const isModeP = batchMode === 'P'
+  const isCreditA1 = batch.sourcingPolicy === 'CreditA1'
+  const isLegacyModeP = batch.batchMode === 'P' && !isCreditA1
+  const { unitPrice: plannedUnitPrice, convertedFromPerCrab } = plannedSeedPricePerKg(batch.costPlan, batch.expectedAvgWeightG)
   const [supplierPartyId, setSupplierPartyId] = useState('')
   const [quantity, setQuantity] = useState<number | null>(maxOrder !== null && maxOrder > 0 ? maxOrder : null)
-  const [unitPrice, setUnitPrice] = useState<number | null>(null)
+  const [unitPrice, setUnitPrice] = useState<number | null>(isCreditA1 && plannedUnitPrice ? plannedUnitPrice : null)
+  const [creditDays, setCreditDays] = useState<number | null>(isCreditA1 ? 3 : null)
+  const [agreementRef, setAgreementRef] = useState('')
+  const [priceVarianceReason, setPriceVarianceReason] = useState('')
+  const [minWeightG, setMinWeightG] = useState<number | null>(null)
+  const [maxWeightG, setMaxWeightG] = useState<number | null>(null)
   const [expectedDeliveryDate, setExpectedDeliveryDate] = useState(todayIso())
   const [addingSupplier, setAddingSupplier] = useState(false)
   const [extraSuppliers, setExtraSuppliers] = useState<PartyResponse[]>([])
@@ -63,21 +86,40 @@ function OrderDialog({ code, batchMode, maxOrder, onClose }: {
       : expectedDeliveryDate > maxDelivery
         ? 'Ngày giao dự kiến không được quá 60 ngày kể từ hôm nay'
         : undefined
+  const priceExceeded = isCreditA1 && plannedUnitPrice !== null && unitPrice !== null && unitPrice > plannedUnitPrice
+  const needsPrice = isCreditA1 || !isLegacyModeP
+  const weightRangeError = minWeightG !== null && maxWeightG !== null && minWeightG > maxWeightG
+    ? 'Khối lượng tối thiểu phải nhỏ hơn hoặc bằng tối đa'
+    : undefined
+  const creditInvalid = isCreditA1 && (!creditDays || creditDays <= 0)
+  const varianceMissing = priceExceeded && !priceVarianceReason.trim()
   return (
     <>
       <OpConfirm
         title="Lập đơn mua nguồn"
-        confirmLabel={!isModeP && unitPrice !== null && unitPrice > 0 ? `Lập đơn · ${formatVnd(unitPrice)}/kg` : 'Lập đơn'}
+        confirmLabel={needsPrice && unitPrice !== null && unitPrice > 0 ? `Lập đơn · ${formatVnd(unitPrice)}/kg` : 'Lập đơn'}
         pending={create.isPending}
         error={create.error}
-        disabled={!supplierPartyId || !quantity || quantity <= 0 || (!isModeP && (unitPrice === null || unitPrice <= 0)) || Boolean(deliveryError) || fullOrdered || overOrder}
+        disabled={
+          !supplierPartyId || !quantity || quantity <= 0
+          || (needsPrice && (unitPrice === null || unitPrice <= 0))
+          || creditInvalid || varianceMissing || Boolean(weightRangeError)
+          || Boolean(deliveryError) || fullOrdered || overOrder
+        }
         onClose={() => { if (!addingSupplier) onClose() }}
         onConfirm={() => create.mutate({
           supplierPartyId: Number(supplierPartyId),
           orderedOn: todayIso(),
           expectedDeliveryDate,
           quantity: quantity ?? 0,
-          ...(isModeP ? {} : { unitPrice: unitPrice ?? 0 }),
+          ...(needsPrice ? { unitPrice: unitPrice ?? 0 } : {}),
+          ...(isCreditA1 ? {
+            creditDays: creditDays ?? 3,
+            agreementRef: agreementRef.trim() || null,
+            priceVarianceReason: priceVarianceReason.trim() || null,
+            minWeightG,
+            maxWeightG,
+          } : {}),
         })}
       >
         {fullOrdered && <OpNote tone="info">Lô đã đặt mua đủ số con tối đa.</OpNote>}
@@ -96,7 +138,7 @@ function OrderDialog({ code, batchMode, maxOrder, onClose }: {
         {suppliers.data?.length === 0 && extraSuppliers.length === 0 && (
           <OpNote tone="danger">Chưa có nhà cung cấp đã xác minh. Bấm Đề nghị thêm nhà cung cấp hoặc vào <a className="op-link" href="/operator/partners">Đối tác</a>.</OpNote>
         )}
-        <div className={isModeP ? undefined : 'op-form__row'}>
+        <div className={isLegacyModeP ? undefined : 'op-form__row'}>
           <Field
             label="Số con đặt mua"
             required
@@ -105,12 +147,50 @@ function OrderDialog({ code, batchMode, maxOrder, onClose }: {
           >
             <NumberInput unit="con" max={100000} value={quantity} onChange={setQuantity} />
           </Field>
-          {!isModeP && (
-            <Field label="Giá mỗi kg" required>
+          {needsPrice && (
+            <Field
+              label={isCreditA1 ? 'Giá mua thực tế mỗi kg' : 'Giá mỗi kg'}
+              required
+              hint={plannedUnitPrice ? `Đơn giá kế hoạch: ${formatVnd(plannedUnitPrice)}/kg${convertedFromPerCrab ? ' (quy đổi từ đ/con)' : ''}` : undefined}
+            >
               <NumberInput unit="đ/kg" max={999_999_999_999} value={unitPrice} onChange={setUnitPrice} />
             </Field>
           )}
         </div>
+        {isCreditA1 && (
+          <>
+            {priceExceeded && (
+              <Field
+                label="Lý do giá mua vượt đơn giá kế hoạch"
+                required
+                hint={`Vượt mức kế hoạch ${formatVnd(plannedUnitPrice!)}/kg`}
+              >
+                <Input
+                  value={priceVarianceReason}
+                  maxLength={300}
+                  placeholder="VD: Cua khoẻ chọn lọc đầu mùa giá thị trường tăng"
+                  onChange={(e) => setPriceVarianceReason(e.target.value)}
+                />
+              </Field>
+            )}
+            <div className="op-form__row">
+              <Field label="Thời hạn trả vựa (Credit days)" required>
+                <NumberInput unit="ngày" max={365} value={creditDays} onChange={setCreditDays} />
+              </Field>
+              <Field label="Số thoả thuận / hợp đồng (tuỳ chọn)">
+                <Input value={agreementRef} maxLength={80} placeholder="VD: HD-CM-01" onChange={(e) => setAgreementRef(e.target.value)} />
+              </Field>
+            </div>
+            <div className="op-form__row">
+              <Field label="Cỡ cua đầu vào tối thiểu (tuỳ chọn)" error={weightRangeError}>
+                <NumberInput unit="g" max={5000} value={minWeightG} onChange={setMinWeightG} />
+              </Field>
+              <Field label="Cỡ cua đầu vào tối đa (tuỳ chọn)">
+                <NumberInput unit="g" max={5000} value={maxWeightG} onChange={setMaxWeightG} />
+              </Field>
+            </div>
+          </>
+        )}
         <Field label="Ngày giao dự kiến" required error={deliveryError}>
           <Input type="date" min={minDelivery} max={maxDelivery} value={expectedDeliveryDate} onChange={(e) => setExpectedDeliveryDate(e.target.value)} />
         </Field>
@@ -168,8 +248,9 @@ function CloseOrderDialog({ order, onClose }: { order: ProcurementOrderResponse;
   )
 }
 
-function ReceiptDialog({ order, maxCount, usableBoxes, remoteQuota, onCreated, onClose }: {
+function ReceiptDialog({ order, isCreditA1, maxCount, usableBoxes, remoteQuota, onCreated, onClose }: {
   order: ProcurementOrderResponse
+  isCreditA1: boolean
   maxCount: number
   usableBoxes?: number | null
   remoteQuota: RemoteIntakeQuotaResponse | null
@@ -177,6 +258,8 @@ function ReceiptDialog({ order, maxCount, usableBoxes, remoteQuota, onCreated, o
   onClose: () => void
 }) {
   const [inspectionMode, setInspectionMode] = useState<'OnSite' | 'Remote'>('OnSite')
+  const [originRegion, setOriginRegion] = useState('')
+  const [handoverRef, setHandoverRef] = useState('')
   const [harvestedOn, setHarvestedOn] = useState(todayIso())
   const [declaredCount, setDeclaredCount] = useState<number | null>(maxCount > 0 ? maxCount : null)
   const [declaredWeightKg, setDeclaredWeightKg] = useState<number | null>(null)
@@ -218,6 +301,7 @@ function ReceiptDialog({ order, maxCount, usableBoxes, remoteQuota, onCreated, o
       : harvestedOn < minHarvest
         ? 'Ngày thu phải trong vòng 7 ngày gần nhất'
         : undefined
+  const missingOrigin = isCreditA1 && !originRegion.trim()
   return (
     <OpConfirm
       title="Nhận cua"
@@ -227,9 +311,11 @@ function ReceiptDialog({ order, maxCount, usableBoxes, remoteQuota, onCreated, o
       confirmLabel="Lập phiếu nhận"
       pending={create.isPending}
       error={create.error}
-      disabled={Boolean(harvestedError) || Boolean(weightError) || !declaredCount || !declaredWeightKg || noneLeft || overLimit}
+      disabled={missingOrigin || Boolean(harvestedError) || Boolean(weightError) || !declaredCount || !declaredWeightKg || noneLeft || overLimit}
       onClose={onClose}
       onConfirm={() => create.mutate({
+        ...(originRegion.trim() ? { originRegion: originRegion.trim() } : {}),
+        ...(handoverRef.trim() ? { handoverRef: handoverRef.trim() } : {}),
         harvestedOn,
         declaredSpecies: 'Scylla paramamosain',
         declaredCount: declaredCount ?? 0,
@@ -247,6 +333,26 @@ function ReceiptDialog({ order, maxCount, usableBoxes, remoteQuota, onCreated, o
           ]}
         />
       </Field>
+      {isCreditA1 && (
+        <div className="op-form__row">
+          <Field label="Vùng xuất xứ cua" required hint="Ghi rõ vùng thu hoạch (khác với tên vựa bán)">
+            <Input
+              value={originRegion}
+              maxLength={120}
+              placeholder="VD: Năm Căn, Cà Mau"
+              onChange={(e) => setOriginRegion(e.target.value)}
+            />
+          </Field>
+          <Field label="Mã biên nhận giao hàng (tuỳ chọn)">
+            <Input
+              value={handoverRef}
+              maxLength={80}
+              placeholder="VD: BG-2026-01"
+              onChange={(e) => setHandoverRef(e.target.value)}
+            />
+          </Field>
+        </div>
+      )}
       {order.receivedCount > 0 && maxCount > 0 && (
         <OpNote tone="info">
           Phiếu nhận bù cho tối đa {maxCount} con còn thiếu trên đơn {order.poNo}.
@@ -590,7 +696,8 @@ function ReceiptDetail({ receiptNo, batchCode, hasHolding, onClose }: { receiptN
                 <OpKv items={[
                   { label: 'Mã lô nguồn', value: <span className="op-mono">{r.lotCode}</span> },
                   { label: 'Đơn mua', value: <span className="op-mono">{r.poNo}</span> },
-                  { label: 'Nhà cung cấp', value: r.originRegion },
+                  { label: 'Nhà cung cấp', value: r.supplierName || '—' },
+                  { label: 'Vùng xuất xứ', value: r.originNeedsReview ? 'Chưa khai riêng (cần rà soát)' : (r.originRegion || '—') },
                   { label: 'Ngày thu', value: formatDate(r.harvestedOn) },
                   { label: 'Khai báo', value: `${r.declaredCount} con · ${num(r.declaredWeightKg)} kg` },
                   { label: 'Nhận lúc', value: formatDateTime(r.receivedAt) },
@@ -646,8 +753,9 @@ export default function SourcingTab({ code, batch: b }: BatchTabProps) {
   const ordered = (orders.data ?? []).reduce((sum, o) => sum + committedForOrder(o), 0)
   const received = (orders.data ?? []).reduce((sum, o) => sum + o.receivedCount, 0)
   const waitingToBox = (crabs.data ?? []).filter((c) => c.inventoryStatus === 'Received' || (c.inventoryStatus === 'PendingVerification' && !c.currentSlotCode)).length
-  const maxRestock = holding.data?.maxRestock ?? plannedMaxRestock(b)
-  const batchCap = b.hasHolding ? (maxRestock !== null ? funded + maxRestock : null) : funded
+  const allowRestock = b.allowRestock ?? holding.data?.allowRestock ?? (b.sourcingPolicy !== 'CreditA1')
+  const maxRestock = allowRestock ? (holding.data?.maxRestock ?? plannedMaxRestock(b)) : 0
+  const batchCap = b.hasHolding ? (allowRestock && maxRestock !== null ? funded + maxRestock : funded) : funded
   const remainingToOrder = batchCap !== null ? Math.max(0, batchCap - ordered) : null
   const openReceipts = (receipts.data ?? []).filter((r) => r.status === 'Inspecting' || r.status === 'PendingVerification' || r.status === 'Flagged')
   const pendingCount = (rows: GoodsReceiptResponse[]) =>
@@ -673,9 +781,10 @@ export default function SourcingTab({ code, batch: b }: BatchTabProps) {
     <>
       <OpFacts items={[
         { label: 'Được cấp vốn', value: `${funded} con` },
-        ...(maxRestock !== null && maxRestock > 0 ? [{ label: 'Thả bù tối đa', value: `${maxRestock} con` }] : []),
-        { label: 'Đã đặt mua', value: `${ordered} con`, tone: 'info' as const },
-        { label: 'Đã nhận vào tồn', value: `${received} con`, tone: 'ok' as const },
+        ...(allowRestock && maxRestock !== null && maxRestock > 0 ? [{ label: 'Thả bù tối đa', value: `${maxRestock} con` }] : []),
+        { label: b.sourcingPolicy === 'CreditA1' ? 'Đã đặt cam kết' : 'Đã đặt mua', value: `${ordered} con`, tone: 'info' as const },
+        { label: b.sourcingPolicy === 'CreditA1' ? 'Đạt đầu vào' : 'Đã nhận vào tồn', value: `${received} con`, tone: 'ok' as const },
+        ...(b.sourcingPolicy === 'CreditA1' && b.hasHolding ? [{ label: 'Chờ xếp hộp', value: `${waitingToBox} con`, tone: waitingToBox > 0 ? 'warn' as const : undefined }] : []),
       ]} />
 
       {!b.hasHolding && received > 0 && (
@@ -713,11 +822,14 @@ export default function SourcingTab({ code, batch: b }: BatchTabProps) {
                       `Đặt ${formatDate(o.orderedOn)}`,
                       o.expectedDeliveryDate ? `Giao dự kiến ${formatDate(o.expectedDeliveryDate)}` : null,
                       o.unitPrice > 0 ? `${formatVnd(o.unitPrice)}/kg` : null,
+                      o.creditDays ? `Hạn trả +${o.creditDays} ngày` : null,
+                      o.minWeightG && o.maxWeightG ? `Cỡ ${o.minWeightG}–${o.maxWeightG} g` : null,
                       o.agreedSpec || null,
                     ].filter(Boolean).join(' · ')
                     return (
                       <>
                         <b>{o.supplierName}</b>{' '}
+                        {o.isShortClosed && <OpBadge tone="warn">Đã chốt thiếu</OpBadge>}
                         {isLate && <OpBadge tone="warn">Trễ giao dự kiến</OpBadge>}
                         <br />
                         <small className="rd-muted">{meta}</small>
@@ -763,10 +875,12 @@ export default function SourcingTab({ code, batch: b }: BatchTabProps) {
                   header: 'Lô nguồn',
                   cell: (r) => (
                     <>
-                      <b>{r.originRegion}</b>{' '}
+                      <b>{r.originNeedsReview ? `${r.supplierName || 'Vựa'} · Chưa khai vùng` : r.originRegion}</b>{' '}
+                      {r.originNeedsReview && <OpBadge tone="warn">Cần rà soát vùng thu</OpBadge>}
                       {r.inspectionMode === 'Remote' && <OpBadge tone="info">Từ xa</OpBadge>}
+                      {r.payableNo && <OpBadge tone="info">{r.payableNo}</OpBadge>}
                       <br />
-                      <small className="rd-muted">{formatDateTime(r.receivedAt)} · {r.declaredCount} con</small>
+                      <small className="rd-muted">{formatDateTime(r.receivedAt)} · {r.declaredCount} con{r.supplierName ? ` · ${r.supplierName}` : ''}</small>
                     </>
                   ),
                 },
@@ -778,11 +892,14 @@ export default function SourcingTab({ code, batch: b }: BatchTabProps) {
           </OpPanel>
         )}
 
-        {ordering && <OrderDialog code={code} batchMode={b.batchMode} maxOrder={remainingToOrder} onClose={() => setOrdering(false)} />}
+        <SupplierPayablesSection code={code} settlementBasis={b.settlementBasis} sourcingPolicy={b.sourcingPolicy} />
+
+        {ordering && <OrderDialog code={code} batch={b} maxOrder={remainingToOrder} onClose={() => setOrdering(false)} />}
         {closingOrder && <CloseOrderDialog order={closingOrder} onClose={() => setClosingOrder(null)} />}
         {receiving && (
           <ReceiptDialog
             order={receiving}
+            isCreditA1={b.sourcingPolicy === 'CreditA1'}
             maxCount={remainingForOrder(receiving)}
             usableBoxes={usableBoxes}
             remoteQuota={remoteQuota.data ?? null}

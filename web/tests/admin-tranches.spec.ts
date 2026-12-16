@@ -208,3 +208,29 @@ test('không còn mốc nào chờ thì báo trống và không hiện con số 
   await expect(page.getByText('Tiền chờ duyệt')).toHaveCount(0)
   await expect(page.getByRole('tab', { name: 'Chờ xử lý' })).toHaveText('Chờ xử lý')
 })
+
+test('mốc 1 có receiptSummary hiển thị tỷ lệ ảnh thả, ngoại lệ và công nợ vựa tách biệt', async ({ page, api }) => {
+  serveTranches(api, [{
+    ...requestedTranche,
+    trancheNo: 1,
+    unlockCondition: 'Kiểm đầu vào xong và đã có ảnh thả hộp',
+    receiptSummary: {
+      fundedQuantity: 40,
+      acceptedCount: 40,
+      stockPhotoCount: 39,
+      approvedExceptionCount: 1,
+      pendingExceptionCount: 0,
+      missingEvidenceCount: 0,
+      openReceiptCount: 0,
+      supplierPayablesTotalVnd: 3_500_000,
+      opsPartVnd: 1_200_000,
+      supplierPayables: [{ supplierPartyId: 10, supplierName: 'Vựa Long Bình', principalVnd: 3_500_000, remainingVnd: 3_500_000 }],
+    },
+  }])
+  await page.goto('/admin/tranches')
+  await expect(page.getByText(/Đạt 40\/40 con \(ảnh 39, ngoại lệ 1\) · Nợ vựa 3\.500\.000/)).toBeVisible()
+  await page.getByRole('button', { name: 'Duyệt', exact: true }).click()
+  const dlg = page.getByRole('dialog', { name: 'Duyệt giải ngân · mốc 1' })
+  await expect(dlg.getByText(/Đầu vào & Ảnh thả/)).toBeVisible()
+  await expect(dlg.getByText(/Vựa Long Bình: còn nợ 3\.500\.000/)).toBeVisible()
+})

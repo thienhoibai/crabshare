@@ -74,7 +74,13 @@ abstract interface class OperatorExtendedRepository {
     required String agreedSpec,
     required int quantity,
     required int unitPrice,
+    int? creditDays,
+    String? agreementRef,
+    String? priceVarianceReason,
+    int? minWeightG,
+    int? maxWeightG,
   });
+  Future<ProcurementOrderItem> closeProcurementOrder(String poNo, {String? reason});
   Future<List<GoodsReceiptItem>> goodsReceipts(String batchCode);
   Future<GoodsReceiptItem> goodsReceipt(String receiptNo);
   Future<GoodsReceiptItem> createGoodsReceipt(
@@ -86,6 +92,7 @@ abstract interface class OperatorExtendedRepository {
     required int declaredCount,
     required double declaredWeightKg,
     int? siteId,
+    String? handoverRef,
     String? note,
     String inspectionMode = 'OnSite',
   });
@@ -407,6 +414,11 @@ class ApiOperatorExtendedRepository implements OperatorExtendedRepository {
     required String agreedSpec,
     required int quantity,
     required int unitPrice,
+    int? creditDays,
+    String? agreementRef,
+    String? priceVarianceReason,
+    int? minWeightG,
+    int? maxWeightG,
   }) async => ProcurementOrderItem.fromJson(
     await dio.postJson(
       '${_b(batchCode)}/procurement-orders',
@@ -416,9 +428,23 @@ class ApiOperatorExtendedRepository implements OperatorExtendedRepository {
         'agreedSpec': agreedSpec,
         'quantity': quantity,
         'unitPrice': unitPrice,
+        'creditDays': ?creditDays,
+        'agreementRef': ?agreementRef,
+        'priceVarianceReason': ?priceVarianceReason,
+        'minWeightG': ?minWeightG,
+        'maxWeightG': ?maxWeightG,
       },
     ),
   );
+
+  @override
+  Future<ProcurementOrderItem> closeProcurementOrder(String poNo, {String? reason}) async =>
+      ProcurementOrderItem.fromJson(
+        await dio.postJson(
+          '/api/procurement-orders/${Uri.encodeComponent(poNo)}/close',
+          data: {'reason': ?reason},
+        ),
+      );
 
   @override
   Future<List<GoodsReceiptItem>> goodsReceipts(String batchCode) async => [
@@ -439,6 +465,7 @@ class ApiOperatorExtendedRepository implements OperatorExtendedRepository {
     required int declaredCount,
     required double declaredWeightKg,
     int? siteId,
+    String? handoverRef,
     String? note,
     String inspectionMode = 'OnSite',
   }) async => GoodsReceiptItem.fromJson(
@@ -452,6 +479,7 @@ class ApiOperatorExtendedRepository implements OperatorExtendedRepository {
         'declaredCount': declaredCount,
         'declaredWeightKg': declaredWeightKg,
         'siteId': ?siteId,
+        'handoverRef': ?handoverRef,
         'note': ?note,
         'inspectionMode': inspectionMode,
       },
