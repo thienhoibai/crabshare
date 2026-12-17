@@ -221,7 +221,7 @@ void main() {
     expect(find.text('Ghi cân lần hai'), findsOneWidget);
     expect(find.text('Xuất hàng'), findsOneWidget);
     expect(find.text('Đợt đến hạn'), findsOneWidget);
-    expect(find.text('Size M · Cấp 1'), findsOneWidget);
+    expect(find.text('Size M · Đạt'), findsOneWidget);
     expect(find.text('12/20 con'), findsOneWidget);
     expect(find.text('Hạn 01/10'), findsOneWidget);
     expect(find.text('Chưa có việc giao hàng'), findsNothing);

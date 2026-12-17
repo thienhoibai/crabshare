@@ -1,6 +1,6 @@
 /* Dữ liệu giả lập và API mặc định của cổng Nhân viên kiểm phẩm (/qc): việc được phân, kiểm đầu vào, duyệt phân hạng,
    thăm trại giữa vụ, chuẩn phân hạng. mockQc(api) đủ cho mọi trang trong QC_PAGES; từng test ghi đè phần cần đổi.
-   Số liệu theo bộ quy tắc gốc của cua thịt (size M 200, L 300, XL 350 g; mức C 0,62 và 0,66; sát ngưỡng 2%). */
+   Số liệu theo bộ quy tắc gốc của cua thịt (size M 200, L 300, XL 350 g; mốc chắc thịt C 0,62: Đạt / Chưa đạt; sát ngưỡng 2%). */
 import type {
   BatchGradingSummary, BatchProgressResponse, BoxStateResponse, CrabUnitResponse, ExploreBatchResponse, GoodsReceiptResponse, GradeDecisionResponse,
   GradeRuleResponse, GradeRuleSetResponse, GradingStandardResponse, ProcurementOrderResponse, QcTaskResponse, SessionMeasurementsResponse,
@@ -139,9 +139,8 @@ export const ruleSet: GradeRuleSetResponse = {
     rule('Size', 'WeightG', 200, 300, 'g', 'M', 1),
     rule('Size', 'WeightG', 300, 350, 'g', 'L', 2),
     rule('Size', 'WeightG', 350, null, 'g', 'XL', 3),
-    rule('PhysicalFactor', 'CIndex', 0.66, null, 'g/cm3', 'SPECIAL', 1),
-    rule('PhysicalFactor', 'CIndex', 0.62, 0.66, 'g/cm3', 'G1', 2),
-    rule('PhysicalFactor', 'CIndex', null, 0.62, 'g/cm3', 'BELOW', 3),
+    rule('PhysicalFactor', 'CIndex', 0.62, null, 'g/cm3', 'G1', 1),
+    rule('PhysicalFactor', 'CIndex', null, 0.62, 'g/cm3', 'BELOW', 2),
     rule('Exclusion', 'Alive', 1, null, 'flag', 'REJECT', 1, 'Phải còn sống, khoẻ'),
     rule('Exclusion', 'FoodSafe', 1, null, 'flag', 'REJECT', 2, 'Phải an toàn thực phẩm'),
   ],
@@ -155,9 +154,8 @@ export const ruleSetRoe: GradeRuleSetResponse = {
     rule('Size', 'WeightG', 200, 250, 'g', 'M', 1),
     rule('Size', 'WeightG', 250, 350, 'g', 'L', 2),
     rule('Size', 'WeightG', 350, null, 'g', 'XL', 3),
-    rule('Sensory', 'EdgeBandMm', null, 2, 'mm', 'SPECIAL', 1, 'BR-227: dưới 2 mm'),
-    rule('Sensory', 'EdgeBandMm', 2, 4, 'mm', 'G1', 2, 'BR-227: từ 2 đến 4 mm', 'BothInclusive'),
-    rule('Sensory', 'EdgeBandMm', 4, null, 'mm', 'BELOW', 3, 'Trên 4 mm: không đạt cấp 1', 'UpperInclusive'),
+    rule('Sensory', 'EdgeBandMm', null, 4, 'mm', 'G1', 1, 'BR-227: đến 4 mm là có gạch', 'BothInclusive'),
+    rule('Sensory', 'EdgeBandMm', 4, null, 'mm', 'BELOW', 2, 'Trên 4 mm: chưa đạt', 'UpperInclusive'),
   ],
 }
 
@@ -170,12 +168,12 @@ export const standards: GradingStandardResponse[] = [{
 
 /* ---------- duyệt phân hạng ---------- */
 
-/** Một quyết định phân hạng; mặc định là đề xuất XL, Đặc cấp của Lô cua thịt, chưa ai duyệt. */
+/** Một quyết định phân hạng; mặc định là đề xuất XL, Đạt của Lô cua thịt, chưa ai duyệt. */
 export const decision = (over: Pick<GradeDecisionResponse, 'decisionNo' | 'crabCode' | 'sessionNo'> & Partial<GradeDecisionResponse>): GradeDecisionResponse => ({
   crabUnitId: 100,
   batchCode: batchGrading.batchCode, ruleSetVersion: 1, versionNo: 1, status: 'Draft', isCurrent: true,
   weightG: 372.4, carapaceLengthCm: 8.2, cIndex: 0.6754, edgeBandMm: null,
-  proposedSize: 'XL', proposedCLevel: 'SPECIAL', proposedSensory: null, proposedGrade: 'SPECIAL', holdReasons: [],
+  proposedSize: 'XL', proposedCLevel: 'G1', proposedSensory: null, proposedGrade: 'G1', holdReasons: [],
   finalSize: null, finalGrade: null, specCode: null, isSubstandard: false, liveStatus: null, foodSafety: null, roeAssessment: null, sensoryNote: null, reason: null, hasPhoto: false,
   decidedBy: null, decidedAt: null, heldBy: null, secondQcId: null, secondConfirmedAt: null, createdAt: hoursAgo(0.5),
   ...over,
@@ -200,22 +198,22 @@ const approvedBy = (hours: number): Partial<GradeDecisionResponse> => ({
   status: 'Approved', liveStatus: 'Alive', foodSafety: 'Pass', decidedBy: ME, decidedAt: hoursAgo(hours), createdAt: hoursAgo(hours + 0.2),
 })
 
-/** Đã duyệt đúng đề xuất XL, Đặc cấp. */
+/** Đã duyệt đúng đề xuất XL, Đạt. */
 export const approved = decision({
   decisionNo: 'GD7D0Q5R2TAD', crabCode: 'CU0Q5R2T', sessionNo: 'MS7D0Q5R2TAD', ...approvedBy(1), weightG: 388, carapaceLengthCm: 8.3, cIndex: 0.6786,
-  finalSize: 'XL', finalGrade: 'SPECIAL', specCode: 'FAT-XL-SPECIAL', sensoryNote: 'Mai cứng, càng chắc',
+  finalSize: 'XL', finalGrade: 'G1', specCode: 'FAT-XL-G1', sensoryNote: 'Mai cứng, càng chắc',
 })
 
-/** Phiên bản 1 của con đã đổi hạng: duyệt L, Đặc cấp, nay là bản cũ. */
+/** Phiên bản 1 của con đã đổi hạng: duyệt L, Đạt, nay là bản cũ. */
 export const revisedOld = decision({
   decisionNo: 'GD8E1R6S3VBE', crabCode: 'CU1R6S3V', sessionNo: 'MS8E1R6S3VBE', ...approvedBy(2.5), status: 'Superseded', isCurrent: false,
-  weightG: 342, carapaceLengthCm: 7.9, cIndex: 0.6936, proposedSize: 'L', finalSize: 'L', finalGrade: 'SPECIAL', specCode: 'FAT-L-SPECIAL',
+  weightG: 342, carapaceLengthCm: 7.9, cIndex: 0.6936, proposedSize: 'L', finalSize: 'L', finalGrade: 'G1', specCode: 'FAT-L-G1',
 })
 
-/** Phiên bản 2 (hiện hành) của con đã đổi hạng: hạ xuống Cấp 1, có ảnh và lý do. */
+/** Phiên bản 2 (hiện hành) của con đã đổi hạng: hạ xuống Chưa đạt (dưới chuẩn), có ảnh và lý do. */
 export const revised = decision({
   ...revisedOld, decisionNo: 'GD9F2S7T4WCF', ...approvedBy(2), versionNo: 2, isCurrent: true,
-  finalGrade: 'G1', specCode: 'FAT-L-G1', reason: 'Yếm mềm khi bóp lại', hasPhoto: true,
+  finalGrade: 'BELOW', specCode: null, isSubstandard: true, reason: 'Yếm mềm khi bóp lại', hasPhoto: true,
 })
 
 /** Đã duyệt nhưng dưới chuẩn: size M, mức C dưới ngưỡng. */
@@ -235,8 +233,8 @@ export const decisions = [draft, nearHold, caliperHold, approved, revised, appro
 
 export const summary: BatchGradingSummary = {
   batchCode: batchGrading.batchCode, batchStatus: 'Harvesting', crabType: 'FatteningMudCrab', ruleSetVersion: 1,
-  received: 12, notMeasured: 5, draft: 1, hold: 2, approved: 3, rejected: 1, substandard: 1,
-  bySpec: [{ specCode: 'FAT-XL-SPECIAL', size: 'XL', grade: 'SPECIAL', count: 1 }, { specCode: 'FAT-L-G1', size: 'L', grade: 'G1', count: 1 }],
+  received: 12, notMeasured: 5, draft: 1, hold: 2, approved: 3, rejected: 1, substandard: 2,
+  bySpec: [{ specCode: 'FAT-XL-G1', size: 'XL', grade: 'G1', count: 1 }],
   assignedQcUserId: ME,
 }
 
@@ -244,7 +242,7 @@ export const summary: BatchGradingSummary = {
 export const heldA = decision({
   crabUnitId: taskSecondA.targetId,
   decisionNo: 'GD2J5W0X7ZFJ', crabCode: 'CU5W0X7Z', sessionNo: 'MS2J5W0X7ZFJ', batchCode: batchSecond.batchCode, status: 'Hold', holdReasons: ['QcHold'],
-  weightG: 362, carapaceLengthCm: 8.4, cIndex: null, edgeBandMm: 1.6, proposedCLevel: null, proposedSensory: 'SPECIAL',
+  weightG: 362, carapaceLengthCm: 8.4, cIndex: null, edgeBandMm: 1.6, proposedCLevel: null, proposedSensory: 'G1',
   heldBy: OTHER_QC, reason: 'Mai mềm bất thường, cần người thứ hai xem', createdAt: hoursAgo(6),
 })
 export const heldB = decision({
@@ -340,6 +338,8 @@ export const pastVisit: SiteVisitReportResponse = {
 /** Giả lập mặc định cho mọi trang trong QC_PAGES. Chỉ đăng ký đúng đường dẫn của dữ liệu ở trên, không chặn rộng. */
 export function mockQc(api: Api): void {
   api.get('/api/qc/tasks', tasks)
+  // Tên size theo khoảng cân lấy từ /api/specs; rỗng thì màn QC dùng nhãn chữ (Size XL).
+  api.get('/api/specs', [])
   for (const b of batches) api.get(`/api/batches/${b.batchCode}`, b)
 
   // Kiểm đầu vào.

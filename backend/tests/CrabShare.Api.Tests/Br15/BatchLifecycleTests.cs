@@ -44,8 +44,7 @@ public sealed class BatchLifecycleTests(Br15Fixture f) : IClassFixture<Br15Fixtu
         floorPricePerKg = floor, offtakeBuyerPartyId = buyerId, settlementBasis = "StandardCost",
         offers = new[]
         {
-            new { specCode = "FAT-L-SPECIAL", pricePerKg = 450_000L, conversionWeightG = 450, offeredQuantity = 120 },
-            new { specCode = "FAT-L-G1", pricePerKg = 420_000L, conversionWeightG = 450, offeredQuantity = 120 },
+            new { specCode = "FAT-L-G1", pricePerKg = 450_000L, conversionWeightG = 450, offeredQuantity = 120 },
             new { specCode = "FAT-M-G1", pricePerKg = 380_000L, conversionWeightG = 350, offeredQuantity = 80 },
         },
     };
@@ -107,7 +106,7 @@ public sealed class BatchLifecycleTests(Br15Fixture f) : IClassFixture<Br15Fixtu
         Assert.Equal(["Receipt", "MidCycle", "Settlement"], milestones.Select(m => m.GetProperty("kind").GetString()));
         Assert.Equal(100m, milestones.Sum(m => m.GetProperty("pct").GetDecimal()));
         Assert.Equal("P", batch.GetProperty("batchMode").GetString());
-        Assert.Equal(3, batch.GetProperty("offers").GetArrayLength());
+        Assert.Equal(2, batch.GetProperty("offers").GetArrayLength());
     }
 
     [Fact]
@@ -435,7 +434,7 @@ public sealed class BatchLifecycleTests(Br15Fixture f) : IClassFixture<Br15Fixtu
         var item = nearby.GetProperty("items").EnumerateArray().Single(i => i.GetProperty("batchCode").GetString() == code);
         Assert.InRange(item.GetProperty("distanceKm").GetDecimal(), 45m, 50m);
         Assert.Equal(450_000, item.GetProperty("offers").EnumerateArray()
-            .Single(o => o.GetProperty("specCode").GetString() == "FAT-L-SPECIAL").GetProperty("pricePerKg").GetInt64());
+            .Single(o => o.GetProperty("specCode").GetString() == "FAT-L-G1").GetProperty("pricePerKg").GetInt64());
         Assert.Equal(300_000, item.GetProperty("floorPricePerKg").GetInt64());
         var hanoi = await Br15Fixture.Body(await anon.GetAsync("/api/batches?latitude=21.0285&longitude=105.8542&pageSize=100"));
         Assert.DoesNotContain(hanoi.GetProperty("items").EnumerateArray(), i => i.GetProperty("batchCode").GetString() == code);
@@ -515,7 +514,7 @@ public sealed class BatchLifecycleTests(Br15Fixture f) : IClassFixture<Br15Fixtu
             {
                 new { specCode = "FAT-M-G1", pricePerKg = 380_000L, conversionWeightG = (int?)null, offeredQuantity = (int?)null },
                 new { specCode = "FAT-L-G1", pricePerKg = 440_000L, conversionWeightG = (int?)null, offeredQuantity = (int?)null },
-                new { specCode = "FAT-XL-SPECIAL", pricePerKg = 520_000L, conversionWeightG = (int?)null, offeredQuantity = (int?)null },
+                new { specCode = "FAT-XL-G1", pricePerKg = 520_000L, conversionWeightG = (int?)null, offeredQuantity = (int?)null },
             },
         }));
 
@@ -530,7 +529,7 @@ public sealed class BatchLifecycleTests(Br15Fixture f) : IClassFixture<Br15Fixtu
         var offers = created.GetProperty("offers").EnumerateArray().ToDictionary(o => o.GetProperty("specCode").GetString()!);
         Assert.Equal(250, offers["FAT-M-G1"].GetProperty("conversionWeightG").GetInt32());
         Assert.Equal(325, offers["FAT-L-G1"].GetProperty("conversionWeightG").GetInt32());
-        Assert.Equal(375, offers["FAT-XL-SPECIAL"].GetProperty("conversionWeightG").GetInt32());
+        Assert.Equal(375, offers["FAT-XL-G1"].GetProperty("conversionWeightG").GetInt32());
         Assert.All(offers.Values, o => Assert.Equal(40, o.GetProperty("offeredQuantity").GetInt32()));
 
         await Br15Fixture.Body(await client.PutAsJsonAsync($"/api/batches/{code}/cost-plan", new
@@ -1049,7 +1048,7 @@ public sealed class BatchLifecycleTests(Br15Fixture f) : IClassFixture<Br15Fixtu
         var confirmedInProd = await Br15Fixture.Body(await buyer2.GetAsync($"/api/preorders/{inProdOrder.GetProperty("orderNo").GetString()}"));
         Assert.Equal("Confirmed", confirmedInProd.GetProperty("status").GetString());
 
-        // 5) Thu hoạch & phân hạng: cua FAT-L-SPECIAL (320g, CL 7.5cm) tự động phân bổ vào đơn Size L (FAT-L-G1), còn cua BELOW bị chặn!
+        // 5) Thu hoạch & phân hạng: cua đạt FAT-L-G1 (320g, CL 7.5cm) tự động phân bổ vào đơn Size L (FAT-L-G1), còn cua BELOW bị chặn!
         // Để kiểm cả bán phần dư ở bước 6 mà không phải đo đủ 29 con, đóng đợt giao thứ 2 và hạ đợt giao thứ 1 còn 1 con, rồi duyệt 3 con (1 SPECIAL -> Allocated, 1 G1 dư -> Graded, 1 BELOW -> Graded).
         await using (var db = f.OpenDb())
         {
@@ -1083,7 +1082,7 @@ public sealed class BatchLifecycleTests(Br15Fixture f) : IClassFixture<Br15Fixtu
         }
 
         await ApproveManualGradeAsync(crabCodes[1], 320m, 8.2m);  // FAT-L BELOW (isSubstandard = true) -> không phân bổ vào PreOrder
-        await ApproveManualGradeAsync(crabCodes[2], 320m, 7.5m);  // FAT-L-SPECIAL -> tự động phân bổ vào đơn FAT-L-G1!
+        await ApproveManualGradeAsync(crabCodes[2], 320m, 7.5m);  // Đạt (FAT-L-G1) -> tự động phân bổ vào đơn FAT-L-G1!
         await ApproveManualGradeAsync(crabCodes[3], 320m, 7.95m); // FAT-L-G1 -> đơn đã đủ 1/1 nên ở lại tồn Graded để bán phần dư!
 
         await using (var db = f.OpenDb())
@@ -1096,7 +1095,7 @@ public sealed class BatchLifecycleTests(Br15Fixture f) : IClassFixture<Br15Fixtu
             Assert.Equal("Allocated", cSpecial.InventoryStatus);
             Assert.Equal("Graded", cSurplus.InventoryStatus);
             var alloc = await db.InventoryAllocations.SingleAsync(a => a.CrabUnitId == cSpecial.CrabUnitId && a.ReleasedAt == null);
-            Assert.True(alloc.IsSubstitution);
+            Assert.False(alloc.IsSubstitution); // chỉ còn hạng Đạt: cua đạt vào đúng quy cách của dòng, không phải thay thế
         }
 
         // 6) Bán sỉ trực tiếp phần dư (Surplus) không cần OfftakeBuyer / FinalOrder: dưới sàn 340.000 cần biểu quyết, từ 340.000 trở lên cho bán ngay!

@@ -254,18 +254,21 @@ class SessionMeasurements {
 }
 
 class GradeRule {
-  const GradeRule({required this.ruleKind, required this.metric, required this.unit, this.lowerBound, this.upperBound});
+  const GradeRule({required this.ruleKind, required this.metric, required this.unit, this.lowerBound, this.upperBound, this.resultLabel = ''});
   final String ruleKind;
   final String metric;
   final double? lowerBound;
   final double? upperBound;
   final String unit;
+  /// Nhãn kết quả: M, L, XL, XXL, OUT cho size; G1 (đạt) hoặc BELOW (chưa đạt) cho mức chất lượng.
+  final String resultLabel;
   factory GradeRule.fromJson(Json j) => GradeRule(
     ruleKind: str(j, 'ruleKind'),
     metric: str(j, 'metric'),
     lowerBound: doubleOrNull(j, 'lowerBound'),
     upperBound: doubleOrNull(j, 'upperBound'),
     unit: str(j, 'unit'),
+    resultLabel: j['resultLabel'] as String? ?? '',
   );
 }
 
@@ -306,7 +309,8 @@ List<NearHit> nearHits(GradeDecision d, GradeRuleSet? set) {
   final hits = <NearHit>[];
   for (final (kind, metric, value) in checks) {
     if (value == null) continue;
-    for (final rule in set.rules.where((r) => r.ruleKind == kind && r.metric == metric)) {
+    // Chỉ mốc chia đạt / chưa đạt (cận của quy tắc BELOW) mới tính là sát ngưỡng, khớp GradeEngine.
+    for (final rule in set.rules.where((r) => r.ruleKind == kind && r.metric == metric && (kind == 'Size' || r.resultLabel == 'BELOW'))) {
       for (final bound in [rule.lowerBound, rule.upperBound]) {
         if (bound != null &&
             bound > 0 &&
@@ -321,11 +325,12 @@ List<NearHit> nearHits(GradeDecision d, GradeRuleSet? set) {
 }
 
 const _sizeRank = {'OUT': 0, 'M': 1, 'L': 2, 'XL': 3, 'XXL': 4};
-const _gradeRank = {'BELOW': 0, 'G1': 1, 'SPECIAL': 2};
+/// Chỉ còn đạt (G1) và chưa đạt (BELOW); SPECIAL là mã cũ, tính như đạt.
+const _gradeRank = {'BELOW': 0, 'G1': 1, 'SPECIAL': 1};
 
-/// Hạng cuối chỉ được bằng hoặc thấp hơn hạng đề xuất từ số đo; chưa có đề xuất thì chọn cả ba.
+/// Hạng cuối chỉ được bằng hoặc thấp hơn hạng đề xuất từ số đo; chưa có đề xuất thì chọn cả hai.
 List<String> gradesUpTo(String? proposed) => [
-  for (final g in const ['SPECIAL', 'G1', 'BELOW'])
+  for (final g in const ['G1', 'BELOW'])
     if (proposed == null || _gradeRank[g]! <= (_gradeRank[proposed] ?? 0)) g,
 ];
 
@@ -343,12 +348,10 @@ bool requiresRoeAssessment(String? crabType) => crabType == 'RoeCrab' || crabTyp
 bool showsRoeAssessment(String? crabType) => crabType == 'RoeCrab' || crabType == 'OilRoeCrab' || crabType == 'YoungFemaleCrab';
 
 /// Hạng tối đa khớp với mức gạch QC phán quyết (khớp RoeAssessments.MaxAllowedGrade ở backend).
+/// Chỉ gạch nhiều (Gđ V) là có gạch; gạch ít tính như không có gạch.
 String? maxGradeForRoe(String? crabType, String? roe) => switch ((crabType, roe)) {
-  ('RoeCrab', 'None') => 'BELOW',
-  ('RoeCrab', 'Low') => 'G1',
-  ('RoeCrab', 'High') => 'SPECIAL',
-  ('OilRoeCrab', 'None') => 'BELOW',
-  ('OilRoeCrab', 'Low' || 'High') => 'SPECIAL',
+  ('RoeCrab' || 'OilRoeCrab', 'None' || 'Low') => 'BELOW',
+  ('RoeCrab' || 'OilRoeCrab', 'High') => 'G1',
   _ => null,
 };
 

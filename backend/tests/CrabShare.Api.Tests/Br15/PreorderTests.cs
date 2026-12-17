@@ -17,7 +17,7 @@ public sealed class PreorderTests(Br15Fixture f) : IClassFixture<Br15Fixture>
         batchCode = code, deliverySiteId = siteId,
         lines = new object[]
         {
-            new { specCode = "FAT-L-SPECIAL", mode = "ByCount", qtyCrabs = lCount },
+            new { specCode = "FAT-L-G1", mode = "ByCount", qtyCrabs = lCount },
             new { specCode = "FAT-M-G1", mode = "ByKg", qtyKg = mKg, minGrade = "G1" },
         },
         tranches,
@@ -41,18 +41,18 @@ public sealed class PreorderTests(Br15Fixture f) : IClassFixture<Br15Fixture>
             x.SetProperty(s => s.Latitude, 9.282m).SetProperty(s => s.Longitude, 105.625m));
         using var client = customer.Client(f);
         var due = DateOnly.FromDateTime(DateTime.UtcNow.AddDays(80));
-        var split = new[] { 1, 2 }.Select(i => new { seq = i, dueDate = due.AddDays(i), lines = new[] { new { specCode = "FAT-L-SPECIAL", qtyCrabs = 5 } } }).ToArray();
+        var split = new[] { 1, 2 }.Select(i => new { seq = i, dueDate = due.AddDays(i), lines = new[] { new { specCode = "FAT-L-G1", qtyCrabs = 5 } } }).ToArray();
         var withoutCommitment = new
         {
             batchCode = batch.Code, deliverySiteId = customer.SiteId, acceptFreshnessRisk = false,
-            lines = new[] { new { specCode = "FAT-L-SPECIAL", mode = "ByCount", qtyCrabs = 10 } }, tranches = split,
+            lines = new[] { new { specCode = "FAT-L-G1", mode = "ByCount", qtyCrabs = 10 } }, tranches = split,
         };
         Assert.Equal("preorder.freshness_risk_not_accepted", await Br15Fixture.ErrorCode(await Br15Fixture.PostJson(client, "/api/preorders", withoutCommitment)));
 
         var withCommitment = new
         {
             batchCode = batch.Code, deliverySiteId = customer.SiteId, acceptFreshnessRisk = true,
-            lines = new[] { new { specCode = "FAT-L-SPECIAL", mode = "ByCount", qtyCrabs = 10 } }, tranches = split,
+            lines = new[] { new { specCode = "FAT-L-G1", mode = "ByCount", qtyCrabs = 10 } }, tranches = split,
         };
         var order = await Br15Fixture.Body(await Br15Fixture.PostJson(client, "/api/preorders", withCommitment));
         Assert.Equal(0, order.GetProperty("deliveryBasis").GetProperty("farTrancheMinVnd").GetInt64());
@@ -67,7 +67,7 @@ public sealed class PreorderTests(Br15Fixture f) : IClassFixture<Br15Fixture>
         var customer = await Br15Scenario.CustomerAsync(f);
         using var client = customer.Client(f);
         object Buy(int count) => new { batchCode = batch.Code, deliverySiteId = customer.SiteId, acceptFreshnessRisk = true,
-            lines = new[] { new { specCode = "FAT-L-SPECIAL", mode = "ByCount", qtyCrabs = count } } };
+            lines = new[] { new { specCode = "FAT-L-G1", mode = "ByCount", qtyCrabs = count } } };
         await Br15Fixture.Body(await Br15Fixture.PostJson(client, "/api/preorders", Buy(10)));
         Assert.Equal("preorder.below_minimum", await Br15Fixture.ErrorCode(await Br15Fixture.PostJson(client, "/api/preorders", Buy(4))));
     }
@@ -85,7 +85,7 @@ public sealed class PreorderTests(Br15Fixture f) : IClassFixture<Br15Fixture>
         await db.Batches.Where(b => b.BatchId == batch.BatchId).ExecuteUpdateAsync(x =>
             x.SetProperty(b => b.ExpectedReceiptDate, today.AddDays(-90)));
         var past = new[] { new { seq = 1, dueDate = today.AddDays(-1), lines = new object[] {
-            new { specCode = "FAT-L-SPECIAL", qtyCrabs = 20 }, new { specCode = "FAT-M-G1", qtyKg = 7m } } } };
+            new { specCode = "FAT-L-G1", qtyCrabs = 20 }, new { specCode = "FAT-M-G1", qtyKg = 7m } } } };
         var rejected = await Br15Fixture.PostJson(client, "/api/preorders", Order(batch.Code, customer.SiteId, tranches: past));
         Assert.Equal("preorder.tranche_date", await Br15Fixture.ErrorCode(rejected));
 
@@ -291,21 +291,21 @@ public sealed class PreorderTests(Br15Fixture f) : IClassFixture<Br15Fixture>
         var due2 = DateOnly.FromDateTime(DateTime.UtcNow.AddDays(83));
         var bad = await Br15Fixture.PostJson(client, "/api/preorders", Order(batch.Code, customer.SiteId, tranches: new object[]
         {
-            new { seq = 1, dueDate = due1, lines = new object[] { new { specCode = "FAT-L-SPECIAL", qtyCrabs = 10 }, new { specCode = "FAT-M-G1", qtyKg = 7m } } },
-            new { seq = 2, dueDate = due2, lines = new object[] { new { specCode = "FAT-L-SPECIAL", qtyCrabs = 5 } } },
+            new { seq = 1, dueDate = due1, lines = new object[] { new { specCode = "FAT-L-G1", qtyCrabs = 10 }, new { specCode = "FAT-M-G1", qtyKg = 7m } } },
+            new { seq = 2, dueDate = due2, lines = new object[] { new { specCode = "FAT-L-G1", qtyCrabs = 5 } } },
         }));
         Assert.Equal("preorder.tranche_total", await Br15Fixture.ErrorCode(bad));
         var order = await Br15Fixture.Body(await Br15Fixture.PostJson(client, "/api/preorders", Order(batch.Code, customer.SiteId, tranches: new object[]
         {
-            new { seq = 1, dueDate = due1, lines = new object[] { new { specCode = "FAT-L-SPECIAL", qtyCrabs = 10 }, new { specCode = "FAT-M-G1", qtyKg = 3.5m } } },
-            new { seq = 2, dueDate = due2, lines = new object[] { new { specCode = "FAT-L-SPECIAL", qtyCrabs = 10 }, new { specCode = "FAT-M-G1", qtyKg = 3.5m } } },
+            new { seq = 1, dueDate = due1, lines = new object[] { new { specCode = "FAT-L-G1", qtyCrabs = 10 }, new { specCode = "FAT-M-G1", qtyKg = 3.5m } } },
+            new { seq = 2, dueDate = due2, lines = new object[] { new { specCode = "FAT-L-G1", qtyCrabs = 10 }, new { specCode = "FAT-M-G1", qtyKg = 3.5m } } },
         })));
         Assert.Equal(2, order.GetProperty("tranches").GetArrayLength());
         var resplit = await Br15Fixture.Body(await client.PutAsJsonAsync($"/api/preorders/{order.GetProperty("orderNo").GetString()}/tranches", new
         {
             tranches = new object[]
             {
-                new { seq = 1, dueDate = due1, lines = new object[] { new { specCode = "FAT-L-SPECIAL", qtyCrabs = 20 }, new { specCode = "FAT-M-G1", qtyKg = 7m } } },
+                new { seq = 1, dueDate = due1, lines = new object[] { new { specCode = "FAT-L-G1", qtyCrabs = 20 }, new { specCode = "FAT-M-G1", qtyKg = 7m } } },
             },
         }, Br15Fixture.Json));
         Assert.Single(resplit.GetProperty("tranches").EnumerateArray());
@@ -317,14 +317,14 @@ public sealed class PreorderTests(Br15Fixture f) : IClassFixture<Br15Fixture>
         var due1 = DateOnly.FromDateTime(DateTime.UtcNow.AddDays(76));
         var due2 = DateOnly.FromDateTime(DateTime.UtcNow.AddDays(83));
 
-        // 1) Tạo mới sát hạn mức: 80 con FAT-L-SPECIAL + 7,0 kg FAT-M-G1 (350 g/con) chia 3,6 kg (11 con) + 3,4 kg (10 con) = 101 > 100.
+        // 1) Tạo mới sát hạn mức: 80 con FAT-L-G1 + 7,0 kg FAT-M-G1 (350 g/con) chia 3,6 kg (11 con) + 3,4 kg (10 con) = 101 > 100.
         var batchFull = await BatchWith100CrabsAsync();
         var customer = await Br15Scenario.CustomerAsync(f);
         using var client = customer.Client(f);
         var splitOverOnCreate = await Br15Fixture.PostJson(client, "/api/preorders", Order(batchFull.Code, customer.SiteId, lCount: 80, mKg: 7m, tranches: new object[]
         {
-            new { seq = 1, dueDate = due1, lines = new object[] { new { specCode = "FAT-L-SPECIAL", qtyCrabs = 40 }, new { specCode = "FAT-M-G1", qtyKg = 3.6m } } },
-            new { seq = 2, dueDate = due2, lines = new object[] { new { specCode = "FAT-L-SPECIAL", qtyCrabs = 40 }, new { specCode = "FAT-M-G1", qtyKg = 3.4m } } },
+            new { seq = 1, dueDate = due1, lines = new object[] { new { specCode = "FAT-L-G1", qtyCrabs = 40 }, new { specCode = "FAT-M-G1", qtyKg = 3.6m } } },
+            new { seq = 2, dueDate = due2, lines = new object[] { new { specCode = "FAT-L-G1", qtyCrabs = 40 }, new { specCode = "FAT-M-G1", qtyKg = 3.4m } } },
         }));
         Assert.Equal("preorder.exceeds_sellable", await Br15Fixture.ErrorCode(splitOverOnCreate));
         var availAfterReject = await Br15Fixture.Body(await client.GetAsync($"/api/batches/{batchFull.Code}/availability"));
@@ -338,8 +338,8 @@ public sealed class PreorderTests(Br15Fixture f) : IClassFixture<Br15Fixture>
         {
             tranches = new object[]
             {
-                new { seq = 1, dueDate = due1, lines = new object[] { new { specCode = "FAT-L-SPECIAL", qtyCrabs = 40 }, new { specCode = "FAT-M-G1", qtyKg = 3.6m } } },
-                new { seq = 2, dueDate = due2, lines = new object[] { new { specCode = "FAT-L-SPECIAL", qtyCrabs = 40 }, new { specCode = "FAT-M-G1", qtyKg = 3.4m } } },
+                new { seq = 1, dueDate = due1, lines = new object[] { new { specCode = "FAT-L-G1", qtyCrabs = 40 }, new { specCode = "FAT-M-G1", qtyKg = 3.6m } } },
+                new { seq = 2, dueDate = due2, lines = new object[] { new { specCode = "FAT-L-G1", qtyCrabs = 40 }, new { specCode = "FAT-M-G1", qtyKg = 3.4m } } },
             },
         }, Br15Fixture.Json);
         Assert.Equal("preorder.exceeds_sellable", await Br15Fixture.ErrorCode(resplitOver));
@@ -456,7 +456,7 @@ public sealed class PreorderTests(Br15Fixture f) : IClassFixture<Br15Fixture>
             order = await Br15Fixture.PostJson(buyer, "/api/preorders", new
             {
                 batchCode = batch.Code, deliverySiteId = customer.SiteId, acceptFreshnessRisk = true,
-                lines = new[] { new { specCode = "FAT-L-SPECIAL", mode = "ByCount", qtyCrabs = 20 } },
+                lines = new[] { new { specCode = "FAT-L-G1", mode = "ByCount", qtyCrabs = 20 } },
             });
         }
         var created = await Br15Fixture.Body(order);
@@ -472,7 +472,7 @@ public sealed class PreorderTests(Br15Fixture f) : IClassFixture<Br15Fixture>
             await dbInit.Batches.Where(b => b.BatchId == batch.BatchId).ExecuteUpdateAsync(u => u.SetProperty(b => b.DeliveryRadiusKm, 150m));
         var customer = await Br15Scenario.CustomerAsync(f, 9.526221m, 105.0500m);
         using var buyer = customer.Client(f);
-        var lines = new[] { new { specCode = "FAT-L-SPECIAL", mode = "ByCount", qtyCrabs = 10 } };
+        var lines = new[] { new { specCode = "FAT-L-G1", mode = "ByCount", qtyCrabs = 10 } };
         await using var db = f.OpenDb();
         var site = await db.Batches.Where(b => b.BatchId == batch.BatchId).Select(b => b.DispatchSiteId).SingleAsync();
         async Task Move(decimal lat) => await db.PartySites.Where(s => s.PartyRecordId == site).ExecuteUpdateAsync(u => u.SetProperty(s => s.Latitude, lat));
@@ -497,11 +497,11 @@ public sealed class PreorderTests(Br15Fixture f) : IClassFixture<Br15Fixture>
         var created = await Br15Fixture.Body(await Br15Fixture.PostJson(client, "/api/preorders", new
         {
             batchCode = batch.Code, deliverySiteId = customer.SiteId, acceptFreshnessRisk = true,
-            lines = new[] { new { specCode = "FAT-L-SPECIAL", mode = "ByCount", qtyCrabs = 20 } },
+            lines = new[] { new { specCode = "FAT-L-G1", mode = "ByCount", qtyCrabs = 20 } },
             tranches = new object[]
             {
-                new { seq = 1, dueDate = due1, lines = new object[] { new { specCode = "FAT-L-SPECIAL", qtyCrabs = 10 } } },
-                new { seq = 2, dueDate = due2, lines = new object[] { new { specCode = "FAT-L-SPECIAL", qtyCrabs = 10 } } },
+                new { seq = 1, dueDate = due1, lines = new object[] { new { specCode = "FAT-L-G1", qtyCrabs = 10 } } },
+                new { seq = 2, dueDate = due2, lines = new object[] { new { specCode = "FAT-L-G1", qtyCrabs = 10 } } },
             },
         }));
         Assert.True(created.GetProperty("outsideRadius").GetBoolean());
@@ -514,7 +514,7 @@ public sealed class PreorderTests(Br15Fixture f) : IClassFixture<Br15Fixture>
         {
             tranches = new object[]
             {
-                new { seq = 1, dueDate = due1, lines = new object[] { new { specCode = "FAT-L-SPECIAL", qtyCrabs = 20 } } },
+                new { seq = 1, dueDate = due1, lines = new object[] { new { specCode = "FAT-L-G1", qtyCrabs = 20 } } },
             },
         }, Br15Fixture.Json);
         Assert.Equal(HttpStatusCode.OK, resplit.StatusCode);
@@ -537,9 +537,9 @@ public sealed class PreorderTests(Br15Fixture f) : IClassFixture<Br15Fixture>
         await using (var db = f.OpenDb())
             await db.Offers.Where(o => o.BatchId == batch.BatchId).ExecuteUpdateAsync(s => s.SetProperty(o => o.OfferedQuantity, 30));
         var offerCapped = await Br15Fixture.Body(await client.GetAsync($"/api/batches/{batch.Code}/availability"));
-        // 3 chào giá × 30 = 90 < 200 con đã góp vốn, nên remainingCrabs phải bị chặn theo tổng chào giá 90.
-        Assert.Equal(90, offerCapped.GetProperty("remainingCrabs").GetInt32());
+        // 2 chào giá × 30 = 60 < 200 con đã góp vốn, nên remainingCrabs phải bị chặn theo tổng chào giá 60.
+        Assert.Equal(60, offerCapped.GetProperty("remainingCrabs").GetInt32());
         var specSum = offerCapped.GetProperty("specs").EnumerateArray().Sum(s => s.GetProperty("remaining").GetInt32());
-        Assert.Equal(90, specSum);
+        Assert.Equal(60, specSum);
     }
 }

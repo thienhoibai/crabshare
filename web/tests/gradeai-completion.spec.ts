@@ -39,7 +39,7 @@ test('cân mới tự mở popup đúng mã, cập nhật phân hạng, xếp h�
   current = { ...current, status: 'Measured' }
   records = [current, old]
   result = measurementsOf(current, { decision: decisionOf({ sessionNo: 'NEW', proposedCLevel: 'G1', status: 'Hold', holdReasons: ['NearThreshold'] }) })
-  await expect(popup).toContainText('Cấp 1', { timeout: 12000 })
+  await expect(popup).toContainText('Đạt', { timeout: 12000 })
   await expect(popup).toContainText('Số đo sát ngưỡng')
   await expect(popup.getByText('9,4 cm', { exact: true })).toBeVisible()
   const sizeLabel = popup.getByText('Phân cỡ đề xuất')

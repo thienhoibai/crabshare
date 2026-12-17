@@ -8,8 +8,8 @@ export type RuleKind = (typeof RULE_KINDS)[number]
 
 export const KIND_SPEC: Record<RuleKind, { metrics: string[]; results: string[]; unit: string; hint: string }> = {
   Size: { metrics: ['WeightG'], results: ['M', 'L', 'XL', 'XXL', 'OUT'], unit: 'g', hint: 'Size theo khối lượng cân từng con.' },
-  PhysicalFactor: { metrics: ['CIndex'], results: ['SPECIAL', 'G1', 'BELOW'], unit: 'g/cm3', hint: 'Mức C = khối lượng (g) chia dài mai (cm) mũ ba.' },
-  Sensory: { metrics: ['EdgeBandMm'], results: ['SPECIAL', 'G1', 'BELOW'], unit: 'mm', hint: 'Dải xuyên sáng ở viền mai khi soi đỏ, dùng cho cua gạch.' },
+  PhysicalFactor: { metrics: ['CIndex'], results: ['G1', 'BELOW'], unit: 'g/cm3', hint: 'Mức C = khối lượng (g) chia dài mai (cm) mũ ba.' },
+  Sensory: { metrics: ['EdgeBandMm'], results: ['G1', 'BELOW'], unit: 'mm', hint: 'Dải xuyên sáng ở viền mai khi soi đỏ, dùng cho cua gạch.' },
   Exclusion: { metrics: ['Alive', 'FoodSafe'], results: ['REJECT'], unit: 'flag', hint: 'Điều kiện bắt buộc. Con không đạt thì bị loại bỏ.' },
 }
 
@@ -18,7 +18,7 @@ export const BOUNDARIES = ['LowerInclusive', 'UpperInclusive', 'BothInclusive'] 
 /** Loại cua được lập bộ quy tắc (khớp CreateRuleSetRequest). */
 export const RULE_CRAB_TYPES = ['FatteningMudCrab', 'RoeCrab', 'YoungFemaleCrab', 'OilRoeCrab'] as const
 
-/** Loại cua bắt buộc có đủ mức C Đặc cấp và Cấp 1 khi áp dụng. */
+/** Loại cua bắt buộc có đủ mức C Đạt (chắc thịt) và Chưa đạt khi áp dụng. */
 const C_REQUIRED = ['FatteningMudCrab', 'YoungFemaleCrab']
 
 export interface RuleDraft {
@@ -143,7 +143,7 @@ export function activationGaps(crabType: string, rules: { ruleKind: string; metr
   if (missingSizes.length) gaps.push(`Thiếu ngưỡng size ${missingSizes.join(', ')} theo khối lượng.`)
   if (C_REQUIRED.includes(crabType)) {
     const levels = new Set(rules.filter((r) => r.ruleKind === 'PhysicalFactor' && r.metric === 'CIndex').map((r) => r.resultLabel))
-    const missing = ['SPECIAL', 'G1'].filter((l) => !levels.has(l))
+    const missing = ['G1', 'BELOW'].filter((l) => !levels.has(l))
     if (missing.length) gaps.push(`Thiếu mức C ${missing.map((m) => label('gradeCode', m)).join(', ')}.`)
   }
   return gaps

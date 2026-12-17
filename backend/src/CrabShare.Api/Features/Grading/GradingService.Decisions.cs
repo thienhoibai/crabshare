@@ -31,7 +31,7 @@ public sealed partial class GradingService
             if (crab.InventoryStatus is not ("Received" or "Holding"))
                 throw new BusinessRuleException("grading.crab_closed", "Con cua không còn chờ phân hạng.");
             string final;
-            if (d.ProposedGrade is { } proposed)
+            if (GradeLabels.Normalize(d.ProposedGrade) is { } proposed)
             {
                 final = req.FinalGrade ?? proposed;
                 if (GradeLabels.GradeRank(final) > GradeLabels.GradeRank(proposed))
@@ -370,7 +370,7 @@ public sealed partial class GradingService
             GradeLabels.GradeRank(finalGrade) > GradeLabels.GradeRank(maxGrade))
         {
             var desc = RoeAssessments.DescribeVi(roeAssessment);
-            var limit = maxGrade == GradeLabels.Below ? "Dưới chuẩn (BELOW)" : "Cấp 1 (G1)";
+            var limit = maxGrade == GradeLabels.Below ? "Chưa đạt (BELOW)" : "Đạt (G1)";
             throw new BusinessRuleException("grading.roe_grade_mismatch",
                 $"Phán quyết {desc} theo chuẩn Fishes/Animals 2026 chỉ cho phép duyệt tối đa {limit}.");
         }

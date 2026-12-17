@@ -116,6 +116,7 @@ const Map<String, Map<String, (String, Tone)>> _maps = {
     'CaliperRequired': ('Cần đo thước kẹp', Tone.warn),
     'SensoryPending': ('Chờ kiểm cảm quan', Tone.info),
     'QcHold': ('Kiểm phẩm giữ lại', Tone.danger),
+    'WeightSuspect': ('Khối lượng bất thường', Tone.danger),
   },
   'measureMethod': {
     'Scale': ('Cân của trạm', Tone.mute),
@@ -381,9 +382,10 @@ const Map<String, Map<String, (String, Tone)>> _maps = {
     'Superseded': ('Bản cũ', Tone.mute),
   },
   'gradeCode': {
-    'SPECIAL': ('Đặc cấp', Tone.gold),
-    'G1': ('Cấp 1', Tone.ok),
-    'BELOW': ('Dưới chuẩn', Tone.warn),
+    // Chỉ còn đạt / chưa đạt: cua thịt là chắc thịt, cua gạch là có gạch. SPECIAL là mã cũ, tính như đạt.
+    'SPECIAL': ('Đạt', Tone.ok),
+    'G1': ('Đạt', Tone.ok),
+    'BELOW': ('Chưa đạt', Tone.warn),
     'REJECT': ('Loại', Tone.danger),
   },
   'sizeCode': {
@@ -523,7 +525,7 @@ List<(String, String)> statusOptions(String kind) => [
   for (final e in (_maps[kind] ?? const <String, (String, Tone)>{}).entries) (e.key, e.value.$1),
 ];
 
-/// Tên quy cách dễ đọc: "Cua gạch · Size XL · Cấp 1".
+/// Tên quy cách dễ đọc: "Cua gạch · Size XL · Đạt".
 String specName(String? crabType, String? sizeCode, String? gradeCode) => [
   if (crabType != null && crabType.isNotEmpty) statusLabel('crabType', crabType),
   if (sizeCode != null && sizeCode.isNotEmpty) statusLabel('sizeCode', sizeCode),

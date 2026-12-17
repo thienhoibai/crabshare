@@ -651,7 +651,7 @@ public sealed class PartyTests(Br15Fixture f) : IClassFixture<Br15Fixture>
             contactName = "Chủ hộ", contactPhone = "0912345678",
         }));
         var siteId = site.GetProperty("siteId").GetInt64();
-        var lines = new[] { new { specCode = "FAT-L-SPECIAL", mode = "ByCount", qtyCrabs = 15 } };
+        var lines = new[] { new { specCode = "FAT-L-G1", mode = "ByCount", qtyCrabs = 15 } };
 
         var ownOrder = await Br15Fixture.PostJson(farmerBuyer, "/api/preorders", new { batchCode = batchOwn.Code, deliverySiteId = siteId, lines });
         Assert.Equal(HttpStatusCode.Forbidden, ownOrder.StatusCode);

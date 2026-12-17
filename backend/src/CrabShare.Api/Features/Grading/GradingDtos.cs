@@ -8,7 +8,7 @@ namespace CrabShare.Api.Features.Grading;
 /// </summary>
 public sealed class MeasurementValuesRequest : IValidatableObject
 {
-    [Range(typeof(decimal), "30", "3000", ErrorMessage = "Khối lượng phải từ 30 đến 3.000 g.")] public decimal? WeightG { get; set; }
+    [Range(typeof(decimal), "30", "1500", ErrorMessage = "Khối lượng phải từ 30 đến 1.500 g.")] public decimal? WeightG { get; set; }
     [Range(typeof(decimal), "3", "20", ErrorMessage = "Chiều dài mai phải từ 3 đến 20 cm.")] public decimal? CarapaceLengthCm { get; set; }
     [Range(typeof(decimal), "4", "28", ErrorMessage = "Chiều rộng mai phải từ 4 đến 28 cm.")] public decimal? CarapaceWidthCm { get; set; }
     [Range(typeof(decimal), "0", "20", ErrorMessage = "Dải mép phải từ 0 đến 20 mm.")] public decimal? EdgeBandMm { get; set; }
@@ -23,7 +23,7 @@ public sealed class MeasurementValuesRequest : IValidatableObject
 public sealed class ApproveDecisionRequest
 {
     /// <summary>Hạng cuối; bỏ trống thì lấy hạng đề xuất. Chỉ được bằng hoặc thấp hơn hạng đề xuất từ số đo.</summary>
-    [RegularExpression("^(SPECIAL|G1|BELOW)$")] public string? FinalGrade { get; set; }
+    [RegularExpression("^(G1|BELOW)$", ErrorMessage = "Hạng chỉ còn Đạt (G1) hoặc Chưa đạt (BELOW).")] public string? FinalGrade { get; set; }
     /// <summary>Phán quyết gạch của QC (Fishes/Animals 2026): None (Gđ I–II), Low (Gđ III–IV), High (Gđ V). Bắt buộc với Cua gạch và Cua gạch dầu.</summary>
     [RegularExpression("^(None|Low|High)$")] public string? RoeAssessment { get; set; }
     [StringLength(300)] public string? SensoryNote { get; set; }
@@ -48,7 +48,7 @@ public sealed class RejectDecisionRequest
 public sealed class ReviseDecisionRequest
 {
     [Required, RegularExpression("^(M|L|XL|XXL|OUT)$")] public string FinalSize { get; set; } = "";
-    [Required, RegularExpression("^(SPECIAL|G1|BELOW)$")] public string FinalGrade { get; set; } = "";
+    [Required, RegularExpression("^(G1|BELOW)$", ErrorMessage = "Hạng chỉ còn Đạt (G1) hoặc Chưa đạt (BELOW).")] public string FinalGrade { get; set; } = "";
     /// <summary>Phán quyết gạch của QC (None, Low, High); bỏ trống thì giữ nguyên giá trị của phiên bản trước.</summary>
     [RegularExpression("^(None|Low|High)$")] public string? RoeAssessment { get; set; }
     [Required, StringLength(300, MinimumLength = 3)] public string Reason { get; set; } = "";
@@ -85,7 +85,7 @@ public sealed class GradeRuleRequest
     public decimal? LowerBound { get; set; }
     public decimal? UpperBound { get; set; }
     [Required, StringLength(20)] public string Unit { get; set; } = "";
-    [Required, RegularExpression("^(M|L|XL|OUT|SPECIAL|G1|BELOW|REJECT)$")] public string ResultLabel { get; set; } = "";
+    [Required, RegularExpression("^(M|L|XL|XXL|OUT|G1|BELOW|REJECT)$")] public string ResultLabel { get; set; } = "";
     [RegularExpression("^(LowerInclusive|UpperInclusive|BothInclusive)$")] public string Boundary { get; set; } = "LowerInclusive";
     [Range(0, 100)] public int SortOrder { get; set; }
     [StringLength(300)] public string? Note { get; set; }

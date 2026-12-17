@@ -107,6 +107,7 @@ const MAPS = {
     CaliperRequired: ['Cần đo thước kẹp', 'warn'],
     SensoryPending: ['Chờ kiểm cảm quan', 'info'],
     QcHold: ['Kiểm phẩm giữ lại', 'danger'],
+    WeightSuspect: ['Khối lượng bất thường', 'danger'],
   },
   measureMethod: {
     Scale: ['Cân của trạm', 'mute'],
@@ -351,11 +352,11 @@ const MAPS = {
     Rejected: ['Loại bỏ', 'danger'],
     Superseded: ['Bản cũ', 'mute'],
   },
-  /** Nhãn kết quả phân hạng theo chuẩn tham chiếu T/SCFA 0014-2024. */
+  /** Chất lượng chỉ còn đạt / chưa đạt: cua thịt là chắc thịt, cua gạch là có gạch (gạch nhiều). SPECIAL là mã cũ, tính như đạt. */
   gradeCode: {
-    SPECIAL: ['Đặc cấp', 'gold'],
-    G1: ['Cấp 1', 'ok'],
-    BELOW: ['Dưới chuẩn', 'warn'],
+    SPECIAL: ['Đạt', 'ok'],
+    G1: ['Đạt', 'ok'],
+    BELOW: ['Chưa đạt', 'warn'],
     REJECT: ['Loại', 'danger'],
   },
   sizeCode: { M: ['Size M', 'mute'], L: ['Size L', 'mute'], XL: ['Size XL', 'mute'], XXL: ['Size XXL', 'mute'], OUT: ['Ngoài cỡ', 'warn'] },

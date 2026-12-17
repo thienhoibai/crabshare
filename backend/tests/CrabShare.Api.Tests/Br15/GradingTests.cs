@@ -178,7 +178,7 @@ public sealed class GradingTests(GradingFixture f) : IClassFixture<GradingFixtur
         Assert.Equal("Draft", draft.GetProperty("status").GetString());
         Assert.Equal("XXL", draft.GetProperty("proposedSize").GetString());
         Assert.Equal(0.7211m, draft.GetProperty("cIndex").GetDecimal());
-        Assert.Equal("SPECIAL", draft.GetProperty("proposedGrade").GetString());
+        Assert.Equal("G1", draft.GetProperty("proposedGrade").GetString());
         var decisionNo = draft.GetProperty("decisionNo").GetString()!;
 
         // Người nuôi không duyệt được; Nhân viên kiểm phẩm khác không được phân cũng không duyệt được (BR-017, BR-155).
@@ -191,20 +191,21 @@ public sealed class GradingTests(GradingFixture f) : IClassFixture<GradingFixtur
         using var qc = Qc(assigned);
         var approved = await Br15Fixture.Body(await Br15Fixture.PostJson(qc, $"/api/grade-decisions/{decisionNo}/approve", new { sensoryNote = "Mai cứng, càng chắc" }));
         Assert.Equal("Approved", approved.GetProperty("status").GetString());
-        Assert.Equal("FAT-XXL-SPECIAL", approved.GetProperty("specCode").GetString());
+        Assert.Equal("FAT-XXL-G1", approved.GetProperty("specCode").GetString());
         Assert.False(approved.GetProperty("isSubstandard").GetBoolean());
 
-        // Con 2: đo tay 280 g, thước kẹp 7,5 cm → C = 0,6637 sát ngưỡng 0,66 → Hold; QC hạ xuống Cấp 1 phải ghi lý do.
-        var second = await MeasureManuallyAsync(farmer, set.CrabCodes[1], 280m, 7.5m);
+        // Con 2: đo tay 264 g, thước kẹp 7,5 cm → C = 0,6258 sát mốc chắc thịt 0,62 → Hold; QC hạ xuống Chưa đạt phải ghi lý do.
+        var second = await MeasureManuallyAsync(farmer, set.CrabCodes[1], 264m, 7.5m);
         var held = await DecisionOfAsync(farmer, second);
         Assert.Equal("Hold", held.GetProperty("status").GetString());
         Assert.Equal("M", held.GetProperty("proposedSize").GetString());
         Assert.Contains("NearThreshold", held.GetProperty("holdReasons").EnumerateArray().Select(x => x.GetString()));
         var heldNo = held.GetProperty("decisionNo").GetString()!;
-        Assert.Equal("grading.reason_required", await Br15Fixture.ErrorCode(await Br15Fixture.PostJson(qc, $"/api/grade-decisions/{heldNo}/approve", new { finalGrade = "G1" })));
+        Assert.Equal("grading.reason_required", await Br15Fixture.ErrorCode(await Br15Fixture.PostJson(qc, $"/api/grade-decisions/{heldNo}/approve", new { finalGrade = "BELOW" })));
         var downgraded = await Br15Fixture.Body(await Br15Fixture.PostJson(qc, $"/api/grade-decisions/{heldNo}/approve",
-            new { finalGrade = "G1", reason = "Dải xuyên sáng viền mai rộng" }));
-        Assert.Equal("FAT-M-G1", downgraded.GetProperty("specCode").GetString());
+            new { finalGrade = "BELOW", reason = "Ấn mai thấy lún, chưa chắc thịt" }));
+        Assert.Equal(JsonValueKind.Null, downgraded.GetProperty("specCode").ValueKind);
+        Assert.True(downgraded.GetProperty("isSubstandard").GetBoolean());
 
         await using var db = f.OpenDb();
         var batch = await db.Batches.SingleAsync(b => b.BatchId == set.Batch.BatchId);
@@ -331,7 +332,7 @@ public sealed class GradingTests(GradingFixture f) : IClassFixture<GradingFixtur
         await Br15Fixture.Body(await Br15Fixture.PostJson(qc, $"/api/grade-decisions/{good}/approve", new { }));
         Assert.Equal(HttpStatusCode.Forbidden, (await farmer.PostAsync($"/api/grade-decisions/{good}/revise",
             PhotoForm(("FinalSize", "L"), ("FinalGrade", "G1"), ("Reason", "Cân lại")))).StatusCode);
-        var upsize = await qc.PostAsync($"/api/grade-decisions/{good}/revise", PhotoForm(("FinalSize", "XXL"), ("FinalGrade", "SPECIAL"), ("Reason", "Giữ nguyên")));
+        var upsize = await qc.PostAsync($"/api/grade-decisions/{good}/revise", PhotoForm(("FinalSize", "XXL"), ("FinalGrade", "G1"), ("Reason", "Giữ nguyên")));
         Assert.Equal("grading.no_change", await Br15Fixture.ErrorCode(upsize));
         var revised = await Br15Fixture.Body(await qc.PostAsync($"/api/grade-decisions/{good}/revise",
             PhotoForm(("FinalSize", "L"), ("FinalGrade", "G1"), ("Reason", "Cân lại sau vận chuyển hụt cân"))));
@@ -415,9 +416,9 @@ public sealed class GradingTests(GradingFixture f) : IClassFixture<GradingFixtur
 
         // Bắt buộc chọn phán quyết gạch với lô Cua gạch.
         Assert.Equal("grading.roe_assessment_required",
-            await Br15Fixture.ErrorCode(await Br15Fixture.PostJson(qc, $"/api/grade-decisions/{d1}/approve", new { finalGrade = "SPECIAL" })));
+            await Br15Fixture.ErrorCode(await Br15Fixture.PostJson(qc, $"/api/grade-decisions/{d1}/approve", new { finalGrade = "G1" })));
 
-        // Con 1: Không có gạch (Gđ I–II) không thể duyệt G1/SPECIAL; duyệt BELOW đạt và lưu roeAssessment = None.
+        // Con 1: Không có gạch (Gđ I–II) không thể duyệt Đạt; duyệt Chưa đạt và lưu roeAssessment = None.
         Assert.Equal("grading.roe_grade_mismatch",
             await Br15Fixture.ErrorCode(await Br15Fixture.PostJson(qc, $"/api/grade-decisions/{d1}/approve", new { finalGrade = "G1", roeAssessment = "None" })));
         var noneApproved = await Br15Fixture.Body(await Br15Fixture.PostJson(qc, $"/api/grade-decisions/{d1}/approve",
@@ -425,28 +426,28 @@ public sealed class GradingTests(GradingFixture f) : IClassFixture<GradingFixtur
         Assert.Equal("None", noneApproved.GetProperty("roeAssessment").GetString());
         Assert.True(noneApproved.GetProperty("isSubstandard").GetBoolean());
 
-        // Con 2: Gạch ít (Gđ III–IV, chưa thành thục) tối đa G1, không cho duyệt SPECIAL.
+        // Con 2: Gạch ít (Gđ III–IV, chưa thành thục) tính là không có gạch: không duyệt Đạt được, chỉ Chưa đạt.
         Assert.Equal("grading.roe_grade_mismatch",
-            await Br15Fixture.ErrorCode(await Br15Fixture.PostJson(qc, $"/api/grade-decisions/{d2}/approve", new { finalGrade = "SPECIAL", roeAssessment = "Low" })));
+            await Br15Fixture.ErrorCode(await Br15Fixture.PostJson(qc, $"/api/grade-decisions/{d2}/approve", new { finalGrade = "G1", roeAssessment = "Low" })));
         var lowApproved = await Br15Fixture.Body(await Br15Fixture.PostJson(qc, $"/api/grade-decisions/{d2}/approve",
-            new { finalGrade = "G1", roeAssessment = "Low" }));
+            new { finalGrade = "BELOW", roeAssessment = "Low" }));
         Assert.Equal("Low", lowApproved.GetProperty("roeAssessment").GetString());
-        Assert.Equal("ROE-XL-G1", lowApproved.GetProperty("specCode").GetString());
+        Assert.True(lowApproved.GetProperty("isSubstandard").GetBoolean());
 
-        // Con 3: Gạch nhiều (Gđ V, thành thục) duyệt được SPECIAL; sau đó sửa xuống Low + G1 tạo phiên bản 2.
+        // Con 3: Gạch nhiều (Gđ V, thành thục) là có gạch → Đạt; sau đó sửa xuống gạch ít + Chưa đạt tạo phiên bản 2.
         var highApproved = await Br15Fixture.Body(await Br15Fixture.PostJson(qc, $"/api/grade-decisions/{d3}/approve",
-            new { finalGrade = "SPECIAL", roeAssessment = "High" }));
+            new { finalGrade = "G1", roeAssessment = "High" }));
         Assert.Equal("High", highApproved.GetProperty("roeAssessment").GetString());
-        Assert.Equal("ROE-XL-SPECIAL", highApproved.GetProperty("specCode").GetString());
+        Assert.Equal("ROE-XL-G1", highApproved.GetProperty("specCode").GetString());
 
         var badRevise = await qc.PostAsync($"/api/grade-decisions/{d3}/revise",
-            PhotoForm(("FinalSize", "XL"), ("FinalGrade", "SPECIAL"), ("RoeAssessment", "Low"), ("Reason", "Kiểm lại thấy gạch ít")));
+            PhotoForm(("FinalSize", "XL"), ("FinalGrade", "G1"), ("RoeAssessment", "Low"), ("Reason", "Kiểm lại thấy gạch ít")));
         Assert.Equal("grading.roe_grade_mismatch", await Br15Fixture.ErrorCode(badRevise));
 
         var revised = await Br15Fixture.Body(await qc.PostAsync($"/api/grade-decisions/{d3}/revise",
-            PhotoForm(("FinalSize", "XL"), ("FinalGrade", "G1"), ("RoeAssessment", "Low"), ("Reason", "Kiểm lại thấy gạch mới phát triển"))));
+            PhotoForm(("FinalSize", "XL"), ("FinalGrade", "BELOW"), ("RoeAssessment", "Low"), ("Reason", "Kiểm lại thấy gạch mới phát triển"))));
         Assert.Equal(2, revised.GetProperty("versionNo").GetInt32());
         Assert.Equal("Low", revised.GetProperty("roeAssessment").GetString());
-        Assert.Equal("ROE-XL-G1", revised.GetProperty("specCode").GetString());
+        Assert.True(revised.GetProperty("isSubstandard").GetBoolean());
     }
 }

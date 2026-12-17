@@ -347,8 +347,8 @@ internal static class Br15DemoSeeder
     {
         foreach (var (code, price, grams, qty) in new[]
                  {
-                     ("FAT-XL-SPECIAL", 520_000m, 420, b.SeedQuantity / 4), ("FAT-XL-G1", 480_000m, 420, b.SeedQuantity / 4),
-                     ("FAT-L-SPECIAL", 460_000m, 330, b.SeedQuantity / 4), ("FAT-L-G1", 430_000m, 330, b.SeedQuantity / 4),
+                     ("FAT-XL-G1", 480_000m, 420, b.SeedQuantity / 2),
+                     ("FAT-L-G1", 430_000m, 330, b.SeedQuantity / 2),
                      ("FAT-M-G1", 380_000m, 260, b.SeedQuantity / 5),
                  })
             if (specs.TryGetValue(code, out var specId))
