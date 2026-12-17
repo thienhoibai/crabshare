@@ -25,6 +25,13 @@ public static class QcScheduleSlots
     public static string? Label(string? code)
         => code is null ? null : All.FirstOrDefault(s => s.Code == code)?.Label;
 
+    public static DateTimeOffset? StartTimeVn(DateOnly date, string? code)
+    {
+        var def = All.FirstOrDefault(s => s.Code == code);
+        if (def is null) return null;
+        return new DateTimeOffset(date.ToDateTime(new TimeOnly(def.StartHour, 0)), VnOffset);
+    }
+
     public static DateTimeOffset? EndTimeVn(DateOnly date, string? code)
     {
         var def = All.FirstOrDefault(s => s.Code == code);
@@ -32,15 +39,37 @@ public static class QcScheduleSlots
         return new DateTimeOffset(date.ToDateTime(new TimeOnly(def.EndHour, 0)), VnOffset);
     }
 
-    public static bool IsSlotInPast(DateOnly date, string code, DateTimeOffset now)
+    /// <summary>Khung giờ đã bắt đầu (hoặc không hợp lệ): không cho đặt mới hay tự đổi lịch sang/ra khỏi khung giờ này.</summary>
+    public static bool HasSlotStarted(DateOnly date, string code, DateTimeOffset now)
     {
-        var vnNow = now.ToOffset(VnOffset);
-        var todayVn = DateOnly.FromDateTime(vnNow.DateTime);
-        if (date < todayVn) return true;
-        if (date > todayVn) return false;
-        var end = EndTimeVn(date, code);
-        return end is null || vnNow >= end.Value;
+        var start = StartTimeVn(date, code);
+        return start is null || now.ToOffset(VnOffset) >= start.Value;
     }
+
+    /// <summary>Khung giờ đã kết thúc (hoặc không hợp lệ).</summary>
+    public static bool HasSlotEnded(DateOnly date, string code, DateTimeOffset now)
+    {
+        var end = EndTimeVn(date, code);
+        return end is null || now.ToOffset(VnOffset) >= end.Value;
+    }
+
+    public static bool IsSlotOngoing(DateOnly date, string code, DateTimeOffset now)
+    {
+        var start = StartTimeVn(date, code);
+        var end = EndTimeVn(date, code);
+        if (start is null || end is null) return false;
+        var vnNow = now.ToOffset(VnOffset);
+        return vnNow >= start.Value && vnNow < end.Value;
+    }
+
+    public static bool ExceedsDeadline(DateOnly date, string code, DateTimeOffset deadline)
+    {
+        var end = EndTimeVn(date, code);
+        return end is null || end.Value > deadline.ToOffset(VnOffset);
+    }
+
+    public static bool IsSlotInPast(DateOnly date, string code, DateTimeOffset now)
+        => HasSlotStarted(date, code, now);
 }
 
-public sealed record QcScheduleSlotOptionResponse(string SlotCode, string Label, bool Available);
+public sealed record QcScheduleSlotOptionResponse(string SlotCode, string Label, bool Available, string? UnavailableReason = null);

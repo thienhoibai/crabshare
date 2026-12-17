@@ -226,3 +226,67 @@ test('lịch kiểm đơn mua nguồn V2 hiển thị trước khi có phiếu n
   })
   expect(currentResponse).toBe('Accepted')
 })
+
+test('lịch đã nhận hiện nút check-in có mặt tại trại và đề nghị đổi lịch hiển thị lịch cũ + lý do', async ({ page, api }) => {
+  const acceptedTask: QcTaskResponse = {
+    assignmentId: 556,
+    kind: 'IncomingInspection',
+    batchCode: batchIncoming.batchCode,
+    targetType: 'ProcurementOrder',
+    targetId: 100,
+    assignedAt: hoursAgo(1),
+    poNo: 'PO-V2-02',
+    scheduledDate: '2026-12-20',
+    scheduledSlotCode: 'S08_10',
+    scheduledSlotLabel: '08:00–10:00',
+    scheduleVersion: 1,
+    schedulePurpose: 'Initial',
+    responseStatus: 'Accepted',
+    expectedCount: 40,
+    supplierName: 'Vựa cua Long Bình',
+    inspectionMode: 'OnSite',
+    location: taskIncoming.location,
+  }
+  const rescheduleTask: QcTaskResponse = {
+    assignmentId: 557,
+    kind: 'IncomingInspection',
+    batchCode: batchIncoming.batchCode,
+    targetType: 'ProcurementOrderReschedule',
+    targetId: 101,
+    assignedAt: hoursAgo(0.2),
+    poNo: 'PO-V2-03',
+    scheduledDate: '2026-12-21',
+    scheduledSlotCode: 'S14_16',
+    scheduledSlotLabel: '14:00–16:00',
+    scheduleVersion: 2,
+    schedulePurpose: 'Initial',
+    responseStatus: 'Pending',
+    expectedCount: 40,
+    supplierName: 'Vựa cua Long Bình',
+    inspectionMode: 'OnSite',
+    previousScheduledDate: '2026-12-20',
+    previousScheduledSlotLabel: '08:00–10:00',
+    rescheduleReason: 'Xe vận chuyển giao trễ',
+    location: taskIncoming.location,
+  }
+  api.get('/api/qc/tasks', [acceptedTask, rescheduleTask])
+  api.get(`/api/batches/${batchIncoming.batchCode}/goods-receipts`, [])
+  api.post('/api/qc/assignments/556/check-in', { assignmentId: 556, poNo: 'PO-V2-02', arrivedAt: '2026-12-20T01:00:00Z' })
+  api.post('/api/qc/assignments/557/respond', { assignmentId: 557, poNo: 'PO-V2-03', decision: 'Accept', scheduleVersion: 3, scheduleStatus: 'Confirmed' })
+
+  await page.goto('/qc')
+  const main = page.getByRole('main')
+  await expect(main.getByText(/Đề nghị đổi lịch/)).toBeVisible()
+  await expect(main.getByText(/Lịch cũ: 20\/12\/2026 08:00–10:00/)).toBeVisible()
+  await expect(main.getByText(/Lý do đổi: Xe vận chuyển giao trễ/)).toBeVisible()
+
+  await main.getByRole('button', { name: 'Xác nhận có mặt tại trại' }).click()
+  await expect.poll(() => api.sent('POST', '/api/qc/assignments/556/check-in').length).toBe(1)
+
+  await main.getByRole('button', { name: 'Nhận lịch mới' }).click()
+  await expect.poll(() => api.sent('POST', '/api/qc/assignments/557/respond').length).toBe(1)
+  expect(api.sent('POST', '/api/qc/assignments/557/respond')[0]?.body).toEqual({
+    decision: 'Accept',
+    scheduleVersion: 2,
+  })
+})

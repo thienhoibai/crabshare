@@ -51,6 +51,30 @@ public sealed class GoodsReceiptTimeoutService(AppDbContext db, PlatformParamete
                 .ToDictionaryAsync(x => x.ReceiptId, x => x.LastAt, ct);
 
         var alerted = 0;
+        var expiredProposals = await db.ProcurementOrders
+            .Where(p => p.PendingScheduleStatus == "PendingQcResponse" && p.PendingScheduleExpiresAt != null && p.PendingScheduleExpiresAt <= now)
+            .ToListAsync(ct);
+        if (expiredProposals.Count > 0)
+        {
+            var expiredPoIds = expiredProposals.Select(p => p.SupplyRecordId).ToList();
+            var expiredAssignments = await db.QcAssignments
+                .Where(a => a.TargetType == "ProcurementOrderReschedule" && expiredPoIds.Contains(a.TargetId) && a.Status == "Assigned")
+                .ToListAsync(ct);
+            foreach (var a in expiredAssignments)
+            {
+                a.Status = "Cancelled";
+                a.CompletedAt = now;
+                a.ChangeReason = "Hết hạn xác nhận đề nghị đổi lịch trước giờ hẹn";
+            }
+            foreach (var po in expiredProposals)
+            {
+                po.PendingScheduleStatus = "Expired";
+                po.PendingScheduleQcUserId = null;
+                po.UpdatedAt = now;
+            }
+            await db.SaveChangesAsync(ct);
+        }
+
         var overdueOrders = await db.ProcurementOrders
             .Where(p => p.SourcingTermsVersion == 2 && p.ShortageIncidentStatus == "WithinWindow" && p.ReplacementDueAt != null && p.ReplacementDueAt < now)
             .ToListAsync(ct);

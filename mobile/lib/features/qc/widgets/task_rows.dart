@@ -4,6 +4,7 @@ import 'package:material_ui/material_ui.dart';
 
 import '../../../app/routes.dart';
 import '../../../app/theme/app_theme.dart';
+import '../../../core/format/dates.dart';
 import '../../../shared/status_labels.dart';
 import '../../../shared/widgets/app_parts.dart';
 import '../../../shared/widgets/app_ui.dart';
@@ -47,10 +48,30 @@ class _PoScheduleTaskRowState extends ConsumerState<PoScheduleTaskRow> {
       if (!mounted) return;
       await refreshQcTasks(ref);
       if (mounted) {
+        final isProposal = widget.task.isRescheduleProposal;
         showAppToast(
           context,
-          decision == 'Accept' ? 'Đã xác nhận nhận lịch kiểm đầu vào.' : 'Đã từ chối lịch kiểm.',
+          decision == 'Accept'
+              ? (isProposal ? 'Đã chấp nhận đề nghị đổi lịch.' : 'Đã xác nhận nhận lịch kiểm đầu vào.')
+              : (isProposal ? 'Đã từ chối đề nghị đổi lịch.' : 'Đã từ chối lịch kiểm.'),
         );
+      }
+    } catch (e) {
+      if (mounted) showAppToast(context, qcErrorMessage(e), error: true);
+    } finally {
+      if (mounted) setState(() => _busy = false);
+    }
+  }
+
+  Future<void> _checkIn() async {
+    if (_busy) return;
+    setState(() => _busy = true);
+    try {
+      await ref.read(qcTaskRepositoryProvider).checkInSchedule(widget.task.assignmentId);
+      if (!mounted) return;
+      await refreshQcTasks(ref);
+      if (mounted) {
+        showAppToast(context, 'Đã xác nhận QC có mặt tại trại.');
       }
     } catch (e) {
       if (mounted) showAppToast(context, qcErrorMessage(e), error: true);
@@ -75,6 +96,7 @@ class _PoScheduleTaskRowState extends ConsumerState<PoScheduleTaskRow> {
     final t = widget.task;
     final head = ref.watch(batchHeadProvider(t.batchCode)).value;
     final isPending = (t.responseStatus ?? 'Pending') == 'Pending';
+    final isProposal = t.isRescheduleProposal;
     final purposeLabel = t.schedulePurpose == 'Replacement' ? 'Giao bù' : 'Đợt đầu';
     final slotText = [
       if ((t.scheduledDate ?? '').isNotEmpty) t.scheduledDate!,
@@ -92,7 +114,7 @@ class _PoScheduleTaskRowState extends ConsumerState<PoScheduleTaskRow> {
               children: [
                 Expanded(
                   child: Text(
-                    'Lịch kiểm · ${t.poNo ?? 'Đơn #${t.targetId}'}',
+                    '${isProposal ? 'Đề nghị đổi lịch' : 'Lịch kiểm'} · ${t.poNo ?? 'Đơn #${t.targetId}'}',
                     style: Theme.of(context).textTheme.titleMedium,
                   ),
                 ),
@@ -113,6 +135,29 @@ class _PoScheduleTaskRowState extends ConsumerState<PoScheduleTaskRow> {
                 style: const TextStyle(fontSize: 13, fontWeight: FontWeight.w600),
               ),
             ],
+            if (isProposal) ...[
+              if ((t.previousScheduledDate ?? '').isNotEmpty || (t.previousScheduledSlotLabel ?? '').isNotEmpty) ...[
+                const SizedBox(height: 4),
+                Text(
+                  'Lịch cũ: ${[
+                    if ((t.previousScheduledDate ?? '').isNotEmpty) t.previousScheduledDate!,
+                    if ((t.previousScheduledSlotLabel ?? '').isNotEmpty) t.previousScheduledSlotLabel!,
+                  ].join(' · ')}',
+                  style: Theme.of(context).textTheme.bodySmall,
+                ),
+              ],
+              if ((t.rescheduleReason ?? '').isNotEmpty) ...[
+                const SizedBox(height: 2),
+                Text('Lý do: ${t.rescheduleReason!}', style: Theme.of(context).textTheme.bodySmall),
+              ],
+              if (t.expiresAt != null) ...[
+                const SizedBox(height: 2),
+                Text(
+                  'Hết hạn phản hồi: ${formatTime(t.expiresAt!)} ${formatDate(t.expiresAt!)}',
+                  style: Theme.of(context).textTheme.bodySmall,
+                ),
+              ],
+            ],
             if (isPending) ...[
               const SizedBox(height: 10),
               Row(
@@ -120,24 +165,37 @@ class _PoScheduleTaskRowState extends ConsumerState<PoScheduleTaskRow> {
                   Expanded(
                     child: OutlinedButton(
                       onPressed: _busy ? null : _decline,
-                      child: const Text('Từ chối'),
+                      child: Text(isProposal ? 'Từ chối đổi' : 'Từ chối'),
                     ),
                   ),
                   const SizedBox(width: 10),
                   Expanded(
                     child: FilledButton(
                       onPressed: _busy ? null : () => _respond('Accept'),
-                      child: Text(_busy ? 'Đang gửi…' : 'Nhận lịch'),
+                      child: Text(_busy ? 'Đang gửi…' : (isProposal ? 'Chấp nhận đổi' : 'Nhận lịch')),
                     ),
                   ),
                 ],
               ),
-            ] else ...[
-              const SizedBox(height: 6),
-              Text(
-                'Đã xác nhận lịch. Khi hộ nuôi nhận cua tại trại, phiếu nhận hàng sẽ hiện tại đây.',
-                style: Theme.of(context).textTheme.bodySmall,
-              ),
+            ] else if (!isProposal) ...[
+              const SizedBox(height: 8),
+              if (t.arrivedAt != null)
+                Text(
+                  'Đã có mặt tại trại lúc ${formatTime(t.arrivedAt!)} ${formatDate(t.arrivedAt!)}',
+                  style: TextStyle(color: Theme.of(context).colorScheme.primary, fontSize: 12.5, fontWeight: FontWeight.w600),
+                )
+              else ...[
+                FilledButton.tonalIcon(
+                  onPressed: _busy ? null : _checkIn,
+                  icon: const Icon(Icons.where_to_vote_outlined, size: 18),
+                  label: Text(_busy ? 'Đang xác nhận…' : 'Xác nhận đã có mặt tại trại'),
+                ),
+                const SizedBox(height: 6),
+                Text(
+                  'Đã xác nhận lịch. Khi QC tới trại, bấm xác nhận có mặt để hộ nuôi tạo phiếu nhận hàng.',
+                  style: Theme.of(context).textTheme.bodySmall,
+                ),
+              ],
             ],
           ],
         ),

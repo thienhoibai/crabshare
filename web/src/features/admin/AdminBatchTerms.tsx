@@ -4,7 +4,7 @@ import { useState } from 'react'
 import type { BatchResponse, CostItemResponse, ProcurementOrderResponse, ResolveShortageIncidentRequest } from '../../shared/api/api.gen'
 import { openFile } from '../../shared/api/hooks'
 import {
-  Field, Money, OpBadge, OpBtn, OpConfirm, OpEmpty, OpFacts, OpKv, OpMore, OpNote, OpPanel, OpTable, StatusBadge, TextArea, formatDate, formatDateTime, formatVnd, label, useGet, useSend, type KvItem, type Tone,
+  Field, Input, Money, OpBadge, OpBtn, OpConfirm, OpEmpty, OpFacts, OpKv, OpMore, OpNote, OpPanel, OpTable, StatusBadge, TextArea, formatDate, formatDateTime, formatVnd, label, useGet, useSend, type KvItem, type Tone,
 } from '../../shared/ui/console'
 import { CostPlanStatusBadge, costBearerLabel, formatNumber, milestoneKindLabel, settlementBasisLabel, type AdminBatch } from './adminPartA'
 
@@ -17,6 +17,7 @@ function AdminV2ShortagePanel({ batch: b }: { batch: BatchResponse }) {
   const orders = useGet<ProcurementOrderResponse[]>(show ? `/api/batches/${encodeURIComponent(b.batchCode)}/procurement-orders` : null, undefined, { retry: false })
   const [resolving, setResolving] = useState<{ poNo: string; decision: 'ApproveLateDelivery' | 'EscalateInfeasible' } | null>(null)
   const [reason, setReason] = useState('')
+  const [lateDueLocal, setLateDueLocal] = useState('')
   const resolve = useSend<ProcurementOrderResponse, ResolveShortageIncidentRequest>(
     'post',
     resolving ? `/api/admin/procurement-orders/${encodeURIComponent(resolving.poNo)}/shortage-resolution` : '',
@@ -48,7 +49,8 @@ function AdminV2ShortagePanel({ batch: b }: { batch: BatchResponse }) {
                 <OpBadge tone={o.shortageIncidentStatus === 'Overdue' || o.shortageIncidentStatus === 'InfeasibleEscalated' ? 'danger' : o.shortageIncidentStatus === 'AdminLateApproved' ? 'info' : 'warn'}>
                   {o.shortageIncidentStatus}
                 </OpBadge>
-                {o.replacementDueAt && <><br /><small className="rd-muted">Hạn: {formatDateTime(o.replacementDueAt)}</small></>}
+                {o.replacementDueAt && <><br /><small className="rd-muted">Hạn gốc: {formatDateTime(o.replacementDueAt)}</small></>}
+                {o.lateDeliveryDueAt && <><br /><small className="op-info">Hạn mới: {formatDateTime(o.lateDeliveryDueAt)}</small></>}
                 {o.shortageIncidentNote && <><br /><small className="rd-muted">{o.shortageIncidentNote}</small></>}
               </>
             ) : 'Bình thường',
@@ -58,10 +60,10 @@ function AdminV2ShortagePanel({ batch: b }: { batch: BatchResponse }) {
             header: '',
             cell: (o) => o.shortageIncidentStatus === 'Overdue' ? (
               <div className="op-inline">
-                <OpBtn type="button" sm variant="ghost" onClick={() => { resolve.reset(); setReason(''); setResolving({ poNo: o.poNo, decision: 'ApproveLateDelivery' }) }}>
+                <OpBtn type="button" sm variant="ghost" onClick={() => { resolve.reset(); setReason(''); setLateDueLocal(''); setResolving({ poNo: o.poNo, decision: 'ApproveLateDelivery' }) }}>
                   Chấp thuận giao bù trễ
                 </OpBtn>
-                <OpBtn type="button" sm variant="danger" onClick={() => { resolve.reset(); setReason(''); setResolving({ poNo: o.poNo, decision: 'EscalateInfeasible' }) }}>
+                <OpBtn type="button" sm variant="danger" onClick={() => { resolve.reset(); setReason(''); setLateDueLocal(''); setResolving({ poNo: o.poNo, decision: 'EscalateInfeasible' }) }}>
                   Vựa không thể bù đủ
                 </OpBtn>
               </div>
@@ -78,9 +80,20 @@ function AdminV2ShortagePanel({ batch: b }: { batch: BatchResponse }) {
           pending={resolve.isPending}
           error={resolve.error}
           disabled={reason.trim().length < 5}
-          onConfirm={() => resolve.mutate({ decision: resolving.decision, reason: reason.trim() })}
+          onConfirm={() => resolve.mutate({
+            decision: resolving.decision,
+            reason: reason.trim(),
+            ...(resolving.decision === 'ApproveLateDelivery' && lateDueLocal
+              ? { lateDeliveryDueAt: new Date(`${lateDueLocal}:00+07:00`).toISOString() }
+              : {}),
+          })}
           onClose={() => setResolving(null)}
         >
+          {resolving.decision === 'ApproveLateDelivery' && (
+            <Field label="Thời hạn giao bù mới (tuỳ chọn, giờ VN)" hint="Để trống sẽ gia hạn thêm theo thời hạn giao bù chuẩn kể từ lúc duyệt">
+              <Input type="datetime-local" value={lateDueLocal} onChange={(e) => setLateDueLocal(e.target.value)} />
+            </Field>
+          )}
           <Field label="Lý do xử lý" required hint="Ít nhất 5 ký tự">
             <TextArea rows={3} maxLength={300} value={reason} onChange={(e) => setReason(e.target.value)} />
           </Field>

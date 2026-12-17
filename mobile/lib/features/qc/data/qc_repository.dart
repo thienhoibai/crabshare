@@ -18,6 +18,7 @@ abstract interface class QcTaskRepository {
     required int scheduleVersion,
     String? reason,
   });
+  Future<void> checkInSchedule(int assignmentId);
 }
 
 class ApiQcTaskRepository implements QcTaskRepository {
@@ -46,6 +47,11 @@ class ApiQcTaskRepository implements QcTaskRepository {
         if (reason != null && reason.trim().isNotEmpty) 'reason': reason.trim(),
       },
     );
+  }
+
+  @override
+  Future<void> checkInSchedule(int assignmentId) async {
+    await dio.postJson('/api/qc/assignments/$assignmentId/check-in');
   }
 }
 

@@ -260,7 +260,7 @@ public sealed class SingleSupplierV2Tests(SingleSupplierV2Fixture f) : IClassFix
         return new V2BatchCtx(farmer, code, batchId, supA, supB, perCrab, termsVersion);
     }
 
-    private async Task<long> AcceptPoScheduleAsync(string poNo)
+    private async Task<long> AcceptPoScheduleAsync(string poNo, bool checkIn = true)
     {
         await using var db = f.OpenDb();
         var po = await db.ProcurementOrders.AsNoTracking().SingleAsync(p => p.PoNo == poNo);
@@ -274,11 +274,15 @@ public sealed class SingleSupplierV2Tests(SingleSupplierV2Fixture f) : IClassFix
             decision = "Accept",
             scheduleVersion = a.ScheduleVersion ?? po.ScheduleVersion,
         }));
+        if (checkIn)
+        {
+            await Br15Fixture.Body(await Br15Fixture.PostJson(qc, $"/api/qc/assignments/{a.QcRecordId}/check-in", new { }));
+        }
         return a.QcUserId;
     }
 
     private async Task ScheduleAndAcceptReplacementAsync(
-        HttpClient farmerClient, string poNo, DateOnly? date = null, string? slotCode = null)
+        HttpClient farmerClient, string poNo, DateOnly? date = null, string? slotCode = null, bool checkIn = true)
     {
         var baseDate = TodayVn();
         DateOnly? chosenDate = date;
@@ -307,13 +311,19 @@ public sealed class SingleSupplierV2Tests(SingleSupplierV2Fixture f) : IClassFix
                 if (!string.IsNullOrEmpty(chosenSlot)) break;
             }
         }
+        int expectedVer;
+        await using (var db = f.OpenDb())
+        {
+            expectedVer = await db.ProcurementOrders.Where(p => p.PoNo == poNo).Select(p => p.ScheduleVersion).SingleAsync();
+        }
         await Br15Fixture.Body(await Br15Fixture.PostJson(farmerClient, $"/api/procurement-orders/{poNo}/schedule", new
         {
             scheduledDate = (chosenDate ?? baseDate).ToString("yyyy-MM-dd"),
             scheduledSlotCode = chosenSlot ?? "S16_18",
+            expectedScheduleVersion = expectedVer,
             reason = "Đặt lịch kiểm giao bù",
         }));
-        await AcceptPoScheduleAsync(poNo);
+        await AcceptPoScheduleAsync(poNo, checkIn);
     }
 
     private async Task<JsonElement> ConfirmPoAsync(
@@ -981,7 +991,7 @@ public sealed class SingleSupplierV2Tests(SingleSupplierV2Fixture f) : IClassFix
         await Br15Fixture.Body(await Br15Fixture.PostJson(qc1, $"/api/goods-receipts/{r1No}/complete", new { discrepancyReason = "Thiếu 4 con" }));
 
         var dueAt = (await Br15Fixture.Body(await client.GetAsync($"/api/batches/{ctx.Code}/procurement-orders")))[0].GetProperty("replacementDueAt").GetDateTimeOffset();
-        await ScheduleAndAcceptReplacementAsync(client, poNo, DateOnly.FromDateTime(dueAt.ToOffset(TimeSpan.FromHours(7)).DateTime), "S16_18");
+        await ScheduleAndAcceptReplacementAsync(client, poNo);
 
         var savedClock = f.Clock.GetUtcNow();
         try
@@ -1018,7 +1028,7 @@ public sealed class SingleSupplierV2Tests(SingleSupplierV2Fixture f) : IClassFix
             Assert.Equal("AdminLateApproved", resolved.GetProperty("shortageIncidentStatus").GetString());
 
             // Sau khi Admin chấp thuận giao bù trễ -> đặt lịch giao bù + trại lập tiếp phiếu nhận 3 con còn lại
-            await ScheduleAndAcceptReplacementAsync(client, poNo, TodayVn().AddDays(1), "S08_10");
+            await ScheduleAndAcceptReplacementAsync(client, poNo);
             var lateOk = await Br15Fixture.Body(await Br15Fixture.PostJson(client, $"/api/procurement-orders/{poNo}/receipts", new
             {
                 originRegion = "Cà Mau", harvestedOn = TodayVn(), declaredCount = 3,
@@ -2267,6 +2277,7 @@ public sealed class SingleSupplierV2Tests(SingleSupplierV2Fixture f) : IClassFix
         {
             scheduledDate = TodayVn().AddDays(1).ToString("yyyy-MM-dd"),
             scheduledSlotCode = "S08_10",
+            expectedScheduleVersion = 0,
             reason = "Bổ sung lịch cho PO cũ chưa có lịch",
         }));
         await AcceptPoScheduleAsync(v2PoNo);

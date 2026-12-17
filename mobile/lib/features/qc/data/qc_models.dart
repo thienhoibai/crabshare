@@ -36,6 +36,11 @@ class QcTask {
     this.expectedCount,
     this.supplierName,
     this.inspectionMode,
+    this.arrivedAt,
+    this.previousScheduledDate,
+    this.previousScheduledSlotLabel,
+    this.rescheduleReason,
+    this.expiresAt,
   });
   final int assignmentId;
   final String kind;
@@ -54,8 +59,14 @@ class QcTask {
   final int? expectedCount;
   final String? supplierName;
   final String? inspectionMode;
+  final DateTime? arrivedAt;
+  final String? previousScheduledDate;
+  final String? previousScheduledSlotLabel;
+  final String? rescheduleReason;
+  final DateTime? expiresAt;
 
-  bool get isPoSchedule => targetType == 'ProcurementOrder';
+  bool get isRescheduleProposal => targetType == 'ProcurementOrderReschedule';
+  bool get isPoSchedule => targetType == 'ProcurementOrder' || targetType == 'ProcurementOrderReschedule';
 
   factory QcTask.fromJson(Json j) => QcTask(
     assignmentId: intOf(j, 'assignmentId'),
@@ -75,6 +86,11 @@ class QcTask {
     expectedCount: intOrNull(j, 'expectedCount'),
     supplierName: strOrNull(j, 'supplierName'),
     inspectionMode: strOrNull(j, 'inspectionMode'),
+    arrivedAt: dateOrNull(j, 'arrivedAt'),
+    previousScheduledDate: strOrNull(j, 'previousScheduledDate'),
+    previousScheduledSlotLabel: strOrNull(j, 'previousScheduledSlotLabel'),
+    rescheduleReason: strOrNull(j, 'rescheduleReason'),
+    expiresAt: dateOrNull(j, 'expiresAt'),
   );
 }
 

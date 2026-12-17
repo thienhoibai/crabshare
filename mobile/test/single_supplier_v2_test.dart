@@ -16,7 +16,7 @@ import 'helpers/operator_core_fixtures.dart';
 class _V2HttpAdapter implements HttpClientAdapter {
   _V2HttpAdapter(this.handlers);
 
-  final Object Function(RequestOptions options) handlers;
+  final Object? Function(RequestOptions options) handlers;
   final List<(String method, String path, Object? data)> sent = [];
 
   @override
@@ -282,6 +282,128 @@ void main() {
     expect(grBody.containsKey('declaredWeightKg'), isFalse);
     expect(grBody['inspectionMode'], 'OnSite');
     expect(grBody['idempotencyKey'], isNotEmpty);
+    expect(tester.takeException(), isNull);
+  });
+
+  testWidgets('SourcingPage Lô V2 đổi lịch Confirmed gửi expectedScheduleVersion + reasonCode + retry-assign', (tester) async {
+    final orders = [
+      {
+        'poId': 902,
+        'poNo': 'PO2612V202',
+        'batchCode': 'CS-V2-R',
+        'supplierPartyId': 12,
+        'supplierName': 'Vựa Năm Căn A',
+        'orderedOn': '2026-12-16',
+        'agreedSpec': 'FatteningMudCrab · 350–450 g/con',
+        'quantity': 40,
+        'unitPrice': 250000,
+        'plannedUnitPrice': 250000,
+        'creditDays': 7,
+        'status': 'Ordered',
+        'sourcingTermsVersion': 2,
+        'minWeightG': 350,
+        'maxWeightG': 450,
+        'receivedCount': 0,
+        'pendingCount': 0,
+        'shortageCount': 0,
+        'availableToReceiveCount': 40,
+        'scheduledDate': '2026-12-20',
+        'scheduledSlotCode': 'S08_10',
+        'scheduledSlotLabel': '08:00–10:00',
+        'scheduleVersion': 3,
+        'scheduleStatus': 'Confirmed',
+        'schedulePurpose': 'Initial',
+        'scheduledQcResponseStatus': 'Accepted',
+      },
+    ];
+    final sentHeaders = <Map<String, dynamic>>[];
+    final adapter = _V2HttpAdapter((req) {
+      sentHeaders.add(Map<String, dynamic>.from(req.headers));
+      final path = req.path;
+      if (path == '/api/operators/me/batches/CS-V2-R') {
+        return {
+          ...farmBatchJson(code: 'CS-V2-R', status: 'Sourcing'),
+          'sourcingPolicy': 'CreditA1',
+          'sourcingTermsVersion': 2,
+        };
+      }
+      if (path == '/api/batches/CS-V2-R/holding') {
+        return {'batchCode': 'CS-V2-R', 'fundedQuantity': 40, 'boxed': 0, 'healthy': 0, 'molting': 0, 'dead': 0, 'restocked': 0, 'allowRestock': false};
+      }
+      if (path == '/api/batches/CS-V2-R/procurement-orders') return orders;
+      if (path == '/api/batches/CS-V2-R/goods-receipts') return <Map<String, dynamic>>[];
+      if (path == '/api/batches/CS-V2-R/remote-intake-quota') {
+        return {'batchCode': 'CS-V2-R', 'fundedQuantity': 40, 'onsiteAccepted': 0, 'minOnsiteRequired': 32, 'eligible': false, 'batchRemoteCap': 4, 'remoteUsedOrOpen': 0, 'remoteRemaining': 4, 'slaHours': 24};
+      }
+      if (path == '/api/batches/CS-V2-R/sourcing-preview') return null;
+      if (path == '/api/batches/CS-V2-R/supplier-payables') {
+        return {'sourcingTermsVersion': 2, 'seedBudgetVnd': 4000000, 'netPayableVnd': 0, 'operatorOverageVnd': 0, 'underBudgetVnd': 0, 'isProvisional': false, 'totalPrincipalVnd': 0, 'totalRemainingVnd': 0};
+      }
+      if (path == '/api/procurement-orders/PO2612V202/schedule-slots') {
+        return {
+          'date': '2026-12-20',
+          'slots': [
+            {'slotCode': 'S08_10', 'label': '08:00–10:00', 'available': false, 'unavailableReason': 'Khung giờ đã hết QC trống'},
+            {'slotCode': 'S14_16', 'label': '14:00–16:00', 'available': true},
+          ],
+          'recommendedSlotCode': 'S14_16',
+        };
+      }
+      if (req.method == 'POST' && path == '/api/procurement-orders/PO2612V202/schedule') {
+        return {
+          ...orders[0],
+          'pendingScheduleDate': '2026-12-20',
+          'pendingScheduleSlotCode': 'S14_16',
+          'pendingScheduleSlotLabel': '14:00–16:00',
+          'pendingScheduleStatus': 'Pending',
+        };
+      }
+      return <String, dynamic>{};
+    });
+
+    final dio = Dio(BaseOptions(baseUrl: 'http://test.local'))..httpClientAdapter = adapter;
+    await tester.pumpWidget(
+      ProviderScope(
+        retry: (_, _) => null,
+        overrides: [
+          sessionProvider.overrideWith(() => SessionController(operatorSession)),
+          dioProvider.overrideWithValue(dio),
+        ],
+        child: MaterialApp(theme: buildAppTheme(), home: const SourcingPage(batchCode: 'CS-V2-R')),
+      ),
+    );
+    await tester.settle();
+
+    await tester.ensureVisible(find.text('Đặt / Đổi lịch QC'));
+    await tester.pumpAndSettle();
+    await tester.tap(find.text('Đặt / Đổi lịch QC'));
+    await tester.pumpAndSettle();
+
+    expect(find.textContaining('hết QC trống'), findsOneWidget);
+    expect(find.textContaining('không còn khả dụng'), findsOneWidget);
+
+    await tester.ensureVisible(find.text('14:00–16:00'));
+    await tester.pumpAndSettle();
+    await tester.tap(find.text('14:00–16:00'));
+    await tester.pumpAndSettle();
+    await tester.ensureVisible(find.byType(DropdownButtonFormField<String>));
+    await tester.pumpAndSettle();
+    await tester.tap(find.byType(DropdownButtonFormField<String>));
+    await tester.pumpAndSettle();
+    await tester.tap(find.text('Xe vận chuyển giao trễ').last);
+    await tester.pumpAndSettle();
+
+    await tester.ensureVisible(find.text('Gửi đề nghị đổi lịch'));
+    await tester.pumpAndSettle();
+    await tester.tap(find.text('Gửi đề nghị đổi lịch'));
+    await tester.settle();
+
+    final schedCalls = adapter.sent.where((c) => c.$1 == 'POST' && c.$2 == '/api/procurement-orders/PO2612V202/schedule').toList();
+    expect(schedCalls, hasLength(1));
+    final body = schedCalls.single.$3 as Map;
+    expect(body['scheduledSlotCode'], 'S14_16');
+    expect(body['expectedScheduleVersion'], 3);
+    expect(body['reasonCode'], 'TransportDelayed');
     expect(tester.takeException(), isNull);
   });
 }

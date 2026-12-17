@@ -14,7 +14,7 @@ import type {
 import QuickAddPartnerDialog from '../../../../shared/party/QuickAddPartnerDialog'
 import {
   AuthImage, DecimalInput, Field, Input, NumberInput, OpBadge, OpBtn, OpConfirm, OpEmpty, OpFacts, OpKv, OpMeter, OpModal, OpMore, OpNote, OpPanel,
-  OpPhoto, OpTable, QueryView, RadioCards, Select, StatusBadge, TextArea, errorMessage, formatDate, formatDateTime, formatVnd, http, toast, useGet, useSend,
+  OpPhoto, OpTable, QueryView, RadioCards, Select, StatusBadge, TextArea, errorMessage, formatDate, formatDateTime, formatVnd, http, label, toast, useGet, useSend,
 } from '../../../../shared/ui/console'
 import { daysAgoIso, daysFromTodayIso, num, plannedMaxRestock, todayIso, useAction, usePhotoUpload } from '../../opA'
 import type { BoxLayoutResponse } from '../../boxes/boxTypes'
@@ -261,78 +261,218 @@ const ORIGIN_REGIONS = [
   'Kiên Giang',
 ]
 
+const RESCHEDULE_REASONS: Array<{ code: 'SupplierRescheduled' | 'TransportDelayed' | 'FarmNotReady' | 'Other'; label: string }> = [
+  { code: 'SupplierRescheduled', label: 'Vựa đổi giờ' },
+  { code: 'TransportDelayed', label: 'Xe giao trễ' },
+  { code: 'FarmNotReady', label: 'Trại chưa sẵn sàng' },
+  { code: 'Other', label: 'Khác' },
+]
+
+function slotStartMs(dateStr: string, slotCode: string): number | null {
+  const hourMap: Record<string, number> = { S06_08: 6, S08_10: 8, S10_12: 10, S14_16: 14, S16_18: 16 }
+  const h = hourMap[slotCode]
+  if (h === undefined || !dateStr) return null
+  return Date.parse(`${dateStr}T${String(h).padStart(2, '0')}:00:00+07:00`)
+}
+
 function ScheduleDialog({ order, isReplacement, onDone, onClose }: {
   order: ProcurementOrderResponse
   isReplacement: boolean
   onDone: () => void
   onClose: () => void
 }) {
-  const defaultDate = isReplacement ? todayIso() : (order.scheduledDate ?? order.expectedDeliveryDate ?? todayIso())
+  const queryClient = useQueryClient()
+  const defaultDate = isReplacement && order.schedulePurpose !== 'Replacement'
+    ? todayIso()
+    : (order.scheduledDate ?? order.expectedDeliveryDate ?? todayIso())
   const [date, setDate] = useState(defaultDate)
   const [slotCode, setSlotCode] = useState(order.scheduledSlotCode ?? '')
-  const [reason, setReason] = useState('')
+  const [reasonCode, setReasonCode] = useState<'SupplierRescheduled' | 'TransportDelayed' | 'FarmNotReady' | 'Other' | ''>('')
+  const [customReason, setCustomReason] = useState('')
+  const [localNowMs] = useState(() => Date.now())
+  const idemRef = useRef<string>(
+    typeof crypto !== 'undefined' && typeof crypto.randomUUID === 'function'
+      ? `sched-${order.poNo}-${crypto.randomUUID()}`
+      : `sched-${order.poNo}-${Date.now()}`,
+  )
+
   const slotsQuery = useGet<ScheduleSlotsResponse>(
     `/api/procurement-orders/${encodeURIComponent(order.poNo)}/schedule-slots?date=${encodeURIComponent(date)}`,
     undefined,
     { retry: false },
   )
   const slots = slotsQuery.data?.slots ?? []
-  const recommended = slotsQuery.data?.recommendedSlotCode ?? ''
-  const selectedSlot = slots.some((s) => s.slotCode === slotCode && s.available)
-    ? slotCode
-    : (slots.some((s) => s.slotCode === recommended && s.available)
-      ? recommended
-      : (slots.find((s) => s.available)?.slotCode ?? ''))
+  const selectedSlot = slots.some((s) => s.slotCode === slotCode && s.available) ? slotCode : ''
+  const oldSlotUnavailable = Boolean(slotCode && slots.length > 0 && !selectedSlot)
+  const samePurpose = (order.schedulePurpose ?? 'Initial') === (isReplacement ? 'Replacement' : 'Initial')
+  const isConfirmedReschedule = samePurpose && order.scheduleStatus === 'Confirmed'
+  const unchanged = samePurpose && Boolean(order.scheduleStatus) && date === order.scheduledDate && selectedSlot === order.scheduledSlotCode
+  const hasPendingProposal = order.pendingScheduleStatus === 'PendingQcResponse'
+  const usedReschedule = isConfirmedReschedule && (order.operatorRescheduleCount ?? 0) >= 1
+  const oldStart = order.scheduledDate && order.scheduledSlotCode ? slotStartMs(order.scheduledDate, order.scheduledSlotCode) : null
+  const newStart = selectedSlot ? slotStartMs(date, selectedSlot) : null
+  const tooCloseLead = isConfirmedReschedule && (
+    (oldStart !== null && oldStart - localNowMs < 2 * 3600_000)
+    || (newStart !== null && newStart - localNowMs < 2 * 3600_000)
+  )
+  const reasonOk = !isConfirmedReschedule
+    || (reasonCode !== '' && (reasonCode !== 'Other' || customReason.trim().length >= 3))
 
   const save = useMutation({
     mutationFn: async () => {
       const body: ScheduleProcurementOrderRequest = {
         scheduledDate: date,
         scheduledSlotCode: selectedSlot,
-        expectedScheduleVersion: order.scheduleVersion ?? null,
-        reason: reason.trim() || null,
+        expectedScheduleVersion: order.scheduleVersion ?? 0,
+        ...(isConfirmedReschedule && reasonCode ? { reasonCode } : {}),
+        ...(reasonCode === 'Other' && customReason.trim() ? { reason: customReason.trim() } : {}),
+        idempotencyKey: idemRef.current,
       }
       return (await http.post<ProcurementOrderResponse>(
         `/api/procurement-orders/${encodeURIComponent(order.poNo)}/schedule`,
         body,
+        { headers: { 'Idempotency-Key': idemRef.current } },
       )).data
     },
     onSuccess: (updated) => {
-      toast(updated.scheduleStatus === 'PendingQcResponse'
-        ? `Đã đặt lịch ${formatDate(updated.scheduledDate)} · ${updated.scheduledSlotLabel ?? ''} — chờ QC xác nhận.`
-        : 'Đã cập nhật lịch, đang chờ Admin bố trí QC trống lịch.')
+      if (updated.pendingScheduleStatus === 'PendingQcResponse') {
+        toast(`Đã gửi đề nghị đổi sang ${formatDate(updated.pendingScheduleDate)} · ${updated.pendingScheduleSlotLabel ?? ''}. Lịch cũ vẫn giữ nguyên chờ QC duyệt.`)
+      } else {
+        toast(updated.scheduleStatus === 'PendingQcResponse'
+          ? `Đã đặt lịch ${formatDate(updated.scheduledDate)} · ${updated.scheduledSlotLabel ?? ''} — chờ QC xác nhận.`
+          : 'Đã cập nhật lịch, đang chờ Admin bố trí QC trống lịch.')
+      }
       onDone()
     },
   })
 
+  const retryAssign = useMutation({
+    mutationFn: async () => (await http.post<ProcurementOrderResponse>(
+      `/api/procurement-orders/${encodeURIComponent(order.poNo)}/schedule/retry-assign`,
+    )).data,
+    onSuccess: (updated) => {
+      toast(updated.scheduleStatus === 'PendingQcResponse'
+        ? 'Đã tìm thấy QC trống lịch và gửi yêu cầu nhận lịch.'
+        : 'Hiện vẫn chưa có QC trống lịch cho khung giờ này.')
+      void queryClient.invalidateQueries()
+      onDone()
+    },
+  })
+
+  const cancelPending = useMutation({
+    mutationFn: async () => (await http.post<ProcurementOrderResponse>(
+      `/api/procurement-orders/${encodeURIComponent(order.poNo)}/schedule/cancel-pending`,
+    )).data,
+    onSuccess: () => {
+      toast('Đã huỷ đề nghị đổi lịch; lịch đã chốt cũ vẫn được giữ nguyên.')
+      void queryClient.invalidateQueries()
+      onDone()
+    },
+  })
+
+  const deadlineDisplay = slotsQuery.data?.replacementDueAt ?? (order.shortageIncidentStatus === 'AdminLateApproved' ? order.lateDeliveryDueAt : order.replacementDueAt)
+  const submitDisabled = !date || !selectedSlot || unchanged || hasPendingProposal || usedReschedule
+    || Boolean(order.scheduleArrivedAt) || tooCloseLead || !reasonOk || save.isPending
+
   return (
     <OpConfirm
-      title={isReplacement ? 'Đặt lịch kiểm giao bù tại trại' : (order.scheduleStatus ? 'Đổi lịch hẹn kiểm đầu vào' : 'Đặt lịch hẹn kiểm đầu vào')}
+      title={isReplacement ? 'Đặt / Đổi lịch kiểm giao bù' : (order.scheduleStatus ? 'Đề nghị đổi lịch kiểm đầu vào' : 'Đặt lịch hẹn kiểm đầu vào')}
       sub={`${order.poNo} · ${order.supplierName}${order.scheduleSiteName ? ` · ${order.scheduleSiteName}` : ''}`}
-      confirmLabel="Lưu lịch hẹn QC"
+      confirmLabel={isConfirmedReschedule ? 'Gửi đề nghị đổi lịch' : 'Lưu lịch hẹn QC'}
       pending={save.isPending}
-      error={save.error}
-      disabled={!date || !selectedSlot}
+      error={save.error ?? retryAssign.error ?? cancelPending.error}
+      disabled={submitDisabled}
       onClose={onClose}
       onConfirm={() => save.mutate()}
     >
+      {order.scheduledDate && order.scheduleStatus && (
+        <OpNote tone={order.scheduleStatus === 'Confirmed' ? 'ok' : 'info'}>
+          <b>Lịch hiện tại:</b> {formatDate(order.scheduledDate)} · {order.scheduledSlotLabel ?? order.scheduledSlotCode}{' '}
+          ({label('scheduleStatus', order.scheduleStatus)})
+          {order.scheduleArrivedAt && ` · QC đã có mặt lúc ${formatDateTime(order.scheduleArrivedAt)}`}
+        </OpNote>
+      )}
+      {isReplacement && deadlineDisplay && (
+        <OpNote tone="warn">
+          Hạn chót giao bù: <b>{formatDateTime(deadlineDisplay)}</b>. Chỉ chọn được các khung giờ kết thúc trước hoặc đúng hạn này.
+        </OpNote>
+      )}
+      {hasPendingProposal && (
+        <OpNote tone="info">
+          Đang chờ QC duyệt đổi sang <b>{formatDate(order.pendingScheduleDate)} · {order.pendingScheduleSlotLabel ?? order.pendingScheduleSlotCode}</b>
+          {order.pendingScheduleExpiresAt ? ` (hết hạn ${formatDateTime(order.pendingScheduleExpiresAt)})` : ''}.
+          <div style={{ marginTop: 8 }}>
+            <OpBtn type="button" sm variant="outline" disabled={cancelPending.isPending} onClick={() => cancelPending.mutate()}>
+              Huỷ đề nghị đổi lịch
+            </OpBtn>
+          </div>
+        </OpNote>
+      )}
+      {samePurpose && order.scheduleStatus === 'WaitingForQc' && (
+        <OpNote tone="warn">
+          Khung giờ hiện tại chưa có QC trống. Bạn có thể chọn khung giờ khác bên dưới hoặc thử tìm lại QC cho khung giờ đang giữ.
+          <div style={{ marginTop: 8 }}>
+            <OpBtn type="button" sm variant="outline" disabled={retryAssign.isPending} onClick={() => retryAssign.mutate()}>
+              Thử phân QC lại
+            </OpBtn>
+          </div>
+        </OpNote>
+      )}
+      {usedReschedule && !hasPendingProposal && (
+        <OpNote tone="danger">
+          Lượt giao này đã sử dụng 1 lần tự đề nghị đổi lịch sau khi QC xác nhận. Nếu có phát sinh ngoài dự kiến, hãy dùng nút <b>Báo sự cố</b>.
+        </OpNote>
+      )}
+      {tooCloseLead && !usedReschedule && (
+        <OpNote tone="danger">
+          Cần đề nghị đổi lịch trước tối thiểu 2 giờ so với cả lịch cũ và lịch mới. Trường hợp cận giờ hãy dùng nút <b>Báo sự cố</b>.
+        </OpNote>
+      )}
       <Field label="Ngày nhận cua" required>
-        <Input type="date" min={todayIso()} value={date} onChange={(e) => setDate(e.target.value)} />
+        <Input
+          type="date"
+          min={todayIso()}
+          max={!isReplacement && slotsQuery.data?.priceValidUntil ? slotsQuery.data.priceValidUntil : undefined}
+          value={date}
+          onChange={(e) => { setDate(e.target.value); setSlotCode('') }}
+        />
       </Field>
-      <Field label="Khung giờ kiểm đầu vào (giờ VN)" required hint="Hệ thống tự phân ngẫu nhiên một QC còn trống lịch và không xung đột lợi ích">
+      <Field label="Khung giờ kiểm đầu vào (giờ VN)" required hint="Hệ thống tự phân QC đủ điều kiện và trống lịch; không chọn trực tiếp người kiểm">
         {slots.length > 0 ? (
-          <RadioCards<string>
-            value={selectedSlot}
-            onChange={setSlotCode}
-            options={slots.map((s) => ({ value: s.slotCode, label: s.available ? s.label : `${s.label} (Hết QC)`, disabled: !s.available }))}
-          />
+          <>
+            <RadioCards<string>
+              value={selectedSlot}
+              onChange={setSlotCode}
+              options={slots.map((s) => ({
+                value: s.slotCode,
+                label: s.available ? s.label : `${s.label} (${s.unavailableReason ?? 'Hết QC'})`,
+                disabled: !s.available,
+              }))}
+            />
+            {oldSlotUnavailable && (
+              <small className="op-danger">Khung giờ trước đó không còn khả dụng trong ngày này; vui lòng chọn khung giờ trống.</small>
+            )}
+          </>
         ) : (
           <OpNote tone="info">Đang kiểm tra khung giờ khả dụng...</OpNote>
         )}
       </Field>
-      <Field label="Ghi chú / lý do đổi lịch">
-        <Input value={reason} maxLength={300} placeholder="VD: Vựa dời giờ giao sang chiều" onChange={(e) => setReason(e.target.value)} />
-      </Field>
+      {isConfirmedReschedule && (
+        <>
+          <Field label="Lý do đổi lịch" required>
+            <RadioCards<'SupplierRescheduled' | 'TransportDelayed' | 'FarmNotReady' | 'Other' | ''>
+              value={reasonCode}
+              onChange={setReasonCode}
+              options={RESCHEDULE_REASONS.map((r) => ({ value: r.code, label: r.label }))}
+            />
+          </Field>
+          {reasonCode === 'Other' && (
+            <Field label="Mô tả lý do khác" required hint="Ít nhất 3 ký tự">
+              <Input value={customReason} maxLength={300} placeholder="Ghi rõ lý do đổi giờ..." onChange={(e) => setCustomReason(e.target.value)} />
+            </Field>
+          )}
+        </>
+      )}
     </OpConfirm>
   )
 }
@@ -410,6 +550,9 @@ function ReceiptDialog({ order, isCreditA1, isSingleSupplierV2, maxCount, usable
     defaultRemote ? Math.min(maxCount, remoteQuota?.maxPerReceipt ?? maxCount, remoteQuota?.remoteRemaining ?? maxCount) : (maxCount > 0 ? maxCount : null),
   )
   const [declaredWeightKg, setDeclaredWeightKg] = useState<number | null>(null)
+  const hasReplacementSchedule = isReplacement && order.schedulePurpose === 'Replacement'
+    && (order.scheduleStatus === 'Confirmed' || order.scheduleStatus === 'PendingQcResponse' || order.scheduleStatus === 'WaitingForQc')
+  const [cancelOnSiteSchedule, setCancelOnSiteSchedule] = useState(true)
   const idemRef = useRef<string>(
     typeof crypto !== 'undefined' && typeof crypto.randomUUID === 'function'
       ? `gr-create-${order.poNo}-${crypto.randomUUID()}`
@@ -488,6 +631,9 @@ function ReceiptDialog({ order, isCreditA1, isSingleSupplierV2, maxCount, usable
         ...(!isSingleSupplierV2 ? { declaredWeightKg: declaredWeightKg ?? 0 } : {}),
         inspectionMode,
         idempotencyKey: idemRef.current,
+        ...(isSingleSupplierV2 && inspectionMode === 'Remote' && hasReplacementSchedule && (declaredCount ?? 0) >= maxCount
+          ? { cancelExistingOnSiteSchedule: cancelOnSiteSchedule }
+          : {}),
       })}
     >
       {isSingleSupplierV2 ? (
@@ -560,6 +706,25 @@ function ReceiptDialog({ order, isCreditA1, isSingleSupplierV2, maxCount, usable
           {inspectionMode === 'Remote' && (
             <OpNote tone="info">
               Giao bù kiểm từ xa: tự cân trên GradeAI (hoặc cân ngoài kèm ảnh chụp trực tiếp trong app thấy rõ cua, đủ 2 càng, số cân và GPS tại trại), thả tạm hộp rồi gửi QC duyệt trong {remoteQuota?.slaHours ?? 24} giờ.
+            </OpNote>
+          )}
+          {inspectionMode === 'Remote' && hasReplacementSchedule && (
+            <OpNote tone={declaredCount !== null && declaredCount >= maxCount ? 'warn' : 'info'}>
+              {declaredCount !== null && declaredCount >= maxCount ? (
+                <label style={{ display: 'flex', gap: 8, alignItems: 'flex-start', cursor: 'pointer' }}>
+                  <input
+                    type="checkbox"
+                    checked={cancelOnSiteSchedule}
+                    onChange={(e) => setCancelOnSiteSchedule(e.target.checked)}
+                    style={{ marginTop: 3 }}
+                  />
+                  <span>
+                    Huỷ lịch kiểm trực tiếp đã đặt ({formatDate(order.scheduledDate)}{order.scheduledSlotLabel ? ` · ${order.scheduledSlotLabel}` : ''}) vì đã chuyển sang kiểm từ xa toàn bộ {maxCount} con còn thiếu.
+                  </span>
+                </label>
+              ) : (
+                <>Đang giữ lịch kiểm trực tiếp ({formatDate(order.scheduledDate)}{order.scheduledSlotLabel ? ` · ${order.scheduledSlotLabel}` : ''}) cho phần cua còn thiếu sau phiếu từ xa này.</>
+              )}
             </OpNote>
           )}
         </>
@@ -1322,11 +1487,24 @@ export default function SourcingTab({ code, batch: b }: BatchTabProps) {
                     {o.scheduledDate ? `${formatDate(o.scheduledDate)}${o.scheduledSlotLabel ? ` (${o.scheduledSlotLabel})` : ''}` : 'Chưa đặt lịch'}
                     {o.scheduleSiteName ? ` · ${o.scheduleSiteName}` : ''}
                     {' · '}
-                    {o.scheduleStatus === 'Confirmed' && 'QC đã nhận lịch kiểm tại trại'}
+                    {o.scheduleStatus === 'Confirmed' && (o.scheduleArrivedAt
+                      ? `QC đã có mặt tại trại lúc ${formatDateTime(o.scheduleArrivedAt)}`
+                      : 'QC đã nhận lịch kiểm tại trại')}
                     {o.scheduleStatus === 'PendingQcResponse' && 'Đang chờ QC xác nhận lịch hẹn'}
                     {o.scheduleStatus === 'WaitingForQc' && 'Chưa có QC trống lịch — đang chờ Admin bố trí hoặc trại đổi khung giờ'}
                     {o.scheduleStatus === 'IncidentReported' && `Đã báo sự cố: ${o.scheduleIncidentNote ?? 'chờ Admin xử lý'}`}
                     {o.scheduleStatus === 'Completed' && 'Đã hoàn thành lịch kiểm thực địa'}
+                    {o.scheduleStatus === 'NotRequired' && 'Đã giải phóng lịch thực địa'}
+                    {o.pendingScheduleStatus === 'PendingQcResponse' && o.pendingScheduleDate && (
+                      <>
+                        <br />
+                        <small>
+                          Đề nghị đổi sang <b>{formatDate(o.pendingScheduleDate)} ({o.pendingScheduleSlotLabel ?? o.pendingScheduleSlotCode})</b>
+                          {o.pendingScheduleReason ? ` · ${o.pendingScheduleReason}` : ''} — đang chờ QC duyệt
+                          {o.pendingScheduleExpiresAt ? ` trước ${formatDateTime(o.pendingScheduleExpiresAt)}` : ''}.
+                        </small>
+                      </>
+                    )}
                   </OpNote>
                 )
               })}
@@ -1366,13 +1544,11 @@ export default function SourcingTab({ code, batch: b }: BatchTabProps) {
                   },
                   {
                     key: 'qty',
-                    header: isSingleSupplierV2 ? 'Tiến độ nhận' : 'Đã nhận',
+                    header: isSingleSupplierV2 ? 'Số lượng' : 'Đã nhận',
                     num: true,
-                    cell: (o) => {
-                      if (!isSingleSupplierV2) return `${o.receivedCount} / ${o.quantity}`
-                      const avail = o.availableToReceiveCount ?? Math.max(0, o.quantity - o.receivedCount - (o.pendingCount ?? 0))
-                      return `Đặt ${o.quantity} · Đã đạt ${o.receivedCount} · Chờ duyệt ${o.pendingCount ?? 0} · Có thể nhận thêm ${avail}`
-                    },
+                    cell: (o) => isSingleSupplierV2
+                      ? <span style={{ whiteSpace: 'nowrap' }}>Đặt {o.quantity}</span>
+                      : `${o.receivedCount} / ${o.quantity}`,
                   },
                   { key: 'status', header: 'Trạng thái', cell: (o) => <StatusBadge kind="procurement" value={o.status} /> },
                   {
@@ -1389,7 +1565,7 @@ export default function SourcingTab({ code, batch: b }: BatchTabProps) {
                       const initialScheduleReady = isReplacementCta || (o.scheduleStatus === 'Confirmed' && (o.schedulePurpose ?? 'Initial') === 'Initial')
                       const receiveDisabled = blockMoreV2 || (isSingleSupplierV2 && (!canReceiveReplacementV2 || !initialScheduleReady)) || o.shortageIncidentStatus === 'InfeasibleEscalated'
                       return (
-                        <div className="op-actions">
+                        <div className="op-actions" style={{ flexWrap: 'nowrap', justifyContent: 'flex-end', gap: 6, whiteSpace: 'nowrap' }}>
                           <OpBtn variant="ghost" sm disabled={receiveDisabled} onClick={() => setReceiving(o)}>
                             <PackagePlus size={14} />{' '}
                             {isReplacementCta ? `Nhận giao bù · ${o.shortageCount} con` : 'Nhận cua'}

@@ -8,7 +8,7 @@ import {
   Field, OpBadge, OpBtn, OpConfirm, OpEmpty, OpError, OpHeading, OpLoading, OpMeter, OpNote, OpPanel, OpRow, QueryView,
   StatusBadge, TextArea, errorMessage, formatDate, label, toast, useGet, http,
 } from '../../shared/ui/console'
-import { newestFirst, receiptHref, useBatchHead, useIncomingReceipts, useQcTasks, type ReceiptTask } from './qc'
+import { isPoScheduleTask, newestFirst, receiptHref, useBatchHead, useIncomingReceipts, useQcTasks, type ReceiptTask } from './qc'
 
 /** "Lô CS-… · tên Lô" cho dòng phụ của một hàng. */
 function BatchName({ code }: { code: string }) {
@@ -21,6 +21,7 @@ export function ScheduleRow({ task }: { task: QcTaskResponse }) {
   const head = useBatchHead(task.batchCode)
   const [declining, setDeclining] = useState(false)
   const [reason, setReason] = useState('')
+  const isReschedule = task.targetType === 'ProcurementOrderReschedule'
   const respond = useMutation({
     mutationFn: async (body: RespondQcScheduleRequest) =>
       (await http.post<QcScheduleRespondResponse>(`/api/qc/assignments/${task.assignmentId}/respond`, body)).data,
@@ -28,8 +29,8 @@ export function ScheduleRow({ task }: { task: QcTaskResponse }) {
       setDeclining(false)
       setReason('')
       toast(res.decision === 'Accept'
-        ? `Đã nhận lịch kiểm đơn ${res.poNo}.`
-        : `Đã từ chối lịch kiểm đơn ${res.poNo}; hệ thống đã chuyển bố trí QC khác.`)
+        ? (isReschedule ? `Đã xác nhận lịch đổi mới cho đơn ${res.poNo}.` : `Đã nhận lịch kiểm đơn ${res.poNo}.`)
+        : (isReschedule ? `Đã từ chối đề nghị đổi lịch đơn ${res.poNo}; lịch cũ vẫn giữ nguyên.` : `Đã từ chối lịch kiểm đơn ${res.poNo}; hệ thống đã chuyển bố trí QC khác.`))
       void queryClient.invalidateQueries({ queryKey: ['/api/qc/tasks'] })
     },
     onError: (err) => {
@@ -37,6 +38,14 @@ export function ScheduleRow({ task }: { task: QcTaskResponse }) {
       if (status === 409) {
         void queryClient.invalidateQueries({ queryKey: ['/api/qc/tasks'] })
       }
+    },
+  })
+  const checkIn = useMutation({
+    mutationFn: async () =>
+      (await http.post(`/api/qc/assignments/${task.assignmentId}/check-in`)).data,
+    onSuccess: () => {
+      toast(`Đã xác nhận có mặt tại trại cho đơn ${task.poNo ?? ''}.`)
+      void queryClient.invalidateQueries({ queryKey: ['/api/qc/tasks'] })
     },
   })
 
@@ -58,21 +67,30 @@ export function ScheduleRow({ task }: { task: QcTaskResponse }) {
       <div className="op-panel" style={{ padding: 14, display: 'flex', gap: 12, justifyContent: 'space-between', flexWrap: 'wrap', alignItems: 'center' }}>
         <div className="op-stack" style={{ gap: 4, flex: '1 1 260px' }}>
           <div className="op-inline" style={{ flexWrap: 'wrap', gap: 8 }}>
-            <b className="op-mono">{task.poNo ?? `PO #${task.targetId}`}</b>
+            <b className="op-mono">{isReschedule ? `Đề nghị đổi lịch · ${task.poNo ?? `PO #${task.targetId}`}` : (task.poNo ?? `PO #${task.targetId}`)}</b>
             <StatusBadge kind="scheduleResponse" value={task.responseStatus ?? 'Pending'} />
+            {task.arrivedAt && <OpBadge tone="ok">Đã có mặt tại trại</OpBadge>}
             {task.supplierName && <span className="rd-muted">{task.supplierName}</span>}
           </div>
           <div>
             Lô {task.batchCode}{head.data ? ` · ${head.data.title}` : ''}
           </div>
-          {slotSummary && <small>{slotSummary}</small>}
-          {locSummary && <small className="rd-muted">{locSummary}</small>}
-          {task.responseStatus === 'Accepted' && (
-            <small className="rd-muted">Đã giữ lịch kiểm — khi trại xác nhận nhận hàng sẽ mở phiếu kiểm đầu vào.</small>
+          {isReschedule && task.previousScheduledDate && (
+            <small className="rd-muted">
+              Lịch cũ: {formatDate(task.previousScheduledDate)} {task.previousScheduledSlotLabel ?? ''}
+              {task.rescheduleReason ? ` · Lý do đổi: ${task.rescheduleReason}` : ''}
+            </small>
           )}
-          {respond.isError && !declining && <OpNote tone="danger">{errorMessage(respond.error)}</OpNote>}
+          {slotSummary && <small><b>{isReschedule ? 'Đề nghị mới: ' : ''}</b>{slotSummary}</small>}
+          {locSummary && <small className="rd-muted">{locSummary}</small>}
+          {!isReschedule && task.responseStatus === 'Accepted' && !task.arrivedAt && (
+            <small className="rd-muted">Đã giữ lịch kiểm — khi tới trại hãy bấm xác nhận có mặt để hộ nuôi mở phiếu kiểm.</small>
+          )}
+          {(respond.isError || checkIn.isError) && !declining && (
+            <OpNote tone="danger">{errorMessage(respond.error ?? checkIn.error)}</OpNote>
+          )}
         </div>
-        {(task.responseStatus ?? 'Pending') === 'Pending' && (
+        {(task.responseStatus ?? 'Pending') === 'Pending' ? (
           <div className="op-inline" style={{ gap: 8 }}>
             <OpBtn
               type="button"
@@ -80,7 +98,7 @@ export function ScheduleRow({ task }: { task: QcTaskResponse }) {
               disabled={respond.isPending}
               onClick={() => respond.mutate({ decision: 'Accept', scheduleVersion: ver })}
             >
-              <Check size={14} /> Nhận lịch
+              <Check size={14} /> {isReschedule ? 'Nhận lịch mới' : 'Nhận lịch'}
             </OpBtn>
             <OpBtn
               type="button"
@@ -92,12 +110,23 @@ export function ScheduleRow({ task }: { task: QcTaskResponse }) {
               <X size={14} /> Từ chối
             </OpBtn>
           </div>
+        ) : !isReschedule && !task.arrivedAt && (
+          <div className="op-inline" style={{ gap: 8 }}>
+            <OpBtn
+              type="button"
+              sm
+              disabled={checkIn.isPending}
+              onClick={() => checkIn.mutate()}
+            >
+              <MapPin size={14} /> Xác nhận có mặt tại trại
+            </OpBtn>
+          </div>
         )}
       </div>
 
       {declining && (
         <OpConfirm
-          title="Từ chối lịch kiểm đầu vào"
+          title={isReschedule ? 'Từ chối đề nghị đổi lịch' : 'Từ chối lịch kiểm đầu vào'}
           sub={`${task.poNo ?? task.batchCode}${slotSummary ? ` · ${slotSummary}` : ''}`}
           confirmLabel="Xác nhận từ chối"
           variant="danger"
@@ -108,7 +137,9 @@ export function ScheduleRow({ task }: { task: QcTaskResponse }) {
           onClose={() => { setDeclining(false); respond.reset() }}
         >
           <OpNote tone="info">
-            Hệ thống sẽ loại bạn khỏi khung giờ này trên đơn mua và tự phân công lại QC phù hợp khác.
+            {isReschedule
+              ? 'Từ chối đề nghị đổi lịch sẽ giữ nguyên lịch hẹn cũ cho đến khi hai bên xử lý.'
+              : 'Hệ thống sẽ loại bạn khỏi khung giờ này trên đơn mua và tự phân công lại QC phù hợp khác.'}
           </OpNote>
           <Field label="Lý do từ chối lịch" required hint="Ít nhất 3 ký tự">
             <TextArea
@@ -190,14 +221,14 @@ function VisitRow({ task }: { task: QcTaskResponse }) {
 export function TaskGroups({ tasks, kinds, titles = false }: { tasks: QcTaskResponse[]; kinds: readonly string[]; titles?: boolean }) {
   const wantsIncoming = kinds.includes('IncomingInspection')
   const scheduleTasks = wantsIncoming
-    ? tasks.filter((t) => t.kind === 'IncomingInspection' && t.targetType === 'ProcurementOrder')
+    ? tasks.filter(isPoScheduleTask)
     : []
   const receipts = useIncomingReceipts(wantsIncoming ? tasks : undefined)
 
   const rowsOf = (kind: string): ReactNode[] => {
     const list = newestFirst(tasks.filter((t) => t.kind === kind))
     if (kind === 'IncomingInspection') {
-      const grList = list.filter((t) => t.targetType !== 'ProcurementOrder')
+      const grList = list.filter((t) => !isPoScheduleTask(t))
       if (grList.length === 0) return []
       if (receipts.loading) return [<OpLoading key="wait" />]
       if (receipts.error) return [<OpError key="error" error={receipts.error} />]
