@@ -118,18 +118,33 @@ class _SourcingPageState extends ConsumerState<SourcingPage> {
 
   Future<void> _openSchedule(ProcurementOrderItem order) async {
     final repo = ref.read(operatorExtendedRepositoryProvider);
-    var date = order.scheduledDate ?? DateTime.now().toIso8601String().split('T').first;
+    final isReplacement = order.shortageStartedAt != null && order.shortageCount > 0;
+    final currentPurpose = isReplacement ? 'Replacement' : 'Initial';
+    final samePurpose = order.schedulePurpose == null || order.schedulePurpose == currentPurpose;
+    final isConfirmedReschedule = samePurpose && order.scheduleStatus == 'Confirmed';
+    final hasPendingProposal = order.pendingScheduleStatus == 'Pending';
+    final usedReschedule = isConfirmedReschedule && order.operatorRescheduleCount >= 1;
+    final idemKey = 'mob-sched-${order.poNo}-${DateTime.now().millisecondsSinceEpoch}';
+
+    final date = order.scheduledDate ?? DateTime.now().toIso8601String().split('T').first;
     final dateCtrl = TextEditingController(text: date);
     final reasonCtrl = TextEditingController();
     ScheduleSlotsResult? slotsRes;
-    String? slotCode = order.scheduledSlotCode;
+    String? slotCode = samePurpose ? order.scheduledSlotCode : null;
+    String? reasonCode;
     var loadingSlots = false;
     var busy = false;
     String? err;
 
+    const rescheduleReasons = [
+      ('SupplierRescheduled', 'Nhà cung cấp dời giờ giao'),
+      ('TransportDelayed', 'Xe vận chuyển giao trễ'),
+      ('FarmNotReady', 'Trại chưa sẵn sàng tiếp nhận'),
+      ('Other', 'Lý do khác'),
+    ];
+
     try {
       slotsRes = await repo.scheduleSlots(order.poNo, date: date);
-      slotCode ??= slotsRes.recommendedSlotCode ?? slotsRes.slots.where((s) => s.available).firstOrNull?.slotCode;
     } catch (_) {}
     if (!mounted) {
       dateCtrl.dispose();
@@ -144,9 +159,17 @@ class _SourcingPageState extends ConsumerState<SourcingPage> {
         controllers: [dateCtrl, reasonCtrl],
         child: StatefulBuilder(
           builder: (ctx, setModal) {
-            final validDate = RegExp(r'^\d{4}-\d{2}-\d{2}$').hasMatch(dateCtrl.text.trim());
-            final selectedAvail = slotsRes?.slots.any((s) => s.slotCode == slotCode && s.available) ?? (slotCode != null);
-            final canSubmit = validDate && slotCode != null && selectedAvail && !busy && !loadingSlots;
+            final d = dateCtrl.text.trim();
+            final validDate = RegExp(r'^\d{4}-\d{2}-\d{2}$').hasMatch(d);
+            final slots = slotsRes?.slots ?? const <QcScheduleSlotOption>[];
+            final oldSlotUnavailable = slotCode != null && slots.any((s) => s.slotCode == slotCode && !s.available);
+            final selectedAvail = slotCode != null && (slots.isEmpty ? true : slots.any((s) => s.slotCode == slotCode && s.available));
+            final isUnchanged = samePurpose && order.scheduledDate == d && order.scheduledSlotCode == slotCode;
+            final reasonOk = !isConfirmedReschedule ||
+                (reasonCode != null && (reasonCode != 'Other' || reasonCtrl.text.trim().length >= 3));
+            final blocked = usedReschedule || hasPendingProposal;
+            final canSubmit = validDate && slotCode != null && selectedAvail && !isUnchanged && reasonOk && !blocked && !busy && !loadingSlots;
+            final effectiveDueAt = order.lateDeliveryDueAt ?? slotsRes?.replacementDueAt ?? order.replacementDueAt;
           return SafeArea(
             child: Padding(
               padding: EdgeInsets.fromLTRB(20, 12, 20, 20 + MediaQuery.of(ctx).viewInsets.bottom),
@@ -157,13 +180,109 @@ class _SourcingPageState extends ConsumerState<SourcingPage> {
                   children: [
                     Text('Đặt / Đổi lịch QC · ${order.poNo}', style: Theme.of(ctx).textTheme.titleLarge),
                     const SizedBox(height: 10),
+                    if (order.scheduledDate != null && order.scheduleStatus != null) ...[
+                      Container(
+                        padding: const EdgeInsets.all(10),
+                        decoration: BoxDecoration(
+                          color: AppColors.surfaceMuted,
+                          borderRadius: BorderRadius.circular(AppRadius.chip),
+                        ),
+                        child: Text(
+                          'Lịch hiện tại: ${order.scheduledDate!} · ${order.scheduledSlotLabel ?? order.scheduledSlotCode ?? ''} (${statusLabel('scheduleStatus', order.scheduleStatus)})'
+                          '${order.scheduleArrivedAt != null ? ' · QC đã có mặt ${formatTime(order.scheduleArrivedAt!)}' : ''}',
+                          style: Theme.of(ctx).textTheme.bodySmall,
+                        ),
+                      ),
+                      const SizedBox(height: 8),
+                    ],
+                    if (isReplacement && effectiveDueAt != null) ...[
+                      Text(
+                        'Hạn chót giao bù: ${formatTime(effectiveDueAt)} ${formatDate(effectiveDueAt)}. Chỉ chọn được khung giờ kết thúc trước hoặc đúng hạn này.',
+                        style: const TextStyle(color: AppColors.warning, fontSize: 12.5),
+                      ),
+                      const SizedBox(height: 8),
+                    ],
+                    if (hasPendingProposal) ...[
+                      Container(
+                        padding: const EdgeInsets.all(10),
+                        decoration: BoxDecoration(
+                          color: AppColors.surfaceMuted,
+                          borderRadius: BorderRadius.circular(AppRadius.chip),
+                        ),
+                        child: Column(
+                          crossAxisAlignment: CrossAxisAlignment.start,
+                          children: [
+                            Text(
+                              'Đang chờ QC duyệt đổi sang ${order.pendingScheduleDate ?? ''} · ${order.pendingScheduleSlotLabel ?? order.pendingScheduleSlotCode ?? ''}',
+                              style: Theme.of(ctx).textTheme.bodySmall,
+                            ),
+                            const SizedBox(height: 6),
+                            OutlinedButton(
+                              onPressed: busy
+                                  ? null
+                                  : () async {
+                                      setModal(() {
+                                        busy = true;
+                                        err = null;
+                                      });
+                                      try {
+                                        await repo.cancelPendingReschedule(order.poNo);
+                                        if (ctx.mounted) Navigator.of(ctx).pop(true);
+                                      } catch (e) {
+                                        setModal(() {
+                                          busy = false;
+                                          err = apiErrorMessage(e);
+                                        });
+                                      }
+                                    },
+                              child: const Text('Huỷ đề nghị đổi lịch'),
+                            ),
+                          ],
+                        ),
+                      ),
+                      const SizedBox(height: 8),
+                    ],
+                    if (samePurpose && order.scheduleStatus == 'WaitingForQc') ...[
+                      OutlinedButton.icon(
+                        onPressed: busy
+                            ? null
+                            : () async {
+                                setModal(() {
+                                  busy = true;
+                                  err = null;
+                                });
+                                try {
+                                  await repo.retryAssignPoQc(order.poNo);
+                                  if (ctx.mounted) Navigator.of(ctx).pop(true);
+                                } catch (e) {
+                                  setModal(() {
+                                    busy = false;
+                                    err = apiErrorMessage(e);
+                                  });
+                                }
+                              },
+                        icon: const Icon(Icons.refresh_rounded, size: 18),
+                        label: const Text('Thử phân QC lại cho khung giờ đang giữ'),
+                      ),
+                      const SizedBox(height: 8),
+                    ],
+                    if (usedReschedule && !hasPendingProposal) ...[
+                      const Text(
+                        'Lượt giao này đã sử dụng 1 lần tự đề nghị đổi lịch sau khi QC xác nhận. Hãy dùng Báo sự cố nếu cần hỗ trợ.',
+                        style: TextStyle(color: AppColors.danger, fontSize: 12.5),
+                      ),
+                      const SizedBox(height: 8),
+                    ],
                     Row(
                       children: [
                         Expanded(
                           child: TextField(
                             controller: dateCtrl,
                             decoration: const InputDecoration(labelText: 'Ngày hẹn kiểm (YYYY-MM-DD) *'),
-                            onChanged: (_) => setModal(() => err = null),
+                            onChanged: (_) => setModal(() {
+                              slotCode = null;
+                              err = null;
+                            }),
                           ),
                         ),
                         const SizedBox(width: 8),
@@ -179,7 +298,7 @@ class _SourcingPageState extends ConsumerState<SourcingPage> {
                                     final next = await repo.scheduleSlots(order.poNo, date: dateCtrl.text.trim());
                                     setModal(() {
                                       slotsRes = next;
-                                      slotCode = next.recommendedSlotCode ?? next.slots.where((s) => s.available).firstOrNull?.slotCode;
+                                      slotCode = null;
                                       loadingSlots = false;
                                     });
                                   } catch (e) {
@@ -194,29 +313,58 @@ class _SourcingPageState extends ConsumerState<SourcingPage> {
                       ],
                     ),
                     const SizedBox(height: 10),
-                    if (slotsRes != null && slotsRes!.slots.isNotEmpty) ...[
+                    if (slots.isNotEmpty) ...[
                       Text('Khung giờ khả dụng', style: Theme.of(ctx).textTheme.labelLarge),
                       const SizedBox(height: 6),
                       Wrap(
                         spacing: 8,
                         runSpacing: 6,
                         children: [
-                          for (final s in slotsRes!.slots)
+                          for (final s in slots)
                             ChoiceChip(
-                              label: Text(s.label),
+                              label: Text(s.available ? s.label : '${s.label} (${s.unavailableReason ?? 'Hết QC'})'),
                               selected: slotCode == s.slotCode,
                               onSelected: s.available ? (_) => setModal(() => slotCode = s.slotCode) : null,
                             ),
                         ],
                       ),
+                      if (oldSlotUnavailable) ...[
+                        const SizedBox(height: 6),
+                        const Text(
+                          'Khung giờ trước đó không còn khả dụng trong ngày này; vui lòng chọn khung giờ trống.',
+                          style: TextStyle(color: AppColors.danger, fontSize: 12.5),
+                        ),
+                      ],
                     ] else
                       const Text('Không có khung giờ trống cho ngày này.'),
-                    const SizedBox(height: 10),
-                    TextField(
-                      controller: reasonCtrl,
-                      maxLength: 300,
-                      decoration: const InputDecoration(labelText: 'Lý do (tuỳ chọn)'),
-                    ),
+                    if (isConfirmedReschedule) ...[
+                      const SizedBox(height: 10),
+                      DropdownButtonFormField<String>(
+                        initialValue: reasonCode,
+                        decoration: const InputDecoration(labelText: 'Lý do đổi lịch *'),
+                        items: [
+                          for (final r in rescheduleReasons)
+                            DropdownMenuItem(value: r.$1, child: Text(r.$2)),
+                        ],
+                        onChanged: (v) => setModal(() => reasonCode = v),
+                      ),
+                      if (reasonCode == 'Other') ...[
+                        const SizedBox(height: 8),
+                        TextField(
+                          controller: reasonCtrl,
+                          maxLength: 300,
+                          decoration: const InputDecoration(labelText: 'Mô tả lý do khác (tối thiểu 3 ký tự) *'),
+                          onChanged: (_) => setModal(() => err = null),
+                        ),
+                      ],
+                    ] else ...[
+                      const SizedBox(height: 10),
+                      TextField(
+                        controller: reasonCtrl,
+                        maxLength: 300,
+                        decoration: const InputDecoration(labelText: 'Ghi chú (tuỳ chọn)'),
+                      ),
+                    ],
                     if (err != null) ...[
                       const SizedBox(height: 6),
                       Text(err!, style: const TextStyle(color: AppColors.danger)),
@@ -233,10 +381,12 @@ class _SourcingPageState extends ConsumerState<SourcingPage> {
                               try {
                                 await repo.scheduleOrder(
                                   order.poNo,
-                                  scheduledDate: dateCtrl.text.trim(),
+                                  scheduledDate: d,
                                   scheduledSlotCode: slotCode!,
-                                  expectedScheduleVersion: order.scheduleVersion > 0 ? order.scheduleVersion : null,
+                                  expectedScheduleVersion: order.scheduleVersion,
+                                  reasonCode: isConfirmedReschedule ? reasonCode : null,
                                   reason: reasonCtrl.text.trim().isEmpty ? null : reasonCtrl.text.trim(),
+                                  idempotencyKey: idemKey,
                                 );
                                 if (ctx.mounted) Navigator.of(ctx).pop(true);
                               } catch (e) {
@@ -246,7 +396,7 @@ class _SourcingPageState extends ConsumerState<SourcingPage> {
                                 });
                               }
                             },
-                      child: Text(busy ? 'Đang lưu lịch…' : 'Lưu lịch QC'),
+                      child: Text(busy ? 'Đang lưu lịch…' : (isConfirmedReschedule ? 'Gửi đề nghị đổi lịch' : 'Lưu lịch QC')),
                     ),
                   ],
                 ),
@@ -541,6 +691,7 @@ class _SourcingPageState extends ConsumerState<SourcingPage> {
         : ((isV2 && canRemote && !hasConfirmedReplacementSchedule && remaining > 0 && remaining <= (_quota?.remoteRemaining ?? 0))
             ? 'Remote'
             : 'OnSite');
+    var cancelExistingOnSiteSchedule = hasConfirmedReplacementSchedule && remaining > 0 && remaining <= (_quota?.remoteRemaining ?? 0);
     var busy = false;
     String? err;
 
@@ -634,6 +785,16 @@ class _SourcingPageState extends ConsumerState<SourcingPage> {
                           const Text(
                             'Cần đặt lịch hẹn QC kiểm trực tiếp cho đợt giao bù và chờ QC nhận lịch trước khi lập phiếu.',
                             style: TextStyle(color: AppColors.danger, fontSize: 12.5),
+                          ),
+                        ],
+                        if (inspectionMode == 'Remote' && hasConfirmedReplacementSchedule) ...[
+                          const SizedBox(height: 4),
+                          CheckboxListTile(
+                            contentPadding: EdgeInsets.zero,
+                            dense: true,
+                            value: cancelExistingOnSiteSchedule,
+                            onChanged: (v) => setModal(() => cancelExistingOnSiteSchedule = v ?? false),
+                            title: const Text('Huỷ lịch hẹn QC tại trại hiện có'),
                           ),
                         ],
                       ],
@@ -738,6 +899,7 @@ class _SourcingPageState extends ConsumerState<SourcingPage> {
                                   siteId: isV2 ? null : siteId,
                                   note: isV2 || noteCtrl.text.trim().isEmpty ? null : noteCtrl.text.trim(),
                                   inspectionMode: inspectionMode,
+                                  cancelExistingOnSiteSchedule: inspectionMode == 'Remote' && hasConfirmedReplacementSchedule ? cancelExistingOnSiteSchedule : false,
                                   idempotencyKey: idemKey,
                                 );
                                 if (ctx.mounted) Navigator.of(ctx).pop(true);
@@ -992,7 +1154,16 @@ class _SourcingPageState extends ConsumerState<SourcingPage> {
                                     ('Phản hồi QC', statusLabel('scheduleResponse', o.scheduledQcResponseStatus)),
                                   if (isV2 && (o.scheduleSiteName ?? '').isNotEmpty)
                                     ('Địa điểm kiểm', o.scheduleSiteName!),
-                                  if (o.replacementDueAt != null && o.shortageCount > 0)
+                                  if (isV2 && o.scheduleArrivedAt != null)
+                                    ('QC có mặt lúc', '${formatTime(o.scheduleArrivedAt!)} ${formatDate(o.scheduleArrivedAt!)}'),
+                                  if (isV2 && o.pendingScheduleStatus == 'Pending' && (o.pendingScheduleDate ?? '').isNotEmpty)
+                                    (
+                                      'Đề nghị đổi lịch (chờ QC)',
+                                      '${o.pendingScheduleDate!} · ${o.pendingScheduleSlotLabel ?? o.pendingScheduleSlotCode ?? ''}',
+                                    ),
+                                  if (o.lateDeliveryDueAt != null && o.shortageCount > 0)
+                                    ('Hạn giao trễ được duyệt', '${formatTime(o.lateDeliveryDueAt!)} ${formatDate(o.lateDeliveryDueAt!)}')
+                                  else if (o.replacementDueAt != null && o.shortageCount > 0)
                                     ('Hạn giao bù (${o.shortageCount} con)', '${formatTime(o.replacementDueAt!)} ${formatDate(o.replacementDueAt!)}'),
                                   if (o.isShortClosed) ('Trạng thái đơn', 'Đã chốt thiếu'),
                                 ],

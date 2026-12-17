@@ -54,9 +54,23 @@ public sealed class SourcingController(SourcingService sourcing) : ControllerBas
         => Ok(await sourcing.GetPoScheduleSlotsAsync(poNo, date, ct));
 
     [HttpPost("api/procurement-orders/{poNo}/schedule"), Authorize(Policy = Policies.Operator)]
-    [EndpointSummary("WF-04 V2 — Đặt hoặc đổi lịch hẹn QC trực tiếp trên đơn mua (trước khi có phiếu nhận)")]
-    public async Task<ActionResult<ProcurementOrderResponse>> ScheduleOrder(string poNo, ScheduleProcurementOrderRequest req, CancellationToken ct)
-        => Ok(await sourcing.SchedulePoAsync(poNo, req, ct));
+    [EndpointSummary("WF-04 V2 — Đặt hoặc đề nghị đổi lịch hẹn QC trực tiếp trên đơn mua (trước khi có phiếu nhận)")]
+    public async Task<ActionResult<ProcurementOrderResponse>> ScheduleOrder(
+        string poNo,
+        ScheduleProcurementOrderRequest req,
+        [FromHeader(Name = "Idempotency-Key")] string? idempotencyKey,
+        CancellationToken ct)
+        => Ok(await sourcing.SchedulePoAsync(poNo, req, idempotencyKey, ct));
+
+    [HttpPost("api/procurement-orders/{poNo}/schedule/retry-assign"), Authorize(Policy = Policies.Operator)]
+    [EndpointSummary("WF-04 V2 — Thử phân công lại QC ngẫu nhiên khi đơn đang chờ QC cho khung giờ đã chọn")]
+    public async Task<ActionResult<ProcurementOrderResponse>> RetryAssignScheduleQc(string poNo, CancellationToken ct)
+        => Ok(await sourcing.RetryAssignPoQcAsync(poNo, ct));
+
+    [HttpPost("api/procurement-orders/{poNo}/schedule/cancel-pending"), Authorize(Policy = Policies.Operator)]
+    [EndpointSummary("WF-04 V2 — Huỷ đề nghị đổi lịch đang chờ QC xác nhận và giữ nguyên lịch đã chốt")]
+    public async Task<ActionResult<ProcurementOrderResponse>> CancelPendingReschedule(string poNo, CancellationToken ct)
+        => Ok(await sourcing.CancelPendingRescheduleAsync(poNo, ct));
 
     [HttpPost("api/procurement-orders/{poNo}/schedule-incident"), Authorize(Policy = Policies.Operator)]
     [EndpointSummary("WF-04 V2 — Trại báo sự cố QC không tới, hàng đã đến hoặc vựa không giao")]
@@ -240,4 +254,9 @@ public sealed class QcTasksController(QcAssignmentService qc, SourcingService so
         RespondQcScheduleRequest req,
         CancellationToken ct)
         => Ok(await sourcing.RespondQcScheduleAsync(assignmentId, req, ct));
+
+    [HttpPost("api/qc/assignments/{assignmentId:long}/check-in")]
+    [EndpointSummary("WF-04 V2 — QC xác nhận đã có mặt tại trại để bắt đầu kiểm đầu vào")]
+    public async Task<ActionResult<QcScheduleCheckInResponse>> CheckInSchedule(long assignmentId, CancellationToken ct)
+        => Ok(await sourcing.CheckInPoScheduleAsync(assignmentId, ct));
 }

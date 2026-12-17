@@ -62,6 +62,21 @@ public sealed class ProcurementOrder : SupplyRecord
     [Column("schedule_incident_note"), MaxLength(500)] public string? ScheduleIncidentNote { get; set; }
     [Column("schedule_incident_at"), Precision(3)] public DateTimeOffset? ScheduleIncidentAt { get; set; }
     [Column("schedule_incident_evidence_id")] public long? ScheduleIncidentEvidenceId { get; set; }
+    [Column("pending_schedule_date")] public DateOnly? PendingScheduleDate { get; set; }
+    [Column("pending_schedule_slot_code"), MaxLength(20), Unicode(false)] public string? PendingScheduleSlotCode { get; set; }
+    [Column("pending_schedule_site_id")] public long? PendingScheduleSiteId { get; set; }
+    [Column("pending_schedule_qc_user_id")] public long? PendingScheduleQcUserId { get; set; }
+    [Column("pending_schedule_reason_code"), MaxLength(40), Unicode(false)] public string? PendingScheduleReasonCode { get; set; }
+    [Column("pending_schedule_reason"), MaxLength(300)] public string? PendingScheduleReason { get; set; }
+    [Column("pending_schedule_requested_at"), Precision(3)] public DateTimeOffset? PendingScheduleRequestedAt { get; set; }
+    [Column("pending_schedule_expires_at"), Precision(3)] public DateTimeOffset? PendingScheduleExpiresAt { get; set; }
+    [Column("pending_schedule_status"), MaxLength(30), Unicode(false)] public string? PendingScheduleStatus { get; set; }
+    [Column("pending_schedule_idempotency_key"), MaxLength(80), Unicode(false)] public string? PendingScheduleIdempotencyKey { get; set; }
+    [Column("schedule_idempotency_key"), MaxLength(80), Unicode(false)] public string? ScheduleIdempotencyKey { get; set; }
+    [Column("operator_reschedule_count")] public int OperatorRescheduleCount { get; set; }
+    [Column("schedule_arrived_at"), Precision(3)] public DateTimeOffset? ScheduleArrivedAt { get; set; }
+    [Column("schedule_arrived_by")] public long? ScheduleArrivedBy { get; set; }
+    [Column("late_delivery_due_at"), Precision(3)] public DateTimeOffset? LateDeliveryDueAt { get; set; }
     [Column("status"), MaxLength(20), Unicode(false)] public string Status { get; set; } = "Ordered";
     [Column("created_by")] public long CreatedBy { get; set; }
     [Column("created_at"), Precision(3)] public DateTimeOffset CreatedAt { get; set; }

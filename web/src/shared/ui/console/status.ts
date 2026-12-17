@@ -410,6 +410,13 @@ const MAPS = {
     Accepted: ['Đã nhận lịch', 'ok'],
     Declined: ['Đã từ chối', 'danger'],
   },
+  pendingScheduleStatus: {
+    PendingQcResponse: ['Chờ QC duyệt đổi lịch', 'warn'],
+    Accepted: ['Đã đổi lịch', 'ok'],
+    Declined: ['QC từ chối đổi lịch', 'danger'],
+    Expired: ['Hết hạn đổi lịch', 'mute'],
+    Cancelled: ['Đã huỷ đề nghị', 'mute'],
+  },
   /** Bằng chứng và cảnh báo. */
   evidence: {
     Accepted: ['Chấp nhận', 'ok'],

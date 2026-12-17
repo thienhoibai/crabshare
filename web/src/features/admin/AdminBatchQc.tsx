@@ -194,6 +194,18 @@ export default function AdminBatchQc({ batch }: { batch: BatchResponse }) {
                   <>
                     <b>{o.scheduledDate ? formatDate(o.scheduledDate) : 'Chưa đặt lịch'}</b>
                     {o.scheduledSlotLabel ? ` · ${o.scheduledSlotLabel}` : ''}
+                    {o.scheduleArrivedAt && (
+                      <>
+                        <br />
+                        <small className="op-ok">QC đã có mặt lúc {formatDateTime(o.scheduleArrivedAt)}</small>
+                      </>
+                    )}
+                    {o.pendingScheduleStatus === 'PendingQcResponse' && o.pendingScheduleDate && (
+                      <>
+                        <br />
+                        <small className="rd-muted">Đề nghị đổi: {formatDate(o.pendingScheduleDate)} {o.pendingScheduleSlotLabel ?? ''}</small>
+                      </>
+                    )}
                     {o.scheduleIncidentNote && (
                       <>
                         <br />

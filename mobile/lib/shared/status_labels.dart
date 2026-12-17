@@ -446,6 +446,13 @@ const Map<String, Map<String, (String, Tone)>> _maps = {
     'Accepted': ('Đã nhận lịch', Tone.ok),
     'Declined': ('Đã từ chối', Tone.danger),
   },
+  'pendingScheduleStatus': {
+    'PendingQcResponse': ('Chờ QC duyệt đổi lịch', Tone.warn),
+    'Accepted': ('Đã đổi lịch', Tone.ok),
+    'Declined': ('QC từ chối đổi lịch', Tone.danger),
+    'Expired': ('Hết hạn đổi lịch', Tone.mute),
+    'Cancelled': ('Đã huỷ đề nghị', Tone.mute),
+  },
   'evidence': {
     'Accepted': ('Chấp nhận', Tone.ok),
     'Watch': ('Theo dõi', Tone.warn),

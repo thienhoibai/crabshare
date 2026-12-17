@@ -280,6 +280,7 @@ class FakeTaskRepository implements QcTaskRepository {
   String crabType;
   int sourcingTermsVersion;
   final responded = <(int assignmentId, String decision, int scheduleVersion, String? reason)>[];
+  final checkedIn = <int>[];
 
   @override
   Future<List<QcTask>> tasks() async => items;
@@ -294,6 +295,11 @@ class FakeTaskRepository implements QcTaskRepository {
     String? reason,
   }) async {
     responded.add((assignmentId, decision, scheduleVersion, reason));
+  }
+
+  @override
+  Future<void> checkInSchedule(int assignmentId) async {
+    checkedIn.add(assignmentId);
   }
 }
 

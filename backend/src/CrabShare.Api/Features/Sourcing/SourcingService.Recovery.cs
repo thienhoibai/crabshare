@@ -59,6 +59,11 @@ public sealed partial class SourcingService
                     po.ScheduleVersion,
                     po.SchedulePurpose,
                     ct);
+                if (po.ScheduleStatus != "Confirmed")
+                {
+                    po.ScheduleArrivedAt = null;
+                    po.ScheduleArrivedBy = null;
+                }
                 po.UpdatedAt = now;
             }
             await db.SaveChangesAsync(ct);
@@ -158,6 +163,11 @@ public sealed partial class SourcingService
                         poCancel.ScheduleVersion,
                         poCancel.SchedulePurpose,
                         ct);
+                    if (poCancel.ScheduleStatus != "Confirmed")
+                    {
+                        poCancel.ScheduleArrivedAt = null;
+                        poCancel.ScheduleArrivedBy = null;
+                    }
                     poCancel.UpdatedAt = now;
                 }
                 await db.SaveChangesAsync(ct);

@@ -89,8 +89,12 @@ public sealed class QcAssignmentService(AppDbContext db, PartyDirectory parties,
         return baseEligible.Where(id => !busySet.Contains(id)).ToList();
     }
 
-    public async Task<(IReadOnlyList<QcScheduleSlotOptionResponse> Slots, string? RecommendedSlotCode)> GetSlotAvailabilityAsync(
+    public Task<(IReadOnlyList<QcScheduleSlotOptionResponse> Slots, string? RecommendedSlotCode)> GetSlotAvailabilityAsync(
         long batchId, DateOnly date, CancellationToken ct)
+        => GetSlotAvailabilityAsync(batchId, date, null, null, null, ct);
+
+    public async Task<(IReadOnlyList<QcScheduleSlotOptionResponse> Slots, string? RecommendedSlotCode)> GetSlotAvailabilityAsync(
+        long batchId, DateOnly date, DateOnly? maxValidDate, DateTimeOffset? exactDeadline, long? preferredQcUserId, CancellationToken ct)
     {
         var eligible = await EligibleAsync(batchId, null, ct);
         var busyRows = await db.QcAssignments.AsNoTracking()
@@ -103,20 +107,37 @@ public sealed class QcAssignmentService(AppDbContext db, PartyDirectory parties,
         var options = new List<QcScheduleSlotOptionResponse>(QcScheduleSlots.All.Count);
         foreach (var def in QcScheduleSlots.All)
         {
-            var inPast = QcScheduleSlots.IsSlotInPast(date, def.Code, now);
             var busySet = busyBySlot.GetValueOrDefault(def.Code);
-            var available = !inPast && eligible.Any(id => busySet is null || !busySet.Contains(id));
-            options.Add(new QcScheduleSlotOptionResponse(def.Code, def.Label, available));
+            string? reason = null;
+            if (QcScheduleSlots.HasSlotStarted(date, def.Code, now))
+                reason = "Khung giờ đã bắt đầu";
+            else if (maxValidDate is { } mv && date > mv)
+                reason = "Vượt hạn giữ giá nhà cung cấp";
+            else if (exactDeadline is { } due && QcScheduleSlots.ExceedsDeadline(date, def.Code, due))
+                reason = "Vượt quá hạn giao bù";
+            else if (!eligible.Any(id => busySet is null || !busySet.Contains(id)))
+                reason = "Hết QC trống lịch";
+
+            options.Add(new QcScheduleSlotOptionResponse(def.Code, def.Label, reason is null, reason));
         }
-        var recommended = options.FirstOrDefault(o => o.SlotCode == QcScheduleSlots.DefaultSlotCode && o.Available)?.SlotCode
+
+        var recommended = (preferredQcUserId is { } pref
+                ? options.FirstOrDefault(o => o.Available && (busyBySlot.GetValueOrDefault(o.SlotCode)?.Contains(pref) != true) && eligible.Contains(pref))?.SlotCode
+                : null)
+            ?? options.FirstOrDefault(o => o.SlotCode == QcScheduleSlots.DefaultSlotCode && o.Available)?.SlotCode
             ?? options.FirstOrDefault(o => o.Available)?.SlotCode;
         return (options, recommended);
     }
 
     /// <summary>Phân ngẫu nhiên một QC còn trống lịch tại bước xác nhận PO (trước khi có phiếu nhận).</summary>
-    public async Task<(QcAssignment? Assignment, bool Created)> AssignScheduledForPoAsync(
+    public Task<(QcAssignment? Assignment, bool Created)> AssignScheduledForPoAsync(
         long batchId, long poId, DateOnly date, string slotCode, long? siteId, int scheduleVersion, string purpose,
         IReadOnlyCollection<long>? exclude, CancellationToken ct)
+        => AssignScheduledForPoAsync(batchId, poId, date, slotCode, siteId, scheduleVersion, purpose, exclude, null, ct);
+
+    public async Task<(QcAssignment? Assignment, bool Created)> AssignScheduledForPoAsync(
+        long batchId, long poId, DateOnly date, string slotCode, long? siteId, int scheduleVersion, string purpose,
+        IReadOnlyCollection<long>? exclude, long? preferredQcUserId, CancellationToken ct)
     {
         var existing = await db.QcAssignments.SingleOrDefaultAsync(a =>
             a.AssignmentKind == QcAssignmentKinds.IncomingInspection &&
@@ -128,13 +149,17 @@ public sealed class QcAssignmentService(AppDbContext db, PartyDirectory parties,
         var eligible = await EligibleForSlotAsync(batchId, date, slotCode, exclude, ct);
         if (eligible.Count == 0) return (null, false);
 
+        var pickedQcId = preferredQcUserId is { } pref && eligible.Contains(pref)
+            ? pref
+            : eligible[RandomNumberGenerator.GetInt32(eligible.Count)];
+
         var assignment = new QcAssignment
         {
             AssignmentKind = QcAssignmentKinds.IncomingInspection,
             BatchId = batchId,
             TargetType = "ProcurementOrder",
             TargetId = poId,
-            QcUserId = eligible[RandomNumberGenerator.GetInt32(eligible.Count)],
+            QcUserId = pickedQcId,
             AssignedAt = clock.GetUtcNow(),
             Status = "Assigned",
             ScheduledDate = date,
@@ -148,6 +173,60 @@ public sealed class QcAssignmentService(AppDbContext db, PartyDirectory parties,
         db.QcAssignments.Add(assignment);
         await db.SaveChangesAsync(ct);
         return (assignment, true);
+    }
+
+    /// <summary>Phân công nhiệm vụ xác nhận đề nghị đổi lịch (giữ nguyên nhiệm vụ lịch cũ cho tới khi QC nhận lịch mới).</summary>
+    public async Task<QcAssignment?> AssignRescheduleProposalAsync(
+        long batchId, long poId, DateOnly date, string slotCode, long? siteId, int scheduleVersion, string purpose,
+        IReadOnlyCollection<long>? exclude, long? preferredQcUserId, CancellationToken ct)
+    {
+        var eligible = await EligibleForSlotAsync(batchId, date, slotCode, exclude, ct);
+        if (eligible.Count == 0) return null;
+
+        var pickedQcId = preferredQcUserId is { } pref && eligible.Contains(pref)
+            ? pref
+            : eligible[RandomNumberGenerator.GetInt32(eligible.Count)];
+
+        var assignment = new QcAssignment
+        {
+            AssignmentKind = QcAssignmentKinds.IncomingInspection,
+            BatchId = batchId,
+            TargetType = "ProcurementOrderReschedule",
+            TargetId = poId,
+            QcUserId = pickedQcId,
+            AssignedAt = clock.GetUtcNow(),
+            Status = "Assigned",
+            ScheduledDate = date,
+            ScheduledSlotCode = slotCode,
+            ScheduleSiteId = siteId,
+            ScheduleVersion = scheduleVersion,
+            SchedulePurpose = purpose,
+            ResponseStatus = "Pending",
+            LinkedPoId = poId,
+        };
+        db.QcAssignments.Add(assignment);
+        await db.SaveChangesAsync(ct);
+        return assignment;
+    }
+
+    public async Task<IReadOnlyList<long>> ReleasePoAssignmentsAsync(long poId, string reason, CancellationToken ct)
+    {
+        var active = await db.QcAssignments
+            .Where(a => a.AssignmentKind == QcAssignmentKinds.IncomingInspection
+                        && (a.TargetType == "ProcurementOrder" || a.TargetType == "ProcurementOrderReschedule")
+                        && a.TargetId == poId
+                        && a.Status == "Assigned")
+            .ToListAsync(ct);
+        if (active.Count == 0) return [];
+        var now = clock.GetUtcNow();
+        foreach (var a in active)
+        {
+            a.Status = "Cancelled";
+            a.CompletedAt = now;
+            a.ChangeReason = reason;
+        }
+        await db.SaveChangesAsync(ct);
+        return active.Select(a => a.QcUserId).Distinct().ToList();
     }
 
     /// <summary>
@@ -212,7 +291,7 @@ public sealed class QcAssignmentService(AppDbContext db, PartyDirectory parties,
         if (qcUserId is null || date is null || string.IsNullOrWhiteSpace(slotCode))
             return "WaitingForQc";
         var now = clock.GetUtcNow();
-        if (QcScheduleSlots.IsSlotInPast(date.Value, slotCode, now))
+        if (QcScheduleSlots.HasSlotEnded(date.Value, slotCode, now))
             return "WaitingForQc";
 
         var alreadyOpenPo = await db.QcAssignments.AnyAsync(a =>
@@ -385,11 +464,11 @@ public sealed class QcAssignmentService(AppDbContext db, PartyDirectory parties,
             })
             .ToListAsync(ct);
 
-        var poIds = rows.Where(r => r.TargetType == "ProcurementOrder").Select(r => r.TargetId).Distinct().ToList();
+        var poIds = rows.Where(r => r.TargetType is "ProcurementOrder" or "ProcurementOrderReschedule").Select(r => r.TargetId).Distinct().ToList();
         var grIds = rows.Where(r => r.TargetType == "GoodsReceipt").Select(r => r.TargetId).Distinct().ToList();
 
         var poInfo = poIds.Count == 0
-            ? new Dictionary<long, (string PoNo, string SupplierName, int ExpectedCount)>()
+            ? new()
             : (await (
                 from p in db.ProcurementOrders.AsNoTracking()
                 join s in db.Parties.AsNoTracking() on p.SupplierPartyId equals s.PartyId
@@ -400,12 +479,29 @@ public sealed class QcAssignmentService(AppDbContext db, PartyDirectory parties,
                     p.PoNo,
                     SupplierName = s.LegalName,
                     p.Quantity,
+                    p.ScheduledDate,
+                    p.ScheduledSlotCode,
+                    p.ScheduleArrivedAt,
+                    p.PendingScheduleReason,
+                    p.PendingScheduleExpiresAt,
+                    p.PendingScheduleStatus,
                     AcceptedCompleted = db.GoodsReceipts
                         .Where(r => r.Status == "Completed" &&
                             db.SupplyLots.Any(l => l.SupplyRecordId == r.SupplyLotId && l.ProcurementOrderId == p.SupplyRecordId))
                         .Sum(r => (int?)r.AcceptedCount) ?? 0,
                 }).ToListAsync(ct))
-                .ToDictionary(x => x.SupplyRecordId, x => (x.PoNo, x.SupplierName, ExpectedCount: Math.Max(0, x.Quantity - x.AcceptedCompleted)));
+                .ToDictionary(x => x.SupplyRecordId, x => new
+                {
+                    x.PoNo,
+                    x.SupplierName,
+                    ExpectedCount = Math.Max(0, x.Quantity - x.AcceptedCompleted),
+                    x.ScheduledDate,
+                    x.ScheduledSlotCode,
+                    x.ScheduleArrivedAt,
+                    x.PendingScheduleReason,
+                    x.PendingScheduleExpiresAt,
+                    x.PendingScheduleStatus,
+                });
 
         var grInfo = grIds.Count == 0
             ? new Dictionary<long, (string ReceiptNo, string PoNo, string SupplierName, int DeclaredCount, string InspectionMode)>()
@@ -426,15 +522,28 @@ public sealed class QcAssignmentService(AppDbContext db, PartyDirectory parties,
                 }).ToListAsync(ct))
                 .ToDictionary(x => x.SupplyRecordId, x => (x.ReceiptNo, x.PoNo, x.SupplierName, x.DeclaredCount, x.InspectionMode));
 
+        var now = clock.GetUtcNow();
         var result = new List<QcTaskResponse>(rows.Count);
         foreach (var r in rows)
         {
+            if (r.TargetType == "ProcurementOrderReschedule"
+                && poInfo.TryGetValue(r.TargetId, out var resPo)
+                && (resPo.PendingScheduleStatus != "PendingQcResponse" || (resPo.PendingScheduleExpiresAt is { } exp && now >= exp)))
+            {
+                continue;
+            }
+
             var location = await ResolveLocationAsync(db, r.BatchId, r.AssignmentKind, r.TargetType, r.TargetId, ct);
             string? poNo = null;
             string? receiptNo = null;
             string? supplierName = null;
             int? expectedCount = null;
             string? inspectionMode = null;
+            DateTimeOffset? arrivedAt = null;
+            DateOnly? prevDate = null;
+            string? prevSlotLabel = null;
+            string? rescheduleReason = null;
+            DateTimeOffset? expiresAt = null;
 
             if (r.TargetType == "ProcurementOrder" && poInfo.TryGetValue(r.TargetId, out var pFound))
             {
@@ -442,6 +551,18 @@ public sealed class QcAssignmentService(AppDbContext db, PartyDirectory parties,
                 supplierName = pFound.SupplierName;
                 expectedCount = pFound.ExpectedCount;
                 inspectionMode = "OnSite";
+                arrivedAt = pFound.ScheduleArrivedAt;
+            }
+            else if (r.TargetType == "ProcurementOrderReschedule" && poInfo.TryGetValue(r.TargetId, out var rFound))
+            {
+                poNo = rFound.PoNo;
+                supplierName = rFound.SupplierName;
+                expectedCount = rFound.ExpectedCount;
+                inspectionMode = "OnSite";
+                prevDate = rFound.ScheduledDate;
+                prevSlotLabel = QcScheduleSlots.Label(rFound.ScheduledSlotCode);
+                rescheduleReason = rFound.PendingScheduleReason;
+                expiresAt = rFound.PendingScheduleExpiresAt;
             }
             else if (r.TargetType == "GoodsReceipt" && grInfo.TryGetValue(r.TargetId, out var gFound))
             {
@@ -470,7 +591,12 @@ public sealed class QcAssignmentService(AppDbContext db, PartyDirectory parties,
                 r.ResponseStatus,
                 expectedCount,
                 supplierName,
-                inspectionMode));
+                inspectionMode,
+                arrivedAt,
+                prevDate,
+                prevSlotLabel,
+                rescheduleReason,
+                expiresAt));
         }
         return result;
     }
@@ -515,11 +641,13 @@ public sealed class QcAssignmentService(AppDbContext db, PartyDirectory parties,
                 .Where(r => r.SupplyRecordId == targetId).Select(r => r.SiteId).SingleOrDefaultAsync(ct);
             site = await FindSiteAsync(receiptSiteId);
         }
-        else if (assignmentKind == QcAssignmentKinds.IncomingInspection && targetType == "ProcurementOrder")
+        else if (assignmentKind == QcAssignmentKinds.IncomingInspection && targetType is "ProcurementOrder" or "ProcurementOrderReschedule")
         {
-            var poSiteId = await db.ProcurementOrders.AsNoTracking()
-                .Where(p => p.SupplyRecordId == targetId).Select(p => p.ScheduleSiteId).SingleOrDefaultAsync(ct);
-            site = await FindSiteAsync(poSiteId);
+            var poSite = await db.ProcurementOrders.AsNoTracking()
+                .Where(p => p.SupplyRecordId == targetId)
+                .Select(p => targetType == "ProcurementOrderReschedule" ? (p.PendingScheduleSiteId ?? p.ScheduleSiteId) : p.ScheduleSiteId)
+                .SingleOrDefaultAsync(ct);
+            site = await FindSiteAsync(poSite);
         }
 
         if (site is null)
@@ -589,4 +717,9 @@ public sealed record QcTaskResponse(
     string? ResponseStatus = null,
     int? ExpectedCount = null,
     string? SupplierName = null,
-    string? InspectionMode = null);
+    string? InspectionMode = null,
+    DateTimeOffset? ArrivedAt = null,
+    DateOnly? PreviousScheduledDate = null,
+    string? PreviousScheduledSlotLabel = null,
+    string? RescheduleReason = null,
+    DateTimeOffset? ExpiresAt = null);

@@ -486,3 +486,93 @@ test('WF-04 V2: khoá nhận hàng khi QC chưa nhận lịch, hỗ trợ Đặt
   expect((sentGr?.body as Record<string, unknown>)?.inspectionMode).toBe('OnSite')
   expect(idempotencyKeyHeader).toBeTruthy()
 })
+
+test('WF-04 V2: đổi lịch Confirmed gửi expectedScheduleVersion + reasonCode + Idempotency-Key và giao bù Remote huỷ lịch OnSite thừa', async ({ page, api }) => {
+  mockOperator(api)
+  api.get(`/api/operators/me/batches/${CODE}`, batchOf({
+    status: 'Sourcing',
+    hasHolding: true,
+    sourcingPolicy: 'CreditA1',
+    sourcingTermsVersion: 2,
+    allowRestock: false,
+    fundedQuantity: 40,
+  }))
+  api.get(`/api/batches/${CODE}/holding`, null)
+  api.get(`/api/batches/${CODE}/crab-units`, [])
+  api.get('/api/boxes/layout', { items: [], summary: { total: 0, available: 0, occupied: 0, maintenance: 0 } })
+  api.get(`/api/batches/${CODE}/remote-intake-quota`, { eligible: true, onSiteAccepted: 36, minOnSiteRequired: 32, onSiteRequired: 32, maxPerReceipt: 5, remoteRemaining: 4, slaHours: 24 })
+  api.get(`/api/batches/${CODE}/sourcing-preview`, null)
+  api.get(PAYABLES_API, { ...payablesResponse(), sourcingTermsVersion: 2, seedBudgetVnd: 4_000_000, netPayableVnd: 3_600_000 })
+
+  const orderState: Record<string, unknown> = {
+    poNo: 'PO-V2-03', batchCode: CODE, supplierPartyId: 10, supplierName: 'Vựa cua Long Bình',
+    orderedOn: '2026-12-14', agreedSpec: 'Cỡ 350–450 g (đại diện 400 g)', quantity: 40, unitPrice: 250_000, status: 'PartiallyReceived', receivedCount: 36,
+    pendingCount: 0, shortageCount: 4, shortageStartedAt: '2026-12-16T08:00:00Z', replacementDueAt: '2026-12-22T08:00:00Z',
+    sourcingTermsVersion: 2, termsVersionNo: 3, replacementWindowHours: 24, creditDays: 7,
+    minWeightG: 350, maxWeightG: 450, availableToReceiveCount: 4,
+    scheduledDate: '2026-12-21', scheduledSlotCode: 'S08_10', scheduledSlotLabel: '08:00–10:00',
+    scheduleVersion: 4, scheduleStatus: 'Confirmed', schedulePurpose: 'Replacement', scheduledQcResponseStatus: 'Accepted',
+    operatorRescheduleCount: 0,
+  }
+  api.get(`/api/batches/${CODE}/procurement-orders`, () => [orderState])
+  api.get(`/api/batches/${CODE}/goods-receipts`, [])
+  api.get('/api/procurement-orders/PO-V2-03/schedule-slots', {
+    date: '2026-12-21',
+    slots: [
+      { slotCode: 'S08_10', label: '08:00–10:00', available: false, unavailableReason: 'Khung giờ đã hết QC trống' },
+      { slotCode: 'S14_16', label: '14:00–16:00', available: true },
+    ],
+    recommendedSlotCode: 'S14_16',
+    replacementDueAt: '2026-12-22T08:00:00Z',
+  })
+  api.post('/api/procurement-orders/PO-V2-03/schedule', () => ({ ...orderState, pendingScheduleStatus: 'PendingQcResponse', pendingScheduleSlotCode: 'S14_16' }))
+  api.post('/api/procurement-orders/PO-V2-03/receipts', (call) => ({
+    receiptNo: 'GR-V2-R', poNo: 'PO-V2-03', lotCode: 'LN-V2-R', originRegion: (call.body as { originRegion: string }).originRegion,
+    harvestedOn: (call.body as { harvestedOn: string }).harvestedOn, declaredCount: 4, declaredWeightKg: null,
+    receivedAt: '2026-12-16T09:00:00Z', status: 'Inspecting', acceptedCount: 0, rejectedCount: 0, acceptedWeightG: 0,
+    qcUserId: 103, completedAt: null, inspectionMode: 'Remote',
+  }))
+
+  let scheduleIdemHeader: string | undefined
+  page.on('request', (req) => {
+    if (req.method() === 'POST' && req.url().endsWith('/api/procurement-orders/PO-V2-03/schedule')) {
+      scheduleIdemHeader = req.headers()['idempotency-key']
+    }
+  })
+
+  await noDevReload(page)
+  await signIn(page, 'OperatorMember')
+  await page.goto(`/operator/batches/${CODE}/nguon-cua`)
+
+  // Đổi lịch Confirmed: hiển thị unavailableReason, không tự thay slot, bắt buộc reasonCode + gửi expectedScheduleVersion + Idempotency-Key
+  await page.getByRole('button', { name: 'Đặt lịch kiểm giao bù' }).click()
+  const schedDlg = page.getByRole('dialog')
+  await expect(schedDlg.getByText(/Khung giờ đã hết QC trống/)).toBeVisible()
+  await expect(schedDlg.getByText(/Khung giờ trước đó không còn khả dụng/)).toBeVisible()
+
+  await schedDlg.getByText('14:00–16:00').click()
+  await schedDlg.getByText('Xe giao trễ').click()
+  await schedDlg.getByRole('button', { name: 'Gửi đề nghị đổi lịch' }).click()
+  await expect.poll(() => api.sent('POST', '/api/procurement-orders/PO-V2-03/schedule').length).toBe(1)
+  const sentSched = api.sent('POST', '/api/procurement-orders/PO-V2-03/schedule')[0]
+  expect(sentSched?.body).toMatchObject({
+    scheduledDate: '2026-12-21',
+    scheduledSlotCode: 'S14_16',
+    expectedScheduleVersion: 4,
+    reasonCode: 'TransportDelayed',
+  })
+  expect(scheduleIdemHeader).toBeTruthy()
+
+  // Mở Nhận giao bù -> chọn Remote thay cho toàn bộ 4 con thiếu -> tuỳ chọn huỷ lịch OnSite thừa
+  await page.getByRole('button', { name: /Nhận giao bù/ }).click()
+  const grDlg = page.getByRole('dialog')
+  await grDlg.getByLabel(/Vùng thu hoạch/).fill('Năm Căn, Cà Mau')
+  await grDlg.getByLabel(/Số con thực giao/).fill('4')
+  await grDlg.getByLabel(/Ngày thu hoạch/).fill('2026-12-16')
+  const remoteOption = grDlg.getByText('Nhận giao bù · Kiểm từ xa')
+  if (await remoteOption.count()) await remoteOption.click()
+  await expect(grDlg.getByLabel(/Huỷ lịch kiểm trực tiếp đã đặt/)).toBeChecked()
+  await grDlg.getByRole('button', { name: 'Lập phiếu nhận' }).click()
+  await expect.poll(() => api.sent('POST', '/api/procurement-orders/PO-V2-03/receipts').length).toBe(1)
+  expect((api.sent('POST', '/api/procurement-orders/PO-V2-03/receipts')[0]?.body as Record<string, unknown>)?.cancelExistingOnSiteSchedule).toBe(true)
+})

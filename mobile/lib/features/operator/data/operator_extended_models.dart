@@ -231,6 +231,15 @@ class ProcurementOrderItem {
     this.scheduleSiteAddress,
     this.scheduleIncidentNote,
     this.scheduleIncidentAt,
+    this.pendingScheduleDate,
+    this.pendingScheduleSlotCode,
+    this.pendingScheduleSlotLabel,
+    this.pendingScheduleStatus,
+    this.pendingScheduleExpiresAt,
+    this.pendingScheduleReason,
+    this.operatorRescheduleCount = 0,
+    this.scheduleArrivedAt,
+    this.lateDeliveryDueAt,
     this.availableToReceiveCount = 0,
     this.lastOriginRegion,
   });
@@ -268,6 +277,15 @@ class ProcurementOrderItem {
   final String? scheduleSiteAddress;
   final String? scheduleIncidentNote;
   final DateTime? scheduleIncidentAt;
+  final String? pendingScheduleDate;
+  final String? pendingScheduleSlotCode;
+  final String? pendingScheduleSlotLabel;
+  final String? pendingScheduleStatus;
+  final DateTime? pendingScheduleExpiresAt;
+  final String? pendingScheduleReason;
+  final int operatorRescheduleCount;
+  final DateTime? scheduleArrivedAt;
+  final DateTime? lateDeliveryDueAt;
   final int availableToReceiveCount;
   final String? lastOriginRegion;
 
@@ -309,6 +327,15 @@ class ProcurementOrderItem {
     scheduleSiteAddress: strOrNull(j, 'scheduleSiteAddress'),
     scheduleIncidentNote: strOrNull(j, 'scheduleIncidentNote'),
     scheduleIncidentAt: dateOrNull(j, 'scheduleIncidentAt'),
+    pendingScheduleDate: strOrNull(j, 'pendingScheduleDate'),
+    pendingScheduleSlotCode: strOrNull(j, 'pendingScheduleSlotCode'),
+    pendingScheduleSlotLabel: strOrNull(j, 'pendingScheduleSlotLabel'),
+    pendingScheduleStatus: strOrNull(j, 'pendingScheduleStatus'),
+    pendingScheduleExpiresAt: dateOrNull(j, 'pendingScheduleExpiresAt'),
+    pendingScheduleReason: strOrNull(j, 'pendingScheduleReason'),
+    operatorRescheduleCount: intOf(j, 'operatorRescheduleCount', 0),
+    scheduleArrivedAt: dateOrNull(j, 'scheduleArrivedAt'),
+    lateDeliveryDueAt: dateOrNull(j, 'lateDeliveryDueAt'),
     availableToReceiveCount: intOf(j, 'availableToReceiveCount'),
     lastOriginRegion: strOrNull(j, 'lastOriginRegion'),
   );
@@ -1608,16 +1635,19 @@ class QcScheduleSlotOption {
     required this.slotCode,
     required this.label,
     required this.available,
+    this.unavailableReason,
   });
 
   final String slotCode;
   final String label;
   final bool available;
+  final String? unavailableReason;
 
   factory QcScheduleSlotOption.fromJson(Json j) => QcScheduleSlotOption(
     slotCode: str(j, 'slotCode'),
     label: str(j, 'label'),
     available: boolOf(j, 'available'),
+    unavailableReason: strOrNull(j, 'unavailableReason'),
   );
 }
 
@@ -1626,16 +1656,22 @@ class ScheduleSlotsResult {
     this.date,
     this.slots = const [],
     this.recommendedSlotCode,
+    this.replacementDueAt,
+    this.priceValidUntil,
   });
 
   final String? date;
   final List<QcScheduleSlotOption> slots;
   final String? recommendedSlotCode;
+  final DateTime? replacementDueAt;
+  final String? priceValidUntil;
 
   factory ScheduleSlotsResult.fromJson(Json j) => ScheduleSlotsResult(
     date: strOrNull(j, 'date'),
     slots: [for (final s in asJsonList(j['slots'])) QcScheduleSlotOption.fromJson(s)],
     recommendedSlotCode: strOrNull(j, 'recommendedSlotCode'),
+    replacementDueAt: dateOrNull(j, 'replacementDueAt'),
+    priceValidUntil: strOrNull(j, 'priceValidUntil'),
   );
 }
 

@@ -36,6 +36,7 @@ public sealed class GoodsReceiptRequest
     [StringLength(120)] public string? HandoverRef { get; set; }
     [StringLength(300)] public string? Note { get; set; }
     [StringLength(80)] public string? IdempotencyKey { get; set; }
+    public bool CancelExistingOnSiteSchedule { get; set; }
 }
 
 /// <summary>Kiểm đầu vào một con (BR-101). Đạt khi mọi điều kiện đạt; con đạt được gắn mã cua nội bộ (BR-100).</summary>
@@ -112,7 +113,9 @@ public sealed class ConfirmProcurementOrderRequest
 public sealed record ScheduleSlotsResponse(
     DateOnly Date,
     IReadOnlyList<QcScheduleSlotOptionResponse> Slots,
-    string? RecommendedSlotCode);
+    string? RecommendedSlotCode,
+    DateTimeOffset? ReplacementDueAt = null,
+    DateOnly? PriceValidUntil = null);
 
 public sealed class ScheduleProcurementOrderRequest
 {
@@ -120,8 +123,16 @@ public sealed class ScheduleProcurementOrderRequest
     [Required, StringLength(20)] public string ScheduledSlotCode { get; set; } = "";
     public long? SiteId { get; set; }
     public int? ExpectedScheduleVersion { get; set; }
+    [RegularExpression("^(SupplierRescheduled|TransportDelayed|FarmNotReady|Other)$")]
+    public string? ReasonCode { get; set; }
     [StringLength(300)] public string? Reason { get; set; }
+    [StringLength(80)] public string? IdempotencyKey { get; set; }
 }
+
+public sealed record QcScheduleCheckInResponse(
+    long AssignmentId,
+    string PoNo,
+    DateTimeOffset ArrivedAt);
 
 public sealed class ReportScheduleIncidentRequest
 {
@@ -160,6 +171,7 @@ public sealed class ResolveShortageIncidentRequest
 {
     [Required, RegularExpression("^(ApproveLateDelivery|EscalateInfeasible)$")] public string Decision { get; set; } = "";
     [Required, StringLength(500, MinimumLength = 5)] public string Reason { get; set; } = "";
+    public DateTimeOffset? LateDeliveryDueAt { get; set; }
 }
 
 public sealed record ProcurementOrderResponse(string PoNo, string BatchCode, long SupplierPartyId, string SupplierName, DateOnly OrderedOn,
@@ -175,7 +187,10 @@ public sealed record ProcurementOrderResponse(string PoNo, string BatchCode, lon
     string? ScheduledQcResponseStatus = null, long? ScheduledQcUserId = null,
     string? ScheduleSiteName = null, string? ScheduleSiteAddress = null,
     string? ScheduleIncidentNote = null, DateTimeOffset? ScheduleIncidentAt = null,
-    int AvailableToReceiveCount = 0, string? LastOriginRegion = null);
+    int AvailableToReceiveCount = 0, string? LastOriginRegion = null,
+    DateOnly? PendingScheduleDate = null, string? PendingScheduleSlotCode = null, string? PendingScheduleSlotLabel = null,
+    string? PendingScheduleStatus = null, DateTimeOffset? PendingScheduleExpiresAt = null, string? PendingScheduleReason = null,
+    int OperatorRescheduleCount = 0, DateTimeOffset? ScheduleArrivedAt = null, DateTimeOffset? LateDeliveryDueAt = null);
 
 public sealed record GoodsReceiptResponse(string ReceiptNo, string PoNo, string LotCode, string OriginRegion, DateOnly HarvestedOn,
     int DeclaredCount, decimal? DeclaredWeightKg, DateTimeOffset ReceivedAt, string Status, int AcceptedCount, int RejectedCount,

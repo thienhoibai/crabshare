@@ -213,4 +213,66 @@ void main() {
     expect(repo.responded.last, (91, 'Decline', 2, 'Bận trạm khác'));
     expect(tester.takeException(), isNull);
   });
+
+  testWidgets('PO schedule check-in & reschedule proposal card work', (tester) async {
+    final acceptedPo = QcTask.fromJson({
+      'assignmentId': 92,
+      'kind': 'IncomingInspection',
+      'batchCode': 'CS-2611-P1',
+      'targetType': 'ProcurementOrder',
+      'targetId': 56,
+      'assignedAt': '2026-12-14T02:00:00Z',
+      'poNo': 'PO2612V287',
+      'scheduledDate': '2026-12-20',
+      'scheduledSlotCode': 'S08_10',
+      'scheduledSlotLabel': '08:00–10:00',
+      'scheduleVersion': 1,
+      'schedulePurpose': 'Initial',
+      'responseStatus': 'Accepted',
+      'expectedCount': 40,
+      'supplierName': 'Vựa Năm Căn A',
+    });
+    final proposal = QcTask.fromJson({
+      'assignmentId': 93,
+      'kind': 'IncomingInspection',
+      'batchCode': 'CS-2611-P1',
+      'targetType': 'ProcurementOrderReschedule',
+      'targetId': 57,
+      'assignedAt': '2026-12-14T03:00:00Z',
+      'poNo': 'PO2612V288',
+      'scheduledDate': '2026-12-21',
+      'scheduledSlotCode': 'S14_16',
+      'scheduledSlotLabel': '14:00–16:00',
+      'scheduleVersion': 2,
+      'schedulePurpose': 'Initial',
+      'responseStatus': 'Pending',
+      'expectedCount': 40,
+      'supplierName': 'Vựa Năm Căn A',
+      'previousScheduledDate': '2026-12-20',
+      'previousScheduledSlotLabel': '08:00–10:00',
+      'rescheduleReason': 'Xe vận chuyển giao trễ',
+    });
+    final repo = FakeTaskRepository([acceptedPo, proposal]);
+    await pumpQc(tester, const QcTasksPage(), [
+      qcTaskRepositoryProvider.overrideWithValue(repo),
+      incomingRepositoryProvider.overrideWithValue(FakeIncomingRepository(GoodsReceipt.fromJson(receiptJson()))),
+      gradingRepositoryProvider.overrideWithValue(FakeGradingRepository(const [])),
+      siteVisitRepositoryProvider.overrideWithValue(FakeSiteVisitRepository()),
+    ]);
+
+    expect(find.textContaining('Đề nghị đổi lịch · PO2612V288'), findsOneWidget);
+    expect(find.textContaining('Lịch cũ: 2026-12-20 · 08:00–10:00'), findsOneWidget);
+    expect(find.textContaining('Lý do: Xe vận chuyển giao trễ'), findsOneWidget);
+
+    await tester.ensureVisible(find.text('Xác nhận đã có mặt tại trại'));
+    await tester.tap(find.text('Xác nhận đã có mặt tại trại'));
+    await tester.pumpAndSettle();
+    expect(repo.checkedIn, [92]);
+
+    await tester.ensureVisible(find.text('Chấp nhận đổi'));
+    await tester.tap(find.text('Chấp nhận đổi'));
+    await tester.pumpAndSettle();
+    expect(repo.responded, [(93, 'Accept', 2, null)]);
+    expect(tester.takeException(), isNull);
+  });
 }

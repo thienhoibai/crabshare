@@ -82,8 +82,12 @@ abstract interface class OperatorExtendedRepository {
     required String scheduledDate,
     required String scheduledSlotCode,
     int? expectedScheduleVersion,
+    String? reasonCode,
     String? reason,
+    String? idempotencyKey,
   });
+  Future<ProcurementOrderItem> retryAssignPoQc(String poNo);
+  Future<ProcurementOrderItem> cancelPendingReschedule(String poNo);
   Future<ProcurementOrderItem> reportScheduleIncident(
     String poNo, {
     required String incidentKind,
@@ -118,6 +122,7 @@ abstract interface class OperatorExtendedRepository {
     String? handoverRef,
     String? note,
     String inspectionMode = 'OnSite',
+    bool cancelExistingOnSiteSchedule = false,
     String? idempotencyKey,
   });
   Future<RemoteIntakeQuotaItem> remoteIntakeQuota(String batchCode);
@@ -479,17 +484,32 @@ class ApiOperatorExtendedRepository implements OperatorExtendedRepository {
     required String scheduledDate,
     required String scheduledSlotCode,
     int? expectedScheduleVersion,
+    String? reasonCode,
     String? reason,
-  }) async => ProcurementOrderItem.fromJson(
-    await dio.postJson(
+    String? idempotencyKey,
+  }) async {
+    final res = await dio.post<dynamic>(
       '/api/procurement-orders/${Uri.encodeComponent(poNo)}/schedule',
       data: {
         'scheduledDate': scheduledDate,
         'scheduledSlotCode': scheduledSlotCode,
         'expectedScheduleVersion': ?expectedScheduleVersion,
+        'reasonCode': ?reasonCode,
         'reason': ?reason,
       },
-    ),
+      options: idempotencyKey == null ? null : Options(headers: {'Idempotency-Key': idempotencyKey}),
+    );
+    return ProcurementOrderItem.fromJson(asJson(res.data));
+  }
+
+  @override
+  Future<ProcurementOrderItem> retryAssignPoQc(String poNo) async => ProcurementOrderItem.fromJson(
+    await dio.postJson('/api/procurement-orders/${Uri.encodeComponent(poNo)}/schedule/retry-assign'),
+  );
+
+  @override
+  Future<ProcurementOrderItem> cancelPendingReschedule(String poNo) async => ProcurementOrderItem.fromJson(
+    await dio.postJson('/api/procurement-orders/${Uri.encodeComponent(poNo)}/schedule/cancel-pending'),
   );
 
   @override
@@ -573,6 +593,7 @@ class ApiOperatorExtendedRepository implements OperatorExtendedRepository {
     String? handoverRef,
     String? note,
     String inspectionMode = 'OnSite',
+    bool cancelExistingOnSiteSchedule = false,
     String? idempotencyKey,
   }) async {
     final res = await dio.post<dynamic>(
@@ -588,6 +609,7 @@ class ApiOperatorExtendedRepository implements OperatorExtendedRepository {
         'handoverRef': ?handoverRef,
         'note': ?note,
         'inspectionMode': inspectionMode,
+        if (cancelExistingOnSiteSchedule) 'cancelExistingOnSiteSchedule': true,
         'idempotencyKey': ?idempotencyKey,
       },
       options: idempotencyKey == null ? null : Options(headers: {'Idempotency-Key': idempotencyKey}),

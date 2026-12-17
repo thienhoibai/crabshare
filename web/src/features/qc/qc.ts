@@ -35,11 +35,14 @@ export interface ReceiptTask { task: QcTaskResponse; receipt: GoodsReceiptRespon
 
 /**
  * Tách việc kiểm đầu vào đang mở phiếu (targetType = 'GoodsReceipt') với lịch kiểm hẹn trước khi giao
- * (targetType = 'ProcurementOrder'). Ưu tiên khớp theo targetCode / receiptNo để không phụ thuộc thứ tự mảng.
+ * hoặc đề nghị đổi lịch (targetType = 'ProcurementOrder' | 'ProcurementOrderReschedule').
  */
+export const isPoScheduleTask = (t: QcTaskResponse) =>
+  t.kind === 'IncomingInspection' && (t.targetType === 'ProcurementOrder' || t.targetType === 'ProcurementOrderReschedule')
+
 export function useIncomingReceipts(tasks: QcTaskResponse[] | undefined) {
   const me = useMyId()
-  const grTasks = (tasks ?? []).filter((t) => t.kind === 'IncomingInspection' && t.targetType !== 'ProcurementOrder')
+  const grTasks = (tasks ?? []).filter((t) => t.kind === 'IncomingInspection' && !isPoScheduleTask(t))
   const codes = [...new Set(grTasks.map((t) => t.batchCode))]
   const results = useQueries({
     queries: codes.map((code) => {

@@ -601,6 +601,7 @@ Kiểu dữ liệu ở `api.gen.ts`. `[form]` là multipart/form-data.
 | Method | Path | Query | Body | Trả về | Ghi chú |
 |---|---|---|---|---|---|
 | GET | `/api/qc/tasks` |  |  | QcTaskResponse[] | Việc được phân ngẫu nhiên cho Nhân viên kiểm phẩm (BR-017) |
+| POST | `/api/qc/assignments/{assignmentId}/check-in` |  |  | QcScheduleCheckInResponse | WF-04 V2 — QC xác nhận đã có mặt tại trại để bắt đầu kiểm đầu vào |
 | POST | `/api/qc/assignments/{assignmentId}/respond` |  | RespondQcScheduleRequest | QcScheduleRespondResponse | WF-04 V2 — QC nhận lịch hoặc từ chối lịch kiểm đầu vào trước ngày giao |
 
 ## Settlements
@@ -655,7 +656,9 @@ Kiểu dữ liệu ở `api.gen.ts`. `[form]` là multipart/form-data.
 | POST | `/api/procurement-orders/{poNo}/close` |  | ReceiptCancelRequest | null | ProcurementOrderResponse | Huỷ đơn mua chưa nhận con nào hoặc chốt thiếu đơn đã nhận một phần để trả lại hạn mức đặt mua |
 | POST | `/api/procurement-orders/{poNo}/receipts` |  | GoodsReceiptRequest | GoodsReceiptResponse | Nhận một lô nguồn bằng phiếu nhận hàng; V2 dùng QC đã giữ lịch trước khi giao (BR-017, BR-099) |
 | POST | `/api/procurement-orders/{poNo}/schedule-incident` |  | ReportScheduleIncidentRequest | ProcurementOrderResponse | WF-04 V2 — Trại báo sự cố QC không tới, hàng đã đến hoặc vựa không giao |
-| POST | `/api/procurement-orders/{poNo}/schedule` |  | ScheduleProcurementOrderRequest | ProcurementOrderResponse | WF-04 V2 — Đặt hoặc đổi lịch hẹn QC trực tiếp trên đơn mua (trước khi có phiếu nhận) |
+| POST | `/api/procurement-orders/{poNo}/schedule/cancel-pending` |  |  | ProcurementOrderResponse | WF-04 V2 — Huỷ đề nghị đổi lịch đang chờ QC xác nhận và giữ nguyên lịch đã chốt |
+| POST | `/api/procurement-orders/{poNo}/schedule/retry-assign` |  |  | ProcurementOrderResponse | WF-04 V2 — Thử phân công lại QC ngẫu nhiên khi đơn đang chờ QC cho khung giờ đã chọn |
+| POST | `/api/procurement-orders/{poNo}/schedule` |  | ScheduleProcurementOrderRequest | ProcurementOrderResponse | WF-04 V2 — Đặt hoặc đề nghị đổi lịch hẹn QC trực tiếp trên đơn mua (trước khi có phiếu nhận) |
 
 ## StationControl
 

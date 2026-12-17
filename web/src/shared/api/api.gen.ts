@@ -1368,6 +1368,7 @@ export interface GoodsReceiptRequest {
   handoverRef?: string | null
   note?: string | null
   idempotencyKey?: string | null
+  cancelExistingOnSiteSchedule?: boolean
 }
 
 export interface GoodsReceiptResponse {
@@ -2615,6 +2616,15 @@ export interface ProcurementOrderResponse {
   scheduleIncidentAt?: string | null
   availableToReceiveCount?: number
   lastOriginRegion?: string | null
+  pendingScheduleDate?: string | null
+  pendingScheduleSlotCode?: string | null
+  pendingScheduleSlotLabel?: string | null
+  pendingScheduleStatus?: string | null
+  pendingScheduleExpiresAt?: string | null
+  pendingScheduleReason?: string | null
+  operatorRescheduleCount?: number
+  scheduleArrivedAt?: string | null
+  lateDeliveryDueAt?: string | null
 }
 
 export interface ProductionBatchResponse {
@@ -2738,6 +2748,12 @@ export interface QcProfileSummary {
   completedSiteVisitsCount: number
 }
 
+export interface QcScheduleCheckInResponse {
+  assignmentId: number
+  poNo: string
+  arrivedAt: string
+}
+
 export interface QcScheduleRespondResponse {
   assignmentId: number
   poNo: string
@@ -2750,6 +2766,7 @@ export interface QcScheduleSlotOptionResponse {
   slotCode: string
   label: string
   available: boolean
+  unavailableReason?: string | null
 }
 
 export interface QcTaskLocationResponse {
@@ -2781,6 +2798,11 @@ export interface QcTaskResponse {
   expectedCount?: number | null
   supplierName?: string | null
   inspectionMode?: string | null
+  arrivedAt?: string | null
+  previousScheduledDate?: string | null
+  previousScheduledSlotLabel?: string | null
+  rescheduleReason?: string | null
+  expiresAt?: string | null
 }
 
 export interface RailCameraLayoutDto {
@@ -3035,6 +3057,7 @@ export interface ResolveExcludedCrabsRequest {
 export interface ResolveShortageIncidentRequest {
   decision: string
   reason: string
+  lateDeliveryDueAt?: string | null
 }
 
 export interface RespondClaimRequest {
@@ -3176,7 +3199,9 @@ export interface ScheduleProcurementOrderRequest {
   scheduledSlotCode: string
   siteId?: number | null
   expectedScheduleVersion?: number | null
+  reasonCode?: string | null
   reason?: string | null
+  idempotencyKey?: string | null
 }
 
 export interface ScheduleReplyRequest {
@@ -3188,6 +3213,8 @@ export interface ScheduleSlotsResponse {
   date: string
   slots: QcScheduleSlotOptionResponse[]
   recommendedSlotCode: string | null
+  replacementDueAt?: string | null
+  priceValidUntil?: string | null
 }
 
 export type SelfRegisterRole = "Customer" | "Investor" | "Operator"
