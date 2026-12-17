@@ -16,6 +16,7 @@ public partial class AppDbContext
     public DbSet<CrabUnit> CrabUnits => Set<CrabUnit>();
     public DbSet<QcAssignment> QcAssignments => Set<QcAssignment>();
     public DbSet<QcInspection> QcInspections => Set<QcInspection>();
+    public DbSet<QcInspectorRegion> QcInspectorRegions => Set<QcInspectorRegion>();
     public DbSet<InventoryEvent> InventoryEvents => Set<InventoryEvent>();
     public DbSet<HoldingOperation> HoldingOperations => Set<HoldingOperation>();
     public DbSet<HoldingScheduleChange> HoldingScheduleChanges => Set<HoldingScheduleChange>();

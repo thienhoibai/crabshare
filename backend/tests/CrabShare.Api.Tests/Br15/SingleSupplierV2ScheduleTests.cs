@@ -242,11 +242,12 @@ public sealed class SingleSupplierV2ScheduleTests(SingleSupplierV2Fixture f) : I
 
         // Trại đổi sang khung giờ S14_16 trong ngày giao dự kiến -> phiên bản tăng và gán QC mới, QC mới nhận lịch
         var rescheduleDate = po.GetProperty("scheduledDate").GetString()!;
+        var currentVer = declineRes.GetProperty("scheduleVersion").GetInt32();
         var rescheduled = await Br15Fixture.Body(await Br15Fixture.PostJson(client, $"/api/procurement-orders/{poNo}/schedule", new
         {
             scheduledDate = rescheduleDate,
             scheduledSlotCode = "S14_16",
-            expectedScheduleVersion = po.GetProperty("scheduleVersion").GetInt32(),
+            expectedScheduleVersion = currentVer,
             reason = "Đổi sang buổi chiều theo xe hàng",
         }));
         var ver2 = rescheduled.GetProperty("scheduleVersion").GetInt32();

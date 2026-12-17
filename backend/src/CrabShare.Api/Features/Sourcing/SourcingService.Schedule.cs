@@ -1,9 +1,12 @@
 using System.Data;
+using System.Security.Cryptography;
+using System.Text;
 using CrabShare.Api.Common.Auditing;
 using CrabShare.Api.Common.Auth;
 using CrabShare.Api.Common.Errors;
 using CrabShare.Api.Features.Alerts;
 using CrabShare.Api.Features.Batches;
+using CrabShare.Api.Features.Parties;
 using CrabShare.Api.Features.Quality;
 using CrabShare.Api.Infrastructure.Persistence;
 using CrabShare.Api.Infrastructure.Persistence.Entities;
@@ -107,6 +110,8 @@ public sealed partial class SourcingService
         foreach (var a in pendingAssigns)
         {
             a.Status = "Cancelled";
+            a.ResponseStatus = "TimedOut";
+            a.RespondedAt = now;
             a.CompletedAt = now;
             a.ChangeReason = "Hết hạn xác nhận đề nghị đổi lịch trước giờ hẹn";
         }
@@ -158,8 +163,254 @@ public sealed partial class SourcingService
 
         var today = TodayVn(clock.GetUtcNow());
         var targetDate = date ?? po.ScheduledDate ?? (isReplacement ? today : batch.ExpectedReceiptDate) ?? today;
-        var (slots, recommended) = await qc.GetSlotAvailabilityAsync(batch.BatchId, targetDate, maxValidDate, effectiveDue, activePoQcId, ct);
+        var site = await ResolveReceivingSiteAsync(batch, po.ScheduleSiteId, ct);
+        var (slots, recommended) = await qc.GetSlotAvailabilityAsync(
+            batch.BatchId, targetDate, maxValidDate, effectiveDue, activePoQcId, site?.PartyRecordId, ct);
         return new ScheduleSlotsResponse(targetDate, slots, recommended, effectiveDue, maxValidDate);
+    }
+
+    internal sealed record AutoAssignOutcome(
+        QcAssignment? Assignment,
+        string ScheduleStatus,
+        string? WaitingReason,
+        string? WaitingDetail,
+        DateTimeOffset? ResponseDueAt,
+        int AttemptNo,
+        int MaxAutoAttempts,
+        bool EscalatedToAdmin);
+
+    internal async Task<string> ComputeScheduleRoundKeyAsync(ProcurementOrder po, string purpose, CancellationToken ct)
+    {
+        if (purpose != "Replacement") return "INIT";
+        var completedCount = await db.GoodsReceipts.AsNoTracking()
+            .CountAsync(r => r.Status == "Completed" &&
+                db.SupplyLots.Any(l => l.SupplyRecordId == r.SupplyLotId && l.ProcurementOrderId == po.SupplyRecordId), ct);
+        return $"REP-{completedCount}";
+    }
+
+    private static string ComputeSchedulePayloadHash(DateOnly date, string slotCode, long? siteId)
+    {
+        var canonical = $"{date:yyyy-MM-dd}|{slotCode.Trim()}|{siteId?.ToString() ?? ""}";
+        return Convert.ToHexString(SHA256.HashData(Encoding.UTF8.GetBytes(canonical)));
+    }
+
+    private async Task<IReadOnlyList<long>> QueryExcludedQcIdsOnSlotAsync(
+        long poId, DateOnly date, string slotCode, string purpose, string roundKey, CancellationToken ct)
+    {
+        return await db.QcAssignments.AsNoTracking()
+            .Where(a => a.AssignmentKind == QcAssignmentKinds.IncomingInspection &&
+                        a.TargetType == "ProcurementOrder" &&
+                        a.TargetId == poId &&
+                        a.ScheduledDate == date &&
+                        a.ScheduledSlotCode == slotCode &&
+                        a.SchedulePurpose == purpose &&
+                        (a.ScheduleRoundKey ?? (purpose == "Replacement" ? "REP-0" : "INIT")) == roundKey &&
+                        (a.ResponseStatus == "Declined" || a.ResponseStatus == "TimedOut"))
+            .Select(a => a.QcUserId)
+            .Distinct()
+            .ToListAsync(ct);
+    }
+
+    internal async Task<AutoAssignOutcome> TryAutoAssignPoQcInTxAsync(
+        Batch batch,
+        ProcurementOrder po,
+        DateOnly date,
+        string slotCode,
+        long? siteId,
+        string purpose,
+        string roundKey,
+        int scheduleVersion,
+        string assignmentSource,
+        DateTimeOffset now,
+        CancellationToken ct)
+    {
+        var settings = await QcResponsePolicy.ReadSettingsAsync(parameters, ct);
+        var siteName = siteId is { } sid
+            ? await db.PartySites.AsNoTracking().Where(s => s.PartyRecordId == sid).Select(s => s.Name).SingleOrDefaultAsync(ct)
+            : null;
+
+        var endedRows = await db.QcAssignments.AsNoTracking()
+            .Where(a => a.AssignmentKind == QcAssignmentKinds.IncomingInspection &&
+                        a.TargetType == "ProcurementOrder" &&
+                        a.TargetId == po.SupplyRecordId &&
+                        a.ScheduledDate == date &&
+                        a.ScheduledSlotCode == slotCode &&
+                        a.SchedulePurpose == purpose &&
+                        (a.ScheduleRoundKey ?? (purpose == "Replacement" ? "REP-0" : "INIT")) == roundKey &&
+                        (a.ResponseStatus == "Declined" || a.ResponseStatus == "TimedOut"))
+            .Select(a => new { a.QcUserId, a.AssignmentSource })
+            .ToListAsync(ct);
+
+        var excludedIds = endedRows.Select(r => r.QcUserId).Distinct().ToList();
+        var usedAutoAttempts = endedRows.Count(r =>
+            r.AssignmentSource is null or QcResponsePolicy.SourceAutoSchedule or QcResponsePolicy.SourceAutoReassign);
+
+        async Task<AutoAssignOutcome> EscalateAsync(string reason)
+        {
+            var alreadySameWaiting = po.ScheduleStatus == "WaitingForQc" && po.ScheduleWaitingReason == reason;
+            var detail = QcResponsePolicy.DescribeWaitingReason(reason, siteName);
+            po.ScheduleStatus = "WaitingForQc";
+            po.ScheduleWaitingReason = reason;
+            po.ScheduleWaitingDetail = detail;
+            po.ScheduleRoundKey = roundKey;
+            if (!alreadySameWaiting)
+            {
+                await alerts.RaiseAsync(
+                    batch.BatchId,
+                    AlertType.MilestoneDelay,
+                    AlertSeverity.High,
+                    $"Đơn mua {po.PoNo} ({siteName ?? batch.BatchCode}, {date:dd/MM/yyyy} · {QcScheduleSlots.Label(slotCode) ?? slotCode}): {detail}",
+                    TimeSpan.FromHours(1),
+                    ct);
+            }
+            return new AutoAssignOutcome(
+                null, "WaitingForQc", reason, detail, null, usedAutoAttempts, settings.AutoAssignMaxAttempts, !alreadySameWaiting);
+        }
+
+        if (usedAutoAttempts >= settings.AutoAssignMaxAttempts)
+            return await EscalateAsync(QcResponsePolicy.WaitingReasonMaxAttemptsReached);
+
+        var window = QcResponsePolicy.EvaluateAutoResponseWindow(now, date, slotCode, settings);
+        if (!window.CanAutoAssign)
+            return await EscalateAsync(window.WaitingReason ?? QcResponsePolicy.WaitingReasonUrgentWindow);
+
+        var onSite = await qc.EligibleForOnSiteIncomingAsync(batch.BatchId, siteId, excludedIds, ct);
+        if (onSite.MissingSiteProvince)
+            return await EscalateAsync(QcResponsePolicy.WaitingReasonMissingSiteProvince);
+
+        var nextAttemptNo = usedAutoAttempts + 1;
+        var (assigned, _) = await qc.AssignScheduledForPoAsync(
+            batch.BatchId,
+            po.SupplyRecordId,
+            date,
+            slotCode,
+            siteId,
+            scheduleVersion,
+            purpose,
+            excludedIds,
+            null,
+            window.ResponseDueAt,
+            nextAttemptNo,
+            roundKey,
+            assignmentSource,
+            ct);
+
+        if (assigned is null)
+            return await EscalateAsync(QcResponsePolicy.WaitingReasonNoEligibleQc);
+
+        po.ScheduleStatus = "PendingQcResponse";
+        po.ScheduleWaitingReason = null;
+        po.ScheduleWaitingDetail = null;
+        po.ScheduleRoundKey = roundKey;
+
+        return new AutoAssignOutcome(
+            assigned, "PendingQcResponse", null, null, window.ResponseDueAt, nextAttemptNo, settings.AutoAssignMaxAttempts, false);
+    }
+
+    internal async Task<(
+        bool Handled,
+        long? ReplacementQcUserId,
+        string BatchCode,
+        string SlotLabel,
+        DateOnly Date,
+        int ExpectedCount)> HandleTimedOutPoAssignmentInTxAsync(
+            ProcurementOrder po,
+            Batch batch,
+            QcAssignment assignment,
+            DateTimeOffset now,
+            CancellationToken ct)
+    {
+        if (assignment.Status != "Assigned" || assignment.ResponseStatus != "Pending" || assignment.ResponseDueAt is not { } due || now < due)
+            return (false, null, batch.BatchCode, "", default, 0);
+
+        var isAdminDispatched = assignment.AssignmentSource is QcResponsePolicy.SourceAdminManual or QcResponsePolicy.SourceAdminUrgent;
+        assignment.ResponseStatus = "TimedOut";
+        assignment.RespondedAt = now;
+        assignment.CompletedAt = now;
+        assignment.Status = isAdminDispatched ? "Cancelled" : "Reassigned";
+        assignment.ChangeReason = "Quá hạn phản hồi lịch kiểm";
+        await db.SaveChangesAsync(ct);
+
+        var sDate = assignment.ScheduledDate ?? po.ScheduledDate ?? TodayVn(now);
+        var sSlot = assignment.ScheduledSlotCode ?? po.ScheduledSlotCode ?? QcScheduleSlots.DefaultSlotCode;
+        var slotLabel = QcScheduleSlots.Label(sSlot) ?? sSlot;
+        var purpose = assignment.SchedulePurpose ?? po.SchedulePurpose ?? "Initial";
+        var roundKey = assignment.ScheduleRoundKey ?? await ComputeScheduleRoundKeyAsync(po, purpose, ct);
+        var siteId = assignment.ScheduleSiteId ?? po.ScheduleSiteId;
+
+        var acceptedCompleted = await db.GoodsReceipts.AsNoTracking()
+            .Where(r => r.Status == "Completed" &&
+                db.SupplyLots.Any(l => l.SupplyRecordId == r.SupplyLotId && l.ProcurementOrderId == po.SupplyRecordId))
+            .SumAsync(r => (int?)r.AcceptedCount, ct) ?? 0;
+        var expectedCount = Math.Max(0, po.Quantity - acceptedCompleted);
+
+        var nextVer = po.ScheduleVersion + 1;
+
+        if (isAdminDispatched)
+        {
+            var reason = po.ScheduleWaitingReason ?? QcResponsePolicy.WaitingReasonUrgentWindow;
+            var detail = "QC được Admin bố trí khẩn đã quá hạn phản hồi; Admin vui lòng bố trí lại QC khác.";
+            po.ScheduleVersion = nextVer;
+            po.ScheduleStatus = "WaitingForQc";
+            po.ScheduleWaitingReason = reason;
+            po.ScheduleWaitingDetail = detail;
+            po.ScheduleRoundKey = roundKey;
+            po.UpdatedAt = now;
+            await db.SaveChangesAsync(ct);
+
+            await alerts.RaiseAsync(
+                batch.BatchId,
+                AlertType.MilestoneDelay,
+                AlertSeverity.High,
+                $"Phân công khẩn đơn {po.PoNo} ({sDate:dd/MM/yyyy} · {slotLabel}) đã quá hạn xác nhận; Admin vui lòng bố trí lại QC khác.",
+                TimeSpan.FromHours(1),
+                ct);
+            await audit.WriteAsync("qc_assignment", assignment.QcRecordId, "timeout_admin_schedule", null,
+                new
+                {
+                    po.PoNo,
+                    roundKey,
+                    sDate,
+                    sSlot,
+                    expiredQcUserId = assignment.QcUserId,
+                    assignment.AssignmentSource,
+                    assignment.ResponseDueAt,
+                    timedOutAt = now,
+                    nextVer,
+                }, now, ct);
+
+            return (true, null, batch.BatchCode, slotLabel, sDate, expectedCount);
+        }
+
+        var outcome = await TryAutoAssignPoQcInTxAsync(
+            batch, po, sDate, sSlot, siteId, purpose, roundKey, nextVer, QcResponsePolicy.SourceAutoReassign, now, ct);
+
+        if (outcome.Assignment is null)
+            assignment.Status = "Cancelled";
+
+        po.ScheduleVersion = nextVer;
+        po.UpdatedAt = now;
+        await db.SaveChangesAsync(ct);
+
+        await audit.WriteAsync("qc_assignment", assignment.QcRecordId, "timeout_schedule", null,
+            new
+            {
+                po.PoNo,
+                roundKey,
+                sDate,
+                sSlot,
+                expiredQcUserId = assignment.QcUserId,
+                previousAttempt = assignment.AttemptNo,
+                replacementQcUserId = outcome.Assignment?.QcUserId,
+                nextAttempt = outcome.AttemptNo,
+                outcome.ScheduleStatus,
+                outcome.WaitingReason,
+                assignment.ResponseDueAt,
+                timedOutAt = now,
+                nextVer,
+            }, now, ct);
+
+        return (true, outcome.Assignment?.QcUserId, batch.BatchCode, slotLabel, sDate, expectedCount);
     }
 
     public Task<ProcurementOrderResponse> SchedulePoAsync(string poNo, ScheduleProcurementOrderRequest req, CancellationToken ct)
@@ -200,17 +451,49 @@ public sealed partial class SourcingService
                 throw new BusinessRuleException("sourcing.po_infeasible_escalated", "Đơn mua đã chuyển luồng sự cố không khả thi.");
 
             var now = clock.GetUtcNow();
+            var todayVn = TodayVn(now);
             await ExpirePendingRescheduleOnPoAsync(po, now, ct);
 
+            var payloadHash = ComputeSchedulePayloadHash(req.ScheduledDate, req.ScheduledSlotCode, req.SiteId);
             if (!string.IsNullOrEmpty(idemKey) &&
                 (string.Equals(po.ScheduleIdempotencyKey, idemKey, StringComparison.Ordinal) ||
                  string.Equals(po.PendingScheduleIdempotencyKey, idemKey, StringComparison.Ordinal)))
             {
+                if (string.Equals(po.ScheduleIdempotencyKey, idemKey, StringComparison.Ordinal)
+                    && !string.IsNullOrEmpty(po.ScheduleIdempotencyPayloadHash)
+                    && !string.Equals(po.ScheduleIdempotencyPayloadHash, payloadHash, StringComparison.Ordinal))
+                {
+                    throw new ConflictException("sourcing.idempotency_payload_mismatch",
+                        "Khoá chống gửi lặp đã được dùng với lịch giao khác; vui lòng tải lại trang.");
+                }
                 return;
             }
 
             if (req.ExpectedScheduleVersion.Value != po.ScheduleVersion)
                 throw new ConflictException("sourcing.schedule_version_conflict", "Lịch hẹn đã thay đổi; vui lòng tải lại trước khi cập nhật.");
+
+            var isFirstScheduleConfirmation = po.Status == "AwaitingSchedule";
+            if (isFirstScheduleConfirmation)
+            {
+                if (batch.Status != "Sourcing")
+                    throw new BusinessRuleException("sourcing.batch_not_open", "Chỉ xác nhận lịch giao cua khi Lô đang ở giai đoạn Đang mua nguồn.");
+                if (batch.FundedQuantity is not > 0)
+                    throw new BusinessRuleException("sourcing.funded_quantity_missing", "Lô chưa chốt số con được cấp vốn.");
+                if (batch.SupplierPartyId is not { } supId ||
+                    !await db.Parties.AnyAsync(p => p.PartyId == supId && p.VerificationStatus == "Verified", ct) ||
+                    !await parties.HasActiveRoleAsync(supId, PartnerRoleTypes.Supplier, ct))
+                    throw new BusinessRuleException("sourcing.supplier_invalid",
+                        "Nhà cung cấp đã bị khoá hoặc chưa được xác minh (BR-016); hãy liên hệ Admin xử lý.");
+                if (batch.SupplierAgreementStatus == "ReconfirmationRequired" || batch.SupplierAgreementStatus != "Verified")
+                    throw new BusinessRuleException("sourcing.supplier_terms_reconfirmation_required",
+                        "Điều khoản báo giá cần được gia hạn và Admin kiểm tra hiệu lực trước khi xác nhận lịch giao.");
+                if (batch.ExpectedReceiptDate is not { } expDelivery || expDelivery < todayVn)
+                    throw new BusinessRuleException("sourcing.expected_delivery_expired",
+                        "Ngày giao dự kiến đã qua hoặc chưa chốt; cần xử lý ngoại lệ thay vì tự đặt lịch.");
+                if (batch.SupplierPriceValidUntil is { } vu && (vu < todayVn || expDelivery > vu))
+                    throw new BusinessRuleException("sourcing.supplier_price_validity_expired",
+                        "Báo giá của nhà cung cấp đã hết hiệu lực trước ngày giao dự kiến; hãy gia hạn báo giá trước.");
+            }
 
             var hasOpen = await db.GoodsReceipts.AnyAsync(r =>
                 r.BatchId == batch.BatchId &&
@@ -279,6 +562,7 @@ public sealed partial class SourcingService
                     a.TargetType == "ProcurementOrder" &&
                     a.TargetId == po.SupplyRecordId &&
                     a.Status == "Assigned", ct);
+                var proposalRoundKey = await ComputeScheduleRoundKeyAsync(po, purpose, ct);
                 var declinedOnNewSlot = await db.QcAssignments.AsNoTracking()
                     .Where(a => a.AssignmentKind == QcAssignmentKinds.IncomingInspection &&
                                 (a.TargetType == "ProcurementOrder" || a.TargetType == "ProcurementOrderReschedule") &&
@@ -286,14 +570,15 @@ public sealed partial class SourcingService
                                 a.ScheduledDate == req.ScheduledDate &&
                                 a.ScheduledSlotCode == req.ScheduledSlotCode &&
                                 a.SchedulePurpose == purpose &&
-                                a.ResponseStatus == "Declined")
+                                (a.ScheduleRoundKey ?? (purpose == "Replacement" ? "REP-0" : "INIT")) == proposalRoundKey &&
+                                (a.ResponseStatus == "Declined" || a.ResponseStatus == "TimedOut"))
                     .Select(a => a.QcUserId)
                     .Distinct()
                     .ToListAsync(ct);
 
                 var proposal = await qc.AssignRescheduleProposalAsync(
                     batch.BatchId, po.SupplyRecordId, req.ScheduledDate, req.ScheduledSlotCode,
-                    site?.PartyRecordId, po.ScheduleVersion, purpose, declinedOnNewSlot, currentPoAssign?.QcUserId, ct);
+                    site?.PartyRecordId, po.ScheduleVersion, purpose, declinedOnNewSlot, currentPoAssign?.QcUserId, ct, proposalRoundKey);
                 if (proposal is null)
                     throw new BusinessRuleException("sourcing.qc_slot_unavailable",
                         "Khung giờ đề nghị hiện đã hết QC trống lịch; lịch đã chốt cũ vẫn được giữ nguyên.");
@@ -323,24 +608,17 @@ public sealed partial class SourcingService
                 return;
             }
 
-            // Trường hợp 2: Chưa chốt QC (PendingQcResponse / WaitingForQc) hoặc mở lịch cho lượt giao bù lần đầu.
-            var declinedOnSlot = await db.QcAssignments.AsNoTracking()
-                .Where(a => a.AssignmentKind == QcAssignmentKinds.IncomingInspection &&
-                            a.TargetType == "ProcurementOrder" &&
-                            a.TargetId == po.SupplyRecordId &&
-                            a.ScheduledDate == req.ScheduledDate &&
-                            a.ScheduledSlotCode == req.ScheduledSlotCode &&
-                            a.SchedulePurpose == purpose &&
-                            a.ResponseStatus == "Declined")
-                .Select(a => a.QcUserId)
-                .Distinct()
-                .ToListAsync(ct);
+            // Trường hợp 2: Chưa chốt QC (AwaitingSchedule / PendingQcResponse / WaitingForQc) hoặc mở lịch cho lượt giao bù lần đầu.
+            var roundKey = await ComputeScheduleRoundKeyAsync(po, purpose, ct);
+            var excludedForSlot = await QueryExcludedQcIdsOnSlotAsync(
+                po.SupplyRecordId, req.ScheduledDate, req.ScheduledSlotCode, purpose, roundKey, ct);
 
-            var eligibleForNew = await qc.EligibleForSlotAsync(batch.BatchId, req.ScheduledDate, req.ScheduledSlotCode, declinedOnSlot, ct);
+            var eligibleForNew = await qc.EligibleForSlotAsync(
+                batch.BatchId, req.ScheduledDate, req.ScheduledSlotCode, excludedForSlot, site?.PartyRecordId, ct);
             if (samePurposeSchedule && po.ScheduleStatus == "PendingQcResponse" && eligibleForNew.Count == 0)
             {
                 throw new BusinessRuleException("sourcing.qc_slot_unavailable",
-                    "Khung giờ mới hiện đã hết QC trống lịch; lịch chờ xác nhận hiện tại vẫn được giữ nguyên.");
+                    "Khung giờ mới hiện đã hết QC trống lịch hoặc không thuộc địa bàn phù hợp; lịch chờ xác nhận hiện tại vẫn được giữ nguyên.");
             }
 
             var activeExisting = await db.QcAssignments.SingleOrDefaultAsync(a =>
@@ -357,22 +635,24 @@ public sealed partial class SourcingService
             }
 
             var nextVer = po.ScheduleVersion + 1;
-            var (assigned, _) = await qc.AssignScheduledForPoAsync(
-                batch.BatchId, po.SupplyRecordId, req.ScheduledDate, req.ScheduledSlotCode,
-                site?.PartyRecordId, nextVer, purpose, declinedOnSlot, null, ct);
-
             po.ScheduledDate = req.ScheduledDate;
             po.ScheduledSlotCode = req.ScheduledSlotCode;
             po.ScheduleSiteId = site?.PartyRecordId;
             po.ScheduleVersion = nextVer;
             po.SchedulePurpose = purpose;
-            po.ScheduleStatus = assigned is not null ? "PendingQcResponse" : "WaitingForQc";
             po.ScheduleIncidentNote = null;
             po.ScheduleIncidentAt = null;
             po.ScheduleIncidentEvidenceId = null;
             po.ScheduleIdempotencyKey = idemKey;
+            po.ScheduleIdempotencyPayloadHash = payloadHash;
             po.ScheduleArrivedAt = null;
             po.ScheduleArrivedBy = null;
+            if (isFirstScheduleConfirmation)
+            {
+                po.Status = "Ordered";
+                po.ScheduleConfirmedBy = me.UserId;
+                po.ScheduleConfirmedAt = now;
+            }
             if (!samePurposeSchedule)
             {
                 po.PendingScheduleDate = null;
@@ -386,23 +666,18 @@ public sealed partial class SourcingService
                 po.PendingScheduleStatus = null;
                 po.PendingScheduleIdempotencyKey = null;
             }
+
+            var outcome = await TryAutoAssignPoQcInTxAsync(
+                batch, po, req.ScheduledDate, req.ScheduledSlotCode, site?.PartyRecordId,
+                purpose, roundKey, nextVer, QcResponsePolicy.SourceAutoSchedule, now, ct);
+
             po.UpdatedAt = now;
             await db.SaveChangesAsync(ct);
 
-            if (assigned is null)
-            {
-                await alerts.RaiseAsync(
-                    batch.BatchId,
-                    AlertType.MilestoneDelay,
-                    AlertSeverity.High,
-                    $"Đơn mua {po.PoNo} ({req.ScheduledDate:dd/MM/yyyy} · {QcScheduleSlots.Label(req.ScheduledSlotCode)}) chưa có QC trống lịch; cần Admin bố trí QC.",
-                    TimeSpan.FromHours(1),
-                    ct);
-            }
-            else
+            if (outcome.Assignment is { } assignedQc)
             {
                 mailInfo = (
-                    assigned.QcUserId,
+                    assignedQc.QcUserId,
                     batch.BatchCode,
                     purpose == "Replacement" ? $"Lịch kiểm giao bù {po.PoNo}" : $"Lịch kiểm đầu vào {po.PoNo}",
                     QcScheduleSlots.Label(req.ScheduledSlotCode) ?? req.ScheduledSlotCode,
@@ -410,8 +685,23 @@ public sealed partial class SourcingService
                     expectedCount);
             }
 
-            await audit.WriteAsync("procurement_order", po.SupplyRecordId, "schedule_qc", null,
-                new { po.PoNo, nextVer, req.ScheduledDate, req.ScheduledSlotCode, purpose, po.ScheduleStatus, qcUserId = assigned?.QcUserId, reason = req.Reason?.Trim() }, ct);
+            await audit.WriteAsync("procurement_order", po.SupplyRecordId, isFirstScheduleConfirmation ? "confirm_schedule_v2" : "schedule_qc", null,
+                new
+                {
+                    po.PoNo,
+                    nextVer,
+                    req.ScheduledDate,
+                    req.ScheduledSlotCode,
+                    purpose,
+                    roundKey,
+                    po.Status,
+                    po.ScheduleStatus,
+                    po.ScheduleWaitingReason,
+                    qcUserId = outcome.Assignment?.QcUserId,
+                    attemptNo = outcome.AttemptNo,
+                    responseDueAt = outcome.ResponseDueAt,
+                    reason = req.Reason?.Trim(),
+                }, now, ct);
         }, ct, IsolationLevel.Serializable);
 
         if (mailInfo is { } m && emailNotifier is not null)
@@ -439,6 +729,8 @@ public sealed partial class SourcingService
                 throw new BusinessRuleException("sourcing.v2_only", "Chỉ áp dụng cho đơn mua nguồn V2.");
             if (po.Status is "Cancelled" or "Received")
                 throw new BusinessRuleException("sourcing.po_closed", "Đơn mua nguồn đã đóng.");
+            if (po.Status == "AwaitingSchedule")
+                throw new BusinessRuleException("sourcing.po_awaiting_schedule", "Đơn mua nguồn đang chờ trại xác nhận lịch giao.");
             if (po.ScheduleStatus != "WaitingForQc")
                 throw new BusinessRuleException("sourcing.not_waiting_for_qc", "Đơn mua hiện không ở trạng thái chờ phân công QC.");
             if (po.ScheduledDate is not { } sDate || string.IsNullOrWhiteSpace(po.ScheduledSlotCode))
@@ -452,26 +744,36 @@ public sealed partial class SourcingService
                 db.SupplyLots.Any(l => l.SupplyRecordId == r.SupplyLotId && l.ProcurementOrderId == po.SupplyRecordId))
                 .SumAsync(r => (int?)r.AcceptedCount, ct) ?? 0;
             var purpose = isReplacement ? "Replacement" : "Initial";
-            var declinedOnSlot = await db.QcAssignments.AsNoTracking()
-                .Where(a => a.AssignmentKind == QcAssignmentKinds.IncomingInspection &&
-                            a.TargetType == "ProcurementOrder" &&
-                            a.TargetId == po.SupplyRecordId &&
-                            a.ScheduledDate == sDate &&
-                            a.ScheduledSlotCode == po.ScheduledSlotCode &&
-                            a.SchedulePurpose == purpose &&
-                            a.ResponseStatus == "Declined")
-                .Select(a => a.QcUserId)
-                .Distinct()
-                .ToListAsync(ct);
+            var roundKey = await ComputeScheduleRoundKeyAsync(po, purpose, ct);
+            var settings = await QcResponsePolicy.ReadSettingsAsync(parameters, ct);
+
+            var endedAutoCount = await db.QcAssignments.AsNoTracking()
+                .CountAsync(a => a.AssignmentKind == QcAssignmentKinds.IncomingInspection &&
+                                 a.TargetType == "ProcurementOrder" &&
+                                 a.TargetId == po.SupplyRecordId &&
+                                 a.ScheduledDate == sDate &&
+                                 a.ScheduledSlotCode == po.ScheduledSlotCode &&
+                                 a.SchedulePurpose == purpose &&
+                                 (a.ScheduleRoundKey ?? (purpose == "Replacement" ? "REP-0" : "INIT")) == roundKey &&
+                                 (a.ResponseStatus == "Declined" || a.ResponseStatus == "TimedOut") &&
+                                 (a.AssignmentSource == null || a.AssignmentSource == QcResponsePolicy.SourceAutoSchedule || a.AssignmentSource == QcResponsePolicy.SourceAutoReassign), ct);
+            if (endedAutoCount >= settings.AutoAssignMaxAttempts)
+                throw new BusinessRuleException("sourcing.qc_retry_limit_reached",
+                    "Khung giờ này đã dùng hết 3 lượt phân công QC tự động; vui lòng chọn khung giờ khác hoặc chờ Admin bố trí QC.");
+
+            var windowEval = QcResponsePolicy.EvaluateAutoResponseWindow(now, sDate, po.ScheduledSlotCode, settings);
+            if (!windowEval.CanAutoAssign)
+                throw new BusinessRuleException("sourcing.qc_retry_requires_admin",
+                    QcResponsePolicy.DescribeWaitingReason(windowEval.WaitingReason) ?? "Khung giờ cận hẹn hoặc không đủ thời gian phản hồi; Admin đang bố trí QC.");
 
             var nextVer = po.ScheduleVersion + 1;
-            var (assigned, _) = await qc.AssignScheduledForPoAsync(
-                batch.BatchId, po.SupplyRecordId, sDate, po.ScheduledSlotCode,
-                po.ScheduleSiteId, nextVer, purpose, declinedOnSlot, null, ct);
-            if (assigned is not null)
+            var outcome = await TryAutoAssignPoQcInTxAsync(
+                batch, po, sDate, po.ScheduledSlotCode, po.ScheduleSiteId,
+                purpose, roundKey, nextVer, QcResponsePolicy.SourceAutoReassign, now, ct);
+
+            if (outcome.Assignment is { } assigned)
             {
                 po.ScheduleVersion = nextVer;
-                po.ScheduleStatus = "PendingQcResponse";
                 po.UpdatedAt = now;
                 await db.SaveChangesAsync(ct);
                 mailInfo = (
@@ -482,7 +784,12 @@ public sealed partial class SourcingService
                     Math.Max(0, po.Quantity - acceptedCompleted),
                     purpose);
                 await audit.WriteAsync("procurement_order", po.SupplyRecordId, "retry_assign_po_qc", null,
-                    new { po.PoNo, nextVer, sDate, po.ScheduledSlotCode, qcUserId = assigned.QcUserId }, ct);
+                    new { po.PoNo, roundKey, nextVer, sDate, po.ScheduledSlotCode, qcUserId = assigned.QcUserId, outcome.AttemptNo, outcome.ResponseDueAt }, now, ct);
+            }
+            else
+            {
+                po.UpdatedAt = now;
+                await db.SaveChangesAsync(ct);
             }
         }, ct, IsolationLevel.Serializable);
 
@@ -558,6 +865,8 @@ public sealed partial class SourcingService
                 throw new BusinessRuleException("sourcing.v2_only", "Chỉ áp dụng cho đơn mua nguồn V2.");
             if (po.Status is "Cancelled" or "Received")
                 throw new BusinessRuleException("sourcing.po_closed", "Đơn mua nguồn đã đóng.");
+            if (po.Status == "AwaitingSchedule")
+                throw new BusinessRuleException("sourcing.po_awaiting_schedule", "Đơn mua nguồn đang chờ trại xác nhận lịch giao.");
 
             var now = clock.GetUtcNow();
             if (req.EvidenceId is { } evId)
@@ -613,6 +922,8 @@ public sealed partial class SourcingService
                 throw new BusinessRuleException("sourcing.v2_only", "Chỉ áp dụng cho đơn mua nguồn V2.");
             if (po.Status is "Cancelled" or "Received")
                 throw new BusinessRuleException("sourcing.po_closed", "Đơn mua nguồn đã đóng.");
+            if (po.Status == "AwaitingSchedule")
+                throw new BusinessRuleException("sourcing.po_awaiting_schedule", "Đơn mua nguồn đang chờ trại xác nhận lịch giao.");
 
             var hasOpen = await db.GoodsReceipts.AnyAsync(r =>
                 r.BatchId == batch.BatchId &&
@@ -666,32 +977,38 @@ public sealed partial class SourcingService
             if (activeReschedules.Count > 0 || current is not null)
                 await db.SaveChangesAsync(ct);
 
-            var declinedOnSlot = await db.QcAssignments.AsNoTracking()
-                .Where(a => a.AssignmentKind == QcAssignmentKinds.IncomingInspection &&
-                            a.TargetType == "ProcurementOrder" &&
-                            a.TargetId == po.SupplyRecordId &&
-                            a.ScheduledDate == targetDate &&
-                            a.ScheduledSlotCode == targetSlot &&
-                            a.ResponseStatus == "Declined")
-                .Select(a => a.QcUserId)
-                .Distinct()
-                .ToListAsync(ct);
-            foreach (var id in declinedOnSlot) exclude.Add(id);
+            var roundKey = await ComputeScheduleRoundKeyAsync(po, purpose, ct);
+            var declinedOrTimedOut = await QueryExcludedQcIdsOnSlotAsync(po.SupplyRecordId, targetDate, targetSlot, purpose, roundKey, ct);
+            foreach (var id in declinedOrTimedOut) exclude.Add(id);
 
+            var slaSettings = await QcResponsePolicy.ReadSettingsAsync(parameters, ct);
             var site = await ResolveReceivingSiteAsync(batch, po.ScheduleSiteId, ct);
             var nextVer = po.ScheduleVersion + 1;
+            var autoEval = QcResponsePolicy.EvaluateAutoResponseWindow(now, targetDate, targetSlot, slaSettings);
+            var adminSource = (po.ScheduleWaitingReason == QcResponsePolicy.WaitingReasonMaxAttemptsReached || autoEval.CanAutoAssign)
+                ? QcResponsePolicy.SourceAdminManual
+                : QcResponsePolicy.SourceAdminUrgent;
+            var adminDueAt = QcResponsePolicy.ComputeAdminUrgentDueAt(now, targetDate, targetSlot, slaSettings.AdminUrgentMinutes);
+
             var (assigned, _) = await qc.AssignScheduledForPoAsync(
                 batch.BatchId, po.SupplyRecordId, targetDate, targetSlot,
-                site?.PartyRecordId, nextVer, purpose, exclude, null, ct);
+                site?.PartyRecordId, nextVer, purpose, exclude, null,
+                adminDueAt, null, roundKey, adminSource, ct);
             if (assigned is null)
-                throw new BusinessRuleException("qc.no_replacement", "Không còn Nhân viên kiểm phẩm nào khác trống lịch và không xung đột cho khung giờ này (BR-017).");
+                throw new BusinessRuleException("qc.no_replacement",
+                    slaSettings.RegionFilterEnabled
+                        ? "Không còn Nhân viên kiểm phẩm nào phù hợp địa bàn và trống lịch cho khung giờ này (BR-017)."
+                        : "Không còn Nhân viên kiểm phẩm nào khác trống lịch và không xung đột cho khung giờ này (BR-017).");
 
             po.ScheduledDate = targetDate;
             po.ScheduledSlotCode = targetSlot;
             po.ScheduleSiteId = site?.PartyRecordId;
             po.ScheduleVersion = nextVer;
             po.SchedulePurpose = purpose;
+            po.ScheduleRoundKey = roundKey;
             po.ScheduleStatus = "PendingQcResponse";
+            po.ScheduleWaitingReason = null;
+            po.ScheduleWaitingDetail = null;
             po.ScheduleIncidentNote = null;
             po.ScheduleIncidentAt = null;
             po.ScheduleIncidentEvidenceId = null;
@@ -735,7 +1052,7 @@ public sealed partial class SourcingService
             throw new BusinessRuleException("qc.reason_required", "Vui lòng nhập lý do khi từ chối lịch kiểm.");
 
         (long QcUserId, string BatchCode, string Title, string Detail)? nextMail = null;
-        var result = await db.InTransactionAsync(async () =>
+        var txResult = await db.InTransactionAsync(async () =>
         {
             await audit.LockAsync(ct);
             var assignment = await db.QcAssignments.SingleOrDefaultAsync(a =>
@@ -757,13 +1074,40 @@ public sealed partial class SourcingService
             if (req.ScheduleVersion != po.ScheduleVersion || assignment.ScheduleVersion != po.ScheduleVersion)
                 throw new ConflictException("sourcing.schedule_version_conflict", "Lịch hẹn đã cập nhật phiên bản mới; vui lòng tải lại danh sách việc.");
 
-            var eligible = await qc.EligibleAsync(assignment.BatchId, null, ct);
-            if (!eligible.Contains(me.UserId))
-                throw new ForbiddenException("qc.not_assigned", "Tài khoản QC không còn đủ điều kiện kiểm Lô này (BR-017).");
-
             var now = clock.GetUtcNow();
             var isRescheduleProposal = assignment.TargetType == "ProcurementOrderReschedule";
             var isReplacement = (assignment.SchedulePurpose ?? po.SchedulePurpose) == "Replacement";
+
+            if (!isRescheduleProposal && assignment.ResponseDueAt is { } respDue && now >= respDue)
+            {
+                var timeoutOutcome = await HandleTimedOutPoAssignmentInTxAsync(po, batch, assignment, now, ct);
+                if (timeoutOutcome.ReplacementQcUserId is { } repQcId)
+                {
+                    nextMail = (
+                        repQcId,
+                        timeoutOutcome.BatchCode,
+                        isReplacement ? $"Lịch kiểm giao bù {po.PoNo}" : $"Lịch kiểm đầu vào {po.PoNo}",
+                        $"Ngày {timeoutOutcome.Date:dd/MM/yyyy} · {timeoutOutcome.SlotLabel} · Dự kiến {timeoutOutcome.ExpectedCount:N0} con");
+                }
+                return (Expired: true, Response: (QcScheduleRespondResponse?)null);
+            }
+
+            var eligibleOnSite = await qc.EligibleForOnSiteIncomingAsync(
+                assignment.BatchId, assignment.ScheduleSiteId ?? po.ScheduleSiteId, null, ct);
+            if (req.Decision == "Accept")
+            {
+                if (eligibleOnSite.MissingSiteProvince || !eligibleOnSite.QcUserIds.Contains(me.UserId))
+                    throw new ForbiddenException("qc.not_assigned",
+                        eligibleOnSite.RegionFilterEnabled
+                            ? "Tài khoản QC không còn đủ điều kiện hoặc không thuộc địa bàn kiểm Lô này (BR-017)."
+                            : "Tài khoản QC không còn đủ điều kiện kiểm Lô này (BR-017).");
+            }
+            else
+            {
+                var baseEligible = await qc.EligibleAsync(assignment.BatchId, null, ct);
+                if (!baseEligible.Contains(me.UserId))
+                    throw new ForbiddenException("qc.not_assigned", "Tài khoản QC không còn đủ điều kiện kiểm Lô này (BR-017).");
+            }
 
             if (isRescheduleProposal)
             {
@@ -861,7 +1205,7 @@ public sealed partial class SourcingService
 
                     await audit.WriteAsync("qc_assignment", assignment.QcRecordId, "accept_reschedule", null,
                         new { po.PoNo, nextVer, nDate, assignment.ScheduledSlotCode, oldQcId, newQcId = me.UserId }, ct);
-                    return new QcScheduleRespondResponse(assignment.QcRecordId, po.PoNo, "Accept", nextVer, po.ScheduleStatus);
+                    return (Expired: false, Response: (QcScheduleRespondResponse?)new QcScheduleRespondResponse(assignment.QcRecordId, po.PoNo, "Accept", nextVer, po.ScheduleStatus));
                 }
 
                 var rejectReason = req.Reason!.Trim();
@@ -889,7 +1233,7 @@ public sealed partial class SourcingService
                     ct);
                 await audit.WriteAsync("qc_assignment", assignment.QcRecordId, "decline_reschedule", null,
                     new { po.PoNo, po.ScheduleVersion, reason = rejectReason }, ct);
-                return new QcScheduleRespondResponse(assignment.QcRecordId, po.PoNo, "Decline", po.ScheduleVersion, po.ScheduleStatus ?? "Confirmed");
+                return (Expired: false, Response: (QcScheduleRespondResponse?)new QcScheduleRespondResponse(assignment.QcRecordId, po.PoNo, "Decline", po.ScheduleVersion, po.ScheduleStatus ?? "Confirmed"));
             }
 
             if (req.Decision == "Accept")
@@ -912,7 +1256,7 @@ public sealed partial class SourcingService
                 await db.SaveChangesAsync(ct);
                 await audit.WriteAsync("qc_assignment", assignment.QcRecordId, "accept_schedule", null,
                     new { po.PoNo, po.ScheduleVersion, assignment.ScheduledDate, assignment.ScheduledSlotCode }, ct);
-                return new QcScheduleRespondResponse(assignment.QcRecordId, po.PoNo, "Accept", po.ScheduleVersion, po.ScheduleStatus);
+                return (Expired: false, Response: (QcScheduleRespondResponse?)new QcScheduleRespondResponse(assignment.QcRecordId, po.PoNo, "Accept", po.ScheduleVersion, po.ScheduleStatus));
             }
 
             var declineReason = req.Reason!.Trim();
@@ -931,48 +1275,64 @@ public sealed partial class SourcingService
             var sDate = assignment.ScheduledDate ?? po.ScheduledDate ?? TodayVn(now);
             var sSlot = assignment.ScheduledSlotCode ?? po.ScheduledSlotCode ?? QcScheduleSlots.DefaultSlotCode;
             var purpose = assignment.SchedulePurpose ?? po.SchedulePurpose ?? "Initial";
-            var excluded = await db.QcAssignments.AsNoTracking()
-                .Where(a => a.AssignmentKind == QcAssignmentKinds.IncomingInspection &&
-                            a.TargetType == "ProcurementOrder" &&
-                            a.TargetId == po.SupplyRecordId &&
-                            a.ScheduledDate == sDate &&
-                            a.ScheduledSlotCode == sSlot &&
-                            a.SchedulePurpose == purpose &&
-                            a.ResponseStatus == "Declined")
-                .Select(a => a.QcUserId)
-                .Distinct()
-                .ToListAsync(ct);
+            var roundKey = assignment.ScheduleRoundKey ?? await ComputeScheduleRoundKeyAsync(po, purpose, ct);
+            var siteId = assignment.ScheduleSiteId ?? po.ScheduleSiteId;
 
-            var (nextQc, _) = await qc.AssignScheduledForPoAsync(
-                po.BatchId, po.SupplyRecordId, sDate, sSlot,
-                assignment.ScheduleSiteId ?? po.ScheduleSiteId, po.ScheduleVersion, purpose, excluded, null, ct);
+            var declineNextVer = po.ScheduleVersion + 1;
+            var isAdminDispatched = assignment.AssignmentSource is QcResponsePolicy.SourceAdminManual or QcResponsePolicy.SourceAdminUrgent;
 
-            po.ScheduleStatus = nextQc is not null ? "PendingQcResponse" : "WaitingForQc";
-            po.UpdatedAt = now;
-            await db.SaveChangesAsync(ct);
-
-            if (nextQc is null)
+            QcAssignment? nextQc = null;
+            if (isAdminDispatched)
             {
+                assignment.Status = "Cancelled";
+                po.ScheduleVersion = declineNextVer;
+                po.ScheduleStatus = "WaitingForQc";
+                po.ScheduleWaitingReason = po.ScheduleWaitingReason ?? QcResponsePolicy.WaitingReasonUrgentWindow;
+                po.ScheduleWaitingDetail = $"QC được Admin bố trí đã từ chối ({declineReason}); Admin vui lòng bố trí QC khác.";
+                po.UpdatedAt = now;
+                await db.SaveChangesAsync(ct);
                 await alerts.RaiseAsync(
                     po.BatchId,
                     AlertType.MilestoneDelay,
                     AlertSeverity.High,
-                    $"QC từ chối lịch kiểm {po.PoNo} ({sDate:dd/MM/yyyy} · {QcScheduleSlots.Label(sSlot)}) và không còn QC thay thế; cần Admin bố trí QC.",
+                    $"QC từ chối phân công khẩn {po.PoNo} ({sDate:dd/MM/yyyy} · {QcScheduleSlots.Label(sSlot)}): {declineReason}; Admin vui lòng bố trí QC khác.",
                     TimeSpan.FromHours(1),
                     ct);
             }
             else
             {
+                var outcome = await TryAutoAssignPoQcInTxAsync(
+                    batch, po, sDate, sSlot, siteId, purpose, roundKey, declineNextVer, QcResponsePolicy.SourceAutoReassign, now, ct);
+                nextQc = outcome.Assignment;
+                if (nextQc is null)
+                    assignment.Status = "Cancelled";
+                po.ScheduleVersion = declineNextVer;
+                po.UpdatedAt = now;
+                await db.SaveChangesAsync(ct);
+            }
+
+            if (nextQc is not null)
+            {
                 nextMail = (
                     nextQc.QcUserId,
                     batch.BatchCode,
-                    $"Lịch kiểm đầu vào {po.PoNo}",
+                    purpose == "Replacement" ? $"Lịch kiểm giao bù {po.PoNo}" : $"Lịch kiểm đầu vào {po.PoNo}",
                     $"Ngày {sDate:dd/MM/yyyy} · {QcScheduleSlots.Label(sSlot) ?? sSlot} · Dự kiến {Math.Max(0, po.Quantity - acceptedCompleted):N0} con");
             }
 
             await audit.WriteAsync("qc_assignment", assignment.QcRecordId, "decline_schedule", null,
-                new { po.PoNo, po.ScheduleVersion, reason = declineReason, replacementQcUserId = nextQc?.QcUserId, po.ScheduleStatus }, ct);
-            return new QcScheduleRespondResponse(assignment.QcRecordId, po.PoNo, "Decline", po.ScheduleVersion, po.ScheduleStatus);
+                new
+                {
+                    po.PoNo,
+                    roundKey,
+                    previousVersion = assignment.ScheduleVersion,
+                    nextVer = declineNextVer,
+                    reason = declineReason,
+                    replacementQcUserId = nextQc?.QcUserId,
+                    po.ScheduleStatus,
+                    po.ScheduleWaitingReason,
+                }, now, ct);
+            return (Expired: false, Response: (QcScheduleRespondResponse?)new QcScheduleRespondResponse(assignment.QcRecordId, po.PoNo, "Decline", po.ScheduleVersion, po.ScheduleStatus ?? "WaitingForQc"));
         }, ct, IsolationLevel.Serializable);
 
         if (nextMail is { } m && emailNotifier is not null)
@@ -981,7 +1341,13 @@ public sealed partial class SourcingService
                 m.Title, m.Detail, ct);
         }
 
-        return result;
+        if (txResult.Expired)
+        {
+            throw new BusinessRuleException("sourcing.qc_response_expired",
+                "Đã quá hạn phản hồi lịch kiểm này; hệ thống đã cập nhật trạng thái và giải phóng khung giờ.");
+        }
+
+        return txResult.Response!;
     }
 
     public async Task<QcScheduleCheckInResponse> CheckInPoScheduleAsync(long assignmentId, CancellationToken ct)
@@ -1005,6 +1371,8 @@ public sealed partial class SourcingService
                      ?? throw new NotFoundException("sourcing.po_not_found", "Không tìm thấy đơn mua nguồn.");
             if (po.Status is "Cancelled" or "Received")
                 throw new BusinessRuleException("sourcing.po_closed", "Đơn mua nguồn đã đóng.");
+            if (po.Status == "AwaitingSchedule")
+                throw new BusinessRuleException("sourcing.po_awaiting_schedule", "Đơn mua nguồn đang chờ trại xác nhận lịch giao.");
 
             var now = clock.GetUtcNow();
             if (po.ScheduledDate is { } sDate && !string.IsNullOrWhiteSpace(po.ScheduledSlotCode)

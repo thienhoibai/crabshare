@@ -25,7 +25,8 @@ namespace CrabShare.Api.Features.Funding;
 /// </summary>
 public sealed class FundingCloseService(AppDbContext db, IAuditLog audit, TimeProvider clock, RefundService refunds,
     CrabShare.Api.Common.Parameters.PlatformParameters parameters, CrabShare.Api.Features.Batches.IBatchLifecycleHooks hooks,
-    CrabShare.Api.Features.Parties.PartyDirectory parties, IWorkflowEmailNotifier? emailNotifier = null, ICurrentUser? me = null)
+    CrabShare.Api.Features.Parties.PartyDirectory parties, CrabShare.Api.Features.Sourcing.AutoProcurementOrderService autoOrders,
+    IWorkflowEmailNotifier? emailNotifier = null, ICurrentUser? me = null)
 {
     public const string OutcomeCapitalClosed = "CapitalClosed";
     public const string OutcomeCancelled = "Cancelled";
@@ -261,6 +262,7 @@ public sealed class FundingCloseService(AppDbContext db, IAuditLog audit, TimePr
             await parties.AddParticipantAsync(batch.BatchId, await parties.PartyIdOfUserAsync(investorId, ct),
                 CrabShare.Api.Features.Parties.ParticipantRoles.Investor, ct);
         await hooks.OnBatchOpenedAsync(batch, ct);
+        await autoOrders.EnsureAutoProcurementOrderInTxAsync(batch, now, ct);
         await audit.WriteAsync("batch", batch.BatchId, "open",
             new { status = "Funding", capitalClosedAt = (DateTimeOffset?)null },
             new

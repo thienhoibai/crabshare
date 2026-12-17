@@ -46,6 +46,14 @@ public static class ParamKeys
     public const string SupplierCreditDays = "SupplierCreditDays";
     public const string HarvestEarlyToleranceDays = "HarvestEarlyToleranceDays";
     public const string HarvestOverdueEscalateDays = "HarvestOverdueEscalateDays";
+    public const string QcScheduleResponseOver24hMinutes = "QcScheduleResponseOver24hMinutes";
+    public const string QcScheduleResponse6To24hMinutes = "QcScheduleResponse6To24hMinutes";
+    public const string QcScheduleResponse2To6hMinutes = "QcScheduleResponse2To6hMinutes";
+    public const string QcScheduleAdminUrgentResponseMinutes = "QcScheduleAdminUrgentResponseMinutes";
+    public const string QcScheduleAutoAssignMaxAttempts = "QcScheduleAutoAssignMaxAttempts";
+    public const string QcScheduleBusinessStartHourVn = "QcScheduleBusinessStartHourVn";
+    public const string QcScheduleBusinessEndHourVn = "QcScheduleBusinessEndHourVn";
+    public const string QcOnSiteRegionFilterEnabled = "QcOnSiteRegionFilterEnabled";
 
     public static readonly IReadOnlySet<string> IntegerOnlyKeys = new HashSet<string>(StringComparer.Ordinal)
     {
@@ -55,6 +63,14 @@ public static class ParamKeys
         SupplierPayableReminderDays,
         ReceiptStuckAlertHours,
         RemoteIntakeMaxPerReceipt,
+        QcScheduleResponseOver24hMinutes,
+        QcScheduleResponse6To24hMinutes,
+        QcScheduleResponse2To6hMinutes,
+        QcScheduleAdminUrgentResponseMinutes,
+        QcScheduleAutoAssignMaxAttempts,
+        QcScheduleBusinessStartHourVn,
+        QcScheduleBusinessEndHourVn,
+        QcOnSiteRegionFilterEnabled,
     };
 
     /// <summary>Mỗi khoá kèm khoảng giá trị hợp lệ, để Admin không nhập nhầm đơn vị.</summary>
@@ -99,15 +115,31 @@ public static class ParamKeys
         [SupplierCreditDays] = (1m, 365m, "Thời hạn trả công nợ nhà cung cấp mặc định sau nghiệm thu từng phiếu (ngày)"),
         [HarvestEarlyToleranceDays] = (0, 30, "Thu hoạch sớm hơn ngày đến hạn quá số ngày này thì phải nêu lý do và chụp ảnh (ngày)"),
         [HarvestOverdueEscalateDays] = (0, 30, "Quá hạn thu hoạch hơn số ngày này thì báo Admin, nhà đầu tư và khách đặt trước (ngày)"),
+        [QcScheduleResponseOver24hMinutes] = (5, 720, "Hạn QC trả lời lịch kiểm khi còn > 24 giờ trước giờ hẹn (phút làm việc)"),
+        [QcScheduleResponse6To24hMinutes] = (5, 720, "Hạn QC trả lời lịch kiểm khi còn 6–24 giờ trước giờ hẹn (phút làm việc)"),
+        [QcScheduleResponse2To6hMinutes] = (5, 360, "Hạn QC trả lời lịch kiểm khi còn 2–6 giờ trước giờ hẹn (phút làm việc)"),
+        [QcScheduleAdminUrgentResponseMinutes] = (1, 120, "Hạn QC trả lời phân công khẩn của Admin (phút thực)"),
+        [QcScheduleAutoAssignMaxAttempts] = (1, 10, "Số lượt phân QC tự động tối đa mỗi đợt giao và khung giờ"),
+        [QcScheduleBusinessStartHourVn] = (0, 23, "Giờ bắt đầu tính đồng hồ phản hồi QC theo giờ VN (0–23)"),
+        [QcScheduleBusinessEndHourVn] = (1, 24, "Giờ kết thúc tính đồng hồ phản hồi QC theo giờ VN (1–24)"),
+        [QcOnSiteRegionFilterEnabled] = (0, 1, "Bật lọc QC kiểm thực địa theo tỉnh/thành (0 = Tắt, 1 = Bật)"),
     };
 
-    /// <summary>Giá trị mặc định cho điều khoản nguồn cung ứng V2.</summary>
+    /// <summary>Giá trị mặc định cho điều khoản nguồn cung ứng và đồng hồ phản hồi QC V2.</summary>
     public static readonly IReadOnlyDictionary<string, decimal> SourcingDefaults = new Dictionary<string, decimal>
     {
         [SupplierReplacementWindowHours] = 24m,
         [SupplierCreditDays] = 7m,
         [SupplierPayableReminderDays] = 2m,
         [RemoteIntakeSlaHours] = 24m,
+        [QcScheduleResponseOver24hMinutes] = 120m,
+        [QcScheduleResponse6To24hMinutes] = 60m,
+        [QcScheduleResponse2To6hMinutes] = 30m,
+        [QcScheduleAdminUrgentResponseMinutes] = 15m,
+        [QcScheduleAutoAssignMaxAttempts] = 3m,
+        [QcScheduleBusinessStartHourVn] = 6m,
+        [QcScheduleBusinessEndHourVn] = 18m,
+        [QcOnSiteRegionFilterEnabled] = 0m,
     };
 
     /// <summary>Giá trị mặc định cho các tham số định mức chi phí khi CSDL chưa có bản ghi.</summary>

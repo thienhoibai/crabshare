@@ -277,6 +277,7 @@ const Map<String, Map<String, (String, Tone)>> _maps = {
     'Other': ('Giấy tờ khác', Tone.mute),
   },
   'procurement': {
+    'AwaitingSchedule': ('Chờ xác nhận lịch giao', Tone.warn),
     'Ordered': ('Đã đặt mua', Tone.info),
     'PartiallyReceived': ('Nhận một phần', Tone.warn),
     'Received': ('Đã nhận đủ', Tone.ok),
@@ -382,7 +383,6 @@ const Map<String, Map<String, (String, Tone)>> _maps = {
     'Superseded': ('Bản cũ', Tone.mute),
   },
   'gradeCode': {
-    // Chỉ còn đạt / chưa đạt: cua thịt là chắc thịt, cua gạch là có gạch. SPECIAL là mã cũ, tính như đạt.
     'SPECIAL': ('Đạt', Tone.ok),
     'G1': ('Đạt', Tone.ok),
     'BELOW': ('Chưa đạt', Tone.warn),
@@ -447,6 +447,19 @@ const Map<String, Map<String, (String, Tone)>> _maps = {
     'Pending': ('Chờ phản hồi', Tone.warn),
     'Accepted': ('Đã nhận lịch', Tone.ok),
     'Declined': ('Đã từ chối', Tone.danger),
+    'TimedOut': ('Quá hạn phản hồi', Tone.danger),
+  },
+  'scheduleWaitingReason': {
+    'NoEligibleQc': ('Chưa có QC trống lịch', Tone.danger),
+    'MaxAttemptsReached': ('Đã hết 3 lượt tự phân', Tone.danger),
+    'UrgentWindow': ('Cận giờ (< 2 giờ)', Tone.danger),
+    'InsufficientBusinessTime': ('Không đủ giờ phản hồi', Tone.danger),
+    'MissingSiteProvince': ('Thiếu tỉnh/thành trại', Tone.warn),
+  },
+  'qcRegionStatus': {
+    'Pending': ('Chờ duyệt', Tone.warn),
+    'Approved': ('Đã duyệt', Tone.ok),
+    'Rejected': ('Từ chối', Tone.danger),
   },
   'pendingScheduleStatus': {
     'PendingQcResponse': ('Chờ QC duyệt đổi lịch', Tone.warn),
@@ -525,7 +538,7 @@ List<(String, String)> statusOptions(String kind) => [
   for (final e in (_maps[kind] ?? const <String, (String, Tone)>{}).entries) (e.key, e.value.$1),
 ];
 
-/// Tên quy cách dễ đọc: "Cua gạch · Size XL · Đạt".
+/// Tên quy cách dễ đọc: "Cua gạch · Size XL · Cấp 1".
 String specName(String? crabType, String? sizeCode, String? gradeCode) => [
   if (crabType != null && crabType.isNotEmpty) statusLabel('crabType', crabType),
   if (sizeCode != null && sizeCode.isNotEmpty) statusLabel('sizeCode', sizeCode),

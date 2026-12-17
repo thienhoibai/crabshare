@@ -104,3 +104,40 @@ public sealed class ParameterChangeRequest
     public DateTimeOffset EffectiveFrom { get; set; }
     [MaxLength(300)] public string? Note { get; set; }
 }
+
+public sealed record QcRegionItemResponse(
+    long QcInspectorRegionId,
+    string ProvinceCode,
+    string ProvinceName,
+    string ApprovalStatus,
+    DateTimeOffset SubmittedAt,
+    DateTimeOffset? ReviewedAt = null,
+    string? ReviewNote = null);
+
+public sealed record QcRegionsSelfResponse(
+    long QcUserId,
+    IReadOnlyList<QcRegionItemResponse> Items,
+    IReadOnlyList<CrabShare.Api.Common.Geography.VnProvinceInfo> Catalog);
+
+public sealed record AdminQcInspectorRegionsResponse(
+    long QcUserId,
+    string FullName,
+    string Email,
+    IReadOnlyList<QcRegionItemResponse> Items);
+
+public sealed record AdminQcRegionsListResponse(
+    IReadOnlyList<AdminQcInspectorRegionsResponse> Inspectors,
+    IReadOnlyList<CrabShare.Api.Common.Geography.VnProvinceInfo> Catalog);
+
+public sealed class SetQcRegionsRequest
+{
+    public IReadOnlyList<string> Provinces { get; set; } = [];
+    [MaxLength(300)] public string? Note { get; set; }
+}
+
+public sealed class ReviewQcRegionsRequest
+{
+    public bool Approve { get; set; }
+    public IReadOnlyList<string>? ProvinceCodes { get; set; }
+    [MaxLength(300)] public string? Note { get; set; }
+}

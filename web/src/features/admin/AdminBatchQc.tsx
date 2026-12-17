@@ -200,6 +200,21 @@ export default function AdminBatchQc({ batch }: { batch: BatchResponse }) {
                         <small className="op-ok">QC đã có mặt lúc {formatDateTime(o.scheduleArrivedAt)}</small>
                       </>
                     )}
+                    {o.scheduleStatus === 'PendingQcResponse' && o.scheduleResponseDueAt && (
+                      <>
+                        <br />
+                        <small className="rd-muted">
+                          Hạn phản hồi trước {formatDateTime(o.scheduleResponseDueAt)}
+                          {o.scheduleAttemptNo ? ` · Lượt ${o.scheduleAttemptNo}/${o.scheduleMaxAutoAttempts ?? 3}` : ''}
+                        </small>
+                      </>
+                    )}
+                    {o.scheduleStatus === 'WaitingForQc' && (o.scheduleWaitingDetail || o.scheduleWaitingReason) && (
+                      <>
+                        <br />
+                        <small className="op-danger">{o.scheduleWaitingDetail ?? label('scheduleWaitingReason', o.scheduleWaitingReason)}</small>
+                      </>
+                    )}
                     {o.pendingScheduleStatus === 'PendingQcResponse' && o.pendingScheduleDate && (
                       <>
                         <br />
@@ -356,7 +371,7 @@ export default function AdminBatchQc({ batch }: { batch: BatchResponse }) {
           onClose={() => { setPoScheduleTarget(null); setActionReason(''); reassignPoQc.reset() }}
         >
           <OpNote tone="info">
-            Hệ thống sẽ bốc ngẫu nhiên một QC đủ điều kiện, không xung đột lợi ích và đang trống lịch ở khung giờ này (loại trừ QC hiện tại và QC đã từ chối).
+            Hệ thống sẽ bốc ngẫu nhiên một QC đủ điều kiện (khớp địa bàn nếu đang bật lọc), không xung đột lợi ích và đang trống lịch ở khung giờ này (loại trừ QC hiện tại và QC đã từ chối/quá hạn). QC được bố trí sẽ có hạn xác nhận khẩn trước giờ hẹn.
           </OpNote>
           <Field label="Lý do bố trí / thay đổi" required hint="Ít nhất 3 ký tự">
             <TextArea

@@ -97,6 +97,8 @@ class _PoScheduleTaskRowState extends ConsumerState<PoScheduleTaskRow> {
     final head = ref.watch(batchHeadProvider(t.batchCode)).value;
     final isPending = (t.responseStatus ?? 'Pending') == 'Pending';
     final isProposal = t.isRescheduleProposal;
+    final dueAt = t.responseDueAt ?? t.expiresAt;
+    final isExpired = isPending && dueAt != null && !DateTime.now().isBefore(dueAt);
     final purposeLabel = t.schedulePurpose == 'Replacement' ? 'Giao bù' : 'Đợt đầu';
     final slotText = [
       if ((t.scheduledDate ?? '').isNotEmpty) t.scheduledDate!,
@@ -118,11 +120,29 @@ class _PoScheduleTaskRowState extends ConsumerState<PoScheduleTaskRow> {
                     style: Theme.of(context).textTheme.titleMedium,
                   ),
                 ),
-                StatusPill(kind: 'scheduleResponse', value: t.responseStatus ?? 'Pending'),
+                StatusPill(
+                  kind: 'scheduleResponse',
+                  value: isExpired ? 'TimedOut' : (t.responseStatus ?? 'Pending'),
+                ),
               ],
             ),
             const SizedBox(height: 4),
-            Text(_batchLine(t.batchCode, head), style: Theme.of(context).textTheme.bodySmall),
+            Text(
+              '${_batchLine(t.batchCode, head)}${!isProposal && t.attemptNo != null ? ' · Lượt ${t.attemptNo}/${t.maxAutoAttempts ?? 3}' : ''}',
+              style: Theme.of(context).textTheme.bodySmall,
+            ),
+            if (isPending && dueAt != null) ...[
+              const SizedBox(height: 2),
+              Text(
+                isExpired
+                    ? 'Đã quá hạn phản hồi lúc ${formatTime(dueAt)} ${formatDate(dueAt)}'
+                    : 'Hạn phản hồi trước ${formatTime(dueAt)} ${formatDate(dueAt)}',
+                style: Theme.of(context).textTheme.bodySmall?.copyWith(
+                  color: isExpired ? AppColors.danger : null,
+                  fontWeight: isExpired ? FontWeight.w600 : null,
+                ),
+              ),
+            ],
             if (slotText.isNotEmpty || (t.supplierName ?? '').isNotEmpty || t.expectedCount != null) ...[
               const SizedBox(height: 6),
               Text(
@@ -164,14 +184,14 @@ class _PoScheduleTaskRowState extends ConsumerState<PoScheduleTaskRow> {
                 children: [
                   Expanded(
                     child: OutlinedButton(
-                      onPressed: _busy ? null : _decline,
+                      onPressed: (_busy || isExpired) ? null : _decline,
                       child: Text(isProposal ? 'Từ chối đổi' : 'Từ chối'),
                     ),
                   ),
                   const SizedBox(width: 10),
                   Expanded(
                     child: FilledButton(
-                      onPressed: _busy ? null : () => _respond('Accept'),
+                      onPressed: (_busy || isExpired) ? null : () => _respond('Accept'),
                       child: Text(_busy ? 'Đang gửi…' : (isProposal ? 'Chấp nhận đổi' : 'Nhận lịch')),
                     ),
                   ),

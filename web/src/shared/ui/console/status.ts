@@ -261,6 +261,7 @@ const MAPS = {
   },
   /** Mua nguồn và nhận hàng. */
   procurement: {
+    AwaitingSchedule: ['Chờ xác nhận lịch giao', 'warn'],
     Ordered: ['Đã đặt mua', 'info'],
     PartiallyReceived: ['Nhận một phần', 'warn'],
     Received: ['Đã nhận đủ', 'ok'],
@@ -410,6 +411,19 @@ const MAPS = {
     Pending: ['Chờ phản hồi', 'warn'],
     Accepted: ['Đã nhận lịch', 'ok'],
     Declined: ['Đã từ chối', 'danger'],
+    TimedOut: ['Quá hạn phản hồi', 'danger'],
+  },
+  scheduleWaitingReason: {
+    NoEligibleQc: ['Chưa có QC trống lịch', 'danger'],
+    MaxAttemptsReached: ['Đã hết 3 lượt tự phân', 'danger'],
+    UrgentWindow: ['Cận giờ (< 2 giờ)', 'danger'],
+    InsufficientBusinessTime: ['Không đủ giờ phản hồi', 'danger'],
+    MissingSiteProvince: ['Thiếu tỉnh/thành trại', 'warn'],
+  },
+  qcRegionStatus: {
+    Pending: ['Chờ duyệt', 'warn'],
+    Approved: ['Đã duyệt', 'ok'],
+    Rejected: ['Từ chối', 'danger'],
   },
   pendingScheduleStatus: {
     PendingQcResponse: ['Chờ QC duyệt đổi lịch', 'warn'],

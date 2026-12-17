@@ -78,6 +78,7 @@ public class Br15Fixture : IAsyncLifetime
             b.UseSetting("Security:AuthIpPermitLimit", "10000")
                 .UseSetting("Seed:Enabled", "false")
                 .UseSetting("Sourcing:ReceiptTimeoutJob:Enabled", "false")
+                .UseSetting("Sourcing:QcResponseTimeoutJob:Enabled", "false")
                 .UseSetting("Holding:HarvestScheduleJob:Enabled", "false")
                 .UseSetting("Detection:Enabled", "false")
                 .UseSetting("Detection:ModelPath", "")

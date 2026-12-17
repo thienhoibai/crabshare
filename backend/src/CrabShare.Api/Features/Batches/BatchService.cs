@@ -1034,8 +1034,17 @@ public sealed class BatchService(AppDbContext db, ICurrentUser me, TimeProvider 
                     throw new BusinessRuleException("batch.invalid_transition", "Chỉ xác nhận lại hiệu lực giá cho Lô V2 đang ở giai đoạn Mua nguồn.");
                 if (batch.SupplierPartyId is not { } supplierId)
                     throw new BusinessRuleException("batch.supplier_required", "Lô chưa có nhà cung cấp.");
-                if (await db.ProcurementOrders.AnyAsync(p => p.BatchId == batch.BatchId && p.Status != "Cancelled", ct))
-                    throw new BusinessRuleException("batch.po_already_exists", "Lô đã lập đơn mua nguồn, không thể xác nhận lại bước tiền đặt hàng.");
+                var blockingPoExists = await db.ProcurementOrders.AnyAsync(p =>
+                    p.BatchId == batch.BatchId &&
+                    p.Status != "Cancelled" &&
+                    !(p.SourcingTermsVersion == 2 && p.Status == "AwaitingSchedule"), ct);
+                if (blockingPoExists ||
+                    await db.GoodsReceipts.AnyAsync(r => r.BatchId == batch.BatchId && r.Status != "Cancelled", ct) ||
+                    await db.QcAssignments.AnyAsync(a => a.BatchId == batch.BatchId &&
+                        (a.TargetType == "ProcurementOrder" || a.TargetType == "GoodsReceipt") &&
+                        a.Status == "Assigned", ct))
+                    throw new BusinessRuleException("batch.po_already_exists",
+                        "Lô đã xác nhận lịch hoặc phát sinh phiếu nhận/phân công QC, không thể tự gia hạn báo giá; vui lòng liên hệ Admin xử lý ngoại lệ.");
                 var todayVn = DateOnly.FromDateTime(now.ToOffset(VnOffset).DateTime);
                 var validUntil = req.PriceValidUntil
                     ?? throw new BusinessRuleException("batch.price_valid_until_required", "Cần nhập hạn giữ giá mới.");

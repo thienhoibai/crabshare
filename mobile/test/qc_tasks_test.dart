@@ -188,6 +188,9 @@ void main() {
       'responseStatus': 'Pending',
       'expectedCount': 40,
       'supplierName': 'Vựa Năm Căn A',
+      'responseDueAt': DateTime.now().toUtc().add(const Duration(hours: 2)).toIso8601String(),
+      'attemptNo': 2,
+      'maxAutoAttempts': 3,
     });
     final repo = FakeTaskRepository([poTask]);
     await pumpQc(tester, const QcTasksPage(), [
@@ -199,6 +202,8 @@ void main() {
 
     expect(find.textContaining('PO2612V299'), findsOneWidget);
     expect(find.textContaining('08:00–10:00'), findsOneWidget);
+    expect(find.textContaining('Lượt 2/3'), findsOneWidget);
+    expect(find.textContaining('Hạn phản hồi trước'), findsOneWidget);
 
     await tester.tap(find.text('Nhận lịch'));
     await tester.pumpAndSettle();

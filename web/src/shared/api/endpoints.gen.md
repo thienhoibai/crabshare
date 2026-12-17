@@ -596,6 +596,16 @@ Kiểu dữ liệu ở `api.gen.ts`. `[form]` là multipart/form-data.
 | POST | `/api/batches/{code}/production-logs` |  | ProductionLogRequest | ProductionLogResponse | Ghi nhật ký sản xuất của lô |
 | PUT | `/api/batches/{code}/production-thresholds` |  | ProductionThresholdRequest | ProductionThresholdResponse | Cập nhật ngưỡng theo dõi sản xuất |
 
+## QcRegions
+
+| Method | Path | Query | Body | Trả về | Ghi chú |
+|---|---|---|---|---|---|
+| GET | `/api/admin/qc/regions` |  |  | AdminQcRegionsListResponse | Danh sách QC cùng tỉnh/thành phụ trách kiểm thực địa |
+| GET | `/api/qc/regions` |  |  | QcRegionsSelfResponse | Danh sách tỉnh/thành phụ trách kiểm thực địa của QC hiện tại |
+| POST | `/api/admin/qc/{qcUserId}/regions/review` |  | ReviewQcRegionsRequest | AdminQcInspectorRegionsResponse | Admin duyệt hoặc từ chối tỉnh/thành phụ trách của QC |
+| PUT | `/api/admin/qc/{qcUserId}/regions` |  | SetQcRegionsRequest | AdminQcInspectorRegionsResponse | Admin thiết lập trực tiếp tỉnh/thành phụ trách đã duyệt cho QC |
+| PUT | `/api/qc/regions` |  | SetQcRegionsRequest | QcRegionsSelfResponse | QC khai báo tỉnh/thành phụ trách kiểm thực địa để Admin duyệt |
+
 ## QcTasks
 
 | Method | Path | Query | Body | Trả về | Ghi chú |

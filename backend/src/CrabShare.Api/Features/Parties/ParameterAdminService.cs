@@ -85,13 +85,30 @@ public sealed class ParameterAdminService(AppDbContext db, ICurrentUser me, Time
 
     private async Task ValidateCostNormOrderAsync(ParameterChangeRequest req, CancellationToken ct)
     {
-        if (!ParamKeys.CostNormDefaults.ContainsKey(req.Key)) return;
+        if (ParamKeys.CostNormDefaults.ContainsKey(req.Key))
+        {
+            var snap = await parameters.SnapshotAsync(req.EffectiveFrom, ct);
+            var values = new Dictionary<string, decimal>(ParamKeys.CostNormDefaults, StringComparer.Ordinal);
+            foreach (var (k, v) in snap) values[k] = v;
+            values[req.Key] = req.Value;
+            ValidateCostNormOrder(values);
+            return;
+        }
 
-        var snap = await parameters.SnapshotAsync(req.EffectiveFrom, ct);
-        var values = new Dictionary<string, decimal>(ParamKeys.CostNormDefaults, StringComparer.Ordinal);
-        foreach (var (k, v) in snap) values[k] = v;
-        values[req.Key] = req.Value;
-        ValidateCostNormOrder(values);
+        if (req.Key is ParamKeys.QcScheduleBusinessStartHourVn or ParamKeys.QcScheduleBusinessEndHourVn
+            or ParamKeys.QcScheduleResponseOver24hMinutes or ParamKeys.QcScheduleResponse6To24hMinutes
+            or ParamKeys.QcScheduleResponse2To6hMinutes)
+        {
+            var snap = await parameters.SnapshotAsync(req.EffectiveFrom, ct);
+            var values = new Dictionary<string, decimal>(ParamKeys.SourcingDefaults, StringComparer.Ordinal);
+            foreach (var (k, v) in snap) values[k] = v;
+            values[req.Key] = req.Value;
+            if (values[ParamKeys.QcScheduleBusinessStartHourVn] >= values[ParamKeys.QcScheduleBusinessEndHourVn])
+                throw new BusinessRuleException("parameter.invalid_order", "Giờ bắt đầu làm việc phải nhỏ hơn giờ kết thúc làm việc.");
+            if (values[ParamKeys.QcScheduleResponse2To6hMinutes] > values[ParamKeys.QcScheduleResponse6To24hMinutes]
+                || values[ParamKeys.QcScheduleResponse6To24hMinutes] > values[ParamKeys.QcScheduleResponseOver24hMinutes])
+                throw new BusinessRuleException("parameter.invalid_order", "Thời gian phản hồi theo nhóm độ gấp phải đảm bảo: 2–6h ≤ 6–24h ≤ trên 24h.");
+        }
     }
 
     /// <summary>Bảo đảm các ngưỡng định mức chi phí không nghịch đảo nhau (Vàng &lt; Đỏ, Tối thiểu ≤ Mặc định ≤ Tối đa &lt; Trần).</summary>

@@ -265,6 +265,18 @@ public sealed class BatchReviewService(AppDbContext db, BatchService batches, IC
             b.SupplierAgreementVerifiedBy = me.UserId;
             if (!string.IsNullOrWhiteSpace(req?.Note)) b.SupplierAgreementNote = req.Note.Trim();
             b.UpdatedAt = now;
+            var awaitingPos = await db.ProcurementOrders
+                .Where(p => p.BatchId == b.BatchId && p.SourcingTermsVersion == 2 && p.Status == "AwaitingSchedule")
+                .ToListAsync(ct);
+            foreach (var apo in awaitingPos)
+            {
+                var prevTermsVersion = apo.TermsVersionNo;
+                apo.TermsVersionNo = b.SupplierTermsVersion;
+                apo.UpdatedAt = now;
+                await audit.WriteAsync("procurement_order", apo.SupplyRecordId, "sync_terms_version",
+                    new { TermsVersionNo = prevTermsVersion },
+                    new { TermsVersionNo = apo.TermsVersionNo, b.SupplierPriceValidUntil, apo.PoNo }, now, ct);
+            }
             await db.SaveChangesAsync(ct);
             var after = await DetailAsync(b, ct);
             await audit.WriteAsync("batch", b.BatchId, "verify_supplier_terms", before, after, now, ct);
