@@ -22,6 +22,8 @@ async function openProfileFromAvatar(page: Page) {
   await expect(page.locator('.o2-out')).toHaveCount(0)
   await page.getByRole('button', { name: /Tài khoản và hồ sơ người dùng/ }).click()
   await page.getByRole('menuitem', { name: /Hồ sơ cá nhân/ }).click()
+  // Menu có hiệu ứng đóng: chờ đóng hẳn, kẻo mục trong menu trùng chữ với trang hồ sơ.
+  await expect(page.getByRole('menu')).toHaveCount(0)
 }
 
 const baseProfile = (role: Parameters<typeof userOf>[0], extra: Partial<AccountProfileResponse> = {}): AccountProfileResponse => {
