@@ -2,7 +2,7 @@
 import { expect, reply, signIn, test, userOf } from './support/app'
 
 test('an old request returning 401 preserves the replacement login session', async ({ page }) => {
-  await page.goto('/dang-nhap')
+  await page.goto('/login')
   const result = await page.evaluate(async () => {
     // Exercise the actual interceptor with a deferred adapter and the actual session store.
     const load = (path: string) => import(/* @vite-ignore */ path)
@@ -24,7 +24,7 @@ test('an old request returning 401 preserves the replacement login session', asy
 })
 
 test('a 401 for the current authenticated request clears its session', { tag: '@smoke' }, async ({ page }) => {
-  await page.goto('/dang-nhap')
+  await page.goto('/login')
   const token = await page.evaluate(async () => {
     const load = (path: string) => import(/* @vite-ignore */ path)
     const { http } = await load('/src/shared/api/http.ts')
@@ -39,8 +39,8 @@ test('a 401 for the current authenticated request clears its session', { tag: '@
 test('token hết hạn giữa chừng: trang trong cổng đưa về đăng nhập và nhớ đường quay lại', async ({ page, api }) => {
   api.get(/^\/api\//, () => reply(401, { status: 401, detail: 'Phiên đăng nhập đã hết hạn.' }))
   await signIn(page, 'Customer')
-  await page.goto('/khach')
-  await expect(page).toHaveURL(/\/dang-nhap\?next=%2Fkhach$/)
+  await page.goto('/customer')
+  await expect(page).toHaveURL(/\/login\?next=%2Fcustomer$/)
   await expect(page.getByRole('heading', { name: 'Chào mừng trở lại', level: 1 })).toBeVisible()
   expect(await page.evaluate(() => JSON.parse(sessionStorage.getItem('crabshare-auth')!).state.token)).toBeNull()
 })
@@ -48,29 +48,29 @@ test('token hết hạn giữa chừng: trang trong cổng đưa về đăng nh�
 test('đăng xuất xoá phiên, về trang chủ, và trang trong cổng lại đòi đăng nhập', { tag: '@smoke' }, async ({ page, api }) => {
   api.get(/^\/api\//, () => reply(404, { status: 404, detail: 'Không có dữ liệu.' }))
   // Ghi phiên một lần (không dùng signIn, vì signIn ghi lại phiên ở mỗi lần tải trang).
-  await page.goto('/dang-nhap')
+  await page.goto('/login')
   await page.evaluate((user) => sessionStorage.setItem('crabshare-auth', JSON.stringify({ state: { token: 'test-token', user, expiresAt: '2099-01-01T00:00:00Z' }, version: 0 })), userOf('Customer'))
-  await page.goto('/khach')
+  await page.goto('/customer')
   await expect(page.getByRole('navigation', { name: 'Menu Khách hàng' })).toBeVisible()
 
   await page.getByRole('button', { name: /Tài khoản và hồ sơ người dùng/ }).click()
   await page.getByRole('menuitem', { name: 'Đăng xuất' }).click()
   await expect(page).toHaveURL(/127\.0\.0\.1:\d+\/$/)
   expect(await page.evaluate(() => JSON.parse(sessionStorage.getItem('crabshare-auth')!).state.token)).toBeNull()
-  await page.goto('/khach')
-  await expect(page).toHaveURL(/\/dang-nhap\?next=%2Fkhach$/)
+  await page.goto('/customer')
+  await expect(page).toHaveURL(/\/login\?next=%2Fcustomer$/)
 })
 
 test('hết thời gian chờ đồng bộ tab trên trang công khai không ghi đè phiên trong sessionStorage', { tag: '@smoke' }, async ({ page, api }) => {
   api.get(/^\/api\//, () => reply(404, { status: 404, detail: 'Không có dữ liệu.' }))
   await page.clock.install()
   await page.clock.pauseAt(Date.now())
-  await page.goto('/dang-nhap')
+  await page.goto('/login')
   await page.evaluate((user) => sessionStorage.setItem('crabshare-auth', JSON.stringify({ state: { token: 'test-token', user, expiresAt: '2099-01-01T00:00:00Z' }, version: 0 })), userOf('Customer'))
   await page.clock.fastForward(200)
   expect(await page.evaluate(() => JSON.parse(sessionStorage.getItem('crabshare-auth')!).state.token)).toBe('test-token')
   await page.clock.resume()
-  await page.goto('/khach')
+  await page.goto('/customer')
   await expect(page.getByRole('navigation', { name: 'Menu Khách hàng' })).toBeVisible()
 })
 
@@ -88,20 +88,20 @@ test('đồng bộ phiên đa tab qua BroadcastChannel, xoá localStorage cũ v�
 
   // Phiên cũ nằm trong localStorage phải bị dọn và không tự đăng nhập.
   const tab1 = await context.newPage()
-  await tab1.goto('/dang-nhap')
+  await tab1.goto('/login')
   await tab1.evaluate((user) => localStorage.setItem('crabshare-auth', JSON.stringify({ state: { token: 'stale-local', user, expiresAt: '2099-01-01T00:00:00Z' }, version: 0 })), customer)
-  await tab1.goto('/khach')
-  await expect(tab1).toHaveURL(/\/dang-nhap\?next=%2Fkhach$/)
+  await tab1.goto('/customer')
+  await expect(tab1).toHaveURL(/\/login\?next=%2Fcustomer$/)
   expect(await tab1.evaluate(() => localStorage.getItem('crabshare-auth'))).toBeNull()
 
   // Đăng nhập trên tab 1 -> mở tab 2 tự nhận phiên đang mở.
   await tab1.getByLabel('Email').fill('customer@test.local')
   await tab1.getByLabel('Mật khẩu', { exact: true }).fill('mat-khau-thu')
   await tab1.getByRole('button', { name: 'Đăng nhập', exact: true }).click()
-  await expect(tab1).toHaveURL(/\/khach$/)
+  await expect(tab1).toHaveURL(/\/customer$/)
 
   const tab2 = await context.newPage()
-  await tab2.goto('/khach')
+  await tab2.goto('/customer')
   await expect(tab2.getByRole('navigation', { name: 'Menu Khách hàng' })).toBeVisible()
 
   // Đóng bớt 1 tab thì tab còn lại vẫn giữ phiên (kể cả khi tải lại trang).
@@ -111,38 +111,38 @@ test('đồng bộ phiên đa tab qua BroadcastChannel, xoá localStorage cũ v�
 
   // Đăng xuất ở một tab thì tab còn lại cũng tự đăng xuất ngay qua BroadcastChannel.
   const tab2b = await context.newPage()
-  await tab2b.goto('/khach')
+  await tab2b.goto('/customer')
   await expect(tab2b.getByRole('navigation', { name: 'Menu Khách hàng' })).toBeVisible()
   await tab2b.getByRole('button', { name: /Tài khoản và hồ sơ người dùng/ }).click()
   await tab2b.getByRole('menuitem', { name: 'Đăng xuất' }).click()
-  await expect(tab2).toHaveURL(/\/dang-nhap\?next=%2Fkhach$/)
+  await expect(tab2).toHaveURL(/\/login\?next=%2Fcustomer$/)
   await tab2b.close()
 
   // Đăng nhập lại rồi đóng hết mọi tab CrabShare -> mở tab mới trong cùng trình duyệt phải tự đăng xuất.
   await tab2.getByLabel('Email').fill('customer@test.local')
   await tab2.getByLabel('Mật khẩu', { exact: true }).fill('mat-khau-thu')
   await tab2.getByRole('button', { name: 'Đăng nhập', exact: true }).click()
-  await expect(tab2).toHaveURL(/\/khach$/)
+  await expect(tab2).toHaveURL(/\/customer$/)
   await tab2.close()
 
   const tab3 = await context.newPage()
-  await tab3.goto('/khach')
-  await expect(tab3).toHaveURL(/\/dang-nhap\?next=%2Fkhach$/)
+  await tab3.goto('/customer')
+  await expect(tab3).toHaveURL(/\/login\?next=%2Fcustomer$/)
   await context.close()
 })
 
 test('tab nền bị đóng băng (bỏ lỡ BroadcastChannel) vẫn tự đăng xuất khi mở lại sau khi tab khác đăng xuất', { tag: '@smoke' }, async ({ page, api }) => {
   api.get(/^\/api\//, () => reply(404, { status: 404, detail: 'Không có dữ liệu.' }))
   api.post('/api/auth/login', { accessToken: 'frozen-tab-token', expiresAt: '2099-01-01T00:00:00Z', user: userOf('Customer') })
-  await page.goto('/dang-nhap')
+  await page.goto('/login')
   await page.getByLabel('Email').fill('customer@test.local')
   await page.getByLabel('Mật khẩu', { exact: true }).fill('mat-khau-thu')
   await page.getByRole('button', { name: 'Đăng nhập', exact: true }).click()
-  await expect(page).toHaveURL(/\/khach$/)
+  await expect(page).toHaveURL(/\/customer$/)
 
   await page.evaluate(() => {
     localStorage.setItem('crabshare-logout-at', String(Date.now() + 5000))
     document.dispatchEvent(new Event('visibilitychange'))
   })
-  await expect(page).toHaveURL(/\/dang-nhap\?next=%2Fkhach$/)
+  await expect(page).toHaveURL(/\/login\?next=%2Fcustomer$/)
 })

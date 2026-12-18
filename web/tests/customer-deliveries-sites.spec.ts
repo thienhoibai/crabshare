@@ -1,5 +1,5 @@
 import { confirmDeliveryPin } from './support/deliveryPin'
-/* Cổng khách hàng: chuyến giao của mọi đơn (/khach/giao-hang) và địa điểm nhận hàng (/khach/dia-diem). */
+/* Cổng khách hàng: chuyến giao của mọi đơn (/customer/deliveries) và địa điểm nhận hàng (/customer/sites). */
 import type { PartySiteResponse, SiteRequest } from '../src/shared/api/api.gen'
 import { expect, reply, signIn, test, vnd, type Api, type Page } from './support/app'
 import { deliveriesAccepted, mockCustomer, orderDelivering, orderPending, ordersPage, shipmentToAccept, sites } from './support/customer'
@@ -12,7 +12,7 @@ for (const width of [390, 1195, 2193]) {
       title: 'Cua thịt Long Bình', count: 10, kg: 3.3, original: 1419000, total: 1135200, earliestDispatchDate: null }])
     api.get('/api/customer/resales/mine', [])
     await signIn(page, 'Customer')
-    await page.goto('/khach/mua-truc-tiep')
+    await page.goto('/customer/direct-sales')
     await page.getByRole('checkbox', { name: /Trọn gói 10 con/ }).check()
     const address = page.getByLabel('Địa chỉ nhận hàng', { exact: true })
     await expect(address).toHaveValue('11')
@@ -41,7 +41,7 @@ async function open(page: Page, api: Api, path: string) {
   await page.goto(path)
 }
 
-test.describe('/khach/giao-hang', () => {
+test.describe('/customer/deliveries', () => {
   test('khi không có việc cần xử lý thì mở ngay chuyến giao sắp tới', async ({ page, api }) => {
     mockCustomer(api)
     api.get(`/api/preorders/${orderDelivering.orderNo}/deliveries`, {
@@ -49,7 +49,7 @@ test.describe('/khach/giao-hang', () => {
       shipments: [{ ...shipmentToAccept, status: 'Scheduled', dispatchedAt: null, acceptance: null }],
     })
     await signIn(page, 'Customer')
-    await page.goto('/khach/giao-hang')
+    await page.goto('/customer/deliveries')
     await expect(page.getByRole('tab', { name: /Đang giao/ })).toHaveAttribute('aria-selected', 'true')
     await expect(page.getByText('Đã lên lịch, chưa xuất')).toBeVisible()
   })
@@ -66,7 +66,7 @@ test.describe('/khach/giao-hang', () => {
       }] }],
     }))
     await signIn(page, 'Customer')
-    await page.goto('/khach/giao-hang')
+    await page.goto('/customer/deliveries')
     await expect(page.getByText('Đã gửi biên bản · Chờ trại phản hồi')).toBeVisible()
     disputed = true
     await expect(page.getByRole('tab', { name: /Cần xử lý/ })).toHaveAttribute('aria-selected', 'true', { timeout: 15000 })
@@ -79,12 +79,12 @@ test.describe('/khach/giao-hang', () => {
   })
 
   test('chuyến chờ nghiệm thu nằm ở mục cần xử lý và dẫn thẳng tới chuyến đó trong đơn', async ({ page, api }) => {
-    await open(page, api, '/khach/giao-hang')
+    await open(page, api, '/customer/deliveries')
     await expect(page.getByRole('heading', { name: 'Giao hàng và nghiệm thu' })).toBeVisible()
     await expect(page.getByRole('tab', { name: /Cần xử lý/ })).toHaveAttribute('aria-selected', 'true')
 
     const row = page.getByRole('link', { name: new RegExp(`Chuyến ${SHIP}`) })
-    await expect(row).toHaveAttribute('href', `/khach/don/${orderDelivering.orderNo}#chuyen-${SHIP}`)
+    await expect(row).toHaveAttribute('href', `/customer/orders/${orderDelivering.orderNo}#shipment-${SHIP}`)
     await expect(row).toContainText(`Chuyến ${SHIP} · đợt 1`)
     await expect(row).toContainText('Chờ bạn xác nhận nghiệm thu')
     await expect(row).toContainText('Đang giao')
@@ -102,7 +102,7 @@ test.describe('/khach/giao-hang', () => {
     mockCustomer(api)
     api.get(`/api/preorders/${orderDelivering.orderNo}/deliveries`, deliveriesAccepted)
     await signIn(page, 'Customer')
-    await page.goto('/khach/giao-hang')
+    await page.goto('/customer/deliveries')
     const row = page.getByRole('link', { name: new RegExp(`Chuyến ${SHIP}`) })
     await expect(row).toContainText('Chờ trả phần còn lại')
     await expect(row).toContainText(`Còn phải trả ${vnd(1_368_000)}`)
@@ -113,16 +113,16 @@ test.describe('/khach/giao-hang', () => {
     mockCustomer(api)
     api.get('/api/preorders', ordersPage([orderPending]))
     await signIn(page, 'Customer')
-    await page.goto('/khach/giao-hang')
+    await page.goto('/customer/deliveries')
     await expect(page.getByText('Chưa có đơn nào tới bước giao hàng')).toBeVisible()
-    await expect(page.getByRole('main').getByRole('link', { name: 'Xem đơn của tôi' })).toHaveAttribute('href', '/khach')
+    await expect(page.getByRole('main').getByRole('link', { name: 'Xem đơn của tôi' })).toHaveAttribute('href', '/customer')
     expect(api.sent('GET', /\/deliveries$/)).toEqual([])
   })
 })
 
-test.describe('/khach/dia-diem', () => {
+test.describe('/customer/sites', () => {
   test('liệt kê địa điểm, đánh dấu mặc định và địa điểm thiếu toạ độ', async ({ page, api }) => {
-    await open(page, api, '/khach/dia-diem')
+    await open(page, api, '/customer/sites')
     await expect(page.getByRole('heading', { name: 'Địa điểm nhận hàng' })).toBeVisible()
     const cards = page.locator('main .op-card')
     await expect(cards).toHaveCount(3)
@@ -134,7 +134,7 @@ test.describe('/khach/dia-diem', () => {
   })
 
   test('thêm địa điểm chọn Tỉnh/Phường/Xã và xác nhận ghim trước khi lưu', async ({ page, api }) => {
-    await open(page, api, '/khach/dia-diem')
+    await open(page, api, '/customer/sites')
     const created: PartySiteResponse = {
       ...sites[1],
       siteId: 14,
@@ -183,7 +183,7 @@ test.describe('/khach/dia-diem', () => {
   })
 
   test('sửa địa điểm gửi PUT theo mã địa điểm và giữ nguyên toạ độ cũ khi không đổi địa chỉ', async ({ page, api }) => {
-    await open(page, api, '/khach/dia-diem')
+    await open(page, api, '/customer/sites')
     api.put('/api/me/sites/12', { ...sites[1], name: 'Bếp trung tâm Quận 7 (cổng sau)' })
     await page.locator('main .op-card').filter({ hasText: 'Bếp trung tâm Quận 7' }).getByRole('button', { name: 'Sửa' }).click()
     const dialog = page.getByRole('dialog', { name: 'Sửa Bếp trung tâm Quận 7' })
@@ -200,7 +200,7 @@ test.describe('/khach/dia-diem', () => {
   })
 
   test('ngừng dùng một địa điểm phải xác nhận, rồi gửi DELETE', async ({ page, api }) => {
-    await open(page, api, '/khach/dia-diem')
+    await open(page, api, '/customer/sites')
     api.delete('/api/me/sites/13', () => reply(204))
     await page.locator('main .op-card').filter({ hasText: 'Kho Thủ Đức' }).getByRole('button', { name: 'Ngừng dùng' }).click()
     const dialog = page.getByRole('dialog', { name: 'Ngừng dùng Kho Thủ Đức' })

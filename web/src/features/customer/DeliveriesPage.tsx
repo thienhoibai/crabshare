@@ -1,4 +1,4 @@
-/* /khach/giao-hang — Giao hàng và nghiệm thu: các chuyến giao của mọi đơn đang chạy, gom theo việc khách cần làm.
+/* /customer/deliveries — Giao hàng và nghiệm thu: các chuyến giao của mọi đơn đang chạy, gom theo việc khách cần làm.
    Lấy từ GET /api/preorders rồi GET /api/preorders/{orderNo}/deliveries của từng đơn đã xác nhận, đang giao hoặc vừa giao xong. */
 import { useState } from 'react'
 import { PackageCheck, Truck, Wallet } from '../../shared/ui/icons'
@@ -30,7 +30,7 @@ function ShipmentRow({ s }: { s: ShipmentResponse }) {
   const Icon = stage === 'pay' ? Wallet : stage === 'accept' || stage === 'done' ? PackageCheck : Truck
   return (
     <OpRow
-      href={orderHref(s.orderNo, `chuyen-${s.shipmentNo}`)}
+      href={orderHref(s.orderNo, `shipment-${s.shipmentNo}`)}
       media={<OpIcon tone={STAGE[stage].tone}><Icon size={22} /></OpIcon>}
       title={`Đơn ${s.orderNo}`}
       sub={`Chuyến ${s.shipmentNo} · đợt ${s.trancheSeq}`}
@@ -110,7 +110,7 @@ export default function DeliveriesPage() {
             return (
               <OpPanel>
                 <OpEmpty title="Chưa có đơn nào tới bước giao hàng">
-                  <a className="rd-btn rd-btn--ghost" href="/khach">Xem đơn của tôi</a>
+                  <a className="rd-btn rd-btn--ghost" href="/customer">Xem đơn của tôi</a>
                 </OpEmpty>
               </OpPanel>
             )

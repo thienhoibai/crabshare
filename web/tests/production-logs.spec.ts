@@ -31,7 +31,7 @@ test('mỗi Lô đang nuôi một dòng: ngày nuôi, bản ghi gần nhất, đ
   await expect(due).toContainText('Ghi hôm nay')
   const done = doneRow(page, batchRaising.title)
   await expect(done).toContainText('Đã ghi')
-  await expect(done).toHaveAttribute('href', `/operator/batches/${batchRaising.batchCode}/nhat-ky`)
+  await expect(done).toHaveAttribute('href', `/operator/batches/${batchRaising.batchCode}/logs`)
 
   expect(api.sent('GET', BATCHES).map((c) => c.query)).toEqual([{ pageSize: '100' }])
   expect(api.sent('GET', HISTORY).map((c) => c.query)).toEqual([{ page: '1', pageSize: '20' }])
@@ -128,7 +128,7 @@ test('số đo ngoài khoảng vẫn ghi được và được đánh dấu tron
   const row = page.getByRole('row').filter({ hasText: 'pH cao sau mưa' })
   await expect(row).toContainText('Ngoài khoảng đã đặt')
   await expect(row.getByRole('cell').nth(2)).toHaveText('9,1')
-  await expect(row.getByRole('link', { name: CODE })).toHaveAttribute('href', `/operator/batches/${CODE}/nhat-ky`)
+  await expect(row.getByRole('link', { name: CODE })).toHaveAttribute('href', `/operator/batches/${CODE}/logs`)
 })
 
 test('Lô mới thả chưa ghi được nhật ký: không có nút ghi, bấm dòng thì mở nhật ký của Lô', async ({ page, api }) => {
@@ -136,7 +136,7 @@ test('Lô mới thả chưa ghi được nhật ký: không có nút ghi, bấm 
   api.get(BATCHES, paged([stocked, { ...productionBatches[1], loggedToday: false }], 100))
   await page.goto(URL)
   const row = doneRow(page, batch.title)
-  await expect(row).toHaveAttribute('href', `/operator/batches/${CODE}/nhat-ky`)
+  await expect(row).toHaveAttribute('href', `/operator/batches/${CODE}/logs`)
   await expect(row).not.toContainText('Ghi hôm nay')
   await expect(row).not.toContainText('Đã ghi')
   // Chỉ Lô đang lưu nuôi hoặc đang thu hoạch mới được tính là còn thiếu nhật ký.

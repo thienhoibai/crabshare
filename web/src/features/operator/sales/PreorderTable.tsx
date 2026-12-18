@@ -82,7 +82,7 @@ function PreorderDetails({ order: o, showBatchLink, onClose }: { order: Preorder
             ...(o.deliveryFeeTotal ? [{ key: 'fee', header: 'Phụ phí', num: true, cell: (t: PreorderResponse['tranches'][number]) => <Money value={t.deliveryFee} /> }] : []),
           ]} />
         </section>
-        {showBatchLink && <a className="op-link" href={batchHref(o.batchCode, 'giao-hang')}>Mở mục giao hàng của lô {o.batchCode}</a>}
+        {showBatchLink && <a className="op-link" href={batchHref(o.batchCode, 'deliveries')}>Mở mục giao hàng của lô {o.batchCode}</a>}
       </div>
     </OpModal>
   )

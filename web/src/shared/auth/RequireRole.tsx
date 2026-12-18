@@ -4,7 +4,7 @@ import { RouteWait } from '../ui/console/parts'
 import { useAuthStore, usePeerSyncReady, type Role, PROFILE_SETUP_PATH } from './authStore'
 
 /**
- * Bọc các trang cần đăng nhập. Chưa đăng nhập → về /dang-nhap (kèm ?next= để quay lại);
+ * Bọc các trang cần đăng nhập. Chưa đăng nhập → về /login (kèm ?next= để quay lại);
  * sai vai trò → về trang chủ. Backend vẫn kiểm tra quyền lần nữa, đây chỉ để giao diện gọn.
  */
 export function RequireRole({ roles, children, requireCustomerProfile = false }: { roles?: Role[]; children: ReactNode; requireCustomerProfile?: boolean }) {
@@ -12,7 +12,7 @@ export function RequireRole({ roles, children, requireCustomerProfile = false }:
   const peerSyncReady = usePeerSyncReady()
   const location = useLocation()
   if (!user && !peerSyncReady) return <RouteWait />
-  if (!user) return <Navigate to={`/dang-nhap?next=${encodeURIComponent(location.pathname)}`} replace />
+  if (!user) return <Navigate to={`/login?next=${encodeURIComponent(location.pathname)}`} replace />
   if (roles && !user.roles.some((r) => roles.includes(r))) return <Navigate to="/" replace />
   if (requireCustomerProfile && user.customerProfileRequired) return <Navigate to={PROFILE_SETUP_PATH} replace />
   return <>{children}</>

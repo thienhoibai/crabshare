@@ -142,7 +142,7 @@ export default function OperatorDashboard() {
       detail: 'Xem kết quả kiểm phẩm đầu vào',
       kind: 'info',
       badge: 'Nhận hàng',
-      href: `/operator/batches/${encodeURIComponent(b.batchCode)}/nguon-cua`,
+      href: `/operator/batches/${encodeURIComponent(b.batchCode)}/sourcing`,
       action: 'Xem phiếu',
     })
   })
@@ -168,7 +168,7 @@ export default function OperatorDashboard() {
     detail: `Góp ${formatVnd(c.amount)} cho Lô ${c.batchCode}. Chỉ còn chữ ký của bạn.`,
     kind: 'info',
     badge: 'Chờ bạn ký',
-    href: `/operator/contract?hd=${c.contractId}`,
+    href: `/operator/contract?id=${c.contractId}`,
     action: 'Ký ngay',
   }))
   if (fresh.length) contractTasks.push({
@@ -191,7 +191,7 @@ export default function OperatorDashboard() {
       detail: `Góp ${formatVnd(c.amount)} cho Lô ${c.batchCode}. Đủ chữ ký lúc ${formatDateTime(c.fullySignedAt)}.`,
       kind: 'info',
       badge: 'Đã ký',
-      href: `/operator/contract?hd=${c.contractId}`,
+      href: `/operator/contract?id=${c.contractId}`,
       action: 'Xem',
     }))
 

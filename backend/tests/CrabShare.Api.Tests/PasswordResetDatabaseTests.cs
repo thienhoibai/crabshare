@@ -78,7 +78,7 @@ public sealed class PasswordResetDatabaseTests(KycDatabaseFixture fixture) : ICl
         var mail = Assert.Single(sender.Sent);
         Assert.Equal(email, mail.To);
         Assert.DoesNotContain("evil.example", mail.TextBody);
-        var match = Regex.Match(mail.TextBody, @"/dat-lai-mat-khau\?token=([A-Za-z0-9_-]+)");
+        var match = Regex.Match(mail.TextBody, @"/reset-password\?token=([A-Za-z0-9_-]+)");
         Assert.True(match.Success, "Email phải chứa liên kết đặt lại mật khẩu có tham số token.");
         var token = match.Groups[1].Value;
 

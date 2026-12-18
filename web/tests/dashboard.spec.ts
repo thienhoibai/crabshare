@@ -39,7 +39,7 @@ test.describe('tổng quan của người nuôi', () => {
     await expect(page.getByRole('heading', { name: 'Nhật ký hôm nay' })).toBeVisible()
     await page.getByRole('button', { name: 'Đóng', exact: true }).last().click()
     await expect(panel(page, 'Cần xử lý').getByRole('link', { name: /Giải trình/ })).toHaveAttribute('href', '/operator/evidence')
-    await expect(page.getByRole('link', { name: 'Xem phiếu' })).toHaveAttribute('href', `/operator/batches/${batchRaising.batchCode}/nguon-cua`)
+    await expect(page.getByRole('link', { name: 'Xem phiếu' })).toHaveAttribute('href', `/operator/batches/${batchRaising.batchCode}/sourcing`)
     await expect(page.getByRole('link', { name: 'Xin giải ngân' })).toHaveAttribute('href', '/operator/disbursements')
     await expect(page.getByText('19‰ · pH 8,1 · 28 °C')).toBeVisible()
     await expect(page.getByRole('list', { name: 'Nhật ký 7 ngày gần nhất' }).getByRole('listitem')).toHaveCount(7)
@@ -140,7 +140,7 @@ test.describe('tổng quan của người nuôi', () => {
     await expect(contracts.getByText('1 hợp đồng mới chờ ký', { exact: true })).toBeVisible()
     await expect(contracts.getByText('Nhà đầu tư Phạm Quốc Bảo đã ký hợp đồng góp vốn', { exact: true })).toBeVisible()
     await expect(page.getByText(/2 hợp đồng chờ ký/)).toBeVisible()
-    await expect(contracts.getByRole('link', { name: 'Ký ngay' })).toHaveAttribute('href', '/operator/contract?hd=41')
+    await expect(contracts.getByRole('link', { name: 'Ký ngay' })).toHaveAttribute('href', '/operator/contract?id=41')
 
     // Mở hợp đồng: thấy tên nhà đầu tư đã ký, bấm ký là đủ chữ ký hai Bên.
     await contracts.getByRole('link', { name: 'Ký ngay' }).click()

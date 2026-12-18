@@ -43,7 +43,7 @@ export default function OperatorDailyLog() {
               <OpRow
                 key={b.batchCode}
                 // Lô cần ghi thì bấm để mở form; Lô đã ghi thì mở nhật ký của Lô.
-                href={recordable(b) && !b.loggedToday ? undefined : `/operator/batches/${encodeURIComponent(b.batchCode)}/nhat-ky`}
+                href={recordable(b) && !b.loggedToday ? undefined : `/operator/batches/${encodeURIComponent(b.batchCode)}/logs`}
                 onClick={() => setRecording(b)}
                 media={crabImg(b.crabType)}
                 title={b.title}
@@ -91,7 +91,7 @@ export default function OperatorDailyLog() {
                     {
                       key: 'date', header: 'Ngày', cell: (l) => (
                         <>
-                          <b>{formatDate(l.logDate)}</b> · <a className="op-link" href={`/operator/batches/${encodeURIComponent(l.batchCode)}/nhat-ky`}>{l.batchCode}</a>
+                          <b>{formatDate(l.logDate)}</b> · <a className="op-link" href={`/operator/batches/${encodeURIComponent(l.batchCode)}/logs`}>{l.batchCode}</a>
                           {l.plausibilityFlag !== 'Ok' && <> <OpBadge tone="warn">{plausibilityLabel(l.plausibilityFlag)}</OpBadge></>}
                           {l.source !== 'Manual' && <> <OpBadge>{logSourceLabel(l.source)}</OpBadge></>}
                           {l.note && <><br /><small className="rd-muted">{l.note}</small></>}

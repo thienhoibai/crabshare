@@ -247,7 +247,7 @@ export default function AdminBatchReview({ detail }: { detail: AdminBatch }) {
 
       {approved && (
         <div className="op-inline">
-          <a className="op-link" href={`/lo/${encodeURIComponent(b.batchCode)}`}>
+          <a className="op-link" href={`/batches/${encodeURIComponent(b.batchCode)}`}>
             Trang công khai
           </a>
           {isP && (

@@ -72,7 +72,7 @@ function Editor({ profile, owner }: { profile: PayoutProfileResponse; owner: Pay
         ? (
           <OpNote>
             Hồ sơ chủ sở hữu cần được xác minh trước khi đăng ký tài khoản nhận tiền.{' '}
-            {owner === 'Investor' && <a className="op-link" href="/nha-dau-tu/ho-so?tab=xac-minh">Mở mục xác minh eKYC</a>}
+            {owner === 'Investor' && <a className="op-link" href="/investor/profile?tab=verification">Mở mục xác minh eKYC</a>}
           </OpNote>
         )
         : adminLocked

@@ -14,12 +14,12 @@ const QcProfilePage = lazy(() => import('./QcProfilePage'))
 
 export const qcRoutes: RouteObject[] = [
   { path: '/qc', element: <QcTasksPage /> },
-  { path: '/qc/kiem-dau-vao', element: <IncomingListPage /> },
-  { path: '/qc/kiem-dau-vao/:receiptNo', element: <IncomingReceiptPage /> },
-  { path: '/qc/phan-hang', element: <GradingListPage /> },
-  { path: '/qc/phan-hang/:batchCode', element: <GradingBatchPage /> },
-  { path: '/qc/tham-trai', element: <SiteVisitListPage /> },
-  { path: '/qc/tham-trai/:assignmentId', element: <SiteVisitReportPage /> },
-  { path: '/qc/chuan', element: <StandardsPage /> },
-  { path: '/qc/ho-so', element: <QcProfilePage /> },
+  { path: '/qc/incoming', element: <IncomingListPage /> },
+  { path: '/qc/incoming/:receiptNo', element: <IncomingReceiptPage /> },
+  { path: '/qc/grading', element: <GradingListPage /> },
+  { path: '/qc/grading/:batchCode', element: <GradingBatchPage /> },
+  { path: '/qc/site-visits', element: <SiteVisitListPage /> },
+  { path: '/qc/site-visits/:assignmentId', element: <SiteVisitReportPage /> },
+  { path: '/qc/standards', element: <StandardsPage /> },
+  { path: '/qc/profile', element: <QcProfilePage /> },
 ]

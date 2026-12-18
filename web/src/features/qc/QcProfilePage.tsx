@@ -1,4 +1,4 @@
-/* /qc/ho-so — Hồ sơ Nhân viên kiểm phẩm: thông tin định danh trong pool kiểm phẩm, chỉ số chất lượng công việc,
+/* /qc/profile — Hồ sơ Nhân viên kiểm phẩm: thông tin định danh trong pool kiểm phẩm, chỉ số chất lượng công việc,
    nguyên tắc độc lập khi phân công ngẫu nhiên và bảo mật tài khoản (GET/PUT /api/auth/profile, POST /api/auth/change-password). */
 import { useEffect, useState } from 'react'
 import { useMutation, useQueryClient } from '@tanstack/react-query'
@@ -141,7 +141,7 @@ export default function QcProfilePage() {
                           <small>{pendingCount > 0 ? `${pendingCount} việc đang chờ xử lý` : 'Hiện không có việc tồn đọng'}</small>
                         </span>
                       </a>
-                      <a href="/qc/chuan">
+                      <a href="/qc/standards">
                         <ScrollText size={18} aria-hidden="true" />
                         <span>
                           <b>Tra cứu chuẩn phân hạng</b>

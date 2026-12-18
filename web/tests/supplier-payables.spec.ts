@@ -124,7 +124,7 @@ test('Lô CreditA1 V1: Nguồn cua yêu cầu giá mua, lý do vượt giá, h�
 
   await noDevReload(page)
   await signIn(page, 'OperatorMember')
-  await page.goto(`/operator/batches/${CODE}/nguon-cua`)
+  await page.goto(`/operator/batches/${CODE}/sourcing`)
 
   // Không còn KPI Thả bù tối đa trên lô CreditA1
   await expect(fact(page, 'Được cấp vốn')).toHaveText('40 con')
@@ -178,7 +178,7 @@ test('Công nợ nhà cung cấp: báo trả vựa gửi Idempotency-Key và hi�
 
   await noDevReload(page)
   await signIn(page, 'OperatorMember')
-  await page.goto(`/operator/batches/${CODE}/nguon-cua`)
+  await page.goto(`/operator/batches/${CODE}/sourcing`)
 
   await expect(page.getByText('CN-P2610-04-01')).toBeVisible()
   await page.getByRole('button', { name: 'Ghi nhận đã trả vựa' }).click()
@@ -215,7 +215,7 @@ test('Lưu nuôi CreditA1: ẩn thả bù, cho báo chết chưa xếp hộp và
 
   await noDevReload(page)
   await signIn(page, 'OperatorMember')
-  await page.goto(`/operator/batches/${CODE}/luu-nuoi`)
+  await page.goto(`/operator/batches/${CODE}/holding`)
 
   await expect(page.getByText('Đã thả bù')).toHaveCount(0)
   await page.getByText('Từng con cua').click()
@@ -292,14 +292,14 @@ test('CostTab và MoneyTab trên lô CreditA1: chặn nhập tay Seed và giải
   await noDevReload(page)
   await signIn(page, 'OperatorMember')
 
-  await page.goto(`/operator/batches/${CODE}/chi-phi`)
+  await page.goto(`/operator/batches/${CODE}/cost`)
   await expect(page.getByText(/Chi phí thực tế của Cua đầu vào trên lô mua chịu được tự động ghi nhận/)).toBeVisible()
   await page.getByRole('button', { name: 'Ghi chi phí thực tế' }).click()
   const dlg = page.getByRole('dialog', { name: 'Ghi chi phí thực tế' })
   await expect(dlg.locator('option', { hasText: 'Cua đầu vào' })).toHaveCount(0)
   await dlg.getByRole('button', { name: 'Đóng' }).first().click()
 
-  await page.goto(`/operator/batches/${CODE}/tien`)
+  await page.goto(`/operator/batches/${CODE}/money`)
   await expect(page.getByText(/không tự động trả thay công nợ vựa/)).toBeVisible()
 })
 
@@ -394,7 +394,7 @@ test('WF-04 V2: PO chờ lịch tự sinh, thẻ Xác nhận lịch giao cua kh�
 
   await noDevReload(page)
   await signIn(page, 'OperatorMember')
-  await page.goto(`/operator/batches/${CODE}/nguon-cua`)
+  await page.goto(`/operator/batches/${CODE}/sourcing`)
 
   // Thẻ xác nhận lịch giao cua không có nút Lập đơn, Xác nhận mua hay 8 ô nhập lại
   await expect(page.getByRole('heading', { name: 'Lịch giao cua nguồn · PO-V2-01' })).toBeVisible()
@@ -470,7 +470,7 @@ test('WF-04 V2: khoá nhận hàng khi QC chưa nhận lịch, hỗ trợ Đặt
 
   await noDevReload(page)
   await signIn(page, 'OperatorMember')
-  await page.goto(`/operator/batches/${CODE}/nguon-cua`)
+  await page.goto(`/operator/batches/${CODE}/sourcing`)
 
   // Khi scheduleStatus != Confirmed: nút Nhận cua bị khoá
   await expect(page.getByText(/Chờ QC trả lời/)).toBeVisible()
@@ -569,7 +569,7 @@ test('WF-04 V2: đổi lịch Confirmed gửi expectedScheduleVersion + reasonCo
 
   await noDevReload(page)
   await signIn(page, 'OperatorMember')
-  await page.goto(`/operator/batches/${CODE}/nguon-cua`)
+  await page.goto(`/operator/batches/${CODE}/sourcing`)
 
   // Đổi lịch Confirmed: hiển thị unavailableReason, không tự thay slot, bắt buộc reasonCode + gửi expectedScheduleVersion + Idempotency-Key
   await page.getByRole('button', { name: 'Đặt lịch kiểm giao bù' }).click()

@@ -469,7 +469,7 @@ export default function BatchTermsForm({
             {sites.isSuccess &&
               !dispatchSites.some((site) => site.latitude != null && site.longitude != null) && (
                 <OpNote tone="info">
-                  <a className="op-link" href="/dang-ky-ho-nuoi#vi-tri-trai-chinh">
+                  <a className="op-link" href="/register-operator#primary-farm-location">
                     Xác nhận vị trí trại chính
                   </a>{' '}
                   để tính khoảng cách giao hàng cho Lô.

@@ -10,8 +10,22 @@ import { tabsB } from './tabsB'
 
 const ALL_TABS = [...tabsA, ...tabsB]
 
+const LEGACY_TAB_MAP: Record<string, string> = {
+  'tong-quan': 'overview',
+  'chi-phi': 'cost',
+  'nguon-cua': 'sourcing',
+  'luu-nuoi': 'holding',
+  'nhat-ky': 'logs',
+  'thiet-bi': 'devices',
+  'thu-hoach': 'harvest',
+  'giao-hang': 'deliveries',
+  'ban-hang': 'sales',
+  tien: 'money',
+}
+
 export default function BatchWorkspace() {
   const { code = '', tab } = useParams()
+  const resolvedTab = tab ? (LEGACY_TAB_MAP[tab] ?? tab) : tab
   const batch = useGet<BatchResponse>(`/api/operators/me/batches/${encodeURIComponent(code)}`)
   const base = `/operator/batches/${encodeURIComponent(code)}`
 
@@ -19,7 +33,7 @@ export default function BatchWorkspace() {
     <QueryView query={batch}>
       {(b) => {
         const tabs = ALL_TABS.filter((t) => !t.show || t.show(b))
-        const current = tabs.find((t) => t.key === tab) ?? tabs[0]
+        const current = tabs.find((t) => t.key === resolvedTab) ?? tabs[0]
         return (
           <>
             <OpHeading

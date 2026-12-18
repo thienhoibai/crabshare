@@ -1,4 +1,4 @@
-/* Dữ liệu giả lập của cổng khách hàng: /khach, /khach/dat-truoc/:code, /khach/don/:orderNo. */
+/* Dữ liệu giả lập của cổng khách hàng: /customer, /customer/preorders/:code, /customer/orders/:orderNo. */
 import type {
   DepositPaymentResponse, OrderDeliveriesResponse, PagedResultOfPreorderResponse, PartySiteResponse, PaymentRequestResponse, PreorderResponse, ShipmentResponse,
 } from '../../src/shared/api/api.gen'
@@ -137,10 +137,10 @@ export function mockCustomer(api: Api) {
 }
 
 export const CUSTOMER_PAGES: PageUnderTest[] = [
-  { role: 'Customer', path: '/khach', ready: 'Việc cần làm' },
-  { role: 'Customer', path: `/khach/dat-truoc/${batchP.batchCode}`, ready: 'Quy cách và số lượng' },
-  { role: 'Customer', path: `/khach/don/${orderPending.orderNo}`, ready: 'Chuyển cọc để giữ đơn' },
-  { role: 'Customer', path: `/khach/don/${orderDelivering.orderNo}`, ready: `Nghiệm thu chuyến ${shipmentToAccept.shipmentNo}` },
-  { role: 'Customer', path: '/khach/giao-hang', ready: 'Chờ bạn xác nhận nghiệm thu' },
-  { role: 'Customer', path: '/khach/dia-diem', ready: 'Bếp trung tâm Quận 7' },
+  { role: 'Customer', path: '/customer', ready: 'Việc cần làm' },
+  { role: 'Customer', path: `/customer/preorders/${batchP.batchCode}`, ready: 'Quy cách và số lượng' },
+  { role: 'Customer', path: `/customer/orders/${orderPending.orderNo}`, ready: 'Chuyển cọc để giữ đơn' },
+  { role: 'Customer', path: `/customer/orders/${orderDelivering.orderNo}`, ready: `Nghiệm thu chuyến ${shipmentToAccept.shipmentNo}` },
+  { role: 'Customer', path: '/customer/deliveries', ready: 'Chờ bạn xác nhận nghiệm thu' },
+  { role: 'Customer', path: '/customer/sites', ready: 'Bếp trung tâm Quận 7' },
 ]

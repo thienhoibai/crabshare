@@ -1,15 +1,15 @@
-/* Trang công khai: danh sách Lô đang mở (/lo), trang một Lô (/lo/:code), chuẩn phân hạng (/chuan-phan-hang). */
+/* Trang công khai: danh sách Lô đang mở (/batches), trang một Lô (/batches/:code), chuẩn phân hạng (/grading-standards). */
 import type { BatchResponse } from '../src/shared/api/api.gen'
 import { expect, reply, signIn, test, userOf, vnd } from './support/app'
 import { availabilityP, batchP, batchPNoOffers, batchT, explorePage, mockPublic } from './support/public'
 
-test.describe('/lo', () => {
+test.describe('/batches', () => {
   test('hiện các Lô đang mở kèm vốn đã góp, khoảng giá và số con còn đặt được', { tag: '@smoke' }, async ({ page, api }) => {
     mockPublic(api)
-    await page.goto('/lo')
+    await page.goto('/batches')
     await expect(page.getByRole('heading', { name: 'Chọn một Lô để đặt trước hoặc góp vốn' })).toBeVisible()
     const card = page.getByRole('link', { name: batchP.title })
-    await expect(card).toHaveAttribute('href', `/lo/${batchP.batchCode}`)
+    await expect(card).toHaveAttribute('href', `/batches/${batchP.batchCode}`)
     expect(api.sent('GET', '/api/batches')[0].query).toEqual({ scope: 'open', pageSize: '60' })
     // Trang công khai: không gửi token.
     expect(api.sent('GET', '/api/batches')[0].auth).toBeUndefined()
@@ -31,7 +31,7 @@ test.describe('/lo', () => {
 
   test('lọc theo việc muốn làm và theo loại cua', async ({ page, api }) => {
     mockPublic(api)
-    await page.goto('/lo')
+    await page.goto('/batches')
     const cards = page.locator('a.op-card')
     await expect(cards).toHaveCount(3)
 
@@ -55,17 +55,17 @@ test.describe('/lo', () => {
 
   test('bấm một Lô thì sang trang của Lô đó', async ({ page, api }) => {
     mockPublic(api)
-    await page.goto('/lo')
+    await page.goto('/batches')
     await page.getByRole('link', { name: batchT.title }).click()
-    await expect(page).toHaveURL(new RegExp(`/lo/${batchT.batchCode}$`))
+    await expect(page).toHaveURL(new RegExp(`/batches/${batchT.batchCode}$`))
     await expect(page.getByRole('heading', { name: 'Thông tin Lô' })).toBeVisible()
   })
 })
 
-test.describe('/lo/:code', () => {
+test.describe('/batches/:code', () => {
   test('khách chưa đăng nhập thấy thông tin, bảng giá và hai nút dẫn qua đăng nhập', async ({ page, api }) => {
     mockPublic(api)
-    await page.goto(`/lo/${batchP.batchCode}`)
+    await page.goto(`/batches/${batchP.batchCode}`)
     await expect(page.getByText(batchP.title, { exact: true })).toBeVisible()
     await expect(page.getByText('P-2611-01 · Cua gạch · HTX Năm Căn')).toBeVisible()
 
@@ -102,9 +102,9 @@ test.describe('/lo/:code', () => {
     await expect(aside).toContainText('Còn đặt được400 con')
     await expect(aside).toContainText('Đặt cọc qua VietQR30%')
     await expect(aside).toContainText('Góp vốn có rủi ro, nền tảng không cam kết kết quả tài chính.')
-    await expect(aside.getByRole('link', { name: 'Góp vốn' })).toHaveAttribute('href', `/dang-nhap?next=${encodeURIComponent(`/nha-dau-tu/gop-von/${batchP.batchCode}`)}`)
-    await expect(aside.getByRole('link', { name: 'Đặt trước' })).toHaveAttribute('href', `/dang-nhap?next=${encodeURIComponent(`/khach/dat-truoc/${batchP.batchCode}`)}`)
-    await expect(aside.getByRole('link', { name: 'Chuẩn phân hạng' })).toHaveAttribute('href', '/chuan-phan-hang')
+    await expect(aside.getByRole('link', { name: 'Góp vốn' })).toHaveAttribute('href', `/login?next=${encodeURIComponent(`/investor/contribute/${batchP.batchCode}`)}`)
+    await expect(aside.getByRole('link', { name: 'Đặt trước' })).toHaveAttribute('href', `/login?next=${encodeURIComponent(`/customer/preorders/${batchP.batchCode}`)}`)
+    await expect(aside.getByRole('link', { name: 'Chuẩn phân hạng' })).toHaveAttribute('href', '/grading-standards')
 
     expect(api.calls.map((c) => c.path).sort()).toEqual([
       `/api/batches/${batchP.batchCode}`, `/api/batches/${batchP.batchCode}/availability`, `/api/batches/${batchP.batchCode}/progress`,
@@ -114,24 +114,24 @@ test.describe('/lo/:code', () => {
   test('khách hàng đã đăng nhập đi thẳng tới trang đặt trước, không thấy nút góp vốn', async ({ page, api }) => {
     mockPublic(api)
     await signIn(page, 'Customer')
-    await page.goto(`/lo/${batchP.batchCode}`)
+    await page.goto(`/batches/${batchP.batchCode}`)
     const aside = page.getByRole('complementary')
-    await expect(aside.getByRole('link', { name: 'Đặt trước' })).toHaveAttribute('href', `/khach/dat-truoc/${batchP.batchCode}`)
+    await expect(aside.getByRole('link', { name: 'Đặt trước' })).toHaveAttribute('href', `/customer/preorders/${batchP.batchCode}`)
     await expect(aside.getByRole('link', { name: 'Góp vốn' })).toHaveCount(0)
   })
 
   test('nhà đầu tư đã đăng nhập đi thẳng tới trang góp vốn, không thấy nút đặt trước', async ({ page, api }) => {
     mockPublic(api)
     await signIn(page, 'Investor')
-    await page.goto(`/lo/${batchP.batchCode}`)
+    await page.goto(`/batches/${batchP.batchCode}`)
     const aside = page.getByRole('complementary')
-    await expect(aside.getByRole('link', { name: 'Góp vốn' })).toHaveAttribute('href', `/nha-dau-tu/gop-von/${batchP.batchCode}`)
+    await expect(aside.getByRole('link', { name: 'Góp vốn' })).toHaveAttribute('href', `/investor/contribute/${batchP.batchCode}`)
     await expect(aside.getByRole('link', { name: 'Đặt trước' })).toHaveCount(0)
   })
 
   test('Lô đang lưu nuôi hiện tiến độ; người ngoài không thấy số chết và số đã phân hạng', async ({ page, api }) => {
     mockPublic(api)
-    await page.goto(`/lo/${batchT.batchCode}`)
+    await page.goto(`/batches/${batchT.batchCode}`)
     const progress = page.locator('section', { has: page.getByRole('heading', { name: 'Tiến độ' }) })
     await expect(progress).toContainText('Cua đang nuôi372 con')
     await expect(progress).toContainText('Số ngày nuôi9')
@@ -151,7 +151,7 @@ test.describe('/lo/:code', () => {
       deadCrabs: 6, restockedCrabs: 2, gradedCrabs: 40, deliveredOrSoldCrabs: 0,
     })
     await signIn(page, 'Customer')
-    await page.goto(`/lo/${batchT.batchCode}`)
+    await page.goto(`/batches/${batchT.batchCode}`)
     const progress = page.locator('section', { has: page.getByRole('heading', { name: 'Tiến độ' }) })
     await expect(progress).toContainText('Đã chết6')
     await expect(progress).toContainText('Đã phân hạng40')
@@ -160,7 +160,7 @@ test.describe('/lo/:code', () => {
   test('Lô hết hạn đặt trước và không gọi vốn thì báo rõ, không có nút nào', async ({ page, api }) => {
     mockPublic(api)
     api.get(`/api/batches/${batchT.batchCode}/availability`, { ...availabilityP, batchCode: batchT.batchCode, acceptingPreorders: false, specs: [] })
-    await page.goto(`/lo/${batchT.batchCode}`)
+    await page.goto(`/batches/${batchT.batchCode}`)
     const aside = page.getByRole('complementary')
     await expect(aside).toContainText('Lô này hiện không nhận góp vốn và đặt trước.')
     await expect(aside.getByRole('link', { name: 'Đặt trước' })).toHaveCount(0)
@@ -177,7 +177,7 @@ test.describe('/lo/:code', () => {
       api.get(`/api/batches/${batchP.batchCode}`, { ...batchP, ...batchPatch })
       api.get(`/api/batches/${batchP.batchCode}/availability`, { ...availabilityP, ...stock })
       await signIn(page, userOf('Customer', { roles: ['Customer', 'Investor'] }))
-      await page.goto(`/lo/${batchP.batchCode}`)
+      await page.goto(`/batches/${batchP.batchCode}`)
       const aside = page.getByRole('complementary')
       await expect(aside).toContainText(message)
       await expect(aside.getByRole('link', { name: 'Đặt trước', exact: true })).toHaveCount(0)
@@ -193,7 +193,7 @@ test.describe('/lo/:code', () => {
     api.get('/api/batches/P-DRAFT-9/progress', () => reply(404, { status: 404, detail: 'Không tìm thấy Lô.' }))
     api.get('/api/batches/P-DRAFT-9/availability', () => reply(404, { status: 404, detail: 'Không tìm thấy Lô.' }))
     await signIn(page, 'OperatorMember')
-    await page.goto('/lo/P-DRAFT-9')
+    await page.goto('/batches/P-DRAFT-9')
     await expect(page.getByText('Lô P-DRAFT-9 chưa được công bố. Người nuôi xem bản soạn thảo ở cổng người nuôi.')).toBeVisible()
     await expect(page.getByText('Lô đang soạn')).toHaveCount(0)
     expect(api.sent('GET', '/api/batches')[0].query).toEqual({ scope: 'all', pageSize: '100' })
@@ -201,7 +201,7 @@ test.describe('/lo/:code', () => {
 
   test('mã Lô không có thì báo lỗi của máy chủ và cho thử lại', async ({ page, api }) => {
     mockPublic(api)
-    await page.goto('/lo/KHONG-CO')
+    await page.goto('/batches/KHONG-CO')
     const alert = page.getByRole('alert')
     await expect(alert).toContainText('Không tải được dữ liệu')
     await expect(alert).toContainText('Không tìm thấy Lô.')
@@ -232,9 +232,9 @@ test('trang chuẩn phân hạng giữ thanh điều hướng của trang chủ 
   }
 })
 
-test('/chuan-phan-hang nói rõ đây là chuẩn nội bộ tham chiếu và liệt kê quy tắc đang áp dụng', async ({ page, api }) => {
+test('/grading-standards nói rõ đây là chuẩn nội bộ tham chiếu và liệt kê quy tắc đang áp dụng', async ({ page, api }) => {
   mockPublic(api)
-  await page.goto('/chuan-phan-hang')
+  await page.goto('/grading-standards')
   await expect(page.getByRole('heading', { name: 'Cua được chia size và hạng như thế nào' })).toBeVisible()
   await expect(page.getByText('Chuẩn nội bộ tham chiếu, không phải giấy chứng nhận.')).toBeVisible()
   await expect(page.getByText('CS-GRADE-01')).toBeVisible()

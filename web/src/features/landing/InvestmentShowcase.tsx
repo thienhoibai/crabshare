@@ -16,7 +16,7 @@ const CRAB_PHOTOS: Record<string, string> = {
 }
 const crabPhoto = (type: string | null) => (type && CRAB_PHOTOS[type]) || IMG.hop
 const number = (value: number) => new Intl.NumberFormat('vi-VN', { maximumFractionDigits: 1 }).format(value)
-const href = (code: string) => `/lo/${encodeURIComponent(code)}`
+const href = (code: string) => `/batches/${encodeURIComponent(code)}`
 const DAY = 86_400_000
 
 function ratioOf(b: LandingBatch) {
@@ -129,7 +129,7 @@ export function InvestmentShowcase({ data }: { data: LandingBatchesData }) {
               </dl>
             )}
             <div className="lis2-cta">
-              <a className="ld-btn ld-btn--solid ld-btn--lg" href="/lo?filter=funding">Xem lô đang gọi vốn <ArrowRight size={18} aria-hidden="true" /></a>
+              <a className="ld-btn ld-btn--solid ld-btn--lg" href="/batches?filter=funding">Xem lô đang gọi vốn <ArrowRight size={18} aria-hidden="true" /></a>
               <a className="lis2-cta__link" href="#dong-von">Đồng vốn đi đâu <ArrowRight size={18} aria-hidden="true" /></a>
             </div>
             <p className="lis2-risk">Góp vốn có rủi ro. CrabShare không cam kết kết quả tài chính.</p>

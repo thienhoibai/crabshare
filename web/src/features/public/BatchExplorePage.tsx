@@ -1,5 +1,5 @@
-/* /lo & /khach/lo — Lô đang gọi vốn hoặc nhận đặt trước (GET /api/batches, WF-03/04).
-   Khi khách hàng đã đăng nhập hoặc ở /khach/lo, tự lọc theo ghim DeliveryAddress mặc định (BR-084) và hiện MOQ + đặt cọc VietQR động. */
+/* /batches & /customer/batches — Lô đang gọi vốn hoặc nhận đặt trước (GET /api/batches, WF-03/04).
+   Khi khách hàng đã đăng nhập hoặc ở /customer/batches, tự lọc theo ghim DeliveryAddress mặc định (BR-084) và hiện MOQ + đặt cọc VietQR động. */
 import { useState } from 'react'
 import { useSearchParams } from 'react-router'
 import { ArrowRight, CalendarClock, MapPin, Package, QrCode, Users } from '../../shared/ui/icons'
@@ -28,7 +28,7 @@ function BatchCard({ b, customer }: { b: ExploreBatchResponse; customer: boolean
 
   return (
     <OpCard
-      href={`${customer ? '/khach/lo' : '/lo'}/${encodeURIComponent(b.batchCode)}`}
+      href={`${customer ? '/customer/batches' : '/batches'}/${encodeURIComponent(b.batchCode)}`}
       image={crabImg(customer ? b.crabType : label('crabType', b.crabType), 640)}
       badge={customer ? undefined : <StatusBadge kind="batch" value={b.status} />}
       title={b.title}
@@ -141,7 +141,7 @@ export default function BatchExplorePage({ customer = false }: { customer?: bool
       </div>
     ) : !sites.isPending && (
       <OpNote tone="info">
-        Chưa có địa điểm nhận hàng đã ghim toạ độ. <a className="op-link" href="/khach/dia-diem">Thêm &amp; ghim bản đồ</a> để lọc các lô trong bán kính giao hàng.
+        Chưa có địa điểm nhận hàng đã ghim toạ độ. <a className="op-link" href="/customer/sites">Thêm &amp; ghim bản đồ</a> để lọc các lô trong bán kính giao hàng.
       </OpNote>
     )
   )

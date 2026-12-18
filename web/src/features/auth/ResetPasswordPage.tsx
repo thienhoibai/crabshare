@@ -10,7 +10,7 @@ import { useResetPassword, useVerifyResetToken } from './authApi'
 
 const RESET_TOKEN_KEY = 'crabshare-reset-token'
 
-/** Đặt lại mật khẩu mới từ liên kết khôi phục trong email (/dat-lai-mat-khau?token=...). */
+/** Đặt lại mật khẩu mới từ liên kết khôi phục trong email (/reset-password?token=...). */
 export default function ResetPasswordPage() {
   const navigate = useNavigate()
   const [params] = useSearchParams()
@@ -63,7 +63,7 @@ export default function ResetPasswordPage() {
       onSuccess: () => {
         try { sessionStorage.removeItem(RESET_TOKEN_KEY) } catch { /* ignore */ }
         useAuthStore.getState().logout()
-        navigate('/dang-nhap?reset=1', { replace: true })
+        navigate('/login?reset=1', { replace: true })
       },
       onError: (e) => setMessage(errorMessage(e)),
     })
@@ -74,14 +74,14 @@ export default function ResetPasswordPage() {
       {!token ? (
         <div className="op-form">
           <div role="alert"><OpNote tone="danger">Thiếu mã khôi phục mật khẩu hoặc liên kết không đầy đủ.</OpNote></div>
-          <Link className="auth-back-link" to="/quen-mat-khau">Yêu cầu liên kết mới</Link>
+          <Link className="auth-back-link" to="/forgot-password">Yêu cầu liên kết mới</Link>
         </div>
       ) : verify.isPending ? (
         <OpLoading label="Đang kiểm tra liên kết khôi phục…" />
       ) : verify.isError ? (
         <div className="op-form">
           <div role="alert"><OpNote tone="danger">{errorMessage(verify.error)}</OpNote></div>
-          <Link className="auth-back-link" to="/quen-mat-khau">Gửi lại liên kết khôi phục</Link>
+          <Link className="auth-back-link" to="/forgot-password">Gửi lại liên kết khôi phục</Link>
         </div>
       ) : (
         <>
@@ -113,7 +113,7 @@ export default function ResetPasswordPage() {
           </form>
         </>
       )}
-      <Link className="auth-back-link" to="/dang-nhap">
+      <Link className="auth-back-link" to="/login">
         <ArrowLeft size={15} aria-hidden="true" /> Quay lại đăng nhập
       </Link>
     </AuthLayout>

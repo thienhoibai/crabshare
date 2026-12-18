@@ -1,4 +1,4 @@
-/* Thăm trại giữa vụ: /qc/tham-trai (lần thăm được phân cho tôi) và /qc/tham-trai/:assignmentId (lập biên bản ngay tại trại).
+/* Thăm trại giữa vụ: /qc/site-visits (lần thăm được phân cho tôi) và /qc/site-visits/:assignmentId (lập biên bản ngay tại trại).
    Biên bản gửi multipart tới POST /api/qc/site-visits/{assignmentId}/report: vị trí của máy, các hộp đã xem, số cua đã thấy,
    nhận xét và ảnh chụp tại trại. Máy chủ chỉ nhận biên bản lập gần trại; trang lấy vị trí từ trình duyệt ngay khi mở. */
 import type { Locator } from '@playwright/test'
@@ -6,7 +6,7 @@ import type { QcTaskResponse, SiteVisitReportResponse } from '../src/shared/api/
 import { expect, photo, reply, signIn, test } from './support/app'
 import { ME, batchVisit, mockQc, noDevReload, pastVisit, taskGrading, taskVisit, tasks, valueOf } from './support/qc'
 
-const PAGE = `/qc/tham-trai/${taskVisit.assignmentId}`
+const PAGE = `/qc/site-visits/${taskVisit.assignmentId}`
 const REPORT = `/api/qc/site-visits/${taskVisit.assignmentId}/report`
 const VISIT = `/api/batches/${batchVisit.batchCode}`
 
@@ -36,7 +36,7 @@ test.beforeEach(async ({ page, api }) => {
 })
 
 test('danh sách có lần thăm trại được phân cho tôi, bấm vào thì mở biên bản; không có thì chỉ một câu', async ({ page, api }) => {
-  await page.goto('/qc/tham-trai')
+  await page.goto('/qc/site-visits')
   const main = page.getByRole('main')
   await expect(main.getByRole('heading', { name: 'Thăm trại giữa vụ', level: 1 })).toBeVisible()
   const row = main.getByRole('link', { name: new RegExp(batchVisit.batchCode) })
@@ -48,7 +48,7 @@ test('danh sách có lần thăm trại được phân cho tôi, bấm vào thì
   await expect(page.getByRole('heading', { name: batchVisit.title, level: 1 })).toBeVisible()
 
   api.get('/api/qc/tasks', [taskGrading])
-  await page.goto('/qc/tham-trai')
+  await page.goto('/qc/site-visits')
   await expect(main.getByText('Chưa có lần thăm trại nào được phân cho bạn')).toBeVisible()
 })
 
@@ -205,7 +205,7 @@ test('không đọc được sơ đồ hộp của Lô thì gõ mã hộp cách 
 
 for (const [what, id] of [['việc không có trong danh sách của tôi', 999], ['việc thuộc loại khác', taskGrading.assignmentId]] as const) {
   test(`mở biên bản của ${what} thì báo không có việc này và không gọi API của Lô`, async ({ page, api }) => {
-    await page.goto(`/qc/tham-trai/${id}`)
+    await page.goto(`/qc/site-visits/${id}`)
     const main = page.getByRole('main')
     await expect(main.getByRole('heading', { name: 'Không có việc này', level: 1 })).toBeVisible()
     await expect(main.getByText('Việc này đã xong hoặc không phân cho bạn')).toBeVisible()

@@ -404,7 +404,7 @@ public sealed class AuthService(
 
         var rawToken = tokens.CreatePasswordResetToken(user.UserId, user.Email, user.PasswordHash);
         var baseUrl = ResolveTrustedWebBaseUrl(requestOrigin);
-        var resetUrl = $"{baseUrl}/dat-lai-mat-khau?token={Uri.EscapeDataString(rawToken)}";
+        var resetUrl = $"{baseUrl}/reset-password?token={Uri.EscapeDataString(rawToken)}";
         var (html, text) = EmailTemplateRenderer.Render(
             "Bảo mật tài khoản",
             EmailTone.Brand,
@@ -461,7 +461,7 @@ public sealed class AuthService(
             "Mật khẩu CrabShare của bạn vừa được đặt lại",
             "Mật khẩu đăng nhập đã được cập nhật và các phiên đăng nhập trước đó đã bị thu hồi. Nếu chính bạn vừa thực hiện, không cần làm gì thêm. Nếu không phải bạn, hãy đặt lại mật khẩu ngay để bảo vệ tài khoản.",
             "Kiểm tra tài khoản",
-            $"{ResolveTrustedWebBaseUrl(requestOrigin)}/quen-mat-khau");
+            $"{ResolveTrustedWebBaseUrl(requestOrigin)}/forgot-password");
         try
         {
             using var smtpCts = new CancellationTokenSource(TimeSpan.FromSeconds(15));

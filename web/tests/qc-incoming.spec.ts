@@ -1,4 +1,4 @@
-/* Kiểm đầu vào: /qc/kiem-dau-vao (phiếu nhận chờ tôi kiểm) và /qc/kiem-dau-vao/:receiptNo (kiểm từng con của một phiếu).
+/* Kiểm đầu vào: /qc/incoming (phiếu nhận chờ tôi kiểm) và /qc/incoming/:receiptNo (kiểm từng con của một phiếu).
    Mỗi con: lấy số cân hoặc nhập từ cân ngoài rồi ghi. Máy chủ kết luận; con đạt được cấp mã cua nội bộ,
    con không đạt hỏi lại một lần rồi mới ghi. Người kiểm được phân tự bấm hoàn tất phiếu (POST …/complete).
    Mã cua nội bộ chỉ là mã chữ để tra trong hệ thống, không có tem hay QR cho từng con. */
@@ -8,7 +8,7 @@ import {
   OTHER_QC, batchGrading, batchIncoming, crab, mockQc, noDevReload, order, pick, receipt, receiptDone, stockedCrabs, taskGrading, valueOf, vnDate,
 } from './support/qc'
 
-const PAGE = `/qc/kiem-dau-vao/${receipt.receiptNo}?lo=${batchIncoming.batchCode}`
+const PAGE = `/qc/incoming/${receipt.receiptNo}?batch=${batchIncoming.batchCode}`
 const RECEIPT = `/api/goods-receipts/${receipt.receiptNo}`
 const INSPECTIONS = `${RECEIPT}/inspections`
 const GRADEAI = `${RECEIPT}/gradeai`
@@ -74,7 +74,7 @@ test.beforeEach(async ({ page, api }) => {
 /* ---------- danh sách phiếu chờ kiểm ---------- */
 
 test('danh sách chỉ có phiếu nhận đang chờ tôi kiểm, bấm vào thì mở phiếu', async ({ page, api }) => {
-  await page.goto('/qc/kiem-dau-vao')
+  await page.goto('/qc/incoming')
   const main = page.getByRole('main')
   await expect(main.getByRole('heading', { name: 'Kiểm đầu vào', level: 1 })).toBeVisible()
   const row = main.getByRole('link', { name: new RegExp(receipt.receiptNo) })
@@ -93,7 +93,7 @@ test('danh sách chỉ có phiếu nhận đang chờ tôi kiểm, bấm vào th
 
 test('không có phiếu nào chờ kiểm thì chỉ hiện một câu', async ({ page, api }) => {
   api.get('/api/qc/tasks', [taskGrading])
-  await page.goto('/qc/kiem-dau-vao')
+  await page.goto('/qc/incoming')
   await expect(page.getByRole('main').getByText('Chưa có phiếu nhận nào chờ bạn kiểm')).toBeVisible()
   expect(api.calls.map((c) => c.path)).toEqual(['/api/qc/tasks'])
 })
@@ -424,7 +424,7 @@ test('phiếu phân cho người kiểm khác thì chỉ xem, không có ô nh�
 })
 
 test('mở phiếu không kèm mã Lô thì trang tự tra Lô qua việc đang chờ của tôi', async ({ page, api }) => {
-  await page.goto(`/qc/kiem-dau-vao/${receipt.receiptNo}`)
+  await page.goto(`/qc/incoming/${receipt.receiptNo}`)
   const main = page.getByRole('main')
   await expect(main.getByText(`Lô ${batchIncoming.batchCode} · Cua thịt vỗ béo`)).toBeVisible()
   await expect(valueOf(main.getByRole('complementary'), 'Nhà cung cấp')).toHaveText(order.supplierName)
@@ -433,7 +433,7 @@ test('mở phiếu không kèm mã Lô thì trang tự tra Lô qua việc đang 
 
 test('không tra được Lô của phiếu thì vẫn kiểm được, phần lô nguồn chỉ thiếu nhà cung cấp', async ({ page, api }) => {
   api.get('/api/qc/tasks', [taskGrading])
-  await page.goto(`/qc/kiem-dau-vao/${receipt.receiptNo}`)
+  await page.goto(`/qc/incoming/${receipt.receiptNo}`)
   const main = page.getByRole('main')
   await expect(main.getByRole('heading', { name: receipt.receiptNo, level: 1 })).toBeVisible()
   await expect(main.getByText('Phiếu nhận hàng', { exact: true })).toBeVisible()
@@ -447,7 +447,7 @@ test('không tra được Lô của phiếu thì vẫn kiểm được, phần l
 
 test('số phiếu không tồn tại thì báo lỗi của máy chủ', async ({ page, api }) => {
   api.get('/api/goods-receipts/GR0000000000', () => reply(404, { status: 404, detail: 'Không tìm thấy phiếu nhận hàng.' }))
-  await page.goto(`/qc/kiem-dau-vao/GR0000000000?lo=${batchIncoming.batchCode}`)
+  await page.goto(`/qc/incoming/GR0000000000?batch=${batchIncoming.batchCode}`)
   const error = page.getByRole('main').getByRole('alert')
   await expect(error).toContainText('Không tải được dữ liệu')
   await expect(error).toContainText('Không tìm thấy phiếu nhận hàng.')

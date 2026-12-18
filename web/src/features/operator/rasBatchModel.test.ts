@@ -85,16 +85,18 @@ describe('rasBatchModel', () => {
     assert.equal(computeRemunerationTiersPreview(85, 20.03).halfOperatorPct, 10.02)
   })
 
-  it('normalizes legacy ?buoc= query params into the 2-step simplified wizard', () => {
-    assert.equal(normalizeLegacyBatchStep('lo'), 'thiet-lap')
-    assert.equal(normalizeLegacyBatchStep('chi-phi'), 'thiet-lap')
-    assert.equal(normalizeLegacyBatchStep('ke-hoach'), 'thiet-lap')
-    assert.equal(normalizeLegacyBatchStep('gia'), 'thiet-lap')
-    assert.equal(normalizeLegacyBatchStep('gia-ban'), 'thiet-lap')
-    assert.equal(normalizeLegacyBatchStep('thiet-lap'), 'thiet-lap')
-    assert.equal(normalizeLegacyBatchStep('gui-duyet'), 'gui-duyet')
-    assert.equal(normalizeLegacyBatchStep(null), 'thiet-lap')
-    assert.equal(normalizeLegacyBatchStep('unknown'), 'thiet-lap')
+  it('normalizes ?step= and legacy ?buoc= query params into the 2-step simplified wizard', () => {
+    assert.equal(normalizeLegacyBatchStep('lo'), 'setup')
+    assert.equal(normalizeLegacyBatchStep('chi-phi'), 'setup')
+    assert.equal(normalizeLegacyBatchStep('ke-hoach'), 'setup')
+    assert.equal(normalizeLegacyBatchStep('gia'), 'setup')
+    assert.equal(normalizeLegacyBatchStep('gia-ban'), 'setup')
+    assert.equal(normalizeLegacyBatchStep('thiet-lap'), 'setup')
+    assert.equal(normalizeLegacyBatchStep('setup'), 'setup')
+    assert.equal(normalizeLegacyBatchStep('gui-duyet'), 'review')
+    assert.equal(normalizeLegacyBatchStep('review'), 'review')
+    assert.equal(normalizeLegacyBatchStep(null), 'setup')
+    assert.equal(normalizeLegacyBatchStep('unknown'), 'setup')
   })
 
   it('provides crab-type-specific input brackets, min viable crab count, and output size checks', () => {

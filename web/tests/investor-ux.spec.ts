@@ -9,7 +9,7 @@ test.beforeEach(async ({ page, api }) => {
 test('nguồn việc lỗi vẫn giữ việc đã biết và cho thử lại phần chưa tải', async ({ page, api }) => {
   let down = true
   api.get('/api/me/contracts', () => down ? reply(503, { detail: 'Không tải được hợp đồng.' }) : contracts)
-  await page.goto('/nha-dau-tu')
+  await page.goto('/investor')
   const queue = panel(page, 'Việc cần làm')
   await expect(queue.getByText('Chưa kiểm tra được hết việc cần làm.')).toBeVisible()
   await expect(queue.getByRole('link', { name: /Biểu quyết/ })).toBeVisible()
@@ -23,7 +23,7 @@ test('nguồn việc lỗi vẫn giữ việc đã biết và cho thử lại ph
 test('nguồn đang tải không được thông báo là không có việc', async ({ page, api }) => {
   let complete: (value: typeof contracts) => void = () => {}
   api.get('/api/me/contracts', () => new Promise<typeof contracts>((resolve) => { complete = resolve }))
-  await page.goto('/nha-dau-tu')
+  await page.goto('/investor')
   const queue = panel(page, 'Việc cần làm')
   await expect(queue.getByText('Đang kiểm tra việc cần làm…')).toBeVisible()
   await expect(queue.getByText('Không có việc nào đang chờ.')).toHaveCount(0)
@@ -38,17 +38,17 @@ test('thông báo nhật trình và quyết toán mở đúng mục của lô', 
       { id: 'SettlementPublished:1', type: 'SettlementPublished', title: 'Bảng quyết toán', body: 'Đã công bố bảng.', at: new Date().toISOString(), batchCode: RUN, canOpenPortfolio: true, amount: null },
     ], page: 1, pageSize: 20, total: 2, asOf: new Date().toISOString(),
   })
-  await page.goto('/nha-dau-tu/thong-bao')
+  await page.goto('/investor/notifications')
   const notices = page.locator('article')
-  await expect(notices.nth(0).getByRole('link')).toHaveAttribute('href', `/nha-dau-tu/danh-muc/${RUN}?tab=nhat-trinh`)
-  await expect(notices.nth(1).getByRole('link')).toHaveAttribute('href', `/nha-dau-tu/danh-muc/${RUN}?tab=quyet-toan`)
+  await expect(notices.nth(0).getByRole('link')).toHaveAttribute('href', `/investor/portfolio/${RUN}?tab=timeline`)
+  await expect(notices.nth(1).getByRole('link')).toHaveAttribute('href', `/investor/portfolio/${RUN}?tab=settlement`)
 })
 
 test('không tải được tiền của mọi lô thì không hiển thị số không và có thể tải lại', async ({ page, api }) => {
   let down = true
   api.get(`/api/batches/${RUN}/money-summary`, () => down ? reply(503, { detail: 'Chưa tải được.' }) : moneyRunning)
   api.get(`/api/batches/${DONE}/money-summary`, () => down ? reply(503, { detail: 'Chưa tải được.' }) : moneyClosed)
-  await page.goto('/nha-dau-tu', { waitUntil: 'domcontentloaded' })
+  await page.goto('/investor', { waitUntil: 'domcontentloaded' })
   await expect(page.getByText('Chưa tải được số liệu vốn', { exact: true })).toBeVisible()
   await expect(page.getByText('0đ', { exact: true })).toHaveCount(0)
   down = false

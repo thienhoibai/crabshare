@@ -34,8 +34,8 @@ import { crabTypeShortLabel, normalizeLegacyBatchStep, type WizardStep } from '.
 import './operatorBatchForm.css'
 
 const STEPS: { key: WizardStep; shortLabel: string }[] = [
-  { key: 'thiet-lap', shortLabel: 'Thiết lập Lô' },
-  { key: 'gui-duyet', shortLabel: 'Hợp đồng & Gửi duyệt' },
+  { key: 'setup', shortLabel: 'Thiết lập Lô' },
+  { key: 'review', shortLabel: 'Hợp đồng & Gửi duyệt' },
 ]
 
 function StepNav({ step, onBack }: { step: WizardStep; onBack?: () => void }) {
@@ -310,9 +310,9 @@ export default function OperatorBatchForm() {
     code ? `/api/operators/me/batches/${encodeURIComponent(code)}` : null,
   )
   const operator = useGet<OperatorResponse>(code ? null : '/api/operators/me', undefined, { retry: false })
-  const step: WizardStep = !code ? 'thiet-lap' : normalizeLegacyBatchStep(params.get('buoc'))
+  const step: WizardStep = !code ? 'setup' : normalizeLegacyBatchStep(params.get('step') ?? params.get('buoc'))
   const go = (next: WizardStep) => {
-    if (code) setParams({ buoc: next }, { replace: true })
+    if (code) setParams({ step: next }, { replace: true })
   }
   useEffect(() => {
     window.scrollTo({ top: 0 })
@@ -365,7 +365,7 @@ export default function OperatorBatchForm() {
           batch={null}
           operatorName={op?.legalName ?? null}
           onSaved={(saved) =>
-            navigate(`/operator/batches/${encodeURIComponent(saved.batchCode)}/edit?buoc=gui-duyet`, {
+            navigate(`/operator/batches/${encodeURIComponent(saved.batchCode)}/edit?step=review`, {
               replace: true,
             })
           }
@@ -393,10 +393,10 @@ export default function OperatorBatchForm() {
     )
   }
 
-  const onSetup = step === 'thiet-lap'
+  const onSetup = step === 'setup'
   return (
     <div className="bf-page">
-      <div className="bf-header">{heading}<StepNav step={step} onBack={() => go('thiet-lap')} /></div>
+      <div className="bf-header">{heading}<StepNav step={step} onBack={() => go('setup')} /></div>
       {b.rejectionReason && (
         <OpNote tone="danger">
           <b>Admin yêu cầu sửa:</b> {b.rejectionReason}
@@ -408,10 +408,10 @@ export default function OperatorBatchForm() {
           key={`${b.batchCode}-${b.costPlan?.versionNo ?? 0}`}
           batch={b}
           operatorName={b.executor?.legalName ?? op?.legalName ?? null}
-          onSaved={() => go('gui-duyet')}
+          onSaved={() => go('review')}
         />
       </div>
-      {step === 'gui-duyet' && <SubmitStep batch={b} onBack={() => go('thiet-lap')} />}
+      {step === 'review' && <SubmitStep batch={b} onBack={() => go('setup')} />}
     </div>
   )
 }

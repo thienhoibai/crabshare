@@ -79,7 +79,7 @@ class TimelineEntry extends ConsumerWidget {
             )
           : TextButton.icon(
               style: style,
-              onPressed: () => openWeb(context, ref, '${WebPaths.portfolio(code)}?tab=nhat-trinh'),
+              onPressed: () => openWeb(context, ref, '${WebPaths.portfolio(code)}?tab=timeline'),
               icon: const Icon(Icons.open_in_new_rounded, size: 18),
               label: const Text('Mở trên web'),
             );

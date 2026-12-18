@@ -47,17 +47,17 @@ test('bố cục mới lấy danh sách công khai, giữ hai CTA và không g�
   await page.goto('/')
   await expect(page.getByRole('heading', { level: 1 })).toHaveText('Góp vốn nuôi cua. Đặt mua theo lô.')
   await expect(page.locator('#gop-von')).toContainText(first.title)
-  const expectedOrder = ['top', 'gop-von', 'trai-nuoi', 'san-luong', 'gia-si', 'thiet-bi', 'truy-xuat', 'hoi-dap', 'bat-dau']
+  const expectedOrder = ['top', 'gop-von', 'trai-nuoi', 'san-luong', 'gia-si', 'thiet-bi', 'truy-xuat', 'faq', 'bat-dau']
   const order = await page.locator('section[id]').evaluateAll((sections, expected) => sections.map((s) => s.id).filter((id) => expected.includes(id)), expectedOrder)
   // Data-dependent sections may be absent; their order must still follow the brief.
   expect(order).toEqual(expectedOrder.filter((id) => order.includes(id)))
-  for (const id of ['top', 'gop-von', 'san-luong', 'gia-si', 'truy-xuat', 'hoi-dap', 'bat-dau']) await expect(page.locator(`#${id}`)).toHaveCount(1)
+  for (const id of ['top', 'gop-von', 'san-luong', 'gia-si', 'truy-xuat', 'faq', 'bat-dau']) await expect(page.locator(`#${id}`)).toHaveCount(1)
   expect(api.sent('GET', '/api/batches')[0].query).toEqual({ scope: 'all', batchMode: 'P', page: '1', pageSize: '100' })
   expect(api.sent('GET', '/api/batches')[0].auth).toBeUndefined()
   expect(api.writes()).toEqual([])
   for (const [name, filter, tab] of [['Góp vốn', 'funding', 'Đang gọi vốn'], ['Đặt trước cua', 'preorder', 'Nhận đặt trước']]) {
     const action = page.locator('#top').getByRole('link', { name, exact: true })
-    await expect(action).toHaveAttribute('href', '/lo?filter=' + filter)
+    await expect(action).toHaveAttribute('href', '/batches?filter=' + filter)
     await action.click()
     await expect(page.getByRole('tab', { name: tab })).toHaveAttribute('aria-selected', 'true')
     await page.goBack()
@@ -73,7 +73,7 @@ test('vốn xác nhận / mục tiêu tạo phần trăm thật, không cộng v
   await expect(card).toContainText('25%')
   await expect(card).not.toContainText('70%')
   await expect(card).toContainText(/8\s*nhà đầu tư/i)
-  await expect(card.getByRole('link').first()).toHaveAttribute('href', `/lo/${first.batchCode}`)
+  await expect(card.getByRole('link').first()).toHaveAttribute('href', `/batches/${first.batchCode}`)
   await expect(page.locator('#gop-von')).toContainText(vnd(2_000_000))
 })
 
@@ -195,12 +195,12 @@ test('mục thành tích chỉ để sáu hộ cao nhất: xếp theo kg đã gi
 test('chân trang chủ không còn dòng tên đồ án và dòng ghi nguồn ảnh; liên kết Nguồn ảnh dẫn tới mục ghi nguồn ở trang Điều khoản', async ({ page }) => {
   await page.goto('/')
   const footer = page.getByRole('contentinfo')
-  await expect(footer.getByRole('link', { name: 'Nguồn ảnh' })).toHaveAttribute('href', '/dieu-khoan#nguon-anh')
+  await expect(footer.getByRole('link', { name: 'Nguồn ảnh' })).toHaveAttribute('href', '/terms#photo-credits')
   await expect(footer).not.toContainText('Đồ án tốt nghiệp')
   await expect(footer).not.toContainText('Wikimedia')
   await footer.getByRole('link', { name: 'Nguồn ảnh' }).click()
-  await expect(page).toHaveURL(/\/dieu-khoan#nguon-anh$/)
-  const credit = page.locator('#nguon-anh')
+  await expect(page).toHaveURL(/\/terms#photo-credits$/)
+  const credit = page.locator('#photo-credits')
   await expect(credit).toContainText('Wibowo Djatmiko (giấy phép CC BY-SA 4.0, đã cắt và thu nhỏ)')
   await expect(credit).toContainText('Judgefloro (CC0)')
   await expect(credit).toBeInViewport()
@@ -231,8 +231,8 @@ test('sản lượng gộp đúng theo trại đã công bố, lô chưa có tr�
   await expect(grouped).toContainText('700 con')
   await expect(grouped).toContainText('330 kg') // 600 × .45 + 100 × .6.
   await grouped.locator('details:not([open]) > summary').click()
-  await expect(grouped.locator(`a[href="/lo/${farmA.batchCode}"]`)).toBeVisible()
-  await expect(grouped.locator(`a[href="/lo/${farmB.batchCode}"]`)).toBeVisible()
+  await expect(grouped.locator(`a[href="/batches/${farmA.batchCode}"]`)).toBeVisible()
+  await expect(grouped.locator(`a[href="/batches/${farmB.batchCode}"]`)).toBeVisible()
   await expect(grouped).not.toContainText(growing.title)
   await expect(section).toContainText(growing.title)
 })
@@ -249,7 +249,7 @@ test('chào giá mỗi lô một thẻ: trại nuôi, số còn theo availabilit
   await expect(card.locator('[data-spec-code="RC-L-A"]')).toContainText('Còn 77 con')
   await expect(card.locator('[data-spec-code="RC-M-A"]')).toContainText('Còn 46 con')
   await expect(card).toContainText('Cọc 35%')
-  await expect(card.getByRole('link', { name: /^Đặt mua/ })).toHaveAttribute('href', `/lo/${first.batchCode}`)
+  await expect(card.getByRole('link', { name: /^Đặt mua/ })).toHaveAttribute('href', `/batches/${first.batchCode}`)
   expect(api.sent('GET', `/api/batches/${first.batchCode}/availability`).length).toBeGreaterThan(0)
   // The response accounts for reservations: not the stale list's 540 − 140 = 400.
   await expect(prices).not.toContainText('400 con')
@@ -305,7 +305,7 @@ test('chào giá: mỗi lô giữ giá, tồn và cọc riêng, không cộng t�
   await expect(secondLot).toContainText('40%')
   await expect(secondLot).toContainText(vnd(490_000))
   const buy = secondLot.getByRole('link', { name: /^Đặt mua/ })
-  await expect(buy).toHaveAttribute('href', `/lo/${second.batchCode}`)
+  await expect(buy).toHaveAttribute('href', `/batches/${second.batchCode}`)
   await expect(prices).not.toContainText('88 con')
   expect(await page.evaluate(() => document.documentElement.scrollWidth)).toBeLessThanOrEqual(320)
   for (const block of await prices.locator('.wb-card, .wb-specs li, .wb-buy').all()) {
@@ -362,8 +362,8 @@ test('minimum lấy cả trang sau nhưng thẻ nhận vốn vẫn tối đa ba'
   await expect(page.locator('#gop-von')).toContainText(vnd(500_000))
   await expect(page.getByTestId('landing-funding-card')).toHaveCount(3)
   expect(api.sent('GET', '/api/batches').filter(call => call.query.batchMode === 'P').map(call => call.query.page)).toEqual(['1', '2'])
-  await page.locator('#hoi-dap').getByRole('region', { name: 'Cẩm nang đầu tư' }).locator('summary').first().click()
-  await expect(page.locator('#hoi-dap')).toContainText(vnd(500_000))
+  await page.locator('#faq').getByRole('region', { name: 'Cẩm nang đầu tư' }).locator('summary').first().click()
+  await expect(page.locator('#faq')).toContainText(vnd(500_000))
 })
 
 test('trang sau lỗi không công bố số tổng hay minimum từ trang đầu thiếu dữ liệu', async ({ page, api }) => {
@@ -397,7 +397,7 @@ test('availability đóng nhận đơn giữ giá công khai nhưng không mời
   await expect(card).not.toContainText('77 con')
   await expect(card).not.toContainText('Cọc')
   await expect(card.getByRole('link', { name: /^Đặt mua/ })).toHaveCount(0)
-  await expect(card.getByRole('link', { name: /^Xem lô/ })).toHaveAttribute('href', `/lo/${first.batchCode}`)
+  await expect(card.getByRole('link', { name: /^Xem lô/ })).toHaveAttribute('href', `/batches/${first.batchCode}`)
   await expect(page.locator('#gia-si .wb-foot')).toContainText('Giá do người nuôi chào, khóa khi lô được duyệt.')
 })
 
@@ -449,7 +449,7 @@ test('mã truy xuất được trim rồi mở đúng đơn hàng; không dùng 
   expect(api.sent('GET', `/api/trace/orders/${trace.traceCode}`)).toHaveLength(0)
   await code.fill(`  ${trace.traceCode} `)
   await section.getByRole('button', { name: 'Tra cứu', exact: true }).click()
-  await expect(page).toHaveURL(new RegExp(`/truy-xuat/${trace.traceCode}$`))
+  await expect(page).toHaveURL(new RegExp(`/trace/${trace.traceCode}$`))
   await expect(page.getByText(trace.farmName)).toBeVisible()
 })
 
@@ -492,8 +492,8 @@ test('điện thoại mở mô hình 3D ở trang riêng thay vì nhúng khung n
 })
 
 test('cẩm nang đầu tư mở sẵn và vẫn có thể thu gọn hoặc đổi cẩm nang', async ({ page }) => {
-  await page.goto('/#hoi-dap')
-  const books = page.locator('#hoi-dap')
+  await page.goto('/#faq')
+  const books = page.locator('#faq')
   const farming = books.getByRole('button', { name: 'Cẩm nang nuôi cua' }), investing = books.getByRole('button', { name: 'Cẩm nang đầu tư' })
   await expect(books.getByRole('button')).toHaveCount(2)
   await expect(investing).toHaveAttribute('aria-expanded', 'true')
@@ -508,11 +508,11 @@ test('cẩm nang đầu tư mở sẵn và vẫn có thể thu gọn hoặc đ�
   await expect(books.getByRole('textbox')).toHaveCount(0)
 })
 
-test('liên kết "Cách chia tiền" (/#chia) mở sẵn cẩm nang đầu tư ở câu lỗ', async ({ page }) => {
-  await page.goto('/#chia')
+test('liên kết "Cách chia tiền" (/#profit-sharing) mở sẵn cẩm nang đầu tư ở câu lỗ', async ({ page }) => {
+  await page.goto('/#profit-sharing')
   await expect(page.getByRole('button', { name: 'Cẩm nang đầu tư' })).toHaveAttribute('aria-expanded', 'true')
-  await expect(page.locator('#chia')).toBeVisible()
-  await expect(page.locator('#chia')).toHaveAttribute('open', '')
+  await expect(page.locator('#profit-sharing')).toBeVisible()
+  await expect(page.locator('#profit-sharing')).toHaveAttribute('open', '')
 })
 
 test('thanh trên giữ bộ liên kết chung khi lô không có hồ sơ trại', async ({ page, api }) => {
@@ -520,11 +520,11 @@ test('thanh trên giữ bộ liên kết chung khi lô không có hồ sơ trạ
   await page.goto('/')
   const nav = page.getByRole('banner').getByRole('navigation', { name: 'Điều hướng chính' })
   await expect(nav.getByRole('link')).toHaveText(['Lô đang mở', 'Chuẩn phân hạng', 'Cẩm nang'], { timeout: 20_000 })
-  await expect(nav.getByRole('link', { name: 'Lô đang mở' })).toHaveAttribute('href', '/lo')
-  await expect(nav.getByRole('link', { name: 'Chuẩn phân hạng' })).toHaveAttribute('href', '/chuan-phan-hang')
+  await expect(nav.getByRole('link', { name: 'Lô đang mở' })).toHaveAttribute('href', '/batches')
+  await expect(nav.getByRole('link', { name: 'Chuẩn phân hạng' })).toHaveAttribute('href', '/grading-standards')
   await nav.getByRole('link', { name: 'Cẩm nang' }).click()
-  await expect(page).toHaveURL(/\/#hoi-dap$/)
-  await expect(page.locator('#hoi-dap')).toBeInViewport()
+  await expect(page).toHaveURL(/\/#faq$/)
+  await expect(page.locator('#faq')).toBeInViewport()
   // Lô không có hồ sơ trại công khai: không có mục Hộ nuôi nên không có liên kết tới nó.
   await expect(page.locator('#trai-nuoi')).toHaveCount(0)
   await expect(nav.getByRole('link', { name: 'Hộ nuôi' })).toHaveCount(0)
@@ -544,14 +544,14 @@ test('liên kết và điều hướng tài khoản trỏ tới trang có thật
       const url = new URL(href)
       expect(url.searchParams.get('api')).toBe('1')
       expect(url.searchParams.get('query')).toBe(`${first.publicFarm!.latitude},${first.publicFarm!.longitude}`)
-    } else expect(href).toMatch(/^\/(?:lo(?:\/[^/?#]+)?|chuan-phan-hang|dang-nhap|dang-ky|dang-ky-ho-nuoi|dieu-khoan#nguon-anh)(?:\?[^#]*)?$/)
+    } else expect(href).toMatch(/^\/(?:batches(?:\/[^/?#]+)?|grading-standards|login|register|register-operator|terms#photo-credits)(?:\?[^#]*)?$/)
   }
-  await expect(page.locator('#chia')).toHaveCount(1)
+  await expect(page.locator('#profit-sharing')).toHaveCount(1)
   await page.getByRole('banner').getByRole('link', { name: 'Đăng ký', exact: true }).click()
-  await expect(page).toHaveURL(/\/dang-ky$/)
+  await expect(page).toHaveURL(/\/register$/)
   await page.getByRole('link', { name: 'Về trang chủ' }).click()
   await page.getByRole('banner').getByRole('link', { name: 'Đăng nhập', exact: true }).click()
-  await expect(page).toHaveURL(/\/dang-nhap$/)
+  await expect(page).toHaveURL(/\/login$/)
 })
 
 test('người đã đăng nhập vào cổng của mình qua menu tài khoản', async ({ page }) => {
@@ -562,19 +562,19 @@ test('người đã đăng nhập vào cổng của mình qua menu tài khoản'
   const account = header.locator('button[aria-haspopup="menu"]')
   await account.click()
   await expect(account).toHaveAttribute('aria-expanded', 'true')
-  await expect(header.getByRole('menuitem', { name: 'Cổng nhà đầu tư' })).toHaveAttribute('href', '/nha-dau-tu')
+  await expect(header.getByRole('menuitem', { name: 'Cổng nhà đầu tư' })).toHaveAttribute('href', '/investor')
 })
 
 test('bốn câu hỏi trong hai cẩm nang mở được bằng bàn phím', async ({ page }) => {
   await page.goto('/')
-  await expect(page.locator('#hoi-dap summary')).toHaveCount(4)
+  await expect(page.locator('#faq summary')).toHaveCount(4)
   for (const name of ['Cẩm nang nuôi cua', 'Cẩm nang đầu tư']) {
-    const button = page.locator('#hoi-dap').getByRole('button', { name })
+    const button = page.locator('#faq').getByRole('button', { name })
     if ((await button.getAttribute('aria-expanded')) !== 'true') {
       await button.focus(); await page.keyboard.press('Enter')
     }
     await expect(button).toHaveAttribute('aria-expanded', 'true')
-    for (const summary of await page.locator('#hoi-dap').getByRole('region', { name }).locator('summary').all()) {
+    for (const summary of await page.locator('#faq').getByRole('region', { name }).locator('summary').all()) {
       await summary.focus(); await page.keyboard.press('Enter')
       await expect(summary.locator('..')).toHaveAttribute('open', '')
     }
@@ -709,11 +709,11 @@ test('ghim số cho chọn đầu tư và mua cua đúng lô; trại chưa có l
   await expect(pin).toHaveText('1')
   await pin.hover()
   const info = section.getByRole('group', { name: 'Thông tin ' + first.publicFarm!.name })
-  for (const [name, path] of [['Đầu tư', '/nha-dau-tu/gop-von/'], ['Mua cua', '/khach/dat-truoc/']]) {
+  for (const [name, path] of [['Đầu tư', '/investor/contribute/'], ['Mua cua', '/customer/preorders/']]) {
     await expect(info.getByRole('link', { name: new RegExp(name) })).toHaveAttribute('href',
-      '/dang-nhap?next=' + encodeURIComponent(path + first.batchCode))
+      '/login?next=' + encodeURIComponent(path + first.batchCode))
   }
   await info.getByRole('link', { name: /Mua cua/ }).click()
-  await expect(page).toHaveURL(/dang-nhap\?next=/)
-  expect(new URL(page.url()).searchParams.get('next')).toBe('/khach/dat-truoc/' + first.batchCode)
+  await expect(page).toHaveURL(/login\?next=/)
+  expect(new URL(page.url()).searchParams.get('next')).toBe('/customer/preorders/' + first.batchCode)
 })

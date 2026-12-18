@@ -1,4 +1,4 @@
-/* /nha-dau-tu/quyet-toan/:id — Sao kê quyết toán của một Lô (GET /api/settlements/{id}): bốn số của tôi ở đầu, rồi bảng của Lô, rồi góp ý của tôi.
+/* /investor/settlements/:id — Sao kê quyết toán của một Lô (GET /api/settlements/{id}): bốn số của tôi ở đầu, rồi bảng của Lô, rồi góp ý của tôi.
    Góp ý trong hạn qua POST /api/settlements/{id}/feedback { content } (10 đến 1.000 ký tự, kèm căn cứ); gửi xong bảng chuyển sang chờ trả lời. */
 import { useState } from 'react'
 import { useParams } from 'react-router'
@@ -34,7 +34,7 @@ export default function SettlementDetailPage() {
         return (
           <>
             <OpHeading
-              crumb={<OpBack href="/nha-dau-tu/quyet-toan"><ArrowLeft size={16} /> Quyết toán</OpBack>}
+              crumb={<OpBack href="/investor/settlements"><ArrowLeft size={16} /> Quyết toán</OpBack>}
               title={s.batchTitle}
               description={`${s.batchCode}, lần tính ${s.revisionNo}`}
               action={

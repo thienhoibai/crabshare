@@ -70,7 +70,7 @@ export default function ForgotPasswordPage() {
             : <ArrowRight size={18} aria-hidden="true" />}
         </OpBtn>
       </form>
-      <Link className="auth-back-link" to="/dang-nhap">
+      <Link className="auth-back-link" to="/login">
         <ArrowLeft size={15} aria-hidden="true" /> Quay lại đăng nhập
       </Link>
     </AuthLayout>

@@ -1,8 +1,8 @@
-/* /qc/kiem-dau-vao/:receiptNo — Kiểm đầu vào một phiếu nhận hàng (BR-100, BR-101), làm bằng điện thoại ở trại.
+/* /qc/incoming/:receiptNo — Kiểm đầu vào một phiếu nhận hàng (BR-100, BR-101), làm bằng điện thoại ở trại.
    Mỗi con: lấy khối lượng từ trạm hoặc nhập từ cân ngoài rồi bấm Ghi. Độ trưởng thành là thông tin tuỳ chọn;
    năm điều kiện mặc định đạt, bấm vào ô nào thì ô đó thành không đạt. Con bị loại hỏi lại một lần.
    GET /api/goods-receipts/{no}; POST …/inspections (kết luận do máy chủ tính, con đạt được cấp mã cua nội bộ);
-   POST …/complete do chính Nhân viên kiểm phẩm được phân bấm. Mã Lô lấy từ ?lo= hoặc tra qua việc đang chờ của tôi. */
+   POST …/complete do chính Nhân viên kiểm phẩm được phân bấm. Mã Lô lấy từ ?batch= hoặc tra qua việc đang chờ của tôi. */
 import { useState, type FormEvent } from 'react'
 import { useParams, useSearchParams } from 'react-router'
 import { ArrowLeft, Check, CheckCircle2, X } from '../../shared/ui/icons'
@@ -68,9 +68,10 @@ function IncomingReceipt({ receiptNo }: { receiptNo: string }) {
     refetchInterval: receipt.data?.status === 'PendingVerification' ? 10_000 : false,
   })
   const tasks = useQcTasks()
-  const index = useIncomingReceipts(search.get('lo') ? undefined : tasks.data)
+  const batchParam = search.get('batch') ?? search.get('lo')
+  const index = useIncomingReceipts(batchParam ? undefined : tasks.data)
   const matchedTask = index.rows.find((r) => r.receipt?.receiptNo === receiptNo)?.task
-  const batchCode = search.get('lo') ?? matchedTask?.batchCode ?? null
+  const batchCode = batchParam ?? matchedTask?.batchCode ?? null
   const myTask = matchedTask ?? tasks.data?.find((t) => t.kind === 'IncomingInspection' && t.batchCode === batchCode)
   const batchPath = batchCode ? `/api/batches/${encodeURIComponent(batchCode)}` : null
   const batch = useBatchHead(batchCode)
@@ -256,7 +257,7 @@ function IncomingReceipt({ receiptNo }: { receiptNo: string }) {
         return (
           <div className="op-stack qc-intake-page">
             <OpHeading
-              crumb={<OpBack href="/qc/kiem-dau-vao"><ArrowLeft size={16} /> Kiểm đầu vào</OpBack>}
+              crumb={<OpBack href="/qc/incoming"><ArrowLeft size={16} /> Kiểm đầu vào</OpBack>}
               eyebrow={[batchCode && `Lô ${batchCode}`, batch.data && label('crabType', batch.data.crabType)].filter(Boolean).join(' · ') || 'Phiếu nhận hàng'}
               title={r.receiptNo}
               action={<>
