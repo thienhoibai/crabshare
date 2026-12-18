@@ -1,4 +1,4 @@
-/* /khach/thong-bao — Việc cần làm lấy từ đơn và chuyến giao. Thông báo góp vốn dùng API riêng khi có vai trò nhà đầu tư. */
+/* /customer/notifications — Việc cần làm lấy từ đơn và chuyến giao. Thông báo góp vốn dùng API riêng khi có vai trò nhà đầu tư. */
 import { useState } from 'react'
 import { BellRing, ChevronLeft, ChevronRight } from '../../shared/ui/icons'
 import type { NotificationPage } from '../../shared/api/api.gen'
@@ -29,7 +29,7 @@ export default function NotificationsPage() {
                 {data.items.map((n) => (
                   <OpRow
                     key={n.id}
-                    href={`/lo/${encodeURIComponent(n.batchCode)}`}
+                    href={`/batches/${encodeURIComponent(n.batchCode)}`}
                     media={<OpIcon tone="gold"><BellRing size={22} /></OpIcon>}
                     title={n.title}
                     sub={`Lô ${n.batchCode}`}

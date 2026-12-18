@@ -19,7 +19,7 @@ final webLauncherProvider = Provider<Future<bool> Function(Uri)>(
   (ref) => (uri) => launchUrl(uri, mode: LaunchMode.externalApplication),
 );
 
-String orderWebPath(String orderNo) => '/khach/don/${Uri.encodeComponent(orderNo)}';
+String orderWebPath(String orderNo) => '/customer/orders/${Uri.encodeComponent(orderNo)}';
 
 Future<void> openOnWeb(BuildContext context, WidgetRef ref, String path) async {
   final messenger = ScaffoldMessenger.of(context);

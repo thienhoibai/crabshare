@@ -1,4 +1,4 @@
-/* /nha-dau-tu/bieu-quyet — Các cuộc biểu quyết tập thể ở những Lô tôi đã chốt vốn (GET /api/batches/{code}/decisions cho từng Lô).
+/* /investor/decisions — Các cuộc biểu quyết tập thể ở những Lô tôi đã chốt vốn (GET /api/batches/{code}/decisions cho từng Lô).
    Biểu quyết qua POST /api/decisions/{decisionNo}/votes, nằm trong DecisionList. */
 import { useState } from 'react'
 import type { DecisionResponse } from '../../shared/api/api.gen'

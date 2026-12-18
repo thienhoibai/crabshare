@@ -1,4 +1,4 @@
-/* /nha-dau-tu — Tổng quan của nhà đầu tư: đầu trang chỉ có ba số tiền thật trên các Lô đã chốt vốn (BR-232) và việc cần làm; dưới là các Lô đã góp.
+/* /investor — Tổng quan của nhà đầu tư: đầu trang chỉ có ba số tiền thật trên các Lô đã chốt vốn (BR-232) và việc cần làm; dưới là các Lô đã góp.
    GET /api/investor/portfolio, /api/batches/{code}/money-summary, /api/batches/{code}/decisions, /api/me/contracts, /api/me/settlements,
    /api/me/contributions, /api/me/kyc. Không có số dự kiến hay ước tính nào (BR-219). */
 import { Sprout } from '../../shared/ui/icons'
@@ -34,21 +34,21 @@ export default function OverviewPage() {
   const todoFailed = todoSources.filter((q) => q.isError)
   const todos: (Todo & { deadline?: number })[] = [
     ...(kyc.data && kyc.data.verificationStatus !== 'Verified'
-      ? [{ title: 'Xác minh danh tính', sub: 'Cần có trước khi góp vốn', href: '/nha-dau-tu/ho-so', tone: 'danger' as const, deadline: 0 }]
+      ? [{ title: 'Xác minh danh tính', sub: 'Cần có trước khi góp vốn', href: '/investor/profile', tone: 'danger' as const, deadline: 0 }]
       : []),
     ...(contributions.data ?? [])
       .filter((c) => c.status === 'Reserved' && Date.parse(c.expiresAt) > Date.now())
       .map((c) => ({ title: `Chuyển khoản cho Lô ${c.batchCode}`, sub: `${formatVnd(c.amount)}, giữ chỗ tới ${formatDateTime(c.expiresAt)}`, href: contributeHref(c.batchCode), tone: 'warn' as const, deadline: Date.parse(c.expiresAt) })),
     ...(contracts.data ?? [])
       .filter((c) => awaitsSignature(c, 'Investor'))
-      .map((c) => ({ title: `Ký hợp đồng ${c.contractNo}`, sub: `Lô ${c.batchCode}, ${formatVnd(c.amount)}`, href: `/nha-dau-tu/hop-dong?id=${c.contractId}`, tone: 'gold' as const })),
+      .map((c) => ({ title: `Ký hợp đồng ${c.contractNo}`, sub: `Lô ${c.batchCode}, ${formatVnd(c.amount)}`, href: `/investor/contracts?id=${c.contractId}`, tone: 'gold' as const })),
     ...decisions
       .flatMap((q) => q.data ?? [])
       .filter((d) => d.canVote)
-      .map((d) => ({ title: `Biểu quyết ${d.decisionNo}: ${label('decisionKind', d.kind)}`, sub: `Lô ${d.batchCode}, hạn ${formatDateTime(d.closesAt)}`, href: portfolioHref(d.batchCode, 'bieu-quyet'), tone: 'gold' as const, deadline: Date.parse(d.closesAt) })),
+      .map((d) => ({ title: `Biểu quyết ${d.decisionNo}: ${label('decisionKind', d.kind)}`, sub: `Lô ${d.batchCode}, hạn ${formatDateTime(d.closesAt)}`, href: portfolioHref(d.batchCode, 'decisions'), tone: 'gold' as const, deadline: Date.parse(d.closesAt) })),
     ...(settlements.data ?? [])
       .filter((s) => s.feedbackOpen)
-      .map((s) => ({ title: `Xem bảng quyết toán Lô ${s.batchCode}`, sub: `Góp ý tới ${formatDateTime(s.feedbackDeadline)}`, href: `/nha-dau-tu/quyet-toan/${s.settlementId}`, tone: 'info' as const, deadline: s.feedbackDeadline ? Date.parse(s.feedbackDeadline) : undefined })),
+      .map((s) => ({ title: `Xem bảng quyết toán Lô ${s.batchCode}`, sub: `Góp ý tới ${formatDateTime(s.feedbackDeadline)}`, href: `/investor/settlements/${s.settlementId}`, tone: 'info' as const, deadline: s.feedbackDeadline ? Date.parse(s.feedbackDeadline) : undefined })),
   ]
   todos.sort((a, b) => (a.deadline ?? Number.MAX_SAFE_INTEGER) - (b.deadline ?? Number.MAX_SAFE_INTEGER))
 
@@ -57,7 +57,7 @@ export default function OverviewPage() {
       <OpHeading
         title={`Chào ${user?.fullName ?? 'bạn'}`}
         description="Theo dõi vốn góp và những việc cần xử lý."
-        action={<a className="rd-btn rd-btn--primary" href="/nha-dau-tu/lo"><Sprout size={17} /> Lô đang gọi vốn</a>}
+        action={<a className="rd-btn rd-btn--primary" href="/investor/batches"><Sprout size={17} /> Lô đang gọi vốn</a>}
       />
 
       <QueryView query={portfolio}>
@@ -93,7 +93,7 @@ export default function OverviewPage() {
             {page.items.length === 0 ? (
               <OpEmpty title="Bạn chưa góp vốn vào Lô nào">Chọn một Lô đang gọi vốn để bắt đầu.</OpEmpty>
             ) : (
-              <OpPanel title="Lô tôi đã góp" action={<a className="op-link" href="/nha-dau-tu/danh-muc">Xem tất cả</a>}>
+              <OpPanel title="Lô tôi đã góp" action={<a className="op-link" href="/investor/portfolio">Xem tất cả</a>}>
                 <div>
                   {page.items.map((p) => (
                     <OpRow

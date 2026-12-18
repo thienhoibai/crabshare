@@ -243,7 +243,7 @@ public class VnPayDatabaseTests(VnPayFixture fixture) : IClassFixture<VnPayFixtu
         Assert.Equal("300000000", query["vnp_Amount"]); // 3.000.000 đ nhân 100, không có phần thập phân
         Assert.Equal("VND", query["vnp_CurrCode"]);
         Assert.Equal($"Thanh toan {pending.Payment.ReferenceCode}", query["vnp_OrderInfo"]);
-        Assert.Equal($"{Origin}/thanh-toan/vnpay", query["vnp_ReturnUrl"]);
+        Assert.Equal($"{Origin}/payments/vnpay", query["vnp_ReturnUrl"]);
         Assert.Equal(url.TxnRef, query["vnp_TxnRef"]);
         // Lần đầu trong ngày: "Mã đơn hàng" trên VNPAY đúng bằng mã thanh toán trên CrabShare
         Assert.Equal(pending.Payment.ReferenceCode, url.TxnRef);
@@ -281,8 +281,8 @@ public class VnPayDatabaseTests(VnPayFixture fixture) : IClassFixture<VnPayFixtu
         var (_, fromStranger, _) = await UrlAsync(pending.Client, pending.Payment.ReferenceCode, origin: "https://trang-la.example");
         var (_, noOrigin, _) = await UrlAsync(pending.Client, pending.Payment.ReferenceCode, origin: null);
 
-        Assert.Equal("https://crabshare.vercel.app/thanh-toan/vnpay", ParseQuery(fromStranger!.PaymentUrl)["vnp_ReturnUrl"]);
-        Assert.Equal("https://crabshare.vercel.app/thanh-toan/vnpay", ParseQuery(noOrigin!.PaymentUrl)["vnp_ReturnUrl"]);
+        Assert.Equal("https://crabshare.vercel.app/payments/vnpay", ParseQuery(fromStranger!.PaymentUrl)["vnp_ReturnUrl"]);
+        Assert.Equal("https://crabshare.vercel.app/payments/vnpay", ParseQuery(noOrigin!.PaymentUrl)["vnp_ReturnUrl"]);
     }
 
     [Fact]

@@ -137,12 +137,12 @@ function ShipmentView({ s }: { s: ShipmentResponse }) {
           ))}</dl>}
           {s.traceCode && (
             <div className="os-qr">
-              <QRCodeSVG value={`${window.location.origin}/truy-xuat/${enc(s.traceCode)}`} size={168} level="M" marginSize={2} title={`Mã QR của đơn ${s.orderNo}`} />
+              <QRCodeSVG value={`${window.location.origin}/trace/${enc(s.traceCode)}`} size={168} level="M" marginSize={2} title={`Mã QR của đơn ${s.orderNo}`} />
               <small>Mã QR của đơn</small>
-              <a className="op-link os-noprint" href={`/truy-xuat/${enc(s.traceCode)}`} target="_blank" rel="noreferrer">Mở trang truy xuất</a>
+              <a className="op-link os-noprint" href={`/trace/${enc(s.traceCode)}`} target="_blank" rel="noreferrer">Mở trang truy xuất</a>
             </div>
           )}
-          {code && <a className="op-link os-noprint" href={batchHref(code, 'giao-hang')}>Lô {code}</a>}
+          {code && <a className="op-link os-noprint" href={batchHref(code, 'deliveries')}>Lô {code}</a>}
         </OpAside>
       </div>
     </>

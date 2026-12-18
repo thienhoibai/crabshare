@@ -24,10 +24,10 @@ const FILTERS: Record<Tab, (c: ContractSummary) => boolean> = {
 
 export default function ContractsPage() {
   const [params, setParams] = useSearchParams()
-  const id = Number(params.get('hd'))
+  const id = Number(params.get('id') ?? params.get('hd'))
   return id > 0
     ? <ContractDetail id={id} />
-    : <ContractList onOpen={(contractId) => setParams({ hd: String(contractId) })} />
+    : <ContractList onOpen={(contractId) => setParams({ id: String(contractId) })} />
 }
 
 function ContractList({ onOpen }: { onOpen: (id: number) => void }) {

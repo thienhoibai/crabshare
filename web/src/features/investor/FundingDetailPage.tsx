@@ -1,4 +1,4 @@
-/* /nha-dau-tu/lo/:code — Một Lô đang gọi vốn: số liệu gọi vốn, điều kiện của tôi, khoản tôi đang giữ chỗ (GET /api/funding/batches/{code})
+/* /investor/batches/:code — Một Lô đang gọi vốn: số liệu gọi vốn, điều kiện của tôi, khoản tôi đang giữ chỗ (GET /api/funding/batches/{code})
    và thông tin công khai của Lô kèm chi phí chuẩn theo nhóm (GET /api/batches/{code}). Việc chính của trang: nút góp vốn. */
 import { useParams } from 'react-router'
 import { ArrowLeft, HandCoins } from '../../shared/ui/icons'
@@ -29,7 +29,7 @@ export default function FundingDetailPage() {
         return (
           <>
             <OpHeading
-              crumb={<OpBack href="/nha-dau-tu/lo"><ArrowLeft size={16} /> Lô đang gọi vốn</OpBack>}
+              crumb={<OpBack href="/investor/batches"><ArrowLeft size={16} /> Lô đang gọi vốn</OpBack>}
               description={`${f.batchCode}, ${label('crabType', f.crabType)}, ${f.operatorName}`}
               title={f.title}
               action={<StatusBadge kind="batch" value={f.status} />}
@@ -132,7 +132,7 @@ export default function FundingDetailPage() {
                     <OpNote tone="info">Lô đã hết hạn hoặc đã chốt vốn.</OpNote>
                   )}
                   <p className="rd-muted" style={{ fontSize: 13 }}>Bạn có thể mất toàn bộ số tiền đã góp.</p>
-                  <a className="op-link" href={`/lo/${enc(f.batchCode)}`}>Trang công khai của Lô</a>
+                  <a className="op-link" href={`/batches/${enc(f.batchCode)}`}>Trang công khai của Lô</a>
                 </OpAside>
               </div>
             </div>

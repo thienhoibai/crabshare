@@ -71,7 +71,7 @@ export function TrancheTable({ rows, showBatch = false, empty = 'Chưa có đợ
                 {t.proposedAt ? <small className="os-sub">Chờ nhà hàng xác nhận lịch</small> : isOpen(t) && t.promisedAt && Date.parse(t.promisedAt) >= now && Date.parse(t.promisedAt) - now <= 48 * 3600000 && <small className="os-sub">Kiểm tra khả năng giao đúng hẹn</small>}
                 <span className="os-sub">Đặt lúc {formatDateTime(t.placedAt)}</span>
                 <span className="os-sub os-order-ref"><button type="button" className="os-order-link" aria-label={`Xem đơn ${t.orderNo}, đợt ${t.seq}`}
-                  onClick={e => { e.stopPropagation(); setDetailId(t.trancheId) }}>{t.orderNo}</button><br />Đợt {t.seq}{showBatch && <> · <a href={batchHref(t.batchCode, 'giao-hang')} onClick={e => e.stopPropagation()}>Lô {t.batchCode}</a></>}</span>
+                  onClick={e => { e.stopPropagation(); setDetailId(t.trancheId) }}>{t.orderNo}</button><br />Đợt {t.seq}{showBatch && <> · <a href={batchHref(t.batchCode, 'deliveries')} onClick={e => e.stopPropagation()}>Lô {t.batchCode}</a></>}</span>
               </>
             ),
           },

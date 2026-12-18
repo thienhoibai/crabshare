@@ -10,10 +10,10 @@ import { PUBLIC_PAGES, mockPublic } from './support/public'
 import { QC_PAGES, mockQc } from './support/qc'
 
 const QC_MENU: [prefix: string, label: string][] = [
-  ['/qc/kiem-dau-vao', 'Kiểm đầu vào'],
-  ['/qc/phan-hang', 'Duyệt phân hạng'],
-  ['/qc/tham-trai', 'Thăm trại giữa vụ'],
-  ['/qc/chuan', 'Chuẩn phân hạng'],
+  ['/qc/incoming', 'Kiểm đầu vào'],
+  ['/qc/grading', 'Duyệt phân hạng'],
+  ['/qc/site-visits', 'Thăm trại giữa vụ'],
+  ['/qc/standards', 'Chuẩn phân hạng'],
   ['/qc', 'Tất cả việc'],
 ]
 

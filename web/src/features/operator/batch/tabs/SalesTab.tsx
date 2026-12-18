@@ -57,7 +57,7 @@ export default function SalesTab({ code, batch }: BatchTabProps) {
               { label: 'Đã thu', value: formatVnd(orders.filter((o) => o.status === 'Completed').reduce((n, o) => n + o.totalAmount, 0)), tone: 'ok' },
             ]} />
 
-            {needVote && <OpNote tone="danger">Bên cam kết không mua. <a className="op-link" href={batchHref(code, 'tien')}>Mở biểu quyết bán phần dư</a></OpNote>}
+            {needVote && <OpNote tone="danger">Bên cam kết không mua. <a className="op-link" href={batchHref(code, 'money')}>Mở biểu quyết bán phần dư</a></OpNote>}
 
             {(canInvoice || canFinal) && (
               <div className="op-inline">

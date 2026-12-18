@@ -55,7 +55,7 @@ function nextStep(b: BatchResponse): Next {
       return {
         title: b.fundingDeadline ? `Đang gọi vốn tới ${formatDate(b.fundingDeadline)}` : 'Đang gọi vốn',
         stage: 2,
-        links: [{ tab: 'tien', text: 'Tiền của Lô' }],
+        links: [{ tab: 'money', text: 'Tiền của Lô' }],
       }
     case 'Sourcing':
       return b.hasHolding
@@ -63,16 +63,16 @@ function nextStep(b: BatchResponse): Next {
             title: 'Nhận cua và xếp vào hộp',
             stage: 3,
             links: [
-              { tab: 'nguon-cua', text: 'Nguồn cua' },
-              { tab: 'luu-nuoi', text: 'Lưu nuôi' },
+              { tab: 'sourcing', text: 'Nguồn cua' },
+              { tab: 'holding', text: 'Lưu nuôi' },
             ],
           }
         : {
             title: 'Nhận cua, phân hạng rồi giao',
             stage: 3,
             links: [
-              { tab: 'nguon-cua', text: 'Nguồn cua' },
-              { tab: 'thu-hoach', text: 'Phân hạng' },
+              { tab: 'sourcing', text: 'Nguồn cua' },
+              { tab: 'harvest', text: 'Phân hạng' },
             ],
           }
     case 'Stocked':
@@ -81,8 +81,8 @@ function nextStep(b: BatchResponse): Next {
         title: 'Chăm sóc và ghi nhật ký mỗi ngày',
         stage: 3,
         links: [
-          { tab: 'nhat-ky', text: 'Nhật ký' },
-          { tab: 'luu-nuoi', text: 'Lưu nuôi' },
+          { tab: 'logs', text: 'Nhật ký' },
+          { tab: 'holding', text: 'Lưu nuôi' },
         ],
       }
     case 'Harvesting':
@@ -90,8 +90,8 @@ function nextStep(b: BatchResponse): Next {
         title: 'Đo và phân hạng từng con',
         stage: 4,
         links: [
-          { tab: 'thu-hoach', text: 'Thu hoạch' },
-          { tab: 'giao-hang', text: 'Giao hàng' },
+          { tab: 'harvest', text: 'Thu hoạch' },
+          { tab: 'deliveries', text: 'Giao hàng' },
         ],
       }
     case 'Selling':
@@ -100,8 +100,8 @@ function nextStep(b: BatchResponse): Next {
         title: 'Bán và giao hàng',
         stage: 4,
         links: [
-          { tab: 'giao-hang', text: 'Giao hàng' },
-          { tab: 'ban-hang', text: 'Bán có hoá đơn' },
+          { tab: 'deliveries', text: 'Giao hàng' },
+          { tab: 'sales', text: 'Bán có hoá đơn' },
         ],
       }
     case 'ClosingNoStock':
@@ -109,18 +109,18 @@ function nextStep(b: BatchResponse): Next {
         title: 'Lô hết cua để giao sau kiểm phẩm',
         stage: 4,
         links: [
-          { tab: 'giao-hang', text: 'Xử lý đợt giao còn mở' },
-          { tab: 'tien', text: 'Theo dõi hoàn tiền và quyết toán' },
+          { tab: 'deliveries', text: 'Xử lý đợt giao còn mở' },
+          { tab: 'money', text: 'Theo dõi hoàn tiền và quyết toán' },
         ],
       }
     case 'Closed':
-      return { title: 'Lô đã đóng', stage: 5, links: [{ tab: 'tien', text: 'Quyết toán' }] }
+      return { title: 'Lô đã đóng', stage: 5, links: [{ tab: 'money', text: 'Quyết toán' }] }
     case 'Cancelled':
       return { title: 'Lô đã huỷ', stage: 0, links: [] }
     case 'Rejected':
       return { title: 'Lô bị Admin từ chối', stage: 0, links: [] }
     default:
-      return { title: 'Chờ quyết toán', stage: 5, links: [{ tab: 'tien', text: 'Quyết toán' }] }
+      return { title: 'Chờ quyết toán', stage: 5, links: [{ tab: 'money', text: 'Quyết toán' }] }
   }
 }
 
@@ -200,7 +200,7 @@ export default function OverviewTab({ code, batch: b }: BatchTabProps) {
                 </a>
               )}
               {b.canEdit && plan && (
-                <a className="rd-btn rd-btn--ghost" href={`${base}/edit?buoc=gui-duyet`}>
+                <a className="rd-btn rd-btn--ghost" href={`${base}/edit?step=review`}>
                   Gửi duyệt
                 </a>
               )}
@@ -348,7 +348,7 @@ export default function OverviewTab({ code, batch: b }: BatchTabProps) {
           </>
         )}
         {opened && b.status !== 'Cancelled' && (
-          <a className="rd-btn rd-btn--ghost rd-btn--block" href={`/lo/${encodeURIComponent(code)}`}>
+          <a className="rd-btn rd-btn--ghost rd-btn--block" href={`/batches/${encodeURIComponent(code)}`}>
             <ExternalLink size={16} /> Trang công khai
           </a>
         )}

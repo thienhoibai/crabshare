@@ -1,4 +1,4 @@
-﻿/* /dieu-khoan — Điều khoản sử dụng CrabShare. Nội dung bám Business Rule v1.5 và Phiếu FA26SE229 v1.7.
+﻿/* /terms — Điều khoản sử dụng CrabShare. Nội dung bám Business Rule v1.5 và Phiếu FA26SE229 v1.7.
    Đây là bản cho đồ án SEP490; chưa qua rà soát pháp lý và tích hợp thanh toán là môi trường thử nghiệm. */
 import { useEffect } from 'react'
 import SiteShell from '../../shared/layout/SiteShell'
@@ -158,7 +158,9 @@ export const TERMS_UPDATED = UPDATED
 export default function TermsPage() {
   // Mở bằng liên kết "Nguồn ảnh" ở chân trang chủ thì cuộn tới đúng mục (trang dựng sau khi tải nên trình duyệt không tự cuộn).
   useEffect(() => {
-    if (window.location.hash === '#nguon-anh') document.getElementById('nguon-anh')?.scrollIntoView()
+    if (window.location.hash === '#photo-credits' || window.location.hash === '#nguon-anh') {
+      document.getElementById('photo-credits')?.scrollIntoView()
+    }
   }, [])
   return (
     <SiteShell narrow>
@@ -170,7 +172,7 @@ export default function TermsPage() {
         </header>
         <TermsBody />
         {/* Ghi nguồn ảnh theo giấy phép của ảnh (CC BY-SA cần ghi tác giả, giấy phép và việc đã chỉnh sửa). Chân trang chủ dẫn tới đây. */}
-        <section id="nguon-anh" className="op-stack" style={{ gap: 8, scrollMarginTop: 96 }}>
+        <section id="photo-credits" className="op-stack" style={{ gap: 8, scrollMarginTop: 96 }}>
           <h2 style={{ fontSize: 18 }}>Nguồn ảnh minh hoạ</h2>
           <p>Ảnh minh hoạ loại cua từ Wikimedia Commons: Wibowo Djatmiko (giấy phép CC BY-SA 4.0, đã cắt và thu nhỏ), Judgefloro (CC0).</p>
           <p>Ảnh chủ trại ở trang chủ là ảnh minh hoạ lấy từ Pexels, không phải ảnh thật của chủ trại.</p>

@@ -16,8 +16,8 @@ export interface Me {
   operatorOnboardingPending?: boolean
 }
 
-export const PROFILE_SETUP_PATH = '/hoan-thien-ho-so'
-export const OPERATOR_REGISTRATION_PATH = '/dang-ky-ho-nuoi'
+export const PROFILE_SETUP_PATH = '/profile-setup'
+export const OPERATOR_REGISTRATION_PATH = '/register-operator'
 
 const STORAGE_KEY = 'crabshare-auth'
 const LOGOUT_AT_KEY = 'crabshare-logout-at'
@@ -254,9 +254,9 @@ export function homePathFor(user: Me): string {
   if (user.roles.includes('QcInspector')) return '/qc'
   if (user.roles.includes('OperatorMember')) return '/operator'
   if (user.operatorOnboardingPending) return OPERATOR_REGISTRATION_PATH
-  if (user.roles.includes('Investor')) return '/nha-dau-tu'
-  if (user.roles.includes('Customer')) return '/khach'
-  return '/lo'
+  if (user.roles.includes('Investor')) return '/investor'
+  if (user.roles.includes('Customer')) return '/customer'
+  return '/batches'
 }
 
 /** Kiểm tra đường dẫn ?next= có tương thích với vai trò tài khoản vừa đăng nhập / vừa tạo hay không. */
@@ -266,8 +266,8 @@ export function resolveNextPathFor(user: Me, next?: string | null): string {
   if (next && next.startsWith('/') && !next.startsWith('//')) {
     const isInvestor = user.roles.includes('Investor')
     const isOperator = user.roles.includes('OperatorMember')
-    if (isInvestor && (next.startsWith('/dang-ky-ho-nuoi') || next.startsWith('/operator'))) return homePathFor(user)
-    if (!isInvestor && next.startsWith('/nha-dau-tu')) return homePathFor(user)
+    if (isInvestor && (next.startsWith('/register-operator') || next.startsWith('/dang-ky-ho-nuoi') || next.startsWith('/operator'))) return homePathFor(user)
+    if (!isInvestor && (next.startsWith('/investor') || next.startsWith('/nha-dau-tu'))) return homePathFor(user)
     if (!isOperator && next.startsWith('/operator')) return homePathFor(user)
     return next
   }
@@ -277,8 +277,8 @@ export function resolveNextPathFor(user: Me, next?: string | null): string {
 /** Trang hồ sơ và bảo mật mặc định theo vai trò cao nhất của người dùng. */
 export function profilePathFor(user: Me): string {
   if (user.roles.includes('PlatformAdmin') || user.roles.includes('EvidenceReviewer')) return '/admin/profile'
-  if (user.roles.includes('QcInspector')) return '/qc/ho-so'
+  if (user.roles.includes('QcInspector')) return '/qc/profile'
   if (user.roles.includes('OperatorMember')) return '/operator/profile'
-  if (user.roles.includes('Investor')) return '/nha-dau-tu/ho-so'
-  return '/khach/ho-so'
+  if (user.roles.includes('Investor')) return '/investor/profile'
+  return '/customer/profile'
 }

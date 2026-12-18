@@ -1,4 +1,4 @@
-/* Mục "Thu hoạch và phân hạng" của một Lô (/operator/batches/:code/thu-hoach): bốn số phân hạng, bảng kết quả từng con,
+/* Mục "Thu hoạch và phân hạng" của một Lô (/operator/batches/:code/harvest): bốn số phân hạng, bảng kết quả từng con,
    bắt đầu thu hoạch, mở lượt đo ở trạm hoặc đo tay, các trạng thái của một lượt đo, nhập số đo tay và huỷ lượt đo. */
 import type { BatchResponse, MeasurementValuesRequest, OpenSessionRequest, SessionMeasurementsResponse } from '../src/shared/api/api.gen'
 import { expect, reply, signIn, test, type Page } from './support/app'
@@ -6,7 +6,7 @@ import {
   CODE, SESSION_NO, batch, batchOf, batchTabs, crabOf, decisionOf, decisions, deviceOf, fact, grading, measuredSession, measurementsOf, mockOperator, noDevReload, more, panel, sessionOf,
 } from './support/operator'
 
-const URL = `/operator/batches/${CODE}/thu-hoach`
+const URL = `/operator/batches/${CODE}/harvest`
 const SESSIONS = '/api/measurement-sessions'
 const SESSION = `${SESSIONS}/${SESSION_NO}`
 

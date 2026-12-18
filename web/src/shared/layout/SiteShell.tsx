@@ -17,7 +17,7 @@ export function SiteFooter() {
         <Logo />
         <nav aria-label="Liên kết cuối trang">
           {PUBLIC_NAV_LINKS.map((l) => <a key={l.href} href={l.href}>{l.label}</a>)}
-          <a href="/dang-nhap">Đăng nhập</a>
+          <a href="/login">Đăng nhập</a>
         </nav>
       </div>
       <p>Đồ án SEP490 · FA26SE229. Góp vốn có rủi ro, nền tảng không cam kết kết quả tài chính.</p>

@@ -1,4 +1,4 @@
-/* Các trang của cổng nhà đầu tư (/nha-dau-tu/…). Khung trang và menu do ConsoleLayout lo (nav.ts, khu investor). */
+/* Các trang của cổng nhà đầu tư (/investor/…). Khung trang và menu do ConsoleLayout lo (nav.ts, khu investor). */
 import { lazy } from 'react'
 import type { RouteObject } from 'react-router'
 import './investorPages.css'
@@ -17,16 +17,16 @@ const NotificationsPage = lazy(() => import('./NotificationsPage'))
 const ProfilePage = lazy(() => import('./ProfilePage'))
 
 export const investorRoutes: RouteObject[] = [
-  { path: '/nha-dau-tu', element: <OverviewPage /> },
-  { path: '/nha-dau-tu/lo', element: <FundingListPage /> },
-  { path: '/nha-dau-tu/lo/:code', element: <FundingDetailPage /> },
-  { path: '/nha-dau-tu/gop-von/:code', element: <ContributePage /> },
-  { path: '/nha-dau-tu/danh-muc', element: <PortfolioPage /> },
-  { path: '/nha-dau-tu/danh-muc/:code', element: <PortfolioDetailPage /> },
-  { path: '/nha-dau-tu/bieu-quyet', element: <DecisionsPage /> },
-  { path: '/nha-dau-tu/hop-dong', element: <ContractsPage /> },
-  { path: '/nha-dau-tu/quyet-toan', element: <SettlementsPage /> },
-  { path: '/nha-dau-tu/quyet-toan/:id', element: <SettlementDetailPage /> },
-  { path: '/nha-dau-tu/thong-bao', element: <NotificationsPage /> },
-  { path: '/nha-dau-tu/ho-so', element: <ProfilePage /> },
+  { path: '/investor', element: <OverviewPage /> },
+  { path: '/investor/batches', element: <FundingListPage /> },
+  { path: '/investor/batches/:code', element: <FundingDetailPage /> },
+  { path: '/investor/contribute/:code', element: <ContributePage /> },
+  { path: '/investor/portfolio', element: <PortfolioPage /> },
+  { path: '/investor/portfolio/:code', element: <PortfolioDetailPage /> },
+  { path: '/investor/decisions', element: <DecisionsPage /> },
+  { path: '/investor/contracts', element: <ContractsPage /> },
+  { path: '/investor/settlements', element: <SettlementsPage /> },
+  { path: '/investor/settlements/:id', element: <SettlementDetailPage /> },
+  { path: '/investor/notifications', element: <NotificationsPage /> },
+  { path: '/investor/profile', element: <ProfilePage /> },
 ]

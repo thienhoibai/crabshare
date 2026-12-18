@@ -70,8 +70,8 @@ export default function AuthLayout({
         <main className="auth-layout">
           <section className="auth-content" data-mode={layoutMode} data-narrow={isNarrow || undefined} aria-labelledby={titleId}>
             <nav className="auth-modes" aria-label="Đăng ký và đăng nhập">
-              {mode === 'register' ? <span aria-current="page">Đăng ký</span> : <Link to="/dang-ky">Đăng ký</Link>}
-              {mode === 'login' ? <span aria-current="page">Đăng nhập</span> : <Link to="/dang-nhap">Đăng nhập</Link>}
+              {mode === 'register' ? <span aria-current="page">Đăng ký</span> : <Link to="/register">Đăng ký</Link>}
+              {mode === 'login' ? <span aria-current="page">Đăng nhập</span> : <Link to="/login">Đăng nhập</Link>}
             </nav>
             <h1 className="auth-heading rd-h2" id={titleId}>{title}</h1>
             {children}

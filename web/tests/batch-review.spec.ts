@@ -223,7 +223,7 @@ test.describe('trang xét duyệt một Lô', () => {
     await expect(page.getByRole('tab')).toHaveText(['Tiến độ', 'Kiểm phẩm', 'Điều khoản', 'Chào giá2', 'Chi phí', 'Hợp đồng'])
     await expect(main(page).getByRole('link', { name: 'Gọi vốn' })).toHaveAttribute('href', '/admin/funding')
     await expect(main(page).getByRole('link', { name: 'Giải ngân' })).toHaveAttribute('href', '/admin/tranches')
-    await expect(main(page).getByRole('link', { name: 'Trang công khai' })).toHaveAttribute('href', `/lo/${code}`)
+    await expect(main(page).getByRole('link', { name: 'Trang công khai' })).toHaveAttribute('href', `/batches/${code}`)
 
     await page.getByRole('tab', { name: 'Chi phí' }).click()
     await expect(page.getByText('Đã khoá', { exact: true })).toBeVisible()

@@ -1,12 +1,12 @@
 import { confirmDeliveryPin } from './support/deliveryPin'
-/* /khach/dat-truoc/:code — khách đặt trước theo quy cách ở một Lô, tới bước chuyển cọc qua VietQR. */
+/* /customer/preorders/:code — khách đặt trước theo quy cách ở một Lô, tới bước chuyển cọc qua VietQR. */
 import type { PreorderRequest, SimulatePaymentRequest, WebhookResult } from '../src/shared/api/api.gen'
 import { aside, dateFromNow, expect, reply, signIn, test, vnd, type Api, type Page } from './support/app'
 import { depositRequest, mockCustomer, noDeliveries, orderDeposited, orderPending, sites } from './support/customer'
 import { party } from './support/investor'
 import { availabilityP, batchP, batchPNoOffers, explorePage } from './support/public'
 
-const URL = `/khach/dat-truoc/${batchP.batchCode}`
+const URL = `/customer/preorders/${batchP.batchCode}`
 const submit = (page: Page) => aside(page).getByRole('button', { name: 'Đặt trước' })
 
 test('giao xa cho phép chia đợt không bị chặn tiền tối thiểu và yêu cầu cam kết khi giao xa', async ({ page, api }) => {
@@ -52,16 +52,16 @@ async function open(page: Page, api: Api) {
 test('chọn lô và đặt trước trong cổng khách hàng', async ({ page, api }) => {
   mockCustomer(api)
   await signIn(page, 'Customer')
-  await page.goto('/khach')
+  await page.goto('/customer')
   const menu = page.getByRole('navigation', { name: 'Menu Khách hàng' })
   const catalog = menu.getByRole('link', { name: 'Lô nhận đặt trước' })
   await catalog.click()
-  await expect(page).toHaveURL(/\/khach\/lo$/)
+  await expect(page).toHaveURL(/\/customer\/batches$/)
   await expect(catalog).toHaveAttribute('aria-current', 'page')
   await expect(page.getByRole('link', { name: batchPNoOffers.title })).toHaveCount(0)
 
   await page.getByRole('link', { name: batchP.title }).click()
-  await expect(page).toHaveURL(new RegExp(`/khach/lo/${batchP.batchCode}$`))
+  await expect(page).toHaveURL(new RegExp(`/customer/batches/${batchP.batchCode}$`))
   await expect(catalog).toHaveAttribute('aria-current', 'page')
   await expect(page.getByText('Đơn tối thiểu 20 con')).toBeVisible()
   await expect(page.getByText('Đặt cọc 30% qua VietQR để giữ suất')).toBeVisible()
@@ -69,10 +69,10 @@ test('chọn lô và đặt trước trong cổng khách hàng', async ({ page, 
   await expect(page).toHaveURL(new RegExp(`${URL}$`))
   await expect(catalog).toHaveAttribute('aria-current', 'page')
   await expect(page.getByRole('heading', { name: 'Quy cách và số lượng' })).toBeVisible()
-  await expect(page.getByRole('link', { name: `Lô ${batchP.batchCode}`, exact: true })).toHaveAttribute('href', `/khach/lo/${batchP.batchCode}`)
+  await expect(page.getByRole('link', { name: `Lô ${batchP.batchCode}`, exact: true })).toHaveAttribute('href', `/customer/batches/${batchP.batchCode}`)
 })
 
-test('trên /khach/lo tự lọc theo ghim địa chỉ mặc định, cho xem tất cả và hiện MOQ cùng đặt cọc VietQR động', async ({ page, api }) => {
+test('trên /customer/batches tự lọc theo ghim địa chỉ mặc định, cho xem tất cả và hiện MOQ cùng đặt cọc VietQR động', async ({ page, api }) => {
   mockCustomer(api)
   const localBatch = { ...batchP, minOrderCrabs: 25, depositPct: 35, distanceKm: 18 }
   const farBatch = { ...batchP, batchCode: 'P-2612-99', title: 'Cua gạch ngoài bán kính', minOrderCrabs: 15, depositPct: 25, distanceKm: 280 }
@@ -82,7 +82,7 @@ test('trên /khach/lo tự lọc theo ghim địa chỉ mặc định, cho xem t
   })
 
   await signIn(page, 'Customer')
-  await page.goto('/khach/lo')
+  await page.goto('/customer/batches')
 
   await expect(page.getByText('Đang lọc theo điểm giao: Nhà hàng Biển Xanh')).toBeVisible()
   await expect(page.getByText('Tối thiểu 25 con')).toBeVisible()
@@ -109,7 +109,7 @@ test('trên điện thoại nhìn thấy nút đặt trước và nhập số l�
   mockCustomer(api)
   await signIn(page, 'Customer')
   await page.setViewportSize({ width: 390, height: 844 })
-  await page.goto(`/khach/lo/${batchP.batchCode}`)
+  await page.goto(`/customer/batches/${batchP.batchCode}`)
   const action = page.getByRole('main').getByRole('link', { name: 'Đặt trước', exact: true })
   await expect(action).toBeInViewport({ ratio: 1 })
   await action.click()
@@ -134,14 +134,14 @@ test('cổng khách hàng mở hồ sơ và thông báo ở góc phải', async 
   mockCustomer(api)
   api.get('/api/me/party', { ...party, legalName: 'Hồ sơ khách hàng thử' })
   await signIn(page, 'Customer')
-  await page.goto('/khach')
+  await page.goto('/customer')
   const menu = page.getByRole('navigation', { name: 'Menu Khách hàng' })
   await expect(menu.getByRole('link', { name: 'Hồ sơ', exact: true })).toHaveCount(0)
   await expect(menu.getByRole('link', { name: 'Thông báo', exact: true })).toHaveCount(0)
   await expect(page.locator('.o2-out')).toHaveCount(0)
   await page.getByRole('button', { name: /Tài khoản và hồ sơ người dùng/ }).click()
   await page.getByRole('menuitem', { name: /Hồ sơ cá nhân & bảo mật/ }).click()
-  await expect(page).toHaveURL(/\/khach\/ho-so$/)
+  await expect(page).toHaveURL(/\/customer\/profile$/)
   await expect(page.getByRole('heading', { name: 'Hồ sơ', level: 1 })).toBeVisible()
   await expect(page.getByRole('heading', { name: 'Hồ sơ khách hàng thử' })).toBeVisible()
 
@@ -153,7 +153,7 @@ test('cổng khách hàng mở hồ sơ và thông báo ở góc phải', async 
   await expect(page.getByRole('menuitem', { name: /Hồ sơ cá nhân & bảo mật/ })).toBeVisible()
   await page.keyboard.press('Escape')
   await page.getByRole('link', { name: 'Cảnh báo và thông báo' }).click()
-  await expect(page).toHaveURL(/\/khach\/thong-bao$/)
+  await expect(page).toHaveURL(/\/customer\/notifications$/)
   await expect(page.getByRole('heading', { name: 'Thông báo', level: 1 })).toBeVisible()
 })
 
@@ -225,7 +225,7 @@ test('đặt theo số con, chọn nơi nhận, gửi đơn, quét QR đặt c�
   await expect(page.getByText('Mã thử nghiệm, không chuyển tiền thật.')).toBeVisible()
   await expect(page.getByRole('timer')).toContainText('Mã hết hạn sau')
   await expect(aside(page)).toContainText(`Tiền cọc 30%${vnd(2_685_600)}`)
-  await expect(aside(page).getByRole('link', { name: 'Xem đơn' })).toHaveAttribute('href', `/khach/don/${orderPending.orderNo}`)
+  await expect(aside(page).getByRole('link', { name: 'Xem đơn' })).toHaveAttribute('href', `/customer/orders/${orderPending.orderNo}`)
   // Số tài khoản nằm sau bước "chuyển khoản thủ công".
   await expect(page.getByText('9704000000456')).toBeHidden()
   await page.getByRole('button', { name: 'Chuyển khoản thủ công' }).click()
@@ -235,7 +235,7 @@ test('đặt theo số con, chọn nơi nhận, gửi đơn, quét QR đặt c�
   // Tiền về (giả lập ngân hàng báo có): trang tự sang chi tiết đơn.
   await page.getByRole('button', { name: 'Giả lập đã chuyển khoản' }).click()
   const simulate: SimulatePaymentRequest = { referenceCode: 'CSD4M8T2' }
-  await expect(page).toHaveURL(new RegExp(`/khach/don/${orderPending.orderNo}$`))
+  await expect(page).toHaveURL(new RegExp(`/customer/orders/${orderPending.orderNo}$`))
   expect(api.sent('POST', '/api/dev/payments/simulate').map((c) => c.body)).toEqual([simulate])
   await expect(page.getByRole('status').filter({ hasText: 'Đã nhận tiền cọc.' })).toBeVisible()
   await expect(page.getByRole('heading', { name: `Đơn ${orderPending.orderNo}` })).toBeVisible()
@@ -425,7 +425,7 @@ test('Lô không còn nhận đặt trước thì không có form, chỉ dẫn v
   await signIn(page, 'Customer')
   await page.goto(URL)
   await expect(page.getByText('Lô này hiện không nhận đặt trước')).toBeVisible()
-  await expect(page.getByRole('link', { name: 'Xem Lô nhận đặt trước' })).toHaveAttribute('href', '/khach/lo')
+  await expect(page.getByRole('link', { name: 'Xem Lô nhận đặt trước' })).toHaveAttribute('href', '/customer/batches')
   await expect(page.getByRole('button', { name: 'Đặt trước' })).toHaveCount(0)
 })
 

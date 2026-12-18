@@ -356,7 +356,7 @@ public sealed class WorkflowEmailNotifier(
             {
                 var owner = await OwnerEmailAsync(c.OperatorId, ct);
                 if (owner is null) return;
-                var link = $"{BaseUrl()}/operator/contract?hd={contractId}";
+                var link = $"{BaseUrl()}/operator/contract?id={contractId}";
                 if (fullySigned)
                     await SendSafeAsync(owner, "Hợp đồng góp vốn", EmailTone.Success, "Đủ chữ ký",
                         $"[CrabShare] Nhà đầu tư {c.InvestorName} đã ký hợp đồng góp vốn Lô {code}",
@@ -374,7 +374,7 @@ public sealed class WorkflowEmailNotifier(
             {
                 var investor = await UserEmailAsync(c.InvestorId, ct);
                 if (investor is null) return;
-                var link = $"{BaseUrl()}/nha-dau-tu/hop-dong?id={contractId}";
+                var link = $"{BaseUrl()}/investor/contracts?id={contractId}";
                 if (fullySigned)
                     await SendSafeAsync(investor, "Hợp đồng góp vốn", EmailTone.Success, "Đủ chữ ký",
                         $"[CrabShare] Hợp đồng góp vốn Lô {code} đã đủ chữ ký",
@@ -468,9 +468,9 @@ public sealed class WorkflowEmailNotifier(
 
             var ctaPath = assignmentKind switch
             {
-                "IncomingInspection" => "/qc/kiem-dau-vao",
-                "GradingSession" or "SecondReview" => $"/qc/phan-hang/{Uri.EscapeDataString(batchCode)}",
-                "SiteVisit" => "/qc/tham-trai",
+                "IncomingInspection" => "/qc/incoming",
+                "GradingSession" or "SecondReview" => $"/qc/grading/{Uri.EscapeDataString(batchCode)}",
+                "SiteVisit" => "/qc/site-visits",
                 _ => "/qc",
             };
 
@@ -503,7 +503,7 @@ public sealed class WorkflowEmailNotifier(
         await SendSafeAsync(recipient, "Lịch giao hàng", EmailTone.Brand, "Đã lập chuyến",
             $"[CrabShare] Lịch giao đợt {seq}", "Trại đã lập chuyến giao",
             $"Nhà hàng hẹn nhận lúc {due.ToOffset(TimeSpan.FromHours(7)):HH:mm dd/MM/yyyy} (giờ Việt Nam).",
-            "Xem đơn", $"{BaseUrl()}/khach/don/{orderNo}", ct);
+            "Xem đơn", $"{BaseUrl()}/customer/orders/{orderNo}", ct);
     }
 
     public async Task NotifyScheduleAsync(long customerId, string orderNo, int seq, DateTimeOffset proposed, CancellationToken ct)
@@ -514,7 +514,7 @@ public sealed class WorkflowEmailNotifier(
         await SendSafeAsync(recipient, "Lịch giao hàng", EmailTone.Brand, "Đề nghị đổi lịch",
             $"[CrabShare] Đề nghị đổi lịch đợt {seq}", "Trại đề nghị giờ giao mới",
             $"Giờ đề nghị {time:HH:mm dd/MM/yyyy} (giờ Việt Nam). Mở đơn để xem lý do và trả lời.",
-            "Xem lịch giao", $"{BaseUrl()}/khach/don/{orderNo}", ct);
+            "Xem lịch giao", $"{BaseUrl()}/customer/orders/{orderNo}", ct);
     }
 
     public async Task NotifyShipmentDispatchedAsync(long customerId, string orderNo, string shipmentNo, string batchCode, int totalCrabs,
@@ -532,7 +532,7 @@ public sealed class WorkflowEmailNotifier(
                 $"[CrabShare] Chuyến giao {shipDisplay} (Đơn {orderDisplay}) đã xuất kho",
                 $"Đơn hàng {orderDisplay} của bạn đang trên đường giao",
                 $"Chuyến giao {shipDisplay} từ Lô {code} đã xuất kho với {totalCrabs:N0} con ({totalKg:0.###} kg cân xuất). Vui lòng chú ý điện thoại nhận hàng.",
-                "Theo dõi đơn hàng", $"{BaseUrl()}/orders", ct);
+                "Theo dõi đơn hàng", $"{BaseUrl()}/customer", ct);
         }
         catch (Exception ex)
         {
@@ -555,7 +555,7 @@ public sealed class WorkflowEmailNotifier(
                 $"[CrabShare] Mời xác nhận biên bản nghiệm thu {shipDisplay} — Đơn {orderDisplay}",
                 $"Vui lòng xác nhận biên bản nghiệm thu chuyến giao {shipDisplay}",
                 $"Đơn hàng {orderDisplay} (Lô {code}) đã được ghi nhận bàn giao: {acceptedCrabs:N0} con chấp nhận ({acceptedKg:0.###} kg). Hãy kiểm tra và bấm xác nhận nghiệm thu trên CrabShare.",
-                "Xác nhận nghiệm thu", $"{BaseUrl()}/orders", ct);
+                "Xác nhận nghiệm thu", $"{BaseUrl()}/customer", ct);
         }
         catch (Exception ex)
         {
@@ -583,7 +583,7 @@ public sealed class WorkflowEmailNotifier(
                     $"[CrabShare] Phản hồi khiếu nại {claimDisplay} — Đơn {orderDisplay}",
                     $"Hộ nuôi đã phản hồi khiếu nại {claimDisplay}",
                     $"{outcomeText}. Phản hồi: {note}. Vui lòng vào xác nhận đồng ý hoặc chuyển Admin giải quyết.",
-                    "Xem khiếu nại", $"{BaseUrl()}/orders", ct);
+                    "Xem khiếu nại", $"{BaseUrl()}/customer", ct);
                 return;
             }
 
@@ -600,7 +600,7 @@ public sealed class WorkflowEmailNotifier(
                         $"[CrabShare] Kết quả xử lý khiếu nại {claimDisplay} — Đơn {orderDisplay}",
                         $"Admin đã ra quyết định cuối cho khiếu nại {claimDisplay}",
                         $"Kết quả: {decisionVi}. Lý do: {note}.",
-                        "Xem chi tiết đơn hàng", $"{BaseUrl()}/orders", ct);
+                        "Xem chi tiết đơn hàng", $"{BaseUrl()}/customer", ct);
                 }
 
                 if (operatorId is { } opId && await OwnerEmailAsync(opId, ct) is { } owner)
@@ -683,7 +683,7 @@ public sealed class WorkflowEmailNotifier(
                     _ => (EmailTone.Brand, $"[CrabShare] Lịch thu hoạch Lô {code}", $"Lô {code}", reason.Trim()),
                 };
                 await SendManySafeAsync(await BatchInvestorEmailsAsync(n.BatchId, useConfirmedContributions: false, ct), "Lịch thu hoạch", tone,
-                    "Cập nhật Lô", subject, heading, detail, "Xem Lô", $"{BaseUrl()}/nha-dau-tu/danh-muc/{Uri.EscapeDataString(n.BatchCode)}", ct);
+                    "Cập nhật Lô", subject, heading, detail, "Xem Lô", $"{BaseUrl()}/investor/portfolio/{Uri.EscapeDataString(n.BatchCode)}", ct);
             }
 
             if (n.ToBuyers)
@@ -699,7 +699,7 @@ public sealed class WorkflowEmailNotifier(
                     _ => ($"[CrabShare] Cập nhật Lô {code}", $"Lô {code}", reason.Trim()),
                 };
                 await SendManySafeAsync(await PreorderCustomerEmailsAsync(n.BatchId, ct), "Đơn đặt trước", EmailTone.Warning, "Đổi lịch hàng",
-                    subject, heading, detail, "Xem đơn hàng", $"{BaseUrl()}/khach", ct);
+                    subject, heading, detail, "Xem đơn hàng", $"{BaseUrl()}/customer", ct);
             }
         }
         catch (Exception ex)

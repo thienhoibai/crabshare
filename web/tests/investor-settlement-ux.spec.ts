@@ -22,19 +22,19 @@ for (const scenario of [
       lines: [{ ...settlementDone.lines[0], payoutStatus: scenario.payout }],
     }
     api.get('/api/settlements/31', statement)
-    await page.goto('/nha-dau-tu/quyet-toan/31', { waitUntil: 'domcontentloaded' })
+    await page.goto('/investor/settlements/31', { waitUntil: 'domcontentloaded' })
     await expect(fact(page, scenario.amountLabel)).toContainText(vnd(21_757_500))
     if (scenario.payout !== 'Succeeded') await expect(page.getByText('Tôi thực nhận', { exact: true })).toHaveCount(0)
   })
 }
 
 test('mở bảng quyết toán bằng liên kết và phím Enter trên desktop', async ({ page }) => {
-  await page.goto('/nha-dau-tu/quyet-toan', { waitUntil: 'domcontentloaded' })
+  await page.goto('/investor/settlements', { waitUntil: 'domcontentloaded' })
   const link = page.locator('.inv-settlement-table').getByRole('link', { name: /Cua gạch Đầm Dơi tháng 9/ })
-  await expect(link).toHaveAttribute('href', '/nha-dau-tu/quyet-toan/31')
+  await expect(link).toHaveAttribute('href', '/investor/settlements/31')
   await link.focus()
   await page.keyboard.press('Enter')
-  await expect(page).toHaveURL(/\/nha-dau-tu\/quyet-toan\/31$/)
+  await expect(page).toHaveURL(/\/investor\/settlements\/31$/)
   await expect(page.getByRole('heading', { name: settlementDone.batchTitle, level: 1 })).toBeVisible()
 })
 
@@ -42,7 +42,7 @@ test('trên điện thoại đọc đủ tên lô, số tiền theo bảng và m
   const proposed: SettlementSummary = { ...settlementPaid, status: 'Proposed', feedbackOpen: true, feedbackDeadline: daysFromNow(5) }
   api.get('/api/me/settlements', [proposed])
   await page.setViewportSize({ width: 390, height: 844 })
-  await page.goto('/nha-dau-tu/quyet-toan', { waitUntil: 'domcontentloaded' })
+  await page.goto('/investor/settlements', { waitUntil: 'domcontentloaded' })
   const card = page.locator('.inv-settlement-list').getByRole('listitem')
   await expect(card).toBeVisible()
   await expect(card.getByRole('heading', { name: settlementPaid.batchTitle })).toBeVisible()
@@ -52,5 +52,5 @@ test('trên điện thoại đọc đủ tên lô, số tiền theo bảng và m
   await expect(page.locator('.inv-settlement-table')).toBeHidden()
   expect(await card.evaluate((element) => element.scrollWidth <= element.clientWidth)).toBe(true)
   await card.getByRole('link', { name: 'Xem quyết toán' }).click()
-  await expect(page).toHaveURL(/\/nha-dau-tu\/quyet-toan\/31$/)
+  await expect(page).toHaveURL(/\/investor\/settlements\/31$/)
 })

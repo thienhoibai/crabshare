@@ -195,7 +195,7 @@ export default function BatchCard({
         <div className="farm-actions">
           <a
             className="rd-btn rd-btn--sm rd-btn--ghost"
-            href={nearHarvest ? `${href}/thu-hoach` : batch.hasHolding ? '/operator/boxes' : href}
+            href={nearHarvest ? `${href}/harvest` : batch.hasHolding ? '/operator/boxes' : href}
           >
             {nearHarvest ? 'Mở lượt đo' : batch.hasHolding ? 'Xem hộp' : 'Chi tiết lô'}
           </a>

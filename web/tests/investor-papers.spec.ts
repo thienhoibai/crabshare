@@ -1,5 +1,5 @@
-/* Ba trang giấy tờ của nhà đầu tư: /nha-dau-tu/bieu-quyet (biểu quyết tập thể của các Lô đã chốt vốn), /nha-dau-tu/hop-dong (hợp đồng góp vốn),
-   /nha-dau-tu/quyet-toan và /nha-dau-tu/quyet-toan/:id (bảng quyết toán đã công bố, góp ý trong hạn). */
+/* Ba trang giấy tờ của nhà đầu tư: /investor/decisions (biểu quyết tập thể của các Lô đã chốt vốn), /investor/contracts (hợp đồng góp vốn),
+   /investor/settlements và /investor/settlements/:id (bảng quyết toán đã công bố, góp ý trong hạn). */
 import type { ContractResponse, ContractSummary, DecisionResponse, SettlementFeedbackRequest, SettlementResponse, SettlementSummary } from '../src/shared/api/api.gen'
 import { daysFromNow, expect, reply, signIn, test, vnd } from './support/app'
 import {
@@ -22,7 +22,7 @@ test.describe('biểu quyết', () => {
       decisions = [decisionPassed, voted]
       return voted
     })
-    await page.goto('/nha-dau-tu/bieu-quyet')
+    await page.goto('/investor/decisions')
     await expect(page.getByRole('heading', { name: 'Biểu quyết', level: 1 })).toBeVisible()
 
     // Mục Đang mở đếm số cuộc tôi còn được bỏ phiếu; tên Lô nằm trong tiêu đề từng cuộc.
@@ -55,7 +55,7 @@ test.describe('biểu quyết', () => {
 
   test('một Lô không tải được biểu quyết thì báo số Lô lỗi; không có cuộc nào thì nói rõ', async ({ page, api }) => {
     api.get(`/api/batches/${RUN}/decisions`, () => reply(500, { status: 500, detail: 'Máy chủ đang bận.' }))
-    await page.goto('/nha-dau-tu/bieu-quyet')
+    await page.goto('/investor/decisions')
     await expect(page.getByText('Chưa tải được biểu quyết của 1 Lô.')).toBeVisible()
     await expect(page.getByText('Không có cuộc biểu quyết nào đang mở')).toBeVisible()
     await page.getByRole('tab', { name: 'Đã kết thúc' }).click()
@@ -74,7 +74,7 @@ test.describe('hợp đồng', () => {
       list = contracts.map((c) => (c.contractId === 731 ? signed : c))
       return (detail = contractDetail(signed))
     })
-    await page.goto('/nha-dau-tu/hop-dong')
+    await page.goto('/investor/contracts')
     await expect(page.getByRole('heading', { name: 'Hợp đồng', level: 1 })).toBeVisible()
 
     const rows = page.getByRole('row').filter({ has: page.getByRole('cell') })
@@ -105,7 +105,7 @@ test.describe('hợp đồng', () => {
 
     // Ký xong hợp đồng vẫn mở (được ghim lên ?id=) để thấy kết quả, dù không còn là hợp đồng chờ tôi ký.
     await expect(signing).toHaveCount(0)
-    await expect(page).toHaveURL(/\/nha-dau-tu\/hop-dong\?id=731$/)
+    await expect(page).toHaveURL(/\/investor\/contracts\?id=731$/)
     await expect(viewer.getByRole('listitem')).toHaveText([/Người nuôi.*Đã ký/, /Nhà đầu tư: Lê Minh Khôi.*Đã ký/])
     await expect(viewer.getByText(/^Hợp đồng đủ chữ ký hai Bên/)).toBeVisible()
     await expect(viewer.getByRole('button', { name: 'Xác nhận ký' })).toHaveCount(0)
@@ -115,7 +115,7 @@ test.describe('hợp đồng', () => {
   })
 
   test('?id= mở đúng hợp đồng đã đủ chữ ký; bấm Xem đổi hợp đồng; tải PDF qua endpoint cần đăng nhập', async ({ page, api }) => {
-    await page.goto('/nha-dau-tu/hop-dong?id=412')
+    await page.goto('/investor/contracts?id=412')
     const viewer = panel(page, 'Hợp đồng HD-2610-0412')
     await expect(fact(viewer, 'Lô')).toContainText(RUN)
     await expect(viewer.getByRole('listitem')).toHaveText([/Người nuôi: HTX Năm Căn.*Đã ký/, /Nhà đầu tư: Lê Minh Khôi.*Đã ký/])
@@ -126,7 +126,7 @@ test.describe('hợp đồng', () => {
     await expect(technical.getByText('f6'.repeat(32))).toHaveCount(0) // không hiện mã băm
 
     await page.getByRole('row').filter({ hasText: 'HD-2610-0415' }).getByRole('button', { name: 'Xem', exact: true }).click()
-    await expect(page).toHaveURL(/\/nha-dau-tu\/hop-dong\?id=415$/)
+    await expect(page).toHaveURL(/\/investor\/contracts\?id=415$/)
     await expect(panel(page, 'Hợp đồng HD-2610-0415')).toBeVisible()
 
     const download = page.waitForEvent('download')
@@ -138,9 +138,9 @@ test.describe('hợp đồng', () => {
 
   test('chưa có hợp đồng nào thì dẫn sang Lô đang gọi vốn', async ({ page, api }) => {
     api.get('/api/me/contracts', [])
-    await page.goto('/nha-dau-tu/hop-dong')
+    await page.goto('/investor/contracts')
     await expect(page.getByText('Bạn chưa có hợp đồng nào')).toBeVisible()
-    await expect(page.getByRole('main').getByRole('link', { name: 'Xem Lô đang gọi vốn' })).toHaveAttribute('href', '/nha-dau-tu/lo')
+    await expect(page.getByRole('main').getByRole('link', { name: 'Xem Lô đang gọi vốn' })).toHaveAttribute('href', '/investor/batches')
     expect(api.sent('GET', /^\/api\/contracts\//)).toEqual([])
   })
 })
@@ -159,7 +159,7 @@ test.describe('quyết toán', () => {
 
   test('danh sách bảng quyết toán đã công bố; bấm một dòng để mở bảng', async ({ page, api }) => {
     api.get('/api/me/settlements', [proposedRow, settlementPaid])
-    await page.goto('/nha-dau-tu/quyet-toan')
+    await page.goto('/investor/settlements')
     await expect(page.getByRole('heading', { name: 'Quyết toán', level: 1 })).toBeVisible()
     await expect(page.getByRole('columnheader')).toHaveText(['Lô', 'Trạng thái', 'Phần của tôi', 'Góp ý'])
 
@@ -174,18 +174,18 @@ test.describe('quyết toán', () => {
     await expect(rows.nth(1)).toContainText(vnd(21_757_500))
 
     await rows.nth(1).click()
-    await expect(page).toHaveURL(/\/nha-dau-tu\/quyet-toan\/31$/)
+    await expect(page).toHaveURL(/\/investor\/settlements\/31$/)
     await expect(page.getByRole('heading', { name: closed.batch.title, level: 1 })).toBeVisible()
   })
 
   test('chưa có bảng nào được công bố', async ({ page, api }) => {
     api.get('/api/me/settlements', [])
-    await page.goto('/nha-dau-tu/quyet-toan')
+    await page.goto('/investor/settlements')
     await expect(page.getByText('Chưa có bảng quyết toán nào được công bố')).toBeVisible()
   })
 
   test('sao kê đã chi trả: bốn số của tôi, các bước tính của Lô và dòng của tôi; hết hạn thì không còn góp ý', async ({ page, api }) => {
-    await page.goto('/nha-dau-tu/quyet-toan/31')
+    await page.goto('/investor/settlements/31')
     await expect(page.getByRole('heading', { name: closed.batch.title, level: 1 })).toBeVisible()
     await expect(page.getByText(`${DONE}, lần tính 1`)).toBeVisible()
     await expect(page.getByRole('main').getByText('Đã chi trả', { exact: true })).toBeVisible()
@@ -227,7 +227,7 @@ test.describe('quyết toán', () => {
       ...proposed, status: 'Disputed',
       feedback: [{ feedbackId: 77, authorName: investor.fullName, content: (call.body as SettlementFeedbackRequest).content, status: 'Open', response: null, createdAt: daysFromNow(0), respondedAt: null, isMine: true }],
     }))
-    await page.goto('/nha-dau-tu/quyet-toan/32')
+    await page.goto('/investor/settlements/32')
     await expect(page.getByText(`Góp ý tới ${viDateTime(proposed.feedbackDeadline!)}`)).toBeVisible()
     await expect(page.getByRole('main').getByText('Đang lấy góp ý', { exact: true })).toBeVisible()
     await expect(fact(page, 'Chi trả')).toContainText('Chưa chi')
@@ -255,12 +255,12 @@ test.describe('quyết toán', () => {
   })
 
   test('đường dẫn sai hoặc bảng không thuộc về tôi: báo lỗi, không dựng số mẫu', async ({ page, api }) => {
-    await page.goto('/nha-dau-tu/quyet-toan/abc')
+    await page.goto('/investor/settlements/abc')
     await expect(page.getByText('Đường dẫn bảng quyết toán không hợp lệ.')).toBeVisible()
     expect(api.calls).toEqual([])
 
     api.get('/api/settlements/999', () => reply(404, { status: 404, detail: 'Không tìm thấy bảng quyết toán.' }))
-    await page.goto('/nha-dau-tu/quyet-toan/999')
+    await page.goto('/investor/settlements/999')
     await expect(page.getByRole('alert')).toContainText('Không tìm thấy bảng quyết toán.')
     await expect(page.getByText('Tôi thực nhận')).toHaveCount(0)
   })

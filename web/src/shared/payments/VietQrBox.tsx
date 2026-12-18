@@ -96,7 +96,7 @@ export function VietQrBox({ payment, status = 'Pending', onExpire, manualLabel }
   )
 }
 
-/** Trả qua cổng VNPay: bấm nút thì trình duyệt sang VNPay; trả xong VNPay đưa khách về trang kết quả (/thanh-toan/vnpay). */
+/** Trả qua cổng VNPay: bấm nút thì trình duyệt sang VNPay; trả xong VNPay đưa khách về trang kết quả (/payments/vnpay). */
 function VnPayPanel({ payment, timer }: { payment: VietQrInfo; timer: string }) {
   const checkout = useVnPayCheckout()
   return (

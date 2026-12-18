@@ -29,7 +29,7 @@ export const useBatchHead = (code: string | null | undefined) =>
   useGet<BatchHead>(code ? `/api/batches/${encodeURIComponent(code)}` : null, undefined, { staleTime: 300_000, retry: false })
 
 export const receiptHref = (receiptNo: string, batchCode: string) =>
-  `/qc/kiem-dau-vao/${encodeURIComponent(receiptNo)}?lo=${encodeURIComponent(batchCode)}`
+  `/qc/incoming/${encodeURIComponent(receiptNo)}?batch=${encodeURIComponent(batchCode)}`
 
 export interface ReceiptTask { task: QcTaskResponse; receipt: GoodsReceiptResponse | null }
 

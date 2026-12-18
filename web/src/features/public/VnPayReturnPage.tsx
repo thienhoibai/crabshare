@@ -1,4 +1,4 @@
-/* Trang VNPay đưa khách về sau khi trả tiền (vnp_ReturnUrl = /thanh-toan/vnpay).
+/* Trang VNPay đưa khách về sau khi trả tiền (vnp_ReturnUrl = /payments/vnpay).
    Gửi nguyên các tham số vnp_* cho máy chủ kiểm chữ ký và ghi nhận, rồi đưa khách thẳng về trang đang làm dở kèm thông báo:
    trả xong một khoản góp vốn thì mở bước hợp đồng của trang góp vốn; trả chưa xong thì về đúng trang cũ để trả lại.
    Chỉ dừng ở trang này khi không kiểm được kết quả, chữ ký sai, hoặc không biết khách đi từ trang nào. */
@@ -13,10 +13,10 @@ import { OpEmpty, OpLoading, formatVnd, toast } from '../../shared/ui/console'
 
 /** Trả xong khoản góp vốn thì việc kế tiếp là ký hợp đồng: mở thẳng bước đó (thay bước đang mở, nếu có). */
 export function backAfterVnPay(stored: string, paid: boolean): string {
-  if (!paid || !stored.startsWith('/nha-dau-tu/gop-von/')) return stored
+  if (!paid || !(stored.startsWith('/investor/contribute/') || stored.startsWith('/nha-dau-tu/gop-von/'))) return stored
   const [path, query = ''] = stored.split('?')
   const params = new URLSearchParams(query)
-  params.set('buoc', 'hop-dong')
+  params.set('step', 'contract')
   return `${path}?${params.toString()}`
 }
 

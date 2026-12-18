@@ -1,5 +1,5 @@
 import { lazy, Suspense, useEffect } from 'react'
-import { createBrowserRouter, Navigate, Outlet, useLocation, useNavigate, type RouteObject } from 'react-router'
+import { createBrowserRouter, Navigate, Outlet, useLocation, useNavigate, useParams, type RouteObject } from 'react-router'
 import { RequireRole } from '../shared/auth/RequireRole'
 import { profilePathFor, useAuthStore } from '../shared/auth/authStore'
 import SiteShell from '../shared/layout/SiteShell'
@@ -19,12 +19,12 @@ import { qcRoutes } from '../features/qc/routes'
 
 /*
  * BẢN ĐỒ TRANG CỦA WEB (BR v1.5).
- *   Công khai      /, /lo, /lo/:code, /chuan-phan-hang, /truy-xuat/:traceCode      features/public/routes.tsx
- *   Khách hàng     /khach/…                                                         features/customer/routes.tsx
- *   Nhà đầu tư     /nha-dau-tu/…                                                    features/investor/routes.tsx
- *   Người nuôi     /operator/…                                                      features/operator/routesA.tsx, routesB.tsx
- *   Kiểm phẩm      /qc/…                                                            features/qc/routes.tsx
- *   Quản trị       /admin/…                                                         features/admin/routesA.tsx, routesB.tsx
+ *   Công khai      /, /batches, /batches/:code, /grading-standards, /trace/:traceCode  features/public/routes.tsx
+ *   Khách hàng     /customer/…                                                         features/customer/routes.tsx
+ *   Nhà đầu tư     /investor/…                                                         features/investor/routes.tsx
+ *   Người nuôi     /operator/…                                                         features/operator/routesA.tsx, routesB.tsx
+ *   Kiểm phẩm      /qc/…                                                               features/qc/routes.tsx
+ *   Quản trị       /admin/…                                                            features/admin/routesA.tsx, routesB.tsx
  * Thêm trang mới: tạo component trong feature, thêm một dòng vào tệp routes của cổng đó, và một mục menu trong
  * shared/ui/console/nav.ts nếu trang cần có trên menu. Trang trong một cổng chỉ trả về nội dung; khung (menu trái,
  * thanh trên) do ConsoleLayout lo.
@@ -73,9 +73,69 @@ function useInternalLinks() {
 
 function ProfileRedirect() {
   const user = useAuthStore((s) => s.user)
-  if (!user) return <Navigate to="/dang-nhap" replace />
+  if (!user) return <Navigate to="/login" replace />
   return <Navigate to={profilePathFor(user)} replace />
 }
+
+/** Giữ lại query và hash khi chuyển hướng từ đường dẫn tiếng Việt bản cũ (email đã gửi, mã QR đã in, VNPay ReturnUrl). */
+function RedirectTo({ to }: { to: string }) {
+  const { search, hash } = useLocation()
+  const params = useParams()
+  const resolved = to.replace(/:([a-zA-Z0-9_]+)/g, (_, k: string) => encodeURIComponent(params[k] ?? ''))
+  return <Navigate to={`${resolved}${search}${hash}`} replace />
+}
+
+const LEGACY_REDIRECTS: [string, string][] = [
+  ['/dang-nhap', '/login'],
+  ['/dang-ky', '/register'],
+  ['/quen-mat-khau', '/forgot-password'],
+  ['/dat-lai-mat-khau', '/reset-password'],
+  ['/hoan-thien-ho-so', '/profile-setup'],
+  ['/dang-ky-ho-nuoi', '/register-operator'],
+  ['/ho-so', '/profile'],
+  ['/lo', '/batches'],
+  ['/lo/:code', '/batches/:code'],
+  ['/chuan-phan-hang', '/grading-standards'],
+  ['/truy-xuat/:traceCode', '/trace/:traceCode'],
+  ['/dieu-khoan', '/terms'],
+  ['/thanh-toan/vnpay', '/payments/vnpay'],
+  ['/khach', '/customer'],
+  ['/khach/lo', '/customer/batches'],
+  ['/khach/lo/:code', '/customer/batches/:code'],
+  ['/khach/mua-truc-tiep', '/customer/direct-sales'],
+  ['/khach/dat-truoc/:code', '/customer/preorders/:code'],
+  ['/khach/don/:orderNo', '/customer/orders/:orderNo'],
+  ['/khach/giao-hang', '/customer/deliveries'],
+  ['/khach/dia-diem', '/customer/sites'],
+  ['/khach/ho-so', '/customer/profile'],
+  ['/khach/thong-bao', '/customer/notifications'],
+  ['/nha-dau-tu', '/investor'],
+  ['/nha-dau-tu/lo', '/investor/batches'],
+  ['/nha-dau-tu/lo/:code', '/investor/batches/:code'],
+  ['/nha-dau-tu/gop-von/:code', '/investor/contribute/:code'],
+  ['/nha-dau-tu/danh-muc', '/investor/portfolio'],
+  ['/nha-dau-tu/danh-muc/:code', '/investor/portfolio/:code'],
+  ['/nha-dau-tu/bieu-quyet', '/investor/decisions'],
+  ['/nha-dau-tu/hop-dong', '/investor/contracts'],
+  ['/nha-dau-tu/quyet-toan', '/investor/settlements'],
+  ['/nha-dau-tu/quyet-toan/:id', '/investor/settlements/:id'],
+  ['/nha-dau-tu/thong-bao', '/investor/notifications'],
+  ['/nha-dau-tu/ho-so', '/investor/profile'],
+  ['/qc/kiem-dau-vao', '/qc/incoming'],
+  ['/qc/kiem-dau-vao/:receiptNo', '/qc/incoming/:receiptNo'],
+  ['/qc/phan-hang', '/qc/grading'],
+  ['/qc/phan-hang/:batchCode', '/qc/grading/:batchCode'],
+  ['/qc/tham-trai', '/qc/site-visits'],
+  ['/qc/tham-trai/:assignmentId', '/qc/site-visits/:assignmentId'],
+  ['/qc/chuan', '/qc/standards'],
+  ['/qc/ho-so', '/qc/profile'],
+  ['/cua-hang/*', '/batches'],
+  ['/san-pham', '/batches'],
+  ['/orders', '/customer'],
+  ['/lich-su-don-hang', '/customer'],
+  ['/theo-doi-don-hang/*', '/customer'],
+  ['/tai-khoan/dia-chi', '/customer/sites'],
+]
 
 function Root() {
   useInternalLinks()
@@ -102,15 +162,15 @@ export const router = createBrowserRouter([
     children: [
       // ----- Công khai -----
       { path: '/', element: <Landing /> },
-      { path: '/dang-nhap', element: <LoginPage /> },
-      { path: '/dang-ky', element: <RegisterPage /> },
-      { path: '/quen-mat-khau', element: <ForgotPasswordPage /> },
-      { path: '/dat-lai-mat-khau', element: <ResetPasswordPage /> },
-      { path: '/hoan-thien-ho-so', element: <RequireRole roles={['Customer', 'Investor']}><ProfileSetup /></RequireRole> },
+      { path: '/login', element: <LoginPage /> },
+      { path: '/register', element: <RegisterPage /> },
+      { path: '/forgot-password', element: <ForgotPasswordPage /> },
+      { path: '/reset-password', element: <ResetPasswordPage /> },
+      { path: '/profile-setup', element: <RequireRole roles={['Customer', 'Investor']}><ProfileSetup /></RequireRole> },
       ...publicRoutes,
       // Tài khoản đã đăng nhập nhưng chưa thuộc hộ nuôi nào: nộp hồ sơ hộ nuôi ở đây, được duyệt rồi mới vào cổng người nuôi.
-      { path: '/dang-ky-ho-nuoi', element: <RequireRole><SiteShell><OperatorRegistration /></SiteShell></RequireRole> },
-      { path: '/ho-so', element: <RequireRole><ProfileRedirect /></RequireRole> },
+      { path: '/register-operator', element: <RequireRole><SiteShell><OperatorRegistration /></SiteShell></RequireRole> },
+      { path: '/profile', element: <RequireRole><ProfileRedirect /></RequireRole> },
 
       // ----- Các cổng theo vai trò -----
       area('customer', customerRoutes),
@@ -120,12 +180,7 @@ export const router = createBrowserRouter([
       area('admin', [...adminRoutesA, ...adminRoutesB]),
 
       // ----- Đường dẫn của bản cũ -----
-      { path: '/cua-hang/*', element: <Navigate to="/lo" replace /> },
-      { path: '/san-pham', element: <Navigate to="/lo" replace /> },
-      { path: '/investor', element: <Navigate to="/nha-dau-tu" replace /> },
-      { path: '/lich-su-don-hang', element: <Navigate to="/khach" replace /> },
-      { path: '/theo-doi-don-hang/*', element: <Navigate to="/khach" replace /> },
-      { path: '/tai-khoan/dia-chi', element: <Navigate to="/khach/dia-diem" replace /> },
+      ...LEGACY_REDIRECTS.map(([path, to]) => ({ path, element: <RedirectTo to={to} /> })),
 
       { path: '*', element: <NotFoundPage /> },
     ],

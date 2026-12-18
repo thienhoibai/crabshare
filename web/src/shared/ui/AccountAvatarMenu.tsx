@@ -5,7 +5,7 @@ import * as DropdownMenu from '@radix-ui/react-dropdown-menu'
 import { useLocation } from 'react-router'
 import { homePathFor, profilePathFor, useAuthStore, type Me, type Role } from '../auth/authStore'
 import { cn } from '../lib/cn'
-import { AREAS, areasFor, type Area } from './console/nav'
+import { AREAS, PROFILE_PATHS, areasFor, type Area } from './console/nav'
 import {
   ArrowLeftRight,
   Building,
@@ -25,14 +25,6 @@ export interface AccountAvatarMenuProps {
   tone?: 'dark' | 'light'
   showPortalSwitch?: boolean
   compact?: boolean
-}
-
-const PROFILE_PATHS: Record<Area, string> = {
-  customer: '/khach/ho-so',
-  investor: '/nha-dau-tu/ho-so',
-  operator: '/operator/profile',
-  qc: '/qc/ho-so',
-  admin: '/admin/profile',
 }
 
 const ROLE_LABELS: Record<Role, string> = {
@@ -103,8 +95,8 @@ export function AccountAvatarMenu({
   if (!user) {
     return (
       <div className={cn('pub-acct', tone === 'light' && 'pub-acct--light')}>
-        <a className="pub-nav__login" href="/dang-nhap">Đăng nhập</a>
-        <a className="pub-nav__cta" href="/dang-ky">Đăng ký</a>
+        <a className="pub-nav__login" href="/login">Đăng nhập</a>
+        <a className="pub-nav__cta" href="/register">Đăng ký</a>
       </div>
     )
   }
@@ -190,8 +182,8 @@ export function AccountAvatarMenu({
               <DropdownMenu.Item asChild>
                 <a
                   className="cs-acct__item"
-                  href="/khach/dia-diem"
-                  aria-current={pathname === '/khach/dia-diem' ? 'page' : undefined}
+                  href="/customer/sites"
+                  aria-current={pathname === '/customer/sites' ? 'page' : undefined}
                 >
                   <MapPin size={16} aria-hidden="true" />
                   <span>Địa điểm nhận hàng</span>
@@ -201,7 +193,7 @@ export function AccountAvatarMenu({
 
             {showInvestorShortcuts && (
               <DropdownMenu.Item asChild>
-                <a className="cs-acct__item" href="/nha-dau-tu/ho-so?tab=xac-minh">
+                <a className="cs-acct__item" href="/investor/profile?tab=verification">
                   <ShieldCheck size={16} aria-hidden="true" />
                   <span>Xác minh eKYC &amp; ngân hàng</span>
                 </a>
@@ -264,7 +256,7 @@ export function AccountAvatarMenu({
                   <DropdownMenu.Item asChild>
                     <a
                       className="cs-acct__item"
-                      href="/dang-ky-ho-nuoi"
+                      href="/register-operator"
                       aria-current={onRegistrationPage ? 'page' : undefined}
                     >
                       <Sprout size={16} aria-hidden="true" />

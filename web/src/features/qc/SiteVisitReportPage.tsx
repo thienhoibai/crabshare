@@ -1,4 +1,4 @@
-/* /qc/tham-trai/:assignmentId — Biên bản thăm trại giữa vụ (BR-233), lập ngay tại trại bằng điện thoại.
+/* /qc/site-visits/:assignmentId — Biên bản thăm trại giữa vụ (BR-233), lập ngay tại trại bằng điện thoại.
    POST /api/qc/site-visits/{assignmentId}/report (multipart: Latitude, Longitude, BoxCodes, CrabsSeen, Findings, Photo).
    Vị trí lấy từ navigator.geolocation ngay khi mở trang; máy chủ chỉ nhận biên bản lập trong vòng 2 km quanh trại đã khai.
    Trang chỉ có một việc: bấm các hộp đã xem, ghi số cua, nhận xét, chụp ảnh, gửi. Biên bản trước của Lô
@@ -173,7 +173,7 @@ export default function SiteVisitReportPage() {
   const batchCode = done?.batchCode ?? task?.batchCode ?? null
   const head = useBatchHead(batchCode)
   const progress = useGet<BatchProgressResponse>(batchCode ? `/api/batches/${encodeURIComponent(batchCode)}/progress` : null, undefined, { retry: false })
-  const back = <OpBack href="/qc/tham-trai"><ArrowLeft size={16} /> Thăm trại giữa vụ</OpBack>
+  const back = <OpBack href="/qc/site-visits"><ArrowLeft size={16} /> Thăm trại giữa vụ</OpBack>
 
   if (done)
     return (

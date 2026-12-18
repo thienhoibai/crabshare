@@ -1,4 +1,4 @@
-/* /nha-dau-tu/danh-muc — Các Lô tôi đã góp vốn (GET /api/investor/portfolio?status=&q=&page=&pageSize=).
+/* /investor/portfolio — Các Lô tôi đã góp vốn (GET /api/investor/portfolio?status=&q=&page=&pageSize=).
    Chỉ có số đã ghi nhận: vốn đã xác nhận, tỷ lệ vốn trong Lô, số được nhận theo bảng quyết toán đã duyệt. */
 import { useState } from 'react'
 import { ChevronLeft, ChevronRight } from '../../shared/ui/icons'
@@ -52,7 +52,7 @@ export default function PortfolioPage() {
 
               {data.items.length === 0 ? (
                 <OpEmpty title={q || status ? 'Không có Lô nào khớp bộ lọc' : 'Bạn chưa góp vốn vào Lô nào'}>
-                  {!q && !status && <a className="rd-btn rd-btn--primary" href="/nha-dau-tu/lo">Xem Lô đang gọi vốn</a>}
+                  {!q && !status && <a className="rd-btn rd-btn--primary" href="/investor/batches">Xem Lô đang gọi vốn</a>}
                 </OpEmpty>
               ) : (
                 <OpPanel className="op-list">

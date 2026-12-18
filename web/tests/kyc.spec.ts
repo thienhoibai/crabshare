@@ -1,4 +1,4 @@
-/* Xác minh danh tính eKYC của nhà đầu tư ở /nha-dau-tu/ho-so (mục Xác minh danh tính): GET /api/me/kyc, POST /api/kyc/ekyc (multipart). */
+/* Xác minh danh tính eKYC của nhà đầu tư ở /investor/profile (mục Xác minh danh tính): GET /api/me/kyc, POST /api/kyc/ekyc (multipart). */
 import type { AuthResponse, KycStatusResponse } from '../src/shared/api/api.gen'
 import { daysFromNow, expect, photo, reply, signIn, test, userOf, type Page } from './support/app'
 import { fact, kycUnverified, kycVerified, mockInvestor, more, panel, payoutEmpty } from './support/investor'
@@ -29,7 +29,7 @@ test('tạo QR nối sang app, hiện đúng link và huỷ phiên đang chờ',
   api.get('/api/me/kyc/handoffs/73', { id: 73, status: 'Pending', expiresAt, claimedAt: null })
   api.post('/api/me/kyc/handoffs/73/cancel', { id: 73, status: 'Cancelled', expiresAt, claimedAt: null })
 
-  await page.goto('/nha-dau-tu/ho-so?tab=xac-minh')
+  await page.goto('/investor/profile?tab=verification')
   const kycPanel = panel(page, 'Xác minh danh tính')
   await kycPanel.getByRole('button', { name: 'Tạo mã QR xác minh' }).click()
 
@@ -53,9 +53,9 @@ test('cần đủ ba ảnh và ô đồng ý; gửi dạng multipart; xác minh 
   api.post('/api/kyc/ekyc', () => (kyc = { ...kycVerified, verifiedAt: daysFromNow(0) }))
 
   // Người chưa xác minh được tổng quan nhắc và đưa thẳng tới mục xác minh.
-  await page.goto('/nha-dau-tu')
+  await page.goto('/investor')
   await panel(page, 'Việc cần làm').getByRole('link', { name: /Xác minh danh tính/ }).click()
-  await expect(page).toHaveURL(/\/nha-dau-tu\/ho-so$/)
+  await expect(page).toHaveURL(/\/investor\/profile$/)
   await expect(page.getByRole('tab', { name: 'Xác minh danh tính' })).toHaveAttribute('aria-selected', 'true')
   const kycPanel = panel(page, 'Xác minh danh tính')
   await expect(kycPanel.getByText('Chưa xác minh', { exact: true })).toBeVisible()
@@ -94,7 +94,7 @@ test('cần đủ ba ảnh và ô đồng ý; gửi dạng multipart; xác minh 
 
 test('máy chủ từ chối yêu cầu: hiện lỗi, giữ ảnh đã chọn, không báo đã xác minh', { tag: '@smoke' }, async ({ page, api }) => {
   api.post('/api/kyc/ekyc', () => reply(400, { status: 400, errors: { Consent: ['Cần đồng ý gửi ảnh thì mới xác minh được.'] } }))
-  await page.goto('/nha-dau-tu/ho-so?tab=xac-minh')
+  await page.goto('/investor/profile?tab=verification')
   await choosePhotos(page)
   await consent(page).check()
   await submit(page).click()
@@ -114,7 +114,7 @@ test('eKYC không đạt: nêu lý do của nhà cung cấp và cho gửi lại 
     verificationStatus: 'Rejected', verifiedAt: null,
     lastCheck: { id: 13, checkType: 'EkycIdFace', result: 'Failed', providerReference: 'EKYC-00B1', consentAt: daysFromNow(0), checkedAt: daysFromNow(0), failureReason: 'Ảnh CCCD mờ, không đọc được số.' },
   }))
-  await page.goto('/nha-dau-tu/ho-so?tab=xac-minh')
+  await page.goto('/investor/profile?tab=verification')
   await choosePhotos(page)
   await consent(page).check()
   await submit(page).click()
@@ -132,7 +132,7 @@ test('eKYC không đạt: nêu lý do của nhà cung cấp và cho gửi lại 
 })
 
 test('tệp không phải ảnh hoặc quá 5 MB bị từ chối ngay, không gửi đi', { tag: '@smoke' }, async ({ page, api }) => {
-  await page.goto('/nha-dau-tu/ho-so?tab=xac-minh')
+  await page.goto('/investor/profile?tab=verification')
   const front = page.getByLabel('CCCD mặt trước', { exact: true })
   const problem = page.getByText('Mỗi ảnh phải là JPEG, PNG hoặc WebP và không quá 5 MB.')
 
@@ -157,13 +157,13 @@ test('tệp không phải ảnh hoặc quá 5 MB bị từ chối ngay, không g
 test('phiên hết hạn rồi người khác đăng nhập trên cùng tab thì thấy trạng thái xác minh của chính họ', { tag: '@smoke' }, async ({ page, api }) => {
   // Người thứ nhất đã xác minh.
   api.get('/api/me/kyc', (call) => (call.auth === 'Bearer token-b' ? kycUnverified : kycVerified))
-  await page.goto('/nha-dau-tu/ho-so?tab=xac-minh')
+  await page.goto('/investor/profile?tab=verification')
   await expect(panel(page, 'Xác minh danh tính').getByText('Đã xác minh', { exact: true })).toBeVisible()
 
   // Token hết hạn: lời gọi kế tiếp trả 401, ứng dụng tự đăng xuất về trang đăng nhập.
   api.get('/api/me/payout-account', (call) => (call.auth === 'Bearer token-b' ? payoutEmpty : reply(401, { status: 401, detail: 'Phiên đã hết hạn.' })))
   await page.getByRole('tab', { name: 'Tài khoản nhận tiền' }).click()
-  await expect(page).toHaveURL(/\/dang-nhap\?next=/)
+  await expect(page).toHaveURL(/\/login\?next=/)
 
   // Người thứ hai (chưa xác minh) đăng nhập trên cùng tab.
   const other = userOf('Investor', { userId: 202, email: 'trang@test.local', fullName: 'Phạm Thu Trang' })
@@ -172,7 +172,7 @@ test('phiên hết hạn rồi người khác đăng nhập trên cùng tab thì
   await page.getByLabel('Email').fill(other.email)
   await page.getByLabel('Mật khẩu', { exact: true }).fill('mat-khau-thu')
   await page.getByRole('button', { name: 'Đăng nhập', exact: true }).click()
-  await expect(page).toHaveURL(/\/nha-dau-tu\/ho-so/)
+  await expect(page).toHaveURL(/\/investor\/profile/)
 
   await page.getByRole('tab', { name: 'Xác minh danh tính' }).click()
   const kycPanel = panel(page, 'Xác minh danh tính')

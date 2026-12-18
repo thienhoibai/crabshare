@@ -676,7 +676,7 @@ export default function OperatorBoxes() {
             <p className="rd-muted">Bạn có thể chọn lại Mọi Lô để xem toàn bộ hộp của trại, hoặc mở tab Lưu nuôi để xếp cua vào hộp.</p>
             <div className="op-inline" style={{ gap: 12, justifyContent: 'center', flexWrap: 'wrap' }}>
               <OpBtn type="button" variant="ghost" onClick={() => setBatchCode('')}>Xem mọi Lô</OpBtn>
-              <a className="op-link" href={`/operator/batches/${encodeURIComponent(batchCode)}/luu-nuoi`}>Mở tab Lưu nuôi của Lô</a>
+              <a className="op-link" href={`/operator/batches/${encodeURIComponent(batchCode)}/holding`}>Mở tab Lưu nuôi của Lô</a>
             </div>
           </OpEmpty>
         ) : (

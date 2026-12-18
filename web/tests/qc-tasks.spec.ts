@@ -20,10 +20,10 @@ test('đếm việc theo loại và gom thành nhóm, mỗi hàng dẫn tới đ
 
   // Bốn ô đếm; mỗi con số là liên kết tới danh sách của loại việc đó. Hai việc xác nhận lần hai cùng dẫn về trang phân hạng.
   const counts: [label: string, count: string, href: string][] = [
-    ['Kiểm đầu vào', '1', '/qc/kiem-dau-vao'],
-    ['Duyệt phân hạng', '1', '/qc/phan-hang'],
-    ['Xác nhận lần hai', '2', '/qc/phan-hang'],
-    ['Thăm trại giữa vụ', '1', '/qc/tham-trai'],
+    ['Kiểm đầu vào', '1', '/qc/incoming'],
+    ['Duyệt phân hạng', '1', '/qc/grading'],
+    ['Xác nhận lần hai', '2', '/qc/grading'],
+    ['Thăm trại giữa vụ', '1', '/qc/site-visits'],
   ]
   for (const [label, count, href] of counts) {
     const link = valueOf(main, label).getByRole('link')
@@ -33,7 +33,7 @@ test('đếm việc theo loại và gom thành nhóm, mỗi hàng dẫn tới đ
 
   // Kiểm đầu vào: việc chỉ mang id phiếu, trang tra số phiếu qua danh sách phiếu nhận của Lô (bỏ qua phiếu người khác đã kiểm xong).
   const incoming = main.getByRole('link', { name: new RegExp(receipt.receiptNo) })
-  await expect(incoming).toHaveAttribute('href', `/qc/kiem-dau-vao/${receipt.receiptNo}?lo=${batchIncoming.batchCode}`)
+  await expect(incoming).toHaveAttribute('href', `/qc/incoming/${receipt.receiptNo}?batch=${batchIncoming.batchCode}`)
   await expect(incoming).toContainText(`Lô ${batchIncoming.batchCode} · ${batchIncoming.title}`)
   await expect(incoming).toContainText('3 / 20 con')
   await expect(incoming).toContainText('Loại 1')
@@ -41,19 +41,19 @@ test('đếm việc theo loại và gom thành nhóm, mỗi hàng dẫn tới đ
 
   // Duyệt phân hạng: mỗi Lô một buổi đo.
   const grading = main.getByRole('link', { name: new RegExp(batchGrading.batchCode) })
-  await expect(grading).toHaveAttribute('href', `/qc/phan-hang/${batchGrading.batchCode}`)
+  await expect(grading).toHaveAttribute('href', `/qc/grading/${batchGrading.batchCode}`)
   await expect(grading).toContainText(batchGrading.title)
   await expect(grading).toContainText('Cua thịt vỗ béo · 5 chưa đo · 3 đã duyệt')
   await expect(grading).toContainText('3 con chờ duyệt')
 
   // Xác nhận lần hai: mỗi con bị giữ lại là một việc, hai việc của cùng một Lô gom thành một hàng.
   const second = main.getByRole('link', { name: new RegExp(batchSecond.batchCode) })
-  await expect(second).toHaveAttribute('href', `/qc/phan-hang/${batchSecond.batchCode}`)
+  await expect(second).toHaveAttribute('href', `/qc/grading/${batchSecond.batchCode}`)
   await expect(second).toContainText('2 con chờ xác nhận')
 
   // Thăm trại giữa vụ: dẫn tới biên bản của đúng việc được phân.
   const visit = main.getByRole('link', { name: new RegExp(batchVisit.batchCode) })
-  await expect(visit).toHaveAttribute('href', `/qc/tham-trai/${taskVisit.assignmentId}`)
+  await expect(visit).toHaveAttribute('href', `/qc/site-visits/${taskVisit.assignmentId}`)
   await expect(visit).toContainText(`Người nuôi: ${batchVisit.executorName}`)
 
   // Loại việc chưa có trang làm việc trên web nằm trong phần gấp lại, không có liên kết.
@@ -68,10 +68,10 @@ test('đếm việc theo loại và gom thành nhóm, mỗi hàng dẫn tới đ
 })
 
 const ROWS: { what: string; row: string; url: string; heading: string }[] = [
-  { what: 'phiếu nhận hàng', row: receipt.receiptNo, url: `/qc/kiem-dau-vao/${receipt.receiptNo}?lo=${batchIncoming.batchCode}`, heading: receipt.receiptNo },
-  { what: 'buổi đo của Lô', row: batchGrading.batchCode, url: `/qc/phan-hang/${batchGrading.batchCode}`, heading: batchGrading.title },
-  { what: 'con chờ xác nhận lần hai', row: batchSecond.batchCode, url: `/qc/phan-hang/${batchSecond.batchCode}`, heading: batchSecond.title },
-  { what: 'lần thăm trại', row: batchVisit.batchCode, url: `/qc/tham-trai/${taskVisit.assignmentId}`, heading: batchVisit.title },
+  { what: 'phiếu nhận hàng', row: receipt.receiptNo, url: `/qc/incoming/${receipt.receiptNo}?batch=${batchIncoming.batchCode}`, heading: receipt.receiptNo },
+  { what: 'buổi đo của Lô', row: batchGrading.batchCode, url: `/qc/grading/${batchGrading.batchCode}`, heading: batchGrading.title },
+  { what: 'con chờ xác nhận lần hai', row: batchSecond.batchCode, url: `/qc/grading/${batchSecond.batchCode}`, heading: batchSecond.title },
+  { what: 'lần thăm trại', row: batchVisit.batchCode, url: `/qc/site-visits/${taskVisit.assignmentId}`, heading: batchVisit.title },
 ]
 
 for (const { what, row, url, heading } of ROWS) {
@@ -114,7 +114,7 @@ test('nhiều phiếu của cùng một Lô khớp lần lượt với từng vi
   // Việc mới nhất trước: phiếu thứ hai rồi tới phiếu đầu.
   const rows = main.getByRole('link', { name: /^GR/ })
   await expect(rows).toHaveText([new RegExp(nextReceipt.receiptNo), new RegExp(receipt.receiptNo)])
-  await expect(rows.first()).toHaveAttribute('href', `/qc/kiem-dau-vao/${nextReceipt.receiptNo}?lo=${batchIncoming.batchCode}`)
+  await expect(rows.first()).toHaveAttribute('href', `/qc/incoming/${nextReceipt.receiptNo}?batch=${batchIncoming.batchCode}`)
   await expect(rows.first()).toContainText('0 / 12 con')
   await expect(rows.first()).not.toContainText('Loại')
   // Một Lô chỉ gọi danh sách phiếu nhận một lần dù có ba việc.
