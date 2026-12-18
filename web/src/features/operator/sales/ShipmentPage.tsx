@@ -37,6 +37,12 @@ function ShipmentView({ s }: { s: ShipmentResponse }) {
     : tranches.isSuccess || tranches.isError || order.isError ? {} : null
   const shipped = (allocations.data ?? []).filter((a) => a.orderNo === s.orderNo && a.trancheSeq === s.trancheSeq && a.status === 'Shipped')
   const nameOf = (specCode: string) => order.data?.lines.find((l) => l.specCode === specCode)?.specName ?? specCode
+  // Lượng khách đặt của đợt, làm nổi ở tiêu đề form: đúng đơn vị khách chọn (con hoặc kg), lấy từ đơn nên không đổi khi giao thiếu.
+  const orderedLines = order.data?.tranches.find((t) => t.seq === s.trancheSeq)?.lines ?? []
+  const orderedCrabs = orderedLines.reduce((n, l) => n + (l.qtyKg == null ? l.qtyCrabs ?? l.convertedCrabs : 0), 0)
+  const orderedKg = orderedLines.reduce((n, l) => n + (l.qtyKg ?? 0), 0)
+  const orderedParts = [orderedCrabs > 0 ? `${orderedCrabs} con` : '', orderedKg > 0 ? fmtKg(orderedKg) : ''].filter(Boolean)
+  const orderedMark = orderedParts.length > 0 ? `Khách đặt ${orderedParts.join(' + ')}` : undefined
   const acc = s.acceptance
   const refused = acc?.status === 'Refused' || s.status === 'Refused'
   const balanceDue = acc?.balanceDueAt && !acc.balancePaidAt ? dueText(acc.balanceDueAt) : null
@@ -101,8 +107,8 @@ function ShipmentView({ s }: { s: ShipmentResponse }) {
           {s.status === 'Scheduled' && (delay || tranche?.proposedAt) && <OpNote tone="danger">
             {delay && <strong>{delay}. </strong>}Chờ nhà hàng đồng ý giờ nhận mới trước khi xuất chuyến. <a href="/operator/deliveries">Mở lịch giao hàng</a>
           </OpNote>}
-          {s.status === 'Scheduled' && !delay && !tranche?.proposedAt && !s.reviews?.some(r => r.stage === 'Dispatch' && r.status !== 'Agreed') && <DispatchForm key={s.shipmentNo} s={s} allocated={allocated} nameOf={nameOf} />}
-          {s.status === 'Dispatched' && !s.reviews?.some(r => r.stage === 'Receipt') && (!acc || acc.status === 'Pending') && <ReceiptForm key={acc?.operatorRecordedAt ?? 'new'} s={s} shipped={shipped} nameOf={nameOf} />}
+          {s.status === 'Scheduled' && !delay && !tranche?.proposedAt && !s.reviews?.some(r => r.stage === 'Dispatch' && r.status !== 'Agreed') && <DispatchForm key={s.shipmentNo} s={s} mark={orderedMark} ordered={tranche?.lines} allocated={allocated} nameOf={nameOf} />}
+          {s.status === 'Dispatched' && !s.reviews?.some(r => r.stage === 'Receipt') && (!acc || acc.status === 'Pending') && <ReceiptForm key={acc?.operatorRecordedAt ?? 'new'} s={s} mark={orderedMark} shipped={shipped} nameOf={nameOf} />}
 
           {s.dispatchedAt && <WeightReport shipmentNo={s.shipmentNo} canReweigh={s.status === "Dispatched"} lossLimitPct={s.transportLossAlertPct} />}
           <OpPanel title="Hàng trong chuyến" action={acc ? (acc.autoConfirmed ? <OpBadge tone="ok">Hệ thống tự xác nhận</OpBadge> : <StatusBadge kind="acceptance" value={acc.status} />) : undefined}>

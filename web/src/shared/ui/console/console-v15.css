@@ -2,7 +2,8 @@
    Dùng cùng biến màu của bộ kit .rd như console.css. */
 
 /* ---------- gọn chữ: giải thích sau nút (i), phần phụ gấp lại ---------- */
-.op-panel__title { display: flex; align-items: center; gap: 8px; }
+.op-panel__title { display: flex; flex-wrap: wrap; align-items: center; gap: 8px; }
+.op-panel__mark { padding: 4px 12px; border-radius: 999px; font-size: 0.82em; font-weight: 700; white-space: nowrap; color: var(--cs-accent-ink, #a43514); background: color-mix(in srgb, var(--accent) 18%, var(--surface)); }
 .op-help { width: 24px; height: 24px; flex: none; display: inline-grid; place-items: center; border-radius: 50%; color: var(--faint); transition: color 0.2s, background-color 0.2s; }
 .op-help:hover, .op-help.is-on { color: var(--fg); background: var(--input); }
 .op-panel__help { max-width: 68ch; font-size: 13px; line-height: 1.5; color: var(--muted); }

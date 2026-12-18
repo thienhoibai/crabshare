@@ -3,7 +3,7 @@
    chỉ hiện khi đánh dấu có chênh lệch. */
 import { useState } from 'react'
 import { ClipboardCheck, PackageCheck } from '../../../shared/ui/icons'
-import type { AllocationResponse, DispatchRequest, ExcludedCrabOutcome, ReceiptRequest, ResolveExcludedCrabsRequest, ShipmentLineResponse, ShipmentResponse } from '../../../shared/api/api.gen'
+import type { AllocationResponse, DispatchRequest, ExcludedCrabOutcome, ReceiptRequest, ResolveExcludedCrabsRequest, ShipmentLineResponse, ShipmentResponse, TrancheLineStatus } from '../../../shared/api/api.gen'
 import { Checkbox, DecimalInput, Field, Input, NumberInput, OpBtn, OpConfirm, OpMore, OpNote, OpPanel, RadioCards, TextArea, useSend } from '../../../shared/ui/console'
 import { enc, fmtKg } from './common'
 import './sales.css'
@@ -12,7 +12,7 @@ type NameOf = (specCode: string) => string
 const pctFmt = (n: number) => n.toLocaleString('vi-VN', { maximumFractionDigits: 1 })
 
 /** Xuất hàng: số con của từng dòng bằng số con đã phân bổ, người nuôi cân và ghi kg. */
-export function DispatchForm({ s, allocated, nameOf }: { s: ShipmentResponse; allocated: Record<number, number> | null; nameOf: NameOf }) {
+export function DispatchForm({ s, mark, ordered, allocated, nameOf }: { s: ShipmentResponse; mark?: string; ordered?: TrancheLineStatus[]; allocated: Record<number, number> | null; nameOf: NameOf }) {
   // Điền sẵn kg xuất bằng tổng cân lúc phân hạng của các con đã phân bổ; người nuôi chỉ sửa khi cân lại thấy khác (lệch tối đa theo tham số).
   const [kg, setKg] = useState<Record<number, number | null>>(() => ({
     ...Object.fromEntries(s.lines.filter(l => l.dispatchWeight).map(l => [l.lineId, l.dispatchWeight!.gradedKg])),
@@ -26,6 +26,11 @@ export function DispatchForm({ s, allocated, nameOf }: { s: ShipmentResponse; al
     onSuccess: () => setConfirm(false),
   })
   const count = (line: ShipmentLineResponse) => allocated?.[line.lineId] ?? 0
+  // Chưa đủ cua như khách đặt thì nói rõ đã gán được bao nhiêu trên số đặt.
+  const countText = (line: ShipmentLineResponse) => {
+    const want = line.committedKg == null ? ordered?.find((o) => o.lineId === line.lineId)?.orderedCrabs : undefined
+    return want !== undefined && want > count(line) ? `mới có ${count(line)}/${want} con` : `${count(line)} con`
+  }
   const lines = s.lines.filter((l) => count(l) > 0)
   const outOfRange = (l: ShipmentLineResponse) => {
     const r = l.dispatchWeight, v = kg[l.lineId]
@@ -40,13 +45,13 @@ export function DispatchForm({ s, allocated, nameOf }: { s: ShipmentResponse; al
   }
 
   return (
-    <OpPanel accent className="os-noprint" title={`Cân xuất giao · Đợt ${s.trancheSeq} · Đơn ${s.orderNo}`}>
+    <OpPanel accent className="os-noprint" title="Cân xuất giao" titleMark={mark}>
       <p>Kg xuất đã điền sẵn theo cân lúc phân hạng của đúng các con đã phân bổ. Cân lại trước khi xuất; nếu số cân khác thì sửa trong khoảng cho phép.</p>
       {allocated && totalCrabs === 0 && <OpNote tone="danger">Chưa có cua nào được phân bổ cho đợt này nên chưa xuất được.</OpNote>}
       <form className="op-form" onSubmit={(e) => { e.preventDefault(); if (ready) { dispatch.reset(); setConfirm(true) } }}>
         <div className="op-form__row">
           {lines.map((l) => (
-            <Field key={l.lineId} label={`${nameOf(l.specCode)} · ${count(l)} con`} required
+            <Field key={l.lineId} label={`${nameOf(l.specCode)} · ${countText(l)}`} required
               hint={l.dispatchWeight ? `Cân lúc phân hạng ${fmtKg(l.dispatchWeight.gradedKg)} · cho phép ${fmtKg(l.dispatchWeight.minKg)} – ${fmtKg(l.dispatchWeight.maxKg)} (±${l.dispatchWeight.tolerancePct}%)` : undefined}
               error={outOfRange(l) ? `Lệch quá ${l.dispatchWeight!.tolerancePct}% so với cân lúc phân hạng. Hãy cân lại.` : undefined}>
               <DecimalInput value={kg[l.lineId] ?? null} onChange={(v) => setKg({ ...kg, [l.lineId]: v })} unit="kg" placeholder="Khối lượng thực xuất" />
@@ -85,7 +90,7 @@ export function DispatchForm({ s, allocated, nameOf }: { s: ShipmentResponse; al
 type ReceiptLine = { receivedCrabs: number | null; receivedKg: number | null; acceptedCrabs: number | null; acceptedKg: number | null }
 
 /** Nhận hàng: cân lần hai; khi có chênh lệch thì ghi thêm số con, kg khách chấp nhận, mã cua bị từ chối và lý do. */
-export function ReceiptForm({ s, shipped, nameOf, buyer = false, issue = false }: { issue?: boolean; s: ShipmentResponse; shipped: Pick<AllocationResponse,'crabCode'|'crabSpecCode'|'lineSpecCode'>[]; nameOf: NameOf; buyer?: boolean }) {
+export function ReceiptForm({ s, mark, shipped, nameOf, buyer = false, issue = false }: { issue?: boolean; s: ShipmentResponse; mark?: string; shipped: Pick<AllocationResponse,'crabCode'|'crabSpecCode'|'lineSpecCode'>[]; nameOf: NameOf; buyer?: boolean }) {
   const [withTare, setWithTare] = useState(false)
   const [tare, setTare] = useState<Record<number, number | null>>({})
   const [refuseAll, setRefuseAll] = useState(false)
@@ -170,7 +175,7 @@ export function ReceiptForm({ s, shipped, nameOf, buyer = false, issue = false }
   const sumKg = values.reduce((n, l) => n + l.acceptedKg, 0)
 
   return (
-    <OpPanel accent className="os-noprint" title={issue ? 'Báo vấn đề khi nhận' : buyer ? 'Ghi nhận hàng thực nhận' : s.acceptance ? 'Ghi lại cân lần hai' : 'Nhận hàng'}>
+    <OpPanel accent className="os-noprint" title={issue ? 'Báo vấn đề khi nhận' : buyer ? 'Ghi nhận hàng thực nhận' : s.acceptance ? 'Ghi lại cân lần hai' : 'Nhận hàng'} titleMark={mark}>
       <form className="op-form" onSubmit={(e) => { e.preventDefault(); if (ready && (!issue || reason.trim())) { receipt.reset(); setConfirm(true) } }}>
         <Checkbox checked={withTare} onChange={value => { setWithTare(value); setLines(Object.fromEntries(Object.entries(lines).map(([id,l]) => [id, { ...l, receivedKg: value ? null : s.lines.find(x => x.lineId === Number(id))?.dispatchedKg ?? null, acceptedKg: null }]))) }}>Cân cả cua và rổ</Checkbox>
         {withTare && s.lines.filter(l => (l.dispatchedCrabs ?? 0) > 0).map(l => <Field key={l.lineId} label={'Khối lượng rổ rỗng · ' + nameOf(l.specCode)} required><DecimalInput unit="kg" value={tare[l.lineId] ?? null} onChange={v => setTare({ ...tare, [l.lineId]: v })}/></Field>)}

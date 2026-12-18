@@ -130,9 +130,9 @@ test.describe('mục Đặt trước và giao hàng của Lô', () => {
     await expect(page.getByRole('status').filter({ hasText: `Đã lập chuyến giao ${created.shipmentNo}.` })).toBeVisible()
     await expect(page).toHaveURL(new RegExp(`/operator/deliveries/${created.shipmentNo}$`))
     await expect(page.getByRole('heading', { name: 'Giao cho Nhà hàng Biển Đông', level: 1 })).toBeVisible()
-    // Số con xuất của từng dòng lấy theo số đã phân bổ: 40 con L và 18 con XL.
+    // Số con xuất của từng dòng lấy theo số đã phân bổ: đủ 40 con L; dòng XL mới có 18 trên 20 con khách đặt.
     await expect(page.getByLabel(`${L} · 40 con`)).toBeVisible()
-    await expect(page.getByLabel(`${XL} · 18 con`)).toBeVisible()
+    await expect(page.getByLabel(`${XL} · mới có 18/20 con`)).toBeVisible()
 
     const sent = api.sent('POST', `/api/delivery-tranches/${trancheToShip.trancheId}/shipments`)
     expect(sent).toHaveLength(1)
@@ -234,7 +234,8 @@ test.describe('trang một chuyến giao', () => {
     api.get(SHIP_API, () => current)
     api.post(`${SHIP_API}/dispatch`, () => (current = shipmentDispatched))
     await page.goto(SHIP_URL)
-    const form = panel(page, 'Cân xuất giao · Đợt')
+    const form = panel(page, 'Cân xuất giao')
+    await expect(form.getByRole('heading')).toHaveText('Cân xuất giaoKhách đặt 42 con')
     const submit = form.getByRole('button', { name: 'Xuất hàng' })
     await expect(submit).toBeDisabled()
     await form.getByLabel(`${L} · 30 con`).fill('12,8')
@@ -256,7 +257,7 @@ test.describe('trang một chuyến giao', () => {
     expect(api.sent('POST', `${SHIP_API}/dispatch`).map((c) => c.body)).toEqual([body])
     // Chuyến sang đang giao: form xuất hàng nhường chỗ cho form nhận hàng.
     await expect(page.locator('.op-heading').getByText('Đang giao')).toBeVisible()
-    await expect(page.getByRole('heading', { name: 'Nhận hàng', exact: true })).toBeVisible()
+    await expect(page.getByRole('heading', { name: 'Nhận hàng Khách đặt 42 con', exact: true })).toBeVisible()
     await expect(page.getByRole('heading', { name: 'Xuất hàng' })).toHaveCount(0)
     await expect(panel(page, 'Hàng trong chuyến').getByRole('row').filter({ hasText: L }).getByRole('cell').nth(1)).toHaveText('30 con12,8 kg')
   })
@@ -264,7 +265,7 @@ test.describe('trang một chuyến giao', () => {
   test('đổi điều kiện vận chuyển lúc xuất; máy chủ từ chối thì số cân còn nguyên', async ({ page, api }) => {
     api.post(`${SHIP_API}/dispatch`, () => reply(409, { status: 409, detail: 'Chuyến giao đã được xuất trước đó.' }))
     await page.goto(SHIP_URL)
-    const form = panel(page, 'Cân xuất giao · Đợt')
+    const form = panel(page, 'Cân xuất giao')
     await form.getByLabel(`${L} · 30 con`).fill('12,8')
     await form.getByLabel(`${XL} · 12 con`).fill('6,3')
     await more(form, 'Tuỳ chọn thêm').click()
@@ -283,7 +284,7 @@ test.describe('trang một chuyến giao', () => {
     api.get(`/api/batches/${CODE}/delivery-tranches`, tranches.map((t) => (t.trancheId === trancheScheduled.trancheId ? { ...t, lines: t.lines.map((l) => ({ ...l, allocatedCrabs: 0 })) } : t)))
     await page.goto(SHIP_URL)
     await expect(page.getByText('Chưa có cua nào được phân bổ cho đợt này nên chưa xuất được.')).toBeVisible()
-    await expect(panel(page, 'Cân xuất giao · Đợt').getByRole('button', { name: 'Xuất hàng' })).toBeDisabled()
+    await expect(panel(page, 'Cân xuất giao').getByRole('button', { name: 'Xuất hàng' })).toBeDisabled()
     await expect(panel(page, 'Hàng trong chuyến').getByRole('row').filter({ hasText: L }).getByRole('cell').nth(1)).toHaveText('0 con')
   })
 
@@ -310,7 +311,7 @@ test.describe('trang một chuyến giao', () => {
     const ranges = [{ gradedKg: 12.8, minKg: 11.52, maxKg: 14.08, tolerancePct: 10 }, { gradedKg: 6.3, minKg: 5.67, maxKg: 6.93, tolerancePct: 10 }]
     api.get(SHIP_API, () => ({ ...shipment, lines: shipment.lines.map((l, i) => ({ ...l, dispatchWeight: ranges[i] })) }))
     await page.goto(SHIP_URL)
-    const form = panel(page, 'Cân xuất giao · Đợt')
+    const form = panel(page, 'Cân xuất giao')
     const submit = form.getByRole('button', { name: 'Xuất hàng' })
     const big = form.getByLabel(`${L} · 30 con`)
     await expect(big).toHaveValue('12,8')
