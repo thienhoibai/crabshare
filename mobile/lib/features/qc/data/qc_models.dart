@@ -44,6 +44,8 @@ class QcTask {
     this.responseDueAt,
     this.attemptNo,
     this.maxAutoAttempts,
+    this.checkInAvailableFrom,
+    this.scheduleExpiresAt,
   });
   final int assignmentId;
   final String kind;
@@ -70,6 +72,8 @@ class QcTask {
   final DateTime? responseDueAt;
   final int? attemptNo;
   final int? maxAutoAttempts;
+  final DateTime? checkInAvailableFrom;
+  final DateTime? scheduleExpiresAt;
 
   bool get isRescheduleProposal => targetType == 'ProcurementOrderReschedule';
   bool get isPoSchedule => targetType == 'ProcurementOrder' || targetType == 'ProcurementOrderReschedule';
@@ -100,6 +104,8 @@ class QcTask {
     responseDueAt: dateOrNull(j, 'responseDueAt'),
     attemptNo: intOrNull(j, 'attemptNo'),
     maxAutoAttempts: intOrNull(j, 'maxAutoAttempts'),
+    checkInAvailableFrom: dateOrNull(j, 'checkInAvailableFrom'),
+    scheduleExpiresAt: dateOrNull(j, 'scheduleExpiresAt'),
   );
 }
 

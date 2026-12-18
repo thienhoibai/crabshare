@@ -43,7 +43,7 @@ public sealed class SettlementService(AppDbContext db, ICurrentUser me, IAuditLo
                 var unreconciled = await db.SupplierPayables.AsNoTracking().AnyAsync(p =>
                     p.BatchId == batch.BatchId &&
                     p.PrincipalAmountVnd > 0 &&
-                    (p.CostActualId == null || p.ReconciliationFlag == "Disputed"), ct);
+                    (p.CostActualId == null || p.ReconciliationFlag == "Disputed" || p.ReconciliationFlag == "NeedsReconciliation"), ct);
                 if (unreconciled)
                     throw new BusinessRuleException("settlement.payable_unreconciled",
                         "Còn phiếu nhận mua chịu thiếu chứng từ bàn giao để ghi chi phí thực tế hoặc đang có tranh chấp công nợ vựa; hãy xử lý trước khi quyết toán.");

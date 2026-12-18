@@ -176,6 +176,11 @@ public sealed partial class SourcingService
                 return;
             }
 
+            if (receipt.InspectionMode == "Remote" && receipt.Status == "Flagged")
+            {
+                throw new BusinessRuleException("sourcing.flagged_cannot_force_close",
+                    "Phiếu kiểm từ xa đang bị gắn cờ (cần chụp lại hoặc kiểm tra thực địa); hãy rút cờ hoặc hoàn tất xác minh trước khi đóng phiếu.");
+            }
             if (receipt.InspectionMode == "Remote"
                 && await db.CrabUnits.AnyAsync(c => c.GoodsReceiptId == receipt.SupplyRecordId && c.InventoryStatus == "PendingVerification", ct))
             {
@@ -184,7 +189,12 @@ public sealed partial class SourcingService
             }
 
             var lot = await db.SupplyLots.SingleAsync(l => l.SupplyRecordId == receipt.SupplyLotId, ct);
-            var po = await db.ProcurementOrders.SingleAsync(p => p.SupplyRecordId == lot.ProcurementOrderId, ct);
+            var po = await db.ProcurementOrders
+                .FromSqlInterpolated($"SELECT * FROM dbo.supply_record WITH (UPDLOCK, HOLDLOCK) WHERE record_type = 'ProcurementOrder' AND supply_record_id = {lot.ProcurementOrderId}")
+                .SingleAsync(ct);
+            if (po.ShortageIncidentStatus == "InfeasibleEscalated")
+                throw new BusinessRuleException("sourcing.shortage_infeasible_escalated",
+                    "Đơn mua đã chuyển cấp xử lý sự cố thiếu hàng không khả thi; hãy mở lại đơn mua trước khi đóng phiếu.");
             var batch = await db.Batches.AsNoTracking().SingleAsync(b => b.BatchId == receipt.BatchId, ct);
             receipt.UninspectedCount = Math.Max(0, lot.DeclaredCount + (receipt.ReplacementDeliveredCount ?? 0) - (receipt.AcceptedCount + receipt.RejectedCount));
             receipt.CloseReason = reason;

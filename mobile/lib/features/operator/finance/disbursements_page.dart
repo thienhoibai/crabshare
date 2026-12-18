@@ -195,13 +195,21 @@ class _BatchMilestonePanel extends StatelessWidget {
                   child: Column(
                     crossAxisAlignment: CrossAxisAlignment.start,
                     children: [
-                      Text('Mốc ${t.trancheNo} · ${formatVnd(t.plannedAmount)}', style: const TextStyle(fontWeight: FontWeight.w600)),
+                      Text(
+                        '${(t.milestoneName ?? '').isNotEmpty ? t.milestoneName! : 'Mốc ${t.trancheNo}'} · ${formatVnd(t.plannedAmount)}',
+                        style: const TextStyle(fontWeight: FontWeight.w600),
+                      ),
                       Text(
                         t.status == 'Released' && t.releasedAt != null
                             ? 'Đã chi ${formatDate(t.releasedAt!)}'
                             : t.blockedReason ?? t.unlockCondition ?? statusLabel('tranche', t.status),
                         style: Theme.of(context).textTheme.bodySmall,
                       ),
+                      if (t.midCycleEligibleAt != null && t.status != 'Released')
+                        Text(
+                          'Đủ điều kiện giữa vụ từ ${formatDate(t.midCycleEligibleAt!)}',
+                          style: Theme.of(context).textTheme.bodySmall,
+                        ),
                     ],
                   ),
                 ),

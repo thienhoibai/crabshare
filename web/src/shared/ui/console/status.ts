@@ -267,11 +267,46 @@ const MAPS = {
     Received: ['Đã nhận đủ', 'ok'],
     Cancelled: ['Đã huỷ', 'mute'],
   },
+  shortageIncident: {
+    None: ['Bình thường', 'ok'],
+    WithinWindow: ['Đang chờ giao bù', 'warn'],
+    Overdue: ['Quá hạn giao bù', 'danger'],
+    AdminLateApproved: ['Admin cho giao muộn', 'info'],
+    InfeasibleEscalated: ['Vựa không thể bù đủ', 'danger'],
+    Resolved: ['Đã bù đủ', 'ok'],
+  },
+  payable: {
+    Unpaid: ['Chưa trả', 'warn'],
+    Open: ['Chưa trả', 'warn'],
+    PartiallyPaid: ['Đã trả một phần', 'info'],
+    Paid: ['Đã trả đủ', 'ok'],
+    NeedsReconciliation: ['Cần đối soát hoàn / dư trả', 'danger'],
+    Adjusted: ['Đã điều chỉnh', 'mute'],
+    Cancelled: ['Đã huỷ', 'mute'],
+  },
   receipt: {
     Inspecting: ['Đang kiểm đầu vào', 'warn'],
     PendingVerification: ['Chờ duyệt từ xa', 'info'],
     Flagged: ['Cần bổ sung / kiểm tra', 'danger'],
     Completed: ['Đã kiểm xong', 'ok'],
+    Cancelled: ['Đã huỷ', 'mute'],
+  },
+  remoteFlagReason: {
+    RetakeRequired: ['Yêu cầu chụp lại', 'warn'],
+    OnSiteRequired: ['Cần kiểm tra thực địa', 'danger'],
+  },
+  visitOutcome: {
+    Normal: ['Bình thường', 'ok'],
+    Anomaly: ['Bất thường', 'danger'],
+  },
+  visitPurpose: {
+    MidCycle: ['Thăm trại giữa vụ', 'info'],
+    RemoteVerify: ['Kiểm tra thực địa phiếu từ xa', 'warn'],
+  },
+  captureRequest: {
+    Open: ['Đang mở', 'warn'],
+    Fulfilled: ['Đã chụp', 'ok'],
+    Expired: ['Quá hạn', 'danger'],
     Cancelled: ['Đã huỷ', 'mute'],
   },
   inspectionMode: {

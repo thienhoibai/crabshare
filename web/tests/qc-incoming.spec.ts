@@ -508,7 +508,9 @@ test('Lô CreditA1: QC kiểm con đổi ngay (replacesInspectionId) và hoàn t
   await confirm.click()
   expect(api.sent('POST', `${RECEIPT}/complete`)[0]?.body).toEqual({
     adjustedDeliveredCount: 2,
+    confirmedDeliveredCount: 3,
     discrepancyReason: 'Vựa thực giao thiếu 3 con',
+    shortDeliveryReason: 'Vựa thực giao thiếu 3 con',
   })
 })
 

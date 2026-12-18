@@ -95,7 +95,7 @@ void main() {
     await tester.settle();
 
     final upload = _fields(server.sent('POST', '/api/evidence').single);
-    expect((upload['BatchCode'], upload['SlotCode'], upload['SlotEventType']), ('CS-P1', '1701', null));
+    expect((upload['BatchCode'], upload['SlotCode'], upload['SlotEventType']), ('CS-P1', '1701', 'Mortality'));
     expect(server.sent('POST', '/api/crab-units/CU01/events').single.data, {'eventType': 'Died', 'evidenceId': 500, 'note': null});
     expect(find.text('Đã ghi cua chết ở hộp 1701.'), findsOneWidget);
     // Sơ đồ tải lại: hộp 1701 thành hộp có cua chết chưa thả bù.

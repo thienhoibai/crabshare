@@ -150,7 +150,14 @@ function PastReports({ batchCode }: { batchCode: string }) {
     <OpMore label="Biên bản trước" count={reports.data.length}>
       {[...reports.data].reverse().map((r) => (
         <article key={r.reportNo} className="qc-version">
-          <div className="op-between"><b>{formatDateTime(r.visitedAt)}</b><small className="rd-muted">{r.boxCodes.length} hộp · {r.crabsSeen} con</small></div>
+          <div className="op-between">
+            <b>{formatDateTime(r.visitedAt)}</b>
+            <span className="op-inline" style={{ gap: 6 }}>
+              {r.visitOutcome && <OpBadge tone={r.visitOutcome === 'Anomaly' ? 'danger' : 'ok'}>{label('visitOutcome', r.visitOutcome)}</OpBadge>}
+              <small className="rd-muted">{r.boxCodes.length} hộp · {r.crabsSeen} con</small>
+            </span>
+          </div>
+          {r.visitPurpose && <small className="rd-muted">{label('visitPurpose', r.visitPurpose)}</small>}
           <p>{r.findings}</p>
         </article>
       ))}
@@ -172,11 +179,15 @@ export default function SiteVisitReportPage() {
     return (
       <>
         <OpHeading crumb={back} eyebrow={`Lô ${done.batchCode}`} title="Đã lập biên bản" />
-        <OpPanel title={done.reportNo} accent>
+        <OpPanel
+          title={done.reportNo}
+          accent
+          action={done.visitOutcome ? <OpBadge tone={done.visitOutcome === 'Anomaly' ? 'danger' : 'ok'}>{label('visitOutcome', done.visitOutcome)}</OpBadge> : undefined}
+        >
           <OpFacts items={[
             { label: 'Cách trại', value: done.distanceToFarmM === null ? '—' : `${num(done.distanceToFarmM, 0)} m`, tone: 'ok' },
             { label: 'Hộp đã xem', value: done.boxCodes.length },
-            { label: 'Cua đã thấy', value: `${done.crabsSeen} con` },
+            { label: 'Cua đã thấy', value: `${done.crabsSeen} con`, tone: done.crabsSeen === 0 ? 'danger' : undefined },
           ]} />
           <a className="rd-btn rd-btn--primary rd-btn--block" href="/qc">Về danh sách việc</a>
         </OpPanel>

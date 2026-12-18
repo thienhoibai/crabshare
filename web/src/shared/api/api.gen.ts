@@ -218,6 +218,17 @@ export interface AdminReceiptActionRequest {
   reason: string
 }
 
+export interface AdminReopenShortageRequest {
+  reason: string
+  lateDeliveryDueAt?: string | null
+}
+
+export interface AdminRescheduleInitialDeliveryRequest {
+  newExpectedDeliveryDate?: string
+  scheduledSlotCode?: string | null
+  reason: string
+}
+
 export interface AdminSettlementSummary {
   batchCode: string
   batchTitle: string
@@ -463,6 +474,8 @@ export interface BatchProgressResponse {
   restockedCrabs: number | null
   gradedCrabs: number | null
   deliveredOrSoldCrabs: number | null
+  stockedAt?: string | null
+  midCycleEligibleAt?: string | null
 }
 
 export interface BatchRequest {
@@ -762,6 +775,8 @@ export interface CompleteGoogleSignupRequest {
 export interface CompleteReceiptRequest {
   adjustedDeliveredCount?: number | null
   discrepancyReason?: string | null
+  confirmedDeliveredCount?: number | null
+  shortDeliveryReason?: string | null
 }
 
 export interface ConcurrentBatchUtilitiesResponse {
@@ -780,6 +795,12 @@ export interface ConfirmProcurementOrderRequest {
   idempotencyKey?: string | null
   scheduledSlotCode?: string | null
   siteId?: number | null
+}
+
+export interface ConfirmStockingPhotoRequest {
+  evidenceId?: number | null
+  deviceImageId?: number | null
+  reason?: string | null
 }
 
 export interface ContractPreviewContentResponse {
@@ -1417,6 +1438,13 @@ export interface GoodsReceiptResponse {
   isReplacementDelivery?: boolean
   verifiedDeliveredAt?: string | null
   deliveryTimeliness?: string | null
+  remoteFlagReason?: string | null
+  remoteFlagAt?: string | null
+  remoteSubmissionVersion?: number
+  remoteListLockedAt?: string | null
+  remoteFlagSiteVisitAssignmentId?: number | null
+  shortDeliveryConfirmedCount?: number | null
+  shortDeliveryReason?: string | null
 }
 
 export interface GoogleAuthResponse {
@@ -2647,6 +2675,15 @@ export interface ProcurementOrderResponse {
   scheduleRoundKey?: string | null
   priceValidUntil?: string | null
   canReconfirmPrice?: boolean
+  effectiveReplacementDueAt?: string | null
+  isReplacementOverdue?: boolean
+  acceptedCount?: number
+  pendingQcCount?: number
+  remainingToDeliverCount?: number
+  isInitialDeliveryDateExpired?: boolean
+  originalExpectedDeliveryDate?: string | null
+  checkInAvailableFrom?: string | null
+  scheduleExpiresAt?: string | null
 }
 
 export interface ProductionBatchResponse {
@@ -2844,6 +2881,8 @@ export interface QcTaskResponse {
   responseDueAt?: string | null
   attemptNo?: number | null
   maxAutoAttempts?: number | null
+  checkInAvailableFrom?: string | null
+  scheduleExpiresAt?: string | null
 }
 
 export interface RailCameraLayoutDto {
@@ -3248,6 +3287,7 @@ export interface ScheduleProcurementOrderRequest {
   expectedScheduleVersion?: number | null
   reasonCode?: string | null
   reason?: string | null
+  delayReason?: string | null
   idempotencyKey?: string | null
 }
 
@@ -3557,6 +3597,9 @@ export interface SiteVisitReportResponse {
   boxCodes: string[]
   crabsSeen: number
   findings: string
+  visitPurpose?: string
+  visitOutcome?: string
+  goodsReceiptId?: number | null
 }
 
 export interface SourcingConfirmPreviewResponse {
@@ -3598,6 +3641,10 @@ export interface SourcingConfirmPreviewResponse {
   regionFilterEnabled?: boolean
   siteProvinceCode?: string | null
   siteProvinceName?: string | null
+  isInitialDeliveryDateExpired?: boolean
+  canRecoverExpiredSchedule?: boolean
+  scheduleRecoveryRequiresAdmin?: boolean
+  originalExpectedDeliveryDate?: string | null
 }
 
 export interface SpecAvailability {
@@ -3727,6 +3774,12 @@ export interface SubmitBatchRequest {
   supplierTermsConfirmed?: boolean | null
 }
 
+export interface SubmitRemoteReceiptRequest {
+  confirmedDeliveredCount?: number | null
+  shortDeliveryReason?: string | null
+  expectedSubmissionVersion?: number | null
+}
+
 export interface SupplierDocumentResponse {
   documentId: number
   docKind: string
@@ -3759,6 +3812,9 @@ export interface SupplierPayableGroupResponse {
   overdueCount: number
   dueSoonCount: number
   payables: SupplierPayableSummaryResponse[]
+  totalApprovedReductionVnd?: number
+  totalNetPayableVnd?: number
+  totalOverpaidVnd?: number
 }
 
 export interface SupplierPayableSummaryResponse {
@@ -3798,6 +3854,9 @@ export interface SupplierPayableSummaryResponse {
   agreementRef: string | null
   paymentTerms: string | null
   handoverRef: string | null
+  netPayableVnd?: number
+  overpaidVnd?: number
+  isSettledByCreditNote?: boolean
 }
 
 export interface SupplierPaymentResponse {

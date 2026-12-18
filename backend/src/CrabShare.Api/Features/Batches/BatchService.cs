@@ -609,10 +609,11 @@ public sealed class BatchService(AppDbContext db, ICurrentUser me, TimeProvider 
                 batch.ExpectedOutputKg = authoritativeKg;
             }
             var milestones = req.Milestones is { Count: > 0 } given ? given : DefaultMilestones(normalizedItems, batch!.HasHolding);
-            ValidateMilestones(milestones);
+            ValidateMilestones(milestones, batch);
             if (batch!.BatchMode == "P")
             {
-                if (req.Milestones is { Count: > 0 } && milestones.Where(m => m.Kind == "Receipt").Sum(m => m.Pct) > 95m)
+                if (milestones.Where(m => m.Kind == "Receipt").Sum(m => m.Pct) > 95m &&
+                    (req.Milestones is { Count: > 0 } || (batch.HasHolding && batch.IsCreditA1())))
                     throw new BusinessRuleException("batch.milestone_receipt_too_high", "Tỷ lệ giải ngân mốc nhận cua không được vượt quá 95%.");
                 ValidateModePCostItems(batch, normalizedItems);
                 await ValidateBatchOffersAgainstSeedWeightAsync(batch, normalizedItems, ct);
@@ -782,18 +783,38 @@ public sealed class BatchService(AppDbContext db, ICurrentUser me, TimeProvider 
         _ => "Theo điều kiện ghi trong hợp đồng.",
     };
 
-    internal static void ValidateMilestones(IReadOnlyList<MilestoneRequest> milestones)
+    internal static void ValidateMilestones(IReadOnlyList<MilestoneRequest> milestones, Batch? batch = null)
     {
         if (milestones is null || milestones.Count == 0)
             throw new BusinessRuleException("batch.milestone_total", "Cần ít nhất một mốc giải ngân.");
         foreach (var m in milestones) Validate(m);
         if (milestones.Select(m => m.No).Distinct().Count() != milestones.Count)
             throw new BusinessRuleException("batch.milestone_duplicate", "Số thứ tự mốc bị trùng.");
+        var ordered = milestones.OrderBy(m => m.No).ToList();
+        for (var i = 0; i < ordered.Count; i++)
+        {
+            if (ordered[i].No != i + 1)
+                throw new BusinessRuleException("batch.milestone_sequence", "Số thứ tự các mốc giải ngân phải liên tục từ 1.");
+        }
         if (milestones.Sum(m => m.Pct) != 100m)
             throw new BusinessRuleException("batch.milestone_total", "Tổng tỷ lệ các mốc giải ngân phải bằng 100% (BR-146).");
-        var ordered = milestones.OrderBy(m => m.No).ToList();
         if (ordered.Count(m => m.Kind == "Receipt") > 1 || ordered.Count(m => m.Kind == "MidCycle") > 1 || ordered.Count(m => m.Kind == "Settlement") > 1)
             throw new BusinessRuleException("batch.milestone_kind", "Mỗi Lô có tối đa một mốc nhận cua, một mốc giữa vụ và tối đa một mốc quyết toán.");
+
+        if (batch is { BatchMode: "P", HasHolding: true } && batch.IsCreditA1())
+        {
+            if (ordered.Any(m => m.Kind == "Custom"))
+                throw new BusinessRuleException("batch.milestone_custom_not_allowed", "Lô P nuôi hộp theo phương án công nợ không cho phép mốc tuỳ chỉnh trước nghiệm thu.");
+            if (ordered[0].Kind != "Receipt")
+                throw new BusinessRuleException("batch.milestone_order", "Mốc đầu tiên của lô P nuôi hộp phải là mốc nhận cua (Receipt).");
+            var receiptIdx = ordered.FindIndex(m => m.Kind == "Receipt");
+            var midIdx = ordered.FindIndex(m => m.Kind == "MidCycle");
+            if (midIdx >= 0 && midIdx < receiptIdx)
+                throw new BusinessRuleException("batch.milestone_order", "Mốc giữa vụ (MidCycle) phải đứng sau mốc nhận cua (Receipt).");
+            if (ordered.Where(m => m.Kind == "Receipt").Sum(m => m.Pct) > 95m)
+                throw new BusinessRuleException("batch.milestone_receipt_too_high", "Tỷ lệ giải ngân mốc nhận cua không được vượt quá 95%.");
+        }
+
         if (ordered.Any(m => m.Kind == "Settlement"))
         {
             if (ordered[^1].Kind != "Settlement")
@@ -1227,7 +1248,7 @@ public sealed class BatchService(AppDbContext db, ICurrentUser me, TimeProvider 
         ValidateMilestones(cost.TranchePlans.Select(p => new MilestoneRequest
         {
             No = p.TrancheNo, Kind = p.MilestoneKind ?? "Custom", Name = p.MilestoneName ?? $"Mốc {p.TrancheNo}", Pct = p.Pct ?? 0,
-        }).ToList());
+        }).ToList(), batch);
         if (!await db.Offers.AnyAsync(o => o.BatchId == batch.BatchId, ct))
             throw new BusinessRuleException("batch.offer_required", "Lô phải có ít nhất một chào giá (BR-043).");
         if (batch.BatchMode == "P")

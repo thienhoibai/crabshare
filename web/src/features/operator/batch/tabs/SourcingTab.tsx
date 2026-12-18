@@ -9,7 +9,7 @@ import { Check, PackagePlus, Plus, Send, X } from '../../../../shared/ui/icons'
 import type {
   ConfirmProcurementOrderRequest, CrabUnitResponse, GoodsReceiptRequest, GoodsReceiptResponse, HoldingResponse, IncomingWeightResponse, InspectionResponse,
   PartyResponse, PartySummaryResponse, ProcurementOrderRequest, ProcurementOrderResponse, ReceiptCancelRequest, RemoteIntakeCrabRequest, RemoteIntakeQuotaResponse,
-  ReportScheduleIncidentRequest, ScheduleProcurementOrderRequest, ScheduleSlotsResponse, SourcingConfirmPreviewResponse,
+  ReportScheduleIncidentRequest, ScheduleProcurementOrderRequest, ScheduleSlotsResponse, SourcingConfirmPreviewResponse, SubmitRemoteReceiptRequest,
 } from '../../../../shared/api/api.gen'
 import QuickAddPartnerDialog from '../../../../shared/party/QuickAddPartnerDialog'
 import {
@@ -843,7 +843,15 @@ function ReceiptDetail({ receiptNo, batchCode, hasHolding, onClose }: { receiptN
   const [species, setSpecies] = useState('Scylla paramamosain')
   const [checks, setChecks] = useState(ALL_REMOTE_PASS)
   const [crabNote, setCrabNote] = useState('')
+  const [shortReason, setShortReason] = useState('')
+  const [retakePhoto, setRetakePhoto] = useState<File | null>(null)
+  const [retakeUploaded, setRetakeUploaded] = useState(false)
   const uploadPhoto = usePhotoUpload()
+  const uploadRetake = useAction(async () => {
+    await uploadPhoto({ batchCode, goodsReceiptNo: receiptNo, retake: true, image: retakePhoto })
+    setRetakePhoto(null)
+    setRetakeUploaded(true)
+  }, { success: 'Đã tải ảnh chụp lại mới. Hãy bấm Gửi QC duyệt lại.' })
 
   const layout = useGet<BoxLayoutResponse>(hasHolding && canRemoteEdit && leftNow > 0 ? '/api/boxes/layout' : null, undefined, { retry: false })
   const freeSlots = (layout.data?.items ?? [])
@@ -886,9 +894,13 @@ function ReceiptDetail({ receiptNo, batchCode, hasHolding, onClose }: { receiptN
     },
   })
 
-  const submitRemote = useSend<GoodsReceiptResponse, void>('post', `${path}/submit-remote`, {
+  const submitRemote = useSend<GoodsReceiptResponse, SubmitRemoteReceiptRequest | undefined>('post', `${path}/submit-remote`, {
     success: 'Đã gửi phiếu kiểm từ xa lên QC / Kiểm định viên duyệt.',
-    onSuccess: () => { void receipt.refetch() },
+    onSuccess: () => {
+      setShortReason('')
+      setRetakeUploaded(false)
+      void receipt.refetch()
+    },
     quietError: true,
   })
   const [cancelling, setCancelling] = useState(false)
@@ -961,7 +973,42 @@ function ReceiptDetail({ receiptNo, batchCode, hasHolding, onClose }: { receiptN
               {r.inspectionMode === 'Remote' && (r.status === 'Inspecting' || r.status === 'Flagged') && (
                 <div className="op-panel" style={{ padding: 14 }}>
                   <div className="op-stack">
-                    {left > 0 ? (
+                    {r.remoteListLockedAt && (
+                      <OpNote tone="info">
+                        Danh sách cua của phiếu đã được chốt khi gửi duyệt ({formatDateTime(r.remoteListLockedAt)}). Nếu bị gắn cờ, chỉ bổ sung ảnh chụp lại theo yêu cầu của QC.
+                      </OpNote>
+                    )}
+                    {r.status === 'Flagged' && r.remoteFlagReason && (
+                      <div className="op-inline" style={{ gap: 8 }}>
+                        <StatusBadge kind="remoteFlagReason" value={r.remoteFlagReason} />
+                        {r.remoteReviewDueAt && <small className="rd-muted">SLA: {formatDateTime(r.remoteReviewDueAt)}</small>}
+                      </div>
+                    )}
+                    {r.status === 'Flagged' && r.remoteFlagReason === 'OnSiteRequired' && (
+                      <OpNote tone="warn">
+                        Phiếu đã chuyển sang kiểm tra thực địa tại trại; vui lòng chờ QC tới trại lập biên bản kiểm tra trước khi hoàn tất duyệt phiếu.
+                      </OpNote>
+                    )}
+                    {r.status === 'Flagged' && r.remoteFlagReason === 'RetakeRequired' && (
+                      <div className="op-stack" style={{ padding: 10, border: '1px solid var(--line)', borderRadius: 10 }}>
+                        <b>Chụp lại ảnh mới theo yêu cầu của QC</b>
+                        <OpPhoto value={retakePhoto} onChange={setRetakePhoto} label="Ảnh chụp lại mới (khác ảnh cũ)" />
+                        {uploadRetake.isError && <OpNote tone="danger">{errorMessage(uploadRetake.error)}</OpNote>}
+                        {retakeUploaded && <OpNote tone="ok">Đã tải ảnh chụp lại mới — bấm Gửi QC duyệt lại bên dưới.</OpNote>}
+                        <div>
+                          <OpBtn
+                            type="button"
+                            sm
+                            variant="outline"
+                            disabled={!retakePhoto || uploadRetake.isPending}
+                            onClick={() => uploadRetake.mutate()}
+                          >
+                            {uploadRetake.isPending ? 'Đang tải…' : 'Tải ảnh chụp lại'}
+                          </OpBtn>
+                        </div>
+                      </div>
+                    )}
+                    {!r.remoteListLockedAt && left > 0 ? (
                       <>
                         <div className="op-toolbar" style={{ justifyContent: 'space-between' }}>
                           <b>Tự kiểm đầu vào · Con thứ {checked + 1}/{r.declaredCount}</b>
@@ -1057,22 +1104,38 @@ function ReceiptDetail({ receiptNo, batchCode, hasHolding, onClose }: { receiptN
                       <OpNote tone="ok">Đã ghi đủ {r.declaredCount}/{r.declaredCount} con cho phiếu này.</OpNote>
                     )}
 
-                    {checked > 0 && (
-                      <div className="op-toolbar" style={{ justifyContent: 'space-between' }}>
-                        {submitRemote.isError && <OpNote tone="danger">{errorMessage(submitRemote.error)}</OpNote>}
-                        <OpBtn
-                          type="button"
-                          variant={left === 0 ? 'primary' : 'outline'}
-                          disabled={submitRemote.isPending}
-                          onClick={() => submitRemote.mutate()}
-                        >
-                          <Send size={15} /> {submitRemote.isPending ? 'Đang gửi…' : 'Gửi QC duyệt từ xa'}
-                        </OpBtn>
-                        {hasHolding && (
-                          <Link className="op-link" to={`/operator/batches/${encodeURIComponent(batchCode)}/luu-nuoi`}>
-                            Sang Lưu nuôi xếp hộp & Quét dàn
-                          </Link>
+                    {checked > 0 && r.remoteFlagReason !== 'OnSiteRequired' && (
+                      <div className="op-stack">
+                        {!r.remoteSubmittedAt && left > 0 && (
+                          <Field label={`Xác nhận giao thiếu (mới ghi ${checked}/${r.declaredCount} con) — nhập lý do`} required>
+                            <Input
+                              value={shortReason}
+                              maxLength={300}
+                              placeholder="Ví dụ: Vựa giao thực tế ít hơn khai báo..."
+                              onChange={(e) => setShortReason(e.target.value)}
+                            />
+                          </Field>
                         )}
+                        <div className="op-toolbar" style={{ justifyContent: 'space-between' }}>
+                          {submitRemote.isError && <OpNote tone="danger">{errorMessage(submitRemote.error)}</OpNote>}
+                          <OpBtn
+                            type="button"
+                            variant={left === 0 ? 'primary' : 'outline'}
+                            disabled={submitRemote.isPending || (!r.remoteSubmittedAt && left > 0 && shortReason.trim().length < 3)}
+                            onClick={() => submitRemote.mutate({
+                              confirmedDeliveredCount: !r.remoteSubmittedAt && left > 0 ? checked : null,
+                              shortDeliveryReason: !r.remoteSubmittedAt && left > 0 ? shortReason.trim() : null,
+                              expectedSubmissionVersion: r.remoteSubmissionVersion ?? null,
+                            })}
+                          >
+                            <Send size={15} /> {submitRemote.isPending ? 'Đang gửi…' : (r.status === 'Flagged' ? 'Gửi QC duyệt lại' : 'Gửi QC duyệt từ xa')}
+                          </OpBtn>
+                          {hasHolding && (
+                            <Link className="op-link" to={`/operator/batches/${encodeURIComponent(batchCode)}/luu-nuoi`}>
+                              Sang Lưu nuôi xếp hộp & Quét dàn
+                            </Link>
+                          )}
+                        </div>
                       </div>
                     )}
                   </div>
@@ -1163,8 +1226,13 @@ function SingleSupplierConfirmCard({
   const [reconfirmFile, setReconfirmFile] = useState<File | null>(null)
   const [reconfirmDate, setReconfirmDate] = useState(preview.expectedDeliveryDate ?? todayIso())
   const [reconfirmNote, setReconfirmNote] = useState('')
-  const [scheduleDate, setScheduleDate] = useState<string>(preview.expectedDeliveryDate ?? todayIso())
+  const [scheduleDate, setScheduleDate] = useState<string>(
+    preview.canRecoverExpiredSchedule && (preview.expectedDeliveryDate ?? '') < todayIso()
+      ? todayIso()
+      : (preview.expectedDeliveryDate ?? todayIso()),
+  )
   const [selectedSlot, setSelectedSlot] = useState<string>('')
+  const [delayReason, setDelayReason] = useState('')
   const poNo = preview.existingPoNo ?? null
 
   const dynamicSlots = useGet<ScheduleSlotsResponse>(
@@ -1191,6 +1259,7 @@ function SingleSupplierConfirmCard({
           scheduledSlotCode: chosenSlot,
           siteId: preview.receivingSiteId ?? null,
           expectedScheduleVersion: preview.scheduleVersion ?? 0,
+          delayReason: preview.canRecoverExpiredSchedule ? delayReason.trim() : null,
           idempotencyKey: idemRef.current,
         }
         return (await http.post<ProcurementOrderResponse>(
@@ -1245,8 +1314,9 @@ function SingleSupplierConfirmCard({
   })
 
   const isAwaitingSchedule = preview.existingPoStatus === 'AwaitingSchedule' && Boolean(poNo)
+  const delayOk = !preview.canRecoverExpiredSchedule || delayReason.trim().length >= 3
   const canSubmitSchedule = isAwaitingSchedule
-    ? Boolean(preview.canConfirmDeliverySchedule) && Boolean(scheduleDate) && Boolean(chosenSlot) && !confirmOrder.isPending
+    ? (Boolean(preview.canConfirmDeliverySchedule) || Boolean(preview.canRecoverExpiredSchedule)) && Boolean(scheduleDate) && Boolean(chosenSlot) && delayOk && !confirmOrder.isPending
     : Boolean(preview.canConfirm) && !confirmOrder.isPending
 
   return (
@@ -1279,15 +1349,34 @@ function SingleSupplierConfirmCard({
           {preview.regionFilterEnabled && preview.siteProvinceName ? ` · Địa bàn kiểm: ${preview.siteProvinceName}` : ''}
         </OpNote>
         {isAwaitingSchedule && (
-          <Field label="Ngày giao cua dự kiến" required>
-            <Input
-              type="date"
-              min={todayIso()}
-              max={preview.priceValidUntil ?? undefined}
-              value={scheduleDate}
-              onChange={(e) => { setScheduleDate(e.target.value); setSelectedSlot('') }}
-            />
-          </Field>
+          <>
+            {preview.isInitialDeliveryDateExpired && (
+              <OpNote tone={preview.canRecoverExpiredSchedule ? 'warn' : 'danger'}>
+                {preview.canRecoverExpiredSchedule
+                  ? `Ngày giao dự kiến ban đầu (${formatDate(preview.originalExpectedDeliveryDate ?? preview.expectedDeliveryDate)}) đã qua — chọn ngày giao mới còn hiệu lực báo giá và nhập lý do giao trễ.`
+                  : (preview.blockedReason ?? 'Ngày giao dự kiến ban đầu đã qua; vui lòng liên hệ Admin đặt lại ngày giao.')}
+              </OpNote>
+            )}
+            <Field label="Ngày giao cua dự kiến" required>
+              <Input
+                type="date"
+                min={todayIso()}
+                max={preview.priceValidUntil ?? undefined}
+                value={scheduleDate}
+                onChange={(e) => { setScheduleDate(e.target.value); setSelectedSlot('') }}
+              />
+            </Field>
+            {preview.canRecoverExpiredSchedule && (
+              <Field label="Lý do giao trễ / đặt lại lịch đầu tiên" required hint="Ít nhất 3 ký tự">
+                <Input
+                  value={delayReason}
+                  maxLength={300}
+                  placeholder="Ví dụ: Vựa điều chỉnh ngày giao theo thuỷ triều..."
+                  onChange={(e) => setDelayReason(e.target.value)}
+                />
+              </Field>
+            )}
+          </>
         )}
         {slots.length > 0 ? (
           <Field label="Khung giờ giao & kiểm đầu vào (giờ VN)" required hint="Hệ thống tự phân một QC còn trống lịch và không xung đột lợi ích; không chọn tên QC">
@@ -1537,8 +1626,9 @@ export default function SourcingTab({ code, batch: b }: BatchTabProps) {
             <div className="op-stack">
               {isSingleSupplierV2 && rows.some((o) => (o.shortageCount ?? 0) > 0 && o.shortageStartedAt) && rows.map((o) => {
                 if (!(o.shortageCount && o.shortageCount > 0 && o.shortageStartedAt)) return null
-                const dueMs = o.replacementDueAt ? Date.parse(o.replacementDueAt) : null
-                const isOverdue = o.shortageIncidentStatus === 'Overdue' || (dueMs !== null && nowMs > dueMs && o.shortageIncidentStatus !== 'AdminLateApproved' && o.shortageIncidentStatus !== 'Resolved')
+                const effDue = o.effectiveReplacementDueAt ?? o.replacementDueAt
+                const dueMs = effDue ? Date.parse(effDue) : null
+                const isOverdue = Boolean(o.isReplacementOverdue) || o.shortageIncidentStatus === 'Overdue' || (dueMs !== null && nowMs > dueMs && o.shortageIncidentStatus !== 'AdminLateApproved' && o.shortageIncidentStatus !== 'Resolved')
                 if (o.shortageIncidentStatus === 'InfeasibleEscalated') {
                   return (
                     <OpNote key={`shortage-${o.poNo}`} tone="danger">
@@ -1550,8 +1640,8 @@ export default function SourcingTab({ code, batch: b }: BatchTabProps) {
                 return (
                   <OpNote key={`shortage-${o.poNo}`} tone={isOverdue ? 'danger' : 'warn'}>
                     {isOverdue
-                      ? <>Đã quá hạn giao bù cho <b>{o.shortageCount} con</b> còn thiếu (hạn {formatDateTime(o.replacementDueAt)}) — {o.shortageIncidentStatus === 'AdminLateApproved' ? 'Admin đã chấp thuận giao bù trễ.' : 'chờ Admin xử lý sự cố hoặc vựa giao bù.'}</>
-                      : <>Đang trong thời hạn giao bù cho <b>{o.shortageCount} con</b> còn thiếu · Hạn cuối: <b>{formatDateTime(o.replacementDueAt)}</b>.</>}
+                      ? <>Đã quá hạn giao bù cho <b>{o.shortageCount} con</b> còn thiếu (hạn {formatDateTime(effDue)}) — {o.shortageIncidentStatus === 'AdminLateApproved' ? 'Admin đã chấp thuận giao bù trễ.' : 'chờ Admin xử lý sự cố hoặc vựa giao bù.'}</>
+                      : <>Đang trong thời hạn giao bù cho <b>{o.shortageCount} con</b> còn thiếu · Hạn cuối: <b>{formatDateTime(effDue)}</b>.</>}
                   </OpNote>
                 )
               })}

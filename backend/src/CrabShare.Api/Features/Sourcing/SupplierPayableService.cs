@@ -170,7 +170,10 @@ public sealed class SupplierPayableService(
                 g.Sum(x => x.RemainingVnd),
                 g.Count(x => x.IsOverdue),
                 g.Count(x => x.IsDueSoon),
-                g.ToList()))
+                g.ToList(),
+                g.Sum(x => x.ApprovedReductionVnd),
+                g.Sum(x => x.NetPayableVnd),
+                g.Sum(x => x.OverpaidVnd)))
             .ToList();
 
         return new BatchSupplierPayablesResponse(
@@ -694,6 +697,16 @@ public sealed class SupplierPayableService(
                     case "CreditNoteReduction":
                         if (req.AmountVnd is not > 0)
                             throw new BusinessRuleException("payable.invalid_adjustment_amount", "Số tiền giảm trừ phải lớn hơn 0.");
+                        var (approvedRed, _, _, _, _) = await ComputeBalancesAsync(tracked, ct);
+                        var pendingRed = (long)(await db.PayableAdjustments
+                            .Where(a => a.ParentSupplyRecordId == tracked.SupplyRecordId
+                                && a.AdjustmentKind == "CreditNoteReduction"
+                                && a.ReviewStatus == "PendingReview")
+                            .SumAsync(a => a.AmountVnd ?? 0m, ct));
+                        var principalCap = (long)tracked.PrincipalAmountVnd;
+                        if (approvedRed + pendingRed + req.AmountVnd.Value > principalCap)
+                            throw new BusinessRuleException("payable.reduction_exceeds_principal",
+                                $"Tổng giảm trừ ({approvedRed + pendingRed + req.AmountVnd.Value:N0} đ) không được vượt nợ gốc của phiếu ({principalCap:N0} đ).");
                         break;
                     case "PaymentReversal":
                         if (req.AmountVnd is not > 0)
@@ -871,24 +884,29 @@ public sealed class SupplierPayableService(
                 }
                 else if (adj.AdjustmentKind == "CreditNoteReduction" && adj.AmountVnd is { } reductionAmt)
                 {
-                    var (prevReduction, _, _, remaining, _) = await ComputeBalancesAsync(payable, ct);
+                    var (prevReduction, verifiedPaid, _, _, _) = await ComputeBalancesAsync(payable, ct);
+                    var nextTotalReduction = prevReduction + (long)reductionAmt;
+                    if (nextTotalReduction > (long)payable.PrincipalAmountVnd)
+                        throw new BusinessRuleException("payable.reduction_exceeds_principal",
+                            $"Tổng giảm trừ ({nextTotalReduction:N0} đ) không được vượt nợ gốc của phiếu ({(long)payable.PrincipalAmountVnd:N0} đ).");
+
+                    var netPayableAfter = Math.Max(0m, payable.PrincipalAmountVnd - nextTotalReduction);
+                    var overpaidAfter = Math.Max(0m, verifiedPaid - netPayableAfter);
                     var settlementLocked = await db.Settlements.AnyAsync(s => s.BatchId == payable.BatchId && LockedSettlementStatuses.Contains(s.Status), ct)
                         || await db.Batches.AnyAsync(b => b.BatchId == payable.BatchId && b.Status == "Closed", ct);
-                    if (settlementLocked || reductionAmt > remaining)
-                    {
+                    if (settlementLocked || overpaidAfter > 0m)
                         payable.ReconciliationFlag = "NeedsReconciliation";
-                    }
-                    else if (payable.CostActualId is { } costActualId)
+
+                    if (!settlementLocked && payable.CostActualId is { } costActualId)
                     {
                         var costActual = await db.CostActuals.SingleOrDefaultAsync(c => c.CostRecordId == costActualId, ct);
                         var batch = await db.Batches.AsNoTracking().SingleAsync(b => b.BatchId == payable.BatchId, ct);
                         if (costActual is not null && batch.SettlementBasis == "ActualCost")
                         {
                             var beforeCost = (long)costActual.Amount;
-                            var nextCost = Math.Max(1m, payable.PrincipalAmountVnd - (prevReduction + reductionAmt));
-                            costActual.Amount = nextCost;
+                            costActual.Amount = netPayableAfter;
                             await audit.WriteAsync("cost_actual", costActualId, "adjust_seed_credit_note",
-                                new { amount = beforeCost }, new { amount = (long)nextCost, adj.AdjustmentNo }, ct);
+                                new { amount = beforeCost }, new { amount = (long)netPayableAfter, adj.AdjustmentNo }, ct);
                         }
                     }
                 }
@@ -1036,10 +1054,17 @@ public sealed class SupplierPayableService(
             var approvedReduction = (long)pAdjs.Where(x => x.AdjustmentKind == "CreditNoteReduction").Sum(x => x.AmountVnd ?? 0m);
             var pendingPaid = (long)pPayments.Where(x => x.ReviewStatus == "PendingReview").Sum(x => x.AmountVnd ?? 0m);
             var principal = (long)p.PrincipalAmountVnd;
-            var remaining = Math.Max(0L, principal - approvedReduction - verifiedPaid);
+            var netPayable = Math.Max(0L, principal - approvedReduction);
+            var remaining = Math.Max(0L, netPayable - verifiedPaid);
+            var overpaid = Math.Max(0L, verifiedPaid - netPayable);
             var reportableRemaining = Math.Max(0L, remaining - pendingPaid);
 
-            var status = remaining == 0 ? "Paid" : (verifiedPaid > 0 || approvedReduction > 0) ? "Partial" : "Unpaid";
+            var needsReconciliation = overpaid > 0 || p.ReconciliationFlag == "NeedsReconciliation";
+            var status = needsReconciliation
+                ? "NeedsReconciliation"
+                : remaining == 0
+                    ? "Paid"
+                    : (verifiedPaid > 0 || approvedReduction > 0) ? "Partial" : "Unpaid";
             var isOverdue = todayVn > p.EffectiveDueDate && remaining > 0;
             var isDueSoon = !isOverdue && remaining > 0 && todayVn.AddDays(reminderDays) >= p.EffectiveDueDate;
             var hasHandoverDocs = batch.IsSingleSupplierV2()
@@ -1081,12 +1106,15 @@ public sealed class SupplierPayableService(
                 hasHandoverDocs,
                 partnerLabel,
                 p.SupplierVerifiedHandover,
-                p.ReconciliationFlag ?? "None",
+                overpaid > 0 && p.ReconciliationFlag is null or "None" ? "NeedsReconciliation" : (p.ReconciliationFlag ?? "None"),
                 p.CostActualId,
                 p.RowVersion,
                 po?.AgreementRef,
                 po?.PaymentTerms,
-                r?.HandoverRef);
+                r?.HandoverRef,
+                netPayable,
+                overpaid,
+                remaining == 0 && approvedReduction > 0 && verifiedPaid == 0 && !needsReconciliation);
         }).ToList();
     }
 

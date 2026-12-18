@@ -14,8 +14,15 @@ namespace CrabShare.Api.Tests.Br15;
 /// Kiểm thử Q02, Q04, Q05 cho phân công lịch kiểm đầu vào trước GR và xử lý sự cố lịch hẹn (WF-04 V2).
 /// </summary>
 [Trait("Category", "Database")]
-public sealed class SingleSupplierV2ScheduleTests(SingleSupplierV2Fixture f) : IClassFixture<SingleSupplierV2Fixture>
+public sealed class SingleSupplierV2ScheduleTests : IClassFixture<SingleSupplierV2Fixture>
 {
+    private readonly SingleSupplierV2Fixture f;
+
+    public SingleSupplierV2ScheduleTests(SingleSupplierV2Fixture f)
+    {
+        this.f = f;
+        f.Clock.SetUtcNow(new DateTimeOffset(2026, 12, 14, 2, 0, 0, TimeSpan.Zero));
+    }
     private DateOnly TodayVn() => DateOnly.FromDateTime(f.Clock.GetUtcNow().ToOffset(TimeSpan.FromHours(7)).DateTime);
 
     internal static async Task<long> CreateSupplierAsync(SingleSupplierV2Fixture f, string name)
@@ -255,6 +262,7 @@ public sealed class SingleSupplierV2ScheduleTests(SingleSupplierV2Fixture f) : I
 
         await using (var db2 = f.OpenDb())
         {
+            var poNow = await db2.ProcurementOrders.AsNoTracking().SingleAsync(p => p.SupplyRecordId == poId);
             var a2 = await db2.QcAssignments.AsNoTracking().SingleAsync(a => a.TargetType == "ProcurementOrder" && a.TargetId == poId && a.Status == "Assigned");
             secondQcId = a2.QcUserId;
             using var qc2Client = f.Client(secondQcId, Roles.QcInspector);
@@ -264,7 +272,7 @@ public sealed class SingleSupplierV2ScheduleTests(SingleSupplierV2Fixture f) : I
                 scheduleVersion = ver2,
             }));
             Assert.Equal("Confirmed", accepted.GetProperty("scheduleStatus").GetString());
-            await Br15Fixture.Body(await Br15Fixture.PostJson(qc2Client, $"/api/qc/assignments/{a2.QcRecordId}/check-in", new { }));
+            await CheckInWithinWindowAsync(qc2Client, a2.QcRecordId, poNow.ScheduledDate, poNow.ScheduledSlotCode);
         }
 
         // Lập GR -> dùng ĐÚNG QC mới (không bốc thăm lại), QC cũ thử kiểm cua bị 403 Forbidden
@@ -408,27 +416,71 @@ public sealed class SingleSupplierV2ScheduleTests(SingleSupplierV2Fixture f) : I
         return ev.EvidenceRecordId;
     }
 
-    private async Task<long> ConfirmAcceptAndCheckInAsync(HttpClient farmerClient, string batchCode, string slotCode = "S10_12")
+    private async Task CheckInWithinWindowAsync(HttpClient qc, long assignmentId, DateOnly? schedDate, string? slotCode)
+    {
+        var now = f.Clock.GetUtcNow();
+        if (schedDate is { } sDate && !string.IsNullOrWhiteSpace(slotCode)
+            && CrabShare.Api.Features.Quality.QcScheduleSlots.StartTimeVn(sDate, slotCode) is { } slotStart
+            && now < slotStart.AddMinutes(-30))
+        {
+            f.Clock.SetUtcNow(slotStart.AddMinutes(-10));
+        }
+        await Br15Fixture.Body(await Br15Fixture.PostJson(qc, $"/api/qc/assignments/{assignmentId}/check-in", new { }));
+    }
+
+    private async Task<long> ConfirmAcceptAndCheckInAsync(
+        HttpClient farmerClient, string batchCode, string slotCode = "S10_12", string? scheduledDate = null)
     {
         var preview = await Br15Fixture.Body(await farmerClient.GetAsync($"/api/batches/{batchCode}/sourcing-preview"));
-        var tv = preview.GetProperty("termsVersion").GetInt32();
-        var po = await Br15Fixture.Body(await Br15Fixture.PostJson(farmerClient, $"/api/batches/{batchCode}/procurement-orders/confirm", new
+        JsonElement po;
+        if (!string.IsNullOrEmpty(scheduledDate))
         {
-            termsVersion = tv,
-            scheduledSlotCode = slotCode,
-            idempotencyKey = $"conf-{Guid.NewGuid():N}",
-        }));
+            var poNoPre = preview.GetProperty("existingPoNo").GetString()!;
+            var ver = preview.GetProperty("scheduleVersion").GetInt32();
+            po = await Br15Fixture.Body(await Br15Fixture.PostJson(farmerClient, $"/api/procurement-orders/{poNoPre}/schedule", new
+            {
+                scheduledDate,
+                scheduledSlotCode = slotCode,
+                expectedScheduleVersion = ver,
+                idempotencyKey = $"conf-{Guid.NewGuid():N}",
+            }));
+        }
+        else
+        {
+            var tv = preview.GetProperty("termsVersion").GetInt32();
+            po = await Br15Fixture.Body(await Br15Fixture.PostJson(farmerClient, $"/api/batches/{batchCode}/procurement-orders/confirm", new
+            {
+                termsVersion = tv,
+                scheduledSlotCode = slotCode,
+                idempotencyKey = $"conf-{Guid.NewGuid():N}",
+            }));
+        }
         var poNo = po.GetProperty("poNo").GetString()!;
-        await using var db = f.OpenDb();
-        var poId = await db.ProcurementOrders.Where(p => p.PoNo == poNo).Select(p => p.SupplyRecordId).SingleAsync();
-        var a = await db.QcAssignments.AsNoTracking().SingleAsync(x => x.TargetType == "ProcurementOrder" && x.TargetId == poId && x.Status == "Assigned");
+        ProcurementOrder poRow;
+        QcAssignment? a;
+        await using (var db = f.OpenDb())
+        {
+            poRow = await db.ProcurementOrders.AsNoTracking().SingleAsync(p => p.PoNo == poNo);
+            a = await db.QcAssignments.AsNoTracking().SingleOrDefaultAsync(x => x.TargetType == "ProcurementOrder" && x.TargetId == poRow.SupplyRecordId && x.Status == "Assigned");
+        }
+        if (a is null)
+        {
+            using var admin = f.Admin();
+            await Br15Fixture.Body(await Br15Fixture.PostJson(admin, $"/api/admin/procurement-orders/{poNo}/reassign-qc", new
+            {
+                reason = "Admin bố trí QC cho khung giờ gần",
+            }));
+            await using var db2 = f.OpenDb();
+            poRow = await db2.ProcurementOrders.AsNoTracking().SingleAsync(p => p.PoNo == poNo);
+            a = await db2.QcAssignments.AsNoTracking().SingleAsync(x => x.TargetType == "ProcurementOrder" && x.TargetId == poRow.SupplyRecordId && x.Status == "Assigned");
+        }
         using var qc = f.Client(a.QcUserId, Roles.QcInspector);
         await Br15Fixture.Body(await Br15Fixture.PostJson(qc, $"/api/qc/assignments/{a.QcRecordId}/respond", new
         {
             decision = "Accept",
-            scheduleVersion = po.GetProperty("scheduleVersion").GetInt32(),
+            scheduleVersion = a.ScheduleVersion ?? poRow.ScheduleVersion,
         }));
-        await Br15Fixture.Body(await Br15Fixture.PostJson(qc, $"/api/qc/assignments/{a.QcRecordId}/check-in", new { }));
+        await CheckInWithinWindowAsync(qc, a.QcRecordId, poRow.ScheduledDate, poRow.ScheduledSlotCode);
         return a.QcUserId;
     }
 
@@ -463,7 +515,7 @@ public sealed class SingleSupplierV2ScheduleTests(SingleSupplierV2Fixture f) : I
             var (farmer, code, batchId, _, _) = await OpenV2BatchNoQcAsync(f);
             using var client = farmer.Client(f);
             using var admin = f.Admin();
-            var qcId = await ConfirmAcceptAndCheckInAsync(client, code);
+            var qcId = await ConfirmAcceptAndCheckInAsync(client, code, "S10_12", "2026-12-14");
             var orders = await Br15Fixture.Body(await client.GetAsync($"/api/batches/{code}/procurement-orders"));
             var poNo = orders[0].GetProperty("poNo").GetString()!;
 
@@ -631,7 +683,7 @@ public sealed class SingleSupplierV2ScheduleTests(SingleSupplierV2Fixture f) : I
             var (farmer, code, batchId, _, _) = await OpenV2BatchNoQcAsync(f);
             using var client = farmer.Client(f);
             using var admin = f.Admin();
-            var qcId = await ConfirmAcceptAndCheckInAsync(client, code);
+            var qcId = await ConfirmAcceptAndCheckInAsync(client, code, "S10_12", "2026-12-14");
             var poNo = (await Br15Fixture.Body(await client.GetAsync($"/api/batches/{code}/procurement-orders")))[0].GetProperty("poNo").GetString()!;
 
             var gr1 = await Br15Fixture.Body(await Br15Fixture.PostJson(client, $"/api/procurement-orders/{poNo}/receipts", new
@@ -685,7 +737,7 @@ public sealed class SingleSupplierV2ScheduleTests(SingleSupplierV2Fixture f) : I
                 Assert.True(await dbCheck1.QcAssignments.AnyAsync(a => a.TargetType == "ProcurementOrder" && a.TargetId == poRow.SupplyRecordId && a.Status == "Assigned"));
             }
 
-            var evPart = await CreatePhotoAsync(batchId, "INTAKE", farmer.OperatorId, "Stocking");
+            var evPart = await CreatePhotoAsync(batchId, "INTAKE", farmer.OperatorId, "ScaleTicket");
             await Br15Fixture.Body(await Br15Fixture.PostJson(client, $"/api/goods-receipts/{rPartNo}/remote-intake", new
             {
                 species = "Scylla paramamosain",
@@ -724,7 +776,7 @@ public sealed class SingleSupplierV2ScheduleTests(SingleSupplierV2Fixture f) : I
             // 3) Thử kịch bản: Lô B đặt lịch giao bù OnSite nhưng nhận đủ qua Remote (cancelExistingOnSiteSchedule = false) -> khi PO chuyển Received, lịch thừa tự đóng
             var bExtra = await OpenV2BatchNoQcAsync(f);
             using var cExtra = bExtra.Farmer.Client(f);
-            var qcExtraId = await ConfirmAcceptAndCheckInAsync(cExtra, bExtra.Code);
+            var qcExtraId = await ConfirmAcceptAndCheckInAsync(cExtra, bExtra.Code, "S10_12", "2026-12-14");
             var poExtraNo = (await Br15Fixture.Body(await cExtra.GetAsync($"/api/batches/{bExtra.Code}/procurement-orders")))[0].GetProperty("poNo").GetString()!;
             var grExtra1 = await Br15Fixture.Body(await Br15Fixture.PostJson(cExtra, $"/api/procurement-orders/{poExtraNo}/receipts", new
             {
@@ -758,7 +810,7 @@ public sealed class SingleSupplierV2ScheduleTests(SingleSupplierV2Fixture f) : I
             var rExtraRemoteNo = rExtraRemote.GetProperty("receiptNo").GetString()!;
             for (var i = 0; i < 2; i++)
             {
-                var ev = await CreatePhotoAsync(bExtra.BatchId, "INTAKE", bExtra.Farmer.OperatorId, "Stocking");
+                var ev = await CreatePhotoAsync(bExtra.BatchId, "INTAKE", bExtra.Farmer.OperatorId, "ScaleTicket");
                 await Br15Fixture.Body(await Br15Fixture.PostJson(cExtra, $"/api/goods-receipts/{rExtraRemoteNo}/remote-intake", new
                 {
                     species = "Scylla paramamosain",
@@ -1168,6 +1220,9 @@ public sealed class SingleSupplierV2RescheduleTests(SingleSupplierV2Fixture f) :
             }
             using var qc2Client = f.Client(a2Qc, Roles.QcInspector);
             await Br15Fixture.Body(await Br15Fixture.PostJson(qc2Client, $"/api/qc/assignments/{a2Id}/respond", new { decision = "Accept", scheduleVersion = po2.GetProperty("scheduleVersion").GetInt32() }));
+            var po2Date = DateOnly.Parse(po2.GetProperty("scheduledDate").GetString()!);
+            var po2SlotStart = CrabShare.Api.Features.Quality.QcScheduleSlots.StartTimeVn(po2Date, po2.GetProperty("scheduledSlotCode").GetString()!)!.Value;
+            f.Clock.SetUtcNow(po2SlotStart.AddMinutes(-10));
             await Br15Fixture.Body(await Br15Fixture.PostJson(qc2Client, $"/api/qc/assignments/{a2Id}/check-in", new { }));
             var afterArrivedErr = await Br15Fixture.PostJson(c2, $"/api/procurement-orders/{po2No}/schedule", new
             {

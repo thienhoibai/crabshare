@@ -283,11 +283,46 @@ const Map<String, Map<String, (String, Tone)>> _maps = {
     'Received': ('Đã nhận đủ', Tone.ok),
     'Cancelled': ('Đã huỷ', Tone.mute),
   },
+  'shortageIncident': {
+    'None': ('Bình thường', Tone.ok),
+    'WithinWindow': ('Đang chờ giao bù', Tone.warn),
+    'Overdue': ('Quá hạn giao bù', Tone.danger),
+    'AdminLateApproved': ('Admin cho giao muộn', Tone.info),
+    'InfeasibleEscalated': ('Vựa không thể bù đủ', Tone.danger),
+    'Resolved': ('Đã bù đủ', Tone.ok),
+  },
+  'payable': {
+    'Unpaid': ('Chưa trả', Tone.warn),
+    'Open': ('Chưa trả', Tone.warn),
+    'PartiallyPaid': ('Đã trả một phần', Tone.info),
+    'Paid': ('Đã trả đủ', Tone.ok),
+    'NeedsReconciliation': ('Cần đối soát hoàn / dư trả', Tone.danger),
+    'Adjusted': ('Đã điều chỉnh', Tone.mute),
+    'Cancelled': ('Đã huỷ', Tone.mute),
+  },
   'receipt': {
     'Inspecting': ('Đang kiểm đầu vào', Tone.warn),
     'PendingVerification': ('Chờ duyệt từ xa', Tone.info),
     'Flagged': ('Cần bổ sung / kiểm tra', Tone.danger),
     'Completed': ('Đã kiểm xong', Tone.ok),
+    'Cancelled': ('Đã huỷ', Tone.mute),
+  },
+  'remoteFlagReason': {
+    'RetakeRequired': ('Yêu cầu chụp lại', Tone.warn),
+    'OnSiteRequired': ('Cần kiểm tra thực địa', Tone.danger),
+  },
+  'visitOutcome': {
+    'Normal': ('Bình thường', Tone.ok),
+    'Anomaly': ('Bất thường', Tone.danger),
+  },
+  'visitPurpose': {
+    'MidCycle': ('Thăm trại giữa vụ', Tone.info),
+    'RemoteVerify': ('Kiểm tra thực địa phiếu từ xa', Tone.warn),
+  },
+  'captureRequest': {
+    'Open': ('Đang mở', Tone.warn),
+    'Fulfilled': ('Đã chụp', Tone.ok),
+    'Expired': ('Quá hạn', Tone.danger),
     'Cancelled': ('Đã huỷ', Tone.mute),
   },
   'inspectionMode': {

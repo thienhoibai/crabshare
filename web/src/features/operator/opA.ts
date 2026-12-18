@@ -224,10 +224,31 @@ async function currentPosition(): Promise<{ latitude: number; longitude: number 
  * Gửi ảnh chụp tại hộp (POST /api/evidence, multipart) rồi trả mã bằng chứng để gắn vào thao tác xếp hộp, thả bù hay báo cua chết.
  * API yêu cầu giờ chụp và toạ độ; giờ chụp lấy từ tệp ảnh, toạ độ lấy từ định vị của máy.
  */
-export async function uploadBoxPhoto(input: { batchCode: string; slotCode?: string | null; image: File | null; captureRequestId?: number; boxing?: boolean; remoteIntake?: boolean }): Promise<EvidenceResponse> {
-  if (!input.image) throw new LocalError(input.remoteIntake ? 'Chưa có ảnh chụp kiểm đầu vào.' : 'Chưa có ảnh chụp hộp.')
+export async function uploadBoxPhoto(input: {
+  batchCode: string
+  slotCode?: string | null
+  image: File | null
+  captureRequestId?: number
+  boxing?: boolean
+  remoteIntake?: boolean
+  mortality?: boolean
+  retake?: boolean
+  goodsReceiptNo?: string | null
+  crabCode?: string | null
+  parentEvidenceId?: number | null
+}): Promise<EvidenceResponse> {
+  if (!input.image) throw new LocalError(input.remoteIntake ? 'Chưa có ảnh chụp kiểm đầu vào.' : input.retake ? 'Chưa có ảnh chụp lại.' : 'Chưa có ảnh chụp hộp.')
   const position = await currentPosition()
   const capturedAt = new Date(Math.min(input.image.lastModified || Date.now(), Date.now())).toISOString()
+  const slotEventType = input.retake
+    ? 'Retake'
+    : input.mortality
+      ? 'Mortality'
+      : input.remoteIntake
+        ? 'RemoteIntake'
+        : input.boxing
+          ? 'Boxed'
+          : undefined
   const form = toFormData({
     BatchCode: input.batchCode,
     SlotCode: input.slotCode || undefined,
@@ -235,8 +256,10 @@ export async function uploadBoxPhoto(input: { batchCode: string; slotCode?: stri
     Latitude: position.latitude.toFixed(6),
     Longitude: position.longitude.toFixed(6),
     CaptureRequestId: input.captureRequestId,
-    // Ảnh hộp trống chụp ngay trước khi xếp cua vào: thả lần đầu hoặc thả bù; RemoteIntake: ảnh cân + cua tại trại.
-    SlotEventType: input.remoteIntake ? 'RemoteIntake' : input.boxing ? 'Boxed' : undefined,
+    SlotEventType: slotEventType,
+    GoodsReceiptNo: input.goodsReceiptNo || undefined,
+    CrabCode: input.crabCode || undefined,
+    ParentEvidenceId: input.parentEvidenceId,
     Image: input.image,
   })
   return (await http.post<EvidenceResponse>('/api/evidence', form)).data
@@ -248,9 +271,21 @@ export async function uploadBoxPhoto(input: { batchCode: string; slotCode?: stri
  */
 export function usePhotoUpload() {
   const last = useRef<{ key: string; id: number } | null>(null)
-  return async (input: { batchCode: string; slotCode?: string | null; image: File | null; boxing?: boolean; remoteIntake?: boolean }): Promise<number> => {
+  return async (input: {
+    batchCode: string
+    slotCode?: string | null
+    image: File | null
+    boxing?: boolean
+    remoteIntake?: boolean
+    mortality?: boolean
+    retake?: boolean
+    goodsReceiptNo?: string | null
+    crabCode?: string | null
+    parentEvidenceId?: number | null
+  }): Promise<number> => {
     const f = input.image
-    const key = f ? `${input.batchCode}|${input.slotCode ?? 'remote'}|${input.remoteIntake ? 'R' : 'B'}|${f.name}|${f.size}|${f.lastModified}` : ''
+    const mode = input.retake ? 'K' : input.mortality ? 'M' : input.remoteIntake ? 'R' : 'B'
+    const key = f ? `${input.batchCode}|${input.slotCode ?? 'remote'}|${mode}|${input.goodsReceiptNo ?? ''}|${input.crabCode ?? ''}|${f.name}|${f.size}|${f.lastModified}` : ''
     if (f && last.current?.key === key) return last.current.id
     const evidence = await uploadBoxPhoto(input)
     last.current = { key, id: evidence.id }

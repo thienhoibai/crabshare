@@ -53,6 +53,11 @@ public sealed class SiteVisitReport : QcRecord
     [Column("findings"), MaxLength(1000)] public string Findings { get; set; } = "";
     [Column("photo_uri"), MaxLength(500)] public string PhotoUri { get; set; } = "";
     [Column("photo_sha256"), MaxLength(64), Unicode(false)] public string PhotoSha256 { get; set; } = "";
+    /// <summary>MidCycle, RemoteVerify, Dispute, General.</summary>
+    [Column("visit_purpose"), MaxLength(30), Unicode(false)] public string? VisitPurpose { get; set; }
+    /// <summary>Normal, Anomaly.</summary>
+    [Column("visit_outcome"), MaxLength(30), Unicode(false)] public string? VisitOutcome { get; set; }
+    [Column("site_visit_receipt_id")] public long? SiteVisitReceiptId { get; set; }
     [Column("created_at"), Precision(3)] public DateTimeOffset CreatedAt { get; set; }
 }
 

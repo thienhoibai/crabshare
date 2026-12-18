@@ -959,11 +959,13 @@ public sealed class SourcingHoldingTests(Br15Fixture f) : IClassFixture<Br15Fixt
             await db.SaveChangesAsync();
         }
 
-        async Task<HttpResponseMessage> UploadRemoteEvidenceAsync(string batchCode, decimal lat, decimal lng, int seed)
+        async Task<HttpResponseMessage> UploadRemoteEvidenceAsync(string batchCode, decimal lat, decimal lng, int seed, string slotEventType = "RemoteIntake", string? slotCode = null)
         {
             var form = new MultipartFormDataContent();
             form.Add(new StringContent(batchCode), "batchCode");
-            form.Add(new StringContent("RemoteIntake"), "slotEventType");
+            if (!string.IsNullOrEmpty(slotCode))
+                form.Add(new StringContent(slotCode), "slotCode");
+            form.Add(new StringContent(slotEventType), "slotEventType");
             form.Add(new StringContent(DateTimeOffset.UtcNow.AddSeconds(-1).ToString("O")), "capturedAt");
             form.Add(new StringContent(lat.ToString(System.Globalization.CultureInfo.InvariantCulture)), "latitude");
             form.Add(new StringContent(lng.ToString(System.Globalization.CultureInfo.InvariantCulture)), "longitude");
@@ -1041,7 +1043,11 @@ public sealed class SourcingHoldingTests(Br15Fixture f) : IClassFixture<Br15Fixt
             Assert.True(await dbCheck.Alerts.AnyAsync(a => a.BatchId == o.Batch.BatchId && a.AlertType == "EvidenceFlag"));
         }
 
-        // Gửi lại và duyệt qua Kiểm định viên (EvidenceReviewer) -> cua chuyển sang Holding, phiếu Completed, xem được ảnh.
+        // Chưa chụp ảnh mới sau khi bị gắn cờ -> chặn gửi duyệt lại.
+        Assert.Equal("sourcing.retake_evidence_required", await Br15Fixture.ErrorCode(await o.Farmer.PostAsync($"/api/goods-receipts/{r1No}/submit-remote", null)));
+
+        // Chụp lại ảnh mới cho hộp 0001 -> gửi lại và duyệt qua Kiểm định viên -> cua chuyển sang Holding, phiếu Completed, xem được ảnh.
+        await Br15Fixture.Body(await UploadRemoteEvidenceAsync(o.Batch.Code, 8.7600m, 105.0500m, 920099, "Retake", "0001"));
         await Br15Fixture.Body(await o.Farmer.PostAsync($"/api/goods-receipts/{r1No}/submit-remote", null));
         var reviewerId = await f.CreateUserAsync("Kiểm định viên từ xa", Roles.EvidenceReviewer);
         using var reviewerClient = f.Client(reviewerId, Roles.EvidenceReviewer);

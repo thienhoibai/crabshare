@@ -252,6 +252,15 @@ class ProcurementOrderItem {
     this.scheduleRoundKey,
     this.priceValidUntil,
     this.canReconfirmPrice = false,
+    this.effectiveReplacementDueAt,
+    this.isReplacementOverdue = false,
+    this.acceptedCount = 0,
+    this.pendingQcCount = 0,
+    this.remainingToDeliverCount = 0,
+    this.isInitialDeliveryDateExpired = false,
+    this.originalExpectedDeliveryDate,
+    this.checkInAvailableFrom,
+    this.scheduleExpiresAt,
   });
 
   final String poNo;
@@ -308,6 +317,15 @@ class ProcurementOrderItem {
   final String? scheduleRoundKey;
   final String? priceValidUntil;
   final bool canReconfirmPrice;
+  final DateTime? effectiveReplacementDueAt;
+  final bool isReplacementOverdue;
+  final int acceptedCount;
+  final int pendingQcCount;
+  final int remainingToDeliverCount;
+  final bool isInitialDeliveryDateExpired;
+  final String? originalExpectedDeliveryDate;
+  final DateTime? checkInAvailableFrom;
+  final DateTime? scheduleExpiresAt;
 
   int get totalAmount => quantity * unitPrice;
   bool get isV2 => sourcingTermsVersion == 2;
@@ -368,6 +386,15 @@ class ProcurementOrderItem {
     scheduleRoundKey: strOrNull(j, 'scheduleRoundKey'),
     priceValidUntil: strOrNull(j, 'priceValidUntil'),
     canReconfirmPrice: boolOf(j, 'canReconfirmPrice'),
+    effectiveReplacementDueAt: dateOrNull(j, 'effectiveReplacementDueAt'),
+    isReplacementOverdue: boolOf(j, 'isReplacementOverdue'),
+    acceptedCount: intOf(j, 'acceptedCount'),
+    pendingQcCount: intOf(j, 'pendingQcCount'),
+    remainingToDeliverCount: intOf(j, 'remainingToDeliverCount'),
+    isInitialDeliveryDateExpired: boolOf(j, 'isInitialDeliveryDateExpired'),
+    originalExpectedDeliveryDate: strOrNull(j, 'originalExpectedDeliveryDate'),
+    checkInAvailableFrom: dateOrNull(j, 'checkInAvailableFrom'),
+    scheduleExpiresAt: dateOrNull(j, 'scheduleExpiresAt'),
   );
 }
 
@@ -399,6 +426,13 @@ class GoodsReceiptItem {
     this.payableNo,
     this.replacementDeliveredCount = 0,
     this.uninspectedCount = 0,
+    this.remoteFlagReason,
+    this.remoteFlagAt,
+    this.remoteSubmissionVersion = 0,
+    this.remoteListLockedAt,
+    this.remoteFlagSiteVisitAssignmentId,
+    this.shortDeliveryConfirmedCount,
+    this.shortDeliveryReason,
   });
 
   final String receiptNo;
@@ -427,6 +461,13 @@ class GoodsReceiptItem {
   final String? payableNo;
   final int replacementDeliveredCount;
   final int uninspectedCount;
+  final String? remoteFlagReason;
+  final DateTime? remoteFlagAt;
+  final int remoteSubmissionVersion;
+  final DateTime? remoteListLockedAt;
+  final int? remoteFlagSiteVisitAssignmentId;
+  final int? shortDeliveryConfirmedCount;
+  final String? shortDeliveryReason;
 
   bool get isRemote => inspectionMode == 'Remote';
   int get checkedCount => acceptedCount + rejectedCount;
@@ -458,6 +499,13 @@ class GoodsReceiptItem {
     payableNo: strOrNull(j, 'payableNo'),
     replacementDeliveredCount: intOf(j, 'replacementDeliveredCount'),
     uninspectedCount: intOf(j, 'uninspectedCount'),
+    remoteFlagReason: strOrNull(j, 'remoteFlagReason'),
+    remoteFlagAt: dateOrNull(j, 'remoteFlagAt'),
+    remoteSubmissionVersion: intOf(j, 'remoteSubmissionVersion'),
+    remoteListLockedAt: dateOrNull(j, 'remoteListLockedAt'),
+    remoteFlagSiteVisitAssignmentId: intOrNull(j, 'remoteFlagSiteVisitAssignmentId'),
+    shortDeliveryConfirmedCount: intOrNull(j, 'shortDeliveryConfirmedCount'),
+    shortDeliveryReason: strOrNull(j, 'shortDeliveryReason'),
   );
 }
 
@@ -1097,6 +1145,10 @@ class MilestoneTrancheItem {
     this.blockedReason,
     this.releasedAt,
     this.explanationDeadline,
+    this.milestoneKind,
+    this.milestoneName,
+    this.stockedAt,
+    this.midCycleEligibleAt,
   });
 
   final int trancheId;
@@ -1110,6 +1162,10 @@ class MilestoneTrancheItem {
   final String? blockedReason;
   final DateTime? releasedAt;
   final DateTime? explanationDeadline;
+  final String? milestoneKind;
+  final String? milestoneName;
+  final DateTime? stockedAt;
+  final DateTime? midCycleEligibleAt;
 
   bool get needsAction => canRequest || status == 'NeedsExplanation';
 
@@ -1125,6 +1181,10 @@ class MilestoneTrancheItem {
     blockedReason: strOrNull(j, 'blockedReason'),
     releasedAt: dateOrNull(j, 'releasedAt'),
     explanationDeadline: dateOrNull(j, 'explanationDeadline'),
+    milestoneKind: strOrNull(j, 'milestoneKind'),
+    milestoneName: strOrNull(j, 'milestoneName'),
+    stockedAt: dateOrNull(j, 'stockedAt'),
+    midCycleEligibleAt: dateOrNull(j, 'midCycleEligibleAt'),
   );
 }
 
@@ -1745,6 +1805,10 @@ class SourcingConfirmPreviewModel {
     this.regionFilterEnabled = false,
     this.siteProvinceCode,
     this.siteProvinceName,
+    this.canRecoverExpiredSchedule = false,
+    this.scheduleRecoveryRequiresAdmin = false,
+    this.originalExpectedDeliveryDate,
+    this.isInitialDeliveryDateExpired = false,
   });
 
   final int termsVersion;
@@ -1785,6 +1849,10 @@ class SourcingConfirmPreviewModel {
   final bool regionFilterEnabled;
   final String? siteProvinceCode;
   final String? siteProvinceName;
+  final bool canRecoverExpiredSchedule;
+  final bool scheduleRecoveryRequiresAdmin;
+  final String? originalExpectedDeliveryDate;
+  final bool isInitialDeliveryDateExpired;
 
   factory SourcingConfirmPreviewModel.fromJson(Json j) => SourcingConfirmPreviewModel(
     termsVersion: intOf(j, 'termsVersion', 1),
@@ -1825,6 +1893,10 @@ class SourcingConfirmPreviewModel {
     regionFilterEnabled: boolOf(j, 'regionFilterEnabled'),
     siteProvinceCode: strOrNull(j, 'siteProvinceCode'),
     siteProvinceName: strOrNull(j, 'siteProvinceName'),
+    canRecoverExpiredSchedule: boolOf(j, 'canRecoverExpiredSchedule'),
+    scheduleRecoveryRequiresAdmin: boolOf(j, 'scheduleRecoveryRequiresAdmin'),
+    originalExpectedDeliveryDate: strOrNull(j, 'originalExpectedDeliveryDate'),
+    isInitialDeliveryDateExpired: boolOf(j, 'isInitialDeliveryDateExpired'),
   );
 }
 

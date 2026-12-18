@@ -1,7 +1,10 @@
 /* Ba tab hồ sơ của trang chi tiết Lô, dữ liệu từ GET /api/admin/batches/{code}:
    AdminBatchTerms (điều khoản, vốn và thù lao), BatchOffersPanel (chào giá theo quy cách), BatchCostPanel (kế hoạch chi phí, mốc giải ngân). */
 import { useState } from 'react'
-import type { BatchResponse, CostItemResponse, ProcurementOrderResponse, ResolveShortageIncidentRequest } from '../../shared/api/api.gen'
+import type {
+  AdminReopenShortageRequest, AdminRescheduleInitialDeliveryRequest, BatchResponse, CostItemResponse,
+  ProcurementOrderResponse, ResolveShortageIncidentRequest,
+} from '../../shared/api/api.gen'
 import { openFile } from '../../shared/api/hooks'
 import {
   Field, Input, Money, OpBadge, OpBtn, OpConfirm, OpEmpty, OpFacts, OpKv, OpMore, OpNote, OpPanel, OpTable, StatusBadge, TextArea, formatDate, formatDateTime, formatVnd, label, useGet, useSend, type KvItem, type Tone,
@@ -16,6 +19,9 @@ function AdminV2ShortagePanel({ batch: b }: { batch: BatchResponse }) {
   const show = (b.sourcingTermsVersion ?? 1) === 2 && ['Sourcing', 'InProduction', 'Harvesting', 'Selling'].includes(b.status)
   const orders = useGet<ProcurementOrderResponse[]>(show ? `/api/batches/${encodeURIComponent(b.batchCode)}/procurement-orders` : null, undefined, { retry: false })
   const [resolving, setResolving] = useState<{ poNo: string; decision: 'ApproveLateDelivery' | 'EscalateInfeasible' } | null>(null)
+  const [reopeningPo, setReopeningPo] = useState<string | null>(null)
+  const [reschedulingPo, setReschedulingPo] = useState<ProcurementOrderResponse | null>(null)
+  const [newExpectedDate, setNewExpectedDate] = useState('')
   const [reason, setReason] = useState('')
   const [lateDueLocal, setLateDueLocal] = useState('')
   const resolve = useSend<ProcurementOrderResponse, ResolveShortageIncidentRequest>(
@@ -31,6 +37,34 @@ function AdminV2ShortagePanel({ batch: b }: { batch: BatchResponse }) {
       },
     },
   )
+  const reopen = useSend<ProcurementOrderResponse, AdminReopenShortageRequest>(
+    'post',
+    reopeningPo ? `/api/admin/procurement-orders/${encodeURIComponent(reopeningPo)}/reopen-shortage` : '',
+    {
+      success: 'Đã mở lại đơn mua đang chuyển sự cố không khả thi.',
+      quietError: true,
+      onSuccess: () => {
+        setReopeningPo(null)
+        setReason('')
+        setLateDueLocal('')
+        void orders.refetch()
+      },
+    },
+  )
+  const rescheduleInitial = useSend<ProcurementOrderResponse, AdminRescheduleInitialDeliveryRequest>(
+    'post',
+    reschedulingPo ? `/api/admin/procurement-orders/${encodeURIComponent(reschedulingPo.poNo)}/reschedule-initial-delivery` : '',
+    {
+      success: 'Đã đặt lại ngày giao đầu tiên cho đơn mua.',
+      quietError: true,
+      onSuccess: () => {
+        setReschedulingPo(null)
+        setReason('')
+        setNewExpectedDate('')
+        void orders.refetch()
+      },
+    },
+  )
 
   if (!show || !orders.data || orders.data.length === 0) return null
   return (
@@ -39,7 +73,17 @@ function AdminV2ShortagePanel({ batch: b }: { batch: BatchResponse }) {
         rows={orders.data}
         rowKey={(o) => o.poNo}
         columns={[
-          { key: 'po', header: 'Mã đơn & Vựa', cell: (o) => <><b className="op-mono">{o.poNo}</b><br /><small className="rd-muted">{o.supplierName}</small></> },
+          {
+            key: 'po',
+            header: 'Mã đơn & Vựa',
+            cell: (o) => (
+              <>
+                <b className="op-mono">{o.poNo}</b>
+                {o.isInitialDeliveryDateExpired && <> <OpBadge tone="danger">Quá hạn ngày giao dự kiến</OpBadge></>}
+                <br /><small className="rd-muted">{o.supplierName}</small>
+              </>
+            ),
+          },
           { key: 'qty', header: 'Đã đạt / cam kết', num: true, cell: (o) => `${o.receivedCount} / ${o.quantity} con` },
           {
             key: 'shortage',
@@ -47,7 +91,7 @@ function AdminV2ShortagePanel({ batch: b }: { batch: BatchResponse }) {
             cell: (o) => o.shortageIncidentStatus && o.shortageIncidentStatus !== 'None' ? (
               <>
                 <OpBadge tone={o.shortageIncidentStatus === 'Overdue' || o.shortageIncidentStatus === 'InfeasibleEscalated' ? 'danger' : o.shortageIncidentStatus === 'AdminLateApproved' ? 'info' : 'warn'}>
-                  {o.shortageIncidentStatus}
+                  {label('shortageIncident', o.shortageIncidentStatus)}
                 </OpBadge>
                 {o.replacementDueAt && <><br /><small className="rd-muted">Hạn gốc: {formatDateTime(o.replacementDueAt)}</small></>}
                 {o.lateDeliveryDueAt && <><br /><small className="op-info">Hạn mới: {formatDateTime(o.lateDeliveryDueAt)}</small></>}
@@ -58,16 +102,30 @@ function AdminV2ShortagePanel({ batch: b }: { batch: BatchResponse }) {
           {
             key: 'act',
             header: '',
-            cell: (o) => o.shortageIncidentStatus === 'Overdue' ? (
-              <div className="op-inline">
-                <OpBtn type="button" sm variant="ghost" onClick={() => { resolve.reset(); setReason(''); setLateDueLocal(''); setResolving({ poNo: o.poNo, decision: 'ApproveLateDelivery' }) }}>
-                  Chấp thuận giao bù trễ
-                </OpBtn>
-                <OpBtn type="button" sm variant="danger" onClick={() => { resolve.reset(); setReason(''); setLateDueLocal(''); setResolving({ poNo: o.poNo, decision: 'EscalateInfeasible' }) }}>
-                  Vựa không thể bù đủ
-                </OpBtn>
+            cell: (o) => (
+              <div className="op-inline" style={{ flexWrap: 'wrap', gap: 6 }}>
+                {o.status === 'AwaitingSchedule' && o.isInitialDeliveryDateExpired && (
+                  <OpBtn type="button" sm variant="outline" onClick={() => { rescheduleInitial.reset(); setReason(''); setNewExpectedDate(''); setReschedulingPo(o) }}>
+                    Đặt lại ngày giao
+                  </OpBtn>
+                )}
+                {o.shortageIncidentStatus === 'Overdue' && (
+                  <>
+                    <OpBtn type="button" sm variant="ghost" onClick={() => { resolve.reset(); setReason(''); setLateDueLocal(''); setResolving({ poNo: o.poNo, decision: 'ApproveLateDelivery' }) }}>
+                      Chấp thuận giao bù trễ
+                    </OpBtn>
+                    <OpBtn type="button" sm variant="danger" onClick={() => { resolve.reset(); setReason(''); setLateDueLocal(''); setResolving({ poNo: o.poNo, decision: 'EscalateInfeasible' }) }}>
+                      Vựa không thể bù đủ
+                    </OpBtn>
+                  </>
+                )}
+                {o.shortageIncidentStatus === 'InfeasibleEscalated' && (
+                  <OpBtn type="button" sm variant="outline" onClick={() => { reopen.reset(); setReason(''); setLateDueLocal(''); setReopeningPo(o.poNo) }}>
+                    Mở lại đơn mua
+                  </OpBtn>
+                )}
               </div>
-            ) : null,
+            ),
           },
         ]}
       />
@@ -95,6 +153,50 @@ function AdminV2ShortagePanel({ batch: b }: { batch: BatchResponse }) {
             </Field>
           )}
           <Field label="Lý do xử lý" required hint="Ít nhất 5 ký tự">
+            <TextArea rows={3} maxLength={300} value={reason} onChange={(e) => setReason(e.target.value)} />
+          </Field>
+        </OpConfirm>
+      )}
+      {reopeningPo && (
+        <OpConfirm
+          title="Mở lại đơn mua đang chuyển sự cố không khả thi"
+          sub={reopeningPo}
+          confirmLabel="Mở lại"
+          pending={reopen.isPending}
+          error={reopen.error}
+          disabled={reason.trim().length < 5}
+          onConfirm={() => reopen.mutate({
+            reason: reason.trim(),
+            ...(lateDueLocal ? { lateDeliveryDueAt: new Date(`${lateDueLocal}:00+07:00`).toISOString() } : {}),
+          })}
+          onClose={() => setReopeningPo(null)}
+        >
+          <Field label="Thời hạn giao bù mới (tuỳ chọn, giờ VN)">
+            <Input type="datetime-local" value={lateDueLocal} onChange={(e) => setLateDueLocal(e.target.value)} />
+          </Field>
+          <Field label="Lý do mở lại" required hint="Ít nhất 5 ký tự">
+            <TextArea rows={3} maxLength={500} value={reason} onChange={(e) => setReason(e.target.value)} />
+          </Field>
+        </OpConfirm>
+      )}
+      {reschedulingPo && (
+        <OpConfirm
+          title="Đặt lại ngày giao dự kiến ban đầu"
+          sub={reschedulingPo.poNo}
+          confirmLabel="Lưu ngày giao mới"
+          pending={rescheduleInitial.isPending}
+          error={rescheduleInitial.error}
+          disabled={!newExpectedDate || reason.trim().length < 5}
+          onConfirm={() => rescheduleInitial.mutate({
+            newExpectedDeliveryDate: newExpectedDate,
+            reason: reason.trim(),
+          })}
+          onClose={() => setReschedulingPo(null)}
+        >
+          <Field label="Ngày giao dự kiến mới" required>
+            <Input type="date" max={reschedulingPo.priceValidUntil ?? undefined} value={newExpectedDate} onChange={(e) => setNewExpectedDate(e.target.value)} />
+          </Field>
+          <Field label="Lý do dời lịch" required hint="Ít nhất 5 ký tự">
             <TextArea rows={3} maxLength={300} value={reason} onChange={(e) => setReason(e.target.value)} />
           </Field>
         </OpConfirm>

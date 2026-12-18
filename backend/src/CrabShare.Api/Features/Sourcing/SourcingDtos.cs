@@ -70,6 +70,28 @@ public sealed class CompleteReceiptRequest
 {
     [Range(1, 100_000)] public int? AdjustedDeliveredCount { get; set; }
     [StringLength(300)] public string? DiscrepancyReason { get; set; }
+    [Range(1, 100_000)] public int? ConfirmedDeliveredCount { get; set; }
+    [StringLength(300)] public string? ShortDeliveryReason { get; set; }
+}
+
+public sealed class SubmitRemoteReceiptRequest
+{
+    [Range(1, 100_000)] public int? ConfirmedDeliveredCount { get; set; }
+    [StringLength(300)] public string? ShortDeliveryReason { get; set; }
+    public int? ExpectedSubmissionVersion { get; set; }
+}
+
+public sealed class AdminRescheduleInitialDeliveryRequest
+{
+    public DateOnly NewExpectedDeliveryDate { get; set; }
+    [StringLength(20)] public string? ScheduledSlotCode { get; set; }
+    [Required, StringLength(300, MinimumLength = 5)] public string Reason { get; set; } = "";
+}
+
+public sealed class AdminReopenShortageRequest
+{
+    [Required, StringLength(500, MinimumLength = 5)] public string Reason { get; set; } = "";
+    public DateTimeOffset? LateDeliveryDueAt { get; set; }
 }
 
 public sealed record IncomingWeightResponse(decimal WeightG, string? StationCode, DateTimeOffset CapturedAt,
@@ -113,7 +135,11 @@ public sealed record SourcingConfirmPreviewResponse(
     int? MaxAutoAttempts = null,
     bool RegionFilterEnabled = false,
     string? SiteProvinceCode = null,
-    string? SiteProvinceName = null);
+    string? SiteProvinceName = null,
+    bool IsInitialDeliveryDateExpired = false,
+    bool CanRecoverExpiredSchedule = false,
+    bool ScheduleRecoveryRequiresAdmin = false,
+    DateOnly? OriginalExpectedDeliveryDate = null);
 
 public sealed class ConfirmProcurementOrderRequest
 {
@@ -139,6 +165,7 @@ public sealed class ScheduleProcurementOrderRequest
     [RegularExpression("^(SupplierRescheduled|TransportDelayed|FarmNotReady|Other)$")]
     public string? ReasonCode { get; set; }
     [StringLength(300)] public string? Reason { get; set; }
+    [StringLength(300)] public string? DelayReason { get; set; }
     [StringLength(80)] public string? IdempotencyKey { get; set; }
 }
 
@@ -207,7 +234,16 @@ public sealed record ProcurementOrderResponse(string PoNo, string BatchCode, lon
     string? CreationSource = null, DateTimeOffset? ScheduleConfirmedAt = null, DateTimeOffset? ScheduleResponseDueAt = null,
     int? ScheduleAttemptNo = null, int? ScheduleMaxAutoAttempts = null, string? ScheduleWaitingReason = null,
     string? ScheduleWaitingDetail = null, string? ScheduleRoundKey = null, DateOnly? PriceValidUntil = null,
-    bool CanReconfirmPrice = false);
+    bool CanReconfirmPrice = false,
+    DateTimeOffset? EffectiveReplacementDueAt = null,
+    bool IsReplacementOverdue = false,
+    int AcceptedCount = 0,
+    int PendingQcCount = 0,
+    int RemainingToDeliverCount = 0,
+    bool IsInitialDeliveryDateExpired = false,
+    DateOnly? OriginalExpectedDeliveryDate = null,
+    DateTimeOffset? CheckInAvailableFrom = null,
+    DateTimeOffset? ScheduleExpiresAt = null);
 
 public sealed record GoodsReceiptResponse(string ReceiptNo, string PoNo, string LotCode, string OriginRegion, DateOnly HarvestedOn,
     int DeclaredCount, decimal? DeclaredWeightKg, DateTimeOffset ReceivedAt, string Status, int AcceptedCount, int RejectedCount,
@@ -217,7 +253,10 @@ public sealed record GoodsReceiptResponse(string ReceiptNo, string PoNo, string 
     string DeclaredSpecies = "", int ReplacementDeliveredCount = 0, int UninspectedCount = 0, string? CloseReason = null,
     string? HandoverRef = null, decimal AcceptedWeightExactG = 0m, long? PayableId = null, string? PayableNo = null,
     long? PayablePrincipalVnd = null, bool IsReplacementDelivery = false, DateTimeOffset? VerifiedDeliveredAt = null,
-    string? DeliveryTimeliness = null);
+    string? DeliveryTimeliness = null,
+    string? RemoteFlagReason = null, DateTimeOffset? RemoteFlagAt = null, int RemoteSubmissionVersion = 0,
+    DateTimeOffset? RemoteListLockedAt = null, long? RemoteFlagSiteVisitAssignmentId = null,
+    int? ShortDeliveryConfirmedCount = null, string? ShortDeliveryReason = null);
 
 public sealed record InspectionResponse(string InspectionNo, string Conclusion, string? RejectReason, string? CrabCode, decimal WeightG,
     long? IntakeEvidenceId = null, bool HasGradeAiWeight = false, string? CrabInventoryStatus = null, string? SlotCode = null,
@@ -254,7 +293,7 @@ public sealed class RemoteIntakeCrabRequest
 
 public sealed class RemoteReceiptReviewRequest
 {
-    [Required, RegularExpression("^(Approve|RequestRetake|RequireOnSite|Reject)$")] public string Decision { get; set; } = "";
+    [Required, RegularExpression("^(Approve|RequestRetake|RequireOnSite|Reject|WithdrawFlag)$")] public string Decision { get; set; } = "";
     [StringLength(500)] public string? Note { get; set; }
     public IReadOnlyList<string>? SlotCodes { get; set; }
 }

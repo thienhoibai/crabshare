@@ -82,6 +82,12 @@ public sealed class SourcingController(SourcingService sourcing) : ControllerBas
     public async Task<ActionResult<ProcurementOrderResponse>> ReassignPoQc(string poNo, AdminReassignPoQcRequest req, CancellationToken ct)
         => Ok(await sourcing.AdminReassignPoQcAsync(poNo, req, ct));
 
+    [HttpPost("api/admin/procurement-orders/{poNo}/reschedule-initial-delivery"), Authorize(Policy = Policies.Admin)]
+    [EndpointSummary("WF-04 V2 — Admin đặt lại ngày giao đầu tiên cho đơn chờ lịch đã qua hạn dự kiến")]
+    public async Task<ActionResult<ProcurementOrderResponse>> RescheduleInitialDelivery(
+        string poNo, AdminRescheduleInitialDeliveryRequest req, CancellationToken ct)
+        => Ok(await sourcing.AdminRescheduleInitialDeliveryAsync(poNo, req, ct));
+
     [EndpointSummary("Liệt kê phiếu nhận hàng của lô")]
     [HttpGet("api/batches/{code}/goods-receipts")]
     public async Task<ActionResult<IReadOnlyList<GoodsReceiptResponse>>> Receipts(string code, CancellationToken ct) => Ok(await sourcing.ReceiptsAsync(code, ct));
@@ -152,6 +158,14 @@ public sealed class SourcingController(SourcingService sourcing) : ControllerBas
         CancellationToken ct)
         => Ok(await sourcing.ResolveShortageIncidentAsync(poNo, req, ct));
 
+    [EndpointSummary("WF-04 V2 — Admin mở lại có kiểm soát đơn mua nguồn đang InfeasibleEscalated")]
+    [HttpPost("api/admin/procurement-orders/{poNo}/reopen-shortage"), Authorize(Policy = Policies.Admin)]
+    public async Task<ActionResult<ProcurementOrderResponse>> ReopenShortageIncident(
+        string poNo,
+        AdminReopenShortageRequest req,
+        CancellationToken ct)
+        => Ok(await sourcing.AdminReopenShortageIncidentAsync(poNo, req, ct));
+
     [EndpointSummary("Hạn mức và điều kiện mở kiểm đầu vào từ xa của Lô")]
     [HttpGet("api/batches/{code}/remote-intake-quota")]
     public async Task<ActionResult<RemoteIntakeQuotaResponse>> RemoteQuota(string code, CancellationToken ct)
@@ -185,13 +199,19 @@ public sealed class SourcingController(SourcingService sourcing) : ControllerBas
 
     [HttpPost("api/goods-receipts/{receiptNo}/submit-remote"), Authorize(Policy = Policies.Operator)]
     [EndpointSummary("Người nuôi gửi phiếu kiểm đầu vào từ xa lên QC / Kiểm định viên duyệt theo SLA")]
-    public async Task<ActionResult<GoodsReceiptResponse>> SubmitRemote(string receiptNo, CancellationToken ct)
-        => Ok(await sourcing.SubmitRemoteReceiptAsync(receiptNo, ct));
+    public async Task<ActionResult<GoodsReceiptResponse>> SubmitRemote(
+        string receiptNo, [FromBody(EmptyBodyBehavior = Microsoft.AspNetCore.Mvc.ModelBinding.EmptyBodyBehavior.Allow)] SubmitRemoteReceiptRequest? req = null, CancellationToken ct = default)
+        => Ok(await sourcing.SubmitRemoteReceiptAsync(receiptNo, req, ct));
 
     [HttpPost("api/goods-receipts/{receiptNo}/remote-review")]
-    [EndpointSummary("QC hoặc Kiểm định viên duyệt, yêu cầu chụp lại, yêu cầu kiểm thực địa hoặc từ chối phiếu kiểm từ xa")]
+    [EndpointSummary("QC hoặc Kiểm định viên duyệt, yêu cầu chụp lại, yêu cầu kiểm thực địa, rút yêu cầu hoặc từ chối phiếu kiểm từ xa")]
     public async Task<ActionResult<GoodsReceiptResponse>> ReviewRemote(string receiptNo, RemoteReceiptReviewRequest req, CancellationToken ct)
         => Ok(await sourcing.ReviewRemoteReceiptAsync(receiptNo, req, ct));
+
+    [HttpPost("api/goods-receipts/{receiptNo}/withdraw-flag")]
+    [EndpointSummary("QC hoặc Kiểm định viên rút yêu cầu chụp lại / kiểm thực địa kèm lý do khi bấm nhầm")]
+    public async Task<ActionResult<GoodsReceiptResponse>> WithdrawFlag(string receiptNo, AdminReceiptActionRequest req, CancellationToken ct)
+        => Ok(await sourcing.ReviewRemoteReceiptAsync(receiptNo, new RemoteReceiptReviewRequest { Decision = "WithdrawFlag", Note = req.Reason }, ct));
 
     [HttpGet("api/goods-receipts/{receiptNo}/evidence/{evidenceId:long:min(1)}/image")]
     [EndpointSummary("Tải ảnh kiểm đầu vào từ xa của một phiếu nhận hàng")]
@@ -237,6 +257,11 @@ public sealed class HoldingController(HoldingService holding) : ControllerBase
     [EndpointSummary("Ghi sự kiện của một con: chết (kèm ảnh), lột xác, ăn khác thường, kiểm tra")]
     public async Task<ActionResult<CrabUnitResponse>> Record(string crabCode, CrabEventRequest req, CancellationToken ct)
         => StatusCode(StatusCodes.Status201Created, await holding.RecordAsync(crabCode, req, ct));
+
+    [HttpPost("api/crab-units/{crabCode}/stocking-photo"), Authorize(Policy = Policies.Operator)]
+    [EndpointSummary("Xác nhận ảnh thả hộp cho con cua đã xếp hộp chưa có ảnh (ví dụ ảnh camera chưa nhận diện được AI)")]
+    public async Task<ActionResult<CrabUnitResponse>> ConfirmStockingPhoto(string crabCode, ConfirmStockingPhotoRequest req, CancellationToken ct)
+        => Ok(await holding.ConfirmStockingPhotoAsync(crabCode, req, ct));
 }
 
 [ApiController]

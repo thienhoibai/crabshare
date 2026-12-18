@@ -212,7 +212,13 @@ class _PoScheduleTaskRowState extends ConsumerState<PoScheduleTaskRow> {
                 ),
                 const SizedBox(height: 6),
                 Text(
-                  'Đã xác nhận lịch. Khi QC tới trại, bấm xác nhận có mặt để hộ nuôi tạo phiếu nhận hàng.',
+                  [
+                    'Đã xác nhận lịch. Khi QC tới trại, bấm xác nhận có mặt để hộ nuôi tạo phiếu nhận hàng.',
+                    if (t.checkInAvailableFrom != null)
+                      'Check-in mở từ ${formatTime(t.checkInAvailableFrom!)} ${formatDate(t.checkInAvailableFrom!)}',
+                    if (t.scheduleExpiresAt != null)
+                      'Khung giờ kết thúc lúc ${formatTime(t.scheduleExpiresAt!)} ${formatDate(t.scheduleExpiresAt!)}',
+                  ].join(' · '),
                   style: Theme.of(context).textTheme.bodySmall,
                 ),
               ],
