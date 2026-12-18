@@ -141,7 +141,7 @@ test('mục đang mở nằm trên đường dẫn: bấm tab đổi ?tab=, mở
   await expect(page.getByRole('heading', { name: 'Chỉ số nước' })).toBeVisible()
 
   await page.getByRole('tab', { name: 'Khoản góp' }).click()
-  await expect(page).toHaveURL(new RegExp(`/danh-muc/${RUN}$`))
+  await expect(page).toHaveURL(new RegExp(`/investor/portfolio/${RUN}$`))
   await expect(page.getByRole('heading', { name: 'Khoản góp của tôi' })).toBeVisible()
 })
 
