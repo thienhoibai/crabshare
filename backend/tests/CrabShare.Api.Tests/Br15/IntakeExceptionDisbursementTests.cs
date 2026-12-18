@@ -333,7 +333,7 @@ public sealed class IntakeExceptionDisbursementTests(Br15Fixture f) : IClassFixt
             originRegion = "Năm Căn, Cà Mau", harvestedOn = todayVn, declaredCount = 1, declaredWeightKg = 0.38m, inspectionMode = "Remote",
         }));
         var rRemNo = rRem.GetProperty("receiptNo").GetString()!;
-        var intakeEv = await CreatePhotoAsync(batchId, null, 0, "Stocking");
+        var intakeEv = await CreatePhotoAsync(batchId, null, 0, "ScaleTicket");
         var recRem = await Br15Fixture.Body(await Br15Fixture.PostJson(client, $"/api/goods-receipts/{rRemNo}/remote-intake", new
         {
             species = "Scylla paramamosain", sex = "Male", maturity = "Mature",

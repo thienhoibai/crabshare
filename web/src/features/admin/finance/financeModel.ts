@@ -49,6 +49,10 @@ export interface DisbursementTranche {
   blockedReason: string | null
   instructionId: number | null
   instructionStatus: string | null
+  milestoneKind?: string | null
+  milestoneName?: string | null
+  stockedAt?: string | null
+  midCycleEligibleAt?: string | null
   receiptSummary?: ReceiptMilestoneSummary | null
 }
 

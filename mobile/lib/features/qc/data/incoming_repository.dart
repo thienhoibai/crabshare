@@ -32,6 +32,11 @@ class GoodsReceipt {
     this.originNeedsReview = false,
     this.replacementDeliveredCount = 0,
     this.uninspectedCount = 0,
+    this.remoteFlagReason,
+    this.remoteListLockedAt,
+    this.remoteSubmissionVersion = 0,
+    this.shortDeliveryConfirmedCount,
+    this.shortDeliveryReason,
   });
   final String receiptNo;
   final String poNo;
@@ -53,6 +58,11 @@ class GoodsReceipt {
   final bool originNeedsReview;
   final int replacementDeliveredCount;
   final int uninspectedCount;
+  final String? remoteFlagReason;
+  final DateTime? remoteListLockedAt;
+  final int remoteSubmissionVersion;
+  final int? shortDeliveryConfirmedCount;
+  final String? shortDeliveryReason;
 
   bool get isRemote => inspectionMode == 'Remote';
   int get inspected => acceptedCount + rejectedCount;
@@ -81,6 +91,11 @@ class GoodsReceipt {
     originNeedsReview: originNeedsReview,
     replacementDeliveredCount: replacementDeliveredCount,
     uninspectedCount: max(0, uninspectedCount - 1),
+    remoteFlagReason: remoteFlagReason,
+    remoteListLockedAt: remoteListLockedAt,
+    remoteSubmissionVersion: remoteSubmissionVersion,
+    shortDeliveryConfirmedCount: shortDeliveryConfirmedCount,
+    shortDeliveryReason: shortDeliveryReason,
   );
 
   factory GoodsReceipt.fromJson(Json j) => GoodsReceipt(
@@ -104,6 +119,11 @@ class GoodsReceipt {
     originNeedsReview: boolOf(j, 'originNeedsReview'),
     replacementDeliveredCount: intOf(j, 'replacementDeliveredCount'),
     uninspectedCount: intOf(j, 'uninspectedCount'),
+    remoteFlagReason: strOrNull(j, 'remoteFlagReason'),
+    remoteListLockedAt: dateOrNull(j, 'remoteListLockedAt'),
+    remoteSubmissionVersion: intOf(j, 'remoteSubmissionVersion'),
+    shortDeliveryConfirmedCount: intOrNull(j, 'shortDeliveryConfirmedCount'),
+    shortDeliveryReason: strOrNull(j, 'shortDeliveryReason'),
   );
 }
 

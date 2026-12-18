@@ -17,8 +17,11 @@ public sealed class UploadEvidenceRequest
     public string? SlotCode { get; set; }
     [StringLength(30), RegularExpression(@"[\s\S]*\S[\s\S]*")]
     public string? TagCode { get; set; }
-    // Restocked: ảnh hộp trống trước khi thả bù theo mô hình cũ. Boxed: ảnh hộp trống trước khi xếp một con cua vào (BR v1.5). RemoteIntake: ảnh cân + cua tại trại cho phiếu kiểm từ xa.
-    [RegularExpression("^(Restocked|Boxed|RemoteIntake)$")] public string? SlotEventType { get; set; }
+    // Restocked: ảnh hộp trống trước khi thả bù theo mô hình cũ. Boxed: ảnh hộp trống trước khi xếp một con cua vào (BR v1.5). RemoteIntake: ảnh cân + cua tại trại cho phiếu kiểm từ xa. Mortality: ảnh cua chết. Retake: ảnh chụp lại theo yêu cầu QC.
+    [RegularExpression("^(Restocked|Boxed|RemoteIntake|Mortality|Retake)$")] public string? SlotEventType { get; set; }
+    [StringLength(20)] public string? GoodsReceiptNo { get; set; }
+    [StringLength(12)] public string? CrabCode { get; set; }
+    [Range(1, long.MaxValue)] public long? ParentEvidenceId { get; set; }
     [Required] public DateTimeOffset? CapturedAt { get; set; }
     [Required, Range(typeof(decimal), "-90", "90")] public decimal? Latitude { get; set; }
     [Required, Range(typeof(decimal), "-180", "180")] public decimal? Longitude { get; set; }

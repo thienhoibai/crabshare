@@ -11,6 +11,9 @@ public partial class Evidence
     [Column("crab_unit_id")] public long? CrabUnitId { get; set; }
     /// <summary>Stocking, Mortality, Restock, AlertCheck, CaptureResponse, Retake, SiteVisit, ScaleTicket, Document, Claim, Grading.</summary>
     [Column("evidence_kind"), MaxLength(20), Unicode(false)] public string? EvidenceKind { get; set; }
+    [Column("parent_evidence_id")] public long? ParentEvidenceId { get; set; }
+    [Column("goods_receipt_id")] public long? GoodsReceiptId { get; set; }
+    [Column("box_assignment_id")] public long? BoxAssignmentId { get; set; }
 }
 
 public partial class ProductionLog
@@ -84,6 +87,13 @@ public sealed class ProcurementOrder : SupplyRecord
     [Column("schedule_waiting_detail"), MaxLength(400)] public string? ScheduleWaitingDetail { get; set; }
     [Column("schedule_round_key"), MaxLength(40), Unicode(false)] public string? ScheduleRoundKey { get; set; }
     [Column("schedule_idempotency_payload_hash"), MaxLength(64), Unicode(false)] public string? ScheduleIdempotencyPayloadHash { get; set; }
+    [Column("original_expected_delivery_date")] public DateOnly? OriginalExpectedDeliveryDate { get; set; }
+    [Column("expected_delivery_updated_at"), Precision(3)] public DateTimeOffset? ExpectedDeliveryUpdatedAt { get; set; }
+    [Column("expected_delivery_updated_by")] public long? ExpectedDeliveryUpdatedBy { get; set; }
+    [Column("expected_delivery_change_reason"), MaxLength(300)] public string? ExpectedDeliveryChangeReason { get; set; }
+    [Column("infeasible_reopened_at"), Precision(3)] public DateTimeOffset? InfeasibleReopenedAt { get; set; }
+    [Column("infeasible_reopened_by")] public long? InfeasibleReopenedBy { get; set; }
+    [Column("infeasible_reopen_reason"), MaxLength(300)] public string? InfeasibleReopenReason { get; set; }
     [Column("status"), MaxLength(20), Unicode(false)] public string Status { get; set; } = "Ordered";
     [Column("created_by")] public long? CreatedBy { get; set; }
     [Column("created_at"), Precision(3)] public DateTimeOffset CreatedAt { get; set; }
@@ -128,6 +138,14 @@ public sealed class GoodsReceipt : SupplyRecord
     [Column("remote_submitted_at"), Precision(3)] public DateTimeOffset? RemoteSubmittedAt { get; set; }
     [Column("remote_review_due_at"), Precision(3)] public DateTimeOffset? RemoteReviewDueAt { get; set; }
     [Column("remote_review_note"), MaxLength(500)] public string? RemoteReviewNote { get; set; }
+    [Column("remote_flag_reason"), MaxLength(30), Unicode(false)] public string? RemoteFlagReason { get; set; }
+    [Column("remote_flag_at"), Precision(3)] public DateTimeOffset? RemoteFlagAt { get; set; }
+    [Column("remote_flag_crab_ids"), MaxLength(400)] public string? RemoteFlagCrabIds { get; set; }
+    [Column("remote_flag_site_visit_assignment_id")] public long? RemoteFlagSiteVisitAssignmentId { get; set; }
+    [Column("remote_submission_version")] public int RemoteSubmissionVersion { get; set; }
+    [Column("remote_list_locked_at"), Precision(3)] public DateTimeOffset? RemoteListLockedAt { get; set; }
+    [Column("short_delivery_confirmed_count")] public int? ShortDeliveryConfirmedCount { get; set; }
+    [Column("short_delivery_reason"), MaxLength(300)] public string? ShortDeliveryReason { get; set; }
     [Column("completed_at"), Precision(3)] public DateTimeOffset? CompletedAt { get; set; }
     [Column("close_reason"), MaxLength(300)] public string? CloseReason { get; set; }
     [Column("closed_by")] public long? ClosedBy { get; set; }
@@ -408,7 +426,7 @@ public sealed class BoxAssignment : InventoryRecord
     [Column("left_at"), Precision(3)] public DateTimeOffset? LeftAt { get; set; }
     /// <summary>Stock, Restock, Move.</summary>
     [Column("box_reason"), MaxLength(20), Unicode(false)] public string Reason { get; set; } = "";
-    /// <summary>Moved, Died, Harvested, Destroyed.</summary>
+    /// <summary>Moved, Died, Harvested, Destroyed, Returned.</summary>
     [Column("leave_reason"), MaxLength(20), Unicode(false)] public string? LeaveReason { get; set; }
     [Column("evidence_id")] public long? EvidenceId { get; set; }
     [Column("actor_id")] public long ActorId { get; set; }

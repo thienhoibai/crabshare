@@ -85,6 +85,7 @@ abstract interface class OperatorExtendedRepository {
     int? expectedScheduleVersion,
     String? reasonCode,
     String? reason,
+    String? delayReason,
     String? idempotencyKey,
   });
   Future<ProcurementOrderItem> retryAssignPoQc(String poNo);
@@ -129,7 +130,12 @@ abstract interface class OperatorExtendedRepository {
   Future<RemoteIntakeQuotaItem> remoteIntakeQuota(String batchCode);
   Future<({double weightG, String? weightReadingToken, String? stationCode})> operatorCaptureWeight(String receiptNo);
   Future<void> recordRemoteIntake(String receiptNo, Map<String, dynamic> body);
-  Future<GoodsReceiptItem> submitRemoteReceipt(String receiptNo);
+  Future<GoodsReceiptItem> submitRemoteReceipt(
+    String receiptNo, {
+    int? confirmedDeliveredCount,
+    String? shortDeliveryReason,
+    int? expectedSubmissionVersion,
+  });
   Future<GoodsReceiptItem> cancelReceipt(String receiptNo, {String? reason});
 
   // Thiết bị, Nước, Ngưỡng, Camera & GradeAI Station
@@ -488,6 +494,7 @@ class ApiOperatorExtendedRepository implements OperatorExtendedRepository {
     int? expectedScheduleVersion,
     String? reasonCode,
     String? reason,
+    String? delayReason,
     String? idempotencyKey,
   }) async {
     final res = await dio.post<dynamic>(
@@ -499,6 +506,7 @@ class ApiOperatorExtendedRepository implements OperatorExtendedRepository {
         'expectedScheduleVersion': ?expectedScheduleVersion,
         'reasonCode': ?reasonCode,
         'reason': ?reason,
+        'delayReason': ?delayReason,
         'idempotencyKey': ?idempotencyKey,
       },
       options: idempotencyKey == null ? null : Options(headers: {'Idempotency-Key': idempotencyKey}),
@@ -641,8 +649,30 @@ class ApiOperatorExtendedRepository implements OperatorExtendedRepository {
   }
 
   @override
-  Future<GoodsReceiptItem> submitRemoteReceipt(String receiptNo) async =>
-      GoodsReceiptItem.fromJson(await dio.postJson('/api/goods-receipts/${Uri.encodeComponent(receiptNo)}/submit-remote'));
+  Future<GoodsReceiptItem> submitRemoteReceipt(
+    String receiptNo, {
+    int? confirmedDeliveredCount,
+    String? shortDeliveryReason,
+    int? expectedSubmissionVersion,
+  }) async {
+    final hasBody =
+        confirmedDeliveredCount != null ||
+        (shortDeliveryReason != null && shortDeliveryReason.trim().isNotEmpty) ||
+        expectedSubmissionVersion != null;
+    return GoodsReceiptItem.fromJson(
+      await dio.postJson(
+        '/api/goods-receipts/${Uri.encodeComponent(receiptNo)}/submit-remote',
+        data: hasBody
+            ? {
+                'confirmedDeliveredCount': ?confirmedDeliveredCount,
+                if (shortDeliveryReason != null && shortDeliveryReason.trim().isNotEmpty)
+                  'shortDeliveryReason': shortDeliveryReason.trim(),
+                'expectedSubmissionVersion': ?expectedSubmissionVersion,
+              }
+            : null,
+      ),
+    );
+  }
 
   @override
   Future<GoodsReceiptItem> cancelReceipt(String receiptNo, {String? reason}) async =>

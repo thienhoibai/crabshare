@@ -6,6 +6,7 @@ import '../../../app/routes.dart';
 import '../../../app/theme/app_theme.dart';
 import '../../../core/capture/captured_photo.dart';
 import '../../../core/format/dates.dart';
+import '../../../shared/status_labels.dart';
 import '../../../shared/widgets/app_parts.dart';
 import '../../../shared/widgets/app_ui.dart';
 import '../data/qc_models.dart';
@@ -216,7 +217,13 @@ class _SiteVisitReportPageState extends ConsumerState<SiteVisitReportPage> {
                     crossAxisAlignment: CrossAxisAlignment.start,
                     children: [
                       Text(
-                        '${formatDate(r.visitedAt)} · ${r.boxCodes.length} hộp · ${r.crabsSeen} con',
+                        [
+                          formatDate(r.visitedAt),
+                          '${r.boxCodes.length} hộp',
+                          '${r.crabsSeen} con',
+                          if ((r.visitPurpose ?? '').isNotEmpty) statusLabel('visitPurpose', r.visitPurpose),
+                          if ((r.visitOutcome ?? '').isNotEmpty) statusLabel('visitOutcome', r.visitOutcome),
+                        ].join(' · '),
                         style: const TextStyle(fontWeight: FontWeight.w600),
                       ),
                       Text(r.findings, style: Theme.of(context).textTheme.bodySmall),

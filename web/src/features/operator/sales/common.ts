@@ -38,6 +38,10 @@ export interface MilestoneTranche {
   blockedReason: string | null
   instructionId: number | null
   instructionStatus: string | null
+  milestoneKind?: string | null
+  milestoneName?: string | null
+  stockedAt?: string | null
+  midCycleEligibleAt?: string | null
 }
 
 const NOT_OPENED = ['Draft', 'PendingApproval', 'NeedsRevision', 'Rejected', 'Cancelled']

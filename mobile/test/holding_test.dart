@@ -129,8 +129,9 @@ void main() {
 
     final uploads = server.sent('POST', '/api/evidence').toList();
     expect(uploads, hasLength(1));
-    // Ảnh hộp đang có cua: không gửi kèm loại sự kiện.
-    expect((uploads.single.data as FormData).fields.map((f) => f.key), isNot(contains('SlotEventType')));
+    // BL-05: ảnh báo chết gửi kèm SlotEventType = Mortality.
+    final fields = {for (final f in (uploads.single.data as FormData).fields) f.key: f.value};
+    expect(fields['SlotEventType'], 'Mortality');
     expect(server.sent('POST', '/api/crab-units/CU01/events').last.data, {'eventType': 'Died', 'evidenceId': 500, 'note': 'Chết'});
 
     // Ảnh khác thì gửi lại.

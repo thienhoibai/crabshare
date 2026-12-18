@@ -31,7 +31,8 @@ public sealed record ReceiptMilestoneSummary(
 public sealed record TrancheResponse(
     long TrancheId, string BatchCode, string BatchTitle, string OperatorName, byte TrancheNo, long PlannedAmount, DateOnly? PlannedDate,
     string UnlockCondition, string Status, DateTimeOffset? RequestedAt, DateTimeOffset? ExplanationDeadline, DateTimeOffset? ReleasedAt,
-    bool CanRequest, string? BlockedReason, long? InstructionId, string? InstructionStatus, ReceiptMilestoneSummary? ReceiptSummary = null);
+    bool CanRequest, string? BlockedReason, long? InstructionId, string? InstructionStatus, ReceiptMilestoneSummary? ReceiptSummary = null,
+    string? MilestoneKind = null, string? MilestoneName = null, DateTimeOffset? StockedAt = null, DateTimeOffset? MidCycleEligibleAt = null);
 
 /// <summary>Lý do khi admin yêu cầu giải trình hoặc dừng chi.</summary>
 public sealed class TrancheDecisionRequest

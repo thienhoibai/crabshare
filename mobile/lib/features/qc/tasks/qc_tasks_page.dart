@@ -98,6 +98,13 @@ class QcTasksPage extends ConsumerWidget {
                                   'Đơn ${r.poNo} · ${r.acceptedCount} đạt / ${r.declaredCount} con${r.remoteReviewDueAt != null ? ' · Hạn duyệt ${formatDueIn(r.remoteReviewDueAt!)}' : ''}',
                                   style: Theme.of(context).textTheme.bodySmall,
                                 ),
+                                if ((r.remoteFlagReason ?? '').isNotEmpty) ...[
+                                  const SizedBox(height: 4),
+                                  Text(
+                                    'Cảnh báo ảnh: ${statusLabel('remoteFlagReason', r.remoteFlagReason)}',
+                                    style: TextStyle(color: AppColors.danger, fontSize: 12.5, fontWeight: FontWeight.w600),
+                                  ),
+                                ],
                               ],
                             ),
                           ),
@@ -164,7 +171,8 @@ class QcTasksPage extends ConsumerWidget {
     WidgetRef ref,
     GoodsReceipt r,
   ) async {
-    var decision = 'Approve';
+    final isFlagged = (r.remoteFlagReason ?? '').isNotEmpty;
+    var decision = isFlagged ? 'WithdrawFlag' : 'Approve';
     final noteCtrl = TextEditingController();
     var busy = false;
     String? err;
@@ -193,31 +201,44 @@ class QcTasksPage extends ConsumerWidget {
                   '${r.poNo} · ${r.acceptedCount} đạt / ${r.rejectedCount} loại',
                   style: Theme.of(ctx).textTheme.bodySmall,
                 ),
+                if (isFlagged) ...[
+                  const SizedBox(height: 6),
+                  Text(
+                    'Đang gắn cờ: ${statusLabel('remoteFlagReason', r.remoteFlagReason)} (phải Gỡ cờ trước khi Duyệt nhập tồn)',
+                    style: const TextStyle(color: AppColors.danger, fontSize: 12.5, fontWeight: FontWeight.w600),
+                  ),
+                ],
                 const SizedBox(height: 12),
                 DropdownButtonFormField<String>(
                   initialValue: decision,
                   decoration: const InputDecoration(
                     labelText: 'Quyết định kiểm định',
                   ),
-                  items: const [
-                    DropdownMenuItem(
-                      value: 'Approve',
-                      child: Text('Duyệt nhập tồn chính thức'),
-                    ),
-                    DropdownMenuItem(
+                  items: [
+                    if (!isFlagged)
+                      const DropdownMenuItem(
+                        value: 'Approve',
+                        child: Text('Duyệt nhập tồn chính thức'),
+                      ),
+                    if (isFlagged)
+                      const DropdownMenuItem(
+                        value: 'WithdrawFlag',
+                        child: Text('Gỡ cờ cảnh báo ảnh'),
+                      ),
+                    const DropdownMenuItem(
                       value: 'RequestRetake',
                       child: Text('Yêu cầu chụp lại ảnh'),
                     ),
-                    DropdownMenuItem(
+                    const DropdownMenuItem(
                       value: 'RequireOnSite',
                       child: Text('Yêu cầu QC kiểm thực địa'),
                     ),
-                    DropdownMenuItem(
+                    const DropdownMenuItem(
                       value: 'Reject',
                       child: Text('Từ chối phiếu'),
                     ),
                   ],
-                  onChanged: (v) => setModal(() => decision = v ?? 'Approve'),
+                  onChanged: (v) => setModal(() => decision = v ?? (isFlagged ? 'WithdrawFlag' : 'Approve')),
                 ),
                 const SizedBox(height: 10),
                 TextField(

@@ -62,6 +62,8 @@ public sealed class GoodsReceiptTimeoutService(AppDbContext db, PlatformParamete
                 .ToListAsync(ct);
             foreach (var a in expiredAssignments)
             {
+                a.ResponseStatus = "TimedOut";
+                a.RespondedAt = now;
                 a.Status = "Cancelled";
                 a.CompletedAt = now;
                 a.ChangeReason = "Hết hạn xác nhận đề nghị đổi lịch trước giờ hẹn";
@@ -76,12 +78,23 @@ public sealed class GoodsReceiptTimeoutService(AppDbContext db, PlatformParamete
         }
 
         var overdueOrders = await db.ProcurementOrders
-            .Where(p => p.SourcingTermsVersion == 2 && p.ShortageIncidentStatus == "WithinWindow" && p.ReplacementDueAt != null && p.ReplacementDueAt < now)
+            .Where(p => p.SourcingTermsVersion == 2
+                && (p.ShortageIncidentStatus == "WithinWindow" || p.ShortageIncidentStatus == "AdminLateApproved"))
             .ToListAsync(ct);
+        overdueOrders = overdueOrders
+            .Where(p =>
+            {
+                var effDue = SourcingService.ResolveEffectiveReplacementDueAt(p);
+                return p.ShortageIncidentStatus == "AdminLateApproved"
+                    ? effDue is null || effDue < now
+                    : effDue is { } due && due < now;
+            })
+            .ToList();
         if (overdueOrders.Count > 0)
         {
             foreach (var po in overdueOrders)
             {
+                var effectiveDue = SourcingService.ResolveEffectiveReplacementDueAt(po);
                 var poReceipts = await (
                     from r in db.GoodsReceipts.AsNoTracking()
                     join l in db.SupplyLots.AsNoTracking() on r.SupplyLotId equals l.SupplyRecordId
@@ -92,8 +105,9 @@ public sealed class GoodsReceiptTimeoutService(AppDbContext db, PlatformParamete
                 var remainingShortage = Math.Max(0, po.Quantity - completedAccepted);
                 var onTimePendingCovered = poReceipts
                     .Where(r => r.IsReplacementDelivery
-                        && (r.Status is "PendingVerification" or "Flagged")
-                        && r.VerifiedDeliveredAt is { } vd && vd <= po.ReplacementDueAt!.Value)
+                        && (r.Status is "Inspecting" or "PendingVerification" or "Flagged")
+                        && effectiveDue is { } due
+                        && r.VerifiedDeliveredAt is { } vd && vd <= due)
                     .Sum(r => r.AcceptedCount);
                 if (remainingShortage > 0 && onTimePendingCovered >= remainingShortage)
                     continue;
@@ -110,6 +124,22 @@ public sealed class GoodsReceiptTimeoutService(AppDbContext db, PlatformParamete
                 alerted++;
             }
             await db.SaveChangesAsync(ct);
+        }
+
+        var todayVn = DateOnly.FromDateTime(now.ToOffset(TimeSpan.FromHours(7)).DateTime);
+        var expiredAwaiting = await db.ProcurementOrders.AsNoTracking()
+            .Where(p => p.SourcingTermsVersion == 2 && p.Status == "AwaitingSchedule" && p.ExpectedDeliveryDate != null && p.ExpectedDeliveryDate < todayVn)
+            .ToListAsync(ct);
+        foreach (var expPo in expiredAwaiting)
+        {
+            await alerts.RaiseAsync(
+                expPo.BatchId,
+                AlertType.MilestoneDelay,
+                AlertSeverity.High,
+                $"Đơn mua {expPo.PoNo} đã quá ngày giao dự kiến ({expPo.ExpectedDeliveryDate:dd/MM/yyyy}) khi vẫn đang chờ đặt lịch; cần Trại giải trình dời lịch hoặc Admin xử lý.",
+                TimeSpan.FromHours(12),
+                ct);
+            alerted++;
         }
 
         foreach (var r in openReceipts)

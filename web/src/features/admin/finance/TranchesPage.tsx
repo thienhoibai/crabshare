@@ -50,6 +50,8 @@ function DecisionDialog({ tranche, action, onClose }: { tranche: DisbursementTra
     >
       <OpDl items={[
         { label: 'Điều kiện mở mốc', value: tranche.unlockCondition },
+        ...(tranche.stockedAt ? [{ label: 'Bắt đầu lưu nuôi (T0)', value: formatDateTime(tranche.stockedAt) }] : []),
+        ...(tranche.midCycleEligibleAt ? [{ label: 'Mở mốc giữa vụ từ', value: formatDateTime(tranche.midCycleEligibleAt) }] : []),
         { label: 'Số tiền của mốc', value: formatVnd(tranche.plannedAmount), total: true },
         ...(tranche.receiptSummary ? [
           {

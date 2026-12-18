@@ -51,6 +51,7 @@ abstract interface class EvidenceRepository {
     required CapturedPhoto photo,
     int? captureRequestId,
     bool boxing = false,
+    String? slotEventType,
   });
 }
 
@@ -87,8 +88,10 @@ class ApiEvidenceRepository implements EvidenceRepository {
     required CapturedPhoto photo,
     int? captureRequestId,
     bool boxing = false,
+    String? slotEventType,
   }) async {
     final type = photo.contentType;
+    final resolvedEvent = slotEventType ?? (boxing ? 'Boxed' : null);
     final form = FormData.fromMap({
       'BatchCode': batchCode,
       'SlotCode': slotCode,
@@ -96,7 +99,7 @@ class ApiEvidenceRepository implements EvidenceRepository {
       'Latitude': photo.latitude.toStringAsFixed(6),
       'Longitude': photo.longitude.toStringAsFixed(6),
       if (captureRequestId != null) 'CaptureRequestId': '$captureRequestId',
-      if (boxing) 'SlotEventType': 'Boxed',
+      'SlotEventType': ?resolvedEvent,
       'Image': MultipartFile.fromBytes(
         photo.bytes,
         filename: 'capture.${type == 'image/jpeg' ? 'jpg' : type.split('/').last}',

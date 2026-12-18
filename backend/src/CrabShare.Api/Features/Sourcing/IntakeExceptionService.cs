@@ -189,8 +189,14 @@ public sealed class IntakeExceptionService(
             throw new BusinessRuleException("holding.photo_not_in_app", "Chỉ dùng ảnh chụp trực tiếp trong ứng dụng hoặc camera trại.");
         if (ev.ReviewStatus == "Rejected")
             throw new BusinessRuleException("holding.photo_rejected", "Ảnh bằng chứng đã bị bác bỏ.");
+        if (ev.ReviewStatus == "Flagged")
+            throw new BusinessRuleException("holding.photo_flagged", "Ảnh bằng chứng đang bị gắn cờ chờ thẩm định.");
         if (ev.EvidenceKind == "ScaleTicket")
             throw new BusinessRuleException("intake_exception.scale_ticket_forbidden", "Không dùng ảnh cân như bằng chứng ngoại lệ thay ảnh thả.");
+        if (ev.EvidenceKind is "Stocking" or "Restock")
+            throw new BusinessRuleException("intake_exception.purpose_mismatch", "Không dùng ảnh thả làm bằng chứng ngoại lệ cua chết trước ảnh thả.");
+        if (ev.CapturedAt is { } capturedAt && capturedAt < crab.ReceivedAt)
+            throw new BusinessRuleException("intake_exception.captured_before_received", "Thời điểm chụp bằng chứng không được trước lúc nhận cua.");
         if (ev.CrabUnitId is { } taggedCrabId && taggedCrabId != crab.CrabUnitId)
             throw new BusinessRuleException("intake_exception.evidence_other_crab", "Ảnh bằng chứng này đã gắn cho một con cua khác.");
         if (await db.BoxAssignments.AsNoTracking().AnyAsync(a => a.EvidenceId == evidenceId && a.CrabUnitId != crab.CrabUnitId, ct))

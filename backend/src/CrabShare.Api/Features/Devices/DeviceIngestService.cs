@@ -327,6 +327,9 @@ public sealed class DeviceIngestService(AppDbContext db, IFileStorage files, ICr
             if (device.DeviceType is not ("Camera" or "RailCamera")) throw new ForbiddenException("device.not_camera", "Thiết bị không phải camera hộp.");
             if (image is null || meta.CapturedAt is null)
                 throw new BusinessRuleException("device.missing_fields", "Bản tin ảnh hộp thiếu ảnh hoặc thời điểm chụp.");
+            var capturedAt = meta.CapturedAt.Value;
+            if (capturedAt > now.AddMinutes(5))
+                throw new BusinessRuleException("device.captured_at_future", "Thời điểm chụp ảnh không hợp lệ (nằm trong tương lai).");
             var slot = await db.PhysicalSlots.SingleOrDefaultAsync(s => s.OperatorId == device.OperatorId && s.SlotCode == meta.BoxCode, ct);
             // Mã hộp phải thuộc phạm vi của thiết bị: đúng hộp với camera cố định, đúng dàn với camera chạy dàn.
             var inScope = slot is not null && (device.DeviceType == "Camera"
@@ -337,56 +340,92 @@ public sealed class DeviceIngestService(AppDbContext db, IFileStorage files, ICr
             if (device.DeviceType == "RailCamera" && ((meta.Tier is { } tier && slot!.TierNo is { } t && tier != t) ||
                                                       (meta.Column is { } col && slot!.ColumnNo is { } c && col != c)))
                 throw new BusinessRuleException("device.box_position_mismatch", "Tầng, cột trong bản tin không khớp bản đồ hộp của dàn (BR-228).");
-            var allocation = await db.SlotAllocations.AsNoTracking().Where(a => a.SlotId == slot!.SlotId && a.ReleasedAt == null)
-                .Select(a => (long?)a.BatchId).SingleOrDefaultAsync(ct);
-            var openAssignment = await db.BoxAssignments
-                .Where(a => a.SlotId == slot!.SlotId && a.LeftAt == null)
-                .SingleOrDefaultAsync(ct);
-            var crab = openAssignment?.CrabUnitId;
+
+            // Đối chiếu đúng lượt ở hộp theo thời điểm chụp CapturedAt (không lấy nhầm con sau đó nếu ảnh tới trễ).
+            var matchedAssignment = await db.BoxAssignments
+                .Where(a => a.SlotId == slot!.SlotId
+                    && a.AssignedAt <= capturedAt
+                    && (a.LeftAt == null || capturedAt < a.LeftAt)
+                    && a.LeaveReason != "Returned")
+                .OrderByDescending(a => a.AssignedAt)
+                .FirstOrDefaultAsync(ct);
+            var batchAtCapture = matchedAssignment?.BatchId ?? await db.SlotAllocations.AsNoTracking()
+                .Where(a => a.SlotId == slot!.SlotId
+                    && a.AllocatedAt <= capturedAt
+                    && (a.ReleasedAt == null || capturedAt < a.ReleasedAt))
+                .OrderByDescending(a => a.AllocatedAt)
+                .Select(a => (long?)a.BatchId)
+                .FirstOrDefaultAsync(ct);
+            var crab = matchedAssignment?.CrabUnitId;
+
             await using var buffer = new MemoryStream();
             await image.CopyToAsync(buffer, ct);
             RequireJpeg(buffer, image);
             buffer.Position = 0;
-            var detection = await detector.DetectAsync(buffer, ct);
+            CrabDetectionResult detection;
+            try
+            {
+                detection = await detector.DetectAsync(buffer, ct);
+                if (string.IsNullOrWhiteSpace(detection.ModelVersion) || detection.ModelVersion.Length > 50
+                    || detection.Confidence is < 0 or > 1 || (detection.CrabDetected is null) != (detection.Confidence is null))
+                    detection = new CrabDetectionResult(null, null, "unavailable");
+            }
+            catch (OperationCanceledException) when (ct.IsCancellationRequested) { throw; }
+            catch
+            {
+                detection = new CrabDetectionResult(null, null, "unavailable");
+            }
+
             buffer.Position = 0;
             var stored = await files.SaveAsync(buffer, $"{meta.MessageId:N}.jpg", "image/jpeg", $"devices/{device.DeviceCode}/{now:yyyy/MM}", ct);
             var row = new DeviceImage
             {
-                DeviceId = device.DeviceId, BatchId = allocation, SlotId = slot!.SlotId, CrabUnitId = crab, MessageId = meta.MessageId,
-                CapturedAt = meta.CapturedAt.Value, ReceivedAt = now, FileUri = stored.Uri, Sha256 = stored.Sha256, RunId = meta.RunId,
+                DeviceId = device.DeviceId, BatchId = batchAtCapture, SlotId = slot!.SlotId, CrabUnitId = crab, MessageId = meta.MessageId,
+                CapturedAt = capturedAt, ReceivedAt = now, FileUri = stored.Uri, Sha256 = stored.Sha256, RunId = meta.RunId,
                 TofMm = meta.TofMm, Illumination = meta.Illumination, CrabDetected = detection.CrabDetected,
                 DetectionConfidence = detection.Confidence is { } conf ? (decimal)conf : null, DetectionModel = detection.ModelVersion, CreatedAt = now,
             };
             db.DeviceImages.Add(row);
             var confirmsBox = false;
             Infrastructure.Persistence.Entities.Evidence? createdEvidence = null;
-            if (allocation is { } evidenceBatchId)
+            if (batchAtCapture is { } evidenceBatchId)
             {
-                confirmsBox = openAssignment is not null
-                    && openAssignment.BatchId == evidenceBatchId
-                    && openAssignment.EvidenceId is null
-                    && openAssignment.Reason is ("Stock" or "Restock")
-                    && detection.CrabDetected != false;
-                var evidenceRisk = detection.CrabDetected == false ? Math.Round((detection.Confidence ?? 0) * 15m, 2) : 0m;
+                // Chỉ tự xác nhận ảnh thả hộp khi khớp đúng lượt ở hộp tại CapturedAt và AI xác nhận có cua (hoặc môi trường dùng NoopCrabDetector).
+                var detectorOk = detection.CrabDetected == true
+                    || (detection.CrabDetected is null && detection.ModelVersion == "none");
+                confirmsBox = matchedAssignment is not null
+                    && matchedAssignment.BatchId == evidenceBatchId
+                    && matchedAssignment.EvidenceId is null
+                    && matchedAssignment.Reason is ("Stock" or "Restock")
+                    && detectorOk;
+                var evidenceRisk = detection.CrabDetected == false ? Math.Max(70m, Math.Round((detection.Confidence ?? 1m) * 100m, 2)) : 0m;
                 var evidenceStatus = evidenceRisk >= 70 ? "Flagged" : evidenceRisk >= 20 ? "Watch" : "Accepted";
-                var openCapture = detection.CrabDetected == false
-                    ? null
-                    : await db.CaptureRequests
-                        .Where(r => r.BatchId == evidenceBatchId && r.SlotId == slot.SlotId && r.Status == "Open" && r.DueAt >= now)
+                var hasPendingRemoteRetake = await db.GoodsReceipts.AsNoTracking().AnyAsync(r =>
+                    r.BatchId == evidenceBatchId && r.Status == "Flagged" && r.RemoteFlagReason == "RetakeRequired", ct);
+                var openCapture = detectorOk && !hasPendingRemoteRetake
+                    ? await db.CaptureRequests
+                        .Where(r => r.BatchId == evidenceBatchId
+                            && r.SlotId == slot.SlotId
+                            && r.Status == "Open"
+                            && r.DueAt >= now
+                            && r.RequestedAt <= capturedAt
+                            && capturedAt <= r.DueAt)
                         .OrderBy(r => r.DueAt)
-                        .FirstOrDefaultAsync(ct);
+                        .FirstOrDefaultAsync(ct)
+                    : null;
                 var evidence = new Infrastructure.Persistence.Entities.Evidence
                 {
                     BatchId = evidenceBatchId,
                     SlotId = slot.SlotId,
                     CrabUnitId = crab,
+                    BoxAssignmentId = matchedAssignment?.InventoryRecordId,
                     CaptureRequestId = openCapture?.EvidenceRecordId,
                     MediaType = "Photo",
                     Source = "FarmApi",
-                    EvidenceKind = confirmsBox ? (openAssignment!.Reason == "Restock" ? "Restock" : "Stocking") : null,
+                    EvidenceKind = confirmsBox ? (matchedAssignment!.Reason == "Restock" ? "Restock" : "Stocking") : null,
                     FileUri = stored.Uri,
                     Sha256 = stored.Sha256,
-                    CapturedAt = meta.CapturedAt.Value,
+                    CapturedAt = capturedAt,
                     ReceivedAt = now,
                     RiskScore = evidenceRisk,
                     ReviewStatus = evidenceStatus,
@@ -410,10 +449,10 @@ public sealed class DeviceIngestService(AppDbContext db, IFileStorage files, ICr
             await db.SaveChangesAsync(ct);
             if (confirmsBox && createdEvidence is not null)
             {
-                openAssignment!.EvidenceId = createdEvidence.EvidenceRecordId;
+                matchedAssignment!.EvidenceId = createdEvidence.EvidenceRecordId;
                 await db.SaveChangesAsync(ct);
             }
-            if (detection.CrabDetected == false && crab is not null && allocation is { } batchId)
+            if (detection.CrabDetected == false && matchedAssignment is { LeftAt: null } && crab is not null && batchAtCapture is { } batchId)
             {
                 alertBatch = batchId;
                 alertBox = slot.SlotCode;

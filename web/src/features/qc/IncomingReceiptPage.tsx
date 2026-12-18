@@ -440,13 +440,21 @@ function IncomingReceipt({ receiptNo }: { receiptNo: string }) {
                     {canReviewRemote && (
                       <OpPanel title="Quyết định duyệt từ xa" accent>
                         <div className="op-form">
-                          <Field label="Ghi chú duyệt / lý do" hint="Bắt buộc nhập khi yêu cầu chụp lại, kiểm thực địa hoặc từ chối">
+                          {r.status === 'Flagged' && r.remoteFlagReason && (
+                            <OpNote tone="warn">
+                              Trạng thái cờ hiện tại: <StatusBadge kind="remoteFlagReason" value={r.remoteFlagReason} />
+                              {r.remoteFlagReason === 'RetakeRequired'
+                                ? ' · Đang chờ hộ nuôi chụp lại ảnh mới và gửi duyệt lại.'
+                                : ' · Đang chờ hoàn tất biên bản kiểm tra thực địa.'}
+                            </OpNote>
+                          )}
+                          <Field label="Ghi chú duyệt / lý do" hint="Bắt buộc nhập khi yêu cầu chụp lại, kiểm thực địa, rút cờ hoặc từ chối">
                             <TextArea
                               rows={2}
                               maxLength={500}
                               value={reviewNote}
                               onChange={(e) => setReviewNote(e.target.value)}
-                              placeholder="Nhập nhận xét hoặc lý do yêu cầu chụp lại / kiểm tra thực địa / từ chối…"
+                              placeholder="Nhập nhận xét hoặc lý do yêu cầu chụp lại / kiểm tra thực địa / rút cờ / từ chối…"
                             />
                           </Field>
                           {reviewRemote.isError && <OpNote tone="danger">{errorMessage(reviewRemote.error)}</OpNote>}
@@ -454,11 +462,21 @@ function IncomingReceipt({ receiptNo }: { receiptNo: string }) {
                             <OpBtn
                               type="button"
                               variant="primary"
-                              disabled={reviewRemote.isPending}
+                              disabled={reviewRemote.isPending || r.status === 'Flagged'}
                               onClick={() => reviewRemote.mutate({ decision: 'Approve', note: reviewNote.trim() || null })}
                             >
                               <Check size={16} /> Duyệt đạt
                             </OpBtn>
+                            {r.status === 'Flagged' && (
+                              <OpBtn
+                                type="button"
+                                variant="outline"
+                                disabled={reviewRemote.isPending || !reviewNote.trim()}
+                                onClick={() => reviewRemote.mutate({ decision: 'WithdrawFlag', note: reviewNote.trim() })}
+                              >
+                                Rút cờ yêu cầu
+                              </OpBtn>
+                            )}
                             <OpBtn
                               type="button"
                               variant="outline"
@@ -584,7 +602,12 @@ function IncomingReceipt({ receiptNo }: { receiptNo: string }) {
                   const needsReason = batch.data?.sourcingPolicy === 'CreditA1' && uninspected > 0
                   complete.mutate(
                     needsReason
-                      ? { adjustedDeliveredCount: Math.max(0, inspected - replacementCount), discrepancyReason: discrepancyReason.trim() }
+                      ? {
+                        adjustedDeliveredCount: Math.max(0, inspected - replacementCount),
+                        discrepancyReason: discrepancyReason.trim(),
+                        confirmedDeliveredCount: inspected,
+                        shortDeliveryReason: discrepancyReason.trim(),
+                      }
                       : undefined,
                   )
                 }}

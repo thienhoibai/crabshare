@@ -330,7 +330,7 @@ Kiểu dữ liệu ở `api.gen.ts`. `[form]` là multipart/form-data.
 
 | Method | Path | Query | Body | Trả về | Ghi chú |
 |---|---|---|---|---|---|
-| POST | `/api/evidence` |  | { BatchCode?: string SlotCode?: string TagCode?: string SlotEventType?: string CapturedAt?: string Latitude?: number Longitude?: number CaptureRequestId?: number Image?: IFormFile } [form] | EvidenceResponse | Tải lên ảnh minh chứng |
+| POST | `/api/evidence` |  | { BatchCode?: string SlotCode?: string TagCode?: string SlotEventType?: string GoodsReceiptNo?: string CrabCode?: string ParentEvidenceId?: number CapturedAt?: string Latitude?: number Longitude?: number CaptureRequestId?: number Image?: IFormFile } [form] | EvidenceResponse | Tải lên ảnh minh chứng |
 
 ## EvidenceExplanations
 
@@ -429,6 +429,7 @@ Kiểu dữ liệu ở `api.gen.ts`. `[form]` là multipart/form-data.
 | POST | `/api/batches/{code}/box-assignments` |  | BoxRequest | CrabUnitResponse | Xếp con cua vào hộp trống kèm ảnh hộp; thả bù thay con đã chết (BR-106…108, BR-120) |
 | POST | `/api/crab-units/{crabCode}/events` |  | CrabEventRequest | CrabUnitResponse | Ghi sự kiện của một con: chết (kèm ảnh), lột xác, ăn khác thường, kiểm tra |
 | POST | `/api/crab-units/{crabCode}/move` |  | MoveRequest | CrabUnitResponse | Chuyển cua sang vị trí lưu giữ khác |
+| POST | `/api/crab-units/{crabCode}/stocking-photo` |  | ConfirmStockingPhotoRequest | CrabUnitResponse | Xác nhận ảnh thả hộp cho con cua đã xếp hộp chưa có ảnh (ví dụ ảnh camera chưa nhận diện được AI) |
 
 ## IncomingGradeAi
 
@@ -651,6 +652,8 @@ Kiểu dữ liệu ở `api.gen.ts`. `[form]` là multipart/form-data.
 | POST | `/api/admin/goods-receipts/{receiptNo}/admin-close` |  | AdminReceiptActionRequest | GoodsReceiptResponse | Admin đóng hoặc huỷ phiếu nhận hàng bị treo do sự cố (chốt số đã kiểm hoặc huỷ phiếu rỗng) |
 | POST | `/api/admin/goods-receipts/{receiptNo}/reassign-qc` |  | AdminReceiptActionRequest | GoodsReceiptResponse | Admin phân công lại ngẫu nhiên QC khác cho phiếu nhận hàng đang mở (BR-017) |
 | POST | `/api/admin/procurement-orders/{poNo}/reassign-qc` |  | AdminReassignPoQcRequest | ProcurementOrderResponse | WF-04 V2 — Admin bố trí hoặc phân công lại QC trên lịch đơn mua |
+| POST | `/api/admin/procurement-orders/{poNo}/reopen-shortage` |  | AdminReopenShortageRequest | ProcurementOrderResponse | WF-04 V2 — Admin mở lại có kiểm soát đơn mua nguồn đang InfeasibleEscalated |
+| POST | `/api/admin/procurement-orders/{poNo}/reschedule-initial-delivery` |  | AdminRescheduleInitialDeliveryRequest | ProcurementOrderResponse | WF-04 V2 — Admin đặt lại ngày giao đầu tiên cho đơn chờ lịch đã qua hạn dự kiến |
 | POST | `/api/admin/procurement-orders/{poNo}/shortage-resolution` |  | ResolveShortageIncidentRequest | ProcurementOrderResponse | WF-04 V2 — Admin xử lý sự cố quá hạn giao bù của đơn mua nguồn |
 | POST | `/api/batches/{code}/procurement-orders/confirm` |  | ConfirmProcurementOrderRequest | ProcurementOrderResponse | WF-04 V2 — Xác nhận tạo đơn mua duy nhất từ điều khoản đã khoá khi tạo Lô |
 | POST | `/api/batches/{code}/procurement-orders` |  | ProcurementOrderRequest | ProcurementOrderResponse | Đơn mua nguồn: lô P chỉ mua sau khi Lô mở, trong số con được cấp vốn (BR-098) |
@@ -660,9 +663,10 @@ Kiểu dữ liệu ở `api.gen.ts`. `[form]` là multipart/form-data.
 | POST | `/api/goods-receipts/{receiptNo}/inspections` |  | IncomingInspectionRequest | InspectionResponse | Nhân viên kiểm phẩm kiểm từng con; con đạt được gắn mã cua nội bộ (BR-100, BR-101) |
 | POST | `/api/goods-receipts/{receiptNo}/operator-capture-weight` |  |  | IncomingWeightResponse | Người nuôi lấy số cân GradeAI ổn định cho phiếu kiểm từ xa |
 | POST | `/api/goods-receipts/{receiptNo}/remote-intake` |  | RemoteIntakeCrabRequest | InspectionResponse | Người nuôi ghi nhận từng con cua kiểm đầu vào từ xa (kèm ảnh cân/app và xếp hộp tạm PendingVerification) |
-| POST | `/api/goods-receipts/{receiptNo}/remote-review` |  | RemoteReceiptReviewRequest | GoodsReceiptResponse | QC hoặc Kiểm định viên duyệt, yêu cầu chụp lại, yêu cầu kiểm thực địa hoặc từ chối phiếu kiểm từ xa |
+| POST | `/api/goods-receipts/{receiptNo}/remote-review` |  | RemoteReceiptReviewRequest | GoodsReceiptResponse | QC hoặc Kiểm định viên duyệt, yêu cầu chụp lại, yêu cầu kiểm thực địa, rút yêu cầu hoặc từ chối phiếu kiểm từ xa |
 | POST | `/api/goods-receipts/{receiptNo}/scale-evidence` |  | { file?: IFormFile } [form] | ScaleEvidenceUploadResponse | WF-04 V2 — QC tải ảnh chụp cân ngoài khi trạm GradeAI gặp sự cố |
-| POST | `/api/goods-receipts/{receiptNo}/submit-remote` |  |  | GoodsReceiptResponse | Người nuôi gửi phiếu kiểm đầu vào từ xa lên QC / Kiểm định viên duyệt theo SLA |
+| POST | `/api/goods-receipts/{receiptNo}/submit-remote` |  | SubmitRemoteReceiptRequest | null | GoodsReceiptResponse | Người nuôi gửi phiếu kiểm đầu vào từ xa lên QC / Kiểm định viên duyệt theo SLA |
+| POST | `/api/goods-receipts/{receiptNo}/withdraw-flag` |  | AdminReceiptActionRequest | GoodsReceiptResponse | QC hoặc Kiểm định viên rút yêu cầu chụp lại / kiểm thực địa kèm lý do khi bấm nhầm |
 | POST | `/api/procurement-orders/{poNo}/close` |  | ReceiptCancelRequest | null | ProcurementOrderResponse | Huỷ đơn mua chưa nhận con nào hoặc chốt thiếu đơn đã nhận một phần để trả lại hạn mức đặt mua |
 | POST | `/api/procurement-orders/{poNo}/receipts` |  | GoodsReceiptRequest | GoodsReceiptResponse | Nhận một lô nguồn bằng phiếu nhận hàng; V2 dùng QC đã giữ lịch trước khi giao (BR-017, BR-099) |
 | POST | `/api/procurement-orders/{poNo}/schedule-incident` |  | ReportScheduleIncidentRequest | ProcurementOrderResponse | WF-04 V2 — Trại báo sự cố QC không tới, hàng đã đến hoặc vựa không giao |

@@ -98,6 +98,23 @@ class _SourcingPageState extends ConsumerState<SourcingPage> {
     final slot = _selectedSlot ?? preview.recommendedSlotCode;
     final isAwaiting = preview.existingPoNo != null && preview.existingPoStatus == 'AwaitingSchedule';
     if (isAwaiting && ((preview.expectedDeliveryDate ?? '').isEmpty || (slot ?? '').isEmpty)) return;
+    String? delayReason;
+    if (isAwaiting && preview.isInitialDeliveryDateExpired) {
+      final typed = await showConfirmSheet(
+        context,
+        title: 'Khôi phục lịch giao đã quá hạn',
+        message: 'Ngày giao ban đầu (${preview.originalExpectedDeliveryDate ?? preview.expectedDeliveryDate ?? '—'}) đã qua. Nhập lý do trễ để đặt lại lịch.',
+        confirmLabel: 'Xác nhận đặt lịch',
+        reasonLabel: 'Lý do giao trễ (bắt buộc)',
+        danger: false,
+      );
+      if (typed == null || typed.trim().isEmpty) {
+        if (typed != null && mounted) showAppToast(context, 'Vui lòng nhập lý do giao trễ.', error: true);
+        return;
+      }
+      delayReason = typed.trim();
+    }
+    if (!mounted) return;
     setState(() => _confirming = true);
     try {
       final repo = ref.read(operatorExtendedRepositoryProvider);
@@ -108,6 +125,7 @@ class _SourcingPageState extends ConsumerState<SourcingPage> {
           scheduledSlotCode: slot!,
           siteId: preview.receivingSiteId,
           expectedScheduleVersion: preview.scheduleVersion,
+          delayReason: delayReason,
           idempotencyKey: _confirmIdemKey,
         );
       } else {
@@ -1027,7 +1045,7 @@ class _SourcingPageState extends ConsumerState<SourcingPage> {
                     final isAwaiting = preview.existingPoStatus == 'AwaitingSchedule' && preview.existingPoNo != null;
                     final chosenSlot = _selectedSlot ?? preview.recommendedSlotCode;
                     final canSubmit = isAwaiting
-                        ? (preview.canConfirmDeliverySchedule && (chosenSlot ?? '').isNotEmpty && (preview.expectedDeliveryDate ?? '').isNotEmpty)
+                        ? (preview.canConfirmDeliverySchedule && !preview.scheduleRecoveryRequiresAdmin && (chosenSlot ?? '').isNotEmpty && (preview.expectedDeliveryDate ?? '').isNotEmpty)
                         : preview.canConfirm;
                     return AppCard(
                       child: Column(
@@ -1062,6 +1080,13 @@ class _SourcingPageState extends ConsumerState<SourcingPage> {
                               ('Hạn công nợ vựa', '${preview.creditDays} ngày'),
                             ],
                           ),
+                          if (preview.scheduleRecoveryRequiresAdmin) ...[
+                            const SizedBox(height: 8),
+                            Text(
+                              'Ngày giao dự kiến (${preview.originalExpectedDeliveryDate ?? preview.expectedDeliveryDate ?? '—'}) đã quá hạn khôi phục tự động. Vui lòng liên hệ Admin dời ngày giao.',
+                              style: TextStyle(color: palette.danger, fontSize: 12.5, fontWeight: FontWeight.w600),
+                            ),
+                          ],
                           if (preview.availableSlots.isNotEmpty) ...[
                             const SizedBox(height: 10),
                             Text('Khung giờ QC kiểm tại trại', style: Theme.of(context).textTheme.labelLarge),
@@ -1212,11 +1237,21 @@ class _SourcingPageState extends ConsumerState<SourcingPage> {
                                     ),
                                   if (o.lateDeliveryDueAt != null && o.shortageCount > 0)
                                     ('Hạn giao trễ được duyệt', '${formatTime(o.lateDeliveryDueAt!)} ${formatDate(o.lateDeliveryDueAt!)}')
-                                  else if (o.replacementDueAt != null && o.shortageCount > 0)
-                                    ('Hạn giao bù (${o.shortageCount} con)', '${formatTime(o.replacementDueAt!)} ${formatDate(o.replacementDueAt!)}'),
+                                  else if ((o.effectiveReplacementDueAt ?? o.replacementDueAt) != null && o.shortageCount > 0)
+                                    (
+                                      'Hạn giao bù (${o.shortageCount} con)',
+                                      '${formatTime((o.effectiveReplacementDueAt ?? o.replacementDueAt)!)} ${formatDate((o.effectiveReplacementDueAt ?? o.replacementDueAt)!)}',
+                                    ),
                                   if (o.isShortClosed) ('Trạng thái đơn', 'Đã chốt thiếu'),
                                 ],
                               ),
+                              if (isV2 && o.isInitialDeliveryDateExpired) ...[
+                                const SizedBox(height: 6),
+                                Text(
+                                  'Ngày giao ban đầu (${o.originalExpectedDeliveryDate ?? '—'}) đã quá hạn.',
+                                  style: TextStyle(color: palette.danger, fontSize: 12.5),
+                                ),
+                              ],
                               if (isV2 && o.scheduleStatus == 'WaitingForQc' && (o.scheduleWaitingDetail ?? '').isNotEmpty) ...[
                                 const SizedBox(height: 6),
                                 Text(
@@ -1471,6 +1506,7 @@ class _ReceiptDetailSheetState extends ConsumerState<_ReceiptDetailSheet> {
                                     ? 'INTAKE'
                                     : slotCtrl.text.trim().toUpperCase(),
                                 photo: photo,
+                                slotEventType: _r.status == 'RetakeRequired' ? 'Retake' : 'ScaleTicket',
                               );
                               setModal(() {
                                 intakeEvId = ev.id;
@@ -1558,9 +1594,33 @@ class _ReceiptDetailSheetState extends ConsumerState<_ReceiptDetailSheet> {
   }
 
   Future<void> _submitRemote() async {
+    int? confirmedDeliveredCount;
+    String? shortDeliveryReason;
+    if (_r.checkedCount < _r.declaredCount) {
+      final typed = await showConfirmSheet(
+        context,
+        title: 'Xác nhận giao thiếu khi kiểm từ xa',
+        message: 'Mới kiểm ${_r.checkedCount}/${_r.declaredCount} con. Nhập lý do giao thiếu để gửi QC duyệt.',
+        confirmLabel: 'Gửi QC duyệt (${_r.checkedCount} con)',
+        reasonLabel: 'Lý do giao thiếu (bắt buộc)',
+        danger: false,
+      );
+      if (typed == null || typed.trim().isEmpty) {
+        if (typed != null && mounted) showAppToast(context, 'Vui lòng nhập lý do giao thiếu.', error: true);
+        return;
+      }
+      confirmedDeliveredCount = _r.checkedCount;
+      shortDeliveryReason = typed.trim();
+    }
+    if (!mounted) return;
     setState(() => _busy = true);
     try {
-      final updated = await ref.read(operatorExtendedRepositoryProvider).submitRemoteReceipt(_r.receiptNo);
+      final updated = await ref.read(operatorExtendedRepositoryProvider).submitRemoteReceipt(
+        _r.receiptNo,
+        confirmedDeliveredCount: confirmedDeliveredCount,
+        shortDeliveryReason: shortDeliveryReason,
+        expectedSubmissionVersion: _r.remoteSubmissionVersion,
+      );
       _changed = true;
       if (mounted) {
         setState(() {
@@ -1646,9 +1706,24 @@ class _ReceiptDetailSheetState extends ConsumerState<_ReceiptDetailSheet> {
                 if (_r.receivedAt != null) ('Nhận lúc', '${formatTime(_r.receivedAt!)} ${formatDate(_r.receivedAt!)}'),
                 if (_r.completedAt != null) ('Kiểm xong', '${formatTime(_r.completedAt!)} ${formatDate(_r.completedAt!)}'),
                 if ((_r.remoteReviewNote ?? '').isNotEmpty) ('Phản hồi QC', _r.remoteReviewNote!),
+                if ((_r.remoteFlagReason ?? '').isNotEmpty) ('Cờ cảnh báo ảnh', statusLabel('remoteFlagReason', _r.remoteFlagReason)),
               ],
             ),
-            if (_r.isRemote && _r.status == 'Inspecting') ...[
+            if (_r.isRemote && _r.remoteListLockedAt != null) ...[
+              const SizedBox(height: 8),
+              Text(
+                'Danh sách cua kiểm từ xa đã khoá lúc ${formatTime(_r.remoteListLockedAt!)} ${formatDate(_r.remoteListLockedAt!)}.',
+                style: Theme.of(context).textTheme.bodySmall,
+              ),
+            ],
+            if (_r.isRemote && _r.status == 'OnSiteRequired') ...[
+              const SizedBox(height: 8),
+              Text(
+                'Phiếu đã chuyển sang yêu cầu QC kiểm thực địa tại trại.',
+                style: TextStyle(color: palette.danger, fontSize: 12.5, fontWeight: FontWeight.w600),
+              ),
+            ],
+            if (_r.isRemote && (_r.status == 'Inspecting' || _r.status == 'RetakeRequired')) ...[
               const SizedBox(height: 12),
               Row(
                 children: [

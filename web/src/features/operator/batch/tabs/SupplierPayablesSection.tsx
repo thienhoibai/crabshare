@@ -18,12 +18,14 @@ import {
 } from '../../../../shared/ui/console'
 import { adjustmentKindLabel, docKindLabel, num, paymentReviewStatusLabel, proofKindLabel, todayIso, useAction } from '../../opA'
 
-type PayableFilter = 'all' | 'overdue' | 'dueSoon' | 'missingDocs'
+type PayableFilter = 'all' | 'overdue' | 'dueSoon' | 'missingDocs' | 'needsReconciliation'
 
 const PAYABLE_STATUS_MAP: Record<string, { label: string; tone: 'ok' | 'warn' | 'info' | 'danger' | 'mute' }> = {
   Open: { label: 'Chưa trả', tone: 'warn' },
+  Unpaid: { label: 'Chưa trả', tone: 'warn' },
   PartiallyPaid: { label: 'Đã trả một phần', tone: 'info' },
   Paid: { label: 'Đã trả đủ', tone: 'ok' },
+  NeedsReconciliation: { label: 'Cần đối soát dư / hoàn', tone: 'danger' },
   Adjusted: { label: 'Đã điều chỉnh', tone: 'mute' },
   Cancelled: { label: 'Đã huỷ', tone: 'mute' },
 }
@@ -49,6 +51,8 @@ function PayableStatusBadges({ p }: { p: SupplierPayableSummaryResponse }) {
   return (
     <span className="op-inline" style={{ flexWrap: 'wrap', gap: 6 }}>
       <OpBadge tone={meta.tone}>{meta.label}</OpBadge>
+      {(p.overpaidVnd ?? 0) > 0 && <OpBadge tone="danger">Dư trả {formatVnd(p.overpaidVnd ?? 0)}</OpBadge>}
+      {p.isSettledByCreditNote && <OpBadge tone="ok">Đã giảm trừ đủ</OpBadge>}
       {p.isOverdue && <OpBadge tone="danger">Quá hạn trả</OpBadge>}
       {!p.isOverdue && p.isDueSoon && <OpBadge tone="warn">Sắp đến hạn</OpBadge>}
       {reportedFullPending && <OpBadge tone="info">Đã báo trả đủ, chờ kiểm tra</OpBadge>}
@@ -292,9 +296,12 @@ function AdjustmentModal({ payable, verifiedPayments, onClose }: {
 
   const needsDate = kind === 'DueDateExtension'
   const needsAmount = kind === 'CreditNoteReduction' || kind === 'PaymentReversal'
+  const maxReduction = payable.netPayableVnd ?? payable.principalAmountVnd
+  const exceedsReduction = kind === 'CreditNoteReduction' && amountVnd !== null && amountVnd > maxReduction
   const invalid = !reason.trim()
     || (needsDate && (!afterDueDate || afterDueDate <= payable.effectiveDueDate))
     || (needsAmount && (!amountVnd || amountVnd <= 0))
+    || exceedsReduction
     || (kind === 'DueDateExtension' && !proof)
     || (kind === 'CreditNoteReduction' && !proof)
 
@@ -339,7 +346,11 @@ function AdjustmentModal({ payable, verifiedPayments, onClose }: {
         </Field>
       )}
       {needsAmount && (
-        <Field label="Số tiền điều chỉnh (đ)" required>
+        <Field
+          label="Số tiền điều chỉnh (đ)"
+          required
+          error={exceedsReduction ? `Không được vượt quá nợ gốc còn lại (${formatVnd(maxReduction)})` : undefined}
+        >
           <MoneyInput value={amountVnd} onChange={setAmountVnd} />
         </Field>
       )}
@@ -481,6 +492,7 @@ export default function SupplierPayablesSection({ code, settlementBasis, sourcin
     ...(filter === 'overdue' ? { overdueOnly: true } : {}),
     ...(filter === 'dueSoon' ? { dueSoonOnly: true } : {}),
     ...(filter === 'missingDocs' ? { missingDocsOnly: true } : {}),
+    ...(filter === 'needsReconciliation' ? { status: 'NeedsReconciliation' } : {}),
   }), [filter])
 
   const payables = useGet<BatchSupplierPayablesResponse>(
@@ -508,6 +520,9 @@ export default function SupplierPayablesSection({ code, settlementBasis, sourcin
           </OpBtn>
           <OpBtn type="button" sm variant={filter === 'missingDocs' ? 'ink' : 'outline'} onClick={() => setFilter('missingDocs')}>
             Thiếu chứng từ {payables.data?.missingHandoverDocCount ? `(${payables.data.missingHandoverDocCount})` : ''}
+          </OpBtn>
+          <OpBtn type="button" sm variant={filter === 'needsReconciliation' ? 'ink' : 'outline'} onClick={() => setFilter('needsReconciliation')}>
+            Cần đối soát
           </OpBtn>
         </div>
 
@@ -597,7 +612,10 @@ export default function SupplierPayablesSection({ code, settlementBasis, sourcin
                             <>
                               <b>{formatVnd(p.remainingVnd)}</b>
                               <br />
-                              <small className="rd-muted">Gốc {formatVnd(p.principalAmountVnd)}</small>
+                              <small className="rd-muted">
+                                Gốc {formatVnd(p.principalAmountVnd)}
+                                {p.netPayableVnd != null && p.netPayableVnd !== p.principalAmountVnd ? ` · Ròng ${formatVnd(p.netPayableVnd)}` : ''}
+                              </small>
                             </>
                           ),
                         },

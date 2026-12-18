@@ -232,6 +232,13 @@ public sealed class FundingCloseService(AppDbContext db, IAuditLog audit, TimePr
         // BR-146: số tiền mốc = tỷ lệ của mốc × Chi phí chuẩn mỗi con × số con được cấp vốn; mốc cuối nhận phần làm tròn.
         var plan = await db.StandardCostTranchePlans.AsNoTracking()
             .Where(p => p.CostVersion.BatchId == batch.BatchId && p.CostVersion.Status == "Locked").OrderBy(p => p.TrancheNo).ToListAsync(ct);
+        CrabShare.Api.Features.Batches.BatchService.ValidateMilestones(plan.Select(p => new CrabShare.Api.Features.Batches.MilestoneRequest
+        {
+            No = p.TrancheNo,
+            Kind = p.MilestoneKind ?? "Custom",
+            Name = p.MilestoneName ?? $"Mốc {p.TrancheNo}",
+            Pct = p.Pct ?? 0,
+        }).ToList(), batch);
         var allocated = 0L;
         for (var i = 0; i < plan.Count; i++)
         {

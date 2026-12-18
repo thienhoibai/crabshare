@@ -103,7 +103,10 @@ public sealed record SupplierPayableSummaryResponse(
     int RowVersion,
     string? AgreementRef,
     string? PaymentTerms,
-    string? HandoverRef);
+    string? HandoverRef,
+    long NetPayableVnd = 0,
+    long OverpaidVnd = 0,
+    bool IsSettledByCreditNote = false);
 
 public sealed record SupplierPayableGroupResponse(
     long SupplierPartyId,
@@ -115,7 +118,10 @@ public sealed record SupplierPayableGroupResponse(
     long TotalRemainingVnd,
     int OverdueCount,
     int DueSoonCount,
-    IReadOnlyList<SupplierPayableSummaryResponse> Payables);
+    IReadOnlyList<SupplierPayableSummaryResponse> Payables,
+    long TotalApprovedReductionVnd = 0,
+    long TotalNetPayableVnd = 0,
+    long TotalOverpaidVnd = 0);
 
 public sealed record BatchSupplierPayablesResponse(
     string BatchCode,
@@ -246,7 +252,7 @@ public sealed class ReviewPayableAdjustmentRequest
 
 public sealed class SupplierPayablesQuery
 {
-    [RegularExpression("^(Unpaid|Partial|Paid)$")] public string? Status { get; set; }
+    [RegularExpression("^(Unpaid|Partial|Paid|NeedsReconciliation)$")] public string? Status { get; set; }
     public bool? OverdueOnly { get; set; }
     public bool? DueSoonOnly { get; set; }
     public bool? MissingDocsOnly { get; set; }

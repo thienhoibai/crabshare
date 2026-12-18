@@ -686,6 +686,16 @@ public sealed class QcAssignmentService(AppDbContext db, PartyDirectory parties,
                 inspectionMode = gFound.InspectionMode;
             }
 
+            DateTimeOffset? checkInAvailableFrom = null;
+            DateTimeOffset? scheduleExpiresAt = null;
+            if (r.ScheduledDate is { } sd && r.ScheduledSlotCode is { } sc &&
+                QcScheduleSlots.StartTimeVn(sd, sc) is { } sStart &&
+                QcScheduleSlots.EndTimeVn(sd, sc) is { } sEnd)
+            {
+                checkInAvailableFrom = sStart.AddMinutes(-30);
+                scheduleExpiresAt = sEnd;
+            }
+
             result.Add(new QcTaskResponse(
                 r.QcRecordId,
                 r.AssignmentKind,
@@ -712,7 +722,9 @@ public sealed class QcAssignmentService(AppDbContext db, PartyDirectory parties,
                 expiresAt,
                 responseDueAt,
                 attemptNo,
-                maxAutoAttempts));
+                maxAutoAttempts,
+                checkInAvailableFrom,
+                scheduleExpiresAt));
         }
         return result;
     }
@@ -841,4 +853,6 @@ public sealed record QcTaskResponse(
     DateTimeOffset? ExpiresAt = null,
     DateTimeOffset? ResponseDueAt = null,
     int? AttemptNo = null,
-    int? MaxAutoAttempts = null);
+    int? MaxAutoAttempts = null,
+    DateTimeOffset? CheckInAvailableFrom = null,
+    DateTimeOffset? ScheduleExpiresAt = null);

@@ -121,7 +121,11 @@ export function ScheduleRow({ task }: { task: QcTaskResponse }) {
           {slotSummary && <small><b>{isReschedule ? 'Đề nghị mới: ' : ''}</b>{slotSummary}</small>}
           {locSummary && <small className="rd-muted">{locSummary}</small>}
           {!isReschedule && task.responseStatus === 'Accepted' && !task.arrivedAt && (
-            <small className="rd-muted">Đã giữ lịch kiểm — khi tới trại hãy bấm xác nhận có mặt để hộ nuôi mở phiếu kiểm.</small>
+            <small className="rd-muted">
+              Đã giữ lịch kiểm — khi tới trại hãy bấm xác nhận có mặt để hộ nuôi mở phiếu kiểm.
+              {task.checkInAvailableFrom ? ` Có mặt từ ${formatDateTime(task.checkInAvailableFrom)}` : ''}
+              {task.expiresAt ? ` · Hạn ${formatDateTime(task.expiresAt)}.` : ''}
+            </small>
           )}
           {(respond.isError || checkIn.isError) && !declining && (
             <OpNote tone="danger">{errorMessage(respond.error ?? checkIn.error)}</OpNote>
