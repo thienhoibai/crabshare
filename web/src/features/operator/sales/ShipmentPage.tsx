@@ -104,7 +104,7 @@ function ShipmentView({ s }: { s: ShipmentResponse }) {
           {s.status === 'Scheduled' && !delay && !tranche?.proposedAt && !s.reviews?.some(r => r.stage === 'Dispatch' && r.status !== 'Agreed') && <DispatchForm key={s.shipmentNo} s={s} allocated={allocated} nameOf={nameOf} />}
           {s.status === 'Dispatched' && !s.reviews?.some(r => r.stage === 'Receipt') && (!acc || acc.status === 'Pending') && <ReceiptForm key={acc?.operatorRecordedAt ?? 'new'} s={s} shipped={shipped} nameOf={nameOf} />}
 
-          {s.dispatchedAt && <WeightReport shipmentNo={s.shipmentNo} canReweigh={s.status === "Dispatched"} />}
+          {s.dispatchedAt && <WeightReport shipmentNo={s.shipmentNo} canReweigh={s.status === "Dispatched"} lossLimitPct={s.transportLossAlertPct} />}
           <OpPanel title="Hàng trong chuyến" action={acc ? (acc.autoConfirmed ? <OpBadge tone="ok">Hệ thống tự xác nhận</OpBadge> : <StatusBadge kind="acceptance" value={acc.status} />) : undefined}>
             <OpTable
               rows={s.lines}

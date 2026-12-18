@@ -71,6 +71,8 @@ public sealed class QcAssignmentService(AppDbContext db, PartyDirectory parties,
             }
         }
 
+        related.UnionWith(await parties.RelatedAmongAsync(rootParties, pool.Where(q => q.PartyId != null).Select(q => q.PartyId!.Value).ToList(), ct));
+
         var eligible = new List<long>();
         foreach (var qc in pool)
         {

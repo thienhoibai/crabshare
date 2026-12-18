@@ -10,7 +10,14 @@ type ReweighResult = { crabCode: string; measuredAt: string; source: string; net
 type WeightReportData = { reweighs: ReweighResult[]; lines: ShipmentLineResponse[]; crabs: WeighedCrab[]; dispatchedAt: string; receiptAt: string | null }
 const quantity = new Intl.NumberFormat('vi-VN', { maximumFractionDigits: 3 })
 
-export function WeightReport({ shipmentNo, canReweigh }: { shipmentNo: string; canReweigh: boolean }) {
+/** Hao hụt (%) tính trên số con thực nhận, như máy chủ: con giao thiếu đã ghi riêng nên không tính là hao hụt. */
+function lossPct(l: ShipmentLineResponse) {
+  if (!l.dispatchedKg || !l.dispatchedCrabs || !l.receivedCrabs || l.receivedKg == null) return null
+  const expected = l.dispatchedKg * l.receivedCrabs / l.dispatchedCrabs
+  return Math.round((expected - l.receivedKg) / expected * 1000) / 10
+}
+
+export function WeightReport({ shipmentNo, canReweigh, lossLimitPct }: { shipmentNo: string; canReweigh: boolean; lossLimitPct?: number }) {
   const [open, setOpen] = useState(false)
   const [pending, setPending] = useState(false)
   const [error, setError] = useState('')
@@ -48,6 +55,9 @@ export function WeightReport({ shipmentNo, canReweigh }: { shipmentNo: string; c
         { key: 'diff', header: 'So với lúc xuất', cell: l => l.transportLossKg == null || !l.dispatchedKg ? '—' : l.transportLossKg === 0 ? 'Khớp' :
           (l.transportLossKg > 0 ? 'Thiếu ' : 'Dư ') + quantity.format(Math.abs(l.transportLossKg)) + ' kg (' + quantity.format(Math.abs(l.transportLossKg) * 100 / l.dispatchedKg) + '%)' },
       ]}/>
+      {lossLimitPct != null && data.lines.some(l => (lossPct(l) ?? 0) > lossLimitPct) &&
+        <OpNote tone="warn">Hao hụt vận chuyển vượt ngưỡng {quantity.format(lossLimitPct)}%: {data.lines.filter(l => (lossPct(l) ?? 0) > lossLimitPct)
+          .map(l => `${l.specCode} hụt ${quantity.format(lossPct(l)!)}%`).join(', ')}. Quản trị đã được báo để kiểm tra.</OpNote>}
       <details><summary>Cân lúc phân hạng · {data.crabs.length} con · {quantity.format(data.crabs.reduce((n,c) => n + (c.weightG ?? 0), 0) / 1000)} kg đã ghi</summary>
         <OpTable rows={data.crabs} rowKey={c => c.crabCode} columns={[
           { key: 'id', header: 'Mã cua', cell: c => c.crabCode },

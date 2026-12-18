@@ -63,7 +63,9 @@ public sealed class CancelTrancheRequest
 }
 
 public sealed record ShipmentLineResponse(long LineId, string SpecCode, decimal PricePerKg, int? DispatchedCrabs, decimal? DispatchedKg, int? ReceivedCrabs,
-    decimal? ReceivedKg, int? AcceptedCrabs, decimal? AcceptedKg, int? RejectedCrabs, decimal? TransportLossKg, long? GoodsValue, decimal? CommittedKg = null, int? CommittedCrabs = null);
+    decimal? ReceivedKg, int? AcceptedCrabs, decimal? AcceptedKg, int? RejectedCrabs, decimal? TransportLossKg, long? GoodsValue, decimal? CommittedKg = null, int? CommittedCrabs = null,
+    /// <summary>Chỉ có khi chuyến chưa xuất: tổng cân lúc phân hạng của các con đã phân bổ và khoảng kg xuất hợp lệ.</summary>
+    DispatchWeightRange? DispatchWeight = null);
 
 public sealed record AcceptanceResponse(string Status, int AcceptedCrabs, decimal AcceptedKg, int RejectedCrabs, string? DiscrepancyReason,
     DateTimeOffset OperatorRecordedAt, DateTimeOffset? CustomerConfirmedAt, long? GoodsValue, long? DepositApplied, long? BalanceDue,
@@ -82,7 +84,9 @@ public sealed record InvoiceResponse(string InvoiceNo, int? TrancheSeq, long Amo
 public sealed record ShipmentResponse(string ShipmentNo, string OrderNo, int TrancheSeq, string Status, DateTimeOffset ScheduledAt, DateTimeOffset? DispatchedAt,
     DateTimeOffset? DeliveredAt, DateTimeOffset? ReturnWindowEndsAt, string? TransportCondition, IReadOnlyList<ShipmentLineResponse> Lines,
     AcceptanceResponse? Acceptance, BalancePaymentResponse? Balance, string? TraceCode, IReadOnlyList<ShipmentReviewDto>? Reviews = null,
-    IReadOnlyList<string>? UnresolvedCrabCodes = null);
+    IReadOnlyList<string>? UnresolvedCrabCodes = null,
+    /// <summary>Ngưỡng hao hụt vận chuyển (%): cân lần hai hụt quá mức này thì phải ghi lý do và hệ thống báo Quản trị.</summary>
+    decimal TransportLossAlertPct = 5m);
 
 public sealed record OrderDeliveriesResponse(string OrderNo, string Status, long DepositAmount, long DepositApplied, string? TraceCode,
     IReadOnlyList<ShipmentResponse> Shipments, IReadOnlyList<InvoiceResponse> Invoices, DateTimeOffset? ReturnWindowEndsAt,

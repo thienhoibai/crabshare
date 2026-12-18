@@ -306,6 +306,41 @@ test.describe('trang một chuyến giao', () => {
     await expect(submit).toBeEnabled()
   })
 
+  test('xuất hàng: điền sẵn kg theo cân lúc phân hạng, chặn khi lệch quá mức cho phép', async ({ page, api }) => {
+    const ranges = [{ gradedKg: 12.8, minKg: 11.52, maxKg: 14.08, tolerancePct: 10 }, { gradedKg: 6.3, minKg: 5.67, maxKg: 6.93, tolerancePct: 10 }]
+    api.get(SHIP_API, () => ({ ...shipment, lines: shipment.lines.map((l, i) => ({ ...l, dispatchWeight: ranges[i] })) }))
+    await page.goto(SHIP_URL)
+    const form = panel(page, 'Cân xuất giao · Đợt')
+    const submit = form.getByRole('button', { name: 'Xuất hàng' })
+    const big = form.getByLabel(`${L} · 30 con`)
+    await expect(big).toHaveValue('12,8')
+    await expect(form.getByText('Cân lúc phân hạng 12,8 kg · cho phép 11,52 kg – 14,08 kg (±10%)')).toBeVisible()
+    await expect(submit).toBeEnabled()
+    await big.fill('20')
+    await expect(form.getByText('Lệch quá 10% so với cân lúc phân hạng. Hãy cân lại.')).toBeVisible()
+    await expect(submit).toBeDisabled()
+    await big.fill('14,08')
+    await expect(submit).toBeEnabled()
+  })
+
+  test('nhận hàng: hụt quá ngưỡng 5% thì cảnh báo và bắt ghi lý do hao hụt, không chặn ghi nhận', async ({ page, api }) => {
+    let current = shipmentDispatched
+    api.get(SHIP_API, () => current)
+    api.post(`${SHIP_API}/receipt`, () => (current = shipmentReceived))
+    await page.goto(SHIP_URL)
+    const form = panel(page, 'Nhận hàng')
+    const submit = form.getByRole('button', { name: 'Lập biên bản nghiệm thu' })
+    // 12,8 kg xuất → 12 kg nhận: hụt 6,3% (> 5%).
+    await form.getByLabel(`${L} · 30 con`).fill('12')
+    await expect(form.getByText(`${L}: cân lần hai hụt 6,3% so với cân lần một, vượt ngưỡng 5%.`)).toBeVisible()
+    await expect(submit).toBeDisabled()
+    await form.getByLabel('Lý do hao hụt').fill('Xe kẹt, cua mất nước')
+    await submit.click()
+    await page.getByRole('dialog', { name: 'Lập biên bản nghiệm thu' }).getByRole('button', { name: 'Lập biên bản' }).click()
+    await expect(page.getByRole('status').filter({ hasText: 'Đã lập biên bản. Chờ khách xác nhận.' })).toBeVisible()
+    expect((api.sent('POST', `${SHIP_API}/receipt`)[0].body as ReceiptRequest).discrepancyReason).toBe('Xe kẹt, cua mất nước')
+  })
+
   test('nhận hàng, khách nhận đủ: chỉ nhập cân lần hai rồi lập biên bản nghiệm thu', async ({ page, api }) => {
     let current = shipmentDispatched
     api.get(SHIP_API, () => current)
@@ -313,9 +348,13 @@ test.describe('trang một chuyến giao', () => {
     await page.goto(SHIP_URL)
     const form = panel(page, 'Nhận hàng')
     const submit = form.getByRole('button', { name: 'Lập biên bản nghiệm thu' })
-    await expect(form.getByText('Cân lần một 12,8 kg')).toBeVisible()
-    await expect(form.getByText('Cân lần một 6,3 kg')).toBeVisible()
+    await expect(form.getByText('Đã điền theo cân lần một 12,8 kg. Sửa nếu cân tại điểm nhận khác.')).toBeVisible()
+    await expect(form.getByText('Đã điền theo cân lần một 6,3 kg. Sửa nếu cân tại điểm nhận khác.')).toBeVisible()
+    // Cân lần hai điền sẵn bằng cân lần một, người nuôi chỉ sửa theo số cân thực tế.
+    await expect(form.getByLabel(`${L} · 30 con`)).toHaveValue('12,8')
+    await expect(submit).toBeEnabled()
     await form.getByLabel(`${L} · 30 con`).fill('12,6')
+    await form.getByLabel(`${XL} · 12 con`).fill('')
     // Dòng thứ hai chưa có cân lần hai thì chưa lập được biên bản.
     await expect(submit).toBeDisabled()
     await form.getByLabel(`${XL} · 12 con`).fill('6,2')

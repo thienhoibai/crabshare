@@ -195,6 +195,33 @@ public sealed class PartyTests(Br15Fixture f) : IClassFixture<Br15Fixture>
     }
 
     [Fact]
+    public async Task Related_party_declared_without_code_is_blocked_by_the_tax_number_of_the_household()
+    {
+        var batch = await Br15Scenario.FundingBatchAsync(f, zeroPreorderRatio: true);
+        await Br15Scenario.ConfirmedContributionAsync(f, batch.BatchId, 100 * Br15Scenario.CostPerCrab);
+        var related = await Br15Scenario.CustomerAsync(f);
+        var stranger = await Br15Scenario.CustomerAsync(f);
+        const string idNumber = "079123450001";
+        await using (var db = f.OpenDb())
+        {
+            (await db.Parties.SingleAsync(p => p.PartyId == related.PartyId)).RegistrationNo = idNumber;
+            (await db.Parties.SingleAsync(p => p.PartyId == stranger.PartyId)).RegistrationNo = "079123450002";
+            await db.SaveChangesAsync();
+        }
+        using var farmer = batch.Farmer.Client(f);
+        var added = await Br15Fixture.Body(await farmer.PostAsJsonAsync("/api/me/related-parties", new { fullName = "Nguyễn Văn Em", relation = "Em ruột", idNumber }));
+        Assert.Equal(System.Text.Json.JsonValueKind.Null, added.GetProperty("linkedPartyCode").ValueKind);
+
+        var lines = new[] { new { specCode = "FAT-L-G1", mode = "ByCount", qtyCrabs = 15 } };
+        using var relatedBuyer = related.Client(f);
+        var blocked = await Br15Fixture.PostJson(relatedBuyer, "/api/preorders", new { batchCode = batch.Code, deliverySiteId = related.SiteId, lines });
+        Assert.Equal("preorder.related_party", await Br15Fixture.ErrorCode(blocked));
+        using var strangerBuyer = stranger.Client(f);
+        var allowed = await Br15Fixture.PostJson(strangerBuyer, "/api/preorders", new { batchCode = batch.Code, deliverySiteId = stranger.SiteId, lines });
+        Assert.Equal(HttpStatusCode.Created, allowed.StatusCode);
+    }
+
+    [Fact]
     public async Task Farm_site_needs_coordinates_and_one_default_per_type()
     {
         var farmer = await f.CreateFarmerAsync();

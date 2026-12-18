@@ -252,7 +252,7 @@ public sealed class PartyService(AppDbContext db, ICurrentUser me, PartyDirector
         {
             var partyId = await RequireFarmerPartyAsync(ct);
             var idNumber = req.IdNumber.Trim().ToUpperInvariant();
-            var digest = db.PayoutProtection.Digest("RELATED-PARTY", idNumber);
+            var digest = PartyDirectory.RelatedIdDigest(db, idNumber);
             if (await db.RelatedParties.AnyAsync(r => r.PartyId == partyId && r.IdNumberDigest == digest, ct))
                 throw new ConflictException("party.related_exists", "Bên liên quan này đã có trong danh sách.");
             long? linked = null;

@@ -1179,6 +1179,13 @@ export interface DispatchRequest {
   transportCondition?: string | null
 }
 
+export interface DispatchWeightRange {
+  gradedKg: number
+  minKg: number
+  maxKg: number
+  tolerancePct: number
+}
+
 export interface EnvironmentDay {
   date: string
   ph: number | null
@@ -1512,6 +1519,7 @@ export interface GradeDecisionResponse {
   secondConfirmedAt: string | null
   createdAt: string
   crabUnitId: number
+  cPassMark?: number | null
 }
 
 export interface GradeRuleRequest {
@@ -3509,6 +3517,7 @@ export interface ShipmentLineResponse {
   goodsValue: number | null
   committedKg?: number | null
   committedCrabs?: number | null
+  dispatchWeight?: DispatchWeightRange | null
 }
 
 export interface ShipmentReplyRequest {
@@ -3533,6 +3542,7 @@ export interface ShipmentResponse {
   traceCode: string | null
   reviews?: ShipmentReviewDto[] | null
   unresolvedCrabCodes?: string[] | null
+  transportLossAlertPct?: number
 }
 
 export interface ShipmentReviewDto {

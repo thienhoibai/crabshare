@@ -51,7 +51,7 @@ export function StationGrading({ crabType, session, activeOpen, data, error, onR
           <div className="ga-grading-grid">
             <div><span>Phân cỡ đề xuất<GradingSource topic="size" /></span><strong>{decision?.proposedSize === 'OUT' ? 'Ngoài quy cách' : decision?.proposedSize ?? 'Chưa có'}</strong></div>
             <div><span>Chỉ số hình thái C<GradingSource topic="condition" /></span><strong>{decision?.cIndex == null ? '—' : number(decision.cIndex, 4)}</strong><small>g/cm³ · từ khối lượng và chiều dài mai</small></div>
-            <div><span>{proposed ? 'Hạng đề xuất' : 'Kết luận kiểm phẩm'}<GradingSource topic="grade" alignEnd /></span><strong>{approved ? gradeName(decision.finalGrade) : decision?.status === 'Rejected' ? 'Đã loại' : proposed ? gradeName(proposed) : 'Chưa duyệt'}</strong><small>{approved ? `Cỡ ${decision.finalSize ?? '—'} · ${formatDateTime(decision.decidedAt)}` : 'QC kiểm cảm quan và quyết định hạng cuối'}</small></div>
+            <div><span>{proposed ? 'Hạng đề xuất' : 'Kết luận kiểm phẩm'}<GradingSource topic="grade" alignEnd /></span><strong>{approved ? gradeName(decision.finalGrade) : decision?.status === 'Rejected' ? 'Đã loại' : proposed ? gradeName(proposed) : 'Chưa duyệt'}</strong><small>{approved ? formatDateTime(decision.decidedAt) : 'QC kiểm cảm quan và quyết định hạng cuối'}</small></div>
           </div>
           <GradingRulesHelp crabType={crabType} version={decision?.ruleSetVersion} />
           {!decision && <p className="ga-grading-notice">Lượt này chưa có đề xuất phân hạng. Kiểm tra trạng thái nhận dữ liệu và xử lý ảnh trong chi tiết lượt đo.</p>}

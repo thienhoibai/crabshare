@@ -493,6 +493,7 @@ const MAPS = {
     MissingCareLog: ['Thiếu nhật ký chăm sóc', 'warn'],
     HarvestDue: ['Đến hạn thu hoạch', 'info'],
     HarvestOverdue: ['Quá hạn thu hoạch', 'danger'],
+    TransportLoss: ['Hao hụt vận chuyển vượt ngưỡng', 'warn'],
   },
   costCategory: {
     Seed: ['Mua cua nguồn', 'mute'],

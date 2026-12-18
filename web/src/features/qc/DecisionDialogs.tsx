@@ -14,6 +14,7 @@ import { RoeSign } from '../../shared/ui/RoeSign'
 import {
   FOOD_SAFETY, LIVE_STATUS, ROE_ASSESSMENTS, gradesAllowed, isSubstandard, requiresRoeAssessment, showsRoeAssessment, sizesUpTo,
 } from './qc'
+import { belowReason } from '../../shared/harvest/quality'
 import { useSizeName } from '../../shared/api/useSizeName'
 
 export type DialogKind = 'approve' | 'hold' | 'confirm' | 'reject' | 'revise' | 'caliper'
@@ -105,19 +106,28 @@ function ApproveDialog({ decision: d, crabType, onClose }: DialogProps) {
       onClose={onClose}
     >
       {roeProminent && roeField}
-      <Group title="Hạng cuối" source={<GradingSource topic="grade" />}>
+      <Group title="Hạng cuối" source={<GradingSource topic="grade" passMark={d.cPassMark} />}>
         <RadioCards<string>
           value={grade}
           onChange={setGrade}
-          options={allowed.map((g) => ({ value: g, label: label('gradeCode', g), hint: g === d.proposedGrade ? 'Đề xuất' : undefined }))}
+          options={allowed.map((g) => ({
+            value: g,
+            label: label('gradeCode', g),
+            hint: g === d.proposedGrade ? `Hệ thống đề xuất${g === 'BELOW' && belowReason(d) ? `: ${belowReason(d)}` : ''}` : undefined,
+          }))}
         />
       </Group>
+      {d.proposedGrade === 'BELOW' && (
+        <OpNote tone="info">
+          QC chỉ giữ hoặc hạ hạng so với số đo, không nâng lên Đạt được. Nếu thấy số đo sai, đóng hộp này và nhờ người nuôi đo lại.
+        </OpNote>
+      )}
       {lowered && (
         <Field label="Lý do hạ hạng" required>
           <TextArea rows={2} maxLength={300} value={reason} onChange={(e) => setReason(e.target.value)} />
         </Field>
       )}
-      {isSubstandard(d.proposedSize, grade) && <OpNote>Cua dưới chuẩn, không vào quy cách đặt trước.</OpNote>}
+      {isSubstandard(d.proposedSize, grade) && <OpNote>Duyệt Chưa đạt: con cua được ghi là dưới chuẩn. Cua vẫn bán được qua mục Bán có hoá đơn, nhưng không giao cho đơn đặt trước.</OpNote>}
       {roeProminent && <RoeReferenceGuide />}
       <OpMore label={roeProminent ? 'Ghi chú cảm quan' : 'Ghi chú cảm quan và gạch (tuỳ chọn)'}>
         <div className="op-stack" style={{ gap: 10 }}>
@@ -201,12 +211,14 @@ function RejectDialog({ decision: d, onClose }: DialogProps) {
       onClose={onClose}
     >
       <Group title="Tình trạng" required>
-        <RadioCards<string> value={live} onChange={setLive} options={['Dead', 'Weak', 'Alive'].map((v) => ({ value: v, label: LIVE_STATUS[v] }))} />
+        <RadioCards<string> value={live} onChange={setLive} options={['Dead', 'Weak', 'Alive'].map((v) => ({
+          value: v, label: LIVE_STATUS[v], hint: v === 'Alive' ? 'Chỉ loại khi không an toàn thực phẩm' : undefined,
+        }))} />
       </Group>
       <Group title="An toàn thực phẩm" required>
         <RadioCards<string> value={safety} onChange={setSafety} options={['Fail', 'Pass'].map((v) => ({ value: v, label: FOOD_SAFETY[v] }))} />
       </Group>
-      {healthy && <OpNote>Cua khoẻ và an toàn thì không loại.</OpNote>}
+      {healthy && <OpNote>Cua còn sống, khoẻ và an toàn thì không loại. Nếu chỉ kém chất lượng, hãy Duyệt với hạng Chưa đạt để bán qua mục Bán có hoá đơn.</OpNote>}
       <Field label="Lý do" required>
         <TextArea rows={2} maxLength={300} value={reason} onChange={(e) => setReason(e.target.value)} />
       </Field>

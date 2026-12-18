@@ -4,6 +4,7 @@ using CrabShare.Api.Common.Auditing;
 using CrabShare.Api.Common.Auth;
 using CrabShare.Api.Common.Errors;
 using CrabShare.Api.Common.Parameters;
+using CrabShare.Api.Features.Alerts;
 using CrabShare.Api.Features.Batches;
 using CrabShare.Api.Features.Payments;
 using CrabShare.Api.Features.Sales;
@@ -21,7 +22,7 @@ namespace CrabShare.Api.Features.Delivery;
 /// </summary>
 public sealed partial class DeliveryService(AppDbContext db, ICurrentUser me, TimeProvider clock, IAuditLog audit, BatchAccess access,
     AllocationService allocations, SalesLedger ledger, PaymentRequestService payments, PlatformParameters parameters,
-    IWorkflowEmailNotifier? emailNotifier = null)
+    IWorkflowEmailNotifier? emailNotifier = null, AlertService? alerts = null)
 {
     // ---------- Người nuôi: đợt giao, chuyến giao ----------
 
@@ -160,6 +161,7 @@ public sealed partial class DeliveryService(AppDbContext db, ICurrentUser me, Ti
             var allocated = await db.InventoryAllocations.Where(a => a.TrancheId == shipment.TrancheId && a.ReleasedAt == null && a.Status == "Active").ToListAsync(ct);
             if (!shipment.Lines.Select(l => l.LineId).Order().SequenceEqual(req.Lines.Select(l => l.LineId).Order()))
                 throw new BusinessRuleException("delivery.dispatch_lines", "Mỗi quy cách cần đúng một dòng cân.");
+            var weightRanges = await DispatchWeightRangesAsync(shipment.TrancheId, now, ct);
             foreach (var line in shipment.Lines)
             {
                 var input = req.Lines.SingleOrDefault(l => l.LineId == line.LineId)
@@ -171,6 +173,7 @@ public sealed partial class DeliveryService(AppDbContext db, ICurrentUser me, Ti
                     throw new BusinessRuleException("delivery.dispatch_kg", "Dòng có cua phải có kg xuất và ngược lại.");
                 if (input.DispatchedKg != decimal.Round(input.DispatchedKg, 3))
                     throw new BusinessRuleException("delivery.weight_precision", "Nhập kg xuất đến 3 chữ số thập phân.");
+                EnsureDispatchWeight(weightRanges.GetValueOrDefault(line.LineId), input.DispatchedKg);
             }
             var review = await db.ShipmentAgreements.FindAsync([shipment.DeliveryRecordId, "Dispatch"], ct);
             if (review != null)
@@ -257,7 +260,7 @@ public sealed partial class DeliveryService(AppDbContext db, ICurrentUser me, Ti
                 if (submission.RefuseTranche)
                 {
                     await CancelShortShipmentAsync(shipment, order, review, ct);
-                    return (order.CustomerId, order.OrderNo, shipment.ShipmentNo, batch.BatchCode, AcceptedCrabs: 0, AcceptedKg: 0m);
+                    return (order.CustomerId, order.OrderNo, shipment.ShipmentNo, batch.BatchCode, AcceptedCrabs: 0, AcceptedKg: 0m, batch.BatchId, LossAlert: (string?)null);
                 }
             }
             else if (review != null)
@@ -286,6 +289,11 @@ public sealed partial class DeliveryService(AppDbContext db, ICurrentUser me, Ti
             }
             if (discrepancy && string.IsNullOrWhiteSpace(req.DiscrepancyReason))
                 throw new BusinessRuleException("delivery.reason_required", "Có chênh lệch số con giữa xuất, nhận và chấp nhận: ghi lý do (BR-165).");
+            var loss = await TransportLossAsync(shipment, clock.GetUtcNow(), ct);
+            // Số liệu nhà hàng gửi mà trại đồng ý thì không bắt trại ghi thêm lý do, nhưng vẫn báo Quản trị.
+            if (loss.Over && reply == null && string.IsNullOrWhiteSpace(req.DiscrepancyReason))
+                throw new BusinessRuleException("delivery.transport_loss_reason_required",
+                    $"Cân lần hai hụt {Pct(loss.WorstPct)}% so với cân lần một, vượt ngưỡng {Pct(loss.LimitPct)}%: ghi lý do hao hụt (BR-165).");
             var rejectedCodes = NormalizeCodes(req.RejectedCrabCodes);
             var missingCodes = NormalizeCodes(req.MissingCrabCodes);
             if (rejectedCodes.Intersect(missingCodes).Any()) throw new BusinessRuleException("delivery.duplicate_crab", "Một mã cua chỉ có một tình trạng.");
@@ -323,8 +331,14 @@ public sealed partial class DeliveryService(AppDbContext db, ICurrentUser me, Ti
             await db.SaveChangesAsync(ct);
             await audit.WriteAsync("shipment", shipment.DeliveryRecordId, "record_receipt", null,
                 new { acceptance.AcceptedCrabs, acceptance.AcceptedKg, acceptance.RejectedCrabs, rejected = rejectedCodes }, ct);
-            return (order.CustomerId, order.OrderNo, shipment.ShipmentNo, batch.BatchCode, acceptance.AcceptedCrabs, acceptance.AcceptedKg);
+            var lossAlert = loss.Over
+                ? $"Chuyến {shipment.ShipmentNo} (đơn {order.OrderNo}): cân lần hai hụt {Pct(loss.WorstPct)}% so với cân lần một, vượt ngưỡng {Pct(loss.LimitPct)}%. Lý do: {acceptance.DiscrepancyReason ?? "theo số liệu nhà hàng"}"
+                : null;
+            return (order.CustomerId, order.OrderNo, shipment.ShipmentNo, batch.BatchCode, acceptance.AcceptedCrabs, acceptance.AcceptedKg, batch.BatchId,
+                LossAlert: lossAlert is { Length: > 300 } ? lossAlert[..300] : lossAlert);
         }, ct, IsolationLevel.Serializable);
+        if (alerts is not null && recorded.LossAlert is { } message)
+            await alerts.RaiseAsync(recorded.BatchId, AlertType.TransportLoss, AlertSeverity.High, message, TimeSpan.FromHours(24), ct);
         if (emailNotifier is not null && recorded.AcceptedCrabs > 0)
             await emailNotifier.NotifyReceiptRecordedForAcceptanceAsync(recorded.CustomerId, recorded.OrderNo, recorded.ShipmentNo,
                 recorded.BatchCode, recorded.AcceptedCrabs, recorded.AcceptedKg, ct);
@@ -546,6 +560,7 @@ public sealed partial class DeliveryService(AppDbContext db, ICurrentUser me, Ti
             }
         }
         // Cua trả hoặc thiếu của chuyến đã chốt còn chờ người nuôi đối soát (Features/Delivery/ExcludedCrabs.cs).
+        var weightRanges = s.Status == "Scheduled" ? await DispatchWeightRangesAsync(s.TrancheId, clock.GetUtcNow(), ct) : [];
         var unresolved = s.Status is "Accepted" or "Refused"
             ? await (from x in db.InventoryAllocations join c in db.CrabUnits on x.CrabUnitId equals c.CrabUnitId
                      where x.TrancheId == s.TrancheId && x.Status == "Shipped" && x.ReleasedAt == null
@@ -556,14 +571,15 @@ public sealed partial class DeliveryService(AppDbContext db, ICurrentUser me, Ti
             s.Lines.OrderBy(l => l.LineId).Select(l => new ShipmentLineResponse(l.LineId, specs.GetValueOrDefault(l.LineId, ""), l.PricePerKg, l.DispatchedCrabs,
                 l.DispatchedKg, l.ReceivedCrabs, l.ReceivedKg, l.AcceptedCrabs, l.AcceptedKg, l.RejectedCrabs,
                 l.DispatchedKg is { } d && l.ReceivedKg is { } r ? d - r : null, l.GoodsValue is { } g ? (long)g : null,
-                portions.GetValueOrDefault(l.LineId)?.Kg, portions.GetValueOrDefault(l.LineId)?.Crabs)).ToList(),
+                portions.GetValueOrDefault(l.LineId)?.Kg, portions.GetValueOrDefault(l.LineId)?.Crabs, weightRanges.GetValueOrDefault(l.LineId))).ToList(),
             a is null ? null : new AcceptanceResponse(a.Status, a.AcceptedCrabs, a.AcceptedKg, a.RejectedCrabs, a.DiscrepancyReason, a.OperatorRecordedAt,
                 a.CustomerConfirmedAt, a.GoodsValue is { } gv ? (long)gv : null, a.DepositApplied is { } da ? (long)da : null,
                 a.BalanceDue is { } bd ? (long)bd : null, a.BalanceDueAt, a.BalancePaidAt, a.DeliveryFee is { } df ? (long)df : null,
                 a.Status == "Pending" && s.Status == "Dispatched" && !reviews.Any(r => r.Stage == "Receipt" && r.Status != "Agreed")
                     ? a.OperatorRecordedAt.AddHours(await parameters.GetIntAsync(ParamKeys.AcceptanceConfirmHours, a.OperatorRecordedAt, ct)) : null,
                 a.Status == "Confirmed" && a.CustomerConfirmedAt != null && a.CustomerConfirmedBy == null),
-            balance, order.TraceCode, reviews.Select(Describe).ToList(), unresolved);
+            balance, order.TraceCode, reviews.Select(Describe).ToList(), unresolved,
+            await parameters.GetOrDefaultAsync(ParamKeys.TransportLossAlertPct, 5m, clock.GetUtcNow(), ct));
     }
 
     internal async Task<BalancePaymentResponse> PaymentAsync(PaymentRequest request, CancellationToken ct)
