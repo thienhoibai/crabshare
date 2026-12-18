@@ -16,26 +16,26 @@ export function CustomerTasks({ orders, showEmpty = false }: { orders: PreorderR
     ...orders.filter((order) => order.status === 'PendingDeposit' && !depositHoldExpired(order, now)).map((order) => ({
       title: `Đặt cọc đơn ${order.orderNo}`,
       sub: `${formatVnd(order.depositAmount)}${order.holdExpiresAt ? `, giữ đơn tới ${formatDateTime(order.holdExpiresAt)}` : ''}`,
-      href: orderHref(order.orderNo, 'coc'),
+      href: orderHref(order.orderNo, 'deposit'),
       dueAt: order.holdExpiresAt,
       tone: 'warn' as const,
     })),
     ...shipments.filter((shipment) => shipmentStage(shipment) === 'reweigh').map((shipment) => ({
       title: `Trại yêu cầu cân lại · Đơn ${shipment.orderNo}`,
       sub: `Chuyến ${shipment.shipmentNo} · Đợt ${shipment.trancheSeq}`,
-      href: orderHref(shipment.orderNo, `chuyen-${shipment.shipmentNo}`),
+      href: orderHref(shipment.orderNo, `shipment-${shipment.shipmentNo}`),
       tone: 'warn' as const,
     })),
     ...shipments.filter((shipment) => shipmentStage(shipment) === 'accept').map((shipment) => ({
       title: `Nghiệm thu chuyến ${shipment.shipmentNo}`,
       sub: `Đơn ${shipment.orderNo}, đợt ${shipment.trancheSeq}`,
-      href: orderHref(shipment.orderNo, `chuyen-${shipment.shipmentNo}`),
+      href: orderHref(shipment.orderNo, `shipment-${shipment.shipmentNo}`),
       tone: 'gold' as const,
     })),
     ...shipments.filter((shipment) => shipmentStage(shipment) === 'pay').map((shipment) => ({
       title: `Trả phần còn lại của chuyến ${shipment.shipmentNo}`,
       sub: `${formatVnd(shipment.acceptance?.balanceDue ?? 0)}${shipment.acceptance?.balanceDueAt ? `, hạn ${formatDateTime(shipment.acceptance.balanceDueAt)}` : ''}`,
-      href: orderHref(shipment.orderNo, `chuyen-${shipment.shipmentNo}`),
+      href: orderHref(shipment.orderNo, `shipment-${shipment.shipmentNo}`),
       dueAt: shipment.acceptance?.balanceDueAt,
       tone: 'danger' as const,
     })),
@@ -52,7 +52,7 @@ export function CustomerTasks({ orders, showEmpty = false }: { orders: PreorderR
       {tasks.length === 0 && !waiting && failed.length === 0 && (
         <div className="customer-task-empty">
           <p className="rd-muted">Hiện chưa có việc cần xử lý.</p>
-          <a className="op-link" href="/khach">Xem đơn của tôi</a>
+          <a className="op-link" href="/customer">Xem đơn của tôi</a>
         </div>
       )}
     </OpPanel>

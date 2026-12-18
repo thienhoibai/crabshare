@@ -57,7 +57,7 @@ export function ShipmentCard({ s, prepaid = false, promisedAt, credit, batchCode
   ] : stage === 'scheduled' ? [...(promisedAt ? [{ label: 'Nhà hàng hẹn nhận', value: formatDateTime(promisedAt) }] : []), { label: 'Trại dự kiến xuất', value: formatDateTime(s.scheduledAt) }] : []
 
   return (
-    <div id={`chuyen-${s.shipmentNo}`} style={{ scrollMarginTop: 90 }}>
+    <div id={`shipment-${s.shipmentNo}`} style={{ scrollMarginTop: 90 }}>
       <OpPanel accent={stage === 'accept' || stage === 'pay'}
         title={stage === 'accept' ? `Nghiệm thu chuyến ${s.shipmentNo}` : stage === 'pay' ? `Trả phần còn lại · ${s.shipmentNo}` : `Chuyến ${s.shipmentNo}`}
         action={<span className="op-inline"><OpBadge>Đợt {s.trancheSeq}</OpBadge><StatusBadge kind="shipment" value={s.status} /></span>}>

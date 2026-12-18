@@ -118,7 +118,7 @@ test.describe('người nuôi', () => {
     expect(await page.evaluate(() => document.documentElement.scrollWidth <= window.innerWidth)).toBe(true)
   })
 
-  // Phiên hết hạn (401) thì ứng dụng đăng xuất và về /dang-nhap mà không tải lại trang; app/providers.tsx xoá bộ nhớ đệm truy vấn khi phiên đổi,
+  // Phiên hết hạn (401) thì ứng dụng đăng xuất và về /login mà không tải lại trang; app/providers.tsx xoá bộ nhớ đệm truy vấn khi phiên đổi,
   // nên người đăng nhập kế tiếp trong cùng tab không thấy cảnh báo của người trước.
   test('phiên hết hạn rồi người khác đăng nhập trong cùng tab thì không còn thấy cảnh báo của người trước', async ({ page, api }) => {
     const second: AuthResponse = { accessToken: 'token-ho-thu-hai', expiresAt: '2099-01-01T00:00:00Z', user: userOf('OperatorMember', { userId: 202, email: 'ho-thu-hai@test.local', operatorId: 8 }) }
@@ -132,7 +132,7 @@ test.describe('người nuôi', () => {
     await page.getByRole('button', { name: 'Ghi cách xử lý' }).click()
     await page.getByLabel('Đã xử lý thế nào').fill('Đã thay nước')
     await page.getByRole('button', { name: 'Gửi', exact: true }).click()
-    await expect(page).toHaveURL(/\/dang-nhap\?next=%2Foperator%2Falerts$/)
+    await expect(page).toHaveURL(/\/login\?next=%2Foperator%2Falerts$/)
 
     await page.getByLabel('Email').fill(second.user.email)
     await page.getByLabel('Mật khẩu', { exact: true }).fill('mat-khau-thu')

@@ -402,7 +402,7 @@ export default function BoxDetailPanel({
         {
           label: 'Lô',
           value: box.batchCode
-            ? <a className="op-link" href={`/operator/batches/${encodeURIComponent(box.batchCode)}/luu-nuoi`}>{box.batchCode}</a>
+            ? <a className="op-link" href={`/operator/batches/${encodeURIComponent(box.batchCode)}/holding`}>{box.batchCode}</a>
             : null,
         },
         { label: 'Mã cua', value: box.crabCode ? <span className="op-mono">{box.crabCode}</span> : null },
@@ -547,7 +547,7 @@ export default function BoxDetailPanel({
             <OpBtn type="button" sm variant={crabAction === 'move' ? 'primary' : 'ghost'} onClick={() => setCrabAction(crabAction === 'move' ? 'none' : 'move')}>
               <ArrowRightLeft size={14} /> Chuyển hộp
             </OpBtn>
-            <a className="rd-btn rd-btn--ghost rd-btn--sm" href={`/operator/batches/${encodeURIComponent(box.batchCode)}/thu-hoach`}>
+            <a className="rd-btn rd-btn--ghost rd-btn--sm" href={`/operator/batches/${encodeURIComponent(box.batchCode)}/harvest`}>
               <ExternalLink size={14} /> Thu hoạch / đo
             </a>
             <OpBtn type="button" sm variant="ghost" onClick={() => setShowCrabModal(true)}>

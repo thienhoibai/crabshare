@@ -1,4 +1,4 @@
-/* /qc/chuan — Chuẩn phân hạng và bộ quy tắc đang áp dụng, để tra nhanh khi duyệt hạng (GET /api/grading/standards).
+/* /qc/standards — Chuẩn phân hạng và bộ quy tắc đang áp dụng, để tra nhanh khi duyệt hạng (GET /api/grading/standards).
    Trang chỉ đọc. Đây là chuẩn nội bộ tham chiếu, không phải giấy chứng nhận; ghi chú của backend có dẫn số quy tắc thì không đưa lên màn hình. */
 import { expect, signIn, test } from './support/app'
 import { mockQc, noDevReload, ruleSet, standards, vnDate } from './support/qc'
@@ -10,7 +10,7 @@ test.beforeEach(async ({ page, api }) => {
 })
 
 test('hiện chuẩn tham chiếu và bộ quy tắc đang áp dụng của từng loại cua', async ({ page, api }) => {
-  await page.goto('/qc/chuan')
+  await page.goto('/qc/standards')
   const main = page.getByRole('main')
   await expect(main.getByRole('heading', { name: 'Chuẩn phân hạng', level: 1 })).toBeVisible()
   await expect(main.getByText('Chuẩn nội bộ tham chiếu, không phải giấy chứng nhận.')).toBeVisible()
@@ -66,7 +66,7 @@ test('hiện chuẩn tham chiếu và bộ quy tắc đang áp dụng của từ
 
 test('chưa công bố chuẩn nào thì chỉ có một câu, vẫn ghi rõ đây không phải giấy chứng nhận', async ({ page, api }) => {
   api.get('/api/grading/standards', [])
-  await page.goto('/qc/chuan')
+  await page.goto('/qc/standards')
   const main = page.getByRole('main')
   await expect(main.getByText('Chưa có chuẩn phân hạng nào được công bố')).toBeVisible()
   await expect(main.getByText('Chuẩn nội bộ tham chiếu, không phải giấy chứng nhận.')).toBeVisible()

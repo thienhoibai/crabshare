@@ -1,7 +1,7 @@
 /* Kiểm thử E2E đồng bộ giao diện CrabShare (Desktop 1440×900 & Mobile 390×844) trên toàn bộ 8 phân hệ:
    Public, Trace, Auth, Investor, Operator, Customer/Store, Admin, QC.
    Kiểm tra typography Be Vietnam Pro, icon Phosphor SVG, AccountAvatarMenu góc trên phải,
-   zero .o2-out, /ho-so redirect, 5 trang Hồ sơ cá nhân, Radix Dialog/Popover, ToastHost,
+   zero .o2-out, /profile redirect, 5 trang Hồ sơ cá nhân, Radix Dialog/Popover, ToastHost,
    zero console.error/pageerror và zero tràn ngang. */
 import type {
   AccountProfileResponse, AdminDashboardResponse, AuthResponse, OperatorResponse, PartyResponse, PayoutProfileResponse,
@@ -197,10 +197,10 @@ test('typography Be Vietnam Pro, Phosphor SVG icon và không tràn ngang trên 
   mockPublic(api)
 
   const routes: { path: string; ready: RegExp | string }[] = [
-    { path: '/lo', ready: 'Chọn một Lô để đặt trước hoặc góp vốn' },
-    { path: '/chuan-phan-hang', ready: 'Cua được chia size và hạng như thế nào' },
-    { path: `/truy-xuat/${trace.traceCode}`, ready: trace.batchTitle },
-    { path: '/dang-nhap', ready: 'Chào mừng trở lại' },
+    { path: '/batches', ready: 'Chọn một Lô để đặt trước hoặc góp vốn' },
+    { path: '/grading-standards', ready: 'Cua được chia size và hạng như thế nào' },
+    { path: `/trace/${trace.traceCode}`, ready: trace.batchTitle },
+    { path: '/login', ready: 'Chào mừng trở lại' },
   ]
 
   for (const vp of [DESKTOP, MOBILE]) {
@@ -212,7 +212,7 @@ test('typography Be Vietnam Pro, Phosphor SVG icon và không tràn ngang trên 
       await assertBeVietnamProFont(page, `${r.path} (${vpName})`)
       await assertNoHorizontalOverflow(page, `${r.path} (${vpName})`)
 
-      if (r.path === '/chuan-phan-hang') {
+      if (r.path === '/grading-standards') {
         const bodyText = await page.locator('main').innerText()
         expect(bodyText).not.toContain('ⓘ')
         await expect(page.locator('main svg').first()).toBeVisible()
@@ -228,13 +228,13 @@ const AUTHENTICATED_SURFACES: {
   path: string
   expectedProfilePath: string
 }[] = [
-  { label: 'Public (/lo)', role: 'Customer', path: '/lo', expectedProfilePath: '/khach/ho-so' },
-  { label: 'Trace', role: 'Customer', path: `/truy-xuat/${trace.traceCode}`, expectedProfilePath: '/khach/ho-so' },
-  { label: 'ProfileSetup', role: 'Customer', path: '/hoan-thien-ho-so', expectedProfilePath: '/khach/ho-so' },
-  { label: 'Customer', role: 'Customer', path: '/khach', expectedProfilePath: '/khach/ho-so' },
-  { label: 'Investor', role: 'Investor', path: '/nha-dau-tu', expectedProfilePath: '/nha-dau-tu/ho-so' },
+  { label: 'Public (/batches)', role: 'Customer', path: '/batches', expectedProfilePath: '/customer/profile' },
+  { label: 'Trace', role: 'Customer', path: `/trace/${trace.traceCode}`, expectedProfilePath: '/customer/profile' },
+  { label: 'ProfileSetup', role: 'Customer', path: '/profile-setup', expectedProfilePath: '/customer/profile' },
+  { label: 'Customer', role: 'Customer', path: '/customer', expectedProfilePath: '/customer/profile' },
+  { label: 'Investor', role: 'Investor', path: '/investor', expectedProfilePath: '/investor/profile' },
   { label: 'Operator', role: 'OperatorMember', path: '/operator', expectedProfilePath: '/operator/profile' },
-  { label: 'QC', role: 'QcInspector', path: '/qc', expectedProfilePath: '/qc/ho-so' },
+  { label: 'QC', role: 'QcInspector', path: '/qc', expectedProfilePath: '/qc/profile' },
   { label: 'PlatformAdmin', role: 'PlatformAdmin', path: '/admin', expectedProfilePath: '/admin/profile' },
   { label: 'EvidenceReviewer', role: 'EvidenceReviewer', path: '/admin/evidence', expectedProfilePath: '/admin/profile' },
 ]
@@ -291,26 +291,26 @@ test('AccountAvatarMenu góc trên phải thống nhất trên mọi phân hệ 
   errors.assertClean()
 })
 
-test('route /ho-so chuyển hướng đúng hồ sơ theo vai trò', async ({ page, api }) => {
+test('route /profile chuyển hướng đúng hồ sơ theo vai trò', async ({ page, api }) => {
   test.setTimeout(90_000)
   const errors = trackRuntimeErrors(page)
 
-  // Chưa đăng nhập truy cập /ho-so -> về /dang-nhap
-  await page.goto('/ho-so')
-  await expect(page).toHaveURL(/\/dang-nhap/)
+  // Chưa đăng nhập truy cập /profile -> về /login
+  await page.goto('/profile')
+  await expect(page).toHaveURL(/\/login/)
 
   // Đã đăng nhập -> chuyển tới trang hồ sơ chuẩn của vai trò
   const redirects: { role: Role; expected: RegExp }[] = [
-    { role: 'Customer', expected: /\/khach\/ho-so$/ },
-    { role: 'Investor', expected: /\/nha-dau-tu\/ho-so$/ },
+    { role: 'Customer', expected: /\/customer\/profile$/ },
+    { role: 'Investor', expected: /\/investor\/profile$/ },
     { role: 'OperatorMember', expected: /\/operator\/profile$/ },
-    { role: 'QcInspector', expected: /\/qc\/ho-so$/ },
+    { role: 'QcInspector', expected: /\/qc\/profile$/ },
     { role: 'PlatformAdmin', expected: /\/admin\/profile$/ },
   ]
   for (const r of redirects) {
     mockAllProfileEndpoints(api, r.role)
     await signIn(page, r.role)
-    await page.goto('/ho-so')
+    await page.goto('/profile')
     await expect(page).toHaveURL(r.expected, { timeout: 20_000 })
   }
 
@@ -322,18 +322,18 @@ test('mở Hồ sơ và Đăng xuất qua Avatar Menu trên Mobile (390×844)', 
   const errors = trackRuntimeErrors(page)
   await page.setViewportSize(MOBILE)
   mockAllProfileEndpoints(api, 'Customer')
-  await page.goto('/dang-nhap')
+  await page.goto('/login')
   await page.evaluate((user) => sessionStorage.setItem('crabshare-auth', JSON.stringify({
     state: { token: 'redesign-mobile-token', user, expiresAt: '2099-01-01T00:00:00Z' },
     version: 0,
   })), userOf('Customer'))
 
-  await page.goto('/lo')
+  await page.goto('/batches')
   await page.getByRole('button', { name: /Tài khoản và hồ sơ người dùng/ }).click()
   await page.getByRole('menuitem', { name: /Hồ sơ cá nhân & bảo mật/ }).click()
-  await expect(page).toHaveURL(/\/khach\/ho-so$/)
+  await expect(page).toHaveURL(/\/customer\/profile$/)
   await expect(page.getByRole('heading', { name: 'Hồ sơ', level: 1 })).toBeVisible({ timeout: 20_000 })
-  await assertNoHorizontalOverflow(page, 'Mobile /khach/ho-so via AvatarMenu')
+  await assertNoHorizontalOverflow(page, 'Mobile /customer/profile via AvatarMenu')
 
   await page.getByRole('button', { name: /Tài khoản và hồ sơ người dùng/ }).click()
   await page.getByRole('menuitem', { name: 'Đăng xuất' }).click()
@@ -352,7 +352,7 @@ test('5 trang Hồ sơ cá nhân chuẩn SaaS hiển thị phân nhóm rõ ràng
   await signIn(page, userOf('Customer', { phone: '0901234567' }))
   for (const vp of [DESKTOP, MOBILE]) {
     await page.setViewportSize(vp)
-    await page.goto('/khach/ho-so')
+    await page.goto('/customer/profile')
     await expect(page.getByRole('heading', { name: 'Hồ sơ', level: 1 })).toBeVisible({ timeout: 20_000 })
     await expect(page.locator('.pf-hero')).toBeVisible()
     await expect(page.getByRole('navigation', { name: 'Các mục hồ sơ' })).toBeVisible()
@@ -370,7 +370,7 @@ test('5 trang Hồ sơ cá nhân chuẩn SaaS hiển thị phân nhóm rõ ràng
   await signIn(page, 'Investor')
   for (const vp of [DESKTOP, MOBILE]) {
     await page.setViewportSize(vp)
-    await page.goto('/nha-dau-tu/ho-so')
+    await page.goto('/investor/profile')
     await expect(page.getByRole('heading', { name: 'Hồ sơ và xác minh', level: 1 })).toBeVisible({ timeout: 20_000 })
     await expect(page.locator('.pf-hero')).toBeVisible()
     await expect(page.getByRole('tablist', { name: 'Các mục của hồ sơ' })).toBeVisible()
@@ -385,7 +385,7 @@ test('5 trang Hồ sơ cá nhân chuẩn SaaS hiển thị phân nhóm rõ ràng
   const stackedRoles: { role: Role; path: string; h1: string; sectionHeading: string }[] = [
     { role: 'OperatorMember', path: '/operator/profile', h1: 'Tài khoản và tổng quan hộ nuôi', sectionHeading: 'Tư cách đại diện và pháp lý hộ nuôi' },
     { role: 'PlatformAdmin', path: '/admin/profile', h1: 'Hồ sơ quản trị và bảo mật', sectionHeading: 'Phạm vi điều hành và nhật ký kiểm toán' },
-    { role: 'QcInspector', path: '/qc/ho-so', h1: 'Hồ sơ kiểm phẩm và bảo mật', sectionHeading: 'Hiệu suất và độ tin cậy kiểm phẩm' },
+    { role: 'QcInspector', path: '/qc/profile', h1: 'Hồ sơ kiểm phẩm và bảo mật', sectionHeading: 'Hiệu suất và độ tin cậy kiểm phẩm' },
   ]
   for (const item of stackedRoles) {
     mockAllProfileEndpoints(api, item.role)
@@ -409,8 +409,8 @@ test('overlays thống nhất: TermsDialog, OpConfirm + ToastHost (đóng thủ 
   const errors = trackRuntimeErrors(page)
   await page.setViewportSize(DESKTOP)
 
-  // 1. TermsDialog trên /dang-ky (OpModal qua Radix Dialog)
-  await page.goto('/dang-ky')
+  // 1. TermsDialog trên /register (OpModal qua Radix Dialog)
+  await page.goto('/register')
   await page.getByRole('button', { name: /Khách hàng mua sỉ/ }).click()
   await page.getByRole('button', { name: 'điều khoản sử dụng' }).click()
   const termsDialog = page.getByRole('dialog', { name: 'Điều khoản sử dụng' })
@@ -419,7 +419,7 @@ test('overlays thống nhất: TermsDialog, OpConfirm + ToastHost (đóng thủ 
   await termsDialog.locator('.op-modal__foot').getByRole('button', { name: 'Đóng', exact: true }).click()
   await expect(termsDialog).toHaveCount(0)
 
-  // 2. OpConfirm modal + ToastHost + nút đóng thủ công trên /khach/ho-so
+  // 2. OpConfirm modal + ToastHost + nút đóng thủ công trên /customer/profile
   mockAllProfileEndpoints(api, 'Customer')
   api.put('/api/auth/profile', (call): AuthResponse => {
     const body = call.body as { fullName: string; phone: string | null }
@@ -430,7 +430,7 @@ test('overlays thống nhất: TermsDialog, OpConfirm + ToastHost (đóng thủ 
     }
   })
   await signIn(page, userOf('Customer', { phone: '0901234567' }))
-  await page.goto('/khach/ho-so')
+  await page.goto('/customer/profile')
   await page.getByRole('button', { name: 'Cập nhật tài khoản' }).click()
   const editDialog = page.getByRole('dialog', { name: 'Cập nhật thông tin tài khoản' })
   await expect(editDialog).toBeVisible()
@@ -446,7 +446,7 @@ test('overlays thống nhất: TermsDialog, OpConfirm + ToastHost (đóng thủ 
   // 3. GradingSource popover (Radix Popover) trên trang duyệt phân hạng QC
   mockQc(api)
   await signIn(page, 'QcInspector')
-  await page.goto(`/qc/phan-hang/${batchGrading.batchCode}`)
+  await page.goto(`/qc/grading/${batchGrading.batchCode}`)
   await expect(page.getByRole('heading', { name: batchGrading.title, level: 1 })).toBeVisible({ timeout: 20_000 })
   const sourceTrigger = page.getByRole('button', { name: 'Nguồn · Chỉ số C' }).first()
   await sourceTrigger.click()
@@ -473,11 +473,11 @@ test('EvidenceReviewer trên / thấy Cổng thẩm định bằng chứng trỏ
   errors.assertClean()
 })
 
-test('tài khoản kiêm EvidenceReviewer và Customer trên /khach/ho-so thấy Thẩm định bằng chứng -> /admin/evidence', async ({ page, api }) => {
+test('tài khoản kiêm EvidenceReviewer và Customer trên /customer/profile thấy Thẩm định bằng chứng -> /admin/evidence', async ({ page, api }) => {
   const errors = trackRuntimeErrors(page)
   mockAllProfileEndpoints(api, 'Customer')
   await signIn(page, userOf('Customer', { roles: ['EvidenceReviewer', 'Customer'], phone: '0901234567' }))
-  await page.goto('/khach/ho-so')
+  await page.goto('/customer/profile')
   await expect(page.getByRole('heading', { name: 'Hồ sơ', level: 1 })).toBeVisible({ timeout: 20_000 })
   const switcherLink = page.locator('.pf-aside-group').getByRole('link', { name: /Thẩm định bằng chứng/ })
   await expect(switcherLink).toBeVisible()
@@ -485,19 +485,19 @@ test('tài khoản kiêm EvidenceReviewer và Customer trên /khach/ho-so thấy
   errors.assertClean()
 })
 
-test('Investor truy cập /dang-ky-ho-nuoi không thấy Đăng ký làm người nuôi trong AccountAvatarMenu', async ({ page, api }) => {
+test('Investor truy cập /register-operator không thấy Đăng ký làm người nuôi trong AccountAvatarMenu', async ({ page, api }) => {
   const pageErrors: string[] = []
   page.on('pageerror', (err) => pageErrors.push(err.message))
 
   api.get('/api/operators/me', () => reply(404, { status: 404, detail: 'Chưa có hồ sơ hộ nuôi.' }))
   api.get('/api/me/party', investorParty)
   await signIn(page, userOf('Investor', { roles: ['Investor'], operatorId: null }))
-  await page.goto('/dang-ky-ho-nuoi')
+  await page.goto('/register-operator')
   await expect(page.getByText(/Tài khoản Nhà đầu tư không thể đăng ký làm Chủ trại\./)).toBeVisible({ timeout: 20_000 })
 
   await page.getByRole('button', { name: /Tài khoản và hồ sơ người dùng/ }).click()
   await expect(page.getByRole('menuitem', { name: /Hồ sơ cá nhân & bảo mật/ })).toBeVisible()
   await expect(page.getByRole('menuitem', { name: 'Đăng ký làm người nuôi' })).toHaveCount(0)
-  await expect(page.getByRole('menuitem', { name: 'Cổng nhà đầu tư' })).toHaveAttribute('href', '/nha-dau-tu')
+  await expect(page.getByRole('menuitem', { name: 'Cổng nhà đầu tư' })).toHaveAttribute('href', '/investor')
   expect(pageErrors).toEqual([])
 })

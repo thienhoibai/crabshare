@@ -5,11 +5,11 @@ import { OpFacts, OpStat, formatVnd, http, useGet } from '../../shared/ui/consol
 
 export const enc = encodeURIComponent
 
-export type PortfolioTab = 'khoan-gop' | 'nhat-trinh' | 'thiet-bi' | 'bieu-quyet' | 'quyet-toan'
+export type PortfolioTab = 'contributions' | 'timeline' | 'devices' | 'decisions' | 'settlement'
 
-export const portfolioHref = (code: string, tab?: PortfolioTab) => `/nha-dau-tu/danh-muc/${enc(code)}${tab ? `?tab=${tab}` : ''}`
-export const fundingHref = (code: string) => `/nha-dau-tu/lo/${enc(code)}`
-export const contributeHref = (code: string) => `/nha-dau-tu/gop-von/${enc(code)}`
+export const portfolioHref = (code: string, tab?: PortfolioTab) => `/investor/portfolio/${enc(code)}${tab ? `?tab=${tab}` : ''}`
+export const fundingHref = (code: string) => `/investor/batches/${enc(code)}`
+export const contributeHref = (code: string) => `/investor/contribute/${enc(code)}`
 export const batchApi = (code: string, tail: string) => `/api/batches/${enc(code)}/${tail}`
 
 /** Mọi Lô tôi đã góp (tối đa 100 Lô, là mức trần của API). */

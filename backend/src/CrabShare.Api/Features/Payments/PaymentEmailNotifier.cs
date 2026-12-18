@@ -131,9 +131,9 @@ public sealed class PaymentEmailNotifier(
             var (purposeVi, link) = purpose switch
             {
                 PaymentPurposes.Contribution => ("Góp vốn", $"{BaseUrl()}/investor/portfolio"),
-                PaymentPurposes.PreOrderDeposit => ("Đặt cọc đơn hàng", $"{BaseUrl()}/orders"),
-                PaymentPurposes.PreOrderBalance => ("Thanh toán phần còn lại đơn hàng", $"{BaseUrl()}/orders"),
-                PaymentPurposes.OrderPayment => ("Thanh toán đơn hàng", $"{BaseUrl()}/orders"),
+                PaymentPurposes.PreOrderDeposit => ("Đặt cọc đơn hàng", $"{BaseUrl()}/customer"),
+                PaymentPurposes.PreOrderBalance => ("Thanh toán phần còn lại đơn hàng", $"{BaseUrl()}/customer"),
+                PaymentPurposes.OrderPayment => ("Thanh toán đơn hàng", $"{BaseUrl()}/customer"),
                 _ => ("Thanh toán", BaseUrl()),
             };
             var subject = $"[CrabShare] Đã nhận {money} ({purposeVi}) — Mã {refDisplay}";

@@ -1,4 +1,4 @@
-/* /qc/phan-hang — Buổi đo được phân cho tôi (mỗi Lô một việc GradingSession) và các con bị giữ lại chờ tôi
+/* /qc/grading — Buổi đo được phân cho tôi (mỗi Lô một việc GradingSession) và các con bị giữ lại chờ tôi
    xác nhận lần hai (việc SecondReview, mỗi con một việc, gom theo Lô). Việc của một Lô tự đóng khi mọi con đã có
    quyết định, nên có thêm ô mở Lô theo mã (gấp lại) để xem lại hoặc đổi hạng con đã duyệt (BR-157). */
 import { useState } from 'react'
@@ -15,7 +15,7 @@ function OpenByCode() {
         className="op-toolbar"
         onSubmit={(e) => {
           e.preventDefault()
-          if (code.trim()) navigate(`/qc/phan-hang/${encodeURIComponent(code.trim())}`)
+          if (code.trim()) navigate(`/qc/grading/${encodeURIComponent(code.trim())}`)
         }}
       >
         <Input className="op-toolbar__grow" value={code} onChange={(e) => setCode(e.target.value)} placeholder="CS-2611-P1" aria-label="Mã Lô" autoCapitalize="characters" />

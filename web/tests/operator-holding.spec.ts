@@ -19,7 +19,7 @@ test.beforeEach(async ({ page, api }) => {
 })
 
 test('chọn hộp trống trên sơ đồ 3D mở thao tác xếp cua vào đúng hộp', async ({ page, api }) => {
-  await page.goto(`/operator/batches/${CODE}/luu-nuoi`)
+  await page.goto(`/operator/batches/${CODE}/holding`)
   const canvas = page.locator('.op-3d-host canvas')
   await expect(canvas).toBeVisible()
   await page.getByRole('button', { name: 'Đặt lại góc nhìn' }).click()
@@ -40,7 +40,7 @@ test('Lưu nuôi mở sơ đồ 3D và cho xếp cua từ danh sách khi WebGL k
       return String(args[0]).startsWith('webgl') ? null : Reflect.apply(getContext, this, args)
     } as typeof getContext
   })
-  await page.goto(`/operator/batches/${CODE}/luu-nuoi`)
+  await page.goto(`/operator/batches/${CODE}/holding`)
 
   await expect(page.getByRole('button', { name: 'Sơ đồ 3D' })).toHaveAttribute('aria-pressed', 'true')
   await expect(page.getByText(/Trình duyệt không mở được WebGL/)).toBeVisible()
@@ -63,7 +63,7 @@ test('modal Xếp cua vào hộp hiển thị sơ đồ lưới theo dàn (tần
   api.get('/api/boxes/layout', () => boxLayoutOf(farmSlots))
   api.get(`/api/batches/${CODE}/boxes`, [])
 
-  await page.goto(`/operator/batches/${CODE}/luu-nuoi`)
+  await page.goto(`/operator/batches/${CODE}/holding`)
   await page.getByRole('button', { name: 'Xếp cua vào hộp' }).click()
 
   const dialog = page.getByRole('dialog', { name: 'Xếp cua vào hộp' })
@@ -105,7 +105,7 @@ test('modal Xếp cua ưu tiên đẩy dàn còn hộp trống lên trên cùng 
   api.get('/api/boxes/layout', () => boxLayoutOf(farmSlots))
   api.get(`/api/batches/${CODE}/boxes`, [])
 
-  await page.goto(`/operator/batches/${CODE}/luu-nuoi`)
+  await page.goto(`/operator/batches/${CODE}/holding`)
   await page.getByRole('button', { name: 'Xếp cua vào hộp' }).click()
 
   const dialog = page.getByRole('dialog', { name: 'Xếp cua vào hộp' })
@@ -168,7 +168,7 @@ test('xếp nhanh nhiều con vào hộp (kể cả khi mới nhập 2/7 con) r�
     return crabs.find((c) => c.crabCode === crabCode)!
   })
 
-  await page.goto(`/operator/batches/${CODE}/luu-nuoi`)
+  await page.goto(`/operator/batches/${CODE}/holding`)
   await page.getByRole('button', { name: 'Xếp cua vào hộp' }).click()
 
   const dialog = page.getByRole('dialog', { name: 'Xếp cua vào hộp' })
@@ -235,7 +235,7 @@ test('tab Lưu nuôi hiển thị đủ 6 hộp cùng dàn theo trạng thái (x
     tierNo: 1, columnNo: 1, crabCode: 'CUGG01', crabCondition: 'Healthy', assignedAt: '2026-12-06T05:00:00Z',
   }])
 
-  await page.goto(`/operator/batches/${CODE}/luu-nuoi`)
+  await page.goto(`/operator/batches/${CODE}/holding`)
   await page.getByRole('button', { name: 'Danh sách hộp' }).click()
 
   const box1 = page.getByRole('button', { name: /^1 / })
@@ -262,7 +262,7 @@ test('AssignBoxDialog ưu tiên con QC vừa kiểm mới nhất và SourcingTab
 
   // 1. Lô có lưu nuôi đang Sourcing -> ưu tiên con mới nhất C-NEW trong modal và có link sang Lưu nuôi ở tab Nguồn cua.
   api.get(`/api/operators/me/batches/${CODE}`, batchOf({ status: 'Sourcing', hasHolding: true }))
-  await page.goto(`/operator/batches/${CODE}/luu-nuoi`)
+  await page.goto(`/operator/batches/${CODE}/holding`)
   await page.getByRole('button', { name: 'Xếp cua vào hộp' }).click()
   const dialog = page.getByRole('dialog', { name: 'Xếp cua vào hộp' })
   await expect(dialog.getByRole('combobox', { name: 'Con cua' })).toHaveValue('C-NEW')
@@ -272,14 +272,14 @@ test('AssignBoxDialog ưu tiên con QC vừa kiểm mới nhất và SourcingTab
   ])
   await dialog.getByRole('button', { name: 'Đóng' }).first().click()
 
-  await page.goto(`/operator/batches/${CODE}/nguon-cua`)
+  await page.goto(`/operator/batches/${CODE}/sourcing`)
   await expect(fact(page, 'Thả bù tối đa')).toHaveText('54 con')
   await expect(page.getByText(/Đang có 2 con vừa kiểm đạt chờ xếp vào hộp/)).toBeVisible()
   await expect(page.getByRole('link', { name: 'Sang Lưu nuôi xếp hộp ngay' })).toBeVisible()
 
   // 2. Lô không lưu nuôi (hasHolding: false) -> chỉ dẫn đi thẳng sang Thu hoạch và phân hạng.
   api.get(`/api/operators/me/batches/${CODE}`, batchOf({ status: 'Sourcing', hasHolding: false }))
-  await page.goto(`/operator/batches/${CODE}/nguon-cua`)
+  await page.goto(`/operator/batches/${CODE}/sourcing`)
   await expect(page.getByText('Thả bù tối đa')).toHaveCount(0)
   await expect(page.getByText(/Lô thương mại không lưu nuôi/)).toBeVisible()
   await expect(page.getByRole('link', { name: 'Sang Thu hoạch và phân hạng' })).toBeVisible()
@@ -303,7 +303,7 @@ test('tab Lưu nuôi vẫn tự cập nhật con QC vừa duyệt khi Lô đã c
     tierNo: 1, columnNo: 1, crabCode: 'C-000101', crabCondition: 'Healthy', assignedAt: '2026-12-06T05:00:00Z',
   }])
 
-  await page.goto(`/operator/batches/${CODE}/luu-nuoi`)
+  await page.goto(`/operator/batches/${CODE}/holding`)
   await page.getByRole('button', { name: 'Danh sách hộp' }).click()
   await page.getByRole('button', { name: /^2 / }).click()
 
@@ -322,7 +322,7 @@ test('Nhận lô nguồn chặn khai báo vượt số con còn lại của đơ
   }])
   api.get(`/api/batches/${CODE}/goods-receipts`, [])
 
-  await page.goto(`/operator/batches/${CODE}/nguon-cua`)
+  await page.goto(`/operator/batches/${CODE}/sourcing`)
   await expect(page.getByText(/150\.000.*\/kg/)).toBeVisible()
   await page.getByRole('button', { name: 'Lập đơn' }).click()
   const orderDialog = page.getByRole('dialog', { name: 'Lập đơn mua nguồn' })
@@ -404,7 +404,7 @@ test('Lập đơn đủ trần không chớp lỗi "tối đa 0 con" khi danh s�
     return po
   })
 
-  await page.goto(`/operator/batches/${CODE}/nguon-cua`)
+  await page.goto(`/operator/batches/${CODE}/sourcing`)
   await page.getByRole('button', { name: 'Lập đơn' }).click()
 
   const dialog = page.getByRole('dialog', { name: 'Lập đơn mua nguồn' })
@@ -444,7 +444,7 @@ test('tab Lưu nuôi hiển thị ngay mô hình 3D và danh sách hộp trống
   api.get('/api/boxes/layout', () => currentLayout)
   api.get(`/api/batches/${CODE}/boxes`, [])
 
-  await page.goto(`/operator/batches/${CODE}/luu-nuoi`)
+  await page.goto(`/operator/batches/${CODE}/holding`)
   await expect(page.getByText('Lô chưa dùng hộp nào')).toHaveCount(0)
   await expect(page.getByRole('button', { name: 'Sơ đồ 3D' })).toHaveAttribute('aria-pressed', 'true')
   await expect(page.locator('.op-3d-host canvas')).toBeVisible()
@@ -541,7 +541,7 @@ test('Kiểm đầu vào từ xa: chặn khi chưa đủ OnSite, mở khi đủ 
     return r
   })
 
-  await page.goto(`/operator/batches/${CODE}/nguon-cua`)
+  await page.goto(`/operator/batches/${CODE}/sourcing`)
   await page.getByRole('button', { name: 'Nhận cua' }).click()
   const receiptDlg = page.getByRole('dialog', { name: 'Nhận cua' })
   await expect(receiptDlg.locator('input[type="radio"]').nth(1)).toBeDisabled()
@@ -619,7 +619,7 @@ test('QC duyệt phiếu kiểm đầu vào từ xa hiển thị ảnh, GPS, AI 
     return currentReceipt
   })
 
-  await page.goto(`/qc/kiem-dau-vao/GR-R01?lo=${CODE}`)
+  await page.goto(`/qc/incoming/GR-R01?batch=${CODE}`)
   await expect(page.getByText('Kiểm từ xa')).toBeVisible()
   await expect(page.getByText('AI: Có cua')).toBeVisible()
   await expect(page.getByText('Hộp 1').first()).toBeVisible()
@@ -657,7 +657,7 @@ test('Người nuôi huỷ phiếu nhận hàng rỗng chưa kiểm con nào đ�
     return receipt
   })
 
-  await page.goto(`/operator/batches/${CODE}/nguon-cua`)
+  await page.goto(`/operator/batches/${CODE}/sourcing`)
   await page.getByText('Năm Căn', { exact: true }).click()
   const detailDlg = page.getByRole('dialog', { name: 'Phiếu nhận hàng' })
   await detailDlg.getByRole('button', { name: 'Huỷ phiếu này' }).click()
@@ -740,7 +740,7 @@ test('Lô T cho sửa Số con đặt mua, chọn Ngày giao dự kiến và b�
     status: 'Ordered', receivedCount: 0,
   }))
 
-  await page.goto(`/operator/batches/${CODE}/nguon-cua`)
+  await page.goto(`/operator/batches/${CODE}/sourcing`)
   await page.getByRole('button', { name: 'Lập đơn' }).click()
 
   const dialog = page.getByRole('dialog', { name: 'Lập đơn mua nguồn' })
@@ -816,7 +816,7 @@ test('Đề nghị thêm nhà cung cấp, đặt tách nhiều đơn theo hạn 
     return orders[0]
   })
 
-  await page.goto(`/operator/batches/${CODE}/nguon-cua`)
+  await page.goto(`/operator/batches/${CODE}/sourcing`)
   await page.getByRole('button', { name: 'Lập đơn' }).click()
 
   const orderDialog = page.getByRole('dialog', { name: 'Lập đơn mua nguồn' })
@@ -881,7 +881,7 @@ test('tab Lưu nuôi với 1.000 hộp tự phân trang sơ đồ 3D theo cụm 
   api.get('/api/boxes/layout', () => boxLayoutOf(farmSlots))
   api.get(`/api/batches/${CODE}/boxes`, [])
 
-  await page.goto(`/operator/batches/${CODE}/luu-nuoi`)
+  await page.goto(`/operator/batches/${CODE}/holding`)
 
   const pager3d = page.getByRole('navigation', { name: 'Phân trang sơ đồ 3D' })
   await expect(pager3d).toBeVisible({ timeout: 15_000 })

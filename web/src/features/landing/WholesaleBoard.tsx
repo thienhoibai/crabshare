@@ -16,7 +16,7 @@ const SHOWN = 6
 const DAY = 86_400_000
 const number = (value: number) => new Intl.NumberFormat('vi-VN').format(value)
 const decimal = (value: number) => new Intl.NumberFormat('vi-VN', { maximumFractionDigits: 1 }).format(value)
-const href = (code: string) => `/lo/${encodeURIComponent(code)}`
+const href = (code: string) => `/batches/${encodeURIComponent(code)}`
 const time = (iso: string | null) => (iso ? Date.parse(iso) : Number.POSITIVE_INFINITY)
 const dayMonth = (ms: number) => new Intl.DateTimeFormat('vi-VN', { timeZone: 'Asia/Ho_Chi_Minh', day: 'numeric', month: 'numeric' }).format(new Date(ms))
 
@@ -218,7 +218,7 @@ export default function WholesaleBoard({ rows }: { rows: LandingWholesaleRow[] }
       </div>
       <footer className="wb-foot">
         <p>Giá do người nuôi chào, khóa khi lô được duyệt. Các quy cách trong một lô dùng chung số cua còn lại.</p>
-        {allLots.length > SHOWN && <a href="/lo">Xem cả {number(allLots.length)} lô <ArrowRight aria-hidden="true" /></a>}
+        {allLots.length > SHOWN && <a href="/batches">Xem cả {number(allLots.length)} lô <ArrowRight aria-hidden="true" /></a>}
       </footer>
     </div>
   </section>

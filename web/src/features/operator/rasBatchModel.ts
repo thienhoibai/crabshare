@@ -1,4 +1,4 @@
-export type WizardStep = 'thiet-lap' | 'gui-duyet'
+export type WizardStep = 'setup' | 'review'
 
 export type InputWeightBracketId = '100-125' | '125-150' | '150-200' | '200-250' | '250-350' | '350-450'
 
@@ -348,8 +348,8 @@ export function computeRemunerationTiersPreview(
   }
 }
 
-/** Ánh xạ query ?buoc= cũ (lo, chi-phi, ke-hoach, gia, gia-ban, gui-duyet) sang luồng 2 bước mới. */
-export function normalizeLegacyBatchStep(buoc: string | null): WizardStep {
-  if (buoc === 'gui-duyet') return 'gui-duyet'
-  return 'thiet-lap'
+/** Ánh xạ query ?step= / ?buoc= cũ (lo, chi-phi, ke-hoach, gia, gia-ban, gui-duyet, review) sang luồng 2 bước mới. */
+export function normalizeLegacyBatchStep(step: string | null): WizardStep {
+  if (step === 'review' || step === 'gui-duyet') return 'review'
+  return 'setup'
 }

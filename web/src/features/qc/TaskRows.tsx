@@ -228,7 +228,7 @@ function GradingRow({ task, count }: { task: QcTaskResponse; count: number }) {
   const second = task.kind === 'SecondReview'
   return (
     <OpRow
-      href={`/qc/phan-hang/${encodeURIComponent(task.batchCode)}`}
+      href={`/qc/grading/${encodeURIComponent(task.batchCode)}`}
       media={second ? <ShieldCheck size={24} /> : <Ruler size={24} />}
       title={task.batchCode}
       sub={head.data?.title}
@@ -245,7 +245,7 @@ function VisitRow({ task }: { task: QcTaskResponse }) {
   const parts = [head.data?.executorName && `Người nuôi: ${head.data.executorName}`, task.location?.address].filter(Boolean)
   return (
     <OpRow
-      href={`/qc/tham-trai/${task.assignmentId}`}
+      href={`/qc/site-visits/${task.assignmentId}`}
       media={<MapPin size={24} />}
       title={task.batchCode}
       sub={head.data?.title}

@@ -371,11 +371,11 @@ export function mockQc(api: Api): void {
 /** Mọi trang của cổng mà các spec qc-*.spec.ts mở; mỗi trang dựng đủ chỉ với signIn + mockQc(api). */
 export const QC_PAGES: PageUnderTest[] = [
   { role: 'QcInspector', path: '/qc', ready: receipt.receiptNo },
-  { role: 'QcInspector', path: '/qc/kiem-dau-vao', ready: receipt.receiptNo },
-  { role: 'QcInspector', path: `/qc/kiem-dau-vao/${receipt.receiptNo}?lo=${batchIncoming.batchCode}`, ready: order.supplierName },
-  { role: 'QcInspector', path: '/qc/phan-hang', ready: '3 con chờ duyệt' },
-  { role: 'QcInspector', path: `/qc/phan-hang/${batchGrading.batchCode}`, ready: 'Hộp R02-T3-05' },
-  { role: 'QcInspector', path: '/qc/tham-trai', ready: `Người nuôi: ${batchVisit.executorName}` },
-  { role: 'QcInspector', path: `/qc/tham-trai/${taskVisit.assignmentId}`, ready: 'Hộp đã xem · 0' },
-  { role: 'QcInspector', path: '/qc/chuan', ready: standards[0].standardCode },
+  { role: 'QcInspector', path: '/qc/incoming', ready: receipt.receiptNo },
+  { role: 'QcInspector', path: `/qc/incoming/${receipt.receiptNo}?batch=${batchIncoming.batchCode}`, ready: order.supplierName },
+  { role: 'QcInspector', path: '/qc/grading', ready: '3 con chờ duyệt' },
+  { role: 'QcInspector', path: `/qc/grading/${batchGrading.batchCode}`, ready: 'Hộp R02-T3-05' },
+  { role: 'QcInspector', path: '/qc/site-visits', ready: `Người nuôi: ${batchVisit.executorName}` },
+  { role: 'QcInspector', path: `/qc/site-visits/${taskVisit.assignmentId}`, ready: 'Hộp đã xem · 0' },
+  { role: 'QcInspector', path: '/qc/standards', ready: standards[0].standardCode },
 ]

@@ -1,10 +1,10 @@
 /* Nhật trình của một Lô (GET /api/batches/{code}/timeline?days=&before=), nay nằm trong mục Nhật trình của trang Lô tôi đã góp:
-   /nha-dau-tu/danh-muc/:code?tab=nhat-trinh. Ghi nhận gom theo ngày; ảnh bằng chứng tải qua endpoint cần đăng nhập. */
+   /investor/portfolio/:code?tab=timeline. Ghi nhận gom theo ngày; ảnh bằng chứng tải qua endpoint cần đăng nhập. */
 import type { TimelineItem, TimelinePage } from '../src/shared/api/api.gen'
 import { dateFromNow, expect, reply, signIn, test, type Page } from './support/app'
 import { RUN, TIMELINE_DAY, dmy, fact, lot, mockInvestor, more, timelineEntries, timelinePage } from './support/investor'
 
-const URL = lot(RUN, 'nhat-trinh')
+const URL = lot(RUN, 'timeline')
 const TIMELINE = `/api/batches/${RUN}/timeline`
 const OLDER_DAY = dateFromNow(-9)
 

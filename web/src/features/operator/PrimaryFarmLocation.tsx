@@ -67,7 +67,7 @@ export default function PrimaryFarmLocation({ application }: { application: Oper
         if (site?.latitude != null && site.longitude != null) return null
 
         return (
-          <section id="vi-tri-trai-chinh">
+          <section id="primary-farm-location">
             <OpPanel title="Vị trí trại chính">
               <p className="rd-muted">Bạn có thể bổ sung vị trí trại sau khi đăng ký. Hệ thống dùng vị trí này để tính khoảng cách giao hàng.</p>
               <OpBtn onClick={() => setConfirming(true)}>Xác nhận vị trí trại chính</OpBtn>

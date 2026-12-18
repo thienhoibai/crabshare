@@ -1,4 +1,4 @@
-/* /qc/chuan — Chuẩn phân hạng và bộ quy tắc đang áp dụng, để tra nhanh khi duyệt hạng. */
+/* /qc/standards — Chuẩn phân hạng và bộ quy tắc đang áp dụng, để tra nhanh khi duyệt hạng. */
 import { GradingStandards } from '../public/GradingStandardPage'
 import { OpHeading } from '../../shared/ui/console'
 

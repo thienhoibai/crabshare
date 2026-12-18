@@ -1,4 +1,4 @@
-/* Đăng ký hộ nuôi (/dang-ky-ho-nuoi) và duyệt hồ sơ hộ nuôi (/admin/operators):
+/* Đăng ký hộ nuôi (/register-operator) và duyệt hồ sơ hộ nuôi (/admin/operators):
    - Tạo hồ sơ nháp tự làm mới JWT (/api/auth/refresh) thay vì bắt đăng xuất/đăng nhập lại.
    - Hộp thoại Gửi hồ sơ xét duyệt hoạt động (không bị nested form).
    - Nháp có thể thiếu ghim. Trước khi gửi xét duyệt phải xác nhận vị trí trại.
@@ -50,7 +50,7 @@ test('loại hình hộ nuôi 2 lựa chọn, quy tắc 2026 MST/MSDN, hướng 
   api.get('/api/me/party/documents', [])
   api.get('/api/me/related-parties', [])
   await signIn(page, customer)
-  await page.goto('/dang-ky-ho-nuoi')
+  await page.goto('/register-operator')
 
   await expect(page.getByLabel('Tên hộ kinh doanh')).toBeVisible({ timeout: 20_000 })
   await expect(page.getByRole('radio')).toHaveCount(2)
@@ -219,7 +219,7 @@ test('đăng ký hộ nuôi: tạo nháp tự làm mới phiên, gửi xét duy�
   })
 
   await signIn(page, customer)
-  await page.goto('/dang-ky-ho-nuoi')
+  await page.goto('/register-operator')
 
   await page.getByLabel('Tên hộ kinh doanh').fill(draftApp.legalName)
   await page.getByLabel(/Mã số thuế \/ Số CCCD chủ hộ \(12 chữ số\)/).fill(draftApp.taxCode)
@@ -506,7 +506,7 @@ test('hộ nuôi tạm dừng gửi kháng nghị và Admin khôi phục trên /
   expect(api.sent('POST', '/api/admin/operators/21/reinstate').map((c) => c.body)).toEqual([{ reason: 'Đã kiểm tra hồ sơ khắc phục.' }])
 })
 
-test('điền mới trên /dang-ky-ho-nuoi bấm Gửi hồ sơ xét duyệt lần đầu mở ngay hộp xác nhận và chuyển sang /operator', async ({ page, api }) => {
+test('điền mới trên /register-operator bấm Gửi hồ sơ xét duyệt lần đầu mở ngay hộp xác nhận và chuyển sang /operator', async ({ page, api }) => {
   let app: OperatorResponse | null = null
   let docs: { documentId: number; docType: string; contentType: string; note: null; uploadedAt: string }[] = []
   api.get('/api/operators/me', () => app ?? reply(404, { status: 404, detail: 'Chưa có hồ sơ hộ nuôi.' }))
@@ -544,7 +544,7 @@ test('điền mới trên /dang-ky-ho-nuoi bấm Gửi hồ sơ xét duyệt l�
   await page.context().setGeolocation({ latitude: 8.76, longitude: 105.00 })
 
   await signIn(page, customer)
-  await page.goto('/dang-ky-ho-nuoi')
+  await page.goto('/register-operator')
 
   await page.getByLabel('Tên hộ kinh doanh').fill('Hộ kinh doanh Viên Nuôi Cua')
   await page.getByLabel(/Mã số thuế \/ Số CCCD chủ hộ \(12 chữ số\)/).fill('099000000099')
@@ -631,7 +631,7 @@ test('gửi hồ sơ xét duyệt: giữ trạng thái đang gửi suốt lúc t
   await page.context().setGeolocation({ latitude: 8.76, longitude: 105.00 })
 
   await signIn(page, customer)
-  await page.goto('/dang-ky-ho-nuoi')
+  await page.goto('/register-operator')
 
   await page.getByLabel('Tên hộ kinh doanh').fill('Hộ kinh doanh Viên Nuôi Cua')
   await page.getByLabel(/Mã số thuế \/ Số CCCD chủ hộ \(12 chữ số\)/).fill('099000000099')
@@ -717,7 +717,7 @@ test('hồ sơ nháp mở lại khi danh mục địa chỉ tải chậm không 
   })
 
   await signIn(page, userOf('OperatorMember', { email: 'customer@test.local', operatorId: 21 }))
-  await page.goto('/dang-ky-ho-nuoi')
+  await page.goto('/register-operator')
 
   await page.getByRole('button', { name: 'Gửi hồ sơ xét duyệt' }).click()
   try {

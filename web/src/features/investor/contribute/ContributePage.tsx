@@ -1,4 +1,4 @@
-/* /nha-dau-tu/gop-von/:code — Xác minh, công bố rủi ro, giữ chỗ, rồi hoàn tất tiền và chữ ký song song.
+/* /investor/contribute/:code — Xác minh, công bố rủi ro, giữ chỗ, rồi hoàn tất tiền và chữ ký song song.
    Mỗi lúc mở một việc, có thể chuyển giữa thanh toán và hợp đồng. Dữ liệu máy chủ quyết định việc được phép làm. */
 import { useEffect, useState } from 'react'
 import { useParams, useSearchParams } from 'react-router'
@@ -59,8 +59,8 @@ function Flow({ f, refresh }: { f: FundingBatchResponse; refresh: () => void }) 
   const user = useAuthStore((s) => s.user)
   const contributions = useGet<ContributionResponse[]>('/api/me/contributions')
   const [params] = useSearchParams()
-  /** Bước người dùng chủ động mở (sang hợp đồng trước khi chuyển khoản, quay lại chuyển khoản, giữ chỗ lại). ?buoc=hop-dong mở thẳng bước hợp đồng. */
-  const [picked, setPicked] = useState<StepKey | null>(params.get('buoc') === 'hop-dong' ? 'contract' : null)
+  /** Bước người dùng chủ động mở (sang hợp đồng trước khi chuyển khoản, quay lại chuyển khoản, giữ chỗ lại). ?step=contract mở thẳng bước hợp đồng. */
+  const [picked, setPicked] = useState<StepKey | null>(params.get('step') === 'contract' || params.get('buoc') === 'hop-dong' ? 'contract' : null)
   /** Yêu cầu chuyển khoản đang theo dõi trong lần mở trang này. */
   const [paymentId, setPaymentId] = useState<number | null>(null)
   const [paidNow, setPaidNow] = useState(false)
@@ -169,7 +169,7 @@ function Flow({ f, refresh }: { f: FundingBatchResponse; refresh: () => void }) 
           <OpPanel title={STEPS[0].title}>
             <OpNote tone="danger">Bạn chưa xác minh danh tính.</OpNote>
             <div className="op-formfoot">
-              <a className="rd-btn rd-btn--primary" href="/nha-dau-tu/ho-so?tab=xac-minh">
+              <a className="rd-btn rd-btn--primary" href="/investor/profile?tab=verification">
                 Xác minh danh tính
               </a>
             </div>

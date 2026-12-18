@@ -5,9 +5,9 @@ import { AccountAvatarMenu } from '../ui/AccountAvatarMenu'
 import './public-header.css'
 
 export const PUBLIC_NAV_LINKS = [
-  { href: '/lo', label: 'Lô đang mở' },
-  { href: '/chuan-phan-hang', label: 'Chuẩn phân hạng' },
-  { href: '/#hoi-dap', label: 'Cẩm nang' },
+  { href: '/batches', label: 'Lô đang mở' },
+  { href: '/grading-standards', label: 'Chuẩn phân hạng' },
+  { href: '/#faq', label: 'Cẩm nang' },
 ] as const
 
 export { AccountAvatarMenu as AccountMenu }
@@ -25,7 +25,7 @@ export default function PublicHeader({ variant = 'sticky' }: { variant?: 'overla
   }, [variant])
 
   const isActive = (href: string) => {
-    if (href.startsWith('/#')) return pathname === '/' && (hash === href.slice(1) || hash === '#chia')
+    if (href.startsWith('/#')) return pathname === '/' && (hash === href.slice(1) || hash === '#profit-sharing' || hash === '#chia')
     return pathname === href || pathname.startsWith(`${href}/`)
   }
 
@@ -50,7 +50,7 @@ export default function PublicHeader({ variant = 'sticky' }: { variant?: 'overla
           ))}
         </nav>
         <div className="pub-nav__acts">
-          <AccountAvatarMenu tone="dark" onRegistrationPage={pathname === '/dang-ky-ho-nuoi'} />
+          <AccountAvatarMenu tone="dark" onRegistrationPage={pathname === '/register-operator'} />
         </div>
       </div>
     </header>

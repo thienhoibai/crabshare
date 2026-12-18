@@ -1,4 +1,4 @@
-/* /khach/ho-so — Hồ sơ khách hàng B2B (GET, PUT /api/me/party): thông tin tài khoản, đơn vị mua sỉ,
+/* /customer/profile — Hồ sơ khách hàng B2B (GET, PUT /api/me/party): thông tin tài khoản, đơn vị mua sỉ,
    tuỳ chọn mã số thuế VAT, điểm nhận hàng có ghim bản đồ (DeliveryAddress) và bảo mật đăng nhập.
    Đọc tài khoản từ useAuthStore — không gọi GET /api/auth/profile khi mở trang. */
 import { useState } from 'react'
@@ -226,13 +226,13 @@ export default function ProfilePage() {
                       <OpBtn sm variant="ghost" onClick={() => setEditingSite('new')}>
                         <Plus size={15} aria-hidden="true" /> Thêm địa điểm
                       </OpBtn>
-                      <a className="op-link" href="/khach/dia-diem">Quản lý địa điểm</a>
+                      <a className="op-link" href="/customer/sites">Quản lý địa điểm</a>
                     </div>
                   )}
                 >
                   {deliverySites.length === 0 ? (
                     <OpNote tone="info">
-                      Chưa có địa điểm nhận hàng nào. <a className="op-link" href="/khach/dia-diem">Thêm địa điểm và ghim bản đồ</a> để lọc các Lô trong bán kính giao hàng.
+                      Chưa có địa điểm nhận hàng nào. <a className="op-link" href="/customer/sites">Thêm địa điểm và ghim bản đồ</a> để lọc các Lô trong bán kính giao hàng.
                     </OpNote>
                   ) : (
                     <ul className="pf-list">
@@ -307,7 +307,7 @@ export default function ProfilePage() {
                 <>
                   <div className="pf-aside-group">
                     <p className="pf-aside-title">Giao nhận B2B</p>
-                    <a className="op-tile" href="/khach/dia-diem">
+                    <a className="op-tile" href="/customer/sites">
                       <MapPin size={20} aria-hidden="true" />
                       <span>
                         <b>{deliverySites.length} địa điểm nhận hàng</b>
@@ -315,7 +315,7 @@ export default function ProfilePage() {
                       </span>
                     </a>
                     {isInvestor && (
-                      <a className="op-link" href="/nha-dau-tu/ho-so">Xác minh danh tính ở cổng nhà đầu tư</a>
+                      <a className="op-link" href="/investor/profile">Xác minh danh tính ở cổng nhà đầu tư</a>
                     )}
                   </div>
 

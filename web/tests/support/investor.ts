@@ -1,4 +1,4 @@
-/* Dữ liệu giả lập của cổng nhà đầu tư (/nha-dau-tu/…): tổng quan, Lô đang gọi vốn, luồng góp vốn, Lô tôi đã góp, biểu quyết, hợp đồng,
+/* Dữ liệu giả lập của cổng nhà đầu tư (/investor/…): tổng quan, Lô đang gọi vốn, luồng góp vốn, Lô tôi đã góp, biểu quyết, hợp đồng,
    quyết toán, thông báo, hồ sơ.
    Bốn Lô mẫu: RUN đã chốt vốn và đang lưu nuôi, OPEN còn gọi vốn và tôi đã góp, DONE đã đóng và chi trả xong, NEW còn gọi vốn và tôi chưa góp. */
 import type {
@@ -463,28 +463,28 @@ export function mockInvestor(api: Api): void {
 }
 
 /** Đường dẫn trang một Lô tôi đã góp, kèm mục đang mở. */
-export const lot = (code: string, tab?: string) => `/nha-dau-tu/danh-muc/${code}${tab ? `?tab=${tab}` : ''}`
+export const lot = (code: string, tab?: string) => `/investor/portfolio/${code}${tab ? `?tab=${tab}` : ''}`
 
 /** Mọi trang của cổng nhà đầu tư mà các spec mở; mỗi trang tải đủ dữ liệu chỉ với signIn(page, 'Investor') và mockInvestor(api). */
 export const INVESTOR_PAGES: PageUnderTest[] = [
-  { role: 'Investor', path: '/nha-dau-tu', ready: /2 Lô đã chốt vốn/ },
-  { role: 'Investor', path: '/nha-dau-tu/lo', ready: fundingNew.title },
-  { role: 'Investor', path: `/nha-dau-tu/lo/${NEW}`, ready: 'Mua cua nguồn' },
-  { role: 'Investor', path: `/nha-dau-tu/gop-von/${NEW}`, ready: 'Giữ chỗ 15 phút' },
-  { role: 'Investor', path: '/nha-dau-tu/danh-muc', ready: /^Vốn đã xác nhận$/ },
+  { role: 'Investor', path: '/investor', ready: /2 Lô đã chốt vốn/ },
+  { role: 'Investor', path: '/investor/batches', ready: fundingNew.title },
+  { role: 'Investor', path: `/investor/batches/${NEW}`, ready: 'Mua cua nguồn' },
+  { role: 'Investor', path: `/investor/contribute/${NEW}`, ready: 'Giữ chỗ 15 phút' },
+  { role: 'Investor', path: '/investor/portfolio', ready: /^Vốn đã xác nhận$/ },
   { role: 'Investor', path: lot(RUN), ready: 'Khoản góp của tôi' },
-  { role: 'Investor', path: lot(RUN, 'nhat-trinh'), ready: 'Kiểm tra nước buổi sáng' },
-  { role: 'Investor', path: lot(RUN, 'thiet-bi'), ready: /6 lượt đo/ },
-  { role: 'Investor', path: lot(RUN, 'bieu-quyet'), ready: decisionOpen.proposal },
-  { role: 'Investor', path: lot(RUN, 'quyet-toan'), ready: /^Chưa tới kỳ quyết toán$/ },
+  { role: 'Investor', path: lot(RUN, 'timeline'), ready: 'Kiểm tra nước buổi sáng' },
+  { role: 'Investor', path: lot(RUN, 'devices'), ready: /6 lượt đo/ },
+  { role: 'Investor', path: lot(RUN, 'decisions'), ready: decisionOpen.proposal },
+  { role: 'Investor', path: lot(RUN, 'settlement'), ready: /^Chưa tới kỳ quyết toán$/ },
   { role: 'Investor', path: lot(OPEN), ready: 'Khoản góp của tôi' },
-  { role: 'Investor', path: lot(DONE, 'quyet-toan'), ready: 'Mở bảng quyết toán' },
-  { role: 'Investor', path: '/nha-dau-tu/bieu-quyet', ready: decisionOpen.proposal },
-  { role: 'Investor', path: '/nha-dau-tu/hop-dong', ready: LEGAL_NOTICE },
-  { role: 'Investor', path: '/nha-dau-tu/quyet-toan', ready: closed.batch.title },
-  { role: 'Investor', path: `/nha-dau-tu/quyet-toan/${settlementDone.settlementId}`, ready: 'Doanh thu thực thu' },
-  { role: 'Investor', path: '/nha-dau-tu/thong-bao', ready: 'Cảnh báo vận hành' },
-  { role: 'Investor', path: '/nha-dau-tu/ho-so', ready: 'Đang nhận tiền' },
-  { role: 'Investor', path: '/nha-dau-tu/ho-so?tab=xac-minh', ready: /Xác minh lúc/ },
-  { role: 'Investor', path: '/nha-dau-tu/ho-so?tab=ho-so', ready: 'Lưu hồ sơ' },
+  { role: 'Investor', path: lot(DONE, 'settlement'), ready: 'Mở bảng quyết toán' },
+  { role: 'Investor', path: '/investor/decisions', ready: decisionOpen.proposal },
+  { role: 'Investor', path: '/investor/contracts', ready: LEGAL_NOTICE },
+  { role: 'Investor', path: '/investor/settlements', ready: closed.batch.title },
+  { role: 'Investor', path: `/investor/settlements/${settlementDone.settlementId}`, ready: 'Doanh thu thực thu' },
+  { role: 'Investor', path: '/investor/notifications', ready: 'Cảnh báo vận hành' },
+  { role: 'Investor', path: '/investor/profile', ready: 'Đang nhận tiền' },
+  { role: 'Investor', path: '/investor/profile?tab=verification', ready: /Xác minh lúc/ },
+  { role: 'Investor', path: '/investor/profile?tab=party', ready: 'Lưu hồ sơ' },
 ]

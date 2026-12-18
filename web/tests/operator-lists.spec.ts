@@ -31,7 +31,7 @@ test('danh sách đơn đặt trước mở đúng đơn và giữ nguyên bộ 
   await expect(detail).toContainText('Tổng phụ phí giao xa đã chốt80.000 đ')
   await expect(detail).toContainText('Giao xe lạnh')
   await expect(detail.getByRole('row').filter({ hasText: 'Đợt 2' })).toContainText('50.000 đ')
-  await expect(detail.getByRole('link', { name: /Mở mục giao hàng/ })).toHaveAttribute('href', `/operator/batches/${CODE}/giao-hang`)
+  await expect(detail.getByRole('link', { name: /Mở mục giao hàng/ })).toHaveAttribute('href', `/operator/batches/${CODE}/deliveries`)
   await page.keyboard.press('Escape')
   const filter = page.getByRole('combobox', { name: 'Lọc theo trạng thái đơn' })
   await filter.selectOption('Cancelled')
@@ -191,7 +191,7 @@ test.describe('Giao hàng ở mọi Lô', () => {
 
     const row = (orderNo: string) => page.getByRole('row').filter({ hasText: orderNo })
     await expect(row(orderToShip.orderNo)).toContainText(trancheToShip.recipientName)
-    await expect(row(orderToShip.orderNo).getByRole('link', { name: `Lô ${CODE}` })).toHaveAttribute('href', `/operator/batches/${CODE}/giao-hang`)
+    await expect(row(orderToShip.orderNo).getByRole('link', { name: `Lô ${CODE}` })).toHaveAttribute('href', `/operator/batches/${CODE}/deliveries`)
     await expect(row(orderToShip.orderNo).getByRole('button', { name: 'Lập chuyến' })).toBeVisible()
     await expect(row(orderScheduled.orderNo)).toHaveCount(0)
 

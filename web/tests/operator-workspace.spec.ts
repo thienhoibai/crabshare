@@ -60,26 +60,26 @@ test('đầu trang ghi mã Lô, loại cua, phương thức và trạng thái', 
 test('đổi mục thì đổi đường dẫn, mở thẳng đường dẫn của một mục thì vào đúng mục đó', async ({ page }) => {
   await page.goto(HOME)
   await batchTabs(page).getByRole('link', { name: T.log }).click()
-  await expect(page).toHaveURL(new RegExp(`${HOME}/nhat-ky$`))
+  await expect(page).toHaveURL(new RegExp(`${HOME}/logs$`))
   await expect(batchTabs(page).getByRole('link', { name: T.log })).toHaveAttribute('aria-current', 'page')
   await expect(page.getByRole('button', { name: 'Ghi nhật ký hôm nay' })).toBeVisible()
 
   await batchTabs(page).getByRole('link', { name: T.harvest }).click()
-  await expect(page).toHaveURL(new RegExp(`${HOME}/thu-hoach$`))
+  await expect(page).toHaveURL(new RegExp(`${HOME}/harvest$`))
   await expect(page.getByRole('heading', { name: 'Kết quả từng con' })).toBeVisible()
 
-  await page.goto(`${HOME}/giao-hang`)
+  await page.goto(`${HOME}/deliveries`)
   await expect(batchTabs(page).getByRole('link', { name: T.delivery })).toHaveAttribute('aria-current', 'page')
   await expect(page.getByRole('heading', { name: 'Cần lập chuyến giao' })).toBeVisible()
 
   await batchTabs(page).getByRole('link', { name: T.overview }).click()
-  await expect(page).toHaveURL(new RegExp(`${HOME}/tong-quan$`))
+  await expect(page).toHaveURL(new RegExp(`${HOME}/overview$`))
   await expect(page.getByRole('heading', { name: 'Đo và phân hạng từng con' })).toBeVisible()
 })
 
 test('đường dẫn tới mục chưa dùng tới thì hiện Tổng quan và không gọi API của mục đó', async ({ page, api }) => {
   api.get(`/api/operators/me/batches/${CODE}`, batchOf({ status: 'Funding' }))
-  await page.goto(`${HOME}/nhat-ky`)
+  await page.goto(`${HOME}/logs`)
   await expect(page.getByRole('heading', { name: /^Đang gọi vốn tới/ })).toBeVisible()
   await expect(batchTabs(page).getByRole('link', { name: T.overview })).toHaveAttribute('aria-current', 'page')
   expect(api.calls.filter((c) => c.path.includes('production-'))).toEqual([])
@@ -89,8 +89,8 @@ test('Tổng quan của Lô P đang thu hoạch: việc tiếp theo, bốn số 
   await page.goto(HOME)
   const next = panel(page, 'Đo và phân hạng từng con')
   await expect(next.getByText('Giai đoạn 4 trên 5')).toBeVisible()
-  await expect(next.getByRole('link', { name: 'Thu hoạch' })).toHaveAttribute('href', `${HOME}/thu-hoach`)
-  await expect(next.getByRole('link', { name: 'Giao hàng' })).toHaveAttribute('href', `${HOME}/giao-hang`)
+  await expect(next.getByRole('link', { name: 'Thu hoạch' })).toHaveAttribute('href', `${HOME}/harvest`)
+  await expect(next.getByRole('link', { name: 'Giao hàng' })).toHaveAttribute('href', `${HOME}/deliveries`)
 
   await expect(fact(page, 'Cua đang ở trại')).toHaveText(`${progress.crabsAlive} con`)
   await expect(fact(page, 'Ngày nuôi')).toHaveText(String(progress.daysRaised))
@@ -104,7 +104,7 @@ test('Tổng quan của Lô P đang thu hoạch: việc tiếp theo, bốn số 
   await expect(aside.getByText(vnd(batch.targetCapital))).toBeVisible()
   await expect(aside.getByText(vnd(batch.costPlan!.costPerCrab))).toBeVisible()
   await expect(aside.getByText(vnd(batch.minContribution))).toBeVisible()
-  await expect(aside.getByRole('link', { name: 'Trang công khai' })).toHaveAttribute('href', `/lo/${CODE}`)
+  await expect(aside.getByRole('link', { name: 'Trang công khai' })).toHaveAttribute('href', `/batches/${CODE}`)
   // Lô đã mở thì không còn sửa hay huỷ được.
   await expect(page.getByRole('link', { name: 'Sửa Lô' })).toHaveCount(0)
   await expect(page.getByRole('button', { name: 'Huỷ Lô' })).toHaveCount(0)
@@ -135,7 +135,7 @@ test('Lô nháp chưa mở: không gọi tiến độ, có nút sửa, gửi duy
   const edit = `/operator/batches/${batchDraft.batchCode}/edit`
   await expect(page.getByRole('heading', { name: 'Hoàn tất Lô và gửi Admin duyệt' })).toBeVisible()
   await expect(page.getByRole('link', { name: 'Sửa Lô' })).toHaveAttribute('href', edit)
-  await expect(page.getByRole('link', { name: 'Gửi duyệt' })).toHaveAttribute('href', `${edit}?buoc=gui-duyet`)
+  await expect(page.getByRole('link', { name: 'Gửi duyệt' })).toHaveAttribute('href', `${edit}?step=review`)
   await expect(page.getByRole('link', { name: 'Trang công khai' })).toHaveCount(0)
   await expect(page.getByText('Cua đang ở trại')).toHaveCount(0)
   expect(api.calls.filter((c) => /\/(progress|money-summary)$/.test(c.path))).toEqual([])
@@ -207,7 +207,7 @@ test('hạn góp vốn của Lô đang gọi vốn hiện ở việc tiếp theo
   await expect(page.getByText('Giai đoạn 2 trên 5')).toBeVisible()
   await expect(page.getByRole('button', { name: 'Mở Lô sớm (đã đủ 100% vốn)' })).toHaveCount(0)
   await expect(page.getByText(/Đủ 100% vốn mục tiêu.*tự chạy lô.*tự huỷ/)).toBeVisible()
-  await expect(panel(page, /^Đang gọi vốn tới/).getByRole('link', { name: 'Tiền của Lô' })).toHaveAttribute('href', `${HOME}/tien`)
+  await expect(panel(page, /^Đang gọi vốn tới/).getByRole('link', { name: 'Tiền của Lô' })).toHaveAttribute('href', `${HOME}/money`)
 })
 
 test('khi Lô gọi vốn đạt đủ 100% vốn mục tiêu, người nuôi thấy nút Mở Lô sớm và gọi POST /open-early', async ({ page, api }) => {

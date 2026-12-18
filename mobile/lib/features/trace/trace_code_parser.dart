@@ -1,7 +1,7 @@
 /// Mã truy xuất của đơn: "QR" và 10 ký tự Crockford base32 (không có I, L, O, U), ví dụ QR7K2M9XQ4TB.
 final _traceCode = RegExp(r'^QR[0-9A-HJKMNP-TV-Z]{10}$');
 
-/// Đọc nội dung mã QR in trên đơn: địa chỉ trang truy xuất `…/truy-xuat/<mã>` hoặc chính mã truy xuất.
+/// Đọc nội dung mã QR in trên đơn: địa chỉ trang truy xuất `…/trace/<mã>` (hoặc bản cũ `…/truy-xuat/<mã>`) hoặc chính mã truy xuất.
 /// Trả mã đã chuẩn hoá (chữ hoa); nội dung khác (kể cả mã tem từng con của bản cũ) trả null.
 String? parseOrderTraceCode(String raw) {
   final value = raw.trim();
@@ -17,7 +17,9 @@ String? parseOrderTraceCode(String raw) {
       for (final s in uri.pathSegments)
         if (s.isNotEmpty) s,
     ];
-    if (segments.length < 2 || segments[segments.length - 2] != 'truy-xuat') return null;
+    if (segments.length < 2) return null;
+    final prefix = segments[segments.length - 2];
+    if (prefix != 'trace' && prefix != 'truy-xuat') return null;
     return _normalize(segments.last);
   }
 

@@ -1069,7 +1069,7 @@ function ReceiptDetail({ receiptNo, batchCode, hasHolding, onClose }: { receiptN
                           <Send size={15} /> {submitRemote.isPending ? 'Đang gửi…' : 'Gửi QC duyệt từ xa'}
                         </OpBtn>
                         {hasHolding && (
-                          <Link className="op-link" to={`/operator/batches/${encodeURIComponent(batchCode)}/luu-nuoi`}>
+                          <Link className="op-link" to={`/operator/batches/${encodeURIComponent(batchCode)}/holding`}>
                             Sang Lưu nuôi xếp hộp & Quét dàn
                           </Link>
                         )}
@@ -1479,7 +1479,7 @@ export default function SourcingTab({ code, batch: b }: BatchTabProps) {
       {!b.hasHolding && received > 0 && (
         <OpNote tone="info">
           Lô thương mại không lưu nuôi — cua đạt kiểm đầu vào đi thẳng sang bước cân phân hạng.{' '}
-          <Link className="op-link" to={`/operator/batches/${encodeURIComponent(code)}/thu-hoach`}>Sang Thu hoạch và phân hạng</Link>
+          <Link className="op-link" to={`/operator/batches/${encodeURIComponent(code)}/harvest`}>Sang Thu hoạch và phân hạng</Link>
         </OpNote>
       )}
       {isSingleSupplierV2 && received >= funded && (
@@ -1489,7 +1489,7 @@ export default function SourcingTab({ code, batch: b }: BatchTabProps) {
           {b.hasHolding && (
             <>
               {' · '}
-              <Link className="op-link" to={`/operator/batches/${encodeURIComponent(code)}/luu-nuoi`}>
+              <Link className="op-link" to={`/operator/batches/${encodeURIComponent(code)}/holding`}>
                 Sang Lưu nuôi xếp hộp & quét dàn
               </Link>
             </>
@@ -1499,7 +1499,7 @@ export default function SourcingTab({ code, batch: b }: BatchTabProps) {
       {b.hasHolding && waitingToBox > 0 && (!isSingleSupplierV2 || received < funded) && (
         <OpNote tone="ok">
           Đang có <b>{waitingToBox} con</b> vừa kiểm đạt chờ xếp vào hộp.{' '}
-          <Link className="op-link" to={`/operator/batches/${encodeURIComponent(code)}/luu-nuoi`}>Sang Lưu nuôi xếp hộp ngay</Link>
+          <Link className="op-link" to={`/operator/batches/${encodeURIComponent(code)}/holding`}>Sang Lưu nuôi xếp hộp ngay</Link>
         </OpNote>
       )}
 

@@ -1,9 +1,9 @@
-/* Đặt lịch quét tự động hằng ngày cho camera chạy dàn ở tab Thiết bị của Lô (/operator/batches/:code/thiet-bi). */
+/* Đặt lịch quét tự động hằng ngày cho camera chạy dàn ở tab Thiết bị của Lô (/operator/batches/:code/devices). */
 import type { BoxStateResponse, DeviceResponse, HoldingResponse, UpdateDeviceScheduleRequest } from '../src/shared/api/api.gen'
 import { dateFromNow, daysFromNow, expect, signIn, test } from './support/app'
 import { CODE, deviceOf, mockOperator, noDevReload } from './support/operator'
 
-const URL = `/operator/batches/${CODE}/thiet-bi`
+const URL = `/operator/batches/${CODE}/devices`
 
 const boxes: BoxStateResponse[] = [{
   slotCode: '0101', slotStatus: 'Occupied', rackNo: 1, tierNo: 1, columnNo: 1, crabCode: 'C-000101', crabCondition: 'Healthy', assignedAt: daysFromNow(-10),

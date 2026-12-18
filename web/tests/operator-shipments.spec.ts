@@ -1,4 +1,4 @@
-/* Giao hàng của một Lô: mục "Đặt trước và giao hàng" (/operator/batches/:code/giao-hang) với lập chuyến và huỷ đợt giao,
+/* Giao hàng của một Lô: mục "Đặt trước và giao hàng" (/operator/batches/:code/deliveries) với lập chuyến và huỷ đợt giao,
    rồi trang một chuyến giao (/operator/deliveries/:shipmentNo) với xuất hàng (cân lần một) và nhận hàng (cân lần hai, lập biên bản nghiệm thu). */
 import type {
   AcceptanceResponse, CreateShipmentRequest, DispatchRequest, ReceiptRequest, ShipmentResponse, TrancheStatusResponse,
@@ -10,7 +10,7 @@ import {
   trancheDone, trancheScheduled, trancheToShip, tranches, vnDay,
 } from './support/operator'
 
-const TAB = `/operator/batches/${CODE}/giao-hang`
+const TAB = `/operator/batches/${CODE}/deliveries`
 const SHIP_URL = `/operator/deliveries/${SHIPMENT_NO}`
 const SHIP_API = `/api/shipments/${SHIPMENT_NO}`
 const [L, XL] = orderScheduled.lines.map((l) => l.specName)
@@ -218,7 +218,7 @@ test.describe('trang một chuyến giao', () => {
     // QR gắn theo đơn: đúng một mã, dẫn tới trang truy xuất của đơn.
     await expect(page.getByRole('img', { name: /QR/ })).toHaveCount(1)
     await expect(side(page).getByRole('img', { name: `Mã QR của đơn ${orderScheduled.orderNo}` })).toBeVisible()
-    await expect(side(page).getByRole('link', { name: 'Mở trang truy xuất' })).toHaveAttribute('href', `/truy-xuat/${shipment.traceCode}`)
+    await expect(side(page).getByRole('link', { name: 'Mở trang truy xuất' })).toHaveAttribute('href', `/trace/${shipment.traceCode}`)
     await expect(side(page).getByRole('link', { name: `Lô ${CODE}` })).toHaveAttribute('href', TAB)
 
     const goods = panel(page, 'Hàng trong chuyến')

@@ -106,5 +106,5 @@ test('role cards show configured chibi art and fall back to icons when a picture
   await expect(join.locator('.ld-role--investor img')).toHaveCount(0)
   await expect(join.locator('.ld-role--investor .ld-role__mascot')).toBeVisible()
   await expect(join.locator('.ld-role--buyer .ld-role__mascot')).toBeVisible()
-  await expect(join.getByRole('link', { name: /Người nuôi/ })).toHaveAttribute('href', '/dang-ky-ho-nuoi')
+  await expect(join.getByRole('link', { name: /Người nuôi/ })).toHaveAttribute('href', '/register-operator')
 })

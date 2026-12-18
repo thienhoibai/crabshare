@@ -21,8 +21,8 @@ const inStage = (stages: string[]) => (b: BatchResponse) => stages.includes(b.st
 const sourcingWithoutHolding = (b: BatchResponse) => !b.hasHolding && b.status === 'Sourcing'
 
 export const tabsB: BatchTab[] = [
-  { key: 'thu-hoach', label: 'Thu hoạch và phân hạng', show: (b) => GRADING.includes(b.status) || sourcingWithoutHolding(b), Component: HarvestTab },
-  { key: 'giao-hang', label: 'Đặt trước và giao hàng', show: inStage(OPENED), Component: DeliveryTab },
-  { key: 'ban-hang', label: 'Bán có hoá đơn', show: (b) => SELLING.includes(b.status) || sourcingWithoutHolding(b), Component: SalesTab },
-  { key: 'tien', label: 'Giải ngân và quyết toán', show: inStage(OPENED), Component: MoneyTab },
+  { key: 'harvest', label: 'Thu hoạch và phân hạng', show: (b) => GRADING.includes(b.status) || sourcingWithoutHolding(b), Component: HarvestTab },
+  { key: 'deliveries', label: 'Đặt trước và giao hàng', show: inStage(OPENED), Component: DeliveryTab },
+  { key: 'sales', label: 'Bán có hoá đơn', show: (b) => SELLING.includes(b.status) || sourcingWithoutHolding(b), Component: SalesTab },
+  { key: 'money', label: 'Giải ngân và quyết toán', show: inStage(OPENED), Component: MoneyTab },
 ]

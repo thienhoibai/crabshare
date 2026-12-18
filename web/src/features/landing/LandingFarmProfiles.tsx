@@ -23,7 +23,7 @@ export function Avatar({ name, photo, size = 'md' }: { name?: string; photo?: st
 }
 
 const fmt = (value: number, digits = 1) => new Intl.NumberFormat('vi-VN', { maximumFractionDigits: digits }).format(value)
-const href = (code: string) => `/lo/${encodeURIComponent(code)}`
+const href = (code: string) => `/batches/${encodeURIComponent(code)}`
 const place = (f: LandingPublicFarm) => f.address || [f.commune, f.district, f.province].filter(Boolean).join(', ')
 /** Thư mục ảnh minh hoạ của chủ trại mẫu (web/public/landing/chu-trai): không phải ảnh thật của chủ trại, nên trang ghi rõ là ảnh minh hoạ. */
 const ILLUSTRATIVE_PHOTOS = '/landing/chu-trai/'
@@ -382,14 +382,14 @@ function FarmsSection({ data }: { data: LandingBatchesData }) {
       if (!batch.publicFarm) return
       const id = batch.publicFarm.id
       const rows = byFarm.get(id) ?? []
-      const url = user ? path : '/dang-nhap?next=' + encodeURIComponent(path)
+      const url = user ? path : '/login?next=' + encodeURIComponent(path)
       if (!rows.some(row => row.url === url)) rows.push({ label, url, code: batch.batchCode })
       byFarm.set(id, rows)
     }
     if (!user || user.roles.includes('Investor'))
-      for (const batch of data.eligibleFunding) append(batch, 'Đầu tư', '/nha-dau-tu/gop-von/' + encodeURIComponent(batch.batchCode))
+      for (const batch of data.eligibleFunding) append(batch, 'Đầu tư', '/investor/contribute/' + encodeURIComponent(batch.batchCode))
     if (!user || user.roles.includes('Customer'))
-      for (const batch of data.orderableBatches) append(batch, 'Mua cua', '/khach/dat-truoc/' + encodeURIComponent(batch.batchCode))
+      for (const batch of data.orderableBatches) append(batch, 'Mua cua', '/customer/preorders/' + encodeURIComponent(batch.batchCode))
     return byFarm
   }, [data.eligibleFunding, data.orderableBatches, user])
   const compactView = useRef({ view, regionKey })

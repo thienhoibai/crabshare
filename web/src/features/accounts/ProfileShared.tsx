@@ -411,7 +411,7 @@ export function PortalRoleSwitcher({ currentArea }: { currentArea: keyof typeof 
           )
         })}
         {canApplyOperator && (
-          <a href="/dang-ky-ho-nuoi">
+          <a href="/register-operator">
             <Sprout size={17} aria-hidden="true" />
             <span>
               <b>Đăng ký làm người nuôi</b>

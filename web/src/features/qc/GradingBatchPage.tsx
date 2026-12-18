@@ -1,4 +1,4 @@
-/* /qc/phan-hang/:batchCode — Hàng chờ duyệt phân hạng của một Lô (BR-155…157, BR-017).
+/* /qc/grading/:batchCode — Hàng chờ duyệt phân hạng của một Lô (BR-155…157, BR-017).
    GET /api/batches/{code}/grade-decisions (quyết định hiện hành), lọc Draft và Hold thành hàng chờ, mỗi lần một con.
    Buổi đo: người được phân việc GradingSession duyệt, giữ lại, loại, nhập thước kẹp. Con đã bị giữ lại (QcHold):
    chỉ người được phân việc SecondReview xác nhận giữ rồi duyệt hoặc loại. Người khác bấm thì máy chủ trả 403.
@@ -93,7 +93,7 @@ export default function GradingBatchPage() {
   return (
     <>
       <OpHeading
-        crumb={<OpBack href="/qc/phan-hang"><ArrowLeft size={16} /> Duyệt phân hạng</OpBack>}
+        crumb={<OpBack href="/qc/grading"><ArrowLeft size={16} /> Duyệt phân hạng</OpBack>}
         eyebrow={`Lô ${batchCode}${s ? ` · ${label('crabType', s.crabType)}` : ''}`}
         title={head.data?.title ?? batchCode}
         action={s ? <StatusBadge kind="batch" value={s.batchStatus} /> : undefined}

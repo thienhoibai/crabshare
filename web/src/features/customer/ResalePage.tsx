@@ -32,7 +32,7 @@ function Offer({ packages, sites }: { packages: Pack[]; sites: PartySiteResponse
   const position = site?.deliveryPinConfirmed && site.latitude != null && site.longitude != null
     ? { latitude: site.latitude, longitude: site.longitude } : null
   const allowed = position && site?.contactPhone && area.data?.hasCoordinates && !area.data.exceedsDeliveryLimit && (!area.data.longDistance || risk)
-  return <section className="resale-pack" id={'goi-' + first.code}>
+  return <section className="resale-pack" id={'package-' + first.code}>
     <h3>{first.title}</h3><small>Lô {first.batchCode}</small>
     <p><strong>Dự kiến xuất lô:</strong> {first.earliestDispatchDate ? 'từ ngày ' + formatDate(first.earliestDispatchDate) + ' · Chưa chốt giờ xe rời trại' : 'Trại chưa có lịch dự kiến'}</p>
     {packages.map(p => <div key={p.trancheId} className="resale-row">
@@ -56,7 +56,7 @@ function Offer({ packages, sites }: { packages: Pack[]; sites: PartySiteResponse
     {selected.length > 0 && <div className="resale-address">
       <div className="resale-address__heading">
         <label htmlFor={'site-' + first.code}><MapPin size={16} aria-hidden="true" /> Địa chỉ nhận hàng</label>
-        <Link className="op-link" to="/khach/dia-diem">Quản lý địa chỉ nhận</Link>
+        <Link className="op-link" to="/customer/sites">Quản lý địa chỉ nhận</Link>
       </div>
       <select className="op-select" id={'site-' + first.code} value={siteId ?? ''} aria-describedby={site ? 'address-' + first.code : undefined}
         onChange={e => { setSiteId(Number(e.target.value)); setRisk(false) }}>
@@ -85,11 +85,11 @@ function Offer({ packages, sites }: { packages: Pack[]; sites: PartySiteResponse
 }
 
 function Purchase({ receipt: r, available }: { receipt: Receipt; available: boolean }) {
-  return <section className="resale-pack" id={'don-' + r.orderNo}><strong>Đơn {r.orderNo} · <Money value={r.total} /></strong><p>{r.address}</p>
+  return <section className="resale-pack" id={'order-' + r.orderNo}><strong>Đơn {r.orderNo} · <Money value={r.total} /></strong><p>{r.address}</p>
     {r.pendingRefund > 0 && <p>Đang hoàn tiền · <Money value={r.pendingRefund} /></p>}
     {r.paidRefund > 0 && <p>Đã hoàn tiền · <Money value={r.paidRefund} /></p>}
     {r.status === 'PendingPayment' && r.payment.status === 'Pending' && <><PayBox start={r.payment} /><p>Nếu đã chuyển tiền, hãy chờ ngân hàng xác nhận trước khi thao tác tiếp.</p></>}
-    {r.status === 'Cancelled' && !r.pendingRefund && !r.paidRefund && <p>Đã hết thời gian giữ gói. {available && <a href={'#goi-' + r.sourceCode}>Xem gói còn để đặt lại</a>}</p>}
+    {r.status === 'Cancelled' && !r.pendingRefund && !r.paidRefund && <p>Đã hết thời gian giữ gói. {available && <a href={'#package-' + r.sourceCode}>Xem gói còn để đặt lại</a>}</p>}
     {r.payment.status === 'Paid' && <p>Đã thanh toán · {r.status === 'Confirmed' ? 'Chờ trại giao' : r.status === 'Delivering' ? 'Đang giao' : r.status === 'Completed' ? 'Đã hoàn tất' : 'Đã ghi nhận'}</p>}
     {r.hasTranches && r.payment.status === 'Paid' && <Link to={orderHref(r.orderNo)}>Xem lịch giao và nghiệm thu</Link>}
   </section>
@@ -102,7 +102,9 @@ export default function ResalePage() {
   const sites = useGet<PartySiteResponse[]>('/api/me/sites', { siteType: 'DeliveryAddress' })
   const receiptsReady = receipts.isSuccess
   useEffect(() => {
-    if (receiptsReady && hash.startsWith('#don-')) document.getElementById(hash.slice(1))?.scrollIntoView({ block: 'start' })
+    if (receiptsReady && (hash.startsWith('#order-') || hash.startsWith('#don-'))) {
+      document.getElementById(hash.replace(/^#don-/, '#order-').slice(1))?.scrollIntoView({ block: 'start' })
+    }
   }, [hash, receiptsReady])
   return <><OpHeading title="Mua trực tiếp" /><OpPanel title="Gói cua bán lại">
     <QueryView query={packs}>{rows => !rows.length ? <OpEmpty title="Chưa có gói cua sẵn sàng để mua" /> : <QueryView query={sites}>{addresses =>

@@ -265,7 +265,7 @@ test('tạo lô nuôi bằng tổng tiền cả vụ, giá theo cỡ và tỷ l�
   }
   expect(api.sent('PUT', `/api/batches/${created.batchCode}/cost-plan`).map((c) => c.body)).toEqual([expectedCostBody])
 
-  await expect(page).toHaveURL(new RegExp(`/operator/batches/${created.batchCode}/edit\\?buoc=gui-duyet$`))
+  await expect(page).toHaveURL(new RegExp(`/operator/batches/${created.batchCode}/edit\\?step=review$`))
   await expect(page.getByRole('heading', { name: created.title, level: 1 })).toBeVisible()
 })
 
@@ -299,7 +299,7 @@ test('sửa Lô nháp cũ: tham số ?buoc=chi-phi và ?buoc=gia-ban tự về B
     settlementBasis: 'StandardCost',
   })
   expect(api.sent('PUT', `/api/batches/${DRAFT}/cost-plan`)).toHaveLength(1)
-  await expect(page).toHaveURL(/\?buoc=gui-duyet$/)
+  await expect(page).toHaveURL(/\?step=review$/)
 })
 
 test('Bước 2 chặn cứng khi thiếu hoặc chưa xác minh Tài khoản nhận tiền (Bên A) và dẫn tới /operator/payout-account', async ({ page, api }) => {
@@ -309,7 +309,7 @@ test('Bước 2 chặn cứng khi thiếu hoặc chưa xác minh Tài khoản nh
     account: null,
   })
 
-  await page.goto(`${EDIT_URL}?buoc=gui-duyet`)
+  await page.goto(`${EDIT_URL}?step=review`)
   const checklist = panel(page, 'Kiểm tra trước khi gửi').getByRole('listitem')
   await expect(checklist.first()).toContainText('Tài khoản nhận tiền (Bên A)', { timeout: 15_000 })
   await expect(checklist.first()).toContainText('Chưa khai hoặc chưa xác minh khớp tên hộ nuôi')
@@ -330,7 +330,7 @@ test('gửi Lô nháp cho Admin duyệt sau khi Tài khoản nhận tiền Bên 
     current = { ...batchDraft, status: 'PendingApproval', canEdit: false, canSubmit: false, canCancel: false }
     return current
   })
-  await page.goto(`${EDIT_URL}?buoc=gui-duyet`)
+  await page.goto(`${EDIT_URL}?step=review`)
   await expect(panel(page, 'Kiểm tra trước khi gửi').getByRole('listitem')).toHaveText([
     /Tài khoản nhận tiền \(Bên A\).*VCB · 0071000999888/,
     /Kế hoạch nuôi RAS.*600 con · nuôi 30 ngày/,
@@ -369,7 +369,7 @@ test('gửi Lô nháp cho Admin duyệt sau khi Tài khoản nhận tiền Bên 
 })
 
 test('xem trước hợp đồng điện tử ở bước gửi duyệt: tô sáng dữ liệu, mục lục, phóng to toàn màn hình và tải PDF', async ({ page, api }) => {
-  await page.goto(`${EDIT_URL}?buoc=gui-duyet`)
+  await page.goto(`${EDIT_URL}?step=review`)
   const preview = page.getByRole('region', { name: 'Bản xem trước hợp đồng điện tử' })
   await expect(preview.locator('.cp-page-pill')).toContainText('1 /', { timeout: 15_000 })
 
@@ -411,7 +411,7 @@ test('xem trước hợp đồng điện tử ở bước gửi duyệt: tô sá
 
 test('chưa lưu chi phí thì chưa gửi duyệt được và không tải bản xem trước hợp đồng', async ({ page, api }) => {
   api.get(`/api/operators/me/batches/${DRAFT}`, batchOf({ ...batchDraft, costPlan: null }))
-  await page.goto(`${EDIT_URL}?buoc=gui-duyet`)
+  await page.goto(`${EDIT_URL}?step=review`)
   await expect(panel(page, 'Kiểm tra trước khi gửi').getByRole('listitem').filter({ hasText: 'Dự toán chi phí' })).toHaveText(/Dự toán chi phí.*Cần lưu lại ở bước 1/, { timeout: 15_000 })
   await expect(page.getByText('Chưa có bản xem trước hợp đồng')).toBeVisible()
   await expect(page.getByRole('button', { name: 'Gửi Admin duyệt' })).toBeDisabled()

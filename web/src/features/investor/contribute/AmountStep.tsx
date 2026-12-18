@@ -53,7 +53,7 @@ export function AmountStep({ f, hasConfirmed, onReserved, onContract }: {
         <div className="op-formfoot">
           {hasConfirmed
             ? <OpBtn onClick={onContract}>Hợp đồng của khoản đã góp</OpBtn>
-            : <a className="rd-btn rd-btn--primary" href="/nha-dau-tu/lo">Xem Lô khác</a>}
+            : <a className="rd-btn rd-btn--primary" href="/investor/batches">Xem Lô khác</a>}
         </div>
       </OpPanel>
     )

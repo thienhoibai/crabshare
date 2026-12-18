@@ -1,10 +1,10 @@
-/* Mục "Nhật ký" của trang làm việc một Lô (/operator/batches/:code/nhat-ky): các bản đã ghi, ghi nhật ký hôm nay,
+/* Mục "Nhật ký" của trang làm việc một Lô (/operator/batches/:code/logs): các bản đã ghi, ghi nhật ký hôm nay,
    lọc theo ngày, nhật trình gộp và khoảng chỉ số nước để đối chiếu. Trang /operator/log nằm ở production-logs.spec.ts. */
 import type { ProductionLogRequest, ProductionLogResponse, ProductionThresholdRequest, ProductionThresholdState } from '../src/shared/api/api.gen'
 import { dateFromNow, daysFromNow, expect, paged, reply, signIn, test, type Page } from './support/app'
 import { BUSINESS_DATE, CODE, batch, careLog, careLogs, mockOperator, noDevReload, more, panel, thresholdState, thresholds, vnDay, waterReadings } from './support/operator'
 
-const URL = `/operator/batches/${CODE}/nhat-ky`
+const URL = `/operator/batches/${CODE}/logs`
 const LOGS = `/api/batches/${CODE}/production-logs`
 const THRESHOLDS = `/api/batches/${CODE}/production-thresholds`
 

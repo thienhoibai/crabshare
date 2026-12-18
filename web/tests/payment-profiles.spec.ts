@@ -1,5 +1,5 @@
-/* Tài khoản nhận tiền: của nhà đầu tư ở /nha-dau-tu/ho-so (mục Tài khoản nhận tiền) và của hộ nuôi ở /operator/payout-account.
-   GET / PUT /api/me/payout-account?ownerType=Investor | Operator. Địa chỉ giao hàng của khách đã chuyển sang /khach/dia-diem (spec của cổng khách). */
+/* Tài khoản nhận tiền: của nhà đầu tư ở /investor/profile (mục Tài khoản nhận tiền) và của hộ nuôi ở /operator/payout-account.
+   GET / PUT /api/me/payout-account?ownerType=Investor | Operator. Địa chỉ giao hàng của khách đã chuyển sang /customer/sites (spec của cổng khách). */
 import type { OperatorResponse, PayoutAccountRequest, PayoutProfileResponse } from '../src/shared/api/api.gen'
 import { daysFromNow, expect, reply, signIn, test } from './support/app'
 import { HOLDER, mockInvestor, panel, party, payoutActive, payoutEmpty } from './support/investor'
@@ -23,7 +23,7 @@ test.describe('nhà đầu tư', () => {
     api.get('/api/me/payout-account', () => profile)
     api.put('/api/me/payout-account', (call) => (profile = saved(payoutEmpty, call.body as PayoutAccountRequest, true)))
     // Người đã xác minh mở hồ sơ là vào thẳng mục tài khoản nhận tiền.
-    await page.goto('/nha-dau-tu/ho-so')
+    await page.goto('/investor/profile')
     await expect(page.getByRole('tab', { name: 'Tài khoản nhận tiền' })).toHaveAttribute('aria-selected', 'true')
 
     const form = panel(page, 'Tài khoản nhận tiền')
@@ -59,13 +59,13 @@ test.describe('nhà đầu tư', () => {
     api.get('/api/me/payout-account', {
       ...payoutEmpty, expectedHolderName: HOLDER, recipientVerified: false, verificationMethod: 'Ekyc',
     })
-    await page.goto('/nha-dau-tu/ho-so')
+    await page.goto('/investor/profile')
     await expect(page.getByRole('tab', { name: 'Xác minh danh tính' })).toHaveAttribute('aria-selected', 'true')
     await page.getByRole('tab', { name: 'Tài khoản nhận tiền' }).click()
     const form = panel(page, 'Tài khoản nhận tiền')
     await expect(form.getByText(`Phải khớp họ tên trên CCCD đã xác minh eKYC (${HOLDER})`)).toBeVisible()
     await expect(form.getByText('Hồ sơ chủ sở hữu cần được xác minh trước khi đăng ký tài khoản nhận tiền.')).toBeVisible()
-    await expect(form.getByRole('link', { name: 'Mở mục xác minh eKYC' })).toHaveAttribute('href', '/nha-dau-tu/ho-so?tab=xac-minh')
+    await expect(form.getByRole('link', { name: 'Mở mục xác minh eKYC' })).toHaveAttribute('href', '/investor/profile?tab=verification')
     await expect(form.getByRole('button', { name: 'Lưu tài khoản' })).toBeDisabled()
     expect(api.writes()).toEqual([])
   })
@@ -77,7 +77,7 @@ test.describe('nhà đầu tư', () => {
       const input = call.body as PayoutAccountRequest
       return (profile = saved(payoutEmpty, input, input.accountHolderName === HOLDER))
     })
-    await page.goto('/nha-dau-tu/ho-so?tab=tai-khoan')
+    await page.goto('/investor/profile?tab=payout')
     const form = panel(page, 'Tài khoản nhận tiền')
     await form.getByLabel('Mã ngân hàng').fill('VCB')
     await form.getByLabel('Số tài khoản').fill(INPUT.accountNo)
@@ -100,7 +100,7 @@ test.describe('nhà đầu tư', () => {
   test('máy chủ báo trùng tài khoản: hiện lỗi và giữ nguyên những gì đã nhập', async ({ page, api }) => {
     api.get('/api/me/payout-account', payoutEmpty)
     api.put('/api/me/payout-account', () => reply(409, { status: 409, detail: 'Tài khoản ngân hàng này đã được đăng ký cho chủ sở hữu khác.' }))
-    await page.goto('/nha-dau-tu/ho-so?tab=tai-khoan')
+    await page.goto('/investor/profile?tab=payout')
     const form = panel(page, 'Tài khoản nhận tiền')
     await form.getByLabel('Mã ngân hàng').fill('VCB')
     await form.getByLabel('Số tài khoản').fill(INPUT.accountNo)
@@ -115,7 +115,7 @@ test.describe('nhà đầu tư', () => {
 
   test('tài khoản bị Admin khoá thì không tự mở lại được bằng cách lưu', async ({ page, api }) => {
     api.get('/api/me/payout-account', { ...payoutActive, account: { ...payoutActive.account!, status: 'Locked' } })
-    await page.goto('/nha-dau-tu/ho-so?tab=tai-khoan')
+    await page.goto('/investor/profile?tab=payout')
     const form = panel(page, 'Tài khoản nhận tiền')
     await expect(form.getByText('Tài khoản đang bị Admin khoá. Liên hệ Admin để mở lại.')).toBeVisible()
     await expect(form.getByText('Đang khoá', { exact: true })).toBeVisible()

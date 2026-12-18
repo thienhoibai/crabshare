@@ -1,4 +1,4 @@
-/* Duyệt phân hạng: /qc/phan-hang (buổi đo và con chờ xác nhận lần hai được phân cho tôi) và /qc/phan-hang/:batchCode (hàng chờ của một Lô).
+/* Duyệt phân hạng: /qc/grading (buổi đo và con chờ xác nhận lần hai được phân cho tôi) và /qc/grading/:batchCode (hàng chờ của một Lô).
    Hệ thống chỉ đề xuất size và hạng từ số đo của trạm; Nhân viên kiểm phẩm kiểm cảm quan rồi mới duyệt hạng cuối, giữ lại cho người kiểm
    thứ hai, loại bỏ (kèm ảnh) hoặc nhập số thước kẹp. Con đã duyệt đổi size, hạng ở tab Đã xử lý (kèm ảnh và lý do, tạo phiên bản mới).
    Mỗi thao tác được kiểm tra bằng đúng lời gọi API đã gửi. */
@@ -11,8 +11,8 @@ import {
   mockDecision, mockQc, nearHold, noDevReload, pick, rejected, revised, taskGrading, taskSecondA, valueOf,
 } from './support/qc'
 
-const PAGE = `/qc/phan-hang/${batchGrading.batchCode}`
-const SECOND_PAGE = `/qc/phan-hang/${batchSecond.batchCode}`
+const PAGE = `/qc/grading/${batchGrading.batchCode}`
+const SECOND_PAGE = `/qc/grading/${batchSecond.batchCode}`
 const act = (d: GradeDecisionResponse, action: string) => `/api/grade-decisions/${d.decisionNo}/${action}`
 const now = () => new Date().toISOString()
 
@@ -40,10 +40,10 @@ test.beforeEach(async ({ page, api }) => {
   mockQc(api)
 })
 
-/* ---------- /qc/phan-hang ---------- */
+/* ---------- /qc/grading ---------- */
 
 test('danh sách có buổi đo của tôi và các con chờ tôi xác nhận lần hai, gom theo Lô', async ({ page, api }) => {
-  await page.goto('/qc/phan-hang')
+  await page.goto('/qc/grading')
   const main = page.getByRole('main')
   await expect(main.getByRole('heading', { name: 'Duyệt phân hạng', level: 1 })).toBeVisible()
 
@@ -68,7 +68,7 @@ test('danh sách có buổi đo của tôi và các con chờ tôi xác nhận l
 test('mở Lô khác theo mã: tới hàng chờ của Lô đó; mã không có thì báo lỗi của máy chủ', async ({ page, api }) => {
   // Chưa được phân buổi đo nào vẫn mở được một Lô theo mã để xem lại hoặc đổi hạng con đã duyệt.
   api.get('/api/qc/tasks', [])
-  await page.goto('/qc/phan-hang')
+  await page.goto('/qc/grading')
   const main = page.getByRole('main')
   await expect(main.getByText('Chưa có buổi đo nào được phân cho bạn')).toBeVisible()
 
@@ -82,11 +82,11 @@ test('mở Lô khác theo mã: tới hàng chờ của Lô đó; mã không có 
 
   const missing = { status: 404, detail: 'Không tìm thấy Lô.' }
   for (const path of ['', '/grading', '/grade-decisions']) api.get(`/api/batches/CS-0000-X9${path}`, () => reply(404, missing))
-  await page.goto('/qc/phan-hang')
+  await page.goto('/qc/grading')
   await main.getByText('Mở Lô khác theo mã').click()
   await main.getByLabel('Mã Lô').fill('CS-0000-X9')
   await main.getByLabel('Mã Lô').press('Enter')
-  await expect(page).toHaveURL(/\/qc\/phan-hang\/CS-0000-X9$/)
+  await expect(page).toHaveURL(/\/qc\/grading\/CS-0000-X9$/)
   await expect(main.getByRole('alert')).toContainText('Không tìm thấy Lô.')
 })
 

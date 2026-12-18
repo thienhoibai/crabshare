@@ -16,11 +16,11 @@ import '../data/portfolio_models.dart';
 
 /// Các trang làm trên web CrabShare (thanh toán VietQR, ký hợp đồng, góp ý quyết toán).
 abstract final class WebPaths {
-  static String contribute(String batchCode) => '/nha-dau-tu/gop-von/${Uri.encodeComponent(batchCode)}';
-  static String preorder(String batchCode) => '/khach/dat-truoc/${Uri.encodeComponent(batchCode)}';
-  static String portfolio(String batchCode) => '/nha-dau-tu/danh-muc/${Uri.encodeComponent(batchCode)}';
-  static const contracts = '/nha-dau-tu/hop-dong';
-  static String settlement(int id) => '/nha-dau-tu/quyet-toan/$id';
+  static String contribute(String batchCode) => '/investor/contribute/${Uri.encodeComponent(batchCode)}';
+  static String preorder(String batchCode) => '/customer/preorders/${Uri.encodeComponent(batchCode)}';
+  static String portfolio(String batchCode) => '/investor/portfolio/${Uri.encodeComponent(batchCode)}';
+  static const contracts = '/investor/contracts';
+  static String settlement(int id) => '/investor/settlements/$id';
 }
 
 /// Mở một địa chỉ bằng trình duyệt của máy. Test thay bằng bản giả.

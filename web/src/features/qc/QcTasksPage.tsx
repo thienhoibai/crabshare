@@ -5,10 +5,10 @@ import { TaskGroups } from './TaskRows'
 import { WORK_KINDS, newestFirst, useQcTasks } from './qc'
 
 const KIND_HREF: Record<string, string> = {
-  IncomingInspection: '/qc/kiem-dau-vao',
-  GradingSession: '/qc/phan-hang',
-  SecondReview: '/qc/phan-hang',
-  SiteVisit: '/qc/tham-trai',
+  IncomingInspection: '/qc/incoming',
+  GradingSession: '/qc/grading',
+  SecondReview: '/qc/grading',
+  SiteVisit: '/qc/site-visits',
 }
 
 export default function QcTasksPage() {

@@ -56,7 +56,7 @@ export default function MoneyTab({ code, batch }: BatchTabProps) {
         <div className="os-item">
           <div className="op-between">
             <span className="op-inline"><b>Bảng quyết toán</b><StatusBadge kind="settlement" value={published.status} /></span>
-            <a className="rd-btn rd-btn--dark rd-btn--sm" href={`/operator/settlement?bang=${published.settlementId}`}>Xem bảng quyết toán</a>
+            <a className="rd-btn rd-btn--dark rd-btn--sm" href={`/operator/settlement?id=${published.settlementId}`}>Xem bảng quyết toán</a>
           </div>
         </div>
       )}
@@ -70,7 +70,7 @@ export default function MoneyTab({ code, batch }: BatchTabProps) {
       {batch.sourcingPolicy === 'CreditA1' && (
         <OpNote tone="info">
           Tiền giải ngân các mốc của Lô luôn chuyển về tài khoản nhận tiền đã xác minh của hộ nuôi và <b>không tự động trả thay công nợ vựa</b>. Quản lý trả vựa và tải chứng từ tại{' '}
-          <a className="op-link" href={`/operator/batches/${enc(code)}/nguon-cua`}>Nguồn cua &rarr; Công nợ nhà cung cấp</a>.
+          <a className="op-link" href={`/operator/batches/${enc(code)}/sourcing`}>Nguồn cua &rarr; Công nợ nhà cung cấp</a>.
         </OpNote>
       )}
 

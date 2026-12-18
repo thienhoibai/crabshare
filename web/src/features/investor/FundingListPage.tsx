@@ -1,4 +1,4 @@
-/* /nha-dau-tu/lo — Các Lô P đang mở gọi vốn (GET /api/funding/batches) và khoản tôi đang giữ chỗ (GET /api/me/contributions). */
+/* /investor/batches — Các Lô P đang mở gọi vốn (GET /api/funding/batches) và khoản tôi đang giữ chỗ (GET /api/me/contributions). */
 import { CalendarClock } from '../../shared/ui/icons'
 import type { ContributionResponse, FundingBatchSummary } from '../../shared/api/api.gen'
 import {

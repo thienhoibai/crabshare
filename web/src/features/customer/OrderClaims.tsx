@@ -194,7 +194,7 @@ function OrderRating({ order }: { order: PreorderResponse }) {
   })
   const shown = done?.stars ?? stars
   return (
-    <div id="danh-gia" style={{ scrollMarginTop: 90 }}>
+    <div id="rating" style={{ scrollMarginTop: 90 }}>
       <OpPanel title="Đánh giá đơn" subtitle="Mỗi đơn đánh giá một lần, gửi rồi không sửa được.">
         <div className="op-inline" role="radiogroup" aria-label="Số sao">
           {[1, 2, 3, 4, 5].map((n) => (
@@ -256,7 +256,7 @@ export function OrderClaims({ order, deliveries }: { order: PreorderResponse; de
 
   return (
     <>
-      <div id="khieu-nai" style={{ scrollMarginTop: 90 }}>
+      <div id="claims" style={{ scrollMarginTop: 90 }}>
         <OpPanel title={order.isPrepaidResale ? "Báo vấn đề về chuyến giao" : "Khiếu nại, trả hàng"} subtitle="Gửi trong hạn đổi trả, kèm ảnh chụp. Mỗi chuyến giao một khiếu nại."
           action={eligible.length > 0 ? <OpBtn variant="ghost" sm onClick={() => setCreating(true)}>Gửi khiếu nại</OpBtn> : undefined}>
           {loading && <OpLoading label="Đang tải khiếu nại…" />}

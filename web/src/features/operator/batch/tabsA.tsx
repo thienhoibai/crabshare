@@ -19,10 +19,10 @@ const RAISED = SOURCED.filter((s) => s !== 'Sourcing')
 const sourced = (b: BatchResponse) => SOURCED.includes(b.status)
 
 export const tabsA: BatchTab[] = [
-  { key: 'tong-quan', label: 'Tổng quan', Component: OverviewTab },
-  { key: 'chi-phi', label: 'Chi phí', Component: CostTab },
-  { key: 'nguon-cua', label: 'Nguồn cua', show: sourced, Component: SourcingTab },
-  { key: 'luu-nuoi', label: 'Lưu nuôi', show: (b) => b.hasHolding && sourced(b), Component: HoldingTab },
-  { key: 'nhat-ky', label: 'Nhật ký', show: (b) => b.hasHolding && RAISED.includes(b.status), Component: LogTab },
-  { key: 'thiet-bi', label: 'Thiết bị', show: (b) => b.hasHolding && RAISED.includes(b.status), Component: DevicesTab },
+  { key: 'overview', label: 'Tổng quan', Component: OverviewTab },
+  { key: 'cost', label: 'Chi phí', Component: CostTab },
+  { key: 'sourcing', label: 'Nguồn cua', show: sourced, Component: SourcingTab },
+  { key: 'holding', label: 'Lưu nuôi', show: (b) => b.hasHolding && sourced(b), Component: HoldingTab },
+  { key: 'logs', label: 'Nhật ký', show: (b) => b.hasHolding && RAISED.includes(b.status), Component: LogTab },
+  { key: 'devices', label: 'Thiết bị', show: (b) => b.hasHolding && RAISED.includes(b.status), Component: DevicesTab },
 ]

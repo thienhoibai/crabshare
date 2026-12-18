@@ -223,8 +223,8 @@ public sealed class WorkflowEmailNotifierTests(OperatorDatabaseFixture fixture) 
         Assert.DoesNotContain(fake.Sent, m => m.To == adminEmail && m.Subject.Contains("gia hạn"));
 
         // Liên kết trỏ tới trang có thật của từng bên.
-        Assert.All(fake.Sent.Where(m => m.To == s.CustomerEmail), m => Assert.Contains("https://crabshare.vercel.app/khach", m.HtmlBody));
-        Assert.All(fake.Sent.Where(m => m.To == s.Inv1Email), m => Assert.Contains($"/nha-dau-tu/danh-muc/{s.BatchCode}", m.HtmlBody));
+        Assert.All(fake.Sent.Where(m => m.To == s.CustomerEmail), m => Assert.Contains("https://crabshare.vercel.app/customer", m.HtmlBody));
+        Assert.All(fake.Sent.Where(m => m.To == s.Inv1Email), m => Assert.Contains($"/investor/portfolio/{s.BatchCode}", m.HtmlBody));
         Assert.All(fake.Sent.Where(m => m.To == s.OwnerEmail), m => Assert.Contains($"/operator/batches/{s.BatchCode}", m.HtmlBody));
     }
 
@@ -298,10 +298,10 @@ public sealed class WorkflowEmailNotifierTests(OperatorDatabaseFixture fixture) 
         Assert.Contains("Ấp Chà Là, Xã Tam Giang, Cà Mau", sent.TextBody);
         Assert.Contains("Chú Năm (0911222333)", sent.TextBody);
         Assert.Contains("https://www.google.com/maps/search/?api=1&query=8.760100,105.050200", sent.TextBody);
-        Assert.Contains("/qc/tham-trai", sent.TextBody);
+        Assert.Contains("/qc/site-visits", sent.TextBody);
         Assert.DoesNotContain("/qc/tasks", sent.TextBody);
         Assert.Contains("Trại cua Năm Căn A1", sent.HtmlBody);
         Assert.Contains("<br />", sent.HtmlBody);
-        Assert.Contains("https://crabshare.vercel.app/qc/tham-trai", sent.HtmlBody);
+        Assert.Contains("https://crabshare.vercel.app/qc/site-visits", sent.HtmlBody);
     }
 }

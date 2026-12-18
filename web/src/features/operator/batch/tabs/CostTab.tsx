@@ -57,7 +57,7 @@ function ActualCostDialog({ code, items, preset, onClose }: { code: string; item
 export default function CostTab({ code, batch: b }: BatchTabProps) {
   const [recording, setRecording] = useState<{ preset: number | null } | null>(null)
   const plan = b.costPlan
-  const editHref = `/operator/batches/${encodeURIComponent(code)}/edit?buoc=chi-phi`
+  const editHref = `/operator/batches/${encodeURIComponent(code)}/edit?step=setup`
 
   if (!plan) {
     return (

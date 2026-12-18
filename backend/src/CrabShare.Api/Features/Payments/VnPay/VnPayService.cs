@@ -24,7 +24,7 @@ public sealed class VnPayOptions
 
     public string PayUrl { get; set; } = "https://sandbox.vnpayment.vn/paymentv2/vpcpay.html";
 
-    /// <summary>Địa chỉ web nhận kết quả, dùng khi không suy ra được từ nơi gọi. Để trống thì lấy Email:WebBaseUrl + /thanh-toan/vnpay.</summary>
+    /// <summary>Địa chỉ web nhận kết quả, dùng khi không suy ra được từ nơi gọi. Để trống thì lấy Email:WebBaseUrl + /payments/vnpay.</summary>
     public string ReturnUrl { get; set; } = "";
 
     /// <summary>
@@ -69,7 +69,7 @@ public sealed record VnPayReturnResponse(bool SignatureValid, bool Paid, string?
 public sealed class VnPayService(AppDbContext db, PaymentRequestService payments, PaymentWebhookService webhook, IPaymentGateway gateway,
     IOptions<VnPayOptions> options, IConfiguration config, TimeProvider clock, ILogger<VnPayService> log)
 {
-    public const string ReturnPath = "/thanh-toan/vnpay";
+    public const string ReturnPath = "/payments/vnpay";
     private const string DateFormat = "yyyyMMddHHmmss";
     private const int AttemptSuffixLength = 6;
     private static readonly TimeSpan Vietnam = TimeSpan.FromHours(7);

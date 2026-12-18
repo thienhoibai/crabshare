@@ -1,4 +1,4 @@
-/* /nha-dau-tu/gop-von/:code — Luồng góp vốn năm bước: xác minh danh tính, công bố rủi ro, số tiền và giữ chỗ, chuyển khoản VietQR, hợp đồng.
+/* /investor/contribute/:code — Luồng góp vốn năm bước: xác minh danh tính, công bố rủi ro, số tiền và giữ chỗ, chuyển khoản VietQR, hợp đồng.
    Bước hiện tại do dữ liệu của máy chủ quyết định, nên máy chủ giả lập ở đây đổi trạng thái theo từng lời gọi ghi như backend thật. */
 import type {
   AcknowledgeRiskRequest, ContractResponse, ContractSummary, ContributionResponse, FundingBatchResponse, PaymentRequestResponse, PortfolioDetail,
@@ -7,7 +7,7 @@ import type {
 import { daysFromNow, expect, reply, signIn, test, vnd, vndPattern, type Api, type Page } from './support/app'
 import { LEGAL_NOTICE, NEW, PDF, REFERENCE, fundingNew, investor, panel, paymentFor, reserved, riskDisclosure } from './support/investor'
 
-const URL = `/nha-dau-tu/gop-von/${NEW}`
+const URL = `/investor/contribute/${NEW}`
 const CONTRACT_NO = 'HD-2611-0905'
 /** Mã băm của file hợp đồng đổi sau mỗi chữ ký; trang tải lại PDF khi mã băm đổi. */
 const HASH = { Draft: 'd4'.repeat(32), OperatorSigned: 'e5'.repeat(32), InvestorSigned: 'c3'.repeat(32), FullySigned: 'f6'.repeat(32) }
@@ -238,7 +238,7 @@ test('góp vốn trọn luồng: xác nhận rủi ro, giữ chỗ, chuyển kho
   server.contract = contractAt('FullySigned', server.mine[0])
   await expect(contract.getByText(/^Hợp đồng đủ chữ ký hai Bên/)).toBeVisible({ timeout: 12_000 })
   await expect(signers).toHaveText([/Người nuôi: HTX Phú Tân.*Đã ký/, /Nhà đầu tư: Lê Minh Khôi.*Đã ký/])
-  await expect(contract.getByRole('link', { name: 'Xem Lô đã góp' })).toHaveAttribute('href', `/nha-dau-tu/danh-muc/${NEW}`)
+  await expect(contract.getByRole('link', { name: 'Xem Lô đã góp' })).toHaveAttribute('href', `/investor/portfolio/${NEW}`)
 
   expect(api.writes()).toEqual([
     'POST /api/risk-acknowledgements',
@@ -255,7 +255,7 @@ test('chưa xác minh danh tính thì dừng ở bước 1 và chỉ có lối s
   await page.goto(URL)
   await expect(step(page, 1)).toBeVisible()
   await expect(page.getByText('Bạn chưa xác minh danh tính.')).toBeVisible()
-  await expect(page.getByRole('main').getByRole('link', { name: 'Xác minh danh tính' })).toHaveAttribute('href', '/nha-dau-tu/ho-so?tab=xac-minh')
+  await expect(page.getByRole('main').getByRole('link', { name: 'Xác minh danh tính' })).toHaveAttribute('href', '/investor/profile?tab=verification')
   await expect(page.getByRole('button', { name: 'Xác nhận đã đọc' })).toHaveCount(0)
   await expect(page.getByRole('textbox', { name: /^Số tiền/ })).toHaveCount(0)
   // Chưa tới bước rủi ro nên chưa tải bản công bố, và không ghi gì.
@@ -349,7 +349,7 @@ test('Lô đã hết hạn góp vốn thì không còn ô nhập, chỉ có lố
   serve(api, { funding: { ...fundingNew, isOpen: false }, risk: riskDisclosure })
   await page.goto(URL)
   await expect(page.getByText('Lô đã hết hạn hoặc đã chốt vốn.')).toBeVisible()
-  await expect(page.getByRole('link', { name: 'Xem Lô khác' })).toHaveAttribute('href', '/nha-dau-tu/lo')
+  await expect(page.getByRole('link', { name: 'Xem Lô khác' })).toHaveAttribute('href', '/investor/batches')
   await expect(page.getByRole('textbox', { name: /^Số tiền/ })).toHaveCount(0)
   await expect(page.getByRole('button', { name: /Giữ chỗ/ })).toHaveCount(0)
   expect(api.writes()).toEqual([])
@@ -390,10 +390,10 @@ test('phần còn lại không đủ mức tối thiểu: người đã góp v�
   expect(api.writes()).toEqual(['POST /api/contracts/4905/sign', 'POST /api/contracts/4905/sign'])
 })
 
-test('?buoc=hop-dong mở thẳng bước hợp đồng của khoản đã góp', async ({ page, api }) => {
+test('?step=contract mở thẳng bước hợp đồng của khoản đã góp', async ({ page, api }) => {
   const paid = confirmed(reserved())
   serve(api, { funding: fundingNew, mine: [paid], risk: riskDisclosure })
-  await page.goto(`${URL}?buoc=hop-dong`)
+  await page.goto(`${URL}?step=contract`)
   await expect(step(page, 5)).toBeVisible()
   const contract = panel(page, 'Hợp đồng')
   await expect(contract.getByText(vnd(10_000_000))).toBeVisible()
@@ -530,7 +530,7 @@ test('đã trả tiền, ký xong thì khoản góp được xác nhận ngay v�
   await page.getByRole('dialog', { name: `Ký hợp đồng ${CONTRACT_NO}` }).getByRole('button', { name: 'Ký hợp đồng', exact: true }).click()
 
   await expect(page.getByRole('status').filter({ hasText: 'Đã ký hợp đồng. Hợp đồng đủ chữ ký hai Bên.' })).toBeVisible()
-  await expect(contract.getByRole('link', { name: 'Xem Lô đã góp' })).toHaveAttribute('href', `/nha-dau-tu/danh-muc/${NEW}`)
+  await expect(contract.getByRole('link', { name: 'Xem Lô đã góp' })).toHaveAttribute('href', `/investor/portfolio/${NEW}`)
   await expect(contract.getByText(/^Hợp đồng đủ chữ ký hai Bên/)).toBeVisible()
   await expect(step(page, 5)).toBeVisible()
   await expect(page.getByRole('textbox', { name: /^Số tiền/ })).toHaveCount(0)
@@ -561,7 +561,7 @@ test('đã trả tiền, nhà đầu tư ký trước: chờ người nuôi; ng�
   }
   server.contract = contractAt('FullySigned', done)
   await expect(contract.getByText(/^Hợp đồng đủ chữ ký hai Bên/)).toBeVisible({ timeout: 12_000 })
-  await expect(contract.getByRole('link', { name: 'Xem Lô đã góp' })).toHaveAttribute('href', `/nha-dau-tu/danh-muc/${NEW}`)
+  await expect(contract.getByRole('link', { name: 'Xem Lô đã góp' })).toHaveAttribute('href', `/investor/portfolio/${NEW}`)
   await expect(contract.getByText('Hạn ký hợp đồng:')).toHaveCount(0)
   await expect(step(page, 5)).toBeVisible()
   expect(api.writes()).toEqual(['POST /api/contracts/4905/sign'])
@@ -587,7 +587,7 @@ test('file đã ký gửi theo đường cũ còn chờ Admin: báo chờ duyệ
   expect(api.writes()).toEqual(['DELETE /api/contracts/4905/scan'])
 })
 
-/** Kết quả trang /thanh-toan/vnpay nhận từ máy chủ sau khi VNPay đưa khách về. */
+/** Kết quả trang /payments/vnpay nhận từ máy chủ sau khi VNPay đưa khách về. */
 const vnPayReturn = (paid: boolean) => ({
   signatureValid: true, paid, outcome: paid ? 'Matched' : null, referenceCode: REFERENCE, paymentRequestId: 6001, purpose: 'Contribution', amount: 10_000_000,
   message: paid ? 'Thanh toán thành công.' : 'Bạn đã huỷ giao dịch trên VNPay. Chưa có khoản tiền nào bị trừ.',
@@ -597,7 +597,7 @@ test('máy chủ bật cổng VNPay: bước chuyển khoản có nút Thanh to�
   serve(api, holdingSpot())
   api.get('/api/payments/methods', { vnPay: true })
   // URL giả lập trỏ về chính trang kết quả, như lúc VNPay đưa khách về (spec không ra ngoài máy chủ dev).
-  api.post('/api/payments/vnpay/url', { paymentUrl: '/thanh-toan/vnpay?vnp_ResponseCode=24&vnp_TxnRef=X', txnRef: `${REFERENCE}101530`, expiresAt: daysFromNow(1) })
+  api.post('/api/payments/vnpay/url', { paymentUrl: '/payments/vnpay?vnp_ResponseCode=24&vnp_TxnRef=X', txnRef: `${REFERENCE}101530`, expiresAt: daysFromNow(1) })
   api.get('/api/payments/vnpay/return', vnPayReturn(false))
   await page.goto(URL)
   await expect(step(page, 4)).toBeVisible()
@@ -624,7 +624,7 @@ test('máy chủ bật cổng VNPay: bước chuyển khoản có nút Thanh to�
 test('VNPay báo đã trả: về thẳng bước hợp đồng của trang góp vốn, báo đã nhận tiền', async ({ page, api }) => {
   const server = serve(api, holdingSpot())
   api.get('/api/payments/methods', { vnPay: true })
-  api.post('/api/payments/vnpay/url', { paymentUrl: '/thanh-toan/vnpay?vnp_ResponseCode=00&vnp_TxnRef=X', txnRef: `${REFERENCE}101530`, expiresAt: daysFromNow(1) })
+  api.post('/api/payments/vnpay/url', { paymentUrl: '/payments/vnpay?vnp_ResponseCode=00&vnp_TxnRef=X', txnRef: `${REFERENCE}101530`, expiresAt: daysFromNow(1) })
   api.get('/api/payments/vnpay/return', () => {
     // Máy chủ đã ghi nhận tiền: khoản góp sang Confirmed, không còn giữ chỗ.
     const paid = confirmed(server.funding.myActiveReservation!)
@@ -635,7 +635,7 @@ test('VNPay báo đã trả: về thẳng bước hợp đồng của trang góp
   await page.goto(URL)
   await page.getByRole('button', { name: 'Thanh toán qua VNPay' }).click()
 
-  await expect(page).toHaveURL(new RegExp(`${URL}\\?buoc=hop-dong$`))
+  await expect(page).toHaveURL(new RegExp(`${URL}\\?step=contract$`))
   await expect(page.getByRole('status').filter({ hasText: `Đã nhận ${vnd(10_000_000)} qua VNPay.` })).toBeVisible()
   await expect(step(page, 5)).toBeVisible()
   await expect(page.getByText('Thanh toán thành công', { exact: true })).toHaveCount(0)
@@ -643,14 +643,14 @@ test('VNPay báo đã trả: về thẳng bước hợp đồng của trang góp
 
 test('kết quả VNPay mà không biết khách đang làm dở ở đâu thì vẫn hiện trang kết quả', async ({ page, api }) => {
   api.get('/api/payments/vnpay/return', vnPayReturn(true))
-  await page.goto('/thanh-toan/vnpay?vnp_ResponseCode=00&vnp_TxnRef=X')
+  await page.goto('/payments/vnpay?vnp_ResponseCode=00&vnp_TxnRef=X')
   await expect(page.getByText('Thanh toán thành công', { exact: true })).toBeVisible()
   await expect(page.getByText(vnd(10_000_000))).toBeVisible()
   await expect(page.getByRole('link', { name: 'Quay lại trang đang làm' })).toHaveAttribute('href', '/')
 })
 
 test('trang kết quả VNPay mở không kèm tham số thì nói rõ và không gọi máy chủ', async ({ page, api }) => {
-  await page.goto('/thanh-toan/vnpay')
+  await page.goto('/payments/vnpay')
   await expect(page.getByText('Không có kết quả thanh toán nào để hiển thị')).toBeVisible()
   expect(api.calls).toEqual([])
 })

@@ -216,7 +216,7 @@ function CustomerWizard({ party }: { party: PartyResponse }) {
       await queryClient.invalidateQueries({ queryKey: ['/api/me/party'] })
       await queryClient.invalidateQueries({ queryKey: ['/api/me/sites'] })
       toast('Đã hoàn tất thiết lập tài khoản mua sỉ.')
-      navigate('/khach/lo', { replace: true })
+      navigate('/customer/batches', { replace: true })
     } catch (err) {
       setSubmitError(errorMessage(err))
     }
@@ -650,7 +650,7 @@ function InvestorWizard({
                     <KycVerification />
                     <div className="setup-actions">
                       <OpBtn type="button" variant="ghost" onClick={() => onStepChange(0)}>Quay lại</OpBtn>
-                      <OpBtn type="button" variant="ghost" onClick={() => navigate('/nha-dau-tu', { replace: true })}>Làm sau, vào cổng</OpBtn>
+                      <OpBtn type="button" variant="ghost" onClick={() => navigate('/investor', { replace: true })}>Làm sau, vào cổng</OpBtn>
                       <OpBtn type="button" disabled={!kycVerified} onClick={() => onStepChange(2)}>Tiếp tục</OpBtn>
                     </div>
                   </div>
@@ -661,7 +661,7 @@ function InvestorWizard({
                     <PayoutAccountForm owner="Investor" />
                     <div className="setup-actions">
                       <OpBtn type="button" variant="ghost" onClick={() => onStepChange(1)}>Quay lại</OpBtn>
-                      <OpBtn type="button" onClick={() => navigate('/nha-dau-tu', { replace: true })}>Hoàn tất & vào cổng Nhà đầu tư</OpBtn>
+                      <OpBtn type="button" onClick={() => navigate('/investor', { replace: true })}>Hoàn tất & vào cổng Nhà đầu tư</OpBtn>
                     </div>
                   </div>
                 )}
