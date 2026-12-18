@@ -303,7 +303,7 @@ test('CostTab và MoneyTab trên lô CreditA1: chặn nhập tay Seed và giải
   await expect(page.getByText(/không tự động trả thay công nợ vựa/)).toBeVisible()
 })
 
-test('WF-04 V2: thẻ Xác nhận mua nguồn không có 8 ô nhập, chốt thiếu khoá nút và hiện tự bù vượt ngân sách', async ({ page, api }) => {
+test('WF-04 V2: PO chờ lịch tự sinh, thẻ Xác nhận lịch giao cua không có 8 ô nhập và hiện tự bù vượt ngân sách', async ({ page, api }) => {
   mockOperator(api)
   api.get(`/api/operators/me/batches/${CODE}`, batchOf({
     status: 'Sourcing',
@@ -335,9 +335,13 @@ test('WF-04 V2: thẻ Xác nhận mua nguồn không có 8 ô nhập, chốt thi
     creditDays: 7,
     expectedDeliveryDate: '2026-12-16',
     priceValidUntil: '2026-12-30',
-    canConfirm: true,
+    canConfirm: false,
+    canConfirmDeliverySchedule: true,
+    canReconfirmPrice: false,
     blockedReason: null,
-    existingPoNo: null,
+    existingPoNo: 'PO-V2-01',
+    existingPoStatus: 'AwaitingSchedule',
+    scheduleVersion: 0,
     receivingSiteId: 11,
     receivingSiteName: 'Trại Long Bình',
     receivingSiteAddress: 'Năm Căn, Cà Mau',
@@ -347,11 +351,25 @@ test('WF-04 V2: thẻ Xác nhận mua nguồn không có 8 ô nhập, chốt thi
     ],
     recommendedSlotCode: 'S08_10',
   })
-  let orders: Array<Record<string, unknown>> = []
-  let receipts: Array<Record<string, unknown>> = []
+  api.get('/api/procurement-orders/PO-V2-01/schedule-slots', {
+    date: '2026-12-16',
+    slots: [
+      { slotCode: 'S08_10', label: '08:00–10:00', available: true },
+      { slotCode: 'S10_12', label: '10:00–12:00', available: true },
+    ],
+    recommendedSlotCode: 'S08_10',
+  })
+  let orders: Array<Record<string, unknown>> = [{
+    poNo: 'PO-V2-01', batchCode: CODE, supplierPartyId: 10, supplierName: 'Vựa cua Long Bình',
+    orderedOn: '2026-12-14', agreedSpec: 'Cỡ 350–450 g (đại diện 400 g)', quantity: 40, unitPrice: 250_000, status: 'AwaitingSchedule', receivedCount: 0,
+    pendingCount: 0, sourcingTermsVersion: 2, termsVersionNo: 3, replacementWindowHours: 24, creditDays: 7,
+    minWeightG: 350, maxWeightG: 450, shortageIncidentStatus: 'None', shortageCount: 0, availableToReceiveCount: 40,
+    scheduleVersion: 0, creationSource: 'FundingClose',
+  }]
+  const receipts: Array<Record<string, unknown>> = []
   api.get(`/api/batches/${CODE}/procurement-orders`, () => orders)
   api.get(`/api/batches/${CODE}/goods-receipts`, () => receipts)
-  api.post(`/api/batches/${CODE}/procurement-orders/confirm`, () => {
+  api.post('/api/procurement-orders/PO-V2-01/schedule', () => {
     orders = [{
       poNo: 'PO-V2-01', batchCode: CODE, supplierPartyId: 10, supplierName: 'Vựa cua Long Bình',
       orderedOn: '2026-12-14', agreedSpec: 'Cỡ 350–450 g (đại diện 400 g)', quantity: 40, unitPrice: 250_000, status: 'PartiallyReceived', receivedCount: 36,
@@ -378,20 +396,23 @@ test('WF-04 V2: thẻ Xác nhận mua nguồn không có 8 ô nhập, chốt thi
   await signIn(page, 'OperatorMember')
   await page.goto(`/operator/batches/${CODE}/nguon-cua`)
 
-  // Thẻ xác nhận mua nguồn không có nút Lập đơn hay 8 ô nhập lại
-  await expect(page.getByRole('heading', { name: 'Xác nhận mua nguồn' })).toBeVisible()
+  // Thẻ xác nhận lịch giao cua không có nút Lập đơn, Xác nhận mua hay 8 ô nhập lại
+  await expect(page.getByRole('heading', { name: 'Lịch giao cua nguồn · PO-V2-01' })).toBeVisible()
   await expect(page.getByRole('button', { name: 'Lập đơn' })).toHaveCount(0)
+  await expect(page.getByRole('button', { name: 'Xác nhận mua', exact: true })).toHaveCount(0)
   await expect(page.getByText('Vựa cua Long Bình').first()).toBeVisible()
   await expect(page.getByText(vnd(4_000_000)).first()).toBeVisible()
-  await expect(page.getByRole('button', { name: 'Xác nhận mua', exact: true })).toBeEnabled()
+  await expect(page.getByRole('button', { name: 'Xác nhận lịch giao cua', exact: true })).toBeEnabled()
 
   // Phần công nợ hiển thị đúng 4.000.000 / 4.200.000 / tự bù 200.000
   await expect(page.getByText(vnd(4_200_000)).first()).toBeVisible()
   await expect(page.getByText(vnd(200_000)).first()).toBeVisible()
 
-  await page.getByRole('button', { name: 'Xác nhận mua', exact: true }).click()
-  await expect(page.getByText('Đã xác nhận lập đơn mua nguồn duy nhất.')).toBeVisible()
-  expect(api.sent('POST', `/api/batches/${CODE}/procurement-orders/confirm`)).toHaveLength(1)
+  await page.getByRole('button', { name: 'Xác nhận lịch giao cua', exact: true }).click()
+  await expect(page.getByText(/Đã (xác nhận|lưu) lịch giao cua \(PO-V2-01\)/).first()).toBeVisible()
+  const schedCalls = api.sent('POST', '/api/procurement-orders/PO-V2-01/schedule')
+  expect(schedCalls).toHaveLength(1)
+  expect((schedCalls[0]?.body as { expectedScheduleVersion?: number })?.expectedScheduleVersion).toBe(0)
   await expect(page.getByRole('button', { name: /Nhận giao bù · 4 con/ })).toBeVisible()
   await expect(page.getByRole('button', { name: /Chốt thiếu|Huỷ đơn/ })).toHaveCount(0)
 })
@@ -452,7 +473,7 @@ test('WF-04 V2: khoá nhận hàng khi QC chưa nhận lịch, hỗ trợ Đặt
   await page.goto(`/operator/batches/${CODE}/nguon-cua`)
 
   // Khi scheduleStatus != Confirmed: nút Nhận cua bị khoá
-  await expect(page.getByText('Đang chờ QC xác nhận lịch hẹn')).toBeVisible()
+  await expect(page.getByText(/Chờ QC trả lời/)).toBeVisible()
   await expect(page.getByRole('button', { name: 'Nhận cua' })).toBeDisabled()
   await expect(page.getByRole('button', { name: 'Đổi lịch QC' })).toBeEnabled()
   await expect(page.getByRole('button', { name: 'Báo sự cố' })).toBeEnabled()
@@ -532,6 +553,12 @@ test('WF-04 V2: đổi lịch Confirmed gửi expectedScheduleVersion + reasonCo
     receivedAt: '2026-12-16T09:00:00Z', status: 'Inspecting', acceptedCount: 0, rejectedCount: 0, acceptedWeightG: 0,
     qcUserId: 103, completedAt: null, inspectionMode: 'Remote',
   }))
+  api.get('/api/goods-receipts/GR-V2-R', {
+    receiptNo: 'GR-V2-R', poNo: 'PO-V2-03', lotCode: 'LN-V2-R', originRegion: 'Năm Căn, Cà Mau',
+    harvestedOn: '2026-12-16', declaredCount: 4, declaredWeightKg: null,
+    receivedAt: '2026-12-16T09:00:00Z', status: 'Inspecting', acceptedCount: 0, rejectedCount: 0, acceptedWeightG: 0,
+    qcUserId: 103, completedAt: null, inspectionMode: 'Remote', inspections: [],
+  })
 
   let scheduleIdemHeader: string | undefined
   page.on('request', (req) => {

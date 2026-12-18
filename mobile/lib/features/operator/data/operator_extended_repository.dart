@@ -81,6 +81,7 @@ abstract interface class OperatorExtendedRepository {
     String poNo, {
     required String scheduledDate,
     required String scheduledSlotCode,
+    int? siteId,
     int? expectedScheduleVersion,
     String? reasonCode,
     String? reason,
@@ -483,6 +484,7 @@ class ApiOperatorExtendedRepository implements OperatorExtendedRepository {
     String poNo, {
     required String scheduledDate,
     required String scheduledSlotCode,
+    int? siteId,
     int? expectedScheduleVersion,
     String? reasonCode,
     String? reason,
@@ -493,9 +495,11 @@ class ApiOperatorExtendedRepository implements OperatorExtendedRepository {
       data: {
         'scheduledDate': scheduledDate,
         'scheduledSlotCode': scheduledSlotCode,
+        'siteId': ?siteId,
         'expectedScheduleVersion': ?expectedScheduleVersion,
         'reasonCode': ?reasonCode,
         'reason': ?reason,
+        'idempotencyKey': ?idempotencyKey,
       },
       options: idempotencyKey == null ? null : Options(headers: {'Idempotency-Key': idempotencyKey}),
     );

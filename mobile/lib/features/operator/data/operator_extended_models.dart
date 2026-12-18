@@ -242,6 +242,16 @@ class ProcurementOrderItem {
     this.lateDeliveryDueAt,
     this.availableToReceiveCount = 0,
     this.lastOriginRegion,
+    this.creationSource,
+    this.scheduleConfirmedAt,
+    this.scheduleResponseDueAt,
+    this.scheduleAttemptNo,
+    this.scheduleMaxAutoAttempts,
+    this.scheduleWaitingReason,
+    this.scheduleWaitingDetail,
+    this.scheduleRoundKey,
+    this.priceValidUntil,
+    this.canReconfirmPrice = false,
   });
 
   final String poNo;
@@ -288,6 +298,16 @@ class ProcurementOrderItem {
   final DateTime? lateDeliveryDueAt;
   final int availableToReceiveCount;
   final String? lastOriginRegion;
+  final String? creationSource;
+  final DateTime? scheduleConfirmedAt;
+  final DateTime? scheduleResponseDueAt;
+  final int? scheduleAttemptNo;
+  final int? scheduleMaxAutoAttempts;
+  final String? scheduleWaitingReason;
+  final String? scheduleWaitingDetail;
+  final String? scheduleRoundKey;
+  final String? priceValidUntil;
+  final bool canReconfirmPrice;
 
   int get totalAmount => quantity * unitPrice;
   bool get isV2 => sourcingTermsVersion == 2;
@@ -338,6 +358,16 @@ class ProcurementOrderItem {
     lateDeliveryDueAt: dateOrNull(j, 'lateDeliveryDueAt'),
     availableToReceiveCount: intOf(j, 'availableToReceiveCount'),
     lastOriginRegion: strOrNull(j, 'lastOriginRegion'),
+    creationSource: strOrNull(j, 'creationSource'),
+    scheduleConfirmedAt: dateOrNull(j, 'scheduleConfirmedAt'),
+    scheduleResponseDueAt: dateOrNull(j, 'scheduleResponseDueAt'),
+    scheduleAttemptNo: intOrNull(j, 'scheduleAttemptNo'),
+    scheduleMaxAutoAttempts: intOrNull(j, 'scheduleMaxAutoAttempts'),
+    scheduleWaitingReason: strOrNull(j, 'scheduleWaitingReason'),
+    scheduleWaitingDetail: strOrNull(j, 'scheduleWaitingDetail'),
+    scheduleRoundKey: strOrNull(j, 'scheduleRoundKey'),
+    priceValidUntil: strOrNull(j, 'priceValidUntil'),
+    canReconfirmPrice: boolOf(j, 'canReconfirmPrice'),
   );
 }
 
@@ -1702,6 +1732,19 @@ class SourcingConfirmPreviewModel {
     this.receivingSiteAddress,
     this.availableSlots = const [],
     this.recommendedSlotCode,
+    this.canConfirmDeliverySchedule = false,
+    this.canReconfirmPrice = false,
+    this.existingPoStatus,
+    this.scheduleVersion = 0,
+    this.scheduleStatus,
+    this.waitingReason,
+    this.waitingDetail,
+    this.responseDueAt,
+    this.attemptNo,
+    this.maxAutoAttempts,
+    this.regionFilterEnabled = false,
+    this.siteProvinceCode,
+    this.siteProvinceName,
   });
 
   final int termsVersion;
@@ -1729,6 +1772,19 @@ class SourcingConfirmPreviewModel {
   final String? receivingSiteAddress;
   final List<QcScheduleSlotOption> availableSlots;
   final String? recommendedSlotCode;
+  final bool canConfirmDeliverySchedule;
+  final bool canReconfirmPrice;
+  final String? existingPoStatus;
+  final int scheduleVersion;
+  final String? scheduleStatus;
+  final String? waitingReason;
+  final String? waitingDetail;
+  final DateTime? responseDueAt;
+  final int? attemptNo;
+  final int? maxAutoAttempts;
+  final bool regionFilterEnabled;
+  final String? siteProvinceCode;
+  final String? siteProvinceName;
 
   factory SourcingConfirmPreviewModel.fromJson(Json j) => SourcingConfirmPreviewModel(
     termsVersion: intOf(j, 'termsVersion', 1),
@@ -1756,6 +1812,19 @@ class SourcingConfirmPreviewModel {
     receivingSiteAddress: strOrNull(j, 'receivingSiteAddress'),
     availableSlots: [for (final s in asJsonList(j['availableSlots'])) QcScheduleSlotOption.fromJson(s)],
     recommendedSlotCode: strOrNull(j, 'recommendedSlotCode'),
+    canConfirmDeliverySchedule: boolOf(j, 'canConfirmDeliverySchedule'),
+    canReconfirmPrice: boolOf(j, 'canReconfirmPrice'),
+    existingPoStatus: strOrNull(j, 'existingPoStatus'),
+    scheduleVersion: intOf(j, 'scheduleVersion', 0),
+    scheduleStatus: strOrNull(j, 'scheduleStatus'),
+    waitingReason: strOrNull(j, 'waitingReason'),
+    waitingDetail: strOrNull(j, 'waitingDetail'),
+    responseDueAt: dateOrNull(j, 'responseDueAt'),
+    attemptNo: intOrNull(j, 'attemptNo'),
+    maxAutoAttempts: intOrNull(j, 'maxAutoAttempts'),
+    regionFilterEnabled: boolOf(j, 'regionFilterEnabled'),
+    siteProvinceCode: strOrNull(j, 'siteProvinceCode'),
+    siteProvinceName: strOrNull(j, 'siteProvinceName'),
   );
 }
 

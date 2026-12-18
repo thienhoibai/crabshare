@@ -330,20 +330,26 @@ public sealed class SingleSupplierV2Tests(SingleSupplierV2Fixture f) : IClassFix
         HttpClient client, string code, int? termsVersion = null, string? idemKey = null,
         bool acceptSchedule = true, string? scheduledSlotCode = null)
     {
-        int resolvedVersion;
-        if (termsVersion is { } explicitTv)
-        {
-            resolvedVersion = explicitTv;
-        }
-        else
-        {
-            var preview = await Br15Fixture.Body(await client.GetAsync($"/api/batches/{code}/sourcing-preview"));
-            resolvedVersion = preview.GetProperty("termsVersion").GetInt32();
-        }
+        var preview = await Br15Fixture.Body(await client.GetAsync($"/api/batches/{code}/sourcing-preview"));
+        var poNo = preview.GetProperty("existingPoNo").GetString()!;
+        var expectedDate = preview.GetProperty("expectedDeliveryDate").GetString()!;
+        var slot = scheduledSlotCode
+            ?? (preview.TryGetProperty("recommendedSlotCode", out var rec) && rec.ValueKind == JsonValueKind.String ? rec.GetString() : null)
+            ?? "S08_10";
+        long? siteId = preview.TryGetProperty("receivingSiteId", out var sid) && sid.ValueKind == JsonValueKind.Number ? sid.GetInt64() : null;
+        var schedVer = preview.TryGetProperty("scheduleVersion", out var sv) && sv.ValueKind == JsonValueKind.Number ? sv.GetInt32() : 0;
+
         var key = idemKey ?? $"idem-{Guid.NewGuid():N}";
-        using var req = new HttpRequestMessage(HttpMethod.Post, $"/api/batches/{code}/procurement-orders/confirm")
+        using var req = new HttpRequestMessage(HttpMethod.Post, $"/api/procurement-orders/{poNo}/schedule")
         {
-            Content = JsonContent.Create(new { termsVersion = resolvedVersion, idempotencyKey = key, scheduledSlotCode }, options: Br15Fixture.Json),
+            Content = JsonContent.Create(new
+            {
+                scheduledDate = expectedDate,
+                scheduledSlotCode = slot,
+                siteId,
+                expectedScheduleVersion = schedVer,
+                idempotencyKey = key,
+            }, options: Br15Fixture.Json),
         };
         req.Headers.Add("Idempotency-Key", key);
         var po = await Br15Fixture.Body(await client.SendAsync(req));
@@ -549,9 +555,11 @@ public sealed class SingleSupplierV2Tests(SingleSupplierV2Fixture f) : IClassFix
             fundingDeadline = now.AddDays(5), // ExpectedReceiptDate (~+8d) vượt quá validUntil (+3d) -> NeedsReconfirmation khi mở
         }));
 
-        // Khi đang Funding -> chưa mở -> chặn confirm & legacy POST
-        var fundingConfirm = await Br15Fixture.PostJson(client, $"/api/batches/{code}/procurement-orders/confirm", new { termsVersion = tv });
-        Assert.Equal("sourcing.batch_not_open", await Br15Fixture.ErrorCode(fundingConfirm));
+        // Khi đang Funding -> chưa chốt vốn -> chưa tự tạo PO, chặn confirm & legacy POST
+        var fundingOrders = await Br15Fixture.Body(await client.GetAsync($"/api/batches/{code}/procurement-orders"));
+        Assert.Empty(fundingOrders.EnumerateArray());
+        var fundingConfirm = await Br15Fixture.PostJson(client, $"/api/batches/{code}/procurement-orders/confirm", new { termsVersion = tv, scheduledSlotCode = "S08_10" });
+        Assert.Equal("sourcing.auto_po_missing", await Br15Fixture.ErrorCode(fundingConfirm));
         var legacyPost = await Br15Fixture.PostJson(client, $"/api/batches/{code}/procurement-orders", new
         {
             supplierPartyId = supA, orderedOn = TodayVn(), quantity = 10, unitPrice = 100_000L, creditDays = 1,
@@ -563,7 +571,7 @@ public sealed class SingleSupplierV2Tests(SingleSupplierV2Fixture f) : IClassFix
         var exploreText = await anon.GetStringAsync($"/api/batches/{code}");
         Assert.DoesNotContain("supplierTerms", exploreText, StringComparison.OrdinalIgnoreCase);
 
-        // Chốt vốn -> Sourcing nhưng báo giá hết hiệu lực -> chặn confirm
+        // Chốt vốn -> Sourcing tự tạo PO AwaitingSchedule nhưng báo giá hết hiệu lực -> chặn xác nhận lịch
         long batchId;
         await using (var db = f.OpenDb())
         {
@@ -577,26 +585,39 @@ public sealed class SingleSupplierV2Tests(SingleSupplierV2Fixture f) : IClassFix
         await Br15Fixture.Body(await admin.PostAsync($"/api/batches/{code}/open-early", null));
 
         var previewExpired = await Br15Fixture.Body(await client.GetAsync($"/api/batches/{code}/sourcing-preview"));
-        Assert.False(previewExpired.GetProperty("canConfirm").GetBoolean());
+        Assert.False(previewExpired.GetProperty("canConfirmDeliverySchedule").GetBoolean());
+        Assert.True(previewExpired.GetProperty("canReconfirmPrice").GetBoolean());
+        var autoPoNo = previewExpired.GetProperty("existingPoNo").GetString()!;
+        Assert.Equal("AwaitingSchedule", previewExpired.GetProperty("existingPoStatus").GetString());
 
-        var expiredConfirm = await Br15Fixture.PostJson(client, $"/api/batches/{code}/procurement-orders/confirm",
-            new { termsVersion = previewExpired.GetProperty("termsVersion").GetInt32() });
-        var expiredErr = await Br15Fixture.ErrorCode(expiredConfirm);
+        var expiredSchedule = await Br15Fixture.PostJson(client, $"/api/procurement-orders/{autoPoNo}/schedule",
+            new
+            {
+                scheduledDate = previewExpired.GetProperty("expectedDeliveryDate").GetString()!,
+                scheduledSlotCode = "S08_10",
+                expectedScheduleVersion = 0,
+            });
+        var expiredErr = await Br15Fixture.ErrorCode(expiredSchedule);
         Assert.Contains(expiredErr, new[] { "sourcing.supplier_terms_reconfirmation_required", "sourcing.supplier_price_validity_expired" });
 
-        // Gia hạn báo giá với cùng vựa (giữ nguyên giá & cỡ) -> cho confirm
+        // Gia hạn báo giá với cùng vựa (giữ nguyên giá & cỡ trên chính PO AwaitingSchedule) -> cho xác nhận lịch
         var extendedDate = TodayVn().AddDays(20).ToString("yyyy-MM-dd");
         using var reconfRes = await client.PostAsync($"/api/batches/{code}/reconfirm-supplier-terms", MakePdfForm(extendedDate, "Gia hạn tới ngày giao"));
         var reconfirmed = await Br15Fixture.Body(reconfRes);
         Assert.Equal(250_000L, reconfirmed.GetProperty("supplierTerms").GetProperty("pricePerKgVnd").GetInt64());
         await Br15Fixture.Body(await Br15Fixture.PostJson(admin, $"/api/admin/batches/{code}/verify-supplier-terms", new { note = "Xác minh lại báo giá đã gia hạn" }));
 
-        // Vô hiệu hoá vựa -> chặn confirm
+        // Vô hiệu hoá vựa -> chặn xác nhận lịch
         await using (var db = f.OpenDb())
             await db.PartnerRoles.Where(r => r.PartyId == supA && r.RoleType == "Supplier")
                 .ExecuteUpdateAsync(s => s.SetProperty(r => r.Status, "Suspended"));
-        var suspendedConfirm = await Br15Fixture.PostJson(client, $"/api/batches/{code}/procurement-orders/confirm",
-            new { termsVersion = reconfirmed.GetProperty("supplierTerms").GetProperty("termsVersion").GetInt32() });
+        var suspendedConfirm = await Br15Fixture.PostJson(client, $"/api/procurement-orders/{autoPoNo}/schedule",
+            new
+            {
+                scheduledDate = previewExpired.GetProperty("expectedDeliveryDate").GetString()!,
+                scheduledSlotCode = "S08_10",
+                expectedScheduleVersion = 0,
+            });
         Assert.Equal("sourcing.supplier_invalid", await Br15Fixture.ErrorCode(suspendedConfirm));
     }
 
@@ -606,20 +627,24 @@ public sealed class SingleSupplierV2Tests(SingleSupplierV2Fixture f) : IClassFix
         var normalCtx = await OpenV2BatchAsync(earlyOpen: false);
         using var normalClient = normalCtx.Farmer.Client(f);
         var preview = await Br15Fixture.Body(await normalClient.GetAsync($"/api/batches/{normalCtx.Code}/sourcing-preview"));
-        Assert.True(preview.GetProperty("canConfirm").GetBoolean());
+        Assert.True(preview.GetProperty("canConfirmDeliverySchedule").GetBoolean());
+        Assert.Equal("AwaitingSchedule", preview.GetProperty("existingPoStatus").GetString());
         Assert.Equal(40, preview.GetProperty("fundedQuantity").GetInt32());
         Assert.Equal(4_000_000L, preview.GetProperty("seedBudgetVnd").GetInt64());
 
-        // T05: Bấm xác nhận đồng thời từ 2 tab với 2 idempotency key khác nhau -> chỉ sinh ĐÚNG 1 PO
+        // T05: Bấm xác nhận lịch đồng thời từ 2 tab với 2 idempotency key khác nhau -> chỉ giữ ĐÚNG 1 PO và 1 lịch chính
         var tv = preview.GetProperty("termsVersion").GetInt32();
-        var t1 = normalClient.PostAsJsonAsync($"/api/batches/{normalCtx.Code}/procurement-orders/confirm",
-            new { termsVersion = tv, idempotencyKey = "tab-1" }, Br15Fixture.Json);
-        var t2 = normalClient.PostAsJsonAsync($"/api/batches/{normalCtx.Code}/procurement-orders/confirm",
-            new { termsVersion = tv, idempotencyKey = "tab-2" }, Br15Fixture.Json);
+        var poNo = preview.GetProperty("existingPoNo").GetString()!;
+        var expDate = preview.GetProperty("expectedDeliveryDate").GetString()!;
+        var slot = preview.GetProperty("recommendedSlotCode").GetString() ?? "S08_10";
+        var t1 = normalClient.PostAsJsonAsync($"/api/procurement-orders/{poNo}/schedule",
+            new { scheduledDate = expDate, scheduledSlotCode = slot, expectedScheduleVersion = 0, idempotencyKey = "tab-1" }, Br15Fixture.Json);
+        var t2 = normalClient.PostAsJsonAsync($"/api/procurement-orders/{poNo}/schedule",
+            new { scheduledDate = expDate, scheduledSlotCode = slot, expectedScheduleVersion = 0, idempotencyKey = "tab-2" }, Br15Fixture.Json);
         var results = await Task.WhenAll(t1, t2);
         var statuses = new[] { results[0].StatusCode, results[1].StatusCode };
-        Assert.Contains(HttpStatusCode.Created, statuses);
-        Assert.Contains(statuses, s => s == HttpStatusCode.Conflict || s == HttpStatusCode.OK || s == HttpStatusCode.Created);
+        Assert.Contains(HttpStatusCode.OK, statuses);
+        Assert.Contains(statuses, s => s == HttpStatusCode.Conflict || s == HttpStatusCode.OK);
 
         // Replay cùng idempotencyKey -> trả lại cùng 1 PO
         var posAfter = await Br15Fixture.Body(await normalClient.GetAsync($"/api/batches/{normalCtx.Code}/procurement-orders"));
@@ -1323,7 +1348,7 @@ public sealed class SingleSupplierV2Tests(SingleSupplierV2Fixture f) : IClassFix
             using var admin = f.Admin();
             await Br15Fixture.Body(await Br15Fixture.PostJson(admin, $"/api/admin/procurement-orders/{poNo}/shortage-resolution",
                 new { decision = "ApproveLateDelivery", reason = "Chấp thuận giao bù muộn sang 18/12" }));
-            f.Clock.SetUtcNow(new DateTimeOffset(2026, 12, 18, 2, 0, 0, TimeSpan.Zero));
+            f.Clock.SetUtcNow(new DateTimeOffset(2026, 12, 18, 0, 30, 0, TimeSpan.Zero));
             await ScheduleAndAcceptReplacementAsync(client, poNo, new DateOnly(2026, 12, 18), "S10_12");
             var r2 = await Br15Fixture.Body(await Br15Fixture.PostJson(client, $"/api/procurement-orders/{poNo}/receipts", new
             {

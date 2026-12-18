@@ -1,10 +1,12 @@
 /* /qc/ho-so — Hồ sơ Nhân viên kiểm phẩm: thông tin định danh trong pool kiểm phẩm, chỉ số chất lượng công việc,
    nguyên tắc độc lập khi phân công ngẫu nhiên và bảo mật tài khoản (GET/PUT /api/auth/profile, POST /api/auth/change-password). */
-import { ClipboardCheck, ClipboardList, KeyRound, ScrollText, UserRound } from '../../shared/ui/icons'
-import type { AccountProfileResponse } from '../../shared/api/api.gen'
+import { useEffect, useState } from 'react'
+import { useMutation, useQueryClient } from '@tanstack/react-query'
+import { ClipboardCheck, ClipboardList, KeyRound, MapPin, ScrollText, UserRound } from '../../shared/ui/icons'
+import type { AccountProfileResponse, QcRegionsSelfResponse, SetQcRegionsRequest } from '../../shared/api/api.gen'
 import {
-  OpBadge, OpFacts, OpHeading, OpKv, OpPanel, QueryView, StatusBadge,
-  formatDate, formatDateTime, useGet,
+  OpBadge, OpBtn, OpError, OpFacts, OpHeading, OpKv, OpNote, OpPanel, QueryView, StatusBadge,
+  formatDate, formatDateTime, http, toast, useGet,
 } from '../../shared/ui/console'
 import {
   AccountInfoPanel, IndependenceChecklist, PortalRoleSwitcher, ProfileHero, SecuritySessionsPanel,
@@ -93,6 +95,12 @@ export default function QcProfilePage() {
               ),
             },
             {
+              id: 'dia-ban-kiem',
+              label: 'Địa bàn kiểm thực địa',
+              icon: MapPin,
+              content: <QcOperatingRegionsPanel />,
+            },
+            {
               id: 'bao-mat',
               label: 'Bảo mật & phiên',
               icon: KeyRound,
@@ -150,5 +158,96 @@ export default function QcProfilePage() {
         }}
       </QueryView>
     </>
+  )
+}
+
+function QcOperatingRegionsPanel() {
+  const queryClient = useQueryClient()
+  const regionsQuery = useGet<QcRegionsSelfResponse>('/api/qc/regions')
+  const [selected, setSelected] = useState<string[]>([])
+  const [dirty, setDirty] = useState(false)
+
+  useEffect(() => {
+    if (regionsQuery.data && !dirty) {
+      setSelected(regionsQuery.data.items.map((i) => i.provinceCode))
+    }
+  }, [regionsQuery.data, dirty])
+
+  const save = useMutation({
+    mutationFn: async (provinces: string[]) => {
+      const body: SetQcRegionsRequest = { provinces }
+      return (await http.put<QcRegionsSelfResponse>('/api/qc/regions', body)).data
+    },
+    onSuccess: () => {
+      setDirty(false)
+      toast('Đã cập nhật khai báo tỉnh/thành phụ trách.')
+      void queryClient.invalidateQueries({ queryKey: ['/api/qc/regions'] })
+    },
+  })
+
+  return (
+    <OpPanel
+      title="Tỉnh/thành phụ trách kiểm thực địa"
+      subtitle="Khai báo khu vực bạn nhận lịch kiểm trực tiếp tại trại; Admin duyệt trước khi dùng để phân lịch khi bật lọc địa bàn."
+    >
+      <QueryView query={regionsQuery}>
+        {(data) => {
+          const byCode = new Map(data.items.map((i) => [i.provinceCode, i]))
+          const toggle = (code: string) => {
+            setDirty(true)
+            setSelected((prev) => prev.includes(code) ? prev.filter((c) => c !== code) : [...prev, code])
+          }
+          return (
+            <div className="op-stack">
+              {data.items.length === 0 ? (
+                <OpNote tone="info">Bạn chưa khai báo tỉnh/thành nào cho việc kiểm đầu vào trực tiếp tại trại.</OpNote>
+              ) : (
+                <div className="op-inline" style={{ flexWrap: 'wrap', gap: 8 }}>
+                  {data.items.map((item) => (
+                    <span key={item.provinceCode} className="op-inline" style={{ gap: 6 }}>
+                      <b>{item.provinceName}</b>
+                      <StatusBadge kind="qcRegionStatus" value={item.approvalStatus} />
+                    </span>
+                  ))}
+                </div>
+              )}
+              <div style={{ display: 'grid', gridTemplateColumns: 'repeat(auto-fill, minmax(210px, 1fr))', gap: 8 }}>
+                {data.catalog.map((prov) => {
+                  const checked = selected.includes(prov.code)
+                  const existing = byCode.get(prov.code)
+                  return (
+                    <label
+                      key={prov.code}
+                      className="op-panel"
+                      style={{ padding: '8px 10px', display: 'flex', alignItems: 'center', justifyContent: 'space-between', gap: 8, cursor: 'pointer' }}
+                    >
+                      <span className="op-inline" style={{ gap: 8 }}>
+                        <input
+                          type="checkbox"
+                          checked={checked}
+                          onChange={() => toggle(prov.code)}
+                        />
+                        <span>{prov.name}</span>
+                      </span>
+                      {existing && <StatusBadge kind="qcRegionStatus" value={existing.approvalStatus} />}
+                    </label>
+                  )
+                })}
+              </div>
+              {save.isError && <OpError error={save.error} />}
+              <div className="op-inline">
+                <OpBtn
+                  type="button"
+                  disabled={save.isPending || (!dirty && selected.length === data.items.length)}
+                  onClick={() => save.mutate(selected)}
+                >
+                  {save.isPending ? 'Đang lưu…' : 'Lưu khai báo địa bàn'}
+                </OpBtn>
+              </div>
+            </div>
+          )
+        }}
+      </QueryView>
+    </OpPanel>
   )
 }

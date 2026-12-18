@@ -86,8 +86,31 @@ void main() {
     expect(payables.isProvisional, isTrue);
   });
 
-  testWidgets('SourcingPage Lô V2 hiện thẻ Xác nhận mua nguồn không nhập liệu và ẩn nút + Lập đơn', (tester) async {
-    var orders = <Map<String, dynamic>>[];
+  testWidgets('SourcingPage Lô V2 hiện PO chờ lịch và thẻ Xác nhận lịch giao cua không nhập liệu, ẩn nút + Lập đơn', (tester) async {
+    var orders = <Map<String, dynamic>>[
+      {
+        'poId': 901,
+        'poNo': 'PO2612V201',
+        'batchCode': 'CS-V2',
+        'supplierPartyId': 12,
+        'supplierName': 'Vựa Năm Căn A',
+        'orderedOn': '2026-12-16',
+        'agreedSpec': 'FatteningMudCrab · 350–450 g/con',
+        'quantity': 40,
+        'unitPrice': 250000,
+        'plannedUnitPrice': 250000,
+        'creditDays': 7,
+        'status': 'AwaitingSchedule',
+        'sourcingTermsVersion': 2,
+        'minWeightG': 350,
+        'maxWeightG': 450,
+        'receivedCount': 0,
+        'pendingCount': 0,
+        'shortageCount': 0,
+        'scheduleVersion': 0,
+        'availableToReceiveCount': 40,
+      },
+    ];
     final adapter = _V2HttpAdapter((req) {
       final path = req.path;
       if (path == '/api/operators/me/batches/CS-V2') {
@@ -143,7 +166,11 @@ void main() {
           'creditDays': 7,
           'expectedDeliveryDate': '2026-12-20',
           'priceValidUntil': '2026-12-25',
-          'canConfirm': true,
+          'canConfirm': false,
+          'canConfirmDeliverySchedule': true,
+          'existingPoNo': 'PO2612V201',
+          'existingPoStatus': 'AwaitingSchedule',
+          'scheduleVersion': 0,
           'receivingSiteId': 51,
           'receivingSiteName': 'Trại V2 Năm Căn',
           'receivingSiteAddress': 'Ấp 2, Năm Căn',
@@ -166,7 +193,7 @@ void main() {
           'totalRemainingVnd': 0,
         };
       }
-      if (req.method == 'POST' && path == '/api/batches/CS-V2/procurement-orders/confirm') {
+      if (req.method == 'POST' && path == '/api/procurement-orders/PO2612V201/schedule') {
         final created = {
           'poId': 901,
           'poNo': 'PO2612V201',
@@ -235,10 +262,11 @@ void main() {
     );
     await tester.settle();
 
-    expect(find.text('Xác nhận mua nguồn'), findsOneWidget);
+    expect(find.text('Lịch giao cua nguồn · PO2612V201'), findsOneWidget);
     expect(find.text('Vựa Năm Căn A'), findsWidgets);
     expect(find.text('08:00–10:00'), findsOneWidget);
-    expect(find.text('Xác nhận mua'), findsOneWidget);
+    expect(find.text('Xác nhận lịch giao cua'), findsOneWidget);
+    expect(find.text('Xác nhận mua'), findsNothing);
     expect(find.text('Lập đơn'), findsNothing);
     expect(find.byType(TextField), findsNothing);
 
@@ -246,16 +274,16 @@ void main() {
     await tester.pumpAndSettle();
     await tester.tap(find.text('14:00–16:00'));
     await tester.pumpAndSettle();
-    await tester.ensureVisible(find.text('Xác nhận mua'));
+    await tester.ensureVisible(find.text('Xác nhận lịch giao cua'));
     await tester.pumpAndSettle();
-    await tester.tap(find.text('Xác nhận mua'));
+    await tester.tap(find.text('Xác nhận lịch giao cua'));
     await tester.settle();
 
-    final confirmCalls = adapter.sent.where((c) => c.$1 == 'POST' && c.$2 == '/api/batches/CS-V2/procurement-orders/confirm').toList();
-    expect(confirmCalls, hasLength(1));
-    expect((confirmCalls.single.$3 as Map)['termsVersion'], 2);
-    expect((confirmCalls.single.$3 as Map)['scheduledSlotCode'], 'S14_16');
-    expect(find.textContaining('PO2612V201'), findsOneWidget);
+    final schedCalls = adapter.sent.where((c) => c.$1 == 'POST' && c.$2 == '/api/procurement-orders/PO2612V201/schedule').toList();
+    expect(schedCalls, hasLength(1));
+    expect((schedCalls.single.$3 as Map)['expectedScheduleVersion'], 0);
+    expect((schedCalls.single.$3 as Map)['scheduledSlotCode'], 'S14_16');
+    expect(find.textContaining('PO2612V201'), findsWidgets);
 
     // Mở bottom sheet Nhận lô nguồn V2: chỉ có 3 trường, ngày thu trống mặc định, không đòi kg
     await tester.ensureVisible(find.text('Nhận lô nguồn'));

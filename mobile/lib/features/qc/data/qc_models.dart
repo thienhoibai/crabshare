@@ -41,6 +41,9 @@ class QcTask {
     this.previousScheduledSlotLabel,
     this.rescheduleReason,
     this.expiresAt,
+    this.responseDueAt,
+    this.attemptNo,
+    this.maxAutoAttempts,
   });
   final int assignmentId;
   final String kind;
@@ -64,6 +67,9 @@ class QcTask {
   final String? previousScheduledSlotLabel;
   final String? rescheduleReason;
   final DateTime? expiresAt;
+  final DateTime? responseDueAt;
+  final int? attemptNo;
+  final int? maxAutoAttempts;
 
   bool get isRescheduleProposal => targetType == 'ProcurementOrderReschedule';
   bool get isPoSchedule => targetType == 'ProcurementOrder' || targetType == 'ProcurementOrderReschedule';
@@ -91,6 +97,9 @@ class QcTask {
     previousScheduledSlotLabel: strOrNull(j, 'previousScheduledSlotLabel'),
     rescheduleReason: strOrNull(j, 'rescheduleReason'),
     expiresAt: dateOrNull(j, 'expiresAt'),
+    responseDueAt: dateOrNull(j, 'responseDueAt'),
+    attemptNo: intOrNull(j, 'attemptNo'),
+    maxAutoAttempts: intOrNull(j, 'maxAutoAttempts'),
   );
 }
 

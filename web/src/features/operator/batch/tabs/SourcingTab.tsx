@@ -409,13 +409,17 @@ function ScheduleDialog({ order, isReplacement, onDone, onClose }: {
         </OpNote>
       )}
       {samePurpose && order.scheduleStatus === 'WaitingForQc' && (
-        <OpNote tone="warn">
-          Khung giờ hiện tại chưa có QC trống. Bạn có thể chọn khung giờ khác bên dưới hoặc thử tìm lại QC cho khung giờ đang giữ.
-          <div style={{ marginTop: 8 }}>
-            <OpBtn type="button" sm variant="outline" disabled={retryAssign.isPending} onClick={() => retryAssign.mutate()}>
-              Thử phân QC lại
-            </OpBtn>
-          </div>
+        <OpNote tone={order.scheduleWaitingReason === 'MaxAttemptsReached' || order.scheduleWaitingReason === 'UrgentWindow' ? 'danger' : 'warn'}>
+          {order.scheduleWaitingDetail || 'Khung giờ hiện tại chưa có QC trống. Bạn có thể chọn khung giờ khác bên dưới hoặc chờ Admin bố trí.'}
+          {order.scheduleWaitingReason !== 'MaxAttemptsReached'
+            && order.scheduleWaitingReason !== 'UrgentWindow'
+            && order.scheduleWaitingReason !== 'InsufficientBusinessTime' && (
+            <div style={{ marginTop: 8 }}>
+              <OpBtn type="button" sm variant="outline" disabled={retryAssign.isPending} onClick={() => retryAssign.mutate()}>
+                Thử phân QC lại
+              </OpBtn>
+            </div>
+          )}
         </OpNote>
       )}
       {usedReschedule && !hasPendingProposal && (
@@ -1157,19 +1161,45 @@ function SingleSupplierConfirmCard({
   )
   const [reconfirmOpen, setReconfirmOpen] = useState(false)
   const [reconfirmFile, setReconfirmFile] = useState<File | null>(null)
-  const [reconfirmDate, setReconfirmDate] = useState(todayIso())
+  const [reconfirmDate, setReconfirmDate] = useState(preview.expectedDeliveryDate ?? todayIso())
   const [reconfirmNote, setReconfirmNote] = useState('')
+  const [scheduleDate, setScheduleDate] = useState<string>(preview.expectedDeliveryDate ?? todayIso())
   const [selectedSlot, setSelectedSlot] = useState<string>('')
-  const slots = preview.availableSlots ?? []
+  const poNo = preview.existingPoNo ?? null
+
+  const dynamicSlots = useGet<ScheduleSlotsResponse>(
+    poNo && scheduleDate ? `/api/procurement-orders/${encodeURIComponent(poNo)}/schedule-slots` : null,
+    { date: scheduleDate },
+    { staleTime: 0, retry: false },
+  )
+
+  const slots = (poNo && dynamicSlots.data?.date === scheduleDate ? dynamicSlots.data.slots : undefined)
+    ?? (scheduleDate === preview.expectedDeliveryDate ? (preview.availableSlots ?? []) : [])
+  const recommendedFromApi = (poNo && dynamicSlots.data?.date === scheduleDate ? dynamicSlots.data.recommendedSlotCode : undefined)
+    ?? preview.recommendedSlotCode
   const chosenSlot = slots.some((s) => s.slotCode === selectedSlot && s.available)
     ? selectedSlot
-    : (preview.recommendedSlotCode && slots.some((s) => s.slotCode === preview.recommendedSlotCode && s.available)
-      ? preview.recommendedSlotCode
+    : (recommendedFromApi && slots.some((s) => s.slotCode === recommendedFromApi && s.available)
+      ? recommendedFromApi
       : (slots.find((s) => s.available)?.slotCode ?? ''))
 
   const confirmOrder = useMutation({
     mutationFn: async () => {
-      const body: ConfirmProcurementOrderRequest = {
+      if (poNo && preview.existingPoStatus === 'AwaitingSchedule') {
+        const body: ScheduleProcurementOrderRequest = {
+          scheduledDate: scheduleDate,
+          scheduledSlotCode: chosenSlot,
+          siteId: preview.receivingSiteId ?? null,
+          expectedScheduleVersion: preview.scheduleVersion ?? 0,
+          idempotencyKey: idemRef.current,
+        }
+        return (await http.post<ProcurementOrderResponse>(
+          `/api/procurement-orders/${encodeURIComponent(poNo)}/schedule`,
+          body,
+          { headers: { 'Idempotency-Key': idemRef.current } },
+        )).data
+      }
+      const legacyBody: ConfirmProcurementOrderRequest = {
         termsVersion: preview.termsVersion,
         idempotencyKey: idemRef.current,
         scheduledSlotCode: chosenSlot || null,
@@ -1177,12 +1207,14 @@ function SingleSupplierConfirmCard({
       }
       return (await http.post<ProcurementOrderResponse>(
         `${api}/procurement-orders/confirm`,
-        body,
+        legacyBody,
         { headers: { 'Idempotency-Key': idemRef.current } },
       )).data
     },
-    onSuccess: () => {
-      toast('Đã xác nhận lập đơn mua nguồn duy nhất.')
+    onSuccess: (updated) => {
+      toast(updated.scheduleStatus === 'PendingQcResponse'
+        ? `Đã xác nhận lịch giao cua (${updated.poNo}) và gửi thông báo QC.`
+        : `Đã lưu lịch giao cua (${updated.poNo}); hệ thống đang báo Admin bố trí QC phù hợp.`)
       onConfirmed()
     },
     onError: (err) => {
@@ -1212,16 +1244,23 @@ function SingleSupplierConfirmCard({
     },
   })
 
+  const isAwaitingSchedule = preview.existingPoStatus === 'AwaitingSchedule' && Boolean(poNo)
+  const canSubmitSchedule = isAwaitingSchedule
+    ? Boolean(preview.canConfirmDeliverySchedule) && Boolean(scheduleDate) && Boolean(chosenSlot) && !confirmOrder.isPending
+    : Boolean(preview.canConfirm) && !confirmOrder.isPending
+
   return (
     <OpPanel
       accent
-      title="Xác nhận mua nguồn"
-      subtitle="Điều khoản đã được khoá khi duyệt Lô — kiểm tra tóm tắt và bấm Xác nhận mua (không cần nhập lại)."
+      title={isAwaitingSchedule ? `Lịch giao cua nguồn · ${poNo}` : 'Lịch giao cua nguồn'}
+      subtitle={isAwaitingSchedule
+        ? `Đơn mua nội bộ ${poNo} đã được tự tạo sau khi chốt vốn — chọn ngày/giờ giao và xác nhận để CrabShare phân QC.`
+        : 'Điều khoản đã được khoá khi duyệt Lô — chọn khung giờ giao cua và xác nhận.'}
     >
       <div className="op-stack">
         <OpFacts items={[
           { label: 'Nhà cung cấp duy nhất', value: preview.supplierName ?? 'Chưa khai' },
-          { label: 'Số con đặt mua', value: `${preview.fundedQuantity} con`, tone: 'info' },
+          { label: 'Số con được cấp vốn', value: `${preview.fundedQuantity} con`, tone: 'info' },
           {
             label: 'Cỡ cua đầu vào',
             value: preview.minWeightG && preview.maxWeightG
@@ -1230,44 +1269,67 @@ function SingleSupplierConfirmCard({
           },
           { label: 'Đơn giá đầu vào', value: `${formatVnd(preview.pricePerKgVnd)}/kg` },
           { label: 'Khối lượng ước tính', value: `${num(preview.estimatedWeightKg)} kg` },
-          { label: 'Ngân sách cua đầu vào', value: formatVnd(preview.seedBudgetVnd), tone: 'ok' },
+          { label: 'Ngân sách mua nguồn', value: formatVnd(preview.seedBudgetVnd), tone: 'ok' },
         ]} />
         <OpNote tone="info">
-          Thời hạn vựa giao bù: <b>{preview.replacementWindowHours} giờ</b> · Hạn công nợ sau nghiệm thu:{' '}
-          <b>{preview.creditDays} ngày</b>
+          Giao bù trong <b>{preview.replacementWindowHours} giờ</b> · Trả vựa <b>{preview.creditDays} ngày</b> sau nghiệm thu từng phiếu
           {preview.expectedDeliveryDate ? ` · Giao dự kiến ${formatDate(preview.expectedDeliveryDate)}` : ''}
           {preview.receivingSiteName ? ` · Nhận tại ${preview.receivingSiteName}${preview.receivingSiteAddress ? ` (${preview.receivingSiteAddress})` : ''}` : ''}
           {preview.priceValidUntil ? ` · Báo giá hiệu lực tới ${formatDate(preview.priceValidUntil)}` : ''}.
+          {preview.regionFilterEnabled && preview.siteProvinceName ? ` · Địa bàn kiểm: ${preview.siteProvinceName}` : ''}
         </OpNote>
-        {slots.length > 0 && (
-          <Field label="Khung giờ hẹn kiểm đầu vào tại trại" required hint="Hệ thống tự phân một QC còn trống lịch và không xung đột lợi ích">
+        {isAwaitingSchedule && (
+          <Field label="Ngày giao cua dự kiến" required>
+            <Input
+              type="date"
+              min={todayIso()}
+              max={preview.priceValidUntil ?? undefined}
+              value={scheduleDate}
+              onChange={(e) => { setScheduleDate(e.target.value); setSelectedSlot('') }}
+            />
+          </Field>
+        )}
+        {slots.length > 0 ? (
+          <Field label="Khung giờ giao & kiểm đầu vào (giờ VN)" required hint="Hệ thống tự phân một QC còn trống lịch và không xung đột lợi ích; không chọn tên QC">
             <RadioCards<string>
               value={chosenSlot}
               onChange={setSelectedSlot}
               options={slots.map((s) => ({
                 value: s.slotCode,
-                label: s.available ? s.label : `${s.label} (Hết QC)`,
+                label: s.available ? s.label : `${s.label} (${s.unavailableReason ?? 'Hết QC'})`,
                 disabled: !s.available,
               }))}
             />
+            {!chosenSlot && (
+              <small className="op-danger">Ngày này chưa có khung giờ khả dụng; hãy chọn ngày khác còn hiệu lực hoặc báo Admin hỗ trợ.</small>
+            )}
           </Field>
+        ) : (
+          preview.expectedDeliveryDate && (
+            <OpNote tone="info">Đang tải khung giờ khả dụng cho ngày {formatDate(scheduleDate)}...</OpNote>
+          )
         )}
-        {!preview.canConfirm && preview.blockedReason && (
+        {preview.blockedReason && (
           <OpNote tone="danger">
-            {preview.blockedReason}{' '}
-            <OpBtn type="button" sm variant="ghost" onClick={() => setReconfirmOpen(true)}>
-              Gia hạn hiệu lực báo giá
-            </OpBtn>
+            {preview.blockedReason}
+            {preview.canReconfirmPrice && (
+              <>
+                {' '}
+                <OpBtn type="button" sm variant="ghost" onClick={() => setReconfirmOpen(true)}>
+                  Gia hạn hiệu lực báo giá
+                </OpBtn>
+              </>
+            )}
           </OpNote>
         )}
         {confirmOrder.isError && <OpNote tone="danger">{errorMessage(confirmOrder.error)}</OpNote>}
         <div className="op-inline">
           <OpBtn
             type="button"
-            disabled={!preview.canConfirm || confirmOrder.isPending}
+            disabled={!canSubmitSchedule}
             onClick={() => confirmOrder.mutate()}
           >
-            <Check size={16} /> {confirmOrder.isPending ? 'Đang xác nhận…' : 'Xác nhận mua'}
+            <Check size={16} /> {confirmOrder.isPending ? 'Đang xác nhận…' : 'Xác nhận lịch giao cua'}
           </OpBtn>
         </div>
       </div>
@@ -1326,11 +1388,28 @@ export default function SourcingTab({ code, batch: b }: BatchTabProps) {
     staleTime: 0,
     refetchInterval: liveSourcing ? 3_000 : false,
   })
-  const needsConfirmPreview = isSingleSupplierV2 && canOrder && orders.isSuccess && (orders.data?.length ?? 0) === 0
+  const hasAwaitingSchedulePo = isSingleSupplierV2 && (orders.data ?? []).some((o) => o.status === 'AwaitingSchedule')
+  const needsConfirmPreview = isSingleSupplierV2 && canOrder && orders.isSuccess && ((orders.data?.length ?? 0) === 0 || hasAwaitingSchedulePo)
   const preview = useGet<SourcingConfirmPreviewResponse>(needsConfirmPreview ? `${api}/sourcing-preview` : null, undefined, {
     staleTime: 0,
     retry: false,
   })
+  const queryClientForRefresh = useQueryClient()
+  useEffect(() => {
+    const refreshSourcing = () => {
+      void queryClientForRefresh.invalidateQueries({ queryKey: [`${api}/procurement-orders`] })
+      void queryClientForRefresh.invalidateQueries({ queryKey: [`${api}/sourcing-preview`] })
+    }
+    const onVis = () => {
+      if (document.visibilityState === 'visible') refreshSourcing()
+    }
+    window.addEventListener('focus', refreshSourcing)
+    document.addEventListener('visibilitychange', onVis)
+    return () => {
+      window.removeEventListener('focus', refreshSourcing)
+      document.removeEventListener('visibilitychange', onVis)
+    }
+  }, [api, queryClientForRefresh])
   const holding = useGet<HoldingResponse>(b.hasHolding ? `${api}/holding` : null, undefined, { retry: false })
   const remoteQuota = useGet<RemoteIntakeQuotaResponse>(canOrder ? `${api}/remote-intake-quota` : null, undefined, { retry: false })
   const [ordering, setOrdering] = useState(false)
@@ -1490,8 +1569,14 @@ export default function SourcingTab({ code, batch: b }: BatchTabProps) {
                     {o.scheduleStatus === 'Confirmed' && (o.scheduleArrivedAt
                       ? `QC đã có mặt tại trại lúc ${formatDateTime(o.scheduleArrivedAt)}`
                       : 'QC đã nhận lịch kiểm tại trại')}
-                    {o.scheduleStatus === 'PendingQcResponse' && 'Đang chờ QC xác nhận lịch hẹn'}
-                    {o.scheduleStatus === 'WaitingForQc' && 'Chưa có QC trống lịch — đang chờ Admin bố trí hoặc trại đổi khung giờ'}
+                    {o.scheduleStatus === 'PendingQcResponse' && (
+                      <>
+                        Chờ QC trả lời
+                        {o.scheduleResponseDueAt ? ` trước ${formatDateTime(o.scheduleResponseDueAt)}` : ''}
+                        {o.scheduleAttemptNo ? ` · lượt ${o.scheduleAttemptNo}/${o.scheduleMaxAutoAttempts ?? 3}` : ''}
+                      </>
+                    )}
+                    {o.scheduleStatus === 'WaitingForQc' && (o.scheduleWaitingDetail || 'Chưa có QC phù hợp. Admin đang bố trí QC')}
                     {o.scheduleStatus === 'IncidentReported' && `Đã báo sự cố: ${o.scheduleIncidentNote ?? 'chờ Admin xử lý'}`}
                     {o.scheduleStatus === 'Completed' && 'Đã hoàn thành lịch kiểm thực địa'}
                     {o.scheduleStatus === 'NotRequired' && 'Đã giải phóng lịch thực địa'}

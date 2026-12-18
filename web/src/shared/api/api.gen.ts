@@ -196,6 +196,18 @@ export interface AdminProfileSummary {
   approvedOperatorsCount: number
 }
 
+export interface AdminQcInspectorRegionsResponse {
+  qcUserId: number
+  fullName: string
+  email: string
+  items: QcRegionItemResponse[]
+}
+
+export interface AdminQcRegionsListResponse {
+  inspectors: AdminQcInspectorRegionsResponse[]
+  catalog: VnProvinceInfo[]
+}
+
 export interface AdminReassignPoQcRequest {
   reason: string
   scheduledDate?: string | null
@@ -2625,6 +2637,16 @@ export interface ProcurementOrderResponse {
   operatorRescheduleCount?: number
   scheduleArrivedAt?: string | null
   lateDeliveryDueAt?: string | null
+  creationSource?: string | null
+  scheduleConfirmedAt?: string | null
+  scheduleResponseDueAt?: string | null
+  scheduleAttemptNo?: number | null
+  scheduleMaxAutoAttempts?: number | null
+  scheduleWaitingReason?: string | null
+  scheduleWaitingDetail?: string | null
+  scheduleRoundKey?: string | null
+  priceValidUntil?: string | null
+  canReconfirmPrice?: boolean
 }
 
 export interface ProductionBatchResponse {
@@ -2748,6 +2770,22 @@ export interface QcProfileSummary {
   completedSiteVisitsCount: number
 }
 
+export interface QcRegionItemResponse {
+  qcInspectorRegionId: number
+  provinceCode: string
+  provinceName: string
+  approvalStatus: string
+  submittedAt: string
+  reviewedAt?: string | null
+  reviewNote?: string | null
+}
+
+export interface QcRegionsSelfResponse {
+  qcUserId: number
+  items: QcRegionItemResponse[]
+  catalog: VnProvinceInfo[]
+}
+
 export interface QcScheduleCheckInResponse {
   assignmentId: number
   poNo: string
@@ -2803,6 +2841,9 @@ export interface QcTaskResponse {
   previousScheduledSlotLabel?: string | null
   rescheduleReason?: string | null
   expiresAt?: string | null
+  responseDueAt?: string | null
+  attemptNo?: number | null
+  maxAutoAttempts?: number | null
 }
 
 export interface RailCameraLayoutDto {
@@ -3137,6 +3178,12 @@ export interface ReviewPayableAdjustmentRequest {
   rowVersion?: number | null
 }
 
+export interface ReviewQcRegionsRequest {
+  approve?: boolean
+  provinceCodes?: string[] | null
+  note?: string | null
+}
+
 export interface ReviewSupplierPaymentRequest {
   decision: string
   note?: string | null
@@ -3254,6 +3301,11 @@ export interface SessionResponse {
   failReason: string | null
   gradeAiTag?: string | null
   roeSign?: boolean | null
+}
+
+export interface SetQcRegionsRequest {
+  provinces?: string[]
+  note?: string | null
 }
 
 export interface SettlementBreakdown {
@@ -3533,6 +3585,19 @@ export interface SourcingConfirmPreviewResponse {
   receivingSiteAddress?: string | null
   availableSlots?: QcScheduleSlotOptionResponse[] | null
   recommendedSlotCode?: string | null
+  canConfirmDeliverySchedule?: boolean
+  canReconfirmPrice?: boolean
+  existingPoStatus?: string | null
+  scheduleVersion?: number
+  scheduleStatus?: string | null
+  waitingReason?: string | null
+  waitingDetail?: string | null
+  responseDueAt?: string | null
+  attemptNo?: number | null
+  maxAutoAttempts?: number | null
+  regionFilterEnabled?: boolean
+  siteProvinceCode?: string | null
+  siteProvinceName?: string | null
 }
 
 export interface SpecAvailability {
@@ -4025,6 +4090,11 @@ export interface VnPayUrlResponse {
   paymentUrl: string
   txnRef: string
   expiresAt: string
+}
+
+export interface VnProvinceInfo {
+  code: string
+  name: string
 }
 
 export interface WaterReadingMessage {

@@ -95,19 +95,36 @@ class _SourcingPageState extends ConsumerState<SourcingPage> {
   Future<void> _confirmSingleOrder() async {
     final preview = _preview;
     if (preview == null || _confirming) return;
+    final slot = _selectedSlot ?? preview.recommendedSlotCode;
+    final isAwaiting = preview.existingPoNo != null && preview.existingPoStatus == 'AwaitingSchedule';
+    if (isAwaiting && ((preview.expectedDeliveryDate ?? '').isEmpty || (slot ?? '').isEmpty)) return;
     setState(() => _confirming = true);
     try {
-      await ref.read(operatorExtendedRepositoryProvider).confirmProcurementOrder(
-        widget.batchCode,
-        termsVersion: preview.termsVersion,
-        scheduledSlotCode: _selectedSlot ?? preview.recommendedSlotCode,
-        siteId: preview.receivingSiteId,
-        idempotencyKey: _confirmIdemKey,
-      );
+      final repo = ref.read(operatorExtendedRepositoryProvider);
+      if (isAwaiting) {
+        await repo.scheduleOrder(
+          preview.existingPoNo!,
+          scheduledDate: preview.expectedDeliveryDate!,
+          scheduledSlotCode: slot!,
+          siteId: preview.receivingSiteId,
+          expectedScheduleVersion: preview.scheduleVersion,
+          idempotencyKey: _confirmIdemKey,
+        );
+      } else {
+        await repo.confirmProcurementOrder(
+          widget.batchCode,
+          termsVersion: preview.termsVersion,
+          scheduledSlotCode: slot,
+          siteId: preview.receivingSiteId,
+          idempotencyKey: _confirmIdemKey,
+        );
+      }
       if (!mounted) return;
       setState(() => _confirming = false);
       await _load();
-      if (mounted) showAppToast(context, 'Đã xác nhận lập đơn mua nguồn duy nhất.');
+      if (mounted) {
+        showAppToast(context, isAwaiting ? 'Đã xác nhận lịch giao cua và phân QC.' : 'Đã xác nhận đơn mua nguồn.');
+      }
     } catch (e) {
       if (!mounted) return;
       setState(() => _confirming = false);
@@ -122,7 +139,7 @@ class _SourcingPageState extends ConsumerState<SourcingPage> {
     final currentPurpose = isReplacement ? 'Replacement' : 'Initial';
     final samePurpose = order.schedulePurpose == null || order.schedulePurpose == currentPurpose;
     final isConfirmedReschedule = samePurpose && order.scheduleStatus == 'Confirmed';
-    final hasPendingProposal = order.pendingScheduleStatus == 'Pending';
+    final hasPendingProposal = order.pendingScheduleStatus == 'PendingQcResponse';
     final usedReschedule = isConfirmedReschedule && order.operatorRescheduleCount >= 1;
     final idemKey = 'mob-sched-${order.poNo}-${DateTime.now().millisecondsSinceEpoch}';
 
@@ -243,28 +260,39 @@ class _SourcingPageState extends ConsumerState<SourcingPage> {
                       const SizedBox(height: 8),
                     ],
                     if (samePurpose && order.scheduleStatus == 'WaitingForQc') ...[
-                      OutlinedButton.icon(
-                        onPressed: busy
-                            ? null
-                            : () async {
-                                setModal(() {
-                                  busy = true;
-                                  err = null;
-                                });
-                                try {
-                                  await repo.retryAssignPoQc(order.poNo);
-                                  if (ctx.mounted) Navigator.of(ctx).pop(true);
-                                } catch (e) {
+                      if ((order.scheduleWaitingDetail ?? '').isNotEmpty) ...[
+                        Text(
+                          order.scheduleWaitingDetail!,
+                          style: const TextStyle(color: AppColors.danger, fontSize: 12.5),
+                        ),
+                        const SizedBox(height: 6),
+                      ],
+                      if (order.scheduleWaitingReason != 'MaxAttemptsReached' &&
+                          order.scheduleWaitingReason != 'UrgentWindow' &&
+                          order.scheduleWaitingReason != 'InsufficientBusinessTime') ...[
+                        OutlinedButton.icon(
+                          onPressed: busy
+                              ? null
+                              : () async {
                                   setModal(() {
-                                    busy = false;
-                                    err = apiErrorMessage(e);
+                                    busy = true;
+                                    err = null;
                                   });
-                                }
-                              },
-                        icon: const Icon(Icons.refresh_rounded, size: 18),
-                        label: const Text('Thử phân QC lại cho khung giờ đang giữ'),
-                      ),
-                      const SizedBox(height: 8),
+                                  try {
+                                    await repo.retryAssignPoQc(order.poNo);
+                                    if (ctx.mounted) Navigator.of(ctx).pop(true);
+                                  } catch (e) {
+                                    setModal(() {
+                                      busy = false;
+                                      err = apiErrorMessage(e);
+                                    });
+                                  }
+                                },
+                          icon: const Icon(Icons.refresh_rounded, size: 18),
+                          label: const Text('Thử phân QC lại cho khung giờ đang giữ'),
+                        ),
+                        const SizedBox(height: 8),
+                      ],
                     ],
                     if (usedReschedule && !hasPendingProposal) ...[
                       const Text(
@@ -988,67 +1016,83 @@ class _SourcingPageState extends ConsumerState<SourcingPage> {
                   Fact(isV2 ? 'Đạt · Chờ' : 'Đạt đầu vào', isV2 ? '$received đạt · $pendingBatch chờ' : '$received con', color: palette.success),
                 ],
               ),
-              if (isV2 && canOrder && orders.isEmpty && _preview != null) ...[
+              if (isV2 &&
+                  canOrder &&
+                  _preview != null &&
+                  (orders.isEmpty || orders.any((o) => o.status == 'AwaitingSchedule'))) ...[
                 const SizedBox(height: 12),
-                AppCard(
-                  child: Column(
-                    crossAxisAlignment: CrossAxisAlignment.stretch,
-                    children: [
-                      Text('Xác nhận mua nguồn', style: Theme.of(context).textTheme.titleMedium),
-                      const SizedBox(height: 8),
-                      KeyValueList(
-                        rows: [
-                          ('Nhà cung cấp duy nhất', _preview!.supplierName ?? '—'),
-                          ('Số con đặt mua', '${_preview!.fundedQuantity} con'),
-                          (
-                            'Cỡ cua đầu vào',
-                            _preview!.minWeightG != null && _preview!.maxWeightG != null
-                                ? '${_preview!.minWeightG}–${_preview!.maxWeightG} g (TB ${_preview!.representativeWeightG ?? '—'} g)'
-                                : (_preview!.inputWeightBracketId ?? '—'),
+                Builder(
+                  builder: (context) {
+                    final preview = _preview!;
+                    final isAwaiting = preview.existingPoStatus == 'AwaitingSchedule' && preview.existingPoNo != null;
+                    final chosenSlot = _selectedSlot ?? preview.recommendedSlotCode;
+                    final canSubmit = isAwaiting
+                        ? (preview.canConfirmDeliverySchedule && (chosenSlot ?? '').isNotEmpty && (preview.expectedDeliveryDate ?? '').isNotEmpty)
+                        : preview.canConfirm;
+                    return AppCard(
+                      child: Column(
+                        crossAxisAlignment: CrossAxisAlignment.stretch,
+                        children: [
+                          Text(
+                            isAwaiting ? 'Lịch giao cua nguồn · ${preview.existingPoNo}' : 'Lịch giao cua nguồn',
+                            style: Theme.of(context).textTheme.titleMedium,
                           ),
-                          ('Đơn giá đầu vào', '${formatVnd(_preview!.pricePerKgVnd)}/kg'),
-                          ('Khối lượng ước tính', formatNumber(_preview!.estimatedWeightKg, 'kg')),
-                          ('Ngân sách cua đầu vào', formatVnd(_preview!.seedBudgetVnd)),
-                          if ((_preview!.expectedDeliveryDate ?? '').isNotEmpty)
-                            ('Ngày giao dự kiến', _preview!.expectedDeliveryDate!),
-                          if ((_preview!.receivingSiteName ?? '').isNotEmpty)
-                            (
-                              'Địa điểm nhận',
-                              '${_preview!.receivingSiteName}${(_preview!.receivingSiteAddress ?? '').isNotEmpty ? ' — ${_preview!.receivingSiteAddress}' : ''}',
+                          const SizedBox(height: 8),
+                          KeyValueList(
+                            rows: [
+                              ('Nhà cung cấp duy nhất', preview.supplierName ?? '—'),
+                              ('Số con được cấp vốn', '${preview.fundedQuantity} con'),
+                              (
+                                'Cỡ cua đầu vào',
+                                preview.minWeightG != null && preview.maxWeightG != null
+                                    ? '${preview.minWeightG}–${preview.maxWeightG} g (TB ${preview.representativeWeightG ?? '—'} g)'
+                                    : (preview.inputWeightBracketId ?? '—'),
+                              ),
+                              ('Đơn giá đầu vào', '${formatVnd(preview.pricePerKgVnd)}/kg'),
+                              ('Khối lượng ước tính', formatNumber(preview.estimatedWeightKg, 'kg')),
+                              ('Ngân sách mua nguồn', formatVnd(preview.seedBudgetVnd)),
+                              if ((preview.expectedDeliveryDate ?? '').isNotEmpty)
+                                ('Ngày giao dự kiến', preview.expectedDeliveryDate!),
+                              if ((preview.receivingSiteName ?? '').isNotEmpty)
+                                (
+                                  'Địa điểm nhận',
+                                  '${preview.receivingSiteName}${(preview.receivingSiteAddress ?? '').isNotEmpty ? ' — ${preview.receivingSiteAddress}' : ''}',
+                                ),
+                              ('Thời hạn giao bù', '${preview.replacementWindowHours} giờ'),
+                              ('Hạn công nợ vựa', '${preview.creditDays} ngày'),
+                            ],
+                          ),
+                          if (preview.availableSlots.isNotEmpty) ...[
+                            const SizedBox(height: 10),
+                            Text('Khung giờ QC kiểm tại trại', style: Theme.of(context).textTheme.labelLarge),
+                            const SizedBox(height: 6),
+                            Wrap(
+                              spacing: 8,
+                              runSpacing: 6,
+                              children: [
+                                for (final slot in preview.availableSlots)
+                                  ChoiceChip(
+                                    label: Text(slot.available ? slot.label : '${slot.label} (${slot.unavailableReason ?? 'Hết QC'})'),
+                                    selected: chosenSlot == slot.slotCode,
+                                    onSelected: slot.available ? (_) => setState(() => _selectedSlot = slot.slotCode) : null,
+                                  ),
+                              ],
                             ),
-                          ('Thời hạn giao bù', '${_preview!.replacementWindowHours} giờ'),
-                          ('Hạn công nợ vựa', '${_preview!.creditDays} ngày'),
+                          ],
+                          if (!canSubmit && (preview.blockedReason ?? '').isNotEmpty) ...[
+                            const SizedBox(height: 8),
+                            Text(preview.blockedReason!, style: TextStyle(color: palette.danger)),
+                          ],
+                          const SizedBox(height: 12),
+                          FilledButton.icon(
+                            onPressed: (!canSubmit || _confirming) ? null : _confirmSingleOrder,
+                            icon: const Icon(Icons.check_circle_outline_rounded, size: 18),
+                            label: Text(_confirming ? 'Đang xác nhận…' : 'Xác nhận lịch giao cua'),
+                          ),
                         ],
                       ),
-                      if (_preview!.availableSlots.isNotEmpty) ...[
-                        const SizedBox(height: 10),
-                        Text('Khung giờ QC kiểm tại trại', style: Theme.of(context).textTheme.labelLarge),
-                        const SizedBox(height: 6),
-                        Wrap(
-                          spacing: 8,
-                          runSpacing: 6,
-                          children: [
-                            for (final slot in _preview!.availableSlots)
-                              ChoiceChip(
-                                label: Text(slot.label),
-                                selected: (_selectedSlot ?? _preview!.recommendedSlotCode) == slot.slotCode,
-                                onSelected: slot.available ? (_) => setState(() => _selectedSlot = slot.slotCode) : null,
-                              ),
-                          ],
-                        ),
-                      ],
-                      if (!_preview!.canConfirm && (_preview!.blockedReason ?? '').isNotEmpty) ...[
-                        const SizedBox(height: 8),
-                        Text(_preview!.blockedReason!, style: TextStyle(color: palette.danger)),
-                      ],
-                      const SizedBox(height: 12),
-                      FilledButton.icon(
-                        onPressed: (!_preview!.canConfirm || _confirming) ? null : _confirmSingleOrder,
-                        icon: const Icon(Icons.check_circle_outline_rounded, size: 18),
-                        label: Text(_confirming ? 'Đang xác nhận…' : 'Xác nhận mua'),
-                      ),
-                    ],
-                  ),
+                    );
+                  },
                 ),
               ],
               if (_payables != null && _payables!.sourcingTermsVersion == 2) ...[
@@ -1125,7 +1169,7 @@ class _SourcingPageState extends ConsumerState<SourcingPage> {
                               Row(
                                 children: [
                                   Expanded(child: Text(o.supplierName, style: Theme.of(context).textTheme.titleMedium)),
-                                  StatusPill(kind: 'procurementOrder', value: o.status),
+                                  StatusPill(kind: 'procurement', value: o.status),
                                 ],
                               ),
                               const SizedBox(height: 4),
@@ -1150,13 +1194,18 @@ class _SourcingPageState extends ConsumerState<SourcingPage> {
                                     ),
                                   if (isV2 && (o.scheduleStatus ?? '').isNotEmpty)
                                     ('Trạng thái lịch QC', statusLabel('scheduleStatus', o.scheduleStatus)),
+                                  if (isV2 && o.scheduleStatus == 'PendingQcResponse' && o.scheduleResponseDueAt != null)
+                                    (
+                                      'Hạn QC phản hồi',
+                                      'trước ${formatTime(o.scheduleResponseDueAt!)} ${formatDate(o.scheduleResponseDueAt!)}${o.scheduleAttemptNo != null ? ' · lượt ${o.scheduleAttemptNo}/${o.scheduleMaxAutoAttempts ?? 3}' : ''}',
+                                    ),
                                   if (isV2 && (o.scheduledQcResponseStatus ?? '').isNotEmpty)
                                     ('Phản hồi QC', statusLabel('scheduleResponse', o.scheduledQcResponseStatus)),
                                   if (isV2 && (o.scheduleSiteName ?? '').isNotEmpty)
                                     ('Địa điểm kiểm', o.scheduleSiteName!),
                                   if (isV2 && o.scheduleArrivedAt != null)
                                     ('QC có mặt lúc', '${formatTime(o.scheduleArrivedAt!)} ${formatDate(o.scheduleArrivedAt!)}'),
-                                  if (isV2 && o.pendingScheduleStatus == 'Pending' && (o.pendingScheduleDate ?? '').isNotEmpty)
+                                  if (isV2 && o.pendingScheduleStatus == 'PendingQcResponse' && (o.pendingScheduleDate ?? '').isNotEmpty)
                                     (
                                       'Đề nghị đổi lịch (chờ QC)',
                                       '${o.pendingScheduleDate!} · ${o.pendingScheduleSlotLabel ?? o.pendingScheduleSlotCode ?? ''}',
@@ -1168,6 +1217,13 @@ class _SourcingPageState extends ConsumerState<SourcingPage> {
                                   if (o.isShortClosed) ('Trạng thái đơn', 'Đã chốt thiếu'),
                                 ],
                               ),
+                              if (isV2 && o.scheduleStatus == 'WaitingForQc' && (o.scheduleWaitingDetail ?? '').isNotEmpty) ...[
+                                const SizedBox(height: 6),
+                                Text(
+                                  o.scheduleWaitingDetail!,
+                                  style: TextStyle(color: palette.danger, fontSize: 12.5),
+                                ),
+                              ],
                               if (isV2 && (o.scheduleIncidentNote ?? '').isNotEmpty) ...[
                                 const SizedBox(height: 6),
                                 Text(

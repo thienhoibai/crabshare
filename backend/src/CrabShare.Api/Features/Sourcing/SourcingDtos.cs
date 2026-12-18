@@ -100,7 +100,20 @@ public sealed record SourcingConfirmPreviewResponse(
     string? ReceivingSiteName = null,
     string? ReceivingSiteAddress = null,
     IReadOnlyList<QcScheduleSlotOptionResponse>? AvailableSlots = null,
-    string? RecommendedSlotCode = null);
+    string? RecommendedSlotCode = null,
+    bool CanConfirmDeliverySchedule = false,
+    bool CanReconfirmPrice = false,
+    string? ExistingPoStatus = null,
+    int ScheduleVersion = 0,
+    string? ScheduleStatus = null,
+    string? WaitingReason = null,
+    string? WaitingDetail = null,
+    DateTimeOffset? ResponseDueAt = null,
+    int? AttemptNo = null,
+    int? MaxAutoAttempts = null,
+    bool RegionFilterEnabled = false,
+    string? SiteProvinceCode = null,
+    string? SiteProvinceName = null);
 
 public sealed class ConfirmProcurementOrderRequest
 {
@@ -190,7 +203,11 @@ public sealed record ProcurementOrderResponse(string PoNo, string BatchCode, lon
     int AvailableToReceiveCount = 0, string? LastOriginRegion = null,
     DateOnly? PendingScheduleDate = null, string? PendingScheduleSlotCode = null, string? PendingScheduleSlotLabel = null,
     string? PendingScheduleStatus = null, DateTimeOffset? PendingScheduleExpiresAt = null, string? PendingScheduleReason = null,
-    int OperatorRescheduleCount = 0, DateTimeOffset? ScheduleArrivedAt = null, DateTimeOffset? LateDeliveryDueAt = null);
+    int OperatorRescheduleCount = 0, DateTimeOffset? ScheduleArrivedAt = null, DateTimeOffset? LateDeliveryDueAt = null,
+    string? CreationSource = null, DateTimeOffset? ScheduleConfirmedAt = null, DateTimeOffset? ScheduleResponseDueAt = null,
+    int? ScheduleAttemptNo = null, int? ScheduleMaxAutoAttempts = null, string? ScheduleWaitingReason = null,
+    string? ScheduleWaitingDetail = null, string? ScheduleRoundKey = null, DateOnly? PriceValidUntil = null,
+    bool CanReconfirmPrice = false);
 
 public sealed record GoodsReceiptResponse(string ReceiptNo, string PoNo, string LotCode, string OriginRegion, DateOnly HarvestedOn,
     int DeclaredCount, decimal? DeclaredWeightKg, DateTimeOffset ReceivedAt, string Status, int AcceptedCount, int RejectedCount,

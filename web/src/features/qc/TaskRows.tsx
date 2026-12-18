@@ -1,12 +1,12 @@
 /* Hàng việc dùng chung cho trang /qc và ba trang danh sách theo loại việc. Mỗi hàng dẫn tới đúng trang làm việc:
    lịch hẹn trước giao → nhận/từ chối lịch trên PO, kiểm đầu vào → phiếu nhận, duyệt phân hạng → hàng chờ Lô, thăm trại → biên bản. */
-import { useState, type ReactNode } from 'react'
+import { useEffect, useState, type ReactNode } from 'react'
 import { useMutation, useQueryClient } from '@tanstack/react-query'
 import { Check, ClipboardCheck, MapPin, Ruler, ShieldCheck, X } from '../../shared/ui/icons'
 import type { BatchGradingSummary, QcScheduleRespondResponse, QcTaskResponse, RespondQcScheduleRequest } from '../../shared/api/api.gen'
 import {
   Field, OpBadge, OpBtn, OpConfirm, OpEmpty, OpError, OpHeading, OpLoading, OpMeter, OpNote, OpPanel, OpRow, QueryView,
-  StatusBadge, TextArea, errorMessage, formatDate, label, toast, useGet, http,
+  StatusBadge, TextArea, errorMessage, formatDate, formatDateTime, label, toast, useGet, http,
 } from '../../shared/ui/console'
 import { isPoScheduleTask, newestFirst, receiptHref, useBatchHead, useIncomingReceipts, useQcTasks, type ReceiptTask } from './qc'
 
@@ -21,7 +21,34 @@ export function ScheduleRow({ task }: { task: QcTaskResponse }) {
   const head = useBatchHead(task.batchCode)
   const [declining, setDeclining] = useState(false)
   const [reason, setReason] = useState('')
+  const [nowMs, setNowMs] = useState(() => Date.now())
   const isReschedule = task.targetType === 'ProcurementOrderReschedule'
+  const dueIso = task.responseDueAt ?? task.expiresAt ?? null
+  const isExpired = Boolean(dueIso && nowMs >= new Date(dueIso).getTime())
+
+  useEffect(() => {
+    const onFocus = () => {
+      setNowMs(Date.now())
+      void queryClient.invalidateQueries({ queryKey: ['/api/qc/tasks'] })
+    }
+    const id = window.setInterval(() => setNowMs(Date.now()), 15_000)
+    window.addEventListener('focus', onFocus)
+    return () => {
+      window.clearInterval(id)
+      window.removeEventListener('focus', onFocus)
+    }
+  }, [queryClient])
+
+  useEffect(() => {
+    if (!dueIso) return
+    const msLeft = new Date(dueIso).getTime() - Date.now()
+    if (msLeft <= 0 || msLeft > 3_600_000) return
+    const t = window.setTimeout(() => {
+      setNowMs(Date.now())
+      void queryClient.invalidateQueries({ queryKey: ['/api/qc/tasks'] })
+    }, msLeft + 500)
+    return () => window.clearTimeout(t)
+  }, [dueIso, queryClient])
   const respond = useMutation({
     mutationFn: async (body: RespondQcScheduleRequest) =>
       (await http.post<QcScheduleRespondResponse>(`/api/qc/assignments/${task.assignmentId}/respond`, body)).data,
@@ -68,13 +95,23 @@ export function ScheduleRow({ task }: { task: QcTaskResponse }) {
         <div className="op-stack" style={{ gap: 4, flex: '1 1 260px' }}>
           <div className="op-inline" style={{ flexWrap: 'wrap', gap: 8 }}>
             <b className="op-mono">{isReschedule ? `Đề nghị đổi lịch · ${task.poNo ?? `PO #${task.targetId}`}` : (task.poNo ?? `PO #${task.targetId}`)}</b>
-            <StatusBadge kind="scheduleResponse" value={task.responseStatus ?? 'Pending'} />
+            <StatusBadge kind="scheduleResponse" value={isExpired && (task.responseStatus ?? 'Pending') === 'Pending' ? 'TimedOut' : (task.responseStatus ?? 'Pending')} />
+            {!isReschedule && task.attemptNo != null && (
+              <OpBadge tone="info">Lượt {task.attemptNo}/{task.maxAutoAttempts ?? 3}</OpBadge>
+            )}
             {task.arrivedAt && <OpBadge tone="ok">Đã có mặt tại trại</OpBadge>}
             {task.supplierName && <span className="rd-muted">{task.supplierName}</span>}
           </div>
           <div>
             Lô {task.batchCode}{head.data ? ` · ${head.data.title}` : ''}
           </div>
+          {dueIso && (task.responseStatus ?? 'Pending') === 'Pending' && (
+            <small className={isExpired ? 'op-danger' : 'rd-muted'}>
+              {isExpired
+                ? `Đã quá hạn phản hồi lúc ${formatDateTime(dueIso)} — hệ thống đang chuyển người khác.`
+                : `Hạn phản hồi trước ${formatDateTime(dueIso)}`}
+            </small>
+          )}
           {isReschedule && task.previousScheduledDate && (
             <small className="rd-muted">
               Lịch cũ: {formatDate(task.previousScheduledDate)} {task.previousScheduledSlotLabel ?? ''}
@@ -95,7 +132,7 @@ export function ScheduleRow({ task }: { task: QcTaskResponse }) {
             <OpBtn
               type="button"
               sm
-              disabled={respond.isPending}
+              disabled={respond.isPending || isExpired}
               onClick={() => respond.mutate({ decision: 'Accept', scheduleVersion: ver })}
             >
               <Check size={14} /> {isReschedule ? 'Nhận lịch mới' : 'Nhận lịch'}
@@ -104,7 +141,7 @@ export function ScheduleRow({ task }: { task: QcTaskResponse }) {
               type="button"
               sm
               variant="outline"
-              disabled={respond.isPending}
+              disabled={respond.isPending || isExpired}
               onClick={() => { respond.reset(); setDeclining(true) }}
             >
               <X size={14} /> Từ chối

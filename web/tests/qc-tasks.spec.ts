@@ -184,6 +184,9 @@ test('lịch kiểm đơn mua nguồn V2 hiển thị trước khi có phiếu n
     supplierName: 'Vựa cua Long Bình',
     inspectionMode: 'OnSite',
     location: taskIncoming.location,
+    responseDueAt: new Date(Date.now() + 2 * 3600 * 1000).toISOString(),
+    attemptNo: 2,
+    maxAutoAttempts: 3,
   }
   api.get('/api/qc/tasks', [poScheduleTask])
   api.get(`/api/batches/${batchIncoming.batchCode}/goods-receipts`, [])
@@ -203,6 +206,8 @@ test('lịch kiểm đơn mua nguồn V2 hiển thị trước khi có phiếu n
   await page.goto('/qc')
   const main = page.getByRole('main')
   await expect(main.getByText('PO-V2-01')).toBeVisible()
+  await expect(main.getByText('Lượt 2/3')).toBeVisible()
+  await expect(main.getByText(/Hạn phản hồi trước/)).toBeVisible()
   await expect(main.getByText(/08:00–10:00/)).toBeVisible()
   await expect(main.getByText(/Dự kiến 40 con/)).toBeVisible()
 
