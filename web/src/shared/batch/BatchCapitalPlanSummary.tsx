@@ -2,6 +2,7 @@ import { useState } from 'react'
 import { OpNote, formatVnd } from '../ui/console'
 import {
   COST_BEHAVIOR_LABEL,
+  MIN_FEED_PRICE_PEERS,
   PAYOUT_MODE_LABEL,
   type CapitalPlanSummaryResponse,
 } from './capitalPlanTypes'
@@ -29,6 +30,8 @@ export function BatchCapitalPlanSummary({
 }: BatchCapitalPlanSummaryProps) {
   const [scenario, setScenario] = useState<'target' | 'min'>(defaultScenario)
   const active = scenario === 'min' ? summary.minViableScenario : summary.targetScenario
+  const feed = summary.feedPlan
+  const feedKg = feed ? Math.round((feed.quantityKg * active.crabs * 10) / Math.max(1, summary.targetScenario.crabs)) / 10 : 0
   const hideContact = audience === 'investor' || audience === 'public'
   const total = Math.max(1, active.seedAmount + active.feedAmount + active.utilitiesAmount + active.contingencyAmount)
 
@@ -92,6 +95,16 @@ export function BatchCapitalPlanSummary({
             </li>
           ))}
         </ul>
+        {feed && (
+          <p className="cps-feed">
+            <b>Thức ăn tươi:</b> {feedKg.toLocaleString('vi-VN')} kg × {formatVnd(feed.unitPriceVnd)}/kg, khoảng{' '}
+            {formatVnd(feed.perCrabPerDayVnd)}/con/ngày. Máy tính theo {feed.dailyPct.toLocaleString('vi-VN')}% khối lượng cua mỗi ngày trong{' '}
+            {feed.fundedDays} ngày{feed.investorSaleDays > 0 && `, gồm ${feed.investorSaleDays} ngày bán đầu`}.
+            {feed.peerMedianPriceVnd != null && feed.peerBatchCount >= MIN_FEED_PRICE_PEERS && (
+              <> Mốc so sánh: giá giữa của {feed.peerBatchCount} lô đã duyệt là {formatVnd(feed.peerMedianPriceVnd)}/kg.</>
+            )}
+          </p>
+        )}
       </div>
 
       <div className="cps-rules" aria-label="Quy tắc giải ngân theo rổ chi phí">

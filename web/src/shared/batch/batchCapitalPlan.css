@@ -123,6 +123,13 @@
   color: var(--muted);
 }
 
+.cps-feed {
+  margin: 0;
+  font-size: 13px;
+  line-height: 1.55;
+  color: var(--fg);
+}
+
 .cps-rules {
   display: grid;
   gap: 10px;

@@ -12,6 +12,8 @@ export interface ParameterMeta {
   max: number
   integer?: boolean
   help: string
+  /** Câu báo riêng khi nhập ngoài khoảng, dùng khi khoảng đó có nguồn tài liệu. */
+  outOfRange?: (value: string) => string
 }
 
 export const PARAMETER_GROUPS = ['Góp vốn', 'Đặt trước', 'Mua nguồn & Công nợ', 'Định mức chi phí', 'Khiếu nại', 'Cảnh báo', 'Thiết bị']
@@ -37,15 +39,17 @@ export const PARAMETER_META: Record<string, ParameterMeta> = {
   CalibrationPeriodDays: { group: 'Thiết bị', name: 'Kỳ hiệu chuẩn thiết bị', unit: 'ngày', min: 1, max: 365, help: 'Thiết bị đo phải hiệu chuẩn lại trong kỳ này.' }, // BR-225, BR-229
   AiConfidenceThreshold: { group: 'Thiết bị', name: 'Ngưỡng tin cậy của AI đo mai', unit: '', min: 0, max: 1, help: 'Từ 0 đến 1. Thấp hơn ngưỡng thì đo tay.' }, // BR-153, BR-226
   FeedPctMinPerDay: { group: 'Định mức chi phí', name: 'Khẩu phần thức ăn tối thiểu chuẩn', unit: '%', min: 0.5, max: 10, help: 'Tỷ lệ thức ăn tối thiểu (% khối lượng đàn/ngày); thấp hơn mức này cần giải trình.' },
-  FeedPctDefaultPerDay: { group: 'Định mức chi phí', name: 'Khẩu phần thức ăn tự tính mặc định', unit: '%', min: 1, max: 10, help: 'Tỷ lệ % khối lượng đàn/ngày dùng để tự tính lượng thức ăn cả vụ.' },
+  FeedPctDefaultPerDay: { group: 'Định mức chi phí', name: 'Mức thức ăn tươi mỗi ngày', unit: '%', min: 5, max: 10, help: 'Máy lấy mức này để tính số kg thức ăn khi người nuôi tạo lô. Chỉ đặt từ 5 đến 10% theo tài liệu FAO (7–10%) và Đại học Cần Thơ (5–10%).', outOfRange: (v) => `Mức ${v}% nằm ngoài khoảng 5–10% theo tài liệu FAO và Đại học Cần Thơ.` },
   FeedPctMaxPerDay: { group: 'Định mức chi phí', name: 'Khẩu phần thức ăn tối đa chuẩn', unit: '%', min: 2, max: 15, help: 'Mức trần chuẩn (% khối lượng đàn/ngày); vượt mức này phải nhập căn cứ giải trình.' },
   FeedPctHardCapPerDay: { group: 'Định mức chi phí', name: 'Trần sinh học chặn cứng thức ăn', unit: '%', min: 5, max: 20, help: 'Ngưỡng chặn cứng (% khối lượng đàn/ngày); vượt mức này hệ thống từ chối lưu.' },
-  FeedUnitPriceRefVnd: { group: 'Định mức chi phí', name: 'Đơn giá thức ăn tham chiếu', unit: 'đ', min: 5_000, max: 200_000, help: 'Đơn giá tham chiếu (đ/kg) dùng tự tính và so sánh độ lệch giá thức ăn.' },
-  FeedUnitPriceHardMaxVnd: { group: 'Định mức chi phí', name: 'Trần đơn giá thức ăn chặn cứng', unit: 'đ', min: 20_000, max: 500_000, help: 'Mức giá tối đa cho phép (đ/kg); vượt mức này hệ thống từ chối lưu.' },
+  FeedUnitPriceRefVnd: { group: 'Định mức chi phí', name: 'Giá thức ăn để so sánh lô cũ', unit: 'đ', min: 5_000, max: 200_000, help: 'Chỉ dùng cho lô cũ nhập tổng tiền thức ăn. Lô mới so với giá giữa của các lô đã duyệt.' },
+  FeedUnitPriceHardMaxVnd: { group: 'Định mức chi phí', name: 'Giá tối đa của 1 kg thức ăn tươi', unit: 'đ', min: 20_000, max: 500_000, integer: true, help: 'Người nuôi nhập giá cao hơn mức này thì không lưu được. Lô đã mở gọi vốn giữ mức cũ.' },
   UtilitiesRateDefaultVnd: { group: 'Định mức chi phí', name: 'Định mức điện, nước RAS mặc định', unit: 'đ', min: 100, max: 20_000, help: 'Chi phí điện nước RAS chuẩn (đ/hộp/ngày) dùng tự tính và làm mốc đối chiếu.' },
   UtilitiesRateHardMaxVnd: { group: 'Định mức chi phí', name: 'Trần điện, nước RAS chặn cứng', unit: 'đ', min: 500, max: 50_000, help: 'Chi phí điện nước tối đa (đ/hộp/ngày); vượt mức này hệ thống từ chối lưu.' },
-  CostDeviationYellowPct: { group: 'Định mức chi phí', name: 'Ngưỡng vàng lệch định mức giá thức ăn & điện nước', unit: '%', min: 5, max: 100, help: 'Vượt quá % này so với đơn giá thức ăn tham chiếu hoặc định mức điện, nước RAS sẽ gắn cờ Vàng và bắt buộc nhập căn cứ giải trình.' },
-  CostDeviationRedPct: { group: 'Định mức chi phí', name: 'Ngưỡng đỏ (rủi ro cao) vượt định mức giá thức ăn & điện nước', unit: '%', min: 10, max: 200, help: 'Vượt quá % này so với đơn giá thức ăn tham chiếu hoặc định mức điện, nước RAS sẽ gắn cờ Đỏ để Quản trị kiểm tra kỹ trước khi duyệt Lô.' },
+  CostDeviationYellowPct: { group: 'Định mức chi phí', name: 'Ngưỡng vàng lệch định mức giá thức ăn & điện nước', unit: '%', min: 5, max: 100, help: 'Giá thức ăn lệch quá mức này so với giá giữa của các lô đã duyệt thì nhắc Quản trị. Điện, nước vượt quá mức này so với định mức thì người nuôi phải ghi lý do.' },
+  CostDeviationRedPct: { group: 'Định mức chi phí', name: 'Ngưỡng đỏ (rủi ro cao) vượt định mức giá thức ăn & điện nước', unit: '%', min: 10, max: 200, help: 'Điện, nước vượt quá mức này so với định mức thì gắn cờ Đỏ để Quản trị kiểm tra kỹ trước khi duyệt Lô.' },
+  SaleDays: { group: 'Định mức chi phí', name: 'Số ngày bán của mỗi lô gọi vốn', unit: 'ngày', min: 1, max: 60, integer: true, help: 'Tính từ lúc lô bắt đầu bán sau thu hoạch. Người nuôi không chọn được. Áp dụng cho lô tạo hoặc sửa sau ngày hiệu lực.' },
+  InvestorSaleDays: { group: 'Định mức chi phí', name: 'Số ngày bán đầu do vốn góp trả', unit: 'ngày', min: 0, max: 60, integer: true, help: 'Vốn góp trả thức ăn và điện, nước trong các ngày bán này. Từ ngày kế tiếp người nuôi tự trả.' },
   SupplierReplacementWindowHours: { group: 'Mua nguồn & Công nợ', name: 'Thời hạn vựa giao bù khi thiếu cua đạt', unit: 'giờ', min: 1, max: 168, integer: true, help: 'Thời gian tối đa để vựa giao bù phần còn thiếu sau lần nghiệm thu thiếu đầu tiên (đơn vị giờ nguyên).' },
   SupplierCreditDays: { group: 'Mua nguồn & Công nợ', name: 'Hạn thanh toán công nợ vựa mặc định', unit: 'ngày', min: 1, max: 365, integer: true, help: 'Số ngày cho phép thanh toán công nợ vựa sau mỗi phiếu nghiệm thu hoàn tất (đơn vị ngày nguyên).' },
   SupplierPayableReminderDays: { group: 'Mua nguồn & Công nợ', name: 'Nhắc công nợ vựa trước hạn', unit: 'ngày', min: 0, max: 30, integer: true, help: 'Số ngày trước hạn để gắn cờ sắp đến hạn công nợ nhà cung cấp.' },

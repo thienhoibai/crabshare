@@ -936,6 +936,8 @@ export interface CostNormConfigResponse {
   utilitiesRateHardMaxVnd: number
   deviationYellowPct: number
   deviationRedPct: number
+  saleDays: number
+  investorSaleDays: number
 }
 
 export interface CostPlanAssessmentResponse {

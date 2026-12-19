@@ -135,24 +135,13 @@ export interface CostNormConfig {
   utilitiesRateHardMaxVnd: number
   deviationYellowPct: number
   deviationRedPct: number
+  /** Số ngày bán của mỗi lô. */
+  saleDays: number
+  /** Số ngày bán đầu mà vốn góp trả thức ăn và điện nước; từ ngày kế tiếp người nuôi tự trả. */
+  investorSaleDays: number
 }
 
 export const DEFAULT_INPUT_WEIGHT_BRACKET_ID: InputWeightBracketId = '200-250'
-export const DEFAULT_FEED_UNIT_PRICE_VND = 35_000
-export const DEFAULT_UTILITIES_RATE_PER_BOX_DAY = 1_000
-
-export const DEFAULT_COST_NORM_CONFIG: CostNormConfig = {
-  feedPctMinPerDay: 3,
-  feedPctDefaultPerDay: 5,
-  feedPctMaxPerDay: 8,
-  feedPctHardCapPerDay: 10,
-  feedUnitPriceRefVnd: DEFAULT_FEED_UNIT_PRICE_VND,
-  feedUnitPriceHardMaxVnd: 120_000,
-  utilitiesRateDefaultVnd: DEFAULT_UTILITIES_RATE_PER_BOX_DAY,
-  utilitiesRateHardMaxVnd: 5_000,
-  deviationYellowPct: 20,
-  deviationRedPct: 40,
-}
 
 export function inputWeightBracketById(
   id: string | null | undefined,

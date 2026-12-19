@@ -19,7 +19,9 @@ public static class CapitalDisbursementRuleBuilder
         IReadOnlyList<StandardCostItem> items,
         IReadOnlyList<BatchSourcingPlan> sourcingPlans,
         CapitalPolicyResponse policy,
-        bool maskSupplierContact)
+        bool maskSupplierContact,
+        CostNormConfigResponse? norms = null,
+        FeedPricePeers? feedPeers = null)
     {
         var plannedQty = Math.Max(1, batch.SeedQuantity);
         var minCrabs = batch.MinPlannedQuantity is { } mq
@@ -214,6 +216,26 @@ public static class CapitalDisbursementRuleBuilder
             SourcingPlans: mappedPlans,
             Warnings: warnings,
             OfftakeDepositRule: OfftakeDepositRuleText,
-            OperatorSkinInGameNote: OperatorSkinInGameText);
+            OperatorSkinInGameNote: OperatorSkinInGameText,
+            FeedPlan: norms is null ? null : BuildFeedPlan(batch, batchItems, feedAmount, norms, feedPeers));
+    }
+
+    /// <summary>Chỉ có với Lô nhập giá theo kg; Lô cũ nhập tổng tiền không đủ dữ liệu để tách.</summary>
+    private static FeedPlanSummaryResponse? BuildFeedPlan(
+        Batch batch, IReadOnlyList<StandardCostItem> items, long feedAmount, CostNormConfigResponse norms, FeedPricePeers? peers)
+    {
+        var feed = items.Where(i => i.Category == "Feed").ToList();
+        if (feed.Count != 1 || !CostNormEvaluator.IsKg(feed[0].Unit) || batch.SeedQuantity <= 0) return null;
+        var days = CostNormEvaluator.FundedDays(batch, norms);
+        var herdKg = items.Where(i => i.Category == "Seed" && CostNormEvaluator.IsKg(i.Unit)).Sum(i => i.Quantity);
+        return new(
+            feed[0].Quantity,
+            (long)feed[0].UnitPrice,
+            (long)decimal.Round((decimal)feedAmount / (batch.SeedQuantity * days), 0, MidpointRounding.AwayFromZero),
+            herdKg > 0 ? decimal.Round(feed[0].Quantity * 100m / (herdKg * days), 1) : norms.FeedPctDefaultPerDay,
+            days,
+            norms.InvestorSaleDays,
+            peers?.MedianVnd,
+            peers?.BatchCount ?? 0);
     }
 }

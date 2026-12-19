@@ -479,7 +479,7 @@ public sealed class Wf04BusinessLogicTests(SingleSupplierV2Fixture f) : IClassFi
     public async Task Case01b_SiteVisitWrongBoxOrZeroCrabsBlocksMidCycleAndLogsAlert()
     {
         ResetClock();
-        var ctx = await OpenV2BatchAsync(planned: 10, funded: 10, slots: 15, holdingDays: 20);
+        var ctx = await OpenV2BatchAsync(planned: 10, funded: 10, slots: 15, holdingDays: 20, feedVnd: 400_000L, utilitiesVnd: 600_000L);
         await StockOnSiteAsync(ctx, 10); // 0001..0010 occupied, physical slots 0001..0015 exist
         await ReleaseTranche1Async(ctx);
         await CompleteM1PayoutAndPayablesAsync(ctx);
@@ -818,7 +818,7 @@ public sealed class Wf04BusinessLogicTests(SingleSupplierV2Fixture f) : IClassFi
     public async Task Case06_RequireOnSiteBlocksDirectApprove_AndRemoteVerifyVisitDoesNotUnlockMidCycle()
     {
         ResetClock();
-        var ctx = await OpenV2BatchAsync(planned: 10, funded: 10, slots: 15, holdingDays: 20);
+        var ctx = await OpenV2BatchAsync(planned: 10, funded: 10, slots: 15, holdingDays: 20, feedVnd: 400_000L, utilitiesVnd: 600_000L);
         await StockOnSiteAsync(ctx, 8, startSlot: 1);
 
         using var client = ctx.Farmer.Client(f);
@@ -1492,7 +1492,7 @@ public sealed class Wf04BusinessLogicTests(SingleSupplierV2Fixture f) : IClassFi
         foreach (var days in new[] { 20, 30, 31 })
         {
             ResetClock(hourVn: 23, minuteVn: 55, day: 16);
-            var ctx = await OpenV2BatchAsync(planned: 10, funded: 10, slots: 15, holdingDays: days);
+            var ctx = await OpenV2BatchAsync(planned: 10, funded: 10, slots: 15, holdingDays: days, feedVnd: 400_000L, utilitiesVnd: 600_000L);
             await StockOnSiteAsync(ctx, 10);
             await ReleaseTranche1Async(ctx);
             await CompleteM1PayoutAndPayablesAsync(ctx);
@@ -1626,7 +1626,7 @@ public sealed class Wf04BusinessLogicTests(SingleSupplierV2Fixture f) : IClassFi
     {
         ResetClock();
         // Phần 1: Thiếu nhật ký 1 ngày -> chặn mở mốc 2 dù đã thăm trại
-        var ctxMiss = await OpenV2BatchAsync(planned: 10, funded: 10, slots: 15, holdingDays: 20);
+        var ctxMiss = await OpenV2BatchAsync(planned: 10, funded: 10, slots: 15, holdingDays: 20, feedVnd: 400_000L, utilitiesVnd: 600_000L);
         await StockOnSiteAsync(ctxMiss, 10);
         await ReleaseTranche1Async(ctxMiss);
         using var cMiss = ctxMiss.Farmer.Client(f);
@@ -1642,7 +1642,7 @@ public sealed class Wf04BusinessLogicTests(SingleSupplierV2Fixture f) : IClassFi
 
         // Phần 2: Đủ nhật ký + bằng chứng + thăm trại -> xin được mốc 2; gắn cờ sau khi xin phải chặn tại duyệt
         ResetClock();
-        var ctx = await OpenV2BatchAsync(planned: 10, funded: 10, slots: 15, holdingDays: 20);
+        var ctx = await OpenV2BatchAsync(planned: 10, funded: 10, slots: 15, holdingDays: 20, feedVnd: 400_000L, utilitiesVnd: 600_000L);
         await StockOnSiteAsync(ctx, 10);
         await ReleaseTranche1Async(ctx);
         await CompleteM1PayoutAndPayablesAsync(ctx);

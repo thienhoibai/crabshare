@@ -199,6 +199,17 @@ public sealed record DisbursementRuleSummaryResponse(
 
 public sealed record CapitalPlanWarningResponse(string Code, string Level, string Message);
 
+/// <summary>Cách tính tiền thức ăn của Lô nhập giá theo kg: số kg do máy tính, giá do người nuôi nhập.</summary>
+public sealed record FeedPlanSummaryResponse(
+    decimal QuantityKg,
+    long UnitPriceVnd,
+    long PerCrabPerDayVnd,
+    decimal DailyPct,
+    int FundedDays,
+    int InvestorSaleDays,
+    long? PeerMedianPriceVnd,
+    int PeerBatchCount);
+
 public sealed record CapitalPlanSummaryResponse(
     long PolicyId,
     int MinPlannedQuantity,
@@ -212,7 +223,8 @@ public sealed record CapitalPlanSummaryResponse(
     IReadOnlyList<SourcingPlanResponse> SourcingPlans,
     IReadOnlyList<CapitalPlanWarningResponse> Warnings,
     string OfftakeDepositRule,
-    string OperatorSkinInGameNote);
+    string OperatorSkinInGameNote,
+    FeedPlanSummaryResponse? FeedPlan = null);
 
 public sealed class CostItemRequest : IValidatableObject
 {

@@ -14,6 +14,7 @@ import '../../../shared/widgets/app_ui.dart';
 import '../../../shared/widgets/lifecycle_stepper.dart';
 import '../../account/data/payout_repository.dart';
 import '../../account/data/sites_repository.dart';
+import '../../investor/widgets/investor_ui.dart' show webLauncherProvider;
 import '../data/operator_extended_models.dart';
 import '../data/operator_extended_repository.dart';
 import '../data/operator_repository.dart';
@@ -57,7 +58,9 @@ class _BatchFormPageState extends ConsumerState<BatchFormPage> {
   List<SpecOption> _specs = const [];
   bool _specsLoaded = false;
   List<DirectoryParty> _suppliers = const [];
-  CostNormConfig _norms = const CostNormConfig();
+
+  /// null khi chưa đọc được cấu hình của Quản trị: chưa cho lưu dự toán, không dùng mức ghi cứng.
+  CostNormConfig? _norms;
 
   String _crabType = 'FatteningMudCrab';
   int? _supplierPartyId;
@@ -76,8 +79,7 @@ class _BatchFormPageState extends ConsumerState<BatchFormPage> {
   final _supplierPhone = TextEditingController();
   final _agreementNote = TextEditingController();
   final _seedPrice = TextEditingController();
-  final _feed = TextEditingController();
-  final _feedBasis = TextEditingController();
+  final _feedPrice = TextEditingController();
   final _utilities = TextEditingController();
   final _utilitiesBasis = TextEditingController();
   final _radius = TextEditingController(text: '$defaultDeliveryKm');
@@ -96,7 +98,7 @@ class _BatchFormPageState extends ConsumerState<BatchFormPage> {
   @override
   void dispose() {
     for (final c in [
-      _title, _qty, _days, _supplierName, _supplierPhone, _agreementNote, _seedPrice, _feed, _feedBasis,
+      _title, _qty, _days, _supplierName, _supplierPhone, _agreementNote, _seedPrice, _feedPrice,
       _utilities, _utilitiesBasis, _radius, _survival, _remuneration, ..._priceCtrls.values,
     ]) {
       c.dispose();
@@ -115,7 +117,7 @@ class _BatchFormPageState extends ConsumerState<BatchFormPage> {
         repo.partyDirectory(roleType: 'Supplier').catchError((_) => const <DirectoryParty>[]),
         ref.read(mySitesProvider(null).future).catchError((_) => const <PartySite>[]),
         widget.batchCode != null ? repo.batchDetail(widget.batchCode!) : Future<BatchDetailModel?>.value(null),
-        repo.costNorms().catchError((_) => const CostNormConfig()),
+        repo.costNorms().then<CostNormConfig?>((n) => n).catchError((_) => null),
         repo.farmBoxes(status: 'Available', pageSize: 1).then<int?>((p) => p.total).catchError((_) => null),
         repo.publicParameters().catchError((_) => const <String, double>{}),
       ).wait;
@@ -191,9 +193,8 @@ class _BatchFormPageState extends ConsumerState<BatchFormPage> {
       _cost.bracketId = stBracketId;
     }
     _setMoney(_seedPrice, _cost.seedPricePerKg);
-    _setMoney(_feed, _cost.feedAmount);
+    _setMoney(_feedPrice, _cost.feedPricePerKg);
     _setMoney(_utilities, _cost.utilitiesAmount);
-    _feedBasis.text = _cost.feedBasis;
     _utilitiesBasis.text = _cost.utilitiesBasis;
   }
 
@@ -347,7 +348,7 @@ class _BatchFormPageState extends ConsumerState<BatchFormPage> {
       'offers': prices.offers,
     };
     final costBody = <String, dynamic>{
-      ...costDraftToRequest(_cost, _crabType, qty),
+      ...costDraftToRequest(_cost, _crabType, qty, _metrics.feed.kg),
       if (_isSingleSupplierV2) 'inputWeightBracketId': m.bracket.id,
     };
 
@@ -877,16 +878,46 @@ class _BatchFormPageState extends ConsumerState<BatchFormPage> {
               value: m.seedAmount > 0 && m.seedError == null ? formatVnd(m.seedAmount) : '—',
             ),
             const SizedBox(height: 12),
-            ..._expense(
-              key: 'feed',
-              name: 'Thức ăn cả vụ',
-              reasonLabel: 'Lý do điều chỉnh tiền thức ăn',
-              amount: _feed,
-              basis: _feedBasis,
-              check: m.feed,
-              onAmount: (v) => _cost.feedAmount = v,
-              onBasis: (v) => _cost.feedBasis = v,
+            TextField(
+              key: const Key('feed-price'),
+              controller: _feedPrice,
+              keyboardType: TextInputType.number,
+              inputFormatters: [_GroupedDigits()],
+              decoration: InputDecoration(
+                labelText: 'Giá dự kiến 1 kg thức ăn tươi',
+                hintText: 'Cá tạp, ốc…',
+                suffixText: 'đ/kg',
+                suffixIcon: IconButton(
+                  tooltip: 'Cách tính tiền thức ăn',
+                  icon: const Icon(Icons.help_outline_rounded),
+                  onPressed: () => showModalBottomSheet<void>(
+                    context: context,
+                    isScrollControlled: true,
+                    showDragHandle: true,
+                    builder: (_) => FeedSourceSheet(pctPerDay: m.feed.pctPerDay),
+                  ),
+                ),
+                errorText: _show('feed') ? m.feed.error : null,
+                errorMaxLines: 3,
+              ),
+              onChanged: (v) => setState(() {
+                _touched.add('feed');
+                _cost.feedPricePerKg = _digits(v);
+              }),
             ),
+            const SizedBox(height: 6),
+            _ComputedRow(
+              label: 'Tiền thức ăn${m.feed.kg > 0 ? ' · ${formatCount(m.feed.kg)} kg' : ''}',
+              value: m.feed.amount > 0 && m.feed.error == null ? formatVnd(m.feed.amount) : '—',
+            ),
+            if (m.feed.kg > 0) ...[
+              const SizedBox(height: 4),
+              Text(
+                '${formatCount(m.feed.pctPerDay)}% khối lượng cua mỗi ngày × ${_fundedDaysText(m)}'
+                '${m.feed.perCrabPerDay > 0 && m.feed.error == null ? '. Khoảng ${formatCount(m.feed.perCrabPerDay)} đ/con/ngày' : ''}',
+                style: muted,
+              ),
+            ],
             const SizedBox(height: 12),
             ..._expense(
               key: 'utilities',
@@ -898,6 +929,19 @@ class _BatchFormPageState extends ConsumerState<BatchFormPage> {
               onAmount: (v) => _cost.utilitiesAmount = v,
               onBasis: (v) => _cost.utilitiesBasis = v,
             ),
+            if (m.feed.days > 0) ...[
+              const SizedBox(height: 4),
+              Text('Tính cho ${_fundedDaysText(m)}', style: muted),
+            ],
+            if (m.operatorOwnCost case final own?) ...[
+              const SizedBox(height: 10),
+              _Notice(
+                text: 'Vốn góp trả thức ăn và điện, nước tới hết ngày bán thứ ${own.fromDay - 1}. '
+                    'Từ ngày bán thứ ${own.fromDay} bạn tự trả: khoảng ${formatVnd(own.total)} cho ${own.days} ngày '
+                    '(${formatVnd(own.feed)} thức ăn và ${formatVnd(own.utilities)} điện, nước) nếu chưa bán được con nào. '
+                    'Nếu phải bán thêm $discountRoundDays ngày giảm giá thì khoảng ${formatVnd(own.withDiscountRound)}.',
+              ),
+            ],
             const SizedBox(height: 14),
             Row(
               crossAxisAlignment: CrossAxisAlignment.start,
@@ -1034,6 +1078,11 @@ class _BatchFormPageState extends ConsumerState<BatchFormPage> {
         ),
       ),
     ];
+  }
+
+  String _fundedDaysText(CostMetrics m) {
+    final sale = _norms?.investorSaleDays ?? 0;
+    return '${m.feed.days} ngày${sale > 0 ? ' (${m.feed.days - sale} ngày nuôi và $sale ngày bán đầu)' : ''}';
   }
 
   List<Widget> _expense({
@@ -1464,6 +1513,66 @@ class _Label extends StatelessWidget {
     padding: const EdgeInsets.only(bottom: 6),
     child: Text(text, style: const TextStyle(fontWeight: FontWeight.w700, fontSize: 13.5)),
   );
+}
+
+/// Nguồn của mức thức ăn mỗi ngày; liên kết mở đúng trang tài liệu.
+const _feedSources = [
+  (
+    name: 'FAO, sổ tay nuôi cua (Technical Paper 567), mục 9.3.3, trang 61',
+    range: '7–10% khối lượng cua mỗi ngày',
+    url: 'https://www.fao.org/docrep/015/ba0110e/ba0110e.pdf#page=81',
+    find: 'percent of their total body weight',
+  ),
+  (
+    name: 'Giáo trình Nguyên lý và kỹ thuật nuôi cua biển, PGS.TS. Trần Ngọc Hải, Đại học Cần Thơ, mục 4.2.3, trang 101',
+    range: '5–10% khối lượng thân mỗi ngày',
+    url:
+        'https://sdmd2045.ctu.edu.vn/images/maic/books/8%20-%20Nguy%C3%AAn%20l%C3%BD%20v%C3%A0%20k%E1%BB%B9%20thu%E1%BA%ADt%20nu%C3%B4i%20cua%20bi%E1%BB%83n.pdf#page=115',
+    find: 'từ 5-10% khối lượng thân',
+  ),
+];
+
+class FeedSourceSheet extends ConsumerWidget {
+  const FeedSourceSheet({super.key, required this.pctPerDay});
+  final double pctPerDay;
+
+  @override
+  Widget build(BuildContext context, WidgetRef ref) {
+    final text = Theme.of(context).textTheme;
+    return SafeArea(
+      child: SingleChildScrollView(
+        padding: const EdgeInsets.fromLTRB(20, 0, 20, 20),
+        child: Column(
+          mainAxisSize: MainAxisSize.min,
+          crossAxisAlignment: CrossAxisAlignment.start,
+          children: [
+            Text('Cách tính tiền thức ăn', style: text.titleMedium),
+            const SizedBox(height: 8),
+            Text(
+              'Máy tính số kg thức ăn tươi${pctPerDay > 0 ? ' bằng ${formatCount(pctPerDay)}% khối lượng cua mỗi ngày' : ''}. '
+              'Mức này do Quản trị đặt, dựa vào:',
+            ),
+            for (final s in _feedSources) ...[
+              const SizedBox(height: 12),
+              InkWell(
+                onTap: () => ref.read(webLauncherProvider)(Uri.parse(s.url)),
+                child: Padding(
+                  padding: const EdgeInsets.symmetric(vertical: 4),
+                  child: Text(
+                    s.name,
+                    style: const TextStyle(fontWeight: FontWeight.w600, decoration: TextDecoration.underline),
+                  ),
+                ),
+              ),
+              Text('${s.range}. Mở tài liệu rồi tìm: “${s.find}”', style: text.bodySmall),
+            ],
+            const SizedBox(height: 12),
+            const Text('Áp dụng cho thức ăn tươi như cá tạp, ốc.'),
+          ],
+        ),
+      ),
+    );
+  }
 }
 
 class _ComputedRow extends StatelessWidget {

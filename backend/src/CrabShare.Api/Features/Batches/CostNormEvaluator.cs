@@ -1,6 +1,8 @@
 using CrabShare.Api.Common.Errors;
 using CrabShare.Api.Common.Parameters;
+using CrabShare.Api.Infrastructure.Persistence;
 using CrabShare.Api.Infrastructure.Persistence.Entities;
+using Microsoft.EntityFrameworkCore;
 
 namespace CrabShare.Api.Features.Batches;
 
@@ -15,7 +17,33 @@ public sealed record CostNormConfigResponse(
     long UtilitiesRateDefaultVnd,
     long UtilitiesRateHardMaxVnd,
     decimal DeviationYellowPct,
-    decimal DeviationRedPct);
+    decimal DeviationRedPct,
+    int SaleDays,
+    int InvestorSaleDays);
+
+/// <summary>Giá 1 kg thức ăn ở các Lô khác đã duyệt: giá giữa và số Lô. Chỉ cảnh báo khi đủ <see cref="CostNormEvaluator.MinFeedPricePeers"/> Lô.</summary>
+public sealed record FeedPricePeers(long MedianVnd, int BatchCount)
+{
+    public static FeedPricePeers? From(IEnumerable<long> pricePerBatch)
+    {
+        var sorted = pricePerBatch.Where(p => p > 0).Order().ToList();
+        if (sorted.Count == 0) return null;
+        var mid = sorted.Count / 2;
+        return new(sorted.Count % 2 == 1 ? sorted[mid] : (sorted[mid - 1] + sorted[mid]) / 2, sorted.Count);
+    }
+
+    public static async Task<FeedPricePeers?> LoadAsync(AppDbContext db, long exceptBatchId, CancellationToken ct)
+    {
+        var rows = await (
+            from v in db.StandardCostVersions.AsNoTracking()
+            join b in db.Batches.AsNoTracking() on v.BatchId equals b.BatchId
+            from i in v.StandardCostItems
+            where b.BatchId != exceptBatchId && b.BatchMode == "P" && b.ApprovedAt != null
+                  && (v.Status == "Locked" || v.Status == "Approved") && i.Category == "Feed" && i.Unit == "kg"
+            select new { b.BatchId, i.UnitPrice }).ToListAsync(ct);
+        return From(rows.GroupBy(r => r.BatchId).Select(g => (long)g.Average(r => r.UnitPrice)));
+    }
+}
 
 /// <summary>Kết quả đánh giá định mức cho từng khoản chi phí: Ok (Xanh), Warning (Vàng), HighRisk (Đỏ).</summary>
 public sealed record CostItemAssessmentResponse(
@@ -65,6 +93,9 @@ public static class CostNormEvaluator
 {
     public const int MinBasisLength = 8;
 
+    /// <summary>Dưới số Lô này thì giá giữa chưa đáng tin nên không cảnh báo.</summary>
+    public const int MinFeedPricePeers = 5;
+
     public static CostNormConfigResponse DefaultConfig { get; } = new(
         ParamKeys.CostNormDefaults[ParamKeys.FeedPctMinPerDay],
         ParamKeys.CostNormDefaults[ParamKeys.FeedPctDefaultPerDay],
@@ -75,7 +106,9 @@ public static class CostNormEvaluator
         (long)ParamKeys.CostNormDefaults[ParamKeys.UtilitiesRateDefaultVnd],
         (long)ParamKeys.CostNormDefaults[ParamKeys.UtilitiesRateHardMaxVnd],
         ParamKeys.CostNormDefaults[ParamKeys.CostDeviationYellowPct],
-        ParamKeys.CostNormDefaults[ParamKeys.CostDeviationRedPct]);
+        ParamKeys.CostNormDefaults[ParamKeys.CostDeviationRedPct],
+        (int)ParamKeys.CostNormDefaults[ParamKeys.SaleDays],
+        (int)ParamKeys.CostNormDefaults[ParamKeys.InvestorSaleDays]);
 
     public static async Task<CostNormConfigResponse> LoadAsync(PlatformParameters parameters, DateTimeOffset? at = null, CancellationToken ct = default)
     {
@@ -93,16 +126,62 @@ public static class CostNormEvaluator
             UtilitiesRateDefaultVnd: GetLong(ParamKeys.UtilitiesRateDefaultVnd),
             UtilitiesRateHardMaxVnd: GetLong(ParamKeys.UtilitiesRateHardMaxVnd),
             DeviationYellowPct: GetDec(ParamKeys.CostDeviationYellowPct),
-            DeviationRedPct: GetDec(ParamKeys.CostDeviationRedPct));
+            DeviationRedPct: GetDec(ParamKeys.CostDeviationRedPct),
+            SaleDays: (int)GetLong(ParamKeys.SaleDays),
+            InvestorSaleDays: (int)GetLong(ParamKeys.InvestorSaleDays));
     }
+
+    /// <summary>Số ngày vốn góp trả thức ăn và điện nước: số ngày nuôi cộng các ngày bán đầu. Lô mở trước khi có luật này không cộng ngày bán.</summary>
+    public static int FundedDays(Batch batch, CostNormConfigResponse cfg) => Math.Max(1, (int)batch.CycleDays) + cfg.InvestorSaleDays;
+
+    /// <summary>Số kg thức ăn máy tự tính: khối lượng đàn × % ăn mỗi ngày × số ngày, làm tròn 0,1 kg.</summary>
+    public static decimal FeedKg(decimal seedTotalKg, int days, CostNormConfigResponse cfg)
+        => seedTotalKg <= 0 ? 0m : Math.Max(1m, Math.Round(seedTotalKg * (cfg.FeedPctDefaultPerDay / 100m) * days, 1, MidpointRounding.AwayFromZero));
+
+    /// <summary>Người nuôi chỉ nhập giá 1 kg: số kg trong dòng thức ăn luôn do máy chủ tính lại, không lấy số gửi lên.</summary>
+    public static List<CostItemRequest> WithComputedFeed(
+        Batch batch, IReadOnlyList<CostItemRequest> items, decimal seedTotalKg, CostNormConfigResponse cfg)
+    {
+        if (items.Count(i => i.Category == "Feed") > 1)
+            throw new BusinessRuleException("batch.feed_single_row", "Khoản thức ăn chỉ được có một dòng.");
+        return items.Select(i => i.Category != "Feed" || !IsKg(i.Unit) ? i : new CostItemRequest
+        {
+            Category = i.Category,
+            Description = i.Description,
+            Quantity = FeedKg(seedTotalKg, FundedDays(batch, cfg), cfg),
+            Unit = "kg",
+            UnitPrice = i.UnitPrice,
+            Basis = FeedBasis(batch, seedTotalKg, cfg),
+            CostBearer = i.CostBearer,
+        }).ToList();
+    }
+
+    public static string FeedBasis(Batch batch, decimal seedTotalKg, CostNormConfigResponse cfg)
+        => $"Tự tính: {seedTotalKg:0.###} kg cua × {cfg.FeedPctDefaultPerDay:0.##}%/ngày × {FundedDays(batch, cfg)} ngày ({batch.CycleDays} ngày nuôi + {cfg.InvestorSaleDays} ngày bán đầu)";
+
+    public static bool IsKg(string unit) => unit.Trim().Equals("kg", StringComparison.OrdinalIgnoreCase);
+
+    private static BusinessRuleException FeedPriceTooHigh(long pricePerKg, CostNormConfigResponse cfg)
+        => new("batch.feed_price_too_high",
+            $"Giá {pricePerKg:N0} đ/kg cao hơn mức tối đa {cfg.FeedUnitPriceHardMaxVnd:N0} đ/kg. Kiểm tra xem có gõ dư số 0 không.");
 
     /// <summary>Kiểm tra chặt khi lưu kế hoạch chi phí hoặc gửi duyệt Lô P: chặn trần cứng và yêu cầu Basis khi lệch chuẩn.</summary>
     public static void ValidateModeP(Batch batch, IReadOnlyList<CostItemRequest> items, CostNormConfigResponse cfg)
     {
         if (batch.BatchMode != "P" || !batch.HasHolding || batch.SeedQuantity <= 0) return;
 
-        var holdingDays = Math.Max(1, (int)batch.CycleDays);
+        var holdingDays = FundedDays(batch, cfg);
         var seedTotalKg = ResolveSeedTotalKg(batch, items.Select(i => (i.Category, i.Unit, i.Quantity)));
+
+        // Bản app cũ gửi tổng tiền thay vì giá 1 kg: quy về giá 1 kg theo số kg máy tính để không lách được giá tối đa.
+        var normKg = FeedKg(seedTotalKg, holdingDays, cfg);
+        if (batch.IsSingleSupplierV2() && normKg > 0 && items.Any(i => i.Category == "Feed" && !IsKg(i.Unit)))
+        {
+            var feedTotal = items.Where(i => i.Category == "Feed").Sum(i => BatchService.Amount(i.Quantity, i.UnitPrice));
+            var impliedPrice = (long)decimal.Round(feedTotal / normKg, 0, MidpointRounding.AwayFromZero);
+            if (impliedPrice > cfg.FeedUnitPriceHardMaxVnd) throw FeedPriceTooHigh(impliedPrice, cfg);
+        }
+
         var totalUtilities = items.Where(i => i.Category == "Utilities").Sum(i => BatchService.Amount(i.Quantity, i.UnitPrice));
 
         // Kiểm tra trần tổng điện nước toàn Lô (chống tách nhiều dòng Utilities nhỏ để lách trần).
@@ -116,7 +195,7 @@ public static class CostNormEvaluator
         }
 
         // Kiểm tra tổng khẩu phần thức ăn (kg) toàn Lô nếu nhập theo kg (chống tách nhiều dòng Feed để lách trần sinh học).
-        var feedKgItems = items.Where(i => i.Category == "Feed" && i.Unit.Trim().Equals("kg", StringComparison.OrdinalIgnoreCase)).ToList();
+        var feedKgItems = items.Where(i => i.Category == "Feed" && IsKg(i.Unit)).ToList();
         if (feedKgItems.Count > 0 && seedTotalKg > 0)
         {
             var totalFeedKg = feedKgItems.Sum(i => i.Quantity);
@@ -147,13 +226,13 @@ public static class CostNormEvaluator
 
     /// <summary>Đánh giá toàn bộ các khoản chi phí đã lưu để hiển thị badge/cảnh báo cho Operator và Admin.</summary>
     public static (IReadOnlyDictionary<long, CostItemAssessmentResponse> ByItemId, CostPlanAssessmentResponse Summary) EvaluateSaved(
-        Batch batch, IReadOnlyList<StandardCostItem> items, CostNormConfigResponse cfg)
+        Batch batch, IReadOnlyList<StandardCostItem> items, CostNormConfigResponse cfg, FeedPricePeers? feedPeers = null)
     {
         var map = new Dictionary<long, CostItemAssessmentResponse>();
         if (batch.BatchMode != "P" || !batch.HasHolding || batch.SeedQuantity <= 0 || items.Count == 0)
             return (map, new CostPlanAssessmentResponse("Ok", 0, 0, null));
 
-        var holdingDays = Math.Max(1, (int)batch.CycleDays);
+        var holdingDays = FundedDays(batch, cfg);
         var seedTotalKg = ResolveSeedTotalKg(batch, items.Select(i => (i.Category, i.Unit, i.Quantity)));
 
         var warningCount = 0;
@@ -164,7 +243,7 @@ public static class CostNormEvaluator
         {
             CostItemAssessmentResponse? assessment = item.Category switch
             {
-                "Feed" => EvaluateFeedItem(item.Quantity, item.Unit, (long)item.UnitPrice, seedTotalKg, holdingDays, cfg, enforceHardCaps: false),
+                "Feed" => EvaluateFeedItem(item.Quantity, item.Unit, (long)item.UnitPrice, seedTotalKg, holdingDays, cfg, enforceHardCaps: false, feedPeers),
                 "Utilities" => EvaluateUtilitiesItem(BatchService.Amount(item.Quantity, item.UnitPrice), batch.SeedQuantity, holdingDays, cfg, enforceHardCaps: false),
                 _ => null,
             };
@@ -197,9 +276,9 @@ public static class CostNormEvaluator
     private static readonly TimeSpan VnOffset = TimeSpan.FromHours(7);
 
     /// <summary>Xác định khoảng ngày sử dụng điện nước RAS của một Lô (theo giờ Việt Nam).</summary>
-    public static (DateOnly Start, DateOnly End) ResolveHoldingWindow(Batch batch, DateOnly todayVn)
+    public static (DateOnly Start, DateOnly End) ResolveHoldingWindow(Batch batch, DateOnly todayVn, int investorSaleDays = 0)
     {
-        var days = Math.Max(1, (int)batch.CycleDays);
+        var days = Math.Max(1, batch.CycleDays + investorSaleDays);
         var lead = Math.Max(1, (int)batch.SourcingLeadDays);
         DateOnly start;
         if (batch.StockedAt is { } stocked)
@@ -228,7 +307,7 @@ public static class CostNormEvaluator
         if (batch.BatchMode != "P" || !batch.HasHolding || batch.SeedQuantity <= 0 || concurrentBatches.Count == 0)
             return;
 
-        var holdingDays = Math.Max(1, (int)batch.CycleDays);
+        var holdingDays = FundedDays(batch, cfg);
         var currentDaily = (long)decimal.Round((decimal)currentUtilitiesTotal / holdingDays, 0, MidpointRounding.AwayFromZero);
         var combinedDaily = currentDaily + concurrentBatches.Sum(x => x.DailyUtilitiesVnd);
         var combinedBoxes = batch.SeedQuantity + concurrentBatches.Sum(x => x.PlannedQuantity);
@@ -251,7 +330,7 @@ public static class CostNormEvaluator
         if (batch.BatchMode != "P" || !batch.HasHolding || batch.SeedQuantity <= 0 || concurrentBatches.Count == 0)
             return null;
 
-        var holdingDays = Math.Max(1, (int)batch.CycleDays);
+        var holdingDays = FundedDays(batch, cfg);
         var currentDaily = (long)decimal.Round((decimal)currentUtilitiesTotal / holdingDays, 0, MidpointRounding.AwayFromZero);
         var combinedDaily = currentDaily + concurrentBatches.Sum(x => x.DailyUtilitiesVnd);
         var combinedBoxes = batch.SeedQuantity + concurrentBatches.Sum(x => x.PlannedQuantity);
@@ -305,17 +384,14 @@ public static class CostNormEvaluator
     }
 
     private static CostItemAssessmentResponse EvaluateFeedItem(
-        decimal quantity, string unit, long unitPrice, decimal seedTotalKg, int holdingDays, CostNormConfigResponse cfg, bool enforceHardCaps)
+        decimal quantity, string unit, long unitPrice, decimal seedTotalKg, int holdingDays, CostNormConfigResponse cfg, bool enforceHardCaps, FeedPricePeers? peers = null)
     {
         var amount = BatchService.Amount(quantity, unitPrice);
-        var defaultKg = seedTotalKg > 0
-            ? Math.Max(1m, Math.Round(seedTotalKg * (cfg.FeedPctDefaultPerDay / 100m) * holdingDays, 1, MidpointRounding.AwayFromZero))
-            : 0m;
+        var defaultKg = FeedKg(seedTotalKg, holdingDays, cfg);
         var defaultAmount = defaultKg > 0 ? BatchService.Amount(defaultKg, cfg.FeedUnitPriceRefVnd) : 0L;
         var devAmountPct = defaultAmount > 0 ? decimal.Round((amount - defaultAmount) * 100m / defaultAmount, 1) : 0m;
 
-        var isKg = unit.Trim().Equals("kg", StringComparison.OrdinalIgnoreCase);
-        if (isKg && seedTotalKg > 0)
+        if (IsKg(unit) && seedTotalKg > 0)
         {
             var dailyPct = quantity / (seedTotalKg * holdingDays) * 100m;
             var minKg = seedTotalKg * (cfg.FeedPctMinPerDay / 100m) * holdingDays;
@@ -328,8 +404,7 @@ public static class CostNormEvaluator
                     throw new BusinessRuleException("batch.feed_exceeds_biological_cap",
                         $"Lượng thức ăn {quantity:0.#} kg ({dailyPct:0.#}%/ngày) là quá nhiều cho đàn cua — tối đa chỉ cho phép {hardCapKg:0.#} kg cả vụ ({cfg.FeedPctHardCapPerDay:0.#}% khối lượng đàn/ngày) để tránh dư thừa làm ô nhiễm nước RAS.");
                 if (unitPrice > cfg.FeedUnitPriceHardMaxVnd)
-                    throw new BusinessRuleException("batch.feed_price_too_high",
-                        $"Đơn giá thức ăn ({unitPrice:N0} đ/kg) vượt trần cho phép ({cfg.FeedUnitPriceHardMaxVnd:N0} đ/kg).");
+                    throw FeedPriceTooHigh(unitPrice, cfg);
             }
 
             // Chiều 1: đánh giá số lượng theo dải [MinPct, MaxPct]
@@ -351,33 +426,21 @@ public static class CostNormEvaluator
                 }
             }
 
-            // Chiều 2: đánh giá đơn giá so với FeedUnitPriceRefVnd
-            var priceDevPct = cfg.FeedUnitPriceRefVnd > 0
-                ? (unitPrice - cfg.FeedUnitPriceRefVnd) * 100m / cfg.FeedUnitPriceRefVnd
-                : 0m;
-            var priceLevel = "Ok";
+            // Chiều 2: so giá 1 kg với giá giữa của các Lô đã duyệt. Chỉ nhắc người duyệt, không bắt người nuôi giải trình.
             string? priceMsg = null;
-            if (priceDevPct > cfg.DeviationRedPct)
+            decimal? priceDevPct = null;
+            if (peers is { BatchCount: >= MinFeedPricePeers, MedianVnd: > 0 })
             {
-                priceLevel = "HighRisk";
-                priceMsg = $"đơn giá {unitPrice:N0} đ/kg cao hơn tham chiếu {priceDevPct:0.#}%";
-            }
-            else if (priceDevPct > cfg.DeviationYellowPct)
-            {
-                priceLevel = "Warning";
-                priceMsg = $"đơn giá {unitPrice:N0} đ/kg cao hơn tham chiếu {priceDevPct:0.#}%";
-            }
-            else if (priceDevPct < -50m)
-            {
-                priceLevel = "Warning";
-                priceMsg = $"đơn giá {unitPrice:N0} đ/kg thấp bất thường ({priceDevPct:0.#}%)";
+                priceDevPct = decimal.Round((unitPrice - peers.MedianVnd) * 100m / peers.MedianVnd, 1);
+                if (Math.Abs(priceDevPct.Value) > cfg.DeviationYellowPct)
+                    priceMsg = $"giá {unitPrice:N0} đ/kg {(priceDevPct > 0 ? "cao" : "thấp")} hơn {Math.Abs(priceDevPct.Value):0.#}% so với giá giữa {peers.MedianVnd:N0} đ/kg của {peers.BatchCount} Lô đã duyệt";
             }
 
-            var finalLevel = WorstLevel(qtyLevel, priceLevel);
+            var finalLevel = priceMsg is null ? qtyLevel : WorstLevel(qtyLevel, "Warning");
             var reasons = new[] { qtyMsg, priceMsg }.Where(s => !string.IsNullOrEmpty(s)).ToList();
-            var refLabel = $"Chuẩn {cfg.FeedPctMinPerDay:0.#}–{cfg.FeedPctMaxPerDay:0.#}%/ngày (~{defaultKg:0.#} kg) · {cfg.FeedUnitPriceRefVnd:N0} đ/kg";
+            var refLabel = $"Máy tính {defaultKg:0.#} kg ({cfg.FeedPctDefaultPerDay:0.##}%/ngày × {holdingDays} ngày) · giá tối đa {cfg.FeedUnitPriceHardMaxVnd:N0} đ/kg";
             var msg = reasons.Count > 0 ? string.Join("; ", reasons) : $"Khẩu phần {dailyPct:0.#}%/ngày · nằm trong định mức chuẩn";
-            return new CostItemAssessmentResponse(finalLevel, devAmountPct, refLabel, msg, finalLevel != "Ok");
+            return new CostItemAssessmentResponse(finalLevel, priceDevPct, refLabel, msg, qtyLevel != "Ok");
         }
 
         // Trường hợp đơn vị khác kg (vd: gói/con) — kiểm tra theo tổng tiền quy đổi để không thể lách bằng cách đổi đơn vị.

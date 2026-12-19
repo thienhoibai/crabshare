@@ -46,7 +46,6 @@ import { todayIso, type FarmBoxPage } from './opA'
 import {
   CA_MAU_CRAB_ARCHETYPES,
   DEFAULT_BASE_REMUNERATION_PCT,
-  DEFAULT_COST_NORM_CONFIG,
   DEFAULT_FUNDING_WINDOW_DAYS,
   DEFAULT_SURVIVAL_THRESHOLD_PCT,
   MAX_BASE_REMUNERATION_PCT,
@@ -224,7 +223,8 @@ export default function BatchTermsForm({
   const availableBoxes = useGet<FarmBoxPage>('/api/boxes', { status: 'Available', pageSize: 1 }, { retry: false })
   const specs = useGet<SpecResponse[]>('/api/specs', { crabType: f.crabType })
   const costNormsQuery = useGet<CostNormConfigResponse>('/api/batches/cost-norms', undefined, { retry: false })
-  const costNorms = costNormsQuery.data ?? DEFAULT_COST_NORM_CONFIG
+  // Không có mức dự phòng ghi cứng: chưa đọc được cấu hình của Quản trị thì chưa cho lưu dự toán.
+  const costNorms = costNormsQuery.data ?? null
 
   const saveAll = useMutation<BatchResponse, unknown, { batchBody: BatchRequest; costBody: CostPlanRequest }>({
     retry: false,
@@ -383,7 +383,7 @@ export default function BatchTermsForm({
       settlementBasis: 'StandardCost',
       offers: prices.offers,
     }
-    const costBody = costPlanDraftToRequest(f.costPlan, f.plannedQuantity)
+    const costBody = costPlanDraftToRequest(f.costPlan, f.plannedQuantity, costMetrics.feed.kg)
     saveAll.mutate({ batchBody, costBody })
   }
 
@@ -428,7 +428,7 @@ export default function BatchTermsForm({
     { id: 'plan', title: 'Kế hoạch nuôi', done: !planInvalid,
       detail: [typeName, f.plannedQuantity && `${f.plannedQuantity.toLocaleString('vi-VN')} con`, !daysError && `${holdingDays} ngày`].filter(Boolean).join(' · ') },
     { id: 'costs', title: 'Chi phí cả vụ', done: !costMetrics.errors.length && !fundingDeadlineError,
-      detail: `${[f.costPlan.seedPricePerKg, f.costPlan.feedAmount, f.costPlan.utilitiesAmount].filter(Boolean).length}/3 khoản chi` },
+      detail: `${[f.costPlan.seedPricePerKg, f.costPlan.feedPricePerKg, f.costPlan.utilitiesAmount].filter(Boolean).length}/3 khoản chi` },
     { id: 'prices', title: 'Giá bán và giao hàng', done: !prices.invalid && !deliveryError,
       detail: prices.offers.length ? `${prices.offers.length} giá bán · ${f.deliveryRadiusKm ?? '—'} km` : 'Chưa nhập giá bán' },
     { id: 'share', title: 'Chia tiền lời', done: !survivalInvalid && !remunInvalid,
@@ -617,6 +617,7 @@ export default function BatchTermsForm({
             value={f.costPlan}
             onChange={handleCostPlanChange}
             metrics={costMetrics}
+            investorSaleDays={costNorms?.investorSaleDays ?? 0}
             fundingDeadlineDate={f.fundingDeadlineDate}
             fundingDeadlineError={showFundingDeadlineError}
             minFundingDate={minFundingDate}
@@ -748,12 +749,12 @@ export default function BatchTermsForm({
             <div style={{ display: 'grid', gap: 6, paddingTop: 4 }}>
               <div className="cps-mini-bar" role="img" aria-label="Tỷ trọng 3 khoản chi chính">
                 <i style={{ width: `${(costMetrics.seedAmount * 100) / costMetrics.rawTotal}%`, background: '#d95324' }} />
-                <i style={{ width: `${((f.costPlan.feedAmount ?? 0) * 100) / costMetrics.rawTotal}%`, background: '#1f7a53' }} />
+                <i style={{ width: `${(costMetrics.feed.amount * 100) / costMetrics.rawTotal}%`, background: '#1f7a53' }} />
                 <i style={{ width: `${((f.costPlan.utilitiesAmount ?? 0) * 100) / costMetrics.rawTotal}%`, background: '#2f65b3' }} />
               </div>
               <div className="cps-mini-legend">
                 <span><i style={{ background: '#d95324' }} />Cua {Math.round((costMetrics.seedAmount * 100) / costMetrics.rawTotal)}%</span>
-                <span><i style={{ background: '#1f7a53' }} />Ăn {Math.round(((f.costPlan.feedAmount ?? 0) * 100) / costMetrics.rawTotal)}%</span>
+                <span><i style={{ background: '#1f7a53' }} />Ăn {Math.round((costMetrics.feed.amount * 100) / costMetrics.rawTotal)}%</span>
                 <span><i style={{ background: '#2f65b3' }} />RAS {Math.round(((f.costPlan.utilitiesAmount ?? 0) * 100) / costMetrics.rawTotal)}%</span>
               </div>
             </div>

@@ -45,6 +45,9 @@ public sealed class ParameterAdminService(AppDbContext db, ICurrentUser me, Time
         {
             if (!ParamKeys.Known.TryGetValue(req.Key, out var known))
                 throw new BusinessRuleException("parameter.unknown_key", "Không có tham số này.");
+            if (req.Key == ParamKeys.FeedPctDefaultPerDay && (req.Value < known.Min || req.Value > known.Max))
+                throw new BusinessRuleException("parameter.out_of_range",
+                    $"Mức {req.Value:0.##}% nằm ngoài khoảng {known.Min:0.##}–{known.Max:0.##}% theo tài liệu FAO và Đại học Cần Thơ.");
             if (req.Value < known.Min || req.Value > known.Max)
                 throw new BusinessRuleException("parameter.out_of_range", $"Giá trị phải từ {known.Min} tới {known.Max}.");
             if (ParamKeys.IntegerOnlyKeys.Contains(req.Key) && decimal.Truncate(req.Value) != req.Value)
@@ -128,9 +131,9 @@ public sealed class ParameterAdminService(AppDbContext db, ICurrentUser me, Time
             throw new BusinessRuleException("parameter.invalid_order",
                 "Thứ tự khẩu phần thức ăn phải đảm bảo: Tối thiểu ≤ Mặc định ≤ Tối đa chuẩn < Trần chặn cứng.");
 
-        if (Get(ParamKeys.FeedUnitPriceRefVnd) >= Get(ParamKeys.FeedUnitPriceHardMaxVnd))
+        if (Get(ParamKeys.InvestorSaleDays) > Get(ParamKeys.SaleDays))
             throw new BusinessRuleException("parameter.invalid_order",
-                "Đơn giá thức ăn tham chiếu phải nhỏ hơn trần đơn giá chặn cứng.");
+                "Số ngày bán do vốn góp trả không được nhiều hơn số ngày bán của Lô.");
 
         if (Get(ParamKeys.UtilitiesRateDefaultVnd) >= Get(ParamKeys.UtilitiesRateHardMaxVnd))
             throw new BusinessRuleException("parameter.invalid_order",
