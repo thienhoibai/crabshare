@@ -111,7 +111,6 @@ void main() {
     await tester.pumpWidget(workApp(const MeasurePage(batchCode: 'CS-2611-P1'), measure: repo));
     await tester.pumpAndSettle();
 
-    expect(find.text('Chọn cua cần đo'), findsNothing);
     await tester.tap(find.widgetWithText(FilledButton, 'Bắt đầu thu hoạch'));
     await tester.pumpAndSettle();
     expect(find.textContaining('không quay lại được'), findsOneWidget);
@@ -120,131 +119,49 @@ void main() {
     await tester.pumpAndSettle();
 
     expect(repo.calls, contains('start:CS-2611-P1'));
-    expect(find.text('Chọn cua cần đo'), findsOneWidget);
+    expect(find.textContaining('Đã phân nhân viên kiểm phẩm'), findsOneWidget);
     expect(tester.takeException(), isNull);
   });
 
-  testWidgets('pick a crab by box number, open a session and watch it turn into a result', (tester) async {
+  testWidgets('the farmer sees where the inspector is and can open a session only to watch it', (tester) async {
     usePhoneScreen(tester);
     final repo = FakeMeasureRepository(batchValue: WorkBatch.fromJson(workBatchJson()))
+      ..qcStage = 'OnSite'
+      ..sessionList = [sessionJson()]
       ..sessionAnswers = [sessionDetailJson(), sessionDetailJson(status: 'Measured', decided: true, images: true)];
     await tester.pumpWidget(workApp(const MeasurePage(batchCode: 'CS-2611-P1'), measure: repo));
     await tester.pumpAndSettle();
 
-    // Bốn con số nhỏ và danh sách chọn theo số hộp.
-    for (final label in ['Chờ đo', 'Chờ duyệt', 'Đã duyệt', 'Loại bỏ']) {
+    for (final label in ['Chờ cân', 'Chờ duyệt', 'Đã duyệt', 'Loại bỏ']) {
       expect(find.text(label), findsOneWidget);
     }
-    expect(find.text('37'), findsOneWidget);
-    expect(find.text('Hộp 1703'), findsOneWidget);
-    expect(find.text('Trạm ST-NC-01'), findsOneWidget);
-    expect(tester.widget<FilledButton>(find.widgetWithText(FilledButton, 'Mở lượt đo')).onPressed, isNull);
-
-    await tester.enterText(find.byType(TextField).first, '1704');
-    await tester.pumpAndSettle();
-    expect(find.text('Hộp 1703'), findsNothing);
-    await tester.tap(find.text('Hộp 1704'));
-    await tester.pumpAndSettle();
-    await tester.tap(find.widgetWithText(FilledButton, 'Mở lượt đo · hộp 1704'));
-    await tester.pumpAndSettle();
-
-    expect(repo.calls, contains('open:CU2611P104:ST-NC-01'));
-    expect(find.text('Đặt cua lên trạm ST-NC-01'), findsOneWidget);
-    expect(find.text('Huỷ lượt đo'), findsOneWidget);
+    expect(find.textContaining('Nhân viên kiểm phẩm đã có mặt tại trại'), findsOneWidget);
     expect(find.text('Chọn cua cần đo'), findsNothing);
+    expect(find.textContaining('Mở lượt đo'), findsNothing);
+    expect(find.text('Cân lại'), findsNothing);
 
-    // Sau vài giây thẻ lượt đo tự hỏi lại và hiện kết quả.
+    await tester.tap(find.textContaining('Xem · CU2611P103'));
+    await tester.pumpAndSettle();
+    expect(find.text('Đặt cua lên trạm ST-NC-01'), findsOneWidget);
+    expect(find.text('Huỷ lượt đo'), findsNothing);
+
+    // Kiểm phẩm cân xong thì thẻ tự hiện kết quả, vẫn chỉ xem.
     await tester.pump(const Duration(seconds: 3));
     await tester.pumpAndSettle();
-    expect(repo.sessionReads, 2);
     expect(find.text('318,6 g'), findsOneWidget);
-    expect(find.text('Size L'), findsOneWidget);
-    expect(find.text('Đạt'), findsOneWidget);
-    expect(find.text('Số đo sát ngưỡng'), findsOneWidget);
-    expect(find.text('Đèn trắng'), findsOneWidget);
-    expect(find.text('Soi đỏ'), findsOneWidget);
-    expect(find.text('Số đo chi tiết'), findsOneWidget);
-    expect(find.text('Chỉ số C'), findsNothing);
-
-    await tester.tap(find.widgetWithText(FilledButton, 'Đo con tiếp theo'));
+    expect(find.text('Bổ sung số đo thước kẹp'), findsNothing);
+    await tester.tap(find.widgetWithText(FilledButton, 'Đóng'));
     await tester.pumpAndSettle();
-    expect(find.text('Chọn cua cần đo'), findsOneWidget);
+    expect(repo.calls, isEmpty);
     expect(tester.takeException(), isNull);
   });
 
-  testWidgets('cancelling an open session asks first and returns to the picker', (tester) async {
+  testWidgets('the farmer is told to call Admin while nobody is assigned to weigh', (tester) async {
     usePhoneScreen(tester);
-    final repo = FakeMeasureRepository(batchValue: WorkBatch.fromJson(workBatchJson()));
+    final repo = FakeMeasureRepository(batchValue: WorkBatch.fromJson(workBatchJson()))..qcStage = 'Unassigned';
     await tester.pumpWidget(workApp(const MeasurePage(batchCode: 'CS-2611-P1'), measure: repo));
     await tester.pumpAndSettle();
-    await tester.tap(find.text('Hộp 1703'));
-    await tester.pumpAndSettle();
-    await tester.tap(find.widgetWithText(FilledButton, 'Mở lượt đo · hộp 1703'));
-    await tester.pumpAndSettle();
-
-    await tester.tap(find.text('Huỷ lượt đo'));
-    await tester.pumpAndSettle();
-    expect(repo.calls.where((c) => c.startsWith('cancel')), isEmpty);
-    await tester.tap(find.widgetWithText(FilledButton, 'Huỷ lượt đo'));
-    await tester.pumpAndSettle();
-
-    expect(repo.calls, contains('cancel:MS1'));
-    expect(find.text('Chọn cua cần đo'), findsOneWidget);
-    expect(tester.takeException(), isNull);
-  });
-
-  testWidgets('leaving the page with an open session and coming back shows that session again', (tester) async {
-    usePhoneScreen(tester);
-    final repo = FakeMeasureRepository(batchValue: WorkBatch.fromJson(workBatchJson()));
-    await tester.pumpWidget(workApp(const MeasurePage(batchCode: 'CS-2611-P1'), measure: repo));
-    await tester.pumpAndSettle();
-    await tester.tap(find.text('Hộp 1703'));
-    await tester.pumpAndSettle();
-    await tester.tap(find.widgetWithText(FilledButton, 'Mở lượt đo · hộp 1703'));
-    await tester.pumpAndSettle();
-    expect(find.text('Đặt cua lên trạm ST-NC-01'), findsOneWidget);
-
-    await tester.pumpWidget(workApp(const SizedBox(), measure: repo));
-    await tester.pumpAndSettle();
-    expect(find.text('Đặt cua lên trạm ST-NC-01'), findsNothing);
-    await tester.pumpWidget(workApp(const MeasurePage(batchCode: 'CS-2611-P1'), measure: repo));
-    await tester.pumpAndSettle();
-
-    expect(find.text('Đặt cua lên trạm ST-NC-01'), findsOneWidget);
-    expect(find.text('Hộp 1703'), findsOneWidget);
-    expect(find.text('Chọn cua cần đo'), findsNothing);
-    expect(repo.calls.where((c) => c.startsWith('open')), hasLength(1));
-    expect(tester.takeException(), isNull);
-  });
-
-  testWidgets('without a station the farmer measures by hand and enters the values', (tester) async {
-    usePhoneScreen(tester);
-    final repo = FakeMeasureRepository(batchValue: WorkBatch.fromJson(workBatchJson()), devices: [])
-      ..sessionAnswers = [sessionDetailJson(procedure: 'Manual')];
-    await tester.pumpWidget(workApp(const MeasurePage(batchCode: 'CS-2611-P1'), measure: repo));
-    await tester.pumpAndSettle();
-
-    expect(find.text('Đo tay bằng cân và thước kẹp'), findsOneWidget);
-    await tester.tap(find.text('Hộp 1705'));
-    await tester.pumpAndSettle();
-    await tester.tap(find.widgetWithText(FilledButton, 'Mở lượt đo tay · hộp 1705'));
-    await tester.pumpAndSettle();
-    expect(repo.calls, contains('open:CU2611P105:manual'));
-
-    final save = find.widgetWithText(FilledButton, 'Ghi số đo');
-    expect(tester.widget<FilledButton>(save).onPressed, isNull);
-    await tester.enterText(find.widgetWithText(TextField, 'Khối lượng cân tay'), '318,6');
-    await tester.enterText(find.widgetWithText(TextField, 'Chiều dài mai'), '7.98');
-    await tester.pumpAndSettle();
-    await tester.tap(save);
-    await tester.pumpAndSettle();
-
-    expect(repo.recorded!.weightG, 318.6);
-    expect(repo.recorded!.carapaceLengthCm, 7.98);
-    expect(repo.recorded!.edgeBandMm, isNull);
-    expect(find.text('318,6 g'), findsOneWidget);
-    expect(find.text('Sửa số đo tay'), findsOneWidget);
-    expect(tester.takeException(), isNull);
+    expect(find.textContaining('Báo Admin phân công'), findsOneWidget);
   });
 
   testWidgets('today\'s results are listed and a batch that is not measuring shows no picker', (tester) async {

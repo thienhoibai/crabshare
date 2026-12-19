@@ -208,7 +208,6 @@ export interface LandingBatchesData {
   loading: boolean
   failed: boolean
   retry: () => void
-  orderableBatches: LandingBatch[]
   eligibleFunding: LandingBatch[]
   funding: LandingBatch[]
   production: LandingBatch[]
@@ -376,10 +375,6 @@ export function deriveLandingBatches(
         (a.offer.gradeCode ?? '').localeCompare(b.offer.gradeCode ?? '', 'vi') ||
         a.batch.batchCode.localeCompare(b.batch.batchCode),
     )
-  const orderableBatches = [...batches, ...purchasingLots].filter(batch => {
-    const stock = availability.get(batch.batchCode)
-    return batch.publicFarm && stock?.acceptingPreorders && stock.specs.some(spec => (spec.remaining ?? 0) > 0)
-  })
   const farms = new Map<string, { farm: LandingPublicFarm; batches: LandingBatch[] }>()
   for (const farm of directory) farms.set(farm.id, { farm, batches: [] })
   for (const batch of [...batches, ...purchasingLots]) {
@@ -418,7 +413,6 @@ export function deriveLandingBatches(
   return {
     funding,
     eligibleFunding,
-    orderableBatches,
     production,
     productionGroups,
     wholesale,

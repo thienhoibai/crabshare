@@ -89,7 +89,7 @@ class _ActionBar extends StatelessWidget {
               child: FilledButton.icon(
                 onPressed: () => context.push(Routes.operatorMeasure(b.code)),
                 icon: const Icon(Icons.scale_outlined),
-                label: const Text('Đo cua'),
+                label: const Text('Phân hạng'),
               ),
             ),
         ],
@@ -340,7 +340,7 @@ class _BatchToolStrip extends StatelessWidget {
       (icon: Icons.inventory_rounded, label: 'Mua nguồn', route: Routes.operatorSourcing(code)),
       (icon: Icons.account_balance_wallet_outlined, label: 'Tiền & Chi phí', route: Routes.operatorBatchMoney(code)),
       (icon: Icons.sensors_rounded, label: 'Thiết bị & Nước', route: Routes.operatorBatchDevices(code)),
-      (icon: Icons.scale_outlined, label: 'Đo tại trạm', route: Routes.operatorMeasure(code)),
+      (icon: Icons.scale_outlined, label: 'Phân hạng', route: Routes.operatorMeasure(code)),
       (icon: Icons.receipt_long_outlined, label: 'Bán trực tiếp', route: Routes.operatorDirectSales(code)),
     ];
 

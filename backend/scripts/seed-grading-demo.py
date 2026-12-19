@@ -128,17 +128,17 @@ def main():
     decisions = {d["crabCode"]: d for d in call(farmer, "GET", path + "/grade-decisions")}
     sessions = call(farmer, "GET", path + "/measurement-sessions?status=Open&pageSize=100")["items"]
     open_sessions = {s["crabCode"]: s["sessionNo"] for s in sessions}
-    qc = None
+    # Only the inspector assigned when the receipt was finalized may weigh, after checking in at the farm.
+    qc = inspectors[call(admin, "GET", path + "/grading")["assignedQcUserId"]]
+    call(qc, "POST", "/qc" + path + "/grading/check-in")
     for index, crab in enumerate(crabs, 1):
         d = decisions.get(crab)
         if not d:
             session = open_sessions.get(crab)
             if not session:
-                session = call(farmer, "POST", "/measurement-sessions", json={"crabCode": crab, "procedure": "Manual"})["sessionNo"]
-            d = call(farmer, "POST", "/measurement-sessions/" + session + "/values",
+                session = call(qc, "POST", "/measurement-sessions", json={"crabCode": crab, "procedure": "Manual"})["sessionNo"]
+            d = call(qc, "POST", "/measurement-sessions/" + session + "/values",
                      json={"weightG": 500, "carapaceLengthCm": 9})["decision"]
-        if qc is None:
-            qc = inspectors[call(admin, "GET", path + "/grading")["assignedQcUserId"]]
         if d["status"] == "Draft" and index <= COUNT - 2:
             reject_demo(qc, d["decisionNo"], crab)
         elif d["status"] == "Draft" and index == COUNT:

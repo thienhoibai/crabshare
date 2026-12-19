@@ -116,8 +116,7 @@ export default function ConsoleLayout({ area, children }: { area: Area; children
   const roles = user?.roles ?? []
   const allItems = config.groups.flatMap((g) => g.items).filter((i) => !i.roles || i.roles.some((r) => roles.includes(r)))
   const profileHref = PROFILE_PATHS[area]
-  const navPath = customer && location.pathname.startsWith('/customer/preorders/') ? '/customer/batches'
-    : area === 'investor' && location.pathname.startsWith('/investor/contribute/') ? '/investor/batches' : location.pathname
+  const navPath = area === 'investor' && location.pathname.startsWith('/investor/contribute/') ? '/investor/batches' : location.pathname
   const onStandaloneAccount =
     (customer && (navPath === profileHref || navPath === config.bell))
     || ((area === 'qc' || area === 'admin') && navPath === profileHref)

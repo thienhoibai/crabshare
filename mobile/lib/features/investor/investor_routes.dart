@@ -13,6 +13,8 @@ import 'home/investor_home_page.dart';
 import 'kyc/kyc_page.dart';
 import 'notifications/notification_repository.dart';
 import 'notifications/notifications_page.dart';
+import 'offtake/offtake_order_page.dart';
+import 'offtake/offtake_page.dart';
 import 'portfolio/portfolio_detail_page.dart';
 import 'settlement/settlement_statement_page.dart';
 import 'settlement/settlements_page.dart';
@@ -70,6 +72,11 @@ List<RouteBase> investorRoutes() => [
       code: state.pathParameters['code']!,
       initialTab: state.uri.queryParameters['tab'],
     ),
+  ),
+  GoRoute(path: Routes.investorOfftake, builder: (context, state) => const OfftakePage()),
+  GoRoute(
+    path: '${Routes.investorOfftake}/:code',
+    builder: (context, state) => OfftakeOrderPage(batchCode: state.pathParameters['code']!),
   ),
   GoRoute(path: InvestorRoutes.contracts, builder: (context, state) => const ContractsPage()),
   GoRoute(path: InvestorRoutes.votes, builder: (context, state) => const VotesPage()),

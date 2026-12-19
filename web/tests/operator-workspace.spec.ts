@@ -74,7 +74,7 @@ test('đổi mục thì đổi đường dẫn, mở thẳng đường dẫn c�
 
   await batchTabs(page).getByRole('link', { name: T.overview }).click()
   await expect(page).toHaveURL(new RegExp(`${HOME}/overview$`))
-  await expect(page.getByRole('heading', { name: 'Đo và phân hạng từng con' })).toBeVisible()
+  await expect(page.getByRole('heading', { name: 'Bắt cua cho kiểm phẩm cân' })).toBeVisible()
 })
 
 test('đường dẫn tới mục chưa dùng tới thì hiện Tổng quan và không gọi API của mục đó', async ({ page, api }) => {
@@ -87,7 +87,7 @@ test('đường dẫn tới mục chưa dùng tới thì hiện Tổng quan và 
 
 test('Tổng quan của Lô P đang thu hoạch: việc tiếp theo, bốn số tiến độ, ba số tiền', { tag: '@smoke' }, async ({ page }) => {
   await page.goto(HOME)
-  const next = panel(page, 'Đo và phân hạng từng con')
+  const next = panel(page, 'Bắt cua cho kiểm phẩm cân')
   await expect(next.getByText('Giai đoạn 4 trên 5')).toBeVisible()
   await expect(next.getByRole('link', { name: 'Thu hoạch' })).toHaveAttribute('href', `${HOME}/harvest`)
   await expect(next.getByRole('link', { name: 'Giao hàng' })).toHaveAttribute('href', `${HOME}/deliveries`)

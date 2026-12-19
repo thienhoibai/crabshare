@@ -246,6 +246,8 @@ export const test = base.extend<{ api: Api; steadyPage: void }>({
       toleranceDays: 3, escalateDays: 3, daysToDue: 0, tooEarly: false, requiresReason: false, canRequestExtension: true,
       maxExtensionDays: 15, extension: null, earlyHarvestReason: null,
     })
+    // Trang Lô của nhà đầu tư hỏi số con còn bao tiêu được và các Lô đã góp. Mặc định: Lô không nhận bao tiêu, chưa góp Lô nào.
+    api.get(/^\/api\/batches\/[^/]+\/availability$/, { sellableCrabs: 0, committedCrabs: 0, remainingCrabs: 0, minOrderCrabs: 10, depositRatePct: 20, holdMinutes: 30, acceptingPreorders: false, specs: [] })
     api.get(/^\/api\/batches\/[^/]+\/harvest-notice$/, { batchCode: '', kind: 'None', originalDueDate: null, dueDate: null, days: 0, reason: null })
     // Hồ sơ QC và trang quản trị Pool QC tải danh mục tỉnh/thành phụ trách; spec nào kiểm chi tiết sẽ ghi đè.
     api.get('/api/qc/regions', { qcUserId: 101, items: [], catalog: [] })

@@ -216,7 +216,7 @@ function CustomerWizard({ party }: { party: PartyResponse }) {
       await queryClient.invalidateQueries({ queryKey: ['/api/me/party'] })
       await queryClient.invalidateQueries({ queryKey: ['/api/me/sites'] })
       toast('Đã hoàn tất thiết lập tài khoản mua sỉ.')
-      navigate('/customer/batches', { replace: true })
+      navigate('/customer/direct-sales', { replace: true })
     } catch (err) {
       setSubmitError(errorMessage(err))
     }
@@ -264,7 +264,7 @@ function CustomerWizard({ party }: { party: PartyResponse }) {
                   <form className="op-form" onSubmit={(e) => { e.preventDefault(); goToStep2() }} noValidate>
                     <div className="setup-field">
                       <FieldHelp title="Hoàn tất trong 1 phút">
-                        <p>Không cần xác minh eKYC hay tải giấy phép kinh doanh. Bạn có thể vào xem các lô mở đặt trước ngay sau bước ghim địa chỉ.</p>
+                        <p>Không cần xác minh eKYC hay tải giấy phép kinh doanh. Bạn có thể vào xem cua đang bán ngay sau bước ghim địa chỉ.</p>
                       </FieldHelp>
 
                       <fieldset className="setup-segment-fieldset">
@@ -492,7 +492,7 @@ function CustomerWizard({ party }: { party: PartyResponse }) {
                       <h3>Ghim chính xác cổng nhận hàng</h3>
                     </div>
                   </div>
-                  <p>Hệ thống dùng toạ độ ghim này để lọc các lô nuôi trong bán kính giao hàng và tự động chọn làm địa chỉ mặc định khi bạn đặt trước.</p>
+                  <p>Hệ thống dùng toạ độ ghim này để lọc các lô nuôi trong bán kính giao hàng và tự động chọn làm địa chỉ mặc định khi bạn mua cua.</p>
                   <ul>
                     <li>Bấm <b>Tìm địa chỉ trên bản đồ</b> rồi chạm đúng vị trí nhận hàng để xác nhận ghim.</li>
                     <li>Bạn có thể thêm nhiều chi nhánh / kho khác trong mục <b>Địa điểm nhận hàng</b> sau khi vào cổng.</li>

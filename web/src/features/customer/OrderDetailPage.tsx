@@ -1,10 +1,10 @@
-/* /customer/orders/:orderNo — Chi tiết một đơn đặt trước. Đầu trang là việc khách cần làm ngay (chuyển cọc, xác nhận nghiệm thu,
+/* /customer/orders/:orderNo và /investor/offtake/orders/:orderNo — Chi tiết một đơn. Đầu trang là việc khách cần làm ngay (chuyển cọc, xác nhận nghiệm thu,
    trả phần còn lại) và bốn con số chính; phần còn lại nằm trong các tab: quy cách và đợt giao, chuyến giao, hoá đơn,
    khiếu nại và đánh giá. Cột phải: tiến trình, địa chỉ giao, QR truy xuất, huỷ đơn.
    GET /api/preorders/{orderNo}, GET /api/preorders/{orderNo}/deliveries, PUT …/tranches, POST …/cancel (BR-096, BR-097, BR-234).
    Thẻ chuyến giao và bảng hoá đơn ở OrderShipments.tsx; khiếu nại và đánh giá ở OrderClaims.tsx. */
 import { useEffect, useState } from 'react'
-import { Link, useLocation, useParams } from 'react-router'
+import { Link, Navigate, useLocation, useParams } from 'react-router'
 import { QRCodeSVG } from 'qrcode.react'
 import { ArrowLeft } from '../../shared/ui/icons'
 import type { CancelPreorderRequest, ExploreBatchResponse, PreorderResponse, SplitTranchesRequest } from '../../shared/api/api.gen'
@@ -12,8 +12,9 @@ import {
   Field, Money, OpAside, OpBack, OpBadge, OpBtn, OpConfirm, OpError, OpFacts, OpFlow, OpHeading, OpKv, OpLoading, OpNote, OpPanel, OpSkeleton, OpTable, OpTabs, PageTransition, StatusBadge, TextArea,
   formatDate, formatDateTime, formatVnd, useGet, useSend, type Fact, type FlowStep, type TabItem,
 } from '../../shared/ui/console'
+import { useAuthStore } from '../../shared/auth/authStore'
 import { useCountdown } from '../../shared/ui/kit/kit'
-import { CANCELLABLE, customerOrderStatus, depositHoldExpired, resaleHoldExpired, resalePaymentLabel, fmtKg, fmtKm, lineQty, shipmentStage, useOrderDeliveries } from './customerData'
+import { CANCELLABLE, customerOrderStatus, depositHoldExpired, resaleHoldExpired, resalePaymentLabel, fmtKg, fmtKm, inInvestorPortal, lineQty, ordersHref, ordersTitle, shipmentStage, useOrderDeliveries } from './customerData'
 import { OrderClaims } from './OrderClaims'
 import { InvoiceTable, ShipmentCard } from './OrderShipments'
 import { PayBox } from './PayBox'
@@ -39,7 +40,7 @@ function progress(o: PreorderResponse): FlowStep[] {
   const stopped = ['Cancelled', 'Forfeited', 'Refunded', 'CancelRequested'].includes(o.status)
   const delivered = o.status === 'Delivered' || o.status === 'Completed'
   return [
-    { title: 'Đặt trước', state: 'done' },
+    { title: 'Đặt bao tiêu', state: 'done' },
     { title: 'Đặt cọc', state: o.depositedAt ? 'done' : o.status === 'PendingDeposit' ? 'now' : stopped ? 'bad' : 'todo' },
     { title: 'Lô mở, xác nhận đơn', state: o.confirmedAt ? 'done' : o.status === 'Deposited' ? 'now' : 'todo' },
     { title: 'Giao và nghiệm thu', state: delivered ? 'done' : o.status === 'Confirmed' || o.status === 'Delivering' ? 'now' : 'todo' },
@@ -63,7 +64,7 @@ function ReplacementOptions({ tranche: t, orderNo }: { tranche: PreorderResponse
   const options = useGet<{ batchCode: string; title: string; distanceKm: number; siteId: number }[]>(open ? `/api/preorders/${encodeURIComponent(orderNo)}/tranches/${t.trancheId}/replacements` : null)
   return <div><OpBtn sm variant="ghost" onClick={() => setOpen(!open)}>Tìm lô giao kịp</OpBtn>
     {open && (options.isPending ? <OpLoading label="Đang tìm lô…" /> : options.isError ? <OpError error={options.error} onRetry={() => void options.refetch()} /> : options.data?.length ?
-      options.data.map(b => <div key={b.batchCode}><Link to={`/customer/preorders/${encodeURIComponent(b.batchCode)}`} state={{ replacement: { siteId: b.siteId, tranche: t } }}>{b.title} · {b.distanceKm} km</Link></div>) :
+      options.data.map(b => <div key={b.batchCode}><Link to={`/investor/offtake/${encodeURIComponent(b.batchCode)}`} state={{ replacement: { siteId: b.siteId, tranche: t } }}>{b.title} · {b.distanceKm} km</Link></div>) :
       <p>Chưa có lô còn đủ đúng quy cách và kịp lịch giao.</p>)}
   </div>
 }
@@ -71,13 +72,13 @@ function ReplacementOptions({ tranche: t, orderNo }: { tranche: PreorderResponse
 function ScheduleDecision({ tranche: t, orderNo }: { tranche: PreorderResponse['tranches'][number]; orderNo: string }) {
   const reply = useSend<void, { accept: boolean; version: string }>('post', `/api/delivery-tranches/${t.trancheId}/schedule/reply`, { success: 'Đã ghi nhận lựa chọn lịch giao.' })
   if (!t.proposedAt || !t.scheduleVersion) return t.scheduleRefund != null ? <div>
-    Cọc đã lập lệnh hoàn · {formatVnd(t.scheduleRefund)} <ReplacementOptions tranche={t} orderNo={orderNo} />
+    Cọc đã lập lệnh hoàn · {formatVnd(t.scheduleRefund)} {inInvestorPortal() && <ReplacementOptions tranche={t} orderNo={orderNo} />}
   </div> : null
   const late = Date.parse(t.proposedAt) > Date.parse(t.promisedAt!)
   return <div><p>Trại đề nghị {formatDateTime(t.proposedAt)} · {t.scheduleReason}</p>
     <OpBtn sm disabled={reply.isPending} onClick={() => reply.mutate({ accept: true, version: t.scheduleVersion! })}>Đồng ý lịch mới</OpBtn>
     <OpBtn sm variant="ghost" disabled={reply.isPending} onClick={() => reply.mutate({ accept: false, version: t.scheduleVersion! })}>{late ? 'Huỷ đợt và hoàn cọc' : 'Giữ lịch đã hẹn'}</OpBtn>
-    {late && <ReplacementOptions tranche={t} orderNo={orderNo} />}
+    {late && inInvestorPortal() && <ReplacementOptions tranche={t} orderNo={orderNo} />}
   </div>
 }
 
@@ -90,7 +91,8 @@ export default function OrderDetailPage() {
   const { left } = useCountdown(cutoff)
   const cancellationClosed = cutoff !== null && left === 0
   const cutoffText = order.data?.cancellationClosesAt
-    ? `${cancellationClosed ? 'Đã hết hạn huỷ' : 'Có thể huỷ trước'} ${formatDateTime(order.data.cancellationClosesAt)} · ${order.data.status === 'Deposited' ? '12 giờ trước khi Lô đóng gọi vốn, vì Lô cần đơn này để đủ tỷ lệ đặt trước' : '12 giờ trước chuyến xuất sớm nhất'}.` : ''
+    ? `${cancellationClosed ? 'Đã hết hạn huỷ' : 'Có thể huỷ trước'} ${formatDateTime(order.data.cancellationClosesAt)} · ${order.data.status === 'Deposited' ? '12 giờ trước khi Lô đóng gọi vốn, vì Lô cần đơn này để đủ tỷ lệ bao tiêu' : '12 giờ trước chuyến xuất sớm nhất'}.` : ''
+  const investor = useAuthStore((s) => !!s.user?.roles.includes('Investor'))
   const deliveries = useOrderDeliveries(orderNo)
   const batch = useGet<ExploreBatchResponse>(order.data ? `/api/batches/${encodeURIComponent(order.data.batchCode)}` : null, undefined, { retry: false })
 
@@ -119,6 +121,8 @@ export default function OrderDetailPage() {
   if (order.isError) return <OpError error={order.error} onRetry={() => void order.refetch()} />
 
   const o = order.data
+  // Liên kết trong email trỏ về cổng khách hàng: đơn bao tiêu của nhà đầu tư thì mở ở cổng nhà đầu tư.
+  if (investor && !o.isPrepaidResale && !inInvestorPortal()) return <Navigate to={`/investor/offtake/orders/${encodeURIComponent(o.orderNo)}${hash}`} replace />
   const d = deliveries.data
   const shipments = d?.shipments ?? []
   const todo = shipments.filter((s) => ['accept', 'pay', 'reweigh'].includes(shipmentStage(s)))
@@ -161,8 +165,8 @@ export default function OrderDetailPage() {
   return (
     <>
       <OpHeading
-        crumb={<OpBack href="/customer"><ArrowLeft size={16} /> Đơn của tôi</OpBack>}
-        eyebrow={`${o.isPrepaidResale ? 'Mua trực tiếp' : 'Đặt trước'} · Lô ${o.batchCode}${batch.data?.title ? ` · ${batch.data.title}` : ''}`}
+        crumb={<OpBack href={ordersHref()}><ArrowLeft size={16} /> {ordersTitle()}</OpBack>}
+        eyebrow={`${o.isPrepaidResale ? 'Mua trực tiếp' : 'Bao tiêu'} · Lô ${o.batchCode}${batch.data?.title ? ` · ${batch.data.title}` : ''}`}
         title={`Đơn ${o.orderNo}`}
         action={o.status === 'Refunded' && d?.refundPending ? <OpBadge tone="warn">Chờ hoàn tiền</OpBadge> :
           depositHoldExpired(o) ? <OpBadge>Hết hạn đặt cọc</OpBadge> : customerOrderStatus(o) ? <OpBadge>{customerOrderStatus(o)}</OpBadge> : <StatusBadge kind="order" value={o.status} />}
@@ -278,7 +282,7 @@ export default function OrderDetailPage() {
               <span><b>QR truy xuất của đơn</b><small>Mở trang truy xuất</small></span>
             </a>
           )}
-          <a className="op-link" href={`/customer/batches/${encodeURIComponent(o.batchCode)}`}>Xem Lô {o.batchCode}</a>
+          <a className="op-link" href={`${inInvestorPortal() ? '/investor/portfolio' : '/batches'}/${encodeURIComponent(o.batchCode)}`}>Xem Lô {o.batchCode}</a>
           {!o.isPrepaidResale && CANCELLABLE.includes(o.status) && (!d?.batchHasNoStock || o.status === 'PendingDeposit') && <>
             {cutoffText && <OpNote tone={cancellationClosed ? 'danger' : 'info'}>{cutoffText}</OpNote>}
             <OpBtn variant="ghost" sm disabled={cancellationClosed} onClick={() => { setReason(''); cancel.reset(); setCancelling(true) }}>Huỷ đơn</OpBtn>

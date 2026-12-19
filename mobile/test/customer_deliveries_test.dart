@@ -71,31 +71,6 @@ void main() {
     expect(find.text('Mã đơn OD1'), findsOneWidget);
   });
 
-  testWidgets('Lô tab lists only batches taking pre-orders and opens the batch screen', (tester) async {
-    _tallPhone(tester);
-    final h = CustomerHarness();
-    h.repository.batches = [
-      openBatchJson(),
-      {...openBatchJson(code: 'CS-FUND', withOffers: false), 'title': 'Lô chỉ gọi vốn'},
-    ];
-
-    await tester.pumpWidget(h.app(Routes.customerBatches));
-    await tester.pumpAndSettle();
-
-    expect(find.text('Lô nhận đặt trước'), findsOneWidget);
-    expect(find.text('Cua thịt thu mua Năm Căn'), findsOneWidget);
-    expect(find.text('CS-2611-T1 · Cua thịt vỗ béo'), findsOneWidget);
-    expect(find.text('380.000 đ – 520.000 đ / kg'), findsOneWidget);
-    expect(find.text('Còn khoảng 270 con'), findsOneWidget);
-    expect(find.text('Đặt tới 02/12'), findsOneWidget);
-    expect(find.text('Lô chỉ gọi vốn'), findsNothing);
-
-    await tester.tap(find.text('Cua thịt thu mua Năm Căn'));
-    await tester.pumpAndSettle();
-    expect(find.text('Trang Lô CS-2611-T1'), findsOneWidget);
-    expect(tester.takeException(), isNull);
-  });
-
   testWidgets('shell has four tabs and the centre button opens the order QR scanner', (tester) async {
     _tallPhone(tester);
     final h = CustomerHarness();
@@ -106,13 +81,14 @@ void main() {
     await tester.pumpAndSettle();
 
     expect(find.bySemanticsLabel('Đơn'), findsOneWidget);
-    expect(find.bySemanticsLabel('Lô'), findsOneWidget);
+    expect(find.bySemanticsLabel('Mua cua'), findsOneWidget);
+    expect(find.bySemanticsLabel('Lô'), findsNothing);
     expect(find.bySemanticsLabel(RegExp('^Giao hàng, 1 ')), findsOneWidget);
     expect(find.bySemanticsLabel('Tài khoản'), findsOneWidget);
 
-    await tester.tap(find.bySemanticsLabel('Lô'));
+    await tester.tap(find.bySemanticsLabel('Mua cua'));
     await tester.pumpAndSettle();
-    expect(find.text('Chưa có Lô nào nhận đặt trước'), findsOneWidget);
+    expect(find.text('Cua đang bán'), findsOneWidget);
 
     await tester.tap(find.bySemanticsLabel('Quét QR đơn'));
     await tester.pumpAndSettle();

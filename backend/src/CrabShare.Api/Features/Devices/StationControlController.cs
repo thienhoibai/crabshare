@@ -1,6 +1,7 @@
 using System.Text.Json;
 using CrabShare.Api.Common.Auth;
 using CrabShare.Api.Common.Errors;
+using CrabShare.Api.Features.Grading;
 using CrabShare.Api.Infrastructure.Persistence;
 using CrabShare.Api.Infrastructure.Persistence.Entities;
 using Microsoft.AspNetCore.Authorization;
@@ -12,32 +13,34 @@ namespace CrabShare.Api.Features.Devices;
 public sealed record StationStartStatus(long Id, string Status, DateTimeOffset ExpiresAt, string? Message);
 public sealed record StationStartDelivery(long Id, string SessionNo, string CrabTag, int ValidForMs);
 
-[ApiController, Authorize(Policy = Policies.Operator)]
+[ApiController, Authorize]
 [Route("api/operators/me/devices/{code}/measurement-sessions/{sessionNo}/start")]
-public sealed class StationControlController(AppDbContext db, ICurrentUser me, TimeProvider clock) : ControllerBase
+[Route("api/qc/batches/{batchCode}/devices/{code}/measurement-sessions/{sessionNo}/start")]
+public sealed class StationControlController(AppDbContext db, ICurrentUser me, TimeProvider clock, GradingWeigherAccess weigher) : ControllerBase
 {
     [HttpGet]
-    public async Task<ActionResult<StationStartStatus?>> Last(string code, string sessionNo, CancellationToken ct)
+    public async Task<ActionResult<StationStartStatus?>> Last(string code, string sessionNo, CancellationToken ct, [FromRoute] string? batchCode = null)
     {
-        var owner = me.RequireOperatorId();
+        var owner = await weigher.StationUserAsync(batchCode, ct);
         var device = await db.Devices.AsNoTracking().AvailableTo(db, owner).SingleOrDefaultAsync(d => d.DeviceCode == code && d.DeviceType == "Station" && d.Status != "Removed", ct)
             ?? throw new NotFoundException("device.not_found", "Không tìm thấy trạm của đơn vị.");
-        var session = await FindSession(device.DeviceId, sessionNo, ct);
+        var session = await FindSession(device.DeviceId, sessionNo, owner, batchCode, ct);
         var command = await LastCommand(device.DeviceId, session.MeasurementRecordId, ct);
         return new JsonResult(command is null ? null : StationStartCommands.View(command, clock.GetUtcNow()));
     }
 
     [HttpPost]
-    public async Task<ActionResult<StationStartStatus>> Start(string code, string sessionNo, CancellationToken ct)
+    public async Task<ActionResult<StationStartStatus>> Start(string code, string sessionNo, CancellationToken ct, [FromRoute] string? batchCode = null)
     {
-        var owner = me.RequireOperatorId();
+        var owner = await weigher.StationUserAsync(batchCode, ct);
         var command = await db.InTransactionAsync(async () =>
         {
             // Serialize submissions for one station, including submissions from different tabs.
             var device = await db.Devices.FromSqlInterpolated($"SELECT * FROM dbo.device WITH (UPDLOCK, HOLDLOCK) WHERE device_code = {code}")
                 .AsNoTracking().AvailableTo(db, owner).SingleOrDefaultAsync(d => d.DeviceType == "Station" && d.Status != "Removed", ct)
                 ?? throw new NotFoundException("device.not_found", "Không tìm thấy trạm của đơn vị.");
-            var session = await FindSession(device.DeviceId, sessionNo, ct);
+            var session = await FindSession(device.DeviceId, sessionNo, owner, batchCode, ct);
+            await weigher.RequireAsync(await db.Batches.AsNoTracking().SingleAsync(b => b.BatchId == session.BatchId, ct), ct);
             if (device.RequiresSessionIdentity && (device.WorkMode != "Grading" || device.WorkOperatorId != owner ||
                 !await db.Batches.AnyAsync(b => b.BatchId == session.BatchId && b.BatchCode == device.WorkReference, ct)))
                 throw new ConflictException("device.work_changed", "Chọn đúng lô trước khi cân.");
@@ -67,9 +70,9 @@ public sealed class StationControlController(AppDbContext db, ICurrentUser me, T
         return Accepted(command);
     }
 
-    private async Task<MeasurementSession> FindSession(long device, string number, CancellationToken ct)
+    private async Task<MeasurementSession> FindSession(long device, string number, long owner, string? batchCode, CancellationToken ct)
         => await db.MeasurementSessions.AsNoTracking().SingleOrDefaultAsync(s => s.StationDeviceId == device && s.SessionNo == number &&
-            db.Batches.Any(b => b.BatchId == s.BatchId && b.OperatorId == me.RequireOperatorId()), ct)
+            db.Batches.Any(b => b.BatchId == s.BatchId && b.OperatorId == owner && (batchCode == null || b.BatchCode == batchCode)), ct)
            ?? throw new NotFoundException("device.session_not_found", "Không tìm thấy phiên đo tại trạm.");
 
     private Task<DeviceCommand?> LastCommand(long device, long session, CancellationToken ct)

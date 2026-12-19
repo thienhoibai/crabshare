@@ -4,10 +4,16 @@ import { useQueries } from '@tanstack/react-query'
 import type {
   OrderDeliveriesResponse, OrderRatingResponse, PagedResultOfPreorderResponse, PreorderLineResponse, PreorderResponse, ShipmentResponse, TrancheResponse,
 } from '../../shared/api/api.gen'
+import { useAuthStore } from '../../shared/auth/authStore'
 import { http, useGet } from '../../shared/ui/console'
 
 /** Đường dẫn trang chi tiết đơn, kèm neo tới một mục (deposit, tranches, shipment-<mã chuyến>, invoices, claims, rating). */
-export const orderHref = (orderNo: string, section?: string) => `/customer/orders/${encodeURIComponent(orderNo)}${section ? `#${section}` : ''}`
+/** Các trang đơn dùng chung cho hai cổng: nhà đầu tư xem đơn bao tiêu trong cổng của mình, không sang giao diện khách hàng. */
+export const inInvestorPortal = () => window.location.pathname.startsWith('/investor')
+export const ordersHref = () => (inInvestorPortal() ? '/investor/offtake' : '/customer')
+export const ordersTitle = () => (inInvestorPortal() ? 'Bao tiêu cua' : 'Đơn của tôi')
+export const orderHref = (orderNo: string, section?: string) =>
+  `${inInvestorPortal() ? '/investor/offtake/orders' : '/customer/orders'}/${encodeURIComponent(orderNo)}${section ? `#${section}` : ''}`
 
 const kgFormat = new Intl.NumberFormat('vi-VN', { maximumFractionDigits: 3 })
 
@@ -89,10 +95,15 @@ export function shipmentStage(s: ShipmentResponse): ShipmentStage {
 export const inReturnWindow = (s: ShipmentResponse) =>
   s.status === 'Accepted' && !!s.returnWindowEndsAt && Date.parse(s.returnWindowEndsAt) > Date.now()
 
-/** Đơn đặt trước của tôi, mới nhất trước (GET /api/preorders, tối đa 100 đơn mỗi trang). */
-export const useMyOrders = (page = 1) => useGet<PagedResultOfPreorderResponse>('/api/preorders', { page, pageSize: 100 }, {
-  refetchInterval: q => q.state.data?.items.some(o => o.isPrepaidResale && o.status === 'PendingPayment') ? 5000 : false,
-})
+/** Đơn của tôi, mới nhất trước (GET /api/preorders, tối đa 100 đơn mỗi trang). Người vừa là nhà đầu tư vừa là khách
+    thì cổng nhà đầu tư chỉ hiện đơn bao tiêu, cổng khách hàng chỉ hiện đơn mua trực tiếp. */
+export function useMyOrders(page = 1) {
+  const investor = useAuthStore((s) => !!s.user?.roles.includes('Investor'))
+  const kind = inInvestorPortal() ? 'Offtake' : investor ? 'Direct' : undefined
+  return useGet<PagedResultOfPreorderResponse>('/api/preorders', { page, pageSize: 100, ...(kind ? { kind } : {}) }, {
+    refetchInterval: q => q.state.data?.items.some(o => o.isPrepaidResale && o.status === 'PendingPayment') ? 5000 : false,
+  })
+}
 
 const deliveriesUrl = (orderNo: string) => `/api/preorders/${encodeURIComponent(orderNo)}/deliveries`
 

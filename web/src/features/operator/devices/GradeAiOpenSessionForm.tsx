@@ -23,7 +23,7 @@ export function GradeAiOpenSessionForm({
   onChangeBatch,
   busy = false,
 }: {
-  batch: BatchResponse
+  batch: Pick<BatchResponse, 'batchCode' | 'hasHolding'>
   stationCode: string
   measured: Set<string>
   activeOpen?: SessionResponse

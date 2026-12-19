@@ -3,6 +3,7 @@ using System.Data;
 using System.Text.Json;
 using CrabShare.Api.Common.Auth;
 using CrabShare.Api.Common.Errors;
+using CrabShare.Api.Features.Grading;
 using CrabShare.Api.Infrastructure.Persistence;
 using CrabShare.Api.Infrastructure.Persistence.Entities;
 using Microsoft.AspNetCore.Authorization;
@@ -17,17 +18,16 @@ public sealed record StationReceiptOption(string ReceiptNo, string BatchCode);
 public sealed record StationWorkChange(Guid? ExpectedId, [RegularExpression("^(Intake|Grading)$")] string? Mode,
     [StringLength(64)] string? Reference);
 
-[ApiController, Authorize(Policy = Policies.Operator), Route("api/operators/me/devices/{code}/work")]
-public sealed class StationWorkController(AppDbContext db, ICurrentUser me) : ControllerBase
+/// <summary>
+/// Chọn việc cho trạm. Người nuôi chọn cân nhập cua và lô thử trạm; cân phân hạng của lô bán do Nhân viên kiểm phẩm được phân chọn,
+/// qua đường dẫn api/qc/batches/{batchCode}/… (trạm vẫn tính cho hộ nuôi của Lô).
+/// </summary>
+[ApiController, Authorize]
+public sealed class StationWorkController(AppDbContext db, ICurrentUser me, GradingWeigherAccess weigher) : ControllerBase
 {
-    private IQueryable<Device> Stations(string code)
-    {
-        var owner = me.RequireOperatorId();
-        return db.Devices.AvailableTo(db, owner).Where(d => d.DeviceCode == code && d.DeviceType == "Station" && d.Status != "Removed");
-    }
-
-    private async Task<Device> Station(string code, CancellationToken ct) =>
-        await Stations(code).SingleOrDefaultAsync(ct) ?? throw new NotFoundException("device.not_found", "Không tìm thấy trạm.");
+    private async Task<Device> Station(string code, long owner, CancellationToken ct) =>
+        await db.Devices.AvailableTo(db, owner)
+            .SingleOrDefaultAsync(d => d.DeviceCode == code && d.DeviceType == "Station" && d.Status != "Removed", ct) ?? throw new NotFoundException("device.not_found", "Không tìm thấy trạm.");
 
     private IQueryable<GoodsReceipt> Receipts(Device device, long operatorId) =>
         from receipt in db.GoodsReceipts
@@ -36,20 +36,23 @@ public sealed class StationWorkController(AppDbContext db, ICurrentUser me) : Co
             (device.OperatorId != operatorId || device.ScopeSiteId == null || receipt.SiteId == null || receipt.SiteId == device.ScopeSiteId)
         select receipt;
 
-    [HttpGet]
-    public async Task<IActionResult> Read(string code, CancellationToken ct)
+    [HttpGet("api/operators/me/devices/{code}/work")]
+    [HttpGet("api/qc/batches/{batchCode}/devices/{code}/work")]
+    public async Task<IActionResult> Read(string code, CancellationToken ct, [FromRoute] string? batchCode = null)
     {
-        var device = await Station(code, ct);
-        if (device.WorkId.HasValue && (device.WorkOperatorId ?? device.OperatorId) != me.RequireOperatorId())
+        var owner = await weigher.StationUserAsync(batchCode, ct);
+        var device = await Station(code, owner, ct);
+        if (device.WorkId.HasValue && (device.WorkOperatorId ?? device.OperatorId) != owner)
             return Ok(new { busy = true });
         return Ok(new { id = device.WorkId, mode = device.WorkMode, reference = device.WorkReference });
     }
 
-    [HttpGet("receipts")]
+    [HttpGet("api/operators/me/devices/{code}/work/receipts"), Authorize(Policy = Policies.Operator)]
     public async Task<IActionResult> Options(string code, CancellationToken ct, [FromQuery] bool includeBatch = false)
     {
-        var device = await Station(code, ct);
-        var options = Receipts(device, me.RequireOperatorId()).OrderBy(r => r.ReceiptNo);
+        var owner = me.RequireOperatorId();
+        var device = await Station(code, owner, ct);
+        var options = Receipts(device, owner).OrderBy(r => r.ReceiptNo);
         if (!includeBatch) return Ok(await options.Select(r => r.ReceiptNo).ToListAsync(ct));
         var lots = from receipt in options
                    join batch in db.Batches on receipt.BatchId equals batch.BatchId
@@ -58,19 +61,26 @@ public sealed class StationWorkController(AppDbContext db, ICurrentUser me) : Co
         return Ok(await lots.ToListAsync(ct));
     }
 
-    [HttpPut]
-    public async Task<IActionResult> Change(string code, StationWorkChange req, CancellationToken ct)
+    [HttpPut("api/operators/me/devices/{code}/work")]
+    [HttpPut("api/qc/batches/{batchCode}/devices/{code}/work")]
+    public async Task<IActionResult> Change(string code, StationWorkChange req, CancellationToken ct, [FromRoute] string? batchCode = null)
     {
+        var owner = await weigher.StationUserAsync(batchCode, ct);
         try
         {
             return await db.InTransactionAsync(async () =>
             {
-                var owner = me.RequireOperatorId();
                 var device = await db.Devices.FromSqlInterpolated($"SELECT * FROM dbo.device WITH (UPDLOCK,HOLDLOCK) WHERE device_code = {code}")
                     .AvailableTo(db, owner).SingleOrDefaultAsync(d => d.DeviceType == "Station" && d.Status != "Removed", ct)
                     ?? throw new NotFoundException("device.not_found", "Không tìm thấy trạm.");
                 if (device.WorkId.HasValue && (device.WorkOperatorId ?? device.OperatorId) != owner || req.ExpectedId != device.WorkId || device.WorkId.HasValue && req.Mode != null)
                     throw new ConflictException("device.work_changed", "Tải lại trạng thái và kết thúc lượt hiện tại trước.");
+                if (batchCode is not null && (req.Mode is not null and not "Grading" || (req.Mode is null
+                        ? device.WorkMode != "Grading" || device.WorkReference != batchCode : req.Reference != batchCode)))
+                    throw new BusinessRuleException("device.work_other_batch", "Bạn chỉ được dùng trạm cho Lô mình đang cân phân hạng.");
+                if (batchCode is null && req.Mode == "Grading" &&
+                    await db.Batches.AnyAsync(b => b.OperatorId == owner && b.BatchCode == req.Reference && b.Status != GradingWeigherAccess.TestStatus, ct))
+                    throw new ForbiddenException("grading.assigned_qc_only", "Cân phân hạng do Nhân viên kiểm phẩm được phân cho Lô thực hiện.");
                 if (req.Mode is null && req.Reference is not null)
                     throw new BusinessRuleException("device.work_invalid", "Chọn chế độ trước khi chọn phiếu hoặc lô.");
                 var state = device.StationStateJson is null ? null : JsonSerializer.Deserialize<StationRuntimeState>(device.StationStateJson, DeviceIngestService.Json);

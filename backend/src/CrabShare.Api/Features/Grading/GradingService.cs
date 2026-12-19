@@ -47,7 +47,8 @@ public sealed class GradingStationProcessor(GradingService grading) : IStationMe
 /// </summary>
 public sealed partial class GradingService(AppDbContext db, ICurrentUser me, TimeProvider clock, IAuditLog audit, BatchAccess access,
     QcAssignmentService qc, PlatformParameters parameters, IFileStorage files, ICarapaceAi ai, EvidenceImageProcessor images,
-    IGradingHooks hooks, NoStockClosure noStock, GradeAiImageStorage stationImages, IWorkflowEmailNotifier? emailNotifier = null)
+    IGradingHooks hooks, NoStockClosure noStock, GradeAiImageStorage stationImages, GradingWeigherAccess weigher,
+    IWorkflowEmailNotifier? emailNotifier = null)
 {
     private sealed record AssignedQcNotice(long QcUserId, string BatchCode, bool Created);
 
@@ -87,7 +88,7 @@ public sealed partial class GradingService(AppDbContext db, ICurrentUser me, Tim
 
         if (emailNotifier is not null && notice is { Created: true })
             await emailNotifier.NotifyQcAssignedAsync(notice.QcUserId, QcAssignmentKinds.GradingSession, notice.BatchCode,
-                $"Buổi phân hạng Lô {notice.BatchCode}", null, ct);
+                $"Buổi cân phân hạng Lô {notice.BatchCode}", null, ct);
     }
 
     /// <summary>Chạy lại xử lý cho lượt đo đã nhận bản tin nhưng chưa xử lý xong (ví dụ pool kiểm phẩm trống lúc nhận).</summary>
@@ -95,7 +96,7 @@ public sealed partial class GradingService(AppDbContext db, ICurrentUser me, Tim
     {
         var session = await db.MeasurementSessions.AsNoTracking().SingleOrDefaultAsync(s => s.SessionNo == sessionNo, ct)
                       ?? throw new NotFoundException("grading.session_not_found", "Không tìm thấy lượt đo.");
-        await access.RequireOperatorAsync(await db.Batches.SingleAsync(b => b.BatchId == session.BatchId, ct), ct);
+        await weigher.RequireAsync(await db.Batches.SingleAsync(b => b.BatchId == session.BatchId, ct), ct);
         if (session.Status != "Received")
             throw new BusinessRuleException("grading.session_not_received", "Chỉ xử lý lại lượt đo đã nhận bản tin mà chưa có số đo.");
         await ProcessStationAsync(session.MeasurementRecordId, ct);
@@ -118,7 +119,7 @@ public sealed partial class GradingService(AppDbContext db, ICurrentUser me, Tim
                     $"SELECT * FROM dbo.measurement_record WITH (UPDLOCK, HOLDLOCK) WHERE record_type = 'Session' AND session_no = {sessionNo}").SingleOrDefaultAsync(ct)
                           ?? throw new NotFoundException("grading.session_not_found", "Không tìm thấy lượt đo.");
             var batch = await db.Batches.SingleAsync(b => b.BatchId == session.BatchId, ct);
-            await RequireMeasurerAsync(batch, ct);
+            await weigher.RequireAsync(batch, ct);
             if (session.Status is "Cancelled" or "Failed")
                 throw new BusinessRuleException("grading.session_closed", "Lượt đo đã huỷ hoặc lỗi; mở lượt đo mới.");
             if (session.Procedure == "Station")
@@ -163,7 +164,7 @@ public sealed partial class GradingService(AppDbContext db, ICurrentUser me, Tim
         }, ct, IsolationLevel.Serializable);
         if (emailNotifier is not null && notice is { Created: true })
             await emailNotifier.NotifyQcAssignedAsync(notice.QcUserId, QcAssignmentKinds.GradingSession, notice.BatchCode,
-                $"Buổi phân hạng Lô {notice.BatchCode}", null, ct);
+                $"Buổi cân phân hạng Lô {notice.BatchCode}", null, ct);
         return await MeasurementsAsync(sessionNo, ct);
     }
 
@@ -254,19 +255,9 @@ public sealed partial class GradingService(AppDbContext db, ICurrentUser me, Tim
     /// Admin bổ sung pool rồi gọi phân công lại.
     /// </summary>
     private async Task<AssignedQcNotice?> EnsureGradingQcAsync(Batch batch, CancellationToken ct)
-    {
-        try
-        {
-            var (assignment, created) = await qc.AssignWithStatusAsync(QcAssignmentKinds.GradingSession, batch.BatchId, "Batch", batch.BatchId, null, ct);
-            return created ? new AssignedQcNotice(assignment.QcUserId, batch.BatchCode, true) : null;
-        }
-        catch (BusinessRuleException e) when (e.Code == "qc.pool_empty")
-        {
-            return null;
-        }
-    }
+        => await qc.TryAssignGradingAsync(batch.BatchId, ct) is { } assignment ? new AssignedQcNotice(assignment.QcUserId, batch.BatchCode, true) : null;
 
-    /// <summary>Admin phân công (lại) Nhân viên kiểm phẩm cho buổi đo của Lô khi lúc đo pool còn trống.</summary>
+    /// <summary>Admin phân Nhân viên kiểm phẩm cho buổi cân phân hạng khi lúc bắt đầu thu hoạch pool còn trống.</summary>
     public async Task<BatchGradingSummary> AssignGradingQcAsync(string batchCode, CancellationToken ct)
     {
         var notice = await db.InTransactionAsync(async () =>
@@ -274,16 +265,25 @@ public sealed partial class GradingService(AppDbContext db, ICurrentUser me, Tim
             await audit.LockAsync(ct);
             var batch = await db.Batches.SingleOrDefaultAsync(b => b.BatchCode == batchCode, ct)
                         ?? throw new NotFoundException("batch.not_found", "Không tìm thấy Lô.");
-            if (!await db.GradeDecisions.AnyAsync(d => d.BatchId == batch.BatchId && d.IsCurrent && (d.Status == "Draft" || d.Status == "Hold"), ct))
-                throw new BusinessRuleException("grading.nothing_to_review", "Lô không có quyết định phân hạng nào đang chờ duyệt.");
+            if (!await db.GradeDecisions.AnyAsync(d => d.BatchId == batch.BatchId && d.IsCurrent && (d.Status == "Draft" || d.Status == "Hold"), ct) &&
+                !await HasCrabToWeighAsync(batch, ct))
+                throw new BusinessRuleException("grading.nothing_to_review", "Lô không có con cua nào đang chờ cân hoặc chờ duyệt hạng.");
             var (assignment, created) = await qc.AssignWithStatusAsync(QcAssignmentKinds.GradingSession, batch.BatchId, "Batch", batch.BatchId, null, ct);
             await audit.WriteAsync("qc_assignment", assignment.QcRecordId, "assign_grading", null, new { batch.BatchCode, assignment.QcUserId }, ct);
             return new AssignedQcNotice(assignment.QcUserId, batch.BatchCode, created);
         }, ct);
         if (emailNotifier is not null && notice.Created)
             await emailNotifier.NotifyQcAssignedAsync(notice.QcUserId, QcAssignmentKinds.GradingSession, notice.BatchCode,
-                $"Buổi phân hạng Lô {notice.BatchCode}", null, ct);
+                $"Buổi cân phân hạng Lô {notice.BatchCode}", null, ct);
         return await BatchSummaryAsync(batchCode, ct);
+    }
+
+    /// <summary>Lô đã tới lúc cân phân hạng và còn con chưa chốt: Lô có lưu nuôi cân khi thu hoạch, Lô không lưu nuôi cân sau khi nhận cua.</summary>
+    private Task<bool> HasCrabToWeighAsync(Batch batch, CancellationToken ct)
+    {
+        if (!(batch.HasHolding ? batch.Status == "Harvesting" : batch.Status is "Sourcing" or "Selling")) return Task.FromResult(false);
+        var waiting = batch.HasHolding ? "Holding" : "Received";
+        return db.CrabUnits.AnyAsync(c => c.BatchId == batch.BatchId && c.InventoryStatus == waiting, ct);
     }
 
     /// <summary>Bộ quy tắc khoá lúc duyệt Lô; Lô cũ chưa khoá thì lấy bộ đang áp dụng cho loại cua và khoá luôn (BR-038).</summary>
@@ -306,15 +306,6 @@ public sealed partial class GradingService(AppDbContext db, ICurrentUser me, Tim
             (decision.SecondConfirmedAt is null || decision.SecondQcId != me.UserId))
             throw new BusinessRuleException("grading.second_confirmation_required",
                 "Nhân viên kiểm phẩm thứ hai phải xác nhận giữ lại trước khi duyệt hoặc loại con cua này.");
-    }
-
-    /// <summary>Người đo: chủ hộ nuôi vận hành Lô (hoặc Admin) hoặc Nhân viên kiểm phẩm được phân cho buổi đo của Lô.</summary>
-    private async Task RequireMeasurerAsync(Batch batch, CancellationToken ct)
-    {
-        if (me.IsInRole(Roles.QcInspector) && await db.QcAssignments.AnyAsync(a => a.AssignmentKind == QcAssignmentKinds.GradingSession &&
-                a.TargetType == "Batch" && a.TargetId == batch.BatchId && a.Status == "Assigned" && a.QcUserId == me.UserId, ct))
-            return;
-        await access.RequireOperatorAsync(batch, ct);
     }
 
     /// <summary>

@@ -5,15 +5,27 @@ import 'work_common.dart';
 
 /// Con cua còn chờ đo, kèm hộp đang ở (Lô có lưu nuôi).
 class WaitingCrab {
-  const WaitingCrab({required this.crabCode, required this.slotCode, required this.receivedWeightG});
+  const WaitingCrab({
+    required this.crabCode,
+    required this.slotCode,
+    required this.receivedWeightG,
+    this.gradeAiPrefix,
+    this.gradeAiTag,
+  });
   final String crabCode;
   final String? slotCode;
   final double? receivedWeightG;
+
+  /// Mã dán trên cua để trạm nhận ra, ví dụ LA-001; null khi chưa cân ở trạm lần nào.
+  final String? gradeAiPrefix;
+  final String? gradeAiTag;
 
   factory WaitingCrab.fromJson(Json j) => WaitingCrab(
     crabCode: str(j, 'crabCode'),
     slotCode: strOrNull(j, 'currentSlotCode'),
     receivedWeightG: doubleOrNull(j, 'receivedWeightG'),
+    gradeAiPrefix: strOrNull(j, 'gradeAiPrefix'),
+    gradeAiTag: strOrNull(j, 'gradeAiTag'),
   );
 }
 
@@ -157,7 +169,7 @@ class GradeDecision {
   String? get size => finalSize ?? proposedSize;
   String? get grade => finalGrade ?? proposedGrade;
 
-  /// Lý do giữ lại mà người nuôi tự gỡ được bằng thước kẹp.
+  /// Lý do giữ lại gỡ được bằng thước kẹp.
   bool get needsCaliper => holdReasons.any(const {'CaliperRequired', 'ImageQuality', 'LowConfidence'}.contains);
 
   factory GradeDecision.fromJson(Json j) => GradeDecision(
@@ -202,6 +214,7 @@ class GradingSummary {
     required this.hold,
     required this.approved,
     required this.rejected,
+    this.qcStage = '',
   });
 
   final int received;
@@ -210,6 +223,9 @@ class GradingSummary {
   final int hold;
   final int approved;
   final int rejected;
+
+  /// Nhân viên kiểm phẩm của Lô: Unassigned, Assigned (chưa tới trại), OnSite, Done.
+  final String qcStage;
 
   /// Đã có đề xuất, chờ Nhân viên kiểm phẩm duyệt.
   int get waitingQc => draft + hold;
@@ -221,6 +237,7 @@ class GradingSummary {
     hold: intOf(j, 'hold'),
     approved: intOf(j, 'approved'),
     rejected: intOf(j, 'rejected'),
+    qcStage: str(j, 'qcStage'),
   );
 }
 

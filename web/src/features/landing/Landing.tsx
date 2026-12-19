@@ -16,8 +16,8 @@ const SHOW_TWIN = false
 type RoleKey = 'farmer' | 'investor' | 'buyer'
 const roles: { key: RoleKey; icon: ReactNode; name: string; description: string; action: string; href: string }[] = [
   { key: 'farmer', icon: <Sprout weight="duotone" />, name: 'Người nuôi', description: 'Mở lô, gọi vốn và ghi nhật ký nuôi.', action: 'Đăng ký hộ nuôi', href: '/register-operator' },
-  { key: 'investor', icon: <HandCoins weight="duotone" />, name: 'Nhà đầu tư', description: 'Chọn lô, góp vốn và theo dõi quyết toán.', action: 'Tạo tài khoản', href: '/register' },
-  { key: 'buyer', icon: <Store weight="duotone" />, name: 'Khách mua sỉ', description: 'Chọn quy cách cua và đặt trước theo lô.', action: 'Xem lô nhận đặt trước', href: '/batches?filter=preorder' },
+  { key: 'investor', icon: <HandCoins weight="duotone" />, name: 'Nhà đầu tư', description: 'Chọn lô góp vốn, đặt mua trước cua của lô và theo dõi quyết toán.', action: 'Tạo tài khoản', href: '/register' },
+  { key: 'buyer', icon: <Store weight="duotone" />, name: 'Khách mua sỉ', description: 'Mua cua đã phân hạng, giao tận nơi.', action: 'Xem cua đang bán', href: '/customer/direct-sales' },
 ]
 
 function Logo() {

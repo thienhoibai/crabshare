@@ -1744,8 +1744,9 @@ public sealed class SingleSupplierV2Tests : IClassFixture<SingleSupplierV2Fixtur
 
         await using (var dbPrep = f.OpenDb())
             await dbPrep.Batches.Where(b => b.BatchId == ctx.BatchId).ExecuteUpdateAsync(s => s.SetProperty(b => b.Status, "Harvesting"));
-        var sess = await Br15Fixture.Body(await Br15Fixture.PostJson(client, "/api/measurement-sessions", new { crabCode = firstCrabCode!, procedure = "Manual" }));
-        await Br15Fixture.Body(await Br15Fixture.PostJson(client, $"/api/measurement-sessions/{sess.GetProperty("sessionNo").GetString()}/values", new { weightG = 400m, carapaceLengthCm = 8.4m }));
+        using var weigher = await Br15Scenario.WeigherAsync(f, ctx.Code);
+        var sess = await Br15Fixture.Body(await Br15Fixture.PostJson(weigher, "/api/measurement-sessions", new { crabCode = firstCrabCode!, procedure = "Manual" }));
+        await Br15Fixture.Body(await Br15Fixture.PostJson(weigher, $"/api/measurement-sessions/{sess.GetProperty("sessionNo").GetString()}/values", new { weightG = 400m, carapaceLengthCm = 8.4m }));
 
         await using (var db = f.OpenDb())
         {

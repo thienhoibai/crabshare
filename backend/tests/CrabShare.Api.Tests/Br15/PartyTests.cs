@@ -640,7 +640,7 @@ public sealed class PartyTests(Br15Fixture f) : IClassFixture<Br15Fixture>
     }
 
     [Fact]
-    public async Task Cross_role_separation_blocks_operator_funding_and_admin_cross_grants_while_allowing_other_farm_preorders()
+    public async Task Cross_role_separation_blocks_operator_funding_and_admin_cross_grants_and_other_farm_preorders()
     {
         var batchOwn = await Br15Scenario.FundingBatchAsync(f, zeroPreorderRatio: true);
         var batchOther = await Br15Scenario.FundingBatchAsync(f, zeroPreorderRatio: true);
@@ -669,7 +669,7 @@ public sealed class PartyTests(Br15Fixture f) : IClassFixture<Br15Fixture>
         Assert.Equal(HttpStatusCode.UnprocessableEntity, grantFarmerToInvestor.StatusCode);
         Assert.Equal("party.cross_role_conflict", await Br15Fixture.ErrorCode(grantFarmerToInvestor));
 
-        // 3. Operator + Customer đặt mua Lô của trại KHÁC thành công, nhưng Lô của chính mình vẫn bị chặn (BR-094)
+        // 3. Operator + Customer bị chặn ở Lô của chính mình (BR-094), và ở Lô gọi vốn của trại khác vì không phải nhà đầu tư của Lô đó
         using var farmerBuyer = batchOwn.Farmer.Client(f);
         var site = await Br15Fixture.Body(await Br15Fixture.PostJson(farmerBuyer, "/api/me/sites", new
         {
@@ -685,6 +685,6 @@ public sealed class PartyTests(Br15Fixture f) : IClassFixture<Br15Fixture>
         Assert.Equal("preorder.related_party", await Br15Fixture.ErrorCode(ownOrder));
 
         var otherOrder = await Br15Fixture.PostJson(farmerBuyer, "/api/preorders", new { batchCode = batchOther.Code, deliverySiteId = siteId, lines });
-        Assert.Equal(HttpStatusCode.Created, otherOrder.StatusCode);
+        Assert.Equal("preorder.investor_only", await Br15Fixture.ErrorCode(otherOrder));
     }
 }

@@ -13,7 +13,7 @@ final customerRepositoryProvider = Provider<CustomerRepository>((ref) => ApiCust
 /// Đổi người đăng nhập thì mọi dữ liệu của khu khách hàng tải lại.
 int? _userId(Ref ref) => ref.watch(sessionProvider.select((session) => session.user?.userId));
 
-/// Đơn đặt trước của tôi, mới nhất trước.
+/// Đơn của tôi (bao tiêu và mua trực tiếp), mới nhất trước.
 final myOrdersProvider = FutureProvider.autoDispose<Paged<Preorder>>((ref) {
   _userId(ref);
   return ref.watch(customerRepositoryProvider).orders();
@@ -37,15 +37,6 @@ final myShipmentsProvider = FutureProvider.autoDispose<List<Shipment>>((ref) asy
       if (o.hasDeliveries) ref.watch(orderDeliveriesProvider(o.orderNo).future),
   ]);
   return [for (final d in deliveries) ...d.shipments];
-}, retry: (_, _) => null);
-
-/// Lô đang nhận đặt trước.
-final preorderBatchesProvider = FutureProvider.autoDispose<List<OpenBatch>>((ref) async {
-  final batches = await ref.watch(customerRepositoryProvider).openBatches();
-  return [
-    for (final b in batches)
-      if (b.takesPreorders()) b,
-  ];
 }, retry: (_, _) => null);
 
 final claimProvider = FutureProvider.autoDispose.family<Claim, String>((ref, claimNo) {

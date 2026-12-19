@@ -458,6 +458,23 @@ public sealed class QcAssignmentService(AppDbContext db, PartyDirectory parties,
         return (assignment, true);
     }
 
+    /// <summary>
+    /// Phân Nhân viên kiểm phẩm cân phân hạng cho Lô; trả phân công vừa tạo, hoặc null khi đã có người hay pool trống
+    /// (Lô vẫn chạy tiếp, Admin bổ sung pool rồi phân công sau). Gọi trong transaction của bên gọi.
+    /// </summary>
+    public async Task<QcAssignment?> TryAssignGradingAsync(long batchId, CancellationToken ct)
+    {
+        try
+        {
+            var (assignment, created) = await AssignWithStatusAsync(QcAssignmentKinds.GradingSession, batchId, "Batch", batchId, null, ct);
+            return created ? assignment : null;
+        }
+        catch (BusinessRuleException e) when (e.Code == "qc.pool_empty")
+        {
+            return null;
+        }
+    }
+
     /// <summary>Chỉ người được phân mới làm việc đó.</summary>
     public async Task<QcAssignment> RequireAssignedAsync(long userId, string kind, string targetType, long targetId, CancellationToken ct)
         => await db.QcAssignments.SingleOrDefaultAsync(a => a.AssignmentKind == kind && a.TargetType == targetType && a.TargetId == targetId &&
@@ -567,6 +584,7 @@ public sealed class QcAssignmentService(AppDbContext db, PartyDirectory parties,
                 a.ResponseStatus,
                 a.ResponseDueAt,
                 a.AttemptNo,
+                a.RespondedAt,
             })
             .ToListAsync(ct);
 
@@ -647,7 +665,8 @@ public sealed class QcAssignmentService(AppDbContext db, PartyDirectory parties,
             string? supplierName = null;
             int? expectedCount = null;
             string? inspectionMode = null;
-            DateTimeOffset? arrivedAt = null;
+            // Buổi cân phân hạng không có bước nhận lịch, nên giờ phản hồi chính là giờ điểm danh tại trại.
+            DateTimeOffset? arrivedAt = r.AssignmentKind == QcAssignmentKinds.GradingSession ? r.RespondedAt : null;
             DateOnly? prevDate = null;
             string? prevSlotLabel = null;
             string? rescheduleReason = null;

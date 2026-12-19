@@ -92,14 +92,14 @@ function Who({ lot }: { lot: SaleLot }) {
   const farmName = farm?.name ?? batch.publicOperatorName
   const type = batch.crabType ? TYPES[batch.crabType] : undefined
   const state = !accepting
-    ? 'Đã đóng đặt trước'
+    ? 'Đã đóng bao tiêu'
     : orderable
-      ? 'Nhận đặt trước'
+      ? 'Nhà đầu tư đang bao tiêu'
       : isAwaitingCapital(lot)
-        ? 'Đang gom vốn — sắp mở đặt cọc'
+        ? 'Đang gom vốn'
         : isTemporarilyFull(lot)
-          ? 'Tạm kín suất — mở thêm khi có vốn mới'
-          : 'Hết cua đặt trước'
+          ? 'Đã bao tiêu hết phần có vốn'
+          : 'Đã bao tiêu hết'
   const rated = farm?.ratingAverage !== undefined && !!farm.ratingCount
   return <div className="wb-who">
     <Avatar name={farm?.ownerName} photo={farm?.ownerPhotoUrl} size="sm" />
@@ -115,9 +115,9 @@ function Who({ lot }: { lot: SaleLot }) {
 }
 
 function LotRow({ lot, span, pos, now, ticks }: { lot: SaleLot; span: Span | null; pos: ((t: number) => number) | null; now: number; ticks: number[] }) {
-  const { batch, rows, accepting, orderable, depositRatePct } = lot
+  const { batch, rows, accepting } = lot
   const awaitingCapital = isAwaitingCapital(lot)
-  const action = orderable ? 'Đặt mua' : 'Xem lô'
+  const action = 'Xem lô'
   const left = span && pos ? pos(span.start) : 0
   const right = span && pos ? pos(span.end) : 0
   const filled = span && span.raised !== null && span.end > span.start ? Math.min(100, Math.max(0, ((now - span.start) / (span.end - span.start)) * 100)) : 0
@@ -148,12 +148,7 @@ function LotRow({ lot, span, pos, now, ticks }: { lot: SaleLot; span: Span | nul
         </li>)}
       </ul>
       <div className="wb-card__foot">
-        {/* P preorders close at FundingDeadline in PreorderService. */}
-        {accepting && <p>
-          {depositRatePct !== null && <span>Cọc {number(depositRatePct)}%</span>}
-          {batch.fundingDeadline && <span>Đặt trước đến {formatDate(batch.fundingDeadline)}</span>}
-        </p>}
-        <a className={orderable ? 'wb-buy' : 'wb-buy is-quiet'} href={href(batch.batchCode)} aria-label={`${action}: ${batch.title}`}>
+        <a className="wb-buy is-quiet" href={href(batch.batchCode)} aria-label={`${action}: ${batch.title}`}>
           {action}<ArrowRight aria-hidden="true" />
         </a>
       </div>

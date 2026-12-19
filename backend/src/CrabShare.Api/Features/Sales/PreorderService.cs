@@ -58,9 +58,13 @@ public sealed partial class PreorderService(AppDbContext db, ICurrentUser me, Ti
             var now = clock.GetUtcNow();
             if (batch.BatchMode == "X") throw new NotFoundException("batch.not_found", "Không tìm thấy Lô.");
             if (!AcceptsPreorders(batch, now))
-                throw new BusinessRuleException("preorder.not_open", "Lô không nhận đặt trước lúc này (BR-085, BR-086).");
+                throw new BusinessRuleException("preorder.not_open", batch.BatchMode == "P"
+                    ? "Lô chỉ nhận bao tiêu khi đang gọi vốn. Lô đã mở thì bạn mua như mọi khách hàng."
+                    : "Lô không nhận đặt trước lúc này.");
             if (await parties.IsExecutorOrRelatedAsync(batch.BatchId, partyId, ct))
                 throw new ForbiddenException("preorder.related_party", "Người nuôi của Lô và bên liên quan không được đặt trước Lô của mình (BR-094).");
+            if (!await CanOfftakeAsync(batch, userId, ct))
+                throw new ForbiddenException("preorder.investor_only", "Chỉ nhà đầu tư đã góp vốn vào Lô này mới được đặt mua bao tiêu.");
 
             var site = await DeliverySiteAsync(req.DeliverySiteId, partyId, ct);
             var area = await DeliveryAreaAsync(batch, site, ct);
@@ -87,21 +91,23 @@ public sealed partial class PreorderService(AppDbContext db, ICurrentUser me, Ti
             // BR-089: không bán vượt, tính chung và theo từng quy cách (dòng theo kg cộng số con quy đổi làm tròn lên của từng đợt).
             var committed = await CommittedAsync(batch.BatchId, now, ct);
             var sellable = await SellableAsync(batch, ct);
-            var minimum = await MinimumOrderAsync(batch, offers, committed, sellable, minCrabs, now, ct);
+            var maxPct = await MaxOfftakePctAsync(batch, moment, ct);
+            var limit = OfftakeLimit(batch, sellable, maxPct);
+            var minimum = await MinimumOrderAsync(batch, offers, committed, sellable, maxPct, minCrabs, now, ct);
             if (converted < minimum)
                 throw new BusinessRuleException("preorder.below_minimum", minimum < minCrabs
                     ? $"Lô chỉ còn {minimum} con, bạn cần mua hết phần còn lại."
                     : $"Đơn tối thiểu {minimum} con quy đổi (BR-087).");
-            if (committed.Total + converted > sellable)
-                throw new BusinessRuleException("preorder.exceeds_sellable",
-                    $"Lô chỉ còn đặt trước được {Math.Max(0, sellable - committed.Total)} con (BR-055, BR-089).");
+            if (committed.Total + converted > limit)
+                throw ExceedsSellable(batch, limit - committed.Total, maxPct);
             foreach (var line in lines)
             {
                 var offer = offers.Single(o => o.OfferRecordId == line.OfferId);
                 var used = committed.BySpec.GetValueOrDefault(line.SpecId);
-                if (used + line.ConvertedCrabs > offer.OfferedQuantity)
+                var offered = Cap(offer.OfferedQuantity, maxPct);
+                if (used + line.ConvertedCrabs > offered)
                     throw new BusinessRuleException("preorder.exceeds_offer",
-                        $"Quy cách {offer.Spec.Name} chỉ còn {Math.Max(0, offer.OfferedQuantity - used)} con (BR-089).");
+                        $"Quy cách {offer.Spec.Name} chỉ còn đặt được {Math.Max(0, offered - used)} con.");
             }
 
             var estimated = lines.Sum(l => l.EstimatedValue);
@@ -155,6 +161,11 @@ public sealed partial class PreorderService(AppDbContext db, ICurrentUser me, Ti
         return await GetAsync(orderNo, ct);
     }
 
+    /// <summary>Lô gọi vốn chỉ nhận bao tiêu từ nhà đầu tư có khoản góp đã xác nhận ở chính Lô đó. Lô T và A không có nhà đầu tư nên giữ như cũ.</summary>
+    private async Task<bool> CanOfftakeAsync(Batch batch, long userId, CancellationToken ct)
+        => batch.BatchMode != "P" ||
+           await db.Contributions.AnyAsync(c => c.BatchId == batch.BatchId && c.InvestorId == userId && c.Status == "Confirmed", ct);
+
     private static string DeliveryPhone(string? input)
     {
         var value = Regex.Replace(input ?? "", @"[ ().-]", "");
@@ -165,8 +176,7 @@ public sealed partial class PreorderService(AppDbContext db, ICurrentUser me, Ti
 
     internal static bool AcceptsPreorders(Batch b, DateTimeOffset now)
         => b.BatchMode == "P"
-            ? (b.Status == "Funding" && b.CapitalClosedAt == null && b.FundingOpenAt <= now && b.FundingDeadline > now)
-              || b.Status is "Sourcing" or "InProduction"
+            ? b.Status == "Funding" && b.CapitalClosedAt == null && b.FundingOpenAt <= now && b.FundingDeadline > now
             : b.Status == "Sourcing" && b.PreorderDeadline > now;
 
     private static int GradeRank(string grade) => GradeLabels.GradeRank(grade);
@@ -217,17 +227,31 @@ public sealed partial class PreorderService(AppDbContext db, ICurrentUser me, Ti
         return BatchExploreService.SellableCrabs(batch, (long)confirmed);
     }
 
+    /// <summary>Trần bao tiêu của Lô gọi vốn (%), đọc theo lúc mở gọi vốn. Lô T và A không có trần.</summary>
+    private async Task<decimal> MaxOfftakePctAsync(Batch batch, DateTimeOffset moment, CancellationToken ct)
+        => batch.BatchMode == "P" ? await parameters.GetOrDefaultAsync(ParamKeys.MaxOfftakePct, 50m, moment, ct) : 100m;
+
+    private static int Cap(int crabs, decimal maxPct) => (int)Math.Floor(crabs * maxPct / 100m);
+
+    /// <summary>Số con nhận bao tiêu tối đa của cả Lô, tính trên số con có vốn; phần còn lại bù cho cua chết và lệch khoảng cân.</summary>
+    private static int OfftakeLimit(Batch batch, int sellable, decimal maxPct) => Math.Min(sellable, Cap(batch.FundedQuantity ?? sellable, maxPct));
+
+    private static BusinessRuleException ExceedsSellable(Batch batch, int left, decimal maxPct) => new("preorder.exceeds_sellable",
+        batch.BatchMode == "P"
+            ? $"Lô chỉ còn nhận bao tiêu {Math.Max(0, left)} con. Tổng bao tiêu tối đa {maxPct:0.##}% số con có vốn, phần còn lại bù cho cua chết và lệch khoảng cân."
+            : $"Lô chỉ còn đặt trước được {Math.Max(0, left)} con.");
+
     /// <summary>
     /// Số con tối thiểu của một đơn lúc này. Lô chỉ còn ít hơn mức tối thiểu và không thể có thêm (không chờ thêm vốn, không có đơn
     /// đang giữ chỗ có thể nhả ra) thì cho mua, nhưng phải mua hết phần lẻ đó để không còn con nào kẹt lại.
     /// </summary>
     private async Task<int> MinimumOrderAsync(Batch batch, IReadOnlyCollection<Offer> offers, (int Total, Dictionary<long, int> BySpec) committed,
-        int sellable, int minCrabs, DateTimeOffset now, CancellationToken ct)
+        int sellable, decimal maxPct, int minCrabs, DateTimeOffset now, CancellationToken ct)
     {
-        var offered = offers.Sum(o => Math.Max(0, o.OfferedQuantity - committed.BySpec.GetValueOrDefault(o.SpecId)));
-        var remaining = Math.Min(Math.Max(0, sellable - committed.Total), offered);
+        var offered = offers.Sum(o => Math.Max(0, Cap(o.OfferedQuantity, maxPct) - committed.BySpec.GetValueOrDefault(o.SpecId)));
+        var remaining = Math.Min(Math.Max(0, OfftakeLimit(batch, sellable, maxPct) - committed.Total), offered);
         if (remaining <= 0 || remaining >= minCrabs) return minCrabs;
-        var most = batch.BatchMode == "P" && batch.FundedQuantity is null ? Math.Max(sellable, batch.SeedQuantity) : sellable;
+        var most = OfftakeLimit(batch, batch.BatchMode == "P" && batch.FundedQuantity is null ? Math.Max(sellable, batch.SeedQuantity) : sellable, maxPct);
         if (Math.Min(most - committed.Total, offered) > remaining) return minCrabs;
         var held = await db.SalesOrders.AnyAsync(o => o.BatchId == batch.BatchId && o.OrderType == "PreOrder" &&
             o.Status == PreorderStatus.PendingDeposit && o.HoldExpiresAt > now, ct);
@@ -398,18 +422,21 @@ public sealed partial class PreorderService(AppDbContext db, ICurrentUser me, Ti
             var committed = await CommittedAsync(batch.BatchId, now, ct);
             var otherTotal = committed.Total - oldTotal;
             var sellable = await SellableAsync(batch, ct);
-            if (otherTotal + newTotal > sellable)
-                throw new BusinessRuleException("preorder.exceeds_sellable",
-                    $"Lô chỉ còn đặt trước được {Math.Max(0, sellable - otherTotal)} con (BR-055, BR-089).");
+            // Trần bao tiêu chỉ chặn khi chia lại làm tăng số con: đơn đặt trước khi có trần vẫn chia lại được.
+            var maxPct = await MaxOfftakePctAsync(batch, moment, ct);
+            var limit = newTotal > oldTotal ? OfftakeLimit(batch, sellable, maxPct) : sellable;
+            if (otherTotal + newTotal > limit)
+                throw ExceedsSellable(batch, limit - otherTotal, maxPct);
             var offers = await db.Offers.Include(o => o.Spec).Where(o => o.BatchId == batch.BatchId).ToListAsync(ct);
             foreach (var line in lines)
             {
                 var offer = offers.Single(o => o.OfferRecordId == line.OfferId);
                 var otherSpec = committed.BySpec.GetValueOrDefault(line.SpecId) - line.ConvertedCrabs;
                 var newLine = newByCode[line.Spec.SpecCode];
-                if (otherSpec + newLine > offer.OfferedQuantity)
+                var offered = newLine > line.ConvertedCrabs ? Cap(offer.OfferedQuantity, maxPct) : offer.OfferedQuantity;
+                if (otherSpec + newLine > offered)
                     throw new BusinessRuleException("preorder.exceeds_offer",
-                        $"Quy cách {offer.Spec.Name} chỉ còn {Math.Max(0, offer.OfferedQuantity - otherSpec)} con (BR-089).");
+                        $"Quy cách {offer.Spec.Name} chỉ còn đặt được {Math.Max(0, offered - otherSpec)} con.");
             }
 
             var before = await TranchesAsync(order.OrderId, ct);
@@ -521,10 +548,11 @@ public sealed partial class PreorderService(AppDbContext db, ICurrentUser me, Ti
         return await ResponseAsync(order, ct, includeCancellation: true);
     }
 
-    public async Task<PagedResult<PreorderResponse>> MineAsync(PageQuery paging, CancellationToken ct)
+    public async Task<PagedResult<PreorderResponse>> MineAsync(PageQuery paging, string? kind, CancellationToken ct)
     {
         var userId = me.UserId;
-        var page = await CustomerOrders().Where(o => o.CustomerId == userId)
+        var page = await CustomerOrders()
+            .Where(o => o.CustomerId == userId && (kind == null || (kind == "Offtake") == (o.OrderType == "PreOrder")))
             .OrderByDescending(o => o.PlacedAt).ToPagedAsync(paging, ct);
         var items = new List<PreorderResponse>();
         foreach (var o in page.Items) items.Add(await ResponseAsync(o, ct));
@@ -553,18 +581,19 @@ public sealed partial class PreorderService(AppDbContext db, ICurrentUser me, Ti
         var offers = await db.Offers.AsNoTracking().Include(o => o.Spec).Where(o => o.BatchId == batch.BatchId)
             .OrderBy(o => o.Spec.SizeRank).ThenByDescending(o => o.Spec.GradeRank).ToListAsync(ct);
         var moment = batch.FundingOpenAt ?? batch.ApprovedAt ?? now;
+        var maxPct = await MaxOfftakePctAsync(batch, moment, ct);
         var specCaps = offers.Select(o =>
         {
             var used = committed.BySpec.GetValueOrDefault(o.SpecId);
-            return (Offer: o, Used: used, Cap: Math.Max(0, o.OfferedQuantity - used));
+            return (Offer: o, Used: used, Left: Math.Max(0, Cap(o.OfferedQuantity, maxPct) - used));
         }).ToList();
-        var batchRemaining = Math.Min(Math.Max(0, sellable - committed.Total), specCaps.Sum(x => x.Cap));
+        var batchRemaining = Math.Min(Math.Max(0, OfftakeLimit(batch, sellable, maxPct) - committed.Total), specCaps.Sum(x => x.Left));
         return new AvailabilityResponse(batch.BatchCode, AcceptsPreorders(batch, now), sellable, committed.Total, batchRemaining,
             specCaps.Select(x => new SpecAvailability(x.Offer.Spec.SpecCode, x.Offer.Spec.Name, (long)x.Offer.PricePerKg, x.Offer.ConversionWeightG,
-                x.Offer.OfferedQuantity, x.Used, Math.Max(0, Math.Min(x.Cap, batchRemaining)))).ToList(),
-            await MinimumOrderAsync(batch, offers, committed, sellable, await parameters.GetIntAsync(ParamKeys.MinOrderCrabs, moment, ct), now, ct),
+                x.Offer.OfferedQuantity, x.Used, Math.Max(0, Math.Min(x.Left, batchRemaining)))).ToList(),
+            await MinimumOrderAsync(batch, offers, committed, sellable, maxPct, await parameters.GetIntAsync(ParamKeys.MinOrderCrabs, moment, ct), now, ct),
             await parameters.GetAsync(ParamKeys.DepositRatePct, moment, ct),
-            await parameters.GetIntAsync(ParamKeys.OrderHoldMinutes, moment, ct), DefaultDueDate(batch, now), 0, false);
+            await parameters.GetIntAsync(ParamKeys.OrderHoldMinutes, moment, ct), DefaultDueDate(batch, now), 0, false, maxPct);
     }
 
     /// <summary>Mã VietQR cọc còn hiệu lực của đơn; hết hạn thì không cấp mã mới vì đơn đã hết giữ.</summary>

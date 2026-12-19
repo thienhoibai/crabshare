@@ -5,15 +5,14 @@ import '../../../app/theme/app_theme.dart';
 import '../../../core/format/dates.dart';
 import '../../../shared/widgets/app_parts.dart';
 import '../../../shared/widgets/app_ui.dart';
-import 'crab_picker.dart';
 import 'measure_models.dart';
 import 'measure_repository.dart';
 import 'measure_results.dart';
 import 'session_card.dart';
 import 'work_common.dart';
 
-/// Đo cua của một Lô, dùng khi đứng ở trạm: bắt đầu thu hoạch, chọn cua theo số hộp, mở lượt đo, xem kết quả.
-/// Người nuôi chỉ đo và xem; Nhân viên kiểm phẩm duyệt hạng cuối.
+/// Thu hoạch và phân hạng của một Lô: người nuôi bắt đầu thu hoạch, bắt cua đưa tới trạm và xem kết quả.
+/// Nhân viên kiểm phẩm được phân tới trại cân từng con rồi duyệt hạng ở khu kiểm phẩm của họ.
 class MeasurePage extends ConsumerStatefulWidget {
   const MeasurePage({super.key, required this.batchCode});
   final String batchCode;
@@ -21,6 +20,12 @@ class MeasurePage extends ConsumerStatefulWidget {
   @override
   ConsumerState<MeasurePage> createState() => _MeasurePageState();
 }
+
+const _weigherNotes = {
+  'Unassigned': 'Chưa có nhân viên kiểm phẩm nào được phân cho lô. Báo Admin phân công.',
+  'Assigned': 'Đã phân nhân viên kiểm phẩm. Khi họ tới trại và điểm danh, bạn bắt cua đưa tới trạm để họ cân.',
+  'OnSite': 'Nhân viên kiểm phẩm đã có mặt tại trại. Bạn bắt cua đưa tới trạm để họ cân, kết quả hiện ở dưới.',
+};
 
 class _MeasurePageState extends ConsumerState<MeasurePage> {
   final _scroll = ScrollController();
@@ -47,7 +52,7 @@ class _MeasurePageState extends ConsumerState<MeasurePage> {
     final ok = await showConfirmSheet(
       context,
       title: 'Bắt đầu thu hoạch',
-      message: 'Lô ${batch.code} chuyển sang đang thu hoạch và không quay lại được.',
+      message: 'Lô ${batch.code} chuyển sang đang thu hoạch và không quay lại được. Hệ thống phân một nhân viên kiểm phẩm tới trại để cân từng con.',
       confirmLabel: 'Bắt đầu thu hoạch',
     );
     if (ok == null || !mounted) return;
@@ -80,7 +85,7 @@ class _MeasurePageState extends ConsumerState<MeasurePage> {
             padding: const EdgeInsets.fromLTRB(20, 12, 20, 32),
             children: [
               SubPageHeader(
-                title: 'Đo cua',
+                title: 'Thu hoạch',
                 trailing: InfoChip(label: 'Lô ${widget.batchCode}', icon: Icons.grid_view_rounded),
               ),
               const SizedBox(height: 16),
@@ -96,34 +101,11 @@ class _MeasurePageState extends ConsumerState<MeasurePage> {
     );
   }
 
-  Future<void> _remeasure(MeasureSession old, List<Station> stations) async {
-    final stationCode = old.stationCode ?? stations.firstOrNull?.code;
-    if (stationCode == null) {
-      showAppToast(context, 'Không tìm thấy trạm đo để cân lại.', error: true);
-      return;
-    }
-    final ok = await showConfirmSheet(
-      context,
-      title: 'Cân lại · ${old.gradeAiTag ?? old.crabCode}',
-      message: 'Tạo lượt đo mới trên trạm $stationCode cho con cua này. Kết quả mới sẽ chờ QC duyệt.',
-      confirmLabel: 'Mở lượt cân lại',
-    );
-    if (ok == null || !mounted) return;
-    try {
-      final created = await ref.read(measureRepositoryProvider).remeasure(old.sessionNo, stationCode: stationCode);
-      ref.invalidate(measureBoardProvider(widget.batchCode));
-      _show(created.sessionNo);
-      if (mounted) showAppToast(context, 'Đã mở lượt cân lại ${created.sessionNo}.');
-    } catch (error) {
-      if (mounted) showAppToast(context, workError(error), error: true);
-    }
-  }
-
   List<Widget> _content(MeasureBoard board, ActiveSession? active) {
     final batch = board.batch;
     final g = board.summary;
     final openSessions = [for (final s in board.sessions) if (s.isOpenOrReceived) s];
-    final hasOpenSession = openSessions.isNotEmpty;
+    final weigherNote = batch.canMeasure && g.notMeasured + g.waitingQc > 0 ? _weigherNotes[g.qcStage] : null;
     return [
       if (active != null)
         SessionCard(
@@ -131,26 +113,27 @@ class _MeasurePageState extends ConsumerState<MeasurePage> {
           sessionNo: active.sessionNo,
           slotCode: active.slotCode,
           roe: batch.isRoe,
-          closeLabel: batch.canMeasure ? 'Đo con tiếp theo' : 'Đóng',
+          readOnly: true,
+          closeLabel: 'Đóng',
           onClose: () => _show(null),
           onChanged: () => ref.invalidate(measureBoardProvider(widget.batchCode)),
         )
       else ...[
-        if (hasOpenSession) ...[
+        if (openSessions.isNotEmpty) ...[
           AppCard(
             color: AppColors.accentSoft,
             child: Column(
               crossAxisAlignment: CrossAxisAlignment.stretch,
               children: [
-                Text('Lượt đo đang mở (${openSessions.length})', style: Theme.of(context).textTheme.titleMedium),
+                Text('Kiểm phẩm đang cân (${openSessions.length})', style: Theme.of(context).textTheme.titleMedium),
                 const SizedBox(height: 6),
                 for (final s in openSessions.take(3))
                   Padding(
                     padding: const EdgeInsets.only(top: 6),
                     child: OutlinedButton.icon(
                       onPressed: () => _show(s.sessionNo),
-                      icon: const Icon(Icons.play_arrow_rounded),
-                      label: Text('Tiếp tục · ${s.gradeAiTag ?? s.crabCode} (${s.sessionNo})'),
+                      icon: const Icon(Icons.visibility_outlined),
+                      label: Text('Xem · ${s.gradeAiTag ?? s.crabCode} (${s.sessionNo})'),
                     ),
                   ),
               ],
@@ -177,18 +160,27 @@ class _MeasurePageState extends ConsumerState<MeasurePage> {
               ],
             ),
           )
-        else if (batch.canMeasure && board.crabs.isNotEmpty)
-          CrabPicker(board: board, onOpened: (session, crab) => _show(session.sessionNo, slotCode: crab.slotCode))
-        else if (batch.canMeasure)
-          const EmptyState(icon: Icons.check_circle_outline_rounded, title: 'Không còn cua chờ đo')
-        else if (board.decisions.isEmpty)
-          const EmptyState(icon: Icons.scale_outlined, title: 'Lô chưa tới lúc đo cua'),
+        else if (weigherNote != null)
+          AppCard(
+            child: Row(
+              children: [
+                Icon(
+                  g.qcStage == 'Unassigned' ? Icons.person_search_rounded : Icons.badge_outlined,
+                  color: g.qcStage == 'Unassigned' ? AppColors.warning : AppColors.info,
+                ),
+                const SizedBox(width: 12),
+                Expanded(child: Text(weigherNote)),
+              ],
+            ),
+          )
+        else if (!batch.canMeasure && board.decisions.isEmpty)
+          const EmptyState(icon: Icons.scale_outlined, title: 'Lô chưa tới lúc thu hoạch'),
       ],
       if (g.received > 0) ...[
         const SizedBox(height: 16),
         FactGrid(
           facts: [
-            Fact('Chờ đo', '${g.notMeasured}', color: g.notMeasured > 0 ? AppColors.warning : null),
+            Fact('Chờ cân', '${g.notMeasured}', color: g.notMeasured > 0 ? AppColors.warning : null),
             Fact('Chờ duyệt', '${g.waitingQc}', color: g.waitingQc > 0 ? AppColors.info : null),
             Fact('Đã duyệt', '${g.approved}', color: AppColors.success),
             Fact('Loại bỏ', '${g.rejected}', color: g.rejected > 0 ? AppColors.danger : null),
@@ -226,23 +218,7 @@ class _MeasurePageState extends ConsumerState<MeasurePage> {
                         ),
                       ),
                       const SizedBox(width: 8),
-                      Column(
-                        crossAxisAlignment: CrossAxisAlignment.end,
-                        children: [
-                          StatusPill(kind: 'session', value: s.status),
-                          if (s.canRemeasure && !hasOpenSession) ...[
-                            const SizedBox(height: 6),
-                            TextButton(
-                              style: TextButton.styleFrom(
-                                visualDensity: VisualDensity.compact,
-                                padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 4),
-                              ),
-                              onPressed: () => _remeasure(s, board.stations),
-                              child: const Text('Cân lại'),
-                            ),
-                          ],
-                        ],
-                      ),
+                      StatusPill(kind: 'session', value: s.status),
                     ],
                   ),
                 ),

@@ -428,6 +428,7 @@ export interface AvailabilityResponse {
   earliestDeliveryDate?: string | null
   farTrancheMinVnd?: number
   allowLocalRemainder?: boolean
+  maxOfftakePct?: number
 }
 
 export interface BalancePaymentResponse {
@@ -462,6 +463,13 @@ export interface BatchGradingSummary {
   substandard: number
   bySpec: SpecCount[]
   assignedQcUserId: number | null
+  qcStage: string
+  qcArrivedAt: string | null
+}
+
+export interface GradingCheckInResponse {
+  batchCode: string
+  arrivedAt: string
 }
 
 export interface BatchProgressResponse {

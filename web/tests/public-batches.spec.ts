@@ -4,10 +4,10 @@ import { expect, reply, signIn, test, userOf, vnd } from './support/app'
 import { availabilityP, batchP, batchPNoOffers, batchT, explorePage, mockPublic } from './support/public'
 
 test.describe('/batches', () => {
-  test('hiện các Lô đang mở kèm vốn đã góp, khoảng giá và số con còn đặt được', { tag: '@smoke' }, async ({ page, api }) => {
+  test('hiện các Lô đang mở kèm vốn đã góp và khoảng giá, không mời đặt trước', { tag: '@smoke' }, async ({ page, api }) => {
     mockPublic(api)
     await page.goto('/batches')
-    await expect(page.getByRole('heading', { name: 'Chọn một Lô để đặt trước hoặc góp vốn' })).toBeVisible()
+    await expect(page.getByRole('heading', { name: 'Chọn một Lô để góp vốn' })).toBeVisible()
     const card = page.getByRole('link', { name: batchP.title })
     await expect(card).toHaveAttribute('href', `/batches/${batchP.batchCode}`)
     expect(api.sent('GET', '/api/batches')[0].query).toEqual({ scope: 'open', pageSize: '60' })
@@ -16,11 +16,10 @@ test.describe('/batches', () => {
     await expect(card).toContainText('P-2611-01 · Cua gạch · HTX Năm Căn')
     await expect(card).toContainText('Đang gọi vốn')
     await expect(card).toContainText('Lô P')
-    await expect(card).toContainText('Nhận đặt trước')
+    await expect(card).not.toContainText(/đặt trước/i)
     await expect(card).toContainText('8 nhà đầu tư đã góp')
     await expect(card).toContainText(`${vnd(120_000_000)} / ${vnd(200_000_000)}`)
     await expect(card).toContainText('480.000 – 520.000 đ/kg')
-    await expect(card).toContainText('Còn đặt được khoảng 400 con')
 
     const trade = page.getByRole('link', { name: batchT.title })
     await expect(trade).toContainText('Lô T')
@@ -39,11 +38,7 @@ test.describe('/batches', () => {
     await expect(cards).toHaveCount(2)
     await expect(page.getByRole('link', { name: batchT.title })).toHaveCount(0)
 
-    await page.getByRole('tab', { name: 'Nhận đặt trước' }).click()
-    await expect(cards).toHaveCount(2)
-    await expect(page.getByRole('link', { name: batchPNoOffers.title })).toHaveCount(0)
-
-    // Đổi loại cua thì hỏi lại máy chủ với crabType; Lô P cua gạch đang ở tab "Nhận đặt trước".
+    // Đổi loại cua thì hỏi lại máy chủ với crabType.
     await page.getByLabel('Loại cua').selectOption({ label: 'Cua gạch' })
     await expect(cards).toHaveCount(1)
     await expect(page.getByRole('link', { name: batchP.title })).toBeVisible()
@@ -63,7 +58,7 @@ test.describe('/batches', () => {
 })
 
 test.describe('/batches/:code', () => {
-  test('khách chưa đăng nhập thấy thông tin, bảng giá và hai nút dẫn qua đăng nhập', async ({ page, api }) => {
+  test('khách chưa đăng nhập thấy thông tin, bảng giá và nút góp vốn dẫn qua đăng nhập', async ({ page, api }) => {
     mockPublic(api)
     await page.goto(`/batches/${batchP.batchCode}`)
     await expect(page.getByText(batchP.title, { exact: true })).toBeVisible()
@@ -93,17 +88,15 @@ test.describe('/batches/:code', () => {
 
     const aside = page.getByRole('complementary')
     await expect(aside).toContainText('Lô P · góp vốn')
-    await expect(aside).toContainText('Nhận đặt trước')
     await expect(aside).toContainText(`${vnd(120_000_000)} / ${vnd(200_000_000)}`)
-    await expect(aside).toContainText('Khách đã đặt cọc')
+    await expect(aside).toContainText('Đã được bao tiêu')
     await expect(aside).toContainText('140 / 540 con đã có vốn')
     await expect(aside).toContainText(`Còn nhận${vnd(70_000_000)}`)
     await expect(aside).toContainText(`Góp tối thiểu${vnd(5_000_000)}`)
-    await expect(aside).toContainText('Còn đặt được400 con')
-    await expect(aside).toContainText('Đặt cọc qua VietQR30%')
+    await expect(aside).toContainText('Nhà đầu tư của Lô được đặt mua trước cua (bao tiêu), cọc 30%.')
     await expect(aside).toContainText('Góp vốn có rủi ro, nền tảng không cam kết kết quả tài chính.')
     await expect(aside.getByRole('link', { name: 'Góp vốn' })).toHaveAttribute('href', `/login?next=${encodeURIComponent(`/investor/contribute/${batchP.batchCode}`)}`)
-    await expect(aside.getByRole('link', { name: 'Đặt trước' })).toHaveAttribute('href', `/login?next=${encodeURIComponent(`/customer/preorders/${batchP.batchCode}`)}`)
+    await expect(aside.getByRole('link', { name: /Đặt/ })).toHaveCount(0)
     await expect(aside.getByRole('link', { name: 'Chuẩn phân hạng' })).toHaveAttribute('href', '/grading-standards')
 
     expect(api.calls.map((c) => c.path).sort()).toEqual([
@@ -111,12 +104,13 @@ test.describe('/batches/:code', () => {
     ])
   })
 
-  test('khách hàng đã đăng nhập đi thẳng tới trang đặt trước, không thấy nút góp vốn', async ({ page, api }) => {
+  test('khách hàng đã đăng nhập không thấy nút đặt trước và nút góp vốn', async ({ page, api }) => {
     mockPublic(api)
     await signIn(page, 'Customer')
     await page.goto(`/batches/${batchP.batchCode}`)
     const aside = page.getByRole('complementary')
-    await expect(aside.getByRole('link', { name: 'Đặt trước' })).toHaveAttribute('href', `/customer/preorders/${batchP.batchCode}`)
+    await expect(aside.getByRole('link', { name: 'Chuẩn phân hạng' })).toBeVisible()
+    await expect(aside.getByRole('link', { name: /Đặt/ })).toHaveCount(0)
     await expect(aside.getByRole('link', { name: 'Góp vốn' })).toHaveCount(0)
   })
 
@@ -141,10 +135,10 @@ test.describe('/batches/:code', () => {
     const aside = page.getByRole('complementary')
     await expect(aside).toContainText('Lô T · thương mại')
     await expect(aside.getByRole('link', { name: 'Góp vốn' })).toHaveCount(0)
-    await expect(aside.getByRole('link', { name: 'Đặt trước' })).toBeVisible()
+    await expect(aside).toContainText('Lô này hiện không nhận góp vốn.')
   })
 
-  test('người đã đặt trước ở Lô thấy thêm số chết và số đã phân hạng', async ({ page, api }) => {
+  test('người đã mua cua ở Lô thấy thêm số chết và số đã phân hạng', async ({ page, api }) => {
     mockPublic(api)
     api.get(`/api/batches/${batchT.batchCode}/progress`, {
       batchCode: batchT.batchCode, status: 'InProduction', crabsAlive: 372, daysRaised: 9, isParticipant: true,
@@ -156,34 +150,6 @@ test.describe('/batches/:code', () => {
     await expect(progress).toContainText('Đã chết6')
     await expect(progress).toContainText('Đã phân hạng40')
   })
-
-  test('Lô hết hạn đặt trước và không gọi vốn thì báo rõ, không có nút nào', async ({ page, api }) => {
-    mockPublic(api)
-    api.get(`/api/batches/${batchT.batchCode}/availability`, { ...availabilityP, batchCode: batchT.batchCode, acceptingPreorders: false, specs: [] })
-    await page.goto(`/batches/${batchT.batchCode}`)
-    const aside = page.getByRole('complementary')
-    await expect(aside).toContainText('Lô này hiện không nhận góp vốn và đặt trước.')
-    await expect(aside.getByRole('link', { name: 'Đặt trước' })).toHaveCount(0)
-  })
-
-  for (const { name, batchPatch, stock, message } of [
-    { name: 'chưa có giá', batchPatch: {}, stock: { remainingCrabs: 0, specs: [] }, message: 'Lô chưa có bảng chào giá' },
-    { name: 'chưa có vốn góp xác nhận', batchPatch: { confirmedCapital: 0, sellableCrabs: 0 }, stock: { sellableCrabs: 0, committedCrabs: 0, remainingCrabs: 0, specs: availabilityP.specs.map((s) => ({ ...s, committed: 0, remaining: 0 })) }, message: 'Đang gom vốn — sắp mở đặt cọc' },
-    { name: 'tạm kín suất theo vốn hiện có', batchPatch: {}, stock: { remainingCrabs: 0 }, message: 'Tạm kín suất — mở thêm khi có vốn mới' },
-    { name: 'đã hết cua khi đủ vốn', batchPatch: { confirmedCapital: 200_000_000, remainingCapital: 0 }, stock: { sellableCrabs: 600, committedCrabs: 600, remainingCrabs: 0 }, message: 'Lô đã hết số lượng có thể đặt trước' },
-  ]) {
-    test(`không mời đặt trước khi lô ${name}`, async ({ page, api }) => {
-      mockPublic(api)
-      api.get(`/api/batches/${batchP.batchCode}`, { ...batchP, ...batchPatch })
-      api.get(`/api/batches/${batchP.batchCode}/availability`, { ...availabilityP, ...stock })
-      await signIn(page, userOf('Customer', { roles: ['Customer', 'Investor'] }))
-      await page.goto(`/batches/${batchP.batchCode}`)
-      const aside = page.getByRole('complementary')
-      await expect(aside).toContainText(message)
-      await expect(aside.getByRole('link', { name: 'Đặt trước', exact: true })).toHaveCount(0)
-      await expect(aside.getByRole('link', { name: 'Góp vốn', exact: true })).toBeVisible()
-    })
-  }
 
   test('bản soạn thảo của người nuôi chưa công bố thì không hiện nội dung Lô', async ({ page, api }) => {
     // Người nuôi nhận BatchResponse (không có executorName) từ cùng đường dẫn; trang tìm bản công khai trong danh sách.

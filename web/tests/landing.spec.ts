@@ -45,7 +45,7 @@ test.beforeEach(async ({ api }) => { mockLanding(api) })
 
 test('bố cục mới lấy danh sách công khai, giữ hai CTA và không gọi API ghi', { tag: '@smoke' }, async ({ page, api }) => {
   await page.goto('/')
-  await expect(page.getByRole('heading', { level: 1 })).toHaveText('Góp vốn nuôi cua. Đặt mua theo lô.')
+  await expect(page.getByRole('heading', { level: 1 })).toHaveText('Góp vốn nuôi cua. Mua cua đã phân hạng.')
   await expect(page.locator('#gop-von')).toContainText(first.title)
   const expectedOrder = ['top', 'gop-von', 'trai-nuoi', 'san-luong', 'gia-si', 'thiet-bi', 'truy-xuat', 'faq', 'bat-dau']
   const order = await page.locator('section[id]').evaluateAll((sections, expected) => sections.map((s) => s.id).filter((id) => expected.includes(id)), expectedOrder)
@@ -55,13 +55,10 @@ test('bố cục mới lấy danh sách công khai, giữ hai CTA và không g�
   expect(api.sent('GET', '/api/batches')[0].query).toEqual({ scope: 'all', batchMode: 'P', page: '1', pageSize: '100' })
   expect(api.sent('GET', '/api/batches')[0].auth).toBeUndefined()
   expect(api.writes()).toEqual([])
-  for (const [name, filter, tab] of [['Góp vốn', 'funding', 'Đang gọi vốn'], ['Đặt trước cua', 'preorder', 'Nhận đặt trước']]) {
-    const action = page.locator('#top').getByRole('link', { name, exact: true })
-    await expect(action).toHaveAttribute('href', '/batches?filter=' + filter)
-    await action.click()
-    await expect(page.getByRole('tab', { name: tab })).toHaveAttribute('aria-selected', 'true')
-    await page.goBack()
-  }
+  await expect(page.locator('#top').getByRole('link', { name: 'Mua cua', exact: true })).toHaveAttribute('href', '/customer/direct-sales')
+  await page.locator('#top').getByRole('link', { name: 'Góp vốn', exact: true }).click()
+  await expect(page.getByRole('tab', { name: 'Đang gọi vốn' })).toHaveAttribute('aria-selected', 'true')
+  await page.goBack()
   expect(await forbiddenWords(page)).toEqual([])
 })
 
@@ -239,7 +236,7 @@ test('sản lượng gộp đúng theo trại đã công bố, lô chưa có tr�
 
 const viDate = (ms: number) => new Intl.DateTimeFormat('vi-VN', { timeZone: 'Asia/Ho_Chi_Minh' }).format(new Date(ms))
 
-test('chào giá mỗi lô một thẻ: trại nuôi, số còn theo availability mới nhất, tiền cọc và lọc loại cua', async ({ page, api }) => {
+test('chào giá mỗi lô một thẻ: trại nuôi, số còn theo availability mới nhất và lọc loại cua, không mời đặt mua', async ({ page, api }) => {
   mockLanding(api, [first, growing])
   await page.goto('/')
   const prices = page.locator('#gia-si')
@@ -248,8 +245,8 @@ test('chào giá mỗi lô một thẻ: trại nuôi, số còn theo availabilit
   await expect(card).toContainText(vnd(first.offers[0].pricePerKg))
   await expect(card.locator('[data-spec-code="RC-L-A"]')).toContainText('Còn 77 con')
   await expect(card.locator('[data-spec-code="RC-M-A"]')).toContainText('Còn 46 con')
-  await expect(card).toContainText('Cọc 35%')
-  await expect(card.getByRole('link', { name: /^Đặt mua/ })).toHaveAttribute('href', `/batches/${first.batchCode}`)
+  await expect(card.getByRole('link', { name: /^Đặt mua/ })).toHaveCount(0)
+  await expect(card.getByRole('link', { name: /^Xem lô/ })).toHaveAttribute('href', `/batches/${first.batchCode}`)
   expect(api.sent('GET', `/api/batches/${first.batchCode}/availability`).length).toBeGreaterThan(0)
   // The response accounts for reservations: not the stale list's 540 − 140 = 400.
   await expect(prices).not.toContainText('400 con')
@@ -284,7 +281,7 @@ test('availability lỗi không được thay bằng số tồn hoặc tiền c�
   await expect(page.locator('body')).not.toContainText(/400 con|30%|35%|NaN|Infinity/)
 })
 
-test('chào giá: mỗi lô giữ giá, tồn và cọc riêng, không cộng tồn giữa các lô và vừa màn 320 px', async ({ page, api }) => {
+test('chào giá: mỗi lô giữ giá và tồn riêng, không cộng tồn giữa các lô và vừa màn 320 px', async ({ page, api }) => {
   mockLanding(api, [first, second])
   const secondCurrent = availability(second)
   api.get(`/api/batches/${second.batchCode}/availability`, {
@@ -299,12 +296,10 @@ test('chào giá: mỗi lô giữ giá, tồn và cọc riêng, không cộng t�
   const firstLot = prices.locator(`[data-batch-code="${first.batchCode}"]`)
   const secondLot = prices.locator(`[data-batch-code="${second.batchCode}"]`)
   await expect(firstLot.locator('[data-spec-code="RC-L-A"]')).toContainText('Còn 77 con')
-  await expect(firstLot).toContainText('35%')
   await expect(firstLot).toContainText(vnd(520_000))
   await expect(secondLot.locator('[data-spec-code="RC-L-A"]')).toContainText('Còn 11 con')
-  await expect(secondLot).toContainText('40%')
   await expect(secondLot).toContainText(vnd(490_000))
-  const buy = secondLot.getByRole('link', { name: /^Đặt mua/ })
+  const buy = secondLot.getByRole('link', { name: /^Xem lô/ })
   await expect(buy).toHaveAttribute('href', `/batches/${second.batchCode}`)
   await expect(prices).not.toContainText('88 con')
   expect(await page.evaluate(() => document.documentElement.scrollWidth)).toBeLessThanOrEqual(320)
@@ -379,20 +374,12 @@ test('trang sau lỗi không công bố số tổng hay minimum từ trang đầ
   await expect(page.locator('#gop-von')).toContainText('Góp vốn có rủi ro.')
 })
 
-test('hạn đặt trước của P theo fundingDeadline hiện hành, không dùng mốc riêng khác hợp đồng backend', async ({ page, api }) => {
-  mockLanding(api, [first])
-  await page.goto('/')
-  const card = page.locator(`#gia-si [data-batch-code="${first.batchCode}"]`)
-  await expect(card).toContainText(`Đặt trước đến ${viDate(Date.parse(first.fundingDeadline!))}`)
-  await expect(card).not.toContainText(viDate(Date.parse(first.preorderDeadline!)))
-})
-
 test('availability đóng nhận đơn giữ giá công khai nhưng không mời đặt theo tồn cũ', async ({ page, api }) => {
   mockLanding(api, [first])
   api.get(`/api/batches/${first.batchCode}/availability`, { ...availability(first), acceptingPreorders: false })
   await page.goto('/')
   const card = page.locator(`#gia-si [data-batch-code="${first.batchCode}"]`)
-  await expect(card).toContainText('Đã đóng đặt trước')
+  await expect(card).toContainText('Đã đóng bao tiêu')
   await expect(card).toContainText(vnd(first.offers[0].pricePerKg))
   await expect(card).not.toContainText('77 con')
   await expect(card).not.toContainText('Cọc')
@@ -411,17 +398,17 @@ test('nhãn hết quy cách cần tồn đã xác nhận bằng không; tồn ch
     const card = page.locator(`#gia-si [data-batch-code="${first.batchCode}"]`), spec = card.locator('[data-spec-code="RC-L-A"]')
     await expect(spec).toBeVisible()
     if (remaining === 0) {
-      await expect(card).toContainText('Tạm kín suất — mở thêm khi có vốn mới')
+      await expect(card).toContainText('Đã bao tiêu hết phần có vốn')
       await expect(spec).toContainText('Hết quy cách này')
       await expect(card.getByRole('link', { name: /^Đặt mua/ })).toHaveCount(0)
     } else {
       await expect(spec).not.toContainText(/Hết quy cách|Đã đóng|chưa nhận đặt/)
-      await expect(card.getByRole('link', { name: /^Đặt mua/ })).toHaveCount(1)
+      await expect(card).toContainText('Nhà đầu tư đang bao tiêu')
     }
   }
 })
 
-test('Lô P mới mở chưa có vốn góp hiện Đang gom vốn — sắp mở đặt cọc thay vì Hết cua đặt trước', async ({ page, api }) => {
+test('Lô P mới mở chưa có vốn góp hiện Đang gom vốn thay vì Đã bao tiêu hết', async ({ page, api }) => {
   const zeroFunded = openBatch('P-ZERO-01', { confirmedCapital: 0, remainingCapital: 200_000_000, sellableCrabs: 0 })
   mockLanding(api, [zeroFunded])
   api.get(`/api/batches/${zeroFunded.batchCode}/availability`, {
@@ -433,8 +420,8 @@ test('Lô P mới mở chưa có vốn góp hiện Đang gom vốn — sắp m�
   })
   await page.goto('/')
   const card = page.locator(`#gia-si [data-batch-code="${zeroFunded.batchCode}"]`)
-  await expect(card).toContainText('Đang gom vốn — sắp mở đặt cọc')
-  await expect(card).not.toContainText('Hết cua đặt trước')
+  await expect(card).toContainText('Đang gom vốn')
+  await expect(card).not.toContainText('Đã bao tiêu hết')
   await expect(card.locator('[data-spec-code="RC-L-A"]')).toContainText('Mở khi có vốn góp')
   await expect(card.locator('[data-spec-code="RC-L-A"]')).not.toContainText('Hết quy cách này')
 })
@@ -544,7 +531,7 @@ test('liên kết và điều hướng tài khoản trỏ tới trang có thật
       const url = new URL(href)
       expect(url.searchParams.get('api')).toBe('1')
       expect(url.searchParams.get('query')).toBe(`${first.publicFarm!.latitude},${first.publicFarm!.longitude}`)
-    } else expect(href).toMatch(/^\/(?:batches(?:\/[^/?#]+)?|grading-standards|login|register|register-operator|terms#photo-credits)(?:\?[^#]*)?$/)
+    } else expect(href).toMatch(/^\/(?:batches(?:\/[^/?#]+)?|customer\/direct-sales|grading-standards|login|register|register-operator|terms#photo-credits)(?:\?[^#]*)?$/)
   }
   await expect(page.locator('#profit-sharing')).toHaveCount(1)
   await page.getByRole('banner').getByRole('link', { name: 'Đăng ký', exact: true }).click()
@@ -700,7 +687,7 @@ test('bản đồ trại kéo được, có nút phóng to thu nhỏ; kéo sang 
   await expect(zoom.getByRole('button', { name: 'Phóng to' })).toBeEnabled()
 })
 
-test('ghim số cho chọn đầu tư và mua cua đúng lô; trại chưa có lô vẫn hiện', async ({ page, api }) => {
+test('ghim số cho chọn đầu tư đúng lô; trại chưa có lô vẫn hiện', async ({ page, api }) => {
   api.get('/api/public/farms', [{ id: 'farm-no-pin', name: 'Trại chờ ghim', address: 'Cà Mau' }])
   await page.goto('/#trai-nuoi')
   const section = page.locator('#trai-nuoi')
@@ -709,11 +696,8 @@ test('ghim số cho chọn đầu tư và mua cua đúng lô; trại chưa có l
   await expect(pin).toHaveText('1')
   await pin.hover()
   const info = section.getByRole('group', { name: 'Thông tin ' + first.publicFarm!.name })
-  for (const [name, path] of [['Đầu tư', '/investor/contribute/'], ['Mua cua', '/customer/preorders/']]) {
-    await expect(info.getByRole('link', { name: new RegExp(name) })).toHaveAttribute('href',
-      '/login?next=' + encodeURIComponent(path + first.batchCode))
-  }
-  await info.getByRole('link', { name: /Mua cua/ }).click()
+  await expect(info.getByRole('link', { name: /Mua cua/ })).toHaveCount(0)
+  await info.getByRole('link', { name: /Đầu tư/ }).click()
   await expect(page).toHaveURL(/login\?next=/)
-  expect(new URL(page.url()).searchParams.get('next')).toBe('/customer/preorders/' + first.batchCode)
+  expect(new URL(page.url()).searchParams.get('next')).toBe('/investor/contribute/' + first.batchCode)
 })

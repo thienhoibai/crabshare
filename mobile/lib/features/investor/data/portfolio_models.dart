@@ -79,6 +79,9 @@ class PortfolioItem {
   final double? capitalRatio;
   final ApprovedPayout? settlement;
 
+  /// Tôi đã góp vốn và Lô còn nhận bao tiêu: chỉ khi Lô đang gọi vốn. Lô mở rồi thì mua như mọi khách hàng.
+  bool get canOfftake => confirmedAmount > 0 && batch.status == 'Funding';
+
   factory PortfolioItem.fromJson(Json j) {
     final settlement = asJsonOrNull(j['settlement']);
     return PortfolioItem(

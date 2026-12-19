@@ -9,6 +9,7 @@ import '../../../core/format/dates.dart';
 import '../../../core/format/money.dart';
 import '../../../shared/widgets/app_parts.dart';
 import '../../../shared/widgets/app_ui.dart';
+import '../../../shared/widgets/nav_shell.dart';
 import '../../../shared/widgets/pill_tabs.dart';
 import '../../../shared/widgets/vietqr_sheet.dart';
 import '../../account/data/sites_repository.dart';
@@ -16,7 +17,7 @@ import '../../account/sites_page.dart';
 import '../data/customer_models.dart';
 import '../data/customer_providers.dart';
 
-/// Màn Mua lại cua mất cọc giảm 20% (`/c/resales`) theo V078 (`CustomerResalesController`).
+/// Tab "Mua cua": cua mất cọc bán lại giảm 20% (`/c/resales`) theo V078 (`CustomerResalesController`).
 class CustomerResalesPage extends ConsumerStatefulWidget {
   const CustomerResalesPage({super.key});
 
@@ -97,19 +98,16 @@ class _CustomerResalesPageState extends ConsumerState<CustomerResalesPage> {
 
     return Scaffold(
       body: SafeArea(
+        bottom: false,
         child: AppRefreshIndicator(
           onRefresh: _load,
           child: ListView(
             physics: const AlwaysScrollableScrollPhysics(),
-            padding: const EdgeInsets.fromLTRB(20, 12, 20, 32),
+            padding: const EdgeInsets.fromLTRB(20, 12, 20, kNavBarClearance),
             children: [
-              SubPageHeader(
-                title: 'Mua lại cua (-20%)',
-                trailing: IconButton(
-                  onPressed: _load,
-                  icon: const Icon(Icons.refresh_rounded),
-                ),
-              ),
+              Text('Cua đang bán', style: Theme.of(context).textTheme.headlineMedium),
+              const SizedBox(height: 2),
+              Text('Cua khách trước bỏ cọc, bán lại giảm 20%.', style: Theme.of(context).textTheme.bodySmall),
               const SizedBox(height: 10),
               PillTabs(
                 items: [

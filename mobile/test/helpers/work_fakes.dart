@@ -219,6 +219,8 @@ class FakeMeasureRepository implements MeasureRepository {
   List<Map<String, dynamic>> crabs;
   List<Map<String, dynamic>> devices;
   List<Map<String, dynamic>> decisionList = [];
+  List<Map<String, dynamic>> sessionList = [];
+  String qcStage = 'Assigned';
 
   /// Kết quả lần lượt của các lần hỏi lượt đo; hết thì lặp lại phần tử cuối.
   List<Map<String, dynamic>> sessionAnswers = [sessionDetailJson()];
@@ -229,7 +231,7 @@ class FakeMeasureRepository implements MeasureRepository {
   @override
   Future<WorkBatch> batch(String batchCode) async => batchValue;
   @override
-  Future<GradingSummary> summary(String batchCode) async => GradingSummary.fromJson(gradingJson());
+  Future<GradingSummary> summary(String batchCode) async => GradingSummary.fromJson({...gradingJson(), 'qcStage': qcStage});
   @override
   Future<List<GradeDecision>> decisions(String batchCode) async => [for (final j in decisionList) GradeDecision.fromJson(j)];
   @override
@@ -278,7 +280,7 @@ class FakeMeasureRepository implements MeasureRepository {
 
   @override
   Future<Paged<MeasureSession>> batchSessions(String batchCode, {int page = 1, int pageSize = 20, String search = '', String status = ''}) async =>
-      const Paged(items: [], total: 0);
+      Paged(items: [for (final j in sessionList) MeasureSession.fromJson(j)], total: sessionList.length);
 
   @override
   Future<MeasureSession> remeasure(String sessionNo, {required String stationCode}) async {

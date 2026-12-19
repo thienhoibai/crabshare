@@ -242,7 +242,7 @@ class _ProfileSetupPageState extends ConsumerState<ProfileSetupPage> {
       ref.invalidate(myPartyProvider);
       ref.invalidate(mySitesProvider(null));
       if (!mounted) return;
-      context.go(Routes.customerBatches);
+      context.go(Routes.customerResales);
     } catch (e) {
       if (mounted) setState(() => _error = apiErrorMessage(e));
     } finally {
@@ -441,7 +441,7 @@ class _ProfileSetupPageState extends ConsumerState<ProfileSetupPage> {
                         ),
                         const SizedBox(height: 6),
                         Text(
-                          'Đăng ký xong đặt mua cua theo lô ngay, không cần chụp CCCD hay giấy phép kinh doanh.',
+                          'Đăng ký xong mua cua được ngay, không cần chụp CCCD hay giấy phép kinh doanh.',
                           style: Theme.of(context).textTheme.bodySmall,
                         ),
                         const SizedBox(height: 12),

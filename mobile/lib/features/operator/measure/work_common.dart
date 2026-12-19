@@ -30,8 +30,11 @@ class WorkBatch {
   /// Lô có lưu nuôi đang nuôi thì bắt đầu thu hoạch được.
   bool get canStartHarvest => hasHolding && status == 'InProduction';
 
-  /// Lô có lưu nuôi đo khi thu hoạch; Lô không lưu nuôi đo ngay sau khi nhận cua.
-  bool get canMeasure => hasHolding ? status == 'Harvesting' : status == 'Sourcing' || status == 'Selling';
+  /// Lô thử trạm, cua không đem bán: người nuôi tự cân để kiểm tra trạm.
+  bool get isTest => status == 'GradingTest';
+
+  /// Lô có lưu nuôi cân khi thu hoạch; Lô không lưu nuôi cân ngay sau khi nhận cua.
+  bool get canMeasure => hasHolding ? status == 'Harvesting' : status == 'Sourcing' || status == 'Selling' || isTest;
 
   /// Trạng thái tồn của con cua còn chờ đo.
   String get waitingCrabStatus => hasHolding ? 'Holding' : 'Received';

@@ -138,3 +138,15 @@
   .inv-stepper li.is-now { flex: 1 1 auto; }
   .inv-stepper li:not(.is-now) .inv-stepper__label { display: none; }
 }
+
+/* Bao tiêu: danh sách Lô đặt được. Máy tính xếp một hàng, điện thoại xếp dọc và nút rộng hết thẻ. */
+.inv-offtake-lots { list-style: none; margin: 0; padding: 0; }
+.inv-offtake-lot { display: grid; grid-template-columns: minmax(0, 1fr) auto auto; gap: 8px 24px; align-items: center; padding: 14px 0; }
+.inv-offtake-lot + .inv-offtake-lot { border-top: 1px solid var(--line); }
+.inv-offtake-lot small { display: block; color: var(--muted); }
+.inv-offtake-lot__stock { text-align: right; }
+@media (max-width: 720px) {
+  .inv-offtake-lot { grid-template-columns: minmax(0, 1fr); }
+  .inv-offtake-lot__stock { text-align: left; }
+  .inv-offtake-lot .rd-btn { width: 100%; }
+}

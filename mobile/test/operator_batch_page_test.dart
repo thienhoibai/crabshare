@@ -42,7 +42,7 @@ void main() {
     expect(find.text('0080'), findsOneWidget);
 
     expect(find.text('Ghi nhật ký'), findsOneWidget);
-    expect(find.text('Đo cua'), findsNothing);
+    expect(find.widgetWithText(FilledButton, 'Phân hạng'), findsNothing);
     expect(tester.takeException(), isNull);
   });
 
@@ -198,7 +198,7 @@ void main() {
     await tester.settle();
     expect(find.text('Hộp 1704 đang trống.'), findsOneWidget);
 
-    await tester.tap(find.text('Đo cua'));
+    await tester.tap(find.widgetWithText(FilledButton, 'Phân hạng'));
     await tester.settle();
     expect(router.state.uri.path, Routes.operatorMeasure('CS-P1'));
     expect(find.text('Màn đo cua CS-P1'), findsOneWidget);
