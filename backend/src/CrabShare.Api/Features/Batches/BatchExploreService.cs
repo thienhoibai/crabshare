@@ -132,6 +132,10 @@ public sealed class BatchExploreService(AppDbContext db, TimeProvider clock, IBa
         long? peerMedianCostPerCrab = null;
         var peerBatchCount = 0;
         IReadOnlyList<ExploreCostNote>? costNotes = null;
+        var normCfg = parameters is not null && detail && b.BatchMode == "P"
+            ? await CostNormEvaluator.LoadAsync(parameters, moment, ct)
+            : CostNormEvaluator.DefaultConfig;
+        var feedPeers = detail && b.BatchMode == "P" && b.HasHolding ? await FeedPricePeers.LoadAsync(db, b.BatchId, ct) : null;
         if (detail && b.BatchMode == "P")
         {
             var peerCosts = await db.Batches.AsNoTracking()
@@ -150,10 +154,7 @@ public sealed class BatchExploreService(AppDbContext db, TimeProvider clock, IBa
             }
             if (cost is not null && b.HasHolding)
             {
-                var normCfg = parameters is not null
-                    ? await CostNormEvaluator.LoadAsync(parameters, moment, ct)
-                    : CostNormEvaluator.DefaultConfig;
-                var (itemAssessments, _) = CostNormEvaluator.EvaluateSaved(b, cost.StandardCostItems.ToList(), normCfg);
+                var (itemAssessments, _) = CostNormEvaluator.EvaluateSaved(b, cost.StandardCostItems.ToList(), normCfg, feedPeers);
                 var notes = cost.StandardCostItems
                     .OrderBy(i => i.CostRecordId)
                     .Select(i => (Item: i, Eval: itemAssessments.GetValueOrDefault(i.CostRecordId)))
@@ -175,7 +176,7 @@ public sealed class BatchExploreService(AppDbContext db, TimeProvider clock, IBa
                 .OrderBy(sp => sp.SequenceNo)
                 .ToListAsync(ct);
             capitalPlanSummary = CapitalDisbursementRuleBuilder.Build(
-                b, cost.StandardCostItems.ToList(), sourcingPlans, policy, maskSupplierContact: true);
+                b, cost.StandardCostItems.ToList(), sourcingPlans, policy, maskSupplierContact: true, normCfg, feedPeers);
         }
         var target = (long)b.TargetCapital;
         return new ExploreBatchResponse(b.BatchCode, b.BatchMode, b.Status, b.Title, b.CrabType,

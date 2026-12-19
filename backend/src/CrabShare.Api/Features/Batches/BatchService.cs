@@ -372,7 +372,10 @@ public sealed class BatchService(AppDbContext db, ICurrentUser me, TimeProvider 
         batch.ExpectedAvgWeightG = avgWeightG;
         batch.ExpectedOutputKg = decimal.Round(req.PlannedQuantity * (decimal)avgWeightG / 1000m, 3);
         batch.ExpectedGrade = req.ExpectedGrade?.Trim();
-        batch.SaleDays = batch.BatchMode == "P" ? null : req.SaleDays;
+        // Mọi Lô P có cùng số ngày bán theo tham số nền tảng; người nuôi không chọn.
+        batch.SaleDays = batch.BatchMode == "P"
+            ? (short)await parameters.GetOrDefaultAsync(ParamKeys.SaleDays, ParamKeys.CostNormDefaults[ParamKeys.SaleDays], now, ct)
+            : req.SaleDays;
         batch.DeliveryRadiusKm = req.DeliveryRadiusKm;
         batch.FarTrancheMinVnd = 0;
         batch.AllowLocalRemainder = false;
@@ -408,6 +411,13 @@ public sealed class BatchService(AppDbContext db, ICurrentUser me, TimeProvider 
                         var bDef = InputWeightBrackets.Find(batch.InputWeightBracketId);
                         if (bDef is not null)
                             seedItem.Basis = $"Khoảng {bDef.Label} (~{bDef.RepresentativeG}g) × {batch.SeedQuantity} con";
+                        // Đổi số cua hoặc số ngày nuôi thì số kg thức ăn máy tính cũng đổi theo.
+                        if (cost.StandardCostItems.FirstOrDefault(i => i.Category == "Feed" && CostNormEvaluator.IsKg(i.Unit)) is { } feedItem)
+                        {
+                            var norms = await CostNormEvaluator.LoadAsync(parameters, now, ct);
+                            feedItem.Quantity = CostNormEvaluator.FeedKg(syncKg, CostNormEvaluator.FundedDays(batch, norms), norms);
+                            feedItem.Basis = CostNormEvaluator.FeedBasis(batch, syncKg, norms);
+                        }
                     }
                 }
                 ApplyCostTotals(batch, cost);
@@ -691,9 +701,11 @@ public sealed class BatchService(AppDbContext db, ICurrentUser me, TimeProvider 
             List<MilestoneRequest> milestones;
             if (batch!.BatchMode == "P")
             {
+                var costNorms = await CostNormEvaluator.LoadAsync(parameters, null, ct);
+                if (batch.IsSingleSupplierV2())
+                    normalizedItems = CostNormEvaluator.WithComputedFeed(batch, normalizedItems, batch.ExpectedOutputKg, costNorms);
                 ValidateModePCostItems(batch, normalizedItems, effectivePolicy);
                 await ValidateBatchOffersAgainstSeedWeightAsync(batch, normalizedItems, ct);
-                var costNorms = await CostNormEvaluator.LoadAsync(parameters, null, ct);
                 CostNormEvaluator.ValidateModeP(batch, normalizedItems, costNorms);
                 var (totalFarmBoxes, concurrentBatches) = await LoadFarmOverlapContextAsync(batch, ct);
                 var utilTotal = normalizedItems.Where(i => i.Category == "Utilities").Sum(i => Amount(i.Quantity, i.UnitPrice));
@@ -1562,7 +1574,14 @@ public sealed class BatchService(AppDbContext db, ICurrentUser me, TimeProvider 
             return (0, []);
 
         var todayVn = DateOnly.FromDateTime(clock.GetUtcNow().ToOffset(VnOffset).DateTime);
-        var (curStart, curEnd) = CostNormEvaluator.ResolveHoldingWindow(current, todayVn);
+        var now = clock.GetUtcNow();
+        var saleDayHistory = await parameters.HistoryAsync(ParamKeys.InvestorSaleDays, ct);
+        int InvestorSaleDaysOf(Batch b)
+        {
+            var at = b.FundingOpenAt ?? b.ApprovedAt ?? now;
+            return (int)saleDayHistory.Where(h => h.From <= at).Select(h => h.Value).FirstOrDefault();
+        }
+        var (curStart, curEnd) = CostNormEvaluator.ResolveHoldingWindow(current, todayVn, InvestorSaleDaysOf(current));
 
         var totalFarmBoxes = await db.PhysicalSlots.AsNoTracking()
             .CountAsync(s => s.OperatorId == current.OperatorId && !s.SlotCode.StartsWith("~") &&
@@ -1594,7 +1613,7 @@ public sealed class BatchService(AppDbContext db, ICurrentUser me, TimeProvider 
         var overlapping = new List<ConcurrentBatchUtilitiesResponse>();
         foreach (var peer in peers)
         {
-            var (pStart, pEnd) = CostNormEvaluator.ResolveHoldingWindow(peer, todayVn);
+            var (pStart, pEnd) = CostNormEvaluator.ResolveHoldingWindow(peer, todayVn, InvestorSaleDaysOf(peer));
             if (!CostNormEvaluator.RangesOverlap(curStart, curEnd, pStart, pEnd)) continue;
 
             if (!versionByBatch.TryGetValue(peer.BatchId, out var ver)) continue;
@@ -1602,7 +1621,7 @@ public sealed class BatchService(AppDbContext db, ICurrentUser me, TimeProvider 
                 .Sum(i => Amount(i.Quantity, i.UnitPrice));
             if (utilTotal <= 0) continue;
 
-            var days = Math.Max(1, (int)peer.CycleDays);
+            var days = Math.Max(1, peer.CycleDays + InvestorSaleDaysOf(peer));
             var boxes = Math.Max(1, peer.FundedQuantity ?? peer.SeedQuantity);
             var daily = (long)decimal.Round((decimal)utilTotal / days, 0, MidpointRounding.AwayFromZero);
             var rate = (long)decimal.Round((decimal)utilTotal / (boxes * days), 0, MidpointRounding.AwayFromZero);
@@ -1691,7 +1710,8 @@ public sealed class BatchService(AppDbContext db, ICurrentUser me, TimeProvider 
             var costNorms = b.BatchMode == "P" && b.HasHolding
                 ? await CostNormEvaluator.LoadAsync(parameters, normMoment, ct)
                 : CostNormEvaluator.DefaultConfig;
-            var (itemAssessments, planAssessment) = CostNormEvaluator.EvaluateSaved(b, cost.StandardCostItems.ToList(), costNorms);
+            var feedPeers = b.BatchMode == "P" && b.HasHolding ? await FeedPricePeers.LoadAsync(db, b.BatchId, ct) : null;
+            var (itemAssessments, planAssessment) = CostNormEvaluator.EvaluateSaved(b, cost.StandardCostItems.ToList(), costNorms, feedPeers);
             if (b.BatchMode == "P" && b.HasHolding)
             {
                 var (totalFarmBoxes, concurrentBatches) = await LoadFarmOverlapContextAsync(b, ct);
@@ -1738,7 +1758,7 @@ public sealed class BatchService(AppDbContext db, ICurrentUser me, TimeProvider 
                     .OrderBy(sp => sp.SequenceNo)
                     .ToListAsync(ct);
                 capitalPlanSummary = CapitalDisbursementRuleBuilder.Build(
-                    b, cost.StandardCostItems.ToList(), sourcingPlans, v2Policy, maskSupplierContact: false);
+                    b, cost.StandardCostItems.ToList(), sourcingPlans, v2Policy, maskSupplierContact: false, costNorms, feedPeers);
             }
         }
         SupplierTermsSummaryResponse? supplierTerms = null;

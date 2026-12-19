@@ -603,7 +603,7 @@ public sealed class Wf04DisbursementM1M2Tests(SingleSupplierV2Fixture f) : IClas
     [Fact]
     public async Task GN06_GN07_M1InstructionMustBeSucceededBeforeM2_AndNoDuplicateRelease()
     {
-        var ctx = await PrepareMidCycleBatchAsync(count: 10, days: 20);
+        var ctx = await PrepareMidCycleBatchAsync(count: 10, days: 20, feedVnd: 400_000L, utilitiesVnd: 600_000L);
         await using (var db = f.OpenDb())
         {
             foreach (var p in await db.SupplierPayables.Where(x => x.BatchId == ctx.BatchId).ToListAsync())
@@ -652,7 +652,7 @@ public sealed class Wf04DisbursementM1M2Tests(SingleSupplierV2Fixture f) : IClas
     [Fact]
     public async Task GN08_GN09_OverduePayableHoldsM2NotM1_PendingProofMessage_AndExtensionUnlocks()
     {
-        var ctx = await PrepareMidCycleBatchAsync(count: 10, days: 20);
+        var ctx = await PrepareMidCycleBatchAsync(count: 10, days: 20, feedVnd: 400_000L, utilitiesVnd: 600_000L);
         long payableId;
         await using (var db = f.OpenDb())
         {
@@ -716,7 +716,7 @@ public sealed class Wf04DisbursementM1M2Tests(SingleSupplierV2Fixture f) : IClas
     public async Task GN10_GN11_MassMortalityBlocksBothMilestones_AckDoesNotUnlock_ContinueAndStop()
     {
         ResetClock();
-        var ctx = await OpenV2BatchAsync(planned: 10, funded: 10, slots: 15, holdingDays: 20);
+        var ctx = await OpenV2BatchAsync(planned: 10, funded: 10, slots: 15, holdingDays: 20, feedVnd: 400_000L, utilitiesVnd: 600_000L);
         var crabs = await StockOnSiteAsync(ctx, 10);
         using var client = ctx.Farmer.Client(f);
         using var admin = f.Admin();
@@ -770,7 +770,7 @@ public sealed class Wf04DisbursementM1M2Tests(SingleSupplierV2Fixture f) : IClas
     [Fact]
     public async Task GN12_PartialAnomalyDuplicateBoxAndFollowUpVisit()
     {
-        var ctx = await PrepareMidCycleBatchAsync(count: 10, days: 20);
+        var ctx = await PrepareMidCycleBatchAsync(count: 10, days: 20, feedVnd: 400_000L, utilitiesVnd: 600_000L);
         await using (var db = f.OpenDb())
         {
             foreach (var p in await db.SupplierPayables.Where(x => x.BatchId == ctx.BatchId).ToListAsync())
@@ -797,7 +797,7 @@ public sealed class Wf04DisbursementM1M2Tests(SingleSupplierV2Fixture f) : IClas
     [Fact]
     public async Task GN13_RejectedEvidenceInvalidatesDeviceImageAndBlocksM2AfterM1Release()
     {
-        var ctx = await PrepareMidCycleBatchAsync(count: 10, days: 20);
+        var ctx = await PrepareMidCycleBatchAsync(count: 10, days: 20, feedVnd: 400_000L, utilitiesVnd: 600_000L);
         await using (var db = f.OpenDb())
         {
             foreach (var p in await db.SupplierPayables.Where(x => x.BatchId == ctx.BatchId).ToListAsync())
@@ -856,7 +856,7 @@ public sealed class Wf04DisbursementM1M2Tests(SingleSupplierV2Fixture f) : IClas
     public async Task GN14_Explanation72h_EmptyBlocked_ExpiredEscalated_OnTimeKept()
     {
         ResetClock();
-        var ctx = await OpenV2BatchAsync(planned: 10, funded: 10, slots: 15, holdingDays: 20);
+        var ctx = await OpenV2BatchAsync(planned: 10, funded: 10, slots: 15, holdingDays: 20, feedVnd: 400_000L, utilitiesVnd: 600_000L);
         await StockOnSiteAsync(ctx, 10);
         using var client = ctx.Farmer.Client(f);
         using var admin = f.Admin();
@@ -886,7 +886,7 @@ public sealed class Wf04DisbursementM1M2Tests(SingleSupplierV2Fixture f) : IClas
     public async Task GN15_LiquidationStopsCreatedDisbursementAndBlocksSend()
     {
         ResetClock();
-        var ctx = await OpenV2BatchAsync(planned: 10, funded: 10, slots: 15, holdingDays: 20);
+        var ctx = await OpenV2BatchAsync(planned: 10, funded: 10, slots: 15, holdingDays: 20, feedVnd: 400_000L, utilitiesVnd: 600_000L);
         await StockOnSiteAsync(ctx, 10);
         var (_, inst1Id) = await ReleaseM1Async(ctx);
         using var admin = f.Admin();

@@ -87,44 +87,40 @@ int minViableCrabsFor(int plannedQuantity) =>
 
 // ---------- Định mức chi phí (GET /api/batches/cost-norms) ----------
 
+/// Mọi mức do Quản trị đặt. Không có giá trị dự phòng ghi cứng: thiếu số nào thì coi như chưa tải được.
 class CostNormConfig {
   const CostNormConfig({
-    this.feedPctMinPerDay = 3,
-    this.feedPctDefaultPerDay = 5,
-    this.feedPctMaxPerDay = 8,
-    this.feedPctHardCapPerDay = 10,
-    this.feedUnitPriceRefVnd = 35000,
-    this.feedUnitPriceHardMaxVnd = 120000,
-    this.utilitiesRateDefaultVnd = 1000,
-    this.utilitiesRateHardMaxVnd = 5000,
-    this.deviationYellowPct = 20,
-    this.deviationRedPct = 40,
+    required this.feedPctDefaultPerDay,
+    required this.feedUnitPriceHardMaxVnd,
+    required this.utilitiesRateDefaultVnd,
+    required this.utilitiesRateHardMaxVnd,
+    required this.deviationYellowPct,
+    required this.saleDays,
+    required this.investorSaleDays,
   });
 
-  final double feedPctMinPerDay;
   final double feedPctDefaultPerDay;
-  final double feedPctMaxPerDay;
-  final double feedPctHardCapPerDay;
-  final int feedUnitPriceRefVnd;
   final int feedUnitPriceHardMaxVnd;
   final int utilitiesRateDefaultVnd;
   final int utilitiesRateHardMaxVnd;
   final double deviationYellowPct;
-  final double deviationRedPct;
+
+  /// Số ngày bán của mỗi lô.
+  final int saleDays;
+
+  /// Số ngày bán đầu mà vốn góp trả thức ăn và điện nước; từ ngày kế tiếp người nuôi tự trả.
+  final int investorSaleDays;
 
   factory CostNormConfig.fromJson(Json j) {
-    const d = CostNormConfig();
+    T need<T>(T? value, String key) => value ?? (throw FormatException('Thiếu $key trong định mức chi phí'));
     return CostNormConfig(
-      feedPctMinPerDay: doubleOrNull(j, 'feedPctMinPerDay') ?? d.feedPctMinPerDay,
-      feedPctDefaultPerDay: doubleOrNull(j, 'feedPctDefaultPerDay') ?? d.feedPctDefaultPerDay,
-      feedPctMaxPerDay: doubleOrNull(j, 'feedPctMaxPerDay') ?? d.feedPctMaxPerDay,
-      feedPctHardCapPerDay: doubleOrNull(j, 'feedPctHardCapPerDay') ?? d.feedPctHardCapPerDay,
-      feedUnitPriceRefVnd: intOrNull(j, 'feedUnitPriceRefVnd') ?? d.feedUnitPriceRefVnd,
-      feedUnitPriceHardMaxVnd: intOrNull(j, 'feedUnitPriceHardMaxVnd') ?? d.feedUnitPriceHardMaxVnd,
-      utilitiesRateDefaultVnd: intOrNull(j, 'utilitiesRateDefaultVnd') ?? d.utilitiesRateDefaultVnd,
-      utilitiesRateHardMaxVnd: intOrNull(j, 'utilitiesRateHardMaxVnd') ?? d.utilitiesRateHardMaxVnd,
-      deviationYellowPct: doubleOrNull(j, 'deviationYellowPct') ?? d.deviationYellowPct,
-      deviationRedPct: doubleOrNull(j, 'deviationRedPct') ?? d.deviationRedPct,
+      feedPctDefaultPerDay: need(doubleOrNull(j, 'feedPctDefaultPerDay'), 'feedPctDefaultPerDay'),
+      feedUnitPriceHardMaxVnd: need(intOrNull(j, 'feedUnitPriceHardMaxVnd'), 'feedUnitPriceHardMaxVnd'),
+      utilitiesRateDefaultVnd: need(intOrNull(j, 'utilitiesRateDefaultVnd'), 'utilitiesRateDefaultVnd'),
+      utilitiesRateHardMaxVnd: need(intOrNull(j, 'utilitiesRateHardMaxVnd'), 'utilitiesRateHardMaxVnd'),
+      deviationYellowPct: need(doubleOrNull(j, 'deviationYellowPct'), 'deviationYellowPct'),
+      saleDays: need(intOrNull(j, 'saleDays'), 'saleDays'),
+      investorSaleDays: need(intOrNull(j, 'investorSaleDays'), 'investorSaleDays'),
     );
   }
 }
@@ -136,20 +132,23 @@ const maxSeedPerCrab = 1000000;
 const minExpenseAmount = 1000;
 const minCostBasisLength = 8;
 
+/// Số ngày của đợt giảm giá sau hạn bán, do nhà đầu tư biểu quyết.
+const discountRoundDays = 7;
+
 class CostDraft {
   CostDraft({
     required this.bracketId,
     this.seedPricePerKg,
-    this.feedAmount,
-    this.feedBasis = '',
+    this.feedPricePerKg,
     this.utilitiesAmount,
     this.utilitiesBasis = '',
   });
 
   String bracketId;
   int? seedPricePerKg;
-  int? feedAmount;
-  String feedBasis;
+
+  /// Giá dự kiến của 1 kg thức ăn tươi. Số kg và tiền do máy tính.
+  int? feedPricePerKg;
   int? utilitiesAmount;
   String utilitiesBasis;
 }
@@ -196,11 +195,13 @@ CostDraft initialCostDraft(BatchDetailModel? b, String crabType) {
           .firstOrNull ??
       '';
 
+  // Lô cũ chỉ lưu tổng tiền thức ăn thì không suy ra được giá 1 kg: để trống cho người nuôi nhập.
+  final feed = items.where((i) => i.category == 'Feed' && i.unit.trim().toLowerCase() == 'kg').firstOrNull;
+
   return CostDraft(
     bracketId: bracketId,
     seedPricePerKg: seedPricePerKg,
-    feedAmount: sum('Feed'),
-    feedBasis: basisOf('Feed'),
+    feedPricePerKg: feed != null && feed.unitPrice > 0 ? feed.unitPrice : null,
     utilitiesAmount: sum('Utilities'),
     utilitiesBasis: basisOf('Utilities'),
   );
@@ -214,7 +215,7 @@ class ExpenseCheck {
 }
 
 /// Kiểm một khoản theo vụ như CostNormEvaluator: % lệch làm tròn 1 chữ số (về số chẵn).
-ExpenseCheck _assess(int amount, int reference, int cap, String basis, CostNormConfig norms) {
+ExpenseCheck _assess(int amount, int reference, int cap, String basis, CostNormConfig? norms) {
   final error = amount <= 0
       ? 'Nhập số tiền từ ${formatCount(minExpenseAmount)} đ trở lên.'
       : amount < minExpenseAmount
@@ -222,7 +223,7 @@ ExpenseCheck _assess(int amount, int reference, int cap, String basis, CostNormC
       : cap > 0 && amount > cap
       ? 'Tối đa ${formatCount(cap)} đ cho cả vụ.'
       : null;
-  if (error != null || reference <= 0) return ExpenseCheck(error: error);
+  if (error != null || reference <= 0 || norms == null) return ExpenseCheck(error: error);
   final delta = (amount - reference).abs() * 1000;
   final whole = delta ~/ reference;
   final remainder = (delta % reference) * 2;
@@ -236,6 +237,58 @@ ExpenseCheck _assess(int amount, int reference, int cap, String basis, CostNormC
   return ExpenseCheck(note: note, basisError: basisError);
 }
 
+/// Tiền thức ăn máy tính từ giá 1 kg.
+class FeedPlan {
+  const FeedPlan({
+    required this.kg,
+    required this.pctPerDay,
+    required this.days,
+    required this.amount,
+    required this.perCrabPerDay,
+    this.error,
+  });
+  final double kg;
+  final double pctPerDay;
+  final int days;
+  final int amount;
+  final int perCrabPerDay;
+  final String? error;
+}
+
+/// Khoản người nuôi tự trả sau các ngày bán đầu, tính theo cả đàn vì chưa biết bán được bao nhiêu.
+class OperatorOwnCost {
+  const OperatorOwnCost({
+    required this.fromDay,
+    required this.days,
+    required this.feed,
+    required this.utilities,
+    required this.total,
+    required this.withDiscountRound,
+  });
+  final int fromDay;
+  final int days;
+  final int feed;
+  final int utilities;
+  final int total;
+  final int withDiscountRound;
+}
+
+/// Giá tối đa lấy từ cấu hình của Quản trị, không ghi cứng ở đây.
+String? _feedPriceError(int price, int amount, CostNormConfig? norms) {
+  if (norms == null) return 'Chưa tải được mức giá thức ăn cho phép. Đóng trang này rồi mở lại.';
+  if (price <= 0) return 'Nhập giá một kg thức ăn.';
+  if (price > norms.feedUnitPriceHardMaxVnd) {
+    return 'Giá ${formatCount(price)} đ/kg cao hơn mức tối đa ${formatCount(norms.feedUnitPriceHardMaxVnd)} đ/kg. '
+        'Kiểm tra xem có gõ dư số 0 không.';
+  }
+  if (amount > 0 && amount < minExpenseAmount) {
+    return 'Giá ${formatCount(price)} đ/kg quá thấp. Kiểm tra xem có gõ thiếu số 0 không.';
+  }
+  return null;
+}
+
+int _toThousand(double amount) => (amount / 1000).round() * 1000;
+
 class CostMetrics {
   const CostMetrics({
     required this.bracket,
@@ -244,6 +297,7 @@ class CostMetrics {
     required this.seedError,
     required this.feed,
     required this.utilities,
+    required this.operatorOwnCost,
     required this.rawTotal,
     required this.costPerCrab,
     required this.targetCapital,
@@ -256,8 +310,9 @@ class CostMetrics {
   final double totalSeedKg;
   final int seedAmount;
   final String? seedError;
-  final ExpenseCheck feed;
+  final FeedPlan feed;
   final ExpenseCheck utilities;
+  final OperatorOwnCost? operatorOwnCost;
   final int rawTotal;
   final int costPerCrab;
   final int targetCapital;
@@ -270,9 +325,9 @@ CostMetrics computeCostMetrics(
   CostDraft draft,
   String crabType,
   int plannedQuantity,
-  int? holdingDays, [
-  CostNormConfig norms = const CostNormConfig(),
-]) {
+  int? holdingDays,
+  CostNormConfig? norms,
+) {
   final qty = plannedQuantity;
   final bracket = bracketById(draft.bracketId, crabType);
   final price = draft.seedPricePerKg ?? 0;
@@ -287,17 +342,40 @@ CostMetrics computeCostMetrics(
       ? 'Nhập tối đa ${formatCount((maxSeedPerCrab * 1000 / bracket.midpointG).floor())} đ/kg cho cỡ này.'
       : null;
 
-  final boxDays = qty * (holdingDays ?? 0);
+  // Vốn góp trả thức ăn và điện nước cho số ngày nuôi cộng các ngày bán đầu (khớp CostNormEvaluator.FundedDays).
+  final investorSaleDays = norms?.investorSaleDays ?? 0;
+  final fundedDays = norms != null && holdingDays != null && holdingDays > 0 ? holdingDays + investorSaleDays : 0;
+  final boxDays = qty * fundedDays;
   final gramDays = boxDays * bracket.midpointG;
-  final refKg = gramDays > 0 ? (((gramDays * norms.feedPctDefaultPerDay / 10000).round() / 10)).clamp(1, double.infinity).toDouble() : 0.0;
-  final maxKg = gramDays > 0 ? (gramDays * norms.feedPctHardCapPerDay / 100000).clamp(1, double.infinity).toDouble() : 0.0;
-  final feedAmount = draft.feedAmount ?? 0;
+  final feedPct = norms?.feedPctDefaultPerDay ?? 0;
+  final feedPrice = draft.feedPricePerKg ?? 0;
+  final feedKg = gramDays > 0 ? ((gramDays * feedPct / 10000).round() / 10).clamp(1, double.infinity).toDouble() : 0.0;
+  final feedAmount = roundAmount(feedKg, feedPrice);
+  final feed = FeedPlan(
+    kg: feedKg,
+    pctPerDay: feedPct,
+    days: fundedDays,
+    amount: feedAmount,
+    perCrabPerDay: boxDays > 0 ? (feedAmount / boxDays).round() : 0,
+    error: _feedPriceError(feedPrice, feedAmount, norms),
+  );
   final utilitiesAmount = draft.utilitiesAmount ?? 0;
-  final feed = _assess(feedAmount, roundAmount(refKg, norms.feedUnitPriceRefVnd),
-      (maxKg * norms.feedUnitPriceHardMaxVnd).round(), draft.feedBasis, norms);
-  final utilities = _assess(utilitiesAmount, boxDays * norms.utilitiesRateDefaultVnd,
-      boxDays * norms.utilitiesRateHardMaxVnd, draft.utilitiesBasis, norms);
-  final errors = [seedError, feed.error, feed.basisError, utilities.error, utilities.basisError].whereType<String>().toList();
+  final utilities = _assess(utilitiesAmount, boxDays * (norms?.utilitiesRateDefaultVnd ?? 0),
+      boxDays * (norms?.utilitiesRateHardMaxVnd ?? 0), draft.utilitiesBasis, norms);
+  final errors = [seedError, feed.error, utilities.error, utilities.basisError].whereType<String>().toList();
+  final ownDays = norms == null ? 0 : norms.saleDays - investorSaleDays;
+  OperatorOwnCost? own;
+  if (fundedDays > 0 && ownDays > 0 && feed.error == null && utilities.error == null) {
+    final perDay = (feedAmount + utilitiesAmount) / fundedDays;
+    own = OperatorOwnCost(
+      fromDay: investorSaleDays + 1,
+      days: ownDays,
+      feed: _toThousand(feedAmount / fundedDays * ownDays),
+      utilities: _toThousand(utilitiesAmount / fundedDays * ownDays),
+      total: _toThousand(perDay * ownDays),
+      withDiscountRound: _toThousand(perDay * (ownDays + discountRoundDays)),
+    );
+  }
   final rawTotal = seedAmount + feedAmount + utilitiesAmount;
   final costPerCrab = qty > 0 && errors.isEmpty ? (rawTotal / qty).ceil() : 0;
   final minViableCrabs = minViableCrabsFor(qty);
@@ -308,6 +386,7 @@ CostMetrics computeCostMetrics(
     seedError: seedError,
     feed: feed,
     utilities: utilities,
+    operatorOwnCost: own,
     rawTotal: rawTotal,
     costPerCrab: costPerCrab,
     targetCapital: costPerCrab * qty,
@@ -317,8 +396,9 @@ CostMetrics computeCostMetrics(
   );
 }
 
-/// Thân PUT /cost-plan: đúng 3 dòng như web (cua đầu vào theo kg, thức ăn và điện nước theo vụ).
-Map<String, dynamic> costDraftToRequest(CostDraft draft, String crabType, int plannedQuantity) {
+/// Thân PUT /cost-plan: đúng 3 dòng như web (cua đầu vào và thức ăn theo kg, điện nước theo vụ).
+/// Máy chủ tự tính lại số kg thức ăn; gửi kèm để số liệu hai bên khớp nhau.
+Map<String, dynamic> costDraftToRequest(CostDraft draft, String crabType, int plannedQuantity, double feedKg) {
   final bracket = bracketById(draft.bracketId, crabType);
   String? basis(String s) => s.trim().isEmpty ? null : s.trim();
   return {
@@ -335,10 +415,10 @@ Map<String, dynamic> costDraftToRequest(CostDraft draft, String crabType, int pl
       {
         'category': 'Feed',
         'description': 'Thức ăn cả vụ',
-        'quantity': 1,
-        'unit': 'vụ',
-        'unitPrice': draft.feedAmount ?? 0,
-        'basis': basis(draft.feedBasis),
+        'quantity': feedKg,
+        'unit': 'kg',
+        'unitPrice': draft.feedPricePerKg ?? 0,
+        'basis': null,
         'costBearer': 'Batch',
       },
       {

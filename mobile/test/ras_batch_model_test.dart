@@ -24,44 +24,64 @@ void main() {
   });
 
   group('chi phí cả vụ', () {
-    test('200 con cỡ 200 – 250g, giá 300.000 đ/kg', () {
-      final draft = CostDraft(bracketId: '200-250', seedPricePerKg: 300000, feedAmount: 1500000, utilitiesAmount: 5000000);
-      final m = computeCostMetrics(draft, 'FatteningMudCrab', 200, 25);
-      expect(m.totalSeedKg, 45);
-      expect(m.seedAmount, 13500000);
+    CostNormConfig norms({int maxPrice = 70000, double pct = 7, int investorSaleDays = 7}) => CostNormConfig(
+      feedPctDefaultPerDay: pct,
+      feedUnitPriceHardMaxVnd: maxPrice,
+      utilitiesRateDefaultVnd: 1000,
+      utilitiesRateHardMaxVnd: 5000,
+      deviationYellowPct: 20,
+      saleDays: 14,
+      investorSaleDays: investorSaleDays,
+    );
+    CostDraft draft({int? feed = 30000, int utilities = 3700000}) =>
+        CostDraft(bracketId: '200-250', seedPricePerKg: 300000, feedPricePerKg: feed, utilitiesAmount: utilities);
+    CostMetrics metrics(CostDraft d, {CostNormConfig? n}) => computeCostMetrics(d, 'FatteningMudCrab', 100, 30, n ?? norms());
+
+    test('chỉ nhập giá 1 kg, máy tự tính số kg và tiền thức ăn', () {
+      // 100 con × 225 g = 22,5 kg; 7% × (30 + 7) ngày = 58,275 → 58,3 kg × 30.000 đ
+      final m = metrics(draft());
+      expect(m.seedAmount, 6750000);
+      expect((m.feed.kg, m.feed.days, m.feed.amount, m.feed.perCrabPerDay), (58.3, 37, 1749000, 473));
       expect(m.errors, isEmpty);
-      expect(m.costPerCrab, 100000);
-      expect(m.targetCapital, 20000000);
-      expect(m.minViableCapital, 16000000);
+      expect(m.costPerCrab, 121990);
+      expect(m.targetCapital, 12199000);
+      expect(m.minViableCapital, 9759200);
+      expect(metrics(draft(), n: norms(pct: 10, investorSaleDays: 0)).feed.kg, 67.5);
     });
 
-    test('thức ăn lệch xa mức tham chiếu thì bắt ghi lý do', () {
-      final draft = CostDraft(bracketId: '200-250', seedPricePerKg: 300000, feedAmount: 4000000, utilitiesAmount: 5000000);
-      final m = computeCostMetrics(draft, 'FatteningMudCrab', 200, 25);
-      expect(m.feed.note, isNotNull);
-      expect(m.feed.basisError, isNotNull);
-      expect(m.costPerCrab, 0);
+    test('giá vượt mức tối đa thì chặn, mức tối đa lấy từ cấu hình', () {
+      expect(metrics(draft(feed: null)).feed.error, 'Nhập giá một kg thức ăn.');
+      expect(
+        metrics(draft(feed: 300000)).feed.error,
+        'Giá 300.000 đ/kg cao hơn mức tối đa 70.000 đ/kg. Kiểm tra xem có gõ dư số 0 không.',
+      );
+      expect(metrics(draft(feed: 46000), n: norms(maxPrice: 45000)).feed.error, contains('45.000 đ/kg'));
+      expect(metrics(draft(feed: 300000), n: norms(maxPrice: 300000)).feed.error, isNull);
+    });
 
-      draft.feedBasis = 'Báo giá đại lý thức ăn tháng 12';
-      final ok = computeCostMetrics(draft, 'FatteningMudCrab', 200, 25);
-      expect(ok.feed.basisError, isNull);
-      expect(ok.errors, isEmpty);
+    test('chưa tải được cấu hình thì không đoán mức nào', () {
+      final m = computeCostMetrics(draft(), 'FatteningMudCrab', 100, 30, null);
+      expect(m.feed.error, startsWith('Chưa tải được'));
+      expect(m.targetCapital, 0);
+      expect(() => CostNormConfig.fromJson({'feedPctDefaultPerDay': 7}), throwsFormatException);
+    });
+
+    test('báo trước khoản người nuôi tự trả từ ngày bán thứ 8', () {
+      final own = metrics(draft()).operatorOwnCost!;
+      expect((own.fromDay, own.days), (8, 7));
+      expect((own.feed, own.utilities, own.total, own.withDiscountRound), (331000, 700000, 1031000, 2062000));
     });
 
     test('vượt trần điện nước thì báo lỗi', () {
-      final draft = CostDraft(bracketId: '200-250', seedPricePerKg: 300000, feedAmount: 1500000, utilitiesAmount: 30000000);
-      final m = computeCostMetrics(draft, 'FatteningMudCrab', 200, 25);
-      expect(m.utilities.error, contains('Tối đa'));
+      expect(metrics(draft(utilities: 30000000)).utilities.error, contains('Tối đa'));
     });
 
-    test('gửi đúng 3 dòng, cua đầu vào tính theo kg', () {
-      final draft = CostDraft(bracketId: '200-250', seedPricePerKg: 300000, feedAmount: 1500000, utilitiesAmount: 5000000);
-      final body = costDraftToRequest(draft, 'FatteningMudCrab', 200);
-      final items = body['items'] as List;
+    test('gửi đúng 3 dòng, cua đầu vào và thức ăn tính theo kg', () {
+      final d = draft();
+      final items = costDraftToRequest(d, 'FatteningMudCrab', 100, metrics(d).feed.kg)['items'] as List;
       expect(items.map((i) => i['category']), ['Seed', 'Feed', 'Utilities']);
-      expect(items.first['unit'], 'kg');
-      expect(items.first['quantity'], 45);
-      expect(items[1]['basis'], isNull);
+      expect((items.first['unit'], items.first['quantity']), ('kg', 22.5));
+      expect((items[1]['unit'], items[1]['quantity'], items[1]['unitPrice']), ('kg', 58.3, 30000));
     });
   });
 

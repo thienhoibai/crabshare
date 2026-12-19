@@ -739,7 +739,7 @@ public sealed class BatchLifecycleTests(Br15Fixture f) : IClassFixture<Br15Fixtu
             items = new object[]
             {
                 new { category = "Seed", description = "Cua đầu vào quá nhẹ", quantity = 2m, unit = "kg", unitPrice = 500_000L },
-                new { category = "Feed", description = "Thức ăn", quantity = 10m, unit = "kg", unitPrice = 80_000L },
+                new { category = "Feed", description = "Thức ăn", quantity = 10m, unit = "kg", unitPrice = 60_000L },
             },
         }, Br15Fixture.Json);
         Assert.Equal("batch.seed_weight_out_of_range", await Br15Fixture.ErrorCode(badSeedWeight));
@@ -752,7 +752,7 @@ public sealed class BatchLifecycleTests(Br15Fixture f) : IClassFixture<Br15Fixtu
             items = new object[]
             {
                 new { category = "Seed", description = "Cua đầu vào 12 kg (~300g/con)", quantity = 12m, unit = "kg", unitPrice = 350_000L },
-                new { category = "Feed", description = "Thức ăn cả vụ", quantity = 15m, unit = "kg", unitPrice = 80_000L, basis = "Cá tạp tươi và sò huyết vỗ béo theo báo giá vựa Năm Căn" },
+                new { category = "Feed", description = "Thức ăn cả vụ", quantity = 20m, unit = "kg", unitPrice = 60_000L, basis = "Cá tạp tươi và sò huyết vỗ béo theo báo giá vựa Năm Căn" },
                 new { category = "Utilities", description = "Điện, nước vận hành RAS 24/7", quantity = 880m, unit = "hộp-ngày", unitPrice = 682L },
             },
         }, Br15Fixture.Json));
@@ -817,7 +817,7 @@ public sealed class BatchLifecycleTests(Br15Fixture f) : IClassFixture<Br15Fixtu
             {
                 new { category = "Seed", description = "Cua đầu vào", quantity = 6m, unit = "kg", unitPrice = 300_000L },
                 new { category = "Feed", description = "Thức ăn", quantity = 10m, unit = "kg", unitPrice = 50_000L, basis = "Cá tạp tươi theo báo giá vựa địa phương" },
-                new { category = "Utilities", description = "Điện nước RAS", quantity = 600m, unit = "hộp-ngày", unitPrice = 500L },
+                new { category = "Utilities", description = "Điện nước RAS", quantity = 600m, unit = "hộp-ngày", unitPrice = 700L },
             },
         }, Br15Fixture.Json));
 
@@ -874,7 +874,7 @@ public sealed class BatchLifecycleTests(Br15Fixture f) : IClassFixture<Br15Fixtu
         var targetCapital = withCost.GetProperty("targetCapital").GetInt64(); // 4.500.000 đ (150.000 đ/con × 30 con)
         Assert.Equal(4_500_000L, targetCapital);
         Assert.Equal(3_600_000L, withCost.GetProperty("minViableCapital").GetInt64());
-        Assert.Equal(JsonValueKind.Null, withCost.GetProperty("saleDays").ValueKind);
+        Assert.Equal(14, withCost.GetProperty("saleDays").GetInt32());
 
         await Br15Fixture.Body(await farmerClient.PostAsync($"/api/batches/{code}/submit", null));
         using var admin = f.Admin();
@@ -1182,7 +1182,7 @@ public sealed class BatchLifecycleTests(Br15Fixture f) : IClassFixture<Br15Fixtu
         });
         var draft = await Br15Fixture.Body(missingMinCap);
         Assert.Equal(3, draft.GetProperty("sourcingLeadDays").GetInt32());
-        Assert.Equal(JsonValueKind.Null, draft.GetProperty("saleDays").ValueKind);
+        Assert.Equal(14, draft.GetProperty("saleDays").GetInt32());
         var draftCode = draft.GetProperty("batchCode").GetString();
         await using (var dbV1 = f.OpenDb())
             await dbV1.Batches.Where(x => x.BatchCode == draftCode).ExecuteUpdateAsync(s => s.SetProperty(x => x.SourcingTermsVersion, 1));
@@ -1208,7 +1208,10 @@ public sealed class BatchLifecycleTests(Br15Fixture f) : IClassFixture<Br15Fixtu
         var normsRes = await client.GetAsync("/api/batches/cost-norms");
         normsRes.EnsureSuccessStatusCode();
         var norms = await Br15Fixture.Body(normsRes);
-        Assert.Equal(10m, norms.GetProperty("feedPctHardCapPerDay").GetDecimal());
+        Assert.Equal(7m, norms.GetProperty("feedPctDefaultPerDay").GetDecimal());
+        Assert.Equal(15m, norms.GetProperty("feedPctHardCapPerDay").GetDecimal());
+        Assert.Equal(70_000L, norms.GetProperty("feedUnitPriceHardMaxVnd").GetInt64());
+        Assert.Equal((14, 7), (norms.GetProperty("saleDays").GetInt32(), norms.GetProperty("investorSaleDays").GetInt32()));
         Assert.Equal(5000L, norms.GetProperty("utilitiesRateHardMaxVnd").GetInt64());
 
         var created = await Br15Fixture.Body(await Br15Fixture.PostJson(client, "/api/batches", new
@@ -1230,13 +1233,13 @@ public sealed class BatchLifecycleTests(Br15Fixture f) : IClassFixture<Br15Fixtu
         await using (var dbV1 = f.OpenDb())
             await dbV1.Batches.Where(x => x.BatchCode == code).ExecuteUpdateAsync(s => s.SetProperty(x => x.SourcingTermsVersion, 1));
 
-        // 2) Vượt trần sinh học thức ăn (> 10%/ngày: 9kg × 10% × 25 = 22.5kg) => 422 batch.feed_exceeds_biological_cap
+        // 2) Vượt trần sinh học thức ăn (> 15%/ngày: 9kg × 15% × 32 = 43,2kg) => 422 batch.feed_exceeds_biological_cap
         var bioBlocked = await client.PutAsJsonAsync($"/api/batches/{code}/cost-plan", new
         {
             items = new object[]
             {
                 new { category = "Seed", description = "Cua đầu vào", quantity = 9m, unit = "kg", unitPrice = 320_000L },
-                new { category = "Feed", description = "Thức ăn cả vụ", quantity = 30m, unit = "kg", unitPrice = 35_000L, basis = "Cố tình vượt trần sinh học" },
+                new { category = "Feed", description = "Thức ăn cả vụ", quantity = 45m, unit = "kg", unitPrice = 35_000L, basis = "Cố tình vượt trần sinh học" },
                 new { category = "Utilities", description = "Điện nước RAS", quantity = 1m, unit = "vụ", unitPrice = 1_000_000L },
             },
         }, Br15Fixture.Json);
@@ -1248,20 +1251,20 @@ public sealed class BatchLifecycleTests(Br15Fixture f) : IClassFixture<Br15Fixtu
             items = new object[]
             {
                 new { category = "Seed", description = "Cua đầu vào", quantity = 9m, unit = "kg", unitPrice = 320_000L },
-                new { category = "Feed", description = "Thức ăn cả vụ", quantity = 11.3m, unit = "kg", unitPrice = 35_000L },
-                new { category = "Utilities", description = "Điện nước RAS", quantity = 1m, unit = "vụ", unitPrice = 6_000_000L, basis = "Giải trình dài nhưng vượt trần" },
+                new { category = "Feed", description = "Thức ăn cả vụ", quantity = 20.2m, unit = "kg", unitPrice = 35_000L },
+                new { category = "Utilities", description = "Điện nước RAS", quantity = 1m, unit = "vụ", unitPrice = 6_500_000L, basis = "Giải trình dài nhưng vượt trần" },
             },
         }, Br15Fixture.Json);
         Assert.Equal("batch.utilities_exceeds_cap", await Br15Fixture.ErrorCode(utilBlocked));
 
-        // 4) Lệch mức Vàng (+37% đơn giá thức ăn) nhưng thiếu Basis => 422 batch.cost_basis_required
+        // 4) Điện nước cao hơn mức chuẩn nhưng thiếu lý do => 422 batch.cost_basis_required
         var missingBasis = await client.PutAsJsonAsync($"/api/batches/{code}/cost-plan", new
         {
             items = new object[]
             {
                 new { category = "Seed", description = "Cua đầu vào", quantity = 9m, unit = "kg", unitPrice = 320_000L },
-                new { category = "Feed", description = "Thức ăn cả vụ", quantity = 11.3m, unit = "kg", unitPrice = 48_000L, basis = "" },
-                new { category = "Utilities", description = "Điện nước RAS", quantity = 1m, unit = "vụ", unitPrice = 1_000_000L },
+                new { category = "Feed", description = "Thức ăn cả vụ", quantity = 20.2m, unit = "kg", unitPrice = 48_000L },
+                new { category = "Utilities", description = "Điện nước RAS", quantity = 1m, unit = "vụ", unitPrice = 1_900_000L },
             },
         }, Br15Fixture.Json);
         Assert.Equal("batch.cost_basis_required", await Br15Fixture.ErrorCode(missingBasis));
@@ -1272,13 +1275,13 @@ public sealed class BatchLifecycleTests(Br15Fixture f) : IClassFixture<Br15Fixtu
             items = new object[]
             {
                 new { category = "Seed", description = "Cua đầu vào", quantity = 9m, unit = "kg", unitPrice = 320_000L },
-                new { category = "Feed", description = "Thức ăn cả vụ", quantity = 11.3m, unit = "kg", unitPrice = 48_000L, basis = "Mùa mưa giá cá tạp tăng lên 48.000 đ/kg tại vựa Năm Căn" },
-                new { category = "Utilities", description = "Điện nước RAS", quantity = 1m, unit = "vụ", unitPrice = 1_500_000L, basis = "Chạy thêm chiller làm mát nước mùa nắng nóng" },
+                new { category = "Feed", description = "Thức ăn cả vụ", quantity = 20.2m, unit = "kg", unitPrice = 48_000L },
+                new { category = "Utilities", description = "Điện nước RAS", quantity = 1m, unit = "vụ", unitPrice = 1_900_000L, basis = "Chạy thêm chiller làm mát nước mùa nắng nóng" },
             },
         }, Br15Fixture.Json));
         var plan = saved.GetProperty("costPlan");
         Assert.Equal("HighRisk", plan.GetProperty("assessment").GetProperty("overallLevel").GetString());
-        Assert.Equal(1, plan.GetProperty("assessment").GetProperty("warningCount").GetInt32());
+        Assert.Equal(0, plan.GetProperty("assessment").GetProperty("warningCount").GetInt32());
         Assert.Equal(1, plan.GetProperty("assessment").GetProperty("highRiskCount").GetInt32());
 
         // 6) Mở thêm Lô B chạy trùng kỳ trên cùng trại => API trả farmUtilitiesOverlap để Admin đối chiếu toàn trại
@@ -1306,13 +1309,78 @@ public sealed class BatchLifecycleTests(Br15Fixture f) : IClassFixture<Br15Fixtu
             items = new object[]
             {
                 new { category = "Seed", description = "Cua đầu vào", quantity = 2.25m, unit = "kg", unitPrice = 320_000L },
-                new { category = "Feed", description = "Thức ăn cả vụ", quantity = 2.8m, unit = "kg", unitPrice = 35_000L },
+                new { category = "Feed", description = "Thức ăn cả vụ", quantity = 5m, unit = "kg", unitPrice = 35_000L },
                 new { category = "Utilities", description = "Điện nước RAS", quantity = 1m, unit = "vụ", unitPrice = 250_000L },
             },
         }, Br15Fixture.Json));
         var overlap = savedB.GetProperty("costPlan").GetProperty("assessment").GetProperty("farmUtilitiesOverlap");
-        Assert.Equal("Warning", overlap.GetProperty("level").GetString()); // Lô A đang thu 1.500 đ/hộp/ngày (> +20%)
+        Assert.Equal("Warning", overlap.GetProperty("level").GetString()); // Lô A đang thu 1.484 đ/hộp/ngày (> +20%)
         Assert.Equal(1, overlap.GetProperty("concurrentBatches").GetArrayLength());
         Assert.Equal(code, overlap.GetProperty("concurrentBatches")[0].GetProperty("batchCode").GetString());
+    }
+
+    [Fact]
+    public async Task Feed_cost_uses_price_per_kg_server_computes_kg_and_admin_sets_the_maximum_price()
+    {
+        var farmer = await f.CreateFarmerAsync(slots: 120);
+        using var client = farmer.Client(f);
+        using var admin = f.Admin();
+        object Terms(int qty) => new
+        {
+            title = "Lô nhập giá một kg thức ăn", crabType = "FatteningMudCrab", plannedQuantity = qty, hasHolding = true, holdingDays = 30,
+            inputAvgWeightG = 225, deliveryRadiusKm = 100, survivalThresholdPct = 85m, baseRemunerationPct = 20m, settlementBasis = "StandardCost",
+            supplierName = "Vựa cua Năm Căn", supplierPhone = "0912345678",
+            offers = new[] { new { specCode = "FAT-L-G1", pricePerKg = 420_000L } },
+        };
+        Task<HttpResponseMessage> Save(string code, string unit, decimal quantity, long unitPrice) => client.PutAsJsonAsync($"/api/batches/{code}/cost-plan", new
+        {
+            items = new object[]
+            {
+                new { category = "Seed", description = "Cua đầu vào", quantity = 22.5m, unit = "kg", unitPrice = 300_000L },
+                new { category = "Feed", description = "Thức ăn cả vụ", quantity, unit, unitPrice },
+                new { category = "Utilities", description = "Điện nước RAS", quantity = 1m, unit = "vụ", unitPrice = 3_700_000L },
+            },
+        }, Br15Fixture.Json);
+
+        var created = await Br15Fixture.Body(await Br15Fixture.PostJson(client, "/api/batches", Terms(100)));
+        var code = created.GetProperty("batchCode").GetString()!;
+        Assert.Equal(14, created.GetProperty("saleDays").GetInt32());
+
+        // Số kg gửi lên (1 kg) bị bỏ qua: 22,5 kg cua × 7% × (30 + 7) ngày = 58,3 kg × 30.000 đ = 1.749.000 đ.
+        var saved = await Br15Fixture.Body(await Save(code, "kg", 1m, 30_000L));
+        var feed = saved.GetProperty("costPlan").GetProperty("items").EnumerateArray().Single(i => i.GetProperty("category").GetString() == "Feed");
+        Assert.Equal(58.3m, feed.GetProperty("quantity").GetDecimal());
+        Assert.Equal(1_749_000L, feed.GetProperty("amount").GetInt64());
+        var feedPlan = saved.GetProperty("capitalPlanSummary").GetProperty("feedPlan");
+        Assert.Equal((30_000L, 473L, 37), (feedPlan.GetProperty("unitPriceVnd").GetInt64(),
+            feedPlan.GetProperty("perCrabPerDayVnd").GetInt64(), feedPlan.GetProperty("fundedDays").GetInt32()));
+
+        // Đổi số cua thì số kg tự đổi theo: 50 con = 11,25 kg -> 29,1 kg.
+        var resized = await Br15Fixture.Body(await client.PutAsJsonAsync($"/api/batches/{code}", Terms(50), Br15Fixture.Json));
+        Assert.Equal(29.1m, resized.GetProperty("costPlan").GetProperty("items").EnumerateArray()
+            .Single(i => i.GetProperty("category").GetString() == "Feed").GetProperty("quantity").GetDecimal());
+        await Br15Fixture.Body(await client.PutAsJsonAsync($"/api/batches/{code}", Terms(100), Br15Fixture.Json));
+
+        // Giá quá mức tối đa bị chặn, kể cả khi gửi tổng tiền thay cho giá 1 kg.
+        Assert.Equal("batch.feed_price_too_high", await Br15Fixture.ErrorCode(await Save(code, "kg", 58.3m, 300_000L)));
+        Assert.Equal("batch.feed_price_too_high", await Br15Fixture.ErrorCode(await Save(code, "vụ", 1m, 5_000_000L)));
+
+        // Quản trị đổi mức tối đa thì có hiệu lực ngay, không sửa code.
+        Task<HttpResponseMessage> SetParam(string key, decimal value) =>
+            admin.PostAsJsonAsync("/api/admin/parameters", new { key, value, effectiveFrom = DateTimeOffset.UtcNow });
+        Assert.Equal(HttpStatusCode.Created, (await SetParam("FeedUnitPriceHardMaxVnd", 25_000)).StatusCode);
+        try
+        {
+            Assert.Equal("batch.feed_price_too_high", await Br15Fixture.ErrorCode(await Save(code, "kg", 58.3m, 30_000L)));
+        }
+        finally
+        {
+            Assert.Equal(HttpStatusCode.Created, (await SetParam("FeedUnitPriceHardMaxVnd", 70_000)).StatusCode);
+        }
+        await Br15Fixture.Body(await Save(code, "kg", 58.3m, 30_000L));
+
+        var outOfSource = await SetParam("FeedPctDefaultPerDay", 12);
+        Assert.Contains("nằm ngoài khoảng 5–10% theo tài liệu FAO và Đại học Cần Thơ",
+            JsonDocument.Parse(await outOfSource.Content.ReadAsStringAsync()).RootElement.GetProperty("detail").GetString());
     }
 }

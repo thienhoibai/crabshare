@@ -61,7 +61,7 @@ public sealed class IntakeExceptionDisbursementTests(Br15Fixture f) : IClassFixt
             items = new object[]
             {
                 new { category = "Seed", description = $"Cua giống {count} con", quantity = seedKg, unit = "kg", unitPrice = seedPerKg },
-                new { category = "Feed", description = "Thức ăn cả vụ", quantity = seedKg * 1.5m, unit = "kg", unitPrice = 35_000L },
+                new { category = "Feed", description = "Thức ăn cả vụ", quantity = seedKg * 2.5m, unit = "kg", unitPrice = 35_000L },
                 new { category = "Utilities", description = "Điện nước RAS", quantity = count * 30m, unit = "hộp-ngày", unitPrice = 1_000L },
             },
         }, Br15Fixture.Json));

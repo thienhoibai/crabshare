@@ -51,7 +51,14 @@ interface SourcingRowDraft {
   note: string
 }
 
-const DEFAULT_POLICY: CapitalPolicyResponse = {
+/** Giá và định mức thức ăn, điện nước đọc từ tham số nền tảng (/api/batches/cost-norms), bước này không dùng. */
+type PlanPolicy = Omit<
+  CapitalPolicyResponse,
+  | 'feedPctDefaultPerDay' | 'feedPctHardCapPerDay' | 'feedUnitPriceRefVnd' | 'feedUnitPriceHardMaxVnd'
+  | 'utilitiesRateDefaultVnd' | 'utilitiesRateHardMaxVnd'
+>
+
+const DEFAULT_POLICY: PlanPolicy = {
   policyId: 0,
   crabType: 'FatteningMudCrab',
   minViableRatioMinPct: 70,
@@ -62,12 +69,6 @@ const DEFAULT_POLICY: CapitalPolicyResponse = {
   allowDirectSupplierPayout: true,
   allowCreditReimbursePayout: true,
   maxSourcingLots: 4,
-  feedPctDefaultPerDay: 5,
-  feedPctHardCapPerDay: 10,
-  feedUnitPriceRefVnd: 35_000,
-  feedUnitPriceHardMaxVnd: 120_000,
-  utilitiesRateDefaultVnd: 1_000,
-  utilitiesRateHardMaxVnd: 5_000,
   effectiveFrom: '2026-01-01T00:00:00+07:00',
 }
 
@@ -119,7 +120,7 @@ export default function BatchDisbursementPlanStep({
     { crabType: batch.crabType },
     { retry: false },
   )
-  const policy = policyQuery.data ?? DEFAULT_POLICY
+  const policy: PlanPolicy = policyQuery.data ?? DEFAULT_POLICY
   const brackets = inputWeightBracketsForCrabType(batch.crabType)
 
   const [payoutMode, setPayoutMode] = useState<SeedPayoutMode>(
@@ -330,8 +331,9 @@ export default function BatchDisbursementPlanStep({
         'Tiền cọc đơn bao tiêu / đặt trước B2B được giữ riêng tại tài khoản Lô theo từng đơn, tuyệt đối không cộng vào vốn huy động và không dùng để giải ngân chi phí nuôi.',
       operatorSkinInGameNote:
         'Người nuôi đóng góp hạ tầng trại RAS và công chăm sóc cả vụ (không tính lương công nuôi hay phí thuê trại vào vốn góp NĐT), chỉ nhận thù lao từ tiền lời thực tế theo bậc tỷ lệ sống.',
+      feedPlan: ext.capitalPlanSummary?.feedPlan ?? null,
     }
-  }, [batch.crabType, batch.plannedQuantity, contingencyAmount, directTotal, ext.minPlannedQuantity, feedAmount, payoutMode, policy, rows, seedAmount, utilitiesAmount])
+  }, [batch.crabType, batch.plannedQuantity, contingencyAmount, directTotal, ext.capitalPlanSummary, ext.minPlannedQuantity, feedAmount, payoutMode, policy, rows, seedAmount, utilitiesAmount])
 
   const save = useMutation({
     mutationFn: async () => {
