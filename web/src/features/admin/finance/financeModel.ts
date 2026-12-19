@@ -54,6 +54,17 @@ export interface DisbursementTranche {
   stockedAt?: string | null
   midCycleEligibleAt?: string | null
   receiptSummary?: ReceiptMilestoneSummary | null
+  blockerCode?: string | null
+  blockerOwner?: string | null
+  overduePayableVnd?: number | null
+  overduePayableCount?: number | null
+  hasPendingPayableProof?: boolean | null
+  explanationRequestedAt?: string | null
+  explanationSubmittedAt?: string | null
+  explanationNote?: string | null
+  explanationEvidenceId?: number | null
+  explanationExpired?: boolean | null
+  m1InstructionStatus?: string | null
 }
 
 /** Các loại lệnh chi do quyết toán lập ra (BR-207, BR-201). */
@@ -70,9 +81,13 @@ export const BANK_POLL_MS = 3000
 
 export const sum = (values: number[]) => values.reduce((a, b) => a + b, 0)
 
-/** Tiền người nuôi nhận khi duyệt bảng của Lô P: thù lao cộng phần Chi phí chuẩn chưa giải ngân, trừ lỗ vượt tổng vốn và cộng lại phụ phí giao hàng đã thu (BR-196, BR-207). */
-export const operatorPayout = (s: SettlementResponse) =>
-  s.breakdown.mode === 'P' ? s.operatorRemuneration + Math.max(0, s.breakdown.undisbursedCost - s.uncoveredLoss) + (s.breakdown.collectedDeliveryFees ?? 0) : 0
+/** Tiền người nuôi nhận khi duyệt bảng của Lô P: thù lao cộng phần Chi phí chuẩn chưa giải ngân, trừ lỗ vượt tổng vốn, cộng lại phụ phí giao hàng đã thu và trừ cấn trừ tiết kiệm mua cua được phép (BR-196, BR-207, 4B). */
+export const operatorPayout = (s: SettlementResponse) => {
+  if (s.breakdown.mode !== 'P') return 0
+  const gross = s.operatorRemuneration + Math.max(0, s.breakdown.undisbursedCost - s.uncoveredLoss) + (s.breakdown.collectedDeliveryFees ?? 0)
+  const offset = (s.breakdown as { seedRecoveryOffsetVnd?: number }).seedRecoveryOffsetVnd ?? 0
+  return Math.max(0, gross - offset)
+}
 
 export const supplierPayout = (s: SettlementResponse) => s.breakdown.supplierPayout + (s.breakdown.collectedDeliveryFees ?? 0)
 

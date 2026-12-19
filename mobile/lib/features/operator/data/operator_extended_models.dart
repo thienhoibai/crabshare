@@ -1149,6 +1149,11 @@ class MilestoneTrancheItem {
     this.milestoneName,
     this.stockedAt,
     this.midCycleEligibleAt,
+    this.blockerCode,
+    this.blockerOwner,
+    this.overduePayableVnd,
+    this.explanationExpired,
+    this.m1InstructionStatus,
   });
 
   final int trancheId;
@@ -1166,6 +1171,11 @@ class MilestoneTrancheItem {
   final String? milestoneName;
   final DateTime? stockedAt;
   final DateTime? midCycleEligibleAt;
+  final String? blockerCode;
+  final String? blockerOwner;
+  final int? overduePayableVnd;
+  final bool? explanationExpired;
+  final String? m1InstructionStatus;
 
   bool get needsAction => canRequest || status == 'NeedsExplanation';
 
@@ -1185,6 +1195,11 @@ class MilestoneTrancheItem {
     milestoneName: strOrNull(j, 'milestoneName'),
     stockedAt: dateOrNull(j, 'stockedAt'),
     midCycleEligibleAt: dateOrNull(j, 'midCycleEligibleAt'),
+    blockerCode: strOrNull(j, 'blockerCode'),
+    blockerOwner: strOrNull(j, 'blockerOwner'),
+    overduePayableVnd: j['overduePayableVnd'] is num ? (j['overduePayableVnd'] as num).toInt() : null,
+    explanationExpired: j['explanationExpired'] is bool ? j['explanationExpired'] as bool : null,
+    m1InstructionStatus: strOrNull(j, 'm1InstructionStatus'),
   );
 }
 

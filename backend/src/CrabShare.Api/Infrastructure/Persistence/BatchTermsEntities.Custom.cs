@@ -90,6 +90,23 @@ public partial class DisbursementTranche
     [Column("milestone_kind"), MaxLength(20), Unicode(false)] public string? MilestoneKind { get; set; }
     [Column("milestone_name"), MaxLength(100)] public string? MilestoneName { get; set; }
     [Column("pct"), Precision(5, 2)] public decimal? Pct { get; set; }
+    [Column("explanation_requested_at"), Precision(3)] public DateTimeOffset? ExplanationRequestedAt { get; set; }
+    [Column("explanation_submitted_at"), Precision(3)] public DateTimeOffset? ExplanationSubmittedAt { get; set; }
+    [Column("explanation_note"), MaxLength(1000)] public string? ExplanationNote { get; set; }
+    [Column("explanation_evidence_id")] public long? ExplanationEvidenceId { get; set; }
+    [Column("explanation_expired_escalated_at"), Precision(3)] public DateTimeOffset? ExplanationExpiredEscalatedAt { get; set; }
+}
+
+public partial class PaymentInstruction
+{
+    [Column("cancelled_at"), Precision(3)] public DateTimeOffset? CancelledAt { get; set; }
+    [Column("cancel_reason"), MaxLength(300)] public string? CancelReason { get; set; }
+}
+
+public partial class ProviderTransaction
+{
+    [Column("reconciliation_purpose"), MaxLength(30), Unicode(false)] public string? ReconciliationPurpose { get; set; }
+    [Column("reconciliation_settlement_id")] public long? ReconciliationSettlementId { get; set; }
 }
 
 /// <summary>Bảng gộp batch_record (V043): các bản ghi phụ của lô nằm chung một bảng, phân biệt bằng cột record_type: tài khoản lô (Account), bên tham gia (Participant), bậc thù lao (RemunerationTier), phiên bản ngưỡng nước (ThresholdVersion), đợt lưu nuôi (HoldingOperation), biểu quyết (CollectiveDecision) và phiếu biểu quyết (Vote).</summary>

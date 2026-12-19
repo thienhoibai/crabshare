@@ -23,15 +23,22 @@ class DisbursementsPage extends ConsumerStatefulWidget {
 
 class _DisbursementsPageState extends ConsumerState<DisbursementsPage> {
   Future<void> _request(MilestoneTrancheItem item) async {
+    final needsNote = item.status == 'NeedsExplanation';
     final ok = await showConfirmSheet(
       context,
-      title: 'Xin giải ngân mốc ${item.trancheNo}',
+      title: needsNote ? 'Gửi giải trình & xin lại mốc ${item.trancheNo}' : 'Xin giải ngân mốc ${item.trancheNo}',
       message: 'Gửi Admin duyệt chi ${formatVnd(item.plannedAmount)} về tài khoản nhận tiền của Lô ${item.batchCode}.',
       confirmLabel: 'Gửi yêu cầu',
+      reasonLabel: needsNote ? 'Nội dung giải trình bổ sung' : null,
+      reasonRequired: needsNote,
     );
     if (ok == null || !mounted) return;
     try {
-      await ref.read(operatorExtendedRepositoryProvider).requestTranche(item.batchCode, item.trancheNo);
+      await ref.read(operatorExtendedRepositoryProvider).requestTranche(
+            item.batchCode,
+            item.trancheNo,
+            explanationNote: needsNote ? ok : null,
+          );
       ref.invalidate(operatorTranchesProvider);
       if (mounted) showAppToast(context, 'Đã gửi yêu cầu giải ngân mốc ${item.trancheNo}.');
     } catch (e) {

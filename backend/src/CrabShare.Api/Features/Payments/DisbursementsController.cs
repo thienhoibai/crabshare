@@ -19,8 +19,8 @@ public sealed class DisbursementsController(DisbursementService disbursements) :
     [HttpPost("batches/{code}/tranches/{no:int}/request")]
     [Authorize(Policy = Policies.Operator)]
     [EndpointSummary("UC18 — Chủ hộ nuôi xin giải ngân đợt no; điều kiện mốc chưa đạt → 422 tranche.not_eligible")]
-    public async Task<ActionResult<TrancheResponse>> RequestTranche(string code, int no, CancellationToken ct)
-        => no is < 1 or > 255 ? NotFound() : Ok(await disbursements.RequestAsync(code, (byte)no, ct));
+    public async Task<ActionResult<TrancheResponse>> RequestTranche(string code, int no, [FromBody] TrancheRequestPayload? req, CancellationToken ct)
+        => no is < 1 or > 255 ? NotFound() : Ok(await disbursements.RequestAsync(code, (byte)no, req, ct));
 
     [HttpGet("admin/tranches")]
     [Authorize(Policy = Policies.Admin)]

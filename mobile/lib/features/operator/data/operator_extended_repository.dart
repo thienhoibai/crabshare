@@ -205,7 +205,7 @@ abstract interface class OperatorExtendedRepository {
 
   // Giải ngân, Hợp đồng, Quyết toán, Chi phí, Biểu quyết, Thăm trại
   Future<List<MilestoneTrancheItem>> tranches();
-  Future<MilestoneTrancheItem> requestTranche(String batchCode, int trancheNo);
+  Future<MilestoneTrancheItem> requestTranche(String batchCode, int trancheNo, {String? explanationNote});
   Future<List<OperatorContractSummary>> contracts();
   Future<List<OperatorSettlementSummary>> settlements();
   Future<SettlementStatement> settlementDetail(int id);
@@ -926,8 +926,15 @@ class ApiOperatorExtendedRepository implements OperatorExtendedRepository {
   ];
 
   @override
-  Future<MilestoneTrancheItem> requestTranche(String batchCode, int trancheNo) async =>
-      MilestoneTrancheItem.fromJson(await dio.postJson('${_b(batchCode)}/tranches/$trancheNo/request'));
+  Future<MilestoneTrancheItem> requestTranche(String batchCode, int trancheNo, {String? explanationNote}) async =>
+      MilestoneTrancheItem.fromJson(
+        await dio.postJson(
+          '${_b(batchCode)}/tranches/$trancheNo/request',
+          data: explanationNote != null && explanationNote.trim().isNotEmpty
+              ? {'explanationNote': explanationNote.trim()}
+              : null,
+        ),
+      );
 
   @override
   Future<List<OperatorContractSummary>> contracts() async => [

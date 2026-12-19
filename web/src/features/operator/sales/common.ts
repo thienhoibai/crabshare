@@ -42,6 +42,17 @@ export interface MilestoneTranche {
   milestoneName?: string | null
   stockedAt?: string | null
   midCycleEligibleAt?: string | null
+  blockerCode?: string | null
+  blockerOwner?: string | null
+  overduePayableVnd?: number | null
+  overduePayableCount?: number | null
+  hasPendingPayableProof?: boolean | null
+  explanationRequestedAt?: string | null
+  explanationSubmittedAt?: string | null
+  explanationNote?: string | null
+  explanationEvidenceId?: number | null
+  explanationExpired?: boolean | null
+  m1InstructionStatus?: string | null
 }
 
 const NOT_OPENED = ['Draft', 'PendingApproval', 'NeedsRevision', 'Rejected', 'Cancelled']

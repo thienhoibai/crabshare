@@ -136,9 +136,19 @@ public sealed class CollectiveDecisionService(AppDbContext db, ICurrentUser me, 
             var stopped = await db.DisbursementTranches.Where(t => t.BatchId == batch.BatchId && (t.Status == "Planned" || t.Status == "Requested" || t.Status == "NeedsExplanation"))
                 .ToListAsync(ct);
             foreach (var t in stopped) { t.Status = "Stopped"; t.UpdatedAt = now; }
+            var cancelledInstructions = await db.PaymentInstructions
+                .Where(i => i.BatchAccount.BatchId == batch.BatchId && i.InstructionType == "Disbursement" && i.Status == "Created")
+                .ToListAsync(ct);
+            foreach (var ci in cancelledInstructions)
+            {
+                ci.Status = "Cancelled";
+                ci.CancelledAt = now;
+                ci.CancelReason = $"Thanh lý sớm theo quyết định {decision.DecisionNo}";
+                ci.UpdatedAt = now;
+            }
             await db.SaveChangesAsync(ct);
             await audit.WriteAsync("batch", batch.BatchId, "start_liquidation", new { status = before },
-                new { batch.Status, decision.DecisionNo, stoppedMilestones = stopped.Select(t => t.TrancheNo) }, now, ct);
+                new { batch.Status, decision.DecisionNo, stoppedMilestones = stopped.Select(t => t.TrancheNo), cancelledInstructions = cancelledInstructions.Select(i => i.PaymentRecordId) }, now, ct);
         }
         await db.SaveChangesAsync(ct);
         await audit.WriteAsync("collective_decision", decision.BatchRecordId, "close", new { status = "Open" },

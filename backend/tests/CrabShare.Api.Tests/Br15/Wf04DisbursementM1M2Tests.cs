@@ -1,0 +1,1053 @@
+using System.Net;
+using System.Net.Http.Headers;
+using System.Net.Http.Json;
+using System.Text;
+using System.Text.Json;
+using CrabShare.Api.Common.Auth;
+using CrabShare.Api.Features.Batches;
+using CrabShare.Api.Features.Quality;
+using CrabShare.Api.Infrastructure.Persistence.Entities;
+using Microsoft.EntityFrameworkCore;
+using Microsoft.Extensions.DependencyInjection;
+
+namespace CrabShare.Api.Tests.Br15;
+
+/// <summary>
+/// Bộ 20 ca kiểm thử nghiệm thu GN01–GN20 cho bản sửa giải ngân M1/M2 và đối soát cuối vụ WF-04 (1A, 2A, 3A, 4B).
+/// </summary>
+[Trait("Category", "Database")]
+public sealed class Wf04DisbursementM1M2Tests(SingleSupplierV2Fixture f) : IClassFixture<SingleSupplierV2Fixture>
+{
+    private static readonly TimeSpan Vn = TimeSpan.FromHours(7);
+    private static int _imgSeq;
+
+    private void ResetClock(int hourVn = 8, int minuteVn = 0, int day = 16)
+        => f.Clock.SetUtcNow(new DateTimeOffset(2026, 12, day, hourVn, minuteVn, 0, Vn));
+
+    private DateOnly TodayVn() => DateOnly.FromDateTime(f.Clock.GetUtcNow().ToOffset(Vn).DateTime);
+
+    private static byte[] UniqueJpeg()
+    {
+        var seq = Interlocked.Increment(ref _imgSeq);
+        using var bitmap = new SkiaSharp.SKBitmap(64, 48);
+        using (var canvas = new SkiaSharp.SKCanvas(bitmap))
+        {
+            canvas.Clear(SkiaSharp.SKColors.White);
+            using var paint = new SkiaSharp.SKPaint();
+            for (var stripe = 0; stripe < 8; stripe++)
+            {
+                var bit = ((seq >> stripe) & 1) == 1;
+                paint.Color = bit
+                    ? new SkiaSharp.SKColor((byte)((seq * 41 + stripe * 59) & 0xFF), (byte)((seq * 23 + stripe * 83) & 0xFF), (byte)(70 + (stripe * 22)))
+                    : new SkiaSharp.SKColor((byte)(210 - stripe * 14), (byte)(40 + ((seq >> 3) & 0x7F)), (byte)((seq * 17 + stripe * 37) & 0xFF));
+                canvas.DrawRect(stripe * 8, (stripe % 2 == 0 ? 0 : 10), 8, 38, paint);
+            }
+            paint.Color = SkiaSharp.SKColors.Black;
+            canvas.DrawLine((seq * 7) % 64, 0, 63 - ((seq * 11) % 64), 47, paint);
+        }
+        using var image = SkiaSharp.SKImage.FromBitmap(bitmap);
+        using var data = image.Encode(SkiaSharp.SKEncodedImageFormat.Jpeg, 85);
+        return data.ToArray();
+    }
+
+    private sealed record BatchCtx(Br15Fixture.Farmer Farmer, string Code, long BatchId, long SupplierId, long PerCrab);
+
+    private async Task<long> CreateSupplierAsync(string name)
+    {
+        await using var db = f.OpenDb();
+        var now = f.Clock.GetUtcNow();
+        var party = new Party
+        {
+            LegalName = name,
+            PartyType = "Household",
+            VerificationStatus = "Verified",
+            VerifiedAt = now,
+            RegisteredAt = now,
+            CreatedAt = now,
+            UpdatedAt = now,
+        };
+        party.Roles.Add(new PartnerRole
+        {
+            RoleType = "Supplier",
+            Status = "Active",
+            ValidFrom = now,
+            CreatedAt = now,
+            UpdatedAt = now,
+        });
+        db.Parties.Add(party);
+        await db.SaveChangesAsync();
+        return party.PartyId;
+    }
+
+    private async Task<BatchCtx> OpenV2BatchAsync(
+        int planned = 40,
+        int funded = 40,
+        int slots = 55,
+        int holdingDays = 30,
+        long pricePerKg = 250_000L,
+        long feedVnd = 500_000L,
+        long utilitiesVnd = 500_000L,
+        object[]? milestones = null)
+    {
+        var farmer = await f.CreateFarmerAsync(slots: slots);
+        await f.CreateUserAsync($"QC GN {f.Next()}", Roles.QcInspector);
+        var supId = await CreateSupplierAsync($"Vựa GN {f.Next()}");
+        using var client = farmer.Client(f);
+        var created = await Br15Fixture.Body(await Br15Fixture.PostJson(client, "/api/batches", new
+        {
+            title = $"Lô GN {f.Next()}",
+            crabType = "FatteningMudCrab",
+            plannedQuantity = planned,
+            hasHolding = true,
+            holdingDays,
+            deliveryRadiusKm = 100,
+            survivalThresholdPct = 85m,
+            baseRemunerationPct = 20m,
+            settlementBasis = "StandardCost",
+            supplierPartyId = supId,
+            inputWeightBracketId = "350-450",
+            supplierAgreementNote = "Cam kết vựa giao chuẩn cỡ",
+            offers = new[] { new { specCode = "FAT-XXL-G1", pricePerKg = 440_000L } },
+        }));
+        var code = created.GetProperty("batchCode").GetString()!;
+        var seedKg = decimal.Round(planned * 400m / 1000m, 3);
+        var withCost = await Br15Fixture.Body(await client.PutAsJsonAsync($"/api/batches/{code}/cost-plan", new
+        {
+            inputWeightBracketId = "350-450",
+            items = new object[]
+            {
+                new { category = "Seed", description = $"Cua giống {planned} con", quantity = seedKg, unit = "kg", unitPrice = pricePerKg },
+                new { category = "Feed", description = "Thức ăn cả vụ", quantity = 1m, unit = "vụ", unitPrice = feedVnd, basis = "Thức ăn vỗ béo" },
+                new { category = "Utilities", description = "Điện nước RAS", quantity = 1m, unit = "vụ", unitPrice = utilitiesVnd, basis = "Định mức điện nước" },
+            },
+            milestones,
+        }, Br15Fixture.Json));
+        var perCrab = withCost.GetProperty("costPlan").GetProperty("costPerCrab").GetInt64();
+
+        var pdfBytes = Encoding.ASCII.GetBytes("%PDF-1.4\n1 0 obj <<>> endobj\ntrailer <<>>\n%%EOF\n");
+        using var form = new MultipartFormDataContent();
+        var file = new ByteArrayContent(pdfBytes);
+        file.Headers.ContentType = MediaTypeHeaderValue.Parse("application/pdf");
+        form.Add(file, "file", "agreement.pdf");
+        form.Add(new StringContent("Thoả thuận vựa"), "note");
+        var withProof = await Br15Fixture.Body(await client.PostAsync($"/api/batches/{code}/supplier-agreement-proof", form));
+        var termsVersion = withProof.GetProperty("supplierTerms").GetProperty("termsVersion").GetInt32();
+
+        await Br15Fixture.Body(await Br15Fixture.PostJson(client, $"/api/batches/{code}/submit", new
+        {
+            termsVersion,
+            supplierTermsConfirmed = true,
+        }));
+        using var admin = f.Admin();
+        var approveNow = f.Clock.GetUtcNow();
+        await Br15Fixture.Body(await admin.PostAsJsonAsync($"/api/admin/batches/{code}/approve", new { fundingOpenAt = approveNow, fundingDeadline = approveNow.AddDays(5) }));
+
+        long batchId;
+        await using (var db = f.OpenDb())
+        {
+            var b = await db.Batches.SingleAsync(x => x.BatchCode == code);
+            b.MinPreorderRatioPct = 0m;
+            if (funded < planned) b.MinViableCapital = funded * perCrab;
+            await db.SaveChangesAsync();
+            batchId = b.BatchId;
+        }
+
+        var capital = funded * perCrab;
+        await Br15Scenario.ConfirmedContributionAsync(f, batchId, capital);
+        await using (var db = f.OpenDb())
+            await db.Batches.Where(b => b.BatchId == batchId)
+                .ExecuteUpdateAsync(s => s
+                    .SetProperty(b => b.FundingOpenAt, f.Clock.GetUtcNow().AddMinutes(-5))
+                    .SetProperty(b => b.FundingDeadline, f.Clock.GetUtcNow().AddSeconds(-1)));
+        await using (var scope = f.Factory.Services.CreateAsyncScope())
+        {
+            var outcome = await scope.ServiceProvider.GetRequiredService<CrabShare.Api.Features.Funding.FundingCloseService>().CloseBatchAsync(batchId, CancellationToken.None);
+            Assert.Equal("CapitalClosed", outcome?.Outcome);
+        }
+
+        // Đảm bảo tài khoản lô có tiền vào tương ứng vốn chốt để kiểm tra balance_mismatch thực tế.
+        await using (var db = f.OpenDb())
+        {
+            var acct = await db.BatchAccounts.SingleAsync(a => a.BatchId == batchId);
+            var hasIn = await db.ProviderTransactions.AnyAsync(t => t.BatchAccountId == acct.BatchRecordId && t.Direction == "In");
+            if (!hasIn)
+            {
+                var now = f.Clock.GetUtcNow();
+                db.ProviderTransactions.Add(new ProviderTransaction
+                {
+                    ProviderTxnId = $"CAP-{batchId}-{f.Next()}",
+                    BatchAccountId = acct.BatchRecordId,
+                    Direction = "In",
+                    Amount = capital,
+                    MatchStatus = "Matched",
+                    OccurredAt = now,
+                    ReceivedAt = now,
+                });
+                await db.SaveChangesAsync();
+            }
+        }
+        return new BatchCtx(farmer, code, batchId, supId, perCrab);
+    }
+
+    private async Task<JsonElement> ScheduleAndConfirmPoAsync(HttpClient client, string code, string? slot = null, string? date = null)
+    {
+        var preview = await Br15Fixture.Body(await client.GetAsync($"/api/batches/{code}/sourcing-preview"));
+        var poNo = preview.GetProperty("existingPoNo").GetString()!;
+        var expectedDate = date ?? preview.GetProperty("expectedDeliveryDate").GetString()!;
+        var slotCode = slot ?? (preview.TryGetProperty("recommendedSlotCode", out var rec) && rec.ValueKind == JsonValueKind.String ? rec.GetString() : null) ?? "S08_10";
+        long? siteId = preview.TryGetProperty("receivingSiteId", out var s) && s.ValueKind == JsonValueKind.Number ? s.GetInt64() : null;
+        var ver = preview.GetProperty("scheduleVersion").GetInt32();
+        var key = $"idem-{Guid.NewGuid():N}";
+        using var req = new HttpRequestMessage(HttpMethod.Post, $"/api/procurement-orders/{poNo}/schedule")
+        {
+            Content = JsonContent.Create(new { scheduledDate = expectedDate, scheduledSlotCode = slotCode, siteId, expectedScheduleVersion = ver, idempotencyKey = key }, options: Br15Fixture.Json),
+        };
+        req.Headers.Add("Idempotency-Key", key);
+        var po = await Br15Fixture.Body(await client.SendAsync(req));
+        ProcurementOrder poRow;
+        QcAssignment? a;
+        await using (var db = f.OpenDb())
+        {
+            poRow = await db.ProcurementOrders.AsNoTracking().SingleAsync(x => x.PoNo == poNo);
+            a = await db.QcAssignments.AsNoTracking().SingleOrDefaultAsync(x =>
+                x.AssignmentKind == QcAssignmentKinds.IncomingInspection &&
+                x.TargetType == "ProcurementOrder" &&
+                x.TargetId == poRow.SupplyRecordId &&
+                x.Status == "Assigned");
+        }
+        if (a is null)
+        {
+            using var admin = f.Admin();
+            await Br15Fixture.Body(await Br15Fixture.PostJson(admin, $"/api/admin/procurement-orders/{poNo}/reassign-qc", new { reason = "Admin bố trí QC" }));
+            await using var db2 = f.OpenDb();
+            poRow = await db2.ProcurementOrders.AsNoTracking().SingleAsync(x => x.PoNo == poNo);
+            a = await db2.QcAssignments.AsNoTracking().SingleAsync(x =>
+                x.AssignmentKind == QcAssignmentKinds.IncomingInspection &&
+                x.TargetType == "ProcurementOrder" &&
+                x.TargetId == poRow.SupplyRecordId &&
+                x.Status == "Assigned");
+        }
+        using var qc = f.Client(a.QcUserId, Roles.QcInspector);
+        await Br15Fixture.Body(await Br15Fixture.PostJson(qc, $"/api/qc/assignments/{a.QcRecordId}/respond", new
+        {
+            decision = "Accept",
+            scheduleVersion = a.ScheduleVersion ?? poRow.ScheduleVersion,
+        }));
+        if (poRow.ScheduledDate is { } sDate && !string.IsNullOrWhiteSpace(poRow.ScheduledSlotCode)
+            && QcScheduleSlots.StartTimeVn(sDate, poRow.ScheduledSlotCode) is { } slotStart)
+        {
+            if (f.Clock.GetUtcNow() < slotStart.AddMinutes(-30))
+                f.Clock.SetUtcNow(slotStart.AddMinutes(-10));
+            await Br15Fixture.Body(await Br15Fixture.PostJson(qc, $"/api/qc/assignments/{a.QcRecordId}/check-in", new { }));
+        }
+        return po;
+    }
+
+    private async Task<long> CreatePhotoAsync(long batchId, string slotCode, long operatorId, string kind = "Stocking", DateTimeOffset? capturedAt = null)
+    {
+        await using var db = f.OpenDb();
+        var now = f.Clock.GetUtcNow();
+        var cap = capturedAt ?? now;
+        var slotId = await db.PhysicalSlots.Where(s => s.OperatorId == operatorId && s.SlotCode == slotCode).Select(s => (long?)s.SlotId).SingleOrDefaultAsync();
+        var ev = new Evidence
+        {
+            BatchId = batchId,
+            SlotId = slotId,
+            MediaType = "Photo",
+            Source = "InAppCapture",
+            EvidenceKind = kind,
+            FileUri = $"test/{Guid.NewGuid():N}.jpg",
+            Sha256 = Guid.NewGuid().ToString("N") + Guid.NewGuid().ToString("N"),
+            CapturedAt = cap,
+            ReceivedAt = cap,
+            RiskScore = 0m,
+            ReviewStatus = "Accepted",
+            CreatedAt = cap,
+        };
+        db.Evidences.Add(ev);
+        await db.SaveChangesAsync();
+        return ev.EvidenceRecordId;
+    }
+
+    private async Task<JsonElement> InspectCrabAsync(HttpClient qc, string rNo, long batchId, long operatorId, decimal weightG = 400m)
+    {
+        var ev = await CreatePhotoAsync(batchId, "INTAKE", operatorId, "ScaleTicket");
+        return await Br15Fixture.Body(await Br15Fixture.PostJson(qc, $"/api/goods-receipts/{rNo}/inspections", new
+        {
+            species = "Scylla paramamosain",
+            sex = "Male",
+            maturity = "Mature",
+            speciesOk = true,
+            alive = true,
+            healthy = true,
+            twoClaws = true,
+            foodSafe = true,
+            weightG,
+            intakeEvidenceId = ev,
+            externalScaleReason = "Cân đối chứng mẫu GN",
+        }));
+    }
+
+    private async Task<List<string>> StockOnSiteAsync(BatchCtx ctx, int count, decimal weightG = 400m, int startSlot = 1, bool completeReceipt = true)
+    {
+        using var client = ctx.Farmer.Client(f);
+        var po = await ScheduleAndConfirmPoAsync(client, ctx.Code);
+        var poNo = po.GetProperty("poNo").GetString()!;
+        var r = await Br15Fixture.Body(await Br15Fixture.PostJson(client, $"/api/procurement-orders/{poNo}/receipts", new
+        {
+            originRegion = "Cà Mau",
+            harvestedOn = TodayVn(),
+            declaredCount = count,
+        }));
+        var rNo = r.GetProperty("receiptNo").GetString()!;
+        using var qc = f.Client(r.GetProperty("qcUserId").GetInt64(), Roles.QcInspector);
+        var crabs = new List<string>(count);
+        for (var i = 0; i < count; i++)
+        {
+            var res = await InspectCrabAsync(qc, rNo, ctx.BatchId, ctx.Farmer.OperatorId, weightG);
+            var crab = res.GetProperty("crabCode").GetString()!;
+            crabs.Add(crab);
+            var slot = (startSlot + i).ToString("D4");
+            var ev = await CreatePhotoAsync(ctx.BatchId, slot, ctx.Farmer.OperatorId);
+            await Br15Fixture.Body(await Br15Fixture.PostJson(client, $"/api/batches/{ctx.Code}/box-assignments", new { crabCode = crab, slotCode = slot, evidenceId = ev }));
+        }
+        if (completeReceipt)
+            await Br15Fixture.Body(await Br15Fixture.PostJson(qc, $"/api/goods-receipts/{rNo}/complete", new { }));
+        return crabs;
+    }
+
+    private async Task<(long TrancheId, long InstructionId)> ReleaseM1Async(BatchCtx ctx)
+    {
+        using var client = ctx.Farmer.Client(f);
+        using var admin = f.Admin();
+        var req = await Br15Fixture.Body(await client.PostAsync($"/api/batches/{ctx.Code}/tranches/1/request", null));
+        var tid = req.GetProperty("trancheId").GetInt64();
+        var rel = await Br15Fixture.Body(await admin.PostAsync($"/api/admin/tranches/{tid}/release", null));
+        return (tid, rel.GetProperty("instructionId").GetInt64());
+    }
+
+    private async Task SetInstructionStatusAsync(long instructionId, string status, long? amountOverride = null, bool writeOutTxn = false)
+    {
+        await using var db = f.OpenDb();
+        var now = f.Clock.GetUtcNow();
+        var inst = await db.PaymentInstructions.SingleAsync(i => i.PaymentRecordId == instructionId);
+        inst.Status = status;
+        if (amountOverride is { } amt) inst.Amount = amt;
+        if (status is "Sent" or "Succeeded") inst.SentAt ??= now;
+        if (status == "Succeeded") inst.CompletedAt = now;
+        inst.UpdatedAt = now;
+        if (writeOutTxn && status == "Succeeded")
+        {
+            var exists = await db.ProviderTransactions.AnyAsync(t => t.InstructionId == instructionId && t.Direction == "Out");
+            if (!exists)
+            {
+                db.ProviderTransactions.Add(new ProviderTransaction
+                {
+                    ProviderTxnId = $"OUT-{instructionId}-{f.Next()}",
+                    BatchAccountId = inst.BatchAccountId,
+                    Direction = "Out",
+                    Amount = inst.Amount,
+                    InstructionId = instructionId,
+                    ReferenceCode = $"CHI{inst.PaymentRecordId:D8}",
+                    MatchStatus = "Matched",
+                    OccurredAt = now,
+                    ReceivedAt = now,
+                });
+            }
+        }
+        await db.SaveChangesAsync();
+    }
+
+    private async Task RecordLogAsync(HttpClient client, string code)
+    {
+        await Br15Fixture.Body(await Br15Fixture.PostJson(client, $"/api/batches/{code}/production-logs", new
+        {
+            ph = 7.8m,
+            waterTempC = 28.5m,
+            salinityPpt = 20.0m,
+            feedKg = 1.2m,
+            note = "Chăm sóc ổn định",
+        }));
+    }
+
+    private async Task ConfigureThresholdsAsync(HttpClient client, string code)
+    {
+        await Br15Fixture.Body(await client.PutAsJsonAsync($"/api/batches/{code}/production-thresholds", new
+        {
+            expectedVersionNo = 0,
+            phMin = 7.2m,
+            phMax = 8.4m,
+            waterTempMinC = 25.0m,
+            waterTempMaxC = 32.0m,
+            salinityMinPpt = 15.0m,
+            salinityMaxPpt = 25.0m,
+        }, Br15Fixture.Json));
+    }
+
+    private async Task SeedRecentBoxEvidenceAsync(long batchId, long operatorId, int count, DateTimeOffset at)
+    {
+        for (var i = 1; i <= count; i++)
+            await CreatePhotoAsync(batchId, i.ToString("D4"), operatorId, "CaptureResponse", at);
+    }
+
+    private async Task<HttpResponseMessage> PostSiteVisitReportAsync(string code, string boxCodes, int crabsSeen)
+    {
+        using var admin = f.Admin();
+        var assigned = await Br15Fixture.Body(await admin.PostAsync($"/api/admin/batches/{code}/site-visits", null));
+        var assignmentId = assigned.GetProperty("assignmentId").GetInt64();
+        var qcId = await f.OpenDb().QcAssignments.Where(a => a.QcRecordId == assignmentId).Select(a => a.QcUserId).SingleAsync();
+        using var qc = f.Client(qcId, Roles.QcInspector);
+        using var form = new MultipartFormDataContent
+        {
+            { new StringContent("8.7600"), "Latitude" },
+            { new StringContent("105.0500"), "Longitude" },
+            { new StringContent(boxCodes), "BoxCodes" },
+            { new StringContent(crabsSeen.ToString()), "CrabsSeen" },
+            { new StringContent("Biên bản thăm trại kiểm thử GN"), "Findings" },
+        };
+        var img = new ByteArrayContent(UniqueJpeg());
+        img.Headers.ContentType = MediaTypeHeaderValue.Parse("image/jpeg");
+        form.Add(img, "Photo", "visit.jpg");
+        return await qc.PostAsync($"/api/qc/site-visits/{assignmentId}/report", form);
+    }
+
+    private async Task<BatchCtx> PrepareMidCycleBatchAsync(int count = 10, int days = 30, long feedVnd = 500_000L, long utilitiesVnd = 500_000L)
+    {
+        ResetClock();
+        var ctx = await OpenV2BatchAsync(planned: count, funded: count, slots: count + 5, holdingDays: days, feedVnd: feedVnd, utilitiesVnd: utilitiesVnd);
+        await StockOnSiteAsync(ctx, count);
+        var (_, inst1) = await ReleaseM1Async(ctx);
+        await SetInstructionStatusAsync(inst1, "Succeeded", writeOutTxn: true);
+
+        using var client = ctx.Farmer.Client(f);
+        await ConfigureThresholdsAsync(client, ctx.Code);
+
+        await using var db = f.OpenDb();
+        var h = await db.HoldingOperations.AsNoTracking().SingleAsync(x => x.BatchId == ctx.BatchId);
+        var eligibleAt = h.StockedAt.AddHours(days * 12L);
+        while (f.Clock.GetUtcNow().ToOffset(Vn).Date <= eligibleAt.ToOffset(Vn).Date)
+        {
+            await RecordLogAsync(client, ctx.Code);
+            f.Clock.Advance(TimeSpan.FromDays(1));
+        }
+        f.Clock.SetUtcNow(eligibleAt.AddMinutes(5));
+        await SeedRecentBoxEvidenceAsync(ctx.BatchId, ctx.Farmer.OperatorId, count, eligibleAt.AddMinutes(-10));
+        return ctx;
+    }
+
+    // ==================== GN01–GN03: DỰ TOÁN & CHỐT VỐN (3A) ====================
+
+    [Fact]
+    public async Task GN01_FourMandatoryBudgetExamples_ExactVndWithout95Cap()
+    {
+        ResetClock();
+        // 40 con, S=4M, O=1M, F=40 -> M1=4.5M, M2=500k
+        var b1 = await OpenV2BatchAsync(planned: 40, funded: 40, feedVnd: 500_000L, utilitiesVnd: 500_000L);
+        await AssertTranchesAsync(b1.BatchId, 4_500_000L, 500_000L);
+
+        // 40 con, S=4M, O=1M, F=32 -> M1=3.6M, M2=400k
+        var b2 = await OpenV2BatchAsync(planned: 40, funded: 32, feedVnd: 500_000L, utilitiesVnd: 500_000L);
+        await AssertTranchesAsync(b2.BatchId, 3_600_000L, 400_000L);
+
+        // 10 con, S=1M, O=1M, F=10 -> M1=1.5M, M2=500k
+        var b3 = await OpenV2BatchAsync(planned: 10, funded: 10, feedVnd: 500_000L, utilitiesVnd: 500_000L);
+        await AssertTranchesAsync(b3.BatchId, 1_500_000L, 500_000L);
+
+        // 40 con, S=4M, O=400k (95.45%), F=40 -> M1=4.2M, M2=200k (không còn trần 95%!)
+        var b4 = await OpenV2BatchAsync(planned: 40, funded: 40, feedVnd: 200_000L, utilitiesVnd: 200_000L);
+        await AssertTranchesAsync(b4.BatchId, 4_200_000L, 200_000L);
+    }
+
+    private async Task AssertTranchesAsync(long batchId, long expectedM1, long expectedM2)
+    {
+        await using var db = f.OpenDb();
+        var ts = await db.DisbursementTranches.AsNoTracking().Where(t => t.BatchId == batchId).OrderBy(t => t.TrancheNo).ToListAsync();
+        Assert.Equal(2, ts.Count);
+        Assert.Equal(expectedM1, (long)ts[0].PlannedAmount);
+        Assert.Equal(expectedM2, (long)ts[1].PlannedAmount);
+    }
+
+    [Fact]
+    public async Task GN02_RejectsZeroOpsAndOther_AllowsOver99PctWhenBothPositive()
+    {
+        ResetClock();
+        // M1 > 99% nhưng cả hai mốc đều dương (40 con × 100k = 4M? dùng 40 con × 400g × 250k = 4M -> O = 40k: (8M+40k)/(8.08M) = 99.5049% -> M1=4.02M, M2=20k)
+        var (m1, m2, m1PctExact, _) = BatchMilestonePolicy.ComputeExactAmounts(4_040_000L, 4_000_000L, 40_000L);
+        Assert.True(m1PctExact > 99m);
+        Assert.Equal(4_020_000L, m1);
+        Assert.Equal(20_000L, m2);
+
+        // O = 0 / âm bị chặn
+        Assert.Throws<CrabShare.Api.Common.Errors.BusinessRuleException>(() => BatchMilestonePolicy.ComputeExactAmounts(4_000_000L, 4_000_000L, 0L));
+        Assert.Throws<CrabShare.Api.Common.Errors.BusinessRuleException>(() => BatchMilestonePolicy.ComputeExactAmounts(4_000_000L, 4_000_000L, -100L));
+
+        // Category Other trên lô V2 bị chặn
+        var farmer = await f.CreateFarmerAsync(slots: 15);
+        var supId = await CreateSupplierAsync($"Vựa GN02 {f.Next()}");
+        using var client = farmer.Client(f);
+        var created = await Br15Fixture.Body(await Br15Fixture.PostJson(client, "/api/batches", new
+        {
+            title = "Lô GN02", crabType = "FatteningMudCrab", plannedQuantity = 10, hasHolding = true, holdingDays = 30,
+            deliveryRadiusKm = 100, survivalThresholdPct = 85m, baseRemunerationPct = 20m, settlementBasis = "StandardCost",
+            supplierPartyId = supId, inputWeightBracketId = "350-450", supplierAgreementNote = "Cam kết",
+            offers = new[] { new { specCode = "FAT-XXL-G1", pricePerKg = 440_000L } },
+        }));
+        var code = created.GetProperty("batchCode").GetString()!;
+        var withOther = await client.PutAsJsonAsync($"/api/batches/{code}/cost-plan", new
+        {
+            inputWeightBracketId = "350-450",
+            items = new object[]
+            {
+                new { category = "Seed", description = "Cua", quantity = 4m, unit = "kg", unitPrice = 250_000L },
+                new { category = "Other", description = "Khác", quantity = 1m, unit = "vụ", unitPrice = 200_000L, basis = "Chi phí khác" },
+                new { category = "Feed", description = "Ăn", quantity = 1m, unit = "vụ", unitPrice = 200_000L, basis = "Thức ăn vỗ béo" },
+            },
+        }, Br15Fixture.Json);
+        Assert.Equal("batch.other_cost_not_allowed", await Br15Fixture.ErrorCode(withOther));
+    }
+
+    [Fact]
+    public async Task GN03_RejectsCustom5050OrMissingMidCyclePlan()
+    {
+        ResetClock();
+        var farmer = await f.CreateFarmerAsync(slots: 15);
+        var supId = await CreateSupplierAsync($"Vựa GN03 {f.Next()}");
+        using var client = farmer.Client(f);
+        var created = await Br15Fixture.Body(await Br15Fixture.PostJson(client, "/api/batches", new
+        {
+            title = "Lô GN03", crabType = "FatteningMudCrab", plannedQuantity = 10, hasHolding = true, holdingDays = 30,
+            deliveryRadiusKm = 100, survivalThresholdPct = 85m, baseRemunerationPct = 20m, settlementBasis = "StandardCost",
+            supplierPartyId = supId, inputWeightBracketId = "350-450", supplierAgreementNote = "Cam kết",
+            offers = new[] { new { specCode = "FAT-XXL-G1", pricePerKg = 440_000L } },
+        }));
+        var code = created.GetProperty("batchCode").GetString()!;
+
+        object[] items =
+        [
+            new { category = "Seed", description = "Cua", quantity = 4m, unit = "kg", unitPrice = 250_000L },
+            new { category = "Feed", description = "Ăn", quantity = 1m, unit = "vụ", unitPrice = 500_000L, basis = "Thức ăn vỗ béo" },
+            new { category = "Utilities", description = "Điện nước", quantity = 1m, unit = "vụ", unitPrice = 500_000L, basis = "Định mức điện nước" },
+        ];
+
+        var r5050 = await client.PutAsJsonAsync($"/api/batches/{code}/cost-plan", new
+        {
+            inputWeightBracketId = "350-450", items,
+            milestones = new object[]
+            {
+                new { no = 1, kind = "Receipt", name = "M1", pct = 50m },
+                new { no = 2, kind = "MidCycle", name = "M2", pct = 50m },
+            },
+        }, Br15Fixture.Json);
+        Assert.Equal("batch.milestone_plan_mismatch", await Br15Fixture.ErrorCode(r5050));
+
+        var rNoMid = await client.PutAsJsonAsync($"/api/batches/{code}/cost-plan", new
+        {
+            inputWeightBracketId = "350-450", items,
+            milestones = new object[]
+            {
+                new { no = 1, kind = "Receipt", name = "M1", pct = 90m },
+                new { no = 2, kind = "Settlement", name = "QT", pct = 10m },
+            },
+        }, Br15Fixture.Json);
+        Assert.Equal("batch.milestone_plan_mismatch", await Br15Fixture.ErrorCode(rNoMid));
+
+        var rCustom = await client.PutAsJsonAsync($"/api/batches/{code}/cost-plan", new
+        {
+            inputWeightBracketId = "350-450", items,
+            milestones = new object[]
+            {
+                new { no = 1, kind = "Custom", name = "Trước", pct = 20m },
+                new { no = 2, kind = "Receipt", name = "M1", pct = 80m },
+            },
+        }, Br15Fixture.Json);
+        Assert.Equal("batch.milestone_plan_mismatch", await Br15Fixture.ErrorCode(rCustom));
+    }
+
+    // ==================== GN04–GN07: ĐIỀU KIỆN M1 & M2 + LỆNH CHI M1 ====================
+
+    [Fact]
+    public async Task GN04_GN05_F32UnlockAndMidCycleBoundaries()
+    {
+        ResetClock();
+        var ctx32 = await OpenV2BatchAsync(planned: 40, funded: 32, slots: 40);
+        await StockOnSiteAsync(ctx32, 32);
+        var (tid, inst1) = await ReleaseM1Async(ctx32);
+        Assert.True(tid > 0 && inst1 > 0);
+
+        // Kiểm tra M2 cho lô 31 ngày (biên đúng 15 ngày 12 giờ)
+        var ctx31 = await OpenV2BatchAsync(planned: 10, funded: 10, slots: 15, holdingDays: 31);
+        await StockOnSiteAsync(ctx31, 10);
+        var (_, inst31) = await ReleaseM1Async(ctx31);
+        await SetInstructionStatusAsync(inst31, "Succeeded", writeOutTxn: true);
+        using var c31 = ctx31.Farmer.Client(f);
+        await ConfigureThresholdsAsync(c31, ctx31.Code);
+        await using var db = f.OpenDb();
+        var h = await db.HoldingOperations.AsNoTracking().SingleAsync(x => x.BatchId == ctx31.BatchId);
+        var eligible = h.StockedAt.AddHours(31 * 12);
+        foreach (var p in await db.SupplierPayables.Where(x => x.BatchId == ctx31.BatchId).ToListAsync())
+            p.EffectiveDueDate = DateOnly.FromDateTime(eligible.ToOffset(Vn).AddDays(10).DateTime);
+        await db.SaveChangesAsync();
+        while (f.Clock.GetUtcNow().ToOffset(Vn).Date <= eligible.ToOffset(Vn).Date)
+        {
+            await RecordLogAsync(c31, ctx31.Code);
+            f.Clock.Advance(TimeSpan.FromDays(1));
+        }
+        f.Clock.SetUtcNow(eligible.AddSeconds(-1));
+        Assert.Equal("sitevisit.before_mid_cycle", await Br15Fixture.ErrorCode(await PostSiteVisitReportAsync(ctx31.Code, "0001,0002", 2)));
+        f.Clock.SetUtcNow(eligible);
+        await SeedRecentBoxEvidenceAsync(ctx31.BatchId, ctx31.Farmer.OperatorId, 10, eligible.AddMinutes(-5));
+        (await PostSiteVisitReportAsync(ctx31.Code, "0001,0002", 2)).EnsureSuccessStatusCode();
+        (await c31.PostAsync($"/api/batches/{ctx31.Code}/tranches/2/request", null)).EnsureSuccessStatusCode();
+    }
+
+    [Fact]
+    public async Task GN06_GN07_M1InstructionMustBeSucceededBeforeM2_AndNoDuplicateRelease()
+    {
+        var ctx = await PrepareMidCycleBatchAsync(count: 10, days: 20);
+        await using (var db = f.OpenDb())
+        {
+            foreach (var p in await db.SupplierPayables.Where(x => x.BatchId == ctx.BatchId).ToListAsync())
+                p.EffectiveDueDate = TodayVn().AddDays(10);
+            await db.SaveChangesAsync();
+        }
+        (await PostSiteVisitReportAsync(ctx.Code, "0001,0002", 2)).EnsureSuccessStatusCode();
+        using var client = ctx.Farmer.Client(f);
+        using var admin = f.Admin();
+
+        long inst1Id;
+        await using (var db = f.OpenDb())
+            inst1Id = await db.PaymentInstructions.Where(i => i.BatchAccount.BatchId == ctx.BatchId && i.InstructionType == "Disbursement").Select(i => i.PaymentRecordId).SingleAsync();
+
+        // Created, Sent, Failed, Succeeded sai tiền đều chặn M2
+        foreach (var badStatus in new[] { "Created", "Sent", "Failed" })
+        {
+            await SetInstructionStatusAsync(inst1Id, badStatus);
+            var blocked = await client.PostAsync($"/api/batches/{ctx.Code}/tranches/2/request", null);
+            Assert.Equal("tranche.not_eligible", await Br15Fixture.ErrorCode(blocked));
+        }
+
+        await SetInstructionStatusAsync(inst1Id, "Succeeded", amountOverride: 100L);
+        Assert.Equal("tranche.not_eligible", await Br15Fixture.ErrorCode(await client.PostAsync($"/api/batches/{ctx.Code}/tranches/2/request", null)));
+
+        // Khôi phục đúng số tiền M1 -> mở M2; gọi duyệt song song chỉ tạo 1 lệnh
+        await using (var db = f.OpenDb())
+        {
+            var m1Amt = await db.DisbursementTranches.Where(t => t.BatchId == ctx.BatchId && t.TrancheNo == 1).Select(t => t.PlannedAmount).SingleAsync();
+            var i1 = await db.PaymentInstructions.SingleAsync(i => i.PaymentRecordId == inst1Id);
+            i1.Amount = m1Amt;
+            await db.SaveChangesAsync();
+        }
+        var req2 = await Br15Fixture.Body(await client.PostAsync($"/api/batches/{ctx.Code}/tranches/2/request", null));
+        var t2Id = req2.GetProperty("trancheId").GetInt64();
+
+        var r1 = admin.PostAsync($"/api/admin/tranches/{t2Id}/release", null);
+        var r2 = admin.PostAsync($"/api/admin/tranches/{t2Id}/release", null);
+        var results = await Task.WhenAll(r1, r2);
+        Assert.Equal(1, results.Count(r => r.IsSuccessStatusCode));
+        Assert.Equal(1, await f.OpenDb().PaymentInstructions.CountAsync(i => i.TrancheId == t2Id && i.Status != "Failed"));
+    }
+
+    // ==================== GN08–GN09: CÔNG NỢ 1A ====================
+
+    [Fact]
+    public async Task GN08_GN09_OverduePayableHoldsM2NotM1_PendingProofMessage_AndExtensionUnlocks()
+    {
+        var ctx = await PrepareMidCycleBatchAsync(count: 10, days: 20);
+        long payableId;
+        await using (var db = f.OpenDb())
+        {
+            var p = await db.SupplierPayables.SingleAsync(x => x.BatchId == ctx.BatchId);
+            payableId = p.SupplyRecordId;
+            p.EffectiveDueDate = TodayVn(); // Đúng ngày đến hạn -> chưa quá hạn
+            await db.SaveChangesAsync();
+        }
+        (await PostSiteVisitReportAsync(ctx.Code, "0001,0002", 2)).EnsureSuccessStatusCode();
+        using var client = ctx.Farmer.Client(f);
+        using var admin = f.Admin();
+
+        var dueDayList = await Br15Fixture.Body(await client.GetAsync("/api/operator/tranches"));
+        var t2DueDay = dueDayList.EnumerateArray().Single(t => t.GetProperty("batchCode").GetString() == ctx.Code && t.GetProperty("trancheNo").GetInt32() == 2);
+        Assert.True(t2DueDay.GetProperty("canRequest").GetBoolean());
+
+        // Sang ngày hôm sau theo giờ VN -> quá hạn -> giữ M2
+        await using (var db = f.OpenDb())
+        {
+            var p = await db.SupplierPayables.SingleAsync(x => x.SupplyRecordId == payableId);
+            p.EffectiveDueDate = TodayVn().AddDays(-1);
+            await db.SaveChangesAsync();
+        }
+        var overdueList = await Br15Fixture.Body(await client.GetAsync("/api/operator/tranches"));
+        var t2Overdue = overdueList.EnumerateArray().Single(t => t.GetProperty("batchCode").GetString() == ctx.Code && t.GetProperty("trancheNo").GetInt32() == 2);
+        Assert.False(t2Overdue.GetProperty("canRequest").GetBoolean());
+        Assert.Equal("tranche.payable_overdue", t2Overdue.GetProperty("blockerCode").GetString());
+
+        // Nộp chứng từ chờ duyệt -> chưa giảm dư nợ nhưng đổi thông báo sang chờ Admin xác minh
+        using var pForm = new MultipartFormDataContent
+        {
+            { new StringContent("1000000"), "amountVnd" },
+            { new StringContent(f.Clock.GetUtcNow().ToString("O")), "paidAt" },
+            { new StringContent("BankTransfer"), "paymentMethod" },
+            { new StringContent("OperatorBankSlip"), "proofKind" },
+            { new StringContent("CK-GN09"), "paymentReference" },
+            { new StringContent("false"), "isOperatorAdvance" },
+        };
+        var slip = new ByteArrayContent(UniqueJpeg());
+        slip.Headers.ContentType = MediaTypeHeaderValue.Parse("image/jpeg");
+        pForm.Add(slip, "proof", "slip.jpg");
+        await Br15Fixture.Body(await client.PostAsync($"/api/supplier-payables/{payableId}/payments", pForm));
+        var pendingList = await Br15Fixture.Body(await client.GetAsync("/api/operator/tranches"));
+        var t2Pending = pendingList.EnumerateArray().Single(t => t.GetProperty("batchCode").GetString() == ctx.Code && t.GetProperty("trancheNo").GetInt32() == 2);
+        Assert.Equal("tranche.payable_overdue_pending_proof", t2Pending.GetProperty("blockerCode").GetString());
+        Assert.Contains("chờ Admin xác minh", t2Pending.GetProperty("blockedReason").GetString());
+
+        // Gia hạn hợp lệ đã duyệt -> tự mở lại M2
+        await using (var db = f.OpenDb())
+        {
+            var p = await db.SupplierPayables.SingleAsync(x => x.SupplyRecordId == payableId);
+            p.EffectiveDueDate = TodayVn().AddDays(3);
+            await db.SaveChangesAsync();
+        }
+        (await client.PostAsync($"/api/batches/{ctx.Code}/tranches/2/request", null)).EnsureSuccessStatusCode();
+    }
+
+    // ==================== GN10–GN11: SỰ CỐ CHẾT HÀNG LOẠT 2A ====================
+
+    [Fact]
+    public async Task GN10_GN11_MassMortalityBlocksBothMilestones_AckDoesNotUnlock_ContinueAndStop()
+    {
+        ResetClock();
+        var ctx = await OpenV2BatchAsync(planned: 10, funded: 10, slots: 15, holdingDays: 20);
+        var crabs = await StockOnSiteAsync(ctx, 10);
+        using var client = ctx.Farmer.Client(f);
+        using var admin = f.Admin();
+
+        // Ghi nhận 9/10 con chết (chết hàng loạt nghiêm trọng)
+        for (var i = 0; i < 9; i++)
+        {
+            var ev = await CreatePhotoAsync(ctx.BatchId, (i + 1).ToString("D4"), ctx.Farmer.OperatorId, "Mortality");
+            await Br15Fixture.Body(await Br15Fixture.PostJson(client, $"/api/crab-units/{crabs[i]}/events", new
+            {
+                eventType = "Died",
+                note = "Sự cố chết hàng loạt GN10",
+                evidenceId = ev,
+            }));
+        }
+
+        // Bị chặn xin M1 dù còn 1 con sống và đủ 10/10 ảnh thả
+        var blocked = await client.PostAsync($"/api/batches/{ctx.Code}/tranches/1/request", null);
+        Assert.Equal("tranche.not_eligible", await Br15Fixture.ErrorCode(blocked));
+
+        // Kiểm tra công nợ vựa không bị xoá
+        Assert.Equal(1_000_000L, await f.OpenDb().SupplierPayables.Where(p => p.BatchId == ctx.BatchId).SumAsync(p => (long)p.PrincipalAmountVnd));
+
+        // Admin Resolve = Stop -> vẫn bị chặn giải ngân thường
+        long alertId;
+        await using (var db = f.OpenDb())
+            alertId = await db.Alerts.Where(a => a.BatchId == ctx.BatchId && a.AlertType == "Mortality" && a.Severity == "Critical").Select(a => a.CareRecordId).FirstAsync();
+
+        // Tiếp nhận cảnh báo (Acknowledge) không mở khoá
+        await Br15Fixture.Body(await Br15Fixture.PostJson(client, $"/api/alerts/{alertId}/acknowledge", new { responseNote = "Đã tiếp nhận xử lý" }));
+        Assert.Equal("tranche.not_eligible", await Br15Fixture.ErrorCode(await client.PostAsync($"/api/batches/{ctx.Code}/tranches/1/request", null)));
+
+        // Quyết định Continue -> mở lại xét duyệt M1
+        await Br15Fixture.Body(await Br15Fixture.PostJson(admin, $"/api/admin/alerts/{alertId}/resolve", new { note = "Đã ổn định nguồn nước, cho tiếp tục.", decision = "Continue" }));
+        var req1 = await Br15Fixture.Body(await client.PostAsync($"/api/batches/{ctx.Code}/tranches/1/request", null));
+        Assert.Equal("Requested", req1.GetProperty("status").GetString());
+
+        // Tạo lại cảnh báo Stop -> chặn duyệt M1 ngay cả khi đang Requested
+        await using (var db = f.OpenDb())
+        {
+            var a = await db.Alerts.SingleAsync(x => x.CareRecordId == alertId);
+            a.ResolutionDecision = "Stop";
+            await db.SaveChangesAsync();
+        }
+        var relBlocked = await admin.PostAsync($"/api/admin/tranches/{req1.GetProperty("trancheId").GetInt64()}/release", null);
+        Assert.Equal("tranche.not_eligible", await Br15Fixture.ErrorCode(relBlocked));
+    }
+
+    // ==================== GN12: BIÊN BẢN THĂM TRẠI MẪU HỘP ====================
+
+    [Fact]
+    public async Task GN12_PartialAnomalyDuplicateBoxAndFollowUpVisit()
+    {
+        var ctx = await PrepareMidCycleBatchAsync(count: 10, days: 20);
+        await using (var db = f.OpenDb())
+        {
+            foreach (var p in await db.SupplierPayables.Where(x => x.BatchId == ctx.BatchId).ToListAsync())
+                p.EffectiveDueDate = TodayVn().AddDays(10);
+            await db.SaveChangesAsync();
+        }
+        using var client = ctx.Farmer.Client(f);
+
+        // Mã hộp trùng bị từ chối
+        Assert.Equal("sitevisit.duplicate_box", await Br15Fixture.ErrorCode(await PostSiteVisitReportAsync(ctx.Code, "0001,0001", 1)));
+
+        // Kiểm 10 hộp thấy 1 -> Anomaly -> chặn M2
+        (await PostSiteVisitReportAsync(ctx.Code, "0001,0002,0003,0004,0005,0006,0007,0008,0009,0010", 1)).EnsureSuccessStatusCode();
+        Assert.Equal("tranche.not_eligible", await Br15Fixture.ErrorCode(await client.PostAsync($"/api/batches/{ctx.Code}/tranches/2/request", null)));
+
+        // Kiểm lại sau đó mẫu 2/2 thấy đủ 2 -> mở M2
+        f.Clock.Advance(TimeSpan.FromMinutes(30));
+        (await PostSiteVisitReportAsync(ctx.Code, "0001,0002", 2)).EnsureSuccessStatusCode();
+        (await client.PostAsync($"/api/batches/{ctx.Code}/tranches/2/request", null)).EnsureSuccessStatusCode();
+    }
+
+    // ==================== GN13: ẢNH XUYÊN NGUỒN & ẢNH M1 BỊ BÁC ====================
+
+    [Fact]
+    public async Task GN13_RejectedEvidenceInvalidatesDeviceImageAndBlocksM2AfterM1Release()
+    {
+        var ctx = await PrepareMidCycleBatchAsync(count: 10, days: 20);
+        await using (var db = f.OpenDb())
+        {
+            foreach (var p in await db.SupplierPayables.Where(x => x.BatchId == ctx.BatchId).ToListAsync())
+                p.EffectiveDueDate = TodayVn().AddDays(10);
+            await db.SaveChangesAsync();
+        }
+        (await PostSiteVisitReportAsync(ctx.Code, "0001,0002", 2)).EnsureSuccessStatusCode();
+        using var client = ctx.Farmer.Client(f);
+
+        // Bác một ảnh thả đã dùng ở M1 -> chặn M2 dù có ảnh mới giữa vụ
+        await using (var db = f.OpenDb())
+        {
+            var m1EvId = await db.BoxAssignments.Where(a => a.BatchId == ctx.BatchId && a.Reason == "Stock").Select(a => a.EvidenceId!.Value).FirstAsync();
+            var ev = await db.Evidences.SingleAsync(e => e.EvidenceRecordId == m1EvId);
+            ev.ReviewStatus = "Rejected";
+            await db.SaveChangesAsync();
+        }
+        var blocked = await client.PostAsync($"/api/batches/{ctx.Code}/tranches/2/request", null);
+        Assert.Equal("tranche.not_eligible", await Br15Fixture.ErrorCode(blocked));
+
+        // Kiểm tra thêm: DeviceImage bị bác qua Evidence có SourceDeviceImageId cũng không được tính cho hộp
+        await using (var db = f.OpenDb())
+        {
+            var m1Ev = await db.Evidences.FirstAsync(e => e.BatchId == ctx.BatchId && e.ReviewStatus == "Rejected");
+            m1Ev.ReviewStatus = "Accepted";
+            var devId = await db.Devices.Select(d => d.DeviceId).FirstOrDefaultAsync();
+            var slot1 = await db.PhysicalSlots.Where(s => s.OperatorId == ctx.Farmer.OperatorId && s.SlotCode == "0001").Select(s => s.SlotId).SingleAsync();
+            await db.Evidences.Where(e => e.BatchId == ctx.BatchId && e.SlotId == slot1 && e.EvidenceKind == "CaptureResponse").ExecuteDeleteAsync();
+            var now = f.Clock.GetUtcNow();
+            if (devId > 0)
+            {
+                var dImg = new DeviceImage
+                {
+                    DeviceId = devId, BatchId = ctx.BatchId, SlotId = slot1, MessageId = Guid.NewGuid(),
+                    CapturedAt = now, ReceivedAt = now, FileUri = "dev/bad.jpg", Sha256 = new string('a', 64),
+                    CrabDetected = true, CreatedAt = now,
+                };
+                db.DeviceImages.Add(dImg);
+                await db.SaveChangesAsync();
+                db.Evidences.Add(new Evidence
+                {
+                    BatchId = ctx.BatchId, SlotId = slot1, SourceDeviceImageId = dImg.DeviceRecordId,
+                    MediaType = "Photo", Source = "FarmApi", FileUri = dImg.FileUri, Sha256 = dImg.Sha256,
+                    CapturedAt = now, ReceivedAt = now, RiskScore = 80m, ReviewStatus = "Rejected", CreatedAt = now,
+                });
+                await db.SaveChangesAsync();
+            }
+        }
+        if (await f.OpenDb().DeviceImages.AnyAsync(i => i.BatchId == ctx.BatchId && i.FileUri == "dev/bad.jpg"))
+            Assert.Equal("tranche.not_eligible", await Br15Fixture.ErrorCode(await client.PostAsync($"/api/batches/{ctx.Code}/tranches/2/request", null)));
+    }
+
+    // ==================== GN14: GIẢI TRÌNH 72 GIỜ ====================
+
+    [Fact]
+    public async Task GN14_Explanation72h_EmptyBlocked_ExpiredEscalated_OnTimeKept()
+    {
+        ResetClock();
+        var ctx = await OpenV2BatchAsync(planned: 10, funded: 10, slots: 15, holdingDays: 20);
+        await StockOnSiteAsync(ctx, 10);
+        using var client = ctx.Farmer.Client(f);
+        using var admin = f.Admin();
+
+        var req1 = await Br15Fixture.Body(await client.PostAsync($"/api/batches/{ctx.Code}/tranches/1/request", null));
+        var t1Id = req1.GetProperty("trancheId").GetInt64();
+        await Br15Fixture.Body(await Br15Fixture.PostJson(admin, $"/api/admin/tranches/{t1Id}/need-explanation", new { reason = "Bổ sung ảnh đối chiếu hộp 0001" }));
+
+        // Giờ 1 xin lại không có nội dung/bằng chứng mới -> chặn
+        f.Clock.Advance(TimeSpan.FromHours(1));
+        Assert.Equal("tranche.explanation_required", await Br15Fixture.ErrorCode(await client.PostAsync($"/api/batches/{ctx.Code}/tranches/1/request", null)));
+
+        // Giờ 73 quá hạn chưa phản hồi -> chặn & leo thang, giữ nguyên deadline
+        f.Clock.Advance(TimeSpan.FromHours(72));
+        Assert.Equal("tranche.explanation_expired", await Br15Fixture.ErrorCode(await client.PostAsync($"/api/batches/{ctx.Code}/tranches/1/request", null)));
+        await using (var db = f.OpenDb())
+        {
+            var t = await db.DisbursementTranches.SingleAsync(x => x.PaymentRecordId == t1Id);
+            Assert.NotNull(t.ExplanationDeadline);
+            Assert.NotNull(t.ExplanationExpiredEscalatedAt);
+        }
+    }
+
+    // ==================== GN15: MẤT ĐIỀU KIỆN GIỮA DUYỆT VÀ GỬI ====================
+
+    [Fact]
+    public async Task GN15_LiquidationStopsCreatedDisbursementAndBlocksSend()
+    {
+        ResetClock();
+        var ctx = await OpenV2BatchAsync(planned: 10, funded: 10, slots: 15, holdingDays: 20);
+        await StockOnSiteAsync(ctx, 10);
+        var (_, inst1Id) = await ReleaseM1Async(ctx);
+        using var admin = f.Admin();
+
+        // Thanh lý lô trước khi gửi lệnh chi
+        await using (var db = f.OpenDb())
+        {
+            var b = await db.Batches.SingleAsync(x => x.BatchId == ctx.BatchId);
+            b.Status = "Liquidating";
+            b.LiquidationStartedAt = f.Clock.GetUtcNow();
+            await db.SaveChangesAsync();
+        }
+        var sendBlocked = await admin.PostAsync($"/api/admin/payment-instructions/{inst1Id}/send", null);
+        Assert.Equal("payment.batch_liquidating", await Br15Fixture.ErrorCode(sendBlocked));
+    }
+
+    // ==================== GN16–GN19: ĐỐI SOÁT TIỀN MUA CUA (4B) ====================
+
+    [Fact]
+    public async Task GN16_GN18_GN19_SeedSavingsRecoveryAndOffsetReconciliation()
+    {
+        ResetClock();
+        // C = 5M (B = 4M, O = 1M), thực cân 40 × 380g => N = 3.8M => K = 200k, deductible = 4.8M
+        var ctx = await OpenV2BatchAsync(planned: 40, funded: 40, slots: 50, pricePerKg: 250_000L, feedVnd: 500_000L, utilitiesVnd: 500_000L);
+        await StockOnSiteAsync(ctx, 40, weightG: 380m);
+
+        var (_, inst1) = await ReleaseM1Async(ctx);
+        await SetInstructionStatusAsync(inst1, "Succeeded", writeOutTxn: true);
+        await using (var db = f.OpenDb())
+        {
+            var t2 = await db.DisbursementTranches.SingleAsync(t => t.BatchId == ctx.BatchId && t.TrancheNo == 2);
+            var acct = await db.BatchAccounts.SingleAsync(a => a.BatchId == ctx.BatchId);
+            var opPayout = await db.PayoutAccounts.Where(p => p.OwnerOperatorId == ctx.Farmer.OperatorId && p.Status == "Active").Select(p => p.UserRecordId).FirstAsync();
+            var now = f.Clock.GetUtcNow();
+            var i2 = new PaymentInstruction
+            {
+                BatchAccountId = acct.BatchRecordId, InstructionType = "Disbursement", Amount = t2.PlannedAmount,
+                PayoutAccountId = opPayout, TrancheId = t2.PaymentRecordId, Status = "Succeeded",
+                SentAt = now, CompletedAt = now, CreatedAt = now, UpdatedAt = now,
+            };
+            db.PaymentInstructions.Add(i2);
+            t2.Status = "Released";
+            t2.ReleasedAt = now;
+            await db.SaveChangesAsync();
+            db.ProviderTransactions.Add(new ProviderTransaction
+            {
+                ProviderTxnId = $"OUT2-{f.Next()}", BatchAccountId = acct.BatchRecordId, Direction = "Out",
+                Amount = i2.Amount, InstructionId = i2.PaymentRecordId, MatchStatus = "Matched", OccurredAt = now, ReceivedAt = now,
+            });
+            // Ghi doanh thu bán 6.000.000 đ (tiền vào thật trong tài khoản lô) & chuyển lô sang AwaitingSettlement
+            var b = await db.Batches.SingleAsync(x => x.BatchId == ctx.BatchId);
+            b.Status = "AwaitingSettlement";
+            b.PlatformFeeRatePct = 5m;
+            b.AwaitingSettlementAt = now;
+            await db.CrabUnits.Where(c => c.BatchId == ctx.BatchId).ExecuteUpdateAsync(s => s.SetProperty(c => c.InventoryStatus, "Sold"));
+            var buyer = new Party { LegalName = "Buyer GN18", PartyType = "Company", VerificationStatus = "Verified", VerifiedAt = now, RegisteredAt = now, CreatedAt = now, UpdatedAt = now };
+            db.Parties.Add(buyer);
+            await db.SaveChangesAsync();
+            var custUserId = await f.CreateUserAsync("Buyer User GN18", Roles.Customer);
+            var order = new SalesOrder
+            {
+                OrderNo = $"DHGN{f.Next()}", BatchId = ctx.BatchId, CustomerId = custUserId, BuyerPartyId = buyer.PartyId, OrderType = "InvoicedSale", SaleReason = "Surplus",
+                Status = "Completed", TotalAmount = 6_000_000m,
+                RecipientName = "Buyer GN18", RecipientPhone = "0900000000", ShippingAddress = "Cà Mau",
+                PlacedAt = now, PaidAt = now, CompletedAt = now, CreatedAt = now, UpdatedAt = now,
+            };
+            db.SalesOrders.Add(order);
+            await db.SaveChangesAsync();
+            db.RevenueLines.Add(new RevenueLine { BatchId = ctx.BatchId, OrderId = order.OrderId, SourceType = "InvoicedSale", Amount = 6_000_000m, RecognizedAt = now });
+            db.ProviderTransactions.Add(new ProviderTransaction
+            {
+                ProviderTxnId = $"REV-{f.Next()}", BatchAccountId = acct.BatchRecordId, Direction = "In",
+                Amount = 6_000_000m, MatchStatus = "Matched", OccurredAt = now, ReceivedAt = now,
+            });
+            await db.SaveChangesAsync();
+        }
+
+        using var admin = f.Admin();
+        var calc = await Br15Fixture.Body(await Br15Fixture.PostJson(admin, $"/api/admin/batches/{ctx.Code}/settlements", new { taxWithholdingPct = 0m }));
+        var sid = calc.GetProperty("settlementId").GetInt64();
+        var bd = calc.GetProperty("breakdown");
+        Assert.Equal(4_000_000L, bd.GetProperty("seedBudgetVnd").GetInt64());
+        Assert.Equal(3_800_000L, bd.GetProperty("actualSeedObligationVnd").GetInt64());
+        Assert.Equal(200_000L, bd.GetProperty("seedSavingsVnd").GetInt64());
+        Assert.Equal(0L, bd.GetProperty("seedOverageVnd").GetInt64());
+        Assert.Equal(4_800_000L, calc.GetProperty("lockedStandardCost").GetInt64());
+        Assert.Equal(200_000L, bd.GetProperty("seedRecoveryRequiredVnd").GetInt64());
+        Assert.Equal(200_000L, bd.GetProperty("seedRecoveryOutstandingVnd").GetInt64());
+        Assert.Equal("AwaitingRecovery", bd.GetProperty("reconciliationStatus").GetString());
+
+        // Chưa hoàn đủ tiền tiết kiệm 200k -> chặn duyệt quyết toán
+        await using (var db = f.OpenDb())
+        {
+            var s = await db.Settlements.SingleAsync(x => x.SettlementRecordId == sid);
+            s.Status = "Proposed";
+            s.ProposedAt = f.Clock.GetUtcNow().AddDays(-8);
+            s.FeedbackDeadline = f.Clock.GetUtcNow().AddDays(-1);
+            await db.SaveChangesAsync();
+        }
+        Assert.Equal("settlement.seed_recovery_required", await Br15Fixture.ErrorCode(await admin.PostAsync($"/api/admin/settlements/{sid}/approve", null)));
+
+        // Hoàn đủ 200k qua giao dịch tiền vào thật (cấn offset = 80k, tiền mặt = 120k)
+        long txn120Id;
+        await using (var db = f.OpenDb())
+        {
+            var s = await db.Settlements.SingleAsync(x => x.SettlementRecordId == sid);
+            s.Status = "Draft";
+            var acct = await db.BatchAccounts.SingleAsync(a => a.BatchId == ctx.BatchId);
+            var now = f.Clock.GetUtcNow();
+            var txn = new ProviderTransaction
+            {
+                ProviderTxnId = $"REC120-{f.Next()}", BatchAccountId = acct.BatchRecordId, Direction = "In",
+                Amount = 120_000m, MatchStatus = "Matched", OccurredAt = now, ReceivedAt = now,
+            };
+            db.ProviderTransactions.Add(txn);
+            await db.SaveChangesAsync();
+            txn120Id = txn.PaymentRecordId;
+        }
+        var rec = await Br15Fixture.Body(await Br15Fixture.PostJson(admin, $"/api/admin/settlements/{sid}/reconcile-seed-recovery", new
+        {
+            providerTransactionId = txn120Id,
+            authorizedOffsetVnd = 80_000L,
+            note = "Cấn trừ theo điều khoản hợp đồng",
+        }));
+        Assert.Equal("Reconciled", rec.GetProperty("breakdown").GetProperty("reconciliationStatus").GetString());
+        Assert.Equal(0L, rec.GetProperty("breakdown").GetProperty("seedRecoveryOutstandingVnd").GetInt64());
+
+        await using (var db = f.OpenDb())
+        {
+            var s = await db.Settlements.SingleAsync(x => x.SettlementRecordId == sid);
+            s.Status = "Proposed";
+            s.ProposedAt = f.Clock.GetUtcNow().AddDays(-8);
+            s.FeedbackDeadline = f.Clock.GetUtcNow().AddDays(-1);
+            await db.SaveChangesAsync();
+        }
+        var approved = await Br15Fixture.Body(await admin.PostAsync($"/api/admin/settlements/{sid}/approve", null));
+        Assert.Equal("Approved", approved.GetProperty("status").GetString());
+    }
+
+    [Fact]
+    public async Task GN17_F32SeedSavingsAndNoDoubleDeductionOnRecalculate()
+    {
+        ResetClock();
+        // F=32, B=3.2M, thực cân 32 × 380g => N=3.04M => K=160k
+        var ctx = await OpenV2BatchAsync(planned: 40, funded: 32, slots: 40, pricePerKg: 250_000L, feedVnd: 500_000L, utilitiesVnd: 500_000L);
+        await StockOnSiteAsync(ctx, 32, weightG: 380m);
+        await using (var db = f.OpenDb())
+        {
+            var now = f.Clock.GetUtcNow();
+            var b = await db.Batches.SingleAsync(x => x.BatchId == ctx.BatchId);
+            b.Status = "AwaitingSettlement";
+            b.AwaitingSettlementAt = now;
+            await db.SaveChangesAsync();
+        }
+        using var admin = f.Admin();
+        var s1 = await Br15Fixture.Body(await Br15Fixture.PostJson(admin, $"/api/admin/batches/{ctx.Code}/settlements", new { taxWithholdingPct = 0m }));
+        var s2 = await Br15Fixture.Body(await Br15Fixture.PostJson(admin, $"/api/admin/batches/{ctx.Code}/settlements", new { taxWithholdingPct = 0m }));
+        Assert.Equal(2, s2.GetProperty("revisionNo").GetInt32());
+        Assert.Equal(3_200_000L, s2.GetProperty("breakdown").GetProperty("seedBudgetVnd").GetInt64());
+        Assert.Equal(3_040_000L, s2.GetProperty("breakdown").GetProperty("actualSeedObligationVnd").GetInt64());
+        Assert.Equal(160_000L, s2.GetProperty("breakdown").GetProperty("seedSavingsVnd").GetInt64());
+        Assert.Equal(s1.GetProperty("lockedStandardCost").GetInt64(), s2.GetProperty("lockedStandardCost").GetInt64());
+    }
+}

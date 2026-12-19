@@ -2,7 +2,7 @@
    Dùng ở trang /operator/disbursements và ở mục "Giải ngân và quyết toán" của trang làm việc Lô. */
 import { useState } from 'react'
 import { HandCoins } from '../../../shared/ui/icons'
-import { Money, OpBtn, OpConfirm, OpFlow, formatDate, formatDateTime, formatVnd, label, useSend, type FlowStep } from '../../../shared/ui/console'
+import { Field, Money, OpBtn, OpConfirm, OpFlow, TextArea, formatDate, formatDateTime, formatVnd, label, useSend, type FlowStep } from '../../../shared/ui/console'
 import { dueText, enc, type MilestoneTranche } from './common'
 
 const DONE = ['Released']
@@ -14,13 +14,29 @@ export const nextMilestone = (rows: MilestoneTranche[]) => rows.find((t) => !DON
 /** Mốc đang có việc cho người nuôi: xin được ngay hoặc phải giải trình. */
 export const needsAction = (t: MilestoneTranche) => t.canRequest || t.status === 'NeedsExplanation'
 
+function instructionLabel(status: string | null | undefined): string {
+  switch (status) {
+    case 'Created': return 'Đã duyệt, chờ chuyển'
+    case 'Sent': return 'Đang chờ xác nhận chuyển tiền'
+    case 'Failed': return 'Chuyển thất bại, cần xử lý'
+    case 'Cancelled': return 'Lệnh chi đã huỷ'
+    case 'Succeeded': return 'Đã chuyển tiền'
+    default: return 'Cần đối soát lệnh chi'
+  }
+}
+
 function step(t: MilestoneTranche, isNext: boolean, name?: string): FlowStep {
   const resolvedName = name ?? t.milestoneName ?? undefined
   const title = `Mốc ${t.trancheNo}${resolvedName ? ` · ${resolvedName}` : ''} · ${formatVnd(t.plannedAmount)}`
-  if (t.status === 'Released') return { title, sub: `Đã giải ngân ${formatDate(t.releasedAt)}`, state: 'done' }
+  if (t.status === 'Released') {
+    return { title, sub: `Đã duyệt ${formatDate(t.releasedAt)} · ${instructionLabel(t.instructionStatus)}`, state: 'done' }
+  }
   if (DEAD.includes(t.status)) return { title, sub: label('tranche', t.status), state: 'bad' }
   if (t.status === 'Requested') return { title, sub: 'Chờ Admin duyệt', state: 'now' }
   if (t.status === 'NeedsExplanation') {
+    if (t.explanationExpired) {
+      return { title, sub: `Đã quá hạn giải trình 72 giờ (${formatDateTime(t.explanationDeadline)}) · Chờ Admin xử lý`, state: 'bad' }
+    }
     const due = dueText(t.explanationDeadline)
     return { title, sub: `Cần giải trình trước ${formatDateTime(t.explanationDeadline)}${due ? ` (${due.text})` : ''}${t.blockedReason ? `. ${t.blockedReason}` : ''}`, state: 'bad' }
   }
@@ -43,32 +59,45 @@ export function MilestoneFlow({ rows, owner, names }: {
   names?: Record<number, string>
 }) {
   const [target, setTarget] = useState<MilestoneTranche | null>(null)
-  const request = useSend<MilestoneTranche, MilestoneTranche>(
+  const [explanationNote, setExplanationNote] = useState('')
+  const request = useSend<MilestoneTranche, { explanationNote?: string } | undefined>(
     'post',
-    (t) => `/api/batches/${enc(t.batchCode)}/tranches/${t.trancheNo}/request`,
-    { success: (t) => `Đã gửi yêu cầu giải ngân mốc ${t.trancheNo}.`, quietError: true, onSuccess: () => setTarget(null) },
+    () => (target ? `/api/batches/${enc(target.batchCode)}/tranches/${target.trancheNo}/request` : ''),
+    {
+      success: (t) => `Đã gửi yêu cầu giải ngân mốc ${t.trancheNo}.`,
+      quietError: true,
+      onSuccess: () => { setTarget(null); setExplanationNote('') },
+    },
   )
   const next = nextMilestone(rows)
   const ready = rows.find((t) => t.canRequest)
+  const needsNote = target?.status === 'NeedsExplanation'
+  const noteText = explanationNote.trim()
 
   return (
     <>
       <OpFlow steps={rows.map((t) => step(t, t === next, names?.[t.trancheNo]))} />
       {ready && (owner
-        ? <div><OpBtn onClick={() => { request.reset(); setTarget(ready) }}><HandCoins size={17} /> {ready.status === 'NeedsExplanation' ? 'Xin lại' : 'Xin giải ngân'} mốc {ready.trancheNo}</OpBtn></div>
+        ? <div><OpBtn onClick={() => { request.reset(); setExplanationNote(''); setTarget(ready) }}><HandCoins size={17} /> {ready.status === 'NeedsExplanation' ? 'Xin lại' : 'Xin giải ngân'} mốc {ready.trancheNo}</OpBtn></div>
         : <small className="rd-muted">Chủ hộ nuôi mới gửi được yêu cầu giải ngân.</small>)}
 
       {target && (
         <OpConfirm
-          title={`Xin giải ngân mốc ${target.trancheNo}`}
+          title={needsNote ? `Gửi giải trình & xin lại mốc ${target.trancheNo}` : `Xin giải ngân mốc ${target.trancheNo}`}
           sub={`Lô ${target.batchCode}`}
           confirmLabel="Gửi yêu cầu"
           pending={request.isPending}
           error={request.error}
-          onConfirm={() => request.mutate(target)}
+          disabled={!!needsNote && noteText.length < 1}
+          onConfirm={() => request.mutate(needsNote ? { explanationNote: noteText } : undefined)}
           onClose={() => setTarget(null)}
         >
           <p>Gửi Admin duyệt chi <b><Money value={target.plannedAmount} /></b> về tài khoản nhận tiền của hộ nuôi.</p>
+          {needsNote && (
+            <Field label="Nội dung giải trình bổ sung" required hint="Nêu rõ bằng chứng hoặc thông tin mới sau lần Admin yêu cầu.">
+              <TextArea rows={3} maxLength={1000} value={explanationNote} onChange={(e) => setExplanationNote(e.target.value)} />
+            </Field>
+          )}
         </OpConfirm>
       )}
     </>

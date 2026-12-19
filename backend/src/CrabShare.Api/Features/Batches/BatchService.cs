@@ -608,13 +608,9 @@ public sealed class BatchService(AppDbContext db, ICurrentUser me, TimeProvider 
                 batch.ExpectedAvgWeightG = v2Bracket.RepresentativeG;
                 batch.ExpectedOutputKg = authoritativeKg;
             }
-            var milestones = req.Milestones is { Count: > 0 } given ? given : DefaultMilestones(normalizedItems, batch!.HasHolding);
-            ValidateMilestones(milestones, batch);
+            List<MilestoneRequest> milestones;
             if (batch!.BatchMode == "P")
             {
-                if (milestones.Where(m => m.Kind == "Receipt").Sum(m => m.Pct) > 95m &&
-                    (req.Milestones is { Count: > 0 } || (batch.HasHolding && batch.IsCreditA1())))
-                    throw new BusinessRuleException("batch.milestone_receipt_too_high", "Tỷ lệ giải ngân mốc nhận cua không được vượt quá 95%.");
                 ValidateModePCostItems(batch, normalizedItems);
                 await ValidateBatchOffersAgainstSeedWeightAsync(batch, normalizedItems, ct);
                 var costNorms = await CostNormEvaluator.LoadAsync(parameters, null, ct);
@@ -622,6 +618,26 @@ public sealed class BatchService(AppDbContext db, ICurrentUser me, TimeProvider 
                 var (totalFarmBoxes, concurrentBatches) = await LoadFarmOverlapContextAsync(batch, ct);
                 var utilTotal = normalizedItems.Where(i => i.Category == "Utilities").Sum(i => Amount(i.Quantity, i.UnitPrice));
                 CostNormEvaluator.ValidateFarmUtilitiesOverlap(batch, utilTotal, totalFarmBoxes, concurrentBatches, costNorms);
+            }
+            if (BatchMilestonePolicy.IsTwoMilestoneV2(batch))
+            {
+                var (s, o, r) = BatchMilestonePolicy.SplitCostItems(normalizedItems);
+                var expected = BatchMilestonePolicy.BuildTwoMilestones(s, o, r);
+                if (req.Milestones is { Count: > 0 } givenV2)
+                    BatchMilestonePolicy.EnsureMatchesServerPlan(givenV2, expected);
+                milestones = expected;
+                ValidateMilestones(milestones, batch);
+            }
+            else
+            {
+                milestones = req.Milestones is { Count: > 0 } given ? given : DefaultMilestones(normalizedItems, batch!.HasHolding);
+                ValidateMilestones(milestones, batch);
+                if (batch!.BatchMode == "P" &&
+                    milestones.Where(m => m.Kind == "Receipt").Sum(m => m.Pct) > 95m &&
+                    (req.Milestones is { Count: > 0 } || (batch.HasHolding && batch.IsCreditA1())))
+                {
+                    throw new BusinessRuleException("batch.milestone_receipt_too_high", "Tỷ lệ giải ngân mốc nhận cua không được vượt quá 95%.");
+                }
             }
             var before = await ResponseAsync(batch!, ct);
             var cost = await CostAsync(batch!.BatchId, ct);
@@ -811,7 +827,7 @@ public sealed class BatchService(AppDbContext db, ICurrentUser me, TimeProvider 
             var midIdx = ordered.FindIndex(m => m.Kind == "MidCycle");
             if (midIdx >= 0 && midIdx < receiptIdx)
                 throw new BusinessRuleException("batch.milestone_order", "Mốc giữa vụ (MidCycle) phải đứng sau mốc nhận cua (Receipt).");
-            if (ordered.Where(m => m.Kind == "Receipt").Sum(m => m.Pct) > 95m)
+            if (!BatchMilestonePolicy.IsTwoMilestoneV2(batch) && ordered.Where(m => m.Kind == "Receipt").Sum(m => m.Pct) > 95m)
                 throw new BusinessRuleException("batch.milestone_receipt_too_high", "Tỷ lệ giải ngân mốc nhận cua không được vượt quá 95%.");
         }
 
@@ -887,6 +903,9 @@ public sealed class BatchService(AppDbContext db, ICurrentUser me, TimeProvider 
         if (!items.Any(i => i.Category is "Feed" or "Utilities" or "Labour"))
             throw new BusinessRuleException("batch.midcycle_cost_required",
                 "Kế hoạch chi phí Lô P phải có ít nhất một khoản vận hành giữa vụ (Thức ăn, Điện nước hoặc Nhân công).");
+        if (batch.IsSingleSupplierV2() && items.Any(i => i.Category == "Other"))
+            throw new BusinessRuleException("batch.other_cost_not_allowed",
+                "Lô P nuôi hộp một nhà cung cấp V2 không cho phép thêm khoản 'Khác' để tránh chuyển chi phí vận hành vào mốc 1.");
         var reserveAmount = items.Where(i => i.Category == "MortalityReserve").Sum(i => Amount(i.Quantity, i.UnitPrice));
         if (reserveAmount > 0)
         {
@@ -1245,10 +1264,17 @@ public sealed class BatchService(AppDbContext db, ICurrentUser me, TimeProvider 
             var utilTotal = costItems.Where(i => i.Category == "Utilities").Sum(i => Amount(i.Quantity, i.UnitPrice));
             CostNormEvaluator.ValidateFarmUtilitiesOverlap(batch, utilTotal, totalFarmBoxes, concurrentBatches, costNorms);
         }
-        ValidateMilestones(cost.TranchePlans.Select(p => new MilestoneRequest
+        var milestoneReqs = cost.TranchePlans.Select(p => new MilestoneRequest
         {
             No = p.TrancheNo, Kind = p.MilestoneKind ?? "Custom", Name = p.MilestoneName ?? $"Mốc {p.TrancheNo}", Pct = p.Pct ?? 0,
-        }).ToList(), batch);
+        }).ToList();
+        ValidateMilestones(milestoneReqs, batch);
+        if (BatchMilestonePolicy.IsTwoMilestoneV2(batch))
+        {
+            var (s, o, r) = BatchMilestonePolicy.SplitCostItems(cost.StandardCostItems);
+            var expected = BatchMilestonePolicy.BuildTwoMilestones(s, o, r);
+            BatchMilestonePolicy.EnsureMatchesServerPlan(milestoneReqs, expected);
+        }
         if (!await db.Offers.AnyAsync(o => o.BatchId == batch.BatchId, ct))
             throw new BusinessRuleException("batch.offer_required", "Lô phải có ít nhất một chào giá (BR-043).");
         if (batch.BatchMode == "P")
@@ -1519,13 +1545,26 @@ public sealed class BatchService(AppDbContext db, ICurrentUser me, TimeProvider 
                     planAssessment = planAssessment with { OverallLevel = mergedLevel, Summary = mergedSummary, FarmUtilitiesOverlap = overlap };
                 }
             }
+            var orderedPlans = cost.TranchePlans.OrderBy(p => p.TrancheNo).ToList();
+            long? v2M1 = null, v2M2 = null;
+            if (BatchMilestonePolicy.IsTwoMilestoneV2(b) && orderedPlans.Count == 2 && perCrab > 0 && funded > 0)
+            {
+                var (s, o, r) = BatchMilestonePolicy.SplitCostItems(cost.StandardCostItems);
+                if (s > 0 && o > 0 && r <= 0)
+                {
+                    var exact = BatchMilestonePolicy.ComputeExactAmounts(perCrab * funded, s, o);
+                    v2M1 = exact.M1;
+                    v2M2 = exact.M2;
+                }
+            }
             plan = new CostPlanResponse(cost.VersionNo, cost.Status, total, perCrab, perCrab * b.SeedQuantity,
                 cost.StandardCostItems.OrderBy(i => i.CostRecordId).Select(i => new CostItemResponse(i.CostRecordId, i.Category, i.Description,
                     i.Quantity, i.Unit, (long)i.UnitPrice, Amount(i.Quantity, i.UnitPrice), i.Basis, i.CostBearer,
                     actuals.GetValueOrDefault(i.CostRecordId), itemAssessments.GetValueOrDefault(i.CostRecordId))).ToList(),
-                cost.TranchePlans.OrderBy(p => p.TrancheNo).Select(p => new MilestoneResponse(p.TrancheNo, p.MilestoneKind ?? "Custom",
+                orderedPlans.Select((p, idx) => new MilestoneResponse(p.TrancheNo, p.MilestoneKind ?? "Custom",
                     p.MilestoneName ?? $"Mốc {p.TrancheNo}", p.Pct ?? 0, p.UnlockCondition,
-                    p.Pct is { } pct ? MilestoneAmount(pct, perCrab, funded) : null)).ToList(),
+                    v2M1 is not null && v2M2 is not null ? (idx == 0 ? v2M1 : v2M2)
+                        : p.Pct is { } pct ? MilestoneAmount(pct, perCrab, funded) : null)).ToList(),
                 cost.LockedAt, b.BatchMode == "P" && b.HasHolding ? planAssessment : null);
         }
         SupplierTermsSummaryResponse? supplierTerms = null;

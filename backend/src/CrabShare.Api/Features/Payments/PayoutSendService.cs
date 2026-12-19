@@ -1,7 +1,10 @@
 using CrabShare.Api.Common;
 using CrabShare.Api.Common.Auditing;
 using CrabShare.Api.Common.Errors;
+using CrabShare.Api.Common.Parameters;
 using CrabShare.Api.Features.Accounts;
+using CrabShare.Api.Features.Holding;
+using CrabShare.Api.Features.Sourcing;
 using CrabShare.Api.Infrastructure.Email;
 using CrabShare.Api.Infrastructure.Payments;
 using CrabShare.Api.Infrastructure.Persistence;
@@ -17,7 +20,8 @@ namespace CrabShare.Api.Features.Payments;
 /// khoản góp chuyển Refunded (TL-17: chỉ đánh dấu hoàn khi trung gian xác nhận). Hoàn tiền đơn hàng chỉ đổi lệnh chi, không sửa đơn.
 /// </summary>
 public sealed class PayoutSendService(AppDbContext db, IAuditLog audit, TimeProvider clock, IPaymentGateway gateway,
-    PayoutRecipientService recipients, IPaymentEmailNotifier? emailNotifier = null, IWorkflowEmailNotifier? workflowEmail = null)
+    PayoutRecipientService recipients, IPaymentEmailNotifier? emailNotifier = null, IWorkflowEmailNotifier? workflowEmail = null,
+    PlatformParameters? parameters = null)
 {
     /// <summary>Đích "trả về đúng tài khoản đã chuyển" khi người nhận chưa khai tài khoản nhận tiền (chỉ dùng với hoàn tiền, bản sandbox).</summary>
     private static readonly (string Bank, string Account, string Name) OriginalSender = ("SOURCE", "ORIGINAL-SENDER", "Tài khoản đã chuyển tiền");
@@ -49,6 +53,65 @@ public sealed class PayoutSendService(AppDbContext db, IAuditLog audit, TimeProv
                 throw new ConflictException("payment.instruction_already_sent", $"Lệnh chi đang ở trạng thái {instruction.Status}, không gửi lại được.");
             if (instruction.BatchAccount.Status != "Open")
                 throw new BusinessRuleException("payment.batch_account_unavailable", "Tài khoản chuyên dùng của lô không ở trạng thái mở.");
+
+            var sendNow = Now();
+            if (instruction.InstructionType == "Disbursement")
+            {
+                var batch = instruction.BatchAccount.Batch;
+                if (batch.LiquidationStartedAt is not null || batch.Status == "Liquidating")
+                    throw new BusinessRuleException("payment.batch_liquidating",
+                        "Lô đã chuyển thanh lý sớm; không gửi lệnh giải ngân thường chưa chuyển.");
+
+                DisbursementTranche? tranche = instruction.TrancheId is { } tid
+                    ? await db.DisbursementTranches.AsNoTracking().SingleOrDefaultAsync(t => t.PaymentRecordId == tid, ct)
+                    : null;
+                if (tranche is not null && tranche.Status is ("Blocked" or "Stopped"))
+                    throw new BusinessRuleException("payment.tranche_stopped",
+                        $"Mốc giải ngân đang ở trạng thái {tranche.Status}; không thể gửi lệnh chi.");
+
+                if (batch is { BatchMode: "P", HasHolding: true } && batch.IsCreditA1())
+                {
+                    var (mmBlocking, mmReason, _) = await HoldingService.CheckUnresolvedMassMortalityAsync(db, batch.BatchId, parameters, sendNow, ct);
+                    if (mmBlocking)
+                        throw new BusinessRuleException("payment.mass_mortality_unresolved", mmReason!);
+
+                    if (tranche?.MilestoneKind == "MidCycle")
+                    {
+                        var receiptTranche = await db.DisbursementTranches.AsNoTracking()
+                            .FirstOrDefaultAsync(t => t.BatchId == batch.BatchId && t.MilestoneKind == "Receipt", ct);
+                        if (receiptTranche is not null)
+                        {
+                            var m1Ok = await db.PaymentInstructions.AsNoTracking().AnyAsync(i =>
+                                i.TrancheId == receiptTranche.PaymentRecordId
+                                && i.InstructionType == "Disbursement"
+                                && i.Status == "Succeeded"
+                                && i.BatchAccountId == instruction.BatchAccountId
+                                && i.Amount == receiptTranche.PlannedAmount, ct);
+                            if (!m1Ok)
+                                throw new BusinessRuleException("payment.m1_not_succeeded",
+                                    "Chưa thể gửi lệnh mốc 2 vì lệnh giải ngân mốc 1 chưa xác nhận chuyển tiền thành công.");
+
+                            var stockEvIds = await db.BoxAssignments.AsNoTracking()
+                                .Where(a => a.BatchId == batch.BatchId && a.Reason == "Stock" && a.LeaveReason != "Returned" && a.EvidenceId != null)
+                                .Select(a => a.EvidenceId!.Value).Distinct().ToListAsync(ct);
+                            var badM1Ev = await db.Evidences.AsNoTracking().AnyAsync(e =>
+                                e.BatchId == batch.BatchId
+                                && (e.ReviewStatus == "Rejected" || e.ReviewStatus == "Flagged")
+                                && (e.ReleasedForTrancheId == receiptTranche.PaymentRecordId || stockEvIds.Contains(e.EvidenceRecordId)), ct);
+                            if (badM1Ev)
+                                throw new BusinessRuleException("payment.m1_evidence_rejected",
+                                    "Bằng chứng ảnh thả của mốc 1 bị từ chối hoặc gắn cờ; cần Admin đối soát trước khi gửi lệnh mốc 2.");
+                        }
+
+                        var payables = await SupplierPayableService.EvaluateBatchPayablesAsync(db, batch.BatchId, sendNow, ct);
+                        if (payables.HasBlockingOverdue)
+                            throw new BusinessRuleException("payment.payable_overdue",
+                                payables.OverdueWithPendingProofCount > 0
+                                    ? $"Còn {payables.OverdueRemainingVnd:N0} đ công nợ quá hạn, chờ Admin xác minh chứng từ trả vựa."
+                                    : $"Còn {payables.OverdueRemainingVnd:N0} đ công nợ nhà cung cấp quá hạn chưa thanh toán đủ hoặc gia hạn hợp lệ.");
+                    }
+                }
+            }
 
             var payout = await ResolvePayoutAsync(instruction, ct);
             if (payout is null && instruction.InstructionType is not ("Refund" or "TaxPayment" or "PlatformFee" or "Commission"))

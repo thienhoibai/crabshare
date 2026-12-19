@@ -250,7 +250,7 @@ public class DisbursementDatabaseTests(FundingDatabaseFixture fixture) : IClassF
         Assert.Equal(HttpStatusCode.BadRequest, (await admin.PostAsJsonAsync($"/api/admin/tranches/{second.TrancheId}/block", new { reason = "" })).StatusCode);
 
         // Người nuôi bổ sung rồi xin lại; admin dừng chi
-        (await owner.PostAsync($"/api/batches/{code}/tranches/2/request", null)).EnsureSuccessStatusCode();
+        (await owner.PostAsJsonAsync($"/api/batches/{code}/tranches/2/request", new { explanationNote = "Đã bổ sung ảnh hộp nuôi tuần này theo yêu cầu." })).EnsureSuccessStatusCode();
         var blocked = (await (await admin.PostAsJsonAsync($"/api/admin/tranches/{second.TrancheId}/block", new { reason = "Không giải trình được" }))
             .Content.ReadFromJsonAsync<TrancheResponse>())!;
         Assert.Equal("Blocked", blocked.Status);
