@@ -48,7 +48,8 @@ export function StationWorkPicker({ station, url, current, batches, onChanged }:
       <span className="ga-tag">{station.deviceCode}</span>
     </div>
     {modeButtons}
-    {mode === 'Grading' && <><h3>Chọn lô để phân hạng</h3>
+    {mode === 'Grading' && <><h3>Chọn lô thử nghiệm</h3>
+    <p>Cân phân hạng lô bán do nhân viên kiểm phẩm thực hiện tại trại. Ở đây bạn chỉ chạy lô thử để kiểm tra trạm.</p>
     <div className="ga-batch-grid">{batches.map(b =>
       <div key={b.batchCode} className="ga-batch-item">
         <div><div className="ga-batch-meta"><span className="ga-tag ga-tag--good">{label('batch', b.status)}</span>
@@ -59,7 +60,7 @@ export function StationWorkPicker({ station, url, current, batches, onChanged }:
             <Scale size={14} /> Chọn lô &amp; vào trạm cân →
           </button></div>
       </div>)}</div>
-    {!batches.length && <p>Chưa có lô đủ điều kiện phân hạng.</p>}</>}
+    {!batches.length && <p>Chưa có lô thử nghiệm. Tạo trong mục Công cụ tại trạm bên dưới.</p>}</>}
     {mode === 'Intake' && <><h3>Chọn phiếu nhập cua</h3>
       <QueryView query={receipts}>{items => items.length ? <div className="ga-batch-grid">{items.map(r =>
         <div key={r.receiptNo} className="ga-batch-item"><h3>Lô {r.batchCode}</h3><p>Phiếu nhập {r.receiptNo}</p>

@@ -65,20 +65,17 @@ void main() {
     expect(tester.takeException(), isNull);
   });
 
-  testWidgets('no orders: one empty state that points to the Lô tab', (tester) async {
+  testWidgets('no orders: one empty state that points to the Mua cua tab', (tester) async {
     _tallPhone(tester);
     final h = CustomerHarness();
-    h.repository.batches = [openBatchJson()];
-
     await tester.pumpWidget(h.app(Routes.customerOrders));
     await tester.pumpAndSettle();
 
-    expect(find.text('Bạn chưa có đơn đặt trước nào'), findsOneWidget);
+    expect(find.text('Bạn chưa có đơn hàng nào'), findsOneWidget);
     expect(find.text('Cần làm'), findsNothing);
-    await tester.tap(find.text('Xem Lô đang nhận đặt trước'));
+    await tester.tap(find.text('Xem cua đang bán'));
     await tester.pumpAndSettle();
-    expect(find.text('Lô nhận đặt trước'), findsOneWidget);
-    expect(find.text('Cua thịt thu mua Năm Căn'), findsOneWidget);
+    expect(find.text('Cua đang bán'), findsOneWidget);
   });
 
   testWidgets('order waiting for the deposit: amount, transfer reference, pay on the web', (tester) async {

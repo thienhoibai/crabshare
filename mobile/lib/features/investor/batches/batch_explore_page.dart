@@ -13,9 +13,9 @@ import '../../../shared/widgets/nav_shell.dart';
 import '../data/batch_repository.dart';
 import '../widgets/investor_ui.dart';
 
-enum _Filter { all, funding, preorder }
+enum _Filter { all, funding }
 
-/// Tab "Lô": các Lô đang gọi vốn hoặc nhận đặt trước. Hai hàng chip lọc: việc muốn làm và loại cua.
+/// Tab "Lô": các Lô đang mở. Hai hàng chip lọc: việc muốn làm và loại cua.
 class BatchExplorePage extends ConsumerStatefulWidget {
   const BatchExplorePage({super.key});
 
@@ -49,7 +49,7 @@ class _BatchExplorePageState extends ConsumerState<BatchExplorePage> {
                   Text('Lô đang mở', style: Theme.of(context).textTheme.headlineMedium),
                   const SizedBox(height: 12),
                   PillTabs<_Filter>(
-                    items: const [(_Filter.all, 'Tất cả'), (_Filter.funding, 'Gọi vốn'), (_Filter.preorder, 'Đặt trước')],
+                    items: const [(_Filter.all, 'Tất cả'), (_Filter.funding, 'Gọi vốn')],
                     value: _filter,
                     onChanged: (value) => setState(() => _filter = value),
                   ),
@@ -75,7 +75,6 @@ class _BatchExplorePageState extends ConsumerState<BatchExplorePage> {
                           switch (_filter) {
                             _Filter.all => true,
                             _Filter.funding => b.isFunding,
-                            _Filter.preorder => b.takesPreorders(),
                           })
                         b,
                   ];
@@ -194,7 +193,7 @@ class BatchCard extends StatelessWidget {
                     runSpacing: 2,
                     children: [
                       Text(
-                        'Đặt trước: ${formatCount(b.depositedPreorderCrabs)} / ${formatCount(b.sellableCrabs)} con',
+                        'Đã bao tiêu: ${formatCount(b.depositedPreorderCrabs)} / ${formatCount(b.sellableCrabs)} con',
                         style: const TextStyle(fontWeight: FontWeight.w600, fontSize: 13),
                       ),
                       if (priceRange != null) Text(priceRange, style: text.bodySmall),

@@ -16,7 +16,7 @@ const SECTIONS: { title: string; body: (string | string[])[] }[] = [
   {
     title: '2. Tài khoản và vai trò',
     body: [
-      'Bạn đăng ký là Khách hàng (đặt trước cua) hoặc Nhà đầu tư (góp vốn vào lô). Vai trò Hộ nuôi, Kiểm phẩm viên và Quản trị viên do CrabShare cấp sau khi xét duyệt, không tự đăng ký.',
+      'Bạn đăng ký là Khách hàng (mua cua đã thu hoạch) hoặc Nhà đầu tư (góp vốn vào lô). Vai trò Hộ nuôi, Kiểm phẩm viên và Quản trị viên do CrabShare cấp sau khi xét duyệt, không tự đăng ký.',
       [
         'Cung cấp thông tin trung thực, chính xác, đầy đủ và cập nhật khi có thay đổi.',
         'Mỗi tài khoản do một người dùng; bạn tự bảo mật mật khẩu và chịu trách nhiệm cho hoạt động dưới tài khoản của mình. Hãy báo ngay cho chúng tôi nếu nghi ngờ bị lộ.',
@@ -48,7 +48,8 @@ const SECTIONS: { title: string; body: (string | string[])[] }[] = [
       [
         'Góp vốn có rủi ro, kể cả mất một phần hoặc toàn bộ vốn góp. CrabShare không cam kết hay công bố mức sinh lời kỳ vọng; hệ thống chỉ hiển thị số liệu thực: vốn, chi phí chuẩn, doanh thu thực thu và quyết toán.',
         'Khoản góp chỉ được xác nhận khi bạn thanh toán đủ và hoàn tất ký thỏa thuận theo thứ tự. Nếu đến hạn mà thiếu thanh toán hoặc chữ ký, khoản góp bị loại và số tiền đã nộp được hoàn lại.',
-        'Sau khi được xác nhận, bạn không thể tự rút vốn. Nếu lô không đủ điều kiện mở (vốn tối thiểu, tỷ lệ đặt trước tối thiểu), toàn bộ khoản góp được hoàn tự động theo quy tắc của lô. Phần vốn không đủ mua trọn một con cua được hoàn theo tỷ lệ.',
+        'Sau khi được xác nhận, bạn không thể tự rút vốn. Nếu lô không đủ điều kiện mở (vốn tối thiểu, tỷ lệ bao tiêu tối thiểu nếu có), toàn bộ khoản góp được hoàn tự động theo quy tắc của lô. Phần vốn không đủ mua trọn một con cua được hoàn theo tỷ lệ.',
+        'Bạn được đặt mua trước (bao tiêu) cua của chính Lô mình đã góp vốn. Tiền cọc là tiền giữ hộ, tách biệt với vốn góp. Huỷ trước khi Lô mở thì được hoàn đủ cọc; Lô đã mở mà huỷ, từ chối nhận hàng hoặc không trả phần còn lại thì có thể mất cọc.',
         'Vốn được giải ngân cho Hộ nuôi theo mốc có kiểm chứng và được Quản trị viên duyệt; bạn xem được số vốn đã góp, đã giải ngân và đang giữ.',
         'Lợi nhuận chia sẻ được tính từ Quỹ doanh thu sau khi trừ phí nền tảng và chi phí khấu trừ đã chọn trong thỏa thuận trước khi mở góp vốn. Nếu lỗ, bạn chịu lỗ tối đa bằng số vốn đã góp, không phải góp thêm vốn và lỗ không chuyển sang lô khác.',
         'Bạn có 7 ngày để phản hồi bản quyết toán được công bố. Bản quyết toán sau khi được duyệt là bất biến.',
@@ -60,12 +61,12 @@ const SECTIONS: { title: string; body: (string | string[])[] }[] = [
     title: '6. Điều khoản dành cho Khách hàng',
     body: [
       [
-        'Bạn đặt trước theo quy cách (loại, kích cỡ, hạng, tình trạng), không chọn hộp hay từng con cua. Đơn có thể chia thành nhiều đợt giao; tổng các đợt bằng đúng số lượng của dòng hàng.',
+        'Bạn mua cua theo quy cách (loại, kích cỡ, hạng, tình trạng), không chọn hộp hay từng con cua. Đặt mua trước khi thu hoạch chỉ dành cho nhà đầu tư của Lô. Đơn có thể chia thành nhiều đợt giao; tổng các đợt bằng đúng số lượng của dòng hàng.',
         'Đơn chỉ được giữ chỗ khi đã đặt cọc đúng hạn. Tiền cọc là tiền giữ hộ, không phải doanh thu; đơn quá hạn chưa cọc sẽ bị hủy và hàng được nhả lại, khoản cọc đến muộn được hoàn.',
         'Giá khóa theo từng quy cách và khối lượng thực tế được cân hai lần (khi xuất và khi nhận). Số dư mỗi đợt bằng giá trị hàng được chấp nhận trừ phần cọc tương ứng; nếu âm, phần dư được hoàn.',
         'Từ chối nhận hàng hoặc không thanh toán số dư có thể dẫn tới mất cọc và hàng được bán lại theo hóa đơn.',
         'Khiếu nại phải gửi trong mặc định 72 giờ kể từ khi nhận, kèm bằng chứng chụp trong ứng dụng. Hộ nuôi phản hồi trong 48 giờ; quá hạn vụ việc chuyển Quản trị viên quyết định.',
-        'Hộ nuôi và các bên liên quan không được đặt hàng chính lô của mình. Nhà đầu tư có thể mua với tư cách Khách hàng; tiền cọc luôn tách biệt với vốn góp.',
+        'Hộ nuôi và các bên liên quan không được đặt hàng chính lô của mình. Nhà đầu tư vẫn có thể mua cua đã thu hoạch với tư cách Khách hàng.',
       ],
     ],
   },

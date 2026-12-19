@@ -19,7 +19,7 @@ import PasswordInput from '../auth/PasswordInput'
 import './profile.css'
 
 export const ROLE_META: Record<Role, { label: string; tone: Tone; description: string }> = {
-  Customer: { label: 'Khách hàng B2B', tone: 'info', description: 'Đặt trước theo quy cách, nhận giao theo đợt và nghiệm thu.' },
+  Customer: { label: 'Khách hàng B2B', tone: 'info', description: 'Mua cua đã thu hoạch, nhận hàng và nghiệm thu.' },
   Investor: { label: 'Nhà đầu tư', tone: 'gold', description: 'Góp vốn lô P, ký hợp đồng điện tử và nhận chi trả quyết toán.' },
   OperatorMember: { label: 'Người nuôi', tone: 'ok', description: 'Vận hành trại RAS, quản lý lô nuôi, trạm đo và giao hàng.' },
   QcInspector: { label: 'Nhân viên kiểm phẩm', tone: 'info', description: 'Kiểm đầu vào, duyệt phân hạng độc lập và thăm trại giữa vụ.' },

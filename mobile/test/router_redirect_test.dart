@@ -44,6 +44,9 @@ void main() {
   test('người có nhiều vai vào được từng khu của mình', () {
     final both = _as([Roles.investor, Roles.customer]);
     expect(redirectFor(both, Routes.customerOrders), isNull);
+    // Nhà đầu tư mở được một đơn bao tiêu của mình, nhưng không vào danh sách đơn của khu khách hàng.
+    expect(redirectFor(_as([Roles.investor]), Routes.customerOrder('OD1')), isNull);
+    expect(redirectFor(_as([Roles.investor]), Routes.customerOrders), Routes.investorHome);
     expect(redirectFor(both, Routes.investorHome), isNull);
     expect(areasFor(both.user!).map((a) => a.$2), [Routes.investorHome, Routes.customerOrders]);
   });

@@ -166,6 +166,7 @@ class _Shortcuts extends StatelessWidget {
         Expanded(child: CategoryChip(icon: icon, label: label, selected: false, onTap: () => context.push(path)));
     return Row(
       children: [
+        chip(Icons.shopping_bag_outlined, 'Bao tiêu', Routes.investorOfftake),
         chip(Icons.draw_outlined, 'Hợp đồng', InvestorRoutes.contracts),
         chip(Icons.how_to_vote_outlined, 'Biểu quyết', InvestorRoutes.votes),
         chip(Icons.receipt_long_outlined, 'Quyết toán', InvestorRoutes.settlements),

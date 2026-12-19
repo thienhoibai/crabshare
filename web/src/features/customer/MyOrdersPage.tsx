@@ -1,6 +1,6 @@
-/* /customer — Đơn đặt trước và việc khách cần xử lý. */
-import { useState } from 'react'
-import { ChevronLeft, ChevronRight, Sprout } from '../../shared/ui/icons'
+/* /customer — Đơn của khách và việc cần xử lý. */
+import { useState, type ReactNode } from 'react'
+import { ChevronLeft, ChevronRight, ShoppingBag } from '../../shared/ui/icons'
 import type { PreorderLineResponse, PreorderResponse } from '../../shared/api/api.gen'
 import {
   Money, OpBadge, OpEmpty, OpHeading, OpPanel, OpTabs, QueryView, StatusBadge, formatDate, label,
@@ -44,7 +44,7 @@ function OrderRow({ order }: { order: PreorderResponse }) {
           {order.deliveryAddress && <small><span>Giao tới</span> {order.deliveryAddress}</small>}
           <div className="customer-order-row__state">
             {customStatus ? <OpBadge tone={direct && order.status === 'Confirmed' ? 'info' : 'mute'}>{status}</OpBadge> : <StatusBadge kind="order" value={order.status} />}
-            <small>{direct ? 'Mua trực tiếp' : 'Đặt trước'} · Mã đơn {order.orderNo}</small>
+            <small>{direct ? 'Mua trực tiếp' : 'Bao tiêu'} · Mã đơn {order.orderNo}</small>
           </div>
         </div>
         <dl className="customer-order-row__facts">
@@ -67,27 +67,17 @@ function OrderRow({ order }: { order: PreorderResponse }) {
   )
 }
 
-export default function MyOrdersPage() {
+/** Danh sách đơn, dùng chung với mục Bao tiêu của cổng nhà đầu tư. */
+export function OrdersBoard({ empty }: { empty: ReactNode }) {
   const [page, setPage] = useState(1)
   const [picked, setPicked] = useState<Filter | null>(null)
   const orders = useMyOrders(page)
 
   return (
-    <>
-      <OpHeading
-        title="Đơn của tôi"
-        action={orders.data && orders.data.total > 0 ? <a className="rd-btn rd-btn--ghost" href="/customer/batches"><Sprout size={17} /> Xem Lô nhận đặt trước</a> : undefined}
-      />
       <QueryView query={orders}>
         {(data) => {
           if (data.total === 0) {
-            return (
-              <OpPanel>
-                <OpEmpty title="Bạn chưa có đơn hàng nào">
-                  <a className="rd-btn rd-btn--primary" href="/customer/batches">Xem Lô nhận đặt trước</a>
-                </OpEmpty>
-              </OpPanel>
-            )
+            return <OpPanel>{empty}</OpPanel>
           }
           const isOpen = (o: PreorderResponse) => OPEN_ORDER.includes(o.status) && !resaleHoldExpired(o)
           const open = data.items.filter(isOpen)
@@ -125,6 +115,15 @@ export default function MyOrdersPage() {
           )
         }}
       </QueryView>
+  )
+}
+
+export default function MyOrdersPage() {
+  const buy = <a className="rd-btn rd-btn--primary" href="/customer/direct-sales"><ShoppingBag size={17} /> Xem cua đang bán</a>
+  return (
+    <>
+      <OpHeading title="Đơn của tôi" action={buy} />
+      <OrdersBoard empty={<OpEmpty title="Bạn chưa có đơn hàng nào" />} />
     </>
   )
 }

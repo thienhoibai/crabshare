@@ -4,12 +4,12 @@
 import { useState } from 'react'
 import { Ban, RefreshCw, Ruler, Scale } from '../../../shared/ui/icons'
 import type {
-  BatchResponse, CrabUnitResponse, DeviceResponse, GradeDecisionResponse, MeasurementValuesRequest, OpenSessionRequest, PagedResultOfSessionResponse,
+  BatchResponse, CrabUnitResponse, GradeDecisionResponse, MeasurementValuesRequest, OpenSessionRequest, PagedResultOfSessionResponse,
   SessionMeasurementsResponse, SessionResponse,
 } from '../../../shared/api/api.gen'
 import { errorMessage, http } from '../../../shared/api/http'
 import {
-  AuthImage, Checkbox, DecimalInput, Field, OpBadge, OpBtn, OpNote, OpConfirm, OpFlow, OpKv, OpMore, OpPanel, OpTable, QueryView, Select, StatusBadge,
+  AuthImage, DecimalInput, Field, OpBadge, OpBtn, OpNote, OpConfirm, OpFlow, OpKv, OpMore, OpPanel, OpTable, QueryView, Select, StatusBadge,
   formatDateTime, label, useGet, useSend, type FlowStep,
 } from '../../../shared/ui/console'
 import { enc, fmtNum } from './common'
@@ -17,59 +17,49 @@ import './sales.css'
 import { useSizeName } from '../../../shared/api/useSizeName'
 import { belowReason, fmtC, qualityAxis } from '../../../shared/harvest/quality'
 
-/** Lý do giữ lại mà người nuôi tự gỡ được bằng thước kẹp. */
+/** Lý do giữ lại gỡ được bằng thước kẹp. */
 const CALIPER_HOLDS = ['CaliperRequired', 'ImageQuality', 'LowConfidence']
 
-/** Chọn cua và mở lượt đo. Mặc định đo bằng trạm; đo tay và đổi trạm nằm trong "Tuỳ chọn thêm". */
-export function OpenSessionForm({ batch, measured, onOpened }: {
-  batch: BatchResponse
+/** Chọn cua và mở lượt đo tay bằng cân và thước kẹp, dùng khi trại chưa có trạm hoặc trạm hỏng. */
+export function ManualSessionForm({ batch, measured, onOpened }: {
+  batch: Pick<BatchResponse, 'batchCode' | 'hasHolding'>
   /** Mã các con đã có đề xuất phân hạng hiện hành. */
   measured: Set<string>
   onOpened: (sessionNo: string) => void
 }) {
   const crabs = useGet<CrabUnitResponse[]>(`/api/batches/${enc(batch.batchCode)}/crab-units`, { status: batch.hasHolding ? 'Holding' : 'Received' })
   const openList = useGet<PagedResultOfSessionResponse>(`/api/batches/${enc(batch.batchCode)}/measurement-sessions`, { status: 'Open', pageSize: 100 })
-  const devices = useGet<DeviceResponse[]>('/api/operators/me/devices')
-  const stations = (devices.data ?? []).filter((d) => d.deviceType === 'Station' && d.status !== 'Removed')
-  const [byHand, setByHand] = useState(false)
-  const [station, setStation] = useState('')
   const [crabCode, setCrabCode] = useState('')
   const [switching, setSwitching] = useState(false)
   const [switchError, setSwitchError] = useState<unknown>(null)
   const open = useSend<SessionResponse, OpenSessionRequest>('post', '/api/measurement-sessions', {
     onSuccess: (s) => { setCrabCode(''); onOpened(s.sessionNo) },
   })
-  const noStation = devices.isSuccess && stations.length === 0
-  const manual = byHand || noStation
-  const stationCode = station || stations[0]?.deviceCode || ''
   const openOf = new Map((openList.data?.items ?? []).map((s) => [s.crabCode, s]))
   const sorted = [...(crabs.data ?? [])].sort((a, b) => Number(measured.has(a.crabCode)) - Number(measured.has(b.crabCode)))
-  // Mặc định chọn sẵn con kế tiếp chưa đo và chưa có lượt mở; người nuôi vẫn đổi được.
+  // Mặc định chọn sẵn con kế tiếp chưa đo và chưa có lượt mở; vẫn đổi được.
   const next = sorted.find((c) => !measured.has(c.crabCode) && !openOf.has(c.crabCode))?.crabCode ?? ''
   const chosen = crabCode || next
   const existing = chosen ? openOf.get(chosen) : undefined
-  const sameWay = !!existing && (manual ? existing.procedure === 'Manual' : existing.procedure === 'Station' && existing.stationCode === stationCode)
-  const target = manual ? 'đo tay' : `trạm ${stationCode}`
-  const valid = !!chosen && (manual || !!stationCode)
+  const atStation = existing?.procedure === 'Station'
   const busy = open.isPending || switching
-  const request: OpenSessionRequest = { crabCode: chosen, procedure: manual ? 'Manual' : 'Station', stationCode: manual ? null : stationCode }
 
   const submit = async () => {
-    if (!valid || busy) return
-    if (existing && sameWay) { setCrabCode(''); onOpened(existing.sessionNo); return }
+    if (!chosen || busy) return
+    if (existing && !atStation) { setCrabCode(''); onOpened(existing.sessionNo); return }
     if (existing) {
-      // Đổi cách đo: huỷ lượt đang mở của con này rồi mở lượt mới bằng trạm hoặc đo tay đã chọn.
+      // Đổi cách đo: huỷ lượt đang chờ ở trạm của con này rồi mở lượt đo tay.
       setSwitching(true)
       setSwitchError(null)
       try { await http.post(`/api/measurement-sessions/${enc(existing.sessionNo)}/cancel`) } catch (e) { setSwitchError(e); return } finally { setSwitching(false) }
     }
-    open.mutate(request)
+    open.mutate({ crabCode: chosen, procedure: 'Manual', stationCode: null })
   }
 
   return (
     <form className="op-form" onSubmit={(e) => { e.preventDefault(); void submit() }}>
       <Field label={`Con cua cần đo (còn ${sorted.filter((c) => !measured.has(c.crabCode)).length} con chưa đo)`}
-        hint={noStation ? 'Chưa có trạm đo, sẽ đo tay' : crabCode ? undefined : next ? 'Đã chọn sẵn con kế tiếp chưa đo, có thể đổi.' : undefined}>
+        hint={!crabCode && next ? 'Đã chọn sẵn con kế tiếp chưa đo, có thể đổi.' : undefined}>
         <Select value={chosen} onChange={(e) => setCrabCode(e.target.value)} required>
           <option value="">Chọn mã cua</option>
           {sorted.map((c) => (
@@ -79,29 +69,13 @@ export function OpenSessionForm({ batch, measured, onOpened }: {
           ))}
         </Select>
       </Field>
-      {existing && !sameWay && <OpNote tone="warn">
-        Con {existing.crabCode} đang có lượt đo {existing.procedure === 'Manual' ? 'tay' : `ở trạm ${existing.stationCode ?? ''}`}. Bấm nút dưới để huỷ lượt đó và đo bằng {target}.
+      {atStation && <OpNote tone="warn">
+        Con {existing.crabCode} đang có lượt đo ở trạm {existing.stationCode ?? ''}. Bấm nút dưới để huỷ lượt đó và đo tay.
       </OpNote>}
       {switchError != null && <OpNote tone="danger">Không huỷ được lượt đang mở: {errorMessage(switchError)}</OpNote>}
-      <OpBtn type="submit" full disabled={!valid || busy}>
-        <Scale size={17} /> {busy ? 'Đang mở…'
-          : existing ? (sameWay ? 'Tiếp tục lượt đo đang mở' : `Chuyển lượt đo sang ${target}`)
-          : manual ? 'Mở lượt đo tay' : `Mở lượt đo ở trạm ${stationCode}`}
+      <OpBtn type="submit" full disabled={!chosen || busy}>
+        <Scale size={17} /> {busy ? 'Đang mở…' : existing ? (atStation ? 'Chuyển sang đo tay' : 'Tiếp tục lượt đo đang mở') : 'Mở lượt đo tay'}
       </OpBtn>
-      {!noStation && (
-        <OpMore label="Tuỳ chọn thêm" defaultOpen={byHand}>
-          <div className="op-form">
-            {stations.length > 1 && !byHand && (
-              <Field label="Trạm đo">
-                <Select value={stationCode} onChange={(e) => setStation(e.target.value)}>
-                  {stations.map((d) => <option key={d.deviceCode} value={d.deviceCode}>{d.deviceCode} · {label('device', d.status)}</option>)}
-                </Select>
-              </Field>
-            )}
-            <Checkbox checked={byHand} onChange={setByHand}>Đo tay bằng cân và thước kẹp</Checkbox>
-          </div>
-        </OpMore>
-      )}
     </form>
   )
 }
@@ -149,7 +123,7 @@ function Result({ d, weightG, crabType }: { d: GradeDecisionResponse; weightG: n
 }
 
 /** Kết quả của một lượt đo; tự hỏi lại khi còn chờ trạm. */
-export function SessionView({ sessionNo, roe, crabType, onClose }: { sessionNo: string; /** Cua gạch cần thêm số đo dải mép khi soi đỏ. */ roe: boolean; crabType?: string; onClose: () => void }) {
+export function SessionView({ sessionNo, roe, crabType, readOnly = false, onClose }: { sessionNo: string; /** Người nuôi chỉ xem; nhập số đo, huỷ lượt là việc của nhân viên kiểm phẩm. */ readOnly?: boolean; /** Cua gạch cần thêm số đo dải mép khi soi đỏ. */ roe: boolean; crabType?: string; onClose: () => void }) {
   const path = `/api/measurement-sessions/${enc(sessionNo)}`
   const data = useGet<SessionMeasurementsResponse>(`${path}/measurements`, undefined, {
     refetchInterval: (q) => (waitingFor(q.state.data?.session.status) ? 4000 : false),
@@ -162,7 +136,7 @@ export function SessionView({ sessionNo, roe, crabType, onClose }: { sessionNo: 
     <QueryView query={data}>
       {({ session: s, values, inferences, decision }) => {
         const manual = s.procedure === 'Manual'
-        const canEnter = manual ? s.status === 'Open' || s.status === 'Measured' : s.status === 'Measured'
+        const canEnter = !readOnly && (manual ? s.status === 'Open' || s.status === 'Measured' : s.status === 'Measured')
         const needCaliper = !!decision && decision.holdReasons.some((r) => CALIPER_HOLDS.includes(r))
         const form = <ManualValuesForm key={`${s.sessionNo}-${values.length}`} session={s} roe={roe} />
         return (
@@ -219,7 +193,7 @@ export function SessionView({ sessionNo, roe, crabType, onClose }: { sessionNo: 
               </OpMore>
             )}
 
-            {waitingFor(s.status) && (
+            {!readOnly && waitingFor(s.status) && (
               <div className="op-formfoot">
                 {s.status === 'Received' && <OpBtn sm variant="ghost" onClick={() => reprocess.mutate()} disabled={reprocess.isPending}><RefreshCw size={15} /> Xử lý lại</OpBtn>}
                 {s.status === 'Open' && <OpBtn sm variant="ghost" onClick={() => { cancel.reset(); setCancelling(true) }}><Ban size={15} /> Huỷ lượt đo</OpBtn>}

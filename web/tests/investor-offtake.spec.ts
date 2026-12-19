@@ -1,16 +1,25 @@
+/* /investor/offtake — nhà đầu tư đặt mua trước (bao tiêu) cua của Lô mình đã góp vốn, tới bước chuyển cọc qua VietQR. */
 import { confirmDeliveryPin } from './support/deliveryPin'
-/* /customer/preorders/:code — khách đặt trước theo quy cách ở một Lô, tới bước chuyển cọc qua VietQR. */
+/* /investor/offtake/:code — khách đặt trước theo quy cách ở một Lô, tới bước chuyển cọc qua VietQR. */
 import type { PreorderRequest, SimulatePaymentRequest, WebhookResult } from '../src/shared/api/api.gen'
 import { aside, dateFromNow, expect, reply, signIn, test, vnd, type Api, type Page } from './support/app'
 import { depositRequest, mockCustomer, noDeliveries, orderDeposited, orderPending, sites } from './support/customer'
-import { party } from './support/investor'
-import { availabilityP, batchP, batchPNoOffers, explorePage } from './support/public'
+import { mockInvestor, party, portfolioItems, portfolioPage } from './support/investor'
+import { availabilityP, batchP } from './support/public'
 
-const URL = `/customer/preorders/${batchP.batchCode}`
-const submit = (page: Page) => aside(page).getByRole('button', { name: 'Đặt trước' })
+const URL = `/investor/offtake/${batchP.batchCode}`
+const submit = (page: Page) => aside(page).getByRole('button', { name: 'Đặt bao tiêu' })
+
+/** Nhà đầu tư đã góp vốn vào Lô đang gọi vốn. */
+function mockOfftake(api: Api) {
+  mockInvestor(api)
+  mockCustomer(api)
+  const item = portfolioItems[1]
+  api.get('/api/investor/portfolio', portfolioPage([{ ...item, confirmedAmount: 20_000_000, batch: { ...item.batch, code: batchP.batchCode, title: batchP.title, status: 'Funding' } }]))
+}
 
 test('giao xa cho phép chia đợt không bị chặn tiền tối thiểu và yêu cầu cam kết khi giao xa', async ({ page, api }) => {
-  mockCustomer(api)
+  mockOfftake(api)
   api.get(`/api/batches/${batchP.batchCode}/availability`, {
     ...availabilityP, minOrderCrabs: 10,
     specs: [{ ...availabilityP.specs[0], pricePerKg: 400_000, conversionWeightG: 300 }],
@@ -18,7 +27,7 @@ test('giao xa cho phép chia đợt không bị chặn tiền tối thiểu và 
   api.get(`/api/batches/${batchP.batchCode}/delivery-area`, {
     distanceKm: 300, deliveryRadiusKm: 300, longDistance: true, hasCoordinates: true, exceedsDeliveryLimit: false,
   })
-  await signIn(page, 'Customer')
+  await signIn(page, 'Investor')
   await page.goto(URL)
   await page.getByLabel('Số con Cua gạch L hạng A', { exact: true }).fill('10')
   await expect(submit(page)).toBeEnabled()
@@ -32,12 +41,12 @@ test('giao xa cho phép chia đợt không bị chặn tiền tối thiểu và 
 })
 
 test('phần lẻ cuối lô: máy chủ hạ mức tối thiểu còn 4 con thì phải mua đủ cả 4', async ({ page, api }) => {
-  mockCustomer(api)
+  mockOfftake(api)
   api.get(`/api/batches/${batchP.batchCode}/availability`, {
     ...availabilityP, remainingCrabs: 4, minOrderCrabs: 4,
     specs: [{ ...availabilityP.specs[0], remaining: 4 }],
   })
-  await signIn(page, 'Customer')
+  await signIn(page, 'Investor')
   await page.goto(URL)
   const count = page.getByLabel('Số con Cua gạch L hạng A', { exact: true })
   await count.fill('3')
@@ -58,85 +67,75 @@ test('chuyển sai số tiền cọc thì trang QR báo khoản đang chờ hoà
 })
 
 test('chưa phải phần lẻ cuối thì đơn dưới số con tối thiểu không đặt được', async ({ page, api }) => {
-  mockCustomer(api)
+  mockOfftake(api)
   api.get(`/api/batches/${batchP.batchCode}/availability`, {
     ...availabilityP, remainingCrabs: 4, minOrderCrabs: 10,
     specs: [{ ...availabilityP.specs[0], remaining: 4 }],
   })
-  await signIn(page, 'Customer')
+  await signIn(page, 'Investor')
   await page.goto(URL)
   await expect(page.getByText('Số lượng còn lại chưa đủ cho đơn tối thiểu 10 con.')).toBeVisible()
 })
 
 async function open(page: Page, api: Api) {
-  mockCustomer(api)
-  await signIn(page, 'Customer')
+  mockOfftake(api)
+  await signIn(page, 'Investor')
   await page.goto(URL)
-  await expect(page.getByRole('heading', { name: 'Đặt trước', level: 1 })).toBeVisible()
+  await expect(page.getByRole('heading', { name: 'Đặt bao tiêu', level: 1 })).toBeVisible()
 }
 
-test('chọn lô và đặt trước trong cổng khách hàng', async ({ page, api }) => {
-  mockCustomer(api)
+test('mục Bao tiêu của nhà đầu tư: chọn Lô đã góp vốn, đặt rồi theo dõi đơn ngay trong cổng', async ({ page, api }) => {
+  mockOfftake(api)
+  await signIn(page, 'Investor')
+  await page.goto('/investor')
+  const menu = page.getByRole('navigation', { name: 'Menu Nhà đầu tư' })
+  const link = menu.getByRole('link', { name: 'Bao tiêu', exact: true })
+  await link.click()
+  await expect(page).toHaveURL(/\/investor\/offtake$/)
+  await expect(link).toHaveAttribute('aria-current', 'page')
+  await expect(page.getByText('Còn 400 con')).toBeVisible()
+  expect(api.sent('GET', '/api/preorders')[0].query).toMatchObject({ kind: 'Offtake' })
+  await expect(page.getByRole('link', { name: new RegExp(orderPending.orderNo) }).first()).toHaveAttribute('href', new RegExp(`^/investor/offtake/orders/${orderPending.orderNo}`))
+
+  await page.getByRole('link', { name: `Đặt bao tiêu ${batchP.title}` }).click()
+  await expect(page).toHaveURL(new RegExp(`${URL}$`))
+  await expect(link).toHaveAttribute('aria-current', 'page')
+  await expect(page.getByRole('heading', { name: 'Quy cách và số lượng' })).toBeVisible()
+  await expect(aside(page)).toContainText('Huỷ trước khi Lô mở thì được hoàn đủ cọc')
+})
+
+test('chưa góp vốn vào Lô nào thì mục Bao tiêu dẫn sang Lô đang gọi vốn, mở thẳng form cũng không đặt được', async ({ page, api }) => {
+  mockOfftake(api)
+  api.get('/api/investor/portfolio', portfolioPage([]))
+  await signIn(page, 'Investor')
+  await page.goto('/investor/offtake')
+  await expect(page.getByText('Chưa có Lô nào để bao tiêu')).toBeVisible()
+  await expect(page.getByRole('main').getByRole('link', { name: 'Xem Lô đang gọi vốn' })).toHaveAttribute('href', '/investor/batches')
+  await page.goto(URL)
+  await expect(page.getByText('Góp vốn vào Lô này trước, rồi bạn mới bao tiêu được cua của Lô.')).toBeVisible()
+  await expect(page.getByRole('button', { name: 'Đặt bao tiêu' })).toHaveCount(0)
+})
+
+test('cổng khách hàng không còn phần đặt trước, đường dẫn cũ chuyển sang chỗ mới', async ({ page, api }) => {
+  mockOfftake(api)
+  api.get('/api/customer/resales', [])
   await signIn(page, 'Customer')
   await page.goto('/customer')
   const menu = page.getByRole('navigation', { name: 'Menu Khách hàng' })
-  const catalog = menu.getByRole('link', { name: 'Lô nhận đặt trước' })
-  await catalog.click()
-  await expect(page).toHaveURL(/\/customer\/batches$/)
-  await expect(catalog).toHaveAttribute('aria-current', 'page')
-  await expect(page.getByRole('link', { name: batchPNoOffers.title })).toHaveCount(0)
-
-  await page.getByRole('link', { name: batchP.title }).click()
-  await expect(page).toHaveURL(new RegExp(`/customer/batches/${batchP.batchCode}$`))
-  await expect(catalog).toHaveAttribute('aria-current', 'page')
-  await expect(page.getByText('Đơn tối thiểu 20 con')).toBeVisible()
-  await expect(page.getByText('Đặt cọc 30% qua VietQR để giữ suất')).toBeVisible()
-  await page.getByRole('main').getByRole('link', { name: 'Đặt trước', exact: true }).click()
-  await expect(page).toHaveURL(new RegExp(`${URL}$`))
-  await expect(catalog).toHaveAttribute('aria-current', 'page')
-  await expect(page.getByRole('heading', { name: 'Quy cách và số lượng' })).toBeVisible()
-  await expect(page.getByRole('link', { name: `Lô ${batchP.batchCode}`, exact: true })).toHaveAttribute('href', `/customer/batches/${batchP.batchCode}`)
-})
-
-test('trên /customer/batches tự lọc theo ghim địa chỉ mặc định, cho xem tất cả và hiện MOQ cùng đặt cọc VietQR động', async ({ page, api }) => {
-  mockCustomer(api)
-  const localBatch = { ...batchP, minOrderCrabs: 25, depositPct: 35, distanceKm: 18 }
-  const farBatch = { ...batchP, batchCode: 'P-2612-99', title: 'Cua gạch ngoài bán kính', minOrderCrabs: 15, depositPct: 25, distanceKm: 280 }
-  api.get('/api/batches', (call) => {
-    const filtered = Boolean(call.query.latitude && call.query.longitude)
-    return explorePage(filtered ? [localBatch] : [localBatch, farBatch])
-  })
-
-  await signIn(page, 'Customer')
+  await expect(menu.getByRole('link', { name: 'Mua trực tiếp' })).toBeVisible()
+  await expect(menu.getByText(/đặt trước/i)).toHaveCount(0)
   await page.goto('/customer/batches')
-
-  await expect(page.getByText('Đang lọc theo điểm giao: Nhà hàng Biển Xanh')).toBeVisible()
-  await expect(page.getByText('Tối thiểu 25 con')).toBeVisible()
-  await expect(page.getByText('Đặt cọc 35% VietQR')).toBeVisible()
-  await expect(page.getByText('Cách trại 18 km')).toBeVisible()
-  await expect(page.getByText(farBatch.title)).toHaveCount(0)
-
-  expect(api.sent('GET', '/api/batches')[0].query).toMatchObject({
-    scope: 'open',
-    latitude: String(sites[0].latitude),
-    longitude: String(sites[0].longitude),
-  })
-
-  await page.getByRole('button', { name: 'Xem tất cả lô' }).click()
-  await expect(page.getByText('Đang xem tất cả lô (không lọc bán kính)')).toBeVisible()
-  await expect(page.getByText(farBatch.title)).toBeVisible()
-  await expect(page.getByText('Đặt cọc 25% VietQR')).toBeVisible()
-  const secondQuery = api.sent('GET', '/api/batches')[1].query
-  expect(secondQuery.latitude).toBeUndefined()
-  expect(secondQuery.longitude).toBeUndefined()
+  await expect(page).toHaveURL(/\/customer\/direct-sales$/)
+  await page.goto(`/customer/batches/${batchP.batchCode}`)
+  await expect(page).toHaveURL(new RegExp(`/batches/${batchP.batchCode}$`))
 })
 
-test('trên điện thoại nhìn thấy nút đặt trước và nhập số lượng ngay dưới tên quy cách', async ({ page, api }) => {
-  mockCustomer(api)
-  await signIn(page, 'Customer')
+test('trên điện thoại nhìn thấy nút đặt bao tiêu và nhập số lượng ngay dưới tên quy cách', async ({ page, api }) => {
+  mockOfftake(api)
+  await signIn(page, 'Investor')
   await page.setViewportSize({ width: 390, height: 844 })
-  await page.goto(`/customer/batches/${batchP.batchCode}`)
-  const action = page.getByRole('main').getByRole('link', { name: 'Đặt trước', exact: true })
+  await page.goto('/investor/offtake')
+  const action = page.getByRole('main').getByRole('link', { name: /^Đặt bao tiêu/ })
   await expect(action).toBeInViewport({ ratio: 1 })
   await action.click()
   await page.setViewportSize({ width: 320, height: 760 })
@@ -157,7 +156,7 @@ test('trên điện thoại nhìn thấy nút đặt trước và nhập số l�
 })
 
 test('cổng khách hàng mở hồ sơ và thông báo ở góc phải', async ({ page, api }) => {
-  mockCustomer(api)
+  mockOfftake(api)
   api.get('/api/me/party', { ...party, legalName: 'Hồ sơ khách hàng thử' })
   await signIn(page, 'Customer')
   await page.goto('/customer')
@@ -251,7 +250,7 @@ test('đặt theo số con, chọn nơi nhận, gửi đơn, quét QR đặt c�
   await expect(page.getByText('Mã thử nghiệm, không chuyển tiền thật.')).toBeVisible()
   await expect(page.getByRole('timer')).toContainText('Mã hết hạn sau')
   await expect(aside(page)).toContainText(`Tiền cọc 30%${vnd(2_685_600)}`)
-  await expect(aside(page).getByRole('link', { name: 'Xem đơn' })).toHaveAttribute('href', `/customer/orders/${orderPending.orderNo}`)
+  await expect(aside(page).getByRole('link', { name: 'Xem đơn' })).toHaveAttribute('href', `/investor/offtake/orders/${orderPending.orderNo}`)
   // Số tài khoản nằm sau bước "chuyển khoản thủ công".
   await expect(page.getByText('9704000000456')).toBeHidden()
   await page.getByRole('button', { name: 'Chuyển khoản thủ công' }).click()
@@ -261,7 +260,7 @@ test('đặt theo số con, chọn nơi nhận, gửi đơn, quét QR đặt c�
   // Tiền về (giả lập ngân hàng báo có): trang tự sang chi tiết đơn.
   await page.getByRole('button', { name: 'Giả lập đã chuyển khoản' }).click()
   const simulate: SimulatePaymentRequest = { referenceCode: 'CSD4M8T2' }
-  await expect(page).toHaveURL(new RegExp(`/customer/orders/${orderPending.orderNo}$`))
+  await expect(page).toHaveURL(new RegExp(`/investor/offtake/orders/${orderPending.orderNo}$`))
   expect(api.sent('POST', '/api/dev/payments/simulate').map((c) => c.body)).toEqual([simulate])
   await expect(page.getByRole('status').filter({ hasText: 'Đã nhận tiền cọc.' })).toBeVisible()
   await expect(page.getByRole('heading', { name: `Đơn ${orderPending.orderNo}` })).toBeVisible()
@@ -284,7 +283,7 @@ test('đơn dưới mức tối thiểu hoặc vượt số còn đặt được
 })
 
 test('thêm địa chỉ mới có vị trí ngay trong lúc đặt trước và tiếp tục tới bước cọc', async ({ page, api }) => {
-  mockCustomer(api)
+  mockOfftake(api)
   const address = { ...sites[2], deliveryPinConfirmed: true, fullAddress: '8 Võ Văn Ngân, Phường Thủ Đức, Thành phố Hồ Chí Minh', addressLine: '8 Võ Văn Ngân, Phường Thủ Đức', province: 'Thành phố Hồ Chí Minh', latitude: 10.776889, longitude: 106.700897 }
   let saved = false
   api.get('/api/me/sites', () => saved ? [sites[0], address] : [])
@@ -293,7 +292,7 @@ test('thêm địa chỉ mới có vị trí ngay trong lúc đặt trước và
     return reply(201, address)
   })
   api.post('/api/preorders', () => reply(201, { ...orderPending, deliveryAddress: address.addressLine, deliveryDistanceKm: 12.4 }))
-  await signIn(page, 'Customer')
+  await signIn(page, 'Investor')
   await page.goto(URL)
   const count = page.getByLabel('Số con Cua gạch L hạng A', { exact: true })
   await count.fill('30')
@@ -323,18 +322,18 @@ test('thêm địa chỉ mới có vị trí ngay trong lúc đặt trước và
 })
 
 test('địa chỉ cũ chỉ có tọa độ ước lượng bị chặn đặt trước cho tới khi bổ sung vị trí và vẫn giữ số lượng đã nhập', async ({ page, api }) => {
-  mockCustomer(api)
+  mockOfftake(api)
   let dropOff = { ...sites[2], latitude: 10.776889, longitude: 106.700897, deliveryPinConfirmed: false }
   api.get('/api/me/sites', () => [dropOff])
   api.put('/api/me/sites/13', () => {
     dropOff = { ...dropOff, deliveryPinConfirmed: true, province: 'Thành phố Hồ Chí Minh', addressLine: '8 Võ Văn Ngân, Thủ Đức, Phường Thủ Đức', latitude: 10.776889, longitude: 106.700897 }
     return dropOff
   })
-  await signIn(page, 'Customer')
+  await signIn(page, 'Investor')
   await page.goto(URL)
   const count = page.getByLabel('Số con Cua gạch L hạng A', { exact: true })
   await count.fill('30')
-  await expect(aside(page)).toContainText('Xác nhận ghim điểm nhận trước khi đặt trước.')
+  await expect(aside(page)).toContainText('Xác nhận ghim điểm nhận trước khi đặt.')
   await expect(submit(page)).toBeDisabled()
   await page.getByRole('button', { name: 'Bổ sung vị trí cho Kho Thủ Đức' }).click()
   const dialog = page.getByRole('dialog', { name: 'Sửa Kho Thủ Đức' })
@@ -395,7 +394,7 @@ test('chia hai đợt giao thì gửi kèm ngày và số lượng từng đợt
 })
 
 test('giới hạn tổng Lô cập nhật realtime trên mọi quy cách khi chọn số con', async ({ page, api }) => {
-  mockCustomer(api)
+  mockOfftake(api)
   api.get(`/api/batches/${batchP.batchCode}/availability`, {
     ...availabilityP,
     remainingCrabs: 15,
@@ -406,7 +405,7 @@ test('giới hạn tổng Lô cập nhật realtime trên mọi quy cách khi ch
       { specCode: 'ROE-XL-SPECIAL', specName: 'Cua gạch size XL Đặc cấp', pricePerKg: 650_000, conversionWeightG: 370, offeredQuantity: 60, committed: 51, remaining: 9 },
     ],
   })
-  await signIn(page, 'Customer')
+  await signIn(page, 'Investor')
   await page.goto(URL)
   await expect(page.getByText('Lô còn tối đa 15 con')).toBeVisible()
   await expect(page.getByText('Đã chọn 0/15 con (còn chọn thêm 15 con)')).toBeVisible()
@@ -446,17 +445,17 @@ test('máy chủ từ chối thì hiện lý do, không kèm số quy tắc, và
 })
 
 test('Lô không còn nhận đặt trước thì không có form, chỉ dẫn về danh sách Lô', async ({ page, api }) => {
-  mockCustomer(api)
+  mockOfftake(api)
   api.get(`/api/batches/${batchP.batchCode}/availability`, { ...availabilityP, acceptingPreorders: false })
-  await signIn(page, 'Customer')
+  await signIn(page, 'Investor')
   await page.goto(URL)
-  await expect(page.getByText('Lô này hiện không nhận đặt trước')).toBeVisible()
-  await expect(page.getByRole('link', { name: 'Xem Lô nhận đặt trước' })).toHaveAttribute('href', '/customer/batches')
-  await expect(page.getByRole('button', { name: 'Đặt trước' })).toHaveCount(0)
+  await expect(page.getByText('Lô này hiện không nhận bao tiêu')).toBeVisible()
+  await expect(page.getByRole('link', { name: 'Xem Lô bạn có thể bao tiêu' })).toHaveAttribute('href', '/investor/offtake')
+  await expect(page.getByRole('button', { name: 'Đặt bao tiêu' })).toHaveCount(0)
 })
 
 test('bán kính giao của Lô chặn đặt trước ngoài phạm vi trước và sau khi đổi địa chỉ', async ({ page, api }) => {
-  mockCustomer(api)
+  mockOfftake(api)
   api.get(`/api/batches/${batchP.batchCode}/delivery-area`, ({ query }) => ({
     dispatchSiteName: 'Kho xuất của lô', dispatchAddress: 'Ấp Hàng Vịnh, Cà Mau',
     dispatchLatitude: 8.7601, dispatchLongitude: 105.0503,
@@ -464,7 +463,7 @@ test('bán kính giao của Lô chặn đặt trước ngoài phạm vi trước
     longDistance: false, exceedsDeliveryLimit: query.siteId === '11',
     commitment: 'Cam kết giao xa v1: Tôi hiểu cua giao xa sẽ không còn chất lượng như lúc thu hoạch và có thể yếu đi khi vận chuyển.',
   }))
-  await signIn(page, 'Customer')
+  await signIn(page, 'Investor')
   await page.goto(URL)
   const summary = aside(page)
   const receiver = summary.getByRole('combobox', { name: 'Địa chỉ nhận hàng' })
@@ -493,7 +492,7 @@ test('bán kính giao của Lô chặn đặt trước ngoài phạm vi trước
 })
 
 test('địa chỉ xa hơn 50 km trong bán kính hiện hộp thoại cam kết giao xa trước khi đặt trước', async ({ page, api }) => {
-  mockCustomer(api)
+  mockOfftake(api)
   const commitment = 'Cam kết giao xa v1: Tôi hiểu cua giao xa sẽ không còn chất lượng như lúc thu hoạch và có thể yếu đi khi vận chuyển. Tôi không khiếu nại lý do cua yếu cho đơn này; cua chết, yếu nặng hoặc không an toàn vẫn được từ chối khi nhận.'
   api.get(`/api/batches/${batchP.batchCode}/delivery-area`, ({ query }) => {
     const far = query.siteId === String(sites[0].siteId)
@@ -508,9 +507,9 @@ test('địa chỉ xa hơn 50 km trong bán kính hiện hộp thoại cam kết
   })
   api.post('/api/preorders', () => reply(201, { ...orderPending, outsideRadius: true, deliveryTerms: commitment }))
 
-  await signIn(page, 'Customer')
+  await signIn(page, 'Investor')
   await page.goto(URL)
-  await expect(page.getByRole('heading', { name: 'Đặt trước', level: 1 })).toBeVisible()
+  await expect(page.getByRole('heading', { name: 'Đặt bao tiêu', level: 1 })).toBeVisible()
   const summary = aside(page)
   const receiver = summary.getByRole('combobox', { name: 'Địa chỉ nhận hàng' })
   const warning = summary.getByText('Giao xa hơn 50 km', { exact: true })
@@ -541,7 +540,7 @@ test('địa chỉ xa hơn 50 km trong bán kính hiện hộp thoại cam kết
 
   // Xác nhận cam kết trong hộp thoại thì gửi đơn kèm acceptFreshnessRisk: true, không có phụ phí giao.
   await submit(page).click()
-  await modal.getByRole('button', { name: 'Tôi đồng ý và đặt trước' }).click()
+  await modal.getByRole('button', { name: 'Tôi đồng ý và đặt bao tiêu' }).click()
   await expect(page.getByRole('heading', { name: 'Chuyển cọc để giữ đơn' })).toBeVisible()
   const sent = api.sent('POST', '/api/preorders')
   expect(sent).toHaveLength(1)

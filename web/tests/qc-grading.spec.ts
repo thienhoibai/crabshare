@@ -45,7 +45,7 @@ test.beforeEach(async ({ page, api }) => {
 test('danh sách có buổi đo của tôi và các con chờ tôi xác nhận lần hai, gom theo Lô', async ({ page, api }) => {
   await page.goto('/qc/grading')
   const main = page.getByRole('main')
-  await expect(main.getByRole('heading', { name: 'Duyệt phân hạng', level: 1 })).toBeVisible()
+  await expect(main.getByRole('heading', { name: 'Cân và phân hạng', level: 1 })).toBeVisible()
 
   const session = main.getByRole('link', { name: new RegExp(batchGrading.batchCode) })
   await expect(session).toHaveAttribute('href', PAGE)
@@ -791,12 +791,16 @@ test('con đo ra size L thì không đổi lên được XL; loại bỏ con đ�
 
 /* ---------- hàng chờ trống và tự làm mới ---------- */
 
-test('không còn con nào chờ duyệt thì nhắc số con chưa đo ở trạm; chưa xử lý con nào thì tab Đã xử lý cũng chỉ một câu', async ({ page, api }) => {
+test('không còn con nào chờ duyệt thì nhắc số con chưa cân; chưa xử lý con nào thì tab Đã xử lý cũng chỉ một câu', async ({ page, api }) => {
   api.get(`/api/batches/${batchGrading.batchCode}/grade-decisions`, [])
+  // Chưa điểm danh thì trang mở ở tab Cân cua với nút điểm danh.
+  api.get('/api/qc/tasks', [{ ...taskGrading, arrivedAt: null }])
   await page.goto(PAGE)
   const main = page.getByRole('main')
+  await expect(main.getByRole('button', { name: 'Tôi đã có mặt tại trại' })).toBeVisible()
+  await main.getByRole('tab', { name: /Chờ duyệt/ }).click()
   await expect(main.getByText('Không có con nào chờ duyệt')).toBeVisible()
-  await expect(main.getByText('Còn 5 con chưa đo ở trạm.')).toBeVisible()
+  await expect(main.getByText('Còn 5 con chưa cân.')).toBeVisible()
   await expect(main.getByText(/^Con \d+ \/ \d+$/)).toHaveCount(0)
   await main.getByRole('tab', { name: /Đã xử lý/ }).click()
   await expect(main.getByText('Chưa có con nào được duyệt hoặc loại')).toBeVisible()
@@ -804,7 +808,7 @@ test('không còn con nào chờ duyệt thì nhắc số con chưa đo ở tr�
   expect(api.calls.filter((c) => /measurement-sessions|crab-units/.test(c.path))).toEqual([])
 })
 
-test('người nuôi đo thêm ở trạm thì đề xuất mới tự vào hàng chờ sau 20 giây', async ({ page, api }) => {
+test('cân thêm ở trạm thì đề xuất mới tự vào hàng chờ sau 20 giây', async ({ page, api }) => {
   await page.clock.install()
   const queue = liveDecisions(api, [draft])
   await page.goto(PAGE)

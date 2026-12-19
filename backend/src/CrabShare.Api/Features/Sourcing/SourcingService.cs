@@ -997,6 +997,7 @@ public sealed partial class SourcingService(AppDbContext db, ICurrentUser me, Ti
             await emailNotifier.NotifyIncomingInspectionCompletedAsync(done.OperatorId, done.BatchCode, receiptNo,
                 done.Accepted, done.Rejected, done.WeightG, ct);
         }
+        await NotifyGradingQcAsync(ct);
         return response;
     }
 
@@ -1157,7 +1158,19 @@ public sealed partial class SourcingService(AppDbContext db, ICurrentUser me, Ti
         if (completed is { } done && emailNotifier is not null)
             await emailNotifier.NotifyIncomingInspectionCompletedAsync(done.OperatorId, done.BatchCode, receiptNo,
                 done.Accepted, done.Rejected, done.WeightG, ct);
+        await NotifyGradingQcAsync(ct);
         return await ReceiptAsync(receiptNo, ct);
+    }
+
+    /// <summary>Người vừa được phân cân phân hạng khi đóng phiếu; gửi email sau khi transaction xong.</summary>
+    private (long QcUserId, string BatchCode)? _gradingQc;
+
+    private async Task NotifyGradingQcAsync(CancellationToken ct)
+    {
+        if (_gradingQc is not { } assigned || emailNotifier is null) return;
+        _gradingQc = null;
+        await emailNotifier.NotifyQcAssignedAsync(assigned.QcUserId, QcAssignmentKinds.GradingSession, assigned.BatchCode,
+            $"Buổi cân phân hạng Lô {assigned.BatchCode}", null, ct);
     }
 
     private async Task<(long OperatorId, string BatchCode, int Accepted, int Rejected, long WeightG)> FinalizeReceiptCoreAsync(
@@ -1237,6 +1250,9 @@ public sealed partial class SourcingService(AppDbContext db, ICurrentUser me, Ti
         po.UpdatedAt = now;
         await db.SaveChangesAsync(ct);
         await qc.CompleteAsync(QcAssignmentKinds.IncomingInspection, "GoodsReceipt", receipt.SupplyRecordId, ct);
+        // Lô không lưu nuôi cân phân hạng ngay sau khi nhận cua nên phân người cân luôn; Lô có lưu nuôi thì phân khi bắt đầu thu hoạch.
+        _gradingQc = !batch.HasHolding && receipt.AcceptedCount > 0 && await qc.TryAssignGradingAsync(batch.BatchId, ct) is { } weigher
+            ? (weigher.QcUserId, batch.BatchCode) : null;
         await audit.WriteAsync("goods_receipt", receipt.SupplyRecordId, auditAction, new { status = previousStatus },
             new { receipt.Status, receipt.AcceptedCount, receipt.RejectedCount, receipt.AcceptedWeightG, receipt.AcceptedWeightExactG, poStatus = po.Status, po.ShortageStartedAt, po.ReplacementDueAt, reason = reasonNote }, ct);
         return (batch.OperatorId, batch.BatchCode, receipt.AcceptedCount, receipt.RejectedCount, receipt.AcceptedWeightG);

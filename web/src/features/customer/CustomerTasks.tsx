@@ -1,6 +1,6 @@
 import type { PreorderResponse } from '../../shared/api/api.gen'
 import { OpError, OpLoading, OpMore, OpPanel, OpTodo, formatDateTime, formatVnd, type Todo } from '../../shared/ui/console'
-import { DELIVERY_ORDER, depositHoldExpired, orderHref, shipmentStage, useDeliveriesOf } from './customerData'
+import { DELIVERY_ORDER, depositHoldExpired, orderHref, ordersHref, shipmentStage, useDeliveriesOf } from './customerData'
 
 type CustomerTask = Todo & { dueAt?: string | null }
 const deadline = (task: CustomerTask) => (task.dueAt && Date.parse(task.dueAt)) || Number.MAX_SAFE_INTEGER
@@ -52,7 +52,7 @@ export function CustomerTasks({ orders, showEmpty = false }: { orders: PreorderR
       {tasks.length === 0 && !waiting && failed.length === 0 && (
         <div className="customer-task-empty">
           <p className="rd-muted">Hiện chưa có việc cần xử lý.</p>
-          <a className="op-link" href="/customer">Xem đơn của tôi</a>
+          <a className="op-link" href={ordersHref()}>Xem đơn của tôi</a>
         </div>
       )}
     </OpPanel>

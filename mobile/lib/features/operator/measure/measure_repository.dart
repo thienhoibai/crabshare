@@ -7,8 +7,8 @@ import '../../../core/auth/session.dart';
 import 'measure_models.dart';
 import 'work_common.dart';
 
-/// Đo cua tại trạm: bắt đầu thu hoạch, mở lượt đo bằng mã cua, theo dõi kết quả, nhập số đo tay.
-/// Người nuôi chỉ đo và xem; Nhân viên kiểm phẩm duyệt hạng cuối.
+/// Cân phân hạng: bắt đầu thu hoạch, mở lượt đo bằng mã cua, theo dõi kết quả, nhập số đo tay.
+/// Người nuôi bắt đầu thu hoạch và xem; Nhân viên kiểm phẩm được phân mở lượt, cân và duyệt hạng.
 abstract interface class MeasureRepository {
   Future<WorkBatch> batch(String batchCode);
   Future<GradingSummary> summary(String batchCode);
@@ -141,15 +141,15 @@ class ActiveSessions extends Notifier<Map<String, ActiveSession>> {
 
 final activeSessionsProvider = NotifierProvider<ActiveSessions, Map<String, ActiveSession>>(ActiveSessions.new);
 
-/// Dữ liệu của màn đo cua cho một Lô. Làm mới bằng `ref.invalidate(measureBoardProvider(code))`.
+/// Dữ liệu của màn thu hoạch cho một Lô; chỉ lô thử trạm mới cần danh sách cua và trạm để người nuôi tự cân. Làm mới bằng `ref.invalidate(measureBoardProvider(code))`.
 final measureBoardProvider = FutureProvider.autoDispose.family<MeasureBoard, String>((ref, batchCode) async {
   final repo = ref.watch(measureRepositoryProvider);
   final batch = await repo.batch(batchCode);
   final (summary, decisions, crabs, stations, sessionsPage) = await (
     repo.summary(batchCode),
     repo.decisions(batchCode),
-    batch.canMeasure ? repo.waitingCrabs(batchCode, batch.waitingCrabStatus) : Future.value(const <WaitingCrab>[]),
-    batch.canMeasure ? repo.stations() : Future.value(const <Station>[]),
+    batch.isTest ? repo.waitingCrabs(batchCode, batch.waitingCrabStatus) : Future.value(const <WaitingCrab>[]),
+    batch.isTest ? repo.stations() : Future.value(const <Station>[]),
     repo.batchSessions(batchCode, page: 1, pageSize: 20).catchError((_) => const Paged<MeasureSession>(items: [], total: 0)),
   ).wait;
   return MeasureBoard(

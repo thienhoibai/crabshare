@@ -893,6 +893,7 @@ public sealed partial class SourcingService
             await emailNotifier.NotifyQcAssignedAsync(sve.QcUserId, QcAssignmentKinds.SiteVisit, sve.BatchCode, sve.Summary, sve.Detail, ct);
         if (completedEmail is { } ce && emailNotifier is not null)
             await emailNotifier.NotifyIncomingInspectionCompletedAsync(ce.OperatorId, ce.BatchCode, ce.ReceiptNo, ce.Accepted, ce.Rejected, ce.WeightG, ct);
+        await NotifyGradingQcAsync(ct);
 
         return await ReceiptAsync(receiptNo, ct);
     }

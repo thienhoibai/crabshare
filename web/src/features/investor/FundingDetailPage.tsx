@@ -8,7 +8,9 @@ import {
   formatVnd, label, useGet,
 } from '../../shared/ui/console'
 import { BuyCrabs } from './BuyCrabs'
-import { contributeHref, enc } from './investorShared'
+import { contributeHref, enc, usePortfolio } from './investorShared'
+import { BatchCapitalPlanSummary } from '../../shared/batch/BatchCapitalPlanSummary'
+import type { CapitalPlanSummaryResponse } from '../../shared/batch/capitalPlanTypes'
 
 /** Nhà đầu tư nhận bản công khai của Lô; vai trò khác nhận kiểu khác nên kiểm tra trước khi dùng. */
 const isExplore = (data: unknown): data is ExploreBatchResponse => !!data && typeof data === 'object' && 'costByCategory' in data
@@ -20,6 +22,9 @@ export default function FundingDetailPage() {
   const funding = useGet<FundingBatchResponse>(`/api/funding/batches/${enc(code)}`, undefined, { retry: false })
   const info = useGet<unknown>(`/api/batches/${enc(code)}`, undefined, { retry: false })
   const batch = isExplore(info.data) ? info.data : null
+  const capitalSummary = (batch as (ExploreBatchResponse & { capitalPlanSummary?: CapitalPlanSummaryResponse | null }) | null)?.capitalPlanSummary ?? null
+  const portfolio = usePortfolio()
+  const invested = !!portfolio.data?.items.some((i) => i.batch.code === code && i.confirmedAmount > 0)
 
   return (
     <QueryView query={funding}>
@@ -100,18 +105,23 @@ export default function FundingDetailPage() {
                     </OpMore>
                   </OpPanel>
                 )}
+
+                {capitalSummary && (
+                  <OpPanel title="Quy tắc giải ngân & bảo vệ vốn">
+                    <BatchCapitalPlanSummary summary={capitalSummary} audience="investor" />
+                  </OpPanel>
+                )}
               </div>
 
               <div className="op-stack">
                 <OpPanel title="Trước khi góp vốn" className="inv-funding-terms">
-                  <p>Lô chỉ mở khi đạt cả vốn tối thiểu và tỷ lệ đặt trước tối thiểu.</p>
+                  <p>Lô mở khi đạt vốn tối thiểu. Bao tiêu là tuỳ chọn, không bắt buộc.</p>
                   <OpDl items={[
                     { label: 'Vốn tối thiểu để Lô chạy', value: formatVnd(f.minViableCapital) },
-                    { label: 'Tỷ lệ đặt trước hiện tại', value: batch ? `${batch.preorderRatioPct.toLocaleString('vi-VN')}%` : 'Chưa có dữ liệu' },
+                    { label: 'Đã được bao tiêu', value: batch ? `${batch.preorderRatioPct.toLocaleString('vi-VN')}%` : 'Chưa có dữ liệu' },
                     { label: 'Phí nền tảng', value: batch?.platformFeeRatePct != null ? `${batch.platformFeeRatePct.toLocaleString('vi-VN')}% doanh thu thực thu` : 'Chưa có dữ liệu' },
                     { label: 'Trừ chi phí khi quyết toán', value: batch ? BASIS[batch.settlementBasis] ?? batch.settlementBasis : 'Chưa có dữ liệu' },
                   ]} />
-                  <p className="rd-muted">Chưa có dữ liệu ngưỡng đặt trước tối thiểu.</p>
                 </OpPanel>
                 <OpAside>
                   <OpFlow steps={[
@@ -135,7 +145,7 @@ export default function FundingDetailPage() {
                   <p className="rd-muted" style={{ fontSize: 13 }}>Bạn có thể mất toàn bộ số tiền đã góp.</p>
                   <a className="op-link" href={`/batches/${enc(f.batchCode)}`}>Trang công khai của Lô</a>
                 </OpAside>
-                <BuyCrabs code={f.batchCode} batch={batch} />
+                <BuyCrabs code={f.batchCode} batch={batch} invested={invested} />
               </div>
             </div>
           </>

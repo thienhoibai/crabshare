@@ -21,13 +21,13 @@ public sealed partial class PreorderService
             .Select(l => new { l.SalesRecordId, l.Spec.SpecCode }).ToDictionaryAsync(x => x.SalesRecordId, x => x.SpecCode, ct);
         var now = clock.GetUtcNow();
         var candidates = await db.Batches.AsNoTracking().Where(b => b.BatchId != order.BatchId && b.DispatchSiteId != null &&
-            ((b.BatchMode == "P" && ((b.Status == "Funding" && b.FundingOpenAt <= now && b.FundingDeadline > now && b.CapitalClosedAt == null) || b.Status == "Sourcing" || b.Status == "InProduction")) ||
+            ((b.BatchMode == "P" && b.Status == "Funding" && b.FundingOpenAt <= now && b.FundingDeadline > now && b.CapitalClosedAt == null) ||
              (b.BatchMode != "P" && b.Status == "Sourcing" && b.PreorderDeadline > now)))
             .OrderBy(b => b.ExpectedReceiptDate).ToListAsync(ct);
         var result = new List<ReplacementBatch>();
         foreach (var b in candidates)
         {
-            if (!AcceptsPreorders(b, now) || DefaultDueDate(b, now) > tranche.DueDate || await parties.IsExecutorOrRelatedAsync(b.BatchId, partyId, ct)) continue;
+            if (!AcceptsPreorders(b, now) || !await CanOfftakeAsync(b, me.UserId, ct) || DefaultDueDate(b, now) > tranche.DueDate || await parties.IsExecutorOrRelatedAsync(b.BatchId, partyId, ct)) continue;
             if (!await db.PartySites.AnyAsync(s => s.PartyRecordId == b.DispatchSiteId && s.Latitude != null && s.Longitude != null, ct)) continue;
             var area = await DeliveryAreaAsync(b, site, ct);
             if (area.ExceedsDeliveryLimit) continue;

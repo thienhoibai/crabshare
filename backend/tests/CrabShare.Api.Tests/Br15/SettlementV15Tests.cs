@@ -26,10 +26,13 @@ public sealed class SettlementV15Tests(Br15Fixture f) : IClassFixture<Br15Fixtur
     }
 
     /// <summary>Đo tay (320 g, CL 7,5 cm → FAT-L-G1) rồi Nhân viên kiểm phẩm được phân duyệt.</summary>
-    private async Task GradeAsync(HttpClient farmer, long batchId, string crabCode)
+    private async Task GradeAsync(long batchId, string crabCode)
     {
-        var session = await Br15Fixture.Body(await Br15Fixture.PostJson(farmer, "/api/measurement-sessions", new { crabCode, procedure = "Manual" }));
-        var measured = await Br15Fixture.Body(await Br15Fixture.PostJson(farmer, $"/api/measurement-sessions/{session.GetProperty("sessionNo").GetString()}/values",
+        string code;
+        await using (var db = f.OpenDb()) code = await db.Batches.Where(b => b.BatchId == batchId).Select(b => b.BatchCode).SingleAsync();
+        using var weigher = await Br15Scenario.WeigherAsync(f, code);
+        var session = await Br15Fixture.Body(await Br15Fixture.PostJson(weigher, "/api/measurement-sessions", new { crabCode, procedure = "Manual" }));
+        var measured = await Br15Fixture.Body(await Br15Fixture.PostJson(weigher, $"/api/measurement-sessions/{session.GetProperty("sessionNo").GetString()}/values",
             new { weightG = 320m, carapaceLengthCm = 7.5m }));
         using var qc = f.Client(await QcAsync(batchId), Roles.QcInspector);
         await Br15Fixture.Body(await Br15Fixture.PostJson(qc, $"/api/grade-decisions/{measured.GetProperty("decision").GetProperty("decisionNo").GetString()}/approve", new { }));
@@ -189,7 +192,7 @@ public sealed class SettlementV15Tests(Br15Fixture f) : IClassFixture<Br15Fixtur
         var set = await Br15Scenario.CrabsAsync(f, 2);
         using var farmer = set.Batch.Farmer.Client(f);
         await Br15Fixture.Body(await farmer.PostAsync($"/api/batches/{set.Batch.Code}/start-harvest", null));
-        foreach (var c in set.CrabCodes) await GradeAsync(farmer, set.Batch.BatchId, c);
+        foreach (var c in set.CrabCodes) await GradeAsync(set.Batch.BatchId, c);
 
         var notYet = await Br15Fixture.Body(await farmer.GetAsync($"/api/batches/{set.Batch.Code}/settlement-readiness"));
         Assert.False(notYet.GetProperty("ready").GetBoolean());
@@ -288,7 +291,7 @@ public sealed class SettlementV15Tests(Br15Fixture f) : IClassFixture<Br15Fixtur
         using (var farmer = t.Farmer.Client(f))
         {
             await using var db = f.OpenDb();
-            foreach (var c in await Br15Scenario.ReceiveAsync(db, t.BatchId, t.Farmer.UserId, 2)) await GradeAsync(farmer, t.BatchId, c);
+            foreach (var c in await Br15Scenario.ReceiveAsync(db, t.BatchId, t.Farmer.UserId, 2)) await GradeAsync(t.BatchId, c);
             Assert.Equal(204_800, await SellRemainingAsync(farmer, t.Code, t.BatchId, 0.64m, 320_000));
         }
         await AdvanceAsync();
@@ -332,7 +335,7 @@ public sealed class SettlementV15Tests(Br15Fixture f) : IClassFixture<Br15Fixtur
         using (var farmer = farmerA.Client(f))
         {
             await using var db = f.OpenDb();
-            foreach (var c in await Br15Scenario.ReceiveAsync(db, aId, farmerA.UserId, 2)) await GradeAsync(farmer, aId, c);
+            foreach (var c in await Br15Scenario.ReceiveAsync(db, aId, farmerA.UserId, 2)) await GradeAsync(aId, c);
             await SellRemainingAsync(farmer, aCode, aId, 0.64m, 320_000);
         }
         await AdvanceAsync();

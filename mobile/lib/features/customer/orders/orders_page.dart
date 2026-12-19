@@ -5,6 +5,7 @@ import 'package:material_ui/material_ui.dart';
 import '../../../app/routes.dart';
 import '../../../app/theme/app_theme.dart';
 import '../../../core/api/json.dart';
+import '../../../core/auth/session.dart';
 import '../../../core/format/dates.dart';
 import '../../../core/format/money.dart';
 import '../../../shared/widgets/app_parts.dart';
@@ -14,12 +15,14 @@ import '../data/customer_models.dart';
 import '../data/customer_providers.dart';
 import '../widgets/customer_parts.dart';
 
-/// Tab "Đơn": việc cần làm trước (đặt cọc, xác nhận nghiệm thu, trả phần còn lại), rồi các đơn đặt trước của tôi.
+/// Tab "Đơn": việc cần làm trước (đặt cọc, xác nhận nghiệm thu, trả phần còn lại), rồi các đơn của tôi.
+/// Nhà đầu tư xem đơn bao tiêu ở khu nhà đầu tư, nên ở đây chỉ còn đơn mua trực tiếp.
 class CustomerOrdersPage extends ConsumerWidget {
   const CustomerOrdersPage({super.key});
 
   @override
   Widget build(BuildContext context, WidgetRef ref) {
+    final investor = ref.watch(sessionProvider.select((s) => s.user?.isInvestor ?? false));
     final header = Row(
       children: [
         Expanded(
@@ -44,42 +47,18 @@ class CustomerOrdersPage extends ConsumerWidget {
           onRefresh: () => refreshMyOrders(ref),
           header: Padding(padding: const EdgeInsets.fromLTRB(20, 12, 20, 0), child: header),
           data: (page) {
-            final open = [
-              for (final o in page.items)
-                if (o.isOpen) o,
-            ];
-            final closed = [
-              for (final o in page.items)
-                if (!o.isOpen) o,
-            ];
+            final orders = [for (final o in page.items) if (!investor || o.isPrepaidResale) o];
             return ListView(
               physics: const AlwaysScrollableScrollPhysics(),
               padding: const EdgeInsets.fromLTRB(20, 12, 20, kNavBarClearance),
               children: [
                 header,
-                if (page.items.isEmpty) ...[
-                  const EmptyState(icon: Icons.receipt_long_outlined, title: 'Bạn chưa có đơn đặt trước nào'),
-                  FilledButton(onPressed: () => context.go(Routes.customerBatches), child: const Text('Xem Lô đang nhận đặt trước')),
+                if (orders.isEmpty) ...[
+                  const EmptyState(icon: Icons.receipt_long_outlined, title: 'Bạn chưa có đơn hàng nào'),
+                  FilledButton(onPressed: () => context.go(Routes.customerResales), child: const Text('Xem cua đang bán')),
                 ] else ...[
                   const SizedBox(height: 12),
-                  AddBar(label: 'Đặt đơn mới', onTap: () => context.go(Routes.customerBatches)),
-                  const SizedBox(height: 8),
-                  AddBar(
-                    label: 'Mua lại cua mất cọc (-20%)',
-                    onTap: () => context.push(Routes.customerResales),
-                  ),
-                  const SizedBox(height: 6),
-                  _Todo(orders: page.items),
-                  const SizedBox(height: 14),
-                  for (final o in open) ...[_OrderCard(order: o), const SizedBox(height: 10)],
-                  if (closed.isNotEmpty)
-                    MoreSection(
-                      label: 'Đơn đã xong (${closed.length})',
-                      initiallyOpen: open.isEmpty,
-                      children: [
-                        for (final o in closed) ...[_OrderCard(order: o), const SizedBox(height: 10)],
-                      ],
-                    ),
+                  OrderList(orders: orders),
                   if (page.total > page.items.length)
                     Padding(
                       padding: const EdgeInsets.only(top: 4),
@@ -99,6 +78,34 @@ class CustomerOrdersPage extends ConsumerWidget {
   }
 }
 
+/// Việc cần làm, đơn đang mở và phần gấp lại của đơn đã xong. Dùng chung với màn Bao tiêu của nhà đầu tư.
+class OrderList extends StatelessWidget {
+  const OrderList({super.key, required this.orders});
+  final List<Preorder> orders;
+
+  @override
+  Widget build(BuildContext context) {
+    final open = [for (final o in orders) if (o.isOpen) o];
+    final closed = [for (final o in orders) if (!o.isOpen) o];
+    return Column(
+      crossAxisAlignment: CrossAxisAlignment.stretch,
+      children: [
+        _Todo(orders: orders),
+        const SizedBox(height: 14),
+        for (final o in open) ...[_OrderCard(order: o), const SizedBox(height: 10)],
+        if (closed.isNotEmpty)
+          MoreSection(
+            label: 'Đơn đã xong (${closed.length})',
+            initiallyOpen: open.isEmpty,
+            children: [
+              for (final o in closed) ...[_OrderCard(order: o), const SizedBox(height: 10)],
+            ],
+          ),
+      ],
+    );
+  }
+}
+
 /// Việc khách cần làm ngay, lấy từ đơn chờ cọc và chuyến giao của các đơn đang giao.
 class _Todo extends ConsumerWidget {
   const _Todo({required this.orders});
@@ -107,7 +114,8 @@ class _Todo extends ConsumerWidget {
   @override
   Widget build(BuildContext context, WidgetRef ref) {
     final shipments = ref.watch(myShipmentsProvider);
-    final list = shipments.value ?? const <Shipment>[];
+    final mine = {for (final o in orders) o.orderNo};
+    final list = [for (final s in shipments.value ?? const <Shipment>[]) if (mine.contains(s.orderNo)) s];
     void open(String orderNo) => context.push(Routes.customerOrder(orderNo));
 
     final rows = <Widget>[

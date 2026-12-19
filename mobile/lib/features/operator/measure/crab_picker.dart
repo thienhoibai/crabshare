@@ -1,25 +1,27 @@
-import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:material_ui/material_ui.dart';
 
 import '../../../app/theme/app_theme.dart';
 import '../../../shared/widgets/app_parts.dart';
 import '../../../shared/widgets/app_ui.dart';
 import 'measure_models.dart';
-import 'measure_repository.dart';
 import 'work_common.dart';
 
-/// Chọn con cua theo số hộp rồi mở lượt đo. Mặc định đo bằng trạm của trại; đo tay và đổi trạm nằm trong "Tuỳ chọn".
-class CrabPicker extends ConsumerStatefulWidget {
-  const CrabPicker({super.key, required this.board, required this.onOpened});
+/// Chọn con cua theo số hộp rồi mở lượt đo. Dùng ở khu kiểm phẩm. Mặc định cân bằng trạm của trại;
+/// đo tay và đổi trạm nằm trong "Tuỳ chọn".
+class CrabPicker extends StatefulWidget {
+  const CrabPicker({super.key, required this.board, required this.open, required this.onOpened});
 
   final MeasureBoard board;
+
+  /// Mở lượt cho một con; trạm null là đo tay.
+  final Future<MeasureSession> Function(WaitingCrab crab, String? stationCode) open;
   final void Function(MeasureSession session, WaitingCrab crab) onOpened;
 
   @override
-  ConsumerState<CrabPicker> createState() => _CrabPickerState();
+  State<CrabPicker> createState() => _CrabPickerState();
 }
 
-class _CrabPickerState extends ConsumerState<CrabPicker> {
+class _CrabPickerState extends State<CrabPicker> {
   static const _shown = 5;
 
   final _search = TextEditingController();
@@ -47,9 +49,7 @@ class _CrabPickerState extends ConsumerState<CrabPicker> {
       _error = null;
     });
     try {
-      final session = await ref
-          .read(measureRepositoryProvider)
-          .openSession(crabCode: crab.crabCode, stationCode: _manual ? null : _station!.code);
+      final session = await widget.open(crab, _manual ? null : _station!.code);
       if (!mounted) return;
       setState(() => _busy = false);
       widget.onOpened(session, crab);

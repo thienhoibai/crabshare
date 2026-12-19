@@ -20,7 +20,7 @@ import '../measure/measure_repository.dart';
 import '../measure/work_common.dart';
 
 /// Màn vận hành Trạm cân thông minh GradeAI (`/o/gradeai`):
-/// chọn trạm & Lô đủ điều kiện cân, theo dõi cảm biến thời gian thực (1.5s), mở lượt + bắt đầu cân, cấu hình Wi-Fi & cân lại.
+/// chọn trạm & lô thử, theo dõi cảm biến thời gian thực (1.5s), mở lượt + bắt đầu cân, cấu hình Wi-Fi & cân lại.
 class GradeAiStationPage extends ConsumerStatefulWidget {
   const GradeAiStationPage({super.key, this.initialBatchCode});
   final String? initialBatchCode;
@@ -226,11 +226,12 @@ class _GradeAiStationPageState extends ConsumerState<GradeAiStationPage> {
     }
 
     final batches = batchesAsync.value ?? const <FarmBatch>[];
+    // Lô bán do Nhân viên kiểm phẩm cân; ở đây người nuôi chỉ chạy lô thử để kiểm tra trạm.
     final weighable = [
       for (final b in batches)
-        if (b.hasHolding ? b.status == 'Harvesting' : (b.status == 'Sourcing' || b.status == 'Selling')) b,
+        if (b.status == 'GradingTest') b,
     ];
-    final currentBatchCode = _selectedBatch ?? weighable.firstOrNull?.code ?? batches.firstOrNull?.code;
+    final currentBatchCode = weighable.where((b) => b.code == _selectedBatch).firstOrNull?.code ?? weighable.firstOrNull?.code;
     final currentBatch = batches.where((b) => b.code == currentBatchCode).firstOrNull;
     final boardAsync = currentBatchCode == null ? null : ref.watch(measureBoardProvider(currentBatchCode));
 
@@ -290,11 +291,16 @@ class _GradeAiStationPageState extends ConsumerState<GradeAiStationPage> {
                         ),
                         const SizedBox(height: 12),
                       ],
-                      DropdownButtonFormField<String>(
+                      Text(
+                        'Cân phân hạng lô bán do nhân viên kiểm phẩm thực hiện tại trại. Ở đây bạn chỉ chạy lô thử để kiểm tra trạm.',
+                        style: Theme.of(context).textTheme.bodySmall,
+                      ),
+                      const SizedBox(height: 12),
+                      if (weighable.isNotEmpty) DropdownButtonFormField<String>(
                         initialValue: currentBatchCode,
-                        decoration: const InputDecoration(labelText: 'Lô cua cần cân'),
+                        decoration: const InputDecoration(labelText: 'Lô thử nghiệm'),
                         items: [
-                          for (final b in (weighable.isNotEmpty ? weighable : batches))
+                          for (final b in weighable)
                             DropdownMenuItem(
                               value: b.code,
                               child: Text('${b.code} · ${b.title} (${statusLabel('batch', b.status)})', overflow: TextOverflow.ellipsis),
@@ -330,13 +336,13 @@ class _GradeAiStationPageState extends ConsumerState<GradeAiStationPage> {
                   ),
                 ),
                 const SizedBox(height: 12),
-                _RuntimeCard(
+                StationRuntimeCard(
                   stationCode: activeStation!,
                   runtime: _runtime,
                   weightSamples: _weightSamples,
                   startCmd: _startCmd,
                   busy: _busyAction,
-                  onStartScale: _runtime?.sessionNo == null ? null : () => _startScale(activeStation, _runtime!.sessionNo!),
+                  onStartScale: currentBatch == null || _runtime?.sessionNo == null ? null : () => _startScale(activeStation, _runtime!.sessionNo!),
                 ),
                 const SizedBox(height: 12),
                 if (currentBatch != null && boardAsync != null)
@@ -445,8 +451,10 @@ class _GradeAiStationPageState extends ConsumerState<GradeAiStationPage> {
   }
 }
 
-class _RuntimeCard extends StatelessWidget {
-  const _RuntimeCard({
+/// Trạng thái trạm đang báo về và nút bắt đầu cân; dùng chung cho lô thử của người nuôi và màn cân của kiểm phẩm.
+class StationRuntimeCard extends StatelessWidget {
+  const StationRuntimeCard({
+    super.key,
     required this.stationCode,
     required this.runtime,
     required this.weightSamples,

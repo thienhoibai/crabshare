@@ -1,4 +1,4 @@
-/* Dữ liệu giả lập của cổng khách hàng: /customer, /customer/preorders/:code, /customer/orders/:orderNo. */
+/* Dữ liệu giả lập của cổng khách hàng: /customer, /customer/orders/:orderNo. */
 import type {
   DepositPaymentResponse, OrderDeliveriesResponse, PagedResultOfPreorderResponse, PartySiteResponse, PaymentRequestResponse, PreorderResponse, ShipmentResponse,
 } from '../../src/shared/api/api.gen'
@@ -138,7 +138,6 @@ export function mockCustomer(api: Api) {
 
 export const CUSTOMER_PAGES: PageUnderTest[] = [
   { role: 'Customer', path: '/customer', ready: 'Việc cần làm' },
-  { role: 'Customer', path: `/customer/preorders/${batchP.batchCode}`, ready: 'Quy cách và số lượng' },
   { role: 'Customer', path: `/customer/orders/${orderPending.orderNo}`, ready: 'Chuyển cọc để giữ đơn' },
   { role: 'Customer', path: `/customer/orders/${orderDelivering.orderNo}`, ready: `Nghiệm thu chuyến ${shipmentToAccept.shipmentNo}` },
   { role: 'Customer', path: '/customer/deliveries', ready: 'Chờ bạn xác nhận nghiệm thu' },

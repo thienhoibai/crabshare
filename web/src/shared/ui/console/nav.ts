@@ -101,7 +101,7 @@ export const AREAS: Record<Area, AreaConfig> = {
         items: [
           { href: '/qc', icon: ClipboardList, label: 'Tất cả việc', short: 'Việc', tab: true },
           { href: '/qc/incoming', icon: ClipboardCheck, label: 'Kiểm đầu vào', short: 'Đầu vào', tab: true },
-          { href: '/qc/grading', icon: Ruler, label: 'Duyệt phân hạng', short: 'Phân hạng', tab: true },
+          { href: '/qc/grading', icon: Ruler, label: 'Cân và phân hạng', short: 'Phân hạng', tab: true },
           { href: '/qc/site-visits', icon: MapPin, label: 'Thăm trại giữa vụ', short: 'Thăm trại', tab: true },
         ],
       },
@@ -140,7 +140,7 @@ export const AREAS: Record<Area, AreaConfig> = {
         label: 'Tiền & Hệ thống',
         items: [
           { href: '/admin/tranches', icon: HandCoins, label: 'Tiền & Quyết toán', short: 'Tiền', tab: true, roles: ['PlatformAdmin'], matches: ['/admin/tranches', '/admin/finance', '/admin/settlements'] },
-          { href: '/admin/parameters', icon: Settings, label: 'Hệ thống', roles: ['PlatformAdmin'], matches: ['/admin/parameters', '/admin/audit-log'] },
+          { href: '/admin/parameters', icon: Settings, label: 'Hệ thống', roles: ['PlatformAdmin'], matches: ['/admin/parameters', '/admin/capital-policies', '/admin/audit-log'] },
         ],
       },
     ],
@@ -163,6 +163,14 @@ export const AREAS: Record<Area, AreaConfig> = {
         ],
       },
       {
+        label: 'Mua cua của Lô',
+        items: [
+          { href: '/investor/offtake', icon: ShoppingBag, label: 'Bao tiêu' },
+          { href: '/investor/deliveries', icon: Truck, label: 'Nhận hàng' },
+          { href: '/investor/sites', icon: MapPin, label: 'Địa điểm nhận hàng' },
+        ],
+      },
+      {
         label: 'Giấy tờ và tiền',
         items: [
           { href: '/investor/contracts', icon: FileSignature, label: 'Hợp đồng' },
@@ -181,11 +189,10 @@ export const AREAS: Record<Area, AreaConfig> = {
     bell: '/customer/notifications',
     groups: [
       {
-        label: 'Đặt trước',
+        label: 'Mua cua',
         items: [
           { href: '/customer', icon: ShoppingBag, label: 'Đơn của tôi', short: 'Đơn', tab: true },
-          { href: '/customer/batches', icon: Sprout, label: 'Lô nhận đặt trước', short: 'Đặt trước', tab: true },
-          { href: '/customer/direct-sales', icon: ShoppingBag, label: 'Mua trực tiếp' },
+          { href: '/customer/direct-sales', icon: ShoppingBag, label: 'Mua trực tiếp', short: 'Mua cua', tab: true },
           { href: '/customer/deliveries', icon: Truck, label: 'Giao hàng', tab: true },
         ],
       },

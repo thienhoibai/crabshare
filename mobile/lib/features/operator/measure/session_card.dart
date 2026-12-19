@@ -24,6 +24,8 @@ class SessionCard extends ConsumerStatefulWidget {
     required this.onClose,
     required this.onChanged,
     this.slotCode,
+    this.readOnly = false,
+    this.footer,
   });
 
   final String sessionNo;
@@ -32,6 +34,12 @@ class SessionCard extends ConsumerStatefulWidget {
   /// Hộp của con cua, nếu lượt đo vừa mở từ danh sách chọn cua.
   final String? slotCode;
   final String closeLabel;
+
+  /// Người nuôi chỉ xem; huỷ, xử lý lại, nhập số đo là việc của Nhân viên kiểm phẩm.
+  final bool readOnly;
+
+  /// Phần thêm khi lượt đang chờ trạm, ví dụ nút bắt đầu cân.
+  final Widget? footer;
   final VoidCallback onClose;
 
   /// Lượt đo vừa có kết quả, đổi số đo hoặc bị huỷ: màn cha tải lại số liệu của Lô.
@@ -69,7 +77,7 @@ class _SessionCardState extends ConsumerState<SessionCard> {
     } catch (error) {
       if (!mounted) return;
       setState(() => _error = workError(error));
-      // Mất mạng giữa chừng thì vẫn hỏi lại, không bắt người nuôi bấm thử lại.
+      // Mất mạng giữa chừng thì vẫn hỏi lại, không bắt người dùng bấm thử lại.
       if (_detail?.session.isWaitingStation ?? false) _timer = Timer(_pollEvery, _load);
     }
   }
@@ -200,8 +208,9 @@ class _SessionCardState extends ConsumerState<SessionCard> {
               ],
             ),
           ],
-          if (manualOpen) ...[const SizedBox(height: 14), form],
-          if (canAddValues)
+          if (s.isWaitingStation && widget.footer != null) ...[const SizedBox(height: 14), widget.footer!],
+          if (manualOpen && !widget.readOnly) ...[const SizedBox(height: 14), form],
+          if (canAddValues && !widget.readOnly)
             MoreSection(
               label: s.isManual ? 'Sửa số đo tay' : 'Bổ sung số đo thước kẹp',
               initiallyOpen: d?.needsCaliper ?? false,
@@ -210,7 +219,9 @@ class _SessionCardState extends ConsumerState<SessionCard> {
           if (detail.values.isNotEmpty || detail.readings.isNotEmpty)
             MoreSection(label: 'Số đo chi tiết', children: [_Details(detail: detail)]),
           const SizedBox(height: 8),
-          if (s.status == 'Open')
+          if (widget.readOnly)
+            FilledButton(onPressed: widget.onClose, child: Text(widget.closeLabel))
+          else if (s.status == 'Open')
             TextButton(
               onPressed: _busy ? null : () => _cancel(s),
               style: TextButton.styleFrom(foregroundColor: AppColors.danger, minimumSize: const Size.fromHeight(48)),
@@ -243,7 +254,7 @@ class _Waiting extends StatelessWidget {
       return Column(
         crossAxisAlignment: CrossAxisAlignment.start,
         children: [
-          Text('Lượt đo lỗi, hãy đo lại', style: title?.copyWith(color: AppColors.danger)),
+          Text('Lượt đo lỗi, cần đo lại', style: title?.copyWith(color: AppColors.danger)),
           if (s.failReason != null) Text(s.failReason!, style: Theme.of(context).textTheme.bodySmall),
         ],
       );

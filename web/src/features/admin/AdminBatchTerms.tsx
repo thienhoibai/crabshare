@@ -10,6 +10,8 @@ import {
   Field, Input, Money, OpBadge, OpBtn, OpConfirm, OpEmpty, OpFacts, OpKv, OpMore, OpNote, OpPanel, OpTable, StatusBadge, TextArea, formatDate, formatDateTime, formatVnd, label, useGet, useSend, type KvItem, type Tone,
 } from '../../shared/ui/console'
 import { CostPlanStatusBadge, costBearerLabel, formatNumber, milestoneKindLabel, settlementBasisLabel, type AdminBatch } from './adminPartA'
+import { BatchCapitalPlanSummary } from '../../shared/batch/BatchCapitalPlanSummary'
+import type { CapitalPlanSummaryResponse } from '../../shared/batch/capitalPlanTypes'
 
 const partyLink = (party: { partyId: number; legalName: string } | null) =>
   party ? <a className="op-link" href={`/admin/parties/${party.partyId}`}>{party.legalName}</a> : null
@@ -393,9 +395,15 @@ export function BatchCostPanel({ detail }: { detail: AdminBatch }) {
   const hasActual = plan.items.some((i) => i.actualAmount > 0)
   const hasAssessments = plan.items.some((i) => i.assessment != null)
   const milestones = plan.milestones
+  const capitalSummary = (detail.batch as BatchResponse & { capitalPlanSummary?: CapitalPlanSummaryResponse | null }).capitalPlanSummary ?? null
 
   return (
     <>
+      {capitalSummary && (
+        <OpPanel title="Tổng quan sử dụng vốn & quy tắc giải ngân (V091)">
+          <BatchCapitalPlanSummary summary={capitalSummary} audience="admin" />
+        </OpPanel>
+      )}
       <OpPanel title="Kế hoạch chi phí" action={<CostPlanStatusBadge status={plan.status} />}>
         {plan.assessment && plan.assessment.overallLevel !== 'Ok' && (
           <OpNote tone={plan.assessment.overallLevel === 'HighRisk' ? 'danger' : 'warn'}>

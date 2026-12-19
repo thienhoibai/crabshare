@@ -2,6 +2,7 @@ using System.ComponentModel.DataAnnotations;
 using System.Text.Json;
 using CrabShare.Api.Common.Auth;
 using CrabShare.Api.Common.Errors;
+using CrabShare.Api.Features.Grading;
 using CrabShare.Api.Infrastructure.Persistence;
 using Microsoft.AspNetCore.Authorization;
 using Microsoft.AspNetCore.Mvc;
@@ -61,7 +62,7 @@ public sealed record StationStartOutcome([Range(1, long.MaxValue)] long Id, bool
 public sealed record StationRuntimeResponse(DateTimeOffset? ReceivedAt, StationRuntimeState? State, bool Fresh);
 
 [ApiController]
-public sealed class StationRuntimeController(AppDbContext db, ICurrentUser me, TimeProvider clock, IDataProtectionProvider protection) : ControllerBase
+public sealed class StationRuntimeController(AppDbContext db, TimeProvider clock, IDataProtectionProvider protection, GradingWeigherAccess weigher) : ControllerBase
 {
     [AllowAnonymous, HttpPost("api/devices/{code}/station-state"), RequestSizeLimit(16 * 1024)]
     public async Task<IActionResult> Publish(string code, StationRuntimeState state, [FromHeader(Name = "X-Device-Key")] string? key,
@@ -85,10 +86,11 @@ public sealed class StationRuntimeController(AppDbContext db, ICurrentUser me, T
         return Ok(new { receivedAt = now, start, wifi, work = new { id = device.WorkId, mode = device.WorkMode, reference = device.WorkReference } });
     }
 
-    [Authorize(Policy = Policies.Operator), HttpGet("api/operators/me/devices/{code}/station-state")]
-    public async Task<ActionResult<StationRuntimeResponse>> Read(string code, CancellationToken ct)
+    [Authorize, HttpGet("api/operators/me/devices/{code}/station-state")]
+    [HttpGet("api/qc/batches/{batchCode}/devices/{code}/station-state")]
+    public async Task<ActionResult<StationRuntimeResponse>> Read(string code, CancellationToken ct, [FromRoute] string? batchCode = null)
     {
-        var owner = me.RequireOperatorId();
+        var owner = await weigher.StationUserAsync(batchCode, ct);
         var device = await db.Devices.AsNoTracking().AvailableTo(db, owner).SingleOrDefaultAsync(d => d.DeviceCode == code &&
             d.DeviceType == "Station" && d.Status != "Removed", ct)
             ?? throw new NotFoundException("device.not_found", "Không tìm thấy trạm của đơn vị.");

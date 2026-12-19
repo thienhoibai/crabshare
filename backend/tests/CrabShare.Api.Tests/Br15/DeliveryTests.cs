@@ -91,9 +91,10 @@ public sealed class DeliveryTests(Br15Fixture f) : IClassFixture<Br15Fixture>
     /// <summary>Đo tay (cân và thước kẹp) rồi Nhân viên kiểm phẩm được phân duyệt; trả mã quyết định.</summary>
     private async Task<string> GradeAsync(Setup s, string crabCode, (decimal W, decimal Cl) m)
     {
-        var session = await Br15Fixture.Body(await Br15Fixture.PostJson(s.Farmer, "/api/measurement-sessions", new { crabCode, procedure = "Manual" }));
+        using var weigher = await Br15Scenario.WeigherAsync(f, s.Batch.Code);
+        var session = await Br15Fixture.Body(await Br15Fixture.PostJson(weigher, "/api/measurement-sessions", new { crabCode, procedure = "Manual" }));
         var no = session.GetProperty("sessionNo").GetString()!;
-        var measured = await Br15Fixture.Body(await Br15Fixture.PostJson(s.Farmer, $"/api/measurement-sessions/{no}/values", new { weightG = m.W, carapaceLengthCm = m.Cl }));
+        var measured = await Br15Fixture.Body(await Br15Fixture.PostJson(weigher, $"/api/measurement-sessions/{no}/values", new { weightG = m.W, carapaceLengthCm = m.Cl }));
         var decision = measured.GetProperty("decision").GetProperty("decisionNo").GetString()!;
         using var qc = f.Client(await QcAsync(s.Batch.BatchId), Roles.QcInspector);
         await Br15Fixture.Body(await Br15Fixture.PostJson(qc, $"/api/grade-decisions/{decision}/approve", new { }));
@@ -334,9 +335,10 @@ public sealed class DeliveryTests(Br15Fixture f) : IClassFixture<Br15Fixture>
         var crabs = await ReceiveAsync(s.Batch, 2);
         foreach (var crab in crabs)
         {
-            var session = await Br15Fixture.Body(await Br15Fixture.PostJson(s.Farmer, "/api/measurement-sessions",
+            using var weigher = await Br15Scenario.WeigherAsync(f, s.Batch.Code);
+            var session = await Br15Fixture.Body(await Br15Fixture.PostJson(weigher, "/api/measurement-sessions",
                 new { crabCode = crab, procedure = "Manual" }));
-            var measured = await Br15Fixture.Body(await Br15Fixture.PostJson(s.Farmer,
+            var measured = await Br15Fixture.Body(await Br15Fixture.PostJson(weigher,
                 $"/api/measurement-sessions/{session.GetProperty("sessionNo").GetString()}/values", new { weightG = 500, carapaceLengthCm = 9 }));
             using var qc = f.Client(await QcAsync(s.Batch.BatchId), Roles.QcInspector);
             using var form = new MultipartFormDataContent { { new StringContent("Weak"), "LiveStatus" },
@@ -726,8 +728,9 @@ public sealed class DeliveryTests(Br15Fixture f) : IClassFixture<Br15Fixture>
         Assert.Equal("Completed", paid.GetProperty("status").GetString());
 
         // Cua bị loại bỏ không bán ở bất kỳ giá nào (BR-156).
-        var session = await Br15Fixture.Body(await Br15Fixture.PostJson(s.Farmer, "/api/measurement-sessions", new { crabCode = codes[3], procedure = "Manual" }));
-        var measured = await Br15Fixture.Body(await Br15Fixture.PostJson(s.Farmer, $"/api/measurement-sessions/{session.GetProperty("sessionNo").GetString()}/values",
+        using var weigher = await Br15Scenario.WeigherAsync(f, s.Batch.Code);
+        var session = await Br15Fixture.Body(await Br15Fixture.PostJson(weigher, "/api/measurement-sessions", new { crabCode = codes[3], procedure = "Manual" }));
+        var measured = await Br15Fixture.Body(await Br15Fixture.PostJson(weigher, $"/api/measurement-sessions/{session.GetProperty("sessionNo").GetString()}/values",
             new { weightG = 320m, carapaceLengthCm = 7.5m }));
         using (var qc = f.Client(await QcAsync(s.Batch.BatchId), Roles.QcInspector))
         {

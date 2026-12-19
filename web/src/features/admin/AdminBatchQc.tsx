@@ -1,7 +1,7 @@
 /* Tab "Kiểm phẩm" của trang chi tiết Lô.
    Phân hạng: GET /api/batches/{code}/grading; POST /api/admin/batches/{code}/grading-qc phân ngẫu nhiên người duyệt (BR-017).
    Thăm trại giữa vụ (BR-233): POST /api/admin/batches/{code}/site-visits phân ngẫu nhiên; GET /api/batches/{code}/site-visits liệt kê biên bản.
-   Nút phân công chỉ hiện khi làm được: có quyết định chờ duyệt; Lô P đang lưu nuôi hoặc đang thu hoạch. */
+   Nút phân công chỉ hiện khi làm được: lô đang cân phân hạng mà chưa có người; Lô P đang lưu nuôi hoặc đang thu hoạch. */
 import { useState } from 'react'
 import { MapPin, Shuffle, X } from '../../shared/ui/icons'
 import type {
@@ -71,13 +71,16 @@ export default function AdminBatchQc({ batch }: { batch: BatchResponse }) {
 
   const visitAllowed = batch.batchMode === 'P' && (batch.status === 'InProduction' || batch.status === 'Harvesting')
   const waiting = (grading.data?.draft ?? 0) + (grading.data?.hold ?? 0)
+  const weighing = batch.hasHolding ? batch.status === 'Harvesting' : batch.status === 'Sourcing' || batch.status === 'Selling'
+  const toWeigh = weighing ? grading.data?.notMeasured ?? 0 : 0
+  const needsWeigher = waiting + toWeigh > 0 && (grading.data?.qcStage === 'Unassigned' || grading.data?.qcStage === 'Done')
 
   return (
     <>
       <OpPanel
         title="Phân hạng"
-        action={waiting > 0
-          ? <OpBtn sm variant="ghost" onClick={() => { assignGrading.reset(); setDialog('grading') }}><Shuffle size={15} /> Phân công người duyệt</OpBtn>
+        action={needsWeigher
+          ? <OpBtn sm variant="ghost" onClick={() => { assignGrading.reset(); setDialog('grading') }}><Shuffle size={15} /> Phân công người cân</OpBtn>
           : undefined}
       >
         <QueryView query={grading}>
@@ -87,12 +90,13 @@ export default function AdminBatchQc({ batch }: { batch: BatchResponse }) {
                 { label: 'Chờ duyệt hạng', value: g.draft, tone: g.draft ? 'warn' : undefined },
                 { label: 'Giữ lại kiểm thêm', value: g.hold, tone: g.hold ? 'warn' : undefined },
                 { label: 'Đã duyệt hạng', value: g.approved, tone: 'ok' },
-                { label: 'Người duyệt', value: qcName(g.assignedQcUserId) ?? 'Chưa phân', tone: waiting > 0 && g.assignedQcUserId === null ? 'danger' : undefined },
+                { label: 'Người cân và duyệt', value: g.qcStage === 'Unassigned' ? 'Chưa phân' : qcName(g.assignedQcUserId), tone: needsWeigher ? 'danger' : undefined },
               ]} />
               <OpMore label="Chi tiết">
                 <OpKv items={[
                   { label: 'Cua đã nhận', value: g.received },
                   { label: 'Chưa đo', value: g.notMeasured },
+                  { label: 'Có mặt tại trại', value: g.qcArrivedAt ? formatDateTime(g.qcArrivedAt) : null },
                   { label: 'Loại bỏ', value: g.rejected },
                   { label: 'Dưới chuẩn', value: g.substandard },
                   { label: 'Bộ quy tắc phân hạng', value: g.ruleSetVersion !== null ? `Phiên bản ${g.ruleSetVersion}` : null },
@@ -145,8 +149,8 @@ export default function AdminBatchQc({ batch }: { batch: BatchResponse }) {
 
       {dialog === 'grading' && (
         <OpConfirm
-          title="Phân công người duyệt phân hạng"
-          sub={`${batch.batchCode} · ${waiting} quyết định đang chờ`}
+          title="Phân công người cân phân hạng"
+          sub={`${batch.batchCode} · ${toWeigh} con chờ cân, ${waiting} con chờ duyệt`}
           confirmLabel="Phân công ngẫu nhiên"
           pending={assignGrading.isPending}
           error={assignGrading.error}

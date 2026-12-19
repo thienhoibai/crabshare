@@ -433,6 +433,17 @@ public sealed class DeviceAdminService(AppDbContext db, ICurrentUser me, TimePro
         return result;
     }
 
+    /// <summary>Trạm cân mà hộ nuôi được dùng, cho Nhân viên kiểm phẩm tới cân phân hạng: không kèm khoá, không có quyền quản lý.</summary>
+    public async Task<IReadOnlyList<DeviceResponse>> StationsOfAsync(long operatorId, CancellationToken ct)
+    {
+        var stations = await db.Devices.AsNoTracking().AvailableTo(db, operatorId)
+            .Where(d => d.DeviceType == "Station" && d.Status != "Removed").OrderBy(d => d.DeviceCode).ToListAsync(ct);
+        var result = new List<DeviceResponse>(stations.Count);
+        foreach (var d in stations)
+            result.Add(await ResponseAsync(d, ct) with { Borrowed = true, KeyPrefix = "", PairingCodeExpiresAt = null });
+        return result;
+    }
+
     /// <summary>Hiệu chuẩn tay ghi trong ứng dụng (ví dụ cân bằng quả cân chuẩn khi trạm mất mạng); ghi nhật ký kiểm toán (BR-225).</summary>
     public async Task<DeviceResponse> RecordCalibrationAsync(string code, ManualCalibrationRequest req, CancellationToken ct)
     {

@@ -1,10 +1,11 @@
 import { expect, paged, signIn, test } from './support/app'
-import { CODE, crabOf, deviceOf, measurementsOf, mockOperator, sessionOf } from './support/operator'
+import { CODE, batchOf, crabOf, deviceOf, measurementsOf, mockOperator, sessionOf } from './support/operator'
 
 for (const busy of [false, true]) test(`cân lại giữ mã và lịch sử, trạm bận=${busy}`, async ({ api, page }) => {
   mockOperator(api)
   await signIn(page, 'OperatorMember')
   const old = sessionOf({ sessionNo: 'OLD', crabCode: 'C-000103', gradeAiTag: 'LA-001', status: 'Measured', weightG: 300 })
+  api.get(`/api/operators/me/batches/${CODE}`, batchOf({ status: 'GradingTest', hasHolding: false }))
   let active: ReturnType<typeof sessionOf> | null = null
   api.get('/api/operators/me/devices/ST-01/work', { id: 'work-1', mode: 'Grading', reference: CODE })
   api.get('/api/operators/me/devices', [deviceOf()])

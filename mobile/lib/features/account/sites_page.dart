@@ -304,7 +304,7 @@ class SitesPage extends ConsumerWidget {
                       icon: Icons.location_on_outlined,
                       title: 'Chưa có địa điểm nào',
                       message:
-                          'Thêm địa điểm để dùng nhanh khi đặt trước hoặc thiết lập trại.',
+                          'Thêm địa điểm để dùng nhanh khi mua cua hoặc thiết lập trại.',
                     ),
                     FilledButton.icon(
                       style: FilledButton.styleFrom(

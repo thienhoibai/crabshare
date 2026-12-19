@@ -78,7 +78,9 @@ public sealed record SpecCount(string SpecCode, string Size, string Grade, int C
 
 /// <summary>Tổng hợp phân hạng của Lô: số con đã nhận, chờ đo, chờ duyệt, đã duyệt theo quy cách, loại bỏ, dưới chuẩn.</summary>
 public sealed record BatchGradingSummary(string BatchCode, string BatchStatus, string CrabType, int? RuleSetVersion, int Received, int NotMeasured,
-    int Draft, int Hold, int Approved, int Rejected, int Substandard, IReadOnlyList<SpecCount> BySpec, long? AssignedQcUserId);
+    int Draft, int Hold, int Approved, int Rejected, int Substandard, IReadOnlyList<SpecCount> BySpec, long? AssignedQcUserId,
+    /// <summary>Người cân phân hạng: Unassigned (chưa phân), Assigned (đã phân, chưa tới trại), OnSite (đã điểm danh), Done (xong việc).</summary>
+    string QcStage = "Unassigned", DateTimeOffset? QcArrivedAt = null);
 
 public sealed class GradeRuleRequest
 {

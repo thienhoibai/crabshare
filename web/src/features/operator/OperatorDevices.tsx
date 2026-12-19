@@ -25,9 +25,8 @@ import { StationCompletion } from './devices/StationCompletion'
 import { StationRemeasure } from './devices/StationRemeasure'
 import './devices/devices.css'
 
-function isWeighableBatch(b: BatchResponse): boolean {
-  return b.hasHolding ? b.status === 'Harvesting' : ['Sourcing', 'Selling', 'GradingTest'].includes(b.status)
-}
+/** Người nuôi chỉ tự cân lô thử trạm; lô bán do nhân viên kiểm phẩm cân ở cổng của họ. */
+const isTestBatch = (b: BatchResponse) => b.status === 'GradingTest'
 
 function StationDiagnostics() {
   return (
@@ -72,7 +71,7 @@ function DeviceWorkspace({ devices }: { devices: DeviceResponse[] }) {
   const createTest = useSend<BatchResponse, Record<string, never>>('post', '/api/operators/me/grading-test-batch',
     { onSuccess: () => { void batches.refetch() } })
   const testBatch = createTest.data ?? allBatches.find(b => b.status === 'GradingTest')
-  const weighableBatches = allBatches.filter(isWeighableBatch)
+  const weighableBatches = allBatches.filter(isTestBatch)
 
   const stations = devices.filter((d) => d.deviceType === 'Station' && d.status !== 'Removed')
   const station = stations.find((d) => d.deviceCode === stationChoice) ?? stations[0]
@@ -90,7 +89,7 @@ function DeviceWorkspace({ devices }: { devices: DeviceResponse[] }) {
   const testBatchTool = <OpMore label="Lô thử nghiệm GradeAI">
     {testBatch ? <p>{testBatch.title} · {testBatch.batchCode}</p> :
       <OpBtn disabled={createTest.isPending} onClick={() => createTest.mutate({})}>Tạo lô thử nghiệm</OpBtn>}
-    <p>Chọn Phân hạng cua rồi chọn lô thử. QC được xem ảnh và kết quả của từng con.</p>
+    <p>Chọn Phân hạng cua rồi chọn lô thử để kiểm tra trạm. Cua trong lô thử không đem bán.</p>
   </OpMore>
   const toolsPanel = (idle: boolean) => (
     <OpPanel title="Công cụ tại trạm" lead="Dùng tại trạm khi cần kiểm tra phần cứng hoặc xem dữ liệu đang lưu trên Pi." className="ga-tools">
@@ -129,7 +128,7 @@ function DeviceWorkspace({ devices }: { devices: DeviceResponse[] }) {
 
   const activeOpen = openSessions.data?.items[0]
   const stationReady = station?.source === 'Simulated' || (runtimeReport?.fresh && runtimeReport.state?.hardwareOnline && runtimeReport.state.workId === work.data?.id)
-  const readyBatch = grading && stationReady && !!(batch.data && isWeighableBatch(batch.data))
+  const readyBatch = grading && stationReady && !!(batch.data && isTestBatch(batch.data))
   const measured = new Set((recent.data?.items ?? []).filter((s) => s.weightG != null).map((s) => s.crabCode))
 
   const recentItems = recent.data?.items ?? []
@@ -166,7 +165,7 @@ function DeviceWorkspace({ devices }: { devices: DeviceResponse[] }) {
 
   const stationControls = station && <>
     <div className="ga-start-top">
-      <h2>Bắt đầu lượt đo · {activeBatchCode}</h2>
+      <h2>{batch.data && !isTestBatch(batch.data) ? 'Theo dõi lượt đo' : 'Bắt đầu lượt đo'} · {activeBatchCode}</h2>
       {latestWeighed?.weightG != null && (
         <span className="ga-tag ga-tag--good">
           Gần nhất: {latestWeighed.gradeAiTag ?? latestWeighed.crabCode} ·{' '}
@@ -179,7 +178,8 @@ function DeviceWorkspace({ devices }: { devices: DeviceResponse[] }) {
       {(value) =>
         !readyBatch ? (
           <OpNote>
-            {grading && !stationReady ? 'Chờ trạm xác nhận lô trước khi mở lượt phân hạng.' : `Xem lịch sử cân của lô ${value.batchCode}.`}
+            {grading && !isTestBatch(value) ? 'Nhân viên kiểm phẩm đang cân lô này. Bạn xem được tiến trình và kết quả từng con.'
+              : grading && !stationReady ? 'Chờ trạm xác nhận lô trước khi mở lượt phân hạng.' : `Xem lịch sử cân của lô ${value.batchCode}.`}
           </OpNote>
         ) : (
           <GradeAiOpenSessionForm
@@ -199,7 +199,7 @@ function DeviceWorkspace({ devices }: { devices: DeviceResponse[] }) {
       }
     </QueryView>
 
-    {activeOpen?.gradeAiTag && station.source !== 'Simulated' && (
+    {readyBatch && activeOpen?.gradeAiTag && station.source !== 'Simulated' && (
       <StationStart
         key={activeOpen.sessionNo}
         code={station.deviceCode}
@@ -330,6 +330,7 @@ function DeviceWorkspace({ devices }: { devices: DeviceResponse[] }) {
         <SessionView
           key={sessionNo}
           sessionNo={sessionNo}
+          readOnly={!isTestBatch(batch.data)}
           roe={batch.data.crabType.includes('Roe')}
           onClose={() => setSessionNo('')}
         />

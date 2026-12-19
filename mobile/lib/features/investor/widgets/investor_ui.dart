@@ -17,7 +17,6 @@ import '../data/portfolio_models.dart';
 /// Các trang làm trên web CrabShare (thanh toán VietQR, ký hợp đồng, góp ý quyết toán).
 abstract final class WebPaths {
   static String contribute(String batchCode) => '/investor/contribute/${Uri.encodeComponent(batchCode)}';
-  static String preorder(String batchCode) => '/customer/preorders/${Uri.encodeComponent(batchCode)}';
   static String portfolio(String batchCode) => '/investor/portfolio/${Uri.encodeComponent(batchCode)}';
   static const contracts = '/investor/contracts';
   static String settlement(int id) => '/investor/settlements/$id';

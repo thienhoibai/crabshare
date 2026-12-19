@@ -91,7 +91,7 @@ class CustomerNotificationsPage extends ConsumerWidget {
                   const EmptyState(
                     icon: Icons.notifications_none_rounded,
                     title: 'Không có thông báo mới',
-                    message: 'Mọi đơn đặt trước và chuyến giao đều đang ổn định.',
+                    message: 'Mọi đơn hàng và chuyến giao đều đang ổn định.',
                   )
                 else ...[
                   if (todos.isNotEmpty) ...[

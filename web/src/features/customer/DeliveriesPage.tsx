@@ -1,4 +1,4 @@
-/* /customer/deliveries — Giao hàng và nghiệm thu: các chuyến giao của mọi đơn đang chạy, gom theo việc khách cần làm.
+/* /customer/deliveries và /investor/deliveries — Giao hàng và nghiệm thu: các chuyến giao của mọi đơn đang chạy, gom theo việc khách cần làm.
    Lấy từ GET /api/preorders rồi GET /api/preorders/{orderNo}/deliveries của từng đơn đã xác nhận, đang giao hoặc vừa giao xong. */
 import { useState } from 'react'
 import { PackageCheck, Truck, Wallet } from '../../shared/ui/icons'
@@ -6,7 +6,7 @@ import type { PreorderResponse, ShipmentResponse } from '../../shared/api/api.ge
 import {
   OpEmpty, OpError, OpHeading, OpIcon, OpLoading, OpPanel, OpRow, OpTabs, PageTransition, QueryView, StatusBadge, formatDateTime, formatVnd, type Tone,
 } from '../../shared/ui/console'
-import { DELIVERY_ORDER, fmtKg, inReturnWindow, orderHref, shipmentStage, useDeliveriesOf, useMyOrders, type ShipmentStage } from './customerData'
+import { DELIVERY_ORDER, fmtKg, inReturnWindow, orderHref, ordersHref, shipmentStage, useDeliveriesOf, useMyOrders, type ShipmentStage } from './customerData'
 
 type Tab = 'todo' | 'moving' | 'done'
 
@@ -110,7 +110,7 @@ export default function DeliveriesPage() {
             return (
               <OpPanel>
                 <OpEmpty title="Chưa có đơn nào tới bước giao hàng">
-                  <a className="rd-btn rd-btn--ghost" href="/customer">Xem đơn của tôi</a>
+                  <a className="rd-btn rd-btn--ghost" href={ordersHref()}>Xem đơn của tôi</a>
                 </OpEmpty>
               </OpPanel>
             )

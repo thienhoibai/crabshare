@@ -35,13 +35,15 @@ public sealed record ExploreBatchResponse(
     IReadOnlyList<ExploreCostCategory>? CostByCategory, PublicFarmProfile? PublicFarm = null,
     int? MinOrderCrabs = null, decimal? DepositPct = null,
     long? MinViableCapital = null, decimal? SurvivalThresholdPct = null, decimal? BaseRemunerationPct = null,
-    long? PeerMedianCostPerCrab = null, int PeerBatchCount = 0, IReadOnlyList<ExploreCostNote>? CostNotes = null);
+    long? PeerMedianCostPerCrab = null, int PeerBatchCount = 0, IReadOnlyList<ExploreCostNote>? CostNotes = null,
+    CapitalPlanSummaryResponse? CapitalPlanSummary = null);
 
 /// <summary>
 /// Trang gọi vốn và trang đặt trước (BR-056, BR-084, BR-220). Chỉ số đã phát sinh, giá và rủi ro; không có lợi nhuận hay lợi suất kỳ vọng
 /// (BR-219). Số liệu công khai chỉ gồm số tổng, không có thông tin cá nhân.
 /// </summary>
-public sealed class BatchExploreService(AppDbContext db, TimeProvider clock, IBatchLifecycleHooks hooks, PublicFarmProfileService? publicFarms = null, PlatformParameters? parameters = null)
+public sealed class BatchExploreService(AppDbContext db, TimeProvider clock, IBatchLifecycleHooks hooks, PublicFarmProfileService? publicFarms = null,
+    PlatformParameters? parameters = null, CapitalPolicyService? capitalPolicies = null)
 {
     private static readonly string[] PublishedStatuses = ["Funding", "Sourcing", "InProduction", "Harvesting", "Selling", "Settlement", "Closed"];
 
@@ -162,6 +164,19 @@ public sealed class BatchExploreService(AppDbContext db, TimeProvider clock, IBa
             }
         }
 
+        CapitalPlanSummaryResponse? capitalPlanSummary = null;
+        if (detail && b.BatchMode == "P" && b.HasHolding && cost is not null)
+        {
+            var policy = capitalPolicies is not null
+                ? await capitalPolicies.GetEffectiveAsync(b.CrabType, b.FundingOpenAt ?? b.ApprovedAt, ct)
+                : CapitalPolicyService.FallbackFor(b.CrabType);
+            var sourcingPlans = await db.BatchSourcingPlans.AsNoTracking()
+                .Where(sp => sp.CostVersionId == cost.CostRecordId)
+                .OrderBy(sp => sp.SequenceNo)
+                .ToListAsync(ct);
+            capitalPlanSummary = CapitalDisbursementRuleBuilder.Build(
+                b, cost.StandardCostItems.ToList(), sourcingPlans, policy, maskSupplierContact: true);
+        }
         var target = (long)b.TargetCapital;
         return new ExploreBatchResponse(b.BatchCode, b.BatchMode, b.Status, b.Title, b.CrabType,
             b.ExecutorPartyId is { } e ? names.GetValueOrDefault(e, "") : "", b.SeedQuantity, b.FundedQuantity, b.HasHolding,
@@ -178,7 +193,7 @@ public sealed class BatchExploreService(AppDbContext db, TimeProvider clock, IBa
             b.BatchMode == "P" ? (long)b.MinViableCapital : null,
             b.BatchMode == "P" ? b.SurvivalThresholdPct : null,
             b.BatchMode == "P" ? b.BaseRemunerationPct : null,
-            peerMedianCostPerCrab, peerBatchCount, costNotes);
+            peerMedianCostPerCrab, peerBatchCount, costNotes, capitalPlanSummary);
     }
 
     /// <summary>BR-055: lô P bán trước được số con đã có vốn (phần nguyên của vốn đã xác nhận ÷ Chi phí chuẩn mỗi con);

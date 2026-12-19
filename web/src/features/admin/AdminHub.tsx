@@ -57,6 +57,7 @@ const HUBS: Record<AdminHubKey, { ariaLabel: string; tabs: HubTab[] }> = {
     ariaLabel: 'Cấu hình và kiểm toán hệ thống',
     tabs: [
       { href: '/admin/parameters', label: 'Tham số nền tảng' },
+      { href: '/admin/capital-policies', label: 'Chính sách giải ngân' },
       { href: '/admin/audit-log', label: 'Nhật ký kiểm toán' },
     ],
   },

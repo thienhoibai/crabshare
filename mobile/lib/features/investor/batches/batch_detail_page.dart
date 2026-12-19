@@ -12,10 +12,11 @@ import '../../../shared/status_labels.dart';
 import '../../../shared/widgets/app_parts.dart';
 import '../../../shared/widgets/app_ui.dart';
 import '../data/batch_repository.dart';
+import '../data/portfolio_repository.dart';
 import '../widgets/investor_ui.dart';
 
 /// Trang công khai của một Lô: ảnh bìa, bốn thông tin, khối gọi vốn hoặc bảng giá theo quy cách, tiến độ.
-/// Nhà đầu tư góp vốn và khách hàng đặt trước trên web; ở đây chỉ có nút mở đúng trang đó.
+/// Nhà đầu tư góp vốn ngay tại đây; đã góp vào Lô thì đặt bao tiêu được cua của Lô.
 /// Chỉ hiện số đã phát sinh, giá và điều khoản.
 class BatchDetailPage extends ConsumerWidget {
   const BatchDetailPage({super.key, required this.code});
@@ -31,7 +32,9 @@ class BatchDetailPage extends ConsumerWidget {
         loaded.batch.isFunding &&
         (user?.isInvestor ?? false) &&
         !(user?.isOperator ?? false);
-    final canPreorder = loaded != null && loaded.preorderOpen && (user?.isCustomer ?? false);
+    final investor = (user?.isInvestor ?? false) && !(user?.isOperator ?? false);
+    final mine = investor ? ref.watch(portfolioProvider).value ?? const <PortfolioItem>[] : const <PortfolioItem>[];
+    final canOfftake = loaded != null && loaded.preorderOpen && mine.any((i) => i.batch.code == code && i.canOfftake);
 
     Widget framed(Widget child) => SafeArea(
       child: ListView(
@@ -53,8 +56,8 @@ class BatchDetailPage extends ConsumerWidget {
               : _Body(view: v),
         ),
       ),
-      bottomNavigationBar: canFund || canPreorder
-          ? _Actions(code: code, canFund: canFund, canPreorder: canPreorder)
+      bottomNavigationBar: canFund || canOfftake
+          ? _Actions(code: code, canFund: canFund, canOfftake: canOfftake, offtakeAfterFunding: canFund && loaded.preorderOpen && !canOfftake)
           : null,
     );
   }
@@ -149,7 +152,7 @@ class _Body extends StatelessWidget {
                       ],
                     ),
                   ],
-                  if (!b.isFunding && !view.preorderOpen) const QuietNote('Lô này hiện không nhận góp vốn và đặt trước.'),
+                  if (!b.isFunding) const QuietNote('Lô này hiện không nhận góp vốn.'),
                   if (terms.any((t) => t.$2 != null && t.$2!.isNotEmpty))
                     MoreSection(label: 'Điều khoản bán hàng', children: [KeyValueList(rows: terms)]),
                   if (b.costByCategory.isNotEmpty)
@@ -223,7 +226,6 @@ class _PriceTable extends StatelessWidget {
     final availability = view.availability;
     // Số còn đặt được theo từng quy cách chỉ có khi lấy được số còn lại của Lô.
     final remaining = {for (final s in availability?.specs ?? const <SpecAvailability>[]) s.specCode: s.remaining};
-    final deadline = view.batch.preorderDeadline;
     return AppCard(
       child: Column(
         crossAxisAlignment: CrossAxisAlignment.stretch,
@@ -257,9 +259,9 @@ class _PriceTable extends StatelessWidget {
             const Divider(height: 18, color: AppColors.surfaceMuted),
             Text(
               [
-                'Còn đặt được ${formatCount(availability.remainingCrabs)} con',
+                'Nhà đầu tư của Lô còn bao tiêu được ${formatCount(availability.remainingCrabs)} con',
+                if (availability.maxOfftakePct < 100) 'cả Lô tối đa ${formatCount(availability.maxOfftakePct)}%',
                 'đặt cọc ${formatCount(availability.depositRatePct)}%',
-                if (deadline != null) 'hạn ${formatDate(deadline)}',
               ].join(' · '),
               style: text.bodySmall,
             ),
@@ -270,16 +272,16 @@ class _PriceTable extends StatelessWidget {
   }
 }
 
-/// Thanh nút ở đáy: điều hướng trực tiếp tới màn Góp vốn / Đặt trước ngay trong ứng dụng.
+/// Thanh nút ở đáy: điều hướng trực tiếp tới màn Góp vốn / Đặt bao tiêu ngay trong ứng dụng.
 class _Actions extends ConsumerWidget {
-  const _Actions({required this.code, required this.canFund, required this.canPreorder});
+  const _Actions({required this.code, required this.canFund, required this.canOfftake, required this.offtakeAfterFunding});
   final String code;
-  final bool canFund, canPreorder;
+  final bool canFund, canOfftake, offtakeAfterFunding;
 
   @override
   Widget build(BuildContext context, WidgetRef ref) {
     final palette = AppPalette.of(context);
-    void preorder() => context.push(Routes.customerPreorder(code));
+    void offtake() => context.push(Routes.investorOfftakeOrder(code));
     return ColoredBox(
       color: palette.background,
       child: SafeArea(
@@ -290,7 +292,9 @@ class _Actions extends ConsumerWidget {
           children: [
             if (canFund) ...[
               Text(
-                'Góp vốn có rủi ro, nền tảng không cam kết kết quả tài chính.',
+                offtakeAfterFunding
+                    ? 'Góp vốn có rủi ro, nền tảng không cam kết kết quả tài chính. Góp xong, bạn được đặt mua trước cua của Lô.'
+                    : 'Góp vốn có rủi ro, nền tảng không cam kết kết quả tài chính.',
                 textAlign: TextAlign.center,
                 style: Theme.of(context).textTheme.bodySmall,
               ),
@@ -302,7 +306,7 @@ class _Actions extends ConsumerWidget {
                 label: const Text('Góp vốn ngay'),
               ),
             ],
-            if (canPreorder && canFund) ...[
+            if (canOfftake && canFund) ...[
               const SizedBox(height: 8),
               OutlinedButton.icon(
                 style: OutlinedButton.styleFrom(
@@ -310,16 +314,16 @@ class _Actions extends ConsumerWidget {
                   foregroundColor: palette.ink,
                   shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(AppRadius.pill)),
                 ),
-                onPressed: preorder,
+                onPressed: offtake,
                 icon: const Icon(Icons.shopping_bag_outlined, size: 18),
-                label: const Text('Đặt trước ngay'),
+                label: const Text('Đặt bao tiêu'),
               ),
-            ] else if (canPreorder)
+            ] else if (canOfftake)
               FilledButton.icon(
                 style: FilledButton.styleFrom(backgroundColor: palette.accent),
-                onPressed: preorder,
+                onPressed: offtake,
                 icon: const Icon(Icons.shopping_bag_outlined, size: 18),
-                label: const Text('Đặt trước ngay'),
+                label: const Text('Đặt bao tiêu'),
               ),
           ],
         ),

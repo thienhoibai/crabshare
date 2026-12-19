@@ -89,7 +89,9 @@ test('trang một Lô đang gọi vốn: số liệu gọi vốn, chi phí chu�
   await expect(steps).toHaveText([/^✓Xác minh danh tính$/, /^✓Xác nhận công bố rủi ro$/, /^3Giữ chỗ và chuyển khoản$/, /^4Ký hợp đồngCó thể ký trong lúc chờ chuyển khoản$/])
   await expect(page.getByText('Bạn có thể mất toàn bộ số tiền đã góp.')).toBeVisible()
   await expect(page.getByRole('link', { name: 'Trang công khai của Lô' })).toHaveAttribute('href', `/batches/${NEW}`)
-  expect(api.calls.map((c) => `${c.method} ${c.path}`).sort()).toEqual([`GET /api/batches/${NEW}`, `GET /api/funding/batches/${NEW}`])
+  expect(api.calls.map((c) => `${c.method} ${c.path}`).sort()).toEqual([
+    `GET /api/batches/${NEW}`, `GET /api/batches/${NEW}/availability`, `GET /api/funding/batches/${NEW}`, 'GET /api/investor/portfolio',
+  ])
 
   await page.getByRole('link', { name: 'Góp vốn vào Lô' }).click()
   await expect(page).toHaveURL(new RegExp(`/investor/contribute/${NEW}$`))
@@ -138,24 +140,29 @@ test('điều kiện mở Lô và điều khoản tiền nhìn thấy trước k
 
   const terms = panel(page, 'Trước khi góp vốn')
   await expect(fact(terms, 'Vốn tối thiểu để Lô chạy')).toContainText(vnd(80_000_000))
-  await expect(fact(terms, 'Tỷ lệ đặt trước hiện tại')).toContainText('24,5%')
+  await expect(fact(terms, 'Đã được bao tiêu')).toContainText('24,5%')
   await expect(fact(terms, 'Phí nền tảng')).toContainText('3% doanh thu')
   await expect(fact(terms, 'Trừ chi phí khi quyết toán')).toContainText('Theo chi phí chuẩn')
-  await expect(terms).toContainText('Lô chỉ mở khi đạt cả vốn tối thiểu và tỷ lệ đặt trước tối thiểu.')
-  await expect(terms).toContainText('Chưa có dữ liệu ngưỡng đặt trước tối thiểu.')
+  await expect(terms).toContainText('Bao tiêu là tuỳ chọn, không bắt buộc.')
   expect(api.writes()).toEqual([])
 })
 
-test('nhà đầu tư có vai trò khách hàng thấy nút mua cua ngay ở trang Lô; Lô không nhận đặt mua thì nói lý do', async ({ page, api }) => {
+test('trang Lô: đã góp vốn mới có nút đặt bao tiêu, chưa góp thì nói góp xong mới đặt được; Lô không nhận thì nói lý do', async ({ page, api }) => {
   await signIn(page, userOf('Investor', { roles: ['Customer', 'Investor'] }))
   api.get(`/api/batches/${NEW}/availability`, { ...availabilityP, batchCode: NEW })
   await page.goto(`/investor/batches/${NEW}`)
-  const buy = panel(page, 'Mua cua của Lô')
+  const buy = panel(page, 'Bao tiêu cua của Lô')
   await expect(fact(buy, 'Tiền cọc')).toContainText(`${availabilityP.depositRatePct}%`)
-  await expect(buy.getByRole('link', { name: 'Đặt mua cua' })).toHaveAttribute('href', `/customer/preorders/${NEW}`)
+  await expect(buy).toContainText('Góp vốn vào Lô xong, bạn được đặt mua trước cua của Lô này.')
+  await expect(buy.getByRole('link', { name: 'Đặt bao tiêu' })).toHaveCount(0)
+
+  const { portfolioItems, portfolioPage } = await import('./support/investor')
+  api.get('/api/investor/portfolio', portfolioPage([{ ...portfolioItems[1], confirmedAmount: 5_000_000, batch: { ...portfolioItems[1].batch, code: NEW } }]))
+  await page.reload()
+  await expect(buy.getByRole('link', { name: 'Đặt bao tiêu' })).toHaveAttribute('href', `/investor/offtake/${NEW}`)
 
   api.get(`/api/batches/${NEW}/availability`, { ...availabilityP, batchCode: NEW, acceptingPreorders: false })
   await page.reload()
-  await expect(buy.getByText('Lô này hiện không nhận đặt trước.')).toBeVisible()
-  await expect(buy.getByRole('link', { name: 'Đặt mua cua' })).toHaveCount(0)
+  await expect(buy.getByText('Lô này hiện không nhận bao tiêu.')).toBeVisible()
+  await expect(buy.getByRole('link', { name: 'Đặt bao tiêu' })).toHaveCount(0)
 })

@@ -3,6 +3,7 @@ import 'package:crabshare_mobile/core/auth/session.dart';
 import 'package:crabshare_mobile/features/investor/batches/batch_detail_page.dart';
 import 'package:crabshare_mobile/features/investor/batches/batch_explore_page.dart';
 import 'package:crabshare_mobile/features/investor/contribute/contribute_page.dart';
+import 'package:crabshare_mobile/features/investor/offtake/offtake_order_page.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:intl/date_symbol_data_local.dart';
 import 'package:material_ui/material_ui.dart';
@@ -46,14 +47,14 @@ void main() {
     expect(find.byType(BatchCard), findsOneWidget);
     expect(find.text('Lô CS42 đã công bố'), findsOneWidget);
 
-    await tester.tap(find.text('Đặt trước'));
+    expect(find.text('Đặt trước'), findsNothing);
+    await tester.tap(find.text('Tất cả'));
     await settle(tester);
-    expect(find.text('Lô CS-T1 đã công bố'), findsOneWidget);
-    expect(find.text('Lô CS42 đã công bố'), findsNothing);
 
     await tester.tap(find.text('Cua gạch'));
     await settle(tester);
-    expect(find.text('Không có Lô nào khớp bộ lọc'), findsOneWidget);
+    expect(find.text('Lô CS42 đã công bố'), findsOneWidget);
+    expect(find.text('Lô CS-T1 đã công bố'), findsNothing);
     expectNoProjection();
     expect(tester.takeException(), isNull);
   });
@@ -79,7 +80,7 @@ void main() {
     expect(find.text('Góp tối thiểu'), findsOneWidget);
     expect(find.text('38 con'), findsOneWidget);
     expect(find.text('Góp vốn có rủi ro, nền tảng không cam kết kết quả tài chính.'), findsOneWidget);
-    expect(find.text('Đặt trước ngay'), findsNothing);
+    expect(find.text('Đặt bao tiêu'), findsNothing);
     expectNoProjection();
 
     await tester.tap(find.text('Góp vốn ngay'));
@@ -88,7 +89,7 @@ void main() {
     expect(tester.takeException(), isNull);
   });
 
-  testWidgets('customer without the investor role sees prices and opens the in-app pre-order flow', (tester) async {
+  testWidgets('customer without the investor role sees prices but cannot order ahead', (tester) async {
     final api = FakeApi()
       ..get('/api/batches/CS-T1', _tradeBatch())
       ..get('/api/batches/CS-T1/progress', progressJson(participant: false))
@@ -104,13 +105,28 @@ void main() {
     expect(find.text('520.000 đ/kg'), findsOneWidget);
     expect(find.text('khoảng 330 g/con · còn 65 con'), findsOneWidget);
     expect(find.text('khoảng 330 g/con'), findsOneWidget);
-    expect(find.textContaining('Còn đặt được 270 con · đặt cọc 20%'), findsOneWidget);
+    expect(find.textContaining('Nhà đầu tư của Lô còn bao tiêu được 270 con · đặt cọc 20%'), findsOneWidget);
     expect(find.text('Góp vốn ngay'), findsNothing);
     expect(find.text('Vốn đã xác nhận'), findsNothing);
 
-    await tester.tap(find.text('Đặt trước ngay'));
+    expect(find.byType(FilledButton), findsNothing);
+    expect(tester.takeException(), isNull);
+  });
+
+  testWidgets('investor with a confirmed contribution orders ahead from the Bao tiêu screen', (tester) async {
+    final api = FakeApi()
+      ..get('/api/investor/portfolio', portfolioPage([portfolioItem(code: 'CS42', frozen: false, status: 'Funding')]))
+      ..get('/api/preorders', {'items': [], 'page': 1, 'pageSize': 100, 'total': 0})
+      ..get('/api/batches/CS42', {..._tradeBatch(), ...exploreBatch(), 'offers': _tradeBatch()['offers']})
+      ..get('/api/batches/CS42/progress', progressJson(participant: false))
+      ..get('/api/batches/CS42/availability', {..._availability(), 'batchCode': 'CS42'});
+    await pumpInvestor(tester, api, location: Routes.investorOfftake);
+
+    expect(find.text('Còn 270 con, cọc 20%'), findsOneWidget);
+    expect(find.text('Bạn chưa có đơn bao tiêu nào.'), findsOneWidget);
+    await tester.tap(find.text('Đặt bao tiêu'));
     await settle(tester);
-    expect(find.text('Đặt trước CS-T1'), findsOneWidget);
+    expect(find.byType(OfftakeOrderPage), findsOneWidget);
     expect(tester.takeException(), isNull);
   });
 
@@ -120,7 +136,7 @@ void main() {
       ..get('/api/batches/DRAFT', {'batchCode': 'DRAFT', 'status': 'Draft'})
       ..get('/api/batches', {'items': [], 'page': 1, 'pageSize': 100, 'total': 0});
     await pumpInvestor(tester, api, home: const BatchDetailPage(code: 'CS-OLD'));
-    expect(find.text('Lô này hiện không nhận góp vốn và đặt trước.'), findsOneWidget);
+    expect(find.text('Lô này hiện không nhận góp vốn.'), findsOneWidget);
     expect(find.byType(FilledButton), findsNothing);
 
     await tester.pumpWidget(const SizedBox());

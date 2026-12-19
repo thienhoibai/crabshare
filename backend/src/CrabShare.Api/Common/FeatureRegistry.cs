@@ -80,6 +80,7 @@ public static class FeatureRegistry
         services.AddScoped<PublicFarmProfileService>(); // opt-in public farm data; no configured profiles by default
         services.AddScoped<BoxService>();            // Features/Boxes
         services.AddScoped<BatchService>();           // Features/Batches — UC07
+        services.AddScoped<CapitalPolicyService>();   // Chính sách giải ngân theo loại cua (V091)
         services.AddScoped<BatchExploreService>();    // UC09
         services.AddScoped<BatchReviewService>();     // UC08
         services.AddScoped<TrancheScheduleResolver>();
@@ -153,6 +154,7 @@ public static class FeatureRegistry
         services.AddScoped<CrabShare.Api.Features.Grading.MeasurementSessionService>(); // G4 lượt đo mở bằng mã cua (BR-224)
         // G5 phân hạng: chuẩn và bộ quy tắc (BR-038), số đo, AI đo mai (BR-226), quyết định phân hạng (BR-155 – BR-158)
         services.AddScoped<CrabShare.Api.Features.Grading.GradingStandardService>();
+        services.AddScoped<CrabShare.Api.Features.Grading.GradingWeigherAccess>(); // chỉ QC được phân và đã điểm danh mới cân phân hạng
         services.AddScoped<CrabShare.Api.Features.Grading.GradingService>();
         services.AddScoped<CrabShare.Api.Features.Grading.NoStockClosure>();
         // G6 phân bổ, giao hàng theo đợt, nghiệm thu, hoá đơn, khiếu nại, đơn có hoá đơn, đơn hàng cuối, QR đơn (BR-160 – BR-185, BR-234)

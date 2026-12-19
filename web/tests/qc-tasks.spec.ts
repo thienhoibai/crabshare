@@ -21,7 +21,7 @@ test('đếm việc theo loại và gom thành nhóm, mỗi hàng dẫn tới đ
   // Bốn ô đếm; mỗi con số là liên kết tới danh sách của loại việc đó. Hai việc xác nhận lần hai cùng dẫn về trang phân hạng.
   const counts: [label: string, count: string, href: string][] = [
     ['Kiểm đầu vào', '1', '/qc/incoming'],
-    ['Duyệt phân hạng', '1', '/qc/grading'],
+    ['Cân và phân hạng', '1', '/qc/grading'],
     ['Xác nhận lần hai', '2', '/qc/grading'],
     ['Thăm trại giữa vụ', '1', '/qc/site-visits'],
   ]
@@ -39,7 +39,7 @@ test('đếm việc theo loại và gom thành nhóm, mỗi hàng dẫn tới đ
   await expect(incoming).toContainText('Loại 1')
   await expect(main.getByText(receiptDone.receiptNo)).toHaveCount(0)
 
-  // Duyệt phân hạng: mỗi Lô một buổi đo.
+  // Cân và phân hạng: mỗi Lô một buổi đo.
   const grading = main.getByRole('link', { name: new RegExp(batchGrading.batchCode) })
   await expect(grading).toHaveAttribute('href', `/qc/grading/${batchGrading.batchCode}`)
   await expect(grading).toContainText(batchGrading.title)

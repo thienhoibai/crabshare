@@ -86,7 +86,7 @@ class BatchLifecycleFlow extends StatelessWidget {
   static const _stages = [
     (key: 'funding', title: 'Gọi vốn & Đặt trước', hint: 'Chờ đủ vốn tối thiểu'),
     (key: 'holding', title: 'Nhập cua & Lưu nuôi', hint: 'Ghi nhật ký và ảnh hộp hằng ngày'),
-    (key: 'harvest', title: 'Thu hoạch & Phân hạng', hint: 'Đo tại trạm và kiểm phẩm duyệt'),
+    (key: 'harvest', title: 'Thu hoạch & Phân hạng', hint: 'Kiểm phẩm cân và duyệt tại trại'),
     (key: 'selling', title: 'Bán & Giao hàng', hint: 'Giao khách đặt trước và đơn cuối'),
     (key: 'settling', title: 'Quyết toán & Chi trả', hint: 'Công bố sao kê, góp ý và tất toán'),
   ];

@@ -611,6 +611,13 @@ Kiểu dữ liệu ở `api.gen.ts`. `[form]` là multipart/form-data.
 
 | Method | Path | Query | Body | Trả về | Ghi chú |
 |---|---|---|---|---|---|
+| POST | `/api/qc/batches/{batchCode}/grading/check-in` |  |  | GradingCheckInResponse | Nhân viên kiểm phẩm điểm danh có mặt tại trại trước khi cân phân hạng |
+| GET | `/api/qc/batches/{batchCode}/devices` |  |  | DeviceResponse[] | Trạm cân của trại mà Nhân viên kiểm phẩm được dùng cho Lô đang phân hạng |
+| GET | `/api/qc/batches/{batchCode}/devices/{code}/station-state` |  |  | StationRuntimeResponse |  |
+| GET | `/api/qc/batches/{batchCode}/devices/{code}/work` |  |  |  |  |
+| PUT | `/api/qc/batches/{batchCode}/devices/{code}/work` |  | StationWorkChange |  |  |
+| GET | `/api/qc/batches/{batchCode}/devices/{code}/measurement-sessions/{sessionNo}/start` |  |  | StationStartStatus |  |
+| POST | `/api/qc/batches/{batchCode}/devices/{code}/measurement-sessions/{sessionNo}/start` |  |  | StationStartStatus |  |
 | GET | `/api/qc/tasks` |  |  | QcTaskResponse[] | Việc được phân ngẫu nhiên cho Nhân viên kiểm phẩm (BR-017) |
 | POST | `/api/qc/assignments/{assignmentId}/check-in` |  |  | QcScheduleCheckInResponse | WF-04 V2 — QC xác nhận đã có mặt tại trại để bắt đầu kiểm đầu vào |
 | POST | `/api/qc/assignments/{assignmentId}/respond` |  | RespondQcScheduleRequest | QcScheduleRespondResponse | WF-04 V2 — QC nhận lịch hoặc từ chối lịch kiểm đầu vào trước ngày giao |

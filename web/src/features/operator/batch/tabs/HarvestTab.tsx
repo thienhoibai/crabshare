@@ -1,19 +1,26 @@
-/* Mục "Thu hoạch và phân hạng" của một Lô, dùng khi đứng ở trạm đo: chọn cua, mở lượt đo, xem kết quả (BR-150, BR-151, BR-224).
-   Bốn con số nhỏ, rồi danh sách quyết định phân hạng. Người nuôi chỉ đo và xem; Nhân viên kiểm phẩm duyệt hạng cuối (BR-155…157). */
+/* Mục "Thu hoạch và phân hạng" của một Lô: người nuôi bấm bắt đầu thu hoạch, bắt cua và xem kết quả.
+   Nhân viên kiểm phẩm được phân tới trại cân từng con và duyệt hạng ở cổng của họ (BR-150, BR-151, BR-155…157). */
 import { useState } from 'react'
 import { useSearchParams } from 'react-router'
 import { Sprout } from '../../../../shared/ui/icons'
 import type { BatchGradingSummary, GradeDecisionResponse } from '../../../../shared/api/api.gen'
 import {
-  OpBadge, OpBtn, OpEmpty, OpFacts, OpMore, OpPanel, OpTable, OpTabs, QueryView, StatusBadge, label, useGet,
+  OpBadge, OpBtn, OpEmpty, OpFacts, OpMore, OpNote, OpPanel, OpTable, OpTabs, QueryView, StatusBadge, label, useGet,
 } from '../../../../shared/ui/console'
-import { OpenSessionForm, SessionView } from '../../sales/SessionPanel'
+import { SessionView } from '../../sales/SessionPanel'
 import { enc, fmtNum } from '../../sales/common'
 import '../../sales/sales.css'
 import { HarvestSchedulePanel, StartHarvestDialog, useHarvestWindow } from './HarvestSchedule'
 import type { BatchTabProps } from '../types'
 import { useSizeName } from '../../../../shared/api/useSizeName'
 import { qualityText, qualityWithReason } from '../../../../shared/harvest/quality'
+
+/** Người nuôi cần biết kiểm phẩm đã được phân và đã tới chưa, để chuẩn bị bắt cua. */
+const WEIGHER_NOTE: Record<string, string> = {
+  Unassigned: 'Chưa có nhân viên kiểm phẩm nào được phân cho lô. Báo Admin phân công; chưa cân được con nào trước đó.',
+  Assigned: 'Đã phân nhân viên kiểm phẩm. Khi họ tới trại và điểm danh, bạn bắt cua đưa tới trạm để họ cân.',
+  OnSite: 'Nhân viên kiểm phẩm đã có mặt tại trại và đang cân. Bạn bắt cua đưa tới trạm, kết quả hiện ở dưới.',
+}
 
 type Filter = '' | 'Draft' | 'Hold' | 'Approved' | 'Rejected'
 
@@ -25,19 +32,18 @@ export default function HarvestTab({ code, batch }: BatchTabProps) {
   const [filter, setFilter] = useState<Filter>('')
   const [starting, setStarting] = useState(false)
 
-  const summary = useGet<BatchGradingSummary>(`${base}/grading`)
-  const decisions = useGet<GradeDecisionResponse[]>(`${base}/grade-decisions`)
+  const summary = useGet<BatchGradingSummary>(`${base}/grading`, undefined, { refetchInterval: 20_000 })
+  const decisions = useGet<GradeDecisionResponse[]>(`${base}/grade-decisions`, undefined, { refetchInterval: 20_000 })
   const canStart = batch.hasHolding && batch.status === 'InProduction'
   const harvestWindow = useHarvestWindow(code, canStart)
-  // Lô có lưu nuôi đo khi thu hoạch; Lô không lưu nuôi đo ngay sau khi nhận cua (BR-151).
-  const canMeasure = batch.hasHolding ? batch.status === 'Harvesting' : batch.status === 'Sourcing' || batch.status === 'Selling'
+  // Lô có lưu nuôi cân khi thu hoạch; Lô không lưu nuôi cân ngay sau khi nhận cua (BR-151).
+  const weighing = batch.hasHolding ? batch.status === 'Harvesting' : batch.status === 'Sourcing' || batch.status === 'Selling'
   const roe = batch.crabType.includes('Roe')
   const openSession = (no: string | null) => setParams(no ? { luot: no } : {}, { replace: true })
 
   return (
     <QueryView query={decisions}>
       {(all) => {
-        const measured = new Set(all.map((d) => d.crabCode))
         const shown = filter ? all.filter((d) => d.status === filter) : all
         const count = (status: string) => all.filter((d) => d.status === status).length
         const g = summary.data
@@ -52,28 +58,25 @@ export default function HarvestTab({ code, batch }: BatchTabProps) {
               </OpPanel>
             ))}
 
-            {canMeasure && (
-              <OpPanel title={sessionNo ? 'Đo con tiếp theo' : 'Đo cua'}>
-                <OpenSessionForm batch={batch} measured={measured} onOpened={openSession} />
-              </OpPanel>
+            {weighing && g && g.received > 0 && g.notMeasured + g.draft + g.hold > 0 && WEIGHER_NOTE[g.qcStage] && (
+              <OpNote tone={g.qcStage === 'Unassigned' ? 'warn' : 'info'}>{WEIGHER_NOTE[g.qcStage]}</OpNote>
             )}
 
-            {/* Thẻ chọn cua nằm trên, lượt đo đang làm ngay bên dưới để nhập số đo. */}
-            {sessionNo && <SessionView key={sessionNo} sessionNo={sessionNo} roe={roe} crabType={batch.crabType} onClose={() => openSession(null)} />}
+            {sessionNo && <SessionView readOnly key={sessionNo} sessionNo={sessionNo} roe={roe} crabType={batch.crabType} onClose={() => openSession(null)} />}
 
             {g && g.received > 0 && (
               <OpFacts items={[
-                { label: 'Chờ đo', value: g.notMeasured, tone: g.notMeasured ? 'warn' : undefined },
+                { label: 'Chờ cân', value: g.notMeasured, tone: g.notMeasured ? 'warn' : undefined },
                 { label: 'Chờ kiểm phẩm duyệt', value: g.draft + g.hold, tone: g.draft + g.hold ? 'info' : undefined },
                 { label: 'Đã duyệt hạng', value: g.approved, tone: 'ok' },
                 { label: 'Loại bỏ', value: g.rejected, tone: g.rejected ? 'danger' : undefined },
               ]} />
             )}
 
-            {all.length === 0 && !canStart && !canMeasure && <OpEmpty title="Lô chưa có con cua nào được đo" />}
+            {all.length === 0 && !canStart && <OpEmpty title="Lô chưa có con cua nào được đo" />}
 
             {all.length > 0 && (
-              <OpPanel title="Kết quả từng con" subtitle="Nhân viên kiểm phẩm duyệt hạng cuối. Người nuôi chỉ đo và xem.">
+              <OpPanel title="Kết quả từng con" subtitle="Nhân viên kiểm phẩm cân và duyệt hạng từng con. Bấm một dòng để xem số đo và ảnh.">
                 <OpTabs<Filter>
                   items={[
                     { key: '', label: 'Tất cả', count: all.length },

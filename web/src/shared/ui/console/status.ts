@@ -428,7 +428,7 @@ const MAPS = {
   },
   qcKind: {
     IncomingInspection: ['Kiểm đầu vào', 'info'],
-    GradingSession: ['Duyệt phân hạng', 'gold'],
+    GradingSession: ['Cân và phân hạng', 'gold'],
     SecondReview: ['Xác nhận lần hai', 'warn'],
     SiteVisit: ['Thăm trại giữa vụ', 'ok'],
     Dispatch: ['Kiểm xuất hàng', 'info'],

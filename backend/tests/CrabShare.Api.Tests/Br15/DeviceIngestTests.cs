@@ -82,6 +82,9 @@ public sealed class DeviceIngestTests(DeviceFixture f) : IClassFixture<DeviceFix
         Assert.Equal(HttpStatusCode.NotFound, (await guest.GetAsync($"/api/operators/me/devices/{code}/wifi")).StatusCode);
         foreach (var (client, lot) in new[] { (owner, a.Batch.Code), (guest, b.Batch.Code) })
             await Br15Fixture.Body(await client.PostAsync($"/api/batches/{lot}/start-harvest", null));
+        using var ownerQc = await Br15Scenario.WeigherAsync(f, a.Batch.Code);
+        using var guestQc = await Br15Scenario.WeigherAsync(f, b.Batch.Code);
+        string QcPath(string lot, string tail) => $"/api/qc/batches/{lot}/devices/{code}/{tail}";
         Assert.Equal("device.invalid_batch", await Br15Fixture.ErrorCode(await guest.PutAsJsonAsync(work,
             new { mode = "Grading", reference = a.Batch.Code })));
         async Task<HttpResponseMessage> Upload(string session, string crab, int grams) =>
@@ -90,17 +93,18 @@ public sealed class DeviceIngestTests(DeviceFixture f) : IClassFixture<DeviceFix
                 doorClosed = true, lastCalibratedAt = DateTimeOffset.UtcNow, weightG = grams, weightSamples = 10,
                 weightRangeG = 0.1m, tofMm = 318, cameraHeightMm = 370 },
                 ("white", Br15Scenario.Jpeg("white" + grams)), ("red", Br15Scenario.Jpeg("red" + grams))));
-        var race = await Task.WhenAll(owner.PutAsJsonAsync(work, new { mode = "Grading", reference = a.Batch.Code }),
-            guest.PutAsJsonAsync(work, new { mode = "Grading", reference = b.Batch.Code }));
+        var race = await Task.WhenAll(ownerQc.PutAsJsonAsync(QcPath(a.Batch.Code, "work"), new { mode = "Grading", reference = a.Batch.Code }),
+            guestQc.PutAsJsonAsync(QcPath(b.Batch.Code, "work"), new { mode = "Grading", reference = b.Batch.Code }));
         Assert.Single(race, r => r.IsSuccessStatusCode);
         Assert.Single(race, r => r.StatusCode == HttpStatusCode.Conflict);
-        var winner = race[0].IsSuccessStatusCode ? owner : guest;
+        var (winner, winnerLot) = race[0].IsSuccessStatusCode ? (ownerQc, a.Batch.Code) : (guestQc, b.Batch.Code);
         var winningWork = await Br15Fixture.Body(race.Single(r => r.IsSuccessStatusCode));
-        await Br15Fixture.Body(await winner.PutAsJsonAsync(work, new { expectedId = winningWork.GetProperty("id").GetGuid() }));
+        await Br15Fixture.Body(await winner.PutAsJsonAsync(QcPath(winnerLot, "work"), new { expectedId = winningWork.GetProperty("id").GetGuid() }));
         var previous = "";
-        foreach (var (client, other, set, grams) in new[] { (owner, guest, a, 301), (guest, owner, b, 402) })
+        foreach (var (client, farm, other, set, grams) in new[] { (ownerQc, owner, guest, a, 301), (guestQc, guest, owner, b, 402) })
         {
-            var chosen = await Br15Fixture.Body(await client.PutAsJsonAsync(work, new { mode = "Grading", reference = set.Batch.Code }));
+            var mine = QcPath(set.Batch.Code, "work");
+            var chosen = await Br15Fixture.Body(await client.PutAsJsonAsync(mine, new { mode = "Grading", reference = set.Batch.Code }));
             var workId = chosen.GetProperty("id").GetGuid();
             var busy = await Br15Fixture.Body(await other.GetAsync(work));
             Assert.True(busy.GetProperty("busy").GetBoolean());
@@ -108,7 +112,7 @@ public sealed class DeviceIngestTests(DeviceFixture f) : IClassFixture<DeviceFix
             Assert.Equal(HttpStatusCode.Conflict, (await other.PutAsJsonAsync(work, new { expectedId = workId })).StatusCode);
             await Br15Fixture.Body(await pi.PostAsJsonAsync($"/api/devices/{code}/station-state",
                 new { workId, hardwareOnline = true, phase = "Idle", crabTag = "private-tag", completed = Array.Empty<string>() }));
-            var privateState = await Br15Fixture.Body(await client.GetAsync($"/api/operators/me/devices/{code}/station-state"));
+            var privateState = await Br15Fixture.Body(await client.GetAsync(QcPath(set.Batch.Code, "station-state")));
             Assert.Equal("private-tag", privateState.GetProperty("state").GetProperty("crabTag").GetString());
             var publicState = await Br15Fixture.Body(await other.GetAsync($"/api/operators/me/devices/{code}/station-state"));
             Assert.DoesNotContain("private-tag", publicState.ToString());
@@ -124,14 +128,14 @@ public sealed class DeviceIngestTests(DeviceFixture f) : IClassFixture<DeviceFix
                 Multipart(StationMeta(Guid.NewGuid(), code), ("white", Br15Scenario.Jpeg()), ("red", Br15Scenario.Jpeg("r"))))));
             Assert.Equal(HttpStatusCode.Accepted, (await Upload(number, crab, grams)).StatusCode);
             var images = $"/api/measurement-sessions/{number}/images";
-            Assert.Equal(Br15Scenario.Jpeg("white" + grams), await client.GetByteArrayAsync(images + "/white"));
-            Assert.Equal(Br15Scenario.Jpeg("red" + grams), await client.GetByteArrayAsync(images + "/red"));
+            Assert.Equal(Br15Scenario.Jpeg("white" + grams), await farm.GetByteArrayAsync(images + "/white"));
+            Assert.Equal(Br15Scenario.Jpeg("red" + grams), await farm.GetByteArrayAsync(images + "/red"));
             Assert.Equal(HttpStatusCode.Forbidden, (await other.GetAsync(images + "/red")).StatusCode);
             await using var db = f.OpenDb();
             var saved = await db.MeasurementSessions.SingleAsync(s => s.SessionNo == number);
             Assert.Equal(set.Batch.BatchId, saved.BatchId);
             Assert.Equal((decimal)grams, saved.WeightG);
-            await Br15Fixture.Body(await client.PutAsJsonAsync(work, new { expectedId = workId }));
+            await Br15Fixture.Body(await client.PutAsJsonAsync(mine, new { expectedId = workId }));
             previous = number;
         }
         Assert.Equal(HttpStatusCode.NoContent, (await admin.PutAsJsonAsync(share, new { enabled = false })).StatusCode);
@@ -187,10 +191,11 @@ public sealed class DeviceIngestTests(DeviceFixture f) : IClassFixture<DeviceFix
 
         using var farmer = set.Batch.Farmer.Client(f);
         await Br15Fixture.Body(await farmer.PostAsync($"/api/batches/{set.Batch.Code}/start-harvest", null));
-        await Br15Fixture.Body(await farmer.PutAsJsonAsync($"/api/operators/me/devices/{code}/work",
+        using var weigher = await Br15Scenario.WeigherAsync(f, set.Batch.Code);
+        await Br15Fixture.Body(await weigher.PutAsJsonAsync($"/api/qc/batches/{set.Batch.Code}/devices/{code}/work",
             new { mode = "Grading", reference = set.Batch.Code }));
-        var session = await Br15Fixture.Body(await Br15Fixture.PostJson(farmer, "/api/measurement-sessions", new { crabCode = set.CrabCodes[0], stationCode = code }));
-        var busy = await Br15Fixture.PostJson(farmer, "/api/measurement-sessions", new { crabCode = set.CrabCodes[1], stationCode = code });
+        var session = await Br15Fixture.Body(await Br15Fixture.PostJson(weigher, "/api/measurement-sessions", new { crabCode = set.CrabCodes[0], stationCode = code }));
+        var busy = await Br15Fixture.PostJson(weigher, "/api/measurement-sessions", new { crabCode = set.CrabCodes[1], stationCode = code });
         Assert.Equal(HttpStatusCode.Conflict, busy.StatusCode);
         var open = await Br15Fixture.Body(await device.GetAsync($"/api/devices/{code}/open-session"));
         Assert.Equal(set.CrabCodes[0], open.GetProperty("crabTag").GetString());
@@ -250,28 +255,29 @@ public sealed class DeviceIngestTests(DeviceFixture f) : IClassFixture<DeviceFix
         using var farmer = set.Batch.Farmer.Client(f);
         using var device = Device(key);
         await Br15Fixture.Body(await farmer.PostAsync($"/api/batches/{set.Batch.Code}/start-harvest", null));
-        await Br15Fixture.Body(await farmer.PutAsJsonAsync($"/api/operators/me/devices/{code}/work",
+        using var weigher = await Br15Scenario.WeigherAsync(f, set.Batch.Code);
+        await Br15Fixture.Body(await weigher.PutAsJsonAsync($"/api/qc/batches/{set.Batch.Code}/devices/{code}/work",
             new { mode = "Grading", reference = set.Batch.Code }));
-        var first = await Br15Fixture.Body(await Br15Fixture.PostJson(farmer, "/api/measurement-sessions",
+        var first = await Br15Fixture.Body(await Br15Fixture.PostJson(weigher, "/api/measurement-sessions",
             new { crabCode = set.CrabCodes[0], stationCode = code, batchCode = set.Batch.Code, gradeAiPrefix = prefix, crabNumber = 1 }));
         var oldNo = first.GetProperty("sessionNo").GetString();
         var path = $"/api/measurement-sessions/{oldNo}/remeasure";
-        Assert.Equal("grading.remeasure_not_ready", await Br15Fixture.ErrorCode(await Br15Fixture.PostJson(farmer, path, new { stationCode = code })));
+        Assert.Equal("grading.remeasure_not_ready", await Br15Fixture.ErrorCode(await Br15Fixture.PostJson(weigher, path, new { stationCode = code })));
         var meta = new { messageId = Guid.NewGuid(), deviceCode = code, sessionNo = oldNo, crabTag = tag,
             capturedAt = DateTimeOffset.UtcNow, doorClosed = true, lastCalibratedAt = DateTimeOffset.UtcNow,
             weightG = 412.3m, weightSamples = 10, weightRangeG = 0.12m, tofMm = 318, cameraHeightMm = 370 };
         Assert.Equal(HttpStatusCode.Accepted, (await device.PostAsync("/api/devices/ingest/measurements",
             Multipart(meta, ("white", Br15Scenario.Jpeg("old-white")), ("red", Br15Scenario.Jpeg("old-red"))))).StatusCode);
-        Assert.Equal("grading.gradeai_already_measured", await Br15Fixture.ErrorCode(await Br15Fixture.PostJson(farmer,
+        Assert.Equal("grading.gradeai_already_measured", await Br15Fixture.ErrorCode(await Br15Fixture.PostJson(weigher,
             "/api/measurement-sessions", new { crabCode = set.CrabCodes[0], stationCode = code })));
-        var next = await Br15Fixture.Body(await Br15Fixture.PostJson(farmer, path, new { stationCode = code }));
+        var next = await Br15Fixture.Body(await Br15Fixture.PostJson(weigher, path, new { stationCode = code }));
         Assert.NotEqual(oldNo, next.GetProperty("sessionNo").GetString());
         Assert.Equal(tag, next.GetProperty("gradeAiTag").GetString());
         Assert.Equal(set.CrabCodes[0], next.GetProperty("crabCode").GetString());
         Assert.Equal("Open", next.GetProperty("status").GetString());
         Assert.Equal(JsonValueKind.Null, next.GetProperty("weightG").ValueKind);
         Assert.False(next.GetProperty("hasWhiteImage").GetBoolean());
-        Assert.Equal("grading.crab_session_open", await Br15Fixture.ErrorCode(await Br15Fixture.PostJson(farmer, path, new { stationCode = code })));
+        Assert.Equal("grading.crab_session_open", await Br15Fixture.ErrorCode(await Br15Fixture.PostJson(weigher, path, new { stationCode = code })));
         var old = await Br15Fixture.Body(await farmer.GetAsync($"/api/measurement-sessions/{oldNo}"));
         Assert.Equal(412.3m, old.GetProperty("weightG").GetDecimal());
         Assert.True(old.GetProperty("hasWhiteImage").GetBoolean());
@@ -289,9 +295,10 @@ public sealed class DeviceIngestTests(DeviceFixture f) : IClassFixture<DeviceFix
         using var device = Device(key);
         using var farmer = set.Batch.Farmer.Client(f);
         await Br15Fixture.Body(await farmer.PostAsync($"/api/batches/{set.Batch.Code}/start-harvest", null));
-        await Br15Fixture.Body(await farmer.PutAsJsonAsync($"/api/operators/me/devices/{code}/work",
+        using var weigher = await Br15Scenario.WeigherAsync(f, set.Batch.Code);
+        await Br15Fixture.Body(await weigher.PutAsJsonAsync($"/api/qc/batches/{set.Batch.Code}/devices/{code}/work",
             new { mode = "Grading", reference = set.Batch.Code }));
-        var initial = await Br15Fixture.Body(await Br15Fixture.PostJson(farmer, "/api/measurement-sessions",
+        var initial = await Br15Fixture.Body(await Br15Fixture.PostJson(weigher, "/api/measurement-sessions",
             new { crabCode = set.CrabCodes[0], stationCode = code, batchCode = set.Batch.Code, gradeAiPrefix = prefix, crabNumber = 1 }));
         var initialNo = initial.GetProperty("sessionNo").GetString();
         var open = await Br15Fixture.Body(await device.GetAsync($"/api/devices/{code}/open-session"));
@@ -308,10 +315,10 @@ public sealed class DeviceIngestTests(DeviceFixture f) : IClassFixture<DeviceFix
         Assert.Equal("device.session_mismatch", await Br15Fixture.ErrorCode(await Upload(binding with { crabTag = prefix + "-002" })));
         Assert.Equal("device.session_mismatch", await Br15Fixture.ErrorCode(await Upload(StationMeta(Guid.NewGuid(), code))));
         Assert.Equal(HttpStatusCode.Accepted, (await Upload(binding)).StatusCode);
-        var duplicateTag = await Br15Fixture.PostJson(farmer, "/api/measurement-sessions",
+        var duplicateTag = await Br15Fixture.PostJson(weigher, "/api/measurement-sessions",
             new { crabCode = set.CrabCodes[1], stationCode = code, batchCode = set.Batch.Code, gradeAiPrefix = prefix, crabNumber = 1 });
         Assert.Equal("grading.gradeai_duplicate_tag", await Br15Fixture.ErrorCode(duplicateTag));
-        var next = await Br15Fixture.Body(await Br15Fixture.PostJson(farmer, "/api/measurement-sessions",
+        var next = await Br15Fixture.Body(await Br15Fixture.PostJson(weigher, "/api/measurement-sessions",
             new { crabCode = set.CrabCodes[1], stationCode = code, batchCode = set.Batch.Code, gradeAiPrefix = prefix, crabNumber = 2 }));
         Assert.Equal("device.session_mismatch", await Br15Fixture.ErrorCode(await Upload(binding with { messageId = Guid.NewGuid() })));
         var retry = await Br15Fixture.Body(await Upload(binding));
@@ -337,16 +344,17 @@ public sealed class DeviceIngestTests(DeviceFixture f) : IClassFixture<DeviceFix
         using var device = Device(key);
         using var farmer = set.Batch.Farmer.Client(f);
         await Br15Fixture.Body(await farmer.PostAsync($"/api/batches/{set.Batch.Code}/start-harvest", null));
-        await Br15Fixture.Body(await farmer.PutAsJsonAsync($"/api/operators/me/devices/{code}/work",
+        using var weigher = await Br15Scenario.WeigherAsync(f, set.Batch.Code);
+        await Br15Fixture.Body(await weigher.PutAsJsonAsync($"/api/qc/batches/{set.Batch.Code}/devices/{code}/work",
             new { mode = "Grading", reference = set.Batch.Code }));
         var path = $"/api/batches/{set.Batch.Code}/gradeai-labels";
-        var duplicate = await Br15Fixture.PostJson(farmer, path,
+        var duplicate = await Br15Fixture.PostJson(weigher, path,
             new { prefix, labels = set.CrabCodes.Select(c => new { crabCode = c, crabNumber = 1 }) });
         Assert.Equal("grading.gradeai_invalid_labels", await Br15Fixture.ErrorCode(duplicate));
-        var assigned = await Br15Fixture.Body(await Br15Fixture.PostJson(farmer, path,
+        var assigned = await Br15Fixture.Body(await Br15Fixture.PostJson(weigher, path,
             new { prefix, labels = set.CrabCodes.Select((c, i) => new { crabCode = c, crabNumber = i + 1 }) }));
         Assert.Equal(3, assigned.GetProperty("assigned").GetInt32());
-        var session = await Br15Fixture.Body(await Br15Fixture.PostJson(farmer, "/api/measurement-sessions",
+        var session = await Br15Fixture.Body(await Br15Fixture.PostJson(weigher, "/api/measurement-sessions",
             new { stationCode = code, batchCode = set.Batch.Code, gradeAiPrefix = prefix, crabNumber = 2 }));
         Assert.Equal(set.CrabCodes[1], session.GetProperty("crabCode").GetString());
         var open = await Br15Fixture.Body(await device.GetAsync($"/api/devices/{code}/open-session"));
@@ -397,25 +405,26 @@ public sealed class DeviceIngestTests(DeviceFixture f) : IClassFixture<DeviceFix
         using var farmer = set.Batch.Farmer.Client(f);
         using var device = Device(key);
         await Br15Fixture.Body(await farmer.PostAsync($"/api/batches/{set.Batch.Code}/start-harvest", null));
-        await Br15Fixture.Body(await farmer.PutAsJsonAsync($"/api/operators/me/devices/{code}/work",
+        using var weigher = await Br15Scenario.WeigherAsync(f, set.Batch.Code);
+        await Br15Fixture.Body(await weigher.PutAsJsonAsync($"/api/qc/batches/{set.Batch.Code}/devices/{code}/work",
             new { mode = "Grading", reference = set.Batch.Code }));
-        var session = await Br15Fixture.Body(await Br15Fixture.PostJson(farmer, "/api/measurement-sessions",
+        var session = await Br15Fixture.Body(await Br15Fixture.PostJson(weigher, "/api/measurement-sessions",
             new { crabCode = set.CrabCodes[0], stationCode = code, batchCode = set.Batch.Code, gradeAiPrefix = prefix, crabNumber = 1 }));
         var sessionNo = session.GetProperty("sessionNo").GetString();
         var tag = prefix + "-001";
-        var path = $"/api/operators/me/devices/{code}/measurement-sessions/{sessionNo}/start";
+        var path = $"/api/qc/batches/{set.Batch.Code}/devices/{code}/measurement-sessions/{sessionNo}/start";
         var reportPath = $"/api/devices/{code}/station-state";
         var state = new { hardwareOnline = true, calibrationValid = true, busy = false, doorClosed = true,
             phase = "ready", rgb = "blue", blinking = true, webStartReady = true, sessionNo, crabTag = tag, startOutcome = (object?)null };
         async Task<JsonElement> Report(object report) => await Br15Fixture.Body(await Br15Fixture.PostJson(device, reportPath, report));
 
         await Report(state with { doorClosed = false });
-        Assert.Equal(HttpStatusCode.Conflict, (await farmer.PostAsync(path, null)).StatusCode);
+        Assert.Equal(HttpStatusCode.Conflict, (await weigher.PostAsync(path, null)).StatusCode);
         await Report(state);
-        var issued = await Br15Fixture.Body(await farmer.PostAsync(path, null));
+        var issued = await Br15Fixture.Body(await weigher.PostAsync(path, null));
         var id = issued.GetProperty("id").GetInt64();
         Assert.Equal("Pending", issued.GetProperty("status").GetString());
-        Assert.Equal(id, (await Br15Fixture.Body(await farmer.PostAsync(path, null))).GetProperty("id").GetInt64());
+        Assert.Equal(id, (await Br15Fixture.Body(await weigher.PostAsync(path, null))).GetProperty("id").GetInt64());
         Assert.Equal(JsonValueKind.Null, (await Report(state with { crabTag = prefix + "-002" })).GetProperty("start").ValueKind);
         var claimed = (await Report(state)).GetProperty("start");
         Assert.Equal(id, claimed.GetProperty("id").GetInt64());
@@ -423,7 +432,7 @@ public sealed class DeviceIngestTests(DeviceFixture f) : IClassFixture<DeviceFix
         Assert.Equal(tag, claimed.GetProperty("crabTag").GetString());
         Assert.Equal(JsonValueKind.Null, (await Report(state)).GetProperty("start").ValueKind);
         await Report(state with { busy = true, webStartReady = false, startOutcome = new { id, accepted = true } });
-        Assert.Equal("Accepted", (await Br15Fixture.Body(await farmer.GetAsync(path))).GetProperty("status").GetString());
+        Assert.Equal("Accepted", (await Br15Fixture.Body(await weigher.GetAsync(path))).GetProperty("status").GetString());
     }
 
     [Fact]

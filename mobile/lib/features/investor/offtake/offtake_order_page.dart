@@ -13,9 +13,9 @@ import '../../../shared/widgets/app_ui.dart';
 import '../../../shared/widgets/vietqr_sheet.dart';
 import '../../account/data/sites_repository.dart';
 import '../../account/sites_page.dart';
-import '../data/customer_models.dart';
-import '../data/customer_providers.dart';
-import 'tranche_editor_sheet.dart';
+import '../../customer/data/customer_models.dart';
+import '../../customer/data/customer_providers.dart';
+import '../../customer/preorder/tranche_editor_sheet.dart';
 
 class _SpecLineDraft {
   const _SpecLineDraft({this.mode = 'ByCount', this.crabs, this.kg});
@@ -24,17 +24,17 @@ class _SpecLineDraft {
   final double? kg;
 }
 
-/// Màn đặt trước theo quy cách ngay trong app (`/c/preorder/:code`).
-class PreorderBuilderPage extends ConsumerStatefulWidget {
-  const PreorderBuilderPage({super.key, required this.batchCode});
+/// Màn nhà đầu tư đặt bao tiêu theo quy cách ở Lô mình đã góp vốn (`/i/offtake/:code`).
+class OfftakeOrderPage extends ConsumerStatefulWidget {
+  const OfftakeOrderPage({super.key, required this.batchCode});
   final String batchCode;
 
   @override
-  ConsumerState<PreorderBuilderPage> createState() =>
-      _PreorderBuilderPageState();
+  ConsumerState<OfftakeOrderPage> createState() =>
+      _OfftakeOrderPageState();
 }
 
-class _PreorderBuilderPageState extends ConsumerState<PreorderBuilderPage> {
+class _OfftakeOrderPageState extends ConsumerState<OfftakeOrderPage> {
   final Map<String, _SpecLineDraft> _draft = {};
   final Map<String, TextEditingController> _controllers = {};
 
@@ -276,7 +276,7 @@ class _PreorderBuilderPageState extends ConsumerState<PreorderBuilderPage> {
         );
       }
       if (mounted) {
-        context.go(Routes.customerOrder(order.orderNo));
+        context.pushReplacement(Routes.customerOrder(order.orderNo));
       }
     } catch (e) {
       if (mounted) setState(() => _error = apiErrorMessage(e));
@@ -310,7 +310,7 @@ class _PreorderBuilderPageState extends ConsumerState<PreorderBuilderPage> {
           child: ListView(
             padding: const EdgeInsets.all(20),
             children: const [
-              SubPageHeader(title: 'Đặt trước cua'),
+              SubPageHeader(title: 'Đặt bao tiêu'),
               SizedBox(height: 16),
               LoadingSkeleton(rows: 3),
             ],
@@ -326,7 +326,7 @@ class _PreorderBuilderPageState extends ConsumerState<PreorderBuilderPage> {
             children: [
               const Padding(
                 padding: EdgeInsets.fromLTRB(20, 12, 20, 0),
-                child: SubPageHeader(title: 'Đặt trước cua'),
+                child: SubPageHeader(title: 'Đặt bao tiêu'),
               ),
               Expanded(
                 child: ErrorView(
@@ -349,11 +349,11 @@ class _PreorderBuilderPageState extends ConsumerState<PreorderBuilderPage> {
             padding: const EdgeInsets.all(20),
             child: Column(
               children: [
-                SubPageHeader(title: 'Đặt trước · ${setup.batchCode}'),
+                SubPageHeader(title: 'Đặt bao tiêu · ${setup.batchCode}'),
                 const SizedBox(height: 30),
                 EmptyState(
                   icon: Icons.event_busy_outlined,
-                  title: 'Chưa thể đặt trước lô này',
+                  title: 'Chưa thể bao tiêu lô này',
                   message: blocked,
                 ),
               ],
@@ -442,7 +442,7 @@ class _PreorderBuilderPageState extends ConsumerState<PreorderBuilderPage> {
             Padding(
               padding: const EdgeInsets.fromLTRB(20, 12, 20, 6),
               child: SubPageHeader(
-                title: 'Đặt trước · ${setup.batchCode}',
+                title: 'Đặt bao tiêu · ${setup.batchCode}',
               ),
             ),
             Expanded(
@@ -906,7 +906,7 @@ class _PreorderBuilderPageState extends ConsumerState<PreorderBuilderPage> {
                       child: Text(
                         _submitting
                             ? 'Đang tạo đơn…'
-                            : (finalProblem ?? 'Đặt trước & Chuyển cọc'),
+                            : (finalProblem ?? 'Đặt bao tiêu & Chuyển cọc'),
                       ),
                     ),
                   ],

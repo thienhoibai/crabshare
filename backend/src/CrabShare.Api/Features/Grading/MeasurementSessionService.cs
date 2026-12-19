@@ -6,6 +6,8 @@ using CrabShare.Api.Common.Errors;
 using CrabShare.Api.Common.Paging;
 using CrabShare.Api.Features.Batches;
 using CrabShare.Api.Features.Parties;
+using CrabShare.Api.Features.Quality;
+using CrabShare.Api.Infrastructure.Email;
 using CrabShare.Api.Infrastructure.Persistence;
 using CrabShare.Api.Infrastructure.Persistence.Entities;
 using Microsoft.Data.SqlClient;
@@ -42,11 +44,13 @@ public sealed class GradeAiLabelsRequest
 public sealed record GradeAiLabelsResponse(string Prefix, int Assigned);
 
 /// <summary>
-/// Lượt đo (BR-150, BR-151, BR-224): người nuôi bắt đầu thu hoạch, rồi mở lượt đo với mã cua nội bộ trước khi đặt cua vào trạm;
+/// Lượt đo (BR-150, BR-151, BR-224): người nuôi bắt đầu thu hoạch và bắt cua; Nhân viên kiểm phẩm được phân mở lượt đo với mã cua
+/// nội bộ trước khi đặt cua vào trạm;
 /// trạm gắn bản tin vào lượt đo đang mở của chính nó; mỗi lượt đo nhận đúng một bản tin.
 /// </summary>
 public sealed class MeasurementSessionService(AppDbContext db, ICurrentUser me, TimeProvider clock, IAuditLog audit, BatchAccess access,
-    PartyDirectory parties, CrabShare.Api.Features.Holding.HarvestScheduleService? schedule = null)
+    PartyDirectory parties, GradingWeigherAccess weigher, QcAssignmentService qc,
+    CrabShare.Api.Features.Holding.HarvestScheduleService? schedule = null, IWorkflowEmailNotifier? emailNotifier = null)
 {
     public async Task<PagedResult<SessionResponse>> HistoryAsync(string batchCode, PageQuery paging, string? search, string? status,
         string? stationCode, CancellationToken ct)
@@ -91,7 +95,10 @@ public sealed class MeasurementSessionService(AppDbContext db, ICurrentUser me, 
         return db.InTransactionAsync(async () =>
         {
             await audit.LockAsync(ct);
-            var batch = await access.OperateAsync(batchCode, ct, lockRow: true);
+            var batch = await db.Batches.FromSqlInterpolated($"SELECT * FROM dbo.batch WITH (UPDLOCK, HOLDLOCK) WHERE batch_code = {batchCode}")
+                            .SingleOrDefaultAsync(ct)
+                        ?? throw new NotFoundException("batch.not_found", "Không tìm thấy Lô.");
+            await weigher.RequireAsync(batch, ct);
             if (batch.GradeAiPrefix is not null && batch.GradeAiPrefix != prefix)
                 throw new ConflictException("grading.gradeai_prefix_fixed", $"Lô đã dùng mã đầu {batch.GradeAiPrefix}.");
             if (await db.Batches.AnyAsync(b => b.GradeAiPrefix == prefix && b.BatchId != batch.BatchId, ct))
@@ -121,13 +128,14 @@ public sealed class MeasurementSessionService(AppDbContext db, ICurrentUser me, 
         }, ct, IsolationLevel.Serializable);
     }
 
-    /// <summary>BR-150: Lô có lưu nuôi chuyển Harvesting khi người nuôi bắt đầu thu hoạch; từ lúc này từng con được đưa qua trạm đo.</summary>
+    /// <summary>BR-150: Lô có lưu nuôi chuyển Harvesting khi người nuôi bắt đầu thu hoạch; từ lúc này Lô có Nhân viên kiểm phẩm được phân tới cân từng con.</summary>
     /// <remarks>Chưa đủ số ngày nuôi tối thiểu thì bị chặn; sớm hơn ngưỡng cho phép thì phải có lý do và ảnh (xem <see cref="CrabShare.Api.Features.Holding.HarvestScheduleService"/>).</remarks>
     public async Task<string> StartHarvestAsync(string code, CancellationToken ct, CrabShare.Api.Features.Holding.StartHarvestRequest? req = null)
     {
         if (req is not null) BatchService.Validate(req);
         Batch? started = null;
         CrabShare.Api.Infrastructure.Persistence.Entities.HoldingScheduleChange? early = null;
+        QcAssignment? assigned = null;
         var status = await db.InTransactionAsync(async () =>
         {
             await audit.LockAsync(ct);
@@ -143,12 +151,16 @@ public sealed class MeasurementSessionService(AppDbContext db, ICurrentUser me, 
             var holding = await db.HoldingOperations.SingleOrDefaultAsync(h => h.BatchId == batch.BatchId, ct);
             if (holding is not null) holding.Status = "Harvesting";
             await db.SaveChangesAsync(ct);
+            assigned = await qc.TryAssignGradingAsync(batch.BatchId, ct);
             await audit.WriteAsync("batch", batch.BatchId, "start_harvest", new { status = "InProduction" },
-                new { batch.Status, harvestStartedAt = now, daysEarly = early?.Days, early?.ReasonCode, early?.ReasonNote, early?.EvidenceId }, ct);
+                new { batch.Status, harvestStartedAt = now, daysEarly = early?.Days, early?.ReasonCode, early?.ReasonNote, early?.EvidenceId,
+                    gradingQcUserId = assigned?.QcUserId }, ct);
             return batch.Status;
         }, ct);
         if (schedule is not null && early is not null && started is not null)
             await schedule.NotifyEarlyHarvestAsync(started, early, ct);
+        if (emailNotifier is not null && assigned is not null)
+            await emailNotifier.NotifyQcAssignedAsync(assigned.QcUserId, QcAssignmentKinds.GradingSession, code, $"Buổi cân phân hạng Lô {code}", null, ct);
         return status;
     }
 
@@ -190,7 +202,7 @@ public sealed class MeasurementSessionService(AppDbContext db, ICurrentUser me, 
                 if (crab is null)
                     throw new NotFoundException("grading.crab_not_found", "Mã chưa gắn với cua. Chọn mã kiểm kê của đúng con cua để gắn lần đầu.");
                 var batch = await db.Batches.SingleAsync(b => b.BatchId == crab.BatchId, ct);
-                await access.RequireOperatorAsync(batch, ct);
+                await weigher.RequireAsync(batch, ct);
                 if (source is not null)
                 {
                     if (source.Procedure != "Station" || source.Status != "Measured" || source.MessageId is null)
@@ -220,7 +232,7 @@ public sealed class MeasurementSessionService(AppDbContext db, ICurrentUser me, 
                         !await db.PartySites.AnyAsync(s => s.PartyRecordId == station.ScopeSiteId && (s.PartyId == partyOfFarm || s.PartyId == batch.ExecutorPartyId), ct))
                         throw new ForbiddenException("grading.station_other_farm", "Trạm đo không thuộc đơn vị thực hiện của Lô.");
                     if ((station.Source == "Real" || station.RequiresSessionIdentity) && ((station.WorkOperatorId ?? station.OperatorId) != batch.OperatorId || station.WorkMode != "Grading" || station.WorkReference != batch.BatchCode))
-                        throw new BusinessRuleException("grading.select_work", "Chọn Phân hạng cua và đúng lô trong mục Thiết bị trước khi mở lượt.");
+                        throw new BusinessRuleException("grading.select_work", "Trạm chưa được chọn cho lô này. Chọn trạm để cân đúng lô rồi mở lượt.");
                 }
                 if (await db.MeasurementSessions.AnyAsync(s => s.CrabUnitId == crab.CrabUnitId && s.Status == "Open", ct))
                     throw new ConflictException("grading.crab_session_open", "Con cua này đang có lượt đo mở.");
@@ -270,7 +282,7 @@ public sealed class MeasurementSessionService(AppDbContext db, ICurrentUser me, 
         {
             var session = await db.MeasurementSessions.SingleOrDefaultAsync(s => s.SessionNo == sessionNo, ct)
                           ?? throw new NotFoundException("grading.session_not_found", "Không tìm thấy lượt đo.");
-            await access.RequireOperatorAsync(await db.Batches.SingleAsync(b => b.BatchId == session.BatchId, ct), ct);
+            await weigher.RequireAsync(await db.Batches.SingleAsync(b => b.BatchId == session.BatchId, ct), ct);
             if (session.Status != "Open") throw new BusinessRuleException("grading.session_not_open", "Chỉ huỷ được lượt đo đang mở.");
             session.Status = "Cancelled";
             session.UpdatedAt = clock.GetUtcNow();

@@ -18,5 +18,8 @@ public sealed class StandardCostTranchePlan : CostRecord
     public string? MilestoneKind { get; set; }
     public string? MilestoneName { get; set; }
     public decimal? Pct { get; set; }
+    // V091: vai trò thụ hưởng và chế độ chi trả của quy tắc giải ngân.
+    public string? BeneficiaryRole { get; set; }
+    public string? PayoutMode { get; set; }
     public StandardCostVersion CostVersion { get; set; } = null!;
 }

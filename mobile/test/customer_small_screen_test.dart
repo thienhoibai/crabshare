@@ -39,7 +39,7 @@ void main() {
 
   for (final location in [
     Routes.customerOrders,
-    Routes.customerBatches,
+    Routes.customerResales,
     Routes.customerDeliveries,
     Routes.customerOrder(orderNo),
     Routes.customerOrder('OD438SQFC6YG4'),

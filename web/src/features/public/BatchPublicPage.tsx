@@ -3,14 +3,13 @@
    GET /api/batches/{code}/progress, GET /api/batches/{code}/availability. */
 import type { ReactNode } from 'react'
 import { useParams } from 'react-router'
-import { ArrowLeft, HandCoins, Package, QrCode, ShoppingBag } from '../../shared/ui/icons'
+import { ArrowLeft, HandCoins } from '../../shared/ui/icons'
 import type {
   AvailabilityResponse,
   BatchProgressResponse,
   ExploreBatchResponse,
   PagedResultOfExploreBatchResponse,
 } from '../../shared/api/api.gen'
-import { LONG_DISTANCE_FROM_KM } from '../../shared/lib/delivery'
 import { useAuthStore } from '../../shared/auth/authStore'
 import SiteShell from '../../shared/layout/SiteShell'
 import {
@@ -37,13 +36,13 @@ import {
   label,
   useGet,
 } from '../../shared/ui/console'
-import { MODE_NOTE, isAwaitingFundingForPreorder, isFunding, preorderRemaining, preorderUnavailable } from './batchView'
+import { MODE_NOTE, isAwaitingFundingForPreorder, isFunding, preorderUnavailable } from './batchView'
 
 /** Người nuôi và Admin nhận BatchResponse (không có executorName) từ cùng đường dẫn. */
 const isExplore = (data: unknown): data is ExploreBatchResponse =>
   !!data && typeof data === 'object' && 'executorName' in data
 
-export default function BatchPublicPage({ customer = false }: { customer?: boolean }) {
+export default function BatchPublicPage() {
   const { code = '' } = useParams()
   const user = useAuthStore((s) => s.user)
   const path = `/api/batches/${encodeURIComponent(code)}`
@@ -57,8 +56,7 @@ export default function BatchPublicPage({ customer = false }: { customer?: boole
   const availability = useGet<AvailabilityResponse>(`${path}/availability`, undefined, { retry: false })
 
   const batch = isExplore(direct.data) ? direct.data : list.data?.items.find((b) => b.batchCode === code)
-  const wrap = (content: ReactNode, narrow = false) =>
-    customer ? content : <SiteShell narrow={narrow}>{content}</SiteShell>
+  const wrap = (content: ReactNode, narrow = false) => <SiteShell narrow={narrow}>{content}</SiteShell>
 
   if (direct.isPending || (needList && list.isPending)) {
     return wrap(
@@ -78,57 +76,21 @@ export default function BatchPublicPage({ customer = false }: { customer?: boole
       true,
     )
 
-  const funding = !customer && isFunding(batch)
+  const funding = isFunding(batch)
   const stock = availability.isSuccess ? availability.data : undefined
   const preorderProblem = stock ? preorderUnavailable(stock, batch) : null
   const awaitingCapital = !!stock && isAwaitingFundingForPreorder(batch, stock.sellableCrabs)
   const specs = stock?.specs
   const isInvestor = !!user?.roles.includes('Investor')
   const isOperator = !!user?.roles.includes('OperatorMember')
-  const isCustomer = !!user?.roles.includes('Customer')
-  const canOrder = !user || isCustomer
-  const listHref = customer ? '/customer/batches' : '/batches'
   const loginNext = (to: string) => (user ? to : `/login?next=${encodeURIComponent(to)}`)
   const batchMeta = `${batch.batchCode} · ${label('crabType', batch.crabType)}${batch.executorName ? ` · ${batch.executorName}` : ''}`
-  const deadline =
-    batch.batchMode === 'P' && (batch.status === 'Sourcing' || batch.status === 'InProduction')
-      ? 'Đến trước khi thu hoạch'
-      : formatDate(customer && batch.batchMode === 'P' ? batch.fundingDeadline : batch.preorderDeadline)
-
   const priceRows = specs ?? batch.offers.map((o) => ({ ...o, committed: 0, remaining: o.offeredQuantity }))
-  const totalOfferedRemaining = priceRows.reduce((s, r) => s + r.remaining, 0)
-  const batchCap = stock ? preorderRemaining(stock) : 0
-  const customerPriceLead =
-    stock && !awaitingCapital && totalOfferedRemaining > batchCap
-      ? `Giá tính theo kg khi nhận cua. Tổng các quy cách tối đa ${batchCap} con.`
-      : 'Giá tính theo kg khi nhận cua.'
-
   const prices = priceRows.length > 0 && (
     <OpPanel
       title="Bảng giá theo quy cách"
-      subtitle={customer ? undefined : 'Giá tính theo kg nghiệm thu khi giao.'}
-      lead={customer ? customerPriceLead : undefined}
+      subtitle="Giá tính theo kg nghiệm thu khi giao."
     >
-      {customer ? (
-        <dl className="customer-price-list">
-          {priceRows.map((row) => (
-            <div key={row.specCode}>
-              <dt>
-                <b>{row.specName}</b>
-                <small>Khoảng {row.conversionWeightG} g/con</small>
-              </dt>
-              <dd>
-                <b>
-                  <Money value={row.pricePerKg} /> / kg
-                </b>
-                <small>
-                  {awaitingCapital ? 'Mở theo vốn góp' : row.remaining > 0 ? `Còn ${row.remaining} con` : 'Đã hết'}
-                </small>
-              </dd>
-            </div>
-          ))}
-        </dl>
-      ) : (
         <OpTable
           rows={priceRows}
           rowKey={(r) => r.specCode}
@@ -155,7 +117,6 @@ export default function BatchPublicPage({ customer = false }: { customer?: boole
             },
           ]}
         />
-      )}
     </OpPanel>
   )
 
@@ -173,13 +134,10 @@ export default function BatchPublicPage({ customer = false }: { customer?: boole
       : 'Chia theo 3 bậc tỷ lệ cua sống thực tế; sống dưới 70% công nuôi 0% để ưu tiên bảo vệ vốn góp'
 
   const summary = (
-    <OpAside className={customer ? 'customer-lot-summary' : ''}>
-      {!customer && (
-        <div className="op-inline">
-          <OpBadge tone={batch.batchMode === 'P' ? 'gold' : 'info'}>{label('batchMode', batch.batchMode)}</OpBadge>
-          {stock && !preorderProblem && <OpBadge tone="ok">Nhận đặt trước</OpBadge>}
-        </div>
-      )}
+    <OpAside>
+      <div className="op-inline">
+        <OpBadge tone={batch.batchMode === 'P' ? 'gold' : 'info'}>{label('batchMode', batch.batchMode)}</OpBadge>
+      </div>
 
       {funding && (
         <>
@@ -198,7 +156,7 @@ export default function BatchPublicPage({ customer = false }: { customer?: boole
                 fundedCap > 0
                   ? `${committed} / ${fundedCap} con đã có vốn`
                   : `${committed} / ${batch.plannedQuantity} con dự kiến`
-              return <OpMeter label="Khách đã đặt cọc" value={committed} max={max} display={display} />
+              return <OpMeter label="Đã được bao tiêu" value={committed} max={max} display={display} />
             })()}
           <OpDl
             items={[
@@ -227,57 +185,10 @@ export default function BatchPublicPage({ customer = false }: { customer?: boole
         </>
       )}
 
-      {stock && !preorderProblem && (
-        <>
-          <OpDl
-            items={[
-              { label: 'Còn đặt được', value: `${preorderRemaining(stock)} con` },
-              { label: 'Đặt tối thiểu', value: `${stock.minOrderCrabs} con` },
-              { label: 'Đặt cọc qua VietQR', value: `${stock.depositRatePct}%` },
-              {
-                label: 'Phạm vi giao hàng',
-                value: batch.deliveryRadiusKm
-                  ? `Trong ${batch.deliveryRadiusKm} km (gồm phí giao)`
-                  : 'Trong bán kính Lô (gồm phí giao)',
-              },
-              { label: 'Hạn đặt trước', value: deadline || '—' },
-            ]}
-          />
-          <OpNote tone="info">
-            <div className="op-stack" style={{ gap: 4 }}>
-              <span className="op-inline">
-                <Package size={15} /> Đơn tối thiểu <b>{stock.minOrderCrabs} con</b>
-              </span>
-              <span className="op-inline">
-                <QrCode size={15} /> Đặt cọc <b>{stock.depositRatePct}%</b> qua VietQR để giữ suất
-              </span>
-              <span>
-                Xa hơn <b>{LONG_DISTANCE_FROM_KM} km</b> cần xác nhận cua có thể yếu khi giao
-              </span>
-            </div>
-          </OpNote>
-          {canOrder && (
-            <a
-              className={`rd-btn ${funding ? 'rd-btn--dark' : 'rd-btn--primary'} rd-btn--block`}
-              href={loginNext(`/customer/preorders/${encodeURIComponent(batch.batchCode)}`)}
-            >
-              <ShoppingBag size={17} /> Đặt trước
-            </a>
-          )}
-        </>
+      {stock && !preorderProblem && batch.batchMode === 'P' && (
+        <p className="rd-muted">Nhà đầu tư của Lô được đặt mua trước cua (bao tiêu), cọc {stock.depositRatePct}%.</p>
       )}
-
-      {canOrder && availability.isPending && <OpLoading label="Đang kiểm tra số lượng có thể đặt trước…" />}
-      {canOrder && availability.isError && (
-        <OpError error={availability.error} onRetry={() => void availability.refetch()} />
-      )}
-      {stock && preorderProblem && (
-        <OpNote tone="info">
-          {!customer && !funding && !stock.acceptingPreorders
-            ? 'Lô này hiện không nhận góp vốn và đặt trước.'
-            : preorderProblem}
-        </OpNote>
-      )}
+      {!funding && <OpNote tone="info">Lô này hiện không nhận góp vốn.</OpNote>}
       <a className="op-link" href="/grading-standards">
         Chuẩn phân hạng
       </a>
@@ -286,19 +197,10 @@ export default function BatchPublicPage({ customer = false }: { customer?: boole
 
   return wrap(
     <>
-      <OpBack href={listHref}>
-        <ArrowLeft size={16} /> {customer ? 'Lô nhận đặt trước' : 'Các Lô đang mở'}
+      <OpBack href="/batches">
+        <ArrowLeft size={16} /> Các Lô đang mở
       </OpBack>
 
-      {customer ? (
-        <header className="customer-lot-heading">
-          <img src={crabImg(batch.crabType, 640)} width={240} height={180} alt="" />
-          <div>
-            <h1 className="rd-h2">{batch.title}</h1>
-            <p>{batchMeta}</p>
-          </div>
-        </header>
-      ) : (
         <div className="op-cover">
           <img src={crabImg(batch.crabType, 1400)} alt="" />
           <StatusBadge kind="batch" value={batch.status} />
@@ -307,13 +209,10 @@ export default function BatchPublicPage({ customer = false }: { customer?: boole
             <b>{batch.title}</b>
           </div>
         </div>
-      )}
 
-      <div className={customer ? 'op-split customer-lot-layout' : 'op-split'}>
-        {customer && summary}
-        <div className={customer ? 'customer-lot-details' : undefined}>
-          {customer && prices}
-          <OpPanel title="Thông tin Lô" subtitle={customer ? undefined : MODE_NOTE[batch.batchMode]}>
+      <div className="op-split">
+        <div>
+          <OpPanel title="Thông tin Lô" subtitle={MODE_NOTE[batch.batchMode]}>
             <OpKv
               items={[
                 { label: 'Số cua dự kiến', value: `${batch.plannedQuantity} con` },
@@ -354,7 +253,7 @@ export default function BatchPublicPage({ customer = false }: { customer?: boole
             )}
           </OpPanel>
 
-          {!customer && batch.batchMode === 'P' && (
+          {batch.batchMode === 'P' && (
             <OpPanel
               title="Điều khoản hợp tác &amp; Chia kết quả"
               subtitle="Số liệu chi phí và quy tắc phân chia thực tế ghi trong Hợp đồng hợp tác; nền tảng không cam kết kết quả tài chính."
@@ -384,9 +283,19 @@ export default function BatchPublicPage({ customer = false }: { customer?: boole
                         : null,
                   },
                   {
-                    label: 'Giải ngân 2 đợt có kiểm định QC',
-                    value:
-                      'Đợt 1 khi QC kiểm nhận thả hộp (100% cua đầu vào + 50% thức ăn, điện nước) · Đợt 2 giữa vụ sau nhật ký và QC thăm trại (50% còn lại)',
+                    label: 'Giải ngân có kiểm định QC',
+                    value: (() => {
+                      const summary = (batch as typeof batch & {
+                        capitalPlanSummary?: {
+                          disbursementRules: { title: string }[]
+                          contingencyAmountVnd: number
+                        } | null
+                      }).capitalPlanSummary
+                      if (summary && summary.disbursementRules.length > 0) {
+                        return summary.disbursementRules.map((r) => r.title).join(' · ')
+                      }
+                      return 'Đợt 1 khi QC kiểm nhận thả hộp (100% cua đầu vào + 50% thức ăn, điện nước) · Đợt 2 giữa vụ sau nhật ký và QC thăm trại (50% còn lại)'
+                    })(),
                   },
                   {
                     label: 'Cam kết tỷ lệ sống & Chia công nuôi',
@@ -397,12 +306,12 @@ export default function BatchPublicPage({ customer = false }: { customer?: boole
             </OpPanel>
           )}
 
-          {!customer && prices}
+          {prices}
 
           {progress.data && (progress.data.crabsAlive > 0 || progress.data.daysRaised !== null) && (
             <OpPanel
               title="Tiến độ"
-              subtitle="Người đã góp vốn hoặc đặt trước ở Lô này thấy thêm chi tiết hao hụt và phân hạng."
+              subtitle="Người đã góp vốn hoặc mua cua ở Lô này thấy thêm chi tiết hao hụt và phân hạng."
             >
               <OpFacts
                 items={[
@@ -419,7 +328,7 @@ export default function BatchPublicPage({ customer = false }: { customer?: boole
             </OpPanel>
           )}
 
-          {!customer && batch.costByCategory && batch.costByCategory.length > 0 && (
+          {batch.costByCategory && batch.costByCategory.length > 0 && (
             <OpPanel title={`Chi phí chuẩn ${formatVnd(batch.standardCostTotal)}`}>
               <OpMore label="Xem theo nhóm chi phí">
                 {batch.costByCategory.map((c) => (
@@ -436,7 +345,7 @@ export default function BatchPublicPage({ customer = false }: { customer?: boole
           )}
         </div>
 
-        {!customer && summary}
+        {summary}
       </div>
     </>,
   )

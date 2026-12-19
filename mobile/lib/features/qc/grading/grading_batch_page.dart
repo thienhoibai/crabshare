@@ -17,8 +17,12 @@ import '../widgets/qc_parts.dart';
 import 'decision_actions.dart';
 import 'decision_card.dart';
 import 'handled_tab.dart';
+import 'weigh_tab.dart';
 
-/// Hàng chờ duyệt phân hạng của một Lô: mỗi lần một con trên một thẻ lớn; làm xong con này thì con kế tiếp hiện ra.
+enum GradingTab { weigh, waiting, handled }
+
+/// Cân và duyệt phân hạng của một Lô. Người được phân điểm danh tại trại rồi cân từng con ở tab "Cân".
+/// Hàng chờ duyệt: mỗi lần một con trên một thẻ lớn; làm xong con này thì con kế tiếp hiện ra.
 /// Buổi đo: người được phân việc của Lô duyệt, giữ lại, loại, nhập thước kẹp. Con đã bị giữ lại: chỉ người kiểm
 /// thứ hai xác nhận giữ rồi duyệt hoặc loại. Đổi size, hạng chỉ làm với con đã duyệt nên nằm ở tab "Đã xử lý".
 class GradingBatchPage extends ConsumerStatefulWidget {
@@ -30,7 +34,8 @@ class GradingBatchPage extends ConsumerStatefulWidget {
 }
 
 class _GradingBatchPageState extends ConsumerState<GradingBatchPage> {
-  bool _handledTab = false;
+  /// Tab đang chọn; null thì trang tự chọn theo việc còn lại.
+  GradingTab? _tab;
   int _pos = 0;
 
   /// Sau khi nhập thước kẹp, bám theo phiên bản đề xuất mới của đúng con đó.
@@ -40,7 +45,7 @@ class _GradingBatchPageState extends ConsumerState<GradingBatchPage> {
   @override
   void initState() {
     super.initState();
-    // Người nuôi đo từng con ở trạm trong lúc kiểm phẩm đứng duyệt, nên tự hỏi lại để thấy đề xuất mới.
+    // Trạm xử lý ảnh xong mới có đề xuất, nên tự hỏi lại để thấy đề xuất mới.
     _poll = Timer.periodic(const Duration(seconds: 20), (_) {
       ref.invalidate(gradeDecisionsProvider(widget.batchCode));
       ref.invalidate(gradingSummaryProvider(widget.batchCode));
@@ -74,7 +79,8 @@ class _GradingBatchPageState extends ConsumerState<GradingBatchPage> {
     final ruleSets = ref.watch(gradeRuleSetsProvider).value;
     final me = ref.watch(myUserIdProvider);
     final mine = (tasks.value ?? const <QcTask>[]).where((t) => t.batchCode == code);
-    final hasSession = mine.any((t) => t.kind == QcKinds.grading);
+    final session = mine.where((t) => t.kind == QcKinds.grading).firstOrNull;
+    final hasSession = session != null;
     final hasSecond = mine.any((t) => t.kind == QcKinds.second);
     DecisionRole role(GradeDecision d) => roleOf(d, me: me, hasSession: hasSession, hasSecond: hasSecond);
 
@@ -86,6 +92,12 @@ class _GradingBatchPageState extends ConsumerState<GradingBatchPage> {
       });
     final handled = [for (final d in all) if (d.isHandled) d]
       ..sort((a, b) => (b.decidedAt ?? b.createdAt).compareTo(a.decidedAt ?? a.createdAt));
+    final canWeigh = session != null && const {'Harvesting', 'Sourcing', 'Selling'}.contains(summary?.batchStatus);
+    final tab =
+        _tab ??
+        (canWeigh && decisions.hasValue && queue.isEmpty && (summary!.notMeasured > 0 || session.arrivedAt == null)
+            ? GradingTab.weigh
+            : GradingTab.waiting);
     final crabType = summary?.crabType ?? head?.crabType;
     final caption = [?head?.title, if (summary != null) statusLabel('crabType', summary.crabType)].join(' · ');
 
@@ -112,11 +124,15 @@ class _GradingBatchPageState extends ConsumerState<GradingBatchPage> {
               ),
             Padding(
               padding: const EdgeInsets.fromLTRB(20, 12, 20, 4),
-              child: QcChoice<bool>(
+              child: QcChoice<GradingTab>(
                 expand: true,
-                value: _handledTab,
-                onChanged: (v) => setState(() => _handledTab = v),
-                options: [(false, 'Chờ duyệt · ${queue.length}'), (true, 'Đã xử lý · ${handled.length}')],
+                value: tab,
+                onChanged: (v) => setState(() => _tab = v),
+                options: [
+                  if (canWeigh) (GradingTab.weigh, 'Cân · ${summary!.notMeasured}'),
+                  (GradingTab.waiting, 'Chờ duyệt · ${queue.length}'),
+                  (GradingTab.handled, 'Đã xử lý · ${handled.length}'),
+                ],
               ),
             ),
             Expanded(
@@ -124,7 +140,16 @@ class _GradingBatchPageState extends ConsumerState<GradingBatchPage> {
                 value: keepData(decisions),
                 onRefresh: _refresh,
                 data: (_) {
-                  if (_handledTab) return HandledTab(decisions: handled, bySpec: summary?.bySpec ?? const [], crabType: crabType);
+                  if (tab == GradingTab.weigh && canWeigh) {
+                    return WeighTab(
+                      batchCode: code,
+                      status: summary!.batchStatus,
+                      crabType: summary.crabType,
+                      arrivedAt: session.arrivedAt,
+                      onOpen: () => _tab = GradingTab.weigh,
+                    );
+                  }
+                  if (tab == GradingTab.handled) return HandledTab(decisions: handled, bySpec: summary?.bySpec ?? const [], crabType: crabType);
                   // Chỉ bám theo con vừa đo lại khi tôi còn việc phải làm với nó; còn lại giữ vị trí trong hàng chờ.
                   final pinned = _pinnedCrab == null ? -1 : queue.indexWhere((d) => d.crabCode == _pinnedCrab && role(d).order == 0);
                   final index = pinned >= 0 ? pinned : min(_pos, queue.length - 1);
@@ -136,7 +161,7 @@ class _GradingBatchPageState extends ConsumerState<GradingBatchPage> {
                         EmptyState(
                           icon: Icons.check_circle_outline_rounded,
                           title: 'Không có con nào chờ duyệt',
-                          message: summary != null && summary.notMeasured > 0 ? 'Còn ${summary.notMeasured} con chưa đo ở trạm.' : null,
+                          message: summary != null && summary.notMeasured > 0 ? 'Còn ${summary.notMeasured} con chưa cân.' : null,
                         )
                       else ...[
                         if (queue.length > 1) _Pager(index: index, total: queue.length, onGo: _go),
