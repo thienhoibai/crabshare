@@ -44,6 +44,47 @@ function LandingShortcuts({ hasFarms }: { hasFarms: boolean }) {
   </div></nav>
 }
 
+const howItWorksSteps = [
+  'Nhà đầu tư chọn lô và mức góp. Khách mua sỉ đặt trước cua theo kích cỡ và số lượng.',
+  'Người nuôi chăm sóc cua và ghi nhật ký. Nhà đầu tư theo dõi từng đợt giải ngân.',
+  'Sau thu hoạch, trại giao cua theo đơn. Nhà đầu tư xem kết quả quyết toán của lô.',
+] as const
+
+function HowItWorksSection() {
+  return (
+    <section className="ld-sec ld-how" id="cach-hoat-dong" aria-labelledby="ld-how-title">
+      <div className="ld-wrap ld-how__layout">
+        <div className="ld-how__copy">
+          <h2 id="ld-how-title">CrabShare hoạt động như thế nào?</h2>
+          <p className="ld-how__lead">CrabShare kết nối các trại nuôi cua hộp với nhà đầu tư và khách mua sỉ.</p>
+          <ol className="ld-how__steps">
+            {howItWorksSteps.map((step, index) => (
+              <li key={step}>
+                <span className="ld-how__num" aria-hidden="true">{index + 1}</span>
+                <p>{step}</p>
+              </li>
+            ))}
+          </ol>
+          <div className="ld-how__actions">
+            <a className="ld-btn ld-btn--lg ld-how__btn-primary" href="/batches?filter=funding">Góp vốn</a>
+            <a className="ld-btn ld-btn--lg ld-how__btn-secondary" href="/batches?filter=preorder">Đặt trước cua</a>
+          </div>
+        </div>
+        <figure className="ld-how__figure">
+          <img
+            src="/landing/hoat-dong-so-do.jpg"
+            width={935}
+            height={750}
+            alt="Sơ đồ kết nối Nhà đầu tư, Người nuôi và Khách mua sỉ qua CrabShare"
+            loading="lazy"
+            decoding="async"
+          />
+        </figure>
+      </div>
+    </section>
+  )
+}
+
 /** Hai nút cẩm nang. Bấm mở vài câu hỏi; sau này trợ lý AI dạy nuôi cua và giải đáp góp vốn, hợp đồng sẽ gắn vào đây. */
 function Handbooks({ minimum }: { minimum: string | null }) {
   const books = [
@@ -187,6 +228,7 @@ export default function Landing() {
       <main id="noi-dung">
         <HeroSection />
         <LandingShortcuts hasFarms={data.farms.length > 0} />
+        <HowItWorksSection />
         <LandingBatchSections data={data} />
         {SHOW_TWIN && <TwinSection />}
         <TechnologySection />
