@@ -12,8 +12,15 @@
 .wb-legend .is-today { width: 3px; height: 14px; border-radius: 2px; background: var(--accent, #ff5b24); }
 
 .wb-filters { display: flex; flex-wrap: wrap; gap: 8px; margin-bottom: 18px; }
-.ld .wb-filters button { min-height: 44px; padding: 9px 17px; border-radius: var(--radius-sm, 8px); border: 1px solid #6e8067; color: var(--wb-cream); font-size: 13px; transition: background-color var(--dur-fast, 150ms) var(--ease-out), border-color var(--dur-fast, 150ms) var(--ease-out); }
+.ld .wb-filters button { min-height: 44px; padding: 9px 17px; border-radius: var(--radius-sm, 8px); border: 1px solid rgba(217, 232, 215, 0.42); background: rgba(217, 232, 215, 0.05); color: var(--wb-cream); font-size: 13px; transition: background-color var(--dur-fast, 150ms) var(--ease-out), border-color var(--dur-fast, 150ms) var(--ease-out), color var(--dur-fast, 150ms) var(--ease-out); }
 .ld .wb-filters button[aria-pressed=true] { background: var(--wb-citrus); border-color: var(--wb-citrus); color: #193626; }
+@media (hover: hover) {
+  .ld .wb-filters button:not([aria-pressed=true]):hover {
+    background: rgba(217, 232, 215, 0.16);
+    border-color: rgba(217, 232, 215, 0.85);
+    color: #ffffff;
+  }
+}
 
 .wb-board { border-radius: var(--radius-lg, 18px); background: var(--card, #ffffff); color: var(--ink, #1b2418); overflow: hidden; }
 .wb-axis { display: grid; grid-template-columns: var(--wb-cols); gap: 24px; align-items: end; padding: 16px 24px 10px; border-bottom: 1px solid var(--line); font-size: 12px; font-weight: 600; color: var(--muted, #5c6654); text-transform: uppercase; letter-spacing: .06em; }

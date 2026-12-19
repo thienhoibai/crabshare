@@ -3390,6 +3390,16 @@ export interface SettlementBreakdown {
   supplierPayout: number
   isLiquidation: boolean
   collectedDeliveryFees?: number
+  seedBudgetVnd?: number | null
+  actualSeedObligationVnd?: number | null
+  seedSavingsVnd?: number
+  seedOverageVnd?: number
+  baseStandardCostDeductible?: number | null
+  seedRecoveryRequiredVnd?: number
+  seedRecoveryOffsetVnd?: number
+  seedRecoveryPaidVnd?: number
+  seedRecoveryOutstandingVnd?: number
+  reconciliationStatus?: string | null
 }
 
 export interface SettlementCostDocument {

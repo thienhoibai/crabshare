@@ -19,6 +19,11 @@ public sealed class AdminSettlementsController(SettlementService settlements, Se
     [EndpointSummary("UC39 — Gửi mọi lệnh chi quyết toán còn chờ; nhà đầu tư nhận đủ → bảng PaidOut, lô Closed")]
     public async Task<ActionResult<SettlementResponse>> SendPayouts(long id, CancellationToken ct) => Ok(await payouts.SendPayoutsAsync(id, ct));
 
+    [HttpPost("settlements/{id:long}/reconcile-seed-recovery")]
+    [EndpointSummary("4B — Đối soát tiền hoàn thật hoặc cấn trừ hợp lệ cho khoản tiết kiệm mua cua trước khi duyệt quyết toán")]
+    public async Task<ActionResult<SettlementResponse>> ReconcileSeedRecovery(long id, ReconcileSeedRecoveryRequest req, CancellationToken ct)
+        => Ok(await payouts.ReconcileSeedRecoveryAsync(id, req, ct));
+
     [HttpGet("settlements")]
     [EndpointSummary("Lô đang thu hoạch / chờ quyết toán / đã đóng, kèm bảng quyết toán nếu đã tính")]
     public async Task<ActionResult<IReadOnlyList<AdminSettlementSummary>>> List(CancellationToken ct) => Ok(await settlements.ListForAdminAsync(ct));

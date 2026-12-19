@@ -90,7 +90,10 @@ public sealed class SiteVisitService(AppDbContext db, ICurrentUser me, TimeProvi
                 || assignment.SchedulePurpose == "RemoteVerify"
                 || assignment.LinkedReceiptId is not null;
 
-            var codes = req.BoxCodes.Split(',', StringSplitOptions.RemoveEmptyEntries | StringSplitOptions.TrimEntries).Distinct().ToList();
+            var rawCodes = req.BoxCodes.Split(',', StringSplitOptions.RemoveEmptyEntries | StringSplitOptions.TrimEntries).ToList();
+            if (rawCodes.Count != rawCodes.Distinct(StringComparer.OrdinalIgnoreCase).Count())
+                throw new BusinessRuleException("sitevisit.duplicate_box", "Danh sách hộp kiểm không được chứa mã hộp trùng lặp.");
+            var codes = rawCodes;
             var operatorSlots = await db.PhysicalSlots.AsNoTracking()
                 .Where(s => s.OperatorId == batch.OperatorId && codes.Contains(s.SlotCode))
                 .Select(s => new { s.SlotId, s.SlotCode })
@@ -99,6 +102,7 @@ public sealed class SiteVisitService(AppDbContext db, ICurrentUser me, TimeProvi
                 throw new BusinessRuleException("sitevisit.unknown_box", "Có mã hộp không thuộc trại của Lô.");
 
             var now = clock.GetUtcNow();
+            int? expectedOccupiedCount = null;
             if (!isRemoteVerify && batch.HasHolding)
             {
                 var activeSlotIds = (await db.BoxAssignments.AsNoTracking()
@@ -111,6 +115,7 @@ public sealed class SiteVisitService(AppDbContext db, ICurrentUser me, TimeProvi
                     throw new BusinessRuleException("sitevisit.box_not_in_batch",
                         $"Hộp {string.Join(", ", invalidBoxes)} không thuộc các hộp đang nuôi của Lô {batch.BatchCode}.");
 
+                expectedOccupiedCount = operatorSlots.Count(s => activeSlotIds.Contains(s.SlotId));
                 if (req.CrabsSeen > codes.Count)
                     throw new BusinessRuleException("sitevisit.crabs_exceed_boxes",
                         "Số con cua nhìn thấy không được vượt quá số hộp đã kiểm (mỗi hộp tối đa 1 con).");
@@ -143,7 +148,8 @@ public sealed class SiteVisitService(AppDbContext db, ICurrentUser me, TimeProvi
                 throw new BusinessRuleException("sitevisit.not_at_farm", $"Vị trí chụp cách trại {distance:N0} m; biên bản phải lập tại trại (BR-233).");
 
             var visitPurpose = isRemoteVerify ? "RemoteVerify" : "MidCycle";
-            var isAnomaly = req.CrabsSeen == 0;
+            var missingInSample = !isRemoteVerify && batch.HasHolding && expectedOccupiedCount is { } exp && req.CrabsSeen < exp;
+            var isAnomaly = req.CrabsSeen == 0 || missingInSample;
             var visitOutcome = isAnomaly ? "Anomaly" : "Normal";
             var linkedReceiptId = isRemoteVerify ? (assignment.LinkedReceiptId ?? assignment.TargetId) : (long?)null;
 
@@ -153,6 +159,7 @@ public sealed class SiteVisitService(AppDbContext db, ICurrentUser me, TimeProvi
                 Latitude = decimal.Round(req.Latitude!.Value, 6), Longitude = decimal.Round(req.Longitude!.Value, 6), DistanceToFarmM = distance,
                 BoxCodes = string.Join(',', codes), CrabsSeen = req.CrabsSeen, Findings = req.Findings.Trim(), PhotoUri = photo.Uri, PhotoSha256 = photo.Sha256,
                 VisitPurpose = visitPurpose, VisitOutcome = visitOutcome, SiteVisitReceiptId = linkedReceiptId,
+                CheckedBoxesCount = codes.Count, ExpectedOccupiedBoxesCount = expectedOccupiedCount,
                 CreatedAt = now,
             };
             db.SiteVisitReports.Add(report);
@@ -178,7 +185,9 @@ public sealed class SiteVisitService(AppDbContext db, ICurrentUser me, TimeProvi
                 anomalyAlertBatchId = batch.BatchId;
                 anomalyAlertMessage = isRemoteVerify
                     ? $"Biên bản kiểm thực địa phiếu từ xa của lô {batch.BatchCode} ghi nhận 0 con cua tại các hộp {report.BoxCodes}."
-                    : $"Biên bản thăm trại giữa vụ {report.ReportNo} của lô {batch.BatchCode} ghi nhận 0 con cua; tạm khoá xét mốc giữa vụ cho tới khi khắc phục và lập biên bản hợp lệ.";
+                    : missingInSample
+                        ? $"QC ghi nhận {report.CrabsSeen}/{expectedOccupiedCount} hộp có cua tại biên bản {report.ReportNo} (lô {batch.BatchCode}), cần xác minh {expectedOccupiedCount - report.CrabsSeen} hộp."
+                        : $"Biên bản thăm trại giữa vụ {report.ReportNo} của lô {batch.BatchCode} ghi nhận 0 con cua; tạm khoá xét mốc giữa vụ cho tới khi khắc phục và lập biên bản hợp lệ.";
             }
 
             await db.SaveChangesAsync(ct);

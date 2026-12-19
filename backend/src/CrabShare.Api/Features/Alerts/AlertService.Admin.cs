@@ -21,7 +21,7 @@ public sealed partial class AlertService
         }
         var page = await query.OrderByDescending(a => a.EscalatedAt).ThenByDescending(a => a.CareRecordId)
             .Select(a => new AlertResponse(a.CareRecordId, a.Batch.BatchCode, a.Batch.Operator.LegalName, a.AlertType, a.Severity,
-                a.Message, a.RaisedAt, a.AckDeadline, a.Status, a.AcknowledgedAt, a.AcknowledgedBy, a.ResponseNote, a.EscalatedAt, null))
+                a.Message, a.RaisedAt, a.AckDeadline, a.Status, a.AcknowledgedAt, a.AcknowledgedBy, a.ResponseNote, a.EscalatedAt, null, a.ResolutionDecision))
             .ToPagedAsync(paging, ct);
         // Không ghi đè phản hồi hộ nuôi. Kết quả xử lý quản trị được lưu bền trong audit.
         var resolvedIds = page.Items.Where(a => a.Status == "Resolved").Select(a => a.Id).ToArray();
@@ -31,18 +31,25 @@ public sealed partial class AlertService
         return page with { Items = page.Items.Select(a => a with { ResolutionNote = notes.GetValueOrDefault(a.Id) }).ToList() };
     }
 
-    public Task<AlertResponse> ResolveAsync(long id, string note, CancellationToken ct)
+    public Task<AlertResponse> ResolveAsync(long id, string note, CancellationToken ct) => ResolveAsync(id, note, null, ct);
+
+    public Task<AlertResponse> ResolveAsync(long id, string note, string? decision, CancellationToken ct)
     {
         ValidateNote(note);
+        if (decision is not null && decision is not ("Continue" or "Stop"))
+            throw new BusinessRuleException("alerts.invalid_decision", "Quyết định xử lý cảnh báo chỉ nhận Continue hoặc Stop.");
         return TransactionAsync(async previous =>
         {
             await RequireRoleAsync(Roles.PlatformAdmin, ct);
             var alert = await db.Alerts.Include(a => a.Batch).ThenInclude(b => b.Operator).SingleOrDefaultAsync(a => a.CareRecordId == id, ct) ?? throw Missing();
             if (alert.Status == "Resolved") throw new ConflictException("alerts.status_changed", "Cảnh báo đã được đóng. Vui lòng tải lại.");
-            var old = Snapshot(alert); alert.Status = "Resolved"; alert.UpdatedAt = Now();
+            var old = Snapshot(alert);
+            alert.Status = "Resolved";
+            alert.ResolutionDecision = decision ?? (alert.AlertType == nameof(AlertType.Mortality) && alert.Severity == nameof(AlertSeverity.Critical) ? "Continue" : null);
+            alert.UpdatedAt = Now();
             AppendAudit(alert, "ResolveAlert", old, previous, note.Trim());
             await db.SaveChangesAsync(ct);
-            return Response(alert) with { ResolutionNote = note.Trim() };
+            return Response(alert) with { ResolutionNote = note.Trim(), ResolutionDecision = alert.ResolutionDecision };
         }, ct);
     }
 

@@ -52,6 +52,9 @@ function DecisionDialog({ tranche, action, onClose }: { tranche: DisbursementTra
         { label: 'Điều kiện mở mốc', value: tranche.unlockCondition },
         ...(tranche.stockedAt ? [{ label: 'Bắt đầu lưu nuôi (T0)', value: formatDateTime(tranche.stockedAt) }] : []),
         ...(tranche.midCycleEligibleAt ? [{ label: 'Mở mốc giữa vụ từ', value: formatDateTime(tranche.midCycleEligibleAt) }] : []),
+        ...(tranche.m1InstructionStatus ? [{ label: 'Trạng thái lệnh chi M1', value: tranche.m1InstructionStatus }] : []),
+        ...((tranche.overduePayableVnd ?? 0) > 0 ? [{ label: 'Công nợ quá hạn', value: `${formatVnd(tranche.overduePayableVnd ?? 0)} (${tranche.overduePayableCount ?? 0} phiếu)${tranche.hasPendingPayableProof ? ' · Có chứng từ chờ xác minh' : ''}` }] : []),
+        ...(tranche.explanationNote ? [{ label: 'Phản hồi giải trình', value: `${tranche.explanationNote}${tranche.explanationSubmittedAt ? ` (${formatDateTime(tranche.explanationSubmittedAt)})` : ''}` }] : []),
         { label: 'Số tiền của mốc', value: formatVnd(tranche.plannedAmount), total: true },
         ...(tranche.receiptSummary ? [
           {

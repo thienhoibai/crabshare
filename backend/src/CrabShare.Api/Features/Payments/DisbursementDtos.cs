@@ -24,7 +24,15 @@ public sealed record ReceiptMilestoneSummary(
     long PlannedRemainingAfterSeedVnd = 0,
     bool IsProvisional = false);
 
-/// <param name="Status">Planned, Requested, NeedsExplanation, Released, Blocked.</param>
+/// <summary>Yêu cầu xin giải ngân (tuỳ chọn gửi kèm phản hồi giải trình mới khi đợt đang NeedsExplanation).</summary>
+public sealed class TrancheRequestPayload
+{
+    [StringLength(1000)]
+    public string? ExplanationNote { get; set; }
+    public long? ExplanationEvidenceId { get; set; }
+}
+
+/// <param name="Status">Planned, Requested, NeedsExplanation, Released, Blocked, Stopped.</param>
 /// <param name="BlockedReason">Vì sao chưa xin được (điều kiện mốc TL-03 chưa đạt); null khi xin được.</param>
 /// <param name="CanRequest">Người nuôi bấm "Xin giải ngân" được ngay bây giờ.</param>
 /// <param name="InstructionStatus">Trạng thái lệnh chi giải ngân (sau khi admin duyệt).</param>
@@ -32,7 +40,10 @@ public sealed record TrancheResponse(
     long TrancheId, string BatchCode, string BatchTitle, string OperatorName, byte TrancheNo, long PlannedAmount, DateOnly? PlannedDate,
     string UnlockCondition, string Status, DateTimeOffset? RequestedAt, DateTimeOffset? ExplanationDeadline, DateTimeOffset? ReleasedAt,
     bool CanRequest, string? BlockedReason, long? InstructionId, string? InstructionStatus, ReceiptMilestoneSummary? ReceiptSummary = null,
-    string? MilestoneKind = null, string? MilestoneName = null, DateTimeOffset? StockedAt = null, DateTimeOffset? MidCycleEligibleAt = null);
+    string? MilestoneKind = null, string? MilestoneName = null, DateTimeOffset? StockedAt = null, DateTimeOffset? MidCycleEligibleAt = null,
+    string? BlockerCode = null, string? BlockerOwner = null, long? OverduePayableVnd = null, int? OverduePayableCount = null,
+    bool? HasPendingPayableProof = null, DateTimeOffset? ExplanationRequestedAt = null, DateTimeOffset? ExplanationSubmittedAt = null,
+    string? ExplanationNote = null, long? ExplanationEvidenceId = null, bool? ExplanationExpired = null, string? M1InstructionStatus = null);
 
 /// <summary>Lý do khi admin yêu cầu giải trình hoặc dừng chi.</summary>
 public sealed class TrancheDecisionRequest

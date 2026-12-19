@@ -390,6 +390,7 @@ public sealed class DeviceIngestService(AppDbContext db, IFileStorage files, ICr
             Infrastructure.Persistence.Entities.Evidence? createdEvidence = null;
             if (batchAtCapture is { } evidenceBatchId)
             {
+                await db.SaveChangesAsync(ct);
                 // Chỉ tự xác nhận ảnh thả hộp khi khớp đúng lượt ở hộp tại CapturedAt và AI xác nhận có cua (hoặc môi trường dùng NoopCrabDetector).
                 var detectorOk = detection.CrabDetected == true
                     || (detection.CrabDetected is null && detection.ModelVersion == "none");
@@ -419,6 +420,7 @@ public sealed class DeviceIngestService(AppDbContext db, IFileStorage files, ICr
                     SlotId = slot.SlotId,
                     CrabUnitId = crab,
                     BoxAssignmentId = matchedAssignment?.InventoryRecordId,
+                    SourceDeviceImageId = row.DeviceRecordId,
                     CaptureRequestId = openCapture?.EvidenceRecordId,
                     MediaType = "Photo",
                     Source = "FarmApi",

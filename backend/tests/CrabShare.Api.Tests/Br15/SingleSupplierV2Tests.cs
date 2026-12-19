@@ -1246,13 +1246,8 @@ public sealed class SingleSupplierV2Tests : IClassFixture<SingleSupplierV2Fixtur
     [Fact]
     public async Task T15_overage_4200000_vs_budget_4000000_keeps_milestone_ops_part_1000000_intact()
     {
-        // Tổng chi phí = B(4.000.000) + Feed(3.000.000) + Util(3.000.000) = 10.000.000; Mốc 1 (50%) = 5.000.000 -> còn lại kế hoạch = 1.000.000
-        var ctx = await OpenV2BatchAsync(planned: 40, funded: 40, slots: 50, pricePerKg: 250_000L, feedVnd: 3_000_000L, utilitiesVnd: 3_000_000L,
-            milestones: new object[]
-            {
-                new { no = 1, kind = "Receipt", name = "Đợt 1 · Nhận cua & đầu vụ", pct = 50m },
-                new { no = 2, kind = "MidCycle", name = "Đợt 2 · Giữa vụ", pct = 50m },
-            });
+        // Tổng chi phí = B(4.000.000) + Feed(3.000.000) + Util(3.000.000) = 10.000.000; theo 3A máy chủ tính Mốc 1 = 4M + 50%*6M = 7.000.000 (70%), còn lại vận hành = 3.000.000
+        var ctx = await OpenV2BatchAsync(planned: 40, funded: 40, slots: 50, pricePerKg: 250_000L, feedVnd: 3_000_000L, utilitiesVnd: 3_000_000L);
         using var client = ctx.Farmer.Client(f);
         using var admin = f.Admin();
         var po = await ConfirmPoAsync(client, ctx.Code);
@@ -1298,15 +1293,15 @@ public sealed class SingleSupplierV2Tests : IClassFixture<SingleSupplierV2Fixtur
         Assert.Equal(4_200_000L, payables.GetProperty("netPayableVnd").GetInt64());
         Assert.Equal(200_000L, payables.GetProperty("operatorOverageVnd").GetInt64());
 
-        // Mốc 1 phải giữ PlannedAmount không tăng (5.000.000 đ) và phần vận hành còn lại theo kế hoạch = max(0, PlannedAmount - 4.000.000) = 1.000.000 đ
+        // Mốc 1 phải giữ PlannedAmount không tăng (7.000.000 đ) và phần vận hành còn lại theo kế hoạch = max(0, PlannedAmount - 4.000.000) = 3.000.000 đ
         var tranche1 = await Br15Fixture.Body(await client.PostAsync($"/api/batches/{ctx.Code}/tranches/1/request", null));
         var summary = tranche1.GetProperty("receiptSummary");
-        Assert.Equal(5_000_000L, tranche1.GetProperty("plannedAmount").GetInt64());
+        Assert.Equal(7_000_000L, tranche1.GetProperty("plannedAmount").GetInt64());
         Assert.Equal(4_000_000L, summary.GetProperty("seedBudgetVnd").GetInt64());
         Assert.Equal(4_200_000L, summary.GetProperty("netPayableVnd").GetInt64());
         Assert.Equal(200_000L, summary.GetProperty("operatorOverageVnd").GetInt64());
-        Assert.Equal(1_000_000L, summary.GetProperty("plannedRemainingAfterSeedVnd").GetInt64());
-        Assert.Equal(1_000_000L, summary.GetProperty("opsPartVnd").GetInt64());
+        Assert.Equal(3_000_000L, summary.GetProperty("plannedRemainingAfterSeedVnd").GetInt64());
+        Assert.Equal(3_000_000L, summary.GetProperty("opsPartVnd").GetInt64());
     }
 
     [Fact]

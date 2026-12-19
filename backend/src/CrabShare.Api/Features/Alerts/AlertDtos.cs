@@ -8,7 +8,7 @@ public enum AlertSeverity { Low, Medium, High, Critical }
 public sealed record AlertResponse(long Id, string BatchCode, string FarmName, string Type, string Severity,
     string Message, DateTimeOffset RaisedAt, DateTimeOffset AckDeadline, string Status,
     DateTimeOffset? AcknowledgedAt, long? AcknowledgedBy, string? ResponseNote, DateTimeOffset? EscalatedAt,
-    string? ResolutionNote = null);
+    string? ResolutionNote = null, string? ResolutionDecision = null);
 
 public sealed class AlertFilter
 {
@@ -36,6 +36,9 @@ public sealed class ResolveAlertRequest
 {
     [Required, StringLength(300), RegularExpression(@"[\s\S]*\S[\s\S]*", ErrorMessage = "Vui lòng ghi kết quả xử lý cảnh báo.")]
     public string Note { get; init; } = "";
+    /// <summary>Tuỳ chọn với cảnh báo nghiêm trọng (ví dụ chết hàng loạt): Continue (tiếp tục) hoặc Stop (dừng / chuyển thanh lý).</summary>
+    [RegularExpression("^(Continue|Stop)$")]
+    public string? Decision { get; init; }
 }
 
 /// <summary>Ngưỡng cấu hình cho Production/Catalog; không giả định mọi loại cua cùng ngưỡng.</summary>
