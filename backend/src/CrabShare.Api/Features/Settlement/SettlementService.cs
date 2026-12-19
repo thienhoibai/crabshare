@@ -249,6 +249,23 @@ public sealed class SettlementService(AppDbContext db, ICurrentUser me, IAuditLo
             }
         }
 
+        // Quỹ dự phòng sự cố (V091): 100% phần chưa được Admin duyệt chi hoàn trả về Nhà đầu tư / Revenue Pool (ngoại lệ BR-190).
+        if (batch.BatchMode == "P" && batch.SettlementBasis == "StandardCost" && batch.LiquidationStartedAt is null)
+        {
+            var contingencyTranche = await db.DisbursementTranches.AsNoTracking()
+                .Where(t => t.BatchId == batch.BatchId && t.MilestoneKind == "Contingency")
+                .Select(t => new { t.PaymentRecordId, t.PlannedAmount })
+                .FirstOrDefaultAsync(ct);
+            if (contingencyTranche is not null && contingencyTranche.PlannedAmount > 0)
+            {
+                var contingencyUsed = (long)(await db.PaymentInstructions.AsNoTracking()
+                    .Where(i => i.TrancheId == contingencyTranche.PaymentRecordId && i.InstructionType == "Disbursement" && i.Status == "Succeeded")
+                    .SumAsync(i => (decimal?)i.Amount, ct) ?? 0);
+                var unusedContingency = Math.Max(0L, (long)contingencyTranche.PlannedAmount - contingencyUsed);
+                deductible = Math.Max(0L, deductible - unusedContingency);
+            }
+        }
+
         if (batch.LiquidationStartedAt is not null)
         {
             // BR-210 (cách tính còn mở, mục 8): khi thanh lý sớm, người nuôi chỉ được tính phần đã giải ngân và phần chi phí đã phát sinh

@@ -18,6 +18,7 @@ public partial class AppDbContext
         ConfigureProduction(modelBuilder);
         ConfigureSlotEvents(modelBuilder);
         ConfigureBr15(modelBuilder); // các bảng theo BR v1.5, xem AppDbContext.Br15.cs
+        ConfigureCapitalPlan(modelBuilder); // chính sách giải ngân & kế hoạch thu mua đa đợt (V091)
         // Ví dụ: modelBuilder.Entity<Entities.Batch>().HasQueryFilter(b => b.Status != "Cancelled");
 
         // Hai người đổi giá cùng lúc: lần lưu sau bị từ chối thay vì ghi "giá cũ" sai vào lịch sử giá

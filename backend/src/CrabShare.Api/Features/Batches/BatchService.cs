@@ -23,7 +23,8 @@ namespace CrabShare.Api.Features.Batches;
 /// gửi duyệt, huỷ Lô, ghi chi phí thực tế. Người nuôi soạn lô P; Admin soạn thay lô T và A.
 /// </summary>
 public sealed class BatchService(AppDbContext db, ICurrentUser me, TimeProvider clock, IAuditLog audit, PartyDirectory parties,
-    PlatformParameters parameters, IBatchLifecycleHooks hooks, IFileStorage files, EvidenceImageProcessor images)
+    PlatformParameters parameters, IBatchLifecycleHooks hooks, IFileStorage files, EvidenceImageProcessor images,
+    CapitalPolicyService? capitalPolicies = null)
 {
     private static readonly string[] Editable = ["Draft", "NeedsRevision"];
     private static readonly string[] Cancellable = ["Draft", "PendingApproval", "NeedsRevision", "Funding"];
@@ -274,6 +275,28 @@ public sealed class BatchService(AppDbContext db, ICurrentUser me, TimeProvider 
                 throw new BusinessRuleException("batch.invalid_survival_threshold", "Ngưỡng tỷ lệ sống cam kết phải từ 75% đến 95%.");
             if (req.BaseRemunerationPct is not { } baseRate || baseRate < 10m || baseRate > 30m)
                 throw new BusinessRuleException("batch.invalid_remuneration_rate", "Tỷ lệ thù lao công nuôi phải từ 10% đến 30%.");
+            var modePPolicy = capitalPolicies is not null
+                ? await capitalPolicies.GetEffectiveAsync(req.CrabType, batch.FundingOpenAt ?? batch.ApprovedAt, ct)
+                : CapitalPolicyService.FallbackFor(req.CrabType);
+            if (req.MinPlannedQuantity is { } minQty)
+            {
+                var minAllowed = Math.Max(MinModePPlannedQuantity, (int)decimal.Ceiling(req.PlannedQuantity * (modePPolicy.MinViableRatioMinPct / 100m)));
+                var maxAllowed = Math.Min(req.PlannedQuantity, (int)decimal.Floor(req.PlannedQuantity * (modePPolicy.MinViableRatioMaxPct / 100m)));
+                if (maxAllowed < minAllowed) maxAllowed = req.PlannedQuantity;
+                if (minQty < minAllowed || minQty > maxAllowed)
+                    throw new BusinessRuleException("batch.invalid_min_planned_quantity",
+                        $"Quy mô tối thiểu mở Lô phải từ {minAllowed} đến {maxAllowed} con ({modePPolicy.MinViableRatioMinPct:0.#}%–{modePPolicy.MinViableRatioMaxPct:0.#}% sản lượng mục tiêu).");
+                batch.MinPlannedQuantity = minQty;
+            }
+            else if (batch.BatchId == 0)
+            {
+                batch.MinPlannedQuantity = null;
+            }
+            if (!string.IsNullOrWhiteSpace(req.SeedPayoutMode))
+            {
+                EnsurePayoutModeAllowed(req.SeedPayoutMode, modePPolicy);
+                batch.SeedPayoutMode = req.SeedPayoutMode;
+            }
             ValidateModePFundingDeadline(req.FundingDeadline, now);
             hasHolding = true;
             cycleDays = holdingDays;
@@ -571,14 +594,71 @@ public sealed class BatchService(AppDbContext db, ICurrentUser me, TimeProvider 
         => WriteAsync(code, async (_, batch) =>
         {
             RequireEditable(batch!);
-            ValidateCostItems(req.Items);
-            var normalizedItems = req.Items;
+            var effectivePolicy = batch!.BatchMode == "P"
+                ? (capitalPolicies is not null
+                    ? await capitalPolicies.GetEffectiveAsync(batch.CrabType, batch.FundingOpenAt ?? batch.ApprovedAt, ct)
+                    : CapitalPolicyService.FallbackFor(batch.CrabType))
+                : CapitalPolicyService.FallbackFor(batch.CrabType);
+            if (!string.IsNullOrWhiteSpace(req.SeedPayoutMode) && batch.BatchMode == "P")
+            {
+                EnsurePayoutModeAllowed(req.SeedPayoutMode, effectivePolicy);
+                batch.SeedPayoutMode = req.SeedPayoutMode;
+            }
+            var requestItems = req.Items.ToList();
+            if (batch.BatchMode == "P" && req.ContingencyAmountVnd is { } reqCont)
+            {
+                requestItems.RemoveAll(i => i.Category == "Contingency");
+                if (reqCont > 0)
+                {
+                    requestItems.Add(new CostItemRequest
+                    {
+                        Category = "Contingency",
+                        Description = "Quỹ dự phòng sự cố (khoá tại tài khoản Lô)",
+                        Quantity = 1,
+                        Unit = "vụ",
+                        UnitPrice = reqCont,
+                        CostBearer = "Batch",
+                        Basis = "Chỉ chi khi phát sinh sự cố có bằng chứng và Admin duyệt riêng; 100% số dư không dùng hoàn trả Nhà đầu tư.",
+                    });
+                }
+            }
+            var validatedSourcingPlans = new List<(byte Seq, long? PartyId, string Name, string Phone, string BracketId, int Qty, decimal WeightKg, long PricePerKg, long AmountVnd, short OffsetDays, string PayoutMode, string? Note)>();
+            if (batch.BatchMode == "P" && req.SourcingPlans is { Count: > 0 } submittedPlans)
+            {
+                if (submittedPlans.Count > effectivePolicy.MaxSourcingLots)
+                    throw new BusinessRuleException("batch.too_many_sourcing_plans",
+                        $"Tối đa {effectivePolicy.MaxSourcingLots} đợt/nguồn thu mua cua dự kiến theo chính sách loại cua này.");
+                var sumQty = submittedPlans.Sum(p => p.PlannedQuantity);
+                if (sumQty != batch.SeedQuantity)
+                    throw new BusinessRuleException("batch.sourcing_plan_qty_mismatch",
+                        $"Tổng số cua trong kế hoạch thu mua ({sumQty} con) phải khớp với số cua nuôi mục tiêu ({batch.SeedQuantity} con).");
+                var nowSp = clock.GetUtcNow();
+                byte seq = 1;
+                foreach (var sp in submittedPlans)
+                {
+                    var (sName, sPhone) = ValidatePlannedSupplierInput(sp.SupplierName, sp.SupplierPhone);
+                    var spBracket = InputWeightBrackets.Find(sp.InputWeightBracketId)
+                        ?? throw new BusinessRuleException("batch.input_weight_bracket_required", "Khoảng cỡ cua trong kế hoạch thu mua không hợp lệ.");
+                    EnsurePayoutModeAllowed(sp.PayoutMode, effectivePolicy);
+                    var weightKg = decimal.Round(sp.PlannedQuantity * (decimal)spBracket.RepresentativeG / 1000m, 3, MidpointRounding.AwayFromZero);
+                    var amountVnd = Amount(weightKg, sp.UnitPricePerKg);
+                    var resolvedParty = await ResolvePlannedSupplierAsync(new BatchRequest
+                    {
+                        SupplierPartyId = sp.SupplierPartyId,
+                        SupplierName = sName,
+                        SupplierPhone = sPhone,
+                    }, nowSp, ct);
+                    validatedSourcingPlans.Add((seq++, resolvedParty?.PartyId, sName, sPhone, spBracket.Id, sp.PlannedQuantity, weightKg, sp.UnitPricePerKg, amountVnd, sp.ExpectedOffsetDays, sp.PayoutMode, sp.Note?.Trim()));
+                }
+            }
+            ValidateCostItems(requestItems);
+            var normalizedItems = requestItems;
             InputWeightBracketDefinition? v2Bracket = null;
             int v2RepWindow = 24;
             int v2CreditDays = 7;
             if (batch!.IsSingleSupplierV2())
             {
-                var seedCandidates = req.Items.Where(i => i.Category == "Seed").ToList();
+                var seedCandidates = requestItems.Where(i => i.Category == "Seed").ToList();
                 if (seedCandidates.Count != 1)
                     throw new BusinessRuleException("batch.seed_quantity_mismatch", "Khoản cua đầu vào (Seed) phải có đúng một dòng.");
                 var seed = seedCandidates[0];
@@ -592,7 +672,7 @@ public sealed class BatchService(AppDbContext db, ICurrentUser me, TimeProvider 
                     ?? InputWeightBrackets.FindByRepresentativeG(inferredAvgG)
                     ?? throw new BusinessRuleException("batch.input_weight_bracket_required", "Vui lòng chọn khoảng cỡ cua đầu vào hợp lệ.");
                 var authoritativeKg = decimal.Round(batch.SeedQuantity * (decimal)v2Bracket.RepresentativeG / 1000m, 3, MidpointRounding.AwayFromZero);
-                normalizedItems = req.Items.Select(i => i != seed ? i : new CostItemRequest
+                normalizedItems = requestItems.Select(i => i != seed ? i : new CostItemRequest
                 {
                     Category = i.Category,
                     Description = string.IsNullOrWhiteSpace(i.Description) ? "Cua đầu vào" : i.Description,
@@ -611,7 +691,7 @@ public sealed class BatchService(AppDbContext db, ICurrentUser me, TimeProvider 
             List<MilestoneRequest> milestones;
             if (batch!.BatchMode == "P")
             {
-                ValidateModePCostItems(batch, normalizedItems);
+                ValidateModePCostItems(batch, normalizedItems, effectivePolicy);
                 await ValidateBatchOffersAgainstSeedWeightAsync(batch, normalizedItems, ct);
                 var costNorms = await CostNormEvaluator.LoadAsync(parameters, null, ct);
                 CostNormEvaluator.ValidateModeP(batch, normalizedItems, costNorms);
@@ -621,8 +701,8 @@ public sealed class BatchService(AppDbContext db, ICurrentUser me, TimeProvider 
             }
             if (BatchMilestonePolicy.IsTwoMilestoneV2(batch))
             {
-                var (s, o, r) = BatchMilestonePolicy.SplitCostItems(normalizedItems);
-                var expected = BatchMilestonePolicy.BuildTwoMilestones(s, o, r);
+                var (s, o, c, r) = BatchMilestonePolicy.SplitCostItemsWithContingency(normalizedItems);
+                var expected = BatchMilestonePolicy.BuildMilestonesForV2(s, o, c, r, effectivePolicy.OpsM1SharePct);
                 if (req.Milestones is { Count: > 0 } givenV2)
                     BatchMilestonePolicy.EnsureMatchesServerPlan(givenV2, expected);
                 milestones = expected;
@@ -667,18 +747,40 @@ public sealed class BatchService(AppDbContext db, ICurrentUser me, TimeProvider 
                 cost.TranchePlans.Clear();
                 cost.UpdatedAt = now;
             }
+            var activeSeedMode = batch.SeedPayoutMode ?? "CreditReimburseOperator";
             foreach (var item in normalizedItems)
                 cost.StandardCostItems.Add(new StandardCostItem
                 {
                     Category = item.Category, Description = item.Description.Trim(), Quantity = item.Quantity, Unit = item.Unit.Trim(),
                     UnitPrice = item.UnitPrice, Basis = item.Basis?.Trim(), CostBearer = item.CostBearer, CreatedAt = now,
+                    CostBehavior = item.Category switch
+                    {
+                        "Utilities" => "Fixed",
+                        "Contingency" => "Conditional",
+                        _ => "Variable",
+                    },
+                    BeneficiaryRole = item.Category switch
+                    {
+                        "Seed" => activeSeedMode == "DirectToSupplier" ? "Supplier" : "Operator",
+                        "Contingency" => "EscrowReserve",
+                        _ => "Operator",
+                    },
+                    PayoutMode = item.Category switch
+                    {
+                        "Seed" => activeSeedMode,
+                        "Contingency" => "AdminContingencyApproval",
+                        _ => "MilestoneSplit",
+                    },
                 });
             foreach (var m in milestones.OrderBy(m => m.No))
                 cost.TranchePlans.Add(new StandardCostTranchePlan
                 {
                     TrancheNo = m.No, MilestoneKind = m.Kind, MilestoneName = m.Name.Trim(), Pct = m.Pct,
                     UnlockCondition = string.IsNullOrWhiteSpace(m.UnlockCondition) ? DefaultCondition(m.Kind) : m.UnlockCondition.Trim(),
+                    BeneficiaryRole = m.Kind == "Contingency" ? "EscrowReserve" : m.Kind == "Receipt" && activeSeedMode == "DirectToSupplier" ? "Supplier" : "Operator",
+                    PayoutMode = m.Kind == "Contingency" ? "AdminContingencyApproval" : m.Kind == "Receipt" ? activeSeedMode : "MilestoneSplit",
                 });
+            batch.ContingencyBudgetVnd = normalizedItems.Where(i => i.Category == "Contingency").Sum(i => Amount(i.Quantity, i.UnitPrice));
             if (v2Bracket is not null)
             {
                 var seedPrice = normalizedItems.First(i => i.Category == "Seed").UnitPrice;
@@ -718,6 +820,32 @@ public sealed class BatchService(AppDbContext db, ICurrentUser me, TimeProvider 
                 cost.SupplierAgreementDocId = batch.SupplierAgreementDocId;
             }
             await db.SaveChangesAsync(ct);
+            if (validatedSourcingPlans.Count > 0)
+            {
+                var oldPlans = await db.BatchSourcingPlans.Where(p => p.CostVersionId == cost.CostRecordId).ToListAsync(ct);
+                if (oldPlans.Count > 0) db.BatchSourcingPlans.RemoveRange(oldPlans);
+                foreach (var sp in validatedSourcingPlans)
+                {
+                    db.BatchSourcingPlans.Add(new BatchSourcingPlan
+                    {
+                        BatchId = batch.BatchId,
+                        CostVersionId = cost.CostRecordId,
+                        SequenceNo = sp.Seq,
+                        SupplierPartyId = sp.PartyId,
+                        SupplierName = sp.Name,
+                        SupplierPhone = sp.Phone,
+                        InputWeightBracketId = sp.BracketId,
+                        PlannedQuantity = sp.Qty,
+                        PlannedWeightKg = sp.WeightKg,
+                        UnitPricePerKg = sp.PricePerKg,
+                        PlannedAmountVnd = sp.AmountVnd,
+                        ExpectedOffsetDays = sp.OffsetDays,
+                        PayoutMode = sp.PayoutMode,
+                        Note = sp.Note,
+                        CreatedAt = now,
+                    });
+                }
+            }
             ApplyCostTotals(batch, cost);
             batch.UpdatedAt = now;
             await db.SaveChangesAsync(ct);
@@ -735,7 +863,12 @@ public sealed class BatchService(AppDbContext db, ICurrentUser me, TimeProvider 
         batch.TargetCapital = Math.Max(1, locked);
         batch.MaxCapital = batch.TargetCapital;
         if (batch.BatchMode == "P")
-            batch.MinViableCapital = (long)decimal.Ceiling(batch.SeedQuantity * ModePMinimumRatio) * perCrab;
+        {
+            var minCrabs = batch.MinPlannedQuantity is { } mq
+                ? Math.Clamp(mq, 1, batch.SeedQuantity)
+                : (int)decimal.Ceiling(batch.SeedQuantity * ModePMinimumRatio);
+            batch.MinViableCapital = minCrabs * perCrab;
+        }
     }
 
     internal static long CostTotal(IEnumerable<StandardCostItem> items)
@@ -796,6 +929,7 @@ public sealed class BatchService(AppDbContext db, ICurrentUser me, TimeProvider 
         "Receipt" => "Đủ phiếu nhận hàng; Lô có lưu nuôi đủ ảnh thả cua của mọi con được cấp vốn.",
         "MidCycle" => "Nhật ký chăm sóc và ảnh thiết bị đầy đủ tới mốc, có biên bản thăm trại của Nhân viên kiểm phẩm.",
         "Settlement" => "Bảng quyết toán của Lô được duyệt.",
+        "Contingency" => "Phát sinh sự cố thực tế có ảnh hiện trường, chứng từ và phê duyệt riêng của Admin; phần chưa dùng hoàn 100% Nhà đầu tư.",
         _ => "Theo điều kiện ghi trong hợp đồng.",
     };
 
@@ -814,8 +948,9 @@ public sealed class BatchService(AppDbContext db, ICurrentUser me, TimeProvider 
         }
         if (milestones.Sum(m => m.Pct) != 100m)
             throw new BusinessRuleException("batch.milestone_total", "Tổng tỷ lệ các mốc giải ngân phải bằng 100% (BR-146).");
-        if (ordered.Count(m => m.Kind == "Receipt") > 1 || ordered.Count(m => m.Kind == "MidCycle") > 1 || ordered.Count(m => m.Kind == "Settlement") > 1)
-            throw new BusinessRuleException("batch.milestone_kind", "Mỗi Lô có tối đa một mốc nhận cua, một mốc giữa vụ và tối đa một mốc quyết toán.");
+        if (ordered.Count(m => m.Kind == "Receipt") > 1 || ordered.Count(m => m.Kind == "MidCycle") > 1 ||
+            ordered.Count(m => m.Kind == "Settlement") > 1 || ordered.Count(m => m.Kind == "Contingency") > 1)
+            throw new BusinessRuleException("batch.milestone_kind", "Mỗi Lô có tối đa một mốc nhận cua, một mốc giữa vụ, một ngăn dự phòng sự cố và tối đa một mốc quyết toán.");
 
         if (batch is { BatchMode: "P", HasHolding: true } && batch.IsCreditA1())
         {
@@ -836,9 +971,9 @@ public sealed class BatchService(AppDbContext db, ICurrentUser me, TimeProvider 
             if (ordered[^1].Kind != "Settlement")
                 throw new BusinessRuleException("batch.milestone_last", "Khi có mốc quyết toán, mốc cuối phải là mốc quyết toán (BR-145).");
         }
-        else if (ordered[^1].Kind is not ("MidCycle" or "Receipt"))
+        else if (ordered[^1].Kind is not ("MidCycle" or "Receipt" or "Contingency"))
         {
-            throw new BusinessRuleException("batch.milestone_last", "Mốc giải ngân cuối phải là mốc giữa vụ hoặc nhận cua.");
+            throw new BusinessRuleException("batch.milestone_last", "Mốc giải ngân cuối phải là mốc giữa vụ, nhận cua hoặc ngăn dự phòng sự cố.");
         }
     }
 
@@ -857,7 +992,15 @@ public sealed class BatchService(AppDbContext db, ICurrentUser me, TimeProvider 
         if (total <= 0) throw new BusinessRuleException("batch.invalid_cost", "Tổng Chi phí chuẩn phải lớn hơn 0.");
     }
 
-    internal static void ValidateModePCostItems(Batch batch, IReadOnlyList<CostItemRequest> items)
+    internal static void EnsurePayoutModeAllowed(string payoutMode, CapitalPolicyResponse policy)
+    {
+        if (payoutMode == "DirectToSupplier" && !policy.AllowDirectSupplierPayout)
+            throw new BusinessRuleException("batch.payout_mode_disabled", "Chính sách loại cua hiện tại tạm tắt chi trả thẳng Nhà cung cấp.");
+        if (payoutMode == "CreditReimburseOperator" && !policy.AllowCreditReimbursePayout)
+            throw new BusinessRuleException("batch.payout_mode_disabled", "Chính sách loại cua hiện tại tạm tắt hoàn ứng / mua chịu theo đợt.");
+    }
+
+    internal static void ValidateModePCostItems(Batch batch, IReadOnlyList<CostItemRequest> items, CapitalPolicyResponse? policy = null)
     {
         if (items.Any(i => i.CostBearer != "Batch"))
             throw new BusinessRuleException("batch.invalid_cost_bearer", "Mọi khoản trong kế hoạch chi phí Lô P phải do Lô chịu (Batch).");
@@ -906,6 +1049,20 @@ public sealed class BatchService(AppDbContext db, ICurrentUser me, TimeProvider 
         if (batch.IsSingleSupplierV2() && items.Any(i => i.Category == "Other"))
             throw new BusinessRuleException("batch.other_cost_not_allowed",
                 "Lô P nuôi hộp một nhà cung cấp V2 không cho phép thêm khoản 'Khác' để tránh chuyển chi phí vận hành vào mốc 1.");
+        var contingencyItems = items.Where(i => i.Category == "Contingency").ToList();
+        if (contingencyItems.Count > 1)
+            throw new BusinessRuleException("batch.invalid_contingency", "Chỉ được khai tối đa một khoản Quỹ dự phòng sự cố.");
+        if (contingencyItems.Count == 1)
+        {
+            var contAmount = Amount(contingencyItems[0].Quantity, contingencyItems[0].UnitPrice);
+            var directNonCont = items.Where(i => i.Category != "Contingency" && i.Category != "MortalityReserve")
+                .Sum(i => Amount(i.Quantity, i.UnitPrice));
+            var maxPct = policy?.ContingencyMaxPct ?? 10m;
+            var maxCont = (long)decimal.Truncate(directNonCont * (maxPct / 100m));
+            if (contAmount > maxCont)
+                throw new BusinessRuleException("batch.contingency_exceeds_cap",
+                    $"Quỹ dự phòng sự cố ({contAmount:N0} đ) vượt trần {maxPct:0.#}% chi phí trực tiếp ({maxCont:N0} đ).");
+        }
         var reserveAmount = items.Where(i => i.Category == "MortalityReserve").Sum(i => Amount(i.Quantity, i.UnitPrice));
         if (reserveAmount > 0)
         {
@@ -1271,8 +1428,11 @@ public sealed class BatchService(AppDbContext db, ICurrentUser me, TimeProvider 
         ValidateMilestones(milestoneReqs, batch);
         if (BatchMilestonePolicy.IsTwoMilestoneV2(batch))
         {
-            var (s, o, r) = BatchMilestonePolicy.SplitCostItems(cost.StandardCostItems);
-            var expected = BatchMilestonePolicy.BuildTwoMilestones(s, o, r);
+            var (s, o, c, r) = BatchMilestonePolicy.SplitCostItemsWithContingency(cost.StandardCostItems);
+            var v2Policy = capitalPolicies is not null
+                ? await capitalPolicies.GetEffectiveAsync(batch.CrabType, batch.FundingOpenAt ?? batch.ApprovedAt, ct)
+                : CapitalPolicyService.FallbackFor(batch.CrabType);
+            var expected = BatchMilestonePolicy.BuildMilestonesForV2(s, o, c, r, v2Policy.OpsM1SharePct);
             BatchMilestonePolicy.EnsureMatchesServerPlan(milestoneReqs, expected);
         }
         if (!await db.Offers.AnyAsync(o => o.BatchId == batch.BatchId, ct))
@@ -1519,6 +1679,7 @@ public sealed class BatchService(AppDbContext db, ICurrentUser me, TimeProvider 
             select new SupplierRefResponse(p.PartyId, p.PartyCode, p.LegalName, p.Phone, p.VerificationStatus)
         ).FirstOrDefaultAsync(ct);
         CostPlanResponse? plan = null;
+        CapitalPlanSummaryResponse? capitalPlanSummary = null;
         if (includeCost && await CostAsync(b.BatchId, ct) is { } cost)
         {
             var actuals = await db.CostActuals.AsNoTracking().Where(a => a.BatchId == b.BatchId)
@@ -1546,15 +1707,19 @@ public sealed class BatchService(AppDbContext db, ICurrentUser me, TimeProvider 
                 }
             }
             var orderedPlans = cost.TranchePlans.OrderBy(p => p.TrancheNo).ToList();
-            long? v2M1 = null, v2M2 = null;
-            if (BatchMilestonePolicy.IsTwoMilestoneV2(b) && orderedPlans.Count == 2 && perCrab > 0 && funded > 0)
+            long[]? v2Amounts = null;
+            var v2Policy = b.BatchMode == "P"
+                ? (capitalPolicies is not null
+                    ? await capitalPolicies.GetEffectiveAsync(b.CrabType, b.FundingOpenAt ?? b.ApprovedAt, ct)
+                    : CapitalPolicyService.FallbackFor(b.CrabType))
+                : CapitalPolicyService.FallbackFor(b.CrabType);
+            if (BatchMilestonePolicy.IsTwoMilestoneV2(b) && (orderedPlans.Count == 2 || orderedPlans.Count == 3) && perCrab > 0 && funded > 0)
             {
-                var (s, o, r) = BatchMilestonePolicy.SplitCostItems(cost.StandardCostItems);
-                if (s > 0 && o > 0 && r <= 0)
+                var (s, o, c, r) = BatchMilestonePolicy.SplitCostItemsWithContingency(cost.StandardCostItems);
+                if (s > 0 && o > 0 && r <= 0 && ((c == 0 && orderedPlans.Count == 2) || (c > 0 && orderedPlans.Count == 3)))
                 {
-                    var exact = BatchMilestonePolicy.ComputeExactAmounts(perCrab * funded, s, o);
-                    v2M1 = exact.M1;
-                    v2M2 = exact.M2;
+                    var exact = BatchMilestonePolicy.ComputeExactAmountsWithContingency(perCrab * funded, s, o, c, v2Policy.OpsM1SharePct);
+                    v2Amounts = c > 0 ? [exact.M1, exact.M2, exact.M3] : [exact.M1, exact.M2];
                 }
             }
             plan = new CostPlanResponse(cost.VersionNo, cost.Status, total, perCrab, perCrab * b.SeedQuantity,
@@ -1563,9 +1728,18 @@ public sealed class BatchService(AppDbContext db, ICurrentUser me, TimeProvider 
                     actuals.GetValueOrDefault(i.CostRecordId), itemAssessments.GetValueOrDefault(i.CostRecordId))).ToList(),
                 orderedPlans.Select((p, idx) => new MilestoneResponse(p.TrancheNo, p.MilestoneKind ?? "Custom",
                     p.MilestoneName ?? $"Mốc {p.TrancheNo}", p.Pct ?? 0, p.UnlockCondition,
-                    v2M1 is not null && v2M2 is not null ? (idx == 0 ? v2M1 : v2M2)
+                    v2Amounts is not null && idx < v2Amounts.Length ? v2Amounts[idx]
                         : p.Pct is { } pct ? MilestoneAmount(pct, perCrab, funded) : null)).ToList(),
                 cost.LockedAt, b.BatchMode == "P" && b.HasHolding ? planAssessment : null);
+            if (b.BatchMode == "P" && b.HasHolding)
+            {
+                var sourcingPlans = await db.BatchSourcingPlans.AsNoTracking()
+                    .Where(sp => sp.CostVersionId == cost.CostRecordId)
+                    .OrderBy(sp => sp.SequenceNo)
+                    .ToListAsync(ct);
+                capitalPlanSummary = CapitalDisbursementRuleBuilder.Build(
+                    b, cost.StandardCostItems.ToList(), sourcingPlans, v2Policy, maskSupplierContact: false);
+            }
         }
         SupplierTermsSummaryResponse? supplierTerms = null;
         if (b.IsSingleSupplierV2())
@@ -1614,7 +1788,8 @@ public sealed class BatchService(AppDbContext db, ICurrentUser me, TimeProvider 
             b.FundingOpenAt, b.FundingDeadline, b.PreorderDeadline, b.RejectionReason, b.CancelReason,
             editable, editable, canWrite && Cancellable.Contains(b.Status) && b.CapitalClosedAt is null, b.FarTrancheMinVnd, b.AllowLocalRemainder,
             b.MinPreorderRatioPct, b.SourcingLeadDays, plannedSupplier,
-            b.SourcingPolicy, !b.IsCreditA1(), b.SourcingTermsVersion, supplierTerms);
+            b.SourcingPolicy, !b.IsCreditA1(), b.SourcingTermsVersion, supplierTerms,
+            b.MinPlannedQuantity, (long)b.ContingencyBudgetVnd, b.SeedPayoutMode, capitalPlanSummary);
     }
 
     /// <summary>Kiểm tra tên và SĐT nhà cung cấp cua đầu vào do người nuôi khai khi soạn Lô.</summary>

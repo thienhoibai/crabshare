@@ -4,11 +4,22 @@ import { DateInput, Field, MoneyInput, NumberInput, OpPanel, TextArea, formatVnd
 import { MODE_P_MIN_VIABLE_RATIO_PCT, inputWeightBracketsForCrabType } from './rasBatchModel'
 import type { CostPlanMetrics, RasCostPlanDraft } from './costPlanLogic'
 
-function InfoTip({ label, text }: { label: string; text: string }) {
+export function InfoTip({
+  label,
+  text,
+  align = 'center',
+}: {
+  label: string
+  text: string
+  align?: 'center' | 'start'
+}) {
   const [open, setOpen] = useState(false)
   const tipId = useId()
   return (
-    <span className={`bf-info${open ? ' is-open' : ''}`} onMouseLeave={() => setOpen(false)}>
+    <span
+      className={`bf-info${align === 'start' ? ' bf-info--start' : ''}${open ? ' is-open' : ''}`}
+      onMouseLeave={() => setOpen(false)}
+    >
       <button
         type="button"
         className="op-help bf-info__btn"
@@ -170,23 +181,34 @@ export default function CostPlanEditor({
       </div>
 
       <div className="bf-funding-deadline">
-        <Field
-          htmlFor="bf-funding-deadline"
-          label="Hạn góp vốn"
-          required
-          descriptionId="bf-funding-deadline-help"
-          hint="Đủ 100% vốn mục tiêu có thể bấm mở lô sớm. Tới hạn nếu đạt vốn tối thiểu (80%) hệ thống tự chạy lô; không đủ sẽ tự huỷ và hoàn 100% tiền."
-          error={fundingDeadlineError}
-        >
+        <div className={`op-field ${fundingDeadlineError ? 'is-error' : ''}`}>
+          <div className="bf-field-head">
+            <label className="op-label" htmlFor="bf-funding-deadline">
+              Hạn góp vốn
+              <b className="op-danger" aria-hidden="true">*</b>
+            </label>
+            <InfoTip
+              align="start"
+              label="Giải thích hạn góp vốn"
+              text="Đủ 100% vốn mục tiêu có thể bấm mở lô sớm. Tới hạn nếu đạt vốn tối thiểu (80%) hệ thống tự chạy lô; không đủ sẽ tự huỷ và hoàn 100% tiền."
+            />
+          </div>
           <DateInput
             id="bf-funding-deadline"
             aria-label="Hạn góp vốn"
             value={fundingDeadlineDate}
             min={minFundingDate}
             max={maxFundingDate}
+            aria-invalid={!!fundingDeadlineError}
+            aria-describedby={fundingDeadlineError ? 'bf-funding-deadline-error' : undefined}
             onChange={onFundingDeadlineChange}
           />
-        </Field>
+          {fundingDeadlineError && (
+            <span id="bf-funding-deadline-error" className="op-field__error">
+              {fundingDeadlineError}
+            </span>
+          )}
+        </div>
       </div>
     </OpPanel>
   )

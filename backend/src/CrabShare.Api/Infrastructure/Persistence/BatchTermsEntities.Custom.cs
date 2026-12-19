@@ -58,6 +58,10 @@ public partial class Batch
     [Column("supplier_agreed_by")] public long? SupplierAgreedBy { get; set; }
     [Column("supplier_agreement_verified_at"), Precision(3)] public DateTimeOffset? SupplierAgreementVerifiedAt { get; set; }
     [Column("supplier_agreement_verified_by")] public long? SupplierAgreementVerifiedBy { get; set; }
+    // V091: quy mô tối thiểu linh hoạt, quỹ dự phòng sự cố khoá Escrow, cơ chế chi mua cua.
+    [Column("min_planned_quantity")] public int? MinPlannedQuantity { get; set; }
+    [Column("contingency_budget_vnd"), Precision(18, 0)] public decimal ContingencyBudgetVnd { get; set; }
+    [Column("seed_payout_mode"), MaxLength(24), Unicode(false)] public string? SeedPayoutMode { get; set; }
 
     public bool IsCreditA1() => string.Equals(SourcingPolicy, "CreditA1", StringComparison.Ordinal);
     public bool IsSingleSupplierV2() => IsCreditA1() && SourcingTermsVersion == 2;
@@ -83,6 +87,10 @@ public partial class StandardCostItem
     [Column("basis"), MaxLength(300)] public string? Basis { get; set; }
     /// <summary>Batch, Executor, Supplier.</summary>
     [Column("cost_bearer"), MaxLength(20), Unicode(false)] public string? CostBearer { get; set; }
+    // V091: phân loại hành vi chi phí, vai trò thụ hưởng và cơ chế giải ngân.
+    [Column("cost_behavior"), MaxLength(16), Unicode(false)] public string? CostBehavior { get; set; }
+    [Column("beneficiary_role"), MaxLength(24), Unicode(false)] public string? BeneficiaryRole { get; set; }
+    [Column("payout_mode"), MaxLength(24), Unicode(false)] public string? PayoutMode { get; set; }
 }
 
 public partial class DisbursementTranche

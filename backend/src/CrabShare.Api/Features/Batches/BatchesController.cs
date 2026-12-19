@@ -86,6 +86,13 @@ public sealed class BatchesController(BatchService batches, BatchExploreService 
     [EndpointSummary("Định mức chi phí sản xuất (thức ăn, điện nước RAS) và ngưỡng cảnh báo hiện hành (BR-217)")]
     public Task<CostNormConfigResponse> CostNorms(CancellationToken ct) => batches.GetCostNormsAsync(ct);
 
+    [HttpGet("capital-policies"), AllowAnonymous]
+    [EndpointSummary("Chính sách giải ngân và định mức theo từng loại cua (BR-218, V091)")]
+    public async Task<IActionResult> CapitalPolicies([FromServices] CapitalPolicyService policies, [FromQuery] string? crabType, CancellationToken ct)
+        => string.IsNullOrWhiteSpace(crabType)
+            ? Ok(await policies.GetEffectiveAllAsync(ct))
+            : Ok(await policies.GetEffectiveAsync(crabType, null, ct));
+
     [HttpGet("/api/specs"), AllowAnonymous]
     [EndpointSummary("Bảng quy cách hàng (SKU) dùng cho chào giá và đặt trước (BR-043)")]
     public async Task<ActionResult<IReadOnlyList<SpecResponse>>> Specs([FromQuery] string? crabType, CancellationToken ct)
@@ -135,4 +142,22 @@ public sealed class AdminBatchesController(BatchReviewService reviews, BatchServ
     [HttpPost("{code}/verify-supplier-terms")]
     public async Task<ActionResult<AdminBatchResponse>> VerifySupplierTerms(string code, [FromBody] VerifySupplierTermsRequest? req, CancellationToken ct)
         => Ok(await reviews.VerifySupplierTermsAsync(code, req, ct));
+}
+
+[ApiController, Route("api/admin/capital-policies"), Authorize(Policy = Policies.Admin)]
+public sealed class AdminCapitalPoliciesController(CapitalPolicyService policies) : ControllerBase
+{
+    [HttpGet]
+    [EndpointSummary("Xem chính sách giải ngân hiện hành và lịch sử theo loại cua (V091)")]
+    public async Task<IActionResult> List([FromQuery] string? crabType, CancellationToken ct)
+        => Ok(new
+        {
+            effective = await policies.GetEffectiveAllAsync(ct),
+            history = await policies.ListHistoryAsync(crabType, ct),
+        });
+
+    [HttpPost]
+    [EndpointSummary("Ban hành phiên bản chính sách giải ngân mới theo loại cua (append-only, BR-218)")]
+    public async Task<ActionResult<CapitalPolicyResponse>> Publish(PublishCapitalPolicyRequest req, CancellationToken ct)
+        => StatusCode(StatusCodes.Status201Created, await policies.PublishAsync(req, ct));
 }
