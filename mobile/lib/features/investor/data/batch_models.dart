@@ -182,17 +182,22 @@ class BatchAvailability {
     required this.acceptingPreorders,
     required this.remainingCrabs,
     required this.depositRatePct,
+    this.maxOfftakePct = 100,
     this.specs = const [],
   });
   final bool acceptingPreorders;
   final int remainingCrabs;
   final double depositRatePct;
+
+  /// Cả Lô chỉ nhận bao tiêu tới tỷ lệ này, phần còn lại bù cho cua chết và lệch khoảng cân.
+  final double maxOfftakePct;
   final List<SpecAvailability> specs;
 
   factory BatchAvailability.fromJson(Json j) => BatchAvailability(
     acceptingPreorders: boolOf(j, 'acceptingPreorders'),
     remainingCrabs: intOf(j, 'remainingCrabs'),
     depositRatePct: doubleOf(j, 'depositRatePct'),
+    maxOfftakePct: doubleOrNull(j, 'maxOfftakePct') ?? 100,
     specs: [for (final s in asJsonList(j['specs'])) SpecAvailability.fromJson(s)],
   );
 }

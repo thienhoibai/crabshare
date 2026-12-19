@@ -6,7 +6,7 @@ test('chọn lô và quay lại danh sách trạm giữ nguyên thứ tự React
   await signIn(page, 'OperatorMember')
   const errors: string[] = []
   page.on('pageerror', error => errors.push(error.message))
-  const selected = batchOf({ status: 'Harvesting' })
+  const selected = batchOf({ status: 'GradingTest', hasHolding: false })
   api.get('/api/operators/me/batches', paged([selected]))
   api.get(`/api/operators/me/batches/${CODE}`, selected)
   api.get('/api/operators/me/devices/ST-01/work', { id: 'work-1', mode: 'Grading', reference: CODE })
@@ -59,6 +59,7 @@ test('chọn lô và quay lại danh sách trạm giữ nguyên thứ tự React
 test('tự nối lượt chỉ mở khi được chọn và dùng tiếp mã cua đã gắn', async ({ api, page }) => {
   mockOperator(api)
   await signIn(page, 'OperatorMember')
+  api.get(`/api/operators/me/batches/${CODE}`, batchOf({ status: 'GradingTest', hasHolding: false }))
   const prefix = 'LA'
   const crabs = [crabOf('C-000103', '0103', { gradeAiPrefix: prefix, gradeAiTag: 'LA-001' }),
     crabOf('C-000104', '0104', { gradeAiPrefix: prefix, gradeAiTag: 'LA-002' })]
@@ -98,6 +99,7 @@ test('tự nối lượt chỉ mở khi được chọn và dùng tiếp mã cua
 test('lô đã cân đủ không quay về mã001 và có thể chọn lô khác mà không tạo lượt', async ({ api, page }) => {
   mockOperator(api)
   await signIn(page, 'OperatorMember')
+  api.get(`/api/operators/me/batches/${CODE}`, batchOf({ status: 'GradingTest', hasHolding: false }))
   const session = sessionOf({ sessionNo: 'LAST', crabCode: 'C-000103', status: 'Measured', weightG: 300 })
   api.get('/api/operators/me/devices/ST-01/work', { id: 'work-1', mode: 'Grading', reference: CODE })
   api.get('/api/operators/me/devices', [deviceOf({ source: "Real" })])
@@ -121,7 +123,7 @@ test('hộ dùng chung thấy trạm bận rồi chọn lô của mình khi tr�
   const path = '/api/operators/me/devices/ST-01/work'
   let busy = true
   api.get(path, () => busy ? { busy: true } : { id: null, mode: null, reference: null })
-  api.get('/api/operators/me/batches', paged([batchOf({ status: 'Harvesting' })]))
+  api.get('/api/operators/me/batches', paged([batchOf({ status: 'GradingTest', hasHolding: false })]))
   api.get('/api/operators/me/devices/ST-01/station-state', { fresh: true, state: { hardwareOnline: true, completed: [] } })
   await page.goto('/operator/devices')
   await expect(page.getByRole('heading', { name: 'Trạm đang bận' })).toBeVisible()
@@ -131,4 +133,32 @@ test('hộ dùng chung thấy trạm bận rồi chọn lô của mình khi tr�
   await page.getByRole('button', { name: 'Phân hạng cua', exact: true }).click()
   await expect(page.getByRole('button', { name: 'Chọn lô & vào trạm cân' })).toBeVisible()
   await expect(page.getByRole('heading', { name: CODE })).toBeVisible()
+})
+
+test('lô bán do nhân viên kiểm phẩm cân: người nuôi không chọn được lô và chỉ xem lượt đang chạy', async ({ api, page }) => {
+  mockOperator(api)
+  await signIn(page, 'OperatorMember')
+  const path = '/api/operators/me/devices/ST-01/work'
+  let work: object = { id: null, mode: null, reference: null }
+  const open = sessionOf({ crabCode: 'C-000104', gradeAiTag: 'LA-002' })
+  const old = sessionOf({ sessionNo: 'OLD', crabCode: 'C-000103', gradeAiTag: 'LA-001', status: 'Measured', weightG: 300 })
+  api.get(path, () => work)
+  api.get('/api/operators/me/devices', [deviceOf({ source: 'Real' })])
+  api.get('/api/operators/me/batches', paged([batchOf({ status: 'Harvesting' })]))
+  api.get('/api/operators/me/devices/ST-01/station-state', { fresh: true, receivedAt: new Date().toISOString(), state: { workId: 'work-1', hardwareOnline: true, busy: false, completed: [] } })
+  api.get('/api/operators/me/devices/ST-01/wifi', null)
+  api.get(`/api/batches/${CODE}/measurement-sessions`, call => paged(call.query.status === 'Open' ? [open] : [open, old]))
+  api.get('/api/measurement-sessions/OLD/measurements', { session: old, values: [], inferences: [], decision: null })
+  await page.goto('/operator/devices')
+  await page.getByRole('button', { name: 'Phân hạng cua', exact: true }).click()
+  await expect(page.getByText('Cân phân hạng lô bán do nhân viên kiểm phẩm thực hiện tại trại.', { exact: false })).toBeVisible()
+  await expect(page.getByRole('button', { name: 'Chọn lô & vào trạm cân' })).toHaveCount(0)
+
+  work = { id: 'work-1', mode: 'Grading', reference: CODE }
+  await page.goto(`/operator/devices?batch=${CODE}`)
+  await expect(page.getByRole('heading', { name: `Theo dõi lượt đo · ${CODE}` })).toBeVisible()
+  await expect(page.getByText('Nhân viên kiểm phẩm đang cân lô này.', { exact: false })).toBeVisible()
+  await expect(page.getByRole('row').filter({ hasText: 'OLD' })).toContainText('300 g')
+  await expect(page.getByRole('button', { name: /^(Mở lượt|Bắt đầu cân|Cân lại)/ })).toHaveCount(0)
+  expect(api.writes()).toEqual([])
 })

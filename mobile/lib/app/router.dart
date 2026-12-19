@@ -110,7 +110,10 @@ String? redirectFor(SessionState session, String location) {
   if (location.startsWith('/i/') && (!user.isInvestor || user.isOperator)) {
     return homeFor(user);
   }
-  if (location.startsWith('/c/') && !user.isCustomer) return homeFor(user);
+  // Màn một đơn dùng chung: nhà đầu tư mở đơn bao tiêu của mình ở đó.
+  final ownOrder = user.isInvestor &&
+      (location.startsWith('${Routes.customerOrders}/') || location.startsWith('/c/claims/'));
+  if (location.startsWith('/c/') && !user.isCustomer && !ownOrder) return homeFor(user);
   if (location == Routes.payoutAccount &&
       !user.isInvestor &&
       !user.isOperator) {

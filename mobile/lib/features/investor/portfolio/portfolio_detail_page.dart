@@ -1,6 +1,8 @@
 import 'package:flutter_riverpod/flutter_riverpod.dart';
+import 'package:go_router/go_router.dart';
 import 'package:material_ui/material_ui.dart';
 
+import '../../../app/routes.dart';
 import '../../../app/theme/app_theme.dart';
 import '../../../core/format/money.dart';
 import '../../../shared/status_labels.dart';
@@ -89,6 +91,14 @@ class _PortfolioDetailPageState extends ConsumerState<PortfolioDetailPage> {
             ),
             const SizedBox(height: 14),
             _Summary(item: item),
+            if (item.canOfftake) ...[
+              const SizedBox(height: 10),
+              OutlinedButton.icon(
+                onPressed: () => context.push(Routes.investorOfftakeOrder(b.code)),
+                icon: const Icon(Icons.shopping_bag_outlined, size: 18),
+                label: const Text('Đặt bao tiêu cua của Lô'),
+              ),
+            ],
             const SizedBox(height: 16),
             PillTabs<PortfolioTab>(
               items: [for (final t in PortfolioTab.values) (t, t.label)],

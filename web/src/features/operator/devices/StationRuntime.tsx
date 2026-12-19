@@ -75,8 +75,12 @@ function fmt(v: number | null | undefined, digits = 1): string {
     : '—'
 }
 
+/** Đường dẫn trạm của người nuôi. Nhân viên kiểm phẩm dùng /api/qc/batches/{lô}/devices. */
+const OPERATOR_DEVICES = '/api/operators/me/devices'
+
 export function StationRuntime({
   code,
+  devicesPath = OPERATOR_DEVICES,
   onStateChange,
   mode,
   connectionOnly = false,
@@ -84,13 +88,14 @@ export function StationRuntime({
   controls,
 }: {
   code: string
+  devicesPath?: string
   mode?: "Intake" | "Grading" | null
   onStateChange?: (report: RuntimeResponse | undefined) => void
   connectionOnly?: boolean
   showConnection?: boolean
   controls?: ReactNode
 }) {
-  const runtime = useGet<RuntimeResponse>(`/api/operators/me/devices/${encodeURIComponent(code)}/station-state`, undefined, {
+  const runtime = useGet<RuntimeResponse>(`${devicesPath}/${encodeURIComponent(code)}/station-state`, undefined, {
     refetchInterval: 1500,
     retry: false,
   })

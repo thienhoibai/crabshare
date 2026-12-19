@@ -24,6 +24,7 @@ export const PARAMETER_META: Record<string, ParameterMeta> = {
   OrderHoldMinutes: { group: 'Đặt trước', name: 'Giữ đơn chờ cọc', unit: 'phút', min: 1, max: 1440, help: 'Thời gian chờ khách đặt cọc.' }, // BR-090
   DepositRatePct: { group: 'Đặt trước', name: 'Tỷ lệ cọc', unit: '%', min: 1, max: 100, help: 'Tính trên giá trị đơn đặt trước.' }, // BR-092
   MinOrderCrabs: { group: 'Đặt trước', name: 'Số con tối thiểu mỗi đơn', unit: 'con', min: 1, max: 100_000, help: 'Tính theo số con quy đổi.' }, // BR-087
+  MaxOfftakePct: { group: 'Đặt trước', name: 'Bao tiêu tối đa của Lô', unit: '%', min: 1, max: 100, help: 'Tính trên số con có vốn, áp cả cho từng khoảng cân. Phần còn lại bù cho cua chết và lệch khoảng cân.' },
   BalancePaymentHours: { group: 'Đặt trước', name: 'Hạn trả phần còn lại', unit: 'giờ', min: 1, max: 720, help: 'Tính từ lúc nghiệm thu.' }, // BR-168
   ReturnWindowHours: { group: 'Khiếu nại', name: 'Hạn đổi trả', unit: 'giờ', min: 1, max: 720, help: 'Tính từ lúc giao hàng.' }, // BR-172
   ClaimResponseHours: { group: 'Khiếu nại', name: 'Hạn người nuôi xử lý khiếu nại', unit: 'giờ', min: 1, max: 720, help: 'Tính từ lúc khách gửi khiếu nại.' }, // BR-172

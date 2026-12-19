@@ -388,10 +388,8 @@ function FarmsSection({ data }: { data: LandingBatchesData }) {
     }
     if (!user || user.roles.includes('Investor'))
       for (const batch of data.eligibleFunding) append(batch, 'Đầu tư', '/investor/contribute/' + encodeURIComponent(batch.batchCode))
-    if (!user || user.roles.includes('Customer'))
-      for (const batch of data.orderableBatches) append(batch, 'Mua cua', '/customer/preorders/' + encodeURIComponent(batch.batchCode))
     return byFarm
-  }, [data.eligibleFunding, data.orderableBatches, user])
+  }, [data.eligibleFunding, user])
   const compactView = useRef({ view, regionKey })
   const openMap = () => {
     compactView.current = { view, regionKey }

@@ -2,6 +2,7 @@
 import { lazy } from 'react'
 import type { RouteObject } from 'react-router'
 import './investorPages.css'
+import '../customer/customer-shopping.css'
 
 const OverviewPage = lazy(() => import('./OverviewPage'))
 const FundingListPage = lazy(() => import('./FundingListPage'))
@@ -15,6 +16,12 @@ const SettlementsPage = lazy(() => import('./SettlementsPage'))
 const SettlementDetailPage = lazy(() => import('./SettlementDetailPage'))
 const NotificationsPage = lazy(() => import('./NotificationsPage'))
 const ProfilePage = lazy(() => import('./ProfilePage'))
+const OfftakePage = lazy(() => import('./OfftakePage'))
+const OfftakeOrderPage = lazy(() => import('./OfftakeOrderPage'))
+// Đơn, chuyến giao và địa điểm nhận dùng chung với cổng khách hàng.
+const OrderDetailPage = lazy(() => import('../customer/OrderDetailPage'))
+const DeliveriesPage = lazy(() => import('../customer/DeliveriesPage'))
+const SitesPage = lazy(() => import('../customer/SitesPage'))
 
 export const investorRoutes: RouteObject[] = [
   { path: '/investor', element: <OverviewPage /> },
@@ -23,6 +30,11 @@ export const investorRoutes: RouteObject[] = [
   { path: '/investor/contribute/:code', element: <ContributePage /> },
   { path: '/investor/portfolio', element: <PortfolioPage /> },
   { path: '/investor/portfolio/:code', element: <PortfolioDetailPage /> },
+  { path: '/investor/offtake', element: <OfftakePage /> },
+  { path: '/investor/offtake/:code', element: <OfftakeOrderPage /> },
+  { path: '/investor/offtake/orders/:orderNo', element: <OrderDetailPage /> },
+  { path: '/investor/deliveries', element: <DeliveriesPage /> },
+  { path: '/investor/sites', element: <SitesPage /> },
   { path: '/investor/decisions', element: <DecisionsPage /> },
   { path: '/investor/contracts', element: <ContractsPage /> },
   { path: '/investor/settlements', element: <SettlementsPage /> },

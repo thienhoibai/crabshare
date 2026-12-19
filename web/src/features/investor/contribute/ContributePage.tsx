@@ -7,6 +7,7 @@ import type { ContributionResponse, FundingBatchResponse } from '../../../shared
 import { useAuthStore } from '../../../shared/auth/authStore'
 import { useCountdown } from '../../../shared/ui/kit/kit'
 import { OpBack, OpBadge, OpHeading, OpNote, OpPanel, PageTransition, QueryView, useGet } from '../../../shared/ui/console'
+import { BuyCrabs } from '../BuyCrabs'
 import { fundingHref, enc } from '../investorShared'
 import { AmountStep } from './AmountStep'
 import { ContractStep } from './ContractStep'
@@ -199,6 +200,7 @@ function Flow({ f, refresh }: { f: FundingBatchResponse; refresh: () => void }) 
           <ContractStep batchCode={f.batchCode} reservation={reservation} confirmed={confirmed} onPay={() => setPicked('pay')} />
         )}
       </PageTransition>
+      {step === 'contract' && done.contract && <BuyCrabs code={f.batchCode} invested hideWhenClosed />}
     </>
   )
 }

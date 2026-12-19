@@ -70,7 +70,7 @@ export const taskIncoming: QcTaskResponse = {
   },
 }
 export const taskGrading: QcTaskResponse = {
-  assignmentId: 502, kind: 'GradingSession', batchCode: batchGrading.batchCode, targetType: 'Batch', targetId: 12, assignedAt: hoursAgo(3),
+  assignmentId: 502, kind: 'GradingSession', batchCode: batchGrading.batchCode, targetType: 'Batch', targetId: 12, assignedAt: hoursAgo(3), arrivedAt: hoursAgo(2.5),
   location: {
     siteName: 'Trạm kiểm phẩm Ngọc Hiển', siteType: 'QcStation', address: 'Thị trấn Rạch Gốc, Ngọc Hiển, Cà Mau',
     latitude: 8.602, longitude: 104.958, contactName: 'Lê Thanh Tâm', contactPhone: '0908333444',
@@ -235,7 +235,7 @@ export const summary: BatchGradingSummary = {
   batchCode: batchGrading.batchCode, batchStatus: 'Harvesting', crabType: 'FatteningMudCrab', ruleSetVersion: 1,
   received: 12, notMeasured: 5, draft: 1, hold: 2, approved: 3, rejected: 1, substandard: 2,
   bySpec: [{ specCode: 'FAT-XL-G1', size: 'XL', grade: 'G1', count: 1 }],
-  assignedQcUserId: ME,
+  assignedQcUserId: ME, qcStage: 'OnSite', qcArrivedAt: hoursAgo(2.5),
 }
 
 /** Hai con cua gạch của Lô A bị người kiểm khác giữ lại; con đầu tôi chưa xác nhận giữ, con sau tôi đã xác nhận. */
@@ -252,7 +252,7 @@ export const heldB = decision({
 
 export const summarySecond: BatchGradingSummary = {
   batchCode: batchSecond.batchCode, batchStatus: 'Harvesting', crabType: 'RoeCrab', ruleSetVersion: 1,
-  received: 30, notMeasured: 0, draft: 0, hold: 2, approved: 27, rejected: 1, substandard: 2, bySpec: [], assignedQcUserId: OTHER_QC,
+  received: 30, notMeasured: 0, draft: 0, hold: 2, approved: 27, rejected: 1, substandard: 2, bySpec: [], assignedQcUserId: OTHER_QC, qcStage: 'OnSite', qcArrivedAt: hoursAgo(8),
 }
 
 /** Số đo và kết quả AI của lượt đo ở trạm, dựng từ quyết định: cân của trạm, AI đọc dài mai từ ảnh đèn trắng. */

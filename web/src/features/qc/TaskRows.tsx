@@ -239,6 +239,7 @@ function GradingRow({ task, count }: { task: QcTaskResponse; count: number }) {
       mid={s ? <small>{label('crabType', s.crabType)} · {s.notMeasured} chưa đo · {s.approved} đã duyệt</small> : null}
       end={second
         ? <OpBadge tone="danger">{count} con chờ xác nhận</OpBadge>
+        : !task.arrivedAt ? <OpBadge tone="warn">Chưa điểm danh</OpBadge>
         : s ? <OpBadge tone={s.draft + s.hold > 0 ? 'warn' : 'mute'}>{s.draft + s.hold} con chờ duyệt</OpBadge> : null}
     />
   )

@@ -23,7 +23,7 @@ class GradingListPage extends StatelessWidget {
           children: [
             Padding(
               padding: const EdgeInsets.fromLTRB(20, 12, 20, 4),
-              child: Text('Duyệt phân hạng', style: Theme.of(context).textTheme.headlineMedium),
+              child: Text('Cân và phân hạng', style: Theme.of(context).textTheme.headlineMedium),
             ),
             const Expanded(
               child: KindTaskList(

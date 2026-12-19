@@ -16,7 +16,7 @@ const _termsSections = <({String title, List<String> paragraphs})>[
   (
     title: '2. Tài khoản và vai trò',
     paragraphs: [
-      'Bạn đăng ký là Khách hàng (đặt trước cua), Nhà đầu tư (góp vốn vào lô) hoặc tạo hồ sơ Hộ nuôi để được xét duyệt. Kiểm phẩm viên và Quản trị viên do CrabShare cấp quyền.',
+      'Bạn đăng ký là Khách hàng (mua cua đã thu hoạch), Nhà đầu tư (góp vốn vào lô) hoặc tạo hồ sơ Hộ nuôi để được xét duyệt. Kiểm phẩm viên và Quản trị viên do CrabShare cấp quyền.',
       '• Cung cấp thông tin trung thực, chính xác và cập nhật khi có thay đổi.\n• Mỗi tài khoản do một người dùng; tự bảo mật mật khẩu và không mạo danh.\n• CrabShare có quyền tạm khóa tài khoản nếu phát hiện gian lận hoặc chưa hoàn tất xác minh.',
     ],
   ),
@@ -42,7 +42,7 @@ const _termsSections = <({String title, List<String> paragraphs})>[
   (
     title: '6. Điều khoản dành cho Khách hàng',
     paragraphs: [
-      '• Bạn đặt trước theo quy cách (loại, kích cỡ, hạng, tình trạng) và có thể chia nhiều đợt giao.\n• Đơn chỉ giữ chỗ khi đặt cọc đúng hạn. Giá trị thực thanh toán tính theo khối lượng cân 2 lần khi xuất và khi nhận.\n• Khiếu nại cần gửi trong hạn đổi trả kèm ảnh chụp trực tiếp trong ứng dụng; hộ nuôi phản hồi trong 48 giờ.',
+      '• Bạn mua cua theo quy cách (loại, kích cỡ, hạng, tình trạng). Đặt mua trước khi thu hoạch chỉ dành cho nhà đầu tư của Lô.\n• Đơn chỉ giữ chỗ khi đặt cọc đúng hạn. Giá trị thực thanh toán tính theo khối lượng cân 2 lần khi xuất và khi nhận.\n• Khiếu nại cần gửi trong hạn đổi trả kèm ảnh chụp trực tiếp trong ứng dụng; hộ nuôi phản hồi trong 48 giờ.',
     ],
   ),
   (

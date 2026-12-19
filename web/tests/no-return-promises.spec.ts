@@ -11,7 +11,7 @@ import { QC_PAGES, mockQc } from './support/qc'
 
 const QC_MENU: [prefix: string, label: string][] = [
   ['/qc/incoming', 'Kiểm đầu vào'],
-  ['/qc/grading', 'Duyệt phân hạng'],
+  ['/qc/grading', 'Cân và phân hạng'],
   ['/qc/site-visits', 'Thăm trại giữa vụ'],
   ['/qc/standards', 'Chuẩn phân hạng'],
   ['/qc', 'Tất cả việc'],

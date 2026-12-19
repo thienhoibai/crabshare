@@ -14,6 +14,7 @@ public static class ParamKeys
     public const string DepositRatePct = "DepositRatePct";
     public const string MinOrderCrabs = "MinOrderCrabs";
     public const string MinPreorderRatioPct = "MinPreorderRatioPct";
+    public const string MaxOfftakePct = "MaxOfftakePct";
     public const string ReturnWindowHours = "ReturnWindowHours";
     public const string BalancePaymentHours = "BalancePaymentHours";
     public const string ClaimResponseHours = "ClaimResponseHours";
@@ -85,6 +86,7 @@ public static class ParamKeys
         [DepositRatePct] = (1, 100, "Tỷ lệ cọc (%)"),
         [MinOrderCrabs] = (1, 100_000, "Số con quy đổi tối thiểu mỗi đơn"),
         [MinPreorderRatioPct] = (0, 100, "Tỷ lệ đặt trước tối thiểu để mở Lô (%)"),
+        [MaxOfftakePct] = (1, 100, "Tổng bao tiêu tối đa của Lô gọi vốn (% số con có vốn, áp cả cho từng khoảng cân)"),
         [ReturnWindowHours] = (1, 720, "Hạn đổi trả (giờ)"),
         [BalancePaymentHours] = (1, 720, "Hạn trả phần còn lại (giờ)"),
         [ClaimResponseHours] = (1, 720, "Hạn người nuôi xử lý khiếu nại (giờ)"),

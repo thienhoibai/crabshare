@@ -27,7 +27,7 @@ function OpenByCode() {
 
 export default function GradingListPage() {
   return (
-    <KindListPage kinds={['GradingSession', 'SecondReview']} title="Duyệt phân hạng" empty="Chưa có buổi đo nào được phân cho bạn">
+    <KindListPage kinds={['GradingSession', 'SecondReview']} title="Cân và phân hạng" empty="Chưa có buổi đo nào được phân cho bạn">
       <OpenByCode />
     </KindListPage>
   )

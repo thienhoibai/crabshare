@@ -8,13 +8,14 @@ interface StartStatus {
   message: string | null
 }
 
-export function StationStart({ code, sessionNo, tag, runtime }: {
+export function StationStart({ code, sessionNo, tag, runtime, devicesPath = '/api/operators/me/devices' }: {
   code: string
+  devicesPath?: string
   sessionNo: string
   tag: string
   runtime?: RuntimeResponse
 }) {
-  const path = `/api/operators/me/devices/${encodeURIComponent(code)}/measurement-sessions/${encodeURIComponent(sessionNo)}/start`
+  const path = `${devicesPath}/${encodeURIComponent(code)}/measurement-sessions/${encodeURIComponent(sessionNo)}/start`
   const status = useGet<StartStatus | null>(path, undefined, { refetchInterval: 2000, retry: false })
   const start = useSend<StartStatus>('post', path, { quietError: true })
   const pending = status.data ?? (status.data === undefined ? start.data : null)

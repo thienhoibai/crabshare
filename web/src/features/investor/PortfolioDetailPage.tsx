@@ -108,7 +108,7 @@ export default function PortfolioDetailPage() {
         }
       />
       <HarvestNoticeNote batchCode={b.code} audience="investor" />
-      <BuyCrabs code={b.code} hideWhenClosed />
+      <BuyCrabs code={b.code} invested={d.position.confirmedAmount > 0} hideWhenClosed />
       <OpTabs<PortfolioTab> items={TABS} value={tab} onChange={(key) => setParams(key === 'contributions' ? {} : { tab: key }, { replace: true })} label="Các mục của Lô" />
       <Summary detail={d} />
 

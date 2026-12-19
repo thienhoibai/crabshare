@@ -262,8 +262,12 @@ void main() {
     await tester.pumpAndSettle();
 
     expect(repo.calls, ['reject GD1 Dead Fail']);
+    // Hết con chờ duyệt thì trang chuyển sang tab Cân; chưa điểm danh nên mới có nút điểm danh.
+    expect(find.text('Tôi đã có mặt tại trại'), findsOneWidget);
+    await tester.tap(find.text('Chờ duyệt · 0'));
+    await tester.pumpAndSettle();
     expect(find.text('Không có con nào chờ duyệt'), findsOneWidget);
-    expect(find.text('Còn 4 con chưa đo ở trạm.'), findsOneWidget);
+    expect(find.text('Còn 4 con chưa cân.'), findsOneWidget);
   });
 
   testWidgets('handled tab: change size or grade with a photo and a reason', (tester) async {

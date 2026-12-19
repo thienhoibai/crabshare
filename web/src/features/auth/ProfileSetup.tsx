@@ -148,7 +148,7 @@ function CustomerWizard({ party }: { party: PartyResponse }) {
       await queryClient.invalidateQueries({ queryKey: ['/api/me/party'] })
       await queryClient.invalidateQueries({ queryKey: ['/api/me/sites'] })
       toast('Đã hoàn tất thiết lập tài khoản mua sỉ.')
-      navigate('/customer/batches', { replace: true })
+      navigate('/customer/direct-sales', { replace: true })
     } catch (err) {
       setSubmitError(errorMessage(err))
     }
@@ -279,7 +279,7 @@ function CustomerWizard({ party }: { party: PartyResponse }) {
             <h3>Ghim đúng điểm nhận cua sống</h3>
           </div>
         </div>
-        <p>Hệ thống dùng toạ độ ghim này để lọc các lô cua đang mở trong bán kính giao hàng và tự động chọn làm địa chỉ mặc định khi bạn đặt trước.</p>
+        <p>Hệ thống dùng toạ độ ghim này để lọc các lô cua đang mở trong bán kính giao hàng và tự động chọn làm địa chỉ mặc định khi bạn mua cua.</p>
         <ul>
           <li>Không cần eKYC, không cần tải giấy phép kinh doanh hay nhập mã số thuế lúc đăng ký.</li>
           <li>Bấm <b>Tìm địa chỉ trên bản đồ</b> rồi chạm đúng vị trí nhận hàng để xác nhận ghim.</li>

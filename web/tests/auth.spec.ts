@@ -100,7 +100,7 @@ test('đăng ký qua màn Welcome chọn vai trò, báo lỗi tại ô nhập, h
   }])
 })
 
-test('khách hàng B2B hoàn tất thiết lập 1 màn hình tối giản không cần eKYC hay MST và vào thẳng /customer/batches', { tag: '@smoke' }, async ({ page, api }) => {
+test('khách hàng B2B hoàn tất thiết lập 1 màn hình tối giản không cần eKYC hay MST và vào thẳng trang cua đang bán', { tag: '@smoke' }, async ({ page, api }) => {
   await page.route('https://tile.openstreetmap.org/**', (route) => route.fulfill({ status: 204 }))
   let profile: PartyResponse = {
     ...party,
@@ -175,7 +175,7 @@ test('khách hàng B2B hoàn tất thiết lập 1 màn hình tối giản khôn
   await confirmDeliveryPin(page, page.getByRole('main'))
   await page.getByRole('button', { name: 'Hoàn tất & vào xem lô' }).click()
 
-  await expect(page).toHaveURL(/\/customer\/batches$/)
+  await expect(page).toHaveURL(/\/customer\/direct-sales$/)
   expect(api.sent('POST', '/api/me/sites')[0].body).toMatchObject({
     siteType: 'DeliveryAddress',
     name: 'Quán Hải Sản Biển Xanh',
@@ -196,7 +196,7 @@ test('khách hàng B2B hoàn tất thiết lập 1 màn hình tối giản khôn
   expect(api.sent('POST', '/api/me/party/documents')).toHaveLength(0)
 })
 
-test('khách đăng nhập Google thiếu SĐT bắt buộc bổ sung SĐT, bỏ trống MST VAT và vào thẳng /customer/batches', { tag: '@smoke' }, async ({ page, api }) => {
+test('khách đăng nhập Google thiếu SĐT bắt buộc bổ sung SĐT, bỏ trống MST VAT và vào thẳng trang cua đang bán', { tag: '@smoke' }, async ({ page, api }) => {
   await page.route('https://tile.openstreetmap.org/**', (route) => route.fulfill({ status: 204 }))
   let profile: PartyResponse = {
     ...party,
@@ -264,7 +264,7 @@ test('khách đăng nhập Google thiếu SĐT bắt buộc bổ sung SĐT, bỏ
   await confirmDeliveryPin(page, page.getByRole('main'))
   await page.getByRole('button', { name: 'Hoàn tất & vào xem lô' }).click()
 
-  await expect(page).toHaveURL(/\/customer\/batches$/)
+  await expect(page).toHaveURL(/\/customer\/direct-sales$/)
   expect(api.sent('POST', '/api/me/sites')[0].body).toMatchObject({
     name: 'Quán Hải Sản Cô Ba',
   })
@@ -332,7 +332,7 @@ const PORTALS: { role: Role; home: string; menu: string; link: string }[] = [
   { role: 'Customer', home: '/customer', menu: 'Menu Khách hàng', link: 'Đơn của tôi' },
   { role: 'Investor', home: '/investor', menu: 'Menu Nhà đầu tư', link: 'Lô đang gọi vốn' },
   { role: 'OperatorMember', home: '/operator', menu: 'Menu Người nuôi', link: 'Lô của tôi' },
-  { role: 'QcInspector', home: '/qc', menu: 'Menu Nhân viên kiểm phẩm', link: 'Duyệt phân hạng' },
+  { role: 'QcInspector', home: '/qc', menu: 'Menu Nhân viên kiểm phẩm', link: 'Cân và phân hạng' },
   { role: 'PlatformAdmin', home: '/admin', menu: 'Menu Quản trị nền tảng', link: 'Duyệt và tạo Lô' },
   { role: 'EvidenceReviewer', home: '/admin/evidence', menu: 'Menu Quản trị nền tảng', link: 'Thẩm định bằng chứng' },
 ]
@@ -503,7 +503,7 @@ test('khách chưa hoàn tất quay lại hồ sơ khi đăng nhập và chỉ v
   await confirmDeliveryPin(page, page.getByRole('main'))
   await page.getByRole('button', { name: 'Hoàn tất & vào xem lô' }).click()
 
-  await expect(page).toHaveURL(/\/customer\/batches$/)
+  await expect(page).toHaveURL(/\/customer\/direct-sales$/)
   expect(api.sent('PUT', '/api/me/party')[0].body).toMatchObject({ completeCustomerProfile: true })
 
   await page.goto('/login')

@@ -108,7 +108,7 @@ export function StartHarvestDialog({ code, window: w, onClose }: { code: string;
       ) : (
         <p>
           {w.daysToDue > 0 ? `Sớm ${w.daysToDue} ngày so với dự kiến (${formatDate(w.dueDate)}), trong mức cho phép. ` : ''}
-          Lô chuyển sang thu hoạch & phân hạng và không quay lại được.
+          Lô chuyển sang thu hoạch & phân hạng và không quay lại được. Hệ thống phân một nhân viên kiểm phẩm tới trại để cân từng con.
         </p>
       ))}
     </OpConfirm>

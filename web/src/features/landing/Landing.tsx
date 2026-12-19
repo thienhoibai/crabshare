@@ -16,8 +16,8 @@ const SHOW_TWIN = false
 type RoleKey = 'farmer' | 'investor' | 'buyer'
 const roles: { key: RoleKey; icon: ReactNode; name: string; description: string; action: string; href: string }[] = [
   { key: 'farmer', icon: <Sprout weight="duotone" />, name: 'Người nuôi', description: 'Mở lô, gọi vốn và ghi nhật ký nuôi.', action: 'Đăng ký hộ nuôi', href: '/register-operator' },
-  { key: 'investor', icon: <HandCoins weight="duotone" />, name: 'Nhà đầu tư', description: 'Chọn lô, góp vốn và theo dõi quyết toán.', action: 'Tạo tài khoản', href: '/register' },
-  { key: 'buyer', icon: <Store weight="duotone" />, name: 'Khách mua sỉ', description: 'Chọn quy cách cua và đặt trước theo lô.', action: 'Xem lô nhận đặt trước', href: '/batches?filter=preorder' },
+  { key: 'investor', icon: <HandCoins weight="duotone" />, name: 'Nhà đầu tư', description: 'Chọn lô góp vốn, đặt mua trước cua của lô và theo dõi quyết toán.', action: 'Tạo tài khoản', href: '/register' },
+  { key: 'buyer', icon: <Store weight="duotone" />, name: 'Khách mua sỉ', description: 'Mua cua đã phân hạng, giao tận nơi.', action: 'Xem cua đang bán', href: '/customer/direct-sales' },
 ]
 
 function Logo() {
@@ -45,9 +45,9 @@ function LandingShortcuts({ hasFarms }: { hasFarms: boolean }) {
 }
 
 const howItWorksSteps = [
-  'Nhà đầu tư chọn lô và mức góp. Khách mua sỉ đặt trước cua theo kích cỡ và số lượng.',
+  'Nhà đầu tư chọn lô, mức góp và có thể đặt trước cua theo kích cỡ.',
   'Người nuôi chăm sóc cua và ghi nhật ký. Nhà đầu tư theo dõi từng đợt giải ngân.',
-  'Sau thu hoạch, trại giao cua theo đơn. Nhà đầu tư xem kết quả quyết toán của lô.',
+  'Sau thu hoạch, khách mua sỉ đặt cua và trại giao theo đơn. Nhà đầu tư xem kết quả quyết toán của lô.',
 ] as const
 
 function HowItWorksSection() {
@@ -67,7 +67,7 @@ function HowItWorksSection() {
           </ol>
           <div className="ld-how__actions">
             <a className="ld-btn ld-btn--lg ld-how__btn-primary" href="/batches?filter=funding">Góp vốn</a>
-            <a className="ld-btn ld-btn--lg ld-how__btn-secondary" href="/batches?filter=preorder">Đặt trước cua</a>
+            <a className="ld-btn ld-btn--lg ld-how__btn-secondary" href="/customer/direct-sales">Mua cua</a>
           </div>
         </div>
         <figure className="ld-how__figure">

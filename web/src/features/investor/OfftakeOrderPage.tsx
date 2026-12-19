@@ -1,4 +1,4 @@
-/* /customer/preorders/:code — Đặt trước theo quy cách ở một Lô, làm như một bước thanh toán ngắn (BR-087…092, BR-234):
+/* /investor/offtake/:code — Nhà đầu tư đặt mua trước (bao tiêu) theo quy cách ở Lô mình đã góp vốn, làm như một bước thanh toán ngắn (BR-087…092, BR-234):
    chọn quy cách và số lượng, chọn nơi nhận, xem tiền cọc, một nút. Chia nhiều đợt giao là tuỳ chọn, mặc định ẩn.
    GET /api/batches/{code}, GET /api/batches/{code}/availability, GET /api/me/sites, POST /api/preorders.
    Gửi xong, đơn được giữ trong thời gian giữ đơn để khách chuyển cọc qua VietQR; tiền về thì sang trang chi tiết đơn. */
@@ -15,10 +15,11 @@ import {
 } from '../../shared/ui/console'
 import { deliveryPolicy, LONG_DISTANCE_FROM_KM } from '../../shared/lib/delivery'
 import { preorderRemaining, preorderUnavailable } from '../public/batchView'
-import { fmtKm, orderHref } from './customerData'
-import { PayBox } from './PayBox'
-import { SiteForm } from './SiteForm'
-import { TrancheEditor, earliestDeliveryDate, splitProblem, startSplit, toTrancheRequests, type SplitLine, type TrancheDraft } from './TrancheEditor'
+import { usePortfolio } from './investorShared'
+import { fmtKm, orderHref } from '../customer/customerData'
+import { PayBox } from '../customer/PayBox'
+import { SiteForm } from '../customer/SiteForm'
+import { TrancheEditor, earliestDeliveryDate, splitProblem, startSplit, toTrancheRequests, type SplitLine, type TrancheDraft } from '../customer/TrancheEditor'
 
 /** Tính một dòng theo số con quy đổi và đơn giá kg (BR-087, BR-092). */
 function calc(spec: SpecAvailability, crabs: number) {
@@ -26,12 +27,14 @@ function calc(spec: SpecAvailability, crabs: number) {
   return { spec, mode: 'ByCount' as const, qty: crabs, crabs, value: Math.round((grams * spec.pricePerKg) / 1000) }
 }
 
-export default function PreorderBuilderPage() {
+export default function OfftakeOrderPage() {
   const { code = '' } = useParams()
   const navigate = useNavigate()
   const path = `/api/batches/${encodeURIComponent(code)}`
   const batch = useGet<ExploreBatchResponse>(path)
   const availability = useGet<AvailabilityResponse>(`${path}/availability`)
+  const portfolio = usePortfolio()
+  const notInvested = portfolio.isSuccess && !portfolio.data.items.some((i) => i.batch.code === code && i.confirmedAmount > 0)
   const sites = useGet<PartySiteResponse[]>('/api/me/sites', { siteType: 'DeliveryAddress' })
 
   const replacement = useLocation().state?.replacement as { siteId: number; tranche: PreorderResponse['tranches'][number] } | undefined
@@ -76,7 +79,7 @@ export default function PreorderBuilderPage() {
 
   const b = batch.data
   const a = availability.data
-  const back = <OpBack href={`/customer/batches/${encodeURIComponent(code)}`}><ArrowLeft size={16} /> Lô {code}</OpBack>
+  const back = <OpBack href="/investor/offtake"><ArrowLeft size={16} /> Bao tiêu cua</OpBack>
 
   if (created?.deposit) {
     const d = created.deposit
@@ -136,7 +139,7 @@ export default function PreorderBuilderPage() {
           : totalCrabs < a.minOrderCrabs ? `Đơn tối thiểu ${a.minOrderCrabs} con, hiện có ${totalCrabs} con.`
             : !chosen ? 'Chọn hoặc thêm nơi nhận hàng.'
               : overLimit ? `Hãy chọn địa chỉ nhận trong bán kính giao ${radiusKm != null ? fmtKm(radiusKm) : ''} của Lô.`
-                : needsPin ? 'Xác nhận ghim điểm nhận trước khi đặt trước.'
+                : needsPin ? 'Xác nhận ghim điểm nhận trước khi đặt.'
                   : area.isPending ? 'Đang kiểm tra phạm vi giao hàng.'
                     : area.isError ? 'Chưa kiểm tra được phạm vi giao hàng. Vui lòng thử lại.' : null
   const problem = baseProblem
@@ -164,14 +167,14 @@ export default function PreorderBuilderPage() {
     setSplit(null)
   }
 
-  const unavailable = preorderUnavailable(a)
+  const unavailable = notInvested ? 'Góp vốn vào Lô này trước, rồi bạn mới bao tiêu được cua của Lô.' : preorderUnavailable(a)
   if (unavailable) {
     return (
       <>
-        <OpHeading crumb={back} eyebrow={`${b.batchCode} · ${label('crabType', b.crabType)}`} title="Đặt trước" description={b.title} />
+        <OpHeading crumb={back} eyebrow={`${b.batchCode} · ${label('crabType', b.crabType)}`} title="Đặt bao tiêu" description={b.title} />
         <OpPanel>
           <OpEmpty title={unavailable}>
-            <a className="rd-btn rd-btn--primary" href="/customer/batches">Xem Lô nhận đặt trước</a>
+            <a className="rd-btn rd-btn--primary" href="/investor/offtake">Xem Lô bạn có thể bao tiêu</a>
           </OpEmpty>
         </OpPanel>
       </>
@@ -180,7 +183,7 @@ export default function PreorderBuilderPage() {
 
   return (
     <>
-      <OpHeading crumb={back} eyebrow={`${b.batchCode} · ${label('crabType', b.crabType)}`} title="Đặt trước" description={b.title} />
+      <OpHeading crumb={back} eyebrow={`${b.batchCode} · ${label('crabType', b.crabType)}`} title="Đặt bao tiêu" description={b.title} />
 
       <div className="op-split customer-checkout">
         <div>
@@ -348,8 +351,8 @@ export default function PreorderBuilderPage() {
           ]} />
           {create.isError ? <OpNote tone="danger">{errorMessage(create.error)}</OpNote>
             : problem && lines.length > 0 ? <p className="op-danger" style={{ fontSize: 14 }}>{problem}</p> : null}
-          <OpBtn full onClick={() => submit()} disabled={!!problem || create.isPending}><ShoppingBag size={17} /> {create.isPending ? 'Đang gửi…' : 'Đặt trước'}</OpBtn>
-          {!overLimit && <small className="rd-muted">Đơn được giữ {a.holdMinutes} phút để bạn chuyển cọc.</small>}
+          <OpBtn full onClick={() => submit()} disabled={!!problem || create.isPending}><ShoppingBag size={17} /> {create.isPending ? 'Đang gửi…' : 'Đặt bao tiêu'}</OpBtn>
+          {!overLimit && <small className="rd-muted">Đơn được giữ {a.holdMinutes} phút để bạn chuyển cọc. Tiền cọc tách riêng khỏi vốn góp. {b.status === 'Funding' ? 'Huỷ trước khi Lô mở thì được hoàn đủ cọc, Lô đã mở thì mất cọc.' : 'Lô đã mở nên huỷ đơn là mất cọc.'}</small>}
         </OpAside>
       </div>
 
@@ -364,7 +367,7 @@ export default function PreorderBuilderPage() {
               setAcknowledgedDestination(destinationKey)
               setConfirmingRisk(false)
               submit(true)
-            }}>Tôi đồng ý và đặt trước</OpBtn>
+            }}>Tôi đồng ý và đặt bao tiêu</OpBtn>
           </div>
         </OpModal>
       )}

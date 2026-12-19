@@ -15,6 +15,10 @@ export const batchApi = (code: string, tail: string) => `/api/batches/${enc(code
 /** Mọi Lô tôi đã góp (tối đa 100 Lô, là mức trần của API). */
 export const usePortfolio = () => useGet<PortfolioPage>('/api/investor/portfolio', { pageSize: 100 })
 
+/** Lô tôi đã góp và còn nhận bao tiêu: chỉ khi Lô đang gọi vốn. Lô mở rồi thì mua như mọi khách hàng. */
+export const offtakeLots = (items: PortfolioItem[]) =>
+  items.filter((i) => i.confirmedAmount > 0 && i.batch.status === 'Funding')
+
 /** Lô đã chốt vốn: phần vốn của tôi đã cố định nên xem được ba số tiền và các cuộc biểu quyết của Lô. */
 export const isFrozen = (p: PortfolioItem) => p.capitalBasis === 'Frozen'
 

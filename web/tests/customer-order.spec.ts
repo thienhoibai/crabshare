@@ -60,7 +60,7 @@ test.describe('/customer', () => {
     await signIn(page, 'Customer')
     await page.goto('/customer')
     const row = (orderNo: string) => page.getByRole('link', { name: new RegExp('Xem đơn ' + orderNo) })
-    await expect(row(orderDelivering.orderNo)).toContainText('Đặt trước')
+    await expect(row(orderDelivering.orderNo)).toContainText('Bao tiêu')
     await expect(row(orderDelivering.orderNo)).toContainText('Đã cọc')
     await expect(row(pending.orderNo)).toContainText('Chờ thanh toán')
     await expect(row(paid.orderNo)).toContainText('Mua trực tiếp')
@@ -188,13 +188,13 @@ test.describe('/customer', () => {
     await expect(page.getByRole('heading', { name: `Nghiệm thu chuyến ${SHIP}` })).toBeVisible()
   })
 
-  test('chưa có đơn nào thì dẫn tới danh sách Lô nhận đặt trước', async ({ page, api }) => {
+  test('chưa có đơn nào thì dẫn tới cua đang bán', async ({ page, api }) => {
     mockCustomer(api)
     api.get('/api/preorders', ordersPage([]))
     await signIn(page, 'Customer')
     await page.goto('/customer')
     await expect(page.getByText('Bạn chưa có đơn hàng nào')).toBeVisible()
-    await expect(page.getByRole('main').getByRole('link', { name: 'Xem Lô nhận đặt trước' })).toHaveAttribute('href', '/customer/batches')
+    await expect(page.getByRole('main').getByRole('link', { name: 'Xem cua đang bán' })).toHaveAttribute('href', '/customer/direct-sales')
   })
 })
 
@@ -210,7 +210,7 @@ test.describe('/customer/orders/:orderNo', () => {
 
     await expect(page.getByRole('heading', { name: `Đơn ${orderDelivering.orderNo}` })).toBeVisible()
     await expect(page.getByText('Lô T-2611-02 · Cua thịt Ngọc Hiển đợt 2')).toBeVisible()
-    await expect(page.getByRole('link', { name: 'Xem Lô T-2611-02' })).toHaveAttribute('href', '/customer/batches/T-2611-02')
+    await expect(page.getByRole('link', { name: 'Xem Lô T-2611-02' })).toHaveAttribute('href', '/batches/T-2611-02')
     await expect(page.locator('header.op-heading')).toContainText('Đang giao theo đợt')
 
     const todo = panel(page, `Nghiệm thu chuyến ${SHIP}`)

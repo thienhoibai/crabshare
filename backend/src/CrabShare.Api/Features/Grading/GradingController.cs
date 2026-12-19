@@ -39,7 +39,7 @@ public sealed class GradingController(GradingService grading) : ControllerBase
     public async Task<ActionResult<BatchGradingSummary>> Summary(string code, CancellationToken ct) => Ok(await grading.BatchSummaryAsync(code, ct));
 
     [HttpPost("api/admin/batches/{code}/grading-qc"), Authorize(Policy = Policies.Admin)]
-    [EndpointSummary("Phân công ngẫu nhiên Nhân viên kiểm phẩm cho buổi đo của Lô khi lúc đo pool còn trống (BR-017)")]
+    [EndpointSummary("Phân công ngẫu nhiên Nhân viên kiểm phẩm cân phân hạng Lô khi lúc bắt đầu thu hoạch pool còn trống (BR-017)")]
     public async Task<ActionResult<BatchGradingSummary>> AssignQc(string code, CancellationToken ct) => Ok(await grading.AssignGradingQcAsync(code, ct));
 
     [HttpGet("api/batches/{code}/grade-decisions")]

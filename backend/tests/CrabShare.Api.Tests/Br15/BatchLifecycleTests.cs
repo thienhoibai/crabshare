@@ -483,7 +483,7 @@ public sealed class BatchLifecycleTests(Br15Fixture f) : IClassFixture<Br15Fixtu
     }
 
     [Fact]
-    public async Task Mode_p_derives_weights_full_offer_capacity_two_tiers_and_approval_receipt_date_without_blocking_24_of_40_preorder()
+    public async Task Mode_p_derives_weights_full_offer_capacity_two_tiers_and_approval_receipt_date_without_blocking_20_of_40_preorder()
     {
         var farmer = await f.CreateFarmerAsync(slots: 40);
         var buyer = await OfftakeBuyerAsync();
@@ -565,7 +565,7 @@ public sealed class BatchLifecycleTests(Br15Fixture f) : IClassFixture<Br15Fixtu
         {
             batchCode = code,
             deliverySiteId = customer.SiteId,
-            lines = new[] { new { specCode = "FAT-L-G1", mode = "ByCount", qtyCrabs = 24 } },
+            lines = new[] { new { specCode = "FAT-L-G1", mode = "ByCount", qtyCrabs = 20 } },
         });
         Assert.Equal(HttpStatusCode.Created, preorder.StatusCode);
     }
@@ -933,7 +933,7 @@ public sealed class BatchLifecycleTests(Br15Fixture f) : IClassFixture<Br15Fixtu
         var confirmedInSourcing = await Br15Fixture.Body(await buyer1.GetAsync($"/api/preorders/{inFlightOrderNo}"));
         Assert.Equal("Confirmed", confirmedInSourcing.GetProperty("status").GetString());
 
-        // 3) Nhận và thả hộp 30 con cua để Lô chuyển InProduction; ghi 1 con chết kèm ảnh hộp -> không báo động giả MassMortality, còn sống 29 con (còn đặt trước được 19 con).
+        // 3) Nhận và thả hộp 30 con cua để Lô chuyển InProduction; ghi 1 con chết kèm ảnh hộp -> không báo động giả MassMortality, còn sống 29 con.
         var crabCodes = new List<string>();
         long slot1Id;
         await using (var db = f.OpenDb())
@@ -1024,32 +1024,23 @@ public sealed class BatchLifecycleTests(Br15Fixture f) : IClassFixture<Br15Fixtu
         await using (var db = f.OpenDb())
             Assert.False(await db.Alerts.AnyAsync(a => a.BatchId == batchId && a.AlertType == "Mortality"));
 
-        // 4) Trong giai đoạn InProduction, B2B vẫn mở đặt trước với trần sống thực tế = 29 con (còn lại 19 con): đặt 20 con bị chặn, đặt 10 con thành công!
+        // 4) Lô đã mở thì ngừng nhận bao tiêu, kể cả nhà đầu tư của Lô.
         var customer2 = await Br15Scenario.CustomerAsync(f);
         using var buyer2 = customer2.Client(f);
         var availInProd = await Br15Fixture.Body(await buyer2.GetAsync($"/api/batches/{code}/availability"));
-        Assert.True(availInProd.GetProperty("acceptingPreorders").GetBoolean());
+        Assert.False(availInProd.GetProperty("acceptingPreorders").GetBoolean());
         Assert.Equal(29, availInProd.GetProperty("sellableCrabs").GetInt32());
-        Assert.Equal(19, availInProd.GetProperty("remainingCrabs").GetInt32());
+        Assert.Equal(5, availInProd.GetProperty("remainingCrabs").GetInt32());
 
-        var overSurviving = await Br15Fixture.PostJson(buyer2, "/api/preorders", new
-        {
-            batchCode = code, deliverySiteId = customer2.SiteId,
-            lines = new[] { new { specCode = "FAT-L-G1", mode = "ByCount", qtyCrabs = 20 } },
-        });
-        Assert.Equal("preorder.exceeds_sellable", await Br15Fixture.ErrorCode(overSurviving));
-
-        var inProdOrder = await Br15Fixture.Body(await Br15Fixture.PostJson(buyer2, "/api/preorders", new
+        var lateOrder = await Br15Fixture.PostJson(buyer2, "/api/preorders", new
         {
             batchCode = code, deliverySiteId = customer2.SiteId,
             lines = new[] { new { specCode = "FAT-L-G1", mode = "ByCount", qtyCrabs = 10 } },
-        }));
-        await Br15Scenario.PayAsync(f, inProdOrder.GetProperty("deposit").GetProperty("referenceCode").GetString()!);
-        var confirmedInProd = await Br15Fixture.Body(await buyer2.GetAsync($"/api/preorders/{inProdOrder.GetProperty("orderNo").GetString()}"));
-        Assert.Equal("Confirmed", confirmedInProd.GetProperty("status").GetString());
+        });
+        Assert.Equal("preorder.not_open", await Br15Fixture.ErrorCode(lateOrder));
 
         // 5) Thu hoạch & phân hạng: cua đạt FAT-L-G1 (320g, CL 7.5cm) tự động phân bổ vào đơn Size L (FAT-L-G1), còn cua BELOW bị chặn!
-        // Để kiểm cả bán phần dư ở bước 6 mà không phải đo đủ 29 con, đóng đợt giao thứ 2 và hạ đợt giao thứ 1 còn 1 con, rồi duyệt 3 con (1 SPECIAL -> Allocated, 1 G1 dư -> Graded, 1 BELOW -> Graded).
+        // Để kiểm cả bán phần dư ở bước 6 mà không phải đo đủ 29 con, hạ đợt giao còn 1 con, rồi duyệt 3 con (1 SPECIAL -> Allocated, 1 G1 dư -> Graded, 1 BELOW -> Graded).
         await using (var db = f.OpenDb())
         {
             var tranches = await db.DeliveryTranches.Include(t => t.Lines)
@@ -1057,7 +1048,6 @@ public sealed class BatchLifecycleTests(Br15Fixture f) : IClassFixture<Br15Fixtu
                 .OrderBy(t => t.DeliveryRecordId).ToListAsync();
             tranches[0].Lines.First().ConvertedCrabs = 1;
             tranches[0].Lines.First().QtyCrabs = 1;
-            tranches[1].Status = "Completed";
             // Đưa các con còn lại (crabCodes[4..29]) sang Sold trước để duyệt xong 3 con là Lô vào Selling.
             var skipCodes = crabCodes.Skip(4).ToList();
             await db.CrabUnits.Where(c => c.BatchId == batchId && skipCodes.Contains(c.CrabCode))
@@ -1068,10 +1058,11 @@ public sealed class BatchLifecycleTests(Br15Fixture f) : IClassFixture<Br15Fixtu
         }
 
         await Br15Fixture.Body(await farmerClient.PostAsync($"/api/batches/{code}/start-harvest", null));
+        using var weigher = await Br15Scenario.WeigherAsync(f, code);
         async Task ApproveManualGradeAsync(string crabCode, decimal weightG, decimal clCm)
         {
-            var session = await Br15Fixture.Body(await Br15Fixture.PostJson(farmerClient, "/api/measurement-sessions", new { crabCode, procedure = "Manual" }));
-            var measured = await Br15Fixture.Body(await Br15Fixture.PostJson(farmerClient,
+            var session = await Br15Fixture.Body(await Br15Fixture.PostJson(weigher, "/api/measurement-sessions", new { crabCode, procedure = "Manual" }));
+            var measured = await Br15Fixture.Body(await Br15Fixture.PostJson(weigher,
                 $"/api/measurement-sessions/{session.GetProperty("sessionNo").GetString()}/values", new { weightG, carapaceLengthCm = clCm }));
             long qcUserId;
             await using (var db = f.OpenDb())

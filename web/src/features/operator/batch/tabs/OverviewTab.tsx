@@ -87,7 +87,7 @@ function nextStep(b: BatchResponse): Next {
       }
     case 'Harvesting':
       return {
-        title: 'Đo và phân hạng từng con',
+        title: 'Bắt cua cho kiểm phẩm cân',
         stage: 4,
         links: [
           { tab: 'harvest', text: 'Thu hoạch' },

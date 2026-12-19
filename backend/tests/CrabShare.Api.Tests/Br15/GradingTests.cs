@@ -62,11 +62,13 @@ public sealed class GradingTests(GradingFixture f) : IClassFixture<GradingFixtur
     }
 
     /// <summary>Mở lượt đo bằng trạm rồi cho trạm gửi bản tin; trả số lượt đo.</summary>
-    private async Task<string> MeasureAtStationAsync(HttpClient farmer, Station station, string batchCode, string crabCode, decimal weight = 412.3m)
+    private async Task<string> MeasureAtStationAsync(HttpClient weigher, Station station, string batchCode, string crabCode, decimal weight = 412.3m,
+        bool practice = false)
     {
-        await Br15Fixture.Body(await farmer.PutAsJsonAsync($"/api/operators/me/devices/{station.Code}/work",
+        var devices = practice ? "/api/operators/me/devices" : $"/api/qc/batches/{batchCode}/devices";
+        await Br15Fixture.Body(await weigher.PutAsJsonAsync($"{devices}/{station.Code}/work",
             new { mode = "Grading", reference = batchCode }));
-        var session = await Br15Fixture.Body(await Br15Fixture.PostJson(farmer, "/api/measurement-sessions", new { crabCode, stationCode = station.Code }));
+        var session = await Br15Fixture.Body(await Br15Fixture.PostJson(weigher, "/api/measurement-sessions", new { crabCode, stationCode = station.Code }));
         using var device = f.Factory.CreateClient();
         device.DefaultRequestHeaders.Add("X-Device-Key", station.Key);
         var id = Guid.NewGuid();
@@ -91,11 +93,11 @@ public sealed class GradingTests(GradingFixture f) : IClassFixture<GradingFixtur
         return session.GetProperty("sessionNo").GetString()!;
     }
 
-    private async Task<string> MeasureManuallyAsync(HttpClient farmer, string crabCode, decimal weight, decimal? length)
+    private async Task<string> MeasureManuallyAsync(HttpClient weigher, string crabCode, decimal weight, decimal? length)
     {
-        var session = await Br15Fixture.Body(await Br15Fixture.PostJson(farmer, "/api/measurement-sessions", new { crabCode, procedure = "Manual" }));
+        var session = await Br15Fixture.Body(await Br15Fixture.PostJson(weigher, "/api/measurement-sessions", new { crabCode, procedure = "Manual" }));
         var no = session.GetProperty("sessionNo").GetString()!;
-        await Br15Fixture.Body(await Br15Fixture.PostJson(farmer, $"/api/measurement-sessions/{no}/values", new { weightG = weight, carapaceLengthCm = length }));
+        await Br15Fixture.Body(await Br15Fixture.PostJson(weigher, $"/api/measurement-sessions/{no}/values", new { weightG = weight, carapaceLengthCm = length }));
         return no;
     }
 
@@ -133,7 +135,7 @@ public sealed class GradingTests(GradingFixture f) : IClassFixture<GradingFixtur
         var batch = await Br15Fixture.Body(await owner.PostAsync("/api/operators/me/grading-test-batch", null));
         var code = batch.GetProperty("batchCode").GetString()!;
         var crabs = await Br15Fixture.Body(await owner.GetAsync($"/api/batches/{code}/crab-units"));
-        var session = await MeasureAtStationAsync(owner, station, code, crabs[0].GetProperty("crabCode").GetString()!);
+        var session = await MeasureAtStationAsync(owner, station, code, crabs[0].GetProperty("crabCode").GetString()!, practice: true);
         await using var db = f.OpenDb();
         var batchId = await db.Batches.Where(b => b.BatchCode == code).Select(b => b.BatchId).SingleAsync();
         using var qc = Qc(await AssignedQcAsync(batchId));
@@ -164,10 +166,11 @@ public sealed class GradingTests(GradingFixture f) : IClassFixture<GradingFixtur
         var station = await StationAsync(set.Batch.Farmer);
         using var farmer = set.Batch.Farmer.Client(f);
         await Br15Fixture.Body(await farmer.PostAsync($"/api/batches/{set.Batch.Code}/start-harvest", null));
+        using var weigher = await Br15Scenario.WeigherAsync(f, set.Batch.Code);
 
         // Con 1: trạm đo 412,3 g, AI đo CL 8,3 cm → C = 0,7211 → XXL Đặc cấp (>= 400 g), không cận ngưỡng → Draft.
         f.Ai.LengthCm = 8.3m;
-        var first = await MeasureAtStationAsync(farmer, station, set.Batch.Code, set.CrabCodes[0]);
+        var first = await MeasureAtStationAsync(weigher, station, set.Batch.Code, set.CrabCodes[0]);
         var measured = await Br15Fixture.Body(await farmer.GetAsync($"/api/measurement-sessions/{first}/measurements"));
         Assert.Equal("Measured", measured.GetProperty("session").GetProperty("status").GetString());
         var methods = measured.GetProperty("values").EnumerateArray().Select(v => $"{v.GetProperty("metric").GetString()}:{v.GetProperty("method").GetString()}").ToList();
@@ -195,7 +198,7 @@ public sealed class GradingTests(GradingFixture f) : IClassFixture<GradingFixtur
         Assert.False(approved.GetProperty("isSubstandard").GetBoolean());
 
         // Con 2: đo tay 264 g, thước kẹp 7,5 cm → C = 0,6258 sát mốc chắc thịt 0,62 → Hold; QC hạ xuống Chưa đạt phải ghi lý do.
-        var second = await MeasureManuallyAsync(farmer, set.CrabCodes[1], 264m, 7.5m);
+        var second = await MeasureManuallyAsync(weigher, set.CrabCodes[1], 264m, 7.5m);
         var held = await DecisionOfAsync(farmer, second);
         Assert.Equal("Hold", held.GetProperty("status").GetString());
         Assert.Equal("M", held.GetProperty("proposedSize").GetString());
@@ -228,6 +231,94 @@ public sealed class GradingTests(GradingFixture f) : IClassFixture<GradingFixtur
     }
 
     [Fact]
+    public async Task Only_the_assigned_inspector_who_checked_in_can_weigh_while_the_farmer_only_watches()
+    {
+        await f.CreateUserAsync("Kiểm phẩm tại trại", Roles.QcInspector);
+        var set = await Br15Scenario.CrabsAsync(f, 1);
+        var station = await StationAsync(set.Batch.Farmer);
+        using var farmer = set.Batch.Farmer.Client(f);
+        using var admin = f.Admin();
+        var lot = set.Batch.Code;
+        var manual = new { crabCode = set.CrabCodes[0], procedure = "Manual" };
+
+        // Bấm bắt đầu thu hoạch là có người được phân ngay, chưa cần cân con nào.
+        Assert.Equal("Unassigned", (await Br15Fixture.Body(await farmer.GetAsync($"/api/batches/{lot}/grading"))).GetProperty("qcStage").GetString());
+        await Br15Fixture.Body(await farmer.PostAsync($"/api/batches/{lot}/start-harvest", null));
+        var summary = await Br15Fixture.Body(await farmer.GetAsync($"/api/batches/{lot}/grading"));
+        Assert.Equal("Assigned", summary.GetProperty("qcStage").GetString());
+        Assert.Equal(JsonValueKind.Null, summary.GetProperty("assignedQcUserId").ValueKind); // người nuôi không thấy ai được phân
+        using var qc = Qc(await AssignedQcAsync(set.Batch.BatchId));
+        using var stranger = Qc(await f.CreateUserAsync("Kiểm phẩm khác", Roles.QcInspector));
+        var devices = $"/api/qc/batches/{lot}/devices";
+
+        // Người nuôi, Admin và người kiểm không được phân đều không cân được; người được phân phải điểm danh trước.
+        foreach (var other in new[] { farmer, admin, stranger })
+            Assert.Equal("grading.assigned_qc_only", await Br15Fixture.ErrorCode(await Br15Fixture.PostJson(other, "/api/measurement-sessions", manual)));
+        Assert.Equal("grading.checkin_required", await Br15Fixture.ErrorCode(await Br15Fixture.PostJson(qc, "/api/measurement-sessions", manual)));
+        Assert.Equal("grading.checkin_required", await Br15Fixture.ErrorCode(await qc.GetAsync(devices)));
+        Assert.Equal("qc.not_assigned", await Br15Fixture.ErrorCode(await stranger.PostAsync($"/api/qc/batches/{lot}/grading/check-in", null)));
+        Assert.Equal("grading.assigned_qc_only", await Br15Fixture.ErrorCode(await farmer.PutAsJsonAsync(
+            $"/api/operators/me/devices/{station.Code}/work", new { mode = "Grading", reference = lot })));
+
+        var arrived = await Br15Fixture.Body(await qc.PostAsync($"/api/qc/batches/{lot}/grading/check-in", null));
+        var again = await Br15Fixture.Body(await qc.PostAsync($"/api/qc/batches/{lot}/grading/check-in", null));
+        Assert.Equal(arrived.GetProperty("arrivedAt").GetDateTimeOffset(), again.GetProperty("arrivedAt").GetDateTimeOffset(), TimeSpan.FromMilliseconds(5));
+        var task = (await Br15Fixture.Body(await qc.GetAsync("/api/qc/tasks"))).EnumerateArray()
+            .Single(t => t.GetProperty("kind").GetString() == "GradingSession" && t.GetProperty("batchCode").GetString() == lot);
+        Assert.NotEqual(JsonValueKind.Null, task.GetProperty("arrivedAt").ValueKind);
+        Assert.Equal("OnSite", (await Br15Fixture.Body(await farmer.GetAsync($"/api/batches/{lot}/grading"))).GetProperty("qcStage").GetString());
+
+        // Thấy trạm của trại (không kèm khoá) nhưng không dùng trạm cho việc khác ngoài Lô được phân.
+        var seen = Assert.Single((await Br15Fixture.Body(await qc.GetAsync(devices))).EnumerateArray());
+        Assert.Equal(station.Code, seen.GetProperty("deviceCode").GetString());
+        Assert.Equal("", seen.GetProperty("keyPrefix").GetString());
+        Assert.Equal("device.work_other_batch", await Br15Fixture.ErrorCode(await qc.PutAsJsonAsync($"{devices}/{station.Code}/work", new { mode = "Intake", reference = "GR-1" })));
+        Assert.Equal("device.work_other_batch", await Br15Fixture.ErrorCode(await qc.PutAsJsonAsync($"{devices}/{station.Code}/work", new { mode = "Grading", reference = "LO-KHAC" })));
+        var other2 = await Br15Scenario.CrabsAsync(f, 1);
+        Assert.Equal(HttpStatusCode.Forbidden, (await qc.GetAsync($"/api/qc/batches/{other2.Batch.Code}/devices")).StatusCode);
+
+        var session = await Br15Fixture.Body(await Br15Fixture.PostJson(qc, "/api/measurement-sessions", manual));
+        var no = session.GetProperty("sessionNo").GetString();
+        foreach (var tail in new[] { "cancel", "process" })
+            Assert.Equal("grading.assigned_qc_only", await Br15Fixture.ErrorCode(await farmer.PostAsync($"/api/measurement-sessions/{no}/{tail}", null)));
+        Assert.Equal("grading.assigned_qc_only", await Br15Fixture.ErrorCode(
+            await Br15Fixture.PostJson(farmer, $"/api/measurement-sessions/{no}/values", new { weightG = 410m, carapaceLengthCm = 8.3m })));
+
+        // Chính người cân duyệt luôn hạng; người nuôi vẫn xem được kết quả.
+        var measured = await Br15Fixture.Body(await Br15Fixture.PostJson(qc, $"/api/measurement-sessions/{no}/values", new { weightG = 410m, carapaceLengthCm = 8.3m }));
+        await Br15Fixture.Body(await Br15Fixture.PostJson(qc, $"/api/grade-decisions/{measured.GetProperty("decision").GetProperty("decisionNo").GetString()}/approve", new { }));
+        Assert.Equal("Approved", (await DecisionOfAsync(farmer, no!)).GetProperty("status").GetString());
+        Assert.Equal("Done", (await Br15Fixture.Body(await farmer.GetAsync($"/api/batches/{lot}/grading"))).GetProperty("qcStage").GetString());
+    }
+
+    [Fact]
+    public async Task Harvest_still_starts_without_inspectors_and_admin_assigns_one_before_any_crab_is_weighed()
+    {
+        var set = await Br15Scenario.CrabsAsync(f, 1);
+        using var farmer = set.Batch.Farmer.Client(f);
+        using var admin = f.Admin();
+        List<long> pool;
+        await using (var db = f.OpenDb())
+        {
+            pool = await db.AppUserRoles.Where(r => r.RoleCode == Roles.QcInspector && r.User.Status == "Active").Select(r => r.UserId).ToListAsync();
+            await db.AppUsers.Where(u => pool.Contains(u.UserId)).ExecuteUpdateAsync(u => u.SetProperty(x => x.Status, "Locked"));
+        }
+        try
+        {
+            await Br15Fixture.Body(await farmer.PostAsync($"/api/batches/{set.Batch.Code}/start-harvest", null));
+            Assert.Equal("Unassigned", (await Br15Fixture.Body(await farmer.GetAsync($"/api/batches/{set.Batch.Code}/grading"))).GetProperty("qcStage").GetString());
+        }
+        finally
+        {
+            await using var db = f.OpenDb();
+            await db.AppUsers.Where(u => pool.Contains(u.UserId)).ExecuteUpdateAsync(u => u.SetProperty(x => x.Status, "Active"));
+        }
+        await f.CreateUserAsync("Kiểm phẩm bổ sung", Roles.QcInspector);
+        var summary = await Br15Fixture.Body(await admin.PostAsync($"/api/admin/batches/{set.Batch.Code}/grading-qc", null));
+        Assert.Equal("Assigned", summary.GetProperty("qcStage").GetString());
+    }
+
+    [Fact]
     public async Task Failed_ai_requires_caliper_station_weight_cannot_be_overridden_and_grade_cannot_go_above_measurement()
     {
         await f.CreateUserAsync("Kiểm phẩm B", Roles.QcInspector);
@@ -235,9 +326,10 @@ public sealed class GradingTests(GradingFixture f) : IClassFixture<GradingFixtur
         var station = await StationAsync(set.Batch.Farmer);
         using var farmer = set.Batch.Farmer.Client(f);
         await Br15Fixture.Body(await farmer.PostAsync($"/api/batches/{set.Batch.Code}/start-harvest", null));
+        using var weigher = await Br15Scenario.WeigherAsync(f, set.Batch.Code);
         f.Ai.Fail = true;
         string session;
-        try { session = await MeasureAtStationAsync(farmer, station, set.Batch.Code, set.CrabCodes[0]); }
+        try { session = await MeasureAtStationAsync(weigher, station, set.Batch.Code, set.CrabCodes[0]); }
         finally { f.Ai.Fail = false; }
 
         var hold = await DecisionOfAsync(farmer, session);
@@ -247,7 +339,7 @@ public sealed class GradingTests(GradingFixture f) : IClassFixture<GradingFixtur
         Assert.Equal("grading.caliper_required",
             await Br15Fixture.ErrorCode(await Br15Fixture.PostJson(qc, $"/api/grade-decisions/{hold.GetProperty("decisionNo").GetString()}/approve", new { })));
         Assert.Equal("grading.weight_from_station",
-            await Br15Fixture.ErrorCode(await Br15Fixture.PostJson(farmer, $"/api/measurement-sessions/{session}/values", new { weightG = 500 })));
+            await Br15Fixture.ErrorCode(await Br15Fixture.PostJson(weigher, $"/api/measurement-sessions/{session}/values", new { weightG = 500 })));
 
         // Thước kẹp 8,0 cm: C = 412,3 ÷ 512 = 0,8053 → phiên bản đề xuất 2, phiên bản 1 bị thay.
         await Br15Fixture.Body(await Br15Fixture.PostJson(qc, $"/api/measurement-sessions/{session}/values", new { carapaceLengthCm = 8.0m }));
@@ -259,7 +351,7 @@ public sealed class GradingTests(GradingFixture f) : IClassFixture<GradingFixtur
         Assert.Equal(["Superseded", "Draft"], history.EnumerateArray().Select(d => d.GetProperty("status").GetString()));
 
         // Đo tay 250 g, CL 8 cm → C = 0,4883 dưới ngưỡng: QC không nâng lên Cấp 1 được; duyệt thì là cua dưới chuẩn, không có quy cách đặt trước.
-        var low = await MeasureManuallyAsync(farmer, set.CrabCodes[1], 250m, 8m);
+        var low = await MeasureManuallyAsync(weigher, set.CrabCodes[1], 250m, 8m);
         var below = await DecisionOfAsync(farmer, low);
         Assert.Equal("BELOW", below.GetProperty("proposedGrade").GetString());
         var belowNo = below.GetProperty("decisionNo").GetString()!;
@@ -280,7 +372,8 @@ public sealed class GradingTests(GradingFixture f) : IClassFixture<GradingFixtur
         var set = await Br15Scenario.CrabsAsync(f, 1);
         using var farmer = set.Batch.Farmer.Client(f);
         await Br15Fixture.Body(await farmer.PostAsync($"/api/batches/{set.Batch.Code}/start-harvest", null));
-        var session = await MeasureManuallyAsync(farmer, set.CrabCodes[0], 420m, 8.3m);
+        using var weigher = await Br15Scenario.WeigherAsync(f, set.Batch.Code);
+        var session = await MeasureManuallyAsync(weigher, set.CrabCodes[0], 420m, 8.3m);
         var no = (await DecisionOfAsync(farmer, session)).GetProperty("decisionNo").GetString()!;
         var firstQc = await AssignedQcAsync(set.Batch.BatchId);
         using var first = Qc(firstQc);
@@ -317,7 +410,8 @@ public sealed class GradingTests(GradingFixture f) : IClassFixture<GradingFixtur
         var set = await Br15Scenario.CrabsAsync(f, 3);
         using var farmer = set.Batch.Farmer.Client(f);
         await Br15Fixture.Body(await farmer.PostAsync($"/api/batches/{set.Batch.Code}/start-harvest", null));
-        var dead = (await DecisionOfAsync(farmer, await MeasureManuallyAsync(farmer, set.CrabCodes[0], 410m, 8.3m))).GetProperty("decisionNo").GetString()!;
+        using var weigher = await Br15Scenario.WeigherAsync(f, set.Batch.Code);
+        var dead = (await DecisionOfAsync(farmer, await MeasureManuallyAsync(weigher, set.CrabCodes[0], 410m, 8.3m))).GetProperty("decisionNo").GetString()!;
         using var qc = Qc(await AssignedQcAsync(set.Batch.BatchId));
 
         var healthy = await qc.PostAsync($"/api/grade-decisions/{dead}/reject", PhotoForm(("LiveStatus", "Alive"), ("FoodSafety", "Pass"), ("Reason", "Thử")));
@@ -328,7 +422,7 @@ public sealed class GradingTests(GradingFixture f) : IClassFixture<GradingFixtur
         Assert.True(rejected.GetProperty("hasPhoto").GetBoolean());
         Assert.Equal(HttpStatusCode.OK, (await farmer.GetAsync($"/api/grade-decisions/{dead}/photo")).StatusCode);
 
-        var good = (await DecisionOfAsync(farmer, await MeasureManuallyAsync(farmer, set.CrabCodes[1], 410m, 8.3m))).GetProperty("decisionNo").GetString()!;
+        var good = (await DecisionOfAsync(farmer, await MeasureManuallyAsync(weigher, set.CrabCodes[1], 410m, 8.3m))).GetProperty("decisionNo").GetString()!;
         await Br15Fixture.Body(await Br15Fixture.PostJson(qc, $"/api/grade-decisions/{good}/approve", new { }));
         Assert.Equal(HttpStatusCode.Forbidden, (await farmer.PostAsync($"/api/grade-decisions/{good}/revise",
             PhotoForm(("FinalSize", "L"), ("FinalGrade", "G1"), ("Reason", "Cân lại")))).StatusCode);
@@ -404,11 +498,12 @@ public sealed class GradingTests(GradingFixture f) : IClassFixture<GradingFixtur
         }
         using var farmer = set.Batch.Farmer.Client(f);
         await Br15Fixture.Body(await farmer.PostAsync($"/api/batches/{set.Batch.Code}/start-harvest", null));
+        using var weigher = await Br15Scenario.WeigherAsync(f, set.Batch.Code);
 
         // 3 con cua gạch size XL (380 g), không có AI đo dải viền → Hold (SensoryPending), chờ QC phán quyết gạch.
-        var s1 = await MeasureManuallyAsync(farmer, set.CrabCodes[0], 380m, null);
-        var s2 = await MeasureManuallyAsync(farmer, set.CrabCodes[1], 380m, null);
-        var s3 = await MeasureManuallyAsync(farmer, set.CrabCodes[2], 380m, null);
+        var s1 = await MeasureManuallyAsync(weigher, set.CrabCodes[0], 380m, null);
+        var s2 = await MeasureManuallyAsync(weigher, set.CrabCodes[1], 380m, null);
+        var s3 = await MeasureManuallyAsync(weigher, set.CrabCodes[2], 380m, null);
         var d1 = (await DecisionOfAsync(farmer, s1)).GetProperty("decisionNo").GetString()!;
         var d2 = (await DecisionOfAsync(farmer, s2)).GetProperty("decisionNo").GetString()!;
         var d3 = (await DecisionOfAsync(farmer, s3)).GetProperty("decisionNo").GetString()!;

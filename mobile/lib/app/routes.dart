@@ -24,7 +24,7 @@ abstract final class Routes {
   static const sites = '/account/sites';
   static const operatorRegister = '/account/operator-register';
 
-  /// Trang công khai của một Lô (khám phá, góp vốn, đặt trước).
+  /// Trang công khai của một Lô (khám phá, góp vốn).
   static String batch(String code) => '/batches/${Uri.encodeComponent(code)}';
 
   // ---------- Nhà đầu tư: /i ----------
@@ -120,13 +120,15 @@ abstract final class Routes {
   static const qcStandards = '/q/standards';
   static const qcAccount = '/q/account';
 
+  // ---------- Bao tiêu của nhà đầu tư: /i/offtake ----------
+  static const investorOfftake = '/i/offtake';
+  static String investorOfftakeOrder(String code) =>
+      '$investorOfftake/${Uri.encodeComponent(code)}';
+
   // ---------- Khách hàng: /c ----------
   static const customerOrders = '/c/orders';
   static String customerOrder(String orderNo) =>
       '/c/orders/${Uri.encodeComponent(orderNo)}';
-  static String customerPreorder(String code) =>
-      '/c/preorder/${Uri.encodeComponent(code)}';
-  static const customerBatches = '/c/batches';
   static const customerResales = '/c/resales';
   static const customerDeliveries = '/c/deliveries';
   static const customerNotifications = '/c/notifications';

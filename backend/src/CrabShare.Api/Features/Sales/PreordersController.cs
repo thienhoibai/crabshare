@@ -5,7 +5,7 @@ using Microsoft.AspNetCore.Mvc;
 
 namespace CrabShare.Api.Features.Sales;
 
-/// <summary>WF-04 đặt trước sỉ và đặt cọc. Khách hàng và nhà đầu tư (đặt như khách hàng, BR-094) dùng chung.</summary>
+/// <summary>WF-04 bao tiêu có cọc: nhà đầu tư đặt mua trước cua của Lô mình đã góp vốn. Khách hàng vẫn xem được đơn cũ và đơn mua trực tiếp.</summary>
 [ApiController]
 [Route("api/preorders")]
 [Authorize(Policy = Policies.Customer)]
@@ -16,10 +16,11 @@ public sealed class PreordersController(PreorderService preorders) : ControllerB
     public async Task<ActionResult<PreorderResponse>> Create(PreorderRequest req, CancellationToken ct)
         => StatusCode(StatusCodes.Status201Created, await preorders.CreateAsync(req, ct));
 
-    [EndpointSummary("Liệt kê đơn đặt trước của tôi")]
+    [EndpointSummary("Liệt kê đơn của tôi; kind = Offtake chỉ lấy đơn bao tiêu, Direct chỉ lấy đơn mua trực tiếp")]
     [HttpGet]
-    public async Task<ActionResult<PagedResult<PreorderResponse>>> Mine([FromQuery] PageQuery paging, CancellationToken ct)
-        => Ok(await preorders.MineAsync(paging, ct));
+    public async Task<ActionResult<PagedResult<PreorderResponse>>> Mine([FromQuery] PageQuery paging, CancellationToken ct,
+        [FromQuery, System.ComponentModel.DataAnnotations.RegularExpression("^(Offtake|Direct)$")] string? kind = null)
+        => Ok(await preorders.MineAsync(paging, kind, ct));
 
     [EndpointSummary("Xem chi tiết đơn đặt trước")]
     [HttpGet("{orderNo}")]

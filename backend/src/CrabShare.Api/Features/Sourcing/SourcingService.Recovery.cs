@@ -207,6 +207,7 @@ public sealed partial class SourcingService
             await emailNotifier.NotifyIncomingInspectionCompletedAsync(
                 c.OperatorId, c.BatchCode, receiptNo, c.Accepted, c.Rejected, c.WeightG, ct);
         }
+        await NotifyGradingQcAsync(ct);
 
         return await ReceiptAsync(receiptNo, ct);
     }

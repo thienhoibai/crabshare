@@ -1,96 +1,58 @@
-/* /batches & /customer/batches — Lô đang gọi vốn hoặc nhận đặt trước (GET /api/batches, WF-03/04).
-   Khi khách hàng đã đăng nhập hoặc ở /customer/batches, tự lọc theo ghim DeliveryAddress mặc định (BR-084) và hiện MOQ + đặt cọc VietQR động. */
+/* /batches — Lô đang mở, lọc được Lô đang gọi vốn (GET /api/batches, WF-03).
+   Tài khoản có địa điểm nhận hàng đã ghim thì tự lọc theo bán kính giao (BR-084).
+   Mua trước cua là quyền của nhà đầu tư trong Lô, làm ở /investor/offtake. */
 import { useState } from 'react'
 import { useSearchParams } from 'react-router'
-import { ArrowRight, CalendarClock, MapPin, Package, QrCode, Users } from '../../shared/ui/icons'
+import { CalendarClock, MapPin } from '../../shared/ui/icons'
 import type { ExploreBatchResponse, PagedResultOfExploreBatchResponse, PartySiteResponse } from '../../shared/api/api.gen'
 import { useAuthStore } from '../../shared/auth/authStore'
 import SiteShell from '../../shared/layout/SiteShell'
 import {
-  OpBadge, OpBtn, OpCard, OpEmpty, OpFundingMeter, OpHeading, OpLoading, OpNote, OpTabs, QueryView, Select, StatusBadge,
+  OpBadge, OpBtn, OpCard, OpEmpty, OpFundingMeter, OpLoading, OpNote, OpTabs, QueryView, Select, StatusBadge,
   crabImg, formatDate, label, options, useGet,
 } from '../../shared/ui/console'
 import './public-catalogue.css'
 import '../../shared/layout/public-scroll.css'
-import { isAwaitingFundingForPreorder, isFunding, isTemporarilyFullPreorder, priceRange, takesPreorders } from './batchView'
+import { isFunding, priceRange } from './batchView'
 
-type Filter = 'all' | 'preorder' | 'funding'
+type Filter = 'all' | 'funding'
 
-function BatchCard({ b, customer }: { b: ExploreBatchResponse; customer: boolean }) {
-  const funding = !customer && isFunding(b)
-  const preorder = takesPreorders(b)
-  const deadline = customer && b.batchMode === 'P' ? b.fundingDeadline : b.preorderDeadline
+function BatchCard({ b }: { b: ExploreBatchResponse }) {
+  const funding = isFunding(b)
   const range = priceRange(b.offers)
-  const remaining = Math.max(0, b.sellableCrabs - b.depositedPreorderCrabs)
-  const awaitingCapital = preorder && isAwaitingFundingForPreorder(b, b.sellableCrabs)
-  const tempFull = preorder && isTemporarilyFullPreorder(b, b.sellableCrabs, remaining)
-  const hasGuardrails = preorder && ((b.minOrderCrabs != null && b.minOrderCrabs > 0) || (b.depositPct != null && b.depositPct > 0))
 
   return (
     <OpCard
-      href={`${customer ? '/customer/batches' : '/batches'}/${encodeURIComponent(b.batchCode)}`}
-      image={crabImg(customer ? b.crabType : label('crabType', b.crabType), 640)}
-      badge={customer ? undefined : <StatusBadge kind="batch" value={b.status} />}
+      href={`/batches/${encodeURIComponent(b.batchCode)}`}
+      image={crabImg(label('crabType', b.crabType), 640)}
+      badge={<StatusBadge kind="batch" value={b.status} />}
       title={b.title}
       sub={`${b.batchCode} · ${label('crabType', b.crabType)}${b.executorName ? ` · ${b.executorName}` : ''}`}
       foot={
         <>
-          {!customer && <span className="op-inline">
-            <OpBadge tone={b.batchMode === 'P' ? 'gold' : 'info'}>Lô {b.batchMode}</OpBadge>
-            {preorder && (
-              awaitingCapital ? <OpBadge>Sắp mở đặt cọc</OpBadge>
-                : tempFull ? <OpBadge tone="warn">Tạm kín suất</OpBadge>
-                  : remaining > 0 ? <OpBadge tone="ok">Nhận đặt trước</OpBadge>
-                    : <OpBadge>Hết cua đặt trước</OpBadge>
-            )}
-          </span>}
+          <span className="op-inline"><OpBadge tone={b.batchMode === 'P' ? 'gold' : 'info'}>Lô {b.batchMode}</OpBadge></span>
           <span className="op-inline rd-muted"><CalendarClock size={14} />
-            {funding && b.fundingDeadline ? `Hết hạn góp ${formatDate(b.fundingDeadline)}` : deadline ? `Đặt trước tới ${formatDate(deadline)}` : `${b.plannedQuantity} con`}
+            {funding && b.fundingDeadline ? `Hết hạn góp ${formatDate(b.fundingDeadline)}` : `${b.plannedQuantity} con`}
           </span>
-          {customer && <span className="customer-catalogue__link">Xem chi tiết <ArrowRight size={16} aria-hidden="true" /></span>}
         </>
       }
     >
       {funding && (
         <OpFundingMeter label={`${b.investorCount} nhà đầu tư đã góp`} confirmed={b.confirmedCapital} reserved={b.reservedCapital} target={b.targetCapital} />
       )}
-      {range && <p><b className={customer ? 'rd-num customer-catalogue__price' : 'rd-num'}>{range}</b> {!customer && <span className="rd-muted">theo quy cách</span>}</p>}
-      {preorder && (
-        <p className="op-inline rd-muted">
-          <Users size={14} />{' '}
-          {awaitingCapital
-            ? 'Đang gom vốn — sắp mở đặt cọc'
-            : tempFull
-              ? 'Tạm kín suất — mở thêm khi có vốn mới'
-              : remaining > 0
-                ? `Còn đặt được khoảng ${remaining} con`
-                : 'Hết cua đặt trước'}
-        </p>
-      )}
-      {(hasGuardrails || b.distanceKm != null) && (
-        <div className="op-inline" style={{ flexWrap: 'wrap', gap: 6 }}>
-          {b.minOrderCrabs != null && b.minOrderCrabs > 0 && (
-            <OpBadge tone="mute"><Package size={13} /> Tối thiểu {b.minOrderCrabs} con</OpBadge>
-          )}
-          {b.depositPct != null && b.depositPct > 0 && (
-            <OpBadge tone="gold"><QrCode size={13} /> Đặt cọc {b.depositPct}% VietQR</OpBadge>
-          )}
-          {b.distanceKm != null && (
-            <OpBadge tone="info"><MapPin size={13} /> Cách trại {b.distanceKm} km</OpBadge>
-          )}
-        </div>
-      )}
+      {range && <p><b className="rd-num">{range}</b> <span className="rd-muted">theo quy cách</span></p>}
+      {b.distanceKm != null && <div className="op-inline"><OpBadge tone="info"><MapPin size={13} /> Cách trại {b.distanceKm} km</OpBadge></div>}
     </OpCard>
   )
 }
 
-export default function BatchExplorePage({ customer = false }: { customer?: boolean }) {
+export default function BatchExplorePage() {
   const user = useAuthStore((s) => s.user)
-  const useCustomerPin = customer || !!user?.roles.includes('Customer')
+  const useCustomerPin = !!user?.roles.includes('Customer')
 
   const [searchParams, setSearchParams] = useSearchParams()
   const requested = searchParams.get('filter')
-  const filter: Filter = requested === 'funding' || requested === 'preorder' ? requested : 'all'
+  const filter: Filter = requested === 'funding' ? requested : 'all'
   function setFilter(next: Filter) {
     const params = new URLSearchParams(searchParams)
     if (next === 'all') params.delete('filter')
@@ -148,38 +110,33 @@ export default function BatchExplorePage({ customer = false }: { customer?: bool
 
   const content = (
     <>
-      {customer && <OpHeading title="Lô nhận đặt trước" action={crabFilter} />}
-      {!customer && <div className="lot-toolbar">
+      <div className="lot-toolbar">
         <OpTabs<Filter>
           value={filter}
           onChange={setFilter}
-          items={[{ key: 'all', label: 'Tất cả' }, { key: 'preorder', label: 'Nhận đặt trước' }, { key: 'funding', label: 'Đang gọi vốn' }]}
+          items={[{ key: 'all', label: 'Tất cả' }, { key: 'funding', label: 'Đang gọi vốn' }]}
         />
         <label className="lot-toolbar__type">Loại cua {crabFilter}</label>
-      </div>}
+      </div>
       {pinToolbar}
       {useCustomerPin && sites.isPending ? (
         <OpLoading label="Đang tải điểm giao hàng và danh sách lô…" />
       ) : (
         <QueryView query={batches}>
           {(page) => {
-            const rows = page.items.filter((b) => {
-              if (customer) return takesPreorders(b) && b.sellableCrabs > b.depositedPreorderCrabs && b.offers.some((offer) => offer.offeredQuantity > 0)
-              return filter === 'funding' ? isFunding(b) : filter === 'preorder' ? takesPreorders(b) : true
-            })
+            const rows = page.items.filter((b) => filter !== 'funding' || isFunding(b))
             if (rows.length === 0) {
               return (
-                <OpEmpty title={customer ? 'Chưa có lô nhận đặt trước' : 'Chưa có Lô nào khớp bộ lọc'}>
+                <OpEmpty title="Chưa có Lô nào khớp bộ lọc">
                   {filterByPin && (
                     <OpBtn type="button" variant="ghost" sm onClick={() => setShowAllBatches(true)}>Xem tất cả lô ngoài bán kính</OpBtn>
                   )}
                 </OpEmpty>
               )
             }
-            const cards = rows.map((b) => <BatchCard key={b.batchCode} b={b} customer={customer} />)
-            if (customer) return <div className="op-cards customer-catalogue">{cards}</div>
+            const cards = rows.map((b) => <BatchCard key={b.batchCode} b={b} />)
             return <>
-              <h2 className="lot-results" aria-live="polite">{rows.length} lô{filter === 'funding' ? ' đang gọi vốn' : filter === 'preorder' ? ' nhận đặt trước' : ' đang mở'}</h2>
+              <h2 className="lot-results" aria-live="polite">{rows.length} lô{filter === 'funding' ? ' đang gọi vốn' : ' đang mở'}</h2>
               <div className="op-cards lot-grid">{cards}</div>
             </>
           }}
@@ -187,14 +144,14 @@ export default function BatchExplorePage({ customer = false }: { customer?: bool
       )}
     </>
   )
-  return customer ? content : (
+  return (
     <SiteShell bare className="lot-page">
       <main className="lot-catalogue">
         <header className="lot-cover">
           <div className="lot-cover__inner">
             <div className="lot-cover__copy">
               <a href="/" className="lot-cover__home">Trang chủ</a><span className="lot-cover__crumb"> / Lô đang mở</span>
-              <h1>Chọn một lô để <em>đặt trước</em> hoặc góp vốn</h1>
+              <h1>Chọn một lô để <em>góp vốn</em></h1>
             </div>
             <figure className="lot-cover__photo">
               <img src="/minhbach/crab-ras.webp" alt="Người nuôi kiểm tra dãy hộp nuôi cua trong trại" width="820" height="520" />

@@ -196,7 +196,50 @@ public static class Br15Scenario
 
     public sealed record Customer(long UserId, long PartyId, long SiteId)
     {
-        public HttpClient Client(Br15Fixture f) => f.Client(UserId, Roles.Customer);
+        /// <summary>
+        /// Người đặt trước. Lô gọi vốn chỉ nhận nhà đầu tư của Lô, nên mặc định gửi đơn đầu tiên thì người này được ghi một phần góp vốn
+        /// tách từ khoản đã có (tổng vốn của Lô không đổi). <paramref name="investor"/> = false để thử người chưa góp.
+        /// </summary>
+        public HttpClient Client(Br15Fixture f, bool investor = true)
+        {
+            if (!investor) return f.Client(UserId, Roles.Customer);
+            var client = f.Factory.CreateDefaultClient(new InvestFirst(f, UserId));
+            client.DefaultRequestHeaders.Add("X-Test-User", UserId.ToString());
+            client.DefaultRequestHeaders.Add("X-Test-Roles", Roles.Customer);
+            return client;
+        }
+    }
+
+    private sealed class InvestFirst(Br15Fixture f, long userId) : DelegatingHandler
+    {
+        protected override async Task<HttpResponseMessage> SendAsync(HttpRequestMessage request, CancellationToken ct)
+        {
+            if (request.Method == HttpMethod.Post && request.RequestUri!.AbsolutePath == "/api/preorders")
+            {
+                using var body = System.Text.Json.JsonDocument.Parse(await request.Content!.ReadAsStringAsync(ct));
+                await InvestAsync(f, body.RootElement.GetProperty("batchCode").GetString()!, userId);
+            }
+            return await base.SendAsync(request, ct);
+        }
+    }
+
+    /// <summary>Ghi 1 đồng góp vốn đã xác nhận cho người dùng, trừ vào khoản lớn nhất của Lô để tổng không đổi.</summary>
+    public static async Task InvestAsync(Br15Fixture f, string batchCode, long userId)
+    {
+        await using var db = f.OpenDb();
+        var batch = await db.Batches.AsNoTracking().SingleAsync(b => b.BatchCode == batchCode);
+        if (batch.BatchMode != "P" || await db.Contributions.AnyAsync(c => c.BatchId == batch.BatchId && c.InvestorId == userId)) return;
+        var now = DateTimeOffset.UtcNow;
+        if (!await db.Investors.AnyAsync(i => i.UserId == userId))
+            db.Investors.Add(new Investor { UserId = userId, InvestorKind = "Individual", VerificationStatus = "Verified", VerifiedAt = now, CreatedAt = now });
+        await db.Contributions.Where(c => c.BatchId == batch.BatchId && c.Status == "Confirmed" && c.Amount > 1).OrderByDescending(c => c.Amount).Take(1)
+            .ExecuteUpdateAsync(x => x.SetProperty(c => c.Amount, c => c.Amount - 1));
+        db.Contributions.Add(new Contribution
+        {
+            BatchId = batch.BatchId, InvestorId = userId, Amount = 1, Status = "Confirmed", ReservedAt = now, ExpiresAt = now,
+            ConfirmedAt = now, CreatedAt = now, UpdatedAt = now,
+        });
+        await db.SaveChangesAsync();
     }
 
     /// <summary>Khách B2B mặc định có điểm nhận tại Cà Mau trong bán kính 100 km.</summary>
@@ -218,6 +261,34 @@ public static class Br15Scenario
     }
 
     public sealed record CrabSet(BatchHandle Batch, IReadOnlyList<string> CrabCodes, long SupplierPartyId);
+
+    /// <summary>
+    /// Nhân viên kiểm phẩm được phân cân phân hạng Lô, đã điểm danh tại trại. Lô dựng thẳng trong CSDL (không qua bước bắt đầu thu hoạch
+    /// hoặc đóng phiếu nhận) chưa có ai được phân thì phân một người mới.
+    /// </summary>
+    public static async Task<HttpClient> WeigherAsync(Br15Fixture f, string batchCode)
+    {
+        long qcId;
+        await using (var db = f.OpenDb())
+        {
+            var batchId = await db.Batches.Where(b => b.BatchCode == batchCode).Select(b => b.BatchId).SingleAsync();
+            var mine = db.QcAssignments.Where(a => a.BatchId == batchId && a.AssignmentKind == "GradingSession" && a.Status == "Assigned");
+            qcId = await mine.Select(a => a.QcUserId).SingleOrDefaultAsync();
+            if (qcId == 0)
+            {
+                qcId = await f.CreateUserAsync("Kiểm phẩm cân", Roles.QcInspector);
+                db.QcAssignments.Add(new QcAssignment
+                {
+                    AssignmentKind = "GradingSession", BatchId = batchId, TargetType = "Batch", TargetId = batchId, QcUserId = qcId,
+                    AssignedAt = DateTimeOffset.UtcNow, Status = "Assigned",
+                });
+                await db.SaveChangesAsync();
+            }
+        }
+        var client = f.Client(qcId, Roles.QcInspector);
+        await Br15Fixture.Body(await client.PostAsync($"/api/qc/batches/{batchCode}/grading/check-in", null));
+        return client;
+    }
 
     /// <summary>
     /// Lô P đã mở với 200 con được cấp vốn, trại có <paramref name="slots"/> hộp; ghi thẳng <paramref name="count"/> con đã nhận

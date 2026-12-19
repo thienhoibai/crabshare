@@ -682,7 +682,7 @@ test('Admin đổi QC và đóng phiếu sự cố trên tab Kiểm phẩm của
   }
   api.get(`/api/batches/${adminCode}/grading`, {
     batchCode: adminCode, batchStatus: fundingDetail.batch.status, crabType: 'RoeCrab', ruleSetVersion: 1,
-    received: 1, notMeasured: 1, draft: 0, hold: 0, approved: 0, rejected: 0, substandard: 0, bySpec: [], assignedQcUserId: null,
+    received: 1, notMeasured: 1, draft: 0, hold: 0, approved: 0, rejected: 0, substandard: 0, bySpec: [], assignedQcUserId: null, qcStage: 'Unassigned', qcArrivedAt: null,
   })
   api.get(`/api/batches/${adminCode}/site-visits`, [])
   api.get(`/api/batches/${adminCode}/procurement-orders`, [])
