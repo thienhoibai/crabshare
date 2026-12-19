@@ -1,4 +1,4 @@
-/* /khach/don/:orderNo — Chi tiết một đơn đặt trước. Đầu trang là việc khách cần làm ngay (chuyển cọc, xác nhận nghiệm thu,
+/* /customer/orders/:orderNo — Chi tiết một đơn đặt trước. Đầu trang là việc khách cần làm ngay (chuyển cọc, xác nhận nghiệm thu,
    trả phần còn lại) và bốn con số chính; phần còn lại nằm trong các tab: quy cách và đợt giao, chuyến giao, hoá đơn,
    khiếu nại và đánh giá. Cột phải: tiến trình, địa chỉ giao, QR truy xuất, huỷ đơn.
    GET /api/preorders/{orderNo}, GET /api/preorders/{orderNo}/deliveries, PUT …/tranches, POST …/cancel (BR-096, BR-097, BR-234).
@@ -17,6 +17,7 @@ import { CANCELLABLE, customerOrderStatus, depositHoldExpired, resaleHoldExpired
 import { OrderClaims } from './OrderClaims'
 import { InvoiceTable, ShipmentCard } from './OrderShipments'
 import { PayBox } from './PayBox'
+import { HarvestNoticeNote } from '../../shared/harvest/HarvestNotice'
 import { TrancheEditor, earliestDeliveryDate, splitProblem, toTrancheRequests, type SplitLine, type TrancheDraft } from './TrancheEditor'
 
 type Tab = 'order' | 'ship' | 'invoice' | 'after'
@@ -46,14 +47,23 @@ function progress(o: PreorderResponse): FlowStep[] {
   ]
 }
 
-const HASH_TAB: Record<string, Tab> = { '#dot-giao': 'order', '#hoa-don': 'invoice', '#khieu-nai': 'after', '#danh-gia': 'after' }
+const HASH_TAB: Record<string, Tab> = {
+  '#tranches': 'order',
+  '#invoices': 'invoice',
+  '#claims': 'after',
+  '#rating': 'after',
+  '#dot-giao': 'order',
+  '#hoa-don': 'invoice',
+  '#khieu-nai': 'after',
+  '#danh-gia': 'after',
+}
 
 function ReplacementOptions({ tranche: t, orderNo }: { tranche: PreorderResponse['tranches'][number]; orderNo: string }) {
   const [open,setOpen] = useState(false)
   const options = useGet<{ batchCode: string; title: string; distanceKm: number; siteId: number }[]>(open ? `/api/preorders/${encodeURIComponent(orderNo)}/tranches/${t.trancheId}/replacements` : null)
   return <div><OpBtn sm variant="ghost" onClick={() => setOpen(!open)}>Tìm lô giao kịp</OpBtn>
     {open && (options.isPending ? <OpLoading label="Đang tìm lô…" /> : options.isError ? <OpError error={options.error} onRetry={() => void options.refetch()} /> : options.data?.length ?
-      options.data.map(b => <div key={b.batchCode}><Link to={`/khach/dat-truoc/${encodeURIComponent(b.batchCode)}`} state={{ replacement: { siteId: b.siteId, tranche: t } }}>{b.title} · {b.distanceKm} km</Link></div>) :
+      options.data.map(b => <div key={b.batchCode}><Link to={`/customer/preorders/${encodeURIComponent(b.batchCode)}`} state={{ replacement: { siteId: b.siteId, tranche: t } }}>{b.title} · {b.distanceKm} km</Link></div>) :
       <p>Chưa có lô còn đủ đúng quy cách và kịp lịch giao.</p>)}
   </div>
 }
@@ -98,7 +108,7 @@ export default function OrderDetailPage() {
     success: 'Đã lưu các đợt giao.', quietError: true, onSuccess: () => setSplit(null),
   })
 
-  // Trang được mở kèm neo (#coc, #chuyen-…): cuộn tới mục đó sau khi dữ liệu đã hiện.
+  // Trang được mở kèm neo (#deposit, #shipment-…): cuộn tới mục đó sau khi dữ liệu đã hiện.
   const ready = order.isSuccess && !deliveries.isPending
   useEffect(() => {
     if (ready && hash) document.getElementById(decodeURIComponent(hash.slice(1)))?.scrollIntoView({ block: 'start' })
@@ -121,7 +131,7 @@ export default function OrderDetailPage() {
   const canSplit = !o.isPrepaidResale && !d?.batchHasNoStock && CANCELLABLE.includes(o.status) && !(o.deliveryFeeTotal != null && o.deliveryFeeTotal > 0) && o.tranches.every((t) => t.status === 'Planned' && !t.scheduleVersion)
   const consequence = cancelConsequence(o)
   const splitError = split ? splitProblem(splitLines, split, minDate) : null
-  const traceUrl = d?.traceCode ? `${window.location.origin}/truy-xuat/${encodeURIComponent(d.traceCode)}` : null
+  const traceUrl = d?.traceCode ? `${window.location.origin}/trace/${encodeURIComponent(d.traceCode)}` : null
 
   const tabs: TabItem<Tab>[] = [
     { key: 'order', label: 'Quy cách và đợt giao' },
@@ -150,7 +160,7 @@ export default function OrderDetailPage() {
   return (
     <>
       <OpHeading
-        crumb={<OpBack href="/khach"><ArrowLeft size={16} /> Đơn của tôi</OpBack>}
+        crumb={<OpBack href="/customer"><ArrowLeft size={16} /> Đơn của tôi</OpBack>}
         eyebrow={`${o.isPrepaidResale ? 'Mua trực tiếp' : 'Đặt trước'} · Lô ${o.batchCode}${batch.data?.title ? ` · ${batch.data.title}` : ''}`}
         title={`Đơn ${o.orderNo}`}
         action={o.status === 'Refunded' && d?.refundPending ? <OpBadge tone="warn">Chờ hoàn tiền</OpBadge> :
@@ -161,6 +171,9 @@ export default function OrderDetailPage() {
         : o.status === 'CancelRequested' ? <OpNote tone="info">Đã xin huỷ. Tiền cọc được giữ tới khi Lô đóng gọi vốn.</OpNote>
           : o.cancelReason ? <OpNote>Lý do đóng đơn: {o.cancelReason}</OpNote> : null}
 
+      {!o.isPrepaidResale && (o.status === 'Deposited' || o.status === 'Confirmed' || o.status === 'Delivering') && (
+        <HarvestNoticeNote batchCode={o.batchCode} audience="customer" />
+      )}
       {d?.batchHasNoStock && (o.status === 'Confirmed' || o.status === 'Delivering') && (
         <OpNote tone="info">Trại hết cua để giao. Khi trại xử lý xong các đợt, phần cọc chưa dùng sẽ được hoàn lại.</OpNote>
       )}
@@ -175,9 +188,9 @@ export default function OrderDetailPage() {
       <div className="op-split">
         <div>
           {o.isPrepaidResale && o.status === 'PendingPayment' && !resaleHoldExpired(o) &&
-            <Link className="op-link" to={'/khach/mua-truc-tiep#don-' + encodeURIComponent(o.orderNo)}>Xem thanh toán đơn mua trực tiếp</Link>}
+            <Link className="op-link" to={'/customer/direct-sales#order-' + encodeURIComponent(o.orderNo)}>Xem thanh toán đơn mua trực tiếp</Link>}
           {o.status === 'PendingDeposit' && o.deposit && !d?.batchHasNoStock && (
-            <div id="coc" style={{ scrollMarginTop: 90 }}>
+            <div id="deposit" style={{ scrollMarginTop: 90 }}>
               <OpPanel accent title="Chuyển cọc để giữ đơn">
                 <PayBox start={{ ...o.deposit, accountNo: o.deposit.batchAccountNo, batchCode: o.batchCode }} />
               </OpPanel>
@@ -205,7 +218,7 @@ export default function OrderDetailPage() {
                     ]}
                   />
                 </OpPanel>
-                <div id="dot-giao" style={{ scrollMarginTop: 90 }}>
+                <div id="tranches" style={{ scrollMarginTop: 90 }}>
                   <OpPanel className="customer-order-detail-table" title="Đợt giao" action={canSplit ? <OpBtn variant="ghost" sm onClick={openSplit}>Chia lại</OpBtn> : undefined}>
                     <OpTable
                       rows={o.tranches}
@@ -229,7 +242,7 @@ export default function OrderDetailPage() {
             {tab === 'ship' && others.map((s) => <ShipmentCard prepaid={o.isPrepaidResale} key={s.shipmentNo} s={s} promisedAt={o.tranches.find(t => t.seq === s.trancheSeq)?.promisedAt} credit={credit} batchCode={o.batchCode} specName={specName} />)}
 
             {tab === 'invoice' && d && (
-              <div id="hoa-don" style={{ scrollMarginTop: 90 }}>
+              <div id="invoices" style={{ scrollMarginTop: 90 }}>
                 <OpPanel title="Hoá đơn"><InvoiceTable invoices={d.invoices} /></OpPanel>
               </div>
             )}
@@ -253,12 +266,12 @@ export default function OrderDetailPage() {
             ...(o.deliveryFeeTotal ? [{ label: 'Tổng phụ phí giao xa', value: <Money value={o.deliveryFeeTotal} /> }] : []),
           ]} />
           {traceUrl && (
-            <a className="op-tile" href={`/truy-xuat/${encodeURIComponent(d?.traceCode ?? '')}`}>
+            <a className="op-tile" href={`/trace/${encodeURIComponent(d?.traceCode ?? '')}`}>
               <QRCodeSVG value={traceUrl} size={72} level="M" marginSize={1} title={`Mã QR truy xuất của đơn ${o.orderNo}`} />
               <span><b>QR truy xuất của đơn</b><small>Mở trang truy xuất</small></span>
             </a>
           )}
-          <a className="op-link" href={`/khach/lo/${encodeURIComponent(o.batchCode)}`}>Xem Lô {o.batchCode}</a>
+          <a className="op-link" href={`/customer/batches/${encodeURIComponent(o.batchCode)}`}>Xem Lô {o.batchCode}</a>
           {!o.isPrepaidResale && CANCELLABLE.includes(o.status) && (!d?.batchHasNoStock || o.status === 'PendingDeposit') && <>
             {cutoffText && <OpNote tone={cancellationClosed ? 'danger' : 'info'}>{cutoffText}</OpNote>}
             <OpBtn variant="ghost" sm disabled={cancellationClosed} onClick={() => { setReason(''); cancel.reset(); setCancelling(true) }}>Huỷ đơn</OpBtn>

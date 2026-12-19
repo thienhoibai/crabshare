@@ -14,8 +14,9 @@ import './sales.css'
 export default function SettlementPage() {
   const [params, setParams] = useSearchParams()
   const list = useGet<SettlementSummary[]>('/api/operator/settlements')
-  const byBatch = params.get('lo') ? list.data?.find((s) => s.batchCode === params.get('lo'))?.settlementId : undefined
-  const id = Number(params.get('bang')) || byBatch || 0
+  const batchParam = params.get('batch') ?? params.get('lo')
+  const byBatch = batchParam ? list.data?.find((s) => s.batchCode === batchParam)?.settlementId : undefined
+  const id = Number(params.get('id') ?? params.get('bang')) || byBatch || 0
 
   if (id > 0) return <SettlementDetail id={id} />
   return (
@@ -29,7 +30,7 @@ export default function SettlementPage() {
               <OpTable
                 rows={rows}
                 rowKey={(s) => s.settlementId}
-                onRowClick={(s) => setParams({ bang: String(s.settlementId) })}
+                onRowClick={(s) => setParams({ id: String(s.settlementId) })}
                 columns={[
                   { key: 'batch', header: 'Lô', cell: (s) => <><b>{s.batchTitle}</b><span className="os-sub">{s.batchCode}</span></> },
                   { key: 'pool', header: 'Còn lại sau chi phí', num: true, cell: (s) => <Money value={s.revenuePool} /> },
@@ -141,7 +142,7 @@ function Statement({ s }: { s: SettlementResponse }) {
               { label: 'Chi cho nhà cung cấp', value: neg(b.supplierPayout) },
             ] : []),
             { label: 'Chi phí thực tế đã ghi', value: formatVnd(b.actualCostTotal) },
-            ...(b.excludedFaultCost > 0 ? [{ label: 'Chi phí do lỗi, không được trừ', value: formatVnd(b.excludedFaultCost) }] : []),
+            ...(b.excludedFaultCost > 0 ? [{ label: 'Chi phí do lỗi hoặc nuôi quá hạn, không được trừ', value: formatVnd(b.excludedFaultCost) }] : []),
             { label: result, value: formatVnd(s.revenuePool), total: true },
           ]} />
         </OpPanel>

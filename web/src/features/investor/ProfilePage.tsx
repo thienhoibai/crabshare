@@ -1,4 +1,4 @@
-/* /nha-dau-tu/ho-so — Bốn mục (?tab=): xác minh danh tính eKYC cá nhân, tài khoản nhận tiền, hồ sơ đối tác, tài khoản & bảo mật.
+/* /investor/profile — Bốn mục (?tab=): xác minh danh tính eKYC cá nhân, tài khoản nhận tiền, hồ sơ đối tác, tài khoản & bảo mật.
    Nhà đầu tư chỉ hỗ trợ Cá nhân (eKYC CCCD). Đổi thông tin pháp lý đã xác minh thì cần xác minh lại.
    GET /api/auth/profile chỉ được gọi lười khi mở tab Tài khoản & bảo mật. */
 import { useState, type FormEvent } from 'react'
@@ -15,13 +15,20 @@ import {
   errorMessage, label, useGet, useSend,
 } from '../../shared/ui/console'
 
-type Tab = 'xac-minh' | 'tai-khoan' | 'ho-so' | 'bao-mat'
+type Tab = 'verification' | 'payout' | 'party' | 'security'
 const TABS: { key: Tab; label: string }[] = [
-  { key: 'xac-minh', label: 'Xác minh danh tính' },
-  { key: 'tai-khoan', label: 'Tài khoản nhận tiền' },
-  { key: 'ho-so', label: 'Hồ sơ đối tác' },
-  { key: 'bao-mat', label: 'Tài khoản & bảo mật' },
+  { key: 'verification', label: 'Xác minh danh tính' },
+  { key: 'payout', label: 'Tài khoản nhận tiền' },
+  { key: 'party', label: 'Hồ sơ đối tác' },
+  { key: 'security', label: 'Tài khoản & bảo mật' },
 ]
+
+const LEGACY_PROFILE_TABS: Record<string, Tab> = {
+  'xac-minh': 'verification',
+  'tai-khoan': 'payout',
+  'ho-so': 'party',
+  'bao-mat': 'security',
+}
 
 const clean = (text: string) => text.trim() || null
 
@@ -107,10 +114,11 @@ export default function ProfilePage() {
   const [params, setParams] = useSearchParams()
   const party = useGet<PartyResponse>('/api/me/party')
   const kyc = useGet<KycStatusResponse>('/api/me/kyc')
-  const requested = params.get('tab') ?? params.get('section')
+  const rawRequested = params.get('tab') ?? params.get('section')
+  const requested = rawRequested ? (LEGACY_PROFILE_TABS[rawRequested] ?? rawRequested) : null
   const asked = TABS.find((t) => t.key === requested)?.key
   // Chưa chọn mục: cá nhân chưa eKYC vào Xác minh, đã xác minh vào Tài khoản nhận tiền.
-  const tab: Tab = asked ?? (kyc.data && kyc.data.verificationStatus !== 'Verified' ? 'xac-minh' : 'tai-khoan')
+  const tab: Tab = asked ?? (kyc.data && kyc.data.verificationStatus !== 'Verified' ? 'verification' : 'payout')
 
   const selectTab = (key: Tab) => setParams({ tab: key }, { replace: true })
 
@@ -157,7 +165,7 @@ export default function ProfilePage() {
         ) : null}
         readiness={(
           <div className="pf-readiness" aria-label="Tiến độ sẵn sàng góp vốn">
-            <button type="button" className="pf-step" onClick={() => selectTab('xac-minh')}>
+            <button type="button" className="pf-step" onClick={() => selectTab('verification')}>
               <span className="pf-step__head">
                 <span>1. Xác minh danh tính eKYC</span>
                 <OpBadge tone={identityReady ? 'ok' : 'warn'}>{identityReady ? 'Đã đạt' : 'Cần làm'}</OpBadge>
@@ -168,7 +176,7 @@ export default function ProfilePage() {
               <span className="pf-step__cta">Mở mục này <ChevronRight size={15} aria-hidden="true" /></span>
             </button>
 
-            <button type="button" className="pf-step" onClick={() => selectTab('tai-khoan')}>
+            <button type="button" className="pf-step" onClick={() => selectTab('payout')}>
               <span className="pf-step__head">
                 <span>2. Tài khoản nhận tiền</span>
                 <OpBadge tone="info">Quyết toán</OpBadge>
@@ -177,7 +185,7 @@ export default function ProfilePage() {
               <span className="pf-step__cta">Kiểm tra ngân hàng <ChevronRight size={15} aria-hidden="true" /></span>
             </button>
 
-            <button type="button" className="pf-step" onClick={() => selectTab('bao-mat')}>
+            <button type="button" className="pf-step" onClick={() => selectTab('security')}>
               <span className="pf-step__head">
                 <span>3. Tài khoản &amp; bảo mật</span>
                 <OpBadge tone="mute">Bảo mật</OpBadge>
@@ -192,22 +200,22 @@ export default function ProfilePage() {
         onTabChange={selectTab}
         tabsLabel="Các mục của hồ sơ"
       >
-        {tab === 'xac-minh' && (
+        {tab === 'verification' && (
           <OpPanel title="Xác minh danh tính">
             <KycVerification />
           </OpPanel>
         )}
-        {tab === 'tai-khoan' && (
+        {tab === 'payout' && (
           <OpPanel title="Tài khoản nhận tiền">
             <PayoutAccountForm owner="Investor" />
           </OpPanel>
         )}
-        {tab === 'ho-so' && (
+        {tab === 'party' && (
           <OpPanel title="Hồ sơ đối tác">
             <QueryView query={party}>{(p) => <PartyForm key={`${p.partyId}-${p.legalName}-${p.verificationStatus}`} party={p} />}</QueryView>
           </OpPanel>
         )}
-        {tab === 'bao-mat' && (
+        {tab === 'security' && (
           <div className="op-split">
             <div>
               <AccountSecuritySection fetchProfile />

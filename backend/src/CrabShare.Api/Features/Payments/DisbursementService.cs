@@ -2,6 +2,8 @@ using CrabShare.Api.Common.Auditing;
 using CrabShare.Api.Common.Auth;
 using CrabShare.Api.Common.Errors;
 using CrabShare.Api.Features.Batches;
+using CrabShare.Api.Features.Holding;
+using CrabShare.Api.Features.Sourcing;
 using CrabShare.Api.Infrastructure.Persistence;
 using CrabShare.Api.Infrastructure.Persistence.Entities;
 using Microsoft.EntityFrameworkCore;
@@ -78,9 +80,15 @@ public sealed class DisbursementService(AppDbContext db, ICurrentUser me, IAudit
         var response = await db.InTransactionAsync(async () =>
         {
             await audit.LockAsync(ct);
+            await db.Database.ExecuteSqlRawAsync(
+                "SELECT 1 FROM dbo.payment_record WITH (UPDLOCK, HOLDLOCK) WHERE payment_record_id = {0}",
+                [trancheId], ct);
             var (batch, tranche) = await LoadTrancheAsync(trancheId, ct);
             if (tranche.Status != "Requested")
                 throw new BusinessRuleException("tranche.not_requested", "Chỉ duyệt được đợt người nuôi đang xin giải ngân.");
+            if (await db.PaymentInstructions.AsNoTracking()
+                    .AnyAsync(i => i.TrancheId == tranche.PaymentRecordId && i.Status != "Failed", ct))
+                throw new ConflictException("tranche.already_released", "Đợt giải ngân này đã có lệnh chi hợp lệ.");
             var now = Now();
             // Điều kiện mốc có thể đã đổi từ lúc xin (ví dụ bằng chứng mới bị gắn cờ): kiểm tra lại, bỏ qua bước "đang Requested"
             if (await GateAsync(batch, tranche, now, ct, ignoreStatus: true) is { } reason)
@@ -171,17 +179,26 @@ public sealed class DisbursementService(AppDbContext db, ICurrentUser me, IAudit
                 "Blocked" => "Đợt này đã bị dừng chi.",
                 _ => $"Đợt đang ở trạng thái {tranche.Status}.",
             };
-        var previous = batch.DisbursementTranches.SingleOrDefault(t => t.TrancheNo == tranche.TrancheNo - 1);
+        var previous = batch.DisbursementTranches
+            .Where(t => t.TrancheNo < tranche.TrancheNo)
+            .OrderByDescending(t => t.TrancheNo)
+            .FirstOrDefault();
+        var earlierUnreleased = batch.DisbursementTranches
+            .Where(t => t.TrancheNo < tranche.TrancheNo && t.Status != "Released")
+            .OrderBy(t => t.TrancheNo)
+            .FirstOrDefault();
         if (tranche.MilestoneKind is { } kind)
         {
-            if (previous is not null && previous.Status != "Released")
-                return $"Mốc {previous.TrancheNo} chưa được giải ngân.";
+            if (earlierUnreleased is not null)
+                return $"Mốc {earlierUnreleased.TrancheNo} chưa được giải ngân.";
             return await MilestoneGateAsync(batch, tranche, kind, previous, now, ct);
         }
+        if (batch is { BatchMode: "P", HasHolding: true } && batch.IsCreditA1())
+            return "Mốc giải ngân không hợp lệ cho lô P nuôi hộp (thiếu loại mốc).";
         if (!DisbursableBatchStatuses.Contains(batch.Status))
             return "Lô không còn ở giai đoạn giải ngân.";
-        if (previous is not null && previous.Status != "Released")
-            return $"Đợt {previous.TrancheNo} chưa được giải ngân.";
+        if (earlierUnreleased is not null)
+            return $"Đợt {earlierUnreleased.TrancheNo} chưa được giải ngân.";
         if (tranche.PlannedDate is not { } planned)
             return "Chưa xác định ngày giải ngân (chờ mốc thực tế của lô).";
         if (planned > DateOnly.FromDateTime(now.ToOffset(Vietnam).DateTime))
@@ -191,9 +208,13 @@ public sealed class DisbursementService(AppDbContext db, ICurrentUser me, IAudit
                 ? null
                 : "Lô chưa chốt đủ vốn hoặc còn hợp đồng chưa đủ hai chữ ký.";
 
-        if (batch.StockedAt is null)
+        var fallbackStocked = batch.HasHolding
+            ? await HoldingStartPolicy.GetAuthoritativeStockedAtAsync(db, batch.BatchId, officialOnly: batch.IsCreditA1(), ct)
+              ?? (batch.IsCreditA1() ? null : batch.StockedAt)
+            : batch.StockedAt;
+        if (fallbackStocked is null)
             return "Chưa có bằng chứng thả giống (lô chưa ghi nhận thả giống).";
-        var since = previous?.ReleasedAt ?? batch.StockedAt;
+        var since = previous?.ReleasedAt ?? fallbackStocked;
         var evidence = await db.Evidences.AsNoTracking().Where(e => e.BatchId == batch.BatchId)
             .GroupBy(_ => 1)
             .Select(g => new
@@ -224,34 +245,53 @@ public sealed class DisbursementService(AppDbContext db, ICurrentUser me, IAudit
         if (batch.BatchMode != "P") return "Chỉ lô P giải ngân Chi phí chuẩn theo mốc (BR-144).";
         if (batch.LiquidationStartedAt is not null) return "Lô đang thanh lý sớm: các mốc chưa giải ngân đã dừng (BR-210).";
         if (!MilestoneBatchStatuses.Contains(batch.Status)) return "Lô không còn ở giai đoạn giải ngân theo mốc.";
+        var strictCreditA1 = batch.HasHolding && batch.IsCreditA1();
+        if (strictCreditA1 && kind == "Custom")
+            return "Kế hoạch mốc tuỳ chỉnh trước nghiệm thu không được phép mở chi trên lô P nuôi hộp (BL-02).";
+        if (strictCreditA1 && kind != "Receipt")
+        {
+            var unreleasedReceipt = batch.DisbursementTranches
+                .FirstOrDefault(t => t.MilestoneKind == "Receipt" && t.Status != "Released");
+            if (unreleasedReceipt is not null)
+                return $"Mốc {unreleasedReceipt.TrancheNo} (nhận cua) chưa được giải ngân.";
+        }
         switch (kind)
         {
             case "Receipt":
             {
-                if (await db.GoodsReceipts.AnyAsync(r => r.BatchId == batch.BatchId && (r.Status == "Inspecting" || r.Status == "PendingVerification" || r.Status == "Flagged"), ct))
-                    return "Còn phiếu nhận hàng đang kiểm đầu vào hoặc chờ duyệt từ xa.";
-                var funded = batch.FundedQuantity ?? batch.SeedQuantity;
-                var received = await db.CrabUnits.CountAsync(c => c.BatchId == batch.BatchId && c.ReplacesCrabUnitId == null
-                    && c.InventoryStatus != "PendingVerification" && c.InventoryStatus != "Returned", ct);
-                if (received < funded) return $"Mới nhận {received}/{funded} con được cấp vốn (BR-145).";
-                if (batch.HasHolding)
-                {
-                    // BR-106 & BR-145: chỉ tính đủ số con được cấp vốn (funded) đã thả hộp (Reason = "Stock") kèm ảnh;
-                    // con dự phòng mua sẵn để thả bù khi có cua chết vẫn đang ở trạng thái Received nên không chặn mốc 1.
-                    var stockedWithPhoto = await db.CrabUnits.CountAsync(c => c.BatchId == batch.BatchId
-                        && c.ReplacesCrabUnitId == null
-                        && c.InventoryStatus != "PendingVerification"
-                        && c.InventoryStatus != "Returned"
-                        && db.BoxAssignments.Any(a => a.CrabUnitId == c.CrabUnitId && a.Reason == "Stock" && a.EvidenceId != null), ct);
-                    var missing = Math.Max(0, funded - stockedWithPhoto);
-                    if (missing > 0) return $"Còn {missing} con chưa có ảnh thả cua (ảnh trong ứng dụng hoặc camera dàn) (BR-145).";
-                }
-                return null;
+                var (blocked, _) = await EvaluateReceiptGateAsync(batch, tranche, now, ct);
+                return blocked;
             }
             case "MidCycle":
             {
-                if (batch.StockedAt is not { } stocked) return "Lô chưa thả cua vào hộp.";
-                var from = DateOnly.FromDateTime(stocked.ToOffset(Vietnam).DateTime);
+                var stocked = batch.HasHolding
+                    ? (strictCreditA1
+                        ? await HoldingStartPolicy.GetAuthoritativeStockedAtAsync(db, batch.BatchId, officialOnly: true, ct)
+                        : await HoldingStartPolicy.GetAuthoritativeStockedAtAsync(db, batch.BatchId, officialOnly: false, ct) ?? batch.StockedAt)
+                    : batch.StockedAt;
+                if (stocked is not { } t0)
+                    return "Lô chưa có lượt thả cua hợp lệ vào hộp (không tính lượt tạm đã trả).";
+
+                DateTimeOffset? eligibleAt = null;
+                if (strictCreditA1)
+                {
+                    if (batch.CycleDays <= 0)
+                        return "Thiếu thông tin số ngày chu kỳ nuôi để xét điều kiện giữa vụ.";
+                    eligibleAt = HoldingStartPolicy.ComputeMidCycleEligibleAt(t0, batch.CycleDays)!.Value;
+                    if (now < eligibleAt.Value)
+                        return $"Chưa đủ nửa chu kỳ nuôi; có thể kiểm giữa vụ và xét mốc 2 từ {eligibleAt.Value.ToOffset(Vietnam):HH:mm 'ngày' dd/MM/yyyy}.";
+                }
+
+                var aliveInBatch = await db.CrabUnits.CountAsync(c =>
+                    c.BatchId == batch.BatchId &&
+                    c.InventoryStatus != "PendingVerification" &&
+                    c.InventoryStatus != "Dead" &&
+                    c.InventoryStatus != "Destroyed" &&
+                    c.InventoryStatus != "Returned", ct);
+                if (batch.HasHolding && aliveInBatch == 0)
+                    return "Không còn con cua sống nào đang lưu nuôi trong Lô; cần xử lý sự cố thay vì giải ngân giữa vụ.";
+
+                var from = DateOnly.FromDateTime(t0.ToOffset(Vietnam).DateTime);
                 var until = DateOnly.FromDateTime(now.ToOffset(Vietnam).DateTime).AddDays(-1);
                 if (until >= from)
                 {
@@ -262,12 +302,46 @@ public sealed class DisbursementService(AppDbContext db, ICurrentUser me, IAudit
                 }
                 var since = now.AddDays(-7);
                 var bare = await db.BoxAssignments.CountAsync(a => a.BatchId == batch.BatchId && a.LeftAt == null &&
-                    !db.DeviceImages.Any(i => i.SlotId == a.SlotId && i.CapturedAt >= since) &&
-                    !db.Evidences.Any(e => e.SlotId == a.SlotId && e.BatchId == batch.BatchId && e.ReviewStatus != "Flagged" && e.CapturedAt >= since), ct);
-                if (bare > 0) return $"Còn {bare} hộp chưa có ảnh thiết bị hoặc ảnh bằng chứng trong 7 ngày qua (BR-145).";
-                var visitedAfter = previous?.ReleasedAt ?? stocked;
-                if (!await db.SiteVisitReports.AnyAsync(r => r.BatchId == batch.BatchId && r.CreatedAt >= visitedAfter, ct))
-                    return "Chưa có biên bản thăm trại của Nhân viên kiểm phẩm được phân ngẫu nhiên (BR-233).";
+                    !db.DeviceImages.Any(i => i.SlotId == a.SlotId
+                        && (i.BatchId == null || i.BatchId == batch.BatchId)
+                        && i.CrabDetected != false
+                        && i.CapturedAt >= a.AssignedAt
+                        && i.CapturedAt >= since) &&
+                    !db.Evidences.Any(e => e.SlotId == a.SlotId
+                        && e.BatchId == batch.BatchId
+                        && (e.ReviewStatus == "Accepted" || e.ReviewStatus == "Watch")
+                        && e.EvidenceKind != "ScaleTicket"
+                        && e.EvidenceKind != "Mortality"
+                        && (e.BoxAssignmentId == null || e.BoxAssignmentId == a.InventoryRecordId)
+                        && (e.CapturedAt == null || e.CapturedAt >= a.AssignedAt)
+                        && e.CapturedAt >= since), ct);
+                if (bare > 0) return $"Còn {bare} hộp chưa có ảnh thiết bị hoặc ảnh bằng chứng hợp lệ trong 7 ngày qua (BR-145).";
+
+                if (await db.Evidences.AnyAsync(e => e.BatchId == batch.BatchId && e.ReviewStatus == "Flagged", ct))
+                    return "Lô đang có bằng chứng bị gắn cờ chờ Kiểm định viên xử lý trước khi giải ngân giữa vụ.";
+
+                var visitedAfter = previous?.ReleasedAt ?? t0;
+                if (eligibleAt is { } ea && ea > visitedAfter)
+                    visitedAfter = ea;
+
+                var latestAnomaly = await db.SiteVisitReports.AsNoTracking()
+                    .Where(r => r.BatchId == batch.BatchId
+                        && (r.VisitPurpose == "MidCycle" || (r.VisitPurpose == null && r.SiteVisitReceiptId == null))
+                        && (r.VisitOutcome == "Anomaly" || r.CrabsSeen == 0))
+                    .MaxAsync(r => (DateTimeOffset?)r.VisitedAt, ct);
+
+                var validVisitAt = await db.SiteVisitReports.AsNoTracking()
+                    .Where(r => r.BatchId == batch.BatchId
+                        && (r.VisitPurpose == "MidCycle" || (r.VisitPurpose == null && r.SiteVisitReceiptId == null))
+                        && (r.VisitOutcome == null || r.VisitOutcome == "Normal")
+                        && r.CrabsSeen > 0
+                        && r.VisitedAt >= visitedAfter
+                        && r.CreatedAt >= visitedAfter)
+                    .MaxAsync(r => (DateTimeOffset?)r.VisitedAt, ct);
+                if (validVisitAt is null)
+                    return "Chưa có biên bản thăm trại giữa vụ hợp lệ của Nhân viên kiểm phẩm được phân ngẫu nhiên (BR-233).";
+                if (latestAnomaly is { } anomAt && anomAt >= validVisitAt.Value)
+                    return "Biên bản thăm trại gần nhất ghi nhận bất thường (0 con); cần kiểm tra và lập lại biên bản đạt trước khi mở mốc giữa vụ.";
                 return null;
             }
             case "Settlement":
@@ -297,6 +371,178 @@ public sealed class DisbursementService(AppDbContext db, ICurrentUser me, IAudit
         return (batch, batch.DisbursementTranches.Single(t => t.PaymentRecordId == trancheId));
     }
 
+    private async Task<(string? BlockedReason, ReceiptMilestoneSummary Summary)> EvaluateReceiptGateAsync(
+        Batch batch, DisbursementTranche tranche, DateTimeOffset now, CancellationToken ct)
+    {
+        var openReceipts = await db.GoodsReceipts.CountAsync(r =>
+            r.BatchId == batch.BatchId &&
+            (r.Status == "Inspecting" || r.Status == "PendingVerification" || r.Status == "Flagged"), ct);
+
+        var funded = batch.FundedQuantity ?? batch.SeedQuantity;
+
+        // A: mã cua đã nghiệm thu chính thức trên các phiếu Completed (bao gồm cua đã chết sau khi nhận).
+        var acceptedIds = await db.CrabUnits.AsNoTracking()
+            .Where(c => c.BatchId == batch.BatchId
+                && c.ReplacesCrabUnitId == null
+                && c.InventoryStatus != "PendingVerification"
+                && c.InventoryStatus != "Returned"
+                && (c.GoodsReceiptId == null || db.GoodsReceipts.Any(r => r.SupplyRecordId == c.GoodsReceiptId && r.Status == "Completed")))
+            .Select(c => c.CrabUnitId)
+            .Distinct()
+            .ToListAsync(ct);
+
+        var stockPhotoSet = new HashSet<long>();
+        var approvedExceptionSet = new HashSet<long>();
+        var pendingExceptionCount = 0;
+
+        if (batch.HasHolding && acceptedIds.Count > 0)
+        {
+            // B: mã thuộc A có ảnh thả ban đầu (Stock) hợp lệ (không bị gắn cờ/bác bỏ, đúng mục đích Stocking/Restock và đúng lượt ở hộp nếu là ảnh thiết bị).
+            var stockIds = await db.BoxAssignments.AsNoTracking()
+                .Where(a => a.BatchId == batch.BatchId
+                    && acceptedIds.Contains(a.CrabUnitId)
+                    && a.Reason == "Stock"
+                    && a.LeaveReason != "Returned"
+                    && a.EvidenceId != null
+                    && db.Evidences.Any(e => e.EvidenceRecordId == a.EvidenceId
+                        && e.BatchId == batch.BatchId
+                        && (e.ReviewStatus == "Accepted" || e.ReviewStatus == "Watch")
+                        && (e.EvidenceKind == null || e.EvidenceKind == "Stocking" || e.EvidenceKind == "Restock")
+                        && (e.BoxAssignmentId == null || e.BoxAssignmentId == a.InventoryRecordId)
+                        && (e.Source != "FarmApi" || (e.CapturedAt != null && e.CapturedAt >= a.AssignedAt && (a.LeftAt == null || e.CapturedAt < a.LeftAt)))))
+                .Select(a => a.CrabUnitId)
+                .Distinct()
+                .ToListAsync(ct);
+            stockPhotoSet = [.. stockIds];
+
+            // C: mã thuộc A \ B có hồ sơ ngoại lệ chết thiếu ảnh thả đã được Admin duyệt (không đếm trùng với B).
+            var exRows = await db.IntakeExceptions.AsNoTracking()
+                .Where(e => e.BatchId == batch.BatchId && acceptedIds.Contains(e.CrabUnitId))
+                .Select(e => new { e.CrabUnitId, e.ReviewStatus })
+                .ToListAsync(ct);
+            foreach (var ex in exRows)
+            {
+                if (stockPhotoSet.Contains(ex.CrabUnitId)) continue;
+                if (ex.ReviewStatus == "Approved") approvedExceptionSet.Add(ex.CrabUnitId);
+                else if (ex.ReviewStatus == "PendingReview") pendingExceptionCount++;
+            }
+        }
+
+        var missingCount = batch.HasHolding
+            ? Math.Max(0, funded - stockPhotoSet.Count - approvedExceptionSet.Count)
+            : 0;
+
+        // Tổng hợp công nợ vựa của Lô cho màn Admin trước khi duyệt mốc 1.
+        var payables = await db.SupplierPayables.AsNoTracking()
+            .Where(p => p.BatchId == batch.BatchId)
+            .ToListAsync(ct);
+        var byVendor = new List<SupplierPayableTotalByVendor>();
+        var totalReductionVnd = 0L;
+        if (payables.Count > 0)
+        {
+            var payableIds = payables.Select(p => p.SupplyRecordId).ToList();
+            var supIds = payables.Select(p => p.SupplierPartyId).Distinct().ToList();
+            var supNames = await db.Parties.AsNoTracking().Where(p => supIds.Contains(p.PartyId))
+                .ToDictionaryAsync(p => p.PartyId, p => p.LegalName, ct);
+            var paidRows = await db.SupplierPayments.AsNoTracking()
+                .Where(p => payableIds.Contains(p.ParentSupplyRecordId) && p.ReviewStatus == "Verified")
+                .Select(p => new { p.ParentSupplyRecordId, p.AmountVnd })
+                .ToListAsync(ct);
+            var adjRows = await db.PayableAdjustments.AsNoTracking()
+                .Where(a => payableIds.Contains(a.ParentSupplyRecordId) && a.ReviewStatus == "Approved")
+                .Select(a => new { a.ParentSupplyRecordId, a.AdjustmentKind, a.AmountVnd })
+                .ToListAsync(ct);
+            totalReductionVnd = (long)adjRows.Where(a => a.AdjustmentKind == "CreditNoteReduction").Sum(a => a.AmountVnd ?? 0m);
+
+            byVendor = payables.GroupBy(p => p.SupplierPartyId).Select(g =>
+            {
+                var principal = (long)g.Sum(x => x.PrincipalAmountVnd);
+                var rem = g.Sum(x =>
+                {
+                    var pPrin = (long)x.PrincipalAmountVnd;
+                    var pVerified = (long)paidRows.Where(r => r.ParentSupplyRecordId == x.SupplyRecordId).Sum(r => r.AmountVnd ?? 0m);
+                    var pRev = (long)adjRows.Where(r => r.ParentSupplyRecordId == x.SupplyRecordId && r.AdjustmentKind == "PaymentReversal").Sum(r => r.AmountVnd ?? 0m);
+                    var pRed = (long)adjRows.Where(r => r.ParentSupplyRecordId == x.SupplyRecordId && r.AdjustmentKind == "CreditNoteReduction").Sum(r => r.AmountVnd ?? 0m);
+                    return Math.Max(0L, Math.Max(0L, pPrin - pRed) - Math.Max(0L, pVerified - pRev));
+                });
+                return new SupplierPayableTotalByVendor(g.Key, supNames.GetValueOrDefault(g.Key, $"#{g.Key}"), principal, rem);
+            }).OrderBy(x => x.SupplierName).ToList();
+        }
+        var totalPayableVnd = byVendor.Sum(v => v.PrincipalVnd);
+        var netPayableVnd = Math.Max(0L, totalPayableVnd - totalReductionVnd);
+        var (seedBudgetVnd, isIntakeComplete) = await CrabShare.Api.Features.Sourcing.SupplierPayableService.ComputeBatchSeedBudgetAsync(db, batch, ct);
+        var operatorOverageVnd = Math.Max(0L, netPayableVnd - seedBudgetVnd);
+        var underBudgetVnd = isIntakeComplete ? Math.Max(0L, seedBudgetVnd - netPayableVnd) : 0L;
+        var plannedRemainingAfterSeedVnd = Math.Max(0L, (long)tranche.PlannedAmount - seedBudgetVnd);
+        var opsPartVnd = batch.IsSingleSupplierV2()
+            ? plannedRemainingAfterSeedVnd
+            : Math.Max(0L, (long)tranche.PlannedAmount - totalPayableVnd);
+
+        var summary = new ReceiptMilestoneSummary(
+            funded,
+            acceptedIds.Count,
+            stockPhotoSet.Count,
+            approvedExceptionSet.Count,
+            pendingExceptionCount,
+            missingCount,
+            openReceipts,
+            totalPayableVnd,
+            opsPartVnd,
+            byVendor,
+            seedBudgetVnd,
+            netPayableVnd,
+            operatorOverageVnd,
+            underBudgetVnd,
+            plannedRemainingAfterSeedVnd,
+            !isIntakeComplete);
+
+        if (batch.IsSingleSupplierV2() && (batch.FundedQuantity is not > 0))
+            return ("Lô chưa chốt số con được cấp vốn hợp lệ để xét giải ngân.", summary);
+
+        if (openReceipts > 0)
+            return ("Còn phiếu nhận hàng đang kiểm đầu vào hoặc chờ duyệt từ xa.", summary);
+
+        if (batch.IsSingleSupplierV2())
+        {
+            var blockingPo = await db.ProcurementOrders.AsNoTracking()
+                .Where(p => p.BatchId == batch.BatchId && p.Status != "Cancelled")
+                .Select(p => new { p.ShortageIncidentStatus, p.ReplacementDueAt, p.LateDeliveryDueAt })
+                .ToListAsync(ct);
+            if (blockingPo.Any(p =>
+                p.ShortageIncidentStatus is "InfeasibleEscalated" or "Overdue" ||
+                (p.ShortageIncidentStatus == "WithinWindow" && p.ReplacementDueAt is { } rd && now > rd) ||
+                (p.ShortageIncidentStatus == "AdminLateApproved" && (p.LateDeliveryDueAt is null || now > p.LateDeliveryDueAt))))
+                return ("Đơn mua nguồn đang có sự cố thiếu hàng hoặc quá hạn giao bù chưa được xử lý.", summary);
+        }
+
+        if (batch.IsSingleSupplierV2() && acceptedIds.Count > funded)
+            return ($"Số con nghiệm thu ({acceptedIds.Count}) vượt số được cấp vốn ({funded}); cần đối soát trước khi giải ngân.", summary);
+        if (acceptedIds.Count < funded)
+            return ($"Mới nhận {acceptedIds.Count}/{funded} con được cấp vốn (BR-145).", summary);
+
+        if (batch.HasHolding)
+        {
+            if (stockPhotoSet.Count == 0)
+                return ("Chưa có lượt thả cua hợp lệ nào kèm ảnh vào hộp nuôi; cần xử lý sự cố thay vì mở mốc bằng hồ sơ chết.", summary);
+
+            var aliveInBatch = await db.CrabUnits.CountAsync(c =>
+                c.BatchId == batch.BatchId &&
+                c.InventoryStatus != "Dead" &&
+                c.InventoryStatus != "Destroyed" &&
+                c.InventoryStatus != "Returned", ct);
+            if (aliveInBatch == 0)
+                return ("Không còn con cua sống nào đang lưu nuôi; chuyển luồng xử lý sự cố, không mở mốc bằng ngoại lệ.", summary);
+
+            if (missingCount > 0)
+            {
+                var pendingNote = pendingExceptionCount > 0 ? $" (trong đó {pendingExceptionCount} hồ sơ ngoại lệ đang chờ Admin duyệt)" : "";
+                return ($"Còn {missingCount} con chưa có ảnh thả cua hoặc ngoại lệ được duyệt{pendingNote} (BR-145).", summary);
+            }
+        }
+
+        return (null, summary);
+    }
+
     private async Task<IReadOnlyList<TrancheResponse>> DescribeAsync(IEnumerable<Batch> batches, string[]? onlyStatuses, CancellationToken ct)
     {
         var list = batches.ToList();
@@ -308,15 +554,26 @@ public sealed class DisbursementService(AppDbContext db, ICurrentUser me, IAudit
         var now = clock.GetUtcNow();
         var rows = new List<TrancheResponse>();
         foreach (var batch in list)
-        foreach (var t in batch.DisbursementTranches.OrderBy(t => t.TrancheNo))
         {
-            if (onlyStatuses is not null && !onlyStatuses.Contains(t.Status)) continue;
-            var reason = await GateAsync(batch, t, now, ct);
-            var instruction = instructions.Where(i => i.TrancheId == t.PaymentRecordId).MaxBy(i => i.InstructionId);
-            rows.Add(new TrancheResponse(
-                t.PaymentRecordId, batch.BatchCode, batch.Title, batch.Operator.LegalName, t.TrancheNo, (long)t.PlannedAmount, t.PlannedDate,
-                t.UnlockCondition, t.Status, t.RequestedAt, t.ExplanationDeadline, t.ReleasedAt,
-                reason is null, reason, instruction?.InstructionId, instruction?.Status));
+            var authoritativeT0 = batch.HasHolding
+                ? await HoldingStartPolicy.GetAuthoritativeStockedAtAsync(db, batch.BatchId, officialOnly: batch.IsCreditA1(), ct)
+                  ?? (batch.IsCreditA1() ? null : batch.StockedAt)
+                : batch.StockedAt;
+            var midCycleEligibleAt = HoldingStartPolicy.ComputeMidCycleEligibleAt(authoritativeT0, batch.CycleDays);
+            foreach (var t in batch.DisbursementTranches.OrderBy(t => t.TrancheNo))
+            {
+                if (onlyStatuses is not null && !onlyStatuses.Contains(t.Status)) continue;
+                var reason = await GateAsync(batch, t, now, ct);
+                ReceiptMilestoneSummary? receiptSummary = null;
+                if (t.MilestoneKind == "Receipt")
+                    (_, receiptSummary) = await EvaluateReceiptGateAsync(batch, t, now, ct);
+                var instruction = instructions.Where(i => i.TrancheId == t.PaymentRecordId).MaxBy(i => i.InstructionId);
+                rows.Add(new TrancheResponse(
+                    t.PaymentRecordId, batch.BatchCode, batch.Title, batch.Operator.LegalName, t.TrancheNo, (long)t.PlannedAmount, t.PlannedDate,
+                    t.UnlockCondition, t.Status, t.RequestedAt, t.ExplanationDeadline, t.ReleasedAt,
+                    reason is null, reason, instruction?.InstructionId, instruction?.Status, receiptSummary,
+                    t.MilestoneKind, t.MilestoneName, authoritativeT0, midCycleEligibleAt));
+            }
         }
         return rows;
     }

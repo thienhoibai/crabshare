@@ -12,7 +12,7 @@ import '../widgets/investor_ui.dart';
 
 enum TodoKind { kyc, payment, contract, vote, settlement }
 
-/// Một việc nhà đầu tư cần làm tiếp, hiện ở đầu màn Tổng quan.
+/// Một việc nhà đầu tư cần làm tiếp, hiện ở đầu màn Trang chủ.
 class InvestorTodo {
   const InvestorTodo(this.kind, this.title, this.sub, {this.batchCode, this.settlementId});
   final TodoKind kind;

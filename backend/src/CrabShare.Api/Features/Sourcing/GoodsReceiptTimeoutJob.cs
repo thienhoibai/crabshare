@@ -41,16 +41,107 @@ public sealed class GoodsReceiptTimeoutService(AppDbContext db, PlatformParamete
             }
         ).ToListAsync(ct);
 
-        if (openReceipts.Count == 0) return 0;
-
         var ids = openReceipts.Select(r => r.SupplyRecordId).ToList();
-        var lastInspected = await db.QcInspections.AsNoTracking()
-            .Where(i => i.GoodsReceiptId != null && ids.Contains(i.GoodsReceiptId.Value))
-            .GroupBy(i => i.GoodsReceiptId!.Value)
-            .Select(g => new { ReceiptId = g.Key, LastAt = g.Max(x => x.InspectedAt) })
-            .ToDictionaryAsync(x => x.ReceiptId, x => x.LastAt, ct);
+        var lastInspected = ids.Count == 0
+            ? new Dictionary<long, DateTimeOffset>()
+            : await db.QcInspections.AsNoTracking()
+                .Where(i => i.GoodsReceiptId != null && ids.Contains(i.GoodsReceiptId.Value))
+                .GroupBy(i => i.GoodsReceiptId!.Value)
+                .Select(g => new { ReceiptId = g.Key, LastAt = g.Max(x => x.InspectedAt) })
+                .ToDictionaryAsync(x => x.ReceiptId, x => x.LastAt, ct);
 
         var alerted = 0;
+        var expiredProposals = await db.ProcurementOrders
+            .Where(p => p.PendingScheduleStatus == "PendingQcResponse" && p.PendingScheduleExpiresAt != null && p.PendingScheduleExpiresAt <= now)
+            .ToListAsync(ct);
+        if (expiredProposals.Count > 0)
+        {
+            var expiredPoIds = expiredProposals.Select(p => p.SupplyRecordId).ToList();
+            var expiredAssignments = await db.QcAssignments
+                .Where(a => a.TargetType == "ProcurementOrderReschedule" && expiredPoIds.Contains(a.TargetId) && a.Status == "Assigned")
+                .ToListAsync(ct);
+            foreach (var a in expiredAssignments)
+            {
+                a.ResponseStatus = "TimedOut";
+                a.RespondedAt = now;
+                a.Status = "Cancelled";
+                a.CompletedAt = now;
+                a.ChangeReason = "Hết hạn xác nhận đề nghị đổi lịch trước giờ hẹn";
+            }
+            foreach (var po in expiredProposals)
+            {
+                po.PendingScheduleStatus = "Expired";
+                po.PendingScheduleQcUserId = null;
+                po.UpdatedAt = now;
+            }
+            await db.SaveChangesAsync(ct);
+        }
+
+        var overdueOrders = await db.ProcurementOrders
+            .Where(p => p.SourcingTermsVersion == 2
+                && (p.ShortageIncidentStatus == "WithinWindow" || p.ShortageIncidentStatus == "AdminLateApproved"))
+            .ToListAsync(ct);
+        overdueOrders = overdueOrders
+            .Where(p =>
+            {
+                var effDue = SourcingService.ResolveEffectiveReplacementDueAt(p);
+                return p.ShortageIncidentStatus == "AdminLateApproved"
+                    ? effDue is null || effDue < now
+                    : effDue is { } due && due < now;
+            })
+            .ToList();
+        if (overdueOrders.Count > 0)
+        {
+            foreach (var po in overdueOrders)
+            {
+                var effectiveDue = SourcingService.ResolveEffectiveReplacementDueAt(po);
+                var poReceipts = await (
+                    from r in db.GoodsReceipts.AsNoTracking()
+                    join l in db.SupplyLots.AsNoTracking() on r.SupplyLotId equals l.SupplyRecordId
+                    where l.ProcurementOrderId == po.SupplyRecordId && r.Status != "Cancelled"
+                    select new { r.Status, r.AcceptedCount, r.IsReplacementDelivery, r.VerifiedDeliveredAt }
+                ).ToListAsync(ct);
+                var completedAccepted = poReceipts.Where(r => r.Status == "Completed").Sum(r => r.AcceptedCount);
+                var remainingShortage = Math.Max(0, po.Quantity - completedAccepted);
+                var onTimePendingCovered = poReceipts
+                    .Where(r => r.IsReplacementDelivery
+                        && (r.Status is "Inspecting" or "PendingVerification" or "Flagged")
+                        && effectiveDue is { } due
+                        && r.VerifiedDeliveredAt is { } vd && vd <= due)
+                    .Sum(r => r.AcceptedCount);
+                if (remainingShortage > 0 && onTimePendingCovered >= remainingShortage)
+                    continue;
+
+                po.ShortageIncidentStatus = "Overdue";
+                po.UpdatedAt = now;
+                await alerts.RaiseAsync(
+                    po.BatchId,
+                    AlertType.MilestoneDelay,
+                    AlertSeverity.High,
+                    $"Đơn mua {po.PoNo} đã quá hạn giao bù {po.ReplacementWindowHours ?? 24} giờ; cần Admin xử lý cho giao muộn có căn cứ hoặc chuyển luồng sự cố.",
+                    TimeSpan.FromHours(4),
+                    ct);
+                alerted++;
+            }
+            await db.SaveChangesAsync(ct);
+        }
+
+        var todayVn = DateOnly.FromDateTime(now.ToOffset(TimeSpan.FromHours(7)).DateTime);
+        var expiredAwaiting = await db.ProcurementOrders.AsNoTracking()
+            .Where(p => p.SourcingTermsVersion == 2 && p.Status == "AwaitingSchedule" && p.ExpectedDeliveryDate != null && p.ExpectedDeliveryDate < todayVn)
+            .ToListAsync(ct);
+        foreach (var expPo in expiredAwaiting)
+        {
+            await alerts.RaiseAsync(
+                expPo.BatchId,
+                AlertType.MilestoneDelay,
+                AlertSeverity.High,
+                $"Đơn mua {expPo.PoNo} đã quá ngày giao dự kiến ({expPo.ExpectedDeliveryDate:dd/MM/yyyy}) khi vẫn đang chờ đặt lịch; cần Trại giải trình dời lịch hoặc Admin xử lý.",
+                TimeSpan.FromHours(12),
+                ct);
+            alerted++;
+        }
+
         foreach (var r in openReceipts)
         {
             if (r.InspectionMode == "Remote" && r.Status == "PendingVerification")

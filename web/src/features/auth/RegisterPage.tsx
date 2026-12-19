@@ -76,7 +76,7 @@ export default function RegisterPage() {
 
   if (!role) {
     const activeSpeech = roleMetaFor(hoveredRole ?? 'Customer').speech
-    const loginHref = next ? `/dang-nhap?next=${encodeURIComponent(next)}` : '/dang-nhap'
+    const loginHref = next ? `/login?next=${encodeURIComponent(next)}` : '/login'
     return (
       <AuthLayout mode="register" narrow={false} heading="Đăng ký" mascotSpeech={activeSpeech}>
         <RoleWelcomePicker

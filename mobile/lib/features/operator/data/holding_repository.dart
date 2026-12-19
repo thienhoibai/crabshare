@@ -130,10 +130,22 @@ class BoxActions {
   // Ảnh vừa gửi: bước ghi lỗi mà người dùng bấm lại với cùng ảnh, cùng hộp thì không gửi ảnh lần hai (ảnh trùng sẽ bị gắn cờ).
   (CapturedPhoto, String, int)? _lastUpload;
 
-  Future<int> _photoId({required String batchCode, required String slotCode, required CapturedPhoto photo, required bool boxing}) async {
+  Future<int> _photoId({
+    required String batchCode,
+    required String slotCode,
+    required CapturedPhoto photo,
+    required bool boxing,
+    String? slotEventType,
+  }) async {
     final last = _lastUpload;
     if (last != null && identical(last.$1, photo) && last.$2 == slotCode) return last.$3;
-    final evidence = await _ref.read(evidenceRepositoryProvider).upload(batchCode: batchCode, slotCode: slotCode, photo: photo, boxing: boxing);
+    final evidence = await _ref.read(evidenceRepositoryProvider).upload(
+      batchCode: batchCode,
+      slotCode: slotCode,
+      photo: photo,
+      boxing: boxing,
+      slotEventType: slotEventType,
+    );
     _lastUpload = (photo, slotCode, evidence.id);
     return evidence.id;
   }
@@ -159,7 +171,13 @@ class BoxActions {
     required CapturedPhoto photo,
     String? note,
   }) async {
-    final evidenceId = await _photoId(batchCode: batchCode, slotCode: slotCode, photo: photo, boxing: false);
+    final evidenceId = await _photoId(
+      batchCode: batchCode,
+      slotCode: slotCode,
+      photo: photo,
+      boxing: false,
+      slotEventType: 'Mortality',
+    );
     await _ref.read(holdingRepositoryProvider).recordEvent(crabCode, eventType: 'Died', evidenceId: evidenceId, note: note);
     _refresh(batchCode);
   }

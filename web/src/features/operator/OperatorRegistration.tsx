@@ -1,4 +1,4 @@
-/* /dang-ky-ho-nuoi, /operator/register — Hồ sơ hộ nuôi (UC04):
+/* /register-operator, /operator/register — Hồ sơ hộ nuôi (UC04):
    Gộp hồ sơ xét duyệt, thông tin đối tác dùng chung (BR-001/003/005/013), giấy tờ ĐKKD, vị trí bản đồ và nhiều ảnh cơ sở vật chất (1–5 ảnh) vào một luồng duy nhất.
    Hỗ trợ đúng 2 loại hình: Hộ kinh doanh (Household) và Doanh nghiệp (Company) theo quy định VN 2026.
    GET/PUT /api/operators/me, POST /api/operators, POST /api/operators/me/submit,
@@ -20,7 +20,7 @@ import {
 import { refreshSession } from '../auth/authApi'
 import PartyVerificationGuide, { type OperatorGuideType } from '../auth/PartyVerificationGuide'
 import {
-  composeVnAddress, findVnProvince, isVnAddressComplete, parseVnAddress, useVnProvinces, vnWardLabel, VnAddressPicker, type VnAddressValue,
+  composeVnAddress, findVnProvince, isVnAddressComplete, parseVnAddress, useVnProvinceDirectory, vnWardLabel, VnAddressPicker, type VnAddressValue,
 } from '../../shared/party/VnAddressPicker'
 import { PartyDocumentFile } from '../../shared/party/PartyDocuments'
 import type { MapPosition } from '../../shared/party/LocationMap'
@@ -177,7 +177,7 @@ function InvestorRoleConflictBanner() {
         <b>Tài khoản Nhà đầu tư không thể đăng ký làm Chủ trại.</b> Theo quy định tách bạch pháp nhân và dòng tiền
         (Thông tư 25/2025/TT-NHNN), tài khoản Nhà đầu tư cá nhân và tài khoản Chủ trại (Hộ kinh doanh / Doanh nghiệp)
         phải là hai tài khoản riêng biệt. Vui lòng{' '}
-        <a className="op-link" href="/nha-dau-tu">quay lại Cổng nhà đầu tư</a>{' '}
+        <a className="op-link" href="/investor">quay lại Cổng nhà đầu tư</a>{' '}
         hoặc đăng xuất để đăng ký tài khoản riêng cho trại nuôi.
       </OpNote>
     </div>
@@ -200,7 +200,7 @@ function ApplicationForm({ app, party }: { app: OperatorResponse | null; party: 
     phone: localDraft?.phone || party.phone || '',
   })
   const [errors, setErrors] = useState<FormErrors>({})
-  const provinces = useVnProvinces()
+  const { provinces, isPending: provincesPending } = useVnProvinceDirectory()
   const [editedAddress, setEditedAddress] = useState<VnAddressValue | null>(() => localDraft?.address ?? null)
   const address = editedAddress ?? parseVnAddress(provinces, app?.farmAddress)
   const farmAddress = editedAddress
@@ -236,7 +236,7 @@ function ApplicationForm({ app, party }: { app: OperatorResponse | null; party: 
   const province = findVnProvince(provinces, address.provinceName)
   const addressReady = editedAddress
     ? isVnAddressComplete(provinces, address)
-    : Boolean(app?.farmAddress?.trim())
+    : Boolean(app?.farmAddress?.trim()) && !provincesPending
   const mapCenter: MapPosition =
     !editedAddress && initialPin
       ? initialPin
@@ -372,7 +372,7 @@ function ApplicationForm({ app, party }: { app: OperatorResponse | null; party: 
       if (farmPhotos.length > 0) setPendingPhotos([])
       if (businessCert) setBusinessCertFile(null)
       clearLocalDraft(party.partyId)
-      const goingToPortal = location.pathname === '/dang-ky-ho-nuoi'
+      const goingToPortal = location.pathname === '/register-operator'
       if (goingToPortal) setRedirecting(true)
       setConfirming(false)
       queryClient.setQueryData(['/api/operators/me', undefined], submitted)
@@ -386,7 +386,7 @@ function ApplicationForm({ app, party }: { app: OperatorResponse | null; party: 
       inFlightRef.current = false
     },
     onSettled: (_data, error) => {
-      if (error || location.pathname !== '/dang-ky-ho-nuoi') {
+      if (error || location.pathname !== '/register-operator') {
         inFlightRef.current = false
       }
       void queryClient.invalidateQueries()
@@ -1122,7 +1122,7 @@ export default function OperatorRegistration() {
     if (app && !isMember) void refreshSession().catch(() => {})
   }, [app, isMember])
 
-  if (location.pathname === '/dang-ky-ho-nuoi' && isMember && app && !app.canEdit) {
+  if (location.pathname === '/register-operator' && isMember && app && !app.canEdit) {
     return (
       <>
         <OpLoading label="Đang chuyển vào Cổng người nuôi…" />

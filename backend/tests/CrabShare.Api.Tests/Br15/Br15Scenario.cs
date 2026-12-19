@@ -11,6 +11,9 @@ namespace CrabShare.Api.Tests.Br15;
 /// <summary>Các bước dựng sẵn dùng chung cho test BR v1.5: bên thu mua, Lô P đang gọi vốn, vốn đã xác nhận, khách có địa chỉ giao.</summary>
 public static class Br15Scenario
 {
+    /// <summary>Đợt lưu nuôi dựng sẵn coi như đã nuôi đủ số ngày và đến hạn hôm nay, để bắt đầu thu hoạch không bị chặn vì sớm.</summary>
+    public const int HoldingDaysElapsed = 35;
+
     public const long CostPerCrab = 500_001;
 
     /// <summary>Ghi thẳng phiếu nhận đã kiểm xong và các con cua vừa nhận cho Lô kiểm thử (giá mua 250.000 đ/kg).</summary>
@@ -86,8 +89,7 @@ public static class Br15Scenario
         floorPricePerKg = floor, offtakeBuyerPartyId = buyerId, settlementBasis = "StandardCost",
         offers = new[]
         {
-            new { specCode = "FAT-L-SPECIAL", pricePerKg = 450_000L, conversionWeightG = 450, offeredQuantity = Math.Min(120, planned) },
-            new { specCode = "FAT-L-G1", pricePerKg = 420_000L, conversionWeightG = 450, offeredQuantity = Math.Min(120, planned) },
+            new { specCode = "FAT-L-G1", pricePerKg = 450_000L, conversionWeightG = 450, offeredQuantity = Math.Min(120, planned) },
             new { specCode = "FAT-M-G1", pricePerKg = 380_000L, conversionWeightG = 350, offeredQuantity = Math.Min(80, planned) },
         },
     };
@@ -115,6 +117,10 @@ public static class Br15Scenario
         using var client = farmer.Client(f);
         var created = await Br15Fixture.Body(await Br15Fixture.PostJson(client, "/api/batches", Terms(buyer)));
         var code = created.GetProperty("batchCode").GetString()!;
+        // Fixture dùng chung cho bộ test nền BR v1.5 (có MortalityReserve / Restock của lô lịch sử).
+        await using (var dbLegacy = f.OpenDb())
+            await dbLegacy.Batches.Where(b => b.BatchCode == code)
+                .ExecuteUpdateAsync(s => s.SetProperty(b => b.SourcingPolicy, "Legacy"));
         await Br15Fixture.Body(await client.PutAsJsonAsync($"/api/batches/{code}/cost-plan", CostPlan(), Br15Fixture.Json));
         await Br15Fixture.Body(await client.PostAsync($"/api/batches/{code}/submit", null));
         using var admin = f.Admin();
@@ -281,8 +287,8 @@ public static class Br15Scenario
         {
             db.HoldingOperations.Add(new HoldingOperation
             {
-                HoldingCode = $"HO{Guid.NewGuid():N}"[..12], BatchId = batch.BatchId, Method = "Hộp RAS", StockedAt = now,
-                ExpectedEndDate = DateOnly.FromDateTime(now.UtcDateTime.AddDays(35)), ResponsibleUserId = batch.Farmer.UserId, Status = "Active", CreatedAt = now,
+                HoldingCode = $"HO{Guid.NewGuid():N}"[..12], BatchId = batch.BatchId, Method = "Hộp RAS", StockedAt = now.AddDays(-HoldingDaysElapsed),
+                ExpectedEndDate = DateOnly.FromDateTime(now.ToOffset(TimeSpan.FromHours(7)).DateTime), ResponsibleUserId = batch.Farmer.UserId, Status = "Active", CreatedAt = now,
             });
             await db.Batches.Where(b => b.BatchId == batch.BatchId)
                 .ExecuteUpdateAsync(s => s.SetProperty(b => b.Status, "InProduction").SetProperty(b => b.StockedAt, now));

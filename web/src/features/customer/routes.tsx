@@ -1,4 +1,4 @@
-/* Các trang của cổng khách hàng (/khach/…). Menu ở shared/ui/console/nav.ts, khu "customer". */
+/* Các trang của cổng khách hàng (/customer/…). Menu ở shared/ui/console/nav.ts, khu "customer". */
 import { lazy } from 'react'
 import type { RouteObject } from 'react-router'
 import './customer-shopping.css'
@@ -15,14 +15,14 @@ const ProfilePage = lazy(() => import('./ProfilePage'))
 const NotificationsPage = lazy(() => import('./NotificationsPage'))
 
 export const customerRoutes: RouteObject[] = [
-  { path: '/khach', element: <MyOrdersPage /> },
-  { path: '/khach/lo', element: <BatchExplorePage customer /> },
-  { path: '/khach/mua-truc-tiep', element: <ResalePage /> },
-  { path: '/khach/lo/:code', element: <BatchPublicPage customer /> },
-  { path: '/khach/dat-truoc/:code', element: <PreorderBuilderPage /> },
-  { path: '/khach/don/:orderNo', element: <OrderDetailPage /> },
-  { path: '/khach/giao-hang', element: <DeliveriesPage /> },
-  { path: '/khach/dia-diem', element: <SitesPage /> },
-  { path: '/khach/ho-so', element: <ProfilePage /> },
-  { path: '/khach/thong-bao', element: <NotificationsPage /> },
+  { path: '/customer', element: <MyOrdersPage /> },
+  { path: '/customer/batches', element: <BatchExplorePage customer /> },
+  { path: '/customer/direct-sales', element: <ResalePage /> },
+  { path: '/customer/batches/:code', element: <BatchPublicPage customer /> },
+  { path: '/customer/preorders/:code', element: <PreorderBuilderPage /> },
+  { path: '/customer/orders/:orderNo', element: <OrderDetailPage /> },
+  { path: '/customer/deliveries', element: <DeliveriesPage /> },
+  { path: '/customer/sites', element: <SitesPage /> },
+  { path: '/customer/profile', element: <ProfilePage /> },
+  { path: '/customer/notifications', element: <NotificationsPage /> },
 ]

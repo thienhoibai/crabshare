@@ -20,10 +20,10 @@ test('đếm việc theo loại và gom thành nhóm, mỗi hàng dẫn tới đ
 
   // Bốn ô đếm; mỗi con số là liên kết tới danh sách của loại việc đó. Hai việc xác nhận lần hai cùng dẫn về trang phân hạng.
   const counts: [label: string, count: string, href: string][] = [
-    ['Kiểm đầu vào', '1', '/qc/kiem-dau-vao'],
-    ['Duyệt phân hạng', '1', '/qc/phan-hang'],
-    ['Xác nhận lần hai', '2', '/qc/phan-hang'],
-    ['Thăm trại giữa vụ', '1', '/qc/tham-trai'],
+    ['Kiểm đầu vào', '1', '/qc/incoming'],
+    ['Duyệt phân hạng', '1', '/qc/grading'],
+    ['Xác nhận lần hai', '2', '/qc/grading'],
+    ['Thăm trại giữa vụ', '1', '/qc/site-visits'],
   ]
   for (const [label, count, href] of counts) {
     const link = valueOf(main, label).getByRole('link')
@@ -33,7 +33,7 @@ test('đếm việc theo loại và gom thành nhóm, mỗi hàng dẫn tới đ
 
   // Kiểm đầu vào: việc chỉ mang id phiếu, trang tra số phiếu qua danh sách phiếu nhận của Lô (bỏ qua phiếu người khác đã kiểm xong).
   const incoming = main.getByRole('link', { name: new RegExp(receipt.receiptNo) })
-  await expect(incoming).toHaveAttribute('href', `/qc/kiem-dau-vao/${receipt.receiptNo}?lo=${batchIncoming.batchCode}`)
+  await expect(incoming).toHaveAttribute('href', `/qc/incoming/${receipt.receiptNo}?batch=${batchIncoming.batchCode}`)
   await expect(incoming).toContainText(`Lô ${batchIncoming.batchCode} · ${batchIncoming.title}`)
   await expect(incoming).toContainText('3 / 20 con')
   await expect(incoming).toContainText('Loại 1')
@@ -41,19 +41,19 @@ test('đếm việc theo loại và gom thành nhóm, mỗi hàng dẫn tới đ
 
   // Duyệt phân hạng: mỗi Lô một buổi đo.
   const grading = main.getByRole('link', { name: new RegExp(batchGrading.batchCode) })
-  await expect(grading).toHaveAttribute('href', `/qc/phan-hang/${batchGrading.batchCode}`)
+  await expect(grading).toHaveAttribute('href', `/qc/grading/${batchGrading.batchCode}`)
   await expect(grading).toContainText(batchGrading.title)
   await expect(grading).toContainText('Cua thịt vỗ béo · 5 chưa đo · 3 đã duyệt')
   await expect(grading).toContainText('3 con chờ duyệt')
 
   // Xác nhận lần hai: mỗi con bị giữ lại là một việc, hai việc của cùng một Lô gom thành một hàng.
   const second = main.getByRole('link', { name: new RegExp(batchSecond.batchCode) })
-  await expect(second).toHaveAttribute('href', `/qc/phan-hang/${batchSecond.batchCode}`)
+  await expect(second).toHaveAttribute('href', `/qc/grading/${batchSecond.batchCode}`)
   await expect(second).toContainText('2 con chờ xác nhận')
 
   // Thăm trại giữa vụ: dẫn tới biên bản của đúng việc được phân.
   const visit = main.getByRole('link', { name: new RegExp(batchVisit.batchCode) })
-  await expect(visit).toHaveAttribute('href', `/qc/tham-trai/${taskVisit.assignmentId}`)
+  await expect(visit).toHaveAttribute('href', `/qc/site-visits/${taskVisit.assignmentId}`)
   await expect(visit).toContainText(`Người nuôi: ${batchVisit.executorName}`)
 
   // Loại việc chưa có trang làm việc trên web nằm trong phần gấp lại, không có liên kết.
@@ -68,10 +68,10 @@ test('đếm việc theo loại và gom thành nhóm, mỗi hàng dẫn tới đ
 })
 
 const ROWS: { what: string; row: string; url: string; heading: string }[] = [
-  { what: 'phiếu nhận hàng', row: receipt.receiptNo, url: `/qc/kiem-dau-vao/${receipt.receiptNo}?lo=${batchIncoming.batchCode}`, heading: receipt.receiptNo },
-  { what: 'buổi đo của Lô', row: batchGrading.batchCode, url: `/qc/phan-hang/${batchGrading.batchCode}`, heading: batchGrading.title },
-  { what: 'con chờ xác nhận lần hai', row: batchSecond.batchCode, url: `/qc/phan-hang/${batchSecond.batchCode}`, heading: batchSecond.title },
-  { what: 'lần thăm trại', row: batchVisit.batchCode, url: `/qc/tham-trai/${taskVisit.assignmentId}`, heading: batchVisit.title },
+  { what: 'phiếu nhận hàng', row: receipt.receiptNo, url: `/qc/incoming/${receipt.receiptNo}?batch=${batchIncoming.batchCode}`, heading: receipt.receiptNo },
+  { what: 'buổi đo của Lô', row: batchGrading.batchCode, url: `/qc/grading/${batchGrading.batchCode}`, heading: batchGrading.title },
+  { what: 'con chờ xác nhận lần hai', row: batchSecond.batchCode, url: `/qc/grading/${batchSecond.batchCode}`, heading: batchSecond.title },
+  { what: 'lần thăm trại', row: batchVisit.batchCode, url: `/qc/site-visits/${taskVisit.assignmentId}`, heading: batchVisit.title },
 ]
 
 for (const { what, row, url, heading } of ROWS) {
@@ -114,7 +114,7 @@ test('nhiều phiếu của cùng một Lô khớp lần lượt với từng vi
   // Việc mới nhất trước: phiếu thứ hai rồi tới phiếu đầu.
   const rows = main.getByRole('link', { name: /^GR/ })
   await expect(rows).toHaveText([new RegExp(nextReceipt.receiptNo), new RegExp(receipt.receiptNo)])
-  await expect(rows.first()).toHaveAttribute('href', `/qc/kiem-dau-vao/${nextReceipt.receiptNo}?lo=${batchIncoming.batchCode}`)
+  await expect(rows.first()).toHaveAttribute('href', `/qc/incoming/${nextReceipt.receiptNo}?batch=${batchIncoming.batchCode}`)
   await expect(rows.first()).toContainText('0 / 12 con')
   await expect(rows.first()).not.toContainText('Loại')
   // Một Lô chỉ gọi danh sách phiếu nhận một lần dù có ba việc.
@@ -163,4 +163,135 @@ test('việc mới được phân tự hiện sau một phút, không cần tả
   await expect(main.getByRole('link', { name: new RegExp(batchVisit.batchCode) })).toBeVisible()
   await expect(valueOf(main, 'Thăm trại giữa vụ').getByRole('link')).toHaveText('1')
   expect(api.sent('GET', '/api/qc/tasks')).toHaveLength(2)
+})
+
+test('lịch kiểm đơn mua nguồn V2 hiển thị trước khi có phiếu nhận và cho phép Nhận lịch hoặc Từ chối kèm lý do', async ({ page, api }) => {
+  const poScheduleTask: QcTaskResponse = {
+    assignmentId: 555,
+    kind: 'IncomingInspection',
+    batchCode: batchIncoming.batchCode,
+    targetType: 'ProcurementOrder',
+    targetId: 99,
+    assignedAt: hoursAgo(0.5),
+    poNo: 'PO-V2-01',
+    scheduledDate: '2026-12-20',
+    scheduledSlotCode: 'S08_10',
+    scheduledSlotLabel: '08:00–10:00',
+    scheduleVersion: 1,
+    schedulePurpose: 'Initial',
+    responseStatus: 'Pending',
+    expectedCount: 40,
+    supplierName: 'Vựa cua Long Bình',
+    inspectionMode: 'OnSite',
+    location: taskIncoming.location,
+    responseDueAt: new Date(Date.now() + 2 * 3600 * 1000).toISOString(),
+    attemptNo: 2,
+    maxAutoAttempts: 3,
+  }
+  api.get('/api/qc/tasks', [poScheduleTask])
+  api.get(`/api/batches/${batchIncoming.batchCode}/goods-receipts`, [])
+  let currentResponse = 'Pending'
+  api.post('/api/qc/assignments/555/respond', (call) => {
+    const body = call.body as { decision: string; scheduleVersion: number; reason?: string }
+    currentResponse = body.decision === 'Accept' ? 'Accepted' : 'Declined'
+    return {
+      assignmentId: 555,
+      poNo: 'PO-V2-01',
+      decision: body.decision,
+      scheduleVersion: body.scheduleVersion,
+      scheduleStatus: body.decision === 'Accept' ? 'Confirmed' : 'PendingQcResponse',
+    }
+  })
+
+  await page.goto('/qc')
+  const main = page.getByRole('main')
+  await expect(main.getByText('PO-V2-01')).toBeVisible()
+  await expect(main.getByText('Lượt 2/3')).toBeVisible()
+  await expect(main.getByText(/Hạn phản hồi trước/)).toBeVisible()
+  await expect(main.getByText(/08:00–10:00/)).toBeVisible()
+  await expect(main.getByText(/Dự kiến 40 con/)).toBeVisible()
+
+  await main.getByRole('button', { name: 'Từ chối' }).click()
+  const declineDialog = page.getByRole('dialog', { name: 'Từ chối lịch kiểm đầu vào' })
+  await declineDialog.getByLabel('Lý do từ chối lịch').fill('Bận kiểm trạm khác')
+  await declineDialog.getByRole('button', { name: 'Xác nhận từ chối' }).click()
+  await expect.poll(() => api.sent('POST', '/api/qc/assignments/555/respond').length).toBe(1)
+  expect(api.sent('POST', '/api/qc/assignments/555/respond')[0]?.body).toEqual({
+    decision: 'Decline',
+    scheduleVersion: 1,
+    reason: 'Bận kiểm trạm khác',
+  })
+
+  // Trường hợp QC bấm Nhận lịch
+  await main.getByRole('button', { name: 'Nhận lịch' }).click()
+  await expect.poll(() => api.sent('POST', '/api/qc/assignments/555/respond').length).toBe(2)
+  expect(api.sent('POST', '/api/qc/assignments/555/respond')[1]?.body).toEqual({
+    decision: 'Accept',
+    scheduleVersion: 1,
+  })
+  expect(currentResponse).toBe('Accepted')
+})
+
+test('lịch đã nhận hiện nút check-in có mặt tại trại và đề nghị đổi lịch hiển thị lịch cũ + lý do', async ({ page, api }) => {
+  const acceptedTask: QcTaskResponse = {
+    assignmentId: 556,
+    kind: 'IncomingInspection',
+    batchCode: batchIncoming.batchCode,
+    targetType: 'ProcurementOrder',
+    targetId: 100,
+    assignedAt: hoursAgo(1),
+    poNo: 'PO-V2-02',
+    scheduledDate: '2026-12-20',
+    scheduledSlotCode: 'S08_10',
+    scheduledSlotLabel: '08:00–10:00',
+    scheduleVersion: 1,
+    schedulePurpose: 'Initial',
+    responseStatus: 'Accepted',
+    expectedCount: 40,
+    supplierName: 'Vựa cua Long Bình',
+    inspectionMode: 'OnSite',
+    location: taskIncoming.location,
+  }
+  const rescheduleTask: QcTaskResponse = {
+    assignmentId: 557,
+    kind: 'IncomingInspection',
+    batchCode: batchIncoming.batchCode,
+    targetType: 'ProcurementOrderReschedule',
+    targetId: 101,
+    assignedAt: hoursAgo(0.2),
+    poNo: 'PO-V2-03',
+    scheduledDate: '2026-12-21',
+    scheduledSlotCode: 'S14_16',
+    scheduledSlotLabel: '14:00–16:00',
+    scheduleVersion: 2,
+    schedulePurpose: 'Initial',
+    responseStatus: 'Pending',
+    expectedCount: 40,
+    supplierName: 'Vựa cua Long Bình',
+    inspectionMode: 'OnSite',
+    previousScheduledDate: '2026-12-20',
+    previousScheduledSlotLabel: '08:00–10:00',
+    rescheduleReason: 'Xe vận chuyển giao trễ',
+    location: taskIncoming.location,
+  }
+  api.get('/api/qc/tasks', [acceptedTask, rescheduleTask])
+  api.get(`/api/batches/${batchIncoming.batchCode}/goods-receipts`, [])
+  api.post('/api/qc/assignments/556/check-in', { assignmentId: 556, poNo: 'PO-V2-02', arrivedAt: '2026-12-20T01:00:00Z' })
+  api.post('/api/qc/assignments/557/respond', { assignmentId: 557, poNo: 'PO-V2-03', decision: 'Accept', scheduleVersion: 3, scheduleStatus: 'Confirmed' })
+
+  await page.goto('/qc')
+  const main = page.getByRole('main')
+  await expect(main.getByText(/Đề nghị đổi lịch/)).toBeVisible()
+  await expect(main.getByText(/Lịch cũ: 20\/12\/2026 08:00–10:00/)).toBeVisible()
+  await expect(main.getByText(/Lý do đổi: Xe vận chuyển giao trễ/)).toBeVisible()
+
+  await main.getByRole('button', { name: 'Xác nhận có mặt tại trại' }).click()
+  await expect.poll(() => api.sent('POST', '/api/qc/assignments/556/check-in').length).toBe(1)
+
+  await main.getByRole('button', { name: 'Nhận lịch mới' }).click()
+  await expect.poll(() => api.sent('POST', '/api/qc/assignments/557/respond').length).toBe(1)
+  expect(api.sent('POST', '/api/qc/assignments/557/respond')[0]?.body).toEqual({
+    decision: 'Accept',
+    scheduleVersion: 2,
+  })
 })

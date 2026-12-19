@@ -38,10 +38,10 @@ export interface AreaConfig {
 }
 
 export const PROFILE_PATHS: Record<Area, string> = {
-  customer: '/khach/ho-so',
-  investor: '/nha-dau-tu/ho-so',
+  customer: '/customer/profile',
+  investor: '/investor/profile',
   operator: '/operator/profile',
-  qc: '/qc/ho-so',
+  qc: '/qc/profile',
   admin: '/admin/profile',
 }
 
@@ -100,14 +100,14 @@ export const AREAS: Record<Area, AreaConfig> = {
         label: 'Việc được giao',
         items: [
           { href: '/qc', icon: ClipboardList, label: 'Tất cả việc', short: 'Việc', tab: true },
-          { href: '/qc/kiem-dau-vao', icon: ClipboardCheck, label: 'Kiểm đầu vào', short: 'Đầu vào', tab: true },
-          { href: '/qc/phan-hang', icon: Ruler, label: 'Duyệt phân hạng', short: 'Phân hạng', tab: true },
-          { href: '/qc/tham-trai', icon: MapPin, label: 'Thăm trại giữa vụ', short: 'Thăm trại', tab: true },
+          { href: '/qc/incoming', icon: ClipboardCheck, label: 'Kiểm đầu vào', short: 'Đầu vào', tab: true },
+          { href: '/qc/grading', icon: Ruler, label: 'Duyệt phân hạng', short: 'Phân hạng', tab: true },
+          { href: '/qc/site-visits', icon: MapPin, label: 'Thăm trại giữa vụ', short: 'Thăm trại', tab: true },
         ],
       },
       {
         label: 'Tra cứu',
-        items: [{ href: '/qc/chuan', icon: ScrollText, label: 'Chuẩn phân hạng' }],
+        items: [{ href: '/qc/standards', icon: ScrollText, label: 'Chuẩn phân hạng' }],
       },
     ],
   },
@@ -147,52 +147,52 @@ export const AREAS: Record<Area, AreaConfig> = {
   },
 
   investor: {
-    home: '/nha-dau-tu',
+    home: '/investor',
     title: 'Nhà đầu tư',
     menuLabel: 'Menu Nhà đầu tư',
     roles: ['Investor'],
-    bell: '/nha-dau-tu/thong-bao',
+    bell: '/investor/notifications',
     groups: [
       {
         label: 'Góp vốn',
         items: [
-          { href: '/nha-dau-tu', icon: Home, label: 'Tổng quan', tab: true },
-          { href: '/nha-dau-tu/lo', icon: Sprout, label: 'Lô đang gọi vốn', short: 'Gọi vốn', tab: true },
-          { href: '/nha-dau-tu/danh-muc', icon: Package, label: 'Lô tôi đã góp', short: 'Lô đã góp', tab: true },
-          { href: '/nha-dau-tu/bieu-quyet', icon: Vote, label: 'Biểu quyết' },
+          { href: '/investor', icon: Home, label: 'Tổng quan', tab: true },
+          { href: '/investor/batches', icon: Sprout, label: 'Lô đang gọi vốn', short: 'Gọi vốn', tab: true },
+          { href: '/investor/portfolio', icon: Package, label: 'Lô tôi đã góp', short: 'Lô đã góp', tab: true },
+          { href: '/investor/decisions', icon: Vote, label: 'Biểu quyết' },
         ],
       },
       {
         label: 'Giấy tờ và tiền',
         items: [
-          { href: '/nha-dau-tu/hop-dong', icon: FileSignature, label: 'Hợp đồng' },
-          { href: '/nha-dau-tu/quyet-toan', icon: Receipt, label: 'Quyết toán', tab: true },
-          { href: '/nha-dau-tu/thong-bao', icon: BellRing, label: 'Thông báo' },
+          { href: '/investor/contracts', icon: FileSignature, label: 'Hợp đồng' },
+          { href: '/investor/settlements', icon: Receipt, label: 'Quyết toán', tab: true },
+          { href: '/investor/notifications', icon: BellRing, label: 'Thông báo' },
         ],
       },
     ],
   },
 
   customer: {
-    home: '/khach',
+    home: '/customer',
     title: 'Khách hàng',
     menuLabel: 'Menu Khách hàng',
     roles: ['Customer'],
-    bell: '/khach/thong-bao',
+    bell: '/customer/notifications',
     groups: [
       {
         label: 'Đặt trước',
         items: [
-          { href: '/khach', icon: ShoppingBag, label: 'Đơn của tôi', short: 'Đơn', tab: true },
-          { href: '/khach/lo', icon: Sprout, label: 'Lô nhận đặt trước', short: 'Đặt trước', tab: true },
-          { href: '/khach/mua-truc-tiep', icon: ShoppingBag, label: 'Mua trực tiếp' },
-          { href: '/khach/giao-hang', icon: Truck, label: 'Giao hàng', tab: true },
+          { href: '/customer', icon: ShoppingBag, label: 'Đơn của tôi', short: 'Đơn', tab: true },
+          { href: '/customer/batches', icon: Sprout, label: 'Lô nhận đặt trước', short: 'Đặt trước', tab: true },
+          { href: '/customer/direct-sales', icon: ShoppingBag, label: 'Mua trực tiếp' },
+          { href: '/customer/deliveries', icon: Truck, label: 'Giao hàng', tab: true },
         ],
       },
       {
         label: 'Tài khoản',
         items: [
-          { href: '/khach/dia-diem', icon: MapPin, label: 'Địa điểm nhận hàng' },
+          { href: '/customer/sites', icon: MapPin, label: 'Địa điểm nhận hàng' },
         ],
       },
     ],

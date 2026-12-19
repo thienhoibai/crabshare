@@ -20,7 +20,7 @@ export function ContributionsTab({ detail }: { detail: PortfolioDetail }) {
       key: 'contract', header: 'Hợp đồng', cell: (c) => (c.contractNo
         ? <span className="op-inline"><span className="op-mono">{c.contractNo}</span><StatusBadge kind="contract" value={c.contractStatus} /></span>
         // Hợp đồng chỉ lập được khi Lô còn gọi vốn: lúc đó dẫn về bước hợp đồng của luồng góp vốn.
-        : b.status === 'Funding' ? <a className="op-link" href={`${contributeHref(b.code)}?buoc=hop-dong`}>Lập hợp đồng</a> : <span className="rd-muted">Chưa lập</span>),
+        : b.status === 'Funding' ? <a className="op-link" href={`${contributeHref(b.code)}?step=contract`}>Lập hợp đồng</a> : <span className="rd-muted">Chưa lập</span>),
     },
   ]
   // Hai truy vấn này đã được phần đầu trang gọi nên lấy từ bộ nhớ đệm.
@@ -57,7 +57,7 @@ export function ContributionsTab({ detail }: { detail: PortfolioDetail }) {
           { label: 'Ngày thả cua', value: formatDate(b.stockedAt) },
           { label: 'Ngày nuôi', value: b.dayOfCycle !== null ? `${b.dayOfCycle} / ${b.cycleDays}` : null },
           { label: 'Thu hoạch theo kế hoạch', value: formatDate(b.expectedHarvestDate) },
-          { label: 'Đã thả bù', value: progress.data?.restockedCrabs },
+          ...(progress.data?.restockedCrabs ? [{ label: 'Đã thả bù', value: progress.data.restockedCrabs }] : []),
           { label: 'Đã phân hạng', value: progress.data?.gradedCrabs },
         ]} />
       </OpMore>

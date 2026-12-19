@@ -188,4 +188,44 @@ void main() {
     expect(find.byType(CrabForm), findsNothing);
     expect(find.text('Hoàn tất phiếu'), findsNothing);
   });
+
+  testWidgets('V2 receipt with null declaredWeightKg hides 0 kg and manual mode uploads scale photo + reason', (tester) async {
+    final repo = FakeIncomingRepository(
+      GoodsReceipt.fromJson(receiptJson(declaredWeightKg: null)),
+    );
+    final taskRepo = FakeTaskRepository(const [], crabType: 'RoeCrab', sourcingTermsVersion: 2);
+    await pumpQc(tester, _page, [
+      qcTaskRepositoryProvider.overrideWithValue(taskRepo),
+      incomingRepositoryProvider.overrideWithValue(repo),
+    ]);
+
+    await tester.ensureVisible(find.text('Lô nguồn'));
+    await tester.tap(find.text('Lô nguồn'));
+    await tester.pumpAndSettle();
+    expect(find.text('Thực giao'), findsOneWidget);
+    expect(find.textContaining('0 kg'), findsNothing);
+
+    await tester.ensureVisible(find.widgetWithText(TextField, 'Khối lượng'));
+    await tester.enterText(find.widgetWithText(TextField, 'Khối lượng'), '410');
+    await tester.pump();
+    // Thiếu ảnh & lý do cân ngoài -> nút Ghi · đạt đang khoá
+    expect(tester.widget<FilledButton>(find.widgetWithText(FilledButton, 'Ghi · đạt')).onPressed, isNull);
+
+    await tester.ensureVisible(find.text('Chụp ảnh cân ngoài (bắt buộc khi nhập tay)'));
+    await tester.tap(find.text('Chụp ảnh cân ngoài (bắt buộc khi nhập tay)'));
+    await tester.pumpAndSettle();
+    await tester.enterText(find.widgetWithText(TextField, 'Lý do dùng cân ngoài *'), 'Mất điện trạm GradeAI');
+    await tester.pump();
+
+    await tester.ensureVisible(find.text('Ghi · đạt'));
+    await tester.pumpAndSettle();
+    expect(tester.widget<FilledButton>(find.widgetWithText(FilledButton, 'Ghi · đạt')).onPressed, isNotNull);
+    await tester.tap(find.text('Ghi · đạt'));
+    await tester.pumpAndSettle();
+
+    expect(repo.uploadedScale, ['GR0000000001']);
+    expect(repo.inspected.single.intakeEvidenceId, 901);
+    expect(repo.inspected.single.externalScaleReason, 'Mất điện trạm GradeAI');
+    expect(tester.takeException(), isNull);
+  });
 }

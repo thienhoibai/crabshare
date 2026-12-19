@@ -1,4 +1,4 @@
-/* /nha-dau-tu/hop-dong — Hợp đồng của các khoản góp của tôi (GET /api/me/contracts): trạng thái, xem và tải PDF (GET /api/contracts/{id}/file),
+/* /investor/contracts — Hợp đồng của các khoản góp của tôi (GET /api/me/contracts): trạng thái, xem và tải PDF (GET /api/contracts/{id}/file),
    ký số khi mình chưa ký (POST /api/contracts/{id}/sign), bên nào ký trước cũng được. Hợp đồng đang mở chọn bằng ?id=; chưa chọn thì mở hợp đồng đang chờ tôi ký. */
 import { useSearchParams } from 'react-router'
 import { Download } from '../../shared/ui/icons'
@@ -28,7 +28,7 @@ export default function ContractsPage() {
 
       <QueryView query={list}>
         {(rows) => rows.length === 0 ? (
-          <OpEmpty title="Bạn chưa có hợp đồng nào"><a className="rd-btn rd-btn--primary" href="/nha-dau-tu/lo">Xem Lô đang gọi vốn</a></OpEmpty>
+          <OpEmpty title="Bạn chưa có hợp đồng nào"><a className="rd-btn rd-btn--primary" href="/investor/batches">Xem Lô đang gọi vốn</a></OpEmpty>
         ) : (
           <OpPanel>
             <OpTable

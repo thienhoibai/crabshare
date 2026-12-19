@@ -1,4 +1,4 @@
-/* /nha-dau-tu/thong-bao — Thông báo của nhà đầu tư (GET /api/me/notifications?page=&pageSize=): tiền về, hợp đồng đủ chữ ký, nhật ký nuôi mới,
+/* /investor/notifications — Thông báo của nhà đầu tư (GET /api/me/notifications?page=&pageSize=): tiền về, hợp đồng đủ chữ ký, nhật ký nuôi mới,
    cảnh báo vận hành, quyết toán công bố, chi trả xong. Máy chủ không lưu mốc đã đọc nên trang chỉ liệt kê theo thời gian. */
 import { useState } from 'react'
 import { BellRing, ChevronLeft, ChevronRight, FileSignature, HandCoins, NotebookPen, Receipt, Wallet, type LucideIcon } from '../../shared/ui/icons'
@@ -43,8 +43,8 @@ export default function NotificationsPage() {
                           <b>{n.title}{n.amount !== null ? `: ${formatVnd(n.amount)}` : ''}</b>
                           <p>{n.body}</p>
                           {n.canOpenPortfolio && <a className="op-link" href={portfolioHref(n.batchCode,
-                            n.type === 'SettlementPublished' || n.type === 'PayoutSucceeded' ? 'quyet-toan'
-                              : n.type === 'ProductionReceived' || n.type === 'AlertRaised' ? 'nhat-trinh' : undefined)}>Mở Lô {n.batchCode}</a>}
+                            n.type === 'SettlementPublished' || n.type === 'PayoutSucceeded' ? 'settlement'
+                              : n.type === 'ProductionReceived' || n.type === 'AlertRaised' ? 'timeline' : undefined)}>Mở Lô {n.batchCode}</a>}
                         </div>
                         <time dateTime={n.at}>{formatDateTime(n.at)}</time>
                       </article>

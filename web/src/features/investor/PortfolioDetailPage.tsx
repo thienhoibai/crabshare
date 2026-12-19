@@ -1,4 +1,4 @@
-/* /nha-dau-tu/danh-muc/:code — Một Lô tôi đã góp (GET /api/investor/portfolio/{batchCode}).
+/* /investor/portfolio/:code — Một Lô tôi đã góp (GET /api/investor/portfolio/{batchCode}).
    Đầu trang: ba số tiền của tôi (GET /api/batches/{code}/money-summary, BR-232) và tiến độ (GET /api/batches/{code}/progress, BR-143).
    Phần còn lại nằm trong các mục chọn bằng ?tab=: Khoản góp, Nhật trình, Thiết bị, Biểu quyết, Quyết toán. */
 import { useParams, useSearchParams } from 'react-router'
@@ -8,6 +8,7 @@ import BatchTimeline from '../timeline/BatchTimeline'
 import {
   OpBack, OpBadge, OpEmpty, OpError, OpFacts, OpHeading, OpPanel, OpSkeleton, OpStat, OpTabs, PageTransition, StatusBadge, errorMessage, label, useGet,
 } from '../../shared/ui/console'
+import { HarvestNoticeNote } from '../../shared/harvest/HarvestNotice'
 import { DecisionList } from './DecisionList'
 import { MoneyStat, batchApi, enc, isFrozen, portfolioHref, ratioText, type PortfolioTab } from './investorShared'
 import { ContributionsTab } from './portfolio/ContributionsTab'
@@ -15,12 +16,20 @@ import { DevicesTab } from './portfolio/DevicesTab'
 import { SettlementTab } from './portfolio/SettlementTab'
 
 const TABS: { key: PortfolioTab; label: string }[] = [
-  { key: 'khoan-gop', label: 'Khoản góp' },
-  { key: 'nhat-trinh', label: 'Nhật trình' },
-  { key: 'thiet-bi', label: 'Thiết bị' },
-  { key: 'bieu-quyet', label: 'Biểu quyết' },
-  { key: 'quyet-toan', label: 'Quyết toán' },
+  { key: 'contributions', label: 'Khoản góp' },
+  { key: 'timeline', label: 'Nhật trình' },
+  { key: 'devices', label: 'Thiết bị' },
+  { key: 'decisions', label: 'Biểu quyết' },
+  { key: 'settlement', label: 'Quyết toán' },
 ]
+
+const LEGACY_PORTFOLIO_TABS: Record<string, PortfolioTab> = {
+  'khoan-gop': 'contributions',
+  'nhat-trinh': 'timeline',
+  'thiet-bi': 'devices',
+  'bieu-quyet': 'decisions',
+  'quyet-toan': 'settlement',
+}
 
 /** Ba số tiền của tôi và bốn số tiến độ, luôn ở đầu trang. */
 function Summary({ detail }: { detail: PortfolioDetail }) {
@@ -68,13 +77,15 @@ export default function PortfolioDetailPage() {
   const { code = '' } = useParams()
   const [params, setParams] = useSearchParams()
   const detail = useGet<PortfolioDetail>(`/api/investor/portfolio/${enc(code)}`, undefined, { retry: false })
-  const tab = TABS.find((t) => t.key === params.get('tab'))?.key ?? 'khoan-gop'
+  const rawTab = params.get('tab')
+  const mappedTab = rawTab ? (LEGACY_PORTFOLIO_TABS[rawTab] ?? rawTab) : null
+  const tab = TABS.find((t) => t.key === mappedTab)?.key ?? 'contributions'
 
   if (detail.isPending) return <OpSkeleton variant="hero" />
   if (detail.isError) {
     return (
       <>
-        <OpHeading crumb={<OpBack href="/nha-dau-tu/danh-muc"><ArrowLeft size={16} /> Lô tôi đã góp</OpBack>} title={code} />
+        <OpHeading crumb={<OpBack href="/investor/portfolio"><ArrowLeft size={16} /> Lô tôi đã góp</OpBack>} title={code} />
         <OpEmpty title="Không mở được Lô này">{errorMessage(detail.error)}</OpEmpty>
       </>
     )
@@ -85,25 +96,26 @@ export default function PortfolioDetailPage() {
   return (
     <>
       <OpHeading
-        crumb={<OpBack href="/nha-dau-tu/danh-muc"><ArrowLeft size={16} /> Lô tôi đã góp</OpBack>}
+        crumb={<OpBack href="/investor/portfolio"><ArrowLeft size={16} /> Lô tôi đã góp</OpBack>}
         description={`${b.code}, ${label('crabType', b.crabType)}, ${b.operatorName}`}
         title={b.title}
         action={
           <>
-            {b.openAlerts > 0 && <a className="inv-alert-link" href={portfolioHref(b.code, 'nhat-trinh')} title="Xem nhật trình để theo dõi cảnh báo"><OpBadge tone="danger">{b.openAlerts} cảnh báo</OpBadge></a>}
+            {b.openAlerts > 0 && <a className="inv-alert-link" href={portfolioHref(b.code, 'timeline')} title="Xem nhật trình để theo dõi cảnh báo"><OpBadge tone="danger">{b.openAlerts} cảnh báo</OpBadge></a>}
             <StatusBadge kind="batch" value={b.status} />
           </>
         }
       />
-      <OpTabs<PortfolioTab> items={TABS} value={tab} onChange={(key) => setParams(key === 'khoan-gop' ? {} : { tab: key }, { replace: true })} label="Các mục của Lô" />
+      <HarvestNoticeNote batchCode={b.code} audience="investor" />
+      <OpTabs<PortfolioTab> items={TABS} value={tab} onChange={(key) => setParams(key === 'contributions' ? {} : { tab: key }, { replace: true })} label="Các mục của Lô" />
       <Summary detail={d} />
 
       <PageTransition key={tab}>
-        {tab === 'khoan-gop' && <ContributionsTab detail={d} />}
-        {tab === 'nhat-trinh' && <BatchTimeline code={b.code} />}
-        {tab === 'thiet-bi' && <DevicesTab code={b.code} />}
-        {tab === 'bieu-quyet' && <DecisionsTab code={b.code} frozen={isFrozen(d.position)} />}
-        {tab === 'quyet-toan' && <SettlementTab detail={d} />}
+        {tab === 'contributions' && <ContributionsTab detail={d} />}
+        {tab === 'timeline' && <BatchTimeline code={b.code} />}
+        {tab === 'devices' && <DevicesTab code={b.code} />}
+        {tab === 'decisions' && <DecisionsTab code={b.code} frozen={isFrozen(d.position)} />}
+        {tab === 'settlement' && <SettlementTab detail={d} />}
       </PageTransition>
     </>
   )

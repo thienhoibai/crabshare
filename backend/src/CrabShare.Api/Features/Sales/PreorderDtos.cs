@@ -37,7 +37,7 @@ public sealed class PreorderLineRequest : IValidatableObject
     [Required, RegularExpression("^(ByCount|ByKg)$")] public string Mode { get; set; } = "ByCount";
     [Range(1, 100_000)] public int? QtyCrabs { get; set; }
     [Range(typeof(decimal), "0.001", "100000")] public decimal? QtyKg { get; set; }
-    /// <summary>Hạng tối thiểu chấp nhận: SPECIAL hoặc G1.</summary>
+    /// <summary>Hạng tối thiểu chấp nhận: chỉ còn G1 (đạt); SPECIAL của bản cũ được tính như G1.</summary>
     [RegularExpression("^(SPECIAL|G1)$")] public string? MinGrade { get; set; }
 
     public IEnumerable<ValidationResult> Validate(ValidationContext context)

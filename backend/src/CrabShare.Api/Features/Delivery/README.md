@@ -14,15 +14,23 @@ thì nhả phân bổ và bù con khác. `GET /api/batches/{code}/allocations`, 
 | Nhận, cân lần hai, biên bản | `POST /api/shipments/{no}/receipt` `{lines:[{lineId, receivedCrabs, receivedKg, acceptedCrabs, acceptedKg}], rejectedCrabCodes, discrepancyReason}` | người nuôi |
 | Xác nhận nghiệm thu | `POST /api/shipments/{no}/acceptance/confirm` → tiền hàng, trừ cọc, phần còn lại qua VietQR, hoá đơn đợt | khách |
 | Từ chối nhận (mất cọc) | `POST /api/shipments/{no}/acceptance/refuse` `{reason}` | khách |
+| Đối soát cua bị trả hoặc thiếu sau khi chốt chuyến | `POST /api/shipments/{no}/excluded-crabs/resolve` `{crabs:[{crabCode, outcome: Returned\|Lost, note}]}` | người nuôi |
 
-Tiền hàng = Σ kg nghiệm thu × giá mỗi kg; cọc tính trên cả đơn và trừ dần; đợt cuối xong mà cọc còn dư thì tự hoàn (BR-167). Quá hạn trả phần còn lại thì
-mất cọc, cua quay về tồn để bán lại (BR-168, BR-169). Hết hạn đổi trả không có khiếu nại mở thì đơn hoàn tất và ghi dòng doanh thu (BR-175).
+Tiền hàng = Σ kg nghiệm thu × giá mỗi kg; cọc tính trên cả đơn và trừ dần; đợt cuối xong mà cọc còn dư thì tự hoàn (BR-167). Nhà hàng không xác nhận
+biên bản trại ghi trong `AcceptanceConfirmHours` (mặc định 12 giờ) và không gửi biên bản riêng thì hệ thống tự xác nhận theo biên bản đó.
+Quá hạn trả phần còn lại thì đơn mất cọc (BR-168, BR-169): cua chưa giao quay về tồn để bán lại; đợt đã nghiệm thu vẫn là hàng đã giao, giữ hoá đơn,
+cọc chưa dùng bù trừ vào khoản nợ, phần nợ còn lại nằm trên biên bản (`balanceDue` chưa trả) và không vào doanh thu tới khi thu được.
+Khoản nợ trừ vào phụ phí giao xa trước: phần phí chưa thu ghi ở `uncollected_delivery_fee` của biên bản (V083), không vào doanh thu Lô và
+không trả cho người nuôi lúc quyết toán. Khiếu nại chấp nhận sau khi mất cọc chỉ bù vào phần tiền hàng còn nợ; phần hoàn bằng tiền đánh dấu
+`RefundsResaleGoods` nên trừ vào doanh thu `PreOrderDelivered` đã ghi.
+Cua bị từ chối hoặc thiếu lúc nhận giữ trạng thái Shipped tới khi người nuôi đối soát (`unresolvedCrabCodes` của chuyến): Returned về tồn đã phân hạng,
+Lost ghi chết. Còn con chưa đối soát thì Lô chưa quyết toán được. Hết hạn đổi trả không có khiếu nại mở thì đơn hoàn tất và ghi dòng doanh thu (BR-175).
 `GET /api/preorders/{orderNo}/deliveries` cho khách, người nuôi, Admin.
 
 ## Khiếu nại và đánh giá (BR-172 – BR-176)
 `POST /api/preorders/{orderNo}/claims` (multipart: ShipmentNo, SpecCode, ClaimType Return|Complaint, IssueType, AffectedCrabs|AffectedKg, Description, Photo),
 `POST /api/claims/{no}/respond` (người nuôi, trong 48 giờ), `POST /api/claims/{no}/customer-reply`, `POST /api/admin/claims/{no}/decide`,
-`POST /api/preorders/{orderNo}/rating`. Hoàn tiền = kg bị ảnh hưởng × giá mỗi kg.
+`POST /api/preorders/{orderNo}/rating`. Hoàn tiền = kg bị ảnh hưởng × giá mỗi kg; khách chưa trả phần còn lại của chuyến thì số này trừ vào khoản phải trả (cấp lại mã chuyển khoản), chỉ phần vượt mới hoàn tiền.
 
 ## Đơn có hoá đơn, đơn hàng cuối (BR-177 – BR-182)
 `POST /api/batches/{code}/invoiced-sales` `{saleReason: LowGrade|ForfeitResale|Surplus, buyerName, crabCodes, kg, pricePerKg, sourceOrderNo}`,
@@ -33,4 +41,4 @@ mất cọc, cua quay về tồn để bán lại (BR-168, BR-169). Hết hạn 
 `GET /api/trace/orders/{traceCode}` công khai: Lô, trại, vùng xuất xứ và ngày thu của lô nguồn, quy cách đã duyệt; không có thông tin cá nhân, không có mã từng con.
 
 ## Việc định kỳ
-`Delivery:Jobs:Enabled`: mất cọc khi quá hạn phần còn lại, chuyển khiếu nại quá hạn cho Admin, hoàn tất đơn hết hạn đổi trả.
+`Delivery:Jobs:Enabled`: tự xác nhận biên bản quá hạn, mất cọc khi quá hạn phần còn lại, chuyển khiếu nại quá hạn cho Admin, hoàn tất đơn hết hạn đổi trả.

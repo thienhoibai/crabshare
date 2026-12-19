@@ -10,10 +10,10 @@ import { PUBLIC_PAGES, mockPublic } from './support/public'
 import { QC_PAGES, mockQc } from './support/qc'
 
 const QC_MENU: [prefix: string, label: string][] = [
-  ['/qc/kiem-dau-vao', 'Kiểm đầu vào'],
-  ['/qc/phan-hang', 'Duyệt phân hạng'],
-  ['/qc/tham-trai', 'Thăm trại giữa vụ'],
-  ['/qc/chuan', 'Chuẩn phân hạng'],
+  ['/qc/incoming', 'Kiểm đầu vào'],
+  ['/qc/grading', 'Duyệt phân hạng'],
+  ['/qc/site-visits', 'Thăm trại giữa vụ'],
+  ['/qc/standards', 'Chuẩn phân hạng'],
   ['/qc', 'Tất cả việc'],
 ]
 
@@ -75,10 +75,12 @@ for (const area of AREAS) {
           expect(api.writes()).toEqual([])
         }
         // Lời giải thích nằm sau nút (i): bấm mở hết để soát cả phần đó.
-        for (const help of await page.locator('button.op-help').all()) {
+        // Ô (i) nhỏ của form chi phí (bf-info) luôn có sẵn lời giải thích trong trang và tự đóng khi rời chuột, nên chỉ cần mở các nút (i) của bảng.
+        const panelHelp = page.locator('button.op-help:not(.bf-info__btn)')
+        for (const help of await panelHelp.all()) {
           if ((await help.getAttribute('aria-expanded')) === 'false') await help.click()
         }
-        await expect(page.locator('button.op-help[aria-expanded="false"]')).toHaveCount(0)
+        await expect(page.locator('button.op-help:not(.bf-info__btn)[aria-expanded="false"]')).toHaveCount(0)
         expect(await forbiddenWords(page)).toEqual([])
       })
     }

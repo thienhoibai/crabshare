@@ -1,4 +1,4 @@
-/* /qc/tham-trai/:assignmentId — Biên bản thăm trại giữa vụ (BR-233), lập ngay tại trại bằng điện thoại.
+/* /qc/site-visits/:assignmentId — Biên bản thăm trại giữa vụ (BR-233), lập ngay tại trại bằng điện thoại.
    POST /api/qc/site-visits/{assignmentId}/report (multipart: Latitude, Longitude, BoxCodes, CrabsSeen, Findings, Photo).
    Vị trí lấy từ navigator.geolocation ngay khi mở trang; máy chủ chỉ nhận biên bản lập trong vòng 2 km quanh trại đã khai.
    Trang chỉ có một việc: bấm các hộp đã xem, ghi số cua, nhận xét, chụp ảnh, gửi. Biên bản trước của Lô
@@ -150,7 +150,14 @@ function PastReports({ batchCode }: { batchCode: string }) {
     <OpMore label="Biên bản trước" count={reports.data.length}>
       {[...reports.data].reverse().map((r) => (
         <article key={r.reportNo} className="qc-version">
-          <div className="op-between"><b>{formatDateTime(r.visitedAt)}</b><small className="rd-muted">{r.boxCodes.length} hộp · {r.crabsSeen} con</small></div>
+          <div className="op-between">
+            <b>{formatDateTime(r.visitedAt)}</b>
+            <span className="op-inline" style={{ gap: 6 }}>
+              {r.visitOutcome && <OpBadge tone={r.visitOutcome === 'Anomaly' ? 'danger' : 'ok'}>{label('visitOutcome', r.visitOutcome)}</OpBadge>}
+              <small className="rd-muted">{r.boxCodes.length} hộp · {r.crabsSeen} con</small>
+            </span>
+          </div>
+          {r.visitPurpose && <small className="rd-muted">{label('visitPurpose', r.visitPurpose)}</small>}
           <p>{r.findings}</p>
         </article>
       ))}
@@ -166,17 +173,21 @@ export default function SiteVisitReportPage() {
   const batchCode = done?.batchCode ?? task?.batchCode ?? null
   const head = useBatchHead(batchCode)
   const progress = useGet<BatchProgressResponse>(batchCode ? `/api/batches/${encodeURIComponent(batchCode)}/progress` : null, undefined, { retry: false })
-  const back = <OpBack href="/qc/tham-trai"><ArrowLeft size={16} /> Thăm trại giữa vụ</OpBack>
+  const back = <OpBack href="/qc/site-visits"><ArrowLeft size={16} /> Thăm trại giữa vụ</OpBack>
 
   if (done)
     return (
       <>
         <OpHeading crumb={back} eyebrow={`Lô ${done.batchCode}`} title="Đã lập biên bản" />
-        <OpPanel title={done.reportNo} accent>
+        <OpPanel
+          title={done.reportNo}
+          accent
+          action={done.visitOutcome ? <OpBadge tone={done.visitOutcome === 'Anomaly' ? 'danger' : 'ok'}>{label('visitOutcome', done.visitOutcome)}</OpBadge> : undefined}
+        >
           <OpFacts items={[
             { label: 'Cách trại', value: done.distanceToFarmM === null ? '—' : `${num(done.distanceToFarmM, 0)} m`, tone: 'ok' },
             { label: 'Hộp đã xem', value: done.boxCodes.length },
-            { label: 'Cua đã thấy', value: `${done.crabsSeen} con` },
+            { label: 'Cua đã thấy', value: `${done.crabsSeen} con`, tone: done.crabsSeen === 0 ? 'danger' : undefined },
           ]} />
           <a className="rd-btn rd-btn--primary rd-btn--block" href="/qc">Về danh sách việc</a>
         </OpPanel>

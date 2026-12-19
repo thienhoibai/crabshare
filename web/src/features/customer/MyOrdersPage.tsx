@@ -1,4 +1,4 @@
-/* /khach — Đơn đặt trước và việc khách cần xử lý. */
+/* /customer — Đơn đặt trước và việc khách cần xử lý. */
 import { useState } from 'react'
 import { ChevronLeft, ChevronRight, Sprout } from '../../shared/ui/icons'
 import type { PreorderLineResponse, PreorderResponse } from '../../shared/api/api.gen'
@@ -76,7 +76,7 @@ export default function MyOrdersPage() {
     <>
       <OpHeading
         title="Đơn của tôi"
-        action={orders.data && orders.data.total > 0 ? <a className="rd-btn rd-btn--ghost" href="/khach/lo"><Sprout size={17} /> Xem Lô nhận đặt trước</a> : undefined}
+        action={orders.data && orders.data.total > 0 ? <a className="rd-btn rd-btn--ghost" href="/customer/batches"><Sprout size={17} /> Xem Lô nhận đặt trước</a> : undefined}
       />
       <QueryView query={orders}>
         {(data) => {
@@ -84,7 +84,7 @@ export default function MyOrdersPage() {
             return (
               <OpPanel>
                 <OpEmpty title="Bạn chưa có đơn hàng nào">
-                  <a className="rd-btn rd-btn--primary" href="/khach/lo">Xem Lô nhận đặt trước</a>
+                  <a className="rd-btn rd-btn--primary" href="/customer/batches">Xem Lô nhận đặt trước</a>
                 </OpEmpty>
               </OpPanel>
             )

@@ -61,6 +61,9 @@ public sealed class BatchRequest : IValidatableObject
     /// <summary>Ngày nhận hàng dự kiến; hạn gọi vốn phải trước ngày này (BR-050). Lô P có thể bỏ trống để tự tính từ hạn gọi vốn + SourcingLeadDays.</summary>
     public DateOnly? ExpectedReceiptDate { get; set; }
 
+    /// <summary>Lô P: hạn góp vốn do người nuôi đề xuất khi soạn Lô (từ ngày mai đến tối đa 60 ngày). Admin xác nhận hoặc điều chỉnh khi duyệt.</summary>
+    public DateTimeOffset? FundingDeadline { get; set; }
+
     /// <summary>Tương thích ứng dụng cũ. Lô P tính vốn tối thiểu từ dự toán trên máy chủ.</summary>
     [Range(typeof(long), "1", "999999999999999999")] public long? MinViableCapital { get; set; }
     [StringLength(300)] public string? MinViableBasis { get; set; }
@@ -84,6 +87,12 @@ public sealed class BatchRequest : IValidatableObject
 
     /// <summary>StandardCost (mặc định) hoặc ActualCost: cơ sở quyết toán ghi trong hợp đồng trước khi gọi vốn (BR-037).</summary>
     [RegularExpression("^(StandardCost|ActualCost)$")] public string SettlementBasis { get; set; } = "StandardCost";
+
+    /// <summary>Lô P V2: mã khoảng cỡ cua đầu vào (100-125, 125-150, 150-200, 200-250, 250-350, 350-450).</summary>
+    [StringLength(20)] public string? InputWeightBracketId { get; set; }
+    /// <summary>Lô P V2: hạn giữ giá thoả thuận với nhà cung cấp.</summary>
+    public DateOnly? SupplierPriceValidUntil { get; set; }
+    [StringLength(300)] public string? SupplierAgreementNote { get; set; }
 
     /// <summary>Chào giá theo quy cách (BR-043).</summary>
     public List<OfferRequest> Offers { get; set; } = [];
@@ -123,6 +132,8 @@ public sealed class CostPlanRequest
     [Required] public List<CostItemRequest> Items { get; set; } = [];
     /// <summary>Bỏ trống thì hệ thống tạo mốc mặc định: nhận cua xong, giữa vụ, quyết toán (BR-145).</summary>
     public List<MilestoneRequest>? Milestones { get; set; }
+    /// <summary>Lô P V2: mã khoảng cỡ cua đầu vào (server tự tính kg dự toán theo N × gram đại diện).</summary>
+    [StringLength(20)] public string? InputWeightBracketId { get; set; }
 }
 
 public sealed class CostItemRequest : IValidatableObject
@@ -204,6 +215,19 @@ public sealed class BatchListQuery
     [RegularExpression("^(Draft|PendingApproval|NeedsRevision|Rejected|Funding|Cancelled|Sourcing|Stocked|InProduction|Harvesting|Selling|ClosingNoStock|Liquidating|AwaitingSettlement|Settling|Settlement|Closed)$")]
     public string? Status { get; set; }
     [RegularExpression("^(P|T|A)$")] public string? BatchMode { get; set; }
+    /// <summary>Lọc theo giai đoạn (gộp nhiều trạng thái); bỏ qua khi đã có Status.</summary>
+    [RegularExpression("^(Prep|Funding|Farming|Selling|Done)$")] public string? Phase { get; set; }
+
+    public static readonly IReadOnlyDictionary<string, string[]> PhaseStatuses = new Dictionary<string, string[]>
+    {
+        ["Prep"] = ["Draft", "PendingApproval", "NeedsRevision"],
+        ["Funding"] = ["Funding", "Sourcing", "Stocked"],
+        ["Farming"] = ["InProduction", "Harvesting"],
+        ["Selling"] = ["Selling", "ClosingNoStock", "Liquidating", "AwaitingSettlement", "Settling", "Settlement"],
+        ["Done"] = ["Closed", "Rejected", "Cancelled"],
+    };
+
+    public string[]? PhaseStatusList() => Status == null && Phase != null && PhaseStatuses.TryGetValue(Phase, out var s) ? s : null;
 }
 
 public sealed record SpecResponse(long SpecId, string SpecCode, string CrabType, string SizeCode, string GradeCode, string LiveCondition, string Name,
@@ -222,6 +246,53 @@ public sealed record PartyRefResponse(long PartyId, string PartyCode, string Leg
 public sealed record SupplierRefResponse(long PartyId, string PartyCode, string LegalName, string? Phone, string VerificationStatus);
 public sealed record SiteRefResponse(long SiteId, string SiteCode, string Name, string AddressLine, decimal? Latitude, decimal? Longitude);
 
+public sealed class SubmitBatchRequest
+{
+    public int? TermsVersion { get; set; }
+    public bool? SupplierTermsConfirmed { get; set; }
+}
+
+public sealed class UploadSupplierAgreementRequest
+{
+    [Required] public Microsoft.AspNetCore.Http.IFormFile? File { get; set; }
+    public DateOnly? PriceValidUntil { get; set; }
+    [StringLength(300)] public string? Note { get; set; }
+}
+
+public sealed class ReconfirmSupplierTermsRequest
+{
+    [Required] public Microsoft.AspNetCore.Http.IFormFile? File { get; set; }
+    [Required] public DateOnly? PriceValidUntil { get; set; }
+    [StringLength(300)] public string? Note { get; set; }
+}
+
+public sealed class VerifySupplierTermsRequest
+{
+    [StringLength(300)] public string? Note { get; set; }
+}
+
+public sealed record SupplierTermsSummaryResponse(
+    int TermsVersion,
+    long? SupplierPartyId,
+    string? SupplierName,
+    string? SupplierVerificationStatus,
+    bool SupplierRoleActive,
+    string? InputWeightBracketId,
+    int? InputMinWeightG,
+    int? InputMaxWeightG,
+    int? InputRepresentativeWeightG,
+    long? PricePerKgVnd,
+    long? PlannedSeedBudgetVnd,
+    int? ReplacementWindowHours,
+    int? CreditDays,
+    DateOnly? PriceValidUntil,
+    long? AgreementDocId,
+    string? AgreementDocUrl,
+    string? AgreementStatus,
+    string? AgreementNote,
+    DateTimeOffset? AgreedAt,
+    DateTimeOffset? VerifiedAt);
+
 public sealed record BatchResponse(
     string BatchCode, string BatchMode, string Status, string Title, string CrabType, long OperatorId,
     PartyRefResponse? Executor, int PlannedQuantity, int? FundedQuantity, bool HasHolding, short? HoldingDays, short RestockCutoffDays,
@@ -232,4 +303,7 @@ public sealed record BatchResponse(
     IReadOnlyList<OfferResponse> Offers, CostPlanResponse? CostPlan,
     DateTimeOffset? FundingOpenAt, DateTimeOffset? FundingDeadline, DateTimeOffset? PreorderDeadline,
     string? RejectionReason, string? CancelReason, bool CanEdit, bool CanSubmit, bool CanCancel, long FarTrancheMinVnd, bool AllowLocalRemainder,
-    decimal? MinPreorderRatioPct, short SourcingLeadDays = 3, SupplierRefResponse? PlannedSupplier = null);
+    decimal? MinPreorderRatioPct, short SourcingLeadDays = 3, SupplierRefResponse? PlannedSupplier = null,
+    string SourcingPolicy = "Legacy", bool AllowRestock = true,
+    byte SourcingTermsVersion = 1,
+    SupplierTermsSummaryResponse? SupplierTerms = null);

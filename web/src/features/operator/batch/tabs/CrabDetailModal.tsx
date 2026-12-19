@@ -2,15 +2,17 @@
    Ghi sự kiện (POST /api/crab-units/{crabCode}/events; chết phải kèm ảnh hộp, BR-127) và chuyển hộp (POST …/move, BR-128).
    Lô nguồn và các hộp đã ở nằm trong khối gấp. Mã cua là mã nội bộ trong sổ theo dõi, không in thành tem hay QR. */
 import { useMemo, useState } from 'react'
-import { ArrowRightLeft, NotebookPen, Undo2 } from '../../../../shared/ui/icons'
-import type { BoxStateResponse, CrabEventRequest, CrabUnitResponse, DeviceImageResponse, MoveRequest } from '../../../../shared/api/api.gen'
+import { ArrowRightLeft, AlertTriangle, NotebookPen, Undo2 } from '../../../../shared/ui/icons'
+import type {
+  BoxStateResponse, CrabEventRequest, CrabUnitResponse, CreateIntakeExceptionRequest, DeviceImageResponse, IntakeExceptionResponse, MoveRequest,
+} from '../../../../shared/api/api.gen'
 import {
-  AuthImage, Field, Input, OpBadge, OpBtn, OpKv, OpModal, OpMore, OpNote, OpPhoto, OpTable, QueryView, RadioCards, StatusBadge, formatDate,
+  AuthImage, Field, Input, OpBadge, OpBtn, OpKv, OpModal, OpMore, OpNote, OpPhoto, OpTable, QueryView, RadioCards, StatusBadge, TextArea, formatDate,
   formatDateTime, http, label, useGet, useSend,
 } from '../../../../shared/ui/console'
 import type { BoxLayoutResponse } from '../../boxes/boxTypes'
 import {
-  LocalError, RECORDABLE_EVENTS, actionError, boxReasonLabel, crabEventLabel, crabEventTone, eventSourceLabel, leaveReasonLabel, useAction,
+  RECORDABLE_EVENTS, actionError, boxReasonLabel, crabEventLabel, crabEventTone, eventSourceLabel, leaveReasonLabel, useAction,
   usePhotoUpload, type RecordableEvent,
 } from '../../opA'
 import BoxGridPicker, { mergePickerSlots } from './BoxGridPicker'
@@ -28,8 +30,13 @@ function EventForm({ crab, onBack }: { crab: CrabUnitResponse; onBack: () => voi
   const record = useAction(async () => {
     let evidenceId: number | null = null
     if (needsPhoto) {
-      if (!crab.currentSlotCode) throw new LocalError('Con cua không ở hộp nào nên không chụp được ảnh hộp.')
-      evidenceId = await upload({ batchCode: crab.batchCode, slotCode: crab.currentSlotCode, image: photo })
+      evidenceId = await upload({
+        batchCode: crab.batchCode,
+        slotCode: crab.currentSlotCode ?? null,
+        image: photo,
+        mortality: true,
+        crabCode: crab.crabCode,
+      })
     }
     const body: CrabEventRequest = { eventType, evidenceId, note: note.trim() || null }
     return (await http.post<CrabUnitResponse>(`/api/crab-units/${encodeURIComponent(crab.crabCode)}/events`, body)).data
@@ -37,8 +44,14 @@ function EventForm({ crab, onBack }: { crab: CrabUnitResponse; onBack: () => voi
 
   return (
     <form className="op-form" onSubmit={(e) => { e.preventDefault(); record.mutate() }}>
-      <RadioCards<RecordableEvent> value={eventType} onChange={setEventType} options={RECORDABLE_EVENTS.map((o) => ({ ...o, disabled: o.value === 'Died' && !crab.currentSlotCode }))} />
-      {needsPhoto && <OpPhoto value={photo} onChange={setPhoto} label={`Chụp hộp ${crab.currentSlotCode ?? ''}`} />}
+      <RadioCards<RecordableEvent> value={eventType} onChange={setEventType} options={RECORDABLE_EVENTS.map((o) => ({ ...o }))} />
+      {needsPhoto && (
+        <OpPhoto
+          value={photo}
+          onChange={setPhoto}
+          label={crab.currentSlotCode ? `Chụp hộp ${crab.currentSlotCode}` : 'Chụp con cua chết (chưa xếp hộp)'}
+        />
+      )}
       <Field label="Ghi chú">
         <Input value={note} maxLength={300} onChange={(e) => setNote(e.target.value)} />
       </Field>
@@ -47,6 +60,52 @@ function EventForm({ crab, onBack }: { crab: CrabUnitResponse; onBack: () => voi
         <OpBtn type="button" variant="ghost" onClick={onBack}><Undo2 size={15} /> Quay lại</OpBtn>
         <OpBtn type="submit" variant={needsPhoto ? 'danger' : 'primary'} disabled={record.isPending || (needsPhoto && !photo)}>
           {record.isPending ? 'Đang gửi…' : needsPhoto ? 'Ghi cua chết' : 'Ghi sự kiện'}
+        </OpBtn>
+      </div>
+    </form>
+  )
+}
+
+function IntakeExceptionForm({ crab, onBack }: { crab: CrabUnitResponse; onBack: () => void }) {
+  const deadWithEvidence = [...crab.events].reverse().find((e) => e.eventType === 'Died' && e.evidenceId)
+  const [reason, setReason] = useState('')
+  const [photo, setPhoto] = useState<File | null>(null)
+  const upload = usePhotoUpload()
+
+  const submit = useAction(async () => {
+    const evidenceId = deadWithEvidence?.evidenceId ?? await upload({
+      batchCode: crab.batchCode,
+      slotCode: null,
+      image: photo,
+      mortality: true,
+      crabCode: crab.crabCode,
+    })
+    const body: CreateIntakeExceptionRequest = { evidenceId, reason: reason.trim() }
+    return (await http.post<IntakeExceptionResponse>(`/api/crab-units/${encodeURIComponent(crab.crabCode)}/intake-exceptions`, body)).data
+  }, { success: 'Đã gửi hồ sơ ngoại lệ lên Admin xét duyệt.', onSuccess: onBack })
+
+  return (
+    <form className="op-form" onSubmit={(e) => { e.preventDefault(); submit.mutate() }}>
+      <OpNote tone="info">
+        Hồ sơ dành cho cua chết sau kiểm đầu vào nhưng trước khi kịp thả vào hộp và chụp ảnh mở mốc 1. Sau khi Admin duyệt, con cua này được tính vào điều kiện hoàn thành kiểm đầu vào.
+      </OpNote>
+      {deadWithEvidence?.evidenceId ? (
+        <OpNote tone="ok">Sẽ dùng ảnh minh chứng từ sự kiện Báo cua chết (#{deadWithEvidence.evidenceId}).</OpNote>
+      ) : (
+        <OpPhoto value={photo} onChange={setPhoto} label="Ảnh minh chứng con cua chết (bắt buộc)" />
+      )}
+      <Field label="Lý do / mô tả sự cố" required hint="Từ 5 đến 500 ký tự">
+        <TextArea rows={3} maxLength={500} value={reason} onChange={(e) => setReason(e.target.value)} />
+      </Field>
+      {submit.isError && <OpNote tone="danger">{actionError(submit.error)}</OpNote>}
+      <div className="op-modal__foot">
+        <OpBtn type="button" variant="ghost" onClick={onBack}><Undo2 size={15} /> Quay lại</OpBtn>
+        <OpBtn
+          type="submit"
+          variant="primary"
+          disabled={submit.isPending || reason.trim().length < 5 || (!deadWithEvidence?.evidenceId && !photo)}
+        >
+          {submit.isPending ? 'Đang gửi…' : 'Gửi hồ sơ ngoại lệ'}
         </OpBtn>
       </div>
     </form>
@@ -76,6 +135,35 @@ function MoveForm({ crab, boxes, onBack }: { crab: CrabUnitResponse; boxes: BoxS
   )
 }
 
+function StockingPhotoForm({ crab, onBack }: { crab: CrabUnitResponse; onBack: () => void }) {
+  const [photo, setPhoto] = useState<File | null>(null)
+  const upload = usePhotoUpload()
+  const submit = useAction(async () => {
+    const evidenceId = await upload({
+      batchCode: crab.batchCode,
+      slotCode: crab.currentSlotCode ?? null,
+      image: photo,
+      boxing: true,
+      crabCode: crab.crabCode,
+    })
+    return (await http.post<CrabUnitResponse>(`/api/crab-units/${encodeURIComponent(crab.crabCode)}/stocking-photo`, { evidenceId })).data
+  }, { success: 'Đã bổ sung ảnh thả cua.', onSuccess: onBack })
+
+  return (
+    <form className="op-form" onSubmit={(e) => { e.preventDefault(); submit.mutate() }}>
+      <OpNote tone="info">Bổ sung ảnh thả cua trực tiếp cho con {crab.crabCode} tại hộp {crab.currentSlotCode ?? '—'}.</OpNote>
+      <OpPhoto value={photo} onChange={setPhoto} label={`Ảnh hộp ${crab.currentSlotCode ?? ''}`} />
+      {submit.isError && <OpNote tone="danger">{actionError(submit.error)}</OpNote>}
+      <div className="op-modal__foot">
+        <OpBtn type="button" variant="ghost" onClick={onBack}><Undo2 size={15} /> Quay lại</OpBtn>
+        <OpBtn type="submit" disabled={submit.isPending || !photo}>
+          {submit.isPending ? 'Đang lưu…' : 'Lưu ảnh thả cua'}
+        </OpBtn>
+      </div>
+    </form>
+  )
+}
+
 export default function CrabDetailModal({ crabCode, boxes, replaced, canRestock, onRestock, onClose }: {
   crabCode: string
   boxes: BoxStateResponse[]
@@ -95,13 +183,20 @@ export default function CrabDetailModal({ crabCode, boxes, replaced, canRestock,
   )
   const shots = images.data?.items ?? []
   const totalShots = images.data?.total ?? shots.length
-  const [mode, setMode] = useState<'view' | 'event' | 'move'>('view')
-  const title = mode === 'event' ? 'Ghi sự kiện' : mode === 'move' ? 'Chuyển hộp' : `Con cua ${crabCode}`
+  const [mode, setMode] = useState<'view' | 'event' | 'move' | 'exception' | 'stocking-photo'>('view')
+  const title = mode === 'event' ? 'Ghi sự kiện'
+    : mode === 'move' ? 'Chuyển hộp'
+      : mode === 'exception' ? 'Hồ sơ chết trước khi có ảnh thả'
+        : mode === 'stocking-photo' ? 'Bổ sung ảnh thả cua'
+          : `Con cua ${crabCode}`
 
   return (
     <OpModal title={title} sub={mode === 'view' ? undefined : crabCode} onClose={onClose} wide>
       <QueryView query={crab}>
-        {(c) => mode === 'event' ? <EventForm crab={c} onBack={() => setMode('view')} /> : mode === 'move' ? <MoveForm crab={c} boxes={boxes} onBack={() => setMode('view')} /> : (
+        {(c) => mode === 'event' ? <EventForm crab={c} onBack={() => setMode('view')} />
+          : mode === 'move' ? <MoveForm crab={c} boxes={boxes} onBack={() => setMode('view')} />
+            : mode === 'exception' ? <IntakeExceptionForm crab={c} onBack={() => setMode('view')} />
+              : mode === 'stocking-photo' ? <StockingPhotoForm crab={c} onBack={() => setMode('view')} /> : (
           <div className="op-stack">
             <span className="op-inline">
               <StatusBadge kind="crabInventory" value={c.inventoryStatus} />
@@ -113,7 +208,15 @@ export default function CrabDetailModal({ crabCode, boxes, replaced, canRestock,
             <div className="op-actions">
               {!CLOSED.includes(c.inventoryStatus) && <OpBtn sm onClick={() => setMode('event')}><NotebookPen size={14} /> Ghi sự kiện</OpBtn>}
               {c.inventoryStatus === 'Holding' && <OpBtn variant="ghost" sm onClick={() => setMode('move')}><ArrowRightLeft size={14} /> Chuyển hộp</OpBtn>}
+              {c.inventoryStatus === 'Holding' && c.currentSlotCode && c.boxes.some((b) => !b.leftAt && !b.evidenceId) && (
+                <OpBtn variant="outline" sm onClick={() => setMode('stocking-photo')}>Bổ sung ảnh thả cua</OpBtn>
+              )}
               {c.inventoryStatus === 'Dead' && !replaced && canRestock && c.boxes.length > 0 && <OpBtn sm onClick={() => onRestock(c.crabCode)}>Thả bù vào hộp này</OpBtn>}
+              {c.inventoryStatus === 'Dead' && c.boxes.length === 0 && (
+                <OpBtn variant="ghost" sm onClick={() => setMode('exception')}>
+                  <AlertTriangle size={14} /> Gửi hồ sơ chết trước khi có ảnh thả
+                </OpBtn>
+              )}
             </div>
 
             <OpTable
@@ -161,7 +264,8 @@ export default function CrabDetailModal({ crabCode, boxes, replaced, canRestock,
             <OpMore label="Lô nguồn">
               <OpKv items={[
                 { label: 'Mã lô nguồn', value: <span className="op-mono">{c.lotCode}</span> },
-                { label: 'Nhà cung cấp', value: c.originRegion },
+                ...(c.supplierName ? [{ label: 'Nhà cung cấp', value: c.supplierName }] : []),
+                { label: 'Vùng xuất xứ', value: c.originNeedsReview ? 'Chưa khai riêng (cần rà soát)' : (c.originRegion || '—') },
                 { label: 'Ngày thu', value: formatDate(c.harvestedOn) },
                 { label: 'Loài', value: <i>{c.species}</i> },
                 { label: 'Độ trưởng thành', value: label('maturity', c.maturity) },

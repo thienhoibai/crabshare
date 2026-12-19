@@ -1,14 +1,56 @@
-import { useState } from 'react'
-import { Field, MoneyInput, NumberInput, OpPanel, TextArea, formatVnd } from '../../shared/ui/console'
+import { useId, useState } from 'react'
+import { Info } from '../../shared/ui/icons'
+import { DateInput, Field, MoneyInput, NumberInput, OpPanel, TextArea, formatVnd } from '../../shared/ui/console'
 import { MODE_P_MIN_VIABLE_RATIO_PCT, inputWeightBracketsForCrabType } from './rasBatchModel'
 import type { CostPlanMetrics, RasCostPlanDraft } from './costPlanLogic'
 
-export default function CostPlanEditor({ crabType, plannedQuantity, value, onChange, metrics, showMissing }: {
+function InfoTip({ label, text }: { label: string; text: string }) {
+  const [open, setOpen] = useState(false)
+  const tipId = useId()
+  return (
+    <span className={`bf-info${open ? ' is-open' : ''}`} onMouseLeave={() => setOpen(false)}>
+      <button
+        type="button"
+        className="op-help bf-info__btn"
+        aria-label={label}
+        aria-expanded={open}
+        aria-describedby={tipId}
+        onClick={(e) => {
+          e.preventDefault()
+          e.stopPropagation()
+          setOpen((v) => !v)
+        }}
+      >
+        <Info size={14} />
+      </button>
+      <span id={tipId} role="tooltip" className="bf-info__tip">{text}</span>
+    </span>
+  )
+}
+
+export default function CostPlanEditor({
+  crabType,
+  plannedQuantity,
+  value,
+  onChange,
+  metrics,
+  fundingDeadlineDate,
+  fundingDeadlineError,
+  minFundingDate,
+  maxFundingDate,
+  onFundingDeadlineChange,
+  showMissing,
+}: {
   crabType: string
   plannedQuantity: number | null
   value: RasCostPlanDraft
   onChange: (next: RasCostPlanDraft) => void
   metrics: CostPlanMetrics
+  fundingDeadlineDate: string
+  fundingDeadlineError?: string
+  minFundingDate: string
+  maxFundingDate: string
+  onFundingDeadlineChange: (isoDate: string) => void
   showMissing: boolean
 }) {
   const [touched, setTouched] = useState({ seed: false, feed: false, utilities: false })
@@ -47,6 +89,7 @@ export default function CostPlanEditor({ crabType, plannedQuantity, value, onCha
       <div className="bf-pair bf-running">
         {(['feed', 'utilities'] as const).map((key) => {
           const name = key === 'feed' ? 'Thức ăn cả vụ' : 'Điện, nước RAS cả vụ'
+          const inputId = `bf-${key}-amount`
           const amount = `${key}Amount` as const
           const basis = `${key}Basis` as const
           const check = metrics[key]
@@ -55,11 +98,30 @@ export default function CostPlanEditor({ crabType, plannedQuantity, value, onCha
           const basisError = showMissing ? check.basisError : undefined
           return (
             <div key={key} className="bf-expense">
-              <Field label={name} required error={error} descriptionId={key + '-error'}>
-                <MoneyInput aria-label={name} placeholder="Nhập số tiền (tối thiểu 1.000)" value={value[amount]}
-                  onChange={(v) => patch({ [amount]: v })} onBlur={() => setTouched({ ...touched, [key]: true })}
-                  aria-invalid={!!error} aria-describedby={error ? key + '-error' : undefined} />
-              </Field>
+              {key === 'feed' ? (
+                <div className={`op-field ${error ? 'is-error' : ''}`}>
+                  <div className="bf-field-head">
+                    <label className="op-label" htmlFor={inputId}>
+                      {name}
+                      <b className="op-danger" aria-hidden="true">*</b>
+                    </label>
+                    <InfoTip
+                      label="Giải thích định mức thức ăn"
+                      text="Tổng tiền thức ăn (cá tạp, ốc, thức ăn viên RAS...) dự kiến cho toàn bộ đàn cua trong cả số ngày nuôi. Hệ thống đối chiếu với định mức chuẩn (~5% khối lượng đàn/ngày × 35.000 đ/kg); nếu lệch nhiều bạn chỉ cần ghi ngắn lý do hoặc báo giá. Tối thiểu 1.000 đ."
+                    />
+                  </div>
+                  <MoneyInput id={inputId} aria-label={name} placeholder="Nhập số tiền (tối thiểu 1.000)" value={value[amount]}
+                    onChange={(v) => patch({ [amount]: v })} onBlur={() => setTouched({ ...touched, [key]: true })}
+                    aria-invalid={!!error} aria-describedby={error ? key + '-error' : undefined} />
+                  {error && <span id={key + '-error'} className="op-field__error">{error}</span>}
+                </div>
+              ) : (
+                <Field htmlFor={inputId} label={name} required error={error} descriptionId={key + '-error'}>
+                  <MoneyInput id={inputId} aria-label={name} placeholder="Nhập số tiền (tối thiểu 1.000)" value={value[amount]}
+                    onChange={(v) => patch({ [amount]: v })} onBlur={() => setTouched({ ...touched, [key]: true })}
+                    aria-invalid={!!error} aria-describedby={error ? key + '-error' : undefined} />
+                </Field>
+              )}
               {((show && check.note) || value[basis]) && (
                 <Field label={key === 'feed' ? 'Lý do điều chỉnh tiền thức ăn' : 'Lý do điều chỉnh tiền điện, nước'}
                   required={!!check.note} descriptionId={basis + '-error'} error={basisError}>
@@ -76,7 +138,13 @@ export default function CostPlanEditor({ crabType, plannedQuantity, value, onCha
 
       <div className="bf-capital-summary" aria-label="Dự kiến vốn gọi của lô">
         <div className="bf-capital-card">
-          <span>Vốn tối thiểu mở lô ({MODE_P_MIN_VIABLE_RATIO_PCT}%)</span>
+          <span className="bf-label-with-tip">
+            Vốn tối thiểu mở lô ({MODE_P_MIN_VIABLE_RATIO_PCT}%)
+            <InfoTip
+              label="Giải thích cách tính vốn tối thiểu"
+              text="Bằng 80% số cua nuôi (làm tròn lên nguyên con) nhân với chi phí chuẩn mỗi con. Trước hạn gọi vốn, lô phải đạt ít nhất mức này mới bắt đầu nuôi; nếu không đủ hệ thống tự hoàn 100% tiền cho nhà đầu tư."
+            />
+          </span>
           <strong>{metrics.minViableCapital > 0 ? formatVnd(metrics.minViableCapital) : '—'}</strong>
           <small>
             {metrics.minViableCapital > 0
@@ -85,7 +153,13 @@ export default function CostPlanEditor({ crabType, plannedQuantity, value, onCha
           </small>
         </div>
         <div className="bf-capital-card is-max">
-          <span>Vốn tối đa / mục tiêu (100%)</span>
+          <span className="bf-label-with-tip">
+            Vốn tối đa / mục tiêu (100%)
+            <InfoTip
+              label="Giải thích cách tính vốn tối đa"
+              text="Bằng chi phí chuẩn mỗi con (tổng 3 khoản chi ÷ số cua nuôi, làm tròn lên tới đồng) nhân với tổng số cua nuôi. Hệ thống khoá trần tại mức này để lô không gọi thừa vốn."
+            />
+          </span>
           <strong>{metrics.targetCapital > 0 ? formatVnd(metrics.targetCapital) : '—'}</strong>
           <small>
             {metrics.targetCapital > 0 && plannedQuantity
@@ -93,6 +167,26 @@ export default function CostPlanEditor({ crabType, plannedQuantity, value, onCha
               : 'Tự tính từ tổng chi phí cả vụ'}
           </small>
         </div>
+      </div>
+
+      <div className="bf-funding-deadline">
+        <Field
+          htmlFor="bf-funding-deadline"
+          label="Hạn góp vốn"
+          required
+          descriptionId="bf-funding-deadline-help"
+          hint="Đủ 100% vốn mục tiêu có thể bấm mở lô sớm. Tới hạn nếu đạt vốn tối thiểu (80%) hệ thống tự chạy lô; không đủ sẽ tự huỷ và hoàn 100% tiền."
+          error={fundingDeadlineError}
+        >
+          <DateInput
+            id="bf-funding-deadline"
+            aria-label="Hạn góp vốn"
+            value={fundingDeadlineDate}
+            min={minFundingDate}
+            max={maxFundingDate}
+            onChange={onFundingDeadlineChange}
+          />
+        </Field>
       </div>
     </OpPanel>
   )

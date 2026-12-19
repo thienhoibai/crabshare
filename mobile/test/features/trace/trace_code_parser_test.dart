@@ -16,6 +16,9 @@ void main() {
     });
 
     test('accepts the order trace URL on any deployment host', () {
+      expect(parseOrderTraceCode('https://crabshare.vn/trace/QR7K2M9XQ4TB'), 'QR7K2M9XQ4TB');
+      expect(parseOrderTraceCode('http://localhost:5173/trace/qr7k2m9xq4tb'), 'QR7K2M9XQ4TB');
+      expect(parseOrderTraceCode('https://demo.crabshare.vn/app/trace/QR7K2M9XQ4TB/'), 'QR7K2M9XQ4TB');
       expect(parseOrderTraceCode('https://crabshare.vn/truy-xuat/QR7K2M9XQ4TB'), 'QR7K2M9XQ4TB');
       expect(parseOrderTraceCode('http://localhost:5173/truy-xuat/qr7k2m9xq4tb'), 'QR7K2M9XQ4TB');
       expect(parseOrderTraceCode('https://demo.crabshare.vn/app/truy-xuat/QR7K2M9XQ4TB/'), 'QR7K2M9XQ4TB');

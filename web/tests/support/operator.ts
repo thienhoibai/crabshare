@@ -121,6 +121,29 @@ export const batchDraft = batchOf({
   fundingOpenAt: null, fundingDeadline: null, preorderDeadline: null, costPlan: { ...costPlan, status: 'Draft', lockedAt: null },
   plannedSupplier: { partyId: 44, partyCode: 'PT-0044', legalName: 'Vựa cua Rạch Gốc', phone: '0912345678', verificationStatus: 'Verified' },
   canEdit: true, canSubmit: true, canCancel: true,
+  sourcingTermsVersion: 2,
+  supplierTerms: {
+    termsVersion: 1,
+    supplierPartyId: 10,
+    supplierName: 'Vựa cua Năm Căn',
+    supplierVerificationStatus: 'Verified',
+    supplierRoleActive: true,
+    inputWeightBracketId: '200-250',
+    inputMinWeightG: 200,
+    inputMaxWeightG: 250,
+    inputRepresentativeWeightG: 225,
+    pricePerKgVnd: 320_000,
+    plannedSeedBudgetVnd: 43_200_000,
+    replacementWindowHours: 24,
+    creditDays: 7,
+    priceValidUntil: null,
+    agreementDocId: 99,
+    agreementDocUrl: '/api/batches/P-2612-01/supplier-agreement-proof/99/file',
+    agreementStatus: 'Verified',
+    agreementNote: null,
+    agreedAt: null,
+    verifiedAt: null,
+  },
 })
 
 export const batches = [batch, batchRaising, batchFunding, batchDraft]
@@ -519,7 +542,8 @@ export const crabSuppliers: PartySummaryResponse[] = [
 
 export const roeSpecs: SpecResponse[] = [
   { specId: 1, specCode: 'RC-L-G1', crabType: 'RoeCrab', sizeCode: 'L', gradeCode: 'G1', liveCondition: 'Live', name: 'Cua gạch · Size L · Cấp 1', weightFromG: 250, weightToG: 350, weightBoundary: 'LowerInclusive', conversionWeightG: 300 },
-  { specId: 2, specCode: 'RC-XL-SP', crabType: 'RoeCrab', sizeCode: 'XL', gradeCode: 'SPECIAL', liveCondition: 'Live', name: 'Cua gạch · Size XL · Đặc cấp', weightFromG: 350, weightToG: null, weightBoundary: 'LowerInclusive', conversionWeightG: 400 },
+  { specId: 2, specCode: 'RC-XL-SP', crabType: 'RoeCrab', sizeCode: 'XL', gradeCode: 'SPECIAL', liveCondition: 'Live', name: 'Cua gạch · Size XL · Đặc cấp', weightFromG: 350, weightToG: 400, weightBoundary: 'LowerInclusive', conversionWeightG: 375 },
+  { specId: 3, specCode: 'RC-XXL-SP', crabType: 'RoeCrab', sizeCode: 'XXL', gradeCode: 'SPECIAL', liveCondition: 'Live', name: 'Cua gạch · Size XXL · Đặc cấp', weightFromG: 400, weightToG: null, weightBoundary: 'LowerInclusive', conversionWeightG: 450 },
 ]
 
 const SAMPLE_CONTRACT_TEMPLATE = [
@@ -639,8 +663,17 @@ export function mockOperator(api: Api): void {
   api.get('/api/operators/me', farm)
 
   // Lô và trang làm việc của Lô.
+  // Lọc theo giai đoạn như máy chủ (BatchListQuery.PhaseStatuses).
+  const PHASE_STATUSES: Record<string, string[]> = {
+    Prep: ['Draft', 'PendingApproval', 'NeedsRevision'],
+    Funding: ['Funding', 'Sourcing', 'Stocked'],
+    Farming: ['InProduction', 'Harvesting'],
+    Selling: ['Selling', 'ClosingNoStock', 'Liquidating', 'AwaitingSettlement', 'Settling', 'Settlement'],
+    Done: ['Closed', 'Rejected', 'Cancelled'],
+  }
   api.get('/api/operators/me/batches', (call) => {
-    const found = batches.filter((b) => (!call.query.status || b.status === call.query.status) && (!call.query.batchMode || b.batchMode === call.query.batchMode))
+    const phase = call.query.phase ? PHASE_STATUSES[call.query.phase] ?? [] : null
+    const found = batches.filter((b) => (!call.query.status || b.status === call.query.status) && (!phase || phase.includes(b.status)) && (!call.query.batchMode || b.batchMode === call.query.batchMode))
     return { items: found, page: Number(call.query.page ?? 1), pageSize: Number(call.query.pageSize ?? 50), total: found.length }
   })
   api.get(/^\/api\/operators\/me\/batches\/[^/]+$/, (call) => batches.find((b) => b.batchCode === codeIn(call)) ?? notFound('Lô'))
@@ -659,6 +692,8 @@ export function mockOperator(api: Api): void {
   api.get(/^\/api\/batches\/[^/]+\/grading$/, grading)
   api.get(/^\/api\/batches\/[^/]+\/grade-decisions$/, decisions)
   api.get(/^\/api\/batches\/[^/]+\/crab-units$/, crabs)
+  // Lượt đo đang mở của Lô: mặc định chưa có lượt nào.
+  api.get(/^\/api\/batches\/[^/]+\/measurement-sessions$/, { items: [], page: 1, pageSize: 100, total: 0 })
   api.get('/api/operators/me/devices', devices)
   api.get('/api/operators/me/devices/ST-01/work', { id: null, mode: null, reference: null })
   api.get(/^\/api\/measurement-sessions\/[^/]+\/measurements$/, (call) => (call.path.includes(measuredSession.session.sessionNo) ? measuredSession : notFound('lượt đo')))
@@ -687,6 +722,20 @@ export function mockOperator(api: Api): void {
   api.get('/api/operator/tranches', disbursementTranches)
   api.get('/api/operator/contracts', [])
   api.get(/^\/api\/batches\/[^/]+\/goods-receipts$/, (call) => (codeIn(call) === batchRaising.batchCode ? goodsReceipts : []))
+  api.get(/^\/api\/batches\/[^/]+\/supplier-payables$/, (call) => ({
+    batchCode: codeIn(call),
+    settlementBasis: 'StandardCost',
+    sourcingPolicy: 'Legacy',
+    reminderDays: 2,
+    totalPrincipalVnd: 0,
+    totalVerifiedPaidVnd: 0,
+    totalPendingPaidVnd: 0,
+    totalRemainingVnd: 0,
+    overdueCount: 0,
+    dueSoonCount: 0,
+    missingHandoverDocCount: 0,
+    suppliers: [],
+  }))
   api.get(/^\/api\/batches\/[^/]+\/remote-intake-quota$/, {
     eligible: false,
     blockedReason: 'Cần kiểm trực tiếp OnSite tối thiểu 80% trước khi lập phiếu kiểm từ xa.',
@@ -708,6 +757,12 @@ export function mockOperator(api: Api): void {
 
   // Form soạn Lô P.
   api.get('/api/me/sites', sites)
+  api.get('/api/parameters', {
+    SupplierReplacementWindowHours: 24,
+    SupplierCreditDays: 7,
+    SupplierPayableReminderDays: 2,
+    RemoteIntakeSlaHours: 24,
+  })
   api.get('/api/parties/directory', (call) => (call.query.roleType === 'Supplier' ? crabSuppliers : offtakeBuyers))
   api.get('/api/specs', (call) => roeSpecs.filter((s) => !call.query.crabType || s.crabType === call.query.crabType))
   // Định mức chi phí RAS (V081): trả đúng giá trị mặc định như máy chủ.
@@ -739,6 +794,10 @@ export function mockOperator(api: Api): void {
   api.get(/^\/api\/batches\/[^/]+\/contract-preview\/content$/, (call) =>
     contractPreviewOf(batches.find((b) => b.batchCode === codeIn(call)) ?? batchDraft))
   api.get(/^\/api\/batches\/[^/]+\/contract-preview$/, file('%PDF-1.4\n', 'application/pdf'))
+  api.post(/^\/api\/batches\/[^/]+\/supplier-agreement-proof$/, (call) => ({
+    ...batchDraft,
+    batchCode: codeIn(call),
+  }))
 }
 
 /** Mọi trang của cổng người nuôi mà các spec operator-*, dashboard, boxes, production-logs, evidence-explanation, batches mở. */
@@ -748,9 +807,9 @@ export const OPERATOR_PAGES: PageUnderTest[] = [
   { role: 'OperatorMember', path: '/operator/batches/new', ready: farm.legalName },
   { role: 'OperatorMember', path: `/operator/batches/${batchDraft.batchCode}/edit`, ready: batchDraft.title },
   { role: 'OperatorMember', path: `/operator/batches/${CODE}`, ready: 'Còn giữ ở tài khoản Lô' },
-  { role: 'OperatorMember', path: `/operator/batches/${CODE}/nhat-ky`, ready: 'Thay 30% nước dàn 1' },
-  { role: 'OperatorMember', path: `/operator/batches/${CODE}/thu-hoach`, ready: 'Kết quả từng con' },
-  { role: 'OperatorMember', path: `/operator/batches/${CODE}/giao-hang`, ready: 'Cần lập chuyến giao' },
+  { role: 'OperatorMember', path: `/operator/batches/${CODE}/logs`, ready: 'Thay 30% nước dàn 1' },
+  { role: 'OperatorMember', path: `/operator/batches/${CODE}/harvest`, ready: 'Kết quả từng con' },
+  { role: 'OperatorMember', path: `/operator/batches/${CODE}/deliveries`, ready: 'Cần lập chuyến giao' },
   { role: 'OperatorMember', path: '/operator/log', ready: 'Ghi hôm nay' },
   { role: 'OperatorMember', path: '/operator/boxes', ready: 'Đặt lại góc nhìn' },
   { role: 'OperatorMember', path: '/operator/evidence', ready: 'Chờ giải trình' },

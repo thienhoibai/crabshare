@@ -33,7 +33,7 @@ export function KycStatusCard() {
   return (
     <OpNote tone="danger">
       <b>{kyc.data.verificationStatus === 'Rejected' ? 'Xác minh danh tính chưa đạt' : 'Chưa xác minh danh tính'}</b>.{' '}
-      <a className="op-link" href="/nha-dau-tu/ho-so?tab=xac-minh">Xác minh ngay</a>
+      <a className="op-link" href="/investor/profile?tab=verification">Xác minh ngay</a>
     </OpNote>
   )
 }

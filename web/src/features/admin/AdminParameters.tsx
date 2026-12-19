@@ -108,8 +108,14 @@ function ParameterDialog({ state, onClose }: { state: KeyState; onClose: () => v
   })
 
   const outOfRange = value !== null && meta !== undefined && (value < meta.min || value > meta.max)
+  const invalidInteger = value !== null && !!meta?.integer && !Number.isInteger(value)
   const when = immediately ? new Date().toISOString() : localToIso(effectiveFrom)
-  const range = meta ? `Từ ${formatNumber(meta.min)} đến ${formatNumber(meta.max)}${meta.unit ? ` ${meta.unit}` : ''}` : undefined
+  const range = meta ? `Từ ${formatNumber(meta.min)} đến ${formatNumber(meta.max)}${meta.unit ? ` ${meta.unit}` : ''}${meta.integer ? ' (số nguyên)' : ''}` : undefined
+  const valueError = invalidInteger
+    ? 'Chỉ nhận số nguyên.'
+    : outOfRange
+      ? `Ngoài khoảng cho phép. ${range ?? ''}`
+      : undefined
 
   return (
     <OpConfirm
@@ -118,7 +124,7 @@ function ParameterDialog({ state, onClose }: { state: KeyState; onClose: () => v
       confirmLabel="Lưu giá trị mới"
       pending={save.isPending}
       error={save.error}
-      disabled={value === null || outOfRange || !when}
+      disabled={value === null || outOfRange || invalidInteger || !when}
       onConfirm={() => { if (value !== null && when) save.mutate({ key: state.key, value, effectiveFrom: when, note: note.trim() || null }) }}
       onClose={onClose}
     >
@@ -127,7 +133,7 @@ function ParameterDialog({ state, onClose }: { state: KeyState; onClose: () => v
           Đang là {formatParameter(state.key, state.current.value)} từ {formatDate(state.current.effectiveFrom)}{state.current.note ? ` · ${state.current.note}` : ''}
         </p>
       )}
-      <Field label="Giá trị mới" required hint={range} error={outOfRange ? `Ngoài khoảng cho phép. ${range ?? ''}` : undefined}>
+      <Field label="Giá trị mới" required hint={range} error={valueError}>
         {meta?.unit === 'đ'
           ? <MoneyInput value={value} onChange={setValue} autoFocus />
           : <DecimalInput value={value} onChange={setValue} unit={meta?.unit || undefined} autoFocus />}

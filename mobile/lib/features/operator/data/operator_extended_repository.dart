@@ -7,6 +7,7 @@ import '../../../core/api/api_client.dart';
 import '../../../core/api/json.dart';
 import '../../investor/data/device_repository.dart';
 import '../../investor/data/settlement_repository.dart';
+import '../batches/ras_batch_model.dart';
 import 'operator_extended_models.dart';
 import 'operator_repository.dart';
 
@@ -67,6 +68,34 @@ abstract interface class OperatorExtendedRepository {
 
   // Nguồn cua & Phiếu nhận hàng
   Future<List<ProcurementOrderItem>> procurementOrders(String batchCode);
+  Future<SourcingConfirmPreviewModel> sourcingPreview(String batchCode);
+  Future<ProcurementOrderItem> confirmProcurementOrder(
+    String batchCode, {
+    required int termsVersion,
+    String? scheduledSlotCode,
+    int? siteId,
+    String? idempotencyKey,
+  });
+  Future<ScheduleSlotsResult> scheduleSlots(String poNo, {String? date});
+  Future<ProcurementOrderItem> scheduleOrder(
+    String poNo, {
+    required String scheduledDate,
+    required String scheduledSlotCode,
+    int? siteId,
+    int? expectedScheduleVersion,
+    String? reasonCode,
+    String? reason,
+    String? delayReason,
+    String? idempotencyKey,
+  });
+  Future<ProcurementOrderItem> retryAssignPoQc(String poNo);
+  Future<ProcurementOrderItem> cancelPendingReschedule(String poNo);
+  Future<ProcurementOrderItem> reportScheduleIncident(
+    String poNo, {
+    required String incidentKind,
+    required String reason,
+  });
+  Future<BatchSupplierPayablesModel> supplierPayablesSummary(String batchCode);
   Future<ProcurementOrderItem> createProcurementOrder(
     String batchCode, {
     required int supplierPartyId,
@@ -74,7 +103,13 @@ abstract interface class OperatorExtendedRepository {
     required String agreedSpec,
     required int quantity,
     required int unitPrice,
+    int? creditDays,
+    String? agreementRef,
+    String? priceVarianceReason,
+    int? minWeightG,
+    int? maxWeightG,
   });
+  Future<ProcurementOrderItem> closeProcurementOrder(String poNo, {String? reason});
   Future<List<GoodsReceiptItem>> goodsReceipts(String batchCode);
   Future<GoodsReceiptItem> goodsReceipt(String receiptNo);
   Future<GoodsReceiptItem> createGoodsReceipt(
@@ -84,15 +119,23 @@ abstract interface class OperatorExtendedRepository {
     required String harvestedOn,
     required String declaredSpecies,
     required int declaredCount,
-    required double declaredWeightKg,
+    double? declaredWeightKg,
     int? siteId,
+    String? handoverRef,
     String? note,
     String inspectionMode = 'OnSite',
+    bool cancelExistingOnSiteSchedule = false,
+    String? idempotencyKey,
   });
   Future<RemoteIntakeQuotaItem> remoteIntakeQuota(String batchCode);
   Future<({double weightG, String? weightReadingToken, String? stationCode})> operatorCaptureWeight(String receiptNo);
   Future<void> recordRemoteIntake(String receiptNo, Map<String, dynamic> body);
-  Future<GoodsReceiptItem> submitRemoteReceipt(String receiptNo);
+  Future<GoodsReceiptItem> submitRemoteReceipt(
+    String receiptNo, {
+    int? confirmedDeliveredCount,
+    String? shortDeliveryReason,
+    int? expectedSubmissionVersion,
+  });
   Future<GoodsReceiptItem> cancelReceipt(String receiptNo, {String? reason});
 
   // Thiết bị, Nước, Ngưỡng, Camera & GradeAI Station
@@ -181,14 +224,27 @@ abstract interface class OperatorExtendedRepository {
   Future<List<SettlementConditionItem>> settlementReadiness(String batchCode);
 
   // Soạn Lô P
+  Future<Map<String, double>> publicParameters();
   Future<List<SpecOption>> specs(String crabType);
   Future<BatchDetailModel> batchDetail(String batchCode);
   Future<BatchDetailModel> createBatch(Map<String, dynamic> body);
   Future<BatchDetailModel> updateBatch(String batchCode, Map<String, dynamic> body);
   Future<BatchDetailModel> saveCostPlan(String batchCode, Map<String, dynamic> body);
-  Future<BatchDetailModel> submitBatch(String batchCode);
+  Future<BatchDetailModel> uploadSupplierAgreementProof(
+    String batchCode, {
+    required Uint8List bytes,
+    required String fileName,
+    String? priceValidUntil,
+    String? note,
+  });
+  Future<BatchDetailModel> submitBatch(
+    String batchCode, {
+    int? termsVersion,
+    bool? supplierTermsConfirmed,
+  });
   Future<BatchDetailModel> cancelBatch(String batchCode, String reason);
   Future<ContractPreviewContent> contractPreviewContent(String batchCode);
+  Future<CostNormConfig> costNorms();
 }
 
 final operatorExtendedRepositoryProvider = Provider<OperatorExtendedRepository>(
@@ -400,6 +456,94 @@ class ApiOperatorExtendedRepository implements OperatorExtendedRepository {
   ];
 
   @override
+  Future<SourcingConfirmPreviewModel> sourcingPreview(String batchCode) async =>
+      SourcingConfirmPreviewModel.fromJson(await dio.getJson('${_b(batchCode)}/sourcing-preview'));
+
+  @override
+  Future<ProcurementOrderItem> confirmProcurementOrder(
+    String batchCode, {
+    required int termsVersion,
+    String? scheduledSlotCode,
+    int? siteId,
+    String? idempotencyKey,
+  }) async {
+    final res = await dio.post<dynamic>(
+      '${_b(batchCode)}/procurement-orders/confirm',
+      data: {
+        'termsVersion': termsVersion,
+        'scheduledSlotCode': ?scheduledSlotCode,
+        'siteId': ?siteId,
+        'idempotencyKey': ?idempotencyKey,
+      },
+      options: idempotencyKey == null ? null : Options(headers: {'Idempotency-Key': idempotencyKey}),
+    );
+    return ProcurementOrderItem.fromJson(asJson(res.data));
+  }
+
+  @override
+  Future<ScheduleSlotsResult> scheduleSlots(String poNo, {String? date}) async => ScheduleSlotsResult.fromJson(
+    await dio.getJson('/api/procurement-orders/${Uri.encodeComponent(poNo)}/schedule-slots', query: {'date': date}),
+  );
+
+  @override
+  Future<ProcurementOrderItem> scheduleOrder(
+    String poNo, {
+    required String scheduledDate,
+    required String scheduledSlotCode,
+    int? siteId,
+    int? expectedScheduleVersion,
+    String? reasonCode,
+    String? reason,
+    String? delayReason,
+    String? idempotencyKey,
+  }) async {
+    final res = await dio.post<dynamic>(
+      '/api/procurement-orders/${Uri.encodeComponent(poNo)}/schedule',
+      data: {
+        'scheduledDate': scheduledDate,
+        'scheduledSlotCode': scheduledSlotCode,
+        'siteId': ?siteId,
+        'expectedScheduleVersion': ?expectedScheduleVersion,
+        'reasonCode': ?reasonCode,
+        'reason': ?reason,
+        'delayReason': ?delayReason,
+        'idempotencyKey': ?idempotencyKey,
+      },
+      options: idempotencyKey == null ? null : Options(headers: {'Idempotency-Key': idempotencyKey}),
+    );
+    return ProcurementOrderItem.fromJson(asJson(res.data));
+  }
+
+  @override
+  Future<ProcurementOrderItem> retryAssignPoQc(String poNo) async => ProcurementOrderItem.fromJson(
+    await dio.postJson('/api/procurement-orders/${Uri.encodeComponent(poNo)}/schedule/retry-assign'),
+  );
+
+  @override
+  Future<ProcurementOrderItem> cancelPendingReschedule(String poNo) async => ProcurementOrderItem.fromJson(
+    await dio.postJson('/api/procurement-orders/${Uri.encodeComponent(poNo)}/schedule/cancel-pending'),
+  );
+
+  @override
+  Future<ProcurementOrderItem> reportScheduleIncident(
+    String poNo, {
+    required String incidentKind,
+    required String reason,
+  }) async => ProcurementOrderItem.fromJson(
+    await dio.postJson(
+      '/api/procurement-orders/${Uri.encodeComponent(poNo)}/schedule-incident',
+      data: {
+        'incidentKind': incidentKind,
+        'reason': reason,
+      },
+    ),
+  );
+
+  @override
+  Future<BatchSupplierPayablesModel> supplierPayablesSummary(String batchCode) async =>
+      BatchSupplierPayablesModel.fromJson(await dio.getJson('${_b(batchCode)}/supplier-payables'));
+
+  @override
   Future<ProcurementOrderItem> createProcurementOrder(
     String batchCode, {
     required int supplierPartyId,
@@ -407,6 +551,11 @@ class ApiOperatorExtendedRepository implements OperatorExtendedRepository {
     required String agreedSpec,
     required int quantity,
     required int unitPrice,
+    int? creditDays,
+    String? agreementRef,
+    String? priceVarianceReason,
+    int? minWeightG,
+    int? maxWeightG,
   }) async => ProcurementOrderItem.fromJson(
     await dio.postJson(
       '${_b(batchCode)}/procurement-orders',
@@ -416,9 +565,23 @@ class ApiOperatorExtendedRepository implements OperatorExtendedRepository {
         'agreedSpec': agreedSpec,
         'quantity': quantity,
         'unitPrice': unitPrice,
+        'creditDays': ?creditDays,
+        'agreementRef': ?agreementRef,
+        'priceVarianceReason': ?priceVarianceReason,
+        'minWeightG': ?minWeightG,
+        'maxWeightG': ?maxWeightG,
       },
     ),
   );
+
+  @override
+  Future<ProcurementOrderItem> closeProcurementOrder(String poNo, {String? reason}) async =>
+      ProcurementOrderItem.fromJson(
+        await dio.postJson(
+          '/api/procurement-orders/${Uri.encodeComponent(poNo)}/close',
+          data: {'reason': ?reason},
+        ),
+      );
 
   @override
   Future<List<GoodsReceiptItem>> goodsReceipts(String batchCode) async => [
@@ -437,12 +600,15 @@ class ApiOperatorExtendedRepository implements OperatorExtendedRepository {
     required String harvestedOn,
     required String declaredSpecies,
     required int declaredCount,
-    required double declaredWeightKg,
+    double? declaredWeightKg,
     int? siteId,
+    String? handoverRef,
     String? note,
     String inspectionMode = 'OnSite',
-  }) async => GoodsReceiptItem.fromJson(
-    await dio.postJson(
+    bool cancelExistingOnSiteSchedule = false,
+    String? idempotencyKey,
+  }) async {
+    final res = await dio.post<dynamic>(
       '/api/procurement-orders/${Uri.encodeComponent(poNo)}/receipts',
       data: {
         'lotCode': ?lotCode,
@@ -450,13 +616,18 @@ class ApiOperatorExtendedRepository implements OperatorExtendedRepository {
         'harvestedOn': harvestedOn,
         'declaredSpecies': declaredSpecies,
         'declaredCount': declaredCount,
-        'declaredWeightKg': declaredWeightKg,
+        'declaredWeightKg': ?declaredWeightKg,
         'siteId': ?siteId,
+        'handoverRef': ?handoverRef,
         'note': ?note,
         'inspectionMode': inspectionMode,
+        if (cancelExistingOnSiteSchedule) 'cancelExistingOnSiteSchedule': true,
+        'idempotencyKey': ?idempotencyKey,
       },
-    ),
-  );
+      options: idempotencyKey == null ? null : Options(headers: {'Idempotency-Key': idempotencyKey}),
+    );
+    return GoodsReceiptItem.fromJson(asJson(res.data));
+  }
 
   @override
   Future<RemoteIntakeQuotaItem> remoteIntakeQuota(String batchCode) async =>
@@ -478,8 +649,30 @@ class ApiOperatorExtendedRepository implements OperatorExtendedRepository {
   }
 
   @override
-  Future<GoodsReceiptItem> submitRemoteReceipt(String receiptNo) async =>
-      GoodsReceiptItem.fromJson(await dio.postJson('/api/goods-receipts/${Uri.encodeComponent(receiptNo)}/submit-remote'));
+  Future<GoodsReceiptItem> submitRemoteReceipt(
+    String receiptNo, {
+    int? confirmedDeliveredCount,
+    String? shortDeliveryReason,
+    int? expectedSubmissionVersion,
+  }) async {
+    final hasBody =
+        confirmedDeliveredCount != null ||
+        (shortDeliveryReason != null && shortDeliveryReason.trim().isNotEmpty) ||
+        expectedSubmissionVersion != null;
+    return GoodsReceiptItem.fromJson(
+      await dio.postJson(
+        '/api/goods-receipts/${Uri.encodeComponent(receiptNo)}/submit-remote',
+        data: hasBody
+            ? {
+                'confirmedDeliveredCount': ?confirmedDeliveredCount,
+                if (shortDeliveryReason != null && shortDeliveryReason.trim().isNotEmpty)
+                  'shortDeliveryReason': shortDeliveryReason.trim(),
+                'expectedSubmissionVersion': ?expectedSubmissionVersion,
+              }
+            : null,
+      ),
+    );
+  }
 
   @override
   Future<GoodsReceiptItem> cancelReceipt(String receiptNo, {String? reason}) async =>
@@ -814,8 +1007,48 @@ class ApiOperatorExtendedRepository implements OperatorExtendedRepository {
       BatchDetailModel.fromJson(await dio.putJson('${_b(batchCode)}/cost-plan', data: body));
 
   @override
-  Future<BatchDetailModel> submitBatch(String batchCode) async =>
-      BatchDetailModel.fromJson(await dio.postJson('${_b(batchCode)}/submit'));
+  Future<Map<String, double>> publicParameters() async {
+    final j = await dio.getJson('/api/parameters');
+    return {
+      for (final e in j.entries)
+        if (e.value is num) e.key: (e.value as num).toDouble(),
+    };
+  }
+
+  @override
+  Future<BatchDetailModel> uploadSupplierAgreementProof(
+    String batchCode, {
+    required Uint8List bytes,
+    required String fileName,
+    String? priceValidUntil,
+    String? note,
+  }) async {
+    final form = FormData.fromMap({
+      'file': MultipartFile.fromBytes(bytes, filename: fileName),
+      'priceValidUntil': ?priceValidUntil,
+      'note': ?note,
+    });
+    final res = await dio.post<Map<String, dynamic>>(
+      '${_b(batchCode)}/supplier-agreement-proof',
+      data: form,
+      options: Options(sendTimeout: const Duration(seconds: 60)),
+    );
+    return BatchDetailModel.fromJson(asJson(res.data));
+  }
+
+  @override
+  Future<BatchDetailModel> submitBatch(
+    String batchCode, {
+    int? termsVersion,
+    bool? supplierTermsConfirmed,
+  }) async => BatchDetailModel.fromJson(
+    await dio.postJson(
+      '${_b(batchCode)}/submit',
+      data: termsVersion != null || supplierTermsConfirmed != null
+          ? {'termsVersion': ?termsVersion, 'supplierTermsConfirmed': ?supplierTermsConfirmed}
+          : null,
+    ),
+  );
 
   @override
   Future<BatchDetailModel> cancelBatch(String batchCode, String reason) async =>
@@ -824,6 +1057,9 @@ class ApiOperatorExtendedRepository implements OperatorExtendedRepository {
   @override
   Future<ContractPreviewContent> contractPreviewContent(String batchCode) async =>
       ContractPreviewContent.fromJson(await dio.getJson('/api/batches/${Uri.encodeComponent(batchCode)}/contract-preview/content'));
+
+  @override
+  Future<CostNormConfig> costNorms() async => CostNormConfig.fromJson(await dio.getJson('/api/batches/cost-norms'));
 }
 
 final operatorProfileProvider = FutureProvider.autoDispose<OperatorProfile?>((ref) {

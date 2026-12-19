@@ -1,4 +1,4 @@
-/* Cổng khách hàng: danh sách đơn (/khach) và chi tiết một đơn (/khach/don/:orderNo) với đặt cọc, nghiệm thu, từ chối nhận, huỷ đơn. */
+/* Cổng khách hàng: danh sách đơn (/customer) và chi tiết một đơn (/customer/orders/:orderNo) với đặt cọc, nghiệm thu, từ chối nhận, huỷ đơn. */
 import type { CancelPreorderRequest, PreorderResponse, RefuseDeliveryRequest, SplitTranchesRequest } from '../src/shared/api/api.gen'
 import { aside, dateFromNow, expect, reply, signIn, test, vnd, type Api, type Page } from './support/app'
 import {
@@ -15,7 +15,7 @@ test('khách xem mã cua, hạng và tổng cân theo chuyến trên phiếu đ�
     reweighs: [], lines: shipmentToAccept.lines, dispatchedAt: shipmentToAccept.dispatchedAt, receiptAt: null,
   })
   await signIn(page, 'Customer')
-  await page.goto(`/khach/don/${orderDelivering.orderNo}`, { waitUntil: 'domcontentloaded' })
+  await page.goto(`/customer/orders/${orderDelivering.orderNo}`, { waitUntil: 'domcontentloaded' })
   await page.getByRole('button', { name: 'Xem phiếu đối chiếu cân' }).click()
   await page.getByText('Cân lúc phân hạng · 1 con · 0,35 kg đã ghi').click()
   await expect(page.getByText('CUA-350', { exact: true })).toBeVisible()
@@ -31,7 +31,7 @@ test('hết cua để giao: khách thấy tiền chờ hoàn rồi tiền đã h
   api.get(path, order)
   api.get(`${path}/deliveries`, { ...details, refundPending: order.depositAmount })
   await signIn(page, 'Customer')
-  await page.goto(`/khach/don/${order.orderNo}`)
+  await page.goto(`/customer/orders/${order.orderNo}`)
   await expect(page.getByText('Chờ hoàn tiền', { exact: true })).toBeVisible()
   await expect(page.getByText('Tiền chờ hoàn', { exact: true })).toBeVisible()
   api.get(`${path}/deliveries`, { ...details, refundPaid: order.depositAmount })
@@ -47,7 +47,7 @@ async function open(page: Page, api: Api, path: string) {
   await page.goto(path)
 }
 
-test.describe('/khach', () => {
+test.describe('/customer', () => {
   test('phân biệt mua trực tiếp, tiền cọc và trạng thái xử lý', async ({ page, api }) => {
     mockCustomer(api)
     const direct = { ...orderDelivering, isPrepaidResale: true, depositAmount: 0, resalePaymentStatus: 'Paid' }
@@ -58,7 +58,7 @@ test.describe('/khach', () => {
     api.get('/api/preorders', ordersPage([orderDelivering, pending, paid, done, closed]))
     api.get('/api/preorders/ML-PAID/deliveries', { ...deliveriesToAccept, shipments: [] })
     await signIn(page, 'Customer')
-    await page.goto('/khach')
+    await page.goto('/customer')
     const row = (orderNo: string) => page.getByRole('link', { name: new RegExp('Xem đơn ' + orderNo) })
     await expect(row(orderDelivering.orderNo)).toContainText('Đặt trước')
     await expect(row(orderDelivering.orderNo)).toContainText('Đã cọc')
@@ -84,7 +84,7 @@ test.describe('/khach', () => {
       cancellationDepositLoss: 150_000 })
     api.get(path + '/deliveries', { ...deliveriesToAccept, shipments: [] })
     await signIn(page, 'Customer')
-    await page.goto(`/khach/don/${orderDelivering.orderNo}`)
+    await page.goto(`/customer/orders/${orderDelivering.orderNo}`)
     const cancel = aside(page).getByRole('button', { name: 'Huỷ đơn' })
     await cancel.click()
     const dialog = page.getByRole('dialog')
@@ -107,7 +107,7 @@ test.describe('/khach', () => {
     api.get(path + '/deliveries', { ...deliveriesToAccept, shipments: [] })
     api.post(path + '/cancel', () => { done = true; return cancelled })
     await signIn(page, 'Customer')
-    await page.goto(`/khach/don/${order.orderNo}`)
+    await page.goto(`/customer/orders/${order.orderNo}`)
     await aside(page).getByRole('button', { name: 'Huỷ đơn' }).click()
     await page.getByRole('dialog').getByRole('button', { name: 'Huỷ đơn và chịu mất cọc' }).click()
     await expect(page.getByRole('status').filter({ hasText: `Tiền cọc đã mất: ${vnd(150_000)}` })).toBeVisible()
@@ -116,7 +116,7 @@ test.describe('/khach', () => {
 
   test('đọc được trạng thái và đợt giao của đơn trên điện thoại mà không cần cuộn ngang', async ({ page, api }) => {
     await page.setViewportSize({ width: 390, height: 844 })
-    await open(page, api, '/khach')
+    await open(page, api, '/customer')
     const order = page.getByRole('link', { name: new RegExp(`Xem đơn ${orderDelivering.orderNo}`) })
     await expect(order).toContainText('Đang giao theo đợt')
     await expect(order).toContainText('Giao đợt 1')
@@ -130,27 +130,27 @@ test.describe('/khach', () => {
     mockCustomer(api)
     api.get('/api/preorders', ordersPage([{ ...orderPending, holdExpiresAt: '2000-01-01T00:00:00Z' }, orderDelivering]))
     await signIn(page, 'Customer')
-    await page.goto('/khach/thong-bao')
+    await page.goto('/customer/notifications')
     await expect(page.getByRole('heading', { name: 'Thông báo', exact: true })).toBeVisible()
-    await expect(page.getByRole('link', { name: `Nghiệm thu chuyến ${SHIP}` })).toHaveAttribute('href', `/khach/don/${orderDelivering.orderNo}#chuyen-${SHIP}`)
+    await expect(page.getByRole('link', { name: `Nghiệm thu chuyến ${SHIP}` })).toHaveAttribute('href', `/customer/orders/${orderDelivering.orderNo}#shipment-${SHIP}`)
     await expect(page.getByRole('link', { name: `Đặt cọc đơn ${orderPending.orderNo}` })).toHaveCount(0)
     const header = await page.getByRole('banner').boundingBox()
     expect(header!.height).toBeLessThan(76)
     expect(api.sent('GET', '/api/me/notifications')).toEqual([])
-    await page.goto('/khach')
+    await page.goto('/customer')
     await expect(page.getByRole('link', { name: `Xem đơn ${orderPending.orderNo}, Hết hạn đặt cọc` })).toBeVisible()
   })
 
   test('đầu trang là việc cần làm, bên dưới là các đơn đang chạy', async ({ page, api }) => {
-    await open(page, api, '/khach')
+    await open(page, api, '/customer')
     await expect(page.getByRole('heading', { name: 'Đơn của tôi' })).toBeVisible()
 
     const todo = panel(page, 'Việc cần làm')
     const pay = todo.getByRole('link', { name: `Đặt cọc đơn ${orderPending.orderNo}` })
-    await expect(pay).toHaveAttribute('href', `/khach/don/${orderPending.orderNo}#coc`)
+    await expect(pay).toHaveAttribute('href', `/customer/orders/${orderPending.orderNo}#deposit`)
     await expect(pay).toContainText(vnd(2_685_600))
     const accept = todo.getByRole('link', { name: `Nghiệm thu chuyến ${SHIP}` })
-    await expect(accept).toHaveAttribute('href', `/khach/don/${orderDelivering.orderNo}#chuyen-${SHIP}`)
+    await expect(accept).toHaveAttribute('href', `/customer/orders/${orderDelivering.orderNo}#shipment-${SHIP}`)
     await expect(accept).toContainText(`Đơn ${orderDelivering.orderNo}, đợt 1`)
 
     await expect(page.getByRole('tab', { name: /Đang xử lý/ })).toHaveAttribute('aria-selected', 'true')
@@ -184,7 +184,7 @@ test.describe('/khach', () => {
     await expect(page.getByText('Không có đơn nào ở mục này')).toBeVisible()
 
     await accept.click()
-    await expect(page).toHaveURL(new RegExp(`/khach/don/${orderDelivering.orderNo}#chuyen-${SHIP}$`))
+    await expect(page).toHaveURL(new RegExp(`/customer/orders/${orderDelivering.orderNo}#shipment-${SHIP}$`))
     await expect(page.getByRole('heading', { name: `Nghiệm thu chuyến ${SHIP}` })).toBeVisible()
   })
 
@@ -192,15 +192,15 @@ test.describe('/khach', () => {
     mockCustomer(api)
     api.get('/api/preorders', ordersPage([]))
     await signIn(page, 'Customer')
-    await page.goto('/khach')
+    await page.goto('/customer')
     await expect(page.getByText('Bạn chưa có đơn hàng nào')).toBeVisible()
-    await expect(page.getByRole('main').getByRole('link', { name: 'Xem Lô nhận đặt trước' })).toHaveAttribute('href', '/khach/lo')
+    await expect(page.getByRole('main').getByRole('link', { name: 'Xem Lô nhận đặt trước' })).toHaveAttribute('href', '/customer/batches')
   })
 })
 
-test.describe('/khach/don/:orderNo', () => {
+test.describe('/customer/orders/:orderNo', () => {
   test('xác nhận nghiệm thu: thấy số cân và tiền hàng, xác nhận xong có mã QR trả phần còn lại và hoá đơn đợt', async ({ page, api }) => {
-    await open(page, api, `/khach/don/${orderDelivering.orderNo}`)
+    await open(page, api, `/customer/orders/${orderDelivering.orderNo}`)
     let accepted = false
     api.get(`/api/preorders/${orderDelivering.orderNo}/deliveries`, () => (accepted ? deliveriesAccepted : deliveriesToAccept))
     api.post(`/api/shipments/${SHIP}/acceptance/confirm`, () => {
@@ -210,7 +210,7 @@ test.describe('/khach/don/:orderNo', () => {
 
     await expect(page.getByRole('heading', { name: `Đơn ${orderDelivering.orderNo}` })).toBeVisible()
     await expect(page.getByText('Lô T-2611-02 · Cua thịt Ngọc Hiển đợt 2')).toBeVisible()
-    await expect(page.getByRole('link', { name: 'Xem Lô T-2611-02' })).toHaveAttribute('href', '/khach/lo/T-2611-02')
+    await expect(page.getByRole('link', { name: 'Xem Lô T-2611-02' })).toHaveAttribute('href', '/customer/batches/T-2611-02')
     await expect(page.locator('header.op-heading')).toContainText('Đang giao theo đợt')
 
     const todo = panel(page, `Nghiệm thu chuyến ${SHIP}`)
@@ -240,7 +240,7 @@ test.describe('/khach/don/:orderNo', () => {
     await expect(aside(page).getByRole('button', { name: 'Huỷ đơn' })).toHaveCount(0)
 
     // QR gắn theo đơn: dẫn tới trang truy xuất của đơn.
-    await expect(aside(page).getByRole('link', { name: /QR truy xuất của đơn/ })).toHaveAttribute('href', `/truy-xuat/${trace.traceCode}`)
+    await expect(aside(page).getByRole('link', { name: /QR truy xuất của đơn/ })).toHaveAttribute('href', `/trace/${trace.traceCode}`)
     await expect(aside(page).getByRole('img', { name: `Mã QR truy xuất của đơn ${orderDelivering.orderNo}` })).toBeVisible()
     await expect(aside(page)).toContainText('Nhà hàng Biển Xanh, 12 Lê Lợi, Quận 1')
     await expect(aside(page)).toContainText('298 km')
@@ -277,7 +277,7 @@ test.describe('/khach/don/:orderNo', () => {
   })
 
   test('từ chối nhận hàng phải có lý do và báo trước là mất cọc', async ({ page, api }) => {
-    await open(page, api, `/khach/don/${orderDelivering.orderNo}`)
+    await open(page, api, `/customer/orders/${orderDelivering.orderNo}`)
     let refused = false
     const refusedShipment = { ...shipmentToAccept, status: 'Refused', acceptance: { ...shipmentToAccept.acceptance!, status: 'Refused' } }
     const forfeited: PreorderResponse = { ...orderDelivering, status: 'Forfeited', cancelReason: 'Khách từ chối nhận chuyến 1.' }
@@ -308,7 +308,7 @@ test.describe('/khach/don/:orderNo', () => {
   })
 
   test('đơn chờ cọc hiện mã QR đặt cọc; huỷ đơn báo đúng hậu quả và hiện lỗi của máy chủ ngay trong hộp thoại', async ({ page, api }) => {
-    await open(page, api, `/khach/don/${orderPending.orderNo}`)
+    await open(page, api, `/customer/orders/${orderPending.orderNo}`)
     let attempts = 0
     const cancelled: PreorderResponse = { ...orderPending, status: 'Cancelled', deposit: null, holdExpiresAt: null, cancelReason: 'Đổi kế hoạch nhập hàng' }
     api.get(`/api/preorders/${orderPending.orderNo}`, () => (attempts >= 2 ? cancelled : orderPending))
@@ -338,7 +338,7 @@ test.describe('/khach/don/:orderNo', () => {
   })
 
   test('chia lại đợt giao khi Lô chưa bán: tổng các đợt phải khớp số đã đặt', async ({ page, api }) => {
-    await open(page, api, `/khach/don/${orderPending.orderNo}`)
+    await open(page, api, `/customer/orders/${orderPending.orderNo}`)
     api.put(`/api/preorders/${orderPending.orderNo}/tranches`, orderPending)
 
     await panel(page, 'Đợt giao').getByRole('button', { name: 'Chia lại' }).click()
@@ -386,7 +386,7 @@ test.describe('/khach/don/:orderNo', () => {
     api.get(`/api/preorders/${orderDelivering.orderNo}`, deliveredFar)
     api.get(`/api/preorders/${orderDelivering.orderNo}/deliveries`, { ...deliveriesAccepted, status: 'Delivered' })
     await signIn(page, 'Customer')
-    await page.goto(`/khach/don/${orderDelivering.orderNo}#khieu-nai`)
+    await page.goto(`/customer/orders/${orderDelivering.orderNo}#claims`)
 
     await expect(page.getByText('Đơn giao xa (85,2 km):')).toBeVisible()
     await expect(page.getByText(commitment)).toBeVisible()

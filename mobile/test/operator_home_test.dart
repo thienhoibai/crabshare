@@ -1,4 +1,6 @@
 import 'package:crabshare_mobile/app/routes.dart';
+import 'package:crabshare_mobile/features/operator/data/operator_extended_models.dart';
+import 'package:crabshare_mobile/features/operator/data/operator_extended_repository.dart';
 import 'package:crabshare_mobile/shared/widgets/app_parts.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:material_ui/material_ui.dart';
@@ -21,8 +23,8 @@ void main() {
     for (final label in ['Lô đang chạy', 'Cảnh báo mở', 'Chưa ghi nhật ký']) {
       expect(find.text(label), findsOneWidget);
     }
-    // Ba ô số đều là 1, cộng số trên chuông cảnh báo.
-    expect(find.text('1'), findsNWidgets(4));
+    // Ba ô số đều là 1 (đã bỏ chuông, cảnh báo nằm ở tab Thông báo).
+    expect(find.text('1'), findsNWidgets(3));
 
     Future<void> opens(String todo, String location) async {
       final scrollable = find.byType(Scrollable).first;
@@ -34,7 +36,13 @@ void main() {
       await tester.settle();
     }
 
-    await opens('1 cảnh báo cần phản hồi', Routes.operatorAlerts);
+    // Cảnh báo là tab Thông báo: chuyển tab chứ không mở màn chồng lên.
+    await tester.tap(find.text('1 cảnh báo cần phản hồi'));
+    await tester.settle();
+    expect(router.state.uri.path, Routes.operatorAlerts);
+    expect(router.canPop(), isFalse);
+    router.go(Routes.operatorToday);
+    await tester.settle();
     await opens('Ghi nhật ký hôm nay', Routes.dailyLogFor('CS-P1'));
     await opens('1 ảnh cần giải trình', Routes.evidenceExplanation(57));
 
@@ -58,9 +66,9 @@ void main() {
 
     await tester.drag(find.byType(ListView), const Offset(0, -600));
     await tester.settle();
-    await tester.tap(find.text('Cảnh báo'));
+    await tester.tap(find.text('Giao hàng'));
     await tester.settle();
-    expect(router.state.uri.path, Routes.operatorAlerts);
+    expect(router.state.uri.path, Routes.operatorDeliveries);
     router.pop();
     await tester.settle();
     await tester.drag(find.byType(ListView), const Offset(0, -600));
@@ -116,11 +124,12 @@ void main() {
     final router = await pumpFarmApp(tester, server, location: Routes.operatorBatches);
 
     expect(find.text('Cua thịt hộp RAS'), findsOneWidget);
-    expect(find.text('CS-P1 · Lô P'), findsOneWidget);
+    expect(find.text('Lô P · góp vốn'), findsWidgets);
+    expect(find.textContaining('CS-P1'), findsNothing);
     expect(find.widgetWithText(StatusPill, 'Đang lưu nuôi'), findsOneWidget);
     expect(find.text('2 con trong hộp'), findsOneWidget);
     // Lô không lưu nuôi: hiện số con của Lô, không hỏi đợt lưu nuôi.
-    expect(find.widgetWithText(StatusPill, 'Đang bán và giao'), findsOneWidget);
+    expect(find.widgetWithText(StatusPill, 'Đã phân hạng · Đang bán'), findsOneWidget);
     expect(find.text('40 con'), findsOneWidget);
     expect(server.calls, isNot(contains('GET /api/batches/CS-T1/holding')));
     expect(find.text('Cua gạch gọi vốn'), findsNothing);
@@ -131,6 +140,24 @@ void main() {
     await tester.tap(find.text('Cua thịt hộp RAS'));
     await tester.settle();
     expect(router.state.uri.path, Routes.operatorBatch('CS-P1'));
+    expect(tester.takeException(), isNull);
+  });
+
+  testWidgets('Lô: nhân viên trại không thấy nút Tạo Lô P mới (chỉ chủ hộ được tạo)', (tester) async {
+    final server = FarmServer()..batches = [];
+    await pumpFarmApp(
+      tester,
+      server,
+      location: Routes.operatorBatches,
+      overrides: [
+        operatorProfileProvider.overrideWith(
+          (ref) async => OperatorProfile.fromJson({'operatorId': 1, 'legalName': 'HTX', 'status': 'Approved', 'memberRole': 'Staff'}),
+        ),
+      ],
+    );
+
+    expect(find.text('Tạo Lô P mới'), findsNothing);
+    expect(find.text('Chủ hộ nuôi tạo Lô mới.'), findsOneWidget);
     expect(tester.takeException(), isNull);
   });
 

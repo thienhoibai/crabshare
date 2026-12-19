@@ -17,6 +17,7 @@ public static class ParamKeys
     public const string ReturnWindowHours = "ReturnWindowHours";
     public const string BalancePaymentHours = "BalancePaymentHours";
     public const string ClaimResponseHours = "ClaimResponseHours";
+    public const string AcceptanceConfirmHours = "AcceptanceConfirmHours";
     public const string SettlementFeedbackDays = "SettlementFeedbackDays";
     public const string EvidenceRiskThreshold = "EvidenceRiskThreshold";
     public const string CaptureRequestHours = "CaptureRequestHours";
@@ -40,6 +41,37 @@ public static class ParamKeys
     public const string UtilitiesRateHardMaxVnd = "UtilitiesRateHardMaxVnd";
     public const string CostDeviationYellowPct = "CostDeviationYellowPct";
     public const string CostDeviationRedPct = "CostDeviationRedPct";
+    public const string SupplierPayableReminderDays = "SupplierPayableReminderDays";
+    public const string SupplierReplacementWindowHours = "SupplierReplacementWindowHours";
+    public const string SupplierCreditDays = "SupplierCreditDays";
+    public const string HarvestEarlyToleranceDays = "HarvestEarlyToleranceDays";
+    public const string HarvestOverdueEscalateDays = "HarvestOverdueEscalateDays";
+    public const string QcScheduleResponseOver24hMinutes = "QcScheduleResponseOver24hMinutes";
+    public const string QcScheduleResponse6To24hMinutes = "QcScheduleResponse6To24hMinutes";
+    public const string QcScheduleResponse2To6hMinutes = "QcScheduleResponse2To6hMinutes";
+    public const string QcScheduleAdminUrgentResponseMinutes = "QcScheduleAdminUrgentResponseMinutes";
+    public const string QcScheduleAutoAssignMaxAttempts = "QcScheduleAutoAssignMaxAttempts";
+    public const string QcScheduleBusinessStartHourVn = "QcScheduleBusinessStartHourVn";
+    public const string QcScheduleBusinessEndHourVn = "QcScheduleBusinessEndHourVn";
+    public const string QcOnSiteRegionFilterEnabled = "QcOnSiteRegionFilterEnabled";
+
+    public static readonly IReadOnlySet<string> IntegerOnlyKeys = new HashSet<string>(StringComparer.Ordinal)
+    {
+        SupplierReplacementWindowHours,
+        SupplierCreditDays,
+        RemoteIntakeSlaHours,
+        SupplierPayableReminderDays,
+        ReceiptStuckAlertHours,
+        RemoteIntakeMaxPerReceipt,
+        QcScheduleResponseOver24hMinutes,
+        QcScheduleResponse6To24hMinutes,
+        QcScheduleResponse2To6hMinutes,
+        QcScheduleAdminUrgentResponseMinutes,
+        QcScheduleAutoAssignMaxAttempts,
+        QcScheduleBusinessStartHourVn,
+        QcScheduleBusinessEndHourVn,
+        QcOnSiteRegionFilterEnabled,
+    };
 
     /// <summary>Mỗi khoá kèm khoảng giá trị hợp lệ, để Admin không nhập nhầm đơn vị.</summary>
     public static readonly IReadOnlyDictionary<string, (decimal Min, decimal Max, string Label)> Known = new Dictionary<string, (decimal, decimal, string)>
@@ -54,6 +86,7 @@ public static class ParamKeys
         [ReturnWindowHours] = (1, 720, "Hạn đổi trả (giờ)"),
         [BalancePaymentHours] = (1, 720, "Hạn trả phần còn lại (giờ)"),
         [ClaimResponseHours] = (1, 720, "Hạn người nuôi xử lý khiếu nại (giờ)"),
+        [AcceptanceConfirmHours] = (1, 168, "Hạn nhà hàng xác nhận biên bản nghiệm thu, quá hạn hệ thống tự xác nhận (giờ)"),
         [SettlementFeedbackDays] = (1, 60, "Hạn phản hồi quyết toán (ngày)"),
         [EvidenceRiskThreshold] = (1, 100, "Ngưỡng điểm rủi ro bằng chứng"),
         [CaptureRequestHours] = (1, 72, "Hạn trả lời yêu cầu chụp (giờ)"),
@@ -77,6 +110,36 @@ public static class ParamKeys
         [UtilitiesRateHardMaxVnd] = (500m, 50_000m, "Trần điện, nước RAS chặn cứng (đ/hộp/ngày)"),
         [CostDeviationYellowPct] = (5m, 100m, "Ngưỡng vàng lệch định mức giá thức ăn & điện nước (%)"),
         [CostDeviationRedPct] = (10m, 200m, "Ngưỡng đỏ (rủi ro cao) vượt định mức giá thức ăn & điện nước (%)"),
+        [SupplierPayableReminderDays] = (0m, 30m, "Số ngày trước hạn để nhắc công nợ nhà cung cấp (ngày)"),
+        [SupplierReplacementWindowHours] = (1m, 168m, "Thời gian tối đa để vựa giao bù đủ phần còn thiếu (giờ)"),
+        [SupplierCreditDays] = (1m, 365m, "Thời hạn trả công nợ nhà cung cấp mặc định sau nghiệm thu từng phiếu (ngày)"),
+        [HarvestEarlyToleranceDays] = (0, 30, "Thu hoạch sớm hơn ngày đến hạn quá số ngày này thì phải nêu lý do và chụp ảnh (ngày)"),
+        [HarvestOverdueEscalateDays] = (0, 30, "Quá hạn thu hoạch hơn số ngày này thì báo Admin, nhà đầu tư và khách đặt trước (ngày)"),
+        [QcScheduleResponseOver24hMinutes] = (5, 720, "Hạn QC trả lời lịch kiểm khi còn > 24 giờ trước giờ hẹn (phút làm việc)"),
+        [QcScheduleResponse6To24hMinutes] = (5, 720, "Hạn QC trả lời lịch kiểm khi còn 6–24 giờ trước giờ hẹn (phút làm việc)"),
+        [QcScheduleResponse2To6hMinutes] = (5, 360, "Hạn QC trả lời lịch kiểm khi còn 2–6 giờ trước giờ hẹn (phút làm việc)"),
+        [QcScheduleAdminUrgentResponseMinutes] = (1, 120, "Hạn QC trả lời phân công khẩn của Admin (phút thực)"),
+        [QcScheduleAutoAssignMaxAttempts] = (1, 10, "Số lượt phân QC tự động tối đa mỗi đợt giao và khung giờ"),
+        [QcScheduleBusinessStartHourVn] = (0, 23, "Giờ bắt đầu tính đồng hồ phản hồi QC theo giờ VN (0–23)"),
+        [QcScheduleBusinessEndHourVn] = (1, 24, "Giờ kết thúc tính đồng hồ phản hồi QC theo giờ VN (1–24)"),
+        [QcOnSiteRegionFilterEnabled] = (0, 1, "Bật lọc QC kiểm thực địa theo tỉnh/thành (0 = Tắt, 1 = Bật)"),
+    };
+
+    /// <summary>Giá trị mặc định cho điều khoản nguồn cung ứng và đồng hồ phản hồi QC V2.</summary>
+    public static readonly IReadOnlyDictionary<string, decimal> SourcingDefaults = new Dictionary<string, decimal>
+    {
+        [SupplierReplacementWindowHours] = 24m,
+        [SupplierCreditDays] = 7m,
+        [SupplierPayableReminderDays] = 2m,
+        [RemoteIntakeSlaHours] = 24m,
+        [QcScheduleResponseOver24hMinutes] = 120m,
+        [QcScheduleResponse6To24hMinutes] = 60m,
+        [QcScheduleResponse2To6hMinutes] = 30m,
+        [QcScheduleAdminUrgentResponseMinutes] = 15m,
+        [QcScheduleAutoAssignMaxAttempts] = 3m,
+        [QcScheduleBusinessStartHourVn] = 6m,
+        [QcScheduleBusinessEndHourVn] = 18m,
+        [QcOnSiteRegionFilterEnabled] = 0m,
     };
 
     /// <summary>Giá trị mặc định cho các tham số định mức chi phí khi CSDL chưa có bản ghi.</summary>

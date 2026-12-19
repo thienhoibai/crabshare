@@ -95,7 +95,7 @@ void main() {
     await tester.settle();
 
     final upload = _fields(server.sent('POST', '/api/evidence').single);
-    expect((upload['BatchCode'], upload['SlotCode'], upload['SlotEventType']), ('CS-P1', '1701', null));
+    expect((upload['BatchCode'], upload['SlotCode'], upload['SlotEventType']), ('CS-P1', '1701', 'Mortality'));
     expect(server.sent('POST', '/api/crab-units/CU01/events').single.data, {'eventType': 'Died', 'evidenceId': 500, 'note': null});
     expect(find.text('Đã ghi cua chết ở hộp 1701.'), findsOneWidget);
     // Sơ đồ tải lại: hộp 1701 thành hộp có cua chết chưa thả bù.
@@ -192,7 +192,7 @@ void main() {
     final server = FarmServer()..batches = [farmBatchJson(status: 'Harvesting')];
     final router = await pumpFarmApp(tester, server, location: Routes.operatorBatch('CS-P1'));
 
-    expect(find.widgetWithText(StatusPill, 'Đang thu hoạch'), findsOneWidget);
+    expect(find.widgetWithText(StatusPill, 'Đang thu hoạch & phân hạng'), findsOneWidget);
     expect(find.text('Hộp trống của trại'), findsNothing);
     await tester.tap(find.text('1704'));
     await tester.settle();

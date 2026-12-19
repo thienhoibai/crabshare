@@ -1,4 +1,4 @@
-/* /nha-dau-tu/danh-muc/:code — Một Lô tôi đã góp: ba số tiền của tôi và tiến độ ở đầu trang, rồi các mục chọn bằng ?tab=:
+/* /investor/portfolio/:code — Một Lô tôi đã góp: ba số tiền của tôi và tiến độ ở đầu trang, rồi các mục chọn bằng ?tab=:
    Khoản góp, Thiết bị, Biểu quyết, Quyết toán. Mục Nhật trình có spec riêng (timeline.spec.ts). */
 import type { DecisionResponse, PortfolioDetail, SettlementSummary } from '../src/shared/api/api.gen'
 import { daysFromNow, expect, reply, signIn, test, vnd } from './support/app'
@@ -18,7 +18,7 @@ test('Lô đã chốt vốn: ba số tiền của tôi, tiến độ, các kho�
   await expect(page.getByText(`${RUN}, Cua gạch, HTX Năm Căn`)).toBeVisible()
   await expect(page.getByRole('main').getByText('1 cảnh báo', { exact: true })).toBeVisible()
   await expect(page.getByRole('main').getByText('Đang lưu nuôi', { exact: true })).toBeVisible()
-  await expect(page.getByRole('main').getByRole('link', { name: 'Lô tôi đã góp' })).toHaveAttribute('href', '/nha-dau-tu/danh-muc')
+  await expect(page.getByRole('main').getByRole('link', { name: 'Lô tôi đã góp' })).toHaveAttribute('href', '/investor/portfolio')
 
   // Ba số tiền của tôi: đã góp, đã giải ngân theo mốc, còn giữ.
   await expect(page.getByText('30.000.000đ')).toBeVisible()
@@ -76,7 +76,7 @@ test('Lô đã chốt vốn: ba số tiền của tôi, tiến độ, các kho�
 
   // Phần gấp lại dùng lại dữ liệu đã tải ở đầu trang: mỗi endpoint chỉ gọi một lần, không ghi gì.
   expect(api.calls.map((c) => `${c.method} ${c.path}`).sort()).toEqual([
-    `GET /api/batches/${RUN}/money-summary`, `GET /api/batches/${RUN}/progress`, `GET /api/investor/portfolio/${RUN}`,
+    `GET /api/batches/${RUN}/harvest-notice`, `GET /api/batches/${RUN}/money-summary`, `GET /api/batches/${RUN}/progress`, `GET /api/investor/portfolio/${RUN}`,
   ])
 })
 
@@ -90,7 +90,7 @@ test('Lô còn gọi vốn: chưa có ba số tiền, khoản chưa có hợp đ
   await expect(page.getByText('Đã giải ngân theo mốc')).toHaveCount(0)
 
   const mine = panel(page, 'Khoản góp của tôi')
-  await expect(mine.getByRole('link', { name: 'Lập hợp đồng' })).toHaveAttribute('href', `/nha-dau-tu/gop-von/${OPEN}?buoc=hop-dong`)
+  await expect(mine.getByRole('link', { name: 'Lập hợp đồng' })).toHaveAttribute('href', `/investor/contribute/${OPEN}?step=contract`)
   await expect(more(mine, 'Tiền của cả Lô')).toHaveCount(0)
   expect(api.sent('GET', /\/money-summary$/)).toEqual([])
 
@@ -124,29 +124,29 @@ test('Lô không thuộc danh mục của tôi: báo lỗi của máy chủ, kh�
   await expect(page.getByText('Không mở được Lô này')).toBeVisible()
   await expect(page.getByText('Không tìm thấy lô trong danh mục của bạn.')).toBeVisible()
   await expect(page.getByRole('tab')).toHaveCount(0)
-  await expect(page.getByRole('main').getByRole('link', { name: 'Lô tôi đã góp' })).toHaveAttribute('href', '/nha-dau-tu/danh-muc')
+  await expect(page.getByRole('main').getByRole('link', { name: 'Lô tôi đã góp' })).toHaveAttribute('href', '/investor/portfolio')
   expect(api.calls.map((c) => c.path)).toEqual(['/api/investor/portfolio/P-2609-99'])
 })
 
 test('mục đang mở nằm trên đường dẫn: bấm tab đổi ?tab=, mở lại đường dẫn vào đúng mục', async ({ page }) => {
   await page.goto(lot(RUN))
   await page.getByRole('tab', { name: 'Quyết toán' }).click()
-  await expect(page).toHaveURL(/\?tab=quyet-toan$/)
+  await expect(page).toHaveURL(/\?tab=settlement$/)
   await expect(page.getByRole('heading', { name: 'Điều kiện quyết toán' })).toBeVisible()
 
   await page.getByRole('tab', { name: 'Thiết bị' }).click()
-  await expect(page).toHaveURL(/\?tab=thiet-bi$/)
+  await expect(page).toHaveURL(/\?tab=devices$/)
   await page.reload()
   await expect(page.getByRole('tab', { name: 'Thiết bị' })).toHaveAttribute('aria-selected', 'true')
   await expect(page.getByRole('heading', { name: 'Chỉ số nước' })).toBeVisible()
 
   await page.getByRole('tab', { name: 'Khoản góp' }).click()
-  await expect(page).toHaveURL(new RegExp(`/danh-muc/${RUN}$`))
+  await expect(page).toHaveURL(new RegExp(`/investor/portfolio/${RUN}$`))
   await expect(page.getByRole('heading', { name: 'Khoản góp của tôi' })).toBeVisible()
 })
 
 test('mục Thiết bị: biểu đồ chỉ số nước theo 7 hoặc 30 ngày và ảnh hộp mới nhất, xem lại ảnh của một hộp', async ({ page, api }) => {
-  await page.goto(lot(RUN, 'thiet-bi'))
+  await page.goto(lot(RUN, 'devices'))
 
   const water = panel(page, 'Chỉ số nước')
   for (const chart of ['nhiệt độ nước', 'độ mặn', 'ph']) await expect(water.getByRole('img', { name: `Biểu đồ ${chart} theo thời gian` })).toBeVisible()
@@ -182,7 +182,7 @@ test('mục Thiết bị: biểu đồ chỉ số nước theo 7 hoặc 30 ngày
 test('mục Thiết bị khi Lô chưa có dữ liệu từ thiết bị', async ({ page, api }) => {
   api.get(`/api/batches/${RUN}/water-readings`, [])
   api.get(`/api/batches/${RUN}/device-images`, [])
-  await page.goto(lot(RUN, 'thiet-bi'))
+  await page.goto(lot(RUN, 'devices'))
   await expect(page.getByText('Chưa có lượt đo nào trong khoảng này.')).toBeVisible()
   await expect(page.getByText('Lô chưa có ảnh từ thiết bị')).toBeVisible()
   await expect(page.getByLabel('Chọn hộp')).toHaveCount(0)
@@ -190,7 +190,7 @@ test('mục Thiết bị khi Lô chưa có dữ liệu từ thiết bị', async
 
 test('mục Thiết bị gắn nhãn Dữ liệu mô phỏng khi nguồn cảm biến nước là Simulated', async ({ page, api }) => {
   api.get(`/api/batches/${RUN}/water-readings`, waterReadings.map((r) => ({ ...r, source: 'Simulated' })))
-  await page.goto(lot(RUN, 'thiet-bi'))
+  await page.goto(lot(RUN, 'devices'))
   const water = panel(page, 'Chỉ số nước')
   await expect(water.getByText('Dữ liệu mô phỏng', { exact: true })).toBeVisible()
   await expect(water.getByText(/dữ liệu mô phỏng từ cảm biến giả lập/i)).toBeVisible()
@@ -207,7 +207,7 @@ test('mục Biểu quyết: bỏ phiếu phải qua hộp xác nhận; lỗi hi�
     decisions = [decisionPassed, voted]
     return voted
   })
-  await page.goto(lot(RUN, 'bieu-quyet'))
+  await page.goto(lot(RUN, 'decisions'))
 
   // Cuộc đang mở xếp trước cuộc đã kết thúc.
   const current = panel(page, 'Thanh lý sớm')
@@ -247,12 +247,12 @@ test('mục Biểu quyết: bỏ phiếu phải qua hộp xác nhận; lỗi hi�
 })
 
 test('mục Biểu quyết khi Lô chưa có cuộc nào', async ({ page }) => {
-  await page.goto(lot(DONE, 'bieu-quyet'))
+  await page.goto(lot(DONE, 'decisions'))
   await expect(page.getByText('Lô này chưa có cuộc biểu quyết nào')).toBeVisible()
 })
 
 test('mục Quyết toán của Lô đang nuôi: hiện Chưa tới kỳ quyết toán và tiến trình thay vì 6 điều kiện', async ({ page }) => {
-  await page.goto(lot(RUN, 'quyet-toan'))
+  await page.goto(lot(RUN, 'settlement'))
   const conditions = panel(page, 'Điều kiện quyết toán')
   await expect(conditions.getByText('Chưa tới kỳ quyết toán', { exact: true })).toBeVisible()
   await expect(conditions.getByText('Lưu nuôi tại trại')).toBeVisible()
@@ -267,7 +267,7 @@ test('mục Quyết toán của Lô đang bán: điều kiện nào còn thiếu
     position: { ...detailRunning.position, batch: { ...detailRunning.position.batch, status: 'Selling' } },
   }
   api.get(`/api/investor/portfolio/${RUN}`, sellingDetail)
-  await page.goto(lot(RUN, 'quyet-toan'))
+  await page.goto(lot(RUN, 'settlement'))
   const conditions = panel(page, 'Điều kiện quyết toán')
   await expect(conditions.getByText('Còn 2 điều kiện')).toBeVisible()
   await expect(conditions.getByRole('listitem')).toHaveText([
@@ -283,7 +283,7 @@ test('mục Quyết toán của Lô đang bán: điều kiện nào còn thiếu
 })
 
 test('mục Quyết toán của Lô đã chi trả: đủ điều kiện và số đã duyệt của tôi, có lối mở bảng', async ({ page }) => {
-  await page.goto(lot(DONE, 'quyet-toan'))
+  await page.goto(lot(DONE, 'settlement'))
   await expect(page.getByRole('heading', { name: closed.batch.title, level: 1 })).toBeVisible()
   await expect(panel(page, 'Điều kiện quyết toán').getByText('Đủ 6 điều kiện')).toBeVisible()
 
@@ -294,7 +294,7 @@ test('mục Quyết toán của Lô đã chi trả: đủ điều kiện và s�
   await expect(fact(statement, 'Khấu trừ thuế')).toContainText(vnd(-92_500))
   await expect(fact(statement, 'Tôi thực nhận')).toContainText(vnd(21_757_500))
   await expect(fact(statement, 'Nhận bằng hiện vật')).toHaveCount(0)
-  await expect(statement.getByRole('link', { name: 'Mở bảng quyết toán' })).toHaveAttribute('href', '/nha-dau-tu/quyet-toan/31')
+  await expect(statement.getByRole('link', { name: 'Mở bảng quyết toán' })).toHaveAttribute('href', '/investor/settlements/31')
 })
 
 test('mục Quyết toán khi bảng mới công bố để lấy góp ý: số theo bảng và hạn góp ý', async ({ page, api }) => {
@@ -303,18 +303,18 @@ test('mục Quyết toán khi bảng mới công bố để lấy góp ý: số 
     feedbackDeadline: daysFromNow(5), feedbackOpen: true,
   }
   api.get('/api/me/settlements', [settlementPaid, proposed])
-  await page.goto(lot(RUN, 'quyet-toan'))
+  await page.goto(lot(RUN, 'settlement'))
   const statement = panel(page, 'Bảng quyết toán')
   await expect(statement.getByText('Đang lấy góp ý')).toBeVisible()
   await expect(fact(statement, 'Phần của tôi theo bảng')).toContainText(vnd(31_200_000))
   await expect(fact(statement, 'Góp ý tới')).toContainText(viDateTime(proposed.feedbackDeadline!))
-  await expect(statement.getByRole('link', { name: 'Mở bảng quyết toán' })).toHaveAttribute('href', '/nha-dau-tu/quyet-toan/32')
+  await expect(statement.getByRole('link', { name: 'Mở bảng quyết toán' })).toHaveAttribute('href', '/investor/settlements/32')
   await expect(page.getByText('Bảng quyết toán chưa được công bố.')).toHaveCount(0)
 })
 
 test('mục Quyết toán khi máy chủ không cho xem trạng thái: vẫn liệt kê sáu điều kiện, không tô đạt hay chưa', async ({ page, api }) => {
   api.get(`/api/batches/${RUN}/settlement-readiness`, () => reply(403, { status: 403, detail: 'Chỉ người tham gia Lô được xem.' }))
-  await page.goto(lot(RUN, 'quyet-toan'))
+  await page.goto(lot(RUN, 'settlement'))
   const conditions = panel(page, 'Điều kiện quyết toán')
   await expect(conditions.getByText('Chưa xem được trạng thái')).toBeVisible()
   await expect(conditions.getByRole('listitem')).toHaveCount(6)

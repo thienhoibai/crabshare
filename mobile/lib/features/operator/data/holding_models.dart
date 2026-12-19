@@ -85,6 +85,8 @@ class CrabUnit {
     this.species = '',
     this.lotCode = '',
     this.originRegion = '',
+    this.supplierName,
+    this.originNeedsReview = false,
     this.harvestedOn,
     this.receivedWeightG = 0,
     this.receivedAt,
@@ -103,6 +105,8 @@ class CrabUnit {
   final String species;
   final String lotCode;
   final String originRegion;
+  final String? supplierName;
+  final bool originNeedsReview;
   final DateTime? harvestedOn;
   final double receivedWeightG;
   final DateTime? receivedAt;
@@ -128,6 +132,8 @@ class CrabUnit {
     species: str(j, 'species'),
     lotCode: str(j, 'lotCode'),
     originRegion: str(j, 'originRegion'),
+    supplierName: strOrNull(j, 'supplierName'),
+    originNeedsReview: boolOf(j, 'originNeedsReview'),
     harvestedOn: dateOrNull(j, 'harvestedOn'),
     receivedWeightG: doubleOf(j, 'receivedWeightG'),
     receivedAt: dateOrNull(j, 'receivedAt'),
@@ -151,6 +157,7 @@ class Holding {
     this.restocked = 0,
     this.maxRestock = 0,
     this.received = 0,
+    this.allowRestock = true,
   });
 
   final String holdingCode;
@@ -165,6 +172,7 @@ class Holding {
   final int restocked;
   final int maxRestock;
   final int received;
+  final bool allowRestock;
 
   factory Holding.fromJson(Json j) => Holding(
     holdingCode: str(j, 'holdingCode'),
@@ -177,6 +185,7 @@ class Holding {
     restocked: intOf(j, 'restocked'),
     maxRestock: intOf(j, 'maxRestock'),
     received: intOf(j, 'received'),
+    allowRestock: boolOf(j, 'allowRestock', true),
   );
 }
 

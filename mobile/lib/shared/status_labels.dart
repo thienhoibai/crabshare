@@ -28,8 +28,8 @@ const Map<String, Map<String, (String, Tone)>> _maps = {
     'Sourcing': ('Đang mua nguồn', Tone.info),
     'Stocked': ('Đã thả nuôi', Tone.info),
     'InProduction': ('Đang lưu nuôi', Tone.ok),
-    'Harvesting': ('Đang thu hoạch', Tone.gold),
-    'Selling': ('Đang bán và giao', Tone.gold),
+    'Harvesting': ('Đang thu hoạch & phân hạng', Tone.gold),
+    'Selling': ('Đã phân hạng · Đang bán', Tone.gold),
     'Liquidating': ('Thanh lý sớm', Tone.danger),
     'ClosingNoStock': ('Hết cua để giao', Tone.warn),
     'AwaitingSettlement': ('Chờ quyết toán', Tone.warn),
@@ -116,6 +116,7 @@ const Map<String, Map<String, (String, Tone)>> _maps = {
     'CaliperRequired': ('Cần đo thước kẹp', Tone.warn),
     'SensoryPending': ('Chờ kiểm cảm quan', Tone.info),
     'QcHold': ('Kiểm phẩm giữ lại', Tone.danger),
+    'WeightSuspect': ('Khối lượng bất thường', Tone.danger),
   },
   'measureMethod': {
     'Scale': ('Cân của trạm', Tone.mute),
@@ -276,9 +277,27 @@ const Map<String, Map<String, (String, Tone)>> _maps = {
     'Other': ('Giấy tờ khác', Tone.mute),
   },
   'procurement': {
+    'AwaitingSchedule': ('Chờ xác nhận lịch giao', Tone.warn),
     'Ordered': ('Đã đặt mua', Tone.info),
     'PartiallyReceived': ('Nhận một phần', Tone.warn),
     'Received': ('Đã nhận đủ', Tone.ok),
+    'Cancelled': ('Đã huỷ', Tone.mute),
+  },
+  'shortageIncident': {
+    'None': ('Bình thường', Tone.ok),
+    'WithinWindow': ('Đang chờ giao bù', Tone.warn),
+    'Overdue': ('Quá hạn giao bù', Tone.danger),
+    'AdminLateApproved': ('Admin cho giao muộn', Tone.info),
+    'InfeasibleEscalated': ('Vựa không thể bù đủ', Tone.danger),
+    'Resolved': ('Đã bù đủ', Tone.ok),
+  },
+  'payable': {
+    'Unpaid': ('Chưa trả', Tone.warn),
+    'Open': ('Chưa trả', Tone.warn),
+    'PartiallyPaid': ('Đã trả một phần', Tone.info),
+    'Paid': ('Đã trả đủ', Tone.ok),
+    'NeedsReconciliation': ('Cần đối soát hoàn / dư trả', Tone.danger),
+    'Adjusted': ('Đã điều chỉnh', Tone.mute),
     'Cancelled': ('Đã huỷ', Tone.mute),
   },
   'receipt': {
@@ -286,6 +305,24 @@ const Map<String, Map<String, (String, Tone)>> _maps = {
     'PendingVerification': ('Chờ duyệt từ xa', Tone.info),
     'Flagged': ('Cần bổ sung / kiểm tra', Tone.danger),
     'Completed': ('Đã kiểm xong', Tone.ok),
+    'Cancelled': ('Đã huỷ', Tone.mute),
+  },
+  'remoteFlagReason': {
+    'RetakeRequired': ('Yêu cầu chụp lại', Tone.warn),
+    'OnSiteRequired': ('Cần kiểm tra thực địa', Tone.danger),
+  },
+  'visitOutcome': {
+    'Normal': ('Bình thường', Tone.ok),
+    'Anomaly': ('Bất thường', Tone.danger),
+  },
+  'visitPurpose': {
+    'MidCycle': ('Thăm trại giữa vụ', Tone.info),
+    'RemoteVerify': ('Kiểm tra thực địa phiếu từ xa', Tone.warn),
+  },
+  'captureRequest': {
+    'Open': ('Đang mở', Tone.warn),
+    'Fulfilled': ('Đã chụp', Tone.ok),
+    'Expired': ('Quá hạn', Tone.danger),
     'Cancelled': ('Đã huỷ', Tone.mute),
   },
   'inspectionMode': {
@@ -334,6 +371,7 @@ const Map<String, Map<String, (String, Tone)>> _maps = {
     'Maintenance': ('Bảo trì', Tone.warn),
   },
   'device': {
+    'PendingPairing': ('Chờ gắn dàn', Tone.warn),
     'Active': ('Đang hoạt động', Tone.ok),
     'Offline': ('Mất kết nối', Tone.danger),
     'Removed': ('Đã gỡ', Tone.mute),
@@ -380,15 +418,16 @@ const Map<String, Map<String, (String, Tone)>> _maps = {
     'Superseded': ('Bản cũ', Tone.mute),
   },
   'gradeCode': {
-    'SPECIAL': ('Đặc cấp', Tone.gold),
-    'G1': ('Cấp 1', Tone.ok),
-    'BELOW': ('Dưới chuẩn', Tone.warn),
+    'SPECIAL': ('Đạt', Tone.ok),
+    'G1': ('Đạt', Tone.ok),
+    'BELOW': ('Chưa đạt', Tone.warn),
     'REJECT': ('Loại', Tone.danger),
   },
   'sizeCode': {
     'M': ('Size M', Tone.mute),
     'L': ('Size L', Tone.mute),
     'XL': ('Size XL', Tone.mute),
+    'XXL': ('Size XXL', Tone.mute),
     'OUT': ('Ngoài cỡ', Tone.warn),
   },
   'roeAssessment': {
@@ -431,6 +470,39 @@ const Map<String, Map<String, (String, Tone)>> _maps = {
     'Dispatch': ('Kiểm xuất hàng', Tone.info),
     'Dispute': ('Kiểm khi tranh chấp', Tone.danger),
   },
+  'scheduleStatus': {
+    'PendingQcResponse': ('Chờ QC nhận lịch', Tone.warn),
+    'Confirmed': ('QC đã nhận lịch', Tone.ok),
+    'WaitingForQc': ('Chờ bố trí QC', Tone.danger),
+    'IncidentReported': ('Đã báo sự cố lịch', Tone.danger),
+    'Completed': ('Đã hoàn thành lịch', Tone.ok),
+    'NotRequired': ('Không cần lịch thực địa', Tone.mute),
+  },
+  'scheduleResponse': {
+    'Pending': ('Chờ phản hồi', Tone.warn),
+    'Accepted': ('Đã nhận lịch', Tone.ok),
+    'Declined': ('Đã từ chối', Tone.danger),
+    'TimedOut': ('Quá hạn phản hồi', Tone.danger),
+  },
+  'scheduleWaitingReason': {
+    'NoEligibleQc': ('Chưa có QC trống lịch', Tone.danger),
+    'MaxAttemptsReached': ('Đã hết 3 lượt tự phân', Tone.danger),
+    'UrgentWindow': ('Cận giờ (< 2 giờ)', Tone.danger),
+    'InsufficientBusinessTime': ('Không đủ giờ phản hồi', Tone.danger),
+    'MissingSiteProvince': ('Thiếu tỉnh/thành trại', Tone.warn),
+  },
+  'qcRegionStatus': {
+    'Pending': ('Chờ duyệt', Tone.warn),
+    'Approved': ('Đã duyệt', Tone.ok),
+    'Rejected': ('Từ chối', Tone.danger),
+  },
+  'pendingScheduleStatus': {
+    'PendingQcResponse': ('Chờ QC duyệt đổi lịch', Tone.warn),
+    'Accepted': ('Đã đổi lịch', Tone.ok),
+    'Declined': ('QC từ chối đổi lịch', Tone.danger),
+    'Expired': ('Hết hạn đổi lịch', Tone.mute),
+    'Cancelled': ('Đã huỷ đề nghị', Tone.mute),
+  },
   'evidence': {
     'Accepted': ('Chấp nhận', Tone.ok),
     'Watch': ('Theo dõi', Tone.warn),
@@ -459,6 +531,8 @@ const Map<String, Map<String, (String, Tone)>> _maps = {
     'DeviceOffline': ('Thiết bị mất kết nối', Tone.danger),
     'NoCrabDetected': ('Ảnh hộp không thấy cua', Tone.warn),
     'MissingCareLog': ('Thiếu nhật ký chăm sóc', Tone.warn),
+    'HarvestDue': ('Đến hạn thu hoạch', Tone.info),
+    'HarvestOverdue': ('Quá hạn thu hoạch', Tone.danger),
   },
   'costCategory': {
     'Seed': ('Mua cua nguồn', Tone.mute),

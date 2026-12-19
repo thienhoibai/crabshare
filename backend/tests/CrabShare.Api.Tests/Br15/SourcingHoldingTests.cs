@@ -237,6 +237,8 @@ public sealed class SourcingHoldingTests(Br15Fixture f) : IClassFixture<Br15Fixt
         using var client = farmer.Client(f);
         var created = await Br15Fixture.Body(await Br15Fixture.PostJson(client, "/api/batches", Br15Scenario.Terms(buyer, planned: 10)));
         var code = created.GetProperty("batchCode").GetString()!;
+        await using (var dbV1 = f.OpenDb())
+            await dbV1.Batches.Where(x => x.BatchCode == code).ExecuteUpdateAsync(s => s.SetProperty(x => x.SourcingTermsVersion, 1));
         await Br15Fixture.Body(await client.PutAsJsonAsync($"/api/batches/{code}/cost-plan", new
         {
             items = new object[]
@@ -279,19 +281,19 @@ public sealed class SourcingHoldingTests(Br15Fixture f) : IClassFixture<Br15Fixt
         var todayVn = DateOnly.FromDateTime(now.ToOffset(TimeSpan.FromHours(7)).DateTime);
         var beforeOrder = await Br15Fixture.PostJson(client, $"/api/batches/{code}/procurement-orders", new
         {
-            supplierPartyId = supplierA.PartyId, orderedOn = todayVn, expectedDeliveryDate = todayVn.AddDays(-1), quantity = 6,
+            supplierPartyId = supplierA.PartyId, orderedOn = todayVn, expectedDeliveryDate = todayVn.AddDays(-1), quantity = 6, unitPrice = 250_000L, creditDays = 3,
         });
         Assert.Equal("sourcing.expected_delivery_before_order", await Br15Fixture.ErrorCode(beforeOrder));
 
         var tooFar = await Br15Fixture.PostJson(client, $"/api/batches/{code}/procurement-orders", new
         {
-            supplierPartyId = supplierA.PartyId, orderedOn = todayVn, expectedDeliveryDate = todayVn.AddDays(61), quantity = 6,
+            supplierPartyId = supplierA.PartyId, orderedOn = todayVn, expectedDeliveryDate = todayVn.AddDays(61), quantity = 6, unitPrice = 250_000L, creditDays = 3,
         });
         Assert.Equal("sourcing.expected_delivery_too_far", await Br15Fixture.ErrorCode(tooFar));
 
         var po1Res = await Br15Fixture.PostJson(client, $"/api/batches/{code}/procurement-orders", new
         {
-            supplierPartyId = supplierA.PartyId, orderedOn = todayVn, expectedDeliveryDate = todayVn.AddDays(2), quantity = 6,
+            supplierPartyId = supplierA.PartyId, orderedOn = todayVn, expectedDeliveryDate = todayVn.AddDays(2), quantity = 6, unitPrice = 250_000L, creditDays = 3,
         });
         Assert.Equal(HttpStatusCode.Created, po1Res.StatusCode);
         var po1 = await Br15Fixture.Body(po1Res);
@@ -300,20 +302,20 @@ public sealed class SourcingHoldingTests(Br15Fixture f) : IClassFixture<Br15Fixt
 
         var po2Res = await Br15Fixture.PostJson(client, $"/api/batches/{code}/procurement-orders", new
         {
-            supplierPartyId = supplierB.PartyId, orderedOn = todayVn, expectedDeliveryDate = todayVn.AddDays(3), quantity = 4,
+            supplierPartyId = supplierB.PartyId, orderedOn = todayVn, expectedDeliveryDate = todayVn.AddDays(3), quantity = 4, unitPrice = 250_000L, creditDays = 3,
         });
         Assert.Equal(HttpStatusCode.Created, po2Res.StatusCode);
 
         var overCap = await Br15Fixture.PostJson(client, $"/api/batches/{code}/procurement-orders", new
         {
-            supplierPartyId = supplierC.PartyId, quantity = 1,
+            supplierPartyId = supplierC.PartyId, quantity = 1, unitPrice = 250_000L, creditDays = 3,
         });
         Assert.Equal("sourcing.exceeds_funded", await Br15Fixture.ErrorCode(overCap));
 
         // Nhận 6 con trên PO1 -> QC đạt 4, loại 2, bấm Hoàn tất thiếu (PartiallyReceived)
         var r1 = await Br15Fixture.Body(await Br15Fixture.PostJson(client, $"/api/procurement-orders/{po1No}/receipts", new
         {
-            harvestedOn = todayVn, declaredCount = 6, declaredWeightKg = 2.4m,
+            originRegion = "Năm Căn, Cà Mau", harvestedOn = todayVn, declaredCount = 6, declaredWeightKg = 2.4m,
         }));
         var r1No = r1.GetProperty("receiptNo").GetString()!;
 
@@ -335,14 +337,14 @@ public sealed class SourcingHoldingTests(Br15Fixture f) : IClassFixture<Br15Fixt
 
         var po3Res = await Br15Fixture.PostJson(client, $"/api/batches/{code}/procurement-orders", new
         {
-            supplierPartyId = supplierC.PartyId, orderedOn = todayVn, expectedDeliveryDate = todayVn.AddDays(4), quantity = 2,
+            supplierPartyId = supplierC.PartyId, orderedOn = todayVn, expectedDeliveryDate = todayVn.AddDays(4), quantity = 2, unitPrice = 250_000L, creditDays = 3,
         });
         Assert.Equal(HttpStatusCode.Created, po3Res.StatusCode);
         var po3No = (await Br15Fixture.Body(po3Res)).GetProperty("poNo").GetString()!;
 
         var overAfterPo3 = await Br15Fixture.PostJson(client, $"/api/batches/{code}/procurement-orders", new
         {
-            supplierPartyId = supplierC.PartyId, quantity = 1,
+            supplierPartyId = supplierC.PartyId, quantity = 1, unitPrice = 250_000L, creditDays = 3,
         });
         Assert.Equal("sourcing.exceeds_funded", await Br15Fixture.ErrorCode(overAfterPo3));
 
@@ -352,7 +354,7 @@ public sealed class SourcingHoldingTests(Br15Fixture f) : IClassFixture<Br15Fixt
 
         var po4Res = await Br15Fixture.PostJson(client, $"/api/batches/{code}/procurement-orders", new
         {
-            supplierPartyId = supplierC.PartyId, orderedOn = todayVn, quantity = 2,
+            supplierPartyId = supplierC.PartyId, orderedOn = todayVn, quantity = 2, unitPrice = 250_000L, creditDays = 3,
         });
         Assert.Equal(HttpStatusCode.Created, po4Res.StatusCode);
     }
@@ -957,11 +959,13 @@ public sealed class SourcingHoldingTests(Br15Fixture f) : IClassFixture<Br15Fixt
             await db.SaveChangesAsync();
         }
 
-        async Task<HttpResponseMessage> UploadRemoteEvidenceAsync(string batchCode, decimal lat, decimal lng, int seed)
+        async Task<HttpResponseMessage> UploadRemoteEvidenceAsync(string batchCode, decimal lat, decimal lng, int seed, string slotEventType = "RemoteIntake", string? slotCode = null)
         {
             var form = new MultipartFormDataContent();
             form.Add(new StringContent(batchCode), "batchCode");
-            form.Add(new StringContent("RemoteIntake"), "slotEventType");
+            if (!string.IsNullOrEmpty(slotCode))
+                form.Add(new StringContent(slotCode), "slotCode");
+            form.Add(new StringContent(slotEventType), "slotEventType");
             form.Add(new StringContent(DateTimeOffset.UtcNow.AddSeconds(-1).ToString("O")), "capturedAt");
             form.Add(new StringContent(lat.ToString(System.Globalization.CultureInfo.InvariantCulture)), "latitude");
             form.Add(new StringContent(lng.ToString(System.Globalization.CultureInfo.InvariantCulture)), "longitude");
@@ -1039,7 +1043,11 @@ public sealed class SourcingHoldingTests(Br15Fixture f) : IClassFixture<Br15Fixt
             Assert.True(await dbCheck.Alerts.AnyAsync(a => a.BatchId == o.Batch.BatchId && a.AlertType == "EvidenceFlag"));
         }
 
-        // Gửi lại và duyệt qua Kiểm định viên (EvidenceReviewer) -> cua chuyển sang Holding, phiếu Completed, xem được ảnh.
+        // Chưa chụp ảnh mới sau khi bị gắn cờ -> chặn gửi duyệt lại.
+        Assert.Equal("sourcing.retake_evidence_required", await Br15Fixture.ErrorCode(await o.Farmer.PostAsync($"/api/goods-receipts/{r1No}/submit-remote", null)));
+
+        // Chụp lại ảnh mới cho hộp 0001 -> gửi lại và duyệt qua Kiểm định viên -> cua chuyển sang Holding, phiếu Completed, xem được ảnh.
+        await Br15Fixture.Body(await UploadRemoteEvidenceAsync(o.Batch.Code, 8.7600m, 105.0500m, 920099, "Retake", "0001"));
         await Br15Fixture.Body(await o.Farmer.PostAsync($"/api/goods-receipts/{r1No}/submit-remote", null));
         var reviewerId = await f.CreateUserAsync("Kiểm định viên từ xa", Roles.EvidenceReviewer);
         using var reviewerClient = f.Client(reviewerId, Roles.EvidenceReviewer);
@@ -1332,12 +1340,14 @@ public sealed class SourcingHoldingTests(Br15Fixture f) : IClassFixture<Br15Fixt
         });
         Assert.Equal("sourcing.harvested_too_old", await Br15Fixture.ErrorCode(staleReceipt));
 
-        // Không gửi originRegion và declaredSpecies -> tự điền tên nhà cung cấp và loài mặc định.
+        // Không gửi originRegion trên lô Legacy -> không tự lấy tên nhà cung cấp làm xuất xứ mà đánh dấu cần kiểm tra (originNeedsReview = true).
         var receipt = await Br15Fixture.Body(await Br15Fixture.PostJson(o.Farmer, $"/api/procurement-orders/{poNo}/receipts", new
         {
             harvestedOn = todayVn.AddDays(-7), declaredCount = 2, declaredWeightKg = 0.8m,
         }));
-        Assert.Equal(po.GetProperty("supplierName").GetString(), receipt.GetProperty("originRegion").GetString());
+        Assert.Equal("", receipt.GetProperty("originRegion").GetString());
+        Assert.True(receipt.GetProperty("originNeedsReview").GetBoolean());
+        Assert.Equal(po.GetProperty("supplierName").GetString(), receipt.GetProperty("supplierName").GetString());
 
         // Lô T vẫn bắt buộc nhập unitPrice khi lập đơn mua nguồn.
         var tBatch = await Br15Scenario.TBatchAsync(f);

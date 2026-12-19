@@ -11,6 +11,7 @@ import type {
   CancelBatchRequest,
   MoneySummaryResponse,
   RejectBatchRequest,
+  VerifySupplierTermsRequest,
 } from '../../shared/api/api.gen'
 import { openFile } from '../../shared/api/hooks'
 import { Field, Input, OpBtn, OpConfirm, OpFacts, OpNote, OpPanel, formatDate, formatVnd, useGet, useSend } from '../../shared/ui/console'
@@ -69,15 +70,21 @@ export default function AdminBatchReview({ detail }: { detail: AdminBatch }) {
     quietError: true,
     onSuccess: close,
   })
+  const verifySupplierTerms = useSend<AdminBatch, VerifySupplierTermsRequest>('post', `${adminPath}/verify-supplier-terms`, {
+    success: 'Đã xác minh điều khoản nhà cung cấp.',
+    quietError: true,
+  })
 
   const open = (next: Dialog) => {
-    for (const m of [approve, reject, revise, submit, cancel, openEarly]) m.reset()
+    for (const m of [approve, reject, revise, submit, cancel, openEarly, verifySupplierTerms]) m.reset()
     setReason('')
     if (next === 'approve') {
-      const nowInput = toLocalInput(new Date())
+      const now = new Date()
+      const nowInput = toLocalInput(now)
       setMinOpenAt(nowInput)
       setOpenAt(nowInput)
-      setDeadline('')
+      const draftDeadline = b.fundingDeadline ? new Date(b.fundingDeadline) : null
+      setDeadline(draftDeadline && !Number.isNaN(draftDeadline.getTime()) && draftDeadline > now ? toLocalInput(draftDeadline) : '')
       setOverrideReceiptDate('')
       setPreorderDeadline('')
     }
@@ -105,12 +112,18 @@ export default function AdminBatchReview({ detail }: { detail: AdminBatch }) {
   })()
 
   // Điều kiện mà backend kiểm khi duyệt; Lô P không bắt buộc có bên cam kết thu mua riêng.
+  const isSingleSupplierV2 = isP && (b.sourcingTermsVersion ?? 1) === 2
+  const st = b.supplierTerms
   const missing = [
     detail.operatorStatus !== 'Approved' && 'hộ nuôi chưa được duyệt',
     plan === null && 'kế hoạch chi phí',
     b.offers.length === 0 && 'chào giá',
     !isP && !b.offtakeBuyer && 'bên cam kết thu mua',
+    isSingleSupplierV2 && !st?.supplierPartyId && 'nhà cung cấp cua đầu vào',
+    isSingleSupplierV2 && !!st?.supplierPartyId && (st.supplierVerificationStatus !== 'Verified' || !st.supplierRoleActive) && 'xác minh nhà cung cấp',
+    isSingleSupplierV2 && !st?.agreementDocId && 'chứng từ thoả thuận nhà cung cấp',
   ].filter((m): m is string => !!m)
+  const priceExpiresBeforeReceipt = isSingleSupplierV2 && !!st?.priceValidUntil && !!effectiveReceiptDay && st.priceValidUntil < effectiveReceiptDay
 
   const openAtError =
     openAt && minOpenAt && openAt < minOpenAt ? 'Thời điểm mở gọi vốn không được ở quá khứ.' : undefined
@@ -165,6 +178,11 @@ export default function AdminBatchReview({ detail }: { detail: AdminBatch }) {
       {pending && missing.length > 0 && (
         <OpNote tone="danger">Chưa duyệt được, còn thiếu: {missing.join(', ')}.</OpNote>
       )}
+      {pending && priceExpiresBeforeReceipt && (
+        <OpNote tone="danger">
+          Hiệu lực báo giá nhà cung cấp ({formatDate(st?.priceValidUntil)}) hết trước ngày nhận cua dự kiến ({overrideReceiptDate ? formatDate(overrideReceiptDate) : receipt}).
+        </OpNote>
+      )}
       {pending && plan?.assessment && (plan.assessment.overallLevel === 'Warning' || plan.assessment.overallLevel === 'HighRisk') && (
         <OpNote tone={plan.assessment.overallLevel === 'HighRisk' ? 'danger' : 'warn'}>
           {plan.assessment.summary}
@@ -176,6 +194,15 @@ export default function AdminBatchReview({ detail }: { detail: AdminBatch }) {
 
       {(pending || b.canSubmit || b.canCancel || canOpenEarly) && (
         <div className="op-inline">
+          {b.status === 'Sourcing' && isSingleSupplierV2 && !!st?.agreementDocId && st.agreementStatus !== 'Verified' && (
+            <OpBtn
+              variant="ghost"
+              disabled={verifySupplierTerms.isPending}
+              onClick={() => verifySupplierTerms.mutate({ note: 'Đã đối chiếu chứng từ thoả thuận nhà cung cấp' })}
+            >
+              <Check size={17} /> {verifySupplierTerms.isPending ? 'Đang xác minh…' : 'Xác minh điều khoản nhà cung cấp'}
+            </OpBtn>
+          )}
           {pending && (
             <OpBtn disabled={missing.length > 0} onClick={() => open('approve')}>
               <Check size={17} /> Duyệt
@@ -220,7 +247,7 @@ export default function AdminBatchReview({ detail }: { detail: AdminBatch }) {
 
       {approved && (
         <div className="op-inline">
-          <a className="op-link" href={`/lo/${encodeURIComponent(b.batchCode)}`}>
+          <a className="op-link" href={`/batches/${encodeURIComponent(b.batchCode)}`}>
             Trang công khai
           </a>
           {isP && (

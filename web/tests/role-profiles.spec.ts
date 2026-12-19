@@ -1,8 +1,8 @@
 /* Trang hồ sơ và bảo mật của cả 6 vai trò (5 cổng):
-   - Khách hàng (/khach/ho-so): xem hồ sơ pháp lý + địa điểm nhận hàng + cập nhật tài khoản & đổi mật khẩu, vừa màn di động.
-   - Nhà đầu tư (/nha-dau-tu/ho-so): thanh 3 bước sẵn sàng + tab Tài khoản & bảo mật, giữ nguyên tab mặc định.
+   - Khách hàng (/customer/profile): xem hồ sơ pháp lý + địa điểm nhận hàng + cập nhật tài khoản & đổi mật khẩu, vừa màn di động.
+   - Nhà đầu tư (/investor/profile): thanh 3 bước sẵn sàng + tab Tài khoản & bảo mật, giữ nguyên tab mặc định.
    - Người nuôi (/operator -> /operator/profile): bấm avatar góc phải mở trang Tài khoản & bảo mật trong hub Cài đặt, hiện 3 thẻ sẵn sàng.
-   - Nhân viên kiểm phẩm (/qc -> /qc/ho-so): bấm avatar góc phải mở hồ sơ kiểm phẩm, hiện 5 chỉ số uy tín & nguyên tắc độc lập.
+   - Nhân viên kiểm phẩm (/qc -> /qc/profile): bấm avatar góc phải mở hồ sơ kiểm phẩm, hiện 5 chỉ số uy tín & nguyên tắc độc lập.
    - Quản trị nền tảng (/admin -> /admin/profile) & Thẩm định bằng chứng (/admin/evidence -> /admin/profile):
      cả hai vai trò mở được /admin/profile, menu Kiểm định bằng chứng vẫn giữ đúng 1 mục. */
 import type {
@@ -22,6 +22,8 @@ async function openProfileFromAvatar(page: Page) {
   await expect(page.locator('.o2-out')).toHaveCount(0)
   await page.getByRole('button', { name: /Tài khoản và hồ sơ người dùng/ }).click()
   await page.getByRole('menuitem', { name: /Hồ sơ cá nhân/ }).click()
+  // Menu có hiệu ứng đóng: chờ đóng hẳn, kẻo mục trong menu trùng chữ với trang hồ sơ.
+  await expect(page.getByRole('menu')).toHaveCount(0)
 }
 
 const baseProfile = (role: Parameters<typeof userOf>[0], extra: Partial<AccountProfileResponse> = {}): AccountProfileResponse => {
@@ -79,7 +81,7 @@ test('khách hàng B2B xem hồ sơ, điểm nhận hàng, cập nhật tài kho
   }))
 
   await signIn(page, userOf('Customer', { phone: '0901234567' }))
-  await page.goto('/khach/ho-so')
+  await page.goto('/customer/profile')
 
   await expect(page.getByRole('heading', { name: 'Hồ sơ', level: 1 })).toBeVisible({ timeout: 20_000 })
   await expect(page.getByText('Sẵn sàng đặt mua B2B')).toBeVisible()
@@ -124,7 +126,7 @@ test('khách hàng kiêm Nhà đầu tư bị khóa loại đối tác Cá nhân
   })
 
   await signIn(page, userOf('Customer', { roles: ['Customer', 'Investor'], phone: '0901234567' }))
-  await page.goto('/khach/ho-so')
+  await page.goto('/customer/profile')
 
   await expect(page.getByText(/Tài khoản này đồng thời là Nhà đầu tư cá nhân nên loại đối tác pháp lý được giữ cố định là Cá nhân\./)).toBeVisible({ timeout: 20_000 })
   await expect(page.getByRole('link', { name: /Chuyển sang không gian làm việc/ })).toBeVisible()
@@ -148,7 +150,7 @@ test('nhà đầu tư mở thanh sẵn sàng và đổi mật khẩu tại tab T
   }))
 
   await signIn(page, 'Investor')
-  await page.goto('/nha-dau-tu/ho-so')
+  await page.goto('/investor/profile')
   await expect(page.getByText('1. Xác minh danh tính eKYC')).toBeVisible()
   await expect(page.getByText('2. Tài khoản nhận tiền')).toBeVisible()
   await expect(page.getByText('3. Tài khoản & bảo mật')).toBeVisible()
@@ -173,7 +175,7 @@ test('nhà đầu tư mở thanh sẵn sàng và đổi mật khẩu tại tab T
 test('tách bạch hoàn toàn Chủ trại và Nhà đầu tư trên trang công khai, góp vốn và đăng ký hộ nuôi', async ({ page, api }) => {
   mockPublic(api)
   await signIn(page, 'OperatorMember')
-  await page.goto(`/lo/${batchP.batchCode}`)
+  await page.goto(`/batches/${batchP.batchCode}`)
   await expect(page.getByText(/Tài khoản Chủ trại không tham gia góp vốn/)).toBeVisible()
   await expect(page.getByRole('link', { name: 'Góp vốn' })).toHaveCount(0)
 
@@ -183,13 +185,13 @@ test('tách bạch hoàn toàn Chủ trại và Nhà đầu tư trên trang côn
     me: { ...fundingNew.me, blockedByOperatorRole: true },
   })
   await signIn(page, userOf('Investor', { roles: ['Investor'], operatorId: null }))
-  await page.goto(`/nha-dau-tu/gop-von/${fundingNew.batchCode}`)
+  await page.goto(`/investor/contribute/${fundingNew.batchCode}`)
   await expect(page.getByRole('heading', { name: 'Không thể góp vốn từ tài khoản Chủ trại' })).toBeVisible()
   await expect(page.getByRole('button', { name: /Giữ chỗ/ })).toHaveCount(0)
 
   api.get('/api/operators/me', () => reply(404, { status: 404, detail: 'Chưa có hồ sơ hộ nuôi.' }))
   api.get('/api/me/party', investorParty)
-  await page.goto('/dang-ky-ho-nuoi')
+  await page.goto('/register-operator')
   await expect(page.getByText(/Tài khoản Nhà đầu tư không thể đăng ký làm Chủ trại\./)).toBeVisible()
   await expect(page.getByRole('button', { name: 'Gửi hồ sơ xét duyệt' })).toHaveCount(0)
 })
@@ -249,7 +251,7 @@ test('nhân viên kiểm phẩm mở hồ sơ kiểm phẩm với thống kê uy
   await page.goto('/qc')
   await openProfileFromAvatar(page)
 
-  await expect(page).toHaveURL(/\/qc\/ho-so$/)
+  await expect(page).toHaveURL(/\/qc\/profile$/)
   await expect(page.getByRole('heading', { name: 'Hồ sơ kiểm phẩm và bảo mật', level: 1 })).toBeVisible()
   await expect(page.getByText('Trong pool kiểm phẩm', { exact: true })).toBeVisible()
   await expect(page.getByText('320', { exact: true })).toBeVisible()

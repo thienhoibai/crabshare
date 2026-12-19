@@ -15,16 +15,19 @@ const blank = (category: string, description = '', unit = ''): Row => ({ id: nex
 const amountOf = (r: Row) => Math.round((r.quantity ?? 0) * (r.unitPrice ?? 0))
 
 export default function AdminBatchCostEditor({ batch }: { batch: BatchResponse }) {
+  const isCreditA1 = batch.sourcingPolicy === 'CreditA1'
   const [rows, setRows] = useState<Row[]>(() => (batch.costPlan?.items.length
     ? batch.costPlan.items.map((i) => (
         i.category === 'MortalityReserve'
           ? { id: nextId++, category: i.category, description: i.description, quantity: 1, unit: 'khoản', unitPrice: Math.round(i.quantity * i.unitPrice), costBearer: i.costBearer ?? 'Batch' }
           : { id: nextId++, category: i.category, description: i.description, quantity: i.quantity, unit: i.unit, unitPrice: i.unitPrice, costBearer: i.costBearer ?? 'Batch' }
       ))
-    : [
-        { ...blank('Seed', 'Cua đầu vào', 'con'), quantity: batch.plannedQuantity },
-        { ...blank('MortalityReserve', 'Dự phòng hao hụt', 'khoản'), quantity: 1 },
-      ]))
+    : isCreditA1
+      ? [{ ...blank('Seed', 'Cua đầu vào', 'kg'), quantity: batch.plannedQuantity }]
+      : [
+          { ...blank('Seed', 'Cua đầu vào', 'con'), quantity: batch.plannedQuantity },
+          { ...blank('MortalityReserve', 'Dự phòng hao hụt', 'khoản'), quantity: 1 },
+        ]))
   const [message, setMessage] = useState('')
   const save = useSend<BatchResponse, CostPlanRequest>('put', `/api/batches/${encodeURIComponent(batch.batchCode)}/cost-plan`, {
     success: 'Đã lưu kế hoạch chi phí.', quietError: true,
@@ -41,7 +44,10 @@ export default function AdminBatchCostEditor({ batch }: { batch: BatchResponse }
       if (!r.quantity || r.quantity <= 0) return `Dòng ${i + 1}: số lượng phải lớn hơn 0.`
       if (r.unitPrice === null) return `Dòng ${i + 1}: nhập đơn giá.`
     }
-    if (!rows.some((r) => r.category === 'MortalityReserve' && r.costBearer === 'Batch' && amountOf(r) > 0)) return 'Cần có khoản dự phòng hao hụt do Lô chịu.'
+    if (isCreditA1 && rows.some((r) => r.category === 'MortalityReserve' && amountOf(r) > 0)) {
+      return 'Lô mua chịu mới không còn khoản dự phòng hao hụt.'
+    }
+    if (!isCreditA1 && !rows.some((r) => r.category === 'MortalityReserve' && r.costBearer === 'Batch' && amountOf(r) > 0)) return 'Cần có khoản dự phòng hao hụt do Lô chịu.'
     return null
   }
 
@@ -83,7 +89,7 @@ export default function AdminBatchCostEditor({ batch }: { batch: BatchResponse }
                       ? { category, description: r.description.trim() || 'Dự phòng hao hụt', quantity: 1, unit: 'khoản', unitPrice: amountOf(r) || r.unitPrice }
                       : { category, unit: r.unit === 'khoản' ? '' : r.unit })
                   }}>
-                    {options('costCategory').map((o) => <option key={o.value} value={o.value}>{o.label}</option>)}
+                    {options('costCategory').filter((o) => !isCreditA1 || o.value !== 'MortalityReserve').map((o) => <option key={o.value} value={o.value}>{o.label}</option>)}
                   </Select>
                 </td>
                 <td><Input sm aria-label={`Tên khoản chi dòng ${i + 1}`} value={r.description} maxLength={200} onChange={(e) => patch(r.id, { description: e.target.value })} /></td>

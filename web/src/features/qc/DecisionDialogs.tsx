@@ -14,6 +14,7 @@ import { RoeSign } from '../../shared/ui/RoeSign'
 import {
   FOOD_SAFETY, LIVE_STATUS, ROE_ASSESSMENTS, gradesAllowed, isSubstandard, requiresRoeAssessment, showsRoeAssessment, sizesUpTo,
 } from './qc'
+import { useSizeName } from '../../shared/api/useSizeName'
 
 export type DialogKind = 'approve' | 'hold' | 'confirm' | 'reject' | 'revise' | 'caliper'
 
@@ -36,9 +37,9 @@ function RoeReferenceGuide() {
           10.3390/fishes11070388; <i>Animals</i> 2026, 10.3390/ani16223674):
         </p>
         <ul style={{ margin: 0, paddingLeft: 18 }}>
-          <li><b>Không có gạch (Gđ I–II):</b> Buồng trứng chưa phát triển, không thấy vùng gạch rõ dưới đèn soi → lô Cua gạch / Gạch dầu xếp Dưới chuẩn.</li>
-          <li><b>Gạch ít (Gđ III–IV):</b> Đang phát triển, vùng gạch hẹp/mờ (chưa thành thục thương mại) → lô Cua gạch tối đa Cấp 1.</li>
-          <li><b>Gạch nhiều / Đầy gạch (Gđ V):</b> Thành thục, mảng gạch rộng, đặc, tương phản cao, dải viền hẹp → có thể đạt Đặc cấp hoặc Cấp 1.</li>
+          <li><b>Không có gạch (Gđ I–II):</b> Buồng trứng chưa phát triển, không thấy vùng gạch rõ dưới đèn soi → không có gạch, Chưa đạt.</li>
+          <li><b>Gạch ít (Gđ III–IV):</b> Đang phát triển, vùng gạch hẹp/mờ (chưa thành thục thương mại) → tính là không có gạch, Chưa đạt.</li>
+          <li><b>Gạch nhiều / Đầy gạch (Gđ V):</b> Thành thục, mảng gạch rộng, đặc, tương phản cao, dải viền hẹp → có gạch, Đạt.</li>
         </ul>
         <p className="rd-muted" style={{ margin: 0 }}>
           Ảnh soi một vùng có thể gợi ý dấu hiệu gạch tại vùng đó. QC kiểm cảm quan trước khi xác nhận mức gạch của cả con.
@@ -50,6 +51,7 @@ function RoeReferenceGuide() {
 
 /** Duyệt: hạng cuối chỉ bằng hoặc thấp hơn đề xuất; hạ hạng phải có lý do. Size theo cân, không đổi ở bước này. */
 function ApproveDialog({ decision: d, crabType, onClose }: DialogProps) {
+  const sizeName = useSizeName(crabType)
   const roeRequired = requiresRoeAssessment(crabType)
   const sessionPath = `/api/measurement-sessions/${encodeURIComponent(d.sessionNo)}`
   const measured = useGet<SessionMeasurementsResponse>(`${sessionPath}/measurements`)
@@ -89,7 +91,7 @@ function ApproveDialog({ decision: d, crabType, onClose }: DialogProps) {
   return (
     <OpConfirm
       title={`Duyệt ${d.crabCode}`}
-      sub={label('sizeCode', d.proposedSize)}
+      sub={sizeName(d.proposedSize)}
       confirmLabel="Duyệt hạng"
       pending={send.isPending}
       error={send.error}
@@ -217,6 +219,7 @@ function RejectDialog({ decision: d, onClose }: DialogProps) {
 
 /** Đổi size hoặc hạng của con đã duyệt: tạo phiên bản mới, không nâng quá số đo (các ô chọn chỉ có giá trị được phép). */
 function ReviseDialog({ decision: d, crabType, onClose }: DialogProps) {
+  const sizeName = useSizeName(crabType)
   const roeRequired = requiresRoeAssessment(crabType)
   const initialRoe = d.roeAssessment ?? null
   const roeProminent = showsRoeAssessment(crabType) || initialRoe !== null
@@ -270,7 +273,7 @@ function ReviseDialog({ decision: d, crabType, onClose }: DialogProps) {
       <div className="op-form__row">
         <Field label="Size">
           <Select value={size} onChange={(e) => setSize(e.target.value)}>
-            {sizesUpTo(d.proposedSize).map((s) => <option key={s} value={s}>{label('sizeCode', s)}</option>)}
+            {sizesUpTo(d.proposedSize).map((s) => <option key={s} value={s}>{sizeName(s)}</option>)}
           </Select>
         </Field>
         <Field label="Hạng">

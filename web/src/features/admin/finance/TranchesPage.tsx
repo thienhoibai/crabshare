@@ -50,8 +50,30 @@ function DecisionDialog({ tranche, action, onClose }: { tranche: DisbursementTra
     >
       <OpDl items={[
         { label: 'Điều kiện mở mốc', value: tranche.unlockCondition },
+        ...(tranche.stockedAt ? [{ label: 'Bắt đầu lưu nuôi (T0)', value: formatDateTime(tranche.stockedAt) }] : []),
+        ...(tranche.midCycleEligibleAt ? [{ label: 'Mở mốc giữa vụ từ', value: formatDateTime(tranche.midCycleEligibleAt) }] : []),
         { label: 'Số tiền của mốc', value: formatVnd(tranche.plannedAmount), total: true },
+        ...(tranche.receiptSummary ? [
+          {
+            label: 'Đầu vào & Ảnh thả',
+            value: `Đạt ${tranche.receiptSummary.acceptedCount}/${tranche.receiptSummary.fundedQuantity} con · Ảnh thả ${tranche.receiptSummary.stockPhotoCount} · Ngoại lệ duyệt ${tranche.receiptSummary.approvedExceptionCount}${tranche.receiptSummary.pendingExceptionCount ? ` (chờ ${tranche.receiptSummary.pendingExceptionCount})` : ''}`,
+          },
+          {
+            label: 'Công nợ vựa & Phần vận hành',
+            value: `Nợ vựa ${formatVnd(tranche.receiptSummary.supplierPayablesTotalVnd)} · Vận hành ${formatVnd(tranche.receiptSummary.opsPartVnd)}`,
+          },
+          ...((tranche.receiptSummary.seedBudgetVnd ?? 0) > 0 ? [{
+            label: 'Ngân sách đầu vào & tự bù',
+            value: `Ngân sách ${formatVnd(tranche.receiptSummary.seedBudgetVnd ?? 0)} · Tự bù vượt ${formatVnd(tranche.receiptSummary.operatorOverageVnd ?? 0)} · Vận hành bảo toàn ${formatVnd(tranche.receiptSummary.plannedRemainingAfterSeedVnd ?? tranche.receiptSummary.opsPartVnd)}`,
+          }] : []),
+        ] : []),
       ]} />
+      {tranche.receiptSummary && tranche.receiptSummary.supplierPayables.length > 0 && (
+        <OpNote tone="info">
+          Giải ngân đợt này chuyển về <b>tài khoản hộ nuôi</b> (không tự động trả vựa):{' '}
+          {tranche.receiptSummary.supplierPayables.map((sp) => `${sp.supplierName}: còn nợ ${formatVnd(sp.remainingVnd)}`).join(' · ')}.
+        </OpNote>
+      )}
       {spec.field && (
         <Field label={spec.field} required hint="Từ 5 ký tự.">
           <TextArea rows={3} maxLength={300} value={reason} onChange={(e) => setReason(e.target.value)} />
@@ -103,7 +125,20 @@ export default function TranchesPage() {
                   empty={EMPTY[tab]}
                   columns={[
                     { key: 'batch', header: 'Lô', cell: (t) => <Cell main={<b>{t.batchCode}</b>} sub={t.operatorName} /> },
-                    { key: 'no', header: 'Mốc', cell: (t) => <Cell main={`Mốc ${t.trancheNo}`} sub={t.unlockCondition} /> },
+                    {
+                      key: 'no',
+                      header: 'Mốc',
+                      cell: (t) => (
+                        <Cell
+                          main={`Mốc ${t.trancheNo}`}
+                          sub={
+                            t.receiptSummary
+                              ? `${t.unlockCondition} · Đạt ${t.receiptSummary.acceptedCount}/${t.receiptSummary.fundedQuantity} con (ảnh ${t.receiptSummary.stockPhotoCount}, ngoại lệ ${t.receiptSummary.approvedExceptionCount}) · Nợ vựa ${formatVnd(t.receiptSummary.supplierPayablesTotalVnd)}`
+                              : t.unlockCondition
+                          }
+                        />
+                      ),
+                    },
                     { key: 'amount', header: 'Số tiền', num: true, cell: (t) => <Money value={t.plannedAmount} /> },
                     {
                       key: 'progress', header: 'Tiến trình',

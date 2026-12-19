@@ -75,6 +75,9 @@ function CalibrationDialog({ device, onClose }: { device: DeviceResponse; onClos
     success: 'Đã ghi hiệu chuẩn.', onSuccess: onClose, quietError: true,
   })
   const failing = kind === 'scale' && errorG !== null && errorG > 0.5
+  const errorGMsg = errorG !== null && (errorG < 0 || errorG > 100) ? 'Sai số phải từ 0 đến 100 g. Sai số lớn hơn thường do đặt nhầm quả cân.' : undefined
+  const nowLocal = new Date(Date.now() - new Date().getTimezoneOffset() * 60_000).toISOString().slice(0, 16)
+  const performedAtMsg = performedAt && performedAt > nowLocal ? 'Thời điểm hiệu chuẩn không được ở tương lai.' : undefined
   return (
     <OpConfirm
       title="Ghi hiệu chuẩn"
@@ -82,7 +85,7 @@ function CalibrationDialog({ device, onClose }: { device: DeviceResponse; onClos
       confirmLabel="Ghi"
       pending={save.isPending}
       error={save.error}
-      disabled={kind === 'scale' ? errorG === null : !note.trim()}
+      disabled={(kind === 'scale' ? errorG === null || !!errorGMsg : !note.trim()) || !!performedAtMsg}
       onClose={onClose}
       onConfirm={() => save.mutate({
         kind, performedAt: performedAt ? new Date(performedAt).toISOString() : null, errorG: kind === 'scale' ? errorG : null, note: note.trim() || null,
@@ -94,8 +97,8 @@ function CalibrationDialog({ device, onClose }: { device: DeviceResponse; onClos
         </Select>
       </Field>
       {kind === 'scale' && (
-        <Field label="Sai số với quả cân chuẩn" required hint="Đạt khi không quá 0,5 g">
-          <DecimalInput unit="g" value={errorG} onChange={setErrorG} />
+        <Field label="Sai số với quả cân chuẩn" required hint="Đạt khi không quá 0,5 g" error={errorGMsg}>
+          <DecimalInput unit="g" value={errorG} onChange={setErrorG} maxLength={6} />
         </Field>
       )}
       {failing && <OpNote tone="danger">Sai số quá 0,5 g: lần này được ghi là không đạt.</OpNote>}
@@ -103,7 +106,9 @@ function CalibrationDialog({ device, onClose }: { device: DeviceResponse; onClos
         <TextArea rows={2} value={note} maxLength={500} onChange={(e) => setNote(e.target.value)} />
       </Field>
       <OpMore label="Làm vào lúc khác">
-        <Input type="datetime-local" value={performedAt} onChange={(e) => setPerformedAt(e.target.value)} aria-label="Thời điểm hiệu chuẩn" />
+        <Field label="Thời điểm hiệu chuẩn" error={performedAtMsg}>
+          <Input type="datetime-local" value={performedAt} max={nowLocal} onChange={(e) => setPerformedAt(e.target.value)} aria-label="Thời điểm hiệu chuẩn" />
+        </Field>
       </OpMore>
     </OpConfirm>
   )

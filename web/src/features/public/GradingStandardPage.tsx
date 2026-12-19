@@ -1,5 +1,5 @@
 import { useState } from 'react'
-/* /chuan-phan-hang — Chuẩn phân hạng và bộ quy tắc đang áp dụng (GET /api/grading/standards).
+/* /grading-standards — Chuẩn phân hạng và bộ quy tắc đang áp dụng (GET /api/grading/standards).
    Đây là chuẩn nội bộ tham chiếu, không phải chứng nhận. Dùng chung cho trang công khai và cổng kiểm phẩm. */
 import { Info, Question } from '../../shared/ui/icons'
 import type { GradeRuleResponse, GradingStandardResponse } from '../../shared/api/api.gen'
@@ -19,7 +19,7 @@ function range(r: GradeRuleResponse): string {
   return 'Theo ghi chú'
 }
 
-const resultLabel = (code: string) => (['M', 'L', 'XL', 'OUT'].includes(code) ? label('sizeCode', code) : label('gradeCode', code))
+const resultLabel = (code: string) => (['M', 'L', 'XL', 'XXL', 'OUT'].includes(code) ? label('sizeCode', code) : label('gradeCode', code))
 
 type RulesFilter = { crabType?: string; version?: number }
 

@@ -10,10 +10,11 @@ export interface ParameterMeta {
   unit: string
   min: number
   max: number
+  integer?: boolean
   help: string
 }
 
-export const PARAMETER_GROUPS = ['Góp vốn', 'Đặt trước', 'Định mức chi phí', 'Khiếu nại', 'Cảnh báo', 'Thiết bị']
+export const PARAMETER_GROUPS = ['Góp vốn', 'Đặt trước', 'Mua nguồn & Công nợ', 'Định mức chi phí', 'Khiếu nại', 'Cảnh báo', 'Thiết bị']
 
 export const PARAMETER_META: Record<string, ParameterMeta> = {
   PlatformFeeRatePct: { group: 'Góp vốn', name: 'Phí nền tảng', unit: '%', min: 0, max: 20, help: 'Tính trên doanh thu thực thu của Lô P.' }, // BR-188
@@ -44,6 +45,18 @@ export const PARAMETER_META: Record<string, ParameterMeta> = {
   UtilitiesRateHardMaxVnd: { group: 'Định mức chi phí', name: 'Trần điện, nước RAS chặn cứng', unit: 'đ', min: 500, max: 50_000, help: 'Chi phí điện nước tối đa (đ/hộp/ngày); vượt mức này hệ thống từ chối lưu.' },
   CostDeviationYellowPct: { group: 'Định mức chi phí', name: 'Ngưỡng vàng lệch định mức giá thức ăn & điện nước', unit: '%', min: 5, max: 100, help: 'Vượt quá % này so với đơn giá thức ăn tham chiếu hoặc định mức điện, nước RAS sẽ gắn cờ Vàng và bắt buộc nhập căn cứ giải trình.' },
   CostDeviationRedPct: { group: 'Định mức chi phí', name: 'Ngưỡng đỏ (rủi ro cao) vượt định mức giá thức ăn & điện nước', unit: '%', min: 10, max: 200, help: 'Vượt quá % này so với đơn giá thức ăn tham chiếu hoặc định mức điện, nước RAS sẽ gắn cờ Đỏ để Quản trị kiểm tra kỹ trước khi duyệt Lô.' },
+  SupplierReplacementWindowHours: { group: 'Mua nguồn & Công nợ', name: 'Thời hạn vựa giao bù khi thiếu cua đạt', unit: 'giờ', min: 1, max: 168, integer: true, help: 'Thời gian tối đa để vựa giao bù phần còn thiếu sau lần nghiệm thu thiếu đầu tiên (đơn vị giờ nguyên).' },
+  SupplierCreditDays: { group: 'Mua nguồn & Công nợ', name: 'Hạn thanh toán công nợ vựa mặc định', unit: 'ngày', min: 1, max: 365, integer: true, help: 'Số ngày cho phép thanh toán công nợ vựa sau mỗi phiếu nghiệm thu hoàn tất (đơn vị ngày nguyên).' },
+  SupplierPayableReminderDays: { group: 'Mua nguồn & Công nợ', name: 'Nhắc công nợ vựa trước hạn', unit: 'ngày', min: 0, max: 30, integer: true, help: 'Số ngày trước hạn để gắn cờ sắp đến hạn công nợ nhà cung cấp.' },
+  RemoteIntakeSlaHours: { group: 'Mua nguồn & Công nợ', name: 'Hạn QC duyệt phiếu kiểm đầu vào từ xa', unit: 'giờ', min: 1, max: 168, integer: true, help: 'Thời hạn QC duyệt phiếu tự kiểm từ xa của người nuôi.' },
+  QcScheduleResponseOver24hMinutes: { group: 'Mua nguồn & Công nợ', name: 'Hạn QC trả lời (> 24 giờ)', unit: 'phút', min: 5, max: 720, integer: true, help: 'Thời gian QC trả lời lịch kiểm khi còn trên 24 giờ trước giờ hẹn (phút làm việc).' },
+  QcScheduleResponse6To24hMinutes: { group: 'Mua nguồn & Công nợ', name: 'Hạn QC trả lời (6–24 giờ)', unit: 'phút', min: 5, max: 720, integer: true, help: 'Thời gian QC trả lời lịch kiểm khi còn từ 6 đến đúng 24 giờ trước giờ hẹn (phút làm việc).' },
+  QcScheduleResponse2To6hMinutes: { group: 'Mua nguồn & Công nợ', name: 'Hạn QC trả lời (2–6 giờ)', unit: 'phút', min: 5, max: 360, integer: true, help: 'Thời gian QC trả lời lịch kiểm khi còn từ 2 đến dưới 6 giờ trước giờ hẹn (phút làm việc).' },
+  QcScheduleAdminUrgentResponseMinutes: { group: 'Mua nguồn & Công nợ', name: 'Hạn QC trả lời phân công khẩn Admin', unit: 'phút', min: 1, max: 120, integer: true, help: 'Thời gian thực (phút) QC phải xác nhận khi Admin bố trí khẩn.' },
+  QcScheduleAutoAssignMaxAttempts: { group: 'Mua nguồn & Công nợ', name: 'Số lượt phân QC tự động tối đa', unit: 'lượt', min: 1, max: 10, integer: true, help: 'Số lượt tự phân QC tối đa cho cùng đợt giao và khung giờ (bao gồm lượt đầu).' },
+  QcScheduleBusinessStartHourVn: { group: 'Mua nguồn & Công nợ', name: 'Giờ bắt đầu đồng hồ phản hồi QC (VN)', unit: 'giờ', min: 0, max: 23, integer: true, help: 'Giờ bắt đầu tính thời gian làm việc theo UTC+7 (mặc định 6 giờ).' },
+  QcScheduleBusinessEndHourVn: { group: 'Mua nguồn & Công nợ', name: 'Giờ kết thúc đồng hồ phản hồi QC (VN)', unit: 'giờ', min: 1, max: 24, integer: true, help: 'Giờ kết thúc tính thời gian làm việc theo UTC+7 (mặc định 18 giờ).' },
+  QcOnSiteRegionFilterEnabled: { group: 'Mua nguồn & Công nợ', name: 'Bật lọc QC kiểm thực địa theo tỉnh/thành', unit: '', min: 0, max: 1, integer: true, help: '1 = chỉ phân QC cùng tỉnh/thành đã duyệt; 0 = tắt lọc theo địa bàn.' },
 }
 
 /** Giá trị kèm đơn vị: 1.000.000 đ, 30 phút, 2 %, 0,8. */

@@ -14,11 +14,10 @@ import '../data/portfolio_repository.dart';
 import '../data/settlement_repository.dart';
 import '../investor_routes.dart';
 import '../kyc/kyc_repository.dart';
-import '../notifications/notification_repository.dart';
 import '../widgets/investor_ui.dart';
 import 'investor_todos.dart';
 
-/// Tab "Tổng quan": số tiền tôi đã góp (kèm đã giải ngân theo mốc và còn giữ), việc cần làm, rồi các Lô của tôi.
+/// Tab "Trang chủ": số tiền tôi đã góp (kèm đã giải ngân theo mốc và còn giữ), việc cần làm, rồi các Lô của tôi.
 /// Chỉ có số đã ghi nhận, không có số dự kiến.
 class InvestorHomePage extends ConsumerWidget {
   const InvestorHomePage({super.key});
@@ -49,8 +48,6 @@ class InvestorHomePage extends ConsumerWidget {
               GreetingHeader(
                 name: user?.fullName ?? '',
                 subtitle: 'Nhà đầu tư',
-                notificationCount: ref.watch(unreadNotificationsProvider),
-                onBell: () => context.go(Routes.investorNotifications),
               ),
               const SizedBox(height: 16),
               if (items.isNotEmpty) const _MoneyHero(),
@@ -198,7 +195,8 @@ class _MyBatchCard extends StatelessWidget {
             child: Column(
               crossAxisAlignment: CrossAxisAlignment.start,
               children: [
-                Text(b.title, maxLines: 1, overflow: TextOverflow.ellipsis, style: text.titleMedium),
+                // Hai dòng: các Lô cùng trại có phần đầu tên giống nhau, phần phân biệt nằm sau.
+                Text(b.title, maxLines: 2, overflow: TextOverflow.ellipsis, style: text.titleMedium),
                 const SizedBox(height: 2),
                 Text.rich(
                   TextSpan(

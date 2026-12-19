@@ -26,12 +26,14 @@ import BoxGridPicker, { mergePickerSlots } from './BoxGridPicker'
 type Mode = 'stock' | 'restock'
 type CaptureSource = 'rack-scan' | 'manual'
 
-export default function AssignBoxDialog({ code, boxes, crabs, presetSlot, presetReplaces, onClose }: {
+export default function AssignBoxDialog({ code, boxes, crabs, presetSlot, presetReplaces, allowRestock = true, onClose }: {
   code: string
   boxes: BoxStateResponse[]
   crabs: CrabUnitResponse[]
   presetSlot?: string
   presetReplaces?: string
+  /** Nghiệp vụ đã bỏ thả bù: chỉ Lô cũ còn quỹ dự phòng hao hụt mới bật. */
+  allowRestock?: boolean
   onClose: () => void
 }) {
   const layout = useGet<BoxLayoutResponse>('/api/boxes/layout')
@@ -47,8 +49,8 @@ export default function AssignBoxDialog({ code, boxes, crabs, presetSlot, preset
   const orderByCode = useMemo(() => crabReceiptOrder(crabs), [crabs])
   const multipleLots = useMemo(() => new Set(waiting.map((c) => c.lotCode).filter(Boolean)).size > 1, [waiting])
   // Con đã chết mà chưa có con nào thả bù thay; hộp thả bù là hộp cuối cùng con đó đã ở.
-  const unreplaced = crabs.filter((c) => c.inventoryStatus === 'Dead' && c.boxes.length > 0 && !crabs.some((n) => n.replacesCrabCode === c.crabCode))
-  const [mode, setMode] = useState<Mode>(presetReplaces ? 'restock' : 'stock')
+  const unreplaced = allowRestock ? crabs.filter((c) => c.inventoryStatus === 'Dead' && c.boxes.length > 0 && !crabs.some((n) => n.replacesCrabCode === c.crabCode)) : []
+  const [mode, setMode] = useState<Mode>(allowRestock && presetReplaces ? 'restock' : 'stock')
   const [pickedCrab, setCrabCode] = useState('')
   const [slotCode, setSlotCode] = useState(presetSlot ?? '')
   const [pickedDead, setReplaces] = useState(presetReplaces ?? '')
@@ -130,7 +132,7 @@ export default function AssignBoxDialog({ code, boxes, crabs, presetSlot, preset
       onClose={onClose}
       onConfirm={() => assign.mutate()}
     >
-      {unreplaced.length > 0 && (
+      {allowRestock && unreplaced.length > 0 && (
         <RadioCards<Mode> value={mode} onChange={setMode} options={[{ value: 'stock', label: 'Thả ban đầu' }, { value: 'restock', label: 'Thả bù', hint: 'Thay con đã chết' }]} />
       )}
       {waiting.length === 0 ? <OpNote tone="danger">Không còn con nào chờ xếp hộp.</OpNote> : (

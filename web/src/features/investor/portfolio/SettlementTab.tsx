@@ -70,7 +70,7 @@ export function SettlementTab({ detail }: { detail: PortfolioDetail }) {
             ]} />
           )}
           {statement && (
-            <a className="rd-btn rd-btn--primary rd-btn--block" href={`/nha-dau-tu/quyet-toan/${statement.settlementId}`}><Receipt size={17} /> Mở bảng quyết toán</a>
+            <a className="rd-btn rd-btn--primary rd-btn--block" href={`/investor/settlements/${statement.settlementId}`}><Receipt size={17} /> Mở bảng quyết toán</a>
           )}
         </OpPanel>
       )}

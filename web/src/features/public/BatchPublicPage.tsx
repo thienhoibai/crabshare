@@ -1,4 +1,4 @@
-/* /lo/:code — Trang công khai của một Lô: thông tin, điều khoản hợp tác, bảng chào giá theo quy cách, tiến độ, chi phí chuẩn.
+/* /batches/:code — Trang công khai của một Lô: thông tin, điều khoản hợp tác, bảng chào giá theo quy cách, tiến độ, chi phí chuẩn.
    GET /api/batches/{code} (người nuôi và Admin nhận bản soạn thảo nên trang lấy thêm từ danh sách công khai),
    GET /api/batches/{code}/progress, GET /api/batches/{code}/availability. */
 import type { ReactNode } from 'react'
@@ -87,8 +87,8 @@ export default function BatchPublicPage({ customer = false }: { customer?: boole
   const isOperator = !!user?.roles.includes('OperatorMember')
   const isCustomer = !!user?.roles.includes('Customer')
   const canOrder = !user || isCustomer
-  const listHref = customer ? '/khach/lo' : '/lo'
-  const loginNext = (to: string) => (user ? to : `/dang-nhap?next=${encodeURIComponent(to)}`)
+  const listHref = customer ? '/customer/batches' : '/batches'
+  const loginNext = (to: string) => (user ? to : `/login?next=${encodeURIComponent(to)}`)
   const batchMeta = `${batch.batchCode} · ${label('crabType', batch.crabType)}${batch.executorName ? ` · ${batch.executorName}` : ''}`
   const deadline =
     batch.batchMode === 'P' && (batch.status === 'Sourcing' || batch.status === 'InProduction')
@@ -215,7 +215,7 @@ export default function BatchPublicPage({ customer = false }: { customer?: boole
             (!user || isInvestor) && (
               <a
                 className="rd-btn rd-btn--primary rd-btn--block"
-                href={loginNext(`/nha-dau-tu/gop-von/${encodeURIComponent(batch.batchCode)}`)}
+                href={loginNext(`/investor/contribute/${encodeURIComponent(batch.batchCode)}`)}
               >
                 <HandCoins size={17} /> Góp vốn
               </a>
@@ -259,7 +259,7 @@ export default function BatchPublicPage({ customer = false }: { customer?: boole
           {canOrder && (
             <a
               className={`rd-btn ${funding ? 'rd-btn--dark' : 'rd-btn--primary'} rd-btn--block`}
-              href={loginNext(`/khach/dat-truoc/${encodeURIComponent(batch.batchCode)}`)}
+              href={loginNext(`/customer/preorders/${encodeURIComponent(batch.batchCode)}`)}
             >
               <ShoppingBag size={17} /> Đặt trước
             </a>
@@ -278,7 +278,7 @@ export default function BatchPublicPage({ customer = false }: { customer?: boole
             : preorderProblem}
         </OpNote>
       )}
-      <a className="op-link" href="/chuan-phan-hang">
+      <a className="op-link" href="/grading-standards">
         Chuẩn phân hạng
       </a>
     </OpAside>

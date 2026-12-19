@@ -18,8 +18,8 @@ const MAPS = {
     Sourcing: ['Đang mua nguồn', 'info'],
     Stocked: ['Đã thả nuôi', 'info'],
     InProduction: ['Đang lưu nuôi', 'ok'],
-    Harvesting: ['Đang thu hoạch', 'gold'],
-    Selling: ['Đang bán và giao', 'gold'],
+    Harvesting: ['Đang thu hoạch & phân hạng', 'gold'],
+    Selling: ['Đã phân hạng · Đang bán', 'gold'],
     Liquidating: ['Thanh lý sớm', 'danger'],
     ClosingNoStock: ['Hết cua để giao', 'warn'],
     AwaitingSettlement: ['Chờ quyết toán', 'warn'],
@@ -107,6 +107,7 @@ const MAPS = {
     CaliperRequired: ['Cần đo thước kẹp', 'warn'],
     SensoryPending: ['Chờ kiểm cảm quan', 'info'],
     QcHold: ['Kiểm phẩm giữ lại', 'danger'],
+    WeightSuspect: ['Khối lượng bất thường', 'danger'],
   },
   measureMethod: {
     Scale: ['Cân của trạm', 'mute'],
@@ -260,9 +261,27 @@ const MAPS = {
   },
   /** Mua nguồn và nhận hàng. */
   procurement: {
+    AwaitingSchedule: ['Chờ xác nhận lịch giao', 'warn'],
     Ordered: ['Đã đặt mua', 'info'],
     PartiallyReceived: ['Nhận một phần', 'warn'],
     Received: ['Đã nhận đủ', 'ok'],
+    Cancelled: ['Đã huỷ', 'mute'],
+  },
+  shortageIncident: {
+    None: ['Bình thường', 'ok'],
+    WithinWindow: ['Đang chờ giao bù', 'warn'],
+    Overdue: ['Quá hạn giao bù', 'danger'],
+    AdminLateApproved: ['Admin cho giao muộn', 'info'],
+    InfeasibleEscalated: ['Vựa không thể bù đủ', 'danger'],
+    Resolved: ['Đã bù đủ', 'ok'],
+  },
+  payable: {
+    Unpaid: ['Chưa trả', 'warn'],
+    Open: ['Chưa trả', 'warn'],
+    PartiallyPaid: ['Đã trả một phần', 'info'],
+    Paid: ['Đã trả đủ', 'ok'],
+    NeedsReconciliation: ['Cần đối soát hoàn / dư trả', 'danger'],
+    Adjusted: ['Đã điều chỉnh', 'mute'],
     Cancelled: ['Đã huỷ', 'mute'],
   },
   receipt: {
@@ -270,6 +289,24 @@ const MAPS = {
     PendingVerification: ['Chờ duyệt từ xa', 'info'],
     Flagged: ['Cần bổ sung / kiểm tra', 'danger'],
     Completed: ['Đã kiểm xong', 'ok'],
+    Cancelled: ['Đã huỷ', 'mute'],
+  },
+  remoteFlagReason: {
+    RetakeRequired: ['Yêu cầu chụp lại', 'warn'],
+    OnSiteRequired: ['Cần kiểm tra thực địa', 'danger'],
+  },
+  visitOutcome: {
+    Normal: ['Bình thường', 'ok'],
+    Anomaly: ['Bất thường', 'danger'],
+  },
+  visitPurpose: {
+    MidCycle: ['Thăm trại giữa vụ', 'info'],
+    RemoteVerify: ['Kiểm tra thực địa phiếu từ xa', 'warn'],
+  },
+  captureRequest: {
+    Open: ['Đang mở', 'warn'],
+    Fulfilled: ['Đã chụp', 'ok'],
+    Expired: ['Quá hạn', 'danger'],
     Cancelled: ['Đã huỷ', 'mute'],
   },
   inspectionMode: {
@@ -351,14 +388,14 @@ const MAPS = {
     Rejected: ['Loại bỏ', 'danger'],
     Superseded: ['Bản cũ', 'mute'],
   },
-  /** Nhãn kết quả phân hạng theo chuẩn tham chiếu T/SCFA 0014-2024. */
+  /** Chất lượng chỉ còn đạt / chưa đạt: cua thịt là chắc thịt, cua gạch là có gạch (gạch nhiều). SPECIAL là mã cũ, tính như đạt. */
   gradeCode: {
-    SPECIAL: ['Đặc cấp', 'gold'],
-    G1: ['Cấp 1', 'ok'],
-    BELOW: ['Dưới chuẩn', 'warn'],
+    SPECIAL: ['Đạt', 'ok'],
+    G1: ['Đạt', 'ok'],
+    BELOW: ['Chưa đạt', 'warn'],
     REJECT: ['Loại', 'danger'],
   },
-  sizeCode: { M: ['Size M', 'mute'], L: ['Size L', 'mute'], XL: ['Size XL', 'mute'], OUT: ['Ngoài cỡ', 'warn'] },
+  sizeCode: { M: ['Size M', 'mute'], L: ['Size L', 'mute'], XL: ['Size XL', 'mute'], XXL: ['Size XXL', 'mute'], OUT: ['Ngoài cỡ', 'warn'] },
   /** Phán quyết gạch cua của QC theo thang giai đoạn buồng trứng (Huang et al., Fishes 2026 & Animals 2026). */
   roeAssessment: {
     None: ['Không có gạch (Gđ I–II)', 'mute'],
@@ -397,6 +434,39 @@ const MAPS = {
     Dispatch: ['Kiểm xuất hàng', 'info'],
     Dispute: ['Kiểm khi tranh chấp', 'danger'],
   },
+  scheduleStatus: {
+    PendingQcResponse: ['Chờ QC nhận lịch', 'warn'],
+    Confirmed: ['QC đã nhận lịch', 'ok'],
+    WaitingForQc: ['Chờ bố trí QC', 'danger'],
+    IncidentReported: ['Đã báo sự cố lịch', 'danger'],
+    Completed: ['Đã hoàn thành lịch', 'ok'],
+    NotRequired: ['Không cần lịch thực địa', 'mute'],
+  },
+  scheduleResponse: {
+    Pending: ['Chờ phản hồi', 'warn'],
+    Accepted: ['Đã nhận lịch', 'ok'],
+    Declined: ['Đã từ chối', 'danger'],
+    TimedOut: ['Quá hạn phản hồi', 'danger'],
+  },
+  scheduleWaitingReason: {
+    NoEligibleQc: ['Chưa có QC trống lịch', 'danger'],
+    MaxAttemptsReached: ['Đã hết 3 lượt tự phân', 'danger'],
+    UrgentWindow: ['Cận giờ (< 2 giờ)', 'danger'],
+    InsufficientBusinessTime: ['Không đủ giờ phản hồi', 'danger'],
+    MissingSiteProvince: ['Thiếu tỉnh/thành trại', 'warn'],
+  },
+  qcRegionStatus: {
+    Pending: ['Chờ duyệt', 'warn'],
+    Approved: ['Đã duyệt', 'ok'],
+    Rejected: ['Từ chối', 'danger'],
+  },
+  pendingScheduleStatus: {
+    PendingQcResponse: ['Chờ QC duyệt đổi lịch', 'warn'],
+    Accepted: ['Đã đổi lịch', 'ok'],
+    Declined: ['QC từ chối đổi lịch', 'danger'],
+    Expired: ['Hết hạn đổi lịch', 'mute'],
+    Cancelled: ['Đã huỷ đề nghị', 'mute'],
+  },
   /** Bằng chứng và cảnh báo. */
   evidence: {
     Accepted: ['Chấp nhận', 'ok'],
@@ -421,6 +491,8 @@ const MAPS = {
     DeviceOffline: ['Thiết bị mất kết nối', 'danger'],
     NoCrabDetected: ['Ảnh hộp không thấy cua', 'warn'],
     MissingCareLog: ['Thiếu nhật ký chăm sóc', 'warn'],
+    HarvestDue: ['Đến hạn thu hoạch', 'info'],
+    HarvestOverdue: ['Quá hạn thu hoạch', 'danger'],
   },
   costCategory: {
     Seed: ['Mua cua nguồn', 'mute'],

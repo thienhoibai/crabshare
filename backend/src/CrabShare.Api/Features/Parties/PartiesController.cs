@@ -205,3 +205,40 @@ public sealed class ParametersController(ParameterAdminService parameters) : Con
     public async Task<ActionResult<ParameterValueResponse>> Set(ParameterChangeRequest req, CancellationToken ct)
         => StatusCode(StatusCodes.Status201Created, await parameters.SetAsync(req, ct));
 }
+
+[ApiController]
+[Route("api")]
+public sealed class QcRegionsController(QcRegionService regions) : ControllerBase
+{
+    [Authorize(Policy = Policies.Qc)]
+    [HttpGet("qc/regions")]
+    [EndpointSummary("Danh sách tỉnh/thành phụ trách kiểm thực địa của QC hiện tại")]
+    public async Task<ActionResult<QcRegionsSelfResponse>> MyRegions(CancellationToken ct)
+        => Ok(await regions.GetMineAsync(ct));
+
+    [Authorize(Policy = Policies.Qc)]
+    [HttpPut("qc/regions")]
+    [EndpointSummary("QC khai báo tỉnh/thành phụ trách kiểm thực địa để Admin duyệt")]
+    public async Task<ActionResult<QcRegionsSelfResponse>> SetMyRegions(SetQcRegionsRequest req, CancellationToken ct)
+        => Ok(await regions.PutMineAsync(req, ct));
+
+    [Authorize(Policy = Policies.Admin)]
+    [HttpGet("admin/qc/regions")]
+    [EndpointSummary("Danh sách QC cùng tỉnh/thành phụ trách kiểm thực địa")]
+    public async Task<ActionResult<AdminQcRegionsListResponse>> AdminList(CancellationToken ct)
+        => Ok(await regions.AdminListAsync(ct));
+
+    [Authorize(Policy = Policies.Admin)]
+    [HttpPost("admin/qc/{qcUserId:long}/regions/review")]
+    [EndpointSummary("Admin duyệt hoặc từ chối tỉnh/thành phụ trách của QC")]
+    public async Task<ActionResult<AdminQcInspectorRegionsResponse>> AdminReview(
+        long qcUserId, ReviewQcRegionsRequest req, CancellationToken ct)
+        => Ok(await regions.AdminReviewAsync(qcUserId, req, ct));
+
+    [Authorize(Policy = Policies.Admin)]
+    [HttpPut("admin/qc/{qcUserId:long}/regions")]
+    [EndpointSummary("Admin thiết lập trực tiếp tỉnh/thành phụ trách đã duyệt cho QC")]
+    public async Task<ActionResult<AdminQcInspectorRegionsResponse>> AdminSet(
+        long qcUserId, SetQcRegionsRequest req, CancellationToken ct)
+        => Ok(await regions.AdminSetAsync(qcUserId, req, ct));
+}

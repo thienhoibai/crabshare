@@ -98,8 +98,8 @@ public sealed class GradingStandardService(AppDbContext db, ICurrentUser me, Tim
             if (!new[] { "M", "L", "XL" }.All(sizes.Contains))
                 throw new BusinessRuleException("grading.size_rules_incomplete", "Bộ quy tắc cần đủ ngưỡng size M, L, XL theo khối lượng (bảng 3.2).");
             var cLevels = set.Rules.Where(r => r.RuleKind == "PhysicalFactor" && r.Metric == "CIndex").Select(r => r.ResultLabel).ToHashSet();
-            if (CTypes.Contains(set.CrabType) && !new[] { "SPECIAL", "G1" }.All(cLevels.Contains))
-                throw new BusinessRuleException("grading.c_rules_incomplete", "Cua thịt và cua cái non cần đủ mức C Đặc cấp và Cấp 1 (bảng 3.3).");
+            if (CTypes.Contains(set.CrabType) && !new[] { "G1", "BELOW" }.All(cLevels.Contains))
+                throw new BusinessRuleException("grading.c_rules_incomplete", "Cua thịt và cua cái non cần đủ mức C Đạt (chắc thịt) và Chưa đạt (bảng 3.3).");
             var now = clock.GetUtcNow();
             var active = await db.GradeRuleSets.SingleOrDefaultAsync(s => s.CrabType == set.CrabType && s.Status == "Active", ct);
             if (active is not null)
@@ -136,9 +136,9 @@ public sealed class GradingStandardService(AppDbContext db, ICurrentUser me, Tim
                 throw new BusinessRuleException("grading.rule_bounds", "Cận dưới phải nhỏ hơn cận trên.");
             var ok = r.RuleKind switch
             {
-                "Size" => r.Metric == "WeightG" && r.ResultLabel is "M" or "L" or "XL" or "OUT",
-                "PhysicalFactor" => r.Metric == "CIndex" && r.ResultLabel is "SPECIAL" or "G1" or "BELOW",
-                "Sensory" => r.Metric == "EdgeBandMm" && r.ResultLabel is "SPECIAL" or "G1" or "BELOW",
+                "Size" => r.Metric == "WeightG" && r.ResultLabel is "M" or "L" or "XL" or "XXL" or "OUT",
+                "PhysicalFactor" => r.Metric == "CIndex" && r.ResultLabel is "G1" or "BELOW",
+                "Sensory" => r.Metric == "EdgeBandMm" && r.ResultLabel is "G1" or "BELOW",
                 "Exclusion" => r.Metric is "Alive" or "FoodSafe" && r.ResultLabel == "REJECT",
                 _ => false,
             };

@@ -1,4 +1,4 @@
-/* Dữ liệu giả lập của các trang công khai: /lo, /lo/:code, /chuan-phan-hang, /truy-xuat/:traceCode. */
+/* Dữ liệu giả lập của các trang công khai: /batches, /batches/:code, /grading-standards, /trace/:traceCode. */
 import type {
   AvailabilityResponse, BatchProgressResponse, ExploreBatchResponse, GradingStandardResponse, OrderTraceResponse, PagedResultOfExploreBatchResponse,
 } from '../../src/shared/api/api.gen'
@@ -104,9 +104,9 @@ export function mockPublic(api: Api) {
 }
 
 export const PUBLIC_PAGES: PageUnderTest[] = [
-  { role: null, path: '/lo', ready: batchP.title },
-  { role: null, path: `/lo/${batchP.batchCode}`, ready: 'Bảng giá theo quy cách' },
-  { role: null, path: `/lo/${batchT.batchCode}`, ready: 'Tiến độ' },
-  { role: null, path: '/chuan-phan-hang', ready: 'CS-GRADE-01' },
-  { role: null, path: `/truy-xuat/${trace.traceCode}`, ready: trace.farmName },
+  { role: null, path: '/batches', ready: batchP.title },
+  { role: null, path: `/batches/${batchP.batchCode}`, ready: 'Bảng giá theo quy cách' },
+  { role: null, path: `/batches/${batchT.batchCode}`, ready: 'Tiến độ' },
+  { role: null, path: '/grading-standards', ready: 'CS-GRADE-01' },
+  { role: null, path: `/trace/${trace.traceCode}`, ready: trace.farmName },
 ]

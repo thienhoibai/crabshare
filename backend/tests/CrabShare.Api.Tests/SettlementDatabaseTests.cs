@@ -119,6 +119,44 @@ public abstract class SettlementTestBase(FundingDatabaseFixture fixture)
         return (batch.BatchId, code, batch.BatchAccount.BatchRecordId);
     }
 
+    /// <summary>Ghi thẳng các con cua đã nhận và đã bán của Lô (điều kiện 1 của BR-183: mọi con đã nhận đều đã giao, bán, chết hoặc huỷ).</summary>
+    protected async Task SoldCrabsAsync(long batchId, long userId, int count)
+    {
+        await using var db = Fixture.OpenDb();
+        var now = DateTimeOffset.UtcNow;
+        var supplier = new Party { LegalName = $"Vựa {Guid.NewGuid():N}"[..20], PartyType = "Household", VerificationStatus = "Verified", VerifiedAt = now, RegisteredAt = now, CreatedAt = now, UpdatedAt = now };
+        db.Parties.Add(supplier);
+        await db.SaveChangesAsync();
+        var po = new ProcurementOrder
+        {
+            PoNo = $"PO{Guid.NewGuid():N}"[..12], BatchId = batchId, SupplierPartyId = supplier.PartyId, OrderedOn = DateOnly.FromDateTime(now.UtcDateTime.AddDays(-90)),
+            AgreedSpec = "Cua thịt", Quantity = count, UnitPrice = 250_000, Status = "Received", CreatedBy = userId, CreatedAt = now, UpdatedAt = now,
+        };
+        db.ProcurementOrders.Add(po);
+        await db.SaveChangesAsync();
+        var lot = new SupplyLot
+        {
+            LotCode = $"LN{Guid.NewGuid():N}"[..12], ProcurementOrderId = po.SupplyRecordId, BatchId = batchId, OriginRegion = "Năm Căn, Cà Mau",
+            HarvestedOn = DateOnly.FromDateTime(now.UtcDateTime.AddDays(-91)), DeclaredSpecies = "Scylla paramamosain", DeclaredCount = count, DeclaredWeightKg = count * 0.3m, CreatedAt = now,
+        };
+        db.SupplyLots.Add(lot);
+        await db.SaveChangesAsync();
+        var receipt = new GoodsReceipt
+        {
+            ReceiptNo = $"GR{Guid.NewGuid():N}"[..12], SupplyLotId = lot.SupplyRecordId, BatchId = batchId, ReceivedAt = now.AddDays(-90), ReceivedBy = userId,
+            AcceptedCount = count, AcceptedWeightG = count * 300, Status = "Completed", CompletedAt = now.AddDays(-90), CreatedAt = now,
+        };
+        db.GoodsReceipts.Add(receipt);
+        await db.SaveChangesAsync();
+        for (var i = 0; i < count; i++)
+            db.CrabUnits.Add(new CrabUnit
+            {
+                CrabCode = $"CU{Guid.NewGuid():N}"[..10].ToUpperInvariant(), BatchId = batchId, SupplyLotId = lot.SupplyRecordId, GoodsReceiptId = receipt.SupplyRecordId,
+                Species = "Scylla paramamosain", Sex = "Male", Maturity = "Mature", ReceivedWeightG = 300, InventoryStatus = "Sold", ReceivedAt = now.AddDays(-90), CreatedAt = now, UpdatedAt = now,
+            });
+        await db.SaveChangesAsync();
+    }
+
     protected static async Task<string?> ErrorCode(HttpResponseMessage response)
         => (await response.Content.ReadFromJsonAsync<JsonElement>()).GetProperty("code").GetString();
 

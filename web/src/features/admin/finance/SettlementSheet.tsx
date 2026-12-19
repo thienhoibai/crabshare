@@ -81,7 +81,7 @@ export function SettlementSheet({ s, onDetail }: { s: SettlementResponse; onDeta
           { label: 'Chi phí thực tế có chứng từ', value: formatVnd(b.actualCostTotal) },
           { label: 'Đã giải ngân theo mốc', value: formatVnd(b.disbursedTotal) },
           { label: 'Chi phí chuẩn chưa giải ngân', value: formatVnd(b.undisbursedCost) },
-          { label: 'Chi phí loại do lỗi người nuôi', value: formatVnd(b.excludedFaultCost) },
+          { label: 'Chi phí loại do lỗi người nuôi (gồm ngày nuôi quá hạn)', value: formatVnd(b.excludedFaultCost) },
           { label: 'Đã hoàn cho khách', value: formatVnd(b.customerRefunds) },
           { label: 'Cua nhận đạt kiểm đầu vào', value: `${b.receivedCount} con` },
           { label: 'Cua chết', value: `${b.deadCount} con` },

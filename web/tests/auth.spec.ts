@@ -1,4 +1,4 @@
-﻿/* Đăng nhập (/dang-nhap) và chuyển hướng theo vai trò; chặn trang theo vai trò (RequireRole). */
+﻿/* Đăng nhập (/login) và chuyển hướng theo vai trò; chặn trang theo vai trò (RequireRole). */
 import { kycUnverified, kycVerified, party, payoutEmpty } from './support/investor'
 import type { AuthResponse, LoginRequest, PartyResponse, PartySiteResponse } from '../src/shared/api/api.gen'
 import type { Page } from '@playwright/test'
@@ -21,21 +21,21 @@ async function acceptTerms(page: Page) {
 }
 test('chuyển qua lại giữa đăng ký và đăng nhập trên màn hình nhỏ bằng bàn phím', async ({ page }) => {
   await page.setViewportSize({ width: 320, height: 700 })
-  await page.goto('/dang-ky')
+  await page.goto('/register')
   const modes = page.getByRole('navigation', { name: 'Đăng ký và đăng nhập' })
   await expect(modes.locator('[aria-current="page"]')).toHaveText('Đăng ký')
   await modes.getByRole('link', { name: 'Đăng nhập' }).press('Enter')
-  await expect(page).toHaveURL(/\/dang-nhap$/)
+  await expect(page).toHaveURL(/\/login$/)
   await expect(modes.locator('[aria-current="page"]')).toHaveText('Đăng nhập')
   await modes.getByRole('link', { name: 'Đăng ký' }).press('Enter')
-  await expect(page).toHaveURL(/\/dang-ky$/)
+  await expect(page).toHaveURL(/\/register$/)
   await expect(page.getByRole('heading', { name: 'Đăng ký', exact: true })).toBeVisible()
   expect(await page.evaluate(() => document.documentElement.scrollWidth)).toBe(320)
 })
 
 test('các ô đăng ký thẳng hàng và cùng chiều cao khi có gợi ý mật khẩu', async ({ page }) => {
   await page.setViewportSize({ width: 1440, height: 900 })
-  await page.goto('/dang-ky')
+  await page.goto('/register')
   await page.getByRole('button', { name: /Khách hàng mua sỉ/ }).click()
 
   const email = await page.getByRole('textbox', { name: 'Email', exact: true }).boundingBox()
@@ -52,7 +52,7 @@ test('đăng ký qua màn Welcome chọn vai trò, báo lỗi tại ô nhập, h
   api.get('/api/me/kyc', kycUnverified)
   api.get('/api/me/party', party)
   api.post('/api/auth/register', session('Investor'))
-  await page.goto('/dang-ky')
+  await page.goto('/register')
 
   await page.getByRole('button', { name: /Khách hàng mua sỉ/ }).click()
   await expect(page.getByRole('heading', { name: 'Đăng ký mua sỉ B2B', exact: true })).toBeVisible()
@@ -84,7 +84,7 @@ test('đăng ký qua màn Welcome chọn vai trò, báo lỗi tại ô nhập, h
   await acceptTerms(page)
   await submit.click()
 
-  await expect(page).toHaveURL(/\/hoan-thien-ho-so$/)
+  await expect(page).toHaveURL(/\/profile-setup$/)
   await expect(page.getByRole('heading', { name: 'Hoàn thiện hồ sơ Nhà đầu tư', level: 1 })).toBeVisible({ timeout: 30_000 })
   await expect(page.getByRole('heading', { name: 'Thông tin cá nhân' })).toBeVisible()
   await expect(page.getByRole('heading', { name: 'Xác minh danh tính eKYC' })).toBeVisible()
@@ -100,7 +100,7 @@ test('đăng ký qua màn Welcome chọn vai trò, báo lỗi tại ô nhập, h
   }])
 })
 
-test('khách hàng B2B hoàn tất 2 bước hồ sơ không cần eKYC hay giấy tờ và vào thẳng /khach/lo', { tag: '@smoke' }, async ({ page, api }) => {
+test('khách hàng B2B hoàn tất 2 bước hồ sơ không cần eKYC hay giấy tờ và vào thẳng /customer/batches', { tag: '@smoke' }, async ({ page, api }) => {
   await page.route('https://tile.openstreetmap.org/**', (route) => route.fulfill({ status: 204 }))
   let profile: PartyResponse = {
     ...party,
@@ -151,7 +151,7 @@ test('khách hàng B2B hoàn tất 2 bước hồ sơ không cần eKYC hay gi�
   api.get('/api/batches', explorePage([batchP]))
 
   await signIn(page, userOf('Customer', { phone: '0901234567', customerProfileRequired: true }))
-  await page.goto('/hoan-thien-ho-so')
+  await page.goto('/profile-setup')
 
   await expect(page.getByRole('heading', { name: 'Thiết lập tài khoản mua sỉ B2B', level: 1 })).toBeVisible({ timeout: 15_000 })
   await expect(page.getByText(/Không cần xác minh eKYC hay tải giấy phép kinh doanh/)).toBeVisible()
@@ -190,7 +190,7 @@ test('khách hàng B2B hoàn tất 2 bước hồ sơ không cần eKYC hay gi�
   await confirmDeliveryPin(page, page.getByRole('main'))
   await page.getByRole('button', { name: 'Hoàn tất & vào xem lô' }).click()
 
-  await expect(page).toHaveURL(/\/khach\/lo$/)
+  await expect(page).toHaveURL(/\/customer\/batches$/)
   expect(api.sent('POST', '/api/me/sites')[0].body).toMatchObject({
     siteType: 'DeliveryAddress',
     name: 'Bếp trung tâm Q1',
@@ -209,7 +209,7 @@ test('khách hàng B2B hoàn tất 2 bước hồ sơ không cần eKYC hay gi�
   expect(api.sent('POST', '/api/me/party/documents')).toHaveLength(0)
 })
 
-test('khách đăng nhập Google thiếu SĐT bắt buộc bổ sung SĐT, bỏ trống MST VAT và vào thẳng /khach/lo', { tag: '@smoke' }, async ({ page, api }) => {
+test('khách đăng nhập Google thiếu SĐT bắt buộc bổ sung SĐT, bỏ trống MST VAT và vào thẳng /customer/batches', { tag: '@smoke' }, async ({ page, api }) => {
   await page.route('https://tile.openstreetmap.org/**', (route) => route.fulfill({ status: 204 }))
   let profile: PartyResponse = {
     ...party,
@@ -260,7 +260,7 @@ test('khách đăng nhập Google thiếu SĐT bắt buộc bổ sung SĐT, bỏ
   api.get('/api/batches', explorePage([batchP]))
 
   await signIn(page, userOf('Customer', { phone: null, customerProfileRequired: true }))
-  await page.goto('/hoan-thien-ho-so')
+  await page.goto('/profile-setup')
 
   await page.getByRole('radio', { name: /Quán ăn \/ Tiểu thương \(Cá nhân\)/ }).check({ force: true })
   await page.getByLabel(/Tên quán ăn \/ sạp \/ đơn vị mua/).fill('Quán Hải Sản Cô Ba')
@@ -280,7 +280,7 @@ test('khách đăng nhập Google thiếu SĐT bắt buộc bổ sung SĐT, bỏ
   await confirmDeliveryPin(page, page.getByRole('main'))
   await page.getByRole('button', { name: 'Hoàn tất & vào xem lô' }).click()
 
-  await expect(page).toHaveURL(/\/khach\/lo$/)
+  await expect(page).toHaveURL(/\/customer\/batches$/)
   expect(api.sent('PUT', '/api/me/party')[0].body).toEqual({
     legalName: 'Quán Hải Sản Cô Ba',
     partyType: 'Individual',
@@ -292,7 +292,7 @@ test('khách đăng nhập Google thiếu SĐT bắt buộc bổ sung SĐT, bỏ
   })
 })
 
-test('nhà đầu tư hoàn tất hồ sơ cá nhân chỉ qua eKYC cá nhân rồi vào cổng /nha-dau-tu', async ({ page, api }) => {
+test('nhà đầu tư hoàn tất hồ sơ cá nhân chỉ qua eKYC cá nhân rồi vào cổng /investor', async ({ page, api }) => {
   api.get(/^\/api\//, () => reply(404, { status: 404, detail: 'Không có dữ liệu.' }))
   api.get('/api/me/party', { ...party, phone: '0901234567' })
   api.put('/api/me/party', (call) => ({ ...party, ...(call.body as Record<string, unknown>) }))
@@ -301,7 +301,7 @@ test('nhà đầu tư hoàn tất hồ sơ cá nhân chỉ qua eKYC cá nhân r�
   api.get('/api/me/payout-account', payoutEmpty)
 
   await signIn(page, userOf('Investor', { phone: '0901234567' }))
-  await page.goto('/hoan-thien-ho-so')
+  await page.goto('/profile-setup')
 
   await expect(page.getByText('Hộ kinh doanh')).toHaveCount(0)
   await expect(page.getByText('Doanh nghiệp')).toHaveCount(0)
@@ -318,14 +318,14 @@ test('nhà đầu tư hoàn tất hồ sơ cá nhân chỉ qua eKYC cá nhân r�
   await expect(page.getByRole('heading', { name: 'Xác minh danh tính eKYC', exact: true })).toBeVisible()
   await expect(page.getByRole('button', { name: 'Tiếp tục', exact: true })).toBeEnabled()
   await page.getByRole('button', { name: 'Làm sau, vào cổng' }).click()
-  await expect(page).toHaveURL(/\/nha-dau-tu$/)
+  await expect(page).toHaveURL(/\/investor$/)
 })
 
 test('đăng ký với số điện thoại đã dùng báo lỗi ngay tại ô số điện thoại', async ({ page, api }) => {
   api.post('/api/auth/register', () => reply(409, {
     status: 409, code: 'db.unique', detail: "Dữ liệu bị trùng: Cannot insert duplicate key with unique index 'ux_app_user_phone'.",
   }))
-  await page.goto('/dang-ky')
+  await page.goto('/register')
   await page.getByRole('button', { name: /Khách hàng mua sỉ/ }).click()
   await page.getByRole('textbox', { name: 'Họ và tên', exact: true }).fill('Người dùng thử')
   await page.getByRole('textbox', { name: 'Email', exact: true }).fill('khach@test.local')
@@ -342,8 +342,8 @@ test('đăng ký với số điện thoại đã dùng báo lỗi ngay tại ô 
 })
 
 const PORTALS: { role: Role; home: string; menu: string; link: string }[] = [
-  { role: 'Customer', home: '/khach', menu: 'Menu Khách hàng', link: 'Đơn của tôi' },
-  { role: 'Investor', home: '/nha-dau-tu', menu: 'Menu Nhà đầu tư', link: 'Lô đang gọi vốn' },
+  { role: 'Customer', home: '/customer', menu: 'Menu Khách hàng', link: 'Đơn của tôi' },
+  { role: 'Investor', home: '/investor', menu: 'Menu Nhà đầu tư', link: 'Lô đang gọi vốn' },
   { role: 'OperatorMember', home: '/operator', menu: 'Menu Người nuôi', link: 'Lô của tôi' },
   { role: 'QcInspector', home: '/qc', menu: 'Menu Nhân viên kiểm phẩm', link: 'Duyệt phân hạng' },
   { role: 'PlatformAdmin', home: '/admin', menu: 'Menu Quản trị nền tảng', link: 'Duyệt và tạo Lô' },
@@ -354,7 +354,7 @@ for (const portal of PORTALS) {
   test(`đăng nhập vai trò ${portal.role} thì vào ${portal.home}`, async ({ page, api }) => {
     noData(api)
     api.post('/api/auth/login', session(portal.role))
-    await page.goto('/dang-nhap')
+    await page.goto('/login')
     await expect(page.getByRole('heading', { name: 'Chào mừng trở lại', level: 1 })).toBeVisible()
     await page.getByLabel('Email').fill(`${portal.role.toLowerCase()}@test.local`)
     await page.getByLabel('Mật khẩu', { exact: true }).fill('mat-khau-thu')
@@ -390,7 +390,7 @@ test('Kiểm định bằng chứng chỉ thấy mục thẩm định, không th
 })
 
 test('thiếu email hoặc mật khẩu thì báo ngay, không gọi API', async ({ page, api }) => {
-  await page.goto('/dang-nhap')
+  await page.goto('/login')
   await page.getByRole('button', { name: 'Đăng nhập', exact: true }).click()
   const email = page.getByLabel('Email', { exact: true })
   const password = page.getByLabel('Mật khẩu', { exact: true })
@@ -403,24 +403,24 @@ test('thiếu email hoặc mật khẩu thì báo ngay, không gọi API', async
 
 test('sai mật khẩu thì hiện lỗi của máy chủ và ở lại trang đăng nhập', { tag: '@smoke' }, async ({ page, api }) => {
   api.post('/api/auth/login', () => reply(401, { status: 401, detail: 'Email hoặc mật khẩu không đúng.' }))
-  await page.goto('/dang-nhap')
+  await page.goto('/login')
   await page.getByLabel('Email').fill('khach@test.local')
   await page.getByLabel('Mật khẩu', { exact: true }).fill('sai')
   await page.getByRole('button', { name: 'Đăng nhập', exact: true }).click()
   await expect(page.getByText('Email hoặc mật khẩu không đúng.')).toBeVisible()
-  await expect(page).toHaveURL(/\/dang-nhap$/)
+  await expect(page).toHaveURL(/\/login$/)
   expect(await page.evaluate(() => JSON.parse(sessionStorage.getItem('crabshare-auth') ?? '{"state":{}}').state.token ?? null)).toBeNull()
 })
 
 test('phiên chỉ lưu trong sessionStorage (không có ghi nhớ lâu dài) và vẫn dùng được sau khi tải lại', async ({ page, api }) => {
   noData(api)
   api.post('/api/auth/login', session('Customer'))
-  await page.goto('/dang-nhap')
+  await page.goto('/login')
   await expect(page.getByRole('checkbox', { name: 'Ghi nhớ đăng nhập' })).toHaveCount(0)
   await page.getByLabel('Email', { exact: true }).fill('khach@test.local')
   await page.getByLabel('Mật khẩu', { exact: true }).fill('mat-khau-thu')
   await page.getByRole('button', { name: 'Đăng nhập', exact: true }).click()
-  await expect(page).toHaveURL(/\/khach$/)
+  await expect(page).toHaveURL(/\/customer$/)
   expect(await page.evaluate(() => ({
     remembered: localStorage.getItem('crabshare-auth') !== null,
     inTab: sessionStorage.getItem('crabshare-auth') !== null,
@@ -439,10 +439,10 @@ test('luồng quên mật khẩu và đặt lại mật khẩu qua liên kết e
       : reply(400, { status: 400, code: 'auth.invalid_reset_token', detail: 'Liên kết đặt lại mật khẩu không hợp lệ hoặc đã hết hạn.' }))
   api.post('/api/auth/reset-password', () => reply(204, ''))
 
-  await page.goto('/dang-nhap')
+  await page.goto('/login')
   await page.getByLabel('Email', { exact: true }).fill('khachhang@gmail.com')
   await page.getByRole('link', { name: 'Quên mật khẩu?' }).click()
-  await expect(page).toHaveURL(/\/quen-mat-khau\?email=khachhang%40gmail\.com$/)
+  await expect(page).toHaveURL(/\/forgot-password\?email=khachhang%40gmail\.com$/)
   await expect(page.getByLabel('Email', { exact: true })).toHaveValue('khachhang@gmail.com')
 
   await page.getByRole('button', { name: 'Gửi liên kết khôi phục' }).click()
@@ -450,12 +450,12 @@ test('luồng quên mật khẩu và đặt lại mật khẩu qua liên kết e
   expect(api.sent('POST', '/api/auth/forgot-password').map((c) => c.body)).toEqual([{ email: 'khachhang@gmail.com' }])
 
   // Liên kết sai/hết hạn báo lỗi ngay, không bắt nhập mật khẩu mới
-  await page.goto('/dat-lai-mat-khau?token=expired-token')
+  await page.goto('/reset-password?token=expired-token')
   await expect(page.getByText('Liên kết đặt lại mật khẩu không hợp lệ hoặc đã hết hạn.')).toBeVisible()
   await expect(page.getByRole('link', { name: 'Gửi lại liên kết khôi phục' })).toBeVisible()
 
   // Liên kết hợp lệ xoá ngay ?token= khỏi URL (tránh lộ Referer/lịch sử), tải lại F5 vẫn giữ được và hoàn tất đặt lại
-  await page.goto('/dat-lai-mat-khau?token=valid-reset-token')
+  await page.goto('/reset-password?token=valid-reset-token')
   await expect(page.getByText('kha***@gmail.com')).toBeVisible()
   expect(page.url()).not.toContain('valid-reset-token')
   await page.reload()
@@ -467,7 +467,7 @@ test('luồng quên mật khẩu và đặt lại mật khẩu qua liên kết e
 
   await page.getByLabel('Xác nhận mật khẩu mới', { exact: true }).fill('mat-khau-moi-123')
   await page.getByRole('button', { name: 'Cập nhật mật khẩu' }).click()
-  await expect(page).toHaveURL(/\/dang-nhap\?reset=1$/)
+  await expect(page).toHaveURL(/\/login\?reset=1$/)
   await expect(page.getByText('Đã đặt lại mật khẩu thành công. Vui lòng đăng nhập bằng mật khẩu mới.')).toBeVisible()
   expect(api.sent('POST', '/api/auth/reset-password').map((c) => c.body)).toEqual([
     { token: 'valid-reset-token', newPassword: 'mat-khau-moi-123' },
@@ -498,13 +498,13 @@ test('khách chưa hoàn tất quay lại hồ sơ khi đăng nhập và chỉ v
   api.post('/api/auth/refresh', () => ({ ...customer, user: { ...customer.user, customerProfileRequired: false } }))
   api.get('/api/batches', explorePage([batchP]))
 
-  await page.goto('/dang-nhap?next=%2Fkhach%2Fdia-diem')
+  await page.goto('/login?next=%2Fcustomer%2Fsites')
   await page.getByLabel('Email').fill('customer@test.local')
   await page.getByLabel('Mật khẩu', { exact: true }).fill('mat-khau-thu')
   await page.getByRole('button', { name: 'Đăng nhập', exact: true }).click()
-  await expect(page).toHaveURL(/\/hoan-thien-ho-so$/)
-  await page.goto('/khach/dia-diem')
-  await expect(page).toHaveURL(/\/hoan-thien-ho-so$/)
+  await expect(page).toHaveURL(/\/profile-setup$/)
+  await page.goto('/customer/sites')
+  await expect(page).toHaveURL(/\/profile-setup$/)
 
   await page.getByLabel(/Tên hộ kinh doanh \/ vựa cua/).fill('Vựa Cua Biển Xanh')
   await page.getByLabel(/Người đại diện \/ liên hệ/).fill('Trần Thu Hà')
@@ -518,18 +518,18 @@ test('khách chưa hoàn tất quay lại hồ sơ khi đăng nhập và chỉ v
   await confirmDeliveryPin(page, page.getByRole('main'))
   await page.getByRole('button', { name: 'Hoàn tất & vào xem lô' }).click()
 
-  await expect(page).toHaveURL(/\/khach\/lo$/)
+  await expect(page).toHaveURL(/\/customer\/batches$/)
   expect(api.sent('PUT', '/api/me/party')[0].body).toMatchObject({ completeCustomerProfile: true })
 
-  await page.goto('/dang-nhap')
+  await page.goto('/login')
   await page.getByLabel('Email').fill('customer@test.local')
   await page.getByLabel('Mật khẩu', { exact: true }).fill('mat-khau-thu')
   await page.getByRole('button', { name: 'Đăng nhập', exact: true }).click()
-  await expect(page).toHaveURL(/\/khach$/)
+  await expect(page).toHaveURL(/\/customer$/)
 })
 
 test('nút hiện mật khẩu đổi kiểu ô nhập', async ({ page }) => {
-  await page.goto('/dang-nhap')
+  await page.goto('/login')
   const password = page.getByLabel('Mật khẩu', { exact: true })
   await password.fill('bi-mat')
   await expect(password).toHaveAttribute('type', 'password')
@@ -542,21 +542,21 @@ test('nút hiện mật khẩu đổi kiểu ô nhập', async ({ page }) => {
 test('chưa đăng nhập mà mở trang của cổng thì về đăng nhập, đăng nhập xong quay lại đúng trang', { tag: '@smoke' }, async ({ page, api }) => {
   noData(api)
   api.post('/api/auth/login', session('Customer'))
-  await page.goto('/khach/dia-diem')
-  await expect(page).toHaveURL(/\/dang-nhap\?next=%2Fkhach%2Fdia-diem$/)
+  await page.goto('/customer/sites')
+  await expect(page).toHaveURL(/\/login\?next=%2Fcustomer%2Fsites$/)
   await page.getByLabel('Email').fill('customer@test.local')
   await page.getByLabel('Mật khẩu', { exact: true }).fill('mat-khau-thu')
   await page.getByRole('button', { name: 'Đăng nhập', exact: true }).click()
-  await expect(page).toHaveURL(/\/khach\/dia-diem$/)
+  await expect(page).toHaveURL(/\/customer\/sites$/)
   await expect(page.getByRole('navigation', { name: 'Menu Khách hàng' })).toBeVisible({ timeout: 25_000 })
 })
 
 const FOREIGN: { role: Role; path: string }[] = [
   { role: 'Customer', path: '/admin' },
-  { role: 'Customer', path: '/nha-dau-tu' },
+  { role: 'Customer', path: '/investor' },
   { role: 'Investor', path: '/operator' },
   { role: 'OperatorMember', path: '/qc' },
-  { role: 'QcInspector', path: '/khach' },
+  { role: 'QcInspector', path: '/customer' },
   { role: 'PlatformAdmin', path: '/admin/evidence' },
 ]
 
@@ -608,7 +608,7 @@ async function mockGoogleButton(page: import('@playwright/test').Page, credentia
 
 test('nút Google pill xanh nằm đầu form và rộng bằng nút đăng nhập', async ({ page }) => {
   await mockGoogleButton(page)
-  await page.goto('/dang-nhap')
+  await page.goto('/login')
 
   const google = page.getByRole('button', { name: 'Tiếp tục với Google' })
   await expect(google).toHaveAttribute('data-theme', 'filled_blue')
@@ -641,10 +641,10 @@ test('đăng nhập Google chưa có tài khoản mở màn Welcome chọn đún
     : reply(401, { status: 401, code: 'auth.invalid_google_token', detail: 'Phiên đăng nhập Google không hợp lệ hoặc đã hết hạn.' }))
   api.post('/api/auth/google/complete', session('Investor'))
 
-  await page.goto('/dang-nhap')
+  await page.goto('/login')
   await page.getByRole('button', { name: 'Tiếp tục với Google' }).click()
   await expect(page.getByText('Phiên đăng nhập Google không hợp lệ hoặc đã hết hạn.')).toBeVisible()
-  await expect(page).toHaveURL(/\/dang-nhap$/)
+  await expect(page).toHaveURL(/\/login$/)
 
   allow = true
   await page.getByRole('button', { name: 'Tiếp tục với Google' }).click()
@@ -653,7 +653,7 @@ test('đăng nhập Google chưa có tài khoản mở màn Welcome chọn đún
   await expect(page.getByText('nhadautu.moi@gmail.com')).toBeVisible()
 
   await page.getByRole('button', { name: /Nhà đầu tư cá nhân/ }).click()
-  await expect(page).toHaveURL(/\/hoan-thien-ho-so$/)
+  await expect(page).toHaveURL(/\/profile-setup$/)
   await expect(page.getByRole('heading', { name: 'Hoàn thiện hồ sơ Nhà đầu tư', level: 1 })).toBeVisible({ timeout: 30_000 })
   expect(api.sent('POST', '/api/auth/google').map((c) => c.body)).toEqual([
     { idToken: 'google-jwt-login' },
@@ -670,18 +670,18 @@ test('đăng ký bằng Google sau khi chọn vai trò ở màn Welcome gửi đ
   api.get('/api/me/party', party)
   api.post('/api/auth/google', session('Investor'))
 
-  await page.goto('/dang-ky')
+  await page.goto('/register')
   await page.getByRole('button', { name: /Nhà đầu tư cá nhân/ }).click()
   await expect(page.getByRole('heading', { name: 'Đăng ký Nhà đầu tư', exact: true })).toBeVisible()
   await page.getByRole('button', { name: 'Đăng ký bằng Google' }).click()
 
-  await expect(page).toHaveURL(/\/hoan-thien-ho-so$/)
+  await expect(page).toHaveURL(/\/profile-setup$/)
   expect(api.sent('POST', '/api/auth/google').map((c) => c.body)).toEqual([
     { idToken: 'google-jwt-investor', role: 'Investor' },
   ])
 })
 
-test('chọn Chủ trại nuôi khi đăng ký chuyển thẳng tới /dang-ky-ho-nuoi và đăng nhập lại vẫn nhớ vai trò chờ nộp', async ({ page, api }) => {
+test('chọn Chủ trại nuôi khi đăng ký chuyển thẳng tới /register-operator và đăng nhập lại vẫn nhớ vai trò chờ nộp', async ({ page, api }) => {
   api.get('/api/operators/me', () => reply(404, { status: 404, detail: 'Chưa có hồ sơ hộ nuôi.' }))
   api.get('/api/me/party', party)
   api.get('/api/me/sites', [])
@@ -693,7 +693,7 @@ test('chọn Chủ trại nuôi khi đăng ký chuyển thẳng tới /dang-ky-h
   api.post('/api/auth/register', pendingOperatorSession)
   api.post('/api/auth/login', pendingOperatorSession)
 
-  await page.goto('/dang-ky')
+  await page.goto('/register')
   await page.getByRole('button', { name: /Chủ trại nuôi/ }).click()
   await expect(page.getByRole('heading', { name: 'Đăng ký Chủ trại nuôi', exact: true })).toBeVisible()
   await expect(page.locator('.auth-mascot__bubble')).toContainText('tạo xong điền thông tin trại ngay')
@@ -704,23 +704,23 @@ test('chọn Chủ trại nuôi khi đăng ký chuyển thẳng tới /dang-ky-h
   await acceptTerms(page)
   await page.getByRole('button', { name: 'Tạo tài khoản' }).click()
 
-  await expect(page).toHaveURL(/\/dang-ky-ho-nuoi$/)
+  await expect(page).toHaveURL(/\/register-operator$/)
   expect(api.sent('POST', '/api/auth/register').map((c) => c.body)).toEqual([{
     email: 'chutrai@test.local', password: 'mat-khau-thu', fullName: 'Chủ trại Năm Căn', phone: '0909888777', role: 'Operator', partyType: 'Individual',
   }])
 
-  // Đăng nhập lại trước khi nộp hồ sơ trại vẫn quay về /dang-ky-ho-nuoi, không bị ép vào CustomerWizard
-  await page.goto('/dang-nhap')
+  // Đăng nhập lại trước khi nộp hồ sơ trại vẫn quay về /register-operator, không bị ép vào CustomerWizard
+  await page.goto('/login')
   await page.getByLabel('Email', { exact: true }).fill('chutrai@test.local')
   await page.getByLabel('Mật khẩu', { exact: true }).fill('mat-khau-thu')
   await page.getByRole('button', { name: 'Đăng nhập', exact: true }).click()
-  await expect(page).toHaveURL(/\/dang-ky-ho-nuoi$/)
+  await expect(page).toHaveURL(/\/register-operator$/)
 })
 
 test('màn Welcome hover vai trò đổi lời thoại con cua trên desktop, gọn thẻ không tràn và có chú thích trên mobile', async ({ page }) => {
   test.slow()
   await page.setViewportSize({ width: 1440, height: 900 })
-  await page.goto('/dang-ky')
+  await page.goto('/register')
 
   const heading = page.getByRole('heading', { name: 'Đăng ký', exact: true })
   await expect(heading).toBeVisible()
@@ -777,7 +777,25 @@ test('màn Welcome hover vai trò đổi lời thoại con cua trên desktop, g�
   expect(await page.evaluate(() => document.documentElement.scrollWidth)).toBe(390)
 
   await page.setViewportSize({ width: 1440, height: 900 })
-  await page.goto('/dang-nhap')
+  await page.goto('/login')
   await expect(page.locator('.auth-mascot__bubble')).toHaveText('Chào bạn! Đăng nhập nhé')
 })
+
+test('đường dẫn tiếng Việt cũ tự chuyển sang đường dẫn tiếng Anh và giữ nguyên tham số', async ({ page, api }) => {
+  noData(api)
+  await page.goto('/dang-nhap?next=%2Fcustomer')
+  await expect(page).toHaveURL(/\/login\?next=%2Fcustomer$/)
+
+  await page.goto('/truy-xuat/QR7K2M9XQ4TB')
+  await expect(page).toHaveURL(/\/trace\/QR7K2M9XQ4TB$/)
+
+  await signIn(page, 'Investor')
+  await page.goto('/nha-dau-tu/hop-dong?id=731')
+  await expect(page).toHaveURL(/\/investor\/contracts\?id=731$/)
+
+  await signIn(page, 'QcInspector')
+  await page.goto('/qc/tham-trai')
+  await expect(page).toHaveURL(/\/qc\/site-visits$/)
+})
+
 

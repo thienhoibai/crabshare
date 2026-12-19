@@ -6,15 +6,17 @@ import '../../core/api/json.dart';
 
 /// Lô nguồn của cua trong đơn: vùng xuất xứ và ngày thu.
 class TraceSourceLot {
-  const TraceSourceLot({required this.originRegion, required this.harvestedOn, required this.species});
+  const TraceSourceLot({required this.originRegion, required this.harvestedOn, required this.species, this.originNeedsReview = false});
   final String? originRegion;
   final DateTime? harvestedOn;
   final String species;
+  final bool originNeedsReview;
 
   factory TraceSourceLot.fromJson(Json j) => TraceSourceLot(
     originRegion: strOrNull(j, 'originRegion'),
     harvestedOn: dateOrNull(j, 'harvestedOn'),
     species: str(j, 'species'),
+    originNeedsReview: boolOf(j, 'originNeedsReview'),
   );
 }
 

@@ -123,28 +123,42 @@ public sealed class SalesLedger(AppDbContext db, TimeProvider clock, IAuditLog a
     }
 
     /// <summary>
-    /// BR-169: khách từ chối nhận hoặc không trả phần còn lại thì mất cọc; phần cọc chưa trừ vào hàng thành doanh thu đúng một lần;
-    /// cua chưa giao xong được nhả về tồn để bán lại qua đơn có hoá đơn (ForfeitResale). Các đợt chưa giao bị huỷ.
+    /// BR-169: khách từ chối nhận hoặc không trả phần còn lại thì mất cọc. Cua chưa giao (còn phân bổ hoặc đang trên đường) được nhả về tồn
+    /// để bán lại qua đơn có hoá đơn (ForfeitResale); các đợt chưa giao bị huỷ.
+    /// Đợt đã nghiệm thu mà chưa trả phần còn lại vẫn là hàng đã giao: cua đang ở nhà hàng nên không quay về tồn, hoá đơn giữ nguyên.
+    /// Cọc chưa dùng được bù trừ vào khoản nợ đó trước; phần nợ còn lại ghi trên biên bản (BalanceDue chưa trả) để Admin thu, và không tính
+    /// vào doanh thu cho tới khi thu được. Phần cọc còn dư sau bù trừ mới là cọc bị mất.
     /// </summary>
     public async Task ForfeitAsync(SalesOrder order, string reason, DateTimeOffset now, CancellationToken ct)
     {
-        var credit = await DepositCreditAsync(order, ct);
-        // Đợt đã nghiệm thu nhưng chưa trả phần còn lại: coi như chưa giao (BR-168).
+        var credit = Math.Max(0, await DepositCreditAsync(order, ct));
         var unpaid = await db.DeliveryAcceptances.Where(a => a.OrderId == order.OrderId && a.Status == "Confirmed" && a.BalanceDue > 0 && a.BalancePaidAt == null)
-            .ToListAsync(ct);
+            .OrderBy(a => a.CustomerConfirmedAt).ToListAsync(ct);
+        decimal outstanding = 0, unpaidFees = 0;
         foreach (var a in unpaid)
         {
-            credit += a.DepositApplied ?? 0;
-            a.Status = "Refused";
+            var offset = Math.Min(credit, a.BalanceDue!.Value);
+            credit -= offset;
+            a.DepositApplied = (a.DepositApplied ?? 0) + offset;
+            a.BalanceDue -= offset;
             a.UpdatedAt = now;
-            await CancelInvoicesAsync(order.OrderId, a.TrancheId, "Khách không trả phần còn lại (BR-168)", now, ct);
-            var tranche = await db.DeliveryTranches.SingleAsync(t => t.DeliveryRecordId == a.TrancheId, ct);
-            tranche.Status = "Cancelled";
-            tranche.UpdatedAt = now;
+            if (a.BalanceDue == 0)
+            {
+                a.BalancePaidAt = now;
+                var tranche = await db.DeliveryTranches.SingleAsync(t => t.DeliveryRecordId == a.TrancheId, ct);
+                tranche.Status = "Completed";
+                tranche.UpdatedAt = now;
+            }
+            outstanding += a.BalanceDue.Value;
+            // Khoản nợ gồm cả phụ phí giao xa: phần phí chưa thu không phải doanh thu Lô và không trả cho đơn vị thực hiện.
+            var feeUnpaid = Math.Min(a.BalanceDue.Value, a.DeliveryFee ?? 0);
+            a.UncollectedDeliveryFee = feeUnpaid > 0 ? feeUnpaid : null;
+            unpaidFees += feeUnpaid;
+            await audit.WriteAsync("delivery_acceptance", a.DeliveryRecordId, "overdue_balance_offset", null,
+                new { offset = Money(offset), debt = Money(a.BalanceDue.Value), uncollectedDeliveryFee = Money(feeUnpaid) }, now, ct);
         }
-        var unpaidTranches = unpaid.Select(u => (long?)u.TrancheId).ToList();
         var open = await db.InventoryAllocations.Where(a => a.OrderId == order.OrderId && a.ReleasedAt == null &&
-            (a.Status == "Active" || a.Status == "Shipped" || unpaidTranches.Contains(a.TrancheId))).ToListAsync(ct);
+            (a.Status == "Active" || a.Status == "Shipped")).ToListAsync(ct);
         foreach (var allocation in open) await allocations.ReleaseAsync(allocation, $"Mất cọc: {reason}", ct);
         var tranches = await db.DeliveryTranches.Where(t => t.OrderId == order.OrderId && (t.Status == "Planned" || t.Status == "Allocated" || t.Status == "Dispatched"))
             .ToListAsync(ct);
@@ -159,11 +173,15 @@ public sealed class SalesLedger(AppDbContext db, TimeProvider clock, IAuditLog a
         order.CancelReason = reason.Length > 300 ? reason[..300] : reason;
         await db.SaveChangesAsync(ct);
         await RecognizeAsync(order.BatchId, "ForfeitedDeposit", order.OrderId, credit, $"Mất cọc đơn {order.OrderNo}", now, ct);
-        // Đợt đã giao và đã trả đủ vẫn là doanh thu của đơn đã giao (tách phụ phí giao xa khỏi doanh thu Lô).
+        // Đợt đã giao là doanh thu của đơn đã giao (tách phụ phí giao xa khỏi doanh thu Lô), trừ phần tiền hàng khách còn nợ chưa thu được
+        // (khoản nợ trừ vào phụ phí giao xa trước) và tiền khiếu nại đã chấp nhận (BR-175).
         var delivered = await db.Invoices.Where(i => i.OrderId == order.OrderId && i.Status == "Active")
             .SumAsync(i => (decimal?)(i.Amount - (i.DeliveryFee ?? 0)), ct) ?? 0;
-        await RecognizeAsync(order.BatchId, "PreOrderDelivered", order.OrderId, delivered, $"Đợt đã giao của đơn {order.OrderNo} trước khi mất cọc", now, ct);
-        await audit.WriteAsync("sales_order", order.OrderId, "forfeit", new { status = previous }, new { order.Status, forfeited = Money(credit), reason }, now, ct);
+        var claimed = await db.CustomerClaims.Where(c => c.OrderId == order.OrderId && c.Status == "Accepted").SumAsync(c => c.RefundAmount, ct) ?? 0;
+        await RecognizeAsync(order.BatchId, "PreOrderDelivered", order.OrderId, Math.Max(0, delivered - (outstanding - unpaidFees) - claimed),
+            $"Đợt đã giao của đơn {order.OrderNo} trước khi mất cọc", now, ct);
+        await audit.WriteAsync("sales_order", order.OrderId, "forfeit", new { status = previous },
+            new { order.Status, forfeited = Money(credit), debt = Money(outstanding), reason }, now, ct);
     }
 
     /// <summary>

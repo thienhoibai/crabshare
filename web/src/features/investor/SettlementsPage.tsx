@@ -1,4 +1,4 @@
-/* /nha-dau-tu/quyet-toan — Bảng quyết toán đã công bố của các Lô tôi góp vốn (GET /api/me/settlements). Bấm một dòng để mở bảng. */
+/* /investor/settlements — Bảng quyết toán đã công bố của các Lô tôi góp vốn (GET /api/me/settlements). Bấm một dòng để mở bảng. */
 import { useNavigate } from 'react-router'
 import type { SettlementSummary } from '../../shared/api/api.gen'
 import { Money, OpBadge, OpEmpty, OpHeading, OpPanel, OpTable, QueryView, StatusBadge, formatDateTime, useGet } from '../../shared/ui/console'
@@ -23,9 +23,9 @@ export default function SettlementsPage() {
               <OpTable
                 rows={rows}
                 rowKey={(r) => r.settlementId}
-                onRowClick={(r) => navigate(`/nha-dau-tu/quyet-toan/${r.settlementId}`)}
+                onRowClick={(r) => navigate(`/investor/settlements/${r.settlementId}`)}
                 columns={[
-                  { key: 'batch', header: 'Lô', cell: (r) => <a className="op-link" href={`/nha-dau-tu/quyet-toan/${r.settlementId}`} onClick={(event) => event.stopPropagation()}><b>{r.batchTitle}</b><br /><small className="rd-muted">{r.batchCode}</small></a> },
+                  { key: 'batch', header: 'Lô', cell: (r) => <a className="op-link" href={`/investor/settlements/${r.settlementId}`} onClick={(event) => event.stopPropagation()}><b>{r.batchTitle}</b><br /><small className="rd-muted">{r.batchCode}</small></a> },
                   { key: 'status', header: 'Trạng thái', cell: (r) => <StatusBadge kind="settlement" value={r.status} /> },
                   { key: 'mine', header: 'Phần của tôi', num: true, cell: (r) => <><b><Money value={r.myNetPayout} /></b><br /><small className="rd-muted">{amountLabel(r.status)}</small></> },
                   {
@@ -48,7 +48,7 @@ export default function SettlementsPage() {
                   </dl>
                   {r.feedbackOpen ? <p>Góp ý tới {formatDateTime(r.feedbackDeadline)}</p>
                     : r.openFeedback > 0 && <p>{r.openFeedback} góp ý chờ trả lời</p>}
-                  <a className="op-link" href={`/nha-dau-tu/quyet-toan/${r.settlementId}`}>Xem quyết toán</a>
+                  <a className="op-link" href={`/investor/settlements/${r.settlementId}`}>Xem quyết toán</a>
                 </li>
               ))}
             </ul>

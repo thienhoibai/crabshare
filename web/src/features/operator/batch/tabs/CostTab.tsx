@@ -4,7 +4,7 @@ import { useState } from 'react'
 import { Pencil, ReceiptText } from '../../../../shared/ui/icons'
 import type { CostActualRequest, CostItemResponse } from '../../../../shared/api/api.gen'
 import {
-  Field, Input, Money, MoneyInput, OpBadge, OpBtn, OpConfirm, OpEmpty, OpFacts, OpFlow, OpMeter, OpMore, OpPanel, OpTable, Select, TextArea, formatVnd, label,
+  Field, Input, Money, MoneyInput, OpBadge, OpBtn, OpConfirm, OpEmpty, OpFacts, OpFlow, OpMeter, OpMore, OpNote, OpPanel, OpTable, Select, TextArea, formatVnd, label,
   options, useSend,
 } from '../../../../shared/ui/console'
 import { costBearerLabel, costPlanStatusLabel, num, todayIso } from '../../opA'
@@ -57,7 +57,7 @@ function ActualCostDialog({ code, items, preset, onClose }: { code: string; item
 export default function CostTab({ code, batch: b }: BatchTabProps) {
   const [recording, setRecording] = useState<{ preset: number | null } | null>(null)
   const plan = b.costPlan
-  const editHref = `/operator/batches/${encodeURIComponent(code)}/edit?buoc=chi-phi`
+  const editHref = `/operator/batches/${encodeURIComponent(code)}/edit?step=setup`
 
   if (!plan) {
     return (
@@ -67,7 +67,9 @@ export default function CostTab({ code, batch: b }: BatchTabProps) {
     )
   }
 
-  const canRecord = plan.status === 'Locked' && !NO_ACTUALS.includes(b.status)
+  const isCreditA1 = b.sourcingPolicy === 'CreditA1'
+  const recordableItems = isCreditA1 ? plan.items.filter((i) => i.category !== 'Seed') : plan.items
+  const canRecord = plan.status === 'Locked' && !NO_ACTUALS.includes(b.status) && recordableItems.length > 0
   const byBatch = plan.items.filter((i) => !i.costBearer || i.costBearer === 'Batch')
   const actualTotal = plan.items.reduce((sum, i) => sum + i.actualAmount, 0)
   const categories = options('costCategory')
@@ -83,6 +85,12 @@ export default function CostTab({ code, batch: b }: BatchTabProps) {
         { label: 'Thực tế đã ghi', value: formatVnd(actualTotal), tone: actualTotal > plan.total ? 'danger' : undefined },
       ]} />
 
+      {isCreditA1 && (
+        <OpNote tone="info">
+          Chi phí thực tế của <b>Cua đầu vào</b> trên lô mua chịu được tự động ghi nhận đúng 1 lần khi tải Biên nhận bàn giao ở tab Nguồn cua &rarr; Công nợ nhà cung cấp (không nhập tay tại đây).
+        </OpNote>
+      )}
+
       <OpPanel
         title="Các khoản chi"
         action={
@@ -96,7 +104,7 @@ export default function CostTab({ code, batch: b }: BatchTabProps) {
         <OpTable
           rows={plan.items}
           rowKey={(i) => i.costItemId}
-          onRowClick={canRecord ? (i) => setRecording({ preset: i.costItemId }) : undefined}
+          onRowClick={canRecord ? (i) => { if (!isCreditA1 || i.category !== 'Seed') setRecording({ preset: i.costItemId }) } : undefined}
           columns={[
             {
               key: 'item', header: 'Khoản chi', cell: (i) => (
@@ -130,7 +138,7 @@ export default function CostTab({ code, batch: b }: BatchTabProps) {
         </OpMore>
       </OpPanel>
 
-      {recording && <ActualCostDialog code={code} items={plan.items} preset={recording.preset} onClose={() => setRecording(null)} />}
+      {recording && <ActualCostDialog code={code} items={recordableItems} preset={recording.preset} onClose={() => setRecording(null)} />}
     </>
   )
 }

@@ -15,9 +15,9 @@ const SHOW_TWIN = false
 
 type RoleKey = 'farmer' | 'investor' | 'buyer'
 const roles: { key: RoleKey; icon: ReactNode; name: string; description: string; action: string; href: string }[] = [
-  { key: 'farmer', icon: <Sprout weight="duotone" />, name: 'Người nuôi', description: 'Mở lô, gọi vốn và ghi nhật ký nuôi.', action: 'Đăng ký hộ nuôi', href: '/dang-ky-ho-nuoi' },
-  { key: 'investor', icon: <HandCoins weight="duotone" />, name: 'Nhà đầu tư', description: 'Chọn lô, góp vốn và theo dõi quyết toán.', action: 'Tạo tài khoản', href: '/dang-ky' },
-  { key: 'buyer', icon: <Store weight="duotone" />, name: 'Khách mua sỉ', description: 'Chọn quy cách cua và đặt trước theo lô.', action: 'Xem lô nhận đặt trước', href: '/lo?filter=preorder' },
+  { key: 'farmer', icon: <Sprout weight="duotone" />, name: 'Người nuôi', description: 'Mở lô, gọi vốn và ghi nhật ký nuôi.', action: 'Đăng ký hộ nuôi', href: '/register-operator' },
+  { key: 'investor', icon: <HandCoins weight="duotone" />, name: 'Nhà đầu tư', description: 'Chọn lô, góp vốn và theo dõi quyết toán.', action: 'Tạo tài khoản', href: '/register' },
+  { key: 'buyer', icon: <Store weight="duotone" />, name: 'Khách mua sỉ', description: 'Chọn quy cách cua và đặt trước theo lô.', action: 'Xem lô nhận đặt trước', href: '/batches?filter=preorder' },
 ]
 
 function Logo() {
@@ -56,15 +56,15 @@ function Handbooks({ minimum }: { minimum: string | null }) {
       ['Lô bị lỗ thì sao?', 'Lỗ chia theo tỷ lệ vốn góp. Mỗi người chịu lỗ tối đa bằng phần vốn đã góp.'],
     ] },
   ]
-  // Liên kết "Cách chia tiền" (/#chia) ở các trang khác mở sẵn cẩm nang đầu tư.
+  // Liên kết "Cách chia tiền" (/#profit-sharing) ở các trang khác mở sẵn cẩm nang đầu tư.
   const [open, setOpen] = useState<string | null>('dau-tu')
   useEffect(() => {
-    const onHash = () => { if (window.location.hash === '#chia') setOpen('dau-tu') }
+    const onHash = () => { if (window.location.hash === '#profit-sharing' || window.location.hash === '#chia') setOpen('dau-tu') }
     window.addEventListener('hashchange', onHash)
     return () => window.removeEventListener('hashchange', onHash)
   }, [])
   return (
-    <section className="ld-sec ld-books" id="hoi-dap" aria-label="Cẩm nang">
+    <section className="ld-sec ld-books" id="faq" aria-label="Cẩm nang">
       <div className="ld-wrap ld-books__layout">
         <header className="ld-head">
           <h2>Hỏi đáp về nuôi cua và góp vốn</h2>
@@ -79,7 +79,7 @@ function Handbooks({ minimum }: { minimum: string | null }) {
           {books.map((book) => (
             <div key={book.key} id={`ld-book-${book.key}`} className="ld-book-panel" role="region" aria-label={book.title} hidden={open !== book.key}>
               {book.faq.map(([question, answer]) => (
-                <details key={question} id={question === 'Lô bị lỗ thì sao?' ? 'chia' : undefined} open={question === 'Lô bị lỗ thì sao?' && window.location.hash === '#chia' ? true : undefined}>
+                <details key={question} id={question === 'Lô bị lỗ thì sao?' ? 'profit-sharing' : undefined} open={question === 'Lô bị lỗ thì sao?' && (window.location.hash === '#profit-sharing' || window.location.hash === '#chia') ? true : undefined}>
                   <summary>{question}<span aria-hidden="true" /></summary>
                   <p>{answer}</p>
                 </details>
@@ -128,7 +128,7 @@ function TraceLookup() {
     event.preventDefault()
     const trimmed = code.trim()
     if (!trimmed) { setError('Nhập mã in trên đơn hàng để tra cứu.'); return }
-    navigate(`/truy-xuat/${encodeURIComponent(trimmed)}`)
+    navigate(`/trace/${encodeURIComponent(trimmed)}`)
   }
   return (
     <form className="ld-trace" id="truy-xuat" onSubmit={submit} noValidate>
@@ -152,11 +152,11 @@ function Footer() {
       <div className="ld-foot__row">
         <div className="ld-foot__brand">
           <Logo />
-          <nav aria-label="Liên kết cuối trang"><a href="/lo">Danh sách lô</a><a href="/chuan-phan-hang">Chuẩn phân hạng</a><a href="#hoi-dap">Cẩm nang</a><a href="/dieu-khoan#nguon-anh">Nguồn ảnh</a></nav>
+          <nav aria-label="Liên kết cuối trang"><a href="/batches">Danh sách lô</a><a href="/grading-standards">Chuẩn phân hạng</a><a href="#faq">Cẩm nang</a><a href="/terms#photo-credits">Nguồn ảnh</a></nav>
         </div>
         <TraceLookup />
       </div>
-      {/* Dòng tên đồ án và dòng ghi nguồn ảnh không còn ở cuối trang chủ; nguồn ảnh (bắt buộc theo giấy phép CC BY-SA) nằm ở /dieu-khoan#nguon-anh. */}
+      {/* Dòng tên đồ án và dòng ghi nguồn ảnh không còn ở cuối trang chủ; nguồn ảnh (bắt buộc theo giấy phép CC BY-SA) nằm ở /terms#photo-credits. */}
       {contact && <div className="ld-foot__bar"><a href={`mailto:${contact}`}>Liên hệ nhóm · {contact}</a></div>}
     </div></footer>
   )

@@ -34,7 +34,7 @@ void main() {
 
     expect((await repo.summary('CS-2611-P1')).waiting, 3);
     final first = (await repo.decisions('CS-2611-P1')).single;
-    expect((first.crabCode, first.proposedSize, first.cIndex, first.isWaiting), ('CU00000001', 'XL', 0.661, true));
+    expect((first.crabCode, first.proposedSize, first.cIndex, first.isWaiting), ('CU00000001', 'XL', 0.625, true));
     expect(first.holdReasons, ['NearThreshold']);
     expect((await repo.crabHistory('CU00000001')).length, 1);
     final measured = await repo.measurements('MS-CU00000001');
@@ -72,24 +72,24 @@ void main() {
 
   test('near threshold, allowed grades and my role follow the server rules', () {
     final set = GradeRuleSet.fromJson(Map<String, dynamic>.from((standardsJson().single['ruleSets'] as List).single as Map));
-    final near = nearHits(_d(decisionJson(cIndex: 0.661)), set);
-    expect([for (final h in near) (h.metric, h.bound)], [('CIndex', 0.66)]);
+    final near = nearHits(_d(decisionJson(cIndex: 0.625)), set);
+    expect([for (final h in near) (h.metric, h.bound)], [('CIndex', 0.62)]);
     expect(nearHits(_d(decisionJson(cIndex: 0.70)), set), isEmpty);
-    expect(nearHits(_d(decisionJson(cIndex: 0.661)), null), isEmpty);
+    expect(nearHits(_d(decisionJson(cIndex: 0.625)), null), isEmpty);
 
     expect(gradesUpTo('G1'), ['G1', 'BELOW']);
-    expect(gradesUpTo(null), ['SPECIAL', 'G1', 'BELOW']);
+    expect(gradesUpTo(null), ['G1', 'BELOW']);
     expect(requiresRoeAssessment('RoeCrab'), isTrue);
     expect(requiresRoeAssessment('OilRoeCrab'), isTrue);
     expect(requiresRoeAssessment('FatteningMudCrab'), isFalse);
     expect(showsRoeAssessment('YoungFemaleCrab'), isTrue);
     expect(maxGradeForRoe('RoeCrab', 'None'), 'BELOW');
-    expect(maxGradeForRoe('RoeCrab', 'Low'), 'G1');
-    expect(maxGradeForRoe('RoeCrab', 'High'), 'SPECIAL');
-    expect(maxGradeForRoe('OilRoeCrab', 'Low'), 'SPECIAL');
+    expect(maxGradeForRoe('RoeCrab', 'Low'), 'BELOW'); // gạch ít tính là không có gạch
+    expect(maxGradeForRoe('RoeCrab', 'High'), 'G1');
+    expect(maxGradeForRoe('OilRoeCrab', 'Low'), 'BELOW');
     expect(gradesAllowed('SPECIAL', 'RoeCrab', 'None'), ['BELOW']);
-    expect(gradesAllowed('SPECIAL', 'RoeCrab', 'Low'), ['G1', 'BELOW']);
-    expect(gradesAllowed('SPECIAL', 'RoeCrab', 'High'), ['SPECIAL', 'G1', 'BELOW']);
+    expect(gradesAllowed('SPECIAL', 'RoeCrab', 'Low'), ['BELOW']);
+    expect(gradesAllowed('SPECIAL', 'RoeCrab', 'High'), ['G1', 'BELOW']);
     expect(sizesUpTo('L'), ['L', 'M', 'OUT']);
     expect(isSubstandardSpec('OUT', 'G1'), isTrue);
 
@@ -114,8 +114,8 @@ void main() {
     expect(find.text('Con 1 / 2'), findsOneWidget);
     expect(find.text('Hộp A-01-03'), findsOneWidget);
     expect(find.text('Size XL'), findsOneWidget);
-    expect(find.text('Đặc cấp'), findsOneWidget);
-    expect(find.text('sát 0,66'), findsOneWidget);
+    expect(find.text('Đạt'), findsOneWidget);
+    expect(find.text('sát 0,62'), findsOneWidget);
     expect(find.byType(AuthImage), findsNWidgets(2));
     expect(find.text('Nhập thước kẹp'), findsNothing);
 
@@ -126,7 +126,7 @@ void main() {
     expect(tester.widget<FilledButton>(find.widgetWithText(FilledButton, 'Duyệt hạng')).onPressed, isNull);
     await tester.tap(find.text('Gạch nhiều (Đầy)'));
     await tester.pump();
-    await tester.tap(find.text('Cấp 1'));
+    await tester.tap(find.text('Chưa đạt'));
     await tester.pump();
     // Hạ hạng mà chưa ghi lý do thì chưa duyệt được.
     expect(tester.widget<FilledButton>(find.widgetWithText(FilledButton, 'Duyệt hạng')).onPressed, isNull);
@@ -136,13 +136,13 @@ void main() {
     await tester.pumpAndSettle();
 
     expect(repo.calls, ['approve GD1']);
-    expect((repo.approvedGrade, repo.approvedRoe, repo.approveReason), ('G1', 'High', 'Mai mềm'));
-    expect(find.text('Đã duyệt CU00000001: Size XL · Cấp 1.'), findsOneWidget);
+    expect((repo.approvedGrade, repo.approvedRoe, repo.approveReason), ('BELOW', 'High', 'Mai mềm'));
+    expect(find.text('Đã duyệt CU00000001: Size XL · Chưa đạt.'), findsOneWidget);
     expect(find.text('CU00000002'), findsOneWidget);
     expect(find.text('CU00000001'), findsNothing);
     expect(find.text('Chờ duyệt · 1'), findsOneWidget);
     expect(find.text('Đã xử lý · 1'), findsOneWidget);
-    expect(find.text('sát 0,66'), findsNothing);
+    expect(find.text('sát 0,62'), findsNothing);
     expect(tester.takeException(), isNull);
   });
 
@@ -171,7 +171,7 @@ void main() {
     expect(find.text('Bấm để chụp lại'), findsOneWidget);
     await tapText('Đóng');
     await tapText('Duyệt');
-    await tapText('Dưới chuẩn');
+    await tapText('Chưa đạt');
     expect(find.text('Cua dưới chuẩn, không vào quy cách đặt trước.'), findsOneWidget);
     expect(tester.takeException(), isNull);
   });
@@ -218,7 +218,7 @@ void main() {
     await tester.pumpAndSettle();
 
     expect(repo.calls, ['caliper MS-CU00000001 8.4']);
-    expect(find.text('Cấp 1'), findsOneWidget);
+    expect(find.text('Đạt'), findsOneWidget);
     expect(find.text('Duyệt'), findsOneWidget);
     expect(tester.takeException(), isNull);
   });
@@ -267,7 +267,7 @@ void main() {
   });
 
   testWidgets('handled tab: change size or grade with a photo and a reason', (tester) async {
-    final repo = FakeGradingRepository([_d(decisionJson(no: 'GD1', status: 'Approved', finalSize: 'XL', finalGrade: 'SPECIAL'))]);
+    final repo = FakeGradingRepository([_d(decisionJson(no: 'GD1', status: 'Approved', finalSize: 'XL', finalGrade: 'G1'))]);
     await pumpQc(tester, _page, _overrides(repo), size: smallPhone);
     Future<void> tapText(String text) async {
       await tester.ensureVisible(find.text(text));
@@ -279,19 +279,20 @@ void main() {
     await tapText('Đã xử lý · 1');
     await tapText('CU00000001');
     await tapText('Chi tiết');
-    expect(find.text('ROE-XL-SPECIAL'), findsOneWidget);
+    expect(find.text('ROE-XL-G1'), findsOneWidget);
     await tapText('Đổi size/hạng');
 
-    expect(find.text('Hiện tại: Size XL · Đặc cấp'), findsOneWidget);
+    expect(find.text('Hiện tại: Size XL · Đạt'), findsOneWidget);
+    // Gạch ít tính là không có gạch nên chỉ còn Chưa đạt.
     await tapText('Gạch ít');
-    await tapText('Cấp 1');
+    await tapText('Chưa đạt');
     await tester.enterText(find.widgetWithText(TextField, 'Lý do'), 'Mai có vết nứt');
     await tapText('Chụp ảnh căn cứ');
     await tapText('Lưu');
 
-    expect(repo.calls, ['revise GD1 XL G1']);
+    expect(repo.calls, ['revise GD1 XL BELOW']);
     expect(find.text('406 g · phiên bản 2'), findsOneWidget);
-    expect(find.text('Cấp 1'), findsOneWidget);
+    expect(find.text('Chưa đạt'), findsOneWidget);
     expect(find.text('Gạch ít (Gđ III–IV)'), findsOneWidget);
   });
 
@@ -307,25 +308,25 @@ void main() {
 
     await tester.tap(find.text('Không có gạch'));
     await tester.pump();
-    expect(find.text('Đặc cấp · đề xuất'), findsNothing);
-    expect(find.text('Cấp 1'), findsNothing);
-    expect(find.text('Dưới chuẩn'), findsOneWidget);
+    expect(find.text('Đạt · đề xuất'), findsNothing);
+    expect(find.text('Chưa đạt'), findsOneWidget);
 
+    // Gạch ít tính là không có gạch.
     await tester.tap(find.text('Gạch ít'));
     await tester.pump();
-    expect(find.text('Đặc cấp · đề xuất'), findsNothing);
-    expect(find.text('Cấp 1'), findsOneWidget);
+    expect(find.text('Đạt · đề xuất'), findsNothing);
+    expect(find.text('Chưa đạt'), findsOneWidget);
 
     await tester.tap(find.text('Gạch nhiều (Đầy)'));
     await tester.pump();
-    expect(find.text('Đặc cấp · đề xuất'), findsOneWidget);
-    await tester.tap(find.text('Đặc cấp · đề xuất'));
+    expect(find.text('Đạt · đề xuất'), findsOneWidget);
+    await tester.tap(find.text('Đạt · đề xuất'));
     await tester.pump();
     await tester.ensureVisible(find.text('Duyệt hạng'));
     await tester.tap(find.text('Duyệt hạng'));
     await tester.pumpAndSettle();
 
     expect(repo.calls, ['approve GD1']);
-    expect((repo.approvedGrade, repo.approvedRoe), ('SPECIAL', 'High'));
+    expect((repo.approvedGrade, repo.approvedRoe), ('G1', 'High'));
   });
 }

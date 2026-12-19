@@ -1,4 +1,4 @@
-/* /truy-xuat/:traceCode — Trang mở khi quét QR trên đơn (GET /api/trace/orders/{traceCode}, BR-162, BR-163).
+/* /trace/:traceCode — Trang mở khi quét QR trên đơn (GET /api/trace/orders/{traceCode}, BR-162, BR-163).
    QR gắn theo đơn và theo Lô: chỉ có Lô, trại, vùng xuất xứ, ngày thu của lô nguồn và quy cách đã duyệt.
    Không có thông tin cá nhân, không có mã từng con cua. */
 import { useParams } from 'react-router'
@@ -53,7 +53,10 @@ export default function OrderTracePage() {
                   {t.sourceLots.map((s, i) => (
                     <div key={i} className="op-tile">
                       <OpIcon tone="info"><MapPin size={20} /></OpIcon>
-                      <span><b>{s.originRegion ?? 'Chưa khai vùng xuất xứ'}</b><small>{s.species}{s.harvestedOn ? ` · thu ngày ${formatDate(s.harvestedOn)}` : ''}</small></span>
+                      <span>
+                        <b>{s.originNeedsReview ? 'Đang cập nhật vùng xuất xứ' : (s.originRegion || 'Chưa khai vùng xuất xứ')}</b>
+                        <small>{s.species}{s.harvestedOn ? ` · thu ngày ${formatDate(s.harvestedOn)}` : ''}</small>
+                      </span>
                     </div>
                   ))}
                 </div>

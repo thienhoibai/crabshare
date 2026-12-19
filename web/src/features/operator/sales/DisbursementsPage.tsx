@@ -12,7 +12,7 @@ export default function DisbursementsPage() {
   const { owner } = useIsOwner()
 
   const panel = (code: string, rows: MilestoneTranche[], accent: boolean) => (
-    <OpPanel key={code} accent={accent} title={`${code} · ${rows[0].batchTitle}`} action={<a className="op-link" href={batchHref(code, 'tien')}>Mở Lô</a>}>
+    <OpPanel key={code} accent={accent} title={`${code} · ${rows[0].batchTitle}`} action={<a className="op-link" href={batchHref(code, 'money')}>Mở Lô</a>}>
       <OpMeter label="Đã giải ngân" value={sum(released(rows))} max={sum(rows)} display={`${formatVnd(sum(released(rows)))} / ${formatVnd(sum(rows))}`} />
       <MilestoneFlow rows={rows} owner={owner} />
     </OpPanel>

@@ -457,3 +457,81 @@ test('lọc theo Lô đang dùng chỉ hiển thị các hộp thuộc Lô đó 
   await expect(page.getByRole('button', { name: /^Hộp 0001 ·/ })).toBeVisible()
   await expect(page.getByRole('button', { name: /^Hộp 0004 ·/ })).toBeVisible()
 })
+
+test('trại 1.000 hộp (20 kệ × 50 hộp) phân trang 3D theo cụm kệ, tìm hộp tự nhảy trang, lọc trạng thái và gọn trên 2D/mobile', async ({ page, api }) => {
+  const items: BoxLayoutItem[] = []
+  let id = 1
+  for (let rackNo = 1; rackNo <= 20; rackNo++) {
+    for (let tierNo = 1; tierNo <= 5; tierNo++) {
+      for (let colNo = 1; colNo <= 10; colNo++) {
+        const code = String(id).padStart(4, '0')
+        const isDead = id === 950
+        items.push(slotItem(
+          id,
+          'A',
+          rackNo,
+          tierNo,
+          colNo,
+          code,
+          'Available',
+          isDead ? { phase: 'Dead', deadCrabCode: 'CU-DEAD-950' } : {},
+        ))
+        id++
+      }
+    }
+  }
+  api.get(LAYOUT_API, () => ({ approvedSlotCapacity: 2000, layoutVersion: '1000:v1', stats: buildStats(items), items }))
+
+  await page.goto(URL)
+  await expect(fact(page, 'Tổng số hộp')).toHaveText('1.000')
+
+  const pager = page.getByRole('navigation', { name: 'Phân trang sơ đồ 3D' })
+  await expect(pager).toBeVisible()
+  await expect(pager).toContainText('Trang 1/10 · Kệ 1 – Kệ 2')
+  await expect(pager).toContainText('100 / 1.000 hộp')
+
+  // Chuyển sang trang sau -> Kệ 3 – Kệ 4.
+  await pager.getByRole('button', { name: 'Trang kệ sau' }).click()
+  await expect(pager).toContainText('Trang 2/10 · Kệ 3 – Kệ 4')
+
+  // Đổi mật độ sang 1 kệ/trang -> giữ nguyên vị trí neo tại Kệ 3 (Trang 3/20).
+  await pager.getByLabel('Số kệ mỗi trang 3D').selectOption('1')
+  await expect(pager).toContainText('Trang 3/20 · Kệ 3')
+
+  // Đổi mật độ sang 4 kệ/trang -> còn 5 trang.
+  await pager.getByLabel('Số kệ mỗi trang 3D').selectOption('4')
+  await expect(pager).toContainText('Trang 1/5 · Kệ 1 – Kệ 4')
+
+  // Quay về 2 kệ/trang và nhảy thẳng tới Kệ 17 bằng dropdown.
+  await pager.getByLabel('Số kệ mỗi trang 3D').selectOption('2')
+  await pager.getByLabel('Nhảy tới kệ trên sơ đồ 3D').selectOption('A|17')
+  await expect(pager).toContainText('Trang 9/10 · Kệ 17 – Kệ 18')
+
+  // Tìm hộp 0950 (nằm trên Kệ 19) -> tự nhảy sang Trang 10/10 và mở chi tiết hộp.
+  await page.getByLabel('Tìm hộp').fill('0950')
+  await expect(pager).toContainText('Trang 10/10 · Kệ 19 – Kệ 20')
+  await expect(page.getByRole('region', { name: 'Chi tiết hộp 0950' })).toBeVisible()
+  await page.getByLabel('Tìm hộp').fill('')
+
+  // Lọc trạng thái Cua chết -> 3D chỉ giữ lại kệ có hộp khớp (Kệ 19).
+  await page.getByLabel('Lọc theo trạng thái hộp').selectOption('Dead')
+  await expect(page.getByText(/Đang lọc trạng thái.*1 hộp khớp trên 1 kệ/)).toBeVisible()
+
+  // Lọc trạng thái không có hộp nào -> hiện thông báo trống trong khung 3D, không lỗi.
+  await page.getByLabel('Lọc theo trạng thái hộp').selectOption('Maintenance')
+  await expect(page.getByText(/Không có hộp nào ở trạng thái/)).toBeVisible()
+  await page.getByLabel('Lọc theo trạng thái hộp').selectOption('')
+  await expect(pager).toBeVisible()
+
+  // Chuyển sang 2D trên trại 20 kệ -> tự mở từng kệ với bộ chọn gọn thay vì vẽ tràn cả 1.000 ô.
+  await page.getByRole('button', { name: '2D', exact: true }).click()
+  const nav2d = page.getByRole('navigation', { name: 'Chọn kệ 2D' })
+  await expect(nav2d).toBeVisible()
+  await expect(page.locator('.op-cell')).toHaveCount(50)
+
+  // Kiểm tra không tràn ngang ở màn hình mobile 390px khi quay lại 3D.
+  await page.getByRole('button', { name: '3D', exact: true }).click()
+  await page.setViewportSize({ width: 390, height: 844 })
+  await expect(pager).toBeVisible()
+  expect(await page.evaluate(() => document.documentElement.scrollWidth <= window.innerWidth)).toBe(true)
+})

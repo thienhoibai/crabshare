@@ -67,7 +67,11 @@ public sealed record ShipmentLineResponse(long LineId, string SpecCode, decimal 
 
 public sealed record AcceptanceResponse(string Status, int AcceptedCrabs, decimal AcceptedKg, int RejectedCrabs, string? DiscrepancyReason,
     DateTimeOffset OperatorRecordedAt, DateTimeOffset? CustomerConfirmedAt, long? GoodsValue, long? DepositApplied, long? BalanceDue,
-    DateTimeOffset? BalanceDueAt, DateTimeOffset? BalancePaidAt, long? DeliveryFee = null);
+    DateTimeOffset? BalanceDueAt, DateTimeOffset? BalancePaidAt, long? DeliveryFee = null,
+    /// <summary>Biên bản chờ nhà hàng xác nhận: quá mốc này hệ thống tự xác nhận theo biên bản.</summary>
+    DateTimeOffset? AutoConfirmAt = null,
+    /// <summary>Biên bản đã chốt do nhà hàng quá hạn xác nhận, không phải nhà hàng bấm.</summary>
+    bool AutoConfirmed = false);
 
 public sealed record BalancePaymentResponse(long PaymentRequestId, string ReferenceCode, long Amount, string QrContent, DateTimeOffset ExpiresAt,
     string AccountNo, string Status);
@@ -77,7 +81,8 @@ public sealed record InvoiceResponse(string InvoiceNo, int? TrancheSeq, long Amo
 
 public sealed record ShipmentResponse(string ShipmentNo, string OrderNo, int TrancheSeq, string Status, DateTimeOffset ScheduledAt, DateTimeOffset? DispatchedAt,
     DateTimeOffset? DeliveredAt, DateTimeOffset? ReturnWindowEndsAt, string? TransportCondition, IReadOnlyList<ShipmentLineResponse> Lines,
-    AcceptanceResponse? Acceptance, BalancePaymentResponse? Balance, string? TraceCode, IReadOnlyList<ShipmentReviewDto>? Reviews = null);
+    AcceptanceResponse? Acceptance, BalancePaymentResponse? Balance, string? TraceCode, IReadOnlyList<ShipmentReviewDto>? Reviews = null,
+    IReadOnlyList<string>? UnresolvedCrabCodes = null);
 
 public sealed record OrderDeliveriesResponse(string OrderNo, string Status, long DepositAmount, long DepositApplied, string? TraceCode,
     IReadOnlyList<ShipmentResponse> Shipments, IReadOnlyList<InvoiceResponse> Invoices, DateTimeOffset? ReturnWindowEndsAt,
@@ -167,9 +172,22 @@ public sealed record SellableCrab(string CrabCode, string? SpecCode, string Fina
 
 // ---------- QR đơn (BR-162, BR-163) ----------
 
-public sealed record TraceSourceLot(string? OriginRegion, DateOnly? HarvestedOn, string Species);
+public sealed record TraceSourceLot(string? OriginRegion, DateOnly? HarvestedOn, string Species, bool OriginNeedsReview = false);
 
 public sealed record TraceLine(string SpecCode, string SpecName, int Crabs);
 
 public sealed record OrderTraceResponse(string TraceCode, string BatchCode, string BatchTitle, string CrabType, string FarmName,
     IReadOnlyList<TraceSourceLot> SourceLots, IReadOnlyList<TraceLine> Lines, IReadOnlyList<DateTimeOffset> Deliveries, string StandardNote);
+
+/// <summary>Đối soát một con cua bị trả hoặc thiếu sau nghiệm thu: Returned = về lại trại còn sống, Lost = chết hoặc mất khi vận chuyển.</summary>
+public sealed class ExcludedCrabOutcome
+{
+    [Required, StringLength(30)] public string CrabCode { get; set; } = "";
+    [Required, RegularExpression("^(Returned|Lost)$")] public string Outcome { get; set; } = "";
+    [StringLength(300)] public string? Note { get; set; }
+}
+
+public sealed class ResolveExcludedCrabsRequest
+{
+    [Required, MinLength(1)] public List<ExcludedCrabOutcome> Crabs { get; set; } = [];
+}

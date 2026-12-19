@@ -1,4 +1,4 @@
-/* Mục "Thu hoạch và phân hạng" của một Lô (/operator/batches/:code/thu-hoach): bốn số phân hạng, bảng kết quả từng con,
+/* Mục "Thu hoạch và phân hạng" của một Lô (/operator/batches/:code/harvest): bốn số phân hạng, bảng kết quả từng con,
    bắt đầu thu hoạch, mở lượt đo ở trạm hoặc đo tay, các trạng thái của một lượt đo, nhập số đo tay và huỷ lượt đo. */
 import type { BatchResponse, MeasurementValuesRequest, OpenSessionRequest, SessionMeasurementsResponse } from '../src/shared/api/api.gen'
 import { expect, reply, signIn, test, type Page } from './support/app'
@@ -6,7 +6,7 @@ import {
   CODE, SESSION_NO, batch, batchOf, batchTabs, crabOf, decisionOf, decisions, deviceOf, fact, grading, measuredSession, measurementsOf, mockOperator, noDevReload, more, panel, sessionOf,
 } from './support/operator'
 
-const URL = `/operator/batches/${CODE}/thu-hoach`
+const URL = `/operator/batches/${CODE}/harvest`
 const SESSIONS = '/api/measurement-sessions'
 const SESSION = `${SESSIONS}/${SESSION_NO}`
 
@@ -35,9 +35,9 @@ test('bốn số phân hạng và bảng kết quả từng con, lọc theo tr�
 
   const results = panel(page, 'Kết quả từng con')
   const row = (crabCode: string) => results.getByRole('row').filter({ hasText: crabCode })
-  await expect(row('C-000101').getByRole('cell')).toHaveText([/C-000101.*452 g · mai 9,4 cm/, 'Size L · Cấp 1', '—', 'Đề xuất, chờ duyệt'])
+  await expect(row('C-000101').getByRole('cell')).toHaveText([/C-000101.*452 g · mai 9,4 cm/, '250–<350 g · Đạt', '—', 'Đề xuất, chờ duyệt'])
   await expect(row('C-000102').getByRole('cell')).toHaveText([/C-000102.*398 g/, /Size M.*Cần đo thước kẹp/, '—', 'Giữ lại kiểm thêm'])
-  await expect(row('C-000090').getByRole('cell')).toHaveText([/C-000090/, 'Size XL · Đặc cấp', 'Size XL · Đặc cấp', 'Đã duyệt hạng'])
+  await expect(row('C-000090').getByRole('cell')).toHaveText([/C-000090/, '350–<400 g · Đạt', '350–<400 g · Đạt', 'Đã duyệt hạng'])
   await expect(row('C-000091').getByRole('cell').last()).toHaveText(/Loại bỏ.*Cua yếu, gãy càng/)
 
   const filter = page.getByRole('tablist', { name: 'Lọc kết quả' })
@@ -48,7 +48,7 @@ test('bốn số phân hạng và bảng kết quả từng con, lọc theo tr�
 
   await filter.getByRole('tab', { name: /^Tất cả/ }).click()
   await more(results, 'Đã duyệt theo quy cách').click()
-  await expect(results.getByRole('row').filter({ hasText: 'RC-XL-SP' }).getByRole('cell')).toHaveText(['RC-XL-SP', 'Size XL · Đặc cấp', '23'])
+  await expect(results.getByRole('row').filter({ hasText: 'RC-XL-SP' }).getByRole('cell')).toHaveText(['RC-XL-SP', '350–<400 g · Đạt', '23'])
   await expect(results.getByRole('row').filter({ hasText: 'Dưới chuẩn' }).first()).toContainText('3')
 
   // Lô có lưu nuôi chỉ đo cua đang ở hộp; người nuôi chỉ đo và xem nên trang không ghi gì.
@@ -60,13 +60,48 @@ test('ô chọn cua xếp con chưa đo lên trước và ghi rõ con đã đo',
   await page.goto(URL)
   const select = page.getByLabel('Con cua cần đo (còn 2 con chưa đo)')
   await expect(select.locator('option')).toHaveText(['Chọn mã cua', 'C-000103 · hộp 0103', 'C-000104 · hộp 0104', 'C-000101 · hộp 0101 · đã đo', 'C-000102 · hộp 0102 · đã đo'])
-  // Chưa chọn cua thì chưa mở được lượt đo.
-  await expect(page.getByRole('button', { name: 'Mở lượt đo ở trạm ST-01' })).toBeDisabled()
+  // Con kế tiếp chưa đo được chọn sẵn, người nuôi vẫn đổi được.
+  await expect(select).toHaveValue('C-000103')
+  await expect(page.getByText('Đã chọn sẵn con kế tiếp chưa đo, có thể đổi.')).toBeVisible()
+  await expect(page.getByRole('button', { name: 'Mở lượt đo ở trạm ST-01' })).toBeEnabled()
+})
+
+test('con đang có lượt đo mở: tiếp tục lượt đó, hoặc huỷ rồi chuyển sang đo tay', async ({ page, api }) => {
+  const station = sessionOf({ crabCode: 'C-000103' })
+  const manualNo = 'MS-2612-0200'
+  let open = [station]
+  api.get(`/api/batches/${CODE}/measurement-sessions`, () => ({ items: open, page: 1, pageSize: 100, total: open.length }))
+  api.get(`${SESSION}/measurements`, measurementsOf(station))
+  api.post(`${SESSION}/cancel`, () => { open = []; return { ...station, status: 'Cancelled' } })
+  api.post(SESSIONS, () => reply(201, sessionOf({ sessionNo: manualNo, crabCode: 'C-000103', procedure: 'Manual', stationCode: null })))
+  api.get(`${SESSIONS}/${manualNo}/measurements`, measurementsOf(sessionOf({ sessionNo: manualNo, crabCode: 'C-000103', procedure: 'Manual', stationCode: null })))
+  await page.goto(URL)
+
+  // Con đang đo được đánh dấu và không được chọn sẵn; chọn nó thì nút mở lại lượt đang mở.
+  const select = page.getByLabel(/^Con cua cần đo/)
+  await expect(select).toHaveValue('C-000104')
+  await expect(select.locator('option', { hasText: 'C-000103' })).toHaveText('C-000103 · hộp 0103 · đang đo')
+  await pickCrab(page, 'C-000103')
+  await page.getByRole('button', { name: 'Tiếp tục lượt đo đang mở' }).click()
+  await expect(page).toHaveURL(new RegExp(`${URL}\\?luot=${SESSION_NO}$`))
+  expect(api.sent('POST', SESSIONS)).toEqual([])
+
+  // Muốn cân tay thì chọn đo tay: hệ thống huỷ lượt trạm rồi mở lượt đo tay, không báo lỗi trùng lượt.
+  await pickCrab(page, 'C-000103')
+  await more(page.locator('form').filter({ has: select }), 'Tuỳ chọn thêm').click()
+  await page.getByLabel('Đo tay bằng cân và thước kẹp').check()
+  await expect(page.getByText('Con C-000103 đang có lượt đo ở trạm ST-01. Bấm nút dưới để huỷ lượt đó và đo bằng đo tay.')).toBeVisible()
+  await page.getByRole('button', { name: 'Chuyển lượt đo sang đo tay' }).click()
+  await expect(page).toHaveURL(new RegExp(`${URL}\\?luot=${manualNo}$`))
+  expect(api.sent('POST', `${SESSION}/cancel`)).toHaveLength(1)
+  expect(api.sent('POST', SESSIONS).map((c) => c.body)).toEqual([{ crabCode: 'C-000103', procedure: 'Manual', stationCode: null }])
 })
 
 test('mở lượt đo ở trạm: chờ đặt cua, trạm gửi bản tin, xử lý lại rồi có đề xuất phân hạng', async ({ page, api }) => {
   let state = measurementsOf(sessionOf())
-  api.post(SESSIONS, () => reply(201, state.session))
+  let opened: ReturnType<typeof sessionOf>[] = []
+  api.get(`/api/batches/${CODE}/measurement-sessions`, () => ({ items: opened, page: 1, pageSize: 100, total: opened.length }))
+  api.post(SESSIONS, () => { opened = [state.session]; return reply(201, state.session) })
   api.get(`${SESSION}/measurements`, () => state)
   api.post(`${SESSION}/process`, () => (state = measured))
   await page.clock.install()
@@ -84,9 +119,9 @@ test('mở lượt đo ở trạm: chờ đặt cua, trạm gửi bản tin, x�
   await expect(session.getByRole('listitem')).toHaveText([/Đã mở lượt đo/, /Đặt cua lên trạm ST-01/, /Trạm cân và chụp ảnh, hệ thống xử lý/])
   await expect(session.getByRole('button', { name: 'Huỷ lượt đo' })).toBeVisible()
   await expect(session.getByRole('button', { name: 'Xử lý lại' })).toHaveCount(0)
-  // Form mở lượt đo vẫn còn để đo con kế tiếp, ô chọn đã về trống.
+  // Form mở lượt đo vẫn ở trên để đo con kế tiếp, tự chọn sẵn con chưa đo tiếp theo.
   await expect(page.getByRole('heading', { name: 'Đo con tiếp theo' })).toBeVisible()
-  await expect(page.getByLabel(/^Con cua cần đo/)).toHaveValue('')
+  await expect(page.getByLabel(/^Con cua cần đo/)).toHaveValue('C-000104')
 
   // 2. Trang tự hỏi lại sau 4 giây: trạm đã gửi bản tin nhưng chưa có số đo.
   state = measurementsOf(sessionOf({ status: 'Received', receivedAt: new Date().toISOString(), weightG: 452, hasWhiteImage: true }))
@@ -100,7 +135,7 @@ test('mở lượt đo ở trạm: chờ đặt cua, trạm gửi bản tin, x�
   await expect(page.getByRole('status').filter({ hasText: 'Đã xử lý lại lượt đo.' })).toBeVisible()
   expect(api.sent('POST', `${SESSION}/process`).map((c) => c.body)).toEqual([null])
   await expect(session.getByText('Đã có số đo')).toBeVisible()
-  await expect(session.locator('.op-big')).toHaveText('Size L · Cấp 1 452 g')
+  await expect(session.locator('.op-big')).toHaveText('250–<350 g · Đạt 452 g')
   await expect(session.getByText('Đề xuất, chờ duyệt')).toBeVisible()
   await expect(session.getByRole('img', { name: 'Ảnh soi đỏ của C-000103' })).toBeVisible()
   await expect(session.getByRole('button', { name: 'Xử lý lại' })).toHaveCount(0)
@@ -194,7 +229,7 @@ test('trại chưa có trạm đo: mở lượt đo tay rồi nhập cân và th
   await expect(page.getByRole('status').filter({ hasText: 'Đã ghi số đo.' })).toBeVisible()
   const values: MeasurementValuesRequest = { weightG: 452, carapaceLengthCm: 9.4, carapaceWidthCm: 12.8, edgeBandMm: 3.2 }
   expect(api.sent('POST', `${SESSION}/values`).map((c) => c.body)).toEqual([values])
-  await expect(session.locator('.op-big')).toHaveText('Size L · Cấp 1 452 g')
+  await expect(session.locator('.op-big')).toHaveText('250–<350 g · Đạt 452 g')
   // Lượt đo tay đã có số đo vẫn sửa lại được, form nằm trong khối gấp.
   await expect(more(session, 'Sửa số đo tay')).toBeVisible()
   await more(session, 'Số đo chi tiết').click()
@@ -271,7 +306,7 @@ test('đề xuất bị giữ vì cần thước kẹp: bấm dòng để mở l
   await expect(page.getByRole('status').filter({ hasText: 'Đã ghi số đo.' })).toBeVisible()
   const values: MeasurementValuesRequest = { weightG: null, carapaceLengthCm: 8.7, carapaceWidthCm: null, edgeBandMm: 2.9 }
   expect(api.sent('POST', `${path}/values`).map((c) => c.body)).toEqual([values])
-  await expect(session.locator('.op-big')).toHaveText('Size M · Cấp 1 398 g')
+  await expect(session.locator('.op-big')).toHaveText('Size M · Đạt 398 g')
   await expect(session.getByText('Cần đo thước kẹp')).toHaveCount(0)
 })
 
@@ -310,12 +345,12 @@ test('Lô đang lưu nuôi: bắt đầu thu hoạch rồi mới đo được', 
   await page.getByRole('button', { name: 'Bắt đầu thu hoạch' }).click()
   const dialog = page.getByRole('dialog', { name: 'Bắt đầu thu hoạch' })
   await expect(dialog.getByText(`Lô ${CODE}`)).toBeVisible()
-  await expect(dialog.getByText('Lô chuyển sang đang thu hoạch và không quay lại được.')).toBeVisible()
+  await expect(dialog.getByText('Lô chuyển sang thu hoạch & phân hạng và không quay lại được.')).toBeVisible()
   await dialog.getByRole('button', { name: 'Bắt đầu thu hoạch' }).click()
 
   await expect(page.getByRole('status').filter({ hasText: 'Đã bắt đầu thu hoạch.' })).toBeVisible()
-  expect(api.sent('POST', `/api/batches/${CODE}/start-harvest`).map((c) => c.body)).toEqual([null])
-  await expect(page.locator('.op-heading').getByText('Đang thu hoạch')).toBeVisible()
+  expect(api.sent('POST', `/api/batches/${CODE}/start-harvest`).map((c) => c.body)).toEqual([{}])
+  await expect(page.locator('.op-heading').getByText('Đang thu hoạch & phân hạng')).toBeVisible()
   await expect(page.getByRole('heading', { name: 'Đo cua' })).toBeVisible()
   await expect(page.getByRole('button', { name: 'Bắt đầu thu hoạch' })).toHaveCount(0)
   // Lô sang thu hoạch thì có thêm mục bán có hoá đơn.

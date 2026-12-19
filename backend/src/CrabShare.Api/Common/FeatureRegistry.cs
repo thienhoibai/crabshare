@@ -122,6 +122,7 @@ public static class FeatureRegistry
         services.AddScoped<PartyDirectory>();          // G0 đối tác, vai trò, người tham gia Lô
         services.AddScoped<PartyService>();
         services.AddScoped<PartyDocumentService>();
+        services.AddScoped<QcRegionService>();
         services.AddScoped<IBatchLifecycleHooks, PreorderLedger>();     // G2 sổ đặt trước: tỷ lệ đặt trước, Lô mở, Lô huỷ
         services.AddScoped<CrabShare.Api.Features.Sales.PreorderService>(); // G2 đặt trước theo quy cách (BR-084…097, BR-234)
         services.AddScoped<IPaymentPurposeHandler, PreorderDepositHandler>();
@@ -129,11 +130,18 @@ public static class FeatureRegistry
         services.AddHostedService<PreorderHoldExpiryJob>(); // tắt bằng Sales:HoldExpiryJob:Enabled = false
         services.AddScoped<BatchAccess>();
         services.AddScoped<CrabShare.Api.Features.Quality.QcAssignmentService>(); // G3 phân ngẫu nhiên QC (BR-017)
+        services.AddScoped<CrabShare.Api.Features.Sourcing.SupplierPayableService>(); // WF-04 công nợ nhà cung cấp mua chịu
+        services.AddScoped<CrabShare.Api.Features.Sourcing.IntakeExceptionService>(); // Hồ sơ ngoại lệ thiếu ảnh thả
+        services.AddScoped<CrabShare.Api.Features.Sourcing.AutoProcurementOrderService>(); // WF-04 V2 tự động tạo PO chờ lịch khi chốt vốn
         services.AddScoped<CrabShare.Api.Features.Sourcing.SourcingService>();     // G3 đơn mua nguồn, phiếu nhận, kiểm đầu vào
         services.AddScoped<CrabShare.Api.Features.Sourcing.IncomingGradeAiService>();
         services.AddScoped<CrabShare.Api.Features.Sourcing.GoodsReceiptTimeoutService>();
         services.AddHostedService<CrabShare.Api.Features.Sourcing.GoodsReceiptTimeoutJob>();
+        services.AddScoped<CrabShare.Api.Features.Sourcing.QcResponseTimeoutService>();
+        services.AddHostedService<CrabShare.Api.Features.Sourcing.QcResponseTimeoutJob>();
         services.AddScoped<CrabShare.Api.Features.Holding.HoldingService>();       // G3 đợt lưu nuôi, xếp hộp, sự kiện tồn
+        services.AddScoped<CrabShare.Api.Features.Holding.HarvestScheduleService>(); // lịch thu hoạch: sớm, quá hạn, gia hạn
+        services.AddHostedService<CrabShare.Api.Features.Holding.HarvestScheduleJob>(); // tắt bằng Holding:HarvestScheduleJob:Enabled = false
         services.AddScoped<CrabShare.Api.Features.Devices.DeviceIngestService>();  // G4 API nhận dữ liệu thiết bị (mục 11 Hướng dẫn)
         services.AddScoped<CrabShare.Api.Features.Devices.IStationMeasurementProcessor, CrabShare.Api.Features.Grading.GradingStationProcessor>();
         services.AddScoped<CrabShare.Api.Features.Devices.DeviceAdminService>();

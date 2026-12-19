@@ -40,12 +40,15 @@ const HUBS: Record<AdminHubKey, { ariaLabel: string; tabs: HubTab[] }> = {
     tabs: [
       { href: '/admin/alerts', label: 'Cảnh báo' },
       { href: '/admin/claims', label: 'Khiếu nại chờ quyết định' },
+      { href: '/admin/holding-extensions', label: 'Gia hạn lưu nuôi' },
     ],
   },
   finance: {
     ariaLabel: 'Tiền và quyết toán',
     tabs: [
       { href: '/admin/tranches', label: 'Duyệt giải ngân' },
+      { href: '/admin/supplier-payments', label: 'Chứng từ trả vựa' },
+      { href: '/admin/intake-exceptions', label: 'Ngoại lệ thả cua' },
       { href: '/admin/finance', label: 'Lệnh chi và đối soát' },
       { href: '/admin/settlements', label: 'Quyết toán' },
     ],

@@ -1,5 +1,5 @@
 /* Tab Lưu nuôi của một Lô (WF-05, BR-104…111, 120–128): sơ đồ hộp là chính, bấm một hộp để xem con cua hoặc xếp cua vào hộp trống.
-   GET /api/batches/{code}/holding, /boxes, /crab-units. Xếp hộp và thả bù ở AssignBoxDialog; sự kiện và chuyển hộp ở CrabDetailModal.
+   GET /api/batches/{code}/holding, /boxes, /crab-units. Xếp hộp ở AssignBoxDialog (thả bù chỉ còn cho Lô cũ có quỹ dự phòng hao hụt); sự kiện và chuyển hộp ở CrabDetailModal.
    Danh sách từng con và thông tin đợt lưu nuôi nằm trong khối gấp. */
 import { lazy, Suspense, useEffect, useMemo, useState } from 'react'
 import { useQueryClient } from '@tanstack/react-query'
@@ -19,6 +19,7 @@ import CrabDetailModal from './CrabDetailModal'
 
 const CAN_BOX = ['Sourcing', 'InProduction']
 const PAGE_SIZE = 25
+const BOX_LIST_PAGE_SIZE = 100
 const Rack3DView = lazy(() => import('../../boxes/twin3d/Rack3DView'))
 const HOLDING_PHASES: BoxPhase[] = ['Growing', 'Dead', 'Maintenance', 'Empty']
 type HoldingBox = BoxStateResponse & { rowCode?: string | null; evidenceId?: number | null }
@@ -73,6 +74,10 @@ export default function HoldingTab({ code, batch: b }: BatchTabProps) {
     { retry: false, refetchInterval: scanningRack ? 3_000 : false, staleTime: 0 },
   )
   const [boxView, setBoxView] = useState<'3d' | 'list'>('3d')
+  const [boxSearch, setBoxSearch] = useState('')
+  const [boxListPage, setBoxListPage] = useState(1)
+  const [highlightedSlotCode, setHighlightedSlotCode] = useState<string | null>(null)
+  const [boxFocusToken, setBoxFocusToken] = useState(0)
   const [status, setStatus] = useState('')
   const [search, setSearch] = useState('')
   const [page, setPage] = useState(1)
@@ -80,6 +85,8 @@ export default function HoldingTab({ code, batch: b }: BatchTabProps) {
   const [assigning, setAssigning] = useState<{ slot?: string; replaces?: string } | null>(null)
 
   const all = useMemo(() => crabs.data ?? [], [crabs.data])
+  // Nghiệp vụ đã bỏ thả bù: chỉ Lô cũ còn quỹ dự phòng hao hụt (hoặc đã thả bù) mới hiện thao tác và số liệu thả bù.
+  const legacyRestock = b.allowRestock !== false && ((holding.data?.maxRestock ?? plannedMaxRestock(b) ?? 0) > 0 || all.some((c) => !!c.replacesCrabCode))
   const { replacedCodes, restockSlots } = useMemo(() => {
     const replacedCodes = new Set(all.map((c) => c.replacesCrabCode))
     // Hộp có con đã chết mà chưa thả bù: hộp cuối cùng của con đó.
@@ -169,6 +176,45 @@ export default function HoldingTab({ code, batch: b }: BatchTabProps) {
       latestEvidence: null,
     }
   }), [displayBoxes, code, restockSlots])
+  const boxTerm = boxSearch.trim().toLowerCase()
+  const filteredDisplayBoxes = useMemo(
+    () => (boxTerm
+      ? displayBoxes.filter((box) =>
+        box.slotCode.toLowerCase().includes(boxTerm) || (box.crabCode ?? '').toLowerCase().includes(boxTerm))
+      : displayBoxes),
+    [displayBoxes, boxTerm],
+  )
+  const boxListPages = Math.max(1, Math.ceil(filteredDisplayBoxes.length / BOX_LIST_PAGE_SIZE))
+  const safeBoxListPage = Math.min(boxListPage, boxListPages)
+  const pagedDisplayBoxes = useMemo(
+    () => filteredDisplayBoxes.slice((safeBoxListPage - 1) * BOX_LIST_PAGE_SIZE, safeBoxListPage * BOX_LIST_PAGE_SIZE),
+    [filteredDisplayBoxes, safeBoxListPage],
+  )
+
+  const highlightedBoxId = useMemo(
+    () => (highlightedSlotCode ? rackItems.find((item) => item.slotCode === highlightedSlotCode)?.slotId ?? null : null),
+    [rackItems, highlightedSlotCode],
+  )
+
+  const handleBoxSearchChange = (value: string) => {
+    setBoxSearch(value)
+    setBoxListPage(1)
+    const termLower = value.trim().toLowerCase()
+    if (!termLower) {
+      setHighlightedSlotCode(null)
+      return
+    }
+    const exact = rackItems.find((item) => (item.slotCode ?? '').toLowerCase() === termLower)
+    const partial = exact ?? rackItems.find((item) =>
+      (item.slotCode ?? '').toLowerCase().includes(termLower) || (item.crabCode ?? '').toLowerCase().includes(termLower))
+    if (partial?.slotCode) {
+      setHighlightedSlotCode(partial.slotCode)
+      setBoxFocusToken((t) => t + 1)
+    } else {
+      setHighlightedSlotCode(null)
+    }
+  }
+
   const waiting = all.filter((c) => c.inventoryStatus === 'Received' || (c.inventoryStatus === 'PendingVerification' && !c.currentSlotCode)).length
   const pendingVerifySlots = useMemo(
     () => new Set(all.filter((c) => c.inventoryStatus === 'PendingVerification' && c.currentSlotCode).map((c) => c.currentSlotCode!)),
@@ -180,8 +226,9 @@ export default function HoldingTab({ code, batch: b }: BatchTabProps) {
   const h = holding.data
   const boxedCount = h?.boxed ?? all.filter((c) => c.inventoryStatus === 'Holding' || c.inventoryStatus === 'PendingVerification').length
   const shortfall = Math.max(0, targetCount - boxedCount - waiting)
-  const maxRestock = h?.maxRestock ?? plannedMaxRestock(b)
-  const restocked = h?.restocked ?? all.filter((c) => !!c.replacesCrabCode).length
+  const allowRestock = b.allowRestock ?? h?.allowRestock ?? (b.sourcingPolicy !== 'CreditA1')
+  const maxRestock = allowRestock ? (h?.maxRestock ?? plannedMaxRestock(b)) : 0
+  const restocked = allowRestock ? (h?.restocked ?? all.filter((c) => !!c.replacesCrabCode).length) : 0
   const unverifiedSlots = useMemo(() => {
     const crabByCode = new Map(all.map((c) => [c.crabCode, c]))
     const set = new Set<string>()
@@ -277,7 +324,10 @@ export default function HoldingTab({ code, batch: b }: BatchTabProps) {
         { label: 'Đang ở hộp', value: `${boxedCount} con`, tone: 'ok' },
         { label: 'Chờ xếp hộp', value: `${waiting} con`, tone: waiting ? 'info' : undefined },
         { label: 'Đã chết', value: `${h?.dead ?? all.filter((c) => c.inventoryStatus === 'Dead').length} con`, tone: h?.dead ? 'danger' : undefined },
-        { label: 'Đã thả bù', value: maxRestock !== null ? `${restocked} / ${maxRestock}` : '—', tone: maxRestock !== null && maxRestock > 0 && restocked >= maxRestock ? 'warn' : undefined },
+        ...(h?.stockedAt ? [{ label: 'Bắt đầu lưu nuôi (T0)', value: formatDateTime(h.stockedAt), tone: 'info' as const }] : []),
+        ...(legacyRestock
+          ? [{ label: 'Đã thả bù', value: maxRestock !== null ? `${restocked} / ${maxRestock}` : '—', tone: maxRestock !== null && maxRestock > 0 && restocked >= maxRestock ? 'warn' as const : undefined }]
+          : []),
       ]} />
 
       {pendingVerifyCount > 0 && (
@@ -288,7 +338,7 @@ export default function HoldingTab({ code, batch: b }: BatchTabProps) {
 
       <OpPanel
         title="Hộp của Lô"
-        subtitle="Chọn hộp để xem cua, ghi sự kiện, chuyển hộp hoặc xếp cua. Hộp đỏ có cua chết chưa thả bù."
+        subtitle={`Chọn hộp để xem cua, ghi sự kiện, chuyển hộp hoặc xếp cua. Hộp đỏ có cua chết${legacyRestock ? ' chưa thả bù' : ''}.`}
         action={canBox && waiting > 0 && <OpBtn sm onClick={() => setAssigning({})}><PackagePlus size={15} /> Xếp cua vào hộp</OpBtn>}
       >
         {canBox && (rackScans.length > 0 || scanningRack || scanDoneMsg || scanError) && (
@@ -377,45 +427,69 @@ export default function HoldingTab({ code, batch: b }: BatchTabProps) {
                 <OpBtn type="button" sm variant={boxView === 'list' ? 'ink' : 'outline'} aria-pressed={boxView === 'list'} onClick={() => setBoxView('list')}>
                   <List size={16} aria-hidden="true" /> Danh sách hộp
                 </OpBtn>
+                {displayBoxes.length > 20 && (
+                  <Input
+                    sm
+                    className="op-toolbar__grow"
+                    type="search"
+                    value={boxSearch}
+                    onChange={(e) => handleBoxSearchChange(e.target.value)}
+                    placeholder="Tìm nhanh số hộp hoặc mã cua…"
+                    aria-label="Tìm hộp trong Lô"
+                  />
+                )}
               </div>
               {boxView === '3d' ? (
                 <Suspense fallback={<OpLoading label="Đang tải sơ đồ 3D…" />}>
                   <Rack3DView
                     items={rackItems}
                     selectedSlotId={null}
-                    highlightedSlotId={null}
-                    focusToken={0}
+                    highlightedSlotId={highlightedBoxId}
+                    focusToken={boxFocusToken}
                     onSelectSlot={(id) => { if (id !== null && displayBoxes[id - 1]) openBox(displayBoxes[id - 1]) }}
                     pickHint="Chọn hộp để thao tác"
                     fallbackView="Danh sách hộp"
                     legendPhases={HOLDING_PHASES}
                   />
                 </Suspense>
+              ) : filteredDisplayBoxes.length === 0 ? (
+                <OpEmpty title="Không có hộp nào khớp từ khoá tìm kiếm">
+                  <OpBtn type="button" sm variant="ghost" onClick={() => handleBoxSearchChange('')}>Xoá tìm kiếm</OpBtn>
+                </OpEmpty>
               ) : (
-                <div className="op-boxes">
-                  {displayBoxes.map((box) => {
-                    const deadCrab = restockSlots.get(box.slotCode)
-                    const needsRestock = !box.crabCode && !!deadCrab
-                    const needsPhoto = !!box.crabCode && unverifiedSlots.has(box.slotCode)
-                    const pendingVerify = !!box.crabCode && pendingVerifySlots.has(box.slotCode)
-                    const smallText = box.crabCode
-                      ? (pendingVerify && needsPhoto ? 'Chờ quét & duyệt' : pendingVerify ? 'Chờ QC duyệt' : needsPhoto ? 'Chờ quét ảnh' : label('crabCondition', box.crabCondition))
-                      : needsRestock ? 'Chờ thả bù' : box.slotStatus === 'Maintenance' ? 'Bảo trì' : 'Trống'
-                    return (
-                      <button
-                        key={box.slotCode}
-                        type="button"
-                        className={boxClass(box, needsRestock, needsPhoto || pendingVerify)}
-                        title={[boxPlace(box), box.crabCode ?? (needsRestock ? `Cua ${deadCrab} đã chết` : 'Trống'), pendingVerify ? 'Chờ QC duyệt từ xa' : '', needsPhoto ? 'Chờ quét ảnh xác nhận' : ''].filter(Boolean).join(' · ')}
-                        disabled={!box.crabCode && !needsRestock && (!canBox || box.slotStatus === 'Maintenance')}
-                        onClick={() => openBox(box)}
-                      >
-                        {box.slotCode}
-                        <small>{smallText}</small>
-                      </button>
-                    )
-                  })}
-                </div>
+                <>
+                  <div className="op-boxes">
+                    {pagedDisplayBoxes.map((box) => {
+                      const deadCrab = legacyRestock ? restockSlots.get(box.slotCode) : undefined
+                      const needsRestock = !box.crabCode && !!deadCrab
+                      const needsPhoto = !!box.crabCode && unverifiedSlots.has(box.slotCode)
+                      const pendingVerify = !!box.crabCode && pendingVerifySlots.has(box.slotCode)
+                      const smallText = box.crabCode
+                        ? (pendingVerify && needsPhoto ? 'Chờ quét & duyệt' : pendingVerify ? 'Chờ QC duyệt' : needsPhoto ? 'Chờ quét ảnh' : label('crabCondition', box.crabCondition))
+                        : needsRestock ? 'Chờ thả bù' : box.slotStatus === 'Maintenance' ? 'Bảo trì' : 'Trống'
+                      return (
+                        <button
+                          key={box.slotCode}
+                          type="button"
+                          className={boxClass(box, needsRestock, needsPhoto || pendingVerify)}
+                          title={[boxPlace(box), box.crabCode ?? (needsRestock ? `Cua ${deadCrab} đã chết` : 'Trống'), pendingVerify ? 'Chờ QC duyệt từ xa' : '', needsPhoto ? 'Chờ quét ảnh xác nhận' : ''].filter(Boolean).join(' · ')}
+                          disabled={!box.crabCode && !needsRestock && (!canBox || box.slotStatus === 'Maintenance')}
+                          onClick={() => openBox(box)}
+                        >
+                          {box.slotCode}
+                          <small>{smallText}</small>
+                        </button>
+                      )
+                    })}
+                  </div>
+                  <Pager
+                    page={safeBoxListPage}
+                    pageSize={BOX_LIST_PAGE_SIZE}
+                    total={filteredDisplayBoxes.length}
+                    unit="hộp"
+                    onChange={setBoxListPage}
+                  />
+                </>
               )}
             </div>
           )}
@@ -454,7 +528,7 @@ export default function HoldingTab({ code, batch: b }: BatchTabProps) {
               { label: 'Ngày thả đầu tiên', value: formatDate(h.stockedAt) },
               { label: 'Dự kiến kết thúc', value: formatDate(h.expectedEndDate) },
               { label: 'Kết thúc thực tế', value: formatDateTime(h.actualEndAt) },
-              { label: 'Hạn thả bù', value: `${b.restockCutoffDays} ngày đầu` },
+              ...(legacyRestock ? [{ label: 'Hạn thả bù', value: `${b.restockCutoffDays} ngày đầu` }] : []),
               { label: 'Đã nhận vào tồn', value: `${h.received} con` },
               { label: 'Cách nuôi', value: h.method },
               { label: 'Mã đợt', value: <span className="op-mono">{h.holdingCode}</span> },
@@ -468,13 +542,13 @@ export default function HoldingTab({ code, batch: b }: BatchTabProps) {
           crabCode={viewing}
           boxes={boxes.data ?? []}
           replaced={replacedCodes.has(viewing)}
-          canRestock={canBox}
+          canRestock={canBox && legacyRestock}
           onRestock={(dead) => { setViewing(null); setAssigning({ replaces: dead }) }}
           onClose={() => setViewing(null)}
         />
       )}
       {assigning && (
-        <AssignBoxDialog code={code} boxes={boxes.data ?? []} crabs={all} presetSlot={assigning.slot} presetReplaces={assigning.replaces} onClose={() => setAssigning(null)} />
+        <AssignBoxDialog code={code} boxes={boxes.data ?? []} crabs={all} presetSlot={assigning.slot} presetReplaces={assigning.replaces} allowRestock={legacyRestock} onClose={() => setAssigning(null)} />
       )}
     </>
   )

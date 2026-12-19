@@ -1,8 +1,10 @@
 using System.Data;
+using CrabShare.Api.Common.Alerts;
 using CrabShare.Api.Common.Auditing;
 using CrabShare.Api.Common.Auth;
 using CrabShare.Api.Common.Errors;
 using CrabShare.Api.Common.Paging;
+using CrabShare.Api.Features.Alerts;
 using CrabShare.Api.Infrastructure.Email;
 using CrabShare.Api.Infrastructure.Persistence;
 using CrabShare.Api.Infrastructure.Persistence.Entities;
@@ -11,7 +13,7 @@ using Microsoft.EntityFrameworkCore;
 namespace CrabShare.Api.Features.Evidence;
 
 public sealed class EvidenceReviewService(AppDbContext db, ICurrentUser me, EvidenceImageReader images, TimeProvider clock,
-    IWorkflowEmailNotifier? emailNotifier = null)
+    IWorkflowEmailNotifier? emailNotifier = null, IAlertRaiser? alerts = null)
 {
     public async Task<PagedResult<ReviewEvidenceSummary>> ListAsync(EvidenceReviewQuery filter, PageQuery paging, CancellationToken ct)
     {
@@ -58,7 +60,7 @@ public sealed class EvidenceReviewService(AppDbContext db, ICurrentUser me, Evid
             if (writtenReviewId is not null && mine?.EvidenceRecordId == writtenReviewId && mine.Verdict == request.Verdict && mine.Note == note && mine.ReviewedAt == now)
             {
                 var persisted = Detail(evidence); await tx.CommitAsync(ct);
-                return (Detail: persisted, evidence.Batch.OperatorId, evidence.Batch.BatchCode, evidence.ReviewStatus);
+                return (Detail: persisted, evidence.Batch.OperatorId, evidence.Batch.BatchCode, evidence.ReviewStatus, evidence.BatchId);
             }
             if (!CanReview(evidence, mine))
                 throw new ConflictException("evidence.review_changed", "Bằng chứng đã được xử lý hoặc đang chờ giải trình mới. Vui lòng tải lại.");
@@ -79,9 +81,16 @@ public sealed class EvidenceReviewService(AppDbContext db, ICurrentUser me, Evid
             var loaded = await Load(id, ct);
             var result = Detail(loaded);
             await tx.CommitAsync(ct);
-            return (Detail: result, loaded.Batch.OperatorId, loaded.Batch.BatchCode, loaded.ReviewStatus);
+            return (Detail: result, loaded.Batch.OperatorId, loaded.Batch.BatchCode, loaded.ReviewStatus, loaded.BatchId);
         });
 
+        if (alerts is not null && decided.ReviewStatus is "Flagged" or "Rejected")
+        {
+            if (await db.DisbursementTranches.AsNoTracking().AnyAsync(t => t.BatchId == decided.BatchId && t.Status == "Released", ct))
+                await alerts.RaiseAsync(decided.BatchId, AlertType.EvidenceFlag, AlertSeverity.High,
+                    $"Bằng chứng #{id} của lô {decided.BatchCode} vừa chuyển {decided.ReviewStatus} sau giải ngân; cần đối soát trước mốc kế tiếp.",
+                    TimeSpan.FromHours(4), ct);
+        }
         if (emailNotifier is not null && decided.ReviewStatus is "Flagged" or "Rejected")
             await emailNotifier.NotifyEvidenceReviewedAsync(id, decided.OperatorId, decided.BatchCode, decided.ReviewStatus, note, ct);
         return decided.Detail;

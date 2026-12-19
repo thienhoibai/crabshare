@@ -4,15 +4,17 @@
 import { useState } from 'react'
 import { Ban, RefreshCw, Ruler, Scale } from '../../../shared/ui/icons'
 import type {
-  BatchResponse, CrabUnitResponse, DeviceResponse, GradeDecisionResponse, MeasurementValuesRequest, OpenSessionRequest, SessionMeasurementsResponse,
-  SessionResponse,
+  BatchResponse, CrabUnitResponse, DeviceResponse, GradeDecisionResponse, MeasurementValuesRequest, OpenSessionRequest, PagedResultOfSessionResponse,
+  SessionMeasurementsResponse, SessionResponse,
 } from '../../../shared/api/api.gen'
+import { errorMessage, http } from '../../../shared/api/http'
 import {
-  AuthImage, Checkbox, DecimalInput, Field, OpBadge, OpBtn, OpConfirm, OpFlow, OpKv, OpMore, OpPanel, OpTable, QueryView, Select, StatusBadge,
+  AuthImage, Checkbox, DecimalInput, Field, OpBadge, OpBtn, OpNote, OpConfirm, OpFlow, OpKv, OpMore, OpPanel, OpTable, QueryView, Select, StatusBadge,
   formatDateTime, label, useGet, useSend, type FlowStep,
 } from '../../../shared/ui/console'
 import { enc, fmtNum } from './common'
 import './sales.css'
+import { useSizeName } from '../../../shared/api/useSizeName'
 
 /** Lý do giữ lại mà người nuôi tự gỡ được bằng thước kẹp. */
 const CALIPER_HOLDS = ['CaliperRequired', 'ImageQuality', 'LowConfidence']
@@ -25,41 +27,68 @@ export function OpenSessionForm({ batch, measured, onOpened }: {
   onOpened: (sessionNo: string) => void
 }) {
   const crabs = useGet<CrabUnitResponse[]>(`/api/batches/${enc(batch.batchCode)}/crab-units`, { status: batch.hasHolding ? 'Holding' : 'Received' })
+  const openList = useGet<PagedResultOfSessionResponse>(`/api/batches/${enc(batch.batchCode)}/measurement-sessions`, { status: 'Open', pageSize: 100 })
   const devices = useGet<DeviceResponse[]>('/api/operators/me/devices')
   const stations = (devices.data ?? []).filter((d) => d.deviceType === 'Station' && d.status !== 'Removed')
   const [byHand, setByHand] = useState(false)
   const [station, setStation] = useState('')
   const [crabCode, setCrabCode] = useState('')
+  const [switching, setSwitching] = useState(false)
+  const [switchError, setSwitchError] = useState<unknown>(null)
   const open = useSend<SessionResponse, OpenSessionRequest>('post', '/api/measurement-sessions', {
     onSuccess: (s) => { setCrabCode(''); onOpened(s.sessionNo) },
   })
   const noStation = devices.isSuccess && stations.length === 0
   const manual = byHand || noStation
   const stationCode = station || stations[0]?.deviceCode || ''
-  const valid = !!crabCode && (manual || !!stationCode)
+  const openOf = new Map((openList.data?.items ?? []).map((s) => [s.crabCode, s]))
   const sorted = [...(crabs.data ?? [])].sort((a, b) => Number(measured.has(a.crabCode)) - Number(measured.has(b.crabCode)))
+  // Mặc định chọn sẵn con kế tiếp chưa đo và chưa có lượt mở; người nuôi vẫn đổi được.
+  const next = sorted.find((c) => !measured.has(c.crabCode) && !openOf.has(c.crabCode))?.crabCode ?? ''
+  const chosen = crabCode || next
+  const existing = chosen ? openOf.get(chosen) : undefined
+  const sameWay = !!existing && (manual ? existing.procedure === 'Manual' : existing.procedure === 'Station' && existing.stationCode === stationCode)
+  const target = manual ? 'đo tay' : `trạm ${stationCode}`
+  const valid = !!chosen && (manual || !!stationCode)
+  const busy = open.isPending || switching
+  const request: OpenSessionRequest = { crabCode: chosen, procedure: manual ? 'Manual' : 'Station', stationCode: manual ? null : stationCode }
+
+  const submit = async () => {
+    if (!valid || busy) return
+    if (existing && sameWay) { setCrabCode(''); onOpened(existing.sessionNo); return }
+    if (existing) {
+      // Đổi cách đo: huỷ lượt đang mở của con này rồi mở lượt mới bằng trạm hoặc đo tay đã chọn.
+      setSwitching(true)
+      setSwitchError(null)
+      try { await http.post(`/api/measurement-sessions/${enc(existing.sessionNo)}/cancel`) } catch (e) { setSwitchError(e); return } finally { setSwitching(false) }
+    }
+    open.mutate(request)
+  }
 
   return (
-    <form
-      className="op-form"
-      onSubmit={(e) => {
-        e.preventDefault()
-        if (valid) open.mutate({ crabCode, procedure: manual ? 'Manual' : 'Station', stationCode: manual ? null : stationCode })
-      }}
-    >
-      <Field label={`Con cua cần đo (còn ${sorted.filter((c) => !measured.has(c.crabCode)).length} con chưa đo)`} hint={noStation ? 'Chưa có trạm đo, sẽ đo tay' : undefined}>
-        <Select value={crabCode} onChange={(e) => setCrabCode(e.target.value)} required>
+    <form className="op-form" onSubmit={(e) => { e.preventDefault(); void submit() }}>
+      <Field label={`Con cua cần đo (còn ${sorted.filter((c) => !measured.has(c.crabCode)).length} con chưa đo)`}
+        hint={noStation ? 'Chưa có trạm đo, sẽ đo tay' : crabCode ? undefined : next ? 'Đã chọn sẵn con kế tiếp chưa đo, có thể đổi.' : undefined}>
+        <Select value={chosen} onChange={(e) => setCrabCode(e.target.value)} required>
           <option value="">Chọn mã cua</option>
           {sorted.map((c) => (
             <option key={c.crabCode} value={c.crabCode}>
-              {c.crabCode}{c.currentSlotCode ? ` · hộp ${c.currentSlotCode}` : ''}{measured.has(c.crabCode) ? ' · đã đo' : ''}
+              {c.crabCode}{c.currentSlotCode ? ` · hộp ${c.currentSlotCode}` : ''}{openOf.has(c.crabCode) ? ' · đang đo' : measured.has(c.crabCode) ? ' · đã đo' : ''}
             </option>
           ))}
         </Select>
       </Field>
-      <OpBtn type="submit" full disabled={!valid || open.isPending}><Scale size={17} /> {open.isPending ? 'Đang mở…' : manual ? 'Mở lượt đo tay' : `Mở lượt đo ở trạm ${stationCode}`}</OpBtn>
+      {existing && !sameWay && <OpNote tone="warn">
+        Con {existing.crabCode} đang có lượt đo {existing.procedure === 'Manual' ? 'tay' : `ở trạm ${existing.stationCode ?? ''}`}. Bấm nút dưới để huỷ lượt đó và đo bằng {target}.
+      </OpNote>}
+      {switchError != null && <OpNote tone="danger">Không huỷ được lượt đang mở: {errorMessage(switchError)}</OpNote>}
+      <OpBtn type="submit" full disabled={!valid || busy}>
+        <Scale size={17} /> {busy ? 'Đang mở…'
+          : existing ? (sameWay ? 'Tiếp tục lượt đo đang mở' : `Chuyển lượt đo sang ${target}`)
+          : manual ? 'Mở lượt đo tay' : `Mở lượt đo ở trạm ${stationCode}`}
+      </OpBtn>
       {!noStation && (
-        <OpMore label="Tuỳ chọn thêm">
+        <OpMore label="Tuỳ chọn thêm" defaultOpen={byHand}>
           <div className="op-form">
             {stations.length > 1 && !byHand && (
               <Field label="Trạm đo">
@@ -89,14 +118,15 @@ function waitingSteps(s: SessionResponse): FlowStep[] {
   ]
 }
 
-function Result({ d, weightG }: { d: GradeDecisionResponse; weightG: number | null }) {
+function Result({ d, weightG, crabType }: { d: GradeDecisionResponse; weightG: number | null; crabType?: string }) {
+  const sizeName = useSizeName(crabType)
   const size = d.finalSize ?? d.proposedSize
   const grade = d.finalGrade ?? d.proposedGrade
   return (
     <div className="os-item">
       <div className="op-between">
         <span className="op-big">
-          {[size ? label('sizeCode', size) : null, grade ? label('gradeCode', grade) : null].filter(Boolean).join(' · ') || 'Chưa đủ số đo'}
+          {[size ? sizeName(size) : null, grade ? label('gradeCode', grade) : null].filter(Boolean).join(' · ') || 'Chưa đủ số đo'}
           {weightG !== null && <small> {fmtNum(weightG)} g</small>}
         </span>
         <StatusBadge kind="grade" value={d.status} />
@@ -107,7 +137,7 @@ function Result({ d, weightG }: { d: GradeDecisionResponse; weightG: number | nu
 }
 
 /** Kết quả của một lượt đo; tự hỏi lại khi còn chờ trạm. */
-export function SessionView({ sessionNo, roe, onClose }: { sessionNo: string; /** Cua gạch cần thêm số đo dải mép khi soi đỏ. */ roe: boolean; onClose: () => void }) {
+export function SessionView({ sessionNo, roe, crabType, onClose }: { sessionNo: string; /** Cua gạch cần thêm số đo dải mép khi soi đỏ. */ roe: boolean; crabType?: string; onClose: () => void }) {
   const path = `/api/measurement-sessions/${enc(sessionNo)}`
   const data = useGet<SessionMeasurementsResponse>(`${path}/measurements`, undefined, {
     refetchInterval: (q) => (waitingFor(q.state.data?.session.status) ? 4000 : false),
@@ -129,7 +159,7 @@ export function SessionView({ sessionNo, roe, onClose }: { sessionNo: string; /*
             title={`Cua ${s.crabCode}`}
             action={<span className="op-inline"><StatusBadge kind="session" value={s.status} /><OpBtn sm variant="ghost" onClick={onClose}>Đóng</OpBtn></span>}
           >
-            {decision ? <Result d={decision} weightG={s.weightG} /> : s.status !== 'Cancelled' && <OpFlow steps={waitingSteps(s)} />}
+            {decision ? <Result d={decision} weightG={s.weightG} crabType={crabType} /> : s.status !== 'Cancelled' && <OpFlow steps={waitingSteps(s)} />}
 
             {(s.hasWhiteImage || s.hasRedImage) && (
               <div className="op-thumbs">
@@ -204,6 +234,26 @@ export function SessionView({ sessionNo, roe, onClose }: { sessionNo: string; /*
 }
 
 /** Nhập số đo tay: lượt đo tay cần khối lượng trước; lượt đo bằng trạm chỉ bổ sung số thước kẹp. */
+/** Khoảng hợp lý cho cua bùn khi đo tay — khớp với MeasurementValuesRequest ở API. */
+export const MANUAL_LIMITS = {
+  weightG: { min: 30, max: 1500, decimals: 1, label: 'Khối lượng', unit: 'g' },
+  lengthCm: { min: 3, max: 20, decimals: 2, label: 'Chiều dài mai', unit: 'cm' },
+  widthCm: { min: 4, max: 28, decimals: 2, label: 'Chiều rộng mai', unit: 'cm' },
+  bandMm: { min: 0, max: 20, decimals: 1, label: 'Dải mép', unit: 'mm' },
+} as const
+
+type Limit = { min: number; max: number; decimals: number; label: string; unit: string }
+const vn = (n: number) => n.toLocaleString('vi-VN')
+
+/** Trả về lỗi tiếng Việt khi số nằm ngoài khoảng hợp lý hoặc có quá nhiều chữ số thập phân. */
+export function rangeError(value: number | null, l: Limit): string | undefined {
+  if (value === null) return undefined
+  if (value < l.min || value > l.max) return `${l.label} phải từ ${vn(l.min)} đến ${vn(l.max)} ${l.unit}.`
+  const [, frac = ''] = String(value).split('.')
+  if (frac.length > l.decimals) return `${l.label} chỉ ghi tối đa ${l.decimals} chữ số sau dấu phẩy.`
+  return undefined
+}
+
 function ManualValuesForm({ session, roe }: { session: SessionResponse; roe: boolean }) {
   const manual = session.procedure === 'Manual'
   const [weightG, setWeightG] = useState<number | null>(null)
@@ -214,26 +264,51 @@ function ManualValuesForm({ session, roe }: { session: SessionResponse; roe: boo
     success: 'Đã ghi số đo.',
   })
   const needWeight = manual && session.status === 'Open'
+  const errors = {
+    weightG: rangeError(weightG, MANUAL_LIMITS.weightG),
+    lengthCm: rangeError(lengthCm, MANUAL_LIMITS.lengthCm),
+    widthCm: rangeError(widthCm, MANUAL_LIMITS.widthCm)
+      ?? (widthCm !== null && lengthCm !== null && widthCm <= lengthCm ? 'Mai cua bùn rộng hơn dài: chiều rộng phải lớn hơn chiều dài mai.' : undefined),
+    bandMm: rangeError(bandMm, MANUAL_LIMITS.bandMm),
+  }
+  const hasError = Object.values(errors).some(Boolean)
+  // Hệ số béo C = W / CL³ của cua thực tế thường quanh 0,4–1,2; lệch xa là dấu hiệu gõ nhầm đơn vị.
+  // Khớp GradeEngine: trên 1.000 g hoặc C ngoài 0,4–2 thì gắn cờ khối lượng bất thường.
+  const condition = weightG !== null && lengthCm !== null && !errors.weightG && !errors.lengthCm ? weightG / lengthCm ** 3 : null
+  const conditionOff = condition !== null && (condition < 0.4 || condition > 2)
+  const heavy = weightG !== null && !errors.weightG && weightG > 1000
   const any = weightG !== null || lengthCm !== null || widthCm !== null || bandMm !== null
-  const valid = any && (!needWeight || weightG !== null)
-  const band = <Field label="Dải mép khi soi đỏ"><DecimalInput value={bandMm} onChange={setBandMm} unit="mm" /></Field>
+  const valid = any && !hasError && (!needWeight || weightG !== null)
+  const numberProps = { maxLength: 8 }
+  const band = <Field label="Dải mép khi soi đỏ" error={errors.bandMm} hint="0–20 mm">
+    <DecimalInput value={bandMm} onChange={setBandMm} unit="mm" {...numberProps} /></Field>
 
   return (
     <form
       className="op-form"
+      noValidate
       onSubmit={(e) => {
         e.preventDefault()
         if (valid) save.mutate({ weightG: manual ? weightG : null, carapaceLengthCm: lengthCm, carapaceWidthCm: widthCm, edgeBandMm: bandMm })
       }}
     >
       <div className="op-form__row">
-        {manual && <Field label="Khối lượng cân tay" required={needWeight}><DecimalInput value={weightG} onChange={setWeightG} unit="g" /></Field>}
-        <Field label="Chiều dài mai"><DecimalInput value={lengthCm} onChange={setLengthCm} unit="cm" /></Field>
+        {manual && <Field label="Khối lượng cân tay" required={needWeight} error={errors.weightG} hint="30–1.500 g">
+          <DecimalInput value={weightG} onChange={setWeightG} unit="g" {...numberProps} /></Field>}
+        <Field label="Chiều dài mai" error={errors.lengthCm} hint="3–20 cm">
+          <DecimalInput value={lengthCm} onChange={setLengthCm} unit="cm" {...numberProps} /></Field>
         {roe && band}
       </div>
-      <OpMore label="Tuỳ chọn thêm">
+      {conditionOff && <OpNote tone="warn">
+        Khối lượng và chiều dài mai không khớp nhau (hệ số béo {condition!.toLocaleString('vi-VN', { maximumFractionDigits: 2 })}). Kiểm tra lại đơn vị g và cm trước khi ghi. Nếu vẫn ghi, kết quả sẽ gắn cờ khối lượng bất thường để kiểm phẩm cân lại.
+      </OpNote>}
+      {heavy && !conditionOff && <OpNote tone="warn">
+        Cua thương phẩm hiếm khi nặng hơn 1.000 g. Cân lại cho chắc; nếu vẫn ghi, kết quả sẽ gắn cờ khối lượng bất thường để kiểm phẩm cân lại.
+      </OpNote>}
+      <OpMore label="Tuỳ chọn thêm" defaultOpen={!!errors.widthCm || (!roe && !!errors.bandMm)}>
         <div className="op-form__row">
-          <Field label="Chiều rộng mai"><DecimalInput value={widthCm} onChange={setWidthCm} unit="cm" /></Field>
+          <Field label="Chiều rộng mai" error={errors.widthCm} hint="4–28 cm, lớn hơn chiều dài">
+            <DecimalInput value={widthCm} onChange={setWidthCm} unit="cm" {...numberProps} /></Field>
           {!roe && band}
         </div>
       </OpMore>

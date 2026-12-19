@@ -31,7 +31,7 @@ test('danh sách đơn đặt trước mở đúng đơn và giữ nguyên bộ 
   await expect(detail).toContainText('Tổng phụ phí giao xa đã chốt80.000 đ')
   await expect(detail).toContainText('Giao xe lạnh')
   await expect(detail.getByRole('row').filter({ hasText: 'Đợt 2' })).toContainText('50.000 đ')
-  await expect(detail.getByRole('link', { name: /Mở mục giao hàng/ })).toHaveAttribute('href', `/operator/batches/${CODE}/giao-hang`)
+  await expect(detail.getByRole('link', { name: /Mở mục giao hàng/ })).toHaveAttribute('href', `/operator/batches/${CODE}/deliveries`)
   await page.keyboard.press('Escape')
   const filter = page.getByRole('combobox', { name: 'Lọc theo trạng thái đơn' })
   await filter.selectOption('Cancelled')
@@ -61,7 +61,7 @@ test.describe('Lô của tôi', () => {
     await expect(row(batch.title)).toContainText('Lô P')
     // Lô đã chốt vốn hiện số con được cấp vốn thay cho số con kế hoạch.
     await expect(row(batch.title)).toContainText('560 con · nuôi 30 ngày')
-    await expect(row(batch.title)).toContainText('Đang thu hoạch')
+    await expect(row(batch.title)).toContainText('Đang thu hoạch & phân hạng')
     await expect(row(batchRaising.title)).toContainText('Lô T')
     await expect(row(batchRaising.title)).toContainText('400 con · nuôi 21 ngày')
     await expect(row(batchRaising.title)).toContainText('Đang lưu nuôi')
@@ -74,9 +74,9 @@ test.describe('Lô của tôi', () => {
     await expect(page.getByRole('heading', { name: batch.title, level: 1 })).toBeVisible()
   })
 
-  test('lọc theo trạng thái và phương thức do máy chủ làm', async ({ page, api }) => {
+  test('lọc theo giai đoạn và phương thức do máy chủ làm', async ({ page, api }) => {
     await page.goto(URL)
-    await page.getByLabel('Lọc theo trạng thái').selectOption({ label: 'Đang gọi vốn' })
+    await page.getByRole('tablist', { name: 'Lọc theo giai đoạn' }).getByRole('tab', { name: 'Gọi vốn & mua nguồn' }).click()
     await expect(page.getByText(batchFunding.title)).toBeVisible()
     await expect(page.getByText(batch.title)).toHaveCount(0)
     await page.getByLabel('Lọc theo phương thức').selectOption({ label: 'Lô T · thương mại' })
@@ -85,8 +85,8 @@ test.describe('Lô của tôi', () => {
     await expect(page.getByRole('link', { name: 'Tạo Lô P đầu tiên' })).toHaveCount(0)
     expect(api.sent('GET', LIST).map((c) => c.query)).toEqual([
       { page: '1', pageSize: '20' },
-      { status: 'Funding', page: '1', pageSize: '20' },
-      { status: 'Funding', batchMode: 'T', page: '1', pageSize: '20' },
+      { phase: 'Funding', page: '1', pageSize: '20' },
+      { phase: 'Funding', batchMode: 'T', page: '1', pageSize: '20' },
     ])
   })
 
@@ -191,7 +191,7 @@ test.describe('Giao hàng ở mọi Lô', () => {
 
     const row = (orderNo: string) => page.getByRole('row').filter({ hasText: orderNo })
     await expect(row(orderToShip.orderNo)).toContainText(trancheToShip.recipientName)
-    await expect(row(orderToShip.orderNo).getByRole('link', { name: `Lô ${CODE}` })).toHaveAttribute('href', `/operator/batches/${CODE}/giao-hang`)
+    await expect(row(orderToShip.orderNo).getByRole('link', { name: `Lô ${CODE}` })).toHaveAttribute('href', `/operator/batches/${CODE}/deliveries`)
     await expect(row(orderToShip.orderNo).getByRole('button', { name: 'Lập chuyến' })).toBeVisible()
     await expect(row(orderScheduled.orderNo)).toHaveCount(0)
 

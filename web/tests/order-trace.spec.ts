@@ -1,11 +1,11 @@
-/* /truy-xuat/:traceCode — trang mở khi quét QR của đơn. QR gắn theo đơn và theo Lô: chỉ có Lô, trại, vùng xuất xứ,
+/* /trace/:traceCode — trang mở khi quét QR của đơn. QR gắn theo đơn và theo Lô: chỉ có Lô, trại, vùng xuất xứ,
    ngày thu của lô nguồn và quy cách đã duyệt; không có thông tin cá nhân, không có mã từng con cua. */
 import { expect, reply, signIn, test } from './support/app'
 import { mockPublic, trace } from './support/public'
 
 test('ai quét QR cũng xem được Lô, trại, nguồn cua và quy cách của đơn', { tag: '@smoke' }, async ({ page, api }) => {
   mockPublic(api)
-  await page.goto(`/truy-xuat/${trace.traceCode}`)
+  await page.goto(`/trace/${trace.traceCode}`)
   await expect(page.getByRole('heading', { name: 'Đơn hàng này đến từ đâu' })).toBeVisible()
   await expect(page.getByText(`Mã truy xuất ${trace.traceCode}`)).toBeVisible()
   await expect(page.getByText(trace.batchTitle, { exact: true })).toBeVisible()
@@ -37,12 +37,12 @@ test('ai quét QR cũng xem được Lô, trại, nguồn cua và quy cách củ
   // Chỉ một lời gọi, không kèm token, và trang không dẫn tới mã của từng con cua.
   expect(api.calls.map((c) => `${c.method} ${c.path}`)).toEqual([`GET /api/trace/orders/${trace.traceCode}`])
   expect(api.calls[0].auth).toBeUndefined()
-  await expect(page.locator('a[href*="crab-units"], a[href*="/truy-xuat/"]')).toHaveCount(0)
+  await expect(page.locator('a[href*="crab-units"], a[href*="/trace/"]')).toHaveCount(0)
 })
 
 test('đơn chưa giao đợt nào và lô nguồn chưa khai thì ẩn hai mục đó', async ({ page, api }) => {
   api.get(`/api/trace/orders/${trace.traceCode}`, { ...trace, sourceLots: [], deliveries: [] })
-  await page.goto(`/truy-xuat/${trace.traceCode}`)
+  await page.goto(`/trace/${trace.traceCode}`)
   await expect(page.getByText('Trại cua Tư Bền', { exact: true })).toBeVisible()
   await expect(page.getByRole('heading', { name: 'Nguồn cua' })).toHaveCount(0)
   await expect(page.getByRole('heading', { name: 'Các đợt giao' })).toHaveCount(0)
@@ -52,7 +52,7 @@ test('đơn chưa giao đợt nào và lô nguồn chưa khai thì ẩn hai mụ
 test('mã truy xuất sai thì báo lỗi, thử lại được', async ({ page, api }) => {
   let known = false
   api.get('/api/trace/orders/SAI-MA', () => (known ? trace : reply(404, { status: 404, detail: 'Không tìm thấy mã truy xuất.' })))
-  await page.goto('/truy-xuat/SAI-MA')
+  await page.goto('/trace/SAI-MA')
   const alert = page.getByRole('alert')
   await expect(alert).toContainText('Không tải được dữ liệu')
   await expect(alert).toContainText('Không tìm thấy mã truy xuất.')
@@ -65,7 +65,7 @@ test('mã truy xuất sai thì báo lỗi, thử lại được', async ({ page,
 test('người đã đăng nhập mở trang truy xuất vẫn chỉ thấy cùng nội dung công khai', async ({ page, api }) => {
   mockPublic(api)
   await signIn(page, 'Customer')
-  await page.goto(`/truy-xuat/${trace.traceCode}`)
+  await page.goto(`/trace/${trace.traceCode}`)
   await expect(page.getByText('Trại cua Tư Bền', { exact: true })).toBeVisible()
   await expect(page.getByText('customer@test.local')).toHaveCount(0)
   await expect(page.getByText('Trần Thu Hà')).toHaveCount(0)

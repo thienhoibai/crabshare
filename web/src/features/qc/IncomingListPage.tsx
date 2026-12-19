@@ -1,4 +1,4 @@
-/* /qc/kiem-dau-vao — Các phiếu nhận hàng đang chờ tôi kiểm đầu vào (việc IncomingInspection, BR-017, BR-101). */
+/* /qc/incoming — Các phiếu nhận hàng đang chờ tôi kiểm đầu vào (việc IncomingInspection, BR-017, BR-101). */
 import { KindListPage } from './TaskRows'
 
 export default function IncomingListPage() {

@@ -6,8 +6,8 @@ import type {
 } from '../../shared/api/api.gen'
 import { http, useGet } from '../../shared/ui/console'
 
-/** Đường dẫn trang chi tiết đơn, kèm neo tới một mục (coc, dot-giao, chuyen-<mã chuyến>, hoa-don, khieu-nai, danh-gia). */
-export const orderHref = (orderNo: string, section?: string) => `/khach/don/${encodeURIComponent(orderNo)}${section ? `#${section}` : ''}`
+/** Đường dẫn trang chi tiết đơn, kèm neo tới một mục (deposit, tranches, shipment-<mã chuyến>, invoices, claims, rating). */
+export const orderHref = (orderNo: string, section?: string) => `/customer/orders/${encodeURIComponent(orderNo)}${section ? `#${section}` : ''}`
 
 const kgFormat = new Intl.NumberFormat('vi-VN', { maximumFractionDigits: 3 })
 

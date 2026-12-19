@@ -5,17 +5,20 @@ import { useSearchParams } from 'react-router'
 import { Sprout } from '../../../../shared/ui/icons'
 import type { BatchGradingSummary, GradeDecisionResponse } from '../../../../shared/api/api.gen'
 import {
-  OpBadge, OpBtn, OpConfirm, OpEmpty, OpFacts, OpMore, OpPanel, OpTable, OpTabs, QueryView, StatusBadge, label, useGet, useSend,
+  OpBadge, OpBtn, OpEmpty, OpFacts, OpMore, OpPanel, OpTable, OpTabs, QueryView, StatusBadge, label, useGet,
 } from '../../../../shared/ui/console'
 import { OpenSessionForm, SessionView } from '../../sales/SessionPanel'
 import { enc, fmtNum } from '../../sales/common'
 import '../../sales/sales.css'
+import { HarvestSchedulePanel, StartHarvestDialog, useHarvestWindow } from './HarvestSchedule'
 import type { BatchTabProps } from '../types'
+import { useSizeName } from '../../../../shared/api/useSizeName'
 
 type Filter = '' | 'Draft' | 'Hold' | 'Approved' | 'Rejected'
 
 export default function HarvestTab({ code, batch }: BatchTabProps) {
   const base = `/api/batches/${enc(code)}`
+  const sizeName = useSizeName(batch.crabType)
   const [params, setParams] = useSearchParams()
   const sessionNo = params.get('luot')
   const [filter, setFilter] = useState<Filter>('')
@@ -23,13 +26,8 @@ export default function HarvestTab({ code, batch }: BatchTabProps) {
 
   const summary = useGet<BatchGradingSummary>(`${base}/grading`)
   const decisions = useGet<GradeDecisionResponse[]>(`${base}/grade-decisions`)
-  const start = useSend<{ status: string }, void>('post', `${base}/start-harvest`, {
-    success: 'Đã bắt đầu thu hoạch.',
-    quietError: true,
-    onSuccess: () => setStarting(false),
-  })
-
   const canStart = batch.hasHolding && batch.status === 'InProduction'
+  const harvestWindow = useHarvestWindow(code, canStart)
   // Lô có lưu nuôi đo khi thu hoạch; Lô không lưu nuôi đo ngay sau khi nhận cua (BR-151).
   const canMeasure = batch.hasHolding ? batch.status === 'Harvesting' : batch.status === 'Sourcing' || batch.status === 'Selling'
   const roe = batch.crabType.includes('Roe')
@@ -44,19 +42,23 @@ export default function HarvestTab({ code, batch }: BatchTabProps) {
         const g = summary.data
         return (
           <>
-            {sessionNo && <SessionView key={sessionNo} sessionNo={sessionNo} roe={roe} onClose={() => openSession(null)} />}
-
-            {canStart && (
+            {canStart && (harvestWindow.data ? (
+              <HarvestSchedulePanel code={code} window={harvestWindow.data}
+                action={<OpBtn disabled={harvestWindow.data.tooEarly} onClick={() => setStarting(true)}><Sprout size={17} /> Bắt đầu thu hoạch</OpBtn>} />
+            ) : (
               <OpPanel accent title="Thu hoạch">
-                <div><OpBtn onClick={() => { start.reset(); setStarting(true) }}><Sprout size={17} /> Bắt đầu thu hoạch</OpBtn></div>
+                <div><OpBtn onClick={() => setStarting(true)}><Sprout size={17} /> Bắt đầu thu hoạch</OpBtn></div>
               </OpPanel>
-            )}
+            ))}
 
             {canMeasure && (
               <OpPanel title={sessionNo ? 'Đo con tiếp theo' : 'Đo cua'}>
                 <OpenSessionForm batch={batch} measured={measured} onOpened={openSession} />
               </OpPanel>
             )}
+
+            {/* Thẻ chọn cua nằm trên, lượt đo đang làm ngay bên dưới để nhập số đo. */}
+            {sessionNo && <SessionView key={sessionNo} sessionNo={sessionNo} roe={roe} crabType={batch.crabType} onClose={() => openSession(null)} />}
 
             {g && g.received > 0 && (
               <OpFacts items={[
@@ -93,14 +95,14 @@ export default function HarvestTab({ code, batch }: BatchTabProps) {
                     {
                       key: 'proposed', header: 'Đề xuất', cell: (d) => (
                         <>
-                          {[d.proposedSize ? label('sizeCode', d.proposedSize) : null, d.proposedGrade ? label('gradeCode', d.proposedGrade) : null].filter(Boolean).join(' · ') || '—'}
+                          {[d.proposedSize ? sizeName(d.proposedSize) : null, d.proposedGrade ? label('gradeCode', d.proposedGrade) : null].filter(Boolean).join(' · ') || '—'}
                           {d.holdReasons.length > 0 && <span className="os-sub">{d.holdReasons.map((r) => label('holdReason', r)).join(', ')}</span>}
                         </>
                       ),
                     },
                     {
                       key: 'final', header: 'Hạng cuối', cell: (d) => (d.finalGrade
-                        ? <b>{label('sizeCode', d.finalSize)} · {label('gradeCode', d.finalGrade)}</b>
+                        ? <b>{sizeName(d.finalSize)} · {label('gradeCode', d.finalGrade)}</b>
                         : '—'),
                     },
                     { key: 'status', header: 'Trạng thái', cell: (d) => <><StatusBadge kind="grade" value={d.status} />{d.reason && <span className="os-sub">{d.reason}</span>}</> },
@@ -113,7 +115,7 @@ export default function HarvestTab({ code, batch }: BatchTabProps) {
                       rowKey={(s) => `${s.specCode}-${s.size}-${s.grade}`}
                       columns={[
                         { key: 'spec', header: 'Quy cách', cell: (s) => (s.specCode === 'SUBSTANDARD' ? <OpBadge tone="warn">Dưới chuẩn</OpBadge> : <span className="op-mono">{s.specCode}</span>) },
-                        { key: 'size', header: 'Size và hạng', cell: (s) => [label('sizeCode', s.size), label('gradeCode', s.grade)].filter(Boolean).join(' · ') || '—' },
+                        { key: 'size', header: 'Size và hạng', cell: (s) => [sizeName(s.size), label('gradeCode', s.grade)].filter(Boolean).join(' · ') || '—' },
                         { key: 'count', header: 'Số con', num: true, cell: (s) => <b>{s.count}</b> },
                       ]}
                     />
@@ -122,19 +124,7 @@ export default function HarvestTab({ code, batch }: BatchTabProps) {
               </OpPanel>
             )}
 
-            {starting && (
-              <OpConfirm
-                title="Bắt đầu thu hoạch"
-                sub={`Lô ${code}`}
-                confirmLabel="Bắt đầu thu hoạch"
-                pending={start.isPending}
-                error={start.error}
-                onConfirm={() => start.mutate()}
-                onClose={() => setStarting(false)}
-              >
-                <p>Lô chuyển sang đang thu hoạch và không quay lại được.</p>
-              </OpConfirm>
-            )}
+            {starting && <StartHarvestDialog code={code} window={harvestWindow.data} onClose={() => setStarting(false)} />}
           </>
         )
       }}

@@ -83,7 +83,8 @@ public sealed class BatchReviewService(AppDbContext db, BatchService batches, IC
 
             if (b.BatchMode == "P")
             {
-                if (req.FundingOpenAt is not { } open || req.FundingDeadline is not { } deadline)
+                var requestedDeadline = req.FundingDeadline ?? b.FundingDeadline;
+                if (req.FundingOpenAt is not { } open || requestedDeadline is not { } deadline)
                     throw new BusinessRuleException("batch.funding_time_required", "Lô P cần thời điểm mở và hạn gọi vốn.");
                 if (open < now.AddMinutes(-5))
                     throw new BusinessRuleException("batch.funding_open_in_past", "Thời điểm mở gọi vốn không được ở quá khứ.");
@@ -132,6 +133,27 @@ public sealed class BatchReviewService(AppDbContext db, BatchService batches, IC
             b.ApprovedAt = b.UpdatedAt = now;
             b.ApprovedBy = me.UserId;
             b.RejectionReason = null;
+            if (b.IsSingleSupplierV2())
+            {
+                if (b.SupplierPriceValidUntil is { } validUntil && b.ExpectedReceiptDate is { } expDate && expDate > validUntil)
+                    throw new BusinessRuleException("batch.supplier_price_validity_expired",
+                        $"Hạn giữ giá của nhà cung cấp ({validUntil:dd/MM/yyyy}) kết thúc trước ngày nhận cua dự kiến ({expDate:dd/MM/yyyy}); hãy yêu cầu sửa lại để gia hạn báo giá.");
+                var seedItem = cost.StandardCostItems.FirstOrDefault(i => i.Category == "Seed");
+                cost.SourcingTermsVersionNo = b.SupplierTermsVersion;
+                cost.SupplierPartyId = b.SupplierPartyId;
+                cost.SupplierPricePerKg = seedItem?.UnitPrice ?? cost.SupplierPricePerKg;
+                cost.SupplierAgreementDocId = b.SupplierAgreementDocId;
+                cost.SupplierPriceValidUntil = b.SupplierPriceValidUntil;
+                cost.InputWeightBracketId = b.InputWeightBracketId;
+                cost.InputMinWeightG = b.InputMinWeightG;
+                cost.InputMaxWeightG = b.InputMaxWeightG;
+                cost.InputRepresentativeWeightG = b.InputRepresentativeWeightG;
+                cost.SupplierReplacementWindowHours = b.SupplierReplacementWindowHours;
+                cost.SupplierCreditDays = b.SupplierCreditDays;
+                b.SupplierAgreementStatus = "Verified";
+                b.SupplierAgreementVerifiedAt = now;
+                b.SupplierAgreementVerifiedBy = me.UserId;
+            }
             // BR-038: Lô dùng bộ quy tắc phân hạng có hiệu lực lúc được duyệt cho tới khi Lô đóng.
             b.GradeRuleSetId = await db.GradeRuleSets.Where(s => s.CrabType == b.CrabType && s.Status == "Active")
                 .Select(s => (long?)s.GradingRuleId).SingleOrDefaultAsync(ct);
@@ -159,6 +181,8 @@ public sealed class BatchReviewService(AppDbContext db, BatchService batches, IC
             // Bên cam kết thu mua tham gia Lô với vai trò này khi có khai báo (BR-044).
             if (b.OfftakeBuyerPartyId is { } buyerPartyId)
                 await parties.AddParticipantAsync(b.BatchId, buyerPartyId, ParticipantRoles.OfftakeBuyer, ct);
+            if (b.IsSingleSupplierV2() && b.SupplierPartyId is { } supPartyId)
+                await parties.AddParticipantAsync(b.BatchId, supPartyId, ParticipantRoles.Supplier, ct);
 
             var after = await DetailAsync(b, ct);
             await audit.WriteAsync("batch", b.BatchId, "approve", before, after, now, ct);
@@ -213,6 +237,51 @@ public sealed class BatchReviewService(AppDbContext db, BatchService batches, IC
         if (emailNotifier is not null)
             await emailNotifier.NotifyBatchReviewedAsync(result.OperatorId, result.BatchCode, "request_revision", result.Status, result.RejectionReason, ct);
         return result.Response;
+    }
+
+    public async Task<AdminBatchResponse> VerifySupplierTermsAsync(string code, VerifySupplierTermsRequest? req, CancellationToken ct)
+    {
+        return await db.InTransactionAsync(async () =>
+        {
+            await audit.LockAsync(ct);
+            await RequireAdminAsync(ct);
+            var b = await db.Batches.FromSqlInterpolated($"SELECT * FROM dbo.batch WITH (UPDLOCK, HOLDLOCK) WHERE batch_code={code}").SingleOrDefaultAsync(ct)
+                    ?? throw new NotFoundException("batch.not_found", "Không tìm thấy lô.");
+            if (!b.IsSingleSupplierV2() || b.Status != "Sourcing")
+                throw new BusinessRuleException("batch.invalid_transition", "Chỉ xác minh lại điều khoản nhà cung cấp cho Lô V2 đang ở giai đoạn Mua nguồn.");
+            if (b.SupplierPartyId is not { } supId ||
+                !await db.Parties.AnyAsync(p => p.PartyId == supId && p.VerificationStatus == "Verified", ct) ||
+                !await parties.HasActiveRoleAsync(supId, PartnerRoleTypes.Supplier, ct))
+                throw new BusinessRuleException("batch.supplier_not_verified", "Nhà cung cấp chưa được xác minh hoặc không còn hoạt động.");
+            var now = clock.GetUtcNow();
+            var todayVn = DateOnly.FromDateTime(now.ToOffset(TimeSpan.FromHours(7)).DateTime);
+            if (b.SupplierAgreementDocId is null)
+                throw new BusinessRuleException("batch.supplier_agreement_required", "Chưa có chứng từ thoả thuận mới của nhà cung cấp.");
+            if (b.SupplierPriceValidUntil is { } vu && (vu < todayVn || (b.ExpectedReceiptDate is { } exp && vu < exp)))
+                throw new BusinessRuleException("batch.supplier_price_validity_expired", "Hạn giữ giá chưa phủ tới ngày nhận cua dự kiến.");
+            var before = await DetailAsync(b, ct);
+            b.SupplierAgreementStatus = "Verified";
+            b.SupplierAgreementVerifiedAt = now;
+            b.SupplierAgreementVerifiedBy = me.UserId;
+            if (!string.IsNullOrWhiteSpace(req?.Note)) b.SupplierAgreementNote = req.Note.Trim();
+            b.UpdatedAt = now;
+            var awaitingPos = await db.ProcurementOrders
+                .Where(p => p.BatchId == b.BatchId && p.SourcingTermsVersion == 2 && p.Status == "AwaitingSchedule")
+                .ToListAsync(ct);
+            foreach (var apo in awaitingPos)
+            {
+                var prevTermsVersion = apo.TermsVersionNo;
+                apo.TermsVersionNo = b.SupplierTermsVersion;
+                apo.UpdatedAt = now;
+                await audit.WriteAsync("procurement_order", apo.SupplyRecordId, "sync_terms_version",
+                    new { TermsVersionNo = prevTermsVersion },
+                    new { TermsVersionNo = apo.TermsVersionNo, b.SupplierPriceValidUntil, apo.PoNo }, now, ct);
+            }
+            await db.SaveChangesAsync(ct);
+            var after = await DetailAsync(b, ct);
+            await audit.WriteAsync("batch", b.BatchId, "verify_supplier_terms", before, after, now, ct);
+            return after;
+        }, ct, IsolationLevel.Serializable);
     }
 
     private async Task<AdminBatchResponse> DetailAsync(Batch b, CancellationToken ct, bool includeCost = true)

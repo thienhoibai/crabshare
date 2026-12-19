@@ -1,4 +1,4 @@
-/* /nha-dau-tu — Tổng quan của nhà đầu tư: ba số tiền thật trên các Lô đã chốt vốn, việc cần làm, các Lô đã góp. */
+/* /investor — Tổng quan của nhà đầu tư: ba số tiền thật trên các Lô đã chốt vốn, việc cần làm, các Lô đã góp. */
 import type { ContributionResponse, SettlementSummary } from '../src/shared/api/api.gen'
 import { daysFromNow, expect, reply, signIn, test, vnd } from './support/app'
 import {
@@ -11,7 +11,7 @@ test.beforeEach(async ({ page, api }) => {
 })
 
 test('tổng quan cộng ba số tiền của các Lô đã chốt vốn và liệt kê Lô đã góp', async ({ page, api }) => {
-  await page.goto('/nha-dau-tu')
+  await page.goto('/investor')
   await expect(page.getByRole('heading', { name: 'Chào Lê Minh Khôi', level: 1 })).toBeVisible()
 
   // Đã góp 30 + 20 triệu ở hai Lô đã chốt vốn; 10 triệu ở Lô còn gọi vốn chỉ ghi là chờ chốt.
@@ -23,9 +23,9 @@ test('tổng quan cộng ba số tiền của các Lô đã chốt vốn và li�
   await expect(page.getByRole('listitem').filter({ hasText: 'Còn giữ' })).toContainText(vnd(18_000_000))
 
   const lots = panel(page, 'Lô tôi đã góp')
-  await expect(lots.getByRole('link', { name: 'Xem tất cả' })).toHaveAttribute('href', '/nha-dau-tu/danh-muc')
+  await expect(lots.getByRole('link', { name: 'Xem tất cả' })).toHaveAttribute('href', '/investor/portfolio')
   const row = lots.getByRole('link', { name: /Cua gạch Năm Căn tháng 11/ })
-  await expect(row).toHaveAttribute('href', `/nha-dau-tu/danh-muc/${RUN}`)
+  await expect(row).toHaveAttribute('href', `/investor/portfolio/${RUN}`)
   await expect(row).toContainText('Đang lưu nuôi')
   await expect(row).toContainText('1 cảnh báo')
   await expect(row).toContainText(vnd(30_000_000))
@@ -41,7 +41,7 @@ test('tổng quan cộng ba số tiền của các Lô đã chốt vốn và li�
   expect(api.calls.every((c) => c.auth === 'Bearer test-token')).toBe(true)
 
   await row.click()
-  await expect(page).toHaveURL(new RegExp(`/nha-dau-tu/danh-muc/${RUN}$`))
+  await expect(page).toHaveURL(new RegExp(`/investor/portfolio/${RUN}$`))
   await expect(page.getByRole('heading', { name: running.batch.title, level: 1 })).toBeVisible()
 })
 
@@ -53,7 +53,7 @@ test('việc cần làm gom đủ: xác minh, khoản đang giữ chỗ, hợp �
   api.get('/api/me/kyc', kycUnverified)
   api.get('/api/me/contributions', [...contributions, reservation, lapsed])
   api.get('/api/me/settlements', [settlementPaid, proposed])
-  await page.goto('/nha-dau-tu')
+  await page.goto('/investor')
 
   const todo = panel(page, 'Việc cần làm').getByRole('link')
   await expect(todo).toHaveText([
@@ -63,19 +63,19 @@ test('việc cần làm gom đủ: xác minh, khoản đang giữ chỗ, hợp �
     new RegExp(`Xem bảng quyết toán Lô ${RUN}`),
     /Ký hợp đồng HD-2611-0731/,
   ])
-  await expect(todo.nth(0)).toHaveAttribute('href', '/nha-dau-tu/ho-so')
-  await expect(todo.nth(1)).toHaveAttribute('href', `/nha-dau-tu/gop-von/${NEW}`)
+  await expect(todo.nth(0)).toHaveAttribute('href', '/investor/profile')
+  await expect(todo.nth(1)).toHaveAttribute('href', `/investor/contribute/${NEW}`)
   await expect(todo.nth(1)).toContainText(`${vnd(10_000_000)}, giữ chỗ tới ${viDateTime(reservation.expiresAt)}`)
-  await expect(todo.nth(2)).toHaveAttribute('href', `/nha-dau-tu/danh-muc/${RUN}?tab=bieu-quyet`)
+  await expect(todo.nth(2)).toHaveAttribute('href', `/investor/portfolio/${RUN}?tab=decisions`)
   await expect(todo.nth(2)).toContainText(`Lô ${RUN}, hạn `)
-  await expect(todo.nth(3)).toHaveAttribute('href', '/nha-dau-tu/quyet-toan/32')
+  await expect(todo.nth(3)).toHaveAttribute('href', '/investor/settlements/32')
   await expect(todo.nth(3)).toContainText(`Góp ý tới ${viDateTime(proposed.feedbackDeadline!)}`)
-  await expect(todo.nth(4)).toHaveAttribute('href', '/nha-dau-tu/hop-dong?id=731')
+  await expect(todo.nth(4)).toHaveAttribute('href', '/investor/contracts?id=731')
   await expect(todo.nth(4)).toContainText(`Lô ${OPEN}, ${vnd(10_000_000)}`)
 
   // Bấm việc đầu tiên: người chưa xác minh vào thẳng mục xác minh danh tính của hồ sơ.
   await todo.nth(0).click()
-  await expect(page).toHaveURL(/\/nha-dau-tu\/ho-so$/)
+  await expect(page).toHaveURL(/\/investor\/profile$/)
   await expect(page.getByRole('tab', { name: 'Xác minh danh tính' })).toHaveAttribute('aria-selected', 'true')
   await expect(page.getByRole('button', { name: 'Gửi xác minh' })).toBeDisabled()
 })
@@ -83,7 +83,7 @@ test('việc cần làm gom đủ: xác minh, khoản đang giữ chỗ, hợp �
 test('đã xác minh và không còn gì chờ thì ghi rõ không có việc', async ({ page, api }) => {
   api.get('/api/me/contracts', [])
   api.get(`/api/batches/${RUN}/decisions`, [])
-  await page.goto('/nha-dau-tu')
+  await page.goto('/investor')
   await expect(panel(page, 'Việc cần làm').getByText('Không có việc nào đang chờ.')).toBeVisible()
   await expect(panel(page, 'Việc cần làm').getByRole('link')).toHaveCount(0)
 })
@@ -93,7 +93,7 @@ test('chưa góp Lô nào thì số tiền là 0 và có lối sang Lô đang g�
   api.get('/api/me/contracts', [])
   api.get('/api/me/contributions', [])
   api.get('/api/me/settlements', [])
-  await page.goto('/nha-dau-tu')
+  await page.goto('/investor')
 
   await expect(page.getByText('Bạn chưa góp vốn vào Lô nào')).toBeVisible()
   await expect(page.getByText('0 Lô đã chốt vốn', { exact: true })).toBeVisible()
@@ -102,13 +102,13 @@ test('chưa góp Lô nào thì số tiền là 0 và có lối sang Lô đang g�
   expect(api.sent('GET', /^\/api\/batches\//)).toEqual([])
 
   await page.getByRole('main').getByRole('link', { name: 'Lô đang gọi vốn' }).click()
-  await expect(page).toHaveURL(/\/nha-dau-tu\/lo$/)
+  await expect(page).toHaveURL(/\/investor\/batches$/)
   await expect(page.getByRole('heading', { name: 'Lô đang gọi vốn', level: 1 })).toBeVisible()
 })
 
 test('một Lô không lấy được số tiền thì báo rõ và không cộng số của Lô đó', async ({ page, api }) => {
   api.get(`/api/batches/${DONE}/money-summary`, () => reply(500, { status: 500, detail: 'Máy chủ đang bận.' }))
-  await page.goto('/nha-dau-tu')
+  await page.goto('/investor')
   await expect(page.getByText('Chưa lấy được số tiền của 1 Lô.')).toBeVisible()
   await expect(page.getByText('Vốn góp đã tải được', { exact: true })).toBeVisible()
   await expect(page.getByText('30.000.000đ')).toBeVisible()
@@ -119,7 +119,7 @@ test('một Lô không lấy được số tiền thì báo rõ và không cộn
 test('không tải được danh mục thì hiện lỗi của máy chủ và nút thử lại', async ({ page, api }) => {
   let down = true
   api.get('/api/investor/portfolio', () => (down ? reply(503, { status: 503, detail: 'Chưa tải được danh mục.' }) : portfolioPage()))
-  await page.goto('/nha-dau-tu')
+  await page.goto('/investor')
 
   const error = page.getByRole('alert')
   await expect(error).toContainText('Không tải được dữ liệu')

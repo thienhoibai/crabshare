@@ -37,10 +37,10 @@ void main() {
     expect(calcStandardCostPerCrab(10000001, 200), 50001);
 
     expect(maxGradeForRoe('RoeCrab', 'None'), 'BELOW');
-    expect(maxGradeForRoe('RoeCrab', 'Low'), 'G1');
-    expect(maxGradeForRoe('RoeCrab', 'High'), 'SPECIAL');
+    expect(maxGradeForRoe('RoeCrab', 'Low'), 'BELOW');
+    expect(maxGradeForRoe('RoeCrab', 'High'), 'G1');
     expect(maxGradeForRoe('OilRoeCrab', 'None'), 'BELOW');
-    expect(maxGradeForRoe('OilRoeCrab', 'Low'), 'SPECIAL');
+    expect(maxGradeForRoe('OilRoeCrab', 'Low'), 'BELOW');
   });
 
   testWidgets('Web-synced FundingProgressBar, RoleWelcomePicker, PillTabs and Charts fit narrow 360x800 phone', (tester) async {

@@ -40,14 +40,36 @@ public sealed partial class SourcingService
             receipt.CompletedAt = now;
             if (reason is not null) receipt.RemoteReviewNote = reason;
 
+            var lot = await db.SupplyLots.SingleAsync(l => l.SupplyRecordId == receipt.SupplyLotId, ct);
+            var po = await db.ProcurementOrders.SingleAsync(p => p.SupplyRecordId == lot.ProcurementOrderId, ct);
             await db.IncomingGradeAiAssessments
                 .Where(a => a.ReceiptId == receipt.SupplyRecordId && a.InspectionId == null && a.Status != "Cancelled")
                 .ExecuteUpdateAsync(set => set.SetProperty(a => a.Status, "Cancelled"), ct);
             await qc.CancelAsync(QcAssignmentKinds.IncomingInspection, "GoodsReceipt", receipt.SupplyRecordId, ct);
+
+            if (batch.IsSingleSupplierV2() && receipt.InspectionMode == "OnSite" && receipt.SourceScheduleAssignmentId != null)
+            {
+                po.ScheduleStatus = await qc.RestorePoScheduleAfterCancelAsync(
+                    batch.BatchId,
+                    po.SupplyRecordId,
+                    receipt.QcUserId,
+                    po.ScheduledDate,
+                    po.ScheduledSlotCode,
+                    po.ScheduleSiteId ?? receipt.SiteId,
+                    po.ScheduleVersion,
+                    po.SchedulePurpose,
+                    ct);
+                if (po.ScheduleStatus != "Confirmed")
+                {
+                    po.ScheduleArrivedAt = null;
+                    po.ScheduleArrivedBy = null;
+                }
+                po.UpdatedAt = now;
+            }
             await db.SaveChangesAsync(ct);
 
             await audit.WriteAsync("goods_receipt", receipt.SupplyRecordId, "cancel",
-                new { status = previousStatus }, new { receipt.Status, reason }, ct);
+                new { status = previousStatus }, new { receipt.Status, reason, poScheduleStatus = po.ScheduleStatus }, ct);
         }, ct, IsolationLevel.Serializable);
 
         return await ReceiptAsync(receiptNo, ct);
@@ -122,16 +144,43 @@ public sealed partial class SourcingService
                 receipt.Status = "Cancelled";
                 receipt.CompletedAt = now;
                 receipt.RemoteReviewNote = reason;
+                var lotCancel = await db.SupplyLots.SingleAsync(l => l.SupplyRecordId == receipt.SupplyLotId, ct);
+                var poCancel = await db.ProcurementOrders.SingleAsync(p => p.SupplyRecordId == lotCancel.ProcurementOrderId, ct);
+                var batchCancel = await db.Batches.AsNoTracking().SingleAsync(b => b.BatchId == receipt.BatchId, ct);
                 await db.IncomingGradeAiAssessments
                     .Where(a => a.ReceiptId == receipt.SupplyRecordId && a.InspectionId == null && a.Status != "Cancelled")
                     .ExecuteUpdateAsync(set => set.SetProperty(a => a.Status, "Cancelled"), ct);
                 await qc.CancelAsync(QcAssignmentKinds.IncomingInspection, "GoodsReceipt", receipt.SupplyRecordId, ct);
+                if (batchCancel.IsSingleSupplierV2() && receipt.InspectionMode == "OnSite" && receipt.SourceScheduleAssignmentId != null)
+                {
+                    poCancel.ScheduleStatus = await qc.RestorePoScheduleAfterCancelAsync(
+                        batchCancel.BatchId,
+                        poCancel.SupplyRecordId,
+                        receipt.QcUserId,
+                        poCancel.ScheduledDate,
+                        poCancel.ScheduledSlotCode,
+                        poCancel.ScheduleSiteId ?? receipt.SiteId,
+                        poCancel.ScheduleVersion,
+                        poCancel.SchedulePurpose,
+                        ct);
+                    if (poCancel.ScheduleStatus != "Confirmed")
+                    {
+                        poCancel.ScheduleArrivedAt = null;
+                        poCancel.ScheduleArrivedBy = null;
+                    }
+                    poCancel.UpdatedAt = now;
+                }
                 await db.SaveChangesAsync(ct);
                 await audit.WriteAsync("goods_receipt", receipt.SupplyRecordId, "admin_cancel",
-                    new { status = prevStatus }, new { receipt.Status, reason }, ct);
+                    new { status = prevStatus }, new { receipt.Status, reason, poScheduleStatus = poCancel.ScheduleStatus }, ct);
                 return;
             }
 
+            if (receipt.InspectionMode == "Remote" && receipt.Status == "Flagged")
+            {
+                throw new BusinessRuleException("sourcing.flagged_cannot_force_close",
+                    "Phiếu kiểm từ xa đang bị gắn cờ (cần chụp lại hoặc kiểm tra thực địa); hãy rút cờ hoặc hoàn tất xác minh trước khi đóng phiếu.");
+            }
             if (receipt.InspectionMode == "Remote"
                 && await db.CrabUnits.AnyAsync(c => c.GoodsReceiptId == receipt.SupplyRecordId && c.InventoryStatus == "PendingVerification", ct))
             {
@@ -140,9 +189,17 @@ public sealed partial class SourcingService
             }
 
             var lot = await db.SupplyLots.SingleAsync(l => l.SupplyRecordId == receipt.SupplyLotId, ct);
-            var po = await db.ProcurementOrders.SingleAsync(p => p.SupplyRecordId == lot.ProcurementOrderId, ct);
+            var po = await db.ProcurementOrders
+                .FromSqlInterpolated($"SELECT * FROM dbo.supply_record WITH (UPDLOCK, HOLDLOCK) WHERE record_type = 'ProcurementOrder' AND supply_record_id = {lot.ProcurementOrderId}")
+                .SingleAsync(ct);
+            if (po.ShortageIncidentStatus == "InfeasibleEscalated")
+                throw new BusinessRuleException("sourcing.shortage_infeasible_escalated",
+                    "Đơn mua đã chuyển cấp xử lý sự cố thiếu hàng không khả thi; hãy mở lại đơn mua trước khi đóng phiếu.");
             var batch = await db.Batches.AsNoTracking().SingleAsync(b => b.BatchId == receipt.BatchId, ct);
-            completedInfo = await FinalizeReceiptCoreAsync(receipt, batch, po, now, "admin_force_complete", reason, ct);
+            receipt.UninspectedCount = Math.Max(0, lot.DeclaredCount + (receipt.ReplacementDeliveredCount ?? 0) - (receipt.AcceptedCount + receipt.RejectedCount));
+            receipt.CloseReason = reason;
+            receipt.ClosedBy = me.UserId;
+            completedInfo = await FinalizeReceiptCoreAsync(receipt, lot, batch, po, now, "admin_force_complete", reason, ct);
         }, ct, IsolationLevel.Serializable);
 
         if (completedInfo is { } c && emailNotifier is not null)

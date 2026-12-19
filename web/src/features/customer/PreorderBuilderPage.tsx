@@ -1,4 +1,4 @@
-/* /khach/dat-truoc/:code — Đặt trước theo quy cách ở một Lô, làm như một bước thanh toán ngắn (BR-087…092, BR-234):
+/* /customer/preorders/:code — Đặt trước theo quy cách ở một Lô, làm như một bước thanh toán ngắn (BR-087…092, BR-234):
    chọn quy cách và số lượng, chọn nơi nhận, xem tiền cọc, một nút. Chia nhiều đợt giao là tuỳ chọn, mặc định ẩn.
    GET /api/batches/{code}, GET /api/batches/{code}/availability, GET /api/me/sites, POST /api/preorders.
    Gửi xong, đơn được giữ trong thời gian giữ đơn để khách chuyển cọc qua VietQR; tiền về thì sang trang chi tiết đơn. */
@@ -76,7 +76,7 @@ export default function PreorderBuilderPage() {
 
   const b = batch.data
   const a = availability.data
-  const back = <OpBack href={`/khach/lo/${encodeURIComponent(code)}`}><ArrowLeft size={16} /> Lô {code}</OpBack>
+  const back = <OpBack href={`/customer/batches/${encodeURIComponent(code)}`}><ArrowLeft size={16} /> Lô {code}</OpBack>
 
   if (created?.deposit) {
     const d = created.deposit
@@ -171,7 +171,7 @@ export default function PreorderBuilderPage() {
         <OpHeading crumb={back} eyebrow={`${b.batchCode} · ${label('crabType', b.crabType)}`} title="Đặt trước" description={b.title} />
         <OpPanel>
           <OpEmpty title={unavailable}>
-            <a className="rd-btn rd-btn--primary" href="/khach/lo">Xem Lô nhận đặt trước</a>
+            <a className="rd-btn rd-btn--primary" href="/customer/batches">Xem Lô nhận đặt trước</a>
           </OpEmpty>
         </OpPanel>
       </>

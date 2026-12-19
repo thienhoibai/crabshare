@@ -25,7 +25,7 @@ public sealed class SettlementV15Tests(Br15Fixture f) : IClassFixture<Br15Fixtur
             .Select(a => a.QcUserId).FirstAsync();
     }
 
-    /// <summary>Đo tay (320 g, CL 7,5 cm → FAT-L-SPECIAL) rồi Nhân viên kiểm phẩm được phân duyệt.</summary>
+    /// <summary>Đo tay (320 g, CL 7,5 cm → FAT-L-G1) rồi Nhân viên kiểm phẩm được phân duyệt.</summary>
     private async Task GradeAsync(HttpClient farmer, long batchId, string crabCode)
     {
         var session = await Br15Fixture.Body(await Br15Fixture.PostJson(farmer, "/api/measurement-sessions", new { crabCode, procedure = "Manual" }));

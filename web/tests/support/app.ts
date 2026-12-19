@@ -239,6 +239,17 @@ export const test = base.extend<{ api: Api; steadyPage: void }>({
     // Thanh menu hỏi số cảnh báo đang mở của cổng Người nuôi / Quản trị; spec nào kiểm cảnh báo sẽ ghi đè.
     api.get('/api/operators/me/alerts', [])
     api.get('/api/admin/alerts', { items: [], page: 1, pageSize: 1, totalCount: 0 })
+    // Trang đơn đặt trước và trang Lô của nhà đầu tư hỏi lịch thu hoạch có lệch không. Mặc định là đúng lịch (không hiện dòng báo).
+    // Lô lưu nuôi hỏi cửa sổ thu hoạch (đến hạn hôm nay, đã đủ ngày nuôi tối thiểu); spec nào kiểm thu hoạch sớm, gia hạn thì ghi đè.
+    api.get(/^\/api\/batches\/[^/]+\/harvest-window$/, {
+      stockedOn: '2026-11-16', dueDate: '2026-12-16', earliestDate: '2026-12-01', maxDate: '2026-12-31', minDays: 15, maxDays: 45,
+      toleranceDays: 3, escalateDays: 3, daysToDue: 0, tooEarly: false, requiresReason: false, canRequestExtension: true,
+      maxExtensionDays: 15, extension: null, earlyHarvestReason: null,
+    })
+    api.get(/^\/api\/batches\/[^/]+\/harvest-notice$/, { batchCode: '', kind: 'None', originalDueDate: null, dueDate: null, days: 0, reason: null })
+    // Hồ sơ QC và trang quản trị Pool QC tải danh mục tỉnh/thành phụ trách; spec nào kiểm chi tiết sẽ ghi đè.
+    api.get('/api/qc/regions', { qcUserId: 101, items: [], catalog: [] })
+    api.get('/api/admin/qc/regions', { inspectors: [], catalog: [] })
     await use(api)
     expect(api.unmocked, 'Trang gọi API chưa được giả lập').toEqual([])
     // Màn hình cuối của mọi test cũng được soát chữ cấm.

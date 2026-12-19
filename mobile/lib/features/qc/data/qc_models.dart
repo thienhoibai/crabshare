@@ -16,7 +16,7 @@ abstract final class QcKinds {
   static const work = [incoming, grading, second, visit];
 }
 
-/// Một việc đang chờ của tôi (GET /api/qc/tasks). Việc chỉ mang id của phiếu nhận hoặc con cua, không mang mã.
+/// Một việc đang chờ của tôi (GET /api/qc/tasks).
 class QcTask {
   const QcTask({
     required this.assignmentId,
@@ -25,6 +25,27 @@ class QcTask {
     required this.targetType,
     required this.targetId,
     required this.assignedAt,
+    this.poNo,
+    this.receiptNo,
+    this.scheduledDate,
+    this.scheduledSlotCode,
+    this.scheduledSlotLabel,
+    this.scheduleVersion,
+    this.schedulePurpose,
+    this.responseStatus,
+    this.expectedCount,
+    this.supplierName,
+    this.inspectionMode,
+    this.arrivedAt,
+    this.previousScheduledDate,
+    this.previousScheduledSlotLabel,
+    this.rescheduleReason,
+    this.expiresAt,
+    this.responseDueAt,
+    this.attemptNo,
+    this.maxAutoAttempts,
+    this.checkInAvailableFrom,
+    this.scheduleExpiresAt,
   });
   final int assignmentId;
   final String kind;
@@ -32,6 +53,30 @@ class QcTask {
   final String targetType;
   final int targetId;
   final DateTime assignedAt;
+  final String? poNo;
+  final String? receiptNo;
+  final String? scheduledDate;
+  final String? scheduledSlotCode;
+  final String? scheduledSlotLabel;
+  final int? scheduleVersion;
+  final String? schedulePurpose;
+  final String? responseStatus;
+  final int? expectedCount;
+  final String? supplierName;
+  final String? inspectionMode;
+  final DateTime? arrivedAt;
+  final String? previousScheduledDate;
+  final String? previousScheduledSlotLabel;
+  final String? rescheduleReason;
+  final DateTime? expiresAt;
+  final DateTime? responseDueAt;
+  final int? attemptNo;
+  final int? maxAutoAttempts;
+  final DateTime? checkInAvailableFrom;
+  final DateTime? scheduleExpiresAt;
+
+  bool get isRescheduleProposal => targetType == 'ProcurementOrderReschedule';
+  bool get isPoSchedule => targetType == 'ProcurementOrder' || targetType == 'ProcurementOrderReschedule';
 
   factory QcTask.fromJson(Json j) => QcTask(
     assignmentId: intOf(j, 'assignmentId'),
@@ -40,6 +85,27 @@ class QcTask {
     targetType: str(j, 'targetType'),
     targetId: intOf(j, 'targetId'),
     assignedAt: dateOf(j, 'assignedAt'),
+    poNo: strOrNull(j, 'poNo'),
+    receiptNo: strOrNull(j, 'receiptNo'),
+    scheduledDate: strOrNull(j, 'scheduledDate'),
+    scheduledSlotCode: strOrNull(j, 'scheduledSlotCode'),
+    scheduledSlotLabel: strOrNull(j, 'scheduledSlotLabel'),
+    scheduleVersion: intOrNull(j, 'scheduleVersion'),
+    schedulePurpose: strOrNull(j, 'schedulePurpose'),
+    responseStatus: strOrNull(j, 'responseStatus'),
+    expectedCount: intOrNull(j, 'expectedCount'),
+    supplierName: strOrNull(j, 'supplierName'),
+    inspectionMode: strOrNull(j, 'inspectionMode'),
+    arrivedAt: dateOrNull(j, 'arrivedAt'),
+    previousScheduledDate: strOrNull(j, 'previousScheduledDate'),
+    previousScheduledSlotLabel: strOrNull(j, 'previousScheduledSlotLabel'),
+    rescheduleReason: strOrNull(j, 'rescheduleReason'),
+    expiresAt: dateOrNull(j, 'expiresAt'),
+    responseDueAt: dateOrNull(j, 'responseDueAt'),
+    attemptNo: intOrNull(j, 'attemptNo'),
+    maxAutoAttempts: intOrNull(j, 'maxAutoAttempts'),
+    checkInAvailableFrom: dateOrNull(j, 'checkInAvailableFrom'),
+    scheduleExpiresAt: dateOrNull(j, 'scheduleExpiresAt'),
   );
 }
 
@@ -47,20 +113,39 @@ List<QcTask> newestFirst(Iterable<QcTask> tasks) => [...tasks]..sort((a, b) => b
 
 /// Thông tin chung của Lô (bản công khai của GET /api/batches/{code}).
 class BatchHead {
-  const BatchHead({required this.batchCode, required this.title, required this.crabType, required this.status, this.executorName});
+  const BatchHead({
+    required this.batchCode,
+    required this.title,
+    required this.crabType,
+    required this.status,
+    this.executorName,
+    this.inputMinWeightG,
+    this.inputMaxWeightG,
+    this.sourcingTermsVersion = 1,
+  });
   final String batchCode;
   final String title;
   final String crabType;
   final String status;
   final String? executorName;
+  final int? inputMinWeightG;
+  final int? inputMaxWeightG;
+  final int sourcingTermsVersion;
 
-  factory BatchHead.fromJson(Json j) => BatchHead(
-    batchCode: str(j, 'batchCode'),
-    title: str(j, 'title'),
-    crabType: str(j, 'crabType'),
-    status: str(j, 'status'),
-    executorName: (strOrNull(j, 'executorName') ?? '').isEmpty ? null : str(j, 'executorName'),
-  );
+  factory BatchHead.fromJson(Json j) {
+    final terms = j['supplierTerms'];
+    final termsMap = terms is Map<String, dynamic> ? terms : null;
+    return BatchHead(
+      batchCode: str(j, 'batchCode'),
+      title: str(j, 'title'),
+      crabType: str(j, 'crabType'),
+      status: str(j, 'status'),
+      executorName: (strOrNull(j, 'executorName') ?? '').isEmpty ? null : str(j, 'executorName'),
+      inputMinWeightG: termsMap == null ? null : intOrNull(termsMap, 'inputMinWeightG'),
+      inputMaxWeightG: termsMap == null ? null : intOrNull(termsMap, 'inputMaxWeightG'),
+      sourcingTermsVersion: termsMap == null ? 1 : intOf(termsMap, 'sourcingTermsVersion', 1),
+    );
+  }
 }
 
 /// Một con cua đã nhận: mã cua nội bộ, lô nguồn, hộp đang ở.

@@ -57,13 +57,17 @@ export function ShipmentCard({ s, prepaid = false, promisedAt, credit, batchCode
   ] : stage === 'scheduled' ? [...(promisedAt ? [{ label: 'Nhà hàng hẹn nhận', value: formatDateTime(promisedAt) }] : []), { label: 'Trại dự kiến xuất', value: formatDateTime(s.scheduledAt) }] : []
 
   return (
-    <div id={`chuyen-${s.shipmentNo}`} style={{ scrollMarginTop: 90 }}>
+    <div id={`shipment-${s.shipmentNo}`} style={{ scrollMarginTop: 90 }}>
       <OpPanel accent={stage === 'accept' || stage === 'pay'}
         title={stage === 'accept' ? `Nghiệm thu chuyến ${s.shipmentNo}` : stage === 'pay' ? `Trả phần còn lại · ${s.shipmentNo}` : `Chuyến ${s.shipmentNo}`}
         action={<span className="op-inline"><OpBadge>Đợt {s.trancheSeq}</OpBadge><StatusBadge kind="shipment" value={s.status} /></span>}>
         {facts.length > 0 && <OpFacts items={facts} />}
 
         {stage === 'accept' && a?.discrepancyReason && <OpNote>Chênh lệch: {a.discrepancyReason}</OpNote>}
+        {stage === 'accept' && a?.autoConfirmAt && <OpNote tone="info">
+          Kiểm lại số cân rồi xác nhận trước {formatDateTime(a.autoConfirmAt)}. Nếu số liệu không đúng, ghi số cân của nhà hàng để trại đối chiếu. Quá hạn mà không có phản hồi, hệ thống tự xác nhận theo biên bản này.
+        </OpNote>}
+        {a?.autoConfirmed && stage !== 'accept' && <OpNote tone="info">Biên bản được hệ thống tự xác nhận vì quá hạn mà nhà hàng không phản hồi.</OpNote>}
 
         {stage === 'pay' && a && (
           <>
@@ -74,7 +78,7 @@ export function ShipmentCard({ s, prepaid = false, promisedAt, credit, batchCode
               { label: 'Hạn trả', value: formatDateTime(a.balanceDueAt) },
               { label: 'Còn phải trả', value: formatVnd(a.balanceDue ?? 0), total: true },
             ]} />
-            {dueSoon(a.balanceDueAt) && <OpNote tone="danger">Sắp hết hạn trả. Quá hạn là mất cọc.</OpNote>}
+            {dueSoon(a.balanceDueAt) && <OpNote tone="danger">Sắp hết hạn trả. Quá hạn thì đơn mất cọc, các đợt chưa giao bị huỷ và khoản chưa trả vẫn là nợ phải thanh toán.</OpNote>}
             {s.balance && <PayBox start={{ ...s.balance, batchCode }} />}
           </>
         )}

@@ -160,11 +160,20 @@ export default function OperatorBoxes() {
       setHighlightedSlotId(null)
       return
     }
-    const exact = visibleItems.find((b) => (b.slotCode ?? '').toLowerCase() === term)
-    const partial = exact ?? visibleItems.find((b) => (b.slotCode ?? '').toLowerCase().includes(term))
-    if (partial) {
-      setHighlightedSlotId(partial.slotId)
-      setSelectedSlotId(partial.slotId)
+    const findMatch = (pool: readonly BoxLayoutItem[]) =>
+      pool.find((b) => (b.slotCode ?? '').toLowerCase() === term)
+      ?? pool.find((b) => (b.slotCode ?? '').toLowerCase().includes(term))
+
+    const inPhase = phaseFilter
+      ? findMatch(visibleItems.filter((b) => b.phase === phaseFilter))
+      : undefined
+    const matched = inPhase ?? findMatch(visibleItems)
+    if (matched) {
+      if (phaseFilter && matched.phase !== phaseFilter) {
+        setPhaseFilter('')
+      }
+      setHighlightedSlotId(matched.slotId)
+      setSelectedSlotId(matched.slotId)
       setFocusToken((t) => t + 1)
     } else {
       setHighlightedSlotId(null)
@@ -667,7 +676,7 @@ export default function OperatorBoxes() {
             <p className="rd-muted">Bạn có thể chọn lại Mọi Lô để xem toàn bộ hộp của trại, hoặc mở tab Lưu nuôi để xếp cua vào hộp.</p>
             <div className="op-inline" style={{ gap: 12, justifyContent: 'center', flexWrap: 'wrap' }}>
               <OpBtn type="button" variant="ghost" onClick={() => setBatchCode('')}>Xem mọi Lô</OpBtn>
-              <a className="op-link" href={`/operator/batches/${encodeURIComponent(batchCode)}/luu-nuoi`}>Mở tab Lưu nuôi của Lô</a>
+              <a className="op-link" href={`/operator/batches/${encodeURIComponent(batchCode)}/holding`}>Mở tab Lưu nuôi của Lô</a>
             </div>
           </OpEmpty>
         ) : (
@@ -717,6 +726,7 @@ export default function OperatorBoxes() {
                     <Rack3DView
                       items={visibleItems}
                       allFarmSlots={data.items}
+                      filterPhase={phaseFilter}
                       selectedSlotId={selectedSlotId}
                       highlightedSlotId={highlightedSlotId}
                       focusToken={focusToken}

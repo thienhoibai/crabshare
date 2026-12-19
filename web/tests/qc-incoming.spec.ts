@@ -1,14 +1,14 @@
-/* Kiểm đầu vào: /qc/kiem-dau-vao (phiếu nhận chờ tôi kiểm) và /qc/kiem-dau-vao/:receiptNo (kiểm từng con của một phiếu).
+/* Kiểm đầu vào: /qc/incoming (phiếu nhận chờ tôi kiểm) và /qc/incoming/:receiptNo (kiểm từng con của một phiếu).
    Mỗi con: lấy số cân hoặc nhập từ cân ngoài rồi ghi. Máy chủ kết luận; con đạt được cấp mã cua nội bộ,
    con không đạt hỏi lại một lần rồi mới ghi. Người kiểm được phân tự bấm hoàn tất phiếu (POST …/complete).
    Mã cua nội bộ chỉ là mã chữ để tra trong hệ thống, không có tem hay QR cho từng con. */
 import type { GoodsReceiptResponse, IncomingInspectionRequest, InspectionResponse } from '../src/shared/api/api.gen'
-import { expect, reply, signIn, test, type Api } from './support/app'
+import { expect, PNG, reply, signIn, test, type Api } from './support/app'
 import {
   OTHER_QC, batchGrading, batchIncoming, crab, mockQc, noDevReload, order, pick, receipt, receiptDone, stockedCrabs, taskGrading, valueOf, vnDate,
 } from './support/qc'
 
-const PAGE = `/qc/kiem-dau-vao/${receipt.receiptNo}?lo=${batchIncoming.batchCode}`
+const PAGE = `/qc/incoming/${receipt.receiptNo}?batch=${batchIncoming.batchCode}`
 const RECEIPT = `/api/goods-receipts/${receipt.receiptNo}`
 const INSPECTIONS = `${RECEIPT}/inspections`
 const GRADEAI = `${RECEIPT}/gradeai`
@@ -74,7 +74,7 @@ test.beforeEach(async ({ page, api }) => {
 /* ---------- danh sách phiếu chờ kiểm ---------- */
 
 test('danh sách chỉ có phiếu nhận đang chờ tôi kiểm, bấm vào thì mở phiếu', async ({ page, api }) => {
-  await page.goto('/qc/kiem-dau-vao')
+  await page.goto('/qc/incoming')
   const main = page.getByRole('main')
   await expect(main.getByRole('heading', { name: 'Kiểm đầu vào', level: 1 })).toBeVisible()
   const row = main.getByRole('link', { name: new RegExp(receipt.receiptNo) })
@@ -93,7 +93,7 @@ test('danh sách chỉ có phiếu nhận đang chờ tôi kiểm, bấm vào th
 
 test('không có phiếu nào chờ kiểm thì chỉ hiện một câu', async ({ page, api }) => {
   api.get('/api/qc/tasks', [taskGrading])
-  await page.goto('/qc/kiem-dau-vao')
+  await page.goto('/qc/incoming')
   await expect(page.getByRole('main').getByText('Chưa có phiếu nhận nào chờ bạn kiểm')).toBeVisible()
   expect(api.calls.map((c) => c.path)).toEqual(['/api/qc/tasks'])
 })
@@ -115,12 +115,12 @@ test('phiếu đang kiểm hiện tiến độ, lô nguồn và các con đã đ
   await expect(valueOf(source, 'Nhà cung cấp')).toHaveText(order.supplierName)
   await expect(valueOf(source, 'Vùng xuất xứ')).toHaveText(receipt.originRegion)
   await expect(valueOf(source, 'Ngày thu')).toHaveText(vnDate(receipt.harvestedOn))
-  await expect(valueOf(source, 'Khai báo')).toHaveText('20 con · 6,4 kg')
+  await expect(valueOf(source, 'Thực giao')).toHaveText('20 con · 6,4 kg')
   await source.getByText('Chi tiết').click()
   await expect(valueOf(source, 'Quy cách thoả thuận')).toHaveText(order.agreedSpec)
   await expect(valueOf(source, 'Mã lô nguồn')).toHaveText(receipt.lotCode)
   await expect(valueOf(source, 'Đơn mua nguồn')).toHaveText(receipt.poNo)
-  await expect(valueOf(source, 'Khối lượng cua đạt')).toHaveText('0,66 kg')
+  await expect(valueOf(source, 'Khối lượng tịnh đạt')).toHaveText('0,656 kg')
 
   // Cua đã đạt của đúng lô nguồn này, con nhận sau đứng trước; cua của phiếu trước không lẫn vào.
   await main.getByText('Cua đã đạt').click()
@@ -424,7 +424,7 @@ test('phiếu phân cho người kiểm khác thì chỉ xem, không có ô nh�
 })
 
 test('mở phiếu không kèm mã Lô thì trang tự tra Lô qua việc đang chờ của tôi', async ({ page, api }) => {
-  await page.goto(`/qc/kiem-dau-vao/${receipt.receiptNo}`)
+  await page.goto(`/qc/incoming/${receipt.receiptNo}`)
   const main = page.getByRole('main')
   await expect(main.getByText(`Lô ${batchIncoming.batchCode} · Cua thịt vỗ béo`)).toBeVisible()
   await expect(valueOf(main.getByRole('complementary'), 'Nhà cung cấp')).toHaveText(order.supplierName)
@@ -433,7 +433,7 @@ test('mở phiếu không kèm mã Lô thì trang tự tra Lô qua việc đang 
 
 test('không tra được Lô của phiếu thì vẫn kiểm được, phần lô nguồn chỉ thiếu nhà cung cấp', async ({ page, api }) => {
   api.get('/api/qc/tasks', [taskGrading])
-  await page.goto(`/qc/kiem-dau-vao/${receipt.receiptNo}`)
+  await page.goto(`/qc/incoming/${receipt.receiptNo}`)
   const main = page.getByRole('main')
   await expect(main.getByRole('heading', { name: receipt.receiptNo, level: 1 })).toBeVisible()
   await expect(main.getByText('Phiếu nhận hàng', { exact: true })).toBeVisible()
@@ -447,7 +447,7 @@ test('không tra được Lô của phiếu thì vẫn kiểm được, phần l
 
 test('số phiếu không tồn tại thì báo lỗi của máy chủ', async ({ page, api }) => {
   api.get('/api/goods-receipts/GR0000000000', () => reply(404, { status: 404, detail: 'Không tìm thấy phiếu nhận hàng.' }))
-  await page.goto(`/qc/kiem-dau-vao/GR0000000000?lo=${batchIncoming.batchCode}`)
+  await page.goto(`/qc/incoming/GR0000000000?batch=${batchIncoming.batchCode}`)
   const error = page.getByRole('main').getByRole('alert')
   await expect(error).toContainText('Không tải được dữ liệu')
   await expect(error).toContainText('Không tìm thấy phiếu nhận hàng.')
@@ -465,4 +465,99 @@ test('lô có lưu nuôi hiện số thứ tự #1, #2 theo phiếu và nhắc k
   await main.getByText('Cua đã đạt').click()
   const accepted = main.getByRole('group').filter({ hasText: 'Cua đã đạt' }).getByRole('listitem')
   await expect(accepted).toHaveText([/^#2 · CU9H3W6P.*Chờ xếp hộp.*323,5 g/, /^#1 · CU4T7N2K.*Chờ xếp hộp.*331,5 g/])
+})
+
+test('Lô CreditA1: QC kiểm con đổi ngay (replacesInspectionId) và hoàn tất có uninspected bắt buộc lý do chênh lệch', async ({ page, api }) => {
+  api.get(`/api/batches/${batchIncoming.batchCode}`, { ...batchIncoming, hasHolding: true, sourcingPolicy: 'CreditA1' })
+  const state = { receipt: { ...receipt, declaredCount: 5, acceptedCount: 1, rejectedCount: 0, acceptedWeightG: 350, uninspectedCount: 4, replacementDeliveredCount: 0 } }
+  api.get(RECEIPT, () => state.receipt)
+  let seq = 1
+  api.post(INSPECTIONS, (call): InspectionResponse => {
+    const req = call.body as IncomingInspectionRequest
+    if (!req.twoClaws) {
+      state.receipt = { ...state.receipt, rejectedCount: 1, uninspectedCount: 3 }
+      return { inspectionId: 701, inspectionNo: 'QC-REJ-1', conclusion: 'Rejected', rejectReason: 'Không đạt: thiếu càng', crabCode: null, weightG: req.weightG ?? 350 }
+    }
+    seq++
+    state.receipt = { ...state.receipt, acceptedCount: 2, replacementDeliveredCount: req.replacesInspectionId ? 1 : 0 }
+    return { inspectionId: 702, inspectionNo: `QC-ACC-${seq}`, conclusion: 'Accepted', rejectReason: null, crabCode: 'CU-REP-1', weightG: req.weightG ?? 360 }
+  })
+  api.post(`${RECEIPT}/complete`, () => ({ ...state.receipt, status: 'Completed', completedAt: new Date().toISOString() }))
+
+  await page.goto(PAGE)
+  const main = page.getByRole('main')
+  await main.getByRole('button', { name: 'Nhập tay từ cân ngoài' }).click()
+  await main.getByLabel('Khối lượng').fill('350')
+  await main.getByText('Đủ hai càng', { exact: true }).click()
+  await main.getByRole('button', { name: 'Ghi: loại' }).click()
+  await page.getByRole('dialog', { name: 'Loại con cua này' }).getByRole('button', { name: 'Ghi: loại' }).click()
+
+  await main.getByText('Vừa loại').click()
+  await main.getByRole('button', { name: 'Kiểm con đổi ngay' }).click()
+  await expect(main.getByText(/Đang kiểm con đổi bù tại chỗ thay cho lần kiểm bị loại #701/)).toBeVisible()
+  await main.getByLabel('Khối lượng').fill('365')
+  await main.getByRole('button', { name: 'Ghi: đạt' }).click()
+  expect((sentInspections(api)[1] as IncomingInspectionRequest).replacesInspectionId).toBe(701)
+
+  await main.getByRole('button', { name: 'Hoàn tất phiếu' }).click()
+  const dlg = page.getByRole('dialog', { name: 'Hoàn tất phiếu' })
+  const confirm = dlg.getByRole('button', { name: 'Hoàn tất 2 con để nhận sau' })
+  await expect(confirm).toBeDisabled()
+  await dlg.getByLabel(/Lý do lệch/).fill('Vựa thực giao thiếu 3 con')
+  await expect(confirm).toBeEnabled()
+  await confirm.click()
+  expect(api.sent('POST', `${RECEIPT}/complete`)[0]?.body).toEqual({
+    adjustedDeliveredCount: 2,
+    confirmedDeliveredCount: 3,
+    discrepancyReason: 'Vựa thực giao thiếu 3 con',
+    shortDeliveryReason: 'Vựa thực giao thiếu 3 con',
+  })
+})
+
+test('đơn V2 chặn theo ngưỡng trọng lượng đầu vào [350, 450] g và bắt buộc ảnh + lý do cân ngoài khi nhập tay', async ({ page, api }) => {
+  liveReceipt(api)
+  api.get(RECEIPT, { ...receipt, declaredWeightKg: null })
+  api.post(`${RECEIPT}/scale-evidence`, { evidenceId: 801, sha256: 'abc', capturedAt: '2026-12-16T08:00:00Z' })
+  api.get(`/api/batches/${batchIncoming.batchCode}/procurement-orders`, [
+    {
+      ...order,
+      sourcingTermsVersion: 2,
+      minWeightG: 350,
+      maxWeightG: 450,
+    },
+  ])
+  await page.goto(PAGE)
+  const main = page.getByRole('main')
+  const source = main.getByRole('complementary')
+  await expect(valueOf(source, 'Thực giao')).toHaveText('20 con')
+  await expect(source).not.toContainText('0 kg')
+
+  await main.getByRole('button', { name: 'Nhập tay từ cân ngoài' }).click()
+  await expect(main.getByText('Ngưỡng đạt đầu vào: 350 – 450 g')).toBeVisible()
+
+  const weightInput = main.locator('#qc-incoming-weight')
+  const tareInput = main.getByLabel('Trừ dây / bì (tuỳ chọn)')
+  await weightInput.fill('359,9')
+  await tareInput.fill('10')
+  await expect(main.getByText('Khối lượng tịnh: 349,9 g')).toBeVisible()
+  // Chưa có ảnh và lý do cân ngoài -> nút Ghi: loại bị khoá
+  await expect(main.getByRole('button', { name: 'Ghi: loại' })).toBeDisabled()
+
+  await main.getByLabel('Ảnh chụp số cân ngoài').setInputFiles({ name: 'scale.png', mimeType: 'image/png', buffer: PNG })
+  await main.getByLabel('Lý do dùng cân ngoài').fill('Mất điện trạm GradeAI')
+  await expect(main.getByText('Đã tải ảnh bằng chứng #801')).toBeVisible()
+  await expect(main.getByRole('button', { name: 'Ghi: loại' })).toBeEnabled()
+
+  await main.getByRole('button', { name: 'Ghi: loại' }).click()
+  const rejectDialog = page.getByRole('dialog', { name: 'Loại con cua này' })
+  await expect(rejectDialog).toContainText('khối lượng dưới ngưỡng đầu vào (350 g)')
+  await rejectDialog.getByRole('button', { name: 'Đóng' }).last().click()
+
+  await weightInput.fill('360')
+  await expect(main.getByText(/Khối lượng tịnh: 350([.,]0)? g/)).toBeVisible()
+  await main.getByRole('button', { name: 'Ghi: đạt' }).click()
+  await expect.poll(() => api.sent('POST', INSPECTIONS).length).toBe(1)
+  expect(api.sent('POST', INSPECTIONS)[0]?.body).toEqual(
+    inspection(360, { tareWeightG: 10, intakeEvidenceId: 801, externalScaleReason: 'Mất điện trạm GradeAI' }),
+  )
 })

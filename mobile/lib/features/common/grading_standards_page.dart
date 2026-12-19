@@ -119,7 +119,7 @@ class GradingStandardsPage extends ConsumerWidget {
   static const _kindOrder = ['Size', 'PhysicalFactor', 'Sensory', 'Exclusion'];
 
   String _resultText(String code) =>
-      ['M', 'L', 'XL', 'OUT'].contains(code)
+      ['M', 'L', 'XL', 'XXL', 'OUT'].contains(code)
       ? statusLabel('sizeCode', code)
       : statusLabel('gradeCode', code);
 

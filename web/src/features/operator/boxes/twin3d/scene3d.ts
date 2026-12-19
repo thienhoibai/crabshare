@@ -310,6 +310,31 @@ export class FarmScene {
     }
   }
 
+  focusRack(rowCode: string, rackNo: number) {
+    if (!this.layout) return
+    const rack = this.layout.racks.find((r) => r.rowCode === rowCode && r.rackNo === rackNo)
+    if (!rack) return
+    const { BASE_Y, TIER_PITCH } = RACK_GEOMETRY
+    const cx = (rack.x0 + rack.x1) / 2
+    const cy = BASE_Y + (rack.tiers * TIER_PITCH) / 2
+    const width = Math.max(rack.x1 - rack.x0, 1)
+    const height = Math.max(rack.tiers * TIER_PITCH + 0.4, 1)
+    const vfov = (this.camera.fov * Math.PI) / 180
+    const hfov = 2 * Math.atan(Math.tan(vfov / 2) * this.camera.aspect)
+    const fitW = (width / 2 + 0.45) / Math.tan(hfov / 2)
+    const fitH = (height / 2 + 0.45) / Math.tan(vfov / 2)
+    const dist = Math.max(fitW, fitH, 2.8) * 1.08
+    const dir = new THREE.Vector3(0, 0.42, 0.91).normalize()
+    const toT = new THREE.Vector3(cx, cy, rack.z)
+    this.tween = {
+      t: 0,
+      fromT: this.controls.target.clone(),
+      toT,
+      fromC: this.camera.position.clone(),
+      toC: toT.clone().addScaledVector(dir, dist),
+    }
+  }
+
   fitCamera() {
     if (!this.layout) return
     const { x, y, z } = this.layout.size
@@ -318,6 +343,14 @@ export class FarmScene {
     const fitW = (x / 2 + 0.5) / Math.tan(hfov / 2)
     const fitH = ((z + y) / 2 + 0.5) / Math.tan(vfov / 2)
     const dist = Math.max(fitW * (this.camera.aspect < 1 ? 0.7 : 1), fitH, 2.8) * 1.06
+    if (this.scene.fog instanceof THREE.Fog) {
+      this.scene.fog.near = Math.max(60, dist * 2.2)
+      this.scene.fog.far = Math.max(160, dist * 5)
+    }
+    if (this.camera.far < dist * 6) {
+      this.camera.far = Math.max(600, dist * 6)
+      this.camera.updateProjectionMatrix()
+    }
     const dir = new THREE.Vector3(0, 0.52, 0.85).normalize()
     this.controls.target.set(0, Math.min(1, y / 2), 0)
     this.camera.position.copy(this.controls.target).addScaledVector(dir, dist)

@@ -91,8 +91,8 @@ export function HeroSection({ media = LANDING_MEDIA }: MediaProps) {
           <h1 id="ld-title">Góp vốn nuôi cua.{' '}<span>Đặt mua theo lô.</span></h1>
           <p className="ldm-hero__lead">Chọn lô nuôi cua hộp để góp vốn hoặc đặt mua sỉ. Theo dõi từ ngày thả giống đến khi thu hoạch và quyết toán.</p>
           <div className="ldm-actions">
-            <a className="ld-btn ld-btn--lg ld-btn--solid" href="/lo?filter=funding">Góp vốn <ArrowRight size={18} aria-hidden="true" /></a>
-            <a className="ld-btn ld-btn--lg ld-btn--ghost" href="/lo?filter=preorder">Đặt trước cua <ArrowUpRight size={18} aria-hidden="true" /></a>
+            <a className="ld-btn ld-btn--lg ld-btn--solid" href="/batches?filter=funding">Góp vốn <ArrowRight size={18} aria-hidden="true" /></a>
+            <a className="ld-btn ld-btn--lg ld-btn--ghost" href="/batches?filter=preorder">Đặt trước cua <ArrowUpRight size={18} aria-hidden="true" /></a>
           </div>
           <div className="ldm-hero__media-controls">
             {filmReady && !filmFailed && <button type="button" className="ldm-film-button" onClick={openFilm}>Xem phim 1 phút</button>}

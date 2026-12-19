@@ -48,6 +48,7 @@ List<RouteBase> customerRoutes() => [
           ],
           centerIcon: Icons.qr_code_scanner_rounded,
           centerLabel: 'Quét QR đơn',
+          centerCaption: 'Quét QR',
           onCenter: () => context.push(Routes.scan),
         );
       },

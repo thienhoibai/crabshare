@@ -13,11 +13,14 @@ const EvidenceQueuePage = lazy(() => import('./quality/EvidenceQueuePage'))
 const EvidenceDetailPage = lazy(() => import('./quality/EvidenceDetailPage'))
 const AlertsPage = lazy(() => import('./quality/AlertsPage'))
 const ClaimsPage = lazy(() => import('./quality/ClaimsPage'))
+const HoldingExtensionsPage = lazy(() => import('./quality/HoldingExtensionsPage'))
 const ClaimDetailPage = lazy(() => import('./quality/ClaimDetailPage'))
 const TranchesPage = lazy(() => import('./finance/TranchesPage'))
 const FinancePage = lazy(() => import('./finance/FinancePage'))
 const SettlementsPage = lazy(() => import('./finance/SettlementsPage'))
 const SettlementDetailPage = lazy(() => import('./finance/SettlementDetailPage'))
+const SupplierPaymentsQueuePage = lazy(() => import('./finance/SupplierPaymentsQueuePage'))
+const IntakeExceptionsQueuePage = lazy(() => import('./finance/IntakeExceptionsQueuePage'))
 
 export const adminRoutesB: RouteObject[] = [
   { path: '/admin/grading', element: adminOnly(<AdminHub hub="quality"><RuleSetsPage /></AdminHub>) },
@@ -28,8 +31,11 @@ export const adminRoutesB: RouteObject[] = [
   { path: '/admin/evidence/:id', element: <RequireRole roles={['EvidenceReviewer']}><EvidenceDetailPage /></RequireRole> },
   { path: '/admin/alerts', element: adminOnly(<AdminHub hub="queue"><AlertsPage /></AdminHub>) },
   { path: '/admin/claims', element: adminOnly(<AdminHub hub="queue"><ClaimsPage /></AdminHub>) },
+  { path: '/admin/holding-extensions', element: adminOnly(<AdminHub hub="queue"><HoldingExtensionsPage /></AdminHub>) },
   { path: '/admin/claims/:claimNo', element: adminOnly(<ClaimDetailPage />) },
   { path: '/admin/tranches', element: adminOnly(<AdminHub hub="finance"><TranchesPage /></AdminHub>) },
+  { path: '/admin/supplier-payments', element: adminOnly(<AdminHub hub="finance"><SupplierPaymentsQueuePage /></AdminHub>) },
+  { path: '/admin/intake-exceptions', element: adminOnly(<AdminHub hub="finance"><IntakeExceptionsQueuePage /></AdminHub>) },
   { path: '/admin/finance', element: adminOnly(<AdminHub hub="finance"><FinancePage /></AdminHub>) },
   { path: '/admin/settlements', element: adminOnly(<AdminHub hub="finance"><SettlementsPage /></AdminHub>) },
   { path: '/admin/settlements/:id', element: adminOnly(<SettlementDetailPage />) },

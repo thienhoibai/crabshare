@@ -104,7 +104,7 @@ public sealed class AllocationService(AppDbContext db, ICurrentUser me, TimeProv
                               where o.BatchId == crab.BatchId && o.OrderType == "PreOrder" && OrderStatus.Allocatable.Contains(o.Status)
                                     && (t.Status == "Planned" || t.Status == "Allocated")
                                     && l.Spec.CrabType == spec.CrabType && l.Spec.SizeCode == spec.SizeCode && spec.GradeRank >= l.Spec.GradeRank
-                                    && (l.MinGradeCode == null || spec.GradeRank >= (l.MinGradeCode == "SPECIAL" ? 2 : 1))
+                                    && (l.MinGradeCode == null || spec.GradeRank >= 1) // hạng tối thiểu chỉ còn "đạt" (SPECIAL cũ tính như đạt)
                                     && db.InventoryAllocations.Count(a => a.TrancheId == t.DeliveryRecordId && a.LineId == l.SalesRecordId && a.ReleasedAt == null) < tl.ConvertedCrabs
                               orderby t.DueDate, o.DepositedAt, o.OrderId, t.Seq
                               select new { TrancheId = t.DeliveryRecordId, LineId = l.SalesRecordId, LineSpecId = l.SpecId, o.OrderId }).FirstOrDefaultAsync(ct);

@@ -17,7 +17,7 @@ public sealed class PreorderAddressTests(Br15Fixture f) : IClassFixture<Br15Fixt
         object Draft(string phone, string? backup) => new {
             batchCode = batch.Code, deliverySiteId = customer.SiteId, recipientName = "Nhà hàng demo",
             recipientPhone = phone, backupRecipientPhone = backup,
-            lines = new[] { new { specCode = "FAT-L-SPECIAL", mode = "ByCount", qtyCrabs = 10 } }
+            lines = new[] { new { specCode = "FAT-L-G1", mode = "ByCount", qtyCrabs = 10 } }
         };
         foreach (var bad in new[] { Draft("", null), Draft("0000000000", null), Draft("0901234567", "abc") })
             Assert.Equal("preorder.recipient_phone", await Br15Fixture.ErrorCode(await Br15Fixture.PostJson(client, "/api/preorders",bad)));
@@ -40,10 +40,10 @@ public sealed class PreorderAddressTests(Br15Fixture f) : IClassFixture<Br15Fixt
         object Draft(long siteId, bool commitment = false) => new
         {
             batchCode = batch.Code, deliverySiteId = siteId, acceptFreshnessRisk = commitment,
-            lines = new[] { new { specCode = "FAT-L-SPECIAL", mode = "ByCount", qtyCrabs = 20 } },
+            lines = new[] { new { specCode = "FAT-L-G1", mode = "ByCount", qtyCrabs = 20 } },
             tranches = new[] {
-                new { seq = 1, dueDate = DateOnly.FromDateTime(DateTime.UtcNow.AddDays(76)), lines = new[] { new { specCode = "FAT-L-SPECIAL", qtyCrabs = 10 } } },
-                new { seq = 2, dueDate = DateOnly.FromDateTime(DateTime.UtcNow.AddDays(83)), lines = new[] { new { specCode = "FAT-L-SPECIAL", qtyCrabs = 10 } } },
+                new { seq = 1, dueDate = DateOnly.FromDateTime(DateTime.UtcNow.AddDays(76)), lines = new[] { new { specCode = "FAT-L-G1", qtyCrabs = 10 } } },
+                new { seq = 2, dueDate = DateOnly.FromDateTime(DateTime.UtcNow.AddDays(83)), lines = new[] { new { specCode = "FAT-L-G1", qtyCrabs = 10 } } },
             },
         };
         var first = await Br15Fixture.Body(await Br15Fixture.PostJson(client, "/api/preorders", Draft(buyer.SiteId)));
@@ -82,7 +82,7 @@ public sealed class PreorderAddressTests(Br15Fixture f) : IClassFixture<Br15Fixt
         var areaUrl = $"/api/batches/{batch.Code}/delivery-area?siteId={id}";
         Assert.False((await Br15Fixture.Body(await client.GetAsync(areaUrl))).GetProperty("hasCoordinates").GetBoolean());
         var request = new { batchCode = batch.Code, deliverySiteId = id,
-            lines = new[] { new { specCode = "FAT-L-SPECIAL", mode = "ByCount", qtyCrabs = 20 } } };
+            lines = new[] { new { specCode = "FAT-L-G1", mode = "ByCount", qtyCrabs = 20 } } };
         Assert.Equal("preorder.missing_coordinates", await Br15Fixture.ErrorCode(await Br15Fixture.PostJson(client, "/api/preorders", request)));
         var url = $"/api/me/sites/{id}";
         async Task<bool> Update(string line, bool? confirmed)
@@ -105,9 +105,9 @@ public sealed class PreorderAddressTests(Br15Fixture f) : IClassFixture<Br15Fixt
         var response = await Br15Fixture.PostJson(client, "/api/preorders", new
         {
             batchCode = batch.Code, deliverySiteId = buyer.SiteId,
-            lines = new[] { new { specCode = "FAT-L-SPECIAL", mode = "ByCount", qtyCrabs = 20 } },
+            lines = new[] { new { specCode = "FAT-L-G1", mode = "ByCount", qtyCrabs = 20 } },
             tranches = new[] {
-                new { seq = 1, deliverySiteId = 999999, dueDate = DateOnly.FromDateTime(DateTime.UtcNow.AddDays(76)), lines = new[] { new { specCode = "FAT-L-SPECIAL", qtyCrabs = 20 } } },
+                new { seq = 1, deliverySiteId = 999999, dueDate = DateOnly.FromDateTime(DateTime.UtcNow.AddDays(76)), lines = new[] { new { specCode = "FAT-L-G1", qtyCrabs = 20 } } },
             },
         });
         Assert.Equal(HttpStatusCode.BadRequest, response.StatusCode);

@@ -15,7 +15,8 @@ export const nextMilestone = (rows: MilestoneTranche[]) => rows.find((t) => !DON
 export const needsAction = (t: MilestoneTranche) => t.canRequest || t.status === 'NeedsExplanation'
 
 function step(t: MilestoneTranche, isNext: boolean, name?: string): FlowStep {
-  const title = `Mốc ${t.trancheNo}${name ? ` · ${name}` : ''} · ${formatVnd(t.plannedAmount)}`
+  const resolvedName = name ?? t.milestoneName ?? undefined
+  const title = `Mốc ${t.trancheNo}${resolvedName ? ` · ${resolvedName}` : ''} · ${formatVnd(t.plannedAmount)}`
   if (t.status === 'Released') return { title, sub: `Đã giải ngân ${formatDate(t.releasedAt)}`, state: 'done' }
   if (DEAD.includes(t.status)) return { title, sub: label('tranche', t.status), state: 'bad' }
   if (t.status === 'Requested') return { title, sub: 'Chờ Admin duyệt', state: 'now' }
@@ -23,8 +24,15 @@ function step(t: MilestoneTranche, isNext: boolean, name?: string): FlowStep {
     const due = dueText(t.explanationDeadline)
     return { title, sub: `Cần giải trình trước ${formatDateTime(t.explanationDeadline)}${due ? ` (${due.text})` : ''}${t.blockedReason ? `. ${t.blockedReason}` : ''}`, state: 'bad' }
   }
-  if (!isNext) return { title, state: 'todo' }
-  return { title, sub: t.canRequest ? 'Đủ điều kiện xin giải ngân' : `Còn thiếu: ${t.blockedReason ?? t.unlockCondition}`, state: 'now' }
+  if (!isNext) {
+    return {
+      title,
+      sub: t.milestoneKind === 'MidCycle' && t.midCycleEligibleAt ? `Mở giữa vụ từ ${formatDateTime(t.midCycleEligibleAt)}` : undefined,
+      state: 'todo',
+    }
+  }
+  const midCycleNote = t.milestoneKind === 'MidCycle' && t.midCycleEligibleAt ? ` · Mở từ ${formatDateTime(t.midCycleEligibleAt)}` : ''
+  return { title, sub: t.canRequest ? 'Đủ điều kiện xin giải ngân' : `Còn thiếu: ${t.blockedReason ?? t.unlockCondition}${midCycleNote}`, state: 'now' }
 }
 
 export function MilestoneFlow({ rows, owner, names }: {

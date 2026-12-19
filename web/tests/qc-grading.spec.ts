@@ -1,4 +1,4 @@
-/* Duyệt phân hạng: /qc/phan-hang (buổi đo và con chờ xác nhận lần hai được phân cho tôi) và /qc/phan-hang/:batchCode (hàng chờ của một Lô).
+/* Duyệt phân hạng: /qc/grading (buổi đo và con chờ xác nhận lần hai được phân cho tôi) và /qc/grading/:batchCode (hàng chờ của một Lô).
    Hệ thống chỉ đề xuất size và hạng từ số đo của trạm; Nhân viên kiểm phẩm kiểm cảm quan rồi mới duyệt hạng cuối, giữ lại cho người kiểm
    thứ hai, loại bỏ (kèm ảnh) hoặc nhập số thước kẹp. Con đã duyệt đổi size, hạng ở tab Đã xử lý (kèm ảnh và lý do, tạo phiên bản mới).
    Mỗi thao tác được kiểm tra bằng đúng lời gọi API đã gửi. */
@@ -11,8 +11,8 @@ import {
   mockDecision, mockQc, nearHold, noDevReload, pick, rejected, revised, taskGrading, taskSecondA, valueOf,
 } from './support/qc'
 
-const PAGE = `/qc/phan-hang/${batchGrading.batchCode}`
-const SECOND_PAGE = `/qc/phan-hang/${batchSecond.batchCode}`
+const PAGE = `/qc/grading/${batchGrading.batchCode}`
+const SECOND_PAGE = `/qc/grading/${batchSecond.batchCode}`
 const act = (d: GradeDecisionResponse, action: string) => `/api/grade-decisions/${d.decisionNo}/${action}`
 const now = () => new Date().toISOString()
 
@@ -40,10 +40,10 @@ test.beforeEach(async ({ page, api }) => {
   mockQc(api)
 })
 
-/* ---------- /qc/phan-hang ---------- */
+/* ---------- /qc/grading ---------- */
 
 test('danh sách có buổi đo của tôi và các con chờ tôi xác nhận lần hai, gom theo Lô', async ({ page, api }) => {
-  await page.goto('/qc/phan-hang')
+  await page.goto('/qc/grading')
   const main = page.getByRole('main')
   await expect(main.getByRole('heading', { name: 'Duyệt phân hạng', level: 1 })).toBeVisible()
 
@@ -68,7 +68,7 @@ test('danh sách có buổi đo của tôi và các con chờ tôi xác nhận l
 test('mở Lô khác theo mã: tới hàng chờ của Lô đó; mã không có thì báo lỗi của máy chủ', async ({ page, api }) => {
   // Chưa được phân buổi đo nào vẫn mở được một Lô theo mã để xem lại hoặc đổi hạng con đã duyệt.
   api.get('/api/qc/tasks', [])
-  await page.goto('/qc/phan-hang')
+  await page.goto('/qc/grading')
   const main = page.getByRole('main')
   await expect(main.getByText('Chưa có buổi đo nào được phân cho bạn')).toBeVisible()
 
@@ -82,11 +82,11 @@ test('mở Lô khác theo mã: tới hàng chờ của Lô đó; mã không có 
 
   const missing = { status: 404, detail: 'Không tìm thấy Lô.' }
   for (const path of ['', '/grading', '/grade-decisions']) api.get(`/api/batches/CS-0000-X9${path}`, () => reply(404, missing))
-  await page.goto('/qc/phan-hang')
+  await page.goto('/qc/grading')
   await main.getByText('Mở Lô khác theo mã').click()
   await main.getByLabel('Mã Lô').fill('CS-0000-X9')
   await main.getByLabel('Mã Lô').press('Enter')
-  await expect(page).toHaveURL(/\/qc\/phan-hang\/CS-0000-X9$/)
+  await expect(page).toHaveURL(/\/qc\/grading\/CS-0000-X9$/)
   await expect(main.getByRole('alert')).toContainText('Không tìm thấy Lô.')
 })
 
@@ -119,7 +119,7 @@ test('hàng chờ của Lô: số liệu buổi đo và thẻ con đầu tiên v
 
   const proposal = main.getByText('Đề xuất phân hạng', { exact: true }).locator('..')
   await expect(proposal).toContainText('Size XL')
-  await expect(proposal).toContainText('Đặc cấp')
+  await expect(proposal).toContainText('Đạt')
   await expect(valueOf(main, 'Khối lượng')).toHaveText('372,4 g')
   await expect(valueOf(main, 'Chỉ số C')).toHaveText('0,6754 g/cm³')
   await expect(valueOf(main, 'Dài mai')).toHaveText('8,2 cm')
@@ -146,7 +146,7 @@ test('hàng chờ của Lô: số liệu buổi đo và thẻ con đầu tiên v
     /Chỉ số C.*Tính từ số đo.*0,68 g\/cm³/,
     /AI · đèn trắng.*carapace-seg 0\.3 · 93%.*Giả lập.*Ảnh tốt.*AI đọc được/,
   ])
-  await expect(valueOf(more, 'Theo chỉ số C')).toHaveText('Đặc cấp')
+  await expect(valueOf(more, 'Theo chỉ số C')).toHaveText('Đạt')
   await expect(valueOf(more, 'Cách đo')).toHaveText('Trạm TRAM-01')
   await expect(valueOf(more, 'Lúc nhận')).toHaveText('298 g · Đực')
   await expect(valueOf(more, 'Lô nguồn')).toHaveText('Rạch Gốc, Ngọc Hiển, Cà Mau')
@@ -177,35 +177,34 @@ test('số đo sát ngưỡng: thẻ chỉ ra số nào sát ngưỡng nào; h�
   await expect(valueOf(main, 'Chỉ số C')).toHaveText('0,6396 g/cm³')
   const proposal = main.getByText('Đề xuất phân hạng', { exact: true }).locator('..')
   await expect(proposal).toContainText('Size L')
-  await expect(proposal).toContainText('Cấp 1')
+  await expect(proposal).toContainText('Đạt')
 
-  // Đề xuất Cấp 1 thì không có lựa chọn Đặc cấp: không nâng hạng quá số đo.
+  // Hạng chỉ còn Đạt / Chưa đạt; hạng đề xuất được chọn sẵn.
   await main.getByRole('button', { name: 'Duyệt', exact: true }).click()
   const dialog = page.getByRole('dialog', { name: `Duyệt ${nearHold.crabCode}` })
   const grades = dialog.getByRole('group', { name: 'Hạng cuối' })
   await expect(grades.getByRole('radio')).toHaveCount(2)
-  await expect(grades.getByRole('radio', { name: /Cấp 1/ })).toBeChecked()
-  await expect(grades.getByRole('radio', { name: /Dưới chuẩn/ })).not.toBeChecked()
-  await expect(grades.getByText('Đặc cấp')).toHaveCount(0)
+  await expect(grades.getByRole('radio', { name: /^Đạt/ })).toBeChecked()
+  await expect(grades.getByRole('radio', { name: /Chưa đạt/ })).not.toBeChecked()
 })
 
 test('chỉ số C sát ngưỡng cũng được chỉ ra; bộ quy tắc không còn công bố thì chỉ còn nhãn lý do', async ({ page, api }) => {
-  // 0,6612 cách ngưỡng 0,66 của Đặc cấp chưa tới 2%.
+  // 0,6251 cách mốc chắc thịt 0,62 (Đạt / Chưa đạt) chưa tới 2%.
   const nearC = decision({
     decisionNo: 'GD4L7Y2Z9BHL', crabCode: 'CU7Y2Z9B', sessionNo: 'MS4L7Y2Z9BHL', status: 'Hold', holdReasons: ['NearThreshold'],
-    weightG: 380, carapaceLengthCm: 8.3, cIndex: 0.6612,
+    weightG: 380, carapaceLengthCm: 8.3, cIndex: 0.6251,
   })
   mockDecision(api, nearC)
   api.get(`/api/batches/${batchGrading.batchCode}/grade-decisions`, [nearC])
   await page.goto(PAGE)
   const main = page.getByRole('main')
-  await expect(valueOf(main, 'Chỉ số C · sát ngưỡng 0,66')).toHaveText('0,6612 g/cm³')
+  await expect(valueOf(main, 'Chỉ số C · sát ngưỡng 0,62')).toHaveText('0,6251 g/cm³')
   await expect(valueOf(main, 'Khối lượng')).toHaveText('380 g')
 
   api.get('/api/grading/standards', [])
   await page.reload()
   await expect(main.getByText('Số đo sát ngưỡng')).toBeVisible()
-  await expect(valueOf(main, 'Chỉ số C')).toHaveText('0,6612 g/cm³')
+  await expect(valueOf(main, 'Chỉ số C')).toHaveText('0,6251 g/cm³')
 })
 
 test('con cần thước kẹp: chưa duyệt được; nhập dài mai thì đề xuất được tính lại và trang bám theo đúng con đó', async ({ page, api }) => {
@@ -213,7 +212,7 @@ test('con cần thước kẹp: chưa duyệt được; nhập dài mai thì đ�
   const first: GradeDecisionResponse = { ...caliperHold, createdAt: hoursAgo(1) }
   const remeasured: GradeDecisionResponse = {
     ...first, decisionNo: 'GD7M0N3P5QRT', versionNo: 2, status: 'Draft', holdReasons: [], carapaceLengthCm: 7.8, cIndex: 0.6975,
-    proposedCLevel: 'SPECIAL', proposedGrade: 'SPECIAL', createdAt: now(),
+    proposedCLevel: 'G1', proposedGrade: 'G1', createdAt: now(),
   }
   const queue = liveDecisions(api, [first, draft, nearHold, approved])
   const values = `/api/measurement-sessions/${first.sessionNo}/values`
@@ -284,7 +283,7 @@ test('con cần thước kẹp: chưa duyệt được; nhập dài mai thì đ�
   await expect(main.getByText('Con 3 / 3')).toBeVisible()
   await expect(main.getByText(first.crabCode, { exact: true })).toBeVisible()
   await expect(main.getByText('Đề xuất, chờ duyệt')).toBeVisible()
-  await expect(proposal).toContainText('Đặc cấp')
+  await expect(proposal).toContainText('Đạt')
   await expect(valueOf(main, 'Chỉ số C')).toHaveText('0,6975 g/cm³')
   await expect(valueOf(main, 'Dài mai')).toHaveText('7,8 cm')
   await expect(main.getByRole('button', { name: 'Duyệt', exact: true })).toBeEnabled()
@@ -298,7 +297,7 @@ test('con cần thước kẹp: chưa duyệt được; nhập dài mai thì đ�
 
 test('duyệt đúng hạng đề xuất sau kiểm cảm quan: gửi hạng cuối, con rời hàng chờ sang Đã xử lý', { tag: '@smoke' }, async ({ page, api }) => {
   const queue = liveDecisions(api)
-  api.post(act(draft, 'approve'), () => queue.replace({ ...approvedFrom(draft), specCode: 'FAT-XL-SPECIAL', sensoryNote: 'Mai cứng, yếm chắc' }))
+  api.post(act(draft, 'approve'), () => queue.replace({ ...approvedFrom(draft), specCode: 'FAT-XL-G1', sensoryNote: 'Mai cứng, yếm chắc' }))
   await page.goto(PAGE)
   const main = page.getByRole('main')
   await main.getByRole('button', { name: 'Duyệt', exact: true }).click()
@@ -306,8 +305,8 @@ test('duyệt đúng hạng đề xuất sau kiểm cảm quan: gửi hạng cu�
   // Size lấy theo cân, không đổi ở bước này; hạng đề xuất được chọn sẵn.
   await expect(dialog).toContainText('Size XL')
   const grades = dialog.getByRole('group', { name: 'Hạng cuối' })
-  await expect(grades.getByRole('radio')).toHaveCount(3)
-  await expect(grades.getByRole('radio', { name: /Đặc cấp/ })).toBeChecked()
+  await expect(grades.getByRole('radio')).toHaveCount(2)
+  await expect(grades.getByRole('radio', { name: /^Đạt/ })).toBeChecked()
   await expect(grades.getByText('Đề xuất', { exact: true })).toBeVisible()
   await expect(dialog.getByLabel('Lý do hạ hạng')).toHaveCount(0)
   await dialog.getByText('Ghi chú cảm quan').click()
@@ -315,9 +314,9 @@ test('duyệt đúng hạng đề xuất sau kiểm cảm quan: gửi hạng cu�
   expect(api.writes()).toEqual([])
 
   await dialog.getByRole('button', { name: 'Duyệt hạng' }).click()
-  await expect(page.getByRole('status').filter({ hasText: `Đã duyệt ${draft.crabCode}: Size XL · Đặc cấp.` })).toBeVisible()
+  await expect(page.getByRole('status').filter({ hasText: `Đã duyệt ${draft.crabCode}: Size XL · Đạt.` })).toBeVisible()
   await expect(dialog).toHaveCount(0)
-  const body: ApproveDecisionRequest = { finalGrade: 'SPECIAL', sensoryNote: 'Mai cứng, yếm chắc', reason: null }
+  const body: ApproveDecisionRequest = { finalGrade: 'G1', sensoryNote: 'Mai cứng, yếm chắc', reason: null }
   expect(api.sent('POST', act(draft, 'approve')).map((c) => c.body)).toEqual([body])
   expect(api.writes()).toEqual([`POST ${act(draft, 'approve')}`])
 
@@ -326,10 +325,10 @@ test('duyệt đúng hạng đề xuất sau kiểm cảm quan: gửi hạng cu�
   await expect(main.getByText(nearHold.crabCode, { exact: true })).toBeVisible()
   await main.getByRole('tab', { name: /Đã xử lý/ }).click()
   await expect(main.getByRole('button', { name: /^CU/ })).toHaveCount(5)
-  await expect(main.getByRole('button', { name: /^CU/ }).first()).toHaveText(new RegExp(`${draft.crabCode}.*372,4 g.*Size XL.*Đặc cấp`))
+  await expect(main.getByRole('button', { name: /^CU/ }).first()).toHaveText(new RegExp(`${draft.crabCode}.*372,4 g.*Size XL.*Đạt`))
 })
 
-test('hạ hạng so với đề xuất phải ghi lý do; chọn Dưới chuẩn thì báo cua rời quy cách đặt trước', async ({ page, api }) => {
+test('hạ hạng so với đề xuất phải ghi lý do; chọn Chưa đạt thì báo cua rời quy cách đặt trước', async ({ page, api }) => {
   const queue = liveDecisions(api)
   api.post(act(draft, 'approve'), () => queue.replace({ ...approvedFrom(draft, 'BELOW'), isSubstandard: true, reason: 'Bóp yếm thấy óp' }))
   await page.goto(PAGE)
@@ -338,27 +337,25 @@ test('hạ hạng so với đề xuất phải ghi lý do; chọn Dưới chuẩ
   const dialog = page.getByRole('dialog', { name: `Duyệt ${draft.crabCode}` })
   const submit = dialog.getByRole('button', { name: 'Duyệt hạng' })
 
-  await pick(dialog, 'Hạng cuối', 'Cấp 1')
-  await expect(dialog.getByLabel('Lý do hạ hạng')).toBeVisible()
-  await expect(submit).toBeDisabled()
   await expect(dialog.getByText('Cua dưới chuẩn, không vào quy cách đặt trước.')).toHaveCount(0)
+  await pick(dialog, 'Hạng cuối', 'Chưa đạt')
+  await expect(dialog.getByLabel('Lý do hạ hạng')).toBeVisible()
+  await expect(dialog.getByText('Cua dưới chuẩn, không vào quy cách đặt trước.')).toBeVisible()
+  await expect(submit).toBeDisabled()
   await dialog.getByLabel('Lý do hạ hạng').fill('   ')
   await expect(submit).toBeDisabled()
-
-  await pick(dialog, 'Hạng cuối', 'Dưới chuẩn')
-  await expect(dialog.getByText('Cua dưới chuẩn, không vào quy cách đặt trước.')).toBeVisible()
   await dialog.getByLabel('Lý do hạ hạng').fill('Bóp yếm thấy óp')
   await submit.click()
-  await expect(page.getByRole('status').filter({ hasText: `Đã duyệt ${draft.crabCode}: Size XL · Dưới chuẩn.` })).toBeVisible()
+  await expect(page.getByRole('status').filter({ hasText: `Đã duyệt ${draft.crabCode}: Size XL · Chưa đạt.` })).toBeVisible()
   const body: ApproveDecisionRequest = { finalGrade: 'BELOW', sensoryNote: null, reason: 'Bóp yếm thấy óp' }
   expect(api.sent('POST', act(draft, 'approve')).map((c) => c.body)).toEqual([body])
 
   // Chọn lại đúng hạng đề xuất thì ô lý do biến mất.
   await main.getByRole('button', { name: 'Duyệt', exact: true }).click()
   const next = page.getByRole('dialog', { name: `Duyệt ${nearHold.crabCode}` })
-  await pick(next, 'Hạng cuối', 'Dưới chuẩn')
+  await pick(next, 'Hạng cuối', 'Chưa đạt')
   await expect(next.getByLabel('Lý do hạ hạng')).toBeVisible()
-  await pick(next, 'Hạng cuối', 'Cấp 1')
+  await pick(next, 'Hạng cuối', 'Đạt')
   await expect(next.getByLabel('Lý do hạ hạng')).toHaveCount(0)
   await expect(next.getByRole('button', { name: 'Duyệt hạng' })).toBeEnabled()
 })
@@ -372,7 +369,7 @@ test('chưa có hạng đề xuất (chờ kiểm cảm quan): người kiểm t
   mockDecision(api, pending)
   api.get('/api/qc/tasks', [{ ...taskGrading, batchCode: batchSecond.batchCode }])
   const queue = liveDecisions(api, [pending], batchSecond.batchCode)
-  api.post(act(pending, 'approve'), () => queue.replace({ ...approvedFrom(pending, 'G1'), roeAssessment: 'Low', specCode: 'ROE-XL-G1', sensoryNote: 'Gạch đầy, soi đỏ kín mép' }))
+  api.post(act(pending, 'approve'), () => queue.replace({ ...approvedFrom(pending, 'G1'), roeAssessment: 'High', specCode: 'ROE-XL-G1', sensoryNote: 'Gạch đầy, soi đỏ kín mép' }))
   await page.goto(SECOND_PAGE)
   const main = page.getByRole('main')
   await expect(main.getByText(pending.crabCode, { exact: true })).toBeVisible()
@@ -384,26 +381,30 @@ test('chưa có hạng đề xuất (chờ kiểm cảm quan): người kiểm t
   await main.getByRole('button', { name: 'Duyệt', exact: true }).click()
   const dialog = page.getByRole('dialog', { name: `Duyệt ${pending.crabCode}` })
   const grades = dialog.getByRole('group', { name: 'Hạng cuối' })
-  // Cả ba hạng đều chọn được, chưa hạng nào được chọn sẵn và không ô nào mang chữ "Đề xuất".
-  await expect(grades.getByRole('radio')).toHaveCount(3)
+  // Cả hai hạng đều chọn được, chưa hạng nào được chọn sẵn và không ô nào mang chữ "Đề xuất".
+  await expect(grades.getByRole('radio')).toHaveCount(2)
   await expect(grades.getByRole('radio', { checked: true })).toHaveCount(0)
   await expect(grades.getByText('Đề xuất', { exact: true })).toHaveCount(0)
   const submit = dialog.getByRole('button', { name: 'Duyệt hạng' })
   await expect(submit).toBeDisabled()
 
-  await pick(dialog, 'Hạng cuối', 'Cấp 1')
+  await pick(dialog, 'Hạng cuối', 'Đạt')
   // Lô cua gạch bắt buộc QC phán quyết gạch trước khi duyệt.
   await expect(submit).toBeDisabled()
+  // Gạch ít tính là không có gạch: chỉ còn Chưa đạt.
   await pick(dialog, 'Phán quyết gạch cua (QC)', 'Gạch ít')
+  await expect(grades.getByRole('radio')).toHaveCount(1)
+  await expect(grades.getByText('Đạt', { exact: true })).toHaveCount(0)
+  await pick(dialog, 'Phán quyết gạch cua (QC)', 'Gạch nhiều (Đầy)')
   await expect(grades.getByRole('radio')).toHaveCount(2)
-  await expect(grades.getByText('Đặc cấp')).toHaveCount(0)
+  await pick(dialog, 'Hạng cuối', 'Đạt')
   // Không có đề xuất để so nên không đòi lý do hạ hạng.
   await expect(dialog.getByLabel('Lý do hạ hạng')).toHaveCount(0)
   await dialog.getByText('Ghi chú cảm quan').click()
   await dialog.getByLabel('Ghi chú cảm quan').fill('Gạch đầy, soi đỏ kín mép')
   await submit.click()
-  await expect(page.getByRole('status').filter({ hasText: `Đã duyệt ${pending.crabCode}: Size XL · Cấp 1.` })).toBeVisible()
-  const body: ApproveDecisionRequest = { finalGrade: 'G1', roeAssessment: 'Low', sensoryNote: 'Gạch đầy, soi đỏ kín mép', reason: null }
+  await expect(page.getByRole('status').filter({ hasText: `Đã duyệt ${pending.crabCode}: Size XL · Đạt.` })).toBeVisible()
+  const body: ApproveDecisionRequest = { finalGrade: 'G1', roeAssessment: 'High', sensoryNote: 'Gạch đầy, soi đỏ kín mép', reason: null }
   expect(api.sent('POST', act(pending, 'approve')).map((c) => c.body)).toEqual([body])
   await expect(main.getByText('Không có con nào chờ duyệt')).toBeVisible()
 })
@@ -411,12 +412,12 @@ test('chưa có hạng đề xuất (chờ kiểm cảm quan): người kiểm t
 test('lô cua gạch: QC bắt buộc phán quyết gạch theo thang khoa học Fishes/Animals 2026 và trần hạng tự khớp', async ({ page, api }) => {
   const roeDraft = decision({
     decisionNo: 'GD9Z3A6B9CDE', crabCode: 'CU3A6B9C', sessionNo: 'MS9Z3A6B9CDE', batchCode: batchSecond.batchCode, status: 'Draft',
-    weightG: 375, carapaceLengthCm: 8.3, cIndex: null, edgeBandMm: 1.5, proposedSize: 'XL', proposedCLevel: null, proposedSensory: 'SPECIAL', proposedGrade: 'SPECIAL',
+    weightG: 375, carapaceLengthCm: 8.3, cIndex: null, edgeBandMm: 1.5, proposedSize: 'XL', proposedCLevel: null, proposedSensory: 'G1', proposedGrade: 'G1',
   })
   mockDecision(api, roeDraft)
   api.get('/api/qc/tasks', [{ ...taskGrading, batchCode: batchSecond.batchCode }])
   const queue = liveDecisions(api, [roeDraft], batchSecond.batchCode)
-  api.post(act(roeDraft, 'approve'), () => queue.replace({ ...approvedFrom(roeDraft, 'SPECIAL'), roeAssessment: 'High', specCode: 'ROE-XL-SPECIAL' }))
+  api.post(act(roeDraft, 'approve'), () => queue.replace({ ...approvedFrom(roeDraft, 'G1'), roeAssessment: 'High', specCode: 'ROE-XL-G1' }))
 
   await page.goto(SECOND_PAGE)
   const main = page.getByRole('main')
@@ -431,27 +432,27 @@ test('lô cua gạch: QC bắt buộc phán quyết gạch theo thang khoa học
   await expect(dialog).toContainText('10.3390/fishes11070388')
   await expect(dialog).toContainText('10.3390/ani16223674')
 
-  // Chọn Không có gạch (Gđ I–II) → trần hạng tự ép xuống Dưới chuẩn, đòi lý do hạ hạng.
+  // Chọn Không có gạch (Gđ I–II) → trần hạng tự ép xuống Chưa đạt, đòi lý do hạ hạng.
   await pick(dialog, 'Phán quyết gạch cua (QC)', 'Không có gạch')
   await expect(grades.getByRole('radio')).toHaveCount(1)
-  await expect(grades.getByRole('radio', { name: /Dưới chuẩn/ })).toBeChecked()
+  await expect(grades.getByRole('radio', { name: /Chưa đạt/ })).toBeChecked()
   await expect(dialog.getByLabel('Lý do hạ hạng')).toBeVisible()
   await expect(submit).toBeDisabled()
 
-  // Chọn Gạch ít (Gđ III–IV) → tối đa Cấp 1, không có Đặc cấp.
+  // Chọn Gạch ít (Gđ III–IV) → vẫn tính là không có gạch: chỉ Chưa đạt.
   await pick(dialog, 'Phán quyết gạch cua (QC)', 'Gạch ít')
-  await expect(grades.getByRole('radio')).toHaveCount(2)
-  await expect(grades.getByText('Đặc cấp')).toHaveCount(0)
+  await expect(grades.getByRole('radio')).toHaveCount(1)
+  await expect(grades.getByText('Đạt', { exact: true })).toHaveCount(0)
 
-  // Chọn Gạch nhiều (Gđ V) → mở lại Đặc cấp và duyệt thành công.
+  // Chọn Gạch nhiều (Gđ V) → có gạch, mở lại Đạt và duyệt thành công.
   await pick(dialog, 'Phán quyết gạch cua (QC)', 'Gạch nhiều (Đầy)')
-  await expect(grades.getByRole('radio')).toHaveCount(3)
-  await pick(dialog, 'Hạng cuối', 'Đặc cấp')
+  await expect(grades.getByRole('radio')).toHaveCount(2)
+  await pick(dialog, 'Hạng cuối', 'Đạt')
   await expect(submit).toBeEnabled()
   await submit.click()
-  await expect(page.getByRole('status').filter({ hasText: `Đã duyệt ${roeDraft.crabCode}: Size XL · Đặc cấp.` })).toBeVisible()
+  await expect(page.getByRole('status').filter({ hasText: `Đã duyệt ${roeDraft.crabCode}: Size XL · Đạt.` })).toBeVisible()
   expect(api.sent('POST', act(roeDraft, 'approve')).map((c) => c.body)).toEqual([
-    { finalGrade: 'SPECIAL', roeAssessment: 'High', sensoryNote: null, reason: null },
+    { finalGrade: 'G1', roeAssessment: 'High', sensoryNote: null, reason: null },
   ])
 
   await main.getByRole('tab', { name: /Đã xử lý/ }).click()
@@ -542,7 +543,7 @@ test('máy chủ từ chối thao tác thì lý do hiện ngay trong hộp, khô
 test('xác nhận lần hai: phải xác nhận giữ trước, sau đó mới duyệt hoặc loại con bị người kiểm khác giữ lại', async ({ page, api }) => {
   const queue = liveDecisions(api, [heldA, heldB], batchSecond.batchCode)
   api.post(act(heldA, 'confirm-hold'), () => queue.replace({ ...heldA, secondQcId: ME, secondConfirmedAt: now() }))
-  api.post(act(heldA, 'approve'), () => queue.replace({ ...approvedFrom(heldA), roeAssessment: 'High', specCode: 'ROE-XL-SPECIAL' }))
+  api.post(act(heldA, 'approve'), () => queue.replace({ ...approvedFrom(heldA), roeAssessment: 'High', specCode: 'ROE-XL-G1' }))
   await page.goto(SECOND_PAGE)
   const main = page.getByRole('main')
   await expect(main.getByRole('heading', { name: batchSecond.title, level: 1 })).toBeVisible()
@@ -573,8 +574,8 @@ test('xác nhận lần hai: phải xác nhận giữ trước, sau đó mới d
   const approveDialog = page.getByRole('dialog', { name: `Duyệt ${heldA.crabCode}` })
   await pick(approveDialog, 'Phán quyết gạch cua (QC)', 'Gạch nhiều (Đầy)')
   await approveDialog.getByRole('button', { name: 'Duyệt hạng' }).click()
-  await expect(page.getByRole('status').filter({ hasText: `Đã duyệt ${heldA.crabCode}: Size XL · Đặc cấp.` })).toBeVisible()
-  const body: ApproveDecisionRequest = { finalGrade: 'SPECIAL', roeAssessment: 'High', sensoryNote: null, reason: null }
+  await expect(page.getByRole('status').filter({ hasText: `Đã duyệt ${heldA.crabCode}: Size XL · Đạt.` })).toBeVisible()
+  const body: ApproveDecisionRequest = { finalGrade: 'G1', roeAssessment: 'High', sensoryNote: null, reason: null }
   expect(api.sent('POST', act(heldA, 'approve')).map((c) => c.body)).toEqual([body])
   expect(api.writes()).toEqual([`POST ${act(heldA, 'confirm-hold')}`, `POST ${act(heldA, 'approve')}`])
 
@@ -626,10 +627,10 @@ test('được phân xác nhận lần hai ngay trong Lô mình đang đo thì t
 /* ---------- tab Đã xử lý: xem lại, đổi size hoặc hạng, loại bỏ con đã duyệt ---------- */
 
 test('tab Đã xử lý liệt kê quyết định đã chốt, mới nhất trước, kèm số con theo quy cách', async ({ page, api }) => {
-  // Thêm một con nhẹ hơn size M: đã duyệt Đặc cấp theo chỉ số C nhưng ngoài cỡ nên là cua dưới chuẩn.
+  // Thêm một con nhẹ hơn size M: đã duyệt Đạt theo chỉ số C nhưng ngoài cỡ nên là cua dưới chuẩn.
   const outOfSize = decision({
     decisionNo: 'GD8Q1R4S7TUW', crabCode: 'CU1R4S7T', sessionNo: 'MS8Q1R4S7TUW', status: 'Approved', weightG: 186, carapaceLengthCm: 6.5, cIndex: 0.6773,
-    proposedSize: 'OUT', finalSize: 'OUT', finalGrade: 'SPECIAL', specCode: 'FAT-OUT-G1', isSubstandard: true, liveStatus: 'Alive', foodSafety: 'Pass',
+    proposedSize: 'OUT', finalSize: 'OUT', finalGrade: 'G1', specCode: 'FAT-OUT-G1', isSubstandard: true, liveStatus: 'Alive', foodSafety: 'Pass',
     decidedBy: ME, decidedAt: hoursAgo(5),
   })
   api.get(`/api/batches/${batchGrading.batchCode}/grade-decisions`, [...decisions, outOfSize])
@@ -638,19 +639,20 @@ test('tab Đã xử lý liệt kê quyết định đã chốt, mới nhất tr�
   await main.getByRole('tab', { name: /Đã xử lý/ }).click()
   const rows = main.getByRole('button', { name: /^CU/ })
   await expect(rows).toHaveText([
-    new RegExp(`${approved.crabCode}.*388 g.*Size XL.*Đặc cấp`),
-    new RegExp(`${revised.crabCode}.*342 g · phiên bản 2.*Size L.*Cấp 1`),
-    new RegExp(`${approvedBelow.crabCode}.*262 g.*Size M.*Dưới chuẩn`),
+    new RegExp(`${approved.crabCode}.*388 g.*Size XL.*Đạt`),
+    new RegExp(`${revised.crabCode}.*342 g · phiên bản 2.*Size L.*Chưa đạt`),
+    new RegExp(`${approvedBelow.crabCode}.*262 g.*Size M.*Chưa đạt`),
     new RegExp(`${rejected.crabCode}.*355 g.*Loại bỏ`),
-    new RegExp(`${outOfSize.crabCode}.*186 g.*Ngoài cỡ.*Đặc cấp.*Dưới chuẩn`),
+    new RegExp(`${outOfSize.crabCode}.*186 g.*Ngoài cỡ.*Đạt.*Dưới chuẩn`),
   ])
-  // Con hạng Dưới chuẩn chỉ mang một nhãn "Dưới chuẩn", không lặp hai lần.
-  await expect(rows.nth(2).getByText('Dưới chuẩn')).toHaveCount(1)
+  // Con hạng Chưa đạt chỉ mang nhãn "Chưa đạt", không thêm nhãn "Dưới chuẩn".
+  await expect(rows.nth(2).getByText('Chưa đạt')).toHaveCount(1)
+  await expect(rows.nth(2).getByText('Dưới chuẩn')).toHaveCount(0)
   // Thẻ của con đang chờ và các nút duyệt không còn ở tab này.
   await expect(main.getByRole('button', { name: 'Duyệt', exact: true })).toHaveCount(0)
 
   await main.getByText('Theo quy cách').click()
-  await expect(main.getByRole('group').filter({ hasText: 'Theo quy cách' }).getByRole('listitem')).toHaveText([/Size XL · Đặc cấp.*1 con/, /Size L · Cấp 1.*1 con/])
+  await expect(main.getByRole('group').filter({ hasText: 'Theo quy cách' }).getByRole('listitem')).toHaveText([/Size XL · Đạt.*1 con/])
 })
 
 test('xem lại một con đã xử lý: phiên bản hiện hành với lý do và ảnh, phiên bản trước nằm trong phần gấp lại', async ({ page, api }) => {
@@ -663,13 +665,12 @@ test('xem lại một con đã xử lý: phiên bản hiện hành với lý do 
   const current = main.getByRole('article').first()
   await expect(current).toContainText('Phiên bản 2')
   await expect(current).toContainText('Size L')
-  await expect(current).toContainText('Cấp 1')
+  await expect(current).toContainText('Chưa đạt')
   await expect(current.getByText('Yếm mềm khi bóp lại')).toBeVisible()
   await expect(current.getByRole('img', { name: `Ảnh quyết định phiên bản 2 của ${revised.crabCode}` })).toBeVisible()
   expect(api.sent('GET', `/api/grade-decisions/${revised.decisionNo}/photo`).map((c) => c.auth)).toEqual([`Bearer ${TOKEN}`])
   await current.getByText('Chi tiết').click()
-  await expect(valueOf(current, 'Đề xuất')).toHaveText('Size L · Đặc cấp')
-  await expect(valueOf(current, 'Quy cách')).toHaveText('FAT-L-G1')
+  await expect(valueOf(current, 'Đề xuất')).toHaveText('Size L · Đạt')
   await expect(valueOf(current, 'Khối lượng')).toHaveText('342 g')
   await expect(valueOf(current, 'Chỉ số C')).toHaveText('0,6936')
   await expect(valueOf(current, 'Tình trạng')).toHaveText('Còn sống, khoẻ')
@@ -698,7 +699,7 @@ test('xem lại một con đã xử lý: phiên bản hiện hành với lý do 
 test('đổi hạng con đã duyệt: chỉ chọn được size, hạng không vượt số đo; gửi multipart kèm lý do và ảnh, tạo phiên bản mới', async ({ page, api }) => {
   const queue = liveDecisions(api)
   const next: GradeDecisionResponse = {
-    ...approved, decisionNo: 'GD5N8P1Q4RSU', versionNo: 2, finalGrade: 'G1', specCode: 'FAT-XL-G1', sensoryNote: null, reason: 'Khách soi lại thấy yếm mềm',
+    ...approved, decisionNo: 'GD5N8P1Q4RSU', versionNo: 2, finalGrade: 'BELOW', specCode: null, isSubstandard: true, sensoryNote: null, reason: 'Khách soi lại thấy yếm mềm',
     hasPhoto: true, decidedAt: now(), createdAt: now(),
   }
   let history: GradeDecisionResponse[] = [approved]
@@ -715,13 +716,13 @@ test('đổi hạng con đã duyệt: chỉ chọn được size, hạng không 
   await main.getByRole('button', { name: new RegExp(approved.crabCode) }).click()
   await main.getByRole('button', { name: 'Đổi size, hạng' }).click()
   const dialog = page.getByRole('dialog', { name: `Đổi hạng ${approved.crabCode}` })
-  await expect(dialog).toContainText('Hiện tại: Size XL · Đặc cấp')
+  await expect(dialog).toContainText('Hiện tại: Size XL · Đạt')
   const size = dialog.getByLabel('Size')
   const grade = dialog.getByLabel('Hạng')
   await expect(size).toHaveValue('XL')
-  await expect(grade).toHaveValue('SPECIAL')
+  await expect(grade).toHaveValue('G1')
   await expect(size.getByRole('option')).toHaveText(['Size XL', 'Size L', 'Size M', 'Ngoài cỡ'])
-  await expect(grade.getByRole('option')).toHaveText(['Đặc cấp', 'Cấp 1', 'Dưới chuẩn'])
+  await expect(grade.getByRole('option')).toHaveText(['Đạt', 'Chưa đạt'])
 
   // Chưa đổi gì, thiếu lý do hoặc thiếu ảnh thì chưa lưu được.
   const save = dialog.getByRole('button', { name: 'Lưu' })
@@ -734,22 +735,23 @@ test('đổi hạng con đã duyệt: chỉ chọn được size, hạng không 
   await size.selectOption({ label: 'Ngoài cỡ' })
   await expect(dialog.getByText('Cua dưới chuẩn, rời quy cách đặt trước.')).toBeVisible()
   await size.selectOption({ label: 'Size XL' })
-  await grade.selectOption({ label: 'Cấp 1' })
   await expect(dialog.getByText('Cua dưới chuẩn, rời quy cách đặt trước.')).toHaveCount(0)
+  await grade.selectOption({ label: 'Chưa đạt' })
+  await expect(dialog.getByText('Cua dưới chuẩn, rời quy cách đặt trước.')).toBeVisible()
   expect(api.writes()).toEqual([])
   await save.click()
-  await expect(page.getByRole('status').filter({ hasText: `Đã đổi ${approved.crabCode} thành Size XL · Cấp 1.` })).toBeVisible()
+  await expect(page.getByRole('status').filter({ hasText: `Đã đổi ${approved.crabCode} thành Size XL · Chưa đạt.` })).toBeVisible()
   await expect(dialog).toHaveCount(0)
 
   const [sent] = api.sent('POST', act(approved, 'revise'))
   expect(sent.multipart).toBe(true)
-  expect(sent.body).toEqual({ FinalSize: 'XL', FinalGrade: 'G1', Reason: 'Khách soi lại thấy yếm mềm', Photo: 'file:can-cu.png' })
+  expect(sent.body).toEqual({ FinalSize: 'XL', FinalGrade: 'BELOW', Reason: 'Khách soi lại thấy yếm mềm', Photo: 'file:can-cu.png' })
   expect(api.writes()).toEqual([`POST ${act(approved, 'revise')}`])
 
   // Quyết định cũ được giữ làm phiên bản trước; phiên bản mới mang lý do và ảnh.
   const current = main.getByRole('article').first()
   await expect(current).toContainText('Phiên bản 2')
-  await expect(current).toContainText('Cấp 1')
+  await expect(current).toContainText('Chưa đạt')
   await expect(current.getByText('Khách soi lại thấy yếm mềm')).toBeVisible()
   await expect(current.getByRole('img', { name: `Ảnh quyết định phiên bản 2 của ${approved.crabCode}` })).toBeVisible()
   await main.getByText('Phiên bản trước').click()
@@ -769,7 +771,7 @@ test('con đo ra size L thì không đổi lên được XL; loại bỏ con đ�
 
   await main.getByRole('button', { name: 'Đổi size, hạng' }).click()
   const revise = page.getByRole('dialog', { name: `Đổi hạng ${revised.crabCode}` })
-  await expect(revise).toContainText('Hiện tại: Size L · Cấp 1')
+  await expect(revise).toContainText('Hiện tại: Size L · Chưa đạt')
   await expect(revise.getByLabel('Size').getByRole('option')).toHaveText(['Size L', 'Size M', 'Ngoài cỡ'])
   await revise.getByText('Đóng', { exact: true }).click()
 

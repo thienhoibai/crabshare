@@ -16,6 +16,8 @@ class SiteVisitReport {
     required this.crabsSeen,
     required this.findings,
     this.distanceToFarmM,
+    this.visitPurpose,
+    this.visitOutcome,
   });
   final String reportNo;
   final String batchCode;
@@ -24,6 +26,8 @@ class SiteVisitReport {
   final List<String> boxCodes;
   final int crabsSeen;
   final String findings;
+  final String? visitPurpose;
+  final String? visitOutcome;
 
   factory SiteVisitReport.fromJson(Json j) => SiteVisitReport(
     reportNo: str(j, 'reportNo'),
@@ -33,6 +37,8 @@ class SiteVisitReport {
     boxCodes: [for (final c in (j['boxCodes'] as List?) ?? const []) c.toString()],
     crabsSeen: intOf(j, 'crabsSeen'),
     findings: str(j, 'findings'),
+    visitPurpose: strOrNull(j, 'visitPurpose'),
+    visitOutcome: strOrNull(j, 'visitOutcome'),
   );
 }
 

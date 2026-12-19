@@ -53,8 +53,13 @@ public sealed class DeliveryController(DeliveryService delivery) : ControllerBas
     [EndpointSummary("Khách xác nhận nghiệm thu: tiền hàng, trừ cọc, phần còn lại qua VietQR, hoá đơn đợt (BR-166 – BR-171)")]
     public async Task<ActionResult<ShipmentResponse>> Confirm(string shipmentNo, CancellationToken ct) => Ok(await delivery.ConfirmAcceptanceAsync(shipmentNo, ct));
 
+    [HttpPost("api/shipments/{shipmentNo}/excluded-crabs/resolve")]
+    [EndpointSummary("Người nuôi đối soát cua bị trả hoặc thiếu sau khi chốt chuyến: về lại trại (Returned) hoặc chết/mất khi vận chuyển (Lost)")]
+    public async Task<ActionResult<ShipmentResponse>> ResolveExcludedCrabs(string shipmentNo, ResolveExcludedCrabsRequest req, CancellationToken ct)
+        => Ok(await delivery.ResolveExcludedCrabsAsync(shipmentNo, req, ct));
+
     [HttpPost("api/shipments/{shipmentNo}/acceptance/refuse")]
-    [EndpointSummary("Khách từ chối nhận: mất cọc, cua quay về để bán lại (BR-169)")]
+    [EndpointSummary("Khách từ chối nhận: mất cọc, cua trên chuyến quay về để bán lại (BR-169)")]
     public async Task<ActionResult<ShipmentResponse>> Refuse(string shipmentNo, RefuseDeliveryRequest req, CancellationToken ct)
         => Ok(await delivery.RefuseAsync(shipmentNo, req, ct));
 

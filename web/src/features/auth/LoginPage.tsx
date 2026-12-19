@@ -197,7 +197,7 @@ export default function LoginPage() {
             onChange={(e) => { setPassword(e.target.value); setErrors((current) => ({ ...current, password: undefined })) }} />
         </Field>
         <div className="auth-forgot-row">
-          <Link className="auth-forgot-link" to={email.trim() ? `/quen-mat-khau?email=${encodeURIComponent(email.trim())}` : '/quen-mat-khau'}>
+          <Link className="auth-forgot-link" to={email.trim() ? `/forgot-password?email=${encodeURIComponent(email.trim())}` : '/forgot-password'}>
             Quên mật khẩu?
           </Link>
         </div>

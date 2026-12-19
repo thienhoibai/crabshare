@@ -1,4 +1,4 @@
-/* Đăng ký hộ nuôi (/dang-ky-ho-nuoi) và duyệt hồ sơ hộ nuôi (/admin/operators):
+/* Đăng ký hộ nuôi (/register-operator) và duyệt hồ sơ hộ nuôi (/admin/operators):
    - Tạo hồ sơ nháp tự làm mới JWT (/api/auth/refresh) thay vì bắt đăng xuất/đăng nhập lại.
    - Hộp thoại Gửi hồ sơ xét duyệt hoạt động (không bị nested form).
    - Nháp có thể thiếu ghim. Trước khi gửi xét duyệt phải xác nhận vị trí trại.
@@ -40,16 +40,17 @@ test('loại hình hộ nuôi 2 lựa chọn, quy tắc 2026 MST/MSDN, hướng 
     app = { ...draftApp, ...body }
     return app
   })
+  const customer = userOf('Customer')
   api.post('/api/auth/refresh', () => ({
     accessToken: 'refreshed-operator-token',
     expiresAt: '2099-01-01T00:00:00Z',
-    user: userOf('OperatorMember', { email: 'customer@test.local', operatorId: 21 }),
+    user: { ...customer, roles: ['Customer', 'OperatorMember'], operatorId: 21 },
   }))
   api.get('/api/me/sites', [])
   api.get('/api/me/party/documents', [])
   api.get('/api/me/related-parties', [])
-  await signIn(page, 'Customer')
-  await page.goto('/dang-ky-ho-nuoi')
+  await signIn(page, customer)
+  await page.goto('/register-operator')
 
   await expect(page.getByLabel('Tên hộ kinh doanh')).toBeVisible({ timeout: 20_000 })
   await expect(page.getByRole('radio')).toHaveCount(2)
@@ -180,10 +181,11 @@ test('đăng ký hộ nuôi: tạo nháp tự làm mới phiên, gửi xét duy�
     app = { ...(app ?? draftApp), ...body }
     return app
   })
+  const customer = userOf('Customer')
   api.post('/api/auth/refresh', () => ({
     accessToken: 'refreshed-operator-token',
     expiresAt: '2099-01-01T00:00:00Z',
-    user: userOf('OperatorMember', { email: 'customer@test.local', operatorId: 21 }),
+    user: { ...customer, roles: ['Customer', 'OperatorMember'], operatorId: 21 },
   }))
   api.post('/api/operators/me/submit', () => {
     app = { ...(app ?? draftApp), hasFarmPhoto: true, status: 'Submitted', submittedAt: '2026-11-28T06:00:00Z', canEdit: false, canSubmit: false }
@@ -216,8 +218,8 @@ test('đăng ký hộ nuôi: tạo nháp tự làm mới phiên, gửi xét duy�
     return reply(201, created)
   })
 
-  await signIn(page, 'Customer')
-  await page.goto('/dang-ky-ho-nuoi')
+  await signIn(page, customer)
+  await page.goto('/register-operator')
 
   await page.getByLabel('Tên hộ kinh doanh').fill(draftApp.legalName)
   await page.getByLabel(/Mã số thuế \/ Số CCCD chủ hộ \(12 chữ số\)/).fill(draftApp.taxCode)
@@ -504,7 +506,7 @@ test('hộ nuôi tạm dừng gửi kháng nghị và Admin khôi phục trên /
   expect(api.sent('POST', '/api/admin/operators/21/reinstate').map((c) => c.body)).toEqual([{ reason: 'Đã kiểm tra hồ sơ khắc phục.' }])
 })
 
-test('điền mới trên /dang-ky-ho-nuoi bấm Gửi hồ sơ xét duyệt lần đầu mở ngay hộp xác nhận và chuyển sang /operator', async ({ page, api }) => {
+test('điền mới trên /register-operator bấm Gửi hồ sơ xét duyệt lần đầu mở ngay hộp xác nhận và chuyển sang /operator', async ({ page, api }) => {
   let app: OperatorResponse | null = null
   let docs: { documentId: number; docType: string; contentType: string; note: null; uploadedAt: string }[] = []
   api.get('/api/operators/me', () => app ?? reply(404, { status: 404, detail: 'Chưa có hồ sơ hộ nuôi.' }))
@@ -530,18 +532,19 @@ test('điền mới trên /dang-ky-ho-nuoi bấm Gửi hồ sơ xét duyệt l�
     app = { ...(app ?? draftApp), hasFarmPhoto: true, status: 'Submitted', submittedAt: '2026-12-05T10:01:00Z', canEdit: false, canSubmit: false }
     return app
   })
+  const customer = userOf('Customer')
   api.post('/api/auth/refresh', () => ({
     accessToken: 'refreshed-operator-token',
     expiresAt: '2099-01-01T00:00:00Z',
-    user: userOf('OperatorMember', { email: 'customer@test.local', operatorId: 21 }),
+    user: { ...customer, roles: ['Customer', 'OperatorMember'], operatorId: 21 },
   }))
 
   await page.route('https://tile.openstreetmap.org/**', (route) => route.fulfill({ status: 204 }))
   await page.context().grantPermissions(['geolocation'])
   await page.context().setGeolocation({ latitude: 8.76, longitude: 105.00 })
 
-  await signIn(page, 'Customer')
-  await page.goto('/dang-ky-ho-nuoi')
+  await signIn(page, customer)
+  await page.goto('/register-operator')
 
   await page.getByLabel('Tên hộ kinh doanh').fill('Hộ kinh doanh Viên Nuôi Cua')
   await page.getByLabel(/Mã số thuế \/ Số CCCD chủ hộ \(12 chữ số\)/).fill('099000000099')
@@ -628,7 +631,7 @@ test('gửi hồ sơ xét duyệt: giữ trạng thái đang gửi suốt lúc t
   await page.context().setGeolocation({ latitude: 8.76, longitude: 105.00 })
 
   await signIn(page, customer)
-  await page.goto('/dang-ky-ho-nuoi')
+  await page.goto('/register-operator')
 
   await page.getByLabel('Tên hộ kinh doanh').fill('Hộ kinh doanh Viên Nuôi Cua')
   await page.getByLabel(/Mã số thuế \/ Số CCCD chủ hộ \(12 chữ số\)/).fill('099000000099')
@@ -692,4 +695,39 @@ test('gửi hồ sơ xét duyệt: giữ trạng thái đang gửi suốt lúc t
   expect(api.sent('POST', '/api/me/party/documents')).toHaveLength(1)
   expect(api.sent('POST', '/api/operators/me/farm-photos')).toHaveLength(1)
   expect(api.sent('POST', '/api/operators/me/submit')).toHaveLength(1)
+})
+
+test('hồ sơ nháp mở lại khi danh mục địa chỉ tải chậm không tìm bản đồ với locality rỗng', async ({ page, api }) => {
+  let releaseDirectory!: () => void
+  const directoryGate = new Promise<void>((resolve) => { releaseDirectory = resolve })
+
+  api.get('/api/operators/me', () => ({ ...draftApp, farmLatitude: null, farmLongitude: null }))
+  api.get('/api/me/party', { ...party, partyType: 'Household', registrationNo: null })
+  api.get('/api/me/party/documents', [])
+  api.get('/api/me/sites', [])
+  api.get('/api/me/related-parties', [])
+  await page.route('**/vn-admin-2026-12-01.json', async (route) => {
+    await directoryGate
+    await route.continue()
+  })
+  await page.route('https://nominatim.openstreetmap.org/search?**', (route) => {
+    const query = new URL(route.request().url()).searchParams.get('q')
+    return route.fulfill({ json: query?.startsWith('Xã Năm Căn,')
+      ? [{ lat: '8.76', lon: '105.00', category: 'boundary', name: 'Xã Năm Căn' }] : [] })
+  })
+
+  await signIn(page, userOf('OperatorMember', { email: 'customer@test.local', operatorId: 21 }))
+  await page.goto('/register-operator')
+
+  await page.getByRole('button', { name: 'Gửi hồ sơ xét duyệt' }).click()
+  try {
+    await expect(page.getByText('Vui lòng tải Giấy chứng nhận đăng ký hộ kinh doanh trước khi gửi xét duyệt.')).toBeVisible()
+    await expect(page.getByRole('button', { name: 'Tìm địa chỉ trên bản đồ' })).toHaveCount(0)
+    releaseDirectory()
+    await expect(page.getByText('Vui lòng xác nhận ghim vị trí cơ sở nuôi trên bản đồ trước khi gửi xét duyệt.')).toBeVisible()
+    await page.getByLabel('Địa chỉ cơ sở nuôi chính (Cơ sở 1)').press('Enter')
+    await expect(page.getByRole('status').filter({ hasText: 'Bản đồ đang hiển thị khu vực Xã Năm Căn' })).toBeVisible()
+  } finally {
+    releaseDirectory()
+  }
 })

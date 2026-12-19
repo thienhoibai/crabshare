@@ -34,5 +34,6 @@ internal static class TestBackgroundJobs
         Environment.SetEnvironmentVariable("Grading__AssignmentJob__Enabled", "false");
         Environment.SetEnvironmentVariable("Delivery__Jobs__Enabled", "false");
         Environment.SetEnvironmentVariable("Settlement__Jobs__Enabled", "false");
+        Environment.SetEnvironmentVariable("Sourcing__QcResponseTimeoutJob__Enabled", "false");
     }
 }
