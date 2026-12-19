@@ -36,6 +36,16 @@ public partial class Settlement
     [Column("commission_amount"), Precision(18, 0)] public decimal CommissionAmount { get; set; }
     [Column("supplier_payout"), Precision(18, 0)] public decimal SupplierPayout { get; set; }
     [Column("is_liquidation")] public bool IsLiquidation { get; set; }
+    [Column("seed_budget_vnd"), Precision(18, 0)] public decimal? SeedBudgetVnd { get; set; }
+    [Column("actual_seed_obligation_vnd"), Precision(18, 0)] public decimal? ActualSeedObligationVnd { get; set; }
+    [Column("seed_savings_vnd"), Precision(18, 0)] public decimal SeedSavingsVnd { get; set; }
+    [Column("seed_overage_vnd"), Precision(18, 0)] public decimal SeedOverageVnd { get; set; }
+    [Column("base_standard_cost_deductible"), Precision(18, 0)] public decimal? BaseStandardCostDeductible { get; set; }
+    [Column("seed_recovery_required_vnd"), Precision(18, 0)] public decimal SeedRecoveryRequiredVnd { get; set; }
+    [Column("seed_recovery_offset_vnd"), Precision(18, 0)] public decimal SeedRecoveryOffsetVnd { get; set; }
+    [Column("seed_recovery_paid_vnd"), Precision(18, 0)] public decimal SeedRecoveryPaidVnd { get; set; }
+    [Column("seed_recovery_outstanding_vnd"), Precision(18, 0)] public decimal SeedRecoveryOutstandingVnd { get; set; }
+    [Column("reconciliation_status"), MaxLength(30), Unicode(false)] public string? ReconciliationStatus { get; set; }
 }
 
 public sealed class SiteVisitReport : QcRecord
@@ -58,6 +68,8 @@ public sealed class SiteVisitReport : QcRecord
     /// <summary>Normal, Anomaly.</summary>
     [Column("visit_outcome"), MaxLength(30), Unicode(false)] public string? VisitOutcome { get; set; }
     [Column("site_visit_receipt_id")] public long? SiteVisitReceiptId { get; set; }
+    [Column("checked_boxes_count")] public int? CheckedBoxesCount { get; set; }
+    [Column("expected_occupied_boxes_count")] public int? ExpectedOccupiedBoxesCount { get; set; }
     [Column("created_at"), Precision(3)] public DateTimeOffset CreatedAt { get; set; }
 }
 

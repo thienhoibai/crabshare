@@ -46,6 +46,25 @@ public sealed class SettlementPayoutService(
         if (s.Batch.BatchAccount is not { Status: "Open" } account)
             throw new BusinessRuleException("payment.batch_account_unavailable", "Tài khoản chuyên dùng của lô không ở trạng thái mở.");
 
+        // 4B / GN18–GN19: chặn duyệt quyết toán khi còn lệnh giải ngân đang chờ/lỗi/tranh chấp hoặc còn tiền tiết kiệm mua cua chưa đối soát đủ.
+        if (s.SettlementMode == "P" && s.Batch.IsSingleSupplierV2())
+        {
+            var unresolvedDisbursements = await db.PaymentInstructions.AsNoTracking()
+                .CountAsync(i => i.BatchAccountId == account.BatchRecordId
+                    && i.InstructionType == "Disbursement"
+                    && (i.Status == "Created" || i.Status == "Sent" || i.Status == "Failed" || i.Status == "Disputed"), ct);
+            if (unresolvedDisbursements > 0)
+                throw new BusinessRuleException("settlement.pending_disbursements",
+                    $"Còn {unresolvedDisbursements} lệnh giải ngân ở trạng thái chờ gửi, đang chuyển, thất bại hoặc tranh chấp; hãy xử lý dứt điểm trước khi duyệt quyết toán.");
+
+            if (s.ReconciliationStatus == "PendingData")
+                throw new BusinessRuleException("settlement.seed_reconciliation_pending",
+                    "Dữ liệu mua cua, chứng từ hoặc giảm nợ chưa hoàn tất để chốt khoản tiết kiệm mua cua (4B).");
+            if (s.ReconciliationStatus == "AwaitingRecovery" || s.SeedRecoveryOutstandingVnd > 0)
+                throw new BusinessRuleException("settlement.seed_recovery_required",
+                    $"Chờ đối soát tiền mua cua: còn thiếu {(long)s.SeedRecoveryOutstandingVnd:N0} đ cần hoàn trả hoặc cấn trừ hợp lệ về lô trước khi phát lệnh cuối.");
+        }
+
         var conditions = await readiness.ConditionsAsync(s.Batch, ct);
         var pending = conditions.Where(c => !c.Met).ToList();
         if (pending.Count > 0)
@@ -58,8 +77,10 @@ public sealed class SettlementPayoutService(
 
         var collectedDeliveryFees = await CollectedDeliveryFeesAsync(s.BatchId, ct);
 
-        // BR-196: lỗ vượt tổng vốn do người nuôi chịu, trừ vào phần Chi phí chuẩn chưa giải ngân. Phụ phí giao xa hoàn trả riêng cho đơn vị thực hiện.
-        var operatorAmount = isP ? s.OperatorRemuneration + Math.Max(0, s.UndisbursedCost - s.UncoveredLoss) + collectedDeliveryFees : 0;
+        // BR-196 / 4B: lỗ vượt tổng vốn do người nuôi chịu, trừ vào phần Chi phí chuẩn chưa giải ngân.
+        // Nếu có cấn trừ tiết kiệm mua cua hợp lệ (chỉ khi điều khoản cho phép), trừ khỏi số tiền trả người nuôi.
+        var grossOperatorAmount = isP ? s.OperatorRemuneration + Math.Max(0, s.UndisbursedCost - s.UncoveredLoss) + collectedDeliveryFees : 0;
+        var operatorAmount = isP ? Math.Max(0, grossOperatorAmount - s.SeedRecoveryOffsetVnd) : 0;
         var supplierAmount = s.SettlementMode == "A" ? s.SupplierPayout + collectedDeliveryFees : 0;
         var required = isP ? s.SettlementLines.Sum(l => l.NetPayout) + operatorAmount + s.PlatformFee
             : s.SettlementMode == "A" ? s.CommissionAmount + supplierAmount : 0;
@@ -154,6 +175,63 @@ public sealed class SettlementPayoutService(
             .SumAsync(i => (decimal?)i.Amount, ct) ?? 0;
         return (long)(moves.Where(m => m.Key == "In").Sum(m => m.Amount) - moves.Where(m => m.Key == "Out").Sum(m => m.Amount) - pending);
     }
+
+    /// <summary>Đối soát tiền hoàn thật (ProviderTransaction Direction='In') hoặc cấn trừ hợp lệ cho khoản tiết kiệm mua cua (4B).</summary>
+    public Task<SettlementResponse> ReconcileSeedRecoveryAsync(long settlementId, ReconcileSeedRecoveryRequest req, CancellationToken ct)
+        => db.InTransactionAsync(async () =>
+        {
+            await audit.LockAsync(ct);
+            var s = await db.Settlements.Include(x => x.Batch).ThenInclude(b => b.BatchAccount)
+                .SingleOrDefaultAsync(x => x.SettlementRecordId == settlementId, ct)
+                ?? throw new NotFoundException("settlement.not_found", "Không tìm thấy bảng quyết toán.");
+            if (SettlementService.LockedStatuses.Contains(s.Status))
+                throw new ConflictException("settlement.locked", "Bảng quyết toán đã duyệt.");
+            if (s.Batch.BatchAccount is not { } account)
+                throw new BusinessRuleException("payment.batch_account_unavailable", "Lô chưa có tài khoản chuyên dùng.");
+            if (s.SeedRecoveryRequiredVnd <= 0)
+                throw new BusinessRuleException("settlement.no_recovery_required", "Bảng quyết toán này không có khoản tiết kiệm mua cua cần hoàn trả.");
+
+            var now = Now();
+            if (req.ProviderTransactionId is { } txnId)
+            {
+                var txn = await db.ProviderTransactions
+                    .SingleOrDefaultAsync(t => t.PaymentRecordId == txnId && t.BatchAccountId == account.BatchRecordId, ct)
+                    ?? throw new NotFoundException("payment.transaction_not_found", "Không tìm thấy giao dịch tiền vào của lô.");
+                if (txn.Direction != "In")
+                    throw new BusinessRuleException("settlement.invalid_recovery_txn", "Chỉ gắn giao dịch tiền vào (Direction = In) để đối soát hoàn trả.");
+                if (txn.ReconciliationSettlementId is not null && txn.ReconciliationSettlementId != s.SettlementRecordId)
+                    throw new ConflictException("settlement.txn_already_used", "Giao dịch tiền vào này đã được dùng cho bảng quyết toán khác.");
+                txn.ReconciliationPurpose = "SeedSavingsRecovery";
+                txn.ReconciliationSettlementId = s.SettlementRecordId;
+                txn.MatchStatus = "Matched";
+            }
+
+            if (req.AuthorizedOffsetVnd is { } offset)
+            {
+                var collectedDeliveryFees = await CollectedDeliveryFeesAsync(s.BatchId, ct);
+                var maxOperatorOffset = (long)(s.OperatorRemuneration + Math.Max(0, s.UndisbursedCost - s.UncoveredLoss) + collectedDeliveryFees);
+                var maxAllowedOffset = Math.Min((long)s.SeedRecoveryRequiredVnd, maxOperatorOffset);
+                if (offset < 0 || offset > maxAllowedOffset)
+                    throw new BusinessRuleException("settlement.invalid_offset",
+                        $"Số tiền cấn trừ phải từ 0 đến {maxAllowedOffset:N0} đ (không vượt số cần hoàn trả hoặc khoản được phép trả hộ nuôi).");
+                if (offset > 0 && string.IsNullOrWhiteSpace(req.Note))
+                    throw new BusinessRuleException("settlement.offset_note_required", "Cần ghi căn cứ điều khoản cho phép cấn trừ.");
+                s.SeedRecoveryOffsetVnd = offset;
+            }
+
+            await db.SaveChangesAsync(ct);
+            var paid = (long)(await db.ProviderTransactions.AsNoTracking()
+                .Where(t => t.ReconciliationPurpose == "SeedSavingsRecovery" && t.ReconciliationSettlementId == s.SettlementRecordId && t.Direction == "In")
+                .SumAsync(t => (decimal?)t.Amount, ct) ?? 0);
+            s.SeedRecoveryPaidVnd = paid;
+            s.SeedRecoveryOutstandingVnd = Math.Max(0L, (long)s.SeedRecoveryRequiredVnd - (long)s.SeedRecoveryOffsetVnd - paid);
+            s.ReconciliationStatus = s.SeedRecoveryOutstandingVnd > 0 ? "AwaitingRecovery" : "Reconciled";
+            s.UpdatedAt = now;
+            await db.SaveChangesAsync(ct);
+            await audit.WriteAsync("settlement", s.SettlementRecordId, "reconcile_seed_recov", null,
+                new { req.ProviderTransactionId, offset = (long)s.SeedRecoveryOffsetVnd, paid, outstanding = (long)s.SeedRecoveryOutstandingVnd, s.ReconciliationStatus, req.Note }, now, ct);
+            return await settlements.DescribeAsync(s.SettlementRecordId, SettlementService.Viewer.Admin, ct);
+        }, ct, System.Data.IsolationLevel.Serializable);
 
     /// <summary>Gửi mọi lệnh chi quyết toán còn Created/Failed của lô (thuế, người nuôi, nhà đầu tư), từng lệnh một transaction.</summary>
     public async Task<SettlementResponse> SendPayoutsAsync(long settlementId, CancellationToken ct)

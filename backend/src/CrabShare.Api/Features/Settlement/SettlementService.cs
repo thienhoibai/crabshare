@@ -2,6 +2,7 @@ using CrabShare.Api.Common.Auditing;
 using CrabShare.Api.Common.Auth;
 using CrabShare.Api.Common.Errors;
 using CrabShare.Api.Features.Holding;
+using CrabShare.Api.Features.Sourcing;
 using CrabShare.Api.Infrastructure.Persistence;
 using CrabShare.Api.Infrastructure.Persistence.Entities;
 using CrabShare.SettlementEngine;
@@ -120,6 +121,28 @@ public sealed class SettlementService(AppDbContext db, ICurrentUser me, IAuditLo
             settlement.CommissionAmount = commission;
             settlement.SupplierPayout = supplier;
             settlement.IsLiquidation = batch.LiquidationStartedAt is not null;
+            settlement.SeedBudgetVnd = figures.SeedBudgetVnd;
+            settlement.ActualSeedObligationVnd = figures.ActualSeedObligationVnd;
+            settlement.SeedSavingsVnd = figures.SeedSavingsVnd;
+            settlement.SeedOverageVnd = figures.SeedOverageVnd;
+            settlement.BaseStandardCostDeductible = figures.BaseStandardCostDeductible;
+            var recoveryReq = figures.AppliesSeedSavings4B ? Math.Max(0L, figures.Disbursed - deductible) : 0L;
+            var existingPaid = existing is null ? 0L : (long)(await db.ProviderTransactions.AsNoTracking()
+                .Where(t => t.ReconciliationPurpose == "SeedSavingsRecovery" && t.ReconciliationSettlementId == existing.SettlementRecordId && t.Direction == "In")
+                .SumAsync(t => (decimal?)t.Amount, ct) ?? 0);
+            var existingOffset = existing is null ? 0L : Math.Min(recoveryReq, (long)existing.SeedRecoveryOffsetVnd);
+            var recoveryOutstanding = Math.Max(0L, recoveryReq - existingOffset - existingPaid);
+            settlement.SeedRecoveryRequiredVnd = recoveryReq;
+            settlement.SeedRecoveryOffsetVnd = existingOffset;
+            settlement.SeedRecoveryPaidVnd = existingPaid;
+            settlement.SeedRecoveryOutstandingVnd = recoveryOutstanding;
+            settlement.ReconciliationStatus = !figures.AppliesSeedSavings4B
+                ? null
+                : figures.SeedPendingData
+                    ? "PendingData"
+                    : recoveryOutstanding > 0
+                        ? "AwaitingRecovery"
+                        : recoveryReq > 0 ? "Reconciled" : "NotRequired";
             settlement.Status = "Draft";
             settlement.ProposedAt = null;
             settlement.FeedbackDeadline = null;
@@ -151,7 +174,10 @@ public sealed class SettlementService(AppDbContext db, ICurrentUser me, IAuditLo
 
     internal sealed record Figures(long Revenue, IReadOnlyDictionary<string, long> RevenueByType, long SalesRevenue, long Refunds, decimal FeeRatePct,
         long StandardDeductible, long ActualCost, long ActualCostExceptSeed, long PurchaseCost, long Disbursed, long Deductible, int Received, int Dead,
-        decimal SurvivalPct, decimal RemunerationPct, long OverdueCost = 0, int OverdueDays = 0);
+        decimal SurvivalPct, decimal RemunerationPct, long OverdueCost = 0, int OverdueDays = 0,
+        bool AppliesSeedSavings4B = false, bool SeedPendingData = false,
+        long? SeedBudgetVnd = null, long? ActualSeedObligationVnd = null, long SeedSavingsVnd = 0, long SeedOverageVnd = 0,
+        long? BaseStandardCostDeductible = null);
 
     // Giữ dòng thu gốc để kiểm toán. Mỗi lệnh hoàn tiền cho hàng đã ghi doanh thu (bán lại trả trước, khiếu nại sau khi đơn mất cọc)
     // thành công chỉ góp một dòng âm, cộng vào đúng loại doanh thu của đơn.
@@ -179,8 +205,12 @@ public sealed class SettlementService(AppDbContext db, ICurrentUser me, IAuditLo
             ? (long)(await db.PaymentInstructions.Where(i => i.BatchAccountId == accountId && i.InstructionType == "Refund" && i.OrderId != null && i.Status != "Failed")
                 .SumAsync(i => (decimal?)i.Amount, ct) ?? 0)
             : 0;
+        var applies4B = batch is { BatchMode: "P", HasHolding: true, SettlementBasis: "StandardCost", LiquidationStartedAt: null }
+            && batch.IsSingleSupplierV2();
         var disbursed = account is { } a2
-            ? (long)(await db.PaymentInstructions.Where(i => i.BatchAccountId == a2 && i.InstructionType == "Disbursement" && i.Status != "Failed")
+            ? (long)(await db.PaymentInstructions.Where(i => i.BatchAccountId == a2
+                && i.InstructionType == "Disbursement"
+                && (applies4B ? i.Status == "Succeeded" : (i.Status != "Failed" && i.Status != "Cancelled")))
                 .SumAsync(i => (decimal?)i.Amount, ct) ?? 0)
             : 0;
         var funded = batch.FundedQuantity ?? batch.SeedQuantity;
@@ -199,6 +229,26 @@ public sealed class SettlementService(AppDbContext db, ICurrentUser me, IAuditLo
         var excludesOverdue = batch.BatchMode == "T" || (batch.BatchMode == "P" && batch.SettlementBasis == "ActualCost");
         if (!excludesOverdue) overdueCost = 0;
         var deductible = batch.SettlementBasis == "ActualCost" ? actual - overdueCost : standard;
+
+        long? seedBudget = null, actualSeedObligation = null, baseStandardDeductible = null;
+        long seedSavings = 0, seedOverage = 0;
+        bool seedPendingData = false;
+        if (applies4B)
+        {
+            baseStandardDeductible = standard;
+            var (budgetVnd, isIntakeComplete) = await SupplierPayableService.ComputeBatchSeedBudgetAsync(db, batch, ct);
+            var payableSummary = await SupplierPayableService.EvaluateBatchPayablesAsync(db, batch.BatchId, Now(), ct);
+            seedBudget = budgetVnd;
+            actualSeedObligation = payableSummary.TotalNetPayableVnd;
+            seedPendingData = !isIntakeComplete || payableSummary.HasPendingSeedData;
+            if (!seedPendingData)
+            {
+                seedSavings = Math.Max(0L, budgetVnd - payableSummary.TotalNetPayableVnd);
+                seedOverage = Math.Max(0L, payableSummary.TotalNetPayableVnd - budgetVnd);
+                deductible = Math.Max(0L, standard - seedSavings);
+            }
+        }
+
         if (batch.LiquidationStartedAt is not null)
         {
             // BR-210 (cách tính còn mở, mục 8): khi thanh lý sớm, người nuôi chỉ được tính phần đã giải ngân và phần chi phí đã phát sinh
@@ -207,7 +257,7 @@ public sealed class SettlementService(AppDbContext db, ICurrentUser me, IAuditLo
         }
 
         // BR-191: tỷ lệ sống = 1 − số con chết ÷ số con nhận đạt kiểm đầu vào trong số con được cấp vốn; con thả bù chết vẫn tính chết.
-        var received = Math.Min(funded, await db.CrabUnits.CountAsync(c => c.BatchId == batch.BatchId && c.ReplacesCrabUnitId == null, ct));
+        var received = Math.Min(funded, await db.CrabUnits.CountAsync(c => c.BatchId == batch.BatchId && c.ReplacesCrabUnitId == null && c.InventoryStatus != "PendingVerification" && c.InventoryStatus != "Returned", ct));
         var dead = await db.CrabUnits.CountAsync(c => c.BatchId == batch.BatchId &&
             (db.InventoryEvents.Any(e => e.CrabUnitId == c.CrabUnitId && e.EventType == "Died") ||
              db.GradeDecisions.Any(d => d.CrabUnitId == c.CrabUnitId && d.IsCurrent && d.Status == "Rejected" && d.LiveStatus == "Dead")), ct);
@@ -217,7 +267,8 @@ public sealed class SettlementService(AppDbContext db, ICurrentUser me, IAuditLo
             : tiers.FirstOrDefault(t => survival >= t.SurvivalFromPct && (survival < t.SurvivalToPct || (t.SurvivalToPct >= 100 && survival <= 100)))?.RatePct
               ?? tiers.First().RatePct;
         return new Figures(revenue, byType, revenue - byType.GetValueOrDefault("ForfeitedDeposit"), refunds, batch.PlatformFeeRatePct ?? 0, standard, actual,
-            actualExceptSeed, purchase, disbursed, deductible, received, dead, survival, rate, overdueCost, overdueDays);
+            actualExceptSeed, purchase, disbursed, deductible, received, dead, survival, rate, overdueCost, overdueDays,
+            applies4B, seedPendingData, seedBudget, actualSeedObligation, seedSavings, seedOverage, baseStandardDeductible);
     }
 
     private static readonly string[] RunningCostCategories = ["Feed", "Utilities", "Labour"];
@@ -346,7 +397,10 @@ public sealed class SettlementService(AppDbContext db, ICurrentUser me, IAuditLo
             (long)s.DisbursedTotal, (long)s.UndisbursedCost, (long)s.CustomerRefunds, s.ReceivedCount, s.DeadCount, s.SurvivalRatePct,
             s.CommissionPct, (long)s.CommissionAmount, (long)s.SupplierPayout, s.IsLiquidation,
             (long)(await db.Invoices.AsNoTracking().Where(i => i.BatchId == s.BatchId && i.Status == "Active" && i.DeliveryFee != null)
-                .SumAsync(i => (decimal?)i.DeliveryFee, ct) ?? 0));
+                .SumAsync(i => (decimal?)i.DeliveryFee, ct) ?? 0),
+            (long?)s.SeedBudgetVnd, (long?)s.ActualSeedObligationVnd, (long)s.SeedSavingsVnd, (long)s.SeedOverageVnd,
+            (long?)s.BaseStandardCostDeductible, (long)s.SeedRecoveryRequiredVnd, (long)s.SeedRecoveryOffsetVnd,
+            (long)s.SeedRecoveryPaidVnd, (long)s.SeedRecoveryOutstandingVnd, s.ReconciliationStatus);
         return new SettlementResponse(
             s.SettlementRecordId, s.Batch.BatchCode, s.Batch.Title, s.Batch.Operator.LegalName, s.Batch.Status, s.Status, s.RevisionNo,
             byType.GetValueOrDefault("PreOrderDelivered") + byType.GetValueOrDefault("InvoicedSale") + byType.GetValueOrDefault("FinalOrder"),

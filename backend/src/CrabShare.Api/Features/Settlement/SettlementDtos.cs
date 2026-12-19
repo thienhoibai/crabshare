@@ -44,7 +44,20 @@ public sealed record SettlementResponse(
 public sealed record SettlementBreakdown(string Mode, string Basis, long PreOrderRevenue, long InvoicedSaleRevenue, long ForfeitedDeposits,
     long FinalOrderRevenue, decimal PlatformFeeRatePct, long PlatformFee, long StandardCostDeductible, long ActualCostTotal, long ExcludedFaultCost,
     long DisbursedTotal, long UndisbursedCost, long CustomerRefunds, int ReceivedCount, int DeadCount, decimal? SurvivalRatePct,
-    decimal? CommissionPct, long CommissionAmount, long SupplierPayout, bool IsLiquidation, long CollectedDeliveryFees = 0);
+    decimal? CommissionPct, long CommissionAmount, long SupplierPayout, bool IsLiquidation, long CollectedDeliveryFees = 0,
+    long? SeedBudgetVnd = null, long? ActualSeedObligationVnd = null, long SeedSavingsVnd = 0, long SeedOverageVnd = 0,
+    long? BaseStandardCostDeductible = null, long SeedRecoveryRequiredVnd = 0, long SeedRecoveryOffsetVnd = 0,
+    long SeedRecoveryPaidVnd = 0, long SeedRecoveryOutstandingVnd = 0, string? ReconciliationStatus = null);
+
+/// <summary>Gắn giao dịch tiền hoàn thật (ProviderTransaction Direction='In') hoặc cấn trừ được phép để đối soát khoản tiết kiệm mua cua (4B).</summary>
+public sealed class ReconcileSeedRecoveryRequest
+{
+    public long? ProviderTransactionId { get; set; }
+    [Range(0, 999_999_999_999)]
+    public long? AuthorizedOffsetVnd { get; set; }
+    [StringLength(300)]
+    public string? Note { get; set; }
+}
 
 /// <summary>
 /// Mã neo nhật ký kiểm toán tại một mốc bắt buộc (TL-08 §6.4: chốt vốn, duyệt quyết toán, đóng lô): <c>row_hash</c> của dòng audit ghi mốc đó,

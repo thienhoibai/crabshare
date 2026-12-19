@@ -284,13 +284,13 @@ public sealed class IntakeExceptionDisbursementTests(Br15Fixture f) : IClassFixt
             secondEvId = await db.BoxAssignments.Where(a => a.BatchId == batchId).OrderBy(a => a.InventoryRecordId).Skip(1).Select(a => a.EvidenceId!.Value).FirstAsync();
             await db.Evidences.Where(e => e.EvidenceRecordId == secondEvId).ExecuteUpdateAsync(s => s.SetProperty(e => e.ReviewStatus, "Rejected"));
         }
-        Assert.Equal("tranche.not_eligible", await Br15Fixture.ErrorCode(await client.PostAsync($"/api/batches/{code}/tranches/1/request", null)));
+        Assert.Equal("tranche.not_eligible", await Br15Fixture.ErrorCode(await Br15Fixture.PostJson(client, $"/api/batches/{code}/tranches/1/request", new { explanationNote = "Đã kiểm tra lại ảnh hộp 0002" })));
 
         // Khôi phục ảnh hộp 0002 -> xin & duyệt giải ngân về tài khoản nhận tiền của TRẠI -> công nợ vựa giữ nguyên Unpaid
         await using (var db = f.OpenDb())
             await db.Evidences.Where(e => e.EvidenceRecordId == secondEvId).ExecuteUpdateAsync(s => s.SetProperty(e => e.ReviewStatus, "Accepted"));
 
-        await Br15Fixture.Body(await client.PostAsync($"/api/batches/{code}/tranches/1/request", null));
+        await Br15Fixture.Body(await Br15Fixture.PostJson(client, $"/api/batches/{code}/tranches/1/request", new { explanationNote = "Ảnh hộp 0002 đã được khôi phục hợp lệ" }));
         var released = await Br15Fixture.Body(await admin.PostAsync($"/api/admin/tranches/{trancheId}/release", null));
         Assert.Equal("Released", released.GetProperty("status").GetString());
         Assert.Equal("Created", released.GetProperty("instructionStatus").GetString());
