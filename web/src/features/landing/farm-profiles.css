@@ -175,7 +175,7 @@
 }
 
 @media (prefers-reduced-motion: reduce) {
-  .lfp-pin, .lfp-list li, .lfp-more { transition: none; }
+  .lfp-pin, .lfp-list li, .lfp-more, .lfp-map__toolbar button { transition: none; }
   .lfp-pop { animation: none; }
 }
 
@@ -229,14 +229,28 @@
 .lfp-farms__grid > .lfp-map-shell { padding: 10px; }
 .lfp-map-shell .lfp-map__toolbar { gap: 6px 14px; padding: 0 0 10px; }
 .lfp-map__toolbar .lfp-map__tools button, .lfp-map__toolbar .lfp-map__regions button {
+  box-sizing: border-box;
   display: inline-flex; align-items: center; justify-content: center; gap: 7px; min-height: 44px;
   border-radius: 4px; font: inherit; font-size: 14px; font-weight: 600;
+  transition: background-color 180ms, border-color 180ms, color 180ms;
 }
-.lfp-map__toolbar .lfp-map__tools button { color: #f5faf4; background: transparent; padding: 4px 10px; }
+.lfp-map__toolbar .lfp-map__tools button { color: #f5faf4; background: rgba(226, 239, 223, 0.06); border: 1px solid rgba(226, 239, 223, 0.34); padding: 4px 10px; }
 .lfp-map__tools button svg { width: 15px; height: 15px; }
 .lfp-map__toolbar .lfp-map__regions { padding: 0; background: transparent; gap: 4px; }
-.lfp-map__toolbar .lfp-map__regions button { color: #d9e8d7; padding: 4px 11px; }
-.lfp-map__toolbar .lfp-map__regions button.is-on { background: var(--atlas-leaf); color: #14382d; }
+.lfp-map__toolbar .lfp-map__regions button { color: #d9e8d7; border: 1px solid rgba(226, 239, 223, 0.24); padding: 4px 11px; }
+.lfp-map__toolbar .lfp-map__regions button.is-on { background: var(--atlas-leaf); border-color: var(--atlas-leaf); color: #14382d; }
+@media (hover: hover) {
+  .lfp-map__toolbar .lfp-map__tools button:hover {
+    background: rgba(226, 239, 223, 0.18);
+    border-color: rgba(226, 239, 223, 0.75);
+    color: #ffffff;
+  }
+  .lfp-map__toolbar .lfp-map__regions button:not(.is-on):hover {
+    background: rgba(226, 239, 223, 0.15);
+    border-color: rgba(226, 239, 223, 0.65);
+    color: #ffffff;
+  }
+}
 .lfp-map__regions button small { opacity: 1; font-variant-numeric: tabular-nums; font-size: 12px; }
 .lfp-farms__grid > .lfp-map-shell .lfp-map { border-radius: 4px; aspect-ratio: 1.85; min-height: 355px; }
 .lfp-map .lfp-pin { background: #10443a; }

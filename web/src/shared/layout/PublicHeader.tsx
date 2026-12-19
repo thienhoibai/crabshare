@@ -17,12 +17,11 @@ export default function PublicHeader({ variant = 'sticky' }: { variant?: 'overla
   const [scrolled, setScrolled] = useState(false)
 
   useEffect(() => {
-    if (variant !== 'overlay') return
     const update = () => setScrolled(window.scrollY > 12)
     update()
     window.addEventListener('scroll', update, { passive: true })
     return () => window.removeEventListener('scroll', update)
-  }, [variant])
+  }, [])
 
   const isActive = (href: string) => {
     if (href.startsWith('/#')) return pathname === '/' && (hash === href.slice(1) || hash === '#profit-sharing' || hash === '#chia')
