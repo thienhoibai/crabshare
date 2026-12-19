@@ -19,8 +19,7 @@ export default function BatchInvestorPreview({ batch }: { batch: BatchResponse }
     <div className="op-stack">
       <OpNote tone="info">
         Đây là bản xem trước những gì <b>Nhà đầu tư</b> sẽ thấy trên trang gọi vốn sau khi Admin duyệt.
-        Giai đoạn lập Lô chưa phát sinh bất kỳ giao dịch chuyển tiền nào. Hệ thống không hiển thị lợi nhuận
-        hay lợi suất kỳ vọng (BR-219).
+        Giai đoạn lập Lô chưa phát sinh giao dịch chuyển tiền; trang chỉ hiển thị số liệu dự toán và quy tắc chia thực tế, không cam kết kết quả tài chính.
       </OpNote>
 
       <OpPanel

@@ -53,11 +53,12 @@ test('tạo lô nuôi bằng tổng tiền cả vụ, giá theo cỡ và tỷ l�
   await page.goto(NEW_URL)
   await expect(page.getByRole('heading', { name: 'Tạo lô nuôi', level: 1 })).toBeVisible({ timeout: 20_000 })
 
-  // Luồng 2 bước: Bước 1 Thiết lập Lô đang chọn, Bước 2 Hợp đồng & Gửi duyệt đang khoá.
+  // Luồng 3 bước: Bước 1 Thiết lập & Dự toán đang chọn, Bước 2 và Bước 3 đang khoá.
   const steps = page.getByRole('navigation', { name: 'Các bước soạn Lô' })
-  await expect(steps.getByRole('button')).toHaveCount(2)
-  await expect(steps.getByRole('button', { name: '1. Thiết lập Lô' })).toHaveAttribute('aria-current', 'step')
-  await expect(steps.getByRole('button', { name: '2. Hợp đồng & Gửi duyệt' })).toBeDisabled()
+  await expect(steps.getByRole('button')).toHaveCount(3)
+  await expect(steps.getByRole('button', { name: '1. Thiết lập & Dự toán' })).toHaveAttribute('aria-current', 'step')
+  await expect(steps.getByRole('button', { name: '2. Kế hoạch vốn & Giải ngân' })).toBeDisabled()
+  await expect(steps.getByRole('button', { name: '3. Xem trước & Gửi duyệt' })).toBeDisabled()
 
   // Có combobox Loại cua gọn (3 lựa chọn Cua thịt / Cua gạch / Cua cốm), không còn 3 thẻ radiogroup cồng kềnh.
   const crabTypeSelect = page.getByLabel('Loại cua')
@@ -148,7 +149,7 @@ test('tạo lô nuôi bằng tổng tiền cả vụ, giá theo cỡ và tỷ l�
   await expect(capitalSummary).toContainText(new RegExp(vndPattern(3_420_416)))
   await expect(capitalSummary).toContainText(new RegExp(vndPattern(4_275_520)))
   // Hạn góp vốn: chặn ngày hôm nay, cho chọn ngày trong tương lai (vd: 10 ngày tới).
-  const fundingDeadline = page.getByLabel('Hạn góp vốn')
+  const fundingDeadline = page.getByRole('textbox', { name: 'Hạn góp vốn' })
   await fundingDeadline.fill(toDmy(dateFromNow(0)))
   await expect(page.getByText('Hạn góp vốn phải từ ngày mai trở đi.')).toBeVisible()
   const chosenDeadlineDate = dateFromNow(10)
@@ -265,8 +266,9 @@ test('tạo lô nuôi bằng tổng tiền cả vụ, giá theo cỡ và tỷ l�
   }
   expect(api.sent('PUT', `/api/batches/${created.batchCode}/cost-plan`).map((c) => c.body)).toEqual([expectedCostBody])
 
-  await expect(page).toHaveURL(new RegExp(`/operator/batches/${created.batchCode}/edit\\?step=review$`))
+  await expect(page).toHaveURL(new RegExp(`/operator/batches/${created.batchCode}/edit\\?step=disbursement$`))
   await expect(page.getByRole('heading', { name: created.title, level: 1 })).toBeVisible()
+  await expect(page.getByRole('navigation', { name: 'Các bước soạn Lô' }).getByRole('button', { name: '2. Kế hoạch vốn & Giải ngân' })).toHaveAttribute('aria-current', 'step')
 })
 
 test('sửa Lô nháp cũ: tham số ?buoc=chi-phi và ?buoc=gia-ban tự về Bước 1, giữ nguyên crabType cũ ở nền và lưu sang Bước 2', async ({ page, api }) => {
@@ -275,7 +277,7 @@ test('sửa Lô nháp cũ: tham số ?buoc=chi-phi và ?buoc=gia-ban tự về B
 
   await page.goto(`${EDIT_URL}?buoc=chi-phi`)
   const steps = page.getByRole('navigation', { name: 'Các bước soạn Lô' })
-  await expect(steps.getByRole('button', { name: '1. Thiết lập Lô' })).toHaveAttribute('aria-current', 'step', { timeout: 15_000 })
+  await expect(steps.getByRole('button', { name: '1. Thiết lập & Dự toán' })).toHaveAttribute('aria-current', 'step', { timeout: 15_000 })
   await expect(page.getByRole('radiogroup', { name: 'Nhóm cua' })).toHaveCount(0)
   await expect(page.getByLabel('Loại cua')).toHaveValue('RoeCrab')
 
@@ -299,7 +301,7 @@ test('sửa Lô nháp cũ: tham số ?buoc=chi-phi và ?buoc=gia-ban tự về B
     settlementBasis: 'StandardCost',
   })
   expect(api.sent('PUT', `/api/batches/${DRAFT}/cost-plan`)).toHaveLength(1)
-  await expect(page).toHaveURL(/\?step=review$/)
+  await expect(page).toHaveURL(/\?step=disbursement$/)
 })
 
 test('Bước 2 chặn cứng khi thiếu hoặc chưa xác minh Tài khoản nhận tiền (Bên A) và dẫn tới /operator/payout-account', async ({ page, api }) => {
@@ -338,9 +340,11 @@ test('gửi Lô nháp cho Admin duyệt sau khi Tài khoản nhận tiền Bên 
     /Chứng từ thoả thuận vựa.*Đã đính kèm/,
     new RegExp(`Giá bán sỉ.*2 cỡ thương phẩm · giá sàn ${vndPattern(380_000)}\\/kg`),
     /Dự toán chi phí.*3 khoản chi/,
+    /Kế hoạch sử dụng vốn & giải ngân.*Theo đợt QC/,
     new RegExp(`Điều kiện mở lô.*${vndPattern(150_000_000)}.*${vndPattern(180_000_000)}`),
   ], { timeout: 15_000 })
 
+  await page.getByRole('tab', { name: 'Hợp đồng điện tử' }).click()
   const preview = page.getByRole('region', { name: 'Bản xem trước hợp đồng điện tử' })
   await expect(preview).toContainText(batchDraft.title)
   await expect(preview).toContainText('(điền khi nhà đầu tư giữ chỗ)')
@@ -370,6 +374,7 @@ test('gửi Lô nháp cho Admin duyệt sau khi Tài khoản nhận tiền Bên 
 
 test('xem trước hợp đồng điện tử ở bước gửi duyệt: tô sáng dữ liệu, mục lục, phóng to toàn màn hình và tải PDF', async ({ page, api }) => {
   await page.goto(`${EDIT_URL}?step=review`)
+  await page.getByRole('tab', { name: 'Hợp đồng điện tử' }).click()
   const preview = page.getByRole('region', { name: 'Bản xem trước hợp đồng điện tử' })
   await expect(preview.locator('.cp-page-pill')).toContainText('1 /', { timeout: 15_000 })
 
@@ -413,6 +418,7 @@ test('chưa lưu chi phí thì chưa gửi duyệt được và không tải b�
   api.get(`/api/operators/me/batches/${DRAFT}`, batchOf({ ...batchDraft, costPlan: null }))
   await page.goto(`${EDIT_URL}?step=review`)
   await expect(panel(page, 'Kiểm tra trước khi gửi').getByRole('listitem').filter({ hasText: 'Dự toán chi phí' })).toHaveText(/Dự toán chi phí.*Cần lưu lại ở bước 1/, { timeout: 15_000 })
+  await page.getByRole('tab', { name: 'Hợp đồng điện tử' }).click()
   await expect(page.getByText('Chưa có bản xem trước hợp đồng')).toBeVisible()
   await expect(page.getByRole('button', { name: 'Gửi Admin duyệt' })).toBeDisabled()
   await expect(page.getByRole('button', { name: 'Huỷ Lô' })).toBeEnabled()

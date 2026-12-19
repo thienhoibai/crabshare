@@ -220,7 +220,7 @@ export default function BatchDisbursementPlanStep({
       warnings.push({
         code: 'min_scale_fixed_cost',
         level: 'Info',
-        message: `Ở quy mô tối thiểu ${minCrabs.toLocaleString('vi-VN')}/${plannedQty.toLocaleString('vi-VN')} con, hệ thống RAS vẫn chạy 24/7. Hộ nuôi cần chủ động đảm bảo điện nước nền khi Lô mở dưới 100% vốn (BR-081).`,
+        message: `Ở quy mô tối thiểu ${minCrabs.toLocaleString('vi-VN')}/${plannedQty.toLocaleString('vi-VN')} con, hệ thống RAS vẫn chạy 24/7. Hộ nuôi cần chủ động đảm bảo điện nước nền khi Lô mở dưới 100% vốn.`,
       })
     }
 
@@ -262,8 +262,8 @@ export default function BatchDisbursementPlanStep({
           drawdownMode: 'PerQcDelivery',
           drawdownModeLabel: 'Linh hoạt 1–N đợt theo thực tế nhập cua (không đóng cứng số lần chuyển)',
           evidenceRequirements: [
-            'Phiếu nhận hàng QC cân kiểm 100% con (BR-101)',
-            'Ảnh thả cua vào hộp chụp trong ứng dụng (BR-108)',
+            'Phiếu nhận hàng QC cân kiểm 100% con',
+            'Ảnh thả cua vào hộp chụp trong ứng dụng',
             'Phiếu cân / xác nhận đơn giá khớp ngân sách đã duyệt',
           ],
           protectionNote: '0% chi trước khi có cua thật; chỉ giải ngân min(ngân sách duyệt, kg thực nhận × đơn giá).',
@@ -283,7 +283,7 @@ export default function BatchDisbursementPlanStep({
             'Đủ ảnh thả hộp hợp lệ',
           ],
           protectionNote: `Cấp ngay ${opsM1Pct}% ngân sách vận hành sau khi có cua thật trong hộp để hộ nuôi đủ tiền mua mồi & đóng điện.`,
-          unusedFundsRule: 'Theo chi phí chuẩn đã khoá (BR-190).',
+          unusedFundsRule: 'Theo chi phí chuẩn đã khoá.',
         },
         {
           code: 'OPS_M2',
@@ -297,10 +297,10 @@ export default function BatchDisbursementPlanStep({
           evidenceRequirements: [
             'Đạt tối thiểu 50% số ngày nuôi',
             'Đủ nhật ký chăm sóc hằng ngày & ảnh hộp 7 ngày gần nhất',
-            'Biên bản thăm trại của QC ngẫu nhiên (BR-233)',
+            'Biên bản thăm trại của QC ngẫu nhiên',
           ],
           protectionNote: 'Chỉ mở khi đàn cua còn sống thực tế và QC xác nhận tại trại.',
-          unusedFundsRule: 'Theo chi phí chuẩn đã khoá (BR-190).',
+          unusedFundsRule: 'Theo chi phí chuẩn đã khoá.',
         },
         ...(contingencyAmount > 0
           ? [
@@ -327,9 +327,9 @@ export default function BatchDisbursementPlanStep({
       sourcingPlans,
       warnings,
       offtakeDepositRule:
-        'Tiền cọc đơn bao tiêu / đặt trước B2B được giữ riêng tại tài khoản Lô theo từng đơn (BR-093), tuyệt đối không cộng vào vốn huy động và không dùng để giải ngân chi phí nuôi.',
+        'Tiền cọc đơn bao tiêu / đặt trước B2B được giữ riêng tại tài khoản Lô theo từng đơn, tuyệt đối không cộng vào vốn huy động và không dùng để giải ngân chi phí nuôi.',
       operatorSkinInGameNote:
-        'Người nuôi đóng góp hạ tầng trại RAS và công chăm sóc cả vụ (không tính lương công nuôi hay phí thuê trại vào vốn góp NĐT), chỉ nhận thù lao từ tiền lời thực tế theo bậc tỷ lệ sống (BR-192).',
+        'Người nuôi đóng góp hạ tầng trại RAS và công chăm sóc cả vụ (không tính lương công nuôi hay phí thuê trại vào vốn góp NĐT), chỉ nhận thù lao từ tiền lời thực tế theo bậc tỷ lệ sống.',
     }
   }, [batch.crabType, batch.plannedQuantity, contingencyAmount, directTotal, ext.minPlannedQuantity, feedAmount, payoutMode, policy, rows, seedAmount, utilitiesAmount])
 
