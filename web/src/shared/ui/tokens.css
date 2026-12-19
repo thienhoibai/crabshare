@@ -169,7 +169,7 @@
   transition: border-color var(--dur-fast) var(--ease-out), background-color var(--dur-fast) var(--ease-out), box-shadow var(--dur-fast) var(--ease-out);
 }
 .cs-acct--dark .cs-acct__trigger {
-  border-color: rgba(246, 242, 233, 0.22);
+  border-color: rgba(246, 242, 233, 0.36);
   background: rgba(246, 242, 233, 0.08);
   color: #f6f2e9;
 }
@@ -181,7 +181,7 @@
 .cs-acct--dark .cs-acct__trigger:hover,
 .cs-acct--dark .cs-acct__trigger[aria-expanded='true'] {
   background: rgba(246, 242, 233, 0.16);
-  border-color: rgba(246, 242, 233, 0.45);
+  border-color: rgba(246, 242, 233, 0.72);
 }
 .cs-acct__trigger--current { border-color: var(--cs-accent); }
 .cs-acct__trigger:focus-visible { outline: 2px solid var(--cs-accent); outline-offset: 2px; }

@@ -19,8 +19,8 @@
 .ldm-actions .ld-btn { gap: 16px; min-height: 50px; border-radius: var(--radius-sm, 8px); }
 .ldm-actions .ld-btn--solid { background: #ffc287; color: #222d23; }
 .ldm-actions .ld-btn--solid:hover { background: #ffcf9e; }
-.ldm-actions .ld-btn--ghost { color: white; border-color: #a5b9af; background: rgb(8 36 31 / 78%); }
-.ldm-actions .ld-btn--ghost:hover { background: #224b3c; }
+.ldm-actions .ld-btn--ghost { box-sizing: border-box; color: white; border-color: rgba(226, 239, 223, 0.56); background: rgb(8 36 31 / 78%); }
+.ldm-actions .ld-btn--ghost:hover { background: rgba(226, 239, 223, 0.18); border-color: #ffffff; }
 .ldm-hero__figure { position: absolute; z-index: 0; inset: 0; overflow: hidden; isolation: isolate; background: var(--water); }
 .ldm-hero__background { position: absolute; inset: 0 0 0 auto; width: 66%; height: 100%; object-fit: cover; object-position: 52% 41%; z-index: -2; }
 .ldm-hero__figure[data-cover="true"] .ldm-hero__background { width: 100%; object-position: 63% 50%; }
@@ -35,8 +35,8 @@
 .ldm-hero__caption small i { display: block; width: 16px; height: 1px; background: #b4cab9; }
 .ldm-hero__caption strong { display: block; margin-top: 3px; font-size: 18px; font-weight: 620; line-height: 1.25; }
 .ldm-hero__arrows { display: flex; gap: 8px; }
-.ld .ldm-hero__arrows button { display: grid; place-items: center; width: 44px; height: 44px; border: 1px solid #aec1b8; border-radius: 50%; background: rgb(11 41 35 / 78%); color: white; }
-.ld .ldm-hero__arrows button:hover { background: #315e4b; }
+.ld .ldm-hero__arrows button { display: grid; place-items: center; width: 44px; height: 44px; border: 1px solid #aec1b8; border-radius: 50%; background: rgb(11 41 35 / 78%); color: white; transition: background-color 180ms, border-color 180ms; }
+.ld .ldm-hero__arrows button:hover { background: rgba(226, 239, 223, 0.22); border-color: #ffffff; }
 .ldm-hero__arrows svg { width: 18px; height: 18px; }
 .ldm-hero__media-controls { display: flex; flex-wrap: wrap; gap: 20px; }
 .ld .ldm-film-button, .ld .ldm-loop-button { margin-top: 12px; padding-block: 8px; color: white; text-decoration: underline; text-underline-offset: 4px; font-size: 14px; }
