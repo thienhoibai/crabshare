@@ -58,8 +58,10 @@ public sealed record CreatedPaymentRequest(PaymentRequest Request, VietQrPayment
 /// <summary>
 /// Một yêu cầu chuyển khoản cho web và app (component VietQrBox). Tiền là số nguyên đồng.
 /// QrContent chỉ có khi yêu cầu còn chờ thanh toán; yêu cầu Pending đã quá hạn trả về Expired (job TH-07 sẽ đổi hẳn trong CSDL).
+/// WrongAmountReceived: tổng tiền cọc khách đã chuyển sai số tiền, không tính vào cọc và đã lập lệnh hoàn.
 /// Số tài khoản chỉ để hiện ở bước "chuyển khoản thủ công", không hiện cạnh mã QR (TL-10 §6.1).
 /// </summary>
 public sealed record PaymentRequestResponse(
     long PaymentRequestId, string Purpose, string Status, string BatchCode, string ReferenceCode, long Amount,
-    string? QrContent, DateTimeOffset ExpiresAt, string ProviderName, string AccountNo);
+    string? QrContent, DateTimeOffset ExpiresAt, string ProviderName, string AccountNo,
+    long? WrongAmountReceived = null);

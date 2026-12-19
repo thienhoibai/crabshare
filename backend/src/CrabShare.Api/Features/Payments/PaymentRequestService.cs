@@ -99,8 +99,16 @@ public sealed class PaymentRequestService(AppDbContext db, IPaymentGateway gatew
                   ?? throw new NotFoundException("payment.not_found", "Không tìm thấy yêu cầu chuyển khoản.");
         if (row.OwnerId != userId)
             throw new ForbiddenException("payment.not_owner", "Yêu cầu chuyển khoản này không phải của bạn.");
-        return await DescribeAsync(row.Request, row.BatchAccount, row.BatchCode, ct);
+        var described = await DescribeAsync(row.Request, row.BatchAccount, row.BatchCode, ct);
+        var returned = row.Request.Purpose == PaymentPurposes.PreOrderDeposit ? await ReturnedTransfersAsync(row.Request.OrderId!.Value, ct) : 0;
+        return returned > 0 ? described with { WrongAmountReceived = returned } : described;
     }
+
+    /// <summary>Tổng tiền khách đã chuyển cho tiền cọc của đơn nhưng sai số tiền, đã lập lệnh hoàn và không tính vào cọc.</summary>
+    public async Task<long> ReturnedTransfersAsync(long orderId, CancellationToken ct)
+        => (long)(await db.ProviderTransactions.Where(t => t.Direction == "In" && t.MatchStatus == WebhookResult.LatePayment &&
+                t.PaymentRequest!.OrderId == orderId && t.PaymentRequest.Purpose == PaymentPurposes.PreOrderDeposit && t.Amount != t.PaymentRequest.Amount)
+            .SumAsync(t => (decimal?)t.Amount, ct) ?? 0);
 
     /// <summary>Pending đã quá hạn coi như Expired ngay, không chờ job TH-07 đổi trong CSDL.</summary>
     public static string EffectiveStatus(PaymentRequest request, DateTimeOffset now)

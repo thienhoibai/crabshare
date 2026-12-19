@@ -26,7 +26,7 @@ type Tab = 'order' | 'ship' | 'invoice' | 'after'
 function cancelConsequence(o: PreorderResponse): { text: string; tone: 'info' | 'danger'; confirm: string } {
   if (o.status === 'PendingDeposit') return { tone: 'info', confirm: 'Huỷ đơn', text: 'Đơn chưa cọc nên huỷ không mất gì.' }
   if (o.status === 'Deposited') {
-    return { tone: 'danger', confirm: 'Xin huỷ đơn', text: `Tiền cọc ${formatVnd(o.depositAmount)} được giữ tới khi Lô đóng gọi vốn: Lô mở thì mất cọc, Lô không mở thì được hoàn.` }
+    return { tone: 'info', confirm: 'Huỷ đơn và nhận lại cọc', text: `Lô chưa mở nên bạn được hoàn đủ tiền cọc ${formatVnd(o.depositAmount)}.` }
   }
   const loss = o.cancellationDepositLoss ?? o.depositAmount
   if (loss === 0) return { tone: 'info', confirm: 'Huỷ đơn', text: 'Đơn không còn tiền cọc để khấu trừ.' }
@@ -90,7 +90,7 @@ export default function OrderDetailPage() {
   const { left } = useCountdown(cutoff)
   const cancellationClosed = cutoff !== null && left === 0
   const cutoffText = order.data?.cancellationClosesAt
-    ? `${cancellationClosed ? 'Đã hết hạn huỷ' : 'Có thể huỷ trước'} ${formatDateTime(order.data.cancellationClosesAt)} · 12 giờ trước chuyến xuất sớm nhất.` : ''
+    ? `${cancellationClosed ? 'Đã hết hạn huỷ' : 'Có thể huỷ trước'} ${formatDateTime(order.data.cancellationClosesAt)} · ${order.data.status === 'Deposited' ? '12 giờ trước khi Lô đóng gọi vốn, vì Lô cần đơn này để đủ tỷ lệ đặt trước' : '12 giờ trước chuyến xuất sớm nhất'}.` : ''
   const deliveries = useOrderDeliveries(orderNo)
   const batch = useGet<ExploreBatchResponse>(order.data ? `/api/batches/${encodeURIComponent(order.data.batchCode)}` : null, undefined, { retry: false })
 
@@ -102,7 +102,8 @@ export default function OrderDetailPage() {
   const cancel = useSend<PreorderResponse, CancelPreorderRequest>('post', `${path}/cancel`, {
     success: (result) => result.status === 'Forfeited'
       ? `Đã huỷ đơn. Tiền cọc đã mất: ${formatVnd(result.cancellationDepositLoss ?? result.depositAmount)}.`
-      : 'Đã ghi nhận huỷ đơn.', quietError: true, onSuccess: () => setCancelling(false),
+      : result.status === 'Refunded' ? `Đã huỷ đơn. Tiền cọc ${formatVnd(result.depositAmount)} đang chờ hoàn lại cho bạn.`
+        : 'Đã ghi nhận huỷ đơn.', quietError: true, onSuccess: () => setCancelling(false),
   })
   const saveSplit = useSend<PreorderResponse, SplitTranchesRequest>('put', `${path}/tranches`, {
     success: 'Đã lưu các đợt giao.', quietError: true, onSuccess: () => setSplit(null),
@@ -122,7 +123,7 @@ export default function OrderDetailPage() {
   const shipments = d?.shipments ?? []
   const todo = shipments.filter((s) => ['accept', 'pay', 'reweigh'].includes(shipmentStage(s)))
   const others = shipments.filter((s) => !todo.includes(s))
-  const credit = d ? Math.max(0, (o.isPrepaidResale ? o.estimatedValue : d.depositAmount) - d.depositApplied - (d.refundPending ?? 0) - (d.refundPaid ?? 0)) : 0
+  const credit = d ? Math.max(0, (o.isPrepaidResale ? o.estimatedValue : d.depositAmount) - d.depositApplied - (d.refundPending ?? 0) - (d.refundPaid ?? 0) + (d.wrongDepositReceived ?? 0)) : 0
   const refundPending = d?.refundPending ?? 0
   const refundPaid = d?.refundPaid ?? 0
   const specName = (code: string) => o.lines.find((l) => l.specCode === code)?.specName ?? code
@@ -170,6 +171,12 @@ export default function OrderDetailPage() {
       {o.status === 'Forfeited' ? <OpNote tone="danger">Đơn đã mất cọc{o.cancellationDepositLoss != null ? ` ${formatVnd(o.cancellationDepositLoss)}` : ''}.{o.cancelReason ? ` ${o.cancelReason}` : ''}</OpNote>
         : o.status === 'CancelRequested' ? <OpNote tone="info">Đã xin huỷ. Tiền cọc được giữ tới khi Lô đóng gọi vốn.</OpNote>
           : o.cancelReason ? <OpNote>Lý do đóng đơn: {o.cancelReason}</OpNote> : null}
+      {!!o.wrongDepositReceived && !(o.status === 'PendingDeposit' && o.deposit) && (
+        <OpNote tone="info">
+          Bạn đã chuyển {formatVnd(o.wrongDepositReceived)}, chưa đúng số tiền cọc {formatVnd(o.depositAmount)}. Khoản này không tính vào cọc
+          và {d && refundPending === 0 && refundPaid > 0 ? 'đã được hoàn lại cho bạn' : 'đang chờ hoàn lại cho bạn'}.
+        </OpNote>
+      )}
 
       {!o.isPrepaidResale && (o.status === 'Deposited' || o.status === 'Confirmed' || o.status === 'Delivering') && (
         <HarvestNoticeNote batchCode={o.batchCode} audience="customer" />

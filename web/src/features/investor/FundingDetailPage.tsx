@@ -7,6 +7,7 @@ import {
   OpAside, OpBack, OpDl, OpFacts, OpFlow, OpFundingMeter, OpHeading, OpKv, OpMeter, OpMore, OpNote, OpPanel, QueryView, StatusBadge, formatDate, formatDateTime,
   formatVnd, label, useGet,
 } from '../../shared/ui/console'
+import { BuyCrabs } from './BuyCrabs'
 import { contributeHref, enc } from './investorShared'
 
 /** Nhà đầu tư nhận bản công khai của Lô; vai trò khác nhận kiểu khác nên kiểm tra trước khi dùng. */
@@ -134,6 +135,7 @@ export default function FundingDetailPage() {
                   <p className="rd-muted" style={{ fontSize: 13 }}>Bạn có thể mất toàn bộ số tiền đã góp.</p>
                   <a className="op-link" href={`/batches/${enc(f.batchCode)}`}>Trang công khai của Lô</a>
                 </OpAside>
+                <BuyCrabs code={f.batchCode} batch={batch} />
               </div>
             </div>
           </>

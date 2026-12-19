@@ -1,7 +1,8 @@
 /* /investor/batches và /investor/batches/:code — Các Lô đang mở gọi vốn và trang một Lô với nút góp vốn. */
 import type { FundingBatchResponse } from '../src/shared/api/api.gen'
-import { expect, reply, signIn, test, vnd } from './support/app'
+import { expect, reply, signIn, test, userOf, vnd } from './support/app'
 import { NEW, OPEN, contributions, fact, fundingNew, mockInvestor, more, panel, reserved, viDate, viDateTime } from './support/investor'
+import { availabilityP } from './support/public'
 
 test.beforeEach(async ({ page, api }) => {
   mockInvestor(api)
@@ -143,4 +144,18 @@ test('điều kiện mở Lô và điều khoản tiền nhìn thấy trước k
   await expect(terms).toContainText('Lô chỉ mở khi đạt cả vốn tối thiểu và tỷ lệ đặt trước tối thiểu.')
   await expect(terms).toContainText('Chưa có dữ liệu ngưỡng đặt trước tối thiểu.')
   expect(api.writes()).toEqual([])
+})
+
+test('nhà đầu tư có vai trò khách hàng thấy nút mua cua ngay ở trang Lô; Lô không nhận đặt mua thì nói lý do', async ({ page, api }) => {
+  await signIn(page, userOf('Investor', { roles: ['Customer', 'Investor'] }))
+  api.get(`/api/batches/${NEW}/availability`, { ...availabilityP, batchCode: NEW })
+  await page.goto(`/investor/batches/${NEW}`)
+  const buy = panel(page, 'Mua cua của Lô')
+  await expect(fact(buy, 'Tiền cọc')).toContainText(`${availabilityP.depositRatePct}%`)
+  await expect(buy.getByRole('link', { name: 'Đặt mua cua' })).toHaveAttribute('href', `/customer/preorders/${NEW}`)
+
+  api.get(`/api/batches/${NEW}/availability`, { ...availabilityP, batchCode: NEW, acceptingPreorders: false })
+  await page.reload()
+  await expect(buy.getByText('Lô này hiện không nhận đặt trước.')).toBeVisible()
+  await expect(buy.getByRole('link', { name: 'Đặt mua cua' })).toHaveCount(0)
 })

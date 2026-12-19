@@ -19,6 +19,8 @@ export interface PaymentRequest {
   expiresAt: string
   providerName: string
   accountNo: string
+  /** Tiền cọc đã chuyển sai số tiền: không tính vào cọc, đang chờ hoàn. */
+  wrongAmountReceived?: number | null
 }
 
 /** Kết quả webhook TH-06: Matched (đã khớp) · LatePayment (trả trễ, sẽ hoàn) · Unmatched (chờ đối soát) · Duplicate (đã xử lý). */

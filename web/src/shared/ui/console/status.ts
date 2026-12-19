@@ -515,7 +515,7 @@ const MAPS = {
     Withdrawn: ['Đã rút', 'mute'],
     Unresolved: ['Chưa thống nhất', 'danger'],
   },
-  match: { Matched: ['Đã khớp', 'ok'], Unmatched: ['Chưa khớp', 'danger'], LatePayment: ['Trả trễ, sẽ hoàn', 'warn'] },
+  match: { Matched: ['Đã khớp', 'ok'], Unmatched: ['Chưa khớp', 'danger'], LatePayment: ['Sẽ hoàn', 'warn'] },
 } satisfies Record<string, Record<string, Entry>>
 
 export type StatusKind = keyof typeof MAPS

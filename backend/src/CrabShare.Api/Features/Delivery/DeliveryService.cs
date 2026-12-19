@@ -514,7 +514,8 @@ public sealed partial class DeliveryService(AppDbContext db, ICurrentUser me, Ti
             order.ReturnWindowEndsAt, order.OutsideRadius, order.DeliveryTerms,
             order.DeliveryFeeTotal is { } dft ? (long)dft : null, batch.Status == "ClosingNoStock",
             (long)refunds.Where(i => i.Status != "Succeeded").Sum(i => i.Amount),
-            (long)refunds.Where(i => i.Status == "Succeeded").Sum(i => i.Amount));
+            (long)refunds.Where(i => i.Status == "Succeeded").Sum(i => i.Amount),
+            await payments.ReturnedTransfersAsync(order.OrderId, ct));
     }
 
     public async Task<IReadOnlyList<AllocationResponse>> AllocationsAsync(string batchCode, CancellationToken ct)

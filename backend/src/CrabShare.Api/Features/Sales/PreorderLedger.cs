@@ -38,9 +38,15 @@ public sealed class PreorderLedger(AppDbContext db, IAuditLog audit, TimeProvide
                     o.ConfirmedAt = now;
                     break;
                 case PreorderStatus.CancelRequested:
-                    // Huỷ sau khi cọc trong lúc gọi vốn, Lô mở: mất cọc (BR-096, BR-097).
-                    o.Status = PreorderStatus.Forfeited;
-                    o.ForfeitedAt = now;
+                    // Đơn cũ xin huỷ trước khi Lô mở mà cọc còn bị giữ: hoàn đủ cọc (quyết định 19/12/2026).
+                    if (o.DepositAmount is > 0)
+                    {
+                        var account = await db.BatchAccounts.SingleAsync(a => a.BatchId == batch.BatchId, ct);
+                        await refunds.CreateRefundAsync(account.BatchRecordId, o.DepositAmount.Value, null, o.OrderId,
+                            $"Hoàn cọc đơn {o.OrderNo}: khách huỷ trước khi Lô mở", now, ct);
+                    }
+                    o.Status = PreorderStatus.Refunded;
+                    o.RefundedAt = now;
                     break;
                 default:
                     // Đơn giữ chỗ đã quá hạn khi Lô mở: huỷ đơn và nhả số lượng.

@@ -2095,6 +2095,7 @@ export interface OrderDeliveriesResponse {
   batchHasNoStock?: boolean
   refundPending?: number
   refundPaid?: number
+  wrongDepositReceived?: number
 }
 
 export interface OrderRatingResponse {
@@ -2409,6 +2410,7 @@ export interface PaymentRequestResponse {
   expiresAt: string
   providerName: string
   accountNo: string
+  wrongAmountReceived?: number | null
 }
 
 export interface PayoutAccountRequest {
@@ -2603,6 +2605,7 @@ export interface PreorderResponse {
   cancellationClosesAt?: string | null
   cancellationDepositLoss?: number | null
   resalePaymentStatus?: string | null
+  wrongDepositReceived?: number | null
 }
 
 export interface ProcurementOrderRequest {
