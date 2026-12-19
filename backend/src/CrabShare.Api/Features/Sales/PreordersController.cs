@@ -31,7 +31,7 @@ public sealed class PreordersController(PreorderService preorders) : ControllerB
         => Ok(await preorders.ReplacementsAsync(orderNo, id, ct));
 
     [HttpPost("{orderNo}/cancel")]
-    [EndpointSummary("Huỷ đơn: chưa cọc không mất gì; đã cọc khi Lô còn gọi vốn thì cọc giữ tới khi đóng gọi vốn; Lô đã mở thì mất cọc (BR-096, BR-097)")]
+    [EndpointSummary("Huỷ đơn: chưa cọc không mất gì; đã cọc mà Lô chưa mở thì hoàn đủ cọc; Lô đã mở thì mất cọc (BR-096, BR-097)")]
     public async Task<ActionResult<PreorderResponse>> Cancel(string orderNo, CancelPreorderRequest req, CancellationToken ct)
         => Ok(await preorders.CancelAsync(orderNo, req, ct));
 

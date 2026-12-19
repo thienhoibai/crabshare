@@ -35,9 +35,9 @@ test('bốn số phân hạng và bảng kết quả từng con, lọc theo tr�
 
   const results = panel(page, 'Kết quả từng con')
   const row = (crabCode: string) => results.getByRole('row').filter({ hasText: crabCode })
-  await expect(row('C-000101').getByRole('cell')).toHaveText([/C-000101.*452 g · mai 9,4 cm/, '250–<350 g · Đạt', '—', 'Đề xuất, chờ duyệt'])
+  await expect(row('C-000101').getByRole('cell')).toHaveText([/C-000101.*452 g · mai 9,4 cm/, '250–<350 g' + 'Chắc thịt: Đạt', '—', 'Đề xuất, chờ duyệt'])
   await expect(row('C-000102').getByRole('cell')).toHaveText([/C-000102.*398 g/, /Size M.*Cần đo thước kẹp/, '—', 'Giữ lại kiểm thêm'])
-  await expect(row('C-000090').getByRole('cell')).toHaveText([/C-000090/, '350–<400 g · Đạt', '350–<400 g · Đạt', 'Đã duyệt hạng'])
+  await expect(row('C-000090').getByRole('cell')).toHaveText([/C-000090/, '350–<400 g' + 'Chắc thịt: Đạt', '350–<400 g' + 'Chắc thịt: Đạt', 'Đã duyệt hạng'])
   await expect(row('C-000091').getByRole('cell').last()).toHaveText(/Loại bỏ.*Cua yếu, gãy càng/)
 
   const filter = page.getByRole('tablist', { name: 'Lọc kết quả' })
@@ -48,7 +48,7 @@ test('bốn số phân hạng và bảng kết quả từng con, lọc theo tr�
 
   await filter.getByRole('tab', { name: /^Tất cả/ }).click()
   await more(results, 'Đã duyệt theo quy cách').click()
-  await expect(results.getByRole('row').filter({ hasText: 'RC-XL-SP' }).getByRole('cell')).toHaveText(['RC-XL-SP', '350–<400 g · Đạt', '23'])
+  await expect(results.getByRole('row').filter({ hasText: 'RC-XL-SP' }).getByRole('cell')).toHaveText(['RC-XL-SP', '350–<400 g', 'Đạt', '23'])
   await expect(results.getByRole('row').filter({ hasText: 'Dưới chuẩn' }).first()).toContainText('3')
 
   // Lô có lưu nuôi chỉ đo cua đang ở hộp; người nuôi chỉ đo và xem nên trang không ghi gì.
@@ -135,7 +135,8 @@ test('mở lượt đo ở trạm: chờ đặt cua, trạm gửi bản tin, x�
   await expect(page.getByRole('status').filter({ hasText: 'Đã xử lý lại lượt đo.' })).toBeVisible()
   expect(api.sent('POST', `${SESSION}/process`).map((c) => c.body)).toEqual([null])
   await expect(session.getByText('Đã có số đo')).toBeVisible()
-  await expect(session.locator('.op-big')).toHaveText('250–<350 g · Đạt 452 g')
+  await expect(session.locator('.op-big')).toHaveText('250–<350 g 452 g')
+  await expect(session.getByText('Chắc thịt: Đạt')).toBeVisible()
   await expect(session.getByText('Đề xuất, chờ duyệt')).toBeVisible()
   await expect(session.getByRole('img', { name: 'Ảnh soi đỏ của C-000103' })).toBeVisible()
   await expect(session.getByRole('button', { name: 'Xử lý lại' })).toHaveCount(0)
@@ -229,7 +230,8 @@ test('trại chưa có trạm đo: mở lượt đo tay rồi nhập cân và th
   await expect(page.getByRole('status').filter({ hasText: 'Đã ghi số đo.' })).toBeVisible()
   const values: MeasurementValuesRequest = { weightG: 452, carapaceLengthCm: 9.4, carapaceWidthCm: 12.8, edgeBandMm: 3.2 }
   expect(api.sent('POST', `${SESSION}/values`).map((c) => c.body)).toEqual([values])
-  await expect(session.locator('.op-big')).toHaveText('250–<350 g · Đạt 452 g')
+  await expect(session.locator('.op-big')).toHaveText('250–<350 g 452 g')
+  await expect(session.getByText('Chắc thịt: Đạt')).toBeVisible()
   // Lượt đo tay đã có số đo vẫn sửa lại được, form nằm trong khối gấp.
   await expect(more(session, 'Sửa số đo tay')).toBeVisible()
   await more(session, 'Số đo chi tiết').click()
@@ -275,6 +277,20 @@ test('có trạm vẫn chọn được đo tay hoặc đổi sang trạm khác',
   expect(api.sent('POST', SESSIONS).map((c) => c.body)).toEqual(sent)
 })
 
+test('Chưa đạt do chỉ số chắc thịt C, không phải do khoảng cân; mai không khớp cân thì nhắc kiểm lại', async ({ page, api }) => {
+  const held = { ...decisions[1], status: 'Hold', weightG: 245, carapaceLengthCm: 12, cIndex: 0.1418, cPassMark: 0.62,
+    proposedSize: 'M', proposedCLevel: 'BELOW', proposedGrade: 'BELOW', finalGrade: null, holdReasons: ['WeightSuspect'] }
+  const station = sessionOf({ sessionNo: held.sessionNo, crabCode: held.crabCode, status: 'Measured', weightG: 245 })
+  api.get(`${SESSIONS}/${held.sessionNo}/measurements`, measurementsOf(station, { values: [], decision: held }))
+  await page.goto(`${URL}?luot=${held.sessionNo}`)
+  const session = panel(page, `Cua ${held.crabCode}`)
+  await expect(session.locator('.op-big')).toHaveText('Size M 245 g')
+  await expect(session.getByText('Chắc thịt: Chưa đạt')).toBeVisible()
+  await expect(session.getByText('C = 245 g ÷ (12 cm)³ = 0,14, cần từ 0,62 để Đạt')).toBeVisible()
+  await expect(session.getByText('Chưa đạt vì chỉ số C 0,14 < 0,62, không phải vì khoảng cân.')).toBeVisible()
+  await expect(session.getByText('Con 245 g mà mai dài 12 cm là không khớp.', { exact: false })).toBeVisible()
+})
+
 test('đề xuất bị giữ vì cần thước kẹp: bấm dòng để mở lượt đo, ô thước kẹp mở sẵn', async ({ page, api }) => {
   const held = decisions[1]
   const station = sessionOf({ sessionNo: held.sessionNo, crabCode: held.crabCode, status: 'Measured', weightG: 398, hasWhiteImage: true })
@@ -306,7 +322,8 @@ test('đề xuất bị giữ vì cần thước kẹp: bấm dòng để mở l
   await expect(page.getByRole('status').filter({ hasText: 'Đã ghi số đo.' })).toBeVisible()
   const values: MeasurementValuesRequest = { weightG: null, carapaceLengthCm: 8.7, carapaceWidthCm: null, edgeBandMm: 2.9 }
   expect(api.sent('POST', `${path}/values`).map((c) => c.body)).toEqual([values])
-  await expect(session.locator('.op-big')).toHaveText('Size M · Đạt 398 g')
+  await expect(session.locator('.op-big')).toHaveText('Size M 398 g')
+  await expect(session.getByText('Chắc thịt: Đạt')).toBeVisible()
   await expect(session.getByText('Cần đo thước kẹp')).toHaveCount(0)
 })
 

@@ -9,6 +9,7 @@ import {
   OpBack, OpBadge, OpEmpty, OpError, OpFacts, OpHeading, OpPanel, OpSkeleton, OpStat, OpTabs, PageTransition, StatusBadge, errorMessage, label, useGet,
 } from '../../shared/ui/console'
 import { HarvestNoticeNote } from '../../shared/harvest/HarvestNotice'
+import { BuyCrabs } from './BuyCrabs'
 import { DecisionList } from './DecisionList'
 import { MoneyStat, batchApi, enc, isFrozen, portfolioHref, ratioText, type PortfolioTab } from './investorShared'
 import { ContributionsTab } from './portfolio/ContributionsTab'
@@ -107,6 +108,7 @@ export default function PortfolioDetailPage() {
         }
       />
       <HarvestNoticeNote batchCode={b.code} audience="investor" />
+      <BuyCrabs code={b.code} hideWhenClosed />
       <OpTabs<PortfolioTab> items={TABS} value={tab} onChange={(key) => setParams(key === 'contributions' ? {} : { tab: key }, { replace: true })} label="Các mục của Lô" />
       <Summary detail={d} />
 

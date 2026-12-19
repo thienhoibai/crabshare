@@ -1136,9 +1136,116 @@ public sealed class SupplierPayableService(
         var verifiedPaid = Math.Max(0L, rawVerified - reversals);
         var approvedReduction = (long)adjs.Where(x => x.AdjustmentKind == "CreditNoteReduction").Sum(x => x.AmountVnd ?? 0m);
         var pendingPaid = (long)payments.Where(x => x.ReviewStatus == "PendingReview").Sum(x => x.AmountVnd ?? 0m);
-        var remaining = Math.Max(0L, (long)payable.PrincipalAmountVnd - approvedReduction - verifiedPaid);
+        var netPayable = Math.Max(0L, (long)payable.PrincipalAmountVnd - approvedReduction);
+        var remaining = Math.Max(0L, netPayable - verifiedPaid);
         var reportable = Math.Max(0L, remaining - pendingPaid);
         return (approvedReduction, verifiedPaid, pendingPaid, remaining, reportable);
+    }
+
+    internal sealed record OverduePayableItem(
+        long PayableId, string PayableNo, DateOnly EffectiveDueDate, long RemainingVnd, long PendingProofVnd, bool HasPendingProof);
+
+    internal sealed record BatchPayableGateSummary(
+        int TotalPayables,
+        long TotalPrincipalVnd,
+        long TotalApprovedReductionVnd,
+        long TotalNetPayableVnd,
+        long TotalVerifiedPaidVnd,
+        long TotalRemainingVnd,
+        int OverdueCount,
+        long OverdueRemainingVnd,
+        int OverdueWithPendingProofCount,
+        int PendingCreditNoteCount,
+        int PendingExtensionCount,
+        int DisputedCount,
+        int NeedsReconciliationCount,
+        int MissingHandoverDocCount,
+        IReadOnlyList<OverduePayableItem> OverdueItems)
+    {
+        public bool HasBlockingOverdue => OverdueCount > 0;
+        public bool HasPendingSeedData => PendingCreditNoteCount > 0 || DisputedCount > 0 || NeedsReconciliationCount > 0;
+    }
+
+    /// <summary>
+    /// Phép tính công nợ dùng chung cho API công nợ, điều kiện giữ mốc 2 (1A), gửi lệnh chi và quyết toán (4B).
+    /// Tính theo từng phiếu riêng lẻ, tuyệt đối không bù chéo giữa phiếu thừa và phiếu thiếu.
+    /// </summary>
+    internal static async Task<BatchPayableGateSummary> EvaluateBatchPayablesAsync(
+        AppDbContext db,
+        long batchId,
+        DateTimeOffset now,
+        CancellationToken ct)
+    {
+        var payables = await db.SupplierPayables.AsNoTracking()
+            .Where(p => p.BatchId == batchId)
+            .OrderBy(p => p.EffectiveDueDate).ThenBy(p => p.SupplyRecordId)
+            .ToListAsync(ct);
+        if (payables.Count == 0)
+            return new BatchPayableGateSummary(0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, []);
+
+        var ids = payables.Select(p => p.SupplyRecordId).ToList();
+        var payments = await db.SupplierPayments.AsNoTracking()
+            .Where(p => ids.Contains(p.ParentSupplyRecordId))
+            .Select(p => new { p.ParentSupplyRecordId, p.AmountVnd, p.ReviewStatus })
+            .ToListAsync(ct);
+        var adjustments = await db.PayableAdjustments.AsNoTracking()
+            .Where(a => ids.Contains(a.ParentSupplyRecordId))
+            .Select(a => new { a.ParentSupplyRecordId, a.AdjustmentKind, a.AmountVnd, a.ReviewStatus })
+            .ToListAsync(ct);
+        var handoverDocPayableIds = (await db.SupplierDocuments.AsNoTracking()
+            .Where(d => d.ParentSupplyRecordId != null && ids.Contains(d.ParentSupplyRecordId.Value)
+                        && (d.DocKind == "HandoverReceipt" || d.DocKind == "SupplierConfirmation"))
+            .Select(d => d.ParentSupplyRecordId!.Value)
+            .Distinct()
+            .ToListAsync(ct)).ToHashSet();
+
+        var todayVn = TodayVn(now);
+        long totalPrincipal = 0, totalReduction = 0, totalNet = 0, totalPaid = 0, totalRemaining = 0, overdueRemaining = 0;
+        int overdueCount = 0, overdueWithPending = 0, pendingCreditNotes = 0, pendingExtensions = 0, disputed = 0, needsRecon = 0, missingDocs = 0;
+        var overdueItems = new List<OverduePayableItem>();
+
+        foreach (var p in payables)
+        {
+            var pPayments = payments.Where(x => x.ParentSupplyRecordId == p.SupplyRecordId).ToList();
+            var pApprovedAdjs = adjustments.Where(x => x.ParentSupplyRecordId == p.SupplyRecordId && x.ReviewStatus == "Approved").ToList();
+            var pPendingAdjs = adjustments.Where(x => x.ParentSupplyRecordId == p.SupplyRecordId && x.ReviewStatus == "PendingReview").ToList();
+
+            var rawVerified = (long)pPayments.Where(x => x.ReviewStatus == "Verified").Sum(x => x.AmountVnd ?? 0m);
+            var reversals = (long)pApprovedAdjs.Where(x => x.AdjustmentKind == "PaymentReversal").Sum(x => x.AmountVnd ?? 0m);
+            var verifiedPaid = Math.Max(0L, rawVerified - reversals);
+            var approvedReduction = (long)pApprovedAdjs.Where(x => x.AdjustmentKind == "CreditNoteReduction").Sum(x => x.AmountVnd ?? 0m);
+            var pendingPaid = (long)pPayments.Where(x => x.ReviewStatus == "PendingReview").Sum(x => x.AmountVnd ?? 0m);
+            var principal = (long)p.PrincipalAmountVnd;
+            var netPayable = Math.Max(0L, principal - approvedReduction);
+            var remaining = Math.Max(0L, netPayable - verifiedPaid);
+            var overpaid = Math.Max(0L, verifiedPaid - netPayable);
+
+            totalPrincipal += principal;
+            totalReduction += approvedReduction;
+            totalNet += netPayable;
+            totalPaid += verifiedPaid;
+            totalRemaining += remaining;
+
+            pendingCreditNotes += pPendingAdjs.Count(x => x.AdjustmentKind == "CreditNoteReduction");
+            pendingExtensions += pPendingAdjs.Count(x => x.AdjustmentKind == "DueDateExtension");
+            if (p.ReconciliationFlag == "Disputed") disputed++;
+            if (overpaid > 0 || p.ReconciliationFlag == "NeedsReconciliation") needsRecon++;
+            if (!handoverDocPayableIds.Contains(p.SupplyRecordId)) missingDocs++;
+
+            if (todayVn > p.EffectiveDueDate && remaining > 0)
+            {
+                overdueCount++;
+                overdueRemaining += remaining;
+                var hasPendingProof = pendingPaid > 0;
+                if (hasPendingProof) overdueWithPending++;
+                overdueItems.Add(new OverduePayableItem(p.SupplyRecordId, p.PayableNo, p.EffectiveDueDate, remaining, pendingPaid, hasPendingProof));
+            }
+        }
+
+        return new BatchPayableGateSummary(
+            payables.Count, totalPrincipal, totalReduction, totalNet, totalPaid, totalRemaining,
+            overdueCount, overdueRemaining, overdueWithPending, pendingCreditNotes, pendingExtensions,
+            disputed, needsRecon, missingDocs, overdueItems);
     }
 
     private Task<SupplierPayable> LockPayableAsync(long payableId, CancellationToken ct) => db.SupplierPayables

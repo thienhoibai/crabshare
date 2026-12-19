@@ -557,7 +557,7 @@ const Map<String, Map<String, (String, Tone)>> _maps = {
   'match': {
     'Matched': ('Đã khớp', Tone.ok),
     'Unmatched': ('Chưa khớp', Tone.danger),
-    'LatePayment': ('Trả trễ, sẽ hoàn', Tone.warn),
+    'LatePayment': ('Sẽ hoàn', Tone.warn),
   },
 };
 

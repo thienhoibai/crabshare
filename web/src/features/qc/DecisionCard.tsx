@@ -11,6 +11,7 @@ import { ConditionFormulaLink, GradingSource } from '../../shared/ui/GradingSour
 import { RoeSign } from '../../shared/ui/RoeSign'
 import { nearHits, num } from './qc'
 import { useSizeName } from '../../shared/api/useSizeName'
+import { belowReason, fmtC, qualityAxis } from '../../shared/harvest/quality'
 
 const UNIT: Record<string, string> = { cm2: 'cm²', 'g/cm3': 'g/cm³' }
 const unit = (code: string) => UNIT[code] ?? code
@@ -69,9 +70,10 @@ export function DecisionCard({ decision: d, ruleSet, children, extra }: {
           <GradingSource topic="size" />
         </span>
         <span className="op-inline">
-          {d.proposedGrade ? <StatusBadge kind="gradeCode" value={d.proposedGrade} /> : <OpBadge tone="warn">Chưa có hạng</OpBadge>}
-          <GradingSource topic="grade" />
+          {d.proposedGrade ? <>{qualityAxis(d)}: <StatusBadge kind="gradeCode" value={d.proposedGrade} /></> : <OpBadge tone="warn">Chưa có hạng</OpBadge>}
+          <GradingSource topic="grade" passMark={d.cPassMark} />
         </span>
+        {d.proposedGrade === 'BELOW' && belowReason(d) && <span className="rd-muted">Chưa đạt vì {belowReason(d)}, không phải vì khoảng cân.</span>}
         {s?.stationCode && <OpBadge>Trạm {s.stationCode}</OpBadge>}
         {s?.procedure === 'Manual' && <OpBadge>Đo tay</OpBadge>}
         {measured.data?.inferences.some(inf => inf.isSimulated) && <OpBadge tone="info">AI giả lập</OpBadge>}
@@ -141,7 +143,7 @@ export function DecisionCard({ decision: d, ruleSet, children, extra }: {
           </ul>
         )}
         <OpKv items={[
-          { label: 'Theo chỉ số C', value: d.proposedCLevel ? label('gradeCode', d.proposedCLevel) : null },
+          { label: 'Theo chỉ số C', value: d.proposedCLevel ? label('gradeCode', d.proposedCLevel) + (d.cIndex != null && d.cPassMark != null ? ` (C ${fmtC(d.cIndex)}, cần từ ${fmtC(d.cPassMark)})` : '') : null },
           { label: 'Phán quyết gạch (QC)', value: d.roeAssessment ? label('roeAssessment', d.roeAssessment) : null },
           { label: 'Theo soi đỏ', value: d.proposedSensory ? label('gradeCode', d.proposedSensory) : null },
           { label: 'Cách đo', value: s ? (s.procedure === 'Manual' ? 'Đo tay' : `Trạm ${s.stationCode ?? ''}`) : null },

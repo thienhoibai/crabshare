@@ -13,6 +13,7 @@ import '../../sales/sales.css'
 import { HarvestSchedulePanel, StartHarvestDialog, useHarvestWindow } from './HarvestSchedule'
 import type { BatchTabProps } from '../types'
 import { useSizeName } from '../../../../shared/api/useSizeName'
+import { qualityText, qualityWithReason } from '../../../../shared/harvest/quality'
 
 type Filter = '' | 'Draft' | 'Hold' | 'Approved' | 'Rejected'
 
@@ -95,14 +96,15 @@ export default function HarvestTab({ code, batch }: BatchTabProps) {
                     {
                       key: 'proposed', header: 'Đề xuất', cell: (d) => (
                         <>
-                          {[d.proposedSize ? sizeName(d.proposedSize) : null, d.proposedGrade ? label('gradeCode', d.proposedGrade) : null].filter(Boolean).join(' · ') || '—'}
+                          {d.proposedSize ? sizeName(d.proposedSize) : '—'}
+                          {d.proposedGrade && <span className="os-sub">{qualityWithReason(d, d.proposedGrade)}</span>}
                           {d.holdReasons.length > 0 && <span className="os-sub">{d.holdReasons.map((r) => label('holdReason', r)).join(', ')}</span>}
                         </>
                       ),
                     },
                     {
                       key: 'final', header: 'Hạng cuối', cell: (d) => (d.finalGrade
-                        ? <b>{sizeName(d.finalSize)} · {label('gradeCode', d.finalGrade)}</b>
+                        ? <><b>{sizeName(d.finalSize)}</b><span className="os-sub">{qualityText(d, d.finalGrade)}</span></>
                         : '—'),
                     },
                     { key: 'status', header: 'Trạng thái', cell: (d) => <><StatusBadge kind="grade" value={d.status} />{d.reason && <span className="os-sub">{d.reason}</span>}</> },
@@ -115,7 +117,8 @@ export default function HarvestTab({ code, batch }: BatchTabProps) {
                       rowKey={(s) => `${s.specCode}-${s.size}-${s.grade}`}
                       columns={[
                         { key: 'spec', header: 'Quy cách', cell: (s) => (s.specCode === 'SUBSTANDARD' ? <OpBadge tone="warn">Dưới chuẩn</OpBadge> : <span className="op-mono">{s.specCode}</span>) },
-                        { key: 'size', header: 'Size và hạng', cell: (s) => [sizeName(s.size), label('gradeCode', s.grade)].filter(Boolean).join(' · ') || '—' },
+                        { key: 'size', header: 'Khoảng cân', cell: (s) => sizeName(s.size) || '—' },
+                        { key: 'grade', header: 'Chất lượng', cell: (s) => (s.grade ? label('gradeCode', s.grade) : '—') },
                         { key: 'count', header: 'Số con', num: true, cell: (s) => <b>{s.count}</b> },
                       ]}
                     />

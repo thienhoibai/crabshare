@@ -97,7 +97,7 @@ export function ShipmentCard({ s, prepaid = false, promisedAt, credit, batchCode
             </div>
           )}
 
-          {weighed && <WeightReport shipmentNo={s.shipmentNo} canReweigh={s.status === "Dispatched"} />}
+          {weighed && <WeightReport shipmentNo={s.shipmentNo} canReweigh={s.status === "Dispatched"} lossLimitPct={s.transportLossAlertPct} />}
         </div>
         {weighed && (
           <OpMore label="Số liệu cân">

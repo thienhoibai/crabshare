@@ -126,11 +126,7 @@ public sealed class Wf04BusinessLogicTests(SingleSupplierV2Fixture f) : IClassFi
                 new { category = "Feed", description = "Thức ăn cả vụ", quantity = 1m, unit = "vụ", unitPrice = feedVnd, basis = "Thức ăn vỗ béo theo báo giá năm căn" },
                 new { category = "Utilities", description = "Điện nước RAS", quantity = 1m, unit = "vụ", unitPrice = utilitiesVnd, basis = "Định mức điện nước trại RAS" },
             },
-            milestones = milestones ?? new object[]
-            {
-                new { no = 1, kind = "Receipt", name = "Đợt 1 · Nhận cua", pct = 70m },
-                new { no = 2, kind = "MidCycle", name = "Đợt 2 · Giữa vụ", pct = 30m },
-            },
+            milestones,
         }, Br15Fixture.Json));
         var perCrab = withCost.GetProperty("costPlan").GetProperty("costPerCrab").GetInt64();
 
@@ -435,6 +431,24 @@ public sealed class Wf04BusinessLogicTests(SingleSupplierV2Fixture f) : IClassFi
         return tid;
     }
 
+    private async Task CompleteM1PayoutAndPayablesAsync(BatchCtx ctx)
+    {
+        await using var db = f.OpenDb();
+        var now = f.Clock.GetUtcNow();
+        var inst = await db.PaymentInstructions
+            .Where(i => i.BatchAccount.BatchId == ctx.BatchId && i.InstructionType == "Disbursement")
+            .OrderByDescending(i => i.PaymentRecordId)
+            .FirstAsync();
+        inst.Status = "Succeeded";
+        inst.SentAt ??= now;
+        inst.CompletedAt = now;
+        inst.UpdatedAt = now;
+        var payables = await db.SupplierPayables.Where(p => p.BatchId == ctx.BatchId).ToListAsync();
+        foreach (var p in payables)
+            p.EffectiveDueDate = DateOnly.FromDateTime(now.ToOffset(Vn).AddDays(30).DateTime);
+        await db.SaveChangesAsync();
+    }
+
     // ==================== 18 CA GỐC TỪ BUỔI REVIEW ====================
 
     [Fact]
@@ -444,6 +458,7 @@ public sealed class Wf04BusinessLogicTests(SingleSupplierV2Fixture f) : IClassFi
         var ctx = await OpenV2BatchAsync(planned: 10, funded: 10, slots: 15, holdingDays: 30);
         await StockOnSiteAsync(ctx, 10);
         await ReleaseTranche1Async(ctx);
+        await CompleteM1PayoutAndPayablesAsync(ctx);
 
         using var client = ctx.Farmer.Client(f);
         await ConfigureThresholdsAsync(client, ctx.Code);
@@ -467,6 +482,7 @@ public sealed class Wf04BusinessLogicTests(SingleSupplierV2Fixture f) : IClassFi
         var ctx = await OpenV2BatchAsync(planned: 10, funded: 10, slots: 15, holdingDays: 20);
         await StockOnSiteAsync(ctx, 10); // 0001..0010 occupied, physical slots 0001..0015 exist
         await ReleaseTranche1Async(ctx);
+        await CompleteM1PayoutAndPayablesAsync(ctx);
 
         using var client = ctx.Farmer.Client(f);
         await ConfigureThresholdsAsync(client, ctx.Code);
@@ -1479,6 +1495,7 @@ public sealed class Wf04BusinessLogicTests(SingleSupplierV2Fixture f) : IClassFi
             var ctx = await OpenV2BatchAsync(planned: 10, funded: 10, slots: 15, holdingDays: days);
             await StockOnSiteAsync(ctx, 10);
             await ReleaseTranche1Async(ctx);
+            await CompleteM1PayoutAndPayablesAsync(ctx);
             using var client = ctx.Farmer.Client(f);
             await ConfigureThresholdsAsync(client, ctx.Code);
 
@@ -1628,6 +1645,7 @@ public sealed class Wf04BusinessLogicTests(SingleSupplierV2Fixture f) : IClassFi
         var ctx = await OpenV2BatchAsync(planned: 10, funded: 10, slots: 15, holdingDays: 20);
         await StockOnSiteAsync(ctx, 10);
         await ReleaseTranche1Async(ctx);
+        await CompleteM1PayoutAndPayablesAsync(ctx);
 
         using var client = ctx.Farmer.Client(f);
         using var admin = f.Admin();

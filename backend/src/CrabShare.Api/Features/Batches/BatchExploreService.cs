@@ -126,7 +126,6 @@ public sealed class BatchExploreService(AppDbContext db, TimeProvider clock, IBa
             try { paramDepositRatePct = await parameters.GetAsync(ParamKeys.DepositRatePct, moment, ct); }
             catch (BusinessRuleException) { }
         }
-        decimal? depositPct = b.OfftakeDepositPct > 0 ? b.OfftakeDepositPct : paramDepositRatePct;
 
         long? peerMedianCostPerCrab = null;
         var peerBatchCount = 0;
@@ -175,7 +174,7 @@ public sealed class BatchExploreService(AppDbContext db, TimeProvider clock, IBa
             sellable, deposited, funded > 0 ? decimal.Round(deposited * 100m / funded, 2) : 0,
             b.FundingOpenAt, b.FundingDeadline, b.PreorderDeadline, categories,
             publicFarms is null ? null : await publicFarms.GetAsync(b.OperatorId, ct),
-            minOrderCrabs, depositPct,
+            minOrderCrabs, paramDepositRatePct,
             b.BatchMode == "P" ? (long)b.MinViableCapital : null,
             b.BatchMode == "P" ? b.SurvivalThresholdPct : null,
             b.BatchMode == "P" ? b.BaseRemunerationPct : null,

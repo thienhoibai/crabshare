@@ -226,7 +226,7 @@ export default function CrabDetailModal({ crabCode, boxes, replaced, canRestock,
               columns={[
                 { key: 'type', header: 'Sự kiện', cell: (e) => <OpBadge tone={crabEventTone(e.eventType)}>{crabEventLabel(e.eventType)}</OpBadge> },
                 { key: 'at', header: 'Lúc', cell: (e) => <>{formatDateTime(e.occurredAt)}<br /><small className="rd-muted">{eventSourceLabel(e.source)}</small></> },
-                { key: 'note', header: 'Ghi chú', cell: (e) => [e.slotCode ? `Hộp ${e.slotCode}` : '', e.reason ?? '', e.weightG !== null ? `${e.weightG} g` : ''].filter(Boolean).join(' · ') || '—' },
+                { key: 'note', header: 'Ghi chú', cell: (e) => [e.slotCode ? `Hộp ${e.slotCode}` : '', (e.reason ?? '').replace(/\s*\((BR|UC|TL)-[^)]*\)/g, ''), e.weightG !== null ? `${e.weightG} g` : ''].filter(Boolean).join(' · ') || '—' },
                 { key: 'photo', header: 'Ảnh', width: 96, cell: (e) => (e.evidenceId ? <AuthImage path={evidenceImage(e.evidenceId)} alt={`Ảnh kèm sự kiện ${crabEventLabel(e.eventType)}`} square /> : '—') },
               ]}
             />

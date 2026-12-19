@@ -15,5 +15,5 @@ public sealed class AdminAlertsController(AlertService alerts) : ControllerBase
     [EndpointSummary("Đánh dấu cảnh báo đã xử lý")]
     [HttpPost("{id:long}/resolve")]
     public async Task<ActionResult<AlertResponse>> Resolve(long id, ResolveAlertRequest request, CancellationToken ct)
-        => Ok(await alerts.ResolveAsync(id, request.Note, ct));
+        => Ok(await alerts.ResolveAsync(id, request.Note, request.Decision, ct));
 }

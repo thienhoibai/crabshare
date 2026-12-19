@@ -64,7 +64,7 @@ export default function DeliveryTab({ code, batch }: BatchTabProps) {
                     { key: 'crab', header: 'Mã cua', cell: (a) => <b className="op-mono">{a.crabCode}</b> },
                     { key: 'order', header: 'Đơn', cell: (a) => <><span className="op-mono">{a.orderNo}</span>{a.trancheSeq ? <span className="os-sub">Đợt {a.trancheSeq}</span> : null}</> },
                     { key: 'spec', header: 'Quy cách', cell: (a) => <><span className="op-mono">{a.crabSpecCode ?? a.lineSpecCode ?? '—'}</span>{a.isSubstitution && <> <OpBadge tone="gold">Thay hạng</OpBadge></>}</> },
-                    { key: 'status', header: 'Trạng thái', cell: (a) => <><StatusBadge kind="allocation" value={a.status} />{a.releaseReason && <span className="os-sub">{a.releaseReason}</span>}</> },
+                    { key: 'status', header: 'Trạng thái', cell: (a) => <><StatusBadge kind="allocation" value={a.status} />{a.releaseReason && <span className="os-sub">{a.releaseReason.replace(/\s*\((BR|UC|TL)-[^)]*\)/g, '')}</span>}</> },
                   ]}
                 />
               </OpMore>

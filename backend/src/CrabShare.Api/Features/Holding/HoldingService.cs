@@ -7,6 +7,7 @@ using CrabShare.Api.Common.Errors;
 using CrabShare.Api.Common.Parameters;
 using CrabShare.Api.Features.Alerts;
 using CrabShare.Api.Features.Batches;
+using CrabShare.Api.Features.Delivery;
 using CrabShare.Api.Features.Sourcing;
 using CrabShare.Api.Infrastructure.Persistence;
 using CrabShare.Api.Infrastructure.Persistence.Entities;
@@ -66,7 +67,7 @@ public sealed record HoldingResponse(string HoldingCode, string BatchCode, strin
 /// chuyển hộp giữ nguyên con cua, sự kiện tồn không sửa được, cảnh báo chết hàng loạt.
 /// </summary>
 public sealed class HoldingService(AppDbContext db, ICurrentUser me, TimeProvider clock, IAuditLog audit, BatchAccess access,
-    SourcingService sourcing, PlatformParameters parameters, IAlertRaiser alerts)
+    SourcingService sourcing, PlatformParameters parameters, IAlertRaiser alerts, AllocationService allocations)
 {
     private static readonly TimeSpan PhotoFreshness = TimeSpan.FromHours(6);
 
@@ -333,6 +334,7 @@ public sealed class HoldingService(AppDbContext db, ICurrentUser me, TimeProvide
             crab.UpdatedAt = now;
             db.InventoryEvents.Add(Event(crab, req.EventType, at, box?.SlotId, req.EvidenceId, req.Note));
             await db.SaveChangesAsync(ct);
+            if (req.EventType == "Died") await allocations.OnDiedAsync(crab.CrabUnitId, ct);
             await audit.WriteAsync("crab_unit", crab.CrabUnitId, req.EventType.ToLowerInvariant(), null, new { crab.CrabCode, req.EvidenceId, at, req.Note }, ct);
         }, ct, IsolationLevel.Serializable);
         if (massMortalityCheck) await CheckMassMortalityAsync(batchId, ct);
@@ -357,6 +359,74 @@ public sealed class HoldingService(AppDbContext db, ICurrentUser me, TimeProvide
             await alerts.RaiseAsync(batchId, AlertType.Mortality, AlertSeverity.Critical,
                 $"Chết hàng loạt: {recent} con trong {hours} giờ, {unreplaced} con chưa thả bù, còn thả bù được {restockLeft} con (BR-122).",
                 TimeSpan.FromMinutes(30), ct);
+    }
+
+    /// <summary>
+    /// Kiểm tra đồng bộ sự cố chết hàng loạt nghiêm trọng chưa xử lý (quyết định 2A).
+    /// Kiểm tra cả bảng Alert lẫn ngưỡng trực tiếp trên InventoryEvents để không duyệt lọt trong khoảng giữa ghi sự kiện chết và tạo cảnh báo.
+    /// </summary>
+    internal static async Task<(bool Blocking, string? Reason, long? AlertId)> CheckUnresolvedMassMortalityAsync(
+        AppDbContext db,
+        long batchId,
+        PlatformParameters? parameters,
+        DateTimeOffset now,
+        CancellationToken ct)
+    {
+        var unresolved = await db.Alerts.AsNoTracking()
+            .Where(a => a.BatchId == batchId && a.AlertType == nameof(AlertType.Mortality) && a.Severity == nameof(AlertSeverity.Critical) && a.Status != "Resolved")
+            .OrderByDescending(a => a.RaisedAt)
+            .Select(a => new { a.CareRecordId, a.Message, a.Status })
+            .FirstOrDefaultAsync(ct);
+        if (unresolved is not null)
+        {
+            return (true,
+                $"Đang có sự cố chết hàng loạt nghiêm trọng chưa được Admin quyết định tiếp tục hay dừng lô (#{unresolved.CareRecordId}).",
+                unresolved.CareRecordId);
+        }
+
+        var stoppedByAlert = await db.Alerts.AsNoTracking()
+            .Where(a => a.BatchId == batchId && a.AlertType == nameof(AlertType.Mortality) && a.Severity == nameof(AlertSeverity.Critical) && a.Status == "Resolved" && a.ResolutionDecision == "Stop")
+            .OrderByDescending(a => a.UpdatedAt)
+            .Select(a => (long?)a.CareRecordId)
+            .FirstOrDefaultAsync(ct);
+        if (stoppedByAlert is not null)
+        {
+            return (true,
+                $"Admin đã quyết định dừng giải ngân thường do sự cố chết hàng loạt (#{stoppedByAlert}); cần xử lý qua thanh lý.",
+                stoppedByAlert);
+        }
+
+        // Kiểm tra trực tiếp ngưỡng tử vong theo cửa sổ giờ hiện hành (chống lọt giữa commit sự kiện chết và raised alert).
+        var hours = parameters is not null ? await parameters.GetIntAsync(ParamKeys.MassMortalityWindowHours, null, ct) : 24;
+        var pct = parameters is not null ? await parameters.GetAsync(ParamKeys.MassMortalityPct, null, ct) : 10m;
+        var windowStart = now.AddHours(-hours);
+        var recentDeaths = await db.InventoryEvents.AsNoTracking()
+            .Where(e => e.BatchId == batchId && e.EventType == "Died" && e.OccurredAt >= windowStart)
+            .OrderByDescending(e => e.OccurredAt)
+            .Select(e => e.OccurredAt)
+            .ToListAsync(ct);
+        if (recentDeaths.Count == 0) return (false, null, null);
+
+        var boxes = await db.BoxAssignments.AsNoTracking()
+            .Where(a => a.BatchId == batchId)
+            .Select(a => a.SlotId)
+            .Distinct()
+            .CountAsync(ct);
+        if (boxes <= 0 || recentDeaths.Count * 100m / boxes < pct) return (false, null, null);
+
+        var latestDeathAt = recentDeaths[0];
+        var resolvedContinueAfter = await db.Alerts.AsNoTracking()
+            .AnyAsync(a => a.BatchId == batchId
+                && a.AlertType == nameof(AlertType.Mortality)
+                && a.Severity == nameof(AlertSeverity.Critical)
+                && a.Status == "Resolved"
+                && (a.ResolutionDecision == null || a.ResolutionDecision == "Continue")
+                && a.UpdatedAt >= latestDeathAt, ct);
+        if (resolvedContinueAfter) return (false, null, null);
+
+        return (true,
+            $"Phát hiện {recentDeaths.Count}/{boxes} con chết trong {hours} giờ gần nhất (đạt/vượt ngưỡng {pct:0.##}% chết hàng loạt); tạm dừng duyệt giải ngân chờ Admin xử lý sự cố.",
+            null);
     }
 
     // ---------- đọc ----------
@@ -571,6 +641,7 @@ public sealed class HoldingService(AppDbContext db, ICurrentUser me, TimeProvide
                 throw new BusinessRuleException("evidence.already_used", "Ảnh đã gắn cho lượt thả hộp của con cua khác.");
             existing.CrabUnitId = crab.CrabUnitId;
             existing.EvidenceKind = kind;
+            existing.SourceDeviceImageId ??= image.DeviceRecordId;
             image.BatchId = batch.BatchId;
             image.CrabUnitId = crab.CrabUnitId;
             return existing.EvidenceRecordId;
@@ -581,6 +652,7 @@ public sealed class HoldingService(AppDbContext db, ICurrentUser me, TimeProvide
             BatchId = batch.BatchId,
             SlotId = slot.SlotId,
             CrabUnitId = crab.CrabUnitId,
+            SourceDeviceImageId = image.DeviceRecordId,
             MediaType = "Photo",
             Source = "FarmApi",
             EvidenceKind = kind,

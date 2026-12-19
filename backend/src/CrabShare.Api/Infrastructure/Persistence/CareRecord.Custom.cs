@@ -1,5 +1,6 @@
 using System.ComponentModel.DataAnnotations;
 using System.ComponentModel.DataAnnotations.Schema;
+using Microsoft.EntityFrameworkCore;
 
 namespace CrabShare.Api.Infrastructure.Persistence.Entities;
 
@@ -8,4 +9,9 @@ namespace CrabShare.Api.Infrastructure.Persistence.Entities;
 public abstract class CareRecord
 {
     [Key, Column("care_record_id")] public long CareRecordId { get; set; }
+}
+
+public partial class Alert
+{
+    [Column("resolution_decision"), MaxLength(30), Unicode(false)] public string? ResolutionDecision { get; set; }
 }

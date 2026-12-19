@@ -37,7 +37,7 @@ public static class PreorderStatus
 /// nên 50 lượt đặt cọc đồng thời vẫn không bán vượt số con đặt trước được (BR-055) và số lượng chào của từng quy cách (BR-089).
 /// </summary>
 public sealed partial class PreorderService(AppDbContext db, ICurrentUser me, TimeProvider clock, IAuditLog audit, PartyDirectory parties,
-    PlatformParameters parameters, PaymentRequestService payments, SalesLedger salesLedger)
+    PlatformParameters parameters, PaymentRequestService payments, SalesLedger salesLedger, RefundService refunds)
 {
     // ---------- đặt trước ----------
     public async Task<PreorderResponse> CreateAsync(PreorderRequest req, CancellationToken ct)
@@ -87,8 +87,11 @@ public sealed partial class PreorderService(AppDbContext db, ICurrentUser me, Ti
             // BR-089: không bán vượt, tính chung và theo từng quy cách (dòng theo kg cộng số con quy đổi làm tròn lên của từng đợt).
             var committed = await CommittedAsync(batch.BatchId, now, ct);
             var sellable = await SellableAsync(batch, ct);
-            if (converted < minCrabs)
-                throw new BusinessRuleException("preorder.below_minimum", $"Đơn tối thiểu {minCrabs} con quy đổi (BR-087).");
+            var minimum = await MinimumOrderAsync(batch, offers, committed, sellable, minCrabs, now, ct);
+            if (converted < minimum)
+                throw new BusinessRuleException("preorder.below_minimum", minimum < minCrabs
+                    ? $"Lô chỉ còn {minimum} con, bạn cần mua hết phần còn lại."
+                    : $"Đơn tối thiểu {minimum} con quy đổi (BR-087).");
             if (committed.Total + converted > sellable)
                 throw new BusinessRuleException("preorder.exceeds_sellable",
                     $"Lô chỉ còn đặt trước được {Math.Max(0, sellable - committed.Total)} con (BR-055, BR-089).");
@@ -212,6 +215,23 @@ public sealed partial class PreorderService(AppDbContext db, ICurrentUser me, Ti
         if (batch.BatchMode != "P") return batch.FundedQuantity ?? batch.SeedQuantity;
         var confirmed = await db.Contributions.Where(c => c.BatchId == batch.BatchId && c.Status == "Confirmed").SumAsync(c => (decimal?)c.Amount, ct) ?? 0;
         return BatchExploreService.SellableCrabs(batch, (long)confirmed);
+    }
+
+    /// <summary>
+    /// Số con tối thiểu của một đơn lúc này. Lô chỉ còn ít hơn mức tối thiểu và không thể có thêm (không chờ thêm vốn, không có đơn
+    /// đang giữ chỗ có thể nhả ra) thì cho mua, nhưng phải mua hết phần lẻ đó để không còn con nào kẹt lại.
+    /// </summary>
+    private async Task<int> MinimumOrderAsync(Batch batch, IReadOnlyCollection<Offer> offers, (int Total, Dictionary<long, int> BySpec) committed,
+        int sellable, int minCrabs, DateTimeOffset now, CancellationToken ct)
+    {
+        var offered = offers.Sum(o => Math.Max(0, o.OfferedQuantity - committed.BySpec.GetValueOrDefault(o.SpecId)));
+        var remaining = Math.Min(Math.Max(0, sellable - committed.Total), offered);
+        if (remaining <= 0 || remaining >= minCrabs) return minCrabs;
+        var most = batch.BatchMode == "P" && batch.FundedQuantity is null ? Math.Max(sellable, batch.SeedQuantity) : sellable;
+        if (Math.Min(most - committed.Total, offered) > remaining) return minCrabs;
+        var held = await db.SalesOrders.AnyAsync(o => o.BatchId == batch.BatchId && o.OrderType == "PreOrder" &&
+            o.Status == PreorderStatus.PendingDeposit && o.HoldExpiresAt > now, ct);
+        return held ? minCrabs : remaining;
     }
 
     // ---------- đợt giao (BR-234) ----------
@@ -369,12 +389,13 @@ public sealed partial class PreorderService(AppDbContext db, ICurrentUser me, Ti
             var newTotal = newByCode.Values.Sum();
             var moment = batch.FundingOpenAt ?? batch.ApprovedAt ?? now;
             var minCrabs = await parameters.GetIntAsync(ParamKeys.MinOrderCrabs, moment, ct);
-            if (newTotal < minCrabs)
-                throw new BusinessRuleException("preorder.below_minimum", $"Đơn tối thiểu {minCrabs} con quy đổi (BR-087).");
+            // Đơn mua hết phần lẻ cuối Lô vốn đã dưới mức tối thiểu: chia lại đợt thì chỉ cần không giảm số con.
+            var oldTotal = lines.Sum(l => l.ConvertedCrabs);
+            if (newTotal < Math.Min(minCrabs, oldTotal))
+                throw new BusinessRuleException("preorder.below_minimum", $"Đơn tối thiểu {Math.Min(minCrabs, oldTotal)} con quy đổi (BR-087).");
 
             // BR-089, BR-234: kiểm lại hạn mức toàn Lô và từng quy cách theo tổng số con quy đổi mới của các đợt.
             var committed = await CommittedAsync(batch.BatchId, now, ct);
-            var oldTotal = lines.Sum(l => l.ConvertedCrabs);
             var otherTotal = committed.Total - oldTotal;
             var sellable = await SellableAsync(batch, ct);
             if (otherTotal + newTotal > sellable)
@@ -418,9 +439,16 @@ public sealed partial class PreorderService(AppDbContext db, ICurrentUser me, Ti
                     await CancelPendingPaymentsAsync(order.OrderId, now, ct);
                     break;
                 case PreorderStatus.Deposited:
-                    // Lô còn gọi vốn: cọc giữ tới khi đóng gọi vốn, rồi xử lý theo việc Lô có mở hay không (BR-097).
-                    order.Status = PreorderStatus.CancelRequested;
-                    order.CancelRequestedAt = now;
+                    // Lô chưa mở: hoàn đủ tiền cọc (quyết định 19/12/2026, thay cách giữ cọc tới khi đóng gọi vốn của BR-097).
+                    var closesAt = await RatioCancellationClosesAtAsync(order, ct);
+                    if (closesAt <= now)
+                        throw new BusinessRuleException("preorder.cancellation_closed",
+                            "Đã hết hạn huỷ đơn. Lô sắp đóng gọi vốn và cần đơn của bạn để đủ tỷ lệ đặt trước tối thiểu.");
+                    var account = await db.BatchAccounts.SingleAsync(a => a.BatchId == order.BatchId, ct);
+                    await refunds.CreateRefundAsync(account.BatchRecordId, order.DepositAmount!.Value, null, order.OrderId,
+                        $"Hoàn cọc đơn {order.OrderNo}: khách huỷ trước khi Lô mở", now, ct);
+                    order.Status = PreorderStatus.Refunded;
+                    order.CancelRequestedAt = order.CancelledAt = order.RefundedAt = now;
                     break;
                 case PreorderStatus.Confirmed:
                     if (await db.Batches.AnyAsync(b => b.BatchId == order.BatchId && b.Status == "ClosingNoStock", ct))
@@ -450,6 +478,26 @@ public sealed partial class PreorderService(AppDbContext db, ICurrentUser me, Ti
         var firstDeparture = await db.Shipments.Where(s => s.OrderId == orderId && s.Status == "Scheduled")
             .MinAsync(s => (DateTimeOffset?)s.ScheduledAt, ct);
         return firstDeparture - BuyerCancellationNotice;
+    }
+
+    /// <summary>
+    /// Lô đặt tỷ lệ đặt trước tối thiểu: trong 12 giờ cuối trước khi đóng gọi vốn, không huỷ được đơn mà thiếu nó Lô tụt dưới tỷ lệ,
+    /// vì không còn kịp có đơn khác bù vào và cả Lô sẽ bị huỷ. Trả null khi huỷ đơn không ảnh hưởng tới việc mở Lô.
+    /// </summary>
+    private async Task<DateTimeOffset?> RatioCancellationClosesAtAsync(SalesOrder order, CancellationToken ct)
+    {
+        var batch = await db.Batches.AsNoTracking().SingleAsync(b => b.BatchId == order.BatchId, ct);
+        if (batch is not { Status: "Funding", FundingDeadline: { } deadline }) return null;
+        var minRatio = batch.MinPreorderRatioPct ?? await parameters.GetAsync(ParamKeys.MinPreorderRatioPct, batch.FundingOpenAt, ct);
+        if (minRatio <= 0) return null;
+        var funded = await SellableAsync(batch, ct);
+        if (funded <= 0) return null;
+        var deposited = await db.SalesOrderLines.Where(l => l.BatchId == batch.BatchId && db.SalesOrders.Any(o => o.OrderId == l.OrderId &&
+                o.OrderType == "PreOrder" && (o.Status == PreorderStatus.Deposited || o.Status == PreorderStatus.Confirmed)))
+            .GroupBy(l => l.OrderId == order.OrderId).Select(g => new { Mine = g.Key, Crabs = g.Sum(l => l.ConvertedCrabs) }).ToListAsync(ct);
+        var total = deposited.Sum(d => d.Crabs);
+        var others = deposited.Where(d => !d.Mine).Sum(d => d.Crabs);
+        return total * 100m / funded >= minRatio && others * 100m / funded < minRatio ? deadline - BuyerCancellationNotice : null;
     }
 
     private async Task CancelPendingPaymentsAsync(long orderId, DateTimeOffset now, CancellationToken ct)
@@ -514,7 +562,8 @@ public sealed partial class PreorderService(AppDbContext db, ICurrentUser me, Ti
         return new AvailabilityResponse(batch.BatchCode, AcceptsPreorders(batch, now), sellable, committed.Total, batchRemaining,
             specCaps.Select(x => new SpecAvailability(x.Offer.Spec.SpecCode, x.Offer.Spec.Name, (long)x.Offer.PricePerKg, x.Offer.ConversionWeightG,
                 x.Offer.OfferedQuantity, x.Used, Math.Max(0, Math.Min(x.Cap, batchRemaining)))).ToList(),
-            await parameters.GetIntAsync(ParamKeys.MinOrderCrabs, moment, ct), await parameters.GetAsync(ParamKeys.DepositRatePct, moment, ct),
+            await MinimumOrderAsync(batch, offers, committed, sellable, await parameters.GetIntAsync(ParamKeys.MinOrderCrabs, moment, ct), now, ct),
+            await parameters.GetAsync(ParamKeys.DepositRatePct, moment, ct),
             await parameters.GetIntAsync(ParamKeys.OrderHoldMinutes, moment, ct), DefaultDueDate(batch, now), 0, false);
     }
 
@@ -566,6 +615,7 @@ public sealed partial class PreorderService(AppDbContext db, ICurrentUser me, Ti
         var deposit = o.Status == PreorderStatus.PendingDeposit ? await DepositAsync(o, ct) : null;
         DateTimeOffset? cancellationClosesAt = null;
         long? cancellationDepositLoss = null;
+        var returnedDeposit = includeCancellation ? await payments.ReturnedTransfersAsync(o.OrderId, ct) : 0;
         var directPurchase = o.OrderType == "InvoicedSale" && o.SaleReason == "ForfeitResale" && o.DeliverySiteId != null;
         var crabCount = lines.Sum(l => l.ConvertedCrabs);
         string? paymentStatus = null;
@@ -586,6 +636,8 @@ public sealed partial class PreorderService(AppDbContext db, ICurrentUser me, Ti
                 cancellationClosesAt = await CancellationClosesAtAsync(o.OrderId, ct);
                 cancellationDepositLoss = (long)Math.Max(0m, await salesLedger.DepositCreditAsync(o, ct));
             }
+            else if (o.Status == PreorderStatus.Deposited)
+                cancellationClosesAt = await RatioCancellationClosesAtAsync(o, ct);
             else if (o.Status == PreorderStatus.Forfeited)
             {
                 cancellationDepositLoss = await db.RevenueLines
@@ -599,6 +651,6 @@ public sealed partial class PreorderService(AppDbContext db, ICurrentUser me, Ti
             o.ShippingAddress, o.DeliveryDistanceKm, lines, await TranchesAsync(o.OrderId, ct), deposit, o.CancelReason,
             o.OutsideRadius, o.DeliveryTerms, o.DeliveryFeeTotal is { } dft ? (long)dft : null, o.RecipientName, o.RecipientPhone, o.BackupRecipientPhone,
             o.DeliveryBasisJson == null ? null : JsonSerializer.Deserialize<DeliveryBasis>(o.DeliveryBasisJson), DefaultDueDate(batch, clock.GetUtcNow()),
-            batch.Title, directPurchase, cancellationClosesAt, cancellationDepositLoss, paymentStatus);
+            batch.Title, directPurchase, cancellationClosesAt, cancellationDepositLoss, paymentStatus, returnedDeposit > 0 ? returnedDeposit : null);
     }
 }

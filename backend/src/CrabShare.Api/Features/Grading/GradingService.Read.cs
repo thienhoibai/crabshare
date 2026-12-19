@@ -122,11 +122,17 @@ public sealed partial class GradingService
         var crabs = await db.CrabUnits.Where(c => crabIds.Contains(c.CrabUnitId)).ToDictionaryAsync(c => c.CrabUnitId, c => c.CrabCode, ct);
         var sessions = await db.MeasurementSessions.Where(s => sessionIds.Contains(s.MeasurementRecordId)).ToDictionaryAsync(s => s.MeasurementRecordId, s => s.SessionNo, ct);
         var rules = await db.GradeRuleSets.Where(s => ruleIds.Contains(s.GradingRuleId)).ToDictionaryAsync(s => s.GradingRuleId, s => s.VersionNo, ct);
+        // Mốc Đạt của chỉ số C = cận trên của quy tắc BELOW, để giao diện giải thích vì sao Chưa đạt.
+        var passMarks = (await db.GradeRules.AsNoTracking()
+                .Where(r => ruleIds.Contains(r.RuleSetId) && r.RuleKind == "PhysicalFactor" && r.Metric == "CIndex" && r.ResultLabel == GradeLabels.Below && r.UpperBound != null)
+                .Select(r => new { r.RuleSetId, r.UpperBound }).ToListAsync(ct))
+            .GroupBy(r => r.RuleSetId).ToDictionary(g => g.Key, g => g.Max(r => r.UpperBound));
         var specs = await db.ProductSpecifications.Where(s => specIds.Contains(s.OfferRecordId)).ToDictionaryAsync(s => s.OfferRecordId, s => s.SpecCode, ct);
         return list.Select(d => new GradeDecisionResponse(d.DecisionNo, batches[d.BatchId], crabs[d.CrabUnitId], sessions[d.MeasurementSessionId],
             rules[d.RuleSetId], d.VersionNo, d.Status, d.IsCurrent, d.WeightG, d.CarapaceLengthCm, d.CIndex, d.EdgeBandMm, d.ProposedSize,
             d.ProposedCLevel, d.ProposedSensory, d.ProposedGrade, HoldReasons.Parse(d.HoldReasons), d.FinalSize, d.FinalGrade,
             d.SpecId is { } sid ? specs[sid] : null, d.IsSubstandard, d.LiveStatus, d.FoodSafety, d.RoeAssessment, d.SensoryNote, d.Reason, d.PhotoUri is not null,
-            d.DecidedBy, d.DecidedAt, d.HeldBy, d.SecondQcId, d.SecondConfirmedAt, d.CreatedAt, d.CrabUnitId)).ToList();
+            d.DecidedBy, d.DecidedAt, d.HeldBy, d.SecondQcId, d.SecondConfirmedAt, d.CreatedAt, d.CrabUnitId,
+            passMarks.GetValueOrDefault(d.RuleSetId))).ToList();
     }
 }

@@ -15,6 +15,7 @@ import {
 import { enc, fmtNum } from './common'
 import './sales.css'
 import { useSizeName } from '../../../shared/api/useSizeName'
+import { belowReason, fmtC, qualityAxis } from '../../../shared/harvest/quality'
 
 /** Lý do giữ lại mà người nuôi tự gỡ được bằng thước kẹp. */
 const CALIPER_HOLDS = ['CaliperRequired', 'ImageQuality', 'LowConfidence']
@@ -122,15 +123,26 @@ function Result({ d, weightG, crabType }: { d: GradeDecisionResponse; weightG: n
   const sizeName = useSizeName(crabType)
   const size = d.finalSize ?? d.proposedSize
   const grade = d.finalGrade ?? d.proposedGrade
+  const w = d.weightG ?? weightG
+  const cl = d.carapaceLengthCm
+  // Khoảng cân chỉ chọn nhóm giá; Đạt / Chưa đạt là độ chắc thịt, tính từ chỉ số C = khối lượng ÷ (chiều dài mai)³.
+  const cLine = d.cIndex != null && w != null && cl != null
+    ? `C = ${fmtNum(w)} g ÷ (${fmtNum(cl)} cm)³ = ${fmtC(d.cIndex)}` + (d.cPassMark != null ? `, cần từ ${fmtC(d.cPassMark)} để Đạt` : '')
+    : null
+  const why = grade === 'BELOW' && !d.finalGrade ? belowReason(d) : null
   return (
     <div className="os-item">
       <div className="op-between">
         <span className="op-big">
-          {[size ? sizeName(size) : null, grade ? label('gradeCode', grade) : null].filter(Boolean).join(' · ') || 'Chưa đủ số đo'}
+          {size ? sizeName(size) : 'Chưa đủ số đo'}
           {weightG !== null && <small> {fmtNum(weightG)} g</small>}
         </span>
         <StatusBadge kind="grade" value={d.status} />
       </div>
+      {grade && <p><b>{qualityAxis(d)}: {label('gradeCode', grade)}</b>{cLine && <span className="rd-muted"> · {cLine}</span>}</p>}
+      {why && <p className="rd-muted">Chưa đạt vì {why}, không phải vì khoảng cân.</p>}
+      {d.holdReasons.includes('WeightSuspect') && w != null && cl != null &&
+        <OpNote tone="warn">Con {fmtNum(w)} g mà mai dài {fmtNum(cl)} cm là không khớp. Kiểm tra lại cân hoặc chiều dài mai rồi sửa số đo.</OpNote>}
       {d.holdReasons.length > 0 && <div className="op-inline">{d.holdReasons.map((r) => <StatusBadge key={r} kind="holdReason" value={r} />)}</div>}
     </div>
   )

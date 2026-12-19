@@ -14,6 +14,8 @@ public partial class Evidence
     [Column("parent_evidence_id")] public long? ParentEvidenceId { get; set; }
     [Column("goods_receipt_id")] public long? GoodsReceiptId { get; set; }
     [Column("box_assignment_id")] public long? BoxAssignmentId { get; set; }
+    [Column("source_device_image_id")] public long? SourceDeviceImageId { get; set; }
+    [Column("released_for_tranche_id")] public long? ReleasedForTrancheId { get; set; }
 }
 
 public partial class ProductionLog

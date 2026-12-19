@@ -67,7 +67,9 @@ public sealed record GradeDecisionResponse(string DecisionNo, string BatchCode, 
     string Status, bool IsCurrent, decimal? WeightG, decimal? CarapaceLengthCm, decimal? CIndex, decimal? EdgeBandMm, string? ProposedSize,
     string? ProposedCLevel, string? ProposedSensory, string? ProposedGrade, IReadOnlyList<string> HoldReasons, string? FinalSize, string? FinalGrade,
     string? SpecCode, bool IsSubstandard, string? LiveStatus, string? FoodSafety, string? RoeAssessment, string? SensoryNote, string? Reason, bool HasPhoto,
-    long? DecidedBy, DateTimeOffset? DecidedAt, long? HeldBy, long? SecondQcId, DateTimeOffset? SecondConfirmedAt, DateTimeOffset CreatedAt, long CrabUnitId);
+    long? DecidedBy, DateTimeOffset? DecidedAt, long? HeldBy, long? SecondQcId, DateTimeOffset? SecondConfirmedAt, DateTimeOffset CreatedAt, long CrabUnitId,
+    /// <summary>Mốc chỉ số C để Đạt (chắc thịt) theo bộ quy tắc của quyết định: C dưới mốc này là Chưa đạt. Null nếu bộ quy tắc không dùng C.</summary>
+    decimal? CPassMark = null);
 
 public sealed record SessionMeasurementsResponse(SessionResponse Session, IReadOnlyList<MeasurementValueResponse> Values,
     IReadOnlyList<AiInferenceResponse> Inferences, GradeDecisionResponse? Decision);

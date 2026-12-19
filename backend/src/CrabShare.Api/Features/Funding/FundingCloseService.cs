@@ -229,28 +229,57 @@ public sealed class FundingCloseService(AppDbContext db, IAuditLog audit, TimePr
         if (batch.IsSingleSupplierV2() && batch.SupplierPriceValidUntil is { } validUntil && batch.ExpectedReceiptDate is { } expDate && expDate > validUntil)
             batch.SupplierAgreementStatus = "ReconfirmationRequired";
 
-        // BR-146: số tiền mốc = tỷ lệ của mốc × Chi phí chuẩn mỗi con × số con được cấp vốn; mốc cuối nhận phần làm tròn.
+        // BR-146 / 3A: số tiền mốc từ Chi phí chuẩn khoá × số con được cấp vốn (V).
+        // Với lô P nuôi hộp V2 (CreditA1, StandardCost), luôn dùng tỷ số chính xác (2S + O) / (2*(S + O)) thay vì tỷ lệ đã làm tròn.
         var plan = await db.StandardCostTranchePlans.AsNoTracking()
             .Where(p => p.CostVersion.BatchId == batch.BatchId && p.CostVersion.Status == "Locked").OrderBy(p => p.TrancheNo).ToListAsync(ct);
-        CrabShare.Api.Features.Batches.BatchService.ValidateMilestones(plan.Select(p => new CrabShare.Api.Features.Batches.MilestoneRequest
+        var planReqs = plan.Select(p => new CrabShare.Api.Features.Batches.MilestoneRequest
         {
             No = p.TrancheNo,
             Kind = p.MilestoneKind ?? "Custom",
             Name = p.MilestoneName ?? $"Mốc {p.TrancheNo}",
             Pct = p.Pct ?? 0,
-        }).ToList(), batch);
-        var allocated = 0L;
-        for (var i = 0; i < plan.Count; i++)
+        }).ToList();
+        CrabShare.Api.Features.Batches.BatchService.ValidateMilestones(planReqs, batch);
+
+        long[]? exactV2Amounts = null;
+        if (CrabShare.Api.Features.Batches.BatchMilestonePolicy.IsTwoMilestoneV2(batch))
         {
-            var p = plan[i];
-            var amount = i == plan.Count - 1 ? retained - allocated : CrabShare.Api.Features.Batches.BatchService.MilestoneAmount(p.Pct ?? 0, perCrab, funded);
-            allocated += amount;
-            if (amount <= 0) continue;
-            db.DisbursementTranches.Add(new DisbursementTranche
+            var lockedItems = await db.StandardCostItems.AsNoTracking()
+                .Where(i => i.CostVersion.BatchId == batch.BatchId && i.CostVersion.Status == "Locked").ToListAsync(ct);
+            var (s, o, r) = CrabShare.Api.Features.Batches.BatchMilestonePolicy.SplitCostItems(lockedItems);
+            var expected = CrabShare.Api.Features.Batches.BatchMilestonePolicy.BuildTwoMilestones(s, o, r, retained);
+            CrabShare.Api.Features.Batches.BatchMilestonePolicy.EnsureMatchesServerPlan(planReqs, expected);
+            var (m1, m2, _, _) = CrabShare.Api.Features.Batches.BatchMilestonePolicy.ComputeExactAmounts(retained, s, o);
+            var seedBudgetForFunded = CrabShare.Api.Features.Batches.InputWeightBrackets.ComputeBudgetVnd(
+                funded,
+                batch.InputRepresentativeWeightG ?? batch.ExpectedAvgWeightG ?? 0,
+                lockedItems.FirstOrDefault(i => i.Category == "Seed")?.UnitPrice ?? 0m);
+            if (seedBudgetForFunded > 0 && m1 < seedBudgetForFunded)
+                throw new BusinessRuleException("batch.milestone_below_seed_budget",
+                    $"Mốc 1 ({m1:N0} đ) không đủ ngân sách mua cua cho {funded} con được cấp vốn ({seedBudgetForFunded:N0} đ).");
+            exactV2Amounts = [m1, m2];
+        }
+
+        // Chống tạo trùng khi gọi chốt lại do thao tác lặp.
+        var existingTranches = await db.DisbursementTranches.Where(t => t.BatchId == batch.BatchId).CountAsync(ct);
+        if (existingTranches == 0)
+        {
+            var allocated = 0L;
+            for (var i = 0; i < plan.Count; i++)
             {
-                BatchId = batch.BatchId, TrancheNo = p.TrancheNo, MilestoneKind = p.MilestoneKind ?? "Custom", MilestoneName = p.MilestoneName,
-                Pct = p.Pct, PlannedAmount = amount, UnlockCondition = p.UnlockCondition, Status = "Planned", CreatedAt = now, UpdatedAt = now,
-            });
+                var p = plan[i];
+                var amount = exactV2Amounts is not null
+                    ? exactV2Amounts[i]
+                    : i == plan.Count - 1 ? retained - allocated : CrabShare.Api.Features.Batches.BatchService.MilestoneAmount(p.Pct ?? 0, perCrab, funded);
+                allocated += amount;
+                if (amount <= 0) continue;
+                db.DisbursementTranches.Add(new DisbursementTranche
+                {
+                    BatchId = batch.BatchId, TrancheNo = p.TrancheNo, MilestoneKind = p.MilestoneKind ?? "Custom", MilestoneName = p.MilestoneName,
+                    Pct = p.Pct, PlannedAmount = amount, UnlockCondition = p.UnlockCondition, Status = "Planned", CreatedAt = now, UpdatedAt = now,
+                });
+            }
         }
         await db.SaveChangesAsync(ct);
 

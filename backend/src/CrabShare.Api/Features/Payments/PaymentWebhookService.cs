@@ -21,14 +21,20 @@ public sealed partial class PaymentWebhookService(
     IPaymentEmailNotifier? emailNotifier = null, IWorkflowEmailNotifier? workflowEmail = null)
 {
     private const int ReferenceCodeMaxLength = 60;
-    private sealed record MatchedEmailInfo(string Purpose, long Amount, string ReferenceCode, string BatchCode, long? ContributionId, long? OrderId);
+    private sealed record MatchedEmailInfo(string Purpose, long Amount, string ReferenceCode, string BatchCode, long? ContributionId, long? OrderId,
+        long? ExpectedAmount = null, DateTimeOffset ExpiresAt = default);
 
     public async Task<WebhookResult> ProcessAsync(ProviderPaymentNotification txn, CancellationToken ct)
     {
         try
         {
             var (result, matched) = await db.InTransactionAsync(() => ProcessInsideTransactionAsync(txn, ct), ct);
-            if (matched is not null)
+            if (matched is { ExpectedAmount: { } expected, OrderId: { } wrongOrderId })
+            {
+                if (emailNotifier is not null)
+                    await emailNotifier.NotifyWrongDepositAsync(wrongOrderId, matched.Amount, expected, matched.ExpiresAt, ct);
+            }
+            else if (matched is not null)
             {
                 if (emailNotifier is not null)
                     await emailNotifier.NotifyPaymentMatchedAsync(matched.Purpose, matched.Amount, matched.ReferenceCode,
@@ -84,6 +90,7 @@ public sealed partial class PaymentWebhookService(
             await RestoreTimelyResaleAsync(request, now, ct);
         string reason;
         long? refundInstructionId = null;
+        var wrongAmount = false;
         if (request is null)
         {
             reason = "Không tìm thấy mã đối chiếu trong nội dung chuyển khoản.";
@@ -111,6 +118,17 @@ public sealed partial class PaymentWebhookService(
                 $"Hoàn tiền trả trễ: {request.ReferenceCode} (giao dịch {txn.ProviderTxnId})", now, ct);
             refundInstructionId = refund.PaymentRecordId;
             reason = $"Khoản thu {request.ReferenceCode} đã {before} khi tiền đến; lập lệnh hoàn #{refund.PaymentRecordId}.";
+        }
+        else if (request.Amount != txn.Amount && request.Purpose == PaymentPurposes.PreOrderDeposit)
+        {
+            // Cọc chuyển sai số tiền: không tính là đã cọc, lập lệnh hoàn ngay và báo khách. Đơn vẫn giữ tới hạn nên khách chuyển lại đúng số được.
+            transaction.PaymentRequestId = request.PaymentRecordId;
+            transaction.MatchStatus = WebhookResult.LatePayment;
+            var refund = await refunds.CreateRefundAsync(account.BatchRecordId, txn.Amount, null, request.OrderId,
+                $"Hoàn cọc chuyển sai số tiền: {request.ReferenceCode} (giao dịch {txn.ProviderTxnId})", now, ct);
+            refundInstructionId = refund.PaymentRecordId;
+            wrongAmount = true;
+            reason = $"Số tiền {txn.Amount:N0} khác tiền cọc {request.Amount:N0} của mã {request.ReferenceCode}; lập lệnh hoàn #{refund.PaymentRecordId}.";
         }
         else if (request.Amount != txn.Amount)
         {
@@ -150,8 +168,9 @@ public sealed partial class PaymentWebhookService(
             txn.ProviderTxnId, txn.AccountNo, amount = txn.Amount, content, txn.OccurredAt,
             transaction.MatchStatus, transaction.PaymentRequestId, refundInstructionId, reason,
         }, now, ct);
-        var matchedInfo = transaction.MatchStatus == WebhookResult.Matched && request is not null
-            ? new MatchedEmailInfo(request.Purpose, txn.Amount, request.ReferenceCode, account.Batch.BatchCode, request.ContributionId, request.OrderId)
+        var matchedInfo = (wrongAmount || transaction.MatchStatus == WebhookResult.Matched) && request is not null
+            ? new MatchedEmailInfo(request.Purpose, txn.Amount, request.ReferenceCode, account.Batch.BatchCode, request.ContributionId, request.OrderId,
+                wrongAmount ? (long)request.Amount : null, request.ExpiresAt)
             : null;
         return (new WebhookResult(transaction.MatchStatus, transaction.PaymentRecordId, request?.ReferenceCode,
             transaction.PaymentRequestId, request?.Purpose, refundInstructionId), matchedInfo);

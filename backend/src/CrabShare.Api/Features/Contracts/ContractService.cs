@@ -601,15 +601,30 @@ public sealed class ContractService(
         var planned = batch.SeedQuantity;
         var fullAmount = perCrab * planned;
         var milestoneRows = new List<string>();
+        long[]? v2Amounts = null;
+        if (BatchMilestonePolicy.IsTwoMilestoneV2(batch) && plans.Count == 2 && perCrab > 0 && planned > 0)
+        {
+            var costItems = await db.StandardCostItems.AsNoTracking().Where(i => i.CostVersionId == costVersionId).ToListAsync(ct);
+            var (s, o, r) = BatchMilestonePolicy.SplitCostItems(costItems);
+            if (s > 0 && o > 0 && r <= 0)
+            {
+                var exact = BatchMilestonePolicy.ComputeExactAmounts(fullAmount, s, o);
+                v2Amounts = [exact.M1, exact.M2];
+            }
+        }
         var allocated = 0L;
         for (var i = 0; i < plans.Count; i++)
         {
             var p = plans[i];
-            long? amount = perCrab <= 0 || p.Pct is null ? null
+            long? amount = v2Amounts is not null ? v2Amounts[i]
+                : perCrab <= 0 || p.Pct is null ? null
                 : i == plans.Count - 1 ? fullAmount - allocated : BatchService.MilestoneAmount(p.Pct.Value, perCrab, planned);
             allocated += amount ?? 0;
             var when = p.MilestoneKind == "Settlement" ? "Khi quyết toán" : p.PlannedDate is { } d ? $"Dự kiến {d:dd/MM/yyyy}" : "Theo tiến độ Lô";
-            milestoneRows.Add($"| {p.TrancheNo} | {Cell(p.MilestoneName ?? MilestoneLabel(p.MilestoneKind))} | {Cell(p.UnlockCondition)} | {(p.Pct is { } pct ? pct.ToString("0.00", Vi) + "%" : "—")} | {(amount is { } a ? a.ToString("N0", Vi) : "—")} | {when} |");
+            var pctText = p.Pct is { } pct
+                ? (v2Amounts is not null && amount is > 0 && amount.Value * 10000m / fullAmount < 1m ? "< 0,01%" : pct.ToString("0.00", Vi) + "%")
+                : "—";
+            milestoneRows.Add($"| {p.TrancheNo} | {Cell(p.MilestoneName ?? MilestoneLabel(p.MilestoneKind))} | {Cell(p.UnlockCondition)} | {pctText} | {(amount is { } a ? a.ToString("N0", Vi) : "—")} | {when} |");
         }
 
         return new Dictionary<string, string>

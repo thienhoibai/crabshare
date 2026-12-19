@@ -31,7 +31,33 @@ test('giao xa cho phép chia đợt không bị chặn tiền tối thiểu và 
   await expect(page.getByRole('dialog', { name: 'Cam kết khi giao xa' })).toBeVisible()
 })
 
-test('đơn dưới số con tối thiểu không đặt được kể cả khi mua hết phần cuối lô', async ({ page, api }) => {
+test('phần lẻ cuối lô: máy chủ hạ mức tối thiểu còn 4 con thì phải mua đủ cả 4', async ({ page, api }) => {
+  mockCustomer(api)
+  api.get(`/api/batches/${batchP.batchCode}/availability`, {
+    ...availabilityP, remainingCrabs: 4, minOrderCrabs: 4,
+    specs: [{ ...availabilityP.specs[0], remaining: 4 }],
+  })
+  await signIn(page, 'Customer')
+  await page.goto(URL)
+  const count = page.getByLabel('Số con Cua gạch L hạng A', { exact: true })
+  await count.fill('3')
+  await expect(submit(page)).toBeDisabled()
+  await expect(aside(page)).toContainText('Đơn tối thiểu 4 con, hiện có 3 con.')
+  await count.fill('4')
+  await expect(submit(page)).toBeEnabled()
+})
+
+test('chuyển sai số tiền cọc thì trang QR báo khoản đang chờ hoàn và số cần chuyển lại', async ({ page, api }) => {
+  await open(page, api)
+  api.post('/api/preorders', () => reply(201, orderPending))
+  api.get(`/api/payment-requests/${depositRequest.paymentRequestId}`, { ...depositRequest, wrongAmountReceived: 2_600_000 })
+  await page.getByLabel('Số con Cua gạch L hạng A', { exact: true }).fill('30')
+  await submit(page).click()
+  await expect(page.getByText(`Bạn đã chuyển ${vnd(2_600_000)}, chưa đúng số tiền cọc. Khoản này đang chờ hoàn lại cho bạn.`)).toBeVisible()
+  await expect(page.getByText(`Hãy chuyển lại đúng ${vnd(depositRequest.amount)} để giữ đơn.`)).toBeVisible()
+})
+
+test('chưa phải phần lẻ cuối thì đơn dưới số con tối thiểu không đặt được', async ({ page, api }) => {
   mockCustomer(api)
   api.get(`/api/batches/${batchP.batchCode}/availability`, {
     ...availabilityP, remainingCrabs: 4, minOrderCrabs: 10,

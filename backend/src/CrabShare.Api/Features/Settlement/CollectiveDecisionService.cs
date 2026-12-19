@@ -136,9 +136,19 @@ public sealed class CollectiveDecisionService(AppDbContext db, ICurrentUser me, 
             var stopped = await db.DisbursementTranches.Where(t => t.BatchId == batch.BatchId && (t.Status == "Planned" || t.Status == "Requested" || t.Status == "NeedsExplanation"))
                 .ToListAsync(ct);
             foreach (var t in stopped) { t.Status = "Stopped"; t.UpdatedAt = now; }
+            var cancelledInstructions = await db.PaymentInstructions
+                .Where(i => i.BatchAccount.BatchId == batch.BatchId && i.InstructionType == "Disbursement" && i.Status == "Created")
+                .ToListAsync(ct);
+            foreach (var ci in cancelledInstructions)
+            {
+                ci.Status = "Cancelled";
+                ci.CancelledAt = now;
+                ci.CancelReason = $"Thanh lý sớm theo quyết định {decision.DecisionNo}";
+                ci.UpdatedAt = now;
+            }
             await db.SaveChangesAsync(ct);
             await audit.WriteAsync("batch", batch.BatchId, "start_liquidation", new { status = before },
-                new { batch.Status, decision.DecisionNo, stoppedMilestones = stopped.Select(t => t.TrancheNo) }, now, ct);
+                new { batch.Status, decision.DecisionNo, stoppedMilestones = stopped.Select(t => t.TrancheNo), cancelledInstructions = cancelledInstructions.Select(i => i.PaymentRecordId) }, now, ct);
         }
         await db.SaveChangesAsync(ct);
         await audit.WriteAsync("collective_decision", decision.BatchRecordId, "close", new { status = "Open" },
@@ -185,9 +195,9 @@ public sealed class CollectiveDecisionService(AppDbContext db, ICurrentUser me, 
         var shares = await db.CapitalShares.AsNoTracking().Where(s => s.BatchId == batch.BatchId).Select(s => new { s.InvestorId, s.ConfirmedAmount }).ToListAsync(ct);
         var members = await db.OperatorMembers.Where(m => m.OperatorId == batch.OperatorId).Select(m => m.UserId).ToListAsync(ct);
         var executor = batch.ExecutorPartyId ?? await parties.PartyIdOfOperatorAsync(batch.OperatorId, ct);
-        var related = await db.RelatedParties.Where(r => r.PartyId == executor && r.LinkedPartyId != null).Select(r => r.LinkedPartyId!.Value).ToListAsync(ct);
         var userIds = shares.Select(s => s.InvestorId).ToList();
         var partyOf = await db.AppUsers.Where(u => userIds.Contains(u.UserId)).Select(u => new { u.UserId, u.PartyId }).ToDictionaryAsync(u => u.UserId, u => u.PartyId, ct);
+        var related = await parties.RelatedAmongAsync([executor], partyOf.Values.OfType<long>().ToList(), ct);
         return shares.Where(s => !members.Contains(s.InvestorId) && !(partyOf.GetValueOrDefault(s.InvestorId) is { } p && (p == executor || related.Contains(p))))
             .ToDictionary(s => s.InvestorId, s => s.ConfirmedAmount);
     }
