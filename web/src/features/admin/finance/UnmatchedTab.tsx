@@ -57,7 +57,7 @@ export default function UnmatchedTab({ query }: { query: UseQueryResult<Unmatche
       {(list) => (
         <OpPanel
           title="Giao dịch chờ đối soát"
-          subtitle="Chưa khớp: sai mã, sai tài khoản hoặc sai số tiền. Trả trễ: tiền về sau hạn, đã có sẵn lệnh hoàn."
+          subtitle="Chưa khớp: sai mã, sai tài khoản hoặc sai số tiền. Sẽ hoàn: tiền về sau hạn hoặc cọc chuyển sai số tiền, đã có sẵn lệnh hoàn."
           action={list.some((t) => t.matchStatus === 'LatePayment') ? <a className="op-link" href="/admin/finance?type=Refund">Xem lệnh hoàn tiền</a> : undefined}
         >
           {matched && <div role="status"><OpNote tone="ok">

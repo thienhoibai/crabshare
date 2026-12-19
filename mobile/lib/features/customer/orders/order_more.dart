@@ -214,8 +214,8 @@ class _CancelButtonState extends ConsumerState<_CancelButton> {
     return switch (o.status) {
       'PendingDeposit' => ('Đơn chưa cọc nên huỷ không mất gì.', 'Huỷ đơn'),
       'Deposited' => (
-        'Tiền cọc ${formatVnd(o.depositAmount)} được giữ tới khi Lô đóng gọi vốn: Lô mở thì mất cọc, Lô không mở thì được hoàn.',
-        'Xin huỷ đơn',
+        'Lô chưa mở nên bạn được hoàn đủ tiền cọc ${formatVnd(o.depositAmount)}.',
+        'Huỷ đơn và nhận lại cọc',
       ),
       _ => ('Lô đã mở. Huỷ đơn là mất toàn bộ tiền cọc ${formatVnd(o.depositAmount)}.', 'Huỷ đơn và chịu mất cọc'),
     };

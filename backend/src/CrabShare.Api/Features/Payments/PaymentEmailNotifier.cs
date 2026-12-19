@@ -17,6 +17,9 @@ public interface IPaymentEmailNotifier
 
     Task NotifyPaymentMatchedAsync(string purpose, long amount, string referenceCode, string batchCode,
         long? contributionId, long? orderId, CancellationToken ct);
+
+    /// <summary>Báo khách tiền cọc chuyển sai số tiền: khoản đã nhận được hoàn lại, cần chuyển lại đúng số.</summary>
+    Task NotifyWrongDepositAsync(long orderId, long received, long expected, DateTimeOffset expiresAt, CancellationToken ct);
 }
 
 /// <summary>
@@ -145,6 +148,26 @@ public sealed class PaymentEmailNotifier(
         catch (Exception ex)
         {
             log.LogWarning(ex, "Không gửi được email xác nhận nộp tiền mã {ReferenceCode}", referenceCode);
+        }
+    }
+
+    public async Task NotifyWrongDepositAsync(long orderId, long received, long expected, DateTimeOffset expiresAt, CancellationToken ct)
+    {
+        try
+        {
+            var order = await db.SalesOrders.AsNoTracking().Where(o => o.OrderId == orderId)
+                .Select(o => new { o.OrderNo, o.CustomerId }).SingleAsync(ct);
+            if (await UserEmailAsync(order.CustomerId, ct) is not { } recipient) return;
+            var detail = $"Bạn đã chuyển {FormatVnd(received)}, tiền cọc cần chuyển là {FormatVnd(expected)}. " +
+                         $"Khoản {FormatVnd(received)} đang chờ hoàn lại cho bạn. " +
+                         $"Để giữ đơn, hãy chuyển lại đúng {FormatVnd(expected)} trước {FormatVnTime(expiresAt)}.";
+            await SendTemplateAsync(recipient.Email, recipient.FullName, "Tiền cọc", EmailTone.Warning, "Cần chuyển lại",
+                $"[CrabShare] Tiền cọc đơn {order.OrderNo} chưa đúng số tiền", "Tiền cọc bạn chuyển chưa đúng số tiền", detail,
+                "Xem đơn", $"{BaseUrl()}/customer/orders/{order.OrderNo}", ct);
+        }
+        catch (Exception ex)
+        {
+            log.LogWarning(ex, "Không gửi được email báo sai tiền cọc của đơn #{OrderId}", orderId);
         }
     }
 

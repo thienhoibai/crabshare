@@ -52,7 +52,7 @@ for (const mode of ['draft', 'held', 'approved', 'mismatch', 'no-decision'] as c
     } else if (mode === 'approved') {
       await expect(assessment).toContainText('QC đã duyệt')
       await expect(assessment).toContainText('Đạt')
-      await expect(assessment).toContainText('Cỡ XL')
+      await expect(assessment).not.toContainText('Cỡ XL')
       await expect(assessment).toContainText('Phán quyết gạch (QC): Gạch nhiều (Gđ V)')
       await assessment.getByRole('button', { name: 'Nguồn · Đánh giá gạch' }).click()
       await expect(assessment.getByRole('link', { name: /Fishes 2026/ })).toHaveAttribute('href', 'https://www.mdpi.com/2410-3888/11/7/388')

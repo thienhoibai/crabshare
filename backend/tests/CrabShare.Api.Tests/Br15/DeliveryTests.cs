@@ -410,6 +410,58 @@ public sealed class DeliveryTests(Br15Fixture f) : IClassFixture<Br15Fixture>
         Assert.Equal("Dispatched", dispatched.GetProperty("status").GetString());
     }
 
+    /// <summary>Kg xuất phải nằm trong ±10% tổng cân lúc phân hạng của các con đã phân bổ (10 con × 320 g = 3,2 kg → 2,88–3,52 kg).</summary>
+    [Fact]
+    public async Task Dispatch_weight_must_stay_within_tolerance_of_graded_weight()
+    {
+        var s = await OrderAsync(("FAT-L-G1", 10));
+        foreach (var code in await ReceiveAsync(s.Batch, 10)) await GradeAsync(s, code, LSpecial);
+        var tranche = await TrancheAsync(s);
+        var shipment = await Br15Fixture.Body(await Br15Fixture.PostJson(s.Farmer, $"/api/delivery-tranches/{tranche.GetProperty("trancheId").GetInt64()}/shipments",
+            new { scheduledAt = DateTimeOffset.UtcNow.AddMinutes(5) }));
+        var range = shipment.GetProperty("lines")[0].GetProperty("dispatchWeight");
+        Assert.Equal(3.2m, range.GetProperty("gradedKg").GetDecimal());
+        Assert.Equal(2.88m, range.GetProperty("minKg").GetDecimal());
+        Assert.Equal(3.52m, range.GetProperty("maxKg").GetDecimal());
+        var url = $"/api/shipments/{shipment.GetProperty("shipmentNo").GetString()}/dispatch";
+        foreach (var kg in new[] { 20m, 3.53m, 2.87m })
+            Assert.Equal("delivery.dispatch_weight_out_of_range", await Br15Fixture.ErrorCode(await Br15Fixture.PostJson(s.Farmer, url, new { lines = Lines(tranche, (kg, null)) })));
+        var dispatched = await Br15Fixture.Body(await Br15Fixture.PostJson(s.Farmer, url, new { lines = Lines(tranche, (3.52m, null)) }));
+        Assert.Equal("Dispatched", dispatched.GetProperty("status").GetString());
+        Assert.True(!dispatched.GetProperty("lines")[0].TryGetProperty("dispatchWeight", out var after) || after.ValueKind == JsonValueKind.Null);
+    }
+
+    /// <summary>Cân lần hai hụt quá ngưỡng 5% (3,2 kg → 3,0 kg = 6,3%): không chặn, nhưng phải ghi lý do và hệ thống báo Quản trị.</summary>
+    [Fact]
+    public async Task Transport_loss_over_threshold_needs_a_reason_and_raises_an_alert()
+    {
+        var s = await OrderAsync(("FAT-L-G1", 10));
+        foreach (var code in await ReceiveAsync(s.Batch, 10)) await GradeAsync(s, code, LSpecial);
+        var tranche = await TrancheAsync(s);
+        var shipment = await Br15Fixture.Body(await Br15Fixture.PostJson(s.Farmer, $"/api/delivery-tranches/{tranche.GetProperty("trancheId").GetInt64()}/shipments",
+            new { scheduledAt = DateTimeOffset.UtcNow.AddMinutes(5) }));
+        Assert.Equal(5m, shipment.GetProperty("transportLossAlertPct").GetDecimal());
+        var no = shipment.GetProperty("shipmentNo").GetString()!;
+        await Br15Fixture.Body(await Br15Fixture.PostJson(s.Farmer, $"/api/shipments/{no}/dispatch", new { lines = Lines(tranche, (3.2m, null)) }));
+        var lineId = tranche.GetProperty("lines")[0].GetProperty("lineId").GetInt64();
+        object Receipt(string? reason) => new { lines = new[] { new { lineId, receivedCrabs = 10, receivedKg = 3.0m, acceptedCrabs = 10, acceptedKg = 3.0m } }, discrepancyReason = reason };
+
+        Assert.Equal("delivery.transport_loss_reason_required",
+            await Br15Fixture.ErrorCode(await Br15Fixture.PostJson(s.Farmer, $"/api/shipments/{no}/receipt", Receipt(null))));
+        await using (var db = f.OpenDb())
+            Assert.False(await db.Alerts.AnyAsync(a => a.BatchId == s.Batch.BatchId && a.AlertType == "TransportLoss"));
+
+        var recorded = await Br15Fixture.Body(await Br15Fixture.PostJson(s.Farmer, $"/api/shipments/{no}/receipt", Receipt("Xe kẹt 3 giờ, cua mất nước")));
+        Assert.Equal(3.0m, recorded.GetProperty("acceptance").GetProperty("acceptedKg").GetDecimal());
+        await using (var db = f.OpenDb())
+        {
+            var alert = await db.Alerts.SingleAsync(a => a.BatchId == s.Batch.BatchId && a.AlertType == "TransportLoss");
+            Assert.Equal("High", alert.Severity);
+            Assert.Contains("hụt 6,3%", alert.Message);
+            Assert.Contains("Xe kẹt 3 giờ", alert.Message);
+        }
+    }
+
     /// <summary>Lập chuyến, xuất (cân lần một) và ghi cân lần hai với kg nhận bằng kg chấp nhận.</summary>
     private async Task<string> ShipAsync(Setup s, params decimal[] kgs)
     {
@@ -755,6 +807,60 @@ public sealed class DeliveryTests(Br15Fixture f) : IClassFixture<Br15Fixture>
             Assert.Equal(10, await db.InventoryAllocations.CountAsync(a => a.BatchId == s.Batch.BatchId && a.ReleasedAt == null));
             Assert.Equal(1, await db.CrabUnits.CountAsync(c => c.BatchId == s.Batch.BatchId && c.InventoryStatus == "Graded" && c.CrabCode != codes[0]));
         }
+    }
+
+    [Fact]
+    public async Task Dead_allocated_crab_leaves_the_order_and_is_replaced_until_stock_runs_out()
+    {
+        var s = await OrderAsync(("FAT-L-G1", 10));
+        var codes = await ReceiveAsync(s.Batch, 11);
+        foreach (var code in codes) await GradeAsync(s, code, LSpecial); // 10 con phân bổ, 1 con dư trong tồn
+        string[] allocated;
+        string spare;
+        await using (var db = f.OpenDb())
+        {
+            allocated = await db.CrabUnits.Where(c => c.BatchId == s.Batch.BatchId && c.InventoryStatus == "Allocated").Select(c => c.CrabCode).ToArrayAsync();
+            spare = await db.CrabUnits.Where(c => c.BatchId == s.Batch.BatchId && c.InventoryStatus == "Graded").Select(c => c.CrabCode).SingleAsync();
+        }
+        Assert.Equal(10, allocated.Length);
+
+        await DieAsync(s, allocated[0]);
+        await using (var db = f.OpenDb())
+        {
+            var released = await db.InventoryAllocations.SingleAsync(a => a.CrabUnitId == db.CrabUnits.Single(c => c.CrabCode == allocated[0]).CrabUnitId);
+            Assert.Equal("Released", released.Status);
+            Assert.StartsWith("Cua chết trước khi giao", released.ReleaseReason);
+            Assert.Equal("Dead", (await db.CrabUnits.SingleAsync(c => c.CrabCode == allocated[0])).InventoryStatus);
+            Assert.Equal("Allocated", (await db.CrabUnits.SingleAsync(c => c.CrabCode == spare)).InventoryStatus);
+            Assert.Equal(10, await db.InventoryAllocations.CountAsync(a => a.BatchId == s.Batch.BatchId && a.ReleasedAt == null));
+            Assert.Equal("Allocated", await db.DeliveryTranches.Where(t => t.DeliveryRecordId == released.TrancheId).Select(t => t.Status).SingleAsync());
+        }
+
+        await DieAsync(s, allocated[1]); // hết cua thay: đợt giao quay về thiếu hàng
+        await using (var db = f.OpenDb())
+        {
+            var active = await db.InventoryAllocations.Where(a => a.BatchId == s.Batch.BatchId && a.ReleasedAt == null).ToListAsync();
+            Assert.Equal(9, active.Count);
+            Assert.Equal("Planned", await db.DeliveryTranches.Where(t => t.DeliveryRecordId == active[0].TrancheId).Select(t => t.Status).SingleAsync());
+        }
+    }
+
+    private async Task DieAsync(Setup s, string crabCode)
+    {
+        long evidenceId;
+        await using (var db = f.OpenDb())
+        {
+            var now = DateTimeOffset.UtcNow;
+            var photo = new Evidence
+            {
+                BatchId = s.Batch.BatchId, MediaType = "Photo", FileUri = $"test/{Guid.NewGuid():N}.jpg", Sha256 = Guid.NewGuid().ToString("N") + Guid.NewGuid().ToString("N"),
+                CapturedAt = now, ReceivedAt = now, Source = "InAppCapture", ReviewStatus = "Accepted", CreatedAt = now,
+            };
+            db.Evidences.Add(photo);
+            await db.SaveChangesAsync();
+            evidenceId = photo.EvidenceRecordId;
+        }
+        await Br15Fixture.Body(await Br15Fixture.PostJson(s.Farmer, $"/api/crab-units/{crabCode}/events", new { eventType = "Died", evidenceId, note = "Chết trước giờ giao" }));
     }
 
     [Theory]

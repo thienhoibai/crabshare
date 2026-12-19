@@ -7,6 +7,7 @@ using CrabShare.Api.Common.Errors;
 using CrabShare.Api.Common.Parameters;
 using CrabShare.Api.Features.Alerts;
 using CrabShare.Api.Features.Batches;
+using CrabShare.Api.Features.Delivery;
 using CrabShare.Api.Features.Sourcing;
 using CrabShare.Api.Infrastructure.Persistence;
 using CrabShare.Api.Infrastructure.Persistence.Entities;
@@ -66,7 +67,7 @@ public sealed record HoldingResponse(string HoldingCode, string BatchCode, strin
 /// chuyển hộp giữ nguyên con cua, sự kiện tồn không sửa được, cảnh báo chết hàng loạt.
 /// </summary>
 public sealed class HoldingService(AppDbContext db, ICurrentUser me, TimeProvider clock, IAuditLog audit, BatchAccess access,
-    SourcingService sourcing, PlatformParameters parameters, IAlertRaiser alerts)
+    SourcingService sourcing, PlatformParameters parameters, IAlertRaiser alerts, AllocationService allocations)
 {
     private static readonly TimeSpan PhotoFreshness = TimeSpan.FromHours(6);
 
@@ -333,6 +334,7 @@ public sealed class HoldingService(AppDbContext db, ICurrentUser me, TimeProvide
             crab.UpdatedAt = now;
             db.InventoryEvents.Add(Event(crab, req.EventType, at, box?.SlotId, req.EvidenceId, req.Note));
             await db.SaveChangesAsync(ct);
+            if (req.EventType == "Died") await allocations.OnDiedAsync(crab.CrabUnitId, ct);
             await audit.WriteAsync("crab_unit", crab.CrabUnitId, req.EventType.ToLowerInvariant(), null, new { crab.CrabCode, req.EvidenceId, at, req.Note }, ct);
         }, ct, IsolationLevel.Serializable);
         if (massMortalityCheck) await CheckMassMortalityAsync(batchId, ct);

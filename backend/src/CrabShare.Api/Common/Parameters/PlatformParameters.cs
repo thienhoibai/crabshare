@@ -54,6 +54,8 @@ public static class ParamKeys
     public const string QcScheduleBusinessStartHourVn = "QcScheduleBusinessStartHourVn";
     public const string QcScheduleBusinessEndHourVn = "QcScheduleBusinessEndHourVn";
     public const string QcOnSiteRegionFilterEnabled = "QcOnSiteRegionFilterEnabled";
+    public const string DispatchWeightTolerancePct = "DispatchWeightTolerancePct";
+    public const string TransportLossAlertPct = "TransportLossAlertPct";
 
     public static readonly IReadOnlySet<string> IntegerOnlyKeys = new HashSet<string>(StringComparer.Ordinal)
     {
@@ -123,6 +125,8 @@ public static class ParamKeys
         [QcScheduleBusinessStartHourVn] = (0, 23, "Giờ bắt đầu tính đồng hồ phản hồi QC theo giờ VN (0–23)"),
         [QcScheduleBusinessEndHourVn] = (1, 24, "Giờ kết thúc tính đồng hồ phản hồi QC theo giờ VN (1–24)"),
         [QcOnSiteRegionFilterEnabled] = (0, 1, "Bật lọc QC kiểm thực địa theo tỉnh/thành (0 = Tắt, 1 = Bật)"),
+        [DispatchWeightTolerancePct] = (1, 50, "Mức lệch cho phép giữa kg xuất và tổng cân lúc phân hạng của các con đã phân bổ (%)"),
+        [TransportLossAlertPct] = (1, 30, "Ngưỡng hao hụt vận chuyển: cân lần hai hụt quá mức này so với cân lần một thì phải ghi lý do và báo Quản trị (%)"),
     };
 
     /// <summary>Giá trị mặc định cho điều khoản nguồn cung ứng và đồng hồ phản hồi QC V2.</summary>

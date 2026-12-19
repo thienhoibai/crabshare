@@ -13,7 +13,7 @@ const conditionFormula = 'C = khối lượng (g) / chiều dài mai (cm)³'
 const topics = {
   size: {
     name: 'Phân cỡ',
-    description: 'Cỡ M, L hoặc XL dựa vào khối lượng và loại cua. Mỗi loại có ngưỡng riêng theo bộ quy tắc của lô.',
+    description: 'Khoảng cân (ví dụ 200–<300 g) chỉ dựa vào khối lượng và loại cua, dùng để chọn nhóm giá. Khoảng cân không quyết định Đạt hay Chưa đạt.',
     links: [
       ['T/SCFA 0014-2024 · Bảng 1', standard + '#page=4'],
       ['Ngưỡng cỡ trong CrabShare', rules + '#L241-L253'],
@@ -30,7 +30,8 @@ const topics = {
   },
   grade: {
     name: 'Hạng cua',
-    description: 'Hệ thống đề xuất hạng theo số đo và bộ quy tắc của lô. QC kiểm cảm quan và duyệt hạng cuối.',
+    description: 'Hệ thống đề xuất Đạt hoặc Chưa đạt theo số đo và bộ quy tắc của lô, không theo khoảng cân. QC kiểm cảm quan và duyệt hạng cuối.',
+    criteria: true,
     links: [
       ['T/SCFA 0014-2024 · Yêu cầu phân hạng', standard + '#page=4'],
       ['Quy trình phân hạng CrabShare', code + '/backend/src/CrabShare.Api/Features/Grading/README.md'],
@@ -64,8 +65,24 @@ export function ConditionFormulaLink() {
   )
 }
 
-export function GradingSource({ topic, alignEnd = false }: { topic: keyof typeof topics; alignEnd?: boolean }) {
-  const { name, description, links } = topics[topic]
+type Topic = { name: string; description: string; links: string[][]; criteria?: boolean }
+
+/** Bảng tiêu chuẩn Đạt / Chưa đạt. Mốc C lấy theo bộ quy tắc của lô khi có, mặc định 0,62 (T/SCFA 0014-2024, Bảng 3.3). */
+function Criteria({ passMark }: { passMark: number }) {
+  const c = passMark.toLocaleString('vi-VN', { minimumFractionDigits: 2 })
+  return (
+    <table className="grading-source__criteria">
+      <thead><tr><th>Tiêu chí</th><th>Đạt</th><th>Chưa đạt</th></tr></thead>
+      <tbody>
+        <tr><th>Chắc thịt: chỉ số C = g ÷ mai (cm)³</th><td>C ≥ {c}</td><td>C &lt; {c}</td></tr>
+        <tr><th>Cua gạch: soi đỏ</th><td>Gạch nhiều, đầy gạch (Gđ V)</td><td>Gạch ít hoặc không có gạch (Gđ I–IV)</td></tr>
+      </tbody>
+    </table>
+  )
+}
+
+export function GradingSource({ topic, alignEnd = false, passMark }: { topic: keyof typeof topics; alignEnd?: boolean; /** Mốc C để Đạt của lô. */ passMark?: number | null }) {
+  const { name, description, links, criteria } = topics[topic] as Topic
   const hostRef = useRef<HTMLSpanElement>(null)
   const closedByEscapeRef = useRef(false)
   const suppressFocusOpenRef = useRef(false)
@@ -162,6 +179,7 @@ export function GradingSource({ topic, alignEnd = false }: { topic: keyof typeof
           >
             <span className="grading-source__body">
               <span>{description}</span>
+              {criteria && <Criteria passMark={passMark ?? 0.62} />}
               {links.map(([label, href]) => (
                 <a key={href} href={href} target="_blank" rel="noopener noreferrer">
                   {label}

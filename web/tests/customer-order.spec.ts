@@ -337,6 +337,29 @@ test.describe('/customer/orders/:orderNo', () => {
     await expect(aside(page).getByRole('button', { name: 'Huỷ đơn' })).toHaveCount(0)
   })
 
+  test('huỷ đơn đã cọc khi Lô chưa mở: báo hoàn đủ cọc trước và sau khi huỷ', async ({ page, api }) => {
+    const deposited: PreorderResponse = { ...orderPending, status: 'Deposited', deposit: null, holdExpiresAt: null }
+    const refunded: PreorderResponse = { ...deposited, status: 'Refunded', cancelReason: 'Khách huỷ đơn' }
+    let done = false
+    await open(page, api, `/customer/orders/${orderPending.orderNo}`)
+    api.get(`/api/preorders/${orderPending.orderNo}`, () => (done ? refunded : deposited))
+    api.post(`/api/preorders/${orderPending.orderNo}/cancel`, () => { done = true; return refunded })
+    await page.reload()
+    await aside(page).getByRole('button', { name: 'Huỷ đơn' }).click()
+    const dialog = page.getByRole('dialog', { name: `Huỷ đơn ${orderPending.orderNo}` })
+    await expect(dialog).toContainText(`Lô chưa mở nên bạn được hoàn đủ tiền cọc ${vnd(orderPending.depositAmount)}.`)
+    await dialog.getByRole('button', { name: 'Huỷ đơn và nhận lại cọc' }).click()
+    await expect(page.getByRole('status').filter({ hasText: `Tiền cọc ${vnd(orderPending.depositAmount)} đang chờ hoàn lại cho bạn.` })).toBeVisible()
+  })
+
+  test('đơn hết hạn mà đã chuyển sai số tiền cọc: trang đơn nói rõ tiền đang chờ hoàn', async ({ page, api }) => {
+    await open(page, api, `/customer/orders/${orderPending.orderNo}`)
+    api.get(`/api/preorders/${orderPending.orderNo}`, { ...orderPending, status: 'Cancelled', deposit: null, holdExpiresAt: null,
+      cancelReason: 'Hết thời gian giữ đơn mà chưa cọc', wrongDepositReceived: 2_600_000 })
+    await page.reload()
+    await expect(page.getByText(`Bạn đã chuyển ${vnd(2_600_000)}, chưa đúng số tiền cọc ${vnd(orderPending.depositAmount)}.`)).toContainText('đang chờ hoàn lại cho bạn')
+  })
+
   test('chia lại đợt giao khi Lô chưa bán: tổng các đợt phải khớp số đã đặt', async ({ page, api }) => {
     await open(page, api, `/customer/orders/${orderPending.orderNo}`)
     api.put(`/api/preorders/${orderPending.orderNo}/tranches`, orderPending)

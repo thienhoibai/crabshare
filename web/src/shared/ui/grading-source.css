@@ -35,7 +35,7 @@
 
 .grading-source__panel {
   z-index: calc(var(--z-dialog, 90) + 5);
-  width: min(17.5rem, 75vw);
+  width: min(21rem, 86vw);
   text-align: start;
   outline: none;
 }
@@ -86,3 +86,21 @@
     animation: none !important;
   }
 }
+
+.grading-source__criteria {
+  width: 100%;
+  border-collapse: collapse;
+  font-size: 11.5px;
+  line-height: 1.35;
+}
+
+.grading-source__criteria th,
+.grading-source__criteria td {
+  padding: 5px 6px;
+  border-top: 1px solid var(--cs-line);
+  text-align: start;
+  vertical-align: top;
+}
+
+.grading-source__criteria thead th { border-top: 0; color: var(--cs-muted); font-weight: 600; }
+.grading-source__criteria tbody th { font-weight: 600; }

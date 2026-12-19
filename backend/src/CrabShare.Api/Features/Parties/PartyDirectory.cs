@@ -1,3 +1,4 @@
+using CrabShare.Api.Common;
 using CrabShare.Api.Common.Errors;
 using CrabShare.Api.Infrastructure.Persistence;
 using CrabShare.Api.Infrastructure.Persistence.Entities;
@@ -224,8 +225,36 @@ public sealed class PartyDirectory(AppDbContext db, TimeProvider clock)
         var executor = await db.Batches.Where(b => b.BatchId == batchId).Select(b => b.ExecutorPartyId).SingleOrDefaultAsync(ct);
         if (executor is null) return false;
         if (executor == partyId) return true;
-        return await db.RelatedParties.AnyAsync(r => r.PartyId == executor && r.LinkedPartyId == partyId, ct);
+        return (await RelatedAmongAsync([executor.Value], [partyId], ct)).Count > 0;
     }
+
+    /// <summary>
+    /// Những đối tác trong <paramref name="candidates"/> mà <paramref name="declarers"/> đã khai là bên liên quan (BR-008).
+    /// Nhận ra theo mã đối tác người nuôi khai kèm, hoặc theo số CCCD trùng mã số thuế 12 số của đối tác, vì mã đối tác không bắt buộc khai.
+    /// Cá nhân không khai mã số thuế thì không đối chiếu được: hệ thống không lưu số CCCD lấy từ eKYC.
+    /// </summary>
+    public async Task<IReadOnlySet<long>> RelatedAmongAsync(IReadOnlyCollection<long> declarers, IReadOnlyCollection<long> candidates, CancellationToken ct)
+    {
+        var found = new HashSet<long>();
+        if (declarers.Count == 0 || candidates.Count == 0) return found;
+        var declared = await db.RelatedParties.AsNoTracking().Where(r => declarers.Contains(r.PartyId))
+            .Select(r => new { r.LinkedPartyId, r.IdNumberDigest }).ToListAsync(ct);
+        if (declared.Count == 0) return found;
+        found.UnionWith(declared.Where(r => r.LinkedPartyId is { } id && candidates.Contains(id)).Select(r => r.LinkedPartyId!.Value));
+
+        var digests = declared.Select(r => r.IdNumberDigest).ToHashSet();
+        var numbers = await db.Parties.AsNoTracking().Where(p => candidates.Contains(p.PartyId) && p.RegistrationNo != null)
+            .Select(p => new { p.PartyId, Number = p.RegistrationNo! }).ToListAsync(ct);
+        numbers.AddRange(await db.Operators.AsNoTracking().Where(o => o.PartyId != null && candidates.Contains(o.PartyId.Value))
+            .Select(o => new { PartyId = o.PartyId!.Value, Number = o.TaxCode }).ToListAsync(ct));
+        found.UnionWith(numbers.Where(n => VnTaxRules.Is12DigitPersonalTaxId(n.Number) && digests.Contains(RelatedIdDigest(db, n.Number)))
+            .Select(n => n.PartyId));
+        return found;
+    }
+
+    /// <summary>Mã băm số giấy tờ của bên liên quan; nơi khai và nơi đối chiếu phải dùng chung.</summary>
+    public static string RelatedIdDigest(AppDbContext db, string idNumber)
+        => db.PayoutProtection.Digest("RELATED-PARTY", idNumber.Trim().ToUpperInvariant());
 
     /// <summary>Đối tác có tham gia Lô với vai trò người nuôi, nhà cung cấp hay nhà đầu tư không (xung đột lợi ích của QC, BR-017).</summary>
     public Task<bool> HasStakeInBatchAsync(long batchId, long partyId, CancellationToken ct)

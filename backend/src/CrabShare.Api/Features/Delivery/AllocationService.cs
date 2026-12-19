@@ -32,11 +32,18 @@ public sealed class AllocationService(AppDbContext db, ICurrentUser me, TimeProv
         await AllocateExactAsync(crab, decision, specId, ct);
     }
 
-    public async Task OnRejectedAsync(GradeDecision decision, CancellationToken ct)
+    public Task OnRejectedAsync(GradeDecision decision, CancellationToken ct)
+        => ReplaceAsync(decision.CrabUnitId, "Cua bị loại bỏ khi kiểm phẩm (BR-156)", ct);
+
+    /// <summary>Cua đã phân bổ mà chết trước khi xuất: gỡ khỏi đơn và bù con khác (BR-160). Gọi trong transaction đã ghi trạng thái chết.</summary>
+    public Task OnDiedAsync(long crabUnitId, CancellationToken ct)
+        => ReplaceAsync(crabUnitId, "Cua chết trước khi giao (BR-160)", ct);
+
+    private async Task ReplaceAsync(long crabUnitId, string reason, CancellationToken ct)
     {
-        var allocation = await ActiveAsync(decision.CrabUnitId, ct);
+        var allocation = await ActiveAsync(crabUnitId, ct);
         if (allocation is null) return;
-        await ReleaseAsync(allocation, "Cua bị loại bỏ khi kiểm phẩm (BR-156)", ct);
+        await ReleaseAsync(allocation, reason, ct);
         if (allocation is { TrancheId: { } trancheId, LineId: { } lineId })
             await FillLineAsync(trancheId, lineId, allowSubstitution: await IsSingleOfferForSizeAsync(lineId, ct), ct);
     }

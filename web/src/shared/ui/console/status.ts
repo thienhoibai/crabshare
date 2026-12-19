@@ -493,6 +493,7 @@ const MAPS = {
     MissingCareLog: ['Thiếu nhật ký chăm sóc', 'warn'],
     HarvestDue: ['Đến hạn thu hoạch', 'info'],
     HarvestOverdue: ['Quá hạn thu hoạch', 'danger'],
+    TransportLoss: ['Hao hụt vận chuyển vượt ngưỡng', 'warn'],
   },
   costCategory: {
     Seed: ['Mua cua nguồn', 'mute'],
@@ -514,7 +515,7 @@ const MAPS = {
     Withdrawn: ['Đã rút', 'mute'],
     Unresolved: ['Chưa thống nhất', 'danger'],
   },
-  match: { Matched: ['Đã khớp', 'ok'], Unmatched: ['Chưa khớp', 'danger'], LatePayment: ['Trả trễ, sẽ hoàn', 'warn'] },
+  match: { Matched: ['Đã khớp', 'ok'], Unmatched: ['Chưa khớp', 'danger'], LatePayment: ['Sẽ hoàn', 'warn'] },
 } satisfies Record<string, Record<string, Entry>>
 
 export type StatusKind = keyof typeof MAPS
