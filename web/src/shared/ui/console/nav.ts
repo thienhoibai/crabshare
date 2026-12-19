@@ -140,7 +140,7 @@ export const AREAS: Record<Area, AreaConfig> = {
         label: 'Tiền & Hệ thống',
         items: [
           { href: '/admin/tranches', icon: HandCoins, label: 'Tiền & Quyết toán', short: 'Tiền', tab: true, roles: ['PlatformAdmin'], matches: ['/admin/tranches', '/admin/finance', '/admin/settlements'] },
-          { href: '/admin/parameters', icon: Settings, label: 'Hệ thống', roles: ['PlatformAdmin'], matches: ['/admin/parameters', '/admin/audit-log'] },
+          { href: '/admin/parameters', icon: Settings, label: 'Hệ thống', roles: ['PlatformAdmin'], matches: ['/admin/parameters', '/admin/capital-policies', '/admin/audit-log'] },
         ],
       },
     ],

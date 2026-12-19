@@ -13,34 +13,49 @@ public static class BatchMilestonePolicy
 {
     public const string ReceiptName = "Đợt 1 · Nhận cua & đầu vụ";
     public const string MidCycleName = "Đợt 2 · Giữa vụ";
+    public const string ContingencyName = "Dự phòng sự cố · Khoá tại tài khoản Lô";
 
     public static bool IsTwoMilestoneV2(Batch? batch)
         => batch is { BatchMode: "P", HasHolding: true, SettlementBasis: "StandardCost" } && batch.IsSingleSupplierV2();
 
     public static (long SeedAndInit, long Ops, long Reserve) SplitCostItems(IEnumerable<StandardCostItem> items)
     {
-        long seedAndInit = 0, ops = 0, reserve = 0;
+        var (seedAndInit, ops, _, reserve) = SplitCostItemsWithContingency(items);
+        return (seedAndInit, ops, reserve);
+    }
+
+    public static (long SeedAndInit, long Ops, long Contingency, long Reserve) SplitCostItemsWithContingency(IEnumerable<StandardCostItem> items)
+    {
+        long seedAndInit = 0, ops = 0, contingency = 0, reserve = 0;
         foreach (var item in items.Where(i => i.CostBearer == "Batch"))
         {
             var amount = BatchService.Amount(item.Quantity, item.UnitPrice);
             if (item.Category is "Seed" or "Other") seedAndInit += amount;
             else if (item.Category is "Feed" or "Utilities" or "Labour") ops += amount;
+            else if (item.Category == "Contingency") contingency += amount;
             else reserve += amount;
         }
-        return (seedAndInit, ops, reserve);
+        return (seedAndInit, ops, contingency, reserve);
     }
 
     public static (long SeedAndInit, long Ops, long Reserve) SplitCostItems(IEnumerable<CostItemRequest> items)
     {
-        long seedAndInit = 0, ops = 0, reserve = 0;
+        var (seedAndInit, ops, _, reserve) = SplitCostItemsWithContingency(items);
+        return (seedAndInit, ops, reserve);
+    }
+
+    public static (long SeedAndInit, long Ops, long Contingency, long Reserve) SplitCostItemsWithContingency(IEnumerable<CostItemRequest> items)
+    {
+        long seedAndInit = 0, ops = 0, contingency = 0, reserve = 0;
         foreach (var item in items.Where(i => i.CostBearer == "Batch"))
         {
             var amount = BatchService.Amount(item.Quantity, item.UnitPrice);
             if (item.Category is "Seed" or "Other") seedAndInit += amount;
             else if (item.Category is "Feed" or "Utilities" or "Labour") ops += amount;
+            else if (item.Category == "Contingency") contingency += amount;
             else reserve += amount;
         }
-        return (seedAndInit, ops, reserve);
+        return (seedAndInit, ops, contingency, reserve);
     }
 
     /// <summary>Tính chính xác số tiền nguyên đồng M1, M2 từ vốn chốt V và cặp (S, O).</summary>
@@ -67,20 +82,72 @@ public static class BatchMilestonePolicy
         return (m1, m2, m1PctExact, m2PctExact);
     }
 
-    /// <summary>Sinh 2 mốc chuẩn từ S và O cho lô V2 (không còn trần 95% hay ép về 99%).</summary>
-    public static List<MilestoneRequest> BuildTwoMilestones(long seedAndInit, long ops, long reserve, long? checkCapital = null)
+    /// <summary>Tính chính xác số tiền nguyên đồng M1, M2, M3 (Dự phòng) theo tỷ lệ chính sách opsM1SharePct.</summary>
+    public static (long M1, long M2, long M3, decimal M1ExactPct, decimal M2ExactPct, decimal M3ExactPct)
+        ComputeExactAmountsWithContingency(long capital, long seedAndInit, long ops, long contingency, decimal opsM1SharePct = 50m)
     {
-        if (reserve > 0)
+        if (contingency == 0 && opsM1SharePct == 50m)
+        {
+            var (m1Legacy, m2Legacy, m1PctLegacy, m2PctLegacy) = ComputeExactAmounts(capital, seedAndInit, ops);
+            return (m1Legacy, m2Legacy, 0L, m1PctLegacy, m2PctLegacy, 0m);
+        }
+        if (seedAndInit <= 0)
+            throw new BusinessRuleException("batch.seed_amount_invalid", "Chi phí cua đầu vào (S) phải lớn hơn 0.");
+        if (ops <= 0)
+            throw new BusinessRuleException("batch.midcycle_cost_required",
+                "Chi phí vận hành giữa vụ (O: Thức ăn, Điện nước hoặc Nhân công) phải lớn hơn 0.");
+        if (contingency < 0)
+            throw new BusinessRuleException("batch.invalid_contingency", "Quỹ dự phòng sự cố không được âm.");
+        if (capital <= 0)
+            throw new BusinessRuleException("batch.invalid_cost", "Tổng vốn dùng chia mốc phải lớn hơn 0.");
+
+        var opsShare = Math.Clamp(opsM1SharePct, 20m, 80m) / 100m;
+        var total = (decimal)seedAndInit + ops + contingency;
+        var m1Numer = seedAndInit + ops * opsShare;
+        var m2Numer = ops * (1m - opsShare);
+        var m1 = (long)decimal.Truncate(capital * m1Numer / total);
+        var m2 = contingency > 0 ? (long)decimal.Truncate(capital * m2Numer / total) : capital - m1;
+        var m3 = contingency > 0 ? capital - m1 - m2 : 0L;
+        if (m1 <= 0 || m2 <= 0 || (contingency > 0 && m3 <= 0))
+            throw new BusinessRuleException("batch.milestone_amount_zero",
+                "Dự toán không thể chia thành các mốc đều dương; vui lòng điều chỉnh chi phí vận hành hoặc quỹ dự phòng.");
+
+        var m1Pct = m1Numer * 100m / total;
+        var m2Pct = contingency > 0 ? m2Numer * 100m / total : 100m - m1Pct;
+        var m3Pct = contingency > 0 ? 100m - m1Pct - m2Pct : 0m;
+        return (m1, m2, m3, m1Pct, m2Pct, m3Pct);
+    }
+
+    /// <summary>Sinh 2 mốc chuẩn (hoặc 3 mốc khi có quỹ dự phòng sự cố khoá Escrow).</summary>
+    public static List<MilestoneRequest> BuildTwoMilestones(long seedAndInit, long ops, long reserve, long? checkCapital = null)
+        => BuildMilestonesForV2(seedAndInit, ops, contingency: 0, mortalityReserve: reserve, opsM1SharePct: 50m, checkCapital: checkCapital);
+
+    public static List<MilestoneRequest> BuildMilestonesForV2(
+        long seedAndInit, long ops, long contingency, long mortalityReserve, decimal opsM1SharePct = 50m, long? checkCapital = null)
+    {
+        if (mortalityReserve > 0)
             throw new BusinessRuleException("batch.reserve_disabled",
                 "Lô P nuôi hộp một nhà cung cấp V2 không dùng quỹ dự phòng hao hụt hoặc thả bù.");
-        var total = checkCapital ?? (seedAndInit + ops);
-        var (_, _, m1ExactPct, _) = ComputeExactAmounts(total, seedAndInit, ops);
-        var m1PctDisplay = Math.Clamp(decimal.Round(m1ExactPct, 2, MidpointRounding.AwayFromZero), 0.01m, 99.99m);
-        var m2PctDisplay = 100m - m1PctDisplay;
+        var total = checkCapital ?? (seedAndInit + ops + contingency);
+        var (_, _, _, m1ExactPct, m2ExactPct, _) = ComputeExactAmountsWithContingency(total, seedAndInit, ops, contingency, opsM1SharePct);
+        if (contingency <= 0)
+        {
+            var m1PctDisplay = Math.Clamp(decimal.Round(m1ExactPct, 2, MidpointRounding.AwayFromZero), 0.01m, 99.99m);
+            var m2PctDisplay = 100m - m1PctDisplay;
+            return
+            [
+                new MilestoneRequest { No = 1, Kind = "Receipt", Name = ReceiptName, Pct = m1PctDisplay },
+                new MilestoneRequest { No = 2, Kind = "MidCycle", Name = MidCycleName, Pct = m2PctDisplay },
+            ];
+        }
+        var m1D = Math.Clamp(decimal.Round(m1ExactPct, 2, MidpointRounding.AwayFromZero), 0.01m, 99.98m);
+        var m2D = Math.Clamp(decimal.Round(m2ExactPct, 2, MidpointRounding.AwayFromZero), 0.01m, 99.99m - m1D);
+        var m3D = 100m - m1D - m2D;
         return
         [
-            new MilestoneRequest { No = 1, Kind = "Receipt", Name = ReceiptName, Pct = m1PctDisplay },
-            new MilestoneRequest { No = 2, Kind = "MidCycle", Name = MidCycleName, Pct = m2PctDisplay },
+            new MilestoneRequest { No = 1, Kind = "Receipt", Name = ReceiptName, Pct = m1D },
+            new MilestoneRequest { No = 2, Kind = "MidCycle", Name = MidCycleName, Pct = m2D },
+            new MilestoneRequest { No = 3, Kind = "Contingency", Name = ContingencyName, Pct = m3D },
         ];
     }
 

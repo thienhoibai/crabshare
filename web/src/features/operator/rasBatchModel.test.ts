@@ -85,7 +85,7 @@ describe('rasBatchModel', () => {
     assert.equal(computeRemunerationTiersPreview(85, 20.03).halfOperatorPct, 10.02)
   })
 
-  it('normalizes ?step= and legacy ?buoc= query params into the 2-step simplified wizard', () => {
+  it('normalizes ?step= and legacy ?buoc= query params into the 3-step wizard', () => {
     assert.equal(normalizeLegacyBatchStep('lo'), 'setup')
     assert.equal(normalizeLegacyBatchStep('chi-phi'), 'setup')
     assert.equal(normalizeLegacyBatchStep('ke-hoach'), 'setup')
@@ -93,6 +93,10 @@ describe('rasBatchModel', () => {
     assert.equal(normalizeLegacyBatchStep('gia-ban'), 'setup')
     assert.equal(normalizeLegacyBatchStep('thiet-lap'), 'setup')
     assert.equal(normalizeLegacyBatchStep('setup'), 'setup')
+    assert.equal(normalizeLegacyBatchStep('disbursement'), 'disbursement')
+    assert.equal(normalizeLegacyBatchStep('giai-ngan'), 'disbursement')
+    assert.equal(normalizeLegacyBatchStep('von'), 'disbursement')
+    assert.equal(normalizeLegacyBatchStep('ke-hoach-von'), 'disbursement')
     assert.equal(normalizeLegacyBatchStep('gui-duyet'), 'review')
     assert.equal(normalizeLegacyBatchStep('review'), 'review')
     assert.equal(normalizeLegacyBatchStep(null), 'setup')

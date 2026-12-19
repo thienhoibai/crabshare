@@ -384,9 +384,19 @@ export default function BatchPublicPage({ customer = false }: { customer?: boole
                         : null,
                   },
                   {
-                    label: 'Giải ngân 2 đợt có kiểm định QC',
-                    value:
-                      'Đợt 1 khi QC kiểm nhận thả hộp (100% cua đầu vào + 50% thức ăn, điện nước) · Đợt 2 giữa vụ sau nhật ký và QC thăm trại (50% còn lại)',
+                    label: 'Giải ngân có kiểm định QC',
+                    value: (() => {
+                      const summary = (batch as typeof batch & {
+                        capitalPlanSummary?: {
+                          disbursementRules: { title: string }[]
+                          contingencyAmountVnd: number
+                        } | null
+                      }).capitalPlanSummary
+                      if (summary && summary.disbursementRules.length > 0) {
+                        return summary.disbursementRules.map((r) => r.title).join(' · ')
+                      }
+                      return 'Đợt 1 khi QC kiểm nhận thả hộp (100% cua đầu vào + 50% thức ăn, điện nước) · Đợt 2 giữa vụ sau nhật ký và QC thăm trại (50% còn lại)'
+                    })(),
                   },
                   {
                     label: 'Cam kết tỷ lệ sống & Chia công nuôi',

@@ -64,6 +64,12 @@ public sealed class BatchRequest : IValidatableObject
     /// <summary>Lô P: hạn góp vốn do người nuôi đề xuất khi soạn Lô (từ ngày mai đến tối đa 60 ngày). Admin xác nhận hoặc điều chỉnh khi duyệt.</summary>
     public DateTimeOffset? FundingDeadline { get; set; }
 
+    /// <summary>Lô P (V091): số con tối thiểu mở Lô trong biên chính sách Admin theo loại cua.</summary>
+    [Range(1, 100_000)] public int? MinPlannedQuantity { get; set; }
+
+    /// <summary>Lô P (V091): cơ chế chi tiền mua cua đầu vào (DirectToSupplier | CreditReimburseOperator).</summary>
+    [RegularExpression("^(DirectToSupplier|CreditReimburseOperator)$")] public string? SeedPayoutMode { get; set; }
+
     /// <summary>Tương thích ứng dụng cũ. Lô P tính vốn tối thiểu từ dự toán trên máy chủ.</summary>
     [Range(typeof(long), "1", "999999999999999999")] public long? MinViableCapital { get; set; }
     [StringLength(300)] public string? MinViableBasis { get; set; }
@@ -134,11 +140,83 @@ public sealed class CostPlanRequest
     public List<MilestoneRequest>? Milestones { get; set; }
     /// <summary>Lô P V2: mã khoảng cỡ cua đầu vào (server tự tính kg dự toán theo N × gram đại diện).</summary>
     [StringLength(20)] public string? InputWeightBracketId { get; set; }
+    /// <summary>Lô P (V091): quỹ dự phòng sự cố tuỳ chọn (khoá Escrow, phần chưa dùng hoàn 100% NĐT).</summary>
+    [Range(typeof(long), "0", "999999999999999999")] public long? ContingencyAmountVnd { get; set; }
+    /// <summary>Lô P (V091): cơ chế chi tiền mua cua đầu vào.</summary>
+    [RegularExpression("^(DirectToSupplier|CreditReimburseOperator)$")] public string? SeedPayoutMode { get; set; }
+    /// <summary>Lô P (V091): kế hoạch thu mua đa nguồn / đa đợt (tổng plannedQuantity == sản lượng kế hoạch).</summary>
+    public List<SourcingPlanRequest>? SourcingPlans { get; set; }
 }
+
+public sealed class SourcingPlanRequest
+{
+    public long? SupplierPartyId { get; set; }
+    [Required, StringLength(200)] public string SupplierName { get; set; } = "";
+    [Required, StringLength(20)] public string SupplierPhone { get; set; } = "";
+    [Required, StringLength(20)] public string InputWeightBracketId { get; set; } = "";
+    [Range(1, 100_000)] public int PlannedQuantity { get; set; }
+    [Range(typeof(long), "1", "999999999999")] public long UnitPricePerKg { get; set; }
+    [Range(0, 30)] public short ExpectedOffsetDays { get; set; }
+    [Required, RegularExpression("^(DirectToSupplier|CreditReimburseOperator)$")] public string PayoutMode { get; set; } = "DirectToSupplier";
+    [StringLength(300)] public string? Note { get; set; }
+}
+
+public sealed record SourcingPlanResponse(
+    byte SequenceNo,
+    long? SupplierPartyId,
+    string SupplierName,
+    string SupplierPhone,
+    string InputWeightBracketId,
+    int PlannedQuantity,
+    decimal PlannedWeightKg,
+    long UnitPricePerKg,
+    long PlannedAmountVnd,
+    short ExpectedOffsetDays,
+    string PayoutMode,
+    string? Note);
+
+public sealed record CapitalScenarioSummary(
+    int Crabs,
+    long TotalCapital,
+    long SeedAmount,
+    long FeedAmount,
+    long UtilitiesAmount,
+    long ContingencyAmount,
+    long CostPerCrab);
+
+public sealed record DisbursementRuleSummaryResponse(
+    string Code,
+    string Title,
+    string CostBehavior,
+    long TargetAmount,
+    long MinViableAmount,
+    string BeneficiaryLabel,
+    string DrawdownMode,
+    string DrawdownModeLabel,
+    IReadOnlyList<string> EvidenceRequirements,
+    string ProtectionNote,
+    string UnusedFundsRule);
+
+public sealed record CapitalPlanWarningResponse(string Code, string Level, string Message);
+
+public sealed record CapitalPlanSummaryResponse(
+    long PolicyId,
+    int MinPlannedQuantity,
+    int PlannedQuantity,
+    string SeedPayoutMode,
+    decimal OpsM1SharePct,
+    long ContingencyAmountVnd,
+    CapitalScenarioSummary TargetScenario,
+    CapitalScenarioSummary MinViableScenario,
+    IReadOnlyList<DisbursementRuleSummaryResponse> DisbursementRules,
+    IReadOnlyList<SourcingPlanResponse> SourcingPlans,
+    IReadOnlyList<CapitalPlanWarningResponse> Warnings,
+    string OfftakeDepositRule,
+    string OperatorSkinInGameNote);
 
 public sealed class CostItemRequest : IValidatableObject
 {
-    [Required, RegularExpression("^(Seed|Feed|Utilities|Labour|MortalityReserve|Depreciation|Other)$")]
+    [Required, RegularExpression("^(Seed|Feed|Utilities|Labour|MortalityReserve|Depreciation|Other|Contingency)$")]
     public string Category { get; set; } = "";
     [Required, StringLength(200)] public string Description { get; set; } = "";
     [Range(typeof(decimal), "0.001", "999999999.999")] public decimal Quantity { get; set; }
@@ -158,8 +236,8 @@ public sealed class CostItemRequest : IValidatableObject
 public sealed class MilestoneRequest
 {
     [Range(1, 20)] public byte No { get; set; }
-    /// <summary>Receipt (nhận cua xong), MidCycle (giữa vụ), Settlement (quyết toán), Custom.</summary>
-    [Required, RegularExpression("^(Receipt|MidCycle|Settlement|Custom)$")] public string Kind { get; set; } = "";
+    /// <summary>Receipt (nhận cua xong), MidCycle (giữa vụ), Settlement (quyết toán), Contingency (dự phòng sự cố), Custom.</summary>
+    [Required, RegularExpression("^(Receipt|MidCycle|Settlement|Contingency|Custom)$")] public string Kind { get; set; } = "";
     [Required, StringLength(100)] public string Name { get; set; } = "";
     [Range(typeof(decimal), "0.01", "100")] public decimal Pct { get; set; }
     [StringLength(300)] public string? UnlockCondition { get; set; }
@@ -306,4 +384,8 @@ public sealed record BatchResponse(
     decimal? MinPreorderRatioPct, short SourcingLeadDays = 3, SupplierRefResponse? PlannedSupplier = null,
     string SourcingPolicy = "Legacy", bool AllowRestock = true,
     byte SourcingTermsVersion = 1,
-    SupplierTermsSummaryResponse? SupplierTerms = null);
+    SupplierTermsSummaryResponse? SupplierTerms = null,
+    int? MinPlannedQuantity = null,
+    long ContingencyBudgetVnd = 0,
+    string? SeedPayoutMode = null,
+    CapitalPlanSummaryResponse? CapitalPlanSummary = null);
