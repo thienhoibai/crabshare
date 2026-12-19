@@ -46,7 +46,7 @@ export default function AdminCapitalPolicies() {
       <OpHeading
         eyebrow="Hệ thống"
         title="Chính sách vốn & giải ngân theo loại cua"
-        description="Cấu hình biên quy mô tối thiểu, trần quỹ dự phòng sự cố khoá Escrow, tỷ lệ vận hành đầu vụ và các cơ chế chi mua cua. Thay đổi chỉ áp dụng cho Lô mở gọi vốn sau thời điểm hiệu lực (BR-218)."
+        description="Cấu hình biên quy mô tối thiểu, trần quỹ dự phòng sự cố khoá Escrow, tỷ lệ vận hành đầu vụ và các cơ chế chi mua cua. Thay đổi chỉ áp dụng cho Lô mở gọi vốn sau thời điểm hiệu lực."
       />
       <OpTabs
         value={crabType}

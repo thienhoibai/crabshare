@@ -778,6 +778,25 @@ export function mockOperator(api: Api): void {
     deviationYellowPct: 20,
     deviationRedPct: 40,
   })
+  api.get('/api/batches/capital-policies', (call) => ({
+    policyId: 1,
+    crabType: call.query.crabType || 'FatteningMudCrab',
+    minViableRatioMinPct: 70,
+    minViableRatioDefaultPct: 80,
+    minViableRatioMaxPct: 95,
+    contingencyMaxPct: 10,
+    opsM1SharePct: 50,
+    allowDirectSupplierPayout: true,
+    allowCreditReimbursePayout: true,
+    maxSourcingLots: 4,
+    feedPctDefaultPerDay: 5,
+    feedPctHardCapPerDay: 10,
+    feedUnitPriceRefVnd: 35_000,
+    feedUnitPriceHardMaxVnd: 120_000,
+    utilitiesRateDefaultVnd: 1_000,
+    utilitiesRateHardMaxVnd: 5_000,
+    effectiveFrom: '2026-01-01T00:00:00+07:00',
+  }))
   api.get('/api/me/payout-account', {
     ownerType: 'Operator',
     expectedHolderName: 'HTX CUA NAM CAN',

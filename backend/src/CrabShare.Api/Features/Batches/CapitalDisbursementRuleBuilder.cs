@@ -9,10 +9,10 @@ namespace CrabShare.Api.Features.Batches;
 public static class CapitalDisbursementRuleBuilder
 {
     public const string OfftakeDepositRuleText =
-        "Tiền cọc đơn bao tiêu / đặt trước B2B được quản lý riêng tại tài khoản Lô theo từng đơn (BR-093), tuyệt đối không cộng vào vốn huy động và không dùng để giải ngân chi phí nuôi.";
+        "Tiền cọc đơn bao tiêu / đặt trước B2B được quản lý riêng tại tài khoản Lô theo từng đơn, tuyệt đối không cộng vào vốn huy động và không dùng để giải ngân chi phí nuôi.";
 
     public const string OperatorSkinInGameText =
-        "Người nuôi đóng góp hạ tầng trại RAS và công chăm sóc cả vụ (không tính lương công nuôi hay phí thuê trại vào vốn góp NĐT), chỉ nhận thù lao từ tiền lời thực tế theo bậc tỷ lệ sống (BR-192).";
+        "Người nuôi đóng góp hạ tầng trại RAS và công chăm sóc cả vụ (không tính lương công nuôi hay phí thuê trại vào vốn góp NĐT), chỉ nhận thù lao từ tiền lời thực tế theo bậc tỷ lệ sống.";
 
     public static CapitalPlanSummaryResponse Build(
         Batch batch,
@@ -92,8 +92,8 @@ public static class CapitalDisbursementRuleBuilder
                 DrawdownModeLabel: "Linh hoạt 1–N đợt theo thực tế nhập cua (không đóng cứng số lần chuyển)",
                 EvidenceRequirements:
                 [
-                    "Phiếu nhận hàng QC cân kiểm 100% con (BR-101)",
-                    "Ảnh thả cua vào hộp chụp trong ứng dụng (BR-108)",
+                    "Phiếu nhận hàng QC cân kiểm 100% con",
+                    "Ảnh thả cua vào hộp chụp trong ứng dụng",
                     "Phiếu cân / xác nhận đơn giá khớp ngân sách đã duyệt",
                 ],
                 ProtectionNote:
@@ -115,7 +115,7 @@ public static class CapitalDisbursementRuleBuilder
                 ],
                 ProtectionNote:
                     $"Cấp ngay {opsM1Pct:0.#}% ngân sách vận hành sau khi có cua thật trong hộp để hộ nuôi đủ tiền mua mồi và đóng điện, không bị đứt vốn giữa vụ.",
-                UnusedFundsRule: "Theo chi phí chuẩn đã khoá (BR-190); chi vượt định mức do hộ nuôi tự chịu."),
+                UnusedFundsRule: "Theo chi phí chuẩn đã khoá; chi vượt định mức do hộ nuôi tự chịu."),
             new(
                 Code: "OPS_M2",
                 Title: $"Vận hành giữa vụ ({opsM2Pct:0.#}% Thức ăn + Điện nước RAS còn lại)",
@@ -129,11 +129,11 @@ public static class CapitalDisbursementRuleBuilder
                 [
                     "Đạt tối thiểu 50% số ngày nuôi",
                     "Đủ nhật ký chăm sóc hằng ngày & ảnh hộp 7 ngày gần nhất",
-                    "Biên bản thăm trại của QC được phân ngẫu nhiên (BR-233)",
+                    "Biên bản thăm trại của QC được phân ngẫu nhiên",
                     "Không có công nợ nhà cung cấp quá hạn",
                 ],
                 ProtectionNote: "Chỉ mở khi đàn cua đang sống thực tế và QC độc lập xác nhận trực tiếp tại trại.",
-                UnusedFundsRule: "Theo chi phí chuẩn đã khoá (BR-190); tạm giữ nếu có sự cố chết hàng loạt chưa xử lý."),
+                UnusedFundsRule: "Theo chi phí chuẩn đã khoá; tạm giữ nếu có sự cố chết hàng loạt chưa xử lý."),
         };
 
         if (contingencyAmount > 0)
@@ -198,7 +198,7 @@ public static class CapitalDisbursementRuleBuilder
                 Code: "min_scale_fixed_cost",
                 Level: "Info",
                 Message:
-                    $"Ở quy mô tối thiểu {minCrabs:N0}/{plannedQty:N0} con, hệ thống RAS vẫn cần chạy 24/7. Hộ nuôi cần đảm bảo đủ chi phí điện nước nền khi Lô mở dưới 100% vốn (BR-081)."));
+                    $"Ở quy mô tối thiểu {minCrabs:N0}/{plannedQty:N0} con, hệ thống RAS vẫn cần chạy 24/7. Hộ nuôi cần đảm bảo đủ chi phí điện nước nền khi Lô mở dưới 100% vốn."));
         }
 
         return new CapitalPlanSummaryResponse(
