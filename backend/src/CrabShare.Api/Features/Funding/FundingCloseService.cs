@@ -247,10 +247,15 @@ public sealed class FundingCloseService(AppDbContext db, IAuditLog audit, TimePr
         {
             var lockedItems = await db.StandardCostItems.AsNoTracking()
                 .Where(i => i.CostVersion.BatchId == batch.BatchId && i.CostVersion.Status == "Locked").ToListAsync(ct);
-            var (s, o, r) = CrabShare.Api.Features.Batches.BatchMilestonePolicy.SplitCostItems(lockedItems);
-            var expected = CrabShare.Api.Features.Batches.BatchMilestonePolicy.BuildTwoMilestones(s, o, r, retained);
+            var (s, o, c, r) = CrabShare.Api.Features.Batches.BatchMilestonePolicy.SplitCostItemsWithContingency(lockedItems);
+            var policyRow = await db.BatchCapitalPolicies.AsNoTracking()
+                .Where(p => p.CrabType == batch.CrabType && p.EffectiveFrom <= (batch.FundingOpenAt ?? batch.ApprovedAt ?? now))
+                .OrderByDescending(p => p.EffectiveFrom).ThenByDescending(p => p.PolicyId)
+                .FirstOrDefaultAsync(ct);
+            var opsM1Pct = policyRow?.OpsM1SharePct ?? 50m;
+            var expected = CrabShare.Api.Features.Batches.BatchMilestonePolicy.BuildMilestonesForV2(s, o, c, r, opsM1Pct, retained);
             CrabShare.Api.Features.Batches.BatchMilestonePolicy.EnsureMatchesServerPlan(planReqs, expected);
-            var (m1, m2, _, _) = CrabShare.Api.Features.Batches.BatchMilestonePolicy.ComputeExactAmounts(retained, s, o);
+            var (m1, m2, m3, _, _, _) = CrabShare.Api.Features.Batches.BatchMilestonePolicy.ComputeExactAmountsWithContingency(retained, s, o, c, opsM1Pct);
             var seedBudgetForFunded = CrabShare.Api.Features.Batches.InputWeightBrackets.ComputeBudgetVnd(
                 funded,
                 batch.InputRepresentativeWeightG ?? batch.ExpectedAvgWeightG ?? 0,
@@ -258,7 +263,7 @@ public sealed class FundingCloseService(AppDbContext db, IAuditLog audit, TimePr
             if (seedBudgetForFunded > 0 && m1 < seedBudgetForFunded)
                 throw new BusinessRuleException("batch.milestone_below_seed_budget",
                     $"Mốc 1 ({m1:N0} đ) không đủ ngân sách mua cua cho {funded} con được cấp vốn ({seedBudgetForFunded:N0} đ).");
-            exactV2Amounts = [m1, m2];
+            exactV2Amounts = c > 0 ? [m1, m2, m3] : [m1, m2];
         }
 
         // Chống tạo trùng khi gọi chốt lại do thao tác lặp.

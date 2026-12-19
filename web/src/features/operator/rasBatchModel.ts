@@ -1,4 +1,4 @@
-export type WizardStep = 'setup' | 'review'
+export type WizardStep = 'setup' | 'disbursement' | 'review'
 
 export type InputWeightBracketId = '100-125' | '125-150' | '150-200' | '200-250' | '250-350' | '350-450'
 
@@ -71,10 +71,11 @@ export function validateFundingDeadlineDate(isoDate: string, todayIso: string): 
   return undefined
 }
 
-/** Số con tối thiểu để mở lô P (80% sản lượng, làm tròn lên nguyên con, khớp BatchService.ApplyCostTotals). */
-export function minViableCrabsFor(plannedQuantity: number): number {
+/** Số con tối thiểu để mở lô P (mặc định 80% sản lượng, làm tròn lên nguyên con, khớp BatchService.ApplyCostTotals). */
+export function minViableCrabsFor(plannedQuantity: number, ratioPct: number = MODE_P_MIN_VIABLE_RATIO_PCT): number {
   if (!Number.isFinite(plannedQuantity) || plannedQuantity <= 0) return 0
-  return Math.floor((Math.trunc(plannedQuantity) * MODE_P_MIN_VIABLE_RATIO_PCT + 99) / 100)
+  const pct = Math.min(100, Math.max(1, Math.round(ratioPct)))
+  return Math.floor((Math.trunc(plannedQuantity) * pct + 99) / 100)
 }
 
 export type OutputSizeStatus = 'plausible' | 'warn_borderline_low' | 'warn_high_jump' | 'blocked_smaller'
@@ -348,8 +349,9 @@ export function computeRemunerationTiersPreview(
   }
 }
 
-/** Ánh xạ query ?step= / ?buoc= cũ (lo, chi-phi, ke-hoach, gia, gia-ban, gui-duyet, review) sang luồng 2 bước mới. */
+/** Ánh xạ query ?step= / ?buoc= cũ sang luồng 3 bước mới (setup → disbursement → review). */
 export function normalizeLegacyBatchStep(step: string | null): WizardStep {
   if (step === 'review' || step === 'gui-duyet') return 'review'
+  if (step === 'disbursement' || step === 'giai-ngan' || step === 'von' || step === 'ke-hoach-von') return 'disbursement'
   return 'setup'
 }

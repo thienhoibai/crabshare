@@ -17,6 +17,7 @@ import {
   OpLoading,
   OpNote,
   OpPanel,
+  OpTabs,
   StatusBadge,
   TextArea,
   errorMessage,
@@ -29,27 +30,33 @@ import {
   type FlowStep,
 } from '../../shared/ui/console'
 import BatchContractPreview from './BatchContractPreview'
+import BatchDisbursementPlanStep from './BatchDisbursementPlanStep'
+import BatchInvestorPreview from './BatchInvestorPreview'
 import BatchTermsForm from './BatchTermsForm'
+import { PAYOUT_MODE_LABEL, type CapitalPlanSummaryResponse } from '../../shared/batch/capitalPlanTypes'
 import { crabTypeShortLabel, normalizeLegacyBatchStep, type WizardStep } from './rasBatchModel'
 import './operatorBatchForm.css'
 
 const STEPS: { key: WizardStep; shortLabel: string }[] = [
-  { key: 'setup', shortLabel: 'Thiết lập Lô' },
-  { key: 'review', shortLabel: 'Hợp đồng & Gửi duyệt' },
+  { key: 'setup', shortLabel: 'Thiết lập & Dự toán' },
+  { key: 'disbursement', shortLabel: 'Kế hoạch vốn & Giải ngân' },
+  { key: 'review', shortLabel: 'Xem trước & Gửi duyệt' },
 ]
 
-function StepNav({ step, onBack }: { step: WizardStep; onBack?: () => void }) {
+function StepNav({ step, onSelect, canJump }: { step: WizardStep; onSelect?: (next: WizardStep) => void; canJump: boolean }) {
+  const activeIdx = STEPS.findIndex((s) => s.key === step)
   return (
     <nav className="bf-steps" aria-label="Các bước soạn Lô">
       {STEPS.map((item, idx) => {
         const active = step === item.key
-        const done = !active && idx === 0
+        const done = idx < activeIdx
+        const clickable = canJump && !active && (done || idx === activeIdx + 1 && false)
         return (
           <button key={item.key} type="button" aria-current={active ? 'step' : undefined}
-            className={done ? 'is-done' : ''} disabled={!done}
-            aria-label={`${idx + 1}. ${item.shortLabel}`} onClick={done ? onBack : undefined}>
+            className={done ? 'is-done' : ''} disabled={!clickable}
+            aria-label={`${idx + 1}. ${item.shortLabel}`} onClick={clickable ? () => onSelect?.(item.key) : undefined}>
             <span>{done ? <Check size={15} /> : idx + 1}</span>
-            {idx ? 'Xem và gửi duyệt' : 'Thiết lập lô'}
+            {item.shortLabel}
           </button>
         )
       })}
@@ -57,10 +64,11 @@ function StepNav({ step, onBack }: { step: WizardStep; onBack?: () => void }) {
   )
 }
 
-function SubmitStep({ batch, onBack }: { batch: BatchResponse; onBack: () => void }) {
+function SubmitStep({ batch, onBack, onEditDisbursement }: { batch: BatchResponse; onBack: () => void; onEditDisbursement: () => void }) {
   const navigate = useNavigate()
   const queryClient = useQueryClient()
   const [dialog, setDialog] = useState<'submit' | 'cancel' | null>(null)
+  const [previewTab, setPreviewTab] = useState<'investor' | 'contract'>('investor')
   const [reason, setReason] = useState('')
   const [confirmed, setConfirmed] = useState(false)
   const [inlineProof, setInlineProof] = useState<File | null>(null)
@@ -170,6 +178,17 @@ function SubmitStep({ batch, onBack }: { batch: BatchResponse; onBack: () => voi
       state: planReady ? 'done' : 'bad',
     },
     {
+      title: 'Kế hoạch sử dụng vốn & giải ngân',
+      sub: (() => {
+        const ext = batch as BatchResponse & { seedPayoutMode?: string | null; contingencyBudgetVnd?: number; capitalPlanSummary?: CapitalPlanSummaryResponse | null }
+        const mode = ext.seedPayoutMode ? (PAYOUT_MODE_LABEL[ext.seedPayoutMode] ?? ext.seedPayoutMode) : 'Theo đợt QC'
+        const waves = ext.capitalPlanSummary?.sourcingPlans.length ?? 0
+        const cont = ext.contingencyBudgetVnd ?? 0
+        return `${mode}${waves > 0 ? ` · ${waves} đợt mua cua` : ''}${cont > 0 ? ` · dự phòng khoá ${formatVnd(cont)}` : ''}`
+      })(),
+      state: planReady ? 'done' : 'bad',
+    },
+    {
       title: 'Điều kiện mở lô',
       sub: planReady && batch.minViableCapital <= batch.targetCapital
         ? `${batch.fundingDeadline ? `Hạn góp vốn ${formatDate(batch.fundingDeadline)} · ` : ''}Tối thiểu ${formatVnd(batch.minViableCapital)} · Tối đa ${formatVnd(batch.targetCapital)}`
@@ -251,8 +270,11 @@ function SubmitStep({ batch, onBack }: { batch: BatchResponse; onBack: () => voi
           {batch.canSubmit && ready && !confirmed && (
             <p className="bf-confirm-hint">Đánh dấu xác nhận ở trên để gửi Lô cho Admin duyệt.</p>
           )}
+          <OpBtn full variant="ghost" onClick={onEditDisbursement}>
+            <ArrowLeft size={16} /> Chỉnh kế hoạch giải ngân
+          </OpBtn>
           <OpBtn full variant="ghost" onClick={onBack}>
-            <ArrowLeft size={16} /> Quay lại chỉnh sửa
+            Quay lại Bước 1
           </OpBtn>
           {batch.canCancel && (
             <OpBtn full variant="danger" onClick={() => setDialog('cancel')}>
@@ -262,8 +284,21 @@ function SubmitStep({ batch, onBack }: { batch: BatchResponse; onBack: () => voi
         </OpAside>
       </div>
 
-      <div className="bf-submit-doc">
-        <BatchContractPreview batch={batch} />
+      <div className="bf-submit-doc op-stack">
+        <OpTabs
+          value={previewTab}
+          onChange={setPreviewTab}
+          label="Chế độ xem trước trước khi gửi duyệt"
+          items={[
+            { key: 'investor', label: 'Góc nhìn Nhà đầu tư' },
+            { key: 'contract', label: 'Hợp đồng điện tử' },
+          ]}
+        />
+        {previewTab === 'investor' ? (
+          <BatchInvestorPreview batch={batch} />
+        ) : (
+          <BatchContractPreview batch={batch} />
+        )}
       </div>
 
       {dialog === 'submit' && (
@@ -360,12 +395,12 @@ export default function OperatorBatchForm() {
 
     return (
       <div className="bf-page">
-        <div className="bf-header">{heading}<StepNav step={step} /></div>
+        <div className="bf-header">{heading}<StepNav step={step} canJump={false} /></div>
         <BatchTermsForm
           batch={null}
           operatorName={op?.legalName ?? null}
           onSaved={(saved) =>
-            navigate(`/operator/batches/${encodeURIComponent(saved.batchCode)}/edit?step=review`, {
+            navigate(`/operator/batches/${encodeURIComponent(saved.batchCode)}/edit?step=disbursement`, {
               replace: true,
             })
           }
@@ -396,22 +431,35 @@ export default function OperatorBatchForm() {
   const onSetup = step === 'setup'
   return (
     <div className="bf-page">
-      <div className="bf-header">{heading}<StepNav step={step} onBack={() => go('setup')} /></div>
+      <div className="bf-header">{heading}<StepNav step={step} canJump onSelect={go} /></div>
       {b.rejectionReason && (
         <OpNote tone="danger">
           <b>Admin yêu cầu sửa:</b> {b.rejectionReason}
         </OpNote>
       )}
-      {/* Giữ form Bước 1 trong cây khi sang Bước 2 để không mất số đang chỉnh dở nếu quay lại. */}
+      {/* Giữ form Bước 1 trong cây khi sang Bước 2/3 để không mất số đang chỉnh dở nếu quay lại. */}
       <div hidden={!onSetup}>
         <BatchTermsForm
           key={`${b.batchCode}-${b.costPlan?.versionNo ?? 0}`}
           batch={b}
           operatorName={b.executor?.legalName ?? op?.legalName ?? null}
-          onSaved={() => go('review')}
+          onSaved={() => go('disbursement')}
         />
       </div>
-      {step === 'review' && <SubmitStep batch={b} onBack={() => go('setup')} />}
+      {step === 'disbursement' && (
+        <BatchDisbursementPlanStep
+          batch={b}
+          onBack={() => go('setup')}
+          onSaved={() => go('review')}
+        />
+      )}
+      {step === 'review' && (
+        <SubmitStep
+          batch={b}
+          onBack={() => go('setup')}
+          onEditDisbursement={() => go('disbursement')}
+        />
+      )}
     </div>
   )
 }

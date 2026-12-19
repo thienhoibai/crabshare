@@ -80,6 +80,7 @@ public static class FeatureRegistry
         services.AddScoped<PublicFarmProfileService>(); // opt-in public farm data; no configured profiles by default
         services.AddScoped<BoxService>();            // Features/Boxes
         services.AddScoped<BatchService>();           // Features/Batches — UC07
+        services.AddScoped<CapitalPolicyService>();   // Chính sách giải ngân theo loại cua (V091)
         services.AddScoped<BatchExploreService>();    // UC09
         services.AddScoped<BatchReviewService>();     // UC08
         services.AddScoped<TrancheScheduleResolver>();

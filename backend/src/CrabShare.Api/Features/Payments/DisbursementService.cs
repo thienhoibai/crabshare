@@ -572,6 +572,9 @@ public sealed class DisbursementService(AppDbContext db, ICurrentUser me, IAudit
             }
             case "Settlement":
                 return new GateResult("tranche.settlement_only", "Mốc này giải ngân khi quyết toán (BR-145, BR-207).", null);
+            case "Contingency":
+                return new GateResult("tranche.contingency_admin_only",
+                    "Quỹ dự phòng sự cố bị khoá tại tài khoản Lô; chỉ mở chi khi phát sinh sự cố có bằng chứng và được Admin duyệt riêng (phần chưa dùng hoàn 100% về Nhà đầu tư khi quyết toán).", "Admin");
             default:
                 return tranche.PlannedDate is { } planned && planned > DateOnly.FromDateTime(now.ToOffset(Vietnam).DateTime)
                     ? new GateResult("tranche.before_planned_date", $"Chưa tới ngày dự kiến {planned:dd/MM/yyyy}.", null)

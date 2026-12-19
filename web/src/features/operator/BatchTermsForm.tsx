@@ -34,7 +34,7 @@ import {
   useGet,
 } from '../../shared/ui/console'
 import BatchOffersEditor, { prepareOffers, type OfferDrafts } from './BatchOffersEditor'
-import CostPlanEditor from './CostPlanEditor'
+import CostPlanEditor, { InfoTip } from './CostPlanEditor'
 import {
   restoreCostDraft,
   computeCostPlanMetrics,
@@ -563,7 +563,11 @@ export default function BatchTermsForm({
             <div className="bf-supplier">
               <div className="bf-supplier__head">
                 <span className="bf-supplier__title">Nhà cung cấp cua đầu vào</span>
-                <span className="bf-supplier__hint">Khai tên vựa hoặc cơ sở bán cua đầu vào và số điện thoại liên hệ để truy xuất nguồn gốc.</span>
+                <InfoTip
+                  align="start"
+                  label="Giải thích thông tin nhà cung cấp cua đầu vào"
+                  text="Khai tên vựa hoặc cơ sở bán cua đầu vào và số điện thoại liên hệ để truy xuất nguồn gốc."
+                />
               </div>
               <div className="bf-pair">
                 <Field label="Tên nơi cung cấp cua" required error={showSupplierNameError} descriptionId="bf-supplier-name-error">
@@ -626,17 +630,29 @@ export default function BatchTermsForm({
         </div>
 
         <div id="prices">
-          <OpPanel title="Giá bán sỉ và giao hàng"
-            lead={`Nhập giá cho ít nhất một khoảng khối lượng phù hợp với cua đầu vào ${costMetrics.inputBracket.label}. Để trống khoảng bạn không bán.`}>
+          <OpPanel
+            title="Giá bán sỉ và giao hàng"
+            titleExtra={
+              <InfoTip
+                align="start"
+                label="Giải thích cách nhập giá bán sỉ"
+                text={`Nhập giá cho ít nhất một khoảng khối lượng phù hợp với cua đầu vào ${costMetrics.inputBracket.label}. Để trống khoảng bạn không bán.`}
+              />
+            }
+          >
             <QueryView query={specs}>
               {() => <BatchOffersEditor key={f.crabType} prices={prices} value={f.offers}
                 onChange={(next) => set('offers', next)} costPerCrab={costMetrics.costPerCrab}
                 inputBracket={costMetrics.inputBracket} showMissing={attempted} />}
             </QueryView>
             <div className="bf-radius">
-              <div>
+              <div className="bf-field-head">
                 <label htmlFor="bf-radius">Bán kính giao hàng</label>
-                <p>Từ {MIN_DELIVERY_KM} đến {MAX_DELIVERY_KM} km. Giá bán đã gồm phí giao trong phạm vi này.</p>
+                <InfoTip
+                  align="start"
+                  label="Giải thích bán kính giao hàng"
+                  text={`Từ ${MIN_DELIVERY_KM} đến ${MAX_DELIVERY_KM} km. Giá bán đã gồm phí giao trong phạm vi này.`}
+                />
               </div>
               <Field label="Bán kính giao hàng" className="bf-radius-field"
                 error={showDeliveryError} descriptionId="bf-radius-error">
@@ -650,9 +666,33 @@ export default function BatchTermsForm({
         </div>
 
         <div id="share">
-          <OpPanel title="Chia tiền lời" lead="Tiền lời là tiền thực thu sau khi trừ phí nền tảng và chi phí chuẩn được duyệt. Nếu hòa vốn hoặc lỗ, người nuôi không nhận phần chia.">
+          <OpPanel
+            title="Chia tiền lời"
+            titleExtra={
+              <InfoTip
+                align="start"
+                label="Giải thích cách tính tiền lời"
+                text="Tiền lời là tiền thực thu sau khi trừ phí nền tảng và chi phí chuẩn được duyệt. Nếu hòa vốn hoặc lỗ, người nuôi không nhận phần chia."
+              />
+            }
+          >
             {!survivalInvalid && !remunInvalid && <table className="bf-shares">
-              <thead><tr><th>Tỷ lệ cua sống</th><th>Người nuôi</th><th>Nhà đầu tư</th></tr></thead>
+              <thead>
+                <tr>
+                  <th>
+                    <span className="bf-label-with-tip">
+                      Tỷ lệ cua sống
+                      <InfoTip
+                        align="start"
+                        label="Giải thích cách tính tỷ lệ sống"
+                        text="Tỷ lệ sống tính trên số cua được cấp vốn và đạt kiểm tra đầu vào. Ví dụ, nhận 100 con và chết 15 con trong vụ thì tỷ lệ sống là 85%."
+                      />
+                    </span>
+                  </th>
+                  <th>Người nuôi</th>
+                  <th>Nhà đầu tư</th>
+                </tr>
+              </thead>
               <tbody>
                 {tierPreview.tiers.slice().reverse().map((tier) => (
                   <tr key={tier.key}>
@@ -664,7 +704,6 @@ export default function BatchTermsForm({
                 ))}
               </tbody>
             </table>}
-            <p className="bf-explain">Tỷ lệ sống tính trên số cua được cấp vốn và đạt kiểm tra đầu vào. Ví dụ, nhận 100 con và chết 15 con trong vụ thì tỷ lệ sống là 85%.</p>
             <button type="button" className="bf-adjust" aria-expanded={termsOpen}
               onClick={() => setTermsOpen(!termsOpen)}>
               {termsOpen ? 'Thu gọn' : 'Điều chỉnh tỷ lệ'} <ChevronDown size={16} />
@@ -705,6 +744,20 @@ export default function BatchTermsForm({
             <span>Vốn tối đa (100%)</span>
             <strong>{costMetrics.targetCapital > 0 ? formatVnd(costMetrics.targetCapital) : '—'}</strong>
           </div>
+          {costMetrics.rawTotal > 0 && (
+            <div style={{ display: 'grid', gap: 6, paddingTop: 4 }}>
+              <div className="cps-mini-bar" role="img" aria-label="Tỷ trọng 3 khoản chi chính">
+                <i style={{ width: `${(costMetrics.seedAmount * 100) / costMetrics.rawTotal}%`, background: '#d95324' }} />
+                <i style={{ width: `${((f.costPlan.feedAmount ?? 0) * 100) / costMetrics.rawTotal}%`, background: '#1f7a53' }} />
+                <i style={{ width: `${((f.costPlan.utilitiesAmount ?? 0) * 100) / costMetrics.rawTotal}%`, background: '#2f65b3' }} />
+              </div>
+              <div className="cps-mini-legend">
+                <span><i style={{ background: '#d95324' }} />Cua {Math.round((costMetrics.seedAmount * 100) / costMetrics.rawTotal)}%</span>
+                <span><i style={{ background: '#1f7a53' }} />Ăn {Math.round(((f.costPlan.feedAmount ?? 0) * 100) / costMetrics.rawTotal)}%</span>
+                <span><i style={{ background: '#2f65b3' }} />RAS {Math.round(((f.costPlan.utilitiesAmount ?? 0) * 100) / costMetrics.rawTotal)}%</span>
+              </div>
+            </div>
+          )}
         </div>
         {saveAll.isError && <OpNote tone="danger">{errorMessage(saveAll.error)}</OpNote>}
         <div className="bf-sticky" role="region" aria-label="Thanh hành động">

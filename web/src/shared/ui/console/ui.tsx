@@ -61,6 +61,7 @@ export function OpHeading({
 export function OpPanel({
   title,
   titleMark,
+  titleExtra,
   subtitle,
   lead,
   action,
@@ -72,6 +73,8 @@ export function OpPanel({
   title?: string
   /** Số liệu chính làm nổi ngay trong tiêu đề, ví dụ số con khách đặt. */
   titleMark?: ReactNode
+  /** Nội dung phụ ngay cạnh tiêu đề (ví dụ nút (i) giải thích). */
+  titleExtra?: ReactNode
   subtitle?: string
   lead?: ReactNode
   action?: ReactNode
@@ -90,6 +93,7 @@ export function OpPanel({
               <h2 className="rd-h3 op-panel__title">
                 {title}
                 {titleMark && <mark className="op-panel__mark">{titleMark}</mark>}
+                {titleExtra}
                 {subtitle && (
                   <button type="button" className={`op-help ${help ? 'is-on' : ''}`} aria-expanded={help} aria-label={`Giải thích: ${title}`} onClick={() => setHelp(!help)}>
                     <Info size={15} />

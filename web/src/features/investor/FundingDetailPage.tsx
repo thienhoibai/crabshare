@@ -9,6 +9,8 @@ import {
 } from '../../shared/ui/console'
 import { BuyCrabs } from './BuyCrabs'
 import { contributeHref, enc, usePortfolio } from './investorShared'
+import { BatchCapitalPlanSummary } from '../../shared/batch/BatchCapitalPlanSummary'
+import type { CapitalPlanSummaryResponse } from '../../shared/batch/capitalPlanTypes'
 
 /** Nhà đầu tư nhận bản công khai của Lô; vai trò khác nhận kiểu khác nên kiểm tra trước khi dùng. */
 const isExplore = (data: unknown): data is ExploreBatchResponse => !!data && typeof data === 'object' && 'costByCategory' in data
@@ -20,6 +22,7 @@ export default function FundingDetailPage() {
   const funding = useGet<FundingBatchResponse>(`/api/funding/batches/${enc(code)}`, undefined, { retry: false })
   const info = useGet<unknown>(`/api/batches/${enc(code)}`, undefined, { retry: false })
   const batch = isExplore(info.data) ? info.data : null
+  const capitalSummary = (batch as (ExploreBatchResponse & { capitalPlanSummary?: CapitalPlanSummaryResponse | null }) | null)?.capitalPlanSummary ?? null
   const portfolio = usePortfolio()
   const invested = !!portfolio.data?.items.some((i) => i.batch.code === code && i.confirmedAmount > 0)
 
@@ -100,6 +103,12 @@ export default function FundingDetailPage() {
                         { label: 'Giá sàn đơn hàng cuối', value: batch.floorPricePerKg ? `${formatVnd(batch.floorPricePerKg)} / kg` : null },
                       ]} />
                     </OpMore>
+                  </OpPanel>
+                )}
+
+                {capitalSummary && (
+                  <OpPanel title="Quy tắc giải ngân & bảo vệ vốn">
+                    <BatchCapitalPlanSummary summary={capitalSummary} audience="investor" />
                   </OpPanel>
                 )}
               </div>
