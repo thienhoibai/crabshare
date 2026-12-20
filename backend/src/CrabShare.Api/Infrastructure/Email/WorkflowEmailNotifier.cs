@@ -32,6 +32,10 @@ public interface IWorkflowEmailNotifier
     /// <summary>Lịch thu hoạch: thu hoạch sớm, đến hạn, quá hạn, chạm số ngày tối đa, gia hạn. Mỗi bên nhận nội dung riêng.</summary>
     Task NotifyHarvestScheduleAsync(HarvestNotice notice, CancellationToken ct) => Task.CompletedTask;
 
+    /// <summary>Biểu quyết thanh lý sớm vừa mở, hoặc vừa được gia hạn và cần nhắc người chưa bỏ phiếu.</summary>
+    Task NotifyLiquidationVoteAsync(string batchCode, string proposal, DateTimeOffset closesAt, bool reminder, IReadOnlyCollection<long> userIds,
+        CancellationToken ct) => Task.CompletedTask;
+
     /// <summary>Một bên vừa ký hợp đồng góp vốn: báo bên kia (còn chờ chữ ký của họ, hoặc hợp đồng đã đủ chữ ký).</summary>
     Task NotifyContractSignedAsync(long contractId, string signerRole, bool fullySigned, CancellationToken ct) => Task.CompletedTask;
 
@@ -106,20 +110,41 @@ public sealed class WorkflowEmailNotifier(
                     await SendSafeAsync(owner, "Gọi vốn & Triển khai", EmailTone.Danger, "Lô đã huỷ",
                         $"[CrabShare] Lô {code} đã bị huỷ do chưa đạt vốn/đặt trước",
                         $"Lô {code} không đủ điều kiện mở Lô",
-                        $"Lý do: {reasonText}. Toàn bộ khoản vốn đã xác nhận của nhà đầu tư đã được lập lệnh hoàn 100%.",
+                        $"Lý do: {reasonText}. Toàn bộ khoản vốn đã xác nhận của nhà đầu tư được hệ thống tự hoàn 100%.",
                         "Xem danh sách Lô", $"{BaseUrl()}/operator/batches", ct);
                 }
 
                 await SendManySafeAsync(investors, "Danh mục đầu tư", EmailTone.Warning, "Huỷ Lô · Hoàn 100% vốn",
-                    $"[CrabShare] Lô {code} huỷ gọi vốn — đã lập lệnh hoàn tiền",
+                    $"[CrabShare] Lô {code} huỷ gọi vốn và đang hoàn tiền",
                     $"Lô {code} không đạt điều kiện mở Lô và sẽ hoàn 100% vốn góp",
-                    $"Lý do: {reasonText}. Hệ thống đã tạo lệnh hoàn tiền về tài khoản của bạn; bạn sẽ nhận được email xác nhận khi lệnh chi hoàn tất.",
+                    $"Lý do: {reasonText}. Hệ thống tự hoàn tiền về tài khoản của bạn; bạn sẽ nhận được email xác nhận khi tiền đã chuyển.",
                     "Theo dõi hoàn tiền", $"{BaseUrl()}/investor/portfolio", ct);
             }
         }
         catch (Exception ex)
         {
             log.LogWarning(ex, "Lỗi chuẩn bị email chốt/huỷ Lô {BatchCode}", batchCode);
+        }
+    }
+
+    public async Task NotifyLiquidationVoteAsync(string batchCode, string proposal, DateTimeOffset closesAt, bool reminder,
+        IReadOnlyCollection<long> userIds, CancellationToken ct)
+    {
+        try
+        {
+            var code = EmailTemplateRenderer.MaskCode(batchCode);
+            var deadline = closesAt.ToOffset(VietnamOffset).ToString("HH:mm dd/MM/yyyy", Vi);
+            var recipients = await db.AppUsers.AsNoTracking().Where(u => userIds.Contains(u.UserId) && u.Status == "Active")
+                .Select(u => new Recipient(u.Email, u.FullName)).ToListAsync(ct);
+            await SendManySafeAsync(recipients, "Biểu quyết", EmailTone.Warning, reminder ? "Gia hạn lần cuối" : "Cần bạn bỏ phiếu",
+                reminder ? $"[CrabShare] Nhắc bỏ phiếu thanh lý sớm Lô {code}" : $"[CrabShare] Biểu quyết thanh lý sớm Lô {code}",
+                reminder ? $"Biểu quyết Lô {code} được gia hạn đến {deadline}" : $"Lô {code} mở biểu quyết thanh lý sớm đến {deadline}",
+                $"Đề xuất: {proposal}. Không bỏ phiếu nghĩa là bạn chấp nhận kết quả của những người đã bỏ phiếu. Phiếu tính theo vốn góp.",
+                "Bỏ phiếu", $"{BaseUrl()}/investor/decisions", ct);
+        }
+        catch (Exception ex)
+        {
+            log.LogWarning(ex, "Lỗi gửi email biểu quyết Lô {BatchCode}", batchCode);
         }
     }
 

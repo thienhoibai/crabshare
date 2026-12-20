@@ -22,6 +22,8 @@ public partial class Batch
     [Column("survival_threshold_pct"), Precision(5, 2)] public decimal? SurvivalThresholdPct { get; set; }
     [Column("base_remuneration_pct"), Precision(5, 2)] public decimal? BaseRemunerationPct { get; set; }
     [Column("floor_price_per_kg"), Precision(18, 0)] public decimal? FloorPricePerKg { get; set; }
+    /// <summary>Tỷ lệ giảm giá cua loại 2 so với cua Đạt cùng khoảng cân (%), người nuôi chọn khi tạo Lô. Trống là Lô cũ, dùng mức mặc định.</summary>
+    [Column("grade2_discount_pct"), Precision(5, 2)] public decimal? Grade2DiscountPct { get; set; }
     [Column("offtake_buyer_party_id")] public long? OfftakeBuyerPartyId { get; set; }
     /// <summary>StandardCost (mặc định) hoặc ActualCost (BR-037).</summary>
     [Column("settlement_basis"), MaxLength(20), Unicode(false)] public string SettlementBasis { get; set; } = "StandardCost";

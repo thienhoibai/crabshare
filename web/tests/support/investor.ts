@@ -155,14 +155,14 @@ export const detailClosed: PortfolioDetail = {
 export const decisionOpen: DecisionResponse = {
   decisionNo: 'QD-2610-04-02', batchCode: RUN, kind: 'EarlyLiquidation', proposal: 'Cua chết tăng ba ngày liền, đề nghị thanh lý sớm phần cua còn lại.',
   status: 'Open', openedAt: daysFromNow(-1), closesAt: daysFromNow(2), eligibleCapital: 200_000_000, yesCapital: 80_000_000, noCapital: 20_000_000,
-  yesPct: 40, noPct: 10, myChoice: null, canVote: true, decidedAt: null,
+  yesPct: 40, noPct: 10, myChoice: null, canVote: true, decidedAt: null, extendedAt: null,
 }
 
 /** Cuộc biểu quyết đã thông qua, tôi đã chọn đồng ý. */
 export const decisionPassed: DecisionResponse = {
   decisionNo: 'QD-2610-04-01', batchCode: RUN, kind: 'SurplusSale', proposal: 'Bán 40 con dư mà bên cam kết thu mua không nhận.',
   status: 'Passed', openedAt: daysFromNow(-8), closesAt: daysFromNow(-5), eligibleCapital: 200_000_000, yesCapital: 150_000_000, noCapital: 10_000_000,
-  yesPct: 75, noPct: 5, myChoice: 'Yes', canVote: false, decidedAt: daysFromNow(-6),
+  yesPct: 75, noPct: 5, myChoice: 'Yes', canVote: false, decidedAt: daysFromNow(-6), extendedAt: null,
 }
 
 export const decisionsRunning = [decisionPassed, decisionOpen]

@@ -89,6 +89,8 @@ public sealed class CollectiveDecision : BatchRecord
     [Column("yes_capital"), Precision(18, 0)] public decimal YesCapital { get; set; }
     [Column("no_capital"), Precision(18, 0)] public decimal NoCapital { get; set; }
     [Column("decided_at"), Precision(3)] public DateTimeOffset? DecidedAt { get; set; }
+    /// <summary>Lúc gia hạn vì ít vốn bỏ phiếu; mỗi cuộc biểu quyết gia hạn tối đa một lần.</summary>
+    [Column("extended_at"), Precision(3)] public DateTimeOffset? ExtendedAt { get; set; }
 }
 
 public sealed class Vote : BatchRecord

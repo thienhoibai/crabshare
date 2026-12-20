@@ -149,6 +149,51 @@ public class OperatorReviewTests(OperatorDatabaseFixture fixture) : IClassFixtur
         }
     }
 
+    /// <summary>Admin chỉ ra phần địa chỉ sai: chủ trại sửa được phần đó, phần khác khoá, rồi gửi lại được.</summary>
+    [Fact]
+    public async Task Rejected_profile_only_opens_the_sections_admin_marked_and_can_be_resubmitted()
+    {
+        var (owner, _) = await UserAsync();
+        var id = await OperatorAsync(owner);
+        var (admin, _) = await UserAsync(Roles.PlatformAdmin);
+        var unknown = await admin.PostAsJsonAsync($"/api/admin/operators/{id}/reject", new { reason = "Sai", sections = new[] { "Khac" } });
+        Assert.Equal("operator.invalid_section", (await unknown.Content.ReadFromJsonAsync<JsonElement>()).GetProperty("code").GetString());
+        (await admin.PostAsJsonAsync($"/api/admin/operators/{id}/reject", new { reason = "Sai vị trí trại", sections = new[] { "Location" } })).EnsureSuccessStatusCode();
+
+        var me = await owner.GetFromJsonAsync<JsonElement>("/api/operators/me");
+        Assert.Equal("Location", Assert.Single(me.GetProperty("rejectedSections").EnumerateArray()).GetString());
+        object Body(string name, string address) => new
+        {
+            partyType = "Household", legalName = name, taxCode = me.GetProperty("taxCode").GetString(),
+            businessRegNo = me.GetProperty("businessRegNo").GetString(), farmAddress = address, farmLatitude = 8.758123m, farmLongitude = 104.996456m,
+        };
+        async Task Locked(HttpResponseMessage r)
+            => Assert.Equal("operator.section_locked", (await r.Content.ReadFromJsonAsync<JsonElement>()).GetProperty("code").GetString());
+
+        var legalName = me.GetProperty("legalName").GetString()!;
+        await Locked(await owner.PutAsJsonAsync("/api/operators/me", Body("Tên khác", "Cà Mau")));
+        using var bitmap = new SkiaSharp.SKBitmap(12, 12);
+        using var png = bitmap.Encode(SkiaSharp.SKEncodedImageFormat.Png, 100);
+        MultipartFormDataContent Form(bool certificate)
+        {
+            var form = new MultipartFormDataContent();
+            var file = new ByteArrayContent(png.ToArray());
+            file.Headers.ContentType = new MediaTypeHeaderValue("image/png");
+            if (certificate) form.Add(new StringContent("BusinessRegistration"), "DocType");
+            form.Add(file, "File", "anh.png");
+            return form;
+        }
+        await Locked(await owner.PostAsync("/api/operators/me/farm-photos", Form(false)));
+        await Locked(await owner.PostAsync("/api/me/party/documents", Form(true)));
+
+        (await owner.PutAsJsonAsync("/api/operators/me", Body(legalName, "Năm Căn, Cà Mau"))).EnsureSuccessStatusCode();
+        var resent = await owner.PostAsync("/api/operators/me/submit", null);
+        Assert.Equal(HttpStatusCode.OK, resent.StatusCode);
+        await using var db = fixture.OpenDb();
+        var op = await db.Operators.SingleAsync(o => o.OperatorId == id);
+        Assert.Equal(("Submitted", "Năm Căn, Cà Mau"), (op.Status, op.FarmAddress));
+    }
+
     [Theory]
     [InlineData("approve", "Draft")]
     [InlineData("approve", "Rejected")]

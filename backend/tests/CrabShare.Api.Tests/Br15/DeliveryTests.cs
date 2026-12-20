@@ -516,7 +516,7 @@ public sealed class DeliveryTests(Br15Fixture f) : IClassFixture<Br15Fixture>
         var dispatched = await Br15Fixture.Body(await Br15Fixture.PostJson(s.Farmer, $"/api/shipments/{no}/dispatch", new { lines = Lines(tranche, (1.95m, null), (0.76m, null)) }));
         var proposal = Assert.Single(dispatched.GetProperty("reviews").EnumerateArray());
         Assert.Equal(10, proposal.GetProperty("shortagePct").GetDecimal());
-        Assert.Equal(13300, proposal.GetProperty("supportAmount").GetDecimal());
+        Assert.Equal(0, proposal.GetProperty("supportAmount").GetDecimal()); // khoản hỗ trợ giao thiếu đã bỏ
         await Br15Fixture.Body(await Br15Fixture.PostJson(s.Buyer, $"/api/shipments/{no}/shortage/reply",
             new { agree = true, submittedAt = proposal.GetProperty("submittedAt").GetDateTimeOffset() }));
         dispatched = await Br15Fixture.Body(await Br15Fixture.PostJson(s.Farmer, $"/api/shipments/{no}/dispatch",
@@ -553,20 +553,20 @@ public sealed class DeliveryTests(Br15Fixture f) : IClassFixture<Br15Fixture>
             new { agree = true, submittedAt = review.GetProperty("submittedAt").GetDateTimeOffset() }));
         Assert.Equal(HttpStatusCode.Forbidden, (await s.Farmer.PostAsync($"/api/shipments/{no}/acceptance/confirm", null)).StatusCode);
         var accepted = await Br15Fixture.Body(await s.Buyer.PostAsync($"/api/shipments/{no}/acceptance/confirm", null));
-        // 1,93 × 450.000 + 0,75 × 380.000 = 868.500 + 285.000 = 1.153.500 đ; trừ hỗ trợ 13.300 và cọc 349.400 → còn 790.800 đ.
+        // 1,93 × 450.000 + 0,75 × 380.000 = 868.500 + 285.000 = 1.153.500 đ; trừ cọc 349.400 → còn 804.100 đ.
         var acceptance = accepted.GetProperty("acceptance");
-        Assert.Equal(1_140_200, acceptance.GetProperty("goodsValue").GetInt64());
+        Assert.Equal(1_153_500, acceptance.GetProperty("goodsValue").GetInt64());
         Assert.Equal(349_400, acceptance.GetProperty("depositApplied").GetInt64());
-        Assert.Equal(790_800, acceptance.GetProperty("balanceDue").GetInt64());
+        Assert.Equal(804_100, acceptance.GetProperty("balanceDue").GetInt64());
         Assert.Equal(0.02m, accepted.GetProperty("lines")[0].GetProperty("transportLossKg").GetDecimal());
         var balance = accepted.GetProperty("balance");
-        Assert.Equal(790_800, balance.GetProperty("amount").GetInt64());
+        Assert.Equal(804_100, balance.GetProperty("amount").GetInt64());
         await Br15Scenario.PayAsync(f, balance.GetProperty("referenceCode").GetString()!);
 
         var deliveries = await Br15Fixture.Body(await s.Buyer.GetAsync($"/api/preorders/{s.OrderNo}/deliveries"));
         Assert.Equal("Delivered", deliveries.GetProperty("status").GetString());
         var invoice = Assert.Single(deliveries.GetProperty("invoices").EnumerateArray());
-        Assert.Equal(1_140_200, invoice.GetProperty("amount").GetInt64());
+        Assert.Equal(1_153_500, invoice.GetProperty("amount").GetInt64());
 
         // QR đơn: ai có mã đều xem được Lô, trại, lô nguồn, quy cách; không lộ thông tin khách (BR-163).
         using var anonymous = f.Factory.CreateClient();
@@ -589,7 +589,7 @@ public sealed class DeliveryTests(Br15Fixture f) : IClassFixture<Br15Fixture>
         {
             var order = await db.SalesOrders.SingleAsync(o => o.OrderNo == s.OrderNo);
             Assert.Equal("Completed", order.Status);
-            Assert.Equal(1_140_200, await db.RevenueLines.Where(r => r.OrderId == order.OrderId && r.SourceType == "PreOrderDelivered").Select(r => r.Amount).SingleAsync());
+            Assert.Equal(1_153_500, await db.RevenueLines.Where(r => r.OrderId == order.OrderId && r.SourceType == "PreOrderDelivered").Select(r => r.Amount).SingleAsync());
             Assert.Equal(9, await db.CrabUnits.CountAsync(c => c.BatchId == s.Batch.BatchId && c.InventoryStatus == "Delivered"));
         }
         Assert.Equal(HttpStatusCode.OK, (await Br15Fixture.PostJson(s.Buyer, $"/api/preorders/{s.OrderNo}/rating", new { stars = 5, comment = "Cua chắc thịt" })).StatusCode);
@@ -711,9 +711,12 @@ public sealed class DeliveryTests(Br15Fixture f) : IClassFixture<Br15Fixture>
         var notLow = await Br15Fixture.PostJson(s.Farmer, $"/api/batches/{s.Batch.Code}/invoiced-sales",
             new { saleReason = "LowGrade", buyerName = "Vựa Bà Tư", crabCodes = new[] { codes[0] }, kg = 0.32m, pricePerKg = 200_000 });
         Assert.Equal("sale.not_substandard", await Br15Fixture.ErrorCode(notLow));
+        // Cua loại 2: máy tự tính giá = 450.000 (khoảng cân L) trừ 15 %; trại gõ giá khác hay khai thiếu kg đều không có tác dụng.
+        var sellable = await Br15Fixture.Body(await s.Farmer.GetAsync($"/api/batches/{s.Batch.Code}/sellable-crabs"));
+        Assert.Equal(382_500, sellable.EnumerateArray().Single(c => c.GetProperty("crabCode").GetString() == codes[2]).GetProperty("fixedPricePerKg").GetInt64());
         var low = await Br15Fixture.Body(await Br15Fixture.PostJson(s.Farmer, $"/api/batches/{s.Batch.Code}/invoiced-sales",
-            new { saleReason = "LowGrade", buyerName = "Vựa Bà Tư", crabCodes = new[] { codes[2] }, kg = 0.32m, pricePerKg = 200_000 }));
-        Assert.Equal(64_000, low.GetProperty("totalAmount").GetInt64());
+            new { saleReason = "LowGrade", buyerName = "Vựa Bà Tư", crabCodes = new[] { codes[2] }, kg = 0.1m, pricePerKg = 200_000 }));
+        Assert.Equal(122_400, low.GetProperty("totalAmount").GetInt64());
 
         // Bán lại do mất cọc: chỉ cua của đơn mất cọc.
         var resale = await Br15Fixture.Body(await Br15Fixture.PostJson(s.Farmer, $"/api/batches/{s.Batch.Code}/invoiced-sales", new

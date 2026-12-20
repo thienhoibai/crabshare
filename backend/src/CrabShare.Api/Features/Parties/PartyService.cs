@@ -56,6 +56,9 @@ public sealed class PartyService(AppDbContext db, ICurrentUser me, PartyDirector
                 throw new BusinessRuleException("party.operator_type_locked", "Không thể đổi loại hình khi hồ sơ người nuôi đã gửi duyệt hoặc đang hoạt động.");
 
             var regNo = VnTaxRules.NormalizeBlankToNull(req.RegistrationNo);
+            if ((party.LegalName != legalName || party.RegistrationNo != regNo || party.PartyType != req.PartyType) &&
+                await db.Operators.AsNoTracking().Where(o => o.PartyId == partyId && o.Status == "Rejected").Select(o => (long?)o.OperatorId).FirstOrDefaultAsync(ct) is { } rejectedFarm)
+                await OperatorReviewService.EnsureSectionEditableAsync(db, rejectedFarm, "Rejected", OperatorSections.Legal, ct);
             if (regNo is not null)
             {
                 if (req.PartyType == "Company" && !VnTaxRules.Is10DigitTaxId(regNo))
@@ -435,7 +438,7 @@ public sealed class PartyService(AppDbContext db, ICurrentUser me, PartyDirector
                 }
                 else
                 {
-                    await audit.WriteAsync("operator", submittedOp.OperatorId, "reject", oldOpSnapshot, OperatorReviewService.Snapshot(submittedOp, req.Reason!.Trim()), now, ct);
+                    await audit.WriteAsync("operator", submittedOp.OperatorId, "reject", oldOpSnapshot, OperatorReviewService.Snapshot(submittedOp, req.Reason!.Trim(), OperatorSections.Normalize(req.Sections)), now, ct);
                 }
             }
             return party.PartyId;

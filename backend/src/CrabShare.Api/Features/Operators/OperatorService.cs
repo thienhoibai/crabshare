@@ -84,7 +84,8 @@ public sealed class OperatorService(AppDbContext db, ICurrentUser me, TimeProvid
             return ToResponse(member.Operator, member.MemberRole, photos);
         var meta = await OperatorReviewService.LoadDecisionMetaAsync(db, [member.OperatorId], ct);
         meta.TryGetValue(member.OperatorId, out var info);
-        return ToResponse(member.Operator, member.MemberRole, photos, info.SuspensionReason, info.AppealReason, info.AppealedAt, info.RejectionReason);
+        return ToResponse(member.Operator, member.MemberRole, photos, info.SuspensionReason, info.AppealReason, info.AppealedAt, info.RejectionReason)
+            with { RejectedSections = member.Operator.Status == "Rejected" ? await OperatorReviewService.RejectedSectionsAsync(db, member.OperatorId, ct) : null };
     }
 
     public async Task<OperatorResponse> UpdateAsync(OperatorProfileRequest req, CancellationToken ct)
@@ -104,6 +105,11 @@ public sealed class OperatorService(AppDbContext db, ICurrentUser me, TimeProvid
             ValidateLegalInfo(effectivePartyType, taxCode, req.BusinessRegNo);
             var businessRegNo = effectivePartyType == "Company" ? taxCode : VnTaxRules.NormalizeBlankToNull(req.BusinessRegNo);
             var (farmLat, farmLng) = NormalizeCoordinates(req.FarmLatitude, req.FarmLongitude);
+            var current = member.Operator;
+            if (effectivePartyType != party.PartyType || req.LegalName.Trim() != current.LegalName || taxCode != current.TaxCode || businessRegNo != current.BusinessRegNo)
+                await OperatorReviewService.EnsureSectionEditableAsync(db, current.OperatorId, current.Status, OperatorSections.Legal, ct);
+            if (req.FarmAddress.Trim() != current.FarmAddress || farmLat != current.FarmLatitude || farmLng != current.FarmLongitude)
+                await OperatorReviewService.EnsureSectionEditableAsync(db, current.OperatorId, current.Status, OperatorSections.Location, ct);
             var now = clock.GetUtcNow();
             // Kiểm tra trạng thái ngay trong UPDATE để không sửa được hồ sơ vừa được request khác gửi.
             var changed = await db.Operators.Where(o => o.OperatorId == member.OperatorId &&
@@ -138,8 +144,8 @@ public sealed class OperatorService(AppDbContext db, ICurrentUser me, TimeProvid
         var member = await RequireMembershipAsync(true, ct);
         if (member.MemberRole != "Owner")
             throw new ForbiddenException("operator.owner_required", "Chỉ chủ hộ nuôi được gửi hồ sơ.");
-        if (member.Operator.Status != "Draft")
-            throw new BusinessRuleException("operator.invalid_transition", "Chỉ được gửi hồ sơ ở trạng thái Draft.");
+        if (member.Operator.Status is not ("Draft" or "Rejected"))
+            throw new BusinessRuleException("operator.invalid_transition", "Chỉ gửi được hồ sơ nháp hoặc hồ sơ bị từ chối đã sửa.");
 
         var partyId = await parties.PartyIdOfOperatorAsync(member.OperatorId, ct);
         var partyType = await db.Parties.Where(p => p.PartyId == partyId).Select(p => p.PartyType).SingleAsync(ct);
@@ -155,14 +161,14 @@ public sealed class OperatorService(AppDbContext db, ICurrentUser me, TimeProvid
             throw new BusinessRuleException("operator.photo_required", "Vui lòng gửi ảnh dàn nuôi và hộp có số.");
         var now = clock.GetUtcNow();
         // Điều kiện dữ liệu nằm trong cùng câu UPDATE, tránh gửi dữ liệu bị thay đổi giữa kiểm tra và lưu.
-        var changed = await db.Operators.Where(o => o.OperatorId == member.OperatorId && o.Status == "Draft" &&
+        var changed = await db.Operators.Where(o => o.OperatorId == member.OperatorId && (o.Status == "Draft" || o.Status == "Rejected") &&
                 o.UpdatedAt == member.Operator.UpdatedAt &&
                 o.FarmLatitude != null && o.FarmLongitude != null &&
                 (o.FarmPhotoUri != null || db.OperatorFarmPhotos.Any(p => p.OperatorId == o.OperatorId && p.RemovedAt == null)))
             .ExecuteUpdateAsync(s => s.SetProperty(o => o.Status, "Submitted")
                 .SetProperty(o => o.SubmittedAt, now).SetProperty(o => o.UpdatedAt, now), ct);
         if (changed == 0)
-            throw new BusinessRuleException("operator.cannot_submit", "Hồ sơ phải ở trạng thái Draft và có đủ tên pháp nhân, mã số thuế, địa chỉ, vị trí trại và ảnh cơ sở nuôi.");
+            throw new BusinessRuleException("operator.cannot_submit", "Hồ sơ phải là nháp hoặc bị từ chối, và có đủ tên pháp nhân, mã số thuế, địa chỉ, vị trí trại và ảnh cơ sở nuôi.");
         // Vai trò người nuôi chờ Admin duyệt hồ sơ (BR-005, BR-006).
         await parties.SetRoleAsync(partyId, CrabShare.Api.Features.Parties.PartnerRoleTypes.Farmer, "Pending", ct);
         await db.Parties.Where(p => p.PartyId == partyId && p.VerificationStatus != "Verified")
@@ -309,6 +315,7 @@ public sealed class OperatorService(AppDbContext db, ICurrentUser me, TimeProvid
         var op = member.Operator;
         if (op.Status is not ("Draft" or "Rejected"))
             throw new BusinessRuleException("operator.not_editable", "Hồ sơ đang khóa.");
+        await OperatorReviewService.EnsureSectionEditableAsync(db, op.OperatorId, op.Status, OperatorSections.Photos, ct);
         if (file.Length is <= 0 or > 5 * 1024 * 1024 || file.ContentType is not ("image/jpeg" or "image/png" or "image/webp"))
             throw new BusinessRuleException("operator.photo_invalid", "Ảnh trại phải là JPG, PNG hoặc WebP, tối đa 5 MB.");
 
@@ -364,6 +371,7 @@ public sealed class OperatorService(AppDbContext db, ICurrentUser me, TimeProvid
             throw new ForbiddenException("operator.owner_required", "Chỉ chủ hộ nuôi được xóa ảnh trại.");
         if (member.Operator.Status is not ("Draft" or "Rejected"))
             throw new BusinessRuleException("operator.not_editable", "Hồ sơ đang khóa.");
+        await OperatorReviewService.EnsureSectionEditableAsync(db, member.OperatorId, member.Operator.Status, OperatorSections.Photos, ct);
 
         string? deletedUri = null;
         await db.InTransactionAsync(async () =>
@@ -414,7 +422,7 @@ public sealed class OperatorService(AppDbContext db, ICurrentUser me, TimeProvid
         string? suspensionReason = null, string? appealReason = null, DateTimeOffset? appealedAt = null,
         string? rejectionReason = null)
         => new(op.OperatorId, op.LegalName, op.TaxCode, op.BusinessRegNo, op.FarmAddress, op.Status,
-            op.SubmittedAt, memberRole, op.Status is "Draft" or "Rejected", memberRole == "Owner" && op.Status == "Draft",
+            op.SubmittedAt, memberRole, op.Status is "Draft" or "Rejected", memberRole == "Owner" && op.Status is ("Draft" or "Rejected"),
             suspensionReason, appealReason, appealedAt, rejectionReason,
             photos.Count > 0 || op.FarmPhotoUri is not null,
             op.FarmLatitude, op.FarmLongitude, photos);

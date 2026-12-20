@@ -14,7 +14,7 @@ using Microsoft.EntityFrameworkCore;
 namespace CrabShare.Api.Features.Delivery;
 
 /// <summary>
-/// Bán trực tiếp có hoá đơn (BR-169, BR-177, BR-178) và đơn hàng cuối (BR-179 – BR-182): người nuôi ghi bên mua, kg, đơn giá; tiền vào tài khoản
+/// Bán trực tiếp có hoá đơn (BR-169, BR-177, BR-178) và đơn hàng cuối (BR-179 – BR-182): người nuôi ghi bên mua và đơn giá, số kg lấy từ lần cân phân hạng; tiền vào tài khoản
 /// của Lô qua VietQR; đơn PendingPayment chuyển Completed khi tiền về. Cua bị loại bỏ không bán (BR-156).
 /// </summary>
 public sealed partial class DirectSaleService(AppDbContext db, ICurrentUser me, TimeProvider clock, IAuditLog audit, BatchAccess access,
@@ -30,13 +30,25 @@ public sealed partial class DirectSaleService(AppDbContext db, ICurrentUser me, 
                     ?? throw new NotFoundException("batch.not_found", "Không tìm thấy Lô.");
         await access.RequireOperatorOrAdminReadAsync(batch, ct);
         if (batch.BatchMode == "X") return [];
-        return await (from c in db.CrabUnits.AsNoTracking()
+        var pricing = await SubstandardPricingAsync(batch, ct);
+        var rows = await (from c in db.CrabUnits.AsNoTracking()
                       join d in db.GradeDecisions on c.CrabUnitId equals d.CrabUnitId
                       where c.BatchId == batch.BatchId && (c.InventoryStatus == "Graded" || c.InventoryStatus == "Returned") && d.IsCurrent && d.Status == "Approved"
                             && !db.InventoryAllocations.Any(a => a.CrabUnitId == c.CrabUnitId && a.ReleasedAt == null)
                       orderby c.CrabCode
                       select new SellableCrab(c.CrabCode, d.SpecId == null ? null : db.ProductSpecifications.Where(s => s.OfferRecordId == d.SpecId).Select(s => s.SpecCode).First(),
-                          d.FinalSize!, d.FinalGrade!, d.IsSubstandard, d.WeightG, c.InventoryStatus)).ToListAsync(ct);
+                          d.FinalSize!, d.FinalGrade!, d.IsSubstandard, d.WeightG, c.InventoryStatus, null)).ToListAsync(ct);
+        return rows.Select(r => r.IsSubstandard && pricing is not null ? r with { FixedPricePerKg = pricing(r.FinalSize, r.FinalGrade) } : r).ToList();
+    }
+
+    /// <summary>Cách tính giá cua dưới chuẩn của Lô; null khi Lô thanh lý sớm hoặc nhà đầu tư đã biểu quyết, lúc đó người nuôi tự đặt giá.</summary>
+    private async Task<Func<string?, string?, long?>?> SubstandardPricingAsync(Batch batch, CancellationToken ct)
+    {
+        if (batch.Status == "Liquidating" || await Settlement.CollectiveDecisionService.PassedAsync(db, batch.BatchId, "SurplusSale", ct)) return null;
+        var offers = (await db.Offers.AsNoTracking().Where(o => o.BatchId == batch.BatchId).Select(o => new { o.Spec.SizeCode, o.PricePerKg }).ToListAsync(ct))
+            .Select(o => (o.SizeCode, o.PricePerKg)).ToList();
+        var discount = await Grade2Pricing.DiscountOfAsync(batch, parameters, ct);
+        return (size, grade) => Grade2Pricing.PricePerKg(size, grade, offers, discount);
     }
 
     /// <summary>
@@ -53,6 +65,8 @@ public sealed partial class DirectSaleService(AppDbContext db, ICurrentUser me, 
             if (!SellingStatuses.Contains(batch.Status))
                 throw new BusinessRuleException("sale.batch_not_selling", "Lô chưa tới giai đoạn bán hoặc đã đóng.");
             var crabs = await CrabsForSaleAsync(batch, req.CrabCodes, ct);
+            var pricing = await SubstandardPricingAsync(batch, ct);
+            long? goodsTotal = null;
             switch (req.SaleReason)
             {
                 case "LowGrade":
@@ -63,6 +77,17 @@ public sealed partial class DirectSaleService(AppDbContext db, ICurrentUser me, 
                         var outCode = GradeLabels.SpecCode(batch.CrabType, GradeLabels.Out, GradeLabels.Grade1);
                         if (!await db.Offers.AnyAsync(o => o.BatchId == batch.BatchId && o.Spec.SpecCode == outCode, ct))
                             throw new BusinessRuleException("sale.out_spec_not_offered", "Cua ngoài quy cách chỉ bán khi hợp đồng của Lô có chào giá quy cách này (BR-158).");
+                    }
+                    if (pricing is not null)
+                    {
+                        decimal sum = 0;
+                        foreach (var c in crabs)
+                        {
+                            var price = pricing(c.Decision.FinalSize, c.Decision.FinalGrade)
+                                ?? throw new BusinessRuleException("sale.out_spec_not_offered", "Lô chưa chào giá nên không tính được giá cua dưới chuẩn.");
+                            sum += GradedKg([c]) * price;
+                        }
+                        goodsTotal = SalesLedger.Money(sum);
                     }
                     break;
                 case "ForfeitResale":
@@ -76,6 +101,8 @@ public sealed partial class DirectSaleService(AppDbContext db, ICurrentUser me, 
                         throw new BusinessRuleException("sale.crab_not_from_source", "Chỉ bán lại cua đã phân bổ cho đơn mất cọc đó.");
                     break;
                 case "Surplus":
+                    if (pricing is not null && crabs.Any(c => c.Decision.IsSubstandard))
+                        throw new BusinessRuleException("sale.substandard_in_surplus", "Cua dưới chuẩn bán ở mục cua dưới chuẩn, theo giá máy tính sẵn.");
                     var liquidating = batch.Status == "Liquidating";
                     if (!liquidating && batch.OfftakeBuyerPartyId is null)
                     {
@@ -96,10 +123,13 @@ public sealed partial class DirectSaleService(AppDbContext db, ICurrentUser me, 
                     }
                     break;
             }
+            var kg = GradedKg(crabs);
+            var pricePerKg = goodsTotal is { } fixedTotal ? SalesLedger.Money(fixedTotal / kg)
+                : req.PricePerKg ?? throw new BusinessRuleException("sale.price_required", "Vui lòng nhập giá mỗi kg.");
             long? sourceId = req.SaleReason == "ForfeitResale"
                 ? await db.SalesOrders.Where(o => o.OrderNo == req.SourceOrderNo).Select(o => (long?)o.OrderId).SingleAsync(ct) : null;
             var order = await CreateOrderAsync(batch, "InvoicedSale", req.SaleReason, req.BuyerPartyId, req.BuyerName.Trim(), req.BuyerPhone,
-                crabs, req.Kg, req.PricePerKg, sourceId, ct);
+                crabs, kg, pricePerKg, sourceId, ct, goodsTotal: goodsTotal);
             return order.OrderNo;
         }, ct, IsolationLevel.Serializable);
         return await GetAsync(orderNo, ct);
@@ -135,7 +165,7 @@ public sealed partial class DirectSaleService(AppDbContext db, ICurrentUser me, 
                 throw new BusinessRuleException("sale.nothing_left", "Không còn cua nào chưa bán.");
             var crabs = await CrabsForSaleAsync(batch, remaining, ct);
             var name = await db.Parties.Where(p => p.PartyId == buyer).Select(p => p.LegalName).SingleAsync(ct);
-            var order = await CreateOrderAsync(batch, "FinalOrder", null, buyer, name, null, crabs, req.Kg, req.PricePerKg, null, ct);
+            var order = await CreateOrderAsync(batch, "FinalOrder", null, buyer, name, null, crabs, GradedKg(crabs), req.PricePerKg, null, ct);
             return order.OrderNo;
         }, ct, IsolationLevel.Serializable);
         return await GetAsync(orderNo, ct);
@@ -220,11 +250,21 @@ public sealed partial class DirectSaleService(AppDbContext db, ICurrentUser me, 
         return rows;
     }
 
+    /// <summary>Số kg tính tiền là tổng cân phân hạng của các con trong đơn, để không khai thiếu so với số đã cân.</summary>
+    private static decimal GradedKg(IReadOnlyList<SaleCrab> crabs)
+    {
+        var missing = crabs.Where(c => c.Decision.WeightG is null or <= 0).Select(c => c.Crab.CrabCode).ToList();
+        if (missing.Count > 0)
+            throw new BusinessRuleException("sale.weight_missing", $"Chưa có số cân phân hạng của: {string.Join(", ", missing.Take(5))}. Hãy cân trước khi lập đơn.");
+        return crabs.Sum(c => (decimal)c.Decision.WeightG!.Value) / 1000m;
+    }
+
     private async Task<SalesOrder> CreateOrderAsync(Batch batch, string type, string? reason, long? buyerPartyId, string buyerName, string? buyerPhone,
-        IReadOnlyList<SaleCrab> crabs, decimal kg, long pricePerKg, long? sourceOrderId, CancellationToken ct, long? quotedTotal = null)
+        IReadOnlyList<SaleCrab> crabs, decimal kg, long pricePerKg, long? sourceOrderId, CancellationToken ct, long? quotedTotal = null,
+        long? goodsTotal = null)
     {
         var now = clock.GetUtcNow();
-        var total = quotedTotal ?? SalesLedger.Money(decimal.Round(kg, 3) * pricePerKg);
+        var total = quotedTotal ?? goodsTotal ?? SalesLedger.Money(decimal.Round(kg, 3) * pricePerKg);
         var order = new SalesOrder
         {
             OrderNo = OrderNumber.New(), CustomerId = me.UserId, BatchId = batch.BatchId, OrderType = type, Status = OrderStatus.PendingPayment,

@@ -385,7 +385,9 @@ public sealed class HoldingService(AppDbContext db, ICurrentUser me, TimeProvide
         }
 
         var stoppedByAlert = await db.Alerts.AsNoTracking()
-            .Where(a => a.BatchId == batchId && a.AlertType == nameof(AlertType.Mortality) && a.Severity == nameof(AlertSeverity.Critical) && a.Status == "Resolved" && a.ResolutionDecision == "Stop")
+            .Where(a => a.BatchId == batchId && a.AlertType == nameof(AlertType.Mortality) && a.Severity == nameof(AlertSeverity.Critical) && a.Status == "Resolved" && a.ResolutionDecision == "Stop"
+                // Nhà đầu tư đã biểu quyết không thanh lý sau quyết định dừng thì Lô nuôi tiếp, không khoá giải ngân nữa.
+                && !db.CollectiveDecisions.Any(d => d.BatchId == batchId && d.DecisionKind == "EarlyLiquidation" && d.Status == "Rejected" && d.DecidedAt > a.UpdatedAt))
             .OrderByDescending(a => a.UpdatedAt)
             .Select(a => (long?)a.CareRecordId)
             .FirstOrDefaultAsync(ct);

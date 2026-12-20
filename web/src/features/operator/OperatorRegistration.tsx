@@ -22,6 +22,7 @@ import PartyVerificationGuide, { type OperatorGuideType } from '../auth/PartyVer
 import {
   composeVnAddress, findVnProvince, isVnAddressComplete, parseVnAddress, useVnProvinceDirectory, vnWardLabel, VnAddressPicker, type VnAddressValue,
 } from '../../shared/party/VnAddressPicker'
+import { sectionLabels, type OperatorSection } from '../../shared/party/operatorSections'
 import { PartyDocumentFile } from '../../shared/party/PartyDocuments'
 import type { MapPosition } from '../../shared/party/LocationMap'
 import { AddressPinPicker, searchAddressOnEnter } from '../../shared/party/AddressPinPicker'
@@ -220,7 +221,13 @@ function ApplicationForm({ app, party }: { app: OperatorResponse | null; party: 
   const [stepError, setStepError] = useState<string | null>(null)
   const inFlightRef = useRef(false)
   const canEdit = !app || app.canEdit
-  const canUploadFarmPhoto = canEdit && (!app || app.memberRole === 'Owner')
+  // Hồ sơ bị từ chối: chỉ mở các phần Admin góp ý. Không ghi phần nào thì mở hết.
+  const rejectedSections = app?.status === 'Rejected' ? app.rejectedSections ?? [] : []
+  const sectionOpen = (key: OperatorSection) => canEdit && (rejectedSections.length === 0 || rejectedSections.includes(key))
+  const canEditLegal = sectionOpen('Legal')
+  const canEditDocuments = sectionOpen('Documents')
+  const canEditLocation = sectionOpen('Location')
+  const canUploadFarmPhoto = sectionOpen('Photos') && (!app || app.memberRole === 'Owner')
 
   const existingPhotos: OperatorFarmPhotoResponse[] = app?.farmPhotos ?? []
   const legacyOnlyPhoto = Boolean(app?.hasFarmPhoto && existingPhotos.length === 0)
@@ -270,12 +277,13 @@ function ApplicationForm({ app, party }: { app: OperatorResponse | null; party: 
     const nextRep = representative.trim() || userFullName?.trim() || profile.legalName
     const nextPhone = phone.trim() || null
 
-    const partyChanged =
+    const partyChanged = canEditLegal && (
       nextType !== currentParty.partyType ||
       profile.legalName !== currentParty.legalName ||
       nextRegNo !== (currentParty.registrationNo ?? null) ||
       nextRep !== (currentParty.representative ?? null) ||
       nextPhone !== (currentParty.phone ?? null)
+    )
 
     if (partyChanged) {
       const updatedParty = (await http.put<PartyResponse>('/api/me/party', {
@@ -436,7 +444,7 @@ function ApplicationForm({ app, party }: { app: OperatorResponse | null; party: 
     if (pErr) next.phone = pErr
 
     const matchedProvince = findVnProvince(provinces, address.provinceName)
-    if (editedAddress || !farmAddress.trim()) {
+    if (canEditLocation && (editedAddress || !farmAddress.trim())) {
       if (!matchedProvince) {
         next.province = 'Vui lòng chọn Tỉnh / Thành phố.'
       } else if (!matchedProvince.wards.includes(address.wardName)) {
@@ -463,6 +471,7 @@ function ApplicationForm({ app, party }: { app: OperatorResponse | null; party: 
       }
     }
 
+    if (!canEditLegal) for (const key of ['legalName', 'taxCode', 'businessRegNo', 'representative', 'phone'] as const) delete next[key]
     setErrors(next)
     const order: (keyof FormErrors)[] = [
       'legalName', 'taxCode', 'businessRegNo', 'representative', 'phone', 'province', 'ward', 'street', 'location', 'businessCert', 'farmPhoto',
@@ -473,15 +482,17 @@ function ApplicationForm({ app, party }: { app: OperatorResponse | null; party: 
 
   const buildProfile = (): OperatorProfileRequest => {
     const cleanTax = f.taxCode.trim()
-    return {
-      partyType,
-      legalName: f.legalName.trim(),
-      taxCode: cleanTax,
-      businessRegNo: company ? cleanTax : f.businessRegNo.trim(),
-      farmAddress: farmAddress.trim(),
-      farmLatitude: farmPin ? Number(farmPin.latitude.toFixed(6)) : null,
-      farmLongitude: farmPin ? Number(farmPin.longitude.toFixed(6)) : null,
-    }
+    const legal = app && !canEditLegal
+      ? { partyType: normalizeOperatorPartyType(party.partyType), legalName: app.legalName, taxCode: app.taxCode, businessRegNo: app.businessRegNo }
+      : { partyType, legalName: f.legalName.trim(), taxCode: cleanTax, businessRegNo: company ? cleanTax : f.businessRegNo.trim() }
+    const place = app && !canEditLocation
+      ? { farmAddress: app.farmAddress, farmLatitude: app.farmLatitude, farmLongitude: app.farmLongitude }
+      : {
+          farmAddress: farmAddress.trim(),
+          farmLatitude: farmPin ? Number(farmPin.latitude.toFixed(6)) : null,
+          farmLongitude: farmPin ? Number(farmPin.longitude.toFixed(6)) : null,
+        }
+    return { ...legal, ...place }
   }
 
   const currentPayload = (): PersistPayload => ({
@@ -573,7 +584,7 @@ function ApplicationForm({ app, party }: { app: OperatorResponse | null; party: 
           <div className="op-party-types" role="radiogroup" aria-labelledby="op-reg-party-type-label">
             {PARTY_TYPE_CHOICES.map((choice) => {
               const selected = partyType === choice.value
-              const disabled = !canEdit || busy
+              const disabled = !canEditLegal || busy
               const Icon = choice.icon
               return (
                 <label
@@ -639,7 +650,7 @@ function ApplicationForm({ app, party }: { app: OperatorResponse | null; party: 
               aria-invalid={Boolean(errors.legalName) || undefined}
               aria-describedby={errors.legalName || canEdit ? 'op-reg-legal-name-description' : undefined}
               maxLength={200}
-              disabled={!canEdit}
+              disabled={!canEditLegal}
               onChange={(e) => {
                 const val = e.target.value
                 setF((old) => ({ ...old, legalName: val }))
@@ -668,7 +679,7 @@ function ApplicationForm({ app, party }: { app: OperatorResponse | null; party: 
               aria-describedby="op-reg-tax-code-description"
               maxLength={company ? 10 : 12}
               inputMode="numeric"
-              disabled={!canEdit}
+              disabled={!canEditLegal}
               onChange={(e) => {
                 const digitsOnly = e.target.value.replace(/\D/g, '').slice(0, company ? 10 : 12)
                 setF((old) => ({ ...old, taxCode: digitsOnly }))
@@ -701,7 +712,7 @@ function ApplicationForm({ app, party }: { app: OperatorResponse | null; party: 
                 aria-invalid={Boolean(errors.businessRegNo) || undefined}
                 aria-describedby={errors.businessRegNo ? 'op-reg-business-reg-description' : undefined}
                 maxLength={30}
-                disabled={!canEdit}
+                disabled={!canEditLegal}
                 onChange={(e) => {
                   const val = e.target.value
                   setF((old) => ({ ...old, businessRegNo: val }))
@@ -723,7 +734,7 @@ function ApplicationForm({ app, party }: { app: OperatorResponse | null; party: 
               aria-invalid={Boolean(errors.representative) || undefined}
               aria-describedby={errors.representative ? 'op-reg-representative-description' : undefined}
               maxLength={150}
-              disabled={!canEdit}
+              disabled={!canEditLegal}
               onChange={(e) => {
                 const val = e.target.value
                 setF((old) => ({ ...old, representative: val }))
@@ -749,7 +760,7 @@ function ApplicationForm({ app, party }: { app: OperatorResponse | null; party: 
               aria-invalid={Boolean(errors.phone) || undefined}
               aria-describedby="op-reg-phone-description"
               maxLength={15}
-              disabled={!canEdit}
+              disabled={!canEditLegal}
               onChange={(e) => {
                 const val = e.target.value
                 setF((old) => ({ ...old, phone: val }))
@@ -759,7 +770,7 @@ function ApplicationForm({ app, party }: { app: OperatorResponse | null; party: 
           </Field>
         </div>
 
-        {canEdit ? (
+        {canEditLocation ? (
           <>
             <VnAddressPicker
               searchable
@@ -827,7 +838,7 @@ function ApplicationForm({ app, party }: { app: OperatorResponse | null; party: 
                 <span className="op-field__hint">Đã tải giấy chứng nhận đăng ký.</span>
               </div>
             )}
-            {canEdit && (
+            {canEditDocuments && (
               <label className={`op-photo ${businessCertFile ? 'has-file' : ''}`}>
                 <input
                   id={FIELD_IDS.businessCert}
@@ -980,7 +991,7 @@ function ApplicationForm({ app, party }: { app: OperatorResponse | null; party: 
               {submitting ? (
                 <><span className="op-spin op-spin--btn" aria-hidden="true" /> Đang gửi hồ sơ…</>
               ) : (
-                <><Send size={16} /> Gửi hồ sơ xét duyệt</>
+                <><Send size={16} /> {app?.status === 'Rejected' ? 'Gửi lại hồ sơ' : 'Gửi hồ sơ xét duyệt'}</>
               )}
             </OpBtn>
           </div>
@@ -1164,6 +1175,7 @@ export default function OperatorRegistration() {
                 ) : app?.status === 'Rejected' ? (
                   <OpNote tone="danger">
                     <b>Hồ sơ bị từ chối:</b> {app.rejectionReason ?? party.data?.rejectReason ?? 'Vui lòng đối chiếu lại thông tin pháp lý và liên hệ Admin.'}
+                    {app.rejectedSections?.length ? <><br />Phần cần sửa: <b>{sectionLabels(app.rejectedSections)}</b>. Sửa xong bấm Gửi lại hồ sơ.</> : null}
                   </OpNote>
                 ) : app?.status === 'Suspended' ? (
                   <SuspendedOperatorBanner operator={app} />

@@ -101,7 +101,7 @@
   justify-content: flex-start;
   min-height: 56px;
   padding: 12px 16px;
-  border-radius: 14px;
+  border-radius: 8px;
   border: 1.5px solid rgba(21, 19, 15, 0.24);
   background: var(--surface, #ffffff);
   color: var(--fg);
@@ -227,7 +227,7 @@
   display: grid;
   gap: 10px;
   padding: 12px;
-  border-radius: 12px;
+  border-radius: 8px;
   border: 1.5px solid rgba(21, 19, 15, 0.14);
   background: var(--surface, #ffffff);
   align-content: start;
@@ -339,7 +339,7 @@
 .op-reg__subnote {
   margin: 0;
   padding: 12px 14px;
-  border-radius: 12px;
+  border-radius: 8px;
   background: var(--input, #f7f5f0);
   border: 1px solid rgba(21, 19, 15, 0.12);
   font-size: 13px;
@@ -375,7 +375,7 @@
 .op-photo-grid__item {
   position: relative;
   aspect-ratio: 4 / 3;
-  border-radius: 14px;
+  border-radius: 8px;
   overflow: hidden;
   border: 1px solid rgba(21, 19, 15, 0.14);
   background: var(--input, #f7f5f0);
@@ -429,7 +429,7 @@
 .op-reg__uploaded img {
   max-width: 100%;
   max-height: 260px;
-  border-radius: 14px;
+  border-radius: 8px;
   border: 1px solid rgba(21, 19, 15, 0.14);
   object-fit: cover;
 }

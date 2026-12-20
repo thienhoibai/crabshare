@@ -100,6 +100,7 @@ export default function FundingDetailPage() {
                         ...(batch.peerMedianCostPerCrab ? [{ label: `Trung vị ${batch.peerBatchCount ?? 1} Lô cùng loại`, value: formatVnd(batch.peerMedianCostPerCrab) }] : []),
                         { label: 'Ngày nhận cua dự kiến', value: formatDate(batch.expectedReceiptDate) },
                         { label: 'Bên cam kết thu mua', value: batch.offtakeBuyerName },
+                        { label: 'Giá cua loại 2', value: batch.grade2DiscountPct != null ? `Giá cua Đạt cùng khoảng cân trừ ${batch.grade2DiscountPct.toLocaleString('vi-VN')}%` : null },
                         { label: 'Giá sàn đơn hàng cuối', value: batch.floorPricePerKg ? `${formatVnd(batch.floorPricePerKg)} / kg` : null },
                       ]} />
                     </OpMore>

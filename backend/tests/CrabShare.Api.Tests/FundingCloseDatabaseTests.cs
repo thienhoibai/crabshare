@@ -186,6 +186,50 @@ public class FundingCloseDatabaseTests(FundingDatabaseFixture fixture) : IClassF
     }
 
     [Fact]
+    public async Task Cancelled_batch_refunds_are_sent_once_and_only_failures_wait_for_admin()
+    {
+        var (batchId, _, accountId) = await BatchAsync(TimeSpan.FromMinutes(-5), minViable: 5_000_000);
+        var (openBatch, _, openAccount) = await BatchAsync(TimeSpan.FromDays(5));
+        var (_, a) = await UserAsync();
+        var (_, b) = await UserAsync();
+        var good = await ContributionAsync(batchId, a, 2_000_000, "Confirmed");
+        var bad = await ContributionAsync(batchId, b, 1_500_000, "Confirmed");
+        await using (var db = fixture.OpenDb())
+        {
+            var now = DateTimeOffset.UtcNow;
+            // Người B chưa xác minh hồ sơ nên lệnh của họ không gửi được; Lô đang gọi vốn có lệnh hoàn khác thì không tự gửi.
+            db.PayoutAccounts.Add(new PayoutAccount
+            {
+                OwnerUserId = b, BankCode = "VCB", AccountNo = "0123456789", AccountHolderName = "NGUOI KHAC", NameMatchStatus = "Matched",
+                Status = "Active", CreatedAt = now, UpdatedAt = now,
+            });
+            db.PaymentInstructions.Add(new PaymentInstruction
+            {
+                BatchAccountId = openAccount, InstructionType = "Refund", Amount = 100_000, Status = "Created", CreatedAt = now, UpdatedAt = now,
+            });
+            await db.SaveChangesAsync();
+        }
+        await RunJobAsync();
+
+        for (var run = 0; run < 2; run++)
+        {
+            await using var scope = fixture.Factory.Services.CreateAsyncScope();
+            await scope.ServiceProvider.GetRequiredService<CancelledBatchRefundService>().RunAsync(CancellationToken.None);
+        }
+
+        await using var check = fixture.OpenDb();
+        var refunds = await check.PaymentInstructions.Where(i => i.BatchAccountId == accountId).ToDictionaryAsync(i => i.ContributionId!.Value);
+        Assert.Equal("Succeeded", refunds[good].Status);
+        Assert.Equal("Failed", refunds[bad].Status);
+        Assert.Equal(2_000_000, await check.ProviderTransactions.Where(t => t.BatchAccountId == accountId && t.Direction == "Out").SumAsync(t => t.Amount));
+        Assert.Equal("Refunded", (await check.Contributions.SingleAsync(c => c.ContributionId == good)).Status);
+        Assert.Equal("Confirmed", (await check.Contributions.SingleAsync(c => c.ContributionId == bad)).Status);
+        Assert.Equal(1, await check.AuditLogs.CountAsync(x => x.EntityType == "payment_instruction" && x.EntityId == refunds[bad].PaymentRecordId && x.ActionType == "auto_refund_failed"));
+        Assert.Equal("Created", (await check.PaymentInstructions.SingleAsync(i => i.BatchAccountId == openAccount)).Status);
+        Assert.Equal("Funding", (await check.Batches.SingleAsync(x => x.BatchId == openBatch)).Status);
+    }
+
+    [Fact]
     public async Task Admin_sees_funding_table_and_refund_instructions()
     {
         var (batchId, code, _) = await BatchAsync(TimeSpan.FromMinutes(-5), minViable: 5_000_000);
@@ -200,11 +244,12 @@ public class FundingCloseDatabaseTests(FundingDatabaseFixture fixture) : IClassF
         var row = Assert.Single(batches, b => b.BatchCode == code);
         Assert.Equal("Cancelled", row.Stage);
         Assert.Equal(1, row.RefundCount);
-        Assert.Equal(1, row.RefundOpenCount);
+        Assert.Equal(0, row.RefundOpenCount); // BR-079: hệ thống tự gửi, Admin không phải phát lệnh
 
         var refunds = (await admin.GetFromJsonAsync<List<PaymentInstructionResponse>>($"/api/admin/payment-instructions?type=Refund&batchCode={code}"))!;
         var refund = Assert.Single(refunds);
         Assert.Equal(1_000_000, refund.Amount);
+        Assert.Equal("Succeeded", refund.Status);
         Assert.Equal("Nhà đầu tư TH-07", refund.Beneficiary);
 
         var (investor, _) = await UserAsync();

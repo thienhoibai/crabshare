@@ -1,4 +1,5 @@
-import type { BatchResponse } from '../../shared/api/api.gen'
+import type { BatchResponse, OfferResponse } from '../../shared/api/api.gen'
+import { grade2Price } from '../../shared/batch/grade2Price'
 import { OpNote, OpPanel, OpTable, formatDate, formatVnd } from '../../shared/ui/console'
 import { BatchCapitalPlanSummary } from '../../shared/batch/BatchCapitalPlanSummary'
 import type { CapitalPlanSummaryResponse } from '../../shared/batch/capitalPlanTypes'
@@ -42,6 +43,10 @@ export default function BatchInvestorPreview({ batch }: { batch: BatchResponse }
           columns={[
             { key: 'spec', header: 'Quy cách', cell: (o) => <b>{o.specName}</b> },
             { key: 'price', header: 'Giá bán sỉ (đ/kg)', num: true, cell: (o) => `${formatVnd(o.pricePerKg)}/kg` },
+            ...(batch.grade2DiscountPct != null ? [{
+              key: 'grade2', header: `Cua loại 2 (giảm ${batch.grade2DiscountPct.toLocaleString('vi-VN')}%)`, num: true,
+              cell: (o: OfferResponse) => (o.sizeCode === 'OUT' ? '—' : `${formatVnd(grade2Price(o.pricePerKg, batch.grade2DiscountPct!))}/kg`),
+            }] : []),
           ]}
         />
         {batch.floorPricePerKg ? (
@@ -75,7 +80,7 @@ export default function BatchInvestorPreview({ batch }: { batch: BatchResponse }
             {
               key: 'loss',
               scenario: 'Hoà vốn, lỗ hoặc sống < 70%',
-              investor: 'Chịu lỗ theo tỷ lệ vốn (tối đa 100% vốn góp); hoàn 100% dự phòng chưa dùng',
+              investor: 'Chịu lỗ theo tỷ lệ vốn (tối đa 100% vốn góp)',
               operator: '0% thù lao (mất công nuôi & khấu hao trại RAS)',
             },
             {

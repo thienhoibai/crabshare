@@ -749,6 +749,10 @@ public sealed class Wf04DisbursementM1M2Tests(SingleSupplierV2Fixture f) : IClas
         await Br15Fixture.Body(await Br15Fixture.PostJson(client, $"/api/alerts/{alertId}/acknowledge", new { responseNote = "Đã tiếp nhận xử lý" }));
         Assert.Equal("tranche.not_eligible", await Br15Fixture.ErrorCode(await client.PostAsync($"/api/batches/{ctx.Code}/tranches/1/request", null)));
 
+        // Đóng cảnh báo mà chưa chọn nuôi tiếp hay dừng thì không được, máy không tự hiểu là nuôi tiếp
+        Assert.Equal("alerts.decision_required", await Br15Fixture.ErrorCode(
+            await Br15Fixture.PostJson(admin, $"/api/admin/alerts/{alertId}/resolve", new { note = "Đã xem" })));
+
         // Quyết định Continue -> mở lại xét duyệt M1
         await Br15Fixture.Body(await Br15Fixture.PostJson(admin, $"/api/admin/alerts/{alertId}/resolve", new { note = "Đã ổn định nguồn nước, cho tiếp tục.", decision = "Continue" }));
         var req1 = await Br15Fixture.Body(await client.PostAsync($"/api/batches/{ctx.Code}/tranches/1/request", null));

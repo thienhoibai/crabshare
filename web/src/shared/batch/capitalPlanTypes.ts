@@ -6,7 +6,6 @@ export interface CapitalPolicyResponse {
   minViableRatioMinPct: number
   minViableRatioDefaultPct: number
   minViableRatioMaxPct: number
-  contingencyMaxPct: number
   opsM1SharePct: number
   allowDirectSupplierPayout: boolean
   allowCreditReimbursePayout: boolean

@@ -11,6 +11,7 @@ import {
   Field, OpAside, OpBack, OpBadge, OpBtn, OpConfirm, OpDl, OpFlow, OpHeading, OpKv, OpNote, OpPanel, OpTable, QueryView, Select, StatusBadge,
   formatDate, label, useGet, useSend, type FlowStep,
 } from '../../shared/ui/console'
+import { SectionPicker, type OperatorSection } from '../../shared/party/operatorSections'
 import { ReasonField } from './adminPartA'
 import { FarmEvidenceSection, PartyDossier, ReviewCheckBar, scrollToReviewSection } from './PartyDossier'
 
@@ -37,6 +38,7 @@ export default function AdminPartyDetail() {
   const [checks, setChecks] = useState(INITIAL_CHECKS)
   const [dialog, setDialog] = useState<Dialog | null>(null)
   const [reason, setReason] = useState('')
+  const [sections, setSections] = useState<OperatorSection[]>([])
   const close = () => { setDialog(null); setReason('') }
 
   useEffect(() => { setChecks(INITIAL_CHECKS) }, [partyId])
@@ -505,10 +507,11 @@ export default function AdminPartyDetail() {
                 variant="danger"
                 pending={reject.isPending}
                 error={reject.error}
-                disabled={!reason.trim()}
-                onConfirm={() => reject.mutate({ reason: reason.trim() })}
+                disabled={!reason.trim() || (!!reviewingOperator && sections.length === 0)}
+                onConfirm={() => reject.mutate({ reason: reason.trim(), ...(reviewingOperator ? { sections } : {}) })}
                 onClose={close}
               >
+                {reviewingOperator && <SectionPicker value={sections} onChange={setSections} />}
                 <ReasonField value={reason} onChange={setReason} label="Lý do từ chối" />
               </OpConfirm>
             )}

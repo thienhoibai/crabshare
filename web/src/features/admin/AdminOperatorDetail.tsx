@@ -12,6 +12,7 @@ import {
   Checkbox, OpAside, OpBack, OpBadge, OpBtn, OpConfirm, OpDl, OpEmpty, OpFlow, OpHeading, OpKv, OpNote, OpPanel, QueryView, StatusBadge,
   formatDate, label, useGet, useSend, type FlowStep,
 } from '../../shared/ui/console'
+import { SectionPicker, type OperatorSection } from '../../shared/party/operatorSections'
 import { ReasonField } from './adminPartA'
 import { FarmEvidenceSection, PartyDocumentGallery, PrivacyAssuranceNote, ReviewCheckBar, scrollToReviewSection } from './PartyDossier'
 
@@ -39,7 +40,8 @@ export default function AdminOperatorDetail() {
   const [action, setAction] = useState<Action | null>(null)
   const [reason, setReason] = useState('')
   const [identifierMismatch, setIdentifierMismatch] = useState(false)
-  const close = () => { setAction(null); setReason(''); setIdentifierMismatch(false) }
+  const [sections, setSections] = useState<OperatorSection[]>([])
+  const close = () => { setAction(null); setReason(''); setIdentifierMismatch(false); setSections([]) }
 
   useEffect(() => { setChecks(INITIAL_CHECKS) }, [id])
 
@@ -315,13 +317,15 @@ export default function AdminOperatorDetail() {
                 variant={action === 'reinstate' ? 'primary' : 'danger'}
                 pending={decide.isPending}
                 error={decide.error}
-                disabled={!reason.trim()}
+                disabled={!reason.trim() || (action === 'reject' && sections.length === 0)}
                 onConfirm={() => decide.mutate({
                   reason: reason.trim(),
+                  ...(action === 'reject' ? { sections } : {}),
                   ...(action === 'reject' && identifierMismatch ? { taxIdentifierMismatch: true } : {}),
                 })}
                 onClose={close}
               >
+                {action === 'reject' && <SectionPicker value={sections} onChange={setSections} />}
                 <ReasonField label={action === 'reinstate' ? 'Lý do khôi phục' : undefined} value={reason} onChange={setReason} />
                 {action === 'reject' && (
                   <Checkbox checked={identifierMismatch} onChange={setIdentifierMismatch}>

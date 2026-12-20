@@ -264,6 +264,7 @@ export default function OverviewTab({ code, batch: b }: BatchTabProps) {
                 { label: 'Nơi xuất hàng', value: b.dispatchSite?.name },
                 { label: 'Cơ sở quyết toán', value: settlementBasisLabel(b.settlementBasis) },
                 { label: 'Bên cam kết thu mua', value: b.offtakeBuyer?.legalName },
+                { label: 'Giá cua loại 2', value: b.grade2DiscountPct != null ? `Giá cua Đạt cùng khoảng cân trừ ${b.grade2DiscountPct.toLocaleString('vi-VN')}%` : null },
                 { label: 'Giá sàn', value: b.floorPricePerKg ? `${formatVnd(b.floorPricePerKg)} / kg` : null },
                 { label: 'Phí nền tảng', value: b.platformFeeRatePct === null ? null : `${b.platformFeeRatePct}%` },
                 { label: 'Hạn đặt trước', value: formatDateTime(b.preorderDeadline) },

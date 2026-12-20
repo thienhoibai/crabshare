@@ -9,6 +9,7 @@ import type {
 import {
   Checkbox, OpBadge, OpBtn, OpConfirm, OpHeading, OpKv, OpNote, OpPanel, OpTable, OpTabs, QueryView, StatusBadge, formatDate, label, useGet, useSend,
 } from '../../shared/ui/console'
+import { SectionPicker, type OperatorSection } from '../../shared/party/operatorSections'
 import { Pager, ReasonField, useUrlFilters } from './adminPartA'
 
 const TABS = [
@@ -37,6 +38,7 @@ export default function AdminOperators() {
   const [target, setTarget] = useState<{ farm: AdminOperatorResponse; action: Action } | null>(null)
   const [identifierMismatch, setIdentifierMismatch] = useState(false)
   const [reason, setReason] = useState('')
+  const [sections, setSections] = useState<OperatorSection[]>([])
   const close = () => setTarget(null)
 
   const send = useSend<AdminOperatorResponse, OperatorDecisionRequest>(
@@ -49,6 +51,7 @@ export default function AdminOperators() {
     send.reset()
     setIdentifierMismatch(false)
     setReason('')
+    setSections([])
     setTarget({ farm, action })
   }
 
@@ -154,9 +157,10 @@ export default function AdminOperators() {
           variant={target.action === 'reinstate' ? 'primary' : 'danger'}
           pending={send.isPending}
           error={send.error}
-          disabled={!reason.trim()}
+          disabled={!reason.trim() || (target.action === 'reject' && sections.length === 0)}
           onConfirm={() => send.mutate({
             reason: reason.trim(),
+            ...(target.action === 'reject' ? { sections } : {}),
             ...(target.action === 'reject' && identifierMismatch ? { taxIdentifierMismatch: true } : {}),
           })}
           onClose={close}
@@ -167,6 +171,7 @@ export default function AdminOperators() {
               ...(target.farm.appealReason ? [{ label: 'Kháng nghị của hộ nuôi', value: target.farm.appealReason }] : []),
             ]} />
           )}
+          {target.action === 'reject' && <SectionPicker value={sections} onChange={setSections} />}
           <ReasonField
             label={target.action === 'reinstate' ? 'Lý do khôi phục' : undefined}
             value={reason}
