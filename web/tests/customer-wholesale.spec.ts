@@ -1,5 +1,5 @@
-/* Trang Mua trực tiếp (/customer/direct-sales): khung "Cua sỉ theo Lô" — hiển thị cua Đạt & loại 2,
-   chặn đặt để lại dưới mức tối thiểu, mua hết để đặt cọc và trạng thái trống khi không có Lô dư. */
+/* Mua sỉ cua dư: trang Mua trực tiếp (/customer/direct-sales) chỉ chọn số con theo từng Lô;
+   nơi nhận, giờ nhận và đặt cọc nằm ở bước chốt đơn (/customer/direct-sales/wholesale/:batchCode). */
 import type { PreorderResponse, WholesaleLot } from '../src/shared/api/api.gen'
 import { expect, signIn, test } from './support/app'
 import { mockCustomer, noDeliveries, orderPending } from './support/customer'
@@ -19,6 +19,14 @@ const wholesaleLot: WholesaleLot = {
     { specCode: 'RC-M-BELOW', specName: 'Cua gạch M loại 2', size: 'M', isGrade2: true, available: 3, averageWeightG: 300, pricePerKg: 500_000 },
   ],
 }
+const secondLot: WholesaleLot = {
+  ...wholesaleLot,
+  batchCode: 'CS-2612-WF6',
+  title: 'Cua gạch Năm Căn WF6',
+  available: 30,
+  items: [{ specCode: 'RC-L-G1', specName: 'Cua gạch L đạt', size: 'L', isGrade2: false, available: 30, averageWeightG: 350, pricePerKg: 640_000 }],
+}
+const CHECKOUT = '/customer/direct-sales/wholesale/CS-2612-WF4?lines=RC-M-G1:15,RC-M-BELOW:3'
 
 test.beforeEach(async ({ page, api }) => {
   mockCustomer(api)
@@ -29,7 +37,32 @@ test.beforeEach(async ({ page, api }) => {
   await signIn(page, 'Customer')
 })
 
-test('hiển thị lô cua sỉ có cả loại 2, chặn đơn để lại dưới mức tối thiểu và cho mua hết để đặt cọc', async ({ page, api }) => {
+test('danh sách: mỗi Lô là một thẻ riêng, chỉ chọn số con; chặn đơn để lại dưới mức tối thiểu rồi sang bước chốt đơn', async ({ page, api }) => {
+  api.get('/api/wholesale', [wholesaleLot, secondLot])
+  await page.goto('/customer/direct-sales')
+  await expect(page.getByRole('heading', { name: 'Cua sỉ theo Lô' })).toBeVisible()
+  const lot = page.getByRole('region', { name: 'Lô CS-2612-WF4' })
+  await expect(page.getByRole('region', { name: 'Lô CS-2612-WF6' })).toBeVisible()
+  await expect(lot.getByRole('heading', { name: wholesaleLot.title })).toBeVisible()
+  await expect(lot.getByText('Loại 2', { exact: true })).toBeVisible()
+  // Nơi nhận, giờ nhận chưa xuất hiện ở trang danh sách.
+  await expect(page.getByLabel('Ngày nhận')).toHaveCount(0)
+  await expect(page.getByLabel('Địa chỉ nhận hàng', { exact: true })).toHaveCount(0)
+
+  await lot.getByLabel('Số con Cua gạch M đạt').fill('15')
+  await expect(lot.getByRole('alert')).toContainText('để lại 3 con lẻ không bán được')
+  await expect(lot.getByRole('alert')).toContainText('Bạn cần mua hết 18 con')
+  await expect(lot.getByRole('button', { name: /Tiếp tục/ })).toBeDisabled()
+
+  await lot.getByRole('button', { name: 'Mua hết 18 con' }).click()
+  await expect(lot.getByRole('alert')).toHaveCount(0)
+  await expect(lot.getByText(/Đã chọn 18 con/)).toBeVisible()
+  await lot.getByRole('button', { name: /Tiếp tục/ }).click()
+  await expect(page).toHaveURL(/\/customer\/direct-sales\/wholesale\/CS-2612-WF4\?lines=RC-M-G1:15,RC-M-BELOW:3$/)
+  await expect(page.getByRole('heading', { name: 'Đặt mua cua sỉ' })).toBeVisible()
+})
+
+test('chốt đơn: xem lại số con, chọn nơi và giờ nhận rồi đặt cọc', async ({ page, api }) => {
   const createdOrder: PreorderResponse = {
     ...orderPending,
     orderNo: 'WS26120001',
@@ -42,22 +75,11 @@ test('hiển thị lô cua sỉ có cả loại 2, chặn đơn để lại dư�
   api.get('/api/preorders/WS26120001', createdOrder)
   api.get('/api/preorders/WS26120001/deliveries', noDeliveries(createdOrder))
 
-  await page.goto('/customer/direct-sales')
-  await expect(page.getByRole('heading', { name: 'Mua trực tiếp' })).toBeVisible()
-  await expect(page.getByRole('heading', { name: 'Cua sỉ theo Lô' })).toBeVisible()
-  await expect(page.getByRole('heading', { name: wholesaleLot.title })).toBeVisible()
-  await expect(page.getByText('Loại 2', { exact: true })).toBeVisible()
-
-  await page.getByLabel('Số con Cua gạch M đạt').fill('15')
-  const alert = page.getByRole('alert')
-  await expect(alert).toContainText('để lại 3 con lẻ không bán được')
-  await expect(alert).toContainText('Bạn cần mua hết 18 con')
-  await expect(page.getByRole('button', { name: /Đặt mua/ })).toBeDisabled()
-
-  await page.getByRole('button', { name: 'Mua hết 18 con' }).click()
-  await expect(page.getByRole('alert')).toHaveCount(0)
-  await expect(page.getByText(/Tạm tính 18 con/)).toBeVisible()
-  await expect(page.getByText(/Cua được giữ 2 giờ để bạn chuyển cọc 20%/)).toBeVisible()
+  await page.goto(CHECKOUT)
+  await expect(page.getByRole('heading', { name: 'Đặt mua cua sỉ' })).toBeVisible()
+  await expect(page.getByText('Tổng 18 con')).toBeVisible()
+  await expect(page.getByText(/Cọc 20%/)).toBeVisible()
+  await expect(page.getByText(/Cua được giữ 2 giờ/)).toBeVisible()
 
   const submit = page.getByRole('button', { name: /Đặt mua · cọc/ })
   await expect(submit).toBeEnabled()
@@ -65,11 +87,12 @@ test('hiển thị lô cua sỉ có cả loại 2, chặn đơn để lại dư�
 
   await expect.poll(() => api.sent('POST', '/api/wholesale/orders').map((c) => {
     const body = c.body as Record<string, unknown>
-    return { batchCode: body.batchCode, deliverySiteId: body.deliverySiteId, acceptFreshnessRisk: body.acceptFreshnessRisk, lines: body.lines }
+    return { batchCode: body.batchCode, deliverySiteId: body.deliverySiteId, receiveAtValid: /^\d{4}-\d\d-\d\dT\d\d:\d\d:00\+07:00$/.test(String(body.receiveAt)), acceptFreshnessRisk: body.acceptFreshnessRisk, lines: body.lines }
   })).toEqual([
     {
       batchCode: 'CS-2612-WF4',
       deliverySiteId: 11,
+      receiveAtValid: true,
       acceptFreshnessRisk: false,
       lines: [
         { specCode: 'RC-M-G1', crabs: 15 },
@@ -80,6 +103,20 @@ test('hiển thị lô cua sỉ có cả loại 2, chặn đơn để lại dư�
   await expect(page).toHaveURL(/\/customer\/orders\/WS26120001#deposit$/)
 })
 
+test('chốt đơn: số con không hợp lệ thì báo và không cho chọn nơi nhận', async ({ page }) => {
+  await page.goto('/customer/direct-sales/wholesale/CS-2612-WF4?lines=RC-M-G1:15')
+  await expect(page.getByRole('alert')).toContainText('để lại 3 con lẻ không bán được')
+  await expect(page.getByLabel('Ngày nhận')).toHaveCount(0)
+  await expect(page.getByRole('button', { name: /Đặt mua/ })).toHaveCount(0)
+})
+
+test('chốt đơn: Lô đã hết cua thì báo và dẫn về danh sách', async ({ page, api }) => {
+  api.get('/api/wholesale', [])
+  await page.goto(CHECKOUT)
+  await expect(page.getByText('Lô này không còn cua để mua sỉ')).toBeVisible()
+  await expect(page.getByRole('link', { name: 'Xem các Lô khác' })).toBeVisible()
+})
+
 test('khi không có lô cua dư thì hiện trạng thái trống ở khung cua sỉ', async ({ page, api }) => {
   api.get('/api/wholesale', [])
   await page.goto('/customer/direct-sales')
@@ -88,8 +125,7 @@ test('khi không có lô cua dư thì hiện trạng thái trống ở khung cua
 
 test('giờ nhận: không chọn được giờ trước mốc sớm nhất và phút đi theo bước 10', async ({ page, api }) => {
   api.get('/api/wholesale', [{ ...wholesaleLot, earliestReceiveAt: '2026-12-22T09:20:00+07:00' }])
-  await page.goto('/customer/direct-sales')
-  await page.getByLabel('Số con Cua gạch M đạt').fill('10')
+  await page.goto('/customer/direct-sales/wholesale/CS-2612-WF4?lines=RC-M-G1:15,RC-M-BELOW:3')
 
   await expect(page.getByLabel('Ngày nhận')).toHaveValue('2026-12-22')
   await expect(page.getByLabel('Giờ', { exact: true })).toHaveValue('9')
