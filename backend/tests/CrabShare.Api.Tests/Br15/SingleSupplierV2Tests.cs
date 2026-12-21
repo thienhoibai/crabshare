@@ -254,17 +254,47 @@ public sealed class SingleSupplierV2Tests : IClassFixture<SingleSupplierV2Fixtur
         }
         else
         {
+            var receiptAfterClose = TodayVn().AddDays(3);
             await using (var db = f.OpenDb())
                 await db.Batches.Where(b => b.BatchId == batchId)
                     .ExecuteUpdateAsync(s => s
                         .SetProperty(b => b.FundingOpenAt, f.Clock.GetUtcNow().AddMinutes(-5))
-                        .SetProperty(b => b.FundingDeadline, f.Clock.GetUtcNow().AddSeconds(-1)));
+                        .SetProperty(b => b.FundingDeadline, f.Clock.GetUtcNow().AddSeconds(-1))
+                        .SetProperty(b => b.ExpectedReceiptDate, receiptAfterClose));
             await using var scope = f.Factory.Services.CreateAsyncScope();
             var outcome = await scope.ServiceProvider.GetRequiredService<Features.Funding.FundingCloseService>().CloseBatchAsync(batchId, CancellationToken.None);
             Assert.Equal("CapitalClosed", outcome?.Outcome);
         }
 
         return new V2BatchCtx(farmer, code, batchId, supA, supB, perCrab, termsVersion);
+    }
+
+    [Fact]
+    public async Task Procurement_deadline_extension_is_anchored_and_single_use()
+    {
+        var ctx = await OpenV2BatchAsync();
+        using var client = ctx.Farmer.Client(f);
+        using var admin = f.Admin();
+        var preview = await Br15Fixture.Body(await client.GetAsync($"/api/batches/{ctx.Code}/sourcing-preview"));
+        var po = preview.GetProperty("existingPoNo").GetString();
+        var due = preview.GetProperty("initialDeliveryDueAt").GetDateTimeOffset();
+        var original = f.Clock.GetUtcNow();
+        try
+        {
+            f.Clock.SetUtcNow(due.AddHours(1));
+            var req = new { kind = "Extend", reason = "Xe giao trễ do ngập đường", version = 0 };
+            var version = (await Br15Fixture.Body(await Br15Fixture.PostJson(client, $"/api/procurement-orders/{po}/cases", req))).GetInt32();
+            var result = await Br15Fixture.Body(await Br15Fixture.PostJson(admin, $"/api/admin/procurement-cases/{po}/decisions",
+                new { action = "Approve", version, reason = "Đã xác minh vựa có thể giao" }));
+            await using var db = f.OpenDb();
+            var row = await db.ProcurementOrders.AsNoTracking().SingleAsync(p => p.PoNo == po);
+            Assert.Equal(due.AddDays(3), row.InitialDeliveryDueAt);
+            Assert.NotNull(row.ExtensionApprovedAt);
+            var again = await Br15Fixture.PostJson(client, $"/api/procurement-orders/{po}/cases",
+                new { req.kind, req.reason, version = result.GetInt32() });
+            Assert.Equal("sourcing.extension_already_used", await Br15Fixture.ErrorCode(again));
+        }
+        finally { f.Clock.SetUtcNow(original); }
     }
 
     private async Task<long> AcceptPoScheduleAsync(string poNo, bool checkIn = true)

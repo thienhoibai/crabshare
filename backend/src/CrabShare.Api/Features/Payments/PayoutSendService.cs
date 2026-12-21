@@ -58,6 +58,9 @@ public sealed class PayoutSendService(AppDbContext db, IAuditLog audit, TimeProv
             if (instruction.InstructionType == "Disbursement")
             {
                 var batch = instruction.BatchAccount.Batch;
+                if (await db.ProcurementOrders.AnyAsync(po => po.BatchId == batch.BatchId &&
+                    (po.ProcurementCaseStatus == "Reconciliation" || po.ProcurementCaseStatus == "ManualReview" || po.ProcurementCaseStatus == "Closed"), ct))
+                    throw new BusinessRuleException("payment.procurement_stopped", "Lô đang đối soát dừng mua nguồn.");
                 if (batch.LiquidationStartedAt is not null || batch.Status == "Liquidating")
                     throw new BusinessRuleException("payment.batch_liquidating",
                         "Lô đã chuyển thanh lý sớm; không gửi lệnh giải ngân thường chưa chuyển.");
@@ -286,6 +289,34 @@ public sealed class PayoutSendService(AppDbContext db, IAuditLog audit, TimeProv
     /// <summary>Việc theo sau khi trung gian xác nhận đã chi: khoản góp của lô huỷ sang Refunded, đóng quyết toán và Lô.</summary>
     private async Task AfterPaidAsync(PaymentInstruction instruction, DateTimeOffset now, CancellationToken ct)
     {
+        if (instruction.InstructionType == "Refund" && instruction.BatchAccount.Batch.Status == "Cancelled" &&
+            await db.ProcurementOrders.AnyAsync(po => po.BatchId == instruction.BatchAccount.BatchId && po.ProcurementCaseStatus == "Closed", ct))
+        {
+            var paid = await db.PaymentRequests.Where(r => r.BatchAccountId == instruction.BatchAccountId &&
+                r.ContributionId == instruction.ContributionId && r.OrderId == instruction.OrderId && r.Status == "Paid" &&
+                (r.Purpose == "Contribution" || r.Purpose == "PreOrderDeposit" || r.Purpose == "OfftakeDeposit")).SumAsync(r => r.Amount, ct);
+            // AfterPaid can run before the current instruction is flushed.
+            var refunded = instruction.Amount + await db.PaymentInstructions.Where(i => i.BatchAccountId == instruction.BatchAccountId &&
+                i.ContributionId == instruction.ContributionId && i.OrderId == instruction.OrderId && i.InstructionType == "Refund" &&
+                i.Status == "Succeeded" && i.PaymentRecordId != instruction.PaymentRecordId).SumAsync(i => i.Amount, ct);
+            if (paid > 0 && refunded == paid)
+            {
+                if (instruction.ContributionId is { } cid)
+                {
+                    var c = await db.Contributions.SingleAsync(x => x.ContributionId == cid, ct);
+                    c.Status = "Refunded";
+                    c.RefundedAt = c.UpdatedAt = now;
+                }
+                if (instruction.OrderId is { } oid)
+                {
+                    var o = await db.SalesOrders.SingleAsync(x => x.OrderId == oid, ct);
+                    o.Status = "Refunded";
+                    o.RefundedAt = o.UpdatedAt = now;
+                }
+                await db.SaveChangesAsync(ct);
+            }
+            return;
+        }
         // Hoàn 100% vốn của lô huỷ (TH-07) đã được trung gian xác nhận → khoản góp Refunded
         if (instruction is { InstructionType: "Refund", Contribution: { Status: "Confirmed" } contribution }
             && instruction.BatchAccount.Batch.Status == "Cancelled" && instruction.Amount == contribution.Amount)

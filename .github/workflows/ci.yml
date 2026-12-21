@@ -80,14 +80,14 @@ jobs:
       - run: dotnet test backend/CrabShare.sln -c Release --no-build --filter "Category!=Database"
 
   web:
-    name: ${{ github.event_name == 'pull_request' && 'Web (React, smoke)' || format('Web (React, shard {0}/4)', matrix.shard) }}
+    name: ${{ github.event_name == 'pull_request' && 'Web (React, smoke)' || format('Web (React, shard {0}/6)', matrix.shard) }}
     needs: changes
     if: needs.changes.outputs.web == 'true'
     runs-on: ubuntu-latest
     strategy:
       fail-fast: false
       matrix:
-        shard: ${{ fromJson(github.event_name == 'pull_request' && '[1]' || '[1, 2, 3, 4]') }}
+        shard: ${{ fromJson(github.event_name == 'pull_request' && '[1]' || '[1, 2, 3, 4, 5, 6]') }}
     defaults:
       run:
         working-directory: web
@@ -101,13 +101,25 @@ jobs:
       - run: npm ci
       - name: Build (TypeScript check) once
         if: matrix.shard == 1
+        env:
+          VITE_API_URL: http://127.0.0.1:5175
+          VITE_DEMO_TOOLS: 'true'
         run: npm run build
+      - name: Build bundle for Playwright preview
+        if: matrix.shard != 1
+        env:
+          VITE_API_URL: http://127.0.0.1:5175
+          VITE_DEMO_TOOLS: 'true'
+        run: npx vite build
+      - name: Get Playwright version
+        id: playwright-version
+        run: echo "version=$(node -p "require('./node_modules/@playwright/test/package.json').version")" >> "$GITHUB_OUTPUT"
       - name: Cache Playwright browsers
         id: playwright-cache
         uses: actions/cache@v4
         with:
           path: ~/.cache/ms-playwright
-          key: playwright-${{ runner.os }}-${{ hashFiles('web/package-lock.json') }}
+          key: playwright-${{ runner.os }}-${{ steps.playwright-version.outputs.version }}
       - name: Install Playwright browsers
         if: steps.playwright-cache.outputs.cache-hit != 'true'
         run: npx playwright install --with-deps chromium
@@ -119,7 +131,7 @@ jobs:
         run: npm run test:kyc:smoke
       - name: Run Playwright full suite
         if: github.event_name != 'pull_request'
-        run: npm run test:kyc -- --shard=${{ matrix.shard }}/4
+        run: npm run test:kyc -- --shard=${{ matrix.shard }}/6
 
   mobile:
     name: Mobile (Flutter)

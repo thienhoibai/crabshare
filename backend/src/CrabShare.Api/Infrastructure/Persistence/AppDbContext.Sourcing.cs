@@ -21,6 +21,10 @@ public partial class AppDbContext
     public DbSet<HoldingOperation> HoldingOperations => Set<HoldingOperation>();
     public DbSet<HoldingScheduleChange> HoldingScheduleChanges => Set<HoldingScheduleChange>();
     public DbSet<BoxAssignment> BoxAssignments => Set<BoxAssignment>();
+    public DbSet<ProcurementTermsHistory> ProcurementTermsHistories => Set<ProcurementTermsHistory>();
+    public DbSet<OperatorCreationRestriction> OperatorCreationRestrictions => Set<OperatorCreationRestriction>();
+    public DbSet<ProcurementIdempotency> ProcurementIdempotencies => Set<ProcurementIdempotency>();
+    public DbSet<ProcurementRefundObligation> ProcurementRefundObligations => Set<ProcurementRefundObligation>();
 
     private static void ConfigureSourcing(ModelBuilder model)
     {

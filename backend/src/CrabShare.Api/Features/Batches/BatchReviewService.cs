@@ -73,6 +73,7 @@ public sealed class BatchReviewService(AppDbContext db, BatchService batches, IC
             var now = clock.GetUtcNow();
             if (b.Operator.Status != "Approved")
                 throw new BusinessRuleException("batch.operator_not_approved", "Hộ nuôi phải đang ở trạng thái Approved.");
+            await BatchService.RequireNewBatchAllowedAsync(db, b.OperatorId, ct);
             var cost = await batches.CostAsync(b.BatchId, ct);
             if (cost is null || cost.Status != "Submitted" ||
                 await db.StandardCostVersions.AnyAsync(v => v.BatchId == b.BatchId && v.Status == "Locked", ct))
@@ -112,6 +113,23 @@ public sealed class BatchReviewService(AppDbContext db, BatchService batches, IC
                 // BR-188, BR-218: tỷ lệ phí và mức góp tối thiểu cố định theo Lô từ lúc Lô mở gọi vốn.
                 b.PlatformFeeRatePct = await parameters.GetAsync(ParamKeys.PlatformFeeRatePct, b.FundingOpenAt, ct);
                 b.MinContribution = await parameters.GetVndAsync(ParamKeys.MinContributionVnd, b.FundingOpenAt, ct);
+                if (b.IsSingleSupplierV2())
+                {
+                    var policy = await parameters.SnapshotAsync(ct: ct);
+                    b.ProcPolicyVersion = 1;
+                    b.ProcScheduleHours = (int)policy.GetValueOrDefault(ParamKeys.ProcurementScheduleHours, 48m);
+                    b.ProcDeliveryDays = (int)policy.GetValueOrDefault(ParamKeys.ProcurementDeliveryDays, 7m);
+                    b.ProcExtensionDays = (int)policy.GetValueOrDefault(ParamKeys.ProcurementExtensionDays, 3m);
+                    b.ProcAdminRemindHours = (int)policy.GetValueOrDefault(ParamKeys.ProcurementAdminRemindHours, 12m);
+                    b.ProcAdminReviewHours = (int)policy.GetValueOrDefault(ParamKeys.ProcurementAdminReviewHours, 24m);
+                    b.ProcAdminFallbackHours = (int)policy.GetValueOrDefault(ParamKeys.ProcurementAdminFallbackHours, 48m);
+                    b.ProcAutoReconcileAllowed = policy.GetValueOrDefault(ParamKeys.ProcurementAutoReconcileEnabled, 0m) >= 1m;
+                    var deadlineDateVn = DateOnly.FromDateTime(deadline.ToOffset(TimeSpan.FromHours(7)).DateTime);
+                    var maxReceiptDate = deadlineDateVn.AddDays(b.ProcDeliveryDays.Value);
+                    if (req.ExpectedReceiptDate is { } expOverride && expOverride > maxReceiptDate)
+                        throw new BusinessRuleException("batch.receipt_after_procurement_due",
+                            $"Ngày nhận cua dự kiến không được vượt quá hạn giao lần đầu ({maxReceiptDate:dd/MM/yyyy}).");
+                }
                 b.Status = "Funding";
             }
             else

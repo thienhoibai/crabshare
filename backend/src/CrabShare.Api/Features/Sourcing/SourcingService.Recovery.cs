@@ -66,6 +66,18 @@ public sealed partial class SourcingService
                 }
                 po.UpdatedAt = now;
             }
+            if (batch.IsSingleSupplierV2() && po.InitialDeliveryDueAt is { } initialDue &&
+                !InitialProcurement.HasRealDelivery(po) && now > initialDue)
+            {
+                await ReleasePoSchedulesAsync(po, "NotRequired", "Phiếu nhận 0 con đã huỷ sau hạn giao lần đầu", now, ct);
+                po.ProcurementCaseStatus = po.ExtensionLimitAt is { } extLimit && now >= extLimit
+                    ? "Reconciliation"
+                    : "DeliveryOverdue";
+                po.ProcurementCaseAt ??= initialDue;
+                po.ProcurementReviewDueAt ??= po.ProcurementCaseAt.Value.AddHours(batch.ProcAdminReviewHours ?? 24);
+                po.CaseVersion++;
+                po.UpdatedAt = now;
+            }
             await db.SaveChangesAsync(ct);
 
             await audit.WriteAsync("goods_receipt", receipt.SupplyRecordId, "cancel",

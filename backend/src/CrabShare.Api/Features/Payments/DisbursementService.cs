@@ -58,6 +58,9 @@ public sealed class DisbursementService(AppDbContext db, ICurrentUser me, IAudit
                 throw new ForbiddenException("tranche.owner_only", "Chỉ chủ hộ nuôi mới xin giải ngân được.");
             var batch = (await LoadAsync(db.Batches.Where(b => b.BatchCode == batchCode && b.OperatorId == operatorId), ct)).SingleOrDefault()
                         ?? throw new NotFoundException("batch.not_found", "Không tìm thấy lô của hộ nuôi bạn.");
+            if (await db.ProcurementOrders.AnyAsync(p => p.BatchId == batch.BatchId &&
+                (p.ProcurementCaseStatus == "Reconciliation" || p.ProcurementCaseStatus == "ManualReview" || p.ProcurementCaseStatus == "Closed"), ct))
+                throw new BusinessRuleException("tranche.procurement_stopped", "Lô đã dừng mua nguồn để đối soát.");
             var tranche = batch.DisbursementTranches.SingleOrDefault(t => t.TrancheNo == trancheNo)
                           ?? throw new NotFoundException("tranche.not_found", $"Lô {batchCode} không có đợt giải ngân {trancheNo}.");
             var now = Now();
@@ -148,6 +151,9 @@ public sealed class DisbursementService(AppDbContext db, ICurrentUser me, IAudit
                 "SELECT 1 FROM dbo.payment_record WITH (UPDLOCK, HOLDLOCK) WHERE payment_record_id = {0}",
                 [trancheId], ct);
             var (batch, tranche) = await LoadTrancheAsync(trancheId, ct);
+            if (await db.ProcurementOrders.AnyAsync(p => p.BatchId == batch.BatchId &&
+                (p.ProcurementCaseStatus == "Reconciliation" || p.ProcurementCaseStatus == "ManualReview" || p.ProcurementCaseStatus == "Closed"), ct))
+                throw new BusinessRuleException("tranche.procurement_stopped", "Lô đã dừng mua nguồn để đối soát.");
             if (tranche.Status != "Requested")
                 throw new BusinessRuleException("tranche.not_requested", "Chỉ duyệt được đợt người nuôi đang xin giải ngân.");
             if (await db.PaymentInstructions.AsNoTracking()

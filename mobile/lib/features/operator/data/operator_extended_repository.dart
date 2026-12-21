@@ -90,6 +90,28 @@ abstract interface class OperatorExtendedRepository {
   });
   Future<ProcurementOrderItem> retryAssignPoQc(String poNo);
   Future<ProcurementOrderItem> cancelPendingReschedule(String poNo);
+  Future<int> requestProcurementCase(
+    String poNo, {
+    required String kind,
+    required String reason,
+    required int version,
+    int? supplierId,
+    int? pricePerKg,
+    String? validUntil,
+    int? evidenceId,
+    bool acceptOverrun = false,
+    bool extend = false,
+    String? idempotencyKey,
+  });
+  Future<int> supplementProcurementCase(
+    String poNo, {
+    required String action,
+    required String reason,
+    required int version,
+    int? evidenceId,
+    String? idempotencyKey,
+  });
+  Future<List<Json>> myRestrictions();
   Future<ProcurementOrderItem> reportScheduleIncident(
     String poNo, {
     required String incidentKind,
@@ -518,6 +540,65 @@ class ApiOperatorExtendedRepository implements OperatorExtendedRepository {
   Future<ProcurementOrderItem> retryAssignPoQc(String poNo) async => ProcurementOrderItem.fromJson(
     await dio.postJson('/api/procurement-orders/${Uri.encodeComponent(poNo)}/schedule/retry-assign'),
   );
+
+  @override
+  Future<int> requestProcurementCase(
+    String poNo, {
+    required String kind,
+    required String reason,
+    required int version,
+    int? supplierId,
+    int? pricePerKg,
+    String? validUntil,
+    int? evidenceId,
+    bool acceptOverrun = false,
+    bool extend = false,
+    String? idempotencyKey,
+  }) async {
+    final res = await dio.post<dynamic>(
+      '/api/procurement-orders/${Uri.encodeComponent(poNo)}/cases',
+      data: {
+        'kind': kind,
+        'reason': reason,
+        'version': version,
+        'supplierId': ?supplierId,
+        'pricePerKg': ?pricePerKg,
+        'validUntil': ?validUntil,
+        'evidenceId': ?evidenceId,
+        'acceptOverrun': acceptOverrun,
+        'extend': extend,
+        'idempotencyKey': ?idempotencyKey,
+      },
+      options: idempotencyKey == null ? null : Options(headers: {'Idempotency-Key': idempotencyKey}),
+    );
+    return (res.data as num).toInt();
+  }
+
+  @override
+  Future<int> supplementProcurementCase(
+    String poNo, {
+    required String action,
+    required String reason,
+    required int version,
+    int? evidenceId,
+    String? idempotencyKey,
+  }) async {
+    final res = await dio.post<dynamic>(
+      '/api/procurement-orders/${Uri.encodeComponent(poNo)}/cases/supplement',
+      data: {
+        'action': action,
+        'reason': reason,
+        'version': version,
+        'evidenceId': ?evidenceId,
+        'idempotencyKey': ?idempotencyKey,
+      },
+      options: idempotencyKey == null ? null : Options(headers: {'Idempotency-Key': idempotencyKey}),
+    );
+    return (res.data as num).toInt();
+  }
+
+  @override
+  Future<List<Json>> myRestrictions() async => await dio.getList('/api/operators/me/restrictions');
 
   @override
   Future<ProcurementOrderItem> cancelPendingReschedule(String poNo) async => ProcurementOrderItem.fromJson(

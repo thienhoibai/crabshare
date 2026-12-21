@@ -74,6 +74,12 @@ function SubmitStep({ batch, onBack }: { batch: BatchResponse; onBack: () => voi
     { ownerType: 'Operator' },
     { retry: false },
   )
+  const restrictions = useGet<{ restrictionId: number; status: string; reason: string; batchCode: string }[]>(
+    '/api/operators/me/restrictions',
+    undefined,
+    { retry: false },
+  )
+  const activeRestriction = restrictions.data?.find((r) => r.status === 'Active')
   const submit = useMutation<BatchResponse, unknown, SubmitBatchRequest | undefined>({
     mutationFn: async (body) => (await http.post<BatchResponse>(`${base}/submit`, body ?? undefined)).data,
     onSuccess: () => {
@@ -182,6 +188,11 @@ function SubmitStep({ batch, onBack }: { batch: BatchResponse; onBack: () => voi
     <div className="bf-submit-layout">
       <div className="bf-submit-side">
         {conflictNote && <OpNote tone="warn">{conflictNote}</OpNote>}
+        {activeRestriction && (
+          <OpNote tone="danger">
+            Trại đang bị tạm khoá tạo lô mới (lô {activeRestriction.batchCode}): {activeRestriction.reason}. Lô hiện tại vẫn vận hành bình thường; liên hệ Admin để xem xét mở lại.
+          </OpNote>
+        )}
         {payout.isSuccess && !payoutReady && (
           <OpNote tone="danger">
             Cần tài khoản ngân hàng nhận tiền khớp tên hộ nuôi trước khi gửi duyệt.{' '}
@@ -264,6 +275,12 @@ export default function OperatorBatchForm() {
     code ? `/api/operators/me/batches/${encodeURIComponent(code)}` : null,
   )
   const operator = useGet<OperatorResponse>(code ? null : '/api/operators/me', undefined, { retry: false })
+  const createRestrictions = useGet<{ restrictionId: number; status: string; reason: string; batchCode: string }[]>(
+    code ? null : '/api/operators/me/restrictions',
+    undefined,
+    { retry: false },
+  )
+  const createActiveRestriction = createRestrictions.data?.find((r) => r.status === 'Active')
   const step: WizardStep = !code ? 'setup' : normalizeLegacyBatchStep(params.get('step') ?? params.get('buoc'))
   const go = (next: WizardStep) => {
     if (code) setParams({ step: next }, { replace: true })
@@ -315,6 +332,11 @@ export default function OperatorBatchForm() {
     return (
       <div className="bf-page">
         <div className="bf-header">{heading}<StepNav step={step} canJump={false} /></div>
+        {createActiveRestriction && (
+          <OpNote tone="danger">
+            Trại đang bị tạm khoá tạo lô mới (lô {createActiveRestriction.batchCode}): {createActiveRestriction.reason}. Lô đang chạy vẫn vận hành bình thường; liên hệ Admin để xem xét mở lại.
+          </OpNote>
+        )}
         <BatchTermsForm
           batch={null}
           operatorName={op?.legalName ?? null}
