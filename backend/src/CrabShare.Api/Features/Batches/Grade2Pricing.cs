@@ -23,31 +23,28 @@ public static class Grade2Pricing
             throw new BusinessRuleException("batch.grade2_discount_out_of_range", $"Mức giảm giá cua loại 2 phải từ {min:0.##}% đến {max:0.##}%.");
     }
 
+    /// <summary>Dòng chào giá dùng để tính cho một khoảng cân; null khi Lô không bán khoảng cân đó.</summary>
+    public static T? OfferFor<T>(string? size, IEnumerable<T> offers, Func<T, string> sizeOf, Func<T, decimal> priceOf) where T : class
+    {
+        var byPrice = offers.OrderBy(priceOf).ToList();
+        if (size == GradeLabels.Out) return byPrice.Where(o => sizeOf(o) == GradeLabels.Out).FirstOrDefault();
+        var sized = byPrice.Where(o => sizeOf(o) != GradeLabels.Out).OrderBy(o => GradeLabels.SizeRank(sizeOf(o))).ToList();
+        var rank = GradeLabels.SizeRank(size);
+        var near = sized.Where(o => GradeLabels.SizeRank(sizeOf(o)) <= rank).ToList();
+        if (near.Count == 0) return sized.FirstOrDefault();
+        var best = GradeLabels.SizeRank(sizeOf(near[^1]));
+        return near.First(o => GradeLabels.SizeRank(sizeOf(o)) == best);
+    }
+
     /// <summary>
     /// Giá 1 kg của con cua dưới chuẩn. Cua ngoài quy cách mà Đạt thì theo giá chào ngoài quy cách, không giảm.
     /// Lô không chào giá khoảng cân đó thì lấy khoảng nhỏ hơn gần nhất có giá, không có nữa thì lấy khoảng nhỏ nhất.
     /// </summary>
     public static long? PricePerKg(string? size, string? grade, IReadOnlyCollection<(string Size, decimal Price)> offers, decimal discountPct)
     {
-        decimal? pass = null;
-        if (size == GradeLabels.Out)
-        {
-            var outOffers = offers.Where(o => o.Size == GradeLabels.Out).ToList();
-            if (outOffers.Count > 0) pass = outOffers.Min(o => o.Price);
-        }
-        else
-        {
-            var rank = GradeLabels.SizeRank(size);
-            var sized = offers.Where(o => o.Size != GradeLabels.Out).OrderBy(o => GradeLabels.SizeRank(o.Size)).ThenBy(o => o.Price).ToList();
-            var near = sized.Where(o => GradeLabels.SizeRank(o.Size) <= rank).ToList();
-            if (near.Count > 0)
-            {
-                var best = GradeLabels.SizeRank(near[^1].Size);
-                pass = near.First(o => GradeLabels.SizeRank(o.Size) == best).Price;
-            }
-            else if (sized.Count > 0) pass = sized[0].Price;
-        }
-        if (pass is not { } price) return null;
+        var pass = OfferFor(size, offers.Select(o => Tuple.Create(o.Size, o.Price)), o => o.Item1, o => o.Item2);
+        if (pass is not { } offer) return null;
+        var price = offer.Item2;
         return (long)decimal.Round(grade == GradeLabels.Below ? price * (100m - discountPct) / 100m : price, 0, MidpointRounding.AwayFromZero);
     }
 }

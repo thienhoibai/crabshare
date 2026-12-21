@@ -7,6 +7,7 @@ using CrabShare.Api.Common.Parameters;
 using CrabShare.Api.Features.Alerts;
 using CrabShare.Api.Features.Batches;
 using CrabShare.Api.Features.Payments;
+using CrabShare.Api.Features.Grading;
 using CrabShare.Api.Features.Sales;
 using CrabShare.Api.Infrastructure.Email;
 using CrabShare.Api.Infrastructure.Persistence;
@@ -53,7 +54,7 @@ public sealed partial class DeliveryService(AppDbContext db, ICurrentUser me, Ti
                 t.Lines.Select(l =>
                 {
                     var c = counts.FirstOrDefault(x => x.TrancheId == t.DeliveryRecordId && x.LineId == l.LineId);
-                    return new TrancheLineStatus(l.LineId, lines[l.LineId].Spec.SpecCode, l.ConvertedCrabs, c?.Count ?? 0, c?.Subs ?? 0, lines[l.LineId].PricePerKg);
+                    return new TrancheLineStatus(l.LineId, Wholesale.LineCode(lines[l.LineId].Spec.SpecCode, lines[l.LineId].MinGradeCode), l.ConvertedCrabs, c?.Count ?? 0, c?.Subs ?? 0, lines[l.LineId].PricePerKg);
                 }).ToList(), ship?.ShipmentNo, ship?.Status, o.PlacedAt, o.DeliveryDistanceKm, DeliveryRange.RadiusOf(batch),
                 o.OutsideRadius, o.DeliveryTerms, (long?)t.DeliveryFee, (long?)o.DeliveryFeeTotal, (long)(o.EstimatedValue ?? o.TotalAmount), (long?)o.DepositAmount, t.PromisedAt, t.ProposedAt, t.ScheduleReason, t.ScheduleVersion, o.BackupRecipientPhone, o.DeliveryBasisJson == null ? null : System.Text.Json.JsonSerializer.Deserialize<CrabShare.Api.Features.Sales.DeliveryBasis>(o.DeliveryBasisJson));
         }).ToList();
@@ -531,14 +532,14 @@ public sealed partial class DeliveryService(AppDbContext db, ICurrentUser me, Ti
                       orderby a.AllocatedAt
                       select new AllocationResponse(c.CrabCode, o.OrderNo, o.OrderType,
                           a.TrancheId == null ? null : (int?)db.DeliveryTranches.Where(t => t.DeliveryRecordId == a.TrancheId).Select(t => (int)t.Seq).First(),
-                          a.LineId == null ? null : db.SalesOrderLines.Where(l => l.SalesRecordId == a.LineId).Select(l => l.Spec.SpecCode).First(),
+                          a.LineId == null ? null : db.SalesOrderLines.Where(l => l.SalesRecordId == a.LineId).Select(l => l.MinGradeCode == GradeLabels.Below ? l.Spec.SpecCode.Replace("-G1", "-BELOW") : l.Spec.SpecCode).First(),
                           a.CrabSpecId == null ? null : db.ProductSpecifications.Where(s => s.OfferRecordId == a.CrabSpecId).Select(s => s.SpecCode).First(),
                           a.IsSubstitution, a.Status, a.AllocatedAt, a.ReleasedAt, a.ReleaseReason)).Take(2000).ToListAsync(ct);
     }
 
     private async Task<ShipmentResponse> ShipmentResponseAsync(Shipment s, SalesOrder order, CancellationToken ct)
     {
-        var specs = await db.SalesOrderLines.Where(l => l.OrderId == order.OrderId).Select(l => new { LineId = l.SalesRecordId, l.Spec.SpecCode })
+        var specs = await db.SalesOrderLines.Where(l => l.OrderId == order.OrderId).Select(l => new { LineId = l.SalesRecordId, SpecCode = Wholesale.LineCode(l.Spec.SpecCode, l.MinGradeCode) })
             .ToDictionaryAsync(l => l.LineId, l => l.SpecCode, ct);
         var seq = await db.DeliveryTranches.Where(t => t.DeliveryRecordId == s.TrancheId).Select(t => (int)t.Seq).SingleAsync(ct);
         var a = await db.DeliveryAcceptances.AsNoTracking().SingleOrDefaultAsync(x => x.ShipmentId == s.DeliveryRecordId, ct);

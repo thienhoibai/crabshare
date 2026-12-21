@@ -758,6 +758,101 @@ public sealed class DeliveryTests(Br15Fixture f) : IClassFixture<Br15Fixture>
     }
 
     [Fact]
+    public async Task Wholesale_buyer_orders_the_surplus_at_the_locked_price_pays_the_deposit_and_receives_it()
+    {
+        var s = await OrderAsync(("FAT-M-G1", 10));
+        await using (var db = f.OpenDb()) // Lô không có bên cam kết thu mua thì cua dư mới tự lên trang bán
+            await db.Batches.Where(b => b.BatchId == s.Batch.BatchId).ExecuteUpdateAsync(u => u.SetProperty(b => b.OfftakeBuyerPartyId, (long?)null));
+        var codes = await ReceiveAsync(s.Batch, 14);
+        for (var i = 0; i < 13; i++) await GradeAsync(s, codes[i], i < 12 ? LGrade1 : Below);
+        async Task<JsonElement?> LotAsync(HttpClient client)
+            => (await Br15Fixture.Body(await client.GetAsync("/api/wholesale"))).EnumerateArray().Where(l => l.GetProperty("batchCode").GetString() == s.Batch.Code)
+                .Select(l => (JsonElement?)l).SingleOrDefault();
+        var restaurant = await Br15Scenario.CustomerAsync(f);
+        using var buyer = restaurant.Client(f);
+        Assert.Null(await LotAsync(buyer)); // còn 1 con chưa phân hạng
+        await GradeAsync(s, codes[13], Below);
+
+        // 12 con Đạt và 2 con loại 2, giá theo Lô: 450.000 đ/kg, loại 2 giảm 15 %.
+        var lot = Assert.NotNull(await LotAsync(buyer));
+        Assert.Equal(14, lot.GetProperty("available").GetInt32());
+        Assert.Equal(new[] { ("FAT-L-G1", 12, 450_000L), ("FAT-L-BELOW", 2, 382_500L) }, lot.GetProperty("items").EnumerateArray()
+            .Select(i => (i.GetProperty("specCode").GetString()!, i.GetProperty("available").GetInt32(), i.GetProperty("pricePerKg").GetInt64())));
+
+        var receiveAt = DateTimeOffset.UtcNow.AddHours(8);
+        Task<HttpResponseMessage> Order(HttpClient client, long siteId, int good, int below, DateTimeOffset? at = null) => Br15Fixture.PostJson(client, "/api/wholesale/orders", new
+        {
+            batchCode = s.Batch.Code, deliverySiteId = siteId, receiveAt = at ?? receiveAt,
+            lines = new[] { (Code: "FAT-L-G1", Crabs: good), (Code: "FAT-L-BELOW", Crabs: below) }.Where(l => l.Crabs > 0).Select(l => new { specCode = l.Code, crabs = l.Crabs }).ToArray(),
+        });
+        Assert.Equal("wholesale.quantity", await Br15Fixture.ErrorCode(await Order(buyer, restaurant.SiteId, 5, 0)));  // dưới mức tối thiểu
+        Assert.Equal("wholesale.quantity", await Br15Fixture.ErrorCode(await Order(buyer, restaurant.SiteId, 10, 0))); // để lại 4 con lẻ
+        Assert.Equal("wholesale.exceeds_stock", await Br15Fixture.ErrorCode(await Order(buyer, restaurant.SiteId, 13, 0)));
+        Assert.Equal("wholesale.receive_time", await Br15Fixture.ErrorCode(await Order(buyer, restaurant.SiteId, 12, 2, DateTimeOffset.UtcNow.AddHours(4))));
+
+        // Đặt hết 14 con: cua được giữ ngay nên không còn trên trang bán; người nuôi không lập đơn tay thay được.
+        var first = await Br15Fixture.Body(await Order(buyer, restaurant.SiteId, 12, 2));
+        Assert.Equal("PendingDeposit", first.GetProperty("status").GetString());
+        Assert.True(first.GetProperty("isWholesale").GetBoolean());
+        Assert.Equal(1_972_800, first.GetProperty("estimatedValue").GetInt64());
+        Assert.Equal(394_560, first.GetProperty("depositAmount").GetInt64());
+        Assert.Null(await LotAsync(buyer));
+
+        // Huỷ khi chưa cọc, rồi đặt lại và để quá hạn giữ: cả hai lần cua đều quay lại trang bán.
+        await Br15Fixture.Body(await Br15Fixture.PostJson(buyer, $"/api/preorders/{first.GetProperty("orderNo").GetString()}/cancel", new { reason = "Đổi ý" }));
+        Assert.Equal(14, Assert.NotNull(await LotAsync(buyer)).GetProperty("available").GetInt32());
+        var second = (await Br15Fixture.Body(await Order(buyer, restaurant.SiteId, 12, 2))).GetProperty("orderNo").GetString();
+        await using (var db = f.OpenDb())
+            await db.SalesOrders.Where(o => o.OrderNo == second).ExecuteUpdateAsync(u => u.SetProperty(o => o.HoldExpiresAt, DateTimeOffset.UtcNow.AddMinutes(-1)));
+        await using (var scope = f.Factory.Services.CreateAsyncScope())
+            await scope.ServiceProvider.GetRequiredService<CrabShare.Api.Features.Sales.PreorderHoldExpiryService>().ExpireAsync(CancellationToken.None);
+        Assert.Equal(14, Assert.NotNull(await LotAsync(buyer)).GetProperty("available").GetInt32());
+        Assert.Equal("sale.surplus_listed", await Br15Fixture.ErrorCode(await Br15Fixture.PostJson(s.Farmer, $"/api/batches/{s.Batch.Code}/invoiced-sales",
+            new { saleReason = "Surplus", buyerName = "Vựa", crabCodes = new[] { codes[0] }, kg = 0.32m, pricePerKg = 500_000 })));
+
+        // Có cọc thì đơn đi tiếp luồng giao hàng và nghiệm thu như đơn bao tiêu.
+        var order = await Br15Fixture.Body(await Order(buyer, restaurant.SiteId, 12, 2));
+        var bought = s with { OrderNo = order.GetProperty("orderNo").GetString()!, Buyer = buyer };
+        await Br15Scenario.PayAsync(f, order.GetProperty("deposit").GetProperty("referenceCode").GetString()!);
+        var tranche = await TrancheAsync(bought);
+        Assert.Equal("Allocated", tranche.GetProperty("status").GetString());
+        Assert.Equal(new[] { ("FAT-L-G1", 12), ("FAT-L-BELOW", 2) }, tranche.GetProperty("lines").EnumerateArray()
+            .Select(l => (l.GetProperty("specCode").GetString()!, l.GetProperty("allocatedCrabs").GetInt32())));
+        var shipment = await Br15Fixture.Body(await Br15Fixture.PostJson(s.Farmer, $"/api/delivery-tranches/{tranche.GetProperty("trancheId").GetInt64()}/shipments",
+            new { scheduledAt = DateTimeOffset.UtcNow.AddHours(4) }));
+        var no = shipment.GetProperty("shipmentNo").GetString()!;
+        await Br15Fixture.Body(await Br15Fixture.PostJson(s.Farmer, $"/api/shipments/{no}/dispatch", new { lines = Lines(tranche, (3.84m, null), (0.64m, null)) }));
+        var ids = tranche.GetProperty("lines").EnumerateArray().Select(l => l.GetProperty("lineId").GetInt64()).ToArray();
+        var submitted = await Br15Fixture.Body(await Br15Fixture.PostJson(buyer, $"/api/shipments/{no}/buyer-receipt", new { receipt = new { lines = new[]
+        {
+            new { lineId = ids[0], receivedCrabs = 12, receivedKg = 3.84m, acceptedCrabs = 12, acceptedKg = 3.84m, grossKg = 3.94m, tareKg = 0.10m },
+            new { lineId = ids[1], receivedCrabs = 2, receivedKg = 0.64m, acceptedCrabs = 2, acceptedKg = 0.64m, grossKg = 0.74m, tareKg = 0.10m },
+        } } }));
+        var review = submitted.GetProperty("reviews").EnumerateArray().Single(r => r.GetProperty("stage").GetString() == "Receipt");
+        await Br15Fixture.Body(await Br15Fixture.PostJson(s.Farmer, $"/api/shipments/{no}/buyer-receipt/reply",
+            new { agree = true, submittedAt = review.GetProperty("submittedAt").GetDateTimeOffset() }));
+        var accepted = await Br15Fixture.Body(await buyer.PostAsync($"/api/shipments/{no}/acceptance/confirm", null));
+        Assert.Equal(1_972_800, accepted.GetProperty("acceptance").GetProperty("goodsValue").GetInt64());
+        Assert.Equal(1_578_240, accepted.GetProperty("acceptance").GetProperty("balanceDue").GetInt64());
+        using var anonymous = f.Factory.CreateClient();
+        var trace = await Br15Fixture.Body(await anonymous.GetAsync($"/api/trace/orders/{shipment.GetProperty("traceCode").GetString()}"));
+        Assert.Equal(new[] { ("FAT-L-BELOW", 2), ("FAT-L-G1", 12) }, trace.GetProperty("lines").EnumerateArray()
+            .Select(l => (l.GetProperty("specCode").GetString()!, l.GetProperty("crabs").GetInt32())));
+    }
+
+    [Theory]
+    [InlineData(18, 18, true)]
+    [InlineData(18, 15, false)] // để lại 3 con lẻ
+    [InlineData(18, 10, false)] // để lại 8 con lẻ
+    [InlineData(25, 15, true)]
+    [InlineData(25, 16, false)]
+    [InlineData(7, 7, true)]
+    [InlineData(7, 5, false)]
+    [InlineData(30, 9, false)]
+    public void Wholesale_quantity_never_leaves_an_unsellable_remainder(int available, int crabs, bool allowed)
+        => Assert.Equal(allowed, Wholesale.QuantityProblem(crabs, available, 10) is null);
+
+    [Fact]
     public async Task Final_order_waits_for_the_sale_window_respects_the_floor_and_a_declined_one_opens_surplus_sale()
     {
         var s = await OrderAsync(("FAT-M-G1", 10));

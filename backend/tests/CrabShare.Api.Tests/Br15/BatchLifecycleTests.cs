@@ -1194,31 +1194,20 @@ public sealed class BatchLifecycleTests(Br15Fixture f) : IClassFixture<Br15Fixtu
             Assert.False(alloc.IsSubstitution); // chỉ còn hạng Đạt: cua đạt vào đúng quy cách của dòng, không phải thay thế
         }
 
-        // 6) Bán sỉ trực tiếp phần dư (Surplus) không cần OfftakeBuyer / FinalOrder: dưới sàn 340.000 cần biểu quyết, từ 340.000 trở lên cho bán ngay!
-        var belowFloor = await Br15Fixture.PostJson(farmerClient, $"/api/batches/{code}/invoiced-sales", new
-        {
-            saleReason = "Surplus",
-            buyerName = "Nhà hàng Hải Sản Cà Mau",
-            crabCodes = new[] { crabCodes[3] },
-            kg = 0.32m,
-            pricePerKg = 300_000L,
-        });
-        Assert.Equal(HttpStatusCode.UnprocessableEntity, belowFloor.StatusCode);
-        Assert.Equal("sale.below_floor_needs_vote", await Br15Fixture.ErrorCode(belowFloor));
-
-        var atOrAboveFloor = await Br15Fixture.Body(await Br15Fixture.PostJson(farmerClient, $"/api/batches/{code}/invoiced-sales", new
+        // 6) Phần dư tự lên trang mua sỉ theo giá đã khoá; người nuôi không tự gõ tên khách và giá để bán, dù giá cao hơn giá sàn.
+        var typedByHand = await Br15Fixture.PostJson(farmerClient, $"/api/batches/{code}/invoiced-sales", new
         {
             saleReason = "Surplus",
             buyerName = "Nhà hàng Hải Sản Cà Mau",
             crabCodes = new[] { crabCodes[3] },
             kg = 0.32m,
             pricePerKg = 350_000L,
-        }));
-        Assert.Equal("PendingPayment", atOrAboveFloor.GetProperty("status").GetString());
-        Assert.Equal(112_000L, atOrAboveFloor.GetProperty("totalAmount").GetInt64());
-        await Br15Scenario.PayAsync(f, atOrAboveFloor.GetProperty("payment").GetProperty("referenceCode").GetString()!);
-        var completedSale = await Br15Fixture.Body(await farmerClient.GetAsync($"/api/direct-sales/{atOrAboveFloor.GetProperty("orderNo").GetString()}"));
-        Assert.Equal("Completed", completedSale.GetProperty("status").GetString());
+        });
+        Assert.Equal("sale.surplus_listed", await Br15Fixture.ErrorCode(typedByHand));
+        using var customerClient = (await Br15Scenario.CustomerAsync(f)).Client(f);
+        var listed = (await Br15Fixture.Body(await customerClient.GetAsync("/api/wholesale"))).EnumerateArray()
+            .Single(l => l.GetProperty("batchCode").GetString() == code);
+        Assert.Equal(2, listed.GetProperty("available").GetInt32()); // 1 con Đạt dư và 1 con loại 2
     }
 
     [Fact]

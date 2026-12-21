@@ -96,7 +96,7 @@ export const inReturnWindow = (s: ShipmentResponse) =>
   s.status === 'Accepted' && !!s.returnWindowEndsAt && Date.parse(s.returnWindowEndsAt) > Date.now()
 
 /** Đơn của tôi, mới nhất trước (GET /api/preorders, tối đa 100 đơn mỗi trang). Người vừa là nhà đầu tư vừa là khách
-    thì cổng nhà đầu tư chỉ hiện đơn bao tiêu, cổng khách hàng chỉ hiện đơn mua trực tiếp. */
+    thì cổng nhà đầu tư chỉ hiện đơn bao tiêu, cổng khách hàng chỉ hiện đơn mua sỉ và mua trực tiếp. */
 export function useMyOrders(page = 1) {
   const investor = useAuthStore((s) => !!s.user?.roles.includes('Investor'))
   const kind = inInvestorPortal() ? 'Offtake' : investor ? 'Direct' : undefined

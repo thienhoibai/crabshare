@@ -11,6 +11,7 @@ public static class ParamKeys
     public const string MinContributionVnd = "MinContributionVnd";
     public const string ContributionHoldMinutes = "ContributionHoldMinutes";
     public const string OrderHoldMinutes = "OrderHoldMinutes";
+    public const string WholesaleHoldMinutes = "WholesaleHoldMinutes";
     public const string DepositRatePct = "DepositRatePct";
     public const string MinOrderCrabs = "MinOrderCrabs";
     public const string MinPreorderRatioPct = "MinPreorderRatioPct";
@@ -82,6 +83,7 @@ public static class ParamKeys
         QcScheduleBusinessEndHourVn,
         QcOnSiteRegionFilterEnabled,
         FeedUnitPriceHardMaxVnd,
+        WholesaleHoldMinutes,
         SaleDays,
         InvestorSaleDays,
         LiquidationExtensionHours,
@@ -98,6 +100,7 @@ public static class ParamKeys
         [MinContributionVnd] = (1, 10_000_000_000, "Mức góp tối thiểu (đồng)"),
         [ContributionHoldMinutes] = (1, 1440, "Thời gian giữ chỗ góp vốn (phút)"),
         [OrderHoldMinutes] = (1, 1440, "Thời gian giữ đơn chờ cọc (phút)"),
+        [WholesaleHoldMinutes] = (1, 1440, "Thời gian giữ cua chờ khách mua sỉ chuyển cọc (phút)"),
         [DepositRatePct] = (1, 100, "Tỷ lệ cọc (%)"),
         [MinOrderCrabs] = (1, 100_000, "Số con quy đổi tối thiểu mỗi đơn"),
         [MinPreorderRatioPct] = (0, 100, "Tỷ lệ đặt trước tối thiểu để mở Lô (%)"),

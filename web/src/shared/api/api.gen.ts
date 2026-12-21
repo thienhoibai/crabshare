@@ -2621,6 +2621,7 @@ export interface PreorderResponse {
   cancellationDepositLoss?: number | null
   resalePaymentStatus?: string | null
   wrongDepositReceived?: number | null
+  isWholesale?: boolean
 }
 
 export interface ProcurementOrderRequest {
@@ -4234,6 +4235,41 @@ export interface WeighedCrab {
   weightG: number | null
   measuredAt: string | null
   source: string
+}
+
+export interface WholesaleItem {
+  specCode: string
+  specName: string
+  size: string
+  isGrade2: boolean
+  available: number
+  averageWeightG: number
+  pricePerKg: number
+}
+
+export interface WholesaleLot {
+  batchCode: string
+  title: string
+  crabType: string
+  available: number
+  minOrderCrabs: number
+  depositRatePct: number
+  holdMinutes: number
+  earliestReceiveAt: string
+  items: WholesaleItem[]
+}
+
+export interface WholesaleOrderLine {
+  specCode: string
+  crabs?: number
+}
+
+export interface WholesaleOrderRequest {
+  batchCode: string
+  lines: WholesaleOrderLine[]
+  deliverySiteId?: number
+  receiveAt?: string
+  acceptFreshnessRisk?: boolean
 }
 
 export interface WifiOutcome {

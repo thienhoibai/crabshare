@@ -18,15 +18,13 @@ export type SaleReason = 'LowGrade' | 'ForfeitResale' | 'Surplus'
 const round3 = (n: number) => Math.round(n * 1000) / 1000
 
 /** Lập đơn có hoá đơn. Chỉ lý do đang áp dụng được mới chọn được; lý do đầu tiên áp dụng được chọn sẵn. */
-export function InvoicedSaleDialog({ code, crabs, forfeitedOrders, surplusBlocked, surplusFloor, onClose }: {
+export function InvoicedSaleDialog({ code, crabs, forfeitedOrders, surplusBlocked, onClose }: {
   code: string
   crabs: SellableCrab[]
   /** Mã các đơn đặt trước đã mất cọc của Lô. */
   forfeitedOrders: string[]
   /** Vì sao chưa bán phần dư được (một cụm ngắn); null khi bán được. */
   surplusBlocked: string | null
-  /** Giá thấp nhất khi bán phần dư mà chưa biểu quyết; 0 là không áp dụng. */
-  surplusFloor: number
   onClose: () => void
 }) {
   const substandard = crabs.filter((c) => c.isSubstandard)
@@ -52,8 +50,7 @@ export function InvoicedSaleDialog({ code, crabs, forfeitedOrders, surplusBlocke
   const total = fixed
     ? Math.round(chosen.reduce((n, c) => n + ((c.weightG ?? 0) / 1000) * (c.fixedPricePerKg ?? 0), 0))
     : weighed * (price ?? 0)
-  const below = reason === 'Surplus' && price !== null && price < surplusFloor
-  const valid = !!reason && !below && chosen.length > 0 && buyerName.trim().length >= 2 && unweighed === 0 && total > 0
+  const valid = !!reason && chosen.length > 0 && buyerName.trim().length >= 2 && unweighed === 0 && total > 0
     && (reason !== 'ForfeitResale' || !!source)
   const toggle = (crabCode: string, on: boolean) => setPicked(on ? [...picked, crabCode] : picked.filter((c) => c !== crabCode))
 
@@ -116,12 +113,7 @@ export function InvoicedSaleDialog({ code, crabs, forfeitedOrders, surplusBlocke
           <Field label="Giá mỗi kg" hint="Giá cua Đạt cùng khoảng cân trừ mức giảm của Lô. Muốn bán rẻ hơn thì mở biểu quyết ở mục Giải ngân và quyết toán">
             <Input value={weighed > 0 ? formatVnd(Math.round(total / weighed)) : '—'} readOnly />
           </Field>
-        ) : <Field
-          label="Giá mỗi kg"
-          required
-          error={below ? `Dưới giá sàn ${formatVnd(surplusFloor)} thì cần nhà đầu tư biểu quyết trước, mở ở mục Giải ngân và quyết toán` : undefined}
-          hint={reason === 'Surplus' && surplusFloor > 0 ? `Giá sàn ${formatVnd(surplusFloor)}` : undefined}
-        >
+        ) : <Field label="Giá mỗi kg" required>
           <MoneyInput value={price} onChange={setPrice} />
         </Field>}
       </div>
