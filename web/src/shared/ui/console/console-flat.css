@@ -69,9 +69,9 @@ html:has(.o2) .op-tabs { width: 100%; gap: 20px; padding: 0; border: 0; border-b
 html:has(.o2) .op-tabs > :is(button, a) { padding: 10px 0; border-radius: 0; border-bottom: 2px solid transparent; }
 html:has(.o2) .op-tabs > :is(.is-on, .is-on:hover) { background: none; color: var(--fg); border-bottom-color: var(--accent); }
 html:has(.o2) .op-toolbar > .op-tabs { flex: 1 1 520px; width: auto; min-width: 0; }
-/* Tab gắn ở tiêu đề OpPanel (vd: 24 giờ / 7 ngày / 30 ngày): không chiếm hết chiều ngang làm tiêu đề xuống dòng */
-html:has(.o2) .op-panel__head .op-tabs { width: auto; flex: none; gap: 16px; border-bottom: 0; }
-html:has(.o2) .op-panel__head .op-tabs > :is(button, a) { padding: 6px 0; white-space: nowrap; }
+/* Tab gắn ở tiêu đề OpPanel (vd: 24 giờ / 7 ngày / 30 ngày): ghi đè display:grid của .op-panel__head > div để xếp ngang gọn */
+html:has(.o2) .op-panel__head > .op-tabs { display: inline-flex; flex-direction: row; flex-wrap: nowrap; align-items: center; width: auto; flex: none; gap: 16px; border-bottom: 0; }
+html:has(.o2) .op-panel__head > .op-tabs > :is(button, a) { padding: 6px 0; white-space: nowrap; }
 html:has(.o2) .op-tabs i { border-radius: 6px; background: var(--surface-2); color: var(--fg); }
 
 /* ---------- trạng thái: chỉ cảnh báo và lỗi mới có nền màu ---------- */
@@ -129,7 +129,7 @@ html:has(.o2) .op-toast {
   background: var(--surface);
   color: var(--fg);
   border: 1px solid var(--cs-line-strong);
-  box-shadow: 0 8px 20px -10px rgba(23, 33, 29, 0.18);
+  box-shadow: 0 6px 16px -8px rgba(23, 33, 29, 0.16);
 }
 html:has(.o2) .op-toast.is-danger { --tone: var(--cs-danger-ink); }
 html:has(.o2) .op-toast.is-info { --tone: var(--cs-info-ink); }
@@ -140,7 +140,7 @@ html:has(.o2) .op-toast__close:hover { color: var(--fg); background: var(--input
 html:has(.o2) .cs-acct__trigger { border-radius: 8px; transition: border-color var(--dur-fast) var(--ease-out), background-color var(--dur-fast) var(--ease-out); }
 html:has(.o2) .cs-acct__trigger:hover,
 html:has(.o2) .cs-acct__trigger[aria-expanded='true'] { border-color: var(--cs-line-strong); background: var(--input); box-shadow: none; }
-html:has(.o2) .cs-acct__menu { border-radius: 8px; box-shadow: 0 8px 20px -8px rgba(23, 33, 29, 0.18); }
+html:has(.o2) .cs-acct__menu { border-radius: 8px; box-shadow: 0 6px 16px -8px rgba(23, 33, 29, 0.16); }
 html:has(.o2) .cs-acct__badge { border-radius: 4px; }
 html:has(.o2) .cs-acct__item { border-radius: 6px; }
 
