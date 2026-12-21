@@ -523,9 +523,6 @@ export default function BatchContractPreview({ batch }: BatchContractPreviewProp
             <i className="cp-swatch cp-swatch--pending" /> Điền khi nhà đầu tư giữ chỗ
           </span>
         </div>
-        <button type="button" className="cp-legend__expand" onClick={() => setFullscreen(true)}>
-          <Maximize2 size={13} /> Nhấn để xem kích thước lớn
-        </button>
       </div>
 
       <div ref={trayRef} className="cp-tray">

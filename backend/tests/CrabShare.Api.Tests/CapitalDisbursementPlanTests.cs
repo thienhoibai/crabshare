@@ -82,10 +82,22 @@ public sealed class CapitalDisbursementPlanTests
         var investorView = CapitalDisbursementRuleBuilder.Build(batch, items, sourcing, policy, maskSupplierContact: true);
         Assert.Equal("", investorView.SourcingPlans[0].SupplierPhone);
         Assert.Equal(4, investorView.DisbursementRules.Count);
-        Assert.Contains(investorView.Warnings, w => w.Code == "single_wave_liquidity");
+        Assert.DoesNotContain(investorView.Warnings, w => w.Code == "single_wave_liquidity");
         Assert.Contains(investorView.Warnings, w => w.Code == "contingency_ring_fenced");
 
         var operatorView = CapitalDisbursementRuleBuilder.Build(batch, items, sourcing, policy, maskSupplierContact: false);
         Assert.Equal("0912345678", operatorView.SourcingPlans[0].SupplierPhone);
+    }
+
+    [Fact]
+    public void SpecWeightLabels_FormatRange_MatchesStep1Wording()
+    {
+        var mRule = new GradeRule { LowerBound = 250m, UpperBound = 300m, Boundary = "LowerInclusive" };
+        var xxlRule = new GradeRule { LowerBound = 400m, UpperBound = null, Boundary = "LowerInclusive" };
+
+        Assert.Equal("Từ 250 đến dưới 300 g", SpecWeightLabels.FormatRange("M", mRule, "Cua thịt size M chắc thịt"));
+        Assert.Equal("Từ 400 g trở lên", SpecWeightLabels.FormatRange("XXL", xxlRule, "Cua thịt size XXL chắc thịt"));
+        Assert.Equal("Ngoài chuẩn", SpecWeightLabels.FormatRange("OUT", null, "Cua ngoài chuẩn"));
+        Assert.Equal("Cua thịt size L chắc thịt", SpecWeightLabels.FormatRange("L", null, "Cua thịt size L chắc thịt"));
     }
 }
