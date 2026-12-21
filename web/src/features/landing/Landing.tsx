@@ -50,6 +50,46 @@ const howItWorksSteps = [
   'Sau thu hoạch, khách mua sỉ đặt cua, trại giao hàng và lô được quyết toán.',
 ] as const
 
+/** Sơ đồ phẳng: tiền và cua đi vòng qua ba bên, CrabShare ở giữa lo hợp đồng, nhật ký và quyết toán. */
+function HowDiagram() {
+  const Node = ({ x, y, title, line }: { x: number; y: number; title: string; line: string }) => (
+    <g transform={`translate(${x} ${y})`}>
+      <rect width="170" height="64" rx="6" fill="#fff" stroke="#123a2d" strokeWidth="1.5" />
+      <text x="85" y="27" textAnchor="middle" fontSize="16" fontWeight="700" fill="#123a2d">{title}</text>
+      <text x="85" y="47" textAnchor="middle" fontSize="12.5" fill="#3d5a4d">{line}</text>
+    </g>
+  )
+  return (
+    <svg className="ld-how__svg" viewBox="0 0 560 390" role="img" aria-label="Sơ đồ: nhà đầu tư góp vốn cho người nuôi, người nuôi giao cua đã phân hạng cho khách mua sỉ, tiền bán cua quay về nhà đầu tư qua quyết toán; CrabShare ở giữa">
+      <defs>
+        <marker id="ld-arrow" viewBox="0 0 10 10" refX="8" refY="5" markerWidth="7" markerHeight="7" orient="auto"><path d="M0 0 10 5 0 10z" fill="#123a2d" /></marker>
+      </defs>
+      <g transform="translate(70 0)">
+        <g fill="none" stroke="#123a2d" strokeWidth="1.6" markerEnd="url(#ld-arrow)">
+          <path d="M330 52 H375 V288" />
+          <path d="M290 322 H180" />
+          <path d="M95 288 V52 H158" />
+        </g>
+        <g fontSize="12.5" fill="#3d5a4d">
+          <text x="384" y="170">Vốn góp</text>
+          <text x="235" y="303" textAnchor="middle">Cua đã</text>
+          <text x="235" y="318" textAnchor="middle">phân hạng</text>
+          <text x="87" y="165" textAnchor="end">Tiền bán,</text>
+          <text x="87" y="182" textAnchor="end">chia khi quyết toán</text>
+        </g>
+        <Node x={160} y={20} title="Nhà đầu tư" line="Góp vốn, bao tiêu" />
+        <Node x={290} y={290} title="Người nuôi" line="Nuôi cua, ghi nhật ký" />
+        <Node x={10} y={290} title="Khách mua sỉ" line="Mua cua đã phân hạng" />
+        <g transform="translate(130 160)">
+          <rect width="210" height="70" rx="6" fill="#123a2d" />
+          <text x="105" y="31" textAnchor="middle" fontSize="17" fontWeight="700" fill="#fff">CrabShare</text>
+          <text x="105" y="52" textAnchor="middle" fontSize="11.5" fill="#cfe0d4">Hợp đồng · nhật ký · quyết toán</text>
+        </g>
+      </g>
+    </svg>
+  )
+}
+
 function HowItWorksSection() {
   return (
     <section className="ld-sec ld-how" id="cach-hoat-dong" aria-labelledby="ld-how-title">
@@ -71,14 +111,7 @@ function HowItWorksSection() {
           </div>
         </div>
         <figure className="ld-how__figure">
-          <img
-            src="/landing/hoat-dong-so-do.jpg"
-            width={935}
-            height={750}
-            alt="Sơ đồ kết nối Nhà đầu tư, Người nuôi và Khách mua sỉ qua CrabShare"
-            loading="lazy"
-            decoding="async"
-          />
+          <HowDiagram />
         </figure>
       </div>
     </section>

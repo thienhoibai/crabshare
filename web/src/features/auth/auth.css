@@ -429,7 +429,10 @@
 @media (min-width: 960px) {
   .auth-top { min-height: 76px; }
   .auth-layout { grid-template-columns: minmax(0, 1fr) minmax(420px, 520px); align-items: start; gap: clamp(32px, 6vw, 80px); padding-block: 32px 48px; }
-  .auth-aside { align-content: start; gap: 20px; }
+  .auth-layout { align-items: stretch; }
+  .auth-aside { grid-template-rows: auto minmax(220px, 1fr) auto; align-content: stretch; gap: 20px; }
+  .auth-caption { order: -1; }
+  .auth-photo { aspect-ratio: auto; min-height: 0; max-height: 560px; }
   .auth-role-hint { display: none; }
   .auth-content[data-narrow] { justify-self: end; }
 }

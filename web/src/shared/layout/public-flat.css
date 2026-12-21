@@ -21,3 +21,11 @@
 .pub-flat main [style*="gradient"] { background-image: none; }
 .pub-flat main :is(.op-cover, .op-aside) { border-radius: 6px; box-shadow: none; }
 .pub-flat main .op-aside { border: 1px solid #cfd8cb; }
+
+/* Bài đọc dài (điều khoản...): tiêu đề đậm, chữ đậm hơn một bậc để dễ đọc */
+.pub-flat .op-page--narrow article h1 { font-size: clamp(30px, 4vw, 38px); font-weight: 700; letter-spacing: -.02em; color: #0f2a20; }
+.pub-flat .op-page--narrow article h2 { margin-top: 10px; padding-top: 14px; border-top: 1px solid #cfd8cb; font-size: 20px; font-weight: 700; color: #123a2d; }
+.pub-flat .op-page--narrow article :is(p, li) { color: #15281f; font-weight: 500; line-height: 1.65; }
+.pub-flat .op-page--narrow article .rd-eyebrow { font-weight: 700; color: #1c5a45; }
+.pub-flat .op-page--narrow article .rd-muted { font-weight: 500; color: #3d5a4d; }
+.pub-flat .op-page--narrow article strong, .pub-flat .op-page--narrow article b { font-weight: 700; }

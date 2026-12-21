@@ -113,3 +113,5 @@
 .ld .ld-role h3 { font-size: 21px; color: #123a2d; }
 .ld-role:hover { translate: none; box-shadow: none; border-color: #123a2d; }
 @media (max-width: 760px) { .ld-role__stage { width: auto; min-height: 0; padding: 16px 0 0 16px; } .ld-role__mascot { width: 40px; height: 40px; border-radius: 4px; } }
+
+.ld-how__svg { width: 100%; max-width: 500px; height: auto; }
