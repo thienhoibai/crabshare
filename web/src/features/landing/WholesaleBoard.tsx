@@ -12,7 +12,7 @@ const TYPES: Record<string, string> = {
   FatteningMudCrab: 'Cua thịt vỗ béo', RoeCrab: 'Cua gạch',
   YoungFemaleCrab: 'Cua cái non', OilRoeCrab: 'Cua gạch dầu',
 }
-const SHOWN = 6
+const SHOWN = 4
 const DAY = 86_400_000
 const number = (value: number) => new Intl.NumberFormat('vi-VN').format(value)
 const decimal = (value: number) => new Intl.NumberFormat('vi-VN', { maximumFractionDigits: 1 }).format(value)
@@ -137,7 +137,6 @@ function LotRow({ lot, span, pos, now, ticks }: { lot: SaleLot; span: Span | nul
     <div className="wb-offer">
       <ul className="wb-specs">
         {rows.map(({ offer, remaining }) => <li key={offer.specCode} data-spec-code={offer.specCode}>
-          {offer.sizeCode && <span className="wb-size" aria-label={`Cỡ ${offer.sizeCode}`}>{offer.sizeCode}</span>}
           <span className="wb-spec">
             <b>{offer.specName}</b>
             {accepting && <small className={!awaitingCapital && remaining === 0 ? 'is-out' : undefined}>
@@ -191,7 +190,6 @@ export default function WholesaleBoard({ rows }: { rows: LandingWholesaleRow[] }
         </div>
         <ul className="wb-legend" aria-label="Chú thích">
           <li><i className="is-raised" />Đã nuôi</li>
-          <li><i className="is-left" />Còn lại</li>
           <li><i className="is-plan" />Chưa thả nuôi</li>
           <li><i className="is-today" />Hôm nay</li>
         </ul>
@@ -212,7 +210,7 @@ export default function WholesaleBoard({ rows }: { rows: LandingWholesaleRow[] }
         {lots.map((lot, i) => <LotRow key={lot.batch.batchCode} lot={lot} span={spans[i]} pos={pos} now={now} ticks={ticks} />)}
       </div>
       <footer className="wb-foot">
-        <p>Giá do người nuôi chào, khóa khi lô được duyệt. Các quy cách trong một lô dùng chung số cua còn lại.</p>
+        <p>Giá do người nuôi chào, khóa khi lô được duyệt. Các nhóm cân trong một lô dùng chung số cua còn lại.</p>
         {allLots.length > SHOWN && <a href="/batches">Xem cả {number(allLots.length)} lô <ArrowRight aria-hidden="true" /></a>}
       </footer>
     </div>

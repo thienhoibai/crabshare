@@ -1,0 +1,23 @@
+/* Trang công khai (danh sách Lô, chi tiết Lô, điều khoản, chuẩn phân hạng, tra cứu): kiểu phẳng.
+   Không đụng tới thanh đầu trang và trang chủ. Cùng cách làm với console-flat.css của các cổng. */
+.pub-flat main .rd-btn--primary, .pub-flat .lot-page .rd-btn--primary { background: #123a2d; color: #fff; box-shadow: none; border-radius: 4px; }
+.pub-flat main .rd-btn--primary::before { display: none; }
+.pub-flat main .rd-btn--primary:hover:not(:disabled) { background: #1c5a45; }
+.pub-flat main .rd-btn, .pub-flat main .op-btn { border-radius: 4px; box-shadow: none; }
+.pub-flat main .rd-btn--ghost, .pub-flat main .rd-btn--dark { background: #fff; border: 1px solid #aebbaa; color: #123a2d; }
+.pub-flat main :is(.op-panel, .op-card, .op-state, .rd-card) { border-radius: 6px; box-shadow: none; }
+.pub-flat main :is(.op-badge, .rd-tag, .op-chip) { border-radius: 4px; }
+.pub-flat .lot-grid .op-card { border-radius: 6px; }
+.pub-flat .lot-grid .op-card:is(:hover, :focus-visible) { box-shadow: none; border-color: #123a2d; }
+.pub-flat .lot-grid .op-card__media > :is(.op-badge, .rd-tag) { border-radius: 4px; }
+.pub-flat .lot-toolbar .op-tabs { padding: 0; gap: 20px; border-radius: 0; background: none; border-bottom: 0; }
+.pub-flat .lot-toolbar .op-tabs button { min-height: 44px; padding-inline: 2px; border-radius: 0; border-bottom: 2px solid transparent; }
+.pub-flat .lot-toolbar .op-tabs button.is-on { background: none; color: #123a2d; border-bottom-color: #123a2d; }
+.pub-flat .lot-toolbar__type select { border-radius: 4px; }
+.pub-flat .lot-cover h1 { letter-spacing: -.03em; }
+/* Chi tiết Lô: khung phẳng, bỏ bóng, nút góp vốn không còn nền cam */
+.pub-flat main [class*="lot-"] :is(section, aside, article) { border-radius: 6px; }
+.pub-flat main input, .pub-flat main select, .pub-flat main textarea { border-radius: 4px; }
+.pub-flat main [style*="gradient"] { background-image: none; }
+.pub-flat main :is(.op-cover, .op-aside) { border-radius: 6px; box-shadow: none; }
+.pub-flat main .op-aside { border: 1px solid #cfd8cb; }

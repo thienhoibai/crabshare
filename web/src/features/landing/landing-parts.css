@@ -102,3 +102,14 @@
   .ld-role:hover { translate: none; }
   .ld-role:hover .ld-role__mascot, .ld-role:hover .ld-role__stage img { transform: none; }
 }
+
+/* Mục "Bạn tham gia với vai nào?": thẻ phẳng, biểu tượng thay cho hình vẽ */
+.ld-role { border-radius: 6px; box-shadow: none; }
+.ld-role__stage, .ld-role__stage.has-art { height: auto; place-items: start; padding: 20px 22px 0; background: none; }
+.ld-role__stage::after { content: none; }
+.ld-role__mascot { width: 44px; height: 44px; margin: 0; border-radius: 4px; background: #e4ece0; color: #123a2d; }
+.ld-role__mascot svg { width: 24px; height: 24px; }
+.ld-role__body { padding-top: 12px; }
+.ld .ld-role h3 { font-size: 21px; color: #123a2d; }
+.ld-role:hover { translate: none; box-shadow: none; border-color: #123a2d; }
+@media (max-width: 760px) { .ld-role__stage { width: auto; min-height: 0; padding: 16px 0 0 16px; } .ld-role__mascot { width: 40px; height: 40px; border-radius: 4px; } }

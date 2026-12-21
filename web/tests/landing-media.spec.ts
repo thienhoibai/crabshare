@@ -96,7 +96,7 @@ test('missing capture never produces an empty technology section; trace lookup s
   expect(api.sent('GET', `/api/trace/orders/${trace.traceCode}`)).toHaveLength(0)
 })
 
-test('role cards show configured chibi art and fall back to icons when a picture fails', async ({ page }) => {
+test('role cards show configured chibi art and use icons by default', async ({ page }) => {
   await configure(page, { roles: { farmer: '/landing/vai/test-farmer.png', investor: '/landing/vai/test-missing.png' } })
   await page.route('**/landing/vai/test-farmer.png', (route) => route.fulfill({ contentType: 'image/png', body: PNG }))
   await page.route('**/landing/vai/test-missing.png', (route) => route.fulfill({ status: 404, body: '' }))

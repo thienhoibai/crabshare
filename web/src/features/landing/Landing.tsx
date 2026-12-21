@@ -16,7 +16,7 @@ const SHOW_TWIN = false
 type RoleKey = 'farmer' | 'investor' | 'buyer'
 const roles: { key: RoleKey; icon: ReactNode; name: string; description: string; action: string; href: string }[] = [
   { key: 'farmer', icon: <Sprout weight="duotone" />, name: 'Người nuôi', description: 'Mở lô, gọi vốn và ghi nhật ký nuôi.', action: 'Đăng ký hộ nuôi', href: '/register-operator' },
-  { key: 'investor', icon: <HandCoins weight="duotone" />, name: 'Nhà đầu tư', description: 'Chọn lô góp vốn, đặt mua trước cua của lô và theo dõi quyết toán.', action: 'Tạo tài khoản', href: '/register' },
+  { key: 'investor', icon: <HandCoins weight="duotone" />, name: 'Nhà đầu tư', description: 'Góp vốn vào lô, bao tiêu cua của lô (tuỳ chọn), theo dõi quyết toán.', action: 'Tạo tài khoản', href: '/register' },
   { key: 'buyer', icon: <Store weight="duotone" />, name: 'Khách mua sỉ', description: 'Mua cua đã phân hạng, giao tận nơi.', action: 'Xem cua đang bán', href: '/customer/direct-sales' },
 ]
 
@@ -45,9 +45,9 @@ function LandingShortcuts({ hasFarms }: { hasFarms: boolean }) {
 }
 
 const howItWorksSteps = [
-  'Nhà đầu tư chọn lô, mức góp và có thể đặt trước cua theo kích cỡ.',
-  'Người nuôi chăm sóc cua và ghi nhật ký. Nhà đầu tư theo dõi từng đợt giải ngân.',
-  'Sau thu hoạch, khách mua sỉ đặt cua và trại giao theo đơn. Nhà đầu tư xem kết quả quyết toán của lô.',
+  'Nhà đầu tư chọn lô và góp vốn, có thể bao tiêu cua của lô đó.',
+  'Người nuôi chăm cua, ghi nhật ký; vốn được giải ngân theo từng đợt.',
+  'Sau thu hoạch, khách mua sỉ đặt cua, trại giao hàng và lô được quyết toán.',
 ] as const
 
 function HowItWorksSection() {
@@ -56,7 +56,7 @@ function HowItWorksSection() {
       <div className="ld-wrap ld-how__layout">
         <div className="ld-how__copy">
           <h2 id="ld-how-title">CrabShare hoạt động như thế nào?</h2>
-          <p className="ld-how__lead">CrabShare kết nối các trại nuôi cua hộp với nhà đầu tư và khách mua sỉ.</p>
+          <p className="ld-how__lead">Nối trại nuôi cua hộp với nhà đầu tư và khách mua sỉ.</p>
           <ol className="ld-how__steps">
             {howItWorksSteps.map((step, index) => (
               <li key={step}>
