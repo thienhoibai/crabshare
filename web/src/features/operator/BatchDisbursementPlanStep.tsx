@@ -219,6 +219,9 @@ export default function BatchDisbursementPlanStep({
     },
   })
 
+  const minPct =
+    Math.round((liveSummary.minViableScenario.totalCapital * 1000) / Math.max(1, liveSummary.targetScenario.totalCapital)) / 10
+
   return (
     <div className="bf-layout">
       <div className="bf-main">
@@ -230,11 +233,11 @@ export default function BatchDisbursementPlanStep({
       <aside className="bf-rail">
         <div className="bf-capital-rail" aria-label="Tóm tắt vốn">
           <div>
-            <span>Vốn tối thiểu</span>
+            <span>Vốn tối thiểu ({minPct.toLocaleString('vi-VN')}%)</span>
             <strong>{formatVnd(liveSummary.minViableScenario.totalCapital)}</strong>
           </div>
           <div>
-            <span>Vốn mục tiêu (100%)</span>
+            <span>Vốn tối đa (100%)</span>
             <strong>{formatVnd(liveSummary.targetScenario.totalCapital)}</strong>
           </div>
         </div>
