@@ -418,10 +418,6 @@
   border-top: 1px solid var(--line);
 }
 
-.farm-batch--attention {
-  background: color-mix(in srgb, var(--danger) 3%, var(--surface));
-}
-
 .farm-batch__head {
   display: flex;
   flex-direction: row-reverse;
