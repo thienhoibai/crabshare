@@ -191,10 +191,10 @@ public sealed partial class DeliveryService(AppDbContext db, ICurrentUser me, Ti
                 {
                     review = db.ShipmentAgreements.Add(new ShipmentAgreement { ShipmentId = shipment.DeliveryRecordId, Stage = "Dispatch",
                         SubmittedAt = clock.GetUtcNow(), SubmittedBy = me.UserId, RequestJson = JsonSerializer.Serialize(req),
-                        ShortagePct = scarcity.Percent, SupportAmount = SalesLedger.Money(scarcity.MissingValue * 0.1m) }).Entity;
+                        ShortagePct = scarcity.Percent }).Entity;
                     if (scarcity.CanRefuse) await CancelShortShipmentAsync(shipment, order, review, ct);
                     else await db.SaveChangesAsync(ct);
-                    await audit.WriteAsync("shipment", shipment.DeliveryRecordId, "close_available_quantity", null, new { review.Status, review.ShortagePct, review.SupportAmount }, ct);
+                    await audit.WriteAsync("shipment", shipment.DeliveryRecordId, "close_available_quantity", null, new { review.Status, review.ShortagePct }, ct);
                     return (order.CustomerId, order.OrderNo, shipment.ShipmentNo, batch.BatchCode, Count: 0, totalKg: 0m);
                 }
             }
@@ -404,6 +404,7 @@ public sealed partial class DeliveryService(AppDbContext db, ICurrentUser me, Ti
             var tranche = await db.DeliveryTranches.SingleAsync(t => t.DeliveryRecordId == shipment.TrancheId, ct);
             var deliveryFee = acceptance.AcceptedCrabs > 0 ? tranche.DeliveryFee.GetValueOrDefault() : 0;
             var prior = await db.ShipmentAgreements.FindAsync([shipment.DeliveryRecordId, "Dispatch"], ct);
+            // Khoản hỗ trợ giao thiếu đã bỏ (20/12/2026): chỉ phương án cũ đã đồng ý trước đó mới còn số tiền này.
             if (prior?.Status == "Agreed") goods -= Math.Min(goods, prior.SupportAmount);
             var totalPayable = goods + deliveryFee;
             var credit = await ledger.DepositCreditAsync(order, ct);

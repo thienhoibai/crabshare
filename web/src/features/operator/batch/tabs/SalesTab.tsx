@@ -39,11 +39,13 @@ export default function SalesTab({ code, batch }: BatchTabProps) {
         const finalOrder = orders.find((o) => o.orderType === 'FinalOrder' && o.status !== 'Cancelled')
         const finalDeclined = orders.some((o) => o.orderType === 'FinalOrder' && o.status === 'Cancelled')
         // BR-182, BR-210, BR-211: phần dư chỉ bán khi bên cam kết không mua; lô P cần biểu quyết thông qua; thanh lý sớm thì bán được.
-        const surplusBlocked = batch.status === 'Liquidating' ? null
+        // Lô không có bên cam kết thu mua thì bán phần dư được ngay; chỉ giá dưới giá sàn mới cần biểu quyết.
+        const surplusBlocked = batch.status === 'Liquidating' || !batch.offtakeBuyer ? null
           : !finalDeclined ? 'Bên cam kết chưa từ chối'
             : isP && !votePassed ? 'Cần biểu quyết thông qua'
               : null
-        const needVote = isP && finalDeclined && !votePassed && batch.status !== 'Liquidating'
+        const surplusFloor = batch.status !== 'Liquidating' && !batch.offtakeBuyer && !votePassed ? batch.floorPricePerKg ?? 0 : 0
+        const needVote = isP && !!batch.offtakeBuyer && finalDeclined && !votePassed && batch.status !== 'Liquidating'
         const canInvoice = canSell && crabs.length > 0 && (substandard > 0 || forfeited.length > 0 || !surplusBlocked)
         const canFinal = batch.status === 'Selling' && !!batch.offtakeBuyer && !finalOrder && !finalDeclined && crabs.length > 0
         if (sellable.isPending) return <OpLoading />
@@ -113,7 +115,7 @@ export default function SalesTab({ code, batch }: BatchTabProps) {
               </OpMore>
             )}
 
-            {dialog === 'invoiced' && <InvoicedSaleDialog code={code} crabs={crabs} forfeitedOrders={forfeited} surplusBlocked={surplusBlocked} onClose={() => setDialog(null)} />}
+            {dialog === 'invoiced' && <InvoicedSaleDialog code={code} crabs={crabs} forfeitedOrders={forfeited} surplusBlocked={surplusBlocked} surplusFloor={surplusFloor} onClose={() => setDialog(null)} />}
             {dialog === 'final' && <FinalOrderDialog batch={batch} crabs={crabs} onClose={() => setDialog(null)} />}
             {view && <DirectSaleDetail orderNo={view} batchCode={code} onClose={() => setView(null)} />}
             {cancel && <CancelSaleDialog order={cancel} onClose={() => setCancel(null)} />}

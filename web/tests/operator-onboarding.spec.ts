@@ -360,6 +360,56 @@ test('đăng ký hộ nuôi: tạo nháp tự làm mới phiên, gửi xét duy�
   expect(savedLocation.latitude).not.toBe(9.18)
 })
 
+test('hồ sơ bị từ chối chỉ mở phần Admin góp ý rồi gửi lại được', async ({ page, api }) => {
+  let app: OperatorResponse = {
+    ...draftApp, status: 'Rejected', farmLatitude: 8.758123, farmLongitude: 104.996456, hasFarmPhoto: true,
+    rejectionReason: 'Giấy chứng nhận bị mờ', rejectedSections: ['Documents'],
+  }
+  api.get('/api/me/party', { ...party, partyType: 'Household', registrationNo: draftApp.taxCode, legalName: draftApp.legalName, representative: 'Nguyễn Văn Trại', phone: '0901234567' })
+  api.get('/api/operators/me', () => app)
+  api.get('/api/operators/me/farm-photo', file(PNG, 'image/png'))
+  api.get('/api/me/sites', [])
+  api.get('/api/me/party/documents', [])
+  api.get('/api/me/related-parties', [])
+  api.post('/api/me/party/documents', { documentId: 9, docType: 'BusinessRegistration', contentType: 'image/png', note: null, uploadedAt: '2026-12-20T06:00:00Z' })
+  api.post('/api/operators/me/submit', () => {
+    app = { ...app, status: 'Submitted', canEdit: false, canSubmit: false, rejectedSections: null }
+    return app
+  })
+  await signIn(page, { ...userOf('OperatorMember'), operatorId: 21 })
+  await page.goto('/operator/register')
+
+  await expect(page.getByText('Giấy chứng nhận bị mờ')).toBeVisible({ timeout: 20_000 })
+  await expect(page.getByText('Phần cần sửa:')).toContainText('Giấy chứng nhận đăng ký')
+  await expect(page.getByLabel('Tên hộ kinh doanh')).toBeDisabled()
+  await expect(page.locator('#op-reg-readonly-address')).toBeVisible()
+  await expect(page.locator('#op-reg-farm-photo')).toHaveCount(0)
+  await page.locator('#op-reg-business-cert').setInputFiles({ name: 'gpkd.png', mimeType: 'image/png', buffer: PNG })
+  await page.getByRole('button', { name: 'Gửi lại hồ sơ' }).click()
+  await page.getByRole('dialog').getByRole('button', { name: 'Gửi', exact: true }).click()
+  await expect.poll(() => api.writes()).toEqual(['POST /api/me/party/documents', 'POST /api/operators/me/submit'])
+})
+
+test('Admin từ chối hồ sơ phải chọn phần cần sửa', async ({ page, api }) => {
+  mockAdmin(api)
+  const submitted: AdminOperatorResponse = {
+    operatorId: 21, legalName: draftApp.legalName, taxCode: draftApp.taxCode, businessRegNo: draftApp.businessRegNo, farmAddress: draftApp.farmAddress,
+    status: 'Submitted', approvedSlotCapacity: 0, submittedAt: '2026-12-19T06:00:00Z', approvedAt: null, approvedBy: null,
+  }
+  api.get('/api/admin/operators', paged([submitted]))
+  api.post('/api/admin/operators/21/reject', { ...submitted, status: 'Rejected' })
+  await signIn(page, 'PlatformAdmin')
+  await page.goto('/admin/operators')
+  await page.getByRole('button', { name: 'Từ chối' }).first().click()
+  const dialog = page.getByRole('dialog')
+  const confirm = dialog.getByRole('button', { name: 'Từ chối' })
+  await dialog.getByRole('textbox').fill('Ghim sai vị trí')
+  await expect(confirm).toBeDisabled()
+  await dialog.getByRole('checkbox', { name: 'Địa chỉ và vị trí trại' }).check()
+  await confirm.click()
+  await expect.poll(() => api.sent('POST', '/api/admin/operators/21/reject').map((c) => c.body)).toEqual([{ reason: 'Ghim sai vị trí', sections: ['Location'] }])
+})
+
 test('admin duyệt hộ nuôi xác nhận pháp lý thay vì nhập số hộp tối đa', async ({ page, api }) => {
   mockAdmin(api)
   await page.route('https://tile.openstreetmap.org/**', (route) => route.fulfill({ status: 204 }))

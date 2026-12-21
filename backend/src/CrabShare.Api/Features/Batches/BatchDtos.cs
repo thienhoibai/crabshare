@@ -84,6 +84,8 @@ public sealed class BatchRequest : IValidatableObject
 
     /// <summary>Giá sàn mỗi kg và bên cam kết thu mua (BR-044, BR-045). Lô P bỏ trống sẽ tự áp giá sàn chống bán phá giá 85% giá chào thấp nhất và bán sỉ qua nền tảng.</summary>
     public long? FloorPricePerKg { get; set; }
+    /// <summary>Tỷ lệ giảm giá cua loại 2 so với cua Đạt cùng khoảng cân (%). Bỏ trống thì giữ mức đã lưu hoặc mức mặc định.</summary>
+    public decimal? Grade2DiscountPct { get; set; }
     [Range(1, long.MaxValue)] public long? OfftakeBuyerPartyId { get; set; }
 
     /// <summary>Nhà cung cấp cua đầu vào dự kiến của Lô (chọn từ danh bạ hoặc khai mới tên + SĐT theo BR-016).</summary>
@@ -140,7 +142,7 @@ public sealed class CostPlanRequest
     public List<MilestoneRequest>? Milestones { get; set; }
     /// <summary>Lô P V2: mã khoảng cỡ cua đầu vào (server tự tính kg dự toán theo N × gram đại diện).</summary>
     [StringLength(20)] public string? InputWeightBracketId { get; set; }
-    /// <summary>Lô P (V091): quỹ dự phòng sự cố tuỳ chọn (khoá Escrow, phần chưa dùng hoàn 100% NĐT).</summary>
+    /// <summary>Quỹ dự phòng sự cố đã bỏ: chỉ nhận null hoặc 0, lớn hơn 0 thì báo lỗi.</summary>
     [Range(typeof(long), "0", "999999999999999999")] public long? ContingencyAmountVnd { get; set; }
     /// <summary>Lô P (V091): cơ chế chi tiền mua cua đầu vào.</summary>
     [RegularExpression("^(DirectToSupplier|CreditReimburseOperator)$")] public string? SeedPayoutMode { get; set; }
@@ -400,4 +402,5 @@ public sealed record BatchResponse(
     int? MinPlannedQuantity = null,
     long ContingencyBudgetVnd = 0,
     string? SeedPayoutMode = null,
-    CapitalPlanSummaryResponse? CapitalPlanSummary = null);
+    CapitalPlanSummaryResponse? CapitalPlanSummary = null,
+    decimal? Grade2DiscountPct = null);

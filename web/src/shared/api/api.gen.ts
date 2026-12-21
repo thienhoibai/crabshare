@@ -511,6 +511,7 @@ export interface BatchRequest {
   baseRemunerationPct?: number | null
   remunerationTiers?: RemunerationTierRequest[]
   floorPricePerKg?: number | null
+  grade2DiscountPct?: number | null
   offtakeBuyerPartyId?: number | null
   supplierPartyId?: number | null
   supplierName?: string | null
@@ -549,6 +550,7 @@ export interface BatchResponse {
   baseRemunerationPct: number | null
   remunerationTiers: RemunerationTierResponse[]
   floorPricePerKg: number | null
+  grade2DiscountPct?: number | null
   offtakeBuyer: PartyRefResponse | null
   settlementBasis: string
   platformFeeRatePct: number | null
@@ -1062,6 +1064,7 @@ export interface DecisionResponse {
   myChoice: string | null
   canVote: boolean
   decidedAt: string | null
+  extendedAt: string | null
 }
 
 export interface DeliveryAreaResponse {
@@ -1262,6 +1265,7 @@ export interface ExploreBatchResponse {
   standardCostPerCrab: number | null
   offers: ExploreOffer[]
   floorPricePerKg: number | null
+  grade2DiscountPct?: number | null
   offtakeBuyerName: string | null
   platformFeeRatePct: number | null
   settlementBasis: string
@@ -1346,7 +1350,6 @@ export interface FarmUtilitiesOverlapResponse {
 }
 
 export interface FinalOrderRequest {
-  kg?: number
   pricePerKg?: number
 }
 
@@ -1812,8 +1815,7 @@ export interface InvoicedSaleRequest {
   buyerPhone?: string | null
   buyerPartyId?: number | null
   crabCodes: string[]
-  kg?: number
-  pricePerKg?: number
+  pricePerKg?: number | null
   sourceOrderNo?: string | null
 }
 
@@ -2021,6 +2023,7 @@ export interface OperatorDashboardResponse {
 export interface OperatorDecisionRequest {
   reason: string
   taxIdentifierMismatch?: boolean
+  sections?: string[] | null
 }
 
 export interface OperatorEvidenceItem {
@@ -2088,6 +2091,7 @@ export interface OperatorResponse {
   farmLatitude?: number | null
   farmLongitude?: number | null
   farmPhotos?: OperatorFarmPhotoResponse[] | null
+  rejectedSections: string[] | null
 }
 
 export interface OrderDeliveriesResponse {
@@ -2288,6 +2292,7 @@ export interface PartyAccountResponse {
 
 export interface PartyDecisionRequest {
   reason?: string | null
+  sections?: string[] | null
 }
 
 export interface PartyDocumentResponse {
@@ -3149,6 +3154,7 @@ export interface ResizeRackRequest {
 
 export interface ResolveAlertRequest {
   note: string
+  decision?: string | null
 }
 
 export interface ResolveExcludedCrabsRequest {
@@ -3335,6 +3341,7 @@ export interface SellableCrab {
   isSubstandard: boolean
   weightG: number | null
   inventoryStatus: string
+  fixedPricePerKg: number | null
 }
 
 export interface SessionMeasurementsResponse {

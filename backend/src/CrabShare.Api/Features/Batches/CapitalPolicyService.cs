@@ -15,7 +15,6 @@ public sealed record CapitalPolicyResponse(
     decimal MinViableRatioMinPct,
     decimal MinViableRatioDefaultPct,
     decimal MinViableRatioMaxPct,
-    decimal ContingencyMaxPct,
     decimal OpsM1SharePct,
     bool AllowDirectSupplierPayout,
     bool AllowCreditReimbursePayout,
@@ -36,7 +35,6 @@ public sealed class PublishCapitalPolicyRequest : IValidatableObject
     [Range(typeof(decimal), "50", "100")] public decimal MinViableRatioMinPct { get; set; } = 70m;
     [Range(typeof(decimal), "50", "100")] public decimal MinViableRatioDefaultPct { get; set; } = 80m;
     [Range(typeof(decimal), "50", "100")] public decimal MinViableRatioMaxPct { get; set; } = 95m;
-    [Range(typeof(decimal), "0", "20")] public decimal ContingencyMaxPct { get; set; } = 10m;
     [Range(typeof(decimal), "20", "80")] public decimal OpsM1SharePct { get; set; } = 50m;
     public bool AllowDirectSupplierPayout { get; set; } = true;
     public bool AllowCreditReimbursePayout { get; set; } = true;
@@ -77,7 +75,6 @@ public sealed class CapitalPolicyService(AppDbContext db, ICurrentUser me, IAudi
         MinViableRatioMinPct: 70m,
         MinViableRatioDefaultPct: 80m,
         MinViableRatioMaxPct: 95m,
-        ContingencyMaxPct: 10m,
         OpsM1SharePct: 50m,
         AllowDirectSupplierPayout: true,
         AllowCreditReimbursePayout: true,
@@ -140,7 +137,7 @@ public sealed class CapitalPolicyService(AppDbContext db, ICurrentUser me, IAudi
                 MinViableRatioMinPct = req.MinViableRatioMinPct,
                 MinViableRatioDefaultPct = req.MinViableRatioDefaultPct,
                 MinViableRatioMaxPct = req.MinViableRatioMaxPct,
-                ContingencyMaxPct = req.ContingencyMaxPct,
+                ContingencyMaxPct = 0, // Quỹ dự phòng sự cố đã bỏ; cột giữ lại cho phiên bản cũ.
                 OpsM1SharePct = req.OpsM1SharePct,
                 AllowDirectSupplierPayout = req.AllowDirectSupplierPayout,
                 AllowCreditReimbursePayout = req.AllowCreditReimbursePayout,
@@ -169,7 +166,6 @@ public sealed class CapitalPolicyService(AppDbContext db, ICurrentUser me, IAudi
         p.MinViableRatioMinPct,
         p.MinViableRatioDefaultPct,
         p.MinViableRatioMaxPct,
-        p.ContingencyMaxPct,
         p.OpsM1SharePct,
         p.AllowDirectSupplierPayout,
         p.AllowCreditReimbursePayout,

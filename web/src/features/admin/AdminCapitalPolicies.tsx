@@ -46,7 +46,7 @@ export default function AdminCapitalPolicies() {
       <OpHeading
         eyebrow="Hệ thống"
         title="Chính sách vốn & giải ngân theo loại cua"
-        description="Cấu hình biên quy mô tối thiểu, trần quỹ dự phòng sự cố khoá Escrow, tỷ lệ vận hành đầu vụ và các cơ chế chi mua cua. Thay đổi chỉ áp dụng cho Lô mở gọi vốn sau thời điểm hiệu lực."
+        description="Cấu hình biên quy mô tối thiểu, tỷ lệ vận hành đầu vụ và các cơ chế chi mua cua. Thay đổi chỉ áp dụng cho Lô mở gọi vốn sau thời điểm hiệu lực."
       />
       <OpTabs
         value={crabType}
@@ -86,7 +86,6 @@ function PolicyEditor({
   const [minRatio, setMinRatio] = useState<number | null>(active?.minViableRatioMinPct ?? 70)
   const [defaultRatio, setDefaultRatio] = useState<number | null>(active?.minViableRatioDefaultPct ?? 80)
   const [maxRatio, setMaxRatio] = useState<number | null>(active?.minViableRatioMaxPct ?? 95)
-  const [contingencyMax, setContingencyMax] = useState<number | null>(active?.contingencyMaxPct ?? 10)
   const [opsM1, setOpsM1] = useState<number | null>(active?.opsM1SharePct ?? 50)
   const [maxLots, setMaxLots] = useState<number | null>(active?.maxSourcingLots ?? 4)
   const [allowDirect, setAllowDirect] = useState<boolean>(active?.allowDirectSupplierPayout ?? true)
@@ -106,7 +105,6 @@ function PolicyEditor({
           minViableRatioMinPct: minRatio ?? 70,
           minViableRatioDefaultPct: defaultRatio ?? 80,
           minViableRatioMaxPct: maxRatio ?? 95,
-          contingencyMaxPct: contingencyMax ?? 10,
           opsM1SharePct: opsM1 ?? 50,
           allowDirectSupplierPayout: allowDirect,
           allowCreditReimbursePayout: allowCredit,
@@ -131,7 +129,6 @@ function PolicyEditor({
         <OpFacts
           items={[
             { label: 'Biên quy mô tối thiểu', value: `${active.minViableRatioMinPct}% – ${active.minViableRatioMaxPct}%` },
-            { label: 'Trần dự phòng sự cố', value: `${active.contingencyMaxPct}%`, tone: 'info' },
             { label: 'Giải ngân vận hành Mốc 1', value: `${active.opsM1SharePct}%` },
             { label: 'Số đợt thu mua tối đa', value: `${active.maxSourcingLots} đợt` },
           ]}
@@ -152,9 +149,6 @@ function PolicyEditor({
         </div>
 
         <div className="op-form__row">
-          <Field label="Trần quỹ dự phòng sự cố (%)">
-            <DecimalInput unit="%" value={contingencyMax} onChange={setContingencyMax} />
-          </Field>
           <Field label="Tỷ lệ vận hành giải ngân Mốc 1 (%)">
             <DecimalInput unit="%" value={opsM1} onChange={setOpsM1} />
           </Field>
@@ -218,7 +212,6 @@ function PolicyEditor({
           columns={[
             { key: 'eff', header: 'Hiệu lực từ', cell: (r) => formatDateTime(r.effectiveFrom) },
             { key: 'min', header: 'Mở lô Min–Max', cell: (r) => `${r.minViableRatioMinPct}–${r.minViableRatioMaxPct}%` },
-            { key: 'cont', header: 'Trần dự phòng', num: true, cell: (r) => `${r.contingencyMaxPct}%` },
             { key: 'ops', header: 'M1 vận hành', num: true, cell: (r) => `${r.opsM1SharePct}%` },
             { key: 'lots', header: 'Số đợt mua', num: true, cell: (r) => `${r.maxSourcingLots}` },
           ]}

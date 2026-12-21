@@ -20,6 +20,9 @@ public interface IPaymentEmailNotifier
 
     /// <summary>Báo khách tiền cọc chuyển sai số tiền: khoản đã nhận được hoàn lại, cần chuyển lại đúng số.</summary>
     Task NotifyWrongDepositAsync(long orderId, long received, long expected, DateTimeOffset expiresAt, CancellationToken ct);
+
+    /// <summary>Báo nhà đầu tư tiền góp chuyển sai số tiền: khoản đã nhận được hoàn lại, giữ chỗ vẫn còn tới hạn.</summary>
+    Task NotifyWrongContributionAsync(long contributionId, long received, long expected, DateTimeOffset expiresAt, CancellationToken ct) => Task.CompletedTask;
 }
 
 /// <summary>
@@ -168,6 +171,26 @@ public sealed class PaymentEmailNotifier(
         catch (Exception ex)
         {
             log.LogWarning(ex, "Không gửi được email báo sai tiền cọc của đơn #{OrderId}", orderId);
+        }
+    }
+
+    public async Task NotifyWrongContributionAsync(long contributionId, long received, long expected, DateTimeOffset expiresAt, CancellationToken ct)
+    {
+        try
+        {
+            var contribution = await db.Contributions.AsNoTracking().Where(c => c.ContributionId == contributionId)
+                .Select(c => new { c.InvestorId, c.Batch.BatchCode }).SingleAsync(ct);
+            if (await UserEmailAsync(contribution.InvestorId, ct) is not { } recipient) return;
+            var detail = $"Bạn đã chuyển {FormatVnd(received)}, số tiền góp cần chuyển là {FormatVnd(expected)}. " +
+                         $"Khoản {FormatVnd(received)} đang chờ hoàn lại đủ cho bạn. " +
+                         $"Chỗ góp vốn vẫn được giữ: hãy chuyển lại đúng {FormatVnd(expected)} trước {FormatVnTime(expiresAt)}.";
+            await SendTemplateAsync(recipient.Email, recipient.FullName, "Góp vốn", EmailTone.Warning, "Cần chuyển lại",
+                $"[CrabShare] Tiền góp Lô {EmailTemplateRenderer.MaskCode(contribution.BatchCode)} chưa đúng số tiền",
+                "Tiền góp vốn bạn chuyển chưa đúng số tiền", detail, "Xem khoản góp", $"{BaseUrl()}/investor/portfolio", ct);
+        }
+        catch (Exception ex)
+        {
+            log.LogWarning(ex, "Không gửi được email báo sai tiền góp #{ContributionId}", contributionId);
         }
     }
 

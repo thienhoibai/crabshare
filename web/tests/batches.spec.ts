@@ -204,6 +204,14 @@ test('tạo lô nuôi bằng giá một kg thức ăn, giá theo cỡ và tỷ l
   await radius.blur()
   await expect(page.getByText('Bán kính giao tối đa 300 km (tối thiểu 50 km).')).toBeVisible()
   await radius.fill('100')
+  // Giảm giá cua loại 2: điền sẵn 15%, chỉ nhận trong khoảng Admin đặt, hiện giá tính thử.
+  const grade2 = page.getByRole('textbox', { name: 'Giảm giá cua loại 2' })
+  await expect(grade2).toHaveValue('15')
+  await expect(page.getByText(/cua loại 2 bán 382.500/)).toBeVisible()
+  await grade2.fill('25')
+  await expect(page.getByText(/Nhập từ 10% đến 20%/)).toBeVisible()
+  await grade2.fill('18')
+  await expect(page.getByText(/cua loại 2 bán 369.000/)).toBeVisible()
   const tiers = page.locator('.bf-shares')
   await expect(tiers.locator('tbody tr')).toHaveText(['Từ 85%20%80%', '70% đến dưới 85%10%90%', 'Dưới 70%0%100%'])
   await page.getByRole('button', { name: 'Điều chỉnh tỷ lệ' }).click()
@@ -235,6 +243,7 @@ test('tạo lô nuôi bằng giá một kg thức ăn, giá theo cỡ và tỷ l
     baseRemunerationPct: 16,
     remunerationTiers: [],
     floorPricePerKg: null,
+    grade2DiscountPct: 18,
     offtakeBuyerPartyId: null,
     supplierPartyId: null,
     supplierName: 'Vựa cua Năm Căn',

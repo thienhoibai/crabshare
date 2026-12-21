@@ -67,6 +67,8 @@ public sealed class ExternalPartyRequest
 public sealed class PartyDecisionRequest
 {
     [MaxLength(300)] public string? Reason { get; set; }
+    /// <summary>Khi từ chối hồ sơ hộ nuôi đang chờ duyệt: các phần được sửa (Legal, Documents, Location, Photos). Bỏ trống thì sửa mọi phần.</summary>
+    public List<string>? Sections { get; set; }
 }
 
 public sealed class RoleChangeRequest

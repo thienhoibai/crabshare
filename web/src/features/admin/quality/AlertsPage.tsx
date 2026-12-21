@@ -3,7 +3,7 @@ import { useState } from 'react'
 import { CheckCheck, Search } from '../../../shared/ui/icons'
 import type { AlertResponse, PagedResultOfAlertResponse, ResolveAlertRequest } from '../../../shared/api/api.gen'
 import {
-  Field, Input, OpBtn, OpConfirm, OpHeading, OpPanel, OpTable, OpTabs, QueryView, Select, StatusBadge, TextArea,
+  Field, Input, OpBtn, RadioCards, OpConfirm, OpHeading, OpPanel, OpTable, OpTabs, QueryView, Select, StatusBadge, TextArea,
   formatDateTime, label, options, useGet, useSend,
 } from '../../../shared/ui/console'
 import { Cell, Pager } from './shared'
@@ -16,6 +16,9 @@ const useAlertCount = (status: string) => useGet<PagedResultOfAlertResponse>(`/a
 
 function ResolveDialog({ alert, onClose }: { alert: AlertResponse; onClose: () => void }) {
   const [note, setNote] = useState('')
+  const [decision, setDecision] = useState<'Continue' | 'Stop' | null>(null)
+  // Chết hàng loạt: phải chọn rõ, máy không tự hiểu là nuôi tiếp.
+  const needsDecision = alert.type === 'Mortality' && alert.severity === 'Critical'
   const resolve = useSend<AlertResponse, ResolveAlertRequest>('post', `/api/admin/alerts/${alert.id}/resolve`, {
     quietError: true,
     success: 'Đã đóng cảnh báo.',
@@ -29,12 +32,25 @@ function ResolveDialog({ alert, onClose }: { alert: AlertResponse; onClose: () =
       cancelLabel="Huỷ"
       pending={resolve.isPending}
       error={resolve.error}
-      disabled={!note.trim()}
+      disabled={!note.trim() || (needsDecision && !decision)}
       onClose={onClose}
-      onConfirm={() => resolve.mutate({ note: note.trim() })}
+      onConfirm={() => resolve.mutate({ note: note.trim(), ...(needsDecision ? { decision } : {}) })}
     >
       <p className="ab-quote">{alert.message}</p>
       {alert.responseNote && <p className="ab-quote op-muted">Người nuôi: {alert.responseNote}</p>}
+      {needsDecision && (
+        <div className="op-field" role="group" aria-label="Quyết định cho Lô">
+          <span className="op-label">Quyết định cho Lô<b className="op-danger" aria-hidden="true">*</b></span>
+          <RadioCards
+            value={decision}
+            onChange={setDecision}
+            options={[
+              { value: 'Continue', label: 'Nuôi tiếp', hint: 'Các mốc giải ngân được xét lại như bình thường' },
+              { value: 'Stop', label: 'Dừng', hint: 'Khoá giải ngân. Trại mở biểu quyết thanh lý sớm; nếu nhà đầu tư không đồng ý thanh lý thì mở lại' },
+            ]}
+          />
+        </div>
+      )}
       <Field label="Kết quả xử lý" required>
         <TextArea rows={3} maxLength={300} value={note} onChange={(e) => setNote(e.target.value)} />
       </Field>

@@ -78,6 +78,7 @@ public sealed class BatchReviewService(AppDbContext db, BatchService batches, IC
                 await db.StandardCostVersions.AnyAsync(v => v.BatchId == b.BatchId && v.Status == "Locked", ct))
                 throw new BusinessRuleException("batch.invalid_cost_version", "Cần đúng một phiên bản kế hoạch chi phí đã gửi, chưa có phiên bản khoá.");
             await batches.ValidateForReviewAsync(b, cost, ct);
+            if (b.HasHolding) await batches.EnsureUnreservedBoxesAsync(b, includePending: false, ct);
             var receipt = b.ExpectedReceiptDate is { } date ? new DateTimeOffset(date.ToDateTime(TimeOnly.MinValue), TimeSpan.FromHours(7)) : (DateTimeOffset?)null;
             var before = await DetailAsync(b, ct);
 

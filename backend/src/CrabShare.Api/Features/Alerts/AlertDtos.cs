@@ -36,7 +36,7 @@ public sealed class ResolveAlertRequest
 {
     [Required, StringLength(300), RegularExpression(@"[\s\S]*\S[\s\S]*", ErrorMessage = "Vui lòng ghi kết quả xử lý cảnh báo.")]
     public string Note { get; init; } = "";
-    /// <summary>Tuỳ chọn với cảnh báo nghiêm trọng (ví dụ chết hàng loạt): Continue (tiếp tục) hoặc Stop (dừng / chuyển thanh lý).</summary>
+    /// <summary>Bắt buộc với cảnh báo chết hàng loạt: Continue (tiếp tục) hoặc Stop (dừng / chuyển thanh lý).</summary>
     [RegularExpression("^(Continue|Stop)$")]
     public string? Decision { get; init; }
 }

@@ -94,7 +94,36 @@ public sealed class SettlementReadinessService(AppDbContext db, TimeProvider clo
             }, ct);
             if (done) moved++;
         }
+        await ReleaseBoxesAsync(ct);
         return moved;
+    }
+
+    /// <summary>
+    /// Lô không còn cua (từ AwaitingSettlement trở đi, hoặc đã huỷ) thì trả hộp cho trại để Lô khác dùng (BR-023, BR-026).
+    /// Quét cả các Lô đã xong từ trước nên hộp bị giữ lại của vụ cũ cũng được trả. Hộp còn cua chưa rời thì giữ nguyên.
+    /// </summary>
+    private async Task ReleaseBoxesAsync(CancellationToken ct)
+    {
+        string[] finished = ["AwaitingSettlement", "Settling", "Settlement", "Closed", "Cancelled"];
+        IQueryable<SlotAllocation> Releasable() => db.SlotAllocations.Where(a => a.ReleasedAt == null && finished.Contains(a.Batch.Status)
+            && !db.BoxAssignments.Any(x => x.SlotId == a.SlotId && x.LeftAt == null));
+        foreach (var id in await Releasable().Select(a => a.BatchId).Distinct().ToListAsync(ct))
+            await db.InTransactionAsync(async () =>
+            {
+                await audit.LockAsync(ct);
+                var now = clock.GetUtcNow();
+                var allocations = await Releasable().Where(a => a.BatchId == id).Include(a => a.Slot).ToListAsync(ct);
+                if (allocations.Count == 0) return;
+                foreach (var a in allocations)
+                {
+                    a.ReleasedAt = now < a.AllocatedAt ? a.AllocatedAt : now;
+                    if (a.Slot.Status != "Occupied") continue; // Hộp đang bảo trì giữ nguyên trạng thái.
+                    a.Slot.Status = "Available";
+                    a.Slot.UpdatedAt = now;
+                }
+                await db.SaveChangesAsync(ct);
+                await audit.WriteAsync("batch", id, "release_boxes", null, new { boxes = allocations.Count }, now, ct);
+            }, ct);
     }
 }
 

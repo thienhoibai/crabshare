@@ -31,6 +31,11 @@ export const PARAMETER_META: Record<string, ParameterMeta> = {
   ReturnWindowHours: { group: 'Khiếu nại', name: 'Hạn đổi trả', unit: 'giờ', min: 1, max: 720, help: 'Tính từ lúc giao hàng.' }, // BR-172
   ClaimResponseHours: { group: 'Khiếu nại', name: 'Hạn người nuôi xử lý khiếu nại', unit: 'giờ', min: 1, max: 720, help: 'Tính từ lúc khách gửi khiếu nại.' }, // BR-172
   SettlementFeedbackDays: { group: 'Khiếu nại', name: 'Hạn góp ý quyết toán', unit: 'ngày', min: 1, max: 60, help: 'Tính từ lúc công bố bảng quyết toán.' }, // BR-202
+  LiquidationMinTurnoutPct: { group: 'Góp vốn', name: 'Vốn bỏ phiếu tối thiểu khi thanh lý sớm', unit: '%', min: 0, max: 100, help: 'Hết hạn mà vốn đã bỏ phiếu thấp hơn mức này thì gia hạn một lần và nhắc người chưa bỏ phiếu. Sau đó chốt theo phiếu đã có.' },
+  LiquidationExtensionHours: { group: 'Góp vốn', name: 'Gia hạn biểu quyết thanh lý sớm', unit: 'giờ', min: 1, max: 168, integer: true, help: 'Chỉ gia hạn một lần cho mỗi cuộc biểu quyết.' },
+  Grade2DiscountMinPct: { group: 'Đặt trước', name: 'Giảm giá cua loại 2, thấp nhất', unit: '% giá cua Đạt', min: 0, max: 90, help: 'Người nuôi chọn mức giảm khi tạo Lô, không được thấp hơn số này. Chỉ áp cho Lô gửi duyệt sau khi đổi.' },
+  Grade2DiscountMaxPct: { group: 'Đặt trước', name: 'Giảm giá cua loại 2, cao nhất', unit: '% giá cua Đạt', min: 0, max: 90, help: 'Người nuôi chọn mức giảm khi tạo Lô, không được cao hơn số này. Chỉ áp cho Lô gửi duyệt sau khi đổi.' },
+  Grade2DiscountDefaultPct: { group: 'Đặt trước', name: 'Giảm giá cua loại 2, điền sẵn', unit: '% giá cua Đạt', min: 0, max: 90, help: 'Mức điền sẵn khi tạo Lô.' },
   EvidenceRiskThreshold: { group: 'Cảnh báo', name: 'Ngưỡng điểm rủi ro bằng chứng', unit: 'điểm', min: 1, max: 100, help: 'Dùng khi thẩm định bằng chứng.' }, // BR-138
   CaptureRequestHours: { group: 'Cảnh báo', name: 'Hạn trả lời yêu cầu chụp', unit: 'giờ', min: 1, max: 72, help: 'Tính từ lúc có yêu cầu chụp.' }, // BR-134
   MassMortalityPct: { group: 'Cảnh báo', name: 'Ngưỡng chết hàng loạt', unit: '% số hộp', min: 1, max: 100, help: 'Tỷ lệ hộp có cua chết trong khung giờ.' }, // BR-122

@@ -239,6 +239,7 @@ export default function AdminBatchTerms({ detail }: { detail: AdminBatch }) {
             ) : null,
           },
           { label: 'Bên cam kết thu mua', value: partyLink(b.offtakeBuyer) },
+          { label: 'Giá cua loại 2', value: b.grade2DiscountPct != null ? `Giá cua Đạt cùng khoảng cân trừ ${b.grade2DiscountPct.toLocaleString('vi-VN')}%` : null },
           { label: 'Giá sàn đơn hàng cuối', value: b.floorPricePerKg ? `${formatVnd(b.floorPricePerKg)} / kg` : null },
           { label: 'Lưu nuôi', value: b.hasHolding ? `${b.holdingDays ?? '?'} ngày` : 'Không lưu nuôi' },
           { label: 'Khối lượng trung bình', value: b.expectedAvgWeightG ? `${b.expectedAvgWeightG} g` : null },

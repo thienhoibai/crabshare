@@ -391,17 +391,7 @@ public sealed class FundingCloseService(AppDbContext db, IAuditLog audit, TimePr
         await ContractVoiding.VoidUnsignedAsync(db, audit, [contribution.ContributionId], reason, now, ct);
 
         // BR-073: khoản đã trả tiền nhưng tới hạn vẫn chưa đủ chữ ký thì không tính vào vốn và được hoàn phần đã trả
-        var paid = await db.PaymentRequests
-            .Where(r => r.ContributionId == contribution.ContributionId && r.Purpose == PaymentPurposes.Contribution && r.Status == "Paid")
-            .SumAsync(r => (decimal?)r.Amount, ct) ?? 0;
-        if (paid > 0)
-        {
-            var accountId = await db.BatchAccounts.Where(a => a.BatchId == contribution.BatchId).Select(a => (long?)a.BatchRecordId)
-                .FirstOrDefaultAsync(ct)
-                ?? throw new InvalidOperationException($"Khoản góp #{contribution.ContributionId} đã trả tiền nhưng lô không có tài khoản chuyên dùng để hoàn.");
-            await refunds.CreateRefundAsync(accountId, paid, contribution.ContributionId, null,
-                $"Hoàn tiền góp: hợp đồng chưa đủ chữ ký khi hết hạn ({reason})", now, ct);
-        }
+        await refunds.RefundPaidContributionAsync(contribution, $"Hoàn tiền góp: hợp đồng chưa đủ chữ ký khi hết hạn ({reason})", now, ct);
     }
 
     private DateTimeOffset Now() => AuditChain.Timestamp(clock.GetUtcNow());

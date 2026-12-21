@@ -7,7 +7,7 @@ import type {
 import type { PaymentStatus } from '../../../shared/payments/paymentsApi'
 import { VietQrBox } from '../../../shared/payments/VietQrBox'
 import {
-  Checkbox, DecimalInput, Field, Input, MoneyInput, OpBtn, OpConfirm, OpDl, OpModal, OpMore, QueryView, RadioCards, Select, StatusBadge, TextArea,
+  Checkbox, Field, Input, MoneyInput, OpBtn, OpConfirm, OpDl, OpModal, OpMore, QueryView, RadioCards, Select, StatusBadge, TextArea,
   formatVnd, label, useGet, useSend,
 } from '../../../shared/ui/console'
 import { enc, fmtKg } from './common'
@@ -18,13 +18,15 @@ export type SaleReason = 'LowGrade' | 'ForfeitResale' | 'Surplus'
 const round3 = (n: number) => Math.round(n * 1000) / 1000
 
 /** Lập đơn có hoá đơn. Chỉ lý do đang áp dụng được mới chọn được; lý do đầu tiên áp dụng được chọn sẵn. */
-export function InvoicedSaleDialog({ code, crabs, forfeitedOrders, surplusBlocked, onClose }: {
+export function InvoicedSaleDialog({ code, crabs, forfeitedOrders, surplusBlocked, surplusFloor, onClose }: {
   code: string
   crabs: SellableCrab[]
   /** Mã các đơn đặt trước đã mất cọc của Lô. */
   forfeitedOrders: string[]
   /** Vì sao chưa bán phần dư được (một cụm ngắn); null khi bán được. */
   surplusBlocked: string | null
+  /** Giá thấp nhất khi bán phần dư mà chưa biểu quyết; 0 là không áp dụng. */
+  surplusFloor: number
   onClose: () => void
 }) {
   const substandard = crabs.filter((c) => c.isSubstandard)
@@ -32,7 +34,6 @@ export function InvoicedSaleDialog({ code, crabs, forfeitedOrders, surplusBlocke
   const [picked, setPicked] = useState<string[]>([])
   const [buyerName, setBuyerName] = useState('')
   const [buyerPhone, setBuyerPhone] = useState('')
-  const [kg, setKg] = useState<number | null>(null)
   const [price, setPrice] = useState<number | null>(null)
   const [source, setSource] = useState(forfeitedOrders.length === 1 ? forfeitedOrders[0] : '')
   const create = useSend<DirectSaleResponse, InvoicedSaleRequest>('post', `/api/batches/${enc(code)}/invoiced-sales`, {
@@ -41,10 +42,18 @@ export function InvoicedSaleDialog({ code, crabs, forfeitedOrders, surplusBlocke
     onSuccess: onClose,
   })
 
-  const pool = reason === 'LowGrade' ? substandard : crabs
+  // Cua dưới chuẩn có giá máy tính sẵn thì chỉ bán ở mục của nó, không bán chung trong phần dư.
+  const surplus = crabs.filter((c) => c.fixedPricePerKg == null)
+  const pool = reason === 'LowGrade' ? substandard : reason === 'Surplus' ? surplus : crabs
   const chosen = pool.filter((c) => picked.includes(c.crabCode))
   const weighed = round3(chosen.reduce((n, c) => n + (c.weightG ?? 0), 0) / 1000)
-  const valid = !!reason && chosen.length > 0 && buyerName.trim().length >= 2 && (kg ?? 0) > 0 && (price ?? 0) > 0
+  const unweighed = chosen.filter((c) => !c.weightG).length
+  const fixed = reason === 'LowGrade' && substandard.some((c) => c.fixedPricePerKg != null)
+  const total = fixed
+    ? Math.round(chosen.reduce((n, c) => n + ((c.weightG ?? 0) / 1000) * (c.fixedPricePerKg ?? 0), 0))
+    : weighed * (price ?? 0)
+  const below = reason === 'Surplus' && price !== null && price < surplusFloor
+  const valid = !!reason && !below && chosen.length > 0 && buyerName.trim().length >= 2 && unweighed === 0 && total > 0
     && (reason !== 'ForfeitResale' || !!source)
   const toggle = (crabCode: string, on: boolean) => setPicked(on ? [...picked, crabCode] : picked.filter((c) => c !== crabCode))
 
@@ -58,7 +67,7 @@ export function InvoicedSaleDialog({ code, crabs, forfeitedOrders, surplusBlocke
       disabled={!valid}
       onConfirm={() => create.mutate({
         saleReason: reason!, buyerName: buyerName.trim(), buyerPhone: buyerPhone.trim() || null, crabCodes: chosen.map((c) => c.crabCode),
-        kg: kg ?? 0, pricePerKg: price ?? 0, sourceOrderNo: reason === 'ForfeitResale' ? source : null,
+        pricePerKg: fixed ? null : price ?? 0, sourceOrderNo: reason === 'ForfeitResale' ? source : null,
       })}
       onClose={onClose}
       wide
@@ -69,7 +78,7 @@ export function InvoicedSaleDialog({ code, crabs, forfeitedOrders, surplusBlocke
         options={[
           { value: 'LowGrade', label: 'Cua dưới chuẩn', hint: `${substandard.length} con`, disabled: substandard.length === 0 },
           { value: 'ForfeitResale', label: 'Bán lại do mất cọc', hint: `${forfeitedOrders.length} đơn mất cọc`, disabled: forfeitedOrders.length === 0 },
-          { value: 'Surplus', label: 'Phần dư', hint: surplusBlocked ?? `${crabs.length} con`, disabled: !!surplusBlocked },
+          { value: 'Surplus', label: 'Phần dư', hint: surplusBlocked ?? `${surplus.length} con`, disabled: !!surplusBlocked || surplus.length === 0 },
         ]}
       />
       {reason === 'ForfeitResale' && forfeitedOrders.length > 1 && (
@@ -91,7 +100,7 @@ export function InvoicedSaleDialog({ code, crabs, forfeitedOrders, surplusBlocke
             {pool.map((c) => (
               <Checkbox key={c.crabCode} checked={picked.includes(c.crabCode)} onChange={(on) => toggle(c.crabCode, on)}>
                 <span className="op-mono">{c.crabCode}</span>{' '}
-                <small>{label('sizeCode', c.finalSize)} · {label('gradeCode', c.finalGrade)}{c.weightG ? ` · ${c.weightG} g` : ''}</small>
+                <small>{label('sizeCode', c.finalSize)} · {label('gradeCode', c.finalGrade)}{c.weightG ? ` · ${c.weightG} g` : ''}{fixed && c.fixedPricePerKg != null ? ` · ${formatVnd(c.fixedPricePerKg)}/kg` : ''}</small>
               </Checkbox>
             ))}
           </div>
@@ -100,12 +109,23 @@ export function InvoicedSaleDialog({ code, crabs, forfeitedOrders, surplusBlocke
 
       <Field label="Bên mua" required><Input value={buyerName} onChange={(e) => setBuyerName(e.target.value)} maxLength={200} required /></Field>
       <div className="op-form__row">
-        <Field label="Khối lượng bán" required hint={weighed > 0 ? `Lúc phân hạng: ${fmtKg(weighed)}` : undefined}>
-          <DecimalInput value={kg} onChange={setKg} unit="kg" />
+        <Field label="Khối lượng bán" hint="Lấy từ lần cân phân hạng" error={unweighed > 0 ? `${unweighed} con chưa có số cân phân hạng` : undefined}>
+          <Input value={fmtKg(weighed)} readOnly />
         </Field>
-        <Field label="Giá mỗi kg" required><MoneyInput value={price} onChange={setPrice} /></Field>
+        {fixed ? (
+          <Field label="Giá mỗi kg" hint="Giá cua Đạt cùng khoảng cân trừ mức giảm của Lô. Muốn bán rẻ hơn thì mở biểu quyết ở mục Giải ngân và quyết toán">
+            <Input value={weighed > 0 ? formatVnd(Math.round(total / weighed)) : '—'} readOnly />
+          </Field>
+        ) : <Field
+          label="Giá mỗi kg"
+          required
+          error={below ? `Dưới giá sàn ${formatVnd(surplusFloor)} thì cần nhà đầu tư biểu quyết trước, mở ở mục Giải ngân và quyết toán` : undefined}
+          hint={reason === 'Surplus' && surplusFloor > 0 ? `Giá sàn ${formatVnd(surplusFloor)}` : undefined}
+        >
+          <MoneyInput value={price} onChange={setPrice} />
+        </Field>}
       </div>
-      {(kg ?? 0) > 0 && (price ?? 0) > 0 && <OpDl items={[{ label: 'Tiền hàng', value: formatVnd(round3(kg ?? 0) * (price ?? 0)), total: true }]} />}
+      {total > 0 && <OpDl items={[{ label: 'Tiền hàng', value: formatVnd(total), total: true }]} />}
       <OpMore label="Tuỳ chọn thêm">
         <Field label="Điện thoại bên mua"><Input value={buyerPhone} onChange={(e) => setBuyerPhone(e.target.value)} maxLength={15} inputMode="tel" /></Field>
       </OpMore>
@@ -117,7 +137,7 @@ export function InvoicedSaleDialog({ code, crabs, forfeitedOrders, surplusBlocke
 export function FinalOrderDialog({ batch, crabs, onClose }: { batch: BatchResponse; crabs: SellableCrab[]; onClose: () => void }) {
   const floor = batch.floorPricePerKg ?? 0
   const weighed = round3(crabs.reduce((n, c) => n + (c.weightG ?? 0), 0) / 1000)
-  const [kg, setKg] = useState<number | null>(weighed > 0 ? weighed : null)
+  const unweighed = crabs.filter((c) => !c.weightG).length
   const [price, setPrice] = useState<number | null>(floor > 0 ? floor : null)
   const create = useSend<DirectSaleResponse, FinalOrderRequest>('post', `/api/batches/${enc(batch.batchCode)}/final-order`, {
     success: (o) => `Đã lập đơn hàng cuối ${o.orderNo}.`,
@@ -133,17 +153,17 @@ export function FinalOrderDialog({ batch, crabs, onClose }: { batch: BatchRespon
       confirmLabel="Lập đơn hàng cuối"
       pending={create.isPending}
       error={create.error}
-      disabled={(kg ?? 0) <= 0 || (price ?? 0) <= 0 || below}
-      onConfirm={() => create.mutate({ kg: kg ?? 0, pricePerKg: price ?? 0 })}
+      disabled={weighed <= 0 || unweighed > 0 || (price ?? 0) <= 0 || below}
+      onConfirm={() => create.mutate({ pricePerKg: price ?? 0 })}
       onClose={onClose}
     >
-      <Field label="Khối lượng" required>
-        <DecimalInput value={kg} onChange={setKg} unit="kg" />
+      <Field label="Khối lượng" hint="Lấy từ lần cân phân hạng" error={unweighed > 0 ? `${unweighed} con chưa có số cân phân hạng` : undefined}>
+        <Input value={fmtKg(weighed)} readOnly />
       </Field>
       <Field label="Giá mỗi kg" required error={below ? `Không dưới giá sàn ${formatVnd(floor)}` : undefined} hint={floor > 0 ? `Giá sàn ${formatVnd(floor)}` : undefined}>
         <MoneyInput value={price} onChange={setPrice} />
       </Field>
-      {(kg ?? 0) > 0 && (price ?? 0) > 0 && <OpDl items={[{ label: 'Tiền hàng', value: formatVnd(round3(kg ?? 0) * (price ?? 0)), total: true }]} />}
+      {weighed > 0 && (price ?? 0) > 0 && <OpDl items={[{ label: 'Tiền hàng', value: formatVnd(weighed * (price ?? 0)), total: true }]} />}
     </OpConfirm>
   )
 }

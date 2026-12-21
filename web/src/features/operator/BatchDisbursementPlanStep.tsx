@@ -7,7 +7,6 @@ import { formatVnPhone, normalizeSupplierName, normalizeVnPhone, validateSupplie
 import {
   Field,
   Input,
-  MoneyInput,
   NumberInput,
   OpBtn,
   OpNote,
@@ -34,7 +33,6 @@ import {
 
 interface BatchCapitalExtended extends BatchResponse {
   minPlannedQuantity?: number | null
-  contingencyBudgetVnd?: number
   seedPayoutMode?: SeedPayoutMode | null
   capitalPlanSummary?: CapitalPlanSummaryResponse | null
 }
@@ -64,7 +62,6 @@ const DEFAULT_POLICY: PlanPolicy = {
   minViableRatioMinPct: 70,
   minViableRatioDefaultPct: 80,
   minViableRatioMaxPct: 95,
-  contingencyMaxPct: 10,
   opsM1SharePct: 50,
   allowDirectSupplierPayout: true,
   allowCreditReimbursePayout: true,
@@ -126,7 +123,6 @@ export default function BatchDisbursementPlanStep({
   const [payoutMode, setPayoutMode] = useState<SeedPayoutMode>(
     (ext.seedPayoutMode as SeedPayoutMode) ?? (policy.allowDirectSupplierPayout ? 'DirectToSupplier' : 'CreditReimburseOperator'),
   )
-  const [contingencyAmount, setContingencyAmount] = useState<number>(ext.contingencyBudgetVnd ?? 0)
   const [rows, setRows] = useState<SourcingRowDraft[]>(() => initialRows(ext))
   const [attempted, setAttempted] = useState(false)
 
@@ -136,16 +132,9 @@ export default function BatchDisbursementPlanStep({
   const utilitiesAmount = planItems.filter((i) => i.category === 'Utilities').reduce((s, i) => s + i.amount, 0)
   const seedAmount = seedItem?.amount ?? 0
   const directTotal = seedAmount + feedAmount + utilitiesAmount
-  const maxContingency = Math.floor((directTotal * policy.contingencyMaxPct) / 100)
 
   const totalWaveQty = rows.reduce((s, r) => s + (r.plannedQuantity ?? 0), 0)
   const qtyMismatch = totalWaveQty !== batch.plannedQuantity
-  const contingencyError =
-    contingencyAmount > maxContingency
-      ? `Vượt trần ${policy.contingencyMaxPct}% chi phí trực tiếp (${formatVnd(maxContingency)}).`
-      : contingencyAmount > 0 && contingencyAmount < 1_000
-        ? 'Nhập 0 đ (không dùng) hoặc từ 1.000 đ trở lên.'
-        : undefined
 
   const rowErrors = rows.map((r) => ({
     name: validateSupplierName(r.supplierName),
@@ -154,14 +143,14 @@ export default function BatchDisbursementPlanStep({
     price: !r.unitPricePerKg || r.unitPricePerKg < 50_000 ? 'Nhập giá hợp lệ (≥ 50.000 đ/kg).' : undefined,
   }))
   const hasRowError = rowErrors.some((e) => e.name || e.phone || e.qty || e.price)
-  const invalid = qtyMismatch || !!contingencyError || hasRowError || rows.length === 0
+  const invalid = qtyMismatch || hasRowError || rows.length === 0
 
   const liveSummary = useMemo<CapitalPlanSummaryResponse>(() => {
     const plannedQty = Math.max(1, batch.plannedQuantity)
     const minCrabs = ext.minPlannedQuantity
       ? Math.min(plannedQty, Math.max(1, ext.minPlannedQuantity))
       : Math.ceil((plannedQty * policy.minViableRatioDefaultPct) / 100)
-    const rawTotal = directTotal + contingencyAmount
+    const rawTotal = directTotal
     const costPerCrab = Math.ceil(rawTotal / plannedQty)
     const targetCapital = costPerCrab * plannedQty
     const minViableCapital = costPerCrab * minCrabs
@@ -170,7 +159,6 @@ export default function BatchDisbursementPlanStep({
     const minSeed = scale(seedAmount)
     const minFeed = scale(feedAmount)
     const minUtil = scale(utilitiesAmount)
-    const minCont = Math.max(0, minViableCapital - minSeed - minFeed - minUtil)
     const opsM1Pct = policy.opsM1SharePct
     const opsM2Pct = 100 - opsM1Pct
     const opsTarget = feedAmount + utilitiesAmount
@@ -210,13 +198,6 @@ export default function BatchDisbursementPlanStep({
         message: `Bạn đang chọn tự ứng / mua chịu 1 đợt duy nhất cho ${formatVnd(seedAmount)} tiền cua trước khi QC nghiệm thu hoàn ứng. Nếu muốn giảm áp lực vốn túi, hãy chọn "Trả thẳng Nhà cung cấp" hoặc chia thành 2–3 đợt gom cua xoay vòng.`,
       })
     }
-    if (contingencyAmount > 0) {
-      warnings.push({
-        code: 'contingency_ring_fenced',
-        level: 'Info',
-        message: `Quỹ dự phòng ${formatVnd(contingencyAmount)} được khoá riêng trong tài khoản Lô; 100% phần chưa dùng sẽ hoàn trả Nhà đầu tư khi quyết toán.`,
-      })
-    }
     if (minCrabs < plannedQty) {
       warnings.push({
         code: 'min_scale_fixed_cost',
@@ -231,14 +212,14 @@ export default function BatchDisbursementPlanStep({
       plannedQuantity: plannedQty,
       seedPayoutMode: payoutMode,
       opsM1SharePct: opsM1Pct,
-      contingencyAmountVnd: contingencyAmount,
+      contingencyAmountVnd: 0,
       targetScenario: {
         crabs: plannedQty,
         totalCapital: targetCapital,
         seedAmount,
         feedAmount,
         utilitiesAmount,
-        contingencyAmount,
+        contingencyAmount: 0,
         costPerCrab,
       },
       minViableScenario: {
@@ -247,7 +228,7 @@ export default function BatchDisbursementPlanStep({
         seedAmount: minSeed,
         feedAmount: minFeed,
         utilitiesAmount: minUtil,
-        contingencyAmount: minCont,
+        contingencyAmount: 0,
         costPerCrab,
       },
       disbursementRules: [
@@ -303,27 +284,6 @@ export default function BatchDisbursementPlanStep({
           protectionNote: 'Chỉ mở khi đàn cua còn sống thực tế và QC xác nhận tại trại.',
           unusedFundsRule: 'Theo chi phí chuẩn đã khoá.',
         },
-        ...(contingencyAmount > 0
-          ? [
-              {
-                code: 'CONTINGENCY',
-                title: 'Quỹ dự phòng sự cố (khoá tại tài khoản Lô)',
-                costBehavior: 'Conditional',
-                targetAmount: contingencyAmount,
-                minViableAmount: minCont,
-                beneficiaryLabel: 'Khoá tại tài khoản Lô — chi theo thực tế duyệt',
-                drawdownMode: 'AdminContingencyApproval',
-                drawdownModeLabel: 'Chỉ phát sinh khi có sự cố & Admin duyệt riêng',
-                evidenceRequirements: [
-                  'Báo cáo sự cố thực tế (mất điện / máy phát, xử lý nước khẩn, bán chậm bất khả kháng)',
-                  'Ảnh hiện trường & chứng từ chi thực tế',
-                  'Phê duyệt riêng của Admin',
-                ],
-                protectionNote: 'Không tự giải ngân ở Mốc 1/2; cấm chi cho Bên liên quan.',
-                unusedFundsRule: '100% số dư chưa dùng hoàn trả về Nhà đầu tư khi quyết toán.',
-              },
-            ]
-          : []),
       ],
       sourcingPlans,
       warnings,
@@ -333,7 +293,7 @@ export default function BatchDisbursementPlanStep({
         'Người nuôi đóng góp hạ tầng trại RAS và công chăm sóc cả vụ (không tính lương công nuôi hay phí thuê trại vào vốn góp NĐT), chỉ nhận thù lao từ tiền lời thực tế theo bậc tỷ lệ sống.',
       feedPlan: ext.capitalPlanSummary?.feedPlan ?? null,
     }
-  }, [batch.crabType, batch.plannedQuantity, contingencyAmount, directTotal, ext.capitalPlanSummary, ext.minPlannedQuantity, feedAmount, payoutMode, policy, rows, seedAmount, utilitiesAmount])
+  }, [batch.crabType, batch.plannedQuantity, directTotal, ext.capitalPlanSummary, ext.minPlannedQuantity, feedAmount, payoutMode, policy, rows, seedAmount, utilitiesAmount])
 
   const save = useMutation({
     mutationFn: async () => {
@@ -351,7 +311,6 @@ export default function BatchDisbursementPlanStep({
       const body = {
         items: baseItems,
         milestones: null,
-        contingencyAmountVnd: contingencyAmount,
         seedPayoutMode: payoutMode,
         sourcingPlans: rows.map((r) => ({
           supplierPartyId: r.supplierPartyId,
@@ -431,10 +390,6 @@ export default function BatchDisbursementPlanStep({
         ]
       : []),
   ]
-
-  const pctPresets = [0, 5, Math.min(10, Math.floor(policy.contingencyMaxPct))].filter(
-    (v, i, arr) => v <= policy.contingencyMaxPct && arr.indexOf(v) === i,
-  )
 
   return (
     <div className="bf-layout">
@@ -567,45 +522,13 @@ export default function BatchDisbursementPlanStep({
           </div>
         </OpPanel>
 
-        <OpPanel
-          title="3. Quỹ dự phòng sự cố (tuỳ chọn, khoá Escrow)"
-          lead={`Tối đa ${policy.contingencyMaxPct}% tổng chi phí trực tiếp (${formatVnd(maxContingency)}). Chỉ mở khi có sự cố & Admin duyệt riêng; 100% số dư không dùng hoàn trả Nhà đầu tư.`}
-        >
-          <div style={{ display: 'flex', flexWrap: 'wrap', gap: 8 }}>
-            {pctPresets.map((pct) => {
-              const targetAmt = Math.floor((directTotal * pct) / 100)
-              const active = contingencyAmount === targetAmt
-              return (
-                <OpBtn
-                  key={pct}
-                  type="button"
-                  sm
-                  variant={active ? 'primary' : 'ghost'}
-                  onClick={() => setContingencyAmount(targetAmt)}
-                >
-                  {pct === 0 ? 'Không dùng (0%)' : `${pct}% (${formatVnd(targetAmt)})`}
-                </OpBtn>
-              )
-            })}
-          </div>
-          <div style={{ maxWidth: 360 }}>
-            <Field label="Số tiền dự phòng sự cố" error={contingencyError}>
-              <MoneyInput
-                value={contingencyAmount || null}
-                onChange={(v) => setContingencyAmount(v ?? 0)}
-                placeholder="0 (để trống nếu không cần)"
-              />
-            </Field>
-          </div>
-        </OpPanel>
-
-        <OpPanel title="4. Bản kế hoạch giải ngân tự sinh">
+        <OpPanel title="3. Bản kế hoạch giải ngân tự sinh">
           <BatchCapitalPlanSummary summary={liveSummary} audience="operator" />
         </OpPanel>
       </div>
 
       <aside className="bf-rail">
-        <div className="bf-capital-rail" aria-label="Tóm tắt vốn sau khi thêm dự phòng">
+        <div className="bf-capital-rail" aria-label="Tóm tắt vốn">
           <div>
             <span>Vốn tối thiểu</span>
             <strong>{formatVnd(liveSummary.minViableScenario.totalCapital)}</strong>
@@ -617,10 +540,6 @@ export default function BatchDisbursementPlanStep({
           <div>
             <span>Số đợt thu mua</span>
             <strong>{rows.length} đợt</strong>
-          </div>
-          <div>
-            <span>Dự phòng khoá</span>
-            <strong>{formatVnd(contingencyAmount)}</strong>
           </div>
         </div>
         {save.isError && <OpNote tone="danger">{errorMessage(save.error)}</OpNote>}
@@ -634,7 +553,7 @@ export default function BatchDisbursementPlanStep({
             onClick={() => {
               if (invalid) {
                 setAttempted(true)
-                toast('Vui lòng kiểm tra lại số lượng các đợt thu mua hoặc số tiền dự phòng.', 'danger')
+                toast('Vui lòng kiểm tra lại số lượng các đợt thu mua.', 'danger')
                 return
               }
               save.mutate()

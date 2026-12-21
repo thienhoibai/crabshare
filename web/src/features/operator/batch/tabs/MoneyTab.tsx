@@ -180,7 +180,7 @@ function ProposeDialog({ code, status, onClose }: { code: string; status: string
         onChange={setKind}
         options={[
           { value: 'EarlyLiquidation', label: 'Thanh lý sớm', hint: 'Dừng các mốc, bán hết cua còn lại', disabled: !LIQUIDATION_STAGES.includes(status) },
-          { value: 'SurplusSale', label: 'Bán phần dư', hint: 'Khi bên cam kết không mua' },
+          { value: 'SurplusSale', label: 'Bán phần dư', hint: 'Khi bán cua dư dưới giá sàn, hoặc bên cam kết không mua' },
         ]}
       />
       <Field label="Nội dung đề xuất" required hint="Ít nhất 10 ký tự">

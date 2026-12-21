@@ -33,6 +33,7 @@ import {
   toast,
   useGet,
 } from '../../shared/ui/console'
+import { grade2Price } from '../../shared/batch/grade2Price'
 import BatchOffersEditor, { prepareOffers, type OfferDrafts } from './BatchOffersEditor'
 import CostPlanEditor, { InfoTip } from './CostPlanEditor'
 import {
@@ -100,6 +101,8 @@ type FormState = {
   costPlan: RasCostPlanDraft
   offers: OfferDrafts
   deliveryRadiusKm: number | null
+  /** null: chưa sửa, dùng mức điền sẵn của nền tảng. */
+  grade2DiscountPct: number | null
   survivalThresholdPct: number | null
   baseRemunerationPct: number | null
 }
@@ -161,6 +164,7 @@ function initial(b: BatchResponse | null): FormState {
     costPlan,
     offers,
     deliveryRadiusKm: b?.deliveryRadiusKm ?? DEFAULT_DELIVERY_KM,
+    grade2DiscountPct: b?.grade2DiscountPct ?? null,
     survivalThresholdPct: b?.survivalThresholdPct ?? DEFAULT_SURVIVAL_THRESHOLD_PCT,
     baseRemunerationPct: b?.baseRemunerationPct ?? DEFAULT_BASE_REMUNERATION_PCT,
   }
@@ -201,6 +205,7 @@ export default function BatchTermsForm({
             ? restored.current.form.fundingDeadlineDate
             : base.fundingDeadlineDate,
         deliveryRadiusKm: restored.current.form.deliveryRadiusKm,
+        grade2DiscountPct: restored.current.form.grade2DiscountPct ?? null,
         offers: Object.fromEntries(Object.entries(restored.current.form.offers).filter(([, row]) => row?.pricePerKg != null)),
         survivalThresholdPct: restored.current.form.survivalThresholdPct ?? base.survivalThresholdPct,
         baseRemunerationPct: restored.current.form.baseRemunerationPct ?? base.baseRemunerationPct,
@@ -210,6 +215,7 @@ export default function BatchTermsForm({
     }
     return base
   })
+  const [grade2Cleared, setGrade2Cleared] = useState(false)
   const [qtyTouched, setQtyTouched] = useState(false)
   const [daysTouched, setDaysTouched] = useState(false)
   const [radiusTouched, setRadiusTouched] = useState(false)
@@ -222,6 +228,7 @@ export default function BatchTermsForm({
   const sites = useGet<PartySiteResponse[]>('/api/me/sites')
   const availableBoxes = useGet<FarmBoxPage>('/api/boxes', { status: 'Available', pageSize: 1 }, { retry: false })
   const specs = useGet<SpecResponse[]>('/api/specs', { crabType: f.crabType })
+  const params = useGet<Record<string, number>>('/api/parameters', undefined, { retry: false })
   const costNormsQuery = useGet<CostNormConfigResponse>('/api/batches/cost-norms', undefined, { retry: false })
   // Không có mức dự phòng ghi cứng: chưa đọc được cấu hình của Quản trị thì chưa cho lưu dự toán.
   const costNorms = costNormsQuery.data ?? null
@@ -321,13 +328,18 @@ export default function BatchTermsForm({
     ? `Nhập bán kính giao từ ${MIN_DELIVERY_KM} đến ${MAX_DELIVERY_KM} km.`
     : radiusError(f.deliveryRadiusKm)
   const showDeliveryError = radiusTouched || attempted ? deliveryError : undefined
+  const grade2Min = params.data?.Grade2DiscountMinPct ?? 10
+  const grade2Max = params.data?.Grade2DiscountMaxPct ?? 20
+  const grade2Pct = grade2Cleared ? null : f.grade2DiscountPct ?? params.data?.Grade2DiscountDefaultPct ?? 15
+  const grade2Error = grade2Pct == null || grade2Pct < grade2Min || grade2Pct > grade2Max || grade2Pct !== Number(grade2Pct.toFixed(2))
+    ? `Nhập từ ${grade2Min}% đến ${grade2Max}%, tối đa 2 chữ số sau dấu phẩy.` : undefined
   const survivalInvalid = f.survivalThresholdPct == null || f.survivalThresholdPct < MIN_SURVIVAL_THRESHOLD_PCT ||
     f.survivalThresholdPct > MAX_SURVIVAL_THRESHOLD_PCT || f.survivalThresholdPct !== Number(f.survivalThresholdPct.toFixed(2))
   const remunInvalid = f.baseRemunerationPct == null || f.baseRemunerationPct < MIN_BASE_REMUNERATION_PCT ||
     f.baseRemunerationPct > MAX_BASE_REMUNERATION_PCT || f.baseRemunerationPct !== Number(f.baseRemunerationPct.toFixed(2))
   const tierPreview = computeRemunerationTiersPreview(f.survivalThresholdPct, f.baseRemunerationPct)
   const planInvalid = !f.title.trim() || !f.plannedQuantity || tooFewCrabs || overBoxes || !!daysError || !!supplierNameError || !!supplierPhoneError
-  const formInvalid = planInvalid || costMetrics.errors.length > 0 || !!fundingDeadlineError || !specs.isSuccess || prices.invalid || !!deliveryError ||
+  const formInvalid = planInvalid || costMetrics.errors.length > 0 || !!fundingDeadlineError || !specs.isSuccess || prices.invalid || !!deliveryError || !!grade2Error ||
     survivalInvalid || remunInvalid
 
   const focusFirstInvalid = () => {
@@ -376,6 +388,7 @@ export default function BatchTermsForm({
       baseRemunerationPct: f.baseRemunerationPct,
       remunerationTiers: [],
       floorPricePerKg: null,
+      grade2DiscountPct: grade2Pct,
       offtakeBuyerPartyId: null,
       supplierPartyId: f.supplierPartyId ?? null,
       supplierName: normalizeSupplierName(f.supplierName),
@@ -646,6 +659,23 @@ export default function BatchTermsForm({
                 onChange={(next) => set('offers', next)} costPerCrab={costMetrics.costPerCrab}
                 inputBracket={costMetrics.inputBracket} showMissing={attempted} />}
             </QueryView>
+            <div className="bf-radius">
+              <div className="bf-field-head">
+                <label htmlFor="bf-grade2">Giảm giá cua loại 2</label>
+                <InfoTip
+                  align="start"
+                  label="Giải thích giảm giá cua loại 2"
+                  text="Cua loại 2 là cua duyệt bán nhưng chưa đủ thịt hoặc gạch. Giá bằng giá cua Đạt cùng khoảng cân trừ tỷ lệ này. Nhà đầu tư thấy mức giảm trước khi góp vốn và bạn không đổi được lúc bán."
+                />
+              </div>
+              <Field label="Giảm giá cua loại 2" className="bf-radius-field" error={grade2Error} descriptionId="bf-grade2-error"
+                hint={!grade2Error && grade2Pct != null && prices.offers[0]?.pricePerKg
+                  ? `Cua Đạt ${formatVnd(prices.offers[0].pricePerKg)}/kg thì cua loại 2 bán ${formatVnd(grade2Price(prices.offers[0].pricePerKg, grade2Pct))}/kg` : undefined}>
+                <DecimalInput id="bf-grade2" unit="%" value={grade2Pct} aria-label="Giảm giá cua loại 2"
+                  aria-invalid={!!grade2Error} aria-describedby="bf-grade2-error"
+                  onChange={(v) => { setGrade2Cleared(v == null); set('grade2DiscountPct', v) }} />
+              </Field>
+            </div>
             <div className="bf-radius">
               <div className="bf-field-head">
                 <label htmlFor="bf-radius">Bán kính giao hàng</label>
