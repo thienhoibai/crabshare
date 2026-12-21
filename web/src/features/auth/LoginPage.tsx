@@ -86,10 +86,9 @@ export default function LoginPage() {
     return (
       <AuthLayout
         mode="login"
-        mascotMode="register"
         narrow={false}
         heading="Chào mừng đến CrabShare"
-        mascotSpeech={activeSpeech}
+        note={activeSpeech}
       >
         <div className="auth-google-account">
           <div className="auth-google-account__info">

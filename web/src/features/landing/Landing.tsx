@@ -16,7 +16,7 @@ const SHOW_TWIN = false
 type RoleKey = 'farmer' | 'investor' | 'buyer'
 const roles: { key: RoleKey; icon: ReactNode; name: string; description: string; action: string; href: string }[] = [
   { key: 'farmer', icon: <Sprout weight="duotone" />, name: 'Người nuôi', description: 'Mở lô, gọi vốn và ghi nhật ký nuôi.', action: 'Đăng ký hộ nuôi', href: '/register-operator' },
-  { key: 'investor', icon: <HandCoins weight="duotone" />, name: 'Nhà đầu tư', description: 'Chọn lô góp vốn, đặt mua trước cua của lô và theo dõi quyết toán.', action: 'Tạo tài khoản', href: '/register' },
+  { key: 'investor', icon: <HandCoins weight="duotone" />, name: 'Nhà đầu tư', description: 'Góp vốn vào lô, bao tiêu cua của lô (tuỳ chọn), theo dõi quyết toán.', action: 'Tạo tài khoản', href: '/register' },
   { key: 'buyer', icon: <Store weight="duotone" />, name: 'Khách mua sỉ', description: 'Mua cua đã phân hạng, giao tận nơi.', action: 'Xem cua đang bán', href: '/customer/direct-sales' },
 ]
 
@@ -45,10 +45,56 @@ function LandingShortcuts({ hasFarms }: { hasFarms: boolean }) {
 }
 
 const howItWorksSteps = [
-  'Nhà đầu tư chọn lô, mức góp và có thể đặt trước cua theo kích cỡ.',
-  'Người nuôi chăm sóc cua và ghi nhật ký. Nhà đầu tư theo dõi từng đợt giải ngân.',
-  'Sau thu hoạch, khách mua sỉ đặt cua và trại giao theo đơn. Nhà đầu tư xem kết quả quyết toán của lô.',
+  'Nhà đầu tư chọn lô và góp vốn, có thể bao tiêu cua của lô đó.',
+  'Người nuôi chăm cua, ghi nhật ký; vốn được giải ngân theo từng đợt.',
+  'Sau thu hoạch, khách mua sỉ đặt cua, trại giao hàng và lô được quyết toán.',
 ] as const
+
+/** Sơ đồ vòng tròn phẳng: vốn đi từ nhà đầu tư sang người nuôi, cua sang khách mua sỉ, tiền quay về nhà đầu tư; CrabShare ở giữa. */
+function HowDiagram() {
+  const cx = 230, cy = 215, ring = 140, nodeR = 56
+  const point = (deg: number, r = ring) => [cx + r * Math.cos((deg * Math.PI) / 180), cy + r * Math.sin((deg * Math.PI) / 180)] as const
+  const nodes = [
+    { deg: -90, title: 'Nhà đầu tư', line: 'Góp vốn, bao tiêu' },
+    { deg: 30, title: 'Người nuôi', line: 'Nuôi cua, ghi nhật ký' },
+    { deg: 150, title: 'Khách mua sỉ', line: 'Mua cua phân hạng' },
+  ]
+  const arc = (from: number, to: number) => {
+    const [x1, y1] = point(from + 29), [x2, y2] = point(to - 29)
+    return `M${x1.toFixed(1)} ${y1.toFixed(1)} A${ring} ${ring} 0 0 1 ${x2.toFixed(1)} ${y2.toFixed(1)}`
+  }
+  return (
+    <svg className="ld-how__svg" viewBox="-20 0 500 410" role="img" aria-label="Sơ đồ vòng tròn: nhà đầu tư góp vốn cho người nuôi, người nuôi giao cua đã phân hạng cho khách mua sỉ, tiền bán cua quay về nhà đầu tư qua quyết toán; CrabShare ở giữa">
+      <defs>
+        <marker id="ld-arrow" viewBox="0 0 10 10" refX="8" refY="5" markerWidth="7" markerHeight="7" orient="auto"><path d="M0 0 10 5 0 10z" fill="#123a2d" /></marker>
+      </defs>
+      <g fill="none" stroke="#123a2d" strokeWidth="1.6" markerEnd="url(#ld-arrow)">
+        <path d={arc(-90, 30)} />
+        <path d={arc(30, 150)} />
+        <path d={arc(150, 270)} />
+      </g>
+      <g fontSize="12.5" fill="#3d5a4d">
+        <text x="372" y="140">Vốn góp</text>
+        <text x="230" y="388" textAnchor="middle">Cua đã phân hạng</text>
+        <text x="88" y="130" textAnchor="end">Tiền bán, chia</text>
+        <text x="88" y="147" textAnchor="end">khi quyết toán</text>
+      </g>
+      {nodes.map(({ deg, title, line }) => {
+        const [x, y] = point(deg)
+        return (
+          <g key={title}>
+            <circle cx={x} cy={y} r={nodeR} fill="#fff" stroke="#123a2d" strokeWidth="1.5" />
+            <text x={x} y={y - 3} textAnchor="middle" fontSize="14.5" fontWeight="700" fill="#123a2d">{title}</text>
+            <text x={x} y={y + 15} textAnchor="middle" fontSize="10.5" fill="#3d5a4d">{line}</text>
+          </g>
+        )
+      })}
+      <circle cx={cx} cy={cy} r="50" fill="#123a2d" />
+      <text x={cx} y={cy - 2} textAnchor="middle" fontSize="15" fontWeight="700" fill="#fff">CrabShare</text>
+      <text x={cx} y={cy + 15} textAnchor="middle" fontSize="10" fill="#cfe0d4">quyết toán</text>
+    </svg>
+  )
+}
 
 function HowItWorksSection() {
   return (
@@ -56,7 +102,7 @@ function HowItWorksSection() {
       <div className="ld-wrap ld-how__layout">
         <div className="ld-how__copy">
           <h2 id="ld-how-title">CrabShare hoạt động như thế nào?</h2>
-          <p className="ld-how__lead">CrabShare kết nối các trại nuôi cua hộp với nhà đầu tư và khách mua sỉ.</p>
+          <p className="ld-how__lead">Nối trại nuôi cua hộp với nhà đầu tư và khách mua sỉ.</p>
           <ol className="ld-how__steps">
             {howItWorksSteps.map((step, index) => (
               <li key={step}>
@@ -71,14 +117,7 @@ function HowItWorksSection() {
           </div>
         </div>
         <figure className="ld-how__figure">
-          <img
-            src="/landing/hoat-dong-so-do.jpg"
-            width={935}
-            height={750}
-            alt="Sơ đồ kết nối Nhà đầu tư, Người nuôi và Khách mua sỉ qua CrabShare"
-            loading="lazy"
-            decoding="async"
-          />
+          <HowDiagram />
         </figure>
       </div>
     </section>

@@ -78,7 +78,7 @@ export default function RegisterPage() {
     const activeSpeech = roleMetaFor(hoveredRole ?? 'Customer').speech
     const loginHref = next ? `/login?next=${encodeURIComponent(next)}` : '/login'
     return (
-      <AuthLayout mode="register" narrow={false} heading="Đăng ký" mascotSpeech={activeSpeech}>
+      <AuthLayout mode="register" narrow={false} heading="Đăng ký" note={activeSpeech}>
         <RoleWelcomePicker
           subtitle="Bạn muốn tham gia CrabShare với vai trò nào?"
           hoveredRole={hoveredRole}
@@ -156,7 +156,7 @@ export default function RegisterPage() {
   }
 
   return (
-    <AuthLayout mode="register" narrow heading={selectedOption.formHeading} mascotSpeech={selectedOption.speech}>
+    <AuthLayout mode="register" narrow heading={selectedOption.formHeading} note={selectedOption.speech}>
       <div className="auth-role-chip">
         <span className="auth-role-chip__badge" data-tone={selectedOption.tone}>
           <selectedOption.Icon size={16} weight="duotone" aria-hidden="true" />
