@@ -4,19 +4,47 @@ import { crabImg, formatDate, label, StatusBadge, useGet } from '../../../shared
 import { dayMonth, num } from '../opA'
 import { dayMs, dayStart, farmDay } from './dates'
 
-function DayProgress({ elapsed, total }: { elapsed: number; total: number }) {
-  const ratio = Math.min(1, Math.max(0, elapsed / total))
+const RING_SIZE = 80
+const RING_STROKE = 7
+const RING_RADIUS = (RING_SIZE - RING_STROKE) / 2
+const RING_CIRCUMFERENCE = 2 * Math.PI * RING_RADIUS
+
+function ProgressRing({ elapsed, total }: { elapsed: number; total: number }) {
+  const ratio = total > 0 ? Math.min(1, Math.max(0, elapsed / total)) : 0
+  const dashOffset = RING_CIRCUMFERENCE * (1 - ratio)
+
   return (
     <div
-      className="farm-days"
+      className="farm-ring"
       role="progressbar"
       aria-label={`Tiến độ ngày nuôi ${elapsed}/${total}`}
       aria-valuemin={0}
       aria-valuemax={total}
       aria-valuenow={Math.min(elapsed, total)}
     >
-      <span>Ngày nuôi <b>{elapsed}/{total}</b></span>
-      <span className="farm-days__track"><i className="farm-days__fill" style={{ width: `${ratio * 100}%` }} /></span>
+      <svg className="farm-ring__svg" width={RING_SIZE} height={RING_SIZE} viewBox={`0 0 ${RING_SIZE} ${RING_SIZE}`} aria-hidden="true">
+        <circle
+          className="farm-ring__track"
+          cx={RING_SIZE / 2}
+          cy={RING_SIZE / 2}
+          r={RING_RADIUS}
+          strokeWidth={RING_STROKE}
+        />
+        <circle
+          className="farm-ring__fill"
+          cx={RING_SIZE / 2}
+          cy={RING_SIZE / 2}
+          r={RING_RADIUS}
+          strokeWidth={RING_STROKE}
+          strokeDasharray={RING_CIRCUMFERENCE}
+          strokeDashoffset={dashOffset}
+          strokeLinecap="round"
+        />
+      </svg>
+      <div className="farm-ring__label">
+        <b>{elapsed}/{total}</b>
+        <small>ngày nuôi</small>
+      </div>
     </div>
   )
 }
@@ -93,7 +121,7 @@ export default function BatchCard({
       {period ? (
         <div className="farm-batch__prog">
           {total > 0 ? (
-            <DayProgress elapsed={elapsed} total={total} />
+            <ProgressRing elapsed={elapsed} total={total} />
           ) : (
             <img className="farm-batch__thumb" src={crabImg(batch.crabType)} alt="" loading="lazy" />
           )}

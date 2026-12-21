@@ -46,7 +46,7 @@
 .bf-main, .bf-submit-side { display: grid; min-width: 0; gap: 18px; grid-template-columns: minmax(0, 1fr); }
 .bf-main > div { scroll-margin-top: 28px; }
 .bf-main :is(input, select, button, textarea) { scroll-margin-block: 90px 175px; }
-.bf-main .op-panel, .bf-rail { border-radius: 8px; box-shadow: 0 2px 4px #44291004; }
+.bf-main .op-panel, .bf-rail { border-radius: 20px; box-shadow: 0 2px 4px #44291004; }
 .bf-main .op-panel { gap: 20px; padding: clamp(18px, 2.2vw, 30px); grid-template-columns: minmax(0, 1fr); }
 .bf-main .op-panel__title { font-size: 21px; line-height: 1.3; font-weight: 650; letter-spacing: -.025em; }
 .bf-main .op-panel__head p { font-size: 14px; line-height: 1.6; color: var(--muted); }
@@ -170,7 +170,7 @@
   display: grid;
   gap: 4px;
   padding: 14px 16px;
-  border-radius: 8px;
+  border-radius: 13px;
   background: var(--input);
   border: 1px solid var(--line);
 }
@@ -219,7 +219,7 @@
 .bf-rail { position: sticky; top: 24px; background: var(--surface); border: 1px solid var(--line); min-width: 0; }
 .bf-index { padding: 20px 12px 12px; }
 .bf-index h2 { font-size: 17px; font-weight: 650; margin: 0 10px 8px; }
-.bf-index button { display: flex; text-align: left; align-items: flex-start; gap: 12px; width: 100%; padding: 13px 10px; border-radius: 8px; }
+.bf-index button { display: flex; text-align: left; align-items: flex-start; gap: 12px; width: 100%; padding: 13px 10px; border-radius: 12px; }
 .bf-index button:hover { background: var(--input); }
 .bf-index button b { font-size: 14px; font-weight: 600; }
 .bf-index button > span { width: 22px; height: 22px; font-size: 12px; color: var(--muted); }
@@ -270,7 +270,7 @@
   .bf-steps button { gap: 6px; font-size: 13px; }
   .bf-steps span { width: 24px; height: 24px; }
   .bf-steps button + button::before { width: 18px; margin-left: 6px; }
-  .bf-main .op-panel { gap: 16px; padding: 17px; border-radius: 8px; }
+  .bf-main .op-panel { gap: 16px; padding: 17px; border-radius: 17px; }
   .bf-main .op-panel__title { font-size: 19px; }
   .bf-sticky { padding: 12px; gap: 10px; }
   .bf-sticky .rd-btn { flex: 1; }
