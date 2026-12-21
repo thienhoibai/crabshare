@@ -299,7 +299,7 @@ function ManualValuesForm({ session, roe }: { session: SessionResponse; roe: boo
         </div>
       </OpMore>
       <div className="op-formfoot">
-        <OpBtn type="submit" variant="ink" disabled={!valid || save.isPending}><Ruler size={17} /> {save.isPending ? 'Đang ghi…' : 'Ghi số đo'}</OpBtn>
+        <OpBtn type="submit" variant="primary" disabled={!valid || save.isPending}><Ruler size={17} /> {save.isPending ? 'Đang ghi…' : 'Ghi số đo'}</OpBtn>
       </div>
     </form>
   )

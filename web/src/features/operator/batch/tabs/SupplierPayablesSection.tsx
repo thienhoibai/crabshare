@@ -511,17 +511,17 @@ export default function SupplierPayablesSection({ code, settlementBasis, sourcin
         subtitle="Công nợ hình thành khi hoàn tất phiếu nhận đạt đầu vào. Tiền giải ngân các mốc của Lô luôn chuyển về tài khoản hộ nuôi và không tự động trả thay khoản công nợ này."
       >
         <div className="op-toolbar" style={{ flexWrap: 'wrap', gap: 6 }}>
-          <OpBtn type="button" sm variant={filter === 'all' ? 'ink' : 'outline'} onClick={() => setFilter('all')}>Tất cả</OpBtn>
-          <OpBtn type="button" sm variant={filter === 'overdue' ? 'ink' : 'outline'} onClick={() => setFilter('overdue')}>
+          <OpBtn type="button" sm variant={filter === 'all' ? 'selected' : 'outline'} onClick={() => setFilter('all')}>Tất cả</OpBtn>
+          <OpBtn type="button" sm variant={filter === 'overdue' ? 'selected' : 'outline'} onClick={() => setFilter('overdue')}>
             Quá hạn {payables.data?.overdueCount ? `(${payables.data.overdueCount})` : ''}
           </OpBtn>
-          <OpBtn type="button" sm variant={filter === 'dueSoon' ? 'ink' : 'outline'} onClick={() => setFilter('dueSoon')}>
+          <OpBtn type="button" sm variant={filter === 'dueSoon' ? 'selected' : 'outline'} onClick={() => setFilter('dueSoon')}>
             Sắp đến hạn {payables.data?.dueSoonCount ? `(${payables.data.dueSoonCount})` : ''}
           </OpBtn>
-          <OpBtn type="button" sm variant={filter === 'missingDocs' ? 'ink' : 'outline'} onClick={() => setFilter('missingDocs')}>
+          <OpBtn type="button" sm variant={filter === 'missingDocs' ? 'selected' : 'outline'} onClick={() => setFilter('missingDocs')}>
             Thiếu chứng từ {payables.data?.missingHandoverDocCount ? `(${payables.data.missingHandoverDocCount})` : ''}
           </OpBtn>
-          <OpBtn type="button" sm variant={filter === 'needsReconciliation' ? 'ink' : 'outline'} onClick={() => setFilter('needsReconciliation')}>
+          <OpBtn type="button" sm variant={filter === 'needsReconciliation' ? 'selected' : 'outline'} onClick={() => setFilter('needsReconciliation')}>
             Cần đối soát
           </OpBtn>
         </div>

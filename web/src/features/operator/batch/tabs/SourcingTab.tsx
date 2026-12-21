@@ -990,7 +990,7 @@ function ReceiptDetail({ receiptNo, batchCode, hasHolding, onClose }: { receiptN
                       </OpNote>
                     )}
                     {r.status === 'Flagged' && r.remoteFlagReason === 'RetakeRequired' && (
-                      <div className="op-stack" style={{ padding: 10, border: '1px solid var(--line)', borderRadius: 10 }}>
+                      <div className="op-stack" style={{ paddingTop: 10, borderTop: '1px solid var(--line)' }}>
                         <b>Chụp lại ảnh mới theo yêu cầu của QC</b>
                         <OpPhoto value={retakePhoto} onChange={setRetakePhoto} label="Ảnh chụp lại mới (khác ảnh cũ)" />
                         {uploadRetake.isError && <OpNote tone="danger">{errorMessage(uploadRetake.error)}</OpNote>}

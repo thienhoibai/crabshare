@@ -490,3 +490,19 @@
     scroll-behavior: auto !important;
   }
 }
+
+/* Giới hạn kiểu phẳng trong cổng người nuôi (.o2), không ảnh hưởng trang đăng ký công khai /register-operator */
+html:has(.o2) .op-reg { --muted: var(--cs-muted); --faint: var(--cs-faint); }
+html:has(.o2) .op-reg .op-field__hint,
+html:has(.o2) .op-reg .op-reg__subnote,
+html:has(.o2) .op-reg .op-party-types__card-sub,
+html:has(.o2) .op-reg .op-doc-guide__head p,
+html:has(.o2) .op-reg .op-doc-guide__desc,
+html:has(.o2) .op-reg .op-doc-guide__list,
+html:has(.o2) .op-reg .op-doc-guide__figure figcaption,
+html:has(.o2) .op-reg .op-reg__party-code { color: var(--cs-muted); }
+html:has(.o2) .op-reg .op-party-types__card.is-selected { box-shadow: none; }
+html:has(.o2) .op-reg .op-doc-guide { border-radius: 8px; background: var(--cs-input); border-color: var(--cs-line); }
+html:has(.o2) .op-reg .op-doc-guide__card.is-active { box-shadow: none; }
+html:has(.o2) .op-reg .op-doc-guide__badge { border-radius: 4px; background: color-mix(in srgb, var(--accent) 12%, var(--surface)); color: var(--cs-accent-hover); }
+html:has(.o2) .op-reg .op-photo-grid__tag { border-radius: 4px; }

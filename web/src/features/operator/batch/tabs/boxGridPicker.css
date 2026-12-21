@@ -62,8 +62,8 @@
 .bgp-picked {
   font-size: 13px;
   font-weight: 600;
-  padding: 6px 10px;
-  border-radius: 999px;
+  padding: 5px 10px;
+  border-radius: 6px;
   border: 1px solid var(--line);
   background: var(--surface);
   color: var(--muted);
@@ -71,8 +71,8 @@
 }
 
 .bgp-picked.is-set {
-  color: var(--fg);
-  border-color: color-mix(in srgb, var(--accent) 45%, var(--line));
+  color: var(--cs-accent-hover);
+  border-color: color-mix(in srgb, var(--accent) 32%, var(--line));
   background: color-mix(in srgb, var(--accent) 10%, var(--surface));
 }
 
@@ -84,7 +84,7 @@
 
 .bgp-nav-pill {
   padding: 4px 10px;
-  border-radius: 999px;
+  border-radius: 6px;
   border: 1px solid var(--line);
   background: var(--surface);
   color: var(--muted);
@@ -94,9 +94,9 @@
 }
 
 .bgp-nav-pill.is-active {
-  background: var(--fg);
-  color: var(--surface);
-  border-color: var(--fg);
+  background: color-mix(in srgb, var(--accent) 12%, var(--surface));
+  color: var(--cs-accent-hover);
+  border-color: color-mix(in srgb, var(--accent) 30%, var(--line));
 }
 
 .bgp-scroll {
@@ -304,7 +304,7 @@
 .bgp-cam__preview .op-thumb {
   width: 100%;
   max-height: 220px;
-  border-radius: 10px;
+  border-radius: 8px;
   overflow: hidden;
   background: var(--surface);
 }

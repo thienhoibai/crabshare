@@ -31,7 +31,7 @@ export default function TrendChart<T extends object>({ data, xKey, series, forma
           {hasRight && <YAxis yAxisId="right" orientation="right" tick={tick} domain={['auto', 'auto']} stroke="var(--line)" />}
           <Tooltip
             labelFormatter={(v) => formatX(String(v))}
-            contentStyle={{ background: 'var(--surface)', border: '1px solid var(--line)', borderRadius: 14, color: 'var(--fg)', fontSize: 13 }}
+            contentStyle={{ background: 'var(--surface)', border: '1px solid var(--line)', borderRadius: 8, color: 'var(--fg)', fontSize: 13 }}
           />
           <Legend wrapperStyle={{ fontSize: 13 }} />
           {series.map((s) => (
