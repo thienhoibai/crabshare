@@ -41,11 +41,11 @@ export default function AuthLayout({
             {children}
           </section>
           <div className="auth-aside">
+            <strong className="auth-title">Nuôi cua trong hộp</strong>
             <figure className="auth-photo">
               <img src="/landing/cua-bien-small.webp" alt="" width={800} height={450} fetchPriority="high" />
             </figure>
             <div className="auth-caption">
-              <strong>Nuôi cua trong hộp</strong>
               <span>Hệ thống lọc nước tuần hoàn (RAS)</span>
               {mode !== 'register' && (
                 <ul>
