@@ -70,14 +70,14 @@ test('tạo lô nuôi bằng giá một kg thức ăn, giá theo cỡ và tỷ l
   await crabTypeSelect.click()
   await expect(page.getByRole('option')).toHaveCount(3)
   await page.getByRole('option', { name: /Cua cốm/ }).click()
-  await expect(page.getByLabel('Số ngày nuôi')).toHaveValue('18')
+  await expect(page.getByLabel('Số ngày nuôi', { exact: true })).toHaveValue('18')
   await expect(page.getByRole('radiogroup', { name: 'Khoảng cỡ cua đầu vào' }).getByRole('radio', { name: '125 – 150g' })).toBeChecked()
   await crabTypeSelect.click()
   await page.getByRole('option', { name: /Cua gạch/ }).click()
-  await expect(page.getByLabel('Số ngày nuôi')).toHaveValue('22')
+  await expect(page.getByLabel('Số ngày nuôi', { exact: true })).toHaveValue('22')
   await crabTypeSelect.click()
   await page.getByRole('option', { name: /Cua thịt/ }).click()
-  await expect(page.getByLabel('Số ngày nuôi')).toHaveValue('25')
+  await expect(page.getByLabel('Số ngày nuôi', { exact: true })).toHaveValue('25')
 
   // Kiểm tra đã bỏ sạch các trường/chữ rác: g/con, Căn cứ vốn tối thiểu, giá chợ tham khảo, ước lượng ~250g/con.
   await expect(page.getByLabel('Cỡ cua đầu vào bình quân')).toHaveCount(0)
@@ -92,7 +92,7 @@ test('tạo lô nuôi bằng giá một kg thức ăn, giá theo cỡ và tỷ l
   await expect(bracketGroup.getByRole('radio')).toHaveCount(4)
   await expect(bracketGroup.getByRole('radio', { name: '200 – 250g' })).toBeChecked()
 
-  const days = page.getByLabel('Số ngày nuôi')
+  const days = page.getByLabel('Số ngày nuôi', { exact: true })
   await days.fill('4')
   await expect(days).toHaveAttribute('aria-invalid', 'false')
   await days.fill('46')
@@ -105,7 +105,7 @@ test('tạo lô nuôi bằng giá một kg thức ăn, giá theo cỡ và tỷ l
   await days.fill('25')
   const save = page.getByRole('button', { name: 'Tiếp tục' })
   await save.click()
-  const qty = page.getByLabel('Số cua nuôi')
+  const qty = page.getByLabel('Số cua nuôi', { exact: true })
   await expect(qty).toBeFocused()
   await page.getByLabel('Tên lô').fill(created.title)
   // Không cho tạo lô với ít hơn 10 con cua nuôi.
@@ -304,9 +304,9 @@ test('sửa Lô nháp cũ: tham số ?buoc=chi-phi và ?buoc=gia-ban tự về B
   const steps = page.getByRole('navigation', { name: 'Các bước soạn Lô' })
   await expect(steps.getByRole('button', { name: '1. Thiết lập & Dự toán' })).toHaveAttribute('aria-current', 'step', { timeout: 15_000 })
   await expect(page.getByRole('radiogroup', { name: 'Nhóm cua' })).toHaveCount(0)
-  await expect(page.getByLabel('Loại cua')).toHaveValue('RoeCrab')
+  await expect(page.getByRole('combobox', { name: 'Loại cua' })).toHaveText('Cua gạch')
 
-  await page.getByLabel('Số ngày nuôi').fill('25')
+  await page.getByLabel('Số ngày nuôi', { exact: true }).fill('25')
   // Lô đã lưu theo kg thì đọc lại đúng giá 1 kg đã nhập.
   await expect(page.getByLabel('Giá dự kiến 1 kg thức ăn tươi')).toHaveValue('30.000')
   await page.getByLabel('Điện, nước RAS cả vụ').fill('19200000')
@@ -378,7 +378,7 @@ test('gửi Lô nháp cho Admin duyệt sau khi Tài khoản nhận tiền Bên 
     /Chứng từ thoả thuận vựa.*Đã đính kèm/,
     new RegExp(`Giá bán sỉ.*2 cỡ thương phẩm · giá sàn ${vndPattern(380_000)}\\/kg`),
     /Dự toán chi phí.*3 khoản chi/,
-    /Kế hoạch sử dụng vốn & giải ngân.*Theo đợt QC/,
+    /Kế hoạch sử dụng vốn & giải ngân.*2 mốc giải ngân theo tiến độ/,
     new RegExp(`Điều kiện mở lô.*${vndPattern(150_000_000)}.*${vndPattern(180_000_000)}`),
   ], { timeout: 15_000 })
 
