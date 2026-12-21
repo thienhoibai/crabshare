@@ -95,6 +95,7 @@ public sealed class BatchService(AppDbContext db, ICurrentUser me, TimeProvider 
             var partyId = await parties.PartyIdOfOperatorAsync(operatorId, ct);
             if (!await parties.HasActiveRoleAsync(partyId, PartnerRoleTypes.Farmer, ct))
                 throw new BusinessRuleException("batch.farmer_role_inactive", "Vai trò người nuôi đang tạm dừng hoặc chưa có hiệu lực (BR-006).");
+            await RequireNewBatchAllowedAsync(db, operatorId, ct);
             var batch = NewBatch("P", operatorId, partyId);
             batch.MinContribution = await parameters.GetVndAsync(ParamKeys.MinContributionVnd, batch.CreatedAt, ct);
             if (req.HasHolding)
@@ -115,6 +116,7 @@ public sealed class BatchService(AppDbContext db, ICurrentUser me, TimeProvider 
             Validate(req);
             Validate(req.Terms);
             if (!actor.IsAdmin) throw new ForbiddenException("batch.admin_required", "Chỉ Admin tạo lô T và lô A.");
+            await RequireNewBatchAllowedAsync(db, req.OperatorId, ct);
             var farm = await db.Operators.SingleOrDefaultAsync(o => o.OperatorId == req.OperatorId, ct)
                        ?? throw new NotFoundException("operator.not_found", "Không tìm thấy hộ nuôi vận hành Lô.");
             if (farm.Status != "Approved")
@@ -192,6 +194,12 @@ public sealed class BatchService(AppDbContext db, ICurrentUser me, TimeProvider 
             MinContribution = 1, MinViableCapital = 1, TargetCapital = 1, MaxCapital = 1, ExpectedOutputKg = 1,
             CreatedAt = now, UpdatedAt = now,
         };
+    }
+
+    internal static async Task RequireNewBatchAllowedAsync(AppDbContext db, long operatorId, CancellationToken ct)
+    {
+        if (await db.OperatorCreationRestrictions.AsNoTracking().AnyAsync(r => r.OperatorId == operatorId && r.Status == "Active", ct))
+            throw new BusinessRuleException("batch.creation_restricted", "Trại đang bị tạm khóa tạo lô mới. Liên hệ Admin để xem xét.");
     }
 
     private async Task<BatchResponse> FinishCreateAsync(Batch batch, CancellationToken ct)
@@ -1097,7 +1105,8 @@ public sealed class BatchService(AppDbContext db, ICurrentUser me, TimeProvider 
     public Task<BatchResponse> SubmitAsync(string code, SubmitBatchRequest? req, CancellationToken ct)
         => WriteAsync(code, async (actor, batch) =>
         {
-            if (!Editable.Contains(batch!.Status))
+            await RequireNewBatchAllowedAsync(db, batch!.OperatorId, ct);
+            if (!Editable.Contains(batch.Status))
             {
                 var message = batch.Status switch
                 {

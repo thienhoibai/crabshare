@@ -15,7 +15,11 @@ public sealed class CancelledBatchRefundService(AppDbContext db, IServiceScopeFa
     public async Task<CancelledBatchRefundResult> RunAsync(CancellationToken ct)
     {
         var due = await db.PaymentInstructions.AsNoTracking()
-            .Where(i => i.InstructionType == "Refund" && i.Status == "Created" && i.BatchAccount.Batch.Status == "Cancelled")
+            .Where(i => i.InstructionType == "Refund"
+                        && i.Status == "Created"
+                        && i.BatchAccount.Batch.Status == "Cancelled"
+                        && !db.ProcurementOrders.Any(p => p.BatchId == i.BatchAccount.BatchId &&
+                            (p.ProcurementCaseStatus == "Reconciliation" || p.ProcurementCaseStatus == "ManualReview")))
             .OrderBy(i => i.PaymentRecordId).Select(i => i.PaymentRecordId).ToListAsync(ct);
         int sent = 0, failed = 0;
         foreach (var id in due)

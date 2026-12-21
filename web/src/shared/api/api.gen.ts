@@ -2495,11 +2495,28 @@ export interface PortfolioContribution {
   fullySignedAt: string | null
 }
 
+export interface PortfolioProcurementSummary {
+  waitingFor: string | null
+  caseStatus: string | null
+  effectiveDeliveryDueAt: string | null
+  expectedDeliveryDate: string | null
+  publicMessage: string
+  capitalCollected: number
+  capitalRefunded: number
+  capitalRemaining: number
+  capitalRefundStatus: string
+  depositCollected: number
+  depositRefunded: number
+  depositRemaining: number
+  depositRefundStatus: string
+}
+
 export interface PortfolioDetail {
   position: PortfolioItem
   contributions: PortfolioContribution[]
   timeline: PortfolioTimelineEvent[]
   latestProduction: PortfolioProduction | null
+  procurement?: PortfolioProcurementSummary | null
 }
 
 export interface PortfolioItem {
@@ -2640,6 +2657,23 @@ export interface ProcurementOrderRequest {
 }
 
 export interface ProcurementOrderResponse {
+  scheduleDueAt?: string | null
+  initialDeliveryDueAt?: string | null
+  originalInitialDeliveryDueAt?: string | null
+  extensionLimitAt?: string | null
+  schedulingOverdueAt?: string | null
+  firstDeliveryEvidenceAt?: string | null
+  reviewDueAt?: string | null
+  serverNow?: string | null
+  extensionUsed?: boolean
+  supplierChangeUsed?: boolean
+  procurementCaseStatus?: string | null
+  procurementRequest?: string | null
+  waitingFor?: string | null
+  allowedActions?: string[] | null
+  blockedReasons?: string[] | null
+  farmRestricted?: boolean
+  caseVersion?: number
   poNo: string
   batchCode: string
   supplierPartyId: number
@@ -3644,6 +3678,21 @@ export interface SiteVisitReportResponse {
 }
 
 export interface SourcingConfirmPreviewResponse {
+  scheduleDueAt?: string | null
+  initialDeliveryDueAt?: string | null
+  originalInitialDeliveryDueAt?: string | null
+  extensionLimitAt?: string | null
+  schedulingOverdueAt?: string | null
+  reviewDueAt?: string | null
+  serverNow?: string | null
+  scheduleOverdue?: boolean
+  extensionUsed?: boolean
+  supplierChangeUsed?: boolean
+  procurementCaseStatus?: string | null
+  waitingFor?: string | null
+  allowedActions?: string[] | null
+  blockedReasons?: string[] | null
+  caseVersion?: number
   termsVersion: number
   sourcingTermsVersion: number
   supplierPartyId: number | null

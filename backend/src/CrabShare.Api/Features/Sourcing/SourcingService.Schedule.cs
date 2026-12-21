@@ -77,6 +77,9 @@ public sealed partial class SourcingService
 
         if (!isReplacement)
         {
+            InitialProcurement.RequireOpen(po, now);
+            if (po.InitialDeliveryDueAt is { } initialDue && QcScheduleSlots.ExceedsDeadline(date, slotCode, initialDue))
+                throw new BusinessRuleException("sourcing.slot_after_initial_due", "Ca nhận phải kết thúc trong hạn giao lần đầu.");
             if (batch.SupplierPriceValidUntil is { } validUntil && date > validUntil)
                 throw new BusinessRuleException("sourcing.schedule_exceeds_price_validity",
                     "Ngày hẹn kiểm vượt quá hạn giữ giá của nhà cung cấp; hãy xác nhận gia hạn báo giá trước.");
@@ -163,7 +166,7 @@ public sealed partial class SourcingService
         var targetDate = date ?? po.ScheduledDate ?? (isReplacement ? today : batch.ExpectedReceiptDate) ?? today;
         var site = await ResolveReceivingSiteAsync(batch, po.ScheduleSiteId, ct);
         var (slots, recommended) = await qc.GetSlotAvailabilityAsync(
-            batch.BatchId, targetDate, maxValidDate, effectiveDue, activePoQcId, site?.PartyRecordId, ct);
+            batch.BatchId, targetDate, maxValidDate, effectiveDue ?? (isReplacement ? null : po.InitialDeliveryDueAt), activePoQcId, site?.PartyRecordId, ct);
         return new ScheduleSlotsResponse(targetDate, slots, recommended, effectiveDue, maxValidDate);
     }
 
@@ -223,6 +226,11 @@ public sealed partial class SourcingService
         CancellationToken ct)
     {
         var settings = await QcResponsePolicy.ReadSettingsAsync(parameters, ct);
+        if (purpose == "Initial" && po.InitialDeliveryDueAt is { } deadline &&
+            (now > deadline || QcScheduleSlots.ExceedsDeadline(date, slotCode, deadline) ||
+             po.ProcurementCaseStatus is "Reconciliation" or "ManualReview" or "Closed"))
+            return new AutoAssignOutcome(null, "WaitingForQc", "DeliveryDeadline", "Đã hết hạn giao lần đầu.", null,
+                0, settings.AutoAssignMaxAttempts, false);
         var siteName = siteId is { } sid
             ? await db.PartySites.AsNoTracking().Where(s => s.PartyRecordId == sid).Select(s => s.Name).SingleOrDefaultAsync(ct)
             : null;
@@ -476,6 +484,14 @@ public sealed partial class SourcingService
             DateOnly? recoveredPrevExpectedDate = null;
             if (isFirstScheduleConfirmation)
             {
+                InitialProcurement.RequireOpen(po, now);
+                if (po.ScheduleConfirmedAt is null && po.ScheduleDueAt < now && string.IsNullOrWhiteSpace(delayReason))
+                {
+                    if (po.SupplierChangedAt != null)
+                        delayReason = "Đặt lại lịch sau khi Admin phê duyệt thay nhà cung cấp.";
+                    else
+                        throw new BusinessRuleException("sourcing.delay_reason_required", "Vui lòng giải thích lý do chọn lịch muộn.");
+                }
                 if (batch.Status != "Sourcing")
                     throw new BusinessRuleException("sourcing.batch_not_open", "Chỉ xác nhận lịch giao cua khi Lô đang ở giai đoạn Đang mua nguồn.");
                 if (batch.FundedQuantity is not > 0)
@@ -669,11 +685,17 @@ public sealed partial class SourcingService
             po.ScheduleIdempotencyPayloadHash = payloadHash;
             po.ScheduleArrivedAt = null;
             po.ScheduleArrivedBy = null;
+            if (po.ProcurementCaseStatus is "SchedulingOverdue" or "MissedDelivery" or "ScheduleAssistance")
+            {
+                po.ProcurementCaseStatus = null;
+                po.ProcurementCaseAt = null;
+                po.CaseVersion++;
+            }
             if (isFirstScheduleConfirmation)
             {
                 po.Status = "Ordered";
                 po.ScheduleConfirmedBy = me.UserId;
-                po.ScheduleConfirmedAt = now;
+                po.ScheduleConfirmedAt ??= now;
                 if (recoveredFromExpiredDelivery)
                 {
                     po.OriginalExpectedDeliveryDate ??= recoveredPrevExpectedDate;
@@ -773,6 +795,9 @@ public sealed partial class SourcingService
 
             var now = clock.GetUtcNow();
             var todayVn = TodayVn(now);
+            InitialProcurement.RequireOpen(po, now);
+            if (po.InitialDeliveryDueAt is { } limit && req.NewExpectedDeliveryDate > TodayVn(limit))
+                throw new BusinessRuleException("sourcing.slot_after_initial_due", "Ngày giao vượt hạn lần đầu.");
             if (req.NewExpectedDeliveryDate < todayVn)
                 throw new BusinessRuleException("sourcing.expected_delivery_expired", "Ngày giao mới phải từ hôm nay trở đi.");
             if (batch.SupplierPriceValidUntil is { } vu && (vu < todayVn || req.NewExpectedDeliveryDate > vu))
@@ -799,7 +824,7 @@ public sealed partial class SourcingService
                 po.ScheduleVersion = nextVer;
                 po.SchedulePurpose = "Initial";
                 po.ScheduleConfirmedBy = me.UserId;
-                po.ScheduleConfirmedAt = now;
+                po.ScheduleConfirmedAt ??= now;
 
                 var outcome = await TryAutoAssignPoQcInTxAsync(
                     batch, po, req.NewExpectedDeliveryDate, slotCode, site?.PartyRecordId,
@@ -1215,6 +1240,10 @@ public sealed partial class SourcingService
                 assignment.BatchId, assignment.ScheduleSiteId ?? po.ScheduleSiteId, null, ct);
             if (req.Decision == "Accept")
             {
+                if (!isReplacement && po.ProcurementCaseStatus is "Reconciliation" or "ManualReview" or "Closed")
+                    throw new BusinessRuleException("sourcing.initial_delivery_deadline_passed", "Đơn mua nguồn đã dừng nhận cua lần đầu để đối soát.");
+                if (!isReplacement && po.InitialDeliveryDueAt is { } acceptDue && now > acceptDue)
+                    throw new BusinessRuleException("sourcing.initial_delivery_deadline_passed", "Đã quá hạn giao cua lần đầu; không thể nhận lịch cũ.");
                 if (eligibleOnSite.MissingSiteProvince || !eligibleOnSite.QcUserIds.Contains(me.UserId))
                     throw new ForbiddenException("qc.not_assigned",
                         eligibleOnSite.RegionFilterEnabled
@@ -1498,6 +1527,13 @@ public sealed partial class SourcingService
                 throw new BusinessRuleException("sourcing.po_awaiting_schedule", "Đơn mua nguồn đang chờ trại xác nhận lịch giao.");
 
             var now = clock.GetUtcNow();
+            if (po.SchedulePurpose != "Replacement")
+            {
+                var adminVerifiedArrival = po.ProcurementCaseStatus == "VerifyArrival"
+                    && po.ScheduleIncidentNote?.StartsWith("[GoodsArrivedQcAbsentVerified]", StringComparison.Ordinal) == true;
+                if (!adminVerifiedArrival)
+                    InitialProcurement.RequireOpen(po, now);
+            }
             if (po.ScheduledDate is { } sDate && !string.IsNullOrWhiteSpace(po.ScheduledSlotCode))
             {
                 if (QcScheduleSlots.StartTimeVn(sDate, po.ScheduledSlotCode) is { } slotStart && now < slotStart.AddMinutes(-30))

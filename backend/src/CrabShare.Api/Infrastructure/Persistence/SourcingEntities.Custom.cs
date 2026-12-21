@@ -33,6 +33,30 @@ public abstract class SupplyRecord
 
 public sealed class ProcurementOrder : SupplyRecord
 {
+    [Column("case_version")] public int CaseVersion { get; set; }
+    [Column("farm_restricted")] public bool FarmRestricted { get; set; }
+    [Column("schedule_due_at"), Precision(3)] public DateTimeOffset? ScheduleDueAt { get; set; }
+    [Column("scheduling_overdue_at"), Precision(3)] public DateTimeOffset? SchedulingOverdueAt { get; set; }
+    [Column("first_delivery_evidence_at"), Precision(3)] public DateTimeOffset? FirstDeliveryEvidenceAt { get; set; }
+    [Column("first_delivery_evidence_source"), MaxLength(40), Unicode(false)] public string? FirstDeliveryEvidenceSource { get; set; }
+    [Column("first_delivery_receipt_no"), MaxLength(30), Unicode(false)] public string? FirstDeliveryReceiptNo { get; set; }
+    [Column("original_initial_delivery_due_at"), Precision(3)] public DateTimeOffset? OriginalInitialDeliveryDueAt { get; set; }
+    [Column("initial_delivery_due_at"), Precision(3)] public DateTimeOffset? InitialDeliveryDueAt { get; set; }
+    [Column("extension_limit_at"), Precision(3)] public DateTimeOffset? ExtensionLimitAt { get; set; }
+    [Column("extension_approved_at"), Precision(3)] public DateTimeOffset? ExtensionApprovedAt { get; set; }
+    [Column("extension_approved_by")] public long? ExtensionApprovedBy { get; set; }
+    [Column("supplier_changed_at"), Precision(3)] public DateTimeOffset? SupplierChangedAt { get; set; }
+    [Column("supplier_changed_by")] public long? SupplierChangedBy { get; set; }
+    [Column("procurement_case_status"), MaxLength(40), Unicode(false)] public string? ProcurementCaseStatus { get; set; }
+    [Column("procurement_case_at"), Precision(3)] public DateTimeOffset? ProcurementCaseAt { get; set; }
+    [Column("procurement_review_due_at"), Precision(3)] public DateTimeOffset? ProcurementReviewDueAt { get; set; }
+    [Column("procurement_escalated_at"), Precision(3)] public DateTimeOffset? ProcurementEscalatedAt { get; set; }
+    [Column("procurement_case_owner_id")] public long? ProcurementCaseOwnerId { get; set; }
+    [Column("procurement_blocked_reason"), MaxLength(500)] public string? ProcurementBlockedReason { get; set; }
+    [Column("procurement_request")] public string? ProcurementRequest { get; set; }
+    [Column("procurement_notice_stage")] public int? ProcurementNoticeStage { get; set; }
+    [Column("reconciliation_version")] public int ReconciliationVersion { get; set; }
+    [Column("reconciliation_snapshot")] public string? ReconciliationSnapshot { get; set; }
     [Column("po_no"), MaxLength(20), Unicode(false)] public string PoNo { get; set; } = "";
     [Column("batch_id")] public long BatchId { get; set; }
     [Column("supplier_party_id")] public long SupplierPartyId { get; set; }
@@ -432,5 +456,70 @@ public sealed class BoxAssignment : InventoryRecord
     [Column("leave_reason"), MaxLength(20), Unicode(false)] public string? LeaveReason { get; set; }
     [Column("evidence_id")] public long? EvidenceId { get; set; }
     [Column("actor_id")] public long ActorId { get; set; }
+    [Column("created_at"), Precision(3)] public DateTimeOffset CreatedAt { get; set; }
+}
+
+[Table("procurement_terms_history")]
+public sealed class ProcurementTermsHistory
+{
+    [Key, Column("history_id")] public long HistoryId { get; set; }
+    [Column("po_id")] public long PoId { get; set; }
+    [Column("batch_id")] public long BatchId { get; set; }
+    [Column("terms_version_no")] public int TermsVersionNo { get; set; }
+    [Column("supplier_party_id")] public long SupplierPartyId { get; set; }
+    [Column("unit_price"), Precision(18, 0)] public decimal UnitPrice { get; set; }
+    [Column("credit_days")] public int CreditDays { get; set; }
+    [Column("replacement_window_hours")] public int ReplacementWindowHours { get; set; }
+    [Column("min_weight_g")] public int? MinWeightG { get; set; }
+    [Column("max_weight_g")] public int? MaxWeightG { get; set; }
+    [Column("price_valid_until")] public DateOnly? PriceValidUntil { get; set; }
+    [Column("agreement_doc_id")] public long? AgreementDocId { get; set; }
+    [Column("reason"), MaxLength(500)] public string? Reason { get; set; }
+    [Column("requested_by")] public long? RequestedBy { get; set; }
+    [Column("approved_by")] public long? ApprovedBy { get; set; }
+    [Column("effective_at"), Precision(3)] public DateTimeOffset EffectiveAt { get; set; }
+    [Column("is_active")] public bool IsActive { get; set; } = true;
+}
+
+[Table("operator_creation_restriction")]
+public sealed class OperatorCreationRestriction
+{
+    [Key, Column("restriction_id")] public long RestrictionId { get; set; }
+    [Column("operator_id")] public long OperatorId { get; set; }
+    [Column("batch_id")] public long BatchId { get; set; }
+    [Column("po_id")] public long PoId { get; set; }
+    [Column("status"), MaxLength(20), Unicode(false)] public string Status { get; set; } = "Active";
+    [Column("fault_category"), MaxLength(40), Unicode(false)] public string FaultCategory { get; set; } = "Undetermined";
+    [Column("reason"), MaxLength(500)] public string Reason { get; set; } = "";
+    [Column("evidence_id")] public long? EvidenceId { get; set; }
+    [Column("decided_by")] public long DecidedBy { get; set; }
+    [Column("decided_at"), Precision(3)] public DateTimeOffset DecidedAt { get; set; }
+    [Column("reviewed_by")] public long? ReviewedBy { get; set; }
+    [Column("reviewed_at"), Precision(3)] public DateTimeOffset? ReviewedAt { get; set; }
+    [Column("review_note"), MaxLength(500)] public string? ReviewNote { get; set; }
+}
+
+[Table("procurement_idempotency")]
+public sealed class ProcurementIdempotency
+{
+    [Key, Column("idempotency_id")] public long IdempotencyId { get; set; }
+    [Column("scope"), MaxLength(40), Unicode(false)] public string Scope { get; set; } = "";
+    [Column("target_key"), MaxLength(60), Unicode(false)] public string TargetKey { get; set; } = "";
+    [Column("idempotency_key"), MaxLength(80), Unicode(false)] public string IdempotencyKey { get; set; } = "";
+    [Column("payload_hash"), MaxLength(64), Unicode(false)] public string PayloadHash { get; set; } = "";
+    [Column("response_json")] public string ResponseJson { get; set; } = "";
+    [Column("created_at"), Precision(3)] public DateTimeOffset CreatedAt { get; set; }
+}
+
+[Table("procurement_refund_obligation")]
+public sealed class ProcurementRefundObligation
+{
+    [Key, Column("obligation_id")] public long ObligationId { get; set; }
+    [Column("batch_id")] public long BatchId { get; set; }
+    [Column("obligation_kind"), MaxLength(30), Unicode(false)] public string ObligationKind { get; set; } = "";
+    [Column("source_record_id")] public long SourceRecordId { get; set; }
+    [Column("instruction_id")] public long InstructionId { get; set; }
+    [Column("amount"), Precision(18, 0)] public decimal Amount { get; set; }
+    [Column("reconciliation_version")] public int ReconciliationVersion { get; set; }
     [Column("created_at"), Precision(3)] public DateTimeOffset CreatedAt { get; set; }
 }

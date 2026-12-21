@@ -6,7 +6,7 @@ import { ArrowLeft } from '../../shared/ui/icons'
 import type { BatchProgressResponse, DecisionResponse, MoneySummaryResponse, PortfolioDetail } from '../../shared/api/api.gen'
 import BatchTimeline from '../timeline/BatchTimeline'
 import {
-  OpBack, OpBadge, OpEmpty, OpError, OpFacts, OpHeading, OpPanel, OpSkeleton, OpStat, OpTabs, PageTransition, StatusBadge, errorMessage, label, useGet,
+  OpBack, OpBadge, OpEmpty, OpError, OpFacts, OpHeading, OpNote, OpPanel, OpSkeleton, OpStat, OpTabs, PageTransition, StatusBadge, errorMessage, formatDateTime, formatVnd, label, useGet,
 } from '../../shared/ui/console'
 import { HarvestNoticeNote } from '../../shared/harvest/HarvestNotice'
 import { BuyCrabs } from './BuyCrabs'
@@ -108,6 +108,23 @@ export default function PortfolioDetailPage() {
         }
       />
       <HarvestNoticeNote batchCode={b.code} audience="investor" />
+      {d.procurement && (
+        <OpPanel title="Trạng thái mua nguồn" subtitle={d.procurement.effectiveDeliveryDueAt ? `Hạn giao hiện hành: ${formatDateTime(d.procurement.effectiveDeliveryDueAt)}` : undefined}>
+          <OpNote tone={d.procurement.waitingFor?.startsWith('Admin') || d.procurement.waitingFor === 'OperatorOverdue' ? 'warn' : 'info'}>
+            {d.procurement.publicMessage}
+          </OpNote>
+          {(d.procurement.capitalCollected > 0 || d.procurement.depositCollected > 0) && (
+            <OpFacts items={[
+              { label: 'Vốn đã hoàn / tổng', value: `${formatVnd(d.procurement.capitalRefunded)} / ${formatVnd(d.procurement.capitalCollected)}` },
+              { label: 'Trạng thái hoàn vốn', value: d.procurement.capitalRefundStatus },
+              ...(d.procurement.depositCollected > 0 ? [
+                { label: 'Cọc đã hoàn / tổng', value: `${formatVnd(d.procurement.depositRefunded)} / ${formatVnd(d.procurement.depositCollected)}` },
+                { label: 'Trạng thái hoàn cọc', value: d.procurement.depositRefundStatus },
+              ] : []),
+            ]} />
+          )}
+        </OpPanel>
+      )}
       <BuyCrabs code={b.code} invested={d.position.confirmedAmount > 0} hideWhenClosed />
       <OpTabs<PortfolioTab> items={TABS} value={tab} onChange={(key) => setParams(key === 'contributions' ? {} : { tab: key }, { replace: true })} label="Các mục của Lô" />
       <Summary detail={d} />

@@ -139,10 +139,26 @@ public sealed record SourcingConfirmPreviewResponse(
     bool IsInitialDeliveryDateExpired = false,
     bool CanRecoverExpiredSchedule = false,
     bool ScheduleRecoveryRequiresAdmin = false,
-    DateOnly? OriginalExpectedDeliveryDate = null);
+    DateOnly? OriginalExpectedDeliveryDate = null,
+    DateTimeOffset? ScheduleDueAt = null,
+    DateTimeOffset? InitialDeliveryDueAt = null,
+    bool ScheduleOverdue = false,
+    DateTimeOffset? ServerNow = null,
+    DateTimeOffset? OriginalInitialDeliveryDueAt = null,
+    DateTimeOffset? ExtensionLimitAt = null,
+    DateTimeOffset? SchedulingOverdueAt = null,
+    DateTimeOffset? ReviewDueAt = null,
+    bool ExtensionUsed = false,
+    bool SupplierChangeUsed = false,
+    string? ProcurementCaseStatus = null,
+    string? WaitingFor = null,
+    IReadOnlyList<string>? AllowedActions = null,
+    IReadOnlyList<string>? BlockedReasons = null,
+    int CaseVersion = 0);
 
 public sealed class ConfirmProcurementOrderRequest
 {
+    [StringLength(300)] public string? DelayReason { get; set; }
     [Range(1, int.MaxValue)] public int TermsVersion { get; set; }
     [StringLength(80)] public string? IdempotencyKey { get; set; }
     [StringLength(20)] public string? ScheduledSlotCode { get; set; }
@@ -243,7 +259,24 @@ public sealed record ProcurementOrderResponse(string PoNo, string BatchCode, lon
     bool IsInitialDeliveryDateExpired = false,
     DateOnly? OriginalExpectedDeliveryDate = null,
     DateTimeOffset? CheckInAvailableFrom = null,
-    DateTimeOffset? ScheduleExpiresAt = null);
+    DateTimeOffset? ScheduleExpiresAt = null,
+    DateTimeOffset? ScheduleDueAt = null,
+    DateTimeOffset? InitialDeliveryDueAt = null,
+    DateTimeOffset? ExtensionLimitAt = null,
+    string? ProcurementCaseStatus = null,
+    int CaseVersion = 0,
+    DateTimeOffset? ServerNow = null,
+    DateTimeOffset? OriginalInitialDeliveryDueAt = null,
+    DateTimeOffset? SchedulingOverdueAt = null,
+    DateTimeOffset? FirstDeliveryEvidenceAt = null,
+    DateTimeOffset? ReviewDueAt = null,
+    bool ExtensionUsed = false,
+    bool SupplierChangeUsed = false,
+    string? WaitingFor = null,
+    IReadOnlyList<string>? AllowedActions = null,
+    IReadOnlyList<string>? BlockedReasons = null,
+    string? ProcurementRequest = null,
+    bool FarmRestricted = false);
 
 public sealed record GoodsReceiptResponse(string ReceiptNo, string PoNo, string LotCode, string OriginRegion, DateOnly HarvestedOn,
     int DeclaredCount, decimal? DeclaredWeightKg, DateTimeOffset ReceivedAt, string Status, int AcceptedCount, int RejectedCount,

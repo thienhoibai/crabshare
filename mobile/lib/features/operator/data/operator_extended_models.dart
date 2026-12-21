@@ -261,6 +261,15 @@ class ProcurementOrderItem {
     this.originalExpectedDeliveryDate,
     this.checkInAvailableFrom,
     this.scheduleExpiresAt,
+    this.caseVersion = 0,
+    this.initialDeliveryDueAt,
+    this.extensionLimitAt,
+    this.extensionUsed = false,
+    this.supplierChangeUsed = false,
+    this.procurementCaseStatus,
+    this.procurementRequest,
+    this.waitingFor,
+    this.blockedReasons = const [],
   });
 
   final String poNo;
@@ -326,6 +335,15 @@ class ProcurementOrderItem {
   final String? originalExpectedDeliveryDate;
   final DateTime? checkInAvailableFrom;
   final DateTime? scheduleExpiresAt;
+  final int caseVersion;
+  final DateTime? initialDeliveryDueAt;
+  final DateTime? extensionLimitAt;
+  final bool extensionUsed;
+  final bool supplierChangeUsed;
+  final String? procurementCaseStatus;
+  final String? procurementRequest;
+  final String? waitingFor;
+  final List<String> blockedReasons;
 
   int get totalAmount => quantity * unitPrice;
   bool get isV2 => sourcingTermsVersion == 2;
@@ -395,6 +413,15 @@ class ProcurementOrderItem {
     originalExpectedDeliveryDate: strOrNull(j, 'originalExpectedDeliveryDate'),
     checkInAvailableFrom: dateOrNull(j, 'checkInAvailableFrom'),
     scheduleExpiresAt: dateOrNull(j, 'scheduleExpiresAt'),
+    caseVersion: intOf(j, 'caseVersion'),
+    initialDeliveryDueAt: dateOrNull(j, 'initialDeliveryDueAt'),
+    extensionLimitAt: dateOrNull(j, 'extensionLimitAt'),
+    extensionUsed: boolOf(j, 'extensionUsed'),
+    supplierChangeUsed: boolOf(j, 'supplierChangeUsed'),
+    procurementCaseStatus: strOrNull(j, 'procurementCaseStatus'),
+    procurementRequest: strOrNull(j, 'procurementRequest'),
+    waitingFor: strOrNull(j, 'waitingFor'),
+    blockedReasons: [for (final s in (j['blockedReasons'] as List?) ?? const []) s.toString()],
   );
 }
 
@@ -1823,6 +1850,17 @@ class SourcingConfirmPreviewModel {
     this.canRecoverExpiredSchedule = false,
     this.scheduleRecoveryRequiresAdmin = false,
     this.originalExpectedDeliveryDate,
+    this.scheduleOverdue = false,
+    this.initialDeliveryDueAt,
+    this.scheduleDueAt,
+    this.extensionLimitAt,
+    this.serverNow,
+    this.extensionUsed = false,
+    this.supplierChangeUsed = false,
+    this.procurementCaseStatus,
+    this.waitingFor,
+    this.blockedReasons = const [],
+    this.caseVersion = 0,
     this.isInitialDeliveryDateExpired = false,
   });
 
@@ -1867,6 +1905,17 @@ class SourcingConfirmPreviewModel {
   final bool canRecoverExpiredSchedule;
   final bool scheduleRecoveryRequiresAdmin;
   final String? originalExpectedDeliveryDate;
+  final bool scheduleOverdue;
+  final DateTime? initialDeliveryDueAt;
+  final DateTime? scheduleDueAt;
+  final DateTime? extensionLimitAt;
+  final DateTime? serverNow;
+  final bool extensionUsed;
+  final bool supplierChangeUsed;
+  final String? procurementCaseStatus;
+  final String? waitingFor;
+  final List<String> blockedReasons;
+  final int caseVersion;
   final bool isInitialDeliveryDateExpired;
 
   factory SourcingConfirmPreviewModel.fromJson(Json j) => SourcingConfirmPreviewModel(
@@ -1903,6 +1952,17 @@ class SourcingConfirmPreviewModel {
     waitingReason: strOrNull(j, 'waitingReason'),
     waitingDetail: strOrNull(j, 'waitingDetail'),
     responseDueAt: dateOrNull(j, 'responseDueAt'),
+    initialDeliveryDueAt: dateOrNull(j, 'initialDeliveryDueAt'),
+    scheduleDueAt: dateOrNull(j, 'scheduleDueAt'),
+    extensionLimitAt: dateOrNull(j, 'extensionLimitAt'),
+    serverNow: dateOrNull(j, 'serverNow'),
+    extensionUsed: boolOf(j, 'extensionUsed'),
+    supplierChangeUsed: boolOf(j, 'supplierChangeUsed'),
+    procurementCaseStatus: strOrNull(j, 'procurementCaseStatus'),
+    waitingFor: strOrNull(j, 'waitingFor'),
+    blockedReasons: [for (final s in (j['blockedReasons'] as List?) ?? const []) s.toString()],
+    caseVersion: intOf(j, 'caseVersion'),
+    scheduleOverdue: boolOf(j, 'scheduleOverdue'),
     attemptNo: intOrNull(j, 'attemptNo'),
     maxAutoAttempts: intOrNull(j, 'maxAutoAttempts'),
     regionFilterEnabled: boolOf(j, 'regionFilterEnabled'),
