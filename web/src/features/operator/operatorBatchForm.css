@@ -57,7 +57,7 @@
 }
 .bf-main .op-field { gap: 8px; align-content: start; }
 .bf-main .op-field__hint { font-size: 13px; color: var(--muted); }
-.bf-main :is(.op-input, .op-select, .op-textarea) {
+.bf-main :is(.op-input, .op-select, .op-select-btn, .op-textarea) {
   background-color: var(--surface);
   border-color: var(--bf-border);
   border-radius: 11px;
@@ -68,9 +68,10 @@
 }
 .bf-main .op-affix input { padding-right: 56px; }
 .bf-main .op-input::placeholder { color: #746f65; font-size: 14px; }
-.bf-main :is(.op-input,.op-select,.op-textarea):hover { border-color: #90897b; }
-.bf-main :is(.op-input,.op-select,.op-textarea):focus { border-color: var(--accent); box-shadow: 0 0 0 3px #ec5a1f20; }
-.bf-main :is(.op-input,.op-select,.op-textarea):focus-visible { outline: none; }
+.bf-main :is(.op-input,.op-select,.op-select-btn,.op-textarea):hover { border-color: #90897b; }
+.bf-main :is(.op-input,.op-select,.op-select-btn,.op-textarea):focus,
+.bf-main .op-select-btn.is-open { border-color: var(--accent); box-shadow: 0 0 0 3px #ec5a1f20; }
+.bf-main :is(.op-input,.op-select,.op-select-btn,.op-textarea):focus-visible { outline: none; }
 .bf-main :is(.is-error input,.is-error textarea) { border-color: var(--danger); }
 .bf-pair { display: grid; grid-template-columns: repeat(2,minmax(0,1fr)); gap: 16px; align-items: start; }
 .bf-site { gap: 12px; padding-bottom: 18px; border-bottom: 1px solid var(--line); }
@@ -153,7 +154,7 @@
   visibility: visible;
 }
 .bf-info:is(:hover, :focus-within, .is-open) .bf-info__tip:has(a) { pointer-events: auto; }
-.bf-expense, .bf-capital-card, .bf-supplier, .bf-funding-deadline, .bf-radius, .bf-main .op-panel__head, .bf-shares thead th:first-child { position: relative; }
+.bf-expense, .bf-counts .op-field, .bf-capital-card, .bf-supplier, .bf-funding-deadline, .bf-radius, .bf-main .op-panel__head, .bf-shares thead th:first-child { position: relative; }
 @media (max-width: 680px) {
   .bf-info { position: static; }
   .bf-info__tip { left: 0; right: 0; width: auto; transform: none; bottom: calc(100% + 6px); }

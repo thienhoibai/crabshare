@@ -76,7 +76,12 @@ describe('Chi phí cả vụ', () => {
   it('checks whole-season utilities caps, reference amounts and explanations like the API', () => {
     assert.ok(metricsOf({ ...draft, utilitiesAmount: 6_400_001 }).utilities.error?.includes('6.400.000'))
     const warning = { ...draft, utilitiesAmount: 1_900_000, utilitiesBasis: 'ngắn' }
-    assert.equal(metricsOf(warning).errors.length, 1)
+    const warningMetrics = metricsOf(warning)
+    assert.equal(warningMetrics.errors.length, 1)
+    // Vốn tối thiểu / tối đa vẫn phải hiện ngay cả khi có cảnh báo lệch định mức điện nước chưa ghi lý do.
+    assert.ok(warningMetrics.costPerCrab > 0)
+    assert.ok(warningMetrics.targetCapital > 0)
+    assert.ok(warningMetrics.minViableCapital > 0)
     assert.deepEqual(metricsOf({ ...warning, utilitiesBasis: 'Chi phí máy làm lạnh' }).errors, [])
     for (const utilitiesAmount of [640_000, 1_536_000]) {
       assert.deepEqual(metricsOf({ ...draft, utilitiesAmount }).errors, [])

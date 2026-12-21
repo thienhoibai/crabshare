@@ -12,7 +12,7 @@ const DRAFT = batchDraft.batchCode
 const EDIT_URL = `/operator/batches/${DRAFT}/edit`
 
 const FAT_SIZE_SPECS: SpecResponse[] = [
-  { specId: 1, weightFromG: 200, weightToG: 300, weightBoundary: 'LowerInclusive', conversionWeightG: 250, specCode: 'FAT-M-G1', crabType: 'FatteningMudCrab', sizeCode: 'M', gradeCode: 'G1', liveCondition: 'Live', name: 'Cua thịt · Size M · Cấp 1', refMinPricePerKg: 340_000, refMaxPricePerKg: 400_000 },
+  { specId: 1, weightFromG: 250, weightToG: 300, weightBoundary: 'LowerInclusive', conversionWeightG: 275, specCode: 'FAT-M-G1', crabType: 'FatteningMudCrab', sizeCode: 'M', gradeCode: 'G1', liveCondition: 'Live', name: 'Cua thịt · Size M · Cấp 1', refMinPricePerKg: 340_000, refMaxPricePerKg: 400_000 },
   { specId: 2, weightFromG: 300, weightToG: 350, weightBoundary: 'LowerInclusive', conversionWeightG: 325, specCode: 'FAT-L-G1', crabType: 'FatteningMudCrab', sizeCode: 'L', gradeCode: 'G1', liveCondition: 'Live', name: 'Cua thịt · Size L · Cấp 1', refMinPricePerKg: 390_000, refMaxPricePerKg: 450_000 },
   { specId: 3, specCode: 'FAT-L-SP', crabType: 'FatteningMudCrab', sizeCode: 'L', gradeCode: 'SPECIAL', liveCondition: 'Live', name: 'Cua thịt · Size L · Đặc cấp', refMinPricePerKg: 430_000, refMaxPricePerKg: 490_000 },
   { specId: 4, weightFromG: 350, weightToG: 400, weightBoundary: 'LowerInclusive', conversionWeightG: 375, specCode: 'FAT-XL-SP', crabType: 'FatteningMudCrab', sizeCode: 'XL', gradeCode: 'SPECIAL', liveCondition: 'Live', name: 'Cua thịt · Size XL · Đặc cấp', refMinPricePerKg: 450_000, refMaxPricePerKg: 510_000 },
@@ -61,19 +61,22 @@ test('tạo lô nuôi bằng giá một kg thức ăn, giá theo cỡ và tỷ l
   await expect(steps.getByRole('button', { name: '3. Xem trước & Gửi duyệt' })).toBeDisabled()
 
   // Có combobox Loại cua gọn (3 lựa chọn Cua thịt / Cua gạch / Cua cốm), không còn 3 thẻ radiogroup cồng kềnh.
-  const crabTypeSelect = page.getByLabel('Loại cua')
+  const crabTypeSelect = page.getByRole('combobox', { name: 'Loại cua' })
   await expect(crabTypeSelect).toBeVisible()
-  await expect(crabTypeSelect).toHaveValue('FatteningMudCrab')
-  await expect(crabTypeSelect.locator('option')).toHaveText(['Cua thịt', 'Cua gạch', 'Cua cốm'])
+  await expect(crabTypeSelect).toHaveText('Cua thịt')
   await expect(page.getByRole('radiogroup', { name: 'Nhóm cua' })).toHaveCount(0)
 
   // Đổi loại cua qua combobox tự cập nhật số ngày nuôi và khoảng cỡ đầu vào phù hợp theo nhóm cua, rồi chọn lại Cua thịt.
-  await crabTypeSelect.selectOption('YoungFemaleCrab')
+  await crabTypeSelect.click()
+  await expect(page.getByRole('option')).toHaveCount(3)
+  await page.getByRole('option', { name: /Cua cốm/ }).click()
   await expect(page.getByLabel('Số ngày nuôi')).toHaveValue('18')
   await expect(page.getByRole('radiogroup', { name: 'Khoảng cỡ cua đầu vào' }).getByRole('radio', { name: '125 – 150g' })).toBeChecked()
-  await crabTypeSelect.selectOption('RoeCrab')
+  await crabTypeSelect.click()
+  await page.getByRole('option', { name: /Cua gạch/ }).click()
   await expect(page.getByLabel('Số ngày nuôi')).toHaveValue('22')
-  await crabTypeSelect.selectOption('FatteningMudCrab')
+  await crabTypeSelect.click()
+  await page.getByRole('option', { name: /Cua thịt/ }).click()
   await expect(page.getByLabel('Số ngày nuôi')).toHaveValue('25')
 
   // Kiểm tra đã bỏ sạch các trường/chữ rác: g/con, Căn cứ vốn tối thiểu, giá chợ tham khảo, ước lượng ~250g/con.
@@ -167,9 +170,9 @@ test('tạo lô nuôi bằng giá một kg thức ăn, giá theo cỡ và tỷ l
   const chosenDeadlineDate = dateFromNow(10)
   await fundingDeadline.fill(toDmy(chosenDeadlineDate))
   await expect(page.getByText('Hạn góp vốn phải từ ngày mai trở đi.')).toHaveCount(0)
-  // Chỉ hiện khoảng gam (bỏ chữ size S/M/L/XL/XXL); đầu vào 350–450g khoá mức 300–<350g, giữ 350–<400g và >=400g.
+  // Chỉ hiện khoảng gam (bỏ chữ size S/M/L/XL/XXL); đầu vào 350–450g khoá mức 250–<300g và 300–<350g, giữ 350–<400g và >=400g.
   await bracketGroup.getByRole('radio', { name: '350 – 450g' }).check()
-  await expect(page.getByLabel('Giá bán mức Từ 200 đến dưới 300 g')).toHaveCount(0)
+  await expect(page.getByLabel('Giá bán mức Từ 250 đến dưới 300 g')).toBeDisabled()
   await expect(page.getByLabel('Giá bán mức Từ 300 đến dưới 350 g')).toBeDisabled()
   await expect(page.getByLabel('Giá bán mức Từ 350 đến dưới 400 g')).toBeEnabled()
   await expect(page.getByLabel('Giá bán mức Từ 400 g trở lên')).toBeEnabled()
@@ -179,8 +182,9 @@ test('tạo lô nuôi bằng giá một kg thức ăn, giá theo cỡ và tỷ l
   await bracketGroup.getByRole('radio', { name: '200 – 250g' }).check()
   await expect(page.locator('.bf-main')).not.toContainText(/giải ngân|chuẩn bị bắt cua|số ngày bán/i)
 
-  await expect(page.locator('.bf-size-row')).toHaveCount(3)
+  await expect(page.locator('.bf-size-row')).toHaveCount(4)
   await expect(page.locator('.bf-size-row label')).toHaveText([
+    'Từ 250 đến dưới 300 g',
     'Từ 300 đến dưới 350 g',
     'Từ 350 đến dưới 400 g',
     'Từ 400 g trở lên',
