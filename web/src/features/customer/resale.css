@@ -30,3 +30,7 @@
 .resale-count { display: inline-flex; align-items: center; gap: .5rem; }
 .resale-count .op-input { width: 6rem; }
 @media(max-width: 560px) { .resale-row { flex-wrap: wrap; } .resale-price { justify-items: start; } }
+
+/* Giờ nhận của đơn mua sỉ: ngày, giờ, phút (phút theo bước 10). */
+.resale-receive { display: flex; flex-wrap: wrap; gap: .75rem; align-items: flex-end; }
+.resale-receive label { display: grid; gap: .25rem; font-size: .9rem; }

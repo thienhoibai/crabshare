@@ -85,3 +85,22 @@ test('khi không có lô cua dư thì hiện trạng thái trống ở khung cua
   await page.goto('/customer/direct-sales')
   await expect(page.getByText('Chưa có Lô nào còn cua để mua sỉ')).toBeVisible()
 })
+
+test('giờ nhận: không chọn được giờ trước mốc sớm nhất và phút đi theo bước 10', async ({ page, api }) => {
+  api.get('/api/wholesale', [{ ...wholesaleLot, earliestReceiveAt: '2026-12-22T09:20:00+07:00' }])
+  await page.goto('/customer/direct-sales')
+  await page.getByLabel('Số con Cua gạch M đạt').fill('10')
+
+  await expect(page.getByLabel('Ngày nhận')).toHaveValue('2026-12-22')
+  await expect(page.getByLabel('Giờ', { exact: true })).toHaveValue('9')
+  const minutes = page.getByLabel('Phút', { exact: true }).locator('option')
+  await expect(minutes).toHaveText(['00', '10', '20', '30', '40', '50'])
+  await expect(minutes.nth(0)).toHaveAttribute('disabled')
+  await expect(minutes.nth(1)).toHaveAttribute('disabled')
+  await expect(minutes.nth(2)).not.toHaveAttribute('disabled')
+  await expect(page.getByLabel('Giờ', { exact: true }).locator('option').nth(6)).toHaveAttribute('disabled')
+
+  await page.getByLabel('Ngày nhận').fill('2026-12-21')
+  await expect(page.getByText(/Giờ nhận sớm nhất là/)).toBeVisible()
+  await expect(page.getByRole('button', { name: /Đặt mua/ })).toBeDisabled()
+})
