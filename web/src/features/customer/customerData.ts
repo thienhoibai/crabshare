@@ -10,8 +10,8 @@ import { http, useGet } from '../../shared/ui/console'
 /** Đường dẫn trang chi tiết đơn, kèm neo tới một mục (deposit, tranches, shipment-<mã chuyến>, invoices, claims, rating). */
 /** Các trang đơn dùng chung cho hai cổng: nhà đầu tư xem đơn bao tiêu trong cổng của mình, không sang giao diện khách hàng. */
 export const inInvestorPortal = () => window.location.pathname.startsWith('/investor')
-export const ordersHref = () => (inInvestorPortal() ? '/investor/offtake' : '/customer')
-export const ordersTitle = () => (inInvestorPortal() ? 'Bao tiêu cua' : 'Đơn của tôi')
+export const ordersHref = () => (inInvestorPortal() ? '/investor/portfolio' : '/customer')
+export const ordersTitle = () => (inInvestorPortal() ? 'Lô tôi đã góp' : 'Đơn của tôi')
 export const orderHref = (orderNo: string, section?: string) =>
   `${inInvestorPortal() ? '/investor/offtake/orders' : '/customer/orders'}/${encodeURIComponent(orderNo)}${section ? `#${section}` : ''}`
 

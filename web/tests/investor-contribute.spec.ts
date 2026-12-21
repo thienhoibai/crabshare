@@ -581,7 +581,7 @@ test('file đã ký gửi theo đường cũ còn chờ Admin: báo chờ duyệ
   const contract = panel(page, 'Hợp đồng')
   await expect(contract.getByRole('heading', { level: 3 })).toHaveText(['1Bước 1. Xem hợp đồng', '2Bước 2. Xác nhận ký'])
   await expect(contract.getByText('Chờ duyệt', { exact: true })).toBeVisible()
-  await expect(contract.getByText('File đã ký bạn gửi trước đây đang chờ Admin duyệt. Muốn xong ngay thì rút file đó rồi bấm xác nhận ký.')).toBeVisible()
+  await expect(contract.getByText('Tệp đã ký bạn gửi trước đó đang chờ Admin duyệt. Muốn ký xong ngay, hãy rút tệp đó rồi bấm xác nhận ký.')).toBeVisible()
   await expect(contract.getByRole('button', { name: 'Xác nhận ký' })).toHaveCount(0)
   await expect(contract.locator('input[type=file]')).toHaveCount(0)
 

@@ -19,6 +19,7 @@ import {
 import { daysAgoIso, daysFromTodayIso, num, plannedMaxRestock, todayIso, useAction, usePhotoUpload } from '../../opA'
 import type { BoxLayoutResponse } from '../../boxes/boxTypes'
 import type { BatchTabProps } from '../types'
+import ProcurementCaseForm from './ProcurementCaseForm'
 import SupplierPayablesSection from './SupplierPayablesSection'
 
 const CAN_ORDER = ['Sourcing', 'InProduction', 'Harvesting', 'Selling']
@@ -963,7 +964,7 @@ function ReceiptDetail({ receiptNo, batchCode, hasHolding, onClose }: { receiptN
                   onConfirm={() => cancelReceipt.mutate({ reason: cancelReason.trim() || null })}
                   onClose={() => { cancelReceipt.reset(); setCancelling(false) }}
                 >
-                  <OpNote tone="info">Chỉ huỷ được khi chưa kiểm con nào. Số con của phiếu sẽ được trả về hạn mức đơn mua và Lô.</OpNote>
+                  <OpNote tone="info">Chỉ huỷ được khi chưa kiểm con nào. Số con của phiếu được trả về hạn mức đơn mua và Lô.</OpNote>
                   <Field label="Lý do huỷ (tuỳ chọn)">
                     <TextArea rows={2} maxLength={300} value={cancelReason} onChange={(e) => setCancelReason(e.target.value)} placeholder="Ví dụ: nhập nhầm số con / nhà cung cấp dời lịch giao" />
                   </Field>
@@ -990,7 +991,7 @@ function ReceiptDetail({ receiptNo, batchCode, hasHolding, onClose }: { receiptN
                       </OpNote>
                     )}
                     {r.status === 'Flagged' && r.remoteFlagReason === 'RetakeRequired' && (
-                      <div className="op-stack" style={{ padding: 10, border: '1px solid var(--line)', borderRadius: 10 }}>
+                      <div className="op-stack" style={{ paddingTop: 10, borderTop: '1px solid var(--line)' }}>
                         <b>Chụp lại ảnh mới theo yêu cầu của QC</b>
                         <OpPhoto value={retakePhoto} onChange={setRetakePhoto} label="Ảnh chụp lại mới (khác ảnh cũ)" />
                         {uploadRetake.isError && <OpNote tone="danger">{errorMessage(uploadRetake.error)}</OpNote>}
@@ -1259,7 +1260,7 @@ function SingleSupplierConfirmCard({
           scheduledSlotCode: chosenSlot,
           siteId: preview.receivingSiteId ?? null,
           expectedScheduleVersion: preview.scheduleVersion ?? 0,
-          delayReason: preview.canRecoverExpiredSchedule ? delayReason.trim() : null,
+          delayReason: (preview.canRecoverExpiredSchedule || preview.scheduleOverdue) ? delayReason.trim() : null,
           idempotencyKey: idemRef.current,
         }
         return (await http.post<ProcurementOrderResponse>(
@@ -1314,7 +1315,7 @@ function SingleSupplierConfirmCard({
   })
 
   const isAwaitingSchedule = preview.existingPoStatus === 'AwaitingSchedule' && Boolean(poNo)
-  const delayOk = !preview.canRecoverExpiredSchedule || delayReason.trim().length >= 3
+  const delayOk = !(preview.canRecoverExpiredSchedule || preview.scheduleOverdue) || delayReason.trim().length >= 3
   const canSubmitSchedule = isAwaitingSchedule
     ? (Boolean(preview.canConfirmDeliverySchedule) || Boolean(preview.canRecoverExpiredSchedule)) && Boolean(scheduleDate) && Boolean(chosenSlot) && delayOk && !confirmOrder.isPending
     : Boolean(preview.canConfirm) && !confirmOrder.isPending
@@ -1350,6 +1351,10 @@ function SingleSupplierConfirmCard({
         </OpNote>
         {isAwaitingSchedule && (
           <>
+            {preview.initialDeliveryDueAt && <OpNote tone="info">
+              {preview.scheduleDueAt && <>Hạn chọn lịch {formatDateTime(preview.scheduleDueAt)} · </>}
+              Hạn giao lần đầu {formatDateTime(preview.initialDeliveryDueAt)}
+            </OpNote>}
             {preview.isInitialDeliveryDateExpired && (
               <OpNote tone={preview.canRecoverExpiredSchedule ? 'warn' : 'danger'}>
                 {preview.canRecoverExpiredSchedule
@@ -1366,7 +1371,7 @@ function SingleSupplierConfirmCard({
                 onChange={(e) => { setScheduleDate(e.target.value); setSelectedSlot('') }}
               />
             </Field>
-            {preview.canRecoverExpiredSchedule && (
+            {(preview.canRecoverExpiredSchedule || preview.scheduleOverdue) && (
               <Field label="Lý do giao trễ / đặt lại lịch đầu tiên" required hint="Ít nhất 3 ký tự">
                 <Input
                   value={delayReason}
@@ -1390,7 +1395,7 @@ function SingleSupplierConfirmCard({
               }))}
             />
             {!chosenSlot && (
-              <small className="op-danger">Ngày này chưa có khung giờ khả dụng; hãy chọn ngày khác còn hiệu lực hoặc báo Admin hỗ trợ.</small>
+              <small className="op-danger">Ngày này chưa có khung giờ trống. Hãy chọn ngày khác hoặc báo Admin hỗ trợ.</small>
             )}
           </Field>
         ) : (
@@ -1713,6 +1718,7 @@ export default function SourcingTab({ code, batch: b }: BatchTabProps) {
                           {isSingleSupplierV2 && o.scheduleStatus && <StatusBadge kind="scheduleStatus" value={o.scheduleStatus} />}
                           <br />
                           <small className="rd-muted">{meta}</small>
+                          {b.status === 'Sourcing' && o.initialDeliveryDueAt && <ProcurementCaseForm order={o} reload={() => { void orders.refetch() }} />}
                         </>
                       )
                     },

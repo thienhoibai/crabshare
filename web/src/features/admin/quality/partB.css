@@ -16,9 +16,9 @@
 .ab-sheet td { text-align: right; white-space: nowrap; font-weight: 600; font-variant-numeric: tabular-nums; }
 .ab-sheet th small { display: block; font-size: var(--text-xs, 12px); color: var(--muted); }
 .ab-sheet tr:last-child th, .ab-sheet tr:last-child td { border-bottom: 0; }
-.ab-sheet .is-head th { padding-top: 18px; font-size: var(--text-xs, 12px); font-weight: 600; letter-spacing: 0.08em; text-transform: uppercase; color: var(--muted); }
+.ab-sheet .is-head th { padding-top: 18px; font-size: 13px; font-weight: 600; letter-spacing: 0; text-transform: none; color: var(--muted); }
 .ab-sheet .is-sub th { padding-left: 28px; color: var(--muted); }
 .ab-sheet .is-sub td { color: var(--muted); font-weight: 500; }
 .ab-sheet .is-total th, .ab-sheet .is-total td { font-size: 16px; font-weight: 700; background: var(--input); }
-.ab-sheet .is-total th:first-child { border-radius: var(--radius-md, 12px) 0 0 var(--radius-md, 12px); }
-.ab-sheet .is-total td:last-child { border-radius: 0 var(--radius-md, 12px) var(--radius-md, 12px) 0; }
+.ab-sheet .is-total th:first-child { border-radius: 6px 0 0 6px; }
+.ab-sheet .is-total td:last-child { border-radius: 0 6px 6px 0; }

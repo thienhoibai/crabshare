@@ -99,7 +99,7 @@ class _SourcingPageState extends ConsumerState<SourcingPage> {
     final isAwaiting = preview.existingPoNo != null && preview.existingPoStatus == 'AwaitingSchedule';
     if (isAwaiting && ((preview.expectedDeliveryDate ?? '').isEmpty || (slot ?? '').isEmpty)) return;
     String? delayReason;
-    if (isAwaiting && preview.isInitialDeliveryDateExpired) {
+    if (isAwaiting && (preview.isInitialDeliveryDateExpired || preview.scheduleOverdue)) {
       final typed = await showConfirmSheet(
         context,
         title: 'Khôi phục lịch giao đã quá hạn',
@@ -544,6 +544,131 @@ class _SourcingPageState extends ConsumerState<SourcingPage> {
     if (saved == true && mounted) {
       await _load();
       if (mounted) showAppToast(context, 'Đã ghi nhận sự cố và thông báo Admin.');
+    }
+  }
+
+  Future<void> _openProcurementCase(ProcurementOrderItem order) async {
+    final repo = ref.read(operatorExtendedRepositoryProvider);
+    final hasPending = order.procurementRequest != null && order.procurementRequest!.trim().isNotEmpty;
+    var kind = order.extensionUsed ? 'ScheduleSupport' : 'Extend';
+    var supplementAction = 'Supplement';
+    final reasonCtrl = TextEditingController();
+    final idemKey = 'mob-case-${order.poNo}-${DateTime.now().millisecondsSinceEpoch}';
+    var busy = false;
+    var reloadNeeded = false;
+    String? err;
+
+    final saved = await showModalBottomSheet<bool>(
+      context: context,
+      isScrollControlled: true,
+      builder: (ctx) => _ControllerScope(
+        controllers: [reasonCtrl],
+        child: StatefulBuilder(
+          builder: (ctx, setModal) {
+            final canSubmit = reasonCtrl.text.trim().length >= 3 && !busy;
+            return SafeArea(
+              child: Padding(
+                padding: EdgeInsets.fromLTRB(20, 12, 20, 20 + MediaQuery.of(ctx).viewInsets.bottom),
+                child: SingleChildScrollView(
+                  child: Column(
+                    mainAxisSize: MainAxisSize.min,
+                    crossAxisAlignment: CrossAxisAlignment.stretch,
+                    children: [
+                      Text(
+                        hasPending ? 'Cập nhật đề nghị · ${order.poNo}' : 'Sự cố mua nguồn · ${order.poNo}',
+                        style: Theme.of(ctx).textTheme.titleLarge,
+                      ),
+                      const SizedBox(height: 10),
+                      if (hasPending)
+                        DropdownButtonFormField<String>(
+                          initialValue: supplementAction,
+                          decoration: const InputDecoration(labelText: 'Thao tác *'),
+                          items: const [
+                            DropdownMenuItem(value: 'Supplement', child: Text('Bổ sung giải trình / chứng cứ')),
+                            DropdownMenuItem(value: 'Withdraw', child: Text('Rút đề nghị')),
+                          ],
+                          onChanged: (v) => setModal(() => supplementAction = v ?? 'Supplement'),
+                        )
+                      else
+                        DropdownButtonFormField<String>(
+                          initialValue: kind,
+                          decoration: const InputDecoration(labelText: 'Loại đề nghị *'),
+                          items: [
+                            if (!order.extensionUsed)
+                              const DropdownMenuItem(value: 'Extend', child: Text('Gia hạn giao lần đầu (tối đa D10)')),
+                            const DropdownMenuItem(value: 'ScheduleSupport', child: Text('Hỗ trợ lịch / báo QC vắng')),
+                            const DropdownMenuItem(value: 'UnableToSource', child: Text('Dừng mua và đối soát')),
+                          ],
+                          onChanged: (v) => setModal(() => kind = v ?? 'ScheduleSupport'),
+                        ),
+                      const SizedBox(height: 10),
+                      TextField(
+                        controller: reasonCtrl,
+                        maxLength: 300,
+                        maxLines: 3,
+                        decoration: const InputDecoration(labelText: 'Lý do / nội dung *'),
+                        onChanged: (_) => setModal(() => err = null),
+                      ),
+                      if (err != null) ...[
+                        const SizedBox(height: 6),
+                        Text(err!, style: const TextStyle(color: AppColors.danger)),
+                      ],
+                      const SizedBox(height: 12),
+                      FilledButton(
+                        onPressed: !canSubmit
+                            ? null
+                            : () async {
+                                setModal(() {
+                                  busy = true;
+                                  err = null;
+                                });
+                                try {
+                                  if (hasPending) {
+                                    await repo.supplementProcurementCase(
+                                      order.poNo,
+                                      action: supplementAction,
+                                      reason: reasonCtrl.text.trim(),
+                                      version: order.caseVersion,
+                                      idempotencyKey: idemKey,
+                                    );
+                                  } else {
+                                    await repo.requestProcurementCase(
+                                      order.poNo,
+                                      kind: kind,
+                                      reason: reasonCtrl.text.trim(),
+                                      version: order.caseVersion,
+                                      idempotencyKey: idemKey,
+                                    );
+                                  }
+                                  if (ctx.mounted) Navigator.of(ctx).pop(true);
+                                } catch (e) {
+                                  final msg = apiErrorMessage(e);
+                                  if (msg.contains('409') || msg.contains('thay đổi') || msg.contains('phiên bản')) {
+                                    reloadNeeded = true;
+                                  }
+                                  setModal(() {
+                                    busy = false;
+                                    err = msg;
+                                  });
+                                }
+                              },
+                        child: Text(busy ? 'Đang gửi…' : 'Gửi yêu cầu'),
+                      ),
+                    ],
+                  ),
+                ),
+              ),
+            );
+          },
+        ),
+      ),
+    );
+    if (saved == true && mounted) {
+      await _load();
+      if (mounted) showAppToast(context, hasPending ? 'Đã cập nhật đề nghị mua nguồn.' : 'Đã gửi đề nghị mua nguồn cho Admin.');
+    } else if (reloadNeeded && mounted) {
+      await _load();
+      if (mounted) showAppToast(context, 'Hồ sơ vừa được cập nhật, đã tải lại dữ liệu mới nhất.', error: true);
     }
   }
 
@@ -1059,6 +1184,12 @@ class _SourcingPageState extends ConsumerState<SourcingPage> {
                           KeyValueList(
                             rows: [
                               ('Nhà cung cấp duy nhất', preview.supplierName ?? '—'),
+                              if (preview.scheduleDueAt != null)
+                                ('Hạn chọn lịch', preview.scheduleDueAt!.toLocal().toString().substring(0, 16)),
+                              if (preview.initialDeliveryDueAt != null)
+                                ('Hạn giao lần đầu', preview.initialDeliveryDueAt!.toLocal().toString().substring(0, 16)),
+                              if (preview.waitingFor != null && preview.waitingFor!.isNotEmpty)
+                                ('Đang chờ', preview.waitingFor!),
                               ('Số con được cấp vốn', '${preview.fundedQuantity} con'),
                               (
                                 'Cỡ cua đầu vào',
@@ -1242,9 +1373,24 @@ class _SourcingPageState extends ConsumerState<SourcingPage> {
                                       'Hạn giao bù (${o.shortageCount} con)',
                                       '${formatTime((o.effectiveReplacementDueAt ?? o.replacementDueAt)!)} ${formatDate((o.effectiveReplacementDueAt ?? o.replacementDueAt)!)}',
                                     ),
+                                  if (isV2 && o.initialDeliveryDueAt != null)
+                                    ('Hạn giao lần đầu', '${formatTime(o.initialDeliveryDueAt!)} ${formatDate(o.initialDeliveryDueAt!)}'),
+                                  if (isV2 && (o.waitingFor ?? '').isNotEmpty)
+                                    ('Trạng thái chờ', o.waitingFor!),
+                                  if (isV2 && o.extensionUsed)
+                                    ('Gia hạn', 'Đã dùng 1/1 (tối đa D10)'),
+                                  if (isV2 && o.supplierChangeUsed)
+                                    ('Thay vựa', 'Đã dùng 1/1'),
                                   if (o.isShortClosed) ('Trạng thái đơn', 'Đã chốt thiếu'),
                                 ],
                               ),
+                              if (isV2 && o.blockedReasons.isNotEmpty) ...[
+                                const SizedBox(height: 6),
+                                Text(
+                                  o.blockedReasons.join(' '),
+                                  style: TextStyle(color: palette.warning, fontSize: 12.5),
+                                ),
+                              ],
                               if (isV2 && o.isInitialDeliveryDateExpired) ...[
                                 const SizedBox(height: 6),
                                 Text(
@@ -1308,6 +1454,18 @@ class _SourcingPageState extends ConsumerState<SourcingPage> {
                                     ],
                                   ),
                                 ],
+                              ],
+                              if (isV2 && canOrder && o.initialDeliveryDueAt != null) ...[
+                                const SizedBox(height: 6),
+                                OutlinedButton.icon(
+                                  onPressed: () => _openProcurementCase(o),
+                                  icon: const Icon(Icons.support_agent_outlined, size: 16),
+                                  label: Text(
+                                    (o.procurementRequest ?? '').isNotEmpty
+                                        ? 'Cập nhật / rút đề nghị'
+                                        : 'Báo sự cố mua nguồn',
+                                  ),
+                                ),
                               ],
                             ],
                           ),

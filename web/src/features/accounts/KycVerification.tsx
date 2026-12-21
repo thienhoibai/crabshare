@@ -92,7 +92,7 @@ function InvestorKyc() {
             {!verified && (
               <section className="op-card" aria-labelledby="kyc-mobile-title">
                 <h3 id="kyc-mobile-title">Xác minh trên ứng dụng CrabShare</h3>
-                <p>Quét mã bằng điện thoại có cài CrabShare. Hãy đăng nhập đúng tài khoản đang dùng trên web; mã có hiệu lực trong 5 phút.</p>
+                <p>Quét mã bằng điện thoại có CrabShare, đăng nhập đúng tài khoản đang dùng trên web. Mã có hiệu lực 5 phút.</p>
 
                 {qrUrl && status !== 'Claimed' && status !== 'Expired' && status !== 'Cancelled' && (
                   <div className="pf-kyc-qr">

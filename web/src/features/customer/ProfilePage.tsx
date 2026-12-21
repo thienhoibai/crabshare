@@ -137,7 +137,7 @@ export default function ProfilePage() {
       <OpHeading
         eyebrow="Khách hàng B2B"
         title="Hồ sơ"
-        description="Thông tin đơn vị mua sỉ, địa điểm nhận hàng có ghim bản đồ và bảo mật tài khoản đăng nhập."
+        description="Thông tin đơn vị mua sỉ, địa điểm nhận hàng và bảo mật đăng nhập."
         action={party.data ? <OpBtn onClick={() => setEditing(true)}><Pencil size={17} aria-hidden="true" /> Sửa hồ sơ</OpBtn> : undefined}
       />
       <QueryView query={party}>
@@ -265,7 +265,7 @@ export default function ProfilePage() {
               content: (
                 <OpPanel
                   title="Mật khẩu và bảo mật phiên"
-                  lead="Đổi mật khẩu sẽ tự động thu hồi mọi phiên đăng nhập cũ trên thiết bị khác và giữ nguyên phiên hiện tại của bạn."
+                  lead="Đổi mật khẩu sẽ đăng xuất các thiết bị khác, giữ nguyên phiên hiện tại."
                   action={(
                     <OpBtn sm variant="ghost" onClick={() => setChangingPassword(true)}>
                       <KeyRound size={15} aria-hidden="true" /> Đổi mật khẩu

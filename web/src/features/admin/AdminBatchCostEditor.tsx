@@ -135,7 +135,7 @@ export default function AdminBatchCostEditor({ batch }: { batch: BatchResponse }
       {message && <OpNote tone="danger">{message}</OpNote>}
       {!message && save.isError && <OpNote tone="danger">{errorMessage(save.error)}</OpNote>}
       <div className="op-formfoot">
-        <OpBtn variant="ink" onClick={submit} disabled={save.isPending}><Save size={17} /> {save.isPending ? 'Đang lưu…' : 'Lưu kế hoạch chi phí'}</OpBtn>
+        <OpBtn variant="primary" onClick={submit} disabled={save.isPending}><Save size={17} /> {save.isPending ? 'Đang lưu…' : 'Lưu kế hoạch chi phí'}</OpBtn>
       </div>
     </OpPanel>
   )

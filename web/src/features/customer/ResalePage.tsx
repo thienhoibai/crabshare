@@ -40,7 +40,7 @@ function Offer({ packages, sites }: { packages: Pack[]; sites: PartySiteResponse
             setChosen({ ...chosen, [p.trancheId]: e.target.value === 'earliest' ? 'earliest' : minimumTime(p) })}>
             <option value="earliest">Nhận sớm nhất</option><option value="fixed">Chọn ngày, giờ nhận</option>
           </select></label>
-          {chosen[p.trancheId] === 'earliest' ? <p>Giờ nhận sớm nhất tính từ khi thanh toán thành công, cộng 3 giờ và theo ngày lô có thể xuất.</p>
+          {chosen[p.trancheId] === 'earliest' ? <p>Giờ nhận sớm nhất là 3 giờ sau khi thanh toán thành công, và theo ngày Lô có thể xuất.</p>
             : <label>Giờ nhận (giờ Việt Nam) <input className="op-input op-input--sm" type="datetime-local" value={chosen[p.trancheId]} min={minimumTime(p)}
                 onChange={e => setChosen({ ...chosen, [p.trancheId]: e.target.value })} /></label>}
         </div>}</div>
@@ -48,7 +48,7 @@ function Offer({ packages, sites }: { packages: Pack[]; sites: PartySiteResponse
     </div>)}
     {selected.length > 0 && <div className="resale-address">
       {address.element}
-      <p>Giữ gói 15 phút để thanh toán đủ. Gói không nhận đổi trả do đổi ý. Nếu hàng giao sai cam kết, bạn có thể báo khi nhận.</p>
+      <p>Gói được giữ 15 phút để thanh toán. Không đổi trả do đổi ý. Hàng giao sai cam kết thì báo khi nhận.</p>
       <OpBtn disabled={!allowed || selected.some(p => chosen[p.trancheId] !== 'earliest' && (!chosen[p.trancheId] || chosen[p.trancheId] < minimumTime(p))) || checkout.isPending}
         onClick={() => siteId && checkout.mutate({ siteId, expectedTotal: total, acceptFreshnessRisk: risk, packages: selected.map(p => ({ trancheId: p.trancheId, receiveAt: chosen[p.trancheId] === 'earliest' ? null : chosen[p.trancheId] + ':00+07:00' })) })}>Giữ gói và thanh toán · <Money value={total} /></OpBtn>
     </div>}
@@ -79,8 +79,7 @@ export default function ResalePage() {
     }
   }, [hash, receiptsReady])
   return <><OpHeading title="Mua trực tiếp" /><OpPanel title="Cua sỉ theo Lô">
-    <QueryView query={lots}>{rows => !rows.length ? <OpEmpty title="Chưa có Lô nào còn cua để mua sỉ" /> : <QueryView query={sites}>{addresses =>
-      rows.map(lot => <WholesaleOffer key={lot.batchCode} lot={lot} sites={addresses.filter(s => s.status === 'Active')} />)}</QueryView>}</QueryView>
+    <QueryView query={lots}>{rows => !rows.length ? <OpEmpty title="Chưa có Lô nào còn cua để mua sỉ" /> : rows.map(lot => <WholesaleOffer key={lot.batchCode} lot={lot} />)}</QueryView>
   </OpPanel><OpPanel title="Gói cua bán lại">
     <QueryView query={packs}>{rows => !rows.length ? <OpEmpty title="Chưa có gói cua sẵn sàng để mua" /> : <QueryView query={sites}>{addresses =>
       [...new Set(rows.map(p => p.code))].map(code => <Offer key={code} packages={rows.filter(p => p.code === code)} sites={addresses.filter(s => s.status === 'Active')} />)}</QueryView>}</QueryView>

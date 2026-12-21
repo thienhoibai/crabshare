@@ -49,7 +49,7 @@ export function StationWorkPicker({ station, url, current, batches, onChanged }:
     </div>
     {modeButtons}
     {mode === 'Grading' && <><h3>Chọn lô thử nghiệm</h3>
-    <p>Cân phân hạng lô bán do nhân viên kiểm phẩm thực hiện tại trại. Ở đây bạn chỉ chạy lô thử để kiểm tra trạm.</p>
+    <p>Cân phân hạng lô bán do nhân viên kiểm phẩm làm tại trại. Ở đây bạn chỉ chạy lô thử để kiểm tra trạm.</p>
     <div className="ga-batch-grid">{batches.map(b =>
       <div key={b.batchCode} className="ga-batch-item">
         <div><div className="ga-batch-meta"><span className="ga-tag ga-tag--good">{label('batch', b.status)}</span>

@@ -72,7 +72,7 @@ test('lập biên bản tại trại: bấm các hộp đã xem, ghi số cua, n
   await expect(valueOf(side, 'Người liên hệ')).toHaveText('Trần Minh Hải')
   await expect(side.locator('a[href="tel:0912345678"]')).toHaveText('0912345678')
   await expect(side.getByRole('link', { name: /Chỉ đường Google Maps/ })).toHaveAttribute('href', /google\.com\/maps\/search\/\?api=1&query=8\.6015,104\.9575/)
-  await expect(side.getByText(/Gọi xác nhận khi đã tới gần trại/)).toBeVisible()
+  await expect(side.getByText(/Chỉ xác nhận khi đã đến gần trại/)).toBeVisible()
   await expect(valueOf(side, 'Người nuôi')).toHaveText(batchVisit.executorName)
   await expect(valueOf(side, 'Loại cua')).toHaveText('Cua gạch')
   await expect(valueOf(side, 'Cua đang nuôi theo sổ')).toHaveText('38 con')

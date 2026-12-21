@@ -301,7 +301,7 @@ export function TaskGroups({ tasks, kinds, titles = false }: { tasks: QcTaskResp
         const rows = rowsOf(kind)
         if (rows.length === 0) return null
         return (
-          <section key={kind} className="op-stack" style={{ gap: 8 }}>
+          <section key={kind} className={titles ? 'qc-group' : undefined}>
             {titles && <p className="rd-eyebrow">{label('qcKind', kind)}</p>}
             <OpPanel className="op-list">{rows}</OpPanel>
           </section>

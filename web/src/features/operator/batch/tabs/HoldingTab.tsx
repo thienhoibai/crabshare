@@ -373,7 +373,7 @@ export default function HoldingTab({ code, batch: b }: BatchTabProps) {
                         </OpNote>
                       )}
                       {elapsedSec >= 120 && (
-                        <OpNote tone="danger">Chưa nhận đủ ảnh xác nhận sau 120 giây. Kiểm tra trạng thái camera hoặc bấm Quét lại dàn.</OpNote>
+                        <OpNote tone="danger">Chưa nhận đủ ảnh sau 120 giây. Kiểm tra camera hoặc bấm Quét lại dàn.</OpNote>
                       )}
                     </>
                   ) : (
@@ -421,10 +421,10 @@ export default function HoldingTab({ code, batch: b }: BatchTabProps) {
           ) : (
             <div className="op-stack">
               <div className="op-toolbar" role="group" aria-label="Chế độ xem hộp">
-                <OpBtn type="button" sm variant={boxView === '3d' ? 'ink' : 'outline'} aria-pressed={boxView === '3d'} onClick={() => setBoxView('3d')}>
+                <OpBtn type="button" sm variant={boxView === '3d' ? 'selected' : 'outline'} aria-pressed={boxView === '3d'} onClick={() => setBoxView('3d')}>
                   <Box size={16} aria-hidden="true" /> Sơ đồ 3D
                 </OpBtn>
-                <OpBtn type="button" sm variant={boxView === 'list' ? 'ink' : 'outline'} aria-pressed={boxView === 'list'} onClick={() => setBoxView('list')}>
+                <OpBtn type="button" sm variant={boxView === 'list' ? 'selected' : 'outline'} aria-pressed={boxView === 'list'} onClick={() => setBoxView('list')}>
                   <List size={16} aria-hidden="true" /> Danh sách hộp
                 </OpBtn>
                 {displayBoxes.length > 20 && (

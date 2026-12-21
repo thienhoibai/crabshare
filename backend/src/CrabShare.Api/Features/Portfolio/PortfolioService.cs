@@ -72,11 +72,83 @@ public sealed class PortfolioService(AppDbContext db, ICurrentUser me, TimeProvi
             .Select(e => new { e.ReceivedAt, Slot = e.Slot == null ? null : e.Slot.SlotCode }).ToListAsync(ct);
         foreach (var e in evidence) Add("Evidence", e.Slot == null ? "Nhận bằng chứng đã chấp nhận" : $"Nhận bằng chứng hộp {e.Slot} đã chấp nhận", e.ReceivedAt);
         var latest = logs.FirstOrDefault();
+        var proc = await BuildProcurementSummaryAsync(row.Id, now, ct);
         return new PortfolioDetail(Item(row, position, now), contributions,
             timeline.OrderByDescending(e => e.At).ThenBy(e => e.Type).Take(30).ToList(),
             latest == null ? null : new PortfolioProduction(latest.LogDate, latest.Ph, latest.WaterTempC, latest.SalinityPpt,
-                latest.FeedKg, latest.Source, latest.PlausibilityFlag, latest.VerifiedAt));
+                latest.FeedKg, latest.Source, latest.PlausibilityFlag, latest.VerifiedAt),
+            proc);
     }, ct);
+
+    private async Task<PortfolioProcurementSummary?> BuildProcurementSummaryAsync(long batchId, DateTimeOffset now, CancellationToken ct)
+    {
+        var po = await db.ProcurementOrders.AsNoTracking()
+            .Where(p => p.BatchId == batchId && p.InitialDeliveryDueAt != null)
+            .OrderByDescending(p => p.SupplyRecordId)
+            .FirstOrDefaultAsync(ct);
+        if (po is null) return null;
+        var batch = await db.Batches.AsNoTracking().SingleAsync(b => b.BatchId == batchId, ct);
+        var hasOpenReceipt = await db.GoodsReceipts.AsNoTracking().AnyAsync(r =>
+            r.BatchId == batchId && (r.Status == "Inspecting" || r.Status == "PendingVerification" || r.Status == "Flagged"), ct);
+        var hasPendingArrival = po.ScheduleIncidentNote?.StartsWith("[GoodsArrivedQcAbsent", StringComparison.Ordinal) == true;
+        var eval = Sourcing.InitialProcurement.Evaluate(batch, po, now, hasOpenReceipt, hasPendingArrival, false);
+
+        var myContributionIds = await db.Contributions.AsNoTracking()
+            .Where(c => c.BatchId == batchId && c.InvestorId == me.UserId)
+            .Select(c => c.ContributionId).ToListAsync(ct);
+        var myOrderIds = await db.SalesOrders.AsNoTracking()
+            .Where(o => o.BatchId == batchId && o.CustomerId == me.UserId && o.OrderType == "PreOrder")
+            .Select(o => o.OrderId).ToListAsync(ct);
+
+        var accountId = await db.BatchAccounts.AsNoTracking().Where(a => a.BatchId == batchId)
+            .Select(a => (long?)a.BatchRecordId).FirstOrDefaultAsync(ct);
+        long capCollected = 0, capRefunded = 0, capInFlight = 0, depCollected = 0, depRefunded = 0, depInFlight = 0;
+        if (accountId is { } accId)
+        {
+            var reqs = await db.PaymentRequests.AsNoTracking()
+                .Where(r => r.BatchAccountId == accId && r.Status == "Paid" &&
+                            ((r.ContributionId != null && myContributionIds.Contains(r.ContributionId.Value)) ||
+                             (r.OrderId != null && myOrderIds.Contains(r.OrderId.Value))))
+                .ToListAsync(ct);
+            var insts = await db.PaymentInstructions.AsNoTracking()
+                .Where(i => i.BatchAccountId == accId && i.InstructionType == "Refund" &&
+                            ((i.ContributionId != null && myContributionIds.Contains(i.ContributionId.Value)) ||
+                             (i.OrderId != null && myOrderIds.Contains(i.OrderId.Value))))
+                .ToListAsync(ct);
+            capCollected = (long)reqs.Where(r => r.Purpose == "Contribution").Sum(r => r.Amount);
+            capRefunded = (long)insts.Where(i => i.ContributionId != null && i.Status == "Succeeded").Sum(i => i.Amount);
+            capInFlight = (long)insts.Where(i => i.ContributionId != null && i.Status is "Created" or "Sent" or "Processing").Sum(i => i.Amount);
+            depCollected = (long)reqs.Where(r => r.Purpose is "PreOrderDeposit" or "OfftakeDeposit").Sum(r => r.Amount);
+            depRefunded = (long)insts.Where(i => i.OrderId != null && i.Status == "Succeeded").Sum(i => i.Amount);
+            depInFlight = (long)insts.Where(i => i.OrderId != null && i.Status is "Created" or "Sent" or "Processing").Sum(i => i.Amount);
+        }
+
+        static string RefundState(long collected, long refunded, long inFlight, bool cancelled) =>
+            collected <= 0 ? "None"
+            : refunded >= collected ? "Refunded"
+            : refunded > 0 ? "PartiallyRefunded"
+            : inFlight > 0 ? "Processing"
+            : cancelled ? "PendingRefund" : "Held";
+
+        var isCancelled = batch.Status == "Cancelled" || po.ProcurementCaseStatus == "Closed";
+        var msg = eval.WaitingFor switch
+        {
+            "OperatorSchedule" => "Đang chờ hộ nuôi chọn lịch nhận cua đầu vào.",
+            "OperatorOverdue" => "Hộ nuôi đã quá hạn chọn lịch đầu tiên; đang chờ khắc phục.",
+            "QcSchedule" => "Đang chờ bộ phận QC xác nhận lịch kiểm đầu vào.",
+            "SupplierDelivery" => "Đã chốt lịch; đang chờ nhà cung cấp giao cua lần đầu.",
+            "QcInspection" => "Hàng đã tới; QC đang kiểm đầu vào.",
+            "ReplacementDelivery" => "Đã nhận đợt đầu; đang theo dõi giao bù theo quy định.",
+            "AdminReview" or "AdminSupport" or "AdminVerifyArrival" or "AdminOverdue" => "Hồ sơ mua nguồn đang được Admin xem xét.",
+            "AdminReconciliation" => "Lô đã dừng mua nguồn; đang chờ đối soát tiền vốn và cọc.",
+            "Completed" => "Đã kết thúc giai đoạn mua nguồn.",
+            _ => "Đang theo dõi mua nguồn.",
+        };
+        return new PortfolioProcurementSummary(
+            eval.WaitingFor, po.ProcurementCaseStatus, eval.EffectiveDeliveryDueAt, po.ExpectedDeliveryDate, msg,
+            capCollected, capRefunded, Math.Max(0, capCollected - capRefunded), RefundState(capCollected, capRefunded, capInFlight, isCancelled),
+            depCollected, depRefunded, Math.Max(0, depCollected - depRefunded), RefundState(depCollected, depRefunded, depInFlight, isCancelled));
+    }
 
     private async Task<Dictionary<long, Position>> PositionsAsync(string? code, CancellationToken ct)
     {

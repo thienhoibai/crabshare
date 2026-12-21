@@ -33,7 +33,7 @@ function AddDialog({ onClose }: { onClose: () => void }) {
           <Input value={idNumber} maxLength={20} inputMode="numeric" autoComplete="off" onChange={(e) => setIdNumber(e.target.value)} />
         </Field>
       </div>
-      <Field label="Mã đối tác trên CrabShare" hint="Nếu người này có tài khoản thì cần điền, để hệ thống chặn họ mua cua và biểu quyết ở Lô của bạn.">
+      <Field label="Mã đối tác trên CrabShare" hint="Nếu người này có tài khoản, hãy điền để hệ thống chặn họ mua cua và biểu quyết ở Lô của bạn.">
         <Input value={linkedPartyCode} maxLength={10} onChange={(e) => setLinkedPartyCode(e.target.value)} placeholder="DT00000012" />
       </Field>
     </OpConfirm>

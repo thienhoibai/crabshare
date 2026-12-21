@@ -62,6 +62,7 @@ public sealed class ContractService(
             var contractNo = $"HD{now.ToOffset(TimeSpan.FromHours(7)):yyyyMMdd}-{contribution.ContributionId:D6}";
             var body = ContractTemplateDocuments.Fill(templates.Read(template.VersionCode, template.ContentHash),
                 await PlaceholdersAsync(contribution.Batch, contribution, contractNo, now, ct));
+            body += ProcurementClause(contribution.Batch);
             var pdf = renderer.Render(new ContractDocument(contractNo, template.VersionCode, template.ContentHash, now,
                 contribution.Batch.Operator.LegalName, InvestorName(contribution.Investor), body));
             var draft = await files.SaveAsync(contractNo, pdf, ct);
@@ -514,6 +515,7 @@ public sealed class ContractService(
         var template = await ActiveTemplateAsync(now, ct);
         var body = ContractTemplateDocuments.Fill(templates.Read(template.VersionCode, template.ContentHash),
             await PlaceholdersAsync(batch, null, DraftNo, now, ct));
+        body += ProcurementClause(batch);
         var pdf = renderer.Render(new ContractDocument(DraftNo, template.VersionCode, template.ContentHash, now,
             batch.Operator.LegalName, "Nhà đầu tư góp vốn", body));
         return (pdf, $"Ban-nhap-hop-dong-{batch.BatchCode}.pdf");
@@ -529,12 +531,21 @@ public sealed class ContractService(
         var now = Now();
         var template = await ActiveTemplateAsync(now, ct);
         var rawTemplate = templates.Read(template.VersionCode, template.ContentHash);
+        rawTemplate += ProcurementClause(batch);
         var values = await PlaceholdersAsync(batch, null, DraftNo, now, ct);
         return new ContractPreviewContentResponse(
             batch.BatchCode, DraftNo, template.VersionCode, now,
             batch.Operator.LegalName, "Nhà đầu tư góp vốn", LegalNotice,
             rawTemplate, values, PreviewInvestorPendingKeys);
     }
+
+    private static string ProcurementClause(Batch batch) => batch.ProcScheduleHours is { } hours
+        ? $"\n\nĐiều kiện nhận cua sau chốt vốn\nTrại xác nhận lịch trong tối đa {hours} giờ (hoặc sớm hơn theo thời gian bố trí QC). " +
+          $"Hạn giao lần đầu {batch.ProcDeliveryDays} ngày (168 giờ khi mặc định 7 ngày). Admin có thể gia hạn một lần thêm {batch.ProcExtensionDays} ngày, tính từ cùng mốc mở mua nguồn. " +
+          "Trước khi nhận hàng, Admin có thể duyệt thay nhà cung cấp một lần nếu giữ nguyên quy cách, số con và quyền lợi đã cam kết; trại chịu phần vượt ngân sách nếu có. " +
+          $"Hồ sơ ngoại lệ được nhắc sau {batch.ProcAdminRemindHours ?? 12} giờ, chuyển cấp sau {batch.ProcAdminReviewHours ?? 24} giờ và xét dự phòng sau {batch.ProcAdminFallbackHours ?? 48} giờ kể từ hạn giao. " +
+          "Lô không thể triển khai được đối soát vốn và cọc đã thu; chỉ xác nhận hoàn tiền sau xác nhận thành công của đối tác thanh toán."
+        : string.Empty;
 
     private async Task<ContractTemplate> ActiveTemplateAsync(DateTimeOffset now, CancellationToken ct)
         => await db.ContractTemplates.AsNoTracking()

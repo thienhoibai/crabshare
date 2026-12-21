@@ -68,7 +68,7 @@ function OrderRow({ order }: { order: PreorderResponse }) {
 }
 
 /** Danh sách đơn, dùng chung với mục Bao tiêu của cổng nhà đầu tư. */
-export function OrdersBoard({ empty }: { empty: ReactNode }) {
+export function OrdersBoard({ empty, batchCode }: { empty: ReactNode; batchCode?: string }) {
   const [page, setPage] = useState(1)
   const [picked, setPicked] = useState<Filter | null>(null)
   const orders = useMyOrders(page)
@@ -76,18 +76,19 @@ export function OrdersBoard({ empty }: { empty: ReactNode }) {
   return (
       <QueryView query={orders}>
         {(data) => {
-          if (data.total === 0) {
-            return <OpPanel>{empty}</OpPanel>
+          const items = batchCode ? data.items.filter(o => o.batchCode === batchCode) : data.items
+          if (items.length === 0) {
+            return empty ? <OpPanel>{empty}</OpPanel> : null
           }
           const isOpen = (o: PreorderResponse) => OPEN_ORDER.includes(o.status) && !resaleHoldExpired(o)
-          const open = data.items.filter(isOpen)
-          const closed = data.items.filter(o => !isOpen(o))
+          const open = items.filter(isOpen)
+          const closed = items.filter(o => !isOpen(o))
           const filter = picked ?? (open.length > 0 ? 'open' : 'all')
-          const rows = filter === 'open' ? open : filter === 'closed' ? closed : data.items
-          const pages = Math.ceil(data.total / data.pageSize)
+          const rows = filter === 'open' ? open : filter === 'closed' ? closed : items
+          const pages = batchCode ? 1 : Math.ceil(data.total / data.pageSize)
           return (
             <>
-              <CustomerTasks orders={data.items} />
+              <CustomerTasks orders={items} />
               <OpTabs<Filter>
                 value={filter}
                 onChange={setPicked}

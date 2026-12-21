@@ -164,7 +164,7 @@ export default function SupplierPaymentsQueuePage() {
       <OpHeading
         eyebrow="Tiền"
         title="Đối soát chứng từ trả vựa"
-        description="Kiểm tra bằng chứng thanh toán công nợ vựa do hộ nuôi gửi và duyệt các đề nghị gia hạn / giảm trừ."
+        description="Kiểm tra bằng chứng trả công nợ vựa do hộ nuôi gửi, và duyệt đề nghị gia hạn, giảm trừ."
       />
 
       <OpTabs
@@ -179,10 +179,10 @@ export default function SupplierPaymentsQueuePage() {
       {tab === 'payments' ? (
         <>
           <div className="op-toolbar" style={{ flexWrap: 'wrap', gap: 6 }}>
-            <OpBtn sm variant={payFilter === 'PendingReview' ? 'ink' : 'outline'} onClick={() => setPayFilter('PendingReview')}>Chờ kiểm tra</OpBtn>
-            <OpBtn sm variant={payFilter === 'Verified' ? 'ink' : 'outline'} onClick={() => setPayFilter('Verified')}>Đã xác nhận</OpBtn>
-            <OpBtn sm variant={payFilter === 'Rejected' ? 'ink' : 'outline'} onClick={() => setPayFilter('Rejected')}>Đã từ chối</OpBtn>
-            <OpBtn sm variant={payFilter === '' ? 'ink' : 'outline'} onClick={() => setPayFilter('')}>Tất cả</OpBtn>
+            <OpBtn sm variant={payFilter === 'PendingReview' ? 'selected' : 'outline'} onClick={() => setPayFilter('PendingReview')}>Chờ kiểm tra</OpBtn>
+            <OpBtn sm variant={payFilter === 'Verified' ? 'selected' : 'outline'} onClick={() => setPayFilter('Verified')}>Đã xác nhận</OpBtn>
+            <OpBtn sm variant={payFilter === 'Rejected' ? 'selected' : 'outline'} onClick={() => setPayFilter('Rejected')}>Đã từ chối</OpBtn>
+            <OpBtn sm variant={payFilter === '' ? 'selected' : 'outline'} onClick={() => setPayFilter('')}>Tất cả</OpBtn>
           </div>
           <QueryView query={payments}>
             {(rows) => (
@@ -225,10 +225,10 @@ export default function SupplierPaymentsQueuePage() {
       ) : (
         <>
           <div className="op-toolbar" style={{ flexWrap: 'wrap', gap: 6 }}>
-            <OpBtn sm variant={adjFilter === 'PendingReview' ? 'ink' : 'outline'} onClick={() => setAdjFilter('PendingReview')}>Chờ duyệt</OpBtn>
-            <OpBtn sm variant={adjFilter === 'Approved' ? 'ink' : 'outline'} onClick={() => setAdjFilter('Approved')}>Đã duyệt</OpBtn>
-            <OpBtn sm variant={adjFilter === 'Rejected' ? 'ink' : 'outline'} onClick={() => setAdjFilter('Rejected')}>Từ chối</OpBtn>
-            <OpBtn sm variant={adjFilter === '' ? 'ink' : 'outline'} onClick={() => setAdjFilter('')}>Tất cả</OpBtn>
+            <OpBtn sm variant={adjFilter === 'PendingReview' ? 'selected' : 'outline'} onClick={() => setAdjFilter('PendingReview')}>Chờ duyệt</OpBtn>
+            <OpBtn sm variant={adjFilter === 'Approved' ? 'selected' : 'outline'} onClick={() => setAdjFilter('Approved')}>Đã duyệt</OpBtn>
+            <OpBtn sm variant={adjFilter === 'Rejected' ? 'selected' : 'outline'} onClick={() => setAdjFilter('Rejected')}>Từ chối</OpBtn>
+            <OpBtn sm variant={adjFilter === '' ? 'selected' : 'outline'} onClick={() => setAdjFilter('')}>Tất cả</OpBtn>
           </div>
           <QueryView query={adjustments}>
             {(rows) => (
@@ -264,7 +264,7 @@ export default function SupplierPaymentsQueuePage() {
 
       {payReview && <PaymentReviewDialog item={payReview.item} decision={payReview.decision} onClose={() => setPayReview(null)} />}
       {adjReview && <AdjustmentReviewDialog item={adjReview.item} decision={adjReview.decision} onClose={() => setAdjReview(null)} />}
-      <OpNote tone="info">Chỉ Admin không phải người nộp chứng từ mới có thể tự kiểm và xác nhận hồ sơ này.</OpNote>
+      <OpNote tone="info">Chỉ Admin không phải người nộp chứng từ mới được kiểm và xác nhận hồ sơ này.</OpNote>
     </>
   )
 }

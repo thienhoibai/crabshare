@@ -200,7 +200,7 @@ function Flow({ f, refresh }: { f: FundingBatchResponse; refresh: () => void }) 
           <ContractStep batchCode={f.batchCode} reservation={reservation} confirmed={confirmed} onPay={() => setPicked('pay')} />
         )}
       </PageTransition>
-      {step === 'contract' && done.contract && <BuyCrabs code={f.batchCode} invested hideWhenClosed />}
+      {step === 'contract' && done.contract && <BuyCrabs code={f.batchCode} invested hideWhenClosed laterHref={`/investor/portfolio/${encodeURIComponent(f.batchCode)}`} />}
     </>
   )
 }

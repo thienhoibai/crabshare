@@ -6,18 +6,19 @@ import { ArrowLeft } from '../../shared/ui/icons'
 import type { BatchProgressResponse, DecisionResponse, MoneySummaryResponse, PortfolioDetail } from '../../shared/api/api.gen'
 import BatchTimeline from '../timeline/BatchTimeline'
 import {
-  OpBack, OpBadge, OpEmpty, OpError, OpFacts, OpHeading, OpPanel, OpSkeleton, OpStat, OpTabs, PageTransition, StatusBadge, errorMessage, label, useGet,
+  OpBack, OpBadge, OpEmpty, OpError, OpFacts, OpHeading, OpNote, OpPanel, OpSkeleton, OpStat, OpTabs, PageTransition, StatusBadge, errorMessage, formatDateTime, formatVnd, label, useGet,
 } from '../../shared/ui/console'
 import { HarvestNoticeNote } from '../../shared/harvest/HarvestNotice'
-import { BuyCrabs } from './BuyCrabs'
 import { DecisionList } from './DecisionList'
 import { MoneyStat, batchApi, enc, isFrozen, portfolioHref, ratioText, type PortfolioTab } from './investorShared'
 import { ContributionsTab } from './portfolio/ContributionsTab'
 import { DevicesTab } from './portfolio/DevicesTab'
+import { OfftakeTab } from './portfolio/OfftakeTab'
 import { SettlementTab } from './portfolio/SettlementTab'
 
 const TABS: { key: PortfolioTab; label: string }[] = [
   { key: 'contributions', label: 'Khoản góp' },
+  { key: 'offtake', label: 'Bao tiêu' },
   { key: 'timeline', label: 'Nhật trình' },
   { key: 'devices', label: 'Thiết bị' },
   { key: 'decisions', label: 'Biểu quyết' },
@@ -108,12 +109,29 @@ export default function PortfolioDetailPage() {
         }
       />
       <HarvestNoticeNote batchCode={b.code} audience="investor" />
-      <BuyCrabs code={b.code} invested={d.position.confirmedAmount > 0} hideWhenClosed />
+      {d.procurement && (
+        <OpPanel title="Trạng thái mua nguồn" subtitle={d.procurement.effectiveDeliveryDueAt ? `Hạn giao hiện hành: ${formatDateTime(d.procurement.effectiveDeliveryDueAt)}` : undefined}>
+          <OpNote tone={d.procurement.waitingFor?.startsWith('Admin') || d.procurement.waitingFor === 'OperatorOverdue' ? 'warn' : 'info'}>
+            {d.procurement.publicMessage}
+          </OpNote>
+          {(d.procurement.capitalCollected > 0 || d.procurement.depositCollected > 0) && (
+            <OpFacts items={[
+              { label: 'Vốn đã hoàn / tổng', value: `${formatVnd(d.procurement.capitalRefunded)} / ${formatVnd(d.procurement.capitalCollected)}` },
+              { label: 'Trạng thái hoàn vốn', value: d.procurement.capitalRefundStatus },
+              ...(d.procurement.depositCollected > 0 ? [
+                { label: 'Cọc đã hoàn / tổng', value: `${formatVnd(d.procurement.depositRefunded)} / ${formatVnd(d.procurement.depositCollected)}` },
+                { label: 'Trạng thái hoàn cọc', value: d.procurement.depositRefundStatus },
+              ] : []),
+            ]} />
+          )}
+        </OpPanel>
+      )}
       <OpTabs<PortfolioTab> items={TABS} value={tab} onChange={(key) => setParams(key === 'contributions' ? {} : { tab: key }, { replace: true })} label="Các mục của Lô" />
-      <Summary detail={d} />
+      {tab !== 'offtake' && <Summary detail={d} />}
 
       <PageTransition key={tab}>
         {tab === 'contributions' && <ContributionsTab detail={d} />}
+        {tab === 'offtake' && <OfftakeTab code={b.code} invested={d.position.confirmedAmount > 0} />}
         {tab === 'timeline' && <BatchTimeline code={b.code} />}
         {tab === 'devices' && <DevicesTab code={b.code} />}
         {tab === 'decisions' && <DecisionsTab code={b.code} frozen={isFrozen(d.position)} />}

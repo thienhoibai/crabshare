@@ -1,6 +1,7 @@
 /* Tab "Tiến độ" của trang chi tiết Lô (Lô đã được duyệt):
    GET /api/batches/{code}/progress (BR-143), GET /api/batches/{code}/money-summary (BR-232),
    GET /api/batches/{code}/settlement-readiness (BR-183). Chỉ đọc; việc quyết toán làm ở /admin/settlements. */
+import AdminProcurementCases from './AdminProcurementCases'
 import type { BatchProgressResponse, BatchResponse, MoneySummaryResponse, SettlementReadinessResponse } from '../../shared/api/api.gen'
 import { BatchLifecycleFlow, isSettlementStage } from '../../shared/batch/BatchLifecycleFlow'
 import { OpBadge, OpFacts, OpFlow, OpKv, OpMore, OpPanel, QueryView, formatVnd, useGet, type FlowStep } from '../../shared/ui/console'
@@ -20,6 +21,7 @@ export default function AdminBatchOps({
 
   return (
     <>
+      {batch.batchMode === 'P' && <AdminProcurementCases code={code} />}
       {!progress.isError && (
         <OpPanel title="Tiến độ">
           <QueryView query={progress}>

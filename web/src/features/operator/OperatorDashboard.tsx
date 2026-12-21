@@ -302,7 +302,7 @@ export default function OperatorDashboard() {
 
             <OpAside>
               <h2 className="rd-h3">Chuẩn bị trong lúc chờ duyệt</h2>
-              <small className="rd-muted">Bạn có thể khai báo trước đối tác để tiết kiệm thời gian ngay khi mở Lô.</small>
+              <small className="rd-muted">Khai báo đối tác trước để mở Lô nhanh hơn.</small>
 
               <div className="op-todo">
                 <a href="/operator/partners">
@@ -349,7 +349,7 @@ export default function OperatorDashboard() {
               <b>Hồ sơ hộ nuôi bị từ chối:</b> {op?.rejectionReason ?? 'Vui lòng cập nhật lại thông tin pháp lý và gửi lại.'}
             </OpNote>
           ) : (
-            <OpNote tone="info">Bạn chưa hoàn tất gửi duyệt hồ sơ hộ nuôi. Hãy kiểm tra hồ sơ và bấm gửi xét duyệt.</OpNote>
+            <OpNote tone="info">Hồ sơ hộ nuôi chưa được gửi duyệt. Hãy kiểm tra hồ sơ rồi bấm gửi.</OpNote>
           )}
           <div className="op-formfoot">
             <a className="rd-btn rd-btn--primary" href="/operator/register">

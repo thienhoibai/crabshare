@@ -144,6 +144,7 @@ export function OpNote({ children, tone = '', className = '' }: { children: Reac
 const BTN: Record<string, string> = {
   primary: 'rd-btn--primary',
   ink: 'rd-btn--dark',
+  selected: 'op-btn--selected',
   ghost: 'rd-btn--ghost',
   outline: 'rd-btn--ghost',
   danger: 'op-btn--danger',
@@ -155,7 +156,7 @@ export function OpBtn({
   sm,
   className = '',
   ...props
-}: ButtonHTMLAttributes<HTMLButtonElement> & { variant?: 'primary' | 'ink' | 'ghost' | 'outline' | 'danger'; full?: boolean; sm?: boolean }) {
+}: ButtonHTMLAttributes<HTMLButtonElement> & { variant?: 'primary' | 'ink' | 'selected' | 'ghost' | 'outline' | 'danger'; full?: boolean; sm?: boolean }) {
   return (
     <button
       className={`rd-btn ${BTN[variant]} ${full ? 'rd-btn--block' : ''} ${sm ? 'rd-btn--sm' : ''} ${className}`}

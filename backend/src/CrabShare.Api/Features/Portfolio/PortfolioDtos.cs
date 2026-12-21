@@ -24,5 +24,20 @@ public sealed record PortfolioContribution(long Id, long Amount, string Status, 
     DateTimeOffset? ConfirmedAt, string? ContractNo, string? ContractStatus, DateTimeOffset? FullySignedAt);
 public sealed record PortfolioProduction(DateOnly LogDate, decimal? Ph, decimal? WaterTempC, decimal? SalinityPpt,
     decimal? FeedKg, string Source, string PlausibilityFlag, DateTimeOffset? VerifiedAt);
+public sealed record PortfolioProcurementSummary(
+    string? WaitingFor,
+    string? CaseStatus,
+    DateTimeOffset? EffectiveDeliveryDueAt,
+    DateOnly? ExpectedDeliveryDate,
+    string PublicMessage,
+    long CapitalCollected,
+    long CapitalRefunded,
+    long CapitalRemaining,
+    string CapitalRefundStatus,
+    long DepositCollected,
+    long DepositRefunded,
+    long DepositRemaining,
+    string DepositRefundStatus);
 public sealed record PortfolioDetail(PortfolioItem Position, IReadOnlyList<PortfolioContribution> Contributions,
-    IReadOnlyList<PortfolioTimelineEvent> Timeline, PortfolioProduction? LatestProduction);
+    IReadOnlyList<PortfolioTimelineEvent> Timeline, PortfolioProduction? LatestProduction,
+    PortfolioProcurementSummary? Procurement = null);

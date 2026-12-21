@@ -47,7 +47,7 @@ function ReissuePairingDialog({ device, onClose, onIssued }: { device: DeviceRes
   })
   return (
     <OpConfirm title={`Cấp lại mã ghép nối · ${device.deviceCode}`} confirmLabel="Cấp mã mới" pending={reissue.isPending} error={reissue.error} onClose={onClose} onConfirm={() => reissue.mutate()}>
-      <OpNote tone="warn">Mã ghép nối cũ sẽ hết hiệu lực ngay. Dùng khi hộ nuôi làm mất mã hoặc mã đã quá hạn.</OpNote>
+      <OpNote tone="warn">Mã ghép nối cũ hết hiệu lực ngay. Dùng khi hộ nuôi mất mã hoặc mã quá hạn.</OpNote>
     </OpConfirm>
   )
 }

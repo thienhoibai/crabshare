@@ -54,6 +54,14 @@ public static class ParamKeys
     public const string QcScheduleResponse6To24hMinutes = "QcScheduleResponse6To24hMinutes";
     public const string QcScheduleResponse2To6hMinutes = "QcScheduleResponse2To6hMinutes";
     public const string QcScheduleAdminUrgentResponseMinutes = "QcScheduleAdminUrgentResponseMinutes";
+    public const string ProcurementScheduleHours = "ProcurementScheduleHours";
+    public const string ProcurementDeliveryDays = "ProcurementDeliveryDays";
+    public const string ProcurementExtensionDays = "ProcurementExtensionDays";
+    public const string ProcurementAdminRemindHours = "ProcurementAdminRemindHours";
+    public const string ProcurementAdminReviewHours = "ProcurementAdminReviewHours";
+    public const string ProcurementAdminFallbackHours = "ProcurementAdminFallbackHours";
+    public const string ProcurementDryRunMode = "ProcurementDryRunMode";
+    public const string ProcurementAutoReconcileEnabled = "ProcurementAutoReconcileEnabled";
     public const string QcScheduleAutoAssignMaxAttempts = "QcScheduleAutoAssignMaxAttempts";
     public const string QcScheduleBusinessStartHourVn = "QcScheduleBusinessStartHourVn";
     public const string QcScheduleBusinessEndHourVn = "QcScheduleBusinessEndHourVn";
@@ -78,6 +86,14 @@ public static class ParamKeys
         QcScheduleResponse6To24hMinutes,
         QcScheduleResponse2To6hMinutes,
         QcScheduleAdminUrgentResponseMinutes,
+        ProcurementScheduleHours,
+        ProcurementDeliveryDays,
+        ProcurementExtensionDays,
+        ProcurementAdminRemindHours,
+        ProcurementAdminReviewHours,
+        ProcurementAdminFallbackHours,
+        ProcurementDryRunMode,
+        ProcurementAutoReconcileEnabled,
         QcScheduleAutoAssignMaxAttempts,
         QcScheduleBusinessStartHourVn,
         QcScheduleBusinessEndHourVn,
@@ -143,6 +159,14 @@ public static class ParamKeys
         [QcScheduleResponse6To24hMinutes] = (5, 720, "Hạn QC trả lời lịch kiểm khi còn 6–24 giờ trước giờ hẹn (phút làm việc)"),
         [QcScheduleResponse2To6hMinutes] = (5, 360, "Hạn QC trả lời lịch kiểm khi còn 2–6 giờ trước giờ hẹn (phút làm việc)"),
         [QcScheduleAdminUrgentResponseMinutes] = (1, 120, "Hạn QC trả lời phân công khẩn của Admin (phút thực)"),
+        [ProcurementScheduleHours] = (1, 168, "Thời hạn tối đa chọn lịch giao cua lần đầu sau chốt vốn (giờ)"),
+        [ProcurementDeliveryDays] = (1, 30, "Thời hạn giao cua lần đầu tính từ lúc chốt vốn (ngày thực)"),
+        [ProcurementExtensionDays] = (1, 14, "Thời gian gia hạn tối đa một lần cho giao cua lần đầu (ngày thực)"),
+        [ProcurementAdminRemindHours] = (1, 72, "Mốc nhắc Admin xử lý hồ sơ mua nguồn (giờ)"),
+        [ProcurementAdminReviewHours] = (2, 168, "Mốc quá SLA và chuyển cấp hồ sơ mua nguồn (giờ)"),
+        [ProcurementAdminFallbackHours] = (4, 336, "Mốc xét dự phòng sau hạn giao lần đầu khi chưa giao hàng (giờ)"),
+        [ProcurementDryRunMode] = (0, 1, "Chế độ chỉ báo cáo của job mua nguồn (0 = Tắt, 1 = Bật)"),
+        [ProcurementAutoReconcileEnabled] = (0, 1, "Cho phép chuyển hồ sơ sạch quá mốc dự phòng vào đối soát tự động (0 = Tắt, 1 = Bật)"),
         [QcScheduleAutoAssignMaxAttempts] = (1, 10, "Số lượt phân QC tự động tối đa mỗi đợt giao và khung giờ"),
         [QcScheduleBusinessStartHourVn] = (0, 23, "Giờ bắt đầu tính đồng hồ phản hồi QC theo giờ VN (0–23)"),
         [QcScheduleBusinessEndHourVn] = (1, 24, "Giờ kết thúc tính đồng hồ phản hồi QC theo giờ VN (1–24)"),
@@ -167,6 +191,14 @@ public static class ParamKeys
         [QcScheduleResponse6To24hMinutes] = 60m,
         [QcScheduleResponse2To6hMinutes] = 30m,
         [QcScheduleAdminUrgentResponseMinutes] = 15m,
+        [ProcurementScheduleHours] = 48m,
+        [ProcurementDeliveryDays] = 7m,
+        [ProcurementExtensionDays] = 3m,
+        [ProcurementAdminRemindHours] = 12m,
+        [ProcurementAdminReviewHours] = 24m,
+        [ProcurementAdminFallbackHours] = 48m,
+        [ProcurementDryRunMode] = 0m,
+        [ProcurementAutoReconcileEnabled] = 0m,
         [QcScheduleAutoAssignMaxAttempts] = 3m,
         [QcScheduleBusinessStartHourVn] = 6m,
         [QcScheduleBusinessEndHourVn] = 18m,

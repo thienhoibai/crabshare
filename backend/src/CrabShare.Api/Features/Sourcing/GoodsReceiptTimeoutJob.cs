@@ -10,7 +10,7 @@ namespace CrabShare.Api.Features.Sourcing;
 /// <summary>
 /// Theo dõi các phiếu nhận hàng mở quá lâu chưa đóng hoặc quá hạn duyệt từ xa, phát cảnh báo để Admin / QC xử lý kịp thời.
 /// </summary>
-public sealed class GoodsReceiptTimeoutService(AppDbContext db, PlatformParameters parameters, IAlertRaiser alerts, TimeProvider clock)
+public sealed class GoodsReceiptTimeoutService(AppDbContext db, PlatformParameters parameters, IAlertRaiser alerts, TimeProvider clock, IServiceScopeFactory scopes, ILogger<GoodsReceiptTimeoutService> logger)
 {
     private const int DefaultStuckHours = 4;
 
@@ -51,6 +51,30 @@ public sealed class GoodsReceiptTimeoutService(AppDbContext db, PlatformParamete
                 .ToDictionaryAsync(x => x.ReceiptId, x => x.LastAt, ct);
 
         var alerted = 0;
+        var cursor = 0L;
+        while (true)
+        {
+            var candidates = await (from po in db.ProcurementOrders.AsNoTracking()
+                join batch in db.Batches on po.BatchId equals batch.BatchId
+                where po.SupplyRecordId > cursor && po.InitialDeliveryDueAt != null &&
+                    batch.Status == "Sourcing" && po.Status != "Received" && po.Status != "Cancelled"
+                orderby po.SupplyRecordId select po.SupplyRecordId).Take(100).ToListAsync(ct);
+            if (candidates.Count == 0) break;
+            foreach (var id in candidates)
+            {
+                cursor = id;
+                try
+                {
+                    await using var scope = scopes.CreateAsyncScope();
+                    if (await scope.ServiceProvider.GetRequiredService<SourcingService>().CheckInitialProcurementAsync(id, ct))
+                        alerted++;
+                }
+                catch (Exception ex) when (!ct.IsCancellationRequested)
+                {
+                    logger.LogError(ex, "Không thể kiểm tra hạn mua nguồn của PO {Id}", id);
+                }
+            }
+        }
         var expiredProposals = await db.ProcurementOrders
             .Where(p => p.PendingScheduleStatus == "PendingQcResponse" && p.PendingScheduleExpiresAt != null && p.PendingScheduleExpiresAt <= now)
             .ToListAsync(ct);
@@ -128,7 +152,7 @@ public sealed class GoodsReceiptTimeoutService(AppDbContext db, PlatformParamete
 
         var todayVn = DateOnly.FromDateTime(now.ToOffset(TimeSpan.FromHours(7)).DateTime);
         var expiredAwaiting = await db.ProcurementOrders.AsNoTracking()
-            .Where(p => p.SourcingTermsVersion == 2 && p.Status == "AwaitingSchedule" && p.ExpectedDeliveryDate != null && p.ExpectedDeliveryDate < todayVn)
+            .Where(p => p.SourcingTermsVersion == 2 && p.InitialDeliveryDueAt == null && p.Status == "AwaitingSchedule" && p.ExpectedDeliveryDate != null && p.ExpectedDeliveryDate < todayVn)
             .ToListAsync(ct);
         foreach (var expPo in expiredAwaiting)
         {

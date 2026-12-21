@@ -21,7 +21,7 @@ export function StationRoeReview({ imagePath }: { imagePath?: string }) {
 
   return <div className="ga-roe-review">
     <p className="ga-roe-cycle">Vòng màu đèn soi · <strong>{inspectionLightCycle.map(light => light.label).join(' → ')}</strong></p>
-    <p>Tắt hơn 7 giây rồi bật để về đỏ. Từ đỏ, tắt rồi bật lại trong vòng dưới 3 giây để soi vàng. Chọn màu bạn nhìn thấy khi chụp từng ảnh.</p>
+    <p>Tắt hơn 7 giây rồi bật để về đỏ. Từ đỏ, tắt rồi bật lại trong 3 giây để sang vàng. Chọn màu bạn thấy khi chụp từng ảnh.</p>
     {!imagePath && <label className="ga-roe-upload">
       <span>Chọn ảnh soi gạch</span>
       <input type="file" accept="image/jpeg,image/png,image/webp" onChange={event => setFile(event.target.files?.[0] ?? null)} />
@@ -119,7 +119,7 @@ function RoePhoto({ url }: { url: string }) {
         {inspectionLightCycle.map(light => <option key={light.value} value={light.value}>{light.label}</option>)}
       </Select>
       {reviewLight ? <>
-        <p>Chọn hai góc đối diện của một vùng nằm trong mặt mai. Tránh dây buộc, gốc chân và vệt lóa.</p>
+        <p>Chọn hai góc đối diện của một vùng trên mai. Tránh dây buộc, gốc chân và vệt lóa.</p>
         <label className="ga-roe-confirm">
           <input type="checkbox" checked={confirmed} disabled={!region?.width || !region.height}
             onChange={event => {
@@ -135,7 +135,7 @@ function RoePhoto({ url }: { url: string }) {
         </div>
         {!confirmed && <div className="ga-roe-result" role="status">
           <strong>Chưa đủ ảnh để đánh giá</strong>
-          <p>Nếu ảnh bị cắt mất viền mai, hãy chụp lại từ trên xuống để thấy trọn mai.</p>
+          <p>Ảnh bị cắt viền mai thì chụp lại từ trên xuống cho thấy trọn mai.</p>
         </div>}
         {analysisError && <p role="alert">Không đọc được dữ liệu ảnh. Hãy chọn lại ảnh.</p>}
         {result && <div className="ga-roe-result" role="status">

@@ -25,7 +25,7 @@ export const operatorRoutesA: RouteObject[] = [
   { path: '/operator/register', element: <OperatorHub hub="settings"><OperatorRegistration /></OperatorHub> },
   { path: '/operator/profile', element: <OperatorHub hub="settings"><OperatorProfilePage /></OperatorHub> },
   { path: '/operator/partners', element: <OperatorHub hub="settings"><OperatorPartners /></OperatorHub> },
-  { path: '/operator/members', element: <OperatorMembers /> },
+  { path: '/operator/members', element: <OperatorHub hub="settings"><OperatorMembers /></OperatorHub> },
   { path: '/operator/payout-account', element: <OperatorHub hub="settings"><OperatorPayoutAccount /></OperatorHub> },
   { path: '/operator/batches', element: <OperatorBatches /> },
   // Hai đường dẫn tĩnh này được ưu tiên hơn /operator/batches/:code/:tab? của trang làm việc.

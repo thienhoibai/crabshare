@@ -24,7 +24,7 @@
   padding: 10px 4px;
   text-align: left;
   color: inherit;
-  border-radius: var(--radius-md, 12px);
+  border-radius: 6px;
 }
 .qc-lines > * + * { border-top: 1px solid var(--line); border-top-left-radius: 0; border-top-right-radius: 0; }
 .qc-lines > button { width: 100%; cursor: pointer; transition: background-color var(--dur-fast, 150ms) var(--ease-out); }
@@ -80,14 +80,14 @@
 }
 .qc-intake-roe-image .op-thumb { width: min(100%, 45vh, 320px); }
 .qc-intake-panel .qc-toggles { grid-template-columns: repeat(5, minmax(0, 1fr)); gap: 6px; }
-.qc-intake-panel .qc-toggle { min-height: 36px; gap: 5px; padding: 6px 8px; border-radius: 10px; font-size: 12px; }
+.qc-intake-panel .qc-toggle { min-height: 36px; gap: 5px; padding: 6px 8px; border-radius: 6px; font-size: 12px; }
 .qc-intake-panel .qc-toggle > svg { width: 14px; height: 14px; }
 .qc-intake-gradeai .qc-acts > .rd-btn { height: 40px; min-height: 40px; }
 .qc-intake-roe-image figure { margin: 0; display: grid; gap: 6px; }
 .qc-intake-roe-image figcaption { font-size: var(--text-xs, 12px); color: var(--muted); }
 .qc-intake-review { display: grid; grid-template-columns: minmax(0, 0.9fr) minmax(0, 1.1fr); gap: 14px; align-items: start; }
 .qc-intake-review__fields { display: grid; gap: 8px; min-width: 0; }
-.qc-intake-review__grade { display: flex; align-items: center; justify-content: space-between; gap: 8px; border-radius: 14px; padding: 8px 10px; }
+.qc-intake-review__grade { display: flex; align-items: center; justify-content: space-between; gap: 8px; border-radius: 8px; padding: 8px 10px; }
 .qc-intake-review .op-radio { gap: 5px; }
 .qc-intake-review .op-radio label { min-height: 34px; padding: 4px 8px; }
 .qc-intake-review .op-label { font-size: var(--text-xs, 12px); }
@@ -144,3 +144,18 @@
 .qc-head > div { display: grid; gap: 4px; min-width: 0; }
 .qc-proposal { display: flex; flex-wrap: wrap; align-items: center; gap: 8px; }
 .qc-proposal .op-badge { padding: 8px 14px 8px 12px; font-size: var(--text-base, 15px); }
+
+/* Trang Tất cả việc: tên loại việc ở cột trái, các việc của loại đó ở cột phải, ngăn bằng đường kẻ */
+.qc-group { display: grid; grid-template-columns: 170px minmax(0, 1fr); gap: 0 20px; padding-top: 6px; border-top: 1px solid var(--line); }
+.o2--qc .qc-group > .rd-eyebrow { padding-top: 22px; color: var(--fg); font-size: 14px; }
+.o2--qc .qc-group > .op-panel.op-list { padding: 0; border: 0; border-radius: 0; background: none; box-shadow: none; }
+.o2--qc .op-list .op-row__media:has(> svg) { width: auto; background: none; color: var(--faint); }
+.o2--qc .qc-group .op-row__media { display: none; }
+@media (min-width: 761px) { .o2--qc .qc-group .op-row { grid-template-columns: minmax(140px, 1fr) minmax(0, 1.3fr) minmax(150px, max-content) 20px; padding-inline: 0; } }
+.o2--qc .qc-toggle { border-radius: 6px; }
+.o2--qc .qc-toggle:has(input:checked) { border-color: var(--line); background: var(--surface); }
+.o2--qc .qc-version { border-radius: 8px; }
+@media (max-width: 900px) {
+  .qc-group { grid-template-columns: minmax(0, 1fr); }
+  .o2--qc .qc-group > .rd-eyebrow { padding-top: 10px; }
+}
