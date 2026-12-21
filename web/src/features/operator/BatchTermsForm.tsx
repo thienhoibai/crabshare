@@ -635,7 +635,7 @@ export default function BatchTermsForm({
                     aria-label="Số điện thoại nhà cung cấp"
                     value={f.supplierPhone}
                     maxLength={15}
-                    placeholder="VD: 0912 345 678"
+                    placeholder="VD: 0912 345 xxx"
                     aria-invalid={!!showSupplierPhoneError}
                     aria-describedby={showSupplierPhoneError ? 'bf-supplier-phone-error' : undefined}
                     onBlur={() => {
