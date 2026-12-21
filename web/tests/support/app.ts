@@ -252,6 +252,9 @@ export const test = base.extend<{ api: Api; steadyPage: void }>({
     // Hồ sơ QC và trang quản trị Pool QC tải danh mục tỉnh/thành phụ trách; spec nào kiểm chi tiết sẽ ghi đè.
     api.get('/api/qc/regions', { qcUserId: 101, items: [], catalog: [] })
     api.get('/api/admin/qc/regions', { inspectors: [], catalog: [] })
+    // Hồ sơ mua nguồn (WF-02 v2.0) và danh sách tạm khoá tạo lô của trại; spec nào kiểm chi tiết sẽ ghi đè.
+    api.get('/api/admin/procurement-cases', [])
+    api.get('/api/operators/me/restrictions', [])
     await use(api)
     expect(api.unmocked, 'Trang gọi API chưa được giả lập').toEqual([])
     // Màn hình cuối của mọi test cũng được soát chữ cấm.

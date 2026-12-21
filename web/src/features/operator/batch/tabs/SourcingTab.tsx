@@ -455,7 +455,7 @@ function ScheduleDialog({ order, isReplacement, onDone, onClose }: {
               }))}
             />
             {oldSlotUnavailable && (
-              <small className="op-danger">Khung giờ trước đó không còn trống trong ngày này. Hãy chọn khung giờ khác.</small>
+              <small className="op-danger">Khung giờ trước đó không còn khả dụng trong ngày này; vui lòng chọn khung giờ trống.</small>
             )}
           </>
         ) : (
