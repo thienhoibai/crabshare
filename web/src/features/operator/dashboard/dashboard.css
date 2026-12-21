@@ -1,4 +1,4 @@
-/* Trang tổng quan người nuôi. Màu và góc bo lấy từ operator-design.css. */
+/* Trang tổng quan người nuôi. Màu và góc bo lấy từ console-flat.css. */
 
 .farm-dashboard {
   --farm-danger-soft: color-mix(in srgb, var(--danger) 10%, var(--surface));

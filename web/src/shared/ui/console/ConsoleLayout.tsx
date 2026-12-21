@@ -13,7 +13,7 @@ import { AREAS, PROFILE_PATHS, type Area, type NavItem } from './nav'
 import './console.css'
 import './console-v15.css'
 import './admin-design.css'
-import './operator-design.css'
+import './console-flat.css'
 import '../../../features/investor/investorPages.css'
 
 /** Mục menu khớp với đường dẫn hiện tại: tiền tố dài nhất (từ matches hoặc href) là đầu của đường dẫn. */

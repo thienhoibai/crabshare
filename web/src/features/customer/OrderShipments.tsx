@@ -63,7 +63,7 @@ export function ShipmentCard({ s, prepaid = false, promisedAt, credit, batchCode
         action={<span className="op-inline"><OpBadge>Đợt {s.trancheSeq}</OpBadge><StatusBadge kind="shipment" value={s.status} /></span>}>
         {facts.length > 0 && <OpFacts items={facts} />}
 
-        {stage === 'accept' && a?.discrepancyReason && <OpNote>Chênh lệch: {a.discrepancyReason}</OpNote>}
+        {stage === 'accept' && a?.discrepancyReason && <OpNote tone="warn">Chênh lệch: {a.discrepancyReason}</OpNote>}
         {stage === 'accept' && a?.autoConfirmAt && <OpNote tone="info">
           Kiểm lại số cân rồi xác nhận trước {formatDateTime(a.autoConfirmAt)}. Nếu số liệu không đúng, ghi số cân của nhà hàng để trại đối chiếu. Quá hạn mà không có phản hồi, hệ thống tự xác nhận theo biên bản này.
         </OpNote>}

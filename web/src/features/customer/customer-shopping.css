@@ -285,6 +285,8 @@
   text-align: left;
 }
 
-.shipment-receipt-actions { display: grid; gap: 6px; min-width: 0; }
+.shipment-receipt-actions { display: flex; flex-wrap: wrap; align-items: center; gap: 8px; min-width: 0; }
+.shipment-receipt-actions > * { min-width: 0; }
+.shipment-receipt-actions > :is(:has(form, .op-form, .op-field, .op-table), section:has(> :nth-child(2))) { flex: 1 1 100%; }
 .shipment-receipt-actions:empty { display: none; }
 .shipment-receipt-buttons { display: flex; justify-content: flex-start; flex-wrap: wrap; gap: 6px; }

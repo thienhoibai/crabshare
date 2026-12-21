@@ -42,7 +42,6 @@
 .o2--investor .op-todo a { transition: border-color var(--dur-fast, 150ms) var(--ease-out), background-color var(--dur-fast, 150ms) var(--ease-out); }
 .o2--investor .op-todo small { font-size: 13px; line-height: 1.5; }
 .inv-overview { display: grid; grid-template-columns: minmax(0, 1.15fr) minmax(0, 1fr); gap: var(--inv-space-lg); align-items: start; }
-.inv-action-queue { border-top: 3px solid var(--cs-accent, var(--accent)); }
 .inv-action-queue .op-note { margin-top: var(--inv-space-md); }
 .inv-action-queue .op-note .rd-btn { margin-top: var(--inv-space-xs); }
 .inv-capital-summary { gap: var(--inv-space-sm); }
@@ -150,3 +149,8 @@
   .inv-offtake-lot__stock { text-align: left; }
   .inv-offtake-lot .rd-btn { width: 100%; }
 }
+
+/* Tổng quan: số vốn đặt thẳng trên trang, chỉ có đường kẻ, không đóng thẻ */
+.o2--investor .inv-money { padding: 4px 0 0; border: 0; border-radius: 0; background: none; }
+.o2--investor .inv-waiting { padding-inline: 0; }
+@media (max-width: 900px) { .o2--investor .inv-money { padding: 4px 0 0; } }
