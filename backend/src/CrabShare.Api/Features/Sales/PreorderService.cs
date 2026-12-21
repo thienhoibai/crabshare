@@ -37,7 +37,7 @@ public static class PreorderStatus
 /// nên 50 lượt đặt cọc đồng thời vẫn không bán vượt số con đặt trước được (BR-055) và số lượng chào của từng quy cách (BR-089).
 /// </summary>
 public sealed partial class PreorderService(AppDbContext db, ICurrentUser me, TimeProvider clock, IAuditLog audit, PartyDirectory parties,
-    PlatformParameters parameters, PaymentRequestService payments, SalesLedger salesLedger, RefundService refunds)
+    PlatformParameters parameters, PaymentRequestService payments, SalesLedger salesLedger, RefundService refunds, AllocationService allocations)
 {
     // ---------- đặt trước ----------
     public async Task<PreorderResponse> CreateAsync(PreorderRequest req, CancellationToken ct)
@@ -166,7 +166,7 @@ public sealed partial class PreorderService(AppDbContext db, ICurrentUser me, Ti
         => batch.BatchMode != "P" ||
            await db.Contributions.AnyAsync(c => c.BatchId == batch.BatchId && c.InvestorId == userId && c.Status == "Confirmed", ct);
 
-    private static string DeliveryPhone(string? input)
+    internal static string DeliveryPhone(string? input)
     {
         var value = Regex.Replace(input ?? "", @"[ ().-]", "");
         if (!Regex.IsMatch(value, @"^(?:0|\+84)[1-9][0-9]{8,9}$"))
@@ -464,6 +464,7 @@ public sealed partial class PreorderService(AppDbContext db, ICurrentUser me, Ti
                     order.Status = PreorderStatus.Cancelled;
                     order.CancelledAt = now;
                     await CancelPendingPaymentsAsync(order.OrderId, now, ct);
+                    await allocations.ReleaseOrderAsync(order.OrderId, "Khách huỷ đơn trước khi cọc", ct);
                     break;
                 case PreorderStatus.Deposited:
                     // Lô chưa mở: hoàn đủ tiền cọc (quyết định 19/12/2026, thay cách giữ cọc tới khi đóng gọi vốn của BR-097).
@@ -552,7 +553,7 @@ public sealed partial class PreorderService(AppDbContext db, ICurrentUser me, Ti
     {
         var userId = me.UserId;
         var page = await CustomerOrders()
-            .Where(o => o.CustomerId == userId && (kind == null || (kind == "Offtake") == (o.OrderType == "PreOrder")))
+            .Where(o => o.CustomerId == userId && (kind == null || (kind == "Offtake") == (o.OrderType == "PreOrder" && o.SaleReason != Wholesale.SaleReason)))
             .OrderByDescending(o => o.PlacedAt).ToPagedAsync(paging, ct);
         var items = new List<PreorderResponse>();
         foreach (var o in page.Items) items.Add(await ResponseAsync(o, ct));
@@ -627,7 +628,7 @@ public sealed partial class PreorderService(AppDbContext db, ICurrentUser me, Ti
     internal async Task<IReadOnlyList<TrancheResponse>> TranchesAsync(long orderId, CancellationToken ct)
     {
         var specs = await db.SalesOrderLines.AsNoTracking().Where(l => l.OrderId == orderId)
-            .Select(l => new { LineId = l.SalesRecordId, l.Spec.SpecCode }).ToDictionaryAsync(l => l.LineId, l => l.SpecCode, ct);
+            .Select(l => new { LineId = l.SalesRecordId, SpecCode = Wholesale.LineCode(l.Spec.SpecCode, l.MinGradeCode) }).ToDictionaryAsync(l => l.LineId, l => l.SpecCode, ct);
         return (await db.DeliveryTranches.AsNoTracking().Include(t => t.Lines).Where(t => t.OrderId == orderId).OrderBy(t => t.Seq).ToListAsync(ct))
             .Select(t => new TrancheResponse(t.DeliveryRecordId, t.Seq, t.DueDate, t.Status,
                 t.Lines.Select(l => new TrancheLineResponse(specs.GetValueOrDefault(l.LineId, ""), l.QtyCrabs, l.QtyKg, l.ConvertedCrabs)).ToList(),
@@ -639,7 +640,7 @@ public sealed partial class PreorderService(AppDbContext db, ICurrentUser me, Ti
     {
         var batch = await db.Batches.AsNoTracking().SingleAsync(b => b.BatchId == o.BatchId, ct);
         var lines = await db.SalesOrderLines.AsNoTracking().Include(l => l.Spec).Where(l => l.OrderId == o.OrderId).OrderBy(l => l.SalesRecordId)
-            .Select(l => new PreorderLineResponse(l.SalesRecordId, l.Spec.SpecCode, l.Spec.Name, l.OrderMode, l.QtyCrabs, l.QtyKg, l.ConvertedCrabs,
+            .Select(l => new PreorderLineResponse(l.SalesRecordId, Wholesale.LineCode(l.Spec.SpecCode, l.MinGradeCode), Wholesale.LineName(l.Spec.Name, l.MinGradeCode), l.OrderMode, l.QtyCrabs, l.QtyKg, l.ConvertedCrabs,
                 (long)l.PricePerKg, l.ConversionWeightG, l.MinGradeCode, l.EstimatedKg, (long)l.EstimatedValue)).ToListAsync(ct);
         var deposit = o.Status == PreorderStatus.PendingDeposit ? await DepositAsync(o, ct) : null;
         DateTimeOffset? cancellationClosesAt = null;
@@ -680,6 +681,7 @@ public sealed partial class PreorderService(AppDbContext db, ICurrentUser me, Ti
             o.ShippingAddress, o.DeliveryDistanceKm, lines, await TranchesAsync(o.OrderId, ct), deposit, o.CancelReason,
             o.OutsideRadius, o.DeliveryTerms, o.DeliveryFeeTotal is { } dft ? (long)dft : null, o.RecipientName, o.RecipientPhone, o.BackupRecipientPhone,
             o.DeliveryBasisJson == null ? null : JsonSerializer.Deserialize<DeliveryBasis>(o.DeliveryBasisJson), DefaultDueDate(batch, clock.GetUtcNow()),
-            batch.Title, directPurchase, cancellationClosesAt, cancellationDepositLoss, paymentStatus, returnedDeposit > 0 ? returnedDeposit : null);
+            batch.Title, directPurchase, cancellationClosesAt, cancellationDepositLoss, paymentStatus, returnedDeposit > 0 ? returnedDeposit : null,
+            o.SaleReason == Wholesale.SaleReason && o.OrderType == "PreOrder");
     }
 }

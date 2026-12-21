@@ -54,7 +54,8 @@ public sealed class ClaimService(AppDbContext db, ICurrentUser me, TimeProvider 
                 throw new BusinessRuleException("claim.window_closed", "Chỉ gửi khiếu nại cho chuyến đã nghiệm thu, trong hạn đổi trả (BR-172).");
             if (await db.CustomerClaims.AnyAsync(c => c.ShipmentId == shipment.DeliveryRecordId, ct))
                 throw new ConflictException("claim.exists", "Chuyến giao này đã có khiếu nại.");
-            var line = await db.SalesOrderLines.Include(l => l.Spec).SingleOrDefaultAsync(l => l.OrderId == order.OrderId && l.Spec.SpecCode == req.SpecCode, ct)
+            var line = (await db.SalesOrderLines.Include(l => l.Spec).Where(l => l.OrderId == order.OrderId).ToListAsync(ct))
+                           .SingleOrDefault(l => Wholesale.LineCode(l.Spec.SpecCode, l.MinGradeCode) == req.SpecCode)
                        ?? throw new NotFoundException("claim.line_not_found", "Đơn không có dòng quy cách này.");
             var shipped = shipment.Lines.SingleOrDefault(l => l.LineId == line.SalesRecordId);
             if (shipped is null || (shipped.AcceptedCrabs ?? 0) == 0)
@@ -306,7 +307,7 @@ public sealed class ClaimService(AppDbContext db, ICurrentUser me, TimeProvider 
         var lineIds = claims.Select(c => c.LineId).Distinct().ToList();
         var orders = await db.SalesOrders.Where(o => orderIds.Contains(o.OrderId)).ToDictionaryAsync(o => o.OrderId, o => o.OrderNo, ct);
         var shipments = await db.Shipments.Where(s => shipmentIds.Contains(s.DeliveryRecordId)).ToDictionaryAsync(s => s.DeliveryRecordId, s => s.ShipmentNo, ct);
-        var specs = await db.SalesOrderLines.Where(l => lineIds.Contains(l.SalesRecordId)).Select(l => new { LineId = l.SalesRecordId, l.Spec.SpecCode }).ToDictionaryAsync(l => l.LineId, l => l.SpecCode, ct);
+        var specs = await db.SalesOrderLines.Where(l => lineIds.Contains(l.SalesRecordId)).Select(l => new { LineId = l.SalesRecordId, SpecCode = Wholesale.LineCode(l.Spec.SpecCode, l.MinGradeCode) }).ToDictionaryAsync(l => l.LineId, l => l.SpecCode, ct);
         return claims.Select(c => new ClaimResponse(c.ClaimNo, orders[c.OrderId], shipments[c.ShipmentId], specs[c.LineId], c.ClaimType, c.IssueType,
             c.AffectedCrabs, c.AffectedKg, c.Description, c.Status, c.ResponseDueAt, c.OperatorResponse, c.OperatorRespondedAt, c.CustomerAgreed,
             c.AdminDecision, c.DecidedAt, c.RefundKg, c.RefundAmount is { } r ? (long)r : null, c.CreatedAt)).ToList();

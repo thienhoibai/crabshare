@@ -39,12 +39,13 @@ export default function SalesTab({ code, batch }: BatchTabProps) {
         const finalOrder = orders.find((o) => o.orderType === 'FinalOrder' && o.status !== 'Cancelled')
         const finalDeclined = orders.some((o) => o.orderType === 'FinalOrder' && o.status === 'Cancelled')
         // BR-182, BR-210, BR-211: phần dư chỉ bán khi bên cam kết không mua; lô P cần biểu quyết thông qua; thanh lý sớm thì bán được.
-        // Lô không có bên cam kết thu mua thì bán phần dư được ngay; chỉ giá dưới giá sàn mới cần biểu quyết.
-        const surplusBlocked = batch.status === 'Liquidating' || !batch.offtakeBuyer ? null
-          : !finalDeclined ? 'Bên cam kết chưa từ chối'
-            : isP && !votePassed ? 'Cần biểu quyết thông qua'
-              : null
-        const surplusFloor = batch.status !== 'Liquidating' && !batch.offtakeBuyer && !votePassed ? batch.floorPricePerKg ?? 0 : 0
+        // Lô không có bên cam kết thu mua thì cua dư tự lên trang mua sỉ theo giá đã khoá; chỉ lập đơn tay khi biểu quyết đã cho bán giá khác.
+        const listed = batch.status === 'Selling' && !batch.offtakeBuyer
+        const surplusBlocked = batch.status === 'Liquidating' ? null
+          : !batch.offtakeBuyer ? votePassed ? null : 'Khách tự đặt trên trang mua sỉ'
+            : !finalDeclined ? 'Bên cam kết chưa từ chối'
+              : isP && !votePassed ? 'Cần biểu quyết thông qua'
+                : null
         const needVote = isP && !!batch.offtakeBuyer && finalDeclined && !votePassed && batch.status !== 'Liquidating'
         const canInvoice = canSell && crabs.length > 0 && (substandard > 0 || forfeited.length > 0 || !surplusBlocked)
         const canFinal = batch.status === 'Selling' && !!batch.offtakeBuyer && !finalOrder && !finalDeclined && crabs.length > 0
@@ -60,6 +61,8 @@ export default function SalesTab({ code, batch }: BatchTabProps) {
             ]} />
 
             {needVote && <OpNote tone="danger">Bên cam kết không mua. <a className="op-link" href={batchHref(code, 'money')}>Mở biểu quyết bán phần dư</a></OpNote>}
+
+            {listed && crabs.length > 0 && <OpNote tone="info">Cua còn lại đang bán trên trang mua sỉ theo giá đã khoá. Đơn khách đặt nằm ở mục giao hàng của Lô.</OpNote>}
 
             {(canInvoice || canFinal) && (
               <div className="op-inline">
@@ -115,7 +118,7 @@ export default function SalesTab({ code, batch }: BatchTabProps) {
               </OpMore>
             )}
 
-            {dialog === 'invoiced' && <InvoicedSaleDialog code={code} crabs={crabs} forfeitedOrders={forfeited} surplusBlocked={surplusBlocked} surplusFloor={surplusFloor} onClose={() => setDialog(null)} />}
+            {dialog === 'invoiced' && <InvoicedSaleDialog code={code} crabs={crabs} forfeitedOrders={forfeited} surplusBlocked={surplusBlocked} onClose={() => setDialog(null)} />}
             {dialog === 'final' && <FinalOrderDialog batch={batch} crabs={crabs} onClose={() => setDialog(null)} />}
             {view && <DirectSaleDetail orderNo={view} batchCode={code} onClose={() => setView(null)} />}
             {cancel && <CancelSaleDialog order={cancel} onClose={() => setCancel(null)} />}
