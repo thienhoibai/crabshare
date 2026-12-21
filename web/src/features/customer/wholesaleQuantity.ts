@@ -10,3 +10,28 @@ export function quantityProblem(crabs: number, available: number, minimum: numbe
     ? `Lô còn ${available} con, mua ${crabs} con sẽ để lại ${left} con lẻ không bán được. Bạn cần mua hết ${available} con.`
     : `Mua ${crabs} con sẽ để lại ${left} con lẻ không bán được. Bạn đặt từ ${minimum} đến ${available - minimum} con, hoặc mua hết ${available} con.`
 }
+
+export interface WholesaleChoice { specCode: string; crabs: number }
+
+/** Đường dẫn sang bước chốt đơn: số con từng loại đi theo địa chỉ để tải lại trang vẫn giữ nguyên lựa chọn. */
+export const wholesaleHref = (batchCode: string, lines: WholesaleChoice[]) =>
+  `/customer/direct-sales/wholesale/${encodeURIComponent(batchCode)}?lines=${lines.map(l => `${encodeURIComponent(l.specCode)}:${l.crabs}`).join(',')}`
+
+/** Đọc lại số con từng loại từ đường dẫn; bỏ dòng sai định dạng hoặc không dương. */
+export function parseWholesaleLines(text: string | null): WholesaleChoice[] {
+  return (text ?? '').split(',').flatMap(part => {
+    const at = part.lastIndexOf(':')
+    const crabs = Number(part.slice(at + 1))
+    return at > 0 && Number.isInteger(crabs) && crabs > 0 ? [{ specCode: decodeURIComponent(part.slice(0, at)), crabs }] : []
+  })
+}
+
+/**
+ * Tên loại cua hiển thị cho khách: thay chữ cỡ (M, L, XL…) bằng khoảng cân, ví dụ
+ * "Cua thịt size L chắc thịt" → "Cua thịt 300–<350 g chắc thịt". Chưa có khoảng cân thì giữ tên gốc.
+ */
+export function wholesaleItemName(name: string, size: string, sizeName: (size: string) => string): string {
+  const range = sizeName(size)
+  if (!range || /^size /i.test(range)) return name
+  return name.replace(/\b(?:size\s+)?(?:XXL|XL|L|M)\b/, range)
+}

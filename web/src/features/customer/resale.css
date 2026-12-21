@@ -31,6 +31,16 @@
 .resale-count .op-input { width: 6rem; }
 @media(max-width: 560px) { .resale-row { flex-wrap: wrap; } .resale-price { justify-items: start; } }
 
+/* Mỗi Lô cua sỉ là một thẻ riêng. */
+.wholesale-lot { border: 1px solid var(--cs-line, var(--line)); border-radius: 18px; padding: 1.25rem 1.5rem; margin-top: 1.5rem; background: var(--cs-surface, #fff); }
+.wholesale-lot__head { display: flex; justify-content: space-between; align-items: flex-start; gap: 1rem; padding-bottom: .75rem; border-bottom: 2px solid var(--cs-line, var(--line)); }
+.wholesale-lot__head h3 { margin: 0; font-size: 1.25rem; font-weight: 700; }
+.wholesale-lot__head small { color: var(--cs-muted, var(--muted)); }
+.wholesale-lot__rule { margin: .75rem 0 0; font-weight: 600; }
+
 /* Giờ nhận của đơn mua sỉ: ngày, giờ, phút (phút theo bước 10). */
-.resale-receive { display: flex; flex-wrap: wrap; gap: .75rem; align-items: flex-end; }
-.resale-receive label { display: grid; gap: .25rem; font-size: .9rem; }
+.resale-receive { display: grid; gap: .6rem; padding: 1rem 1.25rem; border: 2px solid var(--cs-accent, var(--accent)); border-radius: 14px; background: color-mix(in srgb, var(--cs-accent, var(--accent)) 6%, #fff); }
+.resale-receive h4 { margin: 0; font-size: 1.05rem; font-weight: 700; }
+.resale-receive__fields { display: flex; flex-wrap: wrap; gap: .75rem; align-items: flex-end; }
+.resale-receive label { display: grid; gap: .25rem; font-size: .9rem; font-weight: 600; }
+.resale-receive__hint { margin: 0; color: var(--cs-muted, var(--muted)); }

@@ -79,8 +79,7 @@ export default function ResalePage() {
     }
   }, [hash, receiptsReady])
   return <><OpHeading title="Mua trực tiếp" /><OpPanel title="Cua sỉ theo Lô">
-    <QueryView query={lots}>{rows => !rows.length ? <OpEmpty title="Chưa có Lô nào còn cua để mua sỉ" /> : <QueryView query={sites}>{addresses =>
-      rows.map(lot => <WholesaleOffer key={lot.batchCode} lot={lot} sites={addresses.filter(s => s.status === 'Active')} />)}</QueryView>}</QueryView>
+    <QueryView query={lots}>{rows => !rows.length ? <OpEmpty title="Chưa có Lô nào còn cua để mua sỉ" /> : rows.map(lot => <WholesaleOffer key={lot.batchCode} lot={lot} />)}</QueryView>
   </OpPanel><OpPanel title="Gói cua bán lại">
     <QueryView query={packs}>{rows => !rows.length ? <OpEmpty title="Chưa có gói cua sẵn sàng để mua" /> : <QueryView query={sites}>{addresses =>
       [...new Set(rows.map(p => p.code))].map(code => <Offer key={code} packages={rows.filter(p => p.code === code)} sites={addresses.filter(s => s.status === 'Active')} />)}</QueryView>}</QueryView>
