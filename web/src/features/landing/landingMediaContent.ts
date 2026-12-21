@@ -1,3 +1,5 @@
+import { demoTools } from '../../shared/demoTools'
+
 /** Public files are served from web/public. Each src is its root-relative URL,
  * e.g. public/landing/camera-box.jpg => /landing/camera-box.jpg.
  * Only add actual photos, recordings and measured-data captures; fixture screenshots,
@@ -29,6 +31,9 @@ export interface LandingMediaContent {
  * Example shape: rack: { src: '/landing/rack.jpg', alt: 'Dàn hộp tại trại …' }.
  * Leave unavailable slots omitted; the page will not request or show placeholders.
  */
-export const LANDING_MEDIA: LandingMediaContent = {
+const DEFAULT_LANDING_MEDIA: LandingMediaContent = {
   roles: { farmer: '/landing/vai/nguoi-nuoi.webp', investor: '/landing/vai/nha-dau-tu.webp', buyer: '/landing/vai/khach-mua-si.webp' },
 }
+
+export const LANDING_MEDIA: LandingMediaContent =
+  (demoTools ? (globalThis as { __LANDING_MEDIA__?: LandingMediaContent }).__LANDING_MEDIA__ : undefined) ?? DEFAULT_LANDING_MEDIA

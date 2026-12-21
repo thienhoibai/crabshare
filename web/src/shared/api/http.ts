@@ -1,5 +1,6 @@
 import axios, { AxiosError } from 'axios'
 import { useAuthStore } from '../auth/authStore'
+import { demoTools } from '../demoTools'
 
 /** Địa chỉ API lấy từ biến môi trường VITE_API_URL (xem web/.env.example). */
 export const API_URL = import.meta.env.VITE_API_URL ?? 'http://localhost:5233'
@@ -29,6 +30,10 @@ http.interceptors.response.use(
     return Promise.reject(error)
   },
 )
+
+if (demoTools && typeof window !== 'undefined') {
+  Object.assign(window, { __CRABSHARE_TEST__: { http, useAuthStore } })
+}
 
 /** Lỗi theo chuẩn ProblemDetails mà backend trả về (GlobalExceptionHandler). */
 export interface ApiProblem {
