@@ -62,10 +62,10 @@ export default function IntakeExceptionsQueuePage() {
         description="Xét duyệt trường hợp cua chết sau khi kiểm đầu vào nhưng trước khi kịp thả hộp chụp ảnh xác nhận Mốc 1."
       />
       <div className="op-toolbar" style={{ flexWrap: 'wrap', gap: 6 }}>
-        <OpBtn sm variant={status === 'PendingReview' ? 'ink' : 'outline'} onClick={() => setStatus('PendingReview')}>Chờ duyệt</OpBtn>
-        <OpBtn sm variant={status === 'Approved' ? 'ink' : 'outline'} onClick={() => setStatus('Approved')}>Đã duyệt</OpBtn>
-        <OpBtn sm variant={status === 'Rejected' ? 'ink' : 'outline'} onClick={() => setStatus('Rejected')}>Từ chối</OpBtn>
-        <OpBtn sm variant={status === '' ? 'ink' : 'outline'} onClick={() => setStatus('')}>Tất cả</OpBtn>
+        <OpBtn sm variant={status === 'PendingReview' ? 'selected' : 'outline'} onClick={() => setStatus('PendingReview')}>Chờ duyệt</OpBtn>
+        <OpBtn sm variant={status === 'Approved' ? 'selected' : 'outline'} onClick={() => setStatus('Approved')}>Đã duyệt</OpBtn>
+        <OpBtn sm variant={status === 'Rejected' ? 'selected' : 'outline'} onClick={() => setStatus('Rejected')}>Từ chối</OpBtn>
+        <OpBtn sm variant={status === '' ? 'selected' : 'outline'} onClick={() => setStatus('')}>Tất cả</OpBtn>
       </div>
       <QueryView query={list}>
         {(rows) => (
