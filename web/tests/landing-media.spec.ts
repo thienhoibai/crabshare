@@ -6,8 +6,9 @@ import { expect, PNG, signIn, test, type Page } from './support/app'
 import { mockPublic, trace } from './support/public'
 
 async function configure(page: Page, media: LandingMediaContent) {
-  await page.route(/\/src\/features\/landing\/landingMediaContent\.ts(?:\?.*)?$/, (route) =>
-    route.fulfill({ contentType: 'application/javascript', body: `export const LANDING_MEDIA = ${JSON.stringify(media)};` }))
+  await page.addInitScript((m) => {
+    (window as unknown as { __LANDING_MEDIA__?: LandingMediaContent }).__LANDING_MEDIA__ = m
+  }, media)
 }
 test.beforeEach(async ({ api }) => {
   mockPublic(api)

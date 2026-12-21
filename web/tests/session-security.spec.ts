@@ -5,9 +5,12 @@ test('an old request returning 401 preserves the replacement login session', asy
   await page.goto('/login')
   const result = await page.evaluate(async () => {
     // Exercise the actual interceptor with a deferred adapter and the actual session store.
-    const load = (path: string) => import(/* @vite-ignore */ path)
-    const { http } = await load('/src/shared/api/http.ts')
-    const { useAuthStore } = await load('/src/shared/auth/authStore.ts')
+    const { http, useAuthStore } = (window as unknown as {
+      __CRABSHARE_TEST__: {
+        http: { get: (url: string, config?: unknown) => Promise<unknown> }
+        useAuthStore: { getState: () => { token: string | null; user: { userId: number } | null; setSession: (token: string, expiresAt: string, user: unknown) => void } }
+      }
+    }).__CRABSHARE_TEST__
     const user = { userId: 1, email: 'test@test.local', fullName: 'Test', phone: null, status: 'Active', roles: ['Customer'], operatorId: null }
     useAuthStore.getState().setSession('old-token', '2099-01-01T00:00:00Z', user)
     let rejectRequest: (() => void) | undefined
@@ -26,9 +29,12 @@ test('an old request returning 401 preserves the replacement login session', asy
 test('a 401 for the current authenticated request clears its session', { tag: '@smoke' }, async ({ page }) => {
   await page.goto('/login')
   const token = await page.evaluate(async () => {
-    const load = (path: string) => import(/* @vite-ignore */ path)
-    const { http } = await load('/src/shared/api/http.ts')
-    const { useAuthStore } = await load('/src/shared/auth/authStore.ts')
+    const { http, useAuthStore } = (window as unknown as {
+      __CRABSHARE_TEST__: {
+        http: { get: (url: string, config?: unknown) => Promise<unknown> }
+        useAuthStore: { getState: () => { token: string | null; user: { userId: number } | null; setSession: (token: string, expiresAt: string, user: unknown) => void } }
+      }
+    }).__CRABSHARE_TEST__
     useAuthStore.getState().setSession('expired-token', '2099-01-01T00:00:00Z', { userId: 1, roles: ['Customer'] })
     await http.get('/test-expired', { adapter: (config: unknown) => Promise.reject({ config, response: { status: 401 } }) }).catch(() => undefined)
     return useAuthStore.getState().token
