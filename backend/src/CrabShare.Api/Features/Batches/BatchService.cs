@@ -237,6 +237,7 @@ public sealed class BatchService(AppDbContext db, ICurrentUser me, TimeProvider 
     private const short ModePSourcingDays = 3;
     private const decimal ModePMinimumRatio = 0.80m;
     public const int MinModePPlannedQuantity = 10;
+    public const int MinModePFundingWindowDays = 1;
     public const int MaxModePFundingWindowDays = 60;
     public const long MinModePCostItemAmountVnd = 1_000L;
     private const string PlannedSupplierScope = "Nguồn cua dự kiến";
@@ -244,9 +245,11 @@ public sealed class BatchService(AppDbContext db, ICurrentUser me, TimeProvider 
     public static void ValidateModePFundingDeadline(DateTimeOffset? deadline, DateTimeOffset now)
     {
         if (deadline is not { } value) return;
-        if (value <= now)
-            throw new BusinessRuleException("batch.invalid_funding_deadline", "Hạn góp vốn phải ở tương lai.");
-        if (value > now.AddDays(MaxModePFundingWindowDays + 1))
+        var todayVn = DateOnly.FromDateTime(now.ToOffset(VnOffset).DateTime);
+        var deadlineVn = DateOnly.FromDateTime(value.ToOffset(VnOffset).DateTime);
+        if (deadlineVn < todayVn.AddDays(MinModePFundingWindowDays))
+            throw new BusinessRuleException("batch.invalid_funding_deadline", "Hạn góp vốn phải từ ngày mai trở đi.");
+        if (deadlineVn > todayVn.AddDays(MaxModePFundingWindowDays))
             throw new BusinessRuleException("batch.invalid_funding_deadline",
                 $"Hạn góp vốn tối đa trong vòng {MaxModePFundingWindowDays} ngày tới.");
     }
@@ -1872,7 +1875,10 @@ public sealed class BatchService(AppDbContext db, ICurrentUser me, TimeProvider 
         {
             if (string.Equals(sizeCode, "OUT", StringComparison.OrdinalIgnoreCase)) continue;
             var rule = sizeRules.FirstOrDefault(r => string.Equals(r.ResultLabel, sizeCode, StringComparison.OrdinalIgnoreCase));
-            if (rule is { UpperBound: { } upperG } && upperG < inputAvgWeightG)
+            var inclusiveUpper = rule is not null &&
+                (string.Equals(rule.Boundary, "UpperInclusive", StringComparison.OrdinalIgnoreCase)
+                 || string.Equals(rule.Boundary, "BothInclusive", StringComparison.OrdinalIgnoreCase));
+            if (rule is { UpperBound: { } upperG } && (inclusiveUpper ? upperG < inputAvgWeightG : upperG <= inputAvgWeightG))
                 throw new BusinessRuleException("batch.offer_smaller_than_input",
                     $"Cỡ bán {sizeCode} (dưới {upperG:0.#} g) nhỏ hơn cỡ cua đầu vào ({inputAvgWeightG:0.#} g/con). Không thể chào bán cỡ nhỏ hơn cua đầu vào.");
         }

@@ -2,7 +2,13 @@ import { describe, it } from 'node:test'
 import assert from 'node:assert/strict'
 import { computeCostPlanMetrics, costPlanDraftToRequest, initialCostPlanDraft, restoreCostDraft } from './costPlanLogic.ts'
 import type { RasCostPlanDraft } from './costPlanLogic.ts'
-import type { CostNormConfig } from './rasBatchModel.ts'
+import {
+  addDaysIso,
+  assessOutputSizeForInput,
+  inputWeightBracketById,
+  validateFundingDeadlineDate,
+  type CostNormConfig,
+} from './rasBatchModel.ts'
 
 /** Giá trị máy chủ trả ở /api/batches/cost-norms (V092). */
 const norms: CostNormConfig = {
@@ -113,5 +119,26 @@ describe('Chi phí cả vụ', () => {
     assert.equal(restored.utilitiesAmount, 12_000_000)
     assert.equal(restored.utilitiesBasis, 'Theo hóa đơn tháng 12')
     assert.equal(saved({ unit: 'vụ', quantity: 1, unitPrice: 36_000_000 }).feedPricePerKg, null)
+  })
+
+  it('hard-blocks output size brackets whose exclusive upper bound is at or below input midpoint', () => {
+    const sizeM = { sizeCode: 'M', weightFromG: 250, weightToG: 300, weightBoundary: 'LowerInclusive' }
+    const sizeXL = { sizeCode: 'XL', weightFromG: 350, weightToG: 400, weightBoundary: 'LowerInclusive' }
+    assert.equal(assessOutputSizeForInput(sizeM, inputWeightBracketById('150-200')).status, 'plausible')
+    assert.equal(assessOutputSizeForInput(sizeM, inputWeightBracketById('200-250')).status, 'plausible')
+    assert.equal(assessOutputSizeForInput(sizeM, inputWeightBracketById('250-350')).status, 'blocked_smaller')
+    assert.equal(assessOutputSizeForInput(sizeM, inputWeightBracketById('350-450')).status, 'blocked_smaller')
+    assert.equal(assessOutputSizeForInput(sizeXL, inputWeightBracketById('250-350')).status, 'plausible')
+    assert.equal(assessOutputSizeForInput(sizeXL, inputWeightBracketById('350-450')).status, 'blocked_smaller')
+  })
+
+  it('validates funding deadline within 1 to 60 days from today', () => {
+    const today = '2026-12-21'
+    assert.equal(validateFundingDeadlineDate('', today), 'Chọn hạn góp vốn cho lô.')
+    assert.equal(validateFundingDeadlineDate('31/02/2026', today), 'Ngày hạn góp vốn không hợp lệ.')
+    assert.ok(validateFundingDeadlineDate(today, today)?.includes('Hạn góp vốn phải từ ngày mai trở đi.'))
+    assert.equal(validateFundingDeadlineDate(addDaysIso(today, 1), today), undefined)
+    assert.equal(validateFundingDeadlineDate(addDaysIso(today, 60), today), undefined)
+    assert.ok(validateFundingDeadlineDate(addDaysIso(today, 61), today)?.includes('60 ngày tới'))
   })
 })

@@ -100,6 +100,8 @@ export function DateInput({
   id,
   className = '',
   'aria-label': ariaLabel,
+  'aria-invalid': ariaInvalid,
+  'aria-describedby': ariaDescribedBy,
 }: {
   value: string
   onChange: (iso: string) => void
@@ -111,6 +113,8 @@ export function DateInput({
   id?: string
   className?: string
   'aria-label'?: string
+  'aria-invalid'?: boolean
+  'aria-describedby'?: string
 }) {
   const rootRef = useRef<HTMLDivElement>(null)
   const [text, setText] = useState(() => isoToDmy(value))
@@ -123,13 +127,20 @@ export function DateInput({
   const [viewMonth, setViewMonth] = useState(initialAnchor.m - 1)
 
   useEffect(() => {
-    setText(isoToDmy(value))
+    if (!value || parseIso(value)) {
+      setText(isoToDmy(value))
+    }
     const parsed = parseIso(value)
     if (parsed) {
       setViewYear(parsed.y)
       setViewMonth(parsed.m - 1)
     }
   }, [value])
+
+  const minYm = parseIso(min ?? '')
+  const maxYm = parseIso(max ?? '')
+  const canPrevMonth = !minYm || viewYear > minYm.y || (viewYear === minYm.y && viewMonth > minYm.m - 1)
+  const canNextMonth = !maxYm || viewYear < maxYm.y || (viewYear === maxYm.y && viewMonth < maxYm.m - 1)
 
   const isDisabledDay = (iso: string) => (min ? iso < min : false) || (max ? iso > max : false)
 
@@ -141,6 +152,7 @@ export function DateInput({
   }
 
   const shiftMonth = (delta: number) => {
+    if ((delta < 0 && !canPrevMonth) || (delta > 0 && !canNextMonth)) return
     const dt = new Date(viewYear, viewMonth + delta, 1)
     setViewYear(dt.getFullYear())
     setViewMonth(dt.getMonth())
@@ -172,6 +184,8 @@ export function DateInput({
             autoComplete="off"
             disabled={disabled}
             aria-label={ariaLabel}
+            aria-invalid={ariaInvalid}
+            aria-describedby={ariaDescribedBy}
             placeholder={placeholder}
             className={`op-input op-date__input ${sm ? 'op-input--sm' : ''}`}
             value={text}
@@ -183,7 +197,11 @@ export function DateInput({
                 return
               }
               const parsed = parseDmy(next)
-              if (parsed) onChange(parsed)
+              if (parsed) {
+                onChange(parsed)
+              } else if (next.length === 10) {
+                onChange(next)
+              }
             }}
             onBlur={() => {
               if (!text.trim()) {
@@ -195,7 +213,7 @@ export function DateInput({
                 onChange(parsed)
                 setText(isoToDmy(parsed))
               } else {
-                setText(isoToDmy(value))
+                onChange(text.trim())
               }
             }}
           />
@@ -223,11 +241,23 @@ export function DateInput({
           collisionPadding={12}
         >
           <div className="op-date__head">
-            <button type="button" className="op-date__nav" onClick={() => shiftMonth(-1)} aria-label="Tháng trước">
+            <button
+              type="button"
+              className="op-date__nav"
+              disabled={!canPrevMonth}
+              onClick={() => shiftMonth(-1)}
+              aria-label="Tháng trước"
+            >
               <ChevronLeft size={16} />
             </button>
             <b>{MONTHS[viewMonth]}, {viewYear}</b>
-            <button type="button" className="op-date__nav" onClick={() => shiftMonth(1)} aria-label="Tháng sau">
+            <button
+              type="button"
+              className="op-date__nav"
+              disabled={!canNextMonth}
+              onClick={() => shiftMonth(1)}
+              aria-label="Tháng sau"
+            >
               <ChevronRight size={16} />
             </button>
           </div>
