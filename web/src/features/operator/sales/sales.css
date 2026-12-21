@@ -52,7 +52,7 @@
   font-weight: 700;
 }
 .os-timing--late { background: var(--cs-danger-bg, #fdeaea); color: var(--cs-danger-ink, #c2262c); }
-.os-timing--today { background: var(--cs-warn-bg, #fcead9); color: var(--cs-warn-ink, #9a5b00); }
+.os-timing--today { background: none; padding-inline: 0; color: var(--cs-warn-ink, #9a5b00); }
 .os-timing--ready { background: var(--cs-info-bg, #e7f2fc); color: var(--cs-info-ink, #1f6aae); border: 1px solid color-mix(in srgb, var(--cs-info, #3b8fd9) 42%, transparent); cursor: pointer; }
 .os-timing-filter { display: flex; flex-wrap: wrap; gap: .6rem; align-items: center; margin: .6rem 0 1rem; font-weight: 600; }
 .os-timing-filter select { max-width: 100%; padding: .45rem .75rem; background: var(--cs-surface, var(--surface)); border: 1px solid var(--cs-line-strong, var(--line)); border-radius: var(--radius-sm, .6rem); }

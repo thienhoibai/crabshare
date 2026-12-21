@@ -363,7 +363,7 @@ export default function OperatorDevices() {
   return (
     <>
       <OpHeading
-        eyebrow="OPERATOR / TRẠM ĐO GRADEAI"
+        eyebrow="Trạm đo GradeAI"
         title="Trạm cân & chụp ảnh GradeAI"
         description="Chọn công việc tại trạm trước khi đặt cua lên cân."
         action={racks.length > 0 ? (

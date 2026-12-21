@@ -84,7 +84,7 @@ export const AREAS: Record<Area, AreaConfig> = {
         label: 'Cơ sở & Thiết lập',
         items: [
           { href: '/operator/boxes', icon: Boxes, label: 'Hộp nuôi' },
-          { href: '/operator/register', icon: Settings, label: 'Hồ sơ & cài đặt', matches: ['/operator/register', '/operator/profile', '/operator/payout-account', '/operator/partners'] },
+          { href: '/operator/register', icon: Settings, label: 'Hồ sơ & cài đặt', matches: ['/operator/register', '/operator/profile', '/operator/payout-account', '/operator/partners', '/operator/members'] },
         ],
       },
     ],
@@ -125,7 +125,7 @@ export const AREAS: Record<Area, AreaConfig> = {
           { href: '/admin', icon: Home, label: 'Bảng điều khiển', short: 'Tổng quan', tab: true, roles: ['PlatformAdmin'] },
           { href: '/admin/operators', icon: Sprout, label: 'Duyệt hộ nuôi', short: 'Hộ nuôi', roles: ['PlatformAdmin'] },
           { href: '/admin/batches', icon: LayoutGrid, label: 'Duyệt và tạo Lô', short: 'Lô', tab: true, roles: ['PlatformAdmin'], matches: ['/admin/batches', '/admin/funding'] },
-          { href: '/admin/alerts', icon: BellRing, label: 'Cảnh báo & Khiếu nại', short: 'Xử lý', tab: true, roles: ['PlatformAdmin'], matches: ['/admin/alerts', '/admin/claims'] },
+          { href: '/admin/alerts', icon: BellRing, label: 'Cảnh báo & Khiếu nại', short: 'Xử lý', tab: true, roles: ['PlatformAdmin'], matches: ['/admin/alerts', '/admin/claims', '/admin/holding-extensions'] },
           { href: '/admin/evidence', icon: ScanEye, label: 'Thẩm định bằng chứng', roles: ['EvidenceReviewer'] },
         ],
       },
@@ -139,7 +139,7 @@ export const AREAS: Record<Area, AreaConfig> = {
       {
         label: 'Tiền & Hệ thống',
         items: [
-          { href: '/admin/tranches', icon: HandCoins, label: 'Tiền & Quyết toán', short: 'Tiền', tab: true, roles: ['PlatformAdmin'], matches: ['/admin/tranches', '/admin/finance', '/admin/settlements'] },
+          { href: '/admin/tranches', icon: HandCoins, label: 'Tiền & Quyết toán', short: 'Tiền', tab: true, roles: ['PlatformAdmin'], matches: ['/admin/tranches', '/admin/finance', '/admin/settlements', '/admin/supplier-payments', '/admin/intake-exceptions'] },
           { href: '/admin/parameters', icon: Settings, label: 'Hệ thống', roles: ['PlatformAdmin'], matches: ['/admin/parameters', '/admin/capital-policies', '/admin/audit-log'] },
         ],
       },
