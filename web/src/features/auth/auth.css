@@ -430,9 +430,8 @@
   .auth-top { min-height: 76px; }
   .auth-layout { grid-template-columns: minmax(0, 1fr) minmax(420px, 520px); align-items: start; gap: clamp(32px, 6vw, 80px); padding-block: 32px 48px; }
   .auth-aside { align-content: start; gap: 20px; }
-  .auth-caption { order: -1; }
-  .auth-photo { aspect-ratio: 4 / 3; }
-  .auth-photo img { object-position: 60% 50%; }
+  .auth-photo { aspect-ratio: 1 / 1; }
+  .auth-photo img { object-position: 62% 50%; }
   .auth-role-hint { display: none; }
   .auth-content[data-narrow] { justify-self: end; }
 }

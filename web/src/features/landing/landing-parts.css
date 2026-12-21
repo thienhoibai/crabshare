@@ -115,3 +115,12 @@
 @media (max-width: 760px) { .ld-role__stage { width: auto; min-height: 0; padding: 16px 0 0 16px; } .ld-role__mascot { width: 40px; height: 40px; border-radius: 4px; } }
 
 .ld-how__svg { width: 100%; max-width: 500px; height: auto; }
+
+/* Mục "hoạt động như thế nào": nền trung tính, các bước là thẻ trắng để nổi hơn */
+.ld-how { background: #eef2ea; border-bottom: 1px solid #d6ddd2; }
+.ld-how__steps { gap: 12px; }
+.ld-how__steps li { align-items: center; padding: 14px 16px; border: 1px solid #c6d1c2; border-radius: 6px; background: #fff; }
+.ld-how__steps li:not(:last-child)::after { content: none; }
+.ld-how__num { border-color: #123a2d; background: #123a2d; color: #fff; }
+.ld-how__steps p { padding-top: 0; font-weight: 600; color: #0f2a20; }
+.ld-how__btn-secondary { background: #fff; }
