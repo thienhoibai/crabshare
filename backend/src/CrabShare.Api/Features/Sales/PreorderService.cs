@@ -588,9 +588,12 @@ public sealed partial class PreorderService(AppDbContext db, ICurrentUser me, Ti
             var used = committed.BySpec.GetValueOrDefault(o.SpecId);
             return (Offer: o, Used: used, Left: Math.Max(0, Cap(o.OfferedQuantity, maxPct) - used));
         }).ToList();
+        var sizeRules = await SpecWeightLabels.LoadSizeRulesAsync(db, batch.GradeRuleSetId, batch.CrabType, ct);
         var batchRemaining = Math.Min(Math.Max(0, OfftakeLimit(batch, sellable, maxPct) - committed.Total), specCaps.Sum(x => x.Left));
         return new AvailabilityResponse(batch.BatchCode, AcceptsPreorders(batch, now), sellable, committed.Total, batchRemaining,
-            specCaps.Select(x => new SpecAvailability(x.Offer.Spec.SpecCode, x.Offer.Spec.Name, (long)x.Offer.PricePerKg, x.Offer.ConversionWeightG,
+            specCaps.Select(x => new SpecAvailability(x.Offer.Spec.SpecCode,
+                SpecWeightLabels.FormatRange(x.Offer.Spec.SizeCode, sizeRules.GetValueOrDefault(x.Offer.Spec.SizeCode), x.Offer.Spec.Name),
+                (long)x.Offer.PricePerKg, x.Offer.ConversionWeightG,
                 x.Offer.OfferedQuantity, x.Used, Math.Max(0, Math.Min(x.Left, batchRemaining)))).ToList(),
             await MinimumOrderAsync(batch, offers, committed, sellable, maxPct, await parameters.GetIntAsync(ParamKeys.MinOrderCrabs, moment, ct), now, ct),
             await parameters.GetAsync(ParamKeys.DepositRatePct, moment, ct),

@@ -20,12 +20,14 @@ export interface BatchCapitalPlanSummaryProps {
   audience?: 'operator' | 'admin' | 'investor' | 'public'
   defaultScenario?: 'target' | 'min'
   compact?: boolean
+  hideTitle?: boolean
 }
 
 export function BatchCapitalPlanSummary({
   summary,
   defaultScenario = 'target',
   compact = false,
+  hideTitle = false,
 }: BatchCapitalPlanSummaryProps) {
   const [scenario, setScenario] = useState<'target' | 'min'>(defaultScenario)
   const [openCode, setOpenCode] = useState<string | null>(null)
@@ -52,7 +54,7 @@ export function BatchCapitalPlanSummary({
   return (
     <div className="cps-wrap">
       <div className="cps-head">
-        <h3 className="cps-title">Phân bổ vốn &amp; lịch giải ngân</h3>
+        {!hideTitle && <h3 className="cps-title">Phân bổ vốn &amp; lịch giải ngân</h3>}
         <div className="cps-toggle" role="group" aria-label="Chọn kịch bản quy mô vốn">
           <button
             type="button"
@@ -101,12 +103,12 @@ export function BatchCapitalPlanSummary({
         </ul>
         {feed && (
           <p className="cps-feed">
-            <b>Thức ăn tươi:</b> ước tính {feedKg.toLocaleString('vi-VN')} kg × {formatVnd(feed.unitPriceVnd)}/kg, khoảng{' '}
-            {formatVnd(feed.perCrabPerDayVnd)}/con/ngày. Máy tính theo {feed.dailyPct.toLocaleString('vi-VN')}% khối lượng cua mỗi ngày trong{' '}
-            {feed.fundedDays} ngày{feed.investorSaleDays > 0 && `, gồm ${feed.investorSaleDays} ngày bán đầu`}.
+            <b>Thức ăn:</b> {feedKg.toLocaleString('vi-VN')} kg × {formatVnd(feed.unitPriceVnd)}/kg (~
+            {formatVnd(feed.perCrabPerDayVnd)}/con/ngày · {feed.dailyPct.toLocaleString('vi-VN')}%/ngày ×{' '}
+            {feed.fundedDays} ngày
             {feed.peerMedianPriceVnd != null && feed.peerBatchCount >= MIN_FEED_PRICE_PEERS && (
-              <> Mốc so sánh: giá giữa của {feed.peerBatchCount} lô đã duyệt là {formatVnd(feed.peerMedianPriceVnd)}/kg.</>
-            )}
+              <> · trung vị {formatVnd(feed.peerMedianPriceVnd)}/kg</>
+            )}).
           </p>
         )}
       </div>

@@ -488,11 +488,11 @@ public sealed class SingleSupplierV2Tests : IClassFixture<SingleSupplierV2Fixtur
         Assert.Equal(4_000_000L, terms.GetProperty("plannedSeedBudgetVnd").GetInt64());
         var v = terms.GetProperty("termsVersion").GetInt32();
 
-        // Chặn submit khi thiếu chứng từ thoả thuận vựa
-        var noDoc = await Br15Fixture.PostJson(client, $"/api/batches/{code}/submit", new { termsVersion = v, supplierTermsConfirmed = true });
-        Assert.Equal("batch.supplier_agreement_required", await Br15Fixture.ErrorCode(noDoc));
+        // Cho phép gửi duyệt ngay cả khi chưa tải chứng từ thoả thuận vựa
+        var noDoc = await Br15Fixture.PostJson(client, $"/api/batches/{code}/submit", new { termsVersion = v, supplierTermsConfirmed = false });
+        Assert.Equal("batch.supplier_terms_confirmation_required", await Br15Fixture.ErrorCode(noDoc));
 
-        // Chặn submit khi chưa tick xác nhận
+        // Tải chứng từ vẫn hoạt động bình thường và tăng termsVersion
         using var proofRes = await client.PostAsync($"/api/batches/{code}/supplier-agreement-proof", MakePdfForm());
         var withProof = await Br15Fixture.Body(proofRes);
         var vAfterProof = withProof.GetProperty("supplierTerms").GetProperty("termsVersion").GetInt32();
@@ -503,12 +503,12 @@ public sealed class SingleSupplierV2Tests : IClassFixture<SingleSupplierV2Fixtur
         var stale = await Br15Fixture.PostJson(client, $"/api/batches/{code}/submit", new { termsVersion = v, supplierTermsConfirmed = true });
         Assert.Equal(HttpStatusCode.Conflict, stale.StatusCode);
 
-        // Chuyển sang vựa Pending -> chặn submit
+        // Chuyển sang vựa Pending -> vẫn gửi duyệt được (không chặn xác minh NCC trước)
         var updatedPending = await Br15Fixture.Body(await client.PutAsJsonAsync($"/api/batches/{code}",
             BatchDraftBody(pendingSup, planned: 40, bracketId: "350-450"), Br15Fixture.Json));
         var vPending = updatedPending.GetProperty("supplierTerms").GetProperty("termsVersion").GetInt32();
         var submitPending = await Br15Fixture.PostJson(client, $"/api/batches/{code}/submit", new { termsVersion = vPending, supplierTermsConfirmed = true });
-        Assert.Equal("batch.supplier_not_verified", await Br15Fixture.ErrorCode(submitPending));
+        Assert.Equal(HttpStatusCode.OK, submitPending.StatusCode);
     }
 
     [Fact]

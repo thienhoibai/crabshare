@@ -574,8 +574,11 @@ public sealed class ContractService(
         var costVersionId = cost?.CostRecordId ?? 0;
         var plans = await db.StandardCostTranchePlans.AsNoTracking()
             .Where(p => p.CostVersionId == costVersionId).OrderBy(p => p.TrancheNo).ToListAsync(ct);
-        var offers = await db.Offers.AsNoTracking().Where(o => o.BatchId == batch.BatchId)
-            .OrderByDescending(o => o.PricePerKg).Select(o => new { o.Spec.Name, o.ConversionWeightG, o.PricePerKg }).ToListAsync(ct);
+        var sizeRules = await SpecWeightLabels.LoadSizeRulesAsync(db, batch.GradeRuleSetId, batch.CrabType, ct);
+        var offers = (await db.Offers.AsNoTracking().Where(o => o.BatchId == batch.BatchId)
+            .OrderByDescending(o => o.PricePerKg).Select(o => new { o.Spec.SizeCode, o.Spec.Name, o.ConversionWeightG, o.PricePerKg }).ToListAsync(ct))
+            .Select(o => new { Name = SpecWeightLabels.FormatRange(o.SizeCode, sizeRules.GetValueOrDefault(o.SizeCode), o.Name), o.ConversionWeightG, o.PricePerKg })
+            .ToList();
         var representative = await db.OperatorMembers.AsNoTracking()
             .Where(m => m.OperatorId == batch.OperatorId && m.MemberRole == "Owner").OrderBy(m => m.JoinedAt)
             .Select(m => m.User.FullName).FirstOrDefaultAsync(ct);

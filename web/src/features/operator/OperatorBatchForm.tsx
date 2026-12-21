@@ -20,8 +20,6 @@ import {
   OpTabs,
   StatusBadge,
   TextArea,
-  errorMessage,
-  formatDate,
   formatVnd,
   label,
   toast,
@@ -30,16 +28,14 @@ import {
   type FlowStep,
 } from '../../shared/ui/console'
 import BatchContractPreview from './BatchContractPreview'
-import BatchDisbursementPlanStep from './BatchDisbursementPlanStep'
 import BatchInvestorPreview from './BatchInvestorPreview'
 import BatchTermsForm from './BatchTermsForm'
-import { crabTypeShortLabel, normalizeLegacyBatchStep, type WizardStep } from './rasBatchModel'
+import { normalizeLegacyBatchStep, type WizardStep } from './rasBatchModel'
 import './operatorBatchForm.css'
 
 const STEPS: { key: WizardStep; shortLabel: string }[] = [
   { key: 'setup', shortLabel: 'Thiết lập & Dự toán' },
-  { key: 'disbursement', shortLabel: 'Kế hoạch vốn & Giải ngân' },
-  { key: 'review', shortLabel: 'Xem trước & Gửi duyệt' },
+  { key: 'review', shortLabel: 'Xem lại & Gửi duyệt' },
 ]
 
 function StepNav({ step, onSelect, canJump }: { step: WizardStep; onSelect?: (next: WizardStep) => void; canJump: boolean }) {
@@ -63,14 +59,13 @@ function StepNav({ step, onSelect, canJump }: { step: WizardStep; onSelect?: (ne
   )
 }
 
-function SubmitStep({ batch, onBack, onEditDisbursement }: { batch: BatchResponse; onBack: () => void; onEditDisbursement: () => void }) {
+function SubmitStep({ batch, onBack }: { batch: BatchResponse; onBack: () => void }) {
   const navigate = useNavigate()
   const queryClient = useQueryClient()
   const [dialog, setDialog] = useState<'submit' | 'cancel' | null>(null)
   const [previewTab, setPreviewTab] = useState<'investor' | 'contract'>('investor')
   const [reason, setReason] = useState('')
   const [confirmed, setConfirmed] = useState(false)
-  const [inlineProof, setInlineProof] = useState<File | null>(null)
   const [conflictNote, setConflictNote] = useState<string | null>(null)
   const base = `/api/batches/${encodeURIComponent(batch.batchCode)}`
   const workspace = `/operator/batches/${encodeURIComponent(batch.batchCode)}`
@@ -95,21 +90,6 @@ function SubmitStep({ batch, onBack, onEditDisbursement }: { batch: BatchRespons
       }
     },
   })
-  const uploadProof = useMutation({
-    mutationFn: async (file: File) => {
-      const form = new FormData()
-      form.append('file', file)
-      if (batch.supplierTerms?.priceValidUntil) form.append('priceValidUntil', batch.supplierTerms.priceValidUntil)
-      if (batch.supplierTerms?.agreementNote) form.append('note', batch.supplierTerms.agreementNote)
-      return (await http.post<BatchResponse>(`${base}/supplier-agreement-proof`, form)).data
-    },
-    onSuccess: (updated) => {
-      setInlineProof(null)
-      queryClient.setQueryData([`/api/operators/me/batches/${encodeURIComponent(batch.batchCode)}`, undefined], updated)
-      void queryClient.invalidateQueries()
-      toast('Đã tải chứng từ thoả thuận nhà cung cấp.')
-    },
-  })
   const cancel = useSend<BatchResponse, CancelBatchRequest>('post', `${base}/cancel`, {
     success: 'Đã huỷ Lô.',
     onSuccess: () => navigate(workspace),
@@ -121,8 +101,6 @@ function SubmitStep({ batch, onBack, onEditDisbursement }: { batch: BatchRespons
   const payoutReady = payoutAccount?.status === 'Active' && payoutAccount?.nameMatchStatus === 'Matched'
   const isV2 = (batch.sourcingTermsVersion ?? 1) === 2
   const st = batch.supplierTerms
-  const supplierReady = !isV2 || (!!st?.supplierPartyId && st.supplierVerificationStatus === 'Verified' && st.supplierRoleActive)
-  const agreementReady = !isV2 || !!st?.agreementDocId
 
   useEffect(() => {
     setConfirmed(false)
@@ -132,64 +110,73 @@ function SubmitStep({ batch, onBack, onEditDisbursement }: { batch: BatchRespons
     {
       title: 'Tài khoản nhận tiền (Bên A)',
       sub: payout.isPending
-        ? 'Đang kiểm tra tài khoản ngân hàng của hộ nuôi…'
+        ? 'Đang kiểm tra…'
         : payoutReady && payoutAccount
           ? `${payoutAccount.bankCode} · ${payoutAccount.accountNo}`
-          : 'Chưa khai hoặc chưa xác minh khớp tên hộ nuôi',
+          : 'Chưa khai hoặc chưa khớp tên hộ nuôi',
       state: payout.isPending ? 'todo' : payoutReady ? 'done' : 'bad',
     },
     {
       title: 'Kế hoạch nuôi RAS',
-      sub: `${batch.plannedQuantity} con · nuôi ${batch.holdingDays ?? 0} ngày${batch.plannedSupplier ? ` · NCC: ${batch.plannedSupplier.legalName}` : ''}`,
+      sub: `${batch.plannedQuantity} con · ${batch.holdingDays ?? 0} ngày${batch.plannedSupplier ? ` · ${batch.plannedSupplier.legalName}` : ''}`,
       state: 'done',
     },
-    ...(isV2 ? [
-      {
-        title: 'Nhà cung cấp cua đầu vào',
-        sub: !st?.supplierPartyId
-          ? 'Chưa chọn nhà cung cấp ở bước 1'
-          : st.supplierVerificationStatus !== 'Verified'
-            ? `${st.supplierName ?? 'Nhà cung cấp'} · chờ Admin xác minh`
-            : !st.supplierRoleActive
-              ? `${st.supplierName ?? 'Nhà cung cấp'} · vai trò cung cấp chưa kích hoạt`
-              : `${st.supplierName ?? 'Nhà cung cấp'} · đã xác minh`,
-        state: (supplierReady ? 'done' : 'bad') as FlowStep['state'],
-      },
-      {
-        title: 'Chứng từ thoả thuận vựa',
-        sub: agreementReady
-          ? `Đã đính kèm${st?.priceValidUntil ? ` · hiệu lực tới ${st.priceValidUntil}` : ''}`
-          : 'Cần tải PDF hoặc ảnh thoả thuận giá & giao bù',
-        state: (agreementReady ? 'done' : 'bad') as FlowStep['state'],
-      },
-    ] : []),
     {
       title: 'Giá bán sỉ',
       sub:
         batch.offers.length > 0
-          ? `${batch.offers.length} cỡ thương phẩm${batch.floorPricePerKg ? ` · giá sàn ${formatVnd(batch.floorPricePerKg)}/kg` : ''}`
+          ? `${batch.offers.length} khoảng cân${batch.floorPricePerKg ? ` · sàn ${formatVnd(batch.floorPricePerKg)}/kg` : ''}`
           : 'Chưa đủ',
       state: batch.offers.length > 0 ? 'done' : 'bad',
     },
     {
-      title: 'Dự toán chi phí',
-      sub: planReady ? `${plan.items.length} khoản chi` : 'Cần lưu lại ở bước 1',
-      state: planReady ? 'done' : 'bad',
-    },
-    {
-      title: 'Kế hoạch sử dụng vốn & giải ngân',
-      sub: '2 mốc giải ngân theo tiến độ',
-      state: planReady ? 'done' : 'bad',
-    },
-    {
-      title: 'Điều kiện mở lô',
-      sub: planReady && batch.minViableCapital <= batch.targetCapital
-        ? `${batch.fundingDeadline ? `Hạn góp vốn ${formatDate(batch.fundingDeadline)} · ` : ''}Tối thiểu ${formatVnd(batch.minViableCapital)} · Tối đa ${formatVnd(batch.targetCapital)}`
-        : 'Vui lòng kiểm tra dự toán',
-      state: !planReady ? 'todo' : batch.minViableCapital <= batch.targetCapital ? 'done' : 'bad',
+      title: 'Dự toán & mở lô',
+      sub: !planReady
+        ? 'Cần lưu lại ở bước 1'
+        : batch.minViableCapital <= batch.targetCapital
+          ? `Tối thiểu ${formatVnd(batch.minViableCapital)} · Tối đa ${formatVnd(batch.targetCapital)}`
+          : 'Vui lòng kiểm tra dự toán',
+      state: !planReady ? 'bad' : batch.minViableCapital <= batch.targetCapital ? 'done' : 'bad',
     },
   ]
   const ready = checks.every((c) => c.state === 'done')
+
+  const checklistBlock = ready ? (
+    <details className="bf-checks-collapse">
+      <summary>
+        <Check size={15} /> Đủ điều kiện gửi duyệt ({checks.length}/{checks.length})
+      </summary>
+      <div className="bf-checks-collapse__body">
+        <OpFlow steps={checks} />
+      </div>
+    </details>
+  ) : (
+    <OpPanel title="Kiểm tra trước khi gửi">
+      <OpFlow steps={checks} />
+    </OpPanel>
+  )
+
+  const submitAside = (
+    <OpAside className="bf-summary">
+      <Checkbox checked={confirmed} onChange={setConfirmed} disabled={!ready}>
+        Tôi xác nhận thông tin Lô và hợp đồng xem trước là chính xác (khoá khi Admin duyệt).
+      </Checkbox>
+
+      {batch.canSubmit && (
+        <OpBtn full disabled={!ready || !confirmed} onClick={() => setDialog('submit')}>
+          <Send size={16} /> Gửi Admin duyệt
+        </OpBtn>
+      )}
+      <OpBtn full variant="ghost" onClick={onBack}>
+        <ArrowLeft size={16} /> Quay lại Bước 1
+      </OpBtn>
+      {batch.canCancel && (
+        <OpBtn full variant="danger" onClick={() => setDialog('cancel')}>
+          <Ban size={16} /> Huỷ Lô
+        </OpBtn>
+      )}
+    </OpAside>
+  )
 
   return (
     <div className="bf-submit-layout">
@@ -197,84 +184,23 @@ function SubmitStep({ batch, onBack, onEditDisbursement }: { batch: BatchRespons
         {conflictNote && <OpNote tone="warn">{conflictNote}</OpNote>}
         {payout.isSuccess && !payoutReady && (
           <OpNote tone="danger">
-            Hộ nuôi cần khai báo và xác minh tài khoản ngân hàng nhận tiền khớp tên pháp lý trước khi gửi
-            duyệt Lô để điền vào Hợp đồng hợp tác (Bên A).{' '}
+            Cần tài khoản ngân hàng nhận tiền khớp tên hộ nuôi trước khi gửi duyệt.{' '}
             <a className="op-link" href="/operator/payout-account">
               Khai tài khoản nhận tiền ngay →
             </a>
           </OpNote>
         )}
-
-        <OpPanel title="Kiểm tra trước khi gửi">
-          <OpFlow steps={checks} />
-          {isV2 && !agreementReady && (
-            <div className="op-stack" style={{ marginTop: 12, paddingTop: 12, borderTop: '1px solid var(--line, #e6e1d6)' }}>
-              <Field label="Tải chứng từ thoả thuận nhà cung cấp (PDF/Ảnh)" required>
-                <input
-                  type="file"
-                  accept=".pdf,image/*"
-                  aria-label="Tải chứng từ thoả thuận vựa"
-                  onChange={(e) => setInlineProof(e.target.files?.[0] ?? null)}
-                />
-              </Field>
-              {uploadProof.isError && <OpNote tone="danger">{errorMessage(uploadProof.error)}</OpNote>}
-              <OpBtn
-                type="button"
-                sm
-                disabled={!inlineProof || uploadProof.isPending}
-                onClick={() => inlineProof && uploadProof.mutate(inlineProof)}
-              >
-                {uploadProof.isPending ? 'Đang tải…' : 'Tải chứng từ ngay'}
-              </OpBtn>
-            </div>
-          )}
-        </OpPanel>
-
-        <OpAside className="bf-summary">
-          <div className="bf-summary__head">
-            <b className="bf-summary__title">{batch.title}</b>
-            <span className="bf-summary__sub">
-              {crabTypeShortLabel(batch.crabType)} · {batch.plannedQuantity} hộp RAS
-            </span>
-          </div>
-          <div className="bf-confirm-box">
-            <b className="bf-confirm-title">Xác nhận trước khi gửi Lô</b>
-            <ul className="bf-confirm-list">
-              <li>Đã kiểm tra kế hoạch nuôi RAS, bảng giá bán sỉ, chi phí cả vụ và cách chia tiền lời.</li>
-              {isV2 && (
-                <li>
-                  Đã kiểm tra thông tin nhà cung cấp, chứng từ thoả thuận và điều khoản giao bù{' '}
-                  {st?.replacementWindowHours ?? 24} giờ · hạn công nợ {st?.creditDays ?? 7} ngày.
-                </li>
-              )}
-              <li>Đã xem trước bản hợp đồng điện tử tự sinh sẽ hiển thị cho nhà đầu tư.</li>
-              <li>Hiểu rằng các điều khoản thương mại sẽ khoá sau khi Admin duyệt Lô.</li>
-            </ul>
-            <Checkbox checked={confirmed} onChange={setConfirmed} disabled={!ready}>
-              Tôi xác nhận thông tin Lô và bản xem trước hợp đồng là chính xác
-            </Checkbox>
-          </div>
-
-          {batch.canSubmit && (
-            <OpBtn full disabled={!ready || !confirmed} onClick={() => setDialog('submit')}>
-              <Send size={16} /> Gửi Admin duyệt
-            </OpBtn>
-          )}
-          {batch.canSubmit && ready && !confirmed && (
-            <p className="bf-confirm-hint">Đánh dấu xác nhận ở trên để gửi Lô cho Admin duyệt.</p>
-          )}
-          <OpBtn full variant="ghost" onClick={onEditDisbursement}>
-            <ArrowLeft size={16} /> Chỉnh kế hoạch giải ngân
-          </OpBtn>
-          <OpBtn full variant="ghost" onClick={onBack}>
-            Quay lại Bước 1
-          </OpBtn>
-          {batch.canCancel && (
-            <OpBtn full variant="danger" onClick={() => setDialog('cancel')}>
-              <Ban size={16} /> Huỷ Lô
-            </OpBtn>
-          )}
-        </OpAside>
+        {ready ? (
+          <>
+            {submitAside}
+            {checklistBlock}
+          </>
+        ) : (
+          <>
+            {checklistBlock}
+            {submitAside}
+          </>
+        )}
       </div>
 
       <div className="bf-submit-doc op-stack">
@@ -393,7 +319,7 @@ export default function OperatorBatchForm() {
           batch={null}
           operatorName={op?.legalName ?? null}
           onSaved={(saved) =>
-            navigate(`/operator/batches/${encodeURIComponent(saved.batchCode)}/edit?step=disbursement`, {
+            navigate(`/operator/batches/${encodeURIComponent(saved.batchCode)}/edit?step=review`, {
               replace: true,
             })
           }
@@ -430,27 +356,19 @@ export default function OperatorBatchForm() {
           <b>Admin yêu cầu sửa:</b> {b.rejectionReason}
         </OpNote>
       )}
-      {/* Giữ form Bước 1 trong cây khi sang Bước 2/3 để không mất số đang chỉnh dở nếu quay lại. */}
+      {/* Giữ form Bước 1 trong cây khi sang Bước 2 để không mất số đang chỉnh dở nếu quay lại. */}
       <div hidden={!onSetup}>
         <BatchTermsForm
           key={`${b.batchCode}-${b.costPlan?.versionNo ?? 0}`}
           batch={b}
           operatorName={b.executor?.legalName ?? op?.legalName ?? null}
-          onSaved={() => go('disbursement')}
-        />
-      </div>
-      {step === 'disbursement' && (
-        <BatchDisbursementPlanStep
-          batch={b}
-          onBack={() => go('setup')}
           onSaved={() => go('review')}
         />
-      )}
+      </div>
       {step === 'review' && (
         <SubmitStep
           batch={b}
           onBack={() => go('setup')}
-          onEditDisbursement={() => go('disbursement')}
         />
       )}
     </div>

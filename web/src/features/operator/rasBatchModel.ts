@@ -1,4 +1,4 @@
-export type WizardStep = 'setup' | 'disbursement' | 'review'
+export type WizardStep = 'setup' | 'review'
 
 export type InputWeightBracketId = '100-125' | '125-150' | '150-200' | '200-250' | '250-350' | '350-450'
 
@@ -342,9 +342,17 @@ export function computeRemunerationTiersPreview(
   }
 }
 
-/** Ánh xạ query ?step= / ?buoc= cũ sang luồng 3 bước mới (setup → disbursement → review). */
+/** Ánh xạ query ?step= / ?buoc= cũ sang luồng 2 bước mới (setup → review). */
 export function normalizeLegacyBatchStep(step: string | null): WizardStep {
-  if (step === 'review' || step === 'gui-duyet') return 'review'
-  if (step === 'disbursement' || step === 'giai-ngan' || step === 'von' || step === 'ke-hoach-von') return 'disbursement'
+  if (
+    step === 'review' ||
+    step === 'gui-duyet' ||
+    step === 'disbursement' ||
+    step === 'giai-ngan' ||
+    step === 'von' ||
+    step === 'ke-hoach-von'
+  ) {
+    return 'review'
+  }
   return 'setup'
 }

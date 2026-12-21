@@ -108,10 +108,14 @@ public sealed class BatchExploreService(AppDbContext db, TimeProvider clock, IBa
         }
         var deposited = await hooks.DepositedPreorderCrabsAsync(b.BatchId, ct);
         var funded = b.BatchMode == "P" ? (b.FundedQuantity ?? sellable) : b.SeedQuantity;
-        var offers = await db.Offers.AsNoTracking().Where(o => o.BatchId == b.BatchId).Include(o => o.Spec)
+        var sizeRules = await SpecWeightLabels.LoadSizeRulesAsync(db, b.GradeRuleSetId, b.CrabType, ct);
+        var offers = (await db.Offers.AsNoTracking().Where(o => o.BatchId == b.BatchId).Include(o => o.Spec)
             .OrderBy(o => o.Spec.SizeRank).ThenByDescending(o => o.Spec.GradeRank)
-            .Select(o => new ExploreOffer(o.Spec.SpecCode, o.Spec.Name, o.Spec.SizeCode, o.Spec.GradeCode, (long)o.PricePerKg, o.ConversionWeightG, o.OfferedQuantity))
-            .ToListAsync(ct);
+            .ToListAsync(ct))
+            .Select(o => new ExploreOffer(o.Spec.SpecCode,
+                SpecWeightLabels.FormatRange(o.Spec.SizeCode, sizeRules.GetValueOrDefault(o.Spec.SizeCode), o.Spec.Name),
+                o.Spec.SizeCode, o.Spec.GradeCode, (long)o.PricePerKg, o.ConversionWeightG, o.OfferedQuantity))
+            .ToList();
         var names = await db.Parties.AsNoTracking().Where(p => p.PartyId == b.ExecutorPartyId || p.PartyId == b.OfftakeBuyerPartyId)
             .ToDictionaryAsync(p => p.PartyId, p => p.LegalName, ct);
         var categories = detail && cost is not null

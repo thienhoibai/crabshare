@@ -89,9 +89,9 @@ public static class CapitalDisbursementRuleBuilder
                 MinViableAmount: minSeed,
                 BeneficiaryLabel: isDirectSupplier
                     ? "Nhà cung cấp cua (trả thẳng từ tài khoản Lô)"
-                    : "Hộ nuôi (hoàn ứng theo từng đợt QC)",
+                    : "Tài khoản Lô chi theo số kg thực nhận",
                 DrawdownMode: "PerQcDelivery",
-                DrawdownModeLabel: "Linh hoạt 1–N đợt theo thực tế nhập cua (không đóng cứng số lần chuyển)",
+                DrawdownModeLabel: "Mở sau khi QC cân kiểm & thả cua vào hộp",
                 EvidenceRequirements:
                 [
                     "Phiếu nhận hàng QC cân kiểm 100% con",
@@ -103,13 +103,13 @@ public static class CapitalDisbursementRuleBuilder
                 UnusedFundsRule: "Phần dư thực nhập thấp hơn dự toán hoàn về tài khoản Lô / Nhà đầu tư khi quyết toán."),
             new(
                 Code: "OPS_M1",
-                Title: $"Vận hành đầu vụ ({opsM1Pct:0.#}% Thức ăn + Điện nước RAS)",
+                Title: $"Vận hành đầu vụ ({opsM1Pct:0.#}% thức ăn + điện nước)",
                 CostBehavior: "Mixed",
                 TargetAmount: opsM1Target,
                 MinViableAmount: opsM1Min,
                 BeneficiaryLabel: "Hộ nuôi (tài khoản chính chủ Bên A)",
                 DrawdownMode: "MilestoneSplit",
-                DrawdownModeLabel: "Mở ngay sau khi hoàn tất thả cua vào hộp",
+                DrawdownModeLabel: "Ngay sau khi hoàn tất thả cua vào hộp",
                 EvidenceRequirements:
                 [
                     "Hoàn tất nghiệm thu & thả cua đợt đầu vào hộp RAS",
@@ -120,13 +120,13 @@ public static class CapitalDisbursementRuleBuilder
                 UnusedFundsRule: "Theo chi phí chuẩn đã khoá; chi vượt định mức do hộ nuôi tự chịu."),
             new(
                 Code: "OPS_M2",
-                Title: $"Vận hành giữa vụ ({opsM2Pct:0.#}% Thức ăn + Điện nước RAS còn lại)",
+                Title: $"Vận hành giữa vụ ({opsM2Pct:0.#}% còn lại)",
                 CostBehavior: "Mixed",
                 TargetAmount: opsM2Target,
                 MinViableAmount: opsM2Min,
                 BeneficiaryLabel: "Hộ nuôi (tài khoản chính chủ Bên A)",
                 DrawdownMode: "MilestoneSplit",
-                DrawdownModeLabel: "Mở từ giữa vụ sau khi kiểm tra thực địa",
+                DrawdownModeLabel: "Từ 50% số ngày nuôi sau khi QC thăm trại",
                 EvidenceRequirements:
                 [
                     "Đạt tối thiểu 50% số ngày nuôi",
@@ -177,15 +177,6 @@ public static class CapitalDisbursementRuleBuilder
             .ToList();
 
         var warnings = new List<CapitalPlanWarningResponse>();
-        if (!isDirectSupplier && mappedPlans.Count <= 1 && seedAmount >= 20_000_000L)
-        {
-            warnings.Add(new CapitalPlanWarningResponse(
-                Code: "single_wave_liquidity",
-                Level: "Warning",
-                Message:
-                    $"Bạn đang chọn tự ứng / mua chịu 1 đợt duy nhất cho khoản cua {seedAmount:N0} đ trước khi QC nghiệm thu hoàn ứng. " +
-                    "Nếu không muốn áp lực vốn đầu vụ, nên chuyển sang 'Trả thẳng Nhà cung cấp' hoặc chia 2–3 đợt gom cua xoay vòng."));
-        }
         if (contingencyAmount > 0)
         {
             warnings.Add(new CapitalPlanWarningResponse(
