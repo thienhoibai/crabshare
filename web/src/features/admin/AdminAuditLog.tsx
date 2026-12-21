@@ -129,7 +129,7 @@ function AuditValue({ title, json }: { title: string; json: string | null }) {
   return (
     <div className="op-field">
       <span className="op-label">{title}</span>
-      <pre className="op-mono" style={{ margin: 0, padding: 14, borderRadius: 16, background: 'var(--input)', border: '1px solid var(--line)', fontSize: 13, whiteSpace: 'pre-wrap', wordBreak: 'break-word', maxHeight: 260, overflow: 'auto' }}>
+      <pre className="op-mono" style={{ margin: 0, padding: 14, borderRadius: 8, background: 'var(--input)', border: '1px solid var(--line)', fontSize: 13, whiteSpace: 'pre-wrap', wordBreak: 'break-word', maxHeight: 260, overflow: 'auto' }}>
         {pretty(json)}
       </pre>
     </div>

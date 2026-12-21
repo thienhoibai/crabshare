@@ -46,7 +46,7 @@ function WaterCharts({ rows }: { rows: WaterReadingResponse[] }) {
                   <Tooltip
                     labelFormatter={(t) => formatDateTime(new Date(Number(t)).toISOString())}
                     formatter={(value) => [`${String(value)}${m.unit}`, m.label]}
-                    contentStyle={{ borderRadius: 12, border: '1px solid var(--line)', background: 'var(--surface)', fontSize: 13 }}
+                    contentStyle={{ borderRadius: 8, border: '1px solid var(--line)', background: 'var(--surface)', fontSize: 13 }}
                   />
                   <Line type="monotone" dataKey={m.key} name={m.label} stroke={m.color} strokeWidth={2.5} dot={false} connectNulls={false} isAnimationActive={false} />
                 </LineChart>

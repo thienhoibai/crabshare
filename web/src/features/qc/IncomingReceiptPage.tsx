@@ -376,7 +376,7 @@ function IncomingReceipt({ receiptNo }: { receiptNo: string }) {
                       <OpNote tone="info">Phiếu kiểm từ xa này phân cho người kiểm khác.</OpNote>
                     )}
                     {r.status === 'Inspecting' && (
-                      <OpNote tone="info">Phiếu kiểm từ xa đang được người nuôi tự cân và chụp ảnh. Chờ người nuôi bấm gửi duyệt.</OpNote>
+                      <OpNote tone="info">Người nuôi đang tự cân và chụp ảnh cho phiếu kiểm từ xa này. Chờ họ bấm gửi duyệt.</OpNote>
                     )}
                     {r.remoteReviewNote && (
                       <OpNote tone={r.status === 'Cancelled' || r.status === 'Flagged' ? 'danger' : 'info'}>

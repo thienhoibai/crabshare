@@ -110,7 +110,7 @@ export function InvoicedSaleDialog({ code, crabs, forfeitedOrders, surplusBlocke
           <Input value={fmtKg(weighed)} readOnly />
         </Field>
         {fixed ? (
-          <Field label="Giá mỗi kg" hint="Giá cua Đạt cùng khoảng cân trừ mức giảm của Lô. Muốn bán rẻ hơn thì mở biểu quyết ở mục Giải ngân và quyết toán">
+          <Field label="Giá mỗi kg" hint="Bằng giá cua Đạt cùng khoảng cân, trừ mức giảm của Lô. Muốn bán rẻ hơn, mở biểu quyết ở mục Giải ngân và quyết toán">
             <Input value={weighed > 0 ? formatVnd(Math.round(total / weighed)) : '—'} readOnly />
           </Field>
         ) : <Field label="Giá mỗi kg" required>

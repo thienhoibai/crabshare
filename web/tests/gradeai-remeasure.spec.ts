@@ -30,7 +30,7 @@ for (const busy of [false, true]) test(`cân lại giữ mã và lịch sử, tr
   }
   await repeat.click()
   const modal = page.getByRole('dialog', { name: 'Cân lại · LA-001' })
-  await expect(modal).toContainText('Số cân và ảnh cũ được giữ')
+  await expect(modal).toContainText('Số cân và ảnh cũ vẫn lưu')
   expect(api.writes()).toEqual([])
   await modal.getByRole('button', { name: 'Mở lượt cân lại' }).click()
   await expect(modal).toHaveCount(0)

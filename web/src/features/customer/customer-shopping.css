@@ -8,11 +8,11 @@
 .o2--customer .o2-nav__label {
   color: var(--cs-muted, var(--muted));
   font-size: 12px;
-  letter-spacing: 0.06em;
-  text-transform: uppercase;
+  letter-spacing: 0;
+  text-transform: none;
 }
 
-.o2--customer .rd-eyebrow { letter-spacing: 0.08em; text-transform: uppercase; }
+.o2--customer .rd-eyebrow { letter-spacing: 0; text-transform: none; }
 .o2--customer .op-facts .is-ok dd { color: var(--customer-positive-ink); }
 .o2--customer .vq-timer b { color: var(--cs-warn-ink, var(--warn-ink)); }
 .o2--customer .vq-manual__toggle { min-height: 44px; }
@@ -34,7 +34,7 @@
 }
 
 @media (max-width: 600px) {
-  .o2--customer .op-tabs { width: 100%; max-width: 100%; flex-wrap: wrap; overflow: visible; border-radius: 16px; }
+  .o2--customer .op-tabs { width: 100%; max-width: 100%; flex-wrap: wrap; overflow: visible; border-radius: 0; }
   .o2--customer .op-tabs > button { flex: 1 1 auto; justify-content: center; min-height: 40px; padding-inline: 12px; }
   /* Ba tab (Đang xử lý, Đã xong, Tất cả): giữ mỗi nhãn trên một dòng, tab dài được rộng hơn. */
   .o2--customer .op-tabs:has(> :nth-child(3):last-child) > button {
@@ -55,7 +55,7 @@
   padding: 8px 12px;
   border: 0;
   background: transparent;
-  border-radius: var(--radius-md, 12px);
+  border-radius: 6px;
   overflow-wrap: anywhere;
   transition: background-color var(--dur-fast, 150ms) var(--ease-out);
 }
@@ -72,7 +72,7 @@
   align-items: start;
   gap: 12px;
   padding: 12px;
-  border-radius: var(--radius-md, 12px);
+  border-radius: 6px;
   transition: background-color var(--dur-fast, 150ms) var(--ease-out);
   overflow-wrap: anywhere;
 }
@@ -110,7 +110,7 @@
   margin-bottom: 12px;
   padding: 10px 14px;
   border: 1px solid var(--cs-line, var(--line));
-  border-radius: var(--radius-md, 12px);
+  border-radius: 8px;
   background: var(--cs-surface, var(--surface));
   font-size: 14px;
 }
@@ -123,7 +123,7 @@
   min-width: 0;
   padding: clamp(12px, 2vw, 16px);
   border: 1px solid var(--cs-line, var(--line));
-  border-radius: var(--radius-lg, 18px);
+  border-radius: 8px;
   background: var(--cs-input, var(--input));
   transition: border-color var(--dur-fast, 150ms) var(--ease-out);
 }
@@ -149,7 +149,7 @@
   width: 40px;
   height: 44px;
   border: 1px solid var(--customer-input-edge);
-  border-radius: var(--radius-md, 12px);
+  border-radius: 6px;
   background: var(--cs-surface, var(--surface));
   color: var(--fg);
   font: inherit;
@@ -285,6 +285,8 @@
   text-align: left;
 }
 
-.shipment-receipt-actions { display: grid; gap: 6px; min-width: 0; }
+.shipment-receipt-actions { display: flex; flex-wrap: wrap; align-items: center; gap: 8px; min-width: 0; }
+.shipment-receipt-actions > * { min-width: 0; }
+.shipment-receipt-actions > :is(:has(form, .op-form, .op-field, .op-table), section:has(> :nth-child(2))) { flex: 1 1 100%; }
 .shipment-receipt-actions:empty { display: none; }
 .shipment-receipt-buttons { display: flex; justify-content: flex-start; flex-wrap: wrap; gap: 6px; }

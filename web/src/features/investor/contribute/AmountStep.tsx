@@ -79,7 +79,7 @@ export function AmountStep({ f, hasConfirmed, onReserved, onContract }: {
         </div>
         {quick.length > 0 && (
           <div className="op-inline">
-            {quick.map((q) => <OpBtn key={q} type="button" variant={amount === q ? 'ink' : 'ghost'} sm onClick={() => typeAmount(q)}>{formatVnd(q)}</OpBtn>)}
+            {quick.map((q) => <OpBtn key={q} type="button" variant={amount === q ? 'selected' : 'ghost'} sm onClick={() => typeAmount(q)}>{formatVnd(q)}</OpBtn>)}
           </div>
         )}
         <div className="op-formfoot">

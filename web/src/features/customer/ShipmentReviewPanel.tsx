@@ -1,6 +1,6 @@
 import { useState } from 'react'
 import type { ShipmentResponse, ShipmentReviewDto } from '../../shared/api/api.gen'
-import { Field, OpBtn, OpNote, OpPanel, OpTable, TextArea, formatDateTime, formatVnd, useSend } from '../../shared/ui/console'
+import { Field, OpBtn, OpNote, OpTable, TextArea, formatDateTime, formatVnd, useSend } from '../../shared/ui/console'
 import { errorMessage } from '../../shared/api/http'
 
 export function ShipmentReviewPanel({ s, review, buyer }: { s: ShipmentResponse; review: ShipmentReviewDto; buyer: boolean }) {
@@ -13,7 +13,8 @@ export function ShipmentReviewPanel({ s, review, buyer }: { s: ShipmentResponse;
   const send = (agree: boolean) => action.mutate({ agree, note: note.trim(), submittedAt: review.submittedAt })
   const rows = before ? review.dispatch?.lines.map(l => ({ id: l.lineId!, qty: l.dispatchedCrabs, kg: l.dispatchedKg })) :
     review.receipt?.receipt.lines.map(l => ({ id: l.lineId!, qty: l.acceptedCrabs, kg: l.acceptedKg }))
-  return <OpPanel title={before ? 'Phương án giao thiếu' : 'Biên bản của nhà hàng'}>
+  return <div className="op-stack" style={{ paddingTop: 14, borderTop: '1px solid var(--line)' }}>
+    <h3 className="rd-h3" style={{ margin: 0 }}>{before ? 'Phương án giao thiếu' : 'Biên bản của nhà hàng'}</h3>
     <p className="rd-muted">{formatDateTime(review.submittedAt)} · {review.status === 'Pending' ? (before ? 'Chờ nhà hàng phản hồi' : 'Chờ trại phản hồi') :
       review.status === 'Agreed' ? 'Đã đồng ý' : review.status === 'Cancelled' ? 'Đợt đã huỷ' : !before && review.status === 'Disputed' ? 'Trại yêu cầu cân lại' : 'Cần đối soát'}</p>
     {rows && <OpTable rows={rows} rowKey={l => l.id} columns={[
@@ -35,5 +36,5 @@ export function ShipmentReviewPanel({ s, review, buyer }: { s: ShipmentResponse;
         <OpBtn disabled={action.isPending} onClick={() => send(true)}>{before ? 'Đồng ý nhận phần còn lại' : 'Đồng ý với biên bản'}</OpBtn>
       </div>
     </>}
-  </OpPanel>
+  </div>
 }

@@ -185,7 +185,7 @@ export default function AssignBoxDialog({ code, boxes, crabs, presetSlot, preset
               </Field>
               {effectiveSource === 'rack-scan' ? (
                 railCamera.status !== 'Active' && (
-                  <OpNote tone="danger">Camera dàn đang ngoại tuyến. Vẫn có thể xếp cua trước hoặc chuyển sang Chụp thủ công ngay.</OpNote>
+                  <OpNote tone="danger">Camera dàn đang ngoại tuyến. Bạn vẫn xếp cua trước được, hoặc chuyển sang Chụp thủ công.</OpNote>
                 )
               ) : (
                 <OpPhoto value={photo} onChange={setPhoto} label="Chụp hộp đã có cua" />

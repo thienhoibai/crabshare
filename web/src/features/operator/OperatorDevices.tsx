@@ -89,7 +89,7 @@ function DeviceWorkspace({ devices }: { devices: DeviceResponse[] }) {
   const testBatchTool = <OpMore label="Lô thử nghiệm GradeAI">
     {testBatch ? <p>{testBatch.title} · {testBatch.batchCode}</p> :
       <OpBtn disabled={createTest.isPending} onClick={() => createTest.mutate({})}>Tạo lô thử nghiệm</OpBtn>}
-    <p>Chọn Phân hạng cua rồi chọn lô thử để kiểm tra trạm. Cua trong lô thử không đem bán.</p>
+    <p>Chọn Phân hạng cua, rồi chọn lô thử để kiểm tra trạm. Cua trong lô thử không đem bán.</p>
   </OpMore>
   const toolsPanel = (idle: boolean) => (
     <OpPanel title="Công cụ tại trạm" lead="Dùng tại trạm khi cần kiểm tra phần cứng hoặc xem dữ liệu đang lưu trên Pi." className="ga-tools">
@@ -363,7 +363,7 @@ export default function OperatorDevices() {
   return (
     <>
       <OpHeading
-        eyebrow="OPERATOR / TRẠM ĐO GRADEAI"
+        eyebrow="Trạm đo GradeAI"
         title="Trạm cân & chụp ảnh GradeAI"
         description="Chọn công việc tại trạm trước khi đặt cua lên cân."
         action={racks.length > 0 ? (

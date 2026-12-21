@@ -1,0 +1,213 @@
+/* Kiểu chung của mọi cổng (người nuôi, kiểm phẩm, quản trị, nhà đầu tư, khách hàng): nền xám xanh nhạt, màu chính xanh rừng ngập mặn, góc bo nhỏ, không đổ màu chuyển và không bóng phát sáng.
+   Màu cam và đỏ chỉ dành cho việc cần chú ý; trạng thái bình thường là chữ kèm chấm màu.
+   Gắn vào html:has(...) để hộp thoại và menu (Radix Portal, nằm ngoài khung trang) nhận cùng bộ màu. */
+
+html:has(.o2) {
+  --cs-paper: #f2f5f3;
+  --cs-paper-warm: #f7f9f8;
+  --cs-paper-2: #e4eae6;
+  --cs-input: #f6f8f7;
+  --cs-dark: #12352b;
+  --cs-on-dark: #eef4f1;
+  --cs-ink: #17211d;
+  --cs-muted: #55625b;
+  --cs-faint: #7c8982;
+  --cs-line: rgba(23, 33, 29, 0.14);
+  --cs-line-strong: rgba(23, 33, 29, 0.24);
+  --cs-accent: #1f6b4f;
+  --cs-accent-bright: #1f6b4f;
+  --cs-accent-hover: #17543e;
+  --cs-accent-ink: #17543e;
+  --cs-on-accent: #ffffff;
+  --cs-grad: #1f6b4f;
+  --cs-shadow: 0 1px 2px rgba(23, 33, 29, 0.08);
+  --cs-shadow-overlay: 0 12px 32px -12px rgba(23, 33, 29, 0.32);
+  --radius-sm: 6px;
+  --radius-md: 8px;
+  --radius-lg: 8px;
+  --radius-xl: 10px;
+  --op-attention: #b4530f;
+}
+
+/* ---------- góc bo: khung 8px, ô nhập và nút 6px ---------- */
+html:has(.o2) :is(.op-panel, .op-hero, .op-aside, .op-card, .op-cover, .op-subform, .op-modal__box, .op-date__pop, .op-drop, .o2-farm) { border-radius: 8px; }
+html:has(.o2) :is(.op-input, .op-select, .op-textarea, .op-note, .op-radio > label, .op-todo a, .op-todo button, .op-tile, .op-row__media, .op-card__media, .op-listing__img, .op-thumb, .op-photo, .op-fullimg, .op-icon, .op-slot, .op-stamp, .o2-nav a, .rd-btn, .rd-iconbtn) { border-radius: 6px; }
+html:has(.o2) .op-icon--round { border-radius: 50%; }
+
+/* ---------- menu trái ---------- */
+html:has(.o2) .o2-nav a { padding-block: 9px; font-size: 14.5px; }
+html:has(.o2) .o2-nav a.is-on { background: color-mix(in srgb, var(--accent) 12%, var(--surface)); color: var(--cs-accent-hover); font-weight: 600; }
+
+html:has(.o2) :is(.o2-nav__label, .o2-farm small) { letter-spacing: 0; text-transform: none; }
+
+/* ---------- nút ---------- */
+html:has(.o2) .rd-btn--primary { background: var(--accent); box-shadow: none; }
+html:has(.o2) .rd-btn--primary::before { display: none; }
+html:has(.o2) .rd-btn--primary:hover { background: var(--cs-accent-hover); }
+html:has(.o2) .rd-btn--ghost { background: var(--surface); border-color: var(--cs-line-strong); }
+/* Nút phụ hoặc nút lặp theo dòng: nền trắng, viền rõ hơn ghost để không tranh với nút chính xanh */
+html:has(.o2) .rd-btn--dark { background: var(--surface); border: 1px solid var(--cs-line-strong); color: var(--cs-ink); box-shadow: none; }
+html:has(.o2) .rd-btn--dark:hover:not(:disabled) { background: var(--input); border-color: var(--fg); }
+/* Bộ lọc hoặc lựa chọn đang chọn: giống mục đang mở ở menu trái, không dùng cho nút hành động */
+html:has(.o2) .op-btn--selected { background: color-mix(in srgb, var(--accent) 12%, var(--surface)); border: 1px solid color-mix(in srgb, var(--accent) 28%, var(--line)); color: var(--cs-accent-hover); font-weight: 600; box-shadow: none; }
+html:has(.o2) .op-btn--selected:hover:not(:disabled) { background: color-mix(in srgb, var(--accent) 16%, var(--surface)); border-color: color-mix(in srgb, var(--accent) 36%, var(--line)); }
+html:has(.o2) .rd-round { box-shadow: none; }
+
+/* ---------- khung và số liệu ---------- */
+html:has(.o2) .op-panel { padding: clamp(16px, 2vw, 22px); }
+html:has(.o2) .op-panel.op-list { padding: 6px; }
+html:has(.o2) .op-panel--accent { border-color: var(--accent); box-shadow: none; }
+html:has(.o2) .op-panel__mark { padding: 0; border-radius: 0; background: none; color: var(--accent); }
+html:has(.o2) .op-row { border-radius: 0; }
+html:has(.o2) .op-aside { box-shadow: none; }
+html:has(.o2) .op-facts { gap: 12px 20px; }
+html:has(.o2) .op-facts > div { padding: 10px 0 0; border: 0; border-top: 1px solid var(--line); border-radius: 0; background: none; }
+html:has(.o2) :is(a.op-card:hover, button.op-card:hover, .op-slot:hover, .op-boxes > button:hover) { transform: none; box-shadow: none; }
+
+/* ---------- tab: gạch chân thay cho viên thuốc ---------- */
+html:has(.o2) .op-tabs { width: 100%; gap: 20px; padding: 0; border: 0; border-bottom: 1px solid var(--line); border-radius: 0; background: none; }
+html:has(.o2) .op-tabs > :is(button, a) { padding: 10px 0; border-radius: 0; border-bottom: 2px solid transparent; }
+html:has(.o2) .op-tabs > :is(.is-on, .is-on:hover) { background: none; color: var(--fg); border-bottom-color: var(--accent); }
+html:has(.o2) .op-toolbar > .op-tabs { flex: 1 1 520px; width: auto; min-width: 0; }
+/* Tab gắn ở tiêu đề OpPanel (vd: 24 giờ / 7 ngày / 30 ngày): ghi đè display:grid của .op-panel__head > div để xếp ngang gọn */
+html:has(.o2) .op-panel__head > .op-tabs { display: inline-flex; flex-direction: row; flex-wrap: nowrap; align-items: center; width: auto; flex: none; gap: 16px; border-bottom: 0; }
+html:has(.o2) .op-panel__head > .op-tabs > :is(button, a) { padding: 6px 0; white-space: nowrap; }
+html:has(.o2) .op-tabs i { border-radius: 6px; background: var(--surface-2); color: var(--fg); }
+
+/* ---------- trạng thái: chỉ cảnh báo và lỗi mới có nền màu ---------- */
+html:has(.o2) .op-badge { padding: 2px 0; border: 0; border-radius: 4px; background: none; }
+html:has(.o2) .op-badge--ok { --tone: var(--cs-ok); }
+html:has(.o2) .op-badge--gold { --tone: #c98a1b; }
+html:has(.o2) :is(.op-badge--warn, .op-badge--danger) { padding: 3px 8px; background: color-mix(in srgb, var(--tone) 13%, var(--surface)); }
+html:has(.o2) .op-badge--warn { color: var(--cs-warn-ink); }
+html:has(.o2) .op-badge--danger { color: var(--cs-danger-ink); }
+html:has(.o2) .op-card__media > .op-badge { padding: 4px 8px; background: rgba(7, 9, 8, 0.72); color: #fff; }
+
+/* ---------- ghi chú: thông tin thường là chữ phụ, chỉ cảnh báo mới có hộp màu ---------- */
+html:has(.o2) .op-note:not(.danger, .warn, .ok) { padding: 0; border: 0; border-radius: 0; background: none; color: var(--muted); }
+html:has(.o2) .op-note:not(.danger, .warn, .ok) > svg { color: var(--faint); }
+html:has(.o2) .op-note:is(.danger, .warn, .ok) { padding: 12px 14px; }
+
+/* ---------- các bước ---------- */
+html:has(.o2) .op-flow > li.is-done .op-flow__dot { background: var(--cs-ok); color: #fff; }
+html:has(.o2) .op-modal__scrim { -webkit-backdrop-filter: none; backdrop-filter: none; }
+html:has(.o2) .op-empty { justify-items: start; padding: 24px 0; text-align: left; }
+html:has(.o2) .op-empty b { font-size: 16px; }
+
+/* ---------- nút nguy hiểm trên trang chỉ viền đỏ; trong hộp thoại xác nhận vẫn tô đặc ---------- */
+html:has(.o2) .o2-main .op-btn--danger { background: var(--surface); border: 1px solid color-mix(in srgb, var(--cs-danger) 55%, var(--line)); color: var(--cs-danger-ink); box-shadow: none; }
+html:has(.o2) .o2-main .op-btn--danger:hover:not(:disabled) { background: color-mix(in srgb, var(--cs-danger) 8%, var(--surface)); }
+html:has(.o2) .rd-eyebrow { letter-spacing: 0; text-transform: none; font-size: 13.5px; }
+html:has(.o2) .op-todo a { padding: 12px 0; border: 0; border-radius: 0; background: none; }
+html:has(.o2) .op-todo > * + * { border-top: 1px solid var(--line); }
+html:has(.o2) .op-todo { gap: 0; }
+
+html:has(.o2) .o2-main .op-heading .rd-h2 { font-size: clamp(24px, 2.5vw, 32px); line-height: 1.2; font-weight: 700; }
+
+/* ---------- quản trị: menu tối để phân biệt với các cổng khác ---------- */
+html:has(.o2--admin) {
+  --admin-line: var(--cs-line);
+  --admin-line-soft: rgba(23, 33, 29, 0.09);
+  --admin-teal-hover: var(--cs-accent-hover);
+  --admin-teal: var(--cs-accent);
+  --admin-side-active: #1e4a3d;
+  --admin-side-card: transparent;
+  --admin-side-muted: #a9bfb6;
+  --admin-shadow: none;
+}
+html:has(.o2) .o2--admin .o2-nav a.is-on { background: var(--admin-side-active); color: var(--admin-side-ink); }
+html:has(.o2) .o2--admin .o2-farm { padding: 0 12px 14px; border-radius: 0; border-bottom: 1px solid rgba(238, 244, 241, 0.16); }
+html:has(.o2) .o2--admin .o2-count { background: rgba(238, 244, 241, 0.16); color: var(--admin-side-ink); }
+html:has(.o2) .o2--admin .op-toolbar { padding: 0; border: 0; border-radius: 0; background: none; }
+html:has(.o2) .o2--admin .op-tabs > :is(.is-on, .is-on:hover) { box-shadow: none; }
+html:has(.o2) .admin-chip { border-radius: 6px; }
+
+/* ---------- thông báo góc màn hình (.op-toast): nền sáng viền rõ, bo 8px, bóng nhẹ ---------- */
+html:has(.o2) .op-toast {
+  --tone: var(--cs-ok-ink);
+  border-radius: 8px;
+  background: var(--surface);
+  color: var(--fg);
+  border: 1px solid var(--cs-line-strong);
+  box-shadow: 0 6px 16px -8px rgba(23, 33, 29, 0.16);
+}
+html:has(.o2) .op-toast.is-danger { --tone: var(--cs-danger-ink); }
+html:has(.o2) .op-toast.is-info { --tone: var(--cs-info-ink); }
+html:has(.o2) .op-toast__close { border-radius: 6px; color: var(--muted); }
+html:has(.o2) .op-toast__close:hover { color: var(--fg); background: var(--input); }
+
+/* ---------- menu tài khoản (.cs-acct*): bỏ viên thuốc và bóng lớn, giữ ảnh đại diện tròn ---------- */
+html:has(.o2) .cs-acct__trigger { border-radius: 8px; transition: border-color var(--dur-fast) var(--ease-out), background-color var(--dur-fast) var(--ease-out); }
+html:has(.o2) .cs-acct__trigger:hover,
+html:has(.o2) .cs-acct__trigger[aria-expanded='true'] { border-color: var(--cs-line-strong); background: var(--input); box-shadow: none; }
+html:has(.o2) .cs-acct__menu { border-radius: 8px; box-shadow: 0 6px 16px -8px rgba(23, 33, 29, 0.16); }
+html:has(.o2) .cs-acct__badge { border-radius: 4px; }
+html:has(.o2) .cs-acct__item { border-radius: 6px; }
+
+/* ---------- trang Hồ sơ mọi vai (.pf-*): bỏ gradient, nhãn in hoa và viên thuốc ---------- */
+html:has(.o2) .pf-hero { border-radius: 8px; background: var(--surface); }
+html:has(.o2) .pf-hero__avatar { border-radius: 50%; }
+html:has(.o2) .pf-step { border-radius: 8px; }
+html:has(.o2) :is(a.pf-step:hover, button.pf-step:hover) { transform: none; }
+html:has(.o2) .pf-nav,
+html:has(.o2) .pf-rail__extra,
+html:has(.o2) .pf-list__item { border-radius: 8px; }
+html:has(.o2) .pf-nav__label,
+html:has(.o2) .pf-aside-title { letter-spacing: 0; text-transform: none; font-size: 13px; }
+html:has(.o2) .pf-nav__item { border-radius: 6px; }
+html:has(.o2) .pf-nav__item.is-active { background: color-mix(in srgb, var(--accent) 12%, var(--surface)); color: var(--cs-accent-hover); }
+html:has(.o2) .pf-nav__item.is-active svg { color: var(--accent); }
+html:has(.o2) .pf-nav__badge { border-radius: 4px; }
+@media (max-width: 959px) {
+  html:has(.o2) .pf-nav { border-radius: 8px; }
+  html:has(.o2) .pf-nav__item { border-radius: 6px; }
+}
+
+/* ---------- VietQR (.vq*): giữ nền trắng của mã QR, bỏ viên thuốc ---------- */
+html:has(.o2) .vq,
+html:has(.o2) .vq-code { border-radius: 8px; }
+html:has(.o2) .vq-code__tag { border-radius: 4px; }
+html:has(.o2) .vq-warn { border-radius: 6px; }
+
+/* ---------- ô tìm địa chỉ (.vn-combo*): đồng bộ góc bo 6px/8px, bỏ bóng lớn ---------- */
+html:has(.o2) .vn-combo__trigger { border-radius: 6px; }
+html:has(.o2) .vn-combo__trigger[aria-expanded='false']:focus-visible { box-shadow: none; border-color: var(--accent); }
+html:has(.o2) .vn-combo__menu { border-radius: 8px; box-shadow: 0 8px 20px -8px rgba(23, 33, 29, 0.18); }
+html:has(.o2) .vn-combo__option { border-radius: 6px; }
+
+/* ---------- thanh ảnh và thanh tab dưới mobile ---------- */
+html:has(.o2) .op-photo__bar { border-radius: 6px; }
+html:has(.o2) .o2-tabbar { border-radius: 8px; box-shadow: none; }
+html:has(.o2) .o2-tab { border-radius: 6px; }
+
+/* Hàng việc cần duyệt: một danh sách liền, số lượng đứng đầu hàng */
+.o2--admin .admin-action-grid { grid-template-columns: minmax(0, 1fr); gap: 0; border: 1px solid var(--line); border-radius: 8px; background: var(--surface); overflow: hidden; }
+.o2--admin .admin-action-grid > .admin-action-card { grid-template-columns: 44px minmax(150px, 240px) minmax(0, 1fr) auto; align-items: center; gap: 4px 16px; padding: 13px 20px; border: 0; border-radius: 0; background: none; box-shadow: none; transform: none; }
+.o2--admin .admin-action-card + .admin-action-card { border-top: 1px solid var(--line); }
+.o2--admin .admin-action-grid > .admin-action-card:hover { background: var(--input); }
+.o2--admin .admin-action-card__top { margin: 0; }
+.o2--admin .admin-action-card__icon { display: none; }
+.o2--admin .admin-action-card .admin-action-card__count { font-size: 22px; color: var(--faint); }
+.o2--admin .admin-action-card.is-active .admin-action-card__count { color: var(--fg); }
+.o2--admin .admin-action-card.is-danger .admin-action-card__count { color: var(--danger-ink); }
+.o2--admin .admin-action-card__link { margin: 0; }
+.o2--admin .admin-secondary-queues { padding: 0; border: 0; background: none; }
+
+/* Chỉ số kỳ: bốn số trên một dải, ngăn bằng đường kẻ */
+.o2--admin .admin-kpis { gap: 0; border-block: 1px solid var(--line); }
+.o2--admin .admin-kpi { gap: 4px; padding: 16px 20px; border: 0; border-radius: 0; background: none; box-shadow: none; }
+.o2--admin .admin-kpi:first-child { padding-left: 0; }
+.o2--admin .admin-kpi + .admin-kpi { border-left: 1px solid var(--line); }
+.o2--admin .admin-kpi__value { font-size: 24px; }
+.o2--admin .admin-alert-row > svg { color: var(--op-attention); }
+@media (max-width: 900px) {
+  .o2--admin .admin-action-grid > .admin-action-card { grid-template-columns: 36px minmax(0, 1fr); padding: 12px 16px; }
+  .o2--admin .admin-action-card__sub { grid-column: 2; }
+  .o2--admin .admin-action-card__link { display: none; }
+  .o2--admin .admin-kpi, .o2--admin .admin-kpi:first-child { padding: 12px 0; }
+  .o2--admin .admin-kpi + .admin-kpi { border-left: 0; border-top: 1px solid var(--line); }
+}
+
+/* Danh sách đứng cạnh khung chi tiết hẹp: cột giữa xuống dòng dưới, không bóp chữ thành từng từ */
+html:has(.o2) .op-split .op-row { grid-template-columns: 52px minmax(0, 1fr) auto 20px; gap: 6px 14px; }
+html:has(.o2) .op-split .op-row__mid { grid-column: 2 / 4; grid-row: 2; }

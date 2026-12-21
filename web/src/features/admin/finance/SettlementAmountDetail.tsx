@@ -26,7 +26,7 @@ function Costs({ s, sources }: { s: SettlementResponse; sources: SettlementSourc
     </>}
     {(!standard || b.isLiquidation || documents.length > 0) && <>
       <h4>Chi phí thực tế có chứng từ</h4>
-      {standard && !b.isLiquidation && <p>Các chứng từ dưới đây dùng để đối chiếu. Số tiền trừ trên bảng đã tính theo định mức ở trên.</p>}
+      {standard && !b.isLiquidation && <p>Chứng từ dưới đây để đối chiếu. Số tiền trừ trên bảng đã tính theo định mức ở trên.</p>}
       {documents.length ? <ul className="settlement-source-list">{documents.map((c, i) =>
         <li key={i}><span>{c.description || label('costCategory', c.category)}<small>{c.reference} · {formatDate(c.incurredOn)}</small></span><b>{formatVnd(c.amount)}</b></li>
       )}</ul> : <p>Chưa có chi phí kèm chứng từ trong hồ sơ lô.</p>}

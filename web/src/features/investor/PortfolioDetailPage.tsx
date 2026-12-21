@@ -9,15 +9,16 @@ import {
   OpBack, OpBadge, OpEmpty, OpError, OpFacts, OpHeading, OpNote, OpPanel, OpSkeleton, OpStat, OpTabs, PageTransition, StatusBadge, errorMessage, formatDateTime, formatVnd, label, useGet,
 } from '../../shared/ui/console'
 import { HarvestNoticeNote } from '../../shared/harvest/HarvestNotice'
-import { BuyCrabs } from './BuyCrabs'
 import { DecisionList } from './DecisionList'
 import { MoneyStat, batchApi, enc, isFrozen, portfolioHref, ratioText, type PortfolioTab } from './investorShared'
 import { ContributionsTab } from './portfolio/ContributionsTab'
 import { DevicesTab } from './portfolio/DevicesTab'
+import { OfftakeTab } from './portfolio/OfftakeTab'
 import { SettlementTab } from './portfolio/SettlementTab'
 
 const TABS: { key: PortfolioTab; label: string }[] = [
   { key: 'contributions', label: 'Khoản góp' },
+  { key: 'offtake', label: 'Bao tiêu' },
   { key: 'timeline', label: 'Nhật trình' },
   { key: 'devices', label: 'Thiết bị' },
   { key: 'decisions', label: 'Biểu quyết' },
@@ -125,12 +126,12 @@ export default function PortfolioDetailPage() {
           )}
         </OpPanel>
       )}
-      <BuyCrabs code={b.code} invested={d.position.confirmedAmount > 0} hideWhenClosed />
       <OpTabs<PortfolioTab> items={TABS} value={tab} onChange={(key) => setParams(key === 'contributions' ? {} : { tab: key }, { replace: true })} label="Các mục của Lô" />
-      <Summary detail={d} />
+      {tab !== 'offtake' && <Summary detail={d} />}
 
       <PageTransition key={tab}>
         {tab === 'contributions' && <ContributionsTab detail={d} />}
+        {tab === 'offtake' && <OfftakeTab code={b.code} invested={d.position.confirmedAmount > 0} />}
         {tab === 'timeline' && <BatchTimeline code={b.code} />}
         {tab === 'devices' && <DevicesTab code={b.code} />}
         {tab === 'decisions' && <DecisionsTab code={b.code} frozen={isFrozen(d.position)} />}

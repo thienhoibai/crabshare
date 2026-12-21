@@ -5,7 +5,7 @@ import { OpFacts, OpStat, formatVnd, http, useGet } from '../../shared/ui/consol
 
 export const enc = encodeURIComponent
 
-export type PortfolioTab = 'contributions' | 'timeline' | 'devices' | 'decisions' | 'settlement'
+export type PortfolioTab = 'contributions' | 'offtake' | 'timeline' | 'devices' | 'decisions' | 'settlement'
 
 export const portfolioHref = (code: string, tab?: PortfolioTab) => `/investor/portfolio/${enc(code)}${tab ? `?tab=${tab}` : ''}`
 export const fundingHref = (code: string) => `/investor/batches/${enc(code)}`

@@ -172,7 +172,7 @@ function ClaimCard({ claim }: { claim: ClaimResponse }) {
       </div>
       {answer !== null && (
         <OpConfirm title={answer ? 'Đồng ý với người nuôi' : 'Chuyển cho Admin quyết định'} confirmLabel={answer ? 'Đồng ý và chốt' : 'Chuyển Admin'}
-          variant={answer ? 'primary' : 'ink'} pending={reply.isPending} error={reply.error} onConfirm={() => reply.mutate({ agree: answer })} onClose={() => setAnswer(null)}>
+          variant="primary" pending={reply.isPending} error={reply.error} onConfirm={() => reply.mutate({ agree: answer })} onClose={() => setAnswer(null)}>
           <p>
             {!answer ? 'Quyết định của Admin là quyết định cuối cùng.'
               : accepted ? 'Khiếu nại được chấp nhận và bạn được hoàn tiền phần bị ảnh hưởng.'

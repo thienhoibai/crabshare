@@ -32,7 +32,7 @@ test('Lô đã chốt vốn: ba số tiền của tôi, tiến độ, các kho�
   await expect(fact(progress, 'Đã chết')).toContainText('9')
   await expect(fact(progress, 'Đã giao hoặc bán')).toContainText('0')
 
-  await expect(page.getByRole('tab')).toHaveText(['Khoản góp', 'Nhật trình', 'Thiết bị', 'Biểu quyết', 'Quyết toán'])
+  await expect(page.getByRole('tab')).toHaveText(['Khoản góp', 'Bao tiêu', 'Nhật trình', 'Thiết bị', 'Biểu quyết', 'Quyết toán'])
   await expect(page.getByRole('tab', { name: 'Khoản góp' })).toHaveAttribute('aria-selected', 'true')
 
   const mine = panel(page, 'Khoản góp của tôi')
@@ -76,7 +76,7 @@ test('Lô đã chốt vốn: ba số tiền của tôi, tiến độ, các kho�
 
   // Phần gấp lại dùng lại dữ liệu đã tải ở đầu trang: mỗi endpoint chỉ gọi một lần, không ghi gì.
   expect(api.calls.map((c) => `${c.method} ${c.path}`).sort()).toEqual([
-    `GET /api/batches/${RUN}/availability`, `GET /api/batches/${RUN}/harvest-notice`, `GET /api/batches/${RUN}/money-summary`, `GET /api/batches/${RUN}/progress`, `GET /api/investor/portfolio/${RUN}`,
+    `GET /api/batches/${RUN}/harvest-notice`, `GET /api/batches/${RUN}/money-summary`, `GET /api/batches/${RUN}/progress`, `GET /api/investor/portfolio/${RUN}`,
   ])
 })
 

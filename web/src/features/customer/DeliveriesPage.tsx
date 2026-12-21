@@ -96,6 +96,19 @@ function Shipments({ orders }: { orders: PreorderResponse[] }) {
   )
 }
 
+/** Các chuyến giao của riêng một Lô, dùng trong mục Bao tiêu của trang Lô (nhà đầu tư). */
+export function BatchDeliveries({ batchCode }: { batchCode: string }) {
+  const orders = useMyOrders()
+  return (
+    <QueryView query={orders}>
+      {(page) => {
+        const active = page.items.filter((o) => o.batchCode === batchCode && DELIVERY_ORDER.includes(o.status))
+        return active.length === 0 ? null : <><h3 className="rd-h3">Giao hàng và nghiệm thu</h3><Shipments orders={active} /></>
+      }}
+    </QueryView>
+  )
+}
+
 export default function DeliveriesPage() {
   const orders = useMyOrders()
   return (

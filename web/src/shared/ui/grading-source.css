@@ -104,3 +104,14 @@
 
 .grading-source__criteria thead th { border-top: 0; color: var(--cs-muted); font-weight: 600; }
 .grading-source__criteria tbody th { font-weight: 600; }
+
+/* Giới hạn kiểu phẳng trong 5 cổng (.o2): bỏ nền kem trên nút xem nguồn số đo */
+html:has(.o2) .grading-source__trigger:hover,
+html:has(.o2) .grading-source__trigger[aria-expanded='true'] {
+  border-color: var(--accent);
+  background: color-mix(in srgb, var(--accent) 12%, var(--surface));
+  color: var(--cs-accent-hover);
+}
+html:has(.o2) .grading-source__body { border-radius: 8px; box-shadow: 0 8px 20px -8px rgba(23, 33, 29, 0.18); }
+html:has(.o2) .grading-source__body a,
+html:has(.o2) .grading-formula-link { color: var(--cs-accent-hover); }

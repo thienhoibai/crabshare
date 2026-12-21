@@ -33,7 +33,7 @@ export default function OperatorProfilePage() {
       <OpHeading
         eyebrow="Hồ sơ và cài đặt"
         title="Tài khoản và tổng quan hộ nuôi"
-        description="Quản lý thông tin người đại diện, bảo mật đăng nhập và trạng thái sẵn sàng vận hành của trại."
+        description="Người đại diện, bảo mật đăng nhập và mức sẵn sàng vận hành của trại."
       />
 
       <QueryView query={authProfile}>

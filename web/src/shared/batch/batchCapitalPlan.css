@@ -349,3 +349,12 @@
   height: 7px;
   border-radius: 50%;
 }
+
+/* Giới hạn kiểu phẳng trong 5 cổng (.o2) để không ảnh hưởng trang công khai */
+html:has(.o2) .cps-toggle { border-radius: 6px; }
+html:has(.o2) .cps-toggle button { border-radius: 5px; }
+html:has(.o2) .cps-toggle button.is-on { box-shadow: none; }
+html:has(.o2) .cps-bar-card { border-radius: 8px; background: var(--surface); }
+html:has(.o2) .cps-step { border-radius: 8px; }
+html:has(.o2) .cps-trust__pills span { border-radius: 6px; }
+html:has(.o2) .cps-more__body { border-radius: 8px; }

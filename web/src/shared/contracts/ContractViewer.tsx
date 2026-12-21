@@ -141,7 +141,7 @@ export function ContractViewer({ contract, signer, pdfHeight = 480 }: {
         {/* Đường cũ: đã gửi file đã ký và còn chờ Admin. Rút file đó thì hợp đồng quay về ký trên hệ thống. */}
         {waitingScan && (
           <>
-            <OpNote tone="info">File đã ký bạn gửi trước đây đang chờ Admin duyệt. Muốn xong ngay thì rút file đó rồi bấm xác nhận ký.</OpNote>
+            <OpNote tone="info">Tệp đã ký bạn gửi trước đó đang chờ Admin duyệt. Muốn ký xong ngay, hãy rút tệp đó rồi bấm xác nhận ký.</OpNote>
             <div>
               <OpBtn variant="ghost" disabled={signer.pending} onClick={signer.onWithdrawScan}><Undo2 size={16} /> Rút file, ký trên hệ thống</OpBtn>
             </div>

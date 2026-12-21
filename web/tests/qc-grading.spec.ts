@@ -337,10 +337,10 @@ test('hạ hạng so với đề xuất phải ghi lý do; chọn Chưa đạt t
   const dialog = page.getByRole('dialog', { name: `Duyệt ${draft.crabCode}` })
   const submit = dialog.getByRole('button', { name: 'Duyệt hạng' })
 
-  await expect(dialog.getByText('Duyệt Chưa đạt: con cua được ghi là dưới chuẩn. Cua vẫn bán được qua mục Bán có hoá đơn, nhưng không giao cho đơn đặt trước.')).toHaveCount(0)
+  await expect(dialog.getByText('Duyệt Chưa đạt: cua được ghi là dưới chuẩn. Vẫn bán được qua mục Bán có hoá đơn, không giao cho đơn đặt trước.')).toHaveCount(0)
   await pick(dialog, 'Hạng cuối', 'Chưa đạt')
   await expect(dialog.getByLabel('Lý do hạ hạng')).toBeVisible()
-  await expect(dialog.getByText('Duyệt Chưa đạt: con cua được ghi là dưới chuẩn. Cua vẫn bán được qua mục Bán có hoá đơn, nhưng không giao cho đơn đặt trước.')).toBeVisible()
+  await expect(dialog.getByText('Duyệt Chưa đạt: cua được ghi là dưới chuẩn. Vẫn bán được qua mục Bán có hoá đơn, không giao cho đơn đặt trước.')).toBeVisible()
   await expect(submit).toBeDisabled()
   await dialog.getByLabel('Lý do hạ hạng').fill('   ')
   await expect(submit).toBeDisabled()

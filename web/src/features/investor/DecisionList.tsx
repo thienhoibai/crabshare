@@ -50,7 +50,7 @@ export function DecisionList({ decisions, showBatch = false }: { decisions: Deci
               <OpMeter label="Đồng ý" value={d.yesCapital} max={d.eligibleCapital} display={`${formatVnd(d.yesCapital)}, ${d.yesPct}%`} tone="var(--ok)" />
               <OpMeter label="Không đồng ý" value={d.noCapital} max={d.eligibleCapital} display={`${formatVnd(d.noCapital)}, ${d.noPct}%`} tone="var(--danger)" />
             </div>
-            {d.canVote && d.kind === 'EarlyLiquidation' && <p className="rd-muted">Bên nhiều vốn hơn thắng. Không bỏ phiếu nghĩa là bạn chấp nhận kết quả của những người đã bỏ phiếu.</p>}
+            {d.canVote && d.kind === 'EarlyLiquidation' && <p className="rd-muted">Bên nhiều vốn hơn thắng. Không bỏ phiếu là chấp nhận kết quả của người đã bỏ phiếu.</p>}
             {d.canVote && (
               <div className="op-formfoot">
                 <OpBtn variant="ghost" onClick={() => ask(d, 'No')}><ThumbsDown size={16} /> Không đồng ý</OpBtn>

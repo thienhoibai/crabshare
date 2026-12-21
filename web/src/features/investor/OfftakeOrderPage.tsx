@@ -79,7 +79,9 @@ export default function OfftakeOrderPage() {
 
   const b = batch.data
   const a = availability.data
-  const back = <OpBack href="/investor/offtake"><ArrowLeft size={16} /> Bao tiêu cua</OpBack>
+  const lotHref = `/investor/portfolio/${encodeURIComponent(code)}?tab=offtake`
+  const back = <OpBack href={lotHref}><ArrowLeft size={16} /> Về Lô {code}</OpBack>
+  const mine = portfolio.data?.items.find((i) => i.batch.code === code)?.confirmedAmount
 
   if (created?.deposit) {
     const d = created.deposit
@@ -174,7 +176,7 @@ export default function OfftakeOrderPage() {
         <OpHeading crumb={back} eyebrow={`${b.batchCode} · ${label('crabType', b.crabType)}`} title="Đặt bao tiêu" description={b.title} />
         <OpPanel>
           <OpEmpty title={unavailable}>
-            <a className="rd-btn rd-btn--primary" href="/investor/offtake">Xem Lô bạn có thể bao tiêu</a>
+            <a className="rd-btn rd-btn--primary" href="/investor/portfolio">Xem Lô tôi đã góp</a>
           </OpEmpty>
         </OpPanel>
       </>
@@ -183,11 +185,11 @@ export default function OfftakeOrderPage() {
 
   return (
     <>
-      <OpHeading crumb={back} eyebrow={`${b.batchCode} · ${label('crabType', b.crabType)}`} title="Đặt bao tiêu" description={b.title} />
+      <OpHeading crumb={back} eyebrow={`${b.batchCode} · ${label('crabType', b.crabType)}`} title="Đặt bao tiêu" description={`${b.title}${mine ? ` · Bạn đã góp ${formatVnd(mine)} vào Lô này. Bao tiêu là tuỳ chọn.` : ''}`} />
 
       <div className="op-split customer-checkout">
         <div>
-          <OpPanel title="Quy cách và số lượng" lead={`Đơn tối thiểu ${a.minOrderCrabs} con. Tổng các quy cách tối đa ${remaining} con. Tiền hàng tính theo kg thực tế khi nhận cua.`}>
+          <OpPanel title="Quy cách và số lượng" lead={`Đơn tối thiểu ${a.minOrderCrabs} con. Tiền hàng tính theo kg thực tế khi nhận cua.`}>
             <div className="customer-lot-quota" aria-live="polite">
               <span>Lô còn tối đa <b>{remaining} con</b></span>
               <span>Đã chọn <b>{totalCrabs}/{remaining} con</b>{remaining > totalCrabs ? ` (còn chọn thêm ${remaining - totalCrabs} con)` : ' (đã đủ giới hạn Lô)'}</span>
@@ -352,7 +354,7 @@ export default function OfftakeOrderPage() {
           {create.isError ? <OpNote tone="danger">{errorMessage(create.error)}</OpNote>
             : problem && lines.length > 0 ? <p className="op-danger" style={{ fontSize: 14 }}>{problem}</p> : null}
           <OpBtn full onClick={() => submit()} disabled={!!problem || create.isPending}><ShoppingBag size={17} /> {create.isPending ? 'Đang gửi…' : 'Đặt bao tiêu'}</OpBtn>
-          {!overLimit && <small className="rd-muted">Đơn được giữ {a.holdMinutes} phút để bạn chuyển cọc. Tiền cọc tách riêng khỏi vốn góp. {b.status === 'Funding' ? 'Huỷ trước khi Lô mở thì được hoàn đủ cọc, Lô đã mở thì mất cọc.' : 'Lô đã mở nên huỷ đơn là mất cọc.'}</small>}
+          {!overLimit && <small className="rd-muted">Đơn được giữ {a.holdMinutes} phút để chuyển cọc. Cọc không tính vào vốn góp. {b.status === 'Funding' ? 'Huỷ trước khi Lô mở thì được hoàn đủ cọc, sau đó mất cọc.' : 'Lô đã mở nên huỷ đơn là mất cọc.'}</small>}
         </OpAside>
       </div>
 

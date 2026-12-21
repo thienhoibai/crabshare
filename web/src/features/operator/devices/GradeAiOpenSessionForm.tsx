@@ -162,7 +162,7 @@ export function GradeAiOpenSessionForm({
     <div className="ga-batch-measured" role="status">
       <div>
         <strong>Đã cân đủ {entries.length}/{entries.length} con trong lô {batch.batchCode}</strong>
-        <p>Để đo lại cùng con cua, bấm “Cân lại” trong lịch sử bên dưới. Chọn lô khác nếu cần cân mã cua mới.</p>
+        <p>Muốn đo lại cùng con cua, bấm “Cân lại” trong lịch sử bên dưới. Cân mã cua mới thì chọn lô khác.</p>
       </div>
       {onChangeBatch && <OpBtn type="button" variant="ghost" onClick={onChangeBatch}>Chọn lô khác để cân</OpBtn>}
     </div>

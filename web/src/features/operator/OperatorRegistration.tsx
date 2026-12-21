@@ -1164,7 +1164,7 @@ export default function OperatorRegistration() {
                   />
                 )}
                 {app?.status === 'Submitted' ? (
-                  <OpNote tone="info">Hồ sơ đã gửi và đang chờ Admin xét duyệt. Sau khi được duyệt bạn có thể đánh số hộp và tạo Lô.</OpNote>
+                  <OpNote tone="info">Hồ sơ đã gửi, đang chờ Admin duyệt. Duyệt xong bạn có thể đánh số hộp và tạo Lô.</OpNote>
                 ) : app?.status === 'Approved' ? (
                   <OpNote tone="ok">
                     Hồ sơ hộ nuôi đã được duyệt.{' '}

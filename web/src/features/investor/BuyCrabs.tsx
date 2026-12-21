@@ -8,8 +8,8 @@ import { batchApi, enc } from './investorShared'
 
 /** @param invested tôi đã có khoản góp được xác nhận ở Lô này.
     @param hideWhenClosed không hiện gì khi Lô không nhận bao tiêu. */
-export function BuyCrabs({ code, batch, invested = false, hideWhenClosed = false }: {
-  code: string; batch?: ExploreBatchResponse | null; invested?: boolean; hideWhenClosed?: boolean
+export function BuyCrabs({ code, batch, invested = false, hideWhenClosed = false, laterHref }: {
+  code: string; batch?: ExploreBatchResponse | null; invested?: boolean; hideWhenClosed?: boolean; laterHref?: string
 }) {
   const stock = useGet<AvailabilityResponse>(batchApi(code, 'availability'), undefined, { retry: false })
   if (!stock.data) return null
@@ -26,7 +26,12 @@ export function BuyCrabs({ code, batch, invested = false, hideWhenClosed = false
             { label: 'Tiền cọc', value: `${stock.data.depositRatePct}%` },
           ]} />
           {invested
-            ? <a className="rd-btn rd-btn--dark rd-btn--block" href={`/investor/offtake/${enc(code)}`}><ShoppingBag size={17} /> Đặt bao tiêu</a>
+            ? (
+              <div className="inv-buy-actions">
+                <a className="rd-btn rd-btn--primary" href={`/investor/offtake/${enc(code)}`}><ShoppingBag size={17} /> Đặt bao tiêu</a>
+                {laterHref && <a className="rd-btn rd-btn--ghost" href={laterHref}>Xong, để sau</a>}
+              </div>
+            )
             : <p className="rd-muted">Góp vốn vào Lô xong, bạn được đặt mua trước cua của Lô này.</p>}
         </>
       )}

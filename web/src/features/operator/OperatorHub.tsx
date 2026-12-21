@@ -42,6 +42,7 @@ const HUBS: Record<OperatorHubKey, { ariaLabel: string; tabs: HubTab[] }> = {
       { href: '/operator/profile', label: 'Tài khoản & bảo mật' },
       { href: '/operator/payout-account', label: 'Tài khoản nhận tiền' },
       { href: '/operator/partners', label: 'Nhà cung cấp, bên thu mua' },
+      { href: '/operator/members', label: 'Nhân viên' },
     ],
   },
 }

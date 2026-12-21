@@ -101,7 +101,7 @@
   justify-content: flex-start;
   min-height: 56px;
   padding: 12px 16px;
-  border-radius: 14px;
+  border-radius: 8px;
   border: 1.5px solid rgba(21, 19, 15, 0.24);
   background: var(--surface, #ffffff);
   color: var(--fg);
@@ -227,7 +227,7 @@
   display: grid;
   gap: 10px;
   padding: 12px;
-  border-radius: 12px;
+  border-radius: 8px;
   border: 1.5px solid rgba(21, 19, 15, 0.14);
   background: var(--surface, #ffffff);
   align-content: start;
@@ -339,7 +339,7 @@
 .op-reg__subnote {
   margin: 0;
   padding: 12px 14px;
-  border-radius: 12px;
+  border-radius: 8px;
   background: var(--input, #f7f5f0);
   border: 1px solid rgba(21, 19, 15, 0.12);
   font-size: 13px;
@@ -375,7 +375,7 @@
 .op-photo-grid__item {
   position: relative;
   aspect-ratio: 4 / 3;
-  border-radius: 14px;
+  border-radius: 8px;
   overflow: hidden;
   border: 1px solid rgba(21, 19, 15, 0.14);
   background: var(--input, #f7f5f0);
@@ -429,7 +429,7 @@
 .op-reg__uploaded img {
   max-width: 100%;
   max-height: 260px;
-  border-radius: 14px;
+  border-radius: 8px;
   border: 1px solid rgba(21, 19, 15, 0.14);
   object-fit: cover;
 }
@@ -490,3 +490,19 @@
     scroll-behavior: auto !important;
   }
 }
+
+/* Giới hạn kiểu phẳng trong cổng người nuôi (.o2), không ảnh hưởng trang đăng ký công khai /register-operator */
+html:has(.o2) .op-reg { --muted: var(--cs-muted); --faint: var(--cs-faint); }
+html:has(.o2) .op-reg .op-field__hint,
+html:has(.o2) .op-reg .op-reg__subnote,
+html:has(.o2) .op-reg .op-party-types__card-sub,
+html:has(.o2) .op-reg .op-doc-guide__head p,
+html:has(.o2) .op-reg .op-doc-guide__desc,
+html:has(.o2) .op-reg .op-doc-guide__list,
+html:has(.o2) .op-reg .op-doc-guide__figure figcaption,
+html:has(.o2) .op-reg .op-reg__party-code { color: var(--cs-muted); }
+html:has(.o2) .op-reg .op-party-types__card.is-selected { box-shadow: none; }
+html:has(.o2) .op-reg .op-doc-guide { border-radius: 8px; background: var(--cs-input); border-color: var(--cs-line); }
+html:has(.o2) .op-reg .op-doc-guide__card.is-active { box-shadow: none; }
+html:has(.o2) .op-reg .op-doc-guide__badge { border-radius: 4px; background: color-mix(in srgb, var(--accent) 12%, var(--surface)); color: var(--cs-accent-hover); }
+html:has(.o2) .op-reg .op-photo-grid__tag { border-radius: 4px; }
