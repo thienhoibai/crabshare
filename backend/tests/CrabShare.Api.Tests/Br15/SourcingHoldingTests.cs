@@ -457,6 +457,75 @@ public sealed class SourcingHoldingTests(Br15Fixture f) : IClassFixture<Br15Fixt
     }
 
     [Fact]
+    public async Task Stocking_photo_supplement_allows_boxed_crab_without_photo_and_rejects_after_confirmed()
+    {
+        var (o, supplier) = await OpenBatchAsync();
+        var (_, codes) = await ReceiveAsync(o, supplier);
+
+        // Xếp cua vào hộp 0003 trước nhưng chưa có ảnh thả (giả lập dữ liệu cũ / xếp chưa chụp ảnh).
+        await Br15Fixture.Body(await Br15Fixture.PostJson(o.Farmer, $"/api/batches/{o.Batch.Code}/box-assignments", new
+        {
+            crabCode = codes[0], slotCode = "0003", evidenceId = await BoxPhotoAsync(o.Batch.BatchId, "0003", o.Batch.Farmer.OperatorId),
+        }));
+        await using (var db = f.OpenDb())
+        {
+            var crab = await db.CrabUnits.SingleAsync(c => c.CrabCode == codes[0]);
+            var box = await db.BoxAssignments.SingleAsync(a => a.CrabUnitId == crab.CrabUnitId && a.LeftAt == null);
+            box.EvidenceId = null;
+            box.AssignedAt = box.AssignedAt.AddMinutes(-10);
+            await db.SaveChangesAsync();
+        }
+
+        // Gửi thiếu crabCode vẫn bị từ chối như hộp đã có cua.
+        using (var noCrab = EvidenceControllerTests.Upload(o.Batch.Code, "0003", EvidenceImages.Noise(916001)))
+        {
+            noCrab.Add(new StringContent("Boxed"), "slotEventType");
+            Assert.Equal("evidence.box_not_free", await Br15Fixture.ErrorCode(await o.Farmer.PostAsync("/api/evidence", noCrab)));
+        }
+
+        // Gửi sai crabCode cũng bị từ chối.
+        using (var wrongCrab = EvidenceControllerTests.Upload(o.Batch.Code, "0003", EvidenceImages.Noise(916002)))
+        {
+            wrongCrab.Add(new StringContent("Boxed"), "slotEventType");
+            wrongCrab.Add(new StringContent(codes[1]), "crabCode");
+            Assert.Equal("evidence.box_not_free", await Br15Fixture.ErrorCode(await o.Farmer.PostAsync("/api/evidence", wrongCrab)));
+        }
+
+        // Gửi đúng crabCode đang ở hộp 0003 và thiếu ảnh -> cho phép tải lên & xác nhận bổ sung ảnh thả.
+        long uploadedId;
+        using (var supplement = EvidenceControllerTests.Upload(o.Batch.Code, "0003", EvidenceImages.Noise(916003)))
+        {
+            supplement.Add(new StringContent("Boxed"), "slotEventType");
+            supplement.Add(new StringContent(codes[0]), "crabCode");
+            var sent = await o.Farmer.PostAsync("/api/evidence", supplement);
+            Assert.Equal(System.Net.HttpStatusCode.Created, sent.StatusCode);
+            uploadedId = (await Br15Fixture.Body(sent)).GetProperty("id").GetInt64();
+        }
+        await Br15Fixture.Body(await Br15Fixture.PostJson(o.Farmer, $"/api/crab-units/{codes[0]}/stocking-photo", new
+        {
+            evidenceId = uploadedId,
+        }));
+
+        await using (var db = f.OpenDb())
+        {
+            var crab = await db.CrabUnits.SingleAsync(c => c.CrabCode == codes[0]);
+            var box = await db.BoxAssignments.SingleAsync(a => a.CrabUnitId == crab.CrabUnitId && a.LeftAt == null);
+            Assert.Equal(uploadedId, box.EvidenceId);
+            var ev = await db.Evidences.SingleAsync(e => e.EvidenceRecordId == uploadedId);
+            Assert.Equal(crab.CrabUnitId, ev.CrabUnitId);
+            Assert.Equal("Stocking", ev.EvidenceKind);
+        }
+
+        // Sau khi đã có ảnh thả được xác nhận, upload lại Boxed cho hộp 0003 vẫn bị chặn.
+        using (var alreadyConfirmed = EvidenceControllerTests.Upload(o.Batch.Code, "0003", EvidenceImages.Noise(916004)))
+        {
+            alreadyConfirmed.Add(new StringContent("Boxed"), "slotEventType");
+            alreadyConfirmed.Add(new StringContent(codes[0]), "crabCode");
+            Assert.Equal("evidence.box_not_free", await Br15Fixture.ErrorCode(await o.Farmer.PostAsync("/api/evidence", alreadyConfirmed)));
+        }
+    }
+
+    [Fact]
     public async Task Death_needs_photo_frees_the_box_and_restock_replaces_only_that_crab()
     {
         var (o, supplier) = await OpenBatchAsync();
