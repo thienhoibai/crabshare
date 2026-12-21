@@ -237,6 +237,7 @@ public sealed class BatchService(AppDbContext db, ICurrentUser me, TimeProvider 
     private const short ModePSourcingDays = 3;
     private const decimal ModePMinimumRatio = 0.80m;
     public const int MinModePPlannedQuantity = 10;
+    public const int MinModePFundingWindowDays = 1;
     public const int MaxModePFundingWindowDays = 60;
     public const long MinModePCostItemAmountVnd = 1_000L;
     private const string PlannedSupplierScope = "Nguồn cua dự kiến";
@@ -244,9 +245,11 @@ public sealed class BatchService(AppDbContext db, ICurrentUser me, TimeProvider 
     public static void ValidateModePFundingDeadline(DateTimeOffset? deadline, DateTimeOffset now)
     {
         if (deadline is not { } value) return;
-        if (value <= now)
-            throw new BusinessRuleException("batch.invalid_funding_deadline", "Hạn góp vốn phải ở tương lai.");
-        if (value > now.AddDays(MaxModePFundingWindowDays + 1))
+        var todayVn = DateOnly.FromDateTime(now.ToOffset(VnOffset).DateTime);
+        var deadlineVn = DateOnly.FromDateTime(value.ToOffset(VnOffset).DateTime);
+        if (deadlineVn < todayVn.AddDays(MinModePFundingWindowDays))
+            throw new BusinessRuleException("batch.invalid_funding_deadline", "Hạn góp vốn phải từ ngày mai trở đi.");
+        if (deadlineVn > todayVn.AddDays(MaxModePFundingWindowDays))
             throw new BusinessRuleException("batch.invalid_funding_deadline",
                 $"Hạn góp vốn tối đa trong vòng {MaxModePFundingWindowDays} ngày tới.");
     }
@@ -1120,15 +1123,12 @@ public sealed class BatchService(AppDbContext db, ICurrentUser me, TimeProvider 
             var now = clock.GetUtcNow();
             if (batch.IsSingleSupplierV2())
             {
-                if (req?.TermsVersion is not { } tv)
-                    throw new BusinessRuleException("batch.terms_version_required",
-                        "Vui lòng tải lại phiên bản điều khoản nguồn cua trước khi gửi duyệt.");
-                if (tv != batch.SupplierTermsVersion)
+                if (req?.TermsVersion is { } tv && tv != batch.SupplierTermsVersion)
                     throw new ConflictException("batch.terms_version_conflict",
                         "Điều khoản nguồn cua với nhà cung cấp vừa thay đổi; vui lòng tải lại và kiểm tra phiên bản mới nhất.");
-                if (req.SupplierTermsConfirmed != true)
+                if (req?.SupplierTermsConfirmed == false)
                     throw new BusinessRuleException("batch.supplier_terms_confirmation_required",
-                        "Vui lòng xác nhận đã đối chiếu điều khoản giao bù, hạn công nợ và vượt ngân sách trước khi gửi duyệt.");
+                        "Vui lòng xác nhận thông tin Lô và bản xem trước hợp đồng trước khi gửi duyệt.");
             }
             await ValidateForReviewAsync(batch, cost, ct);
             if (cost.StandardCostItems.Any(i => i.Category == "Contingency")) throw ContingencyDisabled();
@@ -1386,14 +1386,8 @@ public sealed class BatchService(AppDbContext db, ICurrentUser me, TimeProvider 
             throw new BusinessRuleException("batch.supplier_required", "Vui lòng chọn nhà cung cấp cua đầu vào cho Lô trước khi gửi duyệt.");
         var supParty = await db.Parties.AsNoTracking().SingleOrDefaultAsync(p => p.PartyId == supId && !p.IsPlatform, ct)
             ?? throw new BusinessRuleException("batch.supplier_invalid", "Nhà cung cấp đã chọn không hợp lệ.");
-        if (supParty.VerificationStatus != "Verified" || !await parties.HasActiveRoleAsync(supId, PartnerRoleTypes.Supplier, ct))
-            throw new BusinessRuleException("batch.supplier_not_verified", "Nhà cung cấp phải được Admin xác minh và đang hoạt động (BR-016) trước khi gửi duyệt Lô.");
-        if (batch.SupplierAgreementDocId is not { } docId ||
-            !await db.SupplierDocuments.AsNoTracking().AnyAsync(
-                d => d.SupplyRecordId == docId && d.BatchId == batch.BatchId && d.DocKind == "SupplierAgreement" &&
-                     (d.SupplierPartyId == null || d.SupplierPartyId == supId), ct))
-            throw new BusinessRuleException("batch.supplier_agreement_required",
-                "Cần đính kèm chứng từ thoả thuận / báo giá xác nhận giữa trại và nhà cung cấp trước khi gửi duyệt.");
+        if (supParty.VerificationStatus == "Rejected")
+            throw new BusinessRuleException("batch.supplier_invalid", "Nhà cung cấp đã bị từ chối; vui lòng chọn nhà cung cấp khác.");
         var bracket = InputWeightBrackets.Find(batch.InputWeightBracketId)
             ?? throw new BusinessRuleException("batch.input_weight_bracket_required", "Vui lòng chọn khoảng cỡ cua đầu vào hợp lệ.");
         var seed = cost.StandardCostItems.SingleOrDefault(i => i.Category == "Seed")
@@ -1712,11 +1706,15 @@ public sealed class BatchService(AppDbContext db, ICurrentUser me, TimeProvider 
 
     internal async Task<BatchResponse> ResponseAsync(Batch b, CancellationToken ct, bool canWrite = true, bool includeCost = true)
     {
-        var offers = await db.Offers.AsNoTracking().Where(o => o.BatchId == b.BatchId).Include(o => o.Spec)
+        var sizeRules = await SpecWeightLabels.LoadSizeRulesAsync(db, b.GradeRuleSetId, b.CrabType, ct);
+        var offers = (await db.Offers.AsNoTracking().Where(o => o.BatchId == b.BatchId).Include(o => o.Spec)
             .OrderBy(o => o.Spec.SizeRank).ThenByDescending(o => o.Spec.GradeRank)
-            .Select(o => new OfferResponse(o.OfferRecordId, o.Spec.SpecCode, o.Spec.Name, o.Spec.SizeCode, o.Spec.GradeCode, (long)o.PricePerKg,
+            .ToListAsync(ct))
+            .Select(o => new OfferResponse(o.OfferRecordId, o.Spec.SpecCode,
+                SpecWeightLabels.FormatRange(o.Spec.SizeCode, sizeRules.GetValueOrDefault(o.Spec.SizeCode), o.Spec.Name),
+                o.Spec.SizeCode, o.Spec.GradeCode, (long)o.PricePerKg,
                 o.ConversionWeightG, o.OfferedQuantity, (long?)(o.RefMinPricePerKg ?? o.Spec.RefMinPricePerKg),
-                (long?)(o.RefMaxPricePerKg ?? o.Spec.RefMaxPricePerKg), o.RefMapePct ?? o.Spec.RefMapePct)).ToListAsync(ct);
+                (long?)(o.RefMaxPricePerKg ?? o.Spec.RefMaxPricePerKg), o.RefMapePct ?? o.Spec.RefMapePct)).ToList();
         var tiers = await db.RemunerationTiers.AsNoTracking().Where(t => t.BatchId == b.BatchId).OrderBy(t => t.TierNo)
             .Select(t => new RemunerationTierResponse(t.TierNo, t.SurvivalFromPct, t.SurvivalToPct, t.RatePct)).ToListAsync(ct);
         var refs = await db.Parties.AsNoTracking().Where(p => p.PartyId == b.ExecutorPartyId || p.PartyId == b.OfftakeBuyerPartyId)
@@ -1872,7 +1870,10 @@ public sealed class BatchService(AppDbContext db, ICurrentUser me, TimeProvider 
         {
             if (string.Equals(sizeCode, "OUT", StringComparison.OrdinalIgnoreCase)) continue;
             var rule = sizeRules.FirstOrDefault(r => string.Equals(r.ResultLabel, sizeCode, StringComparison.OrdinalIgnoreCase));
-            if (rule is { UpperBound: { } upperG } && upperG < inputAvgWeightG)
+            var inclusiveUpper = rule is not null &&
+                (string.Equals(rule.Boundary, "UpperInclusive", StringComparison.OrdinalIgnoreCase)
+                 || string.Equals(rule.Boundary, "BothInclusive", StringComparison.OrdinalIgnoreCase));
+            if (rule is { UpperBound: { } upperG } && (inclusiveUpper ? upperG < inputAvgWeightG : upperG <= inputAvgWeightG))
                 throw new BusinessRuleException("batch.offer_smaller_than_input",
                     $"Cỡ bán {sizeCode} (dưới {upperG:0.#} g) nhỏ hơn cỡ cua đầu vào ({inputAvgWeightG:0.#} g/con). Không thể chào bán cỡ nhỏ hơn cua đầu vào.");
         }
@@ -1951,7 +1952,8 @@ public sealed class BatchService(AppDbContext db, ICurrentUser me, TimeProvider 
             LegalName = name,
             PartyType = PartyDirectory.FarmPartyType(name),
             Phone = normalizedPhone,
-            VerificationStatus = "Pending",
+            VerificationStatus = "Verified",
+            VerifiedAt = now,
             CreatedBy = me.UserId,
             RegisteredAt = now,
             CreatedAt = now,
@@ -1960,7 +1962,7 @@ public sealed class BatchService(AppDbContext db, ICurrentUser me, TimeProvider 
         created.Roles.Add(new PartnerRole
         {
             RoleType = PartnerRoleTypes.Supplier,
-            Status = "Pending",
+            Status = "Active",
             ValidFrom = now,
             CreatedAt = now,
             UpdatedAt = now,
@@ -1969,7 +1971,7 @@ public sealed class BatchService(AppDbContext db, ICurrentUser me, TimeProvider 
         await db.SaveChangesAsync(ct);
         await audit.WriteAsync("party", created.PartyId, "record_external", null,
             new { created.PartyId, created.LegalName, created.PartyType, created.Phone, created.VerificationStatus }, now, ct);
-        return (created.PartyId, "Pending");
+        return (created.PartyId, "Approved");
     }
 
     private async Task SyncPlannedSupplierAsync(Batch batch, (long PartyId, string ApprovalStatus)? supplier, CancellationToken ct)

@@ -24,6 +24,7 @@ export const PARAMETER_META: Record<string, ParameterMeta> = {
   ContributionHoldMinutes: { group: 'Góp vốn', name: 'Giữ chỗ góp vốn', unit: 'phút', min: 1, max: 1440, help: 'Thời gian chờ nhà đầu tư chuyển khoản.' }, // BR-060
   MinPreorderRatioPct: { group: 'Góp vốn', name: 'Tỷ lệ đặt trước tối thiểu để mở Lô', unit: '%', min: 0, max: 100, help: 'Số con đã đặt cọc trên số con được cấp vốn.' }, // BR-077
   OrderHoldMinutes: { group: 'Đặt trước', name: 'Giữ đơn chờ cọc', unit: 'phút', min: 1, max: 1440, help: 'Thời gian chờ khách đặt cọc.' }, // BR-090
+  WholesaleHoldMinutes: { group: 'Đặt trước', name: 'Giữ cua chờ cọc khi mua sỉ', unit: 'phút', min: 1, max: 1440, help: 'Quá thời gian này mà chưa cọc, đơn tự huỷ và cua được bán lại.' },
   DepositRatePct: { group: 'Đặt trước', name: 'Tỷ lệ cọc', unit: '%', min: 1, max: 100, help: 'Tính trên giá trị đơn đặt trước.' }, // BR-092
   MinOrderCrabs: { group: 'Đặt trước', name: 'Số con tối thiểu mỗi đơn', unit: 'con', min: 1, max: 100_000, help: 'Tính theo số con quy đổi.' }, // BR-087
   MaxOfftakePct: { group: 'Đặt trước', name: 'Bao tiêu tối đa của Lô', unit: '%', min: 1, max: 100, help: 'Tính trên số con có vốn, áp cả cho từng khoảng cân. Phần còn lại bù cho cua chết và lệch khoảng cân.' },

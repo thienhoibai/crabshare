@@ -75,7 +75,8 @@
 .op-date__head { display: flex; align-items: center; justify-content: space-between; gap: 8px; }
 .op-date__head b { font-size: 14px; font-weight: 700; color: var(--fg); }
 .op-date__nav { width: 32px; height: 32px; border-radius: 10px; display: grid; place-items: center; color: var(--muted); border: 1px solid var(--line); background: var(--input); }
-.op-date__nav:hover { color: var(--fg); border-color: color-mix(in srgb, var(--fg) 25%, transparent); }
+.op-date__nav:disabled { opacity: 0.35; cursor: not-allowed; }
+.op-date__nav:hover:not(:disabled) { color: var(--fg); border-color: color-mix(in srgb, var(--fg) 25%, transparent); }
 .op-date__grid { display: grid; grid-template-columns: repeat(7, 1fr); gap: 3px; text-align: center; }
 .op-date__weekdays { font-size: 11px; font-weight: 700; color: var(--muted); padding-bottom: 2px; }
 .op-date__day { height: 34px; border-radius: 10px; font-size: 13px; font-weight: 500; font-variant-numeric: tabular-nums; color: var(--fg); transition: background-color 0.15s, color 0.15s; }

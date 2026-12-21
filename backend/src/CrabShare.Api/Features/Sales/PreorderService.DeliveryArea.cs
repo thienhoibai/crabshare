@@ -27,6 +27,18 @@ public sealed partial class PreorderService
         return await DeliveryAreaAsync(batch, site, ct);
     }
 
+    /// <summary>Địa điểm nhận của khách sỉ: cùng điều kiện ghim bản đồ, bán kính và cam kết giao xa với đơn bao tiêu.</summary>
+    internal async Task<(PartySite Site, DeliveryAreaResponse Area)> DestinationAsync(Batch batch, long siteId, long partyId, bool acceptFreshnessRisk, CancellationToken ct)
+    {
+        var site = await DeliverySiteAsync(siteId, partyId, ct);
+        var area = await DeliveryAreaAsync(batch, site, ct);
+        ValidateDeliveryDestination(area);
+        if (area.LongDistance && !acceptFreshnessRisk)
+            throw new BusinessRuleException("preorder.freshness_risk_not_accepted",
+                $"Điểm nhận cách điểm xuất hàng {area.DistanceKm:0.#} km. Bạn cần xác nhận cam kết giao xa trước khi đặt.");
+        return (site, area);
+    }
+
     private async Task<PartySite> DeliverySiteAsync(long siteId, long partyId, CancellationToken ct)
         => await db.PartySites.SingleOrDefaultAsync(s => s.PartyRecordId == siteId && s.PartyId == partyId &&
                 s.SiteType == "DeliveryAddress" && s.Status == "Active", ct)

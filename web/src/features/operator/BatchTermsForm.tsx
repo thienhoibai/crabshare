@@ -53,6 +53,7 @@ import {
   MAX_FUNDING_WINDOW_DAYS,
   MAX_SURVIVAL_THRESHOLD_PCT,
   MIN_BASE_REMUNERATION_PCT,
+  MIN_FUNDING_WINDOW_DAYS,
   MIN_MODE_P_QUANTITY,
   MIN_SURVIVAL_THRESHOLD_PCT,
   MODE_P_MIN_VIABLE_RATIO_PCT,
@@ -318,7 +319,7 @@ export default function BatchTermsForm({
   const showSupplierNameError = supplierTouched.name || attempted ? supplierNameError : undefined
   const showSupplierPhoneError = supplierTouched.phone || attempted ? supplierPhoneError : undefined
   const today = todayIso()
-  const minFundingDate = addDaysIso(today, 1)
+  const minFundingDate = addDaysIso(today, MIN_FUNDING_WINDOW_DAYS)
   const maxFundingDate = addDaysIso(today, MAX_FUNDING_WINDOW_DAYS)
   const fundingDeadlineError = validateFundingDeadlineDate(f.fundingDeadlineDate, today)
   const showFundingDeadlineError = fundingDeadlineTouched || attempted ? fundingDeadlineError : undefined

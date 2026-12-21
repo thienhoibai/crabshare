@@ -1,7 +1,12 @@
 import { useId, useState, type ReactNode } from 'react'
 import { Info } from '../../shared/ui/icons'
-import { DateInput, Field, MoneyInput, NumberInput, OpNote, OpPanel, TextArea, formatVnd } from '../../shared/ui/console'
-import { MODE_P_MIN_VIABLE_RATIO_PCT, inputWeightBracketsForCrabType } from './rasBatchModel'
+import { DateInput, Field, MoneyInput, NumberInput, OpNote, OpPanel, TextArea, formatVnd, isoToDmy } from '../../shared/ui/console'
+import {
+  MAX_FUNDING_WINDOW_DAYS,
+  MIN_FUNDING_WINDOW_DAYS,
+  MODE_P_MIN_VIABLE_RATIO_PCT,
+  inputWeightBracketsForCrabType,
+} from './rasBatchModel'
 import { DISCOUNT_ROUND_DAYS, type CostPlanMetrics, type RasCostPlanDraft } from './costPlanLogic'
 
 export function InfoTip({
@@ -137,7 +142,7 @@ export default function CostPlanEditor({
             onBlur={() => setTouched({ ...touched, seed: true })} />
         </Field>
         <div className="bf-seed-computed">
-          <span>Tiền mua cua{metrics.totalSeedKg > 0 && ` · ${metrics.totalSeedKg.toLocaleString('vi-VN')} kg`}</span>
+          <span>Tiền mua cua{metrics.totalSeedKg > 0 && ` · ước tính ${metrics.totalSeedKg.toLocaleString('vi-VN')} kg`}</span>
           <strong>{metrics.seedAmount > 0 && !metrics.seedError ? formatVnd(metrics.seedAmount) : '—'}</strong>
         </div>
       </div>
@@ -159,7 +164,7 @@ export default function CostPlanEditor({
             {feedError && <span id="bf-feed-error" className="op-field__error">{feedError}</span>}
           </div>
           <div className="bf-seed-computed" aria-label="Tiền thức ăn máy tính">
-            <span>Tiền thức ăn{feed.kg > 0 && ` · ${feed.kg.toLocaleString('vi-VN')} kg`}</span>
+            <span>Tiền thức ăn{feed.kg > 0 && ` · ước tính ${feed.kg.toLocaleString('vi-VN')} kg`}</span>
             <strong>{feed.amount > 0 && !feed.error ? formatVnd(feed.amount) : '—'}</strong>
             {feed.kg > 0 && (
               <small>
@@ -243,7 +248,7 @@ export default function CostPlanEditor({
             <InfoTip
               align="start"
               label="Giải thích hạn góp vốn"
-              text="Đủ 100% vốn mục tiêu có thể bấm mở lô sớm. Tới hạn nếu đạt vốn tối thiểu (80%) hệ thống tự chạy lô; không đủ sẽ tự huỷ và hoàn 100% tiền."
+              text={`Chọn từ ${isoToDmy(minFundingDate)} đến ${isoToDmy(maxFundingDate)} (${MIN_FUNDING_WINDOW_DAYS}–${MAX_FUNDING_WINDOW_DAYS} ngày tới). Đủ 100% vốn mục tiêu có thể bấm mở lô sớm; tới hạn nếu đạt vốn tối thiểu (80%) hệ thống tự chạy lô, không đủ sẽ tự huỷ và hoàn 100% tiền.`}
             />
           </div>
           <DateInput
@@ -253,12 +258,16 @@ export default function CostPlanEditor({
             min={minFundingDate}
             max={maxFundingDate}
             aria-invalid={!!fundingDeadlineError}
-            aria-describedby={fundingDeadlineError ? 'bf-funding-deadline-error' : undefined}
+            aria-describedby={fundingDeadlineError ? 'bf-funding-deadline-error' : 'bf-funding-deadline-hint'}
             onChange={onFundingDeadlineChange}
           />
-          {fundingDeadlineError && (
+          {fundingDeadlineError ? (
             <span id="bf-funding-deadline-error" className="op-field__error">
               {fundingDeadlineError}
+            </span>
+          ) : (
+            <span id="bf-funding-deadline-hint" className="op-field__hint">
+              Từ {isoToDmy(minFundingDate)} đến {isoToDmy(maxFundingDate)} ({MIN_FUNDING_WINDOW_DAYS}–{MAX_FUNDING_WINDOW_DAYS} ngày tới)
             </span>
           )}
         </div>

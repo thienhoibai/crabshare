@@ -90,7 +90,7 @@ public sealed class BatchSetupValidationTests
     [Fact]
     public void ValidateOfferSizesAgainstInputWeight_blocks_smaller_sizes_and_allows_growth_sizes()
     {
-        // Cua thịt đầu vào 350–450g (avg 400g): không thể bán M (<300g) hay L (<350g); XL (350–<400g) và XXL (>=400g) hợp lệ.
+        // Cua thịt đầu vào 350–450g (avg 400g): không thể bán M (<300g), L (<350g) hay XL (350–<400g); XXL (>=400g) hợp lệ.
         var exM = Assert.Throws<BusinessRuleException>(() =>
             BatchService.ValidateOfferSizesAgainstInputWeight(400m, [("M", "Cua thịt · Size M")], FatteningRules));
         Assert.Equal("batch.offer_smaller_than_input", exM.Code);
@@ -99,7 +99,17 @@ public sealed class BatchSetupValidationTests
             BatchService.ValidateOfferSizesAgainstInputWeight(400m, [("L", "Cua thịt · Size L")], FatteningRules));
         Assert.Equal("batch.offer_smaller_than_input", exL.Code);
 
-        BatchService.ValidateOfferSizesAgainstInputWeight(400m, [("XL", "Cua thịt · Size XL"), ("XXL", "Cua thịt · Size XXL")], FatteningRules);
+        var exXL = Assert.Throws<BusinessRuleException>(() =>
+            BatchService.ValidateOfferSizesAgainstInputWeight(400m, [("XL", "Cua thịt · Size XL")], FatteningRules));
+        Assert.Equal("batch.offer_smaller_than_input", exXL.Code);
+
+        BatchService.ValidateOfferSizesAgainstInputWeight(400m, [("XXL", "Cua thịt · Size XXL")], FatteningRules);
+
+        // Cua thịt đầu vào 250–350g (avg 300g): M (250–<300g) bị chặn vì cận trên độc quyền <= 300g; L, XL, XXL hợp lệ.
+        var exFatM300 = Assert.Throws<BusinessRuleException>(() =>
+            BatchService.ValidateOfferSizesAgainstInputWeight(300m, [("M", "Cua thịt · Size M")], FatteningRules));
+        Assert.Equal("batch.offer_smaller_than_input", exFatM300.Code);
+        BatchService.ValidateOfferSizesAgainstInputWeight(300m, [("L", "L"), ("XL", "XL"), ("XXL", "XXL")], FatteningRules);
 
         // Cua thịt đầu vào 200–250g (avg 225g): bán được M, L, XL.
         BatchService.ValidateOfferSizesAgainstInputWeight(225m, [("M", "M"), ("L", "L"), ("XL", "XL")], FatteningRules);
@@ -126,17 +136,22 @@ public sealed class BatchSetupValidationTests
     [Fact]
     public void ValidateModePFundingDeadline_accepts_future_window_and_rejects_past_or_too_far()
     {
-        var now = new DateTimeOffset(2026, 12, 16, 7, 0, 0, TimeSpan.Zero);
+        var now = new DateTimeOffset(2026, 12, 16, 7, 0, 0, TimeSpan.Zero); // 14:00 ngày 16/12/2026 (UTC+7)
         BatchService.ValidateModePFundingDeadline(null, now);
+        BatchService.ValidateModePFundingDeadline(now.AddDays(BatchService.MinModePFundingWindowDays), now);
         BatchService.ValidateModePFundingDeadline(now.AddDays(7), now);
         BatchService.ValidateModePFundingDeadline(now.AddDays(BatchService.MaxModePFundingWindowDays), now);
+
+        var exSameDay = Assert.Throws<BusinessRuleException>(() =>
+            BatchService.ValidateModePFundingDeadline(new DateTimeOffset(2026, 12, 16, 23, 59, 0, TimeSpan.FromHours(7)), now));
+        Assert.Equal("batch.invalid_funding_deadline", exSameDay.Code);
 
         var exPast = Assert.Throws<BusinessRuleException>(() =>
             BatchService.ValidateModePFundingDeadline(now.AddMinutes(-1), now));
         Assert.Equal("batch.invalid_funding_deadline", exPast.Code);
 
         var exFar = Assert.Throws<BusinessRuleException>(() =>
-            BatchService.ValidateModePFundingDeadline(now.AddDays(BatchService.MaxModePFundingWindowDays + 2), now));
+            BatchService.ValidateModePFundingDeadline(now.AddDays(BatchService.MaxModePFundingWindowDays + 1), now));
         Assert.Equal("batch.invalid_funding_deadline", exFar.Code);
     }
 

@@ -1,14 +1,12 @@
-import { lazy, Suspense, useEffect, useState } from 'react'
+import { useEffect, useState } from 'react'
 import { Link, useLocation } from 'react-router'
-import { MapPin } from '../../shared/ui/icons'
-import type { DeliveryAreaResponse, PartySiteResponse } from '../../shared/api/api.gen'
-import { Money, OpBadge, OpBtn, OpEmpty, OpHeading, OpLoading, OpNote, OpPanel, QueryView, formatDate, useGet, useSend } from '../../shared/ui/console'
+import type { PartySiteResponse, WholesaleLot } from '../../shared/api/api.gen'
+import { Money, OpBadge, OpBtn, OpEmpty, OpHeading, OpPanel, QueryView, formatDate, useGet, useSend } from '../../shared/ui/console'
 import { PayBox, type PayStart } from './PayBox'
-import { fmtKm, orderHref } from './customerData'
-import '../../shared/party/address-pin-picker.css'
+import { orderHref } from './customerData'
+import { useDeliveryAddress } from './DeliveryAddress'
+import { WholesaleOffer } from './WholesaleOffer'
 import './resale.css'
-
-const DeliveryMap = lazy(() => import('../../shared/party/LeafletLocationMap'))
 
 type Pack = { code: string; trancheId: number; seq: number; batchCode: string; title: string; count: number; kg: number; original: number; total: number; earliestDispatchDate: string | null }
 type Receipt = { orderNo: string; sourceCode: string; status: string; total: number; address: string; pendingRefund: number; paidRefund: number; payment: PayStart; hasTranches: boolean }
@@ -22,16 +20,11 @@ function minimumTime(pack: Pack) {
 function Offer({ packages, sites }: { packages: Pack[]; sites: PartySiteResponse[] }) {
   const first = packages[0]
   const [chosen, setChosen] = useState<Record<number, string>>({})
-  const [siteId, setSiteId] = useState(sites.find(s => s.isDefault)?.siteId ?? sites[0]?.siteId)
-  const [risk, setRisk] = useState(false)
   const selected = packages.filter(p => chosen[p.trancheId] !== undefined)
   const total = selected.reduce((n, p) => n + p.total, 0)
-  const site = sites.find(s => s.siteId === siteId)
-  const area = useGet<DeliveryAreaResponse>(site && selected.length ? '/api/batches/' + encodeURIComponent(first.batchCode) + '/delivery-area' : null, { siteId })
+  const address = useDeliveryAddress({ id: first.code, batchCode: first.batchCode, sites, enabled: selected.length > 0 })
+  const { siteId, risk, allowed } = address
   const checkout = useSend<unknown, { siteId: number; expectedTotal: number; acceptFreshnessRisk: boolean; packages: Selection[] }>('post', '/api/customer/resales/' + encodeURIComponent(first.code), { onSuccess: () => setChosen({}) })
-  const position = site?.deliveryPinConfirmed && site.latitude != null && site.longitude != null
-    ? { latitude: site.latitude, longitude: site.longitude } : null
-  const allowed = position && site?.contactPhone && area.data?.hasCoordinates && !area.data.exceedsDeliveryLimit && (!area.data.longDistance || risk)
   return <section className="resale-pack" id={'package-' + first.code}>
     <h3>{first.title}</h3><small>Lô {first.batchCode}</small>
     <p><strong>Dự kiến xuất lô:</strong> {first.earliestDispatchDate ? 'từ ngày ' + formatDate(first.earliestDispatchDate) + ' · Chưa chốt giờ xe rời trại' : 'Trại chưa có lịch dự kiến'}</p>
@@ -54,29 +47,7 @@ function Offer({ packages, sites }: { packages: Pack[]; sites: PartySiteResponse
       <div className="resale-price"><OpBadge tone="ok">Giảm 20%</OpBadge><del><Money value={p.original} /></del><strong><Money value={p.total} /></strong></div>
     </div>)}
     {selected.length > 0 && <div className="resale-address">
-      <div className="resale-address__heading">
-        <label htmlFor={'site-' + first.code}><MapPin size={16} aria-hidden="true" /> Địa chỉ nhận hàng</label>
-        <Link className="op-link" to="/customer/sites">Quản lý địa chỉ nhận</Link>
-      </div>
-      <select className="op-select" id={'site-' + first.code} value={siteId ?? ''} aria-describedby={site ? 'address-' + first.code : undefined}
-        onChange={e => { setSiteId(Number(e.target.value)); setRisk(false) }}>
-        {!sites.length && <option value="">Chưa có địa chỉ nhận</option>}
-        {sites.map(s => <option key={s.siteId} value={s.siteId}>{s.name}{s.isDefault ? ' (mặc định)' : ''}
-          {sites.some(other => other.siteId !== s.siteId && other.name === s.name) ? ' — ' + s.fullAddress : ''}</option>)}
-      </select>
-      {site && <p id={'address-' + first.code}>{site.fullAddress}</p>}
-      {position && <div className="resale-address__map">
-        <Suspense fallback={<OpLoading label="Đang tải bản đồ điểm nhận…" />}>
-          <DeliveryMap label="Bản đồ điểm nhận" readOnly returnLabel="Về điểm nhận" height={245}
-            center={position} position={position} initialZoom={15} wardView={false} focusPoint={null} />
-        </Suspense>
-      </div>}
-      {site && (!position || area.data?.hasCoordinates === false) ? <p>Cần xác nhận ghim địa chỉ.</p> :
-        area.data && <p>{area.data.exceedsDeliveryLimit ? 'Địa chỉ ngoài bán kính giao.' :
-          area.data.distanceKm != null && `Cách trại ${fmtKm(area.data.distanceKm)} · Miễn phí giao hàng`}</p>}
-      {area.isError && <div role="alert"><OpNote tone="danger">Chưa kiểm tra được địa chỉ nhận.</OpNote></div>}
-      {site && !site.contactPhone && <p>Hãy bổ sung số điện thoại cho địa chỉ nhận.</p>}
-      {area.data?.longDistance && !area.data.exceedsDeliveryLimit && <label><input type="checkbox" checked={risk} onChange={e => setRisk(e.target.checked)} /> Tôi xác nhận cua có thể yếu hoặc hao hụt khi giao xa.</label>}
+      {address.element}
       <p>Giữ gói 15 phút để thanh toán đủ. Gói không nhận đổi trả do đổi ý. Nếu hàng giao sai cam kết, bạn có thể báo khi nhận.</p>
       <OpBtn disabled={!allowed || selected.some(p => chosen[p.trancheId] !== 'earliest' && (!chosen[p.trancheId] || chosen[p.trancheId] < minimumTime(p))) || checkout.isPending}
         onClick={() => siteId && checkout.mutate({ siteId, expectedTotal: total, acceptFreshnessRisk: risk, packages: selected.map(p => ({ trancheId: p.trancheId, receiveAt: chosen[p.trancheId] === 'earliest' ? null : chosen[p.trancheId] + ':00+07:00' })) })}>Giữ gói và thanh toán · <Money value={total} /></OpBtn>
@@ -98,6 +69,7 @@ function Purchase({ receipt: r, available }: { receipt: Receipt; available: bool
 export default function ResalePage() {
   const { hash } = useLocation()
   const packs = useGet<Pack[]>('/api/customer/resales', undefined, { refetchInterval: 10000 })
+  const lots = useGet<WholesaleLot[]>('/api/wholesale', undefined, { refetchInterval: 10000 })
   const receipts = useGet<Receipt[]>('/api/customer/resales/mine', undefined, { refetchInterval: 5000 })
   const sites = useGet<PartySiteResponse[]>('/api/me/sites', { siteType: 'DeliveryAddress' })
   const receiptsReady = receipts.isSuccess
@@ -106,7 +78,10 @@ export default function ResalePage() {
       document.getElementById(hash.replace(/^#don-/, '#order-').slice(1))?.scrollIntoView({ block: 'start' })
     }
   }, [hash, receiptsReady])
-  return <><OpHeading title="Mua trực tiếp" /><OpPanel title="Gói cua bán lại">
+  return <><OpHeading title="Mua trực tiếp" /><OpPanel title="Cua sỉ theo Lô">
+    <QueryView query={lots}>{rows => !rows.length ? <OpEmpty title="Chưa có Lô nào còn cua để mua sỉ" /> : <QueryView query={sites}>{addresses =>
+      rows.map(lot => <WholesaleOffer key={lot.batchCode} lot={lot} sites={addresses.filter(s => s.status === 'Active')} />)}</QueryView>}</QueryView>
+  </OpPanel><OpPanel title="Gói cua bán lại">
     <QueryView query={packs}>{rows => !rows.length ? <OpEmpty title="Chưa có gói cua sẵn sàng để mua" /> : <QueryView query={sites}>{addresses =>
       [...new Set(rows.map(p => p.code))].map(code => <Offer key={code} packages={rows.filter(p => p.code === code)} sites={addresses.filter(s => s.status === 'Active')} />)}</QueryView>}</QueryView>
   </OpPanel>{Boolean(receipts.data?.length) && <OpPanel title="Đơn mua trực tiếp của bạn">{receipts.data?.map(r =>

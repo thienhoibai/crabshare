@@ -115,6 +115,7 @@ export const ordersPage = (items: PreorderResponse[]): PagedResultOfPreorderResp
 export function mockCustomer(api: Api) {
   mockPublic(api)
   api.get('/api/me/sites', sites)
+  api.get('/api/wholesale', [])
   api.get(/\/api\/batches\/[^/]+\/delivery-area/, {
     distanceKm: 12.5,
     deliveryRadiusKm: 200,

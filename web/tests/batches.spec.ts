@@ -53,12 +53,11 @@ test('tạo lô nuôi bằng giá một kg thức ăn, giá theo cỡ và tỷ l
   await page.goto(NEW_URL)
   await expect(page.getByRole('heading', { name: 'Tạo lô nuôi', level: 1 })).toBeVisible({ timeout: 20_000 })
 
-  // Luồng 3 bước: Bước 1 Thiết lập & Dự toán đang chọn, Bước 2 và Bước 3 đang khoá.
+  // Luồng 2 bước: Bước 1 Thiết lập & Dự toán đang chọn, Bước 2 đang khoá.
   const steps = page.getByRole('navigation', { name: 'Các bước soạn Lô' })
-  await expect(steps.getByRole('button')).toHaveCount(3)
+  await expect(steps.getByRole('button')).toHaveCount(2)
   await expect(steps.getByRole('button', { name: '1. Thiết lập & Dự toán' })).toHaveAttribute('aria-current', 'step')
-  await expect(steps.getByRole('button', { name: '2. Kế hoạch vốn & Giải ngân' })).toBeDisabled()
-  await expect(steps.getByRole('button', { name: '3. Xem trước & Gửi duyệt' })).toBeDisabled()
+  await expect(steps.getByRole('button', { name: '2. Xem lại & Gửi duyệt' })).toBeDisabled()
 
   // Có combobox Loại cua gọn (3 lựa chọn Cua thịt / Cua gạch / Cua cốm), không còn 3 thẻ radiogroup cồng kềnh.
   const crabTypeSelect = page.getByRole('combobox', { name: 'Loại cua' })
@@ -163,20 +162,28 @@ test('tạo lô nuôi bằng giá một kg thức ăn, giá theo cỡ và tỷ l
   const capitalSummary = page.getByLabel('Dự kiến vốn gọi của lô')
   await expect(capitalSummary).toContainText(new RegExp(vndPattern(3_812_800)))
   await expect(capitalSummary).toContainText(new RegExp(vndPattern(4_766_000)))
-  // Hạn góp vốn: chặn ngày hôm nay, cho chọn ngày trong tương lai (vd: 10 ngày tới).
+  // Nhãn khối lượng có chữ "ước tính".
+  await expect(page.getByText(/Tiền mua cua · ước tính 9 kg/)).toBeVisible()
+  await expect(page.getByLabel('Tiền thức ăn máy tính')).toContainText(/ước tính 20,2 kg/)
+  // Hạn góp vốn: chặn ngày hôm nay và quá 60 ngày, cho chọn ngày trong tương lai (vd: 10 ngày tới).
   const fundingDeadline = page.getByRole('textbox', { name: 'Hạn góp vốn' })
   await fundingDeadline.fill(toDmy(dateFromNow(0)))
-  await expect(page.getByText('Hạn góp vốn phải từ ngày mai trở đi.')).toBeVisible()
+  await expect(page.getByText(/Hạn góp vốn phải từ ngày mai trở đi\./)).toBeVisible()
+  await fundingDeadline.fill(toDmy(dateFromNow(61)))
+  await expect(page.getByText(/Hạn góp vốn tối đa trong vòng 60 ngày tới/)).toBeVisible()
   const chosenDeadlineDate = dateFromNow(10)
   await fundingDeadline.fill(toDmy(chosenDeadlineDate))
-  await expect(page.getByText('Hạn góp vốn phải từ ngày mai trở đi.')).toHaveCount(0)
-  // Chỉ hiện khoảng gam (bỏ chữ size S/M/L/XL/XXL); đầu vào 350–450g khoá mức 250–<300g và 300–<350g, giữ 350–<400g và >=400g.
+  await expect(page.getByText(/Hạn góp vốn phải từ ngày mai trở đi\./)).toHaveCount(0)
+  await expect(page.getByText(/Hạn góp vốn tối đa trong vòng 60 ngày tới/)).toHaveCount(0)
+  // Chỉ hiện khoảng gam (bỏ chữ size S/M/L/XL/XXL); đầu vào 350–450g khoá mức 250–<300g, 300–<350g và 350–<400g; đầu vào 250–350g khoá 250–<300g.
   await bracketGroup.getByRole('radio', { name: '350 – 450g' }).check()
   await expect(page.getByLabel('Giá bán mức Từ 250 đến dưới 300 g')).toBeDisabled()
   await expect(page.getByLabel('Giá bán mức Từ 300 đến dưới 350 g')).toBeDisabled()
-  await expect(page.getByLabel('Giá bán mức Từ 350 đến dưới 400 g')).toBeEnabled()
+  await expect(page.getByLabel('Giá bán mức Từ 350 đến dưới 400 g')).toBeDisabled()
   await expect(page.getByLabel('Giá bán mức Từ 400 g trở lên')).toBeEnabled()
   await bracketGroup.getByRole('radio', { name: '250 – 350g' }).check()
+  await expect(page.getByLabel('Giá bán mức Từ 250 đến dưới 300 g')).toBeDisabled()
+  await expect(page.getByLabel('Giá bán mức Từ 300 đến dưới 350 g')).toBeEnabled()
   await expect(feed).toHaveValue('30.000')
   await expect(utilities).toHaveValue('1.280.000')
   await bracketGroup.getByRole('radio', { name: '200 – 250g' }).check()
@@ -291,9 +298,9 @@ test('tạo lô nuôi bằng giá một kg thức ăn, giá theo cỡ và tỷ l
   }
   expect(api.sent('PUT', `/api/batches/${created.batchCode}/cost-plan`).map((c) => c.body)).toEqual([expectedCostBody])
 
-  await expect(page).toHaveURL(new RegExp(`/operator/batches/${created.batchCode}/edit\\?step=disbursement$`))
+  await expect(page).toHaveURL(new RegExp(`/operator/batches/${created.batchCode}/edit\\?step=review$`))
   await expect(page.getByRole('heading', { name: created.title, level: 1 })).toBeVisible()
-  await expect(page.getByRole('navigation', { name: 'Các bước soạn Lô' }).getByRole('button', { name: '2. Kế hoạch vốn & Giải ngân' })).toHaveAttribute('aria-current', 'step')
+  await expect(page.getByRole('navigation', { name: 'Các bước soạn Lô' }).getByRole('button', { name: '2. Xem lại & Gửi duyệt' })).toHaveAttribute('aria-current', 'step')
 })
 
 test('sửa Lô nháp cũ: tham số ?buoc=chi-phi và ?buoc=gia-ban tự về Bước 1, giữ nguyên crabType cũ ở nền và lưu sang Bước 2', async ({ page, api }) => {
@@ -326,20 +333,40 @@ test('sửa Lô nháp cũ: tham số ?buoc=chi-phi và ?buoc=gia-ban tự về B
     settlementBasis: 'StandardCost',
   })
   expect(api.sent('PUT', `/api/batches/${DRAFT}/cost-plan`)).toHaveLength(1)
-  await expect(page).toHaveURL(/\?step=disbursement$/)
+  await expect(page).toHaveURL(/\?step=review$/)
 })
 
-test('kế hoạch vốn hiện số kg, giá một kg thức ăn và mốc so sánh với các lô đã duyệt', async ({ page, api }) => {
+test('kế hoạch vốn hiện số kg, giá một kg thức ăn và mốc so sánh với các lô đã duyệt (link cũ ?step=disbursement tự về bước xem lại)', async ({ page, api }) => {
   const feedPlan = {
     quantityKg: 58.3, unitPriceVnd: 30_000, perCrabPerDayVnd: 473, dailyPct: 7, fundedDays: 37, investorSaleDays: 7,
     peerMedianPriceVnd: 31_000, peerBatchCount: 6,
   }
-  api.get(`/api/operators/me/batches/${DRAFT}`, { ...batchDraft, capitalPlanSummary: { sourcingPlans: [], feedPlan } })
+  const capitalPlanSummary = {
+    policyId: 1,
+    minPlannedQuantity: 480,
+    plannedQuantity: 600,
+    seedPayoutMode: 'CreditReimburseOperator',
+    opsM1SharePct: 50,
+    contingencyAmountVnd: 0,
+    targetScenario: { crabs: 600, totalCapital: 180_000_000, seedAmount: 140_000_000, feedAmount: 20_000_000, utilitiesAmount: 20_000_000, contingencyAmount: 0, costPerCrab: 300_000 },
+    minViableScenario: { crabs: 480, totalCapital: 144_000_000, seedAmount: 112_000_000, feedAmount: 16_000_000, utilitiesAmount: 16_000_000, contingencyAmount: 0, costPerCrab: 300_000 },
+    disbursementRules: [],
+    sourcingPlans: [],
+    warnings: [],
+    offtakeDepositRule: '',
+    operatorSkinInGameNote: '',
+    feedPlan,
+  }
+  api.get(`/api/operators/me/batches/${DRAFT}`, { ...batchDraft, capitalPlanSummary })
   await page.goto(`${EDIT_URL}?step=disbursement`)
+  await expect(page.getByRole('navigation', { name: 'Các bước soạn Lô' }).getByRole('button', { name: '2. Xem lại & Gửi duyệt' })).toHaveAttribute('aria-current', 'step', { timeout: 15_000 })
+  await expect(page.getByRole('group', { name: 'Chọn kịch bản quy mô vốn' })).toContainText(/Tối thiểu 80%/)
+  await expect(page.getByRole('group', { name: 'Chọn kịch bản quy mô vốn' })).toContainText(/Tối đa 100%/)
   const feed = page.locator('.cps-feed')
-  await expect(feed).toContainText(/58,3 kg × 30\.000\sđ\/kg, khoảng 473\sđ\/con\/ngày/, { timeout: 15_000 })
-  await expect(feed).toContainText('7% khối lượng cua mỗi ngày trong 37 ngày, gồm 7 ngày bán đầu')
-  await expect(feed).toContainText(/giá giữa của 6 lô đã duyệt là 31\.000\sđ\/kg/)
+  await expect(feed).toContainText(/58,3 kg × 30\.000\sđ\/kg/)
+  await expect(feed).toContainText(/473\sđ\/con\/ngày/)
+  await expect(feed).toContainText(/7%\/ngày × 37 ngày/)
+  await expect(feed).toContainText(/trung vị 31\.000\sđ\/kg/)
 })
 
 test('Bước 2 chặn cứng khi thiếu hoặc chưa xác minh Tài khoản nhận tiền (Bên A) và dẫn tới /operator/payout-account', async ({ page, api }) => {
@@ -352,18 +379,18 @@ test('Bước 2 chặn cứng khi thiếu hoặc chưa xác minh Tài khoản nh
   await page.goto(`${EDIT_URL}?step=review`)
   const checklist = panel(page, 'Kiểm tra trước khi gửi').getByRole('listitem')
   await expect(checklist.first()).toContainText('Tài khoản nhận tiền (Bên A)', { timeout: 15_000 })
-  await expect(checklist.first()).toContainText('Chưa khai hoặc chưa xác minh khớp tên hộ nuôi')
+  await expect(checklist.first()).toContainText('Chưa khai hoặc chưa khớp tên hộ nuôi')
 
   const cta = page.getByRole('link', { name: 'Khai tài khoản nhận tiền ngay →' })
   await expect(cta).toBeVisible()
   await expect(cta).toHaveAttribute('href', '/operator/payout-account')
 
-  await expect(page.getByLabel('Tôi xác nhận thông tin Lô và bản xem trước hợp đồng là chính xác')).toBeDisabled()
+  await expect(page.getByLabel('Tôi xác nhận thông tin Lô và hợp đồng xem trước là chính xác (khoá khi Admin duyệt).')).toBeDisabled()
   await expect(page.getByRole('button', { name: 'Gửi Admin duyệt' })).toBeDisabled()
   expect(api.writes()).toEqual([])
 })
 
-test('gửi Lô nháp cho Admin duyệt sau khi Tài khoản nhận tiền Bên A đã Active + Matched và đủ năm điều kiện', async ({ page, api }) => {
+test('gửi Lô nháp cho Admin duyệt sau khi Tài khoản nhận tiền Bên A đã Active + Matched và đủ điều kiện', async ({ page, api }) => {
   let current: BatchResponse = batchDraft
   api.get(`/api/operators/me/batches/${DRAFT}`, () => current)
   api.post(`/api/batches/${DRAFT}/submit`, () => {
@@ -371,16 +398,15 @@ test('gửi Lô nháp cho Admin duyệt sau khi Tài khoản nhận tiền Bên 
     return current
   })
   await page.goto(`${EDIT_URL}?step=review`)
-  await expect(panel(page, 'Kiểm tra trước khi gửi').getByRole('listitem')).toHaveText([
+  const checksToggle = page.locator('.bf-checks-collapse summary')
+  await expect(checksToggle).toContainText('Đủ điều kiện gửi duyệt (4/4)', { timeout: 15_000 })
+  await checksToggle.click()
+  await expect(page.locator('.bf-checks-collapse').getByRole('listitem')).toHaveText([
     /Tài khoản nhận tiền \(Bên A\).*VCB · 0071000999888/,
-    /Kế hoạch nuôi RAS.*600 con · nuôi 30 ngày/,
-    /Nhà cung cấp cua đầu vào.*Vựa cua Năm Căn.*đã xác minh/,
-    /Chứng từ thoả thuận vựa.*Đã đính kèm/,
-    new RegExp(`Giá bán sỉ.*2 cỡ thương phẩm · giá sàn ${vndPattern(380_000)}\\/kg`),
-    /Dự toán chi phí.*3 khoản chi/,
-    /Kế hoạch sử dụng vốn & giải ngân.*2 mốc giải ngân theo tiến độ/,
-    new RegExp(`Điều kiện mở lô.*${vndPattern(150_000_000)}.*${vndPattern(180_000_000)}`),
-  ], { timeout: 15_000 })
+    /Kế hoạch nuôi RAS.*600 con · 30 ngày/,
+    new RegExp(`Giá bán sỉ.*2 khoảng cân · sàn ${vndPattern(380_000)}\\/kg`),
+    new RegExp(`Dự toán & mở lô.*${vndPattern(150_000_000)}.*${vndPattern(180_000_000)}`),
+  ])
 
   await page.getByRole('tab', { name: 'Hợp đồng điện tử' }).click()
   const preview = page.getByRole('region', { name: 'Bản xem trước hợp đồng điện tử' })
@@ -393,7 +419,7 @@ test('gửi Lô nháp cho Admin duyệt sau khi Tài khoản nhận tiền Bên 
   // Chưa tích xác nhận thì nút Gửi Admin duyệt vẫn bị khoá.
   const submitBtn = page.getByRole('button', { name: 'Gửi Admin duyệt' })
   await expect(submitBtn).toBeDisabled()
-  await page.getByLabel('Tôi xác nhận thông tin Lô và bản xem trước hợp đồng là chính xác').check()
+  await page.getByLabel('Tôi xác nhận thông tin Lô và hợp đồng xem trước là chính xác (khoá khi Admin duyệt).').check()
   await expect(submitBtn).toBeEnabled()
 
   await submitBtn.click()
@@ -455,7 +481,7 @@ test('xem trước hợp đồng điện tử ở bước gửi duyệt: tô sá
 test('chưa lưu chi phí thì chưa gửi duyệt được và không tải bản xem trước hợp đồng', async ({ page, api }) => {
   api.get(`/api/operators/me/batches/${DRAFT}`, batchOf({ ...batchDraft, costPlan: null }))
   await page.goto(`${EDIT_URL}?step=review`)
-  await expect(panel(page, 'Kiểm tra trước khi gửi').getByRole('listitem').filter({ hasText: 'Dự toán chi phí' })).toHaveText(/Dự toán chi phí.*Cần lưu lại ở bước 1/, { timeout: 15_000 })
+  await expect(panel(page, 'Kiểm tra trước khi gửi').getByRole('listitem').filter({ hasText: 'Dự toán & mở lô' })).toHaveText(/Dự toán & mở lô.*Cần lưu lại ở bước 1/, { timeout: 15_000 })
   await page.getByRole('tab', { name: 'Hợp đồng điện tử' }).click()
   await expect(page.getByText('Chưa có bản xem trước hợp đồng')).toBeVisible()
   await expect(page.getByRole('button', { name: 'Gửi Admin duyệt' })).toBeDisabled()

@@ -44,7 +44,7 @@ function OrderRow({ order }: { order: PreorderResponse }) {
           {order.deliveryAddress && <small><span>Giao tới</span> {order.deliveryAddress}</small>}
           <div className="customer-order-row__state">
             {customStatus ? <OpBadge tone={direct && order.status === 'Confirmed' ? 'info' : 'mute'}>{status}</OpBadge> : <StatusBadge kind="order" value={order.status} />}
-            <small>{direct ? 'Mua trực tiếp' : 'Bao tiêu'} · Mã đơn {order.orderNo}</small>
+            <small>{direct ? 'Mua trực tiếp' : order.isWholesale ? 'Mua sỉ' : 'Bao tiêu'} · Mã đơn {order.orderNo}</small>
           </div>
         </div>
         <dl className="customer-order-row__facts">

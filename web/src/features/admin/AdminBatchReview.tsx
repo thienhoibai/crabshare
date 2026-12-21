@@ -120,8 +120,6 @@ export default function AdminBatchReview({ detail }: { detail: AdminBatch }) {
     b.offers.length === 0 && 'chào giá',
     !isP && !b.offtakeBuyer && 'bên cam kết thu mua',
     isSingleSupplierV2 && !st?.supplierPartyId && 'nhà cung cấp cua đầu vào',
-    isSingleSupplierV2 && !!st?.supplierPartyId && (st.supplierVerificationStatus !== 'Verified' || !st.supplierRoleActive) && 'xác minh nhà cung cấp',
-    isSingleSupplierV2 && !st?.agreementDocId && 'chứng từ thoả thuận nhà cung cấp',
   ].filter((m): m is string => !!m)
   const priceExpiresBeforeReceipt = isSingleSupplierV2 && !!st?.priceValidUntil && !!effectiveReceiptDay && st.priceValidUntil < effectiveReceiptDay
 
