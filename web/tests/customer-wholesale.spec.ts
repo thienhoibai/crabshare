@@ -15,8 +15,8 @@ const wholesaleLot: WholesaleLot = {
   holdMinutes: 120,
   earliestReceiveAt: new Date(Date.now() + 6 * 3600_000).toISOString(),
   items: [
-    { specCode: 'RC-M-G1', specName: 'Cua gạch M đạt', size: 'M', isGrade2: false, available: 15, averageWeightG: 320, pricePerKg: 625_000 },
-    { specCode: 'RC-M-BELOW', specName: 'Cua gạch M loại 2', size: 'M', isGrade2: true, available: 3, averageWeightG: 300, pricePerKg: 500_000 },
+    { specCode: 'RC-M-G1', specName: 'Cua gạch size M có gạch', size: 'M', isGrade2: false, available: 15, averageWeightG: 320, pricePerKg: 625_000 },
+    { specCode: 'RC-M-BELOW', specName: 'Cua gạch size M · Loại 2', size: 'M', isGrade2: true, available: 3, averageWeightG: 300, pricePerKg: 500_000 },
   ],
 }
 const secondLot: WholesaleLot = {
@@ -24,7 +24,7 @@ const secondLot: WholesaleLot = {
   batchCode: 'CS-2612-WF6',
   title: 'Cua gạch Năm Căn WF6',
   available: 30,
-  items: [{ specCode: 'RC-L-G1', specName: 'Cua gạch L đạt', size: 'L', isGrade2: false, available: 30, averageWeightG: 350, pricePerKg: 640_000 }],
+  items: [{ specCode: 'RC-L-G1', specName: 'Cua gạch size L có gạch', size: 'L', isGrade2: false, available: 30, averageWeightG: 350, pricePerKg: 640_000 }],
 }
 const CHECKOUT = '/customer/direct-sales/wholesale/CS-2612-WF4?lines=RC-M-G1:15,RC-M-BELOW:3'
 
@@ -33,6 +33,10 @@ test.beforeEach(async ({ page, api }) => {
   api.get('/api/customer/resales', [])
   api.get('/api/customer/resales/mine', [])
   api.get('/api/wholesale', [wholesaleLot])
+  api.get('/api/specs', [
+    { specCode: 'RC-M-G1', sizeCode: 'M', weightFromG: 300, weightToG: 350, weightBoundary: 'LowerInclusive' },
+    { specCode: 'RC-L-G1', sizeCode: 'L', weightFromG: 350, weightToG: 400, weightBoundary: 'LowerInclusive' },
+  ])
   await noDevReload(page)
   await signIn(page, 'Customer')
 })
@@ -45,11 +49,15 @@ test('danh sách: mỗi Lô là một thẻ riêng, chỉ chọn số con; chặ
   await expect(page.getByRole('region', { name: 'Lô CS-2612-WF6' })).toBeVisible()
   await expect(lot.getByRole('heading', { name: wholesaleLot.title })).toBeVisible()
   await expect(lot.getByText('Loại 2', { exact: true })).toBeVisible()
+  // Khách chỉ thấy khoảng cân, không thấy chữ cỡ M/L/XL.
+  await expect(lot.getByText('Cua gạch 300–<350 g có gạch')).toBeVisible()
+  await expect(page.getByRole('region', { name: 'Lô CS-2612-WF6' }).getByText('Cua gạch 350–<400 g có gạch')).toBeVisible()
+  await expect(page.getByText(/size [MLX]/i)).toHaveCount(0)
   // Nơi nhận, giờ nhận chưa xuất hiện ở trang danh sách.
   await expect(page.getByLabel('Ngày nhận')).toHaveCount(0)
   await expect(page.getByLabel('Địa chỉ nhận hàng', { exact: true })).toHaveCount(0)
 
-  await lot.getByLabel('Số con Cua gạch M đạt').fill('15')
+  await lot.getByLabel('Số con Cua gạch 300–<350 g có gạch').fill('15')
   await expect(lot.getByRole('alert')).toContainText('để lại 3 con lẻ không bán được')
   await expect(lot.getByRole('alert')).toContainText('Bạn cần mua hết 18 con')
   await expect(lot.getByRole('button', { name: /Tiếp tục/ })).toBeDisabled()

@@ -6,12 +6,15 @@ import type { PartySiteResponse, PreorderResponse, WholesaleLot, WholesaleOrderR
 import { Money, OpBadge, OpBtn, OpEmpty, OpHeading, OpNote, OpPanel, QueryView, formatDateTime, formatVnd, useGet, useSend } from '../../shared/ui/console'
 import { orderHref } from './customerData'
 import { useDeliveryAddress } from './DeliveryAddress'
-import { parseWholesaleLines, quantityProblem, type WholesaleChoice } from './wholesaleQuantity'
+import { useSizeName } from '../../shared/api/useSizeName'
+import { parseWholesaleLines, quantityProblem, wholesaleItemName, type WholesaleChoice } from './wholesaleQuantity'
 import { HOURS, MINUTES, holdText, pad, vietnamIso, vietnamMs, vietnamParts, type ReceiveParts } from './wholesaleTime'
 import './resale.css'
 
 function Checkout({ lot, wanted, sites }: { lot: WholesaleLot; wanted: WholesaleChoice[]; sites: PartySiteResponse[] }) {
   const navigate = useNavigate()
+  const sizeName = useSizeName(lot.crabType)
+  const nameOf = (item: WholesaleLot['items'][number]) => wholesaleItemName(item.specName, item.size, sizeName)
   const [receive, setReceive] = useState<ReceiveParts | null>(null)
   const known = wanted.flatMap(w => { const item = lot.items.find(i => i.specCode === w.specCode); return item ? [{ item, crabs: w.crabs }] : [] })
   const crabs = known.reduce((n, l) => n + l.crabs, 0)
@@ -19,7 +22,7 @@ function Checkout({ lot, wanted, sites }: { lot: WholesaleLot; wanted: Wholesale
   const short = known.find(l => l.crabs > l.item.available)
   const problem = !wanted.length ? 'Bạn chưa chọn số con.'
     : known.length < wanted.length ? 'Lô đã thay đổi, hãy chọn lại số con.'
-    : short ? `${short.item.specName} chỉ còn ${short.item.available} con.`
+    : short ? `${nameOf(short.item)} chỉ còn ${short.item.available} con.`
     : quantityProblem(crabs, lot.available, lot.minOrderCrabs)
   const address = useDeliveryAddress({ id: 'wholesale-' + lot.batchCode, batchCode: lot.batchCode, sites, enabled: !problem })
   const earliest = Date.parse(lot.earliestReceiveAt)
@@ -36,7 +39,7 @@ function Checkout({ lot, wanted, sites }: { lot: WholesaleLot; wanted: Wholesale
     <OpPanel title="Đơn của bạn">
       <h3>{lot.title}</h3><small>Lô {lot.batchCode}</small>
       {known.map(l => <div key={l.item.specCode} className="resale-row">
-        <div><b>{l.item.specName}</b> {l.item.isGrade2 && <OpBadge tone="warn">Loại 2</OpBadge>}
+        <div><b>{nameOf(l.item)}</b> {l.item.isGrade2 && <OpBadge tone="warn">Loại 2</OpBadge>}
           <p><small>{formatVnd(l.item.pricePerKg)}/kg · khoảng {l.item.averageWeightG} g mỗi con</small></p></div>
         <div className="resale-price"><strong>{l.crabs} con</strong></div>
       </div>)}

@@ -4,17 +4,20 @@ import { useState } from 'react'
 import { useNavigate } from 'react-router'
 import type { WholesaleLot } from '../../shared/api/api.gen'
 import { Money, OpBadge, OpBtn, OpNote, formatVnd } from '../../shared/ui/console'
-import { quantityProblem, wholesaleHref } from './wholesaleQuantity'
+import { useSizeName } from '../../shared/api/useSizeName'
+import { quantityProblem, wholesaleHref, wholesaleItemName } from './wholesaleQuantity'
 import './resale.css'
 
 export function WholesaleOffer({ lot }: { lot: WholesaleLot }) {
   const navigate = useNavigate()
+  const sizeName = useSizeName(lot.crabType)
+  const nameOf = (item: WholesaleLot['items'][number]) => wholesaleItemName(item.specName, item.size, sizeName)
   const [counts, setCounts] = useState<Record<string, number>>({})
   const lines = lot.items.map(item => ({ item, crabs: counts[item.specCode] ?? 0 })).filter(l => l.crabs > 0)
   const crabs = lines.reduce((n, l) => n + l.crabs, 0)
   const value = lines.reduce((n, l) => n + l.crabs * l.item.averageWeightG / 1000 * l.item.pricePerKg, 0)
   const short = lines.find(l => l.crabs > l.item.available)
-  const problem = short ? `${short.item.specName} chỉ còn ${short.item.available} con.` : quantityProblem(crabs, lot.available, lot.minOrderCrabs)
+  const problem = short ? `${nameOf(short.item)} chỉ còn ${short.item.available} con.` : quantityProblem(crabs, lot.available, lot.minOrderCrabs)
   const takeAll = () => setCounts(Object.fromEntries(lot.items.map(i => [i.specCode, i.available])))
 
   return <section className="resale-pack wholesale-lot" id={'wholesale-' + lot.batchCode} aria-label={`Lô ${lot.batchCode}`}>
@@ -24,11 +27,11 @@ export function WholesaleOffer({ lot }: { lot: WholesaleLot }) {
     </header>
     <p className="wholesale-lot__rule">{lot.available >= 2 * lot.minOrderCrabs ? `Mỗi đơn từ ${lot.minOrderCrabs} con` : 'Cần mua hết trong một đơn'}</p>
     {lot.items.map(item => <div key={item.specCode} className="resale-row">
-      <div><b>{item.specName}</b> {item.isGrade2 && <OpBadge tone="warn">Loại 2</OpBadge>}
+      <div><b>{nameOf(item)}</b> {item.isGrade2 && <OpBadge tone="warn">Loại 2</OpBadge>}
         <p><small>Còn {item.available} con · khoảng {item.averageWeightG} g mỗi con</small></p></div>
       <div className="resale-price"><strong>{formatVnd(item.pricePerKg)}/kg</strong>
         <label className="resale-count">Số con <input className="op-input op-input--sm" type="number" inputMode="numeric" min={0} max={item.available} step={1}
-          aria-label={`Số con ${item.specName}`} value={counts[item.specCode] || ''} placeholder="0"
+          aria-label={`Số con ${nameOf(item)}`} value={counts[item.specCode] || ''} placeholder="0"
           onChange={e => setCounts({ ...counts, [item.specCode]: Math.max(0, Math.floor(Number(e.target.value) || 0)) })} /></label></div>
     </div>)}
     <OpBtn sm variant="ghost" onClick={takeAll}>Mua hết {lot.available} con</OpBtn>
