@@ -40,9 +40,9 @@ export function defaultInputWeightBracketId(crabType?: string | null): InputWeig
 
 export const MIN_MODE_P_QUANTITY = 10
 export const MODE_P_MIN_VIABLE_RATIO_PCT = 80
-export const MIN_FUNDING_WINDOW_DAYS = 1
+export const MIN_FUNDING_WINDOW_DAYS = 7
 export const DEFAULT_FUNDING_WINDOW_DAYS = 7
-export const MAX_FUNDING_WINDOW_DAYS = 60
+export const MAX_FUNDING_WINDOW_DAYS = 14
 
 function formatIsoDmy(isoDate: string): string {
   const m = /^(\d{4})-(\d{2})-(\d{2})$/.exec(isoDate)
@@ -73,7 +73,7 @@ export function validateFundingDeadlineDate(isoDate: string, todayIso: string): 
   const minDate = addDaysIso(todayIso, MIN_FUNDING_WINDOW_DAYS)
   const maxDate = addDaysIso(todayIso, MAX_FUNDING_WINDOW_DAYS)
   if (isoDate < minDate) {
-    return `Hạn góp vốn phải từ ngày mai trở đi. Chọn từ ${formatIsoDmy(minDate)} đến ${formatIsoDmy(maxDate)}.`
+    return `Hạn góp vốn phải từ ${MIN_FUNDING_WINDOW_DAYS} ngày tới trở đi. Chọn từ ${formatIsoDmy(minDate)} đến ${formatIsoDmy(maxDate)}.`
   }
   if (isoDate > maxDate) {
     return `Hạn góp vốn tối đa trong vòng ${MAX_FUNDING_WINDOW_DAYS} ngày tới (đến ${formatIsoDmy(maxDate)}).`
