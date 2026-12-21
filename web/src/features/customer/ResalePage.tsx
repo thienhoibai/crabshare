@@ -68,6 +68,7 @@ function Purchase({ receipt: r, available }: { receipt: Receipt; available: bool
 
 export default function ResalePage() {
   const { hash } = useLocation()
+  const [activeLot, setActiveLot] = useState<string | null>(null)
   const packs = useGet<Pack[]>('/api/customer/resales', undefined, { refetchInterval: 10000 })
   const lots = useGet<WholesaleLot[]>('/api/wholesale', undefined, { refetchInterval: 10000 })
   const receipts = useGet<Receipt[]>('/api/customer/resales/mine', undefined, { refetchInterval: 5000 })
@@ -79,7 +80,7 @@ export default function ResalePage() {
     }
   }, [hash, receiptsReady])
   return <><OpHeading title="Mua trực tiếp" /><OpPanel title="Cua sỉ theo Lô">
-    <QueryView query={lots}>{rows => !rows.length ? <OpEmpty title="Chưa có Lô nào còn cua để mua sỉ" /> : rows.map(lot => <WholesaleOffer key={lot.batchCode} lot={lot} />)}</QueryView>
+    <QueryView query={lots}>{rows => !rows.length ? <OpEmpty title="Chưa có Lô nào còn cua để mua sỉ" /> : rows.map(lot => <WholesaleOffer key={lot.batchCode} lot={lot} active={activeLot} onActive={setActiveLot} />)}</QueryView>
   </OpPanel><OpPanel title="Gói cua bán lại">
     <QueryView query={packs}>{rows => !rows.length ? <OpEmpty title="Chưa có gói cua sẵn sàng để mua" /> : <QueryView query={sites}>{addresses =>
       [...new Set(rows.map(p => p.code))].map(code => <Offer key={code} packages={rows.filter(p => p.code === code)} sites={addresses.filter(s => s.status === 'Active')} />)}</QueryView>}</QueryView>
