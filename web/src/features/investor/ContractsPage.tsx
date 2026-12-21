@@ -46,7 +46,7 @@ export default function ContractsPage() {
                 {
                   key: 'act', header: '', cell: (r) => (
                     <span className="op-inline">
-                      <OpBtn variant={r.contractId === selected ? 'ink' : 'ghost'} sm onClick={() => open(r.contractId)}>{waitsForMe(r) ? 'Xem và ký' : 'Xem'}</OpBtn>
+                      <OpBtn variant={r.contractId === selected ? 'selected' : 'ghost'} sm onClick={() => open(r.contractId)}>{waitsForMe(r) ? 'Xem và ký' : 'Xem'}</OpBtn>
                       <OpBtn variant="ghost" sm aria-label={`Tải PDF hợp đồng ${r.contractNo}`} onClick={() => void openFile(`/api/contracts/${r.contractId}/file`, `${r.contractNo}.pdf`)}>
                         <Download size={15} /> PDF
                       </OpBtn>

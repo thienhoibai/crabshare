@@ -7,11 +7,11 @@
 @import './tokens.css';
 
 /* khung cuộn của bản công bố rủi ro */
-.inv-risk { display: grid; gap: var(--space-4, 16px); max-height: 420px; overflow-y: auto; padding: var(--space-4, 16px) var(--space-5, 20px); border-radius: var(--radius-lg, 18px); border: 1px solid var(--cs-line, var(--line)); background: var(--cs-input, var(--input)); font-size: 15px; line-height: 1.6; }
+.inv-risk { display: grid; gap: var(--space-4, 16px); max-height: 420px; overflow-y: auto; padding: var(--space-4, 16px) var(--space-5, 20px); border-radius: 8px; border: 1px solid var(--cs-line, var(--line)); background: var(--cs-input, var(--input)); font-size: 15px; line-height: 1.6; }
 .inv-risk:focus-visible { outline: 2px solid var(--cs-accent, var(--accent)); outline-offset: 2px; }
 .inv-risk ol { display: grid; gap: var(--space-3, 12px); padding-left: 24px; list-style: decimal; }
 .inv-risk li { padding-left: 4px; }
-.inv-risk li.is-key { padding: var(--space-3, 12px); border-radius: var(--radius-md, 12px); font-weight: 600; border: 1px solid color-mix(in srgb, var(--cs-danger, var(--danger)) 40%, transparent); background: color-mix(in srgb, var(--cs-danger, var(--danger)) 7%, var(--cs-surface, var(--surface))); }
+.inv-risk li.is-key { padding: var(--space-3, 12px); border-radius: 6px; font-weight: 600; border: 1px solid color-mix(in srgb, var(--cs-danger, var(--danger)) 40%, transparent); background: color-mix(in srgb, var(--cs-danger, var(--danger)) 7%, var(--cs-surface, var(--surface))); }
 
 /* biểu đồ chỉ số nước */
 .inv-chart { width: 100%; height: 220px; }
@@ -69,7 +69,7 @@
 .inv-contribution-tasks { display: grid; gap: var(--inv-space-sm); }
 .inv-contribution-tasks [aria-pressed="true"] { background: var(--inv-selected); border-color: var(--cs-accent, var(--accent)); }
 .inv-settlement-list { display: none; }
-.inv-settlement-card { display: grid; gap: var(--inv-space-md); padding: var(--inv-space-lg); background: var(--cs-surface, var(--surface)); border: 1px solid var(--cs-line, var(--line)); border-radius: var(--radius-xl, 24px); }
+.inv-settlement-card { display: grid; gap: var(--inv-space-md); padding: var(--inv-space-lg); background: var(--cs-surface, var(--surface)); border: 1px solid var(--cs-line, var(--line)); border-radius: 8px; }
 .inv-settlement-card header { display: flex; flex-wrap: wrap; align-items: start; justify-content: space-between; gap: var(--inv-space-sm); }
 .inv-settlement-card h2 { font-size: 18px; line-height: 1.4; }
 .inv-settlement-card header p { font-size: 13px; color: var(--cs-muted, var(--muted)); margin-top: 4px; }
