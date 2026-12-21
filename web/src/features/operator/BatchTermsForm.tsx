@@ -27,7 +27,7 @@ import {
   OpNote,
   OpPanel,
   QueryView,
-  Select,
+  SelectMenu,
   errorMessage,
   formatVnd,
   toast,
@@ -432,8 +432,11 @@ export default function BatchTermsForm({
 
   const showLegacyOilRoe = f.crabType === 'OilRoeCrab' || batch?.crabType === 'OilRoeCrab'
   const crabTypeOptions = showLegacyOilRoe
-    ? [...CA_MAU_CRAB_ARCHETYPES.map((a) => ({ value: a.value, label: a.label })), { value: 'OilRoeCrab', label: 'Cua gạch dầu' }]
-    : CA_MAU_CRAB_ARCHETYPES.map((a) => ({ value: a.value, label: a.label }))
+    ? [
+        ...CA_MAU_CRAB_ARCHETYPES.map((a) => ({ value: a.value, label: a.label, sub: a.sub })),
+        { value: 'OilRoeCrab', label: 'Cua gạch dầu', sub: 'Nuôi cua gạch dầu' },
+      ]
+    : CA_MAU_CRAB_ARCHETYPES.map((a) => ({ value: a.value, label: a.label, sub: a.sub }))
 
   const site = dispatchSites.find((s) => String(s.siteId) === f.dispatchSiteId)
     ?? dispatchSites.find((s) => s.isDefault) ?? dispatchSites[0]
@@ -467,15 +470,20 @@ export default function BatchTermsForm({
 
             {dispatchSites.length >= 2 && (
               <Field label="Trại nuôi" required>
-                <Select value={f.dispatchSiteId} onChange={(e) => set('dispatchSiteId', e.target.value)}>
-                  <option value="">Trại chính mặc định</option>
-                  {dispatchSites.map((s) => (
-                    <option key={s.siteId} value={s.siteId} disabled={s.latitude === null}>
-                      {s.name}
-                      {s.latitude === null ? ' (chưa có toạ độ)' : ''}
-                    </option>
-                  ))}
-                </Select>
+                <SelectMenu
+                  aria-label="Trại nuôi"
+                  value={f.dispatchSiteId}
+                  onChange={(v) => set('dispatchSiteId', v)}
+                  options={[
+                    { value: '', label: 'Trại chính mặc định' },
+                    ...dispatchSites.map((s) => ({
+                      value: String(s.siteId),
+                      label: s.name,
+                      sub: s.latitude === null ? 'Chưa có toạ độ' : undefined,
+                      disabled: s.latitude === null,
+                    })),
+                  ]}
+                />
               </Field>
             )}
 
@@ -490,18 +498,14 @@ export default function BatchTermsForm({
               )}
 
             <div className="bf-pair">
-              <Field label="Loại cua" required>
-                <Select
+              <Field htmlFor="bf-crab-type" label="Loại cua" required>
+                <SelectMenu
+                  id="bf-crab-type"
                   aria-label="Loại cua"
                   value={f.crabType}
-                  onChange={(e) => handleCrabTypeChange(e.target.value)}
-                >
-                  {crabTypeOptions.map((opt) => (
-                    <option key={opt.value} value={opt.value}>
-                      {opt.label}
-                    </option>
-                  ))}
-                </Select>
+                  onChange={handleCrabTypeChange}
+                  options={crabTypeOptions}
+                />
               </Field>
 
               <Field
@@ -519,59 +523,84 @@ export default function BatchTermsForm({
             </div>
 
             <div className="bf-pair bf-counts">
-              <Field
-                label="Số cua nuôi"
-                required
-                descriptionId="bf-qty-help"
-                hint={
-                  freeBoxes !== null && freeBoxes >= MIN_MODE_P_QUANTITY
-                    ? `Từ ${MIN_MODE_P_QUANTITY} đến ${maxQuantity.toLocaleString('vi-VN')} con`
-                    : `Tối thiểu ${MIN_MODE_P_QUANTITY} con`
-                }
-                error={
-                  overBoxes ? (
-                    <>
-                      Tối đa {maxQuantity.toLocaleString('vi-VN')} con cho lô này.{' '}
-                      <a className="op-link" href="/operator/boxes">
-                        Xem sơ đồ hộp →
-                      </a>
-                    </>
-                  ) : (qtyTouched || attempted) && (!f.plannedQuantity || tooFewCrabs) ? (
-                    !f.plannedQuantity
-                      ? `Nhập số cua nuôi (tối thiểu ${MIN_MODE_P_QUANTITY} con).`
-                      : `Số cua nuôi tối thiểu là ${MIN_MODE_P_QUANTITY} con cho một lô.`
-                  ) : undefined
-                }
-              >
+              <div className={`op-field ${overBoxes || ((qtyTouched || attempted) && (!f.plannedQuantity || tooFewCrabs)) ? 'is-error' : ''}`}>
+                <div className="bf-field-head">
+                  <label className="op-label" htmlFor="bf-qty">
+                    Số cua nuôi
+                    <b className="op-danger" aria-hidden="true">*</b>
+                  </label>
+                  <InfoTip
+                    align="start"
+                    label="Giải thích số cua nuôi"
+                    text={
+                      freeBoxes !== null && freeBoxes >= MIN_MODE_P_QUANTITY
+                        ? `Từ ${MIN_MODE_P_QUANTITY} đến ${maxQuantity.toLocaleString('vi-VN')} con (theo số hộp trống hiện có của trại).`
+                        : `Tối thiểu ${MIN_MODE_P_QUANTITY} con cho một lô.`
+                    }
+                  />
+                </div>
                 <NumberInput
+                  id="bf-qty"
                   min={1}
                   unit="con"
                   aria-label="Số cua nuôi"
-                  aria-describedby="bf-qty-help"
                   aria-invalid={overBoxes || ((qtyTouched || attempted) && (!f.plannedQuantity || tooFewCrabs))}
+                  aria-describedby={overBoxes || ((qtyTouched || attempted) && (!f.plannedQuantity || tooFewCrabs)) ? 'bf-qty-error' : undefined}
                   placeholder="Số lượng"
                   value={f.plannedQuantity}
                   onBlur={() => setQtyTouched(true)}
                   onChange={(v) => set('plannedQuantity', v)}
                 />
-              </Field>
+                {overBoxes ? (
+                  <span id="bf-qty-error" className="op-field__error">
+                    Tối đa {maxQuantity.toLocaleString('vi-VN')} con cho lô này.{' '}
+                    <a className="op-link" href="/operator/boxes">
+                      Xem sơ đồ hộp →
+                    </a>
+                  </span>
+                ) : (qtyTouched || attempted) && (!f.plannedQuantity || tooFewCrabs) ? (
+                  <span id="bf-qty-error" className="op-field__error">
+                    {!f.plannedQuantity
+                      ? `Nhập số cua nuôi (tối thiểu ${MIN_MODE_P_QUANTITY} con).`
+                      : `Số cua nuôi tối thiểu là ${MIN_MODE_P_QUANTITY} con cho một lô.`}
+                  </span>
+                ) : null}
+              </div>
 
-              <Field label="Số ngày nuôi" required descriptionId="bf-days-help"
-                hint={`${typeName} · ${bounds.minDays}–${bounds.maxDays} ngày`}
-                error={showDaysError ? daysError : undefined}>
+              <div className={`op-field ${showDaysError && daysError ? 'is-error' : ''}`}>
+                <div className="bf-field-head">
+                  <label className="op-label" htmlFor="bf-days">
+                    Số ngày nuôi
+                    <b className="op-danger" aria-hidden="true">*</b>
+                  </label>
+                  <InfoTip
+                    align="start"
+                    label="Giải thích số ngày nuôi"
+                    text={`${typeName} · từ ${bounds.minDays} đến ${bounds.maxDays} ngày (mặc định ${bounds.defaultDays} ngày).`}
+                  />
+                </div>
                 <span className="op-affix">
-                  <Input inputMode="numeric" aria-label="Số ngày nuôi" aria-describedby="bf-days-help"
+                  <Input
+                    id="bf-days"
+                    inputMode="numeric"
+                    aria-label="Số ngày nuôi"
                     aria-invalid={showDaysError && !!daysError}
-                    value={f.holdingDays} placeholder={String(bounds.defaultDays)}
+                    aria-describedby={showDaysError && daysError ? 'bf-days-error' : undefined}
+                    value={f.holdingDays}
+                    placeholder={String(bounds.defaultDays)}
                     onFocus={(e) => e.target.select()}
                     onBlur={() => setDaysTouched(true)}
                     onChange={(e) => {
                       setDaysTouched(false)
                       set('holdingDays', e.target.value)
-                    }} />
+                    }}
+                  />
                   <span>ngày</span>
                 </span>
-              </Field>
+                {showDaysError && daysError && (
+                  <span id="bf-days-error" className="op-field__error">{daysError}</span>
+                )}
+              </div>
             </div>
             <div className="bf-supplier">
               <div className="bf-supplier__head">
@@ -588,7 +617,7 @@ export default function BatchTermsForm({
                     aria-label="Tên nơi cung cấp cua"
                     value={f.supplierName}
                     maxLength={200}
-                    placeholder="VD: Vựa cua Rạch Gốc, HTX Năm Căn"
+                    placeholder="VD: Vựa Hải Sản Ông Giàu (Thủ Đức), Chợ đầu mối Thủ Đức"
                     aria-invalid={!!showSupplierNameError}
                     aria-describedby={showSupplierNameError ? 'bf-supplier-name-error' : undefined}
                     onBlur={() => setSupplierTouched((t) => ({ ...t, name: true }))}

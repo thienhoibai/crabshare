@@ -34,8 +34,10 @@ export function prepareOffers(
     const candidates = specs?.filter((s) => s.sizeCode === size) ?? []
     const saved = candidates.find((s) => drafts[s.specCode])
     const spec = saved ?? candidates.find((s) => s.gradeCode === 'G1') ?? candidates.find((s) => s.gradeCode === 'SPECIAL')
-    // Bỏ cỡ M và OUT khỏi form tạo lô mới; chỉ hiện nếu bản nháp cũ đã lưu giá cho cỡ đó.
-    if (!spec || ((size === 'M' || size === 'OUT') && !saved)) continue
+    // Chỉ ẩn cỡ M nhỏ hơn 250 g (vd: bản nháp cũ) và OUT khỏi form tạo lô mới; hiện mốc 250–<300 g cho Cua thịt.
+    if (!spec) continue
+    const hideSmallM = size === 'M' && (spec.weightFromG == null || spec.weightFromG < 250)
+    if ((hideSmallM || size === 'OUT') && !saved) continue
     const rangeLabel = weightRange(spec) || (size === 'OUT' ? 'Ngoài chuẩn' : spec.name)
     const compatibility: OutputSizeAssessment = inputBracket
       ? assessOutputSizeForInput(spec, inputBracket)
