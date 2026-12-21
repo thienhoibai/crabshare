@@ -255,33 +255,60 @@ public sealed class EvidenceService(AppDbContext db, ICurrentUser me, EvidenceAc
             }
             return new(batch.BatchId, targetSlot.SlotId, batch.BatchCode, targetSlot.SlotCode, null, resolvedReceiptId, resolvedCrabId, request.ParentEvidenceId);
         }
-        else if (boxing && (!batch.HasHolding || batch.Status is not ("Sourcing" or "InProduction") || batch.Operator.Status is not ("Approved" or "Suspended")))
-            throw new BusinessRuleException("evidence.batch_not_boxing", "Chỉ chụp ảnh xếp hộp khi Lô có lưu nuôi đang nhận cua hoặc đang nuôi.");
-        else if (!boxing && (batch.Status is not ("Stocked" or "InProduction" or "Harvesting") || batch.Operator.Status is not ("Approved" or "Suspended")))
-            throw new BusinessRuleException("evidence.batch_inactive", "Chỉ gửi bằng chứng cho lô đang nuôi của hộ nuôi đã được duyệt.");
         var slot = await db.PhysicalSlots.AsNoTracking().SingleOrDefaultAsync(s => s.OperatorId == operatorId && s.SlotCode == request.SlotCode!.Trim(), ct)
             ?? throw new NotFoundException("evidence.slot_not_found", "Không tìm thấy hộp nuôi của bạn.");
+        long? resolvedBoxingCrabId = null;
+        var isStockingSupplement = false;
         if (boxing)
         {
+            if (!batch.HasHolding || batch.Operator.Status is not ("Approved" or "Suspended"))
+                throw new BusinessRuleException("evidence.batch_not_boxing", "Chỉ chụp ảnh xếp hộp khi Lô có lưu nuôi đang nhận cua hoặc đang nuôi.");
+            if (!string.IsNullOrWhiteSpace(request.CrabCode))
+            {
+                var crabCode = request.CrabCode.Trim().ToUpperInvariant();
+                var crab = await db.CrabUnits.AsNoTracking()
+                    .Where(c => c.BatchId == batch.BatchId && c.CrabCode == crabCode
+                        && c.InventoryStatus != "Dead" && c.InventoryStatus != "Destroyed"
+                        && c.InventoryStatus != "Returned" && c.InventoryStatus != "PendingVerification")
+                    .Select(c => new { c.CrabUnitId })
+                    .SingleOrDefaultAsync(ct);
+                if (crab is not null && await db.BoxAssignments.AsNoTracking().AnyAsync(a =>
+                    a.BatchId == batch.BatchId && a.SlotId == slot.SlotId && a.CrabUnitId == crab.CrabUnitId
+                    && a.LeftAt == null && a.EvidenceId == null && (a.Reason == "Stock" || a.Reason == "Restock"), ct))
+                {
+                    isStockingSupplement = true;
+                    resolvedBoxingCrabId = crab.CrabUnitId;
+                }
+            }
+            var allowedBatchStatus = isStockingSupplement
+                ? batch.Status is ("Sourcing" or "Stocked" or "InProduction" or "Harvesting")
+                : batch.Status is ("Sourcing" or "InProduction");
+            if (!allowedBatchStatus)
+                throw new BusinessRuleException("evidence.batch_not_boxing", "Chỉ chụp ảnh xếp hộp khi Lô có lưu nuôi đang nhận cua hoặc đang nuôi.");
             if (request.CaptureRequestId is not null || slot.Status == "Maintenance"
                 || await db.SlotAllocations.AnyAsync(a => a.SlotId == slot.SlotId && a.ReleasedAt == null && a.BatchId != batch.BatchId, ct)
-                || await db.BoxAssignments.AnyAsync(a => a.SlotId == slot.SlotId && a.LeftAt == null, ct))
+                || await db.BoxAssignments.AnyAsync(a => a.SlotId == slot.SlotId && a.LeftAt == null && (!isStockingSupplement || a.CrabUnitId != resolvedBoxingCrabId), ct))
                 throw new BusinessRuleException("evidence.box_not_free", "Chỉ chụp ảnh xếp hộp cho hộp trống của trại, không bảo trì và không thuộc Lô khác.");
         }
-        else if (request.SlotEventType == "Restocked")
+        else
         {
-            var lastAllocation = await db.SlotAllocations.AsNoTracking().Where(a => a.SlotId == slot.SlotId)
-                .OrderByDescending(a => a.AllocatedAt).ThenByDescending(a => a.SlotAllocationId).FirstOrDefaultAsync(ct);
-            if (request.CaptureRequestId is not null || slot.Status != "Available" || lastAllocation is null
-                || lastAllocation.BatchId != batch.BatchId || lastAllocation.ReleasedAt is null
-                || request.CapturedAt < lastAllocation.ReleasedAt
-                || !await db.CrabItems.AnyAsync(c => c.SlotAllocationId == lastAllocation.SlotAllocationId && c.BatchId == batch.BatchId
-                    && c.Status == "Dead" && !db.CrabItems.Any(n => n.ReplacesCrabItemId == c.CrabItemId), ct)
-                || await db.SlotAllocations.AnyAsync(a => a.SlotId == slot.SlotId && a.ReleasedAt == null, ct))
-                throw new BusinessRuleException("evidence.restock_slot_invalid", "Chỉ chụp thả bù cho hộp trống của lô vừa ghi nhận cua chết, chưa được thả bù hoặc tái sử dụng.");
+            if (batch.Status is not ("Stocked" or "InProduction" or "Harvesting") || batch.Operator.Status is not ("Approved" or "Suspended"))
+                throw new BusinessRuleException("evidence.batch_inactive", "Chỉ gửi bằng chứng cho lô đang nuôi của hộ nuôi đã được duyệt.");
+            if (request.SlotEventType == "Restocked")
+            {
+                var lastAllocation = await db.SlotAllocations.AsNoTracking().Where(a => a.SlotId == slot.SlotId)
+                    .OrderByDescending(a => a.AllocatedAt).ThenByDescending(a => a.SlotAllocationId).FirstOrDefaultAsync(ct);
+                if (request.CaptureRequestId is not null || slot.Status != "Available" || lastAllocation is null
+                    || lastAllocation.BatchId != batch.BatchId || lastAllocation.ReleasedAt is null
+                    || request.CapturedAt < lastAllocation.ReleasedAt
+                    || !await db.CrabItems.AnyAsync(c => c.SlotAllocationId == lastAllocation.SlotAllocationId && c.BatchId == batch.BatchId
+                        && c.Status == "Dead" && !db.CrabItems.Any(n => n.ReplacesCrabItemId == c.CrabItemId), ct)
+                    || await db.SlotAllocations.AnyAsync(a => a.SlotId == slot.SlotId && a.ReleasedAt == null, ct))
+                    throw new BusinessRuleException("evidence.restock_slot_invalid", "Chỉ chụp thả bù cho hộp trống của lô vừa ghi nhận cua chết, chưa được thả bù hoặc tái sử dụng.");
+            }
+            else if (slot.Status != "Occupied" || !await db.SlotAllocations.AnyAsync(a => a.BatchId == batch.BatchId && a.SlotId == slot.SlotId && a.ReleasedAt == null, ct))
+                throw new BusinessRuleException("evidence.slot_not_allocated", "Hộp không còn được gán cho lô này. Vui lòng tải lại danh sách hộp.");
         }
-        else if (slot.Status != "Occupied" || !await db.SlotAllocations.AnyAsync(a => a.BatchId == batch.BatchId && a.SlotId == slot.SlotId && a.ReleasedAt == null, ct))
-            throw new BusinessRuleException("evidence.slot_not_allocated", "Hộp không còn được gán cho lô này. Vui lòng tải lại danh sách hộp.");
         if (request.CaptureRequestId is { } id)
         {
             var capture = await db.CaptureRequests.AsNoTracking().SingleOrDefaultAsync(r => r.EvidenceRecordId == id && r.BatchId == batch.BatchId && r.SlotId == slot.SlotId, ct)
@@ -289,7 +316,7 @@ public sealed class EvidenceService(AppDbContext db, ICurrentUser me, EvidenceAc
             if (capture.Status != "Open" || capture.DueAt < receivedAt || request.CapturedAt < capture.RequestedAt || request.CapturedAt > capture.DueAt)
                 throw new BusinessRuleException("evidence.capture_request_invalid", "Yêu cầu đã hết hạn, hoàn thành hoặc ảnh được chụp ngoài thời hạn yêu cầu.");
         }
-        return new(batch.BatchId, slot.SlotId, batch.BatchCode, slot.SlotCode);
+        return new(batch.BatchId, slot.SlotId, batch.BatchCode, slot.SlotCode, CrabUnitId: resolvedBoxingCrabId);
     }
 
     private async Task<string> DuplicateAsync(EvidenceImage image, CancellationToken ct)
