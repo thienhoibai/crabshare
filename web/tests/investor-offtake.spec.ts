@@ -4,7 +4,7 @@ import { confirmDeliveryPin } from './support/deliveryPin'
 import type { PreorderRequest, SimulatePaymentRequest, WebhookResult } from '../src/shared/api/api.gen'
 import { aside, dateFromNow, expect, reply, signIn, test, vnd, type Api, type Page } from './support/app'
 import { depositRequest, mockCustomer, noDeliveries, orderDeposited, orderPending, sites } from './support/customer'
-import { mockInvestor, party, portfolioItems, portfolioPage } from './support/investor'
+import { detailRunning, mockInvestor, party, portfolioItems, portfolioPage } from './support/investor'
 import { availabilityP, batchP } from './support/public'
 
 const URL = `/investor/offtake/${batchP.batchCode}`
@@ -15,8 +15,11 @@ function mockOfftake(api: Api) {
   mockInvestor(api)
   mockCustomer(api)
   const item = portfolioItems[1]
-  api.get('/api/investor/portfolio', portfolioPage([{ ...item, confirmedAmount: 20_000_000, batch: { ...item.batch, code: batchP.batchCode, title: batchP.title, status: 'Funding' } }]))
+  const mine = { ...item, confirmedAmount: 20_000_000, batch: { ...item.batch, code: batchP.batchCode, title: batchP.title, status: 'Funding' } }
+  api.get('/api/investor/portfolio', portfolioPage([mine]))
+  api.get(`/api/investor/portfolio/${batchP.batchCode}`, { ...detailRunning, position: mine })
 }
+const LOT_TAB = `/investor/portfolio/${batchP.batchCode}?tab=offtake`
 
 test('giao xa cho phép chia đợt không bị chặn tiền tối thiểu và yêu cầu cam kết khi giao xa', async ({ page, api }) => {
   mockOfftake(api)
@@ -84,33 +87,43 @@ async function open(page: Page, api: Api) {
   await expect(page.getByRole('heading', { name: 'Đặt bao tiêu', level: 1 })).toBeVisible()
 }
 
-test('mục Bao tiêu của nhà đầu tư: chọn Lô đã góp vốn, đặt rồi theo dõi đơn ngay trong cổng', async ({ page, api }) => {
+test('Bao tiêu nằm trong trang Lô đã góp: không còn mục riêng ở menu, đặt rồi theo dõi đơn ngay trong Lô', async ({ page, api }) => {
   mockOfftake(api)
   await signIn(page, 'Investor')
   await page.goto('/investor')
   const menu = page.getByRole('navigation', { name: 'Menu Nhà đầu tư' })
-  const link = menu.getByRole('link', { name: 'Bao tiêu', exact: true })
-  await link.click()
-  await expect(page).toHaveURL(/\/investor\/offtake$/)
-  await expect(link).toHaveAttribute('aria-current', 'page')
-  await expect(page.getByText('Còn 400 con')).toBeVisible()
+  await expect(menu.getByRole('link', { name: 'Bao tiêu', exact: true })).toHaveCount(0)
+  await expect(menu.getByRole('link', { name: 'Nhận hàng', exact: true })).toHaveCount(0)
+  await page.goto(`/investor/portfolio/${batchP.batchCode}`)
+  await page.getByRole('tab', { name: 'Bao tiêu' }).click()
+  await expect(page).toHaveURL(/tab=offtake$/)
+  await expect(page.getByText('Bao tiêu là tuỳ chọn')).toBeVisible()
+  await expect(page.getByText('Còn đặt được')).toBeVisible()
   expect(api.sent('GET', '/api/preorders')[0].query).toMatchObject({ kind: 'Offtake' })
   await expect(page.getByRole('link', { name: new RegExp(orderPending.orderNo) }).first()).toHaveAttribute('href', new RegExp(`^/investor/offtake/orders/${orderPending.orderNo}`))
 
-  await page.getByRole('link', { name: `Đặt bao tiêu ${batchP.title}` }).click()
+  await page.getByRole('link', { name: 'Đặt bao tiêu' }).click()
   await expect(page).toHaveURL(new RegExp(`${URL}$`))
-  await expect(link).toHaveAttribute('aria-current', 'page')
+  await expect(menu.getByRole('link', { name: 'Lô tôi đã góp' })).toHaveAttribute('aria-current', 'page')
+  await expect(page.getByRole('link', { name: `Về Lô ${batchP.batchCode}` })).toHaveAttribute('href', LOT_TAB)
+  await expect(page.getByText('Bạn đã góp 20.000.000 đ vào Lô này. Bao tiêu là tuỳ chọn.')).toBeVisible()
   await expect(page.getByRole('heading', { name: 'Quy cách và số lượng' })).toBeVisible()
   await expect(aside(page)).toContainText('Huỷ trước khi Lô mở thì được hoàn đủ cọc')
 })
 
-test('chưa góp vốn vào Lô nào thì mục Bao tiêu dẫn sang Lô đang gọi vốn, mở thẳng form cũng không đặt được', async ({ page, api }) => {
+test('đường dẫn cũ /investor/offtake và /investor/deliveries đưa về danh sách Lô đã góp', async ({ page, api }) => {
+  mockOfftake(api)
+  await signIn(page, 'Investor')
+  await page.goto('/investor/offtake')
+  await expect(page).toHaveURL(/\/investor\/portfolio$/)
+  await page.goto('/investor/deliveries')
+  await expect(page).toHaveURL(/\/investor\/portfolio$/)
+})
+
+test('chưa góp vốn vào Lô nào thì mở thẳng form cũng không đặt được', async ({ page, api }) => {
   mockOfftake(api)
   api.get('/api/investor/portfolio', portfolioPage([]))
   await signIn(page, 'Investor')
-  await page.goto('/investor/offtake')
-  await expect(page.getByText('Chưa có Lô nào để bao tiêu')).toBeVisible()
-  await expect(page.getByRole('main').getByRole('link', { name: 'Xem Lô đang gọi vốn' })).toHaveAttribute('href', '/investor/batches')
   await page.goto(URL)
   await expect(page.getByText('Góp vốn vào Lô này trước, rồi bạn mới bao tiêu được cua của Lô.')).toBeVisible()
   await expect(page.getByRole('button', { name: 'Đặt bao tiêu' })).toHaveCount(0)
@@ -134,7 +147,7 @@ test('trên điện thoại nhìn thấy nút đặt bao tiêu và nhập số l
   mockOfftake(api)
   await signIn(page, 'Investor')
   await page.setViewportSize({ width: 390, height: 844 })
-  await page.goto('/investor/offtake')
+  await page.goto(LOT_TAB)
   const action = page.getByRole('main').getByRole('link', { name: /^Đặt bao tiêu/ })
   await expect(action).toBeInViewport({ ratio: 1 })
   await action.click()
@@ -450,7 +463,7 @@ test('Lô không còn nhận đặt trước thì không có form, chỉ dẫn v
   await signIn(page, 'Investor')
   await page.goto(URL)
   await expect(page.getByText('Lô này hiện không nhận bao tiêu')).toBeVisible()
-  await expect(page.getByRole('link', { name: 'Xem Lô bạn có thể bao tiêu' })).toHaveAttribute('href', '/investor/offtake')
+  await expect(page.getByRole('link', { name: 'Xem Lô tôi đã góp' })).toHaveAttribute('href', '/investor/portfolio')
   await expect(page.getByRole('button', { name: 'Đặt bao tiêu' })).toHaveCount(0)
 })
 

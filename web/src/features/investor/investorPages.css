@@ -154,3 +154,8 @@
 .o2--investor .inv-money { padding: 4px 0 0; border: 0; border-radius: 0; background: none; }
 .o2--investor .inv-waiting { padding-inline: 0; }
 @media (max-width: 900px) { .o2--investor .inv-money { padding: 4px 0 0; } }
+
+/* Hai nút ở ô Bao tiêu: đặt ngay hoặc để sau */
+.inv-buy-actions { display: flex; flex-wrap: wrap; gap: 10px; }
+
+.inv-offtake-tab { display: grid; gap: 16px; }

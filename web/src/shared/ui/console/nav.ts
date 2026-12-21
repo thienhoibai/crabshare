@@ -158,15 +158,13 @@ export const AREAS: Record<Area, AreaConfig> = {
         items: [
           { href: '/investor', icon: Home, label: 'Tổng quan', tab: true },
           { href: '/investor/batches', icon: Sprout, label: 'Lô đang gọi vốn', short: 'Gọi vốn', tab: true },
-          { href: '/investor/portfolio', icon: Package, label: 'Lô tôi đã góp', short: 'Lô đã góp', tab: true },
+          { href: '/investor/portfolio', icon: Package, label: 'Lô tôi đã góp', short: 'Lô đã góp', tab: true, matches: ['/investor/portfolio', '/investor/offtake'] },
           { href: '/investor/decisions', icon: Vote, label: 'Biểu quyết' },
         ],
       },
       {
-        label: 'Mua cua của Lô',
+        label: 'Nhận hàng',
         items: [
-          { href: '/investor/offtake', icon: ShoppingBag, label: 'Bao tiêu' },
-          { href: '/investor/deliveries', icon: Truck, label: 'Nhận hàng' },
           { href: '/investor/sites', icon: MapPin, label: 'Địa điểm nhận hàng' },
         ],
       },

@@ -165,7 +165,7 @@ export default function OrderDetailPage() {
   return (
     <>
       <OpHeading
-        crumb={<OpBack href={ordersHref()}><ArrowLeft size={16} /> {ordersTitle()}</OpBack>}
+        crumb={<OpBack href={inInvestorPortal() ? `/investor/portfolio/${encodeURIComponent(o.batchCode)}?tab=offtake` : ordersHref()}><ArrowLeft size={16} /> {inInvestorPortal() ? `Lô ${o.batchCode}` : ordersTitle()}</OpBack>}
         eyebrow={`${o.isPrepaidResale ? 'Mua trực tiếp' : o.isWholesale ? 'Mua sỉ' : 'Bao tiêu'} · Lô ${o.batchCode}${batch.data?.title ? ` · ${batch.data.title}` : ''}`}
         title={`Đơn ${o.orderNo}`}
         action={o.status === 'Refunded' && d?.refundPending ? <OpBadge tone="warn">Chờ hoàn tiền</OpBadge> :

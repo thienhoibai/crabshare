@@ -79,7 +79,9 @@ export default function OfftakeOrderPage() {
 
   const b = batch.data
   const a = availability.data
-  const back = <OpBack href="/investor/offtake"><ArrowLeft size={16} /> Bao tiêu cua</OpBack>
+  const lotHref = `/investor/portfolio/${encodeURIComponent(code)}?tab=offtake`
+  const back = <OpBack href={lotHref}><ArrowLeft size={16} /> Về Lô {code}</OpBack>
+  const mine = portfolio.data?.items.find((i) => i.batch.code === code)?.confirmedAmount
 
   if (created?.deposit) {
     const d = created.deposit
@@ -174,7 +176,7 @@ export default function OfftakeOrderPage() {
         <OpHeading crumb={back} eyebrow={`${b.batchCode} · ${label('crabType', b.crabType)}`} title="Đặt bao tiêu" description={b.title} />
         <OpPanel>
           <OpEmpty title={unavailable}>
-            <a className="rd-btn rd-btn--primary" href="/investor/offtake">Xem Lô bạn có thể bao tiêu</a>
+            <a className="rd-btn rd-btn--primary" href="/investor/portfolio">Xem Lô tôi đã góp</a>
           </OpEmpty>
         </OpPanel>
       </>
@@ -183,7 +185,7 @@ export default function OfftakeOrderPage() {
 
   return (
     <>
-      <OpHeading crumb={back} eyebrow={`${b.batchCode} · ${label('crabType', b.crabType)}`} title="Đặt bao tiêu" description={b.title} />
+      <OpHeading crumb={back} eyebrow={`${b.batchCode} · ${label('crabType', b.crabType)}`} title="Đặt bao tiêu" description={`${b.title}${mine ? ` · Bạn đã góp ${formatVnd(mine)} vào Lô này. Bao tiêu là tuỳ chọn.` : ''}`} />
 
       <div className="op-split customer-checkout">
         <div>
