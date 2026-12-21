@@ -151,7 +151,7 @@ function HoldDialog({ decision: d, onClose }: DialogProps) {
       title={`Giữ lại ${d.crabCode}`}
       sub="Người kiểm thứ hai sẽ quyết định con này."
       confirmLabel="Giữ lại"
-      variant="ink"
+      variant="primary"
       pending={send.isPending}
       error={send.error}
       disabled={reason.trim().length < 3}
@@ -261,7 +261,7 @@ function ReviseDialog({ decision: d, crabType, onClose }: DialogProps) {
       title={`Đổi hạng ${d.crabCode}`}
       sub={`Hiện tại: ${specName(null, d.finalSize, d.finalGrade)}${d.roeAssessment ? ` · ${label('roeAssessment', d.roeAssessment)}` : ''}`}
       confirmLabel="Lưu"
-      variant="ink"
+      variant="primary"
       pending={send.isPending}
       error={send.error}
       disabled={!size || !grade || !allowed.includes(grade) || (roeRequired && !roe) || same || reason.trim().length < 3 || !photo}
@@ -320,7 +320,7 @@ function CaliperDialog({ decision: d, onClose, onRemeasured }: DialogProps) {
     <OpConfirm
       title={`Thước kẹp ${d.crabCode}`}
       confirmLabel="Ghi số đo"
-      variant="ink"
+      variant="primary"
       pending={send.isPending}
       error={send.error}
       disabled={!valid}
