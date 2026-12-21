@@ -93,7 +93,7 @@ public sealed class SupplierPayableCreditTests(Br15Fixture f) : IClassFixture<Br
             items = new object[]
             {
                 new { category = "Seed", description = $"Cua giống {planned} con", quantity = seedKg, unit = "kg", unitPrice = seedUnitPricePerKg },
-                new { category = "Feed", description = "Thức ăn cả vụ", quantity = seedKg * 1.5m, unit = "kg", unitPrice = 35_000L },
+                new { category = "Feed", description = "Thức ăn cả vụ", quantity = seedKg * 2.5m, unit = "kg", unitPrice = 35_000L },
                 new { category = "Utilities", description = "Điện nước RAS", quantity = planned * 30m, unit = "hộp-ngày", unitPrice = 1_000L },
             },
         }, Br15Fixture.Json));

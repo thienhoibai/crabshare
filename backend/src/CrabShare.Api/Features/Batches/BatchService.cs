@@ -7,9 +7,11 @@ using CrabShare.Api.Common.Auth;
 using CrabShare.Api.Common.Errors;
 using CrabShare.Api.Common.Paging;
 using CrabShare.Api.Common.Parameters;
+using CrabShare.Api.Features.Contracts;
 using CrabShare.Api.Features.Evidence;
 using CrabShare.Api.Features.Holding;
 using CrabShare.Api.Features.Parties;
+using CrabShare.Api.Features.Payments;
 using CrabShare.Api.Features.Sourcing;
 using CrabShare.Api.Infrastructure.Persistence;
 using CrabShare.Api.Infrastructure.Persistence.Entities;
@@ -24,7 +26,7 @@ namespace CrabShare.Api.Features.Batches;
 /// </summary>
 public sealed class BatchService(AppDbContext db, ICurrentUser me, TimeProvider clock, IAuditLog audit, PartyDirectory parties,
     PlatformParameters parameters, IBatchLifecycleHooks hooks, IFileStorage files, EvidenceImageProcessor images,
-    CapitalPolicyService? capitalPolicies = null)
+    RefundService refunds, CapitalPolicyService? capitalPolicies = null)
 {
     private static readonly string[] Editable = ["Draft", "NeedsRevision"];
     private static readonly string[] Cancellable = ["Draft", "PendingApproval", "NeedsRevision", "Funding"];
@@ -357,6 +359,13 @@ public sealed class BatchService(AppDbContext db, ICurrentUser me, TimeProvider 
             throw new BusinessRuleException("batch.offer_price_out_of_range", "Giá sàn phải từ 50.000 đến 5.000.000 đ/kg.");
         }
 
+        var grade2Discount = req.Grade2DiscountPct ?? await Grade2Pricing.DiscountOfAsync(batch, parameters, ct);
+        if (req.Grade2DiscountPct is not null)
+        {
+            if (grade2Discount != decimal.Round(grade2Discount, 2))
+                throw new BusinessRuleException("batch.grade2_discount_out_of_range", "Mức giảm giá cua loại 2 tối đa 2 chữ số sau dấu phẩy.");
+            await Grade2Pricing.EnsureInRangeAsync(grade2Discount, parameters, now, ct);
+        }
         var tiers = batch.BatchMode == "P" ? BuildTiers(req) : [];
         var avgWeightG = req.ExpectedAvgWeightG ?? (int)Math.Round(
             offers.Where(o => o.Spec.SizeCode != "OUT").DefaultIfEmpty(offers[0]).Average(o => o.ConversionWeightG),
@@ -372,7 +381,10 @@ public sealed class BatchService(AppDbContext db, ICurrentUser me, TimeProvider 
         batch.ExpectedAvgWeightG = avgWeightG;
         batch.ExpectedOutputKg = decimal.Round(req.PlannedQuantity * (decimal)avgWeightG / 1000m, 3);
         batch.ExpectedGrade = req.ExpectedGrade?.Trim();
-        batch.SaleDays = batch.BatchMode == "P" ? null : req.SaleDays;
+        // Mọi Lô P có cùng số ngày bán theo tham số nền tảng; người nuôi không chọn.
+        batch.SaleDays = batch.BatchMode == "P"
+            ? (short)await parameters.GetOrDefaultAsync(ParamKeys.SaleDays, ParamKeys.CostNormDefaults[ParamKeys.SaleDays], now, ct)
+            : req.SaleDays;
         batch.DeliveryRadiusKm = req.DeliveryRadiusKm;
         batch.FarTrancheMinVnd = 0;
         batch.AllowLocalRemainder = false;
@@ -385,6 +397,7 @@ public sealed class BatchService(AppDbContext db, ICurrentUser me, TimeProvider 
         batch.BaseRemunerationPct = req.BaseRemunerationPct;
         batch.OperatorSharePct = req.BaseRemunerationPct ?? 0;
         batch.FloorPricePerKg = floorPricePerKg;
+        batch.Grade2DiscountPct = grade2Discount;
         batch.OfftakeBuyerPartyId = req.OfftakeBuyerPartyId;
         batch.SettlementBasis = settlementBasis;
         if (batch.IsSingleSupplierV2())
@@ -408,6 +421,13 @@ public sealed class BatchService(AppDbContext db, ICurrentUser me, TimeProvider 
                         var bDef = InputWeightBrackets.Find(batch.InputWeightBracketId);
                         if (bDef is not null)
                             seedItem.Basis = $"Khoảng {bDef.Label} (~{bDef.RepresentativeG}g) × {batch.SeedQuantity} con";
+                        // Đổi số cua hoặc số ngày nuôi thì số kg thức ăn máy tính cũng đổi theo.
+                        if (cost.StandardCostItems.FirstOrDefault(i => i.Category == "Feed" && CostNormEvaluator.IsKg(i.Unit)) is { } feedItem)
+                        {
+                            var norms = await CostNormEvaluator.LoadAsync(parameters, now, ct);
+                            feedItem.Quantity = CostNormEvaluator.FeedKg(syncKg, CostNormEvaluator.FundedDays(batch, norms), norms);
+                            feedItem.Basis = CostNormEvaluator.FeedBasis(batch, syncKg, norms);
+                        }
                     }
                 }
                 ApplyCostTotals(batch, cost);
@@ -605,23 +625,7 @@ public sealed class BatchService(AppDbContext db, ICurrentUser me, TimeProvider 
                 batch.SeedPayoutMode = req.SeedPayoutMode;
             }
             var requestItems = req.Items.ToList();
-            if (batch.BatchMode == "P" && req.ContingencyAmountVnd is { } reqCont)
-            {
-                requestItems.RemoveAll(i => i.Category == "Contingency");
-                if (reqCont > 0)
-                {
-                    requestItems.Add(new CostItemRequest
-                    {
-                        Category = "Contingency",
-                        Description = "Quỹ dự phòng sự cố (khoá tại tài khoản Lô)",
-                        Quantity = 1,
-                        Unit = "vụ",
-                        UnitPrice = reqCont,
-                        CostBearer = "Batch",
-                        Basis = "Chỉ chi khi phát sinh sự cố có bằng chứng và Admin duyệt riêng; 100% số dư không dùng hoàn trả Nhà đầu tư.",
-                    });
-                }
-            }
+            if (req.ContingencyAmountVnd > 0 || requestItems.Any(i => i.Category == "Contingency")) throw ContingencyDisabled();
             var validatedSourcingPlans = new List<(byte Seq, long? PartyId, string Name, string Phone, string BracketId, int Qty, decimal WeightKg, long PricePerKg, long AmountVnd, short OffsetDays, string PayoutMode, string? Note)>();
             if (batch.BatchMode == "P" && req.SourcingPlans is { Count: > 0 } submittedPlans)
             {
@@ -691,9 +695,11 @@ public sealed class BatchService(AppDbContext db, ICurrentUser me, TimeProvider 
             List<MilestoneRequest> milestones;
             if (batch!.BatchMode == "P")
             {
-                ValidateModePCostItems(batch, normalizedItems, effectivePolicy);
-                await ValidateBatchOffersAgainstSeedWeightAsync(batch, normalizedItems, ct);
                 var costNorms = await CostNormEvaluator.LoadAsync(parameters, null, ct);
+                if (batch.IsSingleSupplierV2())
+                    normalizedItems = CostNormEvaluator.WithComputedFeed(batch, normalizedItems, batch.ExpectedOutputKg, costNorms);
+                ValidateModePCostItems(batch, normalizedItems);
+                await ValidateBatchOffersAgainstSeedWeightAsync(batch, normalizedItems, ct);
                 CostNormEvaluator.ValidateModeP(batch, normalizedItems, costNorms);
                 var (totalFarmBoxes, concurrentBatches) = await LoadFarmOverlapContextAsync(batch, ct);
                 var utilTotal = normalizedItems.Where(i => i.Category == "Utilities").Sum(i => Amount(i.Quantity, i.UnitPrice));
@@ -1000,7 +1006,11 @@ public sealed class BatchService(AppDbContext db, ICurrentUser me, TimeProvider 
             throw new BusinessRuleException("batch.payout_mode_disabled", "Chính sách loại cua hiện tại tạm tắt hoàn ứng / mua chịu theo đợt.");
     }
 
-    internal static void ValidateModePCostItems(Batch batch, IReadOnlyList<CostItemRequest> items, CapitalPolicyResponse? policy = null)
+    /// <summary>Quỹ dự phòng sự cố đã bỏ ở Lô mới (20/12/2026). Lô đã duyệt trước đó vẫn giữ quỹ và quyết toán như cũ.</summary>
+    private static BusinessRuleException ContingencyDisabled() => new("batch.contingency_disabled",
+        "Lô mới không còn quỹ dự phòng sự cố. Mở lại bước kế hoạch sử dụng vốn và lưu lại để bỏ khoản này.");
+
+    internal static void ValidateModePCostItems(Batch batch, IReadOnlyList<CostItemRequest> items)
     {
         if (items.Any(i => i.CostBearer != "Batch"))
             throw new BusinessRuleException("batch.invalid_cost_bearer", "Mọi khoản trong kế hoạch chi phí Lô P phải do Lô chịu (Batch).");
@@ -1057,7 +1067,7 @@ public sealed class BatchService(AppDbContext db, ICurrentUser me, TimeProvider 
             var contAmount = Amount(contingencyItems[0].Quantity, contingencyItems[0].UnitPrice);
             var directNonCont = items.Where(i => i.Category != "Contingency" && i.Category != "MortalityReserve")
                 .Sum(i => Amount(i.Quantity, i.UnitPrice));
-            var maxPct = policy?.ContingencyMaxPct ?? 10m;
+            const decimal maxPct = 10m; // Chỉ còn dùng khi duyệt Lô cũ đã gửi.
             var maxCont = (long)decimal.Truncate(directNonCont * (maxPct / 100m));
             if (contAmount > maxCont)
                 throw new BusinessRuleException("batch.contingency_exceeds_cap",
@@ -1121,6 +1131,8 @@ public sealed class BatchService(AppDbContext db, ICurrentUser me, TimeProvider 
                         "Vui lòng xác nhận đã đối chiếu điều khoản giao bù, hạn công nợ và vượt ngân sách trước khi gửi duyệt.");
             }
             await ValidateForReviewAsync(batch, cost, ct);
+            if (cost.StandardCostItems.Any(i => i.Category == "Contingency")) throw ContingencyDisabled();
+            if (batch.HasHolding) await EnsureUnreservedBoxesAsync(batch, includePending: true, ct);
             var before = await ResponseAsync(batch, ct);
             batch.Status = "PendingApproval";
             batch.RejectionReason = null;
@@ -1437,6 +1449,8 @@ public sealed class BatchService(AppDbContext db, ICurrentUser me, TimeProvider 
         }
         if (!await db.Offers.AnyAsync(o => o.BatchId == batch.BatchId, ct))
             throw new BusinessRuleException("batch.offer_required", "Lô phải có ít nhất một chào giá (BR-043).");
+        if (batch.Grade2DiscountPct is { } grade2Discount)
+            await Grade2Pricing.EnsureInRangeAsync(grade2Discount, parameters, batch.FundingOpenAt ?? batch.ApprovedAt, ct);
         if (batch.BatchMode == "P")
         {
             if (batch.OfftakeBuyerPartyId is { } pBuyer &&
@@ -1465,7 +1479,7 @@ public sealed class BatchService(AppDbContext db, ICurrentUser me, TimeProvider 
     }
 
     /// <summary>BR-054: người nuôi huỷ Lô bất kỳ lúc nào trước khi Lô mở, miễn chưa có khoản góp nào được xác nhận.
-    /// Mọi khoản đã trả (cọc đặt trước) được hoàn.</summary>
+    /// Mọi khoản đã trả (vốn góp chưa ký xong hợp đồng, cọc đặt trước) được hoàn.</summary>
     public Task<BatchResponse> CancelAsync(string code, CancelBatchRequest req, CancellationToken ct)
         => WriteAsync(code, async (_, batch) =>
         {
@@ -1475,8 +1489,9 @@ public sealed class BatchService(AppDbContext db, ICurrentUser me, TimeProvider 
             if (batch.CapitalClosedAt is not null || await db.Contributions.AnyAsync(c => c.BatchId == batch.BatchId && c.Status == "Confirmed", ct))
                 throw new BusinessRuleException("batch.has_confirmed_capital", "Lô đã có khoản góp được xác nhận, không huỷ được (BR-054).");
             var before = await ResponseAsync(batch, ct);
-            var now = clock.GetUtcNow();
-            foreach (var c in await db.Contributions.Where(c => c.BatchId == batch.BatchId && c.Status == "Reserved").ToListAsync(ct))
+            var now = AuditChain.Timestamp(clock.GetUtcNow());
+            var reserved = await db.Contributions.Where(c => c.BatchId == batch.BatchId && c.Status == "Reserved").ToListAsync(ct);
+            foreach (var c in reserved)
             {
                 c.Status = "Expired";
                 c.ExpiresAt = now;
@@ -1492,6 +1507,10 @@ public sealed class BatchService(AppDbContext db, ICurrentUser me, TimeProvider 
             batch.CancelReason = req.Reason.Trim();
             batch.UpdatedAt = now;
             await db.SaveChangesAsync(ct);
+            // Người đã trả tiền nhưng hợp đồng chưa đủ chữ ký cũng được hoàn đủ (BR-073, BR-079).
+            await ContractVoiding.VoidUnsignedAsync(db, audit, reserved.Select(c => c.ContributionId).ToList(), "Người nuôi huỷ Lô", now, ct);
+            foreach (var c in reserved)
+                await refunds.RefundPaidContributionAsync(c, $"Hoàn 100% vốn góp: người nuôi huỷ lô {batch.BatchCode}", now, ct);
             await hooks.OnBatchCancelledAsync(batch, "Người nuôi huỷ Lô", ct);
             var after = await ResponseAsync(batch, ct);
             await audit.WriteAsync("batch", batch.BatchId, "cancel", before, after, ct);
@@ -1562,7 +1581,14 @@ public sealed class BatchService(AppDbContext db, ICurrentUser me, TimeProvider 
             return (0, []);
 
         var todayVn = DateOnly.FromDateTime(clock.GetUtcNow().ToOffset(VnOffset).DateTime);
-        var (curStart, curEnd) = CostNormEvaluator.ResolveHoldingWindow(current, todayVn);
+        var now = clock.GetUtcNow();
+        var saleDayHistory = await parameters.HistoryAsync(ParamKeys.InvestorSaleDays, ct);
+        int InvestorSaleDaysOf(Batch b)
+        {
+            var at = b.FundingOpenAt ?? b.ApprovedAt ?? now;
+            return (int)saleDayHistory.Where(h => h.From <= at).Select(h => h.Value).FirstOrDefault();
+        }
+        var (curStart, curEnd) = CostNormEvaluator.ResolveHoldingWindow(current, todayVn, InvestorSaleDaysOf(current));
 
         var totalFarmBoxes = await db.PhysicalSlots.AsNoTracking()
             .CountAsync(s => s.OperatorId == current.OperatorId && !s.SlotCode.StartsWith("~") &&
@@ -1594,7 +1620,7 @@ public sealed class BatchService(AppDbContext db, ICurrentUser me, TimeProvider 
         var overlapping = new List<ConcurrentBatchUtilitiesResponse>();
         foreach (var peer in peers)
         {
-            var (pStart, pEnd) = CostNormEvaluator.ResolveHoldingWindow(peer, todayVn);
+            var (pStart, pEnd) = CostNormEvaluator.ResolveHoldingWindow(peer, todayVn, InvestorSaleDaysOf(peer));
             if (!CostNormEvaluator.RangesOverlap(curStart, curEnd, pStart, pEnd)) continue;
 
             if (!versionByBatch.TryGetValue(peer.BatchId, out var ver)) continue;
@@ -1602,7 +1628,7 @@ public sealed class BatchService(AppDbContext db, ICurrentUser me, TimeProvider 
                 .Sum(i => Amount(i.Quantity, i.UnitPrice));
             if (utilTotal <= 0) continue;
 
-            var days = Math.Max(1, (int)peer.CycleDays);
+            var days = Math.Max(1, peer.CycleDays + InvestorSaleDaysOf(peer));
             var boxes = Math.Max(1, peer.FundedQuantity ?? peer.SeedQuantity);
             var daily = (long)decimal.Round((decimal)utilTotal / days, 0, MidpointRounding.AwayFromZero);
             var rate = (long)decimal.Round((decimal)utilTotal / (boxes * days), 0, MidpointRounding.AwayFromZero);
@@ -1622,6 +1648,34 @@ public sealed class BatchService(AppDbContext db, ICurrentUser me, TimeProvider 
         if (plannedQuantity > freeBoxes)
             throw new BusinessRuleException("batch.exceeds_free_boxes",
                 $"Sản lượng kế hoạch ({plannedQuantity} con) vượt số hộp trống của trại ({freeBoxes} hộp) (BR-026).");
+    }
+
+    /// <summary>
+    /// Lô có lưu nuôi giữ hộp từ lúc gửi duyệt: số con của Lô này không vượt hộp trống trừ phần các Lô khác đang giữ mà chưa xếp cua.
+    /// Bản nháp, Lô bị từ chối, trả về sửa hoặc huỷ không giữ hộp; chốt vốn thấp hơn kế hoạch thì chỉ giữ theo số con được cấp vốn.
+    /// Lúc Admin duyệt không tính Lô khác còn chờ duyệt, để hai Lô đã gửi từ trước không khoá lẫn nhau.
+    /// Gọi trong transaction đã khoá dòng dbo.operator nên hai lượt gửi đồng thời không cùng giữ một hộp.
+    /// </summary>
+    internal async Task EnsureUnreservedBoxesAsync(Batch batch, bool includePending, CancellationToken ct)
+    {
+        var freeBoxes = await db.PhysicalSlots.CountAsync(s => s.OperatorId == batch.OperatorId && s.Status == "Available" &&
+            !s.SlotCode.StartsWith("~") &&
+            !db.SlotAllocations.Any(a => a.SlotId == s.SlotId && a.ReleasedAt == null && a.BatchId != batch.BatchId), ct);
+        string[] holdingStatuses = includePending
+            ? ["PendingApproval", "Funding", "Sourcing", "InProduction"] : ["Funding", "Sourcing", "InProduction"];
+        var others = await db.Batches.AsNoTracking()
+            .Where(b => b.OperatorId == batch.OperatorId && b.BatchId != batch.BatchId && b.HasHolding && holdingStatuses.Contains(b.Status))
+            .Select(b => new
+            {
+                b.BatchCode, Target = b.FundedQuantity ?? b.SeedQuantity,
+                Placed = db.SlotAllocations.Count(a => a.BatchId == b.BatchId && a.ReleasedAt == null),
+            }).ToListAsync(ct);
+        var held = others.Select(o => new { o.BatchCode, Boxes = Math.Max(0, o.Target - o.Placed) }).Where(o => o.Boxes > 0).ToList();
+        var remaining = Math.Max(0, freeBoxes - held.Sum(o => o.Boxes));
+        if (held.Count > 0 && batch.SeedQuantity > remaining)
+            throw new BusinessRuleException("batch.boxes_reserved",
+                $"Trại có {freeBoxes} hộp trống, nhưng {string.Join(", ", held.Select(o => $"Lô {o.BatchCode} đang giữ {o.Boxes}"))} hộp. " +
+                $"Lô này có {batch.SeedQuantity} con, hiện chỉ nhận được tối đa {remaining} con.");
     }
 
     private Task<List<GradeRule>> SizeRulesAsync(string crabType, CancellationToken ct)
@@ -1691,7 +1745,8 @@ public sealed class BatchService(AppDbContext db, ICurrentUser me, TimeProvider 
             var costNorms = b.BatchMode == "P" && b.HasHolding
                 ? await CostNormEvaluator.LoadAsync(parameters, normMoment, ct)
                 : CostNormEvaluator.DefaultConfig;
-            var (itemAssessments, planAssessment) = CostNormEvaluator.EvaluateSaved(b, cost.StandardCostItems.ToList(), costNorms);
+            var feedPeers = b.BatchMode == "P" && b.HasHolding ? await FeedPricePeers.LoadAsync(db, b.BatchId, ct) : null;
+            var (itemAssessments, planAssessment) = CostNormEvaluator.EvaluateSaved(b, cost.StandardCostItems.ToList(), costNorms, feedPeers);
             if (b.BatchMode == "P" && b.HasHolding)
             {
                 var (totalFarmBoxes, concurrentBatches) = await LoadFarmOverlapContextAsync(b, ct);
@@ -1738,7 +1793,7 @@ public sealed class BatchService(AppDbContext db, ICurrentUser me, TimeProvider 
                     .OrderBy(sp => sp.SequenceNo)
                     .ToListAsync(ct);
                 capitalPlanSummary = CapitalDisbursementRuleBuilder.Build(
-                    b, cost.StandardCostItems.ToList(), sourcingPlans, v2Policy, maskSupplierContact: false);
+                    b, cost.StandardCostItems.ToList(), sourcingPlans, v2Policy, maskSupplierContact: false, costNorms, feedPeers);
             }
         }
         SupplierTermsSummaryResponse? supplierTerms = null;
@@ -1789,7 +1844,8 @@ public sealed class BatchService(AppDbContext db, ICurrentUser me, TimeProvider 
             editable, editable, canWrite && Cancellable.Contains(b.Status) && b.CapitalClosedAt is null, b.FarTrancheMinVnd, b.AllowLocalRemainder,
             b.MinPreorderRatioPct, b.SourcingLeadDays, plannedSupplier,
             b.SourcingPolicy, !b.IsCreditA1(), b.SourcingTermsVersion, supplierTerms,
-            b.MinPlannedQuantity, (long)b.ContingencyBudgetVnd, b.SeedPayoutMode, capitalPlanSummary);
+            b.MinPlannedQuantity, (long)b.ContingencyBudgetVnd, b.SeedPayoutMode, capitalPlanSummary,
+            await Grade2Pricing.DiscountOfAsync(b, parameters, ct));
     }
 
     /// <summary>Kiểm tra tên và SĐT nhà cung cấp cua đầu vào do người nuôi khai khi soạn Lô.</summary>

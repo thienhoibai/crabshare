@@ -1,8 +1,8 @@
-import { useId, useState } from 'react'
+import { useId, useState, type ReactNode } from 'react'
 import { Info } from '../../shared/ui/icons'
-import { DateInput, Field, MoneyInput, NumberInput, OpPanel, TextArea, formatVnd } from '../../shared/ui/console'
+import { DateInput, Field, MoneyInput, NumberInput, OpNote, OpPanel, TextArea, formatVnd } from '../../shared/ui/console'
 import { MODE_P_MIN_VIABLE_RATIO_PCT, inputWeightBracketsForCrabType } from './rasBatchModel'
-import type { CostPlanMetrics, RasCostPlanDraft } from './costPlanLogic'
+import { DISCOUNT_ROUND_DAYS, type CostPlanMetrics, type RasCostPlanDraft } from './costPlanLogic'
 
 export function InfoTip({
   label,
@@ -10,7 +10,7 @@ export function InfoTip({
   align = 'center',
 }: {
   label: string
-  text: string
+  text: ReactNode
   align?: 'center' | 'start'
 }) {
   const [open, setOpen] = useState(false)
@@ -39,6 +39,43 @@ export function InfoTip({
   )
 }
 
+/** Nguồn của mức thức ăn mỗi ngày; liên kết mở đúng trang, kèm cụm từ để tìm nhanh. */
+const FEED_SOURCES = [
+  {
+    name: 'FAO, sổ tay nuôi cua (Technical Paper 567), mục 9.3.3, trang 61',
+    range: '7–10% khối lượng cua mỗi ngày',
+    href: 'https://www.fao.org/docrep/015/ba0110e/ba0110e.pdf#page=81',
+    find: 'percent of their total body weight',
+  },
+  {
+    name: 'Giáo trình Nguyên lý và kỹ thuật nuôi cua biển, PGS.TS. Trần Ngọc Hải, Đại học Cần Thơ, mục 4.2.3, trang 101',
+    range: '5–10% khối lượng thân mỗi ngày',
+    href: 'https://sdmd2045.ctu.edu.vn/images/maic/books/8%20-%20Nguy%C3%AAn%20l%C3%BD%20v%C3%A0%20k%E1%BB%B9%20thu%E1%BA%ADt%20nu%C3%B4i%20cua%20bi%E1%BB%83n.pdf#page=115',
+    find: 'từ 5-10% khối lượng thân',
+  },
+]
+
+function FeedSourceTip({ pctPerDay }: { pctPerDay: number }) {
+  return (
+    <InfoTip
+      align="start"
+      label="Giải thích cách tính tiền thức ăn"
+      text={
+        <>
+          Máy tính số kg thức ăn tươi{pctPerDay > 0 && ` bằng ${pctPerDay.toLocaleString('vi-VN')}% khối lượng cua mỗi ngày`}. Mức này do Quản trị đặt, dựa vào:
+          {FEED_SOURCES.map((s) => (
+            <span key={s.href} className="bf-source">
+              <a href={s.href} target="_blank" rel="noreferrer">{s.name}</a>
+              <span>{s.range}. Mở tài liệu, bấm Ctrl+F và tìm: “{s.find}”</span>
+            </span>
+          ))}
+          Áp dụng cho thức ăn tươi như cá tạp, ốc.
+        </>
+      }
+    />
+  )
+}
+
 export default function CostPlanEditor({
   crabType,
   plannedQuantity,
@@ -50,6 +87,7 @@ export default function CostPlanEditor({
   minFundingDate,
   maxFundingDate,
   onFundingDeadlineChange,
+  investorSaleDays,
   showMissing,
 }: {
   crabType: string
@@ -62,12 +100,19 @@ export default function CostPlanEditor({
   minFundingDate: string
   maxFundingDate: string
   onFundingDeadlineChange: (isoDate: string) => void
+  investorSaleDays: number
   showMissing: boolean
 }) {
   const [touched, setTouched] = useState({ seed: false, feed: false, utilities: false })
   const patch = (part: Partial<RasCostPlanDraft>) => onChange({ ...value, ...part })
   const seedError = showMissing || touched.seed ? metrics.seedError : undefined
   const brackets = inputWeightBracketsForCrabType(crabType)
+  const { feed, operatorOwnCost: own } = metrics
+  const feedError = showMissing || touched.feed ? feed.error : undefined
+  const showUtilities = showMissing || touched.utilities
+  const utilitiesError = showUtilities ? metrics.utilities.error : undefined
+  const utilitiesBasisError = showMissing ? metrics.utilities.basisError : undefined
+  const daysText = `${feed.days} ngày${investorSaleDays > 0 ? ` (${feed.days - investorSaleDays} ngày nuôi và ${investorSaleDays} ngày bán đầu)` : ''}`
 
   return (
     <OpPanel title="Chi phí cả vụ" className="bf-cost">
@@ -97,54 +142,62 @@ export default function CostPlanEditor({
         </div>
       </div>
 
-      <div className="bf-pair bf-running">
-        {(['feed', 'utilities'] as const).map((key) => {
-          const name = key === 'feed' ? 'Thức ăn cả vụ' : 'Điện, nước RAS cả vụ'
-          const inputId = `bf-${key}-amount`
-          const amount = `${key}Amount` as const
-          const basis = `${key}Basis` as const
-          const check = metrics[key]
-          const show = showMissing || touched[key]
-          const error = show ? check.error : undefined
-          const basisError = showMissing ? check.basisError : undefined
-          return (
-            <div key={key} className="bf-expense">
-              {key === 'feed' ? (
-                <div className={`op-field ${error ? 'is-error' : ''}`}>
-                  <div className="bf-field-head">
-                    <label className="op-label" htmlFor={inputId}>
-                      {name}
-                      <b className="op-danger" aria-hidden="true">*</b>
-                    </label>
-                    <InfoTip
-                      label="Giải thích định mức thức ăn"
-                      text="Tổng tiền thức ăn (cá tạp, ốc, thức ăn viên RAS...) dự kiến cho toàn bộ đàn cua trong cả số ngày nuôi. Hệ thống đối chiếu với định mức chuẩn (~5% khối lượng đàn/ngày × 35.000 đ/kg); nếu lệch nhiều bạn chỉ cần ghi ngắn lý do hoặc báo giá. Tối thiểu 1.000 đ."
-                    />
-                  </div>
-                  <MoneyInput id={inputId} aria-label={name} placeholder="Nhập số tiền (tối thiểu 1.000)" value={value[amount]}
-                    onChange={(v) => patch({ [amount]: v })} onBlur={() => setTouched({ ...touched, [key]: true })}
-                    aria-invalid={!!error} aria-describedby={error ? key + '-error' : undefined} />
-                  {error && <span id={key + '-error'} className="op-field__error">{error}</span>}
-                </div>
-              ) : (
-                <Field htmlFor={inputId} label={name} required error={error} descriptionId={key + '-error'}>
-                  <MoneyInput id={inputId} aria-label={name} placeholder="Nhập số tiền (tối thiểu 1.000)" value={value[amount]}
-                    onChange={(v) => patch({ [amount]: v })} onBlur={() => setTouched({ ...touched, [key]: true })}
-                    aria-invalid={!!error} aria-describedby={error ? key + '-error' : undefined} />
-                </Field>
-              )}
-              {((show && check.note) || value[basis]) && (
-                <Field label={key === 'feed' ? 'Lý do điều chỉnh tiền thức ăn' : 'Lý do điều chỉnh tiền điện, nước'}
-                  required={!!check.note} descriptionId={basis + '-error'} error={basisError}>
-                  {check.note && <span className="bf-warning">{check.note}</span>}
-                  <TextArea value={value[basis]} rows={2} maxLength={300} placeholder="Ghi lý do hoặc báo giá"
-                    aria-invalid={!!basisError} aria-describedby={basisError ? basis + '-error' : undefined}
-                    onChange={(e) => patch({ [basis]: e.target.value })} />
-                </Field>
-              )}
+      <div className="bf-running">
+        <div className="bf-pair">
+          <div className={`op-field ${feedError ? 'is-error' : ''}`}>
+            <div className="bf-field-head">
+              <label className="op-label" htmlFor="bf-feed-price">
+                Giá dự kiến 1 kg thức ăn tươi
+                <b className="op-danger" aria-hidden="true">*</b>
+              </label>
+              <FeedSourceTip pctPerDay={feed.pctPerDay} />
             </div>
-          )
-        })}
+            <NumberInput id="bf-feed-price" unit="đ/kg" aria-label="Giá dự kiến 1 kg thức ăn tươi" placeholder="Cá tạp, ốc…"
+              value={value.feedPricePerKg} onChange={(feedPricePerKg) => patch({ feedPricePerKg })}
+              onBlur={() => setTouched({ ...touched, feed: true })}
+              aria-invalid={!!feedError} aria-describedby={feedError ? 'bf-feed-error' : undefined} />
+            {feedError && <span id="bf-feed-error" className="op-field__error">{feedError}</span>}
+          </div>
+          <div className="bf-seed-computed" aria-label="Tiền thức ăn máy tính">
+            <span>Tiền thức ăn{feed.kg > 0 && ` · ${feed.kg.toLocaleString('vi-VN')} kg`}</span>
+            <strong>{feed.amount > 0 && !feed.error ? formatVnd(feed.amount) : '—'}</strong>
+            {feed.kg > 0 && (
+              <small>
+                {feed.pctPerDay.toLocaleString('vi-VN')}% khối lượng cua mỗi ngày × {daysText}
+                {feed.perCrabPerDay > 0 && !feed.error && `. Khoảng ${feed.perCrabPerDay.toLocaleString('vi-VN')} đ/con/ngày`}
+              </small>
+            )}
+          </div>
+        </div>
+
+        <div className="bf-pair">
+          <div className="bf-expense">
+            <Field htmlFor="bf-utilities-amount" label="Điện, nước RAS cả vụ" required error={utilitiesError} descriptionId="utilities-error"
+              hint={feed.days > 0 ? `Tính cho ${daysText}` : undefined}>
+              <MoneyInput id="bf-utilities-amount" aria-label="Điện, nước RAS cả vụ" placeholder="Nhập số tiền (tối thiểu 1.000)"
+                value={value.utilitiesAmount} onChange={(utilitiesAmount) => patch({ utilitiesAmount })}
+                onBlur={() => setTouched({ ...touched, utilities: true })}
+                aria-invalid={!!utilitiesError} aria-describedby={utilitiesError ? 'utilities-error' : undefined} />
+            </Field>
+          </div>
+          {((showUtilities && metrics.utilities.note) || value.utilitiesBasis) && (
+            <Field label="Lý do điều chỉnh tiền điện, nước" required={!!metrics.utilities.note}
+              descriptionId="utilitiesBasis-error" error={utilitiesBasisError}>
+              {metrics.utilities.note && <span className="bf-warning">{metrics.utilities.note}</span>}
+              <TextArea value={value.utilitiesBasis} rows={2} maxLength={300} placeholder="Ghi lý do hoặc báo giá"
+                aria-invalid={!!utilitiesBasisError} aria-describedby={utilitiesBasisError ? 'utilitiesBasis-error' : undefined}
+                onChange={(e) => patch({ utilitiesBasis: e.target.value })} />
+            </Field>
+          )}
+        </div>
+
+        {own && (
+          <OpNote tone="info">
+            Vốn góp trả thức ăn và điện, nước tới hết ngày bán thứ {own.fromDay - 1}. Từ ngày bán thứ {own.fromDay} bạn tự trả:
+            khoảng <b>{formatVnd(own.total)}</b> cho {own.days} ngày ({formatVnd(own.feed)} thức ăn và {formatVnd(own.utilities)} điện,
+            nước) nếu chưa bán được con nào. Nếu phải bán thêm {DISCOUNT_ROUND_DAYS} ngày giảm giá thì khoảng <b>{formatVnd(own.withDiscountRound)}</b>.
+          </OpNote>
+        )}
       </div>
 
       <div className="bf-capital-summary" aria-label="Dự kiến vốn gọi của lô">

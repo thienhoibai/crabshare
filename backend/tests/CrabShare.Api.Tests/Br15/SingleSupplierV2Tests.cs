@@ -1246,8 +1246,8 @@ public sealed class SingleSupplierV2Tests : IClassFixture<SingleSupplierV2Fixtur
     [Fact]
     public async Task T15_overage_4200000_vs_budget_4000000_keeps_milestone_ops_part_1000000_intact()
     {
-        // Tổng chi phí = B(4.000.000) + Feed(3.000.000) + Util(3.000.000) = 10.000.000; theo 3A máy chủ tính Mốc 1 = 4M + 50%*6M = 7.000.000 (70%), còn lại vận hành = 3.000.000
-        var ctx = await OpenV2BatchAsync(planned: 40, funded: 40, slots: 50, pricePerKg: 250_000L, feedVnd: 3_000_000L, utilitiesVnd: 3_000_000L);
+        // Tổng chi phí = B(4.000.000) + Feed(2.000.000) + Util(4.000.000) = 10.000.000; theo 3A máy chủ tính Mốc 1 = 4M + 50%*6M = 7.000.000 (70%), còn lại vận hành = 3.000.000
+        var ctx = await OpenV2BatchAsync(planned: 40, funded: 40, slots: 50, pricePerKg: 250_000L, feedVnd: 2_000_000L, utilitiesVnd: 4_000_000L);
         using var client = ctx.Farmer.Client(f);
         using var admin = f.Admin();
         var po = await ConfirmPoAsync(client, ctx.Code);

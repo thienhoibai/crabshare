@@ -45,7 +45,7 @@ public sealed class AdminOperatorsController(OperatorReviewService operators, Op
     [EndpointSummary("Từ chối hồ sơ hộ nuôi")]
     [HttpPost("{id:long}/reject")]
     public async Task<ActionResult<AdminOperatorResponse>> Reject(long id, OperatorDecisionRequest req, CancellationToken ct)
-        => Ok(await operators.DecideAsync(id, "reject", null, req.Reason, ct, req.TaxIdentifierMismatch));
+        => Ok(await operators.DecideAsync(id, "reject", null, req.Reason, ct, req.TaxIdentifierMismatch, req.Sections));
 
     [EndpointSummary("Đình chỉ hộ nuôi")]
     [HttpPost("{id:long}/suspend")]

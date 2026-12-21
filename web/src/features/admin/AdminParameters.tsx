@@ -114,7 +114,7 @@ function ParameterDialog({ state, onClose }: { state: KeyState; onClose: () => v
   const valueError = invalidInteger
     ? 'Chỉ nhận số nguyên.'
     : outOfRange
-      ? `Ngoài khoảng cho phép. ${range ?? ''}`
+      ? meta?.outOfRange?.(formatNumber(value)) ?? `Ngoài khoảng cho phép. ${range ?? ''}`
       : undefined
 
   return (

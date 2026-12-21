@@ -282,20 +282,28 @@ public class PaymentWebhookDatabaseTests(FundingDatabaseFixture fixture) : IClas
     }
 
     [Fact]
-    public async Task Sai_so_tien_thi_Unmatched_va_khoan_thu_van_Pending()
+    public async Task Sai_so_tien_thi_lap_lenh_hoan_du_va_van_giu_cho()
     {
         var (_, contribution, payment) = await PendingPaymentAsync(3_000_000);
 
         var result = await WebhookAsync(Notification(payment, amount: 2_999_000));
 
-        Assert.Equal(WebhookResult.Unmatched, result.Outcome);
-        Assert.Equal(payment.PaymentRequestId, result.PaymentRequestId); // vẫn gắn để admin đối soát tay
+        Assert.Equal(WebhookResult.LatePayment, result.Outcome);
+        Assert.Equal(payment.PaymentRequestId, result.PaymentRequestId);
         await using var db = fixture.OpenDb();
         Assert.Equal("Pending", (await db.PaymentRequests.SingleAsync(r => r.PaymentRecordId == payment.PaymentRequestId)).Status);
         Assert.Equal("Reserved", (await db.Contributions.SingleAsync(c => c.ContributionId == contribution.ContributionId)).Status);
         var txn = await db.ProviderTransactions.SingleAsync(t => t.PaymentRecordId == result.TransactionId);
-        Assert.Equal((WebhookResult.Unmatched, 2_999_000m), (txn.MatchStatus, txn.Amount));
-        Assert.False(await db.PaymentInstructions.AnyAsync(i => i.ContributionId == contribution.ContributionId));
+        Assert.Equal((WebhookResult.LatePayment, 2_999_000m), (txn.MatchStatus, txn.Amount));
+        var refund = await db.PaymentInstructions.SingleAsync(i => i.ContributionId == contribution.ContributionId);
+        Assert.Equal(("Refund", 2_999_000m, "Created"), (refund.InstructionType, refund.Amount, refund.Status));
+
+        // Chuyển lại đúng số trong hạn thì vẫn ghi nhận góp vốn; lệnh hoàn lần chuyển sai không đổi.
+        var again = await WebhookAsync(Notification(payment));
+        Assert.Equal(WebhookResult.Matched, again.Outcome);
+        await using var after = fixture.OpenDb();
+        Assert.Equal("Paid", (await after.PaymentRequests.SingleAsync(r => r.PaymentRecordId == payment.PaymentRequestId)).Status);
+        Assert.Equal(1, await after.PaymentInstructions.CountAsync(i => i.ContributionId == contribution.ContributionId));
     }
 
     [Fact]

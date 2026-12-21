@@ -102,7 +102,7 @@ public sealed class SalesLedger(AppDbContext db, TimeProvider clock, IAuditLog a
     }
 
     internal async Task RefundShortShipmentAsync(SalesOrder order, ShipmentAgreement review, decimal trancheValue,
-        decimal support, DateTimeOffset now, CancellationToken ct)
+        DateTimeOffset now, CancellationToken ct)
     {
         var available = Math.Max(0, await DepositCreditAsync(order, ct));
         var estimate = order.EstimatedValue ?? order.TotalAmount;
@@ -117,9 +117,6 @@ public sealed class SalesLedger(AppDbContext db, TimeProvider clock, IAuditLog a
         if (review.RefundDeposit > 0)
             await refunds.CreateRefundAsync(account.BatchRecordId, review.RefundDeposit, null, order.OrderId,
                 $"Hoàn cọc đợt giao thiếu của đơn {order.OrderNo}", now, ct, refundsResaleGoods: order.IsPrepaidResale);
-        if (support > 0)
-            await refunds.CreateRefundAsync(account.BatchRecordId, support, null, order.OrderId,
-                $"Khoản hỗ trợ do thiếu cua trước xuất của đơn {order.OrderNo}", now, ct);
     }
 
     /// <summary>

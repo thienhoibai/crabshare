@@ -2,6 +2,7 @@
 export * from './ui'
 export * from './parts'
 export * from './DateInput'
+export * from './SelectMenu'
 export * from './toast'
 export { AccountAvatarMenu, type AccountAvatarMenuProps } from '../AccountAvatarMenu'
 export { PageTransition } from '../PageTransition'

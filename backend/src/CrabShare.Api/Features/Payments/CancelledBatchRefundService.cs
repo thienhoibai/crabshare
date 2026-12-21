@@ -1,0 +1,61 @@
+using CrabShare.Api.Common.Auditing;
+using CrabShare.Api.Common.Errors;
+using CrabShare.Api.Infrastructure.Persistence;
+using Microsoft.EntityFrameworkCore;
+
+namespace CrabShare.Api.Features.Payments;
+
+/// <summary>
+/// BR-079: Lô không mở (thiếu vốn, người nuôi huỷ) thì hệ thống tự gửi mọi lệnh hoàn vốn góp và cọc, Admin không phải phát lệnh.
+/// Chỉ gửi lệnh còn Created nên mỗi lệnh được tự gửi đúng một lần. Lệnh không gửi được chuyển Failed kèm lý do trong nhật ký
+/// để Admin kiểm tra rồi gửi lại ở trang lệnh chi.
+/// </summary>
+public sealed class CancelledBatchRefundService(AppDbContext db, IServiceScopeFactory scopes, ILogger<CancelledBatchRefundService> log)
+{
+    public async Task<CancelledBatchRefundResult> RunAsync(CancellationToken ct)
+    {
+        var due = await db.PaymentInstructions.AsNoTracking()
+            .Where(i => i.InstructionType == "Refund" && i.Status == "Created" && i.BatchAccount.Batch.Status == "Cancelled")
+            .OrderBy(i => i.PaymentRecordId).Select(i => i.PaymentRecordId).ToListAsync(ct);
+        int sent = 0, failed = 0;
+        foreach (var id in due)
+        {
+            try
+            {
+                // Mỗi lệnh một phạm vi riêng: lệnh lỗi không để lại thay đổi dở dang cho lệnh sau.
+                await using var scope = scopes.CreateAsyncScope();
+                var result = await scope.ServiceProvider.GetRequiredService<PayoutSendService>().SendAsync(id, ct);
+                if (result.Status == "Failed") failed++; else sent++;
+            }
+            catch (AppException e)
+            {
+                log.LogWarning("Không tự gửi được lệnh hoàn {InstructionId}: {Error}", id, e.Message);
+                if (await MarkFailedAsync(id, e.Message, ct)) failed++;
+            }
+        }
+        return new CancelledBatchRefundResult(sent, failed);
+    }
+
+    private async Task<bool> MarkFailedAsync(long id, string error, CancellationToken ct)
+    {
+        await using var scope = scopes.CreateAsyncScope();
+        var context = scope.ServiceProvider.GetRequiredService<AppDbContext>();
+        var audit = scope.ServiceProvider.GetRequiredService<IAuditLog>();
+        var clock = scope.ServiceProvider.GetRequiredService<TimeProvider>();
+        return await context.InTransactionAsync(async () =>
+        {
+            await audit.LockAsync(ct);
+            var instruction = await context.PaymentInstructions.SingleAsync(i => i.PaymentRecordId == id, ct);
+            if (instruction.Status != "Created") return false; // Admin vừa gửi lệnh này.
+            var now = AuditChain.Timestamp(clock.GetUtcNow());
+            instruction.Status = "Failed";
+            instruction.UpdatedAt = now;
+            await context.SaveChangesAsync(ct);
+            await audit.WriteAsync("payment_instruction", id, "auto_refund_failed", new { status = "Created" },
+                new { instruction.Status, amount = (long)instruction.Amount, error }, now, ct);
+            return true;
+        }, ct);
+    }
+}
+
+public sealed record CancelledBatchRefundResult(int Sent, int Failed);

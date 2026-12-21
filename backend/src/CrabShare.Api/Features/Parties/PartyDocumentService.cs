@@ -61,6 +61,7 @@ public sealed class PartyDocumentService(AppDbContext db, ICurrentUser me, Party
                 await audit.LockAsync(ct);
                 var tracked = await db.Parties.SingleAsync(p => p.PartyId == partyId, ct);
                 RequireOrganization(tracked.PartyType);
+                if (req.DocType == "BusinessRegistration") await EnsureCertificateEditableAsync(partyId, ct);
                 if (await db.PartyDocuments.CountAsync(d => d.PartyId == partyId && d.RemovedAt == null, ct) >= MaxActiveDocuments)
                     throw new BusinessRuleException("party.documents_full", $"Mỗi đối tác gửi tối đa {MaxActiveDocuments} giấy tờ. Hãy xoá bớt giấy tờ cũ.");
 
@@ -134,10 +135,17 @@ public sealed class PartyDocumentService(AppDbContext db, ICurrentUser me, Party
             if (doc.DocType == "BusinessRegistration" &&
                 await db.Operators.AnyAsync(o => o.PartyId == partyId && o.Status == "Submitted", ct))
                 throw new BusinessRuleException("party.document_locked", "Hồ sơ người nuôi đang chờ duyệt nên không xoá giấy chứng nhận được.");
+            if (doc.DocType == "BusinessRegistration") await EnsureCertificateEditableAsync(partyId, ct);
             doc.RemovedAt = clock.GetUtcNow();
             await db.SaveChangesAsync(ct);
             await audit.WriteAsync("party_document", doc.PartyRecordId, "remove", new { doc.PartyId, doc.DocType }, null, ct);
         }, ct);
+    }
+
+    private async Task EnsureCertificateEditableAsync(long partyId, CancellationToken ct)
+    {
+        var rejected = await db.Operators.AsNoTracking().Where(o => o.PartyId == partyId && o.Status == "Rejected").Select(o => (long?)o.OperatorId).FirstOrDefaultAsync(ct);
+        if (rejected is { } id) await OperatorReviewService.EnsureSectionEditableAsync(db, id, "Rejected", OperatorSections.Documents, ct);
     }
 
     public async Task<(Stream Content, string ContentType)> MyFileAsync(long documentId, CancellationToken ct)

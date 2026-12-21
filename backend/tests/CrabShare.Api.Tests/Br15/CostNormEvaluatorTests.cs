@@ -34,8 +34,8 @@ public sealed class CostNormEvaluatorTests
     public void Auto_calculated_plan_passes_as_Ok_without_extra_basis()
     {
         var batch = SampleBatch();
-        // 40 con × 225g = 9kg; 5% × 25 ngày = 11.25 -> 11.3kg × 35.000; Điện = 40 × 25 × 1.000 = 1.000.000
-        var reqs = Items(11.3m, 35_000L, 1_000_000L);
+        // 40 con × 225g = 9kg; 7% × (25 ngày nuôi + 7 ngày bán) = 20,16 -> 20,2kg; Điện = 40 × 32 × 1.000 = 1.280.000
+        var reqs = Items(20.2m, 35_000L, 1_280_000L);
         CostNormEvaluator.ValidateModeP(batch, reqs, CostNormEvaluator.DefaultConfig);
 
         var saved = reqs.Select((r, idx) => new StandardCostItem
@@ -53,81 +53,95 @@ public sealed class CostNormEvaluatorTests
     public void Biological_and_utilities_hard_caps_block_saving()
     {
         var batch = SampleBatch();
-        // Trần sinh học 10% = 22.5 kg. Gửi 28 kg => bị chặn dù đã ghi Basis dài.
+        // Mức chặn cứng 15% = 43,2 kg. Gửi 44 kg => bị chặn dù đã ghi Basis dài.
         var exFeed = Assert.Throws<BusinessRuleException>(() =>
-            CostNormEvaluator.ValidateModeP(batch, Items(28m, 35_000L, 1_000_000L, "Giải trình dài hợp lệ"), CostNormEvaluator.DefaultConfig));
+            CostNormEvaluator.ValidateModeP(batch, Items(44m, 35_000L, 1_280_000L, "Giải trình dài hợp lệ"), CostNormEvaluator.DefaultConfig));
         Assert.Equal("batch.feed_exceeds_biological_cap", exFeed.Code);
 
         // Chống tách nhiều dòng nhỏ Feed để lách trần sinh học
-        var splitItems = Items(12m, 35_000L, 1_000_000L, "Đợt A hợp lệ", null);
-        splitItems.Add(new() { Category = "Feed", Description = "Thức ăn bổ sung", Quantity = 15m, Unit = "kg", UnitPrice = 35_000L, Basis = "Đợt B hợp lệ", CostBearer = "Batch" });
+        var splitItems = Items(22m, 35_000L, 1_280_000L, "Đợt A hợp lệ", null);
+        splitItems.Add(new() { Category = "Feed", Description = "Thức ăn bổ sung", Quantity = 22m, Unit = "kg", UnitPrice = 35_000L, Basis = "Đợt B hợp lệ", CostBearer = "Batch" });
         var exSplit = Assert.Throws<BusinessRuleException>(() =>
             CostNormEvaluator.ValidateModeP(batch, splitItems, CostNormEvaluator.DefaultConfig));
         Assert.Equal("batch.feed_exceeds_biological_cap", exSplit.Code);
 
-        // Trần đơn giá thức ăn 120.000 đ/kg
+        // Giá tối đa 70.000 đ/kg lấy từ cấu hình, thông báo nêu đúng mức đang đặt
         var exFeedPrice = Assert.Throws<BusinessRuleException>(() =>
-            CostNormEvaluator.ValidateModeP(batch, Items(11.3m, 150_000L, 1_000_000L, "Giải trình dài hợp lệ"), CostNormEvaluator.DefaultConfig));
+            CostNormEvaluator.ValidateModeP(batch, Items(20.2m, 300_000L, 1_280_000L), CostNormEvaluator.DefaultConfig));
         Assert.Equal("batch.feed_price_too_high", exFeedPrice.Code);
+        Assert.Contains($"{70_000:N0} đ/kg", exFeedPrice.Message);
+        var lower = CostNormEvaluator.DefaultConfig with { FeedUnitPriceHardMaxVnd = 45_000L };
+        var exLower = Assert.Throws<BusinessRuleException>(() => CostNormEvaluator.ValidateModeP(batch, Items(20.2m, 46_000L, 1_280_000L), lower));
+        Assert.Contains($"{45_000:N0} đ/kg", exLower.Message);
+        CostNormEvaluator.ValidateModeP(batch, Items(20.2m, 300_000L, 1_280_000L), CostNormEvaluator.DefaultConfig with { FeedUnitPriceHardMaxVnd = 300_000L });
 
-        // Trần điện nước 5.000 đ/hộp/ngày => 40 × 25 × 5.000 = 5.000.000 đ. Gửi 5.500.000 đ => chặn.
+        // Trần điện nước 5.000 đ/hộp/ngày => 40 × 32 × 5.000 = 6.400.000 đ. Gửi 6.500.000 đ => chặn.
         var exUtil = Assert.Throws<BusinessRuleException>(() =>
-            CostNormEvaluator.ValidateModeP(batch, Items(11.3m, 35_000L, 5_500_000L, null, "Giải trình dài hợp lệ"), CostNormEvaluator.DefaultConfig));
+            CostNormEvaluator.ValidateModeP(batch, Items(20.2m, 35_000L, 6_500_000L, null, "Giải trình dài hợp lệ"), CostNormEvaluator.DefaultConfig));
         Assert.Equal("batch.utilities_exceeds_cap", exUtil.Code);
     }
 
     [Fact]
-    public void Deviation_requires_basis_and_evaluates_warning_and_high_risk()
+    public void Utilities_deviation_requires_basis_and_is_high_risk()
     {
         var batch = SampleBatch();
-        // Đơn giá 48.000 đ/kg (+37.1% => Warning) nhưng thiếu Basis => chặn batch.cost_basis_required
-        var exMissingBasis = Assert.Throws<BusinessRuleException>(() =>
-            CostNormEvaluator.ValidateModeP(batch, Items(11.3m, 48_000L, 1_000_000L, feedBasis: "ngắn"), CostNormEvaluator.DefaultConfig));
-        Assert.Equal("batch.cost_basis_required", exMissingBasis.Code);
-
-        // Điện nước 1.600.000 đ (+60% => HighRisk) thiếu Basis => chặn
+        // Điện nước 2.000.000 đ (+56% => HighRisk) thiếu Basis => chặn
         var exUtilMissing = Assert.Throws<BusinessRuleException>(() =>
-            CostNormEvaluator.ValidateModeP(batch, Items(11.3m, 35_000L, 1_600_000L, utilBasis: ""), CostNormEvaluator.DefaultConfig));
+            CostNormEvaluator.ValidateModeP(batch, Items(20.2m, 35_000L, 2_000_000L, utilBasis: ""), CostNormEvaluator.DefaultConfig));
         Assert.Equal("batch.cost_basis_required", exUtilMissing.Code);
 
-        // Nhập đủ Basis >= 8 ký tự => Pass và EvaluateSaved trả đúng Warning + HighRisk
-        var valid = Items(11.3m, 48_000L, 1_600_000L,
-            feedBasis: "Mùa mưa giá cá tạp tăng lên 48.000đ/kg tại vựa Năm Căn",
-            utilBasis: "Chạy thêm chiller làm mát theo hóa đơn EVN tháng 11");
+        var valid = Items(20.2m, 48_000L, 2_000_000L, utilBasis: "Chạy thêm chiller làm mát theo hóa đơn EVN tháng 11");
         CostNormEvaluator.ValidateModeP(batch, valid, CostNormEvaluator.DefaultConfig);
-
-        var saved = valid.Select((r, idx) => new StandardCostItem
-        {
-            CostRecordId = idx + 1, Category = r.Category, Description = r.Description,
-            Quantity = r.Quantity, Unit = r.Unit, UnitPrice = r.UnitPrice, Basis = r.Basis, CostBearer = r.CostBearer,
-        }).ToList();
-        var (byId, summary) = CostNormEvaluator.EvaluateSaved(batch, saved, CostNormEvaluator.DefaultConfig);
+        var (byId, summary) = CostNormEvaluator.EvaluateSaved(batch, Saved(valid), CostNormEvaluator.DefaultConfig);
         Assert.Equal("HighRisk", summary.OverallLevel);
-        Assert.Equal(1, summary.WarningCount);
-        Assert.Equal(1, summary.HighRiskCount);
-        Assert.Equal("Warning", byId[2].Level);
-        Assert.True(byId[2].RequiresBasis);
+        Assert.Equal("Ok", byId[2].Level);
         Assert.Equal("HighRisk", byId[3].Level);
     }
 
     [Fact]
-    public void Custom_config_parameters_change_evaluation_immediately()
+    public void Feed_price_far_from_approved_median_only_warns_and_needs_five_batches()
     {
         var batch = SampleBatch();
-        // Với tham chiếu mới = 50.000 đ/kg, đơn giá 48.000 đ/kg phải là Ok (không còn Warning)
-        var customCfg = CostNormEvaluator.DefaultConfig with { FeedUnitPriceRefVnd = 50_000L };
-        var valid = Items(11.3m, 48_000L, 1_000_000L);
-        CostNormEvaluator.ValidateModeP(batch, valid, customCfg);
+        var items = Items(20.2m, 48_000L, 1_280_000L);
+        // Giá lệch không bắt người nuôi giải trình.
+        CostNormEvaluator.ValidateModeP(batch, items, CostNormEvaluator.DefaultConfig);
 
-        var saved = valid.Select((r, idx) => new StandardCostItem
-        {
-            CostRecordId = idx + 1, Category = r.Category, Description = r.Description,
-            Quantity = r.Quantity, Unit = r.Unit, UnitPrice = r.UnitPrice, Basis = r.Basis, CostBearer = r.CostBearer,
-        }).ToList();
-        var (byId, summary) = CostNormEvaluator.EvaluateSaved(batch, saved, customCfg);
-        Assert.Equal("Ok", summary.OverallLevel);
-        Assert.Equal("Ok", byId[2].Level);
+        var four = FeedPricePeers.From([28_000, 30_000, 30_000, 32_000]);
+        Assert.Equal("Ok", CostNormEvaluator.EvaluateSaved(batch, Saved(items), CostNormEvaluator.DefaultConfig, four).ByItemId[2].Level);
+
+        var five = FeedPricePeers.From([28_000, 30_000, 30_000, 32_000, 33_000]);
+        Assert.Equal(new FeedPricePeers(30_000, 5), five);
+        var eval = CostNormEvaluator.EvaluateSaved(batch, Saved(items), CostNormEvaluator.DefaultConfig, five).ByItemId[2];
+        Assert.Equal("Warning", eval.Level);
+        Assert.False(eval.RequiresBasis);
+        Assert.Equal(60m, eval.DeviationPct);
+        Assert.Contains("5 Lô đã duyệt", eval.Message);
     }
+
+    [Fact]
+    public void Server_computes_feed_kg_from_herd_weight_rate_and_funded_days()
+    {
+        // 100 con × 225 g = 22,5 kg; 7% × (30 + 7) ngày = 58,275 -> 58,3 kg. Số kg gửi lên bị bỏ qua.
+        var batch = SampleBatch(qty: 100, days: 30);
+        var computed = CostNormEvaluator.WithComputedFeed(batch, Items(999m, 30_000L, 3_700_000L), 22.5m, CostNormEvaluator.DefaultConfig);
+        Assert.Equal(58.3m, computed[1].Quantity);
+        Assert.Equal(1_749_000L, BatchService.Amount(computed[1].Quantity, computed[1].UnitPrice));
+        Assert.Contains("37 ngày", computed[1].Basis);
+
+        // Lô mở trước khi có luật 7 ngày bán: không cộng ngày bán.
+        Assert.Equal(30, CostNormEvaluator.FundedDays(batch, CostNormEvaluator.DefaultConfig with { InvestorSaleDays = 0 }));
+
+        var twoRows = Items(1m, 30_000L, 3_700_000L);
+        twoRows.Add(new() { Category = "Feed", Description = "Thức ăn 2", Quantity = 1m, Unit = "kg", UnitPrice = 30_000L, CostBearer = "Batch" });
+        var ex = Assert.Throws<BusinessRuleException>(() => CostNormEvaluator.WithComputedFeed(batch, twoRows, 22.5m, CostNormEvaluator.DefaultConfig));
+        Assert.Equal("batch.feed_single_row", ex.Code);
+    }
+
+    private static List<StandardCostItem> Saved(IEnumerable<CostItemRequest> items) => items.Select((r, idx) => new StandardCostItem
+    {
+        CostRecordId = idx + 1, Category = r.Category, Description = r.Description,
+        Quantity = r.Quantity, Unit = r.Unit, UnitPrice = r.UnitPrice, Basis = r.Basis, CostBearer = r.CostBearer,
+    }).ToList();
 
     [Fact]
     public void Farm_utilities_overlap_detects_concurrent_batches_and_ignores_sequential_ones()
@@ -139,13 +153,13 @@ public sealed class CostNormEvaluatorTests
         Assert.False(CostNormEvaluator.RangesOverlap(sA, eA, new DateOnly(2026, 12, 25), new DateOnly(2027, 1, 15)));
 
         // Trại 520 hộp (mốc chuẩn 520.000 đ/ngày). Lô A (200 hộp × 2.000 đ = 400.000 đ/ngày) đang chạy,
-        // Lô B (300 hộp × 1.200 đ = 360.000 đ/ngày, tổng 25 ngày = 9.000.000 đ).
+        // Lô B (300 hộp × 1.200 đ = 360.000 đ/ngày, tổng 25 + 7 ngày = 11.520.000 đ).
         var batchB = SampleBatch(qty: 300, days: 25);
         var concurrent = new List<ConcurrentBatchUtilitiesResponse>
         {
             new("B-A", "Lô A", "InProduction", 200, sA, eA, 400_000L, 2_000L),
         };
-        var overlap = CostNormEvaluator.EvaluateFarmUtilitiesOverlap(batchB, 9_000_000L, 520, concurrent, CostNormEvaluator.DefaultConfig);
+        var overlap = CostNormEvaluator.EvaluateFarmUtilitiesOverlap(batchB, 11_520_000L, 520, concurrent, CostNormEvaluator.DefaultConfig);
         Assert.NotNull(overlap);
         Assert.Equal("HighRisk", overlap!.Level); // (400k + 360k = 760k) vs 520k => +46.2% (> 40%)
         Assert.Equal(760_000L, overlap.CombinedDailyUtilitiesVnd);
@@ -154,7 +168,7 @@ public sealed class CostNormEvaluatorTests
         // Chặn cứng nếu tổng/ngày vượt trần toàn trại (vd khi trần mới hạ xuống 1.400 đ/hộp/ngày => trần trại 728.000 đ/ngày)
         var strictCfg = CostNormEvaluator.DefaultConfig with { UtilitiesRateHardMaxVnd = 1_400L };
         var ex = Assert.Throws<BusinessRuleException>(() =>
-            CostNormEvaluator.ValidateFarmUtilitiesOverlap(batchB, 9_000_000L, 520, concurrent, strictCfg));
+            CostNormEvaluator.ValidateFarmUtilitiesOverlap(batchB, 11_520_000L, 520, concurrent, strictCfg));
         Assert.Equal("batch.farm_utilities_overlap_cap", ex.Code);
     }
 
@@ -174,8 +188,13 @@ public sealed class CostNormEvaluatorTests
         // Khôi phục Vàng/Đỏ, thử khẩu phần tối thiểu > mặc định
         values[ParamKeys.CostDeviationYellowPct] = 20m;
         values[ParamKeys.CostDeviationRedPct] = 40m;
-        values[ParamKeys.FeedPctMinPerDay] = 6m;
+        values[ParamKeys.FeedPctMinPerDay] = 8m;
         var exFeed = Assert.Throws<BusinessRuleException>(() => ParameterAdminService.ValidateCostNormOrder(values));
         Assert.Equal("parameter.invalid_order", exFeed.Code);
+
+        // Vốn góp không trả nhiều ngày bán hơn số ngày bán của Lô
+        values[ParamKeys.FeedPctMinPerDay] = 5m;
+        values[ParamKeys.InvestorSaleDays] = 15m;
+        Assert.Throws<BusinessRuleException>(() => ParameterAdminService.ValidateCostNormOrder(values));
     }
 }

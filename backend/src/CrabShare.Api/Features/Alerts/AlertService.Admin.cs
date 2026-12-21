@@ -43,9 +43,11 @@ public sealed partial class AlertService
             await RequireRoleAsync(Roles.PlatformAdmin, ct);
             var alert = await db.Alerts.Include(a => a.Batch).ThenInclude(b => b.Operator).SingleOrDefaultAsync(a => a.CareRecordId == id, ct) ?? throw Missing();
             if (alert.Status == "Resolved") throw new ConflictException("alerts.status_changed", "Cảnh báo đã được đóng. Vui lòng tải lại.");
+            if (decision is null && alert.AlertType == nameof(AlertType.Mortality) && alert.Severity == nameof(AlertSeverity.Critical))
+                throw new BusinessRuleException("alerts.decision_required", "Cua chết hàng loạt: chọn nuôi tiếp hoặc dừng trước khi đóng cảnh báo.");
             var old = Snapshot(alert);
             alert.Status = "Resolved";
-            alert.ResolutionDecision = decision ?? (alert.AlertType == nameof(AlertType.Mortality) && alert.Severity == nameof(AlertSeverity.Critical) ? "Continue" : null);
+            alert.ResolutionDecision = decision;
             alert.UpdatedAt = Now();
             AppendAudit(alert, "ResolveAlert", old, previous, note.Trim());
             await db.SaveChangesAsync(ct);

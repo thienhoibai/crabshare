@@ -6,7 +6,6 @@ export interface CapitalPolicyResponse {
   minViableRatioMinPct: number
   minViableRatioDefaultPct: number
   minViableRatioMaxPct: number
-  contingencyMaxPct: number
   opsM1SharePct: number
   allowDirectSupplierPayout: boolean
   allowCreditReimbursePayout: boolean
@@ -65,6 +64,18 @@ export interface CapitalPlanWarning {
   message: string
 }
 
+/** Chỉ có ở lô nhập giá thức ăn theo kg; lô cũ nhập tổng tiền thì không có. */
+export interface FeedPlanSummary {
+  quantityKg: number
+  unitPriceVnd: number
+  perCrabPerDayVnd: number
+  dailyPct: number
+  fundedDays: number
+  investorSaleDays: number
+  peerMedianPriceVnd: number | null
+  peerBatchCount: number
+}
+
 export interface CapitalPlanSummaryResponse {
   policyId: number
   minPlannedQuantity: number
@@ -79,7 +90,11 @@ export interface CapitalPlanSummaryResponse {
   warnings: CapitalPlanWarning[]
   offtakeDepositRule: string
   operatorSkinInGameNote: string
+  feedPlan?: FeedPlanSummary | null
 }
+
+/** Dưới số lô này thì giá giữa chưa đáng tin nên không hiện (khớp CostNormEvaluator.MinFeedPricePeers). */
+export const MIN_FEED_PRICE_PEERS = 5
 
 export const PAYOUT_MODE_LABEL: Record<string, string> = {
   DirectToSupplier: 'Trả thẳng Nhà cung cấp (sau QC)',

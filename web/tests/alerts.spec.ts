@@ -202,6 +202,22 @@ test.describe('Quản trị', () => {
     expect(lastList(api)).toEqual({ Status: 'Resolved', Page: '1', PageSize: '20' })
   })
 
+  test('cua chết hàng loạt: phải chọn Nuôi tiếp hoặc Dừng mới đóng được cảnh báo', async ({ page, api }) => {
+    const mass: AlertResponse = { ...escalatedAlert, type: 'Mortality', severity: 'Critical', message: 'Chết 22% số cua trong 3 ngày' }
+    api.get(LIST, alertListReply(() => [mass]))
+    api.post(RESOLVE, () => ({ ...mass, status: 'Resolved' }))
+    await page.goto('/admin/alerts')
+    await row(page, mass).getByRole('button', { name: 'Đóng' }).click()
+    const dialog = page.getByRole('dialog', { name: `Đóng cảnh báo #${mass.id}` })
+    const confirm = dialog.getByRole('button', { name: 'Đóng cảnh báo' })
+    await dialog.getByLabel('Kết quả xử lý').fill('Nước nhiễm khuẩn')
+    await expect(confirm).toBeDisabled()
+    await dialog.getByRole('radio', { name: /^Dừng/ }).check({ force: true })
+    await confirm.click()
+    await expect(dialog).toHaveCount(0)
+    expect(api.sent('POST', RESOLVE).map((c) => c.body)).toEqual([{ note: 'Nước nhiễm khuẩn', decision: 'Stop' }])
+  })
+
   test('không có cảnh báo chuyển cấp thì mở sẵn mục đang mở', async ({ page, api }) => {
     api.get(LIST, alertListReply(() => [openAlert, acknowledgedAlert]))
     await page.goto('/admin/alerts')

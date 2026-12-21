@@ -27,12 +27,13 @@ import {
   OpNote,
   OpPanel,
   QueryView,
-  Select,
+  SelectMenu,
   errorMessage,
   formatVnd,
   toast,
   useGet,
 } from '../../shared/ui/console'
+import { grade2Price } from '../../shared/batch/grade2Price'
 import BatchOffersEditor, { prepareOffers, type OfferDrafts } from './BatchOffersEditor'
 import CostPlanEditor, { InfoTip } from './CostPlanEditor'
 import {
@@ -46,7 +47,6 @@ import { todayIso, type FarmBoxPage } from './opA'
 import {
   CA_MAU_CRAB_ARCHETYPES,
   DEFAULT_BASE_REMUNERATION_PCT,
-  DEFAULT_COST_NORM_CONFIG,
   DEFAULT_FUNDING_WINDOW_DAYS,
   DEFAULT_SURVIVAL_THRESHOLD_PCT,
   MAX_BASE_REMUNERATION_PCT,
@@ -101,6 +101,8 @@ type FormState = {
   costPlan: RasCostPlanDraft
   offers: OfferDrafts
   deliveryRadiusKm: number | null
+  /** null: chưa sửa, dùng mức điền sẵn của nền tảng. */
+  grade2DiscountPct: number | null
   survivalThresholdPct: number | null
   baseRemunerationPct: number | null
 }
@@ -162,6 +164,7 @@ function initial(b: BatchResponse | null): FormState {
     costPlan,
     offers,
     deliveryRadiusKm: b?.deliveryRadiusKm ?? DEFAULT_DELIVERY_KM,
+    grade2DiscountPct: b?.grade2DiscountPct ?? null,
     survivalThresholdPct: b?.survivalThresholdPct ?? DEFAULT_SURVIVAL_THRESHOLD_PCT,
     baseRemunerationPct: b?.baseRemunerationPct ?? DEFAULT_BASE_REMUNERATION_PCT,
   }
@@ -202,6 +205,7 @@ export default function BatchTermsForm({
             ? restored.current.form.fundingDeadlineDate
             : base.fundingDeadlineDate,
         deliveryRadiusKm: restored.current.form.deliveryRadiusKm,
+        grade2DiscountPct: restored.current.form.grade2DiscountPct ?? null,
         offers: Object.fromEntries(Object.entries(restored.current.form.offers).filter(([, row]) => row?.pricePerKg != null)),
         survivalThresholdPct: restored.current.form.survivalThresholdPct ?? base.survivalThresholdPct,
         baseRemunerationPct: restored.current.form.baseRemunerationPct ?? base.baseRemunerationPct,
@@ -211,6 +215,7 @@ export default function BatchTermsForm({
     }
     return base
   })
+  const [grade2Cleared, setGrade2Cleared] = useState(false)
   const [qtyTouched, setQtyTouched] = useState(false)
   const [daysTouched, setDaysTouched] = useState(false)
   const [radiusTouched, setRadiusTouched] = useState(false)
@@ -223,8 +228,10 @@ export default function BatchTermsForm({
   const sites = useGet<PartySiteResponse[]>('/api/me/sites')
   const availableBoxes = useGet<FarmBoxPage>('/api/boxes', { status: 'Available', pageSize: 1 }, { retry: false })
   const specs = useGet<SpecResponse[]>('/api/specs', { crabType: f.crabType })
+  const params = useGet<Record<string, number>>('/api/parameters', undefined, { retry: false })
   const costNormsQuery = useGet<CostNormConfigResponse>('/api/batches/cost-norms', undefined, { retry: false })
-  const costNorms = costNormsQuery.data ?? DEFAULT_COST_NORM_CONFIG
+  // Không có mức dự phòng ghi cứng: chưa đọc được cấu hình của Quản trị thì chưa cho lưu dự toán.
+  const costNorms = costNormsQuery.data ?? null
 
   const saveAll = useMutation<BatchResponse, unknown, { batchBody: BatchRequest; costBody: CostPlanRequest }>({
     retry: false,
@@ -321,13 +328,18 @@ export default function BatchTermsForm({
     ? `Nhập bán kính giao từ ${MIN_DELIVERY_KM} đến ${MAX_DELIVERY_KM} km.`
     : radiusError(f.deliveryRadiusKm)
   const showDeliveryError = radiusTouched || attempted ? deliveryError : undefined
+  const grade2Min = params.data?.Grade2DiscountMinPct ?? 10
+  const grade2Max = params.data?.Grade2DiscountMaxPct ?? 20
+  const grade2Pct = grade2Cleared ? null : f.grade2DiscountPct ?? params.data?.Grade2DiscountDefaultPct ?? 15
+  const grade2Error = grade2Pct == null || grade2Pct < grade2Min || grade2Pct > grade2Max || grade2Pct !== Number(grade2Pct.toFixed(2))
+    ? `Nhập từ ${grade2Min}% đến ${grade2Max}%, tối đa 2 chữ số sau dấu phẩy.` : undefined
   const survivalInvalid = f.survivalThresholdPct == null || f.survivalThresholdPct < MIN_SURVIVAL_THRESHOLD_PCT ||
     f.survivalThresholdPct > MAX_SURVIVAL_THRESHOLD_PCT || f.survivalThresholdPct !== Number(f.survivalThresholdPct.toFixed(2))
   const remunInvalid = f.baseRemunerationPct == null || f.baseRemunerationPct < MIN_BASE_REMUNERATION_PCT ||
     f.baseRemunerationPct > MAX_BASE_REMUNERATION_PCT || f.baseRemunerationPct !== Number(f.baseRemunerationPct.toFixed(2))
   const tierPreview = computeRemunerationTiersPreview(f.survivalThresholdPct, f.baseRemunerationPct)
   const planInvalid = !f.title.trim() || !f.plannedQuantity || tooFewCrabs || overBoxes || !!daysError || !!supplierNameError || !!supplierPhoneError
-  const formInvalid = planInvalid || costMetrics.errors.length > 0 || !!fundingDeadlineError || !specs.isSuccess || prices.invalid || !!deliveryError ||
+  const formInvalid = planInvalid || costMetrics.errors.length > 0 || !!fundingDeadlineError || !specs.isSuccess || prices.invalid || !!deliveryError || !!grade2Error ||
     survivalInvalid || remunInvalid
 
   const focusFirstInvalid = () => {
@@ -376,6 +388,7 @@ export default function BatchTermsForm({
       baseRemunerationPct: f.baseRemunerationPct,
       remunerationTiers: [],
       floorPricePerKg: null,
+      grade2DiscountPct: grade2Pct,
       offtakeBuyerPartyId: null,
       supplierPartyId: f.supplierPartyId ?? null,
       supplierName: normalizeSupplierName(f.supplierName),
@@ -383,7 +396,7 @@ export default function BatchTermsForm({
       settlementBasis: 'StandardCost',
       offers: prices.offers,
     }
-    const costBody = costPlanDraftToRequest(f.costPlan, f.plannedQuantity)
+    const costBody = costPlanDraftToRequest(f.costPlan, f.plannedQuantity, costMetrics.feed.kg)
     saveAll.mutate({ batchBody, costBody })
   }
 
@@ -419,8 +432,11 @@ export default function BatchTermsForm({
 
   const showLegacyOilRoe = f.crabType === 'OilRoeCrab' || batch?.crabType === 'OilRoeCrab'
   const crabTypeOptions = showLegacyOilRoe
-    ? [...CA_MAU_CRAB_ARCHETYPES.map((a) => ({ value: a.value, label: a.label })), { value: 'OilRoeCrab', label: 'Cua gạch dầu' }]
-    : CA_MAU_CRAB_ARCHETYPES.map((a) => ({ value: a.value, label: a.label }))
+    ? [
+        ...CA_MAU_CRAB_ARCHETYPES.map((a) => ({ value: a.value, label: a.label, sub: a.sub })),
+        { value: 'OilRoeCrab', label: 'Cua gạch dầu', sub: 'Nuôi cua gạch dầu' },
+      ]
+    : CA_MAU_CRAB_ARCHETYPES.map((a) => ({ value: a.value, label: a.label, sub: a.sub }))
 
   const site = dispatchSites.find((s) => String(s.siteId) === f.dispatchSiteId)
     ?? dispatchSites.find((s) => s.isDefault) ?? dispatchSites[0]
@@ -428,7 +444,7 @@ export default function BatchTermsForm({
     { id: 'plan', title: 'Kế hoạch nuôi', done: !planInvalid,
       detail: [typeName, f.plannedQuantity && `${f.plannedQuantity.toLocaleString('vi-VN')} con`, !daysError && `${holdingDays} ngày`].filter(Boolean).join(' · ') },
     { id: 'costs', title: 'Chi phí cả vụ', done: !costMetrics.errors.length && !fundingDeadlineError,
-      detail: `${[f.costPlan.seedPricePerKg, f.costPlan.feedAmount, f.costPlan.utilitiesAmount].filter(Boolean).length}/3 khoản chi` },
+      detail: `${[f.costPlan.seedPricePerKg, f.costPlan.feedPricePerKg, f.costPlan.utilitiesAmount].filter(Boolean).length}/3 khoản chi` },
     { id: 'prices', title: 'Giá bán và giao hàng', done: !prices.invalid && !deliveryError,
       detail: prices.offers.length ? `${prices.offers.length} giá bán · ${f.deliveryRadiusKm ?? '—'} km` : 'Chưa nhập giá bán' },
     { id: 'share', title: 'Chia tiền lời', done: !survivalInvalid && !remunInvalid,
@@ -454,15 +470,20 @@ export default function BatchTermsForm({
 
             {dispatchSites.length >= 2 && (
               <Field label="Trại nuôi" required>
-                <Select value={f.dispatchSiteId} onChange={(e) => set('dispatchSiteId', e.target.value)}>
-                  <option value="">Trại chính mặc định</option>
-                  {dispatchSites.map((s) => (
-                    <option key={s.siteId} value={s.siteId} disabled={s.latitude === null}>
-                      {s.name}
-                      {s.latitude === null ? ' (chưa có toạ độ)' : ''}
-                    </option>
-                  ))}
-                </Select>
+                <SelectMenu
+                  aria-label="Trại nuôi"
+                  value={f.dispatchSiteId}
+                  onChange={(v) => set('dispatchSiteId', v)}
+                  options={[
+                    { value: '', label: 'Trại chính mặc định' },
+                    ...dispatchSites.map((s) => ({
+                      value: String(s.siteId),
+                      label: s.name,
+                      sub: s.latitude === null ? 'Chưa có toạ độ' : undefined,
+                      disabled: s.latitude === null,
+                    })),
+                  ]}
+                />
               </Field>
             )}
 
@@ -477,18 +498,14 @@ export default function BatchTermsForm({
               )}
 
             <div className="bf-pair">
-              <Field label="Loại cua" required>
-                <Select
+              <Field htmlFor="bf-crab-type" label="Loại cua" required>
+                <SelectMenu
+                  id="bf-crab-type"
                   aria-label="Loại cua"
                   value={f.crabType}
-                  onChange={(e) => handleCrabTypeChange(e.target.value)}
-                >
-                  {crabTypeOptions.map((opt) => (
-                    <option key={opt.value} value={opt.value}>
-                      {opt.label}
-                    </option>
-                  ))}
-                </Select>
+                  onChange={handleCrabTypeChange}
+                  options={crabTypeOptions}
+                />
               </Field>
 
               <Field
@@ -506,59 +523,84 @@ export default function BatchTermsForm({
             </div>
 
             <div className="bf-pair bf-counts">
-              <Field
-                label="Số cua nuôi"
-                required
-                descriptionId="bf-qty-help"
-                hint={
-                  freeBoxes !== null && freeBoxes >= MIN_MODE_P_QUANTITY
-                    ? `Từ ${MIN_MODE_P_QUANTITY} đến ${maxQuantity.toLocaleString('vi-VN')} con`
-                    : `Tối thiểu ${MIN_MODE_P_QUANTITY} con`
-                }
-                error={
-                  overBoxes ? (
-                    <>
-                      Tối đa {maxQuantity.toLocaleString('vi-VN')} con cho lô này.{' '}
-                      <a className="op-link" href="/operator/boxes">
-                        Xem sơ đồ hộp →
-                      </a>
-                    </>
-                  ) : (qtyTouched || attempted) && (!f.plannedQuantity || tooFewCrabs) ? (
-                    !f.plannedQuantity
-                      ? `Nhập số cua nuôi (tối thiểu ${MIN_MODE_P_QUANTITY} con).`
-                      : `Số cua nuôi tối thiểu là ${MIN_MODE_P_QUANTITY} con cho một lô.`
-                  ) : undefined
-                }
-              >
+              <div className={`op-field ${overBoxes || ((qtyTouched || attempted) && (!f.plannedQuantity || tooFewCrabs)) ? 'is-error' : ''}`}>
+                <div className="bf-field-head">
+                  <label className="op-label" htmlFor="bf-qty">
+                    Số cua nuôi
+                    <b className="op-danger" aria-hidden="true">*</b>
+                  </label>
+                  <InfoTip
+                    align="start"
+                    label="Giải thích số cua nuôi"
+                    text={
+                      freeBoxes !== null && freeBoxes >= MIN_MODE_P_QUANTITY
+                        ? `Từ ${MIN_MODE_P_QUANTITY} đến ${maxQuantity.toLocaleString('vi-VN')} con (theo số hộp trống hiện có của trại).`
+                        : `Tối thiểu ${MIN_MODE_P_QUANTITY} con cho một lô.`
+                    }
+                  />
+                </div>
                 <NumberInput
+                  id="bf-qty"
                   min={1}
                   unit="con"
                   aria-label="Số cua nuôi"
-                  aria-describedby="bf-qty-help"
                   aria-invalid={overBoxes || ((qtyTouched || attempted) && (!f.plannedQuantity || tooFewCrabs))}
+                  aria-describedby={overBoxes || ((qtyTouched || attempted) && (!f.plannedQuantity || tooFewCrabs)) ? 'bf-qty-error' : undefined}
                   placeholder="Số lượng"
                   value={f.plannedQuantity}
                   onBlur={() => setQtyTouched(true)}
                   onChange={(v) => set('plannedQuantity', v)}
                 />
-              </Field>
+                {overBoxes ? (
+                  <span id="bf-qty-error" className="op-field__error">
+                    Tối đa {maxQuantity.toLocaleString('vi-VN')} con cho lô này.{' '}
+                    <a className="op-link" href="/operator/boxes">
+                      Xem sơ đồ hộp →
+                    </a>
+                  </span>
+                ) : (qtyTouched || attempted) && (!f.plannedQuantity || tooFewCrabs) ? (
+                  <span id="bf-qty-error" className="op-field__error">
+                    {!f.plannedQuantity
+                      ? `Nhập số cua nuôi (tối thiểu ${MIN_MODE_P_QUANTITY} con).`
+                      : `Số cua nuôi tối thiểu là ${MIN_MODE_P_QUANTITY} con cho một lô.`}
+                  </span>
+                ) : null}
+              </div>
 
-              <Field label="Số ngày nuôi" required descriptionId="bf-days-help"
-                hint={`${typeName} · ${bounds.minDays}–${bounds.maxDays} ngày`}
-                error={showDaysError ? daysError : undefined}>
+              <div className={`op-field ${showDaysError && daysError ? 'is-error' : ''}`}>
+                <div className="bf-field-head">
+                  <label className="op-label" htmlFor="bf-days">
+                    Số ngày nuôi
+                    <b className="op-danger" aria-hidden="true">*</b>
+                  </label>
+                  <InfoTip
+                    align="start"
+                    label="Giải thích số ngày nuôi"
+                    text={`${typeName} · từ ${bounds.minDays} đến ${bounds.maxDays} ngày (mặc định ${bounds.defaultDays} ngày).`}
+                  />
+                </div>
                 <span className="op-affix">
-                  <Input inputMode="numeric" aria-label="Số ngày nuôi" aria-describedby="bf-days-help"
+                  <Input
+                    id="bf-days"
+                    inputMode="numeric"
+                    aria-label="Số ngày nuôi"
                     aria-invalid={showDaysError && !!daysError}
-                    value={f.holdingDays} placeholder={String(bounds.defaultDays)}
+                    aria-describedby={showDaysError && daysError ? 'bf-days-error' : undefined}
+                    value={f.holdingDays}
+                    placeholder={String(bounds.defaultDays)}
                     onFocus={(e) => e.target.select()}
                     onBlur={() => setDaysTouched(true)}
                     onChange={(e) => {
                       setDaysTouched(false)
                       set('holdingDays', e.target.value)
-                    }} />
+                    }}
+                  />
                   <span>ngày</span>
                 </span>
-              </Field>
+                {showDaysError && daysError && (
+                  <span id="bf-days-error" className="op-field__error">{daysError}</span>
+                )}
+              </div>
             </div>
             <div className="bf-supplier">
               <div className="bf-supplier__head">
@@ -575,7 +617,7 @@ export default function BatchTermsForm({
                     aria-label="Tên nơi cung cấp cua"
                     value={f.supplierName}
                     maxLength={200}
-                    placeholder="VD: Vựa cua Rạch Gốc, HTX Năm Căn"
+                    placeholder="VD: Vựa Hải Sản Ông Giàu (Thủ Đức), Chợ đầu mối Thủ Đức"
                     aria-invalid={!!showSupplierNameError}
                     aria-describedby={showSupplierNameError ? 'bf-supplier-name-error' : undefined}
                     onBlur={() => setSupplierTouched((t) => ({ ...t, name: true }))}
@@ -617,6 +659,7 @@ export default function BatchTermsForm({
             value={f.costPlan}
             onChange={handleCostPlanChange}
             metrics={costMetrics}
+            investorSaleDays={costNorms?.investorSaleDays ?? 0}
             fundingDeadlineDate={f.fundingDeadlineDate}
             fundingDeadlineError={showFundingDeadlineError}
             minFundingDate={minFundingDate}
@@ -645,6 +688,23 @@ export default function BatchTermsForm({
                 onChange={(next) => set('offers', next)} costPerCrab={costMetrics.costPerCrab}
                 inputBracket={costMetrics.inputBracket} showMissing={attempted} />}
             </QueryView>
+            <div className="bf-radius">
+              <div className="bf-field-head">
+                <label htmlFor="bf-grade2">Giảm giá cua loại 2</label>
+                <InfoTip
+                  align="start"
+                  label="Giải thích giảm giá cua loại 2"
+                  text="Cua loại 2 là cua duyệt bán nhưng chưa đủ thịt hoặc gạch. Giá bằng giá cua Đạt cùng khoảng cân trừ tỷ lệ này. Nhà đầu tư thấy mức giảm trước khi góp vốn và bạn không đổi được lúc bán."
+                />
+              </div>
+              <Field label="Giảm giá cua loại 2" className="bf-radius-field" error={grade2Error} descriptionId="bf-grade2-error"
+                hint={!grade2Error && grade2Pct != null && prices.offers[0]?.pricePerKg
+                  ? `Cua Đạt ${formatVnd(prices.offers[0].pricePerKg)}/kg thì cua loại 2 bán ${formatVnd(grade2Price(prices.offers[0].pricePerKg, grade2Pct))}/kg` : undefined}>
+                <DecimalInput id="bf-grade2" unit="%" value={grade2Pct} aria-label="Giảm giá cua loại 2"
+                  aria-invalid={!!grade2Error} aria-describedby="bf-grade2-error"
+                  onChange={(v) => { setGrade2Cleared(v == null); set('grade2DiscountPct', v) }} />
+              </Field>
+            </div>
             <div className="bf-radius">
               <div className="bf-field-head">
                 <label htmlFor="bf-radius">Bán kính giao hàng</label>
@@ -748,12 +808,12 @@ export default function BatchTermsForm({
             <div style={{ display: 'grid', gap: 6, paddingTop: 4 }}>
               <div className="cps-mini-bar" role="img" aria-label="Tỷ trọng 3 khoản chi chính">
                 <i style={{ width: `${(costMetrics.seedAmount * 100) / costMetrics.rawTotal}%`, background: '#d95324' }} />
-                <i style={{ width: `${((f.costPlan.feedAmount ?? 0) * 100) / costMetrics.rawTotal}%`, background: '#1f7a53' }} />
+                <i style={{ width: `${(costMetrics.feed.amount * 100) / costMetrics.rawTotal}%`, background: '#1f7a53' }} />
                 <i style={{ width: `${((f.costPlan.utilitiesAmount ?? 0) * 100) / costMetrics.rawTotal}%`, background: '#2f65b3' }} />
               </div>
               <div className="cps-mini-legend">
                 <span><i style={{ background: '#d95324' }} />Cua {Math.round((costMetrics.seedAmount * 100) / costMetrics.rawTotal)}%</span>
-                <span><i style={{ background: '#1f7a53' }} />Ăn {Math.round(((f.costPlan.feedAmount ?? 0) * 100) / costMetrics.rawTotal)}%</span>
+                <span><i style={{ background: '#1f7a53' }} />Ăn {Math.round((costMetrics.feed.amount * 100) / costMetrics.rawTotal)}%</span>
                 <span><i style={{ background: '#2f65b3' }} />RAS {Math.round(((f.costPlan.utilitiesAmount ?? 0) * 100) / costMetrics.rawTotal)}%</span>
               </div>
             </div>

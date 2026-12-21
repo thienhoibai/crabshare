@@ -42,6 +42,8 @@ public static class ParamKeys
     public const string UtilitiesRateHardMaxVnd = "UtilitiesRateHardMaxVnd";
     public const string CostDeviationYellowPct = "CostDeviationYellowPct";
     public const string CostDeviationRedPct = "CostDeviationRedPct";
+    public const string SaleDays = "SaleDays";
+    public const string InvestorSaleDays = "InvestorSaleDays";
     public const string SupplierPayableReminderDays = "SupplierPayableReminderDays";
     public const string SupplierReplacementWindowHours = "SupplierReplacementWindowHours";
     public const string SupplierCreditDays = "SupplierCreditDays";
@@ -57,6 +59,11 @@ public static class ParamKeys
     public const string QcOnSiteRegionFilterEnabled = "QcOnSiteRegionFilterEnabled";
     public const string DispatchWeightTolerancePct = "DispatchWeightTolerancePct";
     public const string TransportLossAlertPct = "TransportLossAlertPct";
+    public const string LiquidationMinTurnoutPct = "LiquidationMinTurnoutPct";
+    public const string Grade2DiscountMinPct = "Grade2DiscountMinPct";
+    public const string Grade2DiscountMaxPct = "Grade2DiscountMaxPct";
+    public const string Grade2DiscountDefaultPct = "Grade2DiscountDefaultPct";
+    public const string LiquidationExtensionHours = "LiquidationExtensionHours";
 
     public static readonly IReadOnlySet<string> IntegerOnlyKeys = new HashSet<string>(StringComparer.Ordinal)
     {
@@ -74,7 +81,15 @@ public static class ParamKeys
         QcScheduleBusinessStartHourVn,
         QcScheduleBusinessEndHourVn,
         QcOnSiteRegionFilterEnabled,
+        FeedUnitPriceHardMaxVnd,
+        SaleDays,
+        InvestorSaleDays,
+        LiquidationExtensionHours,
     };
+
+    /// <summary>Khoảng % thức ăn tươi mỗi ngày theo sổ tay nuôi cua của FAO (7–10%) và giáo trình Đại học Cần Thơ (5–10%).</summary>
+    public const decimal FeedPctSourceMin = 5m;
+    public const decimal FeedPctSourceMax = 10m;
 
     /// <summary>Mỗi khoá kèm khoảng giá trị hợp lệ, để Admin không nhập nhầm đơn vị.</summary>
     public static readonly IReadOnlyDictionary<string, (decimal Min, decimal Max, string Label)> Known = new Dictionary<string, (decimal, decimal, string)>
@@ -105,15 +120,17 @@ public static class ParamKeys
         [RemoteIntakeSlaHours] = (1, 168, "Hạn QC duyệt phiếu kiểm đầu vào từ xa (giờ)"),
         [ReceiptStuckAlertHours] = (1, 168, "Thời gian cảnh báo phiếu kiểm đầu vào bị treo (giờ)"),
         [FeedPctMinPerDay] = (0.5m, 10m, "Tỷ lệ thức ăn tối thiểu chuẩn (% khối lượng đàn/ngày)"),
-        [FeedPctDefaultPerDay] = (1m, 10m, "Tỷ lệ thức ăn tự tính mặc định (% khối lượng đàn/ngày)"),
+        [FeedPctDefaultPerDay] = (FeedPctSourceMin, FeedPctSourceMax, "Mức thức ăn máy dùng để tự tính số kg (% khối lượng đàn/ngày)"),
         [FeedPctMaxPerDay] = (2m, 15m, "Tỷ lệ thức ăn tối đa chuẩn (% khối lượng đàn/ngày)"),
         [FeedPctHardCapPerDay] = (5m, 20m, "Trần sinh học chặn cứng thức ăn (% khối lượng đàn/ngày)"),
-        [FeedUnitPriceRefVnd] = (5_000m, 200_000m, "Đơn giá thức ăn tham chiếu mặc định (đ/kg)"),
-        [FeedUnitPriceHardMaxVnd] = (20_000m, 500_000m, "Trần đơn giá thức ăn chặn cứng (đ/kg)"),
+        [FeedUnitPriceRefVnd] = (5_000m, 200_000m, "Giá thức ăn dùng để so sánh Lô cũ nhập tổng tiền (đ/kg)"),
+        [FeedUnitPriceHardMaxVnd] = (20_000m, 500_000m, "Giá tối đa của 1 kg thức ăn tươi (đ/kg)"),
         [UtilitiesRateDefaultVnd] = (100m, 20_000m, "Định mức điện, nước RAS mặc định (đ/hộp/ngày)"),
         [UtilitiesRateHardMaxVnd] = (500m, 50_000m, "Trần điện, nước RAS chặn cứng (đ/hộp/ngày)"),
         [CostDeviationYellowPct] = (5m, 100m, "Ngưỡng vàng lệch định mức giá thức ăn & điện nước (%)"),
         [CostDeviationRedPct] = (10m, 200m, "Ngưỡng đỏ (rủi ro cao) vượt định mức giá thức ăn & điện nước (%)"),
+        [SaleDays] = (1m, 60m, "Số ngày bán sau thu hoạch của mỗi Lô gọi vốn (ngày)"),
+        [InvestorSaleDays] = (0m, 60m, "Số ngày bán đầu tiên mà vốn góp trả tiền thức ăn và điện nước (ngày)"),
         [SupplierPayableReminderDays] = (0m, 30m, "Số ngày trước hạn để nhắc công nợ nhà cung cấp (ngày)"),
         [SupplierReplacementWindowHours] = (1m, 168m, "Thời gian tối đa để vựa giao bù đủ phần còn thiếu (giờ)"),
         [SupplierCreditDays] = (1m, 365m, "Thời hạn trả công nợ nhà cung cấp mặc định sau nghiệm thu từng phiếu (ngày)"),
@@ -129,6 +146,11 @@ public static class ParamKeys
         [QcOnSiteRegionFilterEnabled] = (0, 1, "Bật lọc QC kiểm thực địa theo tỉnh/thành (0 = Tắt, 1 = Bật)"),
         [DispatchWeightTolerancePct] = (1, 50, "Mức lệch cho phép giữa kg xuất và tổng cân lúc phân hạng của các con đã phân bổ (%)"),
         [TransportLossAlertPct] = (1, 30, "Ngưỡng hao hụt vận chuyển: cân lần hai hụt quá mức này so với cân lần một thì phải ghi lý do và báo Quản trị (%)"),
+        [LiquidationMinTurnoutPct] = (0, 100, "Thanh lý sớm: hết hạn mà vốn đã bỏ phiếu dưới mức này thì gia hạn một lần (% vốn có quyền)"),
+        [Grade2DiscountMinPct] = (0, 90, "Tỷ lệ giảm giá cua loại 2 thấp nhất (% giá cua Đạt)"),
+        [Grade2DiscountMaxPct] = (0, 90, "Tỷ lệ giảm giá cua loại 2 cao nhất (% giá cua Đạt)"),
+        [Grade2DiscountDefaultPct] = (0, 90, "Tỷ lệ giảm giá cua loại 2 mặc định (% giá cua Đạt)"),
+        [LiquidationExtensionHours] = (1, 168, "Thanh lý sớm: thời gian gia hạn biểu quyết (giờ)"),
     };
 
     /// <summary>Giá trị mặc định cho điều khoản nguồn cung ứng và đồng hồ phản hồi QC V2.</summary>
@@ -151,16 +173,18 @@ public static class ParamKeys
     /// <summary>Giá trị mặc định cho các tham số định mức chi phí khi CSDL chưa có bản ghi.</summary>
     public static readonly IReadOnlyDictionary<string, decimal> CostNormDefaults = new Dictionary<string, decimal>
     {
-        [FeedPctMinPerDay] = 3m,
-        [FeedPctDefaultPerDay] = 5m,
-        [FeedPctMaxPerDay] = 8m,
-        [FeedPctHardCapPerDay] = 10m,
+        [FeedPctMinPerDay] = 5m,
+        [FeedPctDefaultPerDay] = 7m,
+        [FeedPctMaxPerDay] = 10m,
+        [FeedPctHardCapPerDay] = 15m,
         [FeedUnitPriceRefVnd] = 35_000m,
-        [FeedUnitPriceHardMaxVnd] = 120_000m,
+        [FeedUnitPriceHardMaxVnd] = 70_000m,
         [UtilitiesRateDefaultVnd] = 1_000m,
         [UtilitiesRateHardMaxVnd] = 5_000m,
         [CostDeviationYellowPct] = 20m,
         [CostDeviationRedPct] = 40m,
+        [SaleDays] = 14m,
+        [InvestorSaleDays] = 7m,
     };
 }
 
@@ -187,6 +211,12 @@ public sealed class PlatformParameters(AppDbContext db, TimeProvider clock)
 
     public async Task<long> GetVndAsync(string key, DateTimeOffset? at = null, CancellationToken ct = default)
         => (long)decimal.Truncate(await GetAsync(key, at, ct));
+
+    /// <summary>Mọi giá trị của một khoá, mới nhất trước; dùng khi phải tra nhiều thời điểm cùng lúc.</summary>
+    public async Task<IReadOnlyList<(DateTimeOffset From, decimal Value)>> HistoryAsync(string key, CancellationToken ct = default)
+        => (await db.PlatformParameters.AsNoTracking().Where(p => p.ParamKey == key)
+                .OrderByDescending(p => p.EffectiveFrom).Select(p => new { p.EffectiveFrom, p.Value }).ToListAsync(ct))
+            .Select(p => (p.EffectiveFrom, p.Value)).ToList();
 
     /// <summary>Mọi khoá có hiệu lực tại một thời điểm.</summary>
     public async Task<IReadOnlyDictionary<string, decimal>> SnapshotAsync(DateTimeOffset? at = null, CancellationToken ct = default)
