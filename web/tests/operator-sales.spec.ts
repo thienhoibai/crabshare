@@ -1,10 +1,18 @@
-/* Mục "Bán có hoá đơn" của Lô (/operator/batches/:code/sales): bán cua đạt chuẩn còn dư khi Lô không có bên cam kết thu mua. */
-import type { SellableCrab } from '../src/shared/api/api.gen'
+/* Mục "Bán có hoá đơn" của Lô (/operator/batches/:code/sales): với Lô không có bên cam kết, cua dư tự lên trang mua sỉ theo giá đã khoá;
+   người nuôi chỉ lập đơn phần dư thủ công sau khi biểu quyết thông qua (hoặc khi Lô thanh lý). */
+import type { DecisionResponse, SellableCrab } from '../src/shared/api/api.gen'
 import { expect, reply, signIn, test } from './support/app'
 import { CODE, batchOf, mockOperator, noDevReload } from './support/operator'
 
 const crab: SellableCrab = {
   crabCode: 'C-000101', specCode: 'RC-L-G1', finalSize: 'L', finalGrade: 'G1', isSubstandard: false, weightG: 420, inventoryStatus: 'Graded', fixedPricePerKg: null,
+}
+
+const passedSurplusDecision: DecisionResponse = {
+  decisionNo: 'DEC-2612-01', batchCode: CODE, kind: 'SurplusSale', proposal: 'Bán phần dư giá khác',
+  status: 'Passed', openedAt: '2026-12-19T08:00:00+07:00', closesAt: '2026-12-20T08:00:00+07:00',
+  eligibleCapital: 100_000_000, yesCapital: 80_000_000, noCapital: 0, yesPct: 80, noPct: 0,
+  myChoice: null, canVote: false, decidedAt: '2026-12-20T08:00:00+07:00', extendedAt: null,
 }
 
 test.beforeEach(async ({ page, api }) => {
@@ -16,8 +24,16 @@ test.beforeEach(async ({ page, api }) => {
   await signIn(page, 'OperatorMember')
 })
 
-test('lô không có bên cam kết: bán được cua dư, giá dưới giá sàn thì phải biểu quyết trước', async ({ page, api }) => {
+test('lô không có bên cam kết: chưa biểu quyết thì cua dư lên trang mua sỉ, chưa lập đơn tay', async ({ page, api }) => {
   api.get(`/api/operators/me/batches/${CODE}`, batchOf({ status: 'Selling', offtakeBuyer: null }))
+  await page.goto(`/operator/batches/${CODE}/sales`)
+  await expect(page.getByText('Cua còn lại đang bán trên trang mua sỉ theo giá đã khoá. Đơn khách đặt nằm ở mục giao hàng của Lô.')).toBeVisible()
+  await expect(page.getByRole('button', { name: 'Lập đơn có hoá đơn' })).toHaveCount(0)
+})
+
+test('lô không có bên cam kết: đã có biểu quyết bán phần dư thì lập được đơn có hoá đơn', async ({ page, api }) => {
+  api.get(`/api/operators/me/batches/${CODE}`, batchOf({ status: 'Selling', offtakeBuyer: null }))
+  api.get(`/api/batches/${CODE}/decisions`, [passedSurplusDecision])
   api.post(`/api/batches/${CODE}/invoiced-sales`, () => reply(422, { status: 422, detail: 'Dừng ở bài kiểm thử.' }))
   await page.goto(`/operator/batches/${CODE}/sales`)
   await page.getByRole('button', { name: 'Lập đơn có hoá đơn' }).click()
@@ -28,14 +44,8 @@ test('lô không có bên cam kết: bán được cua dư, giá dưới giá s�
   // Số kg lấy từ lần cân phân hạng, trại không gõ được.
   await expect(dialog.getByLabel(/Khối lượng bán/)).toHaveAttribute('readonly', '')
   await expect(dialog.getByLabel(/Khối lượng bán/)).toHaveValue(/0,42/)
-  const price = dialog.getByLabel(/Giá mỗi kg/)
-  const confirm = dialog.getByRole('button', { name: 'Lập đơn' })
-
-  await price.fill('300000')
-  await expect(dialog.getByText(/cần nhà đầu tư biểu quyết trước/)).toBeVisible()
-  await expect(confirm).toBeDisabled()
-  await price.fill('380000')
-  await confirm.click()
+  await dialog.getByLabel(/Giá mỗi kg/).fill('380000')
+  await dialog.getByRole('button', { name: 'Lập đơn' }).click()
   await expect.poll(() => api.sent('POST', `/api/batches/${CODE}/invoiced-sales`).map((c) => c.body)).toEqual([
     { saleReason: 'Surplus', buyerName: 'Vựa Năm Căn', buyerPhone: null, crabCodes: ['C-000101'], pricePerKg: 380_000, sourceOrderNo: null },
   ])
