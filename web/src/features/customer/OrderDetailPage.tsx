@@ -32,7 +32,7 @@ function cancelConsequence(o: PreorderResponse): { text: string; tone: 'info' | 
   const loss = o.cancellationDepositLoss ?? o.depositAmount
   if (loss === 0) return { tone: 'info', confirm: 'Huỷ đơn', text: 'Đơn không còn tiền cọc để khấu trừ.' }
   if (loss !== o.depositAmount) return { tone: 'danger', confirm: 'Huỷ đơn và chịu mất cọc', text: `Huỷ đơn sẽ mất phần cọc còn lại ${formatVnd(loss)}.` }
-  return { tone: 'danger', confirm: 'Huỷ đơn và chịu mất cọc', text: `Lô đã mở. Huỷ đơn là mất toàn bộ tiền cọc ${formatVnd(o.depositAmount)}.` }
+  return { tone: 'danger', confirm: 'Huỷ đơn và chịu mất cọc', text: `${o.isWholesale ? 'Trại đã giữ cua cho đơn này' : 'Lô đã mở'}. Huỷ đơn là mất toàn bộ tiền cọc ${formatVnd(o.depositAmount)}.` }
 }
 
 /** Tiến trình của đơn. */
@@ -40,9 +40,9 @@ function progress(o: PreorderResponse): FlowStep[] {
   const stopped = ['Cancelled', 'Forfeited', 'Refunded', 'CancelRequested'].includes(o.status)
   const delivered = o.status === 'Delivered' || o.status === 'Completed'
   return [
-    { title: 'Đặt bao tiêu', state: 'done' },
+    { title: o.isWholesale ? 'Đặt mua sỉ' : 'Đặt bao tiêu', state: 'done' },
     { title: 'Đặt cọc', state: o.depositedAt ? 'done' : o.status === 'PendingDeposit' ? 'now' : stopped ? 'bad' : 'todo' },
-    { title: 'Lô mở, xác nhận đơn', state: o.confirmedAt ? 'done' : o.status === 'Deposited' ? 'now' : 'todo' },
+    { title: o.isWholesale ? 'Xác nhận đơn' : 'Lô mở, xác nhận đơn', state: o.confirmedAt ? 'done' : o.status === 'Deposited' ? 'now' : 'todo' },
     { title: 'Giao và nghiệm thu', state: delivered ? 'done' : o.status === 'Confirmed' || o.status === 'Delivering' ? 'now' : 'todo' },
     { title: 'Hoàn tất', state: o.status === 'Completed' ? 'done' : o.status === 'Delivered' ? 'now' : 'todo' },
   ]
@@ -122,7 +122,7 @@ export default function OrderDetailPage() {
 
   const o = order.data
   // Liên kết trong email trỏ về cổng khách hàng: đơn bao tiêu của nhà đầu tư thì mở ở cổng nhà đầu tư.
-  if (investor && !o.isPrepaidResale && !inInvestorPortal()) return <Navigate to={`/investor/offtake/orders/${encodeURIComponent(o.orderNo)}${hash}`} replace />
+  if (investor && !o.isPrepaidResale && !o.isWholesale && !inInvestorPortal()) return <Navigate to={`/investor/offtake/orders/${encodeURIComponent(o.orderNo)}${hash}`} replace />
   const d = deliveries.data
   const shipments = d?.shipments ?? []
   const todo = shipments.filter((s) => ['accept', 'pay', 'reweigh'].includes(shipmentStage(s)))
@@ -133,7 +133,7 @@ export default function OrderDetailPage() {
   const specName = (code: string) => o.lines.find((l) => l.specCode === code)?.specName ?? code
   const minDate = earliestDeliveryDate(order.data?.earliestDeliveryDate ?? batch.data?.expectedReceiptDate)
   const splitLines: SplitLine[] = o.lines.map((l) => ({ specCode: l.specCode, specName: l.specName, pricePerKg: l.pricePerKg, conversionWeightG: l.conversionWeightG, mode: l.mode, qty: (l.mode === 'ByKg' ? l.qtyKg : l.qtyCrabs) ?? 0 }))
-  const canSplit = !o.isPrepaidResale && !d?.batchHasNoStock && CANCELLABLE.includes(o.status) && !(o.deliveryFeeTotal != null && o.deliveryFeeTotal > 0) && o.tranches.every((t) => t.status === 'Planned' && !t.scheduleVersion)
+  const canSplit = !o.isPrepaidResale && !o.isWholesale && !d?.batchHasNoStock && CANCELLABLE.includes(o.status) && !(o.deliveryFeeTotal != null && o.deliveryFeeTotal > 0) && o.tranches.every((t) => t.status === 'Planned' && !t.scheduleVersion)
   const consequence = cancelConsequence(o)
   const splitError = split ? splitProblem(splitLines, split, minDate) : null
   const traceUrl = d?.traceCode ? `${window.location.origin}/trace/${encodeURIComponent(d.traceCode)}` : null
@@ -166,7 +166,7 @@ export default function OrderDetailPage() {
     <>
       <OpHeading
         crumb={<OpBack href={ordersHref()}><ArrowLeft size={16} /> {ordersTitle()}</OpBack>}
-        eyebrow={`${o.isPrepaidResale ? 'Mua trực tiếp' : 'Bao tiêu'} · Lô ${o.batchCode}${batch.data?.title ? ` · ${batch.data.title}` : ''}`}
+        eyebrow={`${o.isPrepaidResale ? 'Mua trực tiếp' : o.isWholesale ? 'Mua sỉ' : 'Bao tiêu'} · Lô ${o.batchCode}${batch.data?.title ? ` · ${batch.data.title}` : ''}`}
         title={`Đơn ${o.orderNo}`}
         action={o.status === 'Refunded' && d?.refundPending ? <OpBadge tone="warn">Chờ hoàn tiền</OpBadge> :
           depositHoldExpired(o) ? <OpBadge>Hết hạn đặt cọc</OpBadge> : customerOrderStatus(o) ? <OpBadge>{customerOrderStatus(o)}</OpBadge> : <StatusBadge kind="order" value={o.status} />}
@@ -182,7 +182,7 @@ export default function OrderDetailPage() {
         </OpNote>
       )}
 
-      {!o.isPrepaidResale && (o.status === 'Deposited' || o.status === 'Confirmed' || o.status === 'Delivering') && (
+      {!o.isPrepaidResale && !o.isWholesale && (o.status === 'Deposited' || o.status === 'Confirmed' || o.status === 'Delivering') && (
         <HarvestNoticeNote batchCode={o.batchCode} audience="customer" />
       )}
       {d?.batchHasNoStock && (o.status === 'Confirmed' || o.status === 'Delivering') && (

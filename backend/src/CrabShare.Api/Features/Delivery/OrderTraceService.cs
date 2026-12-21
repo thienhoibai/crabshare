@@ -26,12 +26,14 @@ public sealed class OrderTraceService(AppDbContext db)
             var missingOrigin = l.OriginNeedsReview || string.IsNullOrWhiteSpace(l.OriginRegion);
             return new TraceSourceLot(missingOrigin ? "Cần kiểm tra xuất xứ thực tế" : l.OriginRegion, l.HarvestedOn, l.DeclaredSpecies, missingOrigin);
         }).ToList();
-        var lines = await (from a in db.InventoryAllocations
-                           join s in db.ProductSpecifications on a.CrabSpecId equals s.OfferRecordId
-                           where a.OrderId == order.OrderId && a.Status != "Released"
-                           group a by new { s.SpecCode, s.Name } into g
-                           orderby g.Key.SpecCode
-                           select new TraceLine(g.Key.SpecCode, g.Key.Name, g.Count())).ToListAsync(ct);
+        // Cua loại 2 không có quy cách riêng nên lấy theo dòng đơn khách đã đặt.
+        var specs = await db.InventoryAllocations.Where(a => a.OrderId == order.OrderId && a.Status != "Released" && (a.CrabSpecId != null || a.LineId != null))
+            .Select(a => a.CrabSpecId != null
+                ? db.ProductSpecifications.Where(s => s.OfferRecordId == a.CrabSpecId).Select(s => new { s.SpecCode, s.Name, Grade = (string?)null }).First()
+                : db.SalesOrderLines.Where(l => l.SalesRecordId == a.LineId).Select(l => new { l.Spec.SpecCode, l.Spec.Name, Grade = l.MinGradeCode }).First())
+            .ToListAsync(ct);
+        var lines = specs.GroupBy(s => (Code: Wholesale.LineCode(s.SpecCode, s.Grade), Name: Wholesale.LineName(s.Name, s.Grade)))
+            .OrderBy(g => g.Key.Code).Select(g => new TraceLine(g.Key.Code, g.Key.Name, g.Count())).ToList();
         var deliveries = await db.Shipments.Where(s => s.OrderId == order.OrderId && s.DeliveredAt != null).OrderBy(s => s.DeliveredAt)
             .Select(s => s.DeliveredAt!.Value).ToListAsync(ct);
         return new OrderTraceResponse(order.TraceCode!, batch.BatchCode, batch.Title, batch.CrabType, farmName, lots, lines, deliveries, StandardNote);

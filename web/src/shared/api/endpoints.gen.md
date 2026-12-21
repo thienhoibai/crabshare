@@ -747,3 +747,10 @@ Kiểu dữ liệu ở `api.gen.ts`. `[form]` là multipart/form-data.
 | GET | `/api/payments/vnpay/return` |  |  | VnPayReturnResponse | Trang web gọi sau khi khách được VNPay chuyển về: kiểm chữ ký các tham số vnp_* và báo kết quả để hiển thị |
 | GET | `/api/webhooks/vnpay-ipn` |  |  | VnPayIpnResponse | IPN của VNPay (máy chủ gọi máy chủ): ghi nhận kết quả thanh toán; trả RspCode và Message theo chuẩn VNPay |
 | POST | `/api/payments/vnpay/url` |  | VnPayUrlRequest | VnPayUrlResponse | Tạo URL thanh toán VNPay cho một yêu cầu thanh toán đang chờ của tôi (theo mã đối chiếu) |
+
+## Wholesale
+
+| Method | Path | Query | Body | Trả về | Ghi chú |
+|---|---|---|---|---|---|
+| GET | `/api/wholesale` |  |  | WholesaleLot[] |  |
+| POST | `/api/wholesale/orders` |  | WholesaleOrderRequest | PreorderResponse |  |

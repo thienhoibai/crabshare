@@ -14,7 +14,7 @@ namespace CrabShare.Api.Features.Sales;
 /// Sổ đặt trước của Lô: tỷ lệ đặt trước (BR-077, BR-078), xử lý đơn khi Lô mở (BR-083) hoặc huỷ (BR-079, BR-096, BR-097).
 /// Thay bản rỗng NoBatchLifecycleHooks của nhóm G1.
 /// </summary>
-public sealed class PreorderLedger(AppDbContext db, IAuditLog audit, TimeProvider clock, RefundService refunds) : IBatchLifecycleHooks
+public sealed class PreorderLedger(AppDbContext db, IAuditLog audit, TimeProvider clock, RefundService refunds, AllocationService allocations) : IBatchLifecycleHooks
 {
     public async Task<int> DepositedPreorderCrabsAsync(long batchId, CancellationToken ct)
         => await db.SalesOrderLines.Where(l => l.BatchId == batchId && db.SalesOrders.Any(o => o.OrderId == l.OrderId && o.OrderType == "PreOrder" &&
@@ -77,6 +77,7 @@ public sealed class PreorderLedger(AppDbContext db, IAuditLog audit, TimeProvide
         foreach (var o in orders)
         {
             var before = o.Status;
+            await allocations.ReleaseOrderAsync(o.OrderId, $"Lô huỷ: {reason}", ct);
             if (o.Status == PreorderStatus.PendingDeposit)
             {
                 o.Status = PreorderStatus.Cancelled;
@@ -104,7 +105,7 @@ public sealed class PreorderLedger(AppDbContext db, IAuditLog audit, TimeProvide
 }
 
 /// <summary>Cọc đặt trước về: đơn PendingDeposit → Deposited (lô P đang gọi vốn) hoặc Confirmed (lô T, A đã duyệt).</summary>
-public sealed class PreorderDepositHandler(AppDbContext db, IAuditLog audit, PartyDirectory parties, RefundService refunds,
+public sealed class PreorderDepositHandler(AppDbContext db, IAuditLog audit, PartyDirectory parties, RefundService refunds, AllocationService allocations,
     ILogger<PreorderDepositHandler> log) : IPaymentPurposeHandler
 {
     public string Purpose => PaymentPurposes.PreOrderDeposit;
@@ -128,6 +129,7 @@ public sealed class PreorderDepositHandler(AppDbContext db, IAuditLog audit, Par
                 order.CancelReason = $"Khoản cọc đến khi Lô đã chuyển sang {order.Batch.Status}";
                 order.UpdatedAt = paidAt;
                 await db.SaveChangesAsync(ct);
+                await allocations.ReleaseOrderAsync(order.OrderId, order.CancelReason, ct);
             }
             // Đơn đã huỷ hoặc Lô không còn nhận đặt trước khi tiền tới: hoàn lại khoản cọc (BR-091).
             await refunds.CreateRefundAsync(request.BatchAccountId, request.Amount, null, order.OrderId,
@@ -149,7 +151,7 @@ public sealed class PreorderDepositHandler(AppDbContext db, IAuditLog audit, Par
 }
 
 /// <summary>Đơn giữ chỗ quá thời gian giữ đơn mà chưa cọc thì huỷ và nhả số lượng (BR-090).</summary>
-public sealed class PreorderHoldExpiryService(AppDbContext db, IAuditLog audit, TimeProvider clock)
+public sealed class PreorderHoldExpiryService(AppDbContext db, IAuditLog audit, TimeProvider clock, AllocationService allocations)
 {
     public Task<int> ExpireAsync(CancellationToken ct) => db.InTransactionAsync(async () =>
     {
@@ -168,6 +170,7 @@ public sealed class PreorderHoldExpiryService(AppDbContext db, IAuditLog audit, 
                 r.Status = "Expired";
                 r.UpdatedAt = now;
             }
+            await allocations.ReleaseOrderAsync(o.OrderId, o.CancelReason, ct);
             await audit.WriteAsync("sales_order", o.OrderId, "hold_expired", new { status = PreorderStatus.PendingDeposit }, new { o.Status }, now, ct);
         }
         return due.Count;

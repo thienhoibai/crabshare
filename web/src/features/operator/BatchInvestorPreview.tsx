@@ -18,85 +18,71 @@ export default function BatchInvestorPreview({ batch }: { batch: BatchResponse }
 
   return (
     <div className="op-stack">
-      <OpNote tone="info">
-        Đây là bản xem trước những gì <b>Nhà đầu tư</b> sẽ thấy trên trang gọi vốn sau khi Admin duyệt.
-        Giai đoạn lập Lô chưa phát sinh giao dịch chuyển tiền; trang chỉ hiển thị số liệu dự toán và quy tắc chia thực tế, không cam kết kết quả tài chính.
-      </OpNote>
-
       <OpPanel
-        title={batch.title}
+        title="Phân bổ vốn & lịch giải ngân"
         subtitle={`${crabTypeShortLabel(batch.crabType)} · ${batch.plannedQuantity.toLocaleString('vi-VN')} hộp RAS · nuôi ${batch.holdingDays ?? 0} ngày${batch.fundingDeadline ? ` · hạn góp vốn ${formatDate(batch.fundingDeadline)}` : ''}`}
       >
         {ext.capitalPlanSummary ? (
-          <BatchCapitalPlanSummary summary={ext.capitalPlanSummary} audience="investor" />
+          <BatchCapitalPlanSummary summary={ext.capitalPlanSummary} audience="investor" hideTitle />
         ) : (
           <OpNote tone="warn">
-            Hãy lưu lại Bước 2 (Kế hoạch vốn &amp; Giải ngân) để hiển thị đầy đủ sơ đồ phân bổ vốn và quy tắc giải ngân.
+            Lưu kế hoạch chi phí ở Bước 1 để hiển thị sơ đồ phân bổ vốn và lịch giải ngân.
           </OpNote>
         )}
       </OpPanel>
 
-      <OpPanel title="Bảng giá chào bán sỉ B2B (đã khoá khi duyệt)">
+      <OpPanel title="Bảng giá chào bán sỉ">
         <OpTable
           rows={batch.offers}
           rowKey={(o) => o.specCode}
           columns={[
-            { key: 'spec', header: 'Quy cách', cell: (o) => <b>{o.specName}</b> },
+            { key: 'spec', header: 'Khoảng khối lượng', cell: (o) => <b>{o.specName}</b> },
             { key: 'price', header: 'Giá bán sỉ (đ/kg)', num: true, cell: (o) => `${formatVnd(o.pricePerKg)}/kg` },
             ...(batch.grade2DiscountPct != null ? [{
-              key: 'grade2', header: `Cua loại 2 (giảm ${batch.grade2DiscountPct.toLocaleString('vi-VN')}%)`, num: true,
+              key: 'grade2', header: `Cua loại 2 (-${batch.grade2DiscountPct.toLocaleString('vi-VN')}%)`, num: true,
               cell: (o: OfferResponse) => (o.sizeCode === 'OUT' ? '—' : `${formatVnd(grade2Price(o.pricePerKg, batch.grade2DiscountPct!))}/kg`),
             }] : []),
           ]}
         />
         {batch.floorPricePerKg ? (
           <p className="rd-muted" style={{ fontSize: 13 }}>
-            Giá sàn chống bán phá giá tự động: <b>{formatVnd(batch.floorPricePerKg)}/kg</b> (85% giá chào thấp nhất).
+            Giá sàn tự động: <b>{formatVnd(batch.floorPricePerKg)}/kg</b> (85% mức thấp nhất).
           </p>
         ) : null}
       </OpPanel>
 
-      <OpPanel title="Ma trận chia sẻ rủi ro (4 kịch bản thực tế)">
+      <OpPanel title="Chia tiền lời theo tỷ lệ sống">
         <OpTable
           rows={[
             {
-              key: 'not-open',
-              scenario: 'Hết hạn không đủ vốn tối thiểu',
-              investor: 'Hoàn 100% vốn góp tự động',
-              operator: 'Lô huỷ, không mua cua',
-            },
-            {
               key: 'profit',
-              scenario: `Có lãi · Sống ≥ ${tiers.thresholdPct}%`,
-              investor: `Nhận lại vốn + ${tiers.fullInvestorPct}% tiền lời`,
-              operator: `Nhận ${tiers.fullOperatorPct}% tiền lời`,
+              scenario: `Sống ≥ ${tiers.thresholdPct}% (có lãi)`,
+              investor: `Vốn + ${tiers.fullInvestorPct}% lời`,
+              operator: `${tiers.fullOperatorPct}% lời`,
             },
             {
               key: 'mid',
-              scenario: `Có lãi · Sống ${tiers.hardFloorPct}%–<${tiers.thresholdPct}%`,
-              investor: `Nhận lại vốn + ${tiers.halfInvestorPct}% tiền lời`,
-              operator: `Nhận ${tiers.halfOperatorPct}% tiền lời`,
+              scenario: `Sống ${tiers.hardFloorPct}%–<${tiers.thresholdPct}% (có lãi)`,
+              investor: `Vốn + ${tiers.halfInvestorPct}% lời`,
+              operator: `${tiers.halfOperatorPct}% lời`,
             },
             {
               key: 'loss',
-              scenario: 'Hoà vốn, lỗ hoặc sống < 70%',
-              investor: 'Chịu lỗ theo tỷ lệ vốn (tối đa 100% vốn góp)',
-              operator: '0% thù lao (mất công nuôi & khấu hao trại RAS)',
-            },
-            {
-              key: 'liquidate',
-              scenario: 'Thanh lý sớm (chết hàng loạt)',
-              investor: 'Dừng mọi mốc chưa chi; hoàn vốn chưa giải ngân trước khi tính Pool',
-              operator: 'Không có thù lao; dừng nhận các đợt chi còn lại',
+              scenario: `Hoà vốn, lỗ hoặc sống < ${tiers.hardFloorPct}%`,
+              investor: 'Chịu lỗ theo tỷ lệ vốn',
+              operator: '0%',
             },
           ]}
           rowKey={(r) => r.key}
           columns={[
-            { key: 'scenario', header: 'Kịch bản', cell: (r) => <b>{r.scenario}</b> },
+            { key: 'scenario', header: 'Tình huống', cell: (r) => <b>{r.scenario}</b> },
             { key: 'investor', header: 'Nhà đầu tư', cell: (r) => r.investor },
             { key: 'operator', header: 'Người nuôi', cell: (r) => r.operator },
           ]}
         />
+        <p className="rd-muted" style={{ fontSize: 13 }}>
+          Không đủ vốn tối thiểu khi hết hạn: hoàn 100% vốn góp. Thanh lý sớm: dừng mốc chưa chi và hoàn vốn chưa giải ngân.
+        </p>
       </OpPanel>
     </div>
   )

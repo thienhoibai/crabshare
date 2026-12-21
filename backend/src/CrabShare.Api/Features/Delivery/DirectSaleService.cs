@@ -53,7 +53,8 @@ public sealed partial class DirectSaleService(AppDbContext db, ICurrentUser me, 
 
     /// <summary>
     /// Đơn có hoá đơn (BR-177): LowGrade chỉ cho cua dưới chuẩn (cua ngoài quy cách cần Lô có chào giá quy cách ngoài, BR-158);
-    /// ForfeitResale cho cua nhả từ đơn mất cọc (BR-169); Surplus khi bên cam kết không mua đơn hàng cuối (BR-182).
+    /// ForfeitResale cho cua nhả từ đơn mất cọc (BR-169); Surplus khi bên cam kết không mua đơn hàng cuối (BR-182),
+    /// khi thanh lý sớm hoặc khi nhà đầu tư đã biểu quyết bán giá khác; bình thường cua dư do khách sỉ tự đặt (WholesaleSales.cs).
     /// </summary>
     public async Task<DirectSaleResponse> CreateInvoicedSaleAsync(string batchCode, InvoicedSaleRequest req, CancellationToken ct)
     {
@@ -106,12 +107,10 @@ public sealed partial class DirectSaleService(AppDbContext db, ICurrentUser me, 
                     var liquidating = batch.Status == "Liquidating";
                     if (!liquidating && batch.OfftakeBuyerPartyId is null)
                     {
-                        if (batch.FloorPricePerKg is { } floor && req.PricePerKg < floor &&
-                            !await Settlement.CollectiveDecisionService.PassedAsync(db, batch.BatchId, "SurplusSale", ct))
-                        {
-                            throw new BusinessRuleException("sale.below_floor_needs_vote",
-                                $"Giá bán thấp hơn giá sàn {(long)floor:N0} đ/kg cần nhà đầu tư biểu quyết thông qua (BR-211).");
-                        }
+                        // Cua dư đã tự lên trang bán theo giá khoá lúc tạo Lô; chỉ khi nhà đầu tư đồng ý bán giá khác thì người nuôi mới lập đơn tay.
+                        if (!await Settlement.CollectiveDecisionService.PassedAsync(db, batch.BatchId, "SurplusSale", ct))
+                            throw new BusinessRuleException("sale.surplus_listed",
+                                "Cua dư đang bán trên trang mua sỉ theo giá đã khoá khi tạo Lô, khách tự đặt và cọc. Muốn bán giá khác thì cần nhà đầu tư biểu quyết đồng ý.");
                     }
                     else
                     {

@@ -11,7 +11,7 @@ public sealed record ScheduleReplyRequest(Guid Version, bool Accept);
 
 public sealed partial class DeliveryService
 {
-    private const int MinimumNoticeHours = 3;
+    internal const int MinimumNoticeHours = 3;
 
     public async Task ProposeScheduleAsync(long id, ScheduleChangeRequest request, CancellationToken ct)
     {

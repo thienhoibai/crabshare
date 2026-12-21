@@ -1,0 +1,256 @@
+using System.ComponentModel.DataAnnotations;
+using System.Data;
+using System.Text.Json;
+using CrabShare.Api.Common.Auth;
+using CrabShare.Api.Common.Errors;
+using CrabShare.Api.Common.Parameters;
+using CrabShare.Api.Features.Batches;
+using CrabShare.Api.Features.Grading;
+using CrabShare.Api.Features.Parties;
+using CrabShare.Api.Features.Payments;
+using CrabShare.Api.Features.Sales;
+using CrabShare.Api.Infrastructure.Persistence;
+using CrabShare.Api.Infrastructure.Persistence.Entities;
+using Microsoft.AspNetCore.Authorization;
+using Microsoft.AspNetCore.Mvc;
+using Microsoft.EntityFrameworkCore;
+
+namespace CrabShare.Api.Features.Delivery;
+
+/// <summary>Một loại cua còn mua được của Lô: khoảng cân, Đạt hay loại 2, số con còn lại và giá đã khoá.</summary>
+public sealed record WholesaleItem(string SpecCode, string SpecName, string Size, bool IsGrade2, int Available, int AverageWeightG, long PricePerKg);
+public sealed record WholesaleLot(string BatchCode, string Title, string CrabType, int Available, int MinOrderCrabs, decimal DepositRatePct, int HoldMinutes,
+    DateTimeOffset EarliestReceiveAt, IReadOnlyList<WholesaleItem> Items);
+
+public sealed record WholesaleOrderLine
+{
+    [Required, MaxLength(40)] public string SpecCode { get; init; } = "";
+    [Range(1, 100_000)] public int Crabs { get; init; }
+}
+
+public sealed record WholesaleOrderRequest
+{
+    [Required, MaxLength(40)] public string BatchCode { get; init; } = "";
+    [Required, MinLength(1), MaxLength(20)] public List<WholesaleOrderLine> Lines { get; init; } = [];
+    public long DeliverySiteId { get; init; }
+    public DateTimeOffset ReceiveAt { get; init; }
+    public bool AcceptFreshnessRisk { get; init; }
+}
+
+/// <summary>Quy ước chung của đơn khách sỉ mua cua dư: đơn đặt cọc như bao tiêu, phân biệt bằng lý do bán.</summary>
+public static class Wholesale
+{
+    public const string SaleReason = "Surplus";
+    public const int FallbackHoldMinutes = 120;
+
+    /// <summary>Mã dòng đơn: cua loại 2 dùng chung quy cách với cua Đạt cùng khoảng cân nên cần mã riêng.</summary>
+    public static string LineCode(string specCode, string? grade)
+        => grade == GradeLabels.Below ? specCode.Replace("-G1", "-" + GradeLabels.Below) : specCode;
+
+    public static string LineName(string name, string? grade)
+        => grade == GradeLabels.Below ? name.Replace(" chắc thịt", "").Replace(" có gạch", "") + " · Loại 2" : name;
+
+    /// <summary>
+    /// Số con được đặt: từ mức tối thiểu trở lên và không để lại phần lẻ nhỏ hơn mức tối thiểu, vì khách sau sẽ không mua được phần đó.
+    /// Trả câu giải thích khi số con không hợp lệ, null khi đặt được.
+    /// </summary>
+    public static string? QuantityProblem(int crabs, int available, int minimum)
+    {
+        if (crabs > available) return $"Lô chỉ còn {available} con.";
+        if (crabs == available) return null;
+        if (available < minimum) return $"Lô chỉ còn {available} con, bạn cần mua hết.";
+        if (crabs < minimum) return $"Mỗi đơn tối thiểu {minimum} con.";
+        if (available - crabs >= minimum) return null;
+        return available - minimum < minimum
+            ? $"Lô còn {available} con, mua {crabs} con sẽ để lại {available - crabs} con lẻ không bán được. Bạn cần mua hết {available} con."
+            : $"Mua {crabs} con sẽ để lại {available - crabs} con lẻ không bán được. Bạn đặt từ {minimum} đến {available - minimum} con, hoặc mua hết {available} con.";
+    }
+}
+
+public sealed partial class DirectSaleService
+{
+    private sealed record WholesaleCrab(CrabUnit Crab, GradeDecision Decision);
+    private sealed record WholesaleGroup(WholesaleItem Item, ProductSpecification Spec, Offer Offer, bool Below, List<WholesaleCrab> Crabs);
+
+    /// <summary>Lô nào có cua dư đang rao: đã phân hạng xong, không có bên cam kết thu mua.</summary>
+    private IQueryable<Batch> WholesaleBatches() => db.Batches.Where(b => b.Status == "Selling" && b.BatchMode != "X" && b.OfftakeBuyerPartyId == null
+        && db.CrabUnits.Any(c => c.BatchId == b.BatchId && (c.InventoryStatus == "Graded" || c.InventoryStatus == "Returned")));
+
+    /// <summary>Cua còn mua được, gom theo khoảng cân và loại, giá lấy từ giá đã khoá khi tạo Lô.</summary>
+    private async Task<List<WholesaleGroup>> WholesaleGroupsAsync(Batch batch, IReadOnlySet<string> packed, CancellationToken ct)
+    {
+        if (await SubstandardPricingAsync(batch, ct) is not { } pricing) return [];
+        var offers = await db.Offers.AsNoTracking().Include(o => o.Spec).Where(o => o.BatchId == batch.BatchId).ToListAsync(ct);
+        var rows = await (from c in db.CrabUnits
+                          join d in db.GradeDecisions on c.CrabUnitId equals d.CrabUnitId
+                          where c.BatchId == batch.BatchId && (c.InventoryStatus == "Graded" || c.InventoryStatus == "Returned")
+                                && d.IsCurrent && d.Status == "Approved" && d.WeightG > 0 && d.FinalSize != null && d.FinalGrade != null
+                                && !db.InventoryAllocations.Any(a => a.CrabUnitId == c.CrabUnitId && a.ReleasedAt == null)
+                          orderby d.DecidedAt, c.CrabUnitId
+                          select new { Crab = c, Decision = d }).ToListAsync(ct);
+        var specs = await db.ProductSpecifications.AsNoTracking().Where(s => s.CrabType == batch.CrabType).ToDictionaryAsync(s => s.SpecCode, ct);
+        var groups = new List<WholesaleGroup>();
+        foreach (var g in rows.Where(r => !packed.Contains(r.Crab.CrabCode))
+                     .GroupBy(r => (Size: r.Decision.FinalSize!, Below: r.Decision.FinalGrade == GradeLabels.Below))
+                     .OrderBy(g => g.Key.Below).ThenByDescending(g => GradeLabels.SizeRank(g.Key.Size)))
+        {
+            var grade = g.Key.Below ? GradeLabels.Below : GradeLabels.Grade1;
+            var offer = Grade2Pricing.OfferFor(g.Key.Size, offers, o => o.Spec.SizeCode, o => o.PricePerKg);
+            if (offer is null || pricing(g.Key.Size, grade) is not { } price) continue; // Lô không chào giá cua ngoài quy cách thì không bán
+            if (GradeLabels.SpecCode(batch.CrabType, g.Key.Size, GradeLabels.Grade1) is not { } code || !specs.TryGetValue(code, out var spec)) continue;
+            var crabs = g.Select(r => new WholesaleCrab(r.Crab, r.Decision)).ToList();
+            var average = (int)Math.Round(crabs.Average(c => (double)c.Decision.WeightG!.Value));
+            groups.Add(new(new WholesaleItem(Wholesale.LineCode(code, grade), Wholesale.LineName(spec.Name, grade), g.Key.Size, g.Key.Below,
+                crabs.Count, average, price), spec, offer, g.Key.Below, crabs));
+        }
+        return groups;
+    }
+
+    /// <summary>Cua đang nằm trong gói bán lại của đơn mất cọc thì không rao thêm lần nữa.</summary>
+    private async Task<HashSet<string>> PackedCrabsAsync(CancellationToken ct)
+        => (await PacksAsync(null, ct)).SelectMany(p => p.Crabs.Select(c => c.Code)).ToHashSet();
+
+    private async Task<(int MinCrabs, decimal DepositRate, int HoldMinutes)> WholesaleTermsAsync(Batch batch, DateTimeOffset now, CancellationToken ct)
+    {
+        var moment = batch.FundingOpenAt ?? batch.ApprovedAt ?? now;
+        return (await parameters.GetIntAsync(ParamKeys.MinOrderCrabs, moment, ct), await parameters.GetAsync(ParamKeys.DepositRatePct, moment, ct),
+            (int)await parameters.GetOrDefaultAsync(ParamKeys.WholesaleHoldMinutes, Wholesale.FallbackHoldMinutes, now, ct));
+    }
+
+    /// <summary>Giờ nhận sớm nhất: hết thời gian chờ cọc rồi trại vẫn đủ thời gian báo trước để lập chuyến.</summary>
+    private static DateTimeOffset EarliestReceiveAt(DateTimeOffset now, int holdMinutes)
+        => now.AddMinutes(holdMinutes).AddHours(DeliveryService.MinimumNoticeHours);
+
+    public async Task<IReadOnlyList<WholesaleLot>> WholesaleLotsAsync(CancellationToken ct)
+    {
+        var batches = await WholesaleBatches().AsNoTracking().OrderBy(b => b.SellingStartedAt).ToListAsync(ct);
+        if (batches.Count == 0) return [];
+        var packed = await PackedCrabsAsync(ct);
+        var now = clock.GetUtcNow();
+        var lots = new List<WholesaleLot>();
+        foreach (var batch in batches)
+        {
+            var items = (await WholesaleGroupsAsync(batch, packed, ct)).Select(g => g.Item).ToList();
+            if (items.Count == 0) continue;
+            var (min, rate, hold) = await WholesaleTermsAsync(batch, now, ct);
+            lots.Add(new(batch.BatchCode, batch.Title, batch.CrabType, items.Sum(i => i.Available), min, rate, hold, EarliestReceiveAt(now, hold), items));
+        }
+        return lots;
+    }
+
+    /// <summary>
+    /// Khách sỉ đặt cua dư: giữ đúng các con cua ngay lúc đặt, chờ cọc; có cọc thì đơn đi tiếp luồng giao hàng và nghiệm thu của đơn bao tiêu.
+    /// </summary>
+    public async Task<PreorderResponse> OrderWholesaleAsync(WholesaleOrderRequest req, PartyDirectory directory, PreorderService preorders, CancellationToken ct)
+    {
+        BatchService.Validate(req);
+        foreach (var l in req.Lines) BatchService.Validate(l);
+        if (req.Lines.Select(l => l.SpecCode).Distinct().Count() != req.Lines.Count)
+            throw new BusinessRuleException("wholesale.duplicate_line", "Mỗi loại cua chỉ chọn một lần.");
+        var orderNo = await db.InTransactionAsync(async () =>
+        {
+            await audit.LockAsync(ct);
+            var userId = me.UserId;
+            if (!await db.Customers.AnyAsync(c => c.UserId == userId, ct))
+                throw new ForbiddenException("preorder.customer_required", "Tài khoản chưa có hồ sơ khách hàng.");
+            var partyId = await directory.PartyIdOfUserAsync(userId, ct);
+            var batch = await db.Batches.FromSqlInterpolated($"SELECT * FROM dbo.batch WITH (UPDLOCK, HOLDLOCK) WHERE batch_code = {req.BatchCode}")
+                            .SingleOrDefaultAsync(ct) ?? throw new NotFoundException("batch.not_found", "Không tìm thấy Lô.");
+            if (!await WholesaleBatches().AnyAsync(b => b.BatchId == batch.BatchId, ct))
+                throw new BusinessRuleException("wholesale.not_open", "Lô này hiện không còn cua bán sỉ.");
+            if (await directory.IsExecutorOrRelatedAsync(batch.BatchId, partyId, ct))
+                throw new ForbiddenException("preorder.related_party", "Người nuôi của Lô và bên liên quan không được mua cua của Lô mình.");
+            var now = clock.GetUtcNow();
+            if (await db.SalesOrders.AnyAsync(o => o.BatchId == batch.BatchId && o.CustomerId == userId && o.OrderType == "PreOrder"
+                    && o.SaleReason == Wholesale.SaleReason && o.Status == PreorderStatus.PendingDeposit && o.HoldExpiresAt > now, ct))
+                throw new ConflictException("wholesale.pending_exists", "Bạn đang có một đơn chờ cọc ở Lô này. Hãy chuyển cọc hoặc huỷ đơn đó trước.");
+
+            var groups = await WholesaleGroupsAsync(batch, await PackedCrabsAsync(ct), ct);
+            var picks = new List<(WholesaleGroup Group, List<WholesaleCrab> Crabs)>();
+            foreach (var l in req.Lines)
+            {
+                var code = l.SpecCode.Trim().ToUpperInvariant();
+                var group = groups.SingleOrDefault(g => g.Item.SpecCode == code)
+                    ?? throw new ConflictException("wholesale.item_unavailable", "Loại cua bạn chọn vừa hết. Hãy tải lại trang.");
+                if (l.Crabs > group.Crabs.Count)
+                    throw new ConflictException("wholesale.exceeds_stock", $"{group.Item.SpecName} chỉ còn {group.Crabs.Count} con.");
+                picks.Add((group, group.Crabs.Take(l.Crabs).ToList()));
+            }
+            var (minCrabs, rate, holdMinutes) = await WholesaleTermsAsync(batch, now, ct);
+            var count = picks.Sum(p => p.Crabs.Count);
+            if (Wholesale.QuantityProblem(count, groups.Sum(g => g.Crabs.Count), minCrabs) is { } problem)
+                throw new BusinessRuleException("wholesale.quantity", problem);
+            if (req.ReceiveAt < EarliestReceiveAt(now, holdMinutes))
+                throw new BusinessRuleException("wholesale.receive_time",
+                    $"Giờ nhận phải từ {EarliestReceiveAt(now, holdMinutes).ToOffset(TimeSpan.FromHours(7)):HH:mm dd/MM/yyyy} trở đi để trại kịp chuẩn bị.");
+            var (site, area) = await preorders.DestinationAsync(batch, req.DeliverySiteId, partyId, req.AcceptFreshnessRisk, ct);
+
+            var lines = picks.Select(p =>
+            {
+                var kg = p.Crabs.Sum(c => (decimal)c.Decision.WeightG!.Value) / 1000m;
+                return new SalesOrderLine
+                {
+                    BatchId = batch.BatchId, OfferId = p.Group.Offer.OfferRecordId, SpecId = p.Group.Spec.OfferRecordId, OrderMode = "ByCount",
+                    QtyCrabs = p.Crabs.Count, ConvertedCrabs = p.Crabs.Count, PricePerKg = p.Group.Item.PricePerKg,
+                    ConversionWeightG = p.Group.Item.AverageWeightG, MinGradeCode = p.Group.Below ? GradeLabels.Below : null,
+                    EstimatedKg = kg, EstimatedValue = SalesLedger.Money(kg * p.Group.Item.PricePerKg), CreatedAt = now,
+                };
+            }).ToList();
+            var estimated = lines.Sum(l => l.EstimatedValue);
+            var deposit = SalesLedger.Money(estimated * rate / 100m);
+            var hold = now.AddMinutes(holdMinutes);
+            var order = new SalesOrder
+            {
+                OrderNo = OrderNumber.New(), CustomerId = userId, CustomerPartyId = partyId, BatchId = batch.BatchId, OrderType = "PreOrder",
+                SaleReason = Wholesale.SaleReason, Status = PreorderStatus.PendingDeposit, TotalAmount = estimated, EstimatedValue = estimated,
+                DepositAmount = deposit, DepositRatePct = rate, HoldExpiresAt = hold, DeliverySiteId = site.PartyRecordId, DeliveryDistanceKm = area.DistanceKm,
+                RecipientName = (site.ContactName ?? site.Name).Trim(), RecipientPhone = PreorderService.DeliveryPhone(site.ContactPhone),
+                DeliveryBasisJson = JsonSerializer.Serialize(new DeliveryBasis(area.DispatchSiteName, area.DispatchAddress, area.DispatchLatitude,
+                    area.DispatchLongitude, site.FullAddress, site.Latitude!.Value, site.Longitude!.Value, area.ExactDistanceKm ?? area.DistanceKm!.Value,
+                    area.LongDistance ? "LongDistanceCommitment" : "Standard")),
+                ShippingAddress = site.FullAddress, OutsideRadius = area.LongDistance,
+                DeliveryTerms = area.LongDistance ? PreorderService.LongDistanceCommitment : null, PlacedAt = now, CreatedAt = now, UpdatedAt = now,
+            };
+            db.SalesOrders.Add(order);
+            await db.SaveChangesAsync(ct);
+            foreach (var line in lines) line.OrderId = order.OrderId;
+            db.SalesOrderLines.AddRange(lines);
+            await db.SaveChangesAsync(ct);
+            var tranche = new DeliveryTranche
+            {
+                OrderId = order.OrderId, Seq = 1, DueDate = DateOnly.FromDateTime(req.ReceiveAt.ToOffset(TimeSpan.FromHours(7)).DateTime),
+                PromisedAt = req.ReceiveAt, Status = "Allocated", CreatedAt = now, UpdatedAt = now,
+            };
+            foreach (var line in lines)
+                tranche.Lines.Add(new DeliveryTrancheLine { LineId = line.SalesRecordId, QtyCrabs = line.QtyCrabs, ConvertedCrabs = line.ConvertedCrabs });
+            db.DeliveryTranches.Add(tranche);
+            await db.SaveChangesAsync(ct);
+            for (var i = 0; i < lines.Count; i++)
+                await allocations.HoldAsync(picks[i].Crabs.Select(c => (c.Crab, c.Decision)), order.OrderId, lines[i].SalesRecordId, tranche.DeliveryRecordId, ct);
+
+            var account = await db.BatchAccounts.SingleOrDefaultAsync(a => a.BatchId == batch.BatchId && a.Status == "Open", ct)
+                          ?? throw new BusinessRuleException("preorder.batch_account_unavailable", "Lô chưa có tài khoản để nhận cọc.");
+            await payments.CreateAsync(PaymentPurposes.PreOrderDeposit, (long)deposit, account.BatchRecordId, account.ProviderAccountNo, hold,
+                PaymentTarget.ForOrder(order), order.OrderNo, ct);
+            await db.SaveChangesAsync(ct);
+            await audit.WriteAsync("sales_order", order.OrderId, "wholesale_order", null, new
+            {
+                order.OrderNo, batch.BatchCode, estimatedValue = (long)estimated, deposit = (long)deposit, rate, crabs = count, hold, req.ReceiveAt,
+                lines = lines.Select(l => new { l.SpecId, l.MinGradeCode, l.QtyCrabs, price = (long)l.PricePerKg }),
+            }, ct);
+            return order.OrderNo;
+        }, ct, IsolationLevel.Serializable);
+        return await preorders.GetAsync(orderNo, ct);
+    }
+}
+
+/// <summary>Trang mua sỉ: cua dư của các Lô đã phân hạng xong, khách tự đặt và cọc.</summary>
+[ApiController, Authorize(Policy = Policies.Customer), Route("api/wholesale")]
+public sealed class WholesaleController(DirectSaleService sales, PartyDirectory directory, PreorderService preorders) : ControllerBase
+{
+    [HttpGet] public Task<IReadOnlyList<WholesaleLot>> List(CancellationToken ct) => sales.WholesaleLotsAsync(ct);
+
+    [HttpPost("orders")]
+    public async Task<ActionResult<PreorderResponse>> Order(WholesaleOrderRequest request, CancellationToken ct)
+        => Ok(await sales.OrderWholesaleAsync(request, directory, preorders, ct));
+}

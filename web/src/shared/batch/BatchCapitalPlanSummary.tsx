@@ -20,16 +20,21 @@ export interface BatchCapitalPlanSummaryProps {
   audience?: 'operator' | 'admin' | 'investor' | 'public'
   defaultScenario?: 'target' | 'min'
   compact?: boolean
+  hideTitle?: boolean
 }
 
 export function BatchCapitalPlanSummary({
   summary,
   defaultScenario = 'target',
   compact = false,
+  hideTitle = false,
 }: BatchCapitalPlanSummaryProps) {
   const [scenario, setScenario] = useState<'target' | 'min'>(defaultScenario)
   const [openCode, setOpenCode] = useState<string | null>(null)
   const active = scenario === 'min' ? summary.minViableScenario : summary.targetScenario
+  const targetCap = Math.max(1, summary.targetScenario.totalCapital)
+  const minPct = Math.round((summary.minViableScenario.totalCapital * 1000) / targetCap) / 10
+  const minPctLabel = `${minPct.toLocaleString('vi-VN')}%`
   const feed = summary.feedPlan
   const feedKg = feed ? Math.round((feed.quantityKg * active.crabs * 10) / Math.max(1, summary.targetScenario.crabs)) / 10 : 0
   const total = Math.max(1, active.seedAmount + active.feedAmount + active.utilitiesAmount + active.contingencyAmount)
@@ -49,7 +54,7 @@ export function BatchCapitalPlanSummary({
   return (
     <div className="cps-wrap">
       <div className="cps-head">
-        <h3 className="cps-title">Phân bổ vốn &amp; lịch giải ngân</h3>
+        {!hideTitle && <h3 className="cps-title">Phân bổ vốn &amp; lịch giải ngân</h3>}
         <div className="cps-toggle" role="group" aria-label="Chọn kịch bản quy mô vốn">
           <button
             type="button"
@@ -57,7 +62,7 @@ export function BatchCapitalPlanSummary({
             aria-pressed={scenario === 'min'}
             onClick={() => setScenario('min')}
           >
-            Tối thiểu ({summary.minViableScenario.crabs.toLocaleString('vi-VN')} con)
+            Tối thiểu {minPctLabel} ({summary.minViableScenario.crabs.toLocaleString('vi-VN')} con)
           </button>
           <button
             type="button"
@@ -65,7 +70,7 @@ export function BatchCapitalPlanSummary({
             aria-pressed={scenario === 'target'}
             onClick={() => setScenario('target')}
           >
-            Mục tiêu ({summary.targetScenario.crabs.toLocaleString('vi-VN')} con)
+            Tối đa 100% ({summary.targetScenario.crabs.toLocaleString('vi-VN')} con)
           </button>
         </div>
       </div>
@@ -74,7 +79,7 @@ export function BatchCapitalPlanSummary({
         <div className="cps-bar-meta">
           <strong>{formatVnd(active.totalCapital)}</strong>
           <span>
-            {active.crabs.toLocaleString('vi-VN')} con · {formatVnd(active.costPerCrab)}/con
+            {scenario === 'min' ? `Vốn tối thiểu ${minPctLabel}` : 'Vốn tối đa 100%'} · {active.crabs.toLocaleString('vi-VN')} con · {formatVnd(active.costPerCrab)}/con
           </span>
         </div>
         <div className="cps-bar" role="img" aria-label="Cơ cấu phân bổ vốn của Lô">
@@ -98,12 +103,12 @@ export function BatchCapitalPlanSummary({
         </ul>
         {feed && (
           <p className="cps-feed">
-            <b>Thức ăn tươi:</b> {feedKg.toLocaleString('vi-VN')} kg × {formatVnd(feed.unitPriceVnd)}/kg, khoảng{' '}
-            {formatVnd(feed.perCrabPerDayVnd)}/con/ngày. Máy tính theo {feed.dailyPct.toLocaleString('vi-VN')}% khối lượng cua mỗi ngày trong{' '}
-            {feed.fundedDays} ngày{feed.investorSaleDays > 0 && `, gồm ${feed.investorSaleDays} ngày bán đầu`}.
+            <b>Thức ăn:</b> {feedKg.toLocaleString('vi-VN')} kg × {formatVnd(feed.unitPriceVnd)}/kg (~
+            {formatVnd(feed.perCrabPerDayVnd)}/con/ngày · {feed.dailyPct.toLocaleString('vi-VN')}%/ngày ×{' '}
+            {feed.fundedDays} ngày
             {feed.peerMedianPriceVnd != null && feed.peerBatchCount >= MIN_FEED_PRICE_PEERS && (
-              <> Mốc so sánh: giá giữa của {feed.peerBatchCount} lô đã duyệt là {formatVnd(feed.peerMedianPriceVnd)}/kg.</>
-            )}
+              <> · trung vị {formatVnd(feed.peerMedianPriceVnd)}/kg</>
+            )}).
           </p>
         )}
       </div>
