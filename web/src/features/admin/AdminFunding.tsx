@@ -106,7 +106,7 @@ export default function AdminFunding() {
           onConfirm={() => closeDue.mutate()}
           onClose={() => setConfirming(false)}
         >
-          <OpNote tone="danger">Lô tới hạn sẽ được chốt vốn, hoặc bị huỷ và hoàn tiền nếu chưa đủ điều kiện mở. Không hoàn tác được.</OpNote>
+          <OpNote tone="danger">Lô đến hạn sẽ được chốt vốn, hoặc bị huỷ và hoàn tiền nếu chưa đủ điều kiện mở. Không hoàn tác được.</OpNote>
         </OpConfirm>
       )}
     </>

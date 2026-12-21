@@ -78,7 +78,7 @@ export function ShipmentCard({ s, prepaid = false, promisedAt, credit, batchCode
               { label: 'Hạn trả', value: formatDateTime(a.balanceDueAt) },
               { label: 'Còn phải trả', value: formatVnd(a.balanceDue ?? 0), total: true },
             ]} />
-            {dueSoon(a.balanceDueAt) && <OpNote tone="danger">Sắp hết hạn trả. Quá hạn thì đơn mất cọc, các đợt chưa giao bị huỷ và khoản chưa trả vẫn là nợ phải thanh toán.</OpNote>}
+            {dueSoon(a.balanceDueAt) && <OpNote tone="danger">Sắp hết hạn trả. Quá hạn thì mất cọc, các đợt chưa giao bị huỷ và khoản chưa trả vẫn phải thanh toán.</OpNote>}
             {s.balance && <PayBox start={{ ...s.balance, batchCode }} />}
           </>
         )}

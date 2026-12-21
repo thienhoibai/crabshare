@@ -668,12 +668,12 @@ export default function OperatorBoxes() {
       <QueryView query={layoutQuery}>
         {(data) => data.items.length === 0 ? (
           <OpEmpty title="Trại chưa dựng kệ hộp nuôi nào">
-            <p className="rd-muted">Chỉ cần nhập chiều ngang và số tầng của kệ đầu tiên để tạo toàn bộ hộp nuôi và xem trước ngay.</p>
+            <p className="rd-muted">Nhập chiều ngang và số tầng của kệ đầu tiên để tạo hết hộp nuôi và xem trước.</p>
             <OpBtn onClick={() => { setEditRack(null); setShowWizard(true) }}><Layers size={16} /> Mở trình dựng kệ</OpBtn>
           </OpEmpty>
         ) : batchCode && visibleItems.length === 0 ? (
           <OpEmpty title={`Lô ${batchCode} chưa có hộp nào đang sử dụng`}>
-            <p className="rd-muted">Bạn có thể chọn lại Mọi Lô để xem toàn bộ hộp của trại, hoặc mở tab Lưu nuôi để xếp cua vào hộp.</p>
+            <p className="rd-muted">Chọn lại “Mọi Lô” để xem hết hộp của trại, hoặc vào tab Lưu nuôi để xếp cua vào hộp.</p>
             <div className="op-inline" style={{ gap: 12, justifyContent: 'center', flexWrap: 'wrap' }}>
               <OpBtn type="button" variant="ghost" onClick={() => setBatchCode('')}>Xem mọi Lô</OpBtn>
               <a className="op-link" href={`/operator/batches/${encodeURIComponent(batchCode)}/holding`}>Mở tab Lưu nuôi của Lô</a>

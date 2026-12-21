@@ -34,14 +34,14 @@ export default function OfftakePage() {
   const portfolio = usePortfolio()
   return (
     <>
-      <OpHeading title="Bao tiêu cua" description="Đặt mua trước cua của Lô bạn đã góp, trong lúc Lô còn gọi vốn. Lô mở rồi thì ngừng nhận, bạn mua như mọi khách hàng. Tiền cọc tách riêng khỏi vốn góp." />
+      <OpHeading title="Bao tiêu cua" description="Đặt mua cua trước ở Lô bạn đã góp vốn, khi Lô còn gọi vốn. Tiền cọc không tính vào vốn góp." />
       <OpPanel title="Lô bạn có thể bao tiêu">
         <QueryView query={portfolio}>
           {(data) => {
             const lots = offtakeLots(data.items)
             return lots.length > 0 ? <ul className="inv-offtake-lots">{lots.map((i) => <LotRow key={i.batch.code} item={i} />)}</ul> : (
               <OpEmpty title="Chưa có Lô nào để bao tiêu">
-                <p>Góp vốn vào một Lô đang gọi vốn. Khoản góp được xác nhận là bạn đặt mua trước được cua của Lô đó, cho tới khi Lô mở.</p>
+                <p>Góp vốn vào Lô đang gọi vốn để đặt mua cua của Lô đó trước khi Lô mở.</p>
                 <a className="rd-btn rd-btn--primary" href="/investor/batches">Xem Lô đang gọi vốn</a>
               </OpEmpty>
             )

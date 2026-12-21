@@ -29,7 +29,7 @@ export default function QcProfilePage() {
       <OpHeading
         eyebrow="Nhân viên kiểm phẩm"
         title="Hồ sơ kiểm phẩm và bảo mật"
-        description="Thông tin định danh trong pool kiểm phẩm, thống kê chất lượng công việc và bảo mật tài khoản."
+        description="Thông tin trong nhóm kiểm phẩm, thống kê chất lượng công việc và bảo mật tài khoản."
       />
 
       <QueryView query={profileQuery}>

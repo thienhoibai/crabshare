@@ -186,7 +186,7 @@ export default function OrderDetailPage() {
         <HarvestNoticeNote batchCode={o.batchCode} audience="customer" />
       )}
       {d?.batchHasNoStock && (o.status === 'Confirmed' || o.status === 'Delivering') && (
-        <OpNote tone="info">Trại hết cua để giao. Khi trại xử lý xong các đợt, phần cọc chưa dùng sẽ được hoàn lại.</OpNote>
+        <OpNote tone="info">Trại hết cua để giao. Trại xử lý xong các đợt thì phần cọc chưa dùng được hoàn lại.</OpNote>
       )}
       {o.outsideRadius && (
         <OpNote tone="danger">

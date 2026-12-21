@@ -454,7 +454,7 @@ function ScheduleDialog({ order, isReplacement, onDone, onClose }: {
               }))}
             />
             {oldSlotUnavailable && (
-              <small className="op-danger">Khung giờ trước đó không còn khả dụng trong ngày này; vui lòng chọn khung giờ trống.</small>
+              <small className="op-danger">Khung giờ trước đó không còn trống trong ngày này. Hãy chọn khung giờ khác.</small>
             )}
           </>
         ) : (
@@ -963,7 +963,7 @@ function ReceiptDetail({ receiptNo, batchCode, hasHolding, onClose }: { receiptN
                   onConfirm={() => cancelReceipt.mutate({ reason: cancelReason.trim() || null })}
                   onClose={() => { cancelReceipt.reset(); setCancelling(false) }}
                 >
-                  <OpNote tone="info">Chỉ huỷ được khi chưa kiểm con nào. Số con của phiếu sẽ được trả về hạn mức đơn mua và Lô.</OpNote>
+                  <OpNote tone="info">Chỉ huỷ được khi chưa kiểm con nào. Số con của phiếu được trả về hạn mức đơn mua và Lô.</OpNote>
                   <Field label="Lý do huỷ (tuỳ chọn)">
                     <TextArea rows={2} maxLength={300} value={cancelReason} onChange={(e) => setCancelReason(e.target.value)} placeholder="Ví dụ: nhập nhầm số con / nhà cung cấp dời lịch giao" />
                   </Field>
@@ -1390,7 +1390,7 @@ function SingleSupplierConfirmCard({
               }))}
             />
             {!chosenSlot && (
-              <small className="op-danger">Ngày này chưa có khung giờ khả dụng; hãy chọn ngày khác còn hiệu lực hoặc báo Admin hỗ trợ.</small>
+              <small className="op-danger">Ngày này chưa có khung giờ trống. Hãy chọn ngày khác hoặc báo Admin hỗ trợ.</small>
             )}
           </Field>
         ) : (

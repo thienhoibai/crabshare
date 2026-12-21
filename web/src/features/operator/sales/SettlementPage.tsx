@@ -79,7 +79,7 @@ function Statement({ s }: { s: SettlementResponse }) {
     <>
       <OpHeading
         crumb={<OpBack href="/operator/settlement"><ArrowLeft size={16} /> Quyết toán</OpBack>}
-        eyebrow={`${s.batchCode} · ${label('batchMode', b.mode)} · lần tính ${s.revisionNo}`}
+        eyebrow={`${s.batchCode} · ${label('batchMode', b.mode)}${s.revisionNo > 1 ? ` · lần tính ${s.revisionNo}` : ''}`}
         title={s.batchTitle}
         action={
           <>

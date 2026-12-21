@@ -187,7 +187,7 @@ export default function OfftakeOrderPage() {
 
       <div className="op-split customer-checkout">
         <div>
-          <OpPanel title="Quy cách và số lượng" lead={`Đơn tối thiểu ${a.minOrderCrabs} con. Tổng các quy cách tối đa ${remaining} con. Tiền hàng tính theo kg thực tế khi nhận cua.`}>
+          <OpPanel title="Quy cách và số lượng" lead={`Đơn tối thiểu ${a.minOrderCrabs} con. Tiền hàng tính theo kg thực tế khi nhận cua.`}>
             <div className="customer-lot-quota" aria-live="polite">
               <span>Lô còn tối đa <b>{remaining} con</b></span>
               <span>Đã chọn <b>{totalCrabs}/{remaining} con</b>{remaining > totalCrabs ? ` (còn chọn thêm ${remaining - totalCrabs} con)` : ' (đã đủ giới hạn Lô)'}</span>
@@ -352,7 +352,7 @@ export default function OfftakeOrderPage() {
           {create.isError ? <OpNote tone="danger">{errorMessage(create.error)}</OpNote>
             : problem && lines.length > 0 ? <p className="op-danger" style={{ fontSize: 14 }}>{problem}</p> : null}
           <OpBtn full onClick={() => submit()} disabled={!!problem || create.isPending}><ShoppingBag size={17} /> {create.isPending ? 'Đang gửi…' : 'Đặt bao tiêu'}</OpBtn>
-          {!overLimit && <small className="rd-muted">Đơn được giữ {a.holdMinutes} phút để bạn chuyển cọc. Tiền cọc tách riêng khỏi vốn góp. {b.status === 'Funding' ? 'Huỷ trước khi Lô mở thì được hoàn đủ cọc, Lô đã mở thì mất cọc.' : 'Lô đã mở nên huỷ đơn là mất cọc.'}</small>}
+          {!overLimit && <small className="rd-muted">Đơn được giữ {a.holdMinutes} phút để chuyển cọc. Cọc không tính vào vốn góp. {b.status === 'Funding' ? 'Huỷ trước khi Lô mở thì được hoàn đủ cọc, sau đó mất cọc.' : 'Lô đã mở nên huỷ đơn là mất cọc.'}</small>}
         </OpAside>
       </div>
 

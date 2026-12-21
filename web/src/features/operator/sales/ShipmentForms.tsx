@@ -46,7 +46,7 @@ export function DispatchForm({ s, mark, ordered, allocated, nameOf }: { s: Shipm
 
   return (
     <OpPanel accent className="os-noprint" title="Cân xuất giao" titleMark={mark}>
-      <p>Kg xuất đã điền sẵn theo cân lúc phân hạng của đúng các con đã phân bổ. Cân lại trước khi xuất; nếu số cân khác thì sửa trong khoảng cho phép.</p>
+      <p>Số kg đã điền sẵn theo lần cân phân hạng của các con đã phân bổ. Cân lại trước khi xuất, lệch thì sửa trong mức cho phép.</p>
       {allocated && totalCrabs === 0 && <OpNote tone="danger">Chưa có cua nào được phân bổ cho đợt này nên chưa xuất được.</OpNote>}
       <form className="op-form" onSubmit={(e) => { e.preventDefault(); if (ready) { dispatch.reset(); setConfirm(true) } }}>
         <div className="op-form__row">
@@ -80,7 +80,7 @@ export function DispatchForm({ s, mark, ordered, allocated, nameOf }: { s: Shipm
         >
           <p>Sau khi xuất không sửa được số cân lần một.</p>
           {s.lines.some(l => l.committedKg != null ? (kg[l.lineId] ?? 0) < l.committedKg : count(l) < (l.committedCrabs ?? 0)) &&
-            <OpNote tone="danger">Lượng cân chưa đủ cam kết. Khi chốt, đợt thiếu từ 25% sẽ bị huỷ và lập lệnh hoàn. Nếu thiếu ít hơn, hệ thống gửi phương án cho nhà hàng và giữ chuyến tại trại.</OpNote>}
+            <OpNote tone="danger">Lượng cân chưa đủ cam kết. Khi chốt, đợt thiếu từ 25% bị huỷ và hoàn tiền. Thiếu ít hơn thì hệ thống gửi phương án cho nhà hàng.</OpNote>}
         </OpConfirm>
       )}
     </OpPanel>
@@ -202,7 +202,7 @@ export function ReceiptForm({ s, mark, shipped, nameOf, buyer = false, issue = f
             </div>
           )
         })}
-        {partial && buyer && <Field label="Mã cua từ chối" hint="Ghi mã trên tem, cách nhau bằng dấu phẩy. Nếu mất tem, mô tả trong lý do để trại đối soát."><Input value={rejectedText} onChange={e => setRejectedText(e.target.value)} /></Field>}
+        {partial && buyer && <Field label="Mã cua từ chối" hint="Ghi mã trên tem, cách nhau bằng dấu phẩy. Mất tem thì nêu trong lý do."><Input value={rejectedText} onChange={e => setRejectedText(e.target.value)} /></Field>}
         {partial && values.some(v => v.receivedCrabs < (s.lines.find(l => l.lineId === v.lineId)?.dispatchedCrabs ?? 0)) && <Field label="Mã cua giao thiếu" hint="Đối chiếu danh sách mã trên phiếu cân."><Input value={missing} onChange={e => setMissing(e.target.value)} /></Field>}
         {partial && shipped.length > 0 && (
           <div className="op-field">
@@ -273,7 +273,7 @@ export function ExcludedCrabsForm({ s, specOf }: { s: ShipmentResponse; specOf: 
 
   return (
     <OpPanel accent className="os-noprint" title={`Đối soát ${codes.length} con nhà hàng trả hoặc giao thiếu`}>
-      <p>Các con này chưa về tồn và chưa ghi hao hụt nên Lô chưa quyết toán được. Ghi kết quả cho từng con khi đã kiểm tra thực tế.</p>
+      <p>Các con này chưa về tồn và chưa ghi hao hụt nên Lô chưa quyết toán được. Hãy ghi kết quả từng con sau khi kiểm tra.</p>
       <form className="op-form" onSubmit={(e) => { e.preventDefault(); if (ready) { resolve.reset(); setConfirm(true) } }}>
         {codes.map((code) => (
           <div key={code} className="op-subform">
@@ -313,7 +313,7 @@ export function ExcludedCrabsForm({ s, specOf }: { s: ShipmentResponse; specOf: 
           onConfirm={() => resolve.mutate(body)}
           onClose={() => setConfirm(false)}
         >
-          <p>Sau khi lưu không đổi được kết quả. Cua về tồn vẫn có thể được Nhân viên kiểm phẩm đổi hạng hoặc loại.</p>
+          <p>Lưu xong không sửa được kết quả. Nhân viên kiểm phẩm vẫn đổi hạng hoặc loại được cua về tồn.</p>
         </OpConfirm>
       )}
     </OpPanel>

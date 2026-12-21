@@ -25,7 +25,7 @@ export default function AdminProfilePage() {
       <OpHeading
         eyebrow="Tài khoản nội bộ"
         title="Hồ sơ quản trị và bảo mật"
-        description="Quyền hạn hệ thống, thống kê hoạt động điều hành hoặc thẩm định và thiết lập bảo mật tài khoản đặc quyền."
+        description="Quyền hạn, thống kê điều hành hoặc thẩm định và bảo mật tài khoản."
       />
 
       <QueryView query={profileQuery}>

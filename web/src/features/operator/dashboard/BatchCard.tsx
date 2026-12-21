@@ -124,7 +124,7 @@ export default function BatchCard({
           <div className="farm-batch__status-note">
             {hasStarted && holding.isPending && <p className="farm-note">Đang tải tiến độ vụ nuôi…</p>}
             {hasStarted && holding.isError && <p className="farm-note">Chưa có dữ liệu tiến độ vụ nuôi.</p>}
-            {!hasStarted && <p className="farm-note">Lô chưa bắt đầu lưu nuôi. Mở chi tiết lô để theo dõi các bước chuẩn bị.</p>}
+            {!hasStarted && <p className="farm-note">Lô chưa bắt đầu lưu nuôi. Mở Lô để xem các bước chuẩn bị.</p>}
           </div>
         </div>
       )}

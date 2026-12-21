@@ -207,3 +207,7 @@ html:has(.o2) .o2-tab { border-radius: 6px; }
   .o2--admin .admin-kpi, .o2--admin .admin-kpi:first-child { padding: 12px 0; }
   .o2--admin .admin-kpi + .admin-kpi { border-left: 0; border-top: 1px solid var(--line); }
 }
+
+/* Danh sách đứng cạnh khung chi tiết hẹp: cột giữa xuống dòng dưới, không bóp chữ thành từng từ */
+html:has(.o2) .op-split .op-row { grid-template-columns: 52px minmax(0, 1fr) auto 20px; gap: 6px 14px; }
+html:has(.o2) .op-split .op-row__mid { grid-column: 2 / 4; grid-row: 2; }

@@ -54,7 +54,7 @@ export function QcLocationCard({ location, kind, heading = true }: {
         </a>
       )}
       {kind === 'SiteVisit' && (
-        <OpNote tone="info">Gọi xác nhận khi đã tới gần trại để đảm bảo kiểm tra đột xuất (hệ thống kiểm tra GPS trong bán kính 2 km).</OpNote>
+        <OpNote tone="info">Chỉ xác nhận khi đã đến gần trại, để việc kiểm tra là đột xuất (hệ thống kiểm GPS trong bán kính 2 km).</OpNote>
       )}
     </div>
   )

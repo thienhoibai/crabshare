@@ -107,7 +107,7 @@ export function PaymentStep({ reservation, paymentId, onPayment, onExpire, onPai
           onConfirm={() => cancel.mutate()}
           onClose={() => setCancelling(false)}
         >
-          <p className="rd-muted">Mã chuyển khoản và hợp đồng chưa đủ chữ ký của khoản này bị huỷ. Đừng chuyển tiền theo mã cũ.</p>
+          <p className="rd-muted">Mã chuyển khoản và hợp đồng chưa đủ chữ ký của khoản này đã bị huỷ. Đừng chuyển tiền theo mã cũ.</p>
         </OpConfirm>
       )}
     </OpPanel>

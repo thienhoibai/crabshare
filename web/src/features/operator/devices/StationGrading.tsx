@@ -54,12 +54,12 @@ export function StationGrading({ crabType, session, activeOpen, data, error, onR
             <div><span>{proposed ? 'Hạng đề xuất' : 'Kết luận kiểm phẩm'}<GradingSource topic="grade" alignEnd /></span><strong>{approved ? gradeName(decision.finalGrade) : decision?.status === 'Rejected' ? 'Đã loại' : proposed ? gradeName(proposed) : 'Chưa duyệt'}</strong><small>{approved ? formatDateTime(decision.decidedAt) : 'QC kiểm cảm quan và quyết định hạng cuối'}</small></div>
           </div>
           <GradingRulesHelp crabType={crabType} version={decision?.ruleSetVersion} />
-          {!decision && <p className="ga-grading-notice">Lượt này chưa có đề xuất phân hạng. Kiểm tra trạng thái nhận dữ liệu và xử lý ảnh trong chi tiết lượt đo.</p>}
+          {!decision && <p className="ga-grading-notice">Lượt này chưa có đề xuất phân hạng. Xem trạng thái nhận dữ liệu và ảnh trong chi tiết lượt đo.</p>}
           {decision?.holdReasons.includes('WeightSuspect') && <p className="ga-grading-notice" role="alert"><strong>Khối lượng từ cân trạm bất thường
             ({number(saved.session.weightG, 1)} g).</strong> Số cân dưới 30 g, trên 1.000 g (hiếm với cua thương phẩm) hoặc không khớp chiều dài mai đo được. Kiểm tra cân của trạm rồi đo lại,
             hoặc cân tay. Nếu giữ kết quả này, kiểm phẩm sẽ thấy cờ cảnh báo khi duyệt.</p>}
           {decision?.proposedSize === 'OUT' && <p className="ga-grading-notice">Khối lượng ngoài quy cách của lô. Chờ QC xác nhận.</p>}
-          {decision && !decision.proposedCLevel && !blocked && <p className="ga-grading-notice">Chưa có mức độ đầy thịt từ bộ quy tắc của lô. Cần kiểm tra số đo và cấu hình quy tắc trước khi kết luận.</p>}
+          {decision && !decision.proposedCLevel && !blocked && <p className="ga-grading-notice">Lô này chưa có mức đầy thịt theo bộ quy tắc. Kiểm tra số đo và cấu hình quy tắc trước khi kết luận.</p>}
           {decision && decision.holdReasons.length > 0 && <div className="ga-grading-notice"><strong>Cần QC kiểm tra:</strong><ul>{decision.holdReasons.map(reason => <li key={reason}>{label('holdReason', reason)}</li>)}</ul></div>}
           {decision?.roeAssessment
             ? <p className="ga-grading-notice"><strong>Phán quyết gạch (QC):</strong> {label('roeAssessment', decision.roeAssessment)}<GradingSource topic="roe" /></p>
@@ -74,7 +74,7 @@ export function StationGrading({ crabType, session, activeOpen, data, error, onR
           {decision.cIndex != null && <>Số dùng tính C · {number(decision.weightG, 1)} g · Dài mai {number(decision.carapaceLengthCm)} cm. </>}
           Bộ quy tắc v{decision.ruleSetVersion} · Quyết định {decision.decisionNo}, lần {decision.versionNo}.
         </p>}
-      </> : <p>Hoàn thành một lượt cân và chụp ảnh để xem đánh giá. Có thể chọn lượt cũ trong lịch sử lô.</p>}
+      </> : <p>Cân và chụp ảnh xong một lượt để xem đánh giá. Cũng có thể chọn lượt cũ trong lịch sử.</p>}
       {session && <p className="ga-grading-footnote"><ConditionFormulaLink /> · Chỉ số hình thái thử nghiệm, chưa xác nhận độ chắc thịt hoặc phần trăm thịt.</p>}
       {session && <button type="button" className="ga-link-accent" onClick={onDetails}>Xem số đo và hồ sơ kiểm phẩm →</button>}
     </section>

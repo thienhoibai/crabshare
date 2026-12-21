@@ -54,7 +54,7 @@ test('chạy chốt vốn ngay: phải xác nhận, gửi close-due, rồi hiệ
   // Mở rồi đóng hộp xác nhận thì không chạy gì.
   await page.getByRole('button', { name: 'Chạy chốt vốn ngay' }).click()
   const dialog = page.getByRole('dialog', { name: 'Chạy chốt vốn ngay' })
-  await expect(dialog).toContainText('Lô tới hạn sẽ được chốt vốn, hoặc bị huỷ và hoàn tiền nếu chưa đủ điều kiện mở. Không hoàn tác được.')
+  await expect(dialog).toContainText('Lô đến hạn sẽ được chốt vốn, hoặc bị huỷ và hoàn tiền nếu chưa đủ điều kiện mở. Không hoàn tác được.')
   await dialog.getByRole('button', { name: 'Đóng' }).last().click()
   await expect(dialog).toHaveCount(0)
   expect(api.writes()).toEqual([])

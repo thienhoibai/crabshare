@@ -164,7 +164,7 @@ export default function SupplierPaymentsQueuePage() {
       <OpHeading
         eyebrow="Tiền"
         title="Đối soát chứng từ trả vựa"
-        description="Kiểm tra bằng chứng thanh toán công nợ vựa do hộ nuôi gửi và duyệt các đề nghị gia hạn / giảm trừ."
+        description="Kiểm tra bằng chứng trả công nợ vựa do hộ nuôi gửi, và duyệt đề nghị gia hạn, giảm trừ."
       />
 
       <OpTabs
@@ -264,7 +264,7 @@ export default function SupplierPaymentsQueuePage() {
 
       {payReview && <PaymentReviewDialog item={payReview.item} decision={payReview.decision} onClose={() => setPayReview(null)} />}
       {adjReview && <AdjustmentReviewDialog item={adjReview.item} decision={adjReview.decision} onClose={() => setAdjReview(null)} />}
-      <OpNote tone="info">Chỉ Admin không phải người nộp chứng từ mới có thể tự kiểm và xác nhận hồ sơ này.</OpNote>
+      <OpNote tone="info">Chỉ Admin không phải người nộp chứng từ mới được kiểm và xác nhận hồ sơ này.</OpNote>
     </>
   )
 }

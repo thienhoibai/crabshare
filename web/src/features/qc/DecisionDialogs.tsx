@@ -127,7 +127,7 @@ function ApproveDialog({ decision: d, crabType, onClose }: DialogProps) {
           <TextArea rows={2} maxLength={300} value={reason} onChange={(e) => setReason(e.target.value)} />
         </Field>
       )}
-      {isSubstandard(d.proposedSize, grade) && <OpNote>Duyệt Chưa đạt: con cua được ghi là dưới chuẩn. Cua vẫn bán được qua mục Bán có hoá đơn, nhưng không giao cho đơn đặt trước.</OpNote>}
+      {isSubstandard(d.proposedSize, grade) && <OpNote>Duyệt Chưa đạt: cua được ghi là dưới chuẩn. Vẫn bán được qua mục Bán có hoá đơn, không giao cho đơn đặt trước.</OpNote>}
       {roeProminent && <RoeReferenceGuide />}
       <OpMore label={roeProminent ? 'Ghi chú cảm quan' : 'Ghi chú cảm quan và gạch (tuỳ chọn)'}>
         <div className="op-stack" style={{ gap: 10 }}>
@@ -218,7 +218,7 @@ function RejectDialog({ decision: d, onClose }: DialogProps) {
       <Group title="An toàn thực phẩm" required>
         <RadioCards<string> value={safety} onChange={setSafety} options={['Fail', 'Pass'].map((v) => ({ value: v, label: FOOD_SAFETY[v] }))} />
       </Group>
-      {healthy && <OpNote>Cua còn sống, khoẻ và an toàn thì không loại. Nếu chỉ kém chất lượng, hãy Duyệt với hạng Chưa đạt để bán qua mục Bán có hoá đơn.</OpNote>}
+      {healthy && <OpNote>Cua còn sống, khoẻ và an toàn thì không loại. Nếu chỉ kém chất lượng, hãy Duyệt hạng Chưa đạt để bán qua mục Bán có hoá đơn.</OpNote>}
       <Field label="Lý do" required>
         <TextArea rows={2} maxLength={300} value={reason} onChange={(e) => setReason(e.target.value)} />
       </Field>

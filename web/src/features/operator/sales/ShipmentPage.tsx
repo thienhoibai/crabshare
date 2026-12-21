@@ -99,7 +99,7 @@ function ShipmentView({ s }: { s: ShipmentResponse }) {
           {acc?.status === 'Pending' && acc.autoConfirmAt && <OpNote tone="info">
             Nhà hàng chưa xác nhận biên bản. Đến {formatDateTime(acc.autoConfirmAt)} mà nhà hàng không xác nhận hoặc gửi số cân khác, hệ thống tự xác nhận theo biên bản này.
           </OpNote>}
-          {acc?.autoConfirmed && <OpNote tone="info">Nhà hàng không xác nhận trong hạn nên hệ thống đã tự xác nhận theo biên bản trại ghi.</OpNote>}
+          {acc?.autoConfirmed && <OpNote tone="info">Nhà hàng không xác nhận đúng hạn nên hệ thống đã tự xác nhận theo biên bản của trại.</OpNote>}
           {debt && <OpNote tone="danger">
             Nhà hàng quá hạn trả phần còn lại, đơn đã mất cọc. Cua đã giao vẫn tính là hàng đã giao. Khoản <Money value={debt} /> là nợ của nhà hàng, chưa vào doanh thu Lô cho tới khi thu được.
           </OpNote>}

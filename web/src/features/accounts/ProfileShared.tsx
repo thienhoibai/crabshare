@@ -154,7 +154,7 @@ export function ChangePasswordModal({
   return (
     <OpConfirm
       title={hasPassword ? 'Đổi mật khẩu đăng nhập' : 'Thiết lập mật khẩu đăng nhập'}
-      sub="Sau khi cập nhật, các phiên đăng nhập trước đó trên thiết bị khác sẽ tự động hết hiệu lực."
+      sub="Cập nhật xong, các thiết bị khác sẽ bị đăng xuất."
       confirmLabel={hasPassword ? 'Cập nhật mật khẩu' : 'Lưu mật khẩu'}
       pending={save.isPending}
       error={save.error}

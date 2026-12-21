@@ -220,7 +220,7 @@ test('đặt theo số con, chọn nơi nhận, gửi đơn, quét QR đặt c�
   await expect(aside(page)).not.toContainText('kg')
   await expect(aside(page)).toContainText(`Tổng tạm tính${vnd(9_105_600)}`)
   await expect(aside(page)).toContainText(`Tiền cọc 30%${vnd(2_731_680)}`)
-  await expect(aside(page)).toContainText('Đơn được giữ 30 phút để bạn chuyển cọc.')
+  await expect(aside(page)).toContainText('Đơn được giữ 30 phút để chuyển cọc.')
 
   const receiver = aside(page).getByRole('combobox', { name: 'Địa chỉ nhận hàng' })
   await expect(receiver).toHaveValue('11')

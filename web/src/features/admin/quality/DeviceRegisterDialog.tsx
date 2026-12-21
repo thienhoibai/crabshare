@@ -154,7 +154,7 @@ export default function DeviceRegisterDialog({ operators, onClose, onRegistered 
 
       {deviceType === 'WaterSensor' && (
         <>
-          <OpNote>Hiện chưa có phần cứng cảm biến nước thật; nguồn dữ liệu được đặt mặc định là Giả lập (gửi qua DeviceSimulator để minh hoạ API).</OpNote>
+          <OpNote>Chưa có cảm biến nước thật nên nguồn dữ liệu mặc định là Giả lập.</OpNote>
           <Field label="Lô đang lưu nuôi" required hint={!operatorId ? 'Chọn hộ nuôi trước.' : farmBatches.length === 0 ? 'Hộ nuôi này chưa có Lô lưu nuôi.' : undefined}>
             <Select value={batchCode} disabled={!operatorId || farmBatches.length === 0} onChange={(e) => setBatchCode(e.target.value)}>
               <option value="">Chọn Lô</option>

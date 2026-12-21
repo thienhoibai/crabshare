@@ -373,7 +373,7 @@ export default function HoldingTab({ code, batch: b }: BatchTabProps) {
                         </OpNote>
                       )}
                       {elapsedSec >= 120 && (
-                        <OpNote tone="danger">Chưa nhận đủ ảnh xác nhận sau 120 giây. Kiểm tra trạng thái camera hoặc bấm Quét lại dàn.</OpNote>
+                        <OpNote tone="danger">Chưa nhận đủ ảnh sau 120 giây. Kiểm tra camera hoặc bấm Quét lại dàn.</OpNote>
                       )}
                     </>
                   ) : (

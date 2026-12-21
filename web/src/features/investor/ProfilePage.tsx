@@ -102,7 +102,7 @@ function PartyForm({ party }: { party: PartyResponse }) {
           onConfirm={() => save.mutate(body)}
           onClose={() => setConfirming(false)}
         >
-          <p className="rd-muted">Hồ sơ đang ở trạng thái đã xác minh. Sau khi lưu, hồ sơ cần xác minh danh tính lại.</p>
+          <p className="rd-muted">Hồ sơ đã xác minh. Lưu thay đổi sẽ phải xác minh danh tính lại.</p>
         </OpConfirm>
       )}
     </>
@@ -142,7 +142,7 @@ export default function ProfilePage() {
       <OpHeading
         eyebrow="Nhà đầu tư cá nhân"
         title="Hồ sơ và xác minh"
-        description="Hoàn thiện xác minh danh tính CCCD, tài khoản ngân hàng chính chủ và bảo mật đăng nhập trước khi góp vốn."
+        description="Hoàn tất xác minh CCCD, tài khoản ngân hàng chính chủ và bảo mật trước khi góp vốn."
       />
 
       <ProfileShell<Tab>

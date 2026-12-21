@@ -151,7 +151,7 @@ test('lô bán do nhân viên kiểm phẩm cân: người nuôi không chọn �
   api.get('/api/measurement-sessions/OLD/measurements', { session: old, values: [], inferences: [], decision: null })
   await page.goto('/operator/devices')
   await page.getByRole('button', { name: 'Phân hạng cua', exact: true }).click()
-  await expect(page.getByText('Cân phân hạng lô bán do nhân viên kiểm phẩm thực hiện tại trại.', { exact: false })).toBeVisible()
+  await expect(page.getByText('Cân phân hạng lô bán do nhân viên kiểm phẩm làm tại trại.', { exact: false })).toBeVisible()
   await expect(page.getByRole('button', { name: 'Chọn lô & vào trạm cân' })).toHaveCount(0)
 
   work = { id: 'work-1', mode: 'Grading', reference: CODE }
