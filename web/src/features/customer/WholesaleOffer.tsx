@@ -9,15 +9,25 @@ import { useDeliveryAddress } from './DeliveryAddress'
 import { quantityProblem } from './wholesaleQuantity'
 import './resale.css'
 
-const STEP = 15 * 60000
-/** Mốc 15 phút gần nhất không sớm hơn giờ đã cho, viết theo giờ Việt Nam cho ô chọn giờ. */
-const vietnamInput = (at: number) => new Date(Math.ceil(at / STEP) * STEP + 7 * 3600000).toISOString().slice(0, 16)
+const VN_OFFSET = 7 * 3600000
+const MINUTE_STEP = 10 * 60000
+const MINUTES = [0, 10, 20, 30, 40, 50]
+const HOURS = Array.from({ length: 24 }, (_, h) => h)
+const pad = (n: number) => String(n).padStart(2, '0')
+
+/** Ngày, giờ, phút theo giờ Việt Nam của mốc 10 phút gần nhất không sớm hơn `at`. */
+interface ReceiveParts { date: string; hour: number; minute: number }
+const vietnamParts = (at: number): ReceiveParts => {
+  const d = new Date(Math.ceil(at / MINUTE_STEP) * MINUTE_STEP + VN_OFFSET)
+  return { date: d.toISOString().slice(0, 10), hour: d.getUTCHours(), minute: d.getUTCMinutes() }
+}
+const vietnamMs = ({ date, hour, minute }: ReceiveParts) => Date.parse(`${date}T${pad(hour)}:${pad(minute)}:00+07:00`)
 const holdText = (minutes: number) => minutes % 60 === 0 ? `${minutes / 60} giờ` : `${minutes} phút`
 
 export function WholesaleOffer({ lot, sites }: { lot: WholesaleLot; sites: PartySiteResponse[] }) {
   const navigate = useNavigate()
   const [counts, setCounts] = useState<Record<string, number>>({})
-  const [receive, setReceive] = useState<string | null>(null)
+  const [receive, setReceive] = useState<ReceiveParts | null>(null)
   const lines = lot.items.map(item => ({ item, crabs: counts[item.specCode] ?? 0 })).filter(l => l.crabs > 0)
   const crabs = lines.reduce((n, l) => n + l.crabs, 0)
   const value = lines.reduce((n, l) => n + l.crabs * l.item.averageWeightG / 1000 * l.item.pricePerKg, 0)
@@ -25,8 +35,10 @@ export function WholesaleOffer({ lot, sites }: { lot: WholesaleLot; sites: Party
   const problem = short ? `${short.item.specName} chỉ còn ${short.item.available} con.` : quantityProblem(crabs, lot.available, lot.minOrderCrabs)
   const address = useDeliveryAddress({ id: 'wholesale-' + lot.batchCode, batchCode: lot.batchCode, sites, enabled: crabs > 0 })
   const earliest = Date.parse(lot.earliestReceiveAt)
-  const receiveAt = receive ?? vietnamInput(earliest + 2 * STEP)
-  const late = !receiveAt || Date.parse(receiveAt + ':00+07:00') < earliest
+  const parts = receive ?? vietnamParts(earliest + 30 * 60000)
+  const late = vietnamMs(parts) < earliest
+  const minDate = vietnamParts(earliest).date
+  const receiveAt = `${parts.date}T${pad(parts.hour)}:${pad(parts.minute)}:00+07:00`
   const order = useSend<PreorderResponse, WholesaleOrderRequest>('post', '/api/wholesale/orders', {
     success: 'Đã giữ cua cho bạn. Chuyển cọc để xác nhận đơn.',
     onSuccess: o => navigate(orderHref(o.orderNo, 'deposit')),
@@ -48,8 +60,18 @@ export function WholesaleOffer({ lot, sites }: { lot: WholesaleLot; sites: Party
     {crabs > 0 && <div className="resale-address">
       {problem && <div role="alert"><OpNote tone="danger">{problem}</OpNote></div>}
       {address.element}
-      <label>Giờ nhận (giờ Việt Nam) <input className="op-input op-input--sm" type="datetime-local" value={receiveAt} min={vietnamInput(earliest)}
-        onChange={e => setReceive(e.target.value)} /></label>
+      <div className="resale-receive" role="group" aria-label="Giờ nhận (giờ Việt Nam)">
+        <label>Ngày nhận <input className="op-input op-input--sm" type="date" value={parts.date} min={minDate}
+          onChange={e => setReceive({ ...parts, date: e.target.value })} /></label>
+        <label>Giờ <select className="op-input op-input--sm" aria-label="Giờ" value={parts.hour}
+          onChange={e => setReceive({ ...parts, hour: Number(e.target.value) })}>
+          {HOURS.map(h => <option key={h} value={h} disabled={vietnamMs({ ...parts, hour: h, minute: 50 }) < earliest}>{pad(h)}</option>)}
+        </select></label>
+        <label>Phút <select className="op-input op-input--sm" aria-label="Phút" value={parts.minute}
+          onChange={e => setReceive({ ...parts, minute: Number(e.target.value) })}>
+          {MINUTES.map(m => <option key={m} value={m} disabled={vietnamMs({ ...parts, minute: m }) < earliest}>{pad(m)}</option>)}
+        </select></label>
+      </div>
       {late && <p>Giờ nhận sớm nhất là {formatDateTime(lot.earliestReceiveAt)}.</p>}
       <p>Tạm tính {crabs} con · <b><Money value={Math.round(value)} /></b>. Tiền hàng tính theo số kg cân lại lúc nhận.</p>
       <p>Cua được giữ {holdText(lot.holdMinutes)} để bạn chuyển cọc {lot.depositRatePct}%. Quá hạn, đơn tự huỷ và cua được bán lại.</p>
