@@ -32,7 +32,7 @@ export interface LandingMediaContent {
  * Leave unavailable slots omitted; the page will not request or show placeholders.
  */
 const DEFAULT_LANDING_MEDIA: LandingMediaContent = {
-  roles: { farmer: '/landing/vai/nguoi-nuoi.webp', investor: '/landing/vai/nha-dau-tu.webp', buyer: '/landing/vai/khach-mua-si.webp' },
+  roles: {},
 }
 
 export const LANDING_MEDIA: LandingMediaContent =

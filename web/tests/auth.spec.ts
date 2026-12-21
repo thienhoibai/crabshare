@@ -61,7 +61,7 @@ test('đăng ký qua màn Welcome chọn vai trò, báo lỗi tại ô nhập, h
 
   await page.getByRole('button', { name: /Nhà đầu tư cá nhân/ }).click()
   await expect(page.getByRole('heading', { name: 'Đăng ký Nhà đầu tư', exact: true })).toBeVisible()
-  await expect(page.locator('.auth-mascot__bubble')).toContainText('Dành cho cá nhân góp vốn theo lô, xác minh nhanh bằng CCCD. Tài khoản này dùng riêng, không dùng chung với tài khoản Chủ trại.')
+  await expect(page.locator('.auth-note')).toContainText('Dành cho cá nhân góp vốn theo lô, xác minh nhanh bằng CCCD. Tài khoản này dùng riêng, không dùng chung với tài khoản Chủ trại.')
 
   const submit = page.getByRole('button', { name: 'Tạo tài khoản' })
   const fullName = page.getByRole('textbox', { name: 'Họ và tên', exact: true })
@@ -681,7 +681,7 @@ test('chọn Chủ trại nuôi khi đăng ký chuyển thẳng tới /register-
   await page.goto('/register')
   await page.getByRole('button', { name: /Chủ trại nuôi/ }).click()
   await expect(page.getByRole('heading', { name: 'Đăng ký Chủ trại nuôi', exact: true })).toBeVisible()
-  await expect(page.locator('.auth-mascot__bubble')).toContainText('tạo xong điền thông tin trại ngay')
+  await expect(page.locator('.auth-note')).toContainText('tạo xong điền thông tin trại ngay')
   await page.getByRole('textbox', { name: 'Họ và tên', exact: true }).fill('Chủ trại Năm Căn')
   await page.getByRole('textbox', { name: 'Số điện thoại', exact: true }).fill('0909888777')
   await page.getByRole('textbox', { name: 'Email', exact: true }).fill('chutrai@test.local')
@@ -716,7 +716,7 @@ test('màn Welcome hover vai trò đổi lời thoại con cua trên desktop, g�
   const roleCards = page.locator('.auth-welcome-card')
   await expect(roleCards).toHaveCount(3)
 
-  const bubble = page.locator('.auth-mascot__bubble')
+  const bubble = page.locator('.auth-note')
   const roleHint = page.locator('.auth-role-hint')
   await expect(roleHint).not.toBeVisible()
   await expect(bubble).toBeVisible()
@@ -763,7 +763,7 @@ test('màn Welcome hover vai trò đổi lời thoại con cua trên desktop, g�
 
   await page.setViewportSize({ width: 1440, height: 900 })
   await page.goto('/login')
-  await expect(page.locator('.auth-mascot__bubble')).toHaveText('Chào bạn! Đăng nhập nhé')
+  await expect(page.locator('.auth-note')).toHaveCount(0)
 })
 
 test('đường dẫn tiếng Việt cũ tự chuyển sang đường dẫn tiếng Anh và giữ nguyên tham số', async ({ page, api }) => {
