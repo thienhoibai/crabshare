@@ -183,6 +183,8 @@ export function computeCostPlanMetrics(
   const utilities = assess(utilitiesAmount, boxDays * (norms?.utilitiesRateDefaultVnd ?? 0),
     boxDays * (norms?.utilitiesRateHardMaxVnd ?? 0), draft.utilitiesBasis, norms)
   const errors = [seedError, feed.error, utilities.error, utilities.basisError].filter(Boolean)
+  // Vẫn hiển thị vốn tối thiểu/tối đa ngay cả khi có cảnh báo lệch định mức điện nước chưa ghi lý do.
+  const amountErrors = [seedError, feed.error, utilities.error].filter(Boolean)
   // Từ sau các ngày bán đầu tới hết hạn bán, người nuôi tự trả. Tính theo cả đàn vì chưa biết bán được bao nhiêu.
   const dailyRunning = fundedDays && !feed.error && !utilities.error ? (feedAmount + utilitiesAmount) / fundedDays : 0
   const ownDays = norms ? Math.max(0, norms.saleDays - investorSaleDays) : 0
@@ -195,7 +197,7 @@ export function computeCostPlanMetrics(
     withDiscountRound: toThousand(dailyRunning * (ownDays + DISCOUNT_ROUND_DAYS)),
   } : null
   const rawTotal = seedAmount + feedAmount + utilitiesAmount
-  const costPerCrab = qty > 0 && !errors.length ? Math.ceil(rawTotal / qty) : 0
+  const costPerCrab = qty > 0 && !amountErrors.length ? Math.ceil(rawTotal / qty) : 0
   const targetCapital = costPerCrab > 0 ? costPerCrab * qty : 0
   const minViableCrabs = qty > 0 ? minViableCrabsFor(qty) : 0
   const minViableCapital = costPerCrab > 0 ? minViableCrabs * costPerCrab : 0

@@ -35,7 +35,34 @@ public sealed record OperatorResponse(long OperatorId, string LegalName, string 
     string? SuspensionReason = null, string? AppealReason = null, DateTimeOffset? AppealedAt = null,
     string? RejectionReason = null, bool HasFarmPhoto = false,
     decimal? FarmLatitude = null, decimal? FarmLongitude = null,
-    IReadOnlyList<OperatorFarmPhotoResponse>? FarmPhotos = null);
+    IReadOnlyList<OperatorFarmPhotoResponse>? FarmPhotos = null,
+    IReadOnlyList<string>? RejectedSections = null);
+
+/// <summary>Các phần của hồ sơ hộ nuôi mà Admin yêu cầu sửa khi từ chối.</summary>
+public static class OperatorSections
+{
+    public const string Legal = "Legal";
+    public const string Documents = "Documents";
+    public const string Location = "Location";
+    public const string Photos = "Photos";
+
+    public static readonly IReadOnlyDictionary<string, string> Labels = new Dictionary<string, string>
+    {
+        [Legal] = "Thông tin pháp lý và liên hệ", [Documents] = "Giấy chứng nhận đăng ký", [Location] = "Địa chỉ và vị trí trại", [Photos] = "Ảnh dàn nuôi",
+    };
+
+    public static List<string> Normalize(IEnumerable<string>? sections)
+    {
+        var list = (sections ?? []).Distinct().ToList();
+        if (list.Any(s => !Labels.ContainsKey(s)))
+            throw new CrabShare.Api.Common.Errors.BusinessRuleException("operator.invalid_section", "Phần hồ sơ cần sửa không hợp lệ.");
+        return list;
+    }
+
+    /// <summary>Lý do kèm tên các phần cần sửa, dùng trong email.</summary>
+    public static string? Describe(string? reason, IReadOnlyList<string> sections)
+        => sections.Count == 0 ? reason : $"{reason} (phần cần sửa: {string.Join(", ", sections.Select(s => Labels[s]))})";
+}
 
 public sealed class OperatorListQuery
 {
@@ -55,6 +82,8 @@ public sealed class OperatorDecisionRequest
     [Required]
     public string Reason { get; set; } = "";
     public bool TaxIdentifierMismatch { get; set; }
+    /// <summary>Khi từ chối: các phần chủ trại được sửa (Legal, Documents, Location, Photos). Bỏ trống thì được sửa mọi phần.</summary>
+    public List<string>? Sections { get; set; }
 }
 
 public sealed class AddOperatorMemberRequest

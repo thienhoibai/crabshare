@@ -9,7 +9,8 @@ namespace CrabShare.Api.Features.Funding;
 [Route("api/admin/funding")]
 [Authorize(Policy = Policies.Admin)]
 [ResponseCache(NoStore = true, Location = ResponseCacheLocation.None)]
-public sealed class FundingAdminController(FundingAdminService funding, FundingCloseService close) : ControllerBase
+public sealed class FundingAdminController(FundingAdminService funding, FundingCloseService close,
+    CrabShare.Api.Features.Payments.CancelledBatchRefundService refunds) : ControllerBase
 {
     [HttpGet("batches")]
     [EndpointSummary("Vốn vào theo lô: đã giữ chỗ / đã xác nhận / mục tiêu, trạng thái chốt vốn, số lệnh hoàn")]
@@ -17,7 +18,11 @@ public sealed class FundingAdminController(FundingAdminService funding, FundingC
         => Ok(await funding.ListAsync(ct));
 
     [HttpPost("close-due")]
-    [EndpointSummary("Chạy ngay việc của job chốt vốn (job tự chạy mỗi phút): hết hạn giữ chỗ, chốt hoặc huỷ các lô tới hạn")]
+    [EndpointSummary("Chạy ngay việc của job chốt vốn (job tự chạy mỗi phút): hết hạn giữ chỗ, chốt hoặc huỷ các lô tới hạn, tự gửi lệnh hoàn của lô không mở")]
     public async Task<ActionResult<FundingCloseResult>> CloseDue(CancellationToken ct)
-        => Ok(await close.RunAsync(ct));
+    {
+        var result = await close.RunAsync(ct);
+        await refunds.RunAsync(ct);
+        return Ok(result);
+    }
 }

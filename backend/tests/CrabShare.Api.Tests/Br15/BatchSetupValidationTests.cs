@@ -9,7 +9,7 @@ public sealed class BatchSetupValidationTests
 {
     private static readonly IReadOnlyList<GradeRule> FatteningRules =
     [
-        new() { RuleKind = "Size", Metric = "WeightG", LowerBound = 200m, UpperBound = 300m, ResultLabel = "M", Boundary = "LowerInclusive" },
+        new() { RuleKind = "Size", Metric = "WeightG", LowerBound = 250m, UpperBound = 300m, ResultLabel = "M", Boundary = "LowerInclusive" },
         new() { RuleKind = "Size", Metric = "WeightG", LowerBound = 300m, UpperBound = 350m, ResultLabel = "L", Boundary = "LowerInclusive" },
         new() { RuleKind = "Size", Metric = "WeightG", LowerBound = 350m, UpperBound = 400m, ResultLabel = "XL", Boundary = "LowerInclusive" },
         new() { RuleKind = "Size", Metric = "WeightG", LowerBound = 400m, UpperBound = null, ResultLabel = "XXL", Boundary = "LowerInclusive" },

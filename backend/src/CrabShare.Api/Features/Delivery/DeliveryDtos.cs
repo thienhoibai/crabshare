@@ -152,15 +152,16 @@ public sealed class InvoicedSaleRequest
     [StringLength(15)] public string? BuyerPhone { get; set; }
     public long? BuyerPartyId { get; set; }
     [Required, MinLength(1)] public List<string> CrabCodes { get; set; } = [];
-    [Range(typeof(decimal), "0.001", "100000")] public decimal Kg { get; set; }
-    [Range(1, 100_000_000)] public long PricePerKg { get; set; }
+    /// <summary>Số kg do máy chủ lấy từ lần cân phân hạng, người nuôi không nhập.</summary>
+    /// <summary>Bỏ trống với cua dưới chuẩn: máy tính sẵn giá theo tỷ lệ giảm của Lô, trừ khi nhà đầu tư đã biểu quyết hoặc Lô thanh lý sớm.</summary>
+    [Range(1, 100_000_000)] public long? PricePerKg { get; set; }
     /// <summary>Đơn mất cọc mà cua được bán lại (ForfeitResale).</summary>
     [StringLength(20)] public string? SourceOrderNo { get; set; }
 }
 
 public sealed class FinalOrderRequest
 {
-    [Range(typeof(decimal), "0.001", "100000")] public decimal Kg { get; set; }
+    /// <summary>Số kg do máy chủ lấy từ lần cân phân hạng, người nuôi không nhập.</summary>
     [Range(1, 100_000_000)] public long PricePerKg { get; set; }
 }
 
@@ -172,7 +173,8 @@ public sealed class CancelDirectSaleRequest
 public sealed record DirectSaleResponse(string OrderNo, string OrderType, string? SaleReason, string Status, string BuyerName, int Crabs, decimal Kg,
     long PricePerKg, long TotalAmount, string? InvoiceNo, BalancePaymentResponse? Payment, DateTimeOffset PlacedAt, DateTimeOffset? CompletedAt);
 
-public sealed record SellableCrab(string CrabCode, string? SpecCode, string FinalSize, string FinalGrade, bool IsSubstandard, decimal? WeightG, string InventoryStatus);
+/// <summary>FixedPricePerKg: giá máy tính sẵn của cua dưới chuẩn; null khi người nuôi tự đặt giá.</summary>
+public sealed record SellableCrab(string CrabCode, string? SpecCode, string FinalSize, string FinalGrade, bool IsSubstandard, decimal? WeightG, string InventoryStatus, long? FixedPricePerKg = null);
 
 // ---------- QR đơn (BR-162, BR-163) ----------
 

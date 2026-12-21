@@ -76,7 +76,8 @@ public sealed class ParameterAdminService(AppDbContext db, ICurrentUser me, Time
         var all = await parameters.SnapshotAsync(null, ct);
         string[] shown = [ParamKeys.PlatformFeeRatePct, ParamKeys.MinContributionVnd, ParamKeys.ContributionHoldMinutes, ParamKeys.OrderHoldMinutes,
             ParamKeys.DepositRatePct, ParamKeys.MinOrderCrabs, ParamKeys.ReturnWindowHours, ParamKeys.BalancePaymentHours,
-            ParamKeys.SupplierReplacementWindowHours, ParamKeys.SupplierCreditDays];
+            ParamKeys.SupplierReplacementWindowHours, ParamKeys.SupplierCreditDays,
+            ParamKeys.Grade2DiscountMinPct, ParamKeys.Grade2DiscountMaxPct, ParamKeys.Grade2DiscountDefaultPct];
         var result = new Dictionary<string, decimal>(StringComparer.Ordinal);
         foreach (var k in shown)
         {

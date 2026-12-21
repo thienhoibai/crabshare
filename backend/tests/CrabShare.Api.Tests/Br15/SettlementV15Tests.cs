@@ -38,12 +38,12 @@ public sealed class SettlementV15Tests(Br15Fixture f) : IClassFixture<Br15Fixtur
         await Br15Fixture.Body(await Br15Fixture.PostJson(qc, $"/api/grade-decisions/{measured.GetProperty("decision").GetProperty("decisionNo").GetString()}/approve", new { }));
     }
 
-    /// <summary>Lô P mới bán ngay sau thu hoạch. Chỉ lùi ngày với lô còn giới hạn thời gian bán.</summary>
-    private async Task<long> SellRemainingAsync(HttpClient farmer, string code, long batchId, decimal kg, long price)
+    /// <summary>Mỗi con 0,32 kg theo cân phân hạng. Lô P mới bán ngay sau thu hoạch. Chỉ lùi ngày với lô còn giới hạn thời gian bán.</summary>
+    private async Task<long> SellRemainingAsync(HttpClient farmer, string code, long batchId, long price)
     {
         await using (var db = f.OpenDb())
             await db.Batches.Where(b => b.BatchId == batchId && b.SaleDays != null).ExecuteUpdateAsync(u => u.SetProperty(b => b.SellingStartedAt, DateTimeOffset.UtcNow.AddDays(-20)));
-        var final = await Br15Fixture.Body(await Br15Fixture.PostJson(farmer, $"/api/batches/{code}/final-order", new { kg, pricePerKg = price }));
+        var final = await Br15Fixture.Body(await Br15Fixture.PostJson(farmer, $"/api/batches/{code}/final-order", new { pricePerKg = price }));
         await Br15Scenario.PayAsync(f, final.GetProperty("payment").GetProperty("referenceCode").GetString()!);
         return final.GetProperty("totalAmount").GetInt64();
     }
@@ -197,7 +197,7 @@ public sealed class SettlementV15Tests(Br15Fixture f) : IClassFixture<Br15Fixtur
         var notYet = await Br15Fixture.Body(await farmer.GetAsync($"/api/batches/{set.Batch.Code}/settlement-readiness"));
         Assert.False(notYet.GetProperty("ready").GetBoolean());
         Assert.False(notYet.GetProperty("conditions")[0].GetProperty("met").GetBoolean()); // 2 con chưa bán
-        var revenue = await SellRemainingAsync(farmer, set.Batch.Code, set.Batch.BatchId, 0.82m, 320_000);
+        var revenue = await SellRemainingAsync(farmer, set.Batch.Code, set.Batch.BatchId, 410_000);
         Assert.Equal(262_400, revenue);
         if (deliveryFee > 0)
         {
@@ -280,6 +280,36 @@ public sealed class SettlementV15Tests(Br15Fixture f) : IClassFixture<Br15Fixtur
         Assert.Equal(0, money.GetProperty("batch").GetProperty("heldInAccount").GetInt64());
     }
 
+    /// <summary>Lô đang bán vẫn giữ hộp; hết cua thì trả hộp, trừ hộp còn cua và hộp đang bảo trì không đổi trạng thái.</summary>
+    [Fact]
+    public async Task Finished_batch_returns_its_boxes_to_the_farm()
+    {
+        var batch = (await Br15Scenario.CrabsAsync(f, 5)).Batch;
+        await using var db = f.OpenDb();
+        Task SetStatus(string status) => db.Batches.Where(b => b.BatchId == batch.BatchId).ExecuteUpdateAsync(u => u.SetProperty(b => b.Status, status));
+        Task<int> Held() => db.SlotAllocations.CountAsync(a => a.BatchId == batch.BatchId && a.ReleasedAt == null);
+        Task<int> Free() => db.PhysicalSlots.CountAsync(s => s.OperatorId == batch.Farmer.OperatorId && s.Status == "Available");
+        var freeBefore = await Free();
+
+        var live = await db.BoxAssignments.Where(a => a.BatchId == batch.BatchId).OrderBy(a => a.InventoryRecordId).Select(a => new { a.InventoryRecordId, a.SlotId }).ToListAsync();
+        await db.BoxAssignments.Where(a => a.BatchId == batch.BatchId && a.InventoryRecordId != live[0].InventoryRecordId)
+            .ExecuteUpdateAsync(u => u.SetProperty(a => a.LeftAt, DateTimeOffset.UtcNow.AddMinutes(1)).SetProperty(a => a.LeaveReason, "Harvested"));
+        await db.PhysicalSlots.Where(s => s.SlotId == live[1].SlotId).ExecuteUpdateAsync(u => u.SetProperty(s => s.Status, "Maintenance"));
+
+        await SetStatus("Selling");
+        await AdvanceAsync();
+        Assert.Equal(5, await Held());
+
+        await SetStatus("AwaitingSettlement");
+        await AdvanceAsync();
+        Assert.Equal(1, await Held());
+        Assert.Equal(freeBefore + 3, await Free());
+        Assert.Equal("Maintenance", await db.PhysicalSlots.Where(s => s.SlotId == live[1].SlotId).Select(s => s.Status).SingleAsync());
+
+        await AdvanceAsync(); // Chạy lặp không đổi gì thêm.
+        Assert.Equal(freeBefore + 3, await Free());
+    }
+
     [Fact]
     public async Task T_batch_settles_internally_and_A_batch_pays_commission_and_supplier()
     {
@@ -292,7 +322,7 @@ public sealed class SettlementV15Tests(Br15Fixture f) : IClassFixture<Br15Fixtur
         {
             await using var db = f.OpenDb();
             foreach (var c in await Br15Scenario.ReceiveAsync(db, t.BatchId, t.Farmer.UserId, 2)) await GradeAsync(t.BatchId, c);
-            Assert.Equal(204_800, await SellRemainingAsync(farmer, t.Code, t.BatchId, 0.64m, 320_000));
+            Assert.Equal(204_800, await SellRemainingAsync(farmer, t.Code, t.BatchId, 320_000));
         }
         await AdvanceAsync();
         var tCalc = await Br15Fixture.Body(await Br15Fixture.PostJson(admin, $"/api/admin/batches/{t.Code}/settlements", new { }));
@@ -336,7 +366,7 @@ public sealed class SettlementV15Tests(Br15Fixture f) : IClassFixture<Br15Fixtur
         {
             await using var db = f.OpenDb();
             foreach (var c in await Br15Scenario.ReceiveAsync(db, aId, farmerA.UserId, 2)) await GradeAsync(aId, c);
-            await SellRemainingAsync(farmer, aCode, aId, 0.64m, 320_000);
+            await SellRemainingAsync(farmer, aCode, aId, 320_000);
         }
         await AdvanceAsync();
         var aCalc = await Br15Fixture.Body(await Br15Fixture.PostJson(admin, $"/api/admin/batches/{aCode}/settlements", new { }));
@@ -395,6 +425,101 @@ public sealed class SettlementV15Tests(Br15Fixture f) : IClassFixture<Br15Fixtur
             Assert.All(await db.DisbursementTranches.Where(t => t.BatchId == batch.BatchId).ToListAsync(), t => Assert.Equal("Stopped", t.Status));
         }
         Assert.Equal("tranche.not_eligible", await Br15Fixture.ErrorCode(await farmer.PostAsync($"/api/batches/{batch.Code}/tranches/1/request", null)));
+    }
+
+    /// <summary>Lô đang nuôi có 4 nhà đầu tư 10/10/30/50% vốn và một cuộc biểu quyết thanh lý sớm đang mở.</summary>
+    private async Task<(long BatchId, string Code, long[] Investors, string DecisionNo)> LiquidationVoteAsync()
+    {
+        var batch = await Br15Scenario.FundingBatchAsync(f, zeroPreorderRatio: true);
+        var investors = new List<long>();
+        foreach (var crabs in new[] { 20, 20, 60, 100 })
+            investors.Add(await Br15Scenario.ConfirmedContributionAsync(f, batch.BatchId, crabs * Br15Scenario.CostPerCrab));
+        Assert.Equal("CapitalClosed", await Br15Scenario.CloseFundingAsync(f, batch.BatchId));
+        using var farmer = batch.Farmer.Client(f);
+        var decision = await Br15Fixture.Body(await Br15Fixture.PostJson(farmer, $"/api/batches/{batch.Code}/decisions",
+            new { kind = "EarlyLiquidation", proposal = "Dịch bệnh ở vùng nuôi, đề nghị thanh lý sớm", votingHours = 48 }));
+        return (batch.BatchId, batch.Code, investors.ToArray(), decision.GetProperty("decisionNo").GetString()!);
+    }
+
+    private async Task VoteAsync(string no, long investor, string choice)
+    {
+        using var client = f.Client(investor, Roles.Investor);
+        await Br15Fixture.Body(await Br15Fixture.PostJson(client, $"/api/decisions/{no}/votes", new { choice }));
+    }
+
+    /// <summary>Đẩy hạn về quá khứ rồi chạy việc nền chốt biểu quyết.</summary>
+    private async Task<(string Status, DateTimeOffset ClosesAt, DateTimeOffset? ExtendedAt)> ExpireVoteAsync(string no)
+    {
+        await using (var db = f.OpenDb())
+            await db.CollectiveDecisions.Where(d => d.DecisionNo == no).ExecuteUpdateAsync(u => u
+                .SetProperty(d => d.OpenedAt, DateTimeOffset.UtcNow.AddDays(-3)).SetProperty(d => d.ClosesAt, DateTimeOffset.UtcNow.AddMinutes(-1)));
+        await using (var scope = f.Factory.Services.CreateAsyncScope())
+            await scope.ServiceProvider.GetRequiredService<CollectiveDecisionService>().CloseExpiredAsync(CancellationToken.None);
+        await using var check = f.OpenDb();
+        var d = await check.CollectiveDecisions.SingleAsync(x => x.DecisionNo == no);
+        return (d.Status, d.ClosesAt, d.ExtendedAt);
+    }
+
+    private async Task<string> BatchStatusAsync(long batchId)
+    {
+        await using var db = f.OpenDb();
+        return await db.Batches.Where(b => b.BatchId == batchId).Select(b => b.Status).SingleAsync();
+    }
+
+    [Fact]
+    public async Task Low_turnout_liquidation_vote_is_extended_once_then_counts_the_votes_cast()
+    {
+        var v = await LiquidationVoteAsync();
+        await VoteAsync(v.DecisionNo, v.Investors[0], "Yes"); // chỉ 10% vốn bỏ phiếu
+        var first = await ExpireVoteAsync(v.DecisionNo);
+        Assert.Equal("Open", first.Status);
+        Assert.NotNull(first.ExtendedAt);
+        Assert.InRange(first.ClosesAt, DateTimeOffset.UtcNow.AddHours(23.9), DateTimeOffset.UtcNow.AddHours(24.1));
+        Assert.NotEqual("Liquidating", await BatchStatusAsync(v.BatchId));
+
+        Assert.Equal("Passed", (await ExpireVoteAsync(v.DecisionNo)).Status);
+        Assert.Equal("Liquidating", await BatchStatusAsync(v.BatchId));
+    }
+
+    [Fact]
+    public async Task Liquidation_vote_nobody_answers_keeps_the_batch_farming()
+    {
+        var v = await LiquidationVoteAsync();
+        var before = await BatchStatusAsync(v.BatchId);
+        Assert.Equal("Open", (await ExpireVoteAsync(v.DecisionNo)).Status);
+        Assert.Equal("Rejected", (await ExpireVoteAsync(v.DecisionNo)).Status);
+        Assert.Equal(before, await BatchStatusAsync(v.BatchId));
+    }
+
+    [Fact]
+    public async Task Enough_turnout_closes_at_the_first_deadline_and_equal_capital_is_settled_by_head_count()
+    {
+        var enough = await LiquidationVoteAsync();
+        await VoteAsync(enough.DecisionNo, enough.Investors[2], "Yes"); // 30%
+        await VoteAsync(enough.DecisionNo, enough.Investors[0], "No");
+        await VoteAsync(enough.DecisionNo, enough.Investors[1], "No"); // 20%, đông người hơn nhưng ít vốn hơn
+        var closed = await ExpireVoteAsync(enough.DecisionNo);
+        Assert.Equal("Passed", closed.Status);
+        Assert.Null(closed.ExtendedAt);
+
+        var tie = await LiquidationVoteAsync();
+        await VoteAsync(tie.DecisionNo, tie.Investors[3], "No"); // 50% vốn, 1 người
+        for (var i = 0; i < 3; i++) await VoteAsync(tie.DecisionNo, tie.Investors[i], "Yes"); // 50% vốn, 3 người
+        await using var db = f.OpenDb();
+        Assert.Equal("Passed", (await db.CollectiveDecisions.SingleAsync(d => d.DecisionNo == tie.DecisionNo)).Status);
+    }
+
+    [Fact]
+    public async Task Liquidation_vote_cannot_pull_a_batch_back_after_it_finished_selling()
+    {
+        var v = await LiquidationVoteAsync();
+        await using (var db = f.OpenDb())
+            await db.Batches.Where(b => b.BatchId == v.BatchId).ExecuteUpdateAsync(u => u.SetProperty(b => b.Status, "AwaitingSettlement"));
+        await VoteAsync(v.DecisionNo, v.Investors[2], "Yes");
+        await VoteAsync(v.DecisionNo, v.Investors[3], "Yes");
+        Assert.Equal("AwaitingSettlement", await BatchStatusAsync(v.BatchId));
+        await using var check = f.OpenDb();
+        Assert.Equal("Cancelled", (await check.CollectiveDecisions.SingleAsync(d => d.DecisionNo == v.DecisionNo)).Status);
     }
 
     [Fact]

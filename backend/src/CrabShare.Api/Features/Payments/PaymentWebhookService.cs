@@ -29,10 +29,12 @@ public sealed partial class PaymentWebhookService(
         try
         {
             var (result, matched) = await db.InTransactionAsync(() => ProcessInsideTransactionAsync(txn, ct), ct);
-            if (matched is { ExpectedAmount: { } expected, OrderId: { } wrongOrderId })
+            if (matched is { ExpectedAmount: { } expected })
             {
-                if (emailNotifier is not null)
+                if (emailNotifier is not null && matched.OrderId is { } wrongOrderId)
                     await emailNotifier.NotifyWrongDepositAsync(wrongOrderId, matched.Amount, expected, matched.ExpiresAt, ct);
+                else if (emailNotifier is not null && matched.ContributionId is { } wrongContributionId)
+                    await emailNotifier.NotifyWrongContributionAsync(wrongContributionId, matched.Amount, expected, matched.ExpiresAt, ct);
             }
             else if (matched is not null)
             {
@@ -119,16 +121,18 @@ public sealed partial class PaymentWebhookService(
             refundInstructionId = refund.PaymentRecordId;
             reason = $"Khoản thu {request.ReferenceCode} đã {before} khi tiền đến; lập lệnh hoàn #{refund.PaymentRecordId}.";
         }
-        else if (request.Amount != txn.Amount && request.Purpose == PaymentPurposes.PreOrderDeposit)
+        else if (request.Amount != txn.Amount && request.Purpose is (PaymentPurposes.PreOrderDeposit or PaymentPurposes.Contribution))
         {
-            // Cọc chuyển sai số tiền: không tính là đã cọc, lập lệnh hoàn ngay và báo khách. Đơn vẫn giữ tới hạn nên khách chuyển lại đúng số được.
+            // Cọc hoặc vốn góp chuyển sai số tiền: không tính là đã trả, lập lệnh hoàn đủ số đã nhận và báo người chuyển.
+            // Đơn hoặc giữ chỗ vẫn còn tới hạn nên người đó chuyển lại đúng số được.
+            var what = request.Purpose == PaymentPurposes.Contribution ? "vốn góp" : "cọc";
             transaction.PaymentRequestId = request.PaymentRecordId;
             transaction.MatchStatus = WebhookResult.LatePayment;
-            var refund = await refunds.CreateRefundAsync(account.BatchRecordId, txn.Amount, null, request.OrderId,
-                $"Hoàn cọc chuyển sai số tiền: {request.ReferenceCode} (giao dịch {txn.ProviderTxnId})", now, ct);
+            var refund = await refunds.CreateRefundAsync(account.BatchRecordId, txn.Amount, request.ContributionId, request.OrderId,
+                $"Hoàn {what} chuyển sai số tiền: {request.ReferenceCode} (giao dịch {txn.ProviderTxnId})", now, ct);
             refundInstructionId = refund.PaymentRecordId;
             wrongAmount = true;
-            reason = $"Số tiền {txn.Amount:N0} khác tiền cọc {request.Amount:N0} của mã {request.ReferenceCode}; lập lệnh hoàn #{refund.PaymentRecordId}.";
+            reason = $"Số tiền {txn.Amount:N0} khác tiền {what} {request.Amount:N0} của mã {request.ReferenceCode}; lập lệnh hoàn #{refund.PaymentRecordId}.";
         }
         else if (request.Amount != txn.Amount)
         {

@@ -150,7 +150,7 @@ public sealed partial class DeliveryService
             SetReply(review, req, req.Agree ? "Agreed" : "Cancelled");
             if (!req.Agree) await CancelShortShipmentAsync(s, order, review, ct);
             else await db.SaveChangesAsync(ct);
-            await audit.WriteAsync("shipment", s.DeliveryRecordId, "buyer_shortage_reply", null, new { req.Agree, review.SupportAmount }, ct);
+            await audit.WriteAsync("shipment", s.DeliveryRecordId, "buyer_shortage_reply", null, new { req.Agree }, ct);
         }, ct, IsolationLevel.Serializable);
         return await ShipmentAsync(shipmentNo, ct);
     }
@@ -173,10 +173,10 @@ public sealed partial class DeliveryService
         review.Status = "Cancelled";
         var old = await db.DeliveryAcceptances.SingleOrDefaultAsync(x => x.ShipmentId == s.DeliveryRecordId, ct);
         if (old is { Status: "Pending" }) { old.Status = "Refused"; old.UpdatedAt = now; }
-        await ledger.RefundShortShipmentAsync(order, review, trancheValue, review.SupportAmount, now, ct);
+        await ledger.RefundShortShipmentAsync(order, review, trancheValue, now, ct);
         await db.SaveChangesAsync(ct);
         await audit.WriteAsync("shipment", s.DeliveryRecordId, "cancel_confirmed_shortage", null,
-            new { review.Stage, review.ShortagePct, review.RefundDeposit, review.SupportAmount }, ct);
+            new { review.Stage, review.ShortagePct, review.RefundDeposit }, ct);
         await ledger.FinalizeIfDoneAsync(order, now, ct);
     }
 

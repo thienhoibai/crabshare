@@ -33,7 +33,6 @@ import BatchContractPreview from './BatchContractPreview'
 import BatchDisbursementPlanStep from './BatchDisbursementPlanStep'
 import BatchInvestorPreview from './BatchInvestorPreview'
 import BatchTermsForm from './BatchTermsForm'
-import { PAYOUT_MODE_LABEL, type CapitalPlanSummaryResponse } from '../../shared/batch/capitalPlanTypes'
 import { crabTypeShortLabel, normalizeLegacyBatchStep, type WizardStep } from './rasBatchModel'
 import './operatorBatchForm.css'
 
@@ -179,13 +178,7 @@ function SubmitStep({ batch, onBack, onEditDisbursement }: { batch: BatchRespons
     },
     {
       title: 'Kế hoạch sử dụng vốn & giải ngân',
-      sub: (() => {
-        const ext = batch as BatchResponse & { seedPayoutMode?: string | null; contingencyBudgetVnd?: number; capitalPlanSummary?: CapitalPlanSummaryResponse | null }
-        const mode = ext.seedPayoutMode ? (PAYOUT_MODE_LABEL[ext.seedPayoutMode] ?? ext.seedPayoutMode) : 'Theo đợt QC'
-        const waves = ext.capitalPlanSummary?.sourcingPlans.length ?? 0
-        const cont = ext.contingencyBudgetVnd ?? 0
-        return `${mode}${waves > 0 ? ` · ${waves} đợt mua cua` : ''}${cont > 0 ? ` · dự phòng khoá ${formatVnd(cont)}` : ''}`
-      })(),
+      sub: '2 mốc giải ngân theo tiến độ',
       state: planReady ? 'done' : 'bad',
     },
     {

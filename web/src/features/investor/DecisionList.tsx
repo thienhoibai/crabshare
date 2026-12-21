@@ -9,7 +9,7 @@ import { enc } from './investorShared'
 
 const EFFECT: Record<string, string> = {
   EarlyLiquidation: 'Nếu thông qua: Lô thanh lý sớm, các mốc chưa giải ngân dừng lại, cua còn lại được bán rồi quyết toán.',
-  SurplusSale: 'Nếu thông qua: người nuôi được mở bán phần dư mà bên cam kết thu mua không mua.',
+  SurplusSale: 'Nếu thông qua: người nuôi được bán cua còn dư của Lô, kể cả thấp hơn giá sàn.',
 }
 
 const CHOICE: Record<string, string> = { Yes: 'Đồng ý', No: 'Không đồng ý' }
@@ -42,6 +42,7 @@ export function DecisionList({ decisions, showBatch = false }: { decisions: Deci
             <p style={{ whiteSpace: 'pre-wrap', overflowWrap: 'anywhere' }}>{d.proposal}</p>
             <div className="op-inline">
               <OpBadge tone={open ? 'warn' : 'mute'}>{open ? 'Hạn' : 'Kết thúc'} {formatDateTime(open ? d.closesAt : d.decidedAt ?? d.closesAt)}</OpBadge>
+              {d.extendedAt && <OpBadge tone="info">Đã gia hạn một lần vì ít vốn bỏ phiếu</OpBadge>}
               {d.myChoice && <OpBadge tone="ok">Bạn đã chọn: {CHOICE[d.myChoice] ?? d.myChoice}</OpBadge>}
               {open && !d.myChoice && !d.canVote && <OpBadge>Bạn không có quyền biểu quyết</OpBadge>}
             </div>
@@ -49,6 +50,7 @@ export function DecisionList({ decisions, showBatch = false }: { decisions: Deci
               <OpMeter label="Đồng ý" value={d.yesCapital} max={d.eligibleCapital} display={`${formatVnd(d.yesCapital)}, ${d.yesPct}%`} tone="var(--ok)" />
               <OpMeter label="Không đồng ý" value={d.noCapital} max={d.eligibleCapital} display={`${formatVnd(d.noCapital)}, ${d.noPct}%`} tone="var(--danger)" />
             </div>
+            {d.canVote && d.kind === 'EarlyLiquidation' && <p className="rd-muted">Bên nhiều vốn hơn thắng. Không bỏ phiếu nghĩa là bạn chấp nhận kết quả của những người đã bỏ phiếu.</p>}
             {d.canVote && (
               <div className="op-formfoot">
                 <OpBtn variant="ghost" onClick={() => ask(d, 'No')}><ThumbsDown size={16} /> Không đồng ý</OpBtn>

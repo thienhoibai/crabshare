@@ -229,6 +229,40 @@ public sealed class BatchLifecycleTests(Br15Fixture f) : IClassFixture<Br15Fixtu
     }
 
     [Fact]
+    public async Task Farmer_cancelling_a_funding_batch_refunds_investors_who_paid_before_signing()
+    {
+        var code = await FundingBatchAsync();
+        var investor = await f.CreateUserAsync("NĐT đã trả chưa ký", Roles.Investor);
+        long batchId, contributionId;
+        var now = DateTimeOffset.UtcNow;
+        long farmerUserId;
+        await using (var db = f.OpenDb())
+        {
+            var batch = await db.Batches.Include(b => b.BatchAccount).SingleAsync(b => b.BatchCode == code);
+            batchId = batch.BatchId;
+            farmerUserId = await db.OperatorMembers.Where(m => m.OperatorId == batch.OperatorId && m.MemberRole == "Owner").Select(m => m.UserId).FirstAsync();
+            var contribution = new Contribution { BatchId = batchId, InvestorId = investor, Amount = 3_000_000, Status = "Reserved",
+                ReservedAt = now, ExpiresAt = now.AddHours(1), CreatedAt = now, UpdatedAt = now };
+            db.Contributions.Add(contribution);
+            await db.SaveChangesAsync();
+            contributionId = contribution.ContributionId;
+            db.PaymentRequests.Add(new PaymentRequest { ReferenceCode = "GV" + Guid.NewGuid().ToString("N")[..11].ToUpperInvariant(),
+                BatchAccountId = batch.BatchAccount!.BatchRecordId, Purpose = "Contribution", Amount = 3_000_000, ContributionId = contributionId,
+                ExpiresAt = now.AddHours(1), Status = "Paid", CreatedAt = now, UpdatedAt = now });
+            await db.SaveChangesAsync();
+        }
+        using var farmer = f.Client(farmerUserId, Roles.OperatorMember);
+        var cancelled = await Br15Fixture.Body(await farmer.PostAsJsonAsync($"/api/batches/{code}/cancel", new { reason = "Trại gặp sự cố" }));
+        Assert.Equal("Cancelled", cancelled.GetProperty("status").GetString());
+        await using (var scope = f.Factory.Services.CreateAsyncScope())
+            await scope.ServiceProvider.GetRequiredService<Features.Payments.CancelledBatchRefundService>().RunAsync(CancellationToken.None);
+        await using var check = f.OpenDb();
+        var refund = await check.PaymentInstructions.SingleAsync(i => i.ContributionId == contributionId);
+        Assert.Equal(("Refund", 3_000_000m, "Succeeded"), (refund.InstructionType, refund.Amount, refund.Status));
+        Assert.Equal("Refunded", (await check.Contributions.SingleAsync(c => c.ContributionId == contributionId)).Status);
+    }
+
+    [Fact]
     public async Task Funding_close_opens_batch_with_funded_crabs_odd_capital_refund_and_milestone_tranches()
     {
         var code = await FundingBatchAsync();
@@ -483,6 +517,69 @@ public sealed class BatchLifecycleTests(Br15Fixture f) : IClassFixture<Br15Fixtu
     }
 
     [Fact]
+    public async Task New_cost_plans_cannot_include_a_contingency_fund()
+    {
+        var farmer = await f.CreateFarmerAsync(slots: 300);
+        using var client = farmer.Client(f);
+        var created = await Br15Fixture.Body(await Br15Fixture.PostJson(client, "/api/batches", Terms(await OfftakeBuyerAsync())));
+        var code = created.GetProperty("batchCode").GetString()!;
+        await using (var db = f.OpenDb())
+            await db.Batches.Where(b => b.BatchCode == code).ExecuteUpdateAsync(s => s.SetProperty(b => b.SourcingPolicy, "Legacy"));
+        var plan = System.Text.Json.Nodes.JsonNode.Parse(JsonSerializer.Serialize(CostPlan(), Br15Fixture.Json))!.AsObject();
+        plan["contingencyAmountVnd"] = 1_000_000;
+        Assert.Equal("batch.contingency_disabled", await Br15Fixture.ErrorCode(await client.PutAsJsonAsync($"/api/batches/{code}/cost-plan", plan)));
+        plan["contingencyAmountVnd"] = 0;
+        await Br15Fixture.Body(await client.PutAsJsonAsync($"/api/batches/{code}/cost-plan", plan));
+    }
+
+    /// <summary>Trại 300 hộp, Lô 200 con: Lô đầu giữ hộp từ lúc gửi duyệt, Lô sau chỉ gửi được khi đủ hộp còn lại.</summary>
+    [Fact]
+    public async Task Submitted_batch_reserves_boxes_until_returned_or_funded_lower()
+    {
+        var farmer = await f.CreateFarmerAsync(slots: 300);
+        var buyer = await OfftakeBuyerAsync();
+        using var client = farmer.Client(f);
+        using var admin = f.Admin();
+        async Task<string> Draft()
+        {
+            var created = await Br15Fixture.Body(await Br15Fixture.PostJson(client, "/api/batches", Terms(buyer)));
+            var code = created.GetProperty("batchCode").GetString()!;
+            await using (var db = f.OpenDb())
+                await db.Batches.Where(b => b.BatchCode == code).ExecuteUpdateAsync(s => s.SetProperty(b => b.SourcingPolicy, "Legacy"));
+            await Br15Fixture.Body(await client.PutAsJsonAsync($"/api/batches/{code}/cost-plan", CostPlan(), Br15Fixture.Json));
+            return code;
+        }
+        Task<HttpResponseMessage> Submit(string code) => client.PostAsync($"/api/batches/{code}/submit", null);
+
+        // Bản nháp không giữ hộp: lưu được cả hai.
+        var first = await Draft();
+        var second = await Draft();
+        await Br15Fixture.Body(await Submit(first));
+        var blocked = await Submit(second);
+        var text = await blocked.Content.ReadAsStringAsync();
+        Assert.Contains("batch.boxes_reserved", text);
+        using (var problem = JsonDocument.Parse(text))
+            Assert.Contains(problem.RootElement.EnumerateObject(), p => p.Value.ValueKind == JsonValueKind.String && p.Value.GetString()!.Contains("tối đa 100 con"));
+
+        // Trả về sửa thì nhả hộp; đổi lại Lô đầu không gửi lại được khi Lô sau đã giữ.
+        await Br15Fixture.Body(await admin.PostAsJsonAsync($"/api/admin/batches/{first}/request-revision", new { reason = "Thêm chi phí vận chuyển" }));
+        await Br15Fixture.Body(await Submit(second));
+        await Br15Fixture.Body(await client.PutAsJsonAsync($"/api/batches/{first}/cost-plan", CostPlan(), Br15Fixture.Json));
+        Assert.Equal("batch.boxes_reserved", await Br15Fixture.ErrorCode(await Submit(first)));
+
+        // Đang gọi vốn vẫn giữ đủ; chốt vốn cho 100 con thì nhả 100 hộp.
+        await Br15Fixture.Body(await admin.PostAsJsonAsync($"/api/admin/batches/{second}/approve", new
+        {
+            fundingOpenAt = DateTimeOffset.UtcNow.AddMinutes(-1), fundingDeadline = DateTimeOffset.UtcNow.AddDays(10),
+        }));
+        Assert.Equal("batch.boxes_reserved", await Br15Fixture.ErrorCode(await Submit(first)));
+        await using (var db = f.OpenDb())
+            await db.Batches.Where(b => b.BatchCode == second)
+                .ExecuteUpdateAsync(s => s.SetProperty(b => b.FundedQuantity, 100).SetProperty(b => b.Status, "Sourcing"));
+        await Br15Fixture.Body(await Submit(first));
+    }
+
+    [Fact]
     public async Task Mode_p_derives_weights_full_offer_capacity_two_tiers_and_approval_receipt_date_without_blocking_20_of_40_preorder()
     {
         var farmer = await f.CreateFarmerAsync(slots: 40);
@@ -582,8 +679,10 @@ public sealed class BatchLifecycleTests(Br15Fixture f) : IClassFixture<Br15Fixtu
             decimal survivalThresholdPct = 85m,
             decimal baseRemunerationPct = 10m,
             long floorPricePerKg = 350_000L,
-            object[]? offers = null) => new
+            object[]? offers = null,
+            decimal? grade2DiscountPct = null) => new
         {
+            grade2DiscountPct,
             title = "Lô RAS kiểm tra hợp lệ",
             crabType = "FatteningMudCrab",
             plannedQuantity = 40,
@@ -622,6 +721,11 @@ public sealed class BatchLifecycleTests(Br15Fixture f) : IClassFixture<Br15Fixtu
             offers: [new { specCode = "FAT-L-G1", pricePerKg = 1_000L, conversionWeightG = (int?)null, offeredQuantity = (int?)null }]));
         Assert.Equal(HttpStatusCode.UnprocessableEntity, lowPrice.StatusCode);
         Assert.Equal("batch.offer_price_out_of_range", await Br15Fixture.ErrorCode(lowPrice));
+
+        // Giảm giá cua loại 2: Admin cho từ 10 % đến 20 %.
+        foreach (var outside in new[] { 9.99m, 20.01m, 15.123m })
+            Assert.Equal("batch.grade2_discount_out_of_range", await Br15Fixture.ErrorCode(
+                await Br15Fixture.PostJson(client, "/api/batches", ValidDraft(grade2DiscountPct: outside))));
 
         var overOffered = await Br15Fixture.PostJson(client, "/api/batches", ValidDraft(
             offers: [new { specCode = "FAT-L-G1", pricePerKg = 440_000L, conversionWeightG = (int?)null, offeredQuantity = (int?)500 }]));
@@ -861,6 +965,7 @@ public sealed class BatchLifecycleTests(Br15Fixture f) : IClassFixture<Br15Fixtu
         await using (var dbV1 = f.OpenDb())
             await dbV1.Batches.Where(x => x.BatchCode == code).ExecuteUpdateAsync(s => s.SetProperty(x => x.SourcingTermsVersion, 1));
         Assert.Equal(340_000L, created.GetProperty("floorPricePerKg").GetInt64());
+        Assert.Equal(15m, created.GetProperty("grade2DiscountPct").GetDecimal()); // không gửi thì lấy mức mặc định
 
         var withCost = await Br15Fixture.Body(await farmerClient.PutAsJsonAsync($"/api/batches/{code}/cost-plan", new
         {

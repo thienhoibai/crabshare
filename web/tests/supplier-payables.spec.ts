@@ -1,4 +1,4 @@
-import { PNG, expect, file, photo, reply, signIn, test, vnd } from './support/app'
+import { PNG, dateFromNow, expect, file, photo, reply, signIn, test, vnd } from './support/app'
 import { CODE, batchOf, crabOf, fact, mockOperator, noDevReload } from './support/operator'
 import { mockAdmin } from './support/admin'
 
@@ -509,6 +509,8 @@ test('WF-04 V2: khoá nhận hàng khi QC chưa nhận lịch, hỗ trợ Đặt
 })
 
 test('WF-04 V2: đổi lịch Confirmed gửi expectedScheduleVersion + reasonCode + Idempotency-Key và giao bù Remote huỷ lịch OnSite thừa', async ({ page, api }) => {
+  const schedDate = dateFromNow(3)
+  const replacementDueAt = `${dateFromNow(4)}T08:00:00Z`
   mockOperator(api)
   api.get(`/api/operators/me/batches/${CODE}`, batchOf({
     status: 'Sourcing',
@@ -528,23 +530,23 @@ test('WF-04 V2: đổi lịch Confirmed gửi expectedScheduleVersion + reasonCo
   const orderState: Record<string, unknown> = {
     poNo: 'PO-V2-03', batchCode: CODE, supplierPartyId: 10, supplierName: 'Vựa cua Long Bình',
     orderedOn: '2026-12-14', agreedSpec: 'Cỡ 350–450 g (đại diện 400 g)', quantity: 40, unitPrice: 250_000, status: 'PartiallyReceived', receivedCount: 36,
-    pendingCount: 0, shortageCount: 4, shortageStartedAt: '2026-12-16T08:00:00Z', replacementDueAt: '2026-12-22T08:00:00Z',
+    pendingCount: 0, shortageCount: 4, shortageStartedAt: '2026-12-16T08:00:00Z', replacementDueAt,
     sourcingTermsVersion: 2, termsVersionNo: 3, replacementWindowHours: 24, creditDays: 7,
     minWeightG: 350, maxWeightG: 450, availableToReceiveCount: 4,
-    scheduledDate: '2026-12-21', scheduledSlotCode: 'S08_10', scheduledSlotLabel: '08:00–10:00',
+    scheduledDate: schedDate, scheduledSlotCode: 'S08_10', scheduledSlotLabel: '08:00–10:00',
     scheduleVersion: 4, scheduleStatus: 'Confirmed', schedulePurpose: 'Replacement', scheduledQcResponseStatus: 'Accepted',
     operatorRescheduleCount: 0,
   }
   api.get(`/api/batches/${CODE}/procurement-orders`, () => [orderState])
   api.get(`/api/batches/${CODE}/goods-receipts`, [])
   api.get('/api/procurement-orders/PO-V2-03/schedule-slots', {
-    date: '2026-12-21',
+    date: schedDate,
     slots: [
       { slotCode: 'S08_10', label: '08:00–10:00', available: false, unavailableReason: 'Khung giờ đã hết QC trống' },
       { slotCode: 'S14_16', label: '14:00–16:00', available: true },
     ],
     recommendedSlotCode: 'S14_16',
-    replacementDueAt: '2026-12-22T08:00:00Z',
+    replacementDueAt,
   })
   api.post('/api/procurement-orders/PO-V2-03/schedule', () => ({ ...orderState, pendingScheduleStatus: 'PendingQcResponse', pendingScheduleSlotCode: 'S14_16' }))
   api.post('/api/procurement-orders/PO-V2-03/receipts', (call) => ({
@@ -583,7 +585,7 @@ test('WF-04 V2: đổi lịch Confirmed gửi expectedScheduleVersion + reasonCo
   await expect.poll(() => api.sent('POST', '/api/procurement-orders/PO-V2-03/schedule').length).toBe(1)
   const sentSched = api.sent('POST', '/api/procurement-orders/PO-V2-03/schedule')[0]
   expect(sentSched?.body).toMatchObject({
-    scheduledDate: '2026-12-21',
+    scheduledDate: schedDate,
     scheduledSlotCode: 'S14_16',
     expectedScheduleVersion: 4,
     reasonCode: 'TransportDelayed',

@@ -160,7 +160,7 @@ public class OperatorsControllerTests(OperatorDatabaseFixture fixture) : IClassF
         await db.SaveChangesAsync();
         Assert.Equal(expected, (await client.PutAsJsonAsync("/api/operators/me", Profile())).StatusCode);
         var submit = await client.PostAsync("/api/operators/me/submit", null);
-        Assert.Equal(status == "Draft" ? HttpStatusCode.OK : HttpStatusCode.UnprocessableEntity, submit.StatusCode);
+        Assert.Equal(status is "Draft" or "Rejected" ? HttpStatusCode.OK : HttpStatusCode.UnprocessableEntity, submit.StatusCode);
     }
 
     [Fact]

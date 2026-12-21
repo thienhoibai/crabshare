@@ -90,16 +90,19 @@ public sealed class OperatorReviewService(AppDbContext db, ICurrentUser me, Time
     }
 
     public async Task<AdminOperatorResponse> DecideAsync(long id, string action, int? capacity, string? reason, CancellationToken ct,
-        bool taxIdentifierMismatch = false)
+        bool taxIdentifierMismatch = false, IReadOnlyCollection<string>? rejectedSections = null)
     {
-        var response = await db.InTransactionAsync(() => DecideInTransactionAsync(id, action, capacity, reason, taxIdentifierMismatch, ct), ct);
+        var sections = action == "reject" ? OperatorSections.Normalize(rejectedSections) : [];
+        // Mã số thuế không khớp thì chủ trại phải sửa được phần pháp lý.
+        if (taxIdentifierMismatch && sections.Count > 0 && !sections.Contains(OperatorSections.Legal)) sections.Insert(0, OperatorSections.Legal);
+        var response = await db.InTransactionAsync(() => DecideInTransactionAsync(id, action, capacity, reason, taxIdentifierMismatch, sections, ct), ct);
         if (emailNotifier is not null)
-            await emailNotifier.NotifyOperatorReviewedAsync(response.OperatorId, response.LegalName, action, capacity, reason?.Trim(), ct);
+            await emailNotifier.NotifyOperatorReviewedAsync(response.OperatorId, response.LegalName, action, capacity, OperatorSections.Describe(reason?.Trim(), sections), ct);
         return response;
     }
 
     private async Task<AdminOperatorResponse> DecideInTransactionAsync(long id, string action, int? capacity, string? reason,
-        bool taxIdentifierMismatch, CancellationToken ct)
+        bool taxIdentifierMismatch, IReadOnlyList<string> sections, CancellationToken ct)
     {
         await RequireAdminAsync(ct);
         var (source, target) = action switch
@@ -136,7 +139,7 @@ public sealed class OperatorReviewService(AppDbContext db, ICurrentUser me, Time
         }
         await db.SaveChangesAsync(ct);
         await parties.SyncFarmDecisionAsync(op, action, reason, ct);
-        await audit.WriteAsync("operator", id, action, oldValue, Snapshot(op, trimmedReason), now, ct);
+        await audit.WriteAsync("operator", id, action, oldValue, Snapshot(op, trimmedReason, sections), now, ct);
         if (action == "approve" || (action == "reject" && taxIdentifierMismatch))
             await audit.WriteAsync("operator", id, "verify_tax_identifier", null,
                 new { outcome = action == "approve" ? "matched" : "mismatch", method = "manual_review" }, now, ct);
@@ -200,13 +203,36 @@ public sealed class OperatorReviewService(AppDbContext db, ICurrentUser me, Time
             (photos?.Count ?? 0) > 0 || op.FarmPhotoUri is not null, op.PartyId,
             op.FarmLatitude, op.FarmLongitude, photos ?? Array.Empty<OperatorFarmPhotoResponse>());
 
-    internal static string Snapshot(Operator op, string? reason) => JsonSerializer.Serialize(new
+    /// <summary>Các phần Admin yêu cầu sửa ở lần từ chối gần nhất; rỗng nghĩa là được sửa mọi phần.</summary>
+    internal static async Task<IReadOnlyList<string>> RejectedSectionsAsync(AppDbContext db, long operatorId, CancellationToken ct)
+    {
+        var json = await db.AuditLogs.AsNoTracking()
+            .Where(a => a.EntityType == "operator" && a.EntityId == operatorId && a.ActionType == "reject")
+            .OrderByDescending(a => a.AuditId).Select(a => a.NewValue).FirstOrDefaultAsync(ct);
+        if (string.IsNullOrWhiteSpace(json)) return [];
+        using var doc = JsonDocument.Parse(json);
+        return doc.RootElement.TryGetProperty("sections", out var s) && s.ValueKind == JsonValueKind.Array
+            ? s.EnumerateArray().Select(x => x.GetString()!).Where(OperatorSections.Labels.ContainsKey).ToList() : [];
+    }
+
+    /// <summary>Hồ sơ bị từ chối chỉ sửa được phần Admin góp ý; phần khác giữ nguyên.</summary>
+    internal static async Task EnsureSectionEditableAsync(AppDbContext db, long operatorId, string status, string section, CancellationToken ct)
+    {
+        if (status != "Rejected") return;
+        var sections = await RejectedSectionsAsync(db, operatorId, ct);
+        if (sections.Count > 0 && !sections.Contains(section))
+            throw new BusinessRuleException("operator.section_locked",
+                $"Phần \"{OperatorSections.Labels[section]}\" không bị góp ý nên không sửa được. Chỉ sửa: {string.Join(", ", sections.Select(s => OperatorSections.Labels[s]))}.");
+    }
+
+    internal static string Snapshot(Operator op, string? reason, IReadOnlyList<string>? sections = null) => JsonSerializer.Serialize(new
     {
         status = op.Status,
         approvedSlotCapacity = op.ApprovedSlotCapacity,
         approvedBy = op.ApprovedBy,
         approvedAt = op.ApprovedAt,
-        reason
+        reason,
+        sections = sections is { Count: > 0 } ? sections : null
     });
 
     private async Task RequireAdminAsync(CancellationToken ct)

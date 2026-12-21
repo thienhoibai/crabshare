@@ -59,6 +59,11 @@ public static class ParamKeys
     public const string QcOnSiteRegionFilterEnabled = "QcOnSiteRegionFilterEnabled";
     public const string DispatchWeightTolerancePct = "DispatchWeightTolerancePct";
     public const string TransportLossAlertPct = "TransportLossAlertPct";
+    public const string LiquidationMinTurnoutPct = "LiquidationMinTurnoutPct";
+    public const string Grade2DiscountMinPct = "Grade2DiscountMinPct";
+    public const string Grade2DiscountMaxPct = "Grade2DiscountMaxPct";
+    public const string Grade2DiscountDefaultPct = "Grade2DiscountDefaultPct";
+    public const string LiquidationExtensionHours = "LiquidationExtensionHours";
 
     public static readonly IReadOnlySet<string> IntegerOnlyKeys = new HashSet<string>(StringComparer.Ordinal)
     {
@@ -79,6 +84,7 @@ public static class ParamKeys
         FeedUnitPriceHardMaxVnd,
         SaleDays,
         InvestorSaleDays,
+        LiquidationExtensionHours,
     };
 
     /// <summary>Khoảng % thức ăn tươi mỗi ngày theo sổ tay nuôi cua của FAO (7–10%) và giáo trình Đại học Cần Thơ (5–10%).</summary>
@@ -140,6 +146,11 @@ public static class ParamKeys
         [QcOnSiteRegionFilterEnabled] = (0, 1, "Bật lọc QC kiểm thực địa theo tỉnh/thành (0 = Tắt, 1 = Bật)"),
         [DispatchWeightTolerancePct] = (1, 50, "Mức lệch cho phép giữa kg xuất và tổng cân lúc phân hạng của các con đã phân bổ (%)"),
         [TransportLossAlertPct] = (1, 30, "Ngưỡng hao hụt vận chuyển: cân lần hai hụt quá mức này so với cân lần một thì phải ghi lý do và báo Quản trị (%)"),
+        [LiquidationMinTurnoutPct] = (0, 100, "Thanh lý sớm: hết hạn mà vốn đã bỏ phiếu dưới mức này thì gia hạn một lần (% vốn có quyền)"),
+        [Grade2DiscountMinPct] = (0, 90, "Tỷ lệ giảm giá cua loại 2 thấp nhất (% giá cua Đạt)"),
+        [Grade2DiscountMaxPct] = (0, 90, "Tỷ lệ giảm giá cua loại 2 cao nhất (% giá cua Đạt)"),
+        [Grade2DiscountDefaultPct] = (0, 90, "Tỷ lệ giảm giá cua loại 2 mặc định (% giá cua Đạt)"),
+        [LiquidationExtensionHours] = (1, 168, "Thanh lý sớm: thời gian gia hạn biểu quyết (giờ)"),
     };
 
     /// <summary>Giá trị mặc định cho điều khoản nguồn cung ứng và đồng hồ phản hồi QC V2.</summary>

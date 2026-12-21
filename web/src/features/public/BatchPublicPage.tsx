@@ -243,6 +243,7 @@ export default function BatchPublicPage() {
                   items={[
                     { label: 'Số ngày bán', value: batch.saleDays ? `${batch.saleDays} ngày` : null },
                     { label: 'Bên cam kết thu mua', value: batch.offtakeBuyerName },
+                    { label: 'Giá cua loại 2', value: batch.grade2DiscountPct != null ? `Giá cua Đạt cùng khoảng cân trừ ${batch.grade2DiscountPct.toLocaleString('vi-VN')}%` : null },
                     {
                       label: 'Giá sàn đơn hàng cuối',
                       value: batch.floorPricePerKg ? `${formatVnd(batch.floorPricePerKg)} / kg` : null,
@@ -271,6 +272,7 @@ export default function BatchPublicPage() {
                         ? formatVnd(batch.minViableCapital)
                         : null,
                   },
+                  { label: 'Giá cua loại 2', value: batch.grade2DiscountPct != null ? `Giá cua Đạt cùng khoảng cân trừ ${batch.grade2DiscountPct.toLocaleString('vi-VN')}%` : null },
                   {
                     label: 'Giá sàn bảo vệ cuối vụ',
                     value: batch.floorPricePerKg ? `${formatVnd(batch.floorPricePerKg)} / kg` : null,
