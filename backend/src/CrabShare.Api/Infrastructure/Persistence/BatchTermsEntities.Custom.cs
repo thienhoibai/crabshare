@@ -36,6 +36,14 @@ public partial class Batch
     [Column("standard_cost_per_crab"), Precision(18, 0)] public decimal? StandardCostPerCrab { get; set; }
     /// <summary>Số con được cấp vốn, chốt khi Lô mở (BR-080).</summary>
     [Column("funded_quantity")] public int? FundedQuantity { get; set; }
+    [Column("proc_policy_version")] public int? ProcPolicyVersion { get; set; }
+    [Column("proc_schedule_hours")] public int? ProcScheduleHours { get; set; }
+    [Column("proc_delivery_days")] public int? ProcDeliveryDays { get; set; }
+    [Column("proc_extension_days")] public int? ProcExtensionDays { get; set; }
+    [Column("proc_admin_remind_hours")] public int? ProcAdminRemindHours { get; set; }
+    [Column("proc_admin_review_hours")] public int? ProcAdminReviewHours { get; set; }
+    [Column("proc_admin_fallback_hours")] public int? ProcAdminFallbackHours { get; set; }
+    [Column("proc_auto_reconcile_allowed")] public bool ProcAutoReconcileAllowed { get; set; }
     [Column("sourcing_started_at"), Precision(3)] public DateTimeOffset? SourcingStartedAt { get; set; }
     [Column("selling_started_at"), Precision(3)] public DateTimeOffset? SellingStartedAt { get; set; }
     [Column("cancelled_at"), Precision(3)] public DateTimeOffset? CancelledAt { get; set; }

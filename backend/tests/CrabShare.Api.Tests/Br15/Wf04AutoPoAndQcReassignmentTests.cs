@@ -214,11 +214,6 @@ public sealed class Wf04AutoPoAndQcReassignmentTests(Wf04Fixture f) : IClassFixt
         var withCost = await Br15Fixture.Body(await client.PutAsJsonAsync($"/api/batches/{code}/cost-plan", new
         {
             inputWeightBracketId = "350-450",
-            milestones = new object[]
-            {
-                new { no = 1, kind = "Receipt", name = "M1", pct = 60m, unlockCondition = "Hoàn tất nhập nguồn" },
-                new { no = 2, kind = "Settlement", name = "M2", pct = 40m, unlockCondition = "Thu hoạch" },
-            },
             items = new object[]
             {
                 new { category = "Seed", description = "Cua đầu vào", quantity = seedKg, unit = "kg", unitPrice = pricePerKg },

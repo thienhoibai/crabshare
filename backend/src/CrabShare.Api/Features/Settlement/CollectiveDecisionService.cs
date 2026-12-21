@@ -55,6 +55,10 @@ public sealed class CollectiveDecisionService(AppDbContext db, ICurrentUser me, 
                 throw new BusinessRuleException("decision.not_p_batch", "Quyết định tập thể chỉ có ở lô P có nhà đầu tư (BR-211).");
             if (req.Kind == "EarlyLiquidation" && !Liquidatable.Contains(batch.Status))
                 throw new BusinessRuleException("decision.liquidation_not_allowed", "Chỉ thanh lý sớm Lô đang vận hành.");
+            if (req.Kind == "EarlyLiquidation" && await db.ProcurementOrders.AnyAsync(p => p.BatchId == batch.BatchId &&
+                    (p.ProcurementCaseStatus == "Reconciliation" || p.ProcurementCaseStatus == "ManualReview" || p.ProcurementCaseStatus == "Closed"), ct))
+                throw new ConflictException("decision.procurement_reconciliation_active",
+                    "Lô đang trong luồng đối soát chấm dứt mua nguồn; không thể mở đồng thời biểu quyết thanh lý sớm.");
             if (req.Kind == "SurplusSale")
             {
                 if (batch.OfftakeBuyerPartyId is null)

@@ -11,6 +11,52 @@ namespace CrabShare.Api.Features.Sourcing;
 [Authorize]
 public sealed class SourcingController(SourcingService sourcing) : ControllerBase
 {
+    [HttpPost("api/admin/procurement-cases/{poNo}/reconcile"), Authorize(Policy = Policies.Admin)]
+    public Task<int> ReconcileCase(string poNo, ProcurementDecision req,
+        [FromServices] Features.Payments.RefundService refunds, [FromServices] Features.Delivery.AllocationService allocations, CancellationToken ct) =>
+        sourcing.CloseProcurementAsync(poNo, req, refunds, allocations, ct, Request.Headers["Idempotency-Key"].FirstOrDefault());
+
+    [HttpGet("api/admin/procurement-cases/{poNo}/reconciliation-preview"), Authorize(Policy = Policies.Admin)]
+    public Task<ProcurementReconciliationPreview> ReconciliationPreview(string poNo, CancellationToken ct) =>
+        sourcing.ReconciliationPreviewAsync(poNo, ct);
+
+    [HttpGet("api/admin/procurement-cases"), Authorize(Policy = Policies.Admin)]
+    public Task<IReadOnlyList<ProcurementCaseSummaryDto>> ProcurementCases(
+        string? batchCode, string? status = null, bool overdueOnly = false, long? ownerId = null, CancellationToken ct = default) =>
+        sourcing.ProcurementCasesAsync(batchCode, status, overdueOnly, ownerId, ct);
+
+    [HttpGet("api/admin/procurement-cases/{poNo}"), Authorize(Policy = Policies.Admin)]
+    public Task<ProcurementCaseDetailDto> ProcurementCaseDetail(string poNo, CancellationToken ct) =>
+        sourcing.ProcurementCaseDetailAsync(poNo, ct);
+
+    [HttpPost("api/procurement-orders/{poNo}/replacement-proof"), Authorize(Policy = Policies.Operator)]
+    public Task<long> ReplacementProof(string poNo, [FromForm] long supplierId, IFormFile file, CancellationToken ct) =>
+        sourcing.UploadReplacementAgreementAsync(poNo, supplierId, file, ct);
+
+    [HttpPost("api/procurement-orders/{poNo}/cases"), Authorize(Policy = Policies.Operator)]
+    public Task<int> RequestCase(string poNo, ProcurementCaseRequest req, CancellationToken ct) =>
+        sourcing.RequestProcurementCaseAsync(poNo, req, ct, Request.Headers["Idempotency-Key"].FirstOrDefault());
+
+    [HttpPost("api/procurement-orders/{poNo}/cases/supplement"), Authorize(Policy = Policies.Operator)]
+    public Task<int> SupplementCase(string poNo, ProcurementSupplementRequest req, CancellationToken ct) =>
+        sourcing.SupplementProcurementCaseAsync(poNo, req, ct, Request.Headers["Idempotency-Key"].FirstOrDefault());
+
+    [HttpPost("api/admin/procurement-cases/{poNo}/decisions"), Authorize(Policy = Policies.Admin)]
+    public Task<int> DecideCase(string poNo, ProcurementDecision req, CancellationToken ct) =>
+        sourcing.DecideProcurementAsync(poNo, req, ct, Request.Headers["Idempotency-Key"].FirstOrDefault());
+
+    [HttpGet("api/operators/me/restrictions"), Authorize(Policy = Policies.Operator)]
+    public Task<IReadOnlyList<OperatorRestrictionItem>> MyRestrictions(CancellationToken ct) =>
+        sourcing.MyRestrictionsAsync(ct);
+
+    [HttpGet("api/admin/operator-restrictions"), Authorize(Policy = Policies.Admin)]
+    public Task<IReadOnlyList<OperatorRestrictionItem>> AdminRestrictions(long? operatorId = null, CancellationToken ct = default) =>
+        sourcing.AdminRestrictionsAsync(operatorId, ct);
+
+    [HttpPost("api/admin/operator-restrictions/{id:long}/review"), Authorize(Policy = Policies.Admin)]
+    public Task<OperatorRestrictionItem> ReviewRestriction(long id, OperatorRestrictionReviewRequest req, CancellationToken ct) =>
+        sourcing.ReviewOperatorRestrictionAsync(id, req, ct);
+
     [HttpGet("api/batches/{code}/sourcing-preview")]
     [EndpointSummary("WF-04 V2 — Xem thẻ tóm tắt điều khoản nguồn đã chốt để xác nhận mua")]
     public async Task<ActionResult<SourcingConfirmPreviewResponse>> SourcingPreview(string code, CancellationToken ct)

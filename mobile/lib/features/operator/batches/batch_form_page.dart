@@ -49,6 +49,7 @@ class _BatchFormPageState extends ConsumerState<BatchFormPage> {
   bool _confirmed = false;
   bool _uploadingProof = false;
   String? _conflictNote;
+  Map<String, dynamic>? _activeRestriction;
   BatchDetailModel? _batch;
   ContractPreviewContent? _preview;
 
@@ -113,13 +114,14 @@ class _BatchFormPageState extends ConsumerState<BatchFormPage> {
   Future<void> _load() async {
     final repo = ref.read(operatorExtendedRepositoryProvider);
     try {
-      final (suppliers, sites, existing, norms, boxes, params) = await (
+      final (suppliers, sites, existing, norms, boxes, params, restrictions) = await (
         repo.partyDirectory(roleType: 'Supplier').catchError((_) => const <DirectoryParty>[]),
         ref.read(mySitesProvider(null).future).catchError((_) => const <PartySite>[]),
         widget.batchCode != null ? repo.batchDetail(widget.batchCode!) : Future<BatchDetailModel?>.value(null),
         repo.costNorms().then<CostNormConfig?>((n) => n).catchError((_) => null),
         repo.farmBoxes(status: 'Available', pageSize: 1).then<int?>((p) => p.total).catchError((_) => null),
         repo.publicParameters().catchError((_) => const <String, double>{}),
+        repo.myRestrictions().catchError((_) => const <Map<String, dynamic>>[]),
       ).wait;
       if (!mounted) return;
       setState(() {
@@ -132,6 +134,10 @@ class _BatchFormPageState extends ConsumerState<BatchFormPage> {
         _freeBoxes = boxes;
         _replacementHours = params['SupplierReplacementWindowHours']?.round() ?? _replacementHours;
         _creditDays = params['SupplierCreditDays']?.round() ?? _creditDays;
+        _activeRestriction = restrictions.cast<Map<String, dynamic>?>().firstWhere(
+          (r) => r != null && r['status'] == 'Active',
+          orElse: () => null,
+        );
         if (existing != null) _apply(existing);
         _loading = false;
       });
@@ -564,6 +570,14 @@ class _BatchFormPageState extends ConsumerState<BatchFormPage> {
                   else ...[
                     WizardStepsBar(steps: _steps, currentStep: _step),
                     const SizedBox(height: 12),
+                    if (_activeRestriction != null) ...[
+                      _Notice(
+                        danger: true,
+                        text:
+                            'Trại đang bị tạm khoá tạo lô mới (lô ${_activeRestriction!['batchCode'] ?? '—'}): ${_activeRestriction!['reason'] ?? ''}. Lô đang chạy vẫn vận hành bình thường.',
+                      ),
+                      const SizedBox(height: 12),
+                    ],
                     if (batch?.rejectionReason?.isNotEmpty ?? false) ...[
                       _Notice(danger: true, text: 'Admin yêu cầu sửa: ${batch!.rejectionReason}'),
                       const SizedBox(height: 12),

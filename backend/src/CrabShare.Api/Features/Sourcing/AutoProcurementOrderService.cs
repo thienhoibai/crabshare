@@ -5,6 +5,8 @@ using CrabShare.Api.Features.Parties;
 using CrabShare.Api.Infrastructure.Persistence;
 using CrabShare.Api.Infrastructure.Persistence.Entities;
 using Microsoft.EntityFrameworkCore;
+using CrabShare.Api.Common.Parameters;
+using CrabShare.Api.Features.Quality;
 
 namespace CrabShare.Api.Features.Sourcing;
 
@@ -13,7 +15,7 @@ namespace CrabShare.Api.Features.Sourcing;
 /// chốt vốn thành công trong cùng giao dịch của <see cref="Features.Funding.FundingCloseService"/>.
 /// Không giữ lịch QC, không tạo phiếu nhận, không phát sinh công nợ hay thông báo lúc chốt vốn.
 /// </summary>
-public sealed class AutoProcurementOrderService(AppDbContext db, IAuditLog audit, PartyDirectory parties)
+public sealed class AutoProcurementOrderService(AppDbContext db, IAuditLog audit, PartyDirectory parties, PlatformParameters parameters)
 {
     private static readonly TimeSpan VietnamOffset = TimeSpan.FromHours(7);
 
@@ -86,8 +88,69 @@ public sealed class AutoProcurementOrderService(AppDbContext db, IAuditLog audit
             UpdatedAt = now,
         };
 
+        if (batch.ProcScheduleHours is { } hours && batch.ProcDeliveryDays is { } days && batch.ProcExtensionDays is { } extra)
+        {
+            var start = InitialProcurement.TruncateToMs(batch.SourcingStartedAt ?? now);
+            var d7 = start.AddHours(days * 24);
+            var d10 = start.AddHours((days + extra) * 24);
+            po.OriginalInitialDeliveryDueAt = d7;
+            po.InitialDeliveryDueAt = d7;
+            po.ExtensionLimitAt = d10;
+
+            var maxAllowedDate = DateOnly.FromDateTime(d7.ToOffset(VietnamOffset).DateTime);
+            var hasSlotWithinD7 = po.ExpectedDeliveryDate is { } expDate &&
+                                  QcScheduleSlots.All.Any(s => !QcScheduleSlots.ExceedsDeadline(expDate, s.Code, d7));
+            if (po.ExpectedDeliveryDate is { } origDate && (!hasSlotWithinD7 || origDate > maxAllowedDate))
+            {
+                var hasPreorders = await db.SalesOrders.AsNoTracking()
+                    .AnyAsync(o => o.BatchId == batch.BatchId && o.OrderType == "PreOrder" && o.Status != "Cancelled" && o.Status != "Refunded", ct);
+                if (!hasPreorders)
+                {
+                    var leadDays = Math.Min(Math.Max((int)batch.SourcingLeadDays, 1), Math.Max(1, days - 1));
+                    var aligned = orderedOn.AddDays(leadDays);
+                    if (aligned > maxAllowedDate) aligned = maxAllowedDate;
+                    if (batch.SupplierPriceValidUntil is { } vu && vu >= orderedOn && aligned > vu) aligned = vu;
+                    if (aligned >= orderedOn && QcScheduleSlots.All.Any(s => !QcScheduleSlots.ExceedsDeadline(aligned, s.Code, d7)))
+                    {
+                        po.OriginalExpectedDeliveryDate ??= origDate;
+                        po.ExpectedDeliveryDate = aligned;
+                        batch.ExpectedReceiptDate = aligned;
+                    }
+                }
+            }
+
+            var settings = await QcResponsePolicy.ReadSettingsAsync(parameters, ct);
+            po.ScheduleDueAt = InitialProcurement.ScheduleDeadline(start, hours, po.ExpectedDeliveryDate, d7, settings);
+            if (po.ScheduleDueAt is null)
+            {
+                var reviewHours = batch.ProcAdminReviewHours ?? 24;
+                po.ProcurementCaseStatus = "ScheduleAssistance";
+                po.ProcurementCaseAt = now;
+                po.ProcurementReviewDueAt = now.AddHours(reviewHours);
+                po.ProcurementBlockedReason = "Không còn ca nhận/QC khả thi trong hạn giao lần đầu theo ngày dự kiến.";
+            }
+        }
         db.ProcurementOrders.Add(po);
         await parties.AddParticipantAsync(batch.BatchId, supplierId, ParticipantRoles.Supplier, ct);
+        await db.SaveChangesAsync(ct);
+
+        db.ProcurementTermsHistories.Add(new ProcurementTermsHistory
+        {
+            PoId = po.SupplyRecordId,
+            BatchId = batch.BatchId,
+            TermsVersionNo = po.TermsVersionNo ?? 1,
+            SupplierPartyId = po.SupplierPartyId,
+            UnitPrice = po.UnitPrice,
+            CreditDays = creditDays,
+            ReplacementWindowHours = repWindow,
+            MinWeightG = minG,
+            MaxWeightG = maxG,
+            PriceValidUntil = batch.SupplierPriceValidUntil,
+            AgreementDocId = batch.SupplierAgreementDocId,
+            Reason = "Điều khoản gốc tự động khởi tạo khi chốt vốn",
+            EffectiveAt = now,
+            IsActive = true,
+        });
         await db.SaveChangesAsync(ct);
 
         await audit.WriteAsync(

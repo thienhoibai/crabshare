@@ -249,13 +249,18 @@ public sealed partial class SourcingService(AppDbContext db, ICurrentUser me, Ti
             if (previewDate is { } pd && (validUntil is null || pd <= validUntil))
             {
                 (availableSlots, recommendedSlot) = await qc.GetSlotAvailabilityAsync(
-                    batch.BatchId, pd, validUntil, null, null, receivingSite?.PartyRecordId, ct);
+                    batch.BatchId, pd, validUntil, existingPo?.InitialDeliveryDueAt, null, receivingSite?.PartyRecordId, ct);
             }
         }
 
+        if (existingPo?.InitialDeliveryDueAt < now && existingPo.Status == "AwaitingSchedule")
+            blockedReason = "Đã hết hạn giao lần đầu. Vui lòng xem hồ sơ mua nguồn.";
         var canConfirmDeliverySchedule = blockedReason is null && existingPo is { Status: "AwaitingSchedule" };
         var canConfirmLegacy = blockedReason is null && existingPo is null;
 
+        var evalPreview = existingPo?.InitialDeliveryDueAt != null
+            ? await EvaluatePoAsync(batch, existingPo, now, ct)
+            : null;
         return new SourcingConfirmPreviewResponse(
             batch.SupplierTermsVersion,
             batch.SourcingTermsVersion,
@@ -298,7 +303,22 @@ public sealed partial class SourcingService(AppDbContext db, ICurrentUser me, Ti
             isInitialDeliveryDateExpired,
             canRecoverExpiredSchedule,
             scheduleRecoveryRequiresAdmin,
-            existingPo?.OriginalExpectedDeliveryDate);
+            existingPo?.OriginalExpectedDeliveryDate,
+            existingPo?.ScheduleDueAt,
+            existingPo?.InitialDeliveryDueAt,
+            evalPreview?.ScheduleOverdue ?? (existingPo?.ScheduleDueAt < now && existingPo?.ScheduleConfirmedAt is null),
+            now,
+            evalPreview?.OriginalInitialDeliveryDueAt ?? existingPo?.OriginalInitialDeliveryDueAt,
+            existingPo?.ExtensionLimitAt,
+            existingPo?.SchedulingOverdueAt,
+            evalPreview?.ReviewDueAt,
+            evalPreview?.ExtensionUsed ?? false,
+            evalPreview?.SupplierChangeUsed ?? false,
+            existingPo?.ProcurementCaseStatus,
+            evalPreview?.WaitingFor,
+            evalPreview?.AllowedActions,
+            evalPreview?.BlockedReasons,
+            existingPo?.CaseVersion ?? 0);
     }
 
     public async Task<ProcurementOrderResponse> ConfirmOrderAsync(
@@ -354,6 +374,7 @@ public sealed partial class SourcingService(AppDbContext db, ICurrentUser me, Ti
             existingPo.PoNo,
             new ScheduleProcurementOrderRequest
             {
+                DelayReason = req.DelayReason,
                 ScheduledDate = expectedDelivery,
                 ScheduledSlotCode = req.ScheduledSlotCode.Trim(),
                 SiteId = req.SiteId,
@@ -539,6 +560,13 @@ public sealed partial class SourcingService(AppDbContext db, ICurrentUser me, Ti
                             "Lô đang có phiếu nhận hàng đang xử lý; hãy hoàn tất hoặc huỷ phiếu đó trước khi lập phiếu mới.");
                     isReplacementDelivery = po.ShortageStartedAt != null ||
                         await db.GoodsReceipts.AnyAsync(r => r.BatchId == batch.BatchId && r.Status == "Completed", ct);
+                    if (!isReplacementDelivery)
+                    {
+                        var adminVerifiedArrival = po.ProcurementCaseStatus == "VerifyArrival"
+                            && po.ScheduleIncidentNote?.StartsWith("[GoodsArrivedQcAbsentVerified]", StringComparison.Ordinal) == true;
+                        if (!adminVerifiedArrival)
+                            InitialProcurement.RequireOpen(po, now);
+                    }
                     if (!isReplacementDelivery && req.InspectionMode == "Remote")
                         throw new BusinessRuleException("sourcing.first_receipt_must_be_onsite",
                             "Lần nhận cua đầu tiên bắt buộc kiểm trực tiếp tại trại với QC đã nhận lịch; chỉ giao bù mới được xét kiểm từ xa.");
@@ -956,6 +984,15 @@ public sealed partial class SourcingService(AppDbContext db, ICurrentUser me, Ti
             {
                 receipt.RejectedCount++;
             }
+            if (batch.IsSingleSupplierV2() && !receipt.IsReplacementDelivery && receipt.InspectionMode == "OnSite" &&
+                po.FirstDeliveryEvidenceAt is null)
+            {
+                var evAt = po.InitialDeliveryDueAt is { } initDue && receipt.ReceivedAt <= initDue ? receipt.ReceivedAt : now;
+                po.FirstDeliveryEvidenceAt = evAt;
+                po.FirstDeliveryEvidenceSource = "ReceiptInspection";
+                po.FirstDeliveryReceiptNo = receipt.ReceiptNo;
+                po.UpdatedAt = now;
+            }
             var inspection = new QcInspection
             {
                 InspectionNo = Codes.New("QC", 10), InspectionKind = "Incoming", IntakeReadingId = reading?.ReadingId, IntakeEvidenceId = intakeEvidenceId,
@@ -1194,6 +1231,14 @@ public sealed partial class SourcingService(AppDbContext db, ICurrentUser me, Ti
             if (po.ShortageIncidentStatus == "InfeasibleEscalated")
                 throw new BusinessRuleException("sourcing.po_infeasible_escalated",
                     "Đơn mua nguồn đã chuyển luồng sự cố không khả thi; không được tự chuyển sang đã giải quyết.");
+            if (!receipt.IsReplacementDelivery && receipt.InspectionMode == "OnSite" &&
+                (receipt.AcceptedCount + receipt.RejectedCount > 0) && po.FirstDeliveryEvidenceAt is null)
+            {
+                var evAt = po.InitialDeliveryDueAt is { } initDue && receipt.ReceivedAt <= initDue ? receipt.ReceivedAt : now;
+                po.FirstDeliveryEvidenceAt = evAt;
+                po.FirstDeliveryEvidenceSource = "ReceiptCompleted";
+                po.FirstDeliveryReceiptNo = receipt.ReceiptNo;
+            }
             var preIncidentStatus = po.ShortageIncidentStatus;
             var preEffectiveDue = ResolveEffectiveReplacementDueAt(po);
             po.Status = accepted >= po.Quantity ? "Received" : accepted > 0 ? "PartiallyReceived" : "Ordered";
@@ -1698,6 +1743,9 @@ public sealed partial class SourcingService(AppDbContext db, ICurrentUser me, Ti
             schedExpiresAt = sEnd;
         }
 
+        var evalOrder = po.InitialDeliveryDueAt != null
+            ? await EvaluatePoAsync(batch, po, now, ct)
+            : null;
         return new ProcurementOrderResponse(
             po.PoNo, batchCode, po.SupplierPartyId, supplier, po.OrderedOn, po.AgreedSpec, po.Quantity, (long)po.UnitPrice,
             po.Status, received, po.ExpectedDeliveryDate,
@@ -1746,6 +1794,23 @@ public sealed partial class SourcingService(AppDbContext db, ICurrentUser me, Ti
             isInitialDeliveryDateExpired,
             po.OriginalExpectedDeliveryDate,
             checkInFrom,
-            schedExpiresAt);
+            schedExpiresAt,
+            po.ScheduleDueAt,
+            po.InitialDeliveryDueAt,
+            po.ExtensionLimitAt,
+            po.ProcurementCaseStatus,
+            po.CaseVersion,
+            now,
+            po.OriginalInitialDeliveryDueAt ?? po.InitialDeliveryDueAt,
+            po.SchedulingOverdueAt,
+            po.FirstDeliveryEvidenceAt,
+            evalOrder?.ReviewDueAt,
+            evalOrder?.ExtensionUsed ?? (po.ExtensionApprovedAt != null),
+            evalOrder?.SupplierChangeUsed ?? (po.SupplierChangedAt != null),
+            evalOrder?.WaitingFor,
+            evalOrder?.AllowedActions,
+            evalOrder?.BlockedReasons,
+            po.ProcurementRequest,
+            po.FarmRestricted);
     }
 }
