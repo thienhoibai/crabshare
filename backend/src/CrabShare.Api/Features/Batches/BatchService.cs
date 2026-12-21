@@ -245,8 +245,8 @@ public sealed class BatchService(AppDbContext db, ICurrentUser me, TimeProvider 
     private const short ModePSourcingDays = 3;
     private const decimal ModePMinimumRatio = 0.80m;
     public const int MinModePPlannedQuantity = 10;
-    public const int MinModePFundingWindowDays = 1;
-    public const int MaxModePFundingWindowDays = 60;
+    public const int MinModePFundingWindowDays = 7;
+    public const int MaxModePFundingWindowDays = 14;
     public const long MinModePCostItemAmountVnd = 1_000L;
     private const string PlannedSupplierScope = "Nguồn cua dự kiến";
 
@@ -256,7 +256,7 @@ public sealed class BatchService(AppDbContext db, ICurrentUser me, TimeProvider 
         var todayVn = DateOnly.FromDateTime(now.ToOffset(VnOffset).DateTime);
         var deadlineVn = DateOnly.FromDateTime(value.ToOffset(VnOffset).DateTime);
         if (deadlineVn < todayVn.AddDays(MinModePFundingWindowDays))
-            throw new BusinessRuleException("batch.invalid_funding_deadline", "Hạn góp vốn phải từ ngày mai trở đi.");
+            throw new BusinessRuleException("batch.invalid_funding_deadline", $"Hạn góp vốn phải từ {MinModePFundingWindowDays} ngày tới trở đi.");
         if (deadlineVn > todayVn.AddDays(MaxModePFundingWindowDays))
             throw new BusinessRuleException("batch.invalid_funding_deadline",
                 $"Hạn góp vốn tối đa trong vòng {MaxModePFundingWindowDays} ngày tới.");

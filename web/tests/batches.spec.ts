@@ -165,16 +165,16 @@ test('tạo lô nuôi bằng giá một kg thức ăn, giá theo cỡ và tỷ l
   // Nhãn khối lượng có chữ "ước tính".
   await expect(page.getByText(/Tiền mua cua · ước tính 9 kg/)).toBeVisible()
   await expect(page.getByLabel('Tiền thức ăn máy tính')).toContainText(/ước tính 20,2 kg/)
-  // Hạn góp vốn: chặn ngày hôm nay và quá 60 ngày, cho chọn ngày trong tương lai (vd: 10 ngày tới).
+  // Hạn góp vốn: chặn trước 7 ngày và quá 14 ngày, cho chọn ngày trong tương lai (vd: 10 ngày tới).
   const fundingDeadline = page.getByRole('textbox', { name: 'Hạn góp vốn' })
   await fundingDeadline.fill(toDmy(dateFromNow(0)))
-  await expect(page.getByText(/Hạn góp vốn phải từ ngày mai trở đi\./)).toBeVisible()
+  await expect(page.getByText(/Hạn góp vốn phải từ 7 ngày tới trở đi\./)).toBeVisible()
   await fundingDeadline.fill(toDmy(dateFromNow(61)))
-  await expect(page.getByText(/Hạn góp vốn tối đa trong vòng 60 ngày tới/)).toBeVisible()
+  await expect(page.getByText(/Hạn góp vốn tối đa trong vòng 14 ngày tới/)).toBeVisible()
   const chosenDeadlineDate = dateFromNow(10)
   await fundingDeadline.fill(toDmy(chosenDeadlineDate))
-  await expect(page.getByText(/Hạn góp vốn phải từ ngày mai trở đi\./)).toHaveCount(0)
-  await expect(page.getByText(/Hạn góp vốn tối đa trong vòng 60 ngày tới/)).toHaveCount(0)
+  await expect(page.getByText(/Hạn góp vốn phải từ 7 ngày tới trở đi\./)).toHaveCount(0)
+  await expect(page.getByText(/Hạn góp vốn tối đa trong vòng 14 ngày tới/)).toHaveCount(0)
   // Chỉ hiện khoảng gam (bỏ chữ size S/M/L/XL/XXL); đầu vào 350–450g khoá mức 250–<300g, 300–<350g và 350–<400g; đầu vào 250–350g khoá 250–<300g.
   await bracketGroup.getByRole('radio', { name: '350 – 450g' }).check()
   await expect(page.getByLabel('Giá bán mức Từ 250 đến dưới 300 g')).toBeDisabled()
