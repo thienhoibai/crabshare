@@ -4,7 +4,7 @@ import type {
   AcknowledgeRiskRequest, ContractResponse, ContractSummary, ContributionResponse, FundingBatchResponse, PaymentRequestResponse, PortfolioDetail,
   ReserveContributionRequest, RiskAcknowledgementResponse, RiskDisclosureResponse,
 } from '../src/shared/api/api.gen'
-import { daysFromNow, expect, reply, signIn, test, vnd, vndPattern, type Api, type Page } from './support/app'
+import { dateFromNow, daysFromNow, expect, reply, signIn, test, vnd, vndPattern, type Api, type Page } from './support/app'
 import { LEGAL_NOTICE, NEW, PDF, REFERENCE, fundingNew, investor, panel, paymentFor, reserved, riskDisclosure } from './support/investor'
 
 const URL = `/investor/contribute/${NEW}`
@@ -480,7 +480,12 @@ test('nhận tiền nhưng chưa đủ chữ ký không tuyên bố khoản góp
 })
 
 /** Hạn gọi vốn của Lô: tiền về mà hợp đồng chưa đủ chữ ký thì máy chủ lùi hạn giữ chỗ tới đây (BR-072/073). */
-const FUNDING_DEADLINE = '2026-12-20T10:00:00+07:00'
+const FUNDING_DEADLINE = `${dateFromNow(7)}T10:00:00+07:00`
+const FUNDING_DEADLINE_TEXT = new Intl.DateTimeFormat('vi-VN', {
+  dateStyle: 'short',
+  timeStyle: 'short',
+  timeZone: 'Asia/Ho_Chi_Minh',
+}).format(new Date(FUNDING_DEADLINE))
 
 /** Đang giữ chỗ 10 triệu và tiền đã về, hợp đồng chưa đủ chữ ký (BR-072): khoản góp vẫn giữ chỗ nhưng máy chủ báo paid. */
 const paidSpot = (stage: 'Draft' | 'OperatorSigned' | 'InvestorSigned'): Partial<Server> => {
@@ -502,7 +507,7 @@ test('đã trả tiền mà chưa đủ chữ ký: mở lại trang thì vào th
   const contract = panel(page, 'Hợp đồng')
   // Đã trả mà chưa ký: ghi rõ hạn ký và quá hạn thì được hoàn đủ (BR-073), để nhà đầu tư yên tâm.
   await expect(contract.getByText(
-    `Đã nhận ${vnd(10_000_000)}. Hạn ký hợp đồng: 10:00 20/12/26. Tới hạn mà hợp đồng chưa đủ chữ ký thì khoản góp bị huỷ và bạn được hoàn lại đủ ${vnd(10_000_000)}.`,
+    `Đã nhận ${vnd(10_000_000)}. Hạn ký hợp đồng: ${FUNDING_DEADLINE_TEXT}. Tới hạn mà hợp đồng chưa đủ chữ ký thì khoản góp bị huỷ và bạn được hoàn lại đủ ${vnd(10_000_000)}.`,
   )).toBeVisible()
   await expect(contract.getByRole('button', { name: 'Về bước chuyển khoản' })).toHaveCount(0)
   // Chưa ai ký: tôi ký được ngay, không phải chờ người nuôi ký trước.
@@ -549,7 +554,7 @@ test('đã trả tiền, nhà đầu tư ký trước: chờ người nuôi; ng�
   await expect(page.getByRole('status').filter({ hasText: 'Đã ký hợp đồng. Đã báo người nuôi ký.' })).toBeVisible()
   await expect(contract.getByText('Bạn đã ký. Chờ người nuôi ký là hợp đồng đủ chữ ký, hệ thống đã báo cho người nuôi.')).toBeVisible()
   // Tiền đã về nhưng chưa đủ chữ ký: vẫn còn hạn ký và cam kết hoàn tiền.
-  await expect(contract.getByText('Hạn ký hợp đồng: 10:00 20/12/26.')).toBeVisible()
+  await expect(contract.getByText(`Hạn ký hợp đồng: ${FUNDING_DEADLINE_TEXT}.`)).toBeVisible()
   await expect(contract.getByRole('link', { name: 'Xem Lô đã góp' })).toHaveCount(0)
 
   // Người nuôi ký ở nơi khác (BR-072): đủ chữ ký mà tiền đã về thì khoản góp được xác nhận, giữ chỗ biến mất.
