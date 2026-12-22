@@ -259,6 +259,13 @@ export const test = base.extend<{ api: Api; steadyPage: void }>({
     api.get('/api/admin/surplus-cases', [])
     api.get(/^\/api\/batches\/[^/]+\/direct-sales$/, [])
     api.get(/^\/api\/preorders\/[^/]+\/shortages$/, [])
+    api.get(/^\/api\/batches\/[^/]+\/selling-permissions$/, {
+      canOfftake: false,
+      canWholesale: false,
+      canDirectOffPlatformSale: false,
+      salesCloseAt: null,
+      blockedReason: null,
+    })
     await use(api)
     expect(api.unmocked, 'Trang gọi API chưa được giả lập').toEqual([])
     // Màn hình cuối của mọi test cũng được soát chữ cấm.

@@ -254,7 +254,7 @@ test.describe('trang xét duyệt một Lô', () => {
     await page.getByRole('button', { name: 'Duyệt', exact: true }).click()
     const dialog = page.getByRole('dialog', { name: 'Duyệt Lô' })
     await expect(dialog.getByLabel('Mở gọi vốn lúc')).toHaveCount(0)
-    await expect(dialog.getByRole('button', { name: 'Duyệt', exact: true })).toBeDisabled()
+    await expect(dialog.getByRole('button', { name: 'Duyệt', exact: true })).toBeEnabled()
     await dialog.getByLabel('Hạn nhận đặt trước').fill(deadline)
     await dialog.getByRole('button', { name: 'Duyệt', exact: true }).click()
 

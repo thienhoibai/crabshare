@@ -197,7 +197,7 @@ test('tạo lô nuôi bằng giá một kg thức ăn, giá theo cỡ và tỷ l
     'Từ 400 g trở lên',
   ])
   const price300 = page.getByLabel('Giá bán mức Từ 300 đến dưới 350 g')
-  await price300.fill('300000')
+  await price300.fill('250000')
   await price300.blur()
   await expect(page.getByText(/Giá quy đổi thấp hơn chi phí nuôi/)).toBeVisible()
   await price300.fill('450000')
@@ -296,6 +296,7 @@ test('tạo lô nuôi bằng giá một kg thức ăn, giá theo cỡ và tỷ l
       },
     ],
     milestones: null,
+    inputWeightBracketId: '200-250',
   }
   expect(api.sent('PUT', `/api/batches/${created.batchCode}/cost-plan`).map((c) => c.body)).toEqual([expectedCostBody])
 
@@ -317,7 +318,7 @@ test('sửa Lô nháp cũ: tham số ?buoc=chi-phi và ?buoc=gia-ban tự về B
   await page.getByLabel('Số ngày nuôi', { exact: true }).fill('25')
   // Lô đã lưu theo kg thì đọc lại đúng giá 1 kg đã nhập.
   await expect(page.getByLabel('Giá dự kiến 1 kg thức ăn tươi')).toHaveValue('30.000')
-  await page.getByLabel('Điện, nước RAS cả vụ').fill('19200000')
+  await page.getByLabel('Điện, nước RAS cả vụ').fill('6720000')
 
   await page.getByRole('button', { name: 'Tiếp tục' }).click()
 
