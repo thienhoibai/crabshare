@@ -35,7 +35,6 @@ const baseProfile = (role: Parameters<typeof userOf>[0], extra: Partial<AccountP
     phone: '0901234567',
     status: 'Active',
     hasPassword: true,
-    googleLinked: false,
     createdAt: daysFromNow(-60),
     lastLoginAt: daysFromNow(-0.1),
     partyCode: 'DT000123',
@@ -66,6 +65,7 @@ test('khách hàng B2B xem hồ sơ, điểm nhận hàng, cập nhật tài kho
   api.get('/api/me/party', customerParty)
   api.get('/api/me/sites', customerParty.sites)
   api.get('/api/me/party/documents', [])
+  api.get('/api/auth/profile', baseProfile('Customer'))
   api.put('/api/auth/profile', (call): AuthResponse => {
     const body = call.body as { fullName: string; phone: string | null }
     return {
@@ -111,6 +111,32 @@ test('khách hàng B2B xem hồ sơ, điểm nhận hàng, cập nhật tài kho
 
   await page.setViewportSize({ width: 390, height: 844 })
   expect(await fitsPhone(page)).toBe(true)
+})
+
+test('khách hàng chưa có mật khẩu mở hộp đổi mật khẩu thì chỉ cần đặt mật khẩu mới', async ({ page, api }) => {
+  mockCustomer(api)
+  api.get('/api/me/party', { ...investorParty, partyType: 'Individual', roles: [{ roleType: 'Customer', status: 'Active', validFrom: daysFromNow(-10), validTo: null, note: null }] })
+  api.get('/api/auth/profile', baseProfile('Customer', { hasPassword: false }))
+  api.post('/api/auth/change-password', (): AuthResponse => ({
+    accessToken: 'customer-first-password-token',
+    expiresAt: '2099-01-01T00:00:00Z',
+    user: userOf('Customer'),
+  }))
+
+  await signIn(page, userOf('Customer', { phone: '0901234567' }))
+  await page.goto('/customer/profile')
+  await page.getByRole('button', { name: 'Đổi mật khẩu', exact: true }).click()
+
+  const dialog = page.getByRole('dialog', { name: 'Thiết lập mật khẩu đăng nhập' })
+  await expect(dialog).toBeVisible()
+  await expect(dialog.getByLabel(/Mật khẩu hiện tại/)).toHaveCount(0)
+  await dialog.getByLabel(/^Mật khẩu mới/).fill('first-pass-4567')
+  await dialog.getByLabel(/Nhập lại mật khẩu mới/).fill('first-pass-4567')
+  await dialog.getByRole('button', { name: 'Lưu mật khẩu' }).click()
+  await expect(dialog).toHaveCount(0)
+  expect(api.sent('POST', '/api/auth/change-password').map((c) => c.body)).toEqual([
+    { currentPassword: null, newPassword: 'first-pass-4567' },
+  ])
 })
 
 test('khách hàng kiêm Nhà đầu tư bị khóa loại đối tác Cá nhân và không hiện lối đăng ký Chủ trại', async ({ page, api }) => {
@@ -170,6 +196,32 @@ test('nhà đầu tư mở thanh sẵn sàng và đổi mật khẩu tại tab T
   await page.getByLabel(/Xác nhận mật khẩu mới/).fill('new-pass-4567')
   await page.getByRole('button', { name: 'Đổi mật khẩu', exact: true }).click()
   expect(api.sent('POST', '/api/auth/change-password')).toHaveLength(1)
+})
+
+test('tài khoản chưa có mật khẩu thiết lập được mật khẩu mà không bị hỏi mật khẩu hiện tại', async ({ page, api }) => {
+  mockInvestor(api)
+  api.get('/api/me/party', investorParty)
+  api.get('/api/auth/profile', baseProfile('Investor', { hasPassword: false }))
+  api.post('/api/auth/change-password', (): AuthResponse => ({
+    accessToken: 'investor-first-password-token',
+    expiresAt: '2099-01-01T00:00:00Z',
+    user: userOf('Investor'),
+  }))
+
+  await signIn(page, 'Investor')
+  await page.goto('/investor/profile')
+  await page.getByRole('tab', { name: 'Tài khoản & bảo mật' }).click()
+
+  await expect(page.getByRole('heading', { name: 'Thiết lập mật khẩu đăng nhập' })).toBeVisible()
+  await expect(page.getByText('Tài khoản này chưa có mật khẩu. Hãy thiết lập mật khẩu để đăng nhập bằng email.')).toBeVisible()
+  await expect(page.getByLabel(/Mật khẩu hiện tại/)).toHaveCount(0)
+  await expect(page.getByText(/Google/)).toHaveCount(0)
+  await page.getByLabel(/^Mật khẩu mới/).fill('first-pass-4567')
+  await page.getByLabel(/Xác nhận mật khẩu mới/).fill('first-pass-4567')
+  await page.getByRole('button', { name: 'Thiết lập mật khẩu', exact: true }).click()
+  await expect.poll(() => api.sent('POST', '/api/auth/change-password').map((c) => c.body)).toEqual([
+    { currentPassword: null, newPassword: 'first-pass-4567' },
+  ])
 })
 
 test('tách bạch hoàn toàn Chủ trại và Nhà đầu tư trên trang công khai, góp vốn và đăng ký hộ nuôi', async ({ page, api }) => {

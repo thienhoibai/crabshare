@@ -16,7 +16,7 @@ import 'terms_sheet.dart';
 
 /// Đăng ký 2 bước đồng bộ Web `RegisterPage.tsx` (`origin/develop` PR #315 / #328):
 /// 1) Chọn vai trò trên `RoleWelcomePicker` (Khách hàng mua sỉ / Nhà đầu tư cá nhân / Chủ trại nuôi)
-/// 2) Nhập thông tin hoặc Google Sign-In 1 chạm, bắt buộc mở đọc `TermsSheet` trước khi tick đồng ý.
+/// 2) Nhập thông tin, bắt buộc mở đọc `TermsSheet` trước khi tick đồng ý.
 class RegisterPage extends ConsumerStatefulWidget {
   const RegisterPage({super.key});
 
@@ -57,85 +57,6 @@ class _RegisterPageState extends ConsumerState<RegisterPage> {
       _termsRead = true;
       if (agreed == true) _termsAccepted = true;
     });
-  }
-
-  Future<void> _googleQuickRegister() async {
-    final role = _selectedRole;
-    if (role == null || _busy) return;
-    final tokenCtrl = TextEditingController();
-    final ok = await showModalBottomSheet<bool>(
-      context: context,
-      isScrollControlled: true,
-      useSafeArea: true,
-      builder: (ctx) => Padding(
-        padding: EdgeInsets.fromLTRB(
-          20,
-          18,
-          20,
-          20 + MediaQuery.viewInsetsOf(ctx).bottom,
-        ),
-        child: Column(
-          mainAxisSize: MainAxisSize.min,
-          crossAxisAlignment: CrossAxisAlignment.stretch,
-          children: [
-            Text(
-              'Đăng ký nhanh bằng Google',
-              style: Theme.of(ctx).textTheme.titleLarge,
-            ),
-            const SizedBox(height: 6),
-            Text(
-              'Vai trò đã chọn: ${role.label}. Đăng ký nhanh bằng Google cũng áp dụng Điều khoản sử dụng.',
-              style: Theme.of(ctx).textTheme.bodySmall,
-            ),
-            const SizedBox(height: 12),
-            TextField(
-              controller: tokenCtrl,
-              minLines: 2,
-              maxLines: 3,
-              decoration: const InputDecoration(
-                labelText: 'Google ID Token',
-                hintText: 'eyJhbGciOiJSUzI1NiIs...',
-              ),
-            ),
-            const SizedBox(height: 14),
-            BrandPillButton(
-              label: 'Tạo tài khoản với Google',
-              onPressed: () => Navigator.of(ctx).pop(true),
-            ),
-          ],
-        ),
-      ),
-    );
-    final idToken = tokenCtrl.text.trim();
-    tokenCtrl.dispose();
-    if (ok != true || idToken.isEmpty || !mounted) return;
-
-    setState(() {
-      _busy = true;
-      _error = null;
-    });
-    try {
-      final apiRole = role == WelcomeRole.investor ? 'Investor' : 'Customer';
-      final res = await ref
-          .read(authRepositoryProvider)
-          .googleLogin(idToken: idToken, role: apiRole);
-      if (!mounted) return;
-      if (res.isSignedIn) {
-        await ref.read(sessionProvider.notifier).signIn(res.token!, res.user!);
-        if (!mounted) return;
-        context.go(
-          role == WelcomeRole.operator
-              ? Routes.operatorRegister
-              : Routes.profileSetup,
-        );
-      } else {
-        setState(() => _error = 'Tài khoản Google chưa hoàn tất đăng ký.');
-      }
-    } catch (e) {
-      if (mounted) setState(() => _error = apiErrorMessage(e));
-    } finally {
-      if (mounted) setState(() => _busy = false);
-    }
   }
 
   Future<void> _submit() async {
@@ -278,28 +199,6 @@ class _RegisterPageState extends ConsumerState<RegisterPage> {
                     ),
                   ),
                   const SizedBox(height: 12),
-                  OutlinedButton.icon(
-                    style: OutlinedButton.styleFrom(
-                      backgroundColor: Colors.white,
-                      side: const BorderSide(color: AppColors.authEdge),
-                      minimumSize: const Size.fromHeight(46),
-                    ),
-                    onPressed: _busy ? null : _googleQuickRegister,
-                    icon: const Icon(Icons.g_mobiledata_rounded, size: 26),
-                    label: const Text('Đăng ký nhanh với Google'),
-                  ),
-                  const SizedBox(height: 12),
-                  Row(
-                    children: [
-                      const Expanded(child: Divider(color: AppColors.authEdge)),
-                      Padding(
-                        padding: const EdgeInsets.symmetric(horizontal: 12),
-                        child: Text('hoặc', style: text.bodySmall),
-                      ),
-                      const Expanded(child: Divider(color: AppColors.authEdge)),
-                    ],
-                  ),
-                  const SizedBox(height: 12),
                   TextFormField(
                     controller: _name,
                     textCapitalization: TextCapitalization.words,
@@ -424,7 +323,7 @@ class _RegisterPageState extends ConsumerState<RegisterPage> {
                                 Text(
                                   _termsRead
                                       ? 'Đã mở xem điều khoản.'
-                                      : 'Bấm vào điều khoản sử dụng để mở xem trước khi đánh dấu đồng ý (đăng ký nhanh bằng Google cũng áp dụng điều khoản này).',
+                                      : 'Bấm vào điều khoản sử dụng để mở xem trước khi đánh dấu đồng ý.',
                                   style: text.bodySmall,
                                 ),
                               ],

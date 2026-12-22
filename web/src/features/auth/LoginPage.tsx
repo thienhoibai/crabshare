@@ -1,64 +1,35 @@
 import { useState, type FormEvent } from 'react'
-import { isAxiosError } from 'axios'
 import { ArrowRight, LoaderCircle } from '../../shared/ui/icons'
 import { Link, useNavigate, useSearchParams } from 'react-router'
-import { errorMessage, type ApiProblem } from '../../shared/api/http'
-import { OPERATOR_REGISTRATION_PATH, PROFILE_SETUP_PATH, resolveNextPathFor, type Me } from '../../shared/auth/authStore'
+import { errorMessage } from '../../shared/api/http'
+import { resolveNextPathFor } from '../../shared/auth/authStore'
 import { Field, Input, OpBtn, OpNote } from '../../shared/ui/console'
 import AuthLayout from './AuthLayout'
-import GoogleSignInButton from './GoogleSignInButton'
 import PasswordInput from './PasswordInput'
-import RoleWelcomePicker, { roleMetaFor } from './RoleWelcomePicker'
 import TermsDialog from './TermsDialog'
-import { useCompleteGoogleSignup, useGoogleLogin, useLogin, type SignupRole } from './authApi'
+import { useLogin } from './authApi'
 import { DEMO_ACCOUNTS } from './demoAccounts'
 
-interface PendingGoogleState {
-  pendingToken: string
-  email: string
-  fullName: string
-}
-
-/** Đăng nhập qua POST /api/auth/login hoặc Google. Nếu tài khoản Google chưa tồn tại thì mở màn Welcome chọn vai trò trước khi tạo. */
+/** Đăng nhập bằng email và mật khẩu qua POST /api/auth/login. */
 export default function LoginPage() {
   const navigate = useNavigate()
   const [params] = useSearchParams()
   const login = useLogin()
-  const googleLogin = useGoogleLogin()
-  const completeGoogle = useCompleteGoogleSignup()
 
   const [email, setEmail] = useState('')
   const [password, setPassword] = useState('')
   const [message, setMessage] = useState('')
   const [errors, setErrors] = useState<{ email?: string; password?: string }>({})
   const [termsOpen, setTermsOpen] = useState(false)
-  const [pendingGoogle, setPendingGoogle] = useState<PendingGoogleState | null>(null)
-  const [hoveredRole, setHoveredRole] = useState<SignupRole | null>(null)
-  const [completingRole, setCompletingRole] = useState<SignupRole | null>(null)
 
-  const busy = login.isPending || googleLogin.isPending || completeGoogle.isPending
+  const busy = login.isPending
   const resetSucceeded = params.get('reset') === '1'
   const next = params.get('next')
-
-  const finishExistingSignIn = (user: Me) =>
-    navigate(resolveNextPathFor(user, next), { replace: true })
-
-  const finishNewGoogleAccount = (chosenRole: SignupRole, user: Me) => {
-    if (chosenRole === 'Operator' || user.operatorOnboardingPending) {
-      navigate(OPERATOR_REGISTRATION_PATH, { replace: true })
-      return
-    }
-    if (chosenRole === 'Investor' || user.customerProfileRequired) {
-      navigate(PROFILE_SETUP_PATH, { replace: true })
-      return
-    }
-    navigate(resolveNextPathFor(user, next), { replace: true })
-  }
 
   const submit = (creds: { email: string; password: string }) => {
     setMessage('')
     login.mutate(creds, {
-      onSuccess: (res) => finishExistingSignIn(res.user),
+      onSuccess: (res) => navigate(resolveNextPathFor(res.user, next), { replace: true }),
       onError: (e) => setMessage(errorMessage(e)),
     })
   }
@@ -81,72 +52,6 @@ export default function LoginPage() {
     submit({ email: email.trim(), password })
   }
 
-  if (pendingGoogle) {
-    const activeSpeech = roleMetaFor(hoveredRole ?? 'Customer').speech
-    return (
-      <AuthLayout
-        mode="login"
-        narrow={false}
-        heading="Chào mừng đến CrabShare"
-        note={activeSpeech}
-      >
-        <div className="auth-google-account">
-          <div className="auth-google-account__info">
-            <strong>{pendingGoogle.fullName || pendingGoogle.email}</strong>
-            {pendingGoogle.email && <span>{pendingGoogle.email}</span>}
-          </div>
-          <button
-            type="button"
-            className="auth-role-chip__change"
-            disabled={completeGoogle.isPending}
-            onClick={() => {
-              setPendingGoogle(null)
-              setCompletingRole(null)
-              setMessage('')
-            }}
-          >
-            Đổi tài khoản
-          </button>
-        </div>
-
-        <RoleWelcomePicker
-          subtitle="Email Google này chưa có tài khoản. Bạn tham gia CrabShare với vai trò nào?"
-          pendingRole={completingRole}
-          disabled={completeGoogle.isPending}
-          hoveredRole={hoveredRole}
-          onHoverRole={setHoveredRole}
-          onSelectRole={(chosenRole) => {
-            setMessage('')
-            setCompletingRole(chosenRole)
-            completeGoogle.mutate(
-              { pendingToken: pendingGoogle.pendingToken, role: chosenRole },
-              {
-                onSuccess: (res) => finishNewGoogleAccount(chosenRole, res.user),
-                onError: (e) => {
-                  setCompletingRole(null)
-                  setMessage(errorMessage(e))
-                  if (isAxiosError<ApiProblem>(e) && e.response?.data?.code === 'auth.invalid_pending_google_token') {
-                    setPendingGoogle(null)
-                  }
-                },
-              },
-            )
-          }}
-        />
-
-        {message && <div role="alert"><OpNote tone="danger">{message}</OpNote></div>}
-
-        <p className="auth-legal">
-          Bằng việc chọn vai trò để tạo tài khoản, bạn đồng ý với{' '}
-          <button type="button" className="auth-consent__link" onClick={() => setTermsOpen(true)}>
-            Điều khoản sử dụng
-          </button>.
-        </p>
-        <TermsDialog open={termsOpen} onClose={() => setTermsOpen(false)} />
-      </AuthLayout>
-    )
-  }
-
   return (
     <AuthLayout mode="login" narrow>
       {resetSucceeded && !message && (
@@ -154,33 +59,6 @@ export default function LoginPage() {
           <OpNote tone="ok">Đã đặt lại mật khẩu thành công. Vui lòng đăng nhập bằng mật khẩu mới.</OpNote>
         </div>
       )}
-
-      <GoogleSignInButton
-        mode="login"
-        placement="top"
-        disabled={busy}
-        onCredential={(idToken) => {
-          setMessage('')
-          setErrors({})
-          googleLogin.mutate(
-            { idToken },
-            {
-              onSuccess: (res) => {
-                if (res.requiresRoleSelection && res.pendingToken) {
-                  setPendingGoogle({
-                    pendingToken: res.pendingToken,
-                    email: res.email ?? '',
-                    fullName: res.fullName ?? '',
-                  })
-                  return
-                }
-                if (res.user) finishExistingSignIn(res.user)
-              },
-              onError: (e) => setMessage(errorMessage(e)),
-            },
-          )
-        }}
-      />
 
       <form className="op-form" onSubmit={onSubmit} onChange={() => setMessage('')} noValidate>
         <Field htmlFor="login-email" label="Email" descriptionId="login-email-error"

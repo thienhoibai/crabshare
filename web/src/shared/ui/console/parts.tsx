@@ -520,16 +520,21 @@ export function OpCard({ href, onClick, image, badge, title, sub, children, foot
  */
 export function AuthImage({ path, alt, square = false, zoom = true }: { path: string | null | undefined; alt: string; square?: boolean; zoom?: boolean }) {
   const { url, error, loading } = useBlobUrl(path)
-  const [open, setOpen] = useState(false)
   const cls = `op-thumb ${square ? 'op-thumb--square' : ''}`
   if (!path) return <span className={cls}><ImageOff size={20} /></span>
   if (loading) return <span className={cls}><span className="op-spin" /></span>
   if (error || !url) return <span className={cls}><span><ImageOff size={20} /><br />Không xem được ảnh</span></span>
   if (!zoom) return <span className={cls}><img src={url} alt={alt} /></span>
+  return <ZoomImage src={url} alt={alt} className={cls} />
+}
+
+/** Ảnh có sẵn đường dẫn, bấm để xem lớn. */
+export function ZoomImage({ src, alt, className }: { src: string; alt: string; className?: string }) {
+  const [open, setOpen] = useState(false)
   return (
     <>
-      <button type="button" className={cls} onClick={() => setOpen(true)} aria-label={`Xem lớn: ${alt}`}><img src={url} alt={alt} /></button>
-      {open && <OpModal title={alt} onClose={() => setOpen(false)} wide><img className="op-fullimg" src={url} alt={alt} /></OpModal>}
+      <button type="button" className={className} onClick={() => setOpen(true)} aria-label={`Xem lớn: ${alt}`}><img src={src} alt={alt} /></button>
+      {open && <OpModal title={alt} onClose={() => setOpen(false)} wide><img className="op-fullimg" src={src} alt={alt} /></OpModal>}
     </>
   )
 }

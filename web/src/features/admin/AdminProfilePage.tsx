@@ -44,7 +44,7 @@ export default function AdminProfilePage() {
                   profile={profile}
                   note={(
                     <OpNote tone="info">
-                      Tài khoản quản trị và thẩm định không tự động liên kết Google và luôn yêu cầu xác thực mật khẩu trực tiếp.
+                      Tài khoản quản trị và thẩm định luôn yêu cầu xác thực mật khẩu trực tiếp.
                     </OpNote>
                   )}
                 />
@@ -167,7 +167,7 @@ export default function AdminProfilePage() {
                   )}
                   meta={[
                     ...(profile.lastLoginAt ? [{ label: 'Đăng nhập gần nhất', value: formatDateTime(profile.lastLoginAt) }] : []),
-                    { label: 'Chính sách bảo mật', value: 'Khoá tự liên kết Google cho tài khoản đặc quyền' },
+                    { label: 'Chính sách bảo mật', value: 'Xác thực bằng mật khẩu cho tài khoản đặc quyền' },
                   ]}
                 />
               )}

@@ -77,24 +77,6 @@ public sealed class LoginRequest
     public string Password { get; set; } = "";
 }
 
-public sealed class GoogleLoginRequest
-{
-    [Required, MaxLength(4096)]
-    public string IdToken { get; set; } = "";
-
-    /// <summary>Vai trò khi người dùng đã chọn sẵn từ màn đăng ký ("Customer", "Investor", "Operator"). Null khi bấm từ trang đăng nhập.</summary>
-    public SelfRegisterRole? Role { get; set; }
-}
-
-public sealed class CompleteGoogleSignupRequest
-{
-    [Required, MaxLength(2048)]
-    public string PendingToken { get; set; } = "";
-
-    [Required]
-    public SelfRegisterRole? Role { get; set; }
-}
-
 public sealed class ForgotPasswordRequest
 {
     [Required, EmailAddress, MaxLength(254)]
@@ -135,15 +117,6 @@ public sealed class ChangePasswordRequest
 }
 
 public sealed record AuthResponse(string AccessToken, DateTimeOffset ExpiresAt, MeResponse User);
-
-public sealed record GoogleAuthResponse(
-    string? AccessToken,
-    DateTimeOffset? ExpiresAt,
-    MeResponse? User,
-    bool RequiresRoleSelection = false,
-    string? PendingToken = null,
-    string? Email = null,
-    string? FullName = null);
 
 public sealed record ForgotPasswordResponse(string Message);
 
@@ -191,7 +164,6 @@ public sealed record AccountProfileResponse(
     string? Phone,
     string Status,
     bool HasPassword,
-    bool GoogleLinked,
     DateTimeOffset CreatedAt,
     DateTimeOffset? LastLoginAt,
     string? PartyCode,
