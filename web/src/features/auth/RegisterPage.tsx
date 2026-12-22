@@ -1,7 +1,7 @@
 ﻿import { useState, type FormEvent } from 'react'
 import { isAxiosError } from 'axios'
 import { ArrowRight } from '../../shared/ui/icons'
-import { Link, useNavigate, useSearchParams } from 'react-router'
+import { useNavigate, useSearchParams } from 'react-router'
 import { errorMessage, type ApiProblem } from '../../shared/api/http'
 import { OPERATOR_REGISTRATION_PATH, PROFILE_SETUP_PATH, resolveNextPathFor, type Me } from '../../shared/auth/authStore'
 import { Checkbox, Field, Input, OpBtn, OpNote } from '../../shared/ui/console'
@@ -21,7 +21,7 @@ function isPhoneConflict(error: unknown) {
 
 /**
  * UC01 — Đăng ký tài khoản 2 bước:
- * Bước 1 (Welcome): Chọn 1 trong 3 vai trò (Khách hàng mua sỉ / Nhà đầu tư cá nhân / Chủ trại nuôi).
+ * Bước 1: Chọn 1 trong 3 vai trò (Khách hàng mua sỉ / Nhà đầu tư cá nhân / Chủ trại nuôi).
  * Bước 2: Đăng ký bằng Email/SĐT/Mật khẩu theo đúng vai trò đã chọn.
  */
 export default function RegisterPage() {
@@ -32,7 +32,6 @@ export default function RegisterPage() {
 
   const role = parseRoleParam(params.get('role'))
   const next = params.get('next')
-  const [hoveredRole, setHoveredRole] = useState<SignupRole | null>(null)
   const [fullName, setFullName] = useState('')
   const [email, setEmail] = useState('')
   const [phone, setPhone] = useState('')
@@ -73,19 +72,9 @@ export default function RegisterPage() {
   }
 
   if (!role) {
-    const activeSpeech = roleMetaFor(hoveredRole ?? 'Customer').speech
-    const loginHref = next ? `/login?next=${encodeURIComponent(next)}` : '/login'
     return (
-      <AuthLayout mode="register" narrow={false} heading="Đăng ký" note={activeSpeech}>
-        <RoleWelcomePicker
-          subtitle="Bạn muốn tham gia CrabShare với vai trò nào?"
-          hoveredRole={hoveredRole}
-          onHoverRole={setHoveredRole}
-          onSelectRole={pickRole}
-        />
-        <p className="auth-switch-note">
-          Đã có tài khoản? <Link to={loginHref}>Đăng nhập</Link>
-        </p>
+      <AuthLayout mode="register" heading="Bạn tham gia với vai trò nào?" lead="Chọn một vai trò để bắt đầu tạo tài khoản.">
+        <RoleWelcomePicker onSelectRole={pickRole} />
       </AuthLayout>
     )
   }
@@ -154,17 +143,17 @@ export default function RegisterPage() {
   }
 
   return (
-    <AuthLayout mode="register" narrow heading={selectedOption.formHeading} note={selectedOption.speech}>
+    <AuthLayout mode="register" heading={selectedOption.formHeading} steps={{ title: selectedOption.stepsTitle, items: selectedOption.steps }}>
       <div className="auth-role-chip">
-        <span className="auth-role-chip__badge" data-tone={selectedOption.tone}>
-          <selectedOption.Icon size={16} weight="duotone" aria-hidden="true" />
+        <span className="auth-role-chip__badge">
+          <selectedOption.Icon size={22} weight="duotone" aria-hidden="true" />
           <b>{selectedOption.label}</b>
         </span>
         <button type="button" className="auth-role-chip__change" disabled={busy} onClick={clearRole}>
           Đổi vai trò
         </button>
       </div>
-      <p className="auth-role-hint" aria-live="polite">{selectedOption.speech}</p>
+      <p className="auth-role-hint">{selectedOption.requirement}</p>
 
       <form className="op-form" onSubmit={submit} onChange={() => setMessage('')} noValidate>
         <div className="op-form__row">
