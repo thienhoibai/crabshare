@@ -24,7 +24,7 @@ const draftApp: OperatorResponse = {
   canSubmit: true,
 }
 
-test('loại hình hộ nuôi 2 lựa chọn, quy tắc 2026 MST/MSDN, hướng dẫn mẫu và validate lỗi từng ô', async ({ page, api }) => {
+test('form chung cho hộ kinh doanh và doanh nghiệp: tự nhận loại hình, hướng dẫn mẫu và validate lỗi từng ô', async ({ page, api }) => {
   test.slow()
   let currentParty = { ...party, partyType: 'Household', registrationNo: null }
   let app: OperatorResponse | null = null
@@ -53,45 +53,36 @@ test('loại hình hộ nuôi 2 lựa chọn, quy tắc 2026 MST/MSDN, hướng 
   await page.goto('/register-operator')
 
   await expect(page.getByLabel('Tên hộ kinh doanh')).toBeVisible({ timeout: 20_000 })
-  await expect(page.getByRole('radio')).toHaveCount(2)
-  await expect(page.getByRole('radio', { name: 'Hộ kinh doanh' })).toBeChecked()
-  await expect(page.getByRole('radio', { name: 'Doanh nghiệp' })).toBeVisible()
-  await expect(page.getByRole('radio', { name: /Cá nhân|Hợp tác xã|HTX/i })).toHaveCount(0)
+  await expect(page.getByRole('radio')).toHaveCount(0)
   await expect(page.getByText(/Hợp tác xã|\bHTX\b/)).toHaveCount(0)
 
-  await expect(page.getByLabel(/Mã số thuế \/ Số CCCD chủ hộ \(12 chữ số\)/)).toBeVisible()
-  await expect(page.getByLabel(/Số Giấy chứng nhận đăng ký hộ kinh doanh/)).toBeVisible()
+  await expect(page.getByLabel('Mã số thuế hoặc số CCCD chủ hộ')).toBeVisible()
+  await expect(page.getByLabel('Số giấy chứng nhận đăng ký kinh doanh')).toBeVisible()
   await expect(page.getByLabel('Tìm nhanh Phường / Xã')).toHaveCount(0)
 
-  // Hướng dẫn giấy tờ pháp lý nhúng trực tiếp chỉ hiện 2 mẫu household.jpg và company.jpg + lưu ý Thông tư 25/2025/TT-NHNN
+  // Hướng dẫn giấy tờ pháp lý chỉ hiện một mẫu theo loại hình đã nhận + lưu ý Thông tư 25/2025/TT-NHNN
   const guide = page.getByRole('complementary', { name: 'Hướng dẫn giấy tờ pháp lý hộ nuôi' })
   await expect(guide).toBeVisible()
   await expect(guide.getByRole('img', { name: 'Giấy chứng nhận đăng ký hộ kinh doanh, ảnh mẫu' })).toHaveAttribute('src', '/profile-samples/household.jpg')
-  await expect(guide.getByRole('img', { name: 'Giấy chứng nhận đăng ký doanh nghiệp, ảnh mẫu' })).toHaveAttribute('src', '/profile-samples/company.jpg')
+  await expect(guide.getByRole('img')).toHaveCount(1)
   await expect(guide.getByText('Đủ bốn góc')).toBeVisible()
   await expect(guide.getByText('Rõ chữ')).toBeVisible()
   await expect(guide.getByText('Tránh lóa')).toBeVisible()
   await expect(page.getByText(/Thông tư 25\/2025\/TT-NHNN/).first()).toBeVisible()
 
-  // Ô MST/CCCD chủ hộ chỉ nhận số và báo lỗi ngay khi rời ô nếu thiếu 12 số
-  const householdTax = page.getByLabel(/Mã số thuế \/ Số CCCD chủ hộ \(12 chữ số\)/)
-  await householdTax.fill('abc12345')
-  await expect(householdTax).toHaveValue('12345')
-  await householdTax.blur()
-  await expect(page.getByText('Mã số thuế / số CCCD chủ hộ phải gồm đúng 12 chữ số.')).toBeVisible()
-
-  // Đổi loại hình sang Doanh nghiệp: chỉ có 1 ô MST 10 số, ẩn ô Số ĐKHKD trùng lặp
-  await page.getByRole('radio', { name: 'Doanh nghiệp' }).click({ force: true })
-  await expect(page.getByLabel('Tên doanh nghiệp')).toBeVisible()
-  await expect(page.getByLabel(/Mã số thuế \/ Mã số doanh nghiệp \(10 chữ số\)/)).toBeVisible()
-  await expect(page.getByLabel(/Số Giấy chứng nhận đăng ký hộ kinh doanh/)).toHaveCount(0)
+  // Ô mã số thuế chỉ nhận số và báo lỗi ngay khi rời ô nếu không đủ 12 hoặc 10 số
+  const taxInput = page.getByLabel('Mã số thuế hoặc số CCCD chủ hộ')
+  await taxInput.fill('abc12345')
+  await expect(taxInput).toHaveValue('12345')
+  await taxInput.blur()
+  await expect(page.getByText('Nhập 12 số CCCD của chủ hộ, hoặc 10 số mã số thuế của doanh nghiệp.')).toBeVisible()
 
   // Nút không bị disabled khi thiếu dữ liệu; bấm thì hiện lỗi từng ô
   const submitBtn = page.getByRole('button', { name: 'Gửi hồ sơ xét duyệt' })
   await expect(submitBtn).toBeEnabled()
   await submitBtn.click()
-  await expect(page.getByText('Vui lòng nhập tên doanh nghiệp.')).toBeVisible()
-  await expect(page.getByText('Mã số thuế / mã số doanh nghiệp phải gồm đúng 10 chữ số.')).toBeVisible()
+  await expect(page.getByText('Vui lòng nhập tên trên giấy chứng nhận đăng ký.')).toBeVisible()
+  await expect(page.getByText('Vui lòng nhập số giấy chứng nhận đăng ký kinh doanh.')).toBeVisible()
   await expect(page.getByText('Vui lòng chọn Tỉnh / Thành phố.')).toBeVisible()
 
   // Combobox tìm kiếm không dấu, tô đậm phần khớp, hiện "Không tìm thấy", kiểm tra Tỉnh Quảng Ninh / Bắc Ninh
@@ -130,9 +121,11 @@ test('loại hình hộ nuôi 2 lựa chọn, quy tắc 2026 MST/MSDN, hướng 
   await page.getByRole('combobox', { name: /^Phường \/ Xã/ }).fill('nam can')
   await wardCombo.press('Enter')
 
-  await page.getByLabel('Tên doanh nghiệp').fill('Công ty Thủy sản Năm Căn')
-  await page.getByLabel(/Mã số thuế \/ Mã số doanh nghiệp \(10 chữ số\)/).fill('2008889991')
-  await page.getByLabel('Người đại diện theo pháp luật').fill('Nguyễn Văn Năm')
+  await page.getByLabel('Tên hộ kinh doanh').fill('Công ty Thủy sản Năm Căn')
+  await taxInput.fill('2008889991')
+  await taxInput.blur()
+  await expect(guide.getByRole('img', { name: 'Giấy chứng nhận đăng ký doanh nghiệp, ảnh mẫu' })).toHaveAttribute('src', '/profile-samples/company.jpg')
+  await page.getByLabel('Chủ hộ / Người đại diện').fill('Nguyễn Văn Năm')
   await page.getByLabel('Số điện thoại liên hệ').fill('0901234567')
   await page.getByLabel('Địa chỉ cơ sở nuôi chính (Cơ sở 1)').fill('Ấp Kinh Tắc')
   await page.getByRole('button', { name: 'Lưu nháp' }).click()
@@ -222,8 +215,8 @@ test('đăng ký hộ nuôi: tạo nháp tự làm mới phiên, gửi xét duy�
   await page.goto('/register-operator')
 
   await page.getByLabel('Tên hộ kinh doanh').fill(draftApp.legalName)
-  await page.getByLabel(/Mã số thuế \/ Số CCCD chủ hộ \(12 chữ số\)/).fill(draftApp.taxCode)
-  await page.getByLabel('Số Giấy chứng nhận đăng ký hộ kinh doanh').fill(draftApp.businessRegNo!)
+  await page.getByLabel('Mã số thuế hoặc số CCCD chủ hộ').fill(draftApp.taxCode)
+  await page.getByLabel('Số giấy chứng nhận đăng ký kinh doanh').fill(draftApp.businessRegNo!)
   const province = page.getByRole('combobox', { name: 'Tỉnh / Thành phố' })
   const ward = page.getByRole('combobox', { name: /^Phường \/ Xã/ })
   await expect(ward).toHaveAccessibleName('Phường / Xã')
@@ -255,7 +248,7 @@ test('đăng ký hộ nuôi: tạo nháp tự làm mới phiên, gửi xét duy�
   await page.route('https://tile.openstreetmap.org/**', (route) => route.fulfill({ status: 204 }))
   await page.getByRole('button', { name: 'Gửi hồ sơ xét duyệt' }).click()
   await expect(page.getByText('Vui lòng xác nhận ghim vị trí cơ sở nuôi trên bản đồ trước khi gửi xét duyệt.')).toBeVisible()
-  await expect(page.getByText('Vui lòng tải Giấy chứng nhận đăng ký hộ kinh doanh trước khi gửi xét duyệt.')).toBeVisible()
+  await expect(page.getByText('Vui lòng tải Giấy chứng nhận đăng ký kinh doanh trước khi gửi xét duyệt.')).toBeVisible()
   await expect(page.getByText('Vui lòng tải ít nhất 1 ảnh dàn nuôi và hộp có số trước khi gửi xét duyệt.')).toBeVisible()
 
   const street = page.getByLabel('Địa chỉ cơ sở nuôi chính (Cơ sở 1)')
@@ -597,8 +590,8 @@ test('điền mới trên /register-operator bấm Gửi hồ sơ xét duyệt l
   await page.goto('/register-operator')
 
   await page.getByLabel('Tên hộ kinh doanh').fill('Hộ kinh doanh Viên Nuôi Cua')
-  await page.getByLabel(/Mã số thuế \/ Số CCCD chủ hộ \(12 chữ số\)/).fill('099000000099')
-  await page.getByLabel('Số Giấy chứng nhận đăng ký hộ kinh doanh').fill('HKD-99-001')
+  await page.getByLabel('Mã số thuế hoặc số CCCD chủ hộ').fill('099000000099')
+  await page.getByLabel('Số giấy chứng nhận đăng ký kinh doanh').fill('HKD-99-001')
   await page.getByRole('combobox', { name: 'Tỉnh / Thành phố' }).click()
   await page.getByPlaceholder(/Tìm tỉnh, thành phố/).fill('ca mau')
   await page.getByRole('option', { name: 'Tỉnh Cà Mau' }).click()
@@ -684,8 +677,8 @@ test('gửi hồ sơ xét duyệt: giữ trạng thái đang gửi suốt lúc t
   await page.goto('/register-operator')
 
   await page.getByLabel('Tên hộ kinh doanh').fill('Hộ kinh doanh Viên Nuôi Cua')
-  await page.getByLabel(/Mã số thuế \/ Số CCCD chủ hộ \(12 chữ số\)/).fill('099000000099')
-  await page.getByLabel('Số Giấy chứng nhận đăng ký hộ kinh doanh').fill('HKD-99-001')
+  await page.getByLabel('Mã số thuế hoặc số CCCD chủ hộ').fill('099000000099')
+  await page.getByLabel('Số giấy chứng nhận đăng ký kinh doanh').fill('HKD-99-001')
   await page.getByRole('combobox', { name: 'Tỉnh / Thành phố' }).click()
   await page.getByPlaceholder(/Tìm tỉnh, thành phố/).fill('ca mau')
   await page.getByRole('option', { name: 'Tỉnh Cà Mau' }).click()
@@ -771,7 +764,7 @@ test('hồ sơ nháp mở lại khi danh mục địa chỉ tải chậm không 
 
   await page.getByRole('button', { name: 'Gửi hồ sơ xét duyệt' }).click()
   try {
-    await expect(page.getByText('Vui lòng tải Giấy chứng nhận đăng ký hộ kinh doanh trước khi gửi xét duyệt.')).toBeVisible()
+    await expect(page.getByText('Vui lòng tải Giấy chứng nhận đăng ký kinh doanh trước khi gửi xét duyệt.')).toBeVisible()
     await expect(page.getByRole('button', { name: 'Tìm địa chỉ trên bản đồ' })).toHaveCount(0)
     releaseDirectory()
     await expect(page.getByText('Vui lòng xác nhận ghim vị trí cơ sở nuôi trên bản đồ trước khi gửi xét duyệt.')).toBeVisible()
