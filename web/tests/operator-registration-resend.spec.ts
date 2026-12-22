@@ -172,7 +172,27 @@ test('mất phản hồi lúc gửi xét duyệt nhưng máy chủ đã nhận: 
   const { send } = await openFilledForm(page, customer)
 
   await send.click()
+  await expect(page.getByText('Đã gửi hồ sơ xét duyệt.')).toBeVisible()
   await expect(page).toHaveURL(/\/operator$/)
+  expect(api.sent('POST', '/api/operators/me/submit')).toHaveLength(1)
+})
+
+test('máy chủ trả lời chậm hơn 20 giây: vẫn chờ tới khi xong, không bỏ cuộc giữa chừng', async ({ page, api }) => {
+  const { create, state, customer } = mockServer(api)
+  // Rút ngắn mọi hạn chờ 10 lần để test nhanh: 20 giây thành 2 giây, máy chủ trả lời sau 3 giây tương đương 30 giây.
+  await page.addInitScript(() => {
+    const timeout = Object.getOwnPropertyDescriptor(XMLHttpRequest.prototype, 'timeout')!
+    Object.defineProperty(XMLHttpRequest.prototype, 'timeout', { ...timeout, set(ms: number) { timeout.set!.call(this, ms / 10) } })
+  })
+  const slow = () => new Promise((resolve) => setTimeout(resolve, 3_000))
+  api.put('/api/me/party', async (call) => { await slow(); return { ...party, ...(call.body as object) } })
+  api.post('/api/operators', async (call) => { await slow(); return create(call.body) })
+  api.post('/api/operators/me/submit', async () => { await slow(); return (state.app = { ...state.app!, ...submittedFields }) })
+  const { send } = await openFilledForm(page, customer)
+
+  await send.click()
+  await expect(page).toHaveURL(/\/operator$/, { timeout: 20_000 })
+  expect(api.sent('POST', '/api/operators')).toHaveLength(1)
   expect(api.sent('POST', '/api/operators/me/submit')).toHaveLength(1)
 })
 
