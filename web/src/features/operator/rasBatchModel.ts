@@ -1,6 +1,6 @@
 export type WizardStep = 'setup' | 'review'
 
-export type InputWeightBracketId = '100-125' | '125-150' | '150-200' | '200-250' | '250-350' | '350-450'
+export type InputWeightBracketId = '100-125' | '125-150' | '150-200' | '200-250' | '250-300' | '300-350'
 
 export interface InputWeightBracket {
   id: InputWeightBracketId
@@ -13,9 +13,14 @@ export interface InputWeightBracket {
 export const INPUT_WEIGHT_BRACKETS: readonly InputWeightBracket[] = [
   { id: '150-200', label: '150 – 200g', minG: 150, maxG: 200, midpointG: 175 },
   { id: '200-250', label: '200 – 250g', minG: 200, maxG: 250, midpointG: 225 },
-  { id: '250-350', label: '250 – 350g', minG: 250, maxG: 350, midpointG: 300 },
-  { id: '350-450', label: '350 – 450g', minG: 350, maxG: 450, midpointG: 400 },
+  { id: '250-300', label: '250 – 300g', minG: 250, maxG: 300, midpointG: 275 },
+  { id: '300-350', label: '300 – 350g', minG: 300, maxG: 350, midpointG: 325 },
 ]
+
+const LEGACY_BRACKET_MAP: Record<string, InputWeightBracketId> = {
+  '250-350': '250-300',
+  '350-450': '300-350',
+}
 
 export const YOUNG_FEMALE_INPUT_WEIGHT_BRACKETS: readonly InputWeightBracket[] = [
   { id: '100-125', label: '100 – 125g', minG: 100, maxG: 125, midpointG: 113 },
@@ -113,7 +118,7 @@ export function assessOutputSizeForInput(
   const { weightFromG: from, weightToG: to, weightBoundary: boundary } = spec
   const inclusiveUpper = boundary === 'UpperInclusive' || boundary === 'BothInclusive'
 
-  if (to != null && (inclusiveUpper ? to < bracket.midpointG : to <= bracket.midpointG)) {
+  if (to != null && (inclusiveUpper ? to < bracket.minG : to <= bracket.minG)) {
     return {
       status: 'blocked_smaller',
       message: `Nhỏ hơn cỡ cua đầu vào (${bracket.label}). Cua sau nuôi không thể giảm ký về khoảng này.`,
@@ -151,10 +156,11 @@ export function inputWeightBracketById(
   id: string | null | undefined,
   crabType?: string | null,
 ): InputWeightBracket {
+  const normalizedId = id ? (LEGACY_BRACKET_MAP[id] ?? id) : id
   const list = crabType ? inputWeightBracketsForCrabType(crabType) : ALL_INPUT_WEIGHT_BRACKETS
   const fallbackId = defaultInputWeightBracketId(crabType)
   return (
-    list.find((b) => b.id === id) ??
+    list.find((b) => b.id === normalizedId) ??
     ALL_INPUT_WEIGHT_BRACKETS.find((b) => b.id === fallbackId) ??
     INPUT_WEIGHT_BRACKETS.find((b) => b.id === DEFAULT_INPUT_WEIGHT_BRACKET_ID)!
   )

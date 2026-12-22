@@ -111,8 +111,8 @@ public static class ParamKeys
         LiquidationExtensionHours,
     };
 
-    /// <summary>Khoảng % thức ăn tươi mỗi ngày theo sổ tay nuôi cua của FAO (7–10%) và giáo trình Đại học Cần Thơ (5–10%).</summary>
-    public const decimal FeedPctSourceMin = 5m;
+    /// <summary>Khoảng % thức ăn gợi ý mỗi ngày: nuôi hộp RAS (2–5%) và sổ tay ao/lồng FAO, ĐH Cần Thơ (5–10%).</summary>
+    public const decimal FeedPctSourceMin = 2m;
     public const decimal FeedPctSourceMax = 10m;
 
     /// <summary>Mỗi khoá kèm khoảng giá trị hợp lệ, để Admin không nhập nhầm đơn vị.</summary>
@@ -217,13 +217,13 @@ public static class ParamKeys
     /// <summary>Giá trị mặc định cho các tham số định mức chi phí khi CSDL chưa có bản ghi.</summary>
     public static readonly IReadOnlyDictionary<string, decimal> CostNormDefaults = new Dictionary<string, decimal>
     {
-        [FeedPctMinPerDay] = 5m,
-        [FeedPctDefaultPerDay] = 7m,
-        [FeedPctMaxPerDay] = 10m,
+        [FeedPctMinPerDay] = 2m,
+        [FeedPctDefaultPerDay] = 4.5m,
+        [FeedPctMaxPerDay] = 8m,
         [FeedPctHardCapPerDay] = 15m,
         [FeedUnitPriceRefVnd] = 35_000m,
         [FeedUnitPriceHardMaxVnd] = 70_000m,
-        [UtilitiesRateDefaultVnd] = 1_000m,
+        [UtilitiesRateDefaultVnd] = 350m,
         [UtilitiesRateHardMaxVnd] = 5_000m,
         [CostDeviationYellowPct] = 20m,
         [CostDeviationRedPct] = 40m,

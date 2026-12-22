@@ -105,26 +105,29 @@ public sealed class BatchSetupValidationTests
 
         BatchService.ValidateOfferSizesAgainstInputWeight(400m, [("XXL", "Cua thịt · Size XXL")], FatteningRules);
 
-        // Cua thịt đầu vào 250–350g (avg 300g): M (250–<300g) bị chặn vì cận trên độc quyền <= 300g; L, XL, XXL hợp lệ.
+        // Cua thịt đầu vào 300–350g (minG 300g): không thể bán M (250–<300g); L, XL, XXL hợp lệ.
         var exFatM300 = Assert.Throws<BusinessRuleException>(() =>
             BatchService.ValidateOfferSizesAgainstInputWeight(300m, [("M", "Cua thịt · Size M")], FatteningRules));
         Assert.Equal("batch.offer_smaller_than_input", exFatM300.Code);
         BatchService.ValidateOfferSizesAgainstInputWeight(300m, [("L", "L"), ("XL", "XL"), ("XXL", "XXL")], FatteningRules);
 
-        // Cua thịt đầu vào 200–250g (avg 225g): bán được M, L, XL.
-        BatchService.ValidateOfferSizesAgainstInputWeight(225m, [("M", "M"), ("L", "L"), ("XL", "XL")], FatteningRules);
+        // Cua thịt đầu vào 250–300g (minG 250g): bán được M (250–<300g), L, XL, XXL.
+        BatchService.ValidateOfferSizesAgainstInputWeight(250m, [("M", "M"), ("L", "L"), ("XL", "XL"), ("XXL", "XXL")], FatteningRules);
 
-        // Cua gạch đầu vào 250–350g (avg 300g): M (<250g) bị chặn, L, XL & XXL hợp lệ.
+        // Cua thịt đầu vào 200–250g (minG 200g): bán được M, L, XL.
+        BatchService.ValidateOfferSizesAgainstInputWeight(200m, [("M", "M"), ("L", "L"), ("XL", "XL")], FatteningRules);
+
+        // Cua gạch đầu vào 250–300g (minG 250g): M (<250g) bị chặn, L, XL & XXL hợp lệ.
         var exRoeM = Assert.Throws<BusinessRuleException>(() =>
-            BatchService.ValidateOfferSizesAgainstInputWeight(300m, [("M", "Cua gạch · Size M")], RoeRules));
+            BatchService.ValidateOfferSizesAgainstInputWeight(250m, [("M", "Cua gạch · Size M")], RoeRules));
         Assert.Equal("batch.offer_smaller_than_input", exRoeM.Code);
-        BatchService.ValidateOfferSizesAgainstInputWeight(300m, [("L", "L"), ("XL", "XL"), ("XXL", "XXL")], RoeRules);
+        BatchService.ValidateOfferSizesAgainstInputWeight(250m, [("L", "L"), ("XL", "XL"), ("XXL", "XXL")], RoeRules);
 
-        // Cua cốm đầu vào 150–200g (avg 175g): M (<150g) bị chặn; 125–150g (avg 138g): M, L, XL hợp lệ.
+        // Cua cốm đầu vào 150–200g (minG 150g): M (<150g) bị chặn; 125–150g (minG 125g): M, L, XL hợp lệ.
         var exYfcM = Assert.Throws<BusinessRuleException>(() =>
-            BatchService.ValidateOfferSizesAgainstInputWeight(175m, [("M", "Cua cốm · Size M")], YoungFemaleRules));
+            BatchService.ValidateOfferSizesAgainstInputWeight(150m, [("M", "Cua cốm · Size M")], YoungFemaleRules));
         Assert.Equal("batch.offer_smaller_than_input", exYfcM.Code);
-        BatchService.ValidateOfferSizesAgainstInputWeight(138m, [("M", "M"), ("L", "L"), ("XL", "XL")], YoungFemaleRules);
+        BatchService.ValidateOfferSizesAgainstInputWeight(125m, [("M", "M"), ("L", "L"), ("XL", "XL")], YoungFemaleRules);
     }
 
     [Fact]

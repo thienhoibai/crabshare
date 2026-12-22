@@ -45,7 +45,7 @@ function StepNav({ step, onSelect, canJump }: { step: WizardStep; onSelect?: (ne
       {STEPS.map((item, idx) => {
         const active = step === item.key
         const done = idx < activeIdx
-        const clickable = canJump && !active && (done || idx === activeIdx + 1 && false)
+        const clickable = canJump && !active && done
         return (
           <button key={item.key} type="button" aria-current={active ? 'step' : undefined}
             className={done ? 'is-done' : ''} disabled={!clickable}
@@ -186,6 +186,23 @@ function SubmitStep({ batch, onBack }: { batch: BatchResponse; onBack: () => voi
 
   return (
     <div className="bf-submit-layout">
+      <div className="bf-submit-doc op-stack">
+        <OpTabs
+          value={previewTab}
+          onChange={setPreviewTab}
+          label="Chế độ xem trước trước khi gửi duyệt"
+          items={[
+            { key: 'investor', label: 'Góc nhìn Nhà đầu tư' },
+            { key: 'contract', label: 'Hợp đồng điện tử' },
+          ]}
+        />
+        {previewTab === 'investor' ? (
+          <BatchInvestorPreview batch={batch} />
+        ) : (
+          <BatchContractPreview batch={batch} />
+        )}
+      </div>
+
       <div className="bf-submit-side">
         {conflictNote && <OpNote tone="warn">{conflictNote}</OpNote>}
         {activeRestriction && (
@@ -211,23 +228,6 @@ function SubmitStep({ batch, onBack }: { batch: BatchResponse; onBack: () => voi
             {checklistBlock}
             {submitAside}
           </>
-        )}
-      </div>
-
-      <div className="bf-submit-doc op-stack">
-        <OpTabs
-          value={previewTab}
-          onChange={setPreviewTab}
-          label="Chế độ xem trước trước khi gửi duyệt"
-          items={[
-            { key: 'investor', label: 'Góc nhìn Nhà đầu tư' },
-            { key: 'contract', label: 'Hợp đồng điện tử' },
-          ]}
-        />
-        {previewTab === 'investor' ? (
-          <BatchInvestorPreview batch={batch} />
-        ) : (
-          <BatchContractPreview batch={batch} />
         )}
       </div>
 

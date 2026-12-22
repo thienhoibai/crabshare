@@ -44,7 +44,7 @@ export default function OperatorDailyLog() {
                 key={b.batchCode}
                 // Lô cần ghi thì bấm để mở form; Lô đã ghi thì mở nhật ký của Lô.
                 href={recordable(b) && !b.loggedToday ? undefined : `/operator/batches/${encodeURIComponent(b.batchCode)}/logs`}
-                onClick={() => setRecording(b)}
+                onClick={recordable(b) && !b.loggedToday ? () => setRecording(b) : undefined}
                 media={crabImg(b.crabType)}
                 title={b.title}
                 sub={`${b.batchCode}${b.dayOfCycle ? ` · ngày nuôi ${b.dayOfCycle}/${b.cycleDays}` : ''}`}

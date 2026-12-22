@@ -140,14 +140,14 @@ test('tạo lô nuôi bằng giá một kg thức ăn, giá theo cỡ và tỷ l
   await feed.fill('300000')
   await expect(page.getByText('Giá 300.000 đ/kg cao hơn mức tối đa 70.000 đ/kg. Kiểm tra xem có gõ dư số 0 không.')).toBeVisible()
   await feed.fill('30000')
-  await utilities.fill('1280000')
-  // 9 kg cua × 7% × (25 ngày nuôi + 7 ngày bán đầu) = 20,2 kg × 30.000 đ.
+  await utilities.fill('448000')
+  // 9 kg cua × 4,5% × (25 ngày nuôi + 50% × 7 ngày bán đầu = 28,5) = 11,5 kg × 30.000 đ.
   const feedTotal = page.getByLabel('Tiền thức ăn máy tính')
-  await expect(feedTotal).toContainText('20,2 kg')
-  await expect(feedTotal).toContainText(new RegExp(vndPattern(606_000)))
+  await expect(feedTotal).toContainText('11,5 kg')
+  await expect(feedTotal).toContainText(new RegExp(vndPattern(345_000)))
   await expect(feedTotal).toContainText('32 ngày (25 ngày nuôi và 7 ngày bán đầu)')
   // Báo trước phần người nuôi tự trả từ ngày bán thứ 8.
-  await expect(page.getByText(/Từ ngày bán thứ 8 bạn tự trả/)).toContainText(new RegExp(vndPattern(413_000)))
+  await expect(page.getByText(/Từ ngày bán thứ 8 bạn tự trả/)).toContainText(new RegExp(vndPattern(183_000)))
   // Dấu (?) nêu nguồn FAO và Đại học Cần Thơ kèm liên kết bấm được.
   const feedTipBtn = page.getByRole('button', { name: 'Giải thích cách tính tiền thức ăn' })
   await feedTipBtn.click()
@@ -160,11 +160,11 @@ test('tạo lô nuôi bằng giá một kg thức ăn, giá theo cỡ và tỷ l
   await expect(page.getByRole('button', { name: 'Giải thích cách tính vốn tối đa' })).toBeVisible()
   // Hiển thị vốn tối thiểu (80%) và vốn tối đa / mục tiêu (100%) trực tiếp theo dự toán.
   const capitalSummary = page.getByLabel('Dự kiến vốn gọi của lô')
-  await expect(capitalSummary).toContainText(new RegExp(vndPattern(3_812_800)))
-  await expect(capitalSummary).toContainText(new RegExp(vndPattern(4_766_000)))
+  await expect(capitalSummary).toContainText(new RegExp(vndPattern(2_938_400)))
+  await expect(capitalSummary).toContainText(new RegExp(vndPattern(3_673_000)))
   // Nhãn khối lượng có chữ "ước tính".
   await expect(page.getByText(/Tiền mua cua · ước tính 9 kg/)).toBeVisible()
-  await expect(page.getByLabel('Tiền thức ăn máy tính')).toContainText(/ước tính 20,2 kg/)
+  await expect(page.getByLabel('Tiền thức ăn máy tính')).toContainText(/ước tính 11,5 kg/)
   // Hạn góp vốn: chặn trước 7 ngày và quá 14 ngày, cho chọn ngày trong tương lai (vd: 10 ngày tới).
   const fundingDeadline = page.getByRole('textbox', { name: 'Hạn góp vốn' })
   await fundingDeadline.fill(toDmy(dateFromNow(0)))
@@ -175,17 +175,17 @@ test('tạo lô nuôi bằng giá một kg thức ăn, giá theo cỡ và tỷ l
   await fundingDeadline.fill(toDmy(chosenDeadlineDate))
   await expect(page.getByText(/Hạn góp vốn phải từ 7 ngày tới trở đi\./)).toHaveCount(0)
   await expect(page.getByText(/Hạn góp vốn tối đa trong vòng 14 ngày tới/)).toHaveCount(0)
-  // Chỉ hiện khoảng gam (bỏ chữ size S/M/L/XL/XXL); đầu vào 350–450g khoá mức 250–<300g, 300–<350g và 350–<400g; đầu vào 250–350g khoá 250–<300g.
-  await bracketGroup.getByRole('radio', { name: '350 – 450g' }).check()
-  await expect(page.getByLabel('Giá bán mức Từ 250 đến dưới 300 g')).toBeDisabled()
-  await expect(page.getByLabel('Giá bán mức Từ 300 đến dưới 350 g')).toBeDisabled()
-  await expect(page.getByLabel('Giá bán mức Từ 350 đến dưới 400 g')).toBeDisabled()
-  await expect(page.getByLabel('Giá bán mức Từ 400 g trở lên')).toBeEnabled()
-  await bracketGroup.getByRole('radio', { name: '250 – 350g' }).check()
+  // Chỉ hiện khoảng gam (bỏ chữ size S/M/L/XL/XXL); đầu vào 300–350g khoá mức 250–<300g; đầu vào 250–300g mở lại mức 250–<300g.
+  await bracketGroup.getByRole('radio', { name: '300 – 350g' }).check()
   await expect(page.getByLabel('Giá bán mức Từ 250 đến dưới 300 g')).toBeDisabled()
   await expect(page.getByLabel('Giá bán mức Từ 300 đến dưới 350 g')).toBeEnabled()
+  await expect(page.getByLabel('Giá bán mức Từ 350 đến dưới 400 g')).toBeEnabled()
+  await expect(page.getByLabel('Giá bán mức Từ 400 g trở lên')).toBeEnabled()
+  await bracketGroup.getByRole('radio', { name: '250 – 300g' }).check()
+  await expect(page.getByLabel('Giá bán mức Từ 250 đến dưới 300 g')).toBeEnabled()
+  await expect(page.getByLabel('Giá bán mức Từ 300 đến dưới 350 g')).toBeEnabled()
   await expect(feed).toHaveValue('30.000')
-  await expect(utilities).toHaveValue('1.280.000')
+  await expect(utilities).toHaveValue('448.000')
   await bracketGroup.getByRole('radio', { name: '200 – 250g' }).check()
   await expect(page.locator('.bf-main')).not.toContainText(/giải ngân|chuẩn bị bắt cua|số ngày bán/i)
 
@@ -244,6 +244,7 @@ test('tạo lô nuôi bằng giá một kg thức ăn, giá theo cỡ và tỷ l
     holdingDays: 25,
     expectedAvgWeightG: null,
     inputAvgWeightG: 225,
+    inputWeightBracketId: '200-250',
     expectedGrade: null,
     expectedReceiptDate: null,
     fundingDeadline: `${chosenDeadlineDate}T23:59:00+07:00`,
@@ -278,7 +279,7 @@ test('tạo lô nuôi bằng giá một kg thức ăn, giá theo cỡ và tỷ l
       {
         category: 'Feed',
         description: 'Thức ăn cả vụ',
-        quantity: 20.2,
+        quantity: 11.5,
         unit: 'kg',
         unitPrice: 30_000,
         basis: null,
@@ -289,7 +290,7 @@ test('tạo lô nuôi bằng giá một kg thức ăn, giá theo cỡ và tỷ l
         description: 'Chi phí vận hành RAS (điện, nước)',
         quantity: 1,
         unit: 'vụ',
-        unitPrice: 1_280_000,
+        unitPrice: 448_000,
         basis: null,
         costBearer: 'Batch',
       },
@@ -557,7 +558,7 @@ test('bản nháp localStorage chứa site đã ngừng hoạt động hoặc cr
   await page.getByLabel('Tên nơi cung cấp cua').fill('Vựa cua Năm Căn')
   await page.getByLabel('Số điện thoại nhà cung cấp').fill('0912345678')
   await page.getByLabel('Giá dự kiến 1 kg thức ăn tươi').fill('30000')
-  await page.getByLabel('Điện, nước RAS cả vụ').fill('1280000')
+  await page.getByLabel('Điện, nước RAS cả vụ').fill('448000')
   await page.getByRole('button', { name: 'Tiếp tục' }).click()
 
   await expect(page.getByRole('status').filter({ hasText: 'Đã tạo Lô nháp và lưu dự toán chi phí.' })).toBeVisible()
