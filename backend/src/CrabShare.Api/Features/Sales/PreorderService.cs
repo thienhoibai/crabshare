@@ -59,8 +59,8 @@ public sealed partial class PreorderService(AppDbContext db, ICurrentUser me, Ti
             if (batch.BatchMode == "X") throw new NotFoundException("batch.not_found", "Không tìm thấy Lô.");
             if (!AcceptsPreorders(batch, now))
                 throw new BusinessRuleException("preorder.not_open", batch.BatchMode == "P"
-                    ? "Lô chỉ nhận bao tiêu khi đang gọi vốn. Lô đã mở thì bạn mua như mọi khách hàng."
-                    : "Lô không nhận đặt trước lúc này.");
+                    ? "Lô chỉ nhận bao tiêu khi đang gọi vốn. Lô đã mở thì bạn mua ở mục mua sỉ sau thu hoạch."
+                    : "Lô T và A không còn nhận đặt trước cũ. Khách chỉ mua hàng có sẵn sau thu hoạch hoặc theo hợp đồng thu mua.");
             if (await parties.IsExecutorOrRelatedAsync(batch.BatchId, partyId, ct))
                 throw new ForbiddenException("preorder.related_party", "Người nuôi của Lô và bên liên quan không được đặt trước Lô của mình (BR-094).");
             if (!await CanOfftakeAsync(batch, userId, ct))
@@ -161,9 +161,9 @@ public sealed partial class PreorderService(AppDbContext db, ICurrentUser me, Ti
         return await GetAsync(orderNo, ct);
     }
 
-    /// <summary>Lô gọi vốn chỉ nhận bao tiêu từ nhà đầu tư có khoản góp đã xác nhận ở chính Lô đó. Lô T và A không có nhà đầu tư nên giữ như cũ.</summary>
+    /// <summary>Chỉ lô P đang gọi vốn và nhà đầu tư có khoản góp đã xác nhận ở chính Lô đó mới được bao tiêu. Đã đóng đặt trước cũ trên T/A.</summary>
     private async Task<bool> CanOfftakeAsync(Batch batch, long userId, CancellationToken ct)
-        => batch.BatchMode != "P" ||
+        => batch.BatchMode == "P" &&
            await db.Contributions.AnyAsync(c => c.BatchId == batch.BatchId && c.InvestorId == userId && c.Status == "Confirmed", ct);
 
     internal static string DeliveryPhone(string? input)
@@ -175,9 +175,7 @@ public sealed partial class PreorderService(AppDbContext db, ICurrentUser me, Ti
     }
 
     internal static bool AcceptsPreorders(Batch b, DateTimeOffset now)
-        => b.BatchMode == "P"
-            ? b.Status == "Funding" && b.CapitalClosedAt == null && b.FundingOpenAt <= now && b.FundingDeadline > now
-            : b.Status == "Sourcing" && b.PreorderDeadline > now;
+        => Delivery.SellingPolicy.IsOfftakeOpen(b, now);
 
     private static int GradeRank(string grade) => GradeLabels.GradeRank(grade);
 

@@ -25,9 +25,15 @@ export const PARAMETER_META: Record<string, ParameterMeta> = {
   MinPreorderRatioPct: { group: 'Góp vốn', name: 'Tỷ lệ đặt trước tối thiểu để mở Lô', unit: '%', min: 0, max: 100, help: 'Số con đã đặt cọc trên số con được cấp vốn.' }, // BR-077
   OrderHoldMinutes: { group: 'Đặt trước', name: 'Giữ đơn chờ cọc', unit: 'phút', min: 1, max: 1440, help: 'Thời gian chờ khách đặt cọc.' }, // BR-090
   WholesaleHoldMinutes: { group: 'Đặt trước', name: 'Giữ cua chờ cọc khi mua sỉ', unit: 'phút', min: 1, max: 1440, help: 'Quá thời gian này mà chưa cọc, đơn tự huỷ và cua được bán lại.' },
+  WholesaleReceiveOpenHour: { group: 'Đặt trước', name: 'Giờ bắt đầu nhận hàng khi mua sỉ', unit: 'giờ', min: 0, max: 23, help: 'Khách mua sỉ chỉ chọn được giờ nhận từ mốc này (giờ Việt Nam).' },
+  WholesaleReceiveCloseHour: { group: 'Đặt trước', name: 'Giờ kết thúc nhận hàng khi mua sỉ', unit: 'giờ', min: 1, max: 24, help: 'Mốc cuối chỉ nhận đúng giờ tròn, ví dụ 20 giờ là nhận đến 20:00.' },
+  WholesaleReceiveMinuteStep: { group: 'Đặt trước', name: 'Bước phút giờ nhận khi mua sỉ', unit: 'phút', min: 1, max: 60, help: 'Ví dụ 30 thì khách chỉ chọn phút 00 hoặc 30.' },
   DepositRatePct: { group: 'Đặt trước', name: 'Tỷ lệ cọc', unit: '%', min: 1, max: 100, help: 'Tính trên giá trị đơn đặt trước.' }, // BR-092
   MinOrderCrabs: { group: 'Đặt trước', name: 'Số con tối thiểu mỗi đơn', unit: 'con', min: 1, max: 100_000, help: 'Tính theo số con quy đổi.' }, // BR-087
-  MaxOfftakePct: { group: 'Đặt trước', name: 'Bao tiêu tối đa của Lô', unit: '%', min: 1, max: 100, help: 'Tính trên số con có vốn, áp cả cho từng khoảng cân. Phần còn lại bù cho cua chết và lệch khoảng cân.' },
+  MaxOfftakePct: { group: 'Đặt trước', name: 'Bao tiêu tối đa của Lô', unit: '%', min: 1, max: 50, help: 'Tính trên số con có vốn, áp cả cho từng khoảng cân (tối đa 50%). Phần còn lại bù cho cua chết và lệch khoảng cân.' },
+  ShortageReplyHours: { group: 'Đặt trước', name: 'Hạn NĐT phản hồi thiếu size', unit: 'giờ', min: 1, max: 168, integer: true, help: 'Thời gian chờ NĐT chọn nhận phần có hoặc huỷ dòng bị thiếu sau QC (mặc định 24 giờ).' },
+  WholesaleMaxReceiveHours: { group: 'Đặt trước', name: 'Hạn tối đa nhận hàng sỉ', unit: 'giờ', min: 1, max: 168, integer: true, help: 'Giờ nhận hàng sỉ không vượt quá mốc này tính từ lúc đặt đơn (mặc định 48 giờ).' },
+  SurplusAdminReviewHours: { group: 'Góp vốn', name: 'Hạn Admin xử lý hồ sơ phần dư', unit: 'giờ', min: 1, max: 168, integer: true, help: 'Khi biểu quyết bán phần dư không thông qua, Admin có thời gian này để xử lý trước khi leo thang (mặc định 24 giờ).' },
   BalancePaymentHours: { group: 'Đặt trước', name: 'Hạn trả phần còn lại', unit: 'giờ', min: 1, max: 720, help: 'Tính từ lúc nghiệm thu.' }, // BR-168
   ReturnWindowHours: { group: 'Khiếu nại', name: 'Hạn đổi trả', unit: 'giờ', min: 1, max: 720, help: 'Tính từ lúc giao hàng.' }, // BR-172
   ClaimResponseHours: { group: 'Khiếu nại', name: 'Hạn người nuôi xử lý khiếu nại', unit: 'giờ', min: 1, max: 720, help: 'Tính từ lúc khách gửi khiếu nại.' }, // BR-172
@@ -45,7 +51,7 @@ export const PARAMETER_META: Record<string, ParameterMeta> = {
   CalibrationPeriodDays: { group: 'Thiết bị', name: 'Kỳ hiệu chuẩn thiết bị', unit: 'ngày', min: 1, max: 365, help: 'Thiết bị đo phải hiệu chuẩn lại trong kỳ này.' }, // BR-225, BR-229
   AiConfidenceThreshold: { group: 'Thiết bị', name: 'Ngưỡng tin cậy của AI đo mai', unit: '', min: 0, max: 1, help: 'Từ 0 đến 1. Thấp hơn ngưỡng thì đo tay.' }, // BR-153, BR-226
   FeedPctMinPerDay: { group: 'Định mức chi phí', name: 'Khẩu phần thức ăn tối thiểu chuẩn', unit: '%', min: 0.5, max: 10, help: 'Tỷ lệ thức ăn tối thiểu (% khối lượng đàn/ngày); thấp hơn mức này cần giải trình.' },
-  FeedPctDefaultPerDay: { group: 'Định mức chi phí', name: 'Mức thức ăn tươi mỗi ngày', unit: '%', min: 5, max: 10, help: 'Máy lấy mức này để tính số kg thức ăn khi người nuôi tạo lô. Chỉ đặt từ 5 đến 10% theo tài liệu FAO (7–10%) và Đại học Cần Thơ (5–10%).', outOfRange: (v) => `Mức ${v}% nằm ngoài khoảng 5–10% theo tài liệu FAO và Đại học Cần Thơ.` },
+  FeedPctDefaultPerDay: { group: 'Định mức chi phí', name: 'Mức thức ăn gợi ý mỗi ngày', unit: '%', min: 2, max: 10, help: 'Máy gợi ý số kg thức ăn theo mức này khi người nuôi tạo lô. Đặt từ 2 đến 10% (nuôi hộp RAS thường 2–5%, ao/lồng FAO & ĐH Cần Thơ 5–10%).', outOfRange: (v) => `Mức ${v}% nằm ngoài khoảng 2–10% theo tài liệu nuôi cua RAS và FAO/Đại học Cần Thơ.` },
   FeedPctMaxPerDay: { group: 'Định mức chi phí', name: 'Khẩu phần thức ăn tối đa chuẩn', unit: '%', min: 2, max: 15, help: 'Mức trần chuẩn (% khối lượng đàn/ngày); vượt mức này phải nhập căn cứ giải trình.' },
   FeedPctHardCapPerDay: { group: 'Định mức chi phí', name: 'Trần sinh học chặn cứng thức ăn', unit: '%', min: 5, max: 20, help: 'Ngưỡng chặn cứng (% khối lượng đàn/ngày); vượt mức này hệ thống từ chối lưu.' },
   FeedUnitPriceRefVnd: { group: 'Định mức chi phí', name: 'Giá thức ăn để so sánh lô cũ', unit: 'đ', min: 5_000, max: 200_000, help: 'Chỉ dùng cho lô cũ nhập tổng tiền thức ăn. Lô mới so với giá giữa của các lô đã duyệt.' },

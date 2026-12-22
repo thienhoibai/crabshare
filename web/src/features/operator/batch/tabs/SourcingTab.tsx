@@ -1343,7 +1343,7 @@ function SingleSupplierConfirmCard({
           { label: 'Ngân sách mua nguồn', value: formatVnd(preview.seedBudgetVnd), tone: 'ok' },
         ]} />
         <OpNote tone="info">
-          Giao bù trong <b>{preview.replacementWindowHours} giờ</b> · Trả vựa <b>{preview.creditDays} ngày</b> sau nghiệm thu từng phiếu
+          Giao bù trong <b>{preview.replacementWindowHours} giờ</b> · Trả vựa <b>{preview.creditDays} ngày</b> sau khi hoàn tất nghiệm thu đầu vào cả lô
           {preview.expectedDeliveryDate ? ` · Giao dự kiến ${formatDate(preview.expectedDeliveryDate)}` : ''}
           {preview.receivingSiteName ? ` · Nhận tại ${preview.receivingSiteName}${preview.receivingSiteAddress ? ` (${preview.receivingSiteAddress})` : ''}` : ''}
           {preview.priceValidUntil ? ` · Báo giá hiệu lực tới ${formatDate(preview.priceValidUntil)}` : ''}.

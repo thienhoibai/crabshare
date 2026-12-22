@@ -567,10 +567,9 @@ public sealed class PreorderTests(Br15Fixture f) : IClassFixture<Br15Fixture>
         var batch = await Br15Scenario.TBatchAsync(f);
         var customer = await Br15Scenario.CustomerAsync(f);
         using var client = customer.Client(f);
-        var order = await Br15Fixture.Body(await Br15Fixture.PostJson(client, "/api/preorders", Order(batch.Code, customer.SiteId)));
-        await Br15Scenario.PayAsync(f, order.GetProperty("deposit").GetProperty("referenceCode").GetString()!);
-        var after = await Br15Fixture.Body(await client.GetAsync($"/api/preorders/{order.GetProperty("orderNo").GetString()}"));
-        Assert.Equal("Confirmed", after.GetProperty("status").GetString());
+        var resp = await Br15Fixture.PostJson(client, "/api/preorders", Order(batch.Code, customer.SiteId));
+        Assert.Equal(HttpStatusCode.UnprocessableEntity, resp.StatusCode);
+        Assert.Equal("preorder.not_open", await Br15Fixture.ErrorCode(resp));
     }
 
     [Fact]
@@ -654,10 +653,11 @@ public sealed class PreorderTests(Br15Fixture f) : IClassFixture<Br15Fixture>
     [Fact]
     public async Task Moving_farm_rechecks_radius_and_snapshots_delivery_basis_on_order()
     {
-        var batch = await Br15Scenario.TBatchAsync(f, holding: false);
+        var batch = await BatchWith100CrabsAsync();
         await using (var dbInit = f.OpenDb())
             await dbInit.Batches.Where(b => b.BatchId == batch.BatchId).ExecuteUpdateAsync(u => u.SetProperty(b => b.DeliveryRadiusKm, 150m));
         var customer = await Br15Scenario.CustomerAsync(f, 9.526221m, 105.0500m);
+        await Br15Scenario.InvestAsync(f, batch.Code, customer.UserId);
         using var buyer = customer.Client(f);
         var lines = new[] { new { specCode = "FAT-L-G1", mode = "ByCount", qtyCrabs = 10 } };
         await using var db = f.OpenDb();

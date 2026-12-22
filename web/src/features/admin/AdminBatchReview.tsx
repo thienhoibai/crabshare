@@ -145,7 +145,7 @@ export default function AdminBatchReview({ detail }: { detail: AdminBatch }) {
     : undefined
   const approveReady = isP
     ? !!openAt && !!deadline && !openAtError && !deadlineError && !overrideReceiptError
-    : !!preorderDeadline && !preorderDeadlineError
+    : !preorderDeadlineError
 
   const canOpenEarly =
     isP &&
@@ -284,7 +284,7 @@ export default function AdminBatchReview({ detail }: { detail: AdminBatch }) {
                     fundingDeadline: localToIso(deadline),
                     ...(overrideReceiptDate ? { expectedReceiptDate: overrideReceiptDate } : {}),
                   }
-                : { preorderDeadline: localToIso(preorderDeadline) },
+                : preorderDeadline ? { preorderDeadline: localToIso(preorderDeadline) } : {},
             )
           }
           onClose={close}
@@ -334,9 +334,8 @@ export default function AdminBatchReview({ detail }: { detail: AdminBatch }) {
             </>
           ) : (
             <Field
-              label="Hạn nhận đặt trước"
-              required
-              hint={receipt ? `Trước ngày nhận cua ${receipt}` : undefined}
+              label="Hạn nhận đặt trước (tuỳ chọn)"
+              hint="Lô T/A không mở đặt trước cho khách cũ trước QC; chỉ nhập nếu cần lưu mốc tham chiếu."
               error={preorderDeadlineError}
             >
               <Input

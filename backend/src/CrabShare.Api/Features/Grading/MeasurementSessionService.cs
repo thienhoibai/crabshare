@@ -140,19 +140,23 @@ public sealed class MeasurementSessionService(AppDbContext db, ICurrentUser me, 
         {
             await audit.LockAsync(ct);
             var batch = await access.OperateAsync(code, ct, lockRow: true);
-            if (!batch.HasHolding || batch.Status != "InProduction")
-                throw new BusinessRuleException("grading.harvest_not_allowed", "Chỉ Lô có lưu nuôi đang nuôi mới bắt đầu thu hoạch.");
+            var isLiquidating = batch.Status == "Liquidating";
+            if (!batch.HasHolding || (batch.Status != "InProduction" && !isLiquidating))
+                throw new BusinessRuleException("grading.harvest_not_allowed", "Chỉ Lô có lưu nuôi đang nuôi (hoặc đang thanh lý sớm) mới bắt đầu thu hoạch.");
             var now = clock.GetUtcNow();
-            if (schedule is not null) early = await schedule.CheckEarlyHarvestAsync(batch, req, now, ct);
+            if (!isLiquidating && schedule is not null) early = await schedule.CheckEarlyHarvestAsync(batch, req, now, ct);
             started = batch;
-            batch.Status = "Harvesting";
-            batch.HarvestStartedAt = now;
+            var beforeStatus = batch.Status;
+            if (!isLiquidating) batch.Status = "Harvesting";
+            batch.HarvestStartedAt ??= now;
             batch.UpdatedAt = now;
             var holding = await db.HoldingOperations.SingleOrDefaultAsync(h => h.BatchId == batch.BatchId, ct);
-            if (holding is not null) holding.Status = "Harvesting";
+            if (holding is not null && holding.Status != "Closed") holding.Status = "Harvesting";
             await db.SaveChangesAsync(ct);
-            assigned = await qc.TryAssignGradingAsync(batch.BatchId, ct);
-            await audit.WriteAsync("batch", batch.BatchId, "start_harvest", new { status = "InProduction" },
+            var hasOpenGradingQc = await db.QcAssignments.AnyAsync(
+                a => a.AssignmentKind == QcAssignmentKinds.GradingSession && a.TargetType == "Batch" && a.TargetId == batch.BatchId && a.CompletedAt == null, ct);
+            assigned = hasOpenGradingQc ? null : await qc.TryAssignGradingAsync(batch.BatchId, ct);
+            await audit.WriteAsync("batch", batch.BatchId, "start_harvest", new { status = beforeStatus },
                 new { batch.Status, harvestStartedAt = now, daysEarly = early?.Days, early?.ReasonCode, early?.ReasonNote, early?.EvidenceId,
                     gradingQcUserId = assigned?.QcUserId }, ct);
             return batch.Status;
@@ -213,10 +217,10 @@ public sealed class MeasurementSessionService(AppDbContext db, ICurrentUser me, 
                 }
                 if (numbered && !string.Equals(batch.BatchCode, req.BatchCode, StringComparison.OrdinalIgnoreCase))
                     throw new BusinessRuleException("grading.crab_other_batch", "Mã cua thuộc lô khác.");
-                // Lô có lưu nuôi đo khi thu hoạch; lô không lưu nuôi đo sau khi nhận (BR-151).
+                // Lô có lưu nuôi đo khi thu hoạch (hoặc đang thanh lý sớm); lô không lưu nuôi đo sau khi nhận (BR-151).
                 var ready = batch.HasHolding
-                    ? batch.Status == "Harvesting" && crab.InventoryStatus == "Holding"
-                    : batch.Status is "Sourcing" or "Selling" or "GradingTest" && crab.InventoryStatus == "Received";
+                    ? batch.Status is "Harvesting" or "Liquidating" && crab.InventoryStatus == "Holding"
+                    : batch.Status is "Sourcing" or "Selling" or "GradingTest" or "Liquidating" && crab.InventoryStatus == "Received";
                 if (!ready)
                     throw new BusinessRuleException("grading.crab_not_ready", batch.HasHolding
                         ? "Lô phải đang thu hoạch và con cua phải đang ở hộp."

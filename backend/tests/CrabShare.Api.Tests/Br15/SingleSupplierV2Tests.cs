@@ -1372,15 +1372,28 @@ public sealed class SingleSupplierV2Tests : IClassFixture<SingleSupplierV2Fixtur
         Assert.Equal(3_800_000L, payAfterPartial.GetProperty("netPayableVnd").GetInt64());
         Assert.Equal(2_800_000L, payAfterPartial.GetProperty("totalRemainingVnd").GetInt64());
 
-        // Duyệt giảm trừ 300.000 đ -> thay đổi netPayableVnd xuống 3.500.000 đ & underBudget lên 500.000 đ
+        // Chính sách công nợ V2 mới: chủ hộ KHÔNG được tự lập giảm trừ CreditNoteReduction; Admin độc lập lập và Admin thứ hai duyệt.
+        using var farmerAdjForm = new MultipartFormDataContent
+        {
+            { new StringContent("CreditNoteReduction"), "adjustmentKind" },
+            { new StringContent("Vựa giảm giá hao nhẹ"), "reason" },
+            { new StringContent("300000"), "amountVnd" },
+        };
+        var farmerAdjRes = await client.PostAsync($"/api/supplier-payables/{payableId}/adjustments", farmerAdjForm);
+        Assert.Equal(HttpStatusCode.Forbidden, farmerAdjRes.StatusCode);
+        Assert.Equal("payable.admin_only", await Br15Fixture.ErrorCode(farmerAdjRes));
+
+        // Admin độc lập lập giảm trừ 300.000 đ, Admin thứ hai duyệt -> netPayableVnd xuống 3.500.000 đ & underBudget lên 500.000 đ
+        var admin2Id = await f.CreateUserAsync("AdminT16", Roles.PlatformAdmin);
+        using var admin2 = f.Client(admin2Id, Roles.PlatformAdmin);
         using var adjForm = new MultipartFormDataContent
         {
             { new StringContent("CreditNoteReduction"), "adjustmentKind" },
             { new StringContent("Vựa giảm giá hao nhẹ"), "reason" },
             { new StringContent("300000"), "amountVnd" },
         };
-        var adj = await Br15Fixture.Body(await client.PostAsync($"/api/supplier-payables/{payableId}/adjustments", adjForm));
-        await Br15Fixture.Body(await Br15Fixture.PostJson(admin,
+        var adj = await Br15Fixture.Body(await admin.PostAsync($"/api/supplier-payables/{payableId}/adjustments", adjForm));
+        await Br15Fixture.Body(await Br15Fixture.PostJson(admin2,
             $"/api/admin/supplier-adjustments/{adj.GetProperty("adjustmentId").GetInt64()}/review",
             new { decision = "Approve", note = "Chấp thuận giảm trừ" }));
 
@@ -1432,15 +1445,17 @@ public sealed class SingleSupplierV2Tests : IClassFixture<SingleSupplierV2Fixtur
             for (var i = 0; i < 4; i++)
                 await InspectCrabV2Async(qc2, r2No, ctx.BatchId, ctx.Farmer.OperatorId, 400m);
 
-            // Đúng ngày 23/12 -> phiếu 1 chưa quá hạn
+            // Đúng ngày 23/12 -> cả hai GR dùng chung hạn 25/12 (7 ngày sau khi hoàn tất nghiệm thu cả lô ngày 18/12)
             f.Clock.SetUtcNow(new DateTimeOffset(2026, 12, 23, 10, 0, 0, TimeSpan.Zero));
             var list23 = await Br15Fixture.Body(await client.GetAsync($"/api/batches/{ctx.Code}/supplier-payables"));
+            Assert.Equal("2026-12-25", list23.GetProperty("commonEffectiveDueDate").GetString());
             var items23 = list23.GetProperty("suppliers")[0].GetProperty("payables").EnumerateArray().ToList();
             var p1 = items23.Single(x => x.GetProperty("receiptNo").GetString() == r1No);
             var p2 = items23.Single(x => x.GetProperty("receiptNo").GetString() == r2No);
-            Assert.Equal("2026-12-23", p1.GetProperty("effectiveDueDate").GetString());
+            Assert.Equal("2026-12-25", p1.GetProperty("effectiveDueDate").GetString());
             Assert.Equal("2026-12-25", p2.GetProperty("effectiveDueDate").GetString());
             Assert.False(p1.GetProperty("isOverdue").GetBoolean());
+            Assert.False(p2.GetProperty("isOverdue").GetBoolean());
 
             // Chặn trả vượt số dư & không sinh thêm CostActual khi báo trả
             var pid1 = p1.GetProperty("payableId").GetInt64();

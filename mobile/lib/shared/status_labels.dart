@@ -294,6 +294,7 @@ const Map<String, Map<String, (String, Tone)>> _maps = {
   'payable': {
     'Unpaid': ('Chưa trả', Tone.warn),
     'Open': ('Chưa trả', Tone.warn),
+    'Partial': ('Đã trả một phần', Tone.info),
     'PartiallyPaid': ('Đã trả một phần', Tone.info),
     'Paid': ('Đã trả đủ', Tone.ok),
     'NeedsReconciliation': ('Cần đối soát hoàn / dư trả', Tone.danger),

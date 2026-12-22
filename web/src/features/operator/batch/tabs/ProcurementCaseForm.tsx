@@ -1,7 +1,7 @@
 import { useState, type FormEvent } from 'react'
 import { useMutation } from '@tanstack/react-query'
 import type { PartySummaryResponse, ProcurementOrderResponse } from '../../../../shared/api/api.gen'
-import { OpBadge, OpBtn, OpNote, errorMessage, formatDateTime, formatVnd, http, useGet } from '../../../../shared/ui/console'
+import { Field, Input, OpBadge, OpBtn, OpNote, Select, TextArea, errorMessage, formatDateTime, formatVnd, http, useGet } from '../../../../shared/ui/console'
 
 interface PendingCaseInfo {
   Kind: string
@@ -110,68 +110,75 @@ export default function ProcurementCaseForm({ order, reload }: { order: Procurem
       )}
 
       {open && (
-        <form onSubmit={send} style={{ display: 'grid', gap: 10, padding: 12, borderRadius: 10, border: '1px solid var(--border, #e5e7eb)', marginTop: 6 }}>
+        <form onSubmit={send} className="op-stack" style={{ gap: 10, padding: 14, borderRadius: 8, border: '1px solid var(--line)', marginTop: 8 }}>
           {pending ? (
             <>
               <OpNote tone="info">
                 Đang có đề nghị <b>{pending.Kind}</b>: {pending.Reason}
               </OpNote>
-              <label>
-                Thao tác{' '}
-                <select value={supplementAction} onChange={(e) => setSupplementAction(e.target.value as 'Supplement' | 'Withdraw')}>
+              <Field label="Thao tác">
+                <Select value={supplementAction} onChange={(e) => setSupplementAction(e.target.value as 'Supplement' | 'Withdraw')}>
                   <option value="Supplement">Bổ sung giải trình / chứng cứ</option>
                   <option value="Withdraw">Rút đề nghị</option>
-                </select>
-              </label>
-              <label>
-                Nội dung <textarea name="reason" required minLength={3} maxLength={300} rows={2} style={{ width: '100%' }} />
-              </label>
+                </Select>
+              </Field>
+              <Field label="Nội dung" required>
+                <TextArea name="reason" required minLength={3} maxLength={300} rows={2} />
+              </Field>
             </>
           ) : (
             <>
-              <label>
-                Loại đề nghị{' '}
-                <select value={kind} onChange={(e) => setKind(e.target.value)}>
+              <Field label="Loại đề nghị">
+                <Select value={kind} onChange={(e) => setKind(e.target.value)}>
                   {!extUsed && <option value="Extend">Gia hạn giao lần đầu (tối đa D10)</option>}
                   {!supUsed && <option value="ReplaceSupplier">Thay nhà cung cấp (tối đa 1 lần)</option>}
                   <option value="ScheduleSupport">Hỗ trợ lịch / báo QC vắng</option>
                   <option value="UnableToSource">Dừng mua và đối soát</option>
-                </select>
-              </label>
-              <label>
-                Lý do <textarea name="reason" required minLength={3} maxLength={300} rows={2} style={{ width: '100%' }} />
-              </label>
+                </Select>
+              </Field>
+              <Field label="Lý do" required>
+                <TextArea name="reason" required minLength={3} maxLength={300} rows={2} />
+              </Field>
               {kind === 'ReplaceSupplier' && (
-                <fieldset style={{ display: 'grid', gap: 8, border: '1px solid var(--border, #e5e7eb)', borderRadius: 8, padding: 10 }}>
-                  <legend>So sánh vựa cũ ({order.supplierName}) và vựa thay thế</legend>
+                <fieldset className="op-stack" style={{ gap: 10, border: '1px solid var(--line)', borderRadius: 8, padding: 12 }}>
+                  <legend className="op-label">So sánh vựa cũ ({order.supplierName}) và vựa thay thế</legend>
                   <small className="rd-muted">
                     Giữ nguyên: {order.quantity} con · giá cũ {formatVnd(order.unitPrice)}/kg · công nợ {order.creditDays ?? 7} ngày · giao bù {order.replacementWindowHours ?? 24} giờ.
                   </small>
-                  <label>
-                    Vựa thay thế{' '}
-                    <select name="supplier" required defaultValue="">
+                  <Field label="Vựa thay thế" required>
+                    <Select name="supplier" required defaultValue="">
                       <option value="">Chọn vựa đã xác minh</option>
                       {suppliers.data?.filter((p) => p.partyId !== order.supplierPartyId).map((p) => (
                         <option key={p.partyId} value={p.partyId}>{p.legalName}</option>
                       ))}
-                    </select>
-                  </label>
-                  <label>Giá mới (đ/kg) <input type="number" name="price" required min={1} max={100000000} /></label>
-                  <label>Giữ giá đến <input type="date" name="until" required /></label>
-                  <label>Chứng từ vựa cũ ngừng giao và thoả thuận mới <input type="file" name="proof" required /></label>
-                  <label>
-                    <input type="checkbox" name="overrun" required /> Trại chịu phần vượt ngân sách (nếu có) và giữ quy cách, công nợ, hạn giao bù đã chốt.
+                    </Select>
+                  </Field>
+                  <div className="op-form__row">
+                    <Field label="Giá mới (đ/kg)" required>
+                      <Input type="number" name="price" required min={1} max={100000000} />
+                    </Field>
+                    <Field label="Giữ giá đến" required>
+                      <Input type="date" name="until" required />
+                    </Field>
+                  </div>
+                  <Field label="Chứng từ vựa cũ ngừng giao và thoả thuận mới" required>
+                    <Input type="file" name="proof" required />
+                  </Field>
+                  <label className="op-inline" style={{ alignItems: 'flex-start', gap: 8, cursor: 'pointer' }}>
+                    <input type="checkbox" name="overrun" required style={{ marginTop: 3 }} />
+                    <span>Trại chịu phần vượt ngân sách (nếu có) và giữ quy cách, công nợ, hạn giao bù đã chốt.</span>
                   </label>
                   {!extUsed && (
-                    <label>
-                      <input type="checkbox" name="extend" /> Đề nghị gia hạn giao lần đầu đến D10 cùng lúc
+                    <label className="op-inline" style={{ alignItems: 'flex-start', gap: 8, cursor: 'pointer' }}>
+                      <input type="checkbox" name="extend" style={{ marginTop: 3 }} />
+                      <span>Đề nghị gia hạn giao lần đầu đến D10 cùng lúc</span>
                     </label>
                   )}
                 </fieldset>
               )}
             </>
           )}
-          <div style={{ display: 'flex', gap: 8 }}>
+          <div className="op-inline">
             <OpBtn sm disabled={submit.isPending}>{submit.isPending ? 'Đang gửi…' : 'Gửi yêu cầu'}</OpBtn>
           </div>
           {submit.isError && <OpNote tone="danger">{errorMessage(submit.error)}</OpNote>}

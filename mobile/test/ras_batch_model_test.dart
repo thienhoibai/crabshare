@@ -38,14 +38,14 @@ void main() {
     CostMetrics metrics(CostDraft d, {CostNormConfig? n}) => computeCostMetrics(d, 'FatteningMudCrab', 100, 30, n ?? norms());
 
     test('chỉ nhập giá 1 kg, máy tự tính số kg và tiền thức ăn', () {
-      // 100 con × 225 g = 22,5 kg; 7% × (30 + 7) ngày = 58,275 → 58,3 kg × 30.000 đ
+      // 100 con × 225 g = 22,5 kg; 7% × (30 + 50% × 7 = 33,5) ngày = 52,7625 → 52,8 kg × 30.000 đ
       final m = metrics(draft());
       expect(m.seedAmount, 6750000);
-      expect((m.feed.kg, m.feed.days, m.feed.amount, m.feed.perCrabPerDay), (58.3, 37, 1749000, 473));
+      expect((m.feed.kg, m.feed.days, m.feed.amount, m.feed.perCrabPerDay), (52.8, 37, 1584000, 473));
       expect(m.errors, isEmpty);
-      expect(m.costPerCrab, 121990);
-      expect(m.targetCapital, 12199000);
-      expect(m.minViableCapital, 9759200);
+      expect(m.costPerCrab, 120340);
+      expect(m.targetCapital, 12034000);
+      expect(m.minViableCapital, 9627200);
       expect(metrics(draft(), n: norms(pct: 10, investorSaleDays: 0)).feed.kg, 67.5);
     });
 
@@ -72,8 +72,15 @@ void main() {
       expect((own.feed, own.utilities, own.total, own.withDiscountRound), (331000, 700000, 1031000, 2062000));
     });
 
-    test('vượt trần điện nước thì báo lỗi', () {
+    test('vượt trần điện nước thì báo lỗi; thấp hơn chỉ cảnh báo, cao hơn mới bắt giải trình', () {
       expect(metrics(draft(utilities: 30000000)).utilities.error, contains('Tối đa'));
+      final low = metrics(draft(utilities: 1000000));
+      expect(low.utilities.requiresBasis, isFalse);
+      expect(low.utilities.basisError, isNull);
+      expect(low.utilities.note, contains('Thấp hơn mức tham chiếu'));
+      final high = metrics(draft(utilities: 5000000));
+      expect(high.utilities.requiresBasis, isTrue);
+      expect(high.utilities.basisError, isNotNull);
     });
 
     test('gửi đúng 3 dòng, cua đầu vào và thức ăn tính theo kg', () {
@@ -81,7 +88,7 @@ void main() {
       final items = costDraftToRequest(d, 'FatteningMudCrab', 100, metrics(d).feed.kg)['items'] as List;
       expect(items.map((i) => i['category']), ['Seed', 'Feed', 'Utilities']);
       expect((items.first['unit'], items.first['quantity']), ('kg', 22.5));
-      expect((items[1]['unit'], items[1]['quantity'], items[1]['unitPrice']), ('kg', 58.3, 30000));
+      expect((items[1]['unit'], items[1]['quantity'], items[1]['unitPrice']), ('kg', 52.8, 30000));
     });
   });
 
@@ -92,8 +99,10 @@ void main() {
       _spec('XL1', 'XL', 350, 500),
     ];
 
-    test('cỡ nhỏ hơn cua đầu vào bị chặn', () {
-      final bracket = bracketById('250-350', 'FatteningMudCrab');
+    test('cỡ nhỏ hơn cua đầu vào bị chặn và mã cũ tự ánh xạ', () {
+      expect(bracketById('250-350', 'FatteningMudCrab').id, '250-300');
+      expect(bracketById('350-450', 'FatteningMudCrab').id, '300-350');
+      final bracket = bracketById('250-300', 'FatteningMudCrab');
       final prep = prepareOffers(specs, {'M1': 300000}, bracket);
       expect(prep.rows.first.compatibility.blocked, isTrue);
       expect(prep.rows.first.error, isNotNull);

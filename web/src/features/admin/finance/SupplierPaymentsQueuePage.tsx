@@ -36,13 +36,18 @@ function PaymentReviewDialog({ item, decision, onClose }: {
   decision: 'Verify' | 'Reject'
   onClose: () => void
 }) {
+  const isReport = item.itemKind === 'Report'
   const [note, setNote] = useState('')
   const send = useSend<unknown, ReviewSupplierPaymentRequest>(
     'post',
-    `/api/admin/supplier-payments/${item.paymentId}/review`,
+    isReport
+      ? `/api/admin/supplier-payment-reports/${item.paymentId}/review`
+      : `/api/admin/supplier-payments/${item.paymentId}/review`,
     {
       quietError: true,
-      success: decision === 'Verify' ? 'Đã xác nhận chứng từ trả vựa.' : 'Đã từ chối chứng từ trả vựa.',
+      success: decision === 'Verify'
+        ? (isReport ? 'Đã xác nhận báo trả tổng cho cả nhóm phiếu.' : 'Đã xác nhận chứng từ trả vựa.')
+        : (isReport ? 'Đã từ chối báo trả tổng và nhả phần chờ trên các phiếu liên quan.' : 'Đã từ chối chứng từ trả vựa.'),
       onSuccess: onClose,
     },
   )
@@ -51,7 +56,9 @@ function PaymentReviewDialog({ item, decision, onClose }: {
 
   return (
     <OpConfirm
-      title={decision === 'Verify' ? 'Xác nhận chứng từ trả vựa' : 'Từ chối chứng từ trả vựa'}
+      title={decision === 'Verify'
+        ? (isReport ? 'Xác nhận báo trả tổng' : 'Xác nhận chứng từ trả vựa')
+        : (isReport ? 'Từ chối báo trả tổng' : 'Từ chối chứng từ trả vựa')}
       sub={`${item.paymentNo} · ${item.supplierName} · Lô ${item.batchCode}`}
       confirmLabel={decision === 'Verify' ? 'Xác nhận đã trả' : 'Từ chối'}
       variant={decision === 'Verify' ? 'primary' : 'danger'}
@@ -62,11 +69,26 @@ function PaymentReviewDialog({ item, decision, onClose }: {
       onConfirm={() => send.mutate({ decision, note: note.trim() || null, rowVersion: item.rowVersion })}
     >
       <OpDl items={[
-        { label: 'Mã công nợ / Phiếu nhận', value: `${item.payableNo} · ${item.receiptNo}` },
+        {
+          label: isReport ? 'Phạm vi phân bổ' : 'Mã công nợ / Phiếu nhận',
+          value: isReport
+            ? `${item.allocations?.length ?? 0} phiếu nhận (${item.poNo})`
+            : `${item.payableNo} · ${item.receiptNo}`,
+        },
         { label: 'Số tiền báo trả', value: formatVnd(item.amountVnd), total: true },
         { label: 'Còn lại trước duyệt', value: formatVnd(item.payableRemainingVnd) },
         { label: 'Loại chứng từ', value: `${proofKindLabel(item.proofKind)} · ${item.paymentReference || 'Không có mã GD'}` },
       ]} />
+      {isReport && item.allocations && item.allocations.length > 0 && (
+        <OpTable
+          rows={item.allocations}
+          rowKey={(a) => a.paymentId}
+          columns={[
+            { key: 'rc', header: 'Phiếu nhận / Mã nợ', cell: (a) => <><b className="op-mono">{a.receiptNo}</b> · <span className="op-mono">{a.payableNo}</span></> },
+            { key: 'amt', header: 'Phân bổ', num: true, cell: (a) => formatVnd(a.amountVnd) },
+          ]}
+        />
+      )}
       {item.documentUrl && (
         <div className="op-inline" style={{ gap: 10 }}>
           <AuthImage path={item.documentUrl} alt={`Chứng từ ${item.paymentNo}`} square />
@@ -196,10 +218,26 @@ export default function SupplierPaymentsQueuePage() {
                 <OpPanel>
                   <OpTable
                     rows={rows}
-                    rowKey={(r) => r.paymentId}
+                    rowKey={(r) => `${r.itemKind ?? 'LegacyPayment'}-${r.paymentId}`}
                     empty="Không có chứng từ trả vựa nào"
                     columns={[
-                      { key: 'no', header: 'Lô & Khoản nợ', cell: (r) => <Cell main={<><b>{r.batchCode}</b> · <span className="op-mono">{r.payableNo}</span></>} sub={r.supplierName} /> },
+                      {
+                        key: 'no',
+                        header: 'Lô & Khoản nợ',
+                        cell: (r) => (
+                          <Cell
+                            main={(
+                              <>
+                                <b>{r.batchCode}</b> · <span className="op-mono">{r.itemKind === 'Report' ? r.poNo : r.payableNo}</span>
+                                {r.itemKind === 'Report' && (
+                                  <> <OpBadge tone="info">Báo trả tổng · {r.allocations?.length ?? 0} phiếu</OpBadge></>
+                                )}
+                              </>
+                            )}
+                            sub={r.supplierName}
+                          />
+                        ),
+                      },
                       { key: 'pm', header: 'Chứng từ', cell: (r) => <Cell main={<><b className="op-mono">{r.paymentNo}</b> · {proofKindLabel(r.proofKind)}</>} sub={`${r.paymentReference || 'Không mã GD'} · ${formatDateTime(r.paidAt)}`} /> },
                       { key: 'amt', header: 'Số tiền', num: true, cell: (r) => <><b className="rd-num">{formatVnd(r.amountVnd)}</b><br /><small className="rd-muted">Nộp bởi {r.submittedByName}</small></> },
                       { key: 'st', header: 'Trạng thái', cell: (r) => <OpBadge tone={r.reviewStatus === 'Verified' ? 'ok' : r.reviewStatus === 'Rejected' ? 'danger' : 'info'}>{paymentReviewStatusLabel(r.reviewStatus)}</OpBadge> },

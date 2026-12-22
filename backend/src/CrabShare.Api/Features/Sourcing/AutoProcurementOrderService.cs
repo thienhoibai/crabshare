@@ -71,7 +71,11 @@ public sealed class AutoProcurementOrderService(AppDbContext db, IAuditLog audit
             ExpectedDeliveryDate = batch.ExpectedReceiptDate,
             CreditDays = creditDays,
             AgreementRef = null,
-            PaymentTerms = $"Mua chịu {creditDays} ngày sau nghiệm thu từng phiếu",
+            PaymentTerms = batch.UsesUnifiedPayablePolicy()
+                ? $"Mua chịu {creditDays} ngày sau khi hoàn tất nghiệm thu đầu vào cả lô"
+                : $"Mua chịu {creditDays} ngày sau nghiệm thu từng phiếu",
+            PayablePolicyVersion = batch.UsesUnifiedPayablePolicy() ? (byte)2 : (byte)1,
+            DueDateStatus = batch.UsesUnifiedPayablePolicy() ? "Provisional" : null,
             PlannedUnitPrice = unitPrice,
             MinWeightG = minG,
             MaxWeightG = maxG,

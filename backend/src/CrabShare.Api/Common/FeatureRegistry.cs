@@ -163,6 +163,7 @@ public static class FeatureRegistry
         services.AddScoped<CrabShare.Api.Features.Grading.IGradingHooks>(sp => sp.GetRequiredService<CrabShare.Api.Features.Delivery.AllocationService>());
         services.AddScoped<CrabShare.Api.Features.Delivery.SalesLedger>();
         services.AddScoped<CrabShare.Api.Features.Delivery.DeliveryService>();
+        services.AddScoped<CrabShare.Api.Features.Delivery.OfftakeShortageService>();
         services.AddScoped<CrabShare.Api.Features.Delivery.ClaimService>();
         services.AddScoped<CrabShare.Api.Features.Delivery.DirectSaleService>();
         services.AddScoped<CrabShare.Api.Features.Delivery.OrderTraceService>();

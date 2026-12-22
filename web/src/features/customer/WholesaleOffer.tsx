@@ -8,17 +8,19 @@ import { useSizeName } from '../../shared/api/useSizeName'
 import { quantityProblem, wholesaleHref, wholesaleItemName } from './wholesaleQuantity'
 import './resale.css'
 
-export function WholesaleOffer({ lot }: { lot: WholesaleLot }) {
+/* Chỉ một Lô được chọn tại một thời điểm: `active` là Lô đang chọn (do trang cha giữ). Bắt đầu chọn ở Lô khác thì số đã chọn ở Lô này mất. */
+export function WholesaleOffer({ lot, active, onActive }: { lot: WholesaleLot; active: string | null; onActive: (batchCode: string) => void }) {
   const navigate = useNavigate()
   const sizeName = useSizeName(lot.crabType)
   const nameOf = (item: WholesaleLot['items'][number]) => wholesaleItemName(item.specName, item.size, sizeName)
-  const [counts, setCounts] = useState<Record<string, number>>({})
+  const [picked, setCounts] = useState<Record<string, number>>({})
+  const counts = active === lot.batchCode ? picked : {}
   const lines = lot.items.map(item => ({ item, crabs: counts[item.specCode] ?? 0 })).filter(l => l.crabs > 0)
   const crabs = lines.reduce((n, l) => n + l.crabs, 0)
   const value = lines.reduce((n, l) => n + l.crabs * l.item.averageWeightG / 1000 * l.item.pricePerKg, 0)
   const short = lines.find(l => l.crabs > l.item.available)
   const problem = short ? `${nameOf(short.item)} chỉ còn ${short.item.available} con.` : quantityProblem(crabs, lot.available, lot.minOrderCrabs)
-  const takeAll = () => setCounts(Object.fromEntries(lot.items.map(i => [i.specCode, i.available])))
+  const takeAll = () => { onActive(lot.batchCode); setCounts(Object.fromEntries(lot.items.map(i => [i.specCode, i.available]))) }
 
   return <section className="resale-pack wholesale-lot" id={'wholesale-' + lot.batchCode} aria-label={`Lô ${lot.batchCode}`}>
     <header className="wholesale-lot__head">
@@ -32,7 +34,7 @@ export function WholesaleOffer({ lot }: { lot: WholesaleLot }) {
       <div className="resale-price"><strong>{formatVnd(item.pricePerKg)}/kg</strong>
         <label className="resale-count">Số con <input className="op-input op-input--sm" type="number" inputMode="numeric" min={0} max={item.available} step={1}
           aria-label={`Số con ${nameOf(item)}`} value={counts[item.specCode] || ''} placeholder="0"
-          onChange={e => setCounts({ ...counts, [item.specCode]: Math.max(0, Math.floor(Number(e.target.value) || 0)) })} /></label></div>
+          onChange={e => { onActive(lot.batchCode); setCounts({ ...counts, [item.specCode]: Math.max(0, Math.floor(Number(e.target.value) || 0)) }) }} /></label></div>
     </div>)}
     <OpBtn sm variant="ghost" onClick={takeAll}>Mua hết {lot.available} con</OpBtn>
     {crabs > 0 && <div className="wholesale-lot__next">

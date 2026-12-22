@@ -6,8 +6,8 @@ import { OpBtn } from '../ui/console'
 
 import type { LocationMapProps } from './LocationMap'
 
-export default function LeafletLocationMap({ label, readOnly = false, height = 320, disabled, center, initialZoom, focusPoint, wardView, position, onSelect, returnLabel = 'Về vị trí trại' }: Omit<LocationMapProps, 'onSelect'> & {
-  onSelect?: LocationMapProps['onSelect']; returnLabel?: string
+export default function LeafletLocationMap({ label, readOnly = false, height = 320, disabled, center, initialZoom, focusPoint, wardView, position, onSelect, returnLabel = 'Về vị trí trại', hideNationwide }: Omit<LocationMapProps, 'onSelect'> & {
+  onSelect?: LocationMapProps['onSelect']; returnLabel?: string; hideNationwide?: boolean
 }) {
   const container = useRef<HTMLDivElement>(null)
   const instance = useRef<LeafletMap | null>(null)
@@ -56,7 +56,7 @@ export default function LeafletLocationMap({ label, readOnly = false, height = 3
   return (
     <>
       <div ref={container} tabIndex={0} aria-label={label} style={{ height, isolation: 'isolate' }} />
-      <OpBtn type="button" variant="ghost" onClick={() => instance.current?.fitBounds([[6.8, 102], [23.4, 117.4]], { padding: [16, 16] })}>Xem toàn Việt Nam</OpBtn>
+      {!hideNationwide && <OpBtn type="button" variant="ghost" onClick={() => instance.current?.fitBounds([[6.8, 102], [23.4, 117.4]], { padding: [16, 16] })}>Xem toàn Việt Nam</OpBtn>}
       {readOnly && position && <OpBtn type="button" variant="ghost" onClick={() => instance.current?.setView([position.latitude, position.longitude], initialZoom)}>{returnLabel}</OpBtn>}
       {!readOnly && <>
         {zoom < 16 && <small>Chạm để phóng to, rồi đặt ghim đúng vị trí.</small>}

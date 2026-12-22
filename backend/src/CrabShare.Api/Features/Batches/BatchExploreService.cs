@@ -53,8 +53,9 @@ public sealed class BatchExploreService(AppDbContext db, TimeProvider clock, IBa
         var batches = db.Batches.AsNoTracking().Where(b => b.ApprovedAt != null && PublishedStatuses.Contains(b.Status) &&
             (query.CrabType == null || b.CrabType == query.CrabType) && (query.BatchMode == null || b.BatchMode == query.BatchMode));
         if (query.Scope == "open")
-            batches = batches.Where(b => (b.BatchMode == "P" && ((b.Status == "Funding" && b.CapitalClosedAt == null && b.FundingOpenAt <= now && b.FundingDeadline > now) || b.Status == "Sourcing" || b.Status == "InProduction")) ||
-                                         (b.BatchMode != "P" && b.Status == "Sourcing" && b.PreorderDeadline > now));
+            batches = batches.Where(b => b.BatchMode == "P" &&
+                ((b.Status == "Funding" && b.CapitalClosedAt == null && b.FundingOpenAt <= now && b.FundingDeadline > now) ||
+                 b.Status == "Sourcing" || b.Status == "InProduction"));
         var rows = await batches.OrderBy(b => b.FundingDeadline ?? b.PreorderDeadline).ThenByDescending(b => b.BatchId).ToListAsync(ct);
         var result = new List<ExploreBatchResponse>();
         foreach (var b in rows)
