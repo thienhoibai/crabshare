@@ -415,6 +415,8 @@ test('overlays thống nhất: TermsDialog, OpConfirm + ToastHost (đóng thủ 
   const termsDialog = page.getByRole('dialog', { name: 'Điều khoản sử dụng' })
   await expect(termsDialog).toBeVisible()
   await expect(termsDialog.locator('.terms-dialog__body')).toBeVisible()
+  await expect(termsDialog).toContainText('hoặc Chủ trại nuôi (mở lô và vận hành trại)')
+  await expect(termsDialog).not.toContainText('Vai trò Hộ nuôi')
   await termsDialog.locator('.op-modal__foot').getByRole('button', { name: 'Đóng', exact: true }).click()
   await expect(termsDialog).toHaveCount(0)
 
