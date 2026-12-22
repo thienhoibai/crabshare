@@ -34,9 +34,9 @@ test('ai quét QR cũng xem được Lô, trại, nguồn cua và quy cách củ
   await expect(page.getByText('Hạng theo chuẩn nội bộ tham chiếu, không phải chứng nhận')).toBeVisible()
   await expect(page.getByText(/BR-\d+/)).toHaveCount(0)
 
-  // Chỉ một lời gọi, không kèm token, và trang không dẫn tới mã của từng con cua.
-  expect(api.calls.map((c) => `${c.method} ${c.path}`)).toEqual([`GET /api/trace/orders/${trace.traceCode}`])
-  expect(api.calls[0].auth).toBeUndefined()
+  // Chỉ đọc mã truy xuất và bảng quy cách công khai (để hiện khoảng cân), không kèm token, và trang không dẫn tới mã của từng con cua.
+  expect([...new Set(api.calls.map((c) => `${c.method} ${c.path}`))].sort()).toEqual(['GET /api/specs', `GET /api/trace/orders/${trace.traceCode}`])
+  expect(api.calls.every((c) => c.auth === undefined)).toBe(true)
   await expect(page.locator('a[href*="crab-units"], a[href*="/trace/"]')).toHaveCount(0)
 })
 
