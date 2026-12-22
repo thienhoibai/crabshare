@@ -1,4 +1,5 @@
 using System.Data;
+using System.Text.Json;
 using CrabShare.Api.Common.Errors;
 using CrabShare.Api.Features.Batches;
 using CrabShare.Api.Features.Quality;
@@ -70,6 +71,11 @@ public sealed partial class GradingService
             if (batch.BatchMode != "X") await hooks.OnApprovedAsync(d, ct);
             await audit.WriteAsync("grade_decision", d.GradeDecisionId, "approve", new { status = previous, d.ProposedSize, d.ProposedGrade },
                 new { d.Status, d.FinalSize, d.FinalGrade, d.RoeAssessment, d.SpecId, d.IsSubstandard, d.Reason }, ct);
+            if (batch.Status == "Liquidating")
+            {
+                await TryFinalizeLiquidatingQcAsync(batch, now, ct);
+                return ((long OperatorId, string BatchCode)?)null;
+            }
             return await TryStartSellingAsync(batch, now, ct) ? (batch.OperatorId, batch.BatchCode) : ((long OperatorId, string BatchCode)?)null;
         }, ct, IsolationLevel.Serializable);
         if (emailNotifier is not null && selling is { } s)
@@ -145,6 +151,11 @@ public sealed partial class GradingService
             await audit.WriteAsync("grade_decision", target.GradeDecisionId, "reject", previous is null ? null : new { previous.DecisionNo, previous.FinalSize, previous.FinalGrade },
                 new { target.Status, target.LiveStatus, target.FoodSafety, target.Reason, photo.Sha256 }, ct);
             resultNo = target.DecisionNo;
+            if (batch.Status == "Liquidating")
+            {
+                await TryFinalizeLiquidatingQcAsync(batch, now, ct);
+                return null;
+            }
             if (await noStock.TryCloseAsync(batch, now, ct)) return null;
             return await TryStartSellingAsync(batch, now, ct) ? (batch.OperatorId, batch.BatchCode) : ((long OperatorId, string BatchCode)?)null;
         }, ct, IsolationLevel.Serializable);
@@ -347,8 +358,74 @@ public sealed partial class GradingService
         if (holding is not null) holding.Status = "Closed";
         await db.SaveChangesAsync(ct);
         await qc.CompleteAsync(QcAssignmentKinds.GradingSession, "Batch", batch.BatchId, ct);
+        if (shortages is not null && batch.BatchMode == "P")
+            await shortages.EvaluateBatchAsync(batch.BatchId, ct);
         await audit.WriteAsync("batch", batch.BatchId, "start_selling", new { status = previous }, new { batch.Status, sellingStartedAt = now }, ct);
         return true;
+    }
+
+    /// <summary>
+    /// Thanh lý sớm (Lỗi 4): khi toàn bộ cua sống còn lại đã hoàn tất QC, chạy rà thiếu size 3A cho đơn bao tiêu
+    /// và khoá danh sách cua sống đủ điều kiện vào <c>decision_crab_scope</c> của quyết định EarlyLiquidation (không mở biểu quyết SurplusSale lần hai).
+    /// </summary>
+    private async Task TryFinalizeLiquidatingQcAsync(Batch batch, DateTimeOffset now, CancellationToken ct)
+    {
+        if (batch.Status != "Liquidating") return;
+        if (await db.CrabUnits.AnyAsync(c => c.BatchId == batch.BatchId && (c.InventoryStatus == "Received" || c.InventoryStatus == "Holding"), ct)) return;
+        if (await db.GoodsReceipts.AnyAsync(r => r.BatchId == batch.BatchId && r.Status == "Inspecting", ct)) return;
+        var holding = await db.HoldingOperations.SingleOrDefaultAsync(h => h.BatchId == batch.BatchId, ct);
+        if (holding is not null && holding.Status != "Closed") holding.Status = "Closed";
+        await db.SaveChangesAsync(ct);
+        await qc.CompleteAsync(QcAssignmentKinds.GradingSession, "Batch", batch.BatchId, ct);
+        if (shortages is not null && batch.BatchMode == "P")
+            await shortages.EvaluateBatchAsync(batch.BatchId, ct);
+        if (batch.LiquidationDecisionId is not { } decId) return;
+
+        var existingIds = await db.DecisionCrabScopes.Where(s => s.DecisionId == decId).Select(s => s.CrabUnitId).ToListAsync(ct);
+        var existingSet = existingIds.ToHashSet();
+        var eligible = await (from c in db.CrabUnits
+                              join d in db.GradeDecisions on c.CrabUnitId equals d.CrabUnitId
+                              where c.BatchId == batch.BatchId
+                                    && (c.InventoryStatus == "Graded" || c.InventoryStatus == "Returned")
+                                    && d.IsCurrent && d.Status == "Approved" && d.FoodSafety == "Pass"
+                                    && !db.InventoryAllocations.Any(a => a.CrabUnitId == c.CrabUnitId && a.ReleasedAt == null)
+                              select new { c.CrabUnitId, d.WeightG, d.FinalSize, d.FinalGrade, d.IsSubstandard }).ToListAsync(ct);
+
+        var added = 0;
+        foreach (var item in eligible)
+        {
+            if (existingSet.Contains(item.CrabUnitId)) continue;
+            db.DecisionCrabScopes.Add(new DecisionCrabScope
+            {
+                DecisionId = decId,
+                BatchId = batch.BatchId,
+                CrabUnitId = item.CrabUnitId,
+                ScopeStatus = "Eligible",
+                LockedAt = now,
+                UpdatedAt = now,
+            });
+            added++;
+        }
+        if (added > 0)
+        {
+            var dec = await db.CollectiveDecisions.SingleOrDefaultAsync(d => d.BatchRecordId == decId, ct);
+            if (dec is not null)
+            {
+                var summary = new
+                {
+                    totalCrabs = eligible.Count,
+                    totalKg = decimal.Round(eligible.Sum(x => (x.WeightG ?? 0m)) / 1000m, 3),
+                    substandardCrabs = eligible.Count(x => x.IsSubstandard),
+                    sizes = eligible.GroupBy(x => x.FinalSize ?? "OUT").Select(g => new { size = g.Key, count = g.Count() }).OrderBy(g => g.size).ToList(),
+                };
+                dec.ScopeVersion = (dec.ScopeVersion ?? 0) + 1;
+                dec.ScopeSummaryJson = JsonSerializer.Serialize(summary);
+                dec.ScopeLockedAt ??= now;
+            }
+            await db.SaveChangesAsync(ct);
+            await audit.WriteAsync("collective_decision", decId, "lock_liquidation_scope", null,
+                new { batch.BatchCode, added, total = eligible.Count }, now, ct);
+        }
     }
 
     private async Task<Infrastructure.Storage.StoredFile> StorePhotoAsync(IFormFile photo, CancellationToken ct)

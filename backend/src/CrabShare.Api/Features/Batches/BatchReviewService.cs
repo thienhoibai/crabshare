@@ -134,12 +134,20 @@ public sealed class BatchReviewService(AppDbContext db, BatchService batches, IC
             }
             else
             {
-                if (req.PreorderDeadline is not { } preorder || preorder <= now)
-                    throw new BusinessRuleException("batch.preorder_deadline_required", "Lô T, A cần hạn đặt trước ở tương lai (BR-085).");
-                if (receipt is not null && preorder >= receipt)
-                    throw new BusinessRuleException("batch.deadline_after_receipt", "Hạn đặt trước phải trước ngày nhận hàng dự kiến.");
-                b.PreorderDeadline = preorder.ToUniversalTime();
-                // Lô T, A: số con đặt trước được bằng sản lượng kế hoạch (BR-055); chuyển Sourcing khi được duyệt (BR-104).
+                // Lô T, A không còn bắt buộc hạn đặt trước (khách chỉ mua hàng có sẵn sau QC hoặc qua hợp đồng thu mua).
+                if (req.PreorderDeadline is { } preorder)
+                {
+                    if (preorder <= now)
+                        throw new BusinessRuleException("batch.preorder_deadline_required", "Nếu khai hạn đặt trước thì phải ở tương lai.");
+                    if (receipt is not null && preorder >= receipt)
+                        throw new BusinessRuleException("batch.deadline_after_receipt", "Hạn đặt trước phải trước ngày nhận hàng dự kiến.");
+                    b.PreorderDeadline = preorder.ToUniversalTime();
+                }
+                else
+                {
+                    b.PreorderDeadline = null;
+                }
+                // Lô T, A: số con dự kiến bằng sản lượng kế hoạch; chuyển Sourcing khi được duyệt (BR-104).
                 b.FundedQuantity = b.SeedQuantity;
                 b.Status = "Sourcing";
                 b.SourcingStartedAt = now;

@@ -120,6 +120,16 @@ public sealed class ProcurementOrder : SupplyRecord
     [Column("infeasible_reopened_at"), Precision(3)] public DateTimeOffset? InfeasibleReopenedAt { get; set; }
     [Column("infeasible_reopened_by")] public long? InfeasibleReopenedBy { get; set; }
     [Column("infeasible_reopen_reason"), MaxLength(300)] public string? InfeasibleReopenReason { get; set; }
+    [Column("payable_policy_version")] public byte? PayablePolicyVersion { get; set; }
+    [Column("due_date_status"), MaxLength(25), Unicode(false)] public string? DueDateStatus { get; set; }
+    [Column("intake_finalized_at"), Precision(3)] public DateTimeOffset? IntakeFinalizedAt { get; set; }
+    [Column("common_original_due_date")] public DateOnly? CommonOriginalDueDate { get; set; }
+    [Column("common_effective_due_date")] public DateOnly? CommonEffectiveDueDate { get; set; }
+    [Column("short_close_reason"), MaxLength(500)] public string? ShortCloseReason { get; set; }
+    [Column("short_close_approved_by")] public long? ShortCloseApprovedBy { get; set; }
+    [Column("short_close_approved_at"), Precision(3)] public DateTimeOffset? ShortCloseApprovedAt { get; set; }
+    [Column("admin_case_due_at"), Precision(3)] public DateTimeOffset? AdminCaseDueAt { get; set; }
+    [Column("admin_case_escalated_at"), Precision(3)] public DateTimeOffset? AdminCaseEscalatedAt { get; set; }
     [Column("status"), MaxLength(20), Unicode(false)] public string Status { get; set; } = "Ordered";
     [Column("created_by")] public long? CreatedBy { get; set; }
     [Column("created_at"), Precision(3)] public DateTimeOffset CreatedAt { get; set; }
@@ -199,8 +209,13 @@ public sealed class SupplierPayable : SupplyRecord
     [Column("principal_amount_vnd"), Precision(18, 0)] public decimal PrincipalAmountVnd { get; set; }
     [Column("completed_at"), Precision(3)] public DateTimeOffset? CompletedAt { get; set; }
     [Column("credit_days")] public int? CreditDays { get; set; }
-    [Column("original_due_date")] public DateOnly OriginalDueDate { get; set; }
-    [Column("effective_due_date")] public DateOnly EffectiveDueDate { get; set; }
+    [Column("original_due_date")] public DateOnly? OriginalDueDate { get; set; }
+    [Column("effective_due_date")] public DateOnly? EffectiveDueDate { get; set; }
+    [Column("payable_policy_version")] public byte? PayablePolicyVersion { get; set; }
+    [Column("due_date_status"), MaxLength(25), Unicode(false)] public string? DueDateStatus { get; set; }
+    [Column("intake_finalized_at"), Precision(3)] public DateTimeOffset? IntakeFinalizedAt { get; set; }
+    [Column("qc_minutes_ref"), MaxLength(40), Unicode(false)] public string? QcMinutesRef { get; set; }
+    [Column("qc_minutes_snapshot")] public string? QcMinutesSnapshot { get; set; }
     [Column("cost_actual_id")] public long? CostActualId { get; set; }
     [Column("supplier_verified_handover")] public bool SupplierVerifiedHandover { get; set; }
     [Column("reconciliation_flag"), MaxLength(30), Unicode(false)] public string? ReconciliationFlag { get; set; }
@@ -228,6 +243,7 @@ public sealed class SupplierPayment : SupplyRecord
     [Column("reviewed_by")] public long? ReviewedBy { get; set; }
     [Column("reviewed_at"), Precision(3)] public DateTimeOffset? ReviewedAt { get; set; }
     [Column("review_note"), MaxLength(500)] public string? ReviewNote { get; set; }
+    [Column("payment_report_id")] public long? PaymentReportId { get; set; }
     [Column("row_version")] public int RowVersion { get; set; } = 1;
     [Column("note"), MaxLength(300)] public string? Note { get; set; }
     [Column("created_at"), Precision(3)] public DateTimeOffset CreatedAt { get; set; }
@@ -252,6 +268,33 @@ public sealed class PayableAdjustment : SupplyRecord
     [Column("reviewed_by")] public long? ReviewedBy { get; set; }
     [Column("reviewed_at"), Precision(3)] public DateTimeOffset? ReviewedAt { get; set; }
     [Column("review_note"), MaxLength(500)] public string? ReviewNote { get; set; }
+    [Column("adjustment_scope"), MaxLength(20), Unicode(false)] public string? AdjustmentScope { get; set; }
+    [Column("row_version")] public int RowVersion { get; set; } = 1;
+    [Column("created_at"), Precision(3)] public DateTimeOffset CreatedAt { get; set; }
+    [Column("updated_at"), Precision(3)] public DateTimeOffset UpdatedAt { get; set; }
+}
+
+/// <summary>Báo trả tổng cho một nhóm công nợ V2 (một lần chuyển tiền, một chứng từ, nhiều dòng phân bổ SupplierPayment).</summary>
+public sealed class SupplierPaymentReport : SupplyRecord
+{
+    [Column("payment_no"), MaxLength(24), Unicode(false)] public string PaymentNo { get; set; } = "";
+    [Column("parent_supply_record_id")] public long ParentSupplyRecordId { get; set; }
+    [Column("batch_id")] public long BatchId { get; set; }
+    [Column("supplier_party_id")] public long SupplierPartyId { get; set; }
+    [Column("amount_vnd"), Precision(18, 0)] public decimal AmountVnd { get; set; }
+    [Column("paid_at"), Precision(3)] public DateTimeOffset PaidAt { get; set; }
+    [Column("payment_method"), MaxLength(30), Unicode(false)] public string PaymentMethod { get; set; } = "BankTransfer";
+    [Column("payment_reference"), MaxLength(120)] public string? PaymentReference { get; set; }
+    [Column("idempotency_key"), MaxLength(80), Unicode(false)] public string? IdempotencyKey { get; set; }
+    [Column("request_fingerprint"), MaxLength(64), Unicode(false)] public string? RequestFingerprint { get; set; }
+    [Column("proof_kind"), MaxLength(30), Unicode(false)] public string? ProofKind { get; set; }
+    [Column("is_operator_advance")] public bool IsOperatorAdvance { get; set; }
+    [Column("review_status"), MaxLength(25), Unicode(false)] public string ReviewStatus { get; set; } = "PendingReview";
+    [Column("submitted_by")] public long SubmittedBy { get; set; }
+    [Column("reviewed_by")] public long? ReviewedBy { get; set; }
+    [Column("reviewed_at"), Precision(3)] public DateTimeOffset? ReviewedAt { get; set; }
+    [Column("review_note"), MaxLength(500)] public string? ReviewNote { get; set; }
+    [Column("note"), MaxLength(300)] public string? Note { get; set; }
     [Column("row_version")] public int RowVersion { get; set; } = 1;
     [Column("created_at"), Precision(3)] public DateTimeOffset CreatedAt { get; set; }
     [Column("updated_at"), Precision(3)] public DateTimeOffset UpdatedAt { get; set; }

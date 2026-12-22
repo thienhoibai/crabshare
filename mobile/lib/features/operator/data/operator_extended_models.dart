@@ -1978,32 +1978,59 @@ class SourcingConfirmPreviewModel {
 class BatchSupplierPayablesModel {
   const BatchSupplierPayablesModel({
     this.sourcingTermsVersion = 1,
+    this.payablePolicyVersion = 1,
     this.seedBudgetVnd = 0,
     this.netPayableVnd = 0,
     this.operatorOverageVnd = 0,
     this.underBudgetVnd = 0,
     this.isProvisional = false,
+    this.dueDateStatus,
+    this.commonEffectiveDueDate,
     this.totalPrincipalVnd = 0,
+    this.totalVerifiedPaidVnd = 0,
+    this.totalPendingPaidVnd = 0,
     this.totalRemainingVnd = 0,
+    this.totalReportableRemainingVnd = 0,
+    this.overdueCount = 0,
+    this.canReportPayment = false,
+    this.blockedReason,
   });
 
   final int sourcingTermsVersion;
+  final int payablePolicyVersion;
   final int seedBudgetVnd;
   final int netPayableVnd;
   final int operatorOverageVnd;
   final int underBudgetVnd;
   final bool isProvisional;
+  final String? dueDateStatus;
+  final String? commonEffectiveDueDate;
   final int totalPrincipalVnd;
+  final int totalVerifiedPaidVnd;
+  final int totalPendingPaidVnd;
   final int totalRemainingVnd;
+  final int totalReportableRemainingVnd;
+  final int overdueCount;
+  final bool canReportPayment;
+  final String? blockedReason;
 
   factory BatchSupplierPayablesModel.fromJson(Json j) => BatchSupplierPayablesModel(
     sourcingTermsVersion: intOf(j, 'sourcingTermsVersion', 1),
+    payablePolicyVersion: intOf(j, 'payablePolicyVersion', 1),
     seedBudgetVnd: intOf(j, 'seedBudgetVnd'),
     netPayableVnd: intOf(j, 'netPayableVnd'),
     operatorOverageVnd: intOf(j, 'operatorOverageVnd'),
     underBudgetVnd: intOf(j, 'underBudgetVnd'),
     isProvisional: boolOf(j, 'isProvisional'),
+    dueDateStatus: strOrNull(j, 'dueDateStatus'),
+    commonEffectiveDueDate: strOrNull(j, 'commonEffectiveDueDate'),
     totalPrincipalVnd: intOf(j, 'totalPrincipalVnd'),
+    totalVerifiedPaidVnd: intOf(j, 'totalVerifiedPaidVnd'),
+    totalPendingPaidVnd: intOf(j, 'totalPendingPaidVnd'),
     totalRemainingVnd: intOf(j, 'totalRemainingVnd'),
+    totalReportableRemainingVnd: intOf(j, 'totalReportableRemainingVnd'),
+    overdueCount: intOf(j, 'overdueCount'),
+    canReportPayment: boolOf(j, 'canReportPayment'),
+    blockedReason: strOrNull(j, 'blockedReason'),
   );
 }

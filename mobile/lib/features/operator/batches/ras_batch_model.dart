@@ -21,9 +21,14 @@ class InputWeightBracket {
 const _adultBrackets = [
   InputWeightBracket('150-200', 150, 200, 175),
   InputWeightBracket('200-250', 200, 250, 225),
-  InputWeightBracket('250-350', 250, 350, 300),
-  InputWeightBracket('350-450', 350, 450, 400),
+  InputWeightBracket('250-300', 250, 300, 275),
+  InputWeightBracket('300-350', 300, 350, 325),
 ];
+
+const _legacyBracketMap = {
+  '250-350': '250-300',
+  '350-450': '300-350',
+};
 
 const _youngFemaleBrackets = [
   InputWeightBracket('100-125', 100, 125, 113),
@@ -38,9 +43,10 @@ List<InputWeightBracket> inputBracketsFor(String crabType) =>
 String defaultBracketId(String crabType) => crabType == 'YoungFemaleCrab' ? '125-150' : '200-250';
 
 InputWeightBracket bracketById(String? id, String crabType) {
+  final normalizedId = id == null ? null : (_legacyBracketMap[id] ?? id);
   final list = inputBracketsFor(crabType);
   final fallback = defaultBracketId(crabType);
-  return list.where((b) => b.id == id).firstOrNull ?? list.firstWhere((b) => b.id == fallback);
+  return list.where((b) => b.id == normalizedId).firstOrNull ?? list.firstWhere((b) => b.id == fallback);
 }
 
 InputWeightBracket nearestBracket(int? weightG, String crabType) {
@@ -208,13 +214,16 @@ CostDraft initialCostDraft(BatchDetailModel? b, String crabType) {
 }
 
 class ExpenseCheck {
-  const ExpenseCheck({this.error, this.note, this.basisError});
+  const ExpenseCheck({this.error, this.note, this.basisError, this.requiresBasis = false, this.reference = 0});
   final String? error;
   final String? note;
   final String? basisError;
+  final bool requiresBasis;
+  final int reference;
 }
 
 /// Kiểm một khoản theo vụ như CostNormEvaluator: % lệch làm tròn 1 chữ số (về số chẵn).
+/// Chỉ bắt buộc giải trình khi cao hơn ngưỡng trên; thấp hơn chỉ cảnh báo nhẹ để kiểm tra gõ nhầm.
 ExpenseCheck _assess(int amount, int reference, int cap, String basis, CostNormConfig? norms) {
   final error = amount <= 0
       ? 'Nhập số tiền từ ${formatCount(minExpenseAmount)} đ trở lên.'
@@ -223,18 +232,25 @@ ExpenseCheck _assess(int amount, int reference, int cap, String basis, CostNormC
       : cap > 0 && amount > cap
       ? 'Tối đa ${formatCount(cap)} đ cho cả vụ.'
       : null;
-  if (error != null || reference <= 0 || norms == null) return ExpenseCheck(error: error);
+  if (error != null || reference <= 0 || norms == null) {
+    return ExpenseCheck(error: error, reference: reference);
+  }
   final delta = (amount - reference).abs() * 1000;
   final whole = delta ~/ reference;
   final remainder = (delta % reference) * 2;
   final rounded = whole + ((remainder > reference || (remainder == reference && whole.isOdd)) ? 1 : 0);
   final pct = (amount - reference).sign * rounded / 10;
-  final flagged = pct > norms.deviationYellowPct || pct < -50;
-  final note = flagged ? 'Mức này ${pct > 0 ? 'cao' : 'thấp'} hơn mức tham chiếu ${formatCount(reference)} đ.' : null;
-  final basisError = flagged && basis.trim().length < minCostBasisLength
+  final isHigh = pct > norms.deviationYellowPct;
+  final isLow = pct < -50;
+  final note = isHigh
+      ? 'Cao hơn mức tham chiếu ${formatCount(reference)} đ (+${formatPct(pct)}%).'
+      : isLow
+      ? 'Thấp hơn mức tham chiếu ${formatCount(reference)} đ — kiểm tra lại để tránh thiếu tiền điện, nước giữa vụ.'
+      : null;
+  final basisError = isHigh && basis.trim().length < minCostBasisLength
       ? 'Ghi lý do với ít nhất $minCostBasisLength ký tự.'
       : null;
-  return ExpenseCheck(note: note, basisError: basisError);
+  return ExpenseCheck(note: note, basisError: basisError, requiresBasis: isHigh, reference: reference);
 }
 
 /// Tiền thức ăn máy tính từ giá 1 kg.
@@ -346,17 +362,18 @@ CostMetrics computeCostMetrics(
   final investorSaleDays = norms?.investorSaleDays ?? 0;
   final fundedDays = norms != null && holdingDays != null && holdingDays > 0 ? holdingDays + investorSaleDays : 0;
   final boxDays = qty * fundedDays;
-  final gramDays = boxDays * bracket.midpointG;
+  final effectiveFeedDays = norms != null && holdingDays != null ? holdingDays + investorSaleDays * 0.5 : 0.0;
   final feedPct = norms?.feedPctDefaultPerDay ?? 0;
   final feedPrice = draft.feedPricePerKg ?? 0;
-  final feedKg = gramDays > 0 ? ((gramDays * feedPct / 10000).round() / 10).clamp(1, double.infinity).toDouble() : 0.0;
+  final feedGramDays = qty * effectiveFeedDays * bracket.midpointG;
+  final feedKg = feedGramDays > 0 ? ((feedGramDays * feedPct / 10000).round() / 10).clamp(1, double.infinity).toDouble() : 0.0;
   final feedAmount = roundAmount(feedKg, feedPrice);
   final feed = FeedPlan(
     kg: feedKg,
     pctPerDay: feedPct,
     days: fundedDays,
     amount: feedAmount,
-    perCrabPerDay: boxDays > 0 ? (feedAmount / boxDays).round() : 0,
+    perCrabPerDay: qty > 0 && effectiveFeedDays > 0 ? (feedAmount / (qty * effectiveFeedDays)).round() : 0,
     error: _feedPriceError(feedPrice, feedAmount, norms),
   );
   final utilitiesAmount = draft.utilitiesAmount ?? 0;
@@ -365,13 +382,15 @@ CostMetrics computeCostMetrics(
   final errors = [seedError, feed.error, utilities.error, utilities.basisError].whereType<String>().toList();
   final ownDays = norms == null ? 0 : norms.saleDays - investorSaleDays;
   OperatorOwnCost? own;
-  if (fundedDays > 0 && ownDays > 0 && feed.error == null && utilities.error == null) {
-    final perDay = (feedAmount + utilitiesAmount) / fundedDays;
+  if (fundedDays > 0 && effectiveFeedDays > 0 && ownDays > 0 && feed.error == null && utilities.error == null) {
+    final feedPerDay = feedAmount / effectiveFeedDays;
+    final utilPerDay = utilitiesAmount / fundedDays;
+    final perDay = feedPerDay + utilPerDay;
     own = OperatorOwnCost(
       fromDay: investorSaleDays + 1,
       days: ownDays,
-      feed: _toThousand(feedAmount / fundedDays * ownDays),
-      utilities: _toThousand(utilitiesAmount / fundedDays * ownDays),
+      feed: _toThousand(feedPerDay * ownDays),
+      utilities: _toThousand(utilPerDay * ownDays),
       total: _toThousand(perDay * ownDays),
       withDiscountRound: _toThousand(perDay * (ownDays + discountRoundDays)),
     );
@@ -455,10 +474,6 @@ OutputSizeAssessment assessOutputSize(SpecOption spec, InputWeightBracket bracke
   if (to != null && (inclusiveUpper ? to < bracket.minG : to <= bracket.minG)) {
     return OutputSizeAssessment(OutputSizeStatus.blockedSmaller,
         'Nhỏ hơn cỡ cua đầu vào (${bracket.label}). Cua sau nuôi không giảm ký về cỡ ${spec.sizeCode}.');
-  }
-  if (to != null && to <= bracket.midpointG) {
-    return OutputSizeAssessment(OutputSizeStatus.warnBorderlineLow,
-        'Cua đầu vào ${bracket.label} sau nuôi thường vượt cỡ ${spec.sizeCode}; nên nhập thêm cỡ lớn hơn.');
   }
   if (from != null && from > bracket.maxG * 1.5) {
     return OutputSizeAssessment(OutputSizeStatus.warnHighJump,

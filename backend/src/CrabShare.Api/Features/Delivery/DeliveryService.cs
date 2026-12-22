@@ -122,6 +122,8 @@ public sealed partial class DeliveryService(AppDbContext db, ICurrentUser me, Ti
             await access.RequireOperatorAsync(batch, ct);
             if (tranche.Status is not ("Planned" or "Allocated"))
                 throw new BusinessRuleException("delivery.tranche_not_open", "Chỉ huỷ được đợt chưa xuất.");
+            if (await db.ShortageResponses.AnyAsync(s => s.TrancheId == trancheId && s.Status == "Pending", ct))
+                throw new ConflictException("delivery.shortage_response_pending", "Đợt đang chờ nhà đầu tư phản hồi thiếu size (24 giờ), không thể huỷ thủ công.");
             if (await db.Shipments.AnyAsync(s => s.TrancheId == trancheId && s.Status == "Scheduled", ct))
                 await db.Shipments.Where(s => s.TrancheId == trancheId && s.Status == "Scheduled")
                     .ExecuteUpdateAsync(u => u.SetProperty(s => s.Status, "Cancelled"), ct);
@@ -151,6 +153,8 @@ public sealed partial class DeliveryService(AppDbContext db, ICurrentUser me, Ti
             var tranche = await db.DeliveryTranches.SingleAsync(t => t.DeliveryRecordId == shipment.TrancheId, ct);
             if (tranche.ProposedAt != null)
                 throw new ConflictException("delivery.schedule_pending", "Chờ nhà hàng xác nhận lịch giao.");
+            if (await db.ShortageResponses.AnyAsync(s => s.TrancheId == shipment.TrancheId && s.Status == "Pending", ct))
+                throw new ConflictException("delivery.shortage_response_pending", "Đợt đang chờ nhà đầu tư phản hồi thiếu size (24 giờ), chưa thể xuất chuyến.");
             if (shipment.Status != "Scheduled")
                 throw new BusinessRuleException("delivery.not_scheduled", "Chuyến giao đã xuất hoặc đã huỷ.");
             var deadline = tranche.PromisedAt ?? new DateTimeOffset(tranche.DueDate.ToDateTime(new TimeOnly(10, 0)), TimeSpan.FromHours(7));
@@ -184,7 +188,7 @@ public sealed partial class DeliveryService(AppDbContext db, ICurrentUser me, Ti
                     x.DispatchedCrabs == l.DispatchedCrabs && x.DispatchedKg == l.DispatchedKg)))
                     throw new ConflictException("delivery.dispatch_not_agreed", "Lượng xuất phải khớp phương án nhà hàng đã đồng ý.");
             }
-            else
+            else if (order.SaleReason == Wholesale.SaleReason || order.OrderType != "PreOrder")
             {
                 var scarcity = Compare(await PortionsAsync(shipment.TrancheId, ct),
                     req.Lines.ToDictionary(l => l.LineId, l => (l.DispatchedCrabs, l.DispatchedKg)));

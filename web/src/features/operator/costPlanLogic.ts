@@ -11,8 +11,10 @@ import {
 export interface RasCostPlanDraft {
   seedBracketId: InputWeightBracketId
   seedPricePerKg: number | null
-  /** Giá dự kiến của 1 kg thức ăn tươi. Số kg và tiền do máy tính. */
+  /** Giá dự kiến của 1 kg thức ăn tươi. Số kg máy gợi ý sẵn và người nuôi được phép sửa theo thực tế trại. */
   feedPricePerKg: number | null
+  /** null: dùng số kg máy gợi ý; có số: dùng số kg người nuôi tự chỉnh. */
+  feedKgOverride: number | null
   utilitiesAmount: number | null
   utilitiesBasis: string
 }
@@ -89,6 +91,7 @@ export function initialCostPlanDraft(batch: SavedBatchCostSnapshot | null): RasC
     seedBracketId,
     seedPricePerKg,
     feedPricePerKg: feed && feed.unitPrice > 0 ? Math.round(feed.unitPrice) : null,
+    feedKgOverride: feed && feed.quantity > 0 && feed.basis && !feed.basis.trim().startsWith('Tự tính:') ? feed.quantity : null,
     utilitiesAmount: sum(utilities),
     utilitiesBasis: basis(utilities),
   }
@@ -106,6 +109,7 @@ export function restoreCostDraft(
     seedBracketId: inputWeightBracketById(saved.seedBracketId, crabType).id,
     seedPricePerKg: saved.seedPricePerKg ?? null,
     feedPricePerKg: saved.feedPricePerKg ?? (saved.feedManual ? saved.feedUnitPrice ?? null : null),
+    feedKgOverride: saved.feedKgOverride != null && saved.feedKgOverride > 0 ? saved.feedKgOverride : null,
     utilitiesAmount: saved.utilitiesManual === false ? null : saved.utilitiesAmount ?? null,
     utilitiesBasis: saved.utilitiesBasis ?? '',
   }
@@ -127,21 +131,30 @@ function feedPriceError(price: number | null, amount: number, norms: CostNormCon
 }
 
 // CostNormEvaluator so sánh tổng tiền theo vụ, làm tròn % lệch tới 1 chữ số (ToEven).
+// Chỉ bắt buộc giải trình khi cao hơn ngưỡng trên; thấp hơn chỉ cảnh báo nhẹ để kiểm tra gõ nhầm.
 function assess(amount: number, reference: number, cap: number, basis: string, norms: CostNormConfig | null) {
+  const ratePerBoxDay = norms?.utilitiesRateDefaultVnd ?? 0
   const error = amount <= 0 ? `Nhập số tiền từ ${fmt(MIN_EXPENSE_AMOUNT)} đ trở lên.`
     : amount < MIN_EXPENSE_AMOUNT ? `Nhập tối thiểu ${fmt(MIN_EXPENSE_AMOUNT)} đ.`
     : cap > 0 && amount > cap ? `Tối đa ${fmt(cap)} đ cho cả vụ.` : undefined
-  if (error || !reference || !norms) return { error, note: undefined, basisError: undefined }
+  if (error || !reference || !norms) {
+    return { error, reference, ratePerBoxDay, requiresBasis: false, note: undefined, basisError: undefined }
+  }
   const delta = Math.abs(amount - reference) * 1000
   const whole = Math.floor(delta / reference)
   const remainder = (delta % reference) * 2
   const rounded = whole + Number(remainder > reference || (remainder === reference && whole % 2 === 1))
   const pct = Math.sign(amount - reference) * rounded / 10
-  const flagged = pct > norms.deviationYellowPct || pct > norms.deviationRedPct || pct < -50
-  const note = flagged ? `Mức này ${pct > 0 ? 'cao' : 'thấp'} hơn mức tham chiếu ${fmt(reference)} đ.` : undefined
-  const basisError = flagged && basis.trim().length < MIN_COST_BASIS_LENGTH
+  const isHigh = pct > norms.deviationYellowPct || pct > norms.deviationRedPct
+  const isLow = pct < -50
+  const note = isHigh
+    ? `Cao hơn mức tham chiếu ${fmt(reference)} đ (+${pct.toLocaleString('vi-VN')}%).`
+    : isLow
+      ? `Thấp hơn mức tham chiếu ${fmt(reference)} đ — kiểm tra lại để tránh thiếu tiền điện, nước giữa vụ.`
+      : undefined
+  const basisError = isHigh && basis.trim().length < MIN_COST_BASIS_LENGTH
     ? `Ghi lý do với ít nhất ${MIN_COST_BASIS_LENGTH} ký tự.` : undefined
-  return { error, note, basisError }
+  return { error, reference, ratePerBoxDay, requiresBasis: isHigh, note, basisError }
 }
 
 export function computeCostPlanMetrics(
@@ -162,37 +175,53 @@ export function computeCostPlanMetrics(
     : perCrab > MAX_SEED_PER_CRAB ? `Nhập tối đa ${fmt(Math.floor(MAX_SEED_PER_CRAB * 1000 / bracket.midpointG))} đ/kg cho cỡ này.`
     : undefined
 
-  // Vốn góp trả thức ăn và điện nước cho số ngày nuôi cộng các ngày bán đầu (khớp CostNormEvaluator.FundedDays).
+  // Vốn góp trả điện nước cho ngày nuôi + các ngày bán đầu; riêng thức ăn tính 50% khẩu phần duy trì trong các ngày bán đầu.
   const investorSaleDays = norms?.investorSaleDays ?? 0
   const fundedDays = norms && holdingDays ? holdingDays + investorSaleDays : 0
+  const effectiveFeedDays = norms && holdingDays ? holdingDays + investorSaleDays * 0.5 : 0
   const boxDays = qty * fundedDays
-  const gramDays = boxDays * bracket.midpointG
+  const feedGramDays = qty * effectiveFeedDays * bracket.midpointG
   const feedPct = norms?.feedPctDefaultPerDay ?? 0
+  const feedHardCapPct = norms?.feedPctHardCapPerDay ?? 15
   const feedPrice = draft.feedPricePerKg ?? 0
-  const feedKg = gramDays ? Math.max(1, Math.round(gramDays * feedPct / 10000) / 10) : 0
+  const suggestedKg = feedGramDays ? Math.max(1, Math.round(feedGramDays * feedPct / 10000) / 10) : 0
+  const hardCapKg = feedGramDays ? Math.max(1, Math.round(feedGramDays * feedHardCapPct / 10000) / 10) : 0
+  const isCustomKg = draft.feedKgOverride != null && draft.feedKgOverride > 0
+  const feedKg = isCustomKg ? draft.feedKgOverride! : suggestedKg
+  const kgError = isCustomKg && hardCapKg > 0 && feedKg > hardCapKg + 0.05
+    ? `Tối đa ${feedKgText(hardCapKg)} kg cả vụ (${feedHardCapPct.toLocaleString('vi-VN')}%/ngày) để tránh dư thừa làm ô nhiễm nước RAS.`
+    : undefined
   const feedAmount = roundAmount(feedKg, feedPrice)
   const feed = {
     kg: feedKg,
+    suggestedKg,
+    hardCapKg,
+    effectiveDays: effectiveFeedDays,
+    isCustomKg,
     pctPerDay: feedPct,
     days: fundedDays,
     amount: feedAmount,
-    perCrabPerDay: boxDays ? Math.round(feedAmount / boxDays) : 0,
+    perCrabPerDay: qty > 0 && effectiveFeedDays > 0 ? Math.round(feedAmount / (qty * effectiveFeedDays)) : 0,
+    kgError,
     error: feedPriceError(draft.feedPricePerKg, feedAmount, norms),
   }
   const utilitiesAmount = draft.utilitiesAmount ?? 0
-  const utilities = assess(utilitiesAmount, boxDays * (norms?.utilitiesRateDefaultVnd ?? 0),
+  const utilitiesBase = assess(utilitiesAmount, boxDays * (norms?.utilitiesRateDefaultVnd ?? 0),
     boxDays * (norms?.utilitiesRateHardMaxVnd ?? 0), draft.utilitiesBasis, norms)
-  const errors = [seedError, feed.error, utilities.error, utilities.basisError].filter(Boolean)
+  const utilities = { ...utilitiesBase, chillerReference: boxDays * 800 }
+  const errors = [seedError, feed.error, feed.kgError, utilities.error, utilities.basisError].filter(Boolean)
   // Vẫn hiển thị vốn tối thiểu/tối đa ngay cả khi có cảnh báo lệch định mức điện nước chưa ghi lý do.
-  const amountErrors = [seedError, feed.error, utilities.error].filter(Boolean)
+  const amountErrors = [seedError, feed.error, feed.kgError, utilities.error].filter(Boolean)
   // Từ sau các ngày bán đầu tới hết hạn bán, người nuôi tự trả. Tính theo cả đàn vì chưa biết bán được bao nhiêu.
-  const dailyRunning = fundedDays && !feed.error && !utilities.error ? (feedAmount + utilitiesAmount) / fundedDays : 0
+  const feedPerDay = effectiveFeedDays && !feed.error && !feed.kgError ? feedAmount / effectiveFeedDays : 0
+  const utilPerDay = fundedDays && !utilities.error ? utilitiesAmount / fundedDays : 0
+  const dailyRunning = feedPerDay && utilPerDay ? feedPerDay + utilPerDay : 0
   const ownDays = norms ? Math.max(0, norms.saleDays - investorSaleDays) : 0
   const operatorOwnCost = dailyRunning && ownDays ? {
     fromDay: investorSaleDays + 1,
     days: ownDays,
-    feed: toThousand(feedAmount / fundedDays * ownDays),
-    utilities: toThousand(utilitiesAmount / fundedDays * ownDays),
+    feed: toThousand(feedPerDay * ownDays),
+    utilities: toThousand(utilPerDay * ownDays),
     total: toThousand(dailyRunning * ownDays),
     withDiscountRound: toThousand(dailyRunning * (ownDays + DISCOUNT_ROUND_DAYS)),
   } : null
@@ -219,12 +248,13 @@ export function computeCostPlanMetrics(
 }
 
 /** Số ngày của đợt giảm giá sau hạn bán, do nhà đầu tư biểu quyết. */
+const feedKgText = (kg: number) => kg.toLocaleString('vi-VN', { maximumFractionDigits: 1 })
 export const DISCOUNT_ROUND_DAYS = 7
 const toThousand = (amount: number) => Math.round(amount / 1000) * 1000
 
 export type CostPlanMetrics = ReturnType<typeof computeCostPlanMetrics>
 
-/** Máy chủ tự tính lại số kg thức ăn; gửi kèm để số liệu hai bên khớp nhau. */
+/** Gửi số kg thức ăn người nuôi chọn hoặc số kg gợi ý; máy chủ vẫn giữ kiểm tra trần sinh học. */
 export function costPlanDraftToRequest(draft: RasCostPlanDraft, plannedQuantity: number, feedKg: number): CostPlanRequest {
   const bracket = inputWeightBracketById(draft.seedBracketId)
   return {
@@ -236,7 +266,9 @@ export function costPlanDraftToRequest(draft: RasCostPlanDraft, plannedQuantity:
       },
       {
         category: 'Feed', description: 'Thức ăn cả vụ', quantity: feedKg, unit: 'kg',
-        unitPrice: draft.feedPricePerKg ?? 0, basis: null, costBearer: 'Batch',
+        unitPrice: draft.feedPricePerKg ?? 0,
+        basis: draft.feedKgOverride != null && draft.feedKgOverride > 0 ? 'Tự nhập theo thực tế trại' : null,
+        costBearer: 'Batch',
       },
       {
         category: 'Utilities', description: 'Chi phí vận hành RAS (điện, nước)', quantity: 1, unit: 'vụ',
@@ -244,5 +276,6 @@ export function costPlanDraftToRequest(draft: RasCostPlanDraft, plannedQuantity:
       },
     ],
     milestones: null,
+    inputWeightBracketId: bracket.id,
   }
 }

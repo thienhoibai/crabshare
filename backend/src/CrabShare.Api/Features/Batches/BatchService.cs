@@ -102,6 +102,7 @@ public sealed class BatchService(AppDbContext db, ICurrentUser me, TimeProvider 
             {
                 batch.SourcingPolicy = "CreditA1";
                 batch.SourcingTermsVersion = 2;
+                batch.PayablePolicyVersion = 2;
                 batch.SupplierTermsVersion = 1;
                 batch.SupplierAgreementStatus = "Draft";
             }
@@ -432,11 +433,12 @@ public sealed class BatchService(AppDbContext db, ICurrentUser me, TimeProvider 
                         var bDef = InputWeightBrackets.Find(batch.InputWeightBracketId);
                         if (bDef is not null)
                             seedItem.Basis = $"Khoảng {bDef.Label} (~{bDef.RepresentativeG}g) × {batch.SeedQuantity} con";
-                        // Đổi số cua hoặc số ngày nuôi thì số kg thức ăn máy tính cũng đổi theo.
-                        if (cost.StandardCostItems.FirstOrDefault(i => i.Category == "Feed" && CostNormEvaluator.IsKg(i.Unit)) is { } feedItem)
+                        // Đổi số cua hoặc số ngày nuôi thì cập nhật lại số kg thức ăn tự tính (giữ nguyên nếu người nuôi đã tự chỉnh).
+                        if (cost.StandardCostItems.FirstOrDefault(i => i.Category == "Feed" && CostNormEvaluator.IsKg(i.Unit)) is { } feedItem
+                            && (string.IsNullOrWhiteSpace(feedItem.Basis) || feedItem.Basis.StartsWith("Tự tính:", StringComparison.Ordinal)))
                         {
                             var norms = await CostNormEvaluator.LoadAsync(parameters, now, ct);
-                            feedItem.Quantity = CostNormEvaluator.FeedKg(syncKg, CostNormEvaluator.FundedDays(batch, norms), norms);
+                            feedItem.Quantity = CostNormEvaluator.FeedKg(syncKg, CostNormEvaluator.EffectiveFeedDays(batch, norms), norms);
                             feedItem.Basis = CostNormEvaluator.FeedBasis(batch, syncKg, norms);
                         }
                     }
@@ -501,8 +503,13 @@ public sealed class BatchService(AppDbContext db, ICurrentUser me, TimeProvider 
         }
         if (batch.BatchMode == "P" && !offers.Any(o => o.Spec.SizeCode != "OUT"))
             throw new BusinessRuleException("batch.commercial_offer_required", "Lô P cần ít nhất một mức giá bán thương phẩm.");
-        if (batch.BatchMode == "P" && req.InputAvgWeightG is { } inputAvgWeightG)
-            ValidateOfferSizesAgainstInputWeight(inputAvgWeightG, offers.Select(o => (o.Spec.SizeCode, o.Spec.Name)).ToList(), sizeRules);
+        if (batch.BatchMode == "P" && (req.InputWeightBracketId is not null || req.InputAvgWeightG is not null))
+        {
+            var inputBracket = InputWeightBrackets.Find(req.InputWeightBracketId)
+                ?? InputWeightBrackets.FindByRepresentativeG(req.InputAvgWeightG);
+            var minWeightG = inputBracket?.MinG ?? req.InputAvgWeightG ?? 0m;
+            ValidateOfferSizesAgainstInputWeight(minWeightG, offers.Select(o => (o.Spec.SizeCode, o.Spec.Name)).ToList(), sizeRules);
+        }
         // BR-043: trong cùng size, hạng cao hơn không rẻ hơn; trong cùng hạng, size lớn hơn không rẻ hơn.
         foreach (var a in offers)
         foreach (var b in offers)
@@ -1870,13 +1877,13 @@ public sealed class BatchService(AppDbContext db, ICurrentUser me, TimeProvider 
         return (name, normalizedPhone);
     }
 
-    /// <summary>Không cho chào bán cỡ thương phẩm có cận trên nhỏ hơn khối lượng cua đầu vào bình quân (nuôi cua không xuống ký).</summary>
+    /// <summary>Không cho chào bán cỡ thương phẩm có cận trên nhỏ hơn khối lượng tối thiểu của cỡ cua đầu vào (nuôi cua không xuống ký).</summary>
     internal static void ValidateOfferSizesAgainstInputWeight(
-        decimal inputAvgWeightG,
+        decimal inputMinWeightG,
         IReadOnlyList<(string SizeCode, string SpecName)> offers,
         IReadOnlyList<GradeRule> sizeRules)
     {
-        if (inputAvgWeightG <= 0m) return;
+        if (inputMinWeightG <= 0m) return;
         foreach (var (sizeCode, _) in offers)
         {
             if (string.Equals(sizeCode, "OUT", StringComparison.OrdinalIgnoreCase)) continue;
@@ -1884,9 +1891,9 @@ public sealed class BatchService(AppDbContext db, ICurrentUser me, TimeProvider 
             var inclusiveUpper = rule is not null &&
                 (string.Equals(rule.Boundary, "UpperInclusive", StringComparison.OrdinalIgnoreCase)
                  || string.Equals(rule.Boundary, "BothInclusive", StringComparison.OrdinalIgnoreCase));
-            if (rule is { UpperBound: { } upperG } && (inclusiveUpper ? upperG < inputAvgWeightG : upperG <= inputAvgWeightG))
+            if (rule is { UpperBound: { } upperG } && (inclusiveUpper ? upperG < inputMinWeightG : upperG <= inputMinWeightG))
                 throw new BusinessRuleException("batch.offer_smaller_than_input",
-                    $"Cỡ bán {sizeCode} (dưới {upperG:0.#} g) nhỏ hơn cỡ cua đầu vào ({inputAvgWeightG:0.#} g/con). Không thể chào bán cỡ nhỏ hơn cua đầu vào.");
+                    $"Cỡ bán {sizeCode} (dưới {upperG:0.#} g) nhỏ hơn cỡ cua đầu vào (từ {inputMinWeightG:0.#} g/con). Không thể chào bán cỡ nhỏ hơn cua đầu vào.");
         }
     }
 
@@ -1907,8 +1914,10 @@ public sealed class BatchService(AppDbContext db, ICurrentUser me, TimeProvider 
             .Select(o => new ValueTuple<string, string>(o.Spec.SizeCode, o.Spec.Name))
             .ToListAsync(ct);
         if (offers.Count == 0) return;
+        var bracket = InputWeightBrackets.Find(batch.InputWeightBracketId)
+            ?? InputWeightBrackets.FindByRepresentativeG((int)decimal.Round(avgWeightG, 0, MidpointRounding.AwayFromZero));
         var sizeRules = await SizeRulesAsync(batch.CrabType, ct);
-        ValidateOfferSizesAgainstInputWeight(avgWeightG, offers, sizeRules);
+        ValidateOfferSizesAgainstInputWeight(bracket?.MinG ?? avgWeightG, offers, sizeRules);
     }
 
     private async Task<(long PartyId, string ApprovalStatus)?> ResolvePlannedSupplierAsync(BatchRequest req, DateTimeOffset now, CancellationToken ct)

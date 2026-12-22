@@ -29,7 +29,7 @@ test('chuyển qua lại giữa đăng ký và đăng nhập trên màn hình nh
   await expect(modes.locator('[aria-current="page"]')).toHaveText('Đăng nhập')
   await modes.getByRole('link', { name: 'Đăng ký' }).press('Enter')
   await expect(page).toHaveURL(/\/register$/)
-  await expect(page.getByRole('heading', { name: 'Đăng ký', exact: true })).toBeVisible()
+  await expect(page.getByRole('heading', { name: 'Bạn tham gia với vai trò nào?', level: 1 })).toBeVisible()
   expect(await page.evaluate(() => document.documentElement.scrollWidth)).toBe(320)
 })
 
@@ -57,11 +57,11 @@ test('đăng ký qua màn Welcome chọn vai trò, báo lỗi tại ô nhập, h
   await page.getByRole('button', { name: /Khách hàng mua sỉ/ }).click()
   await expect(page.getByRole('heading', { name: 'Đăng ký mua sỉ B2B', exact: true })).toBeVisible()
   await page.getByRole('button', { name: 'Đổi vai trò' }).click()
-  await expect(page.getByRole('heading', { name: 'Đăng ký', exact: true })).toBeVisible()
+  await expect(page.getByRole('heading', { name: 'Bạn tham gia với vai trò nào?', level: 1 })).toBeVisible()
 
   await page.getByRole('button', { name: /Nhà đầu tư cá nhân/ }).click()
   await expect(page.getByRole('heading', { name: 'Đăng ký Nhà đầu tư', exact: true })).toBeVisible()
-  await expect(page.locator('.auth-note')).toContainText('Dành cho cá nhân góp vốn theo lô, xác minh nhanh bằng CCCD. Tài khoản này dùng riêng, không dùng chung với tài khoản Chủ trại.')
+  await expect(page.locator('.auth-steps')).toContainText('Xác minh CCCD và thêm tài khoản nhận tiền')
 
   const submit = page.getByRole('button', { name: 'Tạo tài khoản' })
   const fullName = page.getByRole('textbox', { name: 'Họ và tên', exact: true })
@@ -149,6 +149,9 @@ test('khách hàng B2B hoàn tất thiết lập 1 màn hình tối giản khôn
     user: userOf('Customer', { phone: '0901234567', customerProfileRequired: false }),
   }))
   api.get('/api/batches', explorePage([batchP]))
+  api.get('/api/wholesale', [])
+  api.get('/api/customer/resales', [])
+  api.get('/api/customer/resales/mine', [])
 
   await signIn(page, userOf('Customer', { phone: '0901234567', customerProfileRequired: true }))
   await page.goto('/profile-setup')
@@ -196,7 +199,7 @@ test('khách hàng B2B hoàn tất thiết lập 1 màn hình tối giản khôn
   expect(api.sent('POST', '/api/me/party/documents')).toHaveLength(0)
 })
 
-test('khách đăng nhập Google thiếu SĐT bắt buộc bổ sung SĐT, bỏ trống MST VAT và vào thẳng trang cua đang bán', { tag: '@smoke' }, async ({ page, api }) => {
+test('khách có tài khoản cũ thiếu SĐT bắt buộc bổ sung SĐT, bỏ trống MST VAT và vào thẳng trang cua đang bán', { tag: '@smoke' }, async ({ page, api }) => {
   await page.route('https://tile.openstreetmap.org/**', (route) => route.fulfill({ status: 204 }))
   let profile: PartyResponse = {
     ...party,
@@ -240,11 +243,14 @@ test('khách đăng nhập Google thiếu SĐT bắt buộc bổ sung SĐT, bỏ
     return profile
   })
   api.post('/api/auth/refresh', () => ({
-    accessToken: 'refreshed-google-customer-token',
+    accessToken: 'refreshed-customer-token',
     expiresAt: '2099-01-01T00:00:00Z',
     user: userOf('Customer', { phone: '0909111222', customerProfileRequired: false }),
   }))
   api.get('/api/batches', explorePage([batchP]))
+  api.get('/api/wholesale', [])
+  api.get('/api/customer/resales', [])
+  api.get('/api/customer/resales/mine', [])
 
   await signIn(page, userOf('Customer', { phone: null, customerProfileRequired: true }))
   await page.goto('/profile-setup')
@@ -554,117 +560,26 @@ for (const { role, path } of FOREIGN) {
   })
 }
 
-async function mockGoogleButton(page: import('@playwright/test').Page, credential = 'mock-google-id-token') {
-  await page.addInitScript((token) => {
-    let onCredential: ((res: { credential?: string }) => void) | null = null
-    const w = window as unknown as {
-      __googleClientId?: string
-      __lastGoogleButtonOpts?: Record<string, unknown>
-      google?: {
-        accounts: {
-          id: {
-            initialize: (cfg: { callback: (res: { credential?: string }) => void }) => void
-            renderButton: (parent: HTMLElement, opts: { text?: string; width?: number; theme?: string; shape?: string }) => void
-          }
-        }
-      }
-    }
-    w.__googleClientId = 'test-client.apps.googleusercontent.com'
-    w.google = {
-      accounts: {
-        id: {
-          initialize: (cfg) => { onCredential = cfg.callback },
-          renderButton: (parent, opts) => {
-            w.__lastGoogleButtonOpts = opts as Record<string, unknown>
-            const btn = document.createElement('button')
-            btn.type = 'button'
-            btn.dataset.theme = opts.theme ?? ''
-            btn.dataset.shape = opts.shape ?? ''
-            btn.textContent = opts.text === 'signup_with' ? 'Đăng ký bằng Google' : 'Tiếp tục với Google'
-            if (opts.width) btn.style.width = `${opts.width}px`
-            btn.onclick = () => onCredential?.({ credential: token })
-            parent.appendChild(btn)
-          },
-        },
-      },
-    }
-  }, credential)
+for (const { path, submit } of [
+  { path: '/login', submit: 'Đăng nhập' },
+  { path: '/register?role=investor', submit: 'Tạo tài khoản' },
+]) {
+  test(`${path} chỉ dùng email và mật khẩu, không còn phần đăng nhập Google`, async ({ page }) => {
+    // Giả lập máy còn cấu hình Client ID cũ: giao diện vẫn không được hiện nút Google.
+    await page.addInitScript(() => { Object.assign(window, { __googleClientId: 'old-client.apps.googleusercontent.com' }) })
+    const googleRequests: string[] = []
+    await page.route('https://accounts.google.com/**', (route) => {
+      googleRequests.push(route.request().url())
+      return route.abort()
+    })
+    await page.goto(path)
+
+    await expect(page.getByRole('button', { name: submit, exact: true })).toBeVisible()
+    await expect(page.getByText(/Google/)).toHaveCount(0)
+    await expect(page.getByText('hoặc', { exact: true })).toHaveCount(0)
+    expect(googleRequests).toEqual([])
+  })
 }
-
-test('nút Google pill xanh nằm đầu form và rộng bằng nút đăng nhập', async ({ page }) => {
-  await mockGoogleButton(page)
-  await page.goto('/login')
-
-  const google = page.getByRole('button', { name: 'Tiếp tục với Google' })
-  await expect(google).toHaveAttribute('data-theme', 'filled_blue')
-  await expect(google).toHaveAttribute('data-shape', 'pill')
-  for (const width of [1440, 320]) {
-    await page.setViewportSize({ width, height: 900 })
-    const email = page.getByLabel('Email', { exact: true })
-    await expect.poll(async () => (await google.boundingBox())?.width).toBe((await email.boundingBox())?.width)
-    const submit = page.getByRole('button', { name: 'Đăng nhập', exact: true })
-    expect((await submit.boundingBox())?.width).toBe((await email.boundingBox())?.width)
-    expect((await google.boundingBox())!.y).toBeLessThan((await email.boundingBox())!.y)
-  }
-})
-
-test('đăng nhập Google chưa có tài khoản mở màn Welcome chọn đúng vai trò, không tự gán Customer', { tag: '@smoke' }, async ({ page, api }) => {
-  await mockGoogleButton(page, 'google-jwt-login')
-  api.get('/api/me/kyc', kycUnverified)
-  api.get('/api/me/party', party)
-  let allow = false
-  api.post('/api/auth/google', () => allow
-    ? ({
-        accessToken: null,
-        expiresAt: null,
-        user: null,
-        requiresRoleSelection: true,
-        pendingToken: 'pending-google-token-1',
-        email: 'nhadautu.moi@gmail.com',
-        fullName: 'Phạm Minh Tuấn',
-      })
-    : reply(401, { status: 401, code: 'auth.invalid_google_token', detail: 'Phiên đăng nhập Google không hợp lệ hoặc đã hết hạn.' }))
-  api.post('/api/auth/google/complete', session('Investor'))
-
-  await page.goto('/login')
-  await page.getByRole('button', { name: 'Tiếp tục với Google' }).click()
-  await expect(page.getByText('Phiên đăng nhập Google không hợp lệ hoặc đã hết hạn.')).toBeVisible()
-  await expect(page).toHaveURL(/\/login$/)
-
-  allow = true
-  await page.getByRole('button', { name: 'Tiếp tục với Google' }).click()
-  await expect(page.getByRole('heading', { name: 'Chào mừng đến CrabShare', exact: true })).toBeVisible()
-  await expect(page.getByText('Phạm Minh Tuấn')).toBeVisible()
-  await expect(page.getByText('nhadautu.moi@gmail.com')).toBeVisible()
-
-  await page.getByRole('button', { name: /Nhà đầu tư cá nhân/ }).click()
-  await expect(page).toHaveURL(/\/profile-setup$/)
-  await expect(page.getByRole('heading', { name: 'Hoàn thiện hồ sơ Nhà đầu tư', level: 1 })).toBeVisible({ timeout: 30_000 })
-  expect(api.sent('POST', '/api/auth/google').map((c) => c.body)).toEqual([
-    { idToken: 'google-jwt-login' },
-    { idToken: 'google-jwt-login' },
-  ])
-  expect(api.sent('POST', '/api/auth/google/complete').map((c) => c.body)).toEqual([
-    { pendingToken: 'pending-google-token-1', role: 'Investor' },
-  ])
-})
-
-test('đăng ký bằng Google sau khi chọn vai trò ở màn Welcome gửi đúng vai trò', async ({ page, api }) => {
-  await mockGoogleButton(page, 'google-jwt-investor')
-  api.get('/api/me/kyc', kycUnverified)
-  api.get('/api/me/party', party)
-  api.post('/api/auth/google', session('Investor'))
-
-  await page.goto('/register')
-  await page.getByRole('button', { name: /Nhà đầu tư cá nhân/ }).click()
-  await expect(page.getByRole('heading', { name: 'Đăng ký Nhà đầu tư', exact: true })).toBeVisible()
-  await page.getByRole('button', { name: 'Đăng ký bằng Google' }).click()
-
-  await expect(page).toHaveURL(/\/profile-setup$/)
-  expect(api.sent('POST', '/api/auth/google').map((c) => c.body)).toEqual([
-    { idToken: 'google-jwt-investor', role: 'Investor' },
-  ])
-})
 
 test('chọn Chủ trại nuôi khi đăng ký chuyển thẳng tới /register-operator và đăng nhập lại vẫn nhớ vai trò chờ nộp', async ({ page, api }) => {
   api.get('/api/operators/me', () => reply(404, { status: 404, detail: 'Chưa có hồ sơ hộ nuôi.' }))
@@ -681,7 +596,7 @@ test('chọn Chủ trại nuôi khi đăng ký chuyển thẳng tới /register-
   await page.goto('/register')
   await page.getByRole('button', { name: /Chủ trại nuôi/ }).click()
   await expect(page.getByRole('heading', { name: 'Đăng ký Chủ trại nuôi', exact: true })).toBeVisible()
-  await expect(page.locator('.auth-note')).toContainText('tạo xong điền thông tin trại ngay')
+  await expect(page.locator('.auth-steps')).toContainText('Gửi giấy đăng ký kinh doanh và ảnh trại')
   await page.getByRole('textbox', { name: 'Họ và tên', exact: true }).fill('Chủ trại Năm Căn')
   await page.getByRole('textbox', { name: 'Số điện thoại', exact: true }).fill('0909888777')
   await page.getByRole('textbox', { name: 'Email', exact: true }).fill('chutrai@test.local')
@@ -702,68 +617,69 @@ test('chọn Chủ trại nuôi khi đăng ký chuyển thẳng tới /register-
   await expect(page).toHaveURL(/\/register-operator$/)
 })
 
-test('màn Welcome hover vai trò đổi lời thoại con cua trên desktop, gọn thẻ không tràn và có chú thích trên mobile', async ({ page }) => {
-  test.slow()
+const ROLE_REQUIREMENTS = [
+  { name: /Khách hàng mua sỉ/, requirement: 'Không cần CCCD hay giấy phép kinh doanh' },
+  { name: /Nhà đầu tư cá nhân/, requirement: 'Xác minh bằng CCCD' },
+  { name: /Chủ trại nuôi/, requirement: 'Cần giấy đăng ký kinh doanh và ảnh trại' },
+]
+
+for (const viewport of [{ width: 1440, height: 900 }, { width: 960, height: 800 }, { width: 390, height: 844 }, { width: 320, height: 700 }]) {
+  test(`chọn vai trò luôn hiện điều kiện của từng vai trò, không cần rê chuột, ở ${viewport.width}px`, async ({ page }) => {
+    await page.setViewportSize(viewport)
+    await page.goto('/register')
+    for (const { name, requirement } of ROLE_REQUIREMENTS) {
+      await expect(page.getByRole('button', { name }).getByText(requirement)).toBeVisible()
+    }
+    await expect(page.getByText('Tài khoản Nhà đầu tư và Chủ trại dùng riêng, không dùng chung.')).toBeVisible()
+    expect(await page.evaluate(() => document.documentElement.scrollWidth)).toBeLessThanOrEqual(viewport.width)
+
+    const aside = page.locator('.auth-aside')
+    if (viewport.width < 960) {
+      await expect(aside).toBeHidden()
+      return
+    }
+    const asideBox = (await aside.boundingBox())!
+    const contentBox = (await page.locator('.auth-content').boundingBox())!
+    expect(asideBox.x + asideBox.width).toBeLessThanOrEqual(contentBox.x + 1)
+  })
+}
+
+test('chọn vai trò bằng bàn phím; bước điền thông tin hiện các bước trên máy tính và điều kiện trên điện thoại', async ({ page }) => {
   await page.setViewportSize({ width: 1440, height: 900 })
   await page.goto('/register')
-
-  const heading = page.getByRole('heading', { name: 'Đăng ký', exact: true })
-  await expect(heading).toBeVisible()
-  const headingBox = await heading.boundingBox()
-  expect(headingBox).not.toBeNull()
-  expect(headingBox!.y).toBeGreaterThanOrEqual(0)
-
-  const roleCards = page.locator('.auth-welcome-card')
-  await expect(roleCards).toHaveCount(3)
-
-  const bubble = page.locator('.auth-note')
-  const roleHint = page.locator('.auth-role-hint')
-  await expect(roleHint).not.toBeVisible()
-  await expect(bubble).toBeVisible()
-  await expect(bubble).toContainText('không cần chụp CCCD hay giấy phép kinh doanh')
-
-  await page.getByRole('button', { name: /Nhà đầu tư cá nhân/ }).hover()
-  await expect(bubble).toContainText('xác minh nhanh bằng CCCD')
-
-  await page.getByRole('button', { name: /Chủ trại nuôi/ }).hover()
-  await expect(bubble).toContainText('tạo xong điền thông tin trại ngay')
-
-  await page.mouse.move(10, 10)
-  await expect(bubble).toContainText('không cần chụp CCCD hay giấy phép kinh doanh')
-
-  const content = page.locator('.auth-content')
-  const bubbleBox1440 = await bubble.boundingBox()
-  const contentBox1440 = await content.boundingBox()
-  expect(bubbleBox1440).not.toBeNull()
-  expect(contentBox1440).not.toBeNull()
-  expect(bubbleBox1440!.x).toBeGreaterThanOrEqual(0)
-  expect(bubbleBox1440!.y).toBeGreaterThanOrEqual(0)
-  expect(bubbleBox1440!.x + bubbleBox1440!.width).toBeLessThanOrEqual(contentBox1440!.x + 1)
-  expect(await page.evaluate(() => document.documentElement.scrollWidth)).toBeLessThanOrEqual(1440)
-
-  await page.setViewportSize({ width: 960, height: 800 })
-  await expect(bubble).toBeVisible()
-  const bubbleBox960 = await bubble.boundingBox()
-  const contentBox960 = await content.boundingBox()
-  expect(bubbleBox960).not.toBeNull()
-  expect(contentBox960).not.toBeNull()
-  expect(bubbleBox960!.x).toBeGreaterThanOrEqual(0)
-  expect(bubbleBox960!.y).toBeGreaterThanOrEqual(0)
-  expect(bubbleBox960!.x + bubbleBox960!.width).toBeLessThanOrEqual(contentBox960!.x + 1)
-  expect(await page.evaluate(() => document.documentElement.scrollWidth)).toBeLessThanOrEqual(960)
+  await page.getByRole('button', { name: /Nhà đầu tư cá nhân/ }).press('Enter')
+  await expect(page.getByRole('heading', { name: 'Đăng ký Nhà đầu tư', exact: true })).toBeVisible()
+  await expect(page.locator('.auth-steps').getByRole('listitem')).toHaveText([
+    'Tạo tài khoản', 'Xác minh CCCD và thêm tài khoản nhận tiền', 'Chọn lô để góp vốn',
+  ])
 
   await page.setViewportSize({ width: 390, height: 844 })
-  await expect(bubble).not.toBeVisible()
-  await expect(roleHint).toBeVisible()
-  await page.getByRole('button', { name: /Chủ trại nuôi/ }).focus()
-  await expect(roleHint).toContainText('tạo xong điền thông tin trại ngay')
-  await page.getByRole('button', { name: /Khách hàng mua sỉ/ }).focus()
-  await expect(roleHint).toContainText('không cần chụp CCCD hay giấy phép kinh doanh')
-  expect(await page.evaluate(() => document.documentElement.scrollWidth)).toBe(390)
+  await expect(page.locator('.auth-steps')).toBeHidden()
+  await expect(page.getByText('Xác minh bằng CCCD')).toBeVisible()
 
   await page.setViewportSize({ width: 1440, height: 900 })
+  await page.goto('/register?role=farmer')
+  await expect(page.locator('.auth-steps')).toContainText('Mở lô sau khi hồ sơ được duyệt')
+})
+
+test('chuyển tab đăng ký và đăng nhập vẫn giữ trang cần quay lại', async ({ page }) => {
+  await page.goto('/login?next=%2Fcustomer')
+  const modes = page.getByRole('navigation', { name: 'Đăng ký và đăng nhập' })
+  await modes.getByRole('link', { name: 'Đăng ký' }).click()
+  await expect(page).toHaveURL(/\/register\?next=%2Fcustomer$/)
+  await page.getByRole('button', { name: /Khách hàng mua sỉ/ }).click()
+  await modes.getByRole('link', { name: 'Đăng nhập' }).click()
+  await expect(page).toHaveURL(/\/login\?next=%2Fcustomer$/)
+})
+
+test('đăng nhập đặt Quên mật khẩu cạnh nhãn, Tab từ Email vào thẳng ô Mật khẩu', async ({ page }) => {
   await page.goto('/login')
-  await expect(page.locator('.auth-note')).toHaveCount(0)
+  const password = page.getByLabel('Mật khẩu', { exact: true })
+  const forgotBox = (await page.getByRole('link', { name: 'Quên mật khẩu?' }).boundingBox())!
+  const passwordBox = (await password.boundingBox())!
+  expect(forgotBox.y + forgotBox.height).toBeLessThanOrEqual(passwordBox.y + 1)
+  await page.getByLabel('Email', { exact: true }).press('Tab')
+  await expect(password).toBeFocused()
 })
 
 test('đường dẫn tiếng Việt cũ tự chuyển sang đường dẫn tiếng Anh và giữ nguyên tham số', async ({ page, api }) => {

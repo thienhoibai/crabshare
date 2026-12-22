@@ -1,6 +1,7 @@
 using System.ComponentModel.DataAnnotations;
 using System.Data;
 using CrabShare.Api.Common.Errors;
+using CrabShare.Api.Common.Parameters;
 using CrabShare.Api.Infrastructure.Persistence;
 using Microsoft.EntityFrameworkCore;
 
@@ -26,6 +27,14 @@ public sealed partial class DeliveryService
             var old = t.PromisedAt ?? new DateTimeOffset(t.DueDate.ToDateTime(new TimeOnly(10,0)), TimeSpan.FromHours(7));
             if (request.ProposedAt < clock.GetUtcNow().AddHours(MinimumNoticeHours) || request.ProposedAt == old || string.IsNullOrWhiteSpace(request.Reason))
                 throw new BusinessRuleException("schedule.time", "Chọn giờ giao mới cách hiện tại ít nhất 3 giờ và ghi lý do.");
+            if (SellingPolicy.IsWholesaleOrder(order))
+            {
+                var maxHours = (int)await parameters.GetOrDefaultAsync(ParamKeys.WholesaleMaxReceiveHours, SellingPolicy.DefaultWholesaleMaxReceiveHours, clock.GetUtcNow(), ct);
+                var maxReceiveAt = SellingPolicy.MaxWholesaleReceiveAt(order, maxHours);
+                if (request.ProposedAt > maxReceiveAt)
+                    throw new BusinessRuleException("wholesale.receive_too_late",
+                        $"Đổi lịch đơn sỉ không được vượt quá {maxHours} giờ kể từ lúc tạo đơn gốc ({maxReceiveAt.ToOffset(TimeSpan.FromHours(7)):HH:mm dd/MM/yyyy}).");
+            }
             if (request.ProposedAt < old) await RequireReadyForEarlyDeliveryAsync(id, ct);
             t.PromisedAt = old;
             t.ProposedAt = request.ProposedAt;
@@ -63,6 +72,14 @@ public sealed partial class DeliveryService
                 throw new ConflictException("schedule.changed", "Đề nghị đã thay đổi hoặc đợt đã đóng. Hãy tải lại lịch.");
             var now = clock.GetUtcNow();
             if (request.Accept && proposed <= now) throw new ConflictException("schedule.expired", "Giờ giao mới đã qua.");
+            if (request.Accept && SellingPolicy.IsWholesaleOrder(order))
+            {
+                var maxHours = (int)await parameters.GetOrDefaultAsync(ParamKeys.WholesaleMaxReceiveHours, SellingPolicy.DefaultWholesaleMaxReceiveHours, now, ct);
+                var maxReceiveAt = SellingPolicy.MaxWholesaleReceiveAt(order, maxHours);
+                if (proposed > maxReceiveAt)
+                    throw new BusinessRuleException("wholesale.receive_too_late",
+                        $"Lịch giao đơn sỉ vượt quá {maxHours} giờ kể từ lúc tạo đơn gốc ({maxReceiveAt.ToOffset(TimeSpan.FromHours(7)):HH:mm dd/MM/yyyy}).");
+            }
             var old = t.PromisedAt!.Value;
             if (request.Accept)
             {

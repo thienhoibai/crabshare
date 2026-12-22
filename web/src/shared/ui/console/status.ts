@@ -278,6 +278,7 @@ const MAPS = {
   payable: {
     Unpaid: ['Chưa trả', 'warn'],
     Open: ['Chưa trả', 'warn'],
+    Partial: ['Đã trả một phần', 'info'],
     PartiallyPaid: ['Đã trả một phần', 'info'],
     Paid: ['Đã trả đủ', 'ok'],
     NeedsReconciliation: ['Cần đối soát hoàn / dư trả', 'danger'],

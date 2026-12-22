@@ -3,7 +3,7 @@
    GET /api/batches/{code}/sellable-crabs, /direct-sales; POST /invoiced-sales, /final-order; POST /api/direct-sales/{orderNo}/cancel (BR-177…182). */
 import { useState } from 'react'
 import { Ban, HandCoins, QrCode, Receipt } from '../../../../shared/ui/icons'
-import type { DecisionResponse, DirectSaleResponse, PagedResultOfPreorderResponse, SellableCrab } from '../../../../shared/api/api.gen'
+import type { DecisionResponse, DirectSaleResponse, PagedResultOfPreorderResponse, SellableCrab, SellingPermissionSummary } from '../../../../shared/api/api.gen'
 import {
   Money, OpBadge, OpBtn, OpEmpty, OpFacts, OpLoading, OpMore, OpNote, OpPanel, OpTable, QueryView, StatusBadge, formatDate, formatVnd, useGet,
 } from '../../../../shared/ui/console'
@@ -13,13 +13,23 @@ import '../../sales/sales.css'
 import type { BatchTabProps } from '../types'
 import { useSizeName, useSpecName } from '../../../../shared/api/useSizeName'
 
-const SELLING = ['Sourcing', 'Harvesting', 'Selling', 'Liquidating']
+const SELLING = ['Selling', 'Liquidating']
+
+function reconcileBadge(status: string | null | undefined) {
+  if (!status) return null
+  if (status === 'Reconciled') return <OpBadge tone="ok">Đã đối soát</OpBadge>
+  if (status === 'PaidPendingEvidence') return <OpBadge tone="warn">Đã thu · chờ bằng chứng</OpBadge>
+  if (status === 'DeliveredPendingPayment') return <OpBadge tone="info">Đã giao · chờ tiền</OpBadge>
+  if (status === 'PendingAdminReview') return <OpBadge tone="danger">Lệch · chờ Admin</OpBadge>
+  return <OpBadge tone="mute">{status}</OpBadge>
+}
 
 export default function SalesTab({ code, batch }: BatchTabProps) {
   const base = `/api/batches/${enc(code)}`
   const sizeName = useSizeName(batch.crabType)
   const { specName } = useSpecName()
   const isP = batch.batchMode === 'P'
+  const permissions = useGet<SellingPermissionSummary>(`${base}/selling-permissions`, undefined, { retry: false })
   const sellable = useGet<SellableCrab[]>(`${base}/sellable-crabs`)
   const sales = useGet<DirectSaleResponse[]>(`${base}/direct-sales`)
   const decisions = useGet<DecisionResponse[]>(isP ? `${base}/decisions` : null)
@@ -29,7 +39,7 @@ export default function SalesTab({ code, batch }: BatchTabProps) {
   const [cancel, setCancel] = useState<DirectSaleResponse | null>(null)
 
   const crabs = sellable.data ?? []
-  const canSell = SELLING.includes(batch.status)
+  const canSell = SELLING.includes(batch.status) || Boolean(permissions.data?.canDirectOffPlatformSale)
   const forfeited = (preorders.data?.items ?? []).filter((o) => o.status === 'Forfeited').map((o) => o.orderNo)
   const substandard = crabs.filter((c) => c.isSubstandard).length
   const votePassed = (decisions.data ?? []).some((d) => d.kind === 'SurplusSale' && d.status === 'Passed')
@@ -61,6 +71,10 @@ export default function SalesTab({ code, batch }: BatchTabProps) {
               { label: 'Đã thu', value: formatVnd(orders.filter((o) => o.status === 'Completed').reduce((n, o) => n + o.totalAmount, 0)), tone: 'ok' },
             ]} />
 
+            {permissions.data?.blockedReason && <OpNote tone="warn">{permissions.data.blockedReason}</OpNote>}
+            {permissions.data?.salesCloseAt && batch.status === 'Selling' && (
+              <OpNote tone="info">Hạn đóng bán sỉ 14 ngày: <b>{formatDate(permissions.data.salesCloseAt)}</b>.</OpNote>
+            )}
             {needVote && <OpNote tone="danger">Bên cam kết không mua. <a className="op-link" href={batchHref(code, 'money')}>Mở biểu quyết bán phần dư</a></OpNote>}
 
             {listed && crabs.length > 0 && <OpNote tone="info">Cua còn lại đang bán trên trang mua sỉ theo giá đã khoá. Đơn khách đặt nằm ở mục giao hàng của Lô.</OpNote>}
@@ -89,7 +103,7 @@ export default function SalesTab({ code, batch }: BatchTabProps) {
                     { key: 'buyer', header: 'Bên mua', cell: (o) => o.buyerName },
                     { key: 'qty', header: 'Số lượng', num: true, cell: (o) => <>{o.crabs} con<span className="os-sub">{fmtKg(o.kg)}</span></> },
                     { key: 'total', header: 'Tiền hàng', num: true, cell: (o) => <><b><Money value={o.totalAmount} /></b><span className="os-sub">{formatVnd(o.pricePerKg)} / kg</span></> },
-                    { key: 'status', header: 'Trạng thái', cell: (o) => <StatusBadge kind="order" value={o.status} /> },
+                    { key: 'status', header: 'Trạng thái', cell: (o) => <span className="op-inline"><StatusBadge kind="order" value={o.status} />{reconcileBadge(o.reconciliationStatus)}</span> },
                     {
                       key: 'act', header: '', cell: (o) => (
                         <div className="os-cellbtns">

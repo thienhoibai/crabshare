@@ -47,7 +47,9 @@ public sealed class SettlementService(AppDbContext db, ICurrentUser me, IAuditLo
                     (p.CostActualId == null || p.ReconciliationFlag == "Disputed" || p.ReconciliationFlag == "NeedsReconciliation"), ct);
                 if (unreconciled)
                     throw new BusinessRuleException("settlement.payable_unreconciled",
-                        "Còn phiếu nhận mua chịu thiếu chứng từ bàn giao để ghi chi phí thực tế hoặc đang có tranh chấp công nợ vựa; hãy xử lý trước khi quyết toán.");
+                        batch.UsesUnifiedPayablePolicy()
+                            ? "Còn phiếu nhận mua chịu chưa ghi được chi phí thực tế từ biên bản QC hoặc đang có tranh chấp/cần đối soát công nợ vựa; hãy xử lý trước khi quyết toán."
+                            : "Còn phiếu nhận mua chịu thiếu chứng từ bàn giao để ghi chi phí thực tế hoặc đang có tranh chấp công nợ vựa; hãy xử lý trước khi quyết toán.");
             }
 
             var figures = await FiguresAsync(batch, ct);

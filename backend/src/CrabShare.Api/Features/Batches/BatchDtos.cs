@@ -96,7 +96,7 @@ public sealed class BatchRequest : IValidatableObject
     /// <summary>StandardCost (mặc định) hoặc ActualCost: cơ sở quyết toán ghi trong hợp đồng trước khi gọi vốn (BR-037).</summary>
     [RegularExpression("^(StandardCost|ActualCost)$")] public string SettlementBasis { get; set; } = "StandardCost";
 
-    /// <summary>Lô P V2: mã khoảng cỡ cua đầu vào (100-125, 125-150, 150-200, 200-250, 250-350, 350-450).</summary>
+    /// <summary>Lô P V2: mã khoảng cỡ cua đầu vào (100-125, 125-150, 150-200, 200-250, 250-300, 300-350, 350-400; tương thích cũ: 250-350, 350-450).</summary>
     [StringLength(20)] public string? InputWeightBracketId { get; set; }
     /// <summary>Lô P V2: hạn giữ giá thoả thuận với nhà cung cấp.</summary>
     public DateOnly? SupplierPriceValidUntil { get; set; }

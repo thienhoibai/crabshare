@@ -57,7 +57,6 @@ function accountProfileFor(role: Role, extra: Partial<AccountProfileResponse> = 
     phone: '0901234567',
     status: 'Active',
     hasPassword: true,
-    googleLinked: false,
     createdAt: daysFromNow(-60),
     lastLoginAt: daysFromNow(-0.1),
     partyCode: 'DT000123',

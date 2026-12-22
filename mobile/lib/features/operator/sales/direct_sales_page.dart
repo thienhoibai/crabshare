@@ -23,7 +23,7 @@ class DirectSalesPage extends ConsumerStatefulWidget {
 }
 
 class _DirectSalesPageState extends ConsumerState<DirectSalesPage> {
-  static const _sellingStatuses = {'Sourcing', 'Harvesting', 'Selling', 'Liquidating'};
+  static const _sellingStatuses = {'Selling', 'Liquidating'};
 
   List<SellableCrabItem>? _crabs;
   List<DirectSaleItem>? _sales;

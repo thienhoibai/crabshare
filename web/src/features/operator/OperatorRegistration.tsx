@@ -1,17 +1,18 @@
 /* /register-operator, /operator/register — Hồ sơ hộ nuôi (UC04):
    Gộp hồ sơ xét duyệt, thông tin đối tác dùng chung (BR-001/003/005/013), giấy tờ ĐKKD, vị trí bản đồ và nhiều ảnh cơ sở vật chất (1–5 ảnh) vào một luồng duy nhất.
-   Hỗ trợ đúng 2 loại hình: Hộ kinh doanh (Household) và Doanh nghiệp (Company) theo quy định VN 2026.
+   Một form chung: mã số thuế 12 số là Hộ kinh doanh (Household), 10 số là Doanh nghiệp (Company), không bắt chọn loại hình.
    GET/PUT /api/operators/me, POST /api/operators, POST /api/operators/me/submit,
    POST/DELETE /api/operators/me/farm-photos, GET/PUT /api/me/party, GET/POST /api/me/party/documents. */
-import { useEffect, useMemo, useRef, useState, type FormEvent } from 'react'
+import { useEffect, useRef, useState, type FormEvent } from 'react'
 import { Navigate, useLocation, useNavigate } from 'react-router'
 import { useMutation, useQueryClient } from '@tanstack/react-query'
 import axios from 'axios'
-import { Building2, Camera, Check, FileText, FileUp, Landmark, Send, Store, X } from '../../shared/ui/icons'
+import { Camera, Check, FileUp, Send, X } from '../../shared/ui/icons'
 import type {
   OperatorFarmPhotoResponse, OperatorProfileRequest, OperatorResponse, PartyDocumentResponse, PartyResponse, UpdatePartyRequest,
 } from '../../shared/api/api.gen'
 import type { ApiProblem } from '../../shared/api/http'
+import { compressImage } from '../../shared/lib/compressImage'
 import { useAuthStore } from '../../shared/auth/authStore'
 import {
   AuthImage, Field, Input, OpBadge, OpBtn, OpConfirm, OpError, OpFlow, OpHeading, OpKv, OpLoading, OpNote, OpPanel, StatusBadge,
@@ -27,11 +28,19 @@ import { PartyDocumentFile } from '../../shared/party/PartyDocuments'
 import type { MapPosition } from '../../shared/party/LocationMap'
 import { AddressPinPicker, searchAddressOnEnter } from '../../shared/party/AddressPinPicker'
 import PrimaryFarmLocation from './PrimaryFarmLocation'
+import { formatFileSize, isPdf, LocalPreview, runUploads, UploadZone } from './RegistrationUploads'
 import { httpStatus } from './opA'
 import SuspendedOperatorBanner from './SuspendedOperatorBanner'
 import './operatorRegistration.css'
 
 const MAX_FARM_PHOTOS = 5
+const MAX_FILE_BYTES = 5 * 1024 * 1024
+/** Cạnh dài tối đa sau khi thu nhỏ: giấy tờ cần nét hơn để đọc chữ. */
+const FARM_PHOTO_EDGE = 2000
+const CERT_EDGE = 2400
+const PARALLEL_UPLOADS = 3
+/** Mạng ở trại có thể yếu: tải tệp được chờ lâu hơn các lời gọi thường (20 giây). */
+const UPLOAD_TIMEOUT_MS = 120_000
 
 type LocalOperatorDraft = {
   partyType: OperatorGuideType
@@ -92,59 +101,36 @@ const FIELD_IDS = {
   farmPhoto: 'op-reg-farm-photo',
 } as const
 
-const PARTY_TYPE_CHOICES: Array<{
-  value: OperatorGuideType
-  label: string
-  summary: string
-  description: string
-  icon: typeof Store
-}> = [
-  {
-    value: 'Household',
-    label: 'Hộ kinh doanh',
-    summary: '12 chữ số CCCD chủ hộ + Giấy ĐKHKD',
-    description: 'Theo Luật 108/2025/QH15 & Thông tư 90/2026/TT-BTC, Hộ kinh doanh dùng số CCCD 12 chữ số của chủ hộ làm mã số thuế, kèm số và ảnh Giấy chứng nhận đăng ký hộ kinh doanh.',
-    icon: Store,
-  },
-  {
-    value: 'Company',
-    label: 'Doanh nghiệp',
-    summary: '10 chữ số MST (trùng MSDN)',
-    description: 'Doanh nghiệp dùng mã số thuế 10 chữ số (trùng mã số doanh nghiệp — không cần nhập lặp lại) và Giấy chứng nhận đăng ký doanh nghiệp.',
-    icon: Building2,
-  },
-]
+const PARTY_TYPE_LABEL: Record<OperatorGuideType, string> = { Household: 'Hộ kinh doanh', Company: 'Doanh nghiệp' }
+
+/** 12 số là CCCD chủ hộ (hộ kinh doanh), 10 số là mã số doanh nghiệp (Luật 108/2025/QH15, Thông tư 90/2026/TT-BTC). */
+function partyTypeOfTaxCode(taxCode: string): OperatorGuideType | null {
+  const clean = taxCode.trim()
+  if (/^[0-9]{12}$/.test(clean)) return 'Household'
+  if (/^[0-9]{10}$/.test(clean)) return 'Company'
+  return null
+}
+
+function taxCodeError(taxCode: string, legalName: string): string | undefined {
+  const type = partyTypeOfTaxCode(taxCode)
+  if (!type) return 'Nhập 12 số CCCD của chủ hộ, hoặc 10 số mã số thuế của doanh nghiệp.'
+  // Hộ kinh doanh trước 2026 có mã số thuế 10 số; để lọt thì hồ sơ bị nhận nhầm thành doanh nghiệp.
+  if (type === 'Company' && /^\s*(hộ kinh doanh|hkd)(\s|$)/iu.test(legalName.normalize('NFC')))
+    return 'Hộ kinh doanh dùng 12 số CCCD của chủ hộ, không dùng mã số thuế 10 số cũ.'
+  return undefined
+}
 
 function normalizeOperatorPartyType(partyType: string | null | undefined): OperatorGuideType {
   return partyType === 'Company' ? 'Company' : 'Household'
 }
 
+/** API trả giấy tờ cũ trước; tờ đang dùng để xét duyệt là tờ tải lên sau cùng. */
+function latestCertificate(documents: PartyDocumentResponse[] | undefined) {
+  return documents?.filter((d) => d.docType === 'BusinessRegistration').at(-1) ?? null
+}
+
 function apiErrorCode(err: unknown): string | undefined {
   return axios.isAxiosError<ApiProblem>(err) ? err.response?.data?.code : undefined
-}
-
-function isPdf(file: File) {
-  return file.type === 'application/pdf' || file.name.toLowerCase().endsWith('.pdf')
-}
-
-function useObjectUrl(file: File | null) {
-  const [url, setUrl] = useState('')
-  useEffect(() => {
-    if (!file || isPdf(file)) {
-      setUrl('')
-      return
-    }
-    const next = URL.createObjectURL(file)
-    setUrl(next)
-    return () => URL.revokeObjectURL(next)
-  }, [file])
-  return url
-}
-
-function useObjectUrls(files: File[]) {
-  const urls = useMemo(() => files.map((file) => URL.createObjectURL(file)), [files])
-  useEffect(() => () => { urls.forEach((u) => URL.revokeObjectURL(u)) }, [urls])
-  return urls
 }
 
 function PartySummaryStrip({
@@ -219,6 +205,8 @@ function ApplicationForm({ app, party }: { app: OperatorResponse | null; party: 
   const [confirming, setConfirming] = useState(false)
   const [redirecting, setRedirecting] = useState(false)
   const [stepError, setStepError] = useState<string | null>(null)
+  const [processing, setProcessing] = useState({ cert: false, photos: false })
+  const [uploadProgress, setUploadProgress] = useState<{ done: number; total: number } | null>(null)
   const inFlightRef = useRef(false)
   const canEdit = !app || app.canEdit
   // Hồ sơ bị từ chối: chỉ mở các phần Admin góp ý. Không ghi phần nào thì mở hết.
@@ -228,17 +216,19 @@ function ApplicationForm({ app, party }: { app: OperatorResponse | null; party: 
   const canEditDocuments = sectionOpen('Documents')
   const canEditLocation = sectionOpen('Location')
   const canUploadFarmPhoto = sectionOpen('Photos') && (!app || app.memberRole === 'Owner')
+  // Loại hình đã nhận (partyType) chỉ đổi khi rời ô mã số thuế, để form không nhảy khi mới gõ tới số thứ 10 của CCCD.
+  const detectedType = partyTypeOfTaxCode(f.taxCode)
+  const submitType = canEditLegal ? detectedType ?? partyType : partyType
 
   const existingPhotos: OperatorFarmPhotoResponse[] = app?.farmPhotos ?? []
   const legacyOnlyPhoto = Boolean(app?.hasFarmPhoto && existingPhotos.length === 0)
-  const totalPhotoCount = existingPhotos.length + (legacyOnlyPhoto ? 1 : 0) + pendingPhotos.length
+  const savedPhotoCount = existingPhotos.length + (legacyOnlyPhoto ? 1 : 0)
+  const totalPhotoCount = savedPhotoCount + pendingPhotos.length
 
   const documents = useGet<PartyDocumentResponse[]>('/api/me/party/documents', undefined, {
     retry: false,
   })
-  const existingCert = documents.data?.find((d) => d.docType === 'BusinessRegistration') ?? null
-  const pendingPhotoUrls = useObjectUrls(pendingPhotos)
-  const businessCertPreview = useObjectUrl(businessCertFile)
+  const existingCert = latestCertificate(documents.data)
 
   const province = findVnProvince(provinces, address.provinceName)
   const addressReady = editedAddress
@@ -312,40 +302,41 @@ function ApplicationForm({ app, party }: { app: OperatorResponse | null; party: 
         ? (await http.put<OperatorResponse>('/api/operators/me', profile)).data
         : currentApp
 
-    if (!currentApp || !useAuthStore.getState().user?.roles.includes('OperatorMember')) {
-      await refreshSession().catch(() => {})
-    }
-
+    // Quyền tải tệp được kiểm tra theo CSDL, không theo JWT, nên làm mới phiên cùng lúc với tải tệp.
+    const sessionRefreshed = !currentApp || !useAuthStore.getState().user?.roles.includes('OperatorMember')
+      ? refreshSession().catch(() => {})
+      : undefined
     queryClient.setQueryData(['/api/operators/me', undefined], saved)
 
-    if (businessCert) {
+    const total = farmPhotos.length + (businessCert ? 1 : 0)
+    if (total > 0) setUploadProgress({ done: 0, total })
+    const failed: string[] = []
+    const upload = async (path: string, form: FormData, field: 'businessCert' | 'farmPhoto', name: string, onDone: () => void) => {
       try {
-        await http.post<PartyDocumentResponse>(
-          '/api/me/party/documents',
-          toFormData({ DocType: 'BusinessRegistration', Note: '', File: businessCert }),
-        )
-        setBusinessCertFile(null)
+        await http.post(path, form, { timeout: UPLOAD_TIMEOUT_MS })
+        onDone()
+        setUploadProgress((prev) => prev && { ...prev, done: prev.done + 1 })
       } catch (err) {
-        const docLabel = nextType === 'Company'
-          ? 'Giấy chứng nhận đăng ký doanh nghiệp'
-          : 'Giấy chứng nhận đăng ký hộ kinh doanh'
-        const msg = `${docLabel}: ${errorMessage(err)}`
-        setErrors((prev) => ({ ...prev, businessCert: msg }))
-        setStepError(msg)
+        const msg = `${name}: ${errorMessage(err)}`
+        failed.push(msg)
+        setErrors((prev) => ({ ...prev, [field]: msg }))
         throw err
       }
     }
-
-    for (const file of farmPhotos) {
-      try {
-        await http.post('/api/operators/me/farm-photos', toFormData({ File: file }))
-        setPendingPhotos((prev) => prev.filter((item) => item !== file))
-      } catch (err) {
-        const msg = `Ảnh dàn nuôi "${file.name}": ${errorMessage(err)}`
-        setErrors((prev) => ({ ...prev, farmPhoto: msg }))
-        setStepError(msg)
-        throw err
-      }
+    // Tệp nào lên được thì bỏ khỏi danh sách chờ, nên gửi lại chỉ tải đúng tệp lỗi.
+    const uploadErrors = await runUploads([
+      ...(businessCert
+        ? [() => upload('/api/me/party/documents', toFormData({ DocType: 'BusinessRegistration', Note: '', File: businessCert }),
+            'businessCert', 'Giấy chứng nhận đăng ký kinh doanh', () => setBusinessCertFile(null))]
+        : []),
+      ...farmPhotos.map((file) => () => upload('/api/operators/me/farm-photos', toFormData({ File: file }),
+        'farmPhoto', `Ảnh dàn nuôi "${file.name}"`, () => setPendingPhotos((prev) => prev.filter((item) => item !== file)))),
+    ], PARALLEL_UPLOADS)
+    setUploadProgress(null)
+    await sessionRefreshed
+    if (uploadErrors.length > 0) {
+      setStepError(failed.join(' '))
+      throw uploadErrors[0]
     }
 
     return saved
@@ -384,7 +375,6 @@ function ApplicationForm({ app, party }: { app: OperatorResponse | null; party: 
       if (goingToPortal) setRedirecting(true)
       setConfirming(false)
       queryClient.setQueryData(['/api/operators/me', undefined], submitted)
-      void queryClient.invalidateQueries()
       toast('Đã gửi hồ sơ xét duyệt.')
       if (goingToPortal) {
         navigate('/operator', { replace: true })
@@ -400,14 +390,6 @@ function ApplicationForm({ app, party }: { app: OperatorResponse | null; party: 
       void queryClient.invalidateQueries()
     },
   })
-
-  const taxCodeError = (val: string, targetType: OperatorGuideType = partyType) => {
-    const clean = val.trim()
-    if (targetType === 'Company') {
-      return /^[0-9]{10}$/.test(clean) ? undefined : 'Mã số thuế / mã số doanh nghiệp phải gồm đúng 10 chữ số.'
-    }
-    return /^[0-9]{12}$/.test(clean) ? undefined : 'Mã số thuế / số CCCD chủ hộ phải gồm đúng 12 chữ số.'
-  }
 
   const phoneError = (val: string) => {
     const clean = val.trim()
@@ -429,13 +411,12 @@ function ApplicationForm({ app, party }: { app: OperatorResponse | null; party: 
 
   const validateAll = (intent: 'draft' | 'submit'): { valid: boolean; firstErrorId?: string } => {
     const next: FormErrors = {}
-    if (!f.legalName.trim()) {
-      next.legalName = company ? 'Vui lòng nhập tên doanh nghiệp.' : 'Vui lòng nhập tên hộ kinh doanh.'
-    }
-    const taxErr = taxCodeError(f.taxCode)
+    if (!f.legalName.trim()) next.legalName = 'Vui lòng nhập tên trên giấy chứng nhận đăng ký.'
+    const taxErr = taxCodeError(f.taxCode, f.legalName)
     if (taxErr) next.taxCode = taxErr
-    if (!company && !f.businessRegNo.trim()) {
-      next.businessRegNo = 'Vui lòng nhập số Giấy chứng nhận đăng ký hộ kinh doanh.'
+    else setPartyType(submitType)
+    if (submitType === 'Household' && !f.businessRegNo.trim()) {
+      next.businessRegNo = 'Vui lòng nhập số giấy chứng nhận đăng ký kinh doanh.'
     }
     if (!f.representative.trim()) {
       next.representative = 'Vui lòng nhập họ tên người đại diện.'
@@ -462,9 +443,7 @@ function ApplicationForm({ app, party }: { app: OperatorResponse | null; party: 
         next.location = 'Vui lòng xác nhận ghim vị trí cơ sở nuôi trên bản đồ trước khi gửi xét duyệt.'
       }
       if (!existingCert && !businessCertFile) {
-        next.businessCert = company
-          ? 'Vui lòng tải Giấy chứng nhận đăng ký doanh nghiệp trước khi gửi xét duyệt.'
-          : 'Vui lòng tải Giấy chứng nhận đăng ký hộ kinh doanh trước khi gửi xét duyệt.'
+        next.businessCert = 'Vui lòng tải Giấy chứng nhận đăng ký kinh doanh trước khi gửi xét duyệt.'
       }
       if (totalPhotoCount === 0) {
         next.farmPhoto = 'Vui lòng tải ít nhất 1 ảnh dàn nuôi và hộp có số trước khi gửi xét duyệt.'
@@ -484,7 +463,7 @@ function ApplicationForm({ app, party }: { app: OperatorResponse | null; party: 
     const cleanTax = f.taxCode.trim()
     const legal = app && !canEditLegal
       ? { partyType: normalizeOperatorPartyType(party.partyType), legalName: app.legalName, taxCode: app.taxCode, businessRegNo: app.businessRegNo }
-      : { partyType, legalName: f.legalName.trim(), taxCode: cleanTax, businessRegNo: company ? cleanTax : f.businessRegNo.trim() }
+      : { partyType: submitType, legalName: f.legalName.trim(), taxCode: cleanTax, businessRegNo: submitType === 'Company' ? cleanTax : f.businessRegNo.trim() }
     const place = app && !canEditLocation
       ? { farmAddress: app.farmAddress, farmLatitude: app.farmLatitude, farmLongitude: app.farmLongitude }
       : {
@@ -496,7 +475,7 @@ function ApplicationForm({ app, party }: { app: OperatorResponse | null; party: 
   }
 
   const currentPayload = (): PersistPayload => ({
-    partyType,
+    partyType: submitType,
     profile: buildProfile(),
     representative: f.representative,
     phone: f.phone,
@@ -506,13 +485,14 @@ function ApplicationForm({ app, party }: { app: OperatorResponse | null; party: 
 
   const submitting = submitApplication.isPending || redirecting
   const busy = save.isPending || submitting || deletePhoto.isPending
+  const processingAny = processing.cert || processing.photos
 
   const handleSaveDraft = () => {
-    if (!canEdit || busy || inFlightRef.current) return
+    if (!canEdit || busy || processingAny || inFlightRef.current) return
     const { valid, firstErrorId } = validateAll('draft')
     if (!valid) {
       writeLocalDraft(party.partyId, {
-        partyType,
+        partyType: taxCodeError(f.taxCode, f.legalName) ? partyType : submitType,
         legalName: f.legalName,
         taxCode: f.taxCode,
         businessRegNo: f.businessRegNo,
@@ -530,7 +510,7 @@ function ApplicationForm({ app, party }: { app: OperatorResponse | null; party: 
 
   const handleSubmit = (e: FormEvent) => {
     e.preventDefault()
-    if (!canEdit || busy || inFlightRef.current) return
+    if (!canEdit || busy || processingAny || inFlightRef.current) return
     const { valid, firstErrorId } = validateAll('submit')
     if (!valid) {
       if (firstErrorId) scrollToField(firstErrorId)
@@ -547,24 +527,42 @@ function ApplicationForm({ app, party }: { app: OperatorResponse | null; party: 
     submitApplication.mutate(currentPayload())
   }
 
-  const handleSelectFarmPhotos = (files: FileList | null) => {
-    if (!files || files.length === 0) return
+  const addFarmPhotos = async (files: File[]) => {
     const remaining = MAX_FARM_PHOTOS - totalPhotoCount
-    if (remaining <= 0) {
-      setErrors((prev) => ({ ...prev, farmPhoto: `Chỉ được tải tối đa ${MAX_FARM_PHOTOS} ảnh cơ sở nuôi.` }))
-      return
-    }
-    const chosen = Array.from(files).slice(0, remaining)
-    const oversized = chosen.find((file) => file.size > 5 * 1024 * 1024)
-    if (oversized) {
-      setErrors((prev) => ({ ...prev, farmPhoto: `Ảnh "${oversized.name}" vượt quá 5 MB.` }))
-      return
-    }
-    if (files.length > remaining) {
-      toast(`Chỉ thêm được tối đa ${MAX_FARM_PHOTOS} ảnh cơ sở nuôi.`)
-    }
-    setPendingPhotos((prev) => [...prev, ...chosen])
+    if (files.length > remaining) toast(`Chỉ thêm được tối đa ${MAX_FARM_PHOTOS} ảnh cơ sở nuôi.`)
+    if (remaining <= 0) return
+    setProcessing((prev) => ({ ...prev, photos: true }))
     setErrors((prev) => ({ ...prev, farmPhoto: undefined }))
+    const oversized: string[] = []
+    // Lần lượt từng ảnh, xong tấm nào hiện tấm đó: giải mã nhiều ảnh 12 MP cùng lúc dễ làm điện thoại yếu hết bộ nhớ.
+    for (const file of files.slice(0, remaining)) {
+      const ready = await compressImage(file, FARM_PHOTO_EDGE)
+      if (ready.size > MAX_FILE_BYTES) oversized.push(ready.name)
+      else setPendingPhotos((prev) => [...prev, ready])
+    }
+    if (oversized.length > 0) setErrors((prev) => ({ ...prev, farmPhoto: `Ảnh vượt quá 5 MB: ${oversized.join(', ')}.` }))
+    setProcessing((prev) => ({ ...prev, photos: false }))
+  }
+
+  const pickBusinessCert = async ([selected]: File[]) => {
+    setProcessing((prev) => ({ ...prev, cert: true }))
+    const ready = isPdf(selected)
+      ? selected.type === 'application/pdf' ? selected : new File([selected], selected.name, { type: 'application/pdf' })
+      : await compressImage(selected, CERT_EDGE, 0.88)
+    const tooBig = ready.size > MAX_FILE_BYTES
+    if (!tooBig) setBusinessCertFile(ready)
+    setErrors((prev) => ({ ...prev, businessCert: tooBig ? `Tệp "${ready.name}" vượt quá 5 MB.` : undefined }))
+    setProcessing((prev) => ({ ...prev, cert: false }))
+  }
+
+  const certUpload = {
+    id: FIELD_IDS.businessCert,
+    accept: 'image/jpeg,image/png,image/webp,application/pdf,.jpg,.jpeg,.png,.webp,.pdf',
+    disabled: busy,
+    processing: processing.cert,
+    invalid: Boolean(errors.businessCert),
+    describedBy: 'op-reg-business-cert-description',
+    onFiles: (files: File[]) => void pickBusinessCert(files),
   }
 
   const mutationError = save.isError ? save.error : submitApplication.isError ? submitApplication.error : null
@@ -579,74 +577,21 @@ function ApplicationForm({ app, party }: { app: OperatorResponse | null; party: 
         noValidate
         onKeyDown={searchAddressOnEnter}
       >
-        <div className="op-field">
-          <span className="op-label" id="op-reg-party-type-label">Loại hình hộ nuôi</span>
-          <div className="op-party-types" role="radiogroup" aria-labelledby="op-reg-party-type-label">
-            {PARTY_TYPE_CHOICES.map((choice) => {
-              const selected = partyType === choice.value
-              const disabled = !canEditLegal || busy
-              const Icon = choice.icon
-              return (
-                <label
-                  key={choice.value}
-                  className={`op-party-types__card ${selected ? 'is-selected' : ''} ${disabled ? 'is-disabled' : ''}`}
-                >
-                  <input
-                    type="radio"
-                    name="operator-party-type"
-                    value={choice.value}
-                    checked={selected}
-                    aria-labelledby={`op-reg-type-${choice.value}-label`}
-                    disabled={disabled}
-                    onChange={() => {
-                      const nextType = choice.value
-                      setPartyType(nextType)
-                      setF((old) => ({
-                        ...old,
-                        taxCode: nextType === 'Company' ? old.taxCode.slice(0, 10) : old.taxCode,
-                      }))
-                      setErrors((prev) => ({
-                        ...prev,
-                        taxCode: undefined,
-                        businessRegNo: undefined,
-                        representative: undefined,
-                        businessCert: undefined,
-                        legalName: undefined,
-                      }))
-                    }}
-                  />
-                  <span className="op-party-types__card-body">
-                    <Icon size={20} className="op-party-types__card-icon" aria-hidden="true" />
-                    <span className="op-party-types__card-text">
-                      <span id={`op-reg-type-${choice.value}-label`} className="op-party-types__card-title">
-                        {choice.label}
-                        {selected && <Check size={15} aria-hidden="true" />}
-                      </span>
-                      <span className="op-party-types__card-sub">{choice.summary}</span>
-                    </span>
-                  </span>
-                </label>
-              )
-            })}
-          </div>
-          <span className="op-field__hint">{PARTY_TYPE_CHOICES.find((choice) => choice.value === partyType)?.description}</span>
-        </div>
-
         <div className="op-form__row">
           <Field
-            label={company ? 'Tên doanh nghiệp' : 'Tên hộ kinh doanh'}
+            label="Tên hộ kinh doanh / doanh nghiệp"
             required
             htmlFor={FIELD_IDS.legalName}
             error={errors.legalName ? <span role="alert">{errors.legalName}</span> : undefined}
             hint={canEdit
-              ? 'Nhập đúng tên pháp lý trên Giấy chứng nhận đăng ký. Tên chủ tài khoản nhận giải ngân phải khớp tên này (Thông tư 25/2025/TT-NHNN).'
+              ? 'Nhập đúng như trên giấy chứng nhận đăng ký.'
               : undefined}
             descriptionId="op-reg-legal-name-description"
           >
             <Input
               id={FIELD_IDS.legalName}
               value={f.legalName}
-              placeholder={company ? 'Ví dụ: Công ty TNHH Thủy sản Năm Căn' : 'Ví dụ: Hộ kinh doanh Trại cua Năm Căn'}
+              placeholder="Ví dụ: Hộ kinh doanh Trại cua Năm Căn"
               aria-invalid={Boolean(errors.legalName) || undefined}
               aria-describedby={errors.legalName || canEdit ? 'op-reg-legal-name-description' : undefined}
               maxLength={200}
@@ -660,36 +605,39 @@ function ApplicationForm({ app, party }: { app: OperatorResponse | null; party: 
           </Field>
 
           <Field
-            label={company ? 'Mã số thuế / Mã số doanh nghiệp (10 chữ số)' : 'Mã số thuế / Số CCCD chủ hộ (12 chữ số)'}
+            label="Mã số thuế hoặc số CCCD chủ hộ"
             required
             htmlFor={FIELD_IDS.taxCode}
             error={errors.taxCode ? <span role="alert">{errors.taxCode}</span> : undefined}
-            hint={
-              company
-                ? 'Mã số doanh nghiệp trùng với mã số thuế 10 chữ số — không cần nhập lặp lại.'
-                : 'Theo Luật 108/2025/QH15 & Thông tư 90/2026/TT-BTC, mã số thuế hộ kinh doanh là số CCCD 12 chữ số của chủ hộ. Được bảo mật, chỉ Quản trị viên xét duyệt được xem.'
-            }
+            hint={detectedType && detectedType === partyType ? (
+              <>
+                <span className="op-reg__type"><Check size={14} aria-hidden="true" />Loại hình: {PARTY_TYPE_LABEL[partyType]}</span>
+                {company && 'Nếu bạn là hộ kinh doanh, hãy nhập 12 số CCCD của chủ hộ.'}
+              </>
+            ) : 'Hộ kinh doanh nhập 12 số CCCD của chủ hộ. Doanh nghiệp nhập 10 số mã số thuế.'}
             descriptionId="op-reg-tax-code-description"
           >
             <Input
               id={FIELD_IDS.taxCode}
               value={f.taxCode}
-              placeholder={company ? 'Ví dụ: 2001240101' : 'Ví dụ: 096182000103'}
+              placeholder="Ví dụ: 096182000103"
               aria-invalid={Boolean(errors.taxCode) || undefined}
               aria-describedby="op-reg-tax-code-description"
-              maxLength={company ? 10 : 12}
+              maxLength={12}
               inputMode="numeric"
               disabled={!canEditLegal}
               onChange={(e) => {
-                const digitsOnly = e.target.value.replace(/\D/g, '').slice(0, company ? 10 : 12)
+                const digitsOnly = e.target.value.replace(/\D/g, '').slice(0, 12)
                 setF((old) => ({ ...old, taxCode: digitsOnly }))
-                if (errors.taxCode && !taxCodeError(digitsOnly)) {
+                if (partyTypeOfTaxCode(digitsOnly) === 'Household') setPartyType('Household')
+                if (errors.taxCode && !taxCodeError(digitsOnly, f.legalName)) {
                   setErrors((prev) => ({ ...prev, taxCode: undefined }))
                 }
               }}
               onBlur={() => {
                 if (!canEdit) return
-                const err = taxCodeError(f.taxCode)
+                const err = taxCodeError(f.taxCode, f.legalName)
+                if (!err) setPartyType(submitType)
                 setErrors((prev) => ({ ...prev, taxCode: err }))
               }}
             />
@@ -697,32 +645,32 @@ function ApplicationForm({ app, party }: { app: OperatorResponse | null; party: 
         </div>
 
         <div className="op-form__row">
-          {!company && (
-            <Field
-              label="Số Giấy chứng nhận đăng ký hộ kinh doanh"
-              required
-              htmlFor={FIELD_IDS.businessRegNo}
-              error={errors.businessRegNo ? <span role="alert">{errors.businessRegNo}</span> : undefined}
-              descriptionId="op-reg-business-reg-description"
-            >
-              <Input
-                id={FIELD_IDS.businessRegNo}
-                value={f.businessRegNo}
-                placeholder="Ví dụ: 61A8000214"
-                aria-invalid={Boolean(errors.businessRegNo) || undefined}
-                aria-describedby={errors.businessRegNo ? 'op-reg-business-reg-description' : undefined}
-                maxLength={30}
-                disabled={!canEditLegal}
-                onChange={(e) => {
-                  const val = e.target.value
-                  setF((old) => ({ ...old, businessRegNo: val }))
-                  if (errors.businessRegNo && val.trim()) setErrors((prev) => ({ ...prev, businessRegNo: undefined }))
-                }}
-              />
-            </Field>
-          )}
           <Field
-            label={company ? 'Người đại diện theo pháp luật' : 'Chủ hộ / Người đại diện'}
+            label="Số giấy chứng nhận đăng ký kinh doanh"
+            required
+            htmlFor={FIELD_IDS.businessRegNo}
+            error={errors.businessRegNo ? <span role="alert">{errors.businessRegNo}</span> : undefined}
+            hint={company ? 'Doanh nghiệp dùng chung mã số thuế, không cần nhập lại.' : 'Số ghi ở đầu giấy chứng nhận.'}
+            descriptionId="op-reg-business-reg-description"
+          >
+            <Input
+              id={FIELD_IDS.businessRegNo}
+              value={company ? f.taxCode : f.businessRegNo}
+              placeholder="Ví dụ: 61A8000214"
+              aria-invalid={Boolean(errors.businessRegNo) || undefined}
+              aria-describedby="op-reg-business-reg-description"
+              maxLength={30}
+              readOnly={company}
+              disabled={!canEditLegal}
+              onChange={(e) => {
+                const val = e.target.value
+                setF((old) => ({ ...old, businessRegNo: val }))
+                if (errors.businessRegNo && val.trim()) setErrors((prev) => ({ ...prev, businessRegNo: undefined }))
+              }}
+            />
+          </Field>
+          <Field
+            label="Chủ hộ / Người đại diện"
             required
             htmlFor={FIELD_IDS.representative}
             error={errors.representative ? <span role="alert">{errors.representative}</span> : undefined}
@@ -818,67 +766,40 @@ function ApplicationForm({ app, party }: { app: OperatorResponse | null; party: 
         )}
 
         <div className="op-reg__dossier">
-          <PartyVerificationGuide mode="operator" activeType={partyType} />
+          <PartyVerificationGuide type={partyType} />
 
           <Field
-            label={company ? 'Giấy chứng nhận đăng ký doanh nghiệp' : 'Giấy chứng nhận đăng ký hộ kinh doanh'}
+            label="Giấy chứng nhận đăng ký kinh doanh"
             required
             htmlFor={FIELD_IDS.businessCert}
             error={errors.businessCert ? <span role="alert">{errors.businessCert}</span> : undefined}
-            hint={
-              company
-                ? 'Ảnh chụp hoặc bản PDF Giấy chứng nhận đăng ký doanh nghiệp (tối đa 5 MB). Được mã hóa lưu trữ riêng tư, chỉ Quản trị viên xét duyệt được xem.'
-                : 'Ảnh chụp hoặc bản PDF Giấy chứng nhận đăng ký hộ kinh doanh (tối đa 5 MB). Được mã hóa lưu trữ riêng tư, chỉ Quản trị viên xét duyệt được xem.'
-            }
+            hint="Ảnh JPG, PNG, WebP hoặc PDF tối đa 5 MB. Ảnh lớn được tự thu nhỏ khi chọn."
             descriptionId="op-reg-business-cert-description"
           >
-            {existingCert && !businessCertFile && (
-              <div className="op-reg__uploaded">
-                <PartyDocumentFile document={existingCert} path={`/api/me/party/documents/${existingCert.documentId}/file`} />
-                <span className="op-field__hint">Đã tải giấy chứng nhận đăng ký.</span>
+            {businessCertFile ? (
+              <div className="op-reg__doc">
+                <LocalPreview file={businessCertFile} alt="Giấy chứng nhận đã chọn" />
+                <div className="op-reg__doc-bar">
+                  <span className="op-reg__doc-name"><b>{businessCertFile.name}</b><small>{formatFileSize(businessCertFile.size)} · chưa tải lên</small></span>
+                  <UploadZone {...certUpload} variant="button" icon={<FileUp size={16} aria-hidden="true" />} title="Thay tệp" />
+                  <OpBtn type="button" sm variant="ghost" disabled={busy} aria-label="Bỏ giấy chứng nhận đã chọn" onClick={() => setBusinessCertFile(null)}>
+                    <X size={16} aria-hidden="true" /> Bỏ
+                  </OpBtn>
+                </div>
               </div>
-            )}
-            {canEditDocuments && (
-              <label className={`op-photo ${businessCertFile ? 'has-file' : ''}`}>
-                <input
-                  id={FIELD_IDS.businessCert}
-                  type="file"
-                  accept="image/jpeg,image/png,image/webp,application/pdf,.jpg,.jpeg,.png,.webp,.pdf"
-                  aria-invalid={Boolean(errors.businessCert) || undefined}
-                  aria-describedby="op-reg-business-cert-description"
-                  disabled={busy}
-                  onChange={(event) => {
-                    const selected = event.currentTarget.files?.[0] ?? null
-                    if (selected) {
-                      const normalized = isPdf(selected) && selected.type !== 'application/pdf'
-                        ? new File([selected], selected.name, { type: 'application/pdf' })
-                        : selected
-                      setBusinessCertFile(normalized)
-                      setErrors((prev) => ({ ...prev, businessCert: undefined }))
-                    }
-                    event.currentTarget.value = ''
-                  }}
-                />
-                {businessCertPreview && businessCertFile ? (
-                  <>
-                    <img src={businessCertPreview} alt="Giấy chứng nhận ĐKKD đã chọn" />
-                    <span className="op-photo__bar"><span>{businessCertFile.name}</span><span>Bấm để thay tệp</span></span>
-                  </>
-                ) : businessCertFile ? (
-                  <span className="op-reg__file-preview">
-                    <FileText size={26} aria-hidden="true" />
-                    <b>{businessCertFile.name}</b>
-                    <small>Bấm để thay tệp</small>
-                  </span>
-                ) : (
-                  <>
-                    <FileUp size={24} aria-hidden="true" />
-                    <b>{existingCert ? 'Tải bản thay thế giấy chứng nhận ĐKKD' : 'Chọn ảnh hoặc PDF giấy chứng nhận ĐKKD'}</b>
-                    <small>JPG, PNG, WebP hoặc PDF · tối đa 5 MB</small>
-                  </>
-                )}
-              </label>
-            )}
+            ) : existingCert ? (
+              <div className="op-reg__doc">
+                <PartyDocumentFile document={existingCert} path={`/api/me/party/documents/${existingCert.documentId}/file`} />
+                <div className="op-reg__doc-bar">
+                  <span className="op-reg__doc-name"><b>Đã tải lên</b><small>{formatDateTime(existingCert.uploadedAt)}</small></span>
+                  {canEditDocuments && <UploadZone {...certUpload} variant="button" icon={<FileUp size={16} aria-hidden="true" />} title="Thay tệp" />}
+                </div>
+              </div>
+            ) : canEditDocuments ? (
+              <div>
+                <UploadZone {...certUpload} icon={<FileUp size={26} aria-hidden="true" />} title="Chọn ảnh hoặc PDF" note="Chụp đủ bốn góc giấy" />
+              </div>
+            ) : null}
           </Field>
         </div>
 
@@ -887,83 +808,68 @@ function ApplicationForm({ app, party }: { app: OperatorResponse | null; party: 
           required
           htmlFor={FIELD_IDS.farmPhoto}
           error={errors.farmPhoto ? <span role="alert">{errors.farmPhoto}</span> : undefined}
-          hint={`Tối thiểu 1 ảnh, tối đa ${MAX_FARM_PHOTOS} ảnh (nên có ảnh toàn cảnh dàn nuôi và ảnh cận cảnh số trên hộp). JPG, PNG hoặc WebP, tối đa 5 MB/ảnh.`}
+          hint="Nên có một ảnh toàn cảnh dàn nuôi và một ảnh chụp gần số trên hộp. Ảnh JPG, PNG hoặc WebP, ảnh lớn được tự thu nhỏ."
           descriptionId="op-reg-farm-photo-description"
         >
-          {totalPhotoCount > 0 && (
-            <div className="op-photo-grid">
-              {legacyOnlyPhoto && (
-                <div className="op-photo-grid__item">
-                  <AuthImage path="/api/operators/me/farm-photo" alt="Ảnh cơ sở nuôi đã gửi" />
-                </div>
-              )}
-              {existingPhotos.map((photo, index) => (
-                <div key={photo.photoId} className="op-photo-grid__item">
-                  <AuthImage path={`/api/operators/me/farm-photos/${photo.photoId}`} alt={`Ảnh cơ sở nuôi ${index + 1}`} />
-                  {canUploadFarmPhoto && (
-                    <button
-                      type="button"
-                      className="op-photo-grid__remove"
-                      aria-label={`Xóa ảnh ${index + 1}`}
-                      disabled={busy}
-                      onClick={() => deletePhoto.mutate(photo.photoId)}
-                    >
-                      <X size={16} aria-hidden="true" />
-                    </button>
-                  )}
-                </div>
-              ))}
-              {pendingPhotos.map((file, index) => (
-                <div key={`${file.name}-${file.size}-${index}`} className="op-photo-grid__item is-pending">
-                  <img src={pendingPhotoUrls[index]} alt={`Ảnh cơ sở nuôi chờ lưu ${index + 1}`} />
-                  <span className="op-photo-grid__tag">Chờ lưu</span>
-                  {canUploadFarmPhoto && (
-                    <button
-                      type="button"
-                      className="op-photo-grid__remove"
-                      aria-label={`Bỏ ảnh ${file.name}`}
-                      disabled={busy}
-                      onClick={() => setPendingPhotos((prev) => prev.filter((_, i) => i !== index))}
-                    >
-                      <X size={16} aria-hidden="true" />
-                    </button>
-                  )}
-                </div>
-              ))}
-            </div>
-          )}
-
-          {canUploadFarmPhoto && totalPhotoCount < MAX_FARM_PHOTOS && (
-            <label className="op-photo">
-              <input
+          <div className={totalPhotoCount > 0 ? 'op-photo-grid' : undefined}>
+            {legacyOnlyPhoto && (
+              <div className="op-photo-grid__item">
+                <AuthImage path="/api/operators/me/farm-photo" alt="Ảnh cơ sở nuôi đã gửi" />
+              </div>
+            )}
+            {existingPhotos.map((photo, index) => (
+              <div key={photo.photoId} className="op-photo-grid__item">
+                <AuthImage path={`/api/operators/me/farm-photos/${photo.photoId}`} alt={`Ảnh cơ sở nuôi ${index + 1}`} />
+                {canUploadFarmPhoto && (
+                  <button
+                    type="button"
+                    className="op-photo-grid__remove"
+                    aria-label={`Xóa ảnh ${index + 1}`}
+                    disabled={busy}
+                    onClick={() => deletePhoto.mutate(photo.photoId)}
+                  >
+                    <X size={16} aria-hidden="true" />
+                  </button>
+                )}
+              </div>
+            ))}
+            {pendingPhotos.map((file, index) => (
+              <div key={`${file.name}-${file.size}-${index}`} className="op-photo-grid__item">
+                <LocalPreview file={file} alt={`Ảnh cơ sở nuôi chờ lưu ${index + 1}`} />
+                <span className="op-photo-grid__tag">Chờ lưu</span>
+                <button
+                  type="button"
+                  className="op-photo-grid__remove"
+                  aria-label={`Bỏ ảnh ${file.name}`}
+                  disabled={busy}
+                  onClick={() => setPendingPhotos((prev) => prev.filter((item) => item !== file))}
+                >
+                  <X size={16} aria-hidden="true" />
+                </button>
+              </div>
+            ))}
+            {canUploadFarmPhoto && totalPhotoCount < MAX_FARM_PHOTOS && (
+              <UploadZone
                 id={FIELD_IDS.farmPhoto}
-                type="file"
-                multiple
+                variant={totalPhotoCount > 0 ? 'tile' : 'zone'}
+                icon={<Camera size={26} aria-hidden="true" />}
+                title={totalPhotoCount > 0 ? 'Thêm ảnh' : 'Chụp hoặc chọn ảnh'}
+                note={totalPhotoCount > 0 ? undefined : `Từ 1 đến ${MAX_FARM_PHOTOS} ảnh, chọn nhiều ảnh cùng lúc được`}
                 accept="image/jpeg,image/png,image/webp"
-                aria-invalid={Boolean(errors.farmPhoto) || undefined}
-                aria-describedby="op-reg-farm-photo-description"
+                multiple
                 disabled={busy}
-                onChange={(event) => {
-                  handleSelectFarmPhotos(event.currentTarget.files)
-                  event.currentTarget.value = ''
-                }}
+                processing={processing.photos}
+                invalid={Boolean(errors.farmPhoto)}
+                describedBy="op-reg-farm-photo-description"
+                onFiles={(files) => void addFarmPhotos(files)}
               />
-              <Camera size={24} aria-hidden="true" />
-              <b>{totalPhotoCount > 0 ? 'Thêm ảnh dàn nuôi và hộp có số' : 'Chụp hoặc chọn ảnh dàn nuôi và hộp có số'}</b>
-              <small>Chọn nhiều ảnh cùng lúc · tối đa {MAX_FARM_PHOTOS} ảnh · mỗi ảnh tối đa 5 MB</small>
-            </label>
-          )}
+            )}
+          </div>
         </Field>
 
         <OpNote tone="info">
-          <span className="op-inline">
-            <Landmark size={16} aria-hidden="true" />
-            <span>
-              <b>Lưu ý tài khoản nhận giải ngân (Thông tư 25/2025/TT-NHNN):</b> Sau khi hồ sơ được duyệt,
-              tên chủ tài khoản ngân hàng nhận tiền bắt buộc phải khớp đúng tên pháp lý của{' '}
-              <b>{company ? 'Doanh nghiệp' : 'Hộ kinh doanh'}</b> đã đăng ký ở trên (không dùng tên cá nhân khác).
-            </span>
-          </span>
+          <b>Tài khoản nhận giải ngân:</b> sau khi hồ sơ được duyệt, tên chủ tài khoản ngân hàng phải khớp đúng tên trên
+          giấy chứng nhận, không dùng tên cá nhân khác (Thông tư 25/2025/TT-NHNN).
         </OpNote>
 
         <p className="op-reg__subnote">
@@ -980,14 +886,15 @@ function ApplicationForm({ app, party }: { app: OperatorResponse | null; party: 
 
         {canEdit && (
           <div className="op-formfoot">
-            <OpBtn type="button" variant="ghost" disabled={busy} onClick={handleSaveDraft}>
+            {processingAny && <span className="op-inline op-field__hint" role="status"><span className="op-spin op-spin--btn" aria-hidden="true" /> Đang xử lý ảnh…</span>}
+            <OpBtn type="button" variant="ghost" disabled={busy || processingAny} onClick={handleSaveDraft}>
               {save.isPending ? (
                 <><span className="op-spin op-spin--btn" aria-hidden="true" /> Đang lưu…</>
               ) : (
                 'Lưu nháp'
               )}
             </OpBtn>
-            <OpBtn type="submit" variant="primary" disabled={busy}>
+            <OpBtn type="submit" variant="primary" disabled={busy || processingAny}>
               {submitting ? (
                 <><span className="op-spin op-spin--btn" aria-hidden="true" /> Đang gửi hồ sơ…</>
               ) : (
@@ -1008,6 +915,7 @@ function ApplicationForm({ app, party }: { app: OperatorResponse | null; party: 
           onConfirm={handleConfirmSubmit}
           onClose={() => { if (!submitApplication.isPending) setConfirming(false) }}
         >
+          <p>Loại hình: <b>{PARTY_TYPE_LABEL[submitType]}</b></p>
           <p className="rd-muted">
             Hồ sơ khoá lại cho tới khi Admin có kết quả. Sau khi gửi, bạn sẽ được chuyển vào Cổng người nuôi để theo dõi tiến trình xét duyệt.
           </p>
@@ -1015,7 +923,7 @@ function ApplicationForm({ app, party }: { app: OperatorResponse | null; party: 
             <OpNote tone="info">
               <span className="op-inline" role="status" aria-live="polite">
                 <span className="op-spin op-spin--btn" aria-hidden="true" />
-                <span>Đang tải giấy tờ, ảnh cơ sở nuôi và gửi hồ sơ xét duyệt…</span>
+                <span>{uploadProgress ? `Đang tải tệp lên (${uploadProgress.done}/${uploadProgress.total})…` : 'Đang gửi hồ sơ xét duyệt…'}</span>
               </span>
             </OpNote>
           )}
@@ -1031,7 +939,7 @@ function OperatorReadOnlyDossier({ app, party }: { app: OperatorResponse; party:
   const documents = useGet<PartyDocumentResponse[]>('/api/me/party/documents', undefined, {
     retry: false,
   })
-  const cert = documents.data?.find((d) => d.docType === 'BusinessRegistration') ?? null
+  const cert = latestCertificate(documents.data)
   const photos = app.farmPhotos ?? []
   const legacyOnlyPhoto = Boolean(app.hasFarmPhoto && photos.length === 0)
   const photoCount = photos.length + (legacyOnlyPhoto ? 1 : 0)
@@ -1085,9 +993,11 @@ function OperatorReadOnlyDossier({ app, party }: { app: OperatorResponse; party:
       />
 
       {cert && (
-        <div className="op-reg__uploaded">
+        <div className="op-field">
           <span className="op-label">{company ? 'Giấy chứng nhận đăng ký doanh nghiệp' : 'Giấy chứng nhận đăng ký hộ kinh doanh'}</span>
-          <PartyDocumentFile document={cert} path={`/api/me/party/documents/${cert.documentId}/file`} />
+          <div className="op-reg__doc">
+            <PartyDocumentFile document={cert} path={`/api/me/party/documents/${cert.documentId}/file`} />
+          </div>
           <span className="op-field__hint">Lưu trữ bảo mật nội bộ, chỉ chủ hồ sơ và Quản trị viên xét duyệt được xem.</span>
         </div>
       )}

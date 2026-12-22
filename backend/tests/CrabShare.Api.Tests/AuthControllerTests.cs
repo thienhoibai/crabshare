@@ -85,33 +85,15 @@ public class AuthControllerTests(WebApplicationFactory<Program> factory) : IClas
         Assert.True(isValid, string.Join("; ", results.Select(r => r.ErrorMessage)));
     }
 
-    [Fact]
-    public async Task Google_login_thieu_token_hoac_sai_vai_tro_tra_ve_400()
+    [Theory]
+    [InlineData("/api/auth/google")]
+    [InlineData("/api/auth/google/complete")]
+    public async Task Api_dang_nhap_Google_da_go_bo_tra_ve_404(string path)
     {
         using var client = Client();
-        var emptyToken = await client.PostAsJsonAsync("/api/auth/google", new { idToken = "" });
-        Assert.Equal(HttpStatusCode.BadRequest, emptyToken.StatusCode);
+        var response = await client.PostAsJsonAsync(path, new { idToken = "any-token", pendingToken = "any-token", role = "Customer" });
 
-        var badRole = await client.PostAsJsonAsync("/api/auth/google", new { idToken = "abc", role = "PlatformAdmin" });
-        Assert.Equal(HttpStatusCode.BadRequest, badRole.StatusCode);
-
-        var missingRoleOnComplete = await client.PostAsJsonAsync("/api/auth/google/complete", new { pendingToken = "abc" });
-        Assert.Equal(HttpStatusCode.BadRequest, missingRoleOnComplete.StatusCode);
-
-        var invalidCompleteToken = await client.PostAsJsonAsync("/api/auth/google/complete", new { pendingToken = "forged.token", role = "Investor" });
-        Assert.Equal(HttpStatusCode.Unauthorized, invalidCompleteToken.StatusCode);
-        var problem = await invalidCompleteToken.Content.ReadFromJsonAsync<JsonElement>();
-        Assert.Equal("auth.invalid_pending_google_token", problem.GetProperty("code").GetString());
-    }
-
-    [Fact]
-    public async Task Google_login_chua_cau_hinh_client_id_tra_ve_503()
-    {
-        var response = await Client().PostAsJsonAsync("/api/auth/google", new { idToken = "any-token" });
-
-        Assert.Equal(HttpStatusCode.ServiceUnavailable, response.StatusCode);
-        var problem = await response.Content.ReadFromJsonAsync<JsonElement>();
-        Assert.Equal("auth.google_unconfigured", problem.GetProperty("code").GetString());
+        Assert.Equal(HttpStatusCode.NotFound, response.StatusCode);
     }
 
     [Fact]

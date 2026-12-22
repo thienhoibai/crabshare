@@ -7,7 +7,7 @@ import { useEffect, useState } from 'react'
 import { Link, Navigate, useLocation, useParams } from 'react-router'
 import { QRCodeSVG } from 'qrcode.react'
 import { ArrowLeft } from '../../shared/ui/icons'
-import type { CancelPreorderRequest, ExploreBatchResponse, PreorderResponse, SplitTranchesRequest } from '../../shared/api/api.gen'
+import type { CancelPreorderRequest, ExploreBatchResponse, PreorderResponse, ShortageResponseDto, SplitTranchesRequest } from '../../shared/api/api.gen'
 import {
   Field, Money, OpAside, OpBack, OpBadge, OpBtn, OpConfirm, OpError, OpFacts, OpFlow, OpHeading, OpKv, OpLoading, OpNote, OpPanel, OpSkeleton, OpTable, OpTabs, PageTransition, StatusBadge, TextArea,
   formatDate, formatDateTime, formatVnd, useGet, useSend, type Fact, type FlowStep, type TabItem,
@@ -70,6 +70,43 @@ function ReplacementOptions({ tranche: t, orderNo }: { tranche: PreorderResponse
   </div>
 }
 
+function ShortageAlertCard({ orderNo, shortage: s, onDone }: { orderNo: string; shortage: ShortageResponseDto; onDone: () => void }) {
+  const respond = useSend<ShortageResponseDto, { action: 'AcceptPartial' | 'Cancel'; version: number; note?: string; idempotencyKey?: string }>(
+    'post',
+    `/api/preorders/${encodeURIComponent(orderNo)}/shortages/${s.shortageId}/respond`,
+    {
+      success: (res) => res.status === 'AcceptedPartial'
+        ? `Đã xác nhận nhận ${res.allocatedCrabs} con đúng size. Hoàn cọc phần thiếu: ${formatVnd(res.refundAmount)}.`
+        : `Đã huỷ dòng bị thiếu. Hoàn cọc: ${formatVnd(res.refundAmount)}.`,
+      onSuccess: onDone,
+    },
+  )
+  const pending = s.status === 'Pending'
+  return (
+    <OpPanel accent={pending} title={pending ? `Thiếu size sau QC — Đợt ${s.trancheSeq} (${s.specName})` : `Kết quả xử lý thiếu size — Đợt ${s.trancheSeq}`}>
+      <p>
+        {pending
+          ? <>Đặt <b>{s.orderedCrabs} con</b>, hiện chỉ có <b>{s.allocatedCrabs} con</b> đúng size (thiếu <b>{s.missingCrabs} con</b>). Hạn phản hồi 24 giờ: <b>{formatDateTime(s.expiresAt)}</b>.</>
+          : s.status === 'AutoCancelledZero'
+            ? <>Không còn con đúng size sau QC (0/{s.orderedCrabs} con). Hệ thống đã tự huỷ dòng và lập hoàn cọc <b>{formatVnd(s.refundAmount)}</b>.</>
+            : s.status === 'AcceptedPartial'
+              ? <>Bạn đã nhận <b>{s.allocatedCrabs}/{s.orderedCrabs} con</b> đúng size. Tiền cọc hoàn: <b>{formatVnd(s.refundAmount)}</b>.</>
+              : <>Dòng bị thiếu đã đóng ({s.status}). Tiền cọc hoàn: <b>{formatVnd(s.refundAmount)}</b>.</>}
+      </p>
+      {pending && (
+        <div className="op-inline" style={{ marginTop: 8 }}>
+          <OpBtn sm disabled={respond.isPending} onClick={() => respond.mutate({ action: 'AcceptPartial', version: s.version, idempotencyKey: `web-${s.shortageId}-v${s.version}-accept` })}>
+            Nhận {s.allocatedCrabs} con (hoàn ~{formatVnd(s.estimatedRefundAccept)})
+          </OpBtn>
+          <OpBtn sm variant="ghost" disabled={respond.isPending} onClick={() => respond.mutate({ action: 'Cancel', version: s.version, idempotencyKey: `web-${s.shortageId}-v${s.version}-cancel` })}>
+            Huỷ dòng (hoàn ~{formatVnd(s.estimatedRefundCancel)})
+          </OpBtn>
+        </div>
+      )}
+    </OpPanel>
+  )
+}
+
 function ScheduleDecision({ tranche: t, orderNo }: { tranche: PreorderResponse['tranches'][number]; orderNo: string }) {
   const reply = useSend<void, { accept: boolean; version: string }>('post', `/api/delivery-tranches/${t.trancheId}/schedule/reply`, { success: 'Đã ghi nhận lựa chọn lịch giao.' })
   if (!t.proposedAt || !t.scheduleVersion) return t.scheduleRefund != null ? <div>
@@ -96,6 +133,7 @@ export default function OrderDetailPage() {
     ? `${cancellationClosed ? 'Đã hết hạn huỷ' : 'Có thể huỷ trước'} ${formatDateTime(order.data.cancellationClosesAt)} · ${order.data.status === 'Deposited' ? '12 giờ trước khi Lô đóng gọi vốn, vì Lô cần đơn này để đủ tỷ lệ bao tiêu' : '12 giờ trước chuyến xuất sớm nhất'}.` : ''
   const investor = useAuthStore((s) => !!s.user?.roles.includes('Investor'))
   const deliveries = useOrderDeliveries(orderNo)
+  const shortages = useGet<ShortageResponseDto[]>(`${path}/shortages`, undefined, { retry: false })
   const batch = useGet<ExploreBatchResponse>(order.data ? `/api/batches/${encodeURIComponent(order.data.batchCode)}` : null, undefined, { retry: false })
 
   const [picked, setPicked] = useState<Tab | null>(null)
@@ -190,6 +228,9 @@ export default function OrderDetailPage() {
       {d?.batchHasNoStock && (o.status === 'Confirmed' || o.status === 'Delivering') && (
         <OpNote tone="info">Trại hết cua để giao. Trại xử lý xong các đợt thì phần cọc chưa dùng được hoàn lại.</OpNote>
       )}
+      {(shortages.data ?? []).map((s) => (
+        <ShortageAlertCard key={s.shortageId} orderNo={o.orderNo} shortage={s} onDone={() => { void shortages.refetch(); void order.refetch(); void deliveries.refetch() }} />
+      ))}
       {o.outsideRadius && (
         <OpNote tone="danger">
           <b>Đơn giao xa ({o.deliveryDistanceKm !== null ? fmtKm(o.deliveryDistanceKm) : ''}):</b>{' '}

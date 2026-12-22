@@ -25,23 +25,25 @@ import {
 } from './rasBatchModel.ts'
 
 describe('rasBatchModel', () => {
-  it('exposes 4 input weight brackets and resolves nearest bracket safely for legacy weights', () => {
+  it('exposes 4 input weight brackets and resolves nearest/legacy brackets safely', () => {
     assert.deepEqual(
       INPUT_WEIGHT_BRACKETS.map((b) => [b.id, b.label, b.midpointG]),
       [
         ['150-200', '150 – 200g', 175],
         ['200-250', '200 – 250g', 225],
-        ['250-350', '250 – 350g', 300],
-        ['350-450', '350 – 450g', 400],
+        ['250-300', '250 – 300g', 275],
+        ['300-350', '300 – 350g', 325],
       ],
     )
     assert.equal(DEFAULT_INPUT_WEIGHT_BRACKET_ID, '200-250')
-    assert.equal(inputWeightBracketById('250-350').midpointG, 300)
+    assert.equal(inputWeightBracketById('250-300').midpointG, 275)
+    assert.equal(inputWeightBracketById('250-350').id, '250-300')
+    assert.equal(inputWeightBracketById('350-450').id, '300-350')
     assert.equal(inputWeightBracketById('unknown').id, '200-250')
     assert.equal(nearestInputWeightBracket(160).id, '150-200')
     assert.equal(nearestInputWeightBracket(250).id, '200-250')
-    assert.equal(nearestInputWeightBracket(330).id, '250-350')
-    assert.equal(nearestInputWeightBracket(420).id, '350-450')
+    assert.equal(nearestInputWeightBracket(290).id, '250-300')
+    assert.equal(nearestInputWeightBracket(340).id, '300-350')
     assert.equal(nearestInputWeightBracket(null).id, '200-250')
     assert.equal(nearestInputWeightBracket(0).id, '200-250')
   })
@@ -117,21 +119,21 @@ describe('rasBatchModel', () => {
     assert.equal(minViableCrabsFor(1), 1)
     assert.equal(minViableCrabsFor(0), 0)
 
-    const b350 = inputWeightBracketById('350-450', 'FatteningMudCrab')
+    const b300 = inputWeightBracketById('300-350', 'FatteningMudCrab')
     assert.equal(
-      assessOutputSizeForInput({ sizeCode: 'M', weightFromG: 200, weightToG: 300, weightBoundary: 'LowerInclusive' }, b350).status,
+      assessOutputSizeForInput({ sizeCode: 'M', weightFromG: 250, weightToG: 300, weightBoundary: 'LowerInclusive' }, b300).status,
       'blocked_smaller',
     )
     assert.equal(
-      assessOutputSizeForInput({ sizeCode: 'L', weightFromG: 300, weightToG: 350, weightBoundary: 'LowerInclusive' }, b350).status,
-      'blocked_smaller',
+      assessOutputSizeForInput({ sizeCode: 'L', weightFromG: 300, weightToG: 350, weightBoundary: 'LowerInclusive' }, b300).status,
+      'plausible',
     )
     assert.equal(
-      assessOutputSizeForInput({ sizeCode: 'XL', weightFromG: 350, weightToG: 400, weightBoundary: 'LowerInclusive' }, b350).status,
-      'warn_borderline_low',
+      assessOutputSizeForInput({ sizeCode: 'XL', weightFromG: 350, weightToG: 400, weightBoundary: 'LowerInclusive' }, b300).status,
+      'plausible',
     )
     assert.equal(
-      assessOutputSizeForInput({ sizeCode: 'XXL', weightFromG: 400, weightToG: null, weightBoundary: 'LowerInclusive' }, b350).status,
+      assessOutputSizeForInput({ sizeCode: 'XXL', weightFromG: 400, weightToG: null, weightBoundary: 'LowerInclusive' }, b300).status,
       'plausible',
     )
 
@@ -145,10 +147,10 @@ describe('rasBatchModel', () => {
       'warn_high_jump',
     )
 
-    const b250 = inputWeightBracketById('250-350', 'FatteningMudCrab')
+    const b250 = inputWeightBracketById('250-300', 'FatteningMudCrab')
     assert.equal(
-      assessOutputSizeForInput({ sizeCode: 'M', weightFromG: 200, weightToG: 300, weightBoundary: 'LowerInclusive' }, b250).status,
-      'warn_borderline_low',
+      assessOutputSizeForInput({ sizeCode: 'M', weightFromG: 250, weightToG: 300, weightBoundary: 'LowerInclusive' }, b250).status,
+      'plausible',
     )
     assert.equal(
       assessOutputSizeForInput({ sizeCode: 'M', weightFromG: 200, weightToG: 250, weightBoundary: 'LowerInclusive' }, b250).status,
@@ -162,7 +164,7 @@ describe('rasBatchModel', () => {
     assert.ok(validateFundingDeadlineDate('', '2026-12-16'))
     assert.ok(validateFundingDeadlineDate('2026-12-16', '2026-12-16'))
     assert.ok(validateFundingDeadlineDate('2026-12-15', '2026-12-16'))
-    assert.equal(validateFundingDeadlineDate('2026-12-17', '2026-12-16'), undefined)
+    assert.equal(validateFundingDeadlineDate(addDaysIso('2026-12-16', 7), '2026-12-16'), undefined)
     assert.equal(validateFundingDeadlineDate(addDaysIso('2026-12-16', MAX_FUNDING_WINDOW_DAYS), '2026-12-16'), undefined)
     assert.ok(validateFundingDeadlineDate(addDaysIso('2026-12-16', MAX_FUNDING_WINDOW_DAYS + 1), '2026-12-16'))
   })

@@ -47,7 +47,7 @@ public sealed class ParameterAdminService(AppDbContext db, ICurrentUser me, Time
                 throw new BusinessRuleException("parameter.unknown_key", "Không có tham số này.");
             if (req.Key == ParamKeys.FeedPctDefaultPerDay && (req.Value < known.Min || req.Value > known.Max))
                 throw new BusinessRuleException("parameter.out_of_range",
-                    $"Mức {req.Value:0.##}% nằm ngoài khoảng {known.Min:0.##}–{known.Max:0.##}% theo tài liệu FAO và Đại học Cần Thơ.");
+                    $"Mức {req.Value:0.##}% nằm ngoài khoảng {known.Min:0.##}–{known.Max:0.##}% theo tài liệu nuôi cua RAS và FAO/Đại học Cần Thơ.");
             if (req.Value < known.Min || req.Value > known.Max)
                 throw new BusinessRuleException("parameter.out_of_range", $"Giá trị phải từ {known.Min} tới {known.Max}.");
             if (ParamKeys.IntegerOnlyKeys.Contains(req.Key) && decimal.Truncate(req.Value) != req.Value)

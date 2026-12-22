@@ -2,7 +2,8 @@
    - ProfileHero: thẻ định danh đầu trang (avatar chữ viết tắt, tên, vai trò, mã đối tác, hành động).
    - AccountInfoPanel & SecuritySessionsPanel: hai khối tài khoản & bảo mật tách riêng cho Layout Mode A (4 trụ cột).
    - AccountSecuritySection: gộp hai khối trên cho tab Tài khoản & bảo mật của Nhà đầu tư (hỗ trợ fetchProfile lười).
-   - AccountEditModal & ChangePasswordModal: hộp thoại gọn không gọi GET /api/auth/profile khi mở trang.
+   - AccountEditModal & ChangePasswordModal: hộp thoại gọn không gọi GET /api/auth/profile khi mở trang;
+     ChangePasswordModal chỉ gọi lúc mở hộp để biết tài khoản đã có mật khẩu chưa.
    - PortalRoleSwitcher: danh sách cổng theo vai trò đang có và lối đăng ký làm người nuôi. */
 import { useState, type FormEvent, type ReactNode } from 'react'
 import { useQueryClient } from '@tanstack/react-query'
@@ -126,14 +127,10 @@ export function AccountEditModal({
   )
 }
 
-export function ChangePasswordModal({
-  hasPassword = true,
-  onClose,
-}: {
-  hasPassword?: boolean
-  onClose: () => void
-}) {
+export function ChangePasswordModal({ onClose }: { onClose: () => void }) {
   const queryClient = useQueryClient()
+  const profile = useGet<AccountProfileResponse>('/api/auth/profile')
+  const hasPassword = profile.data?.hasPassword ?? true
   const [currentPassword, setCurrentPassword] = useState('')
   const [newPassword, setNewPassword] = useState('')
   const [confirmPassword, setConfirmPassword] = useState('')
@@ -158,42 +155,46 @@ export function ChangePasswordModal({
       confirmLabel={hasPassword ? 'Cập nhật mật khẩu' : 'Lưu mật khẩu'}
       pending={save.isPending}
       error={save.error}
-      disabled={invalid}
+      disabled={profile.isPending || invalid}
       onClose={onClose}
       onConfirm={() => save.mutate({
         currentPassword: hasPassword ? currentPassword : null,
         newPassword,
       })}
     >
-      {hasPassword && (
-        <Field label="Mật khẩu hiện tại" required>
-          <PasswordInput
-            id="modal-current-password"
-            value={currentPassword}
-            autoComplete="current-password"
-            placeholder="Nhập mật khẩu hiện tại"
-            onChange={(e) => setCurrentPassword(e.target.value)}
-          />
-        </Field>
+      {profile.isPending ? <OpLoading /> : (
+        <>
+          {hasPassword && (
+            <Field label="Mật khẩu hiện tại" required>
+              <PasswordInput
+                id="modal-current-password"
+                value={currentPassword}
+                autoComplete="current-password"
+                placeholder="Nhập mật khẩu hiện tại"
+                onChange={(e) => setCurrentPassword(e.target.value)}
+              />
+            </Field>
+          )}
+          <Field label="Mật khẩu mới" required error={tooShort ? 'Mật khẩu mới cần ít nhất 8 ký tự.' : undefined} hint="Tối thiểu 8 ký tự.">
+            <PasswordInput
+              id="modal-new-password"
+              value={newPassword}
+              autoComplete="new-password"
+              placeholder="Nhập mật khẩu mới"
+              onChange={(e) => setNewPassword(e.target.value)}
+            />
+          </Field>
+          <Field label="Nhập lại mật khẩu mới" required error={mismatch ? 'Mật khẩu xác nhận chưa khớp.' : undefined}>
+            <PasswordInput
+              id="modal-confirm-password"
+              value={confirmPassword}
+              autoComplete="new-password"
+              placeholder="Nhập lại mật khẩu mới"
+              onChange={(e) => setConfirmPassword(e.target.value)}
+            />
+          </Field>
+        </>
       )}
-      <Field label="Mật khẩu mới" required error={tooShort ? 'Mật khẩu mới cần ít nhất 8 ký tự.' : undefined} hint="Tối thiểu 8 ký tự.">
-        <PasswordInput
-          id="modal-new-password"
-          value={newPassword}
-          autoComplete="new-password"
-          placeholder="Nhập mật khẩu mới"
-          onChange={(e) => setNewPassword(e.target.value)}
-        />
-      </Field>
-      <Field label="Nhập lại mật khẩu mới" required error={mismatch ? 'Mật khẩu xác nhận chưa khớp.' : undefined}>
-        <PasswordInput
-          id="modal-confirm-password"
-          value={confirmPassword}
-          autoComplete="new-password"
-          placeholder="Nhập lại mật khẩu mới"
-          onChange={(e) => setConfirmPassword(e.target.value)}
-        />
-      </Field>
     </OpConfirm>
   )
 }
@@ -216,7 +217,6 @@ export function AccountInfoPanel({
   const email = profile?.email ?? user?.email ?? ''
   const phone = profile?.phone ?? user?.phone ?? fallbackPhone ?? null
   const status = profile?.status ?? user?.status ?? 'Active'
-  const googleLinked = profile?.googleLinked ?? false
 
   return (
     <>
@@ -236,11 +236,6 @@ export function AccountInfoPanel({
           ...(profile?.createdAt ? [{ label: 'Ngày tạo tài khoản', value: formatDateTime(profile.createdAt) }] : []),
           ...(profile?.lastLoginAt ? [{ label: 'Đăng nhập gần nhất', value: formatDateTime(profile.lastLoginAt) }] : []),
         ]} />
-        {googleLinked && (
-          <div className="op-inline">
-            <OpBadge tone="info">Đã liên kết đăng nhập Google</OpBadge>
-          </div>
-        )}
         {note}
       </OpPanel>
 
@@ -300,7 +295,7 @@ export function SecuritySessionsPanel({
       title={hasPassword ? 'Mật khẩu và bảo mật phiên' : 'Thiết lập mật khẩu đăng nhập'}
       lead={hasPassword
         ? 'Đổi mật khẩu sẽ tự động thu hồi mọi phiên đăng nhập cũ trên thiết bị khác và giữ nguyên phiên hiện tại của bạn.'
-        : 'Tài khoản này đang đăng nhập bằng Google. Bạn có thể thiết lập thêm mật khẩu để đăng nhập trực tiếp bằng email.'}
+        : 'Tài khoản này chưa có mật khẩu. Hãy thiết lập mật khẩu để đăng nhập bằng email.'}
     >
       <form className="op-form" onSubmit={submitPassword}>
         {hasPassword && (
