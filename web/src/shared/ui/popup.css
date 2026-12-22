@@ -1,0 +1,60 @@
+/* Kiểu chung của mọi lớp nổi: hộp thoại, menu tài khoản, danh sách chọn, lịch, thông báo góc màn hình, thẻ chờ tải trang.
+   Hộp thoại và thông báo nằm ngoài khung trang (Radix Portal) nên không nhận màu, góc bo đặt theo lớp của trang
+   (.op-reg, .auth-shell, .pub-flat…). Kiểu của lớp nổi vì vậy đặt ở tệp này, không đặt theo từng trang.
+   Tiền tố html:root để thắng kiểu gốc của từng thành phần và luật .rd :focus-visible, dù tệp nào nạp trước. */
+
+/* ---------- màu ngoài các cổng: xanh rêu như trang đăng nhập và trang công khai; trong cổng dùng màu của console-flat.css ---------- */
+html:not(:has(.o2)) :is(.op-modal__box, .op-toast, .op-date__pop, .op-select-pop, .cs-acct__menu, .vn-combo__menu, .ward-picker__popup, .cs-route-wait__card) {
+  --cs-ink: #15281f;
+  --cs-muted: #52655b;
+  --cs-faint: #7c8a80;
+  --cs-line: #cfd8cb;
+  --cs-line-strong: #aebbaa;
+  --cs-input: #f6f4ee;
+  --cs-paper-2: #e9efe6;
+  --cs-accent: #123a2d;
+  --cs-accent-hover: #1c5a45;
+  --cs-accent-ink: #123a2d;
+  --cs-shadow-overlay: 0 12px 32px -12px rgba(21, 40, 31, 0.32);
+  --fg: var(--cs-ink);
+  --muted: var(--cs-muted);
+  --faint: var(--cs-faint);
+  --line: var(--cs-line);
+  --input: var(--cs-input);
+  --surface-2: var(--cs-paper-2);
+  --accent: var(--cs-accent);
+  --accent-ink: var(--cs-accent-ink);
+  --radius-sm: 4px;
+  --radius-md: 8px;
+}
+
+/* ---------- khung 8px, bóng nhẹ, nền trang phía sau không làm mờ ---------- */
+html:root :is(.op-modal__box, .op-toast, .op-date__pop, .op-select-pop, .cs-acct__menu, .vn-combo__menu, .ward-picker__popup, .o2-sheet__panel, .cs-route-wait__card) { border-radius: 8px; }
+html:root :is(.op-date__pop, .op-select-pop, .cs-acct__menu, .vn-combo__menu, .ward-picker__popup, .cs-route-wait__card) { box-shadow: 0 8px 20px -8px rgba(23, 33, 29, 0.18); }
+html:root .op-modal__scrim { -webkit-backdrop-filter: none; backdrop-filter: none; }
+
+/* ---------- nút và ô nhập bên trong ---------- */
+html:root .op-modal__box :is(.rd-btn, .rd-iconbtn, .op-input, .op-select, .op-textarea, .op-note),
+html:root .o2-sheet__panel .rd-iconbtn,
+html:root :is(.op-date__nav, .op-date__day, .op-date__act, .op-select-opt, .cs-acct__item, .vn-combo__option, .ward-picker__popup li, .op-toast__close) { border-radius: var(--radius-sm); }
+html:root .cs-acct__badge { border-radius: 4px; }
+html:root .cs-acct__menu { outline: none; }
+/* Khung bao quanh ô tìm đã hiện viền tiêu điểm, ô bên trong không vẽ thêm vòng thứ hai */
+html:root .vn-combo__search { outline: none; border-radius: 0; }
+html:root .op-modal__box .rd-btn--primary { background: var(--accent); color: #fff; box-shadow: none; }
+html:root .op-modal__box .rd-btn--primary::before { display: none; }
+html:root .op-modal__box .rd-btn--primary:hover { background: var(--cs-accent-hover); }
+html:root .op-modal__box .rd-btn--ghost { background: var(--surface); border-color: var(--cs-line-strong); }
+
+/* ---------- thông báo góc màn hình: nền sáng viền rõ ---------- */
+html:root .op-toast {
+  --tone: var(--cs-ok-ink);
+  background: var(--surface);
+  color: var(--fg);
+  border: 1px solid var(--cs-line-strong);
+  box-shadow: 0 6px 16px -8px rgba(23, 33, 29, 0.16);
+}
+html:root .op-toast.is-danger { --tone: var(--cs-danger-ink); }
+html:root .op-toast.is-info { --tone: var(--cs-info-ink); }
+html:root .op-toast__close { color: var(--muted); }
+html:root .op-toast__close:hover { color: var(--fg); background: var(--input); }

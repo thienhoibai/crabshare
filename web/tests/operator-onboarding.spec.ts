@@ -7,7 +7,7 @@
 import type {
   AdminOperatorResponse, ApproveOperatorRequest, OperatorResponse, PartySiteResponse, SiteRequest,
 } from '../src/shared/api/api.gen'
-import { expect, file, paged, PNG, reply, signIn, test, userOf } from './support/app'
+import { expect, expectFlatDialog, file, paged, PNG, reply, signIn, test, userOf } from './support/app'
 import { mockAdmin } from './support/admin'
 import { party } from './support/investor'
 
@@ -613,6 +613,7 @@ test('điền mới trên /register-operator bấm Gửi hồ sơ xét duyệt l
   await page.getByRole('button', { name: 'Gửi hồ sơ xét duyệt' }).click()
   const dialog = page.getByRole('dialog', { name: 'Gửi hồ sơ xét duyệt' })
   await expect(dialog).toBeVisible()
+  await expectFlatDialog(page, dialog)
   expect(api.sent('POST', '/api/operators')).toHaveLength(0)
 
   // Xác nhận Gửi -> lưu nháp, tải ảnh, nộp hồ sơ và chuyển thẳng sang /operator (Onboarding Launchpad)

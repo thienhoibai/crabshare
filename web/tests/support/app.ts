@@ -3,7 +3,7 @@
      Lời gọi chưa giả lập trả 404 và làm test hỏng ở cuối, nên bộ dữ liệu giả lập luôn khớp với những gì trang thật sự gọi.
    - `signIn(page, 'Customer')` ghi phiên đăng nhập vào localStorage như authStore (zustand persist).
    Kiểu dữ liệu giả lập lấy từ src/shared/api/api.gen.ts. Không cần backend. */
-import { test as base, expect, type Page, type Route } from '@playwright/test'
+import { test as base, expect, type Locator, type Page, type Route } from '@playwright/test'
 import type { MeResponse } from '../../src/shared/api/api.gen'
 
 export { expect }
@@ -179,6 +179,23 @@ export class Api {
 }
 
 const matches = (pattern: Pattern, path: string) => (typeof pattern === 'string' ? pattern === path : pattern.test(path))
+
+/**
+ * Hộp thoại phải theo kiểu phẳng chung (shared/ui/popup.css): khung 8px, nền sau không mờ, nút chính một màu xanh, không đổ màu chuyển.
+ * Hộp thoại nằm ngoài khung trang nên kiểu đặt theo lớp của trang không tới được; trang mới dễ rơi về kiểu cũ mà không ai thấy.
+ */
+export async function expectFlatDialog(page: Page, dialog: Locator) {
+  await expect(dialog).toHaveCSS('border-radius', '8px')
+  await expect(page.locator('.op-modal__scrim')).toHaveCSS('backdrop-filter', 'none')
+  for (const button of await dialog.locator('.rd-btn, .rd-iconbtn').all()) {
+    await expect(button).toHaveCSS('border-radius', /^[46]px$/)
+    await expect(button).toHaveCSS('background-image', 'none')
+  }
+  for (const primary of await dialog.locator('.rd-btn--primary').all()) {
+    await expect(primary).toHaveCSS('background-color', /^rgb\((18, 58, 45|31, 107, 79)\)$/)
+    await expect(primary).toHaveCSS('box-shadow', 'none')
+  }
+}
 
 /** Trang phân trang của API: { items, page, pageSize, total }. */
 export const paged = <T>(items: T[], pageSize = 50) => ({ items, page: 1, pageSize, total: items.length })

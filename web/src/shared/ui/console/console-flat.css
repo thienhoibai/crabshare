@@ -1,6 +1,7 @@
 /* Kiểu chung của mọi cổng (người nuôi, kiểm phẩm, quản trị, nhà đầu tư, khách hàng): nền xám xanh nhạt, màu chính xanh rừng ngập mặn, góc bo nhỏ, không đổ màu chuyển và không bóng phát sáng.
    Màu cam và đỏ chỉ dành cho việc cần chú ý; trạng thái bình thường là chữ kèm chấm màu.
-   Gắn vào html:has(...) để hộp thoại và menu (Radix Portal, nằm ngoài khung trang) nhận cùng bộ màu. */
+   Gắn vào html:has(...) để hộp thoại và menu (Radix Portal, nằm ngoài khung trang) nhận cùng bộ màu.
+   Góc bo, bóng, nút của lớp nổi nằm ở shared/ui/popup.css, dùng chung cho cả trang ngoài cổng. */
 
 html:has(.o2) {
   --cs-paper: #f2f5f3;
@@ -30,7 +31,7 @@ html:has(.o2) {
 }
 
 /* ---------- góc bo: khung 8px, ô nhập và nút 6px ---------- */
-html:has(.o2) :is(.op-panel, .op-hero, .op-aside, .op-card, .op-cover, .op-subform, .op-modal__box, .op-date__pop, .op-drop, .o2-farm) { border-radius: 8px; }
+html:has(.o2) :is(.op-panel, .op-hero, .op-aside, .op-card, .op-cover, .op-subform, .op-drop, .o2-farm) { border-radius: 8px; }
 html:has(.o2) :is(.op-input, .op-select, .op-textarea, .op-note, .op-radio > label, .op-todo a, .op-todo button, .op-tile, .op-row__media, .op-card__media, .op-listing__img, .op-thumb, .op-photo, .op-fullimg, .op-icon, .op-slot, .op-stamp, .o2-nav a, .rd-btn, .rd-iconbtn) { border-radius: 6px; }
 html:has(.o2) .op-icon--round { border-radius: 50%; }
 
@@ -90,7 +91,6 @@ html:has(.o2) .op-note:is(.danger, .warn, .ok) { padding: 12px 14px; }
 
 /* ---------- các bước ---------- */
 html:has(.o2) .op-flow > li.is-done .op-flow__dot { background: var(--cs-ok); color: #fff; }
-html:has(.o2) .op-modal__scrim { -webkit-backdrop-filter: none; backdrop-filter: none; }
 html:has(.o2) .op-empty { justify-items: start; padding: 24px 0; text-align: left; }
 html:has(.o2) .op-empty b { font-size: 16px; }
 
@@ -122,27 +122,10 @@ html:has(.o2) .o2--admin .op-toolbar { padding: 0; border: 0; border-radius: 0; 
 html:has(.o2) .o2--admin .op-tabs > :is(.is-on, .is-on:hover) { box-shadow: none; }
 html:has(.o2) .admin-chip { border-radius: 6px; }
 
-/* ---------- thông báo góc màn hình (.op-toast): nền sáng viền rõ, bo 8px, bóng nhẹ ---------- */
-html:has(.o2) .op-toast {
-  --tone: var(--cs-ok-ink);
-  border-radius: 8px;
-  background: var(--surface);
-  color: var(--fg);
-  border: 1px solid var(--cs-line-strong);
-  box-shadow: 0 6px 16px -8px rgba(23, 33, 29, 0.16);
-}
-html:has(.o2) .op-toast.is-danger { --tone: var(--cs-danger-ink); }
-html:has(.o2) .op-toast.is-info { --tone: var(--cs-info-ink); }
-html:has(.o2) .op-toast__close { border-radius: 6px; color: var(--muted); }
-html:has(.o2) .op-toast__close:hover { color: var(--fg); background: var(--input); }
-
-/* ---------- menu tài khoản (.cs-acct*): bỏ viên thuốc và bóng lớn, giữ ảnh đại diện tròn ---------- */
+/* ---------- nút mở menu tài khoản (.cs-acct__trigger): bỏ viên thuốc và bóng lớn, giữ ảnh đại diện tròn ---------- */
 html:has(.o2) .cs-acct__trigger { border-radius: 8px; transition: border-color var(--dur-fast) var(--ease-out), background-color var(--dur-fast) var(--ease-out); }
 html:has(.o2) .cs-acct__trigger:hover,
 html:has(.o2) .cs-acct__trigger[aria-expanded='true'] { border-color: var(--cs-line-strong); background: var(--input); box-shadow: none; }
-html:has(.o2) .cs-acct__menu { border-radius: 8px; box-shadow: 0 6px 16px -8px rgba(23, 33, 29, 0.16); }
-html:has(.o2) .cs-acct__badge { border-radius: 4px; }
-html:has(.o2) .cs-acct__item { border-radius: 6px; }
 
 /* ---------- trang Hồ sơ mọi vai (.pf-*): bỏ gradient, nhãn in hoa và viên thuốc ---------- */
 html:has(.o2) .pf-hero { border-radius: 8px; background: var(--surface); }
@@ -172,8 +155,6 @@ html:has(.o2) .vq-warn { border-radius: 6px; }
 /* ---------- ô tìm địa chỉ (.vn-combo*): đồng bộ góc bo 6px/8px, bỏ bóng lớn ---------- */
 html:has(.o2) .vn-combo__trigger { border-radius: 6px; }
 html:has(.o2) .vn-combo__trigger[aria-expanded='false']:focus-visible { box-shadow: none; border-color: var(--accent); }
-html:has(.o2) .vn-combo__menu { border-radius: 8px; box-shadow: 0 8px 20px -8px rgba(23, 33, 29, 0.18); }
-html:has(.o2) .vn-combo__option { border-radius: 6px; }
 
 /* ---------- thanh ảnh và thanh tab dưới mobile ---------- */
 html:has(.o2) .op-photo__bar { border-radius: 6px; }
