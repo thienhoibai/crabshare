@@ -199,7 +199,7 @@ test('khách hàng B2B hoàn tất thiết lập 1 màn hình tối giản khôn
   expect(api.sent('POST', '/api/me/party/documents')).toHaveLength(0)
 })
 
-test('khách đăng nhập Google thiếu SĐT bắt buộc bổ sung SĐT, bỏ trống MST VAT và vào thẳng trang cua đang bán', { tag: '@smoke' }, async ({ page, api }) => {
+test('khách có tài khoản cũ thiếu SĐT bắt buộc bổ sung SĐT, bỏ trống MST VAT và vào thẳng trang cua đang bán', { tag: '@smoke' }, async ({ page, api }) => {
   await page.route('https://tile.openstreetmap.org/**', (route) => route.fulfill({ status: 204 }))
   let profile: PartyResponse = {
     ...party,
@@ -243,7 +243,7 @@ test('khách đăng nhập Google thiếu SĐT bắt buộc bổ sung SĐT, bỏ
     return profile
   })
   api.post('/api/auth/refresh', () => ({
-    accessToken: 'refreshed-google-customer-token',
+    accessToken: 'refreshed-customer-token',
     expiresAt: '2099-01-01T00:00:00Z',
     user: userOf('Customer', { phone: '0909111222', customerProfileRequired: false }),
   }))
@@ -560,117 +560,26 @@ for (const { role, path } of FOREIGN) {
   })
 }
 
-async function mockGoogleButton(page: import('@playwright/test').Page, credential = 'mock-google-id-token') {
-  await page.addInitScript((token) => {
-    let onCredential: ((res: { credential?: string }) => void) | null = null
-    const w = window as unknown as {
-      __googleClientId?: string
-      __lastGoogleButtonOpts?: Record<string, unknown>
-      google?: {
-        accounts: {
-          id: {
-            initialize: (cfg: { callback: (res: { credential?: string }) => void }) => void
-            renderButton: (parent: HTMLElement, opts: { text?: string; width?: number; theme?: string; shape?: string }) => void
-          }
-        }
-      }
-    }
-    w.__googleClientId = 'test-client.apps.googleusercontent.com'
-    w.google = {
-      accounts: {
-        id: {
-          initialize: (cfg) => { onCredential = cfg.callback },
-          renderButton: (parent, opts) => {
-            w.__lastGoogleButtonOpts = opts as Record<string, unknown>
-            const btn = document.createElement('button')
-            btn.type = 'button'
-            btn.dataset.theme = opts.theme ?? ''
-            btn.dataset.shape = opts.shape ?? ''
-            btn.textContent = opts.text === 'signup_with' ? 'Đăng ký bằng Google' : 'Tiếp tục với Google'
-            if (opts.width) btn.style.width = `${opts.width}px`
-            btn.onclick = () => onCredential?.({ credential: token })
-            parent.appendChild(btn)
-          },
-        },
-      },
-    }
-  }, credential)
+for (const { path, submit } of [
+  { path: '/login', submit: 'Đăng nhập' },
+  { path: '/register?role=investor', submit: 'Tạo tài khoản' },
+]) {
+  test(`${path} chỉ dùng email và mật khẩu, không còn phần đăng nhập Google`, async ({ page }) => {
+    // Giả lập máy còn cấu hình Client ID cũ: giao diện vẫn không được hiện nút Google.
+    await page.addInitScript(() => { Object.assign(window, { __googleClientId: 'old-client.apps.googleusercontent.com' }) })
+    const googleRequests: string[] = []
+    await page.route('https://accounts.google.com/**', (route) => {
+      googleRequests.push(route.request().url())
+      return route.abort()
+    })
+    await page.goto(path)
+
+    await expect(page.getByRole('button', { name: submit, exact: true })).toBeVisible()
+    await expect(page.getByText(/Google/)).toHaveCount(0)
+    await expect(page.getByText('hoặc', { exact: true })).toHaveCount(0)
+    expect(googleRequests).toEqual([])
+  })
 }
-
-test('nút Google pill xanh nằm đầu form và rộng bằng nút đăng nhập', async ({ page }) => {
-  await mockGoogleButton(page)
-  await page.goto('/login')
-
-  const google = page.getByRole('button', { name: 'Tiếp tục với Google' })
-  await expect(google).toHaveAttribute('data-theme', 'filled_blue')
-  await expect(google).toHaveAttribute('data-shape', 'pill')
-  for (const width of [1440, 320]) {
-    await page.setViewportSize({ width, height: 900 })
-    const email = page.getByLabel('Email', { exact: true })
-    await expect.poll(async () => (await google.boundingBox())?.width).toBe((await email.boundingBox())?.width)
-    const submit = page.getByRole('button', { name: 'Đăng nhập', exact: true })
-    expect((await submit.boundingBox())?.width).toBe((await email.boundingBox())?.width)
-    expect((await google.boundingBox())!.y).toBeLessThan((await email.boundingBox())!.y)
-  }
-})
-
-test('đăng nhập Google chưa có tài khoản mở màn Welcome chọn đúng vai trò, không tự gán Customer', { tag: '@smoke' }, async ({ page, api }) => {
-  await mockGoogleButton(page, 'google-jwt-login')
-  api.get('/api/me/kyc', kycUnverified)
-  api.get('/api/me/party', party)
-  let allow = false
-  api.post('/api/auth/google', () => allow
-    ? ({
-        accessToken: null,
-        expiresAt: null,
-        user: null,
-        requiresRoleSelection: true,
-        pendingToken: 'pending-google-token-1',
-        email: 'nhadautu.moi@gmail.com',
-        fullName: 'Phạm Minh Tuấn',
-      })
-    : reply(401, { status: 401, code: 'auth.invalid_google_token', detail: 'Phiên đăng nhập Google không hợp lệ hoặc đã hết hạn.' }))
-  api.post('/api/auth/google/complete', session('Investor'))
-
-  await page.goto('/login')
-  await page.getByRole('button', { name: 'Tiếp tục với Google' }).click()
-  await expect(page.getByText('Phiên đăng nhập Google không hợp lệ hoặc đã hết hạn.')).toBeVisible()
-  await expect(page).toHaveURL(/\/login$/)
-
-  allow = true
-  await page.getByRole('button', { name: 'Tiếp tục với Google' }).click()
-  await expect(page.getByRole('heading', { name: 'Chào mừng đến CrabShare', exact: true })).toBeVisible()
-  await expect(page.getByText('Phạm Minh Tuấn')).toBeVisible()
-  await expect(page.getByText('nhadautu.moi@gmail.com')).toBeVisible()
-
-  await page.getByRole('button', { name: /Nhà đầu tư cá nhân/ }).click()
-  await expect(page).toHaveURL(/\/profile-setup$/)
-  await expect(page.getByRole('heading', { name: 'Hoàn thiện hồ sơ Nhà đầu tư', level: 1 })).toBeVisible({ timeout: 30_000 })
-  expect(api.sent('POST', '/api/auth/google').map((c) => c.body)).toEqual([
-    { idToken: 'google-jwt-login' },
-    { idToken: 'google-jwt-login' },
-  ])
-  expect(api.sent('POST', '/api/auth/google/complete').map((c) => c.body)).toEqual([
-    { pendingToken: 'pending-google-token-1', role: 'Investor' },
-  ])
-})
-
-test('đăng ký bằng Google sau khi chọn vai trò ở màn Welcome gửi đúng vai trò', async ({ page, api }) => {
-  await mockGoogleButton(page, 'google-jwt-investor')
-  api.get('/api/me/kyc', kycUnverified)
-  api.get('/api/me/party', party)
-  api.post('/api/auth/google', session('Investor'))
-
-  await page.goto('/register')
-  await page.getByRole('button', { name: /Nhà đầu tư cá nhân/ }).click()
-  await expect(page.getByRole('heading', { name: 'Đăng ký Nhà đầu tư', exact: true })).toBeVisible()
-  await page.getByRole('button', { name: 'Đăng ký bằng Google' }).click()
-
-  await expect(page).toHaveURL(/\/profile-setup$/)
-  expect(api.sent('POST', '/api/auth/google').map((c) => c.body)).toEqual([
-    { idToken: 'google-jwt-investor', role: 'Investor' },
-  ])
-})
 
 test('chọn Chủ trại nuôi khi đăng ký chuyển thẳng tới /register-operator và đăng nhập lại vẫn nhớ vai trò chờ nộp', async ({ page, api }) => {
   api.get('/api/operators/me', () => reply(404, { status: 404, detail: 'Chưa có hồ sơ hộ nuôi.' }))

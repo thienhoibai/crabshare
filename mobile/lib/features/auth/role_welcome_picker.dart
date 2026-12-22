@@ -69,12 +69,10 @@ class RoleWelcomePicker extends StatelessWidget {
     super.key,
     required this.subtitle,
     required this.onSelect,
-    this.disabled = false,
   });
 
   final String subtitle;
   final ValueChanged<WelcomeRole> onSelect;
-  final bool disabled;
 
   @override
   Widget build(BuildContext context) {
@@ -98,7 +96,7 @@ class RoleWelcomePicker extends StatelessWidget {
               side: const BorderSide(color: AppColors.authEdge, width: 1.4),
             ),
             child: InkWell(
-              onTap: disabled ? null : () => onSelect(role),
+              onTap: () => onSelect(role),
               borderRadius: BorderRadius.circular(16),
               child: Padding(
                 padding: const EdgeInsets.all(14),

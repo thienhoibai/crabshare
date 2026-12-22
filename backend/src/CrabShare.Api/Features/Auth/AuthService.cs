@@ -22,7 +22,6 @@ public sealed class AuthService(
     TokenService tokens,
     TimeProvider clock,
     LoginAttemptLimiter limiter,
-    IGoogleTokenVerifier googleTokens,
     IEmailSender emailSender,
     IOptions<EmailOptions> emailOptions,
     IConfiguration config,
@@ -83,7 +82,7 @@ public sealed class AuthService(
         limiter.Begin(email);
         var user = await db.AppUsers.Include(u => u.AppUserRoles).FirstOrDefaultAsync(u => u.Email == email, ct);
 
-        // Tài khoản tạo qua Google chưa có mật khẩu (PasswordHash rỗng): vẫn băm giả để giữ thời gian phản hồi đồng nhất
+        // Tài khoản cũ chưa có mật khẩu (PasswordHash rỗng): vẫn băm giả để giữ thời gian phản hồi đồng nhất
         var hasPassword = !string.IsNullOrEmpty(user?.PasswordHash);
         var verification = Hasher.VerifyHashedPassword(hasPassword ? user! : DummyUser, hasPassword ? user!.PasswordHash : DummyHash, req.Password);
         if (user is null || !hasPassword || verification == PasswordVerificationResult.Failed)
@@ -96,112 +95,6 @@ public sealed class AuthService(
         await db.SaveChangesAsync(ct);
         return await IssueTokenAsync(user, ct);
     }
-
-    public async Task<GoogleAuthResponse> LoginWithGoogleAsync(GoogleLoginRequest req, CancellationToken ct)
-    {
-        var google = await googleTokens.VerifyAsync(req.IdToken, ct);
-        var email = google.Email.Trim().ToLowerInvariant();
-        var now = clock.GetUtcNow();
-
-        var existing = await FindOrLinkExistingGoogleUserAsync(google, email, now, ct);
-        if (existing is not null)
-            return ToGoogleAuthResponse(await IssueTokenAsync(existing, ct));
-
-        if (req.Role is null)
-        {
-            var pendingToken = tokens.CreateGoogleSignupToken(google.Subject, email, google.FullName);
-            return new GoogleAuthResponse(
-                null,
-                null,
-                null,
-                RequiresRoleSelection: true,
-                PendingToken: pendingToken,
-                Email: email,
-                FullName: google.FullName);
-        }
-
-        return ToGoogleAuthResponse(await CreateGoogleAccountIdempotentAsync(google, email, req.Role.Value, now, ct));
-    }
-
-    public async Task<AuthResponse> CompleteGoogleSignupAsync(CompleteGoogleSignupRequest req, CancellationToken ct)
-    {
-        if (req.Role is null)
-            throw new BusinessRuleException("auth.role_required", "Vui lòng chọn vai trò tài khoản.");
-        if (!tokens.TryReadGoogleSignupToken(req.PendingToken, out var pending))
-            throw new AppException(StatusCodes.Status401Unauthorized, "auth.invalid_pending_google_token",
-                "Phiên xác nhận Google không hợp lệ hoặc đã hết hạn. Vui lòng đăng nhập lại bằng Google.");
-
-        var google = new GoogleIdentity(pending.Subject, pending.Email, pending.FullName);
-        var email = google.Email.Trim().ToLowerInvariant();
-        var now = clock.GetUtcNow();
-
-        var existing = await FindOrLinkExistingGoogleUserAsync(google, email, now, ct);
-        if (existing is not null)
-            return await IssueTokenAsync(existing, ct);
-
-        return await CreateGoogleAccountIdempotentAsync(google, email, req.Role.Value, now, ct);
-    }
-
-    private async Task<AppUser?> FindOrLinkExistingGoogleUserAsync(GoogleIdentity google, string email, DateTimeOffset now, CancellationToken ct)
-    {
-        var user = await db.AppUsers.Include(u => u.AppUserRoles)
-            .FirstOrDefaultAsync(u => u.GoogleSubject == google.Subject, ct);
-
-        if (user is null)
-        {
-            user = await db.AppUsers.Include(u => u.AppUserRoles)
-                .FirstOrDefaultAsync(u => u.Email == email, ct);
-            if (user is not null)
-            {
-                EnsureCanSignIn(user);
-                if (user.GoogleSubject is not null && user.GoogleSubject != google.Subject)
-                    throw new ConflictException("auth.google_conflict", "Email này đã gắn với một tài khoản Google khác.");
-                if (user.AppUserRoles.Any(r => r.RoleCode is Roles.PlatformAdmin or Roles.EvidenceReviewer))
-                    throw new ForbiddenException("auth.google_privileged_account", "Tài khoản quản trị không hỗ trợ tự động liên kết Google.");
-                user.GoogleSubject = google.Subject;
-                user.UpdatedAt = now;
-            }
-        }
-
-        if (user is null) return null;
-
-        EnsureCanSignIn(user);
-        user.LastLoginAt = now;
-        await db.SaveChangesAsync(ct);
-        return user;
-    }
-
-    private async Task<AuthResponse> CreateGoogleAccountIdempotentAsync(
-        GoogleIdentity google, string email, SelfRegisterRole role, DateTimeOffset now, CancellationToken ct)
-    {
-        var created = new AppUser
-        {
-            Email = email,
-            FullName = google.FullName,
-            PasswordHash = "",
-            GoogleSubject = google.Subject,
-            Status = "Active",
-            LastLoginAt = now,
-            CreatedAt = now,
-            UpdatedAt = now,
-        };
-        try
-        {
-            await CreateUserWithPartyAsync(created, role, "Individual", google.FullName, null, null, now, ct);
-            return await IssueTokenAsync(created, ct);
-        }
-        catch (DbUpdateException)
-        {
-            db.ChangeTracker.Clear();
-            var concurrent = await FindOrLinkExistingGoogleUserAsync(google, email, now, ct);
-            if (concurrent is not null)
-                return await IssueTokenAsync(concurrent, ct);
-            throw;
-        }
-    }
-
-    private static GoogleAuthResponse ToGoogleAuthResponse(AuthResponse auth)
-        => new(auth.AccessToken, auth.ExpiresAt, auth.User);
 
     public async Task<MeResponse> GetMeAsync(long userId, CancellationToken ct)
     {
@@ -298,7 +191,6 @@ public sealed class AuthService(
             user.Phone,
             user.Status,
             !string.IsNullOrEmpty(user.PasswordHash),
-            user.GoogleSubject is not null,
             user.CreatedAt,
             user.LastLoginAt,
             partyCode,

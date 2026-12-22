@@ -125,8 +125,6 @@ Kiểu dữ liệu ở `api.gen.ts`. `[form]` là multipart/form-data.
 | GET | `/api/auth/reset-password/verify` | token |  | VerifyResetTokenResponse | Kiểm tra liên kết đặt lại mật khẩu trước khi nhập mật khẩu mới |
 | POST | `/api/auth/change-password` |  | ChangePasswordRequest | AuthResponse | Đổi hoặc thiết lập mật khẩu đăng nhập, thu hồi các phiên cũ và cấp JWT mới |
 | POST | `/api/auth/forgot-password` |  | ForgotPasswordRequest | ForgotPasswordResponse | Gửi liên kết đặt lại mật khẩu qua email |
-| POST | `/api/auth/google/complete` |  | CompleteGoogleSignupRequest | AuthResponse | UC01 — Hoàn tất tạo tài khoản mới từ phiên Google sau khi chọn vai trò |
-| POST | `/api/auth/google` |  | GoogleLoginRequest | GoogleAuthResponse | UC01 — Đăng nhập Google; trả mã chờ chọn vai trò nếu chưa có tài khoản và chưa chọn vai trò |
 | POST | `/api/auth/login` |  | LoginRequest | AuthResponse | Đăng nhập, nhận JWT |
 | POST | `/api/auth/refresh` |  |  | AuthResponse | Cấp lại JWT mới theo quyền hiện tại trong CSDL |
 | POST | `/api/auth/register` |  | RegisterRequest | AuthResponse | UC01 — Đăng ký tài khoản khách hàng hoặc nhà đầu tư |

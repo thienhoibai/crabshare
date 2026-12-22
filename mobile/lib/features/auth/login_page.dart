@@ -11,10 +11,9 @@ import '../../core/validation/vn_validators.dart';
 import '../../shared/widgets/app_ui.dart';
 import 'auth_shell.dart';
 import 'demo_accounts.dart';
-import 'role_welcome_picker.dart';
 import 'terms_sheet.dart';
 
-/// Đăng nhập bằng Email/Mật khẩu hoặc Google ID Token (`POST /api/auth/login`, `/api/auth/google`, `/api/auth/google/complete`).
+/// Đăng nhập bằng Email/Mật khẩu (`POST /api/auth/login`).
 class LoginPage extends ConsumerStatefulWidget {
   const LoginPage({super.key});
 
@@ -29,9 +28,6 @@ class _LoginPageState extends ConsumerState<LoginPage> {
   bool _busy = false;
   bool _obscure = true;
   String? _error;
-
-  // Trạng thái Google 2 bước khi email Google chưa có tài khoản trên hệ thống.
-  GoogleAuthResult? _pendingGoogle;
 
   @override
   void dispose() {
@@ -59,207 +55,11 @@ class _LoginPageState extends ConsumerState<LoginPage> {
     }
   }
 
-  Future<void> _googleSignInSheet() async {
-    final tokenCtrl = TextEditingController();
-    final result = await showModalBottomSheet<bool>(
-      context: context,
-      isScrollControlled: true,
-      useSafeArea: true,
-      builder: (ctx) => Padding(
-        padding: EdgeInsets.fromLTRB(
-          20,
-          18,
-          20,
-          20 + MediaQuery.viewInsetsOf(ctx).bottom,
-        ),
-        child: Column(
-          mainAxisSize: MainAxisSize.min,
-          crossAxisAlignment: CrossAxisAlignment.stretch,
-          children: [
-            Text(
-              'Tiếp tục với Google',
-              style: Theme.of(ctx).textTheme.titleLarge,
-            ),
-            const SizedBox(height: 6),
-            Text(
-              'Dán Google ID Token để đăng nhập (nếu là email Google mới, bạn sẽ được chọn vai trò ở bước kế tiếp).',
-              style: Theme.of(ctx).textTheme.bodySmall,
-            ),
-            const SizedBox(height: 12),
-            TextField(
-              controller: tokenCtrl,
-              minLines: 2,
-              maxLines: 3,
-              decoration: const InputDecoration(
-                labelText: 'Google ID Token',
-                hintText: 'eyJhbGciOiJSUzI1NiIs...',
-              ),
-            ),
-            const SizedBox(height: 14),
-            BrandPillButton(
-              label: 'Xác thực Google',
-              onPressed: () => Navigator.of(ctx).pop(true),
-            ),
-          ],
-        ),
-      ),
-    );
-    final idToken = tokenCtrl.text.trim();
-    tokenCtrl.dispose();
-    if (result != true || idToken.isEmpty || !mounted) return;
-
-    setState(() {
-      _busy = true;
-      _error = null;
-    });
-    try {
-      final authRes = await ref
-          .read(authRepositoryProvider)
-          .googleLogin(idToken: idToken);
-      if (!mounted) return;
-      if (authRes.isSignedIn) {
-        await ref
-            .read(sessionProvider.notifier)
-            .signIn(authRes.token!, authRes.user!);
-      } else if (authRes.requiresRoleSelection &&
-          (authRes.pendingToken?.isNotEmpty ?? false)) {
-        setState(() => _pendingGoogle = authRes);
-      } else {
-        setState(
-          () => _error = 'Không lấy được phiên xác thực Google từ máy chủ.',
-        );
-      }
-    } catch (e) {
-      if (mounted) setState(() => _error = apiErrorMessage(e));
-    } finally {
-      if (mounted) setState(() => _busy = false);
-    }
-  }
-
-  Future<void> _completeGoogleRole(WelcomeRole role) async {
-    final pending = _pendingGoogle;
-    if (_busy || pending == null || (pending.pendingToken ?? '').isEmpty) return;
-    setState(() {
-      _busy = true;
-      _error = null;
-    });
-    try {
-      final apiRole = role == WelcomeRole.investor ? 'Investor' : 'Customer';
-      final (token, user) = await ref
-          .read(authRepositoryProvider)
-          .googleComplete(
-            pendingToken: pending.pendingToken!,
-            role: apiRole,
-          );
-      if (!mounted) return;
-      await ref.read(sessionProvider.notifier).signIn(token, user);
-      if (!mounted) return;
-      if (role == WelcomeRole.operator) {
-        context.go(Routes.operatorRegister);
-      }
-    } catch (e) {
-      if (mounted) {
-        setState(() {
-          _error = apiErrorMessage(e);
-          if (_error!.contains('pending_google_token') ||
-              _error!.contains('hết hạn')) {
-            _pendingGoogle = null;
-          }
-        });
-      }
-    } finally {
-      if (mounted) setState(() => _busy = false);
-    }
-  }
-
   @override
   Widget build(BuildContext context) {
     final resetSuccess =
         GoRouterState.of(context).uri.queryParameters['reset'] == '1';
     final text = Theme.of(context).textTheme;
-
-    if (_pendingGoogle != null) {
-      final pending = _pendingGoogle!;
-      return AuthShell(
-        mode: 'register',
-        showModeSwitch: false,
-        mascotSpeech:
-            'Email Google mới! Chọn vai trò để hoàn tất tạo tài khoản nhé.',
-        child: Column(
-          crossAxisAlignment: CrossAxisAlignment.stretch,
-          children: [
-            Text('Chào mừng đến CrabShare', style: text.headlineSmall),
-            const SizedBox(height: 10),
-            Container(
-              padding: const EdgeInsets.all(12),
-              decoration: BoxDecoration(
-                color: const Color(0xFFF5ECE0),
-                borderRadius: BorderRadius.circular(14),
-                border: Border.all(color: AppColors.authEdge),
-              ),
-              child: Row(
-                children: [
-                  const Icon(
-                    Icons.account_circle_outlined,
-                    color: AppColors.accentText,
-                  ),
-                  const SizedBox(width: 10),
-                  Expanded(
-                    child: Column(
-                      crossAxisAlignment: CrossAxisAlignment.start,
-                      children: [
-                        Text(
-                          pending.fullName ?? 'Tài khoản Google',
-                          style: const TextStyle(fontWeight: FontWeight.w700),
-                        ),
-                        if (pending.email != null)
-                          Text(
-                            pending.email!,
-                            style: const TextStyle(
-                              fontSize: 12.5,
-                              color: AppColors.inkMuted,
-                            ),
-                          ),
-                      ],
-                    ),
-                  ),
-                  TextButton(
-                    onPressed: _busy
-                        ? null
-                        : () => setState(() {
-                              _pendingGoogle = null;
-                              _error = null;
-                            }),
-                    child: const Text('Đổi tài khoản'),
-                  ),
-                ],
-              ),
-            ),
-            const SizedBox(height: 14),
-            RoleWelcomePicker(
-              subtitle:
-                  'Email Google này chưa có tài khoản. Bạn tham gia CrabShare với vai trò nào?',
-              disabled: _busy,
-              onSelect: _completeGoogleRole,
-            ),
-            if (_busy) ...[
-              const SizedBox(height: 8),
-              const Center(child: CircularProgressIndicator()),
-            ],
-            if (_error != null) ...[
-              const SizedBox(height: 8),
-              Text(
-                _error!,
-                style: const TextStyle(
-                  color: AppColors.danger,
-                  fontWeight: FontWeight.w600,
-                ),
-              ),
-            ],
-          ],
-        ),
-      );
-    }
 
     return AuthShell(
       mode: 'login',
@@ -290,28 +90,6 @@ class _LoginPageState extends ConsumerState<LoginPage> {
                 ),
               ),
             ],
-            OutlinedButton.icon(
-              style: OutlinedButton.styleFrom(
-                backgroundColor: const Color(0xFFFFFFFF),
-                side: const BorderSide(color: AppColors.authEdge),
-                minimumSize: const Size.fromHeight(48),
-              ),
-              onPressed: _busy ? null : _googleSignInSheet,
-              icon: const Icon(Icons.g_mobiledata_rounded, size: 26),
-              label: const Text('Tiếp tục với Google'),
-            ),
-            const SizedBox(height: 14),
-            Row(
-              children: [
-                const Expanded(child: Divider(color: AppColors.authEdge)),
-                Padding(
-                  padding: const EdgeInsets.symmetric(horizontal: 12),
-                  child: Text('hoặc', style: text.bodySmall),
-                ),
-                const Expanded(child: Divider(color: AppColors.authEdge)),
-              ],
-            ),
-            const SizedBox(height: 14),
             const Text('Email', style: TextStyle(fontWeight: FontWeight.w600)),
             const SizedBox(height: 6),
             TextFormField(

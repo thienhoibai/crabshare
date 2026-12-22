@@ -6,11 +6,10 @@ import { errorMessage, type ApiProblem } from '../../shared/api/http'
 import { OPERATOR_REGISTRATION_PATH, PROFILE_SETUP_PATH, resolveNextPathFor, type Me } from '../../shared/auth/authStore'
 import { Checkbox, Field, Input, OpBtn, OpNote } from '../../shared/ui/console'
 import AuthLayout from './AuthLayout'
-import GoogleSignInButton from './GoogleSignInButton'
 import PasswordInput from './PasswordInput'
 import RoleWelcomePicker, { parseRoleParam, roleMetaFor } from './RoleWelcomePicker'
 import TermsDialog from './TermsDialog'
-import { useGoogleLogin, useRegister, type SignupRole } from './authApi'
+import { useRegister, type SignupRole } from './authApi'
 
 const PHONE_TAKEN = 'Số điện thoại này đã được dùng cho một tài khoản khác.'
 
@@ -23,14 +22,13 @@ function isPhoneConflict(error: unknown) {
 /**
  * UC01 — Đăng ký tài khoản 2 bước:
  * Bước 1 (Welcome): Chọn 1 trong 3 vai trò (Khách hàng mua sỉ / Nhà đầu tư cá nhân / Chủ trại nuôi).
- * Bước 2: Đăng ký nhanh bằng Google (pill xanh đầu form) hoặc Email/SĐT/Mật khẩu theo đúng vai trò đã chọn.
+ * Bước 2: Đăng ký bằng Email/SĐT/Mật khẩu theo đúng vai trò đã chọn.
  */
 export default function RegisterPage() {
   const navigate = useNavigate()
   const [params, setParams] = useSearchParams()
   const register = useRegister()
-  const googleLogin = useGoogleLogin()
-  const busy = register.isPending || googleLogin.isPending
+  const busy = register.isPending
 
   const role = parseRoleParam(params.get('role'))
   const next = params.get('next')
@@ -168,24 +166,6 @@ export default function RegisterPage() {
       </div>
       <p className="auth-role-hint" aria-live="polite">{selectedOption.speech}</p>
 
-      <GoogleSignInButton
-        mode="register"
-        placement="top"
-        disabled={busy}
-        onCredential={(idToken) => {
-          setMessage('')
-          googleLogin.mutate(
-            { idToken, role },
-            {
-              onSuccess: (res) => {
-                if (res.user) finishNewAccount(role, res.user)
-              },
-              onError: (e) => setMessage(errorMessage(e)),
-            },
-          )
-        }}
-      />
-
       <form className="op-form" onSubmit={submit} onChange={() => setMessage('')} noValidate>
         <div className="op-form__row">
           <Field {...nameInput.field} label="Họ và tên" required>
@@ -213,7 +193,7 @@ export default function RegisterPage() {
             aria-invalid={termsError ? true : undefined} aria-describedby={termsError ? 'register-terms-description' : undefined}>
             Tôi đồng ý <button type="button" className="auth-consent__link" onClick={(e) => { e.preventDefault(); setTermsOpen(true) }}>điều khoản sử dụng</button>
           </Checkbox>
-          {!termsRead && <p className="auth-consent__hint">Bấm vào điều khoản sử dụng để mở xem trước khi đánh dấu đồng ý (đăng ký nhanh bằng Google cũng áp dụng điều khoản này).</p>}
+          {!termsRead && <p className="auth-consent__hint">Bấm vào điều khoản sử dụng để mở xem trước khi đánh dấu đồng ý.</p>}
           {termsError && <p id="register-terms-description" className="op-field__error">{termsError}</p>}
         </div>
 
