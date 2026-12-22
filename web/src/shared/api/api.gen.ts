@@ -4306,6 +4306,9 @@ export interface WholesaleLot {
   holdMinutes: number
   earliestReceiveAt: string
   items: WholesaleItem[]
+  receiveOpenHour: number
+  receiveCloseHour: number
+  receiveMinuteStep: number
 }
 
 export interface WholesaleOrderLine {

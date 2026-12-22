@@ -14,6 +14,9 @@ const wholesaleLot: WholesaleLot = {
   depositRatePct: 20,
   holdMinutes: 120,
   earliestReceiveAt: new Date(Date.now() + 6 * 3600_000).toISOString(),
+  receiveOpenHour: 7,
+  receiveCloseHour: 20,
+  receiveMinuteStep: 30,
   items: [
     { specCode: 'RC-M-G1', specName: 'Cua gạch size M có gạch', size: 'M', isGrade2: false, available: 15, averageWeightG: 320, pricePerKg: 625_000 },
     { specCode: 'RC-M-BELOW', specName: 'Cua gạch size M · Loại 2', size: 'M', isGrade2: true, available: 3, averageWeightG: 300, pricePerKg: 500_000 },
@@ -68,6 +71,19 @@ test('danh sách: mỗi Lô là một thẻ riêng, chỉ chọn số con; chặ
   await lot.getByRole('button', { name: /Tiếp tục/ }).click()
   await expect(page).toHaveURL(/\/customer\/direct-sales\/wholesale\/CS-2612-WF4\?lines=RC-M-G1:15,RC-M-BELOW:3$/)
   await expect(page.getByRole('heading', { name: 'Đặt mua cua sỉ' })).toBeVisible()
+})
+
+test('danh sách: chọn ở Lô khác thì phần đã chọn ở Lô trước biến mất', async ({ page, api }) => {
+  api.get('/api/wholesale', [wholesaleLot, secondLot])
+  await page.goto('/customer/direct-sales')
+  const first = page.getByRole('region', { name: 'Lô CS-2612-WF4' })
+  const second = page.getByRole('region', { name: 'Lô CS-2612-WF6' })
+  await first.getByRole('button', { name: 'Mua hết 18 con' }).click()
+  await expect(first.getByText(/Đã chọn 18 con/)).toBeVisible()
+  await second.getByRole('button', { name: /^Mua hết \d+ con$/ }).click()
+  await expect(second.getByText(/Đã chọn/)).toBeVisible()
+  await expect(first.getByText(/Đã chọn/)).toHaveCount(0)
+  await expect(first.getByRole('button', { name: /Tiếp tục/ })).toHaveCount(0)
 })
 
 test('chốt đơn: xem lại số con, chọn nơi và giờ nhận rồi đặt cọc', async ({ page, api }) => {
@@ -131,20 +147,35 @@ test('khi không có lô cua dư thì hiện trạng thái trống ở khung cua
   await expect(page.getByText('Chưa có Lô nào còn cua để mua sỉ')).toBeVisible()
 })
 
-test('giờ nhận: không chọn được giờ trước mốc sớm nhất và phút đi theo bước 10', async ({ page, api }) => {
+test('giờ nhận: chỉ hiện giờ 7 đến 20, phút 00 hoặc 30, mốc trước giờ sớm nhất bị tắt', async ({ page, api }) => {
   api.get('/api/wholesale', [{ ...wholesaleLot, earliestReceiveAt: '2026-12-22T09:20:00+07:00' }])
-  await page.goto('/customer/direct-sales/wholesale/CS-2612-WF4?lines=RC-M-G1:15,RC-M-BELOW:3')
+  await page.goto(CHECKOUT)
 
   await expect(page.getByLabel('Ngày nhận')).toHaveValue('2026-12-22')
   await expect(page.getByLabel('Giờ', { exact: true })).toHaveValue('9')
+  const hours = page.getByLabel('Giờ', { exact: true }).locator('option')
+  await expect(hours).toHaveText(['07', '08', '09', '10', '11', '12', '13', '14', '15', '16', '17', '18', '19', '20'])
+  await expect(hours.nth(0)).toHaveAttribute('disabled')
+  await expect(hours.nth(1)).toHaveAttribute('disabled')
+  await expect(hours.nth(2)).not.toHaveAttribute('disabled')
   const minutes = page.getByLabel('Phút', { exact: true }).locator('option')
-  await expect(minutes).toHaveText(['00', '10', '20', '30', '40', '50'])
+  await expect(minutes).toHaveText(['00', '30'])
   await expect(minutes.nth(0)).toHaveAttribute('disabled')
-  await expect(minutes.nth(1)).toHaveAttribute('disabled')
-  await expect(minutes.nth(2)).not.toHaveAttribute('disabled')
-  await expect(page.getByLabel('Giờ', { exact: true }).locator('option').nth(6)).toHaveAttribute('disabled')
+  await expect(minutes.nth(1)).not.toHaveAttribute('disabled')
+
+  await page.getByLabel('Giờ', { exact: true }).selectOption('20')
+  await expect(page.getByLabel('Phút', { exact: true }).locator('option')).toHaveText(['00'])
 
   await page.getByLabel('Ngày nhận').fill('2026-12-21')
-  await expect(page.getByText(/Giờ nhận sớm nhất là/)).toBeVisible()
-  await expect(page.getByRole('button', { name: /Đặt mua/ })).toBeDisabled()
+  await expect(page.getByLabel('Ngày nhận')).toHaveValue('2026-12-22')
+  await expect(page.getByRole('button', { name: /Đặt mua/ })).toBeEnabled()
+})
+
+test('chốt đơn: thêm địa chỉ nhận mới ngay tại trang, không cần rời trang', async ({ page, api }) => {
+  api.get('/api/wholesale', [wholesaleLot])
+  await page.goto(CHECKOUT)
+  await expect(page.getByRole('link', { name: 'Quản lý địa chỉ nhận' })).toHaveCount(0)
+  await expect(page.getByRole('button', { name: 'Xem toàn Việt Nam' })).toHaveCount(0)
+  await page.getByRole('button', { name: 'Thêm địa chỉ mới' }).click()
+  await expect(page.getByRole('heading', { name: 'Thêm địa chỉ nhận hàng' })).toBeVisible()
 })

@@ -20,7 +20,7 @@ namespace CrabShare.Api.Features.Delivery;
 /// <summary>Một loại cua còn mua được của Lô: khoảng cân, Đạt hay loại 2, số con còn lại và giá đã khoá.</summary>
 public sealed record WholesaleItem(string SpecCode, string SpecName, string Size, bool IsGrade2, int Available, int AverageWeightG, long PricePerKg);
 public sealed record WholesaleLot(string BatchCode, string Title, string CrabType, int Available, int MinOrderCrabs, decimal DepositRatePct, int HoldMinutes,
-    DateTimeOffset EarliestReceiveAt, IReadOnlyList<WholesaleItem> Items);
+    DateTimeOffset EarliestReceiveAt, IReadOnlyList<WholesaleItem> Items, int ReceiveOpenHour, int ReceiveCloseHour, int ReceiveMinuteStep);
 
 public sealed record WholesaleOrderLine
 {
@@ -42,6 +42,23 @@ public static class Wholesale
 {
     public const string SaleReason = "Surplus";
     public const int FallbackHoldMinutes = 120;
+    public const int FallbackReceiveOpenHour = 7;
+    public const int FallbackReceiveCloseHour = 20;
+    public const int FallbackReceiveMinuteStep = 30;
+
+    /// <summary>
+    /// Giờ nhận hàng (giờ Việt Nam) phải nằm trong khung giờ nhận, rơi đúng bước phút; mốc cuối khung chỉ nhận đúng giờ tròn.
+    /// Trả câu giải thích khi giờ không hợp lệ, null khi nhận được.
+    /// </summary>
+    public static string? ReceiveTimeProblem(DateTimeOffset receiveAt, int openHour, int closeHour, int minuteStep)
+    {
+        var local = receiveAt.ToOffset(TimeSpan.FromHours(7));
+        var minutes = local.Hour * 60 + local.Minute;
+        var inWindow = minutes >= openHour * 60 && minutes <= closeHour * 60;
+        if (!inWindow || local.Second != 0 || local.Minute % minuteStep != 0)
+            return $"Giờ nhận hàng chỉ từ {openHour:00}:00 đến {closeHour:00}:00, mỗi {minuteStep} phút một mốc.";
+        return null;
+    }
 
     /// <summary>Mã dòng đơn: cua loại 2 dùng chung quy cách với cua Đạt cùng khoảng cân nên cần mã riêng.</summary>
     public static string LineCode(string specCode, string? grade)
@@ -110,6 +127,11 @@ public sealed partial class DirectSaleService
     private async Task<HashSet<string>> PackedCrabsAsync(CancellationToken ct)
         => (await PacksAsync(null, ct)).SelectMany(p => p.Crabs.Select(c => c.Code)).ToHashSet();
 
+    private async Task<(int OpenHour, int CloseHour, int MinuteStep)> ReceiveWindowAsync(DateTimeOffset now, CancellationToken ct)
+        => ((int)await parameters.GetOrDefaultAsync(ParamKeys.WholesaleReceiveOpenHour, Wholesale.FallbackReceiveOpenHour, now, ct),
+            (int)await parameters.GetOrDefaultAsync(ParamKeys.WholesaleReceiveCloseHour, Wholesale.FallbackReceiveCloseHour, now, ct),
+            (int)await parameters.GetOrDefaultAsync(ParamKeys.WholesaleReceiveMinuteStep, Wholesale.FallbackReceiveMinuteStep, now, ct));
+
     private async Task<(int MinCrabs, decimal DepositRate, int HoldMinutes)> WholesaleTermsAsync(Batch batch, DateTimeOffset now, CancellationToken ct)
     {
         var moment = batch.FundingOpenAt ?? batch.ApprovedAt ?? now;
@@ -127,13 +149,14 @@ public sealed partial class DirectSaleService
         if (batches.Count == 0) return [];
         var packed = await PackedCrabsAsync(ct);
         var now = clock.GetUtcNow();
+        var window = await ReceiveWindowAsync(now, ct);
         var lots = new List<WholesaleLot>();
         foreach (var batch in batches)
         {
             var items = (await WholesaleGroupsAsync(batch, packed, ct)).Select(g => g.Item).ToList();
             if (items.Count == 0) continue;
             var (min, rate, hold) = await WholesaleTermsAsync(batch, now, ct);
-            lots.Add(new(batch.BatchCode, batch.Title, batch.CrabType, items.Sum(i => i.Available), min, rate, hold, EarliestReceiveAt(now, hold), items));
+            lots.Add(new(batch.BatchCode, batch.Title, batch.CrabType, items.Sum(i => i.Available), min, rate, hold, EarliestReceiveAt(now, hold), items, window.OpenHour, window.CloseHour, window.MinuteStep));
         }
         return lots;
     }
@@ -183,6 +206,9 @@ public sealed partial class DirectSaleService
             if (req.ReceiveAt < EarliestReceiveAt(now, holdMinutes))
                 throw new BusinessRuleException("wholesale.receive_time",
                     $"Giờ nhận phải từ {EarliestReceiveAt(now, holdMinutes).ToOffset(TimeSpan.FromHours(7)):HH:mm dd/MM/yyyy} trở đi để trại kịp chuẩn bị.");
+            var (openHour, closeHour, minuteStep) = await ReceiveWindowAsync(now, ct);
+            if (Wholesale.ReceiveTimeProblem(req.ReceiveAt, openHour, closeHour, minuteStep) is { } timeProblem)
+                throw new BusinessRuleException("wholesale.receive_window", timeProblem);
             var (site, area) = await preorders.DestinationAsync(batch, req.DeliverySiteId, partyId, req.AcceptFreshnessRisk, ct);
 
             var lines = picks.Select(p =>

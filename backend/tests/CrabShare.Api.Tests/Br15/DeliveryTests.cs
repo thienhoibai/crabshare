@@ -779,7 +779,8 @@ public sealed class DeliveryTests(Br15Fixture f) : IClassFixture<Br15Fixture>
         Assert.Equal(new[] { ("FAT-L-G1", 12, 450_000L), ("FAT-L-BELOW", 2, 382_500L) }, lot.GetProperty("items").EnumerateArray()
             .Select(i => (i.GetProperty("specCode").GetString()!, i.GetProperty("available").GetInt32(), i.GetProperty("pricePerKg").GetInt64())));
 
-        var receiveAt = DateTimeOffset.UtcNow.AddHours(8);
+        // Ngày kia 10:00 giờ Việt Nam: nằm trong khung giờ nhận và đủ xa giờ giữ cọc cộng 3 giờ báo trước.
+        var receiveAt = new DateTimeOffset(DateTimeOffset.UtcNow.ToOffset(TimeSpan.FromHours(7)).Date.AddDays(2).AddHours(10), TimeSpan.FromHours(7));
         Task<HttpResponseMessage> Order(HttpClient client, long siteId, int good, int below, DateTimeOffset? at = null) => Br15Fixture.PostJson(client, "/api/wholesale/orders", new
         {
             batchCode = s.Batch.Code, deliverySiteId = siteId, receiveAt = at ?? receiveAt,

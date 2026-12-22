@@ -8,7 +8,7 @@ import { orderHref } from './customerData'
 import { useDeliveryAddress } from './DeliveryAddress'
 import { useSizeName } from '../../shared/api/useSizeName'
 import { parseWholesaleLines, quantityProblem, wholesaleItemName, type WholesaleChoice } from './wholesaleQuantity'
-import { HOURS, MINUTES, holdText, pad, vietnamIso, vietnamMs, vietnamParts, type ReceiveParts } from './wholesaleTime'
+import { firstReceiveSlot, holdText, hourAllowed, pad, receiveAllowed, receiveHours, receiveMinutes, vietnamIso, vietnamMs, type ReceiveParts, type ReceiveWindow } from './wholesaleTime'
 import './resale.css'
 
 function Checkout({ lot, wanted, sites }: { lot: WholesaleLot; wanted: WholesaleChoice[]; sites: PartySiteResponse[] }) {
@@ -26,9 +26,11 @@ function Checkout({ lot, wanted, sites }: { lot: WholesaleLot; wanted: Wholesale
     : quantityProblem(crabs, lot.available, lot.minOrderCrabs)
   const address = useDeliveryAddress({ id: 'wholesale-' + lot.batchCode, batchCode: lot.batchCode, sites, enabled: !problem })
   const earliest = Date.parse(lot.earliestReceiveAt)
-  const parts = receive ?? vietnamParts(earliest + 30 * 60000)
-  const late = vietnamMs(parts) < earliest
-  const minDate = vietnamParts(earliest).date
+  const slotWindow: ReceiveWindow = { openHour: lot.receiveOpenHour, closeHour: lot.receiveCloseHour, step: lot.receiveMinuteStep }
+  const parts = receive ?? firstReceiveSlot(earliest, slotWindow)
+  const late = !receiveAllowed(parts, earliest)
+  const minDate = firstReceiveSlot(earliest, slotWindow).date
+  const changeHour = (hour: number) => setReceive({ ...parts, hour, minute: receiveMinutes(slotWindow, hour).find(m => receiveAllowed({ ...parts, hour, minute: m }, earliest)) ?? 0 })
   const order = useSend<PreorderResponse, WholesaleOrderRequest>('post', '/api/wholesale/orders', {
     success: 'Đã giữ cua cho bạn. Chuyển cọc để xác nhận đơn.',
     onSuccess: o => navigate(orderHref(o.orderNo, 'deposit')),
@@ -54,17 +56,17 @@ function Checkout({ lot, wanted, sites }: { lot: WholesaleLot; wanted: Wholesale
           <h4>Giờ nhận hàng (giờ Việt Nam)</h4>
           <div className="resale-receive__fields">
             <label>Ngày nhận <input className="op-input op-input--sm" type="date" value={parts.date} min={minDate}
-              onChange={e => setReceive({ ...parts, date: e.target.value })} /></label>
+              onChange={e => e.target.value && setReceive(firstReceiveSlot(Math.max(earliest, vietnamMs({ date: e.target.value, hour: slotWindow.openHour, minute: 0 })), slotWindow))} /></label>
             <label>Giờ <select className="op-input op-input--sm" aria-label="Giờ" value={parts.hour}
-              onChange={e => setReceive({ ...parts, hour: Number(e.target.value) })}>
-              {HOURS.map(h => <option key={h} value={h} disabled={vietnamMs({ ...parts, hour: h, minute: 50 }) < earliest}>{pad(h)}</option>)}
+              onChange={e => changeHour(Number(e.target.value))}>
+              {receiveHours(slotWindow).map(h => <option key={h} value={h} disabled={!hourAllowed(parts.date, h, slotWindow, earliest)}>{pad(h)}</option>)}
             </select></label>
             <label>Phút <select className="op-input op-input--sm" aria-label="Phút" value={parts.minute}
               onChange={e => setReceive({ ...parts, minute: Number(e.target.value) })}>
-              {MINUTES.map(m => <option key={m} value={m} disabled={vietnamMs({ ...parts, minute: m }) < earliest}>{pad(m)}</option>)}
+              {receiveMinutes(slotWindow, parts.hour).map(m => <option key={m} value={m} disabled={!receiveAllowed({ ...parts, minute: m }, earliest)}>{pad(m)}</option>)}
             </select></label>
           </div>
-          <p className="resale-receive__hint">Sớm nhất: <b>{formatDateTime(lot.earliestReceiveAt)}</b>. Gồm {holdText(lot.holdMinutes)} giữ cọc và 3 giờ để trại chuẩn bị.</p>
+          <p className="resale-receive__hint">Sớm nhất: <b>{formatDateTime(lot.earliestReceiveAt)}</b>. Gồm {holdText(lot.holdMinutes)} giữ cọc và 3 giờ để trại chuẩn bị. Nhận hàng từ {pad(slotWindow.openHour)}:00 đến {pad(slotWindow.closeHour)}:00, mỗi {slotWindow.step} phút một mốc.</p>
           {late && <OpNote tone="danger">Giờ nhận sớm nhất là {formatDateTime(lot.earliestReceiveAt)}.</OpNote>}
         </div>
       </div></OpPanel>

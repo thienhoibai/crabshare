@@ -12,6 +12,9 @@ public static class ParamKeys
     public const string ContributionHoldMinutes = "ContributionHoldMinutes";
     public const string OrderHoldMinutes = "OrderHoldMinutes";
     public const string WholesaleHoldMinutes = "WholesaleHoldMinutes";
+    public const string WholesaleReceiveOpenHour = "WholesaleReceiveOpenHour";
+    public const string WholesaleReceiveCloseHour = "WholesaleReceiveCloseHour";
+    public const string WholesaleReceiveMinuteStep = "WholesaleReceiveMinuteStep";
     public const string DepositRatePct = "DepositRatePct";
     public const string MinOrderCrabs = "MinOrderCrabs";
     public const string MinPreorderRatioPct = "MinPreorderRatioPct";
@@ -100,6 +103,9 @@ public static class ParamKeys
         QcOnSiteRegionFilterEnabled,
         FeedUnitPriceHardMaxVnd,
         WholesaleHoldMinutes,
+        WholesaleReceiveOpenHour,
+        WholesaleReceiveCloseHour,
+        WholesaleReceiveMinuteStep,
         SaleDays,
         InvestorSaleDays,
         LiquidationExtensionHours,
@@ -117,6 +123,9 @@ public static class ParamKeys
         [ContributionHoldMinutes] = (1, 1440, "Thời gian giữ chỗ góp vốn (phút)"),
         [OrderHoldMinutes] = (1, 1440, "Thời gian giữ đơn chờ cọc (phút)"),
         [WholesaleHoldMinutes] = (1, 1440, "Thời gian giữ cua chờ khách mua sỉ chuyển cọc (phút)"),
+        [WholesaleReceiveOpenHour] = (0, 23, "Giờ bắt đầu nhận hàng của khách mua sỉ (giờ Việt Nam)"),
+        [WholesaleReceiveCloseHour] = (1, 24, "Giờ kết thúc nhận hàng của khách mua sỉ (giờ Việt Nam)"),
+        [WholesaleReceiveMinuteStep] = (1, 60, "Bước phút khi chọn giờ nhận hàng của khách mua sỉ"),
         [DepositRatePct] = (1, 100, "Tỷ lệ cọc (%)"),
         [MinOrderCrabs] = (1, 100_000, "Số con quy đổi tối thiểu mỗi đơn"),
         [MinPreorderRatioPct] = (0, 100, "Tỷ lệ đặt trước tối thiểu để mở Lô (%)"),
