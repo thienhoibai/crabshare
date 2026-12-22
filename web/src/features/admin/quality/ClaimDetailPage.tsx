@@ -7,6 +7,7 @@ import {
   AuthImage, Money, OpAside, OpBack, OpBadge, OpDl, OpFlow, OpHeading, OpKv, OpMore, OpPanel, QueryView, StatusBadge,
   formatDateTime, formatVnd, label, useGet, type FlowStep,
 } from '../../../shared/ui/console'
+import { useSpecName } from '../../../shared/api/useSizeName'
 import ClaimDecisionForm from './ClaimDecisionForm'
 import { formatKg, isPast, needsAdmin } from './shared'
 
@@ -33,6 +34,7 @@ function steps(c: ClaimResponse): FlowStep[] {
 
 export default function ClaimDetailPage() {
   const { claimNo = '' } = useParams()
+  const { specName } = useSpecName()
   const claim = useGet<ClaimResponse>(`/api/claims/${encodeURIComponent(claimNo)}`)
   const shipmentNo = claim.data?.shipmentNo
   const shipment = useGet<ShipmentResponse>(shipmentNo ? `/api/shipments/${encodeURIComponent(shipmentNo)}` : null)
@@ -48,7 +50,7 @@ export default function ClaimDetailPage() {
             <OpDl items={[
               { label: 'Đơn đặt trước', value: c.orderNo },
               { label: 'Chuyến giao', value: c.shipmentNo },
-              { label: 'Quy cách', value: c.specCode },
+              { label: 'Quy cách', value: specName(c.specCode) },
               ...(line ? [
                 { label: 'Giá mỗi kg', value: formatVnd(line.pricePerKg) },
                 { label: 'Đã nghiệm thu', value: `${line.acceptedCrabs ?? 0} con · ${formatKg(line.acceptedKg ?? 0)}` },
@@ -75,7 +77,7 @@ export default function ClaimDetailPage() {
                   <OpKv items={[
                     { label: 'Vấn đề', value: label('issueType', c.issueType) },
                     { label: 'Bị ảnh hưởng', value: [c.affectedCrabs !== null ? `${c.affectedCrabs} con` : null, c.affectedKg !== null ? formatKg(c.affectedKg) : null].filter(Boolean).join(' · ') },
-                    { label: 'Quy cách', value: c.specCode },
+                    { label: 'Quy cách', value: specName(c.specCode) },
                   ]} />
                   <p className="ab-quote">{c.description}</p>
                   <div className="op-thumbs">

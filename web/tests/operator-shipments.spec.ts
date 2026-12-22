@@ -13,7 +13,8 @@ import {
 const TAB = `/operator/batches/${CODE}/deliveries`
 const SHIP_URL = `/operator/deliveries/${SHIPMENT_NO}`
 const SHIP_API = `/api/shipments/${SHIPMENT_NO}`
-const [L, XL] = orderScheduled.lines.map((l) => l.specName)
+// Màn hình hiện khoảng cân thay cho chữ cỡ trong tên quy cách.
+const [L, XL] = ['Cua gạch · 250–<350 g · Cấp 1', 'Cua gạch · 350–<400 g · Đặc cấp']
 
 /** Cột phải của trang chuyến giao: tiến trình, thông tin giao, mã QR của đơn. */
 const side = (page: Page) => page.locator('aside.op-aside')
@@ -61,8 +62,8 @@ test.describe('mục Đặt trước và giao hàng của Lô', () => {
     await expect(todo).toContainText(`Hẹn giao đến nhà hàng: ${vnDay(trancheToShip.dueDate)}`)
     await expect(todo).toContainText(`${orderToShip.orderNo}Đợt 1`)
     await expect(todo).toContainText('Nhà hàng Biển Đông')
-    await expect(todo).toContainText('RC-L-G1: 40 / 40 con')
-    await expect(todo).toContainText('RC-XL-SP: 18 / 20 con · 2 thay hạng')
+    await expect(todo).toContainText('Cua gạch · 250–<350 g · Cấp 1: 40 / 40 con')
+    await expect(todo).toContainText('Cua gạch · 350–<400 g · Đặc cấp: 18 / 20 con · 2 thay hạng')
     await expect(todo).toContainText('Đã phân bổ cua')
     await expect(todo.getByRole('button', { name: 'Lập chuyến' })).toBeVisible()
     await expect(todo.getByRole('button', { name: 'Huỷ đợt giao' })).toBeVisible()
@@ -151,8 +152,8 @@ test.describe('mục Đặt trước và giao hàng của Lô', () => {
     await dialog.getByLabel('Dự kiến xuất hàng lúc').fill(localInput(when))
     await more(dialog, 'Tuỳ chọn thêm').click()
     await dialog.getByLabel('Điều kiện vận chuyển').fill('  Thùng xốp, đá khô  ')
-    await expect(dialog.getByLabel('Thiếu cua thì thay bằng cua cùng size, hạng cao hơn')).toBeChecked()
-    await dialog.getByLabel('Thiếu cua thì thay bằng cua cùng size, hạng cao hơn').uncheck()
+    await expect(dialog.getByLabel('Thiếu cua thì thay bằng cua cùng khoảng cân, hạng cao hơn')).toBeChecked()
+    await dialog.getByLabel('Thiếu cua thì thay bằng cua cùng khoảng cân, hạng cao hơn').uncheck()
     await dialog.getByRole('button', { name: 'Lập chuyến' }).click()
 
     await expect(dialog.getByText('Dòng RC-XL-SP còn thiếu 2 con đã duyệt hạng.')).toBeVisible()

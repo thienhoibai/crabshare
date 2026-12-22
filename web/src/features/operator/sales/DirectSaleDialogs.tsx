@@ -18,8 +18,10 @@ export type SaleReason = 'LowGrade' | 'ForfeitResale' | 'Surplus'
 const round3 = (n: number) => Math.round(n * 1000) / 1000
 
 /** Lập đơn có hoá đơn. Chỉ lý do đang áp dụng được mới chọn được; lý do đầu tiên áp dụng được chọn sẵn. */
-export function InvoicedSaleDialog({ code, crabs, forfeitedOrders, surplusBlocked, onClose }: {
+export function InvoicedSaleDialog({ code, crabs, forfeitedOrders, surplusBlocked, sizeName, onClose }: {
   code: string
+  /** Khoảng cân của cỡ cua, theo loại cua của Lô. */
+  sizeName: (size: string) => string
   crabs: SellableCrab[]
   /** Mã các đơn đặt trước đã mất cọc của Lô. */
   forfeitedOrders: string[]
@@ -97,7 +99,7 @@ export function InvoicedSaleDialog({ code, crabs, forfeitedOrders, surplusBlocke
             {pool.map((c) => (
               <Checkbox key={c.crabCode} checked={picked.includes(c.crabCode)} onChange={(on) => toggle(c.crabCode, on)}>
                 <span className="op-mono">{c.crabCode}</span>{' '}
-                <small>{label('sizeCode', c.finalSize)} · {label('gradeCode', c.finalGrade)}{c.weightG ? ` · ${c.weightG} g` : ''}{fixed && c.fixedPricePerKg != null ? ` · ${formatVnd(c.fixedPricePerKg)}/kg` : ''}</small>
+                <small>{sizeName(c.finalSize)} · {label('gradeCode', c.finalGrade)}{c.weightG ? ` · ${c.weightG} g` : ''}{fixed && c.fixedPricePerKg != null ? ` · ${formatVnd(c.fixedPricePerKg)}/kg` : ''}</small>
               </Checkbox>
             ))}
           </div>

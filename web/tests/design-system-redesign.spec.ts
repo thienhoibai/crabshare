@@ -197,7 +197,7 @@ test('typography Be Vietnam Pro, Phosphor SVG icon và không tràn ngang trên 
 
   const routes: { path: string; ready: RegExp | string }[] = [
     { path: '/batches', ready: 'Chọn một Lô để góp vốn' },
-    { path: '/grading-standards', ready: 'Cua được chia size và hạng như thế nào' },
+    { path: '/grading-standards', ready: 'Cua được chia theo khoảng cân và hạng như thế nào' },
     { path: `/trace/${trace.traceCode}`, ready: trace.batchTitle },
     { path: '/login', ready: 'Chào mừng trở lại' },
   ]

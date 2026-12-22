@@ -12,6 +12,7 @@ import {
   Field, Money, OpAside, OpBack, OpBadge, OpBtn, OpConfirm, OpError, OpFacts, OpFlow, OpHeading, OpKv, OpLoading, OpNote, OpPanel, OpSkeleton, OpTable, OpTabs, PageTransition, StatusBadge, TextArea,
   formatDate, formatDateTime, formatVnd, useGet, useSend, type Fact, type FlowStep, type TabItem,
 } from '../../shared/ui/console'
+import { useSpecName } from '../../shared/api/useSizeName'
 import { useAuthStore } from '../../shared/auth/authStore'
 import { useCountdown } from '../../shared/ui/kit/kit'
 import { CANCELLABLE, customerOrderStatus, depositHoldExpired, resaleHoldExpired, resalePaymentLabel, fmtKg, fmtKm, inInvestorPortal, lineQty, ordersHref, ordersTitle, shipmentStage, useOrderDeliveries } from './customerData'
@@ -70,26 +71,27 @@ function ReplacementOptions({ tranche: t, orderNo }: { tranche: PreorderResponse
 }
 
 function ShortageAlertCard({ orderNo, shortage: s, onDone }: { orderNo: string; shortage: ShortageResponseDto; onDone: () => void }) {
+  const { specName } = useSpecName()
   const respond = useSend<ShortageResponseDto, { action: 'AcceptPartial' | 'Cancel'; version: number; note?: string; idempotencyKey?: string }>(
     'post',
     `/api/preorders/${encodeURIComponent(orderNo)}/shortages/${s.shortageId}/respond`,
     {
       success: (res) => res.status === 'AcceptedPartial'
-        ? `Đã xác nhận nhận ${res.allocatedCrabs} con đúng size. Hoàn cọc phần thiếu: ${formatVnd(res.refundAmount)}.`
+        ? `Đã xác nhận nhận ${res.allocatedCrabs} con đúng khoảng cân. Hoàn cọc phần thiếu: ${formatVnd(res.refundAmount)}.`
         : `Đã huỷ dòng bị thiếu. Hoàn cọc: ${formatVnd(res.refundAmount)}.`,
       onSuccess: onDone,
     },
   )
   const pending = s.status === 'Pending'
   return (
-    <OpPanel accent={pending} title={pending ? `Thiếu size sau QC — Đợt ${s.trancheSeq} (${s.specName})` : `Kết quả xử lý thiếu size — Đợt ${s.trancheSeq}`}>
+    <OpPanel accent={pending} title={pending ? `Thiếu cua đúng khoảng cân sau QC — Đợt ${s.trancheSeq} (${specName(s.specCode, s.specName)})` : `Kết quả xử lý thiếu cua đúng khoảng cân — Đợt ${s.trancheSeq}`}>
       <p>
         {pending
-          ? <>Đặt <b>{s.orderedCrabs} con</b>, hiện chỉ có <b>{s.allocatedCrabs} con</b> đúng size (thiếu <b>{s.missingCrabs} con</b>). Hạn phản hồi 24 giờ: <b>{formatDateTime(s.expiresAt)}</b>.</>
+          ? <>Đặt <b>{s.orderedCrabs} con</b>, hiện chỉ có <b>{s.allocatedCrabs} con</b> đúng khoảng cân (thiếu <b>{s.missingCrabs} con</b>). Hạn phản hồi 24 giờ: <b>{formatDateTime(s.expiresAt)}</b>.</>
           : s.status === 'AutoCancelledZero'
-            ? <>Không còn con đúng size sau QC (0/{s.orderedCrabs} con). Hệ thống đã tự huỷ dòng và lập hoàn cọc <b>{formatVnd(s.refundAmount)}</b>.</>
+            ? <>Không còn con đúng khoảng cân sau QC (0/{s.orderedCrabs} con). Hệ thống đã tự huỷ dòng và lập hoàn cọc <b>{formatVnd(s.refundAmount)}</b>.</>
             : s.status === 'AcceptedPartial'
-              ? <>Bạn đã nhận <b>{s.allocatedCrabs}/{s.orderedCrabs} con</b> đúng size. Tiền cọc hoàn: <b>{formatVnd(s.refundAmount)}</b>.</>
+              ? <>Bạn đã nhận <b>{s.allocatedCrabs}/{s.orderedCrabs} con</b> đúng khoảng cân. Tiền cọc hoàn: <b>{formatVnd(s.refundAmount)}</b>.</>
               : <>Dòng bị thiếu đã đóng ({s.status}). Tiền cọc hoàn: <b>{formatVnd(s.refundAmount)}</b>.</>}
       </p>
       {pending && (
@@ -123,6 +125,7 @@ export default function OrderDetailPage() {
   const { orderNo = '' } = useParams()
   const { hash } = useLocation()
   const path = `/api/preorders/${encodeURIComponent(orderNo)}`
+  const spec = useSpecName()
   const order = useGet<PreorderResponse>(path, undefined, { refetchInterval: q => q.state.data?.status === 'PendingPayment' ? 5000 : q.state.data?.status === 'Confirmed' ? 10000 : false })
   const cutoff = order.data?.cancellationClosesAt ? Date.parse(order.data.cancellationClosesAt) : null
   const { left } = useCountdown(cutoff)
@@ -168,9 +171,9 @@ export default function OrderDetailPage() {
   const credit = d ? Math.max(0, (o.isPrepaidResale ? o.estimatedValue : d.depositAmount) - d.depositApplied - (d.refundPending ?? 0) - (d.refundPaid ?? 0) + (d.wrongDepositReceived ?? 0)) : 0
   const refundPending = d?.refundPending ?? 0
   const refundPaid = d?.refundPaid ?? 0
-  const specName = (code: string) => o.lines.find((l) => l.specCode === code)?.specName ?? code
+  const specName = (code: string) => spec.specName(code, o.lines.find((l) => l.specCode === code)?.specName)
   const minDate = earliestDeliveryDate(order.data?.earliestDeliveryDate ?? batch.data?.expectedReceiptDate)
-  const splitLines: SplitLine[] = o.lines.map((l) => ({ specCode: l.specCode, specName: l.specName, pricePerKg: l.pricePerKg, conversionWeightG: l.conversionWeightG, mode: l.mode, qty: (l.mode === 'ByKg' ? l.qtyKg : l.qtyCrabs) ?? 0 }))
+  const splitLines: SplitLine[] = o.lines.map((l) => ({ specCode: l.specCode, specName: specName(l.specCode), pricePerKg: l.pricePerKg, conversionWeightG: l.conversionWeightG, mode: l.mode, qty: (l.mode === 'ByKg' ? l.qtyKg : l.qtyCrabs) ?? 0 }))
   const canSplit = !o.isPrepaidResale && !o.isWholesale && !d?.batchHasNoStock && CANCELLABLE.includes(o.status) && !(o.deliveryFeeTotal != null && o.deliveryFeeTotal > 0) && o.tranches.every((t) => t.status === 'Planned' && !t.scheduleVersion)
   const consequence = cancelConsequence(o)
   const splitError = split ? splitProblem(splitLines, split, minDate) : null
@@ -264,7 +267,7 @@ export default function OrderDetailPage() {
                     rows={o.lines}
                     rowKey={(l) => l.lineId}
                     columns={[
-                      { key: 'spec', header: 'Quy cách', cell: (l) => <><b>{l.specName}</b><br /><small className="rd-muted">{formatVnd(l.pricePerKg)} / kg</small></> },
+                      { key: 'spec', header: 'Quy cách', cell: (l) => <><b>{specName(l.specCode)}</b><br /><small className="rd-muted">{formatVnd(l.pricePerKg)} / kg</small></> },
                       { key: 'qty', header: 'Đã đặt', num: true, cell: (l) => <><b>{lineQty(l)}</b>{l.mode === 'ByKg' && <><br /><small className="rd-muted">khoảng {l.convertedCrabs} con</small></>}</> },
                       { key: 'value', header: o.isPrepaidResale ? 'Thành tiền' : 'Ước tính', num: true, cell: (l) => <><Money value={l.estimatedValue} /><br /><small className="rd-muted">{fmtKg(l.estimatedKg)}</small></> },
                     ]}

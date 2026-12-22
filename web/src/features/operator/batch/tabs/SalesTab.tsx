@@ -11,7 +11,7 @@ import { CancelSaleDialog, DirectSaleDetail, FinalOrderDialog, InvoicedSaleDialo
 import { batchHref, enc, fmtKg } from '../../sales/common'
 import '../../sales/sales.css'
 import type { BatchTabProps } from '../types'
-import { useSizeName } from '../../../../shared/api/useSizeName'
+import { useSizeName, useSpecName } from '../../../../shared/api/useSizeName'
 
 const SELLING = ['Selling', 'Liquidating']
 
@@ -27,6 +27,7 @@ function reconcileBadge(status: string | null | undefined) {
 export default function SalesTab({ code, batch }: BatchTabProps) {
   const base = `/api/batches/${enc(code)}`
   const sizeName = useSizeName(batch.crabType)
+  const { specName } = useSpecName()
   const isP = batch.batchMode === 'P'
   const permissions = useGet<SellingPermissionSummary>(`${base}/selling-permissions`, undefined, { retry: false })
   const sellable = useGet<SellableCrab[]>(`${base}/sellable-crabs`)
@@ -123,8 +124,8 @@ export default function SalesTab({ code, batch }: BatchTabProps) {
                   rowKey={(c) => c.crabCode}
                   columns={[
                     { key: 'code', header: 'Mã cua', cell: (c) => <b className="op-mono">{c.crabCode}</b> },
-                    { key: 'grade', header: 'Size và hạng', cell: (c) => <span className="op-inline">{c.finalSize && <OpBadge tone={c.finalSize === 'OUT' ? 'warn' : 'mute'}>{sizeName(c.finalSize)}</OpBadge>}<StatusBadge kind="gradeCode" value={c.finalGrade} /></span> },
-                    { key: 'spec', header: 'Quy cách', cell: (c) => (c.isSubstandard ? <OpBadge tone="warn">Dưới chuẩn</OpBadge> : <span className="op-mono">{c.specCode ?? '—'}</span>) },
+                    { key: 'grade', header: 'Khoảng cân và hạng', cell: (c) => <span className="op-inline">{c.finalSize && <OpBadge tone={c.finalSize === 'OUT' ? 'warn' : 'mute'}>{sizeName(c.finalSize)}</OpBadge>}<StatusBadge kind="gradeCode" value={c.finalGrade} /></span> },
+                    { key: 'spec', header: 'Quy cách', cell: (c) => (c.isSubstandard ? <OpBadge tone="warn">Dưới chuẩn</OpBadge> : specName(c.specCode) || '—') },
                     { key: 'weight', header: 'Khối lượng', num: true, cell: (c) => (c.weightG === null ? '—' : `${c.weightG} g`) },
                     { key: 'stock', header: 'Tồn', cell: (c) => <StatusBadge kind="crabInventory" value={c.inventoryStatus} /> },
                   ]}
@@ -132,7 +133,7 @@ export default function SalesTab({ code, batch }: BatchTabProps) {
               </OpMore>
             )}
 
-            {dialog === 'invoiced' && <InvoicedSaleDialog code={code} crabs={crabs} forfeitedOrders={forfeited} surplusBlocked={surplusBlocked} onClose={() => setDialog(null)} />}
+            {dialog === 'invoiced' && <InvoicedSaleDialog code={code} sizeName={sizeName} crabs={crabs} forfeitedOrders={forfeited} surplusBlocked={surplusBlocked} onClose={() => setDialog(null)} />}
             {dialog === 'final' && <FinalOrderDialog batch={batch} crabs={crabs} onClose={() => setDialog(null)} />}
             {view && <DirectSaleDetail orderNo={view} batchCode={code} onClose={() => setView(null)} />}
             {cancel && <CancelSaleDialog order={cancel} onClose={() => setCancel(null)} />}

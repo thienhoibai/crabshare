@@ -14,7 +14,7 @@ test.describe('WF-02 / WF-04 sales window, 3A shortage, and admin cases @wf02wf0
       depositAmount: 600000,
       depositRatePct: 30,
       outsideRadius: false,
-      lines: [{ lineId: 1, specCode: 'FAT-L-G1', specName: 'Cua thịt 350-450g', mode: 'ByCount', qtyCrabs: 10, qtyKg: null, convertedCrabs: 10, pricePerKg: 450000, conversionWeightG: 450, estimatedKg: 4.5, estimatedValue: 2000000 }],
+      lines: [{ lineId: 1, specCode: 'FAT-L-G1', specName: 'Cua thịt size L chắc thịt', mode: 'ByCount', qtyCrabs: 10, qtyKg: null, convertedCrabs: 10, pricePerKg: 450000, conversionWeightG: 450, estimatedKg: 4.5, estimatedValue: 2000000 }],
       tranches: [{ trancheId: 5, seq: 1, dueDate: '2026-12-30', status: 'Planned', lines: [{ specCode: 'FAT-L-G1', qtyCrabs: 10, qtyKg: null }] }],
     }))
     api.get('/api/preorders/DH-3A/deliveries', () => ({
@@ -31,7 +31,7 @@ test.describe('WF-02 / WF-04 sales window, 3A shortage, and admin cases @wf02wf0
       trancheSeq: 1,
       lineId: 1,
       specCode: 'FAT-L-G1',
-      specName: 'Cua thịt 350-450g',
+      specName: 'Cua thịt size L chắc thịt',
       version: 1,
       orderedCrabs: 10,
       allocatedCrabs: 6,
@@ -47,9 +47,11 @@ test.describe('WF-02 / WF-04 sales window, 3A shortage, and admin cases @wf02wf0
       refundInstructionId: null,
     }]))
 
+    api.get('/api/specs', () => ([{ specCode: 'FAT-L-G1', name: 'Cua thịt size L chắc thịt', crabType: 'FAT', sizeCode: 'L', gradeCode: 'G1', weightFromG: 300, weightToG: 350, weightBoundary: 'LowerInclusive' }]))
+
     await signIn(page, 'Investor')
     await page.goto('/investor/offtake/orders/DH-3A')
-    await expect(page.getByText(/Thiếu size sau QC/i)).toBeVisible()
+    await expect(page.getByText('Thiếu cua đúng khoảng cân sau QC — Đợt 1 (Cua thịt 300–<350 g chắc thịt)')).toBeVisible()
     await expect(page.getByRole('button', { name: /Nhận 6 con/i })).toBeVisible()
     await expect(page.getByRole('button', { name: /Huỷ dòng/i })).toBeVisible()
   })

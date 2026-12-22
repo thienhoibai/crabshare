@@ -31,7 +31,7 @@ export const PARAMETER_META: Record<string, ParameterMeta> = {
   DepositRatePct: { group: 'Đặt trước', name: 'Tỷ lệ cọc', unit: '%', min: 1, max: 100, help: 'Tính trên giá trị đơn đặt trước.' }, // BR-092
   MinOrderCrabs: { group: 'Đặt trước', name: 'Số con tối thiểu mỗi đơn', unit: 'con', min: 1, max: 100_000, help: 'Tính theo số con quy đổi.' }, // BR-087
   MaxOfftakePct: { group: 'Đặt trước', name: 'Bao tiêu tối đa của Lô', unit: '%', min: 1, max: 50, help: 'Tính trên số con có vốn, áp cả cho từng khoảng cân (tối đa 50%). Phần còn lại bù cho cua chết và lệch khoảng cân.' },
-  ShortageReplyHours: { group: 'Đặt trước', name: 'Hạn NĐT phản hồi thiếu size', unit: 'giờ', min: 1, max: 168, integer: true, help: 'Thời gian chờ NĐT chọn nhận phần có hoặc huỷ dòng bị thiếu sau QC (mặc định 24 giờ).' },
+  ShortageReplyHours: { group: 'Đặt trước', name: 'Hạn NĐT phản hồi thiếu cua đúng khoảng cân', unit: 'giờ', min: 1, max: 168, integer: true, help: 'Thời gian chờ NĐT chọn nhận phần có hoặc huỷ dòng bị thiếu sau QC (mặc định 24 giờ).' },
   WholesaleMaxReceiveHours: { group: 'Đặt trước', name: 'Hạn tối đa nhận hàng sỉ', unit: 'giờ', min: 1, max: 168, integer: true, help: 'Giờ nhận hàng sỉ không vượt quá mốc này tính từ lúc đặt đơn (mặc định 48 giờ).' },
   SurplusAdminReviewHours: { group: 'Góp vốn', name: 'Hạn Admin xử lý hồ sơ phần dư', unit: 'giờ', min: 1, max: 168, integer: true, help: 'Khi biểu quyết bán phần dư không thông qua, Admin có thời gian này để xử lý trước khi leo thang (mặc định 24 giờ).' },
   BalancePaymentHours: { group: 'Đặt trước', name: 'Hạn trả phần còn lại', unit: 'giờ', min: 1, max: 720, help: 'Tính từ lúc nghiệm thu.' }, // BR-168

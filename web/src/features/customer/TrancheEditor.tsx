@@ -122,7 +122,7 @@ export function TrancheEditor({ lines, value, onChange, minDate, minimum = 0 }: 
           {lines.map((l) => {
             const done = sumOf(l, value)
             const ok = grams(done) === grams(l.qty)
-            return <OpBadge key={l.specCode} tone={ok ? 'ok' : 'warn'}>{l.specCode}: đã chia {show(l, done)} / {show(l, l.qty)}</OpBadge>
+            return <OpBadge key={l.specCode} tone={ok ? 'ok' : 'warn'}>{l.specName}: đã chia {show(l, done)} / {show(l, l.qty)}</OpBadge>
           })}
         </div>
         {minimum > 0 && value.length > 1 && <OpBtn type="button" variant="ghost" sm onClick={() => onChange([{

@@ -210,7 +210,7 @@ export function ReceiptForm({ s, mark, shipped, nameOf, buyer = false, issue = f
             <div className="os-pick">
               {shipped.map((a) => (
                 <Checkbox key={a.crabCode} checked={rejected.includes(a.crabCode)} onChange={(on) => setRejected(on ? [...rejected, a.crabCode] : rejected.filter((c) => c !== a.crabCode))}>
-                  <span className="op-mono">{a.crabCode}</span> <small>{a.crabSpecCode ?? a.lineSpecCode ?? ''}</small>
+                  <span className="op-mono">{a.crabCode}</span> <small>{nameOf(a.crabSpecCode ?? a.lineSpecCode ?? '')}</small>
                 </Checkbox>
               ))}
             </div>
