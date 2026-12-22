@@ -362,7 +362,6 @@ CostMetrics computeCostMetrics(
   final investorSaleDays = norms?.investorSaleDays ?? 0;
   final fundedDays = norms != null && holdingDays != null && holdingDays > 0 ? holdingDays + investorSaleDays : 0;
   final boxDays = qty * fundedDays;
-  final gramDays = boxDays * bracket.midpointG;
   final effectiveFeedDays = norms != null && holdingDays != null ? holdingDays + investorSaleDays * 0.5 : 0.0;
   final feedPct = norms?.feedPctDefaultPerDay ?? 0;
   final feedPrice = draft.feedPricePerKg ?? 0;
