@@ -279,3 +279,34 @@ html:has(.setup-workspace), body:has(.setup-workspace) { overflow-x: clip; }
 .setup-tabular {
   font-variant-numeric: tabular-nums;
 }
+
+/* Kiểu phẳng, cùng bộ màu với trang đăng nhập / đăng ký: nền giấy, xanh rêu, góc nhỏ, không bóng. */
+.setup-workspace {
+  --setup-bg: #f6f4ee;
+  --setup-bar: #f6f4ee;
+  --setup-on-bar: #123a2d;
+  --setup-action: #123a2d;
+  --setup-action-hover: #1c5a45;
+  --setup-selected: #e9efe6;
+  --setup-focus: #1c5a45;
+  --cs-line: #cfd8cb;
+  --line: #cfd8cb;
+  --accent: #1c5a45;
+  --accent-ink: #123a2d;
+  --accent-soft: #e9efe6;
+  --ring: #1c5a45;
+  color: #15281f;
+}
+.setup-header { border-bottom: 1px solid #cfd8cb; }
+.setup-header .rd-logo { color: #123a2d; }
+.setup-steps > li[aria-current] .setup-marker { color: #fff; }
+.setup-workspace .rd-btn--primary { color: #fff; border-radius: 4px; }
+.setup-card, .setup-field-help { border-radius: 8px; box-shadow: none; }
+.setup-workspace :is(.rd-input, .rd-select__btn, .op-input, .op-select, input:not([type='radio'], [type='checkbox'], [type='file']), select, textarea) { border-radius: 4px; }
+.setup-workspace :is(.rd-select__trigger, .op-radio > label, .op-drop, .op-file, .op-note, .op-alert) { border-radius: 4px; box-shadow: none; }
+.setup-guardrail-box, .setup-pin-placeholder, .setup-summary-row, .setup-guide-art { border-radius: 4px; }
+.setup-guardrail-box { border-color: #cfd8cb; }
+.setup-guardrail-box__item, .setup-summary-row { color: #284539; }
+.setup-header .cs-acct__avatar { background: #1c5a45; color: #fff; }
+html:has(.setup-workspace), body:has(.setup-workspace) { background: #f6f4ee; }
+.rd:has(.setup-workspace) { background: #f6f4ee; }
