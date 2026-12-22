@@ -157,6 +157,24 @@ public sealed class InvoicedSaleRequest
     [Range(1, 100_000_000)] public long? PricePerKg { get; set; }
     /// <summary>Đơn mất cọc mà cua được bán lại (ForfeitResale).</summary>
     [StringLength(20)] public string? SourceOrderNo { get; set; }
+    /// <summary>Số kg cân bàn giao thực tế (tuỳ chọn; nếu bỏ trống lấy tổng cân QC).</summary>
+    [Range(0.01, 100_000)] public decimal? ActualKg { get; set; }
+    public long? WeighingEvidenceId { get; set; }
+    public long? DeliveryEvidenceId { get; set; }
+    [StringLength(300)] public string? PriceVarianceNote { get; set; }
+}
+
+public sealed class RecordDeliveryEvidenceRequest
+{
+    [Required] public long DeliveryEvidenceId { get; set; }
+    public long? WeighingEvidenceId { get; set; }
+    [StringLength(300)] public string? Note { get; set; }
+}
+
+public sealed class AdminReconcileDirectSaleRequest
+{
+    [Required, RegularExpression("^(ApproveReconciled|ReturnToPending)$")] public string Action { get; set; } = "";
+    [Required, StringLength(300, MinimumLength = 3)] public string Note { get; set; } = "";
 }
 
 public sealed class FinalOrderRequest
@@ -171,7 +189,9 @@ public sealed class CancelDirectSaleRequest
 }
 
 public sealed record DirectSaleResponse(string OrderNo, string OrderType, string? SaleReason, string Status, string BuyerName, int Crabs, decimal Kg,
-    long PricePerKg, long TotalAmount, string? InvoiceNo, BalancePaymentResponse? Payment, DateTimeOffset PlacedAt, DateTimeOffset? CompletedAt);
+    long PricePerKg, long TotalAmount, string? InvoiceNo, BalancePaymentResponse? Payment, DateTimeOffset PlacedAt, DateTimeOffset? CompletedAt,
+    long? DecisionId = null, string? ReconciliationStatus = null, long? DeliveryEvidenceId = null, long? WeighingEvidenceId = null,
+    string? PriceVarianceNote = null, DateTimeOffset? DeliveredRecordedAt = null);
 
 /// <summary>FixedPricePerKg: giá máy tính sẵn của cua dưới chuẩn; null khi người nuôi tự đặt giá.</summary>
 public sealed record SellableCrab(string CrabCode, string? SpecCode, string FinalSize, string FinalGrade, bool IsSubstandard, decimal? WeightG, string InventoryStatus, long? FixedPricePerKg = null);

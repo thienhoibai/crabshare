@@ -76,6 +76,9 @@ public static class ParamKeys
     public const string Grade2DiscountMaxPct = "Grade2DiscountMaxPct";
     public const string Grade2DiscountDefaultPct = "Grade2DiscountDefaultPct";
     public const string LiquidationExtensionHours = "LiquidationExtensionHours";
+    public const string SurplusAdminReviewHours = "SurplusAdminReviewHours";
+    public const string ShortageReplyHours = "ShortageReplyHours";
+    public const string WholesaleMaxReceiveHours = "WholesaleMaxReceiveHours";
 
     public static readonly IReadOnlySet<string> IntegerOnlyKeys = new HashSet<string>(StringComparer.Ordinal)
     {
@@ -109,6 +112,9 @@ public static class ParamKeys
         SaleDays,
         InvestorSaleDays,
         LiquidationExtensionHours,
+        SurplusAdminReviewHours,
+        ShortageReplyHours,
+        WholesaleMaxReceiveHours,
     };
 
     /// <summary>Khoảng % thức ăn tươi mỗi ngày theo sổ tay nuôi cua của FAO (7–10%) và giáo trình Đại học Cần Thơ (5–10%).</summary>
@@ -129,7 +135,7 @@ public static class ParamKeys
         [DepositRatePct] = (1, 100, "Tỷ lệ cọc (%)"),
         [MinOrderCrabs] = (1, 100_000, "Số con quy đổi tối thiểu mỗi đơn"),
         [MinPreorderRatioPct] = (0, 100, "Tỷ lệ đặt trước tối thiểu để mở Lô (%)"),
-        [MaxOfftakePct] = (1, 100, "Tổng bao tiêu tối đa của Lô gọi vốn (% số con có vốn, áp cả cho từng khoảng cân)"),
+        [MaxOfftakePct] = (1, 50, "Tổng bao tiêu tối đa của Lô gọi vốn (% số con có vốn, áp cả cho từng khoảng cân, trần cứng 50%)"),
         [ReturnWindowHours] = (1, 720, "Hạn đổi trả (giờ)"),
         [BalancePaymentHours] = (1, 720, "Hạn trả phần còn lại (giờ)"),
         [ClaimResponseHours] = (1, 720, "Hạn người nuôi xử lý khiếu nại (giờ)"),
@@ -187,6 +193,9 @@ public static class ParamKeys
         [Grade2DiscountMaxPct] = (0, 90, "Tỷ lệ giảm giá cua loại 2 cao nhất (% giá cua Đạt)"),
         [Grade2DiscountDefaultPct] = (0, 90, "Tỷ lệ giảm giá cua loại 2 mặc định (% giá cua Đạt)"),
         [LiquidationExtensionHours] = (1, 168, "Thanh lý sớm: thời gian gia hạn biểu quyết (giờ)"),
+        [SurplusAdminReviewHours] = (1, 168, "Hạn Admin xử lý hồ sơ phần dư khi biểu quyết bị bác hoặc không có phiếu (giờ)"),
+        [ShortageReplyHours] = (1, 168, "Hạn nhà đầu tư bao tiêu phản hồi thiếu size sau QC (giờ)"),
+        [WholesaleMaxReceiveHours] = (1, 168, "Hạn nhận hàng tối đa kể từ lúc tạo đơn sỉ gốc (giờ)"),
     };
 
     /// <summary>Giá trị mặc định cho điều khoản nguồn cung ứng và đồng hồ phản hồi QC V2.</summary>

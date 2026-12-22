@@ -20,8 +20,19 @@ namespace CrabShare.Api.Features.Delivery;
 public sealed partial class DirectSaleService(AppDbContext db, ICurrentUser me, TimeProvider clock, IAuditLog audit, BatchAccess access,
     SalesLedger ledger, AllocationService allocations, PaymentRequestService payments, PlatformParameters parameters, DeliveryService delivery)
 {
-    // BR-210: khi thanh lý sớm, cua còn lại bán qua đơn có hoá đơn.
-    private static readonly string[] SellingStatuses = ["Sourcing", "Harvesting", "Selling", "Liquidating"];
+    // Chỉ mở bán sau khi QC hoàn tất và Lô ở Selling/Liquidating (không mở bán khi Sourcing/Harvesting).
+    private static readonly string[] SellingStatuses = ["Selling", "Liquidating"];
+
+    public async Task<SellingPermissionSummary> SellingPermissionsAsync(string batchCode, CancellationToken ct)
+    {
+        var batch = await db.Batches.AsNoTracking().SingleOrDefaultAsync(b => b.BatchCode == batchCode, ct)
+                    ?? throw new NotFoundException("batch.not_found", "Không tìm thấy Lô.");
+        await access.RequireOperatorOrAdminReadAsync(batch, ct);
+        var now = clock.GetUtcNow();
+        var passedSurplus = await Settlement.CollectiveDecisionService.PassedAsync(db, batch.BatchId, "SurplusSale", ct);
+        var passedLiq = await Settlement.CollectiveDecisionService.PassedAsync(db, batch.BatchId, "EarlyLiquidation", ct);
+        return SellingPolicy.Describe(batch, now, passedSurplus, passedLiq);
+    }
 
     /// <summary>Cua còn trong tồn đã duyệt hạng, chưa phân bổ (kể cả cua khách trả về).</summary>
     public async Task<IReadOnlyList<SellableCrab>> SellableAsync(string batchCode, CancellationToken ct)
@@ -64,10 +75,15 @@ public sealed partial class DirectSaleService(AppDbContext db, ICurrentUser me, 
             await audit.LockAsync(ct);
             var batch = await access.OperateAsync(batchCode, ct, lockRow: true);
             if (!SellingStatuses.Contains(batch.Status))
-                throw new BusinessRuleException("sale.batch_not_selling", "Lô chưa tới giai đoạn bán hoặc đã đóng.");
+                throw new BusinessRuleException("sale.batch_not_selling", "Lô chưa hoàn tất kiểm phẩm cuối cùng, chưa tới giai đoạn bán hoặc đã đóng.");
+            if (await db.CrabUnits.AnyAsync(c => c.BatchId == batch.BatchId && (c.InventoryStatus == "Received" || c.InventoryStatus == "Holding"), ct)
+                || await db.GoodsReceipts.AnyAsync(r => r.BatchId == batch.BatchId && r.Status == "Inspecting", ct))
+                throw new BusinessRuleException("sale.qc_not_finalized", "Còn cua chưa hoàn tất kiểm phẩm cuối cùng nên chưa được lập hoá đơn bán.");
             var crabs = await CrabsForSaleAsync(batch, req.CrabCodes, ct);
             var pricing = await SubstandardPricingAsync(batch, ct);
             long? goodsTotal = null;
+            long? decisionId = null;
+            var now = clock.GetUtcNow();
             switch (req.SaleReason)
             {
                 case "LowGrade":
@@ -105,30 +121,51 @@ public sealed partial class DirectSaleService(AppDbContext db, ICurrentUser me, 
                     if (pricing is not null && crabs.Any(c => c.Decision.IsSubstandard))
                         throw new BusinessRuleException("sale.substandard_in_surplus", "Cua dưới chuẩn bán ở mục cua dưới chuẩn, theo giá máy tính sẵn.");
                     var liquidating = batch.Status == "Liquidating";
-                    if (!liquidating && batch.OfftakeBuyerPartyId is null)
+                    if (liquidating)
                     {
-                        // Cua dư đã tự lên trang bán theo giá khoá lúc tạo Lô; chỉ khi nhà đầu tư đồng ý bán giá khác thì người nuôi mới lập đơn tay.
-                        if (!await Settlement.CollectiveDecisionService.PassedAsync(db, batch.BatchId, "SurplusSale", ct))
-                            throw new BusinessRuleException("sale.surplus_listed",
-                                "Cua dư đang bán trên trang mua sỉ theo giá đã khoá khi tạo Lô, khách tự đặt và cọc. Muốn bán giá khác thì cần nhà đầu tư biểu quyết đồng ý.");
+                        if (batch.BatchMode == "P")
+                        {
+                            var liqDec = batch.LiquidationDecisionId is { } lId
+                                ? await db.CollectiveDecisions.SingleOrDefaultAsync(d => d.BatchRecordId == lId && d.Status == "Passed", ct)
+                                : await db.CollectiveDecisions.Where(d => d.BatchId == batch.BatchId && d.DecisionKind == "EarlyLiquidation" && d.Status == "Passed")
+                                    .OrderByDescending(d => d.DecidedAt).FirstOrDefaultAsync(ct);
+                            if (liqDec is null)
+                                throw new BusinessRuleException("sale.liquidation_decision_missing", "Lô P thanh lý sớm cần quyết định EarlyLiquidation đã thông qua.");
+                            decisionId = liqDec.BatchRecordId;
+                        }
                     }
                     else
                     {
-                        if (!liquidating && !await db.SalesOrders.AnyAsync(o => o.BatchId == batch.BatchId && o.OrderType == "FinalOrder" && o.Status == "Cancelled", ct))
+                        if (!SellingPolicy.IsSalesWindowExpired(batch, now))
+                            throw new BusinessRuleException("sale.sales_window_open", "Chưa hết kỳ bán sỉ 14 ngày nên chưa thể bán phần dư ngoài sàn.");
+                        if (batch.OfftakeBuyerPartyId is not null &&
+                            !await db.SalesOrders.AnyAsync(o => o.BatchId == batch.BatchId && o.OrderType == "FinalOrder" && o.Status == "Cancelled", ct))
                             throw new BusinessRuleException("sale.surplus_not_allowed", "Bán phần dư chỉ khi bên cam kết không mua đơn hàng cuối (BR-182).");
-                        // Lô P: cần quyết định tập thể của nhà đầu tư (BR-182, BR-211); thanh lý sớm đã được biểu quyết (BR-210).
-                        if (batch.BatchMode == "P" && !liquidating && !await Settlement.CollectiveDecisionService.PassedAsync(db, batch.BatchId, "SurplusSale", ct))
-                            throw new BusinessRuleException("sale.surplus_needs_vote", "Lô P cần nhà đầu tư biểu quyết thông qua việc bán phần dư (BR-182, BR-211).");
+                        if (batch.BatchMode == "P")
+                        {
+                            var surplusDec = await db.CollectiveDecisions
+                                .Where(d => d.BatchId == batch.BatchId && d.DecisionKind == "SurplusSale" && d.Status == "Passed")
+                                .OrderByDescending(d => d.DecidedAt).FirstOrDefaultAsync(ct);
+                            if (surplusDec is null)
+                                throw new BusinessRuleException("sale.surplus_needs_vote", "Lô P cần nhà đầu tư biểu quyết thông qua việc bán phần dư (BR-182, BR-211).");
+                            decisionId = surplusDec.BatchRecordId;
+                        }
                     }
                     break;
             }
-            var kg = GradedKg(crabs);
+            if (decisionId is not null)
+                await ReserveDecisionScopeAsync(decisionId.Value, crabs.Select(c => c.Crab.CrabUnitId).ToList(), now, ct);
+            var kg = req.ActualKg is { } actualKg && actualKg > 0 ? actualKg : GradedKg(crabs);
             var pricePerKg = goodsTotal is { } fixedTotal ? SalesLedger.Money(fixedTotal / kg)
                 : req.PricePerKg ?? throw new BusinessRuleException("sale.price_required", "Vui lòng nhập giá mỗi kg.");
             long? sourceId = req.SaleReason == "ForfeitResale"
                 ? await db.SalesOrders.Where(o => o.OrderNo == req.SourceOrderNo).Select(o => (long?)o.OrderId).SingleAsync(ct) : null;
             var order = await CreateOrderAsync(batch, "InvoicedSale", req.SaleReason, req.BuyerPartyId, req.BuyerName.Trim(), req.BuyerPhone,
-                crabs, kg, pricePerKg, sourceId, ct, goodsTotal: goodsTotal);
+                crabs, kg, pricePerKg, sourceId, ct, goodsTotal: goodsTotal,
+                decisionId: decisionId,
+                weighingEvidenceId: req.WeighingEvidenceId,
+                deliveryEvidenceId: req.DeliveryEvidenceId,
+                priceVarianceNote: req.PriceVarianceNote?.Trim());
             return order.OrderNo;
         }, ct, IsolationLevel.Serializable);
         return await GetAsync(orderNo, ct);
@@ -180,11 +217,18 @@ public sealed partial class DirectSaleService(AppDbContext db, ICurrentUser me, 
             var order = await db.SalesOrders.SingleOrDefaultAsync(o => o.OrderNo == orderNo && (o.OrderType == "InvoicedSale" || o.OrderType == "FinalOrder"), ct)
                         ?? throw new NotFoundException("sale.not_found", "Không tìm thấy đơn.");
             await access.RequireOperatorAsync(await db.Batches.SingleAsync(b => b.BatchId == order.BatchId, ct), ct);
-            if (order.Status != OrderStatus.PendingPayment)
-                throw new BusinessRuleException("sale.not_pending", "Chỉ huỷ được đơn chưa thu tiền.");
+            if (order.Status != OrderStatus.PendingPayment || order.PaidAt != null || order.DeliveryEvidenceId != null)
+                throw new BusinessRuleException("sale.not_pending", "Chỉ huỷ được đơn chưa thu tiền và chưa có bằng chứng bàn giao.");
             var now = clock.GetUtcNow();
+            var crabIds = await db.InventoryAllocations.Where(a => a.OrderId == order.OrderId && a.ReleasedAt == null).Select(a => a.CrabUnitId).ToListAsync(ct);
             foreach (var a in await db.InventoryAllocations.Where(a => a.OrderId == order.OrderId && a.ReleasedAt == null).ToListAsync(ct))
                 await allocations.ReleaseAsync(a, $"Huỷ đơn {order.OrderNo}: {req.Reason.Trim()}", ct);
+            if (order.DecisionId is { } decId && crabIds.Count > 0)
+            {
+                await db.DecisionCrabScopes
+                    .Where(s => s.DecisionId == decId && crabIds.Contains(s.CrabUnitId) && s.ScopeStatus == "Reserved")
+                    .ExecuteUpdateAsync(u => u.SetProperty(s => s.ScopeStatus, "Eligible").SetProperty(s => s.UpdatedAt, now), ct);
+            }
             await ledger.CancelInvoicesAsync(order.OrderId, null, req.Reason.Trim(), now, ct);
             await db.PaymentRequests.Where(r => r.OrderId == order.OrderId && r.Status == "Pending")
                 .ExecuteUpdateAsync(u => u.SetProperty(r => r.Status, "Cancelled").SetProperty(r => r.UpdatedAt, now), ct);
@@ -195,6 +239,125 @@ public sealed partial class DirectSaleService(AppDbContext db, ICurrentUser me, 
             await audit.WriteAsync("sales_order", order.OrderId, "cancel_direct_sale", new { status = OrderStatus.PendingPayment }, new { order.Status, order.CancelReason }, ct);
         }, ct, IsolationLevel.Serializable);
         return await GetAsync(orderNo, ct);
+    }
+
+    public async Task<DirectSaleResponse> RecordDeliveryEvidenceAsync(string orderNo, RecordDeliveryEvidenceRequest req, CancellationToken ct)
+    {
+        BatchService.Validate(req);
+        await db.InTransactionAsync(async () =>
+        {
+            await audit.LockAsync(ct);
+            var order = await db.SalesOrders.FromSqlInterpolated($"SELECT * FROM dbo.sales_order WITH (UPDLOCK, HOLDLOCK) WHERE order_no = {orderNo}")
+                .SingleOrDefaultAsync(ct)
+                ?? throw new NotFoundException("sale.not_found", "Không tìm thấy đơn bán trực tiếp.");
+            if (order.OrderType is not ("InvoicedSale" or "FinalOrder"))
+                throw new NotFoundException("sale.not_found", "Không tìm thấy đơn bán trực tiếp.");
+            await access.RequireOperatorAsync(await db.Batches.SingleAsync(b => b.BatchId == order.BatchId, ct), ct);
+            if (order.Status == PreorderStatus.Cancelled)
+                throw new BusinessRuleException("sale.already_cancelled", "Đơn đã huỷ, không thể ghi nhận bằng chứng giao hàng.");
+
+            var now = clock.GetUtcNow();
+            order.DeliveryEvidenceId = req.DeliveryEvidenceId;
+            if (req.WeighingEvidenceId is { } wId) order.WeighingEvidenceId = wId;
+            order.DeliveredRecordedAt ??= now;
+            order.UpdatedAt = now;
+
+            if (order.ReconciliationStatus == "PaidPendingEvidence")
+            {
+                await CompleteDirectSaleAndRecognizeAsync(order, order.TotalAmount, now, ct);
+            }
+            else if (order.Status == OrderStatus.PendingPayment && order.ReconciliationStatus != "PendingAdminReview")
+            {
+                order.ReconciliationStatus = "DeliveredPendingPayment";
+            }
+            await db.SaveChangesAsync(ct);
+            await audit.WriteAsync("sales_order", order.OrderId, "record_delivery_evidence", null,
+                new { order.OrderNo, req.DeliveryEvidenceId, req.WeighingEvidenceId, order.ReconciliationStatus, req.Note }, now, ct);
+        }, ct, IsolationLevel.Serializable);
+        return await GetAsync(orderNo, ct);
+    }
+
+    public async Task<DirectSaleResponse> AdminReconcileAsync(string orderNo, AdminReconcileDirectSaleRequest req, CancellationToken ct)
+    {
+        BatchService.Validate(req);
+        if (!me.IsInRole(Roles.PlatformAdmin))
+            throw new ForbiddenException("admin.required", "Chỉ quản trị viên mới được đối soát hoá đơn lệch.");
+        await db.InTransactionAsync(async () =>
+        {
+            await audit.LockAsync(ct);
+            var order = await db.SalesOrders.FromSqlInterpolated($"SELECT * FROM dbo.sales_order WITH (UPDLOCK, HOLDLOCK) WHERE order_no = {orderNo}")
+                .SingleOrDefaultAsync(ct)
+                ?? throw new NotFoundException("sale.not_found", "Không tìm thấy đơn bán trực tiếp.");
+            if (order.ReconciliationStatus != "PendingAdminReview")
+                throw new BusinessRuleException("sale.not_pending_admin_review", "Đơn không ở trạng thái chờ Admin đối soát.");
+            var now = clock.GetUtcNow();
+            if (req.Action == "ApproveReconciled")
+            {
+                await CompleteDirectSaleAndRecognizeAsync(order, order.TotalAmount, now, ct);
+            }
+            else
+            {
+                order.ReconciliationStatus = order.PaidAt != null ? "PaidPendingEvidence" : (order.DeliveryEvidenceId != null ? "DeliveredPendingPayment" : null);
+                order.UpdatedAt = now;
+            }
+            await db.SaveChangesAsync(ct);
+            await audit.WriteAsync("sales_order", order.OrderId, "admin_reconcile_direct_sale",
+                new { status = "PendingAdminReview" }, new { order.Status, order.ReconciliationStatus, req.Action, req.Note }, now, ct);
+        }, ct, IsolationLevel.Serializable);
+        return await GetAsync(orderNo, ct);
+    }
+
+    private async Task ReserveDecisionScopeAsync(long decisionId, List<long> crabIds, DateTimeOffset now, CancellationToken ct)
+    {
+        var distinctIds = crabIds.Distinct().ToList();
+        var scopes = await db.DecisionCrabScopes
+            .FromSqlInterpolated($"SELECT * FROM dbo.decision_crab_scope WITH (UPDLOCK, HOLDLOCK) WHERE decision_id = {decisionId}")
+            .ToListAsync(ct);
+        var byCrab = scopes.ToDictionary(s => s.CrabUnitId);
+        foreach (var id in distinctIds)
+        {
+            if (!byCrab.TryGetValue(id, out var row) || row.ScopeStatus != "Eligible")
+                throw new ConflictException("sale.crab_not_in_decision_scope", "Có con cua không nằm trong phạm vi đủ điều kiện của quyết định hoặc đã được giữ cho hoá đơn khác.");
+        }
+        foreach (var id in distinctIds)
+        {
+            var row = byCrab[id];
+            row.ScopeStatus = "Reserved";
+            row.UpdatedAt = now;
+        }
+        await db.SaveChangesAsync(ct);
+    }
+
+    private async Task CompleteDirectSaleAndRecognizeAsync(SalesOrder order, decimal recognizedAmount, DateTimeOffset at, CancellationToken ct)
+    {
+        if (order.Status == OrderStatus.Completed && order.ReconciliationStatus == "Reconciled") return;
+        order.Status = OrderStatus.Completed;
+        order.PaidAt ??= at;
+        order.CompletedAt ??= at;
+        order.ReconciliationStatus = "Reconciled";
+        order.UpdatedAt = at;
+        var allocs = await db.InventoryAllocations.Where(a => a.OrderId == order.OrderId && a.Status == "Active").ToListAsync(ct);
+        var crabIds = new List<long>();
+        foreach (var a in allocs)
+        {
+            a.Status = "Delivered";
+            var crab = await db.CrabUnits.SingleAsync(c => c.CrabUnitId == a.CrabUnitId, ct);
+            crab.InventoryStatus = "Sold";
+            crab.UpdatedAt = at;
+            crabIds.Add(crab.CrabUnitId);
+            db.InventoryEvents.Add(new InventoryEvent
+            {
+                CrabUnitId = crab.CrabUnitId, BatchId = crab.BatchId, EventType = "Sold", OccurredAt = at, Source = "System", Reason = order.OrderNo, CreatedAt = at,
+            });
+        }
+        if (order.DecisionId is { } decId && crabIds.Count > 0)
+        {
+            await db.DecisionCrabScopes
+                .Where(s => s.DecisionId == decId && crabIds.Contains(s.CrabUnitId))
+                .ExecuteUpdateAsync(u => u.SetProperty(s => s.ScopeStatus, "Sold").SetProperty(s => s.UpdatedAt, at), ct);
+        }
+        await db.SaveChangesAsync(ct);
+        await ledger.RecognizeAsync(order.BatchId, order.OrderType, order.OrderId, recognizedAmount, $"{order.OrderType} {order.OrderNo}", at, ct);
     }
 
     public async Task<IReadOnlyList<DirectSaleResponse>> ListAsync(string batchCode, CancellationToken ct)
@@ -224,7 +387,8 @@ public sealed partial class DirectSaleService(AppDbContext db, ICurrentUser me, 
             if (request is not null) payment = await delivery.PaymentAsync(request, ct);
         }
         return new DirectSaleResponse(order.OrderNo, order.OrderType, order.SaleReason, order.Status, order.BuyerName ?? order.RecipientName, crabs,
-            order.SaleKg ?? 0, (long)(order.SalePricePerKg ?? 0), (long)order.TotalAmount, invoice, payment, order.PlacedAt, order.CompletedAt);
+            order.SaleKg ?? 0, (long)(order.SalePricePerKg ?? 0), (long)order.TotalAmount, invoice, payment, order.PlacedAt, order.CompletedAt,
+            order.DecisionId, order.ReconciliationStatus, order.DeliveryEvidenceId, order.WeighingEvidenceId, order.PriceVarianceNote, order.DeliveredRecordedAt);
     }
 
     private sealed record SaleCrab(CrabUnit Crab, GradeDecision Decision);
@@ -239,8 +403,8 @@ public sealed partial class DirectSaleService(AppDbContext db, ICurrentUser me, 
                           select new SaleCrab(c, d)).ToListAsync(ct);
         if (rows.Count != wanted.Count)
             throw new NotFoundException("sale.crab_not_found", "Có mã cua không thuộc Lô hoặc chưa phân hạng.");
-        if (rows.Any(r => r.Decision.Status == "Rejected"))
-            throw new BusinessRuleException("sale.rejected_crab", "Cua bị loại bỏ không được bán ở bất kỳ giá nào (BR-156).");
+        if (rows.Any(r => r.Decision.Status == "Rejected" || r.Decision.FoodSafety != "Pass"))
+            throw new BusinessRuleException("sale.rejected_crab", "Cua bị loại bỏ hoặc không đạt an toàn thực phẩm không được bán ở bất kỳ giá nào (BR-156).");
         if (rows.Any(r => r.Decision.Status != "Approved" || r.Crab.InventoryStatus is not ("Graded" or "Returned")))
             throw new BusinessRuleException("sale.crab_not_available", "Có con cua chưa duyệt hạng, đã phân bổ hoặc đã bán.");
         var ids = rows.Select(r => r.Crab.CrabUnitId).ToList();
@@ -260,7 +424,7 @@ public sealed partial class DirectSaleService(AppDbContext db, ICurrentUser me, 
 
     private async Task<SalesOrder> CreateOrderAsync(Batch batch, string type, string? reason, long? buyerPartyId, string buyerName, string? buyerPhone,
         IReadOnlyList<SaleCrab> crabs, decimal kg, long pricePerKg, long? sourceOrderId, CancellationToken ct, long? quotedTotal = null,
-        long? goodsTotal = null)
+        long? goodsTotal = null, long? decisionId = null, long? weighingEvidenceId = null, long? deliveryEvidenceId = null, string? priceVarianceNote = null)
     {
         var now = clock.GetUtcNow();
         var total = quotedTotal ?? goodsTotal ?? SalesLedger.Money(decimal.Round(kg, 3) * pricePerKg);
@@ -270,6 +434,10 @@ public sealed partial class DirectSaleService(AppDbContext db, ICurrentUser me, 
             TotalAmount = total, RecipientName = buyerName.Length > 150 ? buyerName[..150] : buyerName, RecipientPhone = buyerPhone?.Trim() ?? "",
             ShippingAddress = "", PlacedAt = now, CreatedAt = now, UpdatedAt = now, SaleReason = reason, BuyerPartyId = buyerPartyId, BuyerName = buyerName,
             SaleKg = decimal.Round(kg, 3), SalePricePerKg = pricePerKg, SourceOrderId = sourceOrderId,
+            DecisionId = decisionId, WeighingEvidenceId = weighingEvidenceId, DeliveryEvidenceId = deliveryEvidenceId,
+            PriceVarianceNote = priceVarianceNote,
+            DeliveredRecordedAt = deliveryEvidenceId.HasValue ? now : null,
+            ReconciliationStatus = deliveryEvidenceId.HasValue ? "DeliveredPendingPayment" : null,
         };
         db.SalesOrders.Add(order);
         await db.SaveChangesAsync(ct);
@@ -306,6 +474,8 @@ public sealed class DirectSalePaymentHandler(AppDbContext db, IAuditLog audit, S
     {
         var order = request.OrderId is { } id ? await db.SalesOrders.SingleOrDefaultAsync(o => o.OrderId == id, ct) : null;
         if (order is null || order.OrderType is not ("InvoicedSale" or "FinalOrder")) return;
+        if (order.Status == OrderStatus.Completed && order.ReconciliationStatus == "Reconciled") return;
+        if (order.ReconciliationStatus == "PaidPendingEvidence") return;
         if (order.Status != OrderStatus.PendingPayment)
         {
             await refunds.CreateRefundAsync(request.BatchAccountId, request.Amount, null, order.OrderId, $"Tiền đến sau khi đơn {order.OrderNo} đã {order.Status}", paidAt, ct);
@@ -342,22 +512,55 @@ public sealed class DirectSalePaymentHandler(AppDbContext db, IAuditLog audit, S
             await audit.WriteAsync("sales_order", order.OrderId, "prepaid_for_delivery", null, new { order.Status, amount = request.Amount }, paidAt, ct);
             return;
         }
+        // Lệch số tiền thực nhận so với hoá đơn -> treo chờ Admin đối soát, chưa ghi doanh thu.
+        if (request.Amount != order.TotalAmount)
+        {
+            order.PaidAt ??= paidAt;
+            order.ReconciliationStatus = "PendingAdminReview";
+            order.UpdatedAt = paidAt;
+            await db.SaveChangesAsync(ct);
+            await audit.WriteAsync("sales_order", order.OrderId, "payment_mismatch_pending_admin",
+                new { status = OrderStatus.PendingPayment },
+                new { order.ReconciliationStatus, expected = (long)order.TotalAmount, actual = (long)request.Amount, request.ReferenceCode }, paidAt, ct);
+            return;
+        }
+        // Hoá đơn gắn với quyết định (Liquidating / SurplusSale) chưa có bằng chứng bàn giao -> chờ bằng chứng, chưa chốt doanh thu.
+        if (order.DecisionId is not null && order.DeliveryEvidenceId is null)
+        {
+            order.PaidAt = paidAt;
+            order.ReconciliationStatus = "PaidPendingEvidence";
+            order.UpdatedAt = paidAt;
+            await db.SaveChangesAsync(ct);
+            await audit.WriteAsync("sales_order", order.OrderId, "paid_pending_evidence",
+                new { status = OrderStatus.PendingPayment },
+                new { order.ReconciliationStatus, request.ReferenceCode, amount = (long)request.Amount }, paidAt, ct);
+            return;
+        }
         order.Status = OrderStatus.Completed;
         order.PaidAt = order.CompletedAt = order.UpdatedAt = paidAt;
+        order.ReconciliationStatus = "Reconciled";
+        var soldIds = new List<long>();
         foreach (var a in await db.InventoryAllocations.Where(a => a.OrderId == order.OrderId && a.Status == "Active").ToListAsync(ct))
         {
             a.Status = "Delivered";
             var crab = await db.CrabUnits.SingleAsync(c => c.CrabUnitId == a.CrabUnitId, ct);
             crab.InventoryStatus = "Sold";
             crab.UpdatedAt = paidAt;
+            soldIds.Add(crab.CrabUnitId);
             db.InventoryEvents.Add(new InventoryEvent
             {
                 CrabUnitId = crab.CrabUnitId, BatchId = crab.BatchId, EventType = "Sold", OccurredAt = paidAt, Source = "System", Reason = order.OrderNo, CreatedAt = paidAt,
             });
         }
+        if (order.DecisionId is { } decId && soldIds.Count > 0)
+        {
+            await db.DecisionCrabScopes
+                .Where(s => s.DecisionId == decId && soldIds.Contains(s.CrabUnitId))
+                .ExecuteUpdateAsync(u => u.SetProperty(s => s.ScopeStatus, "Sold").SetProperty(s => s.UpdatedAt, paidAt), ct);
+        }
         await db.SaveChangesAsync(ct);
         await ledger.RecognizeAsync(order.BatchId, order.OrderType, order.OrderId, request.Amount, $"{order.OrderType} {order.OrderNo}", paidAt, ct);
-        await audit.WriteAsync("sales_order", order.OrderId, "paid", new { status = OrderStatus.PendingPayment }, new { order.Status, request.ReferenceCode, amount = (long)request.Amount }, paidAt, ct);
+        await audit.WriteAsync("sales_order", order.OrderId, "paid", new { status = OrderStatus.PendingPayment }, new { order.Status, order.ReconciliationStatus, request.ReferenceCode, amount = (long)request.Amount }, paidAt, ct);
     }
 }
 

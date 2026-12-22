@@ -26,11 +26,13 @@ public sealed partial class DirectSaleService
 {
     private async Task<List<PackContents>> PacksAsync(string? source, CancellationToken ct)
     {
+        var now = clock.GetUtcNow();
         var sources = from o in db.SalesOrders join b in db.Batches on o.BatchId equals b.BatchId
             join t in db.DeliveryTranches on o.OrderId equals t.OrderId
             where o.OrderType == "PreOrder" && o.Status == "Forfeited" && t.Status == "Cancelled" &&
-                SellingStatuses.Contains(b.Status) && (source == null || o.OrderNo == source)
-            select new { o.OrderNo, b.BatchCode, b.Title, b.ExpectedReceiptDate, b.HasHolding, b.CycleDays, t.Seq, t.DeliveryRecordId };
+                b.Status == "Selling" && b.SellingStartedAt != null &&
+                (source == null || o.OrderNo == source)
+            select new { o.OrderNo, b.BatchCode, b.Title, b.ExpectedReceiptDate, b.HasHolding, b.CycleDays, b.SellingStartedAt, b.SaleDays, b.Status, b.BatchMode, b.OfftakeBuyerPartyId, t.Seq, t.DeliveryRecordId };
         var lines = await (from t in sources join p in db.DeliveryTrancheLines on t.DeliveryRecordId equals p.TrancheId
             join l in db.SalesOrderLines on p.LineId equals l.SalesRecordId
             select new { t, p.LineId, p.ConvertedCrabs, l.PricePerKg }).ToListAsync(ct);
@@ -46,6 +48,8 @@ public sealed partial class DirectSaleService
         foreach (var group in lines.GroupBy(l => l.t))
         {
             var t = group.Key;
+            var closeAt = t.SellingStartedAt?.AddDays(t.SaleDays is > 0 ? t.SaleDays.Value : SellingPolicy.DefaultSaleDays);
+            if (closeAt is { } c && now >= c) continue;
             var crabs = new List<ReleasedCrab>();
             decimal original = 0;
             long total = 0;

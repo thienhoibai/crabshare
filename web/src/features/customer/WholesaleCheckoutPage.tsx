@@ -26,10 +26,14 @@ function Checkout({ lot, wanted, sites }: { lot: WholesaleLot; wanted: Wholesale
     : quantityProblem(crabs, lot.available, lot.minOrderCrabs)
   const address = useDeliveryAddress({ id: 'wholesale-' + lot.batchCode, batchCode: lot.batchCode, sites, enabled: !problem })
   const earliest = Date.parse(lot.earliestReceiveAt)
+  const latest = lot.maxReceiveAt ? Date.parse(lot.maxReceiveAt) : null
   const slotWindow: ReceiveWindow = { openHour: lot.receiveOpenHour, closeHour: lot.receiveCloseHour, step: lot.receiveMinuteStep }
   const parts = receive ?? firstReceiveSlot(earliest, slotWindow)
   const late = !receiveAllowed(parts, earliest)
+  const tooLate = latest !== null && Date.parse(vietnamIso(parts)) > latest
+  const salesClosed = lot.salesCloseAt ? Date.now() >= Date.parse(lot.salesCloseAt) : false
   const minDate = firstReceiveSlot(earliest, slotWindow).date
+  const maxDate = latest !== null ? new Date(latest + 7 * 3600000).toISOString().slice(0, 10) : undefined
   const changeHour = (hour: number) => setReceive({ ...parts, hour, minute: receiveMinutes(slotWindow, hour).find(m => receiveAllowed({ ...parts, hour, minute: m }, earliest)) ?? 0 })
   const order = useSend<PreorderResponse, WholesaleOrderRequest>('post', '/api/wholesale/orders', {
     success: 'Đã giữ cua cho bạn. Chuyển cọc để xác nhận đơn.',
@@ -55,7 +59,7 @@ function Checkout({ lot, wanted, sites }: { lot: WholesaleLot; wanted: Wholesale
         <div className="resale-receive" role="group" aria-label="Giờ nhận (giờ Việt Nam)">
           <h4>Giờ nhận hàng (giờ Việt Nam)</h4>
           <div className="resale-receive__fields">
-            <label>Ngày nhận <input className="op-input op-input--sm" type="date" value={parts.date} min={minDate}
+            <label>Ngày nhận <input className="op-input op-input--sm" type="date" value={parts.date} min={minDate} max={maxDate}
               onChange={e => e.target.value && setReceive(firstReceiveSlot(Math.max(earliest, vietnamMs({ date: e.target.value, hour: slotWindow.openHour, minute: 0 })), slotWindow))} /></label>
             <label>Giờ <select className="op-input op-input--sm" aria-label="Giờ" value={parts.hour}
               onChange={e => changeHour(Number(e.target.value))}>
@@ -66,13 +70,20 @@ function Checkout({ lot, wanted, sites }: { lot: WholesaleLot; wanted: Wholesale
               {receiveMinutes(slotWindow, parts.hour).map(m => <option key={m} value={m} disabled={!receiveAllowed({ ...parts, minute: m }, earliest)}>{pad(m)}</option>)}
             </select></label>
           </div>
-          <p className="resale-receive__hint">Sớm nhất: <b>{formatDateTime(lot.earliestReceiveAt)}</b>. Gồm {holdText(lot.holdMinutes)} giữ cọc và 3 giờ để trại chuẩn bị. Nhận hàng từ {pad(slotWindow.openHour)}:00 đến {pad(slotWindow.closeHour)}:00, mỗi {slotWindow.step} phút một mốc.</p>
+          <p className="resale-receive__hint">
+            Sớm nhất: <b>{formatDateTime(lot.earliestReceiveAt)}</b>
+            {lot.maxReceiveAt && <> · Muộn nhất (48 giờ): <b>{formatDateTime(lot.maxReceiveAt)}</b></>}
+            {lot.salesCloseAt && <> · Hạn đóng bán lô: <b>{formatDateTime(lot.salesCloseAt)}</b></>}.
+            Gồm {holdText(lot.holdMinutes)} giữ cọc và 3 giờ để trại chuẩn bị. Nhận hàng từ {pad(slotWindow.openHour)}:00 đến {pad(slotWindow.closeHour)}:00, mỗi {slotWindow.step} phút một mốc.
+          </p>
           {late && <OpNote tone="danger">Giờ nhận sớm nhất là {formatDateTime(lot.earliestReceiveAt)}.</OpNote>}
+          {tooLate && lot.maxReceiveAt && <OpNote tone="danger">Giờ nhận hàng sỉ muộn nhất là {formatDateTime(lot.maxReceiveAt)} (tối đa 48 giờ từ lúc đặt).</OpNote>}
+          {salesClosed && <OpNote tone="danger">Lô đã hết thời hạn bán sỉ nên không thể đặt thêm.</OpNote>}
         </div>
       </div></OpPanel>
       <OpPanel title="Đặt cọc"><div className="resale-address">
         <p>Cọc {lot.depositRatePct}%: <b><Money value={deposit} /></b>. Cua được giữ {holdText(lot.holdMinutes)} để bạn chuyển cọc. Quá hạn, đơn tự huỷ và cua được bán lại.</p>
-        <OpBtn disabled={late || !address.allowed || order.isPending} onClick={() => address.siteId && order.mutate({
+        <OpBtn disabled={late || tooLate || salesClosed || !address.allowed || order.isPending} onClick={() => address.siteId && order.mutate({
           batchCode: lot.batchCode, deliverySiteId: address.siteId, receiveAt: vietnamIso(parts), acceptFreshnessRisk: address.risk,
           lines: known.map(l => ({ specCode: l.item.specCode, crabs: l.crabs })),
         })}>Đặt mua · cọc <Money value={deposit} /></OpBtn>
