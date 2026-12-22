@@ -1065,6 +1065,8 @@ export interface DecisionResponse {
   canVote: boolean
   decidedAt: string | null
   extendedAt: string | null
+  scopeVersion?: number | null
+  scopeSummaryJson?: string | null
 }
 
 export interface DeliveryAreaResponse {
@@ -1179,6 +1181,12 @@ export interface DirectSaleResponse {
   payment: BalancePaymentResponse | null
   placedAt: string
   completedAt: string | null
+  decisionId?: number | null
+  reconciliationStatus?: string | null
+  deliveryEvidenceId?: number | null
+  weighingEvidenceId?: number | null
+  priceVarianceNote?: string | null
+  deliveredRecordedAt?: string | null
 }
 
 export interface DispatchLineRequest {
@@ -1817,6 +1825,10 @@ export interface InvoicedSaleRequest {
   crabCodes: string[]
   pricePerKg?: number | null
   sourceOrderNo?: string | null
+  actualKg?: number | null
+  weighingEvidenceId?: number | null
+  deliveryEvidenceId?: number | null
+  priceVarianceNote?: string | null
 }
 
 export interface InvoiceResponse {
@@ -4309,6 +4321,53 @@ export interface WholesaleLot {
   receiveOpenHour: number
   receiveCloseHour: number
   receiveMinuteStep: number
+  salesCloseAt?: string | null
+  maxReceiveAt?: string | null
+}
+
+export interface SellingPermissionSummary {
+  canOfftake: boolean
+  canWholesale: boolean
+  canDirectOffPlatformSale: boolean
+  salesCloseAt: string | null
+  blockedReason: string | null
+}
+
+export interface ShortageResponseDto {
+  shortageId: number
+  batchCode: string
+  orderNo: string
+  trancheId: number
+  trancheSeq: number
+  lineId: number
+  specCode: string
+  specName: string
+  version: number
+  orderedCrabs: number
+  allocatedCrabs: number
+  missingCrabs: number
+  estimatedRefundAccept: number
+  estimatedRefundCancel: number
+  status: string
+  issuedAt: string
+  expiresAt: string
+  respondedAt: string | null
+  note: string | null
+  refundAmount: number
+  refundInstructionId: number | null
+}
+
+export interface SurplusAdminCaseResponse {
+  batchCode: string
+  batchTitle: string
+  status: string
+  caseStatus: string | null
+  caseAt: string | null
+  dueAt: string | null
+  ownerId: number | null
+  note: string | null
+  decisionId: number | null
+  unsoldApprovedCrabs: number
 }
 
 export interface WholesaleOrderLine {

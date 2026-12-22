@@ -136,6 +136,10 @@ export default function MoneyTab({ code, batch }: BatchTabProps) {
 
 function DecisionCard({ d }: { d: DecisionResponse }) {
   const due = d.status === 'Open' ? dueText(d.closesAt) : null
+  const scope = (() => {
+    if (!d.scopeSummaryJson) return null
+    try { return JSON.parse(d.scopeSummaryJson) as { totalCrabs?: number; totalKg?: number; substandardCrabs?: number } } catch { return null }
+  })()
   return (
     <div className="os-item">
       <div className="op-between">
@@ -143,6 +147,11 @@ function DecisionCard({ d }: { d: DecisionResponse }) {
         <StatusBadge kind="decision" value={d.status} />
       </div>
       <p>{d.proposal}</p>
+      {scope && (
+        <small className="rd-muted">
+          Phạm vi v{d.scopeVersion ?? 1}: <b>{scope.totalCrabs ?? 0} con</b> ({scope.totalKg ?? 0} kg{scope.substandardCrabs ? `, ${scope.substandardCrabs} dưới chuẩn` : ''})
+        </small>
+      )}
       <OpMeter label="Đồng ý" value={d.yesCapital} max={d.eligibleCapital} display={`${fmtNum(d.yesPct)}%`} />
       <OpMeter label="Không đồng ý" value={d.noCapital} max={d.eligibleCapital} display={`${fmtNum(d.noPct)}%`} tone="var(--danger)" />
       <small className="rd-muted">

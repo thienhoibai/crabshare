@@ -80,10 +80,26 @@ public sealed class SalesLedger(AppDbContext db, TimeProvider clock, IAuditLog a
     public async Task<decimal> DepositCreditAsync(SalesOrder order, CancellationToken ct)
         => PaidCredit(order)
             - (await db.DeliveryTranches.Where(t => t.OrderId == order.OrderId).SumAsync(t => t.ScheduleRefund, ct) ?? 0)
+            - (await db.ShortageResponses.Where(s => s.OrderId == order.OrderId).SumAsync(s => (decimal?)s.RefundAmount, ct) ?? 0)
             - (await db.DeliveryAcceptances.Where(a => a.OrderId == order.OrderId && a.Status == "Confirmed")
             .SumAsync(a => (decimal?)a.DepositApplied, ct) ?? 0)
             - (await (from a in db.ShipmentAgreements join s in db.Shipments on a.ShipmentId equals s.DeliveryRecordId
                       where s.OrderId == order.OrderId select (decimal?)a.RefundDeposit).SumAsync(ct) ?? 0);
+
+    /// <summary>Tính tiền hoàn cọc theo tỷ trọng giá trị ước tính đã khoá của phần bị huỷ trên tổng giá trị ước tính gốc toàn đơn.</summary>
+    public static decimal ProportionalDepositRefund(
+        decimal originalDeposit,
+        decimal orderEstimatedValue,
+        decimal cancelledEstimatedValue,
+        decimal remainingDepositCredit,
+        bool isFinalOpenPortion = false)
+    {
+        var available = Math.Max(0, remainingDepositCredit);
+        if (available <= 0 || cancelledEstimatedValue <= 0) return 0;
+        if (isFinalOpenPortion || orderEstimatedValue <= 0) return available;
+        var amount = Money(originalDeposit * cancelledEstimatedValue / orderEstimatedValue);
+        return Math.Min(available, Math.Max(0, amount));
+    }
 
     internal async Task RefundLateTrancheAsync(SalesOrder order, DeliveryTranche tranche, decimal value, DateTimeOffset now, CancellationToken ct)
     {

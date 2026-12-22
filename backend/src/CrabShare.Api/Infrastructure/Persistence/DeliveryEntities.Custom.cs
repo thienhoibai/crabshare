@@ -17,6 +17,12 @@ public partial class SalesOrder
     [Column("source_order_id")] public long? SourceOrderId { get; set; }
     /// <summary>Mã QR đơn (BR-162).</summary>
     [Column("trace_code"), MaxLength(20), Unicode(false)] public string? TraceCode { get; set; }
+    [Column("decision_id")] public long? DecisionId { get; set; }
+    [Column("delivery_evidence_id")] public long? DeliveryEvidenceId { get; set; }
+    [Column("weighing_evidence_id")] public long? WeighingEvidenceId { get; set; }
+    [Column("price_variance_note"), MaxLength(300)] public string? PriceVarianceNote { get; set; }
+    [Column("reconciliation_status"), MaxLength(30), Unicode(false)] public string? ReconciliationStatus { get; set; }
+    [Column("delivered_recorded_at"), Precision(3)] public DateTimeOffset? DeliveredRecordedAt { get; set; }
 }
 
 public partial class PaymentRequest

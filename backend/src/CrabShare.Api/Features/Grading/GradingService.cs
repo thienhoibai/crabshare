@@ -48,7 +48,8 @@ public sealed class GradingStationProcessor(GradingService grading) : IStationMe
 public sealed partial class GradingService(AppDbContext db, ICurrentUser me, TimeProvider clock, IAuditLog audit, BatchAccess access,
     QcAssignmentService qc, PlatformParameters parameters, IFileStorage files, ICarapaceAi ai, EvidenceImageProcessor images,
     IGradingHooks hooks, NoStockClosure noStock, GradeAiImageStorage stationImages, GradingWeigherAccess weigher,
-    IWorkflowEmailNotifier? emailNotifier = null)
+    IWorkflowEmailNotifier? emailNotifier = null,
+    CrabShare.Api.Features.Delivery.OfftakeShortageService? shortages = null)
 {
     private sealed record AssignedQcNotice(long QcUserId, string BatchCode, bool Created);
 
