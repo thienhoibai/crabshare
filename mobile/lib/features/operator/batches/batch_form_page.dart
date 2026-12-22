@@ -936,7 +936,7 @@ class _BatchFormPageState extends ConsumerState<BatchFormPage> {
             ..._expense(
               key: 'utilities',
               name: 'Điện, nước RAS cả vụ',
-              reasonLabel: 'Lý do điều chỉnh tiền điện, nước',
+              reasonLabel: 'Giải trình chi phí điện, nước cao hơn tham chiếu',
               amount: _utilities,
               basis: _utilitiesBasis,
               check: m.utilities,
@@ -1127,7 +1127,12 @@ class _BatchFormPageState extends ConsumerState<BatchFormPage> {
           onAmount(_digits(v));
         }),
       ),
-      if ((show && check.note != null) || basis.text.isNotEmpty) ...[
+      if (show && check.note != null && !check.requiresBasis)
+        Padding(
+          padding: const EdgeInsets.only(top: 6),
+          child: Text(check.note!, style: TextStyle(fontSize: 12.5, color: palette.warning, fontWeight: FontWeight.w600)),
+        ),
+      if ((show && check.requiresBasis) || basis.text.isNotEmpty) ...[
         if (check.note != null)
           Padding(
             padding: const EdgeInsets.only(top: 6),

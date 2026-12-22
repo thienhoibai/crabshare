@@ -149,6 +149,9 @@ test('khách hàng B2B hoàn tất thiết lập 1 màn hình tối giản khôn
     user: userOf('Customer', { phone: '0901234567', customerProfileRequired: false }),
   }))
   api.get('/api/batches', explorePage([batchP]))
+  api.get('/api/wholesale', [])
+  api.get('/api/customer/resales', [])
+  api.get('/api/customer/resales/mine', [])
 
   await signIn(page, userOf('Customer', { phone: '0901234567', customerProfileRequired: true }))
   await page.goto('/profile-setup')
@@ -245,6 +248,9 @@ test('khách đăng nhập Google thiếu SĐT bắt buộc bổ sung SĐT, bỏ
     user: userOf('Customer', { phone: '0909111222', customerProfileRequired: false }),
   }))
   api.get('/api/batches', explorePage([batchP]))
+  api.get('/api/wholesale', [])
+  api.get('/api/customer/resales', [])
+  api.get('/api/customer/resales/mine', [])
 
   await signIn(page, userOf('Customer', { phone: null, customerProfileRequired: true }))
   await page.goto('/profile-setup')

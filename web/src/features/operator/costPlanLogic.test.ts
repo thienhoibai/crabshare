@@ -10,21 +10,22 @@ import {
   type CostNormConfig,
 } from './rasBatchModel.ts'
 
-/** Giá trị máy chủ trả ở /api/batches/cost-norms (V092). */
+/** Giá trị máy chủ trả ở /api/batches/cost-norms (V099). */
 const norms: CostNormConfig = {
-  feedPctMinPerDay: 5, feedPctDefaultPerDay: 7, feedPctMaxPerDay: 10, feedPctHardCapPerDay: 15,
+  feedPctMinPerDay: 2, feedPctDefaultPerDay: 4.5, feedPctMaxPerDay: 8, feedPctHardCapPerDay: 15,
   feedUnitPriceRefVnd: 35_000, feedUnitPriceHardMaxVnd: 70_000,
-  utilitiesRateDefaultVnd: 1_000, utilitiesRateHardMaxVnd: 5_000,
+  utilitiesRateDefaultVnd: 350, utilitiesRateHardMaxVnd: 5_000,
   deviationYellowPct: 20, deviationRedPct: 40, saleDays: 14, investorSaleDays: 7,
 }
 const metricsOf = (d: RasCostPlanDraft, qty = 40, days = 25, n: CostNormConfig | null = norms) => computeCostPlanMetrics(d, qty, days, n)
 
 const empty = initialCostPlanDraft(null)
-const draft = { ...empty, seedPricePerKg: 320_000, feedPricePerKg: 30_000, utilitiesAmount: 1_280_000 }
+const draft = { ...empty, seedPricePerKg: 320_000, feedPricePerKg: 30_000, utilitiesAmount: 448_000 }
 
 describe('Chi phí cả vụ', () => {
   it('starts blank and requires all three costs', () => {
     assert.equal(empty.feedPricePerKg, null)
+    assert.equal(empty.feedKgOverride, null)
     assert.equal(empty.utilitiesAmount, null)
     assert.equal(metricsOf(empty).errors.length, 3)
     assert.equal(metricsOf({ ...draft, feedPricePerKg: null }).feed.error, 'Nhập giá một kg thức ăn.')
@@ -32,11 +33,17 @@ describe('Chi phí cả vụ', () => {
     assert.ok(metricsOf({ ...draft, feedPricePerKg: 3 }).feed.error?.includes('thiếu số 0'))
   })
 
-  it('computes feed kg, money and per-crab cost from the price of one kg', () => {
-    // 100 con × 225 g = 22,5 kg; 7% × (30 + 7) ngày = 58,275 → 58,3 kg × 30.000 đ
+  it('computes feed kg, money and per-crab cost from effective feed days and supports custom kg override', () => {
+    // 100 con × 225 g = 22,5 kg; 4,5% × (30 + 50% × 7 = 33,5) ngày = 33,91875 → 33,9 kg × 30.000 đ
     const { feed } = metricsOf(draft, 100, 30)
-    assert.deepEqual([feed.kg, feed.days, feed.amount, feed.perCrabPerDay, feed.error], [58.3, 37, 1_749_000, 473, undefined])
+    assert.deepEqual([feed.kg, feed.effectiveDays, feed.amount, feed.perCrabPerDay, feed.error], [33.9, 33.5, 1_017_000, 304, undefined])
     assert.equal(metricsOf(draft, 100, 30, { ...norms, feedPctDefaultPerDay: 10, investorSaleDays: 0 }).feed.kg, 67.5)
+    // Tự chỉnh số kg trong trần sinh học thì giữ nguyên; vượt trần thì chặn.
+    const custom = metricsOf({ ...draft, feedKgOverride: 15 }, 100, 30)
+    assert.equal(custom.feed.kg, 15)
+    assert.equal(custom.feed.isCustomKg, true)
+    assert.equal(custom.feed.kgError, undefined)
+    assert.ok(metricsOf({ ...draft, feedKgOverride: 120 }, 100, 30).feed.kgError?.includes('kg cả vụ'))
   })
 
   it('takes the maximum feed price from configuration and says why it blocks', () => {
@@ -52,27 +59,28 @@ describe('Chi phí cả vụ', () => {
 
   it('tells the farmer what the selling days after the funded ones cost', () => {
     const own = metricsOf({ ...draft, utilitiesAmount: 3_700_000 }, 100, 30).operatorOwnCost
-    assert.deepEqual(own, { fromDay: 8, days: 7, feed: 331_000, utilities: 700_000, total: 1_031_000, withDiscountRound: 2_062_000 })
+    assert.deepEqual(own, { fromDay: 8, days: 7, feed: 213_000, utilities: 700_000, total: 913_000, withDiscountRound: 1_825_000 })
     assert.equal(metricsOf(empty).operatorOwnCost, null)
     assert.equal(metricsOf(draft, 40, 25, { ...norms, investorSaleDays: 14 }).operatorOwnCost, null)
   })
 
   it('keeps exact amounts and min/max batch capital through save/edit round trip', () => {
     const metrics = metricsOf(draft)
-    // 2.880.000 cua + 20,2 kg × 30.000 + 1.280.000 điện nước = 4.766.000 đ ÷ 40 con
-    assert.equal(metrics.rawTotal, 4_766_000)
-    assert.equal(metrics.costPerCrab, 119_150)
-    assert.equal(metrics.targetCapital, 4_766_000)
+    // 2.880.000 cua + 11,5 kg × 30.000 + 448.000 điện nước = 3.673.000 đ ÷ 40 con
+    assert.equal(metrics.rawTotal, 3_673_000)
+    assert.equal(metrics.costPerCrab, 91_825)
+    assert.equal(metrics.targetCapital, 3_673_000)
     assert.equal(metrics.minViableCrabs, 32)
-    assert.equal(metrics.minViableCapital, 3_812_800)
+    assert.equal(metrics.minViableCapital, 2_938_400)
     assert.deepEqual(metrics.errors, [])
     for (const qty of [40, 60]) {
-      const changed = { ...draft, seedBracketId: '250-350' as const }
+      const changed = { ...draft, seedBracketId: '250-300' as const }
       const feedKg = metricsOf(changed, qty).feed.kg
       const plan = costPlanDraftToRequest(changed, qty, feedKg)
       assert.equal(plan.milestones, null)
+      assert.equal(plan.inputWeightBracketId, '250-300')
       assert.deepEqual(plan.items.slice(1).map((i) => [i.quantity, i.unit, i.unitPrice]),
-        [[feedKg, 'kg', 30_000], [1, 'vụ', 1_280_000]])
+        [[feedKg, 'kg', 30_000], [1, 'vụ', 448_000]])
       const items = plan.items.map((i) => ({ ...i, quantity: i.quantity!, unitPrice: i.unitPrice!, basis: i.basis ?? null }))
       const restored = initialCostPlanDraft({ plannedQuantity: qty, holdingDays: 30, crabType: 'RoeCrab', costPlan: { items } })
       assert.deepEqual(restored, changed)
@@ -81,7 +89,7 @@ describe('Chi phí cả vụ', () => {
 
   it('checks whole-season utilities caps, reference amounts and explanations like the API', () => {
     assert.ok(metricsOf({ ...draft, utilitiesAmount: 6_400_001 }).utilities.error?.includes('6.400.000'))
-    const warning = { ...draft, utilitiesAmount: 1_900_000, utilitiesBasis: 'ngắn' }
+    const warning = { ...draft, utilitiesAmount: 600_000, utilitiesBasis: 'ngắn' }
     const warningMetrics = metricsOf(warning)
     assert.equal(warningMetrics.errors.length, 1)
     // Vốn tối thiểu / tối đa vẫn phải hiện ngay cả khi có cảnh báo lệch định mức điện nước chưa ghi lý do.
@@ -89,10 +97,18 @@ describe('Chi phí cả vụ', () => {
     assert.ok(warningMetrics.targetCapital > 0)
     assert.ok(warningMetrics.minViableCapital > 0)
     assert.deepEqual(metricsOf({ ...warning, utilitiesBasis: 'Chi phí máy làm lạnh' }).errors, [])
-    for (const utilitiesAmount of [640_000, 1_536_000]) {
+    for (const utilitiesAmount of [224_000, 537_000]) {
       assert.deepEqual(metricsOf({ ...draft, utilitiesAmount }).errors, [])
     }
-    assert.equal(metricsOf({ ...draft, utilitiesAmount: 1_540_000 }).errors.length, 1)
+    const lowUtil = metricsOf({ ...draft, utilitiesAmount: 200_000 })
+    assert.deepEqual(lowUtil.errors, [])
+    assert.equal(lowUtil.utilities.requiresBasis, false)
+    assert.ok(lowUtil.utilities.note?.includes('Thấp hơn mức tham chiếu'))
+    const highUtil = metricsOf({ ...draft, utilitiesAmount: 540_000 })
+    assert.equal(highUtil.errors.length, 1)
+    assert.equal(highUtil.utilities.requiresBasis, true)
+    assert.equal(metricsOf(empty).utilities.reference, 448_000)
+    assert.equal(metricsOf(empty).utilities.chillerReference, 1_024_000)
   })
 
   it('validates seed costs and rounds fractional kg to the đồng', () => {
@@ -121,24 +137,23 @@ describe('Chi phí cả vụ', () => {
     assert.equal(saved({ unit: 'vụ', quantity: 1, unitPrice: 36_000_000 }).feedPricePerKg, null)
   })
 
-  it('hard-blocks output size brackets whose exclusive upper bound is at or below input midpoint', () => {
+  it('hard-blocks output size brackets whose exclusive upper bound is at or below input minG', () => {
     const sizeM = { sizeCode: 'M', weightFromG: 250, weightToG: 300, weightBoundary: 'LowerInclusive' }
-    const sizeXL = { sizeCode: 'XL', weightFromG: 350, weightToG: 400, weightBoundary: 'LowerInclusive' }
+    const sizeL = { sizeCode: 'L', weightFromG: 300, weightToG: 350, weightBoundary: 'LowerInclusive' }
     assert.equal(assessOutputSizeForInput(sizeM, inputWeightBracketById('150-200')).status, 'plausible')
     assert.equal(assessOutputSizeForInput(sizeM, inputWeightBracketById('200-250')).status, 'plausible')
-    assert.equal(assessOutputSizeForInput(sizeM, inputWeightBracketById('250-350')).status, 'blocked_smaller')
-    assert.equal(assessOutputSizeForInput(sizeM, inputWeightBracketById('350-450')).status, 'blocked_smaller')
-    assert.equal(assessOutputSizeForInput(sizeXL, inputWeightBracketById('250-350')).status, 'plausible')
-    assert.equal(assessOutputSizeForInput(sizeXL, inputWeightBracketById('350-450')).status, 'blocked_smaller')
+    assert.equal(assessOutputSizeForInput(sizeM, inputWeightBracketById('250-300')).status, 'plausible')
+    assert.equal(assessOutputSizeForInput(sizeM, inputWeightBracketById('300-350')).status, 'blocked_smaller')
+    assert.equal(assessOutputSizeForInput(sizeL, inputWeightBracketById('300-350')).status, 'plausible')
   })
 
-  it('validates funding deadline within 1 to 60 days from today', () => {
+  it('validates funding deadline within 7 to 14 days from today', () => {
     const today = '2026-12-21'
     assert.equal(validateFundingDeadlineDate('', today), 'Chọn hạn góp vốn cho lô.')
     assert.equal(validateFundingDeadlineDate('31/02/2026', today), 'Ngày hạn góp vốn không hợp lệ.')
-    assert.ok(validateFundingDeadlineDate(today, today)?.includes('Hạn góp vốn phải từ ngày mai trở đi.'))
-    assert.equal(validateFundingDeadlineDate(addDaysIso(today, 1), today), undefined)
-    assert.equal(validateFundingDeadlineDate(addDaysIso(today, 60), today), undefined)
-    assert.ok(validateFundingDeadlineDate(addDaysIso(today, 61), today)?.includes('60 ngày tới'))
+    assert.ok(validateFundingDeadlineDate(today, today)?.includes('Hạn góp vốn phải từ 7 ngày tới trở đi.'))
+    assert.equal(validateFundingDeadlineDate(addDaysIso(today, 7), today), undefined)
+    assert.equal(validateFundingDeadlineDate(addDaysIso(today, 14), today), undefined)
+    assert.ok(validateFundingDeadlineDate(addDaysIso(today, 15), today)?.includes('14 ngày tới'))
   })
 })

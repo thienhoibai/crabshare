@@ -765,15 +765,15 @@ export function mockOperator(api: Api): void {
   })
   api.get('/api/parties/directory', (call) => (call.query.roleType === 'Supplier' ? crabSuppliers : offtakeBuyers))
   api.get('/api/specs', (call) => roeSpecs.filter((s) => !call.query.crabType || s.crabType === call.query.crabType))
-  // Định mức chi phí RAS (V092): trả đúng giá trị mặc định như máy chủ.
+  // Định mức chi phí RAS (V099): trả đúng giá trị mặc định như máy chủ.
   api.get('/api/batches/cost-norms', {
-    feedPctMinPerDay: 5,
-    feedPctDefaultPerDay: 7,
-    feedPctMaxPerDay: 10,
+    feedPctMinPerDay: 2,
+    feedPctDefaultPerDay: 4.5,
+    feedPctMaxPerDay: 8,
     feedPctHardCapPerDay: 15,
     feedUnitPriceRefVnd: 35_000,
     feedUnitPriceHardMaxVnd: 70_000,
-    utilitiesRateDefaultVnd: 1_000,
+    utilitiesRateDefaultVnd: 350,
     utilitiesRateHardMaxVnd: 5_000,
     deviationYellowPct: 20,
     deviationRedPct: 40,
