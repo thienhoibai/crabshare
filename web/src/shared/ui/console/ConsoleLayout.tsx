@@ -15,6 +15,7 @@ import './console-v15.css'
 import './admin-design.css'
 import './console-flat.css'
 import '../../../features/investor/investorPages.css'
+import '../responsive.css'
 
 /** Mục menu khớp với đường dẫn hiện tại: tiền tố dài nhất (từ matches hoặc href) là đầu của đường dẫn. */
 function activeHref(items: NavItem[], path: string): string | null {

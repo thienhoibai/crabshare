@@ -8,6 +8,7 @@ import { Logo, Shell } from '../ui/kit/kit'
 import PublicHeader, { AccountMenu, PUBLIC_NAV_LINKS } from './PublicHeader'
 import '../ui/console/console.css'
 import '../ui/console/console-v15.css'
+import '../ui/responsive.css'
 
 export { AccountMenu }
 

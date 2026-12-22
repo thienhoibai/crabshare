@@ -9,6 +9,7 @@ import { LANDING_MEDIA, type LandingMediaContent } from './landingMediaContent'
 import './landing.css'
 import './landing-parts.css'
 import '../../shared/layout/public-scroll.css'
+import '../../shared/ui/responsive.css'
 
 /** Mục Công nghệ có mô hình 3D (LandingTwin.tsx) đang tạm ẩn theo ý trưởng nhóm ngày 26/11; đổi thành true để bật lại. */
 const SHOW_TWIN = false

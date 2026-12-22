@@ -4,6 +4,7 @@ import { Link } from 'react-router'
 import { SiteFooter } from '../../shared/layout/SiteShell'
 import { Logo, Shell } from '../../shared/ui/kit/kit'
 import './auth.css'
+import '../../shared/ui/responsive.css'
 
 /** Khung đăng nhập / đăng ký: cột trái giới thiệu (ảnh thật, vài dòng, ghi chú vai trò), cột phải là biểu mẫu. */
 export default function AuthLayout({

@@ -21,6 +21,7 @@ import KycVerification from '../accounts/KycVerification'
 import PayoutAccountForm from '../accounts/PayoutAccountForm'
 import { refreshSession } from './authApi'
 import './profile-setup.css'
+import '../../shared/ui/responsive.css'
 
 const INVESTOR_TITLES = ['Thông tin cá nhân', 'Xác minh danh tính eKYC', 'Tài khoản nhận tiền']
 

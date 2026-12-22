@@ -1,0 +1,1117 @@
+/* Hệ thống Responsive chuyên biệt cho CrabShare Web (iPad 768px–1279px và Điện thoại <= 767px).
+   Quy tắc bất biến: 100% luật nằm trong @media (max-width: 1279px), tuyệt đối không làm thay đổi UI/UX Desktop (>= 1280px).
+   Chuẩn hoá theo hệ thống khoảng cách 4/8px, vùng chạm >= 44px trên di động, cuộn ngang mượt cho bảng & tab,
+   và thanh điều hướng / bottom sheet thân thiện thao tác một tay. */
+
+/* ==========================================================================
+   TẦNG 0: BẢO VỆ KHUNG LƯỚI CHO MỌI MÀN HÌNH DƯỚI DESKTOP (<= 1279px)
+   ========================================================================== */
+@media (max-width: 1279px) {
+  /* Ngăn grid mặc định (auto track) bị đẩy rộng bởi thanh tab hoặc bảng rộng */
+  html .o2-main,
+  html .o2-main > .cs-page-enter,
+  html .op-page,
+  html .op-page > .cs-page-enter,
+  html .op-panel,
+  html .op-stack,
+  html .op-more,
+  html .op-more__body,
+  html .pf-shell,
+  html .pf-nav,
+  html .pf-content,
+  html .pf-pillar,
+  html .pf-tab-panel {
+    min-width: 0;
+    max-width: 100%;
+  }
+
+  html .o2-main,
+  html .o2-main > .cs-page-enter,
+  html .op-page,
+  html .op-page > .cs-page-enter,
+  html .op-panel,
+  html .op-stack,
+  html .op-more__body,
+  html .pf-content,
+  html .pf-pillar,
+  html .pf-tab-panel {
+    grid-template-columns: minmax(0, 1fr);
+  }
+
+  html .pf-nav {
+    width: 100%;
+    overflow-x: auto;
+    -webkit-overflow-scrolling: touch;
+  }
+
+  html .op-grid,
+  html .op-grid > *,
+  html .o2-main > .cs-page-enter > *,
+  html .op-page > .cs-page-enter > *,
+  html .op-panel > *,
+  html .op-more__body > * {
+    min-width: 0;
+    max-width: 100%;
+  }
+
+  /* Thanh lọc & nhóm tab không bao giờ đẩy bung chiều rộng khung cha */
+  html:has(.o2) .op-toolbar,
+  html .op-toolbar {
+    min-width: 0;
+    max-width: 100%;
+  }
+
+  html:has(.o2) .op-toolbar > .op-tabs,
+  html .op-toolbar > .op-tabs {
+    flex: 1 1 100%;
+    width: 100%;
+    max-width: 100%;
+    min-width: 0;
+    overflow-x: auto;
+    -webkit-overflow-scrolling: touch;
+    scrollbar-width: none;
+  }
+
+  html .op-toolbar > .op-tabs::-webkit-scrollbar {
+    display: none;
+  }
+
+  /* Mọi bảng dữ liệu đều cuộn mượt trong khung cha */
+  html .op-tablewrap,
+  html .admin-table-wrap {
+    width: 100%;
+    max-width: 100%;
+    min-width: 0;
+    overflow-x: auto;
+    -webkit-overflow-scrolling: touch;
+    margin-inline: 0;
+  }
+
+  /* Khi panel chứa trực tiếp table mà không có .op-tablewrap */
+  html .op-panel:has(> table.op-table),
+  html .op-panel:has(> table.ab-sheet) {
+    overflow-x: auto;
+    -webkit-overflow-scrolling: touch;
+  }
+
+  html .op-select,
+  html .op-input,
+  html .op-textarea,
+  html .op-select-btn {
+    max-width: 100%;
+  }
+}
+
+/* ==========================================================================
+   TẦNG 1: IPAD NGANG & TABLET RỘNG (901px – 1279px)
+   ========================================================================== */
+@media (max-width: 1279px) and (min-width: 901px) {
+  html:has(.o2) .o2 {
+    grid-template-columns: 258px minmax(0, 1fr);
+  }
+
+  html:has(.o2) .o2-side {
+    padding: 20px 12px 18px;
+    gap: 16px;
+  }
+
+  html:has(.o2) .o2-nav a {
+    gap: 10px;
+    padding: 10px 11px;
+    font-size: 14px;
+  }
+
+  html:has(.o2) .o2-main,
+  html:has(.o2) .o2--admin .o2-main {
+    padding: 20px 24px 56px;
+    gap: 20px;
+  }
+
+  html:has(.o2) .op-split {
+    grid-template-columns: minmax(0, 1fr) 310px;
+    gap: 18px;
+  }
+
+  html:has(.o2) .pf-shell {
+    grid-template-columns: 220px minmax(0, 1fr);
+    gap: 18px;
+  }
+
+  html:has(.o2) .admin-kpis {
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+  }
+
+  html:has(.o2) .o2--admin .admin-kpi:nth-child(odd) {
+    padding-left: 0;
+    border-left: 0;
+  }
+
+  html:has(.o2) .o2--admin .admin-kpi:nth-child(n + 3) {
+    border-top: 1px solid var(--line);
+  }
+
+  html .op-toolbar > .op-input,
+  html .op-toolbar > .op-select {
+    min-width: 160px;
+  }
+}
+
+/* ==========================================================================
+   TẦNG 2: IPAD DỌC & TABLET VỪA (768px – 900px)
+   ========================================================================== */
+@media (max-width: 900px) and (min-width: 768px) {
+  html:has(.o2) .o2-mhead {
+    min-height: 60px;
+    padding: 10px 24px;
+    padding-top: max(10px, env(safe-area-inset-top, 0px));
+    box-shadow: 0 1px 0 var(--line);
+  }
+
+  html:has(.o2) .o2-main,
+  html:has(.o2) .o2--admin .o2-main,
+  html:has(.o2) .o2--investor .o2-main {
+    padding: 20px 24px calc(108px + env(safe-area-inset-bottom, 0px));
+    gap: 20px;
+  }
+
+  /* Thanh dock dưới đáy căn giữa kiểu iPadOS thay vì kéo loãng toàn màn hình */
+  html:has(.o2) .o2-tabbar {
+    left: 50%;
+    right: auto;
+    bottom: max(14px, env(safe-area-inset-bottom, 0px));
+    transform: translateX(-50%);
+    width: min(560px, calc(100vw - 48px));
+    padding: 6px 8px;
+    border-radius: 6px;
+    box-shadow: 0 12px 28px -12px rgba(18, 53, 43, 0.45);
+  }
+
+  html:has(.o2) .o2-tab {
+    padding: 8px 6px;
+    font-size: 12px;
+    border-radius: 4px;
+  }
+
+  /* Tận dụng không gian iPad dọc: giữ lưới 2 cột cân đối cho thẻ, chỉ số và form */
+  html:has(.o2) .op-cards {
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+    gap: 16px;
+  }
+
+  html:has(.o2) .pf-readiness {
+    grid-template-columns: repeat(3, minmax(0, 1fr));
+  }
+
+  html:has(.o2) .o2--admin .admin-kpis {
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+  }
+
+  html:has(.o2) .o2--admin .admin-kpi {
+    padding: 14px 16px;
+    border-top: 0;
+  }
+
+  html:has(.o2) .o2--admin .admin-kpi:nth-child(odd) {
+    padding-left: 0;
+    border-left: 0;
+  }
+
+  html:has(.o2) .o2--admin .admin-kpi:nth-child(even) {
+    border-left: 1px solid var(--line);
+  }
+
+  html:has(.o2) .o2--admin .admin-kpi:nth-child(n + 3) {
+    border-top: 1px solid var(--line);
+  }
+
+  html:has(.o2) .o2-sheet__panel {
+    left: 50%;
+    right: auto;
+    width: min(540px, calc(100vw - 48px));
+    transform: translateX(-50%);
+    bottom: 18px;
+    border-radius: 6px;
+  }
+
+  html .op-page {
+    width: min(calc(100% - 40px), 1180px);
+    padding: 28px 0 56px;
+  }
+}
+
+/* ==========================================================================
+   TẦNG 3: ĐIỆN THOẠI PHỔ THÔNG (<= 767px — iPhone 390×844, Android 360–430px)
+   ========================================================================== */
+@media (max-width: 767px) {
+  /* ----- 3.1 Khung Mobile App Chrome (Header, Bottom Tabbar, Bottom Sheet) ----- */
+  html:has(.o2) .o2-mhead {
+    min-height: 56px;
+    padding: 8px 14px;
+    padding-top: max(8px, env(safe-area-inset-top, 0px));
+    gap: 10px;
+    background: color-mix(in srgb, var(--surface) 92%, transparent);
+    border-bottom: 1px solid var(--line);
+    box-shadow: 0 1px 3px rgba(18, 53, 43, 0.06);
+  }
+
+  html:has(.o2) .o2-mhead .rd-logo {
+    font-size: 16px;
+    gap: 8px;
+  }
+
+  html:has(.o2) .o2-main,
+  html:has(.o2) .o2--admin .o2-main,
+  html:has(.o2) .o2--investor .o2-main {
+    padding: 14px 14px calc(96px + env(safe-area-inset-bottom, 0px));
+    gap: 16px;
+  }
+
+  /* Floating App-Style Bottom Navigation Bar */
+  html:has(.o2) .o2-tabbar {
+    left: 10px;
+    right: 10px;
+    bottom: max(10px, env(safe-area-inset-bottom, 0px));
+    gap: 2px;
+    padding: 5px;
+    border-radius: 6px;
+    border: 1px solid rgba(238, 244, 241, 0.12);
+    box-shadow: 0 12px 28px -10px rgba(10, 26, 21, 0.52);
+  }
+
+  html:has(.o2) .o2-tab {
+    min-height: 48px;
+    padding: 6px 2px;
+    gap: 3px;
+    border-radius: 4px;
+    font-size: 10.5px;
+    line-height: 1.15;
+    letter-spacing: -0.01em;
+    overflow: hidden;
+    text-overflow: ellipsis;
+  }
+
+  html:has(.o2) .o2-tab svg {
+    width: 19px;
+    height: 19px;
+  }
+
+  html:has(.o2) .o2-tab.is-on {
+    background: rgba(238, 244, 241, 0.16);
+    color: #ffffff;
+  }
+
+  /* Bottom Sheet Menu kiểu Mobile App */
+  html:has(.o2) .o2-sheet__panel {
+    left: 0;
+    right: 0;
+    bottom: 0;
+    max-height: 86dvh;
+    padding: 10px 16px calc(20px + env(safe-area-inset-bottom, 0px));
+    border-radius: 8px 8px 0 0;
+    gap: 12px;
+  }
+
+  html:has(.o2) .o2-sheet__panel::before {
+    content: '';
+    display: block;
+    width: 40px;
+    height: 4px;
+    margin: 0 auto 2px;
+    border-radius: 999px;
+    background: var(--cs-line-strong, var(--line));
+  }
+
+  html:has(.o2) .o2-sheet__panel .o2-nav a {
+    min-height: 46px;
+    padding: 10px 12px;
+    font-size: 15px;
+  }
+
+  /* ----- 3.2 Tiêu đề trang, nút hành động và nhịp khoảng cách 4/8px ----- */
+  html:has(.o2) .op-heading {
+    flex-direction: column;
+    align-items: stretch;
+    gap: 10px;
+  }
+
+  html:has(.o2) .o2-main .op-heading .rd-h2,
+  html:has(.o2) .o2--admin .op-heading .rd-h2,
+  html:has(.o2) .o2--investor .op-heading .rd-h2 {
+    font-size: 22px;
+    line-height: 1.24;
+    letter-spacing: -0.02em;
+  }
+
+  html:has(.o2) .op-heading .rd-muted {
+    font-size: 13.5px;
+    line-height: 1.48;
+  }
+
+  html:has(.o2) .op-actions {
+    width: 100%;
+    gap: 8px;
+  }
+
+  html:has(.o2) .op-actions > .rd-btn,
+  html:has(.o2) .op-actions > a.rd-btn {
+    flex: 1 1 auto;
+    min-height: 44px;
+    height: auto;
+    padding: 10px 14px;
+    font-size: 14px;
+    white-space: normal;
+    text-align: center;
+  }
+
+  html:has(.o2) .op-back {
+    min-height: 40px;
+    padding: 6px 0;
+  }
+
+  /* ----- 3.3 Thẻ, Panel, Hero và Lưới số liệu ----- */
+  html:has(.o2) .op-panel,
+  html:has(.o2) .o2--admin .op-panel,
+  html:has(.o2) .o2--investor .op-panel {
+    padding: 16px 14px;
+    gap: 14px;
+  }
+
+  html:has(.o2) .op-panel.op-list {
+    padding: 6px 8px;
+  }
+
+  html:has(.o2) .op-panel__head {
+    flex-wrap: wrap;
+    align-items: flex-start;
+    gap: 8px 12px;
+  }
+
+  html:has(.o2) .op-panel__head > .op-tabs {
+    width: 100%;
+    overflow-x: auto;
+    -webkit-overflow-scrolling: touch;
+    scrollbar-width: none;
+    border-bottom: 1px solid var(--line);
+    padding-bottom: 2px;
+  }
+
+  html:has(.o2) .op-panel__head > .op-tabs::-webkit-scrollbar {
+    display: none;
+  }
+
+  html:has(.o2) .op-hero {
+    padding: 18px 16px;
+    gap: 8px;
+  }
+
+  html:has(.o2) .op-hero > b {
+    font-size: clamp(28px, 8vw, 38px);
+  }
+
+  html:has(.o2) .op-aside {
+    padding: 16px 14px;
+    gap: 12px;
+  }
+
+  html:has(.o2) .op-big {
+    font-size: 28px;
+  }
+
+  html:has(.o2) .op-facts {
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+    gap: 10px 12px;
+  }
+
+  html:has(.o2) .op-facts dd {
+    font-size: 16px;
+    overflow-wrap: anywhere;
+  }
+
+  html:has(.o2) .op-kv {
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+    gap: 10px 12px;
+  }
+
+  html:has(.o2) .op-cards {
+    grid-template-columns: minmax(0, 1fr);
+    gap: 12px;
+  }
+
+  /* ----- 3.4 Thanh lọc (Toolbar) & Tab (Tabs) cuộn ngang mượt ----- */
+  html:has(.o2) .op-toolbar,
+  html .op-toolbar {
+    display: flex;
+    flex-direction: row;
+    flex-wrap: wrap;
+    align-items: center;
+    gap: 10px 8px;
+    width: 100%;
+    max-width: 100%;
+  }
+
+  html:has(.o2) .op-toolbar > .op-tabs,
+  html .op-toolbar > .op-tabs {
+    flex: 1 0 100%;
+    width: 100%;
+    max-width: 100%;
+    height: auto;
+  }
+
+  html:has(.o2) .op-toolbar > .op-input,
+  html:has(.o2) .op-toolbar > .op-select,
+  html:has(.o2) .op-toolbar > .op-toolbar__grow,
+  html:has(.o2) .op-toolbar > .op-select-btn,
+  html .op-toolbar > .op-input,
+  html .op-toolbar > .op-select,
+  html .op-toolbar > .op-toolbar__grow {
+    flex: 1 1 180px;
+    width: auto;
+    min-width: 0;
+    max-width: 100%;
+    min-height: 44px;
+    font-size: 16px;
+  }
+
+  html:has(.o2) .op-toolbar > .rd-iconbtn,
+  html .op-toolbar > .rd-iconbtn {
+    flex: none;
+    width: 44px;
+    height: 44px;
+  }
+
+  html:has(.o2) .op-tabs,
+  html .op-tabs {
+    width: 100%;
+    max-width: 100%;
+    display: flex;
+    flex-wrap: nowrap;
+    gap: 14px;
+    overflow-x: auto;
+    -webkit-overflow-scrolling: touch;
+    scrollbar-width: none;
+    scroll-snap-type: x proximity;
+  }
+
+  html:has(.o2) .op-tabs::-webkit-scrollbar,
+  html .op-tabs::-webkit-scrollbar {
+    display: none;
+  }
+
+  html:has(.o2) .op-tabs.op-tabs--wrap {
+    flex-wrap: nowrap;
+    overflow-x: auto;
+    padding-bottom: 2px;
+  }
+
+  html:has(.o2) .op-tabs > :is(button, a) {
+    flex: none;
+    min-height: 42px;
+    padding: 8px 2px;
+    font-size: 13.5px;
+    scroll-snap-align: start;
+  }
+
+  html:has(.o2) .o2--admin .op-tabs {
+    padding: 4px;
+    gap: 4px;
+  }
+
+  html:has(.o2) .o2--admin .op-tabs > :is(button, a) {
+    padding: 8px 12px;
+  }
+
+  /* ----- 3.5 Bảng dữ liệu (Tables) & Phân trang (Pager) ----- */
+  html .op-table {
+    font-size: 13px;
+  }
+
+  /* Bảng rộng từ 5 cột trở lên giữ tối thiểu 560px để cuộn ngang mượt, tránh bóp cột chữ thành từng từ một dòng */
+  html .op-tablewrap > .op-table:has(thead th:nth-child(5)) {
+    min-width: 560px;
+  }
+
+  html .op-table th {
+    padding: 9px 10px;
+    font-size: 11.5px;
+  }
+
+  html .op-table td {
+    padding: 11px 10px;
+  }
+
+  html .ab-sheet {
+    font-size: 13px;
+  }
+
+  html .ab-sheet th,
+  html .ab-sheet td {
+    padding: 9px 8px;
+  }
+
+  html .ab-sheet .is-sub th {
+    padding-left: 14px;
+  }
+
+  html .op-pager {
+    flex-wrap: wrap;
+    gap: 10px;
+    font-size: 13px;
+  }
+
+  html .op-pager .rd-iconbtn {
+    width: 44px;
+    height: 44px;
+  }
+
+  /* ----- 3.6 Form, Input (16px chống auto-zoom iOS), Modal & Nút chạm >= 44px ----- */
+  html .op-input,
+  html .op-select,
+  html .op-textarea,
+  html .op-select-btn,
+  html:has(.o2) :is(.op-input, .op-select, .op-textarea, .op-select-btn, .op-input--sm, .op-select--sm, .op-select-btn--sm),
+  html .ld .ld-trace input {
+    font-size: 16px;
+  }
+
+  html .op-input,
+  html .op-select,
+  html .op-textarea,
+  html .op-select-btn {
+    min-height: 46px;
+  }
+
+  html .op-input--sm,
+  html .op-select--sm,
+  html .op-select-btn--sm {
+    min-height: 42px;
+  }
+
+  html .op-form__row {
+    grid-template-columns: minmax(0, 1fr);
+    gap: 12px;
+  }
+
+  html .op-formfoot {
+    gap: 8px;
+  }
+
+  html .op-formfoot > .rd-btn {
+    flex: 1 1 auto;
+    min-height: 44px;
+    justify-content: center;
+  }
+
+  /* Modals trên mobile kiểu gọn màn hình & dễ chạm */
+  html .op-modal__box,
+  html .op-modal__box--wide {
+    width: calc(100vw - 20px);
+    max-height: calc(100dvh - 24px);
+    padding: 18px 16px;
+    gap: 14px;
+    border-radius: 6px;
+  }
+
+  html .op-modal__foot {
+    gap: 8px;
+  }
+
+  html .op-modal__foot > .rd-btn {
+    flex: 1 1 auto;
+    min-height: 44px;
+  }
+
+  html .rd-modal {
+    padding: 10px;
+    align-items: end;
+  }
+
+  html .rd-modal__card {
+    border-radius: 8px;
+    max-height: calc(100dvh - 20px);
+  }
+
+  html .rd-modal__head {
+    padding: 16px 14px 0 16px;
+  }
+
+  html .rd-modal__body {
+    padding: 16px;
+  }
+
+  html .rd-modal__foot {
+    padding: 0 16px 16px;
+  }
+
+  html .rd-btn {
+    min-height: 44px;
+    height: auto;
+    padding-block: 8px;
+  }
+
+  html .rd-btn--sm {
+    min-height: 38px;
+    height: auto;
+    padding: 7px 12px;
+  }
+
+  html .rd-iconbtn {
+    width: 42px;
+    height: 42px;
+  }
+
+  /* Tăng vùng chạm (touch target >= 40–44px) cho các nút nhỏ được phát hiện khi audit */
+  html .lfp-list__locate {
+    display: inline-flex;
+    align-items: center;
+    min-height: 44px;
+    padding-block: 6px;
+  }
+
+  html .auth-legal .auth-consent__link {
+    display: inline-flex;
+    align-items: center;
+    min-height: 36px;
+    padding-block: 6px;
+  }
+
+  html .customer-address-heading button {
+    min-height: 44px;
+    padding: 6px 8px;
+  }
+
+  html .op-link {
+    min-height: 40px;
+    padding-block: 6px;
+  }
+
+  html .os-order-link {
+    display: inline-flex;
+    align-items: center;
+    min-height: 40px;
+    padding: 6px 2px;
+  }
+
+  html .op-undo-group button {
+    min-height: 42px;
+    padding-inline: 12px;
+  }
+
+  html .grading-source__trigger {
+    position: relative;
+    width: 22px;
+    height: 22px;
+    min-width: 22px;
+    min-height: 22px;
+  }
+
+  /* Mở rộng vùng chạm vô hình lên 42×42px mà vẫn giữ hình tròn ? gọn gàng cùng dòng chữ */
+  html .grading-source__trigger::after {
+    content: '';
+    position: absolute;
+    inset: -10px;
+  }
+
+  html .settlement-amount {
+    display: inline-flex;
+    align-items: center;
+    min-height: 36px;
+    padding-block: 4px;
+  }
+
+  html .settlement-amount--card {
+    min-height: 38px;
+  }
+
+  /* ----- 3.7 Trang Hồ sơ mọi vai trò (Profile: Customer / Investor / Operator / QC / Admin) ----- */
+  html .pf-shell {
+    width: 100%;
+    max-width: 100%;
+    min-width: 0;
+  }
+
+  html .pf-nav {
+    width: 100%;
+    max-width: 100%;
+    min-width: 0;
+    overflow-x: auto;
+    -webkit-overflow-scrolling: touch;
+    scroll-snap-type: x proximity;
+    padding: 6px;
+    gap: 6px;
+  }
+
+  html .pf-nav__item {
+    min-height: 42px;
+    padding: 8px 12px;
+    scroll-snap-align: start;
+  }
+
+  html .pf-hero {
+    padding: 16px 14px;
+    gap: 12px;
+  }
+
+  html .pf-hero__id {
+    flex: 1 1 100%;
+    gap: 12px;
+  }
+
+  html .pf-hero__actions {
+    width: 100%;
+  }
+
+  html .pf-hero__actions > .rd-btn {
+    flex: 1 1 auto;
+  }
+
+  /* ----- 3.8 Cổng Công khai, Trang chủ & Auth ----- */
+  html .op-page {
+    width: calc(100% - 24px);
+    padding: 20px 0 44px;
+    gap: 18px;
+  }
+
+  html .op-foot {
+    width: calc(100% - 24px);
+    padding-top: 20px;
+  }
+
+  html .public-masthead {
+    --gut: 14px;
+    --nav-h: auto;
+  }
+
+  html .public-masthead .pub-nav__in {
+    width: calc(100% - 24px);
+    padding: 6px 0;
+    height: auto;
+  }
+
+  html .public-masthead .pub-logo {
+    font-size: 18px;
+  }
+
+  html .public-masthead .pub-nav__links {
+    justify-content: space-between;
+    padding-bottom: 4px;
+  }
+
+  html .auth-shell {
+    --auth-gutter: 14px;
+  }
+
+  html .auth-top {
+    min-height: 56px;
+  }
+
+  html .auth-layout {
+    gap: 16px;
+    padding-block: 8px 28px;
+  }
+
+  html .auth-content {
+    padding: 20px 16px;
+    border-radius: 6px;
+  }
+
+  html .auth-heading {
+    margin-bottom: 16px;
+    font-size: 24px;
+  }
+
+  /* ----- 3.9 Cổng Khách hàng (Mua sỉ, Đơn hàng, VietQR) ----- */
+  html .wholesale-lot {
+    padding: 14px;
+    margin-top: 14px;
+  }
+
+  html .wholesale-lot__head {
+    flex-direction: column;
+    gap: 6px;
+  }
+
+  html .resale-price {
+    width: 100%;
+    display: flex;
+    flex-wrap: wrap;
+    align-items: center;
+    justify-content: space-between;
+    gap: 8px 12px;
+  }
+
+  html .resale-price strong {
+    min-width: 0;
+    text-align: left;
+  }
+
+  html .resale-count {
+    flex: 0 1 auto;
+    max-width: 100%;
+  }
+
+  html .resale-count .op-input {
+    width: 4.75rem;
+    padding-inline: 10px;
+    text-align: center;
+  }
+
+  html .resale-receive {
+    padding: 14px;
+  }
+
+  html .resale-receive__fields {
+    display: grid;
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+    gap: 10px;
+  }
+
+  html .resale-receive__fields > label:first-child {
+    grid-column: 1 / -1;
+  }
+
+  html .resale-receive__fields .op-input,
+  html .resale-receive__fields .op-select {
+    width: 100%;
+  }
+
+  /* ----- 3.10 Cổng Nhà đầu tư (Kế hoạch vốn, Biểu quyết, Quy trình góp vốn) ----- */
+  html .cps-step__row {
+    grid-template-columns: 24px minmax(0, 1fr);
+    gap: 6px 10px;
+    padding: 12px;
+  }
+
+  html .cps-step__right {
+    grid-column: 2;
+    justify-content: space-between;
+  }
+
+  html .cps-step__detail {
+    padding: 10px 12px 12px;
+  }
+
+  html .inv-risk {
+    max-height: 300px;
+    padding: 12px 14px;
+    font-size: 14px;
+  }
+
+  html .inv-buy-actions > .rd-btn {
+    flex: 1 1 auto;
+  }
+
+  /* ----- 3.11 Cổng Người nuôi (Tạo Lô, Trạm đo/Thiết bị, Sơ đồ hộp, Hợp đồng) ----- */
+  html .bf-size-row {
+    grid-template-columns: minmax(0, 1fr);
+    gap: 6px;
+  }
+
+  html .bf-shares :is(th, td) {
+    padding: 9px 8px;
+    font-size: 13px;
+  }
+
+  html .ga-batch-grid {
+    grid-template-columns: minmax(0, 1fr);
+  }
+
+  html .ga-bar-station,
+  html .ga-bar-controls,
+  html .ga-auto-single {
+    width: 100%;
+    flex-wrap: wrap;
+  }
+
+  html .ga-bar-station .op-select,
+  html .ga-bar-station select,
+  html .ga-bar-controls .op-select,
+  html .ga-bar-controls select,
+  html .ga-auto-select {
+    width: 100% !important;
+    min-width: 0 !important;
+    max-width: 100% !important;
+    flex: 1 1 100%;
+    min-height: 42px !important;
+    height: auto !important;
+  }
+
+  html .ga-start-card .op-field {
+    flex: 1 1 100%;
+    min-width: 0;
+  }
+
+  html .ga-start-card .rd-btn,
+  html .ga-bar-controls .rd-btn {
+    min-height: 42px !important;
+    height: auto !important;
+  }
+
+  html .ga-card-head,
+  html .ga-progress,
+  html .ga-active-batch-bar {
+    padding: 14px;
+  }
+
+  html .ga-metric {
+    padding: 16px 14px;
+  }
+
+  html .ga-metric-value > span {
+    font-size: 40px;
+  }
+
+  html .cp-bar {
+    padding: 10px 12px;
+  }
+
+  html .cp-bar__actions {
+    width: 100%;
+  }
+
+  html .cp-tool {
+    min-height: 38px;
+    padding: 6px 10px;
+  }
+
+  html .os-pdf {
+    height: 380px;
+  }
+
+  /* ----- 3.12 Cổng Quản trị (Admin Dashboard, KPI, Hàng việc, Thẩm định) ----- */
+  html:has(.o2) .o2--admin .admin-kpis {
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+  }
+
+  html:has(.o2) .o2--admin .admin-kpi {
+    padding: 12px 10px;
+  }
+
+  html:has(.o2) .o2--admin .admin-kpi:nth-child(odd) {
+    padding-left: 0;
+    border-left: 0;
+  }
+
+  html:has(.o2) .o2--admin .admin-kpi:nth-child(even) {
+    border-left: 1px solid var(--line);
+    padding-left: 12px;
+  }
+
+  html:has(.o2) .o2--admin .admin-kpi:nth-child(n + 3) {
+    border-top: 1px solid var(--line);
+  }
+
+  html:has(.o2) .o2--admin .admin-kpi:nth-child(2) {
+    border-top: 0;
+  }
+
+  html:has(.o2) .o2--admin .admin-kpi__value {
+    font-size: 20px;
+    overflow-wrap: anywhere;
+  }
+
+  html:has(.o2) .admin-pending-banner {
+    padding: 12px 14px;
+  }
+
+  html:has(.o2) .admin-pending-banner__actions {
+    width: 100%;
+  }
+
+  html:has(.o2) .admin-pending-banner__actions > .rd-btn {
+    flex: 1 1 auto;
+  }
+
+  html:has(.o2) .admin-review-gallery {
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+    gap: 10px;
+  }
+
+  html:has(.o2) .admin-review-gallery .op-thumb {
+    height: 132px;
+  }
+
+  html:has(.o2) .admin-chips {
+    flex-wrap: nowrap;
+    overflow-x: auto;
+    -webkit-overflow-scrolling: touch;
+    scrollbar-width: none;
+    padding-bottom: 2px;
+  }
+
+  html:has(.o2) .admin-chips::-webkit-scrollbar {
+    display: none;
+  }
+
+  html:has(.o2) .admin-chip {
+    flex: none;
+    min-height: 40px;
+  }
+}
+
+/* ==========================================================================
+   TẦNG 4: ĐIỆN THOẠI NHỎ (<= 400px)
+   ========================================================================== */
+@media (max-width: 400px) {
+  html:has(.o2) .op-kv {
+    grid-template-columns: minmax(0, 1fr);
+  }
+
+  html:has(.o2) .o2--admin .admin-kpis {
+    grid-template-columns: minmax(0, 1fr);
+  }
+
+  html:has(.o2) .o2--admin .admin-kpi:nth-child(even) {
+    border-left: 0;
+    padding-left: 0;
+  }
+
+  html:has(.o2) .o2--admin .admin-kpi + .admin-kpi {
+    border-top: 1px solid var(--line);
+  }
+
+  html:has(.o2) .admin-review-gallery {
+    grid-template-columns: minmax(0, 1fr);
+  }
+
+  html:has(.o2) .o2-tab {
+    font-size: 10px;
+  }
+}
+
+/* ==========================================================================
+   TẦNG 5: ĐIỆN THOẠI XOAY NGANG (LANDSCAPE <= 900px, CHIỀU CAO <= 450px)
+   ========================================================================== */
+@media (max-width: 900px) and (max-height: 450px) {
+  html:has(.o2) .o2-mhead {
+    min-height: 46px;
+    padding-block: 4px;
+  }
+
+  html:has(.o2) .o2-main,
+  html:has(.o2) .o2--admin .o2-main,
+  html:has(.o2) .o2--investor .o2-main {
+    padding-bottom: 68px;
+  }
+
+  html:has(.o2) .o2-tabbar {
+    bottom: 6px;
+    padding: 4px 6px;
+    border-radius: 6px;
+  }
+
+  html:has(.o2) .o2-tab {
+    display: inline-flex;
+    flex-direction: row;
+    align-items: center;
+    justify-content: center;
+    gap: 6px;
+    min-height: 38px;
+    padding: 6px 8px;
+    font-size: 12px;
+  }
+
+  html:has(.o2) .o2-tab svg {
+    width: 17px;
+    height: 17px;
+  }
+}
