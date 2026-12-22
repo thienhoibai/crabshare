@@ -36,7 +36,7 @@ export function useDeliveryAddress({ id, batchCode, sites, enabled }: { id: stri
     {site && <p id={'address-' + id}>{site.fullAddress}</p>}
     {position && <div className="resale-address__map">
       <Suspense fallback={<OpLoading label="Đang tải bản đồ điểm nhận…" />}>
-        <DeliveryMap label="Bản đồ điểm nhận" readOnly returnLabel="Về điểm nhận" height={245}
+        <DeliveryMap label="Bản đồ điểm nhận" readOnly hideNationwide returnLabel="Về điểm nhận" height={245}
           center={position} position={position} initialZoom={15} wardView={false} focusPoint={null} />
       </Suspense>
     </div>}
