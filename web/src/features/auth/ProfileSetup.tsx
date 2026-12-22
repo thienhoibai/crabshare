@@ -1,13 +1,13 @@
 import { useEffect, useState, type FormEvent, type ReactNode } from 'react'
 import { useQueryClient } from '@tanstack/react-query'
-import { useNavigate } from 'react-router'
+import { useNavigate, useSearchParams } from 'react-router'
 import {
   Check, ContactRound, MapPin, Package, QrCode, ScanLine, ShieldCheck,
 } from '../../shared/ui/icons'
 import type {
   KycStatusResponse, PartyResponse, PartySiteResponse, SiteRequest, UpdatePartyRequest,
 } from '../../shared/api/api.gen'
-import { useAuthStore } from '../../shared/auth/authStore'
+import { resolveNextPathFor, useAuthStore } from '../../shared/auth/authStore'
 import { AddressPinPicker, searchAddressOnEnter } from '../../shared/party/AddressPinPicker'
 import type { MapPosition } from '../../shared/party/LocationMap'
 import {
@@ -26,6 +26,9 @@ const INVESTOR_TITLES = ['Thông tin cá nhân', 'Xác minh danh tính eKYC', 'T
 
 const cleanPhone = (value: string) => value.trim().replace(/[ ().-]/g, '')
 const isValidVnPhone = (value: string) => /^(?:0|\+84)[1-9][0-9]{8,9}$/.test(cleanPhone(value))
+
+/** Biểu mẫu đăng ký đã thu họ tên và số điện thoại nên vào thẳng bước eKYC; hồ sơ còn thiếu mới dừng ở bước thông tin cá nhân. */
+const firstInvestorStep = (party: PartyResponse) => (party.legalName.trim() && isValidVnPhone(party.phone ?? '') ? 1 : 0)
 
 function FieldHelp({ title, children }: { title: string; children: ReactNode }) {
   return <aside className="setup-field-help"><h3>{title}</h3>{children}</aside>
@@ -315,8 +318,11 @@ function InvestorWizard({
   onPartyUpdated: (party: PartyResponse) => void
 }) {
   const navigate = useNavigate()
+  const [params] = useSearchParams()
   const queryClient = useQueryClient()
   const user = useAuthStore((s) => s.user)!
+  const exitPath = resolveNextPathFor(user, params.get('next'))
+  const backToBatch = /^\/(?:investor\/contribute|batches)\/./.test(exitPath)
   const [legalName, setLegalName] = useState(party.legalName || user.fullName)
   const [phone, setPhone] = useState(party.phone ?? user.phone ?? '')
   const [attempted, setAttempted] = useState(false)
@@ -446,7 +452,7 @@ function InvestorWizard({
                     <KycVerification />
                     <div className="setup-actions">
                       <OpBtn type="button" variant="ghost" onClick={() => onStepChange(0)}>Quay lại</OpBtn>
-                      <OpBtn type="button" variant="ghost" onClick={() => navigate('/investor', { replace: true })}>Làm sau, vào cổng</OpBtn>
+                      <OpBtn type="button" variant="ghost" onClick={() => navigate(exitPath, { replace: true })}>{backToBatch ? 'Làm sau, về lô đang xem' : 'Làm sau, vào cổng'}</OpBtn>
                       <OpBtn type="button" disabled={!kycVerified} onClick={() => onStepChange(2)}>Tiếp tục</OpBtn>
                     </div>
                   </div>
@@ -457,7 +463,7 @@ function InvestorWizard({
                     <PayoutAccountForm owner="Investor" />
                     <div className="setup-actions">
                       <OpBtn type="button" variant="ghost" onClick={() => onStepChange(1)}>Quay lại</OpBtn>
-                      <OpBtn type="button" onClick={() => navigate('/investor', { replace: true })}>Hoàn tất & vào cổng Nhà đầu tư</OpBtn>
+                      <OpBtn type="button" onClick={() => navigate(exitPath, { replace: true })}>{backToBatch ? 'Hoàn tất & về lô đang xem' : 'Hoàn tất & vào cổng Nhà đầu tư'}</OpBtn>
                     </div>
                   </div>
                 )}
@@ -501,7 +507,7 @@ export default function ProfileSetup() {
   const user = useAuthStore((s) => s.user)
   const party = useGet<PartyResponse>('/api/me/party')
   const isInvestor = !!user?.roles.includes('Investor')
-  const [investorStep, setInvestorStep] = useState(0)
+  const [investorStep, setInvestorStep] = useState<number | null>(null)
   const [resolvedParty, setResolvedParty] = useState<PartyResponse | null>(null)
 
   useEffect(() => {
@@ -526,7 +532,7 @@ export default function ProfileSetup() {
               <InvestorWizard
                 key={currentParty.partyId}
                 party={currentParty}
-                step={investorStep}
+                step={investorStep ?? firstInvestorStep(currentParty)}
                 onStepChange={setInvestorStep}
                 onPartyUpdated={setResolvedParty}
               />
@@ -545,7 +551,7 @@ export default function ProfileSetup() {
                   <InvestorWizard
                     key={p.partyId}
                     party={p}
-                    step={investorStep}
+                    step={investorStep ?? firstInvestorStep(p)}
                     onStepChange={setInvestorStep}
                     onPartyUpdated={setResolvedParty}
                   />

@@ -535,3 +535,18 @@ html:has(.o2) .op-reg .op-doc-guide__figure figcaption,
 html:has(.o2) .op-reg .op-reg__party-code { color: var(--cs-muted); }
 html:has(.o2) .op-reg .op-doc-guide { border-radius: 8px; background: var(--cs-input); border-color: var(--cs-line); }
 html:has(.o2) .op-reg .op-photo-grid__tag { border-radius: 4px; }
+
+/* Kiểu phẳng, cùng bộ màu với trang đăng nhập: xanh rêu thay màu cam, góc 4px, không bóng. */
+.op-reg {
+  --accent: #1c5a45;
+  --accent-ink: #123a2d;
+  --accent-soft: #e9efe6;
+  --ring: #1c5a45;
+  --cs-accent: #1c5a45;
+  --cs-accent-ink: #123a2d;
+  --cs-accent-hover: #1c5a45;
+  --cs-line: #cfd8cb;
+}
+.op-reg :is(.op-panel, .op-note, .op-alert, .rd-alert, .op-doc-guide, .op-doc-guide__img, .op-reg__subnote, .op-reg__doc, .op-photo-grid__item) { border-radius: 4px; box-shadow: none; }
+.op-reg :is(.op-input, .op-select, .op-textarea, .vn-combo__trigger, .op-radio > label, .op-upload, .op-party-guide, .op-party-guide__card, .op-party-guide__img) { border-radius: 4px; box-shadow: none; }
+.op-reg .op-radio > label:has(input:checked) { border-color: #123a2d; background: #e9efe6; box-shadow: none; }

@@ -48,7 +48,12 @@ export default function RegisterPage() {
       navigate(OPERATOR_REGISTRATION_PATH, { replace: true })
       return
     }
-    if (chosenRole === 'Investor' || user.customerProfileRequired) {
+    if (chosenRole === 'Investor') {
+      // Mang theo trang đang xem (thường là lô định góp vốn) để hoàn tất hồ sơ xong quay lại đúng chỗ.
+      navigate(next ? `${PROFILE_SETUP_PATH}?next=${encodeURIComponent(next)}` : PROFILE_SETUP_PATH, { replace: true })
+      return
+    }
+    if (user.customerProfileRequired) {
       navigate(PROFILE_SETUP_PATH, { replace: true })
       return
     }
@@ -157,7 +162,7 @@ export default function RegisterPage() {
 
       <form className="op-form" onSubmit={submit} onChange={() => setMessage('')} noValidate>
         <div className="op-form__row">
-          <Field {...nameInput.field} label="Họ và tên" required>
+          <Field {...nameInput.field} label={role === 'Investor' ? 'Họ và tên theo CCCD' : 'Họ và tên'} required>
             <Input {...nameInput.input} autoComplete="name" required value={fullName} onChange={(e) => setFullName(e.target.value)} />
           </Field>
           <Field label="Số điện thoại" required htmlFor="register-phone" error={phoneError} descriptionId="register-phone-error">
