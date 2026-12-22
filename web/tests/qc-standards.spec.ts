@@ -19,12 +19,12 @@ test('hiện chuẩn tham chiếu và bộ quy tắc đang áp dụng của từ
   // Cua thịt: size theo khối lượng, hạng theo chỉ số C, và điều kiện loại bỏ.
   const fattening = main.locator('section').filter({ has: page.getByRole('heading', { name: 'Cua thịt vỗ béo', level: 2 }) })
   await expect(fattening.getByText('Đang áp dụng')).toBeVisible()
-  for (const kind of ['Phân size theo khối lượng', 'Chỉ số độ chắc', 'Điều kiện loại bỏ']) await expect(fattening.getByText(kind, { exact: true })).toBeVisible()
+  for (const kind of ['Phân nhóm theo khối lượng', 'Chỉ số độ chắc', 'Điều kiện loại bỏ']) await expect(fattening.getByText(kind, { exact: true })).toBeVisible()
   await expect(fattening.getByRole('row')).toHaveText([
     /Chỉ tiêu.*Khoảng giá trị.*Kết quả/,
-    /Khối lượng.*từ 200 tới dưới 300 g.*Size M/,
-    /Khối lượng.*từ 300 tới dưới 350 g.*Size L/,
-    /Khối lượng.*≥ 350 g.*Size XL/,
+    /Khối lượng.*từ 200 tới dưới 300 g.*200–<300 g/,
+    /Khối lượng.*từ 300 tới dưới 350 g.*300–<350 g/,
+    /Khối lượng.*≥ 350 g.*Từ 350 g/,
     /Chỉ tiêu/,
     /Chỉ số C.*≥ 0[.,]62.*Đạt/,
     /Chỉ số C.*< 0[.,]62.*Chưa đạt/,
@@ -39,9 +39,9 @@ test('hiện chuẩn tham chiếu và bộ quy tắc đang áp dụng của từ
   await expect(roe.getByText('Chỉ số độ chắc')).toHaveCount(0)
   await expect(roe.getByRole('row')).toHaveText([
     /Chỉ tiêu/,
-    /Khối lượng.*từ 200 tới dưới 250 g.*Size M/,
-    /Khối lượng.*từ 250 tới dưới 350 g.*Size L/,
-    /Khối lượng.*≥ 350 g.*Size XL/,
+    /Khối lượng.*từ 200 tới dưới 250 g.*200–<250 g/,
+    /Khối lượng.*từ 250 tới dưới 350 g.*250–<350 g/,
+    /Khối lượng.*≥ 350 g.*Từ 350 g/,
     /Chỉ tiêu/,
     /Dải mép khi soi đỏ.*≤ 4 mm.*Đạt/,
     /Dải mép khi soi đỏ.*> 4 mm.*Chưa đạt/,

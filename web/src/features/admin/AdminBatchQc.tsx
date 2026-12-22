@@ -12,9 +12,11 @@ import {
   Field, OpBadge, OpBtn, OpConfirm, OpFacts, OpKv, OpMore, OpNote, OpPanel, OpTable, QueryView, StatusBadge, TextArea,
   formatDate, formatDateTime, label, useGet, useSend,
 } from '../../shared/ui/console'
+import { useSizeName } from '../../shared/api/useSizeName'
 
 export default function AdminBatchQc({ batch }: { batch: BatchResponse }) {
   const code = encodeURIComponent(batch.batchCode)
+  const sizeName = useSizeName(batch.crabType)
   const grading = useGet<BatchGradingSummary>(`/api/batches/${code}/grading`)
   const receipts = useGet<GoodsReceiptResponse[]>(`/api/batches/${code}/goods-receipts`, undefined, { retry: false })
   const orders = useGet<ProcurementOrderResponse[]>(`/api/batches/${code}/procurement-orders`, undefined, { retry: false })
@@ -106,7 +108,7 @@ export default function AdminBatchQc({ batch }: { batch: BatchResponse }) {
                     rows={g.bySpec}
                     rowKey={(s) => s.specCode}
                     columns={[
-                      { key: 'size', header: 'Size', cell: (s) => label('sizeCode', s.size) },
+                      { key: 'size', header: 'Khoảng cân', cell: (s) => sizeName(s.size) },
                       { key: 'grade', header: 'Hạng', cell: (s) => label('gradeCode', s.grade) },
                       { key: 'count', header: 'Số con', num: true, cell: (s) => s.count },
                     ]}

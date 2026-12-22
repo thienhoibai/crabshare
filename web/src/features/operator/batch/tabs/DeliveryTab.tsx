@@ -2,6 +2,7 @@
    và phân bổ cua gấp lại. GET /api/operators/me/preorders?batchCode=, /api/batches/{code}/delivery-tranches, /allocations (BR-160, BR-164, BR-234). */
 import type { AllocationResponse, PagedResultOfPreorderResponse, TrancheStatusResponse } from '../../../../shared/api/api.gen'
 import { OpBadge, OpEmpty, OpFacts, OpMore, OpPanel, OpTable, QueryView, StatusBadge, useGet } from '../../../../shared/ui/console'
+import { useSpecName } from '../../../../shared/api/useSizeName'
 import { PreorderTable } from '../../sales/PreorderTable'
 import { TrancheTable, inTransit, needsShipment } from '../../sales/TrancheTable'
 import { enc } from '../../sales/common'
@@ -11,6 +12,7 @@ import type { BatchTabProps } from '../types'
 const MAX_ROWS = 200
 
 export default function DeliveryTab({ code, batch }: BatchTabProps) {
+  const { specName } = useSpecName()
   const noStock = batch.status === 'ClosingNoStock'
   const base = `/api/batches/${enc(code)}`
   const preorders = useGet<PagedResultOfPreorderResponse>('/api/operators/me/preorders', { batchCode: code, pageSize: 100 })
@@ -63,7 +65,7 @@ export default function DeliveryTab({ code, batch }: BatchTabProps) {
                   columns={[
                     { key: 'crab', header: 'Mã cua', cell: (a) => <b className="op-mono">{a.crabCode}</b> },
                     { key: 'order', header: 'Đơn', cell: (a) => <><span className="op-mono">{a.orderNo}</span>{a.trancheSeq ? <span className="os-sub">Đợt {a.trancheSeq}</span> : null}</> },
-                    { key: 'spec', header: 'Quy cách', cell: (a) => <><span className="op-mono">{a.crabSpecCode ?? a.lineSpecCode ?? '—'}</span>{a.isSubstitution && <> <OpBadge tone="gold">Thay hạng</OpBadge></>}</> },
+                    { key: 'spec', header: 'Quy cách', cell: (a) => <>{specName(a.crabSpecCode ?? a.lineSpecCode) || '—'}{a.isSubstitution && <> <OpBadge tone="gold">Thay hạng</OpBadge></>}</> },
                     { key: 'status', header: 'Trạng thái', cell: (a) => <><StatusBadge kind="allocation" value={a.status} />{a.releaseReason && <span className="os-sub">{a.releaseReason.replace(/\s*\((BR|UC|TL)-[^)]*\)/g, '')}</span>}</> },
                   ]}
                 />

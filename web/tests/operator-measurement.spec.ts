@@ -38,7 +38,7 @@ test('bốn số phân hạng và bảng kết quả từng con, lọc theo tr�
 
   await filter.getByRole('tab', { name: /^Tất cả/ }).click()
   await more(results, 'Đã duyệt theo quy cách').click()
-  await expect(results.getByRole('row').filter({ hasText: 'RC-XL-SP' }).getByRole('cell')).toHaveText(['RC-XL-SP', '350–<400 g', 'Đạt', '23'])
+  await expect(results.getByRole('row').filter({ hasText: 'Đặc cấp' }).getByRole('cell')).toHaveText(['Cua gạch · 350–<400 g · Đặc cấp', '350–<400 g', 'Đạt', '23'])
   await expect(results.getByRole('row').filter({ hasText: 'Dưới chuẩn' }).first()).toContainText('3')
 
   // Người nuôi chỉ xem: không có chỗ chọn cua, mở lượt đo.

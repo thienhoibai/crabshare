@@ -99,11 +99,7 @@ export default function BatchPublicPage() {
               key: 'spec',
               header: 'Quy cách',
               cell: (r) => (
-                <>
-                  <b>{r.specName}</b>
-                  <br />
-                  <small className="op-mono rd-muted">{r.specCode}</small>
-                </>
+                <b>{r.specName}</b>
               ),
             },
             { key: 'price', header: 'Giá mỗi kg', num: true, cell: (r) => <Money value={r.pricePerKg} /> },

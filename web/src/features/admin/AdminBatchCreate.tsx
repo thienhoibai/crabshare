@@ -15,6 +15,7 @@ import {
   errorMessage, formatVnd, label, useGet, useSend,
 } from '../../shared/ui/console'
 import { settlementBasisLabel, vnDate } from './adminPartA'
+import { useSpecName } from '../../shared/api/useSizeName'
 import AdminBatchOffersEditor, { offersFromDrafts, offersProblem, type OfferDrafts } from './AdminBatchOffersEditor'
 
 /** Bảng phân loại cua đang dùng (BR-028). */
@@ -46,6 +47,7 @@ export default function AdminBatchCreate() {
   const [expectedReceiptDate, setExpectedReceiptDate] = useState('')
   const [settlementBasis, setSettlementBasis] = useState('StandardCost')
   const [floorPricePerKg, setFloorPricePerKg] = useState<number | null>(null)
+  const { specName } = useSpecName()
   const [offers, setOffers] = useState<OfferDrafts>({})
   const [message, setMessage] = useState('')
   const [addingRole, setAddingRole] = useState<'OfftakeBuyer' | 'Supplier' | null>(null)
@@ -87,7 +89,7 @@ export default function AdminBatchCreate() {
       return null
     },
     3: () => {
-      const offerIssue = offersProblem(offers)
+      const offerIssue = offersProblem(offers, specName)
       if (offerIssue) return offerIssue
       if (!floorPricePerKg) return 'Nhập giá sàn.'
       if (minOffer !== null && floorPricePerKg > minOffer) return 'Giá sàn không được cao hơn giá chào thấp nhất.'

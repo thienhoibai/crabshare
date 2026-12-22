@@ -1,5 +1,6 @@
 import { RoeSign } from '../../shared/ui/RoeSign'
 import { AuthImage, OpFacts, OpMore, label } from '../../shared/ui/console'
+import { useSizeName } from '../../shared/api/useSizeName'
 import { GradingSource } from '../../shared/ui/GradingSource'
 import { num } from './qc'
 
@@ -28,13 +29,14 @@ export interface IncomingAssessments {
   reviewed: IncomingGradeAiAssessment[]
 }
 
-export function IntakeFacts({ assessment: a, reviewed = false }: { assessment: IncomingGradeAiAssessment | null; reviewed?: boolean }) {
+export function IntakeFacts({ assessment: a, reviewed = false, crabType }: { assessment: IncomingGradeAiAssessment | null; reviewed?: boolean; crabType?: string }) {
+  const sizeName = useSizeName(crabType)
   const grade = reviewed ? a?.reviewedGrade : a?.proposedGrade
   return <div className="qc-intake-facts">
     <OpFacts items={[
       { label: 'Khối lượng', value: a?.weightG == null ? '— g' : `${num(a.weightG, 1)} g` },
       { label: 'Chiều dài mai', value: a?.carapaceLengthCm == null ? '— cm' : `${num(a.carapaceLengthCm, 2)} cm` },
-      { label: 'Cỡ', value: a?.proposedSize ? label('sizeCode', a.proposedSize) : '—' },
+      { label: 'Khoảng cân', value: sizeName(a?.proposedSize) || '—' },
       { label: reviewed ? 'Hạng đã duyệt' : 'Hạng dự tính', value: grade ? label('gradeCode', grade)
         : reviewed && a?.reviewAction === 'Reject' ? 'Đã từ chối' : 'Chờ đánh giá', labelExtra: <GradingSource topic="grade" /> },
     ]} />
@@ -60,12 +62,12 @@ function IntakeImages({ base, assessment: a, onlyRoe = false, zoom = true }: {
   </div>
 }
 
-export function IncomingGradeAiHistory({ base, reviewed }: { base: string; reviewed: IncomingGradeAiAssessment[] }) {
+export function IncomingGradeAiHistory({ base, reviewed, crabType }: { base: string; reviewed: IncomingGradeAiAssessment[]; crabType?: string }) {
   if (reviewed.length === 0) return null
   return <OpMore label="Kết quả GradeAI đã lưu" count={reviewed.length}>
     {reviewed.map(a => <OpMore key={a.sessionNo} label={`Con thứ ${a.crabNumber} · ${a.reviewAction === 'Reject'
       ? 'Đã từ chối' : label('gradeCode', a.reviewedGrade ?? '')}`} defaultOpen={a.sessionNo === reviewed[0].sessionNo}>
-      <IntakeFacts assessment={a} reviewed />
+      <IntakeFacts assessment={a} reviewed crabType={crabType} />
       {a.roeAssessment && <p className="qc-formula">QC đánh giá gạch · {label('roeAssessment', a.roeAssessment)}</p>}
       {a.reviewReason && <p className="qc-formula">{a.reviewReason}</p>}
       {a.hasRedImage && <IntakeImages base={base} assessment={a} onlyRoe />}

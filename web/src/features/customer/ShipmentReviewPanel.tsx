@@ -2,8 +2,10 @@ import { useState } from 'react'
 import type { ShipmentResponse, ShipmentReviewDto } from '../../shared/api/api.gen'
 import { Field, OpBtn, OpNote, OpTable, TextArea, formatDateTime, formatVnd, useSend } from '../../shared/ui/console'
 import { errorMessage } from '../../shared/api/http'
+import { useSpecName } from '../../shared/api/useSizeName'
 
 export function ShipmentReviewPanel({ s, review, buyer }: { s: ShipmentResponse; review: ShipmentReviewDto; buyer: boolean }) {
+  const { specName } = useSpecName()
   const [note, setNote] = useState('')
   const before = review.stage === 'Dispatch'
   const canReply = review.status === 'Pending' && buyer === before
@@ -18,7 +20,7 @@ export function ShipmentReviewPanel({ s, review, buyer }: { s: ShipmentResponse;
     <p className="rd-muted">{formatDateTime(review.submittedAt)} · {review.status === 'Pending' ? (before ? 'Chờ nhà hàng phản hồi' : 'Chờ trại phản hồi') :
       review.status === 'Agreed' ? 'Đã đồng ý' : review.status === 'Cancelled' ? 'Đợt đã huỷ' : !before && review.status === 'Disputed' ? 'Trại yêu cầu cân lại' : 'Cần đối soát'}</p>
     {rows && <OpTable rows={rows} rowKey={l => l.id} columns={[
-      { key: 's', header: 'Quy cách', cell: l => s.lines.find(x => x.lineId === l.id)?.specCode ?? '—' },
+      { key: 's', header: 'Quy cách', cell: l => specName(s.lines.find(x => x.lineId === l.id)?.specCode) || '—' },
       { key: 'n', header: 'Số con đạt', num: true, cell: l => l.qty },
       { key: 'k', header: 'Kg tịnh đạt', num: true, cell: l => l.kg?.toLocaleString('vi-VN') ?? '—' },
     ]}/>}

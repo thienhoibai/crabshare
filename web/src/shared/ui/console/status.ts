@@ -403,7 +403,7 @@ const MAPS = {
     High: ['Gạch nhiều (Gđ V)', 'gold'],
   },
   ruleKind: {
-    Size: ['Phân size theo khối lượng', 'mute'],
+    Size: ['Phân nhóm theo khối lượng', 'mute'],
     PhysicalFactor: ['Chỉ số độ chắc', 'mute'],
     Sensory: ['Kiểm cảm quan', 'mute'],
     Exclusion: ['Điều kiện loại bỏ', 'mute'],

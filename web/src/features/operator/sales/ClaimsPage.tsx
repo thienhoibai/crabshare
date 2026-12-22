@@ -8,6 +8,7 @@ import {
   AuthImage, DecimalInput, Field, Money, OpAside, OpBadge, OpBtn, OpConfirm, OpDl, OpEmpty, OpHeading, OpIcon, OpPanel, OpRow, OpTabs, QueryView,
   RadioCards, StatusBadge, TextArea, formatDateTime, label, useGet, useSend,
 } from '../../../shared/ui/console'
+import { useSpecName } from '../../../shared/api/useSizeName'
 import { dueText, enc, fmtKg } from './common'
 import './sales.css'
 
@@ -85,6 +86,7 @@ export default function ClaimsPage() {
 }
 
 function ClaimDetail({ claimNo }: { claimNo: string }) {
+  const { specName } = useSpecName()
   const claim = useGet<ClaimResponse>(`/api/claims/${enc(claimNo)}`)
   const [answer, setAnswer] = useState(false)
   return (
@@ -101,7 +103,7 @@ function ClaimDetail({ claimNo }: { claimNo: string }) {
             <p>{c.description}</p>
             <OpDl items={[
               { label: 'Bị ảnh hưởng', value: affected(c) },
-              { label: 'Quy cách', value: <span className="op-mono">{c.specCode}</span> },
+              { label: 'Quy cách', value: specName(c.specCode) },
               { label: 'Chuyến giao', value: <a className="op-link op-mono" href={`/operator/deliveries/${enc(c.shipmentNo)}`}>{c.shipmentNo}</a> },
               ...(due ? [{ label: 'Hạn phản hồi', value: <span className={due.late ? 'op-danger' : 'op-warn'}>{formatDateTime(c.responseDueAt)} ({due.text})</span> }] : []),
               ...(c.refundAmount !== null ? [{ label: `Hoàn cho khách (${fmtKg(c.refundKg)})`, value: <Money value={c.refundAmount} />, total: true }] : []),

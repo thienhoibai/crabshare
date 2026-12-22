@@ -5,6 +5,7 @@ import { useNavigate } from 'react-router'
 import { Ban, Truck } from '../../../shared/ui/icons'
 import type { CreateShipmentRequest, OrderDeliveriesResponse, ShipmentResponse, TrancheStatusResponse } from '../../../shared/api/api.gen'
 import { Checkbox, Field, Input, Money, OpBtn, OpConfirm, OpKv, OpModal, OpMore, OpTable, StatusBadge, TextArea, formatDate, formatDateTime, useSend } from '../../../shared/ui/console'
+import { useSpecName } from '../../../shared/api/useSizeName'
 import { batchHref, dispatchDelay, enc, fmtNum, toLocalInput } from './common'
 import './sales.css'
 
@@ -36,6 +37,7 @@ export const needsShipment = (t: TrancheStatusResponse) => isOpen(t) && !t.shipm
 export const inTransit = (t: TrancheStatusResponse) => t.shipmentStatus === 'Scheduled' || t.shipmentStatus === 'Dispatched'
 
 export function TrancheTable({ rows, showBatch = false, empty = 'Chưa có đợt giao nào' }: { rows: TrancheRow[]; showBatch?: boolean; empty?: string }) {
+  const { specName } = useSpecName()
   const [now, setNow] = useState(Date.now)
   useEffect(() => {
     const timer = window.setInterval(() => setNow(Date.now()), 1000)
@@ -81,7 +83,7 @@ export function TrancheTable({ rows, showBatch = false, empty = 'Chưa có đợ
               <div className="os-lines">
                 {t.lines.map((l) => (
                   <span key={l.lineId}>
-                    <span className="op-mono">{l.specCode}</span>: <b className={l.allocatedCrabs < l.orderedCrabs ? 'op-warn' : 'op-ok'}>{l.allocatedCrabs}</b> / {l.orderedCrabs} con
+                    {specName(l.specCode)}: <b className={l.allocatedCrabs < l.orderedCrabs ? 'op-warn' : 'op-ok'}>{l.allocatedCrabs}</b> / {l.orderedCrabs} con
                     {l.substitutedCrabs > 0 && <span className="op-muted"> · {l.substitutedCrabs} thay hạng</span>}
                   </span>
                 ))}
@@ -109,6 +111,7 @@ export function TrancheTable({ rows, showBatch = false, empty = 'Chưa có đợ
 }
 
 function TrancheDetail({ tranche: t, onClose }: { tranche: TrancheRow; onClose: () => void }) {
+  const { specName } = useSpecName()
   const [when,setWhen] = useState('')
   const [reason,setReason] = useState('')
   const change = useSend<void,{ proposedAt: string; reason: string }>('post', `/api/delivery-tranches/${t.trancheId}/schedule`, { success: 'Đã gửi đề nghị tới nhà hàng.', onSuccess: onClose })
@@ -136,7 +139,7 @@ function TrancheDetail({ tranche: t, onClose }: { tranche: TrancheRow; onClose: 
         ...(t.deliveryTerms ? [{ label: t.orderDeliveryFeeTotal ? 'Điều kiện giao xa đã chốt' : 'Cam kết giao xa của khách', value: t.deliveryTerms }] : []),
       ]} /></div>
       <OpTable rows={t.lines} rowKey={l => l.lineId} columns={[
-        { key: 'spec', header: 'Quy cách', cell: l => l.specCode },
+        { key: 'spec', header: 'Quy cách', cell: l => specName(l.specCode) },
         { key: 'quantity', header: 'Phân bổ / đặt', cell: l => `${l.allocatedCrabs} / ${l.orderedCrabs} con` },
         { key: 'price', header: 'Giá/kg', num: true, cell: l => <Money value={l.pricePerKg} /> },
       ]} />
@@ -179,7 +182,7 @@ function CreateShipmentDialog({ tranche, onClose }: { tranche: TrancheRow; onClo
           <Field label="Điều kiện vận chuyển">
             <Input value={transport} onChange={(e) => setTransport(e.target.value)} maxLength={300} placeholder="Thùng xốp, đá khô, xe lạnh" />
           </Field>
-          <Checkbox checked={substitute} onChange={setSubstitute}>Thiếu cua thì thay bằng cua cùng size, hạng cao hơn</Checkbox>
+          <Checkbox checked={substitute} onChange={setSubstitute}>Thiếu cua thì thay bằng cua cùng khoảng cân, hạng cao hơn</Checkbox>
         </div>
       </OpMore>
     </OpConfirm>

@@ -238,6 +238,8 @@ export const test = base.extend<{ api: Api; steadyPage: void }>({
     api.get('/api/payments/methods', { vnPay: false })
     // Thanh menu hỏi số cảnh báo đang mở của cổng Người nuôi / Quản trị; spec nào kiểm cảnh báo sẽ ghi đè.
     api.get('/api/operators/me/alerts', [])
+    // Tên quy cách theo khoảng cân lấy từ bảng quy cách; mặc định rỗng thì trang giữ tên, mã gốc.
+    api.get('/api/specs', [])
     api.get('/api/admin/alerts', { items: [], page: 1, pageSize: 1, totalCount: 0 })
     // Trang đơn đặt trước và trang Lô của nhà đầu tư hỏi lịch thu hoạch có lệch không. Mặc định là đúng lịch (không hiện dòng báo).
     // Lô lưu nuôi hỏi cửa sổ thu hoạch (đến hạn hôm nay, đã đủ ngày nuôi tối thiểu); spec nào kiểm thu hoạch sớm, gia hạn thì ghi đè.

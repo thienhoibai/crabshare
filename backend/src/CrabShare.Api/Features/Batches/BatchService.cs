@@ -1694,12 +1694,14 @@ public sealed class BatchService(AppDbContext db, ICurrentUser me, TimeProvider 
             .Select(s => new SpecResponse(s.OfferRecordId, s.SpecCode, s.CrabType, s.SizeCode, s.GradeCode, s.LiveCondition, s.Name,
                 (long?)s.RefMinPricePerKg, (long?)s.RefMaxPricePerKg, s.RefMapePct))
             .ToListAsync(ct);
-        if (crabType == null) return specs;
 
-        // Cùng bộ quy tắc và khối lượng quy đổi với BuildOffersAsync.
-        var rules = await SizeRulesAsync(crabType, ct);
+        // Cùng bộ quy tắc và khối lượng quy đổi với BuildOffersAsync; không lọc loại cua thì lấy ngưỡng của từng loại.
+        var rulesByType = new Dictionary<string, List<GradeRule>>();
+        foreach (var type in specs.Select(s => s.CrabType).Distinct())
+            rulesByType[type] = await SizeRulesAsync(type, ct);
         return specs.Select(s =>
         {
+            var rules = rulesByType[s.CrabType];
             var rule = rules.FirstOrDefault(r => r.ResultLabel == s.SizeCode);
             return s with
             {

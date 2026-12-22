@@ -3,6 +3,7 @@
 import { useState } from 'react'
 import type { ClaimResponse } from '../../../shared/api/api.gen'
 import { OpBadge, OpHeading, OpPanel, OpTable, OpTabs, QueryView, StatusBadge, formatDateTime, formatVnd, label, useGet } from '../../../shared/ui/console'
+import { useSpecName } from '../../../shared/api/useSizeName'
 import { Cell, formatKg, isPast, needsAdmin } from './shared'
 
 type Tab = 'waiting' | 'running' | 'closed' | 'all'
@@ -23,6 +24,7 @@ const EMPTY: Record<Tab, string> = {
 
 export default function ClaimsPage() {
   const claims = useGet<ClaimResponse[]>('/api/admin/claims')
+  const { specName } = useSpecName()
   const [tab, setTab] = useState<Tab>('waiting')
   const count = (key: Tab) => (claims.data ?? []).filter(FILTERS[key]).length
 
@@ -48,7 +50,7 @@ export default function ClaimsPage() {
               empty={EMPTY[tab]}
               columns={[
                 { key: 'no', header: 'Khiếu nại', cell: (c) => <Cell main={<b>{label('issueType', c.issueType)}</b>} sub={`${label('claimType', c.claimType)} · ${c.claimNo}`} /> },
-                { key: 'order', header: 'Đơn', cell: (c) => <Cell main={c.orderNo} sub={c.specCode} /> },
+                { key: 'order', header: 'Đơn', cell: (c) => <Cell main={c.orderNo} sub={specName(c.specCode)} /> },
                 {
                   key: 'affected', header: 'Bị ảnh hưởng', num: true,
                   cell: (c) => [c.affectedCrabs !== null ? `${c.affectedCrabs} con` : null, c.affectedKg !== null ? formatKg(c.affectedKg) : null].filter(Boolean).join(' · '),

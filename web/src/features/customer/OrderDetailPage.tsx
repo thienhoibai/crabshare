@@ -12,6 +12,7 @@ import {
   Field, Money, OpAside, OpBack, OpBadge, OpBtn, OpConfirm, OpError, OpFacts, OpFlow, OpHeading, OpKv, OpLoading, OpNote, OpPanel, OpSkeleton, OpTable, OpTabs, PageTransition, StatusBadge, TextArea,
   formatDate, formatDateTime, formatVnd, useGet, useSend, type Fact, type FlowStep, type TabItem,
 } from '../../shared/ui/console'
+import { useSpecName } from '../../shared/api/useSizeName'
 import { useAuthStore } from '../../shared/auth/authStore'
 import { useCountdown } from '../../shared/ui/kit/kit'
 import { CANCELLABLE, customerOrderStatus, depositHoldExpired, resaleHoldExpired, resalePaymentLabel, fmtKg, fmtKm, inInvestorPortal, lineQty, ordersHref, ordersTitle, shipmentStage, useOrderDeliveries } from './customerData'
@@ -86,6 +87,7 @@ export default function OrderDetailPage() {
   const { orderNo = '' } = useParams()
   const { hash } = useLocation()
   const path = `/api/preorders/${encodeURIComponent(orderNo)}`
+  const spec = useSpecName()
   const order = useGet<PreorderResponse>(path, undefined, { refetchInterval: q => q.state.data?.status === 'PendingPayment' ? 5000 : q.state.data?.status === 'Confirmed' ? 10000 : false })
   const cutoff = order.data?.cancellationClosesAt ? Date.parse(order.data.cancellationClosesAt) : null
   const { left } = useCountdown(cutoff)
@@ -130,9 +132,9 @@ export default function OrderDetailPage() {
   const credit = d ? Math.max(0, (o.isPrepaidResale ? o.estimatedValue : d.depositAmount) - d.depositApplied - (d.refundPending ?? 0) - (d.refundPaid ?? 0) + (d.wrongDepositReceived ?? 0)) : 0
   const refundPending = d?.refundPending ?? 0
   const refundPaid = d?.refundPaid ?? 0
-  const specName = (code: string) => o.lines.find((l) => l.specCode === code)?.specName ?? code
+  const specName = (code: string) => spec.specName(code, o.lines.find((l) => l.specCode === code)?.specName)
   const minDate = earliestDeliveryDate(order.data?.earliestDeliveryDate ?? batch.data?.expectedReceiptDate)
-  const splitLines: SplitLine[] = o.lines.map((l) => ({ specCode: l.specCode, specName: l.specName, pricePerKg: l.pricePerKg, conversionWeightG: l.conversionWeightG, mode: l.mode, qty: (l.mode === 'ByKg' ? l.qtyKg : l.qtyCrabs) ?? 0 }))
+  const splitLines: SplitLine[] = o.lines.map((l) => ({ specCode: l.specCode, specName: specName(l.specCode), pricePerKg: l.pricePerKg, conversionWeightG: l.conversionWeightG, mode: l.mode, qty: (l.mode === 'ByKg' ? l.qtyKg : l.qtyCrabs) ?? 0 }))
   const canSplit = !o.isPrepaidResale && !o.isWholesale && !d?.batchHasNoStock && CANCELLABLE.includes(o.status) && !(o.deliveryFeeTotal != null && o.deliveryFeeTotal > 0) && o.tranches.every((t) => t.status === 'Planned' && !t.scheduleVersion)
   const consequence = cancelConsequence(o)
   const splitError = split ? splitProblem(splitLines, split, minDate) : null
@@ -223,7 +225,7 @@ export default function OrderDetailPage() {
                     rows={o.lines}
                     rowKey={(l) => l.lineId}
                     columns={[
-                      { key: 'spec', header: 'Quy cách', cell: (l) => <><b>{l.specName}</b><br /><small className="rd-muted">{formatVnd(l.pricePerKg)} / kg</small></> },
+                      { key: 'spec', header: 'Quy cách', cell: (l) => <><b>{specName(l.specCode)}</b><br /><small className="rd-muted">{formatVnd(l.pricePerKg)} / kg</small></> },
                       { key: 'qty', header: 'Đã đặt', num: true, cell: (l) => <><b>{lineQty(l)}</b>{l.mode === 'ByKg' && <><br /><small className="rd-muted">khoảng {l.convertedCrabs} con</small></>}</> },
                       { key: 'value', header: o.isPrepaidResale ? 'Thành tiền' : 'Ước tính', num: true, cell: (l) => <><Money value={l.estimatedValue} /><br /><small className="rd-muted">{fmtKg(l.estimatedKg)}</small></> },
                     ]}

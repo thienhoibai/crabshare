@@ -4,11 +4,13 @@
 import { useParams } from 'react-router'
 import { MapPin, QrCode, Sprout } from '../../shared/ui/icons'
 import type { OrderTraceResponse } from '../../shared/api/api.gen'
+import { useSpecName } from '../../shared/api/useSizeName'
 import SiteShell from '../../shared/layout/SiteShell'
 import { OpFacts, OpHeading, OpIcon, OpNote, OpPanel, OpTable, QueryView, crabImg, formatDate, formatDateTime, label, useGet } from '../../shared/ui/console'
 
 export default function OrderTracePage() {
   const { traceCode = '' } = useParams()
+  const { specName } = useSpecName()
   const trace = useGet<OrderTraceResponse>(`/api/trace/orders/${encodeURIComponent(traceCode)}`, undefined, { retry: false })
   return (
     <SiteShell narrow>
@@ -41,7 +43,7 @@ export default function OrderTracePage() {
                 rows={t.lines}
                 rowKey={(l) => l.specCode}
                 columns={[
-                  { key: 'spec', header: 'Quy cách', cell: (l) => <><b>{l.specName}</b><br /><small className="op-mono rd-muted">{l.specCode}</small></> },
+                  { key: 'spec', header: 'Quy cách', cell: (l) => <b>{specName(l.specCode, l.specName)}</b> },
                   { key: 'crabs', header: 'Số con', num: true, cell: (l) => l.crabs },
                 ]}
               />

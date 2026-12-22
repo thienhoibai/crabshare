@@ -3,6 +3,7 @@ import { useState } from 'react'
    Đây là chuẩn nội bộ tham chiếu, không phải chứng nhận. Dùng chung cho trang công khai và cổng kiểm phẩm. */
 import { Info, Question } from '../../shared/ui/icons'
 import type { GradeRuleResponse, GradingStandardResponse } from '../../shared/api/api.gen'
+import { weightRangeText } from '../../shared/api/useSizeName'
 import SiteShell from '../../shared/layout/SiteShell'
 import { OpBadge, OpHeading, OpPanel, OpTable, QueryView, StatusBadge, formatDate, label, useGet } from '../../shared/ui/console'
 
@@ -65,7 +66,7 @@ export function GradingStandards({ crabType, version }: RulesFilter = {}) {
                         columns={[
                           { key: 'metric', header: 'Chỉ tiêu', cell: (r) => label('metric', r.metric) },
                           { key: 'range', header: 'Khoảng giá trị', cell: (r) => range(r) },
-                          { key: 'result', header: 'Kết quả', cell: (r) => <OpBadge tone={r.resultLabel === 'REJECT' || r.resultLabel === 'OUT' ? 'danger' : r.resultLabel === 'BELOW' ? 'warn' : 'ok'}>{resultLabel(r.resultLabel)}</OpBadge> },
+                          { key: 'result', header: 'Kết quả', cell: (r) => <OpBadge tone={r.resultLabel === 'REJECT' || r.resultLabel === 'OUT' ? 'danger' : r.resultLabel === 'BELOW' ? 'warn' : 'ok'}>{kind === 'Size' ? weightRangeText(r.lowerBound, r.upperBound, r.boundary) ?? resultLabel(r.resultLabel) : resultLabel(r.resultLabel)}</OpBadge> },
                         ]}
                       />
                     </div>
@@ -85,7 +86,7 @@ export default function GradingStandardPage() {
     <SiteShell>
       <OpHeading
         eyebrow="Chuẩn phân hạng"
-        title="Cua được chia size và hạng như thế nào"
+        title="Cua được chia theo khoảng cân và hạng như thế nào"
         description="Chuẩn nội bộ tham chiếu, không phải giấy chứng nhận."
       />
       <GradingStandards />

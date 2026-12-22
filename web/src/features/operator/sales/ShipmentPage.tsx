@@ -9,6 +9,7 @@ import {
   Money, OpAside, OpBack, OpBadge, OpBtn, OpDl, OpFlow, OpHeading, OpNote, OpPanel, OpTable, QueryView, StatusBadge, formatDateTime, useGet,
   type FlowStep,
 } from '../../../shared/ui/console'
+import { useSpecName } from '../../../shared/api/useSizeName'
 import { WeightReport } from '../../customer/WeightReport'
 import { ShipmentReviewPanel } from '../../customer/ShipmentReviewPanel'
 import { DispatchForm, ExcludedCrabsForm, ReceiptForm } from './ShipmentForms'
@@ -36,7 +37,8 @@ function ShipmentView({ s }: { s: ShipmentResponse }) {
     ? Object.fromEntries(tranche.lines.map((l) => [l.lineId, l.allocatedCrabs]))
     : tranches.isSuccess || tranches.isError || order.isError ? {} : null
   const shipped = (allocations.data ?? []).filter((a) => a.orderNo === s.orderNo && a.trancheSeq === s.trancheSeq && a.status === 'Shipped')
-  const nameOf = (specCode: string) => order.data?.lines.find((l) => l.specCode === specCode)?.specName ?? specCode
+  const { specName } = useSpecName()
+  const nameOf = (specCode: string) => specName(specCode, order.data?.lines.find((l) => l.specCode === specCode)?.specName)
   // Lượng khách đặt của đợt, làm nổi ở tiêu đề form: đúng đơn vị khách chọn (con hoặc kg), lấy từ đơn nên không đổi khi giao thiếu.
   const orderedLines = order.data?.tranches.find((t) => t.seq === s.trancheSeq)?.lines ?? []
   const orderedCrabs = orderedLines.reduce((n, l) => n + (l.qtyKg == null ? l.qtyCrabs ?? l.convertedCrabs : 0), 0)
