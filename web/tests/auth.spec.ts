@@ -64,7 +64,7 @@ test('đăng ký qua màn Welcome chọn vai trò, báo lỗi tại ô nhập, h
   await expect(page.locator('.auth-steps')).toContainText('Xác minh CCCD và thêm tài khoản nhận tiền')
 
   const submit = page.getByRole('button', { name: 'Tạo tài khoản' })
-  const fullName = page.getByRole('textbox', { name: 'Họ và tên', exact: true })
+  const fullName = page.getByRole('textbox', { name: 'Họ và tên theo CCCD', exact: true })
   const password = page.getByLabel(/^Mật khẩu/)
 
   await submit.click()
@@ -92,9 +92,9 @@ test('đăng ký qua màn Welcome chọn vai trò, báo lỗi tại ô nhập, h
   await expect(page.getByText('Hộ kinh doanh')).toHaveCount(0)
   await expect(page.getByText('Doanh nghiệp')).toHaveCount(0)
   await expect(page.getByText('Hợp tác xã')).toHaveCount(0)
-  await expect(page.getByLabel('Họ và tên theo CCCD')).toBeVisible()
-  await expect(page.getByLabel('Số điện thoại liên hệ')).toBeVisible()
-  await expect(page.getByRole('button', { name: 'Lưu & tiếp tục' })).toBeVisible()
+  // Họ tên và số điện thoại vừa khai ở biểu mẫu đăng ký: không hỏi lại, vào thẳng bước eKYC.
+  await expect(page.locator('.setup-steps [aria-current="step"]')).toContainText('Xác minh danh tính eKYC')
+  await expect(page.getByRole('button', { name: 'Lưu & tiếp tục' })).toHaveCount(0)
   expect(api.sent('POST', '/api/auth/register').map((c) => c.body)).toEqual([{
     email: 'nhadautu@test.local', password: 'mat-khau-thu', fullName: 'Người dùng thử', phone: '0901234567', role: 'Investor', partyType: 'Individual',
   }])
@@ -285,9 +285,49 @@ test('khách có tài khoản cũ thiếu SĐT bắt buộc bổ sung SĐT, bỏ
   })
 })
 
-test('nhà đầu tư hoàn tất hồ sơ cá nhân chỉ qua eKYC cá nhân rồi vào cổng /investor', async ({ page, api }) => {
+test('nhà đầu tư bấm Góp vốn ở một lô, đăng ký xong quay lại đúng lô đó', async ({ page, api }) => {
+  noData(api)
+  api.get('/api/me/kyc', kycVerified)
+  api.get('/api/me/party', party)
+  api.get('/api/me/payout-account', payoutEmpty)
+  api.post('/api/auth/register', session('Investor'))
+  const contribute = `/investor/contribute/${batchP.batchCode}`
+
+  await page.goto(`/login?next=${encodeURIComponent(contribute)}`)
+  await page.getByRole('navigation', { name: 'Đăng ký và đăng nhập' }).getByRole('link', { name: 'Đăng ký' }).click()
+  await page.getByRole('button', { name: /Nhà đầu tư cá nhân/ }).click()
+  await page.getByRole('textbox', { name: 'Họ và tên theo CCCD', exact: true }).fill('Lê Minh Khôi')
+  await page.getByRole('textbox', { name: 'Số điện thoại', exact: true }).fill('0901234567')
+  await page.getByRole('textbox', { name: 'Email', exact: true }).fill('nhadautu@test.local')
+  await page.getByLabel(/^Mật khẩu/).fill('mat-khau-thu')
+  await acceptTerms(page)
+  await page.getByRole('button', { name: 'Tạo tài khoản' }).click()
+
+  await expect(page).toHaveURL(`/profile-setup?next=${encodeURIComponent(contribute)}`)
+  await expect(page.getByRole('button', { name: 'Làm sau, về lô đang xem' })).toBeVisible()
+  // Tải lại giữa chừng không quay về bước đầu và không quên lô.
+  await page.reload()
+  await expect(page.locator('.setup-steps [aria-current="step"]')).toContainText('Xác minh danh tính eKYC')
+  const doneMarker = (await page.getByLabel('Đã hoàn tất bước').boundingBox())!
+  expect(doneMarker.height).toBeCloseTo(doneMarker.width, 0)
+  await page.getByRole('button', { name: 'Tiếp tục', exact: true }).click()
+  await page.getByRole('button', { name: 'Hoàn tất & về lô đang xem' }).click()
+  await expect(page).toHaveURL(contribute)
+})
+
+test('hồ sơ nhà đầu tư không đi theo đường dẫn quay lại ra ngoài trang', async ({ page, api }) => {
+  noData(api)
+  api.get('/api/me/party', party)
+  api.get('/api/me/kyc', kycUnverified)
+  await signIn(page, 'Investor')
+  await page.goto('/profile-setup?next=https%3A%2F%2Fexample.com')
+  await page.getByRole('button', { name: 'Làm sau, vào cổng' }).click()
+  await expect(page).toHaveURL(/127\.0\.0\.1:\d+\/investor$/)
+})
+
+test('nhà đầu tư thiếu số điện thoại phải bổ sung thông tin cá nhân, xong eKYC rồi vào cổng /investor', async ({ page, api }) => {
   api.get(/^\/api\//, () => reply(404, { status: 404, detail: 'Không có dữ liệu.' }))
-  api.get('/api/me/party', { ...party, phone: '0901234567' })
+  api.get('/api/me/party', { ...party, phone: null })
   api.put('/api/me/party', (call) => ({ ...party, ...(call.body as Record<string, unknown>) }))
   api.post('/api/auth/refresh', session('Investor'))
   api.get('/api/me/kyc', kycVerified)

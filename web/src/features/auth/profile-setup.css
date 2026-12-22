@@ -84,6 +84,9 @@ html:has(.setup-workspace), body:has(.setup-workspace) { overflow-x: clip; }
 }
 .setup-steps > li:has(+ li[aria-current])::before { border-color: var(--setup-action); }
 .setup-marker {
+  display: grid;
+  place-items: center;
+  aspect-ratio: 1;
   margin-top: 1.5rem;
   border: 1px solid var(--line);
   border-radius: 50%;

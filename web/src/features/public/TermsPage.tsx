@@ -3,7 +3,7 @@
 import { useEffect } from 'react'
 import SiteShell from '../../shared/layout/SiteShell'
 
-const UPDATED = '06/12/2026'
+const UPDATED = '22/12/2026'
 
 const SECTIONS: { title: string; body: (string | string[])[] }[] = [
   {
@@ -16,7 +16,7 @@ const SECTIONS: { title: string; body: (string | string[])[] }[] = [
   {
     title: '2. Tài khoản và vai trò',
     body: [
-      'Bạn đăng ký là Khách hàng (mua cua đã thu hoạch) hoặc Nhà đầu tư (góp vốn vào lô). Vai trò Hộ nuôi, Kiểm phẩm viên và Quản trị viên do CrabShare cấp sau khi xét duyệt, không tự đăng ký.',
+      'Bạn tự đăng ký với vai trò Khách hàng (mua cua đã thu hoạch), Nhà đầu tư cá nhân (góp vốn vào lô) hoặc Chủ trại nuôi (mở lô và vận hành trại). Chủ trại nuôi chỉ được mở lô sau khi Quản trị viên duyệt hồ sơ. Vai trò Kiểm phẩm viên và Quản trị viên do CrabShare cấp, không tự đăng ký.',
       [
         'Cung cấp thông tin trung thực, chính xác, đầy đủ và cập nhật khi có thay đổi.',
         'Mỗi tài khoản do một người dùng; bạn tự bảo mật mật khẩu và chịu trách nhiệm cho hoạt động dưới tài khoản của mình. Hãy báo ngay cho chúng tôi nếu nghi ngờ bị lộ.',
