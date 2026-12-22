@@ -47,5 +47,12 @@ Chủ sản phẩm yêu cầu bỏ toàn bộ phần đăng nhập Google, chỉ
 - `flutter analyze` và `flutter test`.
 - Quét lại mã nguồn, chỉ còn các nhắc tới Google không thuộc đăng nhập và migration lịch sử.
 
-## 5. Việc làm tay sau deploy
+## 5. Việc làm tay
+
+### Trước khi đưa vào `develop` (push tự chạy migration lên Azure, không hoàn tác được)
+- Xác nhận App Service đã bật gửi email (`Email__Enabled`, `Email__Username`, `Email__Password`) và thử "Quên mật khẩu" một lần tới hộp thư thật. Khi email tắt, API vẫn báo đã gửi liên kết nhưng không có thư nào đi.
+- Đếm tài khoản bị ảnh hưởng: `SELECT COUNT(*) FROM dbo.app_user WHERE password_hash = ''`.
+- Tài khoản đã đổi địa chỉ email Google sau khi đăng ký không tự lấy lại được, vì liên kết gửi tới email cũ trong hệ thống; Quản trị xử lý tay.
+
+### Sau deploy
 - Xoá `VITE_GOOGLE_CLIENT_ID` trên Vercel và `GoogleAuth__ClientId`/`GoogleAuth__ClientIds__*` trên Azure App Service, nếu có đặt.
