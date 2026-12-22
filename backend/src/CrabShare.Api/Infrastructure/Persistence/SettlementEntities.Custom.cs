@@ -11,6 +11,14 @@ public partial class Batch
     /// <summary>Lô A: tỷ lệ hoa hồng theo hợp đồng đại lý (BR-201).</summary>
     [Column("commission_pct"), Precision(5, 2)] public decimal? CommissionPct { get; set; }
     [Column("liquidation_started_at"), Precision(3)] public DateTimeOffset? LiquidationStartedAt { get; set; }
+    [Column("liquidation_previous_status"), MaxLength(30), Unicode(false)] public string? LiquidationPreviousStatus { get; set; }
+    [Column("liquidation_decision_id")] public long? LiquidationDecisionId { get; set; }
+    [Column("surplus_admin_case_status"), MaxLength(30), Unicode(false)] public string? SurplusAdminCaseStatus { get; set; }
+    [Column("surplus_admin_case_at"), Precision(3)] public DateTimeOffset? SurplusAdminCaseAt { get; set; }
+    [Column("surplus_admin_due_at"), Precision(3)] public DateTimeOffset? SurplusAdminDueAt { get; set; }
+    [Column("surplus_admin_owner_id")] public long? SurplusAdminOwnerId { get; set; }
+    [Column("surplus_admin_note"), MaxLength(500)] public string? SurplusAdminNote { get; set; }
+    [Column("surplus_admin_decision_id")] public long? SurplusAdminDecisionId { get; set; }
     [Column("awaiting_settlement_at"), Precision(3)] public DateTimeOffset? AwaitingSettlementAt { get; set; }
 }
 
@@ -91,6 +99,9 @@ public sealed class CollectiveDecision : BatchRecord
     [Column("decided_at"), Precision(3)] public DateTimeOffset? DecidedAt { get; set; }
     /// <summary>Lúc gia hạn vì ít vốn bỏ phiếu; mỗi cuộc biểu quyết gia hạn tối đa một lần.</summary>
     [Column("extended_at"), Precision(3)] public DateTimeOffset? ExtendedAt { get; set; }
+    [Column("scope_version")] public int? ScopeVersion { get; set; }
+    [Column("scope_summary_json")] public string? ScopeSummaryJson { get; set; }
+    [Column("scope_locked_at"), Precision(3)] public DateTimeOffset? ScopeLockedAt { get; set; }
 }
 
 public sealed class Vote : BatchRecord

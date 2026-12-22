@@ -19,6 +19,7 @@ import {
   validateVnPhone,
 } from '../../shared/lib/vnPhone'
 import {
+  DateInput,
   DecimalInput,
   Field,
   Input,
@@ -30,6 +31,7 @@ import {
   SelectMenu,
   errorMessage,
   formatVnd,
+  isoToDmy,
   toast,
   useGet,
 } from '../../shared/ui/console'
@@ -374,6 +376,7 @@ export default function BatchTermsForm({
       holdingDays,
       expectedAvgWeightG: null,
       inputAvgWeightG: costMetrics.inputBracket.midpointG,
+      inputWeightBracketId: costMetrics.inputBracket.id,
       expectedGrade: null,
       expectedReceiptDate: null,
       fundingDeadline: fundingDeadlineDateToIso(f.fundingDeadlineDate),
@@ -442,18 +445,28 @@ export default function BatchTermsForm({
   const site = dispatchSites.find((s) => String(s.siteId) === f.dispatchSiteId)
     ?? dispatchSites.find((s) => s.isDefault) ?? dispatchSites[0]
   const sections = [
-    { id: 'plan', title: 'Kế hoạch nuôi', done: !planInvalid,
-      detail: [typeName, f.plannedQuantity && `${f.plannedQuantity.toLocaleString('vi-VN')} con`, !daysError && `${holdingDays} ngày`].filter(Boolean).join(' · ') },
-    { id: 'costs', title: 'Chi phí cả vụ', done: !costMetrics.errors.length && !fundingDeadlineError,
-      detail: `${[f.costPlan.seedPricePerKg, f.costPlan.feedPricePerKg, f.costPlan.utilitiesAmount].filter(Boolean).length}/3 khoản chi` },
-    { id: 'prices', title: 'Giá bán và giao hàng', done: !prices.invalid && !deliveryError,
-      detail: prices.offers.length ? `${prices.offers.length} giá bán · ${f.deliveryRadiusKm ?? '—'} km` : 'Chưa nhập giá bán' },
-    { id: 'share', title: 'Chia tiền lời', done: !survivalInvalid && !remunInvalid,
-      detail: survivalInvalid || remunInvalid ? 'Kiểm tra tỷ lệ' : `Công nuôi tối đa ${tierPreview.fullOperatorPct.toLocaleString('vi-VN')}%` },
+    { id: 'plan', title: 'Kế hoạch nuôi', done: !planInvalid && !fundingDeadlineError },
+    { id: 'costs', title: 'Chi phí cả vụ', done: !costMetrics.errors.length },
+    { id: 'prices', title: 'Giá bán & giao hàng', done: !prices.invalid && !deliveryError },
+    { id: 'share', title: 'Chia tiền lời', done: !survivalInvalid && !remunInvalid },
   ]
 
   return (
-    <div className="bf-layout">
+    <div className="bf-body">
+      <nav className="bf-jump" aria-label="Nội dung lô">
+        {sections.map(({ id, title, done }, i) => (
+          <button
+            type="button"
+            key={id}
+            className={done ? 'is-done' : ''}
+            onClick={() => document.getElementById(id)?.scrollIntoView({ behavior: 'smooth', block: 'start' })}
+          >
+            {done ? <CheckCircle size={16} weight="fill" aria-label="Đã điền" /> : <span>{i + 1}</span>}
+            {title}
+          </button>
+        ))}
+      </nav>
+      <div className="bf-layout">
       <form id="bf-setup" ref={formRef} className="bf-main" onSubmit={submit} noValidate>
         <div id="plan">
           <OpPanel title="Kế hoạch nuôi">
@@ -603,6 +616,43 @@ export default function BatchTermsForm({
                 )}
               </div>
             </div>
+            <div className="bf-funding-deadline">
+              <div className={`op-field ${showFundingDeadlineError ? 'is-error' : ''}`}>
+                <div className="bf-field-head">
+                  <label className="op-label" htmlFor="bf-funding-deadline">
+                    Hạn góp vốn
+                    <b className="op-danger" aria-hidden="true">*</b>
+                  </label>
+                  <InfoTip
+                    align="start"
+                    label="Giải thích hạn góp vốn"
+                    text={`Chọn từ ${isoToDmy(minFundingDate)} đến ${isoToDmy(maxFundingDate)} (${MIN_FUNDING_WINDOW_DAYS}–${MAX_FUNDING_WINDOW_DAYS} ngày tới). Đủ 100% vốn mục tiêu có thể bấm mở lô sớm; tới hạn nếu đạt vốn tối thiểu (80%) hệ thống tự chạy lô, không đủ sẽ tự huỷ và hoàn 100% tiền.`}
+                  />
+                </div>
+                <DateInput
+                  id="bf-funding-deadline"
+                  aria-label="Hạn góp vốn"
+                  value={f.fundingDeadlineDate}
+                  min={minFundingDate}
+                  max={maxFundingDate}
+                  aria-invalid={!!showFundingDeadlineError}
+                  aria-describedby={showFundingDeadlineError ? 'bf-funding-deadline-error' : 'bf-funding-deadline-hint'}
+                  onChange={(isoDate) => {
+                    setFundingDeadlineTouched(true)
+                    set('fundingDeadlineDate', isoDate)
+                  }}
+                />
+                {showFundingDeadlineError ? (
+                  <span id="bf-funding-deadline-error" className="op-field__error">
+                    {showFundingDeadlineError}
+                  </span>
+                ) : (
+                  <span id="bf-funding-deadline-hint" className="op-field__hint">
+                    Từ {isoToDmy(minFundingDate)} đến {isoToDmy(maxFundingDate)} ({MIN_FUNDING_WINDOW_DAYS}–{MAX_FUNDING_WINDOW_DAYS} ngày tới)
+                  </span>
+                )}
+              </div>
+            </div>
             <div className="bf-supplier">
               <div className="bf-supplier__head">
                 <span className="bf-supplier__title">Nhà cung cấp cua đầu vào</span>
@@ -656,19 +706,10 @@ export default function BatchTermsForm({
         <div id="costs">
           <CostPlanEditor
             crabType={f.crabType}
-            plannedQuantity={f.plannedQuantity}
             value={f.costPlan}
             onChange={handleCostPlanChange}
             metrics={costMetrics}
             investorSaleDays={costNorms?.investorSaleDays ?? 0}
-            fundingDeadlineDate={f.fundingDeadlineDate}
-            fundingDeadlineError={showFundingDeadlineError}
-            minFundingDate={minFundingDate}
-            maxFundingDate={maxFundingDate}
-            onFundingDeadlineChange={(isoDate) => {
-              setFundingDeadlineTouched(true)
-              set('fundingDeadlineDate', isoDate)
-            }}
             showMissing={attempted}
           />
         </div>
@@ -786,39 +827,67 @@ export default function BatchTermsForm({
       </form>
 
       <aside className="bf-rail">
-        <nav className="bf-index" aria-label="Nội dung lô">
-          <h2>Nội dung lô</h2>
-          {sections.map(({ id, title, done, detail }, i) => (
-            <button type="button" key={id}
-              onClick={() => document.getElementById(id)?.scrollIntoView({ block: 'start' })}>
-              {done ? <CheckCircle size={22} weight="fill" aria-label="Đã điền" /> : <span>{i + 1}</span>}
-              <div><b>{title}</b><small>{detail}</small></div>
-            </button>
-          ))}
-        </nav>
-        <div className="bf-capital-rail" aria-label="Tóm tắt vốn gọi của lô">
-          <div>
-            <span>Vốn tối thiểu ({MODE_P_MIN_VIABLE_RATIO_PCT}%)</span>
-            <strong>{costMetrics.minViableCapital > 0 ? formatVnd(costMetrics.minViableCapital) : '—'}</strong>
-          </div>
-          <div>
-            <span>Vốn tối đa (100%)</span>
+        <div className="bf-capital-rail" aria-label="Dự kiến vốn gọi của lô">
+          <div className="bf-rail-hero">
+            <span className="bf-label-with-tip">
+              Vốn tối đa / mục tiêu (100%)
+              <InfoTip
+                align="end"
+                label="Giải thích cách tính vốn tối đa"
+                text="Bằng chi phí chuẩn mỗi con (tổng 3 khoản chi ÷ số cua nuôi, làm tròn lên tới đồng) nhân với tổng số cua nuôi. Hệ thống khoá trần tại mức này để lô không gọi thừa vốn."
+              />
+            </span>
             <strong>{costMetrics.targetCapital > 0 ? formatVnd(costMetrics.targetCapital) : '—'}</strong>
+            <small>
+              {costMetrics.targetCapital > 0 && f.plannedQuantity
+                ? `${f.plannedQuantity.toLocaleString('vi-VN')} con · ${formatVnd(costMetrics.costPerCrab)}/con`
+                : 'Tự tính từ tổng chi phí cả vụ'}
+            </small>
           </div>
+
           {costMetrics.rawTotal > 0 && (
-            <div style={{ display: 'grid', gap: 6, paddingTop: 4 }}>
+            <div className="bf-rail-breakdown">
               <div className="cps-mini-bar" role="img" aria-label="Tỷ trọng 3 khoản chi chính">
                 <i style={{ width: `${(costMetrics.seedAmount * 100) / costMetrics.rawTotal}%`, background: '#d95324' }} />
                 <i style={{ width: `${(costMetrics.feed.amount * 100) / costMetrics.rawTotal}%`, background: '#1f7a53' }} />
                 <i style={{ width: `${((f.costPlan.utilitiesAmount ?? 0) * 100) / costMetrics.rawTotal}%`, background: '#2f65b3' }} />
               </div>
-              <div className="cps-mini-legend">
-                <span><i style={{ background: '#d95324' }} />Cua {Math.round((costMetrics.seedAmount * 100) / costMetrics.rawTotal)}%</span>
-                <span><i style={{ background: '#1f7a53' }} />Ăn {Math.round((costMetrics.feed.amount * 100) / costMetrics.rawTotal)}%</span>
-                <span><i style={{ background: '#2f65b3' }} />RAS {Math.round(((f.costPlan.utilitiesAmount ?? 0) * 100) / costMetrics.rawTotal)}%</span>
-              </div>
+              <ul>
+                <li>
+                  <span><i style={{ background: '#d95324' }} />Cua đầu vào</span>
+                  <small>{Math.round((costMetrics.seedAmount * 100) / costMetrics.rawTotal)}%</small>
+                  <b>{formatVnd(costMetrics.seedAmount)}</b>
+                </li>
+                <li>
+                  <span><i style={{ background: '#1f7a53' }} />Thức ăn</span>
+                  <small>{Math.round((costMetrics.feed.amount * 100) / costMetrics.rawTotal)}%</small>
+                  <b>{formatVnd(costMetrics.feed.amount)}</b>
+                </li>
+                <li>
+                  <span><i style={{ background: '#2f65b3' }} />Điện, nước RAS</span>
+                  <small>{Math.round(((f.costPlan.utilitiesAmount ?? 0) * 100) / costMetrics.rawTotal)}%</small>
+                  <b>{formatVnd(f.costPlan.utilitiesAmount ?? 0)}</b>
+                </li>
+              </ul>
             </div>
           )}
+
+          <div className="bf-rail-min">
+            <span className="bf-label-with-tip">
+              Vốn tối thiểu mở lô ({MODE_P_MIN_VIABLE_RATIO_PCT}%)
+              <InfoTip
+                align="end"
+                label="Giải thích cách tính vốn tối thiểu"
+                text="Bằng 80% số cua nuôi (làm tròn lên nguyên con) nhân với chi phí chuẩn mỗi con. Trước hạn gọi vốn, lô phải đạt ít nhất mức này mới bắt đầu nuôi; nếu không đủ hệ thống tự hoàn 100% tiền cho nhà đầu tư."
+              />
+            </span>
+            <strong>{costMetrics.minViableCapital > 0 ? formatVnd(costMetrics.minViableCapital) : '—'}</strong>
+            <small>
+              {costMetrics.minViableCapital > 0
+                ? `Từ ${costMetrics.minViableCrabs.toLocaleString('vi-VN')} con · đạt mức này lô mới mở`
+                : 'Tự tính khi nhập đủ số cua và chi phí'}
+            </small>
+          </div>
         </div>
         {saveAll.isError && <OpNote tone="danger">{errorMessage(saveAll.error)}</OpNote>}
         <div className="bf-sticky" role="region" aria-label="Thanh hành động">
@@ -832,6 +901,7 @@ export default function BatchTermsForm({
           </OpBtn>
         </div>
       </aside>
+      </div>
     </div>
   )
 }

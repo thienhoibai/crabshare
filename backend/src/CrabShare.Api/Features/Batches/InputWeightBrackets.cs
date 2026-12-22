@@ -14,6 +14,10 @@ public static class InputWeightBrackets
         new("125-150", "125–150 g/con", 125, 150, 138),
         new("150-200", "150–200 g/con", 150, 200, 175),
         new("200-250", "200–250 g/con", 200, 250, 225),
+        new("250-300", "250–300 g/con", 250, 300, 275),
+        new("300-350", "300–350 g/con", 300, 350, 325),
+        new("350-400", "350–400 g/con", 350, 400, 375),
+        // Legacy brackets retained for existing batches and historical records.
         new("250-350", "250–350 g/con", 250, 350, 300),
         new("350-450", "350–450 g/con", 350, 450, 400),
     ];

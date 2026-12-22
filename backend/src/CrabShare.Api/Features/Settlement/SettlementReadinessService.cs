@@ -2,6 +2,7 @@ using CrabShare.Api.Common.Auditing;
 using CrabShare.Api.Common.Errors;
 using CrabShare.Api.Common.Jobs;
 using CrabShare.Api.Features.Batches;
+using CrabShare.Api.Features.Delivery;
 using CrabShare.Api.Features.Grading;
 using CrabShare.Api.Infrastructure.Persistence;
 using CrabShare.Api.Infrastructure.Persistence.Entities;
@@ -43,11 +44,23 @@ public sealed class SettlementReadinessService(AppDbContext db, TimeProvider clo
         var totalCrabs = await db.CrabUnits.CountAsync(c => c.BatchId == id, ct);
         var openCrabs = await db.CrabUnits.CountAsync(c => c.BatchId == id && !(c.InventoryStatus == "Delivered" || c.InventoryStatus == "Sold"
             || c.InventoryStatus == "Dead" || c.InventoryStatus == "Destroyed" || c.InventoryStatus == "Returned"), ct);
-        var crabsMet = inSettlementStage && (totalCrabs > 0 || batch.Status is "Liquidating" or "Closed") && openCrabs == 0;
+        var crabsMet = inSettlementStage && (totalCrabs > 0 || batch.Status is "Liquidating" or "Closed" or NoStockClosure.Status) && openCrabs == 0;
+        var openSurplusCase = batch.SurplusAdminCaseStatus is "PendingReview" or "Escalated" && openCrabs > 0;
         var crabsPending = openCrabs > 0 ? openCrabs : (crabsMet ? 0 : Math.Max(1, batch.FundedQuantity ?? batch.SeedQuantity));
+        if (openSurplusCase && crabsMet) crabsMet = false;
         var preorders = await db.SalesOrders.CountAsync(o => o.BatchId == id && o.OrderType == "PreOrder"
-            && !(o.Status == "Completed" || o.Status == "Forfeited" || o.Status == "Refunded" || o.Status == "Cancelled" || o.Status == "Returned"), ct);
-        var unpaid = await db.SalesOrders.CountAsync(o => o.BatchId == id && (o.OrderType == "InvoicedSale" || o.OrderType == "FinalOrder") && o.Status == "PendingPayment", ct);
+            && !(o.Status == "Completed" || o.Status == "Forfeited" || o.Status == "Refunded" || o.Status == "Cancelled" || o.Status == "Returned"), ct)
+            + await db.ShortageResponses.CountAsync(s => s.BatchId == id && s.Status == "Pending", ct);
+        string[] pendingReconcile = ["PaidPendingEvidence", "DeliveredPendingPayment", "PendingAdminReview"];
+        var unpaid = await db.SalesOrders.CountAsync(o => o.BatchId == id && (o.OrderType == "InvoicedSale" || o.OrderType == "FinalOrder")
+            && (o.Status == "PendingPayment" || (o.Status != "Cancelled" && o.ReconciliationStatus != null && pendingReconcile.Contains(o.ReconciliationStatus))), ct);
+        if (batch.Status is "Liquidating" or NoStockClosure.Status)
+        {
+            var openPos = await db.ProcurementOrders.CountAsync(p => p.BatchId == id && p.Status != "Received" && p.Status != "Cancelled", ct);
+            var openGrs = await db.GoodsReceipts.CountAsync(r => r.BatchId == id && (r.Status == "Inspecting" || r.Status == "PendingVerification" || r.Status == "Flagged"), ct);
+            var unsettledPayables = await CountUnsettledPayablesAsync(id, ct);
+            unpaid += openPos + openGrs + unsettledPayables;
+        }
         var account = await db.BatchAccounts.AsNoTracking().Where(a => a.BatchId == id).Select(a => (long?)a.BatchRecordId).SingleOrDefaultAsync(ct) ?? 0;
         var refunds = await db.PaymentInstructions.CountAsync(i => i.BatchAccountId == account && i.InstructionType == "Refund" && i.OrderId != null && i.Status != "Succeeded", ct);
         var windows = await db.Shipments.CountAsync(s => s.BatchId == id && s.Status == "Accepted" && s.ReturnWindowEndsAt > now, ct)
@@ -56,13 +69,42 @@ public sealed class SettlementReadinessService(AppDbContext db, TimeProvider clo
         var unmatched = await db.ProviderTransactions.CountAsync(t => t.BatchAccountId == account && t.MatchStatus == "Unmatched", ct);
         return
         [
-            new(1, "crabs_closed", "Mọi con cua đã nhận đã được giao, bán, ghi chết hoặc huỷ", crabsMet, crabsPending),
+            new(1, "crabs_closed", "Mọi con cua đã nhận đã được giao, bán, ghi chết hoặc huỷ", crabsMet, openSurplusCase ? Math.Max(1, crabsPending) : crabsPending),
             new(2, "preorders_final", "Mọi đơn đặt trước ở trạng thái cuối: hoàn tất, mất cọc, đã hoàn hoặc đã trả hàng", preorders == 0, preorders),
             new(3, "direct_sales_paid", "Đơn có hoá đơn và đơn hàng cuối đã thu đủ tiền", unpaid == 0, unpaid),
             new(4, "refunds_done", "Mọi lệnh hoàn tiền cho khách đã thành công", refunds == 0, refunds),
             new(5, "returns_closed", "Mọi hạn đổi trả đã qua và không còn khiếu nại đang mở", windows == 0, windows),
             new(6, "money_matched", "Không còn giao dịch tiền chưa khớp của Lô chờ đối soát", unmatched == 0, unmatched),
         ];
+    }
+
+    private async Task<int> CountUnsettledPayablesAsync(long batchId, CancellationToken ct)
+    {
+        var payables = await db.SupplierPayables.AsNoTracking()
+            .Where(p => p.BatchId == batchId)
+            .Select(p => new { p.SupplyRecordId, p.PrincipalAmountVnd })
+            .ToListAsync(ct);
+        if (payables.Count == 0) return 0;
+        var ids = payables.Select(p => p.SupplyRecordId).ToList();
+        var payments = await db.SupplierPayments.AsNoTracking()
+            .Where(p => ids.Contains(p.ParentSupplyRecordId) && p.ReviewStatus == "Verified")
+            .GroupBy(p => p.ParentSupplyRecordId)
+            .Select(g => new { g.Key, Sum = g.Sum(x => x.AmountVnd ?? 0m) })
+            .ToDictionaryAsync(x => x.Key, x => (long)x.Sum, ct);
+        var adjs = await db.PayableAdjustments.AsNoTracking()
+            .Where(a => ids.Contains(a.ParentSupplyRecordId) && a.ReviewStatus == "Approved")
+            .Select(a => new { a.ParentSupplyRecordId, a.AdjustmentKind, a.AmountVnd })
+            .ToListAsync(ct);
+        var count = 0;
+        foreach (var p in payables)
+        {
+            var reductions = (long)adjs.Where(a => a.ParentSupplyRecordId == p.SupplyRecordId && a.AdjustmentKind == "CreditNoteReduction").Sum(a => a.AmountVnd ?? 0m);
+            var reversals = (long)adjs.Where(a => a.ParentSupplyRecordId == p.SupplyRecordId && a.AdjustmentKind == "PaymentReversal").Sum(a => a.AmountVnd ?? 0m);
+            var verified = Math.Max(0L, payments.GetValueOrDefault(p.SupplyRecordId) - reversals);
+            var net = Math.Max(0L, (long)p.PrincipalAmountVnd - reductions);
+            if (net - verified > 0) count++;
+        }
+        return count;
     }
 
     /// <summary>Lô đang bán hoặc đang thanh lý đủ sáu điều kiện thì chuyển AwaitingSettlement.</summary>
@@ -81,8 +123,8 @@ public sealed class SettlementReadinessService(AppDbContext db, TimeProvider clo
                 if (!Watching.Contains(batch.Status) || batch.Status == "Selling")
                     await noStock.TryCloseAsync(batch, clock.GetUtcNow(), ct);
                 if (!Watching.Contains(batch.Status)) return false;
-                // Lô chưa có giao dịch nào (không nhận cua) không tự chuyển.
-                if (!await db.CrabUnits.AnyAsync(c => c.BatchId == id, ct)) return false;
+                // Lô chưa có giao dịch nào (không nhận cua) không tự chuyển, trừ khi đang thanh lý sớm hoặc đóng không còn cua.
+                if (batch.Status != "Liquidating" && batch.Status != NoStockClosure.Status && !await db.CrabUnits.AnyAsync(c => c.BatchId == id, ct)) return false;
                 if (!(await ConditionsAsync(batch, ct)).All(c => c.Met)) return false;
                 var now = clock.GetUtcNow();
                 var before = batch.Status;
@@ -139,7 +181,11 @@ public sealed class SettlementReadinessJob(IServiceScopeFactory scopes, ILogger<
 
     protected override async Task RunAsync(IServiceProvider services, CancellationToken ct)
     {
-        await services.GetRequiredService<CollectiveDecisionService>().CloseExpiredAsync(ct);
+        await services.GetRequiredService<OfftakeShortageService>().ExpireOverdueAsync(ct);
+        var decisions = services.GetRequiredService<CollectiveDecisionService>();
+        await decisions.AutoOpenSurplusVotesAsync(ct);
+        await decisions.CloseExpiredAsync(ct);
+        await decisions.EscalateOverdueSurplusCasesAsync(ct);
         await services.GetRequiredService<SettlementReadinessService>().AdvanceAsync(ct);
     }
 }

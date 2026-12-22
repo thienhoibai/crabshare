@@ -162,6 +162,11 @@ public sealed class DirectSalesController(DirectSaleService sales) : ControllerB
     [EndpointSummary("Cua đã duyệt hạng còn trong tồn, chưa phân bổ")]
     public async Task<ActionResult<IReadOnlyList<SellableCrab>>> Sellable(string code, CancellationToken ct) => Ok(await sales.SellableAsync(code, ct));
 
+    [HttpGet("api/batches/{code}/selling-permissions")]
+    [EndpointSummary("Quyền mở bán hiện tại của Lô (bao tiêu / sỉ / bán ngoài sàn)")]
+    public async Task<ActionResult<SellingPermissionSummary>> SellingPermissions(string code, CancellationToken ct)
+        => Ok(await sales.SellingPermissionsAsync(code, ct));
+
     [EndpointSummary("Xem các đơn bán trực tiếp của lô")]
     [HttpGet("api/batches/{code}/direct-sales")]
     public async Task<ActionResult<IReadOnlyList<DirectSaleResponse>>> List(string code, CancellationToken ct) => Ok(await sales.ListAsync(code, ct));
@@ -184,6 +189,16 @@ public sealed class DirectSalesController(DirectSaleService sales) : ControllerB
     [EndpointSummary("Huỷ đơn chưa thu tiền; với đơn hàng cuối là ghi bên cam kết không mua (BR-182)")]
     public async Task<ActionResult<DirectSaleResponse>> Cancel(string orderNo, CancelDirectSaleRequest req, CancellationToken ct)
         => Ok(await sales.CancelAsync(orderNo, req, ct));
+
+    [HttpPost("api/direct-sales/{orderNo}/delivery-evidence"), Authorize(Policy = Policies.Operator)]
+    [EndpointSummary("Bổ sung bằng chứng bàn giao/cân cho hoá đơn bán ngoài")]
+    public async Task<ActionResult<DirectSaleResponse>> DeliveryEvidence(string orderNo, RecordDeliveryEvidenceRequest req, CancellationToken ct)
+        => Ok(await sales.RecordDeliveryEvidenceAsync(orderNo, req, ct));
+
+    [HttpPost("api/admin/direct-sales/{orderNo}/reconcile"), Authorize(Policy = Policies.Admin)]
+    [EndpointSummary("Admin đối soát hoá đơn bán ngoài bị lệch tiền hoặc chờ kiểm chứng")]
+    public async Task<ActionResult<DirectSaleResponse>> AdminReconcile(string orderNo, AdminReconcileDirectSaleRequest req, CancellationToken ct)
+        => Ok(await sales.AdminReconcileAsync(orderNo, req, ct));
 }
 
 /// <summary>Trang truy xuất của mã QR đơn, công khai (BR-162, BR-163).</summary>

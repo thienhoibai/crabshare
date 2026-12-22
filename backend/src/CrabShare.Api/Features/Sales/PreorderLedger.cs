@@ -119,14 +119,17 @@ public sealed class PreorderDepositHandler(AppDbContext db, IAuditLog audit, Par
             return;
         }
         var batchClosedForPreorders = order.Batch.Status is "Cancelled" or "Liquidating" or "ClosingNoStock" or "AwaitingSettlement" or "Settling" or "Settlement" or "Closed";
-        if (order.Status != PreorderStatus.PendingDeposit || batchClosedForPreorders)
+        var holdExpiredBeforePayment = order.Status == PreorderStatus.PendingDeposit && order.HoldExpiresAt is { } holdAt && paidAt > holdAt;
+        if (order.Status != PreorderStatus.PendingDeposit || batchClosedForPreorders || holdExpiredBeforePayment)
         {
             var before = order.Status;
             if (order.Status == PreorderStatus.PendingDeposit)
             {
                 order.Status = PreorderStatus.Cancelled;
                 order.CancelledAt = paidAt;
-                order.CancelReason = $"Khoản cọc đến khi Lô đã chuyển sang {order.Batch.Status}";
+                order.CancelReason = holdExpiredBeforePayment
+                    ? "Khoản cọc thanh toán sau khi đơn đã hết hạn giữ chỗ"
+                    : $"Khoản cọc đến khi Lô đã chuyển sang {order.Batch.Status}";
                 order.UpdatedAt = paidAt;
                 await db.SaveChangesAsync(ct);
                 await allocations.ReleaseOrderAsync(order.OrderId, order.CancelReason, ct);

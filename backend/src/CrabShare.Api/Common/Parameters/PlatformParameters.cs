@@ -76,6 +76,9 @@ public static class ParamKeys
     public const string Grade2DiscountMaxPct = "Grade2DiscountMaxPct";
     public const string Grade2DiscountDefaultPct = "Grade2DiscountDefaultPct";
     public const string LiquidationExtensionHours = "LiquidationExtensionHours";
+    public const string SurplusAdminReviewHours = "SurplusAdminReviewHours";
+    public const string ShortageReplyHours = "ShortageReplyHours";
+    public const string WholesaleMaxReceiveHours = "WholesaleMaxReceiveHours";
 
     public static readonly IReadOnlySet<string> IntegerOnlyKeys = new HashSet<string>(StringComparer.Ordinal)
     {
@@ -109,10 +112,13 @@ public static class ParamKeys
         SaleDays,
         InvestorSaleDays,
         LiquidationExtensionHours,
+        SurplusAdminReviewHours,
+        ShortageReplyHours,
+        WholesaleMaxReceiveHours,
     };
 
-    /// <summary>Khoảng % thức ăn tươi mỗi ngày theo sổ tay nuôi cua của FAO (7–10%) và giáo trình Đại học Cần Thơ (5–10%).</summary>
-    public const decimal FeedPctSourceMin = 5m;
+    /// <summary>Khoảng % thức ăn gợi ý mỗi ngày: nuôi hộp RAS (2–5%) và sổ tay ao/lồng FAO, ĐH Cần Thơ (5–10%).</summary>
+    public const decimal FeedPctSourceMin = 2m;
     public const decimal FeedPctSourceMax = 10m;
 
     /// <summary>Mỗi khoá kèm khoảng giá trị hợp lệ, để Admin không nhập nhầm đơn vị.</summary>
@@ -129,7 +135,7 @@ public static class ParamKeys
         [DepositRatePct] = (1, 100, "Tỷ lệ cọc (%)"),
         [MinOrderCrabs] = (1, 100_000, "Số con quy đổi tối thiểu mỗi đơn"),
         [MinPreorderRatioPct] = (0, 100, "Tỷ lệ đặt trước tối thiểu để mở Lô (%)"),
-        [MaxOfftakePct] = (1, 100, "Tổng bao tiêu tối đa của Lô gọi vốn (% số con có vốn, áp cả cho từng khoảng cân)"),
+        [MaxOfftakePct] = (1, 50, "Tổng bao tiêu tối đa của Lô gọi vốn (% số con có vốn, áp cả cho từng khoảng cân, trần cứng 50%)"),
         [ReturnWindowHours] = (1, 720, "Hạn đổi trả (giờ)"),
         [BalancePaymentHours] = (1, 720, "Hạn trả phần còn lại (giờ)"),
         [ClaimResponseHours] = (1, 720, "Hạn người nuôi xử lý khiếu nại (giờ)"),
@@ -161,7 +167,7 @@ public static class ParamKeys
         [InvestorSaleDays] = (0m, 60m, "Số ngày bán đầu tiên mà vốn góp trả tiền thức ăn và điện nước (ngày)"),
         [SupplierPayableReminderDays] = (0m, 30m, "Số ngày trước hạn để nhắc công nợ nhà cung cấp (ngày)"),
         [SupplierReplacementWindowHours] = (1m, 168m, "Thời gian tối đa để vựa giao bù đủ phần còn thiếu (giờ)"),
-        [SupplierCreditDays] = (1m, 365m, "Thời hạn trả công nợ nhà cung cấp mặc định sau nghiệm thu từng phiếu (ngày)"),
+        [SupplierCreditDays] = (1m, 365m, "Thời hạn trả công nợ nhà cung cấp mặc định sau khi hoàn tất nghiệm thu đầu vào (ngày)"),
         [HarvestEarlyToleranceDays] = (0, 30, "Thu hoạch sớm hơn ngày đến hạn quá số ngày này thì phải nêu lý do và chụp ảnh (ngày)"),
         [HarvestOverdueEscalateDays] = (0, 30, "Quá hạn thu hoạch hơn số ngày này thì báo Admin, nhà đầu tư và khách đặt trước (ngày)"),
         [QcScheduleResponseOver24hMinutes] = (5, 720, "Hạn QC trả lời lịch kiểm khi còn > 24 giờ trước giờ hẹn (phút làm việc)"),
@@ -187,6 +193,9 @@ public static class ParamKeys
         [Grade2DiscountMaxPct] = (0, 90, "Tỷ lệ giảm giá cua loại 2 cao nhất (% giá cua Đạt)"),
         [Grade2DiscountDefaultPct] = (0, 90, "Tỷ lệ giảm giá cua loại 2 mặc định (% giá cua Đạt)"),
         [LiquidationExtensionHours] = (1, 168, "Thanh lý sớm: thời gian gia hạn biểu quyết (giờ)"),
+        [SurplusAdminReviewHours] = (1, 168, "Hạn Admin xử lý hồ sơ phần dư khi biểu quyết bị bác hoặc không có phiếu (giờ)"),
+        [ShortageReplyHours] = (1, 168, "Hạn nhà đầu tư bao tiêu phản hồi thiếu size sau QC (giờ)"),
+        [WholesaleMaxReceiveHours] = (1, 168, "Hạn nhận hàng tối đa kể từ lúc tạo đơn sỉ gốc (giờ)"),
     };
 
     /// <summary>Giá trị mặc định cho điều khoản nguồn cung ứng và đồng hồ phản hồi QC V2.</summary>
@@ -217,13 +226,13 @@ public static class ParamKeys
     /// <summary>Giá trị mặc định cho các tham số định mức chi phí khi CSDL chưa có bản ghi.</summary>
     public static readonly IReadOnlyDictionary<string, decimal> CostNormDefaults = new Dictionary<string, decimal>
     {
-        [FeedPctMinPerDay] = 5m,
-        [FeedPctDefaultPerDay] = 7m,
-        [FeedPctMaxPerDay] = 10m,
+        [FeedPctMinPerDay] = 2m,
+        [FeedPctDefaultPerDay] = 4.5m,
+        [FeedPctMaxPerDay] = 8m,
         [FeedPctHardCapPerDay] = 15m,
         [FeedUnitPriceRefVnd] = 35_000m,
         [FeedUnitPriceHardMaxVnd] = 70_000m,
-        [UtilitiesRateDefaultVnd] = 1_000m,
+        [UtilitiesRateDefaultVnd] = 350m,
         [UtilitiesRateHardMaxVnd] = 5_000m,
         [CostDeviationYellowPct] = 20m,
         [CostDeviationRedPct] = 40m,

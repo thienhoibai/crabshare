@@ -23,7 +23,7 @@ public static class OrderStatus
 /// ưu tiên đơn cọc trước; mỗi con tối đa một phân bổ còn hiệu lực. Đổi cua (chết, đổi hạng) thì nhả phân bổ cũ và phân bổ lại.
 /// Cài đặt điểm nối <see cref="IGradingHooks"/> của nhóm phân hạng.
 /// </summary>
-public sealed class AllocationService(AppDbContext db, ICurrentUser me, TimeProvider clock, IAuditLog audit) : IGradingHooks
+public sealed class AllocationService(AppDbContext db, ICurrentUser me, TimeProvider clock, IAuditLog audit, IServiceProvider? services = null) : IGradingHooks
 {
     public async Task OnApprovedAsync(GradeDecision decision, CancellationToken ct)
     {
@@ -45,7 +45,10 @@ public sealed class AllocationService(AppDbContext db, ICurrentUser me, TimeProv
         if (allocation is null) return;
         await ReleaseAsync(allocation, reason, ct);
         if (allocation is { TrancheId: { } trancheId, LineId: { } lineId })
-            await FillLineAsync(trancheId, lineId, allowSubstitution: await IsSingleOfferForSizeAsync(lineId, ct), ct);
+        {
+            var missing = await FillLineAsync(trancheId, lineId, allowSubstitution: await IsSingleOfferForSizeAsync(lineId, ct), ct);
+            await MaybeTriggerShortageAsync(trancheId, lineId, missing, ct);
+        }
     }
 
     public async Task OnRevisedAsync(GradeDecision previous, GradeDecision current, CancellationToken ct)
@@ -68,8 +71,27 @@ public sealed class AllocationService(AppDbContext db, ICurrentUser me, TimeProv
         // Đổi hạng làm con cua không còn hợp dòng đơn: nhả, bù con khác cho dòng đó, rồi phân bổ lại con này (BR-160).
         await ReleaseAsync(allocation, $"Đổi hạng {previous.FinalSize} {previous.FinalGrade} → {current.FinalSize} {current.FinalGrade}", ct);
         if (allocation is { TrancheId: { } t, LineId: { } l })
-            await FillLineAsync(t, l, allowSubstitution: await IsSingleOfferForSizeAsync(l, ct), ct);
+        {
+            var missing = await FillLineAsync(t, l, allowSubstitution: await IsSingleOfferForSizeAsync(l, ct), ct);
+            await MaybeTriggerShortageAsync(t, l, missing, ct);
+        }
         if (!current.IsSubstandard && current.SpecId is { } newSpec) await AllocateExactAsync(crab, current, newSpec, ct);
+    }
+
+    private async Task MaybeTriggerShortageAsync(long trancheId, long lineId, int missing, CancellationToken ct)
+    {
+        if (missing <= 0 || services is null) return;
+        var info = await (from t in db.DeliveryTranches.AsNoTracking()
+                          join o in db.SalesOrders.AsNoTracking() on t.OrderId equals o.OrderId
+                          join b in db.Batches.AsNoTracking() on o.BatchId equals b.BatchId
+                          where t.DeliveryRecordId == trancheId
+                          select new { o.OrderType, o.SaleReason, b.Status, b.BatchMode }).SingleOrDefaultAsync(ct);
+        if (info is null || info.BatchMode != "P" || info.OrderType != "PreOrder" || info.SaleReason == Wholesale.SaleReason)
+            return;
+        if (info.Status is not ("Selling" or "Liquidating")) return;
+        var shortages = services.GetService<OfftakeShortageService>();
+        if (shortages is not null)
+            await shortages.EvaluateLineAsync(trancheId, lineId, ct);
     }
 
     private async Task<bool> IsSingleOfferForSizeAsync(long lineId, CancellationToken ct)
