@@ -53,6 +53,7 @@ test('form chung cho hộ kinh doanh và doanh nghiệp: tự nhận loại hìn
   await page.goto('/register-operator')
 
   await expect(page.getByLabel('Tên hộ kinh doanh')).toBeVisible({ timeout: 20_000 })
+  await expect(page.getByText('Chưa tạo', { exact: true })).toHaveCount(0)
   await expect(page.getByRole('radio')).toHaveCount(0)
   await expect(page.getByText(/Hợp tác xã|\bHTX\b/)).toHaveCount(0)
 

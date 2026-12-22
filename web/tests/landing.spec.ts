@@ -533,6 +533,7 @@ test('liên kết và điều hướng tài khoản trỏ tới trang có thật
       expect(url.searchParams.get('query')).toBe(`${first.publicFarm!.latitude},${first.publicFarm!.longitude}`)
     } else expect(href).toMatch(/^\/(?:batches(?:\/[^/?#]+)?|customer\/direct-sales|grading-standards|login|register|register-operator|terms#photo-credits)(?:\?[^#]*)?$/)
   }
+  await expect(page.locator('#bat-dau').getByRole('link', { name: /Nhà đầu tư/ })).toHaveAttribute('href', '/register?role=investor')
   await expect(page.locator('#profit-sharing')).toHaveCount(1)
   await page.getByRole('banner').getByRole('link', { name: 'Đăng ký', exact: true }).click()
   await expect(page).toHaveURL(/\/register$/)

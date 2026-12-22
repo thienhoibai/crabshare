@@ -15,7 +15,7 @@ import type { ApiProblem } from '../../shared/api/http'
 import { compressImage } from '../../shared/lib/compressImage'
 import { useAuthStore } from '../../shared/auth/authStore'
 import {
-  AuthImage, Field, Input, OpBadge, OpBtn, OpConfirm, OpError, OpFlow, OpHeading, OpKv, OpLoading, OpNote, OpPanel, StatusBadge,
+  AuthImage, Field, Input, OpBtn, OpConfirm, OpError, OpFlow, OpHeading, OpKv, OpLoading, OpNote, OpPanel, StatusBadge,
   errorMessage, formatDateTime, http, toFormData, toast, useGet,
 } from '../../shared/ui/console'
 import { refreshSession } from '../auth/authApi'
@@ -1058,7 +1058,7 @@ export default function OperatorRegistration() {
 
       <OpPanel
         title="Hồ sơ xét duyệt"
-        action={app ? <StatusBadge kind="operator" value={app.status} /> : none ? <OpBadge tone="info">Chưa tạo</OpBadge> : undefined}
+        action={app ? <StatusBadge kind="operator" value={app.status} /> : undefined}
       >
         {application.isPending ? <OpLoading /> : application.isError && !none ? <OpError error={application.error} onRetry={() => void application.refetch()} /> : (
           <>

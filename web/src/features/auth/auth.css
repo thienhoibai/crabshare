@@ -229,4 +229,6 @@
   line-height: 1.6;
 }
 .terms-dialog__body h2 { margin: 0; }
+/* Cửa sổ nằm ngoài .auth-shell nên không dùng được biến --auth-green; giữ cùng màu với nút Tạo tài khoản. */
+.op-modal__foot .terms-dialog__confirm { background: #123a2d; color: #fff; box-shadow: none; }
 .terms-dialog__body:focus-visible { outline: 2px solid var(--cs-accent); outline-offset: 2px; }
