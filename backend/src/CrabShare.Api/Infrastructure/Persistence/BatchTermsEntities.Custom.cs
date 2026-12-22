@@ -52,6 +52,8 @@ public partial class Batch
     [Column("sourcing_policy"), MaxLength(20), Unicode(false)] public string SourcingPolicy { get; set; } = "Legacy";
     /// <summary>1 = quy trình cũ; 2 = một nhà cung cấp, một lần khai thông tin khi tạo Lô.</summary>
     [Column("sourcing_terms_version")] public byte SourcingTermsVersion { get; set; } = 1;
+    /// <summary>1 = hạn trả từng phiếu &amp; đòi chứng từ bàn giao; 2 = biên bản QC điện tử, một hạn chung, một báo trả tổng.</summary>
+    [Column("payable_policy_version")] public byte PayablePolicyVersion { get; set; } = 1;
     [Column("supplier_party_id")] public long? SupplierPartyId { get; set; }
     [Column("input_weight_bracket_id"), MaxLength(20), Unicode(false)] public string? InputWeightBracketId { get; set; }
     [Column("input_min_weight_g")] public int? InputMinWeightG { get; set; }
@@ -75,6 +77,7 @@ public partial class Batch
 
     public bool IsCreditA1() => string.Equals(SourcingPolicy, "CreditA1", StringComparison.Ordinal);
     public bool IsSingleSupplierV2() => IsCreditA1() && SourcingTermsVersion == 2;
+    public bool UsesUnifiedPayablePolicy() => IsSingleSupplierV2() && PayablePolicyVersion >= 2;
 }
 
 public partial class StandardCostVersion

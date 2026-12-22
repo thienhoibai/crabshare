@@ -137,12 +137,39 @@ public sealed class GoodsReceiptTimeoutService(AppDbContext db, PlatformParamete
                     continue;
 
                 po.ShortageIncidentStatus = "Overdue";
+                po.AdminCaseDueAt ??= now.AddHours(24);
                 po.UpdatedAt = now;
                 await alerts.RaiseAsync(
                     po.BatchId,
                     AlertType.MilestoneDelay,
                     AlertSeverity.High,
                     $"Đơn mua {po.PoNo} đã quá hạn giao bù {po.ReplacementWindowHours ?? 24} giờ; cần Admin xử lý cho giao muộn có căn cứ hoặc chuyển luồng sự cố.",
+                    TimeSpan.FromHours(4),
+                    ct);
+                alerted++;
+            }
+            await db.SaveChangesAsync(ct);
+        }
+
+        // Nhắc & leo thang sự cố nhập thiếu quá hạn phản hồi Admin 24 giờ (không tự nhận đủ, không tự mở M1).
+        var escalatedCases = await db.ProcurementOrders
+            .Where(p => p.SourcingTermsVersion == 2
+                && p.ShortageIncidentStatus == "Overdue"
+                && p.AdminCaseDueAt != null
+                && p.AdminCaseDueAt <= now
+                && p.AdminCaseEscalatedAt == null)
+            .ToListAsync(ct);
+        if (escalatedCases.Count > 0)
+        {
+            foreach (var po in escalatedCases)
+            {
+                po.AdminCaseEscalatedAt = now;
+                po.UpdatedAt = now;
+                await alerts.RaiseAsync(
+                    po.BatchId,
+                    AlertType.MilestoneDelay,
+                    AlertSeverity.High,
+                    $"Sự cố nhập thiếu của đơn mua {po.PoNo} đã quá hạn Admin phản hồi 24 giờ. Cần xử lý ngay.",
                     TimeSpan.FromHours(4),
                     ct);
                 alerted++;

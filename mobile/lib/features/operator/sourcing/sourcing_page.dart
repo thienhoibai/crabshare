@@ -1251,7 +1251,80 @@ class _SourcingPageState extends ConsumerState<SourcingPage> {
                   },
                 ),
               ],
-              if (_payables != null && _payables!.sourcingTermsVersion == 2) ...[
+              if (_payables != null && _payables!.payablePolicyVersion >= 2) ...[
+                const SizedBox(height: 10),
+                Builder(
+                  builder: (context) {
+                    final p = _payables!;
+                    final reportedFullPending = p.totalRemainingVnd > 0 && p.totalPendingPaidVnd >= p.totalRemainingVnd;
+                    final String statusLine;
+                    final Color statusColor;
+                    if (p.totalPrincipalVnd <= 0) {
+                      statusLine = 'Chưa phát sinh công nợ nhà cung cấp';
+                      statusColor = palette.inkMuted;
+                    } else if (reportedFullPending) {
+                      statusLine = 'Đã báo trả đủ ${formatVnd(p.totalPendingPaidVnd)}, chờ Admin kiểm tra';
+                      statusColor = palette.info;
+                    } else if (p.totalRemainingVnd <= 0) {
+                      statusLine = 'Đã thanh toán xong';
+                      statusColor = palette.success;
+                    } else if (p.overdueCount > 0) {
+                      statusLine = 'Quá hạn trả · còn phải trả ${formatVnd(p.totalRemainingVnd)}';
+                      statusColor = palette.danger;
+                    } else if (p.dueDateStatus == 'Provisional') {
+                      statusLine = 'Tạm tính — chưa bắt đầu kỳ hạn chung (chờ hoàn tất nghiệm thu)';
+                      statusColor = palette.warning;
+                    } else if (p.totalVerifiedPaidVnd > 0 || p.totalPendingPaidVnd > 0) {
+                      statusLine = 'Đã xác nhận ${formatVnd(p.totalVerifiedPaidVnd)} · Chờ duyệt ${formatVnd(p.totalPendingPaidVnd)}';
+                      statusColor = palette.info;
+                    } else {
+                      statusLine = 'Còn được báo trả ${formatVnd(p.totalReportableRemainingVnd)}';
+                      statusColor = palette.warning;
+                    }
+                    return AppCard(
+                      child: Column(
+                        crossAxisAlignment: CrossAxisAlignment.stretch,
+                        children: [
+                          Text('Công nợ nhà cung cấp', style: Theme.of(context).textTheme.titleMedium),
+                          const SizedBox(height: 6),
+                          Text(statusLine, style: TextStyle(color: statusColor, fontWeight: FontWeight.w600, fontSize: 13)),
+                          const SizedBox(height: 8),
+                          KeyValueList(
+                            rows: [
+                              ('Tiền mua cua', formatVnd(p.netPayableVnd)),
+                              ('Đã xác nhận trả', formatVnd(p.totalVerifiedPaidVnd)),
+                              if (p.totalPendingPaidVnd > 0)
+                                ('Đang chờ Admin duyệt', formatVnd(p.totalPendingPaidVnd)),
+                              ('Còn được báo trả', formatVnd(p.totalReportableRemainingVnd)),
+                              (
+                                'Hạn trả chung',
+                                p.commonEffectiveDueDate != null && p.commonEffectiveDueDate!.isNotEmpty
+                                    ? p.commonEffectiveDueDate!
+                                    : 'Chờ hoàn tất nghiệm thu',
+                              ),
+                              if (p.operatorOverageVnd > 0)
+                                ('Hộ nuôi tự bù vượt ngân sách', formatVnd(p.operatorOverageVnd)),
+                              if (p.underBudgetVnd > 0 && (p.dueDateStatus == 'Locked' || p.dueDateStatus == 'ShortCloseLocked'))
+                                ('Dưới ngân sách cua đầu vào', formatVnd(p.underBudgetVnd)),
+                            ],
+                          ),
+                          if (p.operatorOverageVnd > 0) ...[
+                            const SizedBox(height: 6),
+                            Text(
+                              'Phần vượt ngân sách do hộ nuôi tự thanh toán với vựa, không khấu trừ vào vốn vận hành.',
+                              style: TextStyle(color: palette.warning, fontSize: 12),
+                            ),
+                          ],
+                          if ((p.blockedReason ?? '').isNotEmpty) ...[
+                            const SizedBox(height: 6),
+                            Text(p.blockedReason!, style: TextStyle(color: palette.danger, fontSize: 12)),
+                          ],
+                        ],
+                      ),
+                    );
+                  },
+                ),
+              ] else if (_payables != null && _payables!.sourcingTermsVersion == 2) ...[
                 const SizedBox(height: 10),
                 AppCard(
                   child: Column(

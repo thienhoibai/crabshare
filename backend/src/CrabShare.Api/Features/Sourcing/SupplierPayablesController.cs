@@ -72,4 +72,32 @@ public sealed class SupplierPayablesController(SupplierPayableService payables) 
         var (stream, contentType) = await payables.OpenDocumentFileAsync(id, ct);
         return File(stream, contentType);
     }
+
+    [HttpPost("api/batches/{code}/supplier-payment-reports")]
+    [Consumes("multipart/form-data")]
+    [EndpointSummary("Chủ hộ báo đã trả vựa một lần cho toàn nhóm công nợ V2 (một tệp chứng từ, tự động phân bổ theo GR)")]
+    public async Task<ActionResult<SupplierPaymentReportResponse>> ReportGroupPayment(string code, [FromForm] ReportGroupSupplierPaymentRequest req, CancellationToken ct)
+    {
+        var key = Request.Headers["Idempotency-Key"].FirstOrDefault();
+        var (report, replay) = await payables.ReportGroupPaymentAsync(code, req, key, ct);
+        return replay ? Ok(report) : StatusCode(StatusCodes.Status201Created, report);
+    }
+
+    [HttpPost("api/admin/supplier-payment-reports/{id:long:min(1)}/review")]
+    [Authorize(Policy = Policies.Admin)]
+    [EndpointSummary("Admin độc lập duyệt hoặc từ chối toàn bộ một báo trả tổng (một lần cho nhiều GR)")]
+    public async Task<ActionResult<SupplierPaymentReportResponse>> ReviewPaymentReport(long id, ReviewSupplierPaymentRequest req, CancellationToken ct)
+        => Ok(await payables.ReviewPaymentReportAsync(id, req, ct));
+
+    [HttpPost("api/batches/{code}/supplier-payable-requests")]
+    [Consumes("multipart/form-data")]
+    [EndpointSummary("Chủ hộ gửi yêu cầu xin gia hạn nhóm hoặc báo cáo vấn đề công nợ V2")]
+    public async Task<ActionResult<PayableAdjustmentResponse>> CreateGroupRequest(string code, [FromForm] GroupPayableRequestDto req, CancellationToken ct)
+        => StatusCode(StatusCodes.Status201Created, await payables.CreateGroupRequestAsync(code, req, ct));
+
+    [HttpPost("api/admin/procurement-orders/{poNo}/short-close")]
+    [Authorize(Policy = Policies.Admin)]
+    [EndpointSummary("Admin chốt kết thúc nhận thiếu có căn cứ và bắt đầu kỳ hạn chung (không sửa số cấp vốn)")]
+    public async Task<IActionResult> ShortClosePo(string poNo, AdminShortClosePoRequest req, CancellationToken ct)
+        => Ok(await payables.AdminShortClosePoAsync(poNo, req, ct));
 }
