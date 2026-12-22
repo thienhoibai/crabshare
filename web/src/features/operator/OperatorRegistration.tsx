@@ -297,7 +297,11 @@ function ApplicationForm({ app, party }: { app: OperatorResponse | null; party: 
       (profile.farmLongitude ?? null) !== (currentApp.farmLongitude ?? null)
 
     const saved = !currentApp
-      ? (await http.post<OperatorResponse>('/api/operators', profile)).data
+      ? await http.post<OperatorResponse>('/api/operators', profile).then((r) => r.data, async (err) => {
+          // Lần gửi trước đã tạo hồ sơ nhưng mất phản hồi: ghi tiếp vào hồ sơ đó thay vì báo lỗi trùng.
+          if (apiErrorCode(err) !== 'operator.already_member') throw err
+          return (await http.put<OperatorResponse>('/api/operators/me', profile)).data
+        })
       : operatorChanged
         ? (await http.put<OperatorResponse>('/api/operators/me', profile)).data
         : currentApp
@@ -371,7 +375,8 @@ function ApplicationForm({ app, party }: { app: OperatorResponse | null; party: 
       if (farmPhotos.length > 0) setPendingPhotos([])
       if (businessCert) setBusinessCertFile(null)
       clearLocalDraft(party.partyId)
-      const goingToPortal = location.pathname === '/register-operator'
+      // Phiên chưa có quyền người nuôi (làm mới phiên bị lỗi) thì /operator đẩy về trang chủ: ở lại để thấy hồ sơ đã gửi.
+      const goingToPortal = location.pathname === '/register-operator' && useAuthStore.getState().hasRole('OperatorMember')
       if (goingToPortal) setRedirecting(true)
       setConfirming(false)
       queryClient.setQueryData(['/api/operators/me', undefined], submitted)
@@ -1051,6 +1056,12 @@ export default function OperatorRegistration() {
   const isInvestor = useAuthStore((s) => !!s.user?.roles.includes('Investor'))
   const none = application.isError && httpStatus(application.error) === 404
   const app = application.data ?? null
+  // Đã biết tài khoản có hồ sơ hay chưa thì không gỡ form nữa. Tải lại sau lỗi 404 đưa truy vấn về "đang tải";
+  // gỡ form lúc đó làm mất chữ đang nhập, tệp đã chọn và câu báo lỗi, người dùng tưởng chưa gửi nên điền lại.
+  const userId = useAuthStore((s) => s.user?.userId)
+  const [knownFor, setKnownFor] = useState<number>()
+  if (knownFor !== userId && (app || none)) setKnownFor(userId)
+  const known = knownFor !== undefined && knownFor === userId
 
   useEffect(() => {
     if (app && !isMember) void refreshSession().catch(() => {})
@@ -1073,7 +1084,7 @@ export default function OperatorRegistration() {
         title="Hồ sơ xét duyệt"
         action={app ? <StatusBadge kind="operator" value={app.status} /> : undefined}
       >
-        {application.isPending ? <OpLoading /> : application.isError && !none ? <OpError error={application.error} onRetry={() => void application.refetch()} /> : (
+        {!known ? (application.isError && !none ? <OpError error={application.error} onRetry={() => void application.refetch()} /> : <OpLoading />) : (
           <>
             {isInvestor && !app ? (
               <InvestorRoleConflictBanner />
