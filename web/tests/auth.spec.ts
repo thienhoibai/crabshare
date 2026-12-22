@@ -29,7 +29,7 @@ test('chuyển qua lại giữa đăng ký và đăng nhập trên màn hình nh
   await expect(modes.locator('[aria-current="page"]')).toHaveText('Đăng nhập')
   await modes.getByRole('link', { name: 'Đăng ký' }).press('Enter')
   await expect(page).toHaveURL(/\/register$/)
-  await expect(page.getByRole('heading', { name: 'Đăng ký', exact: true })).toBeVisible()
+  await expect(page.getByRole('heading', { name: 'Bạn tham gia với vai trò nào?', level: 1 })).toBeVisible()
   expect(await page.evaluate(() => document.documentElement.scrollWidth)).toBe(320)
 })
 
@@ -57,11 +57,11 @@ test('đăng ký qua màn Welcome chọn vai trò, báo lỗi tại ô nhập, h
   await page.getByRole('button', { name: /Khách hàng mua sỉ/ }).click()
   await expect(page.getByRole('heading', { name: 'Đăng ký mua sỉ B2B', exact: true })).toBeVisible()
   await page.getByRole('button', { name: 'Đổi vai trò' }).click()
-  await expect(page.getByRole('heading', { name: 'Đăng ký', exact: true })).toBeVisible()
+  await expect(page.getByRole('heading', { name: 'Bạn tham gia với vai trò nào?', level: 1 })).toBeVisible()
 
   await page.getByRole('button', { name: /Nhà đầu tư cá nhân/ }).click()
   await expect(page.getByRole('heading', { name: 'Đăng ký Nhà đầu tư', exact: true })).toBeVisible()
-  await expect(page.locator('.auth-note')).toContainText('Dành cho cá nhân góp vốn theo lô, xác minh nhanh bằng CCCD. Tài khoản này dùng riêng, không dùng chung với tài khoản Chủ trại.')
+  await expect(page.locator('.auth-steps')).toContainText('Xác minh CCCD và thêm tài khoản nhận tiền')
 
   const submit = page.getByRole('button', { name: 'Tạo tài khoản' })
   const fullName = page.getByRole('textbox', { name: 'Họ và tên', exact: true })
@@ -596,7 +596,7 @@ test('chọn Chủ trại nuôi khi đăng ký chuyển thẳng tới /register-
   await page.goto('/register')
   await page.getByRole('button', { name: /Chủ trại nuôi/ }).click()
   await expect(page.getByRole('heading', { name: 'Đăng ký Chủ trại nuôi', exact: true })).toBeVisible()
-  await expect(page.locator('.auth-note')).toContainText('tạo xong điền thông tin trại ngay')
+  await expect(page.locator('.auth-steps')).toContainText('Gửi giấy đăng ký kinh doanh và ảnh trại')
   await page.getByRole('textbox', { name: 'Họ và tên', exact: true }).fill('Chủ trại Năm Căn')
   await page.getByRole('textbox', { name: 'Số điện thoại', exact: true }).fill('0909888777')
   await page.getByRole('textbox', { name: 'Email', exact: true }).fill('chutrai@test.local')
@@ -617,68 +617,69 @@ test('chọn Chủ trại nuôi khi đăng ký chuyển thẳng tới /register-
   await expect(page).toHaveURL(/\/register-operator$/)
 })
 
-test('màn Welcome hover vai trò đổi lời thoại con cua trên desktop, gọn thẻ không tràn và có chú thích trên mobile', async ({ page }) => {
-  test.slow()
+const ROLE_REQUIREMENTS = [
+  { name: /Khách hàng mua sỉ/, requirement: 'Không cần CCCD hay giấy phép kinh doanh' },
+  { name: /Nhà đầu tư cá nhân/, requirement: 'Xác minh bằng CCCD' },
+  { name: /Chủ trại nuôi/, requirement: 'Cần giấy đăng ký kinh doanh và ảnh trại' },
+]
+
+for (const viewport of [{ width: 1440, height: 900 }, { width: 960, height: 800 }, { width: 390, height: 844 }, { width: 320, height: 700 }]) {
+  test(`chọn vai trò luôn hiện điều kiện của từng vai trò, không cần rê chuột, ở ${viewport.width}px`, async ({ page }) => {
+    await page.setViewportSize(viewport)
+    await page.goto('/register')
+    for (const { name, requirement } of ROLE_REQUIREMENTS) {
+      await expect(page.getByRole('button', { name }).getByText(requirement)).toBeVisible()
+    }
+    await expect(page.getByText('Tài khoản Nhà đầu tư và Chủ trại dùng riêng, không dùng chung.')).toBeVisible()
+    expect(await page.evaluate(() => document.documentElement.scrollWidth)).toBeLessThanOrEqual(viewport.width)
+
+    const aside = page.locator('.auth-aside')
+    if (viewport.width < 960) {
+      await expect(aside).toBeHidden()
+      return
+    }
+    const asideBox = (await aside.boundingBox())!
+    const contentBox = (await page.locator('.auth-content').boundingBox())!
+    expect(asideBox.x + asideBox.width).toBeLessThanOrEqual(contentBox.x + 1)
+  })
+}
+
+test('chọn vai trò bằng bàn phím; bước điền thông tin hiện các bước trên máy tính và điều kiện trên điện thoại', async ({ page }) => {
   await page.setViewportSize({ width: 1440, height: 900 })
   await page.goto('/register')
-
-  const heading = page.getByRole('heading', { name: 'Đăng ký', exact: true })
-  await expect(heading).toBeVisible()
-  const headingBox = await heading.boundingBox()
-  expect(headingBox).not.toBeNull()
-  expect(headingBox!.y).toBeGreaterThanOrEqual(0)
-
-  const roleCards = page.locator('.auth-welcome-card')
-  await expect(roleCards).toHaveCount(3)
-
-  const bubble = page.locator('.auth-note')
-  const roleHint = page.locator('.auth-role-hint')
-  await expect(roleHint).not.toBeVisible()
-  await expect(bubble).toBeVisible()
-  await expect(bubble).toContainText('không cần chụp CCCD hay giấy phép kinh doanh')
-
-  await page.getByRole('button', { name: /Nhà đầu tư cá nhân/ }).hover()
-  await expect(bubble).toContainText('xác minh nhanh bằng CCCD')
-
-  await page.getByRole('button', { name: /Chủ trại nuôi/ }).hover()
-  await expect(bubble).toContainText('tạo xong điền thông tin trại ngay')
-
-  await page.mouse.move(10, 10)
-  await expect(bubble).toContainText('không cần chụp CCCD hay giấy phép kinh doanh')
-
-  const content = page.locator('.auth-content')
-  const bubbleBox1440 = await bubble.boundingBox()
-  const contentBox1440 = await content.boundingBox()
-  expect(bubbleBox1440).not.toBeNull()
-  expect(contentBox1440).not.toBeNull()
-  expect(bubbleBox1440!.x).toBeGreaterThanOrEqual(0)
-  expect(bubbleBox1440!.y).toBeGreaterThanOrEqual(0)
-  expect(bubbleBox1440!.x + bubbleBox1440!.width).toBeLessThanOrEqual(contentBox1440!.x + 1)
-  expect(await page.evaluate(() => document.documentElement.scrollWidth)).toBeLessThanOrEqual(1440)
-
-  await page.setViewportSize({ width: 960, height: 800 })
-  await expect(bubble).toBeVisible()
-  const bubbleBox960 = await bubble.boundingBox()
-  const contentBox960 = await content.boundingBox()
-  expect(bubbleBox960).not.toBeNull()
-  expect(contentBox960).not.toBeNull()
-  expect(bubbleBox960!.x).toBeGreaterThanOrEqual(0)
-  expect(bubbleBox960!.y).toBeGreaterThanOrEqual(0)
-  expect(bubbleBox960!.x + bubbleBox960!.width).toBeLessThanOrEqual(contentBox960!.x + 1)
-  expect(await page.evaluate(() => document.documentElement.scrollWidth)).toBeLessThanOrEqual(960)
+  await page.getByRole('button', { name: /Nhà đầu tư cá nhân/ }).press('Enter')
+  await expect(page.getByRole('heading', { name: 'Đăng ký Nhà đầu tư', exact: true })).toBeVisible()
+  await expect(page.locator('.auth-steps').getByRole('listitem')).toHaveText([
+    'Tạo tài khoản', 'Xác minh CCCD và thêm tài khoản nhận tiền', 'Chọn lô để góp vốn',
+  ])
 
   await page.setViewportSize({ width: 390, height: 844 })
-  await expect(bubble).not.toBeVisible()
-  await expect(roleHint).toBeVisible()
-  await page.getByRole('button', { name: /Chủ trại nuôi/ }).focus()
-  await expect(roleHint).toContainText('tạo xong điền thông tin trại ngay')
-  await page.getByRole('button', { name: /Khách hàng mua sỉ/ }).focus()
-  await expect(roleHint).toContainText('không cần chụp CCCD hay giấy phép kinh doanh')
-  expect(await page.evaluate(() => document.documentElement.scrollWidth)).toBe(390)
+  await expect(page.locator('.auth-steps')).toBeHidden()
+  await expect(page.getByText('Xác minh bằng CCCD')).toBeVisible()
 
   await page.setViewportSize({ width: 1440, height: 900 })
+  await page.goto('/register?role=farmer')
+  await expect(page.locator('.auth-steps')).toContainText('Mở lô sau khi hồ sơ được duyệt')
+})
+
+test('chuyển tab đăng ký và đăng nhập vẫn giữ trang cần quay lại', async ({ page }) => {
+  await page.goto('/login?next=%2Fcustomer')
+  const modes = page.getByRole('navigation', { name: 'Đăng ký và đăng nhập' })
+  await modes.getByRole('link', { name: 'Đăng ký' }).click()
+  await expect(page).toHaveURL(/\/register\?next=%2Fcustomer$/)
+  await page.getByRole('button', { name: /Khách hàng mua sỉ/ }).click()
+  await modes.getByRole('link', { name: 'Đăng nhập' }).click()
+  await expect(page).toHaveURL(/\/login\?next=%2Fcustomer$/)
+})
+
+test('đăng nhập đặt Quên mật khẩu cạnh nhãn, Tab từ Email vào thẳng ô Mật khẩu', async ({ page }) => {
   await page.goto('/login')
-  await expect(page.locator('.auth-note')).toHaveCount(0)
+  const password = page.getByLabel('Mật khẩu', { exact: true })
+  const forgotBox = (await page.getByRole('link', { name: 'Quên mật khẩu?' }).boundingBox())!
+  const passwordBox = (await password.boundingBox())!
+  expect(forgotBox.y + forgotBox.height).toBeLessThanOrEqual(passwordBox.y + 1)
+  await page.getByLabel('Email', { exact: true }).press('Tab')
+  await expect(password).toBeFocused()
 })
 
 test('đường dẫn tiếng Việt cũ tự chuyển sang đường dẫn tiếng Anh và giữ nguyên tham số', async ({ page, api }) => {

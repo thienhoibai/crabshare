@@ -1,28 +1,35 @@
 import { useId, type ReactNode } from 'react'
-import { ArrowLeft } from '../../shared/ui/icons'
-import { Link } from 'react-router'
+import { ArrowLeft, NotebookPen, ReceiptText } from '../../shared/ui/icons'
+import { Link, useSearchParams } from 'react-router'
 import { SiteFooter } from '../../shared/layout/SiteShell'
 import { Logo, Shell } from '../../shared/ui/kit/kit'
 import './auth.css'
 
-/** Khung đăng nhập / đăng ký: cột trái giới thiệu (ảnh thật, vài dòng, ghi chú vai trò), cột phải là biểu mẫu. */
+/** Các bước của vai trò đang đăng ký, hiện ở cột trái trên màn hình rộng. */
+export interface AuthSteps {
+  title: string
+  items: readonly string[]
+}
+
+/** Khung đăng nhập / đăng ký: từ 960px có cột trái (tiêu đề, ảnh, các bước), cột phải là biểu mẫu; hẹp hơn chỉ còn biểu mẫu. */
 export default function AuthLayout({
   mode,
-  narrow,
   heading,
-  note,
+  lead,
+  steps,
   children,
 }: {
   mode: 'register' | 'login' | 'recover'
-  narrow?: boolean
   heading?: string
-  /** Ghi chú theo vai trò đang chọn, hiện ở cột trái trên màn hình rộng. */
-  note?: string
+  lead?: string
+  steps?: AuthSteps
   children: ReactNode
 }) {
   const titleId = useId()
-  const isNarrow = narrow ?? mode !== 'register'
+  const [params] = useSearchParams()
+  const next = params.get('next')
   const title = heading ?? (mode === 'register' ? 'Đăng ký' : 'Chào mừng trở lại')
+  const withNext = (path: string) => (next ? `${path}?next=${encodeURIComponent(next)}` : path)
 
   return (
     <Shell theme="light" className="auth-shell">
@@ -32,29 +39,31 @@ export default function AuthLayout({
           <Link className="auth-home" to="/"><ArrowLeft size={16} aria-hidden="true" /> Về trang chủ</Link>
         </header>
         <main className="auth-layout">
-          <section className="auth-content" data-mode={mode === 'register' ? 'register' : 'login'} data-narrow={isNarrow || undefined} aria-labelledby={titleId}>
+          <section className="auth-content" data-narrow={mode !== 'register' || undefined} aria-labelledby={titleId}>
             <nav className="auth-modes" aria-label="Đăng ký và đăng nhập">
-              {mode === 'register' ? <span aria-current="page">Đăng ký</span> : <Link to="/register">Đăng ký</Link>}
-              {mode === 'login' ? <span aria-current="page">Đăng nhập</span> : <Link to="/login">Đăng nhập</Link>}
+              {mode === 'register' ? <span aria-current="page">Đăng ký</span> : <Link to={withNext('/register')}>Đăng ký</Link>}
+              {mode === 'login' ? <span aria-current="page">Đăng nhập</span> : <Link to={withNext('/login')}>Đăng nhập</Link>}
             </nav>
             <h1 className="auth-heading rd-h2" id={titleId}>{title}</h1>
+            {lead && <p className="auth-sublead">{lead}</p>}
             {children}
           </section>
           <div className="auth-aside">
-            <strong className="auth-title">Nuôi cua trong hộp</strong>
+            <p className="auth-title"><span>Góp vốn. Nuôi cua.</span> <span>Chia từng đồng.</span></p>
             <figure className="auth-photo">
               <img src="/landing/cua-bien-small.webp" alt="" width={800} height={450} fetchPriority="high" />
             </figure>
-            <div className="auth-caption">
-              <span>Hệ thống lọc nước tuần hoàn (RAS)</span>
-              {mode !== 'register' && (
-                <ul>
-                  <li>Theo dõi nhật ký nuôi theo từng lô</li>
-                  <li>Xem chi phí và kết quả quyết toán của lô</li>
-                </ul>
-              )}
-            </div>
-            {note && <p className="auth-note" aria-live="polite">{note}</p>}
+            {steps ? (
+              <div className="auth-steps">
+                <p>{steps.title}</p>
+                <ol>{steps.items.map((item) => <li key={item}>{item}</li>)}</ol>
+              </div>
+            ) : (
+              <ul className="auth-points">
+                <li><NotebookPen size={20} aria-hidden="true" /> Theo dõi nhật ký nuôi theo từng lô</li>
+                <li><ReceiptText size={20} aria-hidden="true" /> Xem chi phí và kết quả quyết toán của lô</li>
+              </ul>
+            )}
           </div>
         </main>
       </div>
