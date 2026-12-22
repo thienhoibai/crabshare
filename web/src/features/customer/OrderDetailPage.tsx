@@ -71,26 +71,27 @@ function ReplacementOptions({ tranche: t, orderNo }: { tranche: PreorderResponse
 }
 
 function ShortageAlertCard({ orderNo, shortage: s, onDone }: { orderNo: string; shortage: ShortageResponseDto; onDone: () => void }) {
+  const { specName } = useSpecName()
   const respond = useSend<ShortageResponseDto, { action: 'AcceptPartial' | 'Cancel'; version: number; note?: string; idempotencyKey?: string }>(
     'post',
     `/api/preorders/${encodeURIComponent(orderNo)}/shortages/${s.shortageId}/respond`,
     {
       success: (res) => res.status === 'AcceptedPartial'
-        ? `Đã xác nhận nhận ${res.allocatedCrabs} con đúng size. Hoàn cọc phần thiếu: ${formatVnd(res.refundAmount)}.`
+        ? `Đã xác nhận nhận ${res.allocatedCrabs} con đúng khoảng cân. Hoàn cọc phần thiếu: ${formatVnd(res.refundAmount)}.`
         : `Đã huỷ dòng bị thiếu. Hoàn cọc: ${formatVnd(res.refundAmount)}.`,
       onSuccess: onDone,
     },
   )
   const pending = s.status === 'Pending'
   return (
-    <OpPanel accent={pending} title={pending ? `Thiếu size sau QC — Đợt ${s.trancheSeq} (${s.specName})` : `Kết quả xử lý thiếu size — Đợt ${s.trancheSeq}`}>
+    <OpPanel accent={pending} title={pending ? `Thiếu cua đúng khoảng cân sau QC — Đợt ${s.trancheSeq} (${specName(s.specCode, s.specName)})` : `Kết quả xử lý thiếu cua đúng khoảng cân — Đợt ${s.trancheSeq}`}>
       <p>
         {pending
-          ? <>Đặt <b>{s.orderedCrabs} con</b>, hiện chỉ có <b>{s.allocatedCrabs} con</b> đúng size (thiếu <b>{s.missingCrabs} con</b>). Hạn phản hồi 24 giờ: <b>{formatDateTime(s.expiresAt)}</b>.</>
+          ? <>Đặt <b>{s.orderedCrabs} con</b>, hiện chỉ có <b>{s.allocatedCrabs} con</b> đúng khoảng cân (thiếu <b>{s.missingCrabs} con</b>). Hạn phản hồi 24 giờ: <b>{formatDateTime(s.expiresAt)}</b>.</>
           : s.status === 'AutoCancelledZero'
-            ? <>Không còn con đúng size sau QC (0/{s.orderedCrabs} con). Hệ thống đã tự huỷ dòng và lập hoàn cọc <b>{formatVnd(s.refundAmount)}</b>.</>
+            ? <>Không còn con đúng khoảng cân sau QC (0/{s.orderedCrabs} con). Hệ thống đã tự huỷ dòng và lập hoàn cọc <b>{formatVnd(s.refundAmount)}</b>.</>
             : s.status === 'AcceptedPartial'
-              ? <>Bạn đã nhận <b>{s.allocatedCrabs}/{s.orderedCrabs} con</b> đúng size. Tiền cọc hoàn: <b>{formatVnd(s.refundAmount)}</b>.</>
+              ? <>Bạn đã nhận <b>{s.allocatedCrabs}/{s.orderedCrabs} con</b> đúng khoảng cân. Tiền cọc hoàn: <b>{formatVnd(s.refundAmount)}</b>.</>
               : <>Dòng bị thiếu đã đóng ({s.status}). Tiền cọc hoàn: <b>{formatVnd(s.refundAmount)}</b>.</>}
       </p>
       {pending && (
