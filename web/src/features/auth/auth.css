@@ -156,15 +156,6 @@
 .auth-back-link { display: inline-flex; align-items: center; gap: 6px; margin-top: 16px; color: var(--auth-ink); font-size: 14px; font-weight: 600; text-decoration: underline; }
 .auth-demo { margin-top: 24px; padding-top: 16px; border-top: 1px solid var(--line); }
 .auth-demo-label { color: var(--muted); font-size: 13px; }
-.auth-social { display: grid; gap: 14px; margin-top: 16px; min-width: 0; width: 100%; }
-.auth-social--top { margin-top: 0; margin-bottom: 16px; }
-.auth-divider { display: flex; align-items: center; gap: 12px; color: var(--muted); font-size: 13px; }
-.auth-divider::before,
-.auth-divider::after { content: ''; flex: 1; height: 1px; background: #ddd3c6; }
-.auth-google { display: grid; justify-items: center; width: 100%; min-width: 0; max-width: 100%; min-height: 44px; overflow: hidden; }
-.auth-google > * { max-width: 100%; }
-.auth-google:has(:focus-visible) { outline: 2px solid var(--auth-focus); outline-offset: 2px; border-radius: 999px; }
-.auth-google[data-disabled] { opacity: 0.6; pointer-events: none; }
 
 /* Màn hình Welcome phân vai trò kiểu Upwork */
 .auth-welcome { display: grid; min-width: 0; }
@@ -256,9 +247,8 @@
   }
 }
 
-/* Thanh hiển thị vai trò đã chọn ở bước 2 & tài khoản Google đang chờ chọn vai trò */
-.auth-role-chip,
-.auth-google-account {
+/* Thanh hiển thị vai trò đã chọn ở bước 2 */
+.auth-role-chip {
   display: flex;
   flex-wrap: wrap;
   align-items: center;
@@ -294,24 +284,6 @@
   cursor: pointer;
 }
 .auth-role-chip__change:disabled { opacity: 0.5; cursor: not-allowed; }
-
-.auth-google-account__info {
-  display: grid;
-  min-width: 0;
-}
-.auth-google-account__info strong {
-  font-size: 14px;
-  font-weight: 600;
-  color: var(--fg);
-  overflow: hidden;
-  text-overflow: ellipsis;
-}
-.auth-google-account__info span {
-  font-size: 12.5px;
-  color: var(--muted);
-  overflow: hidden;
-  text-overflow: ellipsis;
-}
 
 .auth-password-toggle {
   position: absolute;
@@ -416,9 +388,8 @@
 .auth-welcome-card__tile, .auth-welcome-card[data-tone="investor"] .auth-welcome-card__tile, .auth-welcome-card[data-tone="operator"] .auth-welcome-card__tile {
   background: #e9efe6; color: #1c5a45; border-radius: 4px; height: 56px;
 }
-.auth-role-chip, .auth-google-account { border: 1px solid #cfd8cb; border-radius: 4px; background: #f3f6f0; }
+.auth-role-chip { border: 1px solid #cfd8cb; border-radius: 4px; background: #f3f6f0; }
 .auth-role-chip__badge, .auth-role-chip__badge[data-tone] { color: #1c5a45; }
-.auth-divider::before, .auth-divider::after { background: #d6ddd2; }
 @media (hover: hover) {
   .auth-welcome-card:hover:not(:disabled) { border-color: #123a2d; background: #f6f9f4; transform: none; box-shadow: none; }
   .auth-content .auth-submit:hover:not(:disabled) { background: #1c5a45; box-shadow: none; }

@@ -35,7 +35,6 @@ const baseProfile = (role: Parameters<typeof userOf>[0], extra: Partial<AccountP
     phone: '0901234567',
     status: 'Active',
     hasPassword: true,
-    googleLinked: false,
     createdAt: daysFromNow(-60),
     lastLoginAt: daysFromNow(-0.1),
     partyCode: 'DT000123',
@@ -172,6 +171,31 @@ test('nhà đầu tư mở thanh sẵn sàng và đổi mật khẩu tại tab T
   expect(api.sent('POST', '/api/auth/change-password')).toHaveLength(1)
 })
 
+test('tài khoản chưa có mật khẩu thiết lập được mật khẩu mà không bị hỏi mật khẩu hiện tại', async ({ page, api }) => {
+  mockInvestor(api)
+  api.get('/api/me/party', investorParty)
+  api.get('/api/auth/profile', baseProfile('Investor', { hasPassword: false }))
+  api.post('/api/auth/change-password', (): AuthResponse => ({
+    accessToken: 'investor-first-password-token',
+    expiresAt: '2099-01-01T00:00:00Z',
+    user: userOf('Investor'),
+  }))
+
+  await signIn(page, 'Investor')
+  await page.goto('/investor/profile')
+  await page.getByRole('tab', { name: 'Tài khoản & bảo mật' }).click()
+
+  await expect(page.getByRole('heading', { name: 'Thiết lập mật khẩu đăng nhập' })).toBeVisible()
+  await expect(page.getByText('Tài khoản này chưa có mật khẩu. Hãy thiết lập mật khẩu để đăng nhập bằng email.')).toBeVisible()
+  await expect(page.getByLabel(/Mật khẩu hiện tại/)).toHaveCount(0)
+  await expect(page.getByText(/Google/)).toHaveCount(0)
+  await page.getByLabel(/^Mật khẩu mới/).fill('first-pass-4567')
+  await page.getByLabel(/Xác nhận mật khẩu mới/).fill('first-pass-4567')
+  await page.getByRole('button', { name: 'Thiết lập mật khẩu', exact: true }).click()
+  await expect.poll(() => api.sent('POST', '/api/auth/change-password').map((c) => c.body)).toEqual([
+    { currentPassword: null, newPassword: 'first-pass-4567' },
+  ])
+})
 test('tách bạch hoàn toàn Chủ trại và Nhà đầu tư trên trang công khai, góp vốn và đăng ký hộ nuôi', async ({ page, api }) => {
   mockPublic(api)
   await signIn(page, 'OperatorMember')

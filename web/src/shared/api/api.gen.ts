@@ -27,7 +27,6 @@ export interface AccountProfileResponse {
   phone: string | null
   status: string
   hasPassword: boolean
-  googleLinked: boolean
   createdAt: string
   lastLoginAt: string | null
   partyCode: string | null
@@ -827,11 +826,6 @@ export interface ClaimResponse {
   createdAt: string
 }
 
-export interface CompleteGoogleSignupRequest {
-  pendingToken: string
-  role: SelfRegisterRole | null
-}
-
 export interface CompleteReceiptRequest {
   adjustedDeliveredCount?: number | null
   discrepancyReason?: string | null
@@ -1523,21 +1517,6 @@ export interface GoodsReceiptResponse {
   remoteFlagSiteVisitAssignmentId?: number | null
   shortDeliveryConfirmedCount?: number | null
   shortDeliveryReason?: string | null
-}
-
-export interface GoogleAuthResponse {
-  accessToken: string | null
-  expiresAt: string | null
-  user: MeResponse | null
-  requiresRoleSelection?: boolean
-  pendingToken?: string | null
-  email?: string | null
-  fullName?: string | null
-}
-
-export interface GoogleLoginRequest {
-  idToken: string
-  role?: SelfRegisterRole | null
 }
 
 export interface GradeAiLabel {

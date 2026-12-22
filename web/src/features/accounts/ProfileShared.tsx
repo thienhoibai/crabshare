@@ -216,7 +216,6 @@ export function AccountInfoPanel({
   const email = profile?.email ?? user?.email ?? ''
   const phone = profile?.phone ?? user?.phone ?? fallbackPhone ?? null
   const status = profile?.status ?? user?.status ?? 'Active'
-  const googleLinked = profile?.googleLinked ?? false
 
   return (
     <>
@@ -236,11 +235,6 @@ export function AccountInfoPanel({
           ...(profile?.createdAt ? [{ label: 'Ngày tạo tài khoản', value: formatDateTime(profile.createdAt) }] : []),
           ...(profile?.lastLoginAt ? [{ label: 'Đăng nhập gần nhất', value: formatDateTime(profile.lastLoginAt) }] : []),
         ]} />
-        {googleLinked && (
-          <div className="op-inline">
-            <OpBadge tone="info">Đã liên kết đăng nhập Google</OpBadge>
-          </div>
-        )}
         {note}
       </OpPanel>
 
@@ -300,7 +294,7 @@ export function SecuritySessionsPanel({
       title={hasPassword ? 'Mật khẩu và bảo mật phiên' : 'Thiết lập mật khẩu đăng nhập'}
       lead={hasPassword
         ? 'Đổi mật khẩu sẽ tự động thu hồi mọi phiên đăng nhập cũ trên thiết bị khác và giữ nguyên phiên hiện tại của bạn.'
-        : 'Tài khoản này đang đăng nhập bằng Google. Bạn có thể thiết lập thêm mật khẩu để đăng nhập trực tiếp bằng email.'}
+        : 'Tài khoản này chưa có mật khẩu. Hãy thiết lập mật khẩu để đăng nhập bằng email.'}
     >
       <form className="op-form" onSubmit={submitPassword}>
         {hasPassword && (
