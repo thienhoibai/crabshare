@@ -255,6 +255,10 @@ export const test = base.extend<{ api: Api; steadyPage: void }>({
     // Hồ sơ mua nguồn (WF-02 v2.0) và danh sách tạm khoá tạo lô của trại; spec nào kiểm chi tiết sẽ ghi đè.
     api.get('/api/admin/procurement-cases', [])
     api.get('/api/operators/me/restrictions', [])
+    // WF-02/WF-04: hồ sơ cua dư, bán trực tiếp và thiếu hụt giao hàng 3A; spec nào kiểm chi tiết sẽ ghi đè.
+    api.get('/api/admin/surplus-cases', [])
+    api.get(/^\/api\/batches\/[^/]+\/direct-sales$/, [])
+    api.get(/^\/api\/preorders\/[^/]+\/shortages$/, [])
     await use(api)
     expect(api.unmocked, 'Trang gọi API chưa được giả lập').toEqual([])
     // Màn hình cuối của mọi test cũng được soát chữ cấm.
