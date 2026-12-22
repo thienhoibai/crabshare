@@ -9,6 +9,7 @@
 @import "@fontsource-variable/fraunces/wght-italic.css";
 @import "tailwindcss";
 @import "../shared/ui/tokens.css";
+@import "../shared/ui/popup.css";
 
 @font-face {
   font-family: 'Be Vietnam Pro Fallback';

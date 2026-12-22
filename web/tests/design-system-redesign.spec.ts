@@ -6,7 +6,7 @@
 import type {
   AccountProfileResponse, AdminDashboardResponse, AuthResponse, OperatorResponse, PartyResponse, PayoutProfileResponse,
 } from '../src/shared/api/api.gen'
-import { dateFromNow, daysFromNow, expect, reply, signIn, test, userOf, type Api, type Page, type Role } from './support/app'
+import { dateFromNow, daysFromNow, expect, expectFlatDialog, reply, signIn, test, userOf, type Api, type Page, type Role } from './support/app'
 import { mockAdmin } from './support/admin'
 import { mockCustomer } from './support/customer'
 import { mockInvestor, party as investorParty } from './support/investor'
@@ -415,6 +415,7 @@ test('overlays thống nhất: TermsDialog, OpConfirm + ToastHost (đóng thủ 
   const termsDialog = page.getByRole('dialog', { name: 'Điều khoản sử dụng' })
   await expect(termsDialog).toBeVisible()
   await expect(termsDialog.locator('.terms-dialog__body')).toBeVisible()
+  await expectFlatDialog(page, termsDialog)
   await expect(termsDialog).toContainText('hoặc Chủ trại nuôi (mở lô và vận hành trại)')
   await expect(termsDialog).not.toContainText('Vai trò Hộ nuôi')
   await termsDialog.locator('.op-modal__foot').getByRole('button', { name: 'Đóng', exact: true }).click()
@@ -435,6 +436,7 @@ test('overlays thống nhất: TermsDialog, OpConfirm + ToastHost (đóng thủ 
   await page.getByRole('button', { name: 'Cập nhật tài khoản' }).click()
   const editDialog = page.getByRole('dialog', { name: 'Cập nhật thông tin tài khoản' })
   await expect(editDialog).toBeVisible()
+  await expectFlatDialog(page, editDialog)
   await editDialog.getByLabel(/Họ và tên/).fill('Trần Thu Hà (Đã lưu)')
   await editDialog.getByRole('button', { name: 'Lưu thay đổi' }).click()
   await expect(editDialog).toHaveCount(0)
@@ -470,6 +472,7 @@ test('EvidenceReviewer trên / thấy Cổng thẩm định bằng chứng trỏ
   const reviewerMenuItem = page.getByRole('menuitem', { name: 'Cổng thẩm định bằng chứng' })
   await expect(reviewerMenuItem).toBeVisible()
   await expect(reviewerMenuItem).toHaveAttribute('href', '/admin/evidence')
+  await expect(page.getByRole('menu')).toHaveCSS('border-radius', '8px')
   await expect(page.getByRole('menuitem', { name: 'Cổng quản trị nền tảng' })).toHaveCount(0)
   errors.assertClean()
 })

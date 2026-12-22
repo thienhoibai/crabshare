@@ -63,7 +63,7 @@
   background: var(--pub-bg-overlay);
 }
 
-.pub-nav :focus-visible:not(.cs-acct__trigger):not(.cs-acct__item),
+.pub-nav :focus-visible:not(.cs-acct__trigger, .cs-acct__menu, .cs-acct__item),
 .pub-acct :focus-visible {
   outline: 2px solid var(--pub-accent);
   outline-offset: 3px;

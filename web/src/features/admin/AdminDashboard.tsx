@@ -235,7 +235,7 @@ function DashboardCharts({ dashboard }: { dashboard: AdminDashboardResponse }) {
                 <Tooltip
                   labelFormatter={(date) => formatDate(String(date))}
                   formatter={(amount) => [formatVnd(Number(amount)), 'Vốn đã xác nhận']}
-                  contentStyle={{ borderRadius: 10, border: '1px solid var(--line)', background: 'var(--surface)', fontSize: 13 }}
+                  contentStyle={{ borderRadius: 8, border: '1px solid var(--line)', background: 'var(--surface)', fontSize: 13 }}
                 />
                 <Bar dataKey="amount" name="Vốn đã xác nhận" fill="var(--admin-teal)" radius={[6, 6, 0, 0]} isAnimationActive={false} />
               </BarChart>

@@ -13,7 +13,7 @@ export default function TermsDialog({ open, onClose, onRead }: { open: boolean; 
       <div className="op-modal__foot">
         <OpBtn type="button" variant="ghost" onClick={onClose}>Đóng</OpBtn>
         {onRead && (
-          <OpBtn type="button" variant="primary" className="terms-dialog__confirm" onClick={onRead}>Tôi đã đọc xong</OpBtn>
+          <OpBtn type="button" variant="primary" onClick={onRead}>Tôi đã đọc xong</OpBtn>
         )}
       </div>
     </OpModal>
